@@ -248,7 +248,7 @@ pub(super) fn match_leaf(
     }
     let mut idx = -1i32;
     crate::guard::host_try(|eb| unsafe {
-        crate::r3_f2_pc_ffi::lookup_decl_cache_ffi::sift_rs_lookup_match_leaf(
+        crate::f2::storage::lookup::decl_cache::sift_rs_lookup_match_leaf(
             metas.as_ptr().cast(),
             ncols as c_int,
             name,
@@ -432,7 +432,7 @@ pub(crate) fn list_lookup_resolve_rs(
             if !ddl {
                 return Ok(PDL_LOOKUP_BIND);
             }
-            let _ae = call_a(2, &[d.relation[i].cast_mut().cast()], &[], &[7])?;
+            let _ae = call_a(2, &[d.relation[i].cast()], &[], &[7])?;
         }
         if rel_kind(r.heap[i]) != PDL_RELKIND_RELATION
             || u64::from(rel_am(r.heap[i])) != PDL_HEAP_TABLE_AM_OID
@@ -484,23 +484,18 @@ pub(crate) fn list_lookup_resolve_rs(
         }
     }
     if ddl {
-        if !d.where_str.is_null() {
-            let op = call_b(
-                1,
-                &[index, r.heap[1], d.where_str.cast_mut().cast()],
-                &[1],
-                &[1],
-            )?;
+        if !d.where_sql.is_null() {
+            let op = call_b(1, &[index, r.heap[1], d.where_sql.cast()], &[1], &[1])?;
             r.qual = op.p[3];
             r.where_columns = op.p[4];
         }
     } else {
-        if !list_lookup_predicate_rs(index, r.heap[1], d.where_str, &mut r.qual)? {
+        if !list_lookup_predicate_rs(index, r.heap[1], d.where_sql, &mut r.qual)? {
             return Ok(PDL_LOOKUP_PREDICATE);
         }
         let _ = walk_where_value_atts(r.qual, (&raw mut r.where_value_atts).cast());
     }
-    r.where_str = d.where_str;
+    r.where_str = d.where_sql;
     let first = usize::from(rel_oid(r.heap[0]) > rel_oid(r.heap[1]));
     for j in 0..2 {
         let i = first ^ j;

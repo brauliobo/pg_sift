@@ -30,18 +30,13 @@ use crate::f2::cube::{palloc, pfree, regrow_in, set_err};
 
 use crate::f2::cube::common::EM_HLL_M;
 use sift_abi::pg::BLCKSZ;
-const EM_CHECK_STRIDE: u64 = 256;
-const EM_PART_MEM: usize = 2 * BLCKSZ;
+
+use crate::f2::consts::EM_CHECK_STRIDE;
+
+use crate::f2::consts::EM_PART_MEM;
 use crate::f2::cube::common::SIFT_ENT_MONTH_MIN_ROWS;
 
-#[inline]
-const fn fmix64(mut k: u64) -> u64 {
-    k ^= k >> 33;
-    k = k.wrapping_mul(0xff51_afd7_ed55_8ccd);
-    k ^= k >> 33;
-    k = k.wrapping_mul(0xc4ce_b9fe_1a85_ec53);
-    k ^ (k >> 33)
-}
+use crate::f2::preagg::distinct::fmix64;
 
 #[inline]
 pub(crate) const fn em_hash64(k: &EmKeyC) -> u64 {
@@ -84,15 +79,9 @@ unsafe fn em_cache_hit(a: &SiftEntityMonthAccC, k: &EmKeyC) -> *mut c_char {
     }
 }
 
-#[inline]
-const fn slot_dim_slot(h: &EmSlotHdrC) -> u32 {
-    h.bitfield & ((1u32 << 30) - 1)
-}
+use crate::f2::cube::ent_month::slot_dim_slot;
 
-#[inline]
-fn set_slot_dim_slot(h: &mut EmSlotHdrC, val: u32) {
-    h.bitfield = (h.bitfield & !((1u32 << 30) - 1)) | (val & ((1u32 << 30) - 1));
-}
+use crate::f2::cube::ent_month::set_slot_dim_slot;
 
 /// C-ABI export for `sift_em_live`.
 ///

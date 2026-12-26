@@ -13,34 +13,31 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::c_host::sift_host_free;
-use crate::f2d_storage_ffi::abi::CPartDesc;
-use crate::f2d_storage_ffi::f2_cache_ffi::CSiftPlanSnapshot;
-use crate::guard::host_try;
-use crate::r3_f2_gp_ffi::du_pg::{
+use crate::f2::storage::abi::base::CPartDesc;
+use crate::f2::storage::abi::granule_gp::{sift_r3_mcxt_current, sift_r3_mcxt_switch};
+use crate::f2::storage::build::du_pg::{
     SiftF2DuReq, du_fast, du_op, du_op_res, res_to_status, reset_mcxt,
 };
-use crate::r3_f2_gp_ffi::gbuf_ffi::CPinPtr;
-use crate::r3_f2_gp_ffi::granule_abi::{sift_r3_mcxt_current, sift_r3_mcxt_switch};
-use crate::r3_f2_gp_ffi::granule_part_ffi::part_ngranules;
-use crate::r3_f2_gp_ffi::rowbuf_ffi::sift_r3_rb_ctx_delete;
-use crate::r3_f2_gp_ffi::uniq_ffi::parts::sift_r3_uniq_parts_prune;
-use crate::r3_f2_gp_ffi::uniq_ffi::shm::{
+use crate::f2::storage::granule::part::part_ngranules;
+use crate::f2::storage::l0::gbuf::CPinPtr;
+use crate::f2::storage::l0::rowbuf::sift_r3_rb_ctx_delete;
+use crate::f2::storage::l0::uniq::parts::sift_r3_uniq_parts_prune;
+use crate::f2::storage::l0::uniq::shm::{
     sift_r3_uniq_shm_probe, sift_uniq_key_add, sift_uniq_key_begin, sift_uniq_shm_release,
 };
-use crate::r3_f2_gp_ffi::uniq_ffi::slab::sift_r3_uniq_slab_prune;
-use crate::r3_f2_gp_ffi::uniq_ffi::{
+use crate::f2::storage::l0::uniq::slab::sift_r3_uniq_slab_prune;
+use crate::f2::storage::l0::uniq::{
     CF2KeyRange, CItemPointerData, CRelFileLocator, CUniqConflict, CUniqFpPutFn, CUniqHits,
     CUniqKey, CUniqSlabKeyFn, SIFT_UNIQ_HITS, sift_r3_uniq_rel_locator,
     sift_r3_uniq_stage_flush_try, sift_r3_uniq_xid_is_current, uniq_bloom_tag,
 };
+use crate::f2::storage::root::cache::CSiftPlanSnapshot;
+use crate::guard::host_try;
 
 pub(super) use crate::abi::SIFT_BUDGET_MAINT_MEM;
-#[allow(unused_imports)]
 pub(super) use crate::abi::consts::SNAPSHOT_DIRTY;
-pub(super) use crate::f2::storage::abi::consts::BTEQUAL_STRATEGY;
-pub(super) use crate::f2::storage::abi::consts::INDEX_MAX_KEYS;
-pub(super) use crate::f2::storage::abi::consts::SK_ISNULL;
 use crate::f2::storage::abi::consts::SK_SEARCHNULL;
+pub(super) use crate::f2::storage::abi::consts::{BTEQUAL_STRATEGY, INDEX_MAX_KEYS, SK_ISNULL};
 
 pub(super) unsafe fn du_drop_fetch_slot(fetch: *mut c_void, slot: *mut c_void) {
     let mut er = SiftF2DuReq::default();
@@ -418,7 +415,7 @@ pub(super) unsafe fn warm_probe(
         )
     })?;
     if sk.status != SiftStatus::Ok {
-        return Err(crate::r3_f2_gp_ffi::err_from_buf(sk.status, &eb));
+        return Err(crate::f2::storage::common::err_from_buf(sk.status, &eb));
     }
     Ok(R3PublishedProbe {
         parts,
@@ -470,7 +467,7 @@ pub(super) unsafe fn published_plan(
         )
     })?;
     if sk.status != SiftStatus::Ok {
-        return Err(crate::r3_f2_gp_ffi::err_from_buf(sk.status, &eb));
+        return Err(crate::f2::storage::common::err_from_buf(sk.status, &eb));
     }
     Ok(out)
 }
@@ -718,11 +715,11 @@ pub unsafe fn sift_r3_uniq_read_part_tags_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let res = (|| -> Result<(u32, bool), SiftError> {
-        let mut pr = crate::r3_f2_gp_ffi::du_pg::du_req(8, 0, index, d.cast_mut().cast());
+        let mut pr = crate::f2::storage::build::du_pg::du_req(8, 0, index, d.cast_mut().cast());
         pr.u32s[0] = partition_id as u32;
         unsafe { du_op_res(13, &mut pr)? };
         let pin = pr.p[2];
-        let mut cxr = crate::r3_f2_gp_ffi::du_pg::du_req(
+        let mut cxr = crate::f2::storage::build::du_pg::du_req(
             0,
             4,
             unsafe { sift_r3_mcxt_current() },

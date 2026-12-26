@@ -8,8 +8,6 @@ use sift_abi::HostRel;
 use sift_f2_fsm::wire::SiftFsmExtent;
 use sift_host::SiftError;
 
-use crate::f2::manifest::CSiftExtent;
-use crate::f2::manifest::CSiftFsmStats;
 use crate::f2::manifest::fsm_alloc::sift_rs_fsm_check_release_owner;
 use crate::f2::manifest::fsm_check::{
     sift_rs_fsm_check, sift_rs_fsm_quarantine_backpressure_eval, sift_rs_fsm_rehome_cut,
@@ -18,8 +16,9 @@ use crate::f2::manifest::fsm_core::sift_fsm_class_floor;
 use crate::f2::manifest::fsm_ops_ext::sift_fsm_root_seal;
 use crate::f2::manifest::fsm_rehome_coalesce::sift_fsm_meta_move_active;
 use crate::f2::manifest::fsm_release_guard::sift_rs_fsm_release_guard;
-use crate::f2::manifest::fsm_rt_core::ctx_open_shared_inner;
-use crate::f2::manifest::fsm_rt_core::{CtxGuard, ctx_lock_inner, read_root_inner};
+use crate::f2::manifest::fsm_rt_core::{
+    CtxGuard, ctx_lock_inner, ctx_open_shared_inner, read_root_inner,
+};
 use crate::f2::manifest::fsm_rt_lists::{
     push_class_in_inner, slab_can_put_inner, slab_contains_in_inner, slab_put_inner,
 };
@@ -39,8 +38,9 @@ use crate::f2::manifest::pg_io::{
     sift_f2_pg_maint_request_try, sift_f2_pg_rel_is_derived, sift_f2_pg_standby_conflicts,
     sift_f2_pg_standby_safe_horizon_try,
 };
-use crate::r3_core_ffi::CRelFileLocator;
-use crate::tbc_rest_ffi::shm_lease::{
+use crate::f2::manifest::{CSiftExtent, CSiftFsmStats};
+use crate::sys::crt::CRelFileLocator;
+use crate::sys::shm::shm_lease::{
     sift_lease_page_drain, sift_lease_page_fill, sift_lease_page_recovered, sift_lease_page_room,
     sift_lease_page_take, sift_lease_retired_drain,
 };
@@ -59,7 +59,7 @@ use crate::f2::manifest::pg_io::{
     sift_f2_pg_phase_visit, sift_f2_pg_point_try, sift_f2_pg_rel_is_index, sift_f2_pg_rel_locator,
     sift_f2_pg_standby_streams, sift_f2_pg_top_fxid,
 };
-use crate::f2d_storage_ffi::part_preferred_ffi::sift_part_discard_preferred;
+use crate::f2::storage::part::preferred::sift_part_discard_preferred;
 use crate::guard::host_try;
 
 const SIFT_FSM_PIN_MIN_BLOCKS: u64 = 32;

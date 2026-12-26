@@ -9,8 +9,7 @@ pub mod prims;
 
 use core::cell::RefCell;
 use core::ffi::{c_int, c_void};
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_manifest::journal::SiftKeyJrnlHeader;
@@ -21,8 +20,8 @@ use sift_f2_wire::key_journal::{Pages, Xids};
 use sift_f2_wire::page::SIFT_PAGE_PAYLOAD;
 use sift_host::SiftError;
 
-use crate::f2_fsm_manifest_ffi::journal_pack_ffi::sift_rs_journal_read_header;
-use crate::f2d_storage_ffi::err_from_buf;
+use crate::f2::manifest::journal_pack::sift_rs_journal_read_header;
+use crate::f2::storage::common::err_from_buf;
 
 use self::identity::resolve_identity;
 use self::prims::{
@@ -39,14 +38,12 @@ use self::prims::{
 const KJ_HOLD_MAX: usize = 65_536;
 const TRACK_MEMO_N: usize = 8;
 
-use crate::abi::XACT_EVENT_ABORT;
-use crate::abi::XACT_EVENT_COMMIT;
-use crate::abi::XACT_EVENT_PRE_COMMIT;
-use crate::abi::XACT_EVENT_PRE_PREPARE;
-use crate::abi::XACT_EVENT_PREPARE;
+use crate::abi::{
+    XACT_EVENT_ABORT, XACT_EVENT_COMMIT, XACT_EVENT_PRE_COMMIT, XACT_EVENT_PRE_PREPARE,
+    XACT_EVENT_PREPARE,
+};
 
-use crate::abi::SUBXACT_EVENT_ABORT_SUB;
-use crate::abi::SUBXACT_EVENT_COMMIT_SUB;
+use crate::abi::{SUBXACT_EVENT_ABORT_SUB, SUBXACT_EVENT_COMMIT_SUB};
 
 #[derive(Copy, Clone, Default)]
 struct TrackMemoEntry {
@@ -173,7 +170,7 @@ impl PgJournal<'_> {
         let st = unsafe {
             sift_f2s3_jrnl_store_page_try(self.index, buf, payload.as_ptr(), payload.len(), &mut eb)
         };
-        crate::f2d_storage_ffi::check_eb(st, &eb)
+        crate::f2::storage::common::check_eb(st, &eb)
     }
 }
 

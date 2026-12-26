@@ -38,7 +38,7 @@ use super::pg_io::{
     sift_f2_pg_note_block0_x, sift_f2_pg_rel_locator,
 };
 use crate::f2::manifest::{r3_alloc, sift_r3_current_mcxt, sift_r3_mcxt_mem_allocated};
-use crate::f2d_storage_ffi::build_tier_anchor_ffi::{
+use crate::f2::storage::tier::build_anchor::{
     sift_mf_anchor_evict, sift_mf_anchor_get, sift_mf_anchor_put,
 };
 use crate::guard::host_try;
@@ -190,7 +190,7 @@ pub fn read_col_delta_inner(
             loc,
             (entry as *const SiftPartitionEntry).cast(),
             (&raw const a)
-                .cast::<crate::f2d_storage_ffi::build_tier_anchor_ffi::CColDeltaAnchor>()
+                .cast::<crate::f2::storage::tier::build_anchor::CColDeltaAnchor>()
                 .read(),
         );
     }

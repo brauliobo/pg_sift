@@ -10,27 +10,27 @@ use sift_f2_l0::del_route::{
     count_unresolved, dv_delta_updated_section_flags, lf_view_raced, part_may_hold_dels,
 };
 
-use crate::f2d_storage_ffi::abi::{CGranuleDesc, CPartDesc, CPendDelRec};
-use crate::ffi_guard;
-use crate::r3_f2_gp_ffi::del_ops_ffi::delete::{
+use crate::f2::storage::abi::base::{CGranuleDesc, CPartDesc, CPendDelRec};
+use crate::f2::storage::common::{
+    err_from_buf, limit_err, raw_slice, raw_slice_mut, scope_alloc, scope_alloc_huge,
+};
+use crate::f2::storage::granule::part::read_exports::sift_r3_part_granule_dir;
+use crate::f2::storage::l0::del_ops::delete::{
     sift_r3_del_drop_aborted, sift_r3_del_locate, sift_r3_del_unresolved_waiting,
 };
-use crate::r3_f2_gp_ffi::del_ops_ffi::{
+use crate::f2::storage::l0::del_ops::{
     INVALID_BLOCK_NUMBER, SIFT_PEND_DEL_WAIT_INDEX, SIFT_PEND_DEL_WAIT_SLAB,
     sift_r3_pend_del_unpair,
 };
-use crate::r3_f2_gp_ffi::delvec_ffi::dv_core::CDvImage;
-use crate::r3_f2_gp_ffi::delvec_ffi::v2_append::sift_r3_dv_write_delta;
-use crate::r3_f2_gp_ffi::delvec_ffi::{
+use crate::f2::storage::l0::delvec::dv_core::CDvImage;
+use crate::f2::storage::l0::delvec::v2_append::sift_r3_dv_write_delta;
+use crate::f2::storage::l0::delvec::{
     CDvAppend, CDvMark, DESC_DV_BLK_OFF, DESC_SEC_FLAGS_OFF, SIFT_PART_DESC_DV_META,
     SIFT_PART_DESC_DV_TAIL_KNOWN, SIFT_PART_DESC_HAS_DELTA_TAIL, desc_u32_mut,
     sift_r3_dv_image_read,
 };
-use crate::r3_f2_gp_ffi::f2_part_ffi::sift_r3_part_open_desc;
-use crate::r3_f2_gp_ffi::granule_part_ffi::read_exports::sift_r3_part_granule_dir;
-use crate::r3_f2_gp_ffi::{
-    err_from_buf, limit_err, raw_slice, raw_slice_mut, scope_alloc, scope_alloc_huge,
-};
+use crate::f2::storage::part::base::sift_r3_part_open_desc;
+use crate::ffi_guard;
 
 /// # Safety
 /// `recs` and `done` must hold `n` valid entries when `n > 0`.
@@ -278,12 +278,12 @@ pub unsafe extern "C" fn sift_rs_del_apply_dv_delta(
         if st != SiftStatus::Ok {
             return Err(err_from_buf(st, &eb));
         }
-        let sflags = SIFT_PART_DESC_DV_TAIL_KNOWN | SIFT_PART_DESC_HAS_DELTA_TAIL;
+        let sflags = u32::from(SIFT_PART_DESC_DV_TAIL_KNOWN | SIFT_PART_DESC_HAS_DELTA_TAIL);
         // SAFETY: reads `section_flags` from `d` and appends modified copy to `updated` if needed.
         unsafe {
             let cur = *desc_u32_mut(d.cast_mut(), DESC_SEC_FLAGS_OFF);
             if let Some(next_flags) =
-                dv_delta_updated_section_flags(cur, sflags, SIFT_PART_DESC_DV_META)
+                dv_delta_updated_section_flags(cur, sflags, SIFT_PART_DESC_DV_META.into())
             {
                 let idx = *nupdated as usize;
                 let dst = updated.add(idx);
@@ -342,7 +342,7 @@ pub unsafe extern "C" fn sift_rs_del_lf_raced(
             v_cd_appends,
         );
         // SAFETY: `raced_out` is null-checked by `write_opt`.
-        unsafe { crate::r3_f2_gp_ffi::write_opt(raced_out, r) };
+        unsafe { crate::f2::storage::common::write_opt(raced_out, r) };
         Ok(())
     })
 }

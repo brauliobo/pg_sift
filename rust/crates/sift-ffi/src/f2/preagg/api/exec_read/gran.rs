@@ -426,7 +426,7 @@ pub(crate) unsafe fn image_cd_watch_exec(
 /// Extracts element-level row mapping for delta subtraction.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn delta_elem_layout_exec(
-    cd: *const crate::f2_derived_compact_ffi::preagg_types::SiftPreaggCubeDesc,
+    cd: *const crate::f2::storage::preagg::types::SiftPreaggCubeDesc,
     v: *const CGranuleView,
     rows: *const u16,
     nrows: u16,
@@ -518,7 +518,7 @@ pub(crate) unsafe fn gran_open_and_subtract_exec(
     gd: *const CSiftGranuleDesc,
     g: u32,
     want: *const bool,
-    cd: *const crate::f2_derived_compact_ffi::preagg_types::SiftPreaggCubeDesc,
+    cd: *const crate::f2::storage::preagg::types::SiftPreaggCubeDesc,
     grans: *mut CPreaggGran,
     reads: *const c_void,
     ncubes: c_int,

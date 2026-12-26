@@ -94,7 +94,7 @@ pub unsafe extern "C" fn sift_rs_f2a_em_get(
         em_hll_add(&mut ar.global_hll, em_hash64(&gk));
     }
     ar.hll_adds = ar.hll_adds.wrapping_add(1);
-    if (ar.hll_adds & (EM_CHECK_STRIDE - 1)) == 0 {
+    if (ar.hll_adds & (EM_CHECK_STRIDE as u32 - 1)) == 0 {
         // SAFETY: merges HLL.
         unsafe { em_hll_union(ar) };
         if em_too_sparse(ar) {
@@ -294,7 +294,7 @@ unsafe fn em_accept_entity(
         return Ok(false);
     }
     ar.calls = ar.calls.wrapping_add(1);
-    if (ar.calls & (EM_CHECK_STRIDE - 1)) == 0 {
+    if (ar.calls & (EM_CHECK_STRIDE as u32 - 1)) == 0 {
         let mut ab = false;
         // SAFETY: checks abort flag and interrupts.
         let st = unsafe { sift_rs_f2a_em_aborted(a, &mut ab, err) };

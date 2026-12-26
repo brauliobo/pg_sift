@@ -2,84 +2,30 @@
 
 use crate::f2::preagg::pdl_pg::preagg_core::sift_host_preagg_repalloc;
 
-#[inline]
-unsafe fn sift_f2c_current_mem_ctx() -> *mut HostMemCtx {
-    unsafe { (crate::f2::preagg::pdl_pg::preagg_core::sift_f2c_current_mem_ctx()).cast() }
-}
-#[inline]
-unsafe fn sift_derived_list_stamps_current(
-    verdict: *mut c_void,
-    lookup: *const SiftDerivedListPart,
-    snap: *mut c_void,
-) -> bool {
-    unsafe {
-        crate::f2::preagg::pdl_pg::preagg_core::sift_derived_list_stamps_current(
-            verdict.cast(),
-            lookup,
-            snap,
-        )
-    }
-}
-#[inline]
-unsafe fn sift_compact_lineage_dict_map(
-    lin: *const CSiftCompactLineageView,
-    src_idx: u32,
-    leaf: u16,
-    unmapped: *mut bool,
-    ncodes: *mut u32,
-) -> *const u32 {
-    unsafe {
-        crate::f2d_storage_ffi::compact_core_ffi::xform_lineage_api::sift_compact_lineage_dict_map(
-            lin.cast(),
-            src_idx,
-            leaf,
-            unmapped,
-            ncodes,
-        )
-    }
-}
+use crate::f2::preagg::api::am_bridge::sift_f2c_current_mem_ctx;
+use crate::f2::preagg::api::merge_exec::sift_compact_lineage_dict_map;
+use crate::f2::storage::lookup::impact::sift_derived_list_stamps_current;
 
-#[inline]
-unsafe fn sift_part_open_desc(
-    rel: *mut c_void,
-    desc: *const SiftPartDesc,
-    part_id: u32,
-) -> *mut c_void {
-    unsafe { crate::r3_f2_gp_ffi::f2_part_ffi::api::sift_part_open_desc(rel, desc.cast(), part_id) }
-}
-#[inline]
-unsafe fn sift_part_in_memory(
-    rel: *mut c_void,
-    part_in: *const CPartIn,
-    desc_out: *mut SiftPartDesc,
-) -> *mut c_void {
-    unsafe {
-        crate::r3_f2_gp_ffi::f2_part_ffi::api::sift_part_in_memory(
-            rel,
-            part_in.cast(),
-            desc_out.cast(),
-        )
-    }
-}
+use crate::f2::preagg::api::am_bridge::sift_part_open_desc;
+use crate::f2::preagg::api::delta_merge::sift_part_in_memory;
 use crate::f2::preagg::inline_compat::pg_memctx_switch as MemoryContextSwitchTo;
 use crate::f2::preagg::lookup_host_rs::sift_derived_list_view_cache;
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_int, c_void};
 use core::mem::{MaybeUninit, size_of};
 use core::ptr;
 
-use crate::f2::preagg::common::SIFT_DERIVED_BATCH_CD;
-use crate::f2::preagg::common::SIFT_DERIVED_HAS_WHERE_EXC;
-use crate::f2::preagg::common::SIFT_DERIVED_PART_PARTIALS;
-use sift_abi::HostMemCtx;
+use crate::f2::preagg::common::{
+    SIFT_DERIVED_BATCH_CD, SIFT_DERIVED_HAS_WHERE_EXC, SIFT_DERIVED_PART_PARTIALS,
+};
 use sift_abi::ffi::CSiftGranuleDesc;
 use sift_abi::pg::PG_MAX_ALLOC_SIZE;
 
 use crate::c_host::sift_host_free;
-use crate::f2_derived_compact_ffi::{SiftPartDesc, host_alloc_bytes};
-use crate::r3_f2_gp_ffi::granule_part_ffi::write_abi::{CPartIn, CSecInput};
-use crate::r3_f2_pc_ffi::compact_lineage::{CSiftCompactLineageGran, CSiftCompactLineageView};
-use crate::r3_f2_pc_ffi::lookup_route_ffi::CDerivedListBuildView;
-use crate::r3_f2_pc_ffi::pg_rs_call;
+use crate::f2::storage::abi::SiftPartDesc;
+use crate::f2::storage::common::{host_alloc_bytes, pg_rs_call};
+use crate::f2::storage::compact::lineage::{CSiftCompactLineageGran, CSiftCompactLineageView};
+use crate::f2::storage::granule::part::write_abi::{CPartIn, CSecInput};
+use crate::f2::storage::lookup::route::CDerivedListBuildView;
 
 use super::super::derived_abi::{SiftDerivedBuildPrefix, SiftDerivedLedger, SiftDerivedRecord};
 use super::super::derived_budget::sift_derived_progress_carried;
@@ -103,23 +49,15 @@ use super::super::ops::{
 use super::super::sift_preagg_refresh_stats;
 use super::super::spec::sift_rs_preagg_build_concat_gmap;
 use super::cd_stamp::{sift_preagg_cd_folded_matches, sift_preagg_dv_source_aligned};
-use crate::r3_f2_pc_ffi::lookup_raw_map::CDerivedListHdr;
+use crate::f2::storage::lookup::raw_map::CDerivedListHdr;
 
-#[allow(unused_imports)]
 use crate::f2::consts::SIFT_DERIVED_BATCH_DV;
-use crate::f2::preagg::common::SIFT_CLNG_GRAN_EXACT;
-use crate::f2::preagg::common::SIFT_CLNG_GRANULE_CONCAT;
-use crate::f2::preagg::common::SIFT_CLNG_GRANULE_MAP;
-use crate::f2::preagg::common::SIFT_DERIVED_BASE_DICT_REF;
-use crate::f2::preagg::common::SIFT_DERIVED_GRANULE_LINKS;
-use crate::f2::preagg::common::SIFT_DERIVED_PART_ID;
-use crate::f2::preagg::common::SIFT_DERIVED_RETAINED;
-use crate::f2::preagg::common::SIFT_DERIVED_SRC_PATCHED;
-use crate::f2::preagg::common::SIFT_DERIVED_UNSETTLED_DV;
-use crate::f2::preagg::common::SIFT_MLU_CLEAN;
-use crate::f2::preagg::common::SIFT_MLU_DIRTY;
-use crate::f2::preagg::common::SIFT_MLU_ROUTE_ONLY;
-use crate::f2::preagg::common::SIFT_MLU_UNUSABLE;
+use crate::f2::preagg::common::{
+    SIFT_CLNG_GRAN_EXACT, SIFT_CLNG_GRANULE_CONCAT, SIFT_CLNG_GRANULE_MAP,
+    SIFT_DERIVED_BASE_DICT_REF, SIFT_DERIVED_GRANULE_LINKS, SIFT_DERIVED_PART_ID,
+    SIFT_DERIVED_RETAINED, SIFT_DERIVED_SRC_PATCHED, SIFT_DERIVED_UNSETTLED_DV, SIFT_MLU_CLEAN,
+    SIFT_MLU_DIRTY, SIFT_MLU_ROUTE_ONLY, SIFT_MLU_UNUSABLE,
+};
 
 /// C-ABI mirror of `SiftMergeLookupPlan` (`src/col/f2/preagg/merge_lookup.h`).
 #[repr(C)]
@@ -176,23 +114,12 @@ unsafe extern "C" {
 
 }
 
-use crate::f2::preagg::common::MemoryContextDelete;
-use crate::f2::preagg::common::MemoryContextReset;
-#[allow(dead_code)]
-#[inline]
-unsafe fn sift_part_granule_dir(rel: *mut c_void, part: *const c_void) -> *const CSiftGranuleDesc {
-    // SAFETY: delegates to canonical extern "C" declaration in `crate::f2::preagg::common`.
-    unsafe { crate::f2::preagg::common::sift_part_granule_dir(rel, part.cast_mut().cast()) }.cast()
-}
-use crate::f2::preagg::common::bms_next_member;
+use crate::f2::preagg::api::build_cd::sift_part_granule_dir;
+use crate::f2::preagg::common::{MemoryContextDelete, MemoryContextReset, bms_next_member};
 
-#[inline]
-unsafe fn sift_mem_allocset_create(parent: *mut c_void, name: *const c_char) -> *mut c_void {
-    // SAFETY: calls `sift-ffi` Rust implementation directly.
-    unsafe { crate::r3_core_ffi::crt::runtime_ext::sift_mem_allocset_create(parent, name) }
-}
+use crate::f2::storage::compact::exec_core::pg_leaves::sift_mem_allocset_create;
 
-use crate::core_runtime::spool_ffi::sift_spool_read;
+use crate::sys::runtime::spool::sift_spool_read;
 
 /* ---- 1. Merge runs replacing col/f2/preagg/merge_runs.c ---- */
 
@@ -214,7 +141,7 @@ pub unsafe extern "C" fn sift_merge_gran_dv_clean(
         let has_folded = !gs.is_null() && src_gran_idx < count;
         let folded_flags = if has_folded {
             let ents = gs.cast::<u8>().add(16).cast::<super::abi::CGranuleState>();
-            (*ents.add(src_gran_idx as usize)).flags as u16
+            (*ents.add(src_gran_idx as usize)).flags
         } else {
             0
         };
@@ -335,7 +262,7 @@ pub unsafe extern "C" fn sift_merge_build_gran_runs(
             let arr = host_alloc_bytes((nfolded as usize) * size_of::<u16>(), false).cast::<u16>();
             let ents = gs.cast::<u8>().add(16).cast::<super::abi::CGranuleState>();
             for i in 0..nfolded {
-                *arr.add(i as usize) = (*ents.add(i as usize)).flags as u16;
+                *arr.add(i as usize) = (*ents.add(i as usize)).flags;
             }
             arr
         } else {
@@ -703,7 +630,7 @@ pub unsafe extern "C" fn sift_merge_lookup_check_slot(
             || pslot
                 >= (*(*(*p).dlp)
                     .preagg
-                    .cast::<crate::r3_f2_pc_ffi::preagg_v2_wire::CPreaggPart>())
+                    .cast::<crate::f2::storage::preagg::v2_wire::CPreaggPart>())
                 .hdr
                 .ngranules
         {
@@ -767,7 +694,7 @@ pub unsafe extern "C" fn sift_merge_lineage_gmap(
             }
             return (*lin).grans.cast_mut();
         }
-        if ((*lin).hdr.flags & SIFT_CLNG_GRANULE_CONCAT) == 0 {
+        if ((*lin).hdr.flags & SIFT_CLNG_GRANULE_CONCAT as u32) == 0 {
             return ptr::null_mut();
         }
         let sng = host_alloc_bytes((ns.max(1) as usize) * size_of::<u32>(), false).cast::<u32>();
@@ -811,7 +738,7 @@ pub(crate) unsafe fn sift_preagg_read_run(
     ncols: c_int,
     rows: *mut u64,
 ) -> *const c_void {
-    crate::f2::preagg::f2c_phase_visit(crate::f2::preagg::F2C_PV_STREAM_READ_RUN);
+    crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_STREAM_READ_RUN);
     // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         let mut header = [0u64; 3];

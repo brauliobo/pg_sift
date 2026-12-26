@@ -2,8 +2,7 @@
 //! replacing `src/col/f2/rowbuf/reorder.c`.
 
 use core::ffi::{c_int, c_void};
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_f2_l0::rowbuf_algo::{
     apply_perm_copy, gather_elem_spans, plan_and_rewrite_estart, trailing_sub_run_start,
@@ -11,9 +10,8 @@ use sift_f2_l0::rowbuf_algo::{
 use sift_f2_l0::wire::SIFT_BOUND_BYTES;
 
 use crate::c_host::sift_host_free;
-use crate::f2_store::common::host_alloc_raw;
-use crate::f2_store::l0::rowbuf_sort::{SIFT_CELL_F8, SIFT_CELL_INT, SiftRowBuf};
-use crate::r3_f2_gp_ffi::{raw_slice, raw_slice_mut};
+use crate::f2::storage::common::{host_alloc_raw, raw_slice, raw_slice_mut};
+use crate::f2::storage::l0::rowbuf_sort::{SIFT_CELL_F8, SIFT_CELL_INT, SiftRowBuf};
 
 pub type SiftRowDrop =
     unsafe extern "C" fn(rb: *mut SiftRowBuf, r: c_int, arg: *mut c_void) -> bool;

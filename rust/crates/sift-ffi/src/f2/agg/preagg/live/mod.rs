@@ -1,8 +1,8 @@
 //! Complete Rust cutover for `src/col/f2/agg/preagg_live.c`
 //! backed by `#![forbid(unsafe_code)]` `sift_f2_agg::preagg::{live_engine, plan_live}`.
 
-pub(crate) use crate::r3_f2_fm_ffi::col_delta_overlay::CSiftColDeltaPatchIter;
-pub(crate) use crate::r3_f2_fm_ffi::col_delta_overlay::iter::{
+pub(crate) use crate::f2::manifest::col_delta_overlay::CSiftColDeltaPatchIter;
+pub(crate) use crate::f2::manifest::col_delta_overlay::iter::{
     sift_col_delta_find_row, sift_col_delta_patches_all,
 };
 
@@ -63,44 +63,36 @@ use sift_f2_agg::preagg::live_engine::{
     SIFT_CELL_STR, SIFT_PDIM_DICT32, live_dim_transform, patch_vals_equal,
 };
 
-use crate::agg_exec_f2_ffi::f2_proj::CSiftCell;
-use crate::f2c_preagg_derived_ffi::delta_rows_api::sift_preagg_pending_mask;
-use crate::f2c_preagg_derived_ffi::preagg_delta_ffi::sift_rs_preagg_v2_subtract_cols;
-use crate::f2d_storage_ffi::granule_codes_ffi::sift_rs_granule_point_strs;
-use crate::f2d_storage_ffi::granule_core_ffi::{
-    sift_rs_granule_point_f8, sift_rs_granule_point_ints,
-};
-use crate::f2e_f2agg_ffi::abi_readers::part_hdr_dims;
-use crate::f2e_f2agg_ffi::preagg_core_ffi::abi::CSiftF2StoreView;
-use crate::f2e_f2agg_ffi::preagg_core_ffi::host::{
+use crate::agg_core::exec::f2_proj::CSiftCell;
+use crate::f2::agg::abi_readers::part_hdr_dims;
+use crate::f2::agg::preagg::core::abi::CSiftF2StoreView;
+use crate::f2::agg::preagg::core::host::{
     has_err, pg_alloc_cur, pg_bms_next, sift_f2e_pg_bms_is_member, sift_pg_pp_call_c,
     sift_pg_pp_note_stat,
 };
-use crate::f2e_f2agg_ffi::preagg_elem_month::{
+use crate::f2::agg::preagg::elem_month::{
     CSiftF2GranOffer, CSiftPreaggCubeDesc, SIFT_PREAGG_MAX_DIMS,
 };
-use crate::f2e_f2agg_ffi::preagg_scope::CSiftKeyDict;
+use crate::f2::agg::preagg::scope::CSiftKeyDict;
+use crate::f2::preagg::delta::sift_rs_preagg_v2_subtract_cols;
+use crate::f2::preagg::delta_rows_api::sift_preagg_pending_mask;
+use crate::f2::storage::granule::codes::sift_rs_granule_point_strs;
+use crate::f2::storage::granule::core::{sift_rs_granule_point_f8, sift_rs_granule_point_ints};
+use crate::f2::storage::l0::delvec::dv_exports::sift_r3_dv_mask64;
 use crate::guard::opt_slice;
 use crate::r3_aex_ffi::agg_abi::CSiftAggSpec;
-use crate::r3_f2_gp_ffi::delvec_ffi::dv_exports::sift_r3_dv_mask64;
 use sift_abi::SiftErrBuf;
 pub(crate) use sift_abi::format::SIFT_DV_MASK_WORDS;
 
-pub(crate) use crate::f2::agg::consts::SIFT_PAG_NBINS;
-pub(crate) use crate::f2::agg::consts::SIFT_PMEAS_F8;
-pub(crate) use crate::f2::agg::consts::SIFT_PMEAS_INT64;
-pub(crate) use crate::f2::agg::consts::SIFT_PMEAS_NUM64;
-pub(crate) use crate::f2::agg::consts::SIFT_PREAGG_DEAD_MAX;
+pub(crate) use crate::f2::agg::consts::{
+    SIFT_PAG_NBINS, SIFT_PMEAS_F8, SIFT_PMEAS_INT64, SIFT_PMEAS_NUM64, SIFT_PREAGG_DEAD_MAX,
+};
 pub(crate) use crate::f2::storage::abi::consts::SIFT_PMEAS_F4;
 pub(crate) const SIFT_PM_IS_NUM64: u32 = 32;
-pub(crate) use crate::f2::agg::consts::ASRC_DIST;
-pub(crate) use crate::f2::agg::consts::ASRC_HLL;
-pub(crate) use crate::f2::agg::consts::FIRST_LOW_INVALID_HEAP_ATT;
-pub(crate) use crate::f2::agg::consts::SIFT_CD_ATT_TID_REMAP;
-pub(crate) use crate::f2::agg::consts::SIFT_DERIVED_LEAF_BASE;
-pub(crate) use crate::f2::agg::consts::SIFT_PDIST_I64_LIST;
-pub(crate) use crate::f2::agg::consts::SIFT_PDIST_U32_LIST;
-#[allow(unused_imports)]
+pub(crate) use crate::f2::agg::consts::{
+    ASRC_DIST, ASRC_HLL, FIRST_LOW_INVALID_HEAP_ATT, SIFT_CD_ATT_TID_REMAP, SIFT_DERIVED_LEAF_BASE,
+    SIFT_PDIST_I64_LIST, SIFT_PDIST_U32_LIST,
+};
 pub(crate) use crate::f2::consts::SIFT_PDIST_PATCHED;
 
 pub(crate) const SLUG_BASELINE_UNAVAIL: &[u8] = b"baseline_dv_unavailable\0";
@@ -355,17 +347,9 @@ const _: () = {
     assert!(offset_of!(CLivePreagg, stored) == 11240);
 };
 
-#[inline]
-const fn pag_bins_size(cd: &CSiftPreaggCubeDesc) -> usize {
-    if cd.bin_meas != 0 { 24 } else { 0 }
-}
+use crate::f2::agg::map::contract::pag_bins_size;
 
-#[inline]
-const fn pag_enum_size(cd: &CSiftPreaggCubeDesc) -> usize {
-    let a = if (cd.flags & (1 << 4)) != 0 { 48 } else { 0 };
-    let b = if (cd.flags & (1 << 5)) != 0 { 16 } else { 0 };
-    a + b
-}
+use crate::f2::agg::map::dim::pag_enum_size;
 
 #[inline]
 const fn pag_fact_size(cd: &CSiftPreaggCubeDesc) -> usize {
@@ -376,10 +360,7 @@ const fn pag_fact_size(cd: &CSiftPreaggCubeDesc) -> usize {
     }
 }
 
-#[inline]
-const fn pag_cell_ndist(cd: &CSiftPreaggCubeDesc) -> usize {
-    (cd.ndistinct as usize) * if cd.bin_meas != 0 { 6 } else { 1 }
-}
+use crate::f2::agg::map::dim::pag_cell_ndist;
 
 #[inline]
 pub(crate) const fn pag_cell_size(cd: &CSiftPreaggCubeDesc) -> usize {

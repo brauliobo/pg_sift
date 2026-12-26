@@ -3,8 +3,7 @@
 
 use core::cmp::Ordering;
 use core::ffi::{CStr, c_char, c_int, c_void};
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;

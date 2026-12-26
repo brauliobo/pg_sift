@@ -1,7 +1,7 @@
 //! C-ABI FFI cutover for `src/col/f2/agg/card_shm.c` (`col/f2/agg/card_int.h`):
 //! Shared-memory seqlock cache for Format 2.0 planner card summaries.
 
-pub(crate) use crate::f2e_f2agg_ffi::leaf_f2e::{
+pub(crate) use crate::f2::agg::leaf::ops::{
     sift_f2e_pg_card_shm_alloc_view, sift_f2e_pg_card_shm_alloc_zones, sift_f2e_pg_card_shm_attach,
     sift_f2e_pg_card_shm_export_view, sift_f2e_pg_card_shm_make_key_inputs,
 };
@@ -10,16 +10,17 @@ use core::mem::size_of;
 use core::ptr;
 use core::sync::atomic::{AtomicBool, AtomicPtr, AtomicU32, Ordering, fence};
 
-use crate::f2e_f2agg_ffi::card_mstats::{CSiftCardJoint, CSiftColCardStats, SIFT_CARD_JOINT_MAX};
-use crate::f2e_f2agg_ffi::colstat::CRelFileLocator;
-use crate::f2e_f2agg_ffi::synopsis::CSiftCardPartition;
+use crate::f2::agg::stats::card_mstats::{CSiftCardJoint, CSiftColCardStats, SIFT_CARD_JOINT_MAX};
+use crate::f2::agg::stats::colstat::CRelFileLocator;
+use crate::f2::agg::stats::synopsis::CSiftCardPartition;
 
 use crate::f2::agg::consts::SIFT_AGG_CARD_PARTS;
 const CARD_SHM_SLOTS: usize = 16;
 const CARD_SHM_MAX_COLS: usize = 64;
 const CARD_SHM_MAX_ZCOLS: usize = 16;
 const CARD_SHM_MAX_PARTS: usize = 128;
-const SIFT_CARD_SAMPLE_GRANULES: usize = 64;
+
+use crate::f2::consts::SIFT_CARD_SAMPLE_GRANULES;
 
 /// C-ABI mirror of `CardShmKey` (`src/col/f2/agg/card_int.h`).
 #[repr(C)]

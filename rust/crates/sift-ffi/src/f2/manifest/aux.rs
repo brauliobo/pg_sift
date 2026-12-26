@@ -3,8 +3,7 @@
 //! and `PackOwners` (`POWN`), replacing `src/core/f2/manifest/scopedir.c` and
 //! cutting over core tier/tail/owner operations.
 
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_manifest::meta::MetaPage;

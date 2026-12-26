@@ -347,7 +347,7 @@ pub(crate) unsafe fn sift_rs_granule_exc_payload_in(
                     // SAFETY: `vr.chunks` holds `nchunks` chunk pointers.
                     let cp = unsafe { *vr.chunks.add((col + 1) as usize) };
                     if cp.is_null() {
-                        return Err(crate::f2d_storage_ffi::invalid_err(format!(
+                        return Err(crate::f2::storage::common::invalid_err(format!(
                             "sift: chunk {} is not loaded in the granule view",
                             col + 1
                         )));

@@ -22,17 +22,16 @@ use sift_f2_wire::tail_pass::relocate::{
 use sift_f2_wire::tail_plan::{self, Part, Pick, Span};
 use sift_host::SiftError;
 
-use crate::f2d_storage_ffi::abi::CExtent;
-use crate::f2d_storage_ffi::err_from_buf;
-use crate::f2d_storage_ffi::pg_prims::{
+use crate::f1::store::space_ops::sift_maint_standby_streams;
+use crate::f2::storage::abi::base::CExtent;
+use crate::f2::storage::common::{err_from_buf, pg_mcxt_delete, pg_mcxt_reset, pg_rs_call_out};
+use crate::f2::storage::root::pg_prims::{
     pace_pay, sift_f2_pg_check_interrupts_try, vac_delay_point,
 };
 use crate::guard::{opt_slice, run_ffi};
-use crate::r3_core_ffi::horizon::sift_horizon_vacuum_read_end;
-use crate::r3_core_ffi::memtrack::sift_mem_release_os;
-use crate::r3_f1_ct_ffi::core_space_ops::sift_maint_standby_streams;
-use crate::r3_f2_pc_ffi::{pg_mcxt_delete, pg_mcxt_reset, pg_rs_call_out};
-use crate::tbc_rest_ffi::shm_lease::sift_lease_gen_cursor;
+use crate::sys::crt::horizon::sift_horizon_vacuum_read_end;
+use crate::sys::crt::memtrack::sift_mem_release_os;
+use crate::sys::shm::shm_lease::sift_lease_gen_cursor;
 
 use self::collect::{slab_run_start, tail_collect};
 use self::move_ops::{tail_move_below, tail_move_pieces};
@@ -45,7 +44,7 @@ use self::prims::{
     sift_f2s3_tail_write_pref_cb_try,
 };
 use self::rehome::run_rehome_impl;
-use crate::f2d_storage_ffi::pg_prims::sift_f2_pg_horizon_vac_begin_try;
+use crate::f2::storage::root::pg_prims::sift_f2_pg_horizon_vac_begin_try;
 
 struct RelocateHost {
     rel: *mut c_void,
@@ -433,7 +432,6 @@ pub unsafe extern "C" fn sift_f2_tail_relocate(
 
 /// # Safety
 /// `rel` must be valid; `guard` may be null; `write_fn` is a valid C callback.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tail_write_below_cut(
     rel: *mut c_void,
     want_blocks: u64,

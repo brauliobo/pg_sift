@@ -2,11 +2,11 @@
 //! cube dimension/measure/distinct lookup, dictionary loading, distinct-cell validation,
 //! nullflag & dimension predicate classification/evaluation, and range-month matching.
 
-use crate::f2c_preagg_derived_ffi::lookup_host_rs::sift_derived_list_dict;
-pub(crate) use crate::f2e_f2agg_ffi::leaf_f2e::{
+pub(crate) use crate::f2::agg::leaf::ops::{
     sift_f2e_pg_bms_is_member, sift_f2e_pg_gran_hdr_chunk_no_overflow, sift_f2e_pg_part_dict_load,
     sift_f2e_pg_part_gran_nrows,
 };
+use crate::f2::preagg::lookup_host_rs::sift_derived_list_dict;
 pub(crate) mod dicts;
 pub(crate) mod preds;
 pub(crate) mod range;
@@ -15,23 +15,22 @@ pub use dicts::*;
 pub use preds::*;
 pub use range::*;
 
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 
-use crate::agg2_planner_ffi::star_probe::sift_star_gather_bits;
-use crate::agg2_planner_ffi::star_probe::sift_star_gather_str;
-use crate::agg2_planner_ffi::star_push::sift_star_dim_range;
-use crate::f2_part_l0_ffi::zone_verdict::{SiftColDef, SiftZone};
-use crate::f2d_storage_ffi::part_pin_scan_ffi::sift_f2_exc_has;
-use crate::f2e_f2agg_ffi::preagg_core_ffi::{sift_agg_dict_gen, sift_agg_preagg_row_dim};
-use crate::f2e_f2agg_ffi::preagg_dist::bind::sift_agg_preagg_cell_month;
-use crate::f2e_f2agg_ffi::preagg_dist::bind::sift_agg_preagg_month_pred_verdict;
-use crate::f2e_f2agg_ffi::preagg_elem_month::{
-    CSiftPreaggCubeDesc, SIFT_PDIM_DATE_DAY, SIFT_PDIM_DATE_MONTH, SIFT_PDIM_DATE_YEAR,
-    SIFT_PDIM_DICT32, SIFT_PDIM_INT64, SIFT_PDIM_MONTH,
+use crate::agg_core::exec::distinct_key::sift_distinct_f64_bits;
+use crate::agg_core::plan::star_probe::{sift_star_gather_bits, sift_star_gather_str};
+use crate::agg_core::plan::star_push::sift_star_dim_range;
+use crate::f2::agg::preagg::core::{sift_agg_dict_gen, sift_agg_preagg_row_dim};
+use crate::f2::agg::preagg::dist::bind::{
+    sift_agg_preagg_cell_month, sift_agg_preagg_month_pred_verdict,
 };
-use crate::flip5_agg_exec::distinct_key::sift_distinct_f64_bits;
-use crate::r3_f2as_ffi::sink_ext_slice::make_strview;
+use crate::f2::agg::preagg::elem_month::{
+    CSiftPreaggCubeDesc, SIFT_PDIM_DATE_MONTH, SIFT_PDIM_DICT32, SIFT_PDIM_MONTH,
+};
+use crate::f2::agg::sink::slice::make_strview;
+use crate::f2::storage::l0::zone_verdict::{SiftColDef, SiftZone};
+use crate::f2::storage::part::pin_scan::sift_f2_exc_has;
 use sift_abi::col::{
     SIFT_COLD_ASTEXT, SIFT_COLD_DERIVED, SIFT_COLOP_CONTAINS, SIFT_COLOP_EQ, SIFT_COLOP_GE,
     SIFT_COLOP_GT, SIFT_COLOP_IN, SIFT_COLOP_ISNULL, SIFT_COLOP_LE, SIFT_COLOP_LT, SIFT_COLOP_NE,
@@ -41,18 +40,16 @@ use sift_abi::col::{
 };
 use sift_abi::format::{
     SIFT_PCUBE_ELEM_ENUM, SIFT_PCUBE_ELEM_ENUM_NN, SIFT_PCUBE_PER_FACT, SIFT_PDIM_IMAGE32,
-    SIFT_PDIM_NULLFLAG, SIFT_ZONE_FLOAT, SIFT_ZONE_NONE,
+    SIFT_PDIM_NULLFLAG, SIFT_ZONE_NONE,
 };
 
 // SiftAggElemFn (`src/agg/ext.h`)
 use crate::abi::SAGG_E_RECORDSET;
-#[allow(unused_imports)]
 use crate::abi::consts::SAGG_E_ELEMS_TEXT;
 const SAGG_E_MEMBERS: u32 = 6;
 const SAGG_E_EACH: u32 = 7;
 
-use crate::f2::agg::consts::SIFT_DERIVED_LEAF_BASE;
-use crate::f2::agg::consts::SIFT_DICT_KIND_STR;
+use crate::f2::agg::consts::{SIFT_DERIVED_LEAF_BASE, SIFT_DICT_KIND_STR};
 
 // SiftPreaggDimKind extras
 
@@ -62,15 +59,11 @@ use crate::f2::storage::abi::consts::SIFT_PAG_ENUM_SLOTS;
 
 use crate::f2::agg::consts::SIFT_PDIST_EMPTY;
 const SIFT_PDIST_DICT_BM: u8 = 1;
-use crate::f2::agg::consts::SIFT_PDIST_I64_COUNTED;
-use crate::f2::agg::consts::SIFT_PDIST_I64_DELTA;
-use crate::f2::agg::consts::SIFT_PDIST_I64_DELTA_C;
-use crate::f2::agg::consts::SIFT_PDIST_I64_FIXED;
-use crate::f2::agg::consts::SIFT_PDIST_I64_LIST;
-use crate::f2::agg::consts::SIFT_PDIST_INLINE_I64;
-use crate::f2::agg::consts::SIFT_PDIST_MODE_MASK;
-use crate::f2::agg::consts::SIFT_PDIST_OVERFLOW;
-use crate::f2::agg::consts::SIFT_PDIST_U32_LIST;
+use crate::f2::agg::consts::{
+    SIFT_PDIST_I64_COUNTED, SIFT_PDIST_I64_DELTA, SIFT_PDIST_I64_DELTA_C, SIFT_PDIST_I64_FIXED,
+    SIFT_PDIST_I64_LIST, SIFT_PDIST_INLINE_I64, SIFT_PDIST_MODE_MASK, SIFT_PDIST_OVERFLOW,
+    SIFT_PDIST_U32_LIST,
+};
 
 // SiftColStore / Type / Flags / Op
 
@@ -84,11 +77,9 @@ const SIFT_PPASS_NONE: u32 = 0;
 const SIFT_PPASS_FULL: u32 = 1;
 const SIFT_PPASS_PARTIAL_MONTH: u32 = 2;
 
-use crate::f2::agg::consts::SSC_F64;
-use crate::f2::agg::consts::SSC_STR;
+use crate::f2::agg::consts::{SSC_F64, SSC_STR};
 
 /// C-ABI mirror of `SiftPartDict` (`src/col/granule/granule.h`).
-#[allow(unused_imports)]
 pub use crate::f2::storage::abi::base::CPartDict as CSiftPartDict;
 
 pub use crate::f2::agg::preagg::cells::CSiftPreaggDistRef;
@@ -126,44 +117,29 @@ const _: () = {
 };
 
 #[inline]
-const fn is_dict_dim(kind: u8) -> bool {
+pub(crate) const fn is_dict_dim(kind: u8) -> bool {
     kind == SIFT_PDIM_DICT32 || kind == SIFT_PDIM_IMAGE32
 }
 
 #[inline]
-const fn is_month_dim(kind: u8) -> bool {
+pub(crate) const fn is_month_dim(kind: u8) -> bool {
     kind == SIFT_PDIM_MONTH || kind == SIFT_PDIM_DATE_MONTH
 }
 
-#[inline]
-const fn is_date_day_dim(kind: u8) -> bool {
-    kind == SIFT_PDIM_INT64 || kind == SIFT_PDIM_DATE_DAY
-}
+use crate::f2::agg::preagg::dist::is_date_day_dim;
+
+use crate::f2::agg::preagg::dist::trunc_is_date;
+
+use crate::f2::agg::preagg::dist::trunc_stride;
 
 #[inline]
-const fn trunc_is_date(kind: u8) -> bool {
-    kind >= SIFT_PDIM_DATE_DAY && kind <= SIFT_PDIM_DATE_YEAR
-}
-
-#[inline]
-const fn trunc_stride(kind: u8) -> i64 {
-    crate::f2e_f2agg_ffi::preagg_trunc_stride(kind)
-}
-
-#[inline]
-const fn ts_finite(t: i64) -> bool {
+pub(crate) const fn ts_finite(t: i64) -> bool {
     t != i64::MIN && t != i64::MAX
 }
 
-#[inline]
-const fn calendar_date_ts(day: i64) -> Option<i64> {
-    sift_f2_preagg::spec::date_to_timestamp(day)
-}
+use crate::f2::agg::preagg::dist::calendar_date_ts;
 
-#[inline]
-const fn calendar_trunc(ts: i64, stride: i64) -> Option<i64> {
-    sift_f2_preagg::spec::calendar_trunc(ts, stride)
-}
+use crate::f2::agg::preagg::dist::calendar_trunc;
 
 #[inline]
 const fn preagg_trunc_aligned(kind: u8, raw: i64) -> bool {
@@ -250,13 +226,10 @@ const fn pag_dist_integer(mode: u8) -> bool {
     )
 }
 
-#[inline]
-const fn zone_has_int_range(z: &SiftZone) -> bool {
-    (z.flags & (SIFT_ZONE_NONE | SIFT_ZONE_FLOAT)) == 0
-}
+use crate::f2::agg::preagg::dist::zone_has_int_range;
 
 #[inline]
-unsafe fn def_has_kinds(d: &SiftColDef) -> bool {
+pub(crate) unsafe fn def_has_kinds(d: &SiftColDef) -> bool {
     if d.store == SIFT_COLS_VAR || d.lane != 0 || (d.flags & SIFT_COLD_DERIVED) != 0 {
         return false;
     }

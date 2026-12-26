@@ -67,7 +67,7 @@ pub(crate) fn chunk_strs_own_impl(
                 })
             } else {
                 let ddict = if (rf.enc & SIFT_ENC_PART_DICT) != 0 {
-                    part_dict_zstd(part_dict(c, SIFT_DICT_KIND_ZSTD)?)
+                    part_dict_zstd(part_dict(c, SIFT_DICT_KIND_ZSTD as i32)?)
                 } else {
                     ptr::null()
                 };
@@ -270,7 +270,7 @@ pub(crate) fn chunk_block_strs_own_impl(
     // SAFETY: `c.ref_` is valid.
     let rf = unsafe { &*c.ref_ };
     let ddict = if (rf.enc & SIFT_ENC_PART_DICT) != 0 {
-        part_dict_zstd(part_dict(c, SIFT_DICT_KIND_ZSTD)?)
+        part_dict_zstd(part_dict(c, SIFT_DICT_KIND_ZSTD as i32)?)
     } else {
         ptr::null()
     };
@@ -352,7 +352,7 @@ pub(crate) fn chunk_str_one_impl(
         return chunk_fixed16_sel_impl(c, &uk, 1, p, len);
     }
     if c.enc == SIFT_CENC_DICT_CODE && (rf.enc & SIFT_ENC_PART_DICT) != 0 {
-        let pd = part_dict(c, SIFT_DICT_KIND_STR)?;
+        let pd = part_dict(c, SIFT_DICT_KIND_STR as i32)?;
         let cc = cc_blob_open_impl(c.body, c.body_len, c.nnonnull as u32, None)?;
         let mut code: i64 = 0;
         let mut eb = SiftErrBuf::zeroed();

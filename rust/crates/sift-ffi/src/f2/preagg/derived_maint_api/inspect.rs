@@ -1,13 +1,11 @@
 //! Direct Rust orchestration replacing `src/col/f2/derived/inspect.c`.
 
 use crate::f2::preagg::pdl_pg::derived_am::sift_derived_part_id;
-use crate::f2::preagg::pdl_pg::derived_ops::sift_host_derived_check_interrupts;
-use crate::f2::preagg::pdl_pg::derived_ops::sift_host_derived_note_unusable_pg;
+use crate::f2::preagg::pdl_pg::derived_ops::{
+    sift_host_derived_check_interrupts, sift_host_derived_note_unusable_pg,
+};
 
-#[inline]
-unsafe fn sift_f2c_current_mem_ctx() -> *mut HostMemCtx {
-    unsafe { (crate::f2::preagg::pdl_pg::preagg_core::sift_f2c_current_mem_ctx()).cast() }
-}
+use crate::f2::preagg::api::am_bridge::sift_f2c_current_mem_ctx;
 #[inline]
 unsafe fn sift_host_derived_status_run_pg(
     row: *mut c_void,
@@ -53,8 +51,7 @@ use core::ffi::{c_char, c_int, c_void};
 use core::mem::{MaybeUninit, size_of};
 use core::ptr;
 
-use crate::r3_core_ffi::horizon::sift_horizon_read_unguard;
-use sift_abi::HostMemCtx;
+use crate::sys::crt::horizon::sift_horizon_read_unguard;
 use sift_f2_derived::record::is_synthetic_gen;
 use sift_f2_derived::status::SiftDerivedDirty;
 
@@ -75,17 +72,15 @@ use crate::f2::preagg::derived_status::{
     sift_derived_payload_reps, sift_derived_plan_is_incremental, sift_derived_slack_bytes,
     sift_derived_within_diag_budget,
 };
-use crate::f2_derived_compact_ffi::{SiftPartDesc, host_alloc_bytes};
-use crate::r3_f2_pc_ffi::lookup_impact_ffi::sift_lookup_impact_label;
+use crate::f2::storage::abi::SiftPartDesc;
+use crate::f2::storage::common::host_alloc_bytes;
+use crate::f2::storage::lookup::impact::sift_lookup_impact_label;
 
-#[allow(unused_imports)]
 use crate::f2::consts::SIFT_DERIVED_STALE;
-use crate::f2::preagg::common::SIFT_AM_PREAGG;
-use crate::f2::preagg::common::SIFT_AM_SCOPE;
-use crate::f2::preagg::common::SIFT_DERIVED_BUILDING;
-use crate::f2::preagg::common::SIFT_DERIVED_DETACHED;
-use crate::f2::preagg::common::SIFT_DERIVED_DIAG_HAS_DIRTY;
-use crate::f2::preagg::common::SIFT_DERIVED_READY;
+use crate::f2::preagg::common::{
+    SIFT_AM_PREAGG, SIFT_AM_SCOPE, SIFT_DERIVED_BUILDING, SIFT_DERIVED_DETACHED,
+    SIFT_DERIVED_DIAG_HAS_DIRTY, SIFT_DERIVED_READY,
+};
 
 type DerivedPartFn = unsafe extern "C" fn(*mut c_void, u64, *const SiftPartDesc, *mut c_void);
 
@@ -120,20 +115,11 @@ pub struct CDerivedStatusReadOut {
     pub derived_lag: *const c_char,
 }
 
-use crate::f2::preagg::common::MemoryContextDelete;
-use crate::f2::preagg::common::MemoryContextReset;
+use crate::f2::preagg::common::{MemoryContextDelete, MemoryContextReset};
 
-#[inline]
-unsafe fn sift_mem_allocset_create(parent: *mut c_void, name: *const c_char) -> *mut c_void {
-    // SAFETY: calls `sift-ffi` Rust implementation directly.
-    unsafe { crate::r3_core_ffi::crt::runtime_ext::sift_mem_allocset_create(parent, name) }
-}
+use crate::f2::storage::compact::exec_core::pg_leaves::sift_mem_allocset_create;
 
-#[inline]
-unsafe fn sift_horizon_read_guard(rel: *mut c_void) -> bool {
-    // SAFETY: calls `sift-ffi` Rust implementation directly.
-    unsafe { crate::r3_core_ffi::crt::runtime::sift_horizon_read_guard(rel) }
-}
+use crate::f2::preagg::api::synopsis_kll::sift_horizon_read_guard;
 
 /// Visits every unique payload part in a derived index (`sift_derived_inspect_parts`).
 ///
@@ -217,7 +203,7 @@ unsafe fn compute_derived_state(
 /// # Safety
 /// `ledger` must be valid.
 pub(crate) unsafe fn derived_ledger_gens(ledger: *const SiftDerivedLedger) -> c_int {
-    crate::f2::preagg::f2c_phase_visit(crate::f2::preagg::F2C_PV_DER_LEDGER_GENS);
+    crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_DER_LEDGER_GENS);
     // SAFETY: `ledger` is valid.
     unsafe {
         if (*ledger).gens_valid {
@@ -274,7 +260,7 @@ unsafe fn derived_dirty_summary(
     scope_root: *const SiftDerivedRecord,
     state: u8,
 ) -> SiftDerivedDirty {
-    crate::f2::preagg::f2c_phase_visit(crate::f2::preagg::F2C_PV_DER_DIRTY_SUMMARY);
+    crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_DER_DIRTY_SUMMARY);
     // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         let mut dirty = MaybeUninit::<SiftDerivedDirty>::zeroed().assume_init();
@@ -513,7 +499,7 @@ pub unsafe extern "C" fn sift_derived_status(
     base: *mut c_void,
     index: *mut c_void,
 ) {
-    crate::f2::preagg::f2c_phase_visit(crate::f2::preagg::F2C_PV_DER_STATUS);
+    crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_DER_STATUS);
     // SAFETY: delegates PG subxact + `StatusRow` formatting to thin PG shim.
     unsafe {
         sift_host_derived_status_run_pg(row, heap, base, index, status_read_cb, status_due_cb);

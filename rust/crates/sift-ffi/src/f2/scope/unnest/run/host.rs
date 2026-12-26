@@ -1,36 +1,42 @@
 //! C-ABI `extern "C"` leaf imports for `r3_f2su_ffi::unnest_*` (thin `host_pg` & non-throwing C leaves).
 
-pub(crate) use crate::f2e_f2agg_ffi::leaf_f2e::{
-    t_pg_node_pred, u_pg_alloc, u_pg_att_map, u_pg_bq_filter, u_pg_bq_open, u_pg_clause_bind,
-    u_pg_const_extract, u_pg_datum_copy, u_pg_doc_payload, u_pg_elem_col_vec, u_pg_elem_eval,
-    u_pg_elem_eval_open, u_pg_elem_leaf_pred, u_pg_elem_pushes, u_pg_emit_late, u_pg_err_rethrow,
-    u_pg_estate_open, u_pg_eval_param, u_pg_float_overflow, u_pg_free_exec, u_pg_get_opcode,
-    u_pg_globals, u_pg_gsink_finish, u_pg_heap_attno, u_pg_heap_fetch_qual, u_pg_heap_late_keep,
-    u_pg_heap_next, u_pg_heap_open, u_pg_heap_val, u_pg_host_leaves, u_pg_json_arr_len,
-    u_pg_json_exc, u_pg_kexpr_open, u_pg_kexpr_var, u_pg_key_value_text, u_pg_list_nth_int,
-    u_pg_map_begin, u_pg_map_end, u_pg_mcxt_ctx, u_pg_member_meta, u_pg_node_unpack,
-    u_pg_op_strategy, u_pg_pair_buf_op, u_pg_par_plan_scan, u_pg_par_setup, u_pg_pdel_lookup,
-    u_pg_pgexpr_derive, u_pg_phase_visit, u_pg_pipe_gated, u_pg_pipe_sink, u_pg_prep_in_estate,
-    u_pg_recfn_values, u_pg_rel_meta, u_pg_row_test_one, u_pg_row_tests_eval, u_pg_row_tests_open,
-    u_pg_scope_row_wanted, u_pg_spec_vatt_col, u_pg_star_attach, u_pg_star_scan_keys,
-    u_pg_try_col_read, u_pg_type_meta, u_pg_un_emit_op, u_pg_un_month_col, u_pg_un_pairs_new,
-    u_pg_un_setup, u_pg_vet_begin, u_pg_where_array_ops, u_pg_where_estate, u_pg_zone_tests,
+pub(crate) use crate::f2::scope::leaf::g3_unnest_a::{
+    u_pg_alloc, u_pg_bq_filter, u_pg_bq_open, u_pg_clause_bind, u_pg_const_extract,
+    u_pg_datum_copy, u_pg_elem_col_vec, u_pg_elem_eval, u_pg_elem_eval_open, u_pg_float_overflow,
+    u_pg_globals, u_pg_heap_attno, u_pg_host_leaves, u_pg_list_nth_int, u_pg_map_begin,
+    u_pg_map_end, u_pg_mcxt_ctx, u_pg_node_unpack, u_pg_pair_buf_op, u_pg_pdel_lookup,
+    u_pg_phase_visit, u_pg_pipe_sink, u_pg_spec_vatt_col, u_pg_star_attach, u_pg_star_scan_keys,
+    u_pg_type_meta, u_pg_un_emit_op, u_pg_un_month_col, u_pg_un_pairs_new, u_pg_un_setup,
+    u_pg_vet_begin, u_pg_zone_tests,
 };
+pub(crate) use crate::f2::scope::leaf::g3_unnest_b1::{
+    u_pg_doc_payload, u_pg_estate_open, u_pg_free_exec, u_pg_json_arr_len, u_pg_json_exc,
+    u_pg_kexpr_open, u_pg_kexpr_var, u_pg_member_meta, u_pg_pgexpr_derive, u_pg_prep_in_estate,
+    u_pg_row_tests_eval, u_pg_row_tests_open, u_pg_scope_row_wanted,
+};
+pub(crate) use crate::f2::scope::leaf::g3_unnest_b2::{
+    u_pg_att_map, u_pg_elem_leaf_pred, u_pg_elem_pushes, u_pg_emit_late, u_pg_err_rethrow,
+    u_pg_eval_param, u_pg_get_opcode, u_pg_gsink_finish, u_pg_heap_fetch_qual, u_pg_heap_late_keep,
+    u_pg_heap_next, u_pg_heap_open, u_pg_heap_val, u_pg_key_value_text, u_pg_op_strategy,
+    u_pg_par_plan_scan, u_pg_par_setup, u_pg_pipe_gated, u_pg_recfn_values, u_pg_rel_meta,
+    u_pg_row_test_one, u_pg_try_col_read, u_pg_where_array_ops, u_pg_where_estate,
+};
+pub(crate) use crate::f2::scope::leaf::g3_unnest_two::t_pg_node_pred;
 use core::ffi::{c_char, c_int, c_void};
 
 use sift_abi::{HostMemCtx, SiftErrBuf};
 
+use crate::agg_core::exec::CSiftGranuleDict;
 use crate::agg1_exec_ffi::group_rec::{CSiftAggAccIn, CSiftAggStrIn};
 use crate::f2::scope::unnest::run::abi::{CSiftAggCol, CSiftAggDerive};
-use crate::flip5_agg_exec::CSiftGranuleDict;
 use crate::r3_aex_ffi::agg_abi::{
     CSiftAggExt, CSiftAggPipe, CSiftAggPipeGate, CSiftAggSpec, CSiftAggXElem,
 };
 use crate::r3_aex_ffi::group_abi::CSiftAggGroup;
 
-pub(crate) use crate::f2e_f2agg_ffi::map_kmap_ffi::sift_agg_pgexpr_item;
+pub(crate) use crate::f2::agg::map::kmap::sift_agg_pgexpr_item;
 
-pub use crate::r3_f2as_ffi::pg_bridge_a::{sift_r3_pg_list_len, sift_r3_pg_list_nth};
+pub use crate::f2::agg::leaf::pg_bridge_a::{sift_r3_pg_list_len, sift_r3_pg_list_nth};
 
 #[allow(clashing_extern_declarations)]
 unsafe extern "C" {
@@ -55,19 +61,14 @@ unsafe extern "C" {
 
     // Guarded leaves in `src/host_pg/f2_agg_pg_unnest.c`:
 }
-#[allow(unused_imports)]
 pub use crate::abi::externs::MemoryContextDelete;
-#[allow(unused_imports)]
-pub use crate::pg::externs::FreeErrorData;
-#[allow(unused_imports)]
-pub use crate::pg::externs::MemoryContextReset;
+pub use crate::pg::externs::{FreeErrorData, MemoryContextReset};
 
 #[inline]
 pub unsafe fn sift_agg_gsink_emit(sink: *mut c_void, w: c_int, r: *const c_void) {
     unsafe { crate::r3_aex_ffi::handles::sift_agg_gsink_emit(sink.cast(), w, r) };
 }
 
-#[allow(unused_imports)]
 pub use crate::col::shred::host_b::sift_shred_held_int;
 
 #[inline]
@@ -114,7 +115,7 @@ pub unsafe fn sift_f2_agg_dict_resolve_cached(
 ) -> u32 {
     // SAFETY: calls `sift-ffi` Rust implementation directly.
     unsafe {
-        crate::f2e_f2agg_ffi::scan_fill_ffi::member::sift_f2_agg_dict_resolve_cached(
+        crate::f2::agg::scan::fill::member::sift_f2_agg_dict_resolve_cached(
             cd, cg, cc, d, gen_id, k, kl,
         )
     }
@@ -123,7 +124,7 @@ pub unsafe fn sift_f2_agg_dict_resolve_cached(
 #[inline]
 pub unsafe fn sift_agg_vec_of_gen(spec: *const CSiftAggSpec, v: c_int) -> bool {
     // SAFETY: calls `sift-ffi` Rust implementation directly.
-    unsafe { crate::r3_agv_ffi::s1_gen_exports::sift_agg_vec_of_gen(spec.cast(), v) }
+    unsafe { crate::agg_core::exec::s1_gen_exports::sift_agg_vec_of_gen(spec.cast(), v) }
 }
 
 #[inline]
@@ -146,12 +147,12 @@ pub unsafe fn sift_agg_unnest_path_bounds(x: *const CSiftAggExt) -> *mut c_void 
 
 #[inline]
 pub unsafe fn sift_f2_def_top_key(
-    d: *const crate::f2d_storage_ffi::abi::CColDef,
+    d: *const crate::f2::storage::abi::base::CColDef,
     key: *mut *const c_char,
     len: *mut c_int,
 ) -> bool {
     // SAFETY: calls `sift-ffi` Rust implementation directly.
-    unsafe { crate::f2d_storage_ffi::f2_root_rel_ffi::rel::sift_f2_def_top_key(d.cast(), key, len) }
+    unsafe { crate::f2::storage::root::rel::rel::sift_f2_def_top_key(d.cast(), key, len) }
 }
 
 #[inline]
@@ -272,7 +273,7 @@ pub unsafe fn sift_r3_pg_list_append_in(
     err: *mut SiftErrBuf,
 ) -> *mut c_void {
     unsafe {
-        crate::r3_f2as_ffi::pg_bridge_a::sift_r3_pg_list_append_in(cx.cast(), list, elem, err)
+        crate::f2::agg::leaf::pg_bridge_a::sift_r3_pg_list_append_in(cx.cast(), list, elem, err)
     }
 }
 

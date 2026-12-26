@@ -17,47 +17,29 @@ use super::bridge::{
     SIFT_AGG_MAX_MASKS,
 };
 use super::source_run::{batch_fill, par_batch_fill};
-use crate::agg_exec_f2_ffi::{CSiftStrView, CSiftVec};
-use crate::f2d_storage_ffi::abi_structs::CSiftF2Store;
-use crate::f2e_f2agg_ffi::host_alloc_in;
-use crate::f2e_f2agg_ffi::scan_fill_ffi::pg_scan_host::{
+use crate::agg_core::exec::vexpr_eval::sift_rs_vexpr_ctx_new;
+use crate::agg_core::exec::{CSiftStrView, CSiftVec};
+use crate::f2::agg::common::{err_failed, err_status, host_alloc_in};
+use crate::f2::agg::proj::host_store::sift_r3_rs_f2_store_par_plan;
+use crate::f2::agg::scan::fill::pg_scan_host::{
     CF2ScanRelMeta, get_typlenbyval_pg, mcxt_switch, pg_estate_info, pg_exec_simple, pg_rel_close,
     pg_rel_open, sift_f2agg_mcxt_create, sift_host_pg_mcxt_delete, sift_pg_scan_exec_op,
     sift_pg_scan_rel_meta, sift_pg_src_store_op,
 };
-use crate::f2e_f2agg_ffi::scan_fill_ffi::scan_setup::f2_type_bare_bytes;
-use crate::f2e_f2agg_ffi::scan_fill_ffi::{CSiftF2Batch, SIFT_VEC_ALIGN, SIFT_VEC_PAD};
-use crate::f2e_f2agg_ffi::scan_zones::CSiftColPrune;
-use crate::flip5_agg_exec::vexpr_eval::sift_rs_vexpr_ctx_new;
-use crate::flip7_core_root::zoneoff::zone_cover;
+use crate::f2::agg::scan::fill::scan_setup::f2_type_bare_bytes;
+use crate::f2::agg::scan::fill::{CSiftF2Batch, SIFT_VEC_ALIGN, SIFT_VEC_PAD};
+use crate::f2::agg::scan::zones::CSiftColPrune;
+use crate::f2::agg::source::store_schema_ops::sift_f2_store_attr_leaves;
+use crate::f2::manifest::core_ext_vis::{CSiftVisF2Guard, sift_rs_vis_f2_manifest_now};
+use crate::f2::storage::abi::structs::CSiftF2Store;
+use crate::f2::storage::common::pg_rs_call;
 use crate::guard::opt_slice;
 use crate::r3_aex_ffi::vet::CSiftAggVet;
 use crate::r3_aex_ffi::win_partsort::{CSiftAggBatch, CSiftAggSource};
 use crate::r3_apv_ffi::vexpr_plan_ffi::CSiftAggInput;
-use crate::r3_f2_fm_ffi::core_ext_vis::{CSiftVisF2Guard, sift_rs_vis_f2_manifest_now};
-use crate::r3_f2_pc_ffi::pg_rs_call;
-use crate::r3_f2as_ffi::proj_host_store::sift_r3_rs_f2_store_par_plan;
-use crate::r3_f2as_ffi::store_schema_ops::sift_f2_store_attr_leaves;
-use crate::r3_f2as_ffi::{err_failed, err_status};
+use crate::sys::root::zoneoff::zone_cover;
 
-/// C-ABI mirror of `SiftStoreScanOpts` (`src/col/f2/store/scan.h`, 280 bytes).
-#[repr(C)]
-#[derive(Copy, Clone)]
-pub(super) struct CSiftStoreScanOpts {
-    pub rel: *mut c_void,
-    pub store: *mut CSiftF2Store,
-    pub snap: *mut c_void,
-    pub scan: *mut c_void,
-    pub preds: *const c_void,
-    pub npreds: c_int,
-    pub leaves: *const c_int,
-    pub nan_leaves: *const bool,
-    pub nleaves: c_int,
-    pub _mid: [u8; 136],
-    pub zones: *const CSiftColPrune,
-    pub nzones: c_int,
-    pub _tail: [u8; 60],
-}
+pub(super) use crate::f2::storage::store::types_scan::CSiftStoreScanOpts;
 
 const _: () = {
     assert!(size_of::<CSiftStoreScanOpts>() == 280);
@@ -408,7 +390,7 @@ pub unsafe extern "C" fn sift_f2_agg_source_open(
                 (*s).sip_zone.sip = (*in_p).sip;
                 (*s).sip_zone.key_col = *(*s).leaf.add((*in_p).sip_slot as usize);
                 (*s).sip_zone.sip_stats = (*in_p).sip_stats;
-                (*s).opts.zones = ptr::addr_of!((*s).sip_zone);
+                (*s).opts.zones = ptr::addr_of!((*s).sip_zone).cast();
                 (*s).opts.nzones = 1;
             }
             if !(*in_p).is_table {

@@ -1,7 +1,7 @@
 //! Cube/entity/build PG leaf wrappers for `f2a_cube_ffi` backed by `sift_f2a_pg_op` / `sift_f2a_pg_query`
 //! and Rust-owned `RustScopeBuild` / `RustRefreshJob` / `RustPcwPools`.
 
-#![allow(dead_code, clippy::too_many_arguments, clippy::missing_safety_doc)]
+#![allow(clippy::too_many_arguments, clippy::missing_safety_doc)]
 
 use core::ptr;
 
@@ -203,7 +203,7 @@ pub unsafe fn sift_f2a_refresh_job_kept_info(
     job: *mut c_void,
     kept_pool: *mut *mut c_void,
     shape: *mut SiftScopeShapeC,
-    plans: *mut *mut SiftKeyPlanC,
+    plans: *mut *mut SiftCubeKeyPlanC,
     nplans: *mut u32,
 ) {
     unsafe {
@@ -378,7 +378,7 @@ pub unsafe fn sift_f2a_derived_classify_leaf_full(
     baseline_valid: bool,
     delta_bounded: bool,
 ) -> u32 {
-    let inp = crate::f2e_f2agg_ffi::preagg_core_ffi::abi::CSiftDerivedLeafInput {
+    let inp = crate::f2::preagg::common::CSiftDerivedLeafInput {
         pruned: false,
         has_derived,
         live_enabled,
@@ -391,7 +391,7 @@ pub unsafe fn sift_f2a_derived_classify_leaf_full(
         baseline_valid,
         delta_bounded,
     };
-    crate::f2e_f2agg_ffi::preagg_core_ffi::host::sift_derived_classify_leaf(&inp)
+    crate::f2::preagg::common::sift_derived_classify_leaf(&inp)
 }
 
 #[inline]

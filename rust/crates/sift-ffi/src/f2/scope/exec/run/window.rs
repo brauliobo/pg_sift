@@ -16,7 +16,7 @@ use sift_f2_agg::two_scope::ScopeMonthWindowC;
 use sift_f2_cube::shape::{scope_day_of, scope_month_of};
 
 use crate::agg_plan_ffi::scope_abi::CScopeSpec;
-use crate::f2::scope::legacy_r3::{Datum, Oid};
+use crate::f2::scope::common::{Datum, Oid};
 
 use super::abi::{CPgInterval, SIFT_SCOPE_KEY_REL_MAX_KEYS, key_rel_group_at};
 use super::core_bridge::{scope_key_code, sort_dedup_key_idx};
@@ -26,16 +26,8 @@ use super::pg_leaf::{
     tz_is_utc,
 };
 
-#[allow(unused_imports)]
-use crate::abi::consts::DT_NOBEGIN;
-#[allow(unused_imports)]
-use crate::abi::consts::DT_NOEND;
-#[allow(unused_imports)]
-use crate::abi::consts::END_TIMESTAMP;
-#[allow(unused_imports)]
-use crate::abi::consts::MIN_TIMESTAMP;
-use crate::f2::scope::common::DATEVAL_NOBEGIN;
-use crate::f2::scope::common::DATEVAL_NOEND;
+use crate::abi::consts::{DT_NOBEGIN, DT_NOEND, END_TIMESTAMP, MIN_TIMESTAMP};
+use crate::f2::scope::common::{DATEVAL_NOBEGIN, DATEVAL_NOEND};
 const MONTH_WINDOW_MAX: i64 = 600;
 const BOUND_OK: i32 = 0;
 const BOUND_EMPTY: i32 = 1;

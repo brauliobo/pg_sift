@@ -15,19 +15,19 @@ use crate::agg_core::plan::star_abi::CSiftStarDim;
 use crate::agg_core::plan::star_probe::{
     sift_star_gather_bits, sift_star_gather_datum, sift_star_gather_str,
 };
-use crate::f2_source::{err_failed, err_status, sift_host_pg_mcxt_reset};
-use crate::f2d_storage_ffi::abi_structs::CSiftColSchema;
-use crate::f2d_storage_ffi::hybrid_ops_ffi::CSiftZone;
-use crate::f2d_storage_ffi::part_pin_scan_ffi::sift_f2_exc_has;
-use crate::f2e_f2agg_ffi::preagg_dist::{
+use crate::f2::agg::common::{err_failed, err_status, sift_host_pg_mcxt_reset};
+use crate::f2::agg::preagg::dist::{
     sift_agg_preagg_find_dim_kind, sift_agg_preagg_read_zones, sift_agg_preagg_zone_const_part_ok,
 };
-use crate::f2e_f2agg_ffi::preagg_elem::sift_agg_preagg_dict_str_vec;
-use crate::f2e_f2agg_ffi::preagg_elem_month::{
+use crate::f2::agg::preagg::elem::sift_agg_preagg_dict_str_vec;
+use crate::f2::agg::preagg::elem_month::{
     CSiftF2GranOffer, CSiftPreaggCubeDesc, sift_agg_preagg_range_set_period_row,
     sift_agg_preagg_star_vec_type,
 };
-use crate::f2e_f2agg_ffi::preagg_scope::CSiftPreaggGroupHdr;
+use crate::f2::agg::preagg::scope::CSiftPreaggGroupHdr;
+use crate::f2::storage::abi::structs::CSiftColSchema;
+use crate::f2::storage::compact::hybrid_ops::CSiftZone;
+use crate::f2::storage::part::pin_scan::sift_f2_exc_has;
 use crate::r3_aex_ffi::agg_tail_ffi::sift_agg_rdim_shift_interval;
 use crate::r3_aex_ffi::two_hash::{CTwoHash, sift_rs_two_hash_collect, sift_rs_two_hash_probe};
 
@@ -97,7 +97,7 @@ pub(crate) unsafe fn two_preagg_put_attr_val(
             }
         } else if zleaf >= 0 {
             let z = &*zones.add(o.g as usize);
-            let nrows = crate::f2e_f2agg_ffi::abi_readers::gd_nrows(o.gd.cast::<c_void>());
+            let nrows = crate::f2::agg::abi_readers::gd_nrows(o.gd.cast::<c_void>());
             if z.nnull != nrows {
                 sift_two_put_int(v, n, z.lo_bits as i64);
             }
@@ -232,7 +232,7 @@ pub(crate) unsafe fn two_preagg_verify_jexpr_gran(
                 return false;
             }
             let z = &*ctx.pb.jattr_zones[i].add(offer.g as usize);
-            let nrows = crate::f2e_f2agg_ffi::abi_readers::gd_nrows(offer.gd.cast::<c_void>());
+            let nrows = crate::f2::agg::abi_readers::gd_nrows(offer.gd.cast::<c_void>());
             if z.nnull != nrows
                 && (z.nnull != 0 || !zone_has_int_range(z) || z.lo_bits != z.hi_bits)
             {
@@ -345,7 +345,7 @@ pub(crate) unsafe fn two_preagg_put_month_key(
             iv = &iv_buf;
         }
         let mut val = 0i64;
-        if !crate::f2_source::two_fold::par::two_preagg_cal_key(
+        if !crate::f2::agg::two::fold::par::two_preagg_cal_key(
             &ctx.pb,
             grp,
             ctx.ext,

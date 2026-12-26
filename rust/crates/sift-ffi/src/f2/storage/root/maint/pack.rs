@@ -15,22 +15,23 @@ use sift_f2_wire::page::SIFT_PAGE_PAYLOAD;
 use sift_host::SiftError;
 
 use crate::c_host::sift_host_free;
-use crate::f2_fsm_manifest_ffi::journal_pack_ffi::sift_rs_pack_assign_bins;
-use crate::f2d_storage_ffi::abi_structs::{CSiftPartDesc, CSiftPartitionEntry};
-use crate::f2d_storage_ffi::f2_tail_ffi::prims::{
+use crate::f2::manifest::journal_pack::sift_rs_pack_assign_bins;
+use crate::f2::storage::abi::structs::{CSiftPartDesc, CSiftPartitionEntry};
+use crate::f2::storage::common::{
+    check_eb, err_from_buf, pg_mcxt_delete, pg_mcxt_reset, pg_rs_call_out,
+};
+use crate::f2::storage::root::pg_prims::{
+    sift_f2_pg_horizon_vac_begin_try, sift_f2_pg_vac_delay_point_try,
+};
+use crate::f2::storage::root::tail::prims::{
     CTail, SIFT_PART_FLAG_PACKED_SLOT, sift_f2s3_chk_mcxt_create_try, sift_f2s3_chk_mcxt_switch,
     sift_f2s3_tail_fsm_action_try, sift_f2s3_tail_mcxt_bytes, sift_f2s3_tail_mcxt_current,
     sift_f2s3_tail_mf_leaf_from_try,
 };
-use crate::f2d_storage_ffi::pg_prims::{
-    sift_f2_pg_horizon_vac_begin_try, sift_f2_pg_vac_delay_point_try,
-};
-use crate::f2d_storage_ffi::{check_eb, err_from_buf};
 use crate::guard::{opt_slice, run_ffi};
-use crate::r3_core_ffi::horizon::sift_horizon_vacuum_read_end;
-use crate::r3_f2_pc_ffi::{pg_mcxt_delete, pg_mcxt_reset, pg_rs_call, pg_rs_call_out};
+use crate::sys::crt::horizon::sift_horizon_vacuum_read_end;
 
-const SIFT_PACKED_MIN_BATCH: usize = 2;
+use crate::f2::consts::SIFT_PACKED_MIN_BATCH;
 use crate::f2::storage::abi::consts::SIFT_COMPAT_PACK_OWNERS;
 
 #[repr(C)]
@@ -349,7 +350,7 @@ pub unsafe extern "C" fn sift_compact_pack_tails(rel: *mut c_void) -> c_int {
     }
 }
 
-unsafe fn sample_tail_peak(t: &CTail) {
+pub(crate) unsafe fn sample_tail_peak(t: &CTail) {
     if !t.resume.is_null() {
         let bytes = unsafe { sift_f2s3_tail_mcxt_bytes(t.cx, true) };
         let r = unsafe { &mut *t.resume };
@@ -487,12 +488,5 @@ pub(crate) unsafe fn rehome_packed_try(
             pg_mcxt_delete(scratch);
             res
         })
-    }
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_compact_rehome_packed(rel: *mut c_void, from: u32, t: *const CTail) {
-    unsafe {
-        pg_rs_call(rel, |eb| rehome_packed_try(rel, from, t, eb));
     }
 }

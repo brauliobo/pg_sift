@@ -11,25 +11,25 @@ use sift_f2_tier::step::{SweepEnd, SweepListing, sweep_listing, tier_out, ttl_st
 use sift_host::SiftError;
 
 use crate::c_host::sift_host_free;
-use crate::f2_store::col_delta::{check_interrupts, run_pg};
-use crate::f2_store::meta::ttl::sift_ttl_due_deletes;
-use crate::f2_store::tier::core::{SIFT_TIER_OK, SiftTierErrC};
-use crate::f2_store::tier::io::CTierListing;
-use crate::f2_store::tier::obj::SiftTierPartRefC;
-use crate::f2_store::tier::policy::{
+use crate::f2::storage::abi::structs::CSiftF2Store;
+use crate::f2::storage::col_delta::{check_interrupts, run_pg};
+use crate::f2::storage::common::err_from_buf;
+use crate::f2::storage::meta::ttl::sift_ttl_due_deletes;
+use crate::f2::storage::root::pg_prims::mf_read_range;
+use crate::f2::storage::tier::core::{SIFT_TIER_OK, SiftTierErrC};
+use crate::f2::storage::tier::io::CTierListing;
+use crate::f2::storage::tier::obj::SiftTierPartRefC;
+use crate::f2::storage::tier::policy::{
     CSiftTierPolicy, CSiftTtlPolicy, CTierPgOp, PG_LOG, PG_WARNING, pg_ereport,
     policy_row_by_relid, sift_tier_backend, sift_tier_cutoff, sift_tier_time_slot,
     tier_backend_try_impl, tier_cache_try_impl, tier_op, tier_raise_err, tier_refs_impl,
 };
-use crate::f2_store::tier::remote_api::{sift_tier_mark_exists, sift_tier_sweep_key};
-use crate::f2_store::tier::step::{
-    PartLockGuard, SIFT_PARTENTRY_HAS_TIME0, SIFT_PARTENTRY_HAS_TIME1, Step, TierOutRunner,
+use crate::f2::storage::tier::remote_api::{sift_tier_mark_exists, sift_tier_sweep_key};
+use crate::f2::storage::tier::step::{
+    SIFT_PARTENTRY_HAS_TIME0, SIFT_PARTENTRY_HAS_TIME1, Step, TierOutRunner, TierPartLockGuard,
     TierRun, TtlRunner, Walk, crash_or_gate, current_ts, my_db_oid, unlock_op, warn_store,
 };
-use crate::f2_store::tier::sweep::{CTierSweepGate, CTierSweepTally, sift_tier_named};
-use crate::f2d_storage_ffi::abi_structs::CSiftF2Store;
-use crate::f2d_storage_ffi::err_from_buf;
-use crate::f2d_storage_ffi::pg_prims::mf_read_range;
+use crate::f2::storage::tier::sweep::{CTierSweepGate, CTierSweepTally, sift_tier_named};
 
 fn tier_readers_active(rel: *mut c_void) -> Result<bool, SiftError> {
     let mut op = CTierPgOp {
@@ -63,7 +63,7 @@ fn delete_due(s: &Step) -> Result<(), SiftError> {
                 ..Default::default()
             };
             tier_op(11, &mut lop)?;
-            let _plg = PartLockGuard(s.rel, e0.part_id);
+            let _plg = TierPartLockGuard(s.rel, e0.part_id);
             let mut cop = CTierPgOp {
                 rel: s.rel,
                 u0: e0.part_id,
@@ -102,7 +102,7 @@ impl SweepListing for SweepRunner<'_> {
         let mut rc = SIFT_TIER_OK;
         let mut eb = sift_abi::SiftErrBuf::zeroed();
         let lst = unsafe {
-            crate::f2_store::tier::sweep::sift_r3_be_list_try(
+            crate::f2::storage::tier::sweep::sift_r3_be_list_try(
                 self.t.be,
                 self.prefix.as_ptr(),
                 &mut *self.page,
@@ -156,7 +156,7 @@ impl SweepListing for SweepRunner<'_> {
     fn sweep(&mut self, key: usize) -> Result<bool, SiftError> {
         self.refs = unsafe { tier_refs_impl(self.s.rel, &mut self.nrefs)? };
         let mut gi = CTierPgOp::default();
-        unsafe { crate::f2_store::tier::policy::sift_tier_pg_info(3, &mut gi) };
+        unsafe { crate::f2::storage::tier::policy::sift_tier_pg_info(3, &mut gi) };
         let gate = CTierSweepGate {
             now_s: self.s.now / USECS_PER_SEC,
             grace_s: gi.i0 / USECS_PER_SEC,
@@ -195,7 +195,7 @@ fn sweep_store(
     tally: &mut CTierSweepTally,
     err: &mut SiftTierErrC,
 ) -> Result<c_int, SiftError> {
-    unsafe { crate::f2_store::tier::policy::sift_tier_phase_visit(8) };
+    unsafe { crate::f2::storage::tier::policy::sift_tier_phase_visit(8) };
     *tally = CTierSweepTally {
         deleted: 0,
         marked: 0,
@@ -268,7 +268,7 @@ pub(crate) unsafe fn tier_reclaim_impl(
 
 fn tier_step(s: &Step, t: &mut TierRun) -> Result<bool, SiftError> {
     if t.pol.db_oid != my_db_oid() {
-        let rname = crate::f2_store::tier::policy::sql::rel_name(s.rel);
+        let rname = crate::f2::storage::tier::policy::sql::rel_name(s.rel);
         let _ = pg_ereport(
             PG_WARNING,
             0,
@@ -364,7 +364,7 @@ pub(crate) unsafe fn sift_f2_tier_maintain(
             rel,
             ..Default::default()
         };
-        unsafe { crate::f2_store::tier::policy::sift_tier_pg_info(1, &mut ri) };
+        unsafe { crate::f2::storage::tier::policy::sift_tier_pg_info(1, &mut ri) };
         let mut tier = CSiftTierPolicy::default();
         let has_tier = policy_row_by_relid(ri.u0 as u32, &mut tier)?;
         let mut ttl = CSiftTtlPolicy::default();
@@ -380,7 +380,7 @@ pub(crate) unsafe fn sift_f2_tier_maintain(
         } else {
             -1
         };
-        let rname = crate::f2_store::tier::policy::sql::rel_name(rel);
+        let rname = crate::f2::storage::tier::policy::sql::rel_name(rel);
         if has_ttl && ttl_slot < 0 {
             let cs = unsafe { CStr::from_ptr(ttl.col) }.to_string_lossy();
             let _ = pg_ereport(

@@ -1,74 +1,36 @@
 //! `vac_run_op_try` dispatcher split from `vac_run_api.rs`.
-#![allow(unused_imports)]
 
 //! `vac_run_op_try` dispatcher and helpers split from `vac_run_api.rs`.
-#![allow(unused_imports)]
 
 //! Direct C-ABI entrypoints & `vac_run_op_try` dispatcher replacing `src/col/f2/vacuum/run.c` (989 C LOC).
 
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_int, c_void};
 use core::mem::{size_of, zeroed};
 use core::ptr;
 
-use sift_abi::HostMemCtx;
-use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_host::SiftError;
 
-use crate::f2_derived_compact_ffi::compact::{sift_compact_drains_l0, sift_compact_group_l0};
-use crate::f2d_storage_ffi::abi::{
-    CRelFileLocator, pg_alloc, pg_free, sift_f2d_current_mcxt, sift_f2d_mcxt_delete,
-    sift_f2d_mcxt_reset, sift_f2d_mcxt_switch, sift_f2d_rel_locator, sift_f2d_rel_nblocks,
-    sift_f2d_top_xact_mcxt,
+use crate::f2::storage::abi::base::{
+    pg_alloc, pg_free, sift_f2d_mcxt_reset, sift_f2d_mcxt_switch, sift_f2d_top_xact_mcxt,
 };
-use crate::f2d_storage_ffi::abi_structs::{
-    CSiftCompactCut, CSiftF2Rel, CSiftF2Store, CSiftManifestRead, CSiftPartDesc, CSiftPartSpec,
-    CSiftPartitionEntry,
-};
-use crate::f2d_storage_ffi::compact_core_ffi::ext::sift_compact_merge_neighbours;
-use crate::f2d_storage_ffi::compact_exec_ffi::CSiftCompactResult;
-use crate::f2d_storage_ffi::pg_prims::VacReadGuard;
-use crate::f2d_storage_ffi::prune_ffi::{sift_f2_hot_cut, sift_f2_rel_cut};
-use crate::f2d_storage_ffi::vac_orch_ffi::{CSiftMaintCursor, CW14VacOp};
-use crate::f2d_storage_ffi::vac_req_seal_ffi::{
+use crate::f2::storage::abi::structs::CSiftPartitionEntry;
+use crate::f2::storage::compact::exec::CSiftCompactResult;
+use crate::f2::storage::compact::exec_core::ext::sift_compact_merge_neighbours;
+use crate::f2::storage::compact::vac_orch::CW14VacOp;
+use crate::f2::storage::compact::vac_req_seal::{
     sift_f2_vac_clear_asked_rel, sift_f2_vac_seal_parts,
 };
-use crate::f2d_storage_ffi::vac_run_ffi::{
-    CSiftMaintCleanStamp, CSiftVacRelocInputs, CSiftVacSweepInputs, CW14VacGroupIn, CW14VacPartCtx,
-    sift_rs_vac_clean_and_reloc, sift_rs_vac_fold_high_cd, sift_rs_vac_hand_off,
-    sift_rs_vac_run_compact_part, sift_rs_vac_run_step_body,
-};
-use crate::r3_col_ffi::compress::sift_colz_cctx_release;
-use crate::r3_core_ffi::errctx_extlock::{sift_errctx_pop, sift_errctx_push};
-use crate::r3_core_ffi::horizon::sift_horizon_vacuum_read_end;
-use crate::r3_core_ffi::memtrack::{sift_mem_release_os, sift_mem_trim_os};
-use crate::r3_core_ffi::part_lock::sift_part_lock_release;
-use crate::r3_core_ffi::worker::sift_worker_paced;
-use crate::r3_f2_gp_ffi::del_ops_ffi::route_slab::sift_pend_del_foldable;
-use crate::r3_f2_gp_ffi::delvec_ffi::api::sift_dv_consolidate;
-use crate::r3_f2_gp_ffi::l0_ffi::l0_api::sift_l0_slab_flush_at;
-use crate::r3_f2_gp_ffi::l0_ffi::stage_api::sift_stage_flush;
-use crate::r3_f2_pc_ffi::tier_vac_ffi::{
-    sift_rs_vac_fsm_reusable, sift_rs_vac_index_fold_due, sift_rs_vac_rewrite_output_budget,
-};
-use crate::r3_f2_pc_ffi::{pg_rs_call, pg_rs_call_out};
-use crate::tbc_rest_ffi::shm_lease::sift_lease_gen_cursor;
+use crate::f2::storage::compact::vac_run::{CSiftVacRelocInputs, CSiftVacSweepInputs};
+use crate::f2::storage::l0::ops::stage_api::sift_stage_flush;
+use crate::sys::crt::horizon::sift_horizon_vacuum_read_end;
+use crate::sys::crt::memtrack::{sift_mem_release_os, sift_mem_trim_os};
 
-use super::batch_api::sift_compact_batch_stage;
-use super::compact_api::sift_partition_compact_opts;
-use super::pg_try::{
-    CSiftCompactBatch, CSiftCompactGroup, PG_EXCLUSIVE_LOCK, PartLockGuard, SIFT_BLCKSZ,
-    SIFT_PART_COMPACT, pg_try, pg_try_void, run_pg_call_out,
-};
-use super::plan_api::sift_compact_plan_all_cut;
+use super::pg_try::pg_try_void;
 use super::vac_maint_api::{
-    sift_f2_compact_policy, sift_f2_fold_pages, sift_f2_maint_queue_rewrites,
-    sift_f2_vac_has_high_cd, sift_f2_vac_request_compact,
+    sift_f2_maint_queue_rewrites, sift_f2_vac_has_high_cd, sift_f2_vac_request_compact,
 };
 use super::vac_par_api::{CSiftMaintWindow, sift_maint_index_window};
-use super::vac_req_plan_api::{
-    sift_f2_maint_request, sift_f2_vac_mode_runs_group, sift_f2_vac_plan_budget,
-    sift_f2_vac_plan_partition, sift_f2_vac_planned_groups,
-};
+use super::vac_req_plan_api::{sift_f2_maint_request, sift_f2_vac_planned_groups};
 
 use super::vac_run_api::*;
 
@@ -94,7 +56,7 @@ unsafe fn run_op_inner(v: *mut RunHostCtx, op: c_int, m: *mut CW14VacOp) {
             6 => {
                 let mut res = CSiftCompactResult::default();
                 let mut eb = sift_abi::SiftErrBuf::default();
-                let _ = crate::f2d_storage_ffi::pg_prims::sift_f2_pg_vac_delay_point_try(&mut eb);
+                let _ = crate::f2::storage::root::pg_prims::sift_f2_pg_vac_delay_point_try(&mut eb);
                 let g = &*vr.groups.add(mr.i0 as usize);
                 mr.b0 = sift_f2_vac_compact_group(
                     vr.rel,
@@ -177,7 +139,7 @@ unsafe fn run_op_inner(v: *mut RunHostCtx, op: c_int, m: *mut CW14VacOp) {
             10 => {
                 let mut res = CSiftCompactResult::default();
                 let mut eb = sift_abi::SiftErrBuf::default();
-                let _ = crate::f2d_storage_ffi::pg_prims::sift_f2_pg_vac_delay_point_try(&mut eb);
+                let _ = crate::f2::storage::root::pg_prims::sift_f2_pg_vac_delay_point_try(&mut eb);
                 mr.b0 = sift_f2_vac_compact_group(
                     vr.rel,
                     vr.spec,
@@ -474,7 +436,7 @@ unsafe fn run_op_inner(v: *mut RunHostCtx, op: c_int, m: *mut CW14VacOp) {
             }
             62 => {
                 mr.b0 = sift_f2_tail_rehome_settled(vr.rel)
-                    && sift_fsm_reusable_blocks(vr.rel) >= 2 * SIFT_FSM_SLAB_FIRST
+                    && sift_fsm_reusable_blocks(vr.rel) >= 2 * SIFT_FSM_SLAB_FIRST as u64
                     && sift_manifest_pack_due(vr.rel);
             }
             63 => sift_fsm_meta_pool_drain(vr.rel),

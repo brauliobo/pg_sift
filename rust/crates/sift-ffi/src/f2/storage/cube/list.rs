@@ -2,8 +2,7 @@
 //! (`src/col/f2/cube/list_cube.c`), backed by `sift_f2_cube::list_cube` + `CAbiHost`.
 
 use core::ffi::{c_char, c_void};
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_cube::list_cube::{
@@ -12,7 +11,7 @@ use sift_f2_cube::list_cube::{
 };
 
 use crate::c_host::{CAbiHost, sift_host_alloc, sift_host_free};
-use crate::f2_store::codec::core::export_vec_buf;
+use crate::f2::storage::codec::core::export_vec_buf;
 use crate::ffi_guard;
 
 /// C-ABI mirror of `SiftScopeListCubeGroup` in `src/col/f2/cube/list_cube.h`.

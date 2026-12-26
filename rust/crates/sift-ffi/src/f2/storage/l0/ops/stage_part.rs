@@ -7,8 +7,11 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_l0::l0_stage_algo::{stage_part_htab_cap, stage_part_htab_fill, stage_part_htab_find};
 use sift_host::SiftError;
 
-use crate::r3_f2_gp_ffi::granule_abi::sift_r3_mcxt_switch;
-use crate::r3_f2_gp_ffi::l0_ffi::{
+use crate::f2::storage::abi::granule_gp::sift_r3_mcxt_switch;
+use crate::f2::storage::common::{
+    err_from_buf, raw_slice, raw_slice_mut, scope_free, status_from_eb,
+};
+use crate::f2::storage::l0::ops::{
     CL0Bounds, CStageBy, CStagePart, SIFT_BOUND_BYTES, SIFT_BOUND_TID_MAX, SIFT_STAGE_HEAP_REFS,
     rb_mem_bytes, rb_n, rb_tid, sift_r3_l0_bms_add_member_try, sift_r3_l0_bms_del_member,
     sift_r3_l0_bms_free, sift_r3_l0_bms_is_member, sift_r3_l0_cdi_restore_updates_try,
@@ -21,8 +24,7 @@ use crate::r3_f2_gp_ffi::l0_ffi::{
     st_part_htab_mask_mut, st_part_htab_slot, st_parts_slot, st_routing_mut, st_row_source,
     st_spec, st_sub_max_mut, st_updates_slot,
 };
-use crate::r3_f2_gp_ffi::rowbuf_ffi::sift_r3_rb_alloc;
-use crate::r3_f2_gp_ffi::{err_from_buf, raw_slice, raw_slice_mut, scope_free, status_from_eb};
+use crate::f2::storage::l0::rowbuf::sift_r3_rb_alloc;
 
 const UPDATE_UNCHANGED: u64 = SIFT_BOUND_TID_MAX + 1;
 

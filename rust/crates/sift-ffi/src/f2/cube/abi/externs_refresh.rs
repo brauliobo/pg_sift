@@ -1,13 +1,13 @@
-#![allow(dead_code, clippy::too_many_arguments, clippy::missing_safety_doc)]
+#![allow(clippy::too_many_arguments, clippy::missing_safety_doc)]
 
 use core::ptr;
 
 use super::*;
 use crate::f2::cube::{palloc, set_err};
-use crate::r3_core_ffi::memtrack::{
+use crate::sys::crt::memtrack::{
     sift_mem_end, sift_mem_init_sub, sift_mem_shared_pressure, sift_mem_used,
 };
-use crate::r3_core_ffi::progress_ops::{
+use crate::sys::crt::progress_ops::{
     sift_progress_build_mem, sift_progress_build_phase, sift_progress_build_rows,
     sift_progress_build_unit,
 };
@@ -52,7 +52,7 @@ pub unsafe fn sift_f2a_rjob_set_changed(job: *mut c_void, changed: *mut i64, nch
 }
 
 #[inline]
-pub unsafe fn sift_f2a_rjob_set_plans(job: *mut c_void, plans: *mut SiftKeyPlanC, nplans: u32) {
+pub unsafe fn sift_f2a_rjob_set_plans(job: *mut c_void, plans: *mut SiftCubeKeyPlanC, nplans: u32) {
     unsafe {
         let j = &mut *job.cast::<RustRefreshJob>();
         j.plans = plans;
@@ -106,7 +106,7 @@ pub unsafe fn sift_f2a_rjob_init_fields(
     spec: *const c_void,
     sub: *mut SiftScopePairMapC,
     pairs: *const SiftScopePairMapC,
-    plans: *mut SiftKeyPlanC,
+    plans: *mut SiftCubeKeyPlanC,
     nplans: u32,
     parts: *mut SiftScopePartMapEntryC,
     part_ids: *mut u64,
@@ -363,11 +363,6 @@ pub unsafe fn sift_f2a_bld_key_index_insert(
 }
 
 #[inline]
-pub unsafe fn sift_f2a_bld_key_index_set_idx(vb: *mut c_void, ord: u32, idx: u32) {
-    unsafe { (*vb.cast::<RustScopeBuild>()).key_index.set_idx(ord, idx) };
-}
-
-#[inline]
 pub unsafe fn sift_f2a_bld_mem_used(vb: *mut c_void) -> usize {
     unsafe { sift_mem_used(&raw mut (*vb.cast::<RustScopeBuild>()).mem) }
 }
@@ -423,7 +418,7 @@ pub unsafe fn sift_f2a_bld_progress_unit() {
 
 #[inline]
 pub unsafe fn sift_f2a_bld_colz_available(alg: i32) -> bool {
-    crate::r3_col_ffi::compress::sift_colz_available(alg)
+    crate::col::compress::sift_colz_available(alg)
 }
 
 #[inline]
@@ -434,9 +429,7 @@ pub unsafe fn sift_f2a_bld_colz_decompress(
     dst: *mut c_char,
     dlen: usize,
 ) -> bool {
-    unsafe {
-        crate::r3_col_ffi::compress::sift_colz_decompress(alg, src.cast(), slen, dst.cast(), dlen)
-    }
+    unsafe { crate::col::compress::sift_colz_decompress(alg, src.cast(), slen, dst.cast(), dlen) }
 }
 
 #[inline]
@@ -455,8 +448,8 @@ pub unsafe fn sift_f2a_bld_base_bins_of(
     out: *mut SiftScopeBaseBinsC,
 ) {
     unsafe {
-        crate::flip3_f2_storage::cube_meas_ffi::sift_scope_base_bins_of(
-            crate::flip3_f2_storage::cube_meas_ffi::CMeasMask { w: bin_meas.w },
+        crate::f2::storage::cube::meas::sift_scope_base_bins_of(
+            crate::f2::storage::cube::meas::CMeasMask { w: bin_meas.w },
             bin_cut,
             maps.cast(),
             out.cast(),

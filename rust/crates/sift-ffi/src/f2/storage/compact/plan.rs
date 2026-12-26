@@ -4,8 +4,7 @@
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::format::SIFT_PART_FLAG_HAS_TIME0;
-use sift_abi::format::SIFT_PART_FLAG_HAS_TIME1;
+use sift_abi::format::{SIFT_PART_FLAG_HAS_TIME0, SIFT_PART_FLAG_HAS_TIME1};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_compact::epoch::{CompactCut, EpochKind};
@@ -17,18 +16,19 @@ use sift_f2_compact::strays::{PlanHooks, PlanPhase};
 use sift_f2_manifest::SiftPartDesc as ManifestPartDesc;
 use sift_host::SiftError;
 
-use crate::f2_store::abi::SiftPartDesc;
-use crate::f2_store::compact::core::{sift_compact_l0_due, sift_compact_l1_due};
-use crate::f2c_preagg_derived_ffi::{
+use crate::f2::consts::{
     F2C_PV_CMP_ADD_GROUP_EX, F2C_PV_CMP_ATTACH_L2, F2C_PV_CMP_EPOCH_END, F2C_PV_CMP_EPOCH_ORDERED,
     F2C_PV_CMP_MATCH_HOSTS, F2C_PV_CMP_PLAN_ALL_CUT, F2C_PV_CMP_PLAN_GROUPS,
-    F2C_PV_CMP_PLAN_OVERLAP, F2C_PV_CMP_PLAN_STRAYS, F2C_PV_CMP_STRAYS_OF, f2c_phase_visit,
+    F2C_PV_CMP_PLAN_OVERLAP, F2C_PV_CMP_PLAN_STRAYS, F2C_PV_CMP_STRAYS_OF,
 };
-use crate::f2d_storage_ffi::compact_core_ffi::sift_rs_compact_ranges_overlap;
+use crate::f2::preagg::common::f2c_phase_visit;
+use crate::f2::storage::abi::SiftPartDesc;
+use crate::f2::storage::compact::core::{sift_compact_l0_due, sift_compact_l1_due};
+use crate::f2::storage::compact::exec_core::sift_rs_compact_ranges_overlap;
 use crate::ffi_guard;
 use crate::guard::opt_slice;
 
-use crate::f2_store::common::pg_alloc_cur;
+use crate::f2::storage::common::pg_alloc_cur;
 
 /// C-ABI mirror of `SiftCompactGroup` (24 bytes).
 #[repr(C)]
@@ -46,7 +46,6 @@ pub struct CCompactGroup {
 const _: () = assert!(size_of::<CCompactGroup>() == 24);
 
 /// C-ABI mirror of `SiftCompactCut` (40 bytes).
-#[allow(unused_imports)]
 pub use crate::f2::storage::part::prune::CCompactCut;
 
 const _: () = assert!(size_of::<CCompactCut>() == 40);
@@ -86,9 +85,9 @@ const _: () = assert!(size_of::<CCompactChain>() == 64);
 unsafe extern "C" {
     static sift_dead_rewrite_pct: c_int;
 }
-use crate::f2d_storage_ffi::compact_core_ffi::f2cv_op::sift_r3_temp_file_limit;
+use crate::f2::storage::compact::exec_core::f2cv_op::sift_r3_temp_file_limit;
 
-use crate::f2d_storage_ffi::compact_core_ffi::pg_leaves::sift_r3_compact_group_joinable_try;
+use crate::f2::storage::compact::exec_core::pg_leaves::sift_r3_compact_group_joinable_try;
 
 #[inline]
 pub(crate) fn sift_part_has_time(d: &SiftPartDesc, slot: usize) -> bool {

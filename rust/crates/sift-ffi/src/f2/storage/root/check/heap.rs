@@ -8,16 +8,17 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_part::f2_check::HeapTidTracker;
 use sift_host::SiftError;
 
-use crate::f2d_storage_ffi::abi::pg_free;
-use crate::f2d_storage_ffi::abi_structs::CSiftPartDesc;
-use crate::f2d_storage_ffi::err_from_buf;
-use crate::f2d_storage_ffi::f2_root_ffi::{sift_rs_f2_check_l0, sift_rs_f2_check_objects};
-use crate::f2d_storage_ffi::pg_prims::{
+use crate::f2::storage::abi::base::pg_free;
+use crate::f2::storage::abi::structs::CSiftPartDesc;
+use crate::f2::storage::common::{
+    err_from_buf, pg_alloc_cur, pg_mcxt_reset, pg_rs_call, pg_rs_call_out,
+};
+use crate::f2::storage::root::entry::{sift_rs_f2_check_l0, sift_rs_f2_check_objects};
+use crate::f2::storage::root::pg_prims::{
     mf_read_parts, mf_read_range, sift_f2_pg_check_interrupts_try,
 };
 use crate::guard::{opt_slice, run_ffi};
-use crate::r3_core_ffi::memtrack::{sift_mem_budget_bytes, sift_mem_trim_os};
-use crate::r3_f2_pc_ffi::{pg_alloc_cur, pg_mcxt_reset, pg_rs_call, pg_rs_call_out};
+use crate::sys::crt::memtrack::{sift_mem_budget_bytes, sift_mem_trim_os};
 
 use super::*;
 

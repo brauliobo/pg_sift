@@ -5,11 +5,10 @@ use core::ffi::{CStr, c_int, c_void};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::f2_fsm_manifest_ffi::core_io_ops::sift_f2_block_label;
-use crate::f2d_storage_ffi::{check_eb, corrupt_err, err_from_buf};
+use crate::f2::manifest::core_io_ops::sift_f2_block_label;
+use crate::f2::storage::common::{check_eb, corrupt_err, err_from_buf, pg_rs_call};
 use crate::guard::run_ffi;
-use crate::r3_core_ffi::memtrack::sift_mem_trim_os;
-use crate::r3_f2_pc_ffi::pg_rs_call;
+use crate::sys::crt::memtrack::sift_mem_trim_os;
 
 use super::prims::{
     sift_f2s3_chk_blocks_fsm_prep_try, sift_f2s3_chk_blocks_lock_try, sift_f2s3_chk_blocks_notice,
@@ -134,8 +133,8 @@ unsafe fn check_blocks_impl(rel: *mut c_void) -> Result<(), SiftError> {
         claims: Vec::new(),
         oob: None,
     };
-    let meta = crate::f2d_storage_ffi::f2_root_rel_ffi::meta_ops::read_meta_inner(rel)?;
-    let mut walk = crate::f2_fsm_manifest_ffi::f2_rt_walk::CSiftF2BlockWalk::new(
+    let meta = crate::f2::storage::root::rel::meta_ops::read_meta_inner(rel)?;
+    let mut walk = crate::f2::manifest::rt_walk::CSiftF2BlockWalk::new(
         rel,
         meta,
         block_claim_collect_cb,
@@ -144,7 +143,7 @@ unsafe fn check_blocks_impl(rel: *mut c_void) -> Result<(), SiftError> {
     walk.strict = true;
     walk.walk_free = true;
     walk.emit_pool = true;
-    let _ = unsafe { crate::f2_fsm_manifest_ffi::f2_rt_walk::walk_blocks_inner(&mut walk)? };
+    let _ = unsafe { crate::f2::manifest::rt_walk::walk_blocks_inner(&mut walk)? };
     if let Some((kind, start, nblocks)) = wc.oob {
         return Err(corrupt_err(format!(
             "A {} at block {start} holds {nblocks} blocks and the index was allocated only up to block {high_water}.",

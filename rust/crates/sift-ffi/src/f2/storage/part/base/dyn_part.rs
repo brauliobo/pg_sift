@@ -7,17 +7,17 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::c_host::sift_host_check_interrupts;
-use crate::f2d_storage_ffi::abi::CGranuleDesc;
-use crate::r3_f2_gp_ffi::build_ffi::sift_r3_bs_allocset_create_try;
-use crate::r3_f2_gp_ffi::f2_part_ffi::format_abi::*;
-use crate::r3_f2_gp_ffi::f2_part_ffi::{CSecDirEntry, SIFT_SEC_FLAG_INLINE};
-use crate::r3_f2_gp_ffi::granule_abi::{sift_r3_mcxt_current, sift_r3_mcxt_switch};
-use crate::r3_f2_gp_ffi::granule_part_ffi::write_abi::{
+use crate::f2::storage::abi::base::CGranuleDesc;
+use crate::f2::storage::abi::granule_gp::{sift_r3_mcxt_current, sift_r3_mcxt_switch};
+use crate::f2::storage::build::core::sift_r3_bs_allocset_create_try;
+use crate::f2::storage::common::{err_from_buf, scope_alloc};
+use crate::f2::storage::granule::part::write_abi::{
     CPartIn, CSecInput, SEC_DICTS, SEC_GRANULE_DIR, SEC_GRANULES,
 };
-use crate::r3_f2_gp_ffi::granule_part_ffi::{gd_data_len, gd_nrows};
-use crate::r3_f2_gp_ffi::rowbuf_ffi::{sift_r3_rb_ctx_delete, sift_r3_rb_ctx_reset};
-use crate::r3_f2_gp_ffi::{err_from_buf, scope_alloc};
+use crate::f2::storage::granule::part::{gd_data_len, gd_nrows};
+use crate::f2::storage::l0::rowbuf::{sift_r3_rb_ctx_delete, sift_r3_rb_ctx_reset};
+use crate::f2::storage::part::base::format_abi::*;
+use crate::f2::storage::part::base::{CSecDirEntry, SIFT_SEC_FLAG_INLINE};
 
 fn find_sec(secs: *const CSecInput, nsec: c_int, tag: u16) -> Option<CSecInput> {
     for i in 0..nsec as usize {
@@ -288,25 +288,4 @@ pub(crate) fn dyn_part_build_sec_impl(
     }
     *nsec += 1;
     Ok(true)
-}
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_dyn_part_build_sec(
-    rel: *mut c_void,
-    pin: *const CPartIn,
-    secs: *mut CSecInput,
-    nsec: *mut c_int,
-    hdr_ver: u16,
-    out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        let ok =
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            dyn_part_build_sec_impl(rel, unsafe { &*pin }, secs, unsafe { &mut *nsec }, hdr_ver)?;
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { *out = ok };
-        Ok(())
-    })
 }

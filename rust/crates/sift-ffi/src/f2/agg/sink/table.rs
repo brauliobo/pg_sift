@@ -11,28 +11,25 @@ use sift_f2_agg::scan::{
 };
 use sift_vec::{VEC_ALIGN, VEC_PAD, VEC_WORDS};
 
-use crate::agg_core::exec::f2_bridge_stream::sift_f2_pull_nan_reset;
-use crate::agg_core::exec::f2_bridge_stream::sift_f2_pull_put_nan;
+use crate::agg_core::exec::f2_bridge_stream::{sift_f2_pull_nan_reset, sift_f2_pull_put_nan};
 use crate::agg_core::exec::f2_proj::{CSiftCell, SIFT_CELL_F8, SIFT_CELL_INT};
 use crate::agg_core::exec::{CSiftStrView, CSiftVec, SVEC_DICT32, SVEC_I64, SVEC_STRVIEW};
-use crate::f2_source::err_failed;
-use crate::f2_source::pg_leaf::{
+use crate::f2::agg::common::{err_failed, host_alloc_in};
+use crate::f2::agg::leaf::pg_leaf::{
     CF2Batch, CSiftStoreScanOpts, sift_f2as_pg_err_raise, sift_f2as_pg_path_key_leaves,
     sift_f2as_pg_store_open, sift_f2as_pg_store_scan_close, sift_f2as_pg_store_scan_next,
     sift_f2as_pg_store_scan_open, sift_r3_pg_mcxt_switch,
 };
-use crate::f2_source::sink_ext_child::sift_f2_pull_child_ints;
-use crate::f2_source::sink_ext_core::{pull_no_layout_impl, pull_reset_granule_impl};
-use crate::f2_source::sink_ext_slice::{
+use crate::f2::agg::sink::child::sift_f2_pull_child_ints;
+use crate::f2::agg::sink::core::{pull_no_layout_impl, pull_reset_granule_impl};
+use crate::f2::agg::sink::image::{CSiftStrCell, sift_f2_pull_image_elems};
+use crate::f2::agg::sink::slice::{
     CPullGroup, CSiftArrayLayout, CSiftF2PullHost, OFF_BOOLS, OFF_GCX, OFF_GRP, OFF_HOST,
     OFF_INDEX, OFF_KEY_LEAF, OFF_KINDS, OFF_LIVE, OFF_N, OFF_OFF, OFF_POISON, OFF_SNAP, OFF_TBL,
     OFF_TIDS, OFF_VALID, OFF_VEC, SIFT_F2_PULL_MAX_CHILD, STAT_GRANULES_READ, pull_field,
     pull_field_mut, pull_put_cell_impl, pull_spec, pull_stat_add, sift_f2_pull_jtype_view,
 };
-use crate::f2e_f2agg_ffi::host_alloc_in;
-use crate::f2e_f2agg_ffi::pred::CColView;
-use crate::f2e_f2agg_ffi::sink_ext_image::CSiftStrCell;
-use crate::f2e_f2agg_ffi::sink_ext_image::sift_f2_pull_image_elems;
+use crate::f2::agg::source::pred::CColView;
 use sift_abi::SiftErrBuf;
 
 #[repr(C)]
@@ -54,12 +51,7 @@ unsafe fn sift_array_layout_from_lengths(
     out: *mut CSiftArrayLayout,
 ) {
     unsafe {
-        crate::r3_col_ffi::gran_tramps_b::sift_array_layout_from_lengths(
-            lens,
-            isnull,
-            n,
-            out.cast(),
-        )
+        crate::col::gran::tramps_b::sift_array_layout_from_lengths(lens, isnull, n, out.cast())
     };
 }
 
@@ -350,7 +342,7 @@ unsafe fn table_granule(
                 unsafe { host_alloc_in(ptr::null_mut(), ewords * size_of::<u64>(), 8, true) }
                     .cast::<u64>();
             // SAFETY: reads cell width for `vt`.
-            let es = crate::f2_source::sink_ext_slice::vec_cell_size(vt);
+            let es = crate::f2::agg::sink::slice::vec_cell_size(vt);
             // SAFETY: allocates aligned element data buffer.
             gr.child_data[cu] = unsafe {
                 host_alloc_in(ptr::null_mut(), (ne * es).max(1) + VEC_PAD, VEC_ALIGN, true)
@@ -569,15 +561,17 @@ pub(crate) unsafe fn pull_table_begin_impl(p: *mut c_void, err: *mut SiftErrBuf)
         o.snap = snap;
         o.leaves = lbuf;
         o.nleaves = nleaves as c_int;
-        o.gran_sink = spec.gran_sink.map_or(ptr::null(), |f| f as *const c_void);
+        o.gran_sink = spec.gran_sink.map_or(ptr::null_mut(), |f| f as *mut c_void);
         o.gran_arg = spec.gran_arg;
-        o.gran_flush = spec.gran_flush.map_or(ptr::null(), |f| f as *const c_void);
+        o.gran_flush = spec
+            .gran_flush
+            .map_or(ptr::null_mut(), |f| f as *mut c_void);
         o.zones = spec.zones.cast();
         o.nzones = spec.nzones;
         o.nan_leaves = nan;
         o.skip_gens = spec.skip_gens;
         o.nskip_gens = spec.nskip_gens;
-        o.plan = spec.plan;
+        o.plan = spec.plan.cast();
         (*t).scan = sift_f2as_pg_store_scan_open(o, err);
     }
     if err_failed(err) {

@@ -1,7 +1,7 @@
 //! Unified `pub(crate)` PG leaf wrappers for `f2_rt_inspect` (`sift_f2i_pg_*`)
 //! and `sift_fsm_repack_phase_visit`.
 
-#![allow(dead_code, clippy::too_many_arguments, clippy::missing_safety_doc)]
+#![allow(clippy::too_many_arguments, clippy::missing_safety_doc)]
 
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
@@ -34,7 +34,7 @@ pub(crate) unsafe fn sift_f2i_pg_horizon_guard_try(
 }
 #[inline]
 pub(crate) unsafe fn sift_f2i_pg_horizon_unguard(rel: *mut c_void, guarded: bool) {
-    unsafe { crate::r3_core_ffi::horizon::sift_horizon_read_unguard(rel, guarded) };
+    unsafe { crate::sys::crt::horizon::sift_horizon_read_unguard(rel, guarded) };
 }
 #[inline]
 pub(crate) unsafe fn sift_f2i_pg_visit_cb_try(
@@ -92,15 +92,15 @@ pub(crate) unsafe fn sift_f2i_pg_space_extras(
     out_vblock_cursor: *mut u64,
 ) {
     unsafe {
-        *out_shrink_by = crate::r3_csys_ffi::sql_api::sift_api_shrink_blocked_by(shrink_blocked);
-        *out_vblock_cursor = crate::tbc_rest_ffi::shm_lease::sift_lease_vblock_cursor(
+        *out_shrink_by = crate::sys::csys::sql_api::sift_api_shrink_blocked_by(shrink_blocked);
+        *out_vblock_cursor = crate::sys::shm::shm_lease::sift_lease_vblock_cursor(
             sift_f2_pg_rel_locator(rel).cast(),
         );
     }
 }
 #[inline]
 pub(crate) unsafe fn sift_f2i_pg_set_busy(s: *mut CSiftApiSpace, busy: bool) {
-    unsafe { crate::r3_csys_ffi::sql_api::sift_inspect_set_busy(s.cast(), busy) };
+    unsafe { crate::sys::csys::sql_api::sift_inspect_set_busy(s.cast(), busy) };
 }
 #[inline]
 pub(crate) unsafe fn sift_f2i_pg_derived_parts_try(
@@ -233,7 +233,7 @@ pub(crate) unsafe fn sift_f2i_pg_pdel_idx_build_try(
 }
 #[inline]
 pub(crate) unsafe fn sift_f2i_pg_pdel_idx_free(px: *mut c_void) {
-    unsafe { crate::r3_f2_gp_ffi::del_ops_ffi::pend::stamp::sift_pdel_idx_free(px.cast()) };
+    unsafe { crate::f2::storage::l0::del_ops::pend::stamp::sift_pdel_idx_free(px.cast()) };
 }
 #[inline]
 pub(crate) unsafe fn sift_f2i_pg_pend_del_pages_try(
@@ -503,7 +503,7 @@ pub(crate) unsafe fn sift_f2i_pg_compact_l0_due_try(
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        *out = crate::f2_derived_compact_ffi::compact::sift_compact_l0_due(
+        *out = crate::f2::storage::compact::core::sift_compact_l0_due(
             l0_count, l0_bytes, settled, false, 0,
         );
     }
@@ -526,7 +526,7 @@ pub(crate) unsafe fn sift_f2i_pg_col_meta_read_now_try(
 #[inline]
 pub(crate) unsafe fn sift_f2i_pg_shm_mf_invalidate(rel: *mut c_void) {
     unsafe {
-        crate::tbc_rest_ffi::shm_manifest_epoch::sift_shm_manifest_invalidate(
+        crate::sys::shm::shm_manifest_epoch::sift_shm_manifest_invalidate(
             sift_f2_pg_rel_locator(rel).cast(),
         );
     }

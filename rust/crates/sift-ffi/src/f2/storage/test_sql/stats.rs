@@ -3,9 +3,8 @@
 
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::mem::size_of;
-use core::ptr;
-use core::slice;
 use core::sync::atomic::{AtomicU64, Ordering};
+use core::{ptr, slice};
 use std::sync::Mutex;
 use std::time::Instant;
 
@@ -13,23 +12,23 @@ use sift_abi::SiftErrBuf;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_host::SiftError;
 
-use crate::f2d_storage_ffi::abi_structs::CSiftPartitionEntry;
-use crate::f2d_storage_ffi::compact_exec_ffi::CSiftCompactResult;
-use crate::f2d_storage_ffi::pg_prims::SIFT_PART_CHANGE;
-use crate::f2d_storage_ffi::test_sql::common::{
+use crate::f2::storage::abi::structs::CSiftPartitionEntry;
+use crate::f2::storage::compact::exec::CSiftCompactResult;
+use crate::f2::storage::l0::ops::stage_exports::sift_stage_rows;
+use crate::f2::storage::root::pg_prims::SIFT_PART_CHANGE;
+use crate::f2::storage::test_sql::common::{
     col_meta_read, find_parts_rs, open_idx_share_nolock, part_pd_head_rs, part_tail_read_rs,
     partentry_disk_tail_blk, read_all_partitions,
 };
-use crate::f2d_storage_ffi::test_sql::host::{
+use crate::f2::storage::test_sql::host::{
     BUF_LOCK_EXCL, BUF_LOCK_SHARE, BufPin, F2tCall, LOCK_ACCESS_SHARE, LOCK_NO, LOCK_ROW_EXCL,
     LOCK_SHARE, REL_CLOSE_INDEX, REL_CLOSE_TABLE, REL_OPEN_PG_INDEX, REL_OPEN_PG_TABLE, RelGuard,
     SqlRet, arg_bool, arg_bytes, arg_i32, arg_i64, arg_oid, check_st, d_bool, d_i32, d_i64,
     datum_record, datum_record_i64s, datum_text, err_msg, host_call, pg_usage, pg_xact_ctx,
     rel_info,
 };
-use crate::r3_core_ffi::cachebudget_evict::sift_rs_r3_cache_discard_all;
-use crate::r3_core_ffi::part_lock::sift_rs_r3_part_lock_acquire;
-use crate::r3_f2_gp_ffi::l0_ffi::stage_exports::sift_stage_rows;
+use crate::sys::crt::cachebudget_evict::sift_rs_r3_cache_discard_all;
+use crate::sys::crt::part_lock::sift_rs_r3_part_lock_acquire;
 
 const L0_NEVENTS: usize = 5;
 const PG_BLCKSZ: i32 = 8192;
@@ -209,7 +208,6 @@ pub unsafe extern "C" fn sift_f2_build_unique_stats_error(stage: *const c_void) 
 
 /// # Safety
 /// Test-only telemetry hook.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_build_set_derived_parts(partitions: i32, parts_written: i32) {
     let mut bs = lock_build();
     bs.partitions = partitions;
@@ -227,7 +225,6 @@ pub unsafe extern "C" fn sift_f2_build_add_derived_temp(bytes: u64) {
 
 /// # Safety
 /// Test-only telemetry hook.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_build_set_derived_workers(workers_launched: i32) {
     lock_build().workers_launched = workers_launched;
 }

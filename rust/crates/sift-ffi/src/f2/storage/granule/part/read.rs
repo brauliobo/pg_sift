@@ -7,19 +7,16 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::c_host::sift_host_colz_available;
-use crate::f2d_storage_ffi::abi::CGranuleDesc;
-use crate::f2d_storage_ffi::granule_abi::CChunkRef;
-use crate::r3_f2_gp_ffi::del_ops_ffi::delete::{
-    sift_r3_del_part_read_sec_bytes_try, sift_r3_del_part_section,
-};
-use crate::r3_f2_gp_ffi::gbuf_ffi::{
-    CByteRange, CPinPtr, sift_r3_gb_cache_commit, sift_r3_gb_cache_resync_cx,
-    sift_r3_gb_cache_room, sift_r3_gb_pin_uncache,
-};
-use crate::r3_f2_gp_ffi::granule_abi::{
+use crate::f2::storage::abi::base::CGranuleDesc;
+use crate::f2::storage::abi::granule::CChunkRef;
+use crate::f2::storage::abi::granule_gp::{
     SIFT_CC_ALG_ZSTD, SIFT_CHUNK_ELEMS, SIFT_CHUNK_GROUP_SHIFT,
 };
-use crate::r3_f2_gp_ffi::granule_part_ffi::{
+use crate::f2::storage::common::{
+    corrupt_err, err_from_buf, maxalign_u64, scope_alloc, scope_free, status_from_eb,
+    unsupported_err,
+};
+use crate::f2::storage::granule::part::{
     CDictsEntry, CLazyGranule, CPartAux, CPartDict, CPartDicts, SEC_DICTS, SEC_GRANULE_DIR,
     SEC_GRANULES, SEC_TID_OFFSETS, SIFT_DICT_KIND_FSST, SIFT_DICT_KIND_STR, SIFT_DICT_KIND_ZSTD,
     SIFT_DICTS_CHUNK, SIFT_GRANULE_MAGIC, SIFT_GRANULE_ROWS, SIFT_IOS_SELECTIVE, SIFT_PAGE_PAYLOAD,
@@ -30,11 +27,14 @@ use crate::r3_f2_gp_ffi::granule_part_ffi::{
     sift_r3_gp_fsst_read_table, sift_r3_gp_part_read_bytes_try, sift_r3_gp_part_read_ranges_try,
     sift_r3_gp_part_read_sec_kept_try, sift_r3_gp_phase_visit, sift_r3_gp_zstd_create_ddict_try,
 };
-use crate::r3_f2_gp_ffi::rowbuf_ffi::sift_r3_rb_alloc;
-use crate::r3_f2_gp_ffi::{
-    corrupt_err, err_from_buf, maxalign_u64, scope_alloc, scope_free, status_from_eb,
-    unsupported_err,
+use crate::f2::storage::l0::del_ops::delete::{
+    sift_r3_del_part_read_sec_bytes_try, sift_r3_del_part_section,
 };
+use crate::f2::storage::l0::gbuf::{
+    CByteRange, CPinPtr, sift_r3_gb_cache_commit, sift_r3_gb_cache_resync_cx,
+    sift_r3_gb_cache_room, sift_r3_gb_pin_uncache,
+};
+use crate::f2::storage::l0::rowbuf::sift_r3_rb_alloc;
 
 pub(super) const GRANULE_BATCH_BYTES: usize = 64 << 20;
 
@@ -232,7 +232,10 @@ pub(super) fn read_zstd_dict(
     e: &CDictsEntry,
     d: &mut CPartDict,
 ) -> Result<(), SiftError> {
-    if e.len != e.n as u64 || e.len < SIFT_ZSTD_DICT_MIN_BYTES || e.len > SIFT_ZSTD_DICT_MAX_BYTES {
+    if e.len != e.n as u64
+        || e.len < SIFT_ZSTD_DICT_MIN_BYTES
+        || e.len > SIFT_ZSTD_DICT_MAX_BYTES as u64
+    {
         return Err(corrupt_err(format!(
             "The zstd dictionary of a column of the part has a length of {}.",
             e.len
@@ -338,7 +341,7 @@ pub(crate) fn part_dicts_impl(
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         unsafe {
             (*d.add(i)).col = e.col;
-            (*d.add(i)).kind = kind;
+            (*d.add(i)).kind = kind as u8;
         }
     }
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
@@ -368,7 +371,7 @@ pub(super) fn part_dict_load_impl(
         let d = unsafe { &mut *dsr.d.add(i) };
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         let e = unsafe { &*dsr.dir.add(i) };
-        if d.col as c_int != col || d.kind != kind {
+        if d.col as c_int != col || u16::from(d.kind) != kind {
             continue;
         }
         if d.n != 0 {
@@ -756,7 +759,6 @@ pub(super) fn read_granule_into_impl(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_part_granule_fits(
     part: *const c_void,
     gs: *const c_void,
@@ -776,7 +778,6 @@ pub unsafe extern "C" fn sift_part_granule_fits(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_part_granule_head_ok(
     part: *const c_void,
     rec: *const c_char,

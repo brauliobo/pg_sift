@@ -7,19 +7,17 @@ pub mod exec_plan;
 
 use core::ffi::c_void;
 use core::mem::size_of;
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_f2_agg::two_scope::{
     AggAccC, DaySpan, DimGroupRecord, DimSetSpec, SIFT_SCOPE_LIST_ENUM_MAX, ScopeMonthWindowC,
     TwoScopeAccPlanC, TwoScopeDimCollector, TwoScopeDimFilter, build_one_group_acc,
-    intersect_day_spans, merge_day_spans, month_bounds_for_ent_month, parse_date_pred_spans,
-    window_from_days,
+    intersect_day_spans, merge_day_spans, window_from_days,
 };
 use sift_f2_cube::shape::SIFT_SCOPE_DIMS_CAP;
 
-use crate::agg_exec_f2_ffi::{CSiftVec, SVEC_BOOL, SVEC_DATUM, SVEC_F64, SVEC_I32, SVEC_STRVIEW};
-use crate::f2_storage::cube::{
+use crate::agg_core::exec::{CSiftVec, SVEC_BOOL, SVEC_DATUM, SVEC_F64, SVEC_I32, SVEC_STRVIEW};
+use crate::f2::storage::cube::core::{
     SiftCI128A8, SiftScopeCubeAccC, SiftScopeDimC, SiftScopeGroupBinsC, SiftScopeGroupExtC,
     SiftScopeGroupMC, SiftScopeLeafAggC, SiftScopeShapeC,
 };
@@ -217,34 +215,6 @@ pub unsafe extern "C" fn sift_rs_two_scope_intersect_day_spans(
 }
 
 /// # Safety
-/// `vals` must point to `nvals` `i64`s; `out` must hold at least `max_out` `DaySpan`s; `nout` must be valid.
-pub unsafe extern "C" fn sift_rs_two_scope_parse_time_pred(
-    op: u32,
-    vals: *const i64,
-    nvals: i32,
-    date_nobegin: i64,
-    date_noend: i64,
-    out: *mut DaySpan,
-    max_out: i32,
-    nout: *mut i32,
-) -> bool {
-    if vals.is_null() || nvals <= 0 || out.is_null() || max_out <= 0 || nout.is_null() {
-        return false;
-    }
-    // SAFETY: caller guarantees `vals` has `nvals` valid elements.
-    let v = unsafe { slice::from_raw_parts(vals, nvals as usize) };
-    let Some(res) = parse_date_pred_spans(op, v, date_nobegin, date_noend, max_out as usize) else {
-        return false;
-    };
-    // SAFETY: caller guarantees `out` has capacity `max_out >= res.len()` and `nout` is writable.
-    unsafe {
-        ptr::copy_nonoverlapping(res.as_ptr(), out, res.len());
-        *nout = res.len() as i32;
-    }
-    true
-}
-
-/// # Safety
 /// `s` and `out` must be valid pointers.
 pub unsafe extern "C" fn sift_rs_two_scope_window_from_days(
     s: *const DaySpan,
@@ -258,30 +228,6 @@ pub unsafe extern "C" fn sift_rs_two_scope_window_from_days(
     unsafe {
         *out = window_from_days(*s, unit);
     }
-}
-
-/// # Safety
-/// `spans` must hold `nspans` elements; `mo_lo` and `mo_hi` must be valid writable pointers.
-pub unsafe extern "C" fn sift_rs_two_scope_month_bounds_ent_month(
-    spans: *const DaySpan,
-    nspans: i32,
-    mo_lo: *mut i32,
-    mo_hi: *mut i32,
-) -> bool {
-    if spans.is_null() || nspans <= 0 || mo_lo.is_null() || mo_hi.is_null() {
-        return false;
-    }
-    // SAFETY: caller guarantees `spans` holds `nspans` valid elements.
-    let sl = unsafe { slice::from_raw_parts(spans, nspans as usize) };
-    let Some((lo, hi)) = month_bounds_for_ent_month(sl) else {
-        return false;
-    };
-    // SAFETY: caller guarantees `mo_lo` and `mo_hi` are writable.
-    unsafe {
-        *mo_lo = lo;
-        *mo_hi = hi;
-    }
-    true
 }
 
 /// Collects and hash-folds all dim groups of `sd` into a Rust `TwoScopeCollectorHandle`

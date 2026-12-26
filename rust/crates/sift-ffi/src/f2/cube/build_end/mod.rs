@@ -11,6 +11,7 @@ use core::ptr;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
+use crate::agg_core::exec::sift_host_current_mcxt;
 use crate::c_host::sift_host_check_interrupts;
 use crate::f2::cube::abi::{
     KeyAccC, KeyExclAccC, NodeRecC, PG_MAX_ALLOC_SIZE, SIFT_EMIT_STREAM_NPOOLS,
@@ -18,20 +19,19 @@ use crate::f2::cube::abi::{
     SIFT_L1_MONTHS_FROM_DAYS, SIFT_L2_HAS_MONTHMAP, SIFT_L2_HAS_MONTHS, SIFT_L2_HAS_NULL_TIME,
     SIFT_L2_NULL_TIME_KNOWN, SIFT_L2_PART_LOCAL, SIFT_L2_SINGLE_L1, SIFT_SCOPE_L1_CAP,
     SIFT_SCOPE_SPILL_BLK, SIFT_SMETA_DSETS, SIFT_SMETA_DUAL_EXCL, SIFT_SMETA_EM_DAY_MASKS,
-    SIFT_SMETA_ENTITY_MONTH, SIFT_SMETA_L1_MEAS_ONLY, SIFT_SMETA_LIST_CUBE,
-    SIFT_SMETA_NULL_FILTERED, SIFT_SMETA_TWO_HOP, SIFT_TOPK_COMPACT_GRANS, SiftArrivalRangeC,
-    SiftBuildSpecSnapC, SiftBuildViewC, SiftEmitC, SiftKeyExclC, SiftKeyNodeRecC, SiftKeyRecC,
-    SiftPartContribWriterC, SiftScopeBaseBinsC, SiftScopeCubeAccC, SiftScopeDayTableC,
-    SiftScopeGranRefC, SiftScopeL1NodeC, SiftScopeMonthCellC, SiftScopeMonthTableC, SiftScopePoolC,
-    SiftScopeSectionC, SiftScopeShapeC, SiftScopeSortC, SiftScopeWriteC, SiftScopeYearTableC,
-    StringInfoDataC, sift_f2a_allocset_exact_create, sift_f2a_bld_base_bins_of,
-    sift_f2a_bld_cmp_u32_cb, sift_f2a_bld_coalesced_cmp_cb, sift_f2a_bld_mem_end,
-    sift_f2a_bld_mem_used, sift_f2a_bld_phase_visit, sift_f2a_bld_progress_phase,
-    sift_f2a_bld_progress_unit, sift_f2a_bld_register_key_cb, sift_f2a_bld_stats_copy,
-    sift_f2a_bld_testing_log_fanout, sift_f2a_bld_zero_time_runs, sift_f2a_bytes_read,
-    sift_f2a_bytes_view, sift_f2a_mcxt_delete, sift_f2a_mcxt_delete_release,
-    sift_f2a_mcxt_mem_allocated, sift_f2a_mcxt_reset, sift_f2a_mcxt_switch,
-    sift_f2a_temp_file_limit,
+    SIFT_SMETA_ENTITY_MONTH, SIFT_SMETA_LIST_CUBE, SIFT_SMETA_NULL_FILTERED, SIFT_SMETA_TWO_HOP,
+    SIFT_TOPK_COMPACT_GRANS, SiftArrivalRangeC, SiftBuildSpecSnapC, SiftBuildViewC, SiftEmitC,
+    SiftKeyExclC, SiftKeyNodeRecC, SiftKeyRecC, SiftPartContribWriterC, SiftScopeBaseBinsC,
+    SiftScopeCubeAccC, SiftScopeDayTableC, SiftScopeGranRefC, SiftScopeL1NodeC,
+    SiftScopeMonthCellC, SiftScopeMonthTableC, SiftScopePoolC, SiftScopeSectionC, SiftScopeShapeC,
+    SiftScopeSortC, SiftScopeWriteC, SiftScopeYearTableC, StringInfoDataC,
+    sift_f2a_allocset_exact_create, sift_f2a_bld_base_bins_of, sift_f2a_bld_cmp_u32_cb,
+    sift_f2a_bld_coalesced_cmp_cb, sift_f2a_bld_mem_end, sift_f2a_bld_mem_used,
+    sift_f2a_bld_phase_visit, sift_f2a_bld_progress_phase, sift_f2a_bld_progress_unit,
+    sift_f2a_bld_register_key_cb, sift_f2a_bld_stats_copy, sift_f2a_bld_testing_log_fanout,
+    sift_f2a_bld_zero_time_runs, sift_f2a_bytes_read, sift_f2a_bytes_view, sift_f2a_mcxt_delete,
+    sift_f2a_mcxt_delete_release, sift_f2a_mcxt_mem_allocated, sift_f2a_mcxt_reset,
+    sift_f2a_mcxt_switch, sift_f2a_temp_file_limit,
 };
 use crate::f2::cube::build_l1::{
     sift_rs_f2a_sbld_encode_l1_node, sift_rs_f2a_sbld_fold_l1_to_l2, sift_sbld_release_open_l1,
@@ -85,22 +85,15 @@ use crate::f2::cube::topk::{
     sift_mmap_free, sift_rings_excl_masks, sift_rs_f2a_mmap_write, sift_rs_f2a_rings_write,
 };
 use crate::f2::cube::{palloc, pfree, set_err};
-use crate::flip5_agg_exec::sift_host_current_mcxt;
 
-use crate::f2::cube::common::SIFT_COAL_MEM_BLOOM;
-use crate::f2::cube::common::SIFT_COAL_MEM_EXACT;
-use crate::f2::cube::common::SIFT_COAL_MEM_RANGE;
+use crate::f2::cube::common::{SIFT_COAL_MEM_BLOOM, SIFT_COAL_MEM_EXACT, SIFT_COAL_MEM_RANGE};
 
 #[inline]
-const fn ext_top2_key_min(row_count: u64) -> u32 {
+pub(crate) const fn ext_top2_key_min(row_count: u64) -> u32 {
     if row_count >= 4096 { 128 } else { 0 }
 }
 
-#[inline]
-const fn scope_independent_slices(flags: u32, time_leaf: i16) -> bool {
-    (flags & (SIFT_SMETA_L1_MEAS_ONLY | SIFT_SMETA_DUAL_EXCL)) == SIFT_SMETA_L1_MEAS_ONLY
-        && time_leaf < 0
-}
+use crate::f2::cube::build::scope_independent_slices;
 
 #[inline]
 const fn mmap_stored(

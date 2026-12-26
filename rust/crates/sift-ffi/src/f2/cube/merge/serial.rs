@@ -545,7 +545,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_merge_with(
                 keys_fn,
                 job,
                 slice_base.as_ptr(),
-                total > SIFT_TOPK_COMPACT_GRANS,
+                total > SIFT_TOPK_COMPACT_GRANS as u32,
                 st_ptr.cast::<c_void>(),
                 root_cx,
                 arg,
@@ -734,7 +734,7 @@ pub unsafe extern "C" fn sift_rs_f2a_merge_keys_serial(
 ) -> SiftStatus {
     // SAFETY: `job` and `job.src[0].meta` are valid.
     let (jr, m0, nkeys) = unsafe { (&*job, &*(*(*job).src).meta, (*(*job).pm).nkeys) };
-    let mut depth = [0u32; SIFT_SCOPE_TOPK_RINGS_CAP as usize];
+    let mut depth = [0u32; SIFT_SCOPE_TOPK_RINGS_CAP];
     for r in 0..m0.ntopk_rings {
         // SAFETY: computes ring depth for `r`.
         depth[r as usize] = unsafe { sift_f2a_scope_ring_depth(jr.spec, nkeys, r) };

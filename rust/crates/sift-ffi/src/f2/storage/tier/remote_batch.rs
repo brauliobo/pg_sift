@@ -1,33 +1,32 @@
 //! Batched range reader (`sift_tier_remote_read_ranges`) split from `tier_remote.rs`.
 
-use crate::f2_store::tier::cache_api::sift_tier_cache_forget;
+use crate::f2::storage::tier::cache_api::sift_tier_cache_forget;
 use core::ffi::{c_char, c_int};
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_tier::crypto::crc32c_extend;
 use sift_f2_tier::wire::SIFT_TIER_MAX_RUN_BYTES;
 use sift_host::SiftError;
 
-use crate::f2_store::tier::core::{
+use crate::f2::storage::tier::core::{
     SIFT_TIER_E_ARG, SIFT_TIER_E_CORRUPT, SIFT_TIER_OK, SiftTierErrC, write_tier_err,
 };
 use crate::ffi_guard;
 
-use crate::f2_store::preagg::v2_wire::range_within;
-use crate::f2_store::tier::prefetch::CTierVia;
-use crate::f2_store::tier::remote::{
+use crate::f2::storage::preagg::v2_wire::range_within;
+use crate::f2::storage::tier::prefetch::CTierVia;
+use crate::f2::storage::tier::remote::{
     range_verified_resident, remote_read_impl, sift_r3_pf_read_try, sift_tier_cache_slot_gen,
     sift_tier_cache_stage_abort, sift_tier_cache_stage_commit, sift_tier_ranges_cover,
 };
-use crate::f2_store::tier::upload::{
+use crate::f2::storage::tier::upload::{
     CByteRange, CTierReadReq, CTierReadStage, CTierRemote, cstr_str, stream_base,
 };
 
-use crate::f2_store::abi::SIFT_TIER_FETCH_BATCH;
+use crate::f2::storage::abi::SIFT_TIER_FETCH_BATCH;
 
-use crate::f2_store::tier::policy::op_dispatch::sift_r3_cache_read_batch_staged_try;
+use crate::f2::storage::tier::policy::op_dispatch::sift_r3_cache_read_batch_staged_try;
 
 fn verify_batch(
     via: &CTierVia,

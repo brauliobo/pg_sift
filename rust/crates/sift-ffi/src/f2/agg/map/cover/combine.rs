@@ -1,6 +1,6 @@
 //! Payload-bind callback and range month/day stitching (`map_preagg_cover.c`).
 
-pub(crate) use crate::f2e_f2agg_ffi::leaf_f2e::{
+pub(crate) use crate::f2::agg::leaf::ops::{
     sift_pg_map_pull_only_granule, sift_pg_map_stored_elem_record,
 };
 use core::ffi::{c_char, c_int, c_void};
@@ -10,60 +10,54 @@ use core::ptr;
 use sift_abi::col::SIFT_COLT_DATE;
 use sift_abi::{HostMemCtx, SiftErrBuf};
 
-use crate::agg2_planner_ffi::star_abi::CSiftStarDim;
-use crate::f2_part_l0_ffi::zone_verdict::{
-    SiftColDef, SiftColPred, SiftColValUnion, SiftColValue, SiftZone,
-};
-use crate::f2c_preagg_derived_ffi::derived_abi::SiftDerivedRecord;
-use crate::f2e_f2agg_ffi::host_alloc_in;
-use crate::f2e_f2agg_ffi::map_abi::{
+use crate::agg_core::plan::star_abi::CSiftStarDim;
+use crate::f2::agg::common::{err_failed, host_alloc_in};
+use crate::f2::agg::map::abi::{
     CMapCombineSpan, CMapLazyStored, CMapPreagg, CMapPreaggPart, CMapPreaggStored,
 };
-use crate::f2e_f2agg_ffi::map_bind_ffi::{
+use crate::f2::agg::map::bind::{
     map_bind_payload_rs, sift_pg_map_list_append, sift_pg_map_stored_open,
 };
-use crate::f2e_f2agg_ffi::map_bound_ffi::{
-    map_apply_bound_rs, map_try_bound_rs, sift_pg_map_note_elem_hit,
-};
-use crate::f2e_f2agg_ffi::map_dim_ffi::{map_dim_gran_ok_rs, sift_pg_map_list_nth};
-use crate::f2e_f2agg_ffi::map_emit_ffi::{
+use crate::f2::agg::map::bound::{map_apply_bound_rs, map_try_bound_rs, sift_pg_map_note_elem_hit};
+use crate::f2::agg::map::dim::{map_dim_gran_ok_rs, sift_pg_map_list_nth};
+use crate::f2::agg::map::emit::{
     map_budget_rec_rejects_rs, map_part_cache_at_rs, map_preopen_budget_rejects_rs,
     sift_pg_map_list_len, sift_pg_map_mcxt_reset,
 };
-use crate::f2e_f2agg_ffi::map_helpers::{map_date_day_dim, map_ensure_part_exc, map_month_dim};
-use crate::f2e_f2agg_ffi::map_preagg_month_day::{
+use crate::f2::agg::map::month_day::{
     CMapRangeMonthDaySplit, CMapRangeSubSpan, MAP_RANGE_MD_BOUNDARY, MAP_RANGE_MD_PERIODS,
     sift_agg_map_build_sub_rdim, sift_agg_map_classify_range_zone, sift_agg_map_month_day_split_ok,
     sift_agg_map_narrow_range_preds, sift_agg_map_split_range_dim,
 };
-use crate::f2e_f2agg_ffi::preagg_dist::bind::sift_agg_preagg_elem_cal_ok;
-use crate::f2e_f2agg_ffi::preagg_dist::sift_agg_preagg_zone_const_part_ok;
-use crate::f2e_f2agg_ffi::preagg_elem::preds::{
+use crate::f2::agg::map_helpers::{map_date_day_dim, map_ensure_part_exc, map_month_dim};
+use crate::f2::agg::preagg::dist::bind::sift_agg_preagg_elem_cal_ok;
+use crate::f2::agg::preagg::dist::sift_agg_preagg_zone_const_part_ok;
+use crate::f2::agg::preagg::elem::preds::{
     sift_agg_preagg_preds_pass_dims, sift_agg_preagg_preds_unusable_in_part,
 };
-use crate::f2e_f2agg_ffi::preagg_elem::range::{
+use crate::f2::agg::preagg::elem::range::{
     sift_agg_preagg_load_range_zone, sift_agg_preagg_range_match_month,
 };
-use crate::f2e_f2agg_ffi::preagg_elem_month::{
+use crate::f2::agg::preagg::elem_month::{
     CSiftF2GranOffer, CSiftPreaggMonthDaySplit, sift_agg_preagg_cube_is_day_for_leaf,
     sift_agg_preagg_cube_is_month_for_leaf, sift_agg_preagg_find_date_span,
 };
-use crate::r3_f2as_ffi::err_failed;
+use crate::f2::preagg::derived_abi::SiftDerivedRecord;
+use crate::f2::storage::l0::zone_verdict::{
+    SiftColDef, SiftColPred, SiftColValUnion, SiftColValue, SiftZone,
+};
 
 const MAP_RANGE_MD_TREE: usize = MAP_RANGE_MD_BOUNDARY * 2;
-#[allow(unused_imports)]
 use crate::f2::consts::SLUG_COST_EXCEEDS;
 
 #[inline]
 pub(super) unsafe fn sift_preagg_stored_scan(stored: *mut c_void) {
     // SAFETY: forwards to `preagg_core_ffi::source_live::sift_preagg_stored_scan`.
-    unsafe {
-        crate::f2e_f2agg_ffi::preagg_core_ffi::source_live::sift_preagg_stored_scan(stored.cast())
-    };
+    unsafe { crate::f2::agg::preagg::core::source_live::sift_preagg_stored_scan(stored.cast()) };
 }
 
 #[inline]
-const fn zone_has_int_range(z: &SiftZone) -> bool {
+pub(crate) const fn zone_has_int_range(z: &SiftZone) -> bool {
     (z.flags & (sift_f2_part::SIFT_ZONE_NONE | sift_f2_part::SIFT_ZONE_FLOAT)) == 0
 }
 
@@ -250,7 +244,7 @@ unsafe fn lazy_open_stored_rs(
             err,
         );
         if err_failed(err) || !opened {
-            crate::f2e_f2agg_ffi::host_free_ptr(st);
+            crate::f2::agg::common::host_free_ptr(st);
             return ptr::null_mut();
         }
         *idx_out = sift_pg_map_list_len((*m).stored);

@@ -1,8 +1,8 @@
 //! Live C-ABI cutover replacing `src/col/f2/derived/dirty_plan_split.c` and
 //! `src/col/f2/derived/dirty_apply.c`, backed by `sift-f2-derived`.
 
-use crate::f2c_preagg_derived_ffi::derived_dirty::sift_derived_range_has_dirty;
-use crate::r3_f2_gp_ffi::delvec_ffi::dv_exports::sift_dv_granule;
+use crate::f2::preagg::derived_dirty::sift_derived_range_has_dirty;
+use crate::f2::storage::l0::delvec::dv_exports::sift_dv_granule;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -11,30 +11,27 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::c_host::sift_host_free;
-pub use crate::f2_store::abi::CDerivedPayloadRange;
-use crate::f2_store::abi::{
+use crate::f2::preagg::common::sift_format_write_ceiling;
+pub use crate::f2::storage::abi::CDerivedPayloadRange;
+use crate::f2::storage::abi::base::{CGranuleDesc, SIFT_PART_FLAG_DV_SETTLED};
+use crate::f2::storage::abi::{
     INVALID_BLOCK_NUMBER, OFF_LEDGER_N, OFF_REC_FLAGS, OFF_REC_SRC_DV_GEN, OFF_REC_SRC_NDEAD,
     SIFT_DERIVED_GRANULE_PAYLOAD, SIFT_DERIVED_LOOKUP_STAMPS, SIFT_DERIVED_UNSETTLED_DV,
     SIZEOF_DERIVED_REC, SiftPartDesc, sift_part_granule_dir,
 };
-use crate::f2_store::common::{
+use crate::f2::storage::common::{
     compact_lineage_read_for_ledger as sift_compact_lineage_read_for_ledger,
     dv_read as sift_dv_read, part_open_desc,
 };
-use crate::f2c_preagg_derived_ffi::sift_format_write_ceiling;
-use crate::f2d_storage_ffi::abi::{CGranuleDesc, SIFT_PART_FLAG_DV_SETTLED};
 use crate::ffi_guard;
 
-use crate::f2_store::common::pg_alloc_cur;
+use crate::f2::storage::common::pg_alloc_cur;
 
-#[allow(unused_imports)]
 use crate::f2::consts::SIFT_DERIVED_SRC_PATCHED;
-use crate::f2::storage::abi::consts::SIFT_DERIVED_BASE_DICT_REF;
-use crate::f2::storage::abi::consts::SIFT_DERIVED_BATCH_CD;
-use crate::f2::storage::abi::consts::SIFT_DERIVED_BATCH_DV;
-use crate::f2::storage::abi::consts::SIFT_DERIVED_RETAINED;
+use crate::f2::storage::abi::consts::{
+    SIFT_DERIVED_BASE_DICT_REF, SIFT_DERIVED_BATCH_CD, SIFT_DERIVED_BATCH_DV, SIFT_DERIVED_RETAINED,
+};
 
-#[allow(unused_imports)]
 use crate::f2::consts::SIFT_CLNG_GRAN_EXACT;
 const SIFT_CLNG_GRAN_DV_EXCISED: u32 = 1 << 1;
 const SIFT_CLNG_GRAN_FOLDED: u32 = 1 << 2;
@@ -102,14 +99,14 @@ pub struct CPreaggSplitOut {
 
 const _: () = assert!(size_of::<CPreaggSplitOut>() == 64);
 
-use crate::f2_store::common::host_alloc_bytes;
-use crate::f2c_preagg_derived_ffi::derived_abi::SiftDerivedRecord;
-use crate::f2c_preagg_derived_ffi::derived_ledger_api::{
+use crate::f2::preagg::api::abi::record_payload_range;
+use crate::f2::preagg::derived_abi::SiftDerivedRecord;
+use crate::f2::preagg::derived_ledger_api::{
     record_range_slice, sift_derived_granule_record, sift_derived_lower, sift_derived_next_record,
     sift_derived_record,
 };
-use crate::f2c_preagg_derived_ffi::host_try::host_try_unit;
-use crate::f2c_preagg_derived_ffi::preagg_api::abi::record_payload_range;
+use crate::f2::preagg::host_try::host_try_unit;
+use crate::f2::storage::common::host_alloc_bytes;
 
 #[inline]
 unsafe fn sift_part_open_desc(
@@ -122,7 +119,7 @@ unsafe fn sift_part_open_desc(
 
 #[repr(C)]
 struct DerivedRangeIterC {
-    ledger: *const crate::f2c_preagg_derived_ffi::derived_abi::SiftDerivedLedger,
+    ledger: *const crate::f2::preagg::derived_abi::SiftDerivedLedger,
     src_gen: u64,
     pos: c_int,
     _pad: u32,

@@ -26,8 +26,8 @@ pub mod test_stats;
 
 use core::ffi::{c_int, c_void};
 
-use crate::f2_derived_compact_ffi::SiftPartDesc;
-use crate::r3_f2_pc_ffi::preagg_v2_wire::CPreaggPart;
+use crate::f2::storage::abi::SiftPartDesc;
+use crate::f2::storage::preagg::v2_wire::CPreaggPart;
 
 use super::distinct::SiftDictEnc;
 
@@ -118,7 +118,7 @@ pub(super) unsafe fn try_append_copied_sec(
     index: *mut c_void,
     part: *const c_void,
     tag: u16,
-    secs: *mut crate::r3_f2_gp_ffi::granule_part_ffi::write_abi::CSecInput,
+    secs: *mut crate::f2::storage::granule::part::write_abi::CSecInput,
     nsecs: *mut c_int,
     read_fn: unsafe extern "C" fn(*mut c_void, *const c_void, u16, *mut u64) -> *mut c_void,
 ) {
@@ -128,11 +128,11 @@ pub(super) unsafe fn try_append_copied_sec(
         let data = read_fn(index, part, tag, &mut len);
         if !data.is_null() && len > 0 {
             let idx = *nsecs as usize;
-            *secs.add(idx) = crate::r3_f2_gp_ffi::granule_part_ffi::write_abi::CSecInput {
+            *secs.add(idx) = crate::f2::storage::granule::part::write_abi::CSecInput {
                 tag,
                 data,
                 len,
-                ..crate::r3_f2_gp_ffi::granule_part_ffi::write_abi::CSecInput::default()
+                ..crate::f2::storage::granule::part::write_abi::CSecInput::default()
             };
             *nsecs += 1;
         }

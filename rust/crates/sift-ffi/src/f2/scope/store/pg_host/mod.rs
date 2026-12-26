@@ -99,7 +99,7 @@ pub(crate) unsafe fn sift_col_meta_read(
     rel: *mut c_void,
 ) -> sift_f2_manifest::wire::SiftColMetaPageData {
     // SAFETY: calls `sift-ffi` Rust implementation directly.
-    unsafe { crate::f2d_storage_ffi::f2_root_rel_ffi::meta_ops::sift_col_meta_read(rel) }
+    unsafe { crate::f2::storage::root::rel::meta_ops::sift_col_meta_read(rel) }
 }
 
 /// Executes a closure statically verified to have zero `Drop` glue inside
@@ -307,8 +307,8 @@ pub(crate) unsafe fn pg_open_keymap_rel(
     let mut st2 = unsafe {
         host_try_copy(
             || {
-                *out =
-                    crate::plan_pg_ffi::agg2_scope_keymap::sift_keymap_open(rel, att, write).cast();
+                *out = crate::agg_core::plan::agg2_scope_keymap::sift_keymap_open(rel, att, write)
+                    .cast();
             },
             err,
         )

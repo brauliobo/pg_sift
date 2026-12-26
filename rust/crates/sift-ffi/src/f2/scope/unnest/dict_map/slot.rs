@@ -2,17 +2,16 @@
 
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_vec::VEC_LEN;
 
-use crate::agg_exec_f2_ffi::SVEC_DICT32;
+use crate::agg_core::exec::SVEC_DICT32;
+use crate::f2::agg::sink::slice::CSiftF2ElemStream;
+use crate::f2::agg::source::small::CSiftF2ExtBatch;
 use crate::f2::scope::unnest::par::UnParSlotFull;
 use crate::f2::scope::unnest::run::abi::*;
-use crate::r3_f2as_ffi::agg_small::CSiftF2ExtBatch;
-use crate::r3_f2as_ffi::sink_ext_slice::CSiftF2ElemStream;
 
 use super::{UnDictMapState, copy_cell, resolve_todo_all, use_dict_inner};
 

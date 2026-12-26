@@ -1,8 +1,7 @@
 //! Live C-ABI FFI exports replacing `src/col/f2/preagg/elem.c`.
 
 use core::ffi::c_int;
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 use sift_abi::format::SIFT_GRANULE_ROWS;
 pub(crate) use sift_abi::format::SIFT_PCUBE_KIND;
 
@@ -12,7 +11,7 @@ use sift_f2_preagg::wire::{
     SIFT_PREAGG_MAX_MEAS,
 };
 
-use crate::f2_derived_compact_ffi::preagg_types::SiftPreaggCubeDesc;
+use crate::f2::storage::preagg::types::SiftPreaggCubeDesc;
 
 use super::decl::SiftPreaggDecl;
 use super::distinct::SiftDictEnc;
@@ -24,7 +23,7 @@ use super::plan::{
     sift_pag_plan_key, sift_pag_sample_distinct,
 };
 
-pub(crate) const SIFT_PAG_DERIVED_CARD: u32 = 64;
+pub(crate) use crate::f2::consts::SIFT_PAG_DERIVED_CARD;
 
 pub(crate) const PAG_MAP_GROUPS: u32 = 256;
 const PAG_BUCKET_LIST_GROUPS: u32 = 2048;

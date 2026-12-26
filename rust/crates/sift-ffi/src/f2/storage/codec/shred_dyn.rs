@@ -3,8 +3,7 @@
 //! `sift_shred::dyn_wire` + `CAbiHost`.
 
 use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
@@ -15,8 +14,8 @@ use sift_shred::dyn_jsonb::{
 use sift_shred::jsonb::JsonbContainer;
 
 use crate::c_host::CAbiHost;
-pub use crate::f2_store::abi::{CSiftDynStats, CSiftDynZone};
-use crate::f2_store::codec::core::export_vec_buf;
+pub use crate::f2::storage::abi::{CSiftDynStats, CSiftDynZone};
+use crate::f2::storage::codec::core::export_vec_buf;
 use crate::ffi_guard;
 
 impl From<&DynZone> for CSiftDynZone {

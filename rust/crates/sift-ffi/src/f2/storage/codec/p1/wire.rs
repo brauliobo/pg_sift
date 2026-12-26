@@ -2,8 +2,7 @@
 //! (from `src/col/f2/build/p1_codecs.c`).
 
 use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_l0::p1_observe::dict_hash_lookup;
@@ -11,31 +10,29 @@ use sift_host::SiftError;
 
 use crate::c_host::sift_host_hash_bytes;
 use crate::codec_policy::SiftCcPolicy;
-use crate::f2d_storage_ffi::abi::{CColPromo, CPartBuf};
-use crate::f2d_storage_ffi::granule_abi::{CStringInfoData, SIFT_FSST_SIZE, sift_fsst_read_table};
-use crate::f2d_storage_ffi::granule_abi::{
-    SIFT_DICT_KIND_FSST, SIFT_DICT_KIND_STR, SIFT_DICT_KIND_ZSTD, sift_f2d_gran_part_buf_pad8,
-    sift_f2d_gran_part_buf_zero,
+use crate::f2::storage::abi::base::{CColPromo, CPartBuf};
+use crate::f2::storage::abi::granule::{
+    CStringInfoData, SIFT_DICT_KIND_FSST, SIFT_DICT_KIND_STR, SIFT_DICT_KIND_ZSTD, SIFT_FSST_SIZE,
+    sift_f2d_gran_part_buf_pad8, sift_f2d_gran_part_buf_zero, sift_fsst_read_table,
 };
-use crate::flip3_f2_storage::codec_blob_ffi::sift_rs_cc_encode_strs;
-use crate::flip3_f2_storage::codec_ffi::sift_rs_cc_buf_free;
-use crate::r3_f2_gp_ffi::granule_abi::{
+use crate::f2::storage::abi::granule_gp::{
     CR3DictEnc, sift_r3_mcxt_current, sift_r3_mcxt_switch, sift_r3_part_buf_append,
 };
-use crate::r3_f2_gp_ffi::granule_enc_ffi::cc_policy_tier_impl;
-use crate::r3_f2_gp_ffi::granule_enc_ffi::{sb_append, sb_append_raw, sb_init};
-use crate::r3_f2_gp_ffi::granule_enc_str_ffi::dict_code_impl;
-use crate::r3_f2_gp_ffi::p1_codecs_ffi::merge::build_dict_lookup;
-use crate::r3_f2_gp_ffi::p1_codecs_ffi::summary::{rd_bytes, rd_u32, rd_u64};
-use crate::r3_f2_gp_ffi::p1_codecs_ffi::{
-    CBuildSharedCodecs, CDictLookup, CF2Rel, CPartCodecs, P1_SC_MAGIC, SIFT_PREAGG_PLAN_SIZE,
-    sift_r3_p1_cdict_in, sift_r3_p1_mem_delete_release,
+use crate::f2::storage::codec::blob::sift_rs_cc_encode_strs;
+use crate::f2::storage::codec::core::sift_rs_cc_buf_free;
+use crate::f2::storage::codec::p1::merge::build_dict_lookup;
+use crate::f2::storage::codec::p1::summary::{rd_bytes, rd_u32, rd_u64};
+use crate::f2::storage::codec::p1::{
+    CBuildSharedCodecs, CDictLookup, CDictsEntry, CF2Rel, CPartCodecs, P1_SC_MAGIC,
+    SIFT_DICTS_CHUNK, SIFT_PREAGG_PLAN_SIZE, dict_pack_nc, sift_r3_p1_cdict_in,
+    sift_r3_p1_mem_delete_release,
 };
-use crate::r3_f2_gp_ffi::p1_codecs_ffi::{CDictsEntry, SIFT_DICTS_CHUNK, dict_pack_nc};
-use crate::r3_f2_gp_ffi::rowbuf_ffi::sift_r3_rb_ctx_create;
-use crate::r3_f2_gp_ffi::{
+use crate::f2::storage::common::{
     err_from_buf, invalid_err, raw_slice, scope_alloc, scope_free, status_from_eb,
 };
+use crate::f2::storage::granule::enc::{cc_policy_tier_impl, sb_append, sb_append_raw, sb_init};
+use crate::f2::storage::granule::enc_str::dict_code_impl;
+use crate::f2::storage::l0::rowbuf::sift_r3_rb_ctx_create;
 
 pub(crate) fn shared_dict_code_impl(
     sc: &CBuildSharedCodecs,
@@ -432,7 +429,7 @@ fn encode_str_dict_sec(
     let nchunks = d.n.div_ceil(SIFT_DICTS_CHUNK);
     let mut ent = CDictsEntry {
         col: c as u16,
-        nchunks: dict_pack_nc(SIFT_DICT_KIND_STR, nchunks),
+        nchunks: dict_pack_nc(SIFT_DICT_KIND_STR as i32, nchunks),
         n: d.n,
         off: sec.len,
         len: 0,
@@ -579,7 +576,7 @@ pub(super) fn build_dictsec(
             };
             ent[k] = CDictsEntry {
                 col: c as u16,
-                nchunks: dict_pack_nc(kind, 0),
+                nchunks: dict_pack_nc(kind as c_int, 0),
                 n,
                 off: sc.dictsec.len,
                 len: rl as u64,

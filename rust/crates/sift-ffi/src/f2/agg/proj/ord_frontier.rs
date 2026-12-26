@@ -1,47 +1,17 @@
-#![allow(unused_imports)]
 //! Rust port of ordered-scan, scan_prepare, view_datum, sort, col_keys,
 //! lead_range, amcanreturn, returned_tuple, and frontier walk/partition functions
 //! previously in `f2_agg_pg_f2as_ord.c`, `_sink.c`, and `_scan.c`.
 
-use core::ffi::{c_char, c_int, c_void};
-use core::mem::MaybeUninit;
+use core::ffi::{c_int, c_void};
 use core::ptr;
 
-use sift_abi::col::{SIFT_COLOP_GE, SIFT_COLOP_LE};
-use sift_abi::col::{
-    SIFT_COLT_BOOL, SIFT_COLT_DATE, SIFT_COLT_FLOAT4, SIFT_COLT_INT2, SIFT_COLT_INT4,
-    SIFT_COLT_INT8, SIFT_COLT_NUMERIC, SIFT_COLT_OTHER, SIFT_COLT_TEXT, SIFT_COLT_TIMESTAMP,
-    SIFT_COLT_TIMESTAMPTZ, SIFT_COLT_UUID,
-};
-use sift_abi::pg::INT8OID;
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{SiftErrBuf, SiftStatus};
 
-use crate::f2::agg::compat::f2_source::pg_leaf::CF2Batch;
-use crate::f2::agg::compat::f2_source::pg_req::{
-    SiftF2AsPgReq, cbs_ext, cbs_main, f2_attr_info, f2_cat_name, f2_cur_mcxt, f2_ext_err, f2_ext1,
-    f2_mcxt_create, f2_mcxt_switch, f2_op_err, f2_op_strat, f2_op1, f2_palloc_in, f2_pstrdup,
-    f2_rel_close, f2_rel_fields, f2_rel_open, f2_slot_op, f2_type_oid, ptr_off_mut, rd_off,
-    sift_f2as_pg_phase, wr_off,
+use crate::f2::agg::leaf::pg_req::{
+    SiftF2AsPgReq, f2_ext_err, f2_op_err, f2_palloc_in, ptr_off_mut, rd_off, wr_off,
 };
-use crate::f2_fsm_manifest_ffi::manifest_core::sift_manifest_overlaps;
-use crate::f2d_storage_ffi::abi::{CColDef, CColValue};
-use crate::f2d_storage_ffi::abi_structs::{
-    CSiftColSchema, CSiftPartDesc, CSiftPartSpec, CSiftPartTailView, CSiftPartitionEntry,
-};
-use crate::f2e_f2agg_ffi::pred::{CColView, sift_f2_net_lane_preds};
-use crate::r3_ajsp_ffi::quar_orch::sift_index_known_out;
-use crate::r3_f2_pc_ffi::pg_rs_call;
-use crate::r3_tbl2_ffi::col_am_preds::sift_col_preds_keep;
-use crate::r3_tbl2_ffi::col_am_preds_core::CColKeys;
-
-use crate::agg_core::consts::{SIFT_KEY_COLS_MAX, UUID_LEN};
-use crate::f2_source::common::{MemoryContextReset, bms_is_member, pfree};
-use crate::f2_source::consts::{
-    BTEQUAL, BTGREATER, BTGREATEREQUAL, BTLESS, BTLESSEQUAL, INT8LESS_OP, SIFT_COL_SHAPE_PREDS,
-    SIFT_KEY_PLAN_EMPTY, SIFT_KEY_PLAN_FULL, SIFT_KOP_GE, SIFT_KOP_GT, SIFT_KOP_LE, SIFT_KOP_LT,
-    SIFT_ROW_BOUNDS_MAX, SK_ISNULL, SK_ROW_END, SK_ROW_HEADER, SK_SEARCHARRAY, SK_SEARCHNOTNULL,
-    SK_SEARCHNULL,
-};
+use crate::f2::manifest::core::sift_manifest_overlaps;
+use crate::f2::storage::abi::structs::{CSiftPartDesc, CSiftPartTailView, CSiftPartitionEntry};
 
 /* ---- Frontier walk_begin & partition_step ---- */
 
@@ -122,8 +92,7 @@ pub unsafe fn sift_f2as_pg_frontier_walk_begin(
         return 0;
     }
     let fnkey: c_int = unsafe { rd_off(f, 48) };
-    let fkc: *const c_int =
-        unsafe { crate::f2::agg::compat::f2_source::pg_req::ptr_off(f, 32).cast() };
+    let fkc: *const c_int = unsafe { crate::f2::agg::leaf::pg_req::ptr_off(f, 32).cast() };
     let lead_key = fnkey > 0 && unsafe { *fkc } == bleaf;
     let sf0: u8 = unsafe { rd_off(f, 168) };
     let tc0: i16 = unsafe { rd_off(f, 228) };
@@ -283,7 +252,7 @@ pub unsafe fn sift_f2as_pg_frontier_partition_step(
     }
     // CFrontierPartInfo: desc(0), has_col_delta(8), cd_flags: u16(10), wanted(12), in_time(13), sizeof=16
     let arr = unsafe { f2_palloc_in(ptr::null_mut(), nparts as usize * 16, false, err) };
-    if crate::f2::agg::compat::f2_source::err_failed(err) {
+    if crate::f2::agg::common::err_failed(err) {
         return 0;
     }
     let hcd = unsafe { (*tv).has_col_delta };

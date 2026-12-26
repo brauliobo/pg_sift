@@ -11,37 +11,33 @@ use sift_f2_agg::two_preagg::comp_exec::{
 };
 use sift_f2_agg::two_preagg::par_reduce::month_in_plan;
 
-use crate::f2_source::err_failed;
-use crate::f2_source::two_core::abi::{
+use crate::f2::agg::common::err_failed;
+use crate::f2::agg::preagg::core::CSiftPreaggReads;
+use crate::f2::agg::preagg::dist::{sift_agg_preagg_cell_month, sift_agg_preagg_elem_cell_passes};
+use crate::f2::agg::preagg::elem::{sift_agg_preagg_find_meas, sift_agg_preagg_mapped_masks_pass};
+use crate::f2::agg::preagg::elem_month::{
+    CSiftF2GranOffer, CSiftPreaggCubeDesc, SIFT_PREAGG_MAX_DIMS,
+};
+use crate::f2::agg::preagg::elem_where::sift_agg_preagg_elem_where_passes;
+use crate::f2::agg::preagg::scope::{CSiftKeyDict, CSiftPreaggGroupHdr};
+use crate::f2::agg::two::core::abi::{
     CTwoPartBind, CTwoPreaggCtx, TWO_MAX_MEAS, pag_fact_bins, pag_fact_count, pag_fact_meas,
     pag_group, pag_measure, stored_slot, two_preagg_cell_fcnt,
 };
-use crate::f2_source::two_core::comp::two_preagg_entity_present;
-use crate::f2_source::two_core::pg::{sift_f2pg_two_gran_read, sift_f2pg_two_rstat_inc};
-use crate::f2_source::two_fill::derived::two_preagg_read_rel;
-use crate::f2_source::two_shared::cache::two_preagg_shared_read_gran;
-use crate::f2d_storage_ffi::abi_structs::CSiftPartDesc;
-use crate::f2e_f2agg_ffi::preagg_core_ffi::CSiftPreaggReads;
-use crate::f2e_f2agg_ffi::preagg_dist::{
-    sift_agg_preagg_cell_month, sift_agg_preagg_elem_cell_passes,
-};
-use crate::f2e_f2agg_ffi::preagg_elem::{
-    sift_agg_preagg_find_meas, sift_agg_preagg_mapped_masks_pass,
-};
-use crate::f2e_f2agg_ffi::preagg_elem_month::{
-    CSiftF2GranOffer, CSiftPreaggCubeDesc, SIFT_PREAGG_MAX_DIMS,
-};
-use crate::f2e_f2agg_ffi::preagg_elem_where::sift_agg_preagg_elem_where_passes;
-use crate::f2e_f2agg_ffi::preagg_scope::{CSiftKeyDict, CSiftPreaggGroupHdr};
-use crate::f2e_f2agg_ffi::two_preagg_star_read::CSiftPreaggReadSpec;
+use crate::f2::agg::two::core::comp::two_preagg_entity_present;
+use crate::f2::agg::two::core::pg::{sift_f2pg_two_gran_read, sift_f2pg_two_rstat_inc};
+use crate::f2::agg::two::fill::derived::two_preagg_read_rel;
+use crate::f2::agg::two::shared::cache::two_preagg_shared_read_gran;
+use crate::f2::agg::two::star_read::CSiftPreaggReadSpec;
+use crate::f2::storage::abi::structs::CSiftPartDesc;
+use crate::f2::storage::preagg::v2_wire::CPreaggGran;
 use crate::guard::opt_slice;
-use crate::r3_f2_pc_ffi::preagg_v2_wire::CPreaggGran;
 
 #[inline]
 unsafe fn alloc_zmask(ncells: u32, err: *mut SiftErrBuf) -> Option<*mut u64> {
     // SAFETY: delegates to `F2AGG_TRY`-guarded PG allocation wrapper.
     let zmask = unsafe {
-        crate::f2_source::two_core::abi::alloc_typed_mcxt::<u64>(
+        crate::f2::agg::two::core::abi::alloc_typed_mcxt::<u64>(
             ptr::null_mut(),
             ncells as usize,
             0,
@@ -200,7 +196,7 @@ unsafe fn verify_null_sub_with_bins(
             if rcd.bin_meas > 0 {
                 reads.meas |= 1u32 << (u32::from(rcd.bin_meas) - 1);
             }
-            if !crate::f2_source::two_core::abi::call_elem_live_subtract(
+            if !crate::f2::agg::two::core::abi::call_elem_live_subtract(
                 ctx,
                 o,
                 rcd_ptr,

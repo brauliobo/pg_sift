@@ -4,14 +4,14 @@ use core::ffi::c_void;
 use core::mem::zeroed;
 use core::ptr;
 
-use crate::f2d_storage_ffi::abi::pg_free;
-use crate::f2d_storage_ffi::abi_structs::{CSiftPart, CSiftPartDesc};
-use crate::f2d_storage_ffi::xform_ops_ffi::{
+use crate::f2::storage::abi::base::pg_free;
+use crate::f2::storage::abi::structs::{CSiftPart, CSiftPartDesc};
+use crate::f2::storage::common::pg_rs_call_out;
+use crate::f2::storage::compact::xform_ops::{
     CSiftCompactLineageView, CSiftLineageLog, CSiftTransformPreaggCorrs, sift_f2_pg_xform_visit,
     sift_rs_xform_has_folded, sift_rs_xform_read_preagg_corrs, sift_rs_xform_resolve_preagg,
     sift_rs_xform_source_gens, sift_rs_xform_to_scope_log,
 };
-use crate::r3_f2_pc_ffi::pg_rs_call_out;
 
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_transform_resolve_preagg`.
@@ -45,7 +45,6 @@ pub unsafe extern "C" fn sift_transform_resolve_preagg(
 
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_transform_resolve_preagg_desc`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_transform_resolve_preagg_desc(
     base_rel: *mut c_void,
     desc: *const CSiftPartDesc,
@@ -127,7 +126,6 @@ pub unsafe extern "C" fn sift_transform_has_folded(
 
 /// # Safety
 /// `c` must be null or point to a valid `SiftTransformPreaggCorrs`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_transform_preagg_corrs_free(c: *mut CSiftTransformPreaggCorrs) {
     if c.is_null() {
         return;
@@ -146,7 +144,6 @@ pub unsafe extern "C" fn sift_transform_preagg_corrs_free(c: *mut CSiftTransform
 
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_transform_read_preagg_corrs`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_transform_read_preagg_corrs(
     base_rel: *mut c_void,
     part: *const CSiftPart,

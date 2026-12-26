@@ -12,32 +12,30 @@ use sift_f2_compact::hybrid_ops::{
     RemapChunkRef, build_remap_granule_layout, hybrid_granule_xid_passable,
 };
 
-use crate::f2d_storage_ffi::abi::{
+use crate::f2::storage::abi::base::{
     CDictEnc, CGranuleDesc, CPartBuf, SIFT_CELL_STR, pg_alloc, pg_free,
     sift_f2d_part_buf_append_try, sift_f2d_part_read_tids_try, sift_f2d_xid_horizon_status,
 };
-use crate::f2d_storage_ffi::abi_structs::{CSiftHybClassItem, CSiftHybridOutGran, CSiftPartSpec};
-use crate::f2d_storage_ffi::compact_core_ffi::hybrid_api::hyb_class_helper_try;
-use crate::f2d_storage_ffi::compact_core_ffi::hybrid_dict_api::{
+use crate::f2::storage::abi::structs::{CSiftHybClassItem, CSiftHybridOutGran, CSiftPartSpec};
+use crate::f2::storage::common::{corrupt_err, err_from_buf, invalid_err, oom_err};
+use crate::f2::storage::compact::exec::CSiftCompactResult;
+use crate::f2::storage::compact::exec_core::hybrid_api::hyb_class_helper_try;
+use crate::f2::storage::compact::exec_core::hybrid_dict_api::{
     hyb_remap_chunk_try, hyb_remap_encode_col_try,
 };
-use crate::f2d_storage_ffi::compact_exec_ffi::CSiftCompactResult;
-use crate::f2d_storage_ffi::hybrid_dict_ffi::{CSiftHybEpochs, CSiftHybridDictPlan};
-use crate::f2d_storage_ffi::hybrid_emit_ffi::{CSiftHybridIn, check_granule_codec_bad_inner};
-use crate::f2d_storage_ffi::hybrid_ops_ffi::CSiftChunkRef;
-use crate::f2d_storage_ffi::tid_ffi::{
+use crate::f2::storage::compact::hybrid_dict::{CSiftHybEpochs, CSiftHybridDictPlan};
+use crate::f2::storage::compact::hybrid_emit::{CSiftHybridIn, check_granule_codec_bad_inner};
+use crate::f2::storage::compact::hybrid_ops::CSiftChunkRef;
+use crate::f2::storage::part::tid::{
     CTidHashBuild, sift_tid_hash_build_add, sift_tid_hash_build_begin, sift_tid_hash_build_end,
 };
-use crate::f2d_storage_ffi::{corrupt_err, err_from_buf, invalid_err, oom_err};
 use crate::ffi_guard;
 use crate::guard::{opt_slice, opt_slice_mut};
 
-use crate::f2::storage::abi::consts::SIFT_CENC_DICT_CODE;
-use crate::f2::storage::abi::consts::SIFT_CHUNK_COMPRESSED;
-use crate::f2::storage::abi::consts::SIFT_ENC_MASK;
-use crate::f2::storage::abi::consts::SIFT_ENC_PART_DICT;
-use crate::f2::storage::abi::consts::SIFT_GDESC_ALL_FROZEN;
-use crate::f2::storage::abi::consts::SIFT_GDESC_SINGLE_XACT;
+use crate::f2::storage::abi::consts::{
+    SIFT_CENC_DICT_CODE, SIFT_CHUNK_COMPRESSED, SIFT_ENC_MASK, SIFT_ENC_PART_DICT,
+    SIFT_GDESC_ALL_FROZEN, SIFT_GDESC_SINGLE_XACT,
+};
 const SIFT_DICT_KIND_SHIFT: u16 = 12;
 
 fn hyb_class_helper(
@@ -337,7 +335,7 @@ pub(crate) unsafe extern "C" fn sift_rs_hyb_mark_pass_epochs(
             if !it.rewrite {
                 // SAFETY: ensures epoch bucket exists in `he`.
                 let eidx = unsafe {
-                    crate::f2_derived_compact_ffi::compact_epoch::sift_hyb_epochs_ensure(
+                    crate::f2::storage::compact::epoch::sift_hyb_epochs_ensure(
                         he.cast(),
                         it.epoch_id,
                     )
@@ -507,7 +505,7 @@ pub(crate) unsafe extern "C" fn sift_rs_hyb_remap_pass_full(
                 if let Some(rec) = laid.record {
                     let mut aeb = SiftErrBuf::default();
                     // SAFETY: `sift_host_alloc_huge` wraps `MCXT_ALLOC_HUGE` in `SIFT_HOST_TRY`.
-                    let rptr = crate::flip5_agg_exec::sift_host_alloc_huge(
+                    let rptr = crate::agg_core::exec::sift_host_alloc_huge(
                         ptr::null_mut(),
                         rec.len().max(1),
                         0,
@@ -546,7 +544,7 @@ pub(crate) unsafe extern "C" fn sift_rs_hyb_remap_pass_full(
 /// `hx`, `grans`, `dir`, and `len` must be valid per C contract.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_hybrid_tid_hash_single_pass(
-    hx: *const crate::f2d_storage_ffi::abi_structs::CSiftHybridCtx,
+    hx: *const crate::f2::storage::abi::structs::CSiftHybridCtx,
     grans: *const CSiftHybridOutGran,
     dir: *const CGranuleDesc,
     ng: u32,
@@ -556,7 +554,7 @@ pub unsafe extern "C" fn sift_hybrid_tid_hash_single_pass(
     // SAFETY: `hx` is valid; zero live `Drop` locals across `pg_rs_call_out`.
     unsafe {
         let h = &*hx;
-        crate::r3_f2_pc_ffi::pg_rs_call_out(h.rel, ptr::null_mut(), |out, eb| {
+        crate::f2::storage::common::pg_rs_call_out(h.rel, ptr::null_mut(), |out, eb| {
             sift_rs_hyb_tid_hash_pass(
                 h.rel, h.in_parts, h.ngens, grans, dir, ng, nrows, out, len, eb,
             )
@@ -626,7 +624,6 @@ pub unsafe extern "C" fn sift_rs_hyb_tid_hash_pass(
 
 /// # Safety
 /// `dicts` and `codecs` must be valid per C contract.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_dicts_section(
     dicts: *const *const CDictEnc,
     nc: c_int,
@@ -635,9 +632,11 @@ pub unsafe extern "C" fn sift_dicts_section(
 ) -> CPartBuf {
     // SAFETY: zero live `Drop` locals; `CPartBuf` is POD; `pg_rs_call_out` handles PG errors.
     unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call_out(ptr::null_mut(), core::mem::zeroed(), |out, eb| {
-            sift_rs_hyb_dicts_section_plan(dicts, nc, compress_alg, codecs, out, eb)
-        })
+        crate::f2::storage::common::pg_rs_call_out(
+            ptr::null_mut(),
+            core::mem::zeroed(),
+            |out, eb| sift_rs_hyb_dicts_section_plan(dicts, nc, compress_alg, codecs, out, eb),
+        )
     }
 }
 
@@ -645,7 +644,7 @@ pub unsafe extern "C" fn sift_dicts_section(
 /// `hx` must be a valid `SiftHybridCtx`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_hybrid_build_dicts_section(
-    hx: *const crate::f2d_storage_ffi::abi_structs::CSiftHybridCtx,
+    hx: *const crate::f2::storage::abi::structs::CSiftHybridCtx,
 ) -> CPartBuf {
     // SAFETY: `hx` and `hx.spec` are valid per C contract.
     unsafe {
@@ -793,19 +792,18 @@ pub unsafe extern "C" fn sift_rs_hyb_dicts_section(
                 let mut pol: crate::codec_policy::SiftCcPolicy = unsafe { core::mem::zeroed() };
                 // SAFETY: pure Rust policy fill + direct Rust-to-Rust `part_put_str_dict_impl`.
                 unsafe {
-                    crate::r3_f2_gp_ffi::granule_enc_ffi::f8::sift_cc_policy_tier(
+                    crate::f2::storage::granule::enc::f8::sift_cc_policy_tier(
                         &mut pol,
                         2,
                         compress_alg,
                     );
                 }
-                let ent_struct =
-                    crate::r3_f2_gp_ffi::granule_part_ffi::write::part_put_str_dict_impl(
-                        sec_out,
-                        c as c_int,
-                        ds[c].cast(),
-                        (&raw const pol).cast(),
-                    )?;
+                let ent_struct = crate::f2::storage::granule::part::write::part_put_str_dict_impl(
+                    sec_out,
+                    c as c_int,
+                    ds[c].cast(),
+                    (&raw const pol).cast(),
+                )?;
                 let mut ent = [0u8; 24];
                 // SAFETY: `CDictsEntry` is 24-byte POD `#[repr(C)]`.
                 unsafe {

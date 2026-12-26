@@ -1,31 +1,20 @@
 //! Direct Rust orchestration replacing `src/col/f2/preagg/merge_index.c`.
 
-use crate::f2::preagg::pdl_pg::preagg_core::sift_host_preagg_check_interrupts;
-use crate::f2::preagg::pdl_pg::preagg_core::sift_host_preagg_mem_commit;
+use crate::f2::preagg::pdl_pg::preagg_core::{
+    sift_host_preagg_check_interrupts, sift_host_preagg_mem_commit,
+};
 
-#[inline]
-unsafe fn sift_f2c_current_mem_ctx() -> *mut HostMemCtx {
-    unsafe { (crate::f2::preagg::pdl_pg::preagg_core::sift_f2c_current_mem_ctx()).cast() }
-}
-use crate::f2d_storage_ffi::trampolines_api::sift_granule_state_read;
+use crate::f2::preagg::api::am_bridge::sift_f2c_current_mem_ctx;
+use crate::f2::storage::root::trampolines::sift_granule_state_read;
 
-#[inline]
-unsafe fn sift_part_open_desc(
-    rel: *mut c_void,
-    desc: *const SiftPartDesc,
-    part_id: u32,
-) -> *mut c_void {
-    unsafe { crate::r3_f2_gp_ffi::f2_part_ffi::api::sift_part_open_desc(rel, desc.cast(), part_id) }
-}
+use crate::f2::preagg::api::am_bridge::sift_part_open_desc;
 #[inline]
 unsafe fn sift_part_decoded_size(
     rel: *mut c_void,
     part: *const c_void,
-    sec: *const crate::r3_f2_gp_ffi::f2_part_ffi::CSecDirEntry,
+    sec: *const crate::f2::storage::part::base::CSecDirEntry,
 ) -> u64 {
-    unsafe {
-        crate::f2d_storage_ffi::trampolines_api::sift_part_decoded_size(rel, part, sec.cast())
-    }
+    unsafe { crate::f2::storage::root::trampolines::sift_part_decoded_size(rel, part, sec.cast()) }
 }
 #[inline]
 unsafe fn sift_compact_lineage_read_desc(
@@ -36,7 +25,7 @@ unsafe fn sift_compact_lineage_read_desc(
     out: *mut CSiftCompactLineageView,
 ) -> bool {
     unsafe {
-        crate::f2d_storage_ffi::compact_core_ffi::xform_lineage_api::sift_compact_lineage_read_desc(
+        crate::f2::storage::compact::exec_core::xform_lineage_api::sift_compact_lineage_read_desc(
             rel,
             desc.cast(),
             part_id,
@@ -53,7 +42,7 @@ unsafe fn sift_transform_read_preagg_corrs(
     out: *mut CTransformPreaggCorrs,
 ) -> bool {
     unsafe {
-        crate::f2d_storage_ffi::xform_resolve_api::sift_transform_read_preagg_corrs(
+        crate::f2::storage::compact::xform_resolve::sift_transform_read_preagg_corrs(
             rel,
             part.cast(),
             previous.cast(),
@@ -64,23 +53,23 @@ unsafe fn sift_transform_read_preagg_corrs(
 #[inline]
 unsafe fn sift_transform_preagg_corrs_free(corrs: *mut CTransformPreaggCorrs) {
     unsafe {
-        crate::f2d_storage_ffi::xform_resolve_api::sift_transform_preagg_corrs_free(corrs.cast())
+        crate::f2::storage::compact::xform_resolve::sift_transform_preagg_corrs_free(corrs.cast())
     }
 }
 use crate::f2::preagg::inline_compat::pg_memctx_switch as MemoryContextSwitchTo;
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_int, c_void};
 use core::mem::{MaybeUninit, size_of};
 use core::ptr;
 
-use crate::f2::preagg::common::SIFT_DERIVED_BATCH_CD;
-use crate::f2::preagg::common::SIFT_DERIVED_HAS_WHERE_EXC;
-use crate::f2::preagg::common::SIFT_DERIVED_PART_PARTIALS;
-use sift_abi::HostMemCtx;
+use crate::f2::preagg::common::{
+    SIFT_DERIVED_BATCH_CD, SIFT_DERIVED_HAS_WHERE_EXC, SIFT_DERIVED_PART_PARTIALS,
+};
 use sift_abi::pg::{BLCKSZ, INVALID_BLOCK_NUMBER};
 
-use crate::f2_derived_compact_ffi::{SiftPartDesc, host_alloc_bytes};
-use crate::r3_f2_gp_ffi::f2_part_ffi::read::sift_part_section;
-use crate::r3_f2_pc_ffi::compact_lineage::CSiftCompactLineageView;
+use crate::f2::storage::abi::SiftPartDesc;
+use crate::f2::storage::common::host_alloc_bytes;
+use crate::f2::storage::compact::lineage::CSiftCompactLineageView;
+use crate::f2::storage::part::base::read::sift_part_section;
 
 use super::super::corr::SiftPreaggCorrFilterC;
 use super::super::derived_abi::{
@@ -100,48 +89,24 @@ use super::merge_runs::{
     sift_merge_sources_sliced, sift_merge_try_col_lineage_carry, sift_preagg_read_run,
 };
 
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_CLNG_DELTA_FOLDED;
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_CLNG_WHOLE_PARTS;
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_F24_LOGICAL_LINEAGE;
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_PREAGG_GLOBAL;
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_PSTREAM_EXTREMA;
-use crate::f2::preagg::common::SIFT_CLNG_GRANULE_CONCAT;
-use crate::f2::preagg::common::SIFT_DERIVED_BASE_DICT_REF;
-use crate::f2::preagg::common::SIFT_DERIVED_GLOBAL_MEMBER;
-use crate::f2::preagg::common::SIFT_DERIVED_GRANULE_LINKS;
-use crate::f2::preagg::common::SIFT_DERIVED_PART_ID;
-use crate::f2::preagg::common::SIFT_DERIVED_SRC_PATCHED;
-use crate::f2::preagg::common::SIFT_DERIVED_UNSETTLED_DV;
-use crate::f2::preagg::common::SIFT_PREAGG_GRANULE;
-use crate::f2::preagg::common::SIFT_PREAGG_PART;
-use crate::f2::preagg::common::SIFT_SEC_FLAG_BLOCKED;
-use crate::f2::preagg::common::SIFT_SEC_FLAG_COMPRESSED;
+use crate::f2::consts::{
+    SIFT_CLNG_DELTA_FOLDED, SIFT_CLNG_WHOLE_PARTS, SIFT_F24_LOGICAL_LINEAGE, SIFT_PREAGG_GLOBAL,
+    SIFT_PSTREAM_EXTREMA,
+};
+use crate::f2::preagg::common::{
+    SIFT_CLNG_GRANULE_CONCAT, SIFT_DERIVED_BASE_DICT_REF, SIFT_DERIVED_GLOBAL_MEMBER,
+    SIFT_DERIVED_GRANULE_LINKS, SIFT_DERIVED_PART_ID, SIFT_DERIVED_SRC_PATCHED,
+    SIFT_DERIVED_UNSETTLED_DV, SIFT_PREAGG_GRANULE, SIFT_PREAGG_PART, SIFT_SEC_FLAG_BLOCKED,
+    SIFT_SEC_FLAG_COMPRESSED,
+};
 
-use crate::f2::preagg::common::MemoryContextDelete;
-use crate::f2::preagg::common::MemoryContextReset;
+use crate::f2::preagg::common::{MemoryContextDelete, MemoryContextReset};
 
-#[inline]
-unsafe fn sift_mem_allocset_create(parent: *mut c_void, name: *const c_char) -> *mut c_void {
-    // SAFETY: calls `sift-ffi` Rust implementation directly.
-    unsafe { crate::r3_core_ffi::crt::runtime_ext::sift_mem_allocset_create(parent, name) }
-}
+use crate::f2::storage::compact::exec_core::pg_leaves::sift_mem_allocset_create;
 
-#[inline]
-unsafe fn sift_col_meta_read(rel: *mut c_void) -> super::abi::CColMetaPageData {
-    // SAFETY: calls `sift-ffi` Rust implementation directly.
-    unsafe {
-        crate::f2::preagg::pod_cast(
-            crate::f2d_storage_ffi::f2_root_rel_ffi::meta_ops::sift_col_meta_read(rel),
-        )
-    }
-}
+use crate::f2::preagg::api::am_bridge::sift_col_meta_read;
 
-use crate::core_runtime::spool_ffi::{
+use crate::sys::runtime::spool::{
     sift_spool_budget, sift_spool_close, sift_spool_len, sift_spool_rewind,
 };
 
@@ -159,7 +124,7 @@ pub unsafe extern "C" fn sift_preagg_index_merge(
     previous: *const SiftDerivedLedger,
     build: *mut SiftDerivedBuildPrefix,
 ) -> bool {
-    crate::f2::preagg::f2c_phase_visit(crate::f2::preagg::F2C_PV_PREAGG_INDEX_MERGE);
+    crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_PREAGG_INDEX_MERGE);
     // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         let desc = &(*src).part;
@@ -180,7 +145,7 @@ pub unsafe extern "C" fn sift_preagg_index_merge(
         if sift_merge_try_col_lineage_carry(opaque, desc, &lin, previous, build) {
             return true;
         }
-        let by_granule = (*spec).granularity == SIFT_PREAGG_GRANULE;
+        let by_granule = (*spec).granularity == SIFT_PREAGG_GRANULE as i32;
         let part = sift_part_open_desc(base_rel, desc, (*src).part_id).cast::<CPart>();
         let relevant_fold = (lin.hdr.flags & SIFT_CLNG_DELTA_FOLDED) != 0
             && (lin.hdr.folded_att_bloom & (*spec).att_bloom) != 0;
@@ -205,7 +170,7 @@ pub unsafe extern "C" fn sift_preagg_index_merge(
 
         let use_relink = by_granule
             || !(*spec).lookup.decl.is_null()
-            || ((*spec).granularity == SIFT_PREAGG_PART
+            || ((*spec).granularity == SIFT_PREAGG_PART as i32
                 && (*previous).header.link_mode == SIFT_DERIVED_GRANULE_LINKS
                 && (*build).ledger.header.link_mode == SIFT_DERIVED_GRANULE_LINKS
                 && sift_merge_sources_sliced(&lin, previous));
@@ -251,7 +216,7 @@ pub unsafe extern "C" fn sift_preagg_index_merge(
         let mut any_base_ref = false;
         let mut all_global_members = (*spec).granularity == SIFT_PREAGG_GLOBAL;
         let mut any_part_partials = false;
-        let mut can_rollup = (lin.hdr.flags & SIFT_CLNG_GRANULE_CONCAT) != 0;
+        let mut can_rollup = (lin.hdr.flags & SIFT_CLNG_GRANULE_CONCAT as u32) != 0;
         let mut slot_base = 0u32;
         let mut rows = 0u64;
 
@@ -265,7 +230,7 @@ pub unsafe extern "C" fn sift_preagg_index_merge(
             if !sift_preagg_cd_folded_matches(
                 index,
                 m,
-                (s as *const crate::r3_f2_pc_ffi::compact_lineage::CSiftCompactLineageSrc).cast(),
+                (s as *const crate::f2::storage::compact::lineage::CSiftCompactLineageSrc).cast(),
                 slot_base,
                 0,
                 s.ngranules,
@@ -279,7 +244,7 @@ pub unsafe extern "C" fn sift_preagg_index_merge(
                     && !sift_preagg_cd_folded_matches(
                         index,
                         m,
-                        (s as *const crate::r3_f2_pc_ffi::compact_lineage::CSiftCompactLineageSrc)
+                        (s as *const crate::f2::storage::compact::lineage::CSiftCompactLineageSrc)
                             .cast(),
                         slot_base,
                         0,
@@ -334,7 +299,7 @@ pub unsafe extern "C" fn sift_preagg_index_merge(
             rows += sr;
         }
         let keeps_facts = sift_preagg_plan_keeps_fact_lists(&(*spec).plan);
-        let want_pp = (*spec).granularity == SIFT_PREAGG_PART
+        let want_pp = (*spec).granularity == SIFT_PREAGG_PART as i32
             && desc.ngranules > 1
             && (((*spec).stream_caps.summary_flags & SIFT_PSTREAM_EXTREMA) != 0
                 || keeps_facts
@@ -413,7 +378,7 @@ pub unsafe extern "C" fn sift_preagg_global_merge(
             let limit = (*build).budget / 8;
             let fixed = 32u64
                 + size_of::<super::CPreaggMergePart>() as u64
-                + size_of::<crate::r3_f2_pc_ffi::preagg_v2_wire::CPreaggPart>() as u64
+                + size_of::<crate::f2::storage::preagg::v2_wire::CPreaggPart>() as u64
                 + 256
                 + (ncols as u64) * size_of::<*const u32>() as u64;
             let input_est =

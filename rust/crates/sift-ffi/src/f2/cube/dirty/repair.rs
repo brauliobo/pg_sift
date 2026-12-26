@@ -136,7 +136,7 @@ unsafe fn apply_day_table_repair(
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe extern "C" fn sift_rs_f2a_scope_repair_l2_from_l1(
     old: *const SiftScopeMetaC,
-    p: *const SiftKeyPlanC,
+    p: *const SiftCubeKeyPlanC,
     patched: *const SiftKeyNodeRecC,
     l2: *mut SiftKeySubStateC,
     loss_all: *const SiftScopeSubLossC,

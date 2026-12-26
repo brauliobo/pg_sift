@@ -4,43 +4,40 @@
 
 use core::ffi::{c_int, c_void};
 use core::mem::zeroed;
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_abi::SiftErrBuf;
 use sift_abi::format::SIFT_BOUND_BYTES;
 use sift_f2_wire::tags::SiftSectionTag;
 use sift_host::SiftError;
 
-use crate::f2d_storage_ffi::abi::{
+use crate::f2::storage::abi::base::{
     CColIn, CExtent, SEC_GRANULES, SEC_ZONES, SIFT_SEC_FLAG_INLINE, SIFT_SEC_FLAG_REQUIRED, pg_free,
 };
-use crate::f2d_storage_ffi::abi_structs::CSiftPartDesc;
-use crate::f2d_storage_ffi::build_tier_anchor_ffi::sift_rs_tier_release_extents;
-use crate::f2d_storage_ffi::test_sql::common::{
+use crate::f2::storage::abi::structs::CSiftPartDesc;
+use crate::f2::storage::granule::part::write_abi::{CPartIn, CSecInput};
+use crate::f2::storage::l0::rowbuf::CCell;
+use crate::f2::storage::l0::rowbuf::api::sift_rowbuf_new;
+use crate::f2::storage::l0::rowbuf::buf_granule::{sift_r3_rowbuf_add, sift_rowbuf_rows};
+use crate::f2::storage::test_sql::common::{
     CPlanSnap, F2_NCOLS, arg_bound_rs, col_meta_read, encode_key, find_gen_rs, find_parts_rs,
     gen_row, make_test_spec, make_tid, manifest_new_gen, open_idx_share_nolock, part_open_rs,
     part_read_sec_rs, part_section_rs, part_write_rows_rs, part_write_rs, xmin_of_rs,
 };
-use crate::f2d_storage_ffi::test_sql::host::{
+use crate::f2::storage::test_sql::host::{
     BUF_LOCK_EXCL, BufPin, F2tCall, LOCK_ACCESS_EXCL, LOCK_NO, LOCK_ROW_EXCL, REL_CLOSE_INDEX,
     REL_OPEN_STORE_TEST, RelGuard, SqlRet, arg_bool, arg_i32, arg_i64, arg_oid, check_st, d_i32,
     d_i64, datum_i64_array, datum_record, host_call, pg_xact_ctx, srf_begin, srf_put,
 };
-use crate::r3_f2_gp_ffi::granule_part_ffi::write_abi::{CPartIn, CSecInput};
-use crate::r3_f2_gp_ffi::rowbuf_ffi::CCell;
-use crate::r3_f2_gp_ffi::rowbuf_ffi::api::sift_rowbuf_new;
-use crate::r3_f2_gp_ffi::rowbuf_ffi::buf_granule::{sift_r3_rowbuf_add, sift_rowbuf_rows};
+use crate::f2::storage::tier::build_anchor::sift_rs_tier_release_extents;
 
-#[allow(unused_imports)]
 use crate::abi::consts::SEC_SCHEMA;
 const SEC_LEAF_STATS: u16 = SiftSectionTag::SecLeafStats as u16;
 const F2T_AM_COL: i64 = 2;
 const F2T_META_FLAG_UNKEYED: u64 = 1 << 0;
 const F2T_SCOPEREF_ACTIVE: u8 = 1;
 const F2T_CDLA_INDEXED_DIR: u16 = 1 << 0;
-use crate::f2::storage::abi::consts::F2T_TIER_HOT_L0;
-use crate::f2::storage::abi::consts::F2T_TIER_WARM_L1;
+use crate::f2::storage::abi::consts::{F2T_TIER_HOT_L0, F2T_TIER_WARM_L1};
 
 #[repr(C)]
 #[derive(Copy, Clone)]
@@ -300,7 +297,7 @@ pub fn sql_f2_scopes(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
             meta_gen: (7 + first + i) as u64,
         })
         .collect();
-    let ver = crate::f2d_storage_ffi::test_sql::common::manifest_commit_rs(
+    let ver = crate::f2::storage::test_sql::common::manifest_commit_rs(
         rel.raw(),
         1,
         lo.as_ptr(),
@@ -487,7 +484,7 @@ fn write_rows(
     }
     // SAFETY: `sift_rowbuf_sort` is pure Rust.
     unsafe {
-        let _ = crate::f2_part_l0_ffi::rowbuf_sort::sift_rowbuf_sort(
+        let _ = crate::f2::storage::l0::rowbuf_sort::sift_rowbuf_sort(
             rb.cast(),
             (&raw const spec).cast(),
         );
@@ -527,7 +524,7 @@ pub fn sql_f2_add_part(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
         arg_bool(fcinfo, 9)?,
         arg_bool(fcinfo, 10)?,
     )?;
-    let _ = crate::f2d_storage_ffi::test_sql::common::manifest_commit_rs(
+    let _ = crate::f2::storage::test_sql::common::manifest_commit_rs(
         rel.raw(),
         part_id,
         lo.as_ptr(),
@@ -570,7 +567,7 @@ pub fn sql_f2_drop_part(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
         },
         &eb,
     )?;
-    let ver = crate::f2d_storage_ffi::test_sql::common::manifest_commit_rs(
+    let ver = crate::f2::storage::test_sql::common::manifest_commit_rs(
         rel.raw(),
         entry.part_id,
         entry.key_lo.as_ptr(),

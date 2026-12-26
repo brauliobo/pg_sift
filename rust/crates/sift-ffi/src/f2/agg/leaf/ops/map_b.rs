@@ -1,46 +1,17 @@
 //! Rust leaf wrappers & migrated orchestration for `map_*` (replacing `f2_agg_pg_f2e_map.c`).
-#![allow(unused_imports, dead_code)]
 
-use core::ffi::{CStr, c_char, c_int, c_void};
-use core::mem::size_of;
+use core::ffi::{c_int, c_void};
 use core::ptr;
 
-use sift_abi::agg::{
-    SAGG_C_F64, SAGG_C_TEXT, SAGG_COUNT_STAR, SIFT_CELL_INT, SIFT_VEC_LEN, SIFT_VEC_WORDS,
-    SVEC_DATUM, SVEC_STRVIEW,
-};
-use sift_abi::col::SIFT_COLS_INT;
-use sift_abi::pg::{
-    BOOLOID, BYTEAOID, FLOAT8OID, INT2OID, INT4OID, INT8OID, INVALID_BUFFER, JSONBOID, TEXTOID,
-};
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{SiftErrBuf, SiftStatus};
 
-use crate::agg_exec_f2_ffi::CSiftVec;
-use crate::am_table_ffi::col_api::SiftColSchema;
-use crate::f2_part_l0_ffi::zone_verdict::{SiftColPred, ZoneVerdict};
-use crate::f2c_preagg_derived_ffi::derived_abi::SiftDerivedRecord;
-use crate::f2e_f2agg_ffi::leaf_bridge::{
-    A_BMS_OP, A_ENV_GLOBALS, A_ERR_OP, A_EXPR_PRED, A_LIST_OP, A_MEM_TRACKER, A_NODE_UNPACK,
-    A_REL_META, A_REL_OPEN_CLOSE, A_STORE_META, A_STR_NODE, A_TYPE_OP, F2AggLeafArgs, call_a,
-    call_b, pg_bms_free, pg_chunk_cx, pg_list_free, pg_list_len, pg_list_nth,
-};
-use crate::f2e_f2agg_ffi::map_contract_ffi::CMapPartDict;
-use crate::f2e_f2agg_ffi::preagg_cells::CSiftPreaggDistRef;
-use crate::f2e_f2agg_ffi::preagg_core_ffi::abi::CSiftPreaggIndexSpec;
-use crate::f2e_f2agg_ffi::preagg_elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
-use crate::f2e_f2agg_ffi::preagg_source_preds::CSiftPreaggBindLayout;
-use crate::f2e_f2agg_ffi::two_preagg_star_read::CSiftPreaggReadSpec;
+use crate::f2::agg::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
+use crate::f2::agg::two::star_read::CSiftPreaggReadSpec;
+use crate::f2::preagg::derived_abi::SiftDerivedRecord;
+use crate::f2::storage::leaf_bridge::{A_MEM_TRACKER, F2AggLeafArgs, call_a, call_b};
 use crate::r3_aex_ffi::agg_abi::CSiftAggSpec;
 
-#[allow(unused_imports)]
 use crate::abi::consts::SIFT_BUDGET_WORK_MEM;
-use crate::f2::agg::consts::FIRST_LOW_INVALID_HEAP_ATTNUM;
-use crate::f2::agg::consts::SAGG_SRC_ELEM;
-use crate::f2::agg::consts::SIFT_AGG_ELEM_VATT;
-use crate::f2::agg::consts::SIFT_AM_PREAGG;
-use crate::f2::agg::consts::SIFT_DICT_KIND_STR;
-use crate::f2::agg::consts::SPK_STR;
-use crate::f2::agg::consts::SPO_EQ;
 
 pub(crate) unsafe fn sift_pg_map_pgexpr_vars(
     expr: *const c_void,

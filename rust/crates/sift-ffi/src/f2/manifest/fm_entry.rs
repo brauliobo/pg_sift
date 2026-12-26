@@ -26,9 +26,8 @@ use crate::f2::manifest::col_delta_idx::patch::exports::{
 use crate::f2::manifest::col_delta_idx::patch::{
     sift_rs_cdi_remap_tids, sift_rs_cdi_resize_elem_arr,
 };
-use crate::f2::manifest::col_delta_idx::remap::sift_rs_cd_remap_build;
 use crate::f2::manifest::col_delta_idx::{
-    CColView, CSiftCdRemapMap, CSiftColSchema, SiftCdGroupCellFn, sift_rs_cdi_walk_group,
+    CColView, CSiftColSchema, SiftCdGroupCellFn, sift_rs_cdi_walk_group,
 };
 use crate::f2::manifest::col_delta_overlay::iter::{
     sift_rs_col_delta_apply_cells, sift_rs_col_delta_part_map_context,
@@ -50,8 +49,8 @@ use crate::f2::manifest::core_ext_vis::{
     sift_rs_vis_f2_desc, sift_rs_vis_f2_granule_filter, sift_rs_vis_f2_manifest_now,
     sift_rs_vis_f2_part,
 };
-use crate::r3_core_ffi::pg_rs_call;
-use crate::r3_csys_ffi::vis::CSiftVis;
+use crate::sys::crt::pg_rs_call;
+use crate::sys::csys::vis::CSiftVis;
 use sift_f2_manifest::col_delta::SiftColDeltaEntryHdr;
 
 /// Direct C-ABI export replacing `sift_col_delta_batch_add`.
@@ -428,25 +427,6 @@ pub unsafe extern "C" fn sift_cdi_walk_group(
             sift_rs_cdi_walk_group(p, fn_ptr, ctx, eb)
         })
     };
-}
-
-/// Direct C-ABI export replacing `sift_cd_remap_build`.
-///
-/// # Safety
-/// `chain` and `ops` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_cd_remap_build(
-    chain: *const CSiftColDeltaChain,
-    ops: *const c_void,
-) -> *mut CSiftCdRemapMap {
-    let mut m: *mut CSiftCdRemapMap = ptr::null_mut();
-    // SAFETY: delegates through `pg_rs_call`.
-    unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_cd_remap_build(chain, ops, &mut m, eb)
-        })
-    };
-    m
 }
 
 /// Direct C-ABI export replacing `sift_cdi_remap_tids`.

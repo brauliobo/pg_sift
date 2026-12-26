@@ -1,22 +1,21 @@
 //! Direct Rust orchestration replacing `src/col/f2/preagg/build_read.c`.
 
+use crate::f2::agg::source::store_schema_ops::sift_f2_store_attr_leaves;
 use crate::f2::preagg::inline_compat::pg_memctx_switch as MemoryContextSwitchTo;
-use crate::r3_f2_gp_ffi::delvec_ffi::dv_exports::sift_dv_granule;
-use crate::r3_f2as_ffi::store_schema_ops::sift_f2_store_attr_leaves;
+use crate::f2::storage::l0::delvec::dv_exports::sift_dv_granule;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 
-#[allow(unused_imports)]
 use crate::f2::consts::SIFT_PREAGG_DEAD_MAX;
 use sift_abi::ffi::CSiftGranuleDesc;
-const SIFT_PREAGG_DEAD_PCT: u32 = 15;
 
-use crate::f2_derived_compact_ffi::host_alloc_bytes;
-use crate::r3_f2_pc_ffi::lookup_build_read_ffi::finish::sift_derived_list_add;
-use crate::r3_f2_pc_ffi::lookup_build_read_ffi::sift_derived_list_skip_granule;
-use crate::r3_f2_pc_ffi::pg_rs_call;
-use crate::r3_f2_pc_ffi::preagg_v2_stage::CPreaggBuild;
+use crate::f2::consts::SIFT_PREAGG_DEAD_PCT;
+
+use crate::f2::storage::common::{host_alloc_bytes, pg_rs_call};
+use crate::f2::storage::lookup::build_read::finish::sift_derived_list_add;
+use crate::f2::storage::lookup::build_read::sift_derived_list_skip_granule;
+use crate::f2::storage::preagg::v2_stage::CPreaggBuild;
 
 use super::super::delta::{sift_rs_preagg_dv_granule_newly_dead, sift_rs_preagg_physical_columns};
 use super::super::distinct::SiftDictEnc;
@@ -28,8 +27,7 @@ use super::engine_v2::{
     sift_preagg_v2_skip_granule,
 };
 
-use crate::f2::preagg::common::FIRST_LOW_INVALID_HEAP_ATTNUM;
-use crate::f2::preagg::common::SIFT_DICT_KIND_STR;
+use crate::f2::preagg::common::{FIRST_LOW_INVALID_HEAP_ATTNUM, SIFT_DICT_KIND_STR};
 
 unsafe extern "C" {
 
@@ -37,13 +35,11 @@ unsafe extern "C" {
 
 }
 
-use crate::f2::preagg::common::MemoryContextReset;
-use crate::f2::preagg::common::bms_add_member;
-use crate::f2::preagg::common::bms_is_member;
-use crate::f2::preagg::common::bms_next_member;
-#[allow(dead_code)]
+use crate::f2::preagg::common::{
+    MemoryContextReset, bms_add_member, bms_is_member, bms_next_member,
+};
 #[inline]
-unsafe fn sift_part_dict_load(
+pub(crate) unsafe fn sift_part_dict_load(
     rel: *mut c_void,
     part: *const c_void,
     leaf: c_int,
@@ -186,7 +182,7 @@ pub(crate) unsafe extern "C" fn sift_preagg_dv_granule_newly_dead(
                 c_ndead,
                 nrows,
                 SIFT_PREAGG_DEAD_MAX as c_int,
-                SIFT_PREAGG_DEAD_PCT,
+                SIFT_PREAGG_DEAD_PCT as u32,
                 diff_buf,
                 ndiff_out,
                 &mut ok,
@@ -341,7 +337,7 @@ pub(crate) unsafe extern "C" fn sift_preagg_index_dictionary(
 ) -> *mut SiftDictEnc {
     // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
-        let base = sift_part_dict_load(rel, part, leaf, SIFT_DICT_KIND_STR);
+        let base = sift_part_dict_load(rel, part, leaf, SIFT_DICT_KIND_STR as i32);
         if base.is_null() {
             return ptr::null_mut();
         }

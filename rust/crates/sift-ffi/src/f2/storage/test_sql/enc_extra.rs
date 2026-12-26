@@ -3,8 +3,7 @@
 
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::zeroed;
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_abi::SiftErrBuf;
 use sift_abi::agg::SVEC_I64;
@@ -15,29 +14,27 @@ use crate::codec::{
     SiftFsst, sift_fsst_decode, sift_fsst_decode_strs, sift_fsst_encode, sift_fsst_read_table,
     sift_fsst_train,
 };
-use crate::f2d_storage_ffi::abi::{CColIn, SIFT_CELL_INT, SIFT_CHINT_AUTO, pg_free};
-use crate::f2d_storage_ffi::granule_abi::{
+use crate::col::compress::{sift_colz_available, sift_colz_bound, sift_colz_compress};
+use crate::f2::storage::abi::base::{CColIn, SIFT_CELL_INT, SIFT_CHINT_AUTO, pg_free};
+use crate::f2::storage::abi::granule::{
     CChunk, CChunkRef, SIFT_CHUNK_ALL_VALID, SIFT_DICT_KIND_ZSTD, SIFT_ENC_MASK, SIFT_FSST_SLACK,
 };
-use crate::f2d_storage_ffi::granule_core_ffi::{sift_rs_granule_ints, sift_rs_granule_tags};
-use crate::f2d_storage_ffi::test_sql::common::{
+use crate::f2::storage::abi::granule_gp::CSiftVec;
+use crate::f2::storage::granule::core::{sift_rs_granule_ints, sift_rs_granule_tags};
+use crate::f2::storage::granule::dec::exports::{
+    sift_r3_chunk_open, sift_r3_chunk_validity_len, sift_r3_granule_nonnull_rows,
+};
+use crate::f2::storage::granule::vec::layout::sift_r3_granule_decode_key_present;
+use crate::f2::storage::test_sql::common::{
     CPlanSnap, enc_label, granule_chunk_refs, open_part_granule_rs, part_dicts_rs, part_open_rs,
     plan_cache_get_rs,
 };
-use crate::f2d_storage_ffi::test_sql::host::{
+use crate::f2::storage::test_sql::host::{
     LOCK_ACCESS_SHARE, RelGuard, SqlRet, arg_bool, arg_i32, arg_opt_bool, arg_string, check_st,
     d_i32, d_i64, datum_text, err_param, srf_begin, srf_put,
 };
-use crate::r3_col_ffi::compress::{sift_colz_available, sift_colz_bound, sift_colz_compress};
-use crate::r3_f2_gp_ffi::granule_abi::CSiftVec;
-use crate::r3_f2_gp_ffi::granule_dec_ffi::exports::{
-    sift_r3_chunk_open, sift_r3_chunk_validity_len, sift_r3_granule_nonnull_rows,
-};
-use crate::r3_f2_gp_ffi::granule_vec_ffi::layout::sift_r3_granule_decode_key_present;
 
-use crate::f2::storage::abi::consts::F2T_CC_ALG_LZ4;
-use crate::f2::storage::abi::consts::F2T_CC_ALG_ZSTD;
-use crate::f2::storage::abi::consts::F2T_TIER_WARM_L1;
+use crate::f2::storage::abi::consts::{F2T_CC_ALG_LZ4, F2T_CC_ALG_ZSTD, F2T_TIER_WARM_L1};
 const F2T_CHINT_KEY_PRESENT: u8 = 8;
 const F2T_CHUNK_ALL_NULL: u16 = 1 << 1;
 const F2T_ENC_NULL_SPARSE: u16 = 0x0100;
@@ -53,13 +50,11 @@ const F2T_COLTAG_JNULL: u8 = 7;
 const F2T_COLTAG_ROOTKEY: u8 = 9;
 const F2T_FSST_ESCAPE: u8 = 255;
 
-#[allow(unused_imports)]
 use crate::f2::consts::F2T_VEC_WORDS;
-use crate::f2::storage::abi::consts::F2T_VEC_LEN;
-use crate::f2::storage::abi::consts::F2T_VEC_PAD;
+use crate::f2::storage::abi::consts::{F2T_VEC_LEN, F2T_VEC_PAD};
 
 #[repr(C)]
-struct CKeyPresentHdr {
+struct CKeyModeHdr {
     mode: u8,
 }
 
@@ -112,7 +107,7 @@ pub fn sql_f2_sparse(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
             v.hdr
                 .cast::<u8>()
                 .add(
-                    core::mem::size_of::<crate::f2d_storage_ffi::granule_abi::CGranuleHeader>()
+                    core::mem::size_of::<crate::f2::storage::abi::granule::CGranuleHeader>()
                         + core::mem::size_of::<CChunkRef>(),
                 )
                 .cast::<CChunkRef>(),
@@ -211,7 +206,7 @@ fn key_label(r: &CChunkRef, keyp: *const c_void) -> &'static str {
         return "NONE";
     }
     // SAFETY: `keyp` points to `SiftKeyPresentHdr`.
-    let mode = unsafe { (*keyp.cast::<CKeyPresentHdr>()).mode };
+    let mode = unsafe { (*keyp.cast::<CKeyModeHdr>()).mode };
     match mode {
         F2T_KP_ARRAY16 => "MASK_ARRAY16",
         F2T_KP_NEG_ARRAY16 => "MASK_NEG_ARRAY16",
@@ -468,7 +463,7 @@ pub fn sql_f2_fsst(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
 
     let mut zbytes = [0usize; 3];
     if raw > 0 {
-        for a in [F2T_CC_ALG_LZ4, F2T_CC_ALG_ZSTD] {
+        for a in [F2T_CC_ALG_LZ4 as i32, F2T_CC_ALG_ZSTD] {
             if sift_colz_available(a) {
                 let cap = sift_colz_bound(a, raw as usize);
                 let mut z = vec![0u8; cap];
@@ -561,7 +556,7 @@ pub fn sql_f2_zstd_dict_count(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> 
                 // SAFETY: `dicts` has `n` entries in `d`.
                 let ds = unsafe { slice::from_raw_parts((*dicts).d, (*dicts).n as usize) };
                 for dd in ds {
-                    if c_int::from(dd.kind) == SIFT_DICT_KIND_ZSTD {
+                    if c_int::from(dd.kind) == SIFT_DICT_KIND_ZSTD as i32 {
                         cnt += 1;
                     }
                 }

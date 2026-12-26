@@ -16,14 +16,14 @@ use super::{
     CPreaggGranCount, SIFT_GVIS_PER_ROW, cube_info, map_match_frac_impl, map_time_frac_impl,
     sift_agg_map_mem_exact_keys, sift_pg_map_cell_count_get, sift_pg_map_gran_wire_len,
 };
-use crate::f2_part_l0_ffi::zone_verdict::SiftZone;
-use crate::f2c_preagg_derived_ffi::derived_abi::SiftDerivedRecord;
-use crate::f2e_f2agg_ffi::map_abi::{CMapPreagg, CMapPreaggStored, CMapStoredPartCache};
-use crate::f2e_f2agg_ffi::preagg_elem::dicts::sift_agg_preagg_fn_map;
-use crate::f2e_f2agg_ffi::preagg_elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
-use crate::f2e_f2agg_ffi::two_preagg_star_read::CSiftPreaggReadSpec;
+use crate::f2::agg::common::{err_failed, finish_out};
+use crate::f2::agg::map::abi::{CMapPreagg, CMapPreaggStored, CMapStoredPartCache};
+use crate::f2::agg::preagg::elem::dicts::sift_agg_preagg_fn_map;
+use crate::f2::agg::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
+use crate::f2::agg::two::star_read::CSiftPreaggReadSpec;
+use crate::f2::preagg::derived_abi::SiftDerivedRecord;
+use crate::f2::storage::l0::zone_verdict::SiftZone;
 use crate::guard::opt_slice;
-use crate::r3_f2as_ffi::{err_failed, finish_out};
 use sift_abi::{SiftErrBuf, SiftStatus};
 
 const STACK_PCOLS_CAP: usize = 64;
@@ -121,7 +121,7 @@ pub(crate) unsafe fn map_preopen_budget_rejects_rs(
             let mr = &mut *m;
             let or = &*o;
             let cer = &mut *ce;
-            if or.vis == SIFT_GVIS_PER_ROW {
+            if or.vis == SIFT_GVIS_PER_ROW as u32 {
                 return Ok(());
             }
             let mut need_live = false;
@@ -161,7 +161,7 @@ pub(crate) unsafe fn map_preopen_budget_rejects_rs(
             if err_failed(err) {
                 return Ok(());
             }
-            let row_elems = crate::f2e_f2agg_ffi::map_contract_ffi::map_row_elems_rs(m, err);
+            let row_elems = crate::f2::agg::map::contract::map_row_elems_rs(m, err);
             if err_failed(err) {
                 return Ok(());
             }
@@ -256,7 +256,7 @@ pub(crate) unsafe fn map_preopen_budget_rejects_rs(
                         bmask |= 1u16 << (ld as u32);
                         let mut z = SiftZone::default();
                         if mr.dim_ctx.mem_has_bounds
-                            && crate::f2e_f2agg_ffi::map_offer_int_zone_at(
+                            && crate::f2::agg::map_helpers::map_offer_int_zone_at(
                                 m,
                                 o,
                                 lphys,
@@ -271,7 +271,7 @@ pub(crate) unsafe fn map_preopen_budget_rejects_rs(
                             if exact_opt.is_none() && ld == 0 && mr.dim_ctx.mem_in_pred >= 0 {
                                 let mut ilo = 0i64;
                                 let mut ihi = 0i64;
-                                if crate::f2e_f2agg_ffi::map_dim_ffi::sift_agg_map_in_zone_bounds(
+                                if crate::f2::agg::map::dim::sift_agg_map_in_zone_bounds(
                                     (*(*(m)).u).ps.pred.add((mr.dim_ctx.mem_in_pred) as usize),
                                     &z,
                                     &mut ilo,
@@ -321,7 +321,7 @@ pub(crate) unsafe fn map_preopen_budget_rejects_rs(
                         .checked_div(u32::from(gc.min_block_cells))
                         .unwrap_or(1)
                         .max(1);
-                    if crate::f2e_f2agg_ffi::map_offer_int_zone_at(
+                    if crate::f2::agg::map_helpers::map_offer_int_zone_at(
                         m,
                         o,
                         c_int::from(cd.dim_leaf[0]),
@@ -337,7 +337,7 @@ pub(crate) unsafe fn map_preopen_budget_rejects_rs(
                         if (z0_max.wrapping_sub(z0_min) as u64)
                             >= u64::from((est_blocks / 2).max(1))
                         {
-                            d0_ov = crate::f2e_f2agg_ffi::map_offer_dim_overlap(
+                            d0_ov = crate::f2::agg::map_helpers::map_offer_dim_overlap(
                                 m,
                                 o,
                                 c_int::from(cd.dim_leaf[0]),
@@ -353,7 +353,7 @@ pub(crate) unsafe fn map_preopen_budget_rejects_rs(
                                     .skip(1)
                                 {
                                     if d as i32 != rd && ((eff_pre >> d) & 1) != 0 {
-                                        *ov_s = crate::f2e_f2agg_ffi::map_offer_dim_overlap(
+                                        *ov_s = crate::f2::agg::map_helpers::map_offer_dim_overlap(
                                             m,
                                             o,
                                             c_int::from(cd.dim_leaf[d]),
@@ -488,7 +488,7 @@ pub(crate) unsafe fn map_budget_rec_rejects_rs(
             if err_failed(err) {
                 return Ok(());
             }
-            let row_elems = crate::f2e_f2agg_ffi::map_contract_ffi::map_row_elems_rs(m, err);
+            let row_elems = crate::f2::agg::map::contract::map_row_elems_rs(m, err);
             if err_failed(err) {
                 return Ok(());
             }

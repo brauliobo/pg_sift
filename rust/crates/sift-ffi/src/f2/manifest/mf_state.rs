@@ -369,7 +369,7 @@ pub fn entry_pack_count(e: &SiftPartitionEntry) -> u32 {
     } else {
         e.nparts
             .saturating_sub(u32::from(e.l0_count))
-            .min(SIFT_PACKED_MIN_BATCH)
+            .min(SIFT_PACKED_MIN_BATCH as u32)
     }
 }
 
@@ -425,13 +425,6 @@ pub unsafe fn palloc_copy<T: Copy>(items: &[T], huge: bool) -> Result<*mut T, Si
         unsafe { ptr::copy_nonoverlapping(items.as_ptr(), p, items.len()) };
     }
     Ok(p)
-}
-
-pub unsafe fn palloc_copy_or_null<T: Copy>(items: &[T], huge: bool) -> Result<*mut T, SiftError> {
-    if items.is_empty() {
-        return Ok(ptr::null_mut());
-    }
-    unsafe { palloc_copy(items, huge) }
 }
 
 /// Direct C-ABI export replacing `sift_mf_blk_add` (used by `src/col/f2/f2d_root_pg.c`).

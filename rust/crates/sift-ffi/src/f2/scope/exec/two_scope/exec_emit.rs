@@ -19,12 +19,13 @@ use sift_f2_agg::two_scope::{
 };
 use sift_f2_cube::shape::scope_month_first;
 
-use crate::agg_exec_f2_ffi::{
+use crate::agg_core::exec::{
     CSiftBatchSel, CSiftStrView, CSiftStrViewTail, CSiftVec, SVEC_BOOL, SVEC_DATUM, SVEC_F64,
     SVEC_I32, SVEC_I64, SVEC_STRVIEW,
 };
+use crate::agg_core::plan::star_abi::{CSiftStarDim, SSC_STR};
 use crate::agg1_exec_ffi::agg_class_of_oid;
-use crate::agg2_planner_ffi::star_abi::{CSiftStarDim, SSC_STR};
+use crate::f2::scope::common::{Datum, Oid, check_interrupts};
 use crate::f2::scope::exec::run::core_bridge::{int_key_datum, switch_cx};
 use crate::f2::scope::exec::run::pg_leaf::{
     PV_TWO_EMIT, PV_TWO_TARGET, cstring_to_text, datum_copy, f2s_pg_phase_visit, f2s_pg_two_op,
@@ -32,7 +33,6 @@ use crate::f2::scope::exec::run::pg_leaf::{
     plan_arm_att_typid, scope_dict_text, scope_view, two_base_type, two_const_unpack, two_ecxt_op,
     two_slot_op, two_spine_next, type_ops,
 };
-use crate::f2::scope::legacy_r3::{Datum, Oid, check_interrupts};
 use crate::r3_aex_ffi::agg_abi::CSiftAggSpec;
 
 use super::exec_plan::{
@@ -40,13 +40,8 @@ use super::exec_plan::{
 };
 use super::{TwoEmitGroupC, ci128_to_i128, sift_rs_two_scope_replicate_key_row0};
 
-#[allow(unused_imports)]
-use crate::abi::consts::SIFT_VEC_ALIGN;
-#[allow(unused_imports)]
-use crate::abi::consts::SIFT_VEC_PAD;
-use crate::f2::scope::common::SIFT_SCOPE_DIM_DICT_NULL;
-use crate::f2::scope::common::SIFT_SCOPE_DIM_NULL;
-use crate::f2::scope::common::SIFT_SDIM_DICT;
+use crate::abi::consts::{SIFT_VEC_ALIGN, SIFT_VEC_PAD};
+use crate::f2::scope::common::{SIFT_SCOPE_DIM_DICT_NULL, SIFT_SCOPE_DIM_NULL, SIFT_SDIM_DICT};
 
 #[inline]
 unsafe fn strview_from_bytes(p: *const u8, len: u32) -> CSiftStrView {
@@ -297,7 +292,7 @@ unsafe fn star_gather_one(rdim: *const CSiftStarDim, pay_idx: i32, dr: u32) -> S
     let mut val = 0u64;
     if is_str {
         unsafe {
-            crate::agg2_planner_ffi::star_probe::sift_star_gather_str(
+            crate::agg_core::plan::star_probe::sift_star_gather_str(
                 rdim.cast(),
                 pay_idx,
                 &dr,
@@ -308,7 +303,7 @@ unsafe fn star_gather_one(rdim: *const CSiftStarDim, pay_idx: i32, dr: u32) -> S
         }
     } else {
         unsafe {
-            crate::agg2_planner_ffi::star_probe::sift_star_gather_bits(
+            crate::agg_core::plan::star_probe::sift_star_gather_bits(
                 rdim.cast(),
                 pay_idx,
                 &dr,
@@ -608,7 +603,7 @@ pub unsafe fn two_scope_emit_groups(
             SVEC_I32
         } else if ext.keys[i].kind == STWO_KEY_RDIM_PAY {
             unsafe {
-                crate::f2e_f2agg_ffi::preagg_elem_month::plan::sift_agg_preagg_star_vec_type(
+                crate::f2::agg::preagg::elem_month::plan::sift_agg_preagg_star_vec_type(
                     tp.rdim.cast(),
                     ext.keys[i].idx,
                 )

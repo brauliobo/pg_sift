@@ -9,46 +9,44 @@ use sift_abi::pg::BLCKSZ;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::f2_fsm_manifest_ffi::fsm_rt_release::{sift_fsm_cache_discard_rel, sift_fsm_reclaim};
-use crate::f2_fsm_manifest_ffi::fsm_rt_sweep::sift_fsm_mark_clean_init;
-use crate::f2_fsm_manifest_ffi::mf_rt_aux::{new_gen_inner, sift_manifest_anchor_forget};
-use crate::f2_fsm_manifest_ffi::mf_rt_edit::split_empty_inner;
-use crate::f2_fsm_manifest_ffi::mf_rt_write::commit_many_inner;
-use crate::f2c_preagg_derived_ffi::lookup_host_rs::sift_derived_list_prepare;
-use crate::f2d_storage_ffi::abi::CPartDesc;
-use crate::f2d_storage_ffi::abi::CPendDelRec;
-use crate::f2d_storage_ffi::f2_root_maint_ffi::pack::sift_compact_pack_tails;
-use crate::f2d_storage_ffi::f2_root_rel_ffi::rel::sift_f2_rel;
-use crate::f2d_storage_ffi::stor_pg::{SiftF2StorReq, stor_mcxt_create, stor_rel_info};
-use crate::guard::host_try;
-use crate::r3_f2_fm_ffi::fsm_entry_ffi::sift_fsm_tail_shrink;
-use crate::r3_f2_gp_ffi::bl_pg::{SiftF2BlReq, bl_fast, bl_op, bl_op_res};
-use crate::r3_f2_gp_ffi::build_ffi::build::build_exports::sift_r3_f2_build_begin;
-use crate::r3_f2_gp_ffi::build_ffi::build::{
+use crate::f2::manifest::fsm_entry::sift_fsm_tail_shrink;
+use crate::f2::manifest::fsm_rt_release::{sift_fsm_cache_discard_rel, sift_fsm_reclaim};
+use crate::f2::manifest::fsm_rt_sweep::sift_fsm_mark_clean_init;
+use crate::f2::manifest::mf_rt_aux::{new_gen_inner, sift_manifest_anchor_forget};
+use crate::f2::manifest::mf_rt_edit::split_empty_inner;
+use crate::f2::manifest::mf_rt_write::commit_many_inner;
+use crate::f2::preagg::lookup_host_rs::sift_derived_list_prepare;
+use crate::f2::storage::abi::base::{CPartDesc, CPendDelRec};
+use crate::f2::storage::abi::granule_gp::{sift_r3_mcxt_current, sift_r3_mcxt_switch};
+use crate::f2::storage::build::bl_pg::{SiftF2BlReq, bl_fast, bl_op, bl_op_res};
+use crate::f2::storage::build::core::build::build_exports::sift_r3_f2_build_begin;
+use crate::f2::storage::build::core::build::{
     CBuildSample, CColSample, CEpochSink, CIndexBuildResult,
 };
-use crate::r3_f2_gp_ffi::build_ffi::par::sift_r3_f2_build_workers;
-use crate::r3_f2_gp_ffi::build_ffi::{CBuildPtr, CManifestEdit};
-use crate::r3_f2_gp_ffi::du_pg::{res_to_status, unit_to_status};
-use crate::r3_f2_gp_ffi::gbuf_ffi::pin_cache::sift_f2_gbuf_forget;
-use crate::r3_f2_gp_ffi::granule_abi::{sift_r3_mcxt_current, sift_r3_mcxt_switch};
-use crate::r3_f2_gp_ffi::granule_part_ffi::write::sift_r3_part_write_rows;
-use crate::r3_f2_gp_ffi::l0_ffi::stage_exports::sift_r3_stage_discard;
-use crate::r3_f2_gp_ffi::p1_codecs_ffi::CF2Rel;
-use crate::r3_f2_gp_ffi::rowbuf_ffi::{CCell, CPartSpec, CRowBuf, CRows};
-use crate::r3_f2_gp_ffi::uniq_ffi::parts::sift_uniq_parts_forget;
-use crate::r3_f2_gp_ffi::uniq_ffi::shm::sift_uniq_shm_release;
-use crate::r3_f2_gp_ffi::uniq_ffi::slab::sift_uniq_slab_forget;
+use crate::f2::storage::build::core::par::sift_r3_f2_build_workers;
+use crate::f2::storage::build::core::{CBuildPtr, CManifestEdit};
+use crate::f2::storage::build::du_pg::{res_to_status, unit_to_status};
+use crate::f2::storage::codec::p1::CF2Rel;
+use crate::f2::storage::granule::part::write::sift_r3_part_write_rows;
+use crate::f2::storage::l0::gbuf::pin_cache::sift_f2_gbuf_forget;
+use crate::f2::storage::l0::ops::stage_exports::sift_r3_stage_discard;
+use crate::f2::storage::l0::rowbuf::{CCell, CPartSpec, CRowBuf, CRows};
+use crate::f2::storage::l0::uniq::parts::sift_uniq_parts_forget;
+use crate::f2::storage::l0::uniq::shm::sift_uniq_shm_release;
+use crate::f2::storage::l0::uniq::slab::sift_uniq_slab_forget;
+use crate::f2::storage::root::maint::pack::sift_compact_pack_tails;
+use crate::f2::storage::root::rel::rel::sift_f2_rel;
+use crate::f2::storage::root::stor_pg::{SiftF2StorReq, stor_mcxt_create, stor_rel_info};
+use crate::guard::host_try;
 
-const SIFT_BUILD_TARGET_PART_BYTES: f64 = 134217728.0;
-const SIFT_BUILD_PART_FLOOR_BYTES: f64 = 1048576.0;
-use crate::f2::storage::abi::consts::SIFT_BUILD_MAX_PARTS;
-use crate::f2::storage::abi::consts::SIFT_BUILD_SAMPLE_RANGES;
-use crate::f2::storage::abi::consts::SIFT_BUILD_SAMPLE_ROWS;
-use crate::f2::storage::abi::consts::SIFT_COMPAT_TRACK_DELETES;
-use crate::f2::storage::abi::consts::SIFT_F2_PHASE_SAMPLE;
-use crate::f2::storage::abi::consts::SIFT_META_FLAG_AUTO_PENDING;
-use crate::f2::storage::abi::consts::SIFT_META_FLAG_UNKEYED;
+use crate::f2::consts::SIFT_BUILD_TARGET_PART_BYTES;
+
+use crate::f2::consts::SIFT_BUILD_PART_FLOOR_BYTES;
+use crate::f2::storage::abi::consts::{
+    SIFT_BUILD_MAX_PARTS, SIFT_BUILD_SAMPLE_RANGES, SIFT_BUILD_SAMPLE_ROWS,
+    SIFT_COMPAT_TRACK_DELETES, SIFT_F2_PHASE_SAMPLE, SIFT_META_FLAG_AUTO_PENDING,
+    SIFT_META_FLAG_UNKEYED,
+};
 
 pub use super::pg_stream::*;
 /* ---- `build_ffi/build/mod.rs` hooks ---- */
@@ -140,8 +138,12 @@ pub unsafe fn sift_r3_bld_epoch_split_try(
     split_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut r =
-        crate::r3_f2_gp_ffi::bl_pg::bl_req(2, 3, cut.cast_mut().cast(), spec.cast_mut().cast());
+    let mut r = crate::f2::storage::build::bl_pg::bl_req(
+        2,
+        3,
+        cut.cast_mut().cast(),
+        spec.cast_mut().cast(),
+    );
     r.p[2] = rb.cast();
     r.p[3] = es.cast();
     r.p[4] = runcx;
@@ -251,7 +253,7 @@ pub unsafe fn sift_r3_bld_f2_key_of_try(
     key: *mut u8,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut r = crate::r3_f2_gp_ffi::bl_pg::bl_req(1, 1, index, f.cast_mut().cast());
+    let mut r = crate::f2::storage::build::bl_pg::bl_req(1, 1, index, f.cast_mut().cast());
     r.p[2] = cells.cast();
     r.p[3] = tid.cast_mut();
     r.p[4] = values.cast_mut();
@@ -271,7 +273,7 @@ pub unsafe fn sift_r3_bld_table_index_scan_try(
     out: *mut f64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut r = crate::r3_f2_gp_ffi::bl_pg::bl_req(2, 0, heap, index);
+    let mut r = crate::f2::storage::build::bl_pg::bl_req(2, 0, heap, index);
     r.i32s[2] = i32::from(progress);
     r.p[2] = info;
     r.p[3] = bs;
@@ -290,7 +292,7 @@ pub unsafe fn sift_r3_bld_sample_plan_try(
     toast_pages_out: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut r = crate::r3_f2_gp_ffi::bl_pg::bl_req(2, 1, heap, ptr::null_mut());
+    let mut r = crate::f2::storage::build::bl_pg::bl_req(2, 1, heap, ptr::null_mut());
     let st = unsafe { bl_op(1, &mut r, err) };
     if st == SiftStatus::Ok {
         unsafe {
@@ -329,7 +331,7 @@ pub unsafe fn sift_r3_bld_derived_view_end(view: *mut c_void) {
 
 pub unsafe fn sift_r3_bld_forget_file_try(rel: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
     let res = (|| -> Result<(), SiftError> {
-        let mut loc = crate::f2d_storage_ffi::abi::CRelFileLocator::default();
+        let mut loc = crate::f2::storage::abi::base::CRelFileLocator::default();
         unsafe { stor_rel_info(rel, (&raw mut loc).cast()) };
         host_try(|eb| unsafe { sift_r3_stage_discard(rel, eb) })?;
         unsafe {
@@ -557,7 +559,7 @@ pub unsafe fn sift_r3_bld_ambuild_setup_try(
         };
         let nkey = unsafe {
             (*bp.f()
-                .cast::<crate::f2d_storage_ffi::abi_structs::CSiftF2Rel>())
+                .cast::<crate::f2::storage::abi::structs::CSiftF2Rel>())
             .nkey
         };
         let flags = (if nkey == 0 { SIFT_META_FLAG_UNKEYED } else { 0 }) | pending;
@@ -694,7 +696,7 @@ pub unsafe fn sift_r3_bld_stage_check_unique_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        crate::f2d_storage_ffi::build_tier_anchor_ffi::sift_rs_f2_stage_check_unique(
+        crate::f2::storage::tier::build_anchor::sift_rs_f2_stage_check_unique(
             st, bs, next, ok_out, err,
         )
     }

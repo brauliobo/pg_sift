@@ -3,8 +3,7 @@
 
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::zeroed;
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_abi::SiftErrBuf;
 use sift_abi::agg::{
@@ -14,41 +13,39 @@ use sift_abi::agg::{
 use sift_abi::format::SIFT_GRANULE_ROWS;
 use sift_host::SiftError;
 
-use crate::f2d_storage_ffi::abi::{
+use crate::agg_core::exec::CSiftGranuleDict;
+use crate::f2::storage::abi::base::{
     CColIn, CGranuleDesc, SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR, SIFT_CHINT_AUTO,
     SIFT_CHINT_BOOL, SIFT_CHINT_INTERVAL, SIFT_CHINT_NUM64, SIFT_CHINT_NUM128, SIFT_CHINT_UUID,
     SIFT_CHINT_VIEW, pg_free,
 };
-use crate::f2d_storage_ffi::granule_abi::{
+use crate::f2::storage::abi::granule::{
     CChunk, CGranuleIn, CGranuleView, CStrCell, CStringInfoData, SIFT_CENC_DICT_CODE,
     SIFT_CHUNK_COMPRESSED, SIFT_CHUNK_HAS_OVERFLOW, sift_f2d_gran_sb_init,
 };
-use crate::f2d_storage_ffi::granule_core_ffi::{
+use crate::f2::storage::abi::granule_gp::{CArrayLayout, CSiftVec};
+use crate::f2::storage::granule::core::{
     sift_rs_granule_f8, sift_rs_granule_ints, sift_rs_granule_open, sift_rs_granule_strs_range,
     sift_rs_granule_tags,
 };
-use crate::f2d_storage_ffi::granule_put_ffi::sift_rs_granule_encode;
-use crate::f2d_storage_ffi::test_sql::common::{enc_label, lcg_rnd};
-use crate::f2d_storage_ffi::test_sql::host::{
-    F2T_FROZEN_XID, SqlRet, arg_bool, arg_i32, arg_string, check_st, err_param,
-};
-use crate::flip5_agg_exec::CSiftGranuleDict;
-use crate::r3_f2_gp_ffi::granule_abi::{CArrayLayout, CSiftVec};
-use crate::r3_f2_gp_ffi::granule_dec_ffi::exports::sift_r3_chunk_open;
-use crate::r3_f2_gp_ffi::granule_vec_ffi::layout::{
+use crate::f2::storage::granule::dec::exports::sift_r3_chunk_open;
+use crate::f2::storage::granule::put::sift_rs_granule_encode;
+use crate::f2::storage::granule::vec::layout::{
     sift_r3_granule_array_layout_valid, sift_r3_granule_decode_vec,
 };
+use crate::f2::storage::test_sql::common::{enc_label, lcg_rnd};
+use crate::f2::storage::test_sql::host::{
+    F2T_FROZEN_XID, SqlRet, arg_bool, arg_i32, arg_string, check_st, err_param,
+};
 
-pub(super) use crate::f2::storage::abi::consts::F2T_CC_ALG_LZ4;
-pub(super) use crate::f2::storage::abi::consts::F2T_CC_ALG_ZSTD;
 use crate::f2::storage::abi::consts::F2T_TIER_HOT_L0;
-pub(super) use crate::f2::storage::abi::consts::F2T_TIER_WARM_L1;
+pub(super) use crate::f2::storage::abi::consts::{
+    F2T_CC_ALG_LZ4, F2T_CC_ALG_ZSTD, F2T_TIER_WARM_L1,
+};
 const F2T_CHINT_LIST: u8 = 7;
 
-#[allow(unused_imports)]
 pub(super) use crate::f2::consts::F2T_VEC_WORDS;
-pub(super) use crate::f2::storage::abi::consts::F2T_VEC_LEN;
-pub(super) use crate::f2::storage::abi::consts::F2T_VEC_PAD;
+pub(super) use crate::f2::storage::abi::consts::{F2T_VEC_LEN, F2T_VEC_PAD};
 
 #[repr(C)]
 pub(crate) struct CStrViewRaw {
@@ -143,7 +140,7 @@ pub(super) fn fsst_gen(pat: &str, r: usize, rs: &mut u64) -> Result<Vec<u8>, Sif
 
 fn alg_of(name: &str) -> c_int {
     match name {
-        "lz4" => F2T_CC_ALG_LZ4,
+        "lz4" => F2T_CC_ALG_LZ4 as i32,
         "zstd" => F2T_CC_ALG_ZSTD,
         "none" => -1,
         _ => 0,

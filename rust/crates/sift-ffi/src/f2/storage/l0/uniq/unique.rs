@@ -6,9 +6,10 @@ use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::r3_f2_gp_ffi::granule_part_ffi::write_abi::SIFT_CELL_INT;
-use crate::r3_f2_gp_ffi::uniq_ffi::shm::{sift_uniq_shm_release, uniq_shm_reserve_impl};
-use crate::r3_f2_gp_ffi::uniq_ffi::{
+use crate::f2::storage::common::{err_from_buf, scope_alloc};
+use crate::f2::storage::granule::part::write_abi::SIFT_CELL_INT;
+use crate::f2::storage::l0::uniq::shm::{sift_uniq_shm_release, uniq_shm_reserve_impl};
+use crate::f2::storage::l0::uniq::{
     CItemPointerData, CUniqConflict, CUniqKey, CUniqLookup, SIFT_UNIQUE_LOCK_BASE,
     SIFT_UNIQUE_LOCK_SLOTS, UNIQUE_CHECK_EXISTING, UNIQUE_CHECK_PARTIAL,
     sift_r3_uniq_build_add_try, sift_r3_uniq_build_begin_try, sift_r3_uniq_build_end_try,
@@ -21,7 +22,6 @@ use crate::r3_f2_gp_ffi::uniq_ffi::{
     sift_r3_uniq_stage_row_try, sift_r3_uniq_unlock_page, sift_r3_uniq_wait_conflict_try,
     sift_r3_uniq_warm_probe_try,
 };
-use crate::r3_f2_gp_ffi::{err_from_buf, scope_alloc};
 
 const FOUND_NONE: c_int = 0;
 const FOUND_LIVE: c_int = 1;
@@ -93,7 +93,6 @@ fn spill(index: *mut c_void) -> Result<(), SiftError> {
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_unique_key_exact(typid: u32, collation: u32) -> bool {
     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
     unsafe { sift_r3_uniq_key_exact(typid, collation) }
@@ -341,7 +340,7 @@ pub unsafe extern "C" fn sift_r3_f2_unique_insert(
         let mut published = false;
         let mut warm_buf = [0u64; 24];
 
-        use crate::f2d_storage_ffi::stor_pg::sift_r3_retry_tries;
+        use crate::f2::storage::root::stor_pg::sift_r3_retry_tries;
         // SAFETY: reads `SIFT_RETRY_TRIES` (`sift_limit(retry_tries, 64)`).
         let tries = (unsafe { sift_r3_retry_tries() }).max(0) as usize;
         for _ in 0..tries {

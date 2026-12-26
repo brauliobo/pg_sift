@@ -3,7 +3,6 @@
 
 #[path = "am_rt_b.rs"]
 mod b;
-#[allow(unused_imports)]
 pub use self::b::*;
 
 pub(super) use super::absorb_rt::sift_pg_f2_store_open;
@@ -47,8 +46,8 @@ pub(super) use super::{CScopeDeltaJournalHdr, INVALID_BLOCK_NUMBER, SEC_SCOPE_HD
 pub(super) use crate::c_host::{sift_host_alloc, sift_host_free};
 pub(super) use crate::f2::cube::abi::SiftScopeMetaC;
 pub(super) use crate::f2::cube::route_api::object::sift_scope_meta_close;
-pub(super) use crate::f2_derived_compact_ffi::SiftPartDesc;
-pub(super) use crate::r3_f2_pc_ffi::pg_rs_call;
+pub(super) use crate::f2::storage::abi::SiftPartDesc;
+pub(super) use crate::f2::storage::common::pg_rs_call;
 pub(super) use core::cell::RefCell;
 pub(super) use core::ffi::{c_char, c_void};
 pub(super) use core::mem::size_of;
@@ -57,7 +56,6 @@ pub(super) use sift_abi::{SiftErrBuf, SiftStatus};
 pub(super) use sift_f2_manifest::wire::SiftColMetaPageData;
 pub(super) use std::collections::HashMap;
 
-#[allow(unused_imports)]
 pub(super) use crate::f2::consts::SEC_SCOPE_COW_DIR;
 pub(super) use crate::f2::scope::common::SIFT_CONN_OK;
 
@@ -613,7 +611,7 @@ pub(crate) unsafe fn sift_scope_am_links_base_rows(index: *mut c_void) -> bool {
             sift_pg_w6a_col_meta_ro_compat(index, &mut flags, eb)
         })
     };
-    (flags & SIFT_ROCOMPAT_SCOPE_BASE_ROWS) != 0
+    (flags & SIFT_ROCOMPAT_SCOPE_BASE_ROWS as u32) != 0
 }
 
 /// Replaces `sift_scope_am_stored_share` (`src/col/f2/scope/am.c`).
@@ -707,7 +705,7 @@ pub(super) unsafe fn deltas_unread(
             index,
             (&raw const meta).cast(),
             plan.cast(),
-            min_absorb,
+            min_absorb.into(),
         );
         sift_scope_meta_close(&mut meta);
         unread

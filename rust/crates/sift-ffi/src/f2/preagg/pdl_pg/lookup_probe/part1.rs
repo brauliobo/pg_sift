@@ -57,7 +57,7 @@ pub(super) fn eval_lookup_btree(
         *slot = lookup_btree_key(r, idx, i)?;
     }
     let last_key = unsafe {
-        crate::r3_f2_pc_ffi::lookup_dict_ffi::sift_rs_lookup_btree_last_key(
+        crate::f2::storage::lookup::dict::sift_rs_lookup_btree_last_key(
             keys.as_ptr(),
             nprefix as c_int,
         )
@@ -137,7 +137,7 @@ pub(super) fn eval_lookup_btree(
     let mut scored = unsafe { core::mem::zeroed::<sift_f2_part::lookup_dict::BtreePrefixScore>() };
     let is_unique = (rel_indflags(idx) & 4) != 0;
     if !unsafe {
-        crate::r3_f2_pc_ffi::lookup_dict_ffi::sift_rs_lookup_btree_score(
+        crate::f2::storage::lookup::dict::sift_rs_lookup_btree_score(
             cand.mask,
             want,
             is_unique,

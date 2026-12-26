@@ -6,10 +6,14 @@ use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_vec::{VEC_LEN, VEC_WORDS};
 
-use crate::agg_exec_f2_ffi::{
+use crate::agg_core::exec::filter_eval::sift_clause_eval;
+use crate::agg_core::exec::gather::sift_gather_width;
+use crate::agg_core::exec::{
     CSiftBatchSel, CSiftStrView, CSiftVec, SVEC_BOOL, SVEC_I32, SVEC_STRVIEW,
 };
-use crate::f2::scope::legacy_r3::Datum;
+use crate::f2::agg::source::small::CSiftF2ExtBatch;
+use crate::f2::agg::source::totals::CAggAcc;
+use crate::f2::scope::common::Datum;
 use crate::f2::scope::unnest::run::abi::*;
 use crate::f2::scope::unnest::two_outer::{
     COuterPlanMeta, CStreamParValue, CTwoCovBatchView, SIFT_AGG_MAX_KEYS,
@@ -23,17 +27,11 @@ use crate::f2::scope::unnest::two_plan::{
     StreamOuterPlan, StreamPlan, sift_agg_genkeys_datum, t_pg_detoast_str,
 };
 use crate::f2::scope::unnest::two_stream_core::sift_two_stream_outer_int_type;
-use crate::f2e_f2agg_ffi::agg_totals::CAggAcc;
-use crate::flip5_agg_exec::filter_eval::sift_clause_eval;
-use crate::flip5_agg_exec::gather::sift_gather_width;
 use crate::r3_aex_ffi::two_fold::{
     sift_rs_two_fold_direct_value, sift_rs_two_fold_merge_vecs, sift_rs_two_fold_partials,
 };
 use crate::r3_aex_ffi::two_hash::{sift_two_hash_left, sift_two_hash_mark_matched};
-use crate::r3_csys_ffi::par_pool::{
-    sift_par_pool_drain, sift_par_pool_start, sift_par_pool_threads,
-};
-use crate::r3_f2as_ffi::agg_small::CSiftF2ExtBatch;
+use crate::sys::csys::par_pool::{sift_par_pool_drain, sift_par_pool_start, sift_par_pool_threads};
 
 pub(crate) unsafe fn two_outer_plan_meta(
     p_raw: *const c_void,
@@ -879,7 +877,7 @@ pub(crate) unsafe fn r3_pg_two_par_call_serial(
     rejected: *const bool,
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut fs: crate::agg_exec_f2_ffi::CSiftBatchSel = unsafe { core::mem::zeroed() };
+    let mut fs: crate::agg_core::exec::CSiftBatchSel = unsafe { core::mem::zeroed() };
     fs.n_raw = nraw;
     fs.n_active = end - first;
     fs.has_sel = true;

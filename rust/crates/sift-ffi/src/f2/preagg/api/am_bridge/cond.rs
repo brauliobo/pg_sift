@@ -238,7 +238,7 @@ pub(crate) unsafe extern "C" fn sift_preagg_f24_append_sections(
                 (*pag_sec).len,
                 first_gran,
                 ng,
-                (*cspec).granularity == SIFT_PREAGG_GRANULE,
+                (*cspec).granularity == SIFT_PREAGG_GRANULE as i32,
                 &mut cs_len,
             );
             if !cs_data.is_null() {
@@ -288,7 +288,7 @@ pub unsafe extern "C" fn sift_preagg_cond_open(
         );
         if hdr.magic != SIFT_PAG_COND_MAGIC
             || hdr.version != SIFT_PAG_COND_VERSION
-            || hdr.nstreams > SIFT_PREAGG_COND_MAX_STREAMS
+            || hdr.nstreams > SIFT_PREAGG_COND_MAX_STREAMS as u16
         {
             sift_host_free(raw);
             return ptr::null_mut();

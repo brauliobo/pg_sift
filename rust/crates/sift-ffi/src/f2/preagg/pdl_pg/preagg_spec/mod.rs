@@ -30,33 +30,25 @@ use super::*;
 use crate::f2::preagg::spec::sift_rs_preagg_parse_grouping_sets;
 
 mod part1;
-#[allow(unused_imports)]
 pub use self::part1::*;
 
-#[allow(unused_imports)]
-pub(super) use crate::f2::consts::SIFT_PREAGG_COND_MAX_STREAMS;
-#[allow(unused_imports)]
-pub(super) use crate::f2::consts::SIFT_PREAGG_MAX_CUBES;
-pub(super) use crate::f2::preagg::common::SIFT_PREAGG_MAX_DIMS;
-pub(super) use crate::f2::preagg::common::SIFT_PREAGG_MAX_MEAS;
-pub(super) use crate::f2::preagg::common::SIFT_PREAGG_MAX_SKETCHES;
-pub(super) const SIFT_PREAGG_COND_COUNT_STAR: i32 = 0xFFFF;
-#[allow(unused_imports)]
+pub(super) use crate::f2::consts::{SIFT_PREAGG_COND_MAX_STREAMS, SIFT_PREAGG_MAX_CUBES};
+pub(super) use crate::f2::preagg::common::{
+    SIFT_PREAGG_MAX_DIMS, SIFT_PREAGG_MAX_MEAS, SIFT_PREAGG_MAX_SKETCHES,
+};
+
 pub(super) use crate::abi::consts::SIFT_KLL_K_DEFAULT;
-#[allow(unused_imports)]
-pub(super) use crate::f2::consts::SIFT_DATEBIN_DAY;
-#[allow(unused_imports)]
-pub(super) use crate::f2::consts::SIFT_PSTREAM_MERGE_ONLY;
+pub(super) use crate::f2::consts::{
+    SIFT_DATEBIN_DAY, SIFT_PREAGG_COND_COUNT_STAR, SIFT_PSTREAM_MERGE_ONLY,
+};
 pub(super) const PDL_PDIM_DICT32: u8 = 2;
 pub(super) const PDL_PDIM_TS_DAY: i32 = 5;
 pub(super) const PDL_PDIM_TS_YEAR: i32 = 11;
 pub(super) const PDL_PDIM_DATE_DAY: i32 = 12;
 
-pub(super) use crate::f2::preagg::common::SPM_COUNT;
-pub(super) use crate::f2::preagg::common::SPM_COUNT_DISTINCT;
-pub(super) use crate::f2::preagg::common::SPM_COUNT_STAR;
-pub(super) use crate::f2::preagg::common::SPM_MAX;
-pub(super) use crate::f2::preagg::common::SPM_MIN;
+pub(super) use crate::f2::preagg::common::{
+    SPM_COUNT, SPM_COUNT_DISTINCT, SPM_COUNT_STAR, SPM_MAX, SPM_MIN,
+};
 
 pub(super) const SIFT_LIT_INT: c_int = 1;
 pub(super) const SIFT_LIT_NUMERAL: c_int = 4;
@@ -175,7 +167,7 @@ pub(super) fn read_buckets(
 }
 
 pub(super) fn read_measure(d: &mut PreaggDecl, node: *mut c_void) -> bool {
-    const NAMES: [&str; 7] = ["count", "count", "sum", "avg", "min", "max", "count"];
+    const AGG_FUNC_NAMES: [&str; 7] = ["count", "count", "sum", "avg", "min", "max", "count"];
     if qb(0, node, ptr::null(), 0) == 14 {
         let name = column_name(node);
         if !name.is_null() && unsafe { cstr_to_str(name) } == "per_fact" {
@@ -237,7 +229,7 @@ pub(super) fn read_measure(d: &mut PreaggDecl, node: *mut c_void) -> bool {
         } else {
             SPM_COUNT
         };
-        while !distinct && f < SPM_COUNT_DISTINCT && NAMES[f as usize] != name {
+        while !distinct && f < SPM_COUNT_DISTINCT && AGG_FUNC_NAMES[f as usize] != name {
             f += 1;
         }
         if !distinct && f == SPM_COUNT_DISTINCT {
@@ -245,7 +237,7 @@ pub(super) fn read_measure(d: &mut PreaggDecl, node: *mut c_void) -> bool {
         }
         (lf, f)
     };
-    if NAMES[func as usize] != name {
+    if AGG_FUNC_NAMES[func as usize] != name {
         return false;
     }
     let idx = d.paths.nmeasures as usize;

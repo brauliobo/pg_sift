@@ -1,17 +1,15 @@
 //! Live C-ABI cutover replacing `src/col/f2/preagg/v2_add.c`, backed by
 //! `sift-f2-preagg`.
 
-use crate::f2_store::abi::mcxt_reset_raw as MemoryContextReset;
-use crate::f2c_preagg_derived_ffi::pdl_pg::preagg_core::{
+use crate::f2::preagg::api::stream_img::sift_preagg_v2_cube_granule;
+use crate::f2::preagg::pdl_pg::preagg_core::{
     sift_f2c_limit_preagg_off_max, sift_r3_memctx_switch,
 };
-use crate::f2c_preagg_derived_ffi::preagg_api::stream_img::sift_preagg_v2_cube_granule;
+use crate::f2::storage::abi::mcxt_reset_raw;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
-use core::ptr;
-use core::slice;
-use sift_abi::format::SIFT_PDIM_DICT32;
-use sift_abi::format::SIFT_PDIM_IMAGE32;
+use core::{ptr, slice};
+use sift_abi::format::{SIFT_PDIM_DICT32, SIFT_PDIM_IMAGE32};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_preagg::wire::{
@@ -20,37 +18,36 @@ use sift_f2_preagg::wire::{
 use sift_host::SiftError;
 
 use crate::c_host::sift_host_free;
-use crate::f2_store::abi::SiftPartBuf;
-use crate::f2_store::common::part_buf_append;
-use crate::f2_store::common::part_buf_free;
-use crate::f2_store::preagg::types::{SiftPreaggCubeDesc, SiftPreaggDistRef, SiftPreaggGroupHdr};
-use crate::f2c_preagg_derived_ffi::preagg_distinct::SiftDictEnc;
-use crate::f2c_preagg_derived_ffi::preagg_distinct_write::sift_preagg_distinct_remap;
-use crate::f2c_preagg_derived_ffi::preagg_plan::SiftColIn;
-use crate::f2c_preagg_derived_ffi::preagg_sketch::SiftPreaggSketchRef;
-use crate::f2c_preagg_derived_ffi::preagg_soa_pack::SiftPreaggSketchSpec;
+use crate::f2::preagg::distinct::SiftDictEnc;
+use crate::f2::preagg::distinct_write::sift_preagg_distinct_remap;
+use crate::f2::preagg::plan::SiftColIn;
+use crate::f2::preagg::sketch::SiftPreaggSketchRef;
+use crate::f2::preagg::soa_pack::SiftPreaggSketchSpec;
+use crate::f2::storage::abi::SiftPartBuf;
+use crate::f2::storage::common::{part_buf_append, part_buf_free};
+use crate::f2::storage::preagg::types::{
+    SiftPreaggCubeDesc, SiftPreaggDistRef, SiftPreaggGroupHdr,
+};
 use crate::ffi_guard;
 
-use crate::f2_store::common::pg_alloc_cur;
-use crate::f2_store::common::pg_alloc_in;
-use crate::f2_store::preagg::v2_stage::{
+use crate::f2::storage::common::{pg_alloc_cur, pg_alloc_in};
+use crate::f2::storage::preagg::v2_stage::{
     CPreaggBudget, CPreaggBuild, build_cube_bytes, build_granule_cells_impl, build_seal_impl,
     sift_preagg_build_fits, stage_run_impl,
 };
-use crate::f2_store::preagg::v2_wire::align8;
+use crate::f2::storage::preagg::v2_wire::align8;
 
 const SIFT_PAG_BUDGET_PERCENT: u64 = 4;
 const SIFT_PAG_EXPLICIT_PCT: u64 = 50;
 const SIFT_PAG_EXPLICIT_SLACK: u64 = 16 << 20;
-#[allow(unused_imports)]
 use crate::f2::consts::SIFT_PAG_AGG_CAP;
-use crate::f2c_preagg_derived_ffi::host_try::host_try_unit;
-use crate::f2c_preagg_derived_ffi::preagg_api::engine_v2::sift_preagg_v2_finish_ng;
+use crate::f2::preagg::api::engine_v2::sift_preagg_v2_finish_ng;
+use crate::f2::preagg::host_try::host_try_unit;
 
 #[inline]
 unsafe fn sift_r3_f2pc_memctx_reset(cx: *mut c_void) {
     // SAFETY: PG MemoryContextReset.
-    unsafe { MemoryContextReset(cx) }
+    unsafe { mcxt_reset_raw(cx) }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -196,7 +193,7 @@ fn grow_impl(b: &mut CPreaggBuild, mut new_ng: u32) -> Result<(), SiftError> {
 }
 
 fn sort_cells_by_key(cells: &mut [u8], n: usize, csize: usize) {
-    crate::f2_store::lookup::raw_map::sort_cells_vec(cells, n, csize);
+    crate::f2::storage::lookup::raw_map::sort_cells_vec(cells, n, csize);
 }
 
 /* ---- Direct Non-Throwing Exports ---- */

@@ -109,7 +109,7 @@ pub(crate) unsafe fn merge_lookup_part_build_exec(
             ng,
             (*build).lookup_view.cast(),
             true,
-            (*spec).granularity == SIFT_PREAGG_GRANULE,
+            (*spec).granularity == SIFT_PREAGG_GRANULE as i32,
             (*build).budget,
         );
         if lookup.is_null() {
@@ -169,7 +169,7 @@ pub(crate) unsafe fn merge_lookup_part_build_exec(
                 MemoryContextSwitchTo(gran_cx);
                 let sncols = (*(*base).store).spec.ncols as usize;
                 let cols = host_alloc_bytes(
-                    sncols.max(1) * size_of::<crate::f2d_storage_ffi::abi::CColIn>(),
+                    sncols.max(1) * size_of::<crate::f2::storage::abi::base::CColIn>(),
                     false,
                 );
                 if sift_preagg_read_granule(

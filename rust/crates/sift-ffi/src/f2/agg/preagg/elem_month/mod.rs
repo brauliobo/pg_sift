@@ -1,7 +1,7 @@
 //! C-ABI FFI cutover for `src/col/f2/agg/preagg_elem_month.c` (`col/f2/agg/preagg_elem.h`):
 //! partial-month planning, calendar start-date conversion, and range-period vector helpers.
 
-pub(crate) use crate::f2e_f2agg_ffi::leaf_f2e::{
+pub(crate) use crate::f2::agg::leaf::ops::{
     sift_f2e_pg_eb_vqual_active, sift_f2e_pg_pbind_pred_class, sift_f2e_pg_tz_date_trunc_eq,
 };
 pub(crate) mod plan;
@@ -12,60 +12,49 @@ use core::ffi::{c_int, c_void};
 use core::mem::{offset_of, size_of};
 use core::slice;
 
-use crate::agg2_planner_ffi::star_probe::sift_star_gather_bits;
-use crate::agg2_planner_ffi::star_probe::sift_star_gather_str;
-use crate::agg2_planner_ffi::star_push::sift_star_dim_range;
-use crate::am_table_ffi::col_api::SiftColSchema;
-use crate::f2_part_l0_ffi::zone_verdict::{SiftColDef, SiftColPred, SiftZone};
-use crate::f2d_storage_ffi::abi::CGranuleDesc;
-use crate::f2e_f2agg_ffi::preagg_dist::bind::sift_agg_preagg_month_pred_verdict;
-use crate::f2e_f2agg_ffi::preagg_elem::range::{
+use crate::agg_core::plan::star_probe::{sift_star_gather_bits, sift_star_gather_str};
+use crate::agg_core::plan::star_push::sift_star_dim_range;
+use crate::f2::agg::preagg::dist::bind::sift_agg_preagg_month_pred_verdict;
+use crate::f2::agg::preagg::elem::range::{
     sift_agg_preagg_load_range_zone, sift_agg_preagg_range_month_aligned,
     sift_agg_preagg_range_rows_distinct_ok,
 };
+use crate::f2::storage::abi::base::CGranuleDesc;
+use crate::f2::storage::l0::zone_verdict::{SiftColDef, SiftColPred, SiftZone};
+use crate::table::col::api::SiftColSchema;
 use sift_abi::col::{
-    SIFT_COLD_DERIVED, SIFT_COLOP_GE, SIFT_COLOP_GT, SIFT_COLOP_LE, SIFT_COLOP_LT, SIFT_COLS_INT,
-    SIFT_COLS_VAR, SIFT_COLT_DATE,
+    SIFT_COLOP_GE, SIFT_COLOP_GT, SIFT_COLOP_LE, SIFT_COLOP_LT, SIFT_COLS_INT, SIFT_COLT_DATE,
 };
 pub use sift_abi::format::{SIFT_PDIM_DICT32, SIFT_PDIM_INT64};
-use sift_abi::format::{SIFT_ZONE_FLOAT, SIFT_ZONE_NONE};
 
-#[allow(unused_imports)]
-pub use crate::f2::consts::SIFT_PAG_MONTH_DAY_MAX;
-#[allow(unused_imports)]
-pub use crate::f2::consts::SIFT_PAG_MONTH_DAY_MIN;
+pub use crate::f2::consts::{SIFT_PAG_MONTH_DAY_MAX, SIFT_PAG_MONTH_DAY_MIN};
 pub const SIFT_TS_MIN_VALID: i64 = -211_813_488_000_000_000;
 pub const SIFT_TS_END_VALID: i64 = 9_223_371_331_200_000_000;
-pub use crate::f2::agg::consts::SIFT_DATEBIN_DAY;
-pub use crate::f2::agg::consts::SIFT_DATEBIN_MONTH;
-pub use crate::f2::agg::consts::SIFT_DATEBIN_QUARTER;
-pub use crate::f2::agg::consts::SIFT_DATEBIN_WEEK;
-pub use crate::f2::agg::consts::SIFT_DATEBIN_YEAR;
+pub use crate::f2::agg::consts::{
+    SIFT_DATEBIN_DAY, SIFT_DATEBIN_MONTH, SIFT_DATEBIN_QUARTER, SIFT_DATEBIN_WEEK,
+    SIFT_DATEBIN_YEAR,
+};
 
 pub use crate::f2::agg::consts::SIFT_PREAGG_MAX_DIST;
-pub use crate::f2::storage::abi::consts::SIFT_PREAGG_MAX_DIMS;
-pub use crate::f2::storage::abi::consts::SIFT_PREAGG_MAX_MEAS;
+pub use crate::f2::storage::abi::consts::{SIFT_PREAGG_MAX_DIMS, SIFT_PREAGG_MAX_MEAS};
 
 // SiftPreaggDimKind
-pub use crate::f2::agg::consts::SIFT_PDIM_DATE_DAY;
-pub use crate::f2::agg::consts::SIFT_PDIM_DATE_MONTH;
-pub use crate::f2::agg::consts::SIFT_PDIM_DATE_YEAR;
-pub use crate::f2::agg::consts::SIFT_PDIM_MONTH;
-pub use crate::f2::agg::consts::SIFT_PDIM_TS_MONTH;
+pub use crate::f2::agg::consts::{
+    SIFT_PDIM_DATE_DAY, SIFT_PDIM_DATE_MONTH, SIFT_PDIM_DATE_YEAR, SIFT_PDIM_MONTH,
+    SIFT_PDIM_TS_MONTH,
+};
 
 // SiftColStore / SiftColType / SiftColOp
 
 // SiftZone flags
 
 // SiftStarCls
-use crate::f2::agg::consts::SSC_F64;
-use crate::f2::agg::consts::SSC_STR;
+use crate::f2::agg::consts::{SSC_F64, SSC_STR};
 
 // SiftPreaggPredClass
 use crate::f2::agg::consts::SIFT_PPRED_UNRESOLVED;
 
 /// C-ABI mirror of `SiftPreaggCubeDesc` (`src/col/f2/preagg/v2.h`, 152 bytes).
-#[allow(unused_imports)]
 pub use crate::f2::storage::compact::hybrid_splice::CSiftPreaggCubeDesc;
 
 /// The head of `SiftPartDesc` that the aggregate reads.
@@ -176,7 +165,7 @@ const _: () = {
     assert!(offset_of!(CSiftPartDescHead, nrows) == 56);
 };
 
-use crate::f2e_f2agg_ffi::preagg_core_ffi::pred::sift_agg_preagg_vqual_month;
+use crate::f2::agg::preagg::core::pred::sift_agg_preagg_vqual_month;
 
 unsafe extern "C" {
 
@@ -228,7 +217,7 @@ pub(crate) const fn pag_month_first_day(month_id: i32) -> i32 {
 }
 
 #[inline]
-const fn calendar_date_timestamp(day: i64) -> Option<i64> {
+pub(crate) const fn calendar_date_timestamp(day: i64) -> Option<i64> {
     if day == (i32::MIN as i64) {
         Some(i64::MIN)
     } else if day == (i32::MAX as i64) {
@@ -242,25 +231,16 @@ const fn calendar_date_timestamp(day: i64) -> Option<i64> {
     }
 }
 
-#[inline]
-const fn is_month_dim(kind: u8) -> bool {
-    kind == SIFT_PDIM_MONTH || kind == SIFT_PDIM_DATE_MONTH
-}
+use crate::f2::agg::preagg::elem::is_month_dim;
 
 #[inline]
 const fn is_any_month_dim(kind: u8) -> bool {
     kind == SIFT_PDIM_MONTH || kind == SIFT_PDIM_DATE_MONTH || kind == SIFT_PDIM_TS_MONTH
 }
 
-#[inline]
-const fn is_date_day_dim(kind: u8) -> bool {
-    kind == SIFT_PDIM_INT64 || kind == SIFT_PDIM_DATE_DAY
-}
+use crate::f2::agg::preagg::dist::is_date_day_dim;
 
-#[inline]
-const fn trunc_is_date(kind: u8) -> bool {
-    kind >= SIFT_PDIM_DATE_DAY && kind <= SIFT_PDIM_DATE_YEAR
-}
+use crate::f2::agg::preagg::dist::trunc_is_date;
 
 #[inline]
 pub(crate) const fn day_is_month_start(day: i64) -> bool {
@@ -276,27 +256,11 @@ pub(crate) const fn day_is_month_end(day: i64) -> bool {
         && (pag_month_first_day(pag_date_month(day as i32) + 1) as i64) - 1 == day
 }
 
-#[inline]
-const fn zone_has_int_range(z: &SiftZone) -> bool {
-    (z.flags & (SIFT_ZONE_NONE | SIFT_ZONE_FLOAT)) == 0
-}
+use crate::f2::agg::preagg::dist::zone_has_int_range;
 
-#[inline]
-const fn pred_is_bound(op: u32) -> bool {
-    matches!(
-        op,
-        SIFT_COLOP_LT | SIFT_COLOP_LE | SIFT_COLOP_GT | SIFT_COLOP_GE
-    )
-}
+use crate::f2::agg::map::month_day::pred_is_bound;
 
-#[inline]
-unsafe fn def_has_kinds(d: &SiftColDef) -> bool {
-    if d.store == SIFT_COLS_VAR || d.lane != 0 || (d.flags & SIFT_COLD_DERIVED) != 0 {
-        return false;
-    }
-    // SAFETY: `d.path` is a NUL-terminated C string.
-    !d.path.is_null() && unsafe { *d.path } != 0
-}
+use crate::f2::agg::preagg::elem::def_has_kinds;
 
 /// Splits inclusive `[lo, hi]` days into interior full calendar months + boundary edge days
 /// (`sift_agg_preagg_split_month_day`).
@@ -359,7 +323,6 @@ pub(crate) unsafe fn sift_agg_preagg_split_month_day(
 ///
 /// # Safety
 /// All output pointers and `preds`/`schema` must be valid when non-null.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_preagg_find_date_span(
     preds: *const SiftColPred,
     npred: c_int,
@@ -528,7 +491,6 @@ pub unsafe extern "C" fn sift_agg_preagg_cube_has_month_dim(
 ///
 /// # Safety
 /// `decided` must be valid; `rdim` and `preds` may be null or valid.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_preagg_date_bounds_month_viable(
     rdim: *const c_void,
     range_leaf: c_int,
@@ -551,7 +513,7 @@ pub unsafe extern "C" fn sift_agg_preagg_date_bounds_month_viable(
             return false;
         }
         // SAFETY: non-throwing C accessor.
-        let nrng = unsafe { crate::f2e_f2agg_ffi::rdim_nrng(rdim) };
+        let nrng = unsafe { crate::f2::agg::abi_readers::rdim_nrng(rdim) };
         for r in 0..nrng {
             let mut lo = 0i64;
             let mut hi = 0i64;

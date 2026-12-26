@@ -2,16 +2,16 @@
 
 use core::ffi::{c_int, c_void};
 
-use crate::f2_part_l0_ffi::zone_verdict::{SiftColDef, SiftColPred};
+use crate::f2::storage::l0::zone_verdict::{SiftColDef, SiftColPred};
 use sift_abi::SiftErrBuf;
 use sift_abi::col::SIFT_COLOP_SHAPE;
 
-pub use crate::f2::agg::compat::f2_source::host_proj::*;
-pub use crate::f2::agg::compat::f2_source::pg_bridge_a::*;
-pub use crate::f2::agg::compat::f2_source::pg_bridge_b::*;
-pub(crate) use crate::f2::agg::compat::f2_source::pg_req::sift_f2as_pg_phase;
-pub use crate::f2::agg::compat::f2_source::preagg_ord::*;
-pub use crate::f2::agg::compat::f2_source::qual_store::*;
+pub use crate::f2::agg::leaf::pg_bridge_a::*;
+pub use crate::f2::agg::leaf::pg_bridge_b::*;
+pub(crate) use crate::f2::agg::leaf::pg_req::sift_f2as_pg_phase;
+pub use crate::f2::agg::preagg::ord::*;
+pub use crate::f2::agg::proj::host::*;
+pub use crate::f2::agg::proj::qual_store::*;
 
 /// Pure-Rust mirror of `sift_f2_pred_nleaves` (`col/f2/pred/pred.h`).
 #[inline]

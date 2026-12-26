@@ -2,20 +2,19 @@
 //! - `sift_preagg_cube_covers_preds`
 //! - `sift_preagg_plan_layout_preds_ok` (control-flow-inverted when `cube_ok` is present)
 
-pub(crate) use crate::f2e_f2agg_ffi::leaf_f2e::sift_f2e_pg_bms_is_member;
+pub(crate) use crate::f2::agg::leaf::ops::sift_f2e_pg_bms_is_member;
 use core::ffi::{c_int, c_void};
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
-use crate::am_table_ffi::col_api::SiftColSchema;
-use crate::f2_part_l0_ffi::zone_verdict::{
-    SiftColDef, SiftColPred, SiftZone, ZoneVerdict, sift_f2_zone_verdict,
-};
-use crate::f2e_f2agg_ffi::preagg_elem::preds::sift_agg_preagg_pred_on_dim;
-use crate::f2e_f2agg_ffi::preagg_elem_month::{
+use crate::f2::agg::preagg::elem::preds::sift_agg_preagg_pred_on_dim;
+use crate::f2::agg::preagg::elem_month::{
     CSiftF2GranOffer, CSiftPreaggCubeDesc, SIFT_PREAGG_MAX_DIMS,
 };
-use crate::f2e_f2agg_ffi::pred::CSiftPredSet;
+use crate::f2::agg::source::pred::CSiftPredSet;
+use crate::f2::storage::l0::zone_verdict::{
+    SiftColDef, SiftColPred, SiftZone, ZoneVerdict, sift_f2_zone_verdict,
+};
+use crate::table::col::api::SiftColSchema;
 use sift_abi::format::SIFT_PCUBE_KIND;
 
 pub use crate::f2::storage::abi::consts::SIFT_PREAGG_MAX_CUBES;
@@ -50,7 +49,6 @@ pub struct CSiftPreaggPlanPredQuery {
 ///
 /// # Safety
 /// `cd` and either `o` or `schema` must be valid; `preds` holds `npred` entries.
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_preagg_cube_covers_preds(
     cd: *const CSiftPreaggCubeDesc,
@@ -149,7 +147,8 @@ pub unsafe extern "C" fn sift_preagg_cube_covers_preds(
                             decided_ok = false;
                         } else {
                             // SAFETY: non-throwing accessor for `or.gd->nrows`.
-                            let nrows = unsafe { crate::f2e_f2agg_ffi::gd_nrows(or.gd.cast()) };
+                            let nrows =
+                                unsafe { crate::f2::agg::abi_readers::gd_nrows(or.gd.cast()) };
                             // SAFETY: calls Rust `sift_f2_zone_verdict`.
                             let v = unsafe {
                                 sift_f2_zone_verdict(

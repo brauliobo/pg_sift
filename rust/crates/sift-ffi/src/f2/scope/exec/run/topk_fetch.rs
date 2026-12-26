@@ -11,7 +11,7 @@ use sift_f2_agg::two_scope::ScopeMonthWindowC;
 
 use crate::agg_plan_ffi::scope_abi::CScopeSpec;
 use crate::agg1_exec_ffi::abi::CSiftAggSpec;
-use crate::f2::scope::legacy_r3::Datum;
+use crate::f2::scope::common::Datum;
 
 use super::abi::{
     CScopeTopkDim, SCOPE_COL_HEAP, SCOPE_COL_KEY, SCOPE_TOPK_MAX, SIFT_SMETA_NULL_FILTERED,

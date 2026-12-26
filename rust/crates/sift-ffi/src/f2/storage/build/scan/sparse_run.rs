@@ -13,62 +13,47 @@ use sift_f2_l0::scan_algo::{
 };
 use sift_host::SiftError;
 
-use crate::f2_storage::col_delta::srv_scan::{sift_cdi_map_granule, sift_cdi_map_patch};
-use crate::f2_storage::col_delta::{McxtGuard, run_pg, run_pg_out};
-use crate::f2d_storage_ffi::abi_structs::{
-    CSiftColSchema, CSiftPart, CSiftPartDesc, CSiftPartTailView, CSiftPartitionEntry,
-};
-use crate::f2d_storage_ffi::err_from_buf;
-use crate::f2d_storage_ffi::prune_ffi::{sift_f2_l0_bounds_wanted, sift_f2_part_overlaps};
-use crate::f2e_f2agg_ffi::scan_chunk_filter::sift_f2_colview_decoded_bytes;
-use crate::f2e_f2agg_ffi::scan_verdict::sift_f2_scan_rows_to;
-use crate::flip7_core_root::tidbridge_probe::sift_tidbridge_probe_tid;
-use crate::r3_f2_fm_ffi::col_delta_idx::CColView;
-use crate::r3_f2_fm_ffi::col_delta_idx::patch::exports::{
+use crate::f2::agg::scan::chunk_filter::sift_f2_colview_decoded_bytes;
+use crate::f2::agg::scan::verdict::sift_f2_scan_rows_to;
+use crate::f2::manifest::col_delta_idx::CColView;
+use crate::f2::manifest::col_delta_idx::patch::exports::{
     sift_cdi_gran_group_leaves, sift_rs_cdi_schema_parent,
 };
-use crate::r3_f2_fm_ffi::col_delta_idx::patch::sift_rs_cdi_remap_tids;
-use crate::r3_f2_gp_ffi::l0_ffi::hot::sift_r3_l0_slab_is_dir;
-use crate::r3_f2_gp_ffi::l0_ffi::href_fetch::{sift_r3_l0_href_refs, sift_r3_l0_slab_is_href};
-use crate::r3_f2_gp_ffi::scan_ffi::types::{
+use crate::f2::manifest::col_delta_idx::patch::sift_rs_cdi_remap_tids;
+use crate::f2::storage::abi::structs::{
+    CSiftColSchema, CSiftPart, CSiftPartDesc, CSiftPartTailView, CSiftPartitionEntry,
+};
+use crate::f2::storage::build::scan::types::{
     CGranuleView, CPartPreds, CScanOp, CScanPgInfo, CSiftLazyGranule, FLG_HAS_CD, FLG_HAS_SINK,
     FLG_KEYS_IN_OR_MULTI, FLG_SINK_DEFERRED, FLG_TID_RANGE, GSTAT_BYTES_DEC, SIFT_COL_TID_IDX,
     SIFT_POINT_ROWS_MAX, SIFT_SEL_SLACK, V_MAYBE, V_YES, pg_op, rel_key_sig,
     sift_scan_pg_gran_stat, sift_scan_pg_misc_cb, sift_scan_pg_pdel_has,
 };
-use crate::r3_f2_gp_ffi::scan_ffi::{
+use crate::f2::storage::build::scan::{
     load_payload_chunks_impl, scan_emit_impl, sift_f2_scan_active_rows,
 };
-use crate::r3_f2_gp_ffi::scope_free;
-use crate::r3_f2_gp_ffi::uniq_ffi::CL0HeapRef;
-use crate::r3_f2_pc_ffi::pg_alloc_cur;
+use crate::f2::storage::col_delta::srv_scan::{sift_cdi_map_granule, sift_cdi_map_patch};
+use crate::f2::storage::col_delta::{McxtRestoreGuard, run_pg, run_pg_out};
+use crate::f2::storage::common::{err_from_buf, pg_alloc_cur, scope_free};
+use crate::f2::storage::l0::ops::hot::sift_r3_l0_slab_is_dir;
+use crate::f2::storage::l0::ops::href_fetch::{sift_r3_l0_href_refs, sift_r3_l0_slab_is_href};
+use crate::f2::storage::l0::uniq::CL0HeapRef;
+use crate::f2::storage::part::prune::{sift_f2_l0_bounds_wanted, sift_f2_part_overlaps};
+use crate::sys::root::tidbridge_probe::sift_tidbridge_probe_tid;
 
-#[allow(unused_imports)]
 use crate::f2::consts::INVALID_BLK;
-use crate::f2::storage::abi::consts::SIFT_L0_BATCH_BYTES_OFF;
-use crate::f2::storage::abi::consts::SIFT_L0_BATCH_FLAGS_OFF;
-use crate::f2::storage::abi::consts::SIFT_L0_BATCH_KEY_HI_OFF;
-use crate::f2::storage::abi::consts::SIFT_L0_BATCH_KEY_LO_OFF;
-use crate::f2::storage::abi::consts::SIFT_L0_BATCH_ROW_COMPACT;
-use crate::f2::storage::abi::consts::SIFT_L0_COMPACT_HDR;
-use crate::f2::storage::abi::consts::SIFT_L0_SLAB_HDR;
-use crate::f2::storage::abi::consts::SIFT_TIDPROBE_NO;
+use crate::f2::storage::abi::consts::{
+    SIFT_L0_BATCH_BYTES_OFF, SIFT_L0_BATCH_FLAGS_OFF, SIFT_L0_BATCH_KEY_HI_OFF,
+    SIFT_L0_BATCH_KEY_LO_OFF, SIFT_L0_BATCH_ROW_COMPACT, SIFT_L0_COMPACT_HDR, SIFT_L0_SLAB_HDR,
+    SIFT_TIDPROBE_NO,
+};
 use sift_abi::format::SIFT_GRANULE_ROWS;
 
 use crate::f2::storage::build::scan::sparse_gran::F2DeferredLoadCtx;
 
 use crate::f2::storage::build::scan::sparse_gran::F2GroupLoadCtx;
 
-#[inline]
-unsafe fn gran_remaps(gm: *const c_void) -> bool {
-    if gm.is_null() {
-        return false;
-    }
-    let bloom = unsafe {
-        (*gm.cast::<crate::r3_f2_fm_ffi::col_delta_overlay::CSiftColDeltaGranMap>()).attnum_bloom
-    };
-    (bloom & crate::f2_storage::col_delta::cd_att_bit(0)) != 0
-}
+use crate::f2::storage::build::scan::sparse_gran::gran_remaps;
 
 unsafe fn slab_href_wanted(
     rel: *mut c_void,
@@ -243,7 +228,7 @@ pub(crate) unsafe fn sift_rs_scan_deferred_load_leaves(
         if nleaves <= 0 {
             return Ok(());
         }
-        let _mg = unsafe { McxtGuard::switch_to(d.gcx) };
+        let _mg = unsafe { McxtRestoreGuard::switch_to(d.gcx) };
         let nc_sch = unsafe { (*d.schema).ncols }.max(0) as usize;
         let mut leaf_vec: Vec<c_int> =
             unsafe { crate::guard::opt_slice(leaves, nleaves as usize) }.to_vec();
@@ -568,7 +553,7 @@ pub(crate) unsafe fn load_decode_payload(
             hit = unsafe { gran_remaps(gm) } && !px.is_null();
         }
     }
-    unsafe { crate::f2_storage::col_delta::sift_cd_pg_mcxt_op(2, outer_cx) };
+    unsafe { crate::f2::storage::col_delta::sift_cd_pg_mcxt_op(2, outer_cx) };
     Ok(hit)
 }
 
@@ -653,7 +638,7 @@ pub(crate) unsafe fn emit_rows_mask(
                 s,
                 schema,
                 ts[r],
-                if yes[i] { V_YES } else { V_MAYBE },
+                if yes[i] { V_YES as i32 } else { V_MAYBE as i32 },
                 views,
                 r as c_int,
             )?

@@ -10,14 +10,14 @@ use sift_f2_agg::two_preagg::derived_keys::{
 };
 
 use crate::agg_core::exec::expr_str::CSiftAggCol;
-use crate::f2_source::err_failed;
-use crate::f2_source::two_core::abi::{
+use crate::f2::agg::common::err_failed;
+use crate::f2::agg::preagg::elem_month::CSiftF2GranOffer;
+use crate::f2::agg::two::core::abi::{
     CSiftTwoExtPlan, CTwoPsStep, CTwoUnRun, TWO_SAGG_SRC_DIM, TWO_SAGG_SRC_ELEM, TWO_STAR_MAX_KEYS,
     dlh_fk_leaf, dlh_raw_key_leaf, offer_leaf,
 };
-use crate::f2_source::two_core::pg::{sift_f2pg_two_list_nth_ptr, sift_f2pg_two_ps_inspect};
-use crate::f2c_preagg_derived_ffi::lookup_deps::SiftDerivedListHdr;
-use crate::f2e_f2agg_ffi::preagg_elem_month::CSiftF2GranOffer;
+use crate::f2::agg::two::core::pg::{sift_f2pg_two_list_nth_ptr, sift_f2pg_two_ps_inspect};
+use crate::f2::preagg::lookup_deps::SiftDerivedListHdr;
 
 unsafe fn entity_scan_pk_eq(
     mut ps: *mut c_void,

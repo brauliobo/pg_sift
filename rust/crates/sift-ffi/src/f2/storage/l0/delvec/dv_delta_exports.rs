@@ -2,10 +2,10 @@
 
 use super::dv_delta::*;
 use super::*;
-use crate::f2d_storage_ffi::abi::{CGranuleDesc, CPartDesc};
-use crate::r3_f2_gp_ffi::delvec_ffi::dv_core::dv_read_stream_impl;
-use crate::r3_f2_gp_ffi::delvec_ffi::v2_append::dv_v2_dirty_granules_impl;
-use crate::r3_f2_gp_ffi::{corrupt_err, err_from_buf, scope_free};
+use crate::f2::storage::abi::base::{CGranuleDesc, CPartDesc};
+use crate::f2::storage::common::{corrupt_err, err_from_buf, scope_free};
+use crate::f2::storage::l0::delvec::dv_core::dv_read_stream_impl;
+use crate::f2::storage::l0::delvec::v2_append::dv_v2_dirty_granules_impl;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
@@ -22,38 +22,6 @@ pub unsafe extern "C" fn sift_r3_dvd_gran_union(
     crate::ffi_guard!(err, {
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         dvd_gran_union_impl(unsafe { &mut *g }, unsafe { &*t })
-    })
-}
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_dvd_read_granule(
-    g: *mut CDvGran,
-    e: *const CDvGranuleEntry,
-    prev: *const CDvGranuleEntry,
-    h: *const CDvHeaderData,
-    bytes: *const c_char,
-    end: u32,
-    granule_rows: *const u16,
-    out_why: *mut *const c_char,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        let why = dvd_read_granule_impl(
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe { &mut *g },
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe { &*e },
-            prev,
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe { &*h },
-            bytes,
-            end,
-            granule_rows,
-        )?;
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { *out_why = why };
-        Ok(())
     })
 }
 

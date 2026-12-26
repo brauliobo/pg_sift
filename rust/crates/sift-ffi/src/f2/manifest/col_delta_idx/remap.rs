@@ -1,8 +1,7 @@
 use core::cmp::Ordering;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_manifest::col_delta::SiftColDeltaEntryHdr;

@@ -11,8 +11,8 @@ use sift_abi::SiftStatus;
 
 use crate::f2::cube::abi::{SiftScopeNeedMaskC, SiftScopePairMapC};
 use crate::f2::cube::pairmap::sift_rs_f2a_spm_owns_key;
-use crate::f2d_storage_ffi::abi_structs::CSiftPartDesc;
-use crate::r3_f2_pc_ffi::pg_rs_call;
+use crate::f2::storage::abi::structs::CSiftPartDesc;
+use crate::f2::storage::common::pg_rs_call;
 
 use super::absorb_rt::sift_f2s_patch_counted;
 use super::caches::CSiftScopeSpan;
@@ -56,7 +56,6 @@ use super::w5a_structs::{
     sift_pg_w5a_latest_snap, sift_pg_w5a_note_decoded, sift_pg_w5a_proj_em_inc, slot_part_open,
 };
 
-#[allow(unused_imports)]
 pub(crate) use crate::f2::consts::SIFT_F2S_NEED_TIME;
 use crate::f2::scope::common::SIFT_F2S_EXCL_SLOTS;
 pub(crate) use crate::f2::scope::common::SIFT_F2S_NEED_MEMBER;
@@ -66,8 +65,7 @@ pub(crate) use crate::f2::scope::common::SIFT_F2S_NEED_ALL;
 pub(crate) const DEC_BATCH: u32 = 1;
 pub(crate) const DEC_MEMBER_FIRST: u32 = 2;
 pub(crate) const DEC_REUSE_MEMBER: u32 = 4;
-use crate::f2::scope::common::SIFT_CHUNK_HAS_OVERFLOW;
-use crate::f2::scope::common::SIFT_CMAP_DIRECT;
+use crate::f2::scope::common::{SIFT_CHUNK_HAS_OVERFLOW, SIFT_CMAP_DIRECT};
 
 /// Replaces `sift_f2s_parts_new` (`src/col/f2/scope/ent.c`).
 pub(crate) unsafe fn sift_f2s_parts_new(
@@ -736,8 +734,8 @@ pub(crate) unsafe extern "C" fn sift_f2s_leaf_shape(
                     u32::from((*gdir.add(g as usize)).nrows),
                     z.nnull,
                     z.flags,
-                    z.min,
-                    z.max,
+                    z.lo_bits as i64,
+                    z.hi_bits as i64,
                 )
             };
         }
@@ -754,12 +752,12 @@ pub(crate) unsafe extern "C" fn sift_f2s_leaf_direct(p_ptr: *mut CScopeParts, le
     for i in 0..p.n.max(0) as usize {
         let s = unsafe { p.s.add(i) };
         let phys = unsafe { sift_f2s_slot_phys(p_ptr, s, leaf) };
-        let mut mode = SIFT_CMAP_DIRECT;
+        let mut mode = SIFT_CMAP_DIRECT as i32;
         unsafe {
             sift_pg_w5a_col_map_info((*s).map, leaf, ptr::null_mut(), &mut mode, ptr::null_mut())
         };
         if phys < 0
-            || mode != SIFT_CMAP_DIRECT
+            || mode != SIFT_CMAP_DIRECT as i32
             || !unsafe { sift_f2s_slot_leaf_exact(p_ptr, s, phys) }
         {
             return false;

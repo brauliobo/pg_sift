@@ -102,5 +102,3 @@ rust/crates/sift-ffi/src/f1/root/a3_rk_ops.rs	21
 rust/crates/sift-ffi/src/f1/root/a3_rk_tl.rs	75
 rust/crates/sift-ffi/src/f1/root/rel_cache_api.rs	44
 rust/crates/sift-ffi/src/f1/store/host.rs	11
-rust/crates/sift-ffi/src/f2/agg/proj/ord_ops_ext.rs	22
-rust/crates/sift-ffi/src/f2/storage/root/plan/prims.rs	10

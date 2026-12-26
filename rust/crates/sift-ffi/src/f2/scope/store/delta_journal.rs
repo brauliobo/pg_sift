@@ -3,8 +3,7 @@
 
 use core::ffi::c_void;
 use core::mem::size_of;
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_scope_store::delta_journal::{
@@ -22,19 +21,16 @@ use crate::c_host::{
     sift_host_colz_available, sift_host_colz_bound, sift_host_lz4_decompress,
     sift_host_zstd_compress, sift_host_zstd_decompress,
 };
+use crate::col::compress::sift_colz_compress;
 use crate::ffi_guard;
-use crate::r3_col_ffi::compress::sift_colz_compress;
 
-use sift_abi::format::SIFT_CC_ALG_LZ4;
-use sift_abi::format::SIFT_CC_ALG_ZSTD;
+use sift_abi::format::{SIFT_CC_ALG_LZ4, SIFT_CC_ALG_ZSTD};
 
-use super::dj_rt::sift_f2b_hook_dj_corrupt;
-use super::dj_rt::sift_f2b_hook_dj_open_attach;
-use super::dj_rt::sift_f2b_hook_dj_read_sec;
-use super::dj_rt::sift_f2b_hook_dj_sec_info;
-use super::dj_rt::sift_f2b_hook_dj_verify_finish;
-use super::dj_rt::sift_f2b_hook_dj_write_base_info;
-use super::dj_rt::sift_f2b_hook_dj_write_commit;
+use super::dj_rt::{
+    sift_f2b_hook_dj_corrupt, sift_f2b_hook_dj_open_attach, sift_f2b_hook_dj_read_sec,
+    sift_f2b_hook_dj_sec_info, sift_f2b_hook_dj_verify_finish, sift_f2b_hook_dj_write_base_info,
+    sift_f2b_hook_dj_write_commit,
+};
 
 fn read_dj_hdr_inner(
     rel: *mut c_void,

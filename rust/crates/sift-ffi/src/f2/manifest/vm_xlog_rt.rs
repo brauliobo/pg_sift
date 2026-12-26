@@ -1,7 +1,7 @@
 //! Format 2 XLog / RMGR orchestration (PartTail, MfInit, VM) and `SIFT_TESTING`
 //! SQL test helpers, migrated from `core_f2_prog_vm_pg.c` and `core_f2_mf_xlog_pg.c`.
 
-#![allow(dead_code, clippy::missing_safety_doc)]
+#![allow(clippy::missing_safety_doc)]
 
 #[cfg(feature = "testing")]
 use core::ffi::c_char;
@@ -34,7 +34,7 @@ use crate::f2::manifest::tail_xlog::{
     sift_rs_part_tail_desc, sift_rs_part_tail_parse,
 };
 use crate::guard::host_try;
-use crate::r3_core_ffi::CRelFileLocator;
+use crate::sys::crt::CRelFileLocator;
 
 const SIFT_RMGR_ID: u8 = 142;
 const SIFT_XLOG_VM_SET: u8 = 0x10;
@@ -75,13 +75,7 @@ struct CSiftXlMfInit {
 }
 const _: () = assert!(core::mem::size_of::<CSiftXlMfInit>() == 24);
 
-#[inline]
-unsafe fn buf_page(buf: i32) -> *mut u8 {
-    let mut a = SiftCoreF2PgArgs::default();
-    a.i[0] = i64::from(buf);
-    unsafe { cf2_q(2, &mut a) };
-    a.p[0].cast()
-}
+use crate::f2::manifest::core_f2_wrap_pg::sift_f2_pg_buf_page as buf_page;
 
 #[inline]
 unsafe fn page_is_new(page: *const u8) -> bool {
@@ -136,14 +130,6 @@ pub(crate) unsafe fn part_tail_write_xlog_inner(
         UnlockReleaseBuffer(buf);
         Ok(())
     }
-}
-
-pub(crate) unsafe fn sift_part_tail_write_xlog(
-    rel: *mut c_void,
-    buf: i32,
-    rec: *const CSiftXlPartTailSet,
-) {
-    pg_call_res(rel, || unsafe { part_tail_write_xlog_inner(rel, buf, rec) });
 }
 
 #[unsafe(no_mangle)]

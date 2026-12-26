@@ -15,8 +15,8 @@ use crate::f2::cube::abi::{
     SIFT_SCOPE_INLINE_SCAN, SIFT_SCOPE_L1_CAP, SIFT_SCOPE_TOPK_RINGS_CAP, SIFT_SMETA_DICT64,
     SIFT_SMETA_DUAL_EXCL, SIFT_SMETA_EM_DAY_MASKS, SIFT_SMETA_ENTITY_MONTH,
     SIFT_SMETA_L1_MEAS_ONLY, SIFT_SMETA_L1_OFF64, SIFT_SMETA_NATIVE_V3, SIFT_SMETA_NULL_FILTERED,
-    SIFT_SMETA_OFF64, SIFT_SMETA_PART_ALIGNED, SIFT_TOPK_COMPACT_GRANS, SiftEmitC, SiftJoinSrcC,
-    SiftKeyPlanC, SiftPartContribWriterC, SiftPcontribCursorC, SiftRefreshJobSnapC,
+    SIFT_SMETA_OFF64, SIFT_SMETA_PART_ALIGNED, SIFT_TOPK_COMPACT_GRANS, SiftCubeKeyPlanC,
+    SiftEmitC, SiftJoinSrcC, SiftPartContribWriterC, SiftPcontribCursorC, SiftRefreshJobSnapC,
     SiftRefreshSpecInfoC, SiftScopeDirtyC, SiftScopeGranMaskC, SiftScopeGranRangeC,
     SiftScopeGranRefC, SiftScopeL0SliceEntryC, SiftScopeL1NodeC, SiftScopeL2RootC, SiftScopeMetaC,
     SiftScopePoolC, SiftScopeSectionC, SiftSliceSwapC, StringInfoDataC, sift_f2a_allocset_create,
@@ -138,7 +138,7 @@ pub(crate) unsafe fn join_key_plain(
     dst: *mut SiftEmitStreamState,
     job: *mut c_void,
     fresh: *const SiftScopeMetaC,
-    kp: *const SiftKeyPlanC,
+    kp: *const SiftCubeKeyPlanC,
     old_ord: u32,
     fbuf: Option<&SiftScopeL2RootC>,
     wide: bool,
@@ -223,6 +223,7 @@ pub(super) unsafe fn copy_key_and_pcontrib(
     }
     SiftStatus::Ok
 }
+use crate::agg_core::exec::sift_host_current_mcxt;
 use crate::f2::cube::merge::scope_root_at;
 use crate::f2::cube::object::{
     sift_rs_f2a_scope_l0_cube_off, sift_rs_f2a_scope_l2_find_ord, sift_rs_f2a_scope_meta_close,
@@ -245,7 +246,6 @@ use crate::f2::cube::pool::{
 use crate::f2::cube::repair_plan::sift_rs_f2a_plan_key_repair;
 use crate::f2::cube::row_delta::sift_scope_slice_swaps;
 use crate::f2::cube::{palloc, palloc_huge, pfree, repalloc_or_alloc, set_err, set_err_hint};
-use crate::flip5_agg_exec::sift_host_current_mcxt;
 
 use sift_abi::pg::BLCKSZ;
 const SIFT_SCOPE_SPILL_SLOTS_DEFAULT: usize = 2;
@@ -324,7 +324,7 @@ unsafe fn dup_typed<T>(src: *const T, n: usize) -> *mut T {
     unsafe { bytes_dup(src.cast::<c_void>(), n * size_of::<T>()).cast::<T>() }
 }
 
-unsafe fn repair_outputs_keep(p: &mut SiftKeyPlanC) {
+unsafe fn repair_outputs_keep(p: &mut SiftCubeKeyPlanC) {
     // SAFETY: records phase visit and duplicates repair outputs into current context.
     unsafe {
         sift_f2a_phase_visit_refresh(1);
@@ -373,7 +373,7 @@ pub(crate) unsafe fn sift_rs_f2a_plan_drops_ex(
     src: *const c_void,
     retired: *const SiftScopeGranRangeC,
     nretired: u32,
-    p: *mut SiftKeyPlanC,
+    p: *mut SiftCubeKeyPlanC,
     sub_granules: *mut u64,
     job: *mut c_void,
     err: *mut SiftErrBuf,
@@ -628,7 +628,7 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_join_key_stream(
     st: *mut SiftEmitStreamState,
     job: *const c_void,
     fresh: *const SiftScopeMetaC,
-    plan: *const SiftKeyPlanC,
+    plan: *const SiftCubeKeyPlanC,
     o_ord: u32,
     froot: *const SiftScopeL2RootC,
     wide: bool,
@@ -683,7 +683,7 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_join_key_stream(
             fsrc
         },
     ];
-    let mut depth = [0u32; SIFT_SCOPE_TOPK_RINGS_CAP as usize];
+    let mut depth = [0u32; SIFT_SCOPE_TOPK_RINGS_CAP];
     for r in 0..oldr.ntopk_rings {
         // SAFETY: computes ring depth.
         depth[r as usize] = unsafe { sift_f2a_scope_ring_depth(snap.spec_ptr, sub_nkeys, r) };

@@ -1,6 +1,6 @@
 //! Live Rust FFI implementation replacing `src/col/f2/scope/hot_cache.c`.
 //!
-//! Uses `crate::flip7_core_root::{cache_slot, vis_snapkey}` directly for
+//! Uses `crate::sys::compat::flip7_core_root::{cache_slot, vis_snapkey}` directly for
 //! pinned-slot LRU pools and MVCC snapshot-visibility keys.
 
 use core::ffi::{c_char, c_void};
@@ -15,12 +15,12 @@ use super::chunk_cow::CScopeHotSubKey;
 use super::misc_utils::{sift_scope_xs, xs_on};
 use crate::c_host::sift_host_alloc;
 use crate::ffi_guard;
-use crate::flip7_core_root::cache_slot::{
+use crate::sys::root::cache::slot::{
     SiftCachePin, SiftCacheSlot, SiftPinCache, sift_pin_cache_bytes, sift_pin_cache_drop,
     sift_pin_cache_drop_all, sift_pin_cache_drop_if, sift_pin_cache_fill, sift_pin_cache_pin,
     sift_pin_cache_replace, sift_pin_cache_touch, sift_pin_cache_victim,
 };
-use crate::flip7_core_root::vis_snapkey::{
+use crate::sys::root::vis_snapkey::{
     SiftSnapVisKey, sift_snap_vis_bytes, sift_snap_vis_copy, sift_snap_vis_equal,
 };
 
@@ -220,17 +220,15 @@ pub(crate) use super::caches::{
 #[inline]
 unsafe fn sift_cache_register(kind: *const SiftCacheKind) {
     // SAFETY: `SiftCacheKind` is ABI-identical to `CCacheKind`.
-    unsafe { crate::r3_core_ffi::cachebudget_evict::sift_cache_register(kind.cast()) };
+    unsafe { crate::sys::crt::cachebudget_evict::sift_cache_register(kind.cast()) };
 }
 
-pub(crate) use super::delta_rt::sift_f2b_hook_dv_delta_copy_in;
-pub(crate) use super::delta_rt::sift_f2b_hook_dv_entry_nselected;
-pub(crate) use super::delta_rt::sift_f2b_hook_live_cube_copy_in;
-pub(crate) use super::delta_rt::sift_f2b_hook_scube_copy;
-pub(crate) use super::delta_rt::sift_f2b_hook_slab_entry_copy_in;
 use super::delta_rt::sift_pg_cache_create_cx as sift_f2b_hook_cache_create_cx_in_current;
+pub(crate) use super::delta_rt::{
+    sift_f2b_hook_dv_delta_copy_in, sift_f2b_hook_dv_entry_nselected,
+    sift_f2b_hook_live_cube_copy_in, sift_f2b_hook_scube_copy, sift_f2b_hook_slab_entry_copy_in,
+};
 use super::pg_leaf::sift_host_current_mcxt as sift_f2b_hook_current_mcxt;
-#[allow(unused_imports)]
 use crate::pg::externs::sift_f2_invalidator_register;
 
 pub(crate) struct HotState {

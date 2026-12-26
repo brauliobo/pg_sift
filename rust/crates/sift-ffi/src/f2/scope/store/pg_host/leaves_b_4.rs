@@ -1,28 +1,20 @@
 //! Thin Rust leaf wrappers backed by `sift_f2s_pg_op_b` and direct `sift-ffi`
 //! calls inside `host_try_copy` (`SIFT_HOST_TRY`).
 
-#![allow(unused_imports)]
 use core::ffi::{c_char, c_void};
 use core::ptr;
 
-use sift_abi::ffi::{CSiftExtent, CSiftGranuleDesc, CSiftManifestScopeRef, CSiftSecDirEntry};
+use sift_abi::ffi::{CSiftExtent, CSiftGranuleDesc};
 use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_f2_manifest::wire::SiftColMetaPageData;
 
-use crate::f2d_storage_ffi::abi_structs::{CSiftPartDesc, CSiftPartTailView, CSiftPartitionEntry};
+use crate::f2::storage::abi::structs::{CSiftPartTailView, CSiftPartitionEntry};
 
-use super::super::cfg_structs::{
-    CF2Store, CGranuleView, CPartDict, CPreaggPartPrefix, CRowBuf, CScopeMapMeasures, CScopeSpec,
-};
-use super::super::map_cells::{CSiftGranuleDict, CSiftStrCell};
-use super::super::scope_open_rt::CScopeLayoutFull;
-use super::super::store_structs::{CManifestRead, CSiftPartMove, CSourcePage};
-use super::super::structs::{CScopeDv, CScopeDvGran, CScopeParts};
-use super::super::w5a_structs::{CChainStamp, CPlanSnapshot, CTimeStride};
-use super::super::w6_structs::{CDerivedLedger, CDerivedLinkHeader, CDerivedRecord, CExtVec};
-use super::{F2ScopeArgs, host_try_copy, pg_b, sift_col_meta_read};
+use super::super::cfg_structs::{CF2Store, CPartDict, CRowBuf};
+use super::super::structs::CScopeParts;
+use super::super::w5a_structs::CChainStamp;
+use super::super::w6_structs::CExtVec;
+use super::{F2ScopeArgs, host_try_copy, pg_b};
 
-#[allow(unused_imports)]
 use super::leaves_b::*;
 
 pub(crate) unsafe fn sift_pg_w5a_cdi_snapshot_map(
@@ -64,7 +56,7 @@ pub(crate) unsafe fn sift_pg_w5a_cdi_read_tids(
     unsafe {
         host_try_copy(
             || {
-                *out = crate::f2_storage::col_delta::srv_scan::sift_cdi_read_tids(
+                *out = crate::f2::storage::col_delta::srv_scan::sift_cdi_read_tids(
                     rel,
                     part.cast(),
                     dir.cast(),
@@ -80,7 +72,7 @@ pub(crate) unsafe fn sift_pg_replace_delta_open(
     p: *mut CScopeParts,
     k: i32,
     part: *mut c_void,
-    mt: *mut crate::r3_core_ffi::memtrack::CMemTracker,
+    mt: *mut crate::sys::crt::memtrack::CMemTracker,
     rdr_buf: *mut c_void,
     map_out: *mut *const c_void,
     err: *mut SiftErrBuf,
@@ -124,7 +116,7 @@ pub(crate) unsafe fn sift_pg_w5a_l0_slab_stamp(
     unsafe {
         host_try_copy(
             || {
-                let st = crate::r3_f2_gp_ffi::l0_ffi::slab::sift_l0_slab_stamp(rel, part_id, head);
+                let st = crate::f2::storage::l0::ops::slab::sift_l0_slab_stamp(rel, part_id, head);
                 ptr::copy_nonoverlapping(
                     (&raw const st).cast::<u8>(),
                     out.cast::<u8>(),
@@ -148,7 +140,7 @@ pub(crate) unsafe fn sift_pg_w5a_l0_slab_read(
     unsafe {
         host_try_copy(
             || {
-                *href_out = crate::r3_f2_gp_ffi::l0_ffi::slab::sift_l0_slab_read(
+                *href_out = crate::f2::storage::l0::ops::slab::sift_l0_slab_read(
                     rel,
                     part_id,
                     head,
@@ -171,7 +163,7 @@ pub(crate) unsafe fn sift_pg_w5a_rowbuf_new(
     unsafe {
         host_try_copy(
             || {
-                *out = crate::r3_f2_gp_ffi::rowbuf_ffi::api::sift_rowbuf_new(
+                *out = crate::f2::storage::l0::rowbuf::api::sift_rowbuf_new(
                     (&raw const (*store).spec).cast(),
                 )
                 .cast();
@@ -231,7 +223,7 @@ pub(crate) unsafe fn sift_pg_keymap_bytes(
     unsafe {
         host_try_copy(
             || {
-                *ptr_out = crate::plan_pg_ffi::agg2_scope_keymap::sift_keymap_bytes(
+                *ptr_out = crate::agg_core::plan::agg2_scope_keymap::sift_keymap_bytes(
                     map.cast_mut().cast(),
                     code,
                     len,
@@ -307,7 +299,7 @@ pub(crate) unsafe fn sift_pg_w5b_keymap_collect_begin(
     unsafe {
         host_try_copy(
             || {
-                crate::plan_pg_ffi::agg2_scope_keymap::sift_keymap_collect_begin(km.cast());
+                crate::agg_core::plan::agg2_scope_keymap::sift_keymap_collect_begin(km.cast());
             },
             err,
         )
@@ -321,8 +313,10 @@ pub(crate) unsafe fn sift_pg_w5b_keymap_collect_end(
     unsafe {
         host_try_copy(
             || {
-                *codes_out =
-                    crate::plan_pg_ffi::agg2_scope_keymap::sift_keymap_collect_end(km.cast(), true);
+                *codes_out = crate::agg_core::plan::agg2_scope_keymap::sift_keymap_collect_end(
+                    km.cast(),
+                    true,
+                );
             },
             err,
         )
@@ -336,7 +330,7 @@ pub(crate) unsafe fn sift_pg_w4_cdict_create(
     unsafe {
         host_try_copy(
             || {
-                *out = crate::am_table_ffi::f1_dict::sift_cdict_create(cx.cast()).cast();
+                *out = crate::table::col::dict::sift_cdict_create(cx.cast()).cast();
             },
             err,
         )
@@ -405,7 +399,7 @@ pub(crate) unsafe fn sift_pg_w6a_ext_vec_add(
         host_try_copy(
             || {
                 let e = CSiftExtent { start, nblocks };
-                crate::flip7_core_root::extent::sift_ext_vec_add(vec.cast(), (&raw const e).cast());
+                crate::sys::root::extent::sift_ext_vec_add(vec.cast(), (&raw const e).cast());
             },
             err,
         )

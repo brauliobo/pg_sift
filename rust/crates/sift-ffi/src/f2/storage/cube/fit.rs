@@ -2,31 +2,26 @@
 //! `src/col/f2/cube/tstride.c`, part 2 of 2 (with `cube.rs`).
 
 #[cfg(feature = "host-pg")]
-use crate::f2a_cube_ffi::route_api::object::sift_scope_key_cube_mask_stored;
+use crate::f2::cube::route_api::object::sift_scope_key_cube_mask_stored;
 #[cfg(all(feature = "host-pg", feature = "testing"))]
-use crate::f2a_cube_ffi::route_api::object::sift_scope_key_dayrange_cube_stored;
+use crate::f2::cube::route_api::object::sift_scope_key_dayrange_cube_stored;
 use core::ffi::c_char;
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_f2_wire::meas_mask::get_varint;
 #[cfg(feature = "host-pg")]
 use sift_f2_wire::meas_mask::put_varint_vec;
 
 #[cfg(feature = "host-pg")]
-use crate::f2_store::cube::core::{SiftScopeCubeAccC, SiftScopeNeedMaskC};
+use crate::f2::storage::cube::core::{SiftScopeCubeAccC, SiftScopeNeedMaskC};
 
-const SIFT_TSTRIDE_ROWS: u32 = 256;
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_GRANULE_STRIDES;
+use crate::f2::consts::{SIFT_GRANULE_STRIDES, SIFT_TSTRIDE_ROWS};
 const TSTRIDE_HAS_EMPTY: u8 = 1;
 
 /// C-ABI mirror of `SiftTimeStride` (16 bytes).
-#[allow(unused_imports)]
 pub use crate::abi::sift_types::CTimeStride as SiftTimeStrideC;
 
 /// C-ABI mirror of `StringInfoData`.
-#[allow(unused_imports)]
 pub use crate::table::col::gorder::StringInfoDataC;
 
 #[repr(C)]
@@ -177,7 +172,7 @@ pub unsafe fn sift_tstride_build(
     if nrows == 0 || out.is_null() {
         return 0;
     }
-    let ns = nrows.div_ceil(SIFT_TSTRIDE_ROWS);
+    let ns = nrows.div_ceil(SIFT_TSTRIDE_ROWS as u32);
     // SAFETY: `time` holds `nrows` entries when `nrows > 0`.
     let times = unsafe { slice::from_raw_parts(time, nrows as usize) };
     let nulls = if time_null.is_null() {
@@ -191,8 +186,8 @@ pub unsafe fn sift_tstride_build(
             time_min: i64::MAX,
             time_max: i64::MIN,
         };
-        let start = (s * SIFT_TSTRIDE_ROWS) as usize;
-        let end = (nrows as usize).min(((s + 1) * SIFT_TSTRIDE_ROWS) as usize);
+        let start = (s * SIFT_TSTRIDE_ROWS as u32) as usize;
+        let end = (nrows as usize).min(((s + 1) * SIFT_TSTRIDE_ROWS as u32) as usize);
         for i in start..end {
             if nulls.is_some_and(|n| n[i] != 0) {
                 continue;

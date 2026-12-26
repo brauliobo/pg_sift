@@ -5,27 +5,23 @@ use core::ptr;
 
 use sift_abi::agg::{SIFT_STR_NULL, SIFT_VEC_LEN, SIFT_VEC_WORDS};
 
-use crate::agg_exec_f2_ffi::{CSiftStrView, CSiftVec};
+use crate::agg_core::exec::par_group_key::{CSiftParGroupRow, CSiftStrRef};
+use crate::agg_core::exec::{CSiftStrView, CSiftVec};
+use crate::agg_core::plan::star_abi::CSiftStarDim;
 use crate::agg1_exec_ffi::group_rec::{CSiftAggAccIn, CSiftAggStrIn};
 use crate::agg1_exec_ffi::par_wordsink::CSiftParWordShape;
-use crate::agg2_planner_ffi::star_abi::CSiftStarDim;
 use crate::f2::scope::unnest::run::abi::sift_agg_group_fold_rec;
-use crate::flip5_agg_exec::par_group_key::{CSiftParGroupRow, CSiftStrRef};
 
 pub const SIGN_FLIP: u64 = 1u64 << 63;
 pub const NULL_WORD: u64 = u64::MAX;
 pub const SIFT_UNNEST_NONE: u32 = u32::MAX;
 pub const SIFT_UN_BATCH: u32 = 1024;
 pub const SIFT_UN_PAIRS_MAX: usize = 10240;
-pub use crate::f2::scope::common::SIFT_STAR_MAX_DIMS;
-pub use crate::f2::scope::common::SIFT_STAR_MAX_KEYS;
+pub use crate::f2::scope::common::{SIFT_STAR_MAX_DIMS, SIFT_STAR_MAX_KEYS};
 pub const SIFT_PAR_GROUP_MAX_KEYS: usize = 32;
 pub const SIFT_PAR_GROUP_MAX_SUM: usize = 64;
 pub const SIFT_PAR_WORD_AGGS: usize = 16;
-#[allow(unused_imports)]
-pub use crate::abi::consts::SIFT_ERR_ARENA_FULL;
-#[allow(unused_imports)]
-pub use crate::abi::consts::SIFT_ERR_SERIAL;
+pub use crate::abi::consts::{SIFT_ERR_ARENA_FULL, SIFT_ERR_SERIAL};
 pub use crate::f2::scope::common::SIFT_AGG_MAX_KEYS;
 
 pub const UPS_ATTR: u8 = 1;
@@ -39,7 +35,6 @@ pub struct CUnParSrc {
     pub kind: u8,
     pub slot: i32,
     pub pay: i32,
-    #[allow(dead_code)]
     pub typid: u32,
     pub is_str: bool,
 }

@@ -1,18 +1,23 @@
 //! Thin Rust FFI bindings and base helpers over `src/host_pg/f2_agg_pg_scope*.c`.
 
-pub(crate) use crate::f2e_f2agg_ffi::leaf_f2e::{
-    f2s_pg_btree_op, f2s_pg_css_meta, f2s_pg_datum_op, f2s_pg_derived_init, f2s_pg_entity_op,
-    f2s_pg_list_op, f2s_pg_live_key_members, f2s_pg_mcxt_switch, f2s_pg_merge_op,
-    f2s_pg_merge_sort_io, f2s_pg_phase_visit, f2s_pg_plan_op, f2s_pg_rel_op, f2s_pg_scope_view,
-    f2s_pg_state_op, f2s_pg_state_tail, f2s_pg_two_op, f2s_pg_tz_op,
+pub(crate) use crate::f2::scope::leaf::g3_scope_a::{
+    f2s_pg_datum_op, f2s_pg_merge_op, f2s_pg_merge_sort_io, f2s_pg_phase_visit, f2s_pg_scope_view,
+    f2s_pg_state_op, f2s_pg_state_tail, f2s_pg_tz_op,
+};
+pub(crate) use crate::f2::scope::leaf::g3_scope_ext_a::{
+    f2s_pg_css_meta, f2s_pg_derived_init, f2s_pg_list_op, f2s_pg_live_key_members,
+    f2s_pg_mcxt_switch, f2s_pg_plan_op, f2s_pg_rel_op,
+};
+pub(crate) use crate::f2::scope::leaf::g3_scope_ext_b::{
+    f2s_pg_btree_op, f2s_pg_entity_op, f2s_pg_two_op,
 };
 use core::ffi::{c_char, c_void};
 use core::ptr;
 
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{SiftErrBuf, SiftStatus};
 
-use crate::f2::scope::legacy_r3::Datum;
-use crate::f2_storage::cube::SiftScopeShapeC;
+use crate::f2::scope::common::Datum;
+use crate::f2::storage::cube::core::SiftScopeShapeC;
 
 use super::abi::{CScopeStateTail, ScopeView};
 
@@ -30,16 +35,10 @@ pub const PV_TWO_STAGE: u32 = 7;
 pub const PV_TWO_EMIT: u32 = 8;
 pub const PV_TWO_TARGET: u32 = 9;
 
-#[allow(unused_imports)]
-pub use crate::pg::externs::sift_f2agg_mcxt_create;
-#[allow(unused_imports)]
-pub use crate::pg::externs::sift_f2e_pg_collation_deterministic;
-#[allow(unused_imports)]
-pub use crate::pg::externs::sift_f2e_pg_varlena_bytes;
-#[allow(unused_imports)]
-pub use crate::pg::externs::sift_host_pg_mcxt_delete;
-#[allow(unused_imports)]
-pub use crate::pg::externs::sift_host_pg_mcxt_reset;
+pub use crate::pg::externs::{
+    sift_f2agg_mcxt_create, sift_f2e_pg_collation_deterministic, sift_f2e_pg_varlena_bytes,
+    sift_host_pg_mcxt_delete, sift_host_pg_mcxt_reset,
+};
 
 #[inline]
 pub unsafe fn state_tail<'a>(st: *mut c_void) -> &'a mut CScopeStateTail {

@@ -1,34 +1,18 @@
 //! Rust leaf wrappers & migrated orchestration for `f2_agg_pg_scope_ext.c`.
-#![allow(unused_imports, dead_code)]
 
-use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ffi::c_void;
 use core::mem::{size_of, zeroed};
 use core::ptr;
 
-use sift_abi::agg::{
-    SAGG_C_F64, SAGG_C_TEXT, SAGG_COUNT_STAR, SIFT_CELL_INT, SIFT_VEC_LEN, SIFT_VEC_WORDS,
-    SVEC_DATUM, SVEC_STRVIEW,
-};
-use sift_abi::col::SIFT_COLS_INT;
-use sift_abi::pg::{
-    BOOLOID, BYTEAOID, FLOAT8OID, INT2OID, INT4OID, INT8OID, INVALID_BUFFER, JSONBOID, TEXTOID,
-};
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_agg::scope::exec_ext::ScopeSpanC;
 
-use crate::f2e_f2agg_ffi::leaf_bridge::{
-    A_ARRAY_OP, A_DATUM_OP, A_EXPR_PRED, A_FUNC_TZ_OP, A_LIST_OP, A_MCXT_CREATE, A_MEM_TRACKER,
-    A_NODE_UNPACK, A_REL_META, A_REL_OPEN_CLOSE, A_STORE_META, A_STR_NODE, A_TYPE_OP,
-    F2AggLeafArgs, call_a, call_b, call_c, pg_list_len, pg_list_nth, pg_list_nth_int,
-    pg_mcxt_alloc, pg_mcxt_current, pg_mcxt_switch, pg_pfree,
+use crate::f2::scope::common::Datum;
+use crate::f2::storage::leaf_bridge::{
+    A_DATUM_OP, A_EXPR_PRED, A_LIST_OP, A_NODE_UNPACK, A_REL_META, A_REL_OPEN_CLOSE, A_STORE_META,
+    A_TYPE_OP, F2AggLeafArgs, call_a, call_b, call_c, pg_list_len, pg_list_nth, pg_mcxt_alloc,
+    pg_pfree,
 };
-use crate::r3_f2as_ffi::sift_host_pg_mcxt_delete;
-use crate::r3_f2su_ffi::Datum;
-use crate::r3_f2su_ffi::scope_run::abi::{CSiftScopeDerivedDim, CSiftScopeDerivedInput};
-
-#[allow(unused_imports)]
-use crate::abi::consts::SIFT_BUDGET_WORK_MEM;
-use crate::f2::agg::consts::SIFT_MEM_GEN_BLOCK;
 
 pub(crate) unsafe fn f2s_pg_entity_op(
     sc: *mut c_void,
@@ -106,7 +90,7 @@ pub(crate) unsafe fn f2s_pg_btree_op(
     if op == 4 {
         if !bc.is_null() {
             let r = unsafe { &*bc };
-            let _a = unsafe { crate::f2e_f2agg_ffi::leaf_bridge::qc(201, 5, 18, &[r.scan]) };
+            let _a = unsafe { crate::f2::storage::leaf_bridge::qc(201, 5, 18, &[r.scan]) };
             let mut ds = F2AggLeafArgs::ws(9, 16).ps([r.slot]);
             unsafe { call_c(200, &mut ds, ptr::null_mut()) };
             if !r.null_slot.is_null() {
@@ -433,7 +417,7 @@ pub(crate) unsafe fn f2s_pg_two_op(
             }
             let mut sm = F2AggLeafArgs::default().ps([a0]).bs_arr([true]);
             let _ = unsafe { call_a(A_STORE_META, &mut sm, err) };
-            let r = crate::r3_f2su_ffi::unnest_run::abi::CUnLeaves {
+            let r = crate::f2::scope::unnest::run::abi::CUnLeaves {
                 schema: sm.p[1].cast(),
                 first: sm.p[2].cast(),
                 key_leaf: sm.p[4].cast(),
@@ -441,7 +425,7 @@ pub(crate) unsafe fn f2s_pg_two_op(
             let mut qstate = 0u32;
             let mut npo = 0i32;
             let st = unsafe {
-                crate::r3_f2su_ffi::unnest_where::sift_rs_unnest_parse_quals(
+                crate::f2::scope::unnest::where_eval::sift_rs_unnest_parse_quals(
                     a0,
                     (&raw const r).cast(),
                     where_l,
@@ -459,12 +443,12 @@ pub(crate) unsafe fn f2s_pg_two_op(
             set_i(i64::from(npo));
             let mut ok = qstate == 0; // SIFT_UNNEST_QUALS_EXACT
             let vq = if ok && !ispec.vqual.is_null() {
-                let mut offer: crate::f2e_f2agg_ffi::preagg_elem_month::CSiftF2GranOffer =
+                let mut offer: crate::f2::agg::preagg::elem_month::CSiftF2GranOffer =
                     unsafe { zeroed() };
                 offer.rel = a0;
                 offer.schema = sm.p[1].cast();
                 unsafe {
-                    crate::f2e_f2agg_ffi::preagg_core_ffi::pred_vqual::vqual_compile_inner(
+                    crate::f2::agg::preagg::core::pred_vqual::vqual_compile_inner(
                         d0.cast(),
                         &raw const offer,
                         err,

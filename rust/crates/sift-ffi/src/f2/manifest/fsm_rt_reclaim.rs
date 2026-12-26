@@ -57,10 +57,11 @@ use crate::f2::manifest::slab_reclaim_api::{
 use crate::guard::host_try;
 
 const RECLAIM_BATCH_EXTENTS: usize = 512;
-const SIFT_FSM_STRUCT_RECLAIM_MAX_PAGES: u32 = 64;
+
+use crate::f2::consts::SIFT_FSM_STRUCT_RECLAIM_MAX_PAGES;
 
 #[inline]
-unsafe fn page_lsn(page: *const u8) -> u64 {
+pub(crate) unsafe fn page_lsn(page: *const u8) -> u64 {
     let lo = unsafe { ptr::read_unaligned(page.cast::<u32>()) };
     let hi = unsafe { ptr::read_unaligned(page.add(4).cast::<u32>()) };
     (u64::from(lo) << 32) | u64::from(hi)
@@ -537,7 +538,7 @@ pub(crate) fn reclaim_maintenance_inner(rel: *mut c_void) -> Result<(), SiftErro
     };
     unsafe { ctx_lock_inner(&mut c)? };
     let res = (|| {
-        let _ = reclaim_struct_batch_inner(&mut c, SIFT_FSM_STRUCT_RECLAIM_MAX_PAGES)?;
+        let _ = reclaim_struct_batch_inner(&mut c, SIFT_FSM_STRUCT_RECLAIM_MAX_PAGES as u32)?;
         reclaim_batch_inner(&mut c)?;
         if !c.keep_empty {
             unsafe {

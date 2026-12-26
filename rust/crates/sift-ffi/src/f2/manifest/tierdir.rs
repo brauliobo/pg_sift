@@ -6,8 +6,7 @@
 
 use core::cmp::Ordering;
 use core::ffi::{c_int, c_void};
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_abi::HostRel;
 use sift_f2_manifest::tierdir::{

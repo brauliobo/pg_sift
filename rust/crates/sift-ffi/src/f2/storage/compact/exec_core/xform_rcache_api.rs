@@ -1,7 +1,7 @@
 //! Direct C-ABI entrypoints and non-throwing Rust helpers for the TransformRoot
 //! cache (`transform_root_cache.c`).
 
-pub(crate) use crate::r3_core_ffi::crt::cache_prog::sift_cache_room;
+pub(crate) use crate::sys::crt::host::cache_prog::sift_cache_room;
 use core::cell::Cell;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::{size_of, zeroed};
@@ -13,27 +13,25 @@ use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::f2d_storage_ffi::abi::{
+use crate::f2::storage::abi::base::{
     CExtent, CRelFileLocator, pg_free, sift_f2d_current_mcxt, sift_f2d_mcxt_create,
     sift_f2d_mcxt_delete, sift_f2d_mcxt_switch, sift_f2d_part_read_sec_try, sift_f2d_rel_locator,
 };
-use crate::f2d_storage_ffi::xform_root_cache_ffi::{
+use crate::f2::storage::common::{corrupt_err, err_from_buf, pg_rs_call, pg_rs_call_out};
+use crate::f2::storage::compact::xform::sift_rs_xform_parse_root;
+use crate::f2::storage::compact::xform_root_cache::{
     CSiftManifestScopeRef, CSiftTransformRoot, CSiftTransformRootView, sift_rs_rcache_bytes,
     sift_rs_rcache_est_bytes, sift_rs_rcache_evict_one, sift_rs_rcache_install,
     sift_rs_rcache_lookup_fast, sift_rs_rcache_lookup_ref, sift_rs_rcache_oldest,
     sift_rs_rcache_pin_release, sift_rs_rcache_repoint, sift_transform_root_cache_invalidate,
 };
-use crate::f2d_storage_ffi::{corrupt_err, err_from_buf};
-use crate::r3_core_ffi::cachebudget_evict::{sift_cache_limit_bytes, sift_cache_tick};
-use crate::r3_f2_gp_ffi::f2_part_ffi::format_exports::sift_r3_part_open;
-use crate::r3_f2_gp_ffi::f2_part_ffi::read::sift_r3_part_blocks;
-use crate::r3_f2_pc_ffi::compact_xform_ffi::sift_rs_xform_parse_root;
-use crate::r3_f2_pc_ffi::{pg_rs_call, pg_rs_call_out};
+use crate::f2::storage::part::base::format_exports::sift_r3_part_open;
+use crate::f2::storage::part::base::read::sift_r3_part_blocks;
+use crate::sys::crt::cachebudget_evict::{sift_cache_limit_bytes, sift_cache_tick};
 
 use super::pg_try::{pg_try, pg_try_void};
 use super::xform_lineage_api::sift_xform_pg_visit;
 
-#[allow(unused_imports)]
 use crate::f2::consts::SEC_TRANSFORM_EVENT;
 
 #[cfg(feature = "testing")]
@@ -49,7 +47,7 @@ thread_local! {
     static RCACHE_REGISTERED: Cell<bool> = const { Cell::new(false) };
 }
 
-use crate::f2d_storage_ffi::compact_core_ffi::f2cv_op::{
+use crate::f2::storage::compact::exec_core::f2cv_op::{
     sift_xform_pg_cache_counted, sift_xform_pg_cache_register,
 };
 
@@ -652,7 +650,6 @@ pub(crate) unsafe fn read_root_try(
 
 /// # Safety
 /// `cache_pin` must be null or a `TransformRootPin *` created by `sift_xform_pg_attach_pin`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_transform_root_pin_release(cache_pin: *mut c_void) {
     // SAFETY: atomically zeroes `pin_id` and releases pin in Rust `RootCache`.
     unsafe {
@@ -664,60 +661,6 @@ pub unsafe extern "C" fn sift_transform_root_pin_release(cache_pin: *mut c_void)
         pg_rs_call(ptr::null_mut(), |eb| {
             sift_rs_rcache_pin_release(id, tick, eb)
         });
-    }
-}
-
-/// # Safety
-/// Caller upholds PostgreSQL C-ABI invariants for `sift_transform_root_cache_lookup`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_transform_root_cache_lookup(
-    rel: *mut c_void,
-    meta: *const c_void,
-    ref_out: *mut CSiftManifestScopeRef,
-    out: *mut CSiftTransformRootView,
-    ext_out: *mut *mut CExtent,
-    next_out: *mut c_int,
-    found_ref_out: *mut bool,
-) -> bool {
-    let (mut nscopes, mut dir_blk, mut dir_gen) = (0u32, 0u32, 0u64);
-    // SAFETY: extracts dir fields from `meta` and delegates to `rcache_lookup_try`.
-    unsafe {
-        sift_xform_pg_meta_dir_fields(meta, &mut nscopes, &mut dir_blk, &mut dir_gen);
-        pg_rs_call_out(rel, false, |ok, eb| {
-            guard_bool(ok, eb, || {
-                rcache_lookup_try(
-                    rel,
-                    meta.cast(),
-                    nscopes,
-                    dir_blk,
-                    dir_gen,
-                    ref_out,
-                    out,
-                    ext_out,
-                    next_out,
-                    found_ref_out,
-                )
-            })
-        })
-    }
-}
-
-/// # Safety
-/// Caller upholds PostgreSQL C-ABI invariants for `sift_transform_root_cache_lookup_part`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_transform_root_cache_lookup_part(
-    rel: *mut c_void,
-    header_blk: u32,
-    meta_gen: u64,
-    out: *mut CSiftTransformRootView,
-) -> bool {
-    // SAFETY: zero live `Drop` locals across `pg_rs_call_out`.
-    unsafe {
-        pg_rs_call_out(rel, false, |ok, eb| {
-            guard_bool(ok, eb, || {
-                rcache_lookup_part_try(rel, header_blk, meta_gen, out)
-            })
-        })
     }
 }
 
@@ -758,7 +701,6 @@ pub unsafe extern "C" fn sift_transform_root_cache_install(
 
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_transform_root_cache_repoint`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_transform_root_cache_repoint(
     rel: *mut c_void,
     old_ref: *const CSiftManifestScopeRef,
@@ -769,24 +711,6 @@ pub unsafe extern "C" fn sift_transform_root_cache_repoint(
         let mut loc = CRelFileLocator::default();
         sift_f2d_rel_locator(rel, &mut loc);
         pg_rs_call(rel, |eb| sift_rs_rcache_repoint(&loc, old_ref, new_ref, eb));
-    }
-}
-
-/// # Safety
-/// Caller upholds PostgreSQL C-ABI invariants for `sift_transform_parse_root_bytes`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_transform_parse_root_bytes(
-    rel: *mut c_void,
-    _part_gen: u64,
-    raw: *mut c_void,
-    len: u64,
-    out: *mut CSiftTransformRootView,
-) -> bool {
-    // SAFETY: zero live `Drop` locals across `pg_rs_call_out`.
-    unsafe {
-        pg_rs_call_out(rel, false, |ok, eb| {
-            guard_bool(ok, eb, || parse_root_bytes_try(raw, len, out))
-        })
     }
 }
 

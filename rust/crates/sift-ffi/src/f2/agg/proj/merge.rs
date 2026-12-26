@@ -5,23 +5,21 @@
 //! - Bounded Top-K heap for unsorted fallback rows (`SiftProjTopK`), using
 //!   PG_TRY-guarded `SiftMemTracker` hooks for work_mem budget enforcement.
 
-pub(crate) use crate::f2e_f2agg_ffi::leaf_f2e::{
+pub(crate) use crate::f2::agg::leaf::ops::{
     sift_f2e_pg_topk_mem_alloc, sift_f2e_pg_topk_mem_end, sift_f2e_pg_topk_mem_new,
     sift_f2e_pg_topk_mem_pressure, sift_f2e_pg_topk_mem_would_exceed,
 };
 use core::cmp::Ordering;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
-use crate::agg_exec_f2_ffi::f2_proj::{
+use crate::agg_core::exec::f2_proj::{
     CSiftCell, CSiftProjColumns, CSiftProjSpec, SIFT_CELL_F8, SIFT_CELL_STR, SIFT_PROJ_MAX_COLS,
 };
-use crate::f2e_f2agg_ffi::{PG_MAX_ALLOC_SIZE, host_alloc_in, host_free_ptr, pg_f8_cmp};
+use crate::f2::agg::common::{PG_MAX_ALLOC_SIZE, host_alloc_in, host_free_ptr, pg_f8_cmp};
 use sift_abi::SiftErrBuf;
 
-#[allow(unused_imports)]
 use crate::abi::consts::SIFT_MEM_EXACT_BLOCK;
 const SIFT_MEM_HARD: u32 = 2;
 
@@ -85,12 +83,11 @@ pub struct SiftProjTopK {
 }
 
 #[cfg(feature = "testing")]
-#[allow(unused_imports)]
 use crate::pg::externs::sift_f2e_pg_totals_phase_visit;
 
 #[cfg(feature = "testing")]
 #[inline]
-fn proj_phase_visit(which: c_int) {
+pub(crate) fn proj_phase_visit(which: c_int) {
     // SAFETY: pure counter increment under `SIFT_TESTING`, never throws.
     unsafe { sift_f2e_pg_totals_phase_visit(which) };
 }

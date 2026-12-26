@@ -605,7 +605,7 @@ pub unsafe extern "C" fn sift_rs_f2a_scope_ring_excl_mask_ord(
     let slen = unsafe { sift_f2a_section_len(excl_sec) };
     if (flags & SIFT_SMETA_DUAL_EXCL) == 0
         || slen == 0
-        || ring >= SIFT_SCOPE_TOPK_RINGS_CAP
+        || ring >= SIFT_SCOPE_TOPK_RINGS_CAP as u32
         || ord == u32::MAX
     {
         return SiftStatus::Ok;
@@ -643,7 +643,8 @@ pub unsafe extern "C" fn sift_rs_f2a_scope_ring_excl_mask(
     unsafe { sift_f2a_meta_excl_info(m, &mut excl_sec, &mut flags) };
     // SAFETY: `excl_sec` is valid.
     let slen = unsafe { sift_f2a_section_len(excl_sec) };
-    if (flags & SIFT_SMETA_DUAL_EXCL) == 0 || slen == 0 || ring >= SIFT_SCOPE_TOPK_RINGS_CAP {
+    if (flags & SIFT_SMETA_DUAL_EXCL) == 0 || slen == 0 || ring >= SIFT_SCOPE_TOPK_RINGS_CAP as u32
+    {
         return SiftStatus::Ok;
     }
     let mut ord = u32::MAX;

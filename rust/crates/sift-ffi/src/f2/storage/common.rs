@@ -1,9 +1,15 @@
 //! Shared host-allocator, PostgreSQL frame/error, and byte helpers for `f2_store`.
 
 #[cfg(feature = "host-pg")]
+use core::cmp::Ordering;
+#[cfg(feature = "host-pg")]
 use core::ffi::c_char;
+#[cfg(feature = "host-pg")]
+use core::ffi::c_int;
 use core::ffi::c_void;
 use core::ptr;
+#[cfg(feature = "host-pg")]
+use core::slice;
 
 #[cfg(feature = "host-pg")]
 use sift_abi::SiftStatus;
@@ -12,12 +18,12 @@ use sift_host::SiftError;
 
 use crate::c_host::{sift_host_alloc, sift_host_free, sift_host_realloc};
 #[cfg(feature = "host-pg")]
-use crate::f2_store::abi::{
+use crate::f2::preagg::pdl_pg::derived_ops::sift_host_derived_seg_corrupt;
+#[cfg(feature = "host-pg")]
+use crate::f2::storage::abi::{
     CSiftFfiFrame, SiftPartBuf, sift_ffi_frame_pop, sift_ffi_frame_push, sift_host_pg_mcxt_delete,
     sift_host_pg_mcxt_reset, sift_pg_raise_status,
 };
-#[cfg(feature = "host-pg")]
-use crate::f2c_preagg_derived_ffi::pdl_pg::derived_ops::sift_host_derived_seg_corrupt;
 
 /// Allocates `bytes` (zeroed when `zero` is true) in `cx` (or `CurrentMemoryContext`
 /// when `cx` is null) via `sift_host_alloc`, never unwinding or longjmping through Rust.
@@ -318,7 +324,7 @@ pub(crate) unsafe fn pg_rs_seg_call<F: FnOnce(*mut SiftErrBuf) -> SiftStatus>(
         if st == SiftStatus::ErrCorruptIndex && !rel.is_null() && !part.is_null() {
             // SAFETY: `part` is a valid `SiftPart`; `sift_host_derived_seg_corrupt` diverges.
             unsafe {
-                let pgen = (*part.cast::<crate::f2c_preagg_derived_ffi::preagg_api::abi::CPart>())
+                let pgen = (*part.cast::<crate::f2::preagg::api::abi::CPart>())
                     .hdr
                     .part_gen;
                 sift_host_derived_seg_corrupt(rel, pgen, eb.msg.as_ptr().cast());
@@ -414,7 +420,7 @@ pub(crate) fn check_interrupts() -> Result<(), SiftError> {
 #[inline]
 pub(crate) unsafe fn sift_f2c_current_mem_ctx() -> *mut HostMemCtx {
     // SAFETY: delegates to `preagg_core::sift_f2c_current_mem_ctx`.
-    unsafe { crate::f2c_preagg_derived_ffi::pdl_pg::preagg_core::sift_f2c_current_mem_ctx().cast() }
+    unsafe { crate::f2::preagg::pdl_pg::preagg_core::sift_f2c_current_mem_ctx().cast() }
 }
 
 /// Direct Rust call to `sift_part_open_desc` avoiding self-FFI.
@@ -422,12 +428,12 @@ pub(crate) unsafe fn sift_f2c_current_mem_ctx() -> *mut HostMemCtx {
 #[inline]
 pub(crate) unsafe fn part_open_desc<P>(
     rel: *mut c_void,
-    desc: *const crate::f2_store::abi::SiftPartDesc,
+    desc: *const crate::f2::storage::abi::SiftPartDesc,
     part_id: u32,
 ) -> *mut P {
     // SAFETY: `SiftPartDesc` and `CPartDesc` share the exact 312-byte C layout.
     unsafe {
-        crate::r3_f2_gp_ffi::f2_part_ffi::api::sift_part_open_desc(rel, desc.cast(), part_id).cast()
+        crate::f2::storage::part::base::api::sift_part_open_desc(rel, desc.cast(), part_id).cast()
     }
 }
 
@@ -442,8 +448,7 @@ pub(crate) unsafe fn part_read_section<T>(
 ) -> *mut T {
     // SAFETY: forwards to `r3_f2_gp_ffi::f2_part_ffi::api::sift_part_read_section`.
     unsafe {
-        crate::r3_f2_gp_ffi::f2_part_ffi::api::sift_part_read_section(rel, part, tag, len_out)
-            .cast()
+        crate::f2::storage::part::base::api::sift_part_read_section(rel, part, tag, len_out).cast()
     }
 }
 
@@ -453,10 +458,10 @@ pub(crate) unsafe fn part_read_section<T>(
 pub(crate) unsafe fn part_section_length(
     rel: *mut c_void,
     part: *const c_void,
-    sec: *const crate::r3_f2_gp_ffi::f2_part_ffi::CSecDirEntry,
+    sec: *const crate::f2::storage::part::base::CSecDirEntry,
 ) -> u64 {
     // SAFETY: forwards to `r3_f2_gp_ffi::f2_part_ffi::api::sift_part_section_length`.
-    unsafe { crate::r3_f2_gp_ffi::f2_part_ffi::api::sift_part_section_length(rel, part, sec) }
+    unsafe { crate::f2::storage::part::base::api::sift_part_section_length(rel, part, sec) }
 }
 
 /// Direct Rust call to `sift_part_view_section` avoiding self-FFI.
@@ -465,10 +470,10 @@ pub(crate) unsafe fn part_section_length(
 pub(crate) unsafe fn part_view_section(
     rel: *mut c_void,
     part: *const c_void,
-    sec: *const crate::r3_f2_gp_ffi::f2_part_ffi::CSecDirEntry,
+    sec: *const crate::f2::storage::part::base::CSecDirEntry,
 ) -> *const c_void {
     // SAFETY: forwards to `r3_f2_gp_ffi::f2_part_ffi::api::sift_part_view_section`.
-    unsafe { crate::r3_f2_gp_ffi::f2_part_ffi::api::sift_part_view_section(rel, part, sec) }
+    unsafe { crate::f2::storage::part::base::api::sift_part_view_section(rel, part, sec) }
 }
 
 /// Direct Rust call to `sift_part_read_section_bytes` avoiding self-FFI.
@@ -477,14 +482,14 @@ pub(crate) unsafe fn part_view_section(
 pub(crate) unsafe fn part_read_section_bytes(
     rel: *mut c_void,
     part: *const c_void,
-    sec: *const crate::r3_f2_gp_ffi::f2_part_ffi::CSecDirEntry,
+    sec: *const crate::f2::storage::part::base::CSecDirEntry,
     off: u64,
     len: u64,
     dst: *mut c_void,
 ) {
     // SAFETY: forwards to `r3_f2_gp_ffi::f2_part_ffi::api::sift_part_read_section_bytes`.
     unsafe {
-        crate::r3_f2_gp_ffi::f2_part_ffi::api::sift_part_read_section_bytes(
+        crate::f2::storage::part::base::api::sift_part_read_section_bytes(
             rel, part, sec, off, len, dst,
         );
     }
@@ -496,9 +501,9 @@ pub(crate) unsafe fn part_read_section_bytes(
 pub(crate) unsafe fn part_write(
     rel: *mut c_void,
     input: *const c_void,
-) -> crate::f2_store::abi::SiftPartDesc {
+) -> crate::f2::storage::abi::SiftPartDesc {
     // SAFETY: `CPartDesc` and `SiftPartDesc` share the exact 312-byte C layout.
-    let d = unsafe { crate::r3_f2_gp_ffi::f2_part_ffi::api::sift_part_write(rel, input.cast()) };
+    let d = unsafe { crate::f2::storage::part::base::api::sift_part_write(rel, input.cast()) };
     // SAFETY: layout-identical `#[repr(C)]` mirrors of `SiftPartDesc`.
     unsafe { ptr::read((&raw const d).cast()) }
 }
@@ -513,7 +518,7 @@ pub(crate) unsafe fn compact_lineage_read_for_ledger(
     lin_out: *mut c_void,
 ) -> bool {
     unsafe {
-        crate::f2d_storage_ffi::compact_core_ffi::xform_lineage_api::sift_compact_lineage_read_for_ledger(
+        crate::f2::storage::compact::exec_core::xform_lineage_api::sift_compact_lineage_read_for_ledger(
             rel,
             part.cast(),
             previous,
@@ -527,17 +532,16 @@ pub(crate) unsafe fn compact_lineage_read_for_ledger(
 #[inline]
 pub(crate) unsafe fn dv_read(
     rel: *mut c_void,
-    desc: *const crate::f2_store::abi::SiftPartDesc,
+    desc: *const crate::f2::storage::abi::SiftPartDesc,
     pid: u32,
     grows: *const u16,
 ) -> *mut c_void {
     unsafe {
-        crate::r3_f2_gp_ffi::delvec_ffi::api::sift_dv_read(rel, desc.cast(), pid, grows).cast()
+        crate::f2::storage::l0::delvec::api::sift_dv_read(rel, desc.cast(), pid, grows).cast()
     }
 }
 
 #[cfg(feature = "host-pg")]
-#[allow(unused_imports)]
 pub use crate::abi::consts::MAX_ALLOC_SIZE;
 
 #[cfg(all(feature = "host-pg", feature = "testing"))]
@@ -798,5 +802,36 @@ pub(crate) unsafe fn write_opt<T>(out: *mut T, val: T) {
     // SAFETY: caller upholds non-null validity and alignment for `out`.
     if let Some(p) = unsafe { out.as_mut() } {
         *p = val;
+    }
+}
+
+/// Bytewise string comparison (`sift_f2_str_cmp`).
+///
+/// # Safety
+/// `a` must be readable for `alen` bytes when `alen > 0`; `b` for `blen` bytes when `blen > 0`.
+#[cfg(feature = "host-pg")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_f2_str_cmp(
+    a: *const c_char,
+    alen: u32,
+    b: *const c_char,
+    blen: u32,
+) -> c_int {
+    let sa = if alen == 0 {
+        &[][..]
+    } else {
+        // SAFETY: caller guarantees `a` is valid for `alen` bytes.
+        unsafe { slice::from_raw_parts(a.cast::<u8>(), alen as usize) }
+    };
+    let sb = if blen == 0 {
+        &[][..]
+    } else {
+        // SAFETY: caller guarantees `b` is valid for `blen` bytes.
+        unsafe { slice::from_raw_parts(b.cast::<u8>(), blen as usize) }
+    };
+    match sa.cmp(sb) {
+        Ordering::Less => -1,
+        Ordering::Equal => 0,
+        Ordering::Greater => 1,
     }
 }

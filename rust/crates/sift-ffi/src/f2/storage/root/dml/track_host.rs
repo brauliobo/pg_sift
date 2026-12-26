@@ -37,14 +37,12 @@ pub(crate) fn sift_f2s3_write_cells_take_rs(reset: bool, det_out: *mut u64, lvs_
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
-use crate::f2d_storage_ffi::abi::pg_free;
-use crate::f2d_storage_ffi::f2_journal_ffi::lookup::journal_ended_inner;
-use crate::f2d_storage_ffi::f2_root_dml_ffi::track::sift_f2s3_trk_unchanged_take_rs;
-use crate::f2d_storage_ffi::f2_root_host::F2rCall;
-use crate::f2d_storage_ffi::f2_root_rel_ffi::meta_api::set_heard_inner;
-use crate::f2d_storage_ffi::f2_root_rel_ffi::meta_ops::{
-    meta_copies_trigger_inner, read_meta_inner,
-};
+use crate::f2::storage::abi::base::pg_free;
+use crate::f2::storage::root::dml::track::sift_f2s3_trk_unchanged_take_rs;
+use crate::f2::storage::root::host::F2rCall;
+use crate::f2::storage::root::journal::lookup::journal_ended_inner;
+use crate::f2::storage::root::rel::meta_api::set_heard_inner;
+use crate::f2::storage::root::rel::meta_ops::{meta_copies_trigger_inner, read_meta_inner};
 use crate::guard::{host_try, run_ffi};
 
 use sift_abi::format::SIFT_KEY_ORDER_MAX;
@@ -148,7 +146,7 @@ unsafe fn setup_target(
     let spec = c.p[5];
     let mut st = ptr::null_mut();
     host_try(|eb| unsafe {
-        crate::r3_f2_gp_ffi::l0_ffi::stage::stage_exports::sift_r3_stage_get(idx, spec, &mut st, eb)
+        crate::f2::storage::l0::ops::stage::stage_exports::sift_r3_stage_get(idx, spec, &mut st, eb)
     })?;
     t.stage = st;
     t.cells = c.p[6];
@@ -206,8 +204,8 @@ unsafe fn stage_for_target(
     tid_ptr: *const c_void,
     is_update: bool,
 ) -> Result<(), sift_host::SiftError> {
-    use crate::r3_f2_gp_ffi::l0_ffi::stage_part::sift_r3_stage_take_update;
-    use crate::r3_f2_gp_ffi::l0_ffi::{CStageBy, sift_r3_stage_add, sift_r3_stage_delete};
+    use crate::f2::storage::l0::ops::stage_part::sift_r3_stage_take_update;
+    use crate::f2::storage::l0::ops::{CStageBy, sift_r3_stage_add, sift_r3_stage_delete};
     let mut errctx = [0u64; 25];
     let mut oc = F2rCall::new();
     oc.i[0] = 14;
@@ -263,11 +261,11 @@ unsafe fn stage_for_target(
         } else {
             unsafe { sift_f2s3_trk_unchanged_take_rs(idx, next_ip) }
         };
-        let mut range = crate::f2d_storage_ffi::prune_ffi::CF2KeyRange::default();
+        let mut range = crate::f2::storage::part::prune::CF2KeyRange::default();
         let mut has_range = false;
         if held {
             host_try(|eb| unsafe {
-                crate::f2d_storage_ffi::prune_ffi::sift_rs_f2_row_key_range(
+                crate::f2::storage::part::prune::sift_rs_f2_row_key_range(
                     spec,
                     t.cells,
                     &mut range,
@@ -312,7 +310,7 @@ unsafe fn stage_for_target(
                 )?
             };
             if !ok {
-                return Err(crate::f2d_storage_ffi::f2_root_host::pg_sqlstate_err(
+                return Err(crate::f2::storage::root::host::pg_sqlstate_err(
                     *b"XX000",
                     "a queued replacement satisfies its index predicate".to_owned(),
                     "",
@@ -643,9 +641,7 @@ pub unsafe extern "C" fn sift_f2r_sql_rs(
                     let mut d = 0u64;
                     let mut l = 0u64;
                     sift_f2s3_write_cells_take_rs(c.b[0], &mut d, &mut l);
-                    use crate::f2d_storage_ffi::f2_root_maint_ffi::maint_sql::{
-                        F2eField, emit_fields,
-                    };
+                    use crate::f2::storage::root::maint::maint_sql::{F2eField, emit_fields};
                     let fs = [F2eField::i64(d as i64), F2eField::i64(l as i64)];
                     *out = emit_fields(fcinfo, ptr::null_mut(), &fs)?;
                 }
@@ -730,9 +726,7 @@ pub unsafe extern "C" fn sift_f2r_sql_rs(
                     ch.r_void(105);
                     let m = m?;
                     let h = heard == Some(0);
-                    use crate::f2d_storage_ffi::f2_root_maint_ffi::maint_sql::{
-                        F2eField, emit_fields,
-                    };
+                    use crate::f2::storage::root::maint::maint_sql::{F2eField, emit_fields};
                     let fs = [F2eField::xid(m.track_xid), F2eField::bool(h)];
                     *out = emit_fields(fcinfo, ptr::null_mut(), &fs)?;
                 }

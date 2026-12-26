@@ -3,8 +3,7 @@
 //! `#![forbid(unsafe_code)]` `sift_f2_scope_store::route_reader`.
 
 use core::ffi::c_void;
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 use std::cell::RefCell;
 use std::collections::HashSet;
 

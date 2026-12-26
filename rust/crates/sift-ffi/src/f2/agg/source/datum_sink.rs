@@ -16,31 +16,27 @@ use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_vec::{VEC_LEN, VEC_WORDS};
 
 use crate::agg_core::exec::{CSiftVec, SVEC_DATUM, SVEC_NUM64, SVEC_UUID};
-use crate::f2_part_l0_ffi::zone_verdict::SiftColDef;
-use crate::f2_source::agg_table_arms::sift_agg_fold_cols;
-use crate::f2_source::pg_leaf::{
+use crate::f2::agg::common::{err_failed, err_status, host_alloc_in};
+use crate::f2::agg::leaf::pg_leaf::{
     CF2Batch, rd_off, sift_f2as_pg_agg_arms_batch_ctrl, sift_f2as_pg_agg_fold_slice,
     sift_f2as_pg_agg_vet_slice, sift_f2as_pg_datum_one, sift_f2as_pg_hybrid_scan,
     sift_f2as_pg_hybrid_survey, sift_r3_pg_mcxt_switch, wr_off,
 };
-use crate::f2_source::{err_failed, err_status};
-use crate::f2e_f2agg_ffi::colstat::{AggColStat, sift_agg_colstat_note};
-use crate::f2e_f2agg_ffi::host_alloc_in;
-use crate::f2e_f2agg_ffi::pred::CColView;
+use crate::f2::agg::source::pred::CColView;
+use crate::f2::agg::source::table_arms::sift_agg_fold_cols;
+use crate::f2::agg::stats::colstat::{AggColStat, sift_agg_colstat_note};
+use crate::f2::storage::l0::zone_verdict::SiftColDef;
 use crate::r3_aex_ffi::group_dist::group_dist_dict_only;
 
-use crate::f2::agg::consts::AGG_DCAP_COUNT;
-use crate::f2::agg::consts::AGG_DCAP_DIST;
-use crate::f2::agg::consts::AGG_DCAP_FILTER;
-use crate::f2::agg::consts::AGG_DCAP_GROUP;
-use crate::f2::agg::consts::SIFT_COL_ARRLEN_LANES;
-use crate::f2_source::consts::{
-    AGG_COL_SIZE, AGG_DCAP_BLOCK, OFF_AC_CLS, OFF_AC_DICT_CAPS, OFF_AC_JSON, OFF_AC_LEAF,
-    OFF_AC_VEC, OFF_AS_COLS, OFF_AS_EMIT, OFF_AS_GATE, OFF_AS_GRANS, OFF_AS_GROUP, OFF_AS_NCOLS,
-    OFF_AS_PIPE, OFF_AS_ROUTER, OFF_AS_ROWS, OFF_AS_SCOPE_MEMBER, OFF_AS_SPEC, OFF_AS_STATS,
-    OFF_SPEC_CPU_ROWS, OFF_SPEC_TID_RANGE, OFF_STATS_BATCHES,
+use crate::f2::agg::consts::{
+    AGG_COL_SIZE, AGG_DCAP_BLOCK, AGG_DCAP_COUNT, AGG_DCAP_DIST, AGG_DCAP_FILTER, AGG_DCAP_GROUP,
+    OFF_AC_CLS, OFF_AC_DICT_CAPS, OFF_AC_JSON, OFF_AC_LEAF, OFF_AC_VEC, OFF_AS_COLS, OFF_AS_EMIT,
+    OFF_AS_GATE, OFF_AS_GRANS, OFF_AS_GROUP, OFF_AS_NCOLS, OFF_AS_PIPE, OFF_AS_ROUTER, OFF_AS_ROWS,
+    OFF_AS_SCOPE_MEMBER, OFF_AS_SPEC, OFF_AS_STATS, OFF_SPEC_CPU_ROWS, OFF_SPEC_TID_RANGE,
+    OFF_STATS_BATCHES, SIFT_COL_ARRLEN_LANES,
 };
-const SC_DICT_COLS: c_int = 32 + 16;
+
+use crate::f2::consts::SC_DICT_COLS;
 
 // Verified byte offsets in `AggScan` (6208B), `AggCol` (760B), `SiftAggSpec`, `SiftF2GranCounts` (200B), `SiftAggScanStats` (632B).
 const OFF_AS_NBINS: usize = 288;
@@ -161,7 +157,7 @@ unsafe extern "C" fn hybrid_table_has_preds(q: *const c_void) -> bool {
     unsafe { rd_off::<c_int>(q, OFF_SQ_NPREDS) > 0 }
 }
 
-use crate::f2::agg::compat::f2_source::trampolines::{
+use crate::f2::agg::leaf::trampolines::{
     sift_agg_fold_batch_scored, sift_agg_fold_begin, sift_agg_fold_end,
 };
 
@@ -455,7 +451,7 @@ pub(crate) unsafe extern "C" fn sift_f2_agg_can_part_dict(s: *const c_void) -> b
             || rd_off::<c_int>(s, OFF_AS_NBINS) != 0
             || rd_off::<c_int>(s, OFF_AS_NDERIVED) != 0
             || ncols <= 0
-            || ncols > SC_DICT_COLS
+            || ncols > SC_DICT_COLS as i32
             || !group_dist_dict_only(group.cast())
         {
             return false;
@@ -579,7 +575,7 @@ pub unsafe extern "C" fn sift_r3_rs_f2_index_datum(
 ) -> SiftStatus {
     let res =
         unsafe { sift_f2as_pg_datum_one(0, def, typid, typlen, typbyval, head, r, cx, d_out, err) };
-    unsafe { crate::f2_source::finish_out(out, err, res) }
+    unsafe { crate::f2::agg::common::finish_out(out, err, res) }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -596,5 +592,5 @@ pub unsafe extern "C" fn sift_r3_rs_f2_table_datum(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let res = unsafe { sift_f2as_pg_datum_one(1, def, typid, typlen, bare, cv, r, cx, d_out, err) };
-    unsafe { crate::f2_source::finish_out(out, err, res) }
+    unsafe { crate::f2::agg::common::finish_out(out, err, res) }
 }

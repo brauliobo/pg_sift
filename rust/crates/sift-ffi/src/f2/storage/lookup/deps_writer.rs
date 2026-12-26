@@ -2,12 +2,12 @@
 //! `sift_deps_replay_refs`, backed by `#![forbid(unsafe_code)]`
 //! `sift-f2-part::lookup_deps_writer`.
 
-use crate::f2_store::abi::{
+use crate::f2::preagg::lookup_cache_rs::sift_derived_cache_entity;
+use crate::f2::storage::abi::{
     DerivedStrHdr, PgMcxtCallback, SEC_LOOKUP_DEPS,
     mcxt_register_cb as MemoryContextRegisterResetCallback,
 };
-use crate::f2_store::common::sift_f2c_current_mem_ctx;
-use crate::f2c_preagg_derived_ffi::lookup_cache_rs::sift_derived_cache_entity;
+use crate::f2::storage::common::sift_f2c_current_mem_ctx;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::{MaybeUninit, size_of};
 use core::ptr;
@@ -26,28 +26,26 @@ use sift_f2_part::lookup_deps_writer::{
 };
 
 use crate::c_host::sift_host_free;
-use crate::f2_store::common::host_alloc_bytes;
-use crate::f2_store::common::host_free_ptr;
-use crate::f2_store::derived::core::{
-    SiftDepsRefIter, SiftDepsRefRec, sift_deps_ref_iter_init, sift_deps_ref_iter_next,
-};
-use crate::f2_store::l0::rdep::{
-    SiftRdepBuilder, sift_rdep_add_composite, sift_rdep_add_hash, sift_rdep_add_i64,
-    sift_rdep_builder_finish,
-};
-use crate::f2c_preagg_derived_ffi::lookup_deps::{
+use crate::f2::preagg::common::{f2c_phase_visit, sift_format_version};
+use crate::f2::preagg::lookup_deps::{
     SiftDerivedGranDeps, SiftDerivedListPart, SiftGranDepsBuf, SiftLookupDepsSlot,
     sift_gran_deps_add_fk, sift_gran_deps_add_map, sift_gran_deps_finish, sift_map_key_hash,
 };
 #[cfg(feature = "testing")]
-use crate::f2c_preagg_derived_ffi::sift_preagg_refresh_stats;
-use crate::f2c_preagg_derived_ffi::{f2c_phase_visit, sift_format_version};
+use crate::f2::preagg::sift_preagg_refresh_stats;
+use crate::f2::storage::common::{host_alloc_bytes, host_free_ptr};
+use crate::f2::storage::derived::core::{
+    SiftDepsRefIter, SiftDepsRefRec, sift_deps_ref_iter_init, sift_deps_ref_iter_next,
+};
+use crate::f2::storage::granule::part::write_abi::CSecInput;
+use crate::f2::storage::l0::rdep::{
+    SiftRdepBuilder, sift_rdep_add_composite, sift_rdep_add_hash, sift_rdep_add_i64,
+    sift_rdep_builder_finish,
+};
 use crate::guard::{opt_slice, opt_slice_mut};
-use crate::r3_f2_gp_ffi::granule_part_ffi::write_abi::CSecInput;
 
-use crate::f2_store::lookup::raw_map::CDerivedListHdr;
+use crate::f2::storage::lookup::raw_map::CDerivedListHdr;
 
-#[allow(unused_imports)]
 use crate::f2::consts::SIFT_DERIVED_LIST_DEPS;
 const VARINT_PUT_VISIT: c_int = 35;
 
@@ -62,7 +60,7 @@ pub struct SiftLookupDepsWriter {
     rs: *mut DepsWriterEngine,
 }
 
-use crate::core_runtime::spool_ffi::{
+use crate::sys::runtime::spool::{
     sift_spool_budget, sift_spool_close, sift_spool_len, sift_spool_read, sift_spool_rewind,
     sift_spool_seek, sift_spool_write,
 };
@@ -207,9 +205,7 @@ unsafe fn deps_replay_refs(
     dst_slot: u32,
     gbuf: *mut SiftGranDepsBuf,
 ) -> bool {
-    crate::f2c_preagg_derived_ffi::f2c_phase_visit(
-        crate::f2c_preagg_derived_ffi::F2C_PV_DEPS_REPLAY_REFS,
-    );
+    crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_DEPS_REPLAY_REFS);
     // SAFETY: caller guarantees valid `src`.
     let sr = unsafe { &*src };
     let pooled = !sr.deps_v2_hdr.is_null()
@@ -385,9 +381,7 @@ unsafe fn deps_writer_add_impl(
     src_pool_offs: *const u32,
     src_pool_bytes: *const c_char,
 ) {
-    crate::f2c_preagg_derived_ffi::f2c_phase_visit(
-        crate::f2c_preagg_derived_ffi::F2C_PV_DEPS_ENCODE_REFS,
-    );
+    crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_DEPS_ENCODE_REFS);
     if w.is_null() || gd.is_null() {
         return;
     }
@@ -489,9 +483,7 @@ pub(crate) unsafe fn sift_deps_writer_copy_slot(
     rdep: *mut SiftRdepBuilder,
     recompute_routes: bool,
 ) -> bool {
-    crate::f2c_preagg_derived_ffi::f2c_phase_visit(
-        crate::f2c_preagg_derived_ffi::F2C_PV_DEPS_COPY_SLOT,
-    );
+    crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_DEPS_COPY_SLOT);
     if w.is_null() {
         return true;
     }
@@ -502,9 +494,7 @@ pub(crate) unsafe fn sift_deps_writer_copy_slot(
     }
     // SAFETY: checks whether source granule is dependent.
     if !unsafe {
-        crate::f2c_preagg_derived_ffi::lookup_read_api::sift_derived_list_granule_dependent(
-            src, src_g,
-        )
+        crate::f2::preagg::lookup_read_api::sift_derived_list_granule_dependent(src, src_g)
     } {
         // SAFETY: `rs` is a live `DepsWriterEngine`.
         unsafe { (*rs).mark_bypass(dst_g) };
@@ -720,9 +710,7 @@ pub unsafe extern "C" fn sift_deps_writer_finish(
     sec_out: *mut CSecInput,
     has_refs_out: *mut bool,
 ) {
-    crate::f2c_preagg_derived_ffi::f2c_phase_visit(
-        crate::f2c_preagg_derived_ffi::F2C_PV_DEPS_SEC_SERIALIZE,
-    );
+    crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_DEPS_SEC_SERIALIZE);
     // SAFETY: initializes output slots.
     unsafe {
         sec_out.write(CSecInput::default());
@@ -773,7 +761,7 @@ pub unsafe extern "C" fn sift_deps_writer_finish(
         };
         let plan = (*rs).finalize(ng, data_bytes, rdep_len);
         if !rdep_buf.is_null() {
-            const ZEROS: [u8; 8] = [0u8; 8];
+            use crate::f2::consts::ZEROS;
             if plan.rdep_pad > 0 {
                 sift_spool_write(spool, ZEROS.as_ptr().cast(), plan.rdep_pad);
             }

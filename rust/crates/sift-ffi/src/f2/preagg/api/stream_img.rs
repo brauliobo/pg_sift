@@ -8,10 +8,10 @@ use sift_abi::format::SIFT_PCUBE_ELEMENTS;
 use sift_f2_preagg::wire::{SIFT_PREAGG_MAX_CUBES, SIFT_PREAGG_MAX_DIMS};
 
 use crate::c_host::sift_host_free;
-use crate::f2_derived_compact_ffi::preagg_types::SiftPreaggCubeDesc;
-use crate::f2_derived_compact_ffi::{SiftPartBuf, host_alloc_bytes};
-use crate::r3_f2_pc_ffi::pg_rs_call;
-use crate::r3_f2_pc_ffi::preagg_v2_stage::{CPreaggBudget, CPreaggBuild, build_cube_bytes};
+use crate::f2::storage::abi::SiftPartBuf;
+use crate::f2::storage::common::{host_alloc_bytes, pg_rs_call};
+use crate::f2::storage::preagg::types::SiftPreaggCubeDesc;
+use crate::f2::storage::preagg::v2_stage::{CPreaggBudget, CPreaggBuild, build_cube_bytes};
 
 use super::super::distinct::SiftDictEnc;
 use super::super::fold::{
@@ -37,12 +37,10 @@ use super::engine_v2::{
     sift_host_preagg_set_cancel_pending, sift_preagg_engine_probes, sift_test_preagg_cancel_runs,
 };
 use super::{CPreaggMergePart, CPreaggPriorImageRemap, CPreaggSectionOpener};
-use crate::r3_f2_pc_ffi::preagg_v2_stage::sift_preagg_build_fits;
+use crate::f2::storage::preagg::v2_stage::sift_preagg_build_fits;
 
-#[allow(unused_imports)]
 use crate::f2::consts::SIFT_PAG_BUDGET_SLACK;
-use crate::f2::preagg::common::SIFT_PREAGG_PART;
-use crate::f2::preagg::common::SIFT_STAT_PREAGG_DICT_SORT_VALUES;
+use crate::f2::preagg::common::{SIFT_PREAGG_PART, SIFT_STAT_PREAGG_DICT_SORT_VALUES};
 
 /* ---- 2. V2 builder & streaming API replacing col/f2/preagg/v2.c ---- */
 
@@ -266,7 +264,7 @@ unsafe fn stream_section(
 }
 
 unsafe fn stream_spill_run(s: *mut CPreaggStream) -> bool {
-    crate::f2::preagg::f2c_phase_visit(crate::f2::preagg::F2C_PV_PSTREAM_SPILL_RUN);
+    crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_PSTREAM_SPILL_RUN);
     // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         let sr = &mut *s;
@@ -376,7 +374,7 @@ pub(crate) unsafe extern "C" fn sift_preagg_stream_add(
 }
 
 unsafe extern "C" fn stream_read_run(arg: *const c_void, at: c_int) -> CPreaggMergePart {
-    crate::f2::preagg::f2c_phase_visit(crate::f2::preagg::F2C_PV_PSTREAM_READ_RUN);
+    crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_PSTREAM_READ_RUN);
     // SAFETY: `arg` points to `CPreaggStream`.
     unsafe {
         let s = &*arg.cast::<CPreaggStream>();
@@ -430,7 +428,7 @@ pub(crate) unsafe fn sift_preagg_stream_finish(
             sr.nruns,
             1,
             sr.flags,
-            SIFT_PREAGG_PART,
+            SIFT_PREAGG_PART as i32,
             &dicts,
             len,
         );

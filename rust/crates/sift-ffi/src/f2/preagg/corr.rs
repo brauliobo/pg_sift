@@ -17,12 +17,11 @@ use sift_f2_preagg::delta::subtract_cell;
 use sift_f2_preagg::merge::merge_cell;
 use sift_f2_preagg::wire::{PreaggCell, SIFT_PREAGG_MAX_CUBES, WireLayout};
 
-use crate::f2_derived_compact_ffi::host_alloc_bytes;
-use crate::f2_derived_compact_ffi::preagg_types::SiftPreaggCubeDesc;
-use crate::f2d_storage_ffi::xform_ops_ffi::CSiftTransformPreaggCorrs;
+use crate::f2::storage::common::{host_alloc_bytes, pg_rs_call};
+use crate::f2::storage::compact::xform_ops::CSiftTransformPreaggCorrs;
+use crate::f2::storage::preagg::types::SiftPreaggCubeDesc;
 use crate::ffi_guard;
 use crate::guard::{opt_slice, opt_slice_mut};
-use crate::r3_f2_pc_ffi::pg_rs_call;
 
 use super::derived_abi::SiftDerivedLinkHeader;
 use super::distinct::SiftDictEnc;
@@ -123,10 +122,7 @@ pub struct SiftPreaggCostSynopsisHdrC {
 
 const _: () = assert!(size_of::<SiftPreaggCostSynopsisHdrC>() == 104);
 
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_PSYN_HAS_FAMILY_META;
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_PSYN_IS_GLOBAL;
+use crate::f2::consts::{SIFT_PSYN_HAS_FAMILY_META, SIFT_PSYN_IS_GLOBAL};
 
 /// C-ABI mirror of `SiftPreaggCostSynopsisCube` in `src/col/f2/preagg/cost_synopsis.h` (64 bytes).
 #[repr(C)]
@@ -519,8 +515,10 @@ pub(crate) unsafe fn sift_rs_preagg_synopsis_to_family_meta(
         let Some(s) = (unsafe { syn.as_ref() }) else {
             return Ok(());
         };
-        const SIFT_PAG_FAMILY_META_MAGIC: u32 = 0x4D46_4150;
-        const SIFT_PAG_FAMILY_META_VERSION: u16 = 2;
+
+        use crate::f2::consts::SIFT_PAG_FAMILY_META_MAGIC;
+
+        use crate::f2::consts::SIFT_PAG_FAMILY_META_VERSION;
         if (s.hdr.flags & SIFT_PSYN_HAS_FAMILY_META) == 0
             || s.hdr.ncubes == 0
             || usize::from(s.hdr.ncubes) > SIFT_PREAGG_MAX_CUBES

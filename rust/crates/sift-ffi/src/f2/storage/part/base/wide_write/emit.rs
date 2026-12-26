@@ -51,9 +51,8 @@ pub(crate) fn wide_write_impl(
         }
     }
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let comp_cap = ((SIFT_WIDE_BLOCK_SIZE as usize) + 1024).max(unsafe {
-        crate::c_host::sift_host_colz_bound(SIFT_CC_ALG_LZ4, SIFT_WIDE_BLOCK_SIZE as usize)
-    });
+    let comp_cap = (SIFT_WIDE_BLOCK_SIZE + 1024)
+        .max(unsafe { crate::c_host::sift_host_colz_bound(SIFT_CC_ALG_LZ4, SIFT_WIDE_BLOCK_SIZE) });
     let mut comp_buf = vec![0u8; comp_cap];
     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
     let holdoff = unsafe { sift_r3_pf_holdoff_count() };
@@ -85,7 +84,7 @@ pub(crate) fn wide_write_impl(
             });
             if let Some(fill) = s.fill {
                 if fbuf.is_empty() {
-                    fbuf.resize(SIFT_WIDE_BLOCK_SIZE as usize, 0);
+                    fbuf.resize(SIFT_WIDE_BLOCK_SIZE, 0);
                 }
                 // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
                 let mut scrc = unsafe { sift_r3_pf_crc_init() };
@@ -332,7 +331,7 @@ pub(crate) fn wide_write_impl(
             flags: 0,
             nstreams,
             ngranules: ng,
-            block_size: SIFT_WIDE_BLOCK_SIZE,
+            block_size: SIFT_WIDE_BLOCK_SIZE as u32,
             granule_bytes_target: SIFT_WIDE_DEFAULT_GRANULE_BYTES,
             n_adaptive_marks: marks.len() as u32,
             crc32c: 0,
@@ -463,7 +462,7 @@ pub(crate) fn wide_write_impl(
         wpe.flush_page()?;
         // SAFETY: finishes bulk writer and triggers point hook when buffered.
         unsafe {
-            crate::r3_f2_gp_ffi::f2_part_ffi::format::bulk_finish_with_point(
+            crate::f2::storage::part::base::format::bulk_finish_with_point(
                 bw,
                 run,
                 c"sift-part-wide-buffered",
@@ -482,7 +481,7 @@ pub(crate) fn wide_write_impl(
             if !bw.is_null() {
                 sift_r3_pf_bulk_abort(bw, run, holdoff);
             }
-            crate::r3_f2_gp_ffi::build_ffi::stage_abi::sift_r3_st_buffile_close_slot(
+            crate::f2::storage::build::core::stage_abi::sift_r3_st_buffile_close_slot(
                 &mut spool.file,
                 true,
             );
@@ -491,7 +490,7 @@ pub(crate) fn wide_write_impl(
     }
     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
     unsafe {
-        crate::r3_f2_gp_ffi::build_ffi::stage_abi::sift_r3_st_buffile_close_slot(
+        crate::f2::storage::build::core::stage_abi::sift_r3_st_buffile_close_slot(
             &mut spool.file,
             false,
         );

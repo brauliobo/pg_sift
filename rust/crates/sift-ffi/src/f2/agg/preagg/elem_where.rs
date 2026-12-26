@@ -1,15 +1,15 @@
 //! C-ABI FFI cutover for `src/col/f2/agg/preagg_elem_where.c` (`col/f2/agg/preagg_elem.h`):
 //! - `sift_agg_preagg_elem_where_passes`
 
-pub(crate) use crate::f2e_f2agg_ffi::leaf_f2e::sift_f2e_pg_elem_eval_one;
+pub(crate) use crate::f2::agg::leaf::ops::sift_f2e_pg_elem_eval_one;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
 use sift_vec::VEC_WORDS;
 
-use crate::agg_exec_f2_ffi::{CSiftStrView, CSiftVec};
-use crate::f2e_f2agg_ffi::preagg_elem::sift_agg_preagg_dict_str_vec;
-use crate::f2e_f2agg_ffi::preagg_scope::{CSiftKeyDict, CSiftPreaggGroupHdr};
+use crate::agg_core::exec::{CSiftStrView, CSiftVec};
+use crate::f2::agg::preagg::elem::sift_agg_preagg_dict_str_vec;
+use crate::f2::agg::preagg::scope::{CSiftKeyDict, CSiftPreaggGroupHdr};
 use sift_abi::SiftErrBuf;
 
 use crate::f2::agg::consts::SIFT_AGG_XELEM_COLS;
@@ -18,7 +18,6 @@ use crate::f2::agg::consts::SIFT_AGG_XELEM_COLS;
 ///
 /// # Safety
 /// `grp`, `cdim`, `dict`, `ev`, and `eev` must be valid pointers.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_preagg_elem_where_passes(
     grp: *const CSiftPreaggGroupHdr,
     cdim: *const c_int,
@@ -32,7 +31,7 @@ pub unsafe extern "C" fn sift_agg_preagg_elem_where_passes(
     }
     // SAFETY: `grp` is valid.
     let gr = unsafe { &*grp };
-    let mut ev1 = [crate::f2::agg::compat::f2e_f2agg_ffi::make_sift_vec(
+    let mut ev1 = [crate::f2::agg::common::make_sift_vec(
         ptr::null_mut(),
         ptr::null_mut(),
         0,
@@ -59,7 +58,7 @@ pub unsafe extern "C" fn sift_agg_preagg_elem_where_passes(
         }
         // SAFETY: `c` indexes `ev`.
         let ev_ty = unsafe { (*ev.add(c)).r#type };
-        ev1[c] = crate::f2::agg::compat::f2e_f2agg_ffi::make_sift_vec(
+        ev1[c] = crate::f2::agg::common::make_sift_vec(
             ptr::addr_of_mut!(buf1[c]).cast::<c_void>(),
             ptr::addr_of_mut!(valid1[c]),
             1,

@@ -84,19 +84,19 @@ impl CubeBuf {
 const _: () = assert!(size_of::<CSiftScopeQueryNeeds>() == 72);
 const _: () = assert!(size_of::<CSiftScopeDeltaStats>() == 32);
 
-use super::delta_rt::sift_f2b_hook_delta_key_ctx;
-use super::delta_rt::sift_f2b_hook_delta_key_cube_changed;
-use super::delta_rt::sift_f2b_hook_delta_key_cube_unchanged;
-use super::delta_rt::sift_f2b_hook_delta_months_live;
-use super::delta_rt::sift_f2b_hook_delta_slice_cube;
-pub(crate) use super::query_rt::sift_f2b_hook_delta_added_cube_span;
-use super::query_rt::sift_f2b_hook_delta_added_rank_info;
-use super::query_rt::sift_f2b_hook_delta_mode_dirty;
-use super::query_rt::sift_f2b_hook_delta_shape;
-pub(crate) use super::query_rt::sift_f2b_hook_delta_take_out;
-pub(crate) use super::query_rt::sift_f2b_hook_scube_flatten_leaves;
-pub(crate) use super::query_rt::sift_f2b_hook_scube_merge;
-use super::query_rt::sift_f2b_hook_scube_time_info;
+use super::delta_rt::{
+    sift_f2b_hook_delta_key_ctx, sift_f2b_hook_delta_key_cube_changed,
+    sift_f2b_hook_delta_key_cube_unchanged, sift_f2b_hook_delta_months_live,
+    sift_f2b_hook_delta_slice_cube,
+};
+pub(crate) use super::query_rt::{
+    sift_f2b_hook_delta_added_cube_span, sift_f2b_hook_delta_take_out,
+    sift_f2b_hook_scube_flatten_leaves, sift_f2b_hook_scube_merge,
+};
+use super::query_rt::{
+    sift_f2b_hook_delta_added_rank_info, sift_f2b_hook_delta_mode_dirty, sift_f2b_hook_delta_shape,
+    sift_f2b_hook_scube_time_info,
+};
 
 #[inline]
 fn flat_need(q: &CSiftScopeQueryNeeds) -> bool {

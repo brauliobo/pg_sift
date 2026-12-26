@@ -26,7 +26,7 @@ pub unsafe extern "C" fn sift_r3_dv_extents(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_dv_release(p_0: *mut c_void, p_1: *const CPartDesc) {
     // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
-    unsafe { crate::r3_f2_pc_ffi::pg_rs_call(p_0, |eb| sift_r3_dv_release(p_0, p_1, eb)) };
+    unsafe { crate::f2::storage::common::pg_rs_call(p_0, |eb| sift_r3_dv_release(p_0, p_1, eb)) };
 }
 
 pub unsafe extern "C" fn sift_r3_dv_release(
@@ -92,7 +92,7 @@ pub unsafe extern "C" fn sift_r3_dv_settle_part(
     crate::ffi_guard!(err, {
         // SAFETY: settles part DV via Rust `consolidate::dv_settle_part_impl`.
         unsafe {
-            crate::r3_f2_gp_ffi::delvec_ffi::consolidate::dv_settle_part_impl(
+            crate::f2::storage::l0::delvec::consolidate::dv_settle_part_impl(
                 rel, part_id, d, horizon, release, nrelease,
             )
         }

@@ -108,11 +108,13 @@ thread_local! {
     static SKIP_CBS_REG: RefCell<bool> = const { RefCell::new(false) };
 }
 
-use super::dj_rt::sift_pg_bridge_pin_rel as sift_f2b_hook_bridge_pin_rel;
-use super::dj_rt::sift_pg_bridge_register_cbs as sift_f2b_hook_bridge_register_cbs;
-use super::dj_rt::sift_pg_bridge_register_mcxt as sift_f2b_hook_bridge_register_mcxt;
-use super::dj_rt::sift_pg_bridge_unpin_lockrel as sift_f2b_hook_bridge_unpin_lockrel;
-use super::dj_rt::sift_pg_meta_probe_step as sift_f2b_hook_meta_probe_step;
+use super::dj_rt::{
+    sift_pg_bridge_pin_rel as sift_f2b_hook_bridge_pin_rel,
+    sift_pg_bridge_register_cbs as sift_f2b_hook_bridge_register_cbs,
+    sift_pg_bridge_register_mcxt as sift_f2b_hook_bridge_register_mcxt,
+    sift_pg_bridge_unpin_lockrel as sift_f2b_hook_bridge_unpin_lockrel,
+    sift_pg_meta_probe_step as sift_f2b_hook_meta_probe_step,
+};
 
 /// Called from PG XactCallback when a transaction ends.
 #[unsafe(no_mangle)]

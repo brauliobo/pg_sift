@@ -6,14 +6,14 @@ use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::r3_f2_gp_ffi::granule_part_ffi::write_abi::{FROZEN_XID, xid_is_normal, xid_precedes};
-use crate::r3_f2_gp_ffi::l0_ffi::href::href_chain_read_impl;
-use crate::r3_f2_gp_ffi::l0_ffi::{
+use crate::f2::storage::common::{corrupt_err, err_from_buf, scope_free};
+use crate::f2::storage::granule::part::write_abi::{FROZEN_XID, xid_is_normal, xid_precedes};
+use crate::f2::storage::l0::ops::href::href_chain_read_impl;
+use crate::f2::storage::l0::ops::{
     INVALID_BLOCK_NUMBER, SIFT_L0_DIR_HEAPREF, SIFT_L0_SLAB_HEAPREF, sift_r3_l0_dir_rows,
     sift_r3_l0_hot_is_dir_try,
 };
-use crate::r3_f2_gp_ffi::uniq_ffi::CL0HeapRef;
-use crate::r3_f2_gp_ffi::{corrupt_err, err_from_buf, scope_free};
+use crate::f2::storage::l0::uniq::CL0HeapRef;
 
 const SIFT_XSTAT_NOT_SEEN: c_int = 2;
 use crate::f2::storage::abi::consts::SIFT_XSTAT_ABORTED;
@@ -71,11 +71,11 @@ pub(crate) unsafe fn sift_r3_l0h_chain_rows_try(
     }
     // SAFETY: validates page header and extracts `chain_rows` from pinned 8 KiB page.
     let st_exp = unsafe {
-        crate::r3_f2_gp_ffi::f2_part_ffi::format_abi::sift_r3_pf_page_expect_try(
+        crate::f2::storage::part::base::format_abi::sift_r3_pf_page_expect_try(
             rel,
             buf.page.cast(),
             tail,
-            crate::r3_f2_gp_ffi::l0_ffi::SIFT_PT_L0_SLAB,
+            crate::f2::storage::l0::ops::SIFT_PT_L0_SLAB,
             0,
             part_id as u32,
             err,
@@ -95,7 +95,7 @@ pub(crate) unsafe fn sift_r3_l0h_chain_rows_try(
     st_exp
 }
 
-pub use crate::r3_f2_gp_ffi::l0_ffi::pg_slab::{
+pub use crate::f2::storage::l0::ops::pg_slab::{
     sift_r3_l0h_heap_fetch_try, sift_r3_l0h_heap_hit_try, sift_r3_l0h_href_io_init,
     sift_r3_l0h_href_rows_try, sift_r3_l0h_href_stage_values_try, sift_r3_l0h_rel_has_index,
     sift_r3_l0h_vis_pend_del_try, sift_r3_l0h_vis_xid_status_try,
@@ -115,7 +115,6 @@ fn ref_blk(r: &CL0HeapRef) -> u32 {
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_href_sort_dedup(refs: *mut CL0HeapRef, n: u32) -> u32 {
     // SAFETY: caller guarantees pointer is valid and aligned for the slice length.
     let slice = unsafe { core::slice::from_raw_parts_mut(refs, n as usize) };
@@ -144,7 +143,6 @@ pub unsafe extern "C" fn sift_href_sort_dedup(refs: *mut CL0HeapRef, n: u32) -> 
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_href_unique_blocks(
     refs: *const CL0HeapRef,
     n: u32,
@@ -170,7 +168,6 @@ pub unsafe extern "C" fn sift_href_unique_blocks(
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_href_prefilter`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_href_prefilter(
     p_0: *mut CL0HeapRef,
     p_1: u32,
@@ -179,7 +176,7 @@ pub unsafe extern "C" fn sift_href_prefilter(
 ) -> u32 {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call_out(core::ptr::null_mut(), 0, |out, eb| {
+        crate::f2::storage::common::pg_rs_call_out(core::ptr::null_mut(), 0, |out, eb| {
             sift_r3_href_prefilter(p_0, p_1, p_2, p_3, out, eb)
         })
     }

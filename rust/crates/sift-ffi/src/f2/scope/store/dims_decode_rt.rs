@@ -10,7 +10,7 @@ use core::ptr;
 use sift_abi::SiftStatus;
 
 use crate::f2::cube::sdict::{sift_rs_f2a_scope_dict_count, sift_rs_f2a_scope_dict_get};
-use crate::r3_f2_pc_ffi::pg_rs_call;
+use crate::f2::storage::common::pg_rs_call;
 
 use super::cfg_structs::{
     CF2Store, CGranuleView, CRowBuf, CScopeCfgFull, sift_pg_granule_ints,
@@ -35,14 +35,10 @@ use super::pg_leaf::{sift_pg_invariant_fail, sift_pg_mcxt_switch};
 use super::state::sift_rs_f2b_list_elem_offsets;
 use super::structs::{CScopeParts, CScopeSlot};
 
-use crate::f2::scope::common::SIFT_SCOPE_DIM_DICT_NULL;
-use crate::f2::scope::common::SIFT_SCOPE_DIM_DICT_UNSEEN;
-use crate::f2::scope::common::SIFT_SCOPE_DIM_NULL;
-use crate::f2::scope::common::SIFT_SCOPE_DIMS_CAP;
-use crate::f2::scope::common::SIFT_SDIM_ARR_FLAGS;
-use crate::f2::scope::common::SIFT_SDIM_DICT;
-use crate::f2::scope::common::SIFT_SDIM_INT;
-use crate::f2::scope::common::SIFT_SDIM_KEY_EXISTS;
+use crate::f2::scope::common::{
+    SIFT_SCOPE_DIM_DICT_NULL, SIFT_SCOPE_DIM_DICT_UNSEEN, SIFT_SCOPE_DIM_NULL, SIFT_SCOPE_DIMS_CAP,
+    SIFT_SDIM_ARR_FLAGS, SIFT_SDIM_DICT, SIFT_SDIM_INT, SIFT_SDIM_KEY_EXISTS,
+};
 
 unsafe fn for_each_selected_dim(
     p_ptr: *mut CScopeParts,

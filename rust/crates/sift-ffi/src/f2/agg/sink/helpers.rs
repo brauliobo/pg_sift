@@ -6,18 +6,18 @@
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 
-use crate::f2_source::pg_leaf::{
+use crate::f2::agg::leaf::pg_leaf::{
     CSiftPlanPartList, OFF_PLAN_NPARTITIONS, cd_patch_iter_empty, cd_patch_next, key_row_present,
     rd_off,
 };
-use crate::f2_source::sink_ext_slice::{
+use crate::f2::agg::sink::slice::{
     OFF_E, OFF_ENT, OFF_GM, OFF_GV, OFF_LIST, OFF_N, OFF_PI, OFF_PLAN, OFF_POISON,
     SIFT_CDCOL_GROUP_REPLACE, pull_field, pull_spec,
 };
-use crate::f2d_storage_ffi::abi_structs::{CSiftPartitionEntry, CSiftRowBuf};
-use crate::r3_f2_fm_ffi::col_delta_overlay::{
+use crate::f2::manifest::col_delta_overlay::{
     CSiftColDeltaGranMap, sift_col_delta_patches_all, sift_col_delta_patches_of,
 };
+use crate::f2::storage::abi::structs::{CSiftPartitionEntry, CSiftRowBuf};
 
 #[inline]
 /// Pure-Rust `poison_group_patches`.
@@ -116,19 +116,19 @@ pub(crate) unsafe fn child_can_dict(p: *const c_void, leaf: c_int) -> bool {
         return false;
     }
     let gv = unsafe { p.cast::<u8>().add(OFF_GV).cast::<c_void>() };
-    let hdr = unsafe { rd_off::<*const c_void>(gv, crate::f2_source::pg_leaf::OFF_GV_HDR) };
+    let hdr = unsafe { rd_off::<*const c_void>(gv, crate::f2::agg::leaf::pg_leaf::OFF_GV_HDR) };
     if hdr.is_null() {
         return false;
     }
-    let nchunks = unsafe { rd_off::<u16>(hdr, crate::f2_source::pg_leaf::OFF_GHDR_NCHUNKS) };
+    let nchunks = unsafe { rd_off::<u16>(hdr, crate::f2::agg::leaf::pg_leaf::OFF_GHDR_NCHUNKS) };
     if (leaf + 1) as u16 >= nchunks {
         return false;
     }
-    let flags_off = crate::f2_source::pg_leaf::OFF_GHDR_CHUNKS
-        + ((leaf + 1) as usize) * crate::f2_source::pg_leaf::CHUNK_REF_SIZE
-        + crate::f2_source::pg_leaf::OFF_CREF_FLAGS;
+    let flags_off = crate::f2::agg::leaf::pg_leaf::OFF_GHDR_CHUNKS
+        + ((leaf + 1) as usize) * crate::f2::agg::leaf::pg_leaf::CHUNK_REF_SIZE
+        + crate::f2::agg::leaf::pg_leaf::OFF_CREF_FLAGS;
     let flags = unsafe { rd_off::<u16>(hdr, flags_off) };
-    if (flags & crate::f2_source::pg_leaf::SIFT_CHUNK_HAS_OVERFLOW) != 0 {
+    if (flags & crate::f2::agg::leaf::pg_leaf::SIFT_CHUNK_HAS_OVERFLOW) != 0 {
         return false;
     }
     let gm = unsafe { pull_field::<*const CSiftColDeltaGranMap>(p, OFF_GM) };

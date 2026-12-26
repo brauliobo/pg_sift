@@ -1,9 +1,9 @@
 //! Direct C-ABI entrypoints replacing `src/col/f2/vacuum/parallel.c` (193 C LOC).
 
-use crate::maint_pg_ffi::step_drain::sift_maint_step_lock;
-pub(crate) use crate::r3_core_ffi::crt::worker_par::{
+pub(crate) use crate::sys::crt::host::worker_par::{
     sift_par_end, sift_par_enter, sift_par_launch, sift_par_setup, sift_par_wait,
 };
+use crate::sys::maint::step_drain::sift_maint_step_lock;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -11,29 +11,33 @@ use core::sync::atomic::{AtomicU32, Ordering};
 
 use sift_abi::HostMemCtx;
 
-use crate::f2d_storage_ffi::abi::{
+use crate::f2::storage::abi::base::{
     pg_free, sift_f2d_current_mcxt, sift_f2d_mcxt_delete, sift_f2d_mcxt_reset, sift_f2d_mcxt_switch,
 };
-use crate::f2d_storage_ffi::abi_structs::{CSiftCompactCut, CSiftPartitionEntry};
-use crate::r3_core_ffi::memtrack::{sift_maint_set_slice_kb, sift_mem_budget_bytes};
-use crate::r3_f2_pc_ffi::vacuum_vm::{
+use crate::f2::storage::abi::structs::{CSiftCompactCut, CSiftPartitionEntry};
+use crate::f2::storage::compact::vacuum_vm::{
     sift_vm_dirty_init, sift_vm_dirty_mark_tail, sift_vm_dirty_scan_words,
 };
+use crate::sys::crt::memtrack::{sift_maint_set_slice_kb, sift_mem_budget_bytes};
 
 use super::pg_try::{SIFT_BUDGET_MAINT_MEM, pg_try_void, run_pg_call_out};
 
 const SIFT_VM_MAPSIZE: usize = 8192 - 24;
 const SIFT_VM_BLOCKS_PER_PAGE: u32 = (SIFT_VM_MAPSIZE as u32) * 4;
-const VISIBILITYMAP_ALL_VISIBLE: u8 = 0x01;
+
+use crate::f2::consts::VISIBILITYMAP_ALL_VISIBLE;
 const VISIBILITYMAP_ALL_FROZEN: u8 = 0x02;
 const PG_MAX_BLOCK_NUMBER: u32 = 0xFFFF_FFFE;
 use super::vac_run_api::sift_compact_foreground;
 
 const SIFT_MAINT_WINDOW: usize = 64;
-const SIFT_MK_COMPACT_PART: c_int = 3;
-const SIFT_MSTEP_DONE: c_int = 0;
-const SIFT_MSTEP_DEFERRED: c_int = 3;
+
+use crate::f2::consts::SIFT_MK_COMPACT_PART;
+
+use crate::f2::consts::SIFT_MSTEP_DONE;
+
 use crate::abi::SIFT_MEM_MIN_MAINT_BYTES;
+use crate::f2::consts::SIFT_MSTEP_DEFERRED;
 use crate::f2::storage::abi::consts::SIFT_PARTENTRY_HAS_COL_DELTA;
 
 /// C-ABI mirror of `SiftMaintWindow` (`src/col/f2/vacuum/parallel.h`, 13136 bytes).
@@ -71,9 +75,9 @@ pub struct CMaintQueue {
 const _: () = assert!(size_of::<CSiftMaintWindow>() == 13136);
 
 use super::rust_deps::sift_f2_store_open;
-use crate::r3_tbl2_ffi::pg_leaf::vac::sift_vac_settle;
+use crate::table::pg_leaf::vac::sift_vac_settle;
 
-use crate::f2d_storage_ffi::compact_core_ffi::f2cv_op::{
+use crate::f2::storage::compact::exec_core::f2cv_op::{
     sift_f2v_par_drain_begin, sift_f2v_par_drain_end, sift_f2v_par_env, sift_f2v_par_leader_ptrs,
     sift_f2v_par_queue_init, sift_f2v_vm_bounds, sift_f2v_vm_read_page,
 };
@@ -148,11 +152,11 @@ pub unsafe extern "C" fn sift_maint_par_worker_run(
 ) {
     unsafe {
         if !heap.is_null() {
-            crate::r3_f2_gp_ffi::gbuf_ffi::pin_cache::sift_f2_pin_cache_off(true);
+            crate::f2::storage::l0::gbuf::pin_cache::sift_f2_pin_cache_off(true);
             super::vac_maint_api::sift_horizon_vacuum_read_begin(heap);
             sift_maint_par_drain(heap, queue_p, window_p);
-            crate::r3_core_ffi::horizon::sift_horizon_vacuum_read_end(heap);
-            crate::r3_f2_gp_ffi::gbuf_ffi::pin_cache::sift_f2_pin_cache_off(false);
+            crate::sys::crt::horizon::sift_horizon_vacuum_read_end(heap);
+            crate::f2::storage::l0::gbuf::pin_cache::sift_f2_pin_cache_off(false);
         } else {
             sift_maint_par_drain(index, queue_p, window_p);
         }
@@ -235,9 +239,9 @@ pub(crate) unsafe fn sift_maint_par_drain(
                             rel,
                             store.cast(),
                             &w.entries[iu],
-                            crate::r3_core_ffi::CFullTransactionId { value: w.horizon },
-                            crate::r3_core_ffi::CFullTransactionId { value: w.raw },
-                            crate::r3_core_ffi::CFullTransactionId { value: w.target },
+                            crate::sys::crt::CFullTransactionId { value: w.horizon },
+                            crate::sys::crt::CFullTransactionId { value: w.raw },
+                            crate::sys::crt::CFullTransactionId { value: w.target },
                             w.aggressive,
                             w.keep_dead,
                             &mut b,
@@ -379,13 +383,4 @@ pub unsafe extern "C" fn sift_maint_index_window(
     }
 }
 
-#[inline]
-pub(crate) unsafe fn sift_mem_allocset_create(
-    parent: *mut HostMemCtx,
-    name: *const core::ffi::c_char,
-) -> *mut HostMemCtx {
-    // SAFETY: forwards opaque PG MemoryContext pointer across `HostMemCtx` alias.
-    unsafe {
-        crate::r3_core_ffi::crt::runtime_ext::sift_mem_allocset_create(parent.cast(), name).cast()
-    }
-}
+pub(crate) use crate::f2::storage::compact::exec_core::adopt_api::sift_mem_allocset_create;

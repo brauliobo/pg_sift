@@ -3,8 +3,7 @@
 
 use core::ffi::{c_char, c_void};
 use core::mem::{offset_of, size_of};
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
@@ -25,7 +24,7 @@ use crate::f2::cube::object::{sift_rs_f2a_scope_l1_base, sift_rs_f2a_scope_node_
 use crate::f2::cube::ring_io::sift_rs_f2a_scope_topk_write;
 use crate::f2::cube::route::sift_ent_route_base_len;
 use crate::f2::cube::topk::{sift_hdr_rings, sift_rs_f2a_scope_topk_get_ring};
-use crate::f2d_storage_ffi::abi_structs::CSiftPartDesc;
+use crate::f2::storage::abi::structs::CSiftPartDesc;
 
 use super::chunk_cow::sift_f2b_hook_scope_write;
 use super::ctree_flip::{sift_rs_f2b_handoff_gen_stays, sift_rs_f2b_mpost_extract_v3};
@@ -45,35 +44,19 @@ use super::{
     SIFT_SCOPE_SECTIONS_CAP, SIFT_SEC_FOOTER_OFF64, SIFT_SMETA_TOPK_WIDE,
 };
 
-#[allow(unused_imports)]
-use crate::f2::consts::SEC_SCOPE_ABSORBED;
-#[allow(unused_imports)]
-use crate::f2::consts::SEC_SCOPE_HDR;
-#[allow(unused_imports)]
-use crate::f2::consts::SEC_SCOPE_MEMBER_POSTINGS;
-#[allow(unused_imports)]
-use crate::f2::consts::SEC_SCOPE_PART_DIR;
-#[allow(unused_imports)]
-use crate::f2::consts::SEC_SCOPE_PART_OWNER;
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_MPOST_MAGIC;
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_MPOST_VER;
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_SMETA_L1_OFF64;
-use crate::f2::scope::common::SEC_SCOPE_ENT_ROUTE;
-use crate::f2::scope::common::SEC_SCOPE_L0_SLICE;
-use crate::f2::scope::common::SEC_SCOPE_L1;
-use crate::f2::scope::common::SEC_SCOPE_L2;
-use crate::f2::scope::common::SEC_SCOPE_TOPK;
-use crate::f2::scope::common::SIFT_ENT_ROUTE_HAS_PARTS;
-const SIFT_TOPK_COMPACT_GRANS: u64 = 1 << 19;
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_SCOPE_TOPK_CAP;
+use crate::f2::consts::{
+    SEC_SCOPE_ABSORBED, SEC_SCOPE_HDR, SEC_SCOPE_MEMBER_POSTINGS, SEC_SCOPE_PART_DIR,
+    SEC_SCOPE_PART_OWNER, SIFT_MPOST_MAGIC, SIFT_MPOST_VER, SIFT_SMETA_L1_OFF64,
+};
+use crate::f2::scope::common::{
+    SEC_SCOPE_ENT_ROUTE, SEC_SCOPE_L0_SLICE, SEC_SCOPE_L1, SEC_SCOPE_L2, SEC_SCOPE_TOPK,
+    SIFT_ENT_ROUTE_HAS_PARTS,
+};
+
+use crate::f2::consts::{SIFT_SCOPE_TOPK_CAP, SIFT_TOPK_COMPACT_GRANS};
 use crate::f2::scope::common::SIFT_SCOPE_L1_CAP;
 
 /// Exact C ABI mirror of `SiftScopeHandoffPlan` (4584 bytes).
-#[allow(unused_imports)]
 pub(crate) use crate::f2::scope::store::handoff_exec_rt::CScopeHandoffPlan;
 
 #[repr(C)]

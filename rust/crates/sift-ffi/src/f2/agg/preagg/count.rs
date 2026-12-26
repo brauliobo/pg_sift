@@ -1,14 +1,13 @@
 //! C-ABI FFI cutover for `src/col/f2/agg/preagg_count.c` (`col/f2/agg/preagg.h`):
 //! - `sift_agg_preagg_count`
 
-pub(crate) use crate::f2e_f2agg_ffi::leaf_f2e::sift_f2e_pg_group_merge_count;
+pub(crate) use crate::f2::agg::leaf::ops::sift_f2e_pg_group_merge_count;
 use core::ffi::c_void;
 
-use crate::f2e_f2agg_ffi::preagg_elem_month::CSiftF2GranOffer;
+use crate::f2::agg::preagg::elem_month::CSiftF2GranOffer;
 use sift_abi::SiftErrBuf;
 use sift_abi::col::{SIFT_COLOP_ISNULL, SIFT_COLOP_NOTNULL};
 
-#[allow(unused_imports)]
 use crate::f2::consts::SIFT_GVIS_SETTLED;
 
 /// Answers a settled unpatched granule's `COUNT(*)` (with optional `IS NULL`/`IS NOT NULL`)
@@ -37,11 +36,11 @@ pub(crate) unsafe fn sift_agg_preagg_count(
     }
     let mut constant_groups = false;
     // SAFETY: non-throwing C spec predicate check.
-    if !unsafe { crate::f2e_f2agg_ffi::spec_count_star_simple(spec, &mut constant_groups) } {
+    if !unsafe { crate::f2::agg::abi_readers::spec_count_star_simple(spec, &mut constant_groups) } {
         return false;
     }
     // SAFETY: non-throwing accessor for `or.gd->nrows`.
-    let total = unsafe { crate::f2e_f2agg_ffi::gd_nrows(or.gd.cast()) };
+    let total = unsafe { crate::f2::agg::abi_readers::gd_nrows(or.gd.cast()) };
     let mut count = total;
 
     if or.npreds == 1 {

@@ -2,19 +2,18 @@
 
 use core::cmp::Ordering;
 use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
-use core::slice;
 use core::sync::atomic::{AtomicBool, Ordering as AtomicOrdering};
+use core::{ptr, slice};
 use std::collections::BinaryHeap;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
 use crate::c_host::sift_host_check_interrupts;
-use crate::f2d_storage_ffi::abi::{
+use crate::f2::storage::abi::base::{
     PG_MAX_ALLOC_SIZE, SIFT_CELL_INT, SIFT_CELL_STR, pg_alloc, pg_free,
 };
-use crate::f2d_storage_ffi::abi_structs::{CSiftColRemap, CSiftPartSpec, CSiftRowBuf};
-use crate::f2d_storage_ffi::{err_from_buf, oom_err};
+use crate::f2::storage::abi::structs::{CSiftColRemap, CSiftPartSpec, CSiftRowBuf};
+use crate::f2::storage::common::{err_from_buf, oom_err};
 use crate::ffi_guard;
 
 const PART_DICT_SIZE: usize = 40;
@@ -24,7 +23,6 @@ use crate::f2::storage::abi::consts::COL_IN_SIZE;
 #[unsafe(no_mangle)]
 pub static sift_compact_dict_remap: AtomicBool = AtomicBool::new(true);
 
-#[allow(unused_imports)]
 pub use crate::f2::storage::abi::base::CPartDict;
 
 #[repr(C)]
@@ -45,7 +43,6 @@ pub struct CDictMerge {
     pub map: *mut CCodeMap,
 }
 
-#[allow(unused_imports)]
 pub use crate::f2::storage::abi::base::CDictEnc;
 
 const _: () = assert!(core::mem::size_of::<CPartDict>() == PART_DICT_SIZE);
@@ -53,11 +50,9 @@ const _: () = assert!(core::mem::size_of::<CCodeMap>() == 16);
 const _: () = assert!(core::mem::size_of::<CDictMerge>() == 32);
 const _: () = assert!(core::mem::size_of::<CDictEnc>() == 40);
 
-use crate::r3_f2_gp_ffi::f2d_rust_hooks_b::sift_f2d_part_dict_max;
-use crate::r3_f2_gp_ffi::f2d_rust_hooks_e::sift_f2d_compact_open_input_try;
-use crate::r3_f2_gp_ffi::f2d_rust_hooks_f::{
-    sift_f2d_part_dict_load_str_try, sift_f2d_rowbuf_values,
-};
+use crate::f2::storage::build::hooks_b::sift_f2d_part_dict_max;
+use crate::f2::storage::build::hooks_e::sift_f2d_compact_open_input_try;
+use crate::f2::storage::build::hooks_f::{sift_f2d_part_dict_load_str_try, sift_f2d_rowbuf_values};
 
 struct OwnedDict {
     off: Vec<u32>,
@@ -213,7 +208,6 @@ unsafe fn merge_column(
 #[allow(clippy::too_many_arguments)]
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_dict_merge_plan_from`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_dict_merge_plan_from(
     p_0: *mut c_void,
     p_1: u32,
@@ -227,7 +221,7 @@ pub unsafe extern "C" fn sift_dict_merge_plan_from(
 ) -> *mut CDictMerge {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call_out(p_0, core::ptr::null_mut(), |out, eb| {
+        crate::f2::storage::common::pg_rs_call_out(p_0, core::ptr::null_mut(), |out, eb| {
             sift_rs_dict_merge_plan_from(p_0, p_1, p_2, p_3, p_4, p_5, p_6, p_7, p_8, out, eb)
         })
     }
@@ -403,7 +397,7 @@ pub unsafe extern "C" fn sift_rs_dict_merge_plan_from(
                 }
                 if !icx.is_null() {
                     // SAFETY: deletes temporary input memory context.
-                    unsafe { crate::r3_f2_pc_ffi::pg_mcxt_delete(icx) };
+                    unsafe { crate::f2::storage::common::pg_mcxt_delete(icx) };
                 }
                 if let Some(e) = load_err {
                     return Err(e);
@@ -429,7 +423,6 @@ pub unsafe extern "C" fn sift_rs_dict_merge_plan_from(
 
 /// # Safety
 /// Direct C-ABI entrypoint for `sift_dict_merge_spec`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_dict_merge_spec(
     m: *const CDictMerge,
     spec: *const CSiftPartSpec,
@@ -456,7 +449,6 @@ pub unsafe extern "C" fn sift_rs_dict_merge_spec(
 
 /// # Safety
 /// `m`, `rb`, `cols`, and `res` are valid pointers.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_dict_merge_finish(
     m: *const CDictMerge,
     rb: *const c_void,

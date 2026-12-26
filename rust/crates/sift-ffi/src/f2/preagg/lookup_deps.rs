@@ -3,8 +3,7 @@
 
 use core::ffi::{CStr, c_char, c_void};
 use core::mem::{offset_of, size_of};
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_f2_derived::lookup::{
     SIFT_KJ_SPEC_ENC_TAG, SIFT_LDEP_CODEC_BLOOM_ONLY, SIFT_LDEP_CODEC_FIXED64,
@@ -16,8 +15,8 @@ use sift_f2_derived::lookup::{
 };
 
 use crate::c_host::{sift_host_hash_bytes, sift_host_hash_bytes_ext};
-use crate::f2_derived_compact_ffi::derived::sift_deps_pool_parse;
-use crate::f2_derived_compact_ffi::{host_alloc_bytes, host_free_ptr};
+use crate::f2::storage::common::{host_alloc_bytes, host_free_ptr};
+use crate::f2::storage::derived::core::sift_deps_pool_parse;
 
 use super::{
     F2C_PV_LDEP_BLOOM, F2C_PV_LDEP_GRAN_FINISH, F2C_PV_LDEP_INTERSECT, F2C_PV_LDEP_MAP_HASH,
@@ -26,10 +25,7 @@ use super::{
 };
 
 const SIFT_KJ_SPEC_MASK: u32 = 0x00FF_FFFF;
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_DERIVED_LIST_DEPS;
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_KJ_MULTI_SPEC;
+use crate::f2::consts::{SIFT_DERIVED_LIST_DEPS, SIFT_KJ_MULTI_SPEC};
 
 /// C-ABI mirror of `SiftLookupDepsHdr` (32 bytes).
 #[repr(C)]
@@ -199,10 +195,7 @@ const _: () = assert!(offset_of!(SiftDerivedListPart, deps_pool_nstrings) == 352
 const _: () = assert!(offset_of!(SiftDerivedListPart, rdep_data) == 376);
 const _: () = assert!(offset_of!(SiftDerivedListPart, deps_loaded) == 405);
 
-#[inline]
-pub(crate) const fn align8(n: u64) -> u64 {
-    (n + 7) & !7
-}
+pub(crate) use crate::f2::storage::abi::granule::maxalign64 as align8;
 
 #[inline]
 pub(crate) const fn deps_spec_valid(spec: u64) -> bool {

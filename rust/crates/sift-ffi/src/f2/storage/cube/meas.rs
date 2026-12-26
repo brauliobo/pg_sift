@@ -3,8 +3,7 @@
 //! by `sift_f2_cube::map_meas`.
 
 use core::ffi::c_char;
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_f2_cube::map_meas::{
     SiftScopeBaseBins, SiftScopeMapMeasure, SiftScopeMapMeasures, base_bins_of, decode_base_bins,
@@ -12,7 +11,7 @@ use sift_f2_cube::map_meas::{
 };
 use sift_f2_cube::{SIFT_SCOPE_MEAS_CAP, SIFT_SCOPE_MEAS_WORDS, SiftMeasMask};
 
-use crate::f2_store::codec::core::export_vec_buf;
+use crate::f2::storage::codec::core::export_vec_buf;
 
 const MEAS_CAP: usize = SIFT_SCOPE_MEAS_CAP as usize;
 const MAP_KEY_BYTES: usize = 64;

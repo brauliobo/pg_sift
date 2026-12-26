@@ -1,32 +1,21 @@
 //! Rust leaf wrappers & migrated orchestration for `f2_agg_pg_scope_ext.c`.
-#![allow(unused_imports, dead_code)]
 
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::mem::{size_of, zeroed};
 use core::ptr;
 
-use sift_abi::agg::{
-    SAGG_C_F64, SAGG_C_TEXT, SAGG_COUNT_STAR, SIFT_CELL_INT, SIFT_VEC_LEN, SIFT_VEC_WORDS,
-    SVEC_DATUM, SVEC_STRVIEW,
-};
-use sift_abi::col::SIFT_COLS_INT;
-use sift_abi::pg::{
-    BOOLOID, BYTEAOID, FLOAT8OID, INT2OID, INT4OID, INT8OID, INVALID_BUFFER, JSONBOID, TEXTOID,
-};
+use sift_abi::pg::INT4OID;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
-use sift_f2_agg::scope::exec_ext::ScopeSpanC;
 
-use crate::f2e_f2agg_ffi::leaf_bridge::{
-    A_ARRAY_OP, A_DATUM_OP, A_EXPR_PRED, A_FUNC_TZ_OP, A_LIST_OP, A_MCXT_CREATE, A_MEM_TRACKER,
-    A_NODE_UNPACK, A_REL_META, A_REL_OPEN_CLOSE, A_STORE_META, A_STR_NODE, A_TYPE_OP,
-    F2AggLeafArgs, call_a, call_b, call_c, pg_list_len, pg_list_nth, pg_list_nth_int,
-    pg_mcxt_alloc, pg_mcxt_current, pg_mcxt_switch, pg_pfree,
+use crate::f2::agg::common::sift_host_pg_mcxt_delete;
+use crate::f2::scope::common::Datum;
+use crate::f2::scope::exec::run::abi::{CSiftScopeDerivedDim, CSiftScopeDerivedInput};
+use crate::f2::storage::leaf_bridge::{
+    A_ARRAY_OP, A_DATUM_OP, A_FUNC_TZ_OP, A_MCXT_CREATE, A_MEM_TRACKER, A_NODE_UNPACK, A_REL_META,
+    A_REL_OPEN_CLOSE, A_STORE_META, A_STR_NODE, A_TYPE_OP, F2AggLeafArgs, call_a, call_b, call_c,
+    pg_list_len, pg_list_nth, pg_list_nth_int, pg_mcxt_alloc, pg_mcxt_current, pg_mcxt_switch,
 };
-use crate::r3_f2as_ffi::sift_host_pg_mcxt_delete;
-use crate::r3_f2su_ffi::Datum;
-use crate::r3_f2su_ffi::scope_run::abi::{CSiftScopeDerivedDim, CSiftScopeDerivedInput};
 
-#[allow(unused_imports)]
 use crate::abi::consts::SIFT_BUDGET_WORK_MEM;
 use crate::f2::agg::consts::SIFT_MEM_GEN_BLOCK;
 
@@ -105,7 +94,7 @@ pub(crate) unsafe fn f2s_pg_list_op(
         }
         5 => {
             let a = unsafe {
-                crate::f2e_f2agg_ffi::leaf_bridge::qc(
+                crate::f2::storage::leaf_bridge::qc(
                     201,
                     3,
                     12,
@@ -131,7 +120,7 @@ pub(crate) unsafe fn f2s_pg_css_meta(
     nexprs: *mut i32,
     ptrs: *mut *const c_void,
 ) {
-    let a = unsafe { crate::f2e_f2agg_ffi::leaf_bridge::qc(201, 0, 0, &[css]) };
+    let a = unsafe { crate::f2::storage::leaf_bridge::qc(201, 0, 0, &[css]) };
     unsafe {
         *nps = a.s[0];
         *nexprs = a.s[1];
@@ -438,7 +427,7 @@ pub(crate) unsafe fn f2s_pg_rel_op(
             if st != SiftStatus::Ok {
                 return st;
             }
-            let sc = unsafe { &*a.p[1].cast::<crate::am_table_ffi::col_api::SiftColSchema>() };
+            let sc = unsafe { &*a.p[1].cast::<crate::table::col::api::SiftColSchema>() };
             unsafe {
                 *p0 = sc.cols.cast();
                 *p1 = a.p[2];
@@ -570,8 +559,8 @@ pub(crate) unsafe fn f2s_pg_derived_init(
             let _ = unsafe { call_c(201, &mut co, err) };
         }
     }
-    let _ = unsafe { crate::f2e_f2agg_ffi::leaf_bridge::lc(201, 2, 12, &[desc], err) };
-    let (st, sl) = unsafe { crate::f2e_f2agg_ffi::leaf_bridge::lc(200, 9, 15, &[desc], err) };
+    let _ = unsafe { crate::f2::storage::leaf_bridge::lc(201, 2, 12, &[desc], err) };
+    let (st, sl) = unsafe { crate::f2::storage::leaf_bridge::lc(200, 9, 15, &[desc], err) };
     if st != SiftStatus::Ok {
         return st;
     }
@@ -609,25 +598,9 @@ pub(crate) unsafe fn f2s_pg_derived_init(
     SiftStatus::Ok
 }
 
-#[allow(unused_imports)]
 use crate::f2::scope::store::impact_members::CSiftF2MemberRow;
 
-#[repr(C)]
-struct CSiftF2MemberRead {
-    mem: crate::r3_aex_ffi::group_abi::CSiftMemTracker,
-    out: *mut c_void,
-    keys: *const i64,
-    nkeys: u32,
-    _pad0: u32,
-    rows: *mut c_void,
-    last: CSiftF2MemberRow,
-    total: u32,
-    limit: u32,
-    map: *mut c_void,
-    by_key: bool,
-    _pad1: [u8; 7],
-    key: i64,
-}
+use crate::f2::scope::store::impact_members::CSiftF2MemberRead;
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn f2s_pg_live_key_members(
@@ -799,7 +772,7 @@ pub(crate) unsafe fn f2s_pg_live_key_members(
         }
     }
     if snap.is_null() && !use_snap.is_null() {
-        let _ur = unsafe { crate::f2e_f2agg_ffi::leaf_bridge::qc(201, 5, 12, &[use_snap]) };
+        let _ur = unsafe { crate::f2::storage::leaf_bridge::qc(201, 5, 12, &[use_snap]) };
     }
     st
 }

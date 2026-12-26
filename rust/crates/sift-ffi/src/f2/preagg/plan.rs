@@ -2,15 +2,10 @@
 
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::{offset_of, size_of};
-use core::ptr;
-use core::slice;
-pub use sift_abi::agg::SIFT_CELL_F8;
-pub use sift_abi::agg::SIFT_CELL_INT;
-pub use sift_abi::agg::SIFT_CELL_STR;
+use core::{ptr, slice};
+pub use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR};
 pub use sift_abi::col::SIFT_COLTAG_JNULL;
-pub use sift_abi::format::SIFT_PDIM_DICT32;
-pub use sift_abi::format::SIFT_PDIM_INT64;
-pub use sift_abi::format::SIFT_PDIM_NULLFLAG;
+pub use sift_abi::format::{SIFT_PDIM_DICT32, SIFT_PDIM_INT64, SIFT_PDIM_NULLFLAG};
 
 use sift_f2_preagg::wire::{
     SIFT_PAG_DIST_BM_BITS, SIFT_PAG_DIST_LIST_MAX, SIFT_PAG_ENUM_SLOTS, SIFT_PCUBE_ELEM_ENUM,
@@ -18,7 +13,7 @@ use sift_f2_preagg::wire::{
     SIFT_PREAGG_MAX_SKETCHES,
 };
 
-use crate::f2_derived_compact_ffi::preagg_types::SiftPreaggCubeDesc;
+use crate::f2::storage::preagg::types::SiftPreaggCubeDesc;
 
 use super::decl::{SiftPreaggDecl, sift_preagg_cube_declared, sift_preagg_decl_distinct};
 use super::distinct::SiftDictEnc;
@@ -26,36 +21,20 @@ use super::elem::sift_pag_add_elem_cubes;
 use super::elem_map::sift_pag_add_map_row_cubes;
 use super::soa_pack::SiftPreaggSketchSpec;
 
-#[allow(unused_imports)]
-pub use crate::abi::consts::SIFT_CHINT_AUTO;
-#[allow(unused_imports)]
-pub use crate::abi::consts::SIFT_CHINT_BOOL;
-#[allow(unused_imports)]
-pub use crate::abi::consts::SIFT_CHINT_F4;
-#[allow(unused_imports)]
-pub use crate::abi::consts::SIFT_CHINT_NUM64;
-#[allow(unused_imports)]
-pub use crate::f2::consts::SIFT_CHINT_DOC_PRESENT;
-#[allow(unused_imports)]
-pub use crate::f2::consts::SIFT_CHINT_KEY_PRESENT;
-#[allow(unused_imports)]
-pub use crate::f2::consts::SIFT_CHINT_LIST;
-#[allow(unused_imports)]
-pub use crate::f2::consts::SIFT_CHINT_NUM128;
+pub use crate::abi::consts::{SIFT_CHINT_AUTO, SIFT_CHINT_BOOL, SIFT_CHINT_F4, SIFT_CHINT_NUM64};
+pub use crate::f2::consts::{
+    SIFT_CHINT_DOC_PRESENT, SIFT_CHINT_KEY_PRESENT, SIFT_CHINT_LIST, SIFT_CHINT_NUM128,
+};
 
-pub const SIFT_PREAGG_V2_MAX_DIST: usize = 4;
+pub use crate::f2::consts::SIFT_PREAGG_V2_MAX_DIST;
 pub const SIFT_PAG_DECLARED_GROUPS: u32 = 4096;
-#[allow(unused_imports)]
-pub use crate::f2::consts::SIFT_PAG_MONTH_DAY_MAX;
-#[allow(unused_imports)]
-pub use crate::f2::consts::SIFT_PAG_MONTH_DAY_MIN;
+pub use crate::f2::consts::{SIFT_PAG_MONTH_DAY_MAX, SIFT_PAG_MONTH_DAY_MIN};
 
 pub use crate::f2::preagg::common::SIFT_PDIM_MONTH;
 
-pub use crate::f2::preagg::common::SIFT_PMEAS_F4;
-pub use crate::f2::preagg::common::SIFT_PMEAS_F8;
-pub use crate::f2::preagg::common::SIFT_PMEAS_INT64;
-pub use crate::f2::preagg::common::SIFT_PMEAS_NUM64;
+pub use crate::f2::preagg::common::{
+    SIFT_PMEAS_F4, SIFT_PMEAS_F8, SIFT_PMEAS_INT64, SIFT_PMEAS_NUM64,
+};
 
 const PAG_BUCKET_DIST_MAX_CARD: u32 = 4096;
 const PAG_SAMPLE_ROWS: usize = 16384;
@@ -176,14 +155,7 @@ struct ColInfo {
     card: u32,
 }
 
-#[inline]
-pub(crate) const fn fmix64(mut k: u64) -> u64 {
-    k ^= k >> 33;
-    k = k.wrapping_mul(0xff51_afd7_ed55_8ccd);
-    k ^= k >> 33;
-    k = k.wrapping_mul(0xc4ce_b9fe_1a85_ec53);
-    k ^ (k >> 33)
-}
+pub(crate) use crate::f2::preagg::distinct::fmix64;
 
 #[inline]
 pub(crate) fn pag_date_month(day: i32) -> i32 {

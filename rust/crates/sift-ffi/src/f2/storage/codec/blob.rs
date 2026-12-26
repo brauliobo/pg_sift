@@ -3,12 +3,11 @@
 //! (with `sift_colz_*_zdict` for zstd-dictionary string lists).
 
 #[cfg(feature = "host-pg")]
-use crate::r3_col_ffi::compress::{
+use crate::col::compress::{
     sift_colz_available, sift_colz_bound, sift_colz_compress_zdict, sift_colz_decompress_zdict,
 };
 use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_codec::{
@@ -19,9 +18,9 @@ use sift_host::SiftError;
 
 use crate::c_host::CAbiHost;
 use crate::codec_policy::SiftCcPolicy;
-use crate::f2_store::abi::PG_MAX_ALLOC_SIZE;
-use crate::f2_store::codec::core::export_vec_buf;
-use crate::f2_store::common::corrupt_data;
+use crate::f2::storage::abi::PG_MAX_ALLOC_SIZE;
+use crate::f2::storage::codec::core::export_vec_buf;
+use crate::f2::storage::common::corrupt_data;
 use crate::ffi_guard;
 
 const CC_ALG_ZSTD: c_int = 2;
@@ -113,7 +112,7 @@ const fn rup8(x: usize) -> usize {
 }
 
 #[inline]
-fn pad8(out: &mut Vec<u8>) {
+pub(crate) fn pad8(out: &mut Vec<u8>) {
     let rem = out.len() & 7;
     if rem != 0 {
         out.resize(out.len() + (8 - rem), 0);

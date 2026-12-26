@@ -3,9 +3,8 @@
 
 use core::ffi::c_void;
 use core::mem::size_of;
-use core::ptr;
-use core::slice;
 use core::sync::atomic::{AtomicBool, AtomicU32};
+use core::{ptr, slice};
 
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_f2_scope_store::chunk_wire::{
@@ -38,14 +37,9 @@ use crate::c_host::{
 };
 use crate::ffi_guard;
 
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_OPT_DIR_MAGIC;
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_OPT_STREAM_MAGIC_DSET;
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_OPT_STREAM_VER;
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_OPT_STREAM_VER_V2;
+use crate::f2::consts::{
+    SIFT_OPT_DIR_MAGIC, SIFT_OPT_STREAM_MAGIC_DSET, SIFT_OPT_STREAM_VER, SIFT_OPT_STREAM_VER_V2,
+};
 
 fn spans_match_range(
     a: &[CScopePlaneSpan],

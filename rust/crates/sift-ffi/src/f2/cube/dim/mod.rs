@@ -7,7 +7,6 @@ use core::cmp::Ordering;
 use core::ffi::{c_char, c_void};
 use core::mem::size_of;
 use core::ptr;
-use core::slice;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
@@ -459,17 +458,6 @@ pub(crate) unsafe fn sdim_sub_checked(
             // SAFETY: `drec` and `srec` are valid group records of `nk` keys.
             scube_group_sub_inner(a, drec, srec, nk, ext_loss, flt_loss, err)
         })
-    }
-}
-
-/// Ensures `slice` import is used cleanly across builds.
-#[allow(dead_code)]
-pub(crate) fn _dim_slice_guard(p: *const i64, n: usize) -> &'static [i64] {
-    if n == 0 || p.is_null() {
-        &[]
-    } else {
-        // SAFETY: internal guard only.
-        unsafe { slice::from_raw_parts(p, n) }
     }
 }
 

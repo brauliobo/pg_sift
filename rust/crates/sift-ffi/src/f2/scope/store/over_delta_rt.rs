@@ -1,83 +1,58 @@
 //! Pure-Rust MVCC-safe cross-query mini-delta caches (L0 slab, dirty-part DV,
 //! and rebuilt live-cube cache) (replaces 100% of `src/col/f2/scope/over_delta.c`).
 
-#![allow(unused_imports)]
 #![allow(private_interfaces)]
 
-use super::pg_host::{sift_pg_over_dv_meta_excludes, sift_pg_w4_xs_fallback};
+use super::pg_host::sift_pg_w4_xs_fallback;
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
-use std::collections::HashSet;
 
 use sift_abi::ffi::CRelFileLocator;
 use sift_abi::format::SIFT_PART_FLAG_DV_SETTLED;
 use sift_abi::{SiftErrBuf, SiftStatus};
 
-use crate::c_host::sift_host_alloc;
-use crate::f2::cube::abi::{SiftScopeCubeAccC, SiftScopeNeedMaskC, SiftScopeReadMaskC};
-use crate::f2::cube::mask::sift_rmask_want_span;
-use crate::f2_storage::cube::SiftMeasMaskC;
-use crate::f2d_storage_ffi::abi_structs::{CSiftPartTailView, CSiftPartitionEntry};
-use crate::flip7_core_root::cache_slot::{SiftCachePin, sift_pin_cache_unpin};
-use crate::r3_f2_pc_ffi::pg_rs_call;
+use crate::f2::storage::abi::structs::{CSiftPartTailView, CSiftPartitionEntry};
+use crate::f2::storage::common::pg_rs_call;
+use crate::sys::root::cache::slot::{SiftCachePin, sift_pin_cache_unpin};
 
 use super::INVALID_BLOCK_NUMBER;
 use super::caches::CSiftScopeSpan;
 use super::cfg_api::sift_f2s_predicate_slab;
 use super::cfg_structs::{CRowBuf, CScopeCfgFull, base_measures_of, sift_pg_store_is_table};
-use super::cow_api::{
-    sift_scope_dv_delta_put, sift_scope_live_cube_get, sift_scope_live_cube_put,
-    sift_scope_slab_cache_put,
-};
-use super::delta_api::{
-    sift_f2s_decode_dv_granules, sift_f2s_dv_entry_rows, sift_f2s_sink_add, sift_f2s_slot_dirty,
-};
+use super::cow_api::sift_scope_slab_cache_put;
 use super::dims_decode_rt::{sift_f2s_dim_slab, sift_f2s_dims_slab_exact};
-use super::ent_rt::{sift_f2s_owns, sift_f2s_owns_any};
-use super::hot_cache::{CSiftDvDeltaKey, CSiftLiveCubeKey, CSiftSlabCacheKey};
-use super::hot_cache_mvcc::{sift_scope_dv_delta_get, sift_scope_slab_cache_get};
+use super::ent_rt::sift_f2s_owns_any;
+use super::hot_cache::CSiftSlabCacheKey;
+use super::hot_cache_mvcc::sift_scope_slab_cache_get;
 use super::list_decode_rt::sift_f2s_lists_slab_exact;
 use super::map_rows::{sift_f2s_maps_slab_complete, sift_f2s_maps_slab_exact};
 use super::mem_replace::sift_f2s_mem_transient;
 use super::ops_api::{sift_f2s_mem_hold, sift_f2s_mem_release, sift_f2s_mem_slab};
 use super::over_core::{CSiftMeasMask, span_has};
 use super::over_exec::{
-    DvSigStampFfi, sift_rs_f2b_cached_slab_count, sift_rs_f2b_live_dv_sig,
-    sift_rs_f2b_slab_meas_null, sift_rs_f2b_slab_path_exact,
+    sift_rs_f2b_cached_slab_count, sift_rs_f2b_slab_meas_null, sift_rs_f2b_slab_path_exact,
 };
 use super::over_rowset::{
-    sift_rs_f2b_dv_entry_alloc, sift_rs_f2b_match_slab_tids, sift_rs_f2b_rowset_append_cached_slab,
-    sift_rs_f2b_rowset_copy_cached_part, sift_rs_f2b_rowset_to_cache_entry,
-    sift_rs_f2b_slab_entry_alloc, sift_rs_f2b_slab_entry_free,
+    sift_rs_f2b_rowset_append_cached_slab, sift_rs_f2b_rowset_copy_cached_part,
+    sift_rs_f2b_rowset_to_cache_entry, sift_rs_f2b_slab_entry_alloc, sift_rs_f2b_slab_entry_free,
 };
 use super::over_rt::{sift_f2s_added_slab_rows, sift_f2s_rowset_new};
-use super::pg_leaf::{
-    sift_host_current_mcxt, sift_host_pg_mcxt_delete, sift_pg_invariant_fail, sift_pg_mcxt_create,
-    sift_pg_mcxt_switch,
-};
 use super::query_rt::{sift_pg_vis_part_inserts_settled, sift_pg_vis_snap_xmin};
-use super::slot_meta_rt::{sift_f2s_granule_gone, sift_f2s_slot_dv};
 use super::store_structs::sift_pg_rel_locator_copy;
-use super::structs::{CScopeDv, CScopeDvDeltaEntry, CScopeParts, CScopeSlabCacheEntry, CScopeSlot};
+use super::structs::{CScopeParts, CScopeSlabCacheEntry, CScopeSlot};
 use super::w5a_structs::{
-    CCachedSlabRef, CChainStamp, CScopeAdded, CScopeRowSetFull, CScopeSlotFull,
-    OFF_PARTS_LIST_MEAS, OFF_PARTS_LIVE_ALL_SETTLED, OFF_PARTS_LIVE_DV_SIG,
-    OFF_PARTS_LIVE_SETTLED_AFTER, OFF_PARTS_LIVE_SIG_READY, OFF_PARTS_NEED_COMPLETE_MAPS,
-    OFF_PARTS_XC, parts_field, scale_time_i64, sift_pg_w5a_dv_stamp, sift_pg_w5a_f2_rel_hash,
-    sift_pg_w5a_href_rows, sift_pg_w5a_in_xact_xid, sift_pg_w5a_l0_slab_read,
-    sift_pg_w5a_l0_slab_stamp, sift_pg_w5a_part_set_read_page, sift_pg_w5a_pdel_idx_has,
-    sift_pg_w5a_pend_del_stamp, sift_pg_w5a_read_mask, sift_pg_w5a_rowbuf_copy_cells,
+    CCachedSlabRef, CChainStamp, CScopeRowSetFull, CScopeSlotFull, OFF_PARTS_LIST_MEAS,
+    OFF_PARTS_NEED_COMPLETE_MAPS, OFF_PARTS_XC, parts_field, scale_time_i64, sift_pg_w5a_dv_stamp,
+    sift_pg_w5a_f2_rel_hash, sift_pg_w5a_in_xact_xid, sift_pg_w5a_l0_slab_read,
+    sift_pg_w5a_l0_slab_stamp, sift_pg_w5a_pdel_idx_has, sift_pg_w5a_pend_del_stamp,
     sift_pg_w5a_rowbuf_free, sift_pg_w5a_rowbuf_new, sift_pg_w5a_rowbuf_reparent,
     sift_pg_w5a_snap_is_mvcc, sift_pg_w5a_vis_inserted_cached, sift_pg_w5a_xs_bypass,
-    slot_part_open,
 };
 
-#[allow(unused_imports)]
 #[path = "over_delta_rt_b.rs"]
 mod b;
-#[allow(unused_imports)]
-pub use self::b::*;
+pub(crate) use self::b::*;
 
 pub(super) const SIFT_DV_PART_CACHE_MAX_ROWS: u32 = 16_384;
 pub(super) const SIFT_SLAB_CACHE_MAX_ROWS: u32 = 16_384;

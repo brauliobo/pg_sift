@@ -4,10 +4,10 @@
 //! - `src/col/f2/preagg/spec_inputs.c` (`sift_preagg_spec_mark_inputs`)
 //! - `src/col/f2/preagg/merge_index_finish.c` (`sift_preagg_index_finish`)
 
+use crate::f2::agg::source::store_schema_ops::sift_f2_store_attr_leaves;
 use crate::f2::preagg::inline_compat::sift_host_stat_add as sift_stat_add;
 use crate::f2::preagg::overlay::sift_preagg_global_keep_root;
-pub(crate) use crate::r3_core_ffi::crt::io_meta::sift_meta_resolve_minor;
-use crate::r3_f2as_ffi::store_schema_ops::sift_f2_store_attr_leaves;
+pub(crate) use crate::sys::crt::host::io_meta::sift_meta_resolve_minor;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::{MaybeUninit, size_of};
 use core::ptr;
@@ -15,11 +15,11 @@ use sift_abi::format::SIFT_F2_FMT_2_4;
 
 use sift_f2_preagg::global_finish::SiftGlobalTally;
 
-use crate::f2_derived_compact_ffi::{SiftPartDesc, host_alloc_bytes};
-use crate::f2d_storage_ffi::abi::CSecDirEntry;
-use crate::f2d_storage_ffi::abi_structs::CSiftPart;
-use crate::r3_f2_gp_ffi::granule_part_ffi::write_abi::{CPartIn, CSecInput};
-use crate::r3_f2_pc_ffi::pg_rs_call;
+use crate::f2::storage::abi::SiftPartDesc;
+use crate::f2::storage::abi::base::CSecDirEntry;
+use crate::f2::storage::abi::structs::CSiftPart;
+use crate::f2::storage::common::{host_alloc_bytes, pg_rs_call};
+use crate::f2::storage::granule::part::write_abi::{CPartIn, CSecInput};
 
 use super::api::CPreaggMergePart;
 use super::api::build_idx::sift_preagg_write_payload;
@@ -50,25 +50,15 @@ use super::plan::SiftPreaggPlan;
 const F2C_PV_PREAGG_INDEX_FINISH: c_int = 57;
 const F2C_PV_MARK_INPUTS: c_int = 58;
 
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_DERIVED_BATCH_DV;
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_DERIVED_GLOBAL_GEN;
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_PREAGG_GLOBAL;
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_PSTREAM_MERGE_ONLY;
-use crate::f2::preagg::common::SIFT_DERIVED_CONTRIB_GEN_BASE;
-use crate::f2::preagg::common::SIFT_DERIVED_GLOBAL_MEMBER;
-use crate::f2::preagg::common::SIFT_DERIVED_GRANULE_LINKS;
-use crate::f2::preagg::common::SIFT_DERIVED_PART_ID;
-use crate::f2::preagg::common::SIFT_DERIVED_PART_PARTIALS;
-use crate::f2::preagg::common::SIFT_PREAGG_GRANULE;
-const SIFT_SEC_FLAG_INLINE: u16 = 1u16 << 1;
-#[allow(unused_imports)]
-use crate::f2::consts::SEC_PREAGG;
-#[allow(unused_imports)]
-use crate::f2::consts::SEC_PREAGG_ROLLUP;
+use crate::f2::consts::{
+    SIFT_DERIVED_BATCH_DV, SIFT_DERIVED_GLOBAL_GEN, SIFT_PREAGG_GLOBAL, SIFT_PSTREAM_MERGE_ONLY,
+};
+use crate::f2::preagg::common::{
+    SIFT_DERIVED_CONTRIB_GEN_BASE, SIFT_DERIVED_GLOBAL_MEMBER, SIFT_DERIVED_GRANULE_LINKS,
+    SIFT_DERIVED_PART_ID, SIFT_DERIVED_PART_PARTIALS, SIFT_PREAGG_GRANULE,
+};
+
+use crate::f2::consts::{SEC_PREAGG, SEC_PREAGG_ROLLUP, SIFT_SEC_FLAG_INLINE};
 
 const SIFT_GLOBAL_DROP: c_int = 0;
 const SIFT_GLOBAL_REUSE: c_int = 1;
@@ -144,14 +134,18 @@ struct PreaggSpecInfo {
 
 unsafe fn sift_part_write(rel: *mut c_void, part_in: *const CPartIn) -> SiftPartDesc {
     unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call_out(rel, core::mem::zeroed(), |d: &mut SiftPartDesc, eb| {
-            crate::r3_f2_gp_ffi::f2_part_ffi::format_exports::sift_r3_part_write(
-                rel,
-                part_in.cast(),
-                (d as *mut SiftPartDesc).cast(),
-                eb,
-            )
-        })
+        crate::f2::storage::common::pg_rs_call_out(
+            rel,
+            core::mem::zeroed(),
+            |d: &mut SiftPartDesc, eb| {
+                crate::f2::storage::part::base::format_exports::sift_r3_part_write(
+                    rel,
+                    part_in.cast(),
+                    (d as *mut SiftPartDesc).cast(),
+                    eb,
+                )
+            },
+        )
     }
 }
 
@@ -161,7 +155,7 @@ unsafe fn sift_part_in_memory(
     desc: *mut SiftPartDesc,
 ) -> *const c_void {
     unsafe {
-        crate::r3_f2_gp_ffi::f2_part_ffi::api::sift_part_in_memory(rel, part_in.cast(), desc.cast())
+        crate::f2::storage::part::base::api::sift_part_in_memory(rel, part_in.cast(), desc.cast())
             .cast_const()
     }
 }
@@ -189,9 +183,7 @@ unsafe extern "C" {
 
 }
 
-use crate::f2::preagg::common::bms_add_member;
-use crate::f2::preagg::common::bms_next_member;
-#[allow(dead_code)]
+use crate::f2::preagg::common::{bms_add_member, bms_next_member};
 #[inline]
 unsafe fn sift_uncommitted_guard_track_part(
     guard: *mut c_void,
@@ -205,7 +197,7 @@ unsafe fn sift_uncommitted_guard_track_part(
 }
 use crate::f2::preagg::common::sift_manifest_new_gen;
 
-use crate::core_runtime::spool_ffi::{
+use crate::sys::runtime::spool::{
     sift_spool_len, sift_spool_rewind, sift_spool_seek, sift_spool_spilled,
 };
 
@@ -252,7 +244,7 @@ pub(crate) unsafe fn sift_preagg_merge_ranges(
     len: *mut u64,
 ) -> *mut c_void {
     let info = unsafe { read_spec_info(spec) };
-    let by_granule = info.granularity == SIFT_PREAGG_GRANULE
+    let by_granule = info.granularity == SIFT_PREAGG_GRANULE as i32
         || (n > 0
             // SAFETY: `n > 0` guarantees `ranges[0]` is readable.
             && (unsafe { (*ranges).flags } & SIFT_DERIVED_PART_PARTIALS) != 0);
@@ -274,7 +266,7 @@ pub(crate) unsafe fn sift_preagg_merge_ranges(
         }
     }
     let out_gran = if by_granule {
-        SIFT_PREAGG_GRANULE
+        SIFT_PREAGG_GRANULE as i32
     } else {
         info.granularity
     };
@@ -302,7 +294,7 @@ unsafe fn write_one_range(
     partials: CSecInput,
     build: *mut SiftDerivedBuildPrefix,
 ) {
-    let by_granule = info.granularity == SIFT_PREAGG_GRANULE;
+    let by_granule = info.granularity == SIFT_PREAGG_GRANULE as i32;
     // SAFETY: `build` is valid.
     let gran_links = unsafe { (*build).ledger.header.link_mode } == SIFT_DERIVED_GRANULE_LINKS;
     let batch_dv = by_granule || (gran_links && (!partials.data.is_null() || part.ngranules == 1));
@@ -372,7 +364,7 @@ pub(crate) unsafe fn sift_preagg_write_ranges(
             (*ranges).granule_rows,
         )
     };
-    let by_granule = info.granularity == SIFT_PREAGG_GRANULE;
+    let by_granule = info.granularity == SIFT_PREAGG_GRANULE as i32;
     let mut wp = SiftWriteRangesPlanC::default();
     // SAFETY: calls Rust planner via `pg_rs_call`.
     unsafe {
@@ -516,7 +508,7 @@ pub unsafe extern "C" fn sift_preagg_index_finish(
     unsafe {
         let info = read_spec_info(opaque);
         if info.has_lookup {
-            crate::r3_f2_pc_ffi::lookup_route_ffi::lookup_route_finish(
+            crate::f2::storage::lookup::route::lookup_route_finish(
                 index,
                 opaque,
                 previous,

@@ -1,9 +1,9 @@
 //! Direct C-ABI entrypoints replacing `src/col/f2/compact/compact.c` (848 C LOC):
 //! `sift_compact_write_slice`, `sift_compact_batch_write`, and `sift_partition_compact_opts`.
 
-use crate::f2c_preagg_derived_ffi::pdl_pg::derived_am::sift_derived_request_for_base;
-use crate::maint_pg_ffi::pacer::sift_maint_worker_budget_bytes;
-pub(crate) use crate::r3_core_ffi::crt::runtime::sift_part_lock_acquire;
+use crate::f2::preagg::pdl_pg::derived_am::sift_derived_request_for_base;
+pub(crate) use crate::sys::crt::host::runtime::sift_part_lock_acquire;
+use crate::sys::maint::pacer::sift_maint_worker_budget_bytes;
 use core::ffi::{c_int, c_void};
 use core::mem::{size_of, zeroed};
 use core::ptr;
@@ -12,28 +12,28 @@ use sift_abi::HostMemCtx;
 use sift_f2_compact::sink::SettledRows;
 use sift_f2_compact::write_outputs::{OnlinePlan, WriteMode, compact_online, write_outputs};
 
-use crate::f2b_scope_ffi::prebuilt_lineage_ffi::CSiftLineageFoldBuf;
-use crate::f2d_storage_ffi::abi::{
+use crate::f2::agg::stats::synopsis::sift_col_plan_synopsis_refresh;
+use crate::f2::scope::store::prebuilt_lineage::CSiftLineageFoldBuf;
+use crate::f2::storage::abi::base::{
     CExtent, CRelFileLocator, pg_alloc, sift_f2d_current_mcxt, sift_f2d_mcxt_switch,
     sift_f2d_rel_locator,
 };
-use crate::f2d_storage_ffi::abi_structs::{CSiftCompactCut, CSiftPartDesc, CSiftPartSpec};
-use crate::f2d_storage_ffi::compact_core_ffi::ext::{
+use crate::f2::storage::abi::structs::{CSiftCompactCut, CSiftPartDesc, CSiftPartSpec};
+use crate::f2::storage::compact::exec::CSiftCompactResult;
+use crate::f2::storage::compact::exec_core::ext::{
     sift_compact_release_outputs, sift_compact_release_outputs_quiet,
 };
-use crate::f2d_storage_ffi::compact_core_ffi::{sift_compact_read_inputs, sift_rs_compact_bits_of};
-use crate::f2d_storage_ffi::compact_exec_ffi::CSiftCompactResult;
-use crate::f2d_storage_ffi::compact_sink_ffi::{
+use crate::f2::storage::compact::exec_core::{sift_compact_read_inputs, sift_rs_compact_bits_of};
+use crate::f2::storage::compact::sink::{
     CompactJobState, CompactOnlineState, PgCompact, sift_f2c_fold_finish,
 };
-use crate::f2d_storage_ffi::xform_draft_ffi::CSiftTransformDraft;
-use crate::f2e_f2agg_ffi::synopsis::sift_col_plan_synopsis_refresh;
-use crate::flip7_core_root::extent::{SiftExtVec, sift_ext_vec_add};
-use crate::r3_core_ffi::CFullTransactionId;
-use crate::r3_core_ffi::memtrack::{CMemTracker, sift_mem_end, sift_mem_init_sub, sift_mem_used};
-use crate::r3_core_ffi::part_lock::sift_part_lock_release;
-use crate::r3_core_ffi::xid_cache::{CXidHorizonCache, sift_xid_horizon_init};
-use crate::r3_f2_gp_ffi::delvec_ffi::api::sift_dv_extents_push;
+use crate::f2::storage::compact::xform_draft::CSiftTransformDraft;
+use crate::f2::storage::l0::delvec::api::sift_dv_extents_push;
+use crate::sys::crt::CFullTransactionId;
+use crate::sys::crt::memtrack::{CMemTracker, sift_mem_end, sift_mem_init_sub, sift_mem_used};
+use crate::sys::crt::part_lock::sift_part_lock_release;
+use crate::sys::crt::xid_cache::{CXidHorizonCache, sift_xid_horizon_init};
+use crate::sys::root::extent::{SiftExtVec, sift_ext_vec_add};
 
 use super::batch_api::sift_compact_batch_record_xform;
 use super::pg_try::{
@@ -45,25 +45,20 @@ use super::pg_try::{
 use super::xform_lineage_api::sift_transform_inline_ok;
 use super::xform_log_api::sift_transform_dep_hint_end;
 
-use crate::f2::storage::abi::consts::SIFT_COMPACT_JOIN_ONLY;
-use crate::f2::storage::abi::consts::SIFT_COMPACT_TRY_JOIN;
+use crate::f2::storage::abi::consts::{SIFT_COMPACT_JOIN_ONLY, SIFT_COMPACT_TRY_JOIN};
 const SIFT_COMPACT_DROP_DEAD: c_int = 2;
 const SIFT_COMPACT_FAIL_NONE: c_int = 0;
 const SIFT_COMPACT_FAIL_LOCK_BUSY: c_int = 1;
-use crate::f2::storage::abi::consts::SIFT_COMPACT_PAR_DONE;
-use crate::f2::storage::abi::consts::SIFT_COMPACT_PAR_OFF;
-use crate::f2::storage::abi::consts::SIFT_COMPACT_PAR_UNSETTLED;
-use crate::f2::storage::abi::consts::SIFT_PAG_BUDGET_SLACK;
+use crate::f2::storage::abi::consts::{
+    SIFT_COMPACT_PAR_DONE, SIFT_COMPACT_PAR_OFF, SIFT_COMPACT_PAR_UNSETTLED, SIFT_PAG_BUDGET_SLACK,
+};
 
 #[inline]
 unsafe fn sift_host_pin_heap() {
     unsafe { crate::f2::storage::compact::exec_core::batch_api::sift_host_pin_heap() };
 }
 
-#[inline]
-unsafe fn sift_f2s_bridge_needed(rel: *mut c_void) -> bool {
-    unsafe { crate::f2::scope::store::bridge_rt::sift_f2s_bridge_needed(rel) }
-}
+use crate::f2::storage::compact::exec_core::batch_api::sift_f2s_bridge_needed;
 
 #[inline]
 unsafe fn sift_f2s_bridge_finish(slot: c_int, committed: bool) {
@@ -71,7 +66,7 @@ unsafe fn sift_f2s_bridge_finish(slot: c_int, committed: bool) {
 }
 
 #[inline]
-unsafe fn sift_f2s_lineage_abort(rel: *mut c_void, lineage: *mut c_void) {
+pub(crate) unsafe fn sift_f2s_lineage_abort(rel: *mut c_void, lineage: *mut c_void) {
     unsafe { crate::f2::scope::store::lineage_api::sift_f2s_lineage_abort(rel, lineage) };
 }
 
@@ -83,11 +78,8 @@ unsafe fn sift_derived_list_prepare(rel: *mut c_void) -> super::pg_try::CDerived
     }
 }
 
-#[inline]
-unsafe fn sift_derived_list_view_end(view: *mut c_void) {
-    unsafe { crate::f2::preagg::lookup_host_rs::sift_derived_list_view_end(view.cast()) };
-}
-use crate::f2d_storage_ffi::compact_core_ffi::f2cv_op::{
+use crate::f2::storage::compact::exec_core::batch_api::sift_derived_list_view_end;
+use crate::f2::storage::compact::exec_core::f2cv_op::{
     sift_f2c_compact_note, sift_f2c_rel_is_table, sift_transform_has_preagg,
 };
 
@@ -183,7 +175,7 @@ pub unsafe extern "C" fn sift_compact_write_slice(
                     &mut eb,
                 );
                 if st != sift_abi::SiftStatus::Ok {
-                    return Err(crate::f2d_storage_ffi::err_from_buf(st, &eb));
+                    return Err(crate::f2::storage::common::err_from_buf(st, &eb));
                 }
             }
             let mut rel_ext = rel_ext_init;
@@ -614,14 +606,4 @@ pub unsafe extern "C" fn sift_partition_compact_opts(
     }
 }
 
-#[inline]
-pub(crate) unsafe fn sift_mem_allocset_exact_create(
-    parent: *mut HostMemCtx,
-    name: *const core::ffi::c_char,
-) -> *mut HostMemCtx {
-    // SAFETY: forwards opaque PG MemoryContext pointer across `HostMemCtx` alias.
-    unsafe {
-        crate::r3_core_ffi::crt::runtime_ext::sift_mem_allocset_exact_create(parent.cast(), name)
-            .cast()
-    }
-}
+pub(crate) use crate::f2::storage::compact::exec_core::batch_api::sift_mem_allocset_exact_create;

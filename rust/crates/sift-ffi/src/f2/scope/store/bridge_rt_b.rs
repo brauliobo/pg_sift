@@ -1,52 +1,36 @@
 //! Pure-Rust shared-memory compaction bridge for live scope summaries
 //! (replaces 100% of `src/col/f2/scope/bridge.c`).
 
-#![allow(unused_imports)]
 use super::super::pg_host::{
-    sift_pg_horizon_vac_begin, sift_pg_rel_locator, sift_pg_w6a_bridge_cv_broadcast,
-    sift_pg_w6a_bridge_cv_cancel, sift_pg_w6a_bridge_cv_prepare, sift_pg_w6a_bridge_cv_sleep,
-    sift_pg_w6a_bridge_lock, sift_pg_w6a_bridge_part_extents, sift_pg_w6a_bridge_register_exit,
-    sift_pg_w6a_bridge_register_xact, sift_pg_w6a_bridge_rel_flags, sift_pg_w6a_bridge_shm,
-    sift_pg_w6a_bridge_shm_cached, sift_pg_w6a_bridge_stripe, sift_pg_w6a_bridge_unlock,
-    sift_pg_w6a_cur_subxid, sift_pg_w6a_dv_stream_len, sift_pg_w6a_ext_vec_add,
-    sift_pg_w6a_part_read_tids, sift_pg_w6a_phase_visit, sift_pg_w6a_proc_alive,
-    sift_pg_w6a_proc_self, sift_pg_w6a_top_fxid,
+    sift_pg_rel_locator, sift_pg_w6a_bridge_cv_cancel, sift_pg_w6a_bridge_cv_prepare,
+    sift_pg_w6a_bridge_cv_sleep, sift_pg_w6a_bridge_lock, sift_pg_w6a_bridge_register_exit,
+    sift_pg_w6a_bridge_register_xact, sift_pg_w6a_bridge_shm_cached, sift_pg_w6a_bridge_stripe,
+    sift_pg_w6a_bridge_unlock, sift_pg_w6a_cur_subxid, sift_pg_w6a_dv_stream_len,
+    sift_pg_w6a_part_read_tids, sift_pg_w6a_phase_visit, sift_pg_w6a_proc_self,
 };
-use core::cell::Cell;
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 
-use sift_abi::ffi::{CRelFileLocator, CSiftExtent};
-use sift_abi::format::SIFT_PART_FLAG_PACKED_SLOT;
 use sift_abi::{SiftErrBuf, SiftStatus};
 
 use crate::c_host::sift_host_free;
-use crate::f2::cube::abi::SiftScopeMetaC;
-use crate::f2_derived_compact_ffi::SiftPartDesc;
-use crate::r3_f2_pc_ffi::pg_rs_call;
+use crate::f2::storage::abi::SiftPartDesc;
+use crate::f2::storage::common::pg_rs_call;
 
 use super::super::INVALID_BLOCK_NUMBER;
 use super::super::build_cur_bridge::{
     sift_rs_f2b_bhold_defer, sift_rs_f2b_bhold_drain, sift_rs_f2b_bhold_has_room,
     sift_rs_f2b_bhold_push, sift_rs_f2b_bhold_remove, sift_rs_f2b_bhold_subxact,
-    sift_rs_f2b_bridge_propagate_named, sift_rs_f2b_extents_overlap, sift_rs_f2b_part_dv_sig,
 };
-use super::super::cur_rt::sift_f2s_meta_map;
 use super::super::cur_twohop::sift_rs_f2b_bridge_coverage_walk;
-use super::super::delta_rt::sift_host_pg_mcxt_reset;
-use super::super::lineage_api::{
-    sift_f2s_foreach_summary, sift_f2s_lineage_has_folded, sift_f2s_lineage_prune,
-};
+use super::super::lineage_api::sift_f2s_lineage_has_folded;
 use super::super::named_parts::CBridgeDeletes;
-use super::super::pg_leaf::{
-    sift_host_current_mcxt, sift_host_pg_mcxt_delete, sift_pg_mcxt_create, sift_pg_mcxt_switch,
-};
-use super::super::slot_rt::{sift_f2s_gen_map_find, sift_f2s_gen_map_put};
+use super::super::pg_leaf::{sift_host_pg_mcxt_delete, sift_pg_mcxt_switch};
+use super::super::slot_rt::sift_f2s_gen_map_put;
 use super::super::store_structs::CGenMap;
-use super::super::w6_structs::{CExtVec, SIFT_BRIDGE_MAX_HOPS, SIFT_SCOPE_OVERLAY_MAX_ROWS};
+use super::super::w6_structs::{SIFT_BRIDGE_MAX_HOPS, SIFT_SCOPE_OVERLAY_MAX_ROWS};
 
-#[allow(unused_imports)]
 use super::*;
 
 /// Replaces `sift_f2s_bridge_prune_shm` (`src/col/f2/scope/bridge.c`).
@@ -268,7 +252,7 @@ pub(crate) unsafe fn sift_f2s_bridge_deletes(
         if rs != SiftStatus::Ok {
             return rs;
         }
-        let mut dir: *const crate::f2d_storage_ffi::abi::CGranuleDesc = ptr::null();
+        let mut dir: *const crate::f2::storage::abi::base::CGranuleDesc = ptr::null();
         let rs = unsafe {
             super::super::w5a_structs::sift_pg_w5a_part_granule_dir(
                 rel,

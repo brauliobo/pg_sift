@@ -2,16 +2,15 @@
 //! tightening (`src/col/f2/key/plan.h`), part 2 of 2 (with `key_plan.rs`).
 
 use core::cmp::Ordering;
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_f2_wire::key_marks::enc::{
     SIFT_KEY_BYTES_MAX, SIFT_KEY_COLS_MAX, SIFT_KEYCOL_DESC, SiftKeyCol, SiftKeySpec,
 };
 
-use crate::f2_store::meta::key_enc::{SiftKeyValC, sift_key_enc_val};
-use crate::f2_store::meta::key_marks::SiftKeyMarksC;
-use crate::f2_store::meta::key_plan::{
+use crate::f2::storage::meta::key_enc::{SiftKeyValC, sift_key_enc_val};
+use crate::f2::storage::meta::key_marks::SiftKeyMarksC;
+use crate::f2::storage::meta::key_plan::{
     Bound, SIFT_KEY_PLAN_EMPTY, SIFT_KEY_PLAN_FULL, SIFT_KEY_PLAN_RANGES, SIFT_KOP_GE, SIFT_KOP_LE,
     SIFT_KOP_LT, SiftKeyPlanC, SiftMarkRangeC, bound_enc, bound_image, bound_succ, plan_range,
     plan_ranges_mut,

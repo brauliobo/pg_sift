@@ -5,8 +5,7 @@
 //! into Rust while keeping PG Datum conversions/allocations behind `SIFT_HOST_TRY` hooks.
 
 use core::ffi::c_void;
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_agg::scope::r3_exec::{
@@ -50,13 +49,13 @@ fn match_dim_cell_check_inex(
     Ok(Some(matched))
 }
 
-use crate::f2::scope::exec::core::sift_f2_scope_dim_set_match;
-use crate::f2::scope::legacy_r3::{
+use crate::f2::scope::common::{
     Datum, R3ScopeAggDesc, R3ScopeDimFilterDesc, R3ScopeSpecInfo, ScopeAggAccC, check_interrupts,
     r3_pg_scope_col_at, r3_pg_scope_dim_filter_desc, r3_pg_scope_fclause_info,
     r3_pg_scope_join_filter_match, r3_pg_scope_spec_info, scope_rec_size, scope_rec_view,
 };
-use crate::f2_storage::cube::{
+use crate::f2::scope::exec::core::sift_f2_scope_dim_set_match;
+use crate::f2::storage::cube::core::{
     SiftScopeCubeAccC, SiftScopeGroupBinsC, SiftScopeGroupExtC, SiftScopeGroupMC, SiftScopeShapeC,
 };
 
@@ -85,16 +84,7 @@ pub struct R3DimGroupMeta {
 
 pub(crate) use crate::f2::scope::exec::run::r3_compat::*;
 
-/// MurmurHash3 finalizer matching C `sift_fmix64` (`src/core/hash.h`),
-/// used by `pg_dim_fetch.c` when populating `SiftScopeJoinExt.pk_keys`.
-#[inline]
-const fn c_sift_fmix64(mut x: u64) -> u64 {
-    x ^= x >> 33;
-    x = x.wrapping_mul(0xff51_afd7_ed55_8ccd);
-    x ^= x >> 33;
-    x = x.wrapping_mul(0xc4ce_b9fe_1a85_ec53);
-    x ^ (x >> 33)
-}
+use crate::f2::storage::compact::exec_core::hybrid_point_api::fmix64 as c_sift_fmix64;
 
 /// Direct live export of `sift_f2_scope_ext_pk_lookup`.
 ///
@@ -399,7 +389,7 @@ pub(crate) fn ext_accumulate_aggs(
                 shape, gm, ge, gb, a.attno, cnt, a.kind, a.fclause, true,
             );
         let mut st: ScopeAggAccState = aggs_out[j].to_state();
-        if !crate::f2::scope::legacy_r3::acc_dim_group_exact(
+        if !crate::f2::scope::common::acc_dim_group_exact(
             &mut st, a.kind, a.fclause, false, false, cnt, 0, m_nn, m_sum, m_sum_f, is_float,
             ext_mm, bin_cnt,
         ) {

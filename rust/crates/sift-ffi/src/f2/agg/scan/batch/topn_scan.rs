@@ -20,30 +20,27 @@ use super::topn::{
     STOK_GRANULE, STOK_KEY_FRONTIER, STOK_L0_SLAB, STOK_PARTITION, TOP_OPS, TopSrc,
     expand_partition, f64_order_i64, part_close, part_of, pending, push_granule,
 };
-use crate::f2d_storage_ffi::abi_structs::CSiftPartTailView;
-use crate::f2e_f2agg_ffi::host_alloc_in;
-use crate::f2e_f2agg_ffi::scan_fill_ffi::pg_scan_host::{
+use crate::f2::agg::common::{err_failed, err_status, host_alloc_in};
+use crate::f2::agg::scan::fill::pg_scan_host::{
     mcxt_switch, sift_host_pg_mcxt_delete, sift_host_pg_mcxt_reset, sift_pg_topn_op,
     sift_pg_topn_phase_and_cap,
 };
-use crate::guard::{opt_slice, opt_slice_mut};
-use crate::r3_aex_ffi::win_plan_ffi::CSiftTopNWinRow;
-use crate::r3_core_ffi::progress_ops::sift_progress_inputs;
-use crate::r3_f2_pc_ffi::pg_rs_call;
-use crate::r3_f2as_ffi::agg_table_arms::{
+use crate::f2::agg::source::table_arms::{
     f2agg_part_why, sift_r3_rs_f2agg_end, sift_r3_rs_f2agg_fetch, sift_r3_rs_f2agg_granule_begin,
     sift_r3_rs_f2agg_granule_tids_rows, sift_r3_rs_f2agg_granule_views_rows, sift_r3_rs_f2agg_slab,
     sift_r3_rs_f2agg_vet,
 };
-use crate::r3_f2as_ffi::{err_failed, err_status};
+use crate::f2::storage::abi::structs::CSiftPartTailView;
+use crate::f2::storage::common::pg_rs_call;
+use crate::guard::{opt_slice, opt_slice_mut};
+use crate::r3_aex_ffi::win_plan_ffi::CSiftTopNWinRow;
+use crate::sys::crt::progress_ops::sift_progress_inputs;
 
 use crate::f2::storage::abi::consts::SIFT_POINT_ROWS_MAX;
 const SIFT_PROGRESS_UNITS: u32 = 4096;
-#[allow(unused_imports)]
 use crate::f2::consts::SIFT_VET_NONE;
 
 /// C-ABI mirror of `F2AggGranState` (`src/col/f2/agg/read.h`, 224 bytes).
-#[allow(unused_imports)]
 use crate::f2::agg::leaf::pg_leaf::CF2AggGranState;
 
 const _: () = {

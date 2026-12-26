@@ -2,16 +2,15 @@
 
 use core::cell::RefCell;
 use core::ffi::{c_int, c_void};
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
-use crate::f2d_storage_ffi::abi::{
+use crate::f2::storage::abi::base::{
     CExtent, CRelFileLocator, pg_alloc, sift_f2d_fsm_release_try, sift_f2d_register_preferred_cbs,
     sift_f2d_rel_locator, sift_f2d_top_xact_mcxt,
 };
-use crate::f2d_storage_ffi::{err_from_buf, oom_err};
+use crate::f2::storage::common::{err_from_buf, oom_err};
 use crate::ffi_guard;
 
 struct PreferredState {
@@ -53,7 +52,6 @@ fn rel_matches(rel: *mut c_void, st: &PreferredState) -> bool {
 
 /// # Safety
 /// `rel` must be a valid PostgreSQL `Relation`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_part_preferred_of(rel: *mut c_void) -> bool {
     PREFERRED.with(|cell| rel_matches(rel, &cell.borrow()))
 }
@@ -113,7 +111,6 @@ pub unsafe extern "C" fn sift_rs_part_prefer_extents(
 
 /// # Safety
 /// `locator` must point to a readable `RelFileLocator`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_part_discard_preferred(locator: *const CRelFileLocator) {
     if locator.is_null() {
         return;
@@ -162,7 +159,6 @@ pub unsafe extern "C" fn sift_rs_part_release_preferred(
 
 /// # Safety
 /// `want` and `out` are valid writable pointers (`out` has space for all taken extents).
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_part_take_preferred(
     rel: *mut c_void,
     want: *mut u64,

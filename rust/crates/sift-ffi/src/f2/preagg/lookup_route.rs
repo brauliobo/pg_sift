@@ -1,15 +1,13 @@
 //! Live C-ABI FFI exports replacing pure routing validation and budget helpers in
 //! `src/col/f2/lookup/route.c`.
 
-use crate::maint_pg_ffi::pace_crash::sift_f2_step_budget;
-use crate::maint_pg_ffi::runtime::sift_maint_step_active;
-use crate::maint_pg_ffi::runtime::sift_maint_step_spent;
+use crate::sys::maint::pace_crash::sift_f2_step_budget;
+use crate::sys::maint::runtime::{sift_maint_step_active, sift_maint_step_spent};
 use core::ffi::{c_char, c_void};
 use core::mem::size_of;
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
-use crate::f2_part_l0_ffi::rdep_read::{sift_rdep_validate, sift_rdep_validate_header};
+use crate::f2::storage::l0::rdep_read::{sift_rdep_validate, sift_rdep_validate_header};
 
 const SIFT_LOOKUP_ROUTE_MAGIC: u32 = 0x5452_4B4C; // "LKRT"
 const SIFT_LOOKUP_ROUTE_VERSION: u16 = 1;
@@ -48,10 +46,7 @@ pub struct SiftLookupRouteHdr {
 
 const _: () = assert!(size_of::<SiftLookupRouteHdr>() == 104);
 
-#[inline]
-const fn align8(n: u64) -> u64 {
-    (n + 7) & !7
-}
+use crate::f2::storage::abi::granule::maxalign64 as align8;
 
 /// Charges `bytes` against a refresh planning budget and checks step budget exhaustion.
 ///

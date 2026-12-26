@@ -16,7 +16,7 @@ unsafe fn plan_combined_key(
     nheld: u32,
     src: *const c_void,
     retired: &[SiftScopeGranRangeC],
-    p: *mut SiftKeyPlanC,
+    p: *mut SiftCubeKeyPlanC,
     sub_granules: *mut u64,
     job: *mut c_void,
     planned_out: &mut bool,
@@ -183,7 +183,7 @@ unsafe fn finish_part_swap_job(
     spec: *const c_void,
     pm: *mut SiftScopePairMapC,
     swap: *const SiftScopePartSwapC,
-    plans: *mut SiftKeyPlanC,
+    plans: *mut SiftCubeKeyPlanC,
     keys: &[i64],
     src: *const c_void,
     out: *mut StringInfoDataC,
@@ -457,7 +457,8 @@ pub(crate) unsafe fn sift_rs_f2a_scope_refresh_parts(
         ((oldr.hdr.nkeys as usize) + touched.len()).max(1)
     };
     // SAFETY: allocates plans array.
-    let plans = unsafe { palloc(cap * size_of::<SiftKeyPlanC>(), true) }.cast::<SiftKeyPlanC>();
+    let plans =
+        unsafe { palloc(cap * size_of::<SiftCubeKeyPlanC>(), true) }.cast::<SiftCubeKeyPlanC>();
     let mut keys = Vec::with_capacity(cap);
 
     if status.is_ok() {
@@ -649,7 +650,8 @@ pub(crate) unsafe fn sift_rs_f2a_scope_refresh_combined(
 
     let cap = ((oldr.hdr.nkeys as usize) + touched.len() + (ndirty as usize)).max(1);
     // SAFETY: allocates plans array.
-    let plans = unsafe { palloc(cap * size_of::<SiftKeyPlanC>(), true) }.cast::<SiftKeyPlanC>();
+    let plans =
+        unsafe { palloc(cap * size_of::<SiftCubeKeyPlanC>(), true) }.cast::<SiftCubeKeyPlanC>();
     let mut keys = Vec::with_capacity(cap);
 
     if status.is_ok() {

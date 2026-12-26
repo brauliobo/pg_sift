@@ -53,15 +53,7 @@ pub(crate) unsafe fn host_free_ptr(p: *mut c_void) {
     }
 }
 
-/// SplitMix64 / Murmur3 fmix64 finalizer (`sift_fmix64` in `src/core/hash.h`).
-#[inline]
-pub(crate) const fn fmix64(mut k: u64) -> u64 {
-    k ^= k >> 33;
-    k = k.wrapping_mul(0xff51_afd7_ed55_8ccd);
-    k ^= k >> 33;
-    k = k.wrapping_mul(0xc4ce_b9fe_1a85_ec53);
-    k ^ (k >> 33)
-}
+pub(crate) use crate::f2::preagg::distinct::fmix64;
 
 /// PostgreSQL total float8 order: NaN is greatest and equal to itself.
 #[inline]
@@ -106,8 +98,8 @@ pub(crate) const fn make_sift_vec(
     dense: bool,
     r#type: u32,
     dict: *const c_void,
-) -> crate::agg_exec_f2_ffi::CSiftVec {
-    crate::agg_exec_f2_ffi::CSiftVec {
+) -> crate::agg_core::exec::CSiftVec {
+    crate::agg_core::exec::CSiftVec {
         data,
         valid,
         sel: ptr::null_mut(),
@@ -173,7 +165,7 @@ pub(crate) const fn preagg_trunc_stride(kind: u8) -> i64 {
 /// `dict.off` and `dict.bytes` must be valid when non-null for `dict.n` entries.
 #[inline]
 pub(crate) unsafe fn dict_lookup_str(
-    dict: &crate::flip5_agg_exec::CSiftGranuleDict,
+    dict: &crate::agg_core::exec::CSiftGranuleDict,
     key: i64,
 ) -> Option<(*const c_char, u32)> {
     if key < 0 || (key as u64) >= u64::from(dict.n) || dict.off.is_null() || dict.bytes.is_null() {
@@ -203,10 +195,7 @@ unsafe extern "C" {
         o: *const crate::f2::agg::preagg::elem_month::CSiftF2GranOffer,
     ) -> bool;
 }
-#[allow(unused_imports)]
-pub(crate) use crate::pg::externs::bms_is_member;
-#[allow(unused_imports)]
-pub(crate) use crate::pg::externs::sift_f2agg_mcxt_create;
+pub(crate) use crate::pg::externs::{bms_is_member, sift_f2agg_mcxt_create};
 
 #[inline]
 pub(crate) unsafe fn sift_host_pg_mcxt_delete(
@@ -247,7 +236,7 @@ pub(crate) unsafe fn pfree(ptr: *mut c_void) {
 
 #[inline]
 pub(crate) unsafe fn sift_col_index_stale(relid: u32) -> bool {
-    unsafe { crate::r3_col_ffi::am_tramps_b::sift_col_index_stale(relid) }
+    unsafe { crate::col::am::tramps_b::sift_col_index_stale(relid) }
 }
 
 /// Reads the captured [`SiftStatus`] from `err` (`SiftStatus::Ok` when null).

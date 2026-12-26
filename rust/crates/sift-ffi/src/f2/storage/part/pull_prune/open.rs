@@ -1,26 +1,5 @@
 use super::*;
 
-/// # Safety
-/// Called via `SIFT_RS_CALL` trampoline for `sift_f2_pull_prune_open`.
-#[allow(clippy::too_many_arguments)]
-/// # Safety
-/// Caller upholds C-ABI invariants for `sift_f2_pull_prune_open`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2_pull_prune_open(
-    p_0: *mut c_void,
-    p_1: *mut c_void,
-    p_2: *mut c_void,
-    p_3: *const c_void,
-    p_4: *mut c_void,
-) {
-    // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
-    unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call(p_1, |eb| {
-            sift_rs_f2_pull_prune_open(p_0, p_1, p_2, p_3, p_4, eb)
-        })
-    };
-}
-
 pub unsafe extern "C" fn sift_rs_f2_pull_prune_open(
     pr: *mut c_void,
     index: *mut c_void,
@@ -414,7 +393,6 @@ pub unsafe extern "C" fn sift_rs_f2_pull_prune_open(
 
 /// # Safety
 /// `pr` is writable.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_pull_prune_range(pr: *mut c_void, lo: u32, hi: u32) {
     // SAFETY: `pr` points to a valid `SiftF2PullPrune`.
     let prr = unsafe { &mut *pr.cast::<CSiftF2PullPrune>() };
@@ -494,22 +472,6 @@ pub(super) unsafe fn zones_rule_out(
         }
     }
     Ok(false)
-}
-
-/// # Safety
-/// Direct C-ABI entrypoint for `sift_f2_pull_prune_next`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2_pull_prune_next(
-    pr: *mut c_void,
-    g_out: *mut u32,
-    st_ptr: *mut c_void,
-) -> bool {
-    let idx = unsafe { (*pr.cast::<CSiftF2PullPrune>()).index };
-    unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call_out(idx, false, |b, eb| {
-            sift_rs_f2_pull_prune_next(pr, g_out, st_ptr, b, eb)
-        })
-    }
 }
 
 pub unsafe extern "C" fn sift_rs_f2_pull_prune_next(

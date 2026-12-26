@@ -6,15 +6,15 @@ use core::ptr;
 
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 
-use crate::f2d_storage_ffi::abi::{CColPred, CExtent, CVariantExcSummary};
-use crate::f2d_storage_ffi::granule_abi::CZone;
-use crate::f2d_storage_ffi::prune_ffi::CF2KeySet;
+use crate::f2::storage::abi::base::{CColPred, CExtent, CVariantExcSummary};
+use crate::f2::storage::abi::granule::CZone;
+use crate::f2::storage::part::prune::CF2KeySet;
 
 #[inline]
 pub unsafe fn sift_f2d_pred_sets_new(n: c_int) -> *mut c_void {
     unsafe {
-        let cx = crate::f2d_storage_ffi::abi::sift_f2d_current_mcxt();
-        crate::f2e_f2agg_ffi::pred::set::sift_f2_pred_sets_new(cx, n).cast()
+        let cx = crate::f2::storage::abi::base::sift_f2d_current_mcxt();
+        crate::f2::agg::source::pred::set::sift_f2_pred_sets_new(cx, n).cast()
     }
 }
 #[inline]
@@ -28,7 +28,7 @@ pub unsafe fn sift_f2d_key_plan_try(
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        crate::f2d_storage_ffi::marks_ffi::sift_f2_key_plan(
+        crate::f2::storage::part::marks::sift_f2_key_plan(
             f,
             cols.cast(),
             preds,
@@ -47,7 +47,7 @@ pub unsafe fn sift_f2d_part_tail_read_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        crate::r3_f2_gp_ffi::del_ops_ffi::sift_r3_del_part_tail_read_try(
+        crate::f2::storage::l0::del_ops::sift_r3_del_part_tail_read_try(
             index,
             e.cast(),
             tv_out.cast(),
@@ -57,18 +57,13 @@ pub unsafe fn sift_f2d_part_tail_read_try(
 }
 #[inline]
 pub unsafe fn sift_f2d_router_wants_part(router: *const c_void, pgen: u64) -> bool {
-    unsafe {
-        crate::f2_derived_compact_ffi::scope::sift_scope_router_wants_part(router.cast(), pgen)
-    }
+    unsafe { crate::f2::storage::cube::scope::sift_scope_router_wants_part(router.cast(), pgen) }
 }
 #[inline]
 pub unsafe fn sift_f2d_router_part_ngranules(router: *const c_void, pgen: u64) -> u64 {
     unsafe {
         u64::from(
-            crate::f2_derived_compact_ffi::scope::sift_scope_router_part_ngranules(
-                router.cast(),
-                pgen,
-            ),
+            crate::f2::storage::cube::scope::sift_scope_router_part_ngranules(router.cast(), pgen),
         )
     }
 }
@@ -80,7 +75,7 @@ pub unsafe fn sift_f2d_router_filter_spans(
     nspans: c_int,
 ) -> c_int {
     unsafe {
-        crate::f2_derived_compact_ffi::scope::sift_scope_router_filter_spans(
+        crate::f2::storage::cube::scope::sift_scope_router_filter_spans(
             router.cast(),
             pgen,
             items,
@@ -90,11 +85,11 @@ pub unsafe fn sift_f2d_router_filter_spans(
 }
 #[inline]
 pub unsafe fn sift_f2d_router_wants(router: *const c_void, pgen: u64, g: u32) -> bool {
-    unsafe { crate::f2_derived_compact_ffi::scope::sift_scope_router_wants(router.cast(), pgen, g) }
+    unsafe { crate::f2::storage::cube::scope::sift_scope_router_wants(router.cast(), pgen, g) }
 }
 #[inline]
 pub unsafe fn sift_f2d_prune_leaves(tests: *const c_void, ntests: c_int, leaves: *mut bool) {
-    unsafe { crate::f2e_f2agg_ffi::scan_zones::sift_f2_prune_leaves(tests.cast(), ntests, leaves) };
+    unsafe { crate::f2::agg::scan::zones::sift_f2_prune_leaves(tests.cast(), ntests, leaves) };
 }
 #[inline]
 pub unsafe fn sift_f2d_pin_daymask_try(
@@ -103,9 +98,7 @@ pub unsafe fn sift_f2d_pin_daymask_try(
     dm_out: *mut *const c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        crate::f2d_storage_ffi::part_pin_scan_ffi::sift_rs_f2_pin_daymask(index, pin, dm_out, err)
-    }
+    unsafe { crate::f2::storage::part::pin_scan::sift_rs_f2_pin_daymask(index, pin, dm_out, err) }
 }
 #[inline]
 pub unsafe fn sift_f2d_pin_exc_try(
@@ -116,9 +109,7 @@ pub unsafe fn sift_f2d_pin_exc_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        crate::f2d_storage_ffi::part_pin_scan_ffi::sift_rs_f2_pin_exc(
-            index, pin, n_out, out_ptr, err,
-        )
+        crate::f2::storage::part::pin_scan::sift_rs_f2_pin_exc(index, pin, n_out, out_ptr, err)
     }
 }
 #[inline]
@@ -131,7 +122,7 @@ pub unsafe fn sift_f2d_pin_zones_try(
 ) -> SiftStatus {
     unsafe {
         let mut out_c = ptr::null();
-        let st = crate::f2d_storage_ffi::part_pin_scan_ffi::sift_rs_f2_pin_zones(
+        let st = crate::f2::storage::part::pin_scan::sift_rs_f2_pin_zones(
             index, pin, leaf, &mut out_c, err,
         );
         *out_ptr = out_c.cast_mut().cast();
@@ -147,7 +138,7 @@ pub unsafe fn sift_f2d_skip_open_try(
 ) -> SiftStatus {
     let mut r = ptr::null_mut();
     let st = unsafe {
-        crate::f2d_storage_ffi::skip_probe_ffi::sift_rs_skip_open(index, part, &mut r, err)
+        crate::f2::storage::part::skip_probe::sift_rs_skip_open(index, part, &mut r, err)
     };
     unsafe { *out_ptr = r.cast() };
     st
@@ -164,7 +155,7 @@ pub unsafe fn sift_f2d_skip_query_try(
 ) -> SiftStatus {
     let mut q = ptr::null_mut();
     let st = unsafe {
-        crate::f2d_storage_ffi::skip_probe_ffi::sift_rs_skip_query(
+        crate::f2::storage::part::skip_probe::sift_rs_skip_query(
             skip.cast(),
             col_def,
             pred,
@@ -191,7 +182,7 @@ pub unsafe fn sift_f2d_skip_probe_kind_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        crate::f2d_storage_ffi::skip_probe_ffi::sift_rs_skip_probe_kind(
+        crate::f2::storage::part::skip_probe::sift_rs_skip_probe_kind(
             index,
             part,
             skip.cast(),
@@ -206,7 +197,7 @@ pub unsafe fn sift_f2d_skip_probe_kind_try(
 }
 #[inline]
 pub unsafe fn sift_f2d_daymask_overlaps(dm: *const c_void, g: u32, lo: i64, hi: i64) -> bool {
-    unsafe { crate::f2_storage::daymask::sift_daymask_overlaps(dm.cast(), g, lo, hi) }
+    unsafe { crate::f2::storage::meta::daymask::sift_daymask_overlaps(dm.cast(), g, lo, hi) }
 }
 #[inline]
 pub unsafe fn sift_f2d_lazy_granule_load_try(
@@ -218,7 +209,7 @@ pub unsafe fn sift_f2d_lazy_granule_load_try(
 ) -> SiftStatus {
     let mut bytes = 0u64;
     unsafe {
-        crate::r3_f2_gp_ffi::granule_part_ffi::sift_r3_lazy_granule_load(
+        crate::f2::storage::granule::part::sift_r3_lazy_granule_load(
             rel,
             lg.cast(),
             chunks,
@@ -230,7 +221,7 @@ pub unsafe fn sift_f2d_lazy_granule_load_try(
 }
 #[inline]
 pub unsafe fn sift_f2d_part_dict_max(nn: u32) -> u32 {
-    crate::r3_f2_gp_ffi::granule_enc_str_ffi::dict::sift_part_dict_max(u64::from(nn))
+    crate::f2::storage::granule::enc_str::dict::sift_part_dict_max(u64::from(nn))
 }
 #[inline]
 pub unsafe fn sift_f2d_meta_resolve_minor_try(
@@ -239,7 +230,7 @@ pub unsafe fn sift_f2d_meta_resolve_minor_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        crate::r3_f2_gp_ffi::f2_part_ffi::format_abi::sift_r3_pf_meta_minor_try(rel, minor_out, err)
+        crate::f2::storage::part::base::format_abi::sift_r3_pf_meta_minor_try(rel, minor_out, err)
     }
 }
 #[inline]
@@ -250,7 +241,7 @@ pub unsafe fn sift_f2d_rowbuf_to_col_in(
     out_cols: *mut *const u8,
 ) {
     let r = unsafe {
-        crate::r3_f2_gp_ffi::rowbuf_ffi::buf_granule::sift_rowbuf_rows(
+        crate::f2::storage::l0::rowbuf::buf_granule::sift_rowbuf_rows(
             rb.cast(),
             cols_buf.cast(),
             spec.cast(),
@@ -270,7 +261,7 @@ pub unsafe fn sift_f2d_granule_state_serialize_cols_try(
 ) -> SiftStatus {
     let mut len = 0u64;
     unsafe {
-        crate::f2d_storage_ffi::part_granule_state_ffi::sift_rs_granule_state_serialize_cols(
+        crate::f2::storage::part::granule_state::sift_rs_granule_state_serialize_cols(
             entries.cast(),
             nentries,
             cols.cast(),
@@ -284,7 +275,7 @@ pub unsafe fn sift_f2d_granule_state_serialize_cols_try(
 }
 #[inline]
 pub unsafe fn sift_f2d_current_memctx() -> *mut HostMemCtx {
-    unsafe { crate::f2d_storage_ffi::abi::sift_f2d_current_mcxt() }
+    unsafe { crate::f2::storage::abi::base::sift_f2d_current_mcxt() }
 }
 #[inline]
 pub unsafe fn sift_f2d_compact_release_part_try(
@@ -296,14 +287,14 @@ pub unsafe fn sift_f2d_compact_release_part_try(
     let mut nb = 0;
     let mut exts = ptr::null_mut();
     let st = unsafe {
-        crate::r3_f2_gp_ffi::f2_part_ffi::read::sift_r3_part_blocks(part, &mut nb, &mut exts, err)
+        crate::f2::storage::part::base::read::sift_r3_part_blocks(part, &mut nb, &mut exts, err)
     };
     if st != SiftStatus::Ok {
         return st;
     }
     if nb > 0 {
         unsafe {
-            crate::flip7_core_root::extent::sift_ext_append(rel_ext.cast(), nrel, exts.cast(), nb);
+            crate::sys::root::extent::sift_ext_append(rel_ext.cast(), nrel, exts.cast(), nb);
             crate::c_host::sift_host_free(exts.cast());
         }
     }
@@ -315,7 +306,7 @@ pub unsafe fn sift_f2d_dv_release_try(
     d: *const c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { crate::r3_f2_gp_ffi::delvec_ffi::sift_r3_dv_release(rel, d.cast(), err) }
+    unsafe { crate::f2::storage::l0::delvec::sift_r3_dv_release(rel, d.cast(), err) }
 }
 #[inline]
 pub unsafe fn sift_f2d_mf_find_key_try(
@@ -325,7 +316,7 @@ pub unsafe fn sift_f2d_mf_find_key_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        crate::r3_f2_gp_ffi::del_ops_ffi::sift_r3_del_manifest_find_key_try(
+        crate::f2::storage::l0::del_ops::sift_r3_del_manifest_find_key_try(
             rel,
             key,
             out_entry.cast(),
@@ -352,7 +343,7 @@ pub(crate) unsafe fn read_col_meta_page(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        crate::f2d_storage_ffi::f2_meta_plan_ffi::sift_rs_col_meta_read_tail_inline(
+        crate::f2::storage::meta::plan::sift_rs_col_meta_read_tail_inline(
             rel,
             ptr::null_mut(),
             ptr::null_mut(),
@@ -389,9 +380,9 @@ pub unsafe fn sift_f2d_part_pd_head_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { *head_out = sift_abi::pg::INVALID_BLOCK_NUMBER };
-    let mut tv = crate::r3_f2_gp_ffi::del_ops_ffi::CPartTailViewBuf([0u8; 264]);
+    let mut tv = crate::f2::storage::l0::del_ops::CPartTailViewBuf([0u8; 264]);
     let st = unsafe {
-        crate::r3_f2_gp_ffi::del_ops_ffi::sift_r3_del_part_tail_read_try(
+        crate::f2::storage::l0::del_ops::sift_r3_del_part_tail_read_try(
             rel,
             entry.cast(),
             &mut tv,
@@ -414,9 +405,9 @@ impl TempCxGuard {
         name: *const core::ffi::c_char,
         err: *mut SiftErrBuf,
     ) -> Result<Self, SiftStatus> {
-        let old = unsafe { crate::r3_f2_gp_ffi::granule_abi::sift_r3_mcxt_current() };
+        let old = unsafe { crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current() };
         let cx = unsafe {
-            crate::r3_f2_gp_ffi::rowbuf_ffi::sift_r3_rb_ctx_create(
+            crate::f2::storage::l0::rowbuf::sift_r3_rb_ctx_create(
                 if parent.is_null() { old } else { parent },
                 name,
                 err,
@@ -431,8 +422,8 @@ impl TempCxGuard {
 impl Drop for TempCxGuard {
     fn drop(&mut self) {
         unsafe {
-            crate::r3_f2_gp_ffi::granule_abi::sift_r3_mcxt_switch(self.old);
-            crate::r3_f2_gp_ffi::rowbuf_ffi::sift_r3_rb_ctx_delete(self.cx);
+            crate::f2::storage::abi::granule_gp::sift_r3_mcxt_switch(self.old);
+            crate::f2::storage::l0::rowbuf::sift_r3_rb_ctx_delete(self.cx);
         }
     }
 }
@@ -447,10 +438,10 @@ pub unsafe fn sift_f2d_check_l0_try(
         Ok(g) => g,
         Err(st) => return st,
     };
-    unsafe { crate::r3_f2_gp_ffi::granule_abi::sift_r3_mcxt_switch(cx.cx) };
-    let mut tv = crate::r3_f2_gp_ffi::del_ops_ffi::CPartTailViewBuf([0u8; 264]);
+    unsafe { crate::f2::storage::abi::granule_gp::sift_r3_mcxt_switch(cx.cx) };
+    let mut tv = crate::f2::storage::l0::del_ops::CPartTailViewBuf([0u8; 264]);
     let st = unsafe {
-        crate::r3_f2_gp_ffi::del_ops_ffi::sift_r3_del_part_tail_read_try(
+        crate::f2::storage::l0::del_ops::sift_r3_del_part_tail_read_try(
             rel,
             entry.cast(),
             &mut tv,
@@ -460,13 +451,12 @@ pub unsafe fn sift_f2d_check_l0_try(
     if st != SiftStatus::Ok {
         return st;
     }
-    let part_id = unsafe {
-        (*entry.cast::<crate::f2d_storage_ffi::abi_structs::CSiftPartitionEntry>()).part_id
-    };
+    let part_id =
+        unsafe { (*entry.cast::<crate::f2::storage::abi::structs::CSiftPartitionEntry>()).part_id };
     if tv.l0_head() != sift_abi::pg::INVALID_BLOCK_NUMBER {
         let mut rb = ptr::null_mut();
         let st = unsafe {
-            crate::r3_f2_gp_ffi::rowbuf_ffi::sift_r3_rowbuf_new_named(
+            crate::f2::storage::l0::rowbuf::sift_r3_rowbuf_new_named(
                 spec.cast(),
                 c"sift rowbuf".as_ptr(),
                 &mut rb,
@@ -478,7 +468,7 @@ pub unsafe fn sift_f2d_check_l0_try(
         }
         let mut ok_ign = false;
         let st = unsafe {
-            crate::r3_f2_gp_ffi::l0_ffi::slab::sift_r3_l0_slab_read_full(
+            crate::f2::storage::l0::ops::slab::sift_r3_l0_slab_read_full(
                 rel,
                 part_id,
                 tv.l0_head(),
@@ -501,7 +491,7 @@ pub unsafe fn sift_f2d_check_l0_try(
         let mut n = 0;
         let mut recs = ptr::null_mut();
         let st = unsafe {
-            crate::r3_f2_gp_ffi::del_ops_ffi::pend::sift_r3_pend_del_read_chain(
+            crate::f2::storage::l0::del_ops::pend::sift_r3_pend_del_read_chain(
                 rel,
                 part_id,
                 tv.pd_head(),
@@ -541,11 +531,11 @@ pub unsafe fn sift_f2d_check_objects_try(rel: *mut c_void, err: *mut SiftErrBuf)
             Ok(g) => g,
             Err(st) => return st,
         };
-    unsafe { crate::r3_f2_gp_ffi::granule_abi::sift_r3_mcxt_switch(cx.cx) };
+    unsafe { crate::f2::storage::abi::granule_gp::sift_r3_mcxt_switch(cx.cx) };
     let mut refs: *mut sift_f2_manifest::wire::SiftManifestScopeRef = ptr::null_mut();
     let mut n = 0;
     let st = unsafe {
-        crate::f2_fsm_manifest_ffi::manifest_aux::sift_rs_scopedir_read(
+        crate::f2::manifest::aux::sift_rs_scopedir_read(
             rel.cast(),
             &meta,
             &mut refs,
@@ -566,10 +556,10 @@ pub unsafe fn sift_f2d_check_objects_try(rel: *mut c_void, err: *mut SiftErrBuf)
         {
             continue;
         }
-        unsafe { crate::r3_f2_gp_ffi::granule_abi::sift_r3_mcxt_switch(part_cx.cx) };
+        unsafe { crate::f2::storage::abi::granule_gp::sift_r3_mcxt_switch(part_cx.cx) };
         let mut part = ptr::null_mut();
         let st = unsafe {
-            crate::r3_f2_gp_ffi::f2_part_ffi::sift_r3_part_open(
+            crate::f2::storage::part::base::sift_r3_part_open(
                 rel,
                 r.header_blk,
                 r.meta_gen,
@@ -581,22 +571,23 @@ pub unsafe fn sift_f2d_check_objects_try(rel: *mut c_void, err: *mut SiftErrBuf)
         if st != SiftStatus::Ok {
             return st;
         }
-        let st = unsafe { crate::f2d_storage_ffi::pg_prims::sift_f2_pg_check_interrupts_try(err) };
+        let st =
+            unsafe { crate::f2::storage::root::pg_prims::sift_f2_pg_check_interrupts_try(err) };
         if st != SiftStatus::Ok {
             return st;
         }
         unsafe {
-            (*part.cast::<crate::f2d_storage_ffi::abi_structs::CSiftPart>()).read_uncached = true;
+            (*part.cast::<crate::f2::storage::abi::structs::CSiftPart>()).read_uncached = true;
         }
         let st = unsafe {
-            crate::f2d_storage_ffi::f2_root_ffi::sift_rs_f2_check_section_sums(rel, part, err)
+            crate::f2::storage::root::entry::sift_rs_f2_check_section_sums(rel, part, err)
         };
         if st != SiftStatus::Ok {
             return st;
         }
         let st = if (r.flags & sift_f2_manifest::wire::SIFT_SCOPEREF_LINEAGE) != 0 {
             unsafe {
-                crate::f2d_storage_ffi::xform_gc_ffi::sift_rs_xform_verify_full(
+                crate::f2::storage::compact::xform_gc::sift_rs_xform_verify_full(
                     rel,
                     part.cast(),
                     err,
@@ -604,15 +595,15 @@ pub unsafe fn sift_f2d_check_objects_try(rel: *mut c_void, err: *mut SiftErrBuf)
             }
         } else {
             unsafe {
-                crate::f2b_scope_ffi::chunk_planes_io::sift_rs_f2b_ctree_verify(rel, part, err)
+                crate::f2::scope::store::chunk_planes_io::sift_rs_f2b_ctree_verify(rel, part, err)
             }
         };
         if st != SiftStatus::Ok {
             return st;
         }
         unsafe {
-            crate::r3_f2_gp_ffi::granule_abi::sift_r3_mcxt_switch(cx.cx);
-            crate::r3_f2_gp_ffi::rowbuf_ffi::sift_r3_rb_ctx_reset(part_cx.cx);
+            crate::f2::storage::abi::granule_gp::sift_r3_mcxt_switch(cx.cx);
+            crate::f2::storage::l0::rowbuf::sift_r3_rb_ctx_reset(part_cx.cx);
         }
     }
     SiftStatus::Ok

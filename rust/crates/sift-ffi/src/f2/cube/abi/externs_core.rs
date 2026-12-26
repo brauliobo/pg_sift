@@ -1,16 +1,13 @@
 //! Core PG leaf wrappers for `f2a_cube_ffi` backed by `sift_f2a_pg_op` / `sift_f2a_pg_query`.
 
-#![allow(dead_code, clippy::too_many_arguments, clippy::missing_safety_doc)]
+#![allow(clippy::too_many_arguments, clippy::missing_safety_doc)]
 
 use core::ptr;
 
 use super::*;
 use crate::f2::cube::{palloc, set_err};
 
-#[allow(unused_imports)]
-pub use crate::pg::externs::sift_host_pg_mcxt_delete;
-#[allow(unused_imports)]
-pub use crate::pg::externs::sift_host_pg_mcxt_reset;
+pub use crate::pg::externs::{sift_host_pg_mcxt_delete, sift_host_pg_mcxt_reset};
 
 #[inline]
 pub unsafe fn sift_f2a_bytes_read(
@@ -605,7 +602,7 @@ pub unsafe fn sift_f2a_derived_classify_leaf(
     has_dv: bool,
     has_rel: bool,
 ) -> u32 {
-    let inp = crate::f2e_f2agg_ffi::preagg_core_ffi::abi::CSiftDerivedLeafInput {
+    let inp = crate::f2::preagg::common::CSiftDerivedLeafInput {
         pruned: false,
         has_derived: l1_ok,
         live_enabled: false,
@@ -618,7 +615,7 @@ pub unsafe fn sift_f2a_derived_classify_leaf(
         baseline_valid: false,
         delta_bounded: false,
     };
-    crate::f2e_f2agg_ffi::preagg_core_ffi::host::sift_derived_classify_leaf(&inp)
+    crate::f2::preagg::common::sift_derived_classify_leaf(&inp)
 }
 
 #[inline]

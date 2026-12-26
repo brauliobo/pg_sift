@@ -12,16 +12,16 @@ use sift_f2_part::store_ops::{
 };
 use sift_host::SiftError;
 
-use crate::f2_store::preagg::types::SiftPreaggCubeDesc;
-use crate::f2d_storage_ffi::abi_structs::{CSiftF2Store, CSiftPart, CSiftPartDesc};
-use crate::f2e_f2agg_ffi::preagg_core_ffi::sift_agg_preagg_row_dim;
-use crate::f2e_f2agg_ffi::preagg_dist::bind::sift_agg_preagg_find_cal_dim;
-use crate::f2e_f2agg_ffi::preagg_dist::sift_agg_preagg_find_dim_kind;
-use crate::f2e_f2agg_ffi::preagg_elem::dicts::{
+use crate::f2::agg::preagg::core::sift_agg_preagg_row_dim;
+use crate::f2::agg::preagg::dist::bind::sift_agg_preagg_find_cal_dim;
+use crate::f2::agg::preagg::dist::sift_agg_preagg_find_dim_kind;
+use crate::f2::agg::preagg::elem::dicts::{
     sift_agg_preagg_find_dim, sift_agg_preagg_find_dist, sift_agg_preagg_find_meas,
     sift_agg_preagg_fn_map,
 };
-use crate::r3_f2_gp_ffi::scan_ffi::types::CSiftF2GranOffer;
+use crate::f2::storage::abi::structs::{CSiftF2Store, CSiftPart, CSiftPartDesc};
+use crate::f2::storage::build::scan::types::CSiftF2GranOffer;
+use crate::f2::storage::preagg::types::SiftPreaggCubeDesc;
 
 use super::pg_ops::{pg_close_rel, pg_open_rel, pg_part_open_desc};
 use super::scan::store_part_phys_impl;
@@ -191,7 +191,7 @@ fn cube_matches_unnest(
     let cd_ptr = (cd as *const SiftPreaggCubeDesc).cast();
     for d in 0..sp.ndims.max(0) as usize {
         let mode = sp.dim_mode[d];
-        if mode == SAGG_J_RANGE_SMALL {
+        if mode == SAGG_J_RANGE_SMALL as u8 {
             let raw_rleaf = if (sp.dim_ok[d] & 2) != 0 {
                 heap_att_leaf(rel, st, sp.dim_fatt[d])?
             } else {
@@ -515,7 +515,7 @@ fn part_preagg_cov(
         for k in 0..ncubes {
             // SAFETY: `pp` is non-null and `k < ncubes`.
             let pp_ref = unsafe { &*pp };
-            let cd = &pp_ref.cube[k];
+            let cd = unsafe { &*(&raw const pp_ref.cube[k]).cast() };
             let ok = cube_matches_any(rel, st, phys, cd, sp, elem_dims, fonly, quals)?;
             if ok {
                 let c = cube_granule_coverage(rel, part, pp_ref, cd)?;

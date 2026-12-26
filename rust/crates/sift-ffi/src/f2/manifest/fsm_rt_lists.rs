@@ -12,16 +12,14 @@ use sift_host::SiftError;
 
 use crate::f2::manifest::fsm_alloc::sift_rs_fsm_slab_pick;
 use crate::f2::manifest::fsm_core::sift_fsm_class_floor;
-use crate::f2::manifest::fsm_ops::sift_rs_fsm_list_insert_sorted;
-use crate::f2::manifest::fsm_ops::sift_rs_fsm_table_find;
+use crate::f2::manifest::fsm_ops::{sift_rs_fsm_list_insert_sorted, sift_rs_fsm_table_find};
 use crate::f2::manifest::fsm_ops_ext::{sift_fsm_root_seal, sift_rs_fsm_init_list_page};
 use crate::f2::manifest::fsm_rehome_coalesce::sift_fsm_meta_move_active;
 use crate::f2::manifest::fsm_repack::sift_rs_fsm_walk_list;
 use crate::f2::manifest::fsm_rt_chain::{
-    chain_read_buf_inner, chain_slabs_hdr, dir_read_inner, root_chain_stamp, sift_fsm_dir_free,
-    table_slabs_ptr,
+    chain_read_buf_inner, chain_slabs_hdr, dir_read_inner, fsm_meta_mut, root_chain_stamp,
+    root_slabs_hdr, sift_fsm_dir_free, table_slabs_ptr, xlog_registered,
 };
-use crate::f2::manifest::fsm_rt_chain::{fsm_meta_mut, root_slabs_hdr, xlog_registered};
 use crate::f2::manifest::fsm_rt_slab::slab_take_window_inner;
 use crate::f2::manifest::fsm_slab_sweep::{
     CRsRelLocator, sift_rs_fsm_chain_memo_find, sift_rs_fsm_chain_memo_put,
@@ -33,7 +31,7 @@ use crate::f2::manifest::slab_reclaim_api::sift_fsm_recycle_slabs_batch;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_fsm::wire::SiftFsmSlab;
 
-use crate::f2::manifest::fsm_release_guard::CExtVec;
+use crate::f2::manifest::fsm_release_guard::CFsmExtVec;
 use crate::f2::manifest::fsm_rt_core::{read_list_page_inner, read_root_inner};
 use crate::f2::manifest::pg_io::{
     BUFFER_LOCK_EXCLUSIVE, CFsmCtx, CSiftFsmPageHdr, CSiftXlog, GENERIC_XLOG_FULL_IMAGE,
@@ -193,8 +191,8 @@ pub(crate) fn walk_list_inner(
     rel: *mut c_void,
     head: u32,
     size_class: u16,
-    out: *mut CExtVec,
-    pages: *mut CExtVec,
+    out: *mut CFsmExtVec,
+    pages: *mut CFsmExtVec,
 ) -> Result<u32, SiftError> {
     let nblocks = rel_nblocks(rel)?;
     let mut tail = INVALID_BLOCK_NUMBER;

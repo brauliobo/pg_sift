@@ -11,7 +11,7 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 
 use crate::c_host::sift_host_free;
 use crate::f2::cube::abi::{SiftScopeMetaC, SiftScopePairMapC};
-use crate::f2d_storage_ffi::abi_structs::CSiftPartDesc;
+use crate::f2::storage::abi::structs::CSiftPartDesc;
 
 use super::super::cfg_structs::CScopeCfgFull;
 use super::super::chunk_tree_types::{CScopeChunkReader, CScopeChunkTreeHdr};
@@ -25,11 +25,12 @@ use super::leaves_b::sift_pg_part_open_desc;
 use super::{F2ScopeArgs, host_try_copy, pg_a, pg_b, pg_err_a, pg_q, pg_q0};
 
 const PAGE_PAYLOAD_U64: u64 = sift_abi::format::SIFT_PAGE_PAYLOAD as u64;
-const SIFT_PT_PARTHDR: u64 = 34;
+
+use crate::f2::consts::SIFT_PT_PARTHDR;
 const SIFT_PT_DATA: u64 = 4;
-#[allow(unused_imports)]
 use crate::f2::consts::SEC_SCOPE_HDR;
-const SIFT_SEC_FLAG_NO_CRC: u16 = 8;
+
+use crate::f2::consts::SIFT_SEC_FLAG_NO_CRC;
 
 #[repr(C)]
 struct PartHeaderData {

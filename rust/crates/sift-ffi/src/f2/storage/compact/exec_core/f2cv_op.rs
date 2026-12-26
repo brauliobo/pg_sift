@@ -10,8 +10,8 @@ use core::ptr;
 
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 
-use crate::f2d_storage_ffi::abi::CExtent;
-use crate::f2d_storage_ffi::compact_exec_ffi::CSiftCompactResult;
+use crate::f2::storage::abi::base::CExtent;
+use crate::f2::storage::compact::exec::CSiftCompactResult;
 
 pub(crate) use super::f2cv_vac_op::*;
 
@@ -79,7 +79,7 @@ pub(super) unsafe fn cv_op(op: c_int, a: &mut CF2CvOp) -> SiftStatus {
 }
 
 pub(crate) unsafe fn sift_f2c_page_lock(rel: *mut c_void, blkno: u32, nowait: bool) -> bool {
-    const EXCLUSIVE_LOCK: c_int = 7;
+    use crate::f2::consts::EXCLUSIVE_LOCK;
     if nowait {
         unsafe { ConditionalLockPage(rel, blkno, EXCLUSIVE_LOCK) }
     } else {
@@ -89,7 +89,7 @@ pub(crate) unsafe fn sift_f2c_page_lock(rel: *mut c_void, blkno: u32, nowait: bo
 }
 
 pub(crate) unsafe fn sift_f2c_page_unlock(rel: *mut c_void, blkno: u32) {
-    const EXCLUSIVE_LOCK: c_int = 7;
+    use crate::f2::consts::EXCLUSIVE_LOCK;
     unsafe { UnlockPage(rel, blkno, EXCLUSIVE_LOCK) };
 }
 

@@ -7,29 +7,29 @@ use core::ptr;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
-use crate::f2_fsm_manifest_ffi::col_delta_types::CSiftColDeltaTarget;
-use crate::f2_store::store::types::CSiftGranuleView;
-use crate::f2d_storage_ffi::abi_structs::{
+use crate::f2::manifest::col_delta_core::CSiftColDeltaChain;
+use crate::f2::manifest::col_delta_diff::CSiftF2DiffResult;
+use crate::f2::manifest::col_delta_overlay::{CSiftColDeltaCollector, CSiftColDeltaGranMap};
+use crate::f2::manifest::col_delta_types::CSiftColDeltaTarget;
+use crate::f2::storage::abi::structs::{
     CSiftF2PartPin, CSiftF2Store, CSiftPart, CSiftPartDesc, CSiftPartSpec, CSiftPartTailView,
     CSiftPartitionEntry,
 };
-use crate::f2d_storage_ffi::compact_core_ffi::pg_try::pg_try_into_err;
-use crate::r3_f2_fm_ffi::col_delta_core::CSiftColDeltaChain;
-use crate::r3_f2_fm_ffi::col_delta_diff::CSiftF2DiffResult;
-use crate::r3_f2_fm_ffi::col_delta_overlay::{CSiftColDeltaCollector, CSiftColDeltaGranMap};
-use crate::r3_f2_gp_ffi::l0_ffi::SIFT_PT_L0_SLAB;
-use crate::r3_f2_gp_ffi::scan_ffi::types::CSiftLazyGranule;
-use crate::r3_tbl2_ffi::cd_api_io::CSiftColDeltaDiskReader;
-use crate::r3_tbl2_ffi::cd_dir_cov::CSiftColDeltaPageReader;
+use crate::f2::storage::build::scan::types::CSiftLazyGranule;
+use crate::f2::storage::compact::exec_core::pg_try::pg_try_into_err;
+use crate::f2::storage::l0::ops::SIFT_PT_L0_SLAB;
+use crate::f2::storage::store::types::CSiftGranuleView;
+use crate::table::cd::api_io::CSiftColDeltaDiskReader;
+use crate::table::cd::dir_cov_pg::CSiftColDeltaPageReader;
 
 use super::{
     CCdAnchor, CCdOps, CCdPrune, CD_PARTENTRY_HAS_COL_DELTA, CF2KeyRange, CSiftF2Loc, CXidCache,
     LocateRemapFn, RowAcceptFn,
 };
 
-use crate::f2::storage::abi::consts::SIFT_L0_SLAB_HEAPREF;
-use crate::f2::storage::abi::consts::SIFT_L0_SLAB_MAGIC;
-const SIFT_L0_MICRO_MIN: usize = 256;
+use crate::f2::storage::abi::consts::{SIFT_L0_SLAB_HEAPREF, SIFT_L0_SLAB_MAGIC};
+
+use crate::f2::consts::SIFT_L0_MICRO_MIN;
 
 #[repr(C)]
 #[derive(Copy, Clone)]
@@ -115,12 +115,12 @@ struct CL0BatchHeaderPrefix {
     cmin: u32,
 }
 
-use crate::f2_store::abi::sift_granule_open_part as abi_granule_open_part;
-use crate::f2d_storage_ffi::stor_pg::gbuf_pg::{sift_f2_pin_hold, sift_f2_pin_unhold};
+use crate::f2::storage::abi::sift_granule_open_part as abi_granule_open_part;
+use crate::f2::storage::root::stor_pg::gbuf_pg::{sift_f2_pin_hold, sift_f2_pin_unhold};
 
 #[inline]
 unsafe fn sift_col_delta_disk_reader(d: *mut CSiftColDeltaDiskReader) -> CSiftColDeltaPageReader {
-    let r = unsafe { crate::r3_tbl2_ffi::pg_leaf::cd_exec::sift_col_delta_disk_reader(d.cast()) };
+    let r = unsafe { crate::table::pg_leaf::cd_exec::sift_col_delta_disk_reader(d.cast()) };
     // SAFETY: layout-identical `#[repr(C)]` mirrors of `SiftColDeltaPageReader`.
     unsafe { ptr::read((&raw const r).cast()) }
 }
@@ -139,7 +139,7 @@ unsafe fn sift_col_delta_load_chain_view(
     recycled: *mut bool,
 ) -> bool {
     unsafe {
-        crate::r3_tbl2_ffi::pg_leaf::cd_disk::sift_col_delta_load_chain_view(
+        crate::table::pg_leaf::cd_disk::sift_col_delta_load_chain_view(
             rel,
             e.cast(),
             tv.cast(),
@@ -177,9 +177,7 @@ unsafe fn sift_lazy_granule_open_desc(
     gd: *const c_void,
     lg: *mut c_void,
 ) {
-    unsafe {
-        crate::r3_col_ffi::gran_tramps::sift_lazy_granule_open_desc(rel, part, g, gd.cast(), lg)
-    };
+    unsafe { crate::col::gran::tramps::sift_lazy_granule_open_desc(rel, part, g, gd.cast(), lg) };
 }
 
 #[inline]
@@ -189,7 +187,7 @@ unsafe fn sift_lazy_granule_load(
     chunks: *const c_int,
     n: c_int,
 ) -> u64 {
-    unsafe { crate::r3_col_ffi::gran_tramps::sift_lazy_granule_load(rel, lg, chunks, n) }
+    unsafe { crate::col::gran::tramps::sift_lazy_granule_load(rel, lg, chunks, n) }
 }
 
 #[inline]
@@ -199,7 +197,7 @@ unsafe fn sift_granule_ints(
     vals: *mut i64,
     nulls: *mut bool,
 ) {
-    unsafe { crate::r3_col_ffi::gran_tramps_b::sift_granule_ints(v.cast(), col, vals, nulls) };
+    unsafe { crate::col::gran::tramps_b::sift_granule_ints(v.cast(), col, vals, nulls) };
 }
 
 use super::pg_op::{sift_cd_pg_stage_peek_route, sift_cd_pg_upd_tuple_info};
@@ -212,8 +210,7 @@ pub(crate) unsafe fn sift_cd_pg_part_spec_clone_try(
 ) -> SiftStatus {
     unsafe {
         pg_try_into_err(err, move || {
-            *dst =
-                crate::f2d_storage_ffi::f2_root_rel_ffi::rel::sift_part_spec_clone_options(src, cx);
+            *dst = crate::f2::storage::root::rel::rel::sift_part_spec_clone_options(src, cx);
         })
     }
 }
@@ -229,7 +226,7 @@ pub(crate) unsafe fn sift_cd_pg_vis_filter(
     unsafe {
         let hv = &*c.cast::<CColHostVis>();
         let t = &*tidx.cast::<CTidIndexEntry>();
-        crate::r3_f2_fm_ffi::fm_entry_ffi::sift_vis_f2_granule_filter(
+        crate::f2::manifest::fm_entry::sift_vis_f2_granule_filter(
             hv.vis.cast(),
             hv.guard.cast(),
             t.tid_min,
@@ -250,7 +247,7 @@ pub(crate) unsafe fn sift_cd_pg_part_tail_read_captured_try(
 ) -> SiftStatus {
     unsafe {
         pg_try_into_err(err, move || {
-            crate::f2_fsm_manifest_ffi::mf_rt_tail::sift_part_tail_read_captured(
+            crate::f2::manifest::mf_rt_tail::sift_part_tail_read_captured(
                 rel,
                 e.cast(),
                 ver,
@@ -273,7 +270,7 @@ pub(crate) unsafe fn sift_cd_pg_col_delta_point_try(
 ) -> SiftStatus {
     unsafe {
         pg_try_into_err(err, move || {
-            crate::r3_tbl2_ffi::cd_api_io::sift_col_delta_point(
+            crate::table::cd::api_io::sift_col_delta_point(
                 rel,
                 part_id as u32,
                 tv.cast(),
@@ -308,11 +305,11 @@ pub(crate) unsafe fn sift_cd_pg_chain_load_try(
         ptr::write_bytes(chain, 0, 1);
     }
     if with_struct_read {
-        let mut read: crate::f2_fsm_manifest_ffi::mf_io::CSiftStructRead = unsafe { zeroed() };
+        let mut read: crate::f2::manifest::mf_io::CSiftStructRead = unsafe { zeroed() };
         let rp = &raw mut read;
         let st_beg = unsafe {
             pg_try_into_err(err, move || {
-                crate::f2_fsm_manifest_ffi::mf_rt_read::sift_struct_read_begin(rel, rp);
+                crate::f2::manifest::mf_rt_read::sift_struct_read_begin(rel, rp);
             })
         };
         if st_beg != SiftStatus::Ok {
@@ -330,7 +327,7 @@ pub(crate) unsafe fn sift_cd_pg_chain_load_try(
                 };
                 let reader = sift_col_delta_disk_reader(&mut disk);
                 let mut local_tv: CSiftPartTailView = zeroed();
-                if !crate::f2_fsm_manifest_ffi::mf_rt_tail::sift_part_tail_read_chain(
+                if !crate::f2::manifest::mf_rt_tail::sift_part_tail_read_chain(
                     rel,
                     e.cast(),
                     ver,
@@ -346,7 +343,7 @@ pub(crate) unsafe fn sift_cd_pg_chain_load_try(
             })
         };
         unsafe {
-            crate::f2_fsm_manifest_ffi::mf_rt_read::sift_struct_read_end(&mut read);
+            crate::f2::manifest::mf_rt_read::sift_struct_read_end(&mut read);
         }
         if st != SiftStatus::Ok {
             return st;
@@ -360,7 +357,7 @@ pub(crate) unsafe fn sift_cd_pg_chain_load_try(
         pg_try_into_err(err, move || {
             if tv.is_null() {
                 *loaded = ((*e).flags & CD_PARTENTRY_HAS_COL_DELTA) != 0
-                    && crate::r3_tbl2_ffi::cd_api_io::sift_col_delta_load_chain(
+                    && crate::table::cd::api_io::sift_col_delta_load_chain(
                         rel,
                         e.cast(),
                         ver,
@@ -417,11 +414,11 @@ pub(crate) unsafe fn sift_cd_pg_point_row_read_try(
 }
 
 pub(crate) unsafe fn sift_cd_pg_xid_cache_init(xc: *mut c_void, snap: *mut c_void) {
-    unsafe { crate::r3_core_ffi::xid_cache::sift_xid_cache_init(xc.cast(), snap) };
+    unsafe { crate::sys::crt::xid_cache::sift_xid_cache_init(xc.cast(), snap) };
 }
 
 pub(crate) unsafe fn sift_cd_pg_vis_inserted(xc: *mut c_void, xmin: u32, cid: u32) -> bool {
-    unsafe { crate::f2d_storage_ffi::part_vis_ffi::sift_vis_inserted_cached(xc, xmin, cid) }
+    unsafe { crate::f2::storage::part::vis::sift_vis_inserted_cached(xc, xmin, cid) }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -483,7 +480,7 @@ pub(crate) unsafe fn sift_cd_pg_stage_action_try(
     unsafe {
         pg_try_into_err(err, move || {
             if action == 1 {
-                crate::r3_tbl2_ffi::cd_api_io::sift_col_delta_stage_event(
+                crate::table::cd::api_io::sift_col_delta_stage_event(
                     rel,
                     st_arg,
                     part_id as c_int,
@@ -519,18 +516,17 @@ pub(crate) unsafe fn sift_cd_pg_locate_pub_if_try(
 ) -> SiftStatus {
     unsafe {
         pg_try_into_err(err, move || {
-            *ok_out =
-                crate::f2d_storage_ffi::f2_root_scan_ffi::locate_ops::sift_f2_locate_published_if(
-                    index,
-                    store.cast(),
-                    tid,
-                    true,
-                    range.cast(),
-                    accept as *const c_void,
-                    remap as *const c_void,
-                    arg,
-                    loc.cast(),
-                );
+            *ok_out = crate::f2::storage::root::scan::locate_ops::sift_f2_locate_published_if(
+                index,
+                store.cast(),
+                tid,
+                true,
+                range.cast(),
+                accept as *const c_void,
+                remap as *const c_void,
+                arg,
+                loc.cast(),
+            );
         })
     }
 }
@@ -549,7 +545,7 @@ pub(crate) unsafe fn sift_cd_pg_locate_ord_try(
 ) -> SiftStatus {
     unsafe {
         pg_try_into_err(err, move || {
-            *ok_out = crate::f2d_storage_ffi::f2_root_scan_ffi::locate_ops::sift_f2_locate_ordinal(
+            *ok_out = crate::f2::storage::root::scan::locate_ops::sift_f2_locate_ordinal(
                 index,
                 store.cast(),
                 e,
@@ -601,10 +597,10 @@ pub(crate) unsafe fn sift_cd_pg_stage_upd_prep_try(
     let ntid = unsafe { *new_tid_out };
     unsafe {
         pg_try_into_err(err, move || {
-            *store_out = crate::f2_store::store::sift_f2_store_open(index);
+            *store_out = crate::f2::storage::store::sift_f2_store_open(index);
             if !queued {
                 let mut staged = false;
-                crate::r3_f2_gp_ffi::l0_ffi::stage_api::sift_stage_rows_among(
+                crate::f2::storage::l0::ops::stage_api::sift_stage_rows_among(
                     index,
                     &ntid,
                     1,
@@ -619,12 +615,12 @@ pub(crate) unsafe fn sift_cd_pg_stage_upd_prep_try(
                 *res_out = zeroed();
                 (*res_out).pred = 3; // SIFT_PRED_BOTH
             } else {
-                crate::r3_f2_fm_ffi::col_delta_diff::sift_f2_diff_update(env, oldt, newt, res_out);
+                crate::f2::manifest::col_delta_diff::sift_f2_diff_update(env, oldt, newt, res_out);
             }
             if (*res_out).pred == 3
                 && !(*res_out).key_changed
                 && !(*res_out).leaves.rejected
-                && crate::f2b_scope_ffi::scope_open_rt::sift_f2_scope_reads_any(
+                && crate::f2::scope::store::scope_open_rt::sift_f2_scope_reads_any(
                     index,
                     (*res_out).leaves.leaf.as_ptr(),
                     (*res_out).leaves.nchanged,
@@ -656,7 +652,7 @@ pub(crate) unsafe fn sift_cd_pg_walk_reverse_try(
                 head_mask: ptr::null_mut(),
             };
             let reader = sift_col_delta_disk_reader(&mut disk);
-            *why_out = crate::r3_tbl2_ffi::cd_api_ext::sift_col_delta_walk_reverse(
+            *why_out = crate::table::cd::api_ext::sift_col_delta_walk_reverse(
                 anchor.cast(),
                 &reader,
                 cb as *mut c_void,
@@ -679,16 +675,16 @@ pub(crate) unsafe fn sift_cd_pg_move_deleted_try(
 ) -> SiftStatus {
     unsafe {
         pg_try_into_err(err, move || {
-            let st = crate::f2_store::store::sift_f2_store_open(index);
-            let pin = sift_f2_pin_hold(crate::r3_f2_gp_ffi::gbuf_ffi::pin_cache::sift_f2_pin_open(
+            let st = crate::f2::storage::store::sift_f2_store_open(index);
+            let pin = sift_f2_pin_hold(crate::f2::storage::l0::gbuf::pin_cache::sift_f2_pin_open(
                 index,
                 st.cast(),
                 part.cast(),
                 part_id,
             ));
-            let dg = crate::r3_f2_gp_ffi::gbuf_ffi::dv::sift_f2_pin_dv_granule(index, pin, g);
+            let dg = crate::f2::storage::l0::gbuf::dv::sift_f2_pin_dv_granule(index, pin, g);
             *del_out = !dg.is_null()
-                && crate::r3_f2_gp_ffi::delvec_ffi::api::sift_dv_row_deleted(dg, row, xc.cast());
+                && crate::f2::storage::l0::delvec::api::sift_dv_row_deleted(dg, row, xc.cast());
             sift_f2_pin_unhold(pin);
         })
     }
@@ -696,18 +692,17 @@ pub(crate) unsafe fn sift_cd_pg_move_deleted_try(
 
 pub(crate) unsafe fn sift_cd_pg_slab_page_check(pg: *const c_char, is_data: *mut bool) -> bool {
     unsafe {
-        let data = crate::r3_f2_gp_ffi::f2_part_ffi::format_abi::sift_r3_pf_page_opaque_type(pg)
+        let data = crate::f2::storage::part::base::format_abi::sift_r3_pf_page_opaque_type(pg)
             == SIFT_PT_L0_SLAB
-            && !crate::r3_f2_gp_ffi::l0_ffi::shard_dir::sift_l0_page_is_dir(pg);
+            && !crate::f2::storage::l0::ops::shard_dir::sift_l0_page_is_dir(pg);
         *is_data = data;
         if !data {
             return true;
         }
-        let sl =
-            &*crate::r3_f2_gp_ffi::f2_part_ffi::format_abi::sift_r3_pf_page_data(pg.cast_mut())
-                .cast::<CL0SlabPageData>();
+        let sl = &*crate::f2::storage::part::base::format_abi::sift_r3_pf_page_data(pg.cast_mut())
+            .cast::<CL0SlabPageData>();
         sl.magic == SIFT_L0_SLAB_MAGIC
-            && crate::f2_store::l0::delvec_wire::sift_l0_slab_sum_ok(pg.cast(), false)
+            && crate::f2::storage::l0::delvec_wire::sift_l0_slab_sum_ok(pg.cast(), false)
     }
 }
 
@@ -727,39 +722,34 @@ pub(crate) unsafe fn sift_cd_pg_slab_visit_try(
     let st = unsafe {
         pg_try_into_err(err, move || {
             let data =
-                crate::r3_f2_gp_ffi::f2_part_ffi::format_abi::sift_r3_pf_page_data(pg.cast_mut());
+                crate::f2::storage::part::base::format_abi::sift_r3_pf_page_data(pg.cast_mut());
             let sl = &*data.cast::<CL0SlabPageData>();
             if (sl.flags & SIFT_L0_SLAB_HEAPREF) != 0 {
                 let refs = data.add(size_of::<CL0SlabPageData>()).cast::<CL0HeapRef>();
                 for r in 0..usize::from(sl.page_rows) {
                     let hr = &*refs.add(r);
-                    if crate::f2d_storage_ffi::part_vis_ffi::sift_vis_inserted_cached(
-                        xc, hr.xmin, 0,
-                    ) {
+                    if crate::f2::storage::part::vis::sift_vis_inserted_cached(xc, hr.xmin, 0) {
                         let bno = (u64::from(hr.bi_hi) << 16) | u64::from(hr.bi_lo);
                         on_tid(arg, (bno << 16) | u64::from(hr.ip_posid));
                     }
                 }
             } else {
-                let used =
-                    crate::r3_f2_gp_ffi::f2_part_ffi::format_abi::sift_r3_pf_page_get_used(pg);
+                let used = crate::f2::storage::part::base::format_abi::sift_r3_pf_page_get_used(pg);
                 let mut off = size_of::<CL0SlabPageData>() as u32;
                 for i in 0..c_int::from(sl.nbatches) {
-                    let bp = crate::r3_f2_gp_ffi::l0_ffi::slab::sift_l0_page_batch_at(
+                    let bp = crate::f2::storage::l0::ops::slab::sift_l0_page_batch_at(
                         index, blk, i, data, used, off,
                     );
                     let b = &*bp.cast::<CL0BatchHeaderPrefix>();
                     off = off.wrapping_add(b.bytes);
-                    if crate::f2d_storage_ffi::part_vis_ffi::sift_vis_inserted_cached(
-                        xc, b.xmin, b.cmin,
-                    ) {
+                    if crate::f2::storage::part::vis::sift_vis_inserted_cached(xc, b.xmin, b.cmin) {
                         let nrows = usize::from(b.nrows);
                         if nrows > SIFT_L0_MICRO_MIN {
                             *bad_p = true;
                             return;
                         }
                         let mut tids = [0u64; SIFT_L0_MICRO_MIN];
-                        crate::f2d_storage_ffi::l0_batch_codec_ffi::sift_l0_batch_tids(
+                        crate::f2::storage::l0::batch_codec::sift_l0_batch_tids(
                             index,
                             bp.cast(),
                             spec.cast(),
@@ -799,22 +789,21 @@ pub(crate) unsafe fn sift_cd_pg_validate_locate_try(
 ) -> SiftStatus {
     unsafe {
         pg_try_into_err(err, move || {
-            let store = crate::f2_store::store::sift_f2_store_open(index);
+            let store = crate::f2::storage::store::sift_f2_store_open(index);
             let mut loc: CSiftF2Loc = zeroed();
-            let found =
-                crate::f2d_storage_ffi::f2_root_scan_ffi::locate_ops::sift_f2_locate_read_in(
-                    visit,
-                    index,
-                    store.cast(),
-                    tid,
-                    xc,
-                    cb as *const c_void,
-                    arg,
-                    (&raw mut loc).cast(),
-                );
+            let found = crate::f2::storage::root::scan::locate_ops::sift_f2_locate_read_in(
+                visit,
+                index,
+                store.cast(),
+                tid,
+                xc,
+                cb as *const c_void,
+                arg,
+                (&raw mut loc).cast(),
+            );
             *found_out = found;
             if found && !loc.gb.is_null() {
-                crate::r3_f2_gp_ffi::gbuf_ffi::gbuf::sift_f2_gbuf_unref(loc.gb);
+                crate::f2::storage::l0::gbuf::gbuf::sift_f2_gbuf_unref(loc.gb);
             }
         })
     }
@@ -827,7 +816,7 @@ pub(crate) unsafe fn sift_cd_pg_store_spec_try(
 ) -> SiftStatus {
     unsafe {
         pg_try_into_err(err, move || {
-            let st = crate::f2_store::store::sift_f2_store_open(rel);
+            let st = crate::f2::storage::store::sift_f2_store_open(rel);
             *spec_out = &raw const (*st).spec;
         })
     }

@@ -22,14 +22,14 @@ use super::cfg_hooks::{
     sift_rs_f2b_cfg_validate_measures,
 };
 use super::cfg_structs::{
-    CColDef, CColRelScope, CF2Store, CScopeCfgFull, CScopeDimDesc, CScopeMeasureOption,
-    CScopeOptions, CScopeSpec, base_measures_of, sift_pg_bad_opt_err, sift_pg_col_value_lanes,
-    sift_pg_f2_delta_attnum, sift_pg_list_append_int, sift_pg_list_append_ptr,
-    sift_pg_list_has_int, sift_pg_list_has_str, sift_pg_list_len, sift_pg_list_nth_int,
-    sift_pg_list_nth_ptr, sift_pg_phase_visit_cfg, sift_pg_preagg_bucket_check,
-    sift_pg_pred_filter, sift_pg_pred_init, sift_pg_pred_slab, sift_pg_pred_want,
-    sift_pg_pull_var_attnos, sift_pg_rel_indkey_find, sift_pg_rel_is_index, sift_pg_scope_spec_at,
-    sift_pg_scope_time_leaf, sift_pg_split_ident, sift_pg_store_is_table,
+    CColDef, CColRelScope, CF2Store, CScopeCfgFull, CScopeDimDesc, CScopeKeyDecl,
+    CScopeMeasureOption, CScopeOptions, base_measures_of, sift_pg_bad_opt_err,
+    sift_pg_col_value_lanes, sift_pg_f2_delta_attnum, sift_pg_list_append_int,
+    sift_pg_list_append_ptr, sift_pg_list_has_int, sift_pg_list_has_str, sift_pg_list_len,
+    sift_pg_list_nth_int, sift_pg_list_nth_ptr, sift_pg_phase_visit_cfg,
+    sift_pg_preagg_bucket_check, sift_pg_pred_filter, sift_pg_pred_init, sift_pg_pred_slab,
+    sift_pg_pred_want, sift_pg_pull_var_attnos, sift_pg_rel_indkey_find, sift_pg_rel_is_index,
+    sift_pg_scope_spec_at, sift_pg_scope_time_leaf, sift_pg_split_ident, sift_pg_store_is_table,
     sift_pg_unsupported_member_err,
 };
 use super::dims_rt::sift_f2s_dim_reads;
@@ -40,12 +40,12 @@ use super::pg_leaf::sift_pg_bms_add_member;
 use super::store_structs::sift_pg_rel_locator_copy;
 
 use crate::f2::scope::common::SIFT_SCOPE_DIMS_CAP;
-const SIFT_SCOPE_TOPK_CAP: i32 = 64;
-const SIFT_SCOPE_TOPK_RINGS_CAP: i32 = 4;
-#[allow(unused_imports)]
+
+use crate::f2::consts::SIFT_SCOPE_TOPK_CAP;
+
 use crate::abi::consts::FIRST_LOW_INVALID_HEAP_ATT;
-use crate::f2::scope::common::SIFT_RING_KIND_ORDINAL;
-use crate::f2::scope::common::SIFT_SDIM_INT;
+use crate::f2::consts::SIFT_SCOPE_TOPK_RINGS_CAP;
+use crate::f2::scope::common::{SIFT_RING_KIND_ORDINAL, SIFT_SDIM_INT};
 
 #[inline]
 pub(crate) unsafe fn col_meta(d: &CColDef, is_key_order: bool, kept: bool) -> F2bCfgColMetaC {
@@ -57,7 +57,7 @@ pub(crate) unsafe fn col_meta(d: &CColDef, is_key_order: bool, kept: bool) -> F2
         lane: u16::from(d.lane),
         kind: d.kind,
         store: d.store,
-        col_type: d.col_type,
+        col_type: d.r#type,
         has_path,
         kept,
         is_key_order,
@@ -152,7 +152,7 @@ pub(crate) unsafe fn sift_f2b_hook_cfg_kept(
     if !unsafe { sift_pg_store_is_table(st_ptr) } || sp_ptr.is_null() {
         return true;
     }
-    let sp = unsafe { &*sp_ptr.cast::<CScopeSpec>() };
+    let sp = unsafe { &*sp_ptr.cast::<CScopeKeyDecl>() };
     if sp.cols.is_null() {
         return true;
     }
@@ -260,7 +260,7 @@ unsafe fn add_cfg_meas(st: &CF2Store, sc: &mut CScopeCfgFull, lf: i32, cut: *con
     if unsafe { sift_rs_f2b_cfg_is_path_leaf(&cm) } {
         sc.path_meas.set(m as u32);
     }
-    if d.col_type == SIFT_COLT_FLOAT4 || d.col_type == SIFT_COLT_FLOAT8 {
+    if d.r#type == SIFT_COLT_FLOAT4 || d.r#type == SIFT_COLT_FLOAT8 {
         sc.shape.float_meas.w[m >> 6] |= 1u64 << (m & 63);
     }
     sc.meas_leaf[m] = lf;
@@ -278,7 +278,7 @@ unsafe fn cfg_init(
     rel: *mut c_void,
     st_ptr: *const c_void,
     ord: i32,
-    sp: *const CScopeSpec,
+    sp: *const CScopeKeyDecl,
     ml: i32,
     tl: i32,
     sc: &mut CScopeCfgFull,
@@ -303,7 +303,7 @@ unsafe fn cfg_init(
     sc.member_leaf = i32::from(m.id);
     sc.time_leaf = tl;
     sc.time_unit =
-        if tl >= 0 && unsafe { (*(*st.schema).cols.add(tl as usize)).col_type == SIFT_COLT_DATE } {
+        if tl >= 0 && unsafe { (*(*st.schema).cols.add(tl as usize)).r#type == SIFT_COLT_DATE } {
             USECS_PER_DAY
         } else {
             1
@@ -465,7 +465,7 @@ pub(crate) unsafe fn sift_f2b_hook_cfg_validate_opt(
             parse_leaf_names(
                 c"ring_cols".as_ptr(),
                 val,
-                SIFT_SCOPE_TOPK_RINGS_CAP - 1,
+                SIFT_SCOPE_TOPK_RINGS_CAP as i32 - 1,
                 err,
             )
         } {
@@ -513,11 +513,11 @@ pub(crate) unsafe fn sift_f2b_hook_cfg_options_run(
         } else {
             0
         };
-        if tm < 0 || rk == 0 || rk == SIFT_RING_KIND_ORDINAL {
+        if tm < 0 || rk == 0 || rk == SIFT_RING_KIND_ORDINAL as i32 {
             return bad_num(c"time column", i32::from(opt.time));
         }
     }
-    if opt.topk < 0 || opt.topk > SIFT_SCOPE_TOPK_CAP {
+    if opt.topk < 0 || opt.topk > SIFT_SCOPE_TOPK_CAP as i32 {
         return bad_num(c"topk", opt.topk);
     }
     let rs = unsafe { cfg_init(base, st_ptr, ord, opt.spec.cast(), mem, tm, sc, err) };
@@ -527,7 +527,7 @@ pub(crate) unsafe fn sift_f2b_hook_cfg_options_run(
     sc.topk = if opt.topk > 0 {
         opt.topk
     } else {
-        SIFT_SCOPE_TOPK_CAP
+        SIFT_SCOPE_TOPK_CAP as i32
     };
     sc.predicate = opt.predicate;
     sc.store_l0 = true;
@@ -664,7 +664,7 @@ pub(crate) unsafe fn sift_f2b_hook_cfg_options_run(
                 st,
                 c"ring_cols".as_ptr(),
                 opt.ring_cols,
-                SIFT_SCOPE_TOPK_RINGS_CAP - 1,
+                SIFT_SCOPE_TOPK_RINGS_CAP as i32 - 1,
                 mok,
                 &mut rgs,
                 err,
@@ -689,7 +689,7 @@ pub(crate) unsafe fn sift_f2b_hook_cfg_options_run(
                 return unsafe { sift_pg_bad_opt_err(c"ring_cols".as_ptr(), opt.ring_cols, err) };
             }
             sc.ring_leaf[q as usize] = lf;
-            sc.ring_unit[q as usize] = if unsafe { (*col).col_type == SIFT_COLT_DATE } {
+            sc.ring_unit[q as usize] = if unsafe { (*col).r#type == SIFT_COLT_DATE } {
                 USECS_PER_DAY
             } else {
                 1

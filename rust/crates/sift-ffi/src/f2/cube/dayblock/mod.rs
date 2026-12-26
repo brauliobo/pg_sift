@@ -6,8 +6,7 @@
 
 use core::ffi::{c_char, c_void};
 use core::mem::size_of;
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
@@ -36,7 +35,9 @@ use crate::f2::cube::wire::{
     scope_inner_lz4, si_append, wire_unzig, wire_zig,
 };
 use crate::f2::cube::{pfree, repalloc_or_alloc, set_err};
-use crate::f2_storage::cube::{sift_scube_align_leaves, sift_sday_null_leaves, sift_sday_widen};
+use crate::f2::storage::cube::core::{
+    sift_scube_align_leaves, sift_sday_null_leaves, sift_sday_widen,
+};
 
 pub use crate::f2::cube::common::SIFT_AGG_USECS_PER_DAY;
 pub const SIFT_DAYBLOCK_KEY_PACK_MAX_RAW: usize = 4096;
@@ -45,7 +46,6 @@ const SDAY_SORTED_MAX: u32 = 16;
 
 pub const SIFT_DAYBLOCK_LZ4: u8 = 1 << 0;
 pub const SIFT_DAYBLOCK_SPARSE: u8 = 1 << 1;
-#[allow(unused_imports)]
 pub use crate::f2::consts::SIFT_DAYBLOCK_KEY_PACK;
 pub const SIFT_DAYBLOCK_KNOWN: u8 =
     SIFT_DAYBLOCK_LZ4 | SIFT_DAYBLOCK_SPARSE | SIFT_DAYBLOCK_KEY_PACK;
@@ -54,16 +54,7 @@ pub const SIFT_DAYBLOCK_KNOWN: u8 =
 pub static sift_test_scope_force_dense: core::sync::atomic::AtomicBool =
     core::sync::atomic::AtomicBool::new(false);
 
-#[inline]
-const fn floor_div64(a: i64, b: i64) -> i64 {
-    let q = a / b;
-    let r = a % b;
-    if r != 0 && ((a < 0) != (b < 0)) {
-        q - 1
-    } else {
-        q
-    }
-}
+use crate::f2::cube::cube::floor_div as floor_div64;
 
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_scope_day_of(ts: i64) -> i32 {

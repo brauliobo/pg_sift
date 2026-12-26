@@ -11,9 +11,9 @@ use sift_f2_wire::transform_log::{
 };
 use sift_host::SiftError;
 
-use crate::f2d_storage_ffi::abi::pg_free;
-use crate::f2d_storage_ffi::invalid_err;
-use crate::f2d_storage_ffi::xform_ops_ffi::pg_dup_slice;
+use crate::f2::storage::abi::base::pg_free;
+use crate::f2::storage::common::invalid_err;
+use crate::f2::storage::compact::xform_ops::pg_dup_slice;
 use crate::ffi_guard;
 use crate::guard::opt_slice;
 

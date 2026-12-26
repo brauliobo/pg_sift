@@ -11,23 +11,23 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::c_host::sift_host_check_interrupts;
-use crate::f2d_storage_ffi::abi::{CExtent, CGranuleDesc};
-use crate::r3_f2_gp_ffi::f2_part_ffi::format::part_admit_impl;
-use crate::r3_f2_gp_ffi::f2_part_ffi::format_abi::*;
-use crate::r3_f2_gp_ffi::f2_part_ffi::{
+use crate::f2::storage::abi::base::{CExtent, CGranuleDesc};
+use crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current;
+use crate::f2::storage::common::{
+    MAX_ALLOC_SIZE, corrupt_err, err_from_buf, limit_err, maxalign_u64, scope_alloc,
+};
+use crate::f2::storage::granule::part::write_abi::{
+    CPartIn, CSecInput, SEC_GRANULE_DIR, SEC_GRANULES,
+};
+use crate::f2::storage::granule::part::{gd_data_len, gd_nrows};
+use crate::f2::storage::part::base::format::part_admit_impl;
+use crate::f2::storage::part::base::format_abi::*;
+use crate::f2::storage::part::base::{
     CSecDirEntry, CWideBlockDesc, CWideChunkLoc, CWideGranIdx, CWideIdxHdr, CWideMeta,
     CWideNonGranSeg, CWideStreamHdr, CWideStreamLoc, SEC_WIDE_STREAMS, SIFT_PAGE_PAYLOAD,
     SIFT_SEC_FLAG_INLINE, SIFT_SEC_FLAG_NO_CRC, SIFT_WIDE_BLOCK_SIZE, SIFT_WIDE_FORMAT_VER,
     SIFT_WIDE_IDX_MAGIC, SIFT_WIDE_META_MAGIC, SIFT_WIDE_STREAM_HDR, SIFT_WIDE_STREAM_MAGIC,
     sift_r3_part_crc32c,
-};
-use crate::r3_f2_gp_ffi::granule_abi::sift_r3_mcxt_current;
-use crate::r3_f2_gp_ffi::granule_part_ffi::write_abi::{
-    CPartIn, CSecInput, SEC_GRANULE_DIR, SEC_GRANULES,
-};
-use crate::r3_f2_gp_ffi::granule_part_ffi::{gd_data_len, gd_nrows};
-use crate::r3_f2_gp_ffi::{
-    MAX_ALLOC_SIZE, corrupt_err, err_from_buf, limit_err, maxalign_u64, scope_alloc,
 };
 
 struct WideSpool {
@@ -167,7 +167,7 @@ impl WideStreamWriter {
         {
             // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
             let clen = unsafe {
-                crate::r3_f2_gp_ffi::granule_abi::host_colz_compress(
+                crate::f2::storage::abi::granule_gp::host_colz_compress(
                     SIFT_CC_ALG_LZ4 as c_int,
                     1,
                     self.raw_buf.as_ptr().cast(),
@@ -214,14 +214,12 @@ impl WideStreamWriter {
         compressed: bool,
     ) -> Result<(), SiftError> {
         while !data.is_empty() {
-            let take = data
-                .len()
-                .min((SIFT_WIDE_BLOCK_SIZE as usize) - self.raw_buf.len());
+            let take = data.len().min(SIFT_WIDE_BLOCK_SIZE - self.raw_buf.len());
             self.raw_buf.extend_from_slice(&data[..take]);
             self.compress_block |= !compressed;
             self.raw_bytes += take as u64;
             data = &data[take..];
-            if self.raw_buf.len() == SIFT_WIDE_BLOCK_SIZE as usize {
+            if self.raw_buf.len() == SIFT_WIDE_BLOCK_SIZE {
                 self.flush_block(tmp, comp_buf)?;
             }
         }
@@ -249,7 +247,7 @@ impl WideStreamWriter {
             version: SIFT_WIDE_FORMAT_VER,
             pad: 0,
             stream_id: self.stream_id,
-            block_size: SIFT_WIDE_BLOCK_SIZE,
+            block_size: SIFT_WIDE_BLOCK_SIZE as u32,
             nblocks: self.blocks.len() as u32,
             crc32c: 0,
             raw_bytes: self.raw_bytes,
@@ -461,7 +459,6 @@ fn insert_wide_sec(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_wide_should_write(
     _rel: *mut c_void,
     pin_ptr: *const CPartIn,

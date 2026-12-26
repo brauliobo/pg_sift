@@ -1,16 +1,15 @@
 //! Extended live C-ABI FFI exports for `src/col/f2/agg/scope/{merge,run_member,run_time,run_ext,run_map_each,dim_ext,topn_fetch}.c`.
 
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_f2_agg::scope::exec_ext::{
-    DistWindowPartsC, ScopeSpanC, check_int_fk_range, dist_window_split, month_is_whole,
-    select_dim_level, sort_dedup_i32, whole_month_range, window_has_month, window_to_span,
+    DistWindowPartsC, ScopeSpanC, check_int_fk_range, dist_window_split, select_dim_level,
+    window_to_span,
 };
 use sift_f2_agg::two_scope::ScopeMonthWindowC;
 use sift_f2_cube::shape::{SIFT_SCOPE_DIMS_CAP, SIFT_SCOPE_RDIMS_CAP, SIFT_SCOPE_ROLLUPS_CAP};
 
-use crate::f2_storage::cube::{
+use crate::f2::storage::cube::core::{
     SiftScopeCubeAccC, SiftScopeDimC, SiftScopeGroupBinsC, SiftScopeGroupMC, SiftScopeShapeC,
 };
 
@@ -190,52 +189,6 @@ pub unsafe extern "C" fn sift_rs_scope_dist_window_split(
         *out = res;
     }
     true
-}
-
-/// # Safety
-/// `w` must be a valid pointer.
-pub unsafe extern "C" fn sift_rs_scope_whole_month_range(w: *const ScopeMonthWindowC) -> bool {
-    if w.is_null() {
-        return true;
-    }
-    // SAFETY: caller guarantees `w` is valid.
-    whole_month_range(unsafe { &*w })
-}
-
-/// # Safety
-/// `w` must be a valid pointer.
-pub unsafe extern "C" fn sift_rs_scope_month_is_whole(
-    w: *const ScopeMonthWindowC,
-    month: i32,
-) -> bool {
-    if w.is_null() {
-        return true;
-    }
-    // SAFETY: caller guarantees `w` is valid.
-    month_is_whole(unsafe { &*w }, month)
-}
-
-/// # Safety
-/// `w` must be a valid pointer.
-pub unsafe extern "C" fn sift_rs_scope_window_has_month(
-    w: *const ScopeMonthWindowC,
-    mo: i32,
-) -> bool {
-    if w.is_null() {
-        return true;
-    }
-    // SAFETY: caller guarantees `w` is valid.
-    window_has_month(unsafe { &*w }, mo)
-}
-
-/// # Safety
-/// `vals` must point to `n` writable `i32`s when `n > 0`.
-pub unsafe extern "C" fn sift_rs_scope_sort_dedup_i32(vals: *mut i32, n: u32) -> u32 {
-    if vals.is_null() || n == 0 {
-        return 0;
-    }
-    // SAFETY: caller guarantees `vals` holds `n` writable `i32`s.
-    sort_dedup_i32(unsafe { slice::from_raw_parts_mut(vals, n as usize) }) as u32
 }
 
 pub extern "C" fn sift_rs_scope_check_int_fk_range(v: i64, to_bytes: u8) -> bool {

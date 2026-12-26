@@ -1,21 +1,14 @@
 //! Direct Rust orchestration replacing ~600 LOC of non-PG lookup helpers
 //! previously in `src/host_pg/f2_lookup_pg.c`.
 
-use crate::f2::preagg::pdl_pg::lookup_core::sift_derived_cache_open;
-use crate::f2::preagg::pdl_pg::lookup_core::sift_host_lookup_mvcc_lock;
-use crate::f2::preagg::pdl_pg::lookup_core::sift_host_lookup_phase_visit;
-use crate::f2::preagg::pdl_pg::lookup_core::sift_host_lookup_unavailable_status;
-use crate::f2::preagg::pdl_pg::lookup_ddl::sift_list_lookup_option;
-use crate::f2::preagg::pdl_pg::lookup_ddl::sift_list_lookup_source;
+use crate::f2::preagg::pdl_pg::lookup_core::{
+    sift_derived_cache_open, sift_host_lookup_mvcc_lock, sift_host_lookup_phase_visit,
+    sift_host_lookup_unavailable_status,
+};
+use crate::f2::preagg::pdl_pg::lookup_ddl::{sift_list_lookup_option, sift_list_lookup_source};
 
-#[inline]
-unsafe fn sift_f2c_current_mem_ctx() -> *mut HostMemCtx {
-    unsafe { (crate::f2::preagg::pdl_pg::preagg_core::sift_f2c_current_mem_ctx()).cast() }
-}
-#[inline]
-unsafe fn sift_preagg_verdict(index: *mut c_void) -> *mut c_void {
-    unsafe { (crate::f2::preagg::pdl_pg::preagg_core::sift_preagg_verdict(index)).cast() }
-}
+use crate::f2::preagg::api::am_bridge::sift_f2c_current_mem_ctx;
+use crate::f2::preagg::derived_host_ops::shims::sift_preagg_verdict;
 #[inline]
 unsafe fn sift_list_lookup_resolve(
     source: *const CListLookupSource,
@@ -79,27 +72,20 @@ unsafe fn sift_host_lookup_validation_room(cache: *const CDerivedListCache, byte
         )
     }
 }
-use crate::f2d_storage_ffi::f2_root_rel_ffi::meta::sift_col_meta_upgrade_minor;
+use crate::f2::storage::root::rel::meta::sift_col_meta_upgrade_minor;
 
-#[inline]
-unsafe fn sift_part_open_desc(
-    rel: *mut c_void,
-    desc: *const SiftPartDesc,
-    pid: u32,
-) -> *mut c_void {
-    unsafe { crate::r3_f2_gp_ffi::f2_part_ffi::api::sift_part_open_desc(rel, desc.cast(), pid) }
-}
+use crate::f2::preagg::derived_host_ops::shims::sift_part_open_desc;
 #[inline]
 unsafe fn sift_part_read_section_bytes(
     rel: *mut c_void,
     part: *const c_void,
-    sec: *const crate::r3_f2_gp_ffi::f2_part_ffi::CSecDirEntry,
+    sec: *const crate::f2::storage::part::base::CSecDirEntry,
     off: u64,
     len: u64,
     out: *mut c_void,
 ) {
     unsafe {
-        crate::r3_f2_gp_ffi::f2_part_ffi::api::sift_part_read_section_bytes(
+        crate::f2::storage::part::base::api::sift_part_read_section_bytes(
             rel,
             part,
             sec.cast(),
@@ -109,54 +95,45 @@ unsafe fn sift_part_read_section_bytes(
         )
     }
 }
+use crate::f1::conn::sift_conn_has;
 use crate::f2::preagg::decl::sift_preagg_decl_disabled;
 use crate::f2::preagg::inline_compat::pg_memctx_switch as MemoryContextSwitchTo;
 use crate::f2::preagg::lookup_cache_rs::sift_derived_cache_close;
-use crate::r3_core_ffi::memtrack::sift_mem_budget_bytes;
-use crate::r3_f1_bm_ffi::conn::sift_conn_has;
+use crate::sys::crt::memtrack::sift_mem_budget_bytes;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::{MaybeUninit, offset_of, size_of};
 use core::ptr;
 
-use sift_abi::HostMemCtx;
 use sift_abi::col::SIFT_COLT_DATE;
 use sift_abi::format::{SIFT_F2_FMT_2_3, SIFT_F2_FMT_2_4};
 
 use crate::c_host::sift_host_free;
-use crate::f2_derived_compact_ffi::{SiftPartDesc, host_alloc_bytes};
-use crate::f2d_storage_ffi::abi::CColIn;
-use crate::r3_f2_gp_ffi::f2_part_ffi::read::sift_part_section;
-use crate::r3_f2_pc_ffi::lookup_build_read_ffi::CLookupCacheMeta;
-use crate::r3_f2_pc_ffi::lookup_decl_cache_ffi::{
+use crate::f2::storage::abi::SiftPartDesc;
+use crate::f2::storage::abi::base::CColIn;
+use crate::f2::storage::common::{host_alloc_bytes, pg_rs_call};
+use crate::f2::storage::lookup::build_read::CLookupCacheMeta;
+use crate::f2::storage::lookup::decl_cache::{
     sift_rs_deps_base_zones_pruned, sift_rs_dirty_view_insert, sift_rs_dirty_view_probe,
 };
-use crate::r3_f2_pc_ffi::lookup_raw_map::CDerivedListHdr;
-use crate::r3_f2_pc_ffi::lookup_route_ffi::CDerivedListBuildView;
-use crate::r3_f2_pc_ffi::pg_rs_call;
+use crate::f2::storage::lookup::raw_map::CDerivedListHdr;
+use crate::f2::storage::lookup::route::CDerivedListBuildView;
+use crate::f2::storage::part::base::read::sift_part_section;
 
-use super::api::abi::{
-    CColMetaPageData, CColSchema, CDerivedBase, CListLookupSource, CPart, CPreaggIndexSpec,
-};
+use super::api::abi::{CColSchema, CDerivedBase, CListLookupSource, CPart, CPreaggIndexSpec};
 use super::derived_abi::SiftConnStamp;
 use super::lookup_deps::{SiftDerivedListPart, SiftLookupDirtyView};
 use super::ops::SiftPartDictC;
 use super::plan::SiftColIn;
 
-#[allow(unused_imports)]
-use crate::abi::consts::SIFT_BUDGET_MAINT_MEM;
-#[allow(unused_imports)]
-use crate::abi::consts::SIFT_BUDGET_WORK_MEM;
-use crate::f2::preagg::common::SIFT_DERIVED_LIST_BYPASS_ONLY;
-use crate::f2::preagg::common::SIFT_LOOKUP_BUSY;
-use crate::f2::preagg::common::SIFT_LOOKUP_OK;
-use crate::f2::preagg::common::SIFT_LOOKUP_SNAPSHOT;
-use crate::f2::preagg::common::SIFT_MEM_MAX_BLOCK;
+use crate::abi::consts::{SIFT_BUDGET_MAINT_MEM, SIFT_BUDGET_WORK_MEM};
+use crate::f2::preagg::common::{
+    SIFT_DERIVED_LIST_BYPASS_ONLY, SIFT_LOOKUP_BUSY, SIFT_LOOKUP_OK, SIFT_LOOKUP_SNAPSHOT,
+    SIFT_MEM_MAX_BLOCK,
+};
 const SIFT_F23_LOOKUP_DEPS_V2: u64 = 1u64 << 32;
 const SIFT_F24_LDEP_V2: u64 = 1u64 << 40;
-#[allow(unused_imports)]
 use crate::f2::consts::SIFT_F24_REVERSE_DEP_POSTINGS;
-use crate::f2::preagg::common::ACCESS_SHARE_LOCK;
-use crate::f2::preagg::common::NO_LOCK;
+use crate::f2::preagg::common::{ACCESS_SHARE_LOCK, NO_LOCK};
 
 #[repr(C)]
 #[derive(Copy, Clone)]
@@ -182,7 +159,6 @@ const _: () = assert!(offset_of!(CListLookupResolved, raw) == 60);
 const _: () = assert!(offset_of!(CListLookupResolved, bypass) == 68);
 const _: () = assert!(offset_of!(CListLookupResolved, where_str) == 96);
 
-#[allow(unused_imports)]
 pub use crate::f2::storage::root::journal::prims::CConnKeys;
 
 const _: () = assert!(size_of::<CConnKeys>() == 40);
@@ -270,32 +246,19 @@ unsafe fn sift_col_options_preagg(index: *mut c_void) -> *const c_void {
 
 use crate::pg::externs::MemoryContextStrdup;
 
-use crate::f2::preagg::common::MemoryContextDelete;
-use crate::f2::preagg::common::MemoryContextReset;
-use crate::f2::preagg::common::UnlockRelationOid;
-use crate::f2::preagg::common::UnregisterSnapshot;
+use crate::f2::preagg::common::{
+    MemoryContextDelete, MemoryContextReset, UnlockRelationOid, UnregisterSnapshot,
+};
+
+use crate::f2::storage::compact::exec_core::pg_leaves::sift_mem_allocset_create;
 
 #[inline]
-unsafe fn sift_mem_allocset_create(parent: *mut c_void, name: *const c_char) -> *mut c_void {
+pub(crate) unsafe fn sift_meta_is_f2(rel: *mut c_void) -> bool {
     // SAFETY: calls `sift-ffi` Rust implementation directly.
-    unsafe { crate::r3_core_ffi::crt::runtime_ext::sift_mem_allocset_create(parent, name) }
+    unsafe { crate::sys::crt::host::io_meta::sift_meta_is_f2(rel) }
 }
 
-#[inline]
-unsafe fn sift_meta_is_f2(rel: *mut c_void) -> bool {
-    // SAFETY: calls `sift-ffi` Rust implementation directly.
-    unsafe { crate::r3_core_ffi::crt::io_meta::sift_meta_is_f2(rel) }
-}
-
-#[inline]
-unsafe fn sift_col_meta_read(rel: *mut c_void) -> CColMetaPageData {
-    // SAFETY: calls `sift-ffi` Rust implementation directly.
-    unsafe {
-        crate::f2::preagg::pod_cast(
-            crate::f2d_storage_ffi::f2_root_rel_ffi::meta_ops::sift_col_meta_read(rel),
-        )
-    }
-}
+use crate::f2::preagg::derived_host_ops::sift_col_meta_read;
 
 #[inline]
 unsafe fn schema_ncols_override(src: *const CColSchema, ncols: c_int) -> CColSchema {
@@ -501,7 +464,7 @@ pub unsafe extern "C" fn sift_host_lookup_schema_date_col(
         let sc = schema.cast::<CColSchema>();
         let ci = cols.cast::<CColIn>();
         for c in 0..(ncols as usize) {
-            if (*(*sc).cols.add(c)).col_type == SIFT_COLT_DATE && (*ci.add(c)).group1 == 0 {
+            if (*(*sc).cols.add(c)).r#type == SIFT_COLT_DATE && (*ci.add(c)).group1 == 0 {
                 return c as c_int;
             }
         }
@@ -621,7 +584,7 @@ pub(crate) unsafe extern "C" fn sift_derived_list_dirty_view(
         if !found_p.is_null() {
             return found_p.cast();
         }
-        if !sift_host_lookup_validation_room(c, SIFT_MEM_MAX_BLOCK) {
+        if !sift_host_lookup_validation_room(c, SIFT_MEM_MAX_BLOCK as usize) {
             return ptr::null();
         }
         if (*c).dirty_cx.is_null() {
@@ -789,7 +752,6 @@ unsafe fn prepare_view(
 }
 
 /// Prepares a list-lookup build view for `index` (`sift_derived_list_prepare`).
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_derived_list_prepare(index: *mut c_void) -> CDerivedListBuildView {
     // SAFETY: delegates to `prepare_view`.
     unsafe { prepare_view(index, ptr::null()) }

@@ -6,20 +6,20 @@ use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::r3_f2_gp_ffi::rowbuf_ffi::sift_r3_rb_alloc;
-use crate::r3_f2_gp_ffi::uniq_ffi::{
-    CChainStamp, CItemPointerData, CL0HeapRef, CL0ShardDirData, CRelFileLocator, CUniqFpPutFn,
-    CUniqSlabKeyFn, INVALID_BLOCK_NUMBER, SIFT_L0_HEAPREF_CAP, SIFT_L0_SHARD_ABS_MAX,
-    SIZEOF_PART_TAIL_VIEW, SIZEOF_PARTITION_ENTRY, SIZEOF_PLAN_SNAPSHOT, pe_key_hi, pe_key_lo,
-    pe_l0_slab_blk_mut, pe_part_id, plan_npartitions, plan_partitions, plan_partitions_mut,
-    plan_tails, plan_tails_mut, sift_fmix64, sift_r3_uniq_cache_room, sift_r3_uniq_chain_stamp_try,
+use crate::f2::storage::common::{err_from_buf, scope_free, status_from_eb};
+use crate::f2::storage::l0::rowbuf::sift_r3_rb_alloc;
+use crate::f2::storage::l0::uniq::{
+    CChainStamp, CItemPointerData, CL0HeapRef, CL0ShardDirData, CRelFileLocator, CUniqSlabKeyFn,
+    INVALID_BLOCK_NUMBER, SIFT_L0_HEAPREF_CAP, SIFT_L0_SHARD_ABS_MAX, SIZEOF_PART_TAIL_VIEW,
+    SIZEOF_PARTITION_ENTRY, SIZEOF_PLAN_SNAPSHOT, pe_key_hi, pe_key_lo, pe_l0_slab_blk_mut,
+    pe_part_id, plan_npartitions, plan_partitions, plan_partitions_mut, plan_tails, plan_tails_mut,
+    sift_fmix64, sift_r3_uniq_cache_room, sift_r3_uniq_chain_stamp_try,
     sift_r3_uniq_first_reaching, sift_r3_uniq_fold_tids_try, sift_r3_uniq_manifest_overlaps,
     sift_r3_uniq_phase_visit, sift_r3_uniq_plan_hydrated_get_try, sift_r3_uniq_read_href_page_try,
     sift_r3_uniq_refresh_batches_try, sift_r3_uniq_rel_locator, sift_r3_uniq_slab_lru_enter_try,
     sift_r3_uniq_slab_lru_find, sift_r3_uniq_slab_lru_forget, sift_r3_uniq_walk_init,
     sift_r3_uniq_walk_on_try, tv_l0_head, tv_l0_head_mut,
 };
-use crate::r3_f2_gp_ffi::{err_from_buf, scope_free, status_from_eb};
 
 const SLAB_SLOTS: u32 = 16384;
 const SLAB_SLOTS_MIN: u32 = 256;
@@ -287,7 +287,7 @@ fn filter_get(index: *mut c_void, part_id: u64) -> Result<*mut SlabFilter, SiftE
     };
     // SAFETY: allocates initial hash table slots in `cx`.
     let tab: *mut u64 = unsafe {
-        crate::r3_f2_gp_ffi::l0_ffi::stage::rb_alloc_typed(cx, SLAB_SLOTS_MIN as usize, true)?
+        crate::f2::storage::l0::ops::stage::rb_alloc_typed(cx, SLAB_SLOTS_MIN as usize, true)?
     };
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe {
@@ -762,32 +762,6 @@ pub(crate) unsafe fn sift_uniq_slab_forget(locator: *const CRelFileLocator) {
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_uniq_fold_tids(
-    heap: *mut c_void,
-    tids: *const CItemPointerData,
-    n: u32,
-    key_fp: CUniqSlabKeyFn,
-    arg: *mut c_void,
-    put: CUniqFpPutFn,
-    put_arg: *mut c_void,
-    out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        let mut eb = SiftErrBuf::zeroed();
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let rc = unsafe {
-            sift_r3_uniq_fold_tids_try(heap, tids, n, key_fp, arg, put, put_arg, out, &mut eb)
-        };
-        if rc != SiftStatus::Ok {
-            return Err(err_from_buf(rc, &eb));
-        }
-        Ok(())
-    })
-}
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_r3_uniq_slab_prune(
     index: *mut c_void,
@@ -844,18 +818,18 @@ pub unsafe extern "C" fn sift_r3_uniq_slab_prune(
                 // SAFETY: allocates snapshot, partition entries, and tail views in `cx`.
                 let (p, parts, tails) = unsafe {
                     (
-                        crate::r3_f2_gp_ffi::l0_ffi::stage::rb_alloc_typed::<u8>(
+                        crate::f2::storage::l0::ops::stage::rb_alloc_typed::<u8>(
                             cx,
                             SIZEOF_PLAN_SNAPSHOT,
                             false,
                         )?
                         .cast::<c_void>(),
-                        crate::r3_f2_gp_ffi::l0_ffi::stage::rb_alloc_typed::<u8>(
+                        crate::f2::storage::l0::ops::stage::rb_alloc_typed::<u8>(
                             cx,
                             (npart.max(1) as usize) * SIZEOF_PARTITION_ENTRY,
                             false,
                         )?,
-                        crate::r3_f2_gp_ffi::l0_ffi::stage::rb_alloc_typed::<u8>(
+                        crate::f2::storage::l0::ops::stage::rb_alloc_typed::<u8>(
                             cx,
                             (npart.max(1) as usize) * SIZEOF_PART_TAIL_VIEW,
                             false,

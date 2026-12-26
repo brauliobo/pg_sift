@@ -1,15 +1,14 @@
 //! Live C-ABI cutover for `src/col/granule/granule.c`.
 
 use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 use sift_abi::col::SIFT_COLTAG_WIDE_BLOB;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_wire::page::crc32c;
 
-use crate::f2d_storage_ffi::abi::{CColIn, CGranuleDesc, SIFT_GRANULE_ROWS};
-use crate::f2d_storage_ffi::granule_abi::{
+use crate::f2::storage::abi::base::{CColIn, CGranuleDesc, SIFT_GRANULE_ROWS};
+use crate::f2::storage::abi::granule::{
     CChunk, CChunkRef, CExcHeader, CExcReader, CGranuleHeader, CGranuleView, CStrCell,
     CVariantExcEntry, SIFT_CENC_ALL_NULL, SIFT_CENC_DICT_CODE, SIFT_CENC_STR_FSST,
     SIFT_CHUNK_COMPRESSED, SIFT_CHUNK_ELEMS, SIFT_CHUNK_HAS_KINDS, SIFT_CHUNK_HAS_OVERFLOW,
@@ -22,8 +21,8 @@ use crate::f2d_storage_ffi::granule_abi::{
     sift_f2d_gran_chunk_tids_head_try, sift_f2d_gran_part_dict_load_fn,
     sift_f2d_gran_part_dicts_of, sift_f2d_gran_xid_to_fxid, sift_f2d_scope_alloc,
 };
-use crate::f2d_storage_ffi::granule_codes_ffi::{sift_granule_part_dict, sift_rs_cc_blob_u32};
-use crate::f2d_storage_ffi::{corrupt_err, err_from_buf, oom_err};
+use crate::f2::storage::common::{corrupt_err, err_from_buf, oom_err};
+use crate::f2::storage::granule::codes::{sift_granule_part_dict, sift_rs_cc_blob_u32};
 use crate::ffi_guard;
 
 pub type CGranuleWideVisitFn = unsafe extern "C" fn(
@@ -111,7 +110,6 @@ unsafe fn exc_seek(er: &mut CExcReader, row: u32) -> *const CVariantExcEntry {
 
 /// # Safety
 /// `er` is a valid `SiftExcReader*`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_exc_reader_tag(er: *mut CExcReader, row: u32) -> u8 {
     if er.is_null() {
         return 0;
@@ -172,7 +170,7 @@ pub unsafe extern "C" fn sift_granule_prepare_dicts(v: *mut CGranuleView, want: 
             _ => SIFT_DICT_KIND_ZSTD,
         };
         // SAFETY: warms part dictionary cache for `(c - 1, kind)`.
-        let _ = unsafe { sift_granule_part_dict(vr, (c - 1) as c_int, kind) };
+        let _ = unsafe { sift_granule_part_dict(vr, (c - 1) as c_int, kind as c_int) };
     }
     // SAFETY: reads `v->dict_part->dicts`.
     vr.dicts = unsafe { sift_f2d_gran_part_dicts_of(vr.dict_part) };

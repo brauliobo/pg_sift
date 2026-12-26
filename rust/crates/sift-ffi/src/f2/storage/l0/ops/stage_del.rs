@@ -10,14 +10,14 @@ use sift_f2_l0::l0_stage_algo::{
 };
 use sift_host::SiftError;
 
-use crate::r3_f2_gp_ffi::l0_ffi::{
+use crate::f2::storage::common::{
+    corrupt_err, err_from_buf, raw_slice, raw_slice_mut, scope_free, status_from_eb,
+};
+use crate::f2::storage::l0::ops::{
     sift_r3_l0_call_del_emit_try, sift_r3_l0_phase_visit, sift_stage_peek, sift_vis_deleted, st_cx,
     st_del_htab_cap_mut, st_del_htab_slot, st_dels, st_dels_disordered_mut, st_ndels_mut,
 };
-use crate::r3_f2_gp_ffi::rowbuf_ffi::sift_r3_rb_alloc;
-use crate::r3_f2_gp_ffi::{
-    corrupt_err, err_from_buf, raw_slice, raw_slice_mut, scope_free, status_from_eb,
-};
+use crate::f2::storage::l0::rowbuf::sift_r3_rb_alloc;
 
 fn index_deletes(st: *mut c_void) {
     // SAFETY: valid `st` holds `del_htab` of `cap` slots and `dels` of `ndels` records.
@@ -96,7 +96,6 @@ pub(crate) fn stage_del_index_reset_impl(st: *mut c_void) -> Result<(), SiftErro
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_stage_del_index_add(st: *mut c_void, i: c_int) {
     // SAFETY: `st` has valid `del_htab` and `dels` containing index `i`.
     unsafe {

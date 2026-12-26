@@ -3,8 +3,7 @@
 //! Sparse DayBlock and multi-month key-packed DayBlock wire codecs.
 
 use core::ffi::{c_char, c_void};
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 

@@ -3,8 +3,8 @@
 //!
 //! Zero `#[unsafe(no_mangle)]` exports — all callers are in Rust.
 
-use crate::f2c_preagg_derived_ffi::inline_compat::pg_memctx_switch as MemoryContextSwitchTo;
-use crate::f2c_preagg_derived_ffi::lookup_host_rs::sift_lookup_deps_note_written;
+use crate::f2::preagg::inline_compat::pg_memctx_switch;
+use crate::f2::preagg::lookup_host_rs::sift_lookup_deps_note_written;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::mem::{MaybeUninit, size_of};
 use core::ptr;
@@ -23,27 +23,26 @@ use sift_f2_part::lookup_route_engine::{
     collect_unique_live_payloads, plan_route_finish,
 };
 
-use crate::f2_store::abi::SiftPartDesc;
-use crate::f2c_preagg_derived_ffi::derived_abi::{
+use crate::f2::preagg::common::format_24_ext_write_allowed;
+use crate::f2::preagg::derived_abi::{
     SiftDerivedBuildPrefix, SiftDerivedLedger, SiftDerivedRecord,
 };
-use crate::f2c_preagg_derived_ffi::derived_ledger_api::{
+use crate::f2::preagg::derived_ledger_api::{
     sift_derived_append, sift_derived_append_carried, sift_derived_get, sift_derived_lower,
 };
-use crate::f2c_preagg_derived_ffi::format_24_ext_write_allowed;
-use crate::f2c_preagg_derived_ffi::lookup_deps::{
+use crate::f2::preagg::lookup_deps::{
     SiftLookupDepsHdr, SiftLookupDepsSlot, SiftLookupDirtyView, align8,
 };
-use crate::f2c_preagg_derived_ffi::lookup_deps_sec::sift_deps_sec_validate_header;
-use crate::f2c_preagg_derived_ffi::lookup_route::sift_lookup_route_validate_header;
-use crate::f2d_storage_ffi::abi_structs::CSiftPart;
+use crate::f2::preagg::lookup_deps_sec::sift_deps_sec_validate_header;
+use crate::f2::preagg::lookup_route::sift_lookup_route_validate_header;
+use crate::f2::storage::abi::SiftPartDesc;
+use crate::f2::storage::abi::structs::CSiftPart;
+use crate::f2::storage::granule::part::write_abi::{CPartIn, CSecInput};
+use crate::f2::storage::part::base::read::sift_part_section;
 use crate::guard::opt_slice;
-use crate::r3_f2_gp_ffi::f2_part_ffi::read::sift_part_section;
-use crate::r3_f2_gp_ffi::granule_part_ffi::write_abi::{CPartIn, CSecInput};
 
-use crate::f2_store::lookup::raw_map::{CDerivedListHdr, route_view_fields_of};
+use crate::f2::storage::lookup::raw_map::{CDerivedListHdr, route_view_fields_of};
 
-#[allow(unused_imports)]
 use crate::f2::consts::SEC_LOOKUP_ROUTE;
 
 /// C-ABI mirror of `SiftDerivedListBuildView` (`src/col/f2/lookup/build.h`, 280 bytes).
@@ -67,18 +66,17 @@ pub struct CDerivedListBuildView {
 
 const _: () = assert!(size_of::<CDerivedListBuildView>() == 280);
 
-use crate::f2_store::abi::{
+use crate::f2::storage::abi::{
     PgMcxtCallback, SEC_LOOKUP_DEPS, mcxt_delete_raw as MemoryContextDelete,
     mcxt_register_cb as MemoryContextRegisterResetCallback,
 };
-use crate::f2_store::common::{
-    part_open_desc, part_section_length, part_view_section, part_write, sift_f2c_current_mem_ctx,
+use crate::f2::storage::common::{
+    part_section_length, part_view_section, part_write, sift_f2c_current_mem_ctx,
 };
-use crate::r3_core_ffi::crt::io_meta::sift_meta_resolve_minor;
-use crate::r3_core_ffi::crt::runtime_ext::sift_mem_allocset_create;
+use crate::sys::crt::host::io_meta::sift_meta_resolve_minor;
+use crate::sys::crt::host::runtime_ext::sift_mem_allocset_create;
 
 /// C-ABI prefix of `SiftDerivedOutput` (`src/col/f2/derived/ledger_dir.h`).
-#[allow(unused_imports)]
 use crate::f2::preagg::derived_v4_api::DerivedOutputPrefix;
 
 /// Opaque PG-context-owned route view handle (`struct SiftLookupRouteView`).
@@ -90,20 +88,13 @@ pub struct SiftLookupRouteView {
     rs: *mut RouteViewEngine,
 }
 
-#[inline]
-unsafe fn sift_part_open_desc(
-    rel: *mut c_void,
-    desc: *const SiftPartDesc,
-    part_id: u32,
-) -> *mut CSiftPart {
-    unsafe { part_open_desc(rel, desc, part_id) }
-}
+use crate::f2::storage::lookup::impact::sift_part_open_desc;
 
 #[inline]
 unsafe fn sift_part_section_length(
     rel: *mut c_void,
     part: *const CSiftPart,
-    sec: *const crate::r3_f2_gp_ffi::f2_part_ffi::CSecDirEntry,
+    sec: *const crate::f2::storage::part::base::CSecDirEntry,
 ) -> u64 {
     unsafe { part_section_length(rel, part.cast(), sec) }
 }
@@ -112,7 +103,7 @@ unsafe fn sift_part_section_length(
 unsafe fn sift_part_view_section(
     rel: *mut c_void,
     part: *const CSiftPart,
-    sec: *const crate::r3_f2_gp_ffi::f2_part_ffi::CSecDirEntry,
+    sec: *const crate::f2::storage::part::base::CSecDirEntry,
 ) -> *const c_void {
     unsafe { part_view_section(rel, part.cast(), sec) }
 }
@@ -129,7 +120,7 @@ unsafe fn sift_manifest_new_gen(rel: *mut c_void, level: u32) -> u64 {
     unsafe { crate::f2::storage::compact::exec_core::adopt_api::sift_manifest_new_gen(rel, level) }
 }
 
-use crate::core_runtime::spool_ffi::{
+use crate::sys::runtime::spool::{
     sift_spool_len, sift_spool_rewind, sift_spool_seek, sift_spool_spilled,
 };
 
@@ -243,9 +234,10 @@ pub(crate) unsafe fn lookup_route_open(
     // SAFETY: zero live `Drop` locals while setting up PG context and reading sections.
     unsafe {
         let cx = sift_mem_allocset_create(parent_cx, c"sift lookup route view".as_ptr());
-        let saved = MemoryContextSwitchTo(cx);
-        let rv = crate::f2_store::common::host_alloc_bytes(size_of::<SiftLookupRouteView>(), true)
-            .cast::<SiftLookupRouteView>();
+        let saved = pg_memctx_switch(cx);
+        let rv =
+            crate::f2::storage::common::host_alloc_bytes(size_of::<SiftLookupRouteView>(), true)
+                .cast::<SiftLookupRouteView>();
         (*rv).cx = cx;
         (*rv).rs = Box::into_raw(Box::new(RouteViewEngine::default()));
         (*rv).cb = PgMcxtCallback {
@@ -258,7 +250,7 @@ pub(crate) unsafe fn lookup_route_open(
         for i in 0..n {
             let rec = sift_derived_get(ledger, first + i, item.as_mut_ptr());
             let Some((data, len)) = open_route_sec(index, rec) else {
-                MemoryContextSwitchTo(saved);
+                pg_memctx_switch(saved);
                 MemoryContextDelete(cx);
                 return ptr::null_mut();
             };
@@ -274,12 +266,12 @@ pub(crate) unsafe fn lookup_route_open(
                 }
             };
             if !ok {
-                MemoryContextSwitchTo(saved);
+                pg_memctx_switch(saved);
                 MemoryContextDelete(cx);
                 return ptr::null_mut();
             }
         }
-        MemoryContextSwitchTo(saved);
+        pg_memctx_switch(saved);
         rv
     }
 }
@@ -547,12 +539,12 @@ pub(crate) unsafe fn lookup_route_finish(
             sift_f2c_current_mem_ctx().cast(),
             c"sift lookup route build".as_ptr(),
         );
-        let saved = MemoryContextSwitchTo(cx);
+        let saved = pg_memctx_switch(cx);
         if !sp.is_null() {
             sift_spool_rewind(sp);
         }
         // Collect live pairs into a PG-allocated buffer so no Rust Vec lives across PG calls.
-        let pairs_pg = crate::f2_store::common::host_alloc_bytes(
+        let pairs_pg = crate::f2::storage::common::host_alloc_bytes(
             (cur_n as usize) * size_of::<(u64, u32)>(),
             false,
         )
@@ -571,7 +563,7 @@ pub(crate) unsafe fn lookup_route_finish(
             sift_spool_rewind(sp);
         }
         if npairs == 0 {
-            MemoryContextSwitchTo(saved);
+            pg_memctx_switch(saved);
             MemoryContextDelete(cx);
             return;
         }
@@ -582,18 +574,20 @@ pub(crate) unsafe fn lookup_route_finish(
             (0, 0)
         };
         let alloc_pn = pn.max(1);
-        let prior_recs = crate::f2_store::common::host_alloc_bytes(
+        let prior_recs = crate::f2::storage::common::host_alloc_bytes(
             alloc_pn * size_of::<SiftDerivedRecord>(),
             true,
         )
         .cast::<SiftDerivedRecord>();
-        let prior_secs = crate::f2_store::common::host_alloc_bytes(
+        let prior_secs = crate::f2::storage::common::host_alloc_bytes(
             alloc_pn * size_of::<(*const u8, u64)>(),
             true,
         )
         .cast::<(*const u8, u64)>();
-        let prior_valid = crate::f2_store::common::host_alloc_bytes(alloc_pn, true).cast::<bool>();
-        let prior_fold = crate::f2_store::common::host_alloc_bytes(alloc_pn, true).cast::<bool>();
+        let prior_valid =
+            crate::f2::storage::common::host_alloc_bytes(alloc_pn, true).cast::<bool>();
+        let prior_fold =
+            crate::f2::storage::common::host_alloc_bytes(alloc_pn, true).cast::<bool>();
         for i in 0..pn {
             let r = sift_derived_get(previous, pfirst + (i as c_int), item.as_mut_ptr());
             prior_recs.add(i).write(*r);
@@ -646,9 +640,9 @@ pub(crate) unsafe fn lookup_route_finish(
                 }
             }
             let nu = unowned_recs.len();
-            let r_pg = crate::f2_store::common::copy_slice_to_pg(&unowned_recs, false)
+            let r_pg = crate::f2::storage::common::copy_slice_to_pg(&unowned_recs, false)
                 .unwrap_or(ptr::null_mut());
-            let o_pg = crate::f2_store::common::copy_slice_to_pg(&unowned_ords, false)
+            let o_pg = crate::f2::storage::common::copy_slice_to_pg(&unowned_ords, false)
                 .unwrap_or(ptr::null_mut());
             (r_pg, o_pg, nu, plan.new_leaf_gens.len())
         };
@@ -660,7 +654,7 @@ pub(crate) unsafe fn lookup_route_finish(
                 vr.header.lk_key_attnum[1],
             );
             let rdep_budget = ((*build).budget / 2).max(256 * 1024).min(16 * 1024 * 1024);
-            let fresh_pg = crate::f2_store::common::host_alloc_bytes(
+            let fresh_pg = crate::f2::storage::common::host_alloc_bytes(
                 nunowned.max(1) * size_of::<FreshRdepDesc>(),
                 true,
             )
@@ -712,7 +706,7 @@ pub(crate) unsafe fn lookup_route_finish(
                 build_route_leaf_section(id, &plan, &prior_leaves, &fresh_rdeps, rdep_budget).map(
                     |sec| {
                         let len = sec.len() as u64;
-                        let raw = crate::f2_store::common::host_alloc_bytes(sec.len(), false);
+                        let raw = crate::f2::storage::common::host_alloc_bytes(sec.len(), false);
                         if !raw.is_null() {
                             ptr::copy_nonoverlapping(sec.as_ptr(), raw, sec.len());
                         }
@@ -761,7 +755,7 @@ pub(crate) unsafe fn lookup_route_finish(
         } else {
             publish_leaves(build, prior_recs, prior_valid, prior_fold, pn, ptr::null());
         }
-        MemoryContextSwitchTo(saved);
+        pg_memctx_switch(saved);
         MemoryContextDelete(cx);
     }
 }

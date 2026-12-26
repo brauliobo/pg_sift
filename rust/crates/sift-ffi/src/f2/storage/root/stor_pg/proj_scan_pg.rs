@@ -10,76 +10,69 @@ use sift_abi::pg::{FROZEN_XID, INVALID_BLOCK_NUMBER};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::agg_exec_f2_ffi::f2_proj::{CSiftProjPartSpec, CSiftProjSpec};
+use crate::agg_core::exec::f2_proj::{CSiftProjPartSpec, CSiftProjSpec};
 use crate::c_host::sift_host_free;
-use crate::f2_fsm_manifest_ffi::mf_rt_aux::new_gen_inner;
-use crate::f2_part_l0_ffi::rowbuf_sort::sift_rowbuf_sort;
-use crate::f2_storage::key_marks::{SiftKeyMarksC, sift_key_marks_open};
-use crate::f2_storage::key_plan_probe::{sift_key_marks_spans, sift_key_span_capacity};
-use crate::f2c_preagg_derived_ffi::derived_abi::{SiftDerivedBuildPrefix, SiftDerivedRecord};
-use crate::f2c_preagg_derived_ffi::derived_ledger_api::sift_derived_append;
-use crate::f2c_preagg_derived_ffi::preagg_api::abi::{CDerivedBase, CDerivedPredicate};
-use crate::f2d_storage_ffi::abi::{CGranuleDesc, CPartDesc};
-use crate::f2d_storage_ffi::granule_abi::{CExcReader, CGranuleView, CStrCell};
-use crate::f2d_storage_ffi::granule_codes_ffi::sift_rs_granule_point_strs;
-use crate::f2d_storage_ffi::granule_core_ffi::{
+use crate::f2::manifest::fsm_release_guard::sift_rs_uncommitted_guard_track_part;
+use crate::f2::manifest::mf_rt_aux::new_gen_inner;
+use crate::f2::preagg::api::abi::{CDerivedBase, CDerivedPredicate};
+use crate::f2::preagg::derived_abi::{SiftDerivedBuildPrefix, SiftDerivedRecord};
+use crate::f2::preagg::derived_ledger_api::sift_derived_append;
+use crate::f2::storage::abi::base::{CGranuleDesc, CPartDesc};
+use crate::f2::storage::abi::granule::{CExcReader, CGranuleView, CStrCell};
+use crate::f2::storage::abi::granule_gp::{
+    SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR, sift_r3_mcxt_current, sift_r3_mcxt_switch,
+};
+use crate::f2::storage::build::du_pg::{
+    SiftF2DuReq, du_op_res, res_to_status, reset_mcxt, unit_to_status,
+};
+use crate::f2::storage::build::hooks_c::{sift_f2d_dv_cursor_find, sift_f2d_dv_cursor_init};
+use crate::f2::storage::build::proj::{
+    R3ProjCursor, sift_proj_cursor_columns, sift_proj_cursor_remap, sift_rs_proj_cursor_open,
+};
+use crate::f2::storage::build::proj_scan::{
+    sift_rs_proj_mark_read_columns, sift_rs_proj_window_rows,
+};
+use crate::f2::storage::common::{corrupt_err, pg_rs_call_out, scope_alloc};
+use crate::f2::storage::granule::codes::sift_rs_granule_point_strs;
+use crate::f2::storage::granule::core::{
     sift_exc_reader_close, sift_rs_granule_chunk_len, sift_rs_granule_exc_payload_in,
     sift_rs_granule_ints, sift_rs_granule_open_part, sift_rs_granule_point_f8,
     sift_rs_granule_point_ints, sift_rs_granule_tags, sift_rs_granule_tids_head,
 };
-use crate::f2d_storage_ffi::stor_pg::hooks::sift_f2d_alloc_huge;
-use crate::f2d_storage_ffi::stor_pg::{
+use crate::f2::storage::granule::part::part_ngranules;
+use crate::f2::storage::granule::part::read_exports::sift_r3_part_read_granule_into;
+use crate::f2::storage::granule::part::write_stream::{
+    sift_r3_part_rows_writer_append, sift_r3_part_rows_writer_finish, sift_r3_part_rows_writer_open,
+};
+use crate::f2::storage::l0::delvec::dv_exports::{
+    sift_dv_find, sift_dv_granule, sift_r3_dv_read_stream,
+};
+use crate::f2::storage::l0::rowbuf::buf_granule::{sift_r3_row_key, sift_r3_rowbuf_add_granule_ex};
+use crate::f2::storage::l0::rowbuf::cluster_run::sift_r3_rowbuf_cluster_ex;
+use crate::f2::storage::l0::rowbuf::{
+    CCell, CPartSpec, CRowBuf, sift_r3_rowbuf_add, sift_r3_rowbuf_new_named, sift_rowbuf_cell,
+    sift_rowbuf_free, sift_rowbuf_rows,
+};
+use crate::f2::storage::l0::rowbuf_sort::sift_rowbuf_sort;
+use crate::f2::storage::meta::key_marks::{SiftKeyMarksC, sift_key_marks_open};
+use crate::f2::storage::meta::key_plan_probe::{sift_key_marks_spans, sift_key_span_capacity};
+use crate::f2::storage::part::base::format_exports::sift_r3_part_open_desc;
+use crate::f2::storage::part::base::read::{sift_part_section, sift_r3_part_read_section};
+use crate::f2::storage::root::stor_pg::hooks::sift_f2d_alloc_huge;
+use crate::f2::storage::root::stor_pg::{
     SiftF2StorReq, st_fast, st_op_res, stor_mcxt_alloc_zero, stor_mcxt_create, stor_mcxt_delete,
     stor_rel_info, stor_store_info,
 };
 use crate::guard::host_try;
-use crate::r3_core_ffi::memtrack::sift_mem_release_os;
-use crate::r3_f2_fm_ffi::fsm_release_guard::sift_rs_uncommitted_guard_track_part;
-use crate::r3_f2_gp_ffi::delvec_ffi::dv_exports::{
-    sift_dv_find, sift_dv_granule, sift_r3_dv_read_stream,
-};
-use crate::r3_f2_gp_ffi::du_pg::{
-    SiftF2DuReq, du_op_res, res_to_status, reset_mcxt, unit_to_status,
-};
-use crate::r3_f2_gp_ffi::f2_part_ffi::format_exports::sift_r3_part_open_desc;
-use crate::r3_f2_gp_ffi::f2_part_ffi::read::{sift_part_section, sift_r3_part_read_section};
-use crate::r3_f2_gp_ffi::f2d_rust_hooks_c::{sift_f2d_dv_cursor_find, sift_f2d_dv_cursor_init};
-use crate::r3_f2_gp_ffi::granule_abi::{
-    SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR, sift_r3_mcxt_current, sift_r3_mcxt_switch,
-};
-use crate::r3_f2_gp_ffi::granule_part_ffi::part_ngranules;
-use crate::r3_f2_gp_ffi::granule_part_ffi::read_exports::sift_r3_part_read_granule_into;
-use crate::r3_f2_gp_ffi::granule_part_ffi::write_stream::{
-    sift_r3_part_rows_writer_append, sift_r3_part_rows_writer_finish, sift_r3_part_rows_writer_open,
-};
-use crate::r3_f2_gp_ffi::proj_ffi::{
-    R3ProjCursor, sift_proj_cursor_columns, sift_proj_cursor_remap, sift_rs_proj_cursor_open,
-};
-use crate::r3_f2_gp_ffi::proj_scan_ffi::{
-    sift_rs_proj_mark_read_columns, sift_rs_proj_window_rows,
-};
-use crate::r3_f2_gp_ffi::rowbuf_ffi::buf_granule::{
-    sift_r3_row_key, sift_r3_rowbuf_add_granule_ex,
-};
-use crate::r3_f2_gp_ffi::rowbuf_ffi::cluster_run::sift_r3_rowbuf_cluster_ex;
-use crate::r3_f2_gp_ffi::rowbuf_ffi::{
-    CCell, CPartSpec, CRowBuf, sift_r3_rowbuf_add, sift_r3_rowbuf_new_named, sift_rowbuf_cell,
-    sift_rowbuf_free, sift_rowbuf_rows,
-};
-use crate::r3_f2_gp_ffi::{corrupt_err, scope_alloc};
-use crate::r3_f2_pc_ffi::pg_rs_call_out;
+use crate::sys::crt::memtrack::sift_mem_release_os;
 
-#[allow(unused_imports)]
 pub(super) use crate::abi::consts::SIFT_PROJ_LAYOUT_MAX;
-use crate::f2::storage::abi::consts::SIFT_PROJ_MAX_COLS;
 const SIFT_PROJ_PART_ID: u32 = 1;
 const SIFT_PROJ_SEC_KEY_MARKS: u16 = 0x020D;
-#[allow(unused_imports)]
 pub(super) use crate::abi::consts::FIRST_LOW_INVALID_HEAP_ATT;
-use crate::f2::storage::abi::consts::SIFT_DERIVED_HAS_WHERE_EXC;
-use crate::f2::storage::abi::consts::SIFT_MAX_PART_LEVEL;
-use crate::f2::storage::abi::consts::SIFT_TIER_COLD_L2;
-use crate::f2::storage::abi::consts::SIFT_TIER_WARM_L1;
+use crate::f2::storage::abi::consts::{
+    SIFT_DERIVED_HAS_WHERE_EXC, SIFT_MAX_PART_LEVEL, SIFT_TIER_COLD_L2, SIFT_TIER_WARM_L1,
+};
 
 #[repr(C)]
 #[derive(Debug)]
@@ -91,12 +84,7 @@ pub struct SiftProjRead {
     pub marks: SiftKeyMarksC,
 }
 
-#[repr(C)]
-#[derive(Clone, Copy)]
-struct CDvCursor {
-    gran: *const c_void,
-    pos: u32,
-}
+use crate::f2::storage::build::hooks_c::CDvCursor;
 
 #[repr(C)]
 struct R3ProjIo {
@@ -135,7 +123,7 @@ pub unsafe fn sift_r3_pa_flush_rows_try(
         let layout = unsafe { &*layout_ptr.cast::<CSiftProjPartSpec>() };
         let spec: *const CPartSpec = (&raw const layout.spec).cast();
         let src_level = unsafe { *source_ptr.cast::<u8>().add(8) };
-        let tier = if src_level >= SIFT_MAX_PART_LEVEL {
+        let tier = if src_level >= SIFT_MAX_PART_LEVEL as u8 {
             SIFT_TIER_COLD_L2
         } else {
             SIFT_TIER_WARM_L1
@@ -669,7 +657,10 @@ pub unsafe fn sift_r3_proj_open_granule_try(
             let rec =
                 unsafe { sift_f2d_alloc_huge(gcx.cast(), gd.data_len as usize, false, &mut eb) };
             if rec.is_null() {
-                return Err(crate::r3_f2_gp_ffi::err_from_buf(SiftStatus::ErrOom, &eb));
+                return Err(crate::f2::storage::common::err_from_buf(
+                    SiftStatus::ErrOom,
+                    &eb,
+                ));
             }
             host_try(|eb| unsafe {
                 sift_r3_part_read_granule_into(read.rel, read.part, g, want, gd, rec.cast(), eb)
@@ -689,7 +680,7 @@ pub unsafe fn sift_r3_proj_open_granule_try(
         })();
         unsafe { sift_r3_mcxt_switch(old) };
         r?;
-        let dvg: *const crate::r3_f2_gp_ffi::delvec_ffi::CDvGran = if read.dv.is_null() {
+        let dvg: *const crate::f2::storage::l0::delvec::CDvGran = if read.dv.is_null() {
             ptr::null()
         } else {
             unsafe { sift_dv_granule(read.dv.cast(), g) }

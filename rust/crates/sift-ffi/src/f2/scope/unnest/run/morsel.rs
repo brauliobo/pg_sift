@@ -6,17 +6,17 @@ use core::ptr;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
+use crate::f2::agg::map::cover::sift_rs_mc_try_granule;
+use crate::f2::agg::sink::core::{
+    sift_f2_pull_stats, sift_r3_rs_pull_begin_units, sift_r3_rs_pull_end, sift_r3_rs_pull_unit,
+};
+use crate::f2::agg::sink::granule::sift_r3_rs_pull_next;
+use crate::f2::agg::source::small::CSiftF2ExtBatch;
 use crate::f2::scope::unnest::run::abi::*;
 use crate::f2::scope::unnest::run::cols::{count_grans, sift_f2_unnest_close};
 use crate::f2::scope::unnest::run::{unnest_batch_inner, unnest_open_run_inner};
-use crate::f2d_storage_ffi::f2_root_ffi::sift_f2_staged_index;
-use crate::f2e_f2agg_ffi::map_cover_ffi::sift_rs_mc_try_granule;
+use crate::f2::storage::root::entry::sift_f2_staged_index;
 use crate::r3_aex_ffi::agg_abi::{CSiftAggScanStats, CSiftAggSpec};
-use crate::r3_f2as_ffi::agg_small::CSiftF2ExtBatch;
-use crate::r3_f2as_ffi::sink_ext_core::{
-    sift_f2_pull_stats, sift_r3_rs_pull_begin_units, sift_r3_rs_pull_end, sift_r3_rs_pull_unit,
-};
-use crate::r3_f2as_ffi::sink_ext_granule::sift_r3_rs_pull_next;
 
 #[repr(C, align(64))]
 struct UMorselState {

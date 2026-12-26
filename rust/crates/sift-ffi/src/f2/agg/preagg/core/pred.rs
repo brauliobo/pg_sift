@@ -6,9 +6,8 @@ use core::ptr;
 
 use sift_abi::SiftErrBuf;
 use sift_abi::col::{
-    SIFT_COLOP_EQ, SIFT_COLOP_GE, SIFT_COLOP_GT, SIFT_COLOP_IN, SIFT_COLOP_ISNULL, SIFT_COLOP_LE,
-    SIFT_COLOP_LT, SIFT_COLOP_NE, SIFT_COLOP_NOTIN, SIFT_COLOP_NOTNULL, SIFT_COLS_F4, SIFT_COLS_F8,
-    SIFT_COLS_INT, SIFT_COLT_TEXT,
+    SIFT_COLOP_EQ, SIFT_COLOP_IN, SIFT_COLOP_ISNULL, SIFT_COLOP_NOTIN, SIFT_COLOP_NOTNULL,
+    SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLT_TEXT,
 };
 use sift_abi::pg::{
     BOOLOID, DATEOID, INT2OID, INT4OID, INT8OID, TEXTOID, TIMESTAMPOID, TIMESTAMPTZOID, VARCHAROID,
@@ -21,35 +20,31 @@ use super::abi::{
     SIFT_AGG_JMEMBER_VATT, SIFT_AGG_JTEXT_VATT, SIFT_AGG_JVIRT_SPAN, SIFT_AGG_JVIRT_VATT,
 };
 use super::host::{
-    has_err, offer_leaf_of, pg_alloc_cur, pg_env, pg_list_len, pg_list_nth, pg_node_view,
-    run_pg_ret, sift_f2e_pg_gran_hdr_chunk_no_overflow, sift_pg_pp_expr_leaf, sift_pg_pp_rel_op,
+    has_err, offer_leaf_of, pg_alloc_cur, pg_env, pg_list_len, pg_list_nth, run_pg_ret,
+    sift_f2e_pg_gran_hdr_chunk_no_overflow, sift_pg_pp_expr_leaf, sift_pg_pp_rel_op,
 };
 use super::{sift_agg_preagg_path_count, sift_agg_preagg_row_dim};
-use crate::agg_exec_f2_ffi::expr_str::CSiftAggCol;
-use crate::f2_part_l0_ffi::zone_verdict::{
-    SiftColDef, SiftColPred, SiftColValUnion, SiftColValue, SiftZone,
-};
-use crate::f2d_storage_ffi::part_pin_scan_ffi::sift_f2_exc_has;
-use crate::f2e_f2agg_ffi::preagg_elem::preds::{
+use crate::agg_core::exec::expr_str::CSiftAggCol;
+use crate::f2::agg::preagg::elem::preds::{
     sift_agg_preagg_dim_passes, sift_agg_preagg_pred_on_dim,
 };
-use crate::f2e_f2agg_ffi::preagg_elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
-use crate::f2e_f2agg_ffi::preagg_scope::CSiftPreaggGroupHdr;
-use crate::f2e_f2agg_ffi::preagg_time::{CSiftPreaggQual, sift_agg_preagg_time_bound_qual};
+use crate::f2::agg::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
+use crate::f2::agg::preagg::scope::CSiftPreaggGroupHdr;
+use crate::f2::agg::preagg::time::{CSiftPreaggQual, sift_agg_preagg_time_bound_qual};
+use crate::f2::storage::l0::zone_verdict::{
+    SiftColDef, SiftColPred, SiftColValUnion, SiftColValue, SiftZone,
+};
+use crate::f2::storage::part::pin_scan::sift_f2_exc_has;
 
 pub(crate) use super::pred_vqual::{
     sift_agg_preagg_vqual_compile, sift_agg_preagg_vqual_implied, sift_agg_preagg_vqual_month,
     sift_agg_preagg_vqual_zone,
 };
 
-pub(super) use crate::f2::agg::consts::PQ_AND;
-pub(super) use crate::f2::agg::consts::PQ_PRED;
 use crate::f2::agg::consts::PREAGG_QUAL_MAX_LEAVES;
+pub(super) use crate::f2::agg::consts::{PQ_AND, PQ_PRED};
 pub(super) const PQ_OR: u32 = 2;
-#[allow(unused_imports)]
-pub(super) use crate::abi::consts::BTEQUAL_STRAT;
-#[allow(unused_imports)]
-pub(super) use crate::abi::consts::COL_STRAT_NE;
+pub(super) use crate::abi::consts::{BTEQUAL_STRAT, COL_STRAT_NE};
 
 #[inline]
 const fn int_pair(a: u32, b: u32) -> bool {
@@ -82,10 +77,7 @@ pub(super) unsafe fn col_has_path(d: &SiftColDef) -> bool {
     !d.path.is_null() && unsafe { *d.path != 0 }
 }
 
-#[inline]
-pub(super) fn node_view(n: *const c_void, strip: bool) -> CPgNodeView {
-    pg_node_view(n, strip)
-}
+pub(super) use crate::f2::agg::preagg::core::cost_memo::nv as node_view;
 
 fn qual_var(n: *const c_void) -> Option<(CPgNodeView, c_int, bool)> {
     let v = node_view(n, true);
@@ -134,15 +126,7 @@ fn types_compat(vtype: u32, ctype: u32) -> bool {
 }
 
 unsafe fn compare_qual(op: &CPgNodeView, q: &mut CSiftPreaggQual, err: *mut SiftErrBuf) -> bool {
-    const OPS: [u32; 7] = [
-        0,
-        SIFT_COLOP_LT,
-        SIFT_COLOP_LE,
-        SIFT_COLOP_EQ,
-        SIFT_COLOP_GE,
-        SIFT_COLOP_GT,
-        SIFT_COLOP_NE,
-    ];
+    use crate::f2::consts::OPS;
     // SAFETY: `op.args` is a PG List of OpExpr arguments.
     unsafe {
         if pg_list_len(op.args) != 2 {
@@ -413,7 +397,6 @@ pub(crate) unsafe fn compile_qual_inner(
 ///
 /// # Safety
 /// Pointers match `sift_agg_preagg_compile_qual`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_preagg_compile_qual(
     clause: *const c_void,
     q: *mut CSiftPreaggQual,
@@ -732,7 +715,7 @@ unsafe fn qual_patched_node(
             }
             let bloom = (*or
                 .patch
-                .cast::<crate::f2e_f2agg_ffi::preagg_live_ffi::CLiveGranMap>())
+                .cast::<crate::f2::agg::preagg::live::CLiveGranMap>())
             .attnum_bloom;
             let att = *or.patch_attno.add(leaf as usize);
             return (bloom & (1u64 << ((att as i32 as u32) & 63))) != 0;

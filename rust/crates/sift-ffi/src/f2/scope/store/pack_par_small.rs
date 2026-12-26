@@ -3,9 +3,8 @@
 
 use core::ffi::c_void;
 use core::mem::size_of;
-use core::ptr;
-use core::slice;
 use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use core::{ptr, slice};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_scope_store::chunk_wire::{
@@ -29,7 +28,6 @@ use super::{CScopePlaneSpan, CSiftScopeSection, SEC_SCOPE_COW_CHUNK};
 use crate::c_host::{sift_host_check_interrupts, sift_host_colz_bound, sift_host_zstd_compress};
 use crate::ffi_guard;
 
-#[allow(unused_imports)]
 use crate::f2::consts::L1_NODE_SIZE;
 
 struct SmallPackJob {

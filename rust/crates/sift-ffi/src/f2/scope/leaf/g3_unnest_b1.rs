@@ -1,31 +1,19 @@
 //! Rust leaf wrappers & migrated orchestration for `r3_f2su_ffi::unnest_*` (part B, replacing `f2_agg_pg_unnest.c`).
-#![allow(unused_imports, dead_code)]
 
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 
-use sift_abi::agg::{
-    SAGG_C_F64, SAGG_C_TEXT, SAGG_COUNT_STAR, SIFT_CELL_INT, SIFT_VEC_LEN, SIFT_VEC_WORDS,
-    SVEC_DATUM, SVEC_STRVIEW,
-};
-use sift_abi::col::SIFT_COLS_INT;
-use sift_abi::pg::{
-    BOOLOID, BYTEAOID, FLOAT8OID, INT2OID, INT4OID, INT8OID, INVALID_BUFFER, JSONBOID, TEXTOID,
-};
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::agg::{SAGG_C_F64, SAGG_C_TEXT, SVEC_DATUM};
+use sift_abi::{SiftErrBuf, SiftStatus};
 
-use crate::agg_exec_f2_ffi::{CSiftBatchSel, CSiftStrView, CSiftVec};
-use crate::f2_part_l0_ffi::zone_verdict::{SiftColPred, SiftColValue};
-use crate::f2e_f2agg_ffi::leaf_bridge::{
-    A_ARRAY_OP, A_DATUM_OP, A_ERR_OP, A_FUNC_TZ_OP, A_NODE_UNPACK, A_REL_META, A_STORE_META,
-    A_STR_NODE, A_TYPE_OP, F2AggLeafArgs, call_a, call_b, call_c, pg_list_len, pg_list_nth,
-    pg_mcxt_current, pg_mcxt_switch, pg_pfree,
+use crate::agg_core::exec::{CSiftBatchSel, CSiftVec};
+use crate::f2::scope::unnest::run::abi::CUnRun;
+use crate::f2::storage::leaf_bridge::{
+    A_DATUM_OP, A_FUNC_TZ_OP, A_NODE_UNPACK, A_REL_META, A_STR_NODE, A_TYPE_OP, F2AggLeafArgs,
+    call_a, call_b, call_c, pg_list_len, pg_list_nth, pg_mcxt_current, pg_mcxt_switch, pg_pfree,
 };
-use crate::r3_aex_ffi::agg_abi::{
-    CSiftAggExt, CSiftAggPipe, CSiftAggPipeGate, CSiftAggSpec, CSiftAggXElem,
-};
+use crate::r3_aex_ffi::agg_abi::CSiftAggSpec;
 use crate::r3_aex_ffi::unnest_test::CSiftAggStreamIn;
-use crate::r3_f2su_ffi::unnest_run::abi::{CSiftParPlan, CSiftStarPush, CUHeapIter, CUnRun};
 
 use crate::f2::agg::consts::C_COLLATION_OID;
 
@@ -110,7 +98,7 @@ pub(crate) unsafe fn u_pg_free_exec(
         (203, 0, 21, rec),
     ] {
         if !p.is_null() {
-            let _ = unsafe { crate::f2e_f2agg_ffi::leaf_bridge::qc(op, w, s, &[p]) };
+            let _ = unsafe { crate::f2::storage::leaf_bridge::qc(op, w, s, &[p]) };
         }
     }
 }
@@ -119,7 +107,7 @@ pub(crate) unsafe fn u_pg_row_tests_open(
     u: *mut CUnRun,
     cb: unsafe extern "C" fn(
         *mut c_void,
-        *const crate::r3_f2su_ffi::unnest_run::abi::CSiftAggCol,
+        *const crate::f2::scope::unnest::run::abi::CSiftAggCol,
     ) -> c_int,
     arg: *mut c_void,
     err: *mut SiftErrBuf,
@@ -171,7 +159,7 @@ pub(crate) unsafe fn u_pg_kexpr_open(
     let old = unsafe { pg_mcxt_switch(cx.cast()) };
     let mut pv = F2AggLeafArgs::ws(2, 4).ps([ke]);
     let mut st = unsafe { call_b(104, &mut pv, err) };
-    let mut pin = crate::r3_f2as_ffi::agg_two_core_ffi::abi::CSiftAggPgIn {
+    let mut pin = crate::f2::agg::two::core::abi::CSiftAggPgIn {
         typid: it,
         scale: 0,
     };
@@ -195,7 +183,7 @@ pub(crate) unsafe fn u_pg_kexpr_open(
         }
         let restype = bt.w[0];
         if st == SiftStatus::Ok {
-            let pgr = op.p[0].cast::<crate::r3_core_ffi::expr_eval_ffi::CSiftAggPgExpr>();
+            let pgr = op.p[0].cast::<crate::sys::crt::expr_eval::CSiftAggPgExpr>();
             unsafe { (*pgr).restype = restype };
             let mut vx = F2AggLeafArgs::ws(0, 24).ps([vx_out, cx]);
             st = unsafe { call_c(203, &mut vx, err) };
@@ -292,9 +280,8 @@ pub(crate) unsafe fn u_pg_member_meta(
     key_out: *mut *const c_char,
     klen_out: *mut c_int,
 ) {
-    let a = unsafe {
-        crate::f2e_f2agg_ffi::leaf_bridge::qc(203, 4, jmember, &[spec.cast_mut().cast()])
-    };
+    let a =
+        unsafe { crate::f2::storage::leaf_bridge::qc(203, 4, jmember, &[spec.cast_mut().cast()]) };
     let path = a.p[0];
     let key: *const c_char = if length {
         c"".as_ptr()
@@ -417,7 +404,7 @@ struct CSiftScopeWeightEntry {
 
 #[repr(C)]
 struct CSiftScopeWeightsPrefix {
-    col: crate::agg_exec_f2_ffi::expr_str::CSiftAggCol,
+    col: crate::agg_core::exec::expr_str::CSiftAggCol,
     cmp: *mut c_void,
     hash: *mut c_void,
     entries: *const CSiftScopeWeightEntry,

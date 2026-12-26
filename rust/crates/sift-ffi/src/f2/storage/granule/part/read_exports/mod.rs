@@ -10,24 +10,25 @@ pub(crate) use self::tail::{
 use super::read::*;
 use super::*;
 use crate::c_host::sift_host_check_interrupts;
-use crate::f2d_storage_ffi::abi::CGranuleDesc;
-use crate::f2d_storage_ffi::granule_abi::{CChunkRef, CGranuleView};
-use crate::r3_f2_gp_ffi::del_ops_ffi::delete::{
-    sift_r3_del_part_read_sec_bytes_try, sift_r3_del_part_read_sec_try, sift_r3_del_part_section,
-};
-use crate::r3_f2_gp_ffi::gbuf_ffi::CByteRange;
-use crate::r3_f2_gp_ffi::granule_abi::{
+use crate::f2::storage::abi::base::CGranuleDesc;
+use crate::f2::storage::abi::granule::{CChunkRef, CGranuleView};
+use crate::f2::storage::abi::granule_gp::{
     SIFT_CHUNK_ALL_NULL, SIFT_CHUNK_ALL_VALID, SIFT_CHUNK_COMPRESSED, SIFT_CHUNK_ELEMS,
     sift_r3_mcxt_current, sift_r3_mcxt_switch,
 };
-use crate::r3_f2_gp_ffi::granule_dec_ffi::{
+use crate::f2::storage::common::{
+    corrupt_err, err_from_buf, maxalign_u64, scope_alloc, status_from_eb,
+};
+use crate::f2::storage::granule::dec::{
     sift_r3_chunk_nonnull_rows, sift_r3_chunk_validity_len, sift_r3_granule_nonnull_rows,
 };
-use crate::r3_f2_gp_ffi::rowbuf_ffi::{sift_r3_rb_ctx_create, sift_r3_rb_ctx_delete};
-use crate::r3_f2_gp_ffi::{corrupt_err, err_from_buf, maxalign_u64, scope_alloc, status_from_eb};
+use crate::f2::storage::l0::del_ops::delete::{
+    sift_r3_del_part_read_sec_bytes_try, sift_r3_del_part_read_sec_try, sift_r3_del_part_section,
+};
+use crate::f2::storage::l0::gbuf::CByteRange;
+use crate::f2::storage::l0::rowbuf::{sift_r3_rb_ctx_create, sift_r3_rb_ctx_delete};
 use core::ffi::{CStr, c_char, c_int, c_void};
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
@@ -72,7 +73,7 @@ pub(crate) unsafe fn sift_r3_part_dict_strings(
             let d = unsafe { &*dsr.d.add(i) };
             // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
             let e = unsafe { &*dsr.dir.add(i) };
-            if d.kind == SIFT_DICT_KIND_STR {
+            if u16::from(d.kind) == SIFT_DICT_KIND_STR {
                 // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
                 unsafe { *n.add(e.col as usize) = e.n };
             }
@@ -109,7 +110,7 @@ pub(crate) unsafe fn sift_r3_part_dicts_verify(
             // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
             let e = unsafe { &*dsr.dir.add(i) };
             // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            let kind = unsafe { (*dsr.d.add(i)).kind };
+            let kind = u16::from(unsafe { (*dsr.d.add(i)).kind });
             // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
             let parent = unsafe { sift_r3_mcxt_current() };
             // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
@@ -123,8 +124,9 @@ pub(crate) unsafe fn sift_r3_part_dicts_verify(
             let old = unsafe { sift_r3_mcxt_switch(cx) };
             let res = (|| -> Result<(), SiftError> {
                 let mut d = CPartDict {
+                    _pad: 0,
                     col: e.col,
-                    kind,
+                    kind: kind as u8,
                     n: 0,
                     off: ptr::null_mut(),
                     bytes: ptr::null_mut(),
@@ -221,7 +223,7 @@ pub(crate) unsafe fn sift_r3_part_codec_dicts(
             for i in 0..dsr.n as usize {
                 // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
                 let d = unsafe { &*dsr.d.add(i) };
-                let _ = part_dict_load_impl(rel, part, d.col as c_int, d.kind)?;
+                let _ = part_dict_load_impl(rel, part, d.col as c_int, d.kind.into())?;
             }
         }
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.

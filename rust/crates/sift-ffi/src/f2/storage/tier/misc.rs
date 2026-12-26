@@ -7,8 +7,8 @@ use core::ptr;
 
 use sift_f2_tier::fc_shm::{CurlHeaderAction, curl_parse_header_line};
 
-use crate::f2_store::tier::curl_policy::CSiftCurlReq;
-use crate::f2_store::tier::obj::SiftTierPartRefC;
+use crate::f2::storage::tier::curl_policy::CSiftCurlReq;
+use crate::f2::storage::tier::obj::SiftTierPartRefC;
 use crate::guard::opt_slice;
 
 /// Parses one HTTP response header line into curl transfer reply fields (`curl_header_cb`).

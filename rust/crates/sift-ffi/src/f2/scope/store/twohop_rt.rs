@@ -1,7 +1,6 @@
 //! Pure-Rust scope pair loading, two-hop B-tree/journal probing, member
 //! reading, and pair merging runtime (replaces 100% of `src/col/f2/scope/twohop.c`).
 
-#![allow(unused_imports)]
 #![allow(private_interfaces)]
 
 use super::pg_host::{
@@ -11,30 +10,23 @@ use super::pg_host::{
     sift_pg_w5b_mem_init, sift_pg_w5b_probe_keys, sift_pg_w5b_probe_via, sift_pg_w5b_rel_index,
     sift_pg_w5b_scan_pairs,
 };
-use core::ffi::{c_char, c_void};
+use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 
+use sift_abi::SiftStatus;
 use sift_abi::pg::INVALID_OID;
-use sift_abi::{SiftErrBuf, SiftStatus};
 
-use crate::c_host::{sift_host_check_interrupts, sift_host_free};
-use crate::f2::cube::abi::{SiftScopeMemberSpanC, SiftScopePairMapC};
-use crate::f2::cube::pairmap::{
-    sift_rs_f2a_spm_free, sift_rs_f2a_spm_key_of, sift_rs_f2a_spm_member_at,
-    sift_rs_f2a_spm_ordinal_at, sift_spm_build,
-};
-use crate::r3_f2_pc_ffi::pg_rs_call;
+use crate::c_host::sift_host_free;
+use crate::f2::cube::abi::SiftScopePairMapC;
+use crate::f2::cube::pairmap::sift_spm_build;
+use crate::f2::storage::common::pg_rs_call;
 
-use super::cfg_structs::{CScopeCfgFull, CScopeSpec};
-use super::cow_api::{
-    sift_scope_spool_new, sift_scope_spool_next, sift_scope_spool_put, sift_scope_spool_sort,
-};
-use super::impact_members::sift_f2s_selected_key;
-use super::io_api::sift_f2s_member_add;
+use super::cfg_structs::{CScopeCfgFull, CScopeKeyDecl};
+use super::cow_api::{sift_scope_spool_new, sift_scope_spool_next, sift_scope_spool_sort};
 use super::mem_replace::sift_f2s_mem_map;
+#[cfg(feature = "testing")]
 use super::pg_leaf::sift_pg_debug1;
-use super::route_reader::sift_rs_f2b_i64_in_sorted;
 use super::spool::{
     ScopeSpool, sift_rs_f2b_spool_join_via, sift_rs_f2b_spool_remap_codes, sift_scope_spool_free,
     sift_scope_spool_rows, sift_scope_spool_spilled,
@@ -44,10 +36,8 @@ use super::structs::CScopeParts;
 use super::v3_rt::sift_pg_pairs_multiset;
 use super::w5a_structs::sift_pg_w5a_mcxt_alloc_huge;
 
-#[allow(unused_imports)]
 #[path = "twohop_rt_b.rs"]
 mod b;
-#[allow(unused_imports)]
 pub use self::b::*;
 
 pub(super) const SIFT_RUN_READ: i32 = 0;
@@ -81,14 +71,13 @@ const _: () = {
     assert!(size_of::<CConnKeysFull>() == 40);
 };
 
-use crate::r3_core_ffi::memtrack::sift_mem_end;
+use crate::sys::crt::memtrack::sift_mem_end;
 
 #[inline]
 pub(super) unsafe fn sift_pg_w5b_mem_end(mem: *mut c_void) {
     unsafe { sift_mem_end(mem.cast()) };
 }
 
-#[allow(unused_imports)]
 use crate::col::scope::tramps::{
     sift_scope_hop_journal as sift_pg_w5b_hop_journal,
     sift_scope_journal_index as sift_pg_w5b_journal_index,
@@ -143,7 +132,7 @@ pub(super) unsafe fn spool_map(
 pub(super) unsafe fn scan_hops(
     heap: *mut c_void,
     index: *mut c_void,
-    spec: *const CScopeSpec,
+    spec: *const CScopeKeyDecl,
     mm: *mut c_void,
     km: *mut c_void,
     snap: *mut c_void,
@@ -266,7 +255,7 @@ pub(crate) unsafe fn sift_f2s_load_pairs(
                 eb,
             )
         });
-        let spec_r = &*spec.cast::<super::structs::CScopeSpec>();
+        let spec_r = &*spec.cast::<super::structs::CScopeKeyDecl>();
         if !spec_r.joined.is_null() {
             scan_hops(
                 heap,
@@ -312,7 +301,7 @@ pub(crate) unsafe fn sift_f2s_load_pairs(
 pub(super) unsafe fn probe_hops(
     heap: *mut c_void,
     index: *mut c_void,
-    spec: *const CScopeSpec,
+    spec: *const CScopeKeyDecl,
     mm: *mut c_void,
     km: *mut c_void,
     snap: *mut c_void,
@@ -452,7 +441,7 @@ pub(crate) unsafe fn sift_f2s_probe_pairs(
         sift_pg_w4_index_close_nolock(ix);
         sift_pg_w4_table_close_nolock(rel);
     }
-    let spec_r = unsafe { &*spec.cast::<super::structs::CScopeSpec>() };
+    let spec_r = unsafe { &*spec.cast::<super::structs::CScopeKeyDecl>() };
     let probed = spec_r.joined.is_null()
         || unsafe {
             probe_hops(
@@ -489,7 +478,7 @@ pub(crate) unsafe fn sift_f2s_probe_edited(p_ptr: *mut CScopeParts) -> *mut Sift
     let p = unsafe { &*p_ptr };
     let sc = unsafe { &*p.sc.cast::<CScopeCfgFull>() };
     let spec = sc.spec;
-    let spec_r = unsafe { &*spec.cast::<super::structs::CScopeSpec>() };
+    let spec_r = unsafe { &*spec.cast::<super::structs::CScopeKeyDecl>() };
     let owner = if !sc.owner.is_null() { sc.owner } else { p.rel };
     let multiset = unsafe { sift_pg_pairs_multiset(owner, spec.cast()) };
     let mm = unsafe { sift_f2s_mem_map(sc.mem.cast()) };
@@ -793,7 +782,7 @@ pub(crate) unsafe fn sift_f2s_probe_edited(p_ptr: *mut CScopeParts) -> *mut Sift
 unsafe fn open_two_hops(
     heap: *mut c_void,
     index: *mut c_void,
-    spec: *const CScopeSpec,
+    spec: *const CScopeKeyDecl,
     joined: &mut *mut c_void,
     via: &mut *mut c_void,
 ) -> (i16, i16, u32, i16, i16, u32) {
@@ -816,7 +805,7 @@ unsafe fn open_two_hops(
 pub(super) unsafe fn open_rel_and_key_ix(
     heap: *mut c_void,
     index: *mut c_void,
-    spec: *const CScopeSpec,
+    spec: *const CScopeKeyDecl,
     check_types: bool,
 ) -> (*mut c_void, i16, i16, u32, *mut c_void) {
     let (mut rel, mut ix) = (ptr::null_mut(), ptr::null_mut());

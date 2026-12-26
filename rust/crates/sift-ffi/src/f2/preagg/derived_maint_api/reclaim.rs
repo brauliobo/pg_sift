@@ -14,8 +14,7 @@ use crate::f2::preagg::derived_io_read::{
 use crate::f2::preagg::derived_ledger_api::dir::sift_derived_previous;
 use crate::f2::preagg::derived_ledger_api::sift_derived_get;
 use crate::f2::preagg::derived_sched_tail::sift_derived_precheck_tail_pinned;
-use crate::f2_derived_compact_ffi::host_alloc_bytes;
-use crate::r3_f2_pc_ffi::pg_rs_call;
+use crate::f2::storage::common::{host_alloc_bytes, pg_rs_call};
 
 use super::tail::{
     CDerivedPreReclaim, CTailCoarse, SIFT_DERIVED_PRE_BLOAT_PCT, SIFT_MSTEP_DEFERRED,

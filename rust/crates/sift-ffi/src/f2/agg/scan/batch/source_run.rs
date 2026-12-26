@@ -15,22 +15,21 @@ use sift_vec::{VEC_LEN, VEC_WORDS};
 
 use super::bridge::{agg_in_vec, morsel_next_impl};
 use super::source::{Cursor, HeapVet, JoinSrc, SrcCols, src_col_width};
-use crate::agg_exec_f2_ffi::CSiftStrView;
-use crate::agg_exec_f2_ffi::f2_proj::CSiftPartDesc;
-use crate::f2_part_l0_ffi::zone_verdict::SiftColDef;
-use crate::f2d_storage_ffi::abi_structs::CSiftF2Store;
-use crate::f2e_f2agg_ffi::colstat::sift_agg_vet_f2_row;
-use crate::f2e_f2agg_ffi::host_alloc_in;
-use crate::f2e_f2agg_ffi::pred::CColView;
-use crate::f2e_f2agg_ffi::scan_fill_ffi::pg_scan_host::{
+use crate::agg_core::exec::CSiftStrView;
+use crate::agg_core::exec::f2_proj::CSiftPartDesc;
+use crate::f2::agg::common::{err_failed, err_status, host_alloc_in};
+use crate::f2::agg::scan::fill::pg_scan_host::{
     pg_list_len, pg_list_nth, sift_host_pg_mcxt_reset, sift_pg_src_store_op,
 };
-use crate::f2e_f2agg_ffi::scan_fill_ffi::{CSiftF2Batch, SIFT_VEC_ALIGN, text_view_at};
+use crate::f2::agg::scan::fill::{CSiftF2Batch, SIFT_VEC_ALIGN, text_view_at};
+use crate::f2::agg::source::datum_sink::sift_r3_rs_f2_table_datum;
+use crate::f2::agg::source::pred::CColView;
+use crate::f2::agg::stats::colstat::sift_agg_vet_f2_row;
+use crate::f2::manifest::core_ext_vis::{sift_rs_vis_f2_desc, sift_vis_f2_begin};
+use crate::f2::storage::abi::structs::CSiftF2Store;
+use crate::f2::storage::common::pg_rs_call;
+use crate::f2::storage::l0::zone_verdict::SiftColDef;
 use crate::guard::{opt_slice, opt_slice_mut};
-use crate::r3_f2_fm_ffi::core_ext_vis::{sift_rs_vis_f2_desc, sift_vis_f2_begin};
-use crate::r3_f2_pc_ffi::pg_rs_call;
-use crate::r3_f2as_ffi::agg_datum_sink::sift_r3_rs_f2_table_datum;
-use crate::r3_f2as_ffi::{err_failed, err_status};
 
 unsafe fn vet_row(v: *mut HeapVet, c: *mut Cursor, err: *mut SiftErrBuf) -> bool {
     // SAFETY: `v` and `c` are valid.

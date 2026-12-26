@@ -4,8 +4,7 @@
 
 use core::cmp::Ordering;
 use core::ffi::{c_char, c_void};
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_abi::HostMemCtx;
 use sift_f2_part::rdep::{
@@ -15,8 +14,7 @@ use sift_f2_part::rdep::{
 };
 
 use crate::c_host::sift_host_free;
-use crate::f2_store::common::host_alloc_raw;
-use crate::f2_store::common::host_grow_copy;
+use crate::f2::storage::common::{host_alloc_raw, host_grow_copy};
 
 const RDEP_MAX_CANON_KEY: usize = u16::MAX as usize;
 const RDEP_BITMAP_MAX_BITS: u32 = 1u32 << 24;
@@ -49,10 +47,7 @@ pub struct SiftRdepBuilder {
     pub overflow: bool,
 }
 
-#[inline]
-const fn rup8_u64(n: u64) -> u64 {
-    (n + 7) & !7
-}
+use crate::f2::storage::abi::granule::maxalign64 as rup8_u64;
 
 #[inline]
 const fn varint_size(mut v: u64) -> u64 {
@@ -67,7 +62,7 @@ const fn varint_size(mut v: u64) -> u64 {
 /// # Safety
 /// `dst` must hold at least 10 writable bytes.
 pub unsafe fn sift_varint_put(dst: *mut u8, v: u64) -> u32 {
-    crate::f2c_preagg_derived_ffi::f2c_phase_visit(35);
+    crate::f2::preagg::common::f2c_phase_visit(35);
     if dst.is_null() {
         return 0;
     }
@@ -81,7 +76,7 @@ pub unsafe fn sift_varint_put(dst: *mut u8, v: u64) -> u32 {
 /// # Safety
 /// `p` must point to a valid pointer into `[*p .. end)`; `out` must be a valid writable `u64`.
 pub unsafe fn sift_varint_get(p: *mut *const u8, end: *const u8, out: *mut u64) -> bool {
-    crate::f2c_preagg_derived_ffi::f2c_phase_visit(36);
+    crate::f2::preagg::common::f2c_phase_visit(36);
     if p.is_null() || end.is_null() || out.is_null() {
         return false;
     }
@@ -457,7 +452,7 @@ fn encode_posting(slices: &[u32], entry: &mut RdepEntry, pbuf: &mut Vec<u8>) {
 
     let start_off = pbuf.len();
     entry.post_off = start_off as u32;
-    crate::f2c_preagg_derived_ffi::f2c_phase_visit(35);
+    crate::f2::preagg::common::f2c_phase_visit(35);
     if bm_sz <= delta_sz && bm_sz <= runs_sz && nbits <= RDEP_BITMAP_MAX_BITS {
         entry.enc = SIFT_RDEP_ENC_BITMAP;
         varint_put(pbuf, u64::from(base));

@@ -1,15 +1,14 @@
 //! Live C-ABI FFI cutover for `sift_f2_scope_{read_months,read_merged,open_summary}` (`scope/run_ext.c`).
 
 use core::ffi::c_void;
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_agg::scope::exec::{GRAIN_DAY, GRAIN_MONTH};
 use sift_f2_agg::two_scope::ScopeMonthWindowC;
 
-use crate::f2::scope::legacy_r3::{R3ScopeSpecInfo, check_interrupts, r3_pg_scope_spec_info};
-use crate::f2_storage::cube::SiftScopeCubeAccC;
+use crate::f2::scope::common::{R3ScopeSpecInfo, check_interrupts, r3_pg_scope_spec_info};
+use crate::f2::storage::cube::core::SiftScopeCubeAccC;
 
 use crate::f2::scope::common::SIFT_SCOPE_NO_MONTH;
 use sift_abi::pg::DATEOID;

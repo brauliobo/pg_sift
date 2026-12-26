@@ -1,19 +1,14 @@
 //! Direct Rust orchestration replacing claim scheduling, dispatch, and
 //! partition-visit loops from `src/host_pg/f2_derived_pg_sched.c`.
 
-use crate::f2::preagg::pdl_pg::derived_par::sift_bsort_begin_raw_ord;
-use crate::f2::preagg::pdl_pg::derived_par::sift_host_sched_barrier_finish;
-use crate::f2::preagg::pdl_pg::derived_par::sift_host_sched_barrier_lead;
-use crate::f2::preagg::pdl_pg::derived_par::sift_host_sched_build_gate;
-use crate::f2::preagg::pdl_pg::derived_par::sift_host_sched_claim_spool_create;
-use crate::f2::preagg::pdl_pg::derived_par::sift_host_sched_phase_visit;
+use crate::f2::preagg::pdl_pg::derived_par::{
+    sift_bsort_begin_raw_ord, sift_host_sched_barrier_finish, sift_host_sched_barrier_lead,
+    sift_host_sched_build_gate, sift_host_sched_claim_spool_create, sift_host_sched_phase_visit,
+};
 
-#[inline]
-unsafe fn sift_f2c_current_mem_ctx() -> *mut HostMemCtx {
-    unsafe { (crate::f2::preagg::pdl_pg::preagg_core::sift_f2c_current_mem_ctx()).cast() }
-}
+use crate::f2::preagg::api::am_bridge::sift_f2c_current_mem_ctx;
 #[cfg(feature = "testing")]
-use crate::f2d_storage_ffi::test_sql::stats::sift_f2_build_add_derived_temp;
+use crate::f2::storage::test_sql::stats::sift_f2_build_add_derived_temp;
 
 #[inline]
 unsafe fn sift_bsort_begin_raw(
@@ -26,7 +21,7 @@ unsafe fn sift_bsort_begin_raw(
     arg: *mut c_void,
 ) -> *mut c_void {
     unsafe {
-        (crate::r3_apc_ffi::bsort_cursor::sift_bsort_begin_raw(
+        (crate::agg_core::plan::bsort_cursor::sift_bsort_begin_raw(
             cx,
             budget as _,
             limit,
@@ -38,29 +33,19 @@ unsafe fn sift_bsort_begin_raw(
         .cast()
     }
 }
+use crate::f2::preagg::derived_host_plan::shims::{sift_bsort_finish, sift_bsort_put_raw};
 #[inline]
-unsafe fn sift_bsort_put_raw(bs: *mut c_void, key: u64, data: *const c_void, len: u32) {
-    unsafe { crate::r3_apc_ffi::bsort_cursor::sift_bsort_put_raw(bs.cast(), key, data, len) }
+pub(crate) unsafe fn sift_bsort_next_raw(
+    bs: *mut c_void,
+    data: *mut *const u8,
+    len: *mut u32,
+) -> bool {
+    unsafe { crate::agg_core::plan::bsort_cursor::sift_bsort_next_raw(bs.cast(), data, len) }
 }
-#[inline]
-unsafe fn sift_bsort_finish(bs: *mut c_void) {
-    unsafe { crate::r3_apc_ffi::bsort_cursor::sift_bsort_finish(bs.cast()) }
-}
-#[inline]
-unsafe fn sift_bsort_next_raw(bs: *mut c_void, data: *mut *const u8, len: *mut u32) -> bool {
-    unsafe { crate::r3_apc_ffi::bsort_cursor::sift_bsort_next_raw(bs.cast(), data, len) }
-}
-#[inline]
-unsafe fn sift_part_open_desc(
-    rel: *mut c_void,
-    desc: *const SiftPartDesc,
-    pid: u32,
-) -> *mut c_void {
-    unsafe { crate::r3_f2_gp_ffi::f2_part_ffi::api::sift_part_open_desc(rel, desc.cast(), pid) }
-}
+use crate::f2::preagg::derived_host_ops::shims::sift_part_open_desc;
 #[inline]
 unsafe fn sift_dv_refresh_desc(rel: *mut c_void, desc: *mut SiftPartDesc) -> u32 {
-    unsafe { crate::r3_f2_gp_ffi::delvec_ffi::api::sift_dv_refresh_desc(rel, desc.cast()) }
+    unsafe { crate::f2::storage::l0::delvec::api::sift_dv_refresh_desc(rel, desc.cast()) }
 }
 #[inline]
 unsafe fn sift_source_begin(cur: *mut CSourceCursor, entry: *const c_void) {
@@ -95,22 +80,19 @@ unsafe fn sift_manifest_walk_partitions(
         )
     }
 }
+#[cfg(feature = "testing")]
+use crate::agg_core::plan::bsort::sift_bsort_spilled;
+#[cfg(feature = "testing")]
+use crate::agg_core::plan::bsort::sift_bsort_spilled_bytes;
+use crate::agg_core::plan::bsort::{sift_bsort_bytes_cmp, sift_bsort_end};
 use crate::f2::preagg::inline_compat::pg_memctx_switch as MemoryContextSwitchTo;
-use crate::r3_apc_ffi::bsort::sift_bsort_bytes_cmp;
-use crate::r3_apc_ffi::bsort::sift_bsort_end;
-#[cfg(feature = "testing")]
-use crate::r3_apc_ffi::bsort::sift_bsort_spilled;
-#[cfg(feature = "testing")]
-use crate::r3_apc_ffi::bsort::sift_bsort_spilled_bytes;
-use crate::r3_core_ffi::memtrack::sift_mem_used;
-use crate::r3_core_ffi::progress_ops::sift_progress_build_count;
-use crate::r3_core_ffi::progress_ops::sift_progress_build_phase;
-use crate::r3_core_ffi::progress_ops::sift_progress_build_rows;
+use crate::sys::crt::memtrack::sift_mem_used;
+use crate::sys::crt::progress_ops::{
+    sift_progress_build_count, sift_progress_build_phase, sift_progress_build_rows,
+};
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::{MaybeUninit, offset_of, size_of};
 use core::ptr;
-
-use sift_abi::HostMemCtx;
 
 use crate::c_host::sift_host_free;
 use crate::f2::preagg::api::abi::{CDerivedBase, CPart, CPreaggIndexSpec};
@@ -132,8 +114,8 @@ use crate::f2::preagg::derived_sched_tail::{
     SiftScheduleVisitStateC, sift_derived_record_order_cmp, sift_derived_schedule_skip_level0,
     sift_derived_schedule_visit_part,
 };
-use crate::f2_derived_compact_ffi::{SiftPartDesc, host_alloc_bytes};
-use crate::r3_f2_pc_ffi::pg_rs_call;
+use crate::f2::storage::abi::SiftPartDesc;
+use crate::f2::storage::common::{host_alloc_bytes, pg_rs_call};
 
 const CLAIM_CAP: usize = 16;
 const LEDGER_BYTES: usize = 104 * 1024;
@@ -243,26 +225,23 @@ struct CSourceCursor {
 
 const _: () = assert!(size_of::<CSourceCursor>() == 2824);
 
-#[allow(unused_imports)]
 use crate::f2::scope::store::store_structs::CSourcePage;
 
 const _: () = assert!(size_of::<CSourcePage>() == 5000);
 
-#[allow(unused_imports)]
 use crate::pg::externs::qsort;
 
-use crate::f2::preagg::common::MemoryContextAlloc;
-use crate::f2::preagg::common::MemoryContextAllocZero;
-use crate::f2::preagg::common::MemoryContextDelete;
-use crate::f2::preagg::common::MemoryContextReset;
+use crate::f2::preagg::common::{
+    MemoryContextAlloc, MemoryContextAllocZero, MemoryContextDelete, MemoryContextReset,
+};
 
 #[inline]
 unsafe fn sift_mem_allocset_exact_create(parent: *mut c_void, name: *const c_char) -> *mut c_void {
     // SAFETY: calls `sift-ffi` Rust implementation directly.
-    unsafe { crate::r3_core_ffi::crt::runtime_ext::sift_mem_allocset_exact_create(parent, name) }
+    unsafe { crate::sys::crt::host::runtime_ext::sift_mem_allocset_exact_create(parent, name) }
 }
 
-use crate::core_runtime::spool_ffi::{
+use crate::sys::runtime::spool::{
     sift_spool_arena_init, sift_spool_arena_size, sift_spool_budget, sift_spool_close,
     sift_spool_read, sift_spool_rewind, sift_spool_shared,
 };
@@ -271,8 +250,8 @@ use crate::core_runtime::spool_ffi::{
 unsafe fn sift_spool_export(sp: *mut c_void) -> CSpoolRef {
     // SAFETY: `CSiftSpoolRef` and `CSpoolRef` share identical 24-byte `SiftSpoolRef` C layout.
     unsafe {
-        let rf = crate::core_runtime::spool_ffi::sift_spool_export(sp);
-        crate::f2::preagg::pod_cast(rf)
+        let rf = crate::sys::runtime::spool::sift_spool_export(sp);
+        crate::f2::preagg::common::pod_cast(rf)
     }
 }
 
@@ -288,7 +267,7 @@ unsafe fn sift_host_sched_claim_spool_open(
             arena,
             files,
             claim_idx,
-            crate::f2::preagg::pod_cast(rf),
+            crate::f2::preagg::common::pod_cast(rf),
         )
     }
 }
@@ -304,7 +283,7 @@ unsafe fn sift_host_sched_claim_spool_delete(
             arena,
             files,
             claim_idx,
-            crate::f2::preagg::pod_cast(rf),
+            crate::f2::preagg::common::pod_cast(rf),
         )
     }
 }
@@ -607,7 +586,7 @@ pub unsafe extern "C" fn sift_rs_derived_sched_visit_parts(
                     return true;
                 }
                 let mut src = SiftDerivedSourcePart {
-                    part: unsafe { *(d as *const _ as *const SiftPartDesc) },
+                    part: { *(d as *const _ as *const SiftPartDesc) },
                     part_id,
                     patched: false,
                     reuse: false,

@@ -33,24 +33,24 @@ use super::source_live::{
     sift_preagg_record_section, stored_granule_why_inner, stored_scan_inner,
 };
 use super::stored::{merge_delta_stats, note_preagg_fallback};
-use crate::f2_derived_compact_ffi::SiftPartDesc;
-use crate::f2_part_l0_ffi::zone_verdict::{SiftColPred, SiftZone};
-use crate::f2c_preagg_derived_ffi::derived_abi::SiftDerivedRecord;
-use crate::f2e_f2agg_ffi::preagg_cells::sift_agg_preagg_fold_cells;
-use crate::f2e_f2agg_ffi::preagg_elem_month::CSiftF2GranOffer;
-use crate::f2e_f2agg_ffi::preagg_filter::zone::sift_agg_preagg_residual_empty;
-use crate::f2e_f2agg_ffi::preagg_live_ffi::agg_preagg_live_inner;
-use crate::f2e_f2agg_ffi::preagg_soa::sift_agg_preagg_build_read_spec;
-use crate::f2e_f2agg_ffi::preagg_time::sift_agg_preagg_quals_safe;
-use crate::f2e_f2agg_ffi::pred::CSiftPredSet;
-use crate::r3_aex_ffi::agg_abi::CSiftDeltaStats;
-use crate::r3_core_ffi::xid_cache::sift_xid_cache_init;
-use crate::r3_f2_fm_ffi::col_delta_overlay::iter::{
+use crate::f2::agg::common::sift_host_pg_mcxt_reset;
+use crate::f2::agg::preagg::cells::sift_agg_preagg_fold_cells;
+use crate::f2::agg::preagg::elem_month::CSiftF2GranOffer;
+use crate::f2::agg::preagg::filter::zone::sift_agg_preagg_residual_empty;
+use crate::f2::agg::preagg::live::agg_preagg_live_inner;
+use crate::f2::agg::preagg::soa::sift_agg_preagg_build_read_spec;
+use crate::f2::agg::preagg::time::sift_agg_preagg_quals_safe;
+use crate::f2::agg::source::pred::CSiftPredSet;
+use crate::f2::agg::source::qual_dim::sift_r3_rs_preagg_stored_implied_preds;
+use crate::f2::manifest::col_delta_overlay::iter::{
     sift_col_delta_gran_map, sift_rs_col_delta_part_map_free,
 };
-use crate::r3_f2_gp_ffi::delvec_ffi::dv_exports::{sift_dv_granule, sift_r3_dv_mask64};
-use crate::r3_f2as_ffi::agg_qual_dim::sift_r3_rs_preagg_stored_implied_preds;
-use crate::r3_f2as_ffi::sift_host_pg_mcxt_reset;
+use crate::f2::preagg::derived_abi::SiftDerivedRecord;
+use crate::f2::storage::abi::SiftPartDesc;
+use crate::f2::storage::l0::delvec::dv_exports::{sift_dv_granule, sift_r3_dv_mask64};
+use crate::f2::storage::l0::zone_verdict::{SiftColPred, SiftZone};
+use crate::r3_aex_ffi::agg_abi::CSiftDeltaStats;
+use crate::sys::crt::xid_cache::sift_xid_cache_init;
 
 pub(super) unsafe fn fill_live_checks(parts: *const CLivePart, n: usize) -> Vec<LivePartCheck> {
     let mut out = Vec::with_capacity(n);
@@ -521,7 +521,7 @@ pub(super) unsafe fn prepare_live(
                     && !pb.part.is_null()
                     && (*pb
                         .part
-                        .cast::<crate::f2d_storage_ffi::abi::CPartHeaderData>())
+                        .cast::<crate::f2::storage::abi::base::CPartHeaderData>())
                     .part_gen
                         == rr.link.derived_gen
                 {
@@ -701,7 +701,7 @@ pub(super) unsafe fn fold_derived(
             } else {
                 let h = &*pb
                     .part
-                    .cast::<crate::f2d_storage_ffi::abi::CPartHeaderData>();
+                    .cast::<crate::f2::storage::abi::base::CPartHeaderData>();
                 (h.part_gen, h.ngranules)
             }
         };

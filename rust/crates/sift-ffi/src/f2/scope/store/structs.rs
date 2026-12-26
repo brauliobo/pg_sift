@@ -13,7 +13,7 @@ use sift_abi::ffi::CRelFileLocator;
 use crate::f2::cube::abi::{
     SiftScopeMetaC, SiftScopeNeedMaskC, SiftScopeReadMaskC, SiftScopeRowsFullC, SiftScopeShapeC,
 };
-use crate::f2d_storage_ffi::abi_structs::{CSiftPartDesc, CSiftPartTailView};
+use crate::f2::storage::abi::structs::{CSiftPartDesc, CSiftPartTailView};
 
 use super::caches::CSiftScopeSpan;
 use super::over_core::CSiftMeasMask;
@@ -235,7 +235,7 @@ pub(crate) struct CScopeParts {
 
 /// Exact C ABI mirror of `SiftScopeSpec` (96 bytes).
 #[repr(C)]
-pub(crate) struct CScopeSpec {
+pub struct CScopeKeyDecl {
     pub key_name: *const core::ffi::c_char,
     pub _pad0: [u8; 48],
     pub joined: *const c_void,
@@ -386,9 +386,9 @@ const _: () = {
     assert!(offset_of!(CScopeParts, lazy_loaded) == 7704);
     assert!(offset_of!(CScopeParts, slot_order) == 7712);
     assert!(offset_of!(CScopeParts, lazy_extra_rows) == 7720);
-    assert!(size_of::<CScopeSpec>() == 96);
-    assert!(offset_of!(CScopeSpec, joined) == 56);
-    assert!(offset_of!(CScopeSpec, cols) == 72);
+    assert!(size_of::<CScopeKeyDecl>() == 96);
+    assert!(offset_of!(CScopeKeyDecl, joined) == 56);
+    assert!(offset_of!(CScopeKeyDecl, cols) == 72);
     assert!(offset_of!(CScopeParts, fkeys) == 2704);
     assert!(offset_of!(CScopeParts, changed) == 2720);
     assert!(offset_of!(CScopeParts, key_edits) == 2736);

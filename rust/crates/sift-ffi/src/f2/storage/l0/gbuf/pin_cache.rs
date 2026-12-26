@@ -1,11 +1,11 @@
 //! Safe-backed 4-bucket LRU part-pin cache (`sift_f2_l0::gbuf_algo::PinCacheTable`)
 //! and single-row granule record builder replacing lines 200-730 of `src/col/f2/gbuf/pg.c`.
 
-use crate::r3_core_ffi::cachebudget_evict::{
+use crate::sys::crt::cachebudget_evict::{
     sift_cache_limit_bytes, sift_cache_scan_bytes, sift_cache_tick,
 };
-pub(crate) use crate::r3_core_ffi::crt::cache_prog::sift_cache_retire_context;
-use crate::r3_core_ffi::memtrack::sift_mem_release_os;
+pub(crate) use crate::sys::crt::host::cache_prog::sift_cache_retire_context;
+use crate::sys::crt::memtrack::sift_mem_release_os;
 use core::cell::RefCell;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
@@ -16,20 +16,20 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_l0::gbuf_algo::{PinCacheKey, PinCacheTable, encode_single_row_granule_rec};
 use sift_host::SiftError;
 
-use crate::f2d_storage_ffi::abi::CPartDesc;
-use crate::f2d_storage_ffi::granule_abi::CStrCell;
-use crate::ffi_guard;
-use crate::guard::{opt_slice, opt_slice_mut};
-use crate::r3_f2_gp_ffi::gbuf_ffi::dv::sift_f2_pin_take_desc;
-use crate::r3_f2_gp_ffi::gbuf_ffi::{
+use crate::f2::storage::abi::base::CPartDesc;
+use crate::f2::storage::abi::granule::CStrCell;
+use crate::f2::storage::abi::granule_gp::{SIFT_CELL_F8, SIFT_CELL_INT, sift_r3_mcxt_switch};
+use crate::f2::storage::codec::p1::sift_r3_p1_ctx_mem_allocated;
+use crate::f2::storage::common::{scope_alloc, write_opt};
+use crate::f2::storage::l0::gbuf::dv::sift_f2_pin_take_desc;
+use crate::f2::storage::l0::gbuf::{
     CGbufPtr, CPinPtr, sift_cache_adopt_in_raw, sift_cache_commit, sift_cache_delete_cx_raw,
     sift_cache_resync_context,
 };
-use crate::r3_f2_gp_ffi::granule_abi::{SIFT_CELL_F8, SIFT_CELL_INT, sift_r3_mcxt_switch};
-use crate::r3_f2_gp_ffi::p1_codecs_ffi::sift_r3_p1_ctx_mem_allocated;
-use crate::r3_f2_gp_ffi::rowbuf_ffi::CRowBuf;
-use crate::r3_f2_gp_ffi::uniq_ffi::sift_r3_uniq_top_xact_cx;
-use crate::r3_f2_gp_ffi::{scope_alloc, write_opt};
+use crate::f2::storage::l0::rowbuf::CRowBuf;
+use crate::f2::storage::l0::uniq::sift_r3_uniq_top_xact_cx;
+use crate::ffi_guard;
+use crate::guard::{opt_slice, opt_slice_mut};
 
 #[inline]
 unsafe fn desc_is_slab(d: *const CPartDesc) -> bool {
@@ -42,11 +42,11 @@ thread_local! {
     static PIN_CACHE: RefCell<PinCacheTable<usize>> = RefCell::new(PinCacheTable::new());
 }
 
-use crate::f2d_storage_ffi::f2_root_scan_ffi::locate::{
+use crate::f2::storage::root::scan::locate::{
     f2_locate_forget, f2_locate_invalidate, f2_locate_invalidate_hits,
 };
 
-use crate::f2d_storage_ffi::stor_pg::{
+use crate::f2::storage::root::stor_pg::{
     sift_f2_gbuf_track_xact, sift_f2_pin_track_xact, sift_f2_pin_untrack_xact,
     sift_r3_gb_pin_build_try, sift_r3_gb_pin_cache_cx_try, sift_r3_gb_rel_key_info,
     sift_r3_gb_single_row_init_try, sift_r3_gb_stats_pin,
@@ -184,7 +184,6 @@ pub unsafe extern "C" fn sift_f2_pin_cache_off(off: bool) {
 
 /// # Safety
 /// Replaces `sift_f2_pin_mark_scan`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_pin_mark_scan(pin_p: *mut c_void) {
     if pin_p.is_null() {
         return;
@@ -202,7 +201,6 @@ pub unsafe extern "C" fn sift_f2_pin_mark_scan(pin_p: *mut c_void) {
 
 /// # Safety
 /// Replaces `sift_f2_pin_is_cached`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_pin_is_cached(
     rel: *mut c_void,
     store: *const c_void,
@@ -257,7 +255,6 @@ pub unsafe extern "C" fn sift_f2_pin_uncache(pin_p: *mut c_void) {
 
 /// # Safety
 /// Replaces `sift_f2_gbuf_forget`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_gbuf_forget(rel: *mut c_void) {
     let (mut spc, mut db, mut rnum, mut relid, mut shash) = (0u32, 0u32, 0u32, 0u32, 0u32);
     // SAFETY: `rel` is a valid `Relation`; null `store` leaves `shash = 0`.
@@ -388,7 +385,7 @@ pub unsafe extern "C" fn sift_f2_pin_open(
 ) -> *mut c_void {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call_out(rel, ptr::null_mut(), |pin, eb| {
+        crate::f2::storage::common::pg_rs_call_out(rel, ptr::null_mut(), |pin, eb| {
             sift_r3_pin_open(rel, store, d, part_id, false, pin, eb)
         })
     }
@@ -407,7 +404,7 @@ pub unsafe extern "C" fn sift_f2_pin_open_uncached(
 ) -> *mut c_void {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call_out(rel, ptr::null_mut(), |pin, eb| {
+        crate::f2::storage::common::pg_rs_call_out(rel, ptr::null_mut(), |pin, eb| {
             sift_r3_pin_open(rel, store, d, part_id, true, pin, eb)
         })
     }
@@ -500,27 +497,6 @@ pub unsafe extern "C" fn sift_r3_pin_open(
         unsafe { write_opt(out, pin_p) };
         Ok(())
     })
-}
-
-/// # Safety
-/// Direct C-ABI entrypoint replacing `sift_f2_gbuf_single_row`.
-///
-/// # Safety
-/// Caller upholds PostgreSQL C-ABI invariants for `sift_f2_gbuf_single_row`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2_gbuf_single_row(
-    rel: *mut c_void,
-    e: *const c_void,
-    l0_head: u32,
-    rb: *const CRowBuf,
-    r: c_int,
-) -> *mut c_void {
-    // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
-    unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call_out(rel, ptr::null_mut(), |gb, eb| {
-            sift_r3_gbuf_single_row(rel, e, l0_head, rb, r, gb, eb)
-        })
-    }
 }
 
 /// Replaces `sift_f2_gbuf_single_row` (`src/col/f2/gbuf/pg.c`).

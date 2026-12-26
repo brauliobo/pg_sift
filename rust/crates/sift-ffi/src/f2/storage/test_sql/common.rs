@@ -2,8 +2,7 @@
 
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::zeroed;
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_abi::SiftErrBuf;
 use sift_abi::format::SIFT_BOUND_BYTES;
@@ -11,46 +10,44 @@ use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_f2_manifest::wire::SiftColMetaPageData;
 use sift_host::SiftError;
 
-use crate::f2_fsm_manifest_ffi::CSiftFsmStats;
-use crate::f2_fsm_manifest_ffi::fsm_check::sift_rs_fsm_check;
-use crate::f2c_preagg_derived_ffi::preagg_decl::SiftPreaggDecl;
-use crate::f2d_storage_ffi::abi::{
+use crate::f2::manifest::common::CSiftFsmStats;
+use crate::f2::manifest::fsm_check::sift_rs_fsm_check;
+use crate::f2::preagg::decl::SiftPreaggDecl;
+use crate::f2::storage::abi::base::{
     CColDef, CExtent, CGranuleDesc, CPartDesc, CPendDelRec, CSecDirEntry, SIFT_CELL_INT,
     SIFT_CELL_STR, pg_free, sift_f2d_part_read_sec_bytes_try, sift_f2d_part_read_sec_try,
 };
-use crate::f2d_storage_ffi::abi_structs::{
-    CSiftPart, CSiftPartDesc, CSiftPartSpec, CSiftPartitionEntry,
-};
-use crate::f2d_storage_ffi::f2_root_ffi::sift_rs_f2_pending_dead;
-use crate::f2d_storage_ffi::granule_abi::{
+use crate::f2::storage::abi::granule::{
     CChunkRef, CGranuleHeader, CGranulePartDict, CGranuleView, CPartDicts,
 };
-use crate::f2d_storage_ffi::granule_core_ffi::sift_rs_granule_open_part;
-use crate::f2d_storage_ffi::pg_prims::{
-    PG_EXCLUSIVE_LOCK, SIFT_PART_CHANGE, mf_read_parts, mf_read_range,
+use crate::f2::storage::abi::structs::{
+    CSiftPart, CSiftPartDesc, CSiftPartSpec, CSiftPartitionEntry,
 };
-use crate::f2d_storage_ffi::test_sql::host::{
-    F2T_FROZEN_XID, F2tCall, LOCK_ACCESS_SHARE, RelGuard, arg_i64, arg_opt_i64, check_st, d_i64,
-    err_msg, host_call, pg_xact_ctx, rel_info,
-};
-use crate::r3_core_ffi::part_lock::sift_part_lock_mode_held;
-use crate::r3_f2_gp_ffi::f2_part_ffi::format_exports::{
-    sift_r3_part_open, sift_r3_part_open_desc, sift_r3_part_write,
-};
-use crate::r3_f2_gp_ffi::f2_part_ffi::read::{
-    sift_r3_part_blocks, sift_r3_part_read_bytes, sift_r3_part_read_phys_bytes,
-};
-use crate::r3_f2_gp_ffi::granule_part_ffi::read_exports::{
+use crate::f2::storage::granule::core::sift_rs_granule_open_part;
+use crate::f2::storage::granule::part::read_exports::{
     sift_r3_part_dict_load, sift_r3_part_dicts, sift_r3_part_granule_dir,
     sift_r3_part_read_granule_cols, sift_r3_part_tid_ends,
 };
-use crate::r3_f2_gp_ffi::granule_part_ffi::read_tids::sift_r3_part_read_tids;
-use crate::r3_f2_gp_ffi::granule_part_ffi::write::sift_r3_part_write_rows;
-use crate::r3_f2_gp_ffi::granule_part_ffi::write_abi::CPartIn;
+use crate::f2::storage::granule::part::read_tids::sift_r3_part_read_tids;
+use crate::f2::storage::granule::part::write::sift_r3_part_write_rows;
+use crate::f2::storage::granule::part::write_abi::CPartIn;
+use crate::f2::storage::part::base::format_exports::{
+    sift_r3_part_open, sift_r3_part_open_desc, sift_r3_part_write,
+};
+use crate::f2::storage::part::base::read::{
+    sift_r3_part_blocks, sift_r3_part_read_bytes, sift_r3_part_read_phys_bytes,
+};
+use crate::f2::storage::root::entry::sift_rs_f2_pending_dead;
+use crate::f2::storage::root::pg_prims::{
+    PG_EXCLUSIVE_LOCK, SIFT_PART_CHANGE, mf_read_parts, mf_read_range,
+};
+use crate::f2::storage::test_sql::host::{
+    F2T_FROZEN_XID, F2tCall, LOCK_ACCESS_SHARE, RelGuard, arg_i64, arg_opt_i64, check_st, d_i64,
+    err_msg, host_call, pg_xact_ctx, rel_info,
+};
+use crate::sys::crt::part_lock::sift_part_lock_mode_held;
 
-pub use crate::f2::storage::abi::consts::F2_NCOLS;
-pub use crate::f2::storage::abi::consts::F2T_PART_COMPACT;
-pub use crate::f2::storage::abi::consts::F2T_SPLIT_LOCK_BLKNO;
+pub use crate::f2::storage::abi::consts::{F2_NCOLS, F2T_PART_COMPACT, F2T_SPLIT_LOCK_BLKNO};
 
 static F2_KINDS: [i32; F2_NCOLS] = [
     SIFT_CELL_INT as i32,
@@ -250,7 +247,7 @@ pub fn fsm_check_rs(rel: *mut c_void) -> Result<CSiftFsmStats, SiftError> {
     let st = unsafe {
         sift_rs_fsm_check(
             rel.cast(),
-            info.relkind == crate::f2d_storage_ffi::test_sql::host::RELKIND_INDEX_BYTE,
+            info.relkind == crate::f2::storage::test_sql::host::RELKIND_INDEX_BYTE,
             &mut out,
             &mut eb,
         )
@@ -840,7 +837,6 @@ pub fn granule_chunk_refs(v: &CGranuleView, max_chunks: usize) -> Vec<CChunkRef>
 
 /// Reads the pending delete chain of `(part_id, pd_head)`; returns `(recs_ptr, nrecs, npages)`.
 /// C-ABI mirror of `SiftPlanPartList` (`src/col/f2/cache.h`, 32 bytes).
-#[allow(unused_imports)]
 pub use crate::abi::sift_types::SiftPlanPartList as CPlanPartList;
 
 /// C-ABI mirror of `SiftPlanSnapshot` (`src/col/f2/cache.h`, 608 bytes).
@@ -924,14 +920,14 @@ pub fn dv_read_stream_rs(
     rel: *mut c_void,
     d: &CSiftPartDesc,
     rows: &[u16],
-) -> Result<*mut crate::r3_f2_gp_ffi::delvec_ffi::CDv, SiftError> {
+) -> Result<*mut crate::f2::storage::l0::delvec::CDv, SiftError> {
     let mut dv = ptr::null_mut();
     let mut slen = 0u32;
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: `sift_r3_dv_read_stream` returns `SiftStatus`.
     check_st(
         unsafe {
-            crate::r3_f2_gp_ffi::delvec_ffi::dv_exports::sift_r3_dv_read_stream(
+            crate::f2::storage::l0::delvec::dv_exports::sift_r3_dv_read_stream(
                 rel,
                 (&raw const *d).cast::<CPartDesc>(),
                 rows.as_ptr(),

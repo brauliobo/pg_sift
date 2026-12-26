@@ -11,23 +11,21 @@ use core::mem::{offset_of, size_of};
 use sift_f2_agg::map_preagg::contract_emit::PlanCubeInfo;
 use sift_vec::VEC_WORDS;
 
-use crate::agg_exec_f2_ffi::{CSiftBatchSel, CSiftStrView, CSiftStrViewTail, CSiftVec};
+use crate::agg_core::exec::{CSiftBatchSel, CSiftStrView, CSiftStrViewTail, CSiftVec};
 use crate::agg1_exec_ffi::CSiftAggBudget;
-use crate::f2_part_l0_ffi::zone_verdict::{SiftColPred, SiftZone};
-use crate::f2c_preagg_derived_ffi::derived_abi::SiftDerivedRecord;
-use crate::f2e_f2agg_ffi::agg_totals::CAggAcc;
-use crate::f2e_f2agg_ffi::preagg_elem_month::{CSiftPreaggCubeDesc, SIFT_PREAGG_MAX_DIMS};
-use crate::f2e_f2agg_ffi::preagg_live_ffi::CLiveGran;
-use crate::f2e_f2agg_ffi::preagg_scope::{CSiftKeyDict, CSiftPreaggScopeBind};
+use crate::f2::agg::preagg::elem_month::{CSiftPreaggCubeDesc, SIFT_PREAGG_MAX_DIMS};
+use crate::f2::agg::preagg::live::CLiveGran;
+use crate::f2::agg::preagg::scope::{CSiftKeyDict, CSiftPreaggScopeBind};
+use crate::f2::agg::source::totals::CAggAcc;
+use crate::f2::preagg::derived_abi::SiftDerivedRecord;
+use crate::f2::storage::l0::zone_verdict::{SiftColPred, SiftZone};
 use crate::guard::opt_slice;
 use crate::r3_aex_ffi::agg_abi::{CSiftAggExt, CSiftAggScanStats, CSiftAggSpec};
 
-#[allow(unused_imports)]
 pub use crate::abi::consts::SIFT_STAR_MAX_PAY;
-pub use crate::f2::agg::consts::SIFT_AGG_XELEM_COLS;
-pub use crate::f2::agg::consts::SIFT_PREAGG_MAX_DIST;
-pub use crate::f2::agg::consts::SIFT_PREAGG_VQUAL_MAX_SPANS;
-#[allow(unused_imports)]
+pub use crate::f2::agg::consts::{
+    SIFT_AGG_XELEM_COLS, SIFT_PREAGG_MAX_DIST, SIFT_PREAGG_VQUAL_MAX_SPANS,
+};
 pub use crate::f2::consts::SIFT_AGG_MAX_KEYS;
 pub const MAP_REQ_CAP: usize = SIFT_AGG_MAX_KEYS * 2 + 1;
 

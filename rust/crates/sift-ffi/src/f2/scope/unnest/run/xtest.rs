@@ -6,7 +6,10 @@ use core::ptr;
 use sift_abi::agg::{SCMP_EQ, SCMP_GE, SCMP_GT, SCMP_LE, SCMP_LT, SCMP_NE};
 use sift_abi::{SiftErrBuf, SiftStatus};
 
-use crate::agg_exec_f2_ffi::{CSiftVec, SVEC_DICT32, SVEC_I64, SVEC_STRVIEW};
+use crate::agg_core::exec::{CSiftVec, SVEC_DICT32, SVEC_I64, SVEC_STRVIEW};
+use crate::f2::agg::sink::core::sift_f2_pull_stats;
+use crate::f2::agg::sink::slice::CSiftF2ElemStream;
+use crate::f2::agg::source::small::CSiftF2ExtBatch;
 use crate::f2::scope::unnest::core::{
     sift_rs_unnest_active_elem_range, sift_rs_xtest_add_conj, sift_rs_xtest_drop,
     sift_rs_xtest_eval_item, sift_rs_xtest_item_begin, sift_rs_xtest_item_commit,
@@ -16,9 +19,6 @@ use crate::f2::scope::unnest::run::abi::*;
 use crate::f2::scope::unnest::run::cols::path_recheck;
 use crate::f2::scope::unnest::run::{elem_vecs, unnest_materialize_dict_inner};
 use crate::r3_aex_ffi::unnest_test::CSiftAggStreamIn;
-use crate::r3_f2as_ffi::agg_small::CSiftF2ExtBatch;
-use crate::r3_f2as_ffi::sink_ext_core::sift_f2_pull_stats;
-use crate::r3_f2as_ffi::sink_ext_slice::CSiftF2ElemStream;
 
 unsafe fn unpack_elem_var_const(
     q: *const c_void,
@@ -43,13 +43,9 @@ unsafe fn unpack_elem_var_const(
 }
 
 const F_BOOLEQ: u32 = 60;
-#[allow(unused_imports)]
-use crate::abi::consts::F_INT2EQ;
-#[allow(unused_imports)]
-use crate::abi::consts::F_INT4EQ;
+use crate::abi::consts::{F_INT2EQ, F_INT4EQ};
 const F_INT2LT: u32 = 64;
 const F_INT4LT: u32 = 66;
-#[allow(unused_imports)]
 use crate::abi::consts::F_TEXTEQ;
 const F_BOOLNE: u32 = 84;
 const F_INT2NE: u32 = 145;
@@ -61,7 +57,6 @@ const F_INT4LE: u32 = 149;
 const F_INT2GE: u32 = 151;
 const F_INT4GE: u32 = 150;
 const F_TEXTNE: u32 = 157;
-#[allow(unused_imports)]
 use crate::abi::consts::F_INT8EQ;
 const F_INT8NE: u32 = 468;
 const F_INT8LT: u32 = 469;

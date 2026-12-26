@@ -18,34 +18,29 @@ use sift_f2_agg::preagg::core_bind::{SIFT_COLT_INT2, SIFT_COLT_INT8};
 use sift_f2_agg::preagg_pred::SIFT_COLOP_IN;
 use sift_vec::VEC_LEN;
 
-use crate::agg2_planner_ffi::star_abi::CSiftStarDim;
-use crate::f2_part_l0_ffi::zone_verdict::{SiftColDef, SiftColPred, SiftZone};
-use crate::f2d_storage_ffi::part_pin_scan_ffi::sift_f2_exc_has;
-use crate::f2e_f2agg_ffi::host_alloc_in;
-use crate::f2e_f2agg_ffi::map_abi::{
+use crate::agg_core::plan::star_abi::CSiftStarDim;
+use crate::f2::agg::common::{err_failed, finish_out, host_alloc_in};
+use crate::f2::agg::map::abi::{
     CMapBind, CMapDimBind, CMapDimCtx, CMapPreagg, CMapReqBind, CMapStoredPartCache, MAP_REQ_CAP,
 };
-use crate::f2e_f2agg_ffi::map_fold_ffi::sift_agg_map_cell_passes;
-use crate::f2e_f2agg_ffi::preagg_cells::CSiftPreaggMeasure;
-use crate::f2e_f2agg_ffi::preagg_dist::bind::{
-    sift_agg_preagg_cal_value, sift_agg_preagg_find_cal_dim,
-};
-use crate::f2e_f2agg_ffi::preagg_dist::{
+use crate::f2::agg::map::fold::sift_agg_map_cell_passes;
+use crate::f2::agg::preagg::cells::CSiftPreaggMeasure;
+use crate::f2::agg::preagg::dist::bind::{sift_agg_preagg_cal_value, sift_agg_preagg_find_cal_dim};
+use crate::f2::agg::preagg::dist::{
     sift_agg_preagg_find_dim_kind, sift_agg_preagg_zone_const_col_ok,
 };
-use crate::f2e_f2agg_ffi::preagg_elem::dicts::{
-    sift_agg_preagg_find_dim, sift_agg_preagg_find_meas,
-};
-use crate::f2e_f2agg_ffi::preagg_elem::range::sift_agg_preagg_cell_range_matches;
-use crate::f2e_f2agg_ffi::preagg_elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
-use crate::f2e_f2agg_ffi::preagg_live_ffi::CLiveGran;
-use crate::f2e_f2agg_ffi::preagg_scope::CSiftPreaggGroupHdr;
-use crate::f2e_f2agg_ffi::preagg_soa::sift_agg_preagg_tighten_bound;
-use crate::f2e_f2agg_ffi::two_preagg_star_read::CSiftPreaggReadSpec;
+use crate::f2::agg::preagg::elem::dicts::{sift_agg_preagg_find_dim, sift_agg_preagg_find_meas};
+use crate::f2::agg::preagg::elem::range::sift_agg_preagg_cell_range_matches;
+use crate::f2::agg::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
+use crate::f2::agg::preagg::live::CLiveGran;
+use crate::f2::agg::preagg::scope::CSiftPreaggGroupHdr;
+use crate::f2::agg::preagg::soa::sift_agg_preagg_tighten_bound;
+use crate::f2::agg::two::star_read::CSiftPreaggReadSpec;
+use crate::f2::storage::l0::zone_verdict::{SiftColDef, SiftColPred, SiftZone};
+use crate::f2::storage::part::pin_scan::sift_f2_exc_has;
 use crate::guard::opt_slice;
 use crate::r3_aex_ffi::agg_tail_ffi::sift_agg_rdim_shift_interval;
 use crate::r3_aex_ffi::unnest_leaf_ffi::{sift_agg_month_unit_stride, sift_agg_shift_date};
-use crate::r3_f2as_ffi::{err_failed, finish_out};
 use sift_abi::col::SIFT_COLS_INT;
 use sift_abi::format::{SIFT_PDIM_DICT32, SIFT_PDIM_INT64};
 use sift_abi::pg::DATEOID;
@@ -53,13 +48,10 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 
 use crate::f2::agg::consts::SIFT_DATEBIN_MONTH;
 
-#[inline]
-const fn pag_bins_size(cd: &CSiftPreaggCubeDesc) -> usize {
-    if cd.bin_meas != 0 { 24 } else { 0 }
-}
+use crate::f2::agg::map::contract::pag_bins_size;
 
 #[inline]
-const fn pag_enum_size(cd: &CSiftPreaggCubeDesc) -> usize {
+pub(crate) const fn pag_enum_size(cd: &CSiftPreaggCubeDesc) -> usize {
     let a = if (cd.flags & (1 << 4)) != 0 { 48 } else { 0 };
     let b = if (cd.flags & (1 << 5)) != 0 { 16 } else { 0 };
     a + b
@@ -75,7 +67,7 @@ const fn pag_fact_size(cd: &CSiftPreaggCubeDesc) -> usize {
 }
 
 #[inline]
-const fn pag_cell_ndist(cd: &CSiftPreaggCubeDesc) -> usize {
+pub(crate) const fn pag_cell_ndist(cd: &CSiftPreaggCubeDesc) -> usize {
     (cd.ndistinct as usize) * if cd.bin_meas != 0 { 6 } else { 1 }
 }
 
@@ -88,10 +80,7 @@ const fn pag_cell_size(cd: &CSiftPreaggCubeDesc) -> usize {
         + (cd.nsketches as usize) * 8
 }
 
-#[inline]
-const fn zone_has_int_range(z: &SiftZone) -> bool {
-    (z.flags & (sift_f2_part::SIFT_ZONE_NONE | sift_f2_part::SIFT_ZONE_FLOAT)) == 0
-}
+use crate::f2::agg::map::cover::combine::zone_has_int_range;
 
 unsafe fn ldim_lookup_impl(d: &CSiftStarDim, key: i64) -> u32 {
     if d.nrows == 0 {
@@ -99,7 +88,7 @@ unsafe fn ldim_lookup_impl(d: &CSiftStarDim, key: i64) -> u32 {
     }
     if d.dense {
         // SAFETY: `d` is a valid dense `SiftStarDim`.
-        return unsafe { crate::f2e_f2agg_ffi::star_dense_row(d, key) };
+        return unsafe { crate::f2::agg::map_helpers::star_dense_row(d, key) };
     }
     let ht_cap = d.ht_cap as usize;
     let nkeys = d.shape.nkeys.max(0) as usize;
@@ -507,7 +496,7 @@ pub(crate) unsafe fn sift_agg_map_dim_bind_cube(
                 0
             };
             if d < 0 && !dc.req[i].is_str && raw >= 0 {
-                let day_kind = crate::f2e_f2agg_ffi::preagg_day_dim_for_col(col_ty);
+                let day_kind = crate::f2::agg::map_helpers::preagg_day_dim_for_col(col_ty);
                 if day_kind != 0 {
                     d = sift_agg_preagg_find_dim_kind(cd, phys, day_kind);
                 }
@@ -516,7 +505,7 @@ pub(crate) unsafe fn sift_agg_map_dim_bind_cube(
                 d = sift_agg_preagg_find_cal_dim(o, cd, raw, phys, SIFT_DATEBIN_MONTH, 0, true);
                 is_month = d >= 0
                     && raw >= 0
-                    && crate::f2e_f2agg_ffi::preagg_is_month_dim_for_col(
+                    && crate::f2::agg::map_helpers::preagg_is_month_dim_for_col(
                         (*cd).dim_kind[d as usize],
                         col_ty,
                     );
@@ -576,7 +565,7 @@ pub(crate) unsafe fn map_dim_gran_ok_rs(
                 }
                 let phys = mr.pb.db.req[i].phys_leaf;
                 if !*mr.pb.db.req_zones_done.add(i) {
-                    let zs = crate::f2e_f2agg_ffi::preagg_dist::sift_agg_preagg_read_zones(
+                    let zs = crate::f2::agg::preagg::dist::sift_agg_preagg_read_zones(
                         o,
                         (mr.bcx).cast(),
                         phys,
@@ -845,4 +834,4 @@ pub(crate) unsafe fn sift_agg_map_dim_ldim_next(m: *const CMapPreagg, dr: u32) -
     }
 }
 
-pub(crate) use crate::f2e_f2agg_ffi::leaf_f2e::sift_pg_map_list_nth;
+pub(crate) use crate::f2::agg::leaf::ops::sift_pg_map_list_nth;

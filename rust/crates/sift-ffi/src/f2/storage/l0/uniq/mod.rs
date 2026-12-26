@@ -29,29 +29,24 @@ pub(crate) use self::slab_io::{
     sift_r3_uniq_chain_stamp_try, sift_r3_uniq_read_href_page_try, sift_r3_uniq_refresh_batches_try,
 };
 
-#[allow(unused_imports)]
-pub use parts::*;
-#[allow(unused_imports)]
 pub use persist::*;
-#[allow(unused_imports)]
 pub use shm::*;
-#[allow(unused_imports)]
 pub use slab::*;
-#[allow(unused_imports)]
 pub use unique::*;
 
 use core::ffi::{c_char, c_int, c_void};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
-use crate::f2d_storage_ffi::abi::CPartDesc;
+use crate::f2::storage::abi::base::CPartDesc;
 
-pub use crate::f2::storage::abi::consts::SIFT_UNIQ_FILTER_MAGIC;
-pub use crate::f2::storage::abi::consts::SIFT_UNIQ_FILTER_VERSION;
+pub use crate::f2::storage::abi::consts::{SIFT_UNIQ_FILTER_MAGIC, SIFT_UNIQ_FILTER_VERSION};
 pub const SIFT_UNIQ_BLOOM_BLOCK_WORDS: usize = 8;
 pub use crate::f2::storage::abi::consts::SIFT_UNIQ_BLOOM_BLOCK_BITS;
-pub const SIFT_UNIQ_BLOOM_BLOCK_BYTES: usize = 64;
-pub const SIFT_UNIQ_BLOOM_PROBES: usize = 5;
+
+pub use crate::f2::consts::SIFT_UNIQ_BLOOM_BLOCK_BYTES;
+
+pub use crate::f2::consts::SIFT_UNIQ_BLOOM_PROBES;
 pub const SIFT_UNIQ_BLOOM_MAX_BYTES: usize = 1024 * 1024;
 
 pub const SIFT_UNIQ_SHM_STRIPES: usize = 256;
@@ -62,7 +57,7 @@ pub const SIFT_UNIQ_INLINE_MAX: usize = 16;
 pub const SIFT_UNIQ_LEN_EXTERNAL: u16 = 0xFFFF;
 pub const SIFT_UNIQ_HITS: c_int = 8;
 
-pub const SIFT_L0_SHARD_ABS_MAX: usize = 8;
+pub use crate::f2::consts::SIFT_L0_SHARD_ABS_MAX;
 pub const SIFT_L0_HEAPREF_CAP: usize = 676;
 pub const SIFT_UNIQUE_LOCK_BASE: u32 = 0xFFFF_8000;
 pub const SIFT_UNIQUE_LOCK_SLOTS: u32 = 16384;
@@ -99,7 +94,7 @@ pub fn uniq_bloom_nblocks(nkeys: u32, bpk: u32) -> u32 {
     }
     let bits = (nkeys as u64) * (bpk as u64);
     let mut nb = bits.div_ceil(SIFT_UNIQ_BLOOM_BLOCK_BITS).max(1);
-    let max_nb = (SIFT_UNIQ_BLOOM_MAX_BYTES / SIFT_UNIQ_BLOOM_BLOCK_BYTES) as u64;
+    let max_nb = (SIFT_UNIQ_BLOOM_MAX_BYTES / SIFT_UNIQ_BLOOM_BLOCK_BYTES as usize) as u64;
     if nb > max_nb {
         nb = max_nb;
     }
@@ -108,7 +103,7 @@ pub fn uniq_bloom_nblocks(nkeys: u32, bpk: u32) -> u32 {
 
 #[inline]
 pub fn uniq_bloom_bytes(nblocks: u32) -> usize {
-    (nblocks as usize) * SIFT_UNIQ_BLOOM_BLOCK_BYTES
+    (nblocks as usize) * SIFT_UNIQ_BLOOM_BLOCK_BYTES as usize
 }
 
 #[inline]
@@ -235,7 +230,6 @@ pub struct CL0HeapRef {
 }
 
 /// C-ABI mirror of `SiftChainStamp` (32 bytes).
-#[allow(unused_imports)]
 pub use crate::f2::storage::l0::delvec::CChainStamp;
 
 /// C-ABI mirror of `SiftL0ShardDirData` (152 bytes).
@@ -255,13 +249,11 @@ pub struct CL0ShardDirData {
 }
 
 /// C-ABI mirror of `SiftPlanPartList` (32 bytes).
-#[allow(unused_imports)]
 pub use crate::abi::sift_types::SiftPlanPartList as CPlanPartList;
 
 pub use crate::f2::storage::col_delta::CF2KeyRange;
 
 /// C-ABI mirror of `SiftF2KeySet` (1816 bytes).
-#[allow(unused_imports)]
 pub use crate::f2::storage::part::prune::CF2KeySet;
 
 /// C-ABI mirror of `Conflict` returned from C `find_staged`/`scan_published`.
@@ -392,7 +384,7 @@ pub(crate) fn tv_l0_head_mut(tv: *mut u8) -> *mut u32 {
 /// Safe in PostgreSQL backend context.
 #[inline]
 pub unsafe fn sift_r3_uniq_dsm_why() -> *const c_char {
-    crate::r3_csys_ffi::shm_dsmreg::sift_dsm_why()
+    crate::sys::csys::shm_dsmreg::sift_dsm_why()
 }
 
 /// Checks backend cache room via canonical `sift_cache_room`.
@@ -401,7 +393,7 @@ pub unsafe fn sift_r3_uniq_dsm_why() -> *const c_char {
 /// Safe in PostgreSQL backend context.
 #[inline]
 pub unsafe fn sift_r3_uniq_cache_room(bytes: usize) -> bool {
-    unsafe { crate::r3_f2_gp_ffi::gbuf_ffi::sift_cache_room(bytes) }
+    unsafe { crate::f2::storage::l0::gbuf::sift_cache_room(bytes) }
 }
 
 /// Commits backend cache accounting via canonical `sift_cache_commit`.
@@ -410,7 +402,7 @@ pub unsafe fn sift_r3_uniq_cache_room(bytes: usize) -> bool {
 /// Safe in PostgreSQL backend context.
 #[inline]
 pub unsafe fn sift_r3_uniq_cache_commit() -> bool {
-    unsafe { crate::r3_f2_gp_ffi::gbuf_ffi::sift_cache_commit() }
+    unsafe { crate::f2::storage::l0::gbuf::sift_cache_commit() }
 }
 
 /// Returns cache limit bytes directly from Rust.
@@ -419,7 +411,7 @@ pub unsafe fn sift_r3_uniq_cache_commit() -> bool {
 /// Safe in PostgreSQL backend context.
 #[inline]
 pub unsafe fn sift_r3_uniq_cache_limit_bytes() -> usize {
-    crate::r3_core_ffi::cachebudget_evict::sift_cache_limit_bytes()
+    crate::sys::crt::cachebudget_evict::sift_cache_limit_bytes()
 }
 
 /// Checks whether a cache tick was used in the current transaction directly in Rust.
@@ -428,7 +420,7 @@ pub unsafe fn sift_r3_uniq_cache_limit_bytes() -> usize {
 /// Safe in PostgreSQL backend context.
 #[inline]
 pub unsafe fn sift_r3_uniq_cache_used_in_xact(used: u64) -> bool {
-    crate::r3_core_ffi::cachebudget_evict::sift_cache_used_in_xact(used)
+    crate::sys::crt::cachebudget_evict::sift_cache_used_in_xact(used)
 }
 
 /// Creates a cache context (child of `parent`, or under cache root when null).
@@ -447,7 +439,7 @@ pub unsafe fn sift_r3_uniq_cache_create_cx_try(
             sift_r3_host_cache_create_child(parent, name, out, err)
         } else {
             let mut h = core::ptr::null_mut();
-            let st = crate::r3_core_ffi::cachebudget_ops::sift_rs_r3_cache_create_context(
+            let st = crate::sys::crt::cachebudget_ops::sift_rs_r3_cache_create_context(
                 name, &mut h, err,
             );
             *out = h.cast();
@@ -462,7 +454,7 @@ pub unsafe fn sift_r3_uniq_cache_create_cx_try(
 /// `cx` must be null or a valid PostgreSQL `MemoryContext`.
 #[inline]
 pub unsafe fn sift_r3_uniq_cache_delete_cx(cx: *mut c_void) {
-    unsafe { crate::r3_core_ffi::cachebudget_ops::sift_cache_delete_context(cx) };
+    unsafe { crate::sys::crt::cachebudget_ops::sift_cache_delete_context(cx) };
 }
 
 /// Inspects a PostgreSQL varlena datum for uncompressed inline storage directly in Rust.
@@ -503,7 +495,7 @@ pub unsafe fn sift_r3_uniq_varlena_inline(
 /// Safe in PostgreSQL backend context.
 #[inline]
 pub unsafe fn sift_r3_uniq_top_xact_cx() -> *mut c_void {
-    unsafe { crate::f2d_storage_ffi::abi::sift_f2d_top_xact_mcxt().cast() }
+    unsafe { crate::f2::storage::abi::base::sift_f2d_top_xact_mcxt().cast() }
 }
 
 /// Reads `rel->rd_locator` via canonical `sift_f2d_rel_locator`.
@@ -512,12 +504,12 @@ pub unsafe fn sift_r3_uniq_top_xact_cx() -> *mut c_void {
 /// `rel` must be a valid PG `Relation`.
 #[inline]
 pub unsafe fn sift_r3_uniq_rel_locator(rel: *mut c_void) -> CRelFileLocator {
-    let mut loc = crate::f2d_storage_ffi::abi::CRelFileLocator {
+    let mut loc = crate::f2::storage::abi::base::CRelFileLocator {
         spc_oid: 0,
         db_oid: 0,
         rel_number: 0,
     };
-    unsafe { crate::f2d_storage_ffi::abi::sift_f2d_rel_locator(rel, &mut loc) };
+    unsafe { crate::f2::storage::abi::base::sift_f2d_rel_locator(rel, &mut loc) };
     CRelFileLocator {
         spc_oid: loc.spc_oid,
         db_oid: loc.db_oid,
@@ -536,7 +528,7 @@ pub unsafe fn sift_r3_uniq_manifest_overlaps(
     qlo: *const u8,
     qhi: *const u8,
 ) -> bool {
-    unsafe { crate::f2_fsm_manifest_ffi::manifest_core::sift_manifest_overlaps(lo, hi, qlo, qhi) }
+    unsafe { crate::f2::manifest::core::sift_manifest_overlaps(lo, hi, qlo, qhi) }
 }
 
 /// Direct Rust call to `sift_f2_part_overlaps`.
@@ -545,7 +537,7 @@ pub unsafe fn sift_r3_uniq_manifest_overlaps(
 /// `d` and `keys` must be valid pointers.
 #[inline]
 pub unsafe fn sift_r3_uniq_part_overlaps(d: *const CPartDesc, keys: *const CF2KeySet) -> bool {
-    unsafe { crate::f2d_storage_ffi::prune_ffi::sift_f2_part_overlaps(d.cast(), keys.cast()) }
+    unsafe { crate::f2::storage::part::prune::sift_f2_part_overlaps(d.cast(), keys.cast()) }
 }
 
 /// Direct Rust call to `sift_r3_stage_flush`.
@@ -554,7 +546,7 @@ pub unsafe fn sift_r3_uniq_part_overlaps(d: *const CPartDesc, keys: *const CF2Ke
 /// `index` and `err` must be valid.
 #[inline]
 pub unsafe fn sift_r3_uniq_stage_flush_try(index: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
-    unsafe { crate::r3_f2_gp_ffi::l0_ffi::stage_exports::sift_r3_stage_flush(index, err) }
+    unsafe { crate::f2::storage::l0::ops::stage_exports::sift_r3_stage_flush(index, err) }
 }
 
 /// Direct Rust call to `sift_stage_has_pending`.
@@ -563,7 +555,7 @@ pub unsafe fn sift_r3_uniq_stage_flush_try(index: *mut c_void, err: *mut SiftErr
 /// `index` must be a valid PG `Relation`.
 #[inline]
 pub unsafe fn sift_r3_uniq_stage_has_pending(index: *mut c_void) -> bool {
-    unsafe { crate::r3_f2_gp_ffi::l0_ffi::stage_exports::sift_stage_has_pending(index) }
+    unsafe { crate::f2::storage::l0::ops::stage_exports::sift_stage_has_pending(index) }
 }
 
 #[inline]
@@ -581,8 +573,8 @@ pub unsafe fn sift_r3_uniq_last_overlapping(
 #[inline]
 pub unsafe fn sift_r3_uniq_walk_init(w: *mut c_void, rel: *mut c_void, label: *const c_char) {
     unsafe {
-        *w.cast::<crate::f2d_storage_ffi::f2_root_ffi::CWalk>() =
-            crate::f2d_storage_ffi::f2_root_ffi::CWalk {
+        *w.cast::<crate::f2::storage::root::entry::CWalk>() =
+            crate::f2::storage::root::entry::CWalk {
                 rel,
                 what: label,
                 steps: 0,
@@ -597,14 +589,14 @@ pub unsafe fn sift_r3_uniq_walk_on_try(
     out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let wr = unsafe { &mut *w.cast::<crate::f2d_storage_ffi::f2_root_ffi::CWalk>() };
+    let wr = unsafe { &mut *w.cast::<crate::f2::storage::root::entry::CWalk>() };
     if blk == INVALID_BLOCK_NUMBER {
         unsafe { *out = false };
         return SiftStatus::Ok;
     }
     wr.steps += 1;
     if wr.steps > wr.bound {
-        let st = unsafe { crate::f2d_storage_ffi::f2_root_ffi::sift_rs_walk_grow(wr, blk, err) };
+        let st = unsafe { crate::f2::storage::root::entry::sift_rs_walk_grow(wr, blk, err) };
         if st != SiftStatus::Ok {
             return st;
         }
@@ -675,16 +667,17 @@ pub unsafe fn sift_r3_uniq_parts_lru_forget(loc: *const CRelFileLocator) {
 #[inline]
 unsafe fn sift_f2_first_reaching(plan: *const c_void, lo: *const u8) -> c_int {
     // SAFETY: forwards to canonical `scan_ffi::sift_f2_first_reaching`.
-    unsafe { crate::r3_f2_gp_ffi::scan_ffi::sift_f2_first_reaching(plan.cast(), lo) }
+    unsafe { crate::f2::storage::build::scan::sift_f2_first_reaching(plan.cast(), lo) }
 }
 
 #[inline]
 unsafe fn sift_f2_last_overlapping(plan: *const c_void, first: c_int, hi: *const u8) -> c_int {
     // SAFETY: forwards to canonical `scan_ffi::sift_f2_last_overlapping`.
-    unsafe { crate::r3_f2_gp_ffi::scan_ffi::sift_f2_last_overlapping(plan.cast(), first, hi) }
+    unsafe { crate::f2::storage::build::scan::sift_f2_last_overlapping(plan.cast(), first, hi) }
 }
 
-pub use crate::f2d_storage_ffi::stor_pg::{
+use crate::f2::storage::l0::gbuf::sift_r3_host_cache_create_child;
+pub use crate::f2::storage::root::stor_pg::{
     sift_r3_uniq_completions, sift_r3_uniq_cur_subxid, sift_r3_uniq_cur_xid_try,
     sift_r3_uniq_dsm_try, sift_r3_uniq_gate_abort, sift_r3_uniq_key_exact,
     sift_r3_uniq_lock_page_try, sift_r3_uniq_lwlock_acq, sift_r3_uniq_lwlock_init,
@@ -692,12 +685,3 @@ pub use crate::f2d_storage_ffi::stor_pg::{
     sift_r3_uniq_test_dsm_fail_owned, sift_r3_uniq_tranche_new, sift_r3_uniq_tranche_reg,
     sift_r3_uniq_unlock_page, sift_r3_uniq_xid_is_current, sift_r3_uniq_xid_runs,
 };
-#[inline]
-unsafe fn sift_r3_host_cache_create_child(
-    parent: *mut c_void,
-    name: *const c_char,
-    out_cx: *mut *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { crate::pg::externs::sift_r3_host_cache_create_child(parent, name, out_cx, err) }
-}

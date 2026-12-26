@@ -6,20 +6,18 @@ use core::ffi::{c_char, c_int, c_void};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_wire::cost_est::NativeOrderCol;
 
-use crate::f2d_storage_ffi::abi::{CGranuleDesc, CVariantExcSummary};
-use crate::f2d_storage_ffi::abi_structs::{
+use crate::f2::storage::abi::base::{CGranuleDesc, CVariantExcSummary};
+use crate::f2::storage::abi::granule::CGranuleView;
+use crate::f2::storage::abi::structs::{
     CSiftF2PartPin, CSiftPart, CSiftPartDesc, CSiftPartitionEntry,
 };
-use crate::f2d_storage_ffi::f2_cache_ffi::CPlanPartStats;
-use crate::f2d_storage_ffi::f2_root_host::F2rCall;
-use crate::f2d_storage_ffi::f2_root_plan_ffi::cluster::CClusterZone;
-use crate::f2d_storage_ffi::f2_root_plan_ffi::cost::{CAmCostPgInput, CScatteredInArg};
-use crate::f2d_storage_ffi::f2_root_plan_ffi::cost_host::cost_gather_rust;
-use crate::f2d_storage_ffi::f2_root_plan_ffi::order::{
-    CAutoCandInfo, CSiftColSample, SampleVisitFn,
-};
-use crate::f2d_storage_ffi::granule_abi::CGranuleView;
-use crate::f2d_storage_ffi::hybrid_ops_ffi::CSiftZone;
+use crate::f2::storage::compact::hybrid_ops::CSiftZone;
+use crate::f2::storage::root::cache::CPlanPartStats;
+use crate::f2::storage::root::host::F2rCall;
+use crate::f2::storage::root::plan::cluster::CClusterZone;
+use crate::f2::storage::root::plan::cost::{CAmCostPgInput, CScatteredInArg};
+use crate::f2::storage::root::plan::cost_host::cost_gather_rust;
+use crate::f2::storage::root::plan::order::{CAutoCandInfo, CSiftColSample, SampleVisitFn};
 
 // ---- choices ops (60..64) ----
 
@@ -35,11 +33,11 @@ pub(super) unsafe fn sift_f2s3_choices_rel_info_try(
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {
-            let m = crate::f2d_storage_ffi::f2_root_rel_ffi::meta_ops::read_meta_inner(rel)?;
+            let m = crate::f2::storage::root::rel::meta_ops::read_meta_inner(rel)?;
             let mut refs = core::ptr::null_mut();
             let mut nt: c_int = 0;
             crate::guard::host_try(|eb| {
-                crate::f2_fsm_manifest_ffi::manifest_aux::sift_rs_tierdir_read(
+                crate::f2::manifest::aux::sift_rs_tierdir_read(
                     rel.cast(),
                     &m,
                     &mut refs,
@@ -76,8 +74,8 @@ pub(super) unsafe fn sift_f2s3_choices_l0_has_try(
     unsafe {
         crate::guard::run_ffi(err, || {
             let e = &*entry.cast::<sift_f2_manifest::wire::SiftPartitionEntry>();
-            let mut tv = crate::f2_fsm_manifest_ffi::CSiftPartTailView::none(false);
-            crate::f2_fsm_manifest_ffi::mf_rt_tail::part_tail_read_inner(rel, e, &mut tv)?;
+            let mut tv = crate::f2::manifest::common::CSiftPartTailView::none(false);
+            crate::f2::manifest::mf_rt_tail::part_tail_read_inner(rel, e, &mut tv)?;
             *has_out = tv.l0_head != sift_abi::pg::INVALID_BLOCK_NUMBER;
             Ok(())
         })
@@ -94,7 +92,7 @@ pub(super) unsafe fn sift_f2s3_choices_read_gran_try(
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {
-            crate::f2d_storage_ffi::f2_check_ffi::prims::read_open_granule_inner(
+            crate::f2::storage::root::check::prims::read_open_granule_inner(
                 rel,
                 part,
                 g,
@@ -158,7 +156,7 @@ pub(super) unsafe fn sift_f2s3_cluster_collect_try(
             c.b[0] = true;
             crate::guard::host_try(|eb| c.r(60, eb))?;
             *ncols_out = c.i[0] as c_int;
-            let _ = crate::f2_fsm_manifest_ffi::f2_rt_inspect::inspect_partitions_with(
+            let _ = crate::f2::manifest::rt_inspect::inspect_partitions_with(
                 index,
                 true,
                 |e, _tail, parts| {
@@ -205,20 +203,11 @@ pub(super) unsafe fn sift_f2s3_cluster_pin_zones_try(
             crate::guard::host_try(|eb| c.r(67, eb))?;
             let pin: *mut CSiftF2PartPin = c.p[2].cast();
             *pin_out = pin;
-            let mut zptr = core::ptr::null();
-            crate::guard::host_try(|eb| {
-                crate::f2d_storage_ffi::part_pin_scan_ffi::sift_rs_f2_pin_zones(
-                    index,
-                    pin.cast(),
-                    col,
-                    &mut zptr,
-                    eb,
-                )
-            })?;
+            let zptr = crate::f2::storage::part::pin_scan::pin_zones(index, pin.cast(), col)?;
             let mut exc = core::ptr::null();
             let mut nexc: c_int = 0;
             crate::guard::host_try(|eb| {
-                crate::f2d_storage_ffi::part_pin_scan_ffi::sift_rs_f2_pin_exc(
+                crate::f2::storage::part::pin_scan::sift_rs_f2_pin_exc(
                     index,
                     pin.cast(),
                     &mut nexc,
@@ -281,11 +270,12 @@ pub(super) unsafe fn sift_f2s3_connect_each_parent_try(
             let mut atts = [0i16; 32];
             let mut lc = F2rCall::new();
             lc.i[0] = 0;
-            lc.p[0] = heap;
-            lc.p[1] = index;
-            lc.p[2] = tbls.as_mut_ptr().cast();
-            lc.p[3] = idxs.as_mut_ptr().cast();
-            lc.p[4] = atts.as_mut_ptr().cast();
+            let out = [
+                tbls.as_mut_ptr().cast(),
+                idxs.as_mut_ptr().cast(),
+                atts.as_mut_ptr().cast(),
+            ];
+            lc.p[..5].copy_from_slice(&[heap, index, out[0], out[1], out[2]]);
             crate::guard::host_try(|eb| lc.r(70, eb))?;
             let n = lc.i[1].max(0) as usize;
             for i in 0..n {
@@ -300,7 +290,7 @@ pub(super) unsafe fn sift_f2s3_connect_each_parent_try(
                 let wanted_res = if pass_kind == 2 {
                     Ok(!track_on)
                 } else {
-                    crate::f2d_storage_ffi::f2_journal_ffi::ops::journal_ready_inner(parent, pindex)
+                    crate::f2::storage::root::journal::ops::journal_ready_inner(parent, pindex)
                         .map(|r| !r)
                 };
                 let wanted = match wanted_res {
@@ -317,14 +307,14 @@ pub(super) unsafe fn sift_f2s3_connect_each_parent_try(
                 };
                 if pass_kind == 1 && wanted {
                     let pname =
-                        crate::f2d_storage_ffi::f2_journal_ffi::prims::rel_or_att_name(pindex, 0)?;
+                        crate::f2::storage::root::journal::prims::rel_or_att_name(pindex, 0)?;
                     let mut cc = F2rCall::new();
                     cc.i[0] = 3;
                     cc.p[0] = parent;
                     cc.p[1] = pindex;
                     cc.b[0] = true;
                     cc.r_void(70);
-                    return Err(crate::f2d_storage_ffi::f2_root_host::pg_sqlstate_err(
+                    return Err(crate::f2::storage::root::host::pg_sqlstate_err(
                         *b"55000",
                         format!("parent index \"{pname}\" has no current key journal"),
                         "Repair the parent journal before reindexing the connected index concurrently.",
@@ -343,11 +333,10 @@ pub(super) unsafe fn sift_f2s3_connect_each_parent_try(
                         lk.b[0] = pass_kind == 3;
                         crate::guard::host_try(|eb| lk.r(70, eb))?;
                         if !lk.b[1] {
-                            let tname =
-                                crate::f2d_storage_ffi::f2_journal_ffi::prims::rel_or_att_name(
-                                    parent, 0,
-                                )?;
-                            return Err(crate::f2d_storage_ffi::f2_root_host::pg_sqlstate_err(
+                            let tname = crate::f2::storage::root::journal::prims::rel_or_att_name(
+                                parent, 0,
+                            )?;
+                            return Err(crate::f2::storage::root::host::pg_sqlstate_err(
                                 *b"55P03",
                                 format!(
                                     "could not lock table \"{tname}\" to make the key journal of its index"
@@ -368,11 +357,11 @@ pub(super) unsafe fn sift_f2s3_connect_each_parent_try(
                             let pi = ac.p[1];
                             let r = (|| {
                                 crate::guard::host_try(|eb| {
-                                    crate::f2d_storage_ffi::f2_root_dml_ffi::track_prims::sift_f2s3_trk_install_try(
+                                    crate::f2::storage::root::dml::track_prims::sift_f2s3_trk_install_try(
                                         parent, pi, false, eb,
                                     )
                                 })?;
-                                crate::f2d_storage_ffi::f2_journal_ffi::ops::journal_enable_inner(
+                                crate::f2::storage::root::journal::ops::journal_enable_inner(
                                     parent, pi, atts[i],
                                 )
                             })();
@@ -467,9 +456,9 @@ pub(super) unsafe fn sift_f2s3_connect_build_journal_try(
                     let st = ec.jt(65, err);
                     if st != SiftStatus::Ok {
                         if !edges.is_null() {
-                            crate::f2d_storage_ffi::abi::pg_free(edges);
+                            crate::f2::storage::abi::base::pg_free(edges);
                         }
-                        return Err(crate::f2d_storage_ffi::err_from_buf(st, &*err));
+                        return Err(crate::f2::storage::common::err_from_buf(st, &*err));
                     }
                     if ec.b[0] {
                         wanted = true;
@@ -477,7 +466,7 @@ pub(super) unsafe fn sift_f2s3_connect_build_journal_try(
                     }
                 }
                 if !edges.is_null() {
-                    crate::f2d_storage_ffi::abi::pg_free(edges);
+                    crate::f2::storage::abi::base::pg_free(edges);
                 }
                 if wanted {
                     break;
@@ -491,9 +480,8 @@ pub(super) unsafe fn sift_f2s3_connect_build_journal_try(
                     oc.u[0] = u64::from(origin);
                     crate::guard::host_try(|eb| oc.r(19, eb))?;
                     if !oc.p[0].is_null() {
-                        let r = crate::f2d_storage_ffi::f2_journal_ffi::identity::peek_bound_att(
-                            oc.p[0],
-                        );
+                        let r =
+                            crate::f2::storage::root::journal::identity::peek_bound_att(oc.p[0]);
                         let mut cc = F2rCall::new();
                         cc.i[0] = 3;
                         cc.p[0] = oc.p[0];
@@ -503,12 +491,12 @@ pub(super) unsafe fn sift_f2s3_connect_build_journal_try(
                 }
                 if bound == 0 {
                     crate::guard::host_try(|eb| {
-                        crate::f2d_storage_ffi::f2_journal_ffi::host_ops::sift_f2s3_jrnl_consumer_key_try(
+                        crate::f2::storage::root::journal::host_ops::sift_f2s3_jrnl_consumer_key_try(
                             origin, heap, &mut bound, eb,
                         )
                     })?;
                 }
-                let _ = crate::f2d_storage_ffi::f2_journal_ffi::ops::make_journal_impl(
+                let _ = crate::f2::storage::root::journal::ops::make_journal_impl(
                     heap, index, false, bound,
                 )?;
             }
@@ -531,7 +519,7 @@ pub(super) unsafe fn sift_f2s3_cost_gather_try(
 }
 
 pub(super) unsafe fn sift_f2s3_cost_finish_close(rel: *mut c_void) {
-    crate::f2d_storage_ffi::f2_meta_plan_ffi::sift_meta_plan_cache_end_glob(true);
+    crate::f2::storage::meta::plan::sift_meta_plan_cache_end_glob(true);
     if !rel.is_null() {
         let mut c = F2rCall::new();
         c.i[0] = 1;
@@ -547,18 +535,19 @@ pub(super) unsafe fn sift_f2s3_cost_count_parts_try(
     fallback_stats: *mut CPlanPartStats,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    use crate::f2_fsm_manifest_ffi::mf_io::free_opt;
-    use crate::f2_fsm_manifest_ffi::mf_rt_read::{
+    use crate::f2::manifest::mf_io::free_opt;
+    use crate::f2::manifest::mf_rt_read::{
         StructReadGuard, open_walk_from_read, walk_entries_inner,
     };
-    const SIFT_PARTENTRY_TAIL_BACKED: u32 = 1 << 8;
+
+    use crate::f2::consts::SIFT_PARTENTRY_TAIL_BACKED;
     const SIFT_PARTENTRY_L1_SUMMARY: u32 = 1 << 9;
     const SIFT_PARTENTRY_L1_HIGH_MASK: u32 = 0xffff_0000;
     unsafe {
         crate::guard::run_ffi(err, || {
             let mut ents = core::ptr::null_mut();
             let mut nents: c_int = 0;
-            let _ = crate::f2d_storage_ffi::f2_root_rel_ffi::meta_ops::read_meta_inline_inner(
+            let _ = crate::f2::storage::root::rel::meta_ops::read_meta_inline_inner(
                 rel, &mut ents, &mut nents,
             )?;
             if nents <= 0 || ents.is_null() {

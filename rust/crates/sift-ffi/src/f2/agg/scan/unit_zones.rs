@@ -1,14 +1,13 @@
 //! C-ABI FFI cutover for `src/col/f2/agg/unit_zones.c` (`col/f2/agg/scan_int.h`):
 //! - `sift_agg_scan_zones` (per-unit zone computation with col_delta patch widening)
 
-pub(crate) use crate::f2e_f2agg_ffi::leaf_f2e::sift_f2e_pg_unit_zones_run;
+pub(crate) use crate::f2::agg::leaf::ops::sift_f2e_pg_unit_zones_run;
 use core::ffi::c_void;
 
-use crate::f2_part_l0_ffi::zone_verdict::SiftZone;
+use crate::f2::storage::l0::zone_verdict::SiftZone;
 use sift_abi::format::{SIFT_ZONE_FLOAT, SIFT_ZONE_NONE};
 
 use crate::abi::SIFT_CDCOL_IS_NULL;
-#[allow(unused_imports)]
 use crate::f2::consts::SIFT_CDCOL_KEY_ABSENT;
 use sift_abi::SiftErrBuf;
 use sift_abi::agg::SIFT_CELL_INT;

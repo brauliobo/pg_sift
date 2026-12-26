@@ -2,39 +2,38 @@
 
 use core::ffi::{c_int, c_void};
 use core::mem::zeroed;
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 use std::sync::Mutex;
 
 use sift_abi::SiftErrBuf;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_host::SiftError;
 
-use crate::f2_fsm_manifest_ffi::fsm_repack_ffi::sift_rs_fsm_walk_list;
-use crate::f2d_storage_ffi::abi::{CExtent, pg_free};
-use crate::f2d_storage_ffi::abi_structs::{
+use crate::f2::manifest::fsm_repack::sift_rs_fsm_walk_list;
+use crate::f2::storage::abi::base::{CExtent, pg_free};
+use crate::f2::storage::abi::structs::{
     CSiftF2Rel, CSiftF2Store, CSiftPartDesc, CSiftPartSpec, CSiftPartitionEntry,
 };
-use crate::f2d_storage_ffi::build_tier_anchor_ffi::sift_rs_tier_release_extents;
-use crate::f2d_storage_ffi::test_sql::common::{
+use crate::f2::storage::l0::delvec::CChainStamp;
+use crate::f2::storage::l0::ops::hot::{
+    sift_l0_hot_test_holders, sift_r3_l0_dir_stamp, sift_r3_l0_hot_test_draining,
+    sift_r3_l0_hot_test_hold_fatal, sift_r3_l0_hot_test_promote, sift_r3_l0_slab_is_dir,
+};
+use crate::f2::storage::l0::ops::slab::sift_r3_l0_slab_stamp;
+use crate::f2::storage::l0::ops::stage_exports::{
+    sift_r3_stage_delete_spec_abort, sift_r3_stage_flush, sift_r3_stage_get,
+};
+use crate::f2::storage::l0::ops::{CStageDel, st_dels};
+use crate::f2::storage::test_sql::common::{
     encode_key, make_test_spec, make_tid, open_idx_share_nolock, part_l0_head_rs,
     part_tail_read_rs, partentry_is_tail_backed, read_all_partitions,
 };
-use crate::f2d_storage_ffi::test_sql::host::{
+use crate::f2::storage::test_sql::host::{
     F2T_FROZEN_XID, F2tCall, LOCK_ACCESS_EXCL, LOCK_ACCESS_SHARE, LOCK_NO, LOCK_ROW_EXCL, PgUsage,
     RelGuard, SqlRet, arg_bool, arg_i32, arg_i64, check_st, datum_record_i64s, err_msg, host_call,
     pg_usage,
 };
-use crate::r3_f2_gp_ffi::delvec_ffi::CChainStamp;
-use crate::r3_f2_gp_ffi::l0_ffi::hot::{
-    sift_l0_hot_test_holders, sift_r3_l0_dir_stamp, sift_r3_l0_hot_test_draining,
-    sift_r3_l0_hot_test_hold_fatal, sift_r3_l0_hot_test_promote, sift_r3_l0_slab_is_dir,
-};
-use crate::r3_f2_gp_ffi::l0_ffi::slab::sift_r3_l0_slab_stamp;
-use crate::r3_f2_gp_ffi::l0_ffi::stage_exports::{
-    sift_r3_stage_delete_spec_abort, sift_r3_stage_flush, sift_r3_stage_get,
-};
-use crate::r3_f2_gp_ffi::l0_ffi::{CStageDel, st_dels};
+use crate::f2::storage::tier::build_anchor::sift_rs_tier_release_extents;
 
 const F2T_FIRST_SLAB_BLKNO: u32 = 2;
 const F2T_OWNER_HEIGHT: i32 = 4;
@@ -61,7 +60,6 @@ struct COwnerStats {
     vals: [u64; 19],
 }
 
-#[allow(unused_imports)]
 use crate::f2::storage::test_sql::format_vis_zone::CF2tSourcePage;
 
 #[repr(C)]
@@ -73,7 +71,7 @@ struct CTxnStagePrefix {
 }
 
 #[repr(C)]
-struct CExtVec {
+struct CPackExtVec {
     v: *mut CExtent,
     n: usize,
     cap: usize,
@@ -556,17 +554,17 @@ pub fn sql_pack_pending(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
     let holdoff = sc.u[0];
     let qhead = sc.u[1] as u32;
 
-    let mut queue = CExtVec {
+    let mut queue = CPackExtVec {
         v: ptr::null_mut(),
         n: 0,
         cap: 0,
     };
-    let mut pages = CExtVec {
+    let mut pages = CPackExtVec {
         v: ptr::null_mut(),
         n: 0,
         cap: 0,
     };
-    let nblocks = crate::f2d_storage_ffi::test_sql::host::rel_info(rel.raw(), false)?.nblocks;
+    let nblocks = crate::f2::storage::test_sql::host::rel_info(rel.raw(), false)?.nblocks;
     let mut tail_blk = INVALID_BLOCK_NUMBER;
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: `sift_rs_fsm_walk_list` returns `SiftStatus`.

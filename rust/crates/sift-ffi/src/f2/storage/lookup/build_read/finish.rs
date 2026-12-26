@@ -6,12 +6,12 @@ use sift_f2_part::lookup_cache::assemble_derived_list_section;
 use sift_f2_part::lookup_dict::raw_cube_within_limit;
 
 use crate::c_host::sift_host_free;
-use crate::f2_store::common::host_alloc_bytes;
-use crate::f2c_preagg_derived_ffi::preagg_distinct::SiftDictEnc;
-use crate::f2c_preagg_derived_ffi::preagg_elem_map::sift_pag_plan_derived;
-use crate::f2c_preagg_derived_ffi::preagg_plan::{SiftColIn, SiftPreaggPlan, SiftRows};
+use crate::f2::preagg::distinct::SiftDictEnc;
+use crate::f2::preagg::elem_map::sift_pag_plan_derived;
+use crate::f2::preagg::plan::{SiftColIn, SiftPreaggPlan, SiftRows};
+use crate::f2::storage::common::host_alloc_bytes;
+use crate::f2::storage::granule::part::write_abi::CSecInput;
 use crate::guard::opt_slice;
-use crate::r3_f2_gp_ffi::granule_part_ffi::write_abi::CSecInput;
 
 use super::derive::{derive_granule, derive_granule_ok, refs_init};
 use super::{
@@ -23,18 +23,20 @@ use super::{
 };
 #[cfg(feature = "testing")]
 use super::{sift_test_lookup_reverse_cubes, sift_test_lookup_reverse_dims};
-use crate::f2_store::common::pg_rs_call;
-use crate::f2_store::lookup::codecs::{
+use crate::f2::storage::common::pg_rs_call;
+use crate::f2::storage::lookup::codecs::{
     finish_lookup_dicts, sift_lookup_raw_abort, sift_lookup_raw_add, sift_lookup_raw_finish,
     sift_lookup_raw_used,
 };
-use crate::f2_store::lookup::deps_writer::{
+use crate::f2::storage::lookup::deps_writer::{
     sift_deps_writer_close, sift_deps_writer_finish, sift_deps_writer_mark_candidate,
 };
-use crate::f2_store::preagg::v2_add::{
+use crate::f2::storage::preagg::v2_add::{
     sift_rs_preagg_v2_add_selected, sift_rs_preagg_v2_grow, sift_rs_preagg_v2_remap_images,
 };
-use crate::f2_store::preagg::v2_stage::{sift_preagg_v2_rank_leaves, sift_rs_preagg_v2_finish_ng};
+use crate::f2::storage::preagg::v2_stage::{
+    sift_preagg_v2_rank_leaves, sift_rs_preagg_v2_finish_ng,
+};
 
 /// Derives lookup outputs and folds one granule into `b` (`sift_derived_list_add`).
 ///

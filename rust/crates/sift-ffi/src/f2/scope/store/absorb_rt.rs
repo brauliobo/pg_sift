@@ -11,8 +11,7 @@ pub(crate) use super::pg_host::{
 };
 use core::ffi::c_void;
 use core::mem::size_of;
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_abi::format::{SIFT_GRANULE_ROWS, SIFT_PART_FLAG_DV_SETTLED};
 use sift_abi::{SiftErrBuf, SiftStatus};
@@ -26,8 +25,8 @@ use crate::f2::cube::absorbed::{
     sift_rs_f2a_scope_absorbed_keep, sift_rs_f2a_scope_absorbed_read, sift_scope_absorbed_add,
     sift_scope_absorbed_delta, sift_scope_absorbed_rows, sift_scope_absorbed_span_rows,
 };
-use crate::f2d_storage_ffi::abi_structs::CSiftPartDesc;
-use crate::r3_f2_pc_ffi::pg_rs_call;
+use crate::f2::storage::abi::structs::CSiftPartDesc;
+use crate::f2::storage::common::pg_rs_call;
 
 use super::INVALID_BLOCK_NUMBER;
 use super::absorb::{
@@ -43,10 +42,8 @@ use super::refresh_budget::{CSiftF2PartDiff, sift_rs_f2b_diff_parts_with_mode};
 use super::store_structs::sift_pg_scan_source;
 use super::structs::{CScopeDv, CScopeDvGran, CScopeParts, CScopeSlot};
 
-#[allow(unused_imports)]
 use crate::f2::consts::SIFT_SMETA_L2_ONLY;
-use crate::f2::scope::common::SIFT_F2S_VIEW_NEW;
-use crate::f2::scope::common::SIFT_F2S_VIEW_TAKEN;
+use crate::f2::scope::common::{SIFT_F2S_VIEW_NEW, SIFT_F2S_VIEW_TAKEN};
 
 #[repr(C)]
 struct ViewArgC {
@@ -67,14 +64,11 @@ struct GranSourceFnC {
     pad: u64,
 }
 
-#[inline]
-pub(crate) fn sift_pg_fxid_precedes(a: u64, b: u64) -> bool {
-    a < b
-}
+pub(crate) use crate::f2::storage::l0::delvec::fxid_precedes as sift_pg_fxid_precedes;
 
 #[inline]
 pub(crate) unsafe fn sift_pg_dv_granule(dv: *const CScopeDv, g: u32) -> *const CScopeDvGran {
-    unsafe { crate::r3_f2_gp_ffi::delvec_ffi::dv_exports::sift_dv_granule(dv.cast(), g).cast() }
+    unsafe { crate::f2::storage::l0::delvec::dv_exports::sift_dv_granule(dv.cast(), g).cast() }
 }
 
 /* ---- Direct C-ABI trampolines moved from f2_scope_pg_absorb.c ---- */

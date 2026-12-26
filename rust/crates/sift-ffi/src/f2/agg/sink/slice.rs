@@ -12,28 +12,25 @@ use sift_f2_agg::scan::{
 };
 use sift_vec::{VEC_PAD, VEC_WORDS};
 
-use crate::agg_core::exec::CSiftGranuleDict;
-use crate::agg_core::exec::f2_bridge_stream::sift_f2_pull_nan_reset;
-use crate::agg_core::exec::f2_bridge_stream::sift_f2_pull_put_nan;
+use crate::agg_core::exec::f2_bridge_stream::{sift_f2_pull_nan_reset, sift_f2_pull_put_nan};
 use crate::agg_core::exec::f2_proj::{CSiftCell, SIFT_CELL_F8, SIFT_CELL_INT};
 use crate::agg_core::exec::{
-    CSiftStrView, CSiftStrViewTail, CSiftVec, SVEC_BOOL, SVEC_F64, SVEC_I32, SVEC_I64, SVEC_NUM64,
-    SVEC_STRVIEW,
+    CSiftGranuleDict, CSiftStrView, CSiftStrViewTail, CSiftVec, SVEC_BOOL, SVEC_F64, SVEC_I32,
+    SVEC_I64, SVEC_NUM64, SVEC_STRVIEW,
 };
-use crate::f2_source::agg_small::{
-    CSiftF2ExtBatch, CSiftF2PullCol, CSiftF2PullMask, CSiftVexprMaskIn,
-};
-use crate::f2e_f2agg_ffi::host_alloc_in;
+use crate::f2::agg::common::host_alloc_in;
+use crate::f2::agg::source::small::{CSiftF2ExtBatch, CSiftF2PullCol, CSiftVexprMaskIn};
 
-#[allow(unused_imports)]
 pub use crate::f2::consts::SIFT_F2_PULL_MAX_CHILD;
 pub const SIFT_F2_PULL_SIZE: usize = 6048;
 pub const SIFT_GRAN_VEC_CURSOR_SIZE: usize = 272;
 pub(crate) use crate::abi::SIFT_CDCOL_IS_NULL;
+pub use crate::f2::agg::consts::SIFT_CDCOL_GROUP_REPLACE;
 pub use crate::f2::storage::abi::consts::SIFT_CDCOL_HAS_TAG;
-pub use crate::f2_source::consts::SIFT_CDCOL_GROUP_REPLACE;
-pub const SIFT_MASK_BITS: u32 = 2;
-pub const SIFT_MASK_ALL_ONE: u32 = 1;
+
+pub use crate::f2::consts::SIFT_MASK_BITS;
+
+pub use crate::f2::consts::SIFT_MASK_ALL_ONE;
 
 // Exact measured byte offsets in `struct SiftF2Pull` (`ext_int.h`, verified by StaticAssertDecl).
 pub const OFF_INDEX: usize = 0;
@@ -116,7 +113,7 @@ pub const STAT_DIRTY_ROWS: usize = 200;
 pub const STAT_AIO_BATCHES: usize = 208;
 pub const STAT_AIO_BLOCKS: usize = 216;
 
-use crate::f2_source::err_failed;
+use crate::f2::agg::common::err_failed;
 use sift_abi::SiftErrBuf;
 pub use sift_abi::ffi::CSiftArrayLayout;
 
@@ -148,32 +145,7 @@ pub struct CSiftF2PullGroup {
     pub child: [CSiftF2PullCol; SIFT_F2_PULL_MAX_CHILD],
 }
 
-/// C-ABI mirror of `SiftF2PullSpec` (`ext.h`, 168 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftF2PullSpec {
-    pub ncols: c_int,
-    pub col: *mut CSiftF2PullCol,
-    pub nmasks: c_int,
-    pub mask: *mut CSiftF2PullMask,
-    pub ngroups: c_int,
-    pub group: *mut CSiftF2PullGroup,
-    pub npred: c_int,
-    pub pred: *const c_void,
-    pub nzones: c_int,
-    pub zones: *const c_void,
-    pub nelem_pred: c_int,
-    pub elem_pred: *const c_void,
-    pub gran_sink: Option<unsafe extern "C" fn(*mut c_void, *const c_void) -> bool>,
-    pub gran_flush: Option<unsafe extern "C" fn(*mut c_void)>,
-    pub gran_arg: *mut c_void,
-    pub gran_bail: *const bool,
-    pub router: *const c_void,
-    pub skip_gens: *const u64,
-    pub nskip_gens: c_int,
-    pub plan: *const c_void,
-    pub skip_slabs: bool,
-}
+pub use crate::f2::storage::part::pull_prune::abi::CSiftF2PullSpec;
 
 /// C-ABI mirror of `SiftF2ElemStream` (`ext.h`, 520 bytes).
 #[repr(C)]
@@ -218,7 +190,6 @@ impl core::fmt::Debug for CDPatchVal {
     }
 }
 
-#[allow(unused_imports)]
 pub use crate::abi::sift_types::CSiftColDeltaPatch;
 
 const _: () = {
@@ -301,15 +272,15 @@ fn bool_text(b: i64) -> CSiftStrView {
     }
 }
 
-use crate::f2_source::pg_leaf::{
+use crate::f2::agg::leaf::pg_leaf::{
     sift_f2as_pg_gran_exc_payload, sift_f2as_pg_gran_read, sift_f2as_pg_vec_cursor_decode,
     sift_f2as_pg_vec_cursor_key_present, sift_f2as_pg_vec_cursor_open,
 };
-use crate::f2_source::sink_ext_core::pull_unholdable_impl;
-use crate::f2_source::sink_ext_patch::{
+use crate::f2::agg::sink::core::pull_unholdable_impl;
+use crate::f2::agg::sink::patch::{
     pull_patch_col, pull_patch_mask, rowbuf_key_present, rowbuf_payload,
 };
-use crate::f2d_storage_ffi::abi_structs::CSiftRowBuf;
+use crate::f2::storage::abi::structs::CSiftRowBuf;
 
 const OFF_CUR_DICT_GCX_GEN: usize = 160;
 
@@ -431,13 +402,13 @@ pub unsafe fn sift_f2_pull_fill_jtype(
     // and `v.data` covers `cnt` writable `CSiftStrView` entries.
     let (tags_sl, src_valid_sl, dst_sl) = unsafe {
         (
-            crate::f2e_f2agg_ffi::slice_from_raw_opt(tags, usize::from(off) + usize::from(cnt)),
+            crate::f2::agg::common::slice_from_raw_opt(tags, usize::from(off) + usize::from(cnt)),
             if v.all_valid {
                 &[][..]
             } else {
-                crate::f2e_f2agg_ffi::slice_from_raw_opt(v.valid.cast_const(), VEC_WORDS)
+                crate::f2::agg::common::slice_from_raw_opt(v.valid.cast_const(), VEC_WORDS)
             },
-            crate::f2e_f2agg_ffi::slice_from_raw_mut_opt(
+            crate::f2::agg::common::slice_from_raw_mut_opt(
                 v.data.cast::<CSiftStrView>(),
                 usize::from(cnt),
             ),

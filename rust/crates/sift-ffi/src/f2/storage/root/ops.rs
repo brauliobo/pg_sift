@@ -3,12 +3,12 @@
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 
-use crate::f2_fsm_manifest_ffi::core_walk_meta_ffi::sift_f2_ambuildphasename;
-use crate::r3_f2_gp_ffi::l0_ffi::stage_api::sift_stage_flush_all;
+use crate::f2::manifest::core_walk_meta::sift_f2_ambuildphasename;
+use crate::f2::storage::l0::ops::stage_api::sift_stage_flush_all;
 
-#[allow(unused_imports)]
 use crate::abi::consts::SIFT_FORMAT2_MAJOR;
-const SIFT_F2_PHASE_SAMPLE: i64 = 10;
+
+use crate::f2::consts::SIFT_F2_PHASE_SAMPLE;
 const SIFT_SQL_CHOICES: c_int = 16;
 
 /// C-ABI mirror of `SiftColFormatOps` (`src/col/am/format_ops.h`).
@@ -58,18 +58,16 @@ pub struct CSiftColFormatOps {
 // SAFETY: `sift_col_v2_ops` is an immutable static dispatch table of C function and data pointers.
 unsafe impl Sync for CSiftColFormatOps {}
 
-use crate::f2::storage::compat::f2d_storage_ffi::f2_journal_ffi::sift_f2_journal_flush;
-use crate::f2::storage::compat::f2d_storage_ffi::f2_root_dml_ffi::track::{
+use crate::f2::storage::root::dml::track::{
     sift_f2_deletes_heard, sift_f2_track_reconcile, sift_f2_track_trigger,
 };
-use crate::f2::storage::compat::f2d_storage_ffi::f2_root_dml_ffi::write::{
+use crate::f2::storage::root::dml::write::{
     sift_f2_ambulkdelete, sift_f2_aminsert, sift_f2_amvacuumcleanup,
 };
-use crate::f2::storage::compat::f2d_storage_ffi::f2_root_maint_ffi::maint::{
-    sift_col_v2_sql, sift_f2_check,
-};
-use crate::f2::storage::compat::f2d_storage_ffi::f2_root_plan_ffi::cost::sift_f2_amcostestimate;
-use crate::f2::storage::compat::f2d_storage_ffi::f2_root_rel_ffi::rel_ops::{
+use crate::f2::storage::root::journal::sift_f2_journal_flush;
+use crate::f2::storage::root::maint::maint::{sift_col_v2_sql, sift_f2_check};
+use crate::f2::storage::root::plan::cost::sift_f2_amcostestimate;
+use crate::f2::storage::root::rel::rel_ops::{
     sift_f2_alter_check, sift_f2_init_rel, sift_f2_max_leaves, sift_f2_rekey_layout,
     sift_f2_stored_layout, sift_f2_take_leaves,
 };
@@ -80,20 +78,20 @@ unsafe extern "C" fn sift_f2_ambuild(
     info: *mut c_void,
 ) -> *mut c_void {
     unsafe {
-        crate::r3_f2_gp_ffi::build_ffi::build::build_exports::sift_f2_ambuild(heap, index, info)
+        crate::f2::storage::build::core::build::build_exports::sift_f2_ambuild(heap, index, info)
             .cast()
     }
 }
 
 unsafe extern "C" fn sift_f2_ambuildempty(index: *mut c_void) {
-    unsafe { crate::r3_f2_gp_ffi::build_ffi::build::build_exports::sift_f2_ambuildempty(index) };
+    unsafe { crate::f2::storage::build::core::build::build_exports::sift_f2_ambuildempty(index) };
 }
 
-use crate::r3_f2as_ffi::migrated_ord_ops::sift_f2_amcanreturn;
-use crate::r3_f2as_ffi::trampolines::{
+use crate::f2::agg::leaf::trampolines::{
     sift_f2_ambeginscan, sift_f2_amendscan, sift_f2_amgetbitmap, sift_f2_amrescan,
     sift_f2_ord_gettuple, sift_f2_ord_markpos, sift_f2_ord_restrpos,
 };
+use crate::f2::agg::proj::ord_ops::sift_f2_amcanreturn;
 
 unsafe extern "C" {
     fn sift_f2_index_choices(fcinfo: *mut c_void) -> usize;
@@ -125,7 +123,7 @@ pub static sift_col_v2_ops: CSiftColFormatOps = CSiftColFormatOps {
     major: SIFT_FORMAT2_MAJOR,
     _pad0: [0; 6],
     name: c"f2".as_ptr(),
-    first_build_phase: SIFT_F2_PHASE_SAMPLE,
+    first_build_phase: SIFT_F2_PHASE_SAMPLE as i64,
     max_leaves: sift_f2_max_leaves,
     infer_paths: true,
     _pad1: [0; 7],

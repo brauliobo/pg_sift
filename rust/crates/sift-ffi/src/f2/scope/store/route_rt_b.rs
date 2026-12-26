@@ -1,97 +1,61 @@
 //! Pure-Rust scope granule router, member-mask router, and route meta pin cache
 //! (replaces 100% of `src/col/f2/scope/route.c`).
 
-#![allow(unused_imports)]
 #![allow(private_interfaces)]
 
 use super::super::pg_host::{
-    sift_pg_w4_table_close_nolock, sift_pg_w4_table_open_fact, sift_pg_w5b_colz_zstd_decomp,
-    sift_pg_w5b_f2_rel_time_info, sift_pg_w5b_plan_get, sift_pg_w5b_scope_ops_readable,
-    sift_pg_w5b_xs_mask,
+    sift_pg_w4_table_close_nolock, sift_pg_w5b_f2_rel_time_info, sift_pg_w5b_scope_ops_readable,
 };
-use core::cell::RefCell;
 use core::ffi::c_void;
-use core::mem::{offset_of, size_of};
+use core::mem::size_of;
 use core::ptr;
 
 use sift_abi::col::SIFT_COLS_INT;
-use sift_abi::ffi::CRelFileLocator;
-use sift_abi::format::SIFT_ZONE_NONE;
 use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_f2_wire::page::crc32c;
 
-use crate::c_host::{sift_host_alloc, sift_host_free};
+use crate::c_host::sift_host_free;
 use crate::f2::cube::abi::{
-    SiftScopeMetaC, SiftScopeOwnersC, SiftScopePairMapC, SiftScopePartMapEntryC,
-    SiftScopeReadMaskC, SiftScopeSectionC,
+    SiftScopeMetaC, SiftScopeOwnersC, SiftScopePairMapC, SiftScopePartMapEntryC, SiftScopeReadMaskC,
 };
 use crate::f2::cube::mask::sift_rmask_want_span;
 use crate::f2::cube::pairmap::{
     sift_rs_f2a_spm_free, sift_rs_f2a_spm_next, sift_rs_f2a_spm_owners,
 };
-use crate::f2::cube::route_api::object::{sift_scope_meta_close, sift_scope_meta_open_range};
-use crate::flip7_core_root::cache_slot::{
-    SiftCachePin, SiftCacheSlot, SiftPinCache, sift_pin_cache_bytes, sift_pin_cache_claim,
-    sift_pin_cache_drop, sift_pin_cache_drop_all, sift_pin_cache_drop_if, sift_pin_cache_fill,
-    sift_pin_cache_pin, sift_pin_cache_unpin, sift_pin_cache_victim,
-};
-use crate::r3_f2_pc_ffi::pg_rs_call;
+use crate::f2::storage::common::pg_rs_call;
 
+use super::super::INVALID_BLOCK_NUMBER;
 use super::super::absorb_rt::sift_pg_f2_store_open;
-use super::super::caches::{CSiftScopeSpan, sift_cache_cx_bytes};
+use super::super::caches::CSiftScopeSpan;
 use super::super::cfg_api::sift_f2s_cfg;
 use super::super::cfg_maps::{sift_f2s_nscopes, sift_f2s_supported};
-use super::super::cfg_structs::{CF2Store, CScopeCfgFull, sift_pg_store_is_table};
-use super::super::cow_api::sift_f2_scope_open_part;
+use super::super::cfg_structs::{CF2Store, CScopeCfgFull};
 use super::super::cur_rt::{
-    sift_f2s_cfg_deltas_clear, sift_f2s_deltas_clear, sift_f2s_pair_edits, sift_f2s_readiness,
-    sift_f2s_route_deltas_clear, sift_f2s_schema_matches,
-};
-use super::super::delta_rt::{sift_pg_cache_create_cx, sift_pg_cache_room};
-use super::super::ent_rt::sift_f2s_parts_new;
-use super::super::hot_cache::{
-    register_pin_cache_kind, sift_cache_adopt, sift_cache_commit, sift_cache_delete_context,
+    sift_f2s_cfg_deltas_clear, sift_f2s_deltas_clear, sift_f2s_pair_edits,
+    sift_f2s_route_deltas_clear,
 };
 use super::super::io_api::{
     sift_scope_member_mask_multi, sift_scope_pck2_cursor_lookup, sift_scope_pck2_cursor_open,
     sift_scope_route_members_keys,
 };
 use super::super::mem_replace::sift_f2s_mem_leaf;
-use super::super::named_parts::sift_f2s_named_parts;
 use super::super::over_rowset::{
     sift_rs_f2b_route_collect_members, sift_rs_f2b_route_probe_members,
 };
-use super::super::pack_open::CSiftManifestScopeRef;
-use super::super::pg_leaf::{
-    sift_host_current_mcxt, sift_host_pg_mcxt_delete, sift_pg_mcxt_create, sift_pg_mcxt_switch,
-    sift_pg_part_read_sec_bytes,
-};
+use super::super::pg_leaf::{sift_host_current_mcxt, sift_pg_mcxt_switch};
 use super::super::route_members::{CSiftScopePck2Cursor, sift_scope_pck2_cursor_close};
 use super::super::route_reader::{
     CSiftScopeRoutePart, sift_rs_f2b_i64_in_sorted, sift_rs_f2b_route_mask_worth,
-    sift_rs_f2b_route_reader_bind, sift_rs_f2b_route_reader_free, sift_rs_f2b_route_reader_open,
-    sift_rs_f2b_route_reader_read, sift_rs_f2b_route_sort_parts, sift_rs_f2b_route_time_safe,
+    sift_rs_f2b_route_sort_parts, sift_rs_f2b_route_time_safe,
 };
 use super::super::scan_storage::CSiftScopeStorage;
 use super::super::scope_open_rt::sift_f2s_storage_cfg;
-use super::super::slot_meta_rt::sift_f2s_slot_zone;
-use super::super::slot_rt::sift_f2s_slot_of;
-use super::super::storage_api::sift_scope_storage_ref;
-use super::super::store_structs::sift_pg_rel_locator_copy;
-use super::super::structs::CScopeParts;
 use super::super::twohop_rt::sift_f2s_probe_edited;
-use super::super::w5a_structs::{
-    CPlanSnapshot, CScopeGranHead, CScopeGranSourceFull, CScopeZone, scale_time_i64,
-    sift_pg_w5a_corrupt, sift_pg_w5a_f2_rel_hash, sift_pg_w5a_part_section,
-};
+use super::super::w5a_structs::{CPlanSnapshot, CScopeGranSourceFull};
 use super::super::w6_externs::scope_part_at as sift_scope_part_at;
-use super::super::{INVALID_BLOCK_NUMBER, SEC_SCOPE_HDR};
 
-use super::super::caches::sift_cache_limit_bytes;
-use crate::f2_derived_compact_ffi::scope::sift_scope_router_wants_part;
+use crate::f2::storage::cube::scope::sift_scope_router_wants_part;
 use sift_abi::col::SIFT_COLOP_IN;
 
-#[allow(unused_imports)]
 use super::*;
 
 pub(super) unsafe fn router_of(
@@ -607,7 +571,7 @@ pub unsafe extern "C" fn sift_f2_scope_member_router(
             }
             let nv = pred.nvals.max(0) as usize;
             let vals: Vec<i64> = (0..nv)
-                .map(|v| unsafe { (*pred.vals.add(v).cast::<CColVal>()).v_i })
+                .map(|v| unsafe { (*pred.vals.add(v).cast::<CColVal>()).v as i64 })
                 .collect();
             let nulls: Vec<bool> = (0..nv)
                 .map(|v| unsafe { (*pred.vals.add(v).cast::<CColVal>()).isnull })

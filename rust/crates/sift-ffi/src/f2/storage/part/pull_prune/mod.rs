@@ -1,51 +1,47 @@
 //! Live C-ABI cutover for `src/col/f2/pull_prune.c`.
 
 use core::ffi::{c_int, c_void};
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 use sift_abi::col::{SIFT_COLOP_IN, SIFT_COLOP_KEY_EXISTS};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_f2_wire::tags::SiftSectionTag;
 
-use crate::f2d_storage_ffi::abi::{
+use crate::f2::storage::abi::base::{
     CPartDesc, CVariantExcSummary, pg_alloc, pg_free, sift_f2d_part_section,
 };
-use crate::f2d_storage_ffi::abi_structs::{
+use crate::f2::storage::abi::granule::{CChunkRef, CGranuleView, CZone};
+use crate::f2::storage::abi::structs::{
     CSiftColSchema, CSiftF2PartPin, CSiftF2Rel, CSiftPartTailView, CSiftPartitionEntry,
 };
-use crate::f2d_storage_ffi::f2_root_ffi::sift_f2_spec_key_sig;
-use crate::f2d_storage_ffi::granule_abi::{CChunkRef, CGranuleView, CZone};
-use crate::f2d_storage_ffi::prune_ffi::{
+use crate::f2::storage::common::{err_from_buf, oom_err};
+use crate::f2::storage::part::prune::{
     CF2TimeWin, sift_f2_entry_meets_time, sift_f2_entry_overlaps, sift_f2_l0_bounds_wanted,
     sift_f2_part_meets_time, sift_f2_part_overlaps, sift_f2_time_window, sift_f2_time_window_leaf,
     sift_rs_f2_granule_spans, sift_rs_f2_key_set,
 };
-use crate::f2d_storage_ffi::{err_from_buf, oom_err};
+use crate::f2::storage::root::entry::sift_f2_spec_key_sig;
 use crate::ffi_guard;
 
 pub mod abi;
 use abi::*;
 
-use crate::f2::storage::abi::consts::SIFT_CDLA_DIRTY_TIME0;
-use crate::f2::storage::abi::consts::SIFT_CDLA_DIRTY_TIME1;
-use crate::f2::storage::abi::consts::SIFT_CFILT_ALL_FALSE;
-use crate::f2::storage::abi::consts::SIFT_CFILT_BITS;
-use crate::f2::storage::abi::consts::SIFT_CFILT_WORDS;
-use crate::f2::storage::abi::consts::SIFT_PARTENTRY_HAS_COL_DELTA;
+use crate::f2::storage::abi::consts::{
+    SIFT_CDLA_DIRTY_TIME0, SIFT_CDLA_DIRTY_TIME1, SIFT_CFILT_ALL_FALSE, SIFT_CFILT_BITS,
+    SIFT_CFILT_WORDS, SIFT_PARTENTRY_HAS_COL_DELTA,
+};
 const Z_NONE: c_int = 1;
 const Z_ALL: c_int = 2;
 use crate::f2::storage::abi::consts::SIFT_SKIP_PRUNE;
-const SIFT_F2_ELEMS_MAYBE: c_int = 0;
+
+use crate::f2::consts::SIFT_F2_ELEMS_MAYBE;
 const SIFT_F2_ELEMS_NONE_ZONE: c_int = 1;
-const SIFT_F2_ELEMS_NONE_DICT: c_int = 2;
-use crate::f2::storage::abi::consts::SIFT_CHUNK_HAS_OVERFLOW;
-use crate::f2::storage::abi::consts::SIFT_ENC_PART_DICT;
+
+use crate::f2::consts::SIFT_F2_ELEMS_NONE_DICT;
+use crate::f2::storage::abi::consts::{SIFT_CHUNK_HAS_OVERFLOW, SIFT_ENC_PART_DICT};
 const SIFT_PRED_SET_SIZE: usize = 88;
-#[allow(unused_imports)]
 use crate::f2::consts::SEC_ZONES;
 
-use crate::r3_f2_gp_ffi::f2d_rust_hooks_b::{
+use crate::f2::storage::build::hooks_b::{
     sift_f2d_daymask_overlaps, sift_f2d_key_plan_try, sift_f2d_lazy_granule_load_try,
     sift_f2d_part_tail_read_try, sift_f2d_pin_daymask_try, sift_f2d_pin_exc_try,
     sift_f2d_pin_zones_try, sift_f2d_pred_sets_new, sift_f2d_prune_leaves,
@@ -54,12 +50,12 @@ use crate::r3_f2_gp_ffi::f2d_rust_hooks_b::{
     sift_f2d_skip_query_try,
 };
 
-use crate::r3_f2_gp_ffi::f2d_rust_hooks_c::{
+use crate::f2::storage::build::hooks_c::{
     sift_f2d_cdi_exceptions_try, sift_f2d_cfilt_compile, sift_f2d_elem_dict_none_try,
     sift_f2d_granule_filter_live_try, sift_f2d_skip_kind_is_bloom, sift_f2d_zone_verdict_try,
 };
 
-use crate::f2d_storage_ffi::stor_pg::{
+use crate::f2::storage::root::stor_pg::{
     sift_f2d_col_rel_schema, sift_f2d_f2_rel, sift_f2d_mask_and_gran,
     sift_f2d_mf_read_col_delta_flags_try, sift_f2d_part_cfilt_try, sift_f2d_prune_exclude_part_try,
 };
@@ -80,22 +76,6 @@ fn pr_has_exc(pr: &CSiftF2PullPrune, g: u32, leaf: c_int, is_key_exists: bool) -
     } else {
         exc_names(pr.exc, pr.nexc, g, leaf)
     }
-}
-
-/// # Safety
-/// Called via `SIFT_RS_CALL` trampoline for `sift_f2_pull_prune_begin`.
-/// # Safety
-/// Caller upholds C-ABI invariants for `sift_f2_pull_prune_begin`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2_pull_prune_begin(
-    p_0: *mut c_void,
-    p_1: *mut c_void,
-    p_2: *const c_void,
-) {
-    // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
-    unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call(p_1, |eb| sift_rs_f2_pull_prune_begin(p_0, p_1, p_2, eb))
-    };
 }
 
 pub unsafe extern "C" fn sift_rs_f2_pull_prune_begin(
@@ -196,7 +176,6 @@ pub unsafe extern "C" fn sift_rs_f2_pull_prune_begin(
 
 /// # Safety
 /// `w` is readable.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_time_window_clean_flags(
     anchor_flags: u16,
     w: *const CF2TimeWin,
@@ -206,21 +185,6 @@ pub unsafe extern "C" fn sift_f2_time_window_clean_flags(
     clean.ruse[0] &= (anchor_flags & SIFT_CDLA_DIRTY_TIME0) == 0;
     clean.ruse[1] &= (anchor_flags & SIFT_CDLA_DIRTY_TIME1) == 0;
     clean
-}
-
-/// # Safety
-/// Direct C-ABI entrypoint for `sift_f2_time_window_clean`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2_time_window_clean(
-    index: *mut c_void,
-    e: *const c_void,
-    w: *const CF2TimeWin,
-) -> CF2TimeWin {
-    unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call_out(index, CF2TimeWin::default(), |out, eb| {
-            sift_rs_f2_time_window_clean(index, e, w, out, eb)
-        })
-    }
 }
 
 pub unsafe extern "C" fn sift_rs_f2_time_window_clean(
@@ -244,18 +208,6 @@ pub unsafe extern "C" fn sift_rs_f2_time_window_clean(
         unsafe { *out = sift_f2_time_window_clean_flags(dirty, w) };
         Ok(())
     })
-}
-
-/// # Safety
-/// Direct C-ABI entrypoint for `sift_f2_pull_prune_entry`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2_pull_prune_entry(pr: *const c_void, e: *const c_void) -> bool {
-    let idx = unsafe { (*pr.cast::<CSiftF2PullPrune>()).index };
-    unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call_out(idx, false, |b, eb| {
-            sift_rs_f2_pull_prune_entry(pr, e, b, eb)
-        })
-    }
 }
 
 pub unsafe extern "C" fn sift_rs_f2_pull_prune_entry(
@@ -289,8 +241,7 @@ pub unsafe extern "C" fn sift_rs_f2_pull_prune_entry(
             }
         })?;
         let cd_flags = if tv.has_col_delta {
-            // `SiftColDeltaAnchor.flags` is u16 at offset 12 (word 1, bits 32..48).
-            ((tv.col_delta[1] >> 32) & 0xFFFF) as u16
+            tv.col_delta.flags
         } else {
             0
         };
@@ -310,23 +261,6 @@ pub unsafe extern "C" fn sift_rs_f2_pull_prune_entry(
         unsafe { *prune_out = prune };
         Ok(())
     })
-}
-
-/// # Safety
-/// Direct C-ABI entrypoint for `sift_f2_pull_prune_part`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2_pull_prune_part(
-    pr: *const c_void,
-    e: *const c_void,
-    d: *const c_void,
-    st_ptr: *mut c_void,
-) -> bool {
-    let idx = unsafe { (*pr.cast::<CSiftF2PullPrune>()).index };
-    unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call_out(idx, false, |b, eb| {
-            sift_rs_f2_pull_prune_part(pr, e, d, st_ptr, b, eb)
-        })
-    }
 }
 
 pub unsafe extern "C" fn sift_rs_f2_pull_prune_part(

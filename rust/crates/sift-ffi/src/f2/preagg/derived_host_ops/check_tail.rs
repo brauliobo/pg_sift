@@ -34,7 +34,7 @@ pub(crate) unsafe fn sift_host_derived_part_tail_info(
     // SAFETY: reads `CPart` fields.
     unsafe {
         let p = &*part.cast::<CPart>();
-        let tail = CTailPart {
+        let tail = CDerivedTailPart {
             stream: p.extents.cast(),
             nstream: p.hdr.total_extents,
             _pad: [0; 4],

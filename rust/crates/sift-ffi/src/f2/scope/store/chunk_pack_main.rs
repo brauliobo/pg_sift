@@ -3,8 +3,7 @@
 
 use core::ffi::c_void;
 use core::mem::size_of;
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_scope_store::chunk_wire::{
@@ -41,31 +40,14 @@ use super::{
     SIFT_PAGE_PAYLOAD, SIFT_SCOPE_SECTIONS_CAP,
 };
 use crate::c_host::{sift_host_colz_available, sift_host_colz_bound};
+use crate::col::compress::sift_colz_compress;
 use crate::ffi_guard;
-use crate::r3_col_ffi::compress::sift_colz_compress;
 
-#[allow(unused_imports)]
-use crate::f2::consts::SEC_SCOPE_DICT;
-#[allow(unused_imports)]
-use crate::f2::consts::SEC_SCOPE_DSET_STREAMS;
-#[allow(unused_imports)]
-use crate::f2::consts::SEC_SCOPE_ENTITY_MONTH;
-#[allow(unused_imports)]
-use crate::f2::consts::SEC_SCOPE_KEY_PART_ROUTE;
-#[allow(unused_imports)]
-use crate::f2::consts::SEC_SCOPE_KEYDIR;
-#[allow(unused_imports)]
-use crate::f2::consts::SEC_SCOPE_LAZY_GROUPS;
-#[allow(unused_imports)]
-use crate::f2::consts::SEC_SCOPE_MEMBER_POSTINGS;
-#[allow(unused_imports)]
-use crate::f2::consts::SEC_SCOPE_OPT_DIR;
-#[allow(unused_imports)]
-use crate::f2::consts::SEC_SCOPE_PAIR_CKPT_V2;
-#[allow(unused_imports)]
-use crate::f2::consts::SEC_SCOPE_PART_CONTRIB;
-#[allow(unused_imports)]
-use crate::f2::consts::SEC_SCOPE_PART_CUBES;
+use crate::f2::consts::{
+    SEC_SCOPE_DICT, SEC_SCOPE_DSET_STREAMS, SEC_SCOPE_ENTITY_MONTH, SEC_SCOPE_KEY_PART_ROUTE,
+    SEC_SCOPE_KEYDIR, SEC_SCOPE_LAZY_GROUPS, SEC_SCOPE_MEMBER_POSTINGS, SEC_SCOPE_OPT_DIR,
+    SEC_SCOPE_PAIR_CKPT_V2, SEC_SCOPE_PART_CONTRIB, SEC_SCOPE_PART_CUBES,
+};
 use crate::f2::scope::common::SIFT_SCOPE_COW_TARGET_PACKED;
 const SIFT_SCOPE_COW_SAMPLE_MIN: u64 = 16 * SIFT_SCOPE_COW_TARGET_PACKED;
 use sift_abi::format::SIFT_CC_ALG_LZ4;

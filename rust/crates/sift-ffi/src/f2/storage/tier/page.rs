@@ -2,8 +2,7 @@
 //! (`src/core/f2/tier.c`), backed by `sift_f2_wire`.
 
 use core::ffi::c_int;
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 // "TRDR"
 // SizeOfPageHeaderData

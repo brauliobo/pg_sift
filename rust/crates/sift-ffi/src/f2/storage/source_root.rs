@@ -14,10 +14,7 @@ use sift_f2_agg::f2_root::order_choices::{
     AutoCandSummary, ends_in_id, pick_auto_order_summary, sample_range_blocks, tier_of_level,
     top_k_encodings,
 };
-use sift_f2_agg::f2_root::pack_plan::{
-    PackSlotGroup, PackSwapMatch, SIFT_PACKED_MAX_SLOTS, filter_pack_candidates, group_pack_slots,
-    match_swap_candidates, plan_next_pack_batch, summarize_pack_bins,
-};
+use sift_f2_agg::f2_root::pack_plan::SIFT_PACKED_MAX_SLOTS;
 use sift_f2_agg::f2_root::par_pin_state::{
     PinWinZoneState, par_part_flags, pin_win_next_slab_cap, plan_window_bytes,
 };
@@ -39,7 +36,6 @@ thread_local! {
     static PLAN_SNAP_MEMO: RefCell<PlanCycleMemo<usize>> = RefCell::new(PlanCycleMemo::new());
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_f2rs_plan_snap_memo_get(
     epoch: u64,
     spc_oid: u32,
@@ -60,7 +56,6 @@ pub extern "C" fn sift_f2rs_plan_snap_memo_get(
     out
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_f2rs_plan_snap_memo_put(
     epoch: u64,
     spc_oid: u32,
@@ -199,7 +194,6 @@ impl From<&F2RsAutoCandSummaryC> for AutoCandSummary {
 
 // ---- cache.c / cache_views.c ----
 
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_f2rs_part_id_table_len(n: i32) -> u32 {
     let mut out = 32u32;
     let _ = crate::ffi_guard!(ptr::null_mut(), {
@@ -211,7 +205,6 @@ pub extern "C" fn sift_f2rs_part_id_table_len(n: i32) -> u32 {
 
 /// # Safety
 /// `part_ids` must cover `n` entries and `ht` must cover `ht_len` writable entries.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2rs_build_part_id_table(
     part_ids: *const u64,
     n: i32,
@@ -234,7 +227,6 @@ pub unsafe extern "C" fn sift_f2rs_build_part_id_table(
 /// # Safety
 /// All non-null pointers must satisfy their respective element counts.
 #[allow(clippy::too_many_arguments)]
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2rs_match_reused_partlists(
     src_pids: *const u64,
     src_gens: *const u64,
@@ -276,7 +268,6 @@ pub unsafe extern "C" fn sift_f2rs_match_reused_partlists(
 /// # Safety
 /// All non-null pointers must satisfy their respective element counts.
 #[allow(clippy::too_many_arguments)]
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2rs_should_keep_card_view(
     meta: *const F2RsCardKeepMetaC,
     reused: *const bool,
@@ -335,7 +326,6 @@ pub unsafe extern "C" fn sift_f2rs_should_keep_card_view(
 /// # Safety
 /// All non-null pointers must satisfy their respective element counts.
 #[allow(clippy::too_many_arguments)]
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2rs_match_next_scope_maps(
     old_loaded: *const bool,
     old_ords: *const u16,
@@ -367,7 +357,6 @@ pub unsafe extern "C" fn sift_f2rs_match_next_scope_maps(
 /// # Safety
 /// All non-null pointers must satisfy their respective element counts.
 #[allow(clippy::too_many_arguments)]
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2rs_fingerprint_plan_parts(
     part_ids: *const u64,
     nparts_per: *const u32,
@@ -410,7 +399,6 @@ pub unsafe extern "C" fn sift_f2rs_fingerprint_plan_parts(
 /// # Safety
 /// `nparts_per` must cover `npartitions` entries when non-null.
 #[allow(clippy::too_many_arguments)]
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2rs_admit_directory_bytes(
     npartitions: i32,
     nscopes: i32,
@@ -443,7 +431,6 @@ pub unsafe extern "C" fn sift_f2rs_admit_directory_bytes(
 
 /// # Safety
 /// `scopes` must cover `nscopes` entries ascending by `scope_ord`; `steps_out` may be null.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2rs_scope_ord_position(
     scopes: *const SiftManifestScopeRef,
     nscopes: i32,
@@ -467,7 +454,6 @@ pub unsafe extern "C" fn sift_f2rs_scope_ord_position(
 
 /// # Safety
 /// `entries` must cover `n` elements and `out` must be writable when non-null.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2rs_aggregate_plan_part_stats(
     entries: *const F2RsPlanPartStatInC,
     n: i32,
@@ -502,177 +488,10 @@ pub unsafe extern "C" fn sift_f2rs_aggregate_plan_part_stats(
 
 // ---- pack.c ----
 
-/// # Safety
-/// `from_blks`, `lens`, and `keep_out` must cover `n` entries.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2rs_filter_pack_cands(
-    from_blks: *const u32,
-    lens: *const u16,
-    n: i32,
-    page_payload: u32,
-    keep_out: *mut i32,
-) -> i32 {
-    guarded_i32(|| {
-        let nu = n.max(0) as usize;
-        // SAFETY: caller guarantees buffers cover `nu` entries.
-        unsafe {
-            filter_pack_candidates(
-                opt_slice(from_blks, nu),
-                opt_slice(lens, nu),
-                page_payload,
-                opt_slice_mut(keep_out, nu),
-            ) as i32
-        }
-    })
-}
-
-/// # Safety
-/// `part_ids` must cover `n` entries and `groups_out` must cover `SIFT_PACKED_MAX_SLOTS` entries.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2rs_group_pack_slots(
-    part_ids: *const u64,
-    n: i32,
-    groups_out: *mut F2RsPackGroupC,
-) -> i32 {
-    let mut ng = 0i32;
-    let _ = crate::ffi_guard!(ptr::null_mut(), {
-        let nu = (n.max(0) as usize).min(SIFT_PACKED_MAX_SLOTS);
-        // SAFETY: caller guarantees valid slices.
-        let (pids, gout) = unsafe {
-            (
-                opt_slice(part_ids, nu),
-                opt_slice_mut(groups_out, SIFT_PACKED_MAX_SLOTS),
-            )
-        };
-        let mut tmp = [PackSlotGroup::default(); SIFT_PACKED_MAX_SLOTS];
-        let count = group_pack_slots(pids, &mut tmp);
-        for i in 0..count.min(gout.len()) {
-            gout[i] = F2RsPackGroupC {
-                part_id: tmp[i].part_id,
-                slots: tmp[i].slots,
-                n: tmp[i].n as i32,
-            };
-        }
-        ng = count as i32;
-        Ok(())
-    });
-    ng
-}
-
-/// # Safety
-/// `lens`/`assigned` cover `n` entries; `used_out`/`counts_out` cover `nbins` entries.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2rs_summarize_pack_bins(
-    lens: *const u16,
-    assigned: *const i32,
-    n: i32,
-    nbins: i32,
-    used_out: *mut u32,
-    counts_out: *mut i32,
-) {
-    let _ = crate::ffi_guard!(ptr::null_mut(), {
-        let nu = n.max(0) as usize;
-        let nb = nbins.max(0) as usize;
-        // SAFETY: caller guarantees valid slices for lens, assigned, used_out, and counts_out.
-        unsafe {
-            summarize_pack_bins(
-                opt_slice(lens, nu),
-                opt_slice(assigned, nu),
-                nb,
-                opt_slice_mut(used_out, nb),
-                opt_slice_mut(counts_out, nb),
-            );
-        }
-        Ok(())
-    });
-}
-
-/// # Safety
-/// `from_blks` covers `total_cands`; `bin_counts` covers `nbins`; `bins_used_out` may be null.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2rs_plan_next_pack_batch(
-    from_blks: *const u32,
-    total_cands: i32,
-    bin_counts: *const i32,
-    nbins: i32,
-    start_bin: i32,
-    start_at: i32,
-    bins_used_out: *mut i32,
-) -> i32 {
-    let mut slots = 0i32;
-    let _ = crate::ffi_guard!(ptr::null_mut(), {
-        // SAFETY: caller guarantees valid slice bounds.
-        let (fb, bc) = unsafe {
-            (
-                opt_slice(from_blks, total_cands.max(0) as usize),
-                opt_slice(bin_counts, nbins.max(0) as usize),
-            )
-        };
-        let (used, ns) =
-            plan_next_pack_batch(fb, bc, start_bin.max(0) as usize, start_at.max(0) as usize);
-        slots = ns as i32;
-        if !bins_used_out.is_null() {
-            // SAFETY: `bins_used_out` is non-null and writable.
-            unsafe { *bins_used_out = used as i32 };
-        }
-        Ok(())
-    });
-    slots
-}
-
-/// # Safety
-/// All non-null pointers must cover their respective counts.
-#[allow(clippy::too_many_arguments)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2rs_match_swap_cands(
-    cand_gens: *const u64,
-    cand_blks: *const u32,
-    cand_from: *const u32,
-    ncands: i32,
-    slots: *const i32,
-    nslots: i32,
-    live_gens: *const u64,
-    live_blks: *const u32,
-    nlive: i32,
-    matched_out: *mut F2RsPackSwapMatchC,
-) -> i32 {
-    let mut nupd = 0i32;
-    let _ = crate::ffi_guard!(ptr::null_mut(), {
-        let nc = ncands.max(0) as usize;
-        let ns = (nslots.max(0) as usize).min(SIFT_PACKED_MAX_SLOTS);
-        let nl = nlive.max(0) as usize;
-        // SAFETY: caller guarantees valid slices.
-        let (cg, cb, cf, sl, lg, lb, mo) = unsafe {
-            (
-                opt_slice(cand_gens, nc),
-                opt_slice(cand_blks, nc),
-                opt_slice(cand_from, nc),
-                opt_slice(slots, ns),
-                opt_slice(live_gens, nl),
-                opt_slice(live_blks, nl),
-                opt_slice_mut(matched_out, ns),
-            )
-        };
-        let mut tmp = [PackSwapMatch::default(); SIFT_PACKED_MAX_SLOTS];
-        let k = match_swap_candidates(cg, cb, cf, sl, lg, lb, &mut tmp);
-        for i in 0..k.min(mo.len()) {
-            mo[i] = F2RsPackSwapMatchC {
-                slot_idx: tmp[i].slot_idx,
-                live_part_idx: tmp[i].live_part_idx,
-                release_blk: tmp[i].release_blk,
-            };
-        }
-        nupd = k as i32;
-        Ok(())
-    });
-    nupd
-}
-
 // ---- order.c / choices.c ----
 
 /// # Safety
 /// `name` must be null or a valid NUL-terminated C string.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2rs_ends_in_id(name: *const c_char) -> bool {
     let mut ok = false;
     let _ = crate::ffi_guard!(ptr::null_mut(), {
@@ -690,7 +509,6 @@ pub unsafe extern "C" fn sift_f2rs_ends_in_id(name: *const c_char) -> bool {
 /// # Safety
 /// `start_out` and `len_out` must be writable when non-null.
 #[allow(clippy::too_many_arguments)]
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2rs_sample_range_blocks(
     i: u32,
     ranges: u32,
@@ -718,7 +536,6 @@ pub unsafe extern "C" fn sift_f2rs_sample_range_blocks(
 
 /// # Safety
 /// `cands` covers `n` entries; `entity_out` and `time_out` must be writable when non-null.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2rs_auto_order_pick(
     cands: *const F2RsAutoCandSummaryC,
     n: i32,
@@ -745,7 +562,6 @@ pub unsafe extern "C" fn sift_f2rs_auto_order_pick(
     });
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_f2rs_encoding_label(enc: u16) -> *const c_char {
     const LABELS: [&CStr; 27] = [
         c"unknown",
@@ -780,14 +596,12 @@ pub extern "C" fn sift_f2rs_encoding_label(enc: u16) -> *const c_char {
     LABELS.get(idx).copied().unwrap_or(c"unknown").as_ptr()
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_f2rs_tier_of_level(level: u8) -> u32 {
     tier_of_level(level)
 }
 
 /// # Safety
 /// `counts` covers `ncounts`; `enc_out` and `cnt_out` cover `k`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2rs_top_k_encodings(
     counts: *const u64,
     ncounts: i32,
@@ -811,7 +625,6 @@ pub unsafe extern "C" fn sift_f2rs_top_k_encodings(
 
 // ---- par.c / pin_win.c ----
 
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_f2rs_plan_window_bytes(
     partdir_max_level: usize,
     blcksz: usize,
@@ -820,7 +633,6 @@ pub extern "C" fn sift_f2rs_plan_window_bytes(
     plan_window_bytes(partdir_max_level, blcksz, stream_fixed)
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_f2rs_par_part_flags(
     inserts_settled: bool,
     has_dv: bool,
@@ -832,7 +644,6 @@ pub extern "C" fn sift_f2rs_par_part_flags(
 
 /// # Safety
 /// `zones_ok`, `zmin`, and `zmax` must be valid writable pointers.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2rs_pin_win_note_zone(
     has_zone: bool,
     min_v: i64,
@@ -863,7 +674,6 @@ pub unsafe extern "C" fn sift_f2rs_pin_win_note_zone(
     job_ok
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_f2rs_pin_win_slab_cap(cur_cap: usize, need: usize) -> usize {
     pin_win_next_slab_cap(cur_cap, need)
 }

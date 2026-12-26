@@ -3,8 +3,7 @@
 
 use core::ffi::c_char;
 use core::mem::size_of;
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_f2_manifest::col_delta::{
     SIFT_CD_ATT_TID_REMAP, SiftColDeltaColHdr, SiftColDeltaEntryHdr, cd_att_bit, cd_tid_bit,
@@ -343,11 +342,11 @@ pub unsafe extern "C" fn sift_col_delta_recs_next(
     unsafe { recs_row(iter, rec_out, h_out) }
 }
 
-const ERR_BAD_FLAGS: &[u8] = b"a batch has flags or a column count the format does not allow\0";
+const ERR_BATCH_FLAGS: &[u8] = b"a batch has flags or a column count the format does not allow\0";
 const ERR_SHORT: &[u8] = b"a batch is shorter than its header and its columns\0";
 const ERR_FEW_ROWS: &[u8] = b"a batch has fewer rows than the format makes a batch of\0";
 const ERR_BAD_COL: &[u8] = b"a column of a batch is not one of the format\0";
-const ERR_BAD_ROW: &[u8] = b"the row of a batch is not one of the format\0";
+const ERR_BATCH_ROW: &[u8] = b"the row of a batch is not one of the format\0";
 const ERR_BAD_ROW_ADDR: &[u8] = b"a batch names a row the format does not have\0";
 const ERR_TRAILING: &[u8] = b"a batch has bytes past its rows\0";
 const ERR_PAD: &[u8] = b"the padding of a batch is not zero\0";
@@ -380,7 +379,7 @@ pub unsafe extern "C" fn sift_col_delta_batch_check(
         || h.ncols == 0
         || usize::from(h.ncols) > max_cols
     {
-        return cstr_ptr(ERR_BAD_FLAGS);
+        return cstr_ptr(ERR_BATCH_FLAGS);
     }
     let rec_bytes = usize::from(h.rec_bytes);
     if (avail as usize) < rec_bytes
@@ -444,18 +443,18 @@ pub unsafe extern "C" fn sift_col_delta_batch_check(
     for r in 0..nrows {
         // SAFETY: `p <= end`.
         let Some((p1, x_ord)) = (unsafe { get_varint64_n(p, end) }) else {
-            return cstr_ptr(ERR_BAD_ROW);
+            return cstr_ptr(ERR_BATCH_ROW);
         };
         if (r == 0 && x_ord != 0) || x_ord >= 2 * (SIFT_COL_DELTA_MAX_ROW_ORDINAL as u64) {
-            return cstr_ptr(ERR_BAD_ROW);
+            return cstr_ptr(ERR_BATCH_ROW);
         }
         ord += unzigzag(x_ord);
         // SAFETY: `p1 <= end`.
         let Some((mut p2, x_tid)) = (unsafe { get_varint64_n(p1, end) }) else {
-            return cstr_ptr(ERR_BAD_ROW);
+            return cstr_ptr(ERR_BATCH_ROW);
         };
         if (r == 0 && x_tid != 0) || x_tid >= (1u64 << 49) {
-            return cstr_ptr(ERR_BAD_ROW);
+            return cstr_ptr(ERR_BATCH_ROW);
         }
         tid += unzigzag(x_tid);
         if !(0..SIFT_COL_DELTA_MAX_ROW_ORDINAL).contains(&ord)
@@ -474,19 +473,19 @@ pub unsafe extern "C" fn sift_col_delta_batch_check(
             let kind = col_kind(ch.flags);
             if kind == SIFT_CELL_F8 {
                 if (end as usize).saturating_sub(p2 as usize) < size_of::<f64>() {
-                    return cstr_ptr(ERR_BAD_ROW);
+                    return cstr_ptr(ERR_BATCH_ROW);
                 }
                 // SAFETY: verified >= 8 bytes remain.
                 p2 = unsafe { p2.add(size_of::<f64>()) };
             } else if kind == SIFT_CELL_STR {
                 // SAFETY: `p2 <= end`.
                 let Some((next, x)) = (unsafe { get_varint32_n(p2, end) }) else {
-                    return cstr_ptr(ERR_BAD_ROW);
+                    return cstr_ptr(ERR_BATCH_ROW);
                 };
                 p2 = next;
                 if x == STR_AGAIN {
                     if !seen_str[k] {
-                        return cstr_ptr(ERR_BAD_ROW);
+                        return cstr_ptr(ERR_BATCH_ROW);
                     }
                 } else if x == STR_NULL {
                     continue;
@@ -496,7 +495,7 @@ pub unsafe extern "C" fn sift_col_delta_batch_check(
                         || slen > SIFT_COL_DELTA_MAX_PAYLOAD
                         || (end as usize).saturating_sub(p2 as usize) < slen
                     {
-                        return cstr_ptr(ERR_BAD_ROW);
+                        return cstr_ptr(ERR_BATCH_ROW);
                     }
                     // SAFETY: verified `slen` bytes remain.
                     p2 = unsafe { p2.add(slen) };
@@ -505,7 +504,7 @@ pub unsafe extern "C" fn sift_col_delta_batch_check(
             } else {
                 // SAFETY: `p2 <= end`.
                 let Some((next, x)) = (unsafe { get_varint64_n(p2, end) }) else {
-                    return cstr_ptr(ERR_BAD_ROW);
+                    return cstr_ptr(ERR_BATCH_ROW);
                 };
                 p2 = next;
                 if k as i32 == remap {

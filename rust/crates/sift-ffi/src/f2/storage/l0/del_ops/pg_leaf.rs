@@ -8,36 +8,34 @@ use core::ptr;
 use sift_abi::pg::{INVALID_BLOCK_NUMBER, INVALID_BUFFER};
 use sift_host::SiftError;
 
-use crate::f2_fsm_manifest_ffi::fsm_rt_release::release_unpublished_inner;
-use crate::f2_fsm_manifest_ffi::mf_io::CSiftManifestEdit;
-use crate::f2_fsm_manifest_ffi::mf_rt_aux::{new_gen_inner, part_tail_commit_heads_inner};
-use crate::f2_fsm_manifest_ffi::mf_rt_read::lock_part_inner;
-use crate::f2d_storage_ffi::abi::CPendDelRec;
-use crate::guard::host_try;
-use crate::r3_f2_fm_ffi::fsm_release_guard::{
+use crate::f2::manifest::fsm_release_guard::{
     CSiftUncommittedGuard, sift_rs_uncommitted_guard_alloc_meta,
     sift_uncommitted_guard_abort_quiet, sift_uncommitted_guard_disarm, sift_uncommitted_guard_init,
 };
-use crate::r3_f2_gp_ffi::del_ops_ffi::pend::{CMetaNew, sift_r3_pend_del_stamp};
-use crate::r3_f2_gp_ffi::del_ops_ffi::pend_xlog::{sift_pd_encode, sift_pd_range_meta};
-use crate::r3_f2_gp_ffi::del_ops_ffi::route_slab::sift_r3_pend_del_chain_ready_at;
-use crate::r3_f2_gp_ffi::del_ops_ffi::{
+use crate::f2::manifest::fsm_rt_release::release_unpublished_inner;
+use crate::f2::manifest::mf_io::CSiftManifestEdit;
+use crate::f2::manifest::mf_rt_aux::{new_gen_inner, part_tail_commit_heads_inner};
+use crate::f2::manifest::mf_rt_read::lock_part_inner;
+use crate::f2::storage::abi::base::CPendDelRec;
+use crate::f2::storage::build::du_pg::{
+    SiftF2DuReq, buf_page_and_blk, du_op_res, mf_part_tail_read_res, part_change_unlock,
+    unlock_release_buf,
+};
+use crate::f2::storage::l0::del_ops::pend::{CMetaNew, sift_r3_pend_del_stamp};
+use crate::f2::storage::l0::del_ops::pend_xlog::{sift_pd_encode, sift_pd_range_meta};
+use crate::f2::storage::l0::del_ops::route_slab::sift_r3_pend_del_chain_ready_at;
+use crate::f2::storage::l0::del_ops::{
     CPartTailViewBuf, CPartitionEntryBuf, CPendDelPageData, CXlPdAppend, SIFT_PD_CHAIN_ALL,
     SIFT_PEND_DEL_CAP, SIFT_PEND_DEL_FOLD_PAGES, SIFT_PEND_DEL_PAGES_MASK,
     SIFT_PEND_DEL_PAGES_SHIFT, SIFT_PEND_DEL_REV, SIFT_PEND_DEL_SETTLED, SIFT_PEND_DEL_WAIT_MASK,
     sift_r3_del_page_get_used,
 };
-use crate::r3_f2_gp_ffi::delvec_ffi::CChainStamp;
-use crate::r3_f2_gp_ffi::du_pg::{
-    SiftF2DuReq, buf_page_and_blk, du_op_res, mf_part_tail_read_res, part_change_unlock,
-    unlock_release_buf,
-};
+use crate::f2::storage::l0::delvec::CChainStamp;
+use crate::guard::host_try;
 
-use crate::abi::BUFFER_LOCK_EXCLUSIVE;
-use crate::abi::BUFFER_LOCK_SHARE;
 pub(super) use crate::abi::SIFT_BUDGET_MAINT_MEM;
-pub(super) use crate::f2::storage::abi::consts::MAX_GENERIC_XLOG_PAGES;
-pub(super) use crate::f2::storage::abi::consts::WALK_MAX;
+use crate::abi::{BUFFER_LOCK_EXCLUSIVE, BUFFER_LOCK_SHARE};
+pub(super) use crate::f2::storage::abi::consts::{MAX_GENERIC_XLOG_PAGES, WALK_MAX};
 
 #[inline]
 fn pd_set_chain_pages(flags: u16, pages: c_int) -> u16 {
@@ -128,7 +126,7 @@ pub(crate) unsafe fn meta_new_inner(
             sift_rs_uncommitted_guard_alloc_meta(guard.cast(), rel, &mut blk, eb)
         })?;
     } else {
-        blk = crate::f2_fsm_manifest_ffi::fsm_rt_release::alloc_meta_page_top_inner(rel)?;
+        blk = crate::f2::manifest::fsm_rt_release::alloc_meta_page_top_inner(rel)?;
     }
     let gen_id = new_gen_inner(rel, 1)?;
     Ok(CMetaNew {
@@ -171,7 +169,7 @@ unsafe fn pd_tail_of(
     loop {
         steps += 1;
         if steps > WALK_MAX {
-            return Err(crate::r3_f2_gp_ffi::corrupt_err(
+            return Err(crate::f2::storage::common::corrupt_err(
                 "the pending deletes chain exceeds walk limit",
             ));
         }
@@ -373,7 +371,7 @@ pub(crate) unsafe fn pend_del_first_inner(
         )
     };
     if took != n {
-        return Err(crate::r3_f2_gp_ffi::invalid_err(
+        return Err(crate::f2::storage::common::invalid_err(
             "the first page of pending deletes holds all of its records",
         ));
     }
@@ -409,11 +407,11 @@ pub(crate) unsafe fn pend_del_place_inner(
     let mut rec = CXlPdAppend::default();
     let took = unsafe { pd_put(pg, recs, n, &mut rec, enc.as_mut_ptr()) };
     if took != n {
-        return Err(crate::r3_f2_gp_ffi::invalid_err(
+        return Err(crate::f2::storage::common::invalid_err(
             "pending deletes fit after the preflight under the partition lock",
         ));
     }
-    let mut r = crate::r3_f2_gp_ffi::du_pg::du_req(7, 1, rel, x);
+    let mut r = crate::f2::storage::build::du_pg::du_req(7, 1, rel, x);
     r.i32s[2] = buf;
     r.p[2] = (&raw const rec).cast_mut().cast();
     r.p[3] = enc.as_ptr().cast_mut().cast();
@@ -433,15 +431,16 @@ pub(super) unsafe fn write_new_pages_inner(
     n: c_int,
     guard: *mut c_void,
 ) -> Result<(), SiftError> {
-    let mut pool = vec![CPendDelRec::default(); MAX_GENERIC_XLOG_PAGES * SIFT_PEND_DEL_CAP];
+    let mut pool =
+        vec![CPendDelRec::default(); MAX_GENERIC_XLOG_PAGES as usize * SIFT_PEND_DEL_CAP];
     let mut done: c_int = 0;
     while done < n {
-        let mut batch = [CXlPdAppend::default(); MAX_GENERIC_XLOG_PAGES];
-        let mut meta = [CMetaNew::default(); MAX_GENERIC_XLOG_PAGES];
-        let mut enc_ptrs: [*const CPendDelRec; MAX_GENERIC_XLOG_PAGES] =
-            [ptr::null(); MAX_GENERIC_XLOG_PAGES];
+        let mut batch = [CXlPdAppend::default(); MAX_GENERIC_XLOG_PAGES as usize];
+        let mut meta = [CMetaNew::default(); MAX_GENERIC_XLOG_PAGES as usize];
+        let mut enc_ptrs: [*const CPendDelRec; MAX_GENERIC_XLOG_PAGES as usize] =
+            [ptr::null(); MAX_GENERIC_XLOG_PAGES as usize];
         let mut nb: usize = 0;
-        while nb < MAX_GENERIC_XLOG_PAGES && done < n {
+        while nb < MAX_GENERIC_XLOG_PAGES as usize && done < n {
             let out = unsafe { pool.as_mut_ptr().add(nb * SIFT_PEND_DEL_CAP) };
             let mut held: c_int = 0;
             let cur_recs = unsafe { recs.add(done as usize) };

@@ -8,7 +8,7 @@ use sift_abi::HostRel;
 
 use crate::c_host::sift_host_limit_get;
 use crate::f2::manifest::fsm_rehome_coalesce::sift_fsm_meta_move_active;
-use crate::r3_f2_pc_ffi::pg_rs_call;
+use crate::f2::storage::common::pg_rs_call;
 
 use super::fsm_ops::{
     CRsEmptyVictim, CRsHostMovePlan, CRsSuffixVictim, sift_rs_fsm_plan_empty_slabs,

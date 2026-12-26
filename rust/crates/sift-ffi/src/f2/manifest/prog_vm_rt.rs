@@ -2,8 +2,6 @@
 //! SQL helpers migrated out of `core_f2_prog_vm_pg.c`, `core_f2_mf_xlog_pg.c`,
 //! `core_f2_io_leaf_pg.c`, and `core_f2_prim_sweep_pg.c`.
 
-#![allow(dead_code)]
-
 use core::cell::Cell;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
@@ -20,33 +18,27 @@ use super::core_f2_leaf::{
 };
 use super::core_walk_meta::sift_rs_f2_codec_class;
 use super::pg_io::{pg_call_res, rel_nblocks};
-use crate::f2_storage::ux::{
+use crate::f2::storage::meta::ux::{
     SiftF2Census, SiftF2Choices, SiftF2IndexFacts, SiftF2TableFacts, SiftUxOp,
     sift_f2_ux_build_extra, sift_f2_ux_choices, sift_f2_ux_chose, sift_f2_ux_log_due,
     sift_f2_ux_maintain_op, sift_f2_ux_table_vacuum_line, sift_f2_ux_vacuum_op,
 };
-use crate::flip7_core_root::format_ux::{
-    sift_ux_build_line, sift_ux_maintain_line, sift_ux_should_emit_build,
-    sift_ux_should_emit_timing, sift_ux_vacuum_line,
-};
 use crate::guard::host_try;
-use crate::r3_core_ffi::memtrack::sift_mem_maint_kb;
-use crate::r3_core_ffi::progress_ops::{
+use crate::sys::crt::memtrack::sift_mem_maint_kb;
+use crate::sys::crt::progress_ops::{
     sift_progress_begin, sift_progress_build_phase, sift_progress_build_rows, sift_progress_end,
     sift_progress_phase, sift_progress_phase_total, sift_progress_step,
+};
+use crate::sys::root::format_ux::{
+    sift_ux_build_line, sift_ux_maintain_line, sift_ux_should_emit_build,
+    sift_ux_should_emit_timing, sift_ux_vacuum_line,
 };
 
 const CENSUS_SAMPLE_PARTS: u64 = 16;
 const SIFT_UX_LINE: usize = 256;
 const SIFT_UX_QUANTITY: usize = 40;
-#[allow(unused_imports)]
 use crate::abi::consts::SIFT_JOB_NONE;
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_F2_PHASE_SAMPLE;
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_F2_PHASE_SCAN;
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_F2_PHASE_SCOPE;
+use crate::f2::consts::{SIFT_F2_PHASE_SAMPLE, SIFT_F2_PHASE_SCAN, SIFT_F2_PHASE_SCOPE};
 
 /* PG commands/progress.h constants */
 use crate::abi::consts::{
@@ -92,7 +84,6 @@ pub struct CSiftF2TableTrace {
     pub bytes_before: u64,
 }
 
-#[allow(unused_imports)]
 pub use crate::abi::sift_types::SiftChunkRef as CSiftChunkRef;
 
 thread_local! {
@@ -309,8 +300,8 @@ pub unsafe extern "C" fn sift_f2_say_build(
         let irf = cf2_rel_flags(index);
         let is_temp = (irf.n[0] & 1024) != 0;
         if async_on && !is_temp && notice_on {
-            let diag = crate::maint_pg_ffi::runtime::sift_maint_diag();
-            let reason = crate::maint_pg_ffi::inspect_sql::sift_maint_worker_blocker(&diag);
+            let diag = crate::sys::maint::runtime::sift_maint_diag();
+            let reason = crate::sys::maint::inspect_sql::sift_maint_worker_blocker(&diag);
             if !reason.is_null() {
                 let rname = core::ffi::CStr::from_ptr(irf.p[2].cast()).to_string_lossy();
                 let msg =
@@ -397,7 +388,6 @@ pub unsafe extern "C" fn sift_f2_trace_phase(t: *const CSiftF2Trace, phase: *con
     unsafe { sift_progress_phase((*t).index, phase) };
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_trace_phase_total(
     t: *const CSiftF2Trace,
     phase: *const c_char,
@@ -446,7 +436,6 @@ unsafe fn index_facts(
     })
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_say_vacuum(
     t: *const CSiftF2Trace,
     elevel: c_int,

@@ -1,12 +1,12 @@
 //! Direct C-ABI entrypoints replacing `src/col/f2/vacuum/{request,plan}.c` (394 C LOC).
 
-use crate::maint_pg_ffi::pace_crash::sift_maint_standby_blocks_tail;
-use crate::maint_pg_ffi::pacer::sift_maint_worker_budget_bytes;
-use crate::maint_pg_ffi::runtime::sift_maint_enqueue_here;
-use crate::maint_pg_ffi::runtime::sift_maint_here_available;
-use crate::maint_pg_ffi::runtime::sift_maint_last_run;
-use crate::maint_pg_ffi::runtime::sift_maint_note_tail_deferred;
-pub(crate) use crate::r3_core_ffi::crt::cache_prog::sift_cache_create_context;
+pub(crate) use crate::sys::crt::host::cache_prog::sift_cache_create_context;
+use crate::sys::maint::pace_crash::sift_maint_standby_blocks_tail;
+use crate::sys::maint::pacer::sift_maint_worker_budget_bytes;
+use crate::sys::maint::runtime::{
+    sift_maint_enqueue_here, sift_maint_here_available, sift_maint_last_run,
+    sift_maint_note_tail_deferred,
+};
 use core::cell::{Cell, RefCell};
 use core::ffi::{c_int, c_void};
 use core::mem::{size_of, zeroed};
@@ -17,25 +17,23 @@ use sift_abi::format::SIFT_PART_FLAG_DV_SETTLED;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_host::SiftError;
 
-use crate::f2_derived_compact_ffi::compact::{sift_compact_group_l0, sift_compact_pressure_target};
-use crate::f2d_storage_ffi::abi::{
+use crate::f2::storage::abi::base::{
     CRelFileLocator, pg_alloc, pg_free, sift_f2d_mcxt_reset, sift_f2d_rel_locator,
 };
-use crate::f2d_storage_ffi::abi_structs::{
+use crate::f2::storage::abi::structs::{
     CSiftCompactCut, CSiftPartDesc, CSiftPartSpec, CSiftPartitionEntry,
 };
-use crate::f2d_storage_ffi::compact_core_ffi::{
-    sift_compact_ranges_begin, sift_compact_ranges_end,
-};
-use crate::f2d_storage_ffi::vac_req_seal_ffi::{
+use crate::f2::storage::common::{pg_rs_call, pg_rs_call_out};
+use crate::f2::storage::compact::core::{sift_compact_group_l0, sift_compact_pressure_target};
+use crate::f2::storage::compact::exec_core::{sift_compact_ranges_begin, sift_compact_ranges_end};
+use crate::f2::storage::compact::vac_req_seal::{
     sift_rs_vac_drop_hopeless_light, sift_rs_vac_filter_settled_l0, sift_rs_vac_req_drain,
     sift_rs_vac_req_push,
 };
-use crate::r3_core_ffi::dispatch::{sift_xact_callback, sift_xact_touch};
-use crate::r3_core_ffi::worker::sift_worker_paced;
-use crate::r3_f2_gp_ffi::delvec_ffi::api::sift_dv_refresh_desc;
-use crate::r3_f2_pc_ffi::tier_vac_ffi::sift_rs_vac_defer_l2_tiered;
-use crate::r3_f2_pc_ffi::{pg_rs_call, pg_rs_call_out};
+use crate::f2::storage::l0::delvec::api::sift_dv_refresh_desc;
+use crate::f2::storage::tier::vac::sift_rs_vac_defer_l2_tiered;
+use crate::sys::crt::dispatch::{sift_xact_callback, sift_xact_touch};
+use crate::sys::crt::worker::sift_worker_paced;
 
 use super::pg_try::{CSiftCompactChain, CSiftCompactGroup, pg_try_void, run_pg_call};
 use super::plan_api::sift_compact_plan_chained_cut;
@@ -43,19 +41,17 @@ use super::vac_maint_api::{sift_f2_compact_policy, sift_f2_l0_crowded};
 use super::vac_run_api::{sift_f2_fold_due_raw, sift_f2_vac_output_budget};
 
 const SIFT_MK_BUILD: c_int = 14;
-use crate::f2::storage::abi::consts::SIFT_MK_L0_SETTLE;
-use crate::f2::storage::abi::consts::SIFT_MK_TAIL_SHRINK;
-const SIFT_MK_DERIVED_REFRESH: c_int = 10;
-#[allow(unused_imports)]
+use crate::f2::storage::abi::consts::{SIFT_MK_L0_SETTLE, SIFT_MK_TAIL_SHRINK};
+
 use crate::abi::consts::SIFT_MAINT_TIER_DEFAULT;
-use crate::f2::storage::abi::consts::SIFT_COMPACT_FOREGROUND;
-use crate::f2::storage::abi::consts::SIFT_COMPACT_LIGHT;
+use crate::f2::consts::SIFT_MK_DERIVED_REFRESH;
+use crate::f2::storage::abi::consts::{SIFT_COMPACT_FOREGROUND, SIFT_COMPACT_LIGHT};
 const SIFT_COMPACT_FOLD_DELTA: u8 = 1 << 0;
 const SIFT_COMPACT_REWRITE_DEAD: u8 = 1 << 1;
 const SIFT_COMPACT_SETTLE_L0: u8 = 1 << 2;
-use crate::f2::storage::abi::consts::SIFT_CDLA_DIRTY_TIME0;
-use crate::f2::storage::abi::consts::SIFT_CDLA_DIRTY_TIME1;
-use crate::f2::storage::abi::consts::SIFT_PARTENTRY_HAS_COL_DELTA;
+use crate::f2::storage::abi::consts::{
+    SIFT_CDLA_DIRTY_TIME0, SIFT_CDLA_DIRTY_TIME1, SIFT_PARTENTRY_HAS_COL_DELTA,
+};
 const SIFT_STAT_MAINT_ASKS: c_int = 12;
 const SIFT_ENQ_QUEUED: c_int = 0;
 const SIFT_ENQ_UPGRADED: c_int = 2;
@@ -109,21 +105,12 @@ thread_local! {
     static PRESSURE_CACHE: RefCell<PressureCache> = RefCell::new(PressureCache::default());
 }
 
-#[inline]
-unsafe fn sift_manifest_read_parts(
-    rel: *mut c_void,
-    e: *const CSiftPartitionEntry,
-    np_out: *mut c_int,
-) -> *mut CSiftPartDesc {
-    unsafe {
-        crate::f2::storage::compact::exec_core::drop_api::sift_manifest_read_parts(rel, e, np_out)
-    }
-}
-use crate::f2d_storage_ffi::compact_core_ffi::f2cv_op::{
+use crate::f2::storage::compact::exec_core::f2cv_op::{
     sift_f2v_index_delta_fold, sift_f2v_is_autovac, sift_f2v_l0_max_limit, sift_f2v_my_db_rel,
     sift_f2v_naptime_ms, sift_f2v_now_us, sift_f2v_rel_is_index, sift_f2v_req_check,
     sift_f2v_stat_add, sift_f2v_top_xid,
 };
+use crate::f2::storage::compact::exec_core::vac_maint_api::sift_manifest_read_parts;
 
 use super::vac_pg_leaves::{sift_f2v_meta_version, sift_f2v_read_col_delta_anchor};
 
@@ -183,7 +170,7 @@ unsafe extern "C" fn ask_queue_cb(event: c_int, _arg: *mut c_void) {
             let mut eb = sift_abi::SiftErrBuf::default();
             let st = sift_rs_vac_req_drain(mode, &mut eb);
             if st != sift_abi::SiftStatus::Ok {
-                return Err(crate::f2d_storage_ffi::err_from_buf(st, &eb));
+                return Err(crate::f2::storage::common::err_from_buf(st, &eb));
             }
             Ok(())
         });

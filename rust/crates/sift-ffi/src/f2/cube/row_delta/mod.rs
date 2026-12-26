@@ -10,12 +10,13 @@ use core::ptr;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
+use crate::agg_core::exec::sift_host_current_mcxt;
 use crate::f2::cube::abi::{
     SIFT_L1_HAS_BLOOM, SIFT_SCOPE_INLINE_SCAN, SIFT_SCOPE_L1_CAP, SIFT_SCOPE_MIN_SLICE_ROWS,
     SIFT_SCOPE_NO_MONTH, SIFT_SCOPE_PURE_GRANULE, SIFT_SMETA_DUAL_EXCL, SIFT_SMETA_ENTITY_MONTH,
-    SIFT_SMETA_MULTISET, SIFT_SMETA_NULL_FILTERED, SiftDsetGoneC, SiftKeyNodeRecC, SiftKeyPlanC,
-    SiftKeySubStateC, SiftScopeCubeAccC, SiftScopeDayTableC, SiftScopeDictMapC, SiftScopeDirtyC,
-    SiftScopeGranRefC, SiftScopeL0SliceEntryC, SiftScopeL1NodeC, SiftScopeMetaC,
+    SIFT_SMETA_MULTISET, SIFT_SMETA_NULL_FILTERED, SiftCubeKeyPlanC, SiftDsetGoneC,
+    SiftKeyNodeRecC, SiftKeySubStateC, SiftScopeCubeAccC, SiftScopeDayTableC, SiftScopeDictMapC,
+    SiftScopeDirtyC, SiftScopeGranRefC, SiftScopeL0SliceEntryC, SiftScopeL1NodeC, SiftScopeMetaC,
     SiftScopeMonthTableC, SiftScopePairMapC, SiftScopeRowsFullC, SiftScopeShapeC,
     SiftScopeSubLossC, SiftSliceSwapC, sift_f2a_allocset_exact_create, sift_f2a_gran_source_caps,
     sift_f2a_gran_source_rows, sift_f2a_mcxt_delete, sift_f2a_phase_visit_row_delta,
@@ -43,7 +44,6 @@ use crate::f2::cube::repair_plan::{
     sift_rs_f2a_scope_sub_dsets_exact,
 };
 use crate::f2::cube::{palloc, pfree};
-use crate::flip5_agg_exec::sift_host_current_mcxt;
 
 pub(super) unsafe fn load_node_refs_and_pid(
     old: *const SiftScopeMetaC,
@@ -731,7 +731,7 @@ unsafe fn take_node(
 ///
 /// # Safety
 /// `p` and `l2` must be valid.
-pub unsafe extern "C" fn sift_scope_keep_l2(p: *mut SiftKeyPlanC, l2: *mut SiftKeySubStateC) {
+pub unsafe extern "C" fn sift_scope_keep_l2(p: *mut SiftCubeKeyPlanC, l2: *mut SiftKeySubStateC) {
     // SAFETY: records phase visit.
     unsafe { sift_f2a_phase_visit_row_delta(7) };
     // SAFETY: `p` and `l2` are valid.

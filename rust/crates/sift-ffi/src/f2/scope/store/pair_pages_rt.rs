@@ -14,7 +14,7 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use crate::c_host::sift_host_alloc;
 use crate::f2::cube::abi::{SiftScopeMemberSpanC, SiftScopePairMapC};
 use crate::f2::cube::pairmap::{sift_rs_f2a_spm_key_ordinal, sift_spm_first_multi};
-use crate::r3_f2_pc_ffi::pg_rs_call;
+use crate::f2::storage::common::pg_rs_call;
 
 use super::cfg_hooks::sift_rs_f2b_pair_pages_bsearch;
 use super::delta_rt::sift_pg_mcxt_of;

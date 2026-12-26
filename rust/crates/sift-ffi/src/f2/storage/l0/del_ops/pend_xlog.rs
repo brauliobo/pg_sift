@@ -1,19 +1,19 @@
 //! Live C-ABI cutover replacing `src/col/f2/del/pend_xlog.c` (codec/apply logic).
 
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::ptr;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
-use crate::f2d_storage_ffi::abi::CPendDelRec;
-use crate::r3_f2_gp_ffi::corrupt_err;
-use crate::r3_f2_gp_ffi::del_ops_ffi::{
+use crate::f2::storage::abi::base::CPendDelRec;
+use crate::f2::storage::common::corrupt_err;
+use crate::f2::storage::l0::del_ops::{
     CPendDelPageData, CXlPdAppend, PD_MAX_RECS, SIFT_PD_TID_RUN, SIFT_PD_TID_SUCC,
     SIFT_PD_TID_UPDATED, SIFT_PEND_DEL_CAP, SIFT_PEND_DEL_MAGIC, SIFT_PEND_DEL_PLAIN,
     sift_r3_del_page_get_used, sift_r3_del_page_init_pend, sift_r3_del_page_set_used_seal,
-    sift_r3_del_write_new_pages_try, sift_r3_del_xid_to_fxid,
+    sift_r3_del_xid_to_fxid,
 };
-use crate::r3_f2_gp_ffi::delvec_ffi::{fxid_follows, fxid_is_valid, fxid_precedes};
+use crate::f2::storage::l0::delvec::{fxid_follows, fxid_is_valid, fxid_precedes};
 
 #[inline]
 fn is_pair(recs: *const CPendDelRec, n: c_int) -> bool {
@@ -53,7 +53,6 @@ fn run_pairs(recs: *const CPendDelRec, n: c_int, max: c_int) -> c_int {
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_pd_encode(
     recs: *const CPendDelRec,
     n: c_int,
@@ -98,7 +97,6 @@ pub unsafe extern "C" fn sift_pd_encode(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_pd_range_meta(recs: *const CPendDelRec, rec: *mut CXlPdAppend) {
     // SAFETY: `rec` points to a valid `SiftXlPdAppend`, `recs` has `rec.take` entries.
     let r = unsafe { &mut *rec };
@@ -187,64 +185,6 @@ pub unsafe extern "C" fn sift_r3_pd_apply(
         let new_used = hdr_sz + ((have + rec.held as usize) as u32) * rec_sz;
         // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
         unsafe { sift_r3_del_page_set_used_seal(page, new_used) };
-        Ok(())
-    })
-}
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-/// # Safety
-/// Caller upholds C-ABI invariants for `sift_pd_write_new_pages`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_pd_write_new_pages(
-    p_0: *mut c_void,
-    p_1: u32,
-    p_2: *mut u32,
-    p_3: *mut c_int,
-    p_4: bool,
-    p_5: u16,
-    p_6: *const CPendDelRec,
-    p_7: c_int,
-    p_8: *mut c_void,
-) {
-    // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
-    unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call(p_0, |eb| {
-            sift_r3_pd_write_new_pages(p_0, p_1, p_2, p_3, p_4, p_5, p_6, p_7, p_8, eb)
-        })
-    };
-}
-
-pub unsafe extern "C" fn sift_r3_pd_write_new_pages(
-    rel: *mut c_void,
-    part_id: u32,
-    head: *mut u32,
-    pages: *mut c_int,
-    count_pages: bool,
-    flags: u16,
-    recs: *const CPendDelRec,
-    n: c_int,
-    guard: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        crate::guard::host_try(|eb| {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe {
-                sift_r3_del_write_new_pages_try(
-                    rel,
-                    part_id,
-                    head,
-                    pages,
-                    count_pages,
-                    flags,
-                    recs,
-                    n,
-                    guard,
-                    eb,
-                )
-            }
-        })?;
         Ok(())
     })
 }

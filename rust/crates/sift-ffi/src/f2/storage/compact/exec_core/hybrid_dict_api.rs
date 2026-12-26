@@ -5,34 +5,34 @@ use core::mem::{size_of, zeroed};
 use core::ptr;
 
 use sift_abi::HostMemCtx;
-use sift_f2_wire::tags::SiftSectionTag;
 use sift_host::SiftError;
 
-use crate::f2d_storage_ffi::abi::{
+use crate::col::compress::sift_colz_zstd_create_cdict;
+use crate::f2::storage::abi::base::{
     CColIn, CGranuleDesc, CPartDict, pg_alloc, pg_free, sift_f2d_alloc_huge, sift_f2d_current_mcxt,
     sift_f2d_part_section,
 };
-use crate::f2d_storage_ffi::abi_structs::{CSiftHybridCtx, CSiftPart};
-use crate::f2d_storage_ffi::compact_exec_ffi::CSiftCompactResult;
-use crate::f2d_storage_ffi::corrupt_err;
-use crate::f2d_storage_ffi::hybrid_dict_ffi::{
+use crate::f2::storage::abi::structs::{CSiftHybridCtx, CSiftPart};
+use crate::f2::storage::common::{corrupt_err, pg_rs_call_out};
+use crate::f2::storage::compact::exec::CSiftCompactResult;
+use crate::f2::storage::compact::hybrid_dict::{
     CSiftHybridDictPlan, sift_rs_hyb_build_dict_plan_full,
 };
-use crate::f2d_storage_ffi::hybrid_exec_ffi::sift_rs_hyb_remap_pass_full;
-use crate::f2d_storage_ffi::hybrid_ops_ffi::CSiftChunkRef;
-use crate::f2d_storage_ffi::hybrid_splice_ffi::sift_rs_hyb_encode_col_dcodes;
-use crate::r3_col_ffi::compress::sift_colz_zstd_create_cdict;
-use crate::r3_f2_gp_ffi::f2_part_ffi::api::sift_part_read_section_bytes;
-use crate::r3_f2_gp_ffi::granule_dec_ffi::exports::sift_chunk_close;
-use crate::r3_f2_pc_ffi::pg_rs_call_out;
+use crate::f2::storage::compact::hybrid_exec::sift_rs_hyb_remap_pass_full;
+use crate::f2::storage::compact::hybrid_ops::CSiftChunkRef;
+use crate::f2::storage::compact::hybrid_splice::sift_rs_hyb_encode_col_dcodes;
+use crate::f2::storage::granule::dec::exports::sift_chunk_close;
+use crate::f2::storage::part::base::api::sift_part_read_section_bytes;
 
 use super::pg_try::{pg_try, pg_try_void, run_pg_call_out};
 
-#[allow(unused_imports)]
 use crate::f2::consts::SEC_DICTS;
-pub(crate) const SIFT_DICT_KIND_STR: u8 = 0;
-pub(crate) const SIFT_DICT_KIND_FSST: u8 = 1;
-pub(crate) const SIFT_DICT_KIND_ZSTD: u8 = 2;
+
+pub(crate) use crate::f2::consts::SIFT_DICT_KIND_STR;
+
+pub(crate) use crate::f2::consts::SIFT_DICT_KIND_FSST;
+
+pub(crate) use crate::f2::consts::SIFT_DICT_KIND_ZSTD;
 use crate::f2::storage::abi::consts::SIFT_FSST_SIZE;
 
 /// C-ABI mirror of `SiftDictsEntry` (`src/col/granule/part/int.h`, 24 bytes).
@@ -95,11 +95,11 @@ const _: () = assert!(size_of::<CSiftChunk>() == 88);
 
 #[inline]
 unsafe fn sift_part_codec_dicts(rel: *mut c_void, part: *const CSiftPart) -> *const CSiftPartDicts {
-    (unsafe { crate::r3_col_ffi::gran_tramps_b::sift_part_codec_dicts(rel, part.cast()) }).cast()
+    (unsafe { crate::col::gran::tramps_b::sift_part_codec_dicts(rel, part.cast()) }).cast()
 }
 
 #[inline]
-unsafe fn sift_part_read_granule_into(
+pub(crate) unsafe fn sift_part_read_granule_into(
     rel: *mut c_void,
     part: *const CSiftPart,
     g: u32,
@@ -108,7 +108,7 @@ unsafe fn sift_part_read_granule_into(
     dst: *mut c_char,
 ) {
     unsafe {
-        crate::r3_col_ffi::gran_tramps_b::sift_part_read_granule_into(
+        crate::col::gran::tramps_b::sift_part_read_granule_into(
             rel,
             part.cast(),
             g,
@@ -123,7 +123,7 @@ use crate::f2::storage::compact::sink::sift_granule_open_part;
 
 #[inline]
 unsafe fn sift_chunk_open(v: *const c_void, col_idx: c_int, ch: *mut CSiftChunk) {
-    unsafe { crate::r3_col_ffi::gran_tramps_b::sift_chunk_open(v, col_idx, ch.cast()) };
+    unsafe { crate::col::gran::tramps_b::sift_chunk_open(v, col_idx, ch.cast()) };
 }
 
 #[inline]
@@ -136,10 +136,10 @@ unsafe fn sift_cc_blob_ints(
     dst: *mut i64,
 ) {
     unsafe {
-        crate::r3_col_ffi::gran_tramps_b::sift_cc_blob_ints(body, body_len, nnonnull, from, n, dst)
+        crate::col::gran::tramps_b::sift_cc_blob_ints(body, body_len, nnonnull, from, n, dst)
     };
 }
-use crate::f2d_storage_ffi::compact_core_ffi::f2cv_op::{
+use crate::f2::storage::compact::exec_core::f2cv_op::{
     sift_f2c_derived_cubes_fields, sift_f2c_hyb_put_cc_ints,
 };
 
@@ -184,7 +184,8 @@ pub(crate) unsafe fn hyb_adopt_codecs_try(
                 let cu = col as usize;
                 let di = &*dsr.d.add(i);
                 if !(*dpr.dicts.add(cu)).is_null()
-                    || (di.kind != SIFT_DICT_KIND_FSST && di.kind != SIFT_DICT_KIND_ZSTD)
+                    || (di.kind != SIFT_DICT_KIND_FSST as u8
+                        && di.kind != SIFT_DICT_KIND_ZSTD as u8)
                 {
                     continue;
                 }
@@ -199,15 +200,15 @@ pub(crate) unsafe fn hyb_adopt_codecs_try(
                     buf.cast(),
                 );
                 *dpr.fsst_rawlen.add(cu) = e.len as u32;
-                *dpr.is_zstd.add(cu) = di.kind == SIFT_DICT_KIND_ZSTD;
-                if di.kind == SIFT_DICT_KIND_FSST && !di.fsst.is_null() {
+                *dpr.is_zstd.add(cu) = di.kind == SIFT_DICT_KIND_ZSTD as u8;
+                if di.kind == SIFT_DICT_KIND_FSST as u8 && !di.fsst.is_null() {
                     let fcopy = pg_alloc(ptr::null_mut(), SIFT_FSST_SIZE, false);
                     ptr::copy_nonoverlapping(di.fsst.cast::<u8>(), fcopy, SIFT_FSST_SIZE);
                     *(*pc).fsst.add(cu) = fcopy.cast();
                     *(*pc).raw.add(cu) = buf;
                     *(*pc).rawlen.add(cu) = e.len as u32;
                     (*pc).nentries += 1;
-                } else if di.kind == SIFT_DICT_KIND_ZSTD && !di.bytes.is_null() {
+                } else if di.kind == SIFT_DICT_KIND_ZSTD as u8 && !di.bytes.is_null() {
                     let cd = sift_colz_zstd_create_cdict(di.bytes.cast(), e.len as usize);
                     *(*pc).cdict.add(cu) = cd;
                     if !cd.is_null() {
@@ -322,9 +323,8 @@ pub(crate) unsafe fn hyb_remap_encode_col_try(
 
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_hybrid_encode_col_dcodes`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_hybrid_encode_col_dcodes(
-    d: *const crate::f2d_storage_ffi::abi::CDictEnc,
+    d: *const crate::f2::storage::abi::base::CDictEnc,
     sl: *const CColIn,
     nv: c_int,
 ) -> *mut u32 {
@@ -452,13 +452,4 @@ pub unsafe extern "C" fn sift_hybrid_remap_pass_granule(
     }
 }
 
-#[inline]
-pub(crate) unsafe fn sift_mem_allocset_create(
-    parent: *mut HostMemCtx,
-    name: *const core::ffi::c_char,
-) -> *mut HostMemCtx {
-    // SAFETY: forwards opaque PG MemoryContext pointer across `HostMemCtx` alias.
-    unsafe {
-        crate::r3_core_ffi::crt::runtime_ext::sift_mem_allocset_create(parent.cast(), name).cast()
-    }
-}
+pub(crate) use crate::f2::storage::compact::exec_core::adopt_api::sift_mem_allocset_create;

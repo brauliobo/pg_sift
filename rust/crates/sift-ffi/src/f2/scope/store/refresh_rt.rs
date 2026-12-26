@@ -9,8 +9,7 @@ pub(crate) use super::pg_host::{
 };
 use core::ffi::c_void;
 use core::mem::size_of;
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_abi::pg::BLCKSZ;
 use sift_abi::{SiftErrBuf, SiftStatus};
@@ -22,7 +21,7 @@ use crate::f2::cube::abi::{
 use crate::f2::cube::absorbed::sift_rs_f2a_scope_absorbed_read;
 use crate::f2::cube::object::sift_rs_f2a_scope_meta_close;
 use crate::f2::cube::pool::sift_scpool_attach_budget;
-use crate::f2d_storage_ffi::abi_structs::CSiftPartDesc;
+use crate::f2::storage::abi::structs::CSiftPartDesc;
 
 use super::SIFT_PAGE_PAYLOAD;
 use super::absorb_rt::{
@@ -53,11 +52,8 @@ use super::store_structs::{
     sift_pg_horizon_vac_begin, sift_pg_horizon_vac_end, sift_pg_mem_budget_maint, sift_pg_meta_map,
 };
 
-#[allow(unused_imports)]
 use crate::f2::consts::SIFT_SMETA_L2_ONLY;
-use crate::f2::scope::common::SIFT_SCOPE_FRESH;
-use crate::f2::scope::common::SIFT_SCOPE_URGENT;
-use crate::f2::scope::common::SIFT_SMETA_OPEN_LAZY_TOPK;
+use crate::f2::scope::common::{SIFT_SCOPE_FRESH, SIFT_SCOPE_URGENT, SIFT_SMETA_OPEN_LAZY_TOPK};
 
 /// Exact C ABI mirror of `SiftScopeBuildSpec` budget fields (offsets 2192..2216).
 #[repr(C)]
@@ -69,7 +65,6 @@ struct BuildSpecBudgetPrefix {
 }
 
 /// Exact C ABI mirror of `SiftV3DiffPlan` (64 bytes).
-#[allow(unused_imports)]
 use crate::f2::scope::store::v3_rt::CV3DiffPlan;
 
 use crate::f2::scope::store::common::CScopeNewPart;

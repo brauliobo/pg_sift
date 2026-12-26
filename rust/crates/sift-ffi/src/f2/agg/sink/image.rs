@@ -2,7 +2,7 @@
 //! - `sift_f2_pull_image_elems`
 //! - `sift_f2_pull_image_group`
 
-pub(crate) use crate::f2e_f2agg_ffi::leaf_f2e::{
+pub(crate) use crate::f2::agg::leaf::ops::{
     sift_f2e_pg_pull_image_finish, sift_f2e_pg_pull_image_view,
     sift_f2e_pg_pull_read_and_patch_images,
 };
@@ -12,20 +12,17 @@ use core::ptr;
 
 use sift_vec::VEC_PAD;
 
-use crate::agg_exec_f2_ffi::{CSiftStrView, SVEC_I64, SVEC_STRVIEW};
-use crate::am_table_ffi::col_api::sift_arr_img_next;
-use crate::am_table_ffi::col_api::sift_arr_img_open;
-use crate::f2e_f2agg_ffi::pred_ext::CSiftArrImg;
-use crate::r3_f2as_ffi::sink_ext_slice::make_strview;
+use crate::agg_core::exec::{CSiftStrView, SVEC_I64, SVEC_STRVIEW};
+use crate::f2::agg::sink::slice::make_strview;
+use crate::f2::agg::source::pred_ext::CSiftArrImg;
+use crate::table::col::api::{sift_arr_img_next, sift_arr_img_open};
 use sift_abi::SiftErrBuf;
 
-#[allow(unused_imports)]
 use crate::abi::consts::SIFT_ARR_TEXT;
 use crate::f2::agg::consts::SIFT_ARR_END;
 const SIFT_ARR_NULL: i32 = 1;
 
 /// C-ABI mirror of `SiftStrCell` (`src/col/granule/granule.h`).
-#[allow(unused_imports)]
 pub use crate::abi::sift_types::CSiftStrCell;
 
 /// Extracted `SiftF2Pull` fields for image-array group decoding.
@@ -258,13 +255,11 @@ pub unsafe fn sift_f2_pull_image_group(p: *mut c_void, g: c_int) {
     let iv = unsafe { load_pull_image_view(p, g) };
     let nalloc = (iv.n as usize).max(1);
     // SAFETY: allocates `img` and `tag` scratch buffers in `CurrentMemoryContext`.
-    let img: *mut CSiftStrCell = unsafe {
-        crate::f2::agg::compat::f2e_f2agg_ffi::host_alloc_typed(ptr::null_mut(), nalloc, 8, false)
-    };
+    let img: *mut CSiftStrCell =
+        unsafe { crate::f2::agg::common::host_alloc_typed(ptr::null_mut(), nalloc, 8, false) };
     // SAFETY: allocates `tag` scratch buffer.
-    let tag: *mut u8 = unsafe {
-        crate::f2::agg::compat::f2e_f2agg_ffi::host_alloc_typed(ptr::null_mut(), nalloc, 1, false)
-    };
+    let tag: *mut u8 =
+        unsafe { crate::f2::agg::common::host_alloc_typed(ptr::null_mut(), nalloc, 1, false) };
     if img.is_null() || tag.is_null() {
         return;
     }

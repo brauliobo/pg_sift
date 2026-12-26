@@ -17,14 +17,13 @@ use super::{
     sift_agg_map_dim_ldim_first, sift_agg_map_dim_ldim_next, sift_agg_preagg_scope_cell_mult,
     sift_agg_scope_spec_scalable, sift_pg_map_chunk_cx, sift_pg_map_dist_batch_read,
 };
-use crate::f2e_f2agg_ffi::map_abi::{CMapCellPlan, CMapPreagg, budget_try_reserve, zone_const};
-use crate::f2e_f2agg_ffi::preagg_cells::CSiftPreaggMeasure;
-use crate::f2e_f2agg_ffi::preagg_elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
-use crate::f2e_f2agg_ffi::preagg_live_ffi::{CLiveDistRef, CLiveGran};
-use crate::f2e_f2agg_ffi::preagg_scope::{CSiftKeyDict, CSiftPreaggGroupHdr};
-use crate::f2e_f2agg_ffi::{host_alloc_in, host_realloc_ptr};
+use crate::f2::agg::common::{err_failed, err_status, finish_out, host_alloc_in, host_realloc_ptr};
+use crate::f2::agg::map::abi::{CMapCellPlan, CMapPreagg, budget_try_reserve, zone_const};
+use crate::f2::agg::preagg::cells::CSiftPreaggMeasure;
+use crate::f2::agg::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
+use crate::f2::agg::preagg::live::{CLiveDistRef, CLiveGran};
+use crate::f2::agg::preagg::scope::{CSiftKeyDict, CSiftPreaggGroupHdr};
 use crate::guard::{opt_slice, opt_slice_mut};
-use crate::r3_f2as_ffi::{err_failed, err_status, finish_out};
 use sift_abi::{SiftErrBuf, SiftStatus};
 
 /// Rust implementation of `sift_agg_map_build_cell_plan`.
@@ -122,7 +121,7 @@ pub(crate) unsafe fn map_build_cell_plan_rs(
                 }
                 if mr.use_month_cells {
                     let mut cmatch = 1u32;
-                    if !crate::f2e_f2agg_ffi::map_dim_ffi::sift_agg_map_cell_month_matches(
+                    if !crate::f2::agg::map::dim::sift_agg_map_cell_month_matches(
                         m,
                         cd,
                         grp,
@@ -225,14 +224,14 @@ unsafe fn push_dist_bin(
                         (*m).period_row = *(*m).match_rows.add(p as usize);
                     }
                     for &val in values {
-                        crate::f2e_f2agg_ffi::map_cell_dims_rs(m, grp, n, err);
+                        crate::f2::agg::map_helpers::map_cell_dims_rs(m, grp, n, err);
                         if err_failed(err) {
                             return n;
                         }
                         if bin >= 0 {
-                            crate::f2e_f2agg_ffi::map_bin_value_rs(m, cd, bin, n);
+                            crate::f2::agg::map_helpers::map_bin_value_rs(m, cd, bin, n);
                         }
-                        crate::f2e_f2agg_ffi::preagg_elem::dicts::sift_agg_preagg_dict_str_vec(
+                        crate::f2::agg::preagg::elem::dicts::sift_agg_preagg_dict_str_vec(
                             &mut (*m).dv,
                             dict,
                             val,
@@ -379,12 +378,15 @@ pub(crate) unsafe fn sift_rs_map_fold_dist_cells(
                 let mut cap = 0u32;
                 if mode == DIST_SRC_LIST {
                     cap = if is_str {
-                        mr.pb.ddict[d as usize].d.n.max(SIFT_PAG_DIST_LIST_MAX)
+                        mr.pb.ddict[d as usize]
+                            .d
+                            .n
+                            .max(SIFT_PAG_DIST_LIST_MAX as u32)
                     } else {
                         SIFT_PAG_DIST_PACKED_MAX
                     };
                     let m_cx = sift_pg_map_chunk_cx(m.cast());
-                    crate::f2e_f2agg_ffi::preagg_dist::verify::sift_agg_preagg_dist_dvals_grow(
+                    crate::f2::agg::preagg::dist::verify::sift_agg_preagg_dist_dvals_grow(
                         m_cx,
                         &mut mr.dvals,
                         &mut mr.dvals_cap,

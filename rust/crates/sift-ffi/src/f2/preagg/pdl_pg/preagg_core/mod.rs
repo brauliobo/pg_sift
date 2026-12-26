@@ -14,12 +14,12 @@ use super::derived_bind::{derived_base_oid_rs, derived_bound_rs, derived_kind_rs
 use super::lookup_ddl::list_lookup_option_ptr;
 use super::*;
 use crate::f2::preagg::api::abi::{CColSchema, CDerivedBase, CDv, CPart, CPreaggIndexSpec};
+use crate::f2::preagg::common::f2c_phase_visit;
 use crate::f2::preagg::cond::{
     SiftPreaggCondPred as SiftPreaggCondPredC, SiftPreaggCondTerm as SiftPreaggCondTermC,
     sift_preagg_cond_canonicalize,
 };
 use crate::f2::preagg::derived_abi::SiftConnStamp;
-use crate::f2::preagg::f2c_phase_visit;
 use crate::f2::preagg::lookup_deps::{SiftDerivedListHdr, SiftDerivedListPart};
 use crate::f2::preagg::lookup_host_rs::{sift_derived_list_mvcc_ok, sift_derived_list_unlock};
 use crate::f2::preagg::overlay::{
@@ -27,13 +27,10 @@ use crate::f2::preagg::overlay::{
 };
 
 mod part1;
-#[allow(unused_imports)]
-pub use self::part1::*;
+pub(crate) use self::part1::*;
 
 pub(super) const SIFT_PREAGG_COND_MAX_TERMS: usize = 4;
-pub(super) use crate::f2::preagg::common::SIFT_PCOND_EQ;
-pub(super) use crate::f2::preagg::common::SIFT_PCOND_ISNULL;
-pub(super) use crate::f2::preagg::common::SIFT_PCOND_NOTNULL;
+pub(super) use crate::f2::preagg::common::{SIFT_PCOND_EQ, SIFT_PCOND_ISNULL, SIFT_PCOND_NOTNULL};
 pub(super) const SIFT_PCOND_VAL_NONE: u8 = 0;
 pub(super) use crate::f2::preagg::common::SIFT_PCOND_VAL_I64;
 pub(super) const PDL_GRANULE_ROWS: u32 = sift_abi::format::SIFT_GRANULE_ROWS as u32;
@@ -573,7 +570,7 @@ pub(crate) unsafe fn sift_derived_list_stamps_current(
         let entry = hs.p[2].cast::<JournalEntry>();
         if hs.u[0] == 0 {
             if qa(1, ptr::null(), ptr::null(), 10) == 0 {
-                unsafe { crate::f2d_storage_ffi::f2_journal_ffi::ops::sift_f2_journal_flush() };
+                unsafe { crate::f2::storage::root::journal::ops::sift_f2_journal_flush() };
             }
             let cur = unsafe { sift_derived_list_mvcc_ok(lookup, snap) };
             unsafe { (*entry).current = cur };

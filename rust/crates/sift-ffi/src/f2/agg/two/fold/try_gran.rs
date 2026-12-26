@@ -13,32 +13,32 @@ use sift_f2_agg::two_preagg::par_reduce::fill_dense_sel_mask;
 
 use crate::agg_core::exec::CSiftBatchSel;
 use crate::agg_core::exec::gather::sift_gather_width;
-use crate::f2_source::two_core::abi::{
+use crate::f2::agg::common::{err_failed, sift_host_pg_mcxt_reset};
+use crate::f2::agg::preagg::dist::sift_agg_preagg_dist_dvals_grow;
+use crate::f2::agg::preagg::elem::sift_agg_preagg_dict_str_vec;
+use crate::f2::agg::preagg::elem_month::{
+    CSiftF2GranOffer, CSiftPreaggCubeDesc, sift_agg_preagg_range_set_period_row,
+};
+use crate::f2::agg::preagg::scope::{CSiftKeyDict, CSiftPreaggGroupHdr};
+use crate::f2::agg::source::totals::CAggAcc;
+use crate::f2::agg::two::core::abi::{
     CTwoKeyValue, CTwoPreaggCtx, TWO_DIST_SRC_DIM, TWO_MAX_AGGS, TWO_PDIST_EMPTY,
     TWO_PDIST_MODE_MASK, TWO_SAGG_C_I32, TWO_STAR_MAX_DIMS, TWO_SVEC_I32, TWO_SVEC_I64,
     TWO_SVEC_STRVIEW, TWO_VEC_WORDS, agg_class, pag_bins, pag_dist_ref, pag_fact_bins, pag_group,
     two_preagg_cell_fcnt, vec_cell_size,
 };
-use crate::f2_source::two_core::comp::{
+use crate::f2::agg::two::core::comp::{
     two_preagg_lookup_init_mult, two_preagg_lookup_next, two_preagg_lookup_rows,
 };
-use crate::f2_source::two_core::pg::{
+use crate::f2::agg::two::core::pg::{
     sift_f2pg_two_chunk_cx, sift_f2pg_two_err_op, sift_f2pg_two_exact_float,
     sift_f2pg_two_gran_dist_read, sift_f2pg_two_pfree, sift_preagg_dist_values,
 };
-use crate::f2_source::two_core::spine::{
+use crate::f2::agg::two::core::spine::{
     two_preagg_probe_spine, two_preagg_probe_spine_cached, two_preagg_put_ext_keys,
     two_preagg_put_month_key,
 };
-use crate::f2_source::two_shared::cache::{two_preagg_dist_cap, two_preagg_month_matches};
-use crate::f2_source::{err_failed, sift_host_pg_mcxt_reset};
-use crate::f2e_f2agg_ffi::agg_totals::CAggAcc;
-use crate::f2e_f2agg_ffi::preagg_dist::sift_agg_preagg_dist_dvals_grow;
-use crate::f2e_f2agg_ffi::preagg_elem::sift_agg_preagg_dict_str_vec;
-use crate::f2e_f2agg_ffi::preagg_elem_month::{
-    CSiftF2GranOffer, CSiftPreaggCubeDesc, sift_agg_preagg_range_set_period_row,
-};
-use crate::f2e_f2agg_ffi::preagg_scope::{CSiftKeyDict, CSiftPreaggGroupHdr};
+use crate::f2::agg::two::shared::cache::{two_preagg_dist_cap, two_preagg_month_matches};
 use crate::r3_aex_ffi::group_cells::{sift_rs_cells_dist_update, sift_rs_cells_update};
 use crate::r3_aex_ffi::two_hash::{CTwoHash, sift_rs_two_hash_next, sift_two_hash_slot_at};
 
@@ -563,7 +563,7 @@ impl TwoFoldHost for RsTwoFoldHost<'_> {
         unsafe {
             let offer = &*self.o;
             let z = &*self.ctx.pb.dist_zones[agg_j].add(offer.g as usize);
-            let nrows = crate::f2e_f2agg_ffi::abi_readers::gd_nrows(offer.gd.cast::<c_void>());
+            let nrows = crate::f2::agg::abi_readers::gd_nrows(offer.gd.cast::<c_void>());
             if z.nnull == nrows {
                 None
             } else {

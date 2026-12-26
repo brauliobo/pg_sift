@@ -11,7 +11,7 @@ use sift_f2_tier::curl_state::{
 };
 use sift_f2_tier::fc_shm::curl_is_transient_status;
 
-use crate::f2_store::tier::core::{SIFT_TIER_E_IO, SIFT_TIER_OK, SiftTierErrC, write_tier_err};
+use crate::f2::storage::tier::core::{SIFT_TIER_E_IO, SIFT_TIER_OK, SiftTierErrC, write_tier_err};
 use crate::ffi_guard;
 use crate::guard::opt_slice;
 
@@ -102,21 +102,18 @@ pub struct CSiftCurl {
     pub slist_free_all: unsafe extern "C" fn(*mut c_void),
 }
 
-pub(crate) use crate::f2_store::tier::curl_cb::{
+pub(crate) use crate::f2::storage::tier::curl_cb::{
     curl_response_code, curl_set_options, sift_curl_c_free_err, sift_curl_c_interrupt_pending,
     sift_curl_c_rethrow,
 };
 
-use crate::r3_core_ffi::crt::misc_host::sift_wait;
+use crate::sys::crt::host::misc_host::sift_wait;
 
 unsafe extern "C" {
     #[allow(clashing_extern_declarations)]
     fn dlsym(handle: *mut c_void, symbol: *const c_char) -> *mut c_void;
 }
-#[allow(unused_imports)]
-use crate::abi::externs::dlclose;
-#[allow(unused_imports)]
-use crate::abi::externs::dlopen;
+use crate::abi::externs::{dlclose, dlopen};
 
 #[inline]
 pub(crate) unsafe fn sift_curl_c_wait_nap(ms: c_long) {
@@ -132,7 +129,7 @@ pub(crate) unsafe fn sift_curl_open(
     out: *mut *mut c_void,
     err: *mut SiftTierErrC,
 ) -> c_int {
-    use crate::f2_store::tier::core::SIFT_TIER_E_NO_CURL;
+    use crate::f2::storage::tier::core::SIFT_TIER_E_NO_CURL;
     const DEFAULT_LIB: &CStr = if cfg!(target_os = "macos") {
         c"libcurl.4.dylib"
     } else {
@@ -151,8 +148,9 @@ pub(crate) unsafe fn sift_curl_open(
     };
     let name_s = unsafe { CStr::from_ptr(name_p) }.to_string_lossy();
     unsafe { out.write(ptr::null_mut()) };
-    let cx = unsafe { crate::f2_store::col_delta::sift_cd_pg_mcxt_op(0, ptr::null_mut()) };
-    let Ok(raw_c) = crate::f2_store::common::pg_alloc_in(cx, size_of::<CSiftCurl>(), true) else {
+    let cx = unsafe { crate::f2::storage::col_delta::sift_cd_pg_mcxt_op(0, ptr::null_mut()) };
+    let Ok(raw_c) = crate::f2::storage::common::pg_alloc_in(cx, size_of::<CSiftCurl>(), true)
+    else {
         return unsafe {
             write_tier_err(err, SIFT_TIER_E_NO_CURL, "out of memory opening libcurl")
         };

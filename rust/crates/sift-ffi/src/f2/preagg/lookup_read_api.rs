@@ -44,9 +44,7 @@ unsafe fn sift_part_section_length(
     part: *const CSiftPart,
     sec: *const CSecDirEntry,
 ) -> u64 {
-    unsafe {
-        crate::r3_f2_gp_ffi::f2_part_ffi::api::sift_part_section_length(rel, part.cast(), sec)
-    }
+    unsafe { crate::f2::storage::part::base::api::sift_part_section_length(rel, part.cast(), sec) }
 }
 #[inline]
 unsafe fn sift_part_view_section(
@@ -54,7 +52,7 @@ unsafe fn sift_part_view_section(
     part: *const CSiftPart,
     sec: *const CSecDirEntry,
 ) -> *const c_void {
-    unsafe { crate::r3_f2_gp_ffi::f2_part_ffi::api::sift_part_view_section(rel, part.cast(), sec) }
+    unsafe { crate::f2::storage::part::base::api::sift_part_view_section(rel, part.cast(), sec) }
 }
 #[inline]
 unsafe fn sift_part_read_section_bytes(
@@ -66,7 +64,7 @@ unsafe fn sift_part_read_section_bytes(
     dst: *mut c_void,
 ) {
     unsafe {
-        crate::r3_f2_gp_ffi::f2_part_ffi::api::sift_part_read_section_bytes(
+        crate::f2::storage::part::base::api::sift_part_read_section_bytes(
             rel,
             part.cast(),
             sec,
@@ -105,47 +103,34 @@ use crate::f2::preagg::lookup_deps_sec::{
     sift_deps_sec_validate_header, sift_deps_sec_validate_spec,
 };
 use crate::f2::preagg::ops::SiftPartDictC;
-use crate::f2_derived_compact_ffi::derived::{
+use crate::f2::storage::abi::structs::CSiftPart;
+use crate::f2::storage::common::{host_alloc_bytes, pg_rs_call};
+use crate::f2::storage::derived::core::{
     SiftDepsRefIter, SiftDepsRefRec, sift_deps_pool_parse, sift_deps_ref_iter_init,
     sift_deps_ref_iter_next,
 };
-use crate::f2_derived_compact_ffi::host_alloc_bytes;
-use crate::f2d_storage_ffi::abi_structs::CSiftPart;
-use crate::guard::opt_slice;
-use crate::r3_f2_gp_ffi::f2_part_ffi::CSecDirEntry;
-use crate::r3_f2_gp_ffi::f2_part_ffi::read::sift_part_section;
-use crate::r3_f2_pc_ffi::lookup_codecs_ffi::{
+use crate::f2::storage::lookup::codecs::{
     CLookupRawCubePart, copy_hdr_and_dicts, sift_lookup_raw_open,
 };
-use crate::r3_f2_pc_ffi::lookup_raw_map::{CDerivedListHdr, sift_rs_derived_list_validate_hdr};
-use crate::r3_f2_pc_ffi::lookup_route_ffi::CDerivedListBuildView;
-use crate::r3_f2_pc_ffi::pg_rs_call;
-use crate::r3_f2_pc_ffi::preagg_v2_wire::{CPreaggPart, sift_rs_preagg_part_open_embedded};
+use crate::f2::storage::lookup::raw_map::{CDerivedListHdr, sift_rs_derived_list_validate_hdr};
+use crate::f2::storage::lookup::route::CDerivedListBuildView;
+use crate::f2::storage::part::base::CSecDirEntry;
+use crate::f2::storage::part::base::read::sift_part_section;
+use crate::f2::storage::preagg::v2_wire::{CPreaggPart, sift_rs_preagg_part_open_embedded};
+use crate::guard::opt_slice;
 
-#[allow(unused_imports)]
-use crate::f2::consts::SEC_DERIVED_LIST;
-#[allow(unused_imports)]
-use crate::f2::consts::SEC_LOOKUP_DEPS;
-#[allow(unused_imports)]
-use crate::f2::consts::SEC_LOOKUP_RAW_CUBE;
+use crate::f2::consts::{SEC_DERIVED_LIST, SEC_LOOKUP_DEPS, SEC_LOOKUP_RAW_CUBE};
 use crate::f2::preagg::common::SIFT_DERIVED_LIST_BYPASS_ONLY;
 
-#[allow(unused_imports)]
 pub(crate) use crate::f2::storage::abi::DerivedStrHdr;
 
-#[allow(unused_imports)]
 pub(crate) use crate::f2::storage::lookup::raw_remap::CDerivedLookupKey;
 
-#[allow(unused_imports)]
 pub(crate) use crate::f2::storage::lookup::build_read::CDerivedLookupEntry;
 
 use crate::f2::preagg::common::MemoryContextDelete;
 
-#[inline]
-unsafe fn sift_mem_allocset_create(parent: *mut c_void, name: *const c_char) -> *mut c_void {
-    // SAFETY: calls `sift-ffi` Rust implementation directly.
-    unsafe { crate::r3_core_ffi::crt::runtime_ext::sift_mem_allocset_create(parent, name) }
-}
+use crate::f2::storage::compact::exec_core::pg_leaves::sift_mem_allocset_create;
 
 #[inline]
 unsafe fn hash_lookup_key(spec_sig: u32, key: &CDerivedLookupKey) -> i64 {
@@ -506,7 +491,6 @@ unsafe fn derived_list_open_impl(
 ///
 /// # Safety
 /// `rel` and `part` must be valid.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_derived_list_open(
     rel: *mut c_void,
     part: *const CSiftPart,
@@ -536,7 +520,7 @@ pub(crate) unsafe fn sift_derived_list_open_plan(
     rel: *mut c_void,
     part: *const CSiftPart,
 ) -> *mut SiftDerivedListPart {
-    crate::f2::preagg::f2c_phase_visit(crate::f2::preagg::F2C_PV_LIST_OPEN_PLAN);
+    crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_LIST_OPEN_PLAN);
     // SAFETY: zero live `Drop` locals across PG allocations / section reads.
     unsafe {
         let sec = sift_part_section(part.cast(), SEC_DERIVED_LIST);
@@ -613,7 +597,7 @@ pub(crate) unsafe fn sift_derived_list_open_plan(
 /// `dlp` must be null or valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_derived_list_load_deps(dlp: *mut SiftDerivedListPart) {
-    crate::f2::preagg::f2c_phase_visit(crate::f2::preagg::F2C_PV_LIST_LOAD_DEPS);
+    crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_LIST_LOAD_DEPS);
     if dlp.is_null() {
         return;
     }
@@ -703,7 +687,6 @@ pub unsafe extern "C" fn sift_derived_list_close(dlp: *mut SiftDerivedListPart) 
 ///
 /// # Safety
 /// `dlp` must be valid.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_derived_list_granule_dependent(
     dlp: *const SiftDerivedListPart,
     g: u32,
@@ -767,7 +750,7 @@ pub(crate) unsafe fn sift_derived_list_refs_match(
     cache: *mut c_void,
     route_changed: *mut bool,
 ) -> bool {
-    crate::f2::preagg::f2c_phase_visit(crate::f2::preagg::F2C_PV_DER_LIST_REFS_MATCH);
+    crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_DER_LIST_REFS_MATCH);
     // SAFETY: zero live `Drop` locals across PG cache probes / corruption calls.
     unsafe {
         if !route_changed.is_null() {

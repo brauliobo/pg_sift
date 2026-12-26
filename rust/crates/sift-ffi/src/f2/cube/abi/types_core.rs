@@ -131,7 +131,7 @@ pub struct SiftBuildSpecSnapC {
     pub member_leaf: i16,
     pub time_leaf: i16,
     pub null_filter_leaf: i16,
-    pub extra_leaf: [i16; (SIFT_SCOPE_TOPK_RINGS_CAP - 1) as usize],
+    pub extra_leaf: [i16; SIFT_SCOPE_TOPK_RINGS_CAP - 1],
     pub ntopk_rings: u8,
     pub store_l0: bool,
     pub row_filter: bool,
@@ -142,7 +142,6 @@ pub struct SiftBuildSpecSnapC {
     pub multi_part_ids: bool,
     pub l1_full_shape: bool,
     pub has_envelope: bool,
-    #[allow(dead_code)]
     pub pad0: [u8; 2],
     pub schema_hash: u64,
     pub meta_epoch: u64,
@@ -168,7 +167,6 @@ pub struct SiftBuildSpecSnapC {
     pub source_granules: u32,
     pub source_has_write_owners: bool,
     pub source_multi_part_ids: bool,
-    #[allow(dead_code)]
     pub pad1: [u8; 2],
 }
 
@@ -388,7 +386,6 @@ pub struct SiftScopeGranHeadC {
     pub pad0: u32,
     pub member: SiftScopeZoneC,
     pub member_distinct: u32,
-    #[allow(dead_code)]
     pub pad1: u32,
     pub time: SiftScopeZoneC,
     pub has_key_zone: bool,
@@ -539,7 +536,6 @@ pub struct SiftScopeEditC {
     pub pad0: u32,
     pub own: *mut i64,
     pub nown: u32,
-    #[allow(dead_code)]
     pub pad1: u32,
     pub added: *mut i64,
     pub nadded: u32,
@@ -581,7 +577,6 @@ pub struct SiftScopeDeltaStatsC {
 }
 
 /// C-ABI mirror of `SiftTimeStride`.
-#[allow(unused_imports)]
 pub use crate::abi::sift_types::CTimeStride as SiftTimeStrideC;
 
 /// C-ABI mirror of `SiftMonthMapEntry`.

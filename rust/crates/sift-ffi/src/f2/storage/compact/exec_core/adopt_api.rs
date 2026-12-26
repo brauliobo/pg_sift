@@ -13,28 +13,28 @@ use sift_f2_compact::compact_exec::{
 use sift_host::SiftError;
 
 use crate::c_host::sift_host_check_interrupts;
-use crate::f2d_storage_ffi::abi::{
+use crate::f2::storage::abi::base::{
     CDvXmaxEntry, CGranuleDesc, CPendDelRec, INVALID_BLOCK_NUMBER, pg_free, sift_f2d_alloc_huge,
     sift_f2d_current_mcxt, sift_f2d_mcxt_delete, sift_f2d_mcxt_reset, sift_f2d_mcxt_switch,
     sift_f2d_repalloc_huge, sift_f2d_xid_horizon_status,
 };
 #[cfg(feature = "testing")]
-use crate::f2d_storage_ffi::abi_structs::CSiftPartSpec;
-use crate::f2d_storage_ffi::abi_structs::{CSiftPart, CSiftPartDesc};
-use crate::f2d_storage_ffi::compact_core_ffi::ext::{
+use crate::f2::storage::abi::structs::CSiftPartSpec;
+use crate::f2::storage::abi::structs::{CSiftPart, CSiftPartDesc};
+use crate::f2::storage::common::{err_from_buf, invalid_err};
+use crate::f2::storage::compact::exec::{CSiftCompactDeletes, CSiftDv, CSiftDvGran};
+use crate::f2::storage::compact::exec_core::ext::{
     sift_compact_open_input, sift_compact_release_outputs_dv,
 };
-use crate::f2d_storage_ffi::compact_exec_ffi::{CSiftCompactDeletes, CSiftDv, CSiftDvGran};
-use crate::f2d_storage_ffi::{err_from_buf, invalid_err};
-use crate::guard::opt_slice;
-use crate::r3_core_ffi::CFullTransactionId;
-use crate::r3_core_ffi::xid_cache::{CXidHorizonCache, sift_xid_horizon_init};
-use crate::r3_f2_gp_ffi::del_ops_ffi::delete::sift_del_locate;
-use crate::r3_f2_gp_ffi::delvec_ffi::api::{
+use crate::f2::storage::l0::del_ops::delete::sift_del_locate;
+use crate::f2::storage::l0::delvec::api::{
     sift_dv_image_merge, sift_dv_image_read, sift_dv_walk_begin, sift_dv_walk_next,
 };
-use crate::r3_f2_gp_ffi::delvec_ffi::dv_exports::{sift_dv_gran_free, sift_dv_walk_end};
-use crate::r3_f2_gp_ffi::delvec_ffi::{CDvGran, CDvMark, CDvWalk};
+use crate::f2::storage::l0::delvec::dv_exports::{sift_dv_gran_free, sift_dv_walk_end};
+use crate::f2::storage::l0::delvec::{CDvGran, CDvMark, CDvWalk};
+use crate::guard::opt_slice;
+use crate::sys::crt::CFullTransactionId;
+use crate::sys::crt::xid_cache::{CXidHorizonCache, sift_xid_horizon_init};
 
 use super::pg_leaves::sift_f2c_fold_row_tids_fn;
 use super::pg_try::{
@@ -98,14 +98,13 @@ unsafe extern "C" {
         guard: *mut c_void,
     );
 }
-#[allow(unused_imports)]
 pub(crate) use crate::pg::externs::sift_manifest_new_gen;
 
 #[cfg(feature = "testing")]
 #[inline]
 unsafe fn sift_manifest_read_parts(
     rel: *mut c_void,
-    e: *const crate::f2d_storage_ffi::abi_structs::CSiftPartitionEntry,
+    e: *const crate::f2::storage::abi::structs::CSiftPartitionEntry,
     n_out: *mut c_int,
 ) -> *mut CSiftPartDesc {
     unsafe {
@@ -118,8 +117,11 @@ unsafe fn sift_manifest_read_parts(
 }
 
 #[inline]
-unsafe fn sift_part_granule_dir(rel: *mut c_void, part: *const CSiftPart) -> *mut CGranuleDesc {
-    (unsafe { crate::r3_col_ffi::gran_tramps_b::sift_part_granule_dir(rel, part.cast()) }).cast()
+pub(crate) unsafe fn sift_part_granule_dir(
+    rel: *mut c_void,
+    part: *const CSiftPart,
+) -> *mut CGranuleDesc {
+    (unsafe { crate::col::gran::tramps_b::sift_part_granule_dir(rel, part.cast()) }).cast()
 }
 
 #[inline]
@@ -129,13 +131,11 @@ unsafe fn sift_part_read_tids(
     dir: *const CGranuleDesc,
     g: u32,
 ) -> *mut u64 {
-    unsafe {
-        crate::r3_col_ffi::gran_tramps_b::sift_part_read_tids(rel, part.cast(), dir.cast(), g)
-    }
+    unsafe { crate::col::gran::tramps_b::sift_part_read_tids(rel, part.cast(), dir.cast(), g) }
 }
-use crate::f2d_storage_ffi::compact_core_ffi::f2cv_op::sift_f2c_adopt_limit;
+use crate::f2::storage::compact::exec_core::f2cv_op::sift_f2c_adopt_limit;
 #[cfg(feature = "testing")]
-use crate::f2d_storage_ffi::compact_core_ffi::f2cv_op::{
+use crate::f2::storage::compact::exec_core::f2cv_op::{
     sift_f2c_test_compact_delete_take, sift_f2c_test_delete_aborted_subxact,
 };
 
@@ -410,7 +410,6 @@ pub unsafe extern "C" fn sift_compact_collect_meanwhile(
 
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_compact_collect_settled_dead`.
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_compact_collect_settled_dead(
     rel: *mut c_void,
@@ -465,7 +464,6 @@ pub unsafe extern "C" fn sift_compact_collect_settled_dead(
 
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_compact_collect_unsettled_dead`.
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_compact_collect_unsettled_dead(
     rel: *mut c_void,
@@ -614,7 +612,7 @@ pub unsafe extern "C" fn sift_compact_adopt_deletes(
                         let dir = sift_part_granule_dir(rel, part);
                         let ng = (*part).hdr.ngranules;
                         let base = if (*outk).dv_blk != INVALID_BLOCK_NUMBER {
-                            let grows_c = crate::f2d_storage_ffi::abi::pg_alloc(
+                            let grows_c = crate::f2::storage::abi::base::pg_alloc(
                                 ptr::null_mut(),
                                 (ng.max(1) as usize) * size_of::<u16>(),
                                 false,
@@ -769,7 +767,6 @@ pub unsafe extern "C" fn sift_compact_test_delete_first(
 #[cfg(feature = "testing")]
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_compact_test_delete_meanwhile`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_compact_test_delete_meanwhile(
     rel: *mut c_void,
     part_id: u64,
@@ -799,7 +796,7 @@ pub unsafe extern "C" fn sift_compact_test_delete_aborted(
 ) {
     // SAFETY: locates `part_gen` and delegates subtransaction rollback to C leaf helper.
     unsafe {
-        let mut e: crate::f2d_storage_ffi::abi_structs::CSiftPartitionEntry = zeroed();
+        let mut e: crate::f2::storage::abi::structs::CSiftPartitionEntry = zeroed();
         if !sift_manifest_find_entry(rel, part_id, key_lo, &mut e) {
             run_pg_call(rel, || {
                 Err(SiftError::InvalidParam {
@@ -825,6 +822,6 @@ pub(crate) unsafe fn sift_mem_allocset_create(
 ) -> *mut HostMemCtx {
     // SAFETY: forwards opaque PG MemoryContext pointer across `HostMemCtx` alias.
     unsafe {
-        crate::r3_core_ffi::crt::runtime_ext::sift_mem_allocset_create(parent.cast(), name).cast()
+        crate::sys::crt::host::runtime_ext::sift_mem_allocset_create(parent.cast(), name).cast()
     }
 }

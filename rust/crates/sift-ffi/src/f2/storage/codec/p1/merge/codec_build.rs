@@ -199,7 +199,7 @@ pub(crate) fn p1_build_shared_codecs_impl(
     let old = unsafe { sift_r3_mcxt_current() };
     // SAFETY: creates temporary merge and shared-codecs contexts.
     let (tmp, sc_cx) = unsafe {
-        crate::r3_f2_gp_ffi::p1_codecs_ffi::wire::rb_ctx_create_pair(
+        crate::f2::storage::codec::p1::wire::rb_ctx_create_pair(
             old,
             c"sift f2 p1 merge",
             c"sift f2 shared codecs",
@@ -369,7 +369,7 @@ pub(crate) fn p1_build_shared_codecs_impl(
             let dptr = unsafe { *sc.dicts.add(c) };
             let skip_promo = !dptr.is_null()
                 // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                && unsafe { (*dptr).n } <= SIFT_PAG_DIST_BM_BITS
+                && unsafe { (*dptr).n } <= SIFT_PAG_DIST_BM_BITS as u32
                 // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
                 && unsafe { sift_r3_p1_preagg_decl_distinct(f.spec.preagg_decl, c as c_int) };
             if m.kind == (SIFT_CELL_STR as u8) && m.astext && m.str_p.len() >= 64 && !skip_promo {

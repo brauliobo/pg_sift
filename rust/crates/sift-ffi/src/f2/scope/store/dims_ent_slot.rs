@@ -1,7 +1,6 @@
 //! Thin FFI shims bridging `dims.c`, `ent.c`, and `slot.c` algorithms to
 //! `#![forbid(unsafe_code)]` `sift-f2-scope-store::{dims_decode, ent_slot_alg}`.
 
-use core::ffi::c_void;
 use core::slice;
 
 use sift_f2_scope_store::dims_decode::{
@@ -551,10 +550,4 @@ pub(crate) unsafe fn sift_rs_f2b_match_single_day_meas(
             slice::from_raw_parts_mut(out_idx, nmeas as usize),
         )
     }
-}
-
-/// Unused-void sentinel helper to keep `c_void` clean if extended.
-#[inline]
-pub(crate) fn _void_ptr_is_null(p: *const c_void) -> bool {
-    p.is_null()
 }

@@ -10,7 +10,6 @@ use sift_f2_manifest::wire::SiftManifestScopeRef;
 
 use super::abi::{F2aRemapRunC, SiftF2aPgArgs, SiftScopeMetaC, f2a_op};
 
-#[allow(unused_imports)]
 use crate::f2::consts::SIFT_SCOPEREF_ACTIVE;
 
 unsafe fn inspect_row(

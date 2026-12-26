@@ -6,10 +6,8 @@
 
 use core::ffi::c_void;
 use core::mem::size_of;
-use core::ptr;
-use core::slice;
-use sift_abi::format::SIFT_PDIM_DICT32;
-use sift_abi::format::SIFT_PDIM_IMAGE32;
+use core::{ptr, slice};
+use sift_abi::format::{SIFT_PDIM_DICT32, SIFT_PDIM_IMAGE32};
 use sift_abi::pg::BLCKSZ;
 
 use sift_f2_preagg::assemble::gran_cell_count;
@@ -20,9 +18,11 @@ use sift_f2_preagg::wire::{
 
 const SIFT_PAG_CELL_COUNTS_MAGIC: u32 = 0x4343_4150; // "PACC"
 const SIFT_PAG_CELL_COUNTS_VERSION: u16 = 1;
-const SIFT_PAG_FAMILY_META_MAGIC: u32 = 0x4D46_4150; // "PAFM"
+
+use crate::f2::consts::SIFT_PAG_FAMILY_META_MAGIC; // "PAFM"
 const SIFT_PAG_FAMILY_META_VERSION_1: u16 = 1;
-const SIFT_PAG_FAMILY_META_VERSION: u16 = 2;
+
+use crate::f2::consts::SIFT_PAG_FAMILY_META_VERSION;
 
 const SIFT_CFAM_CAL_DAY: u16 = 1 << 0;
 const SIFT_CFAM_CAL_WEEK: u16 = 1 << 1;
@@ -34,26 +34,16 @@ const SIFT_CFAM_CAL_HOUR: u16 = 1 << 6;
 const SIFT_CFAM_CAL_DATE_SRC: u16 = 1 << 7;
 const SIFT_CFAM_CAL_TS_SRC: u16 = 1 << 8;
 
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_CFAM_DICT_BASE_REF;
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_CFAM_DICT_IMAGE32;
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_CFAM_DICT_OWN;
+use crate::f2::consts::{SIFT_CFAM_DICT_BASE_REF, SIFT_CFAM_DICT_IMAGE32, SIFT_CFAM_DICT_OWN};
 
-use crate::f2_derived_compact_ffi::host_alloc_bytes;
-use crate::f2_derived_compact_ffi::preagg_types::SiftPreaggCubeDesc;
+use crate::f2::storage::common::host_alloc_bytes;
+use crate::f2::storage::preagg::types::SiftPreaggCubeDesc;
 
 use super::soa_pack::{SiftPreaggSecHdr, SiftPreaggSketchSpec};
 use super::soa_read::host_alloc_copy;
 
 const SIFT_PAG_CUBE_META_VER1_SIZE: usize = 56;
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_PDIM_DATE_DAY;
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_PDIM_DATE_YEAR;
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_PDIM_TS_DAY;
+use crate::f2::consts::{SIFT_PDIM_DATE_DAY, SIFT_PDIM_DATE_YEAR, SIFT_PDIM_TS_DAY};
 use crate::f2::preagg::common::SIFT_PDIM_MONTH;
 /// C-ABI mirror of `SiftPreaggCellCountsHdr` in `src/col/f2/preagg/cell_counts.h` (16 bytes).
 #[repr(C)]
@@ -158,19 +148,9 @@ pub struct SiftPreaggPartView {
     pub read: *mut c_void,
 }
 
-#[inline]
-const fn fmix64(mut k: u64) -> u64 {
-    k ^= k >> 33;
-    k = k.wrapping_mul(0xff51_afd7_ed55_8ccd);
-    k ^= k >> 33;
-    k = k.wrapping_mul(0xc4ce_b9fe_1a85_ec53);
-    k ^ (k >> 33)
-}
+use crate::f2::preagg::distinct::fmix64;
 
-#[inline]
-const fn align8(n: u64) -> u64 {
-    (n + 7) & !7
-}
+use crate::f2::storage::abi::granule::maxalign64 as align8;
 
 #[inline]
 fn c_layout_to_rust(layout: u32) -> Option<WireLayout> {

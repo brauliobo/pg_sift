@@ -10,26 +10,25 @@ pub use self::stamp::{
 };
 
 use core::ffi::{c_int, c_void};
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::c_host::sift_host_check_interrupts;
-use crate::f2d_storage_ffi::abi::CPendDelRec;
-use crate::r3_f2_gp_ffi::del_ops_ffi::{
+use crate::f2::storage::abi::base::CPendDelRec;
+use crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current;
+use crate::f2::storage::common::{
+    corrupt_err, err_from_buf, invalid_err, scope_alloc, scope_free, status_from_eb,
+};
+use crate::f2::storage::l0::del_ops::{
     CPendDelPageData, INVALID_BLOCK_NUMBER, SIFT_PD_CHAIN_UNSETTLED, SIFT_PD_TID_MASK,
     SIFT_PD_TID_RUN, SIFT_PD_TID_SUCC, SIFT_PD_TID_UPDATED, SIFT_PEND_DEL_REV,
     SIFT_PEND_DEL_SETTLED, SIFT_PEND_DEL_WAIT_MASK, sift_r3_del_global_vis_removable_fxid,
     sift_r3_del_page_get_used, sift_r3_del_pd_read_page_try,
 };
-use crate::r3_f2_gp_ffi::delvec_ffi::{CChainStamp, fxid_follows, fxid_is_valid, xid_is_normal};
-use crate::r3_f2_gp_ffi::granule_abi::sift_r3_mcxt_current;
-use crate::r3_f2_gp_ffi::rowbuf_ffi::sift_r3_rb_alloc;
-use crate::r3_f2_gp_ffi::{
-    corrupt_err, err_from_buf, invalid_err, scope_alloc, scope_free, status_from_eb,
-};
+use crate::f2::storage::l0::delvec::{CChainStamp, fxid_follows, fxid_is_valid, xid_is_normal};
+use crate::f2::storage::l0::rowbuf::sift_r3_rb_alloc;
 
 use crate::f2::storage::abi::consts::WALK_MAX;
 
@@ -82,7 +81,7 @@ pub(crate) unsafe fn sift_r3_pend_page_lsn(page: *const u8) -> u64 {
     sift_f2_l0::l0_wire::slab_page_lsn(unsafe { &*page.cast::<[u8; sift_abi::SIFT_RS_BLCKSZ]>() })
 }
 
-pub use crate::r3_f2_gp_ffi::del_ops_ffi::pg_leaf::{
+pub use crate::f2::storage::l0::del_ops::pg_leaf::{
     sift_r3_pend_can_place_try, sift_r3_pend_clear_prev_try, sift_r3_pend_count_read,
     sift_r3_pend_global_vis_removable_xid, sift_r3_pend_meta_new_try,
     sift_r3_pend_meta_release_try, sift_r3_pend_release_until_quiet, sift_r3_pend_wal_conflict_try,
@@ -150,7 +149,7 @@ fn pd_decode(page: *const u8, out: &mut [CPendDelRec]) -> Option<usize> {
     Some(n)
 }
 
-fn alloc_huge(bytes: usize, zero: bool) -> Result<*mut c_void, SiftError> {
+pub(crate) fn alloc_huge(bytes: usize, zero: bool) -> Result<*mut c_void, SiftError> {
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
     let cx = unsafe { sift_r3_mcxt_current() };

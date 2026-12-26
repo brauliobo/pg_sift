@@ -11,7 +11,7 @@ use core::ptr;
 
 use sift_f2_derived::dir_codec::{dirty_range_bisect_mid, range_count_dirty, range_has_dirty};
 
-use crate::f2_derived_compact_ffi::{host_alloc_bytes, host_free_ptr};
+use crate::f2::storage::common::{host_alloc_bytes, host_free_ptr};
 use crate::guard::{opt_slice, opt_slice_mut};
 
 use super::derived_abi::{SiftDerivedPartPlan, SiftPreaggSplitOut};

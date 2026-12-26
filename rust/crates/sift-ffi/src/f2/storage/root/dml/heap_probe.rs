@@ -12,10 +12,9 @@ use sift_f2_part::probe_write::{
 };
 use sift_host::SiftError;
 
-use crate::f2d_storage_ffi::pg_prims::sift_f2_pg_check_interrupts_try;
-use crate::f2d_storage_ffi::{check_eb, err_from_buf};
-use crate::guard::{opt_slice, run_ffi};
-use crate::r3_f2_pc_ffi::{pg_rs_call, pg_rs_call_out};
+use crate::f2::storage::common::{check_eb, err_from_buf, pg_rs_call_out};
+use crate::f2::storage::root::pg_prims::sift_f2_pg_check_interrupts_try;
+use crate::guard::opt_slice;
 
 pub type DeadBatchFn = unsafe extern "C" fn(*mut c_void, *const ProbeDeadHitC, c_int);
 
@@ -104,7 +103,7 @@ use super::dml_prims::{
     sift_f2s3_hp_tuplesort_reset_try, sift_f2s3_hp_tuplesort_sort_try, sift_f2s3_hp_vm_check_try,
     sift_f2s3_hp_vm_contains,
 };
-use crate::f2d_storage_ffi::f2_root_host::F2rCall;
+use crate::f2::storage::root::host::F2rCall;
 
 /// Rust-side stream span callback invoked by C `read_stream_next_buffer` during `sift_f2s3_hp_read_sorted_try`.
 #[unsafe(no_mangle)]
@@ -555,49 +554,5 @@ pub unsafe extern "C" fn sift_heap_probe_ended(
         pg_rs_call_out(heap, false, |out, eb| {
             sift_f2s3_hp_ended_try(heap, tid, xmin, cmin, del, out, eb)
         })
-    }
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_heap_probe_begin(
-    pr: *mut *mut HeapProbe,
-    heap: *mut c_void,
-    skip_visible: bool,
-    apply: DeadBatchFn,
-    arg: *mut c_void,
-) {
-    unsafe {
-        pg_rs_call(heap, |eb| {
-            run_ffi(eb, || {
-                let hp = HeapProbe::new(heap, skip_visible, apply, arg)?;
-                *pr = Box::into_raw(Box::new(hp));
-                Ok(())
-            })
-        });
-    }
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_heap_probe_add(pr: *mut *mut HeapProbe, tid: u64, part_slot: u16) {
-    let p = unsafe { &mut **pr };
-    let heap = p.heap;
-    unsafe { pg_rs_call(heap, |eb| run_ffi(eb, || p.add(tid, part_slot))) };
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_heap_probe_flush(pr: *mut *mut HeapProbe) {
-    let p = unsafe { &mut **pr };
-    let heap = p.heap;
-    unsafe { pg_rs_call(heap, |eb| run_ffi(eb, || p.flush())) };
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_heap_probe_end(pr: *mut *mut HeapProbe) {
-    let raw = unsafe { *pr };
-    if !raw.is_null() {
-        unsafe {
-            *pr = ptr::null_mut();
-            Box::from_raw(raw).end();
-        }
     }
 }

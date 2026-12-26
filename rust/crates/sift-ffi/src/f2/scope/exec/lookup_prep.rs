@@ -13,11 +13,11 @@ use sift_f2_agg::scope::r3_exec::{
     SCOPE_LKEY_DIM_INT, SCOPE_LKEY_MEMBER, fmix64, lookup_table_array_bytes, mix_hash_component,
 };
 
-use crate::f2::scope::legacy_r3::{
+use crate::f2::scope::common::{
     Datum, Oid, R3ScopeAggDesc, R3ScopeSpecInfo, ScopeAggAccC, check_interrupts,
     r3_pg_scope_spec_info,
 };
-use crate::f2_storage::cube::SiftMeasMaskC;
+use crate::f2::storage::cube::core::SiftMeasMaskC;
 
 pub(crate) use crate::f2::scope::common::SCOPE_LOOKUP_MAX_KEYS;
 const SIFT_SCOPE_LOOKUP_MAX_ROWS: usize = 16384;

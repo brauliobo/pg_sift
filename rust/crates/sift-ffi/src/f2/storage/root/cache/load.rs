@@ -7,16 +7,15 @@ use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::f2d_storage_ffi::abi::pg_free;
-use crate::f2d_storage_ffi::abi_structs::{CSiftManifestRead, CSiftPartDesc, CSiftPartitionEntry};
-use crate::f2d_storage_ffi::err_from_buf;
-use crate::f2d_storage_ffi::f2_tail_ffi::prims::{
+use crate::f2::storage::abi::base::pg_free;
+use crate::f2::storage::abi::structs::{CSiftManifestRead, CSiftPartDesc, CSiftPartitionEntry};
+use crate::f2::storage::common::{err_from_buf, pg_mcxt_delete};
+use crate::f2::storage::root::pg_prims::mf_read_parts;
+use crate::f2::storage::root::tail::prims::{
     sift_f2s3_chk_mcxt_create_try, sift_f2s3_chk_mcxt_switch, sift_f2s3_tail_mcxt_bytes,
 };
-use crate::f2d_storage_ffi::pg_prims::mf_read_parts;
 use crate::guard::opt_slice;
-use crate::r3_core_ffi::cachebudget_evict::sift_cache_limit_bytes;
-use crate::r3_f2_pc_ffi::pg_mcxt_delete;
+use crate::sys::crt::cachebudget_evict::sift_cache_limit_bytes;
 
 use super::*;
 
@@ -38,7 +37,7 @@ unsafe fn load_snap(
     let mut nscopes: c_int = 0;
     let mut scratch = ptr::null_mut();
     let mut eb = SiftErrBuf::zeroed();
-    crate::f2d_storage_ffi::check_eb(
+    crate::f2::storage::common::check_eb(
         unsafe {
             sift_f2s3_chk_mcxt_create_try(
                 c"sift plan snapshot read".as_ptr(),

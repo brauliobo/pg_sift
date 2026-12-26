@@ -13,7 +13,7 @@ use sift_f2_preagg::quantile_walk::{global_covers, is_global_member, record_exac
 use super::cond::SiftPreaggCondTerm;
 use super::derived_abi::SiftDerivedRecord;
 use super::derived_ops::decode_c_record;
-use crate::f2_derived_compact_ffi::preagg_types::SiftPreaggCubeDesc;
+use crate::f2::storage::preagg::types::SiftPreaggCubeDesc;
 use crate::guard::{opt_slice, opt_slice_mut};
 
 /// A constant as `cond_stream.c` found it (`SiftCondLiteral`).

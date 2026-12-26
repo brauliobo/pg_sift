@@ -2,9 +2,9 @@
 //! declared as `extern "C"` in `f2c_preagg_derived_ffi`.
 
 use crate::f2::preagg::pdl_pg::preagg_core::sift_f2c_current_mem_ctx;
-pub(crate) use crate::f2::preagg::pdl_pg::preagg_core::sift_host_f25_write_allowed;
-pub(crate) use crate::f2::preagg::pdl_pg::preagg_core::sift_host_stat_add;
-pub(crate) use crate::f2::preagg::pdl_pg::preagg_core::sift_r3_memctx_switch;
+pub(crate) use crate::f2::preagg::pdl_pg::preagg_core::{
+    sift_host_f25_write_allowed, sift_host_stat_add, sift_r3_memctx_switch,
+};
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -17,10 +17,11 @@ use crate::f2::manifest::col_delta_core::cd_att_bit;
 use crate::f2::manifest::col_delta_idx::patch_next;
 use crate::f2::manifest::col_delta_overlay::iter::sift_col_delta_find_row;
 use crate::f2::manifest::col_delta_types::{SIFT_CDCOL_IS_NULL, col_kind};
-use crate::f2_derived_compact_ffi::preagg_types::SiftPreaggCubeDesc;
-use crate::f2_derived_compact_ffi::{SiftPartBuf, host_alloc_bytes};
-use crate::r3_f2_pc_ffi::lookup_raw_map::CDerivedListHdr;
-use crate::r3_f2_pc_ffi::preagg_v2_wire::{
+use crate::f2::storage::abi::SiftPartBuf;
+use crate::f2::storage::common::host_alloc_bytes;
+use crate::f2::storage::lookup::raw_map::CDerivedListHdr;
+use crate::f2::storage::preagg::types::SiftPreaggCubeDesc;
+use crate::f2::storage::preagg::v2_wire::{
     CPreaggPart, SIFT_PAG_WIRE_COMPACT, SIFT_PAG_WIRE_LEGACY_V2, SIFT_PAG_WIRE_SOA, wire_layout_buf,
 };
 
@@ -30,14 +31,12 @@ use super::derived_abi::{SiftDerivedLedger, SiftDerivedRecord};
 use super::derived_ledger_api::record_granule_span;
 use super::derived_ops::SiftExtentC;
 
-use crate::f2::preagg::common::SIFT_DERIVED_LIST_REFS;
-use crate::f2::preagg::common::SIFT_DERIVED_LOOKUP_REFS;
-const SIFT_PREAGG_DEAD_MAX: u64 = 1228;
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_PREAGG_DEAD_PCT;
+use crate::f2::preagg::common::{SIFT_DERIVED_LIST_REFS, SIFT_DERIVED_LOOKUP_REFS};
 
-pub(crate) use crate::r3_f2_gp_ffi::f2d_rust_hooks_f::sift_f2d_f24_ext_write_allowed;
-pub(crate) use crate::r3_f2_gp_ffi::rowbuf_ffi::sift_r3_rb_granule_rows;
+use crate::f2::consts::{SIFT_PREAGG_DEAD_MAX, SIFT_PREAGG_DEAD_PCT};
+
+pub(crate) use crate::f2::storage::build::hooks_f::sift_f2d_f24_ext_write_allowed;
+pub(crate) use crate::f2::storage::l0::rowbuf::sift_r3_rb_granule_rows;
 
 unsafe extern "C" {
 
@@ -47,8 +46,7 @@ unsafe extern "C" {
 
 }
 
-use crate::f2::preagg::common::MemoryContextAllocHuge;
-use crate::f2::preagg::common::bms_next_member;
+use crate::f2::preagg::common::{MemoryContextAllocHuge, bms_next_member};
 
 /// Replaces `MemoryContextSwitchTo` (`static inline` in PG `palloc.h`).
 #[inline]
@@ -92,7 +90,7 @@ pub(crate) unsafe fn derived_list_link_flags(section: *const c_void) -> u32 {
 /// Replaces `sift_preagg_part_delta_ok`.
 #[inline]
 pub(crate) const fn preagg_part_delta_ok(nrows: u64, ndead: u64) -> bool {
-    let cap = SIFT_PREAGG_DEAD_MAX * 8;
+    let cap = SIFT_PREAGG_DEAD_MAX as u64 * 8;
     let pct = nrows * SIFT_PREAGG_DEAD_PCT / 100;
     ndead <= if cap < pct { cap } else { pct }
 }

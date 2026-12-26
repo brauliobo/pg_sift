@@ -28,12 +28,15 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::c_host::sift_host_realloc;
-use crate::f2d_storage_ffi::abi::{CColIn, CPartBuf, CPendDelRec};
-use crate::f2d_storage_ffi::granule_abi::{CChunkRef, CGranuleIn, sift_f2d_gran_part_buf_reset};
-use crate::r3_f2_gp_ffi::build_ffi::stream_finish::{
+use crate::f2::storage::abi::base::{CColIn, CPartBuf, CPendDelRec};
+use crate::f2::storage::abi::granule::{CChunkRef, CGranuleIn, sift_f2d_gran_part_buf_reset};
+use crate::f2::storage::abi::granule_gp::{
+    SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR, sift_r3_mcxt_current, sift_r3_mcxt_switch,
+};
+use crate::f2::storage::build::core::stream_finish::{
     ensure_gran_arrays_impl, stream_write_bytes_impl,
 };
-use crate::r3_f2_gp_ffi::build_ffi::{
+use crate::f2::storage::build::core::{
     CBuildPtr, CStageSliceCursor, CStreamPtr, INVALID_BLOCK_NUMBER, SIFT_AUX_KLL_FULL_ROWS,
     SIFT_AUX_KLL_MIN_ROWS, SIFT_AUX_KLL_SMALL_K, SIFT_AUX_SKIP_MIN_ROWS, SIFT_F2_FMT_2_4,
     SIFT_FRAME_ROWS, SIFT_KLL_COLS_SIZE, SIFT_MAX_PART_LEVEL, SIFT_PARTHDR_VERSION_2_3,
@@ -56,41 +59,28 @@ use crate::r3_f2_gp_ffi::build_ffi::{
     sift_r3_bs_rowbuf_reserve_child_try, sift_r3_bs_rowbuf_rows_try, sift_r3_bs_str_arena_copy_try,
     sift_r3_bs_str_arena_free, sift_r3_bs_uniq_filter_add_try, sift_r3_bs_uniq_filter_begin_try,
 };
-use crate::r3_f2_gp_ffi::f2_part_ffi::format_abi::payload_pages;
-use crate::r3_f2_gp_ffi::granule_abi::{
-    SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR, sift_r3_mcxt_current, sift_r3_mcxt_switch,
-};
-use crate::r3_f2_gp_ffi::granule_part_ffi::write_abi::{
-    CGranuleSummaryState, SIFT_GDESC_HAS_PREAGG, SIFT_GDESC_PREAGG_SKIP, SIFT_PROMO_NONE,
-};
-use crate::r3_f2_gp_ffi::p1_codecs_ffi::wire::shared_dict_code_impl;
-use crate::r3_f2_gp_ffi::p1_codecs_ffi::{
-    CBuildSharedCodecs, rowbuf_values, sift_r3_p1_ctx_mem_allocated, sift_r3_p1_mem_release_os,
-    sift_r3_p1_preagg_v2_plan_try,
-};
-use crate::r3_f2_gp_ffi::rowbuf_ffi::{
-    CRowBuf, CRows, FROZEN_TRANSACTION_ID, SIFT_BOUND_BYTES, rowbuf_is_child,
-    sift_r3_rb_ctx_delete, sift_r3_rb_ctx_reset,
-};
-use crate::r3_f2_gp_ffi::stream_aux_ffi::{
+use crate::f2::storage::build::stream_aux::{
     sift_r3_saux_meta_minor, sift_r3_saux_part_buf_reserve, sift_r3_stream_km_add,
     sift_r3_stream_point_add, sift_r3_stream_skip_add,
 };
-use crate::r3_f2_gp_ffi::{err_from_buf, scope_alloc, scope_free, status_from_eb};
+use crate::f2::storage::codec::p1::wire::shared_dict_code_impl;
+use crate::f2::storage::codec::p1::{
+    CBuildSharedCodecs, rowbuf_values, sift_r3_p1_ctx_mem_allocated, sift_r3_p1_mem_release_os,
+    sift_r3_p1_preagg_v2_plan_try,
+};
+use crate::f2::storage::common::{err_from_buf, scope_alloc, scope_free, status_from_eb};
+use crate::f2::storage::granule::part::write_abi::{
+    CGranuleSummaryState, SIFT_GDESC_HAS_PREAGG, SIFT_GDESC_PREAGG_SKIP, SIFT_PROMO_NONE,
+};
+use crate::f2::storage::l0::rowbuf::{
+    CRowBuf, CRows, FROZEN_TRANSACTION_ID, SIFT_BOUND_BYTES, rowbuf_is_child,
+    sift_r3_rb_ctx_delete, sift_r3_rb_ctx_reset,
+};
+use crate::f2::storage::part::base::format_abi::payload_pages;
 
-#[inline]
-fn run_status(err: *mut SiftErrBuf, f: impl FnOnce() -> Result<(), SiftError>) -> SiftStatus {
-    crate::ffi_guard!(err, { f() })
-}
+use crate::f2::storage::build::core::build::run_status;
 
-#[inline]
-fn check_host(st: SiftStatus, eb: &SiftErrBuf) -> Result<(), SiftError> {
-    if st == SiftStatus::Ok {
-        Ok(())
-    } else {
-        Err(err_from_buf(st, eb))
-    }
-}
+use crate::f2::storage::build::core::build::check_host;
 
 unsafe fn cursor_row_str_bytes(cur: &CStageSliceCursor, r: usize) -> u64 {
     // SAFETY: `cur.spec` and `cur.cols` are valid for `spec.ncols` columns.
@@ -353,12 +343,12 @@ pub(crate) unsafe fn stream_flush_granule_impl(w: CStreamPtr) -> Result<(), Sift
                 }
             }
 
-            let is_cold = *w.tier() >= crate::r3_f2_gp_ffi::granule_abi::SIFT_TIER_WARM_L1;
+            let is_cold = *w.tier() >= crate::f2::storage::abi::granule_gp::SIFT_TIER_WARM_L1;
             let mut framed_large = false;
             if (*spec).ncol_ids == 0
                 && is_cold
                 && !(*w.rel()).is_null()
-                && cnt >= SIFT_FRAME_ROWS * 2
+                && cnt >= SIFT_FRAME_ROWS as i32 * 2
             {
                 let mut minor = 0u32;
                 crate::guard::host_try(|eb| sift_r3_saux_meta_minor(*w.rel(), &mut minor, eb))?;

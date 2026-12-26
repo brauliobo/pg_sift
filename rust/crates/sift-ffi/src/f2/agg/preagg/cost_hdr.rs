@@ -2,14 +2,14 @@
 //! Bounded O(1) sweep-resistant 2-queue (cold LIFO / hot LRU) cache for derived
 //! preagg ledger headers, cube stats, and family metadata.
 
-pub(crate) use crate::f2e_f2agg_ffi::leaf_f2e::{
+pub(crate) use crate::f2::agg::leaf::ops::{
     sift_f2e_pg_cost_hdr_load_miss, sift_f2e_pg_cost_hdr_meta_key,
     sift_f2e_pg_cost_hdr_sample_family_meta, sift_f2e_pg_cost_hdr_sizes,
 };
 use core::ffi::{c_int, c_void};
 use std::sync::Mutex;
 
-use crate::f2e_f2agg_ffi::preagg_source_preds::SIFT_PREAGG_MAX_CUBES;
+use crate::f2::agg::preagg::source_preds::SIFT_PREAGG_MAX_CUBES;
 
 const DERIVED_HDR_CACHE_SIZE: usize = 64;
 
@@ -18,7 +18,6 @@ const HDR_Q_COLD: u8 = 1;
 const HDR_Q_HOT: u8 = 2;
 
 use crate::f2::agg::consts::SIFT_PSYN_HAS_FAMILY_META;
-#[allow(unused_imports)]
 use crate::f2::consts::SIFT_PSYN_IS_GLOBAL;
 
 pub use sift_abi::ffi::CRelFileLocator;

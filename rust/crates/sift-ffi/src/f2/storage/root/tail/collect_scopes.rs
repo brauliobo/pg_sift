@@ -6,18 +6,16 @@ use core::ptr;
 
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_f2_wire::tags::SiftSectionTag;
 use sift_f2_wire::tail_plan::Extent;
 use sift_host::SiftError;
 
-use crate::f2d_storage_ffi::abi::pg_free;
-use crate::f2d_storage_ffi::abi_structs::CSiftPart;
-use crate::f2d_storage_ffi::err_from_buf;
-use crate::f2d_storage_ffi::xform_ops_ffi::sift_f2_pg_xform_root_free;
-use crate::f2d_storage_ffi::xform_root_cache_ffi::CSiftTransformRootView;
+use crate::f2::storage::abi::base::pg_free;
+use crate::f2::storage::abi::structs::CSiftPart;
+use crate::f2::storage::common::{err_from_buf, pg_mcxt_delete, pg_mcxt_reset};
+use crate::f2::storage::compact::xform_ops::sift_f2_pg_xform_root_free;
+use crate::f2::storage::compact::xform_root_cache::CSiftTransformRootView;
+use crate::f2::storage::part::base::read::sift_part_section;
 use crate::guard::opt_slice;
-use crate::r3_f2_gp_ffi::f2_part_ffi::read::sift_part_section;
-use crate::r3_f2_pc_ffi::{pg_mcxt_delete, pg_mcxt_reset};
 
 use super::prims::{
     CTail, CTailItem, SIFT_SCOPE_LINEAGE_ORD, SIFT_SCOPEREF_HELD, SIFT_SCOPEREF_LINEAGE,
@@ -26,10 +24,7 @@ use super::prims::{
     sift_f2s3_tail_scope_root_read_try, sift_f2s3_tail_xform_root_try,
 };
 
-#[allow(unused_imports)]
-use crate::f2::consts::SEC_SCOPE_ROOT;
-#[allow(unused_imports)]
-use crate::f2::consts::SEC_TRANSFORM_EVENT;
+use crate::f2::consts::{SEC_SCOPE_ROOT, SEC_TRANSFORM_EVENT};
 
 use super::collect::{
     admit_holder, inline_extents_of, movable_part, part_blocks_try, part_open_try, tail_add,

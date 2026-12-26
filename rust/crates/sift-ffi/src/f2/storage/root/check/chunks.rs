@@ -2,8 +2,7 @@
 
 use core::ffi::{c_int, c_void};
 use core::mem::zeroed;
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT};
 use sift_abi::ffi::CSiftArrayLayout;
@@ -15,24 +14,23 @@ use sift_f2_agg::f2_root::check_chunks::{
 };
 use sift_host::SiftError;
 
-use crate::f2_storage::key_enc::{SiftKeyValC, sift_key_enc_tuple, sift_key_val_encodable};
-use crate::f2_storage::key_marks::SiftKeyMarksC;
-use crate::f2d_storage_ffi::abi::CVariantExcSummary;
-use crate::f2d_storage_ffi::granule_abi::{
+use crate::f2::storage::abi::base::CVariantExcSummary;
+use crate::f2::storage::abi::granule::{
     CChunk, CChunkRef, CFsstChunk, CGranuleView, SIFT_CENC_ALL_NULL, SIFT_CENC_STR_FSST,
     SIFT_CHUNK_HAS_KINDS, SIFT_CHUNK_HAS_OVERFLOW, SIFT_FSST_CHECKPOINT_ROWS,
 };
-use crate::f2d_storage_ffi::granule_fsst_ffi::sift_fsst_chunk_close;
-use crate::f2d_storage_ffi::hybrid_ops_ffi::CSiftZone;
-use crate::f2d_storage_ffi::marks_ffi::CKeySpec;
-use crate::f2d_storage_ffi::{corrupt_err, err_from_buf};
+use crate::f2::storage::common::{corrupt_err, err_from_buf, pg_mcxt_reset};
+use crate::f2::storage::compact::hybrid_ops::CSiftZone;
+use crate::f2::storage::granule::dec::exports::sift_chunk_close;
+use crate::f2::storage::granule::fsst::sift_fsst_chunk_close;
+use crate::f2::storage::meta::key_enc::{SiftKeyValC, sift_key_enc_tuple, sift_key_val_encodable};
+use crate::f2::storage::meta::key_marks::SiftKeyMarksC;
+use crate::f2::storage::part::marks::CKeySpec;
 use crate::guard::opt_slice;
-use crate::r3_f2_gp_ffi::granule_dec_ffi::exports::sift_chunk_close;
-use crate::r3_f2_pc_ffi::pg_mcxt_reset;
 
-use crate::f2::storage::abi::consts::SIFT_CENC_KEY_PRESENT;
-use crate::f2::storage::abi::consts::SIFT_CENC_LIST_LEN;
-use crate::f2::storage::abi::consts::SIFT_KEY_BYTES_MAX;
+use crate::f2::storage::abi::consts::{
+    SIFT_CENC_KEY_PRESENT, SIFT_CENC_LIST_LEN, SIFT_KEY_BYTES_MAX,
+};
 
 use crate::f2::storage::abi::granule_gp::CKeyPresentHdr;
 

@@ -7,7 +7,7 @@ use core::ptr;
 
 use sift_abi::HostBufFile;
 
-use crate::r3_f2_pc_ffi::pg_rs_call;
+use crate::f2::storage::common::pg_rs_call;
 
 use super::chunk_cow::{CScopeCowDir, sift_rs_f2b_cow_open};
 use super::chunk_cow_plan::{

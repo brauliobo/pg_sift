@@ -7,18 +7,17 @@ use core::ptr;
 use sift_abi::pg::PG_MAX_ALLOC_SIZE;
 
 use super::super::derived_dirty::sift_derived_split_bisect;
+use crate::agg_core::plan::bsort::sift_bsort_end;
 use crate::c_host::sift_host_free;
 #[cfg(feature = "testing")]
 use crate::f2::preagg::sift_preagg_refresh_stats;
-use crate::f2_derived_compact_ffi::host_alloc_bytes;
-use crate::r3_apc_ffi::bsort::sift_bsort_end;
-use crate::r3_core_ffi::progress_ops::sift_progress_build_refresh;
-use crate::r3_f2_pc_ffi::derived_apply::sift_rs_derived_apply_carried_disp;
-use crate::r3_f2_pc_ffi::derived_split::{
+use crate::f2::storage::common::{host_alloc_bytes, pg_rs_call};
+use crate::f2::storage::derived::apply::sift_rs_derived_apply_carried_disp;
+use crate::f2::storage::derived::split::{
     CPreaggSplitOut, sift_rs_derived_split_add_part, sift_rs_derived_split_dirty_part,
 };
-use crate::r3_f2_pc_ffi::lookup_route_ffi::CDerivedListBuildView;
-use crate::r3_f2_pc_ffi::pg_rs_call;
+use crate::f2::storage::lookup::route::CDerivedListBuildView;
+use crate::sys::crt::progress_ops::sift_progress_build_refresh;
 
 use super::super::derived_abi::{
     SiftDerivedBuildPrefix, SiftDerivedLedger, SiftDerivedRecord, SiftDerivedResumeCursor,
@@ -230,7 +229,7 @@ pub(crate) unsafe fn derived_parallel_refresh(
             sift_host_derived_preagg_spec_meta(preagg, &mut sm);
         }
         let by_granule =
-            !preagg.is_null() && (sm.granularity == SIFT_PREAGG_GRANULE || sm.has_lookup);
+            !preagg.is_null() && (sm.granularity == SIFT_PREAGG_GRANULE as i32 || sm.has_lookup);
         let n = (*dplan).nparts;
         let max_workers = sift_derived_refresh_max_workers(heap, index);
         let lv = (*build).lookup_view.cast::<CDerivedListBuildView>();
@@ -249,7 +248,7 @@ pub(crate) unsafe fn derived_parallel_refresh(
             .cast::<SiftDerivedSourcePart>();
         let state = host_alloc_bytes(nu, true);
         let mut split = MaybeUninit::<CPreaggSplitOut>::zeroed().assume_init();
-        let part_preagg = !preagg.is_null() && sm.granularity == SIFT_PREAGG_PART;
+        let part_preagg = !preagg.is_null() && sm.granularity == SIFT_PREAGG_PART as i32;
         let mut scan = SiftDerivedRefreshScan {
             cap,
             par_min: if building { max_workers + 1 } else { 1 },

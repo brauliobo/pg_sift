@@ -1,39 +1,25 @@
 //! Rust leaf wrappers & migrated orchestration for `scan_fill_ffi` & `agg_source_batch` (replacing `f2_agg_pg_scan.c`).
-#![allow(unused_imports, dead_code)]
 
 use core::ffi::{CStr, c_char, c_int, c_void};
-use core::mem::size_of;
 use core::ptr;
 
-use sift_abi::agg::{
-    SAGG_C_F64, SAGG_C_TEXT, SAGG_COUNT_STAR, SIFT_CELL_INT, SIFT_VEC_LEN, SIFT_VEC_WORDS,
-    SVEC_DATUM, SVEC_STRVIEW,
-};
-use sift_abi::col::SIFT_COLS_INT;
+use sift_abi::agg::{SAGG_C_F64, SAGG_C_TEXT};
 use sift_abi::ffi::CRelFileLocator;
-use sift_abi::pg::{
-    BOOLOID, BYTEAOID, FLOAT8OID, INT2OID, INT4OID, INT8OID, INVALID_BUFFER, JSONBOID, TEXTOID,
-};
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::pg::{BOOLOID, INT2OID, INT4OID, INT8OID, JSONBOID, TEXTOID};
+use sift_abi::{SiftErrBuf, SiftStatus};
 
-use crate::agg_exec_f2_ffi::CSiftStrView;
-use crate::agg_exec_f2_ffi::expr_str::CSiftAggCol;
-use crate::f2e_f2agg_ffi::leaf_bridge::{
-    A_ARRAY_OP, A_BMS_OP, A_COLL_OP, A_DATUM_OP, A_ENV_GLOBALS, A_ERR_OP, A_FUNC_TZ_OP, A_LIST_OP,
-    A_MCXT_CREATE, A_MCXT_QUERY, A_NODE_UNPACK, A_REL_META, A_REL_OPEN_CLOSE, A_STAT_PHASE,
-    A_STORE_META, A_STR_NODE, A_SYSCACHE_OP, A_TYPE_OP, F2AggLeafArgs, call_a, call_b, call_c,
-    pg_list_len, pg_list_nth, pg_mcxt_alloc, pg_mcxt_current, pg_mcxt_mem_allocated,
-    pg_mcxt_switch,
+use crate::agg_core::exec::CSiftStrView;
+use crate::agg_core::exec::expr_str::CSiftAggCol;
+use crate::f2::agg::scan::fill::pg_scan_host::CF2ScanRelMeta;
+use crate::f2::agg::scan::fill::{CAggCol, CAggMember, CAggScan};
+use crate::f2::storage::leaf_bridge::{
+    A_BMS_OP, A_DATUM_OP, A_ERR_OP, A_FUNC_TZ_OP, A_LIST_OP, A_MCXT_CREATE, A_MCXT_QUERY,
+    A_NODE_UNPACK, A_REL_META, A_REL_OPEN_CLOSE, A_STAT_PHASE, A_STORE_META, A_STR_NODE, A_TYPE_OP,
+    F2AggLeafArgs, call_a, call_b, call_c, pg_list_len, pg_list_nth, pg_mcxt_alloc,
+    pg_mcxt_mem_allocated, pg_mcxt_switch,
 };
-use crate::f2e_f2agg_ffi::scan_fill_ffi::pg_scan_host::{CF2ScanRelMeta, CF2ZoneClauseInfo};
-use crate::f2e_f2agg_ffi::scan_fill_ffi::{CAggCol, CAggMember, CAggScan};
 
-use crate::f2::agg::consts::F_JSONB_ARRAY_LENGTH;
-use crate::f2::agg::consts::F_LOWER_TEXT;
-use crate::f2::agg::consts::NOT_EXPR;
-use crate::f2::agg::consts::SAGG_JX_VALUE;
-use crate::f2::agg::consts::SAGG_STAGE_UNCAST_WHERE;
-use crate::f2::agg::consts::SAGG_STAGE_WHERE;
+use crate::f2::agg::consts::{F_JSONB_ARRAY_LENGTH, SAGG_JX_VALUE};
 
 pub(crate) unsafe fn sift_pg_scan_rel_meta(
     rel: *mut c_void,
@@ -142,12 +128,7 @@ pub(crate) unsafe fn sift_pg_scan_mcxt_op(
 
 pub(crate) unsafe fn sift_pg_sf_quals_read(s: *const CAggScan, c: *const CAggCol) -> bool {
     let a = unsafe {
-        crate::f2e_f2agg_ffi::leaf_bridge::qb(
-            108,
-            0,
-            0,
-            &[s.cast_mut().cast(), c.cast_mut().cast()],
-        )
+        crate::f2::storage::leaf_bridge::qb(108, 0, 0, &[s.cast_mut().cast(), c.cast_mut().cast()])
     };
     a.b[0]
 }
@@ -271,10 +252,8 @@ pub(crate) unsafe fn sift_pg_sf_json_op(
             if a.s[1] == SAGG_JX_VALUE {
                 if op == 1 && (cls == SAGG_C_TEXT || typid == TEXTOID) {
                     unsafe {
-                        *s_out = crate::agg_exec_f2_ffi::expr_str::sift_vx_strview(
-                            a.p[2].cast(),
-                            a.w[3],
-                        );
+                        *s_out =
+                            crate::agg_core::exec::expr_str::sift_vx_strview(a.p[2].cast(), a.w[3]);
                     }
                 } else if cls == SAGG_C_F64 {
                     unsafe { *f_out = a.f[0] };

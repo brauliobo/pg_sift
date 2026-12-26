@@ -4,12 +4,11 @@
 //! - `src/col/f2/store/quals.c` (163 LOC)
 
 use core::ffi::{c_int, c_void};
-use core::mem::size_of;
 use core::ptr;
 
 use crate::agg_core::exec::f2_proj::{CSiftCell, SIFT_CELL_F8, SIFT_CELL_INT};
-use crate::f2_source::{err_failed, err_status, finish_out};
-use crate::f2e_f2agg_ffi::pred::CColView;
+use crate::f2::agg::common::{err_failed, err_status, finish_out};
+use crate::f2::agg::source::pred::CColView;
 use sift_abi::{SiftErrBuf, SiftStatus};
 
 // Verified offsets in `SiftAggProjHost` (sizeof == 96) and `SiftStoreScan` (sizeof == 4528).
@@ -17,16 +16,11 @@ const OFF_H_HEAP: usize = 48;
 const OFF_SS_POSSIBLE: usize = 4444;
 
 /// C-ABI mirror of `SiftStoreQuals` (`src/col/f2/store/scan.h`, 56 bytes).
-#[allow(unused_imports)]
 pub use crate::f2::agg::preagg::core::abi::CSiftStoreQuals;
 
-#[inline]
-unsafe fn rd<T: Copy>(base: *const c_void, off: usize) -> T {
-    // SAFETY: caller guarantees `base` is valid and `off` matches C layout.
-    unsafe { ptr::read(base.cast::<u8>().add(off).cast::<T>()) }
-}
+use crate::f2::agg::leaf::pg_leaf::rd_off as rd;
 
-use crate::f2::agg::compat::f2_source::host_proj::{
+use crate::f2::agg::proj::host::{
     sift_r3_pg_host_assert_plan_hydrated, sift_r3_pg_host_base_build,
     sift_r3_pg_host_scan_rest_col, sift_r3_pg_host_scan_rest_table, sift_r3_pg_store_bind_quals,
     sift_r3_pg_store_compile_quals, sift_r3_pg_store_par_plan, sift_r3_pg_store_par_stream,

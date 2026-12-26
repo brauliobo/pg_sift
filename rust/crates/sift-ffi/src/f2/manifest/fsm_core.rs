@@ -2,8 +2,7 @@
 //! codecs, slab bitmaps, quarantine summaries, coalescing, release guards, and
 //! tail shrink policy.
 
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_fsm::coalesce::{coalesce_extents, cut_into_classes, release_guard_check_batch};

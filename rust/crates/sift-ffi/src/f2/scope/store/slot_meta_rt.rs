@@ -13,12 +13,12 @@ use sift_abi::format::{SIFT_GRANULE_ROWS, SIFT_PART_EXT_PREAGG, SIFT_PCUBE_KIND,
 
 use crate::c_host::{sift_host_alloc, sift_host_free};
 use crate::f2::cube::abi::{SiftScopeCubeAccC, SiftScopeShapeC};
-use crate::f2d_storage_ffi::abi_structs::CSiftPartDesc;
-use crate::r3_f2_pc_ffi::pg_rs_call;
+use crate::f2::storage::abi::structs::CSiftPartDesc;
+use crate::f2::storage::common::pg_rs_call;
 
 use super::INVALID_BLOCK_NUMBER;
 use super::absorb_rt::{sift_f2s_without_absorbed, sift_pg_manifest_read_parts};
-use super::cfg_structs::{CF2Store, CPreaggPartPrefix, CScopeCfgFull, sift_pg_preagg_part_open};
+use super::cfg_structs::{CF2Store, CPreaggCubesPrefix, CScopeCfgFull, sift_pg_preagg_part_open};
 use super::delta_rt::{sift_host_pg_mcxt_reset, sift_pg_mcxt_of};
 use super::dims_ent_slot::{sift_rs_f2b_extract_replaced_rows, sift_rs_f2b_match_single_day_meas};
 use super::dims_slot_ent::sift_rs_f2b_single_day_time;
@@ -45,16 +45,10 @@ use super::w5a_structs::{
     sift_pg_w5a_seg_corrupt, sift_pg_w5a_xid_cache_init, slot_part_open,
 };
 
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_GDESC_PREAGG_SKIP;
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_SMETA_L2_ONLY;
+use crate::f2::consts::{SIFT_GDESC_PREAGG_SKIP, SIFT_SMETA_L2_ONLY};
 use crate::f2::scope::common::SIFT_F2S_EXCL_SLOTS;
-const SLOT_BATCH_MAX_GRANS: u32 = 64;
-#[allow(unused_imports)]
-use crate::f2::consts::SEC_GRANULE_DIR;
-#[allow(unused_imports)]
-use crate::f2::consts::SEC_ZONES;
+
+use crate::f2::consts::{SEC_GRANULE_DIR, SEC_ZONES, SLOT_BATCH_MAX_GRANS};
 
 #[inline]
 unsafe fn sift_smonth_merge_cube(
@@ -91,7 +85,7 @@ unsafe fn slot_preagg(p_ptr: *mut CScopeParts, s_ptr: *mut CScopeSlot) -> *const
     if !s.preagg_read {
         let old = unsafe { sift_pg_mcxt_switch(sift_pg_mcxt_of(p_ptr.cast())) };
         let part = unsafe { slot_part_open(p_ptr, s_ptr) };
-        let mut pp: *const CPreaggPartPrefix = ptr::null();
+        let mut pp: *const CPreaggCubesPrefix = ptr::null();
         unsafe {
             pg_rs_call((*p_ptr).rel, |eb| {
                 sift_pg_preagg_part_open((*p_ptr).rel, part, &mut pp, eb)
@@ -326,8 +320,8 @@ pub(crate) unsafe extern "C" fn sift_f2s_preagg_single_day(
             sift_rs_f2b_single_day_time(
                 tz.flags,
                 tz.nnull,
-                tz.min,
-                tz.max,
+                tz.lo_bits as i64,
+                tz.hi_bits as i64,
                 sc.time_unit,
                 &mut tmin,
                 &mut tmax,
@@ -470,7 +464,7 @@ pub(crate) unsafe fn sift_f2s_slot_gdesc(
                 }
                 s.zones = ptr::null_mut();
                 s.first = g;
-                s.count = (s.end - g).min(SLOT_BATCH_MAX_GRANS);
+                s.count = (s.end - g).min(SLOT_BATCH_MAX_GRANS as u32);
                 let bytes = (s.count as usize) * size_of::<CSiftGranuleDesc>();
                 let buf = sift_host_alloc(s.window.cast(), ptr::null_mut(), bytes, 0, false, eb)
                     .cast::<CSiftGranuleDesc>();
@@ -610,8 +604,8 @@ unsafe fn missing_zone(
     let mut mn = false;
     unsafe { sift_pg_w5a_col_map_info(s.map, leaf, ptr::null_mut(), ptr::null_mut(), &mut mn) };
     CSiftZone {
-        min: 0,
-        max: 0,
+        lo_bits: 0,
+        hi_bits: 0,
         nnull: if mn {
             u32::from(unsafe { (*sift_f2s_slot_gdesc(p_ptr, s_ptr, g)).nrows })
         } else {
@@ -631,8 +625,8 @@ pub(crate) unsafe fn sift_f2s_slot_zone(
     let sc = unsafe { &*(*p_ptr).sc.cast::<CScopeCfgFull>() };
     if !sc.mem.is_null() && leaf == sc.member_leaf {
         return CSiftZone {
-            min: 0,
-            max: 0,
+            lo_bits: 0,
+            hi_bits: 0,
             nnull: 0,
             flags: SIFT_ZONE_NONE,
         };
@@ -807,9 +801,9 @@ pub(crate) unsafe extern "C" fn sift_f2s_slot_gran_map(
                     && (*p.tails.add(k as usize)).has_col_delta
                 {
                     let part = slot_part_open(p_ptr, s_ptr);
-                    let entries =
-                        p.mr_entries
-                            .cast::<crate::f2d_storage_ffi::abi_structs::CSiftPartitionEntry>();
+                    let entries = p
+                        .mr_entries
+                        .cast::<crate::f2::storage::abi::structs::CSiftPartitionEntry>();
                     st = sift_pg_w5a_cdi_snapshot_map(
                         p.rel,
                         entries.add(k as usize),

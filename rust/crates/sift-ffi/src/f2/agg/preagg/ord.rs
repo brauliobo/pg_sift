@@ -1,68 +1,37 @@
-#![allow(unused_imports)]
 //! Rust port of direct datum, hybrid scan, preagg cover, two_preagg_ctx, and
 //! callback helpers previously in `src/host_pg/f2_agg_pg_f2as.c` / `_ord.c` / `_scan.c` / `_sink.c`.
 
-use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ffi::{c_int, c_void};
 use core::mem::MaybeUninit;
 use core::ptr;
 
-use sift_abi::agg::{
-    SAGG_C_I32, SIFT_CELL_F8, SIFT_CELL_INT, SIFT_VEC_LEN, SIFT_VEC_WORDS, SVEC_I64,
-};
+use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT};
 use sift_abi::col::{
     SIFT_COLT_NUMERIC, SIFT_COLT_VARLENA, SIFT_COLTAG_JNULL, SIFT_COLTAG_WIDE_BLOB,
 };
-use sift_abi::pg::DATEOID;
 use sift_abi::pg::FLOAT4OID;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 
-use crate::agg_core::exec::CSiftVec;
-use crate::agg_core::exec::gather::sift_gather_width;
-pub use crate::f2::agg::compat::f2_source::ord_ops::*;
-use crate::f2::agg::compat::f2_source::pg_bridge_a::{
-    sift_f2as_pg_mcxt_delete, sift_r3_pg_list_len, sift_r3_pg_list_nth,
+use crate::f2::agg::leaf::pg_leaf::CF2Batch;
+use crate::f2::agg::leaf::pg_req::{
+    SiftF2AsPgReq, cbs_main, f2_cur_mcxt, f2_ext_err, f2_mcxt_switch, f2_op_err, f2_palloc_in,
+    rd_off, wr_off,
 };
-use crate::f2::agg::compat::f2_source::pg_leaf::CF2Batch;
-use crate::f2::agg::compat::f2_source::pg_req::{
-    SiftF2AsPgReq, cbs_main, f2_attr_info, f2_cat_name, f2_cur_mcxt, f2_ext_err, f2_ext1,
-    f2_mcxt_create, f2_mcxt_switch, f2_op_err, f2_op_strat, f2_op1, f2_palloc_aligned,
-    f2_palloc_in, f2_pstrdup, f2_rel_close, f2_rel_fields, f2_rel_open, f2_slot_op, f2_type_oid,
-    ptr_off_mut, rd_off, wr_off,
-};
-use crate::f2::agg::compat::f2_source::trampolines::{
+use crate::f2::agg::leaf::trampolines::{
     sift_f2_scan_sink_maybe, sift_f2_scan_survey, sift_f2_store_bind_quals,
     sift_f2_store_compile_quals,
 };
-use crate::f2_derived_compact_ffi::scope::sift_scope_router_wants_part;
-use crate::f2_source::scan_fetch_part::sift_f2_scan_set_bridge;
-use crate::f2_source::two_core::spine::{two_preagg_find_month_leaf, two_preagg_joins_ok};
-use crate::f2_source::two_fold::par_batch::two_preagg_batch_init;
-use crate::f2d_storage_ffi::abi::{CColDef, CColValue};
-use crate::f2d_storage_ffi::abi_structs::CSiftF2PartPin;
-use crate::f2e_f2agg_ffi::colstat::{sift_agg_vis_init, sift_agg_vis_trusted};
-use crate::f2e_f2agg_ffi::preagg_elem_month::plan::sift_agg_preagg_star_vec_type;
-use crate::f2e_f2agg_ffi::pred::CColView;
-use crate::f2e_f2agg_ffi::scan_bridge::{sift_f2_scan_set_ext_preds, sift_f2_scan_set_heap_decide};
-use crate::r3_aex_ffi::unnest_leaf_ffi::sift_agg_month_unit_stride;
-use crate::r3_core_ffi::core_entry_pg_ops::sift_catalog;
-use crate::r3_f2_gp_ffi::gbuf_ffi::pin_cache::sift_f2_pin_release;
-use crate::r3_f2_pc_ffi::pg_rs_call;
+pub use crate::f2::agg::proj::ord_ops::*;
+use crate::f2::agg::scan::bridge::{sift_f2_scan_set_ext_preds, sift_f2_scan_set_heap_decide};
+use crate::f2::agg::scan::fetch_part::sift_f2_scan_set_bridge;
+use crate::f2::agg::source::pred::CColView;
+use crate::f2::agg::stats::colstat::{sift_agg_vis_init, sift_agg_vis_trusted};
+use crate::f2::storage::abi::base::{CColDef, CColValue};
+use crate::f2::storage::common::pg_rs_call;
 
-use crate::agg_core::consts::{SIFT_VEC_ALIGN, SIFT_VEC_PAD};
-use crate::f2_source::common::{
-    MemoryContextReset, RecoveryInProgress, pfree, sift_f2pg_two_sort_stored,
-    two_preagg_batch_flush, two_preagg_close_stored, two_preagg_open_stored,
-    two_preagg_try_granule,
-};
-use crate::f2_source::common::{sift_agg_key_generic, sift_agg_par_end};
-use crate::f2_source::consts::{
-    SAGG_J_RANGE_SMALL, SIFT_GVIS_SETTLED, SIFT_MUNIT_MONTH, SIFT_PART_ID_ANY, SIFT_PREAGG_GRANULE,
-    SIFT_PREAGG_PART, SIFT_PREAGG_UNIT_SINGLE_GRAN, SIFT_PREAGG_UNIT_WHOLE_PART, STWO_KEY_CONST,
-    STWO_KEY_DERIVE, STWO_KEY_DIM, STWO_KEY_ELEM, STWO_KEY_JEXPR, STWO_KEY_NONE, STWO_KEY_RDIM_PAY,
-    STWO_KEY_SPINE,
-};
+use crate::f2::agg::common::pfree;
 
-pub use crate::f2::agg::compat::f2_source::two_preagg::*;
+pub use crate::f2::agg::two::preagg::*;
 
 #[inline]
 unsafe fn sift_col_def_value_lanes_rs(d: &CColDef) -> usize {
@@ -234,7 +203,7 @@ unsafe fn f2_table_datum_err(
     } else {
         let slen = unsafe { *c.slen.add(ru) } as usize;
         let dst = unsafe { f2_palloc_in(cx.cast(), slen, false, err) };
-        if crate::f2::agg::compat::f2_source::err_failed(err) {
+        if crate::f2::agg::common::err_failed(err) {
             return false;
         }
         unsafe {
@@ -263,7 +232,7 @@ pub unsafe extern "C" fn sift_f2_index_datum(
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
             ok = f2_index_datum_err(def, typid, typlen, typbyval, head, r, cx, d, eb);
-            crate::f2::agg::compat::f2_source::err_status(eb)
+            crate::f2::agg::common::err_status(eb)
         });
     }
     ok
@@ -285,7 +254,7 @@ pub unsafe extern "C" fn sift_f2_table_datum(
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
             ok = f2_table_datum_err(def, typid, typlen, bare, cv, r, cx, d, eb);
-            crate::f2::agg::compat::f2_source::err_status(eb)
+            crate::f2::agg::common::err_status(eb)
         });
     }
     ok
@@ -294,7 +263,7 @@ pub unsafe extern "C" fn sift_f2_table_datum(
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_f2as_pg_datum_one(
     kind: c_int,
-    def: *const crate::f2_part_l0_ffi::zone_verdict::SiftColDef,
+    def: *const crate::f2::storage::l0::zone_verdict::SiftColDef,
     typid: u32,
     typlen: i16,
     flag: bool,
@@ -325,7 +294,7 @@ pub unsafe fn sift_f2as_pg_datum_one(
     } else if !c.xpay.is_null() && !unsafe { *c.xpay.add(ru) }.is_null() {
         let xl = unsafe { *c.xplen.add(ru) } as usize;
         let dst = unsafe { f2_palloc_in(ptr::null_mut(), xl, false, err) };
-        if crate::f2::agg::compat::f2_source::err_failed(err) {
+        if crate::f2::agg::common::err_failed(err) {
             return false;
         }
         unsafe {
@@ -376,12 +345,8 @@ pub(crate) unsafe fn f2as_hybrid_sink_rs(arg: *mut c_void, b_p: *mut c_void) {
     let mut eb = SiftErrBuf::zeroed();
     let any =
         unsafe { f2_palloc_in(ptr::null_mut(), words.max(1) * 8, false, &mut eb) }.cast::<u64>();
-    if crate::f2::agg::compat::f2_source::err_failed(&eb) {
-        unsafe {
-            pg_rs_call(ptr::null_mut(), |_| {
-                crate::f2::agg::compat::f2_source::err_status(&eb)
-            })
-        };
+    if crate::f2::agg::common::err_failed(&eb) {
+        unsafe { pg_rs_call(ptr::null_mut(), |_| crate::f2::agg::common::err_status(&eb)) };
         return;
     }
     let mut vr = SiftF2AsPgReq::sub(8)
@@ -442,7 +407,7 @@ pub(crate) unsafe extern "C" fn sift_f2as_pg_hybrid_scan(
         unsafe {
             pg_rs_call(ptr::null_mut(), |eb| {
                 nan_leaves = f2_palloc_in(ptr::null_mut(), (ncols.max(1)) as usize, true, eb);
-                crate::f2::agg::compat::f2_source::err_status(eb)
+                crate::f2::agg::common::err_status(eb)
             });
             for i in 0..nleaves.max(0) as usize {
                 *nan_leaves.cast::<bool>().add(*leaves.add(i) as usize) = true;
@@ -562,7 +527,7 @@ pub(crate) unsafe extern "C" fn sift_f2as_pg_zone_compile_quals_tramp(
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
             q = f2_palloc_in(cx.cast(), 56, true, eb);
-            crate::f2::agg::compat::f2_source::err_status(eb)
+            crate::f2::agg::common::err_status(eb)
         });
         pg_rs_call(ptr::null_mut(), |eb| f2_op_err(3, &mut sr, eb));
         sift_f2_store_compile_quals(heap, sr.p[1], indexqual, jsonqual, cx, q);

@@ -3,16 +3,16 @@
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
-use crate::r3_f2_gp_ffi::build_ffi::commit::{
+use crate::f2::storage::build::core::commit::{
     sift_r3_f2_build_abort_ranged, sift_r3_f2_build_commit_ranged, sift_r3_f2_build_drop,
     sift_r3_f2_build_fuse_decide, sift_r3_f2_build_rel, sift_r3_f2_build_stage_merge,
     sift_r3_f2_build_stage_p1_summary, sift_r3_f2_build_stage_plan_claims,
     sift_r3_f2_build_stage_set_shared_codecs, sift_r3_f2_build_use_range_out,
 };
-use crate::r3_f2_gp_ffi::build_ffi::stream_finish::sift_r3_part_stream_abort;
-use crate::r3_f2_gp_ffi::build_ffi::stream_write::sift_r3_part_stream_push_cursor_row;
-use crate::r3_f2_gp_ffi::build_ffi::{CBuildRangeOut, CStageSliceCursor};
-use crate::r3_f2_pc_ffi::{pg_rs_call, pg_rs_call_out};
+use crate::f2::storage::build::core::stream_finish::sift_r3_part_stream_abort;
+use crate::f2::storage::build::core::stream_write::sift_r3_part_stream_push_cursor_row;
+use crate::f2::storage::build::core::{CBuildRangeOut, CStageSliceCursor};
+use crate::f2::storage::common::{pg_rs_call, pg_rs_call_out};
 
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_f2_build_use_range_out`.

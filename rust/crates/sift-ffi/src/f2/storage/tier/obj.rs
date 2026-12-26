@@ -2,8 +2,7 @@
 //! (`src/col/f2/tier/obj.c`), part 1 of 2 (with `tier_obj_parse.rs`).
 
 use core::ffi::{c_char, c_void};
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 use sift_abi::pg::BLCKSZ;
 
 use sift_f2_tier::crypto::{SHA256_LEN, Sha256, crc32c_extend};
@@ -18,9 +17,8 @@ use sift_f2_tier::wire::{
 };
 
 use crate::c_host::sift_host_check_interrupts;
-use crate::f2_store::common::host_palloc;
-use crate::f2_store::common::host_pfree;
-use crate::f2_store::tier::core::{
+use crate::f2::storage::common::{host_palloc, host_pfree};
+use crate::f2::storage::tier::core::{
     SIFT_TIER_E_ARG, SIFT_TIER_E_TOO_LARGE, SIFT_TIER_OK, SiftTierErrC, write_tier_err,
 };
 

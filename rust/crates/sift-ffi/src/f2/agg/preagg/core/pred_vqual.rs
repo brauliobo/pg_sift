@@ -17,20 +17,20 @@ use sift_f2_agg::preagg_pred::{
 
 use super::host::{
     has_err, offer_leaf_of, pg_alloc_cur, pg_list_append_ptr, pg_list_len, pg_list_member_ptr,
-    pg_list_nth, pg_list_nth_oid, pg_node_view, pg_rel_info, run_pg_ret, sift_pag_month_first_day,
+    pg_list_nth, pg_node_view, pg_rel_info, run_pg_ret, sift_pag_month_first_day,
     sift_pg_pp_expr_leaf, sift_pg_pp_rel_op,
 };
 use super::pred::{PQ_AND, PQ_OR, PQ_PRED, col_has_path, compile_qual_inner, in_list_qual};
 use super::sift_agg_preagg_row_dim;
-use crate::agg2_planner_ffi::star_abi::CSiftStarDim;
-use crate::f2_part_l0_ffi::zone_verdict::{SiftColDef, SiftZone, ZoneVerdict};
-use crate::f2e_f2agg_ffi::host_free_ptr;
-use crate::f2e_f2agg_ffi::preagg_dist::bind::sift_agg_preagg_elem_bind_init;
-use crate::f2e_f2agg_ffi::preagg_dist::{
+use crate::agg_core::plan::star_abi::CSiftStarDim;
+use crate::f2::agg::common::host_free_ptr;
+use crate::f2::agg::preagg::dist::bind::sift_agg_preagg_elem_bind_init;
+use crate::f2::agg::preagg::dist::{
     CSiftPreaggDictPred, CSiftPreaggElemBind, CSiftPreaggVqual, sift_agg_preagg_read_zones,
 };
-use crate::f2e_f2agg_ffi::preagg_elem_month::CSiftF2GranOffer;
-use crate::f2e_f2agg_ffi::preagg_time::CSiftPreaggQual;
+use crate::f2::agg::preagg::elem_month::CSiftF2GranOffer;
+use crate::f2::agg::preagg::time::CSiftPreaggQual;
+use crate::f2::storage::l0::zone_verdict::{SiftColDef, SiftZone, ZoneVerdict};
 use crate::r3_aex_ffi::agg_abi::CSiftAggSpec;
 
 unsafe fn vq_arm_span(
@@ -263,18 +263,18 @@ pub(crate) unsafe fn vqual_compile_inner(
                 continue;
             }
             let mut dp = CSiftPreaggDictPred {
-                expr: ptr::null_mut(),
+                node: ptr::null_mut(),
                 attno: 0,
-                vartype: 0,
+                typid: 0,
                 typmod: 0,
                 collid: 0,
-                col: -1,
+                leaf: -1,
             };
             if sift_pg_pp_expr_leaf(6, 0, 0, 0, 0, clause, ptr::addr_of_mut!(dp).cast(), err) {
                 if has_err(err) {
                     return ptr::null_mut();
                 }
-                dp.expr = clause;
+                dp.node = clause;
                 let mut col = -1;
                 if (*vq).ndpred as usize >= SIFT_PREAGG_VQUAL_MAX_SPANS
                     || vq_find_leaf(o, c_int::from(dp.attno), Some(&mut col)) < 0
@@ -286,7 +286,7 @@ pub(crate) unsafe fn vqual_compile_inner(
                 if d.col_type != SIFT_COLT_TEXT {
                     return ptr::null_mut();
                 }
-                dp.col = col;
+                dp.leaf = col;
                 let idx = (*vq).ndpred as usize;
                 (*vq).dpred[idx] = dp;
                 (*vq).ndpred += 1;
@@ -313,7 +313,6 @@ pub(crate) unsafe fn vqual_compile_inner(
 ///
 /// # Safety
 /// Pointers match `sift_agg_preagg_vqual_compile`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_preagg_vqual_compile(
     spec: *const CSiftAggSpec,
     o: *const CSiftF2GranOffer,
@@ -559,10 +558,4 @@ pub(crate) unsafe fn sift_agg_preagg_vqual_month(vq: *const c_void, month_id: i3
             true,
         ))
     }
-}
-
-/// Silence unused import warning for `pg_list_nth_oid` if only used by sibling modules.
-pub(crate) fn _use_list_oid(l: *const c_void, i: c_int) -> u32 {
-    // SAFETY: forwards to `pg_list_nth_oid`.
-    unsafe { pg_list_nth_oid(l, i) }
 }

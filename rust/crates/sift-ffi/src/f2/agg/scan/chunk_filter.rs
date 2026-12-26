@@ -6,7 +6,7 @@
 //!
 //! (`sift_f2_granule_filter_ops` and `sift_f2_filter_chunks` stay in thin C glue in `f2e_soa_hooks.c`.)
 
-pub(crate) use crate::f2e_f2agg_ffi::leaf_f2e::{
+pub(crate) use crate::f2::agg::leaf::ops::{
     sift_f2e_pg_decode_keyp, sift_f2e_pg_decode_payloads, sift_f2e_pg_decode_view,
     sift_f2e_pg_f2scan_decode_view,
 };
@@ -14,9 +14,9 @@ use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::slice;
 
-use crate::am_table_ffi::col_api::SiftColSchema;
-use crate::f2_part_l0_ffi::zone_verdict::{SiftColDef, SiftColPred};
-use crate::f2e_f2agg_ffi::pred::CColView;
+use crate::f2::agg::source::pred::CColView;
+use crate::f2::storage::l0::zone_verdict::{SiftColDef, SiftColPred};
+use crate::table::col::api::SiftColSchema;
 use sift_abi::SiftErrBuf;
 use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT};
 use sift_abi::col::{SIFT_COLOP_KEY_EXISTS, SIFT_COLOP_SHAPE};
@@ -24,9 +24,12 @@ use sift_abi::col::{SIFT_COLOP_KEY_EXISTS, SIFT_COLOP_SHAPE};
 use crate::f2::storage::abi::consts::SIFT_CFILT_WORDS;
 
 // SiftCfiltResult (`src/col/granule/filter.h`)
-const SIFT_CFILT_ALL_FALSE: u32 = 0;
-const SIFT_CFILT_BITS: u32 = 2;
-const SIFT_CFILT_UNSUPPORTED: u32 = 3;
+
+use crate::f2::consts::SIFT_CFILT_ALL_FALSE;
+
+use crate::f2::consts::SIFT_CFILT_BITS;
+
+use crate::f2::consts::SIFT_CFILT_UNSUPPORTED;
 
 /// Extracted view of `F2Scan` decode fields.
 #[repr(C)]
@@ -61,10 +64,10 @@ pub unsafe extern "C" fn sift_f2_cfilt_apply_res(
     nactive: *mut u32,
     decided: *mut bool,
 ) -> bool {
-    if res == SIFT_CFILT_UNSUPPORTED {
+    if res == SIFT_CFILT_UNSUPPORTED as u32 {
         return false;
     }
-    if res == SIFT_CFILT_ALL_FALSE {
+    if res == SIFT_CFILT_ALL_FALSE as u32 {
         // SAFETY: `active` holds `SIFT_CFILT_WORDS` writable `u64` words.
         unsafe {
             core::ptr::write_bytes(active, 0, SIFT_CFILT_WORDS);
@@ -73,7 +76,7 @@ pub unsafe extern "C" fn sift_f2_cfilt_apply_res(
         }
         return true;
     }
-    if res == SIFT_CFILT_BITS {
+    if res == SIFT_CFILT_BITS as u32 {
         let nw = (nrows as usize).div_ceil(64);
         // SAFETY: `active` and `mask` cover `nw` words.
         let act_sl = unsafe { slice::from_raw_parts_mut(active, nw) };
@@ -172,7 +175,6 @@ pub unsafe extern "C" fn sift_f2_colview_decoded_bytes(
 ///
 /// # Safety
 /// All pointers must match `sift_f2_scan_decode_pred_views`.
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_f2_scan_decode_pred_views(
     s: *const c_void,
@@ -289,7 +291,6 @@ unsafe fn load_decode_view(s: *const c_void) -> CF2ScanDecodeView {
 ///
 /// # Safety
 /// All pointers must match `sift_f2_scan_decode_payload_views`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_scan_decode_payload_views(
     s: *const c_void,
     schema: *const SiftColSchema,

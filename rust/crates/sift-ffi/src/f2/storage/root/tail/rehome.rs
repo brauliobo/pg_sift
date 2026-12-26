@@ -9,17 +9,18 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_wire::tail_pass::rehome::{self, Collected, Counters, Host, Lock, Meta, Space, Stats};
 use sift_host::SiftError;
 
-use crate::f2d_storage_ffi::abi::CRelFileLocator;
-use crate::f2d_storage_ffi::pg_prims::sift_f2_pg_check_interrupts_try;
-use crate::f2d_storage_ffi::{check_eb, err_from_buf};
+use crate::f1::store::space_ops::sift_maint_standby_streams;
+use crate::f2::manifest::fsm_rehome_coalesce::sift_fsm_meta_move_set;
+use crate::f2::storage::abi::base::CRelFileLocator;
+use crate::f2::storage::common::{
+    check_eb, err_from_buf, pg_mcxt_delete, pg_mcxt_reset, pg_rs_call_out,
+};
+use crate::f2::storage::root::pg_prims::sift_f2_pg_check_interrupts_try;
 use crate::guard::run_ffi;
-use crate::r3_core_ffi::horizon::sift_horizon_vacuum_reading;
-use crate::r3_core_ffi::memtrack::sift_mem_budget_bytes;
-use crate::r3_core_ffi::progress_ops::sift_progress_step;
-use crate::r3_core_ffi::worker::sift_worker_paced;
-use crate::r3_f1_ct_ffi::core_space_ops::sift_maint_standby_streams;
-use crate::r3_f2_fm_ffi::fsm_rehome_coalesce::sift_fsm_meta_move_set;
-use crate::r3_f2_pc_ffi::{pg_mcxt_delete, pg_mcxt_reset, pg_rs_call_out};
+use crate::sys::crt::horizon::sift_horizon_vacuum_reading;
+use crate::sys::crt::memtrack::sift_mem_budget_bytes;
+use crate::sys::crt::progress_ops::sift_progress_step;
+use crate::sys::crt::worker::sift_worker_paced;
 
 use super::collect::{sample_tail, tail_collect, tail_rehome_manifest, tail_relist};
 use super::move_ops::tail_move_pieces;
@@ -34,7 +35,8 @@ use super::prims::{
 };
 
 use crate::abi::SIFT_BUDGET_MAINT_MEM;
-const SIFT_BLCKSZ: u64 = 8192;
+
+use crate::f2::consts::SIFT_BLCKSZ;
 
 struct RehomeHost {
     rel: *mut c_void,
@@ -478,7 +480,6 @@ pub(super) unsafe fn run_rehome_impl(rel: *mut c_void) -> Result<(bool, bool), S
 
 /// # Safety
 /// `rel` and `meta` must be valid.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_reclaimable_blocks(
     rel: *mut c_void,
     meta: *const c_void,
@@ -500,7 +501,6 @@ pub unsafe extern "C" fn sift_f2_reclaimable_blocks(
 
 /// # Safety
 /// `rel` must be a valid open PostgreSQL `Relation`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_tail_rehome_settled(rel: *mut c_void) -> bool {
     // SAFETY: `sift_rehome_stats.reason` is null or a static C string.
     let reason = unsafe { (*sift_f2s3_tail_stats_ptr()).reason };

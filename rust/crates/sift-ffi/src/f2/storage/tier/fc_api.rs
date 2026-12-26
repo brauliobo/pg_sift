@@ -9,15 +9,15 @@ use core::sync::atomic::{AtomicU64, Ordering};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_tier::fc_shm::FC_DIR_COUNT;
 
-use crate::f2_store::common::pg_rs_call;
-use crate::f2_store::tier::cache::CFcEvicted;
-use crate::f2_store::tier::fc_shm::{
+use crate::f2::storage::common::pg_rs_call;
+use crate::f2::storage::tier::cache::CFcEvicted;
+use crate::f2::storage::tier::fc_shm::{
     CFcDirEntry, CFcSlot, sift_rs_fc_dir_op, sift_rs_fc_shm_insert_locked,
     sift_rs_fc_shm_pin_locked, sift_rs_fc_shm_remove_locked, sift_rs_fc_shm_remove_seg_locked,
     sift_rs_fc_shm_unpin_locked, sift_rs_fc_sweep_dead_tmp,
 };
-use crate::f2_store::tier::nvmeseg::CFcLoc;
-use crate::f2_store::tier::vac::sift_rs_fc_key_route;
+use crate::f2::storage::tier::nvmeseg::CFcLoc;
+use crate::f2::storage::tier::vac::sift_rs_fc_key_route;
 
 const FC_SHARDS: usize = 32;
 const FC_SLOTS_PER_SHARD: u32 = 256;
@@ -34,9 +34,8 @@ struct CFcShmView {
     shard_slots: [*mut CFcSlot; FC_SHARDS],
 }
 
-use crate::r3_core_ffi::crt::shm_host::sift_fc_shm_host_get;
+use crate::sys::crt::host::shm_host::sift_fc_shm_host_get;
 
-#[allow(unused_imports)]
 use crate::pg::externs::sift_fc_host_my_pid;
 
 #[inline]

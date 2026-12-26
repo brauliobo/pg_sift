@@ -1,6 +1,5 @@
 //! Split continuation of `ent_cb_rt.rs`.
 
-#![allow(unused_imports)]
 use super::*;
 
 pub(super) unsafe fn stride_rows(
@@ -370,8 +369,8 @@ unsafe extern "C" fn ent_ring_zone(
         return false;
     }
     unsafe {
-        *min = scale_time_i64(z.min, sc.ring_unit[idx]);
-        *max = scale_time_i64(z.max, sc.ring_unit[idx]);
+        *min = scale_time_i64(z.lo_bits as i64, sc.ring_unit[idx]);
+        *max = scale_time_i64(z.hi_bits as i64, sc.ring_unit[idx]);
     }
     true
 }

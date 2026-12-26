@@ -12,17 +12,17 @@ use sift_f2_agg::scope::r3_exec::{
 };
 use sift_f2_cube::shape::SIFT_SCOPE_DIMS_CAP;
 
+use crate::f2::scope::common::{
+    Datum, R3ScopeAggDesc, R3ScopeSpecInfo, ScopeAggAccC, ci128_to_i128, scope_rec_size,
+    scope_rec_view,
+};
 use crate::f2::scope::exec::lookup_prep::{
     LookupAccum, LookupBucket, LookupState, R3LookupJoinSpec, SCOPE_LOOKUP_MAX_KEYS,
     r3_pg_lookup_dict_text, r3_pg_lookup_group_eq, r3_pg_lookup_group_hash,
     r3_pg_scope_ext_lookup_ptr, r3_pg_scope_ext_w_cur, table_tuple_eq, table_tuple_hash,
 };
 use crate::f2::scope::exec::map_each::sift_f2_scope_ent_dim_view;
-use crate::f2::scope::legacy_r3::{
-    Datum, R3ScopeAggDesc, R3ScopeSpecInfo, ScopeAggAccC, ci128_to_i128, scope_rec_size,
-    scope_rec_view,
-};
-use crate::f2_storage::cube::{SiftScopeCubeAccC, SiftScopeGroupMC};
+use crate::f2::storage::cube::core::{SiftScopeCubeAccC, SiftScopeGroupMC};
 
 #[allow(clippy::too_many_arguments)]
 fn probe_lookup_table(
@@ -376,7 +376,7 @@ pub(crate) fn accumulate_cube_slot(
             )
         };
         let mut st: ScopeAggAccState = b.aggs[j].to_state();
-        if !crate::f2::scope::legacy_r3::acc_leaf_exact(
+        if !crate::f2::scope::common::acc_leaf_exact(
             &mut st,
             a.kind,
             a.fclause,

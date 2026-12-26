@@ -110,7 +110,7 @@ pub unsafe extern "C" fn sift_part_open(
 ) -> *mut c_void {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call_out(p_0, core::ptr::null_mut(), |out, eb| {
+        crate::f2::storage::common::pg_rs_call_out(p_0, core::ptr::null_mut(), |out, eb| {
             sift_r3_part_open(p_0, p_1, p_2, p_3, out, eb)
         })
     }
@@ -306,7 +306,7 @@ pub unsafe extern "C" fn sift_r3_part_move_tail_guarded(
             }
             // SAFETY: finishes bulk writer and triggers point hook when buffered.
             unsafe {
-                crate::r3_f2_gp_ffi::f2_part_ffi::format::bulk_finish_with_point(
+                crate::f2::storage::part::base::format::bulk_finish_with_point(
                     bw,
                     run,
                     c"sift-part-move-buffered",

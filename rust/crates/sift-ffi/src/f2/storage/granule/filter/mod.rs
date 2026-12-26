@@ -2,39 +2,24 @@
 
 pub mod eval;
 pub mod fsst;
-#[allow(unused_imports)]
-pub use eval::*;
-#[allow(unused_imports)]
-pub use fsst::*;
+use eval::*;
+pub(crate) use fsst::*;
 
 use core::cmp::Ordering;
 use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_granule::granule_algo::{dict_lower_bound, dict_set_code_range, dict_set_equal_codes};
 use sift_host::SiftError;
 
-use crate::f2_part_l0_ffi::cfilt_kern::sift_cf_bool;
-use crate::f2_part_l0_ffi::cfilt_types::SiftCfResult;
-use crate::f2d_storage_ffi::abi::CColPred;
-use crate::f2d_storage_ffi::granule_abi::{
+use crate::f1::core::ctest::sift_ctest_key;
+use crate::f2::storage::abi::base::CColPred;
+use crate::f2::storage::abi::granule::{
     CChunk, CFsstChunk, CGranuleView, SIFT_COL_PAD, SIFT_ENC_PART_DICT, SIFT_FRAME_ROWS,
     SIFT_FSST_SLACK,
 };
-use crate::f2d_storage_ffi::granule_frame_ffi::sift_rs_frames_int_filter;
-use crate::f2d_storage_ffi::granule_fsst_ffi::{
-    sift_fsst_chunk_close, sift_rs_fsst_chunk_offsets_for, sift_rs_fsst_chunk_open,
-};
-use crate::flip2_f1::ctest::sift_ctest_key;
-use crate::flip3_f2_storage::cfilt_cc_ffi::{sift_cf_set_i64_keys, sift_rs_cf_cc_filter_live};
-use crate::flip3_f2_storage::codec_ffi::{
-    sift_rs_cc_decode, sift_rs_cc_filter_live, sift_rs_cc_filter_member_live, sift_rs_cc_max,
-    sift_rs_cc_min,
-};
-use crate::flip3_f2_storage::granule_float_ffi::{sift_rs_alp_rd_f8, sift_rs_alp_rd_open};
-use crate::r3_f2_gp_ffi::granule_abi::{
+use crate::f2::storage::abi::granule_gp::{
     CAlpRd, CArena, CArenaErr, CCTest, CCfTest, CCfiltPred, CFsstHashSlot, CFsstNeedle,
     CFsstPredCache, CR3ColDef, CR3DictPredCache, CStrMemo, SIFT_CENC_ALP, SIFT_CENC_ALP_RD,
     SIFT_CENC_BOOL_BITS, SIFT_CENC_DICT_CODE, SIFT_CENC_FLOAT_BSS, SIFT_CENC_FLOAT_RAW,
@@ -59,16 +44,28 @@ use crate::r3_f2_gp_ffi::granule_abi::{
     sift_r3_ctype_is_c, sift_r3_f2_icontains_utf8_try, sift_r3_f2_iin_dict_try,
     sift_r3_f2_str_pred_try, sift_r3_f2_str_verdict_try, view_hdr_chunks,
 };
-use crate::r3_f2_gp_ffi::granule_dec_ffi::{
+use crate::f2::storage::codec::cfilt_cc::{sift_cf_set_i64_keys, sift_rs_cf_cc_filter_live};
+use crate::f2::storage::codec::cfilt_kern::sift_cf_bool;
+use crate::f2::storage::codec::cfilt_types::SiftCfResult;
+use crate::f2::storage::codec::core::{
+    sift_rs_cc_decode, sift_rs_cc_filter_live, sift_rs_cc_filter_member_live, sift_rs_cc_max,
+    sift_rs_cc_min,
+};
+use crate::f2::storage::codec::granule_float::{sift_rs_alp_rd_f8, sift_rs_alp_rd_open};
+use crate::f2::storage::common::{
+    col_f8_key, corrupt_err, err_from_buf, raw_slice, raw_slice_mut, scope_alloc, scope_alloc_t,
+    scope_free,
+};
+use crate::f2::storage::granule::dec::{
     cc_blob_open_impl, chunk_close_impl, chunk_dict_impl, chunk_f8_impl, chunk_framed,
     chunk_open_impl, run_in_arena,
 };
-use crate::r3_f2_gp_ffi::granule_str_simd_ffi::{
-    cfs_invert_impl, cfstr_bits_live_in_impl, sift_r3_cfstr_bits_live_in,
+use crate::f2::storage::granule::frame::sift_rs_frames_int_filter;
+use crate::f2::storage::granule::fsst::{
+    sift_fsst_chunk_close, sift_rs_fsst_chunk_offsets_for, sift_rs_fsst_chunk_open,
 };
-use crate::r3_f2_gp_ffi::{
-    col_f8_key, corrupt_err, err_from_buf, raw_slice, raw_slice_mut, scope_alloc, scope_alloc_t,
-    scope_free,
+use crate::f2::storage::granule::str_simd::{
+    cfs_invert_impl, cfstr_bits_live_in_impl, sift_r3_cfstr_bits_live_in,
 };
 use crate::shred::{sift_like_dict, sift_like_needle_borrow};
 use crate::sketches::sift_bits_scatter_valid;
@@ -638,7 +635,7 @@ fn cascade_set(
         let sv = unsafe { *set };
         // SAFETY: caller guarantees valid C-ABI pointers and bounds.
         return unsafe {
-            crate::flip3_f2_storage::codec_ffi::cc_filter_live_direct(cc_rs, sv, sv, live, dense)
+            crate::f2::storage::codec::core::cc_filter_live_direct(cc_rs, sv, sv, live, dense)
         };
     }
     let cft = CCfTest {
@@ -657,7 +654,7 @@ fn cascade_set(
     let mut handled = false;
     eval_cf_cc_live_stats(cc_rs, &cft, live, dense, &mut tag, &mut handled)?;
     // SAFETY: updates thread-local cfilt kernel stats without longjmp.
-    unsafe { crate::r3_f2_gp_ffi::granule_abi::sift_r3_cf_cc_note(tag, handled) };
+    unsafe { crate::f2::storage::abi::granule_gp::sift_r3_cf_cc_note(tag, handled) };
     if handled {
         let nw = (nn as usize).div_ceil(64);
         // SAFETY: zero tail words.
@@ -764,7 +761,7 @@ fn cascade_test(
         SIFT_CT_RANGE => {
             // SAFETY: `cc_rs`, `live`, `dense` match `cc_filter_live_direct`.
             unsafe {
-                crate::flip3_f2_storage::codec_ffi::cc_filter_live_direct(
+                crate::f2::storage::codec::core::cc_filter_live_direct(
                     cc_rs, t.lo, t.hi, live, dense,
                 )
             }?;
@@ -773,7 +770,7 @@ fn cascade_test(
         SIFT_CT_NRANGE => {
             // SAFETY: `cc_rs`, `live`, `dense` match `cc_filter_live_direct`.
             unsafe {
-                crate::flip3_f2_storage::codec_ffi::cc_filter_live_direct(
+                crate::f2::storage::codec::core::cc_filter_live_direct(
                     cc_rs, t.lo, t.hi, live, dense,
                 )
             }?;

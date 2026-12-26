@@ -3,27 +3,27 @@
 //!
 //! Eliminates all 7 `sift_rs_plan_payload_*` micro-FFI exports.
 
-use crate::f2c_preagg_derived_ffi::pdl_pg::lookup_core::sift_host_lookup_corrupt;
+use crate::f2::preagg::pdl_pg::lookup_core::sift_host_lookup_corrupt;
 
 #[inline]
-unsafe fn sift_derived_list_stamps_current(
+pub(crate) unsafe fn sift_derived_list_stamps_current(
     verdict: *mut c_void,
     lookup: *const SiftDerivedListPart,
     snap: *mut c_void,
 ) -> bool {
     unsafe {
-        crate::f2c_preagg_derived_ffi::pdl_pg::preagg_core::sift_derived_list_stamps_current(
+        crate::f2::preagg::pdl_pg::preagg_core::sift_derived_list_stamps_current(
             verdict.cast(),
             lookup,
             snap,
         )
     }
 }
-use crate::f2c_preagg_derived_ffi::inline_compat::pg_memctx_switch as MemoryContextSwitchTo;
-pub(super) use crate::f2c_preagg_derived_ffi::lookup_host_rs::{
+use crate::f2::preagg::inline_compat::pg_memctx_switch as MemoryContextSwitchTo;
+pub(super) use crate::f2::preagg::lookup_host_rs::{
     sift_derived_list_dirty_view, sift_host_lookup_cache_reset_scratch,
 };
-use crate::f2c_preagg_derived_ffi::lookup_host_rs::{
+use crate::f2::preagg::lookup_host_rs::{
     sift_host_lookup_base_part_pruned, sift_host_lookup_spec_cache,
     sift_host_lookup_spec_dirty_view,
 };
@@ -37,34 +37,34 @@ use sift_f2_derived::record::{SIFT_DERIVED_PART_ID, apply_conn_stamp_cert, is_sy
 use sift_f2_part::lookup_cache::PlanPayloadCache;
 use sift_f2_part::lookup_decl::lookup_impact_label;
 
-use crate::f2_store::abi::SiftPartDesc;
-use crate::f2c_preagg_derived_ffi::derived_abi::{
+use crate::f2::preagg::derived_abi::{
     SiftConnStamp, SiftDerivedLedger, SiftDerivedRecord, SiftDerivedSourcePart,
 };
-use crate::f2c_preagg_derived_ffi::derived_ledger_api::{
+use crate::f2::preagg::derived_ledger_api::{
     sift_derived_get, sift_derived_lower, sift_derived_next_record,
 };
-use crate::f2c_preagg_derived_ffi::lookup_deps::{SiftDerivedListPart, SiftLookupDirtyView};
-use crate::f2c_preagg_derived_ffi::lookup_read_api::{
+use crate::f2::preagg::lookup_deps::{SiftDerivedListPart, SiftLookupDirtyView};
+use crate::f2::preagg::lookup_read_api::{
     sift_derived_list_matches_view, sift_derived_list_open_plan,
 };
-use crate::f2c_preagg_derived_ffi::lookup_route::{SiftPlanBudget, sift_plan_budget_charge};
+use crate::f2::preagg::lookup_route::{SiftPlanBudget, sift_plan_budget_charge};
 #[cfg(feature = "testing")]
-use crate::f2c_preagg_derived_ffi::sift_preagg_refresh_stats;
-use crate::f2d_storage_ffi::abi_structs::CSiftPart;
+use crate::f2::preagg::sift_preagg_refresh_stats;
+use crate::f2::storage::abi::SiftPartDesc;
+use crate::f2::storage::abi::structs::CSiftPart;
 
-use crate::f2_store::abi::{
+use crate::f2::storage::abi::{
     CDerivedPayloadRange, PgMcxtCallback, SIFT_DERIVED_GRANULE_PAYLOAD, SIFT_DERIVED_LOOKUP_STAMPS,
     mcxt_delete_raw as MemoryContextDelete, mcxt_register_cb as MemoryContextRegisterResetCallback,
     mcxt_reset_raw as MemoryContextReset,
 };
-use crate::f2_store::common::{part_open_desc, sift_f2c_current_mem_ctx};
-use crate::f2_store::lookup::raw_map::CDerivedListHdr;
-use crate::f2_store::lookup::route::{
+use crate::f2::storage::common::{part_open_desc, sift_f2c_current_mem_ctx};
+use crate::f2::storage::lookup::raw_map::CDerivedListHdr;
+use crate::f2::storage::lookup::route::{
     CDerivedListBuildView, SiftLookupRouteView, lookup_route_affected, lookup_route_close,
     lookup_route_open, lookup_route_payload_clean,
 };
-use crate::r3_core_ffi::crt::runtime_ext::sift_mem_allocset_create;
+use crate::sys::crt::host::runtime_ext::sift_mem_allocset_create;
 
 use crate::f2::storage::abi::consts::SIFT_DERIVED_PAYLOAD_SLICE;
 
@@ -129,7 +129,7 @@ pub struct CLookupPlanCtx {
 const _: () = assert!(size_of::<CLookupPlanCtx>() == 48);
 
 #[inline]
-unsafe fn sift_part_open_desc(
+pub(crate) unsafe fn sift_part_open_desc(
     rel: *mut c_void,
     desc: *const SiftPartDesc,
     part_id: u32,
@@ -565,9 +565,7 @@ pub(crate) unsafe fn sift_lookup_plan_part(
     dirty_bits: *mut u64,
     impact: *mut CLookupPartImpact,
 ) -> bool {
-    crate::f2c_preagg_derived_ffi::f2c_phase_visit(
-        crate::f2c_preagg_derived_ffi::F2C_PV_LOOKUP_PLAN_PART,
-    );
+    crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_LOOKUP_PLAN_PART);
     // SAFETY: zero live `Drop` locals; `pcache` is owned by `plan_cx` reset callback.
     unsafe {
         let pgen = (*source).part.part_gen;
@@ -712,14 +710,14 @@ pub(crate) unsafe fn sift_lookup_plan_part(
                 payload_cx =
                     sift_mem_allocset_create(plan_cx, c"sift lookup impact payload".as_ptr());
                 let saved = MemoryContextSwitchTo(plan_cx);
-                pcache_slot = crate::f2_store::common::host_alloc_bytes(
+                pcache_slot = crate::f2::storage::common::host_alloc_bytes(
                     size_of::<*mut PlanPayloadCache>(),
                     true,
                 )
                 .cast::<*mut PlanPayloadCache>();
                 *pcache_slot = Box::into_raw(Box::new(PlanPayloadCache::new()));
                 let cb =
-                    crate::f2_store::common::host_alloc_bytes(size_of::<PgMcxtCallback>(), true)
+                    crate::f2::storage::common::host_alloc_bytes(size_of::<PgMcxtCallback>(), true)
                         .cast::<PgMcxtCallback>();
                 cb.write(PgMcxtCallback {
                     func: Some(pcache_reset_cb),

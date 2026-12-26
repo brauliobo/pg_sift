@@ -1,21 +1,20 @@
 //! C-ABI FFI cutover for `src/col/f2/agg/two_preagg_star_read.c` (`col/f2/agg/two_preagg_int.h`):
 //! - `two_preagg_star_read_spec`
 
-pub(crate) use crate::f2e_f2agg_ffi::leaf_f2e::{
+pub(crate) use crate::f2::agg::leaf::ops::{
     sift_f2e_pg_two_star_in_values, sift_f2e_pg_two_star_read_view,
 };
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use crate::c_host::sift_host_hash_bytes_ext;
-use crate::f2_part_l0_ffi::zone_verdict::SiftColPred;
-use crate::f2e_f2agg_ffi::preagg_elem_month::{
+use crate::f2::agg::preagg::elem_month::{
     CSiftF2GranOffer, CSiftPreaggCubeDesc, SIFT_PDIM_INT64, SIFT_PREAGG_MAX_DIMS,
 };
-use crate::f2e_f2agg_ffi::preagg_scope::CSiftKeyDict;
-use crate::f2e_f2agg_ffi::preagg_soa::sift_agg_preagg_apply_pred_bound;
+use crate::f2::agg::preagg::scope::CSiftKeyDict;
+use crate::f2::agg::preagg::soa::sift_agg_preagg_apply_pred_bound;
+use crate::f2::storage::l0::zone_verdict::SiftColPred;
 use sift_abi::SiftErrBuf;
 use sift_abi::col::SIFT_COLOP_IN;
 

@@ -2,12 +2,10 @@
 
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
-use core::ptr;
-use core::slice;
-use sift_abi::format::SIFT_KEY_DESC;
-use sift_abi::format::SIFT_KEY_NULLS_FIRST;
+use core::{ptr, slice};
+use sift_abi::format::{SIFT_KEY_DESC, SIFT_KEY_NULLS_FIRST};
 
-use crate::f2_derived_compact_ffi::derived::{SiftProjColumn, SiftProjColumns, SiftProjSpec};
+use crate::f2::storage::derived::core::{SiftProjColumn, SiftProjColumns, SiftProjSpec};
 
 const SPR_KEY: u8 = 0;
 const SPR_INCLUDE: u8 = 1;
@@ -248,7 +246,7 @@ pub struct SiftProjColumnsC {
     pub col: *const SiftProjColumnC,
 }
 
-use crate::f2d_storage_ffi::stor_pg::{sift_proj_host_fill_col, sift_proj_host_store_ncols};
+use crate::f2::storage::root::stor_pg::{sift_proj_host_fill_col, sift_proj_host_store_ncols};
 
 /// Builds `SiftProjColumns` descriptor for a store (`sift_proj_columns_of_store`).
 ///
@@ -263,7 +261,7 @@ pub unsafe extern "C" fn sift_proj_columns_of_store(
     unsafe {
         let ncols = sift_proj_host_store_ncols(store);
         let alloc_n = ncols.max(1) as usize;
-        let cols = crate::f2_derived_compact_ffi::host_alloc_bytes(
+        let cols = crate::f2::storage::common::host_alloc_bytes(
             alloc_n * core::mem::size_of::<SiftProjColumnC>(),
             true,
         )

@@ -6,7 +6,7 @@
 //! `sift_agg_preagg_meas_acc` stays a 4-line C wrapper in the host hooks file
 //! so `float_overflow_error()` never `siglongjmp`s across Rust frames.
 
-pub(crate) use crate::f2e_f2agg_ffi::leaf_f2e::{
+pub(crate) use crate::f2::agg::leaf::ops::{
     sift_f2e_pg_cells_agg_info, sift_f2e_pg_cells_cond_lookup, sift_f2e_pg_cells_dist_batch_read,
     sift_f2e_pg_cells_ensure_fold_bufs, sift_f2e_pg_cells_f64_sum_acc,
     sift_f2e_pg_cells_has_bin_out, sift_f2e_pg_cells_hll_acc, sift_f2e_pg_cells_kb_bin_key,
@@ -26,17 +26,16 @@ use core::ptr;
 
 use sift_vec::VEC_WORDS;
 
-use crate::agg_exec_f2_ffi::CSiftVec;
-use crate::f2e_f2agg_ffi::preagg_dist::bind::sift_agg_preagg_cell_month;
-use crate::f2e_f2agg_ffi::preagg_elem::dicts::sift_agg_preagg_dict_str_vec;
-use crate::f2e_f2agg_ffi::preagg_elem::range::{
+use crate::agg_core::exec::{CSiftGranuleDict, CSiftVec};
+use crate::f2::agg::preagg::dist::bind::sift_agg_preagg_cell_month;
+use crate::f2::agg::preagg::elem::dicts::sift_agg_preagg_dict_str_vec;
+use crate::f2::agg::preagg::elem::range::{
     sift_agg_preagg_month_cell_matches, sift_agg_preagg_range_month_aligned,
 };
-use crate::f2e_f2agg_ffi::preagg_elem_month::{CSiftPreaggCubeDesc, SIFT_PDIM_DICT32};
-use crate::f2e_f2agg_ffi::preagg_filter::SiftPreaggFcols;
-use crate::f2e_f2agg_ffi::preagg_scope::{CSiftKeyDict, CSiftPreaggGroupHdr};
-use crate::f2e_f2agg_ffi::preagg_soa::fold::sift_agg_preagg_fold_soa;
-use crate::flip5_agg_exec::CSiftGranuleDict;
+use crate::f2::agg::preagg::elem_month::{CSiftPreaggCubeDesc, SIFT_PDIM_DICT32};
+use crate::f2::agg::preagg::filter::SiftPreaggFcols;
+use crate::f2::agg::preagg::scope::{CSiftKeyDict, CSiftPreaggGroupHdr};
+use crate::f2::agg::preagg::soa::fold::sift_agg_preagg_fold_soa;
 use sift_abi::agg::{SAGG_AVG, SAGG_C_F64, SAGG_COUNT_STAR, SAGG_SUM};
 use sift_abi::format::{
     SIFT_PCUBE_ELEM_ENUM, SIFT_PCUBE_ELEM_ENUM_NN, SIFT_PCUBE_PER_FACT, SIFT_PDIM_IMAGE32,
@@ -45,24 +44,17 @@ use sift_abi::format::{
 use sift_abi::pg::UUIDOID;
 
 const ASRC_ROWS: u32 = 0;
-use crate::f2::agg::consts::ASRC_COND_STREAM;
-use crate::f2::agg::consts::ASRC_DIM;
-use crate::f2::agg::consts::ASRC_DIM_DIST;
-use crate::f2::agg::consts::ASRC_DIST;
-use crate::f2::agg::consts::ASRC_HLL;
-use crate::f2::agg::consts::ASRC_MEAS;
+use crate::f2::agg::consts::{
+    ASRC_COND_STREAM, ASRC_DIM, ASRC_DIM_DIST, ASRC_DIST, ASRC_HLL, ASRC_MEAS,
+};
 
 use crate::f2::agg::consts::SIFT_PDIM_DATE_MONTH;
 
-use crate::f2::agg::consts::SIFT_PDIST_EMPTY;
-use crate::f2::agg::consts::SIFT_PDIST_I64_COUNTED;
-use crate::f2::agg::consts::SIFT_PDIST_I64_DELTA;
-use crate::f2::agg::consts::SIFT_PDIST_I64_DELTA_C;
-use crate::f2::agg::consts::SIFT_PDIST_I64_FIXED;
-use crate::f2::agg::consts::SIFT_PDIST_I64_LIST;
-use crate::f2::agg::consts::SIFT_PDIST_INLINE_I64;
-use crate::f2::agg::consts::SIFT_PDIST_MODE_MASK;
-use crate::f2::agg::consts::SIFT_PDIST_OVERFLOW;
+use crate::f2::agg::consts::{
+    SIFT_PDIST_EMPTY, SIFT_PDIST_I64_COUNTED, SIFT_PDIST_I64_DELTA, SIFT_PDIST_I64_DELTA_C,
+    SIFT_PDIST_I64_FIXED, SIFT_PDIST_I64_LIST, SIFT_PDIST_INLINE_I64, SIFT_PDIST_MODE_MASK,
+    SIFT_PDIST_OVERFLOW,
+};
 
 use crate::f2::agg::consts::SIFT_PAG_NBINS;
 use crate::f2::storage::abi::consts::SIFT_PAG_DIST_BM_BITS;
@@ -70,14 +62,9 @@ const SIFT_PAG_BINS_SIZE: usize = 24;
 const SIFT_PAG_ELEM_ENUM_SIZE: usize = 48;
 const SIFT_PAG_ENUM_NN_SIZE: usize = 16;
 
-#[allow(unused_imports)]
-use crate::abi::consts::SAGG_J_RANGE_SMALL;
-#[allow(unused_imports)]
-use crate::abi::consts::SIFT_STAR_MAX_KEYS;
-use crate::f2::agg::consts::SIFT_PSCOPE_NONE;
-use crate::f2::agg::consts::SIFT_STAR_MAX_DIMS;
+use crate::abi::consts::{SAGG_J_RANGE_SMALL, SIFT_STAR_MAX_KEYS};
+use crate::f2::agg::consts::{SIFT_PSCOPE_NONE, SIFT_STAR_MAX_DIMS};
 
-#[allow(unused_imports)]
 use crate::abi::consts::AGGGEN_INIT;
 
 /// C-ABI mirror of `SiftPreaggMeasure` (`src/col/f2/preagg/v2.h`, 48 bytes).
@@ -245,8 +232,8 @@ pub struct CCellsAggInfo {
     pub agg_call: *const c_void,
 }
 
-use crate::f2c_preagg_derived_ffi::preagg_api::am_bridge::sift_preagg_dist_values;
-use crate::f2e_f2agg_ffi::preagg_core_ffi::pred::sift_agg_preagg_cell_passes;
+use crate::f2::agg::preagg::core::pred::sift_agg_preagg_cell_passes;
+use crate::f2::preagg::api::am_bridge::sift_preagg_dist_values;
 
 #[inline]
 fn f8_quiet(nan: f64) -> f64 {
@@ -417,7 +404,7 @@ fn preagg_dict_dim(kind: u8) -> bool {
 }
 
 #[inline]
-fn dict_code(key: i64, d: &CSiftGranuleDict) -> u32 {
+pub(crate) fn dict_code(key: i64, d: &CSiftGranuleDict) -> u32 {
     if d.n == 0 {
         0
     } else {

@@ -1,16 +1,12 @@
 //! Pure-Rust summary currency, watermark/delta checks, parked pair deltas,
 //! and scope table locking runtime (replaces 100% of `src/col/f2/scope/cur.c`).
 
-#![allow(unused_imports)]
 #![allow(private_interfaces)]
 
 use super::super::pg_host::{
-    sift_pg_phase_visit_w5b, sift_pg_plan_cache_get, sift_pg_plan_ensure_inputs,
-    sift_pg_w4_table_close_nolock, sift_pg_w4_table_open_fact, sift_pg_w4_xs_fallback,
-    sift_pg_w5b_bms_to_bloom, sift_pg_w5b_deltas_clear_ex, sift_pg_w5b_derived_lock_inputs,
-    sift_pg_w5b_maint_snap, sift_pg_w5b_mcxt_reg_cb, sift_pg_w5b_refresh_for_edits,
-    sift_pg_w5b_rel_is_scope_am, sift_pg_w5b_scope_changed, sift_pg_w5b_scope_stamp_key_of,
-    sift_pg_w5b_scope_tables_lock_nowait, sift_pg_w5b_scope_tables_unlock, sift_pg_w5b_snap_fields,
+    sift_pg_w5b_derived_lock_inputs, sift_pg_w5b_maint_snap, sift_pg_w5b_mcxt_reg_cb,
+    sift_pg_w5b_rel_is_scope_am, sift_pg_w5b_scope_changed, sift_pg_w5b_scope_tables_lock_nowait,
+    sift_pg_w5b_scope_tables_unlock, sift_pg_w5b_snap_fields,
 };
 use core::cell::Cell;
 use core::ffi::{c_char, c_void};
@@ -20,63 +16,38 @@ use core::ptr;
 use sift_abi::ffi::CRelFileLocator;
 use sift_abi::{SiftErrBuf, SiftStatus};
 
-use crate::c_host::{sift_host_alloc, sift_host_free};
-use crate::f2::cube::abi::{SiftScopeMetaC, SiftScopePairMapC, SiftScopePartMapEntryC};
+use crate::c_host::sift_host_alloc;
+use crate::f2::cube::abi::{SiftScopeMetaC, SiftScopePairMapC};
 use crate::f2::cube::pairmap::sift_rs_f2a_spm_free;
 use crate::f2::cube::route_api::object::sift_scope_meta_close;
-use crate::f2::cube::route_api::sift_scope_member_keys_exact;
-use crate::r3_f2_pc_ffi::pg_rs_call;
+use crate::f2::storage::common::pg_rs_call;
 
-use super::super::INVALID_BLOCK_NUMBER;
 use super::super::absorb_rt::sift_pg_f2_store_open;
 use super::super::build_cur_bridge::{
     sift_rs_f2b_delta_journal_answers, sift_rs_f2b_snapshot_same,
 };
-use super::super::cfg_api::{sift_f2s_cfg, sift_f2s_index_attrs, sift_f2s_route_attrs};
-use super::super::cfg_maps::{
-    sift_f2s_kept, sift_f2s_map_cuts_match, sift_f2s_map_reads, sift_f2s_supported,
-};
-use super::super::cfg_structs::{
-    CF2Store, CScopeCfgFull, sift_pg_f2_delta_attnum, sift_pg_scope_spec_at, sift_pg_store_is_table,
-};
-use super::super::chunk_tree_types::CScopeChunkReader;
+use super::super::cfg_api::sift_f2s_cfg;
+use super::super::cfg_maps::{sift_f2s_map_cuts_match, sift_f2s_supported};
+use super::super::cfg_structs::{CF2Store, CScopeCfgFull};
 use super::super::cow_api::sift_f2_scope_open_ref;
 use super::super::cur_twohop::{
-    sift_rs_f2b_cur_filter_edits, sift_rs_f2b_range_resume_clear,
-    sift_rs_f2b_range_resume_invalidate, sift_rs_f2b_range_resume_match,
-    sift_rs_f2b_range_resume_record, sift_rs_f2b_watermark_ahead, sift_rs_f2b_watermark_resolve,
+    sift_rs_f2b_range_resume_clear, sift_rs_f2b_range_resume_invalidate,
+    sift_rs_f2b_range_resume_match, sift_rs_f2b_range_resume_record, sift_rs_f2b_watermark_ahead,
     sift_rs_f2b_watermark_set,
 };
-use super::super::impact_members::sift_f2s_sorted_members;
 use super::super::lineage_api::sift_f2s_checkpoint_diff;
-use super::super::list_meas_rt::{sift_f2s_list_reads, sift_f2s_lists_buckets_match};
-use super::super::mem_replace::sift_f2s_mem_map;
-use super::super::ops_api::{
-    sift_f2s_mem_open, sift_f2s_mem_translate, sift_f2s_mem_translate_stored,
-};
-use super::super::pack_open::CSiftManifestScopeRef;
+use super::super::list_meas_rt::sift_f2s_lists_buckets_match;
 use super::super::pg_leaf::{
-    sift_host_current_mcxt, sift_host_pg_mcxt_delete, sift_pg_debug1, sift_pg_mcxt_create,
-    sift_pg_mcxt_switch,
+    sift_host_current_mcxt, sift_host_pg_mcxt_delete, sift_pg_mcxt_create, sift_pg_mcxt_switch,
 };
-use super::super::query_rt::{sift_pg_vis_part_inserts_settled, sift_pg_vis_snap_xmin};
 use super::super::refresh_budget::sift_f2s_refresh_member_cap;
 use super::super::refresh_parts::sift_f2s_checkpoint_diff_free;
-use super::super::scan_storage::CSiftScopeStorage;
-use super::super::scope_open_rt::{
-    CScopeLayoutFull, sift_f2_scope_layout, sift_f2s_base_bins_match, sift_f2s_reads_leaf,
-    sift_f2s_storage_cfg,
-};
-use super::super::slot_rt::{sift_f2s_gen_map_find, sift_f2s_gen_map_init, sift_f2s_gen_map_put};
-use super::super::storage_api::{sift_f2s_key_map, sift_f2s_readiness_memo};
-use super::super::store_structs::{CGenMap, CSiftPart, sift_pg_rel_locator_copy};
-use super::super::structs::CScopeParts;
-use super::super::twohop_rt::{CConnKeysFull, sift_f2s_probe_edited};
-use super::super::v3_rt::sift_pg_pairs_multiset;
+use super::super::scope_open_rt::sift_f2s_base_bins_match;
+use super::super::storage_api::sift_f2s_readiness_memo;
+use super::super::store_structs::sift_pg_rel_locator_copy;
+use super::super::twohop_rt::CConnKeysFull;
 use super::super::w5a_structs::{CPlanSnapshot, sift_pg_w5a_in_xact_xid};
-use super::super::w6_externs::scope_part_at as sift_scope_part_at;
 
-#[allow(unused_imports)]
 use super::*;
 
 #[repr(C)]

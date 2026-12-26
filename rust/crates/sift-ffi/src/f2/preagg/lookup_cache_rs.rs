@@ -2,9 +2,9 @@
 //! replacing non-PG orchestration and `SIFT_RS_CALL` ping-pong previously in
 //! `src/host_pg/f2_lookup_pg_cache.c` and `src/host_pg/f2_lookup_pg_probe.c`.
 
-use crate::f2::preagg::pdl_pg::lookup_core::sift_derived_str_hash;
-use crate::f2::preagg::pdl_pg::lookup_core::sift_host_lookup_entity_full_find;
-use crate::f2::preagg::pdl_pg::lookup_core::sift_host_lookup_free_estate;
+use crate::f2::preagg::pdl_pg::lookup_core::{
+    sift_derived_str_hash, sift_host_lookup_entity_full_find, sift_host_lookup_free_estate,
+};
 use crate::f2::preagg::pdl_pg::preagg_core::sift_r3_chunk_ctx;
 
 #[inline]
@@ -36,36 +36,33 @@ unsafe fn sift_list_lookup_resolved_close(r: *mut c_void, lockmode: c_int) {
     }
 }
 use crate::f2::preagg::inline_compat::pg_memctx_switch as MemoryContextSwitchTo;
-use crate::r3_core_ffi::memtrack::sift_mem_would_exceed;
+use crate::sys::crt::memtrack::sift_mem_would_exceed;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 
 use crate::c_host::sift_host_free;
-use crate::f2_derived_compact_ffi::host_alloc_bytes;
-use crate::r3_f2_pc_ffi::lookup_decl_cache_ffi::{
+use crate::f2::storage::common::{host_alloc_bytes, pg_rs_call};
+use crate::f2::storage::lookup::decl_cache::{
     sift_rs_entity_cache_erase, sift_rs_entity_cache_find, sift_rs_entity_cache_put,
     sift_rs_lookup_cache_free, sift_rs_lookup_lru_evict, sift_rs_lookup_lru_find,
     sift_rs_lookup_lru_insert, sift_rs_lookup_lru_stats, sift_rs_str_pool_find,
     sift_rs_str_pool_insert,
 };
-use crate::r3_f2_pc_ffi::lookup_dict_ffi::sift_rs_lookup_collect_prefetch_fks;
-use crate::r3_f2_pc_ffi::pg_rs_call;
+use crate::f2::storage::lookup::dict::sift_rs_lookup_collect_prefetch_fks;
 
 use super::lookup_read_api::{CDerivedLookupEntry, CDerivedLookupKey};
 
-#[allow(unused_imports)]
 use crate::f2::consts::SIFT_MEM_INIT_BLOCK;
 use crate::f2::preagg::common::SIFT_MEM_MAX_BLOCK;
 const MAXIMUM_ALIGNOF: usize = 8;
-use crate::f2::preagg::common::DERIVED_DICT_BYTES;
-use crate::f2::preagg::common::STR_POOL_BYTES;
+use crate::f2::preagg::common::{DERIVED_DICT_BYTES, STR_POOL_BYTES};
 const LOOKUP_CACHE_MAX_ENTRIES: usize = 262_144;
 const LOOKUP_CACHE_BYTES: usize = DERIVED_DICT_BYTES + (2 << 20);
 const LOOKUP_HEAP_CACHE_BYTES: usize = DERIVED_DICT_BYTES + (4 << 20);
 
 // Verified offsets in `SiftDerivedListCache` (size 1184).
 const OFF_VALIDATION: usize = 0;
-const OFF_CX: usize = 8;
+const OFF_ENTRY_CX: usize = 8;
 const OFF_RS_CACHE: usize = 40;
 const OFF_STR_CX: usize = 48;
 const OFF_LOOKUP_CX: usize = 56;
@@ -73,7 +70,7 @@ const OFF_SCAN_CX: usize = 64;
 const OFF_SCRATCH_CX: usize = 72;
 const OFF_RESOLVED: usize = 80;
 const OFF_HDR_N_OUT: usize = 184 + 110;
-const OFF_SNAP: usize = 368;
+const OFF_ENTRY_SNAP: usize = 368;
 const OFF_ENTITY_WIDE_CX: usize = 392;
 const OFF_ENTITY_IDX: usize = 400;
 const OFF_ENTITY_SCAN: usize = 424;
@@ -104,10 +101,10 @@ const fn str_size(len: u32) -> usize {
 #[inline]
 const fn cache_charge(need: usize) -> usize {
     let a = maxalign(need) + SIFT_MEM_INIT_BLOCK;
-    if a > SIFT_MEM_MAX_BLOCK {
+    if a > SIFT_MEM_MAX_BLOCK as usize {
         a
     } else {
-        SIFT_MEM_MAX_BLOCK
+        SIFT_MEM_MAX_BLOCK as usize
     }
 }
 
@@ -134,12 +131,10 @@ unsafe extern "C" {
 
 use crate::col::am::tramps_c::sift_ixscan_end;
 
-use crate::f2::preagg::common::MemoryContextAlloc;
-use crate::f2::preagg::common::MemoryContextDelete;
-use crate::f2::preagg::common::MemoryContextMemAllocated;
-use crate::f2::preagg::common::MemoryContextReset;
-use crate::f2::preagg::common::UnregisterSnapshot;
-use crate::f2::preagg::common::index_close;
+use crate::f2::preagg::common::{
+    MemoryContextAlloc, MemoryContextDelete, MemoryContextMemAllocated, MemoryContextReset,
+    UnregisterSnapshot, index_close,
+};
 
 #[inline]
 unsafe fn validation_room(c: *const c_void, reserve: usize) -> bool {
@@ -382,11 +377,11 @@ pub unsafe extern "C" fn sift_derived_cache_close(c: *mut c_void, lock: c_int) {
             index_close(entity_idx, lock);
         }
         sift_list_lookup_resolved_close(c.cast::<u8>().add(OFF_RESOLVED).cast(), lock);
-        let snap = read_ptr(c, OFF_SNAP);
+        let snap = read_ptr(c, OFF_ENTRY_SNAP);
         if !snap.is_null() {
             UnregisterSnapshot(snap);
         }
-        MemoryContextDelete(read_ptr(c, OFF_CX));
+        MemoryContextDelete(read_ptr(c, OFF_ENTRY_CX));
     }
 }
 

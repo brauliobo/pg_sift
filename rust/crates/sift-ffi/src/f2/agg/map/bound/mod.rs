@@ -1,7 +1,7 @@
 //! Direct Rust orchestration for `map_preagg` bound-granule execution
 //! (replacing `src/col/f2/agg/map_preagg_bound.c`).
 
-pub(crate) use crate::f2e_f2agg_ffi::leaf_f2e::{
+pub(crate) use crate::f2::agg::leaf::ops::{
     sift_pg_map_dead_baked, sift_pg_map_derived_list_gran_ok,
     sift_pg_map_derived_list_granule_current, sift_pg_map_gran_read_view,
     sift_pg_map_live_subtract, sift_pg_map_note_elem_hit, sift_pg_map_rows_known,
@@ -16,48 +16,40 @@ use core::ptr;
 
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 
-use crate::f2_part_l0_ffi::zone_verdict::ZoneVerdict;
-use crate::f2e_f2agg_ffi::host_alloc_in;
-use crate::f2e_f2agg_ffi::map_abi::{
+use crate::f2::agg::common::{err_failed, err_status, finish_out, host_alloc_in};
+use crate::f2::agg::map::abi::{
     CMapCellPlan, CMapCombineSpan, CMapPreagg, CMapPreaggPart, CMapPreaggStored, budget_release,
 };
-use crate::f2e_f2agg_ffi::map_contract_ffi::{
+use crate::f2::agg::map::contract::{
     map_dense_rejects_rs, map_live_budget_rejects_rs, map_read_soa_gran_rs,
 };
-use crate::f2e_f2agg_ffi::map_dim_ffi::{map_dim_gran_ok_rs, map_dim_verify_shift_rs};
-use crate::f2e_f2agg_ffi::map_emit_ffi::part::{
+use crate::f2::agg::map::dim::{map_dim_gran_ok_rs, map_dim_verify_shift_rs};
+use crate::f2::agg::map::emit::part::{
     sift_pg_map_gran_live_dirty, sift_pg_map_mcxt_reset, sift_r3_pg_mcxt_switch,
 };
-use crate::f2e_f2agg_ffi::map_fold_ffi::{
+use crate::f2::agg::map::fold::{
     SIFT_AMEM_SPILL, map_build_cell_plan_rs, pag_cell_size, sift_agg_map_dist_gran_ok,
 };
-use crate::f2e_f2agg_ffi::map_helpers::map_stored_slot;
-use crate::f2e_f2agg_ffi::map_kmap_ffi::map_dim_kmap_gran_injective_rs;
-use crate::f2e_f2agg_ffi::preagg_dist::verify::{
+use crate::f2::agg::map::kmap::map_dim_kmap_gran_injective_rs;
+use crate::f2::agg::map_helpers::map_stored_slot;
+use crate::f2::agg::preagg::dist::verify::{
     sift_agg_preagg_elem_post_vis_ok, sift_agg_preagg_elem_verify_cells,
 };
-use crate::f2e_f2agg_ffi::preagg_elem::preds::sift_agg_preagg_preds_pass_dims;
-use crate::f2e_f2agg_ffi::preagg_elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
-use crate::f2e_f2agg_ffi::preagg_live_ffi::CLiveGran;
-use crate::f2e_f2agg_ffi::preagg_scope::CSiftPreaggGroupHdr;
-use crate::r3_f2as_ffi::{err_failed, err_status, finish_out};
+use crate::f2::agg::preagg::elem::preds::sift_agg_preagg_preds_pass_dims;
+use crate::f2::agg::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
+use crate::f2::agg::preagg::live::CLiveGran;
+use crate::f2::agg::preagg::scope::CSiftPreaggGroupHdr;
+use crate::f2::storage::l0::zone_verdict::ZoneVerdict;
 
-use crate::f2::agg::consts::SIFT_GVIS_PER_ROW;
-use crate::f2::agg::consts::SIFT_PREAGG_DEAD_MAX;
-#[allow(unused_imports)]
+use crate::f2::agg::consts::{SIFT_GVIS_PER_ROW, SIFT_PREAGG_DEAD_MAX};
 use crate::f2::consts::SIFT_PREAGG_GRANULE;
 use crate::f2::storage::abi::consts::SIFT_PAG_WIRE_SOA;
 
-#[allow(unused_imports)]
 use crate::f2::consts::SLUG_COL_DELTA;
 const SLUG_VARIANT_EXC: &[u8] = b"variant_exception\0";
 const SLUG_LOOKUP_STALE: &[u8] = b"lookup_stale\0";
-#[allow(unused_imports)]
-use crate::f2::consts::SLUG_PRED_NOT_IN_CUBE;
-#[allow(unused_imports)]
-use crate::f2::consts::SLUG_UNSETTLED_VIS;
+use crate::f2::consts::{SLUG_PRED_NOT_IN_CUBE, SLUG_UNSETTLED_VIS};
 const SLUG_DEAD_ROWS: &[u8] = b"dead_rows_in_granule\0";
-#[allow(unused_imports)]
 use crate::f2::consts::SLUG_COST_EXCEEDS;
 const SLUG_KMAP_COLL: &[u8] = b"kmap_collision\0";
 const SLUG_SCOPE_UNSCALABLE: &[u8] = b"scope_weight_unscalable\0";
@@ -224,10 +216,8 @@ unsafe fn pre_checks_rs(
         };
         if check_dead {
             let mut dead = [0u16; SIFT_PREAGG_DEAD_MAX];
-            if crate::f2c_preagg_derived_ffi::delta_rows_api::sift_preagg_dead_rows(
-                o.cast(),
-                dead.as_mut_ptr(),
-            ) != 0
+            if crate::f2::preagg::delta_rows_api::sift_preagg_dead_rows(o.cast(), dead.as_mut_ptr())
+                != 0
             {
                 return 5;
             }
@@ -440,9 +430,9 @@ unsafe fn fold_with_ctx_rs(
             ptr::null_mut()
         };
         if mr.range_dim < 0 || mr.use_month_cells {
-            let _ = crate::f2e_f2agg_ffi::map_fold_ffi::map_fold_cells_rs(m, cd, gran, plan, err);
+            let _ = crate::f2::agg::map::fold::map_fold_cells_rs(m, cd, gran, plan, err);
             if !err_failed(err) && mr.pb.has_dist {
-                let _ = crate::f2e_f2agg_ffi::map_fold_ffi::sift_rs_map_fold_dist_cells(
+                let _ = crate::f2::agg::map::fold::sift_rs_map_fold_dist_cells(
                     m, o, cd, gran, plan, err,
                 );
             }
@@ -452,7 +442,7 @@ unsafe fn fold_with_ctx_rs(
             for p in 0..nmatch {
                 let pr = *match_rows.add(p as usize);
                 mr.period_row = pr;
-                crate::f2e_f2agg_ffi::preagg_elem_month::plan::sift_agg_preagg_range_set_period(
+                crate::f2::agg::preagg::elem_month::plan::sift_agg_preagg_range_set_period(
                     rdim,
                     pr,
                     mr.rpay.as_ptr(),
@@ -460,13 +450,12 @@ unsafe fn fold_with_ctx_rs(
                     mr.rvec.as_mut_ptr(),
                     mr.rvalid.as_mut_ptr(),
                 );
-                let _ =
-                    crate::f2e_f2agg_ffi::map_fold_ffi::map_fold_cells_rs(m, cd, gran, plan, err);
+                let _ = crate::f2::agg::map::fold::map_fold_cells_rs(m, cd, gran, plan, err);
                 if err_failed(err) {
                     break;
                 }
                 if mr.pb.has_dist {
-                    let _ = crate::f2e_f2agg_ffi::map_fold_ffi::sift_rs_map_fold_dist_cells(
+                    let _ = crate::f2::agg::map::fold::sift_rs_map_fold_dist_cells(
                         m, o, cd, gran, plan, err,
                     );
                     if err_failed(err) {
@@ -579,7 +568,7 @@ pub(crate) unsafe fn map_try_bound_rs(
                 set_miss(miss_reason, miss_fixable, SLUG_COL_DELTA, false);
                 return Ok(());
             }
-            if !mr.pb.usable || (!mr.pb.stored.is_null() && or.vis == SIFT_GVIS_PER_ROW) {
+            if !mr.pb.usable || (!mr.pb.stored.is_null() && or.vis == SIFT_GVIS_PER_ROW as u32) {
                 return Ok(());
             }
             let cd = mr

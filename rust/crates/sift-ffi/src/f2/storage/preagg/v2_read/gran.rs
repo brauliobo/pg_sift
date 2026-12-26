@@ -6,20 +6,20 @@ use super::{
     sift_f2c_current_mem_ctx, sift_r3_chunk_ctx,
 };
 use crate::c_host::sift_host_free;
-use crate::f2_store::common::pg_alloc_cur;
-use crate::f2_store::common::pg_alloc_in;
-use crate::f2_store::preagg::rollup::sift_preagg_rollup_fill;
-use crate::f2_store::preagg::soa::sift_preagg_soa_try_skip;
-use crate::f2_store::preagg::types::SiftPreaggReadSpec;
-use crate::f2_store::preagg::v2_wire::{
+use crate::f2::consts::{F2C_PV_FILL, F2C_PV_READ_FILLED};
+use crate::f2::preagg::common::f2c_phase_visit;
+#[cfg(feature = "testing")]
+use crate::f2::preagg::sift_preagg_read_stats;
+use crate::f2::storage::abi::base::{
+    PG_MAX_ALLOC_SIZE, SIFT_SEC_FLAG_BLOCKED, sift_f2d_part_section,
+};
+use crate::f2::storage::common::{pg_alloc_cur, pg_alloc_in};
+use crate::f2::storage::preagg::rollup::sift_preagg_rollup_fill;
+use crate::f2::storage::preagg::soa::sift_preagg_soa_try_skip;
+use crate::f2::storage::preagg::types::SiftPreaggReadSpec;
+use crate::f2::storage::preagg::v2_wire::{
     CPreaggGran, CPreaggPart, CPreaggSpan, SIFT_PAG_WIRE_SOA, corrupt, gran_wire_range,
     is_byte_dir, layout_wire_cell_size, preagg_read_bytes, sec_within,
-};
-#[cfg(feature = "testing")]
-use crate::f2c_preagg_derived_ffi::sift_preagg_read_stats;
-use crate::f2c_preagg_derived_ffi::{F2C_PV_FILL, F2C_PV_READ_FILLED, f2c_phase_visit};
-use crate::f2d_storage_ffi::abi::{
-    PG_MAX_ALLOC_SIZE, SIFT_SEC_FLAG_BLOCKED, sift_f2d_part_section,
 };
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;

@@ -12,22 +12,21 @@ use sift_f2_compact::vac_request::{
 };
 use sift_host::SiftError;
 
-use crate::f2d_storage_ffi::abi::{CExtent, CPartDesc, pg_free};
-use crate::f2d_storage_ffi::abi_structs::{CSiftPartDesc, CSiftPartitionEntry};
-use crate::f2d_storage_ffi::part_vis_ffi::{sift_part_seal_due, sift_rs_part_try_seal};
-use crate::f2d_storage_ffi::pg_prims::{
+use crate::f2::storage::abi::base::{CExtent, CPartDesc, pg_free};
+use crate::f2::storage::abi::structs::{CSiftPartDesc, CSiftPartitionEntry};
+use crate::f2::storage::common::{err_from_buf, invalid_err, pg_rs_call};
+use crate::f2::storage::compact::xform_ops::pg_dup_array;
+use crate::f2::storage::l0::delvec::dv_delta_exports::sift_r3_dv_refresh_desc;
+use crate::f2::storage::l0::delvec::dv_exports::{sift_dv_settle_due, sift_r3_dv_settle_part};
+use crate::f2::storage::part::vis::{sift_part_seal_due, sift_rs_part_try_seal};
+use crate::f2::storage::root::pg_prims::{
     PartChangeLockGuard, VacReadGuard, meta_manifest_version, mf_find_entry, mf_read_parts,
     mf_read_range, pace_pay, sift_f2_pg_maint_step_budget_spent, sift_f2_pg_mf_commit_update_try,
     vac_delay_point,
 };
-use crate::f2d_storage_ffi::xform_ops_ffi::pg_dup_array;
-use crate::f2d_storage_ffi::{err_from_buf, invalid_err};
 use crate::ffi_guard;
 use crate::guard::{opt_slice, opt_slice_mut};
-use crate::r3_core_ffi::xid_cache::sift_xid_horizon_init;
-use crate::r3_f2_gp_ffi::delvec_ffi::dv_delta_exports::sift_r3_dv_refresh_desc;
-use crate::r3_f2_gp_ffi::delvec_ffi::dv_exports::{sift_dv_settle_due, sift_r3_dv_settle_part};
-use crate::r3_f2_pc_ffi::pg_rs_call;
+use crate::sys::crt::xid_cache::sift_xid_horizon_init;
 
 /// C-ABI mirror of `SiftVacSealable` (`src/col/f2/vacuum/int.h`, 16 bytes).
 #[repr(C)]
@@ -43,8 +42,8 @@ pub use crate::f2::storage::compact::exec_core::pg_try::CSiftCompactGroup;
 const _: () = assert!(core::mem::size_of::<CSiftVacSealable>() == 16);
 const _: () = assert!(core::mem::size_of::<CSiftCompactGroup>() == 24);
 
-use crate::f2d_storage_ffi::compact_core_ffi::vac_req_plan_api::vac_maint_enq_one_try;
-use crate::tbc_rest_ffi::maint_jobs::sift_maint_req_merge;
+use crate::f2::storage::compact::exec_core::vac_req_plan_api::vac_maint_enq_one_try;
+use crate::sys::shm::maint_jobs::sift_maint_req_merge;
 
 thread_local! {
     static REQ_QUEUE: RefCell<MaintReqQueue> = RefCell::new(MaintReqQueue::new());
@@ -423,7 +422,7 @@ fn seal_parts_entry(
         unsafe {
             sift_xid_horizon_init(
                 hc_buf.as_mut_ptr().cast(),
-                crate::r3_core_ffi::CFullTransactionId { value: horizon },
+                crate::sys::crt::CFullTransactionId { value: horizon },
             );
         }
         let hc_ptr = hc_buf.as_mut_ptr().cast::<c_void>();

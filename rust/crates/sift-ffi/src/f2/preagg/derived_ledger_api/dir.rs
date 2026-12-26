@@ -1,19 +1,16 @@
 //! Direct Rust orchestration replacing `src/col/f2/derived/{ledger_dir.c,
 //! ledger_dir_v3.c, ledger_epochs.c}` and the read/write/retire paths of `ledger.c`.
 
-pub(crate) use crate::f2::preagg::pdl_pg::derived_ops::sift_derived_read_root_branches_raw;
-pub(crate) use crate::f2::preagg::pdl_pg::derived_ops::sift_host_derived_corrupt;
-pub(crate) use crate::f2::preagg::pdl_pg::derived_ops::sift_host_derived_corrupt_blk;
+pub(crate) use crate::f2::preagg::pdl_pg::derived_ops::{
+    sift_derived_read_root_branches_raw, sift_host_derived_corrupt, sift_host_derived_corrupt_blk,
+};
 #[cfg(feature = "testing")]
 pub(crate) use crate::f2::preagg::pdl_pg::test_sql::sift_host_derived_test_add_pages_records;
 #[cfg(feature = "testing")]
 pub(crate) use crate::f2::preagg::pdl_pg::test_sql::sift_host_derived_test_track_retired;
 
-#[inline]
-pub(crate) unsafe fn sift_f2c_current_mem_ctx() -> *mut HostMemCtx {
-    unsafe { (crate::f2::preagg::pdl_pg::preagg_core::sift_f2c_current_mem_ctx()).cast() }
-}
-pub(crate) use crate::maint_pg_ffi::runtime_loops::sift_maint_page_write_cost;
+pub(crate) use crate::f2::preagg::api::am_bridge::sift_f2c_current_mem_ctx;
+pub(crate) use crate::sys::maint::runtime_loops::sift_maint_page_write_cost;
 
 #[inline]
 pub(crate) unsafe fn sift_bsort_put_raw(
@@ -22,7 +19,7 @@ pub(crate) unsafe fn sift_bsort_put_raw(
     data: *const c_void,
     len: u32,
 ) {
-    unsafe { crate::r3_apc_ffi::bsort_cursor::sift_bsort_put_raw(sort.cast(), key, data, len) }
+    unsafe { crate::agg_core::plan::bsort_cursor::sift_bsort_put_raw(sort.cast(), key, data, len) }
 }
 #[inline]
 pub(crate) unsafe fn sift_bsort_next_raw(
@@ -30,11 +27,11 @@ pub(crate) unsafe fn sift_bsort_next_raw(
     data: *mut *const u8,
     len: *mut u32,
 ) -> bool {
-    unsafe { crate::r3_apc_ffi::bsort_cursor::sift_bsort_next_raw(sort.cast(), data, len) }
+    unsafe { crate::agg_core::plan::bsort_cursor::sift_bsort_next_raw(sort.cast(), data, len) }
 }
 #[inline]
 pub(crate) unsafe fn sift_bsort_finish(sort: *mut c_void) {
-    unsafe { crate::r3_apc_ffi::bsort_cursor::sift_bsort_finish(sort.cast()) }
+    unsafe { crate::agg_core::plan::bsort_cursor::sift_bsort_finish(sort.cast()) }
 }
 #[inline]
 pub(crate) unsafe fn sift_fsm_release(
@@ -56,17 +53,15 @@ pub(super) use crate::f2::preagg::host_try::{
     sift_host_derived_retire_put_try,
 };
 pub(super) use crate::f2::preagg::inline_compat::pg_memctx_switch as MemoryContextSwitchTo;
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_int, c_void};
 use core::mem::{MaybeUninit, offset_of, size_of};
 use core::ptr;
 
+pub(super) use crate::agg_core::plan::bsort::sift_bsort_end;
 use crate::f2::manifest::fsm_release_guard::sift_fsm_release_part_quiet;
-pub(super) use crate::r3_apc_ffi::bsort::sift_bsort_end;
-use sift_abi::HostMemCtx;
 use sift_abi::pg::PG_MAX_ALLOC_SIZE;
 
-use crate::f2_derived_compact_ffi::host_alloc_bytes;
-use crate::r3_f2_pc_ffi::pg_rs_call;
+use crate::f2::storage::common::{host_alloc_bytes, pg_rs_call};
 
 use super::super::derived_abi::{
     DerivedBranchEntry, DirShape, GRANULE_DIR_LEVELS, SiftDerivedBuildPrefix, SiftDerivedLedger,
@@ -95,16 +90,17 @@ pub(super) const KEYED_BRANCH_CAP: usize = 2018;
 pub(super) const CERT_BRANCH_CAP: usize = 2010;
 pub(super) const CERT_ROOT_LEAF_CAP: c_int = 20;
 pub(super) const V3_BRANCH_CAP: usize = 333;
-pub(super) const V4_BRANCH_CAP: usize = 332;
+
+pub(super) use crate::f2::consts::V4_BRANCH_CAP;
 pub(super) const DERIVED_DIR_V3_MAGIC: u32 = 0x5047_4433;
 pub(super) const DERIVED_ROOT_V3_SIZE: usize = 96;
-pub(super) use crate::f2::preagg::common::SIFT_F21_PREAGG_GRANULE_RANGES;
-pub(super) use crate::f2::preagg::common::SIFT_F23_DERIVED_DIR_V3;
-pub(super) use crate::f2::preagg::common::SIFT_F24_DERIVED_PAYLOAD_SLICES;
+pub(super) use crate::f2::preagg::common::{
+    SIFT_F21_PREAGG_GRANULE_RANGES, SIFT_F23_DERIVED_DIR_V3, SIFT_F24_DERIVED_PAYLOAD_SLICES,
+};
 pub(super) const SIFT_F24_SCOPE_ABSORBED: u64 = 18_014_398_509_481_984;
-pub(super) use crate::f2::preagg::common::SIFT_F25_DERIVED_EPOCH_TREE;
-pub(super) use crate::f2::preagg::common::SIFT_FSM_QUEUE_CAP;
-pub(super) use crate::f2::preagg::common::SIFT_ROCOMPAT_SCOPE_BASE_ROWS;
+pub(super) use crate::f2::preagg::common::{
+    SIFT_F25_DERIVED_EPOCH_TREE, SIFT_FSM_QUEUE_CAP, SIFT_ROCOMPAT_SCOPE_BASE_ROWS,
+};
 
 pub(super) use crate::f2::preagg::common::SiftDerivedPgIoCtxC;
 
@@ -201,19 +197,11 @@ unsafe extern "C" {
 
 }
 
-pub(super) use crate::f2::preagg::common::MemoryContextDelete;
-pub(super) use crate::f2::preagg::common::MemoryContextReset;
+pub(super) use crate::f2::preagg::common::{MemoryContextDelete, MemoryContextReset};
 
-#[inline]
-pub(super) unsafe fn sift_mem_allocset_create(
-    parent: *mut c_void,
-    name: *const c_char,
-) -> *mut c_void {
-    // SAFETY: calls `sift-ffi` Rust implementation directly.
-    unsafe { crate::r3_core_ffi::crt::runtime_ext::sift_mem_allocset_create(parent, name) }
-}
+pub(super) use crate::f2::preagg::api::delta_merge::sift_mem_allocset_create;
 
-pub(super) use crate::core_runtime::spool_ffi::{
+pub(super) use crate::sys::runtime::spool::{
     sift_spool_budget, sift_spool_close, sift_spool_read, sift_spool_rewind, sift_spool_write,
 };
 
@@ -336,7 +324,7 @@ unsafe fn cursor_leaf_bsearch(
     granule: u32,
     result: *mut SiftDerivedRecord,
 ) -> *const SiftDerivedRecord {
-    crate::f2::preagg::f2c_phase_visit(crate::f2::preagg::F2C_PV_CURSOR_LEAF_BSEARCH);
+    crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_CURSOR_LEAF_BSEARCH);
     // SAFETY: `cursor` and `cursor.leaf[..count]` are valid.
     unsafe {
         let leaf = cursor_leaf_ptr(cursor.cast_mut());
@@ -378,9 +366,9 @@ unsafe fn read_cursor_node(
     at: c_int,
     cursor: *mut CSiftDerivedCursor,
 ) {
-    crate::f2::preagg::f2c_phase_visit(crate::f2::preagg::F2C_PV_READ_NODE);
+    crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_READ_NODE);
     if level == 0 {
-        crate::f2::preagg::f2c_phase_visit(crate::f2::preagg::F2C_PV_PROBE_LEAF);
+        crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_PROBE_LEAF);
     }
     // SAFETY: zero live `Drop` locals across PG I/O.
     unsafe {
@@ -466,7 +454,7 @@ pub unsafe extern "C" fn sift_derived_cursor_open(
     meta: *const c_void,
     ledger: *mut SiftDerivedLedger,
 ) -> *mut CSiftDerivedCursor {
-    crate::f2::preagg::f2c_phase_visit(crate::f2::preagg::F2C_PV_DER_CURSOR_OPEN);
+    crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_DER_CURSOR_OPEN);
     // SAFETY: zero live `Drop` locals across PG allocations / I/O.
     unsafe {
         let mut mi = CDerivedMetaInfo::default();
@@ -547,7 +535,7 @@ pub unsafe extern "C" fn sift_derived_cursor_find(
     mut granule: u32,
     baseline: bool,
 ) -> *const SiftDerivedRecord {
-    crate::f2::preagg::f2c_phase_visit(crate::f2::preagg::F2C_PV_DER_CURSOR_FIND);
+    crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_DER_CURSOR_FIND);
     // SAFETY: `cursor` and `ledger` are valid.
     unsafe {
         let lr = &*ledger;
@@ -567,7 +555,7 @@ pub unsafe extern "C" fn sift_derived_cursor_find(
         (*cursor).wanted = pgen;
         (*cursor).granule = granule;
         if (*cursor).shape.v3 {
-            crate::f2::preagg::f2c_phase_visit(crate::f2::preagg::F2C_PV_V3_CURSOR_FIND);
+            crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_V3_CURSOR_FIND);
             let mut at: c_int = 0;
             let levels = (*cursor).shape.levels;
             for level in (1..levels).rev() {
@@ -649,7 +637,7 @@ pub unsafe extern "C" fn sift_derived_dir_read(
     header_only: bool,
     first: *mut SiftDerivedRecord,
 ) {
-    crate::f2::preagg::f2c_phase_visit(crate::f2::preagg::F2C_PV_READ_NODE);
+    crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_READ_NODE);
     // SAFETY: zero live `Drop` locals across PG allocations / I/O.
     unsafe {
         let mut mi = CDerivedMetaInfo::default();
@@ -761,7 +749,7 @@ pub(crate) unsafe fn derived_output_put(out: *mut CDerivedOutput, r: *const Sift
 /// # Safety
 /// `build` must be valid.
 pub(crate) unsafe extern "C" fn sift_derived_output_end(build: *mut SiftDerivedBuildPrefix) {
-    crate::f2::preagg::f2c_phase_visit(crate::f2::preagg::F2C_PV_DER_OUTPUT_END);
+    crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_DER_OUTPUT_END);
     // SAFETY: zero live `Drop` locals across PG spool / FSM calls.
     unsafe {
         let out = &mut *(*build).ledger.output.cast::<CDerivedOutput>();

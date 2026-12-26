@@ -8,8 +8,7 @@ pub(crate) use super::pg_host::{
 };
 use core::ffi::{c_char, c_void};
 use core::mem::{offset_of, size_of};
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_abi::col::SIFT_COLK_SCALAR;
 use sift_abi::{SiftErrBuf, SiftStatus};
@@ -34,19 +33,15 @@ use super::prebuilt_lineage::{CSiftLineageEvent, CSiftLineageLog};
 use super::structs::CScopeParts;
 use super::syn_rt::CSiftF2ScopeLayout;
 
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_LINEAGE_F_FOLDED_DELTA;
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_LINEAGE_GMAP_EXCISED;
+use crate::f2::consts::{SIFT_LINEAGE_F_FOLDED_DELTA, SIFT_LINEAGE_GMAP_EXCISED};
 use crate::f2::scope::common::SIFT_DIM_RAW_CAP;
 const SIFT_SCOPE_LAYOUT_DIMS: usize = 8;
 const SIFT_SCOPE_LAYOUT_ROLLUPS: usize = 4;
 const SIFT_SCOPE_LAYOUT_FLAGS: usize = 3;
 const SIFT_SCOPE_LAYOUT_FLAG_LEN: usize = 64;
-use crate::f2::scope::common::SIFT_SDIM_ARR_FLAGS;
-use crate::f2::scope::common::SIFT_SDIM_DICT;
-use crate::f2::scope::common::SIFT_SDIM_INT;
-use crate::f2::scope::common::SIFT_SDIM_KEY_EXISTS;
+use crate::f2::scope::common::{
+    SIFT_SDIM_ARR_FLAGS, SIFT_SDIM_DICT, SIFT_SDIM_INT, SIFT_SDIM_KEY_EXISTS,
+};
 
 /// Exact C ABI mirror of `SiftHandoffAffPart` (80 bytes).
 #[repr(C)]
@@ -81,7 +76,7 @@ const _: () = {
 
 #[inline]
 pub(crate) unsafe fn sift_pg_cdict_find(seen: *mut c_void, s: *const c_char, len: u32) -> i64 {
-    unsafe { crate::am_table_ffi::f1_dict::sift_cdict_find(seen.cast(), s, len) }
+    unsafe { crate::table::col::dict::sift_cdict_find(seen.cast(), s, len) }
 }
 
 #[inline]
@@ -396,7 +391,7 @@ pub(crate) unsafe fn sift_f2b_hook_dims_from_p1_run(
             parent_kind,
             kind: d.kind,
             store: d.store,
-            col_type: d.col_type,
+            col_type: d.r#type,
             is_present: unsafe {
                 sift_pg_col_def_is_present((d as *const super::cfg_structs::CColDef).cast())
             },

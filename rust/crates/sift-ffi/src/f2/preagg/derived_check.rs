@@ -2,8 +2,7 @@
 //! `src/col/f2/drop/parts.c` (`sift-f2-derived::{check, retention}`).
 
 use core::ffi::{c_char, c_int};
-use sift_abi::agg::SIFT_CELL_F8;
-use sift_abi::agg::SIFT_CELL_INT;
+use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT};
 
 use sift_f2_derived::check::{
     Linked, Recorded, collect_packed_dv_src_gens, dv_base_identity_matches, granules_agree,
@@ -14,10 +13,10 @@ use sift_f2_derived::retention::{PartAge, newest_xid, positions, vblock_span};
 
 use super::derived_abi::{SiftDerivedLedger, SiftDerivedRecord};
 use super::derived_ops::decode_c_record;
-use crate::f2_derived_compact_ffi::SiftPartDesc;
-use crate::f2_derived_compact_ffi::compact::SiftDropResult;
-use crate::flip7_core_root::col_abi::{SiftColValUnion, SiftColValue};
+use crate::f2::storage::abi::SiftPartDesc;
+use crate::f2::storage::compact::core::SiftDropResult;
 use crate::guard::{opt_slice, opt_slice_mut};
+use crate::sys::root::col::abi::{SiftColValUnion, SiftColValue};
 
 /// Sums the granules and rows of the records of `src_gen` starting at `from`.
 ///

@@ -7,8 +7,8 @@ use core::ptr;
 
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 
+use crate::agg_core::exec::{sift_host_alloc_huge, sift_host_realloc_huge};
 use crate::c_host::{sift_host_alloc, sift_host_free, sift_host_realloc};
-use crate::flip5_agg_exec::{sift_host_alloc_huge, sift_host_realloc_huge};
 
 /// Writes an error status and message into `err` if non-null.
 #[inline]
@@ -376,7 +376,7 @@ pub(crate) unsafe fn create_temp_mcxt(
     err: *mut SiftErrBuf,
 ) -> Result<*mut sift_abi::HostMemCtx, SiftStatus> {
     // SAFETY: gets current memory context.
-    let caller_cx = unsafe { crate::flip5_agg_exec::sift_host_current_mcxt() };
+    let caller_cx = unsafe { crate::agg_core::exec::sift_host_current_mcxt() };
     let mut cx = ptr::null_mut();
     // SAFETY: creates temporary child context.
     let st = unsafe { abi::sift_f2a_allocset_exact_create(caller_cx, name, &mut cx, err) };
@@ -859,18 +859,15 @@ pub(crate) unsafe fn bytes_view(
 }
 
 // Deduplicated domain constants.
-#[allow(unused_imports)]
 pub use crate::f2::consts::EM_HLL_M;
 pub const SIFT_AGG_USECS_PER_DAY: i64 = 86_400_000_000;
 pub const SIFT_COAL_MEM_BLOOM: u32 = 1;
 pub const SIFT_COAL_MEM_EXACT: u32 = 0;
 pub const SIFT_COAL_MEM_RANGE: u32 = 2;
-#[allow(unused_imports)]
 pub use crate::f2::consts::SIFT_COV_DIRECT;
 pub const SIFT_EMIT_STREAM_POOL_CAP: u64 = 2 * 1024 * 1024;
 pub const SIFT_ENT_MONTH_MIN_ROWS: u64 = 64;
 pub const SIFT_EXT_TOP2_MIN_ROWS: u32 = 128;
 pub const SIFT_L1_ROWBUF_FOLD_SMALL: usize = 512 * 1024;
 pub const SIFT_PATCH_OK: u32 = 0;
-#[allow(unused_imports)]
 pub use crate::f2::consts::SIFT_SCOPE_POOL_INLINE;

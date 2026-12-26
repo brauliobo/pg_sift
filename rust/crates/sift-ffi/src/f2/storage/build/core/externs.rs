@@ -1,34 +1,30 @@
 //! Split submodule of `mod`.
 
 use super::*;
-use crate::f2d_storage_ffi::granule_put_ffi::{
-    sift_rs_granule_assemble_buf, sift_rs_granule_chunk_put_buf,
-};
-use crate::f2d_storage_ffi::l0_gc_retire_ffi::{
-    sift_rs_uniq_filter_add_cols, sift_rs_uniq_filter_begin,
-};
-use crate::f2d_storage_ffi::part_sec_comp_ffi::{
-    sift_rs_part_prepare_sections, sift_rs_part_publish_caps,
-};
-use crate::r3_col_ffi::kll_f2::sift_rs_f2_kll_add_section;
-use crate::r3_f2_gp_ffi::build_ffi::build::build_exports::sift_r3_f2_build_part_gen;
-use crate::r3_f2_gp_ffi::build_ffi::stage::stage_exports::sift_r3_f2_stage_plan_claims;
-use crate::r3_f2_gp_ffi::build_ffi::stage_merge::{
+use crate::col::f2::kll::sift_rs_f2_kll_add_section;
+use crate::f2::storage::build::core::build::build_exports::sift_r3_f2_build_part_gen;
+use crate::f2::storage::build::core::stage::stage_exports::sift_r3_f2_stage_plan_claims;
+use crate::f2::storage::build::core::stage_merge::{
     sift_r3_f2_stage_merge_parallel, sift_r3_f2_stage_merge_serial,
 };
-use crate::r3_f2_gp_ffi::del_ops_ffi::route_slab::sift_r3_del_route;
-use crate::r3_f2_gp_ffi::f2_part_ffi::format_exports::{
-    sift_r3_part_write, sift_r3_part_write_header_page, sift_r3_part_write_version,
-};
-use crate::r3_f2_gp_ffi::granule_part_ffi::write::{
+use crate::f2::storage::granule::part::write::{
     sift_r3_granule_summarize, sift_r3_part_add_tstride_section, sift_r3_part_encode_schema,
     sift_r3_row_elems_fit,
 };
-use crate::r3_f2_gp_ffi::rowbuf_ffi::buf_granule::{
-    sift_r3_rowbuf_reserve_child, sift_rowbuf_free,
+use crate::f2::storage::granule::put::{
+    sift_rs_granule_assemble_buf, sift_rs_granule_chunk_put_buf,
 };
-use crate::r3_f2_pc_ffi::preagg_v2_add::sift_rs_preagg_v2_grow;
-use crate::r3_f2_pc_ffi::preagg_v2_stage::sift_rs_preagg_v2_finish_ng;
+use crate::f2::storage::l0::del_ops::route_slab::sift_r3_del_route;
+use crate::f2::storage::l0::gc_retire::{sift_rs_uniq_filter_add_cols, sift_rs_uniq_filter_begin};
+use crate::f2::storage::l0::rowbuf::buf_granule::{sift_r3_rowbuf_reserve_child, sift_rowbuf_free};
+use crate::f2::storage::part::base::format_exports::{
+    sift_r3_part_write, sift_r3_part_write_header_page, sift_r3_part_write_version,
+};
+use crate::f2::storage::part::sec_comp::{
+    sift_rs_part_prepare_sections, sift_rs_part_publish_caps,
+};
+use crate::f2::storage::preagg::v2_add::sift_rs_preagg_v2_grow;
+use crate::f2::storage::preagg::v2_stage::sift_rs_preagg_v2_finish_ng;
 use core::ptr;
 
 #[inline]
@@ -431,8 +427,8 @@ pub unsafe fn sift_r3_bs_part_zones_time_bounds(
         for g in 0..ng as usize {
             let z = unsafe { &*zones.add(((tc - 1) as usize) * zstride + g * (nc as usize)) };
             if (z.flags & sift_abi::format::SIFT_ZONE_NONE) == 0 {
-                lo = lo.min(z.lo as i64);
-                hi = hi.max(z.hi as i64);
+                lo = lo.min(z.min);
+                hi = hi.max(z.max);
             }
         }
         unsafe {
@@ -454,15 +450,15 @@ pub unsafe fn sift_r3_bs_abort_release_quiet(
     extlist_n: c_int,
     hdr_blk: u32,
 ) {
-    let old = unsafe { crate::r3_f2_gp_ffi::granule_abi::sift_r3_mcxt_current() };
-    unsafe { crate::r3_f2_gp_ffi::granule_abi::sift_r3_mcxt_switch(cx) };
+    let old = unsafe { crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current() };
+    unsafe { crate::f2::storage::abi::granule_gp::sift_r3_mcxt_switch(cx) };
     let mut pages = ptr::null_mut();
     let mut npages = 0;
     let mut eb = SiftErrBuf::zeroed();
     if extlist_blk != sift_abi::pg::INVALID_BLOCK_NUMBER {
         let mut ext_ign = ptr::null_mut();
         let _ = unsafe {
-            crate::r3_f2_fm_ffi::core_ext_vis::sift_rs_extlist_read(
+            crate::f2::manifest::core_ext_vis::sift_rs_extlist_read(
                 rel,
                 extlist_blk,
                 part_gen,
@@ -497,7 +493,7 @@ pub unsafe fn sift_r3_bs_abort_release_quiet(
     }
     if !back.is_empty() {
         let _ = unsafe {
-            crate::f2d_storage_ffi::abi::sift_f2d_fsm_release_try(
+            crate::f2::storage::abi::base::sift_f2d_fsm_release_try(
                 rel,
                 back.as_ptr().cast(),
                 back.len() as c_int,
@@ -505,7 +501,7 @@ pub unsafe fn sift_r3_bs_abort_release_quiet(
             )
         };
     }
-    unsafe { crate::r3_f2_gp_ffi::granule_abi::sift_r3_mcxt_switch(old) };
+    unsafe { crate::f2::storage::abi::granule_gp::sift_r3_mcxt_switch(old) };
 }
 pub unsafe fn sift_r3_bs_release_one_part_quiet(
     rel: *mut c_void,
@@ -516,7 +512,7 @@ pub unsafe fn sift_r3_bs_release_one_part_quiet(
     let mut eb = SiftErrBuf::zeroed();
     let mut part = ptr::null_mut();
     if unsafe {
-        crate::r3_f2_gp_ffi::f2_part_ffi::sift_r3_part_open(
+        crate::f2::storage::part::base::sift_r3_part_open(
             rel,
             hdr_blk,
             part_gen,
@@ -531,7 +527,7 @@ pub unsafe fn sift_r3_bs_release_one_part_quiet(
     let mut nb = 0;
     let mut blocks = ptr::null_mut();
     if unsafe {
-        crate::r3_f2_gp_ffi::f2_part_ffi::read::sift_r3_part_blocks(
+        crate::f2::storage::part::base::read::sift_r3_part_blocks(
             part,
             &mut nb,
             &mut blocks,
@@ -543,7 +539,7 @@ pub unsafe fn sift_r3_bs_release_one_part_quiet(
     }
     if nb > 0 {
         let _ = unsafe {
-            crate::f2d_storage_ffi::abi::sift_f2d_fsm_release_try(rel, blocks.cast(), nb, &mut eb)
+            crate::f2::storage::abi::base::sift_f2d_fsm_release_try(rel, blocks.cast(), nb, &mut eb)
         };
     }
     if !blocks.is_null() {
@@ -554,10 +550,10 @@ pub unsafe fn sift_r3_bs_release_one_part_quiet(
 #[inline]
 unsafe fn sift_bulk_run_abort(run: *mut c_void) {
     // SAFETY: forwards to canonical `f2_rt_bulk::sift_bulk_run_abort`.
-    unsafe { crate::f2_fsm_manifest_ffi::f2_rt_bulk::sift_bulk_run_abort(run.cast()) };
+    unsafe { crate::f2::manifest::rt_bulk::sift_bulk_run_abort(run.cast()) };
 }
 
-pub use crate::r3_f2_gp_ffi::build_ffi::pg_build::{
+pub use crate::f2::storage::build::core::pg_build::{
     sift_r3_bs_alloc_grow_try, sift_r3_bs_bulk_abort, sift_r3_bs_bulk_begin_try,
     sift_r3_bs_bulk_end_try, sift_r3_bs_bulk_extend_try, sift_r3_bs_bulk_run_end_try,
     sift_r3_bs_count_stream_part, sift_r3_bs_derived_add_try, sift_r3_bs_derived_begin_try,

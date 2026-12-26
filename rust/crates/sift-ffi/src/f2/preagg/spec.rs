@@ -15,8 +15,8 @@ use sift_f2_preagg::spec_parse::{
 };
 use sift_f2_preagg::wire::{PreaggCubeDesc, SIFT_PREAGG_MAX_CUBES, SIFT_PREAGG_MAX_DIMS};
 
-use crate::f2_derived_compact_ffi::host_alloc_bytes;
-use crate::f2_derived_compact_ffi::preagg_types::SiftPreaggCubeDesc;
+use crate::f2::storage::common::host_alloc_bytes;
+use crate::f2::storage::preagg::types::SiftPreaggCubeDesc;
 use crate::ffi_guard;
 use crate::guard::{opt_slice, opt_slice_mut};
 

@@ -1,12 +1,12 @@
 //! Tier upload and object verification (`sift_tier_upload_opts`, `sift_tier_check_object`)
 //! and shared remote-reader C-ABI structs split from `tier_remote.rs`.
 
-pub(crate) use crate::f2_store::tier::obj::sift_tier_obj_build;
-pub(crate) use crate::f2_store::tier::obj::sift_tier_obj_build_v2;
-pub(crate) use crate::f2_store::tier::obj::sift_tier_obj_free;
-pub(crate) use crate::f2_store::tier::obj_parse::sift_tier_obj_parse_header;
-pub(crate) use crate::f2_store::tier::obj_parse::sift_tier_obj_parse_tail;
-pub(crate) use crate::f2_store::tier::obj_parse::sift_tier_obj_parse_v2_root;
+pub(crate) use crate::f2::storage::tier::obj::{
+    sift_tier_obj_build, sift_tier_obj_build_v2, sift_tier_obj_free,
+};
+pub(crate) use crate::f2::storage::tier::obj_parse::{
+    sift_tier_obj_parse_header, sift_tier_obj_parse_tail, sift_tier_obj_parse_v2_root,
+};
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -17,17 +17,17 @@ use sift_f2_tier::wire::{SIFT_REMOTE_V2_ROOT_MAX, SIFT_TIER_OBJ_V2, SIFT_TIER_RE
 use sift_host::SiftError;
 
 use crate::c_host::{sift_host_check_interrupts, sift_host_free};
-pub(crate) use crate::f2_store::tier::core::{
+pub(crate) use crate::f2::storage::tier::core::{
     SIFT_TIER_E_ARG, SIFT_TIER_E_MISMATCH, SIFT_TIER_OK, SiftTierErrC, write_tier_err,
 };
-pub(crate) use crate::f2_store::tier::obj::{SiftRemotePartHeaderC, SiftTierPartRefC};
+pub(crate) use crate::f2::storage::tier::obj::{SiftRemotePartHeaderC, SiftTierPartRefC};
 use crate::ffi_guard;
 
-use crate::f2_store::common::err_from_buf;
-use crate::f2_store::tier::io::{CTierBackend, CTierObjInfo, sift_tier_key_ok};
-use crate::f2_store::tier::prefetch::{CRemoteRange, RustTierPrefetch};
+use crate::f2::storage::common::err_from_buf;
+use crate::f2::storage::tier::io::{CTierBackend, CTierObjInfo, sift_tier_key_ok};
+use crate::f2::storage::tier::prefetch::{CRemoteRange, RustTierPrefetch};
 
-use crate::f2_store::abi::{SIFT_TIER_CHUNK, sift_r3_tier_single_put_max};
+use crate::f2::storage::abi::{SIFT_TIER_CHUNK, sift_r3_tier_single_put_max};
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -105,7 +105,7 @@ const _: () = assert!(size_of::<CTierReadStage>() == 24);
 pub use sift_abi::ffi::CByteRange;
 const _: () = assert!(size_of::<CByteRange>() == 16);
 
-pub use crate::f2_store::abi::CTierReadReq;
+pub use crate::f2::storage::abi::CTierReadReq;
 
 /// C-ABI mirror of `SiftTierObj` (168 bytes).
 #[repr(C)]
@@ -133,16 +133,12 @@ pub struct CTierObj {
 
 const _: () = assert!(size_of::<CTierObj>() == 168);
 
-use crate::f2_store::tier::policy::op_dispatch::{
+use crate::f2::storage::tier::policy::op_dispatch::{
     sift_r3_be_get_try, sift_r3_be_head_try, sift_r3_be_upload_try, sift_r3_tier_obj_digest_try,
     sift_r3_tier_src_read_try,
 };
 
-#[inline]
-pub(crate) fn cstr_str<'a>(p: *const c_char) -> &'a str {
-    // SAFETY: caller provides null or a valid NUL-terminated C string.
-    unsafe { crate::f2_store::common::opt_cstr_str(p) }
-}
+pub(crate) use crate::f2::storage::store::jsonb::cstr_str;
 
 #[inline]
 pub(crate) fn stream_base(r: &CTierRemote) -> u64 {

@@ -60,7 +60,7 @@ use crate::f2::cube::topk::{
     sift_rs_f2a_scope_monthmap_nmonths, sift_rs_f2a_scope_topk_get_ring, sift_scope_ring_partial,
     sift_scope_ring_present,
 };
-use crate::f2::cube::wire::{SIFT_EXT_TOP2_MIN_ROWS, si_append};
+use crate::f2::cube::wire::si_append;
 use crate::f2::cube::{palloc, pfree, set_err};
 
 pub(crate) mod monthmap;
@@ -69,9 +69,7 @@ pub(crate) mod stream;
 pub(crate) use stream::sift_rs_f2a_join_key_stream;
 
 const NO_ORD: u32 = u32::MAX;
-use crate::f2::cube::common::SIFT_COAL_MEM_BLOOM;
-use crate::f2::cube::common::SIFT_COAL_MEM_EXACT;
-use crate::f2::cube::common::SIFT_COAL_MEM_RANGE;
+use crate::f2::cube::common::{SIFT_COAL_MEM_BLOOM, SIFT_COAL_MEM_EXACT, SIFT_COAL_MEM_RANGE};
 
 #[inline]
 const fn need_all() -> SiftScopeNeedMaskC {
@@ -94,23 +92,12 @@ pub(crate) const fn meas_only_shape(s: SiftScopeShapeC) -> SiftScopeShapeC {
     }
 }
 
-#[inline]
-const fn independent_slices(flags: u32, time_leaf: i16) -> bool {
-    (flags & (SIFT_SMETA_L1_MEAS_ONLY | SIFT_SMETA_DUAL_EXCL)) == SIFT_SMETA_L1_MEAS_ONLY
-        && time_leaf < 0
-}
+use crate::f2::cube::build::scope_independent_slices as independent_slices;
+
+use crate::f2::cube::dayblock_emit::ext_top2_key_min;
 
 #[inline]
-const fn ext_top2_key_min(row_count: u64) -> u32 {
-    if row_count >= 4096 {
-        SIFT_EXT_TOP2_MIN_ROWS
-    } else {
-        0
-    }
-}
-
-#[inline]
-const fn block_fits(base: u32, blk_len: u32, off: u32, len: u32) -> bool {
+pub(crate) const fn block_fits(base: u32, blk_len: u32, off: u32, len: u32) -> bool {
     off >= base && (off - base) <= blk_len && len <= blk_len - (off - base)
 }
 

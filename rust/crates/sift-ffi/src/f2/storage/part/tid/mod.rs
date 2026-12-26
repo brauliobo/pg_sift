@@ -2,9 +2,8 @@
 //! backed by `sift_f2_part::tid`.
 
 use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
-use core::slice;
 use core::sync::atomic::{AtomicU64, Ordering};
+use core::{ptr, slice};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_part::tid::{
@@ -14,15 +13,15 @@ use sift_f2_part::tid::{
 };
 
 use crate::c_host::sift_host_check_interrupts;
-use crate::f2d_storage_ffi::abi::{
+use crate::f2::storage::abi::base::{
     CGranuleDesc, CSecDirEntry, PG_MAX_ALLOC_SIZE, SEC_TID_HASH, SIFT_GRANULE_ROWS, pg_alloc,
     pg_free, sift_f2d_alloc_huge, sift_f2d_cache_adopt_and_commit, sift_f2d_cache_room,
     sift_f2d_mcxt_create, sift_f2d_mcxt_delete, sift_f2d_mcxt_reset, sift_f2d_mcxt_switch,
     sift_f2d_part_read_sec_bytes_try, sift_f2d_part_read_tids_try, sift_f2d_part_section,
     sift_f2d_pin_granule_tids_try,
 };
-use crate::f2d_storage_ffi::abi_structs::{CSiftF2PartPin, CSiftPart, CSiftRows};
-use crate::f2d_storage_ffi::{
+use crate::f2::storage::abi::structs::{CSiftF2PartPin, CSiftPart, CSiftRows};
+use crate::f2::storage::common::{
     corrupt_data_err, corrupt_err, err_from_buf, oom_err, unsupported_err,
 };
 use crate::ffi_guard;
@@ -53,13 +52,7 @@ pub struct CTidHashBuild {
     pub pos: u64,
 }
 
-#[repr(C)]
-#[derive(Debug)]
-pub struct CTidHashProbe {
-    pub hdr: TidHashHdr,
-    pub granule: u32,
-    pub tids: *mut u64,
-}
+pub use crate::f2::storage::l0::del_ops::delete::CTidHashProbe;
 
 pub type CTidHashMatchFn = unsafe extern "C" fn(arg: *mut c_void, granule: u32, row: u16);
 
@@ -99,7 +92,6 @@ unsafe fn restore_offsets(start: *mut u32, nb: u32) {
 }
 
 /// Returns byte size of one TID hash slot for `version`.
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_tid_hash_slot_bytes(version: u16) -> u64 {
     if version == SIFT_TID_HASH_VER_V3 {
         core::mem::size_of::<TidHashSlotV3>() as u64
@@ -110,7 +102,6 @@ pub extern "C" fn sift_tid_hash_slot_bytes(version: u16) -> u64 {
 
 /// # Safety
 /// `len` is writable.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tid_hash_alloc(
     nrows: u64,
     ng: u32,

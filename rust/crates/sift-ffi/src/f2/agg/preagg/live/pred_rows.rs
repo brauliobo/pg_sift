@@ -20,24 +20,24 @@ use super::{
     SLUG_UNSUPPORTED_PRED, live_cell_from, live_changed_rows, live_dv_masks, live_open_view,
     live_row_changed, pag_cell_ndist, pag_cell_size, store_attr_leaves,
 };
-use crate::agg_exec_f2_ffi::f2_proj::CSiftCell;
-use crate::f2c_preagg_derived_ffi::derived_v4_api::sift_derived_predicate_end;
-use crate::f2e_f2agg_ffi::abi_readers::part_hdr_dims;
-use crate::f2e_f2agg_ffi::preagg_core_ffi::abi::{
+use crate::agg_core::exec::f2_proj::CSiftCell;
+use crate::f2::agg::abi_readers::part_hdr_dims;
+use crate::f2::agg::common::{PG_MAX_ALLOC_SIZE, host_alloc_in, host_realloc_ptr};
+use crate::f2::agg::preagg::core::abi::{
     CSiftAggPreagg, CSiftDerivedPredicate, CSiftF2StoreView, CSiftPreaggStored,
 };
-use crate::f2e_f2agg_ffi::preagg_core_ffi::host::{
+use crate::f2::agg::preagg::core::host::{
     has_err, pg_alloc_cur, pg_bms_next, pg_env, pg_mcxt_mem, pg_rel_info, sift_pg_pp_call_c,
     sift_pg_pp_note_stat, sift_pg_pp_pred_ctx_op, sift_preagg_delta_ok,
 };
-use crate::f2e_f2agg_ffi::preagg_elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
-use crate::f2e_f2agg_ffi::{PG_MAX_ALLOC_SIZE, host_alloc_in, host_realloc_ptr};
-use crate::r3_f2_gp_ffi::granule_abi::sift_r3_part_buf_append;
-use crate::r3_f2as_ffi::preagg_live_elem::sift_r3_rs_preagg_elem_live_replay_row;
+use crate::f2::agg::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
+use crate::f2::agg::preagg::live_elem::sift_r3_rs_preagg_elem_live_replay_row;
+use crate::f2::preagg::derived_v4_api::sift_derived_predicate_end;
+use crate::f2::storage::abi::granule_gp::sift_r3_part_buf_append;
 
 unsafe fn collect_pred_attrs(
     attrs: *const c_void,
-    base: &crate::f2e_f2agg_ffi::preagg_core_ffi::abi::CSiftDerivedBase,
+    base: &crate::f2::agg::preagg::core::abi::CSiftDerivedBase,
     int_only_ncols: Option<(u32, *mut bool)>,
 ) -> Option<(Vec<c_int>, Vec<c_int>, Vec<u32>)> {
     // SAFETY: walks PG Bitmapset `attrs` and validates store leaves.
@@ -82,7 +82,7 @@ unsafe fn collect_pred_attrs(
 #[allow(clippy::too_many_arguments)]
 unsafe fn eval_pred_row_once(
     pred: &mut CSiftDerivedPredicate,
-    base: &crate::f2e_f2agg_ffi::preagg_core_ffi::abi::CSiftDerivedBase,
+    base: &crate::f2::agg::preagg::core::abi::CSiftDerivedBase,
     pmap: *const CLiveGranMap,
     view: *const c_void,
     row: u16,

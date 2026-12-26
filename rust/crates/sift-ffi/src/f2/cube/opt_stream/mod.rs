@@ -6,8 +6,7 @@
 
 use core::ffi::{c_char, c_void};
 use core::mem::size_of;
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 
@@ -92,7 +91,6 @@ pub static sift_f2_scope_opt_stats: SyncOptStats = SyncOptStats(core::cell::Unsa
     },
 ));
 
-#[allow(unused_imports)]
 use crate::abi::consts::MAXIMUM_ALIGNOF;
 
 unsafe fn writer_init_one(

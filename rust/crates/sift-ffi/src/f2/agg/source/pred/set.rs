@@ -1,29 +1,20 @@
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_abi::HostMemCtx;
 
-use crate::f2_part_l0_ffi::zone_verdict::{SiftColPred, SiftColValue};
-use crate::f2e_f2agg_ffi::pred_ext::{SIFT_LIKE_MAYBE, SIFT_LIKE_YES};
-use crate::f2e_f2agg_ffi::{
+use crate::f2::agg::common::{
     PG_MAX_ALLOC_SIZE, fmix64, host_alloc_in, host_free_ptr, host_realloc_ptr, pg_f8_cmp,
 };
+use crate::f2::agg::source::pred_ext::{SIFT_LIKE_MAYBE, SIFT_LIKE_YES};
+use crate::f2::storage::l0::zone_verdict::{SiftColPred, SiftColValue};
 
 use super::*;
 use sift_abi::SiftErrBuf;
 
 #[cfg(feature = "testing")]
-#[allow(unused_imports)]
-use crate::pg::externs::sift_f2e_pg_totals_phase_visit;
-
-#[cfg(feature = "testing")]
-#[inline]
-fn pred_phase_visit(which: c_int) {
-    // SAFETY: pure counter increment under `SIFT_TESTING`, never throws.
-    unsafe { sift_f2e_pg_totals_phase_visit(which) };
-}
+use crate::f2::agg::proj::merge::proj_phase_visit as pred_phase_visit;
 
 #[cfg(not(feature = "testing"))]
 #[inline]

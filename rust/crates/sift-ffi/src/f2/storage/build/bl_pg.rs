@@ -7,14 +7,14 @@ use sift_abi::format::SIFT_PAGE_PAYLOAD;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::r3_f2_gp_ffi::err_from_buf;
-use crate::r3_f2_gp_ffi::f2_part_ffi::format_abi::{
-    sift_r3_pf_page_data, sift_r3_pf_page_get_used, sift_r3_pf_page_init_part,
-    sift_r3_pf_page_seal, sift_r3_pf_page_set_used,
-};
-use crate::r3_f2_gp_ffi::l0_ffi::{
+use crate::f2::storage::common::err_from_buf;
+use crate::f2::storage::l0::ops::{
     CXlL0Append, SIFT_L0_SLAB_MAGIC, SIFT_L0_SLAB_REV, SIFT_L0_SLAB_SEALED, SIFT_PT_L0_SLAB,
     SIZEOF_L0_SLAB_HDR,
+};
+use crate::f2::storage::part::base::format_abi::{
+    sift_r3_pf_page_data, sift_r3_pf_page_get_used, sift_r3_pf_page_init_part,
+    sift_r3_pf_page_seal, sift_r3_pf_page_set_used,
 };
 
 #[repr(C)]
@@ -145,21 +145,6 @@ pub unsafe fn bl_op_call(
 }
 
 #[inline]
-pub unsafe fn bl_fast_call(
-    op: u32,
-    k: i32,
-    s: i32,
-    i2: i32,
-    p0: *mut c_void,
-    p1: *mut c_void,
-) -> SiftF2BlReq {
-    let mut r = bl_req(k, s, p0, p1);
-    r.i32s[2] = i2;
-    unsafe { bl_fast(op, &mut r) };
-    r
-}
-
-#[inline]
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn bl_op_bool(
     op: u32,
@@ -177,28 +162,6 @@ pub unsafe fn bl_op_bool(
     let st = unsafe { bl_op(op, &mut r, err) };
     if st == SiftStatus::Ok {
         unsafe { *out = r.i32s[out_idx] != 0 };
-    }
-    st
-}
-
-#[inline]
-#[allow(clippy::too_many_arguments)]
-pub unsafe fn bl_op_ptr(
-    op: u32,
-    k: i32,
-    s: i32,
-    i2: i32,
-    p0: *mut c_void,
-    p1: *mut c_void,
-    out_idx: usize,
-    out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut r = bl_req(k, s, p0, p1);
-    r.i32s[2] = i2;
-    let st = unsafe { bl_op(op, &mut r, err) };
-    if st == SiftStatus::Ok {
-        unsafe { *out = r.p[out_idx] };
     }
     st
 }

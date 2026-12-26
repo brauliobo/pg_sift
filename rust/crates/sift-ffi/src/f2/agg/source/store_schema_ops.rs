@@ -14,12 +14,12 @@ use sift_abi::pg::{BPCHAROID, BYTEAOID, NUMERICOID, TEXTOID, UUIDOID, VARCHAROID
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_agg::scan::{attr_num64_scale, store_attr_leaves};
 
-use crate::f2_part_l0_ffi::zone_verdict::SiftColDef;
-use crate::f2_source::pg_leaf::{
+use crate::f2::agg::common::{err_failed, finish_out};
+use crate::f2::agg::leaf::pg_leaf::{
     rd_off, sift_f2as_pg_col_def_datum_ok, sift_f2as_pg_max_scale, sift_f2as_pg_store_from_oid,
 };
-use crate::f2_source::{err_failed, finish_out};
-use crate::f2d_storage_ffi::abi_structs::CSiftColSchema;
+use crate::f2::storage::abi::structs::CSiftColSchema;
+use crate::f2::storage::l0::zone_verdict::SiftColDef;
 use crate::table::pg_leaf::dispatch::pg_off;
 
 // Verified offsets in `SiftF2Store` (`col/f2/store/store.h`, sizeof == 592).
@@ -223,11 +223,11 @@ pub(crate) unsafe fn sift_r3_rs_ops_sorted_by(
     unsafe { finish_out(out, err, _res) }
 }
 
-use crate::f2::agg::compat::f2_source::qual_store::{
+use crate::f2::agg::proj::qual_store::{
     sift_r3_pg_proj_am_base_index, sift_r3_pg_proj_am_indexes, sift_r3_pg_proj_am_pick,
     sift_r3_pg_proj_index_advice, sift_r3_pg_store_num64_datum,
 };
-pub(crate) use crate::f2::agg::compat::f2_source::qual_store::{
+pub(crate) use crate::f2::agg::proj::qual_store::{
     sift_r3_rs_num64_exc_datum_inner as sift_r3_rs_num64_exc_datum,
     sift_r3_rs_store_hydrate_inner as sift_r3_rs_store_hydrate,
     sift_r3_rs_store_scopes_inner as sift_r3_rs_store_scopes,
@@ -289,5 +289,5 @@ pub unsafe extern "C" fn sift_r3_rs_proj_index_advice(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { sift_r3_pg_proj_index_advice(root, rel, table, err) };
-    crate::f2_source::err_status(err)
+    crate::f2::agg::common::err_status(err)
 }

@@ -9,46 +9,44 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::c_host::sift_host_free;
-use crate::f2_fsm_manifest_ffi::mf_io::CSiftStructRead;
-use crate::f2_fsm_manifest_ffi::mf_rt_aux::read_parts_vec;
-use crate::f2_fsm_manifest_ffi::mf_rt_read::{
+use crate::col::f2::kll::{
+    CSiftF2KllSec, sift_f2_kll_load, sift_f2_kll_merge_col, sift_f2_kll_type_ok,
+};
+use crate::col::f2::kll_sql::{CR3KllTarget, sift_rs_approx_quantile};
+use crate::f2::manifest::mf_io::CSiftStructRead;
+use crate::f2::manifest::mf_rt_aux::read_parts_vec;
+use crate::f2::manifest::mf_rt_read::{
     collect_range_inner, struct_read_end_inner, struct_read_push_inner,
 };
-use crate::f2_fsm_manifest_ffi::mf_rt_tail::part_tail_read_inner;
-use crate::f2d_storage_ffi::abi::CPartDesc;
-use crate::f2d_storage_ffi::abi_structs::CSiftPartDesc;
-use crate::f2d_storage_ffi::f2_root_rel_ffi::rel::sift_f2_rel;
-use crate::f2d_storage_ffi::stor_pg::{
+use crate::f2::manifest::mf_rt_tail::part_tail_read_inner;
+use crate::f2::storage::abi::base::CPartDesc;
+use crate::f2::storage::abi::granule_gp::{sift_r3_mcxt_current, sift_r3_mcxt_switch};
+use crate::f2::storage::abi::structs::CSiftPartDesc;
+use crate::f2::storage::build::du_pg::{res_to_status, reset_mcxt, unit_to_status};
+use crate::f2::storage::common::pg_rs_call_out;
+use crate::f2::storage::l0::del_ops::pend::stamp::sift_pend_del_read;
+use crate::f2::storage::l0::ops::slab::sift_l0_slab_read;
+use crate::f2::storage::l0::ops::stage_exports::sift_stage_has_pending;
+use crate::f2::storage::l0::rowbuf::{CRowBuf, sift_r3_rowbuf_new_named};
+use crate::f2::storage::l0::uniq::sift_r3_uniq_xid_is_current;
+use crate::f2::storage::part::base::format_exports::sift_r3_part_open_desc;
+use crate::f2::storage::root::rel::rel::sift_f2_rel;
+use crate::f2::storage::root::stor_pg::{
     SiftF2StorReq, sql_err, st_fast, st_op, st_op_res, stor_mcxt_create, stor_mcxt_delete,
     stor_rel_att, stor_rel_info,
 };
-use crate::flip4_table_f2::col_am_opts::sift_rs_col_sketch_validate;
 use crate::guard::host_try;
 use crate::kll::{SiftKll, SiftKllSpecCol as CSiftKllSpecCol, sift_kll_dirty_ok};
 use crate::kll_wire::{sift_kll_spec_col_is, sift_kll_spec_parse};
-use crate::r3_col_ffi::kll_f2::{
-    CSiftF2KllSec, sift_f2_kll_load, sift_f2_kll_merge_col, sift_f2_kll_type_ok,
-};
-use crate::r3_col_ffi::kll_sql::{CR3KllTarget, sift_rs_approx_quantile};
-use crate::r3_core_ffi::memtrack::{CMemTracker, sift_mem_end, sift_rs_r3_mem_init};
-use crate::r3_core_ffi::xid_cache::{CXidCache, sift_xid_cache_init};
-use crate::r3_f2_gp_ffi::del_ops_ffi::pend::stamp::sift_pend_del_read;
-use crate::r3_f2_gp_ffi::du_pg::{res_to_status, reset_mcxt, unit_to_status};
-use crate::r3_f2_gp_ffi::f2_part_ffi::format_exports::sift_r3_part_open_desc;
-use crate::r3_f2_gp_ffi::granule_abi::{sift_r3_mcxt_current, sift_r3_mcxt_switch};
-use crate::r3_f2_gp_ffi::l0_ffi::slab::sift_l0_slab_read;
-use crate::r3_f2_gp_ffi::l0_ffi::stage_exports::sift_stage_has_pending;
-use crate::r3_f2_gp_ffi::rowbuf_ffi::{CRowBuf, sift_r3_rowbuf_new_named};
-use crate::r3_f2_gp_ffi::uniq_ffi::sift_r3_uniq_xid_is_current;
-use crate::r3_f2_pc_ffi::pg_rs_call_out;
+use crate::sys::crt::memtrack::{CMemTracker, sift_mem_end, sift_rs_r3_mem_init};
+use crate::sys::crt::xid_cache::{CXidCache, sift_xid_cache_init};
+use crate::table::am::col_opts::sift_rs_col_sketch_validate;
 
-const RELKIND_INDEX: i32 = b'i' as i32;
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_AM_PREAGG;
-const SIFT_FORMAT2_MAJOR: i32 = 2;
+use crate::f2::consts::{RELKIND_INDEX, SIFT_AM_PREAGG};
+
 use crate::abi::SIFT_BUDGET_WORK_MEM;
-#[allow(unused_imports)]
 use crate::abi::consts::SIFT_F2_KLL_DIRTY_PPM;
+use crate::f2::consts::SIFT_FORMAT2_MAJOR;
 
 /* ---- SQL entrypoint replacing `r3_approx_quantile` ---- */
 
@@ -323,11 +321,11 @@ unsafe fn kll_rel_close_op(rel: *mut c_void, sub: i32) {
 }
 
 unsafe fn kll_f2_index_with_col(indexoid: u32, t: &mut CR3KllTarget) -> Result<bool, SiftError> {
-    let mut or = crate::f2d_storage_ffi::stor_pg::st_req(2, 5, ptr::null_mut(), ptr::null_mut());
+    let mut or = crate::f2::storage::root::stor_pg::st_req(2, 5, ptr::null_mut(), ptr::null_mut());
     or.u32s[0] = indexoid;
     unsafe { st_op_res(7, &mut or)? };
     let idx = or.p[1];
-    let mut ci = crate::f2d_storage_ffi::stor_pg::st_req(5, 5, idx, ptr::null_mut());
+    let mut ci = crate::f2::storage::root::stor_pg::st_req(5, 5, idx, ptr::null_mut());
     unsafe { st_fast(1, &mut ci) };
     let mut ok = false;
     let step = (|| -> Result<(), SiftError> {
@@ -470,9 +468,9 @@ unsafe fn kll_parts_sketch(
     if unsafe { sift_stage_has_pending(idx) } {
         return Ok(false);
     }
-    let mut sr = crate::r3_f2_gp_ffi::du_pg::SiftF2DuReq::default();
+    let mut sr = crate::f2::storage::build::du_pg::SiftF2DuReq::default();
     sr.i32s[0] = 3;
-    unsafe { crate::r3_f2_gp_ffi::du_pg::du_op_res(10, &mut sr)? };
+    unsafe { crate::f2::storage::build::du_pg::du_op_res(10, &mut sr)? };
     let snap = sr.p[1];
     let mut hr = SiftF2StorReq::default();
     hr.i32s[0] = 5;
@@ -482,7 +480,7 @@ unsafe fn kll_parts_sketch(
     hr.p[2] = snap;
     unsafe { st_op_res(7, &mut hr)? };
     let heard_xmin = if hr.i32s[2] != 0 {
-        unsafe { crate::f2d_storage_ffi::part_vis_ffi::sift_vis_snap_xmin(snap) }
+        unsafe { crate::f2::storage::part::vis::sift_vis_snap_xmin(snap) }
     } else {
         0u64
     };
@@ -536,7 +534,7 @@ unsafe fn kll_parts_sketch(
         let _er = EndR(&mut read);
         let mut meta = sift_f2_manifest::wire::SiftColMetaPageData::default();
         host_try(|eb| unsafe {
-            crate::f2_fsm_manifest_ffi::pg_io::sift_f2_pg_col_meta_read_try(idx, &mut meta, eb)
+            crate::f2::manifest::pg_io::sift_f2_pg_col_meta_read_try(idx, &mut meta, eb)
         })?;
         let ver = meta.manifest_version;
         let (entries, _) = collect_range_inner(
@@ -562,11 +560,11 @@ unsafe fn kll_parts_sketch(
 
         let mut rows_total = 0u64;
         let mut dirty_total = 0u64;
-        let mut tails: Vec<crate::f2_fsm_manifest_ffi::CSiftPartTailView> =
+        let mut tails: Vec<crate::f2::manifest::common::CSiftPartTailView> =
             Vec::with_capacity(entries.len());
         for e in &entries {
             let mut tv =
-                unsafe { core::mem::zeroed::<crate::f2_fsm_manifest_ffi::CSiftPartTailView>() };
+                unsafe { core::mem::zeroed::<crate::f2::manifest::common::CSiftPartTailView>() };
             part_tail_read_inner(idx, e, &mut tv)?;
             let mut chain = 0u64;
             unsafe { sift_r3_mcxt_switch(partition_cx) };

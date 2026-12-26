@@ -8,22 +8,22 @@ use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::f2_part_l0_ffi::rowbuf_sort::sift_rowbuf_sort;
-use crate::f2d_storage_ffi::abi_structs::{CSiftPart, CSiftPartDesc, CSiftPartitionEntry};
-use crate::f2d_storage_ffi::f2_cache_ffi::CSiftPlanSnapshot;
-use crate::f2d_storage_ffi::f2_root_host::F2rCall;
-use crate::f2d_storage_ffi::f2_root_scan_ffi::locate::CSiftF2Loc;
-use crate::guard::{host_try, run_ffi};
-use crate::r3_f2_gp_ffi::gbuf_ffi::pin_cache::sift_r3_gbuf_single_row;
-use crate::r3_f2_gp_ffi::l0_ffi::slab::append::sift_r3_l0_slab_read_full;
-use crate::r3_f2_gp_ffi::l0_ffi::slab_flush::sift_r3_l0_slab_flush_at;
-use crate::r3_f2_gp_ffi::l0_ffi::stage::stage_exports::sift_r3_stage_flush;
-use crate::r3_f2_gp_ffi::l0_ffi::stage_exports::sift_stage_has_pending;
-use crate::r3_f2_gp_ffi::rowbuf_ffi::CRowBuf;
-use crate::r3_f2_gp_ffi::rowbuf_ffi::buf_granule::{
+use crate::f2::storage::abi::structs::{CSiftPart, CSiftPartDesc, CSiftPartitionEntry};
+use crate::f2::storage::l0::gbuf::pin_cache::sift_r3_gbuf_single_row;
+use crate::f2::storage::l0::ops::slab::append::sift_r3_l0_slab_read_full;
+use crate::f2::storage::l0::ops::slab_flush::sift_r3_l0_slab_flush_at;
+use crate::f2::storage::l0::ops::stage::stage_exports::sift_r3_stage_flush;
+use crate::f2::storage::l0::ops::stage_exports::sift_stage_has_pending;
+use crate::f2::storage::l0::rowbuf::CRowBuf;
+use crate::f2::storage::l0::rowbuf::buf_granule::{
     sift_r3_rowbuf_copy_row, sift_r3_rowbuf_new_named, sift_rowbuf_free,
 };
-use crate::r3_f2_gp_ffi::rowbuf_ffi::cluster_run::sift_r3_rowbuf_cluster_ex;
+use crate::f2::storage::l0::rowbuf::cluster_run::sift_r3_rowbuf_cluster_ex;
+use crate::f2::storage::l0::rowbuf_sort::sift_rowbuf_sort;
+use crate::f2::storage::root::cache::CSiftPlanSnapshot;
+use crate::f2::storage::root::host::F2rCall;
+use crate::f2::storage::root::scan::locate::CSiftF2Loc;
+use crate::guard::{host_try, run_ffi};
 
 unsafe fn slab_env(store: *const c_void) -> Result<(*const c_void, *mut c_void, bool), SiftError> {
     let mut c = F2rCall::new();

@@ -5,19 +5,16 @@ use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 
-use sift_abi::HostMemCtx;
-use sift_abi::SiftErrBuf;
 use sift_abi::col::{SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT};
+use sift_abi::{HostMemCtx, SiftErrBuf};
 use sift_f2_agg::scan::SIFT_COLTAG_JNULL;
 use sift_vec::VEC_WORDS;
 
 use crate::agg_core::exec::CSiftVec;
 use crate::agg_core::exec::f2_bridge_stream::sift_f2_pull_put_nan;
 use crate::agg_core::exec::f2_proj::CSiftCell;
-use crate::am_table_ffi::col_api::SiftColSchema;
-use crate::f2_fsm_manifest_ffi::col_delta_types::CSiftCell as CdCell;
-use crate::f2_part_l0_ffi::zone_verdict::{SiftColDef, SiftColPred, SiftZone};
-use crate::f2_source::pg_leaf::{
+use crate::f2::agg::common::{err_failed, host_alloc_in, sift_host_pg_mcxt_reset};
+use crate::f2::agg::leaf::pg_leaf::{
     CSiftPlanPartList, CSiftTidIndexEntry, OFF_PLAN_MVER, OFF_PLAN_PARTITIONS, OFF_PLAN_PARTLISTS,
     OFF_PLAN_TAILS, SIFT_PAR_PART_L0_SLAB, cd_patch_iter_empty, cd_patch_next, key_row_present,
     pdel_may_hit, rd_off, sift_f2as_pg_cache_stats_pop, sift_f2as_pg_cache_stats_push,
@@ -28,9 +25,10 @@ use crate::f2_source::pg_leaf::{
     sift_f2as_pg_prefetch_cols, sift_f2as_pg_stage_plan_init, sift_f2as_pg_vec_cursor_close,
     sift_r3_pg_mcxt_switch,
 };
-use crate::f2_source::sink_ext_child::sift_f2_pull_ahead_reset;
-use crate::f2_source::sink_ext_core::pull_unholdable_impl;
-use crate::f2_source::sink_ext_slice::{
+use crate::f2::agg::preagg::elem_month::{CSiftF2GranOffer, CSiftPartDescHead};
+use crate::f2::agg::sink::child::sift_f2_pull_ahead_reset;
+use crate::f2::agg::sink::core::pull_unholdable_impl;
+use crate::f2::agg::sink::slice::{
     CSiftF2PullHost, OFF_AHEAD, OFF_AHEAD_N, OFF_BOOLS, OFF_CD, OFF_CHILD_CUR, OFF_CUR, OFF_CUR_ON,
     OFF_DIR, OFF_DV, OFF_E, OFF_ECX, OFF_ENT, OFF_GCX, OFF_GM, OFF_GV, OFF_HOST, OFF_INDEX,
     OFF_KEY_LEAF, OFF_KINDS, OFF_L0_HEAD, OFF_LIST, OFF_MBITS, OFF_MCUR, OFF_MCUR_ON, OFF_N,
@@ -39,24 +37,24 @@ use crate::f2_source::sink_ext_slice::{
     OFF_VALID, OFF_VEC, OFF_XTAG, SIFT_CDCOL_GROUP_REPLACE, SIFT_CDCOL_HAS_TAG, SIFT_CDCOL_IS_NULL,
     SIFT_GRAN_VEC_CURSOR_SIZE, pull_field, pull_field_mut, pull_put_cell_impl, pull_spec,
 };
-use crate::f2_source::{err_failed, sift_host_pg_mcxt_reset};
-use crate::f2d_storage_ffi::abi::{CColPred, CGranuleDesc, CVariantExcSummary};
-use crate::f2d_storage_ffi::abi_structs::{
-    CSiftF2PartPin, CSiftPart, CSiftPartDesc, CSiftPartTailView, CSiftPartitionEntry,
-};
-use crate::f2d_storage_ffi::granule_abi::CZone;
-use crate::f2d_storage_ffi::part_pin_scan_ffi::sift_f2_exc_has;
-use crate::f2d_storage_ffi::pull_prune_ffi::{
-    sift_f2_pull_prune_range, sift_rs_f2_pull_prune_all, sift_rs_f2_pull_prune_begin,
-    sift_rs_f2_pull_prune_open, sift_rs_f2_pull_prune_pred_all,
-};
-use crate::f2e_f2agg_ffi::host_alloc_in;
-use crate::f2e_f2agg_ffi::preagg_elem_month::{CSiftF2GranOffer, CSiftPartDescHead};
-use crate::r3_f2_fm_ffi::col_delta_idx::sift_rs_cdi_walk_group;
-use crate::r3_f2_fm_ffi::col_delta_overlay::{
+use crate::f2::manifest::col_delta_idx::sift_rs_cdi_walk_group;
+use crate::f2::manifest::col_delta_overlay::{
     CSiftColDeltaGranMap, CSiftColDeltaPartMap, sift_col_delta_patches_all,
     sift_col_delta_patches_of,
 };
+use crate::f2::manifest::col_delta_types::CSiftCell as CdCell;
+use crate::f2::storage::abi::base::{CColPred, CGranuleDesc, CVariantExcSummary};
+use crate::f2::storage::abi::granule::CZone;
+use crate::f2::storage::abi::structs::{
+    CSiftF2PartPin, CSiftPart, CSiftPartDesc, CSiftPartTailView, CSiftPartitionEntry,
+};
+use crate::f2::storage::l0::zone_verdict::{SiftColDef, SiftColPred, SiftZone};
+use crate::f2::storage::part::pin_scan::sift_f2_exc_has;
+use crate::f2::storage::part::pull_prune::{
+    sift_f2_pull_prune_range, sift_rs_f2_pull_prune_all, sift_rs_f2_pull_prune_begin,
+    sift_rs_f2_pull_prune_open, sift_rs_f2_pull_prune_pred_all,
+};
+use crate::table::col::api::SiftColSchema;
 
 const OFF_TV: usize = 5032;
 const OFF_MANIFEST_VER: usize = 5040;
@@ -75,7 +73,7 @@ const OFF_PAR_MVER: usize = 344;
 const OFF_PAR_G_BASE: usize = 392;
 const OFF_PAR_L0_HEAD: usize = 404;
 
-use crate::f2_source::consts::SIFT_GVIS_HEAP;
+use crate::f2::agg::consts::SIFT_GVIS_HEAP;
 use sift_abi::col::SIFT_COLTAG_UNSURE;
 
 static EMPTY_PLAN_SNAPSHOT: [u8; 608] = [0u8; 608];
@@ -425,7 +423,7 @@ pub(crate) unsafe fn pull_unit_impl(
             *pull_field_mut::<*mut CSiftPart>(p, OFF_UNIT_PART) = ptr::null_mut();
         }
     }
-    let slab_pending = (ref_flags & SIFT_PAR_PART_L0_SLAB) != 0;
+    let slab_pending = (ref_flags & SIFT_PAR_PART_L0_SLAB as u32) != 0;
     let unit_pd_ptr = unsafe { p.cast::<u8>().add(OFF_UNIT_PD).cast::<CSiftPartDesc>() };
     let unit_list_ptr = unsafe {
         p.cast::<u8>()
@@ -551,7 +549,7 @@ pub(crate) unsafe fn pull_granule_answered(p: *const c_void, g: u32, err: *mut S
         patch: unsafe { sift_f2as_pg_cdi_changes(cd, g).cast() },
         patch_attno: ptr::null(),
         px,
-        vis: SIFT_GVIS_HEAP,
+        vis: SIFT_GVIS_HEAP as u32,
         phys: ptr::null(),
         rows_pass,
     };
@@ -752,7 +750,7 @@ unsafe fn for_each_cd_patch(
     want_grp: bool,
     off: u16,
     end: u16,
-    mut body: impl FnMut(*const crate::f2_fsm_manifest_ffi::col_delta_types::CSiftColDeltaPatch) -> bool,
+    mut body: impl FnMut(*const crate::f2::manifest::col_delta_types::CSiftColDeltaPatch) -> bool,
 ) {
     let mut it = cd_patch_iter_empty();
     unsafe {
@@ -921,7 +919,7 @@ pub(crate) unsafe fn pull_patch_mask(
     }
 }
 
-pub(crate) use crate::f2_source::sink_ext_helpers::{
+pub(crate) use crate::f2::agg::sink::helpers::{
     advance_entry_check, advance_part_check, child_can_dict, pull_poison_group_patches,
     rowbuf_key_present, rowbuf_payload,
 };

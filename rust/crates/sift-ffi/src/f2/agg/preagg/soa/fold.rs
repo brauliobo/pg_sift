@@ -1,26 +1,25 @@
 use core::ffi::c_void;
 use core::mem::size_of;
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_vec::{VEC_LEN, VEC_WORDS};
 
-use crate::agg_exec_f2_ffi::{
-    CSiftStrView, CSiftStrViewTail, CSiftVec, SVEC_DICT32, SVEC_STRVIEW, SVEC_UUID,
+use crate::agg_core::exec::{
+    CSiftGranuleDict, CSiftStrView, CSiftStrViewTail, CSiftVec, SVEC_DICT32, SVEC_STRVIEW,
+    SVEC_UUID,
 };
-use crate::f2_part_l0_ffi::zone_verdict::{SiftColPred, ZoneVerdict};
-use crate::f2e_f2agg_ffi::preagg_dist::sift_agg_preagg_month_pred_verdict;
-use crate::f2e_f2agg_ffi::preagg_elem_month::{
+use crate::f2::agg::preagg::dist::sift_agg_preagg_month_pred_verdict;
+use crate::f2::agg::preagg::elem_month::{
     CSiftF2GranOffer, CSiftPreaggCubeDesc, SIFT_DATEBIN_DAY, SIFT_PDIM_DICT32, SIFT_PDIM_INT64,
     SIFT_PDIM_MONTH, pag_floor_div,
 };
-use crate::f2e_f2agg_ffi::preagg_scope::CSiftKeyDict;
-use crate::f2e_f2agg_ffi::preagg_time::CSiftPreaggQual;
-use crate::f2e_f2agg_ffi::pred::{CSiftPredSet, sift_f2_in_i64, sift_f2_str_pred_in};
-use crate::flip5_agg_exec::CSiftGranuleDict;
+use crate::f2::agg::preagg::scope::CSiftKeyDict;
+use crate::f2::agg::preagg::time::CSiftPreaggQual;
+use crate::f2::agg::source::pred::{CSiftPredSet, sift_f2_in_i64, sift_f2_str_pred_in};
+use crate::f2::storage::l0::zone_verdict::{SiftColPred, ZoneVerdict};
 
 use super::*;
-use crate::f2e_f2agg_ffi::preagg_cells::{
+use crate::f2::agg::preagg::cells::{
     CCellsAggInfo, CSiftPreaggMeasI, CSiftPreaggMeasure, CSiftPreaggMeasureU,
     sift_agg_preagg_try_meas_acc, sift_f2e_pg_cells_agg_info, sift_f2e_pg_cells_line_acc,
 };

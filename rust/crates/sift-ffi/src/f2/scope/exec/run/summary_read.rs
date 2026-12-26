@@ -3,8 +3,7 @@
 
 use core::ffi::c_void;
 use core::mem::size_of;
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_abi::agg::{SAGG_AVG, SAGG_COUNT, SAGG_COUNT_STAR, SAGG_MAX, SAGG_MIN, SAGG_SUM};
 use sift_abi::pg::{FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID, NUMERICOID};
@@ -20,9 +19,9 @@ use sift_f2_cube::shape::{SIFT_SCOPE_NO_MONTH, scope_month_end, scope_month_firs
 
 use crate::agg_plan_ffi::scope_abi::SCOPE_LAYOUT_LC_STR;
 use crate::f2::cube::abi::{SiftScopeL2RootC, SiftScopeMonthTableC};
-use crate::f2::scope::legacy_r3::{Datum, Oid, check_interrupts};
+use crate::f2::scope::common::{Datum, Oid, check_interrupts};
 use crate::f2::scope::store::delta_serve::CSiftScopeQueryNeeds;
-use crate::f2_storage::cube::SiftScopeCubeAccC;
+use crate::f2::storage::cube::core::SiftScopeCubeAccC;
 
 use super::abi::{
     CSiftScopeListCubeGroup, CSiftScopeListCubeHdr, CSiftScopeListCubeKeyEntry,

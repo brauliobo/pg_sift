@@ -1,24 +1,7 @@
 //! Direct C-ABI entrypoints for `src/col/f2/check_aux.h`
 //! (replaces `src/col/f2/check_aux.c`).
 
-#[inline]
-unsafe fn sift_derived_list_decode(
-    section: *const c_void,
-    len: u64,
-    ncols: c_int,
-    h: *mut [u8; 168],
-    dict: *mut CPartDict,
-) -> *const c_char {
-    unsafe {
-        crate::f2c_preagg_derived_ffi::pdl_pg::lookup_core::sift_derived_list_decode(
-            section,
-            len,
-            ncols,
-            h.cast(),
-            dict.cast(),
-        )
-    }
-}
+use crate::f2::storage::compact::hybrid_splice::sift_derived_list_decode;
 #[inline]
 unsafe fn sift_lookup_raw_decode(
     sec: *const c_void,
@@ -28,7 +11,7 @@ unsafe fn sift_lookup_raw_decode(
     dict: *mut CPartDict,
 ) -> *const c_char {
     unsafe {
-        crate::f2c_preagg_derived_ffi::pdl_pg::lookup_core::sift_lookup_raw_decode(
+        crate::f2::preagg::pdl_pg::lookup_core::sift_lookup_raw_decode(
             sec,
             len,
             ncols,
@@ -48,54 +31,45 @@ use sift_f2_agg::f2_root::check_aux::{
 use sift_f2_preagg::soa_read::soa_gran_unpack_projected_into;
 use sift_f2_preagg::wire::cube::compact_gran_unpack_into;
 
-use crate::f2_derived_compact_ffi::preagg_types::SiftPreaggCubeDesc;
-use crate::f2_part_l0_ffi::vers_codec::sift_vers_v2_validate;
-use crate::f2_storage::daymask::sift_daymask_verify;
-use crate::f2_storage::key_marks::sift_key_marks_verify;
-use crate::f2_storage::mstats::{SiftMStatsC, sift_mstats_open};
-use crate::f2_storage::stats::{SiftColStatsC, sift_col_stats_open};
-use crate::f2c_preagg_derived_ffi::preagg_meta::sift_preagg_cell_counts_validate;
-use crate::f2d_storage_ffi::abi::CPartDict;
-use crate::f2d_storage_ffi::f2_defaults_ffi::{
+use crate::f2::preagg::meta::sift_preagg_cell_counts_validate;
+use crate::f2::storage::abi::base::CPartDict;
+use crate::f2::storage::l0::vers_codec::sift_vers_v2_validate;
+use crate::f2::storage::meta::daymask::sift_daymask_verify;
+use crate::f2::storage::meta::defaults::{
     CSchemaDefaults, sift_defaults_decode, sift_defaults_free, sift_defaults_status_text,
 };
-use crate::f2d_storage_ffi::part_agg_totals_ffi::sift_agg_totals_check;
+use crate::f2::storage::meta::key_marks::sift_key_marks_verify;
+use crate::f2::storage::meta::mstats::{SiftMStatsC, sift_mstats_open};
+use crate::f2::storage::meta::stats::{SiftColStatsC, sift_col_stats_open};
+use crate::f2::storage::part::agg_totals::sift_agg_totals_check;
+use crate::f2::storage::preagg::types::SiftPreaggCubeDesc;
 use crate::guard::opt_slice;
 use crate::kll_wire::sift_kll_check;
 use crate::sys::hll::sift_hll_check;
 
-use crate::f2::agg::compat::f2e_f2agg_ffi::check_aux_ffi::{
+use crate::f2::agg::source::check_aux::{
     F2RsAuxHooksC, F2RsAuxPartC, F2RsAuxSchemaOutC, sift_f2rs_aux_check_absent,
     sift_f2rs_aux_check_builtin, sift_f2rs_aux_checked, sift_f2rs_aux_schema,
 };
-use crate::f2c_preagg_derived_ffi::lookup_deps_sec::sift_deps_sec_validate;
-use crate::f2c_preagg_derived_ffi::lookup_route::sift_lookup_route_validate;
-use crate::f2c_preagg_derived_ffi::preagg_distinct::sift_preagg_distinct_unpack;
+use crate::f2::preagg::distinct::sift_preagg_distinct_unpack;
+use crate::f2::preagg::lookup_deps_sec::sift_deps_sec_validate;
+use crate::f2::preagg::lookup_route::sift_lookup_route_validate;
 
-#[allow(unused_imports)]
 use crate::f2::consts::SEC_KEY_MARKS;
-use crate::f2::storage::abi::consts::SEC_AGG_TOTALS;
-use crate::f2::storage::abi::consts::SEC_COL_STATS;
-use crate::f2::storage::abi::consts::SEC_DERIVED_LIST;
-use crate::f2::storage::abi::consts::SEC_GRANULE_TSTRIDE;
-use crate::f2::storage::abi::consts::SEC_LOOKUP_DEPS;
-use crate::f2::storage::abi::consts::SEC_LOOKUP_RAW_CUBE;
-use crate::f2::storage::abi::consts::SEC_LOOKUP_ROUTE;
-use crate::f2::storage::abi::consts::SEC_MERGEABLE_STATS;
-use crate::f2::storage::abi::consts::SEC_PREAGG_CELL_COUNTS;
-use crate::f2::storage::abi::consts::SEC_SCHEMA_DEFAULTS;
-use crate::f2::storage::abi::consts::SEC_TIME_DAYMASK;
+use crate::f2::storage::abi::consts::{
+    SEC_AGG_TOTALS, SEC_COL_STATS, SEC_DERIVED_LIST, SEC_GRANULE_TSTRIDE, SEC_LOOKUP_DEPS,
+    SEC_LOOKUP_RAW_CUBE, SEC_LOOKUP_ROUTE, SEC_MERGEABLE_STATS, SEC_PREAGG_CELL_COUNTS,
+    SEC_SCHEMA_DEFAULTS, SEC_TIME_DAYMASK,
+};
 
 const SIFT_PREAGG_V2_VERSION: u16 = 2;
 const SIFT_PREAGG_V2_SKETCH_VERSION: u16 = 3;
 const SIFT_PREAGG_V2_PACKED_VERSION: u16 = 4;
 const SIFT_PREAGG_SKETCH_VERSION: u16 = 6;
-use crate::f2::storage::abi::consts::SIFT_DEFAULTS_OK;
-use crate::f2::storage::abi::consts::SIFT_KLL_K_MAX;
-use crate::f2::storage::abi::consts::SIFT_KLL_K_MIN;
-use crate::f2::storage::abi::consts::SIFT_PSK_HLL32;
-use crate::f2::storage::abi::consts::SIFT_PSK_KLL;
-use crate::f2::storage::abi::consts::SIFT_PSK_KLL_TIMESTAMP;
+use crate::f2::storage::abi::consts::{
+    SIFT_DEFAULTS_OK, SIFT_KLL_K_MAX, SIFT_KLL_K_MIN, SIFT_PSK_HLL32, SIFT_PSK_KLL,
+    SIFT_PSK_KLL_TIMESTAMP,
+};
 
 /// C-ABI mirror of `SiftAuxPart` in `src/col/f2/check_aux.h`.
 #[repr(C)]

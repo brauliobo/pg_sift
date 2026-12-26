@@ -7,23 +7,19 @@ pub mod part_codecs;
 pub mod summary;
 pub mod wire;
 
-#[allow(unused_imports)]
 pub use merge::*;
-#[allow(unused_imports)]
 pub use part_codecs::*;
-#[allow(unused_imports)]
-pub use summary::*;
-#[allow(unused_imports)]
+pub(crate) use summary::*;
 pub use wire::*;
 
 use core::ffi::{c_char, c_int, c_void};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
-use crate::f2d_storage_ffi::abi::{CColIn, CColPromo, CPartBuf};
-use crate::f2d_storage_ffi::granule_abi::CStringInfoData;
-use crate::r3_f2_gp_ffi::granule_abi::{CR3DictEnc, SIFT_CELL_INT};
-use crate::r3_f2_gp_ffi::rowbuf_ffi::{CPartSpec, CRowBuf, CRows};
+use crate::f2::storage::abi::base::{CColIn, CColPromo, CPartBuf};
+use crate::f2::storage::abi::granule::CStringInfoData;
+use crate::f2::storage::abi::granule_gp::CR3DictEnc;
+use crate::f2::storage::l0::rowbuf::{CPartSpec, CRowBuf, CRows};
 
 pub const P1_SUM_MAGIC: u32 = 0x5031_5332;
 pub const P1_SC_MAGIC: u32 = 0x5343_3230;
@@ -36,15 +32,13 @@ pub const SIFT_P1_STR_SAMPLE_BYTES: usize = 32 * 1024;
 pub const SIFT_P1_F8_SAMPLES: usize = 4096;
 pub const SIFT_P1_PREAGG_SAMPLES: usize = 16384;
 pub const SIFT_P1_INT_CARD_CAP: usize = 32;
-#[allow(unused_imports)]
 pub use crate::abi::consts::SIFT_ZSTD_DICT_MIN_BYTES;
 pub use crate::f2::storage::abi::consts::SIFT_DICTS_CHUNK;
-pub const SIFT_ZSTD_DICT_MAX_BYTES: usize = 16384;
+
+pub use crate::f2::consts::SIFT_ZSTD_DICT_MAX_BYTES;
 pub const SIFT_ZSTD_DICT_SAMPLE_CAP: usize = 131_072;
-#[allow(unused_imports)]
 pub use crate::abi::consts::SIFT_ZSTD_L2_LEVEL;
-pub use crate::f2::storage::abi::consts::SIFT_PAG_DIST_BM_BITS;
-pub use crate::f2::storage::abi::consts::SIFT_PREAGG_PLAN_SIZE;
+pub use crate::f2::storage::abi::consts::{SIFT_PAG_DIST_BM_BITS, SIFT_PREAGG_PLAN_SIZE};
 
 #[inline]
 pub(crate) fn dict_pack_nc(kind: c_int, nc: u32) -> u16 {
@@ -63,7 +57,7 @@ pub(crate) fn fmix64(mut k: u64) -> u64 {
 
 #[inline]
 pub(crate) fn rowbuf_values(rb: &CRowBuf, c: usize) -> u32 {
-    if crate::r3_f2_gp_ffi::rowbuf_ffi::rowbuf_is_child(rb, c) {
+    if crate::f2::storage::l0::rowbuf::rowbuf_is_child(rb, c) {
         // SAFETY: `rb.parent[c]` is a valid group column index.
         let p = unsafe { *rb.parent.add(c) } as usize;
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
@@ -237,7 +231,7 @@ const _: () = assert!(core::mem::size_of::<CP1ScopeCol>() == 312);
 const _: () = assert!(core::mem::size_of::<CBuildSharedCodecs>() == 13616);
 const _: () = assert!(core::mem::size_of::<CF2Rel>() == 312);
 
-pub use crate::r3_f2_gp_ffi::build_ffi::pg_build::{sift_r3_p1_cdict_disown, sift_r3_p1_cdict_in};
+pub use crate::f2::storage::build::core::pg_build::{sift_r3_p1_cdict_disown, sift_r3_p1_cdict_in};
 
 #[inline]
 unsafe fn sift_r3_host_mcxt_allocated(cx: *mut c_void, recurse: bool) -> usize {
@@ -252,9 +246,7 @@ pub unsafe fn sift_r3_p1_zstd_train_dict(
     sizes: *const usize,
     ns: u32,
 ) -> usize {
-    unsafe {
-        crate::r3_col_ffi::compress::sift_colz_zstd_train_dict(dict.cast(), cap, samples, sizes, ns)
-    }
+    unsafe { crate::col::compress::sift_colz_zstd_train_dict(dict.cast(), cap, samples, sizes, ns) }
 }
 
 #[inline]
@@ -266,13 +258,7 @@ pub unsafe fn sift_r3_p1_zstd_compress_zdict(
     dst_cap: usize,
 ) -> usize {
     unsafe {
-        crate::r3_col_ffi::compress::sift_colz_compress_zdict(
-            cdict.cast_mut(),
-            src,
-            src_len,
-            dst,
-            dst_cap,
-        )
+        crate::col::compress::sift_colz_compress_zdict(cdict.cast_mut(), src, src_len, dst, dst_cap)
     }
 }
 
@@ -283,24 +269,22 @@ pub unsafe fn sift_r3_p1_ctx_mem_allocated(cx: *mut c_void) -> usize {
 
 #[inline]
 pub unsafe fn sift_r3_p1_mem_release_os(bytes: usize) {
-    crate::r3_core_ffi::memtrack::sift_mem_release_os(bytes);
+    crate::sys::crt::memtrack::sift_mem_release_os(bytes);
 }
 
 #[inline]
 pub unsafe extern "C" fn sift_r3_p1_mem_delete_release(cx: *mut c_void) {
-    unsafe { crate::r3_core_ffi::memtrack::sift_mem_delete_release(cx) };
+    unsafe { crate::sys::crt::memtrack::sift_mem_delete_release(cx) };
 }
 
 #[inline]
 pub unsafe fn sift_r3_p1_mem_trim_if_free(min_bytes: usize) {
-    crate::r3_core_ffi::memtrack::sift_mem_trim_if_free(min_bytes);
+    crate::sys::crt::memtrack::sift_mem_trim_if_free(min_bytes);
 }
 
 #[inline]
 pub unsafe fn sift_r3_p1_preagg_decl_distinct(decl: *const c_void, col: c_int) -> bool {
-    unsafe {
-        crate::f2c_preagg_derived_ffi::preagg_decl::sift_preagg_decl_distinct(decl.cast(), col)
-    }
+    unsafe { crate::f2::preagg::decl::sift_preagg_decl_distinct(decl.cast(), col) }
 }
 
 #[inline]
@@ -312,7 +296,7 @@ pub unsafe fn sift_r3_p1_promo_infer_try(
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        *ok_out = crate::f2d_storage_ffi::granule_promo_ffi::sift_promo_infer(
+        *ok_out = crate::f2::storage::granule::promo::sift_promo_infer(
             col.cast(),
             n,
             core::ptr::null(),
@@ -333,7 +317,7 @@ pub unsafe fn sift_r3_p1_preagg_v2_plan_try(
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        *ok_out = crate::f2c_preagg_derived_ffi::preagg_plan::sift_preagg_v2_plan(
+        *ok_out = crate::f2::preagg::plan::sift_preagg_v2_plan(
             rows.cast(),
             dicts.cast(),
             gstart,
@@ -342,9 +326,4 @@ pub unsafe fn sift_r3_p1_preagg_v2_plan_try(
         );
     }
     SiftStatus::Ok
-}
-
-#[allow(dead_code)]
-fn _keep_cell_int() -> u8 {
-    SIFT_CELL_INT as u8
 }

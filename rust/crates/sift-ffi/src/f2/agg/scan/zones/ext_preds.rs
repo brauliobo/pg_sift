@@ -7,54 +7,38 @@ use core::ptr;
 
 use sift_abi::SiftErrBuf;
 use sift_abi::col::{
-    SIFT_COLOP_EQ, SIFT_COLOP_GE, SIFT_COLOP_GT, SIFT_COLOP_IIN, SIFT_COLOP_IN, SIFT_COLOP_ISNULL,
-    SIFT_COLOP_LE, SIFT_COLOP_LT, SIFT_COLOP_NE, SIFT_COLOP_NOTNULL, SIFT_COLS_F4, SIFT_COLS_F8,
-    SIFT_COLS_INT, SIFT_COLS_STR, SIFT_COLT_BOOL,
+    SIFT_COLOP_EQ, SIFT_COLOP_IIN, SIFT_COLOP_IN, SIFT_COLOP_ISNULL, SIFT_COLOP_NOTNULL,
+    SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLS_STR, SIFT_COLT_BOOL,
 };
 use sift_abi::pg::{
     BOOLOID, FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID, NUMERICOID, TEXTOID, VARCHAROID,
 };
 
 use super::agg_zones::{col_def_is_wide, index_col};
-use crate::am_table_ffi::col_api::SiftColSchema;
-use crate::f2_part_l0_ffi::zone_verdict::{SiftColDef, SiftColPred, SiftColValUnion, SiftColValue};
-use crate::f2e_f2agg_ffi::host_alloc_in;
-use crate::f2e_f2agg_ffi::scan_bridge::{scan_set_ext_preds_impl, scan_set_ext_recheck_impl};
-use crate::f2e_f2agg_ffi::scan_fill_ffi::pg_scan_host::{
+use crate::f2::agg::common::{err_failed, err_status, host_alloc_in};
+use crate::f2::agg::scan::bridge::{scan_set_ext_preds_impl, scan_set_ext_recheck_impl};
+use crate::f2::agg::scan::fill::pg_scan_host::{
     CF2ScanRelMeta, CF2ZoneClauseInfo, pg_list_nth, sift_f2e_pg_collate_is_c,
     sift_f2e_pg_collation_ascii_lower, sift_f2e_pg_collation_deterministic, sift_pg_scan_rel_meta,
     sift_pg_zones_eval_op, sift_pg_zones_unpack_clause, sift_r3_pred_key_value_try,
 };
+use crate::f2::storage::common::pg_rs_call;
+use crate::f2::storage::l0::zone_verdict::{
+    SiftColDef, SiftColPred, SiftColValUnion, SiftColValue,
+};
 use crate::r3_aex_ffi::agg_abi::CSiftAggSpec;
 use crate::r3_apv_ffi::vexpr_plan_ffi::CSiftAggInput;
-use crate::r3_f2_pc_ffi::pg_rs_call;
-use crate::r3_f2as_ffi::{err_failed, err_status};
+use crate::table::col::api::SiftColSchema;
 
 use crate::abi::SIFT_AGG_BQ_RELID;
-#[allow(unused_imports)]
-use crate::abi::consts::BT_GREATER_STRATEGY;
-#[allow(unused_imports)]
-use crate::abi::consts::BT_LESS_STRATEGY;
-#[allow(unused_imports)]
-use crate::abi::consts::TEXT_EQUAL_OPERATOR;
+use crate::abi::consts::{BT_GREATER_STRATEGY, BT_LESS_STRATEGY, TEXT_EQUAL_OPERATOR};
 use crate::f2::agg::consts::BT_EQUAL_STRATEGY;
-#[allow(unused_imports)]
 use crate::f2::consts::SK_SEARCHARRAY;
 
-#[allow(unused_imports)]
-use crate::abi::consts::SIFT_AGG_JB_VATT;
-#[allow(unused_imports)]
-use crate::abi::consts::SIFT_AGG_JF8_VATT;
-#[allow(unused_imports)]
-use crate::abi::consts::SIFT_AGG_JHELD_VATT;
-#[allow(unused_imports)]
-use crate::abi::consts::SIFT_AGG_JINT_VATT;
-#[allow(unused_imports)]
-use crate::abi::consts::SIFT_AGG_JMEMBER_VATT;
-#[allow(unused_imports)]
-use crate::abi::consts::SIFT_AGG_JTEXT_VATT;
-use crate::f2::agg::consts::SIFT_AGG_JVIRT_SPAN;
-use crate::f2::agg::consts::SIFT_AGG_JVIRT_VATT;
+use crate::abi::consts::{
+    SIFT_AGG_JB_VATT, SIFT_AGG_JF8_VATT, SIFT_AGG_JHELD_VATT, SIFT_AGG_JINT_VATT,
+    SIFT_AGG_JTEXT_VATT,
+};
 
 #[inline]
 const fn is_text_type(t: u32) -> bool {
@@ -66,20 +50,11 @@ const fn is_int_type(t: u32) -> bool {
     matches!(t, INT2OID | INT4OID | INT8OID)
 }
 
-#[inline]
-const fn vatt_is_json(att: c_int) -> bool {
-    att >= SIFT_AGG_JVIRT_VATT
-}
+use crate::f2::agg::preagg::core::pred::vatt_is_json;
 
-#[inline]
-const fn vatt_is_member(att: c_int) -> bool {
-    att >= SIFT_AGG_JMEMBER_VATT
-}
+use crate::f2::agg::preagg::core::pred::vatt_is_member;
 
-#[inline]
-const fn vatt_leaf(att: c_int) -> c_int {
-    (att - SIFT_AGG_JVIRT_VATT) % SIFT_AGG_JVIRT_SPAN
-}
+use crate::f2::agg::preagg::core::pred::vatt_leaf;
 
 #[inline]
 unsafe fn eval_const_pg(
@@ -673,15 +648,7 @@ unsafe fn extract_json_leaf_pred(
     pred: *mut SiftColPred,
     err: *mut SiftErrBuf,
 ) -> bool {
-    const OPS: [u32; 7] = [
-        0,
-        SIFT_COLOP_LT,
-        SIFT_COLOP_LE,
-        SIFT_COLOP_EQ,
-        SIFT_COLOP_GE,
-        SIFT_COLOP_GT,
-        SIFT_COLOP_NE,
-    ];
+    use crate::f2::consts::OPS;
     let is_jvar = |idx: usize| -> bool {
         ci.v_is[idx]
             && ci.v_no[idx] == SIFT_AGG_BQ_RELID
@@ -896,7 +863,7 @@ pub unsafe extern "C" fn sift_f2_agg_ext_preds(
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
             let mut is_index = false;
-            crate::f2_storage::col_delta::sift_cd_pg_rel_info(
+            crate::f2::storage::col_delta::sift_cd_pg_rel_info(
                 rel,
                 ptr::null_mut(),
                 &mut is_index,

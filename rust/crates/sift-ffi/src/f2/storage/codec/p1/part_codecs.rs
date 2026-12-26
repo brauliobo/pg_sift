@@ -9,24 +9,24 @@ use sift_host::SiftError;
 use crate::c_host::{
     sift_host_check_interrupts, sift_host_colz_available, sift_host_colz_bound, sift_host_limit_get,
 };
-use crate::f2d_storage_ffi::abi::{CColIn, CColPromo};
-use crate::f2d_storage_ffi::granule_abi::{
+use crate::f2::storage::abi::base::{CColIn, CColPromo};
+use crate::f2::storage::abi::granule::{
     CGranulePartDict, CPartDicts, CStringInfoData, SIFT_DICT_KIND_FSST, SIFT_DICT_KIND_ZSTD,
     SIFT_FSST_SIZE, SIFT_PROMO_NONE,
 };
-use crate::r3_f2_gp_ffi::granule_abi::{
+use crate::f2::storage::abi::granule_gp::{
     CR3DictEnc, SIFT_CC_ALG_LZ4, SIFT_CC_ALG_ZSTD, SIFT_CELL_STR, SIFT_CHINT_AUTO,
     SIFT_GRANULE_ROWS, SIFT_TIER_COLD_L2, host_colz_compress, sift_fsst_encode, sift_fsst_train,
     sift_r3_fsst_put_table_try, sift_r3_mcxt_current, sift_r3_mcxt_switch,
 };
-use crate::r3_f2_gp_ffi::granule_enc_ffi::{sb_free, sb_init};
-use crate::r3_f2_gp_ffi::p1_codecs_ffi::{
+use crate::f2::storage::codec::p1::{
     CPartCodecs, SIFT_ZSTD_DICT_MIN_BYTES, SIFT_ZSTD_DICT_SAMPLE_CAP, SIFT_ZSTD_L2_LEVEL,
     sift_r3_p1_cdict_disown, sift_r3_p1_cdict_in, sift_r3_p1_zstd_compress_zdict,
     sift_r3_p1_zstd_train_dict,
 };
-use crate::r3_f2_gp_ffi::rowbuf_ffi::{CRows, SIFT_CHINT_ASTEXT, sift_r3_rb_ctx_delete};
-use crate::r3_f2_gp_ffi::{err_from_buf, scope_alloc, scope_free};
+use crate::f2::storage::common::{err_from_buf, scope_alloc, scope_free};
+use crate::f2::storage::granule::enc::{sb_free, sb_init};
+use crate::f2::storage::l0::rowbuf::{CRows, SIFT_CHINT_ASTEXT, sift_r3_rb_ctx_delete};
 
 const SIFT_CODEC_SAMPLE_STRS: usize = 2048;
 const SIFT_CODEC_SAMPLE_BYTES: u64 = 32768;
@@ -201,7 +201,7 @@ fn adopted(adopt: *const CPartDicts, col: c_int, kind: c_int) -> *const CGranule
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         let d = unsafe { &*a.d.add(i) };
         if d.col as c_int == col && d.kind as c_int == kind {
-            return d;
+            return ptr::from_ref(d).cast();
         }
     }
     ptr::null()
@@ -453,7 +453,7 @@ fn part_codecs_train_impl(
         let nc = (rows.ncols as usize).max(1);
         // SAFETY: allocates zeroed `CPartCodecs` in `cx`.
         let pc_ptr: *mut CPartCodecs =
-            unsafe { crate::r3_f2_gp_ffi::l0_ffi::stage::rb_alloc_typed(cx, 1, true)? };
+            unsafe { crate::f2::storage::l0::ops::stage::rb_alloc_typed(cx, 1, true)? };
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         let pc = unsafe { &mut *pc_ptr };
         pc.cx = cx;
@@ -514,7 +514,7 @@ fn part_codecs_train_impl(
                     &sm,
                     tier,
                     rows.compress_alg,
-                    adopted(adopt, c as c_int, SIFT_DICT_KIND_FSST),
+                    adopted(adopt, c as c_int, SIFT_DICT_KIND_FSST as i32),
                     &mut table,
                 )?;
                 fsst_est = est;
@@ -547,7 +547,7 @@ fn part_codecs_train_impl(
                     n,
                     &sm,
                     fsst_est,
-                    adopted(adopt, c as c_int, SIFT_DICT_KIND_ZSTD),
+                    adopted(adopt, c as c_int, SIFT_DICT_KIND_ZSTD as i32),
                 )?;
                 if !cdict.is_null() {
                     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
@@ -579,7 +579,6 @@ fn part_codecs_train_impl(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_part_codecs_free(pc: *mut CPartCodecs) {
     if !pc.is_null() {
         // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.

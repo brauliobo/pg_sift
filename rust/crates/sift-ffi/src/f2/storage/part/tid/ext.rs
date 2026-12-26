@@ -174,7 +174,16 @@ pub unsafe extern "C" fn sift_rs_tid_hash_probe(
         crate::guard::host_try(|eb| {
             // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
             unsafe {
-                sift_rs_tid_hash_find(rel, part, nrows, tid, &mut pr.hdr, &mut hits, &mut n, eb)
+                sift_rs_tid_hash_find(
+                    rel,
+                    part,
+                    nrows,
+                    tid,
+                    (&raw mut pr.hdr).cast(),
+                    &mut hits,
+                    &mut n,
+                    eb,
+                )
             }
         })?;
         let res = (|| -> Result<(), sift_host::SiftError> {
@@ -258,9 +267,7 @@ pub unsafe extern "C" fn sift_rs_f2_tid_dir_granules(
             {
                 // SAFETY: creates memory context for TID directory.
                 let dcx = unsafe {
-                    crate::f2d_storage_ffi::part_sec_comp_ffi::create_mcxt(
-                        c"sift f2 tid directory",
-                    )?
+                    crate::f2::storage::part::sec_comp::create_mcxt(c"sift f2 tid directory")?
                 };
                 // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
                 let dir_ptr = unsafe { pg_alloc(dcx, core::mem::size_of::<CTidDir>(), false) }

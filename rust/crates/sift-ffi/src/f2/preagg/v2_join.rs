@@ -10,19 +10,16 @@ use sift_f2_preagg::wire::{
     SIFT_PCUBE_ELEM_ENUM, SIFT_PCUBE_ELEM_ENUM_NN, SIFT_PCUBE_PER_FACT, SIFT_PREAGG_MAX_CUBES,
 };
 
-use crate::f2_derived_compact_ffi::preagg_types::{SiftPreaggCubeDesc, SiftPreaggGroupHdr};
-use crate::f2_derived_compact_ffi::{SiftPartBuf, part_buf_append};
+use crate::f2::storage::abi::SiftPartBuf;
+use crate::f2::storage::common::part_buf_append;
+use crate::f2::storage::preagg::types::{SiftPreaggCubeDesc, SiftPreaggGroupHdr};
 
 use super::sketch::SiftPreaggSketchRef;
 use super::soa_pack::{SiftPreaggSecHdr, SiftPreaggSketchSpec};
 
-#[allow(unused_imports)]
 use crate::f2::consts::SIFT_PAG_AGG_CAP;
 
-#[inline]
-const fn align8(n: u64) -> u64 {
-    (n + 7) & !7
-}
+use crate::f2::storage::abi::granule::maxalign64 as align8;
 
 #[inline]
 const fn join_sec_within(base: u64, off: u64, len: u64, slen: u64) -> bool {

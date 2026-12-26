@@ -1,48 +1,51 @@
 //! C-ABI struct mirrors for `pull_prune_ffi`, verified by `scripts/check/rust-abi.py`.
 
+use crate::f2::agg::sink::slice::CSiftF2PullGroup;
+use crate::f2::agg::source::small::{CSiftF2PullCol, CSiftF2PullMask};
 use core::ffi::{c_char, c_int, c_void};
 
-use crate::f2d_storage_ffi::abi::{
+use crate::f2::storage::abi::base::{
     CColDef, CColPred, CGranuleDesc, CSecDirEntry, CVariantExcSummary,
 };
-use crate::f2d_storage_ffi::abi_structs::{CSiftKeyPlan, CSiftPart};
-use crate::f2d_storage_ffi::granule_abi::CZone;
-use crate::f2d_storage_ffi::prune_ffi::{CF2KeySet, CF2Spans, CF2TimeWin};
+use crate::f2::storage::abi::granule::CZone;
+use crate::f2::storage::abi::structs::{CSiftKeyPlan, CSiftPart};
+use crate::f2::storage::part::prune::{CF2KeySet, CF2Spans, CF2TimeWin};
 
 /// C-ABI mirror of `SiftF2PullSpec` (`src/col/f2/sink/ext.h`, 168 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftF2PullSpec {
     pub ncols: c_int,
-    pub _pad0: u32,
-    pub col: *mut c_void,
+    pub _pad4: [u8; 4],
+    pub col: *mut CSiftF2PullCol,
     pub nmasks: c_int,
-    pub _pad1: u32,
-    pub mask: *mut c_void,
+    pub _pad20: [u8; 4],
+    pub mask: *mut CSiftF2PullMask,
     pub ngroups: c_int,
-    pub _pad2: u32,
-    pub group: *mut c_void,
+    pub _pad36: [u8; 4],
+    pub group: *mut CSiftF2PullGroup,
     pub npred: c_int,
-    pub _pad3: u32,
+    pub _pad52: [u8; 4],
     pub pred: *const CColPred,
     pub nzones: c_int,
-    pub _pad4: u32,
+    pub _pad68: [u8; 4],
     pub zones: *const CSiftColPrune,
     pub nelem_pred: c_int,
-    pub _pad5: u32,
+    pub _pad84: [u8; 4],
     pub elem_pred: *const CColPred,
-    pub gran_sink: *const c_void,
-    pub gran_flush: *const c_void,
+    pub gran_sink: Option<unsafe extern "C" fn(*mut c_void, *const c_void) -> bool>,
+    pub gran_flush: Option<unsafe extern "C" fn(*mut c_void)>,
     pub gran_arg: *mut c_void,
     pub gran_bail: *const bool,
     pub router: *const c_void,
     pub skip_gens: *const u64,
     pub nskip_gens: c_int,
-    pub _pad6: u32,
+    pub _pad148: [u8; 4],
     pub plan: *const c_void,
     pub skip_slabs: bool,
-    pub _pad7: [u8; 7],
+    pub _pad161: [u8; 7],
 }
+const _: () = assert!(core::mem::size_of::<CSiftF2PullSpec>() == 168);
 
 /// C-ABI mirror of `SiftF2PullStats` (`src/col/f2/sink/ext.h`, 224 bytes).
 #[repr(C)]
@@ -80,14 +83,15 @@ pub struct CSiftCfiltPred {
     pub nulltest: bool,
     pub key_exists: bool,
     pub numeric: bool,
-    pub _pad0: [u8; 5],
+    pub _pad19: [u8; 5],
     pub ct: [u64; 18],
     pub str: bool,
     pub utf8_ic: bool,
-    pub _pad1: [u8; 6],
-    pub part: *const c_void,
-    pub fsst_part: *const c_void,
+    pub _pad170: [u8; 6],
+    pub part: *mut c_void,
+    pub fsst_part: *mut c_void,
 }
+const _: () = assert!(core::mem::size_of::<CSiftCfiltPred>() == 192);
 
 /// C-ABI mirror of `SiftDaymask` (`src/col/f2/daymask.h`, 32 bytes).
 #[repr(C)]

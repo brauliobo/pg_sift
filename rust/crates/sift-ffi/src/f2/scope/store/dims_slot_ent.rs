@@ -20,7 +20,7 @@ use sift_host::SiftError;
 use super::host_palloc;
 use super::over_core::CSiftScopeNewest;
 use crate::f2::cube::abi::{SIFT_SCOPE_DIMS_CAP, SIFT_SCOPE_MEAS_CAP, SiftScopeRowsFullC};
-use crate::f2_storage::cube::SiftMeasMaskC;
+use crate::f2::storage::cube::core::SiftMeasMaskC;
 use crate::ffi_guard;
 use crate::guard::{opt_slice, opt_slice_mut};
 

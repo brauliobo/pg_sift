@@ -3,22 +3,21 @@
 //! cursor init/head/unstep/restore/sort, and slab-sort orchestration.
 
 use core::ffi::{c_int, c_void};
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
-use crate::f2_source::pg_leaf::{CF2Batch, sift_f2as_pg_phase};
-use crate::f2_source::scan_ord_exec::{
+use crate::f2::agg::common::{err_failed, err_status};
+use crate::f2::agg::leaf::pg_leaf::{CF2Batch, sift_f2as_pg_phase};
+use crate::f2::agg::scan::ord_exec::{
     ord_cur_load_impl, ord_sink_impl, ord_slab_restore_impl, ord_slab_seek_impl,
 };
-use crate::f2_source::{err_failed, err_status};
-use crate::f2d_storage_ffi::abi_structs::CSiftF2PartPin;
+use crate::f2::storage::abi::structs::CSiftF2PartPin;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_agg::scan::{OrdWin, ord_cur_granule_lookup, ord_req_keep, ord_row_cmp_keys};
 
 const OFF_C_CDMAP_CX: usize = 600;
 
 // Verified byte offsets in `SiftOrdStream` (`ord_int.h`).
-use crate::f2_source::consts::{
+use crate::f2::agg::consts::{
     OFF_C_CACHED, OFF_C_D, OFF_C_E, OFF_C_LOADED, OFF_C_NGRAN, OFF_C_NROWS, OFF_C_OS, OFF_C_PIN,
     OFF_C_POS, OFF_C_PX, OFF_C_SLAB_CURSOR, OFF_C_SLAB_FWD, OFF_C_SLAB_NROWS, OFF_C_SLAB_POS,
     OFF_C_SLAB_SLOT_VALID, OFF_C_SLAB_SORT, OFF_C_SPAN_ENDS, OFF_C_SPANS, OFF_C_WIN, OFF_OS_DESC,
@@ -60,11 +59,7 @@ struct OrdReq {
     keep: c_int,
 }
 
-#[inline]
-unsafe fn rd<T: Copy>(base: *const c_void, off: usize) -> T {
-    // SAFETY: caller guarantees `base` is valid and `off` matches C layout.
-    unsafe { ptr::read(base.cast::<u8>().add(off).cast::<T>()) }
-}
+use crate::f2::agg::leaf::pg_leaf::rd_off as rd;
 
 #[inline]
 unsafe fn wr<T>(base: *mut c_void, off: usize, v: T) {

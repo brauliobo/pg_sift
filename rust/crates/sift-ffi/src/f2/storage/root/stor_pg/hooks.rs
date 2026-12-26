@@ -10,28 +10,29 @@ use sift_abi::pg::{INVALID_BLOCK_NUMBER, JSONBOID};
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::f2_fsm_manifest_ffi::fsm_rt_release::release_inner;
-use crate::f2_fsm_manifest_ffi::mf_io::CSiftStructRead;
-use crate::f2_fsm_manifest_ffi::mf_rt_read::{struct_read_end_inner, struct_read_push_inner};
-use crate::f2_fsm_manifest_ffi::mf_state::sift_mf_blk_add;
-use crate::f2d_storage_ffi::abi::{CExtent, CRelFileLocator};
-use crate::f2d_storage_ffi::abi_structs::{CSiftColSchema, CSiftF2Rel};
-use crate::f2d_storage_ffi::f2_meta_plan_ffi::sift_col_meta_plan_put_page;
-use crate::f2d_storage_ffi::f2_root_rel_ffi::rel::sift_f2_row;
-use crate::f2d_storage_ffi::part_preferred_ffi::sift_part_take_preferred_page;
-use crate::f2d_storage_ffi::stor_pg::{
-    SiftF2StorReq, st_fast, st_op, st_op_res, stor_globals, stor_mcxt_alloc_zero, stor_rel_att,
-    stor_rel_info,
-};
-use crate::r3_f2_fm_ffi::col_delta_diff::{
+use crate::f2::manifest::col_delta_diff::{
     CSiftF2AttDesc, CSiftF2DiffResult, sift_f2_att_diff, sift_f2_pred_move,
     sift_rs_diff_finish_shred,
 };
-use crate::r3_f2_gp_ffi::du_pg::{buf_page_and_blk, res_to_status, reset_mcxt, unit_to_status};
-use crate::r3_f2_gp_ffi::granule_abi::{sift_r3_mcxt_current, sift_r3_mcxt_switch};
+use crate::f2::manifest::fsm_rt_release::release_inner;
+use crate::f2::manifest::mf_io::CSiftStructRead;
+use crate::f2::manifest::mf_rt_read::{struct_read_end_inner, struct_read_push_inner};
+use crate::f2::manifest::mf_state::sift_mf_blk_add;
+use crate::f2::storage::abi::base::{CExtent, CRelFileLocator};
+use crate::f2::storage::abi::granule_gp::{sift_r3_mcxt_current, sift_r3_mcxt_switch};
+use crate::f2::storage::abi::structs::{CSiftColSchema, CSiftF2Rel};
+use crate::f2::storage::build::du_pg::{
+    buf_page_and_blk, res_to_status, reset_mcxt, unit_to_status,
+};
+use crate::f2::storage::meta::plan::sift_col_meta_plan_put_page;
+use crate::f2::storage::part::preferred::sift_part_take_preferred_page;
+use crate::f2::storage::root::rel::rel::sift_f2_row;
+use crate::f2::storage::root::stor_pg::{
+    SiftF2StorReq, st_fast, st_op, st_op_res, stor_globals, stor_mcxt_alloc_zero, stor_rel_att,
+    stor_rel_info,
+};
 
-use crate::f2::storage::abi::consts::INDEX_MAX_KEYS;
-use crate::f2::storage::abi::consts::SIFT_PRED_BOTH;
+use crate::f2::storage::abi::consts::{INDEX_MAX_KEYS, SIFT_PRED_BOTH};
 const SIFT_CACHE_CLS_ZONE: c_int = 2;
 
 /* ---- Core f2d hooks (f2_storage_pg_hooks.c) ---- */
@@ -177,7 +178,7 @@ pub unsafe fn sift_f2d_fsm_release_try(
     }
     let slice = unsafe {
         core::slice::from_raw_parts(
-            exts.cast::<crate::f2_fsm_manifest_ffi::CSiftExtent>(),
+            exts.cast::<crate::f2::manifest::common::CSiftExtent>(),
             n as usize,
         )
     };
@@ -190,14 +191,12 @@ pub unsafe fn sift_f2d_meta_upgrade_minor_try(
     bits: u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let res = unsafe {
-        crate::f2d_storage_ffi::f2_root_rel_ffi::meta::upgrade_minor_inner(rel, minor, bits)
-    };
+    let res = unsafe { crate::f2::storage::root::rel::meta::upgrade_minor_inner(rel, minor, bits) };
     unsafe { unit_to_status(res, err) }
 }
 
 pub unsafe fn sift_f2d_format_version() -> c_int {
-    unsafe { crate::f2d_storage_ffi::stor_pg::stor_sift_globals().i32s[0] }
+    unsafe { crate::f2::storage::root::stor_pg::stor_sift_globals().i32s[0] }
 }
 
 pub unsafe fn sift_f2d_pred_i64_set_try(
@@ -245,7 +244,7 @@ pub unsafe fn sift_f2d_range_zone_read_try(
         *n_out = 0;
         *out_ptr = ptr::null_mut();
     }
-    let mut r = crate::f2d_storage_ffi::stor_pg::st_req(7, 0, rel, part.cast_mut());
+    let mut r = crate::f2::storage::root::stor_pg::st_req(7, 0, rel, part.cast_mut());
     let st = unsafe { st_op(2, &mut r, err) };
     if st == SiftStatus::Ok {
         unsafe {
@@ -335,7 +334,7 @@ pub unsafe fn sift_f2d_mf_alloc_meta_try(
     let res = (|| -> Result<u32, SiftError> {
         let mut blk: u32 = INVALID_BLOCK_NUMBER;
         if !unsafe { sift_part_take_preferred_page(rel, &mut blk) } {
-            blk = crate::f2_fsm_manifest_ffi::fsm_rt_release::alloc_meta_page_top_inner(rel)?;
+            blk = crate::f2::manifest::fsm_rt_release::alloc_meta_page_top_inner(rel)?;
         }
         unsafe { sift_mf_blk_add(created.cast(), blk) };
         Ok(blk)
@@ -452,7 +451,7 @@ pub unsafe fn sift_r3_vac_scan_block_cb_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut r =
-        crate::f2d_storage_ffi::stor_pg::st_req(0, max_out, callback.cast_mut(), callback_state);
+        crate::f2::storage::root::stor_pg::st_req(0, max_out, callback.cast_mut(), callback_state);
     r.u32s[0] = blk;
     r.p[2] = out_tids.cast();
     let st = unsafe { st_op(2, &mut r, err) };
@@ -506,8 +505,8 @@ unsafe fn diff_shred(
     v: *const usize,
     isnull: *const bool,
     changed: u64,
-    cells: *mut crate::f2_fsm_manifest_ffi::col_delta_types::CSiftCell,
-    elem: *mut *mut crate::f2_fsm_manifest_ffi::col_delta_types::CSiftCell,
+    cells: *mut crate::f2::manifest::col_delta_types::CSiftCell,
+    elem: *mut *mut crate::f2::manifest::col_delta_types::CSiftCell,
 ) -> Result<(), SiftError> {
     let natts = unsafe { stor_rel_info(env.index, ptr::null_mut()).i32s[3] } as usize;
     let mut masked = [false; INDEX_MAX_KEYS];
@@ -638,7 +637,7 @@ pub unsafe fn sift_r3_diff_update_try(
                 let rowcxt = rcr.p[2];
                 let f = unsafe { &*env.f };
                 let nc_n = f.ncols as usize;
-                let cell_sz = size_of::<crate::f2_fsm_manifest_ffi::col_delta_types::CSiftCell>();
+                let cell_sz = size_of::<crate::f2::manifest::col_delta_types::CSiftCell>();
                 let oc = unsafe { stor_mcxt_alloc_zero(rowcxt, nc_n * cell_sz)? }.cast();
                 let nc = unsafe { stor_mcxt_alloc_zero(rowcxt, nc_n * cell_sz)? }.cast();
                 let oe = unsafe { stor_mcxt_alloc_zero(rowcxt, nc_n * size_of::<*mut c_void>())? }
@@ -647,7 +646,7 @@ pub unsafe fn sift_r3_diff_update_try(
                     .cast();
                 let want = unsafe { stor_mcxt_alloc_zero(rowcxt, nc_n)? }.cast::<bool>();
                 let schema = unsafe {
-                    crate::f2d_storage_ffi::stor_pg::compact_prune::sift_f2d_col_rel_schema(
+                    crate::f2::storage::root::stor_pg::compact_prune::sift_f2d_col_rel_schema(
                         env.index,
                     )
                 };

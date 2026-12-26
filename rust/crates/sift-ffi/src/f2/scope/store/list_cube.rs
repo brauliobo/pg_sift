@@ -7,12 +7,9 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 
 use crate::ffi_guard;
 
-pub use crate::f2::scope::common::SIFT_SLC_MAX_GROUPS;
-pub use crate::f2::scope::common::SIFT_SLC_MAX_STR;
-pub use crate::f2::scope::common::SIFT_SLC_MAX_VAL;
+pub use crate::f2::scope::common::{SIFT_SLC_MAX_GROUPS, SIFT_SLC_MAX_STR, SIFT_SLC_MAX_VAL};
 
 /// Exact C ABI layout of `SiftScopeListCubeGroup` (22 bytes).
-#[allow(unused_imports)]
 pub use crate::f2::scope::exec::run::abi::CSiftScopeListCubeGroup;
 
 const _: () = assert!(size_of::<CSiftScopeListCubeGroup>() == 22);

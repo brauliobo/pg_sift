@@ -12,9 +12,10 @@ use sift_f2_wire::key_journal::dirty::{
 };
 use sift_host::SiftError;
 
-use crate::f2d_storage_ffi::{check_eb, err_from_buf};
+use crate::f2::storage::common::{
+    check_eb, copy_slice_to_pg, err_from_buf, pg_rs_call, pg_rs_call_out,
+};
 use crate::guard::run_ffi;
-use crate::r3_f2_pc_ffi::{copy_slice_to_pg, pg_rs_call, pg_rs_call_out};
 
 use super::identity::resolve_identity;
 use super::prims::{
@@ -310,25 +311,6 @@ pub(crate) unsafe fn journal_ended_inner(
             )?;
         }
         Ok(())
-    }
-}
-
-/// # Safety
-/// `heap` and `old` must be valid; `replacement` may be null.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2_journal_ended(
-    index_oid: u32,
-    att: i16,
-    heap: *mut c_void,
-    old: *mut c_void,
-    replacement: *mut c_void,
-) {
-    unsafe {
-        pg_rs_call(heap, |eb| {
-            run_ffi(eb, || {
-                journal_ended_inner(index_oid, att, heap, old, replacement)
-            })
-        });
     }
 }
 

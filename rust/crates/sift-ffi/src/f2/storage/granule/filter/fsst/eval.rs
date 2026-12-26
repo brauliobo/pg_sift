@@ -109,7 +109,7 @@ pub(super) fn key_exists_rows(c: &CChunk, out_mask: *mut u64) -> c_int {
         unsafe { ptr::write_bytes(out_mask, 0, nw) };
         let payload =
             // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe { (kp as *const crate::r3_f2_gp_ffi::granule_abi::CKeyPresentHdr).add(1) };
+            unsafe { (kp as *const crate::f2::storage::abi::granule_gp::CKeyPresentHdr).add(1) };
         if kp.mode == SIFT_KP_BITMAP {
             // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
             unsafe {
@@ -476,7 +476,7 @@ pub unsafe extern "C" fn sift_cf_cc_filter_a(
             )
         });
         if ok {
-            crate::r3_f2_gp_ffi::granule_abi::sift_r3_cf_cc_note(tag, *handled);
+            crate::f2::storage::abi::granule_gp::sift_r3_cf_cc_note(tag, *handled);
         }
         ok
     }

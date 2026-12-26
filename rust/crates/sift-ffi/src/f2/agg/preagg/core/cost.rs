@@ -32,14 +32,14 @@ use super::host::{
     sift_preagg_plan_is_month_only, sift_preagg_stored_read_work, spec_range_days_inner,
     store_open_inner,
 };
-use crate::am_table_ffi::col_api::SiftColSchema;
-use crate::f2c_preagg_derived_ffi::preagg_meta::{
+use crate::f2::agg::preagg::elem::dicts::sift_agg_preagg_find_dim;
+use crate::f2::agg::preagg::elem_month::CSiftPreaggCubeDesc;
+use crate::f2::agg::preagg::source_preds::SIFT_PREAGG_MAX_CUBES;
+use crate::f2::preagg::meta::{
     SiftPreaggCubeMeta, SiftPreaggRouteInput, sift_preagg_cube_route_cost,
 };
-use crate::f2e_f2agg_ffi::preagg_elem::dicts::sift_agg_preagg_find_dim;
-use crate::f2e_f2agg_ffi::preagg_elem_month::CSiftPreaggCubeDesc;
-use crate::f2e_f2agg_ffi::preagg_source_preds::SIFT_PREAGG_MAX_CUBES;
 use crate::r3_aex_ffi::agg_abi::CSiftAggSpec;
+use crate::table::col::api::SiftColSchema;
 
 fn scale_cube_stats(
     facts: &PreaggCostMemo,
@@ -186,7 +186,7 @@ unsafe fn price_matched_cube(
             refuse_cand(cand, AGG_REFUSE_SERIALIZABLE, ri.relname, false, err);
             return;
         }
-        let bnd = if def.granularity == SIFT_PREAGG_GLOBAL {
+        let bnd = if def.granularity == SIFT_PREAGG_GLOBAL as u32 {
             pb.stale_boundary
         } else {
             pb.boundary
@@ -378,7 +378,7 @@ unsafe fn prepare_and_match(
                 )
             } else {
                 let star_ok = (*spec).ext.is_null()
-                    || ((*def).granularity != SIFT_PREAGG_GLOBAL
+                    || ((*def).granularity != SIFT_PREAGG_GLOBAL as u32
                         && sift_agg_preagg_star_ok(spec.cast()));
                 star_ok
                     && bindable_quals(
@@ -416,8 +416,8 @@ unsafe fn prepare_and_match(
         )?;
         let def = &*(facts.definition as *const CSiftPreaggIndexSpec);
         if !is_map && !(*spec).ext.is_null() {
-            let star_ok =
-                def.granularity != SIFT_PREAGG_GLOBAL && sift_agg_preagg_star_ok(spec.cast());
+            let star_ok = def.granularity != SIFT_PREAGG_GLOBAL as u32
+                && sift_agg_preagg_star_ok(spec.cast());
             if !star_ok {
                 refuse_cand(&w.cand, AGG_REFUSE_DERIVED_SHAPE, ri.relname, true, err);
                 return None;

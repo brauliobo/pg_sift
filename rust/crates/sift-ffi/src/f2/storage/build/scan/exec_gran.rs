@@ -7,24 +7,16 @@ use core::ptr;
 use sift_f2_l0::scan_algo::{eq_pass_selectivity, expand_point_cand_spans, price_filter_prior};
 use sift_host::SiftError;
 
-use crate::f2_derived_compact_ffi::scope::sift_scope_router_wants;
-use crate::f2_part_l0_ffi::zone_verdict::{SiftZone, ZoneVerdict, sift_f2_zone_verdict};
-use crate::f2_storage::col_delta::srv_scan::{
-    CSiftCdiMapSlot, sift_cdi_map_granule, sift_cdi_part_patches, sift_cdi_pin_exceptions,
-};
-use crate::f2_storage::col_delta::{McxtGuard, check_interrupts, run_pg, run_pg_out};
-use crate::f2_storage::daymask::sift_daymask_overlaps;
-use crate::f2d_storage_ffi::abi::{CColDef, CColPred, CGranuleDesc, CVariantExcSummary};
-use crate::f2d_storage_ffi::abi_structs::{
-    CSiftColSchema, CSiftF2PartPin, CSiftPart, CSiftPartTailView, CSiftPartitionEntry,
-};
-use crate::f2d_storage_ffi::part_pin_scan_ffi::sift_f2_exc_has;
-use crate::f2d_storage_ffi::point_dir_ffi::ext::{sift_point_cands_next, sift_point_cands_rows};
-use crate::f2e_f2agg_ffi::scan_bridge::{
+use crate::f2::agg::scan::bridge::{
     sift_f2_scan_bridge_granule_miss, sift_f2_scan_tid_granule_miss,
 };
-use crate::r3_f2_gp_ffi::scan_ffi::sparse_gran::scan_run_granule_impl;
-use crate::r3_f2_gp_ffi::scan_ffi::types::{
+use crate::f2::agg::scan::fetch_part::sift_f2_pending_granule;
+use crate::f2::storage::abi::base::{CColDef, CColPred, CGranuleDesc, CVariantExcSummary};
+use crate::f2::storage::abi::structs::{
+    CSiftColSchema, CSiftF2PartPin, CSiftPart, CSiftPartTailView, CSiftPartitionEntry,
+};
+use crate::f2::storage::build::scan::sparse_gran::scan_run_granule_impl;
+use crate::f2::storage::build::scan::types::{
     CConjunctInit, CGranuleWindow, COLOP_EQ, COLOP_KEY_EXISTS, COLOP_NOTNULL, CPartCx, CPartPreds,
     CScanOp, CScanPgInfo, CSiftLazyGranule, ExactCxGuard, FLG_AF_SEEN_ANY, FLG_HAS_PART_SINK,
     FLG_HAS_PINWIN, FLG_HAS_ROW_MASK, FLG_SURVEY, FLG_TIDS_UNNEEDED, GSTAT_BYTES_COMP, GSTAT_DIRTY,
@@ -35,9 +27,17 @@ use crate::r3_f2_gp_ffi::scan_ffi::types::{
     STAT_ZONE_SKIPPED, exc_blocks_pred_op, pg_op, sift_scan_pg_gran_stat, sift_scan_pg_misc_cb,
     sift_scan_pg_set, sift_scan_pg_stat, skip_probe_one,
 };
-use crate::r3_f2_gp_ffi::scan_ffi::{cur_mcxt, scan_part_preds_impl, sift_f2_bound_excludes};
-use crate::r3_f2_pc_ffi::{pg_alloc_in, pg_mcxt_reset};
-use crate::r3_f2as_ffi::scan_fetch_part::sift_f2_pending_granule;
+use crate::f2::storage::build::scan::{cur_mcxt, scan_part_preds_impl, sift_f2_bound_excludes};
+use crate::f2::storage::col_delta::srv_scan::{
+    CSiftCdiMapSlot, sift_cdi_map_granule, sift_cdi_part_patches, sift_cdi_pin_exceptions,
+};
+use crate::f2::storage::col_delta::{McxtRestoreGuard, check_interrupts, run_pg, run_pg_out};
+use crate::f2::storage::common::{pg_alloc_in, pg_mcxt_reset};
+use crate::f2::storage::cube::scope::sift_scope_router_wants;
+use crate::f2::storage::l0::zone_verdict::{SiftZone, ZoneVerdict, sift_f2_zone_verdict};
+use crate::f2::storage::meta::daymask::sift_daymask_overlaps;
+use crate::f2::storage::part::pin_scan::sift_f2_exc_has;
+use crate::f2::storage::part::point_dir::ext::{sift_point_cands_next, sift_point_cands_rows};
 
 use sift_abi::format::SIFT_GRANULE_ROWS;
 
@@ -55,7 +55,7 @@ pub(crate) unsafe fn scan_sparse_rows_impl(
         return Ok(-1);
     }
     let info = unsafe { CScanPgInfo::load(s) };
-    let cap = unsafe { (*gd).nrows } / SIFT_NULL_SPARSE_MAX_DIV;
+    let cap = unsafe { (*gd).nrows } / SIFT_NULL_SPARSE_MAX_DIV as u16;
     for k in 0..info.npreds.max(0) as usize {
         let (dec_k, exc_k, p) =
             unsafe { (*decided.add(k), *exceptions.add(k), &*info.preds.add(k)) };
@@ -85,26 +85,6 @@ pub(crate) unsafe fn scan_sparse_rows_impl(
         }
     }
     Ok(-1)
-}
-
-/// # Safety
-/// Caller upholds PostgreSQL C-ABI invariants for `sift_f2_scan_sparse_rows`.
-#[allow(clippy::too_many_arguments)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2_scan_sparse_rows(
-    rel: *mut c_void,
-    s: *const c_void,
-    schema: *const CSiftColSchema,
-    part: *const CSiftPart,
-    gd: *const CGranuleDesc,
-    exceptions: *const bool,
-    decided: *mut bool,
-    rows: *mut u16,
-) -> c_int {
-    run_pg_out(rel, -1, || {
-        // SAFETY: caller upholds valid pointers.
-        unsafe { scan_sparse_rows_impl(rel, s, schema, part, gd, exceptions, decided, rows) }
-    })
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -201,7 +181,7 @@ unsafe fn granule_ruled_out(
         let col_def = unsafe { &*(*schema).cols.add(p.col as usize) };
         let pset = unsafe {
             info.psets
-                .cast::<crate::f2e_f2agg_ffi::pred::CSiftPredSet>()
+                .cast::<crate::f2::agg::source::pred::CSiftPredSet>()
                 .add(k)
         };
         let zv = unsafe {
@@ -388,7 +368,7 @@ unsafe fn scan_granules(
         };
         if g == win.end && info.preloaded.is_null() {
             {
-                let _mg = unsafe { McxtGuard::switch_to(gcx) };
+                let _mg = unsafe { McxtRestoreGuard::switch_to(gcx) };
                 let wn = (if g == g0 {
                     SIFT_PF_FIRST_GRANULES
                 } else {
@@ -513,7 +493,7 @@ unsafe fn scan_granules(
         }
         let outer_cx = cur_mcxt();
         {
-            let _mg = unsafe { McxtGuard::switch_to(gcx) };
+            let _mg = unsafe { McxtRestoreGuard::switch_to(gcx) };
             let mut mop = CScanOp {
                 cx: gcx,
                 ..Default::default()

@@ -1,15 +1,13 @@
 //! Live C-ABI cutover replacing `src/col/f2/build/p1_summary.c`.
 
 mod observe;
-pub(crate) use self::observe::{rd_bytes, rd_u32, rd_u64};
 pub(crate) use self::observe::{
-    sift_p1_summary_free, sift_r3_p1_summary_begin, sift_r3_p1_summary_observe_rowbuf,
-    sift_r3_p1_summary_serialize,
+    rd_bytes, rd_u32, rd_u64, sift_p1_summary_free, sift_r3_p1_summary_begin,
+    sift_r3_p1_summary_observe_rowbuf, sift_r3_p1_summary_serialize,
 };
 
 use core::ffi::{c_char, c_void};
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_l0::p1_observe::{
@@ -19,24 +17,24 @@ use sift_f2_l0::p1_observe::{
 use sift_host::SiftError;
 
 use crate::c_host::{sift_host_hash_bytes, sift_host_realloc};
-use crate::f2d_storage_ffi::granule_abi::CStringInfoData;
-use crate::r3_f2_gp_ffi::granule_abi::{
+use crate::f2::storage::abi::granule::CStringInfoData;
+use crate::f2::storage::abi::granule_gp::{
     SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR, SIFT_CHINT_AUTO, sift_r3_mcxt_current,
     sift_r3_mcxt_switch,
 };
-use crate::r3_f2_gp_ffi::granule_enc_ffi::{sb_append, sb_append_raw, sb_init};
-use crate::r3_f2_gp_ffi::p1_codecs_ffi::{
+use crate::f2::storage::codec::p1::{
     CF2Rel, CP1ColSummary, CP1WorkerSummary, P1_DICT_ENTRY_MAX, P1_SUM_MAGIC, SIFT_P1_F8_SAMPLES,
     SIFT_P1_GLOBAL_BYTES_CAP, SIFT_P1_GLOBAL_DICT_CAP, SIFT_P1_INT_CARD_CAP,
     SIFT_P1_PREAGG_SAMPLES, SIFT_P1_STR_SAMPLE_BYTES, SIFT_P1_STR_SAMPLES, fmix64, rowbuf_values,
     sift_r3_p1_ctx_mem_allocated, sift_r3_p1_mem_release_os,
 };
-use crate::r3_f2_gp_ffi::rowbuf_ffi::{
+use crate::f2::storage::common::{
+    err_from_buf, invalid_err, raw_slice, raw_slice_mut, scope_alloc, scope_free, status_from_eb,
+};
+use crate::f2::storage::granule::enc::{sb_append, sb_append_raw, sb_init};
+use crate::f2::storage::l0::rowbuf::{
     CRowBuf, FROZEN_TRANSACTION_ID, SIFT_CHINT_ASTEXT, sift_r3_rb_ctx_delete,
     sift_r3_rowbuf_copy_row, sift_r3_rowbuf_new_named, sift_rowbuf_free,
-};
-use crate::r3_f2_gp_ffi::{
-    err_from_buf, invalid_err, raw_slice, raw_slice_mut, scope_alloc, scope_free, status_from_eb,
 };
 
 pub(crate) fn p1_hll_estimate_impl(hll: *const u64) -> u64 {

@@ -4,7 +4,6 @@ use super::*;
 
 /// # Safety
 /// `mem` is null or valid `SiftMemTracker`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_compact_output_row_cap(mem: *const c_void) -> c_int {
     // SAFETY: computes bounded output row cap.
     unsafe { sift_f2d_compact_output_row_cap(mem) }
@@ -14,7 +13,6 @@ pub unsafe extern "C" fn sift_compact_output_row_cap(mem: *const c_void) -> c_in
 /// Called via `SIFT_RS_CALL` trampoline for `sift_compact_open_input`.
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_compact_open_input`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_compact_open_input(
     p_0: *mut c_void,
     p_1: *const c_void,
@@ -23,7 +21,7 @@ pub unsafe extern "C" fn sift_compact_open_input(
 ) -> *mut c_void {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call_out(p_0, core::ptr::null_mut(), |out, eb| {
+        crate::f2::storage::common::pg_rs_call_out(p_0, core::ptr::null_mut(), |out, eb| {
             sift_rs_compact_open_input(p_0, p_1, p_2, p_3, out, eb)
         })
     }
@@ -53,7 +51,6 @@ pub unsafe extern "C" fn sift_rs_compact_open_input(
 /// Called via `SIFT_RS_CALL` trampoline for `sift_compact_adopt_part_dicts`.
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_compact_adopt_part_dicts`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_compact_adopt_part_dicts(
     p_0: *mut c_void,
     p_1: *const c_void,
@@ -63,7 +60,7 @@ pub unsafe extern "C" fn sift_compact_adopt_part_dicts(
 ) -> *const c_void {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call_out(p_0, core::ptr::null(), |out, eb| {
+        crate::f2::storage::common::pg_rs_call_out(p_0, core::ptr::null(), |out, eb| {
             sift_rs_compact_adopt_part_dicts(p_0, p_1, p_2, p_3, p_4, out, eb)
         })
     }
@@ -90,7 +87,6 @@ pub unsafe extern "C" fn sift_rs_compact_adopt_part_dicts(
 /// Called via `SIFT_RS_CALL` trampoline for `sift_compact_release_part`.
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_compact_release_part`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_compact_release_part(
     p_0: *const c_void,
     p_1: *mut *mut CExtent,
@@ -98,7 +94,7 @@ pub unsafe extern "C" fn sift_compact_release_part(
 ) {
     // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
     unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call(core::ptr::null_mut(), |eb| {
+        crate::f2::storage::common::pg_rs_call(core::ptr::null_mut(), |eb| {
             sift_rs_compact_release_part(p_0, p_1, p_2, eb)
         })
     };
@@ -120,7 +116,6 @@ pub unsafe extern "C" fn sift_rs_compact_release_part(
 
 /// # Safety
 /// `parts` holds `nparts` 312-byte `SiftPartDesc`s; `gens` holds `ngens` u64s.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_compact_preagg_slack(
     parts: *const u8,
     nparts: c_int,
@@ -157,11 +152,12 @@ pub unsafe extern "C" fn sift_compact_preagg_slack(
 /// Called via `SIFT_RS_CALL` trampoline for `sift_compact_release_outputs_dv`.
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_compact_release_outputs_dv`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_compact_release_outputs_dv(p_0: *mut c_void, p_1: *const c_void) {
     // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
     unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call(p_0, |eb| sift_rs_compact_release_outputs_dv(p_0, p_1, eb))
+        crate::f2::storage::common::pg_rs_call(p_0, |eb| {
+            sift_rs_compact_release_outputs_dv(p_0, p_1, eb)
+        })
     };
 }
 
@@ -178,7 +174,6 @@ pub unsafe extern "C" fn sift_rs_compact_release_outputs_dv(
 /// Called via `SIFT_RS_CALL` trampoline for `sift_compact_release_outputs`.
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_compact_release_outputs`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_compact_release_outputs(
     p_0: *mut c_void,
     p_1: u64,
@@ -187,7 +182,7 @@ pub unsafe extern "C" fn sift_compact_release_outputs(
 ) {
     // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
     unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call(p_0, |eb| {
+        crate::f2::storage::common::pg_rs_call(p_0, |eb| {
             sift_rs_compact_release_outputs(p_0, p_1, p_2, p_3, eb)
         })
     };
@@ -210,7 +205,6 @@ pub unsafe extern "C" fn sift_rs_compact_release_outputs(
 
 /// # Safety
 /// `rel` and `out` are valid (or `out` is null / `nout <= 0`).
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_compact_release_outputs_quiet(
     rel: *mut c_void,
     part_id: u64,
@@ -227,7 +221,6 @@ pub unsafe extern "C" fn sift_compact_release_outputs_quiet(
 /// # Safety
 /// Direct C-ABI entrypoint for `sift_compact_join_outputs`.
 #[allow(clippy::too_many_arguments)]
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_compact_join_outputs(
     rel: *mut c_void,
     part_id: u64,
@@ -241,7 +234,7 @@ pub unsafe extern "C" fn sift_compact_join_outputs(
     res: *mut u8,
 ) {
     unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call(rel, |eb| {
+        crate::f2::storage::common::pg_rs_call(rel, |eb| {
             sift_rs_compact_join_outputs(
                 rel,
                 part_id,
@@ -295,7 +288,6 @@ pub unsafe extern "C" fn sift_rs_compact_join_outputs(
 
 /// # Safety
 /// `out`, `nout`, and `es` are valid pointers.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_compact_drop_dead_outputs(
     out: *mut u8,
     nout: *mut c_int,
@@ -373,7 +365,6 @@ unsafe fn can_join_entries(a: *const u8, b: *const u8) -> bool {
 
 /// # Safety
 /// `mr` points to a valid `SiftManifestRead`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_compact_neighbours_due(mr: *const c_void) -> bool {
     // SAFETY: `mr` points to a valid `SiftManifestRead`.
     let mrr = unsafe { &*mr.cast::<CSiftManifestRead>() };
@@ -396,11 +387,10 @@ pub unsafe extern "C" fn sift_compact_neighbours_due(mr: *const c_void) -> bool 
 /// Called via `SIFT_RS_CALL` trampoline for `sift_compact_merge_due`.
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_compact_merge_due`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_compact_merge_due(p_0: *mut c_void, p_1: *const u8) -> bool {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call_out(p_0, false, |out, eb| {
+        crate::f2::storage::common::pg_rs_call_out(p_0, false, |out, eb| {
             sift_rs_compact_merge_due(p_0, p_1, out, eb)
         })
     }
@@ -469,11 +459,10 @@ pub unsafe extern "C" fn sift_rs_compact_merge_due(
 /// Called via `SIFT_RS_CALL` trampoline for `sift_compact_merge_neighbours`.
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_compact_merge_neighbours`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_compact_merge_neighbours(p_0: *mut c_void) -> c_int {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call_out(p_0, 0, |out, eb| {
+        crate::f2::storage::common::pg_rs_call_out(p_0, 0, |out, eb| {
             sift_rs_compact_merge_neighbours(p_0, out, eb)
         })
     }
@@ -496,7 +485,6 @@ pub unsafe extern "C" fn sift_rs_compact_merge_neighbours(
 
 /// # Safety
 /// `a` and `b` point to `SiftPartDesc` (`flags` @10, `key_lo` @80, `key_hi` @120).
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_compact_part_follows(a: *const u8, b: *const u8) -> bool {
     // SAFETY: `a` and `b` point to valid `SiftPartDesc` values.
     let (ar, br) = unsafe { (&*a.cast::<CSiftPartDesc>(), &*b.cast::<CSiftPartDesc>()) };
@@ -510,7 +498,6 @@ pub unsafe extern "C" fn sift_compact_part_follows(a: *const u8, b: *const u8) -
 /// Called via `SIFT_RS_CALL` trampoline for `sift_compact_parts_joinable`.
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_compact_parts_joinable`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_compact_parts_joinable(
     p_0: *mut c_void,
     p_1: *const *mut c_void,
@@ -520,7 +507,7 @@ pub unsafe extern "C" fn sift_compact_parts_joinable(
 ) -> bool {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call_out(p_0, false, |out, eb| {
+        crate::f2::storage::common::pg_rs_call_out(p_0, false, |out, eb| {
             sift_rs_compact_parts_joinable(p_0, p_1, p_2, p_3, p_4, false, out, eb)
         })
     }
@@ -588,7 +575,6 @@ pub(crate) unsafe fn sift_rs_compact_parts_joinable(
 /// # Safety
 /// Direct C-ABI entrypoint for `sift_compact_join_parts_at_level`.
 #[allow(clippy::too_many_arguments)]
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_compact_join_parts_at_level(
     rel: *mut c_void,
     part_id: u64,
@@ -605,7 +591,7 @@ pub unsafe extern "C" fn sift_compact_join_parts_at_level(
     out: *mut u8,
 ) -> bool {
     unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call_out(rel, false, |j, eb| {
+        crate::f2::storage::common::pg_rs_call_out(rel, false, |j, eb| {
             sift_rs_compact_join_parts(
                 rel,
                 part_id,
@@ -617,49 +603,6 @@ pub unsafe extern "C" fn sift_compact_join_parts_at_level(
                 horizon,
                 keep_level,
                 false,
-                rel_ext,
-                nrel,
-                res,
-                out,
-                j,
-                eb,
-            )
-        })
-    }
-}
-
-/// # Safety
-/// Direct C-ABI entrypoint for `sift_compact_join_parts`.
-#[allow(clippy::too_many_arguments)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_compact_join_parts(
-    rel: *mut c_void,
-    part_id: u64,
-    at: *const *const c_void,
-    n: c_int,
-    spec: *const c_void,
-    cut: *const c_void,
-    bounds_hold: bool,
-    horizon: u64,
-    rel_ext: *mut *mut CExtent,
-    nrel: *mut c_int,
-    res: *mut u8,
-    out: *mut u8,
-) -> bool {
-    let am = n > 0 && unsafe { ((*(*at).cast::<CSiftPartDesc>()).flags & (1u16 << 9)) != 0 };
-    unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call_out(rel, false, |j, eb| {
-            sift_rs_compact_join_parts(
-                rel,
-                part_id,
-                at,
-                n,
-                spec,
-                cut,
-                bounds_hold,
-                horizon,
-                false,
-                am,
                 rel_ext,
                 nrel,
                 res,

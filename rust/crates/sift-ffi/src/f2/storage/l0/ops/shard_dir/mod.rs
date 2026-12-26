@@ -19,21 +19,21 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::c_host::sift_host_check_interrupts;
-use crate::r3_f2_gp_ffi::f2_part_ffi::format_abi::{sift_r3_pf_page_data, sift_r3_pf_page_seal};
-use crate::r3_f2_gp_ffi::l0_ffi::href::{
+use crate::f2::storage::common::{corrupt_err, err_from_buf};
+use crate::f2::storage::l0::ops::href::{
     SIFT_L0_HEAPREF_HARD_PAGES, SIFT_L0_REC_PAGES, SIFT_L0_SLAB_NOCRC_OPEN, sift_l0_href_format,
     sift_l0_href_seal, sift_r3_l0h_io_alloc_try, sift_r3_l0h_io_rdlock_try,
     sift_r3_l0h_io_rdunlock, sift_r3_l0h_io_rec_begin_try, sift_r3_l0h_io_rec_done_try,
     sift_r3_l0h_io_rec_page_try,
 };
-use crate::r3_f2_gp_ffi::l0_ffi::{
+use crate::f2::storage::l0::ops::{
     CL0Totals, INVALID_BLOCK_NUMBER, SIFT_L0_COMPACT_HDR, SIFT_L0_DIR_HEAPREF, SIFT_L0_FLUSH_NONE,
     SIFT_L0_SHARD_ABS_MAX, SIFT_L0_SLAB_HEAPREF, SIFT_L0_SLAB_MAGIC, SIFT_L0_SLAB_REV,
     SIFT_L0_SLAB_SEALED, SIFT_L0_SLAB_SHARD_DIR, SIFT_PT_L0_SLAB, SIFT_PT_PEND_DEL,
     SIZEOF_L0_SLAB_HDR,
 };
-use crate::r3_f2_gp_ffi::uniq_ffi::{CL0HeapRef, CL0ShardDirData, CRelFileLocator};
-use crate::r3_f2_gp_ffi::{corrupt_err, err_from_buf};
+use crate::f2::storage::l0::uniq::{CL0HeapRef, CL0ShardDirData, CRelFileLocator};
+use crate::f2::storage::part::base::format_abi::{sift_r3_pf_page_data, sift_r3_pf_page_seal};
 
 const SIFT_L0_SHARD_DIR_MAGIC: u32 = 0x4C30_5344;
 use crate::f2::storage::abi::consts::SIFT_L0_DIR_PD_PAGES;
@@ -41,7 +41,8 @@ const SIFT_L0_HOT_SLOTS: usize = 2048;
 const SIFT_L0_HOT_PROBES: usize = 32;
 const SIFT_L0_PAGE_DATA_OFFSET: usize = 24;
 use crate::f2::storage::abi::consts::SIFT_L0_BATCH_ROW_COMPACT;
-const SIFT_PEND_DEL_CAP: u16 = 507;
+
+use crate::f2::consts::SIFT_PEND_DEL_CAP;
 use crate::f2::storage::abi::consts::SIFT_PEND_DEL_SEALED;
 const CHAIN_PAGES_MAX: u32 = u16::MAX as u32 + 1;
 
@@ -140,7 +141,7 @@ pub(crate) unsafe fn sift_r3_l0s_gc_lock_shards(
 ) -> u32 {
     // SAFETY: forwards directly to Rust `sift_l0_gc_lock_shards`.
     unsafe {
-        crate::f2d_storage_ffi::l0_gc_retire_ffi::sift_l0_gc_lock_shards(
+        crate::f2::storage::l0::gc_retire::sift_l0_gc_lock_shards(
             gc,
             loc.cast(),
             part_id,
@@ -152,21 +153,17 @@ pub(crate) unsafe fn sift_r3_l0s_gc_lock_shards(
 #[inline]
 pub(crate) unsafe fn sift_r3_l0s_gc_unlock_shards(gc: *mut c_void, held: *const u32, nheld: u32) {
     // SAFETY: forwards directly to Rust `sift_l0_gc_unlock_shards`.
-    unsafe { crate::f2d_storage_ffi::l0_gc_retire_ffi::sift_l0_gc_unlock_shards(gc, held, nheld) }
+    unsafe { crate::f2::storage::l0::gc_retire::sift_l0_gc_unlock_shards(gc, held, nheld) }
 }
 
 #[inline]
 pub unsafe fn sift_r3_l0s_shm_lock_init(lock: *mut c_void, tranche: c_int) {
-    unsafe { crate::r3_f2_gp_ffi::uniq_ffi::sift_r3_uniq_lwlock_init(lock, tranche) };
+    unsafe { crate::f2::storage::l0::uniq::sift_r3_uniq_lwlock_init(lock, tranche) };
 }
-#[inline]
-pub unsafe fn sift_r3_l0s_shm_lock(lock: *mut c_void) {
-    unsafe { crate::r3_f2_gp_ffi::uniq_ffi::sift_r3_uniq_lwlock_acq(lock, true) };
-}
-#[inline]
-pub unsafe fn sift_r3_l0s_shm_unlock(lock: *mut c_void) {
-    unsafe { crate::r3_f2_gp_ffi::uniq_ffi::sift_r3_uniq_lwlock_rel(lock) };
-}
+pub use crate::f2::storage::build::core::build::{
+    sift_r3_bld_lwlock_acquire as sift_r3_l0s_shm_lock,
+    sift_r3_bld_lwlock_release as sift_r3_l0s_shm_unlock,
+};
 
 #[inline]
 pub unsafe fn sift_l0_dir_totals(
@@ -178,7 +175,7 @@ pub unsafe fn sift_l0_dir_totals(
     let mut out = CL0Totals::default();
     let mut eb = SiftErrBuf::zeroed();
     let _ = unsafe {
-        crate::f2d_storage_ffi::l0_gc_retire_ffi::sift_rs_l0_dir_totals(
+        crate::f2::storage::l0::gc_retire::sift_rs_l0_dir_totals(
             io.cast(),
             anchor,
             (&dir as *const CL0ShardDirData).cast(),
@@ -199,7 +196,7 @@ pub unsafe fn sift_r3_l0s_dir_totals_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        crate::f2d_storage_ffi::l0_gc_retire_ffi::sift_rs_l0_dir_totals(
+        crate::f2::storage::l0::gc_retire::sift_rs_l0_dir_totals(
             io.cast(),
             anchor,
             (&dir as *const CL0ShardDirData).cast(),
@@ -210,7 +207,7 @@ pub unsafe fn sift_r3_l0s_dir_totals_try(
     }
 }
 
-pub use crate::r3_f2_gp_ffi::l0_ffi::pg_l0::{
+pub use crate::f2::storage::l0::ops::pg_l0::{
     sift_r3_l0s_call_anchor_try, sift_r3_l0s_visit_after_try, sift_r3_l0s_visit_batch_try,
     sift_r3_l0s_visit_dels_try, sift_r3_l0s_visit_page_try, sift_r3_l0s_visit_refs_try,
     sift_r3_l0s_visit_slab_try, sift_r3_l0s_visit_stop_try,
@@ -402,7 +399,7 @@ fn dir_read_impl(io: *const CL0PageIO, blk: u32) -> Result<CL0ShardDirData, Sift
     };
     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
     unsafe { sift_r3_l0h_io_rdunlock(io, blk) };
-    if (d.nshards as u32) > SIFT_L0_SHARD_ABS_MAX {
+    if (d.nshards as u32) > SIFT_L0_SHARD_ABS_MAX as u32 {
         return Err(corrupt_err(format!(
             "sift: the L0 directory at block {blk} names {} shards, past the {SIFT_L0_SHARD_ABS_MAX} a directory holds",
             d.nshards
@@ -520,7 +517,7 @@ fn scan_batches(pg: *const c_char, v: &CL0ScanVisitor) -> Result<bool, SiftError
     let mut off = first;
     let mut eb = SiftErrBuf::zeroed();
     while off < lower {
-        if lower - off < SIFT_L0_COMPACT_HDR as usize {
+        if lower - off < SIFT_L0_COMPACT_HDR {
             return Err(corrupt_err("sift: truncated L0 batch header"));
         }
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
@@ -530,7 +527,7 @@ fn scan_batches(pg: *const c_char, v: &CL0ScanVisitor) -> Result<bool, SiftError
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         let flags = unsafe { *rec.add(2).cast::<u16>() };
         let hdr = if (flags & SIFT_L0_BATCH_ROW_COMPACT) != 0 {
-            SIFT_L0_COMPACT_HDR as usize
+            SIFT_L0_COMPACT_HDR
         } else {
             96
         };
@@ -653,7 +650,7 @@ fn scan_pd_chain(io: *const CL0PageIO, tail: u32, v: &CL0ScanVisitor) -> Result<
             (*pd.add(6).cast::<u16>(), *pd.add(12).cast::<u32>(), pd)
         };
         let (nrecs, prev, pd) = (pd, nrecs, prev);
-        if nrecs > SIFT_PEND_DEL_CAP {
+        if nrecs > SIFT_PEND_DEL_CAP as u16 {
             // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
             unsafe { sift_r3_l0h_io_rdunlock(io, blk) };
             return Err(corrupt_err(

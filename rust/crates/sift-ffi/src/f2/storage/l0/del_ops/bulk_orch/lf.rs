@@ -1,15 +1,13 @@
 use super::api::*;
 use super::*;
-use crate::f2d_storage_ffi::pg_prims::{VacReadGuard, mf_read_parts};
-use crate::r3_f2_gp_ffi::del_ops_ffi::bulk_helpers::{
+use crate::f2::storage::l0::del_ops::bulk_helpers::{
     sift_rs_del_apply_dv_delta, sift_rs_del_lf_raced,
 };
-use crate::r3_f2_gp_ffi::del_ops_ffi::pend::sift_r3_pend_del_tail_suffix;
-use crate::r3_f2_gp_ffi::del_ops_ffi::route_slab::sift_pend_del_wait_reason;
-use crate::r3_f2_gp_ffi::delvec_ffi::{
-    CDvAppend, sift_r3_dv_extents_push, sift_r3_dv_image_header,
-};
-use crate::r3_f2_gp_ffi::rowbuf_ffi::sift_r3_rb_ctx_reset;
+use crate::f2::storage::l0::del_ops::pend::sift_r3_pend_del_tail_suffix;
+use crate::f2::storage::l0::del_ops::route_slab::sift_pend_del_wait_reason;
+use crate::f2::storage::l0::delvec::{CDvAppend, sift_r3_dv_extents_push, sift_r3_dv_image_header};
+use crate::f2::storage::l0::rowbuf::sift_r3_rb_ctx_reset;
+use crate::f2::storage::root::pg_prims::{VacReadGuard, mf_read_parts};
 
 struct LfWork {
     out: CPartDesc,

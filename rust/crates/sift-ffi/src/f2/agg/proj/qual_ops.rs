@@ -1,54 +1,35 @@
-#![allow(unused_imports)]
 //! Rust port of `f2_agg_pg_f2as_qual.c` (`range_qual.c`, `zones_dyn.c`,
 //! `map_preagg_dim_cell.c`, `preagg_source_pred.c`, `preagg_pred_dpred.c`)
 //! backed by `sift_f2as_pg_op` and `sift_f2as_pg_ext_op`.
 
-use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ffi::{c_int, c_void};
 use core::ptr;
 
-use sift_abi::agg::{SVEC_DATUM, SVEC_STRVIEW};
-use sift_abi::calendar::month_first_day;
 use sift_abi::col::{
-    SIFT_COLD_LOSSY, SIFT_COLOP_EQ, SIFT_COLOP_GE, SIFT_COLOP_GT, SIFT_COLOP_IN, SIFT_COLOP_ISNULL,
-    SIFT_COLOP_LE, SIFT_COLOP_LT, SIFT_COLOP_NE, SIFT_COLOP_NOTIN, SIFT_COLOP_NOTNULL,
-    SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLS_STR,
+    SIFT_COLD_LOSSY, SIFT_COLOP_GE, SIFT_COLOP_GT, SIFT_COLOP_IN, SIFT_COLOP_LE, SIFT_COLOP_LT,
+    SIFT_COLS_INT,
 };
-use sift_abi::pg::{BOOLOID, FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID, TEXTOID};
-use sift_abi::pg::{DATEOID, JSONBOID, TIMESTAMPOID, TIMESTAMPTZOID, VARCHAROID};
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::pg::DATEOID;
+use sift_abi::{SiftErrBuf, SiftStatus};
 
-use crate::agg_core::exec::CSiftGranuleDict;
-use crate::f2::agg::compat::f2_source::agg_qual_dim::{
-    sift_r3_rs_dyn_int_range, sift_r3_rs_range_bound_limits,
+use crate::f2::agg::leaf::pg_bridge_a::{sift_r3_pg_list_len, sift_r3_pg_list_nth};
+use crate::f2::agg::leaf::pg_req::{
+    SiftF2AsPgReq, f2_ext_err, f2_op_strat, f2_palloc_in, f2_rel_close, ptr_off_mut, rd_off, wr_off,
 };
-use crate::f2::agg::compat::f2_source::pg_bridge_a::{
-    sift_f2as_pg_mcxt_delete, sift_r3_pg_bms_add, sift_r3_pg_list_len, sift_r3_pg_list_nth,
-};
-use crate::f2::agg::compat::f2_source::pg_req::{
-    SiftF2AsPgReq, f2_attr_info, f2_cat_name, f2_cur_mcxt, f2_ext_err, f2_ext1, f2_mcxt_create,
-    f2_mcxt_switch, f2_op_err, f2_op_strat, f2_op1, f2_palloc_in, f2_pstrdup, f2_rel_close,
-    f2_rel_fields, f2_rel_open, f2_slot_op, f2_type_oid, ptr_off_mut, rd_off, wr_off,
-};
-use crate::f2::agg::compat::f2_source::two_core::abi_ops::cell_day;
-use crate::f2d_storage_ffi::abi::{CColDef, CColPred, CColValue};
-use crate::f2d_storage_ffi::abi_structs::CSiftColSchema;
-use crate::f2e_f2agg_ffi::preagg_dist::bind::sift_agg_preagg_cell_month;
-use crate::f2e_f2agg_ffi::preagg_elem_month::CSiftPreaggCubeDesc;
-use crate::f2e_f2agg_ffi::preagg_scope::CSiftPreaggGroupHdr;
-use crate::r3_f2_pc_ffi::pg_rs_call;
+use crate::f2::agg::source::qual_dim::sift_r3_rs_range_bound_limits;
+use crate::f2::storage::abi::base::CColDef;
+use crate::f2::storage::abi::structs::CSiftColSchema;
+use crate::f2::storage::common::pg_rs_call;
 
-use crate::agg_core::consts::{F_JSONB_TYPEOF, SIFT_AGG_BQ_RELID};
-pub use crate::f2::agg::compat::f2_source::map_dpred::*;
-pub use crate::f2::agg::compat::f2_source::zones_dyn::*;
-use crate::f2_source::common::{pfree, sift_f2_agg_strip_relabel_node};
-use crate::f2_source::common::{sift_agg_json_text_unambiguous, sift_agg_pgexpr_exec};
-use crate::f2_source::consts::{
+use crate::agg_core::consts::SIFT_AGG_BQ_RELID;
+use crate::f2::agg::common::pfree;
+use crate::f2::agg::consts::{
     DATERANGEOID, F_LOWER_ANYRANGE, F_RANGE_CONTAINED_BY, F_RANGE_CONTAINS, F_RANGE_CONTAINS_ELEM,
-    F_RANGE_OVERLAPS, F_UPPER_ANYRANGE, RELKIND_INDEX, RELKIND_RELATION, SIFT_AGG_JMEMBER_VATT,
-    SIFT_AGG_MAX_KEYS, SIFT_AGG_MAX_SETS, SIFT_COLW_R_CONTAINED, SIFT_COLW_R_CONTAINS,
-    SIFT_COLW_R_ELEM, SIFT_COLW_R_OVERLAPS, SIFT_DYNP_I64_EQ, SIFT_DYNP_I64_RANGE,
-    SIFT_DYNP_STR_EQ, SIFT_PDIM_DATE_DAY, TEXT_EQ_OP, TSRANGEOID, TSTZRANGEOID,
+    F_RANGE_OVERLAPS, F_UPPER_ANYRANGE, SIFT_AGG_MAX_SETS, SIFT_COLW_R_CONTAINED,
+    SIFT_COLW_R_CONTAINS, SIFT_COLW_R_ELEM, SIFT_COLW_R_OVERLAPS, TSRANGEOID, TSTZRANGEOID,
 };
+pub use crate::f2::agg::map::dpred::*;
+pub use crate::f2::agg::scan::zones_dyn::*;
 /* ---- 1. agg/range_qual.c ---- */
 
 #[inline]
@@ -192,7 +173,7 @@ pub unsafe fn sift_r3_pg_agg_range_test(
             }
             let values = unsafe { f2_palloc_in(ptr::null_mut(), 96, true, err) }.cast::<u8>();
             let p = unsafe { f2_palloc_in(ptr::null_mut(), 64, true, err) }.cast::<u8>();
-            if crate::f2::agg::compat::f2_source::err_failed(err) {
+            if crate::f2::agg::common::err_failed(err) {
                 return false;
             }
             let lane = i32::from(unsafe { (*d).id }) + if upper { 2 } else { 1 };
@@ -264,7 +245,7 @@ pub unsafe fn sift_r3_pg_agg_range_test(
         let nargs = unsafe { sift_r3_pg_list_len(args) };
         let kids =
             unsafe { f2_palloc_in(ptr::null_mut(), nargs.max(1) as usize * 104, false, err) };
-        if crate::f2::agg::compat::f2_source::err_failed(err) {
+        if crate::f2::agg::common::err_failed(err) {
             return false;
         }
         let mut n = 0;
@@ -281,7 +262,7 @@ pub unsafe fn sift_r3_pg_agg_range_test(
                 )
             } {
                 n += 1;
-            } else if any || crate::f2::agg::compat::f2_source::err_failed(err) {
+            } else if any || crate::f2::agg::common::err_failed(err) {
                 return false;
             }
         }
@@ -338,16 +319,15 @@ pub unsafe extern "C" fn sift_f2_agg_range_prune(indexoid: u32, quals: *const c_
     let mut share = 1.0f64;
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
-            let Some((rel, r_rel)) =
-                crate::f2::agg::compat::f2_source::pg_req::f2_open_and_op3(indexoid, 4, eb)
+            let Some((rel, r_rel)) = crate::f2::agg::leaf::pg_req::f2_open_and_op3(indexoid, 4, eb)
             else {
-                return crate::f2::agg::compat::f2_source::err_status(eb);
+                return crate::f2::agg::common::err_status(eb);
             };
             let schema: *const CSiftColSchema = rd_off(r_rel, 8);
             let first: *const c_int = rd_off(r_rel, 704);
             let in_buf = f2_palloc_in(ptr::null_mut(), 10_632, true, eb);
-            if crate::f2::agg::compat::f2_source::err_failed(eb) {
-                return crate::f2::agg::compat::f2_source::err_status(eb);
+            if crate::f2::agg::common::err_failed(eb) {
+                return crate::f2::agg::common::err_status(eb);
             }
             let mut ir = SiftF2AsPgReq::sub(3).p(0, in_buf).p(1, rel);
             let _ = f2_ext_err(8, &mut ir, eb);
@@ -364,13 +344,13 @@ pub unsafe extern "C" fn sift_f2_agg_range_prune(indexoid: u32, quals: *const c_
                     schema.cast(),
                     first,
                     q,
-                    tests.as_mut_ptr().add(n as usize * 104).cast(),
+                    tests.as_mut_ptr().add(n * 104).cast(),
                     eb,
                 ) {
                     n += 1;
                 }
             }
-            if n > 0 && !crate::f2::agg::compat::f2_source::err_failed(eb) {
+            if n > 0 && !crate::f2::agg::common::err_failed(eb) {
                 let mut cv = SiftF2AsPgReq::sub(2).u(0, indexoid).b(0, false);
                 if f2_ext_err(8, &mut cv, eb) == SiftStatus::Ok && !cv.p[0].is_null() {
                     let ns: u32 = rd_off(cv.p[0], 36);
@@ -382,7 +362,7 @@ pub unsafe extern "C" fn sift_f2_agg_range_prune(indexoid: u32, quals: *const c_
                                 && f2as_sample_admits(
                                     cv.p[0],
                                     schema,
-                                    tests.as_ptr().add(k as usize * 104).cast(),
+                                    tests.as_ptr().add(k * 104).cast(),
                                     g,
                                     eb,
                                 )
@@ -426,7 +406,7 @@ pub unsafe fn sift_r3_pg_agg_time_bound_zones(
     let mut safe_lo = 0i64;
     let mut safe_hi = 0i64;
     for i in 0..nq {
-        if unsafe { *n_io } >= SIFT_AGG_MAX_SETS {
+        if unsafe { *n_io } >= SIFT_AGG_MAX_SETS as i32 {
             break;
         }
         let mut tb = [0u8; 56];
@@ -513,7 +493,7 @@ pub unsafe fn sift_r3_pg_agg_time_bound_zones(
         let tb_has_hi: bool = unsafe { rd_off(tb_p, 10) };
         if tb_empty {
             let p = unsafe { f2_palloc_in(ptr::null_mut(), 32, true, err) };
-            if crate::f2::agg::compat::f2_source::err_failed(err) {
+            if crate::f2::agg::common::err_failed(err) {
                 return;
             }
             unsafe {
@@ -525,7 +505,7 @@ pub unsafe fn sift_r3_pg_agg_time_bound_zones(
         } else if tb_has_lo || tb_has_hi {
             let preds = unsafe { f2_palloc_in(ptr::null_mut(), 64, true, err) }.cast::<u8>();
             let vals = unsafe { f2_palloc_in(ptr::null_mut(), 96, true, err) }.cast::<u8>();
-            if crate::f2::agg::compat::f2_source::err_failed(err) {
+            if crate::f2::agg::common::err_failed(err) {
                 return;
             }
             let mut np = 0usize;

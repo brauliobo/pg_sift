@@ -3,13 +3,10 @@ use core::ptr;
 
 use sift_vec::{VEC_LEN, VEC_WORDS};
 
-use crate::agg_exec_f2_ffi::{SVEC_DICT32, SVEC_I64, SVEC_STRVIEW, SVEC_UUID};
-use crate::f2e_f2agg_ffi::agg_totals::CAggAcc;
-use crate::f2e_f2agg_ffi::preagg_elem_month::{
-    CSiftF2GranOffer, CSiftPreaggCubeDesc, SIFT_PDIM_DICT32,
-};
-use crate::f2e_f2agg_ffi::preagg_filter::sift_agg_preagg_fcols_gather_star;
-use crate::flip5_agg_exec::CSiftGranuleDict;
+use crate::agg_core::exec::{CSiftGranuleDict, SVEC_DICT32, SVEC_I64, SVEC_STRVIEW, SVEC_UUID};
+use crate::f2::agg::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc, SIFT_PDIM_DICT32};
+use crate::f2::agg::preagg::filter::sift_agg_preagg_fcols_gather_star;
+use crate::f2::agg::source::totals::CAggAcc;
 
 use super::acc::{
     DistSetVec, cell_acc, cells_flush, dist_flush, dist_put_val, kb_put, kb_reset, merge_dist,
@@ -67,7 +64,9 @@ unsafe fn kb_gather_star(
         let mut slot: c_int = 0;
         // SAFETY: extracts star key dim/slot.
         unsafe {
-            crate::f2e_f2agg_ffi::cells_star_key_info(ctx.pa, i as c_int, &mut dim, &mut slot)
+            crate::f2::agg::abi_readers::cells_star_key_info(
+                ctx.pa, i as c_int, &mut dim, &mut slot,
+            )
         };
         let src_ptr = if let Some(rm) = row_map {
             for r in 0..nu {
@@ -81,7 +80,7 @@ unsafe fn kb_gather_star(
         unsafe {
             ptr::write_bytes((*ctx.v.kb_valid.add(i)).as_mut_ptr(), 0, VEC_WORDS);
             let is_str = *ctx.v.key_type.add(i) == SVEC_STRVIEW;
-            crate::f2e_f2agg_ffi::star_gather_col(
+            crate::f2::agg::abi_readers::star_gather_col(
                 ctx.dims[dim as usize],
                 slot,
                 is_str,
@@ -154,7 +153,7 @@ unsafe fn merge_dist_star(
     let mut row_map = [0u16; VEC_LEN];
     // SAFETY: initializes `dvec` and resets `kb`.
     unsafe {
-        *ctx.v.dvec = crate::f2e_f2agg_ffi::make_sift_vec(
+        *ctx.v.dvec = crate::f2::agg::common::make_sift_vec(
             ctx.v.ddata,
             ptr::null_mut(),
             0,
@@ -367,7 +366,7 @@ unsafe fn fold_star_stage(
     for r in 0..nu {
         active[r >> 6] |= 1u64 << (r & 63);
     }
-    let mut kvecs = [crate::f2e_f2agg_ffi::make_sift_vec(
+    let mut kvecs = [crate::f2::agg::common::make_sift_vec(
         ptr::null_mut(),
         ptr::null_mut(),
         0,
@@ -429,7 +428,7 @@ unsafe fn fold_star_stage(
                     ptr::null(),
                 )
             };
-            kvecs[k] = crate::f2e_f2agg_ffi::make_sift_vec(
+            kvecs[k] = crate::f2::agg::common::make_sift_vec(
                 data_ptr,
                 if any_null {
                     st.kvalid[k].as_mut_ptr()

@@ -1,8 +1,8 @@
 //! Direct C-ABI entrypoints replacing `src/col/f2/view.c`.
 
-use crate::f2d_storage_ffi::granule_core_ffi::sift_exc_reader_close;
-use crate::flip7_core_root::col_types::sift_col_numeric_exception;
-use crate::r3_f2_gp_ffi::granule_vec_ffi::layout::sift_vec_cursor_close;
+use crate::f2::storage::granule::core::sift_exc_reader_close;
+use crate::f2::storage::granule::vec::layout::sift_vec_cursor_close;
+use crate::sys::root::col::types::sift_col_numeric_exception;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::{MaybeUninit, size_of};
 use core::ptr;
@@ -14,18 +14,17 @@ use sift_abi::col::{
 };
 use sift_abi::format::SIFT_GRANULE_ROWS;
 
-use crate::f2d_storage_ffi::abi_structs::CSiftRowBuf;
-use crate::f2d_storage_ffi::granule_abi::{
+use crate::f2::storage::abi::granule::{
     CChunkRef, CExcReader, CGranuleDict, CGranuleView, SIFT_CHUNK_ALL_VALID, SIFT_CHUNK_HAS_KINDS,
     SIFT_CHUNK_HAS_OVERFLOW, SIFT_COL_PAD,
 };
-use crate::f2e_f2agg_ffi::pred::CColView;
-use crate::flip3_f2_storage::rel_view_ffi::{
+use crate::f2::storage::abi::granule_gp::{
+    CGranVecCursor, SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR,
+};
+use crate::f2::storage::abi::structs::{CColView, CSiftRowBuf};
+use crate::f2::storage::meta::rel_view::{
     sift_f2rs_collect_exc_rows, sift_f2rs_expand_keyp_mask, sift_f2rs_scatter_bool,
     sift_f2rs_scatter_f64, sift_f2rs_scatter_i64, sift_f2rs_scatter_u32,
-};
-use crate::r3_f2_gp_ffi::granule_abi::{
-    CGranVecCursor, SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR,
 };
 
 use crate::f2::storage::abi::consts::SIFT_VEC_PAD;
@@ -83,7 +82,7 @@ unsafe extern "C" {
 
 #[inline]
 unsafe fn sift_granule_chunk_len(v: *const c_void, c: c_int) -> c_int {
-    unsafe { crate::r3_col_ffi::gran_tramps_b::sift_granule_chunk_len(v, c) }
+    unsafe { crate::col::gran::tramps_b::sift_granule_chunk_len(v, c) }
 }
 
 #[inline]
@@ -94,9 +93,7 @@ unsafe fn sift_granule_exc_payload_in(
     er: *mut CExcReader,
     len_out: *mut u32,
 ) -> *const c_char {
-    unsafe {
-        crate::r3_col_ffi::gran_tramps_b::sift_granule_exc_payload_in(v, c, r, er.cast(), len_out)
-    }
+    unsafe { crate::col::gran::tramps_b::sift_granule_exc_payload_in(v, c, r, er.cast(), len_out) }
 }
 
 #[inline]
@@ -108,14 +105,12 @@ unsafe fn sift_granule_str_codes_cap(
     nl: *mut bool,
     d: *mut CGranuleDict,
 ) -> bool {
-    unsafe {
-        crate::r3_col_ffi::gran_tramps_b::sift_granule_str_codes_cap(v, c, dc, cap, nl, d.cast())
-    }
+    unsafe { crate::col::gran::tramps_b::sift_granule_str_codes_cap(v, c, dc, cap, nl, d.cast()) }
 }
 
 #[inline]
 unsafe fn sift_granule_strs(v: *const c_void, c: c_int, sc: *mut CStrCell) {
-    unsafe { crate::r3_col_ffi::gran_tramps_b::sift_granule_strs(v, c, sc.cast()) };
+    unsafe { crate::col::gran::tramps_b::sift_granule_strs(v, c, sc.cast()) };
 }
 
 #[inline]
@@ -129,7 +124,7 @@ unsafe fn sift_granule_point_str_codes(
     d: *mut CGranuleDict,
 ) -> bool {
     unsafe {
-        crate::r3_col_ffi::gran_tramps_b::sift_granule_point_str_codes(
+        crate::col::gran::tramps_b::sift_granule_point_str_codes(
             v,
             c,
             rows,
@@ -150,7 +145,7 @@ unsafe extern "C" fn sift_granule_point_ints(
     sv: *mut i64,
     sn: *mut bool,
 ) {
-    unsafe { crate::r3_col_ffi::gran_tramps_b::sift_granule_point_ints(v, c, rows, nrows, sv, sn) };
+    unsafe { crate::col::gran::tramps_b::sift_granule_point_ints(v, c, rows, nrows, sv, sn) };
 }
 
 #[inline]
@@ -162,7 +157,7 @@ unsafe extern "C" fn sift_granule_point_f8(
     sv: *mut f64,
     sn: *mut bool,
 ) {
-    unsafe { crate::r3_col_ffi::gran_tramps_b::sift_granule_point_f8(v, c, rows, nrows, sv, sn) };
+    unsafe { crate::col::gran::tramps_b::sift_granule_point_f8(v, c, rows, nrows, sv, sn) };
 }
 
 #[inline]
@@ -173,24 +168,22 @@ unsafe fn sift_granule_point_strs(
     nrows: u16,
     sv: *mut CStrCell,
 ) {
-    unsafe {
-        crate::r3_col_ffi::gran_tramps_b::sift_granule_point_strs(v, c, rows, nrows, sv.cast())
-    };
+    unsafe { crate::col::gran::tramps_b::sift_granule_point_strs(v, c, rows, nrows, sv.cast()) };
 }
 
 #[inline]
 unsafe fn sift_granule_ints(v: *const c_void, c: c_int, iv: *mut i64, nl: *mut bool) {
-    unsafe { crate::r3_col_ffi::gran_tramps_b::sift_granule_ints(v, c, iv, nl) };
+    unsafe { crate::col::gran::tramps_b::sift_granule_ints(v, c, iv, nl) };
 }
 
 #[inline]
 unsafe fn sift_granule_f8(v: *const c_void, c: c_int, fv: *mut f64, nl: *mut bool) {
-    unsafe { crate::r3_col_ffi::gran_tramps_b::sift_granule_f8(v, c, fv, nl) };
+    unsafe { crate::col::gran::tramps_b::sift_granule_f8(v, c, fv, nl) };
 }
 
 #[inline]
 unsafe fn sift_granule_tags(v: *const c_void, c: c_int, tg: *mut u8) -> c_int {
-    unsafe { crate::r3_col_ffi::gran_tramps_b::sift_granule_tags(v, c, tg) }
+    unsafe { crate::col::gran::tramps_b::sift_granule_tags(v, c, tg) }
 }
 
 #[inline]
@@ -203,20 +196,13 @@ unsafe fn sift_cfstr_memo_strs_in(
     sc: *mut CStrCell,
 ) -> bool {
     unsafe {
-        crate::r3_col_ffi::gran_tramps_b::sift_cfstr_memo_strs_in(
-            memo,
-            v,
-            c,
-            rows,
-            nrows,
-            sc.cast(),
-        )
+        crate::col::gran::tramps_b::sift_cfstr_memo_strs_in(memo, v, c, rows, nrows, sc.cast())
     }
 }
 
 #[inline]
 unsafe fn sift_vec_cursor_open_key_present(v: *const c_void, c: c_int, cur: *mut CGranVecCursor) {
-    unsafe { crate::r3_col_ffi::gran_tramps_b::sift_vec_cursor_open_key_present(v, c, cur.cast()) };
+    unsafe { crate::col::gran::tramps_b::sift_vec_cursor_open_key_present(v, c, cur.cast()) };
 }
 
 #[inline]
@@ -226,12 +212,10 @@ unsafe fn sift_vec_cursor_key_present(
     cnt: u16,
     mask: *mut u64,
 ) -> c_int {
-    unsafe {
-        crate::r3_col_ffi::gran_tramps_b::sift_vec_cursor_key_present(cur.cast(), off, cnt, mask)
-    }
+    unsafe { crate::col::gran::tramps_b::sift_vec_cursor_key_present(cur.cast(), off, cnt, mask) }
 }
 
-use crate::core_runtime::arena_ffi::{sift_alloc, sift_alloc0, sift_free};
+use crate::sys::runtime::arena::{sift_alloc, sift_alloc0, sift_free};
 
 #[inline]
 fn cc_cap32(n: c_int) -> usize {
@@ -606,7 +590,6 @@ pub unsafe extern "C" fn sift_f2_decode_view(
 ///
 /// # Safety
 /// All pointers must be valid per C contract.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_decode_elem_view(
     d: *const CSiftColDefView,
     v: *const c_void,

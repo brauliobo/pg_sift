@@ -10,19 +10,19 @@ use core::ptr;
 use sift_abi::SiftErrBuf;
 use sift_f2_manifest::wire::SiftColMetaPageData;
 
-use crate::f2_derived_compact_ffi::compact::SiftDropResult;
-use crate::f2_fsm_manifest_ffi::mf_io::CSiftManifestEdit;
-use crate::f2_storage::col_delta::run_pg_out;
-use crate::f2d_storage_ffi::abi::CExtent;
+use crate::f2::manifest::mf_io::CSiftManifestEdit;
+use crate::f2::storage::abi::base::CExtent;
 #[cfg(feature = "testing")]
-use crate::f2d_storage_ffi::abi_structs::CSiftManifestRead;
-use crate::f2d_storage_ffi::abi_structs::{CSiftF2Store, CSiftPartDesc, CSiftPartitionEntry};
-use crate::f2d_storage_ffi::compact_core_ffi::pg_try::pg_try;
+use crate::f2::storage::abi::structs::CSiftManifestRead;
+use crate::f2::storage::abi::structs::{CSiftF2Store, CSiftPartDesc, CSiftPartitionEntry};
+use crate::f2::storage::col_delta::run_pg_out;
+use crate::f2::storage::compact::core::SiftDropResult;
+use crate::f2::storage::compact::exec_core::pg_try::pg_try;
 #[cfg(feature = "testing")]
-use crate::f2d_storage_ffi::compact_core_ffi::vac_maint_api::{
+use crate::f2::storage::compact::exec_core::vac_maint_api::{
     CSiftMaintClaim, SIFT_MK_COMPACT_L2, SIFT_MK_COMPACT_PART, SIFT_TIER_P2,
 };
-use crate::r3_f2_pc_ffi::tier_policy_ffi::{
+use crate::f2::storage::tier::policy::{
     CSiftTierPolicy, CSiftTtlPolicy, ERRCODE_FEATURE_NOT_SUPPORTED, ERRCODE_INVALID_PARAM,
     ERRCODE_NOT_NULL, ERRCODE_WRONG_OBJECT_TYPE, PG_ERROR, pg_ereport,
 };
@@ -45,24 +45,18 @@ unsafe extern "C" {
 
 }
 
-#[inline]
-unsafe fn sift_f2st_phase_visit(which: c_int) {
-    unsafe { crate::f2::storage::abi::sift_f2st_phase_visit(which) };
-}
+use crate::f2::storage::compact::exec_core::f2cv_vac_op::sift_f2st_phase_visit;
 
-#[inline]
-unsafe fn sift_col_meta_read(rel: *mut c_void) -> SiftColMetaPageData {
-    unsafe { crate::f2::storage::root::rel::meta_ops::sift_col_meta_read(rel) }
-}
+use crate::f2::storage::compact::exec_core::f2cv_vac_op::sift_col_meta_read;
 
 #[inline]
 unsafe fn sift_derived_request_for_base(rel: *mut c_void) {
     unsafe { crate::f2::preagg::pdl_pg::derived_am::sift_derived_request_for_base(rel) };
 }
-use crate::f2d_storage_ffi::compact_core_ffi::f2cv_op::{
+use crate::f2::storage::compact::exec_core::f2cv_op::{
     sift_vac_drop_clock_horizon, sift_vac_rel_close_nolock,
 };
-use crate::r3_f2_pc_ffi::tier_policy_ffi::{CTierPgOp, sift_tier_pg_info, sift_tier_pg_op_try};
+use crate::f2::storage::tier::policy::{CTierPgOp, sift_tier_pg_info, sift_tier_pg_op_try};
 
 pub(crate) unsafe fn sift_f2v_check_interrupts() {
     let mut eb = SiftErrBuf::zeroed();
@@ -89,10 +83,12 @@ pub(crate) unsafe fn sift_f2v_drop_reclaim_granule<T>(
     v: *mut T,
 ) {
     unsafe {
-        let gbr = &*gb.cast::<crate::f2_storage::store::types_scan::CSiftF2GranuleBuf>();
+        let gbr = &*gb.cast::<crate::f2::storage::store::types_scan::CSiftF2GranuleBuf>();
         let nwords = usize::from(gbr.nrows).div_ceil(64).max(1);
-        let cur = crate::f2_storage::col_delta::sift_cd_pg_mcxt_op(0, ptr::null_mut());
-        if let Ok(p) = crate::r3_f2_pc_ffi::pg_alloc_in(cur, nwords * size_of::<u64>(), false) {
+        let cur = crate::f2::storage::col_delta::sift_cd_pg_mcxt_op(0, ptr::null_mut());
+        if let Ok(p) =
+            crate::f2::storage::common::pg_alloc_in(cur, nwords * size_of::<u64>(), false)
+        {
             ptr::write_bytes(p, 0xFF, nwords * size_of::<u64>());
             if let Some(f) = (*(*store).host.cast::<CHostOpsReclaim>()).reclaim_dead_blobs {
                 f(
@@ -114,7 +110,7 @@ pub(crate) unsafe fn sift_f2v_drop_read_anchor(
     out: *mut u8,
 ) {
     unsafe {
-        let a = crate::f2_fsm_manifest_ffi::mf_rt_aux::sift_manifest_read_col_delta(rel, e.cast());
+        let a = crate::f2::manifest::mf_rt_aux::sift_manifest_read_col_delta(rel, e.cast());
         ptr::copy_nonoverlapping((&raw const a).cast::<u8>(), out, size_of_val(&a));
     }
 }
@@ -143,7 +139,7 @@ pub(crate) unsafe fn sift_f2v_drop_commit_manifest(
         ..Default::default()
     };
     unsafe {
-        let _ = crate::f2_fsm_manifest_ffi::mf_rt_write::sift_manifest_commit(rel, &ed);
+        let _ = crate::f2::manifest::mf_rt_write::sift_manifest_commit(rel, &ed);
     }
 }
 
@@ -174,7 +170,7 @@ pub(crate) unsafe fn sift_f2v_read_col_delta_anchor(
     head_out: *mut u32,
 ) {
     unsafe {
-        let a = crate::f2_fsm_manifest_ffi::mf_rt_aux::sift_manifest_read_col_delta(rel, e.cast());
+        let a = crate::f2::manifest::mf_rt_aux::sift_manifest_read_col_delta(rel, e.cast());
         *npages_out = u32::from(a.npages);
         *flags_out = a.flags;
         *head_out = a.delta_head_blkno;
@@ -185,14 +181,14 @@ pub(crate) unsafe fn sift_f2v_has_tier_or_ttl(rel: *mut c_void) -> bool {
     unsafe {
         let mut tier = CSiftTierPolicy::default();
         let mut ttl = CSiftTtlPolicy::default();
-        crate::r3_f2_pc_ffi::tier_policy_ffi::sift_tier_policy_of(rel, &mut tier)
-            || crate::r3_f2_pc_ffi::tier_policy_ffi::sift_ttl_policy_of(rel, &mut ttl)
+        crate::f2::storage::tier::policy::sift_tier_policy_of(rel, &mut tier)
+            || crate::f2::storage::tier::policy::sift_ttl_policy_of(rel, &mut ttl)
     }
 }
 
 #[cfg(feature = "testing")]
 pub(crate) unsafe fn sift_f2v_plan_cache_dir(rel: *mut c_void) -> CSiftManifestRead {
-    unsafe { crate::f2d_storage_ffi::f2_cache_ffi::sift_plan_cache_directory(rel) }
+    unsafe { crate::f2::storage::root::cache::sift_plan_cache_directory(rel) }
 }
 
 /// Rust implementation of `sift.drop_parts_before()` SQL entrypoint.
@@ -215,7 +211,7 @@ pub unsafe extern "C" fn sift_rs_drop_parts_before(
         };
         let st = unsafe { sift_tier_pg_op_try(22, &mut p_op, &mut eb) };
         if st != sift_abi::SiftStatus::Ok {
-            return Err(crate::f2d_storage_ffi::err_from_buf(st, &eb));
+            return Err(crate::f2::storage::common::err_from_buf(st, &eb));
         }
         if cutoff == i64::MIN || cutoff == i64::MAX {
             return pg_ereport(
@@ -235,7 +231,7 @@ pub unsafe extern "C" fn sift_rs_drop_parts_before(
         };
         let st = unsafe { sift_tier_pg_op_try(22, &mut o_op, &mut eb) };
         if st != sift_abi::SiftStatus::Ok {
-            return Err(crate::f2d_storage_ffi::err_from_buf(st, &eb));
+            return Err(crate::f2::storage::common::err_from_buf(st, &eb));
         }
         let rel = o_op.rel;
         let major = o_op.n1;
@@ -282,9 +278,8 @@ pub unsafe extern "C" fn sift_rs_drop_parts_before(
                 Some(&format!("Run sift.upgrade_table(\"{rname}\").")),
             );
         }
-        let in_pub = unsafe {
-            pg_try(move || crate::flip4_table_f2::tbl_wal::sift_tbl_check_publication(rel))?
-        };
+        let in_pub =
+            unsafe { pg_try(move || crate::table::am::wal::sift_tbl_check_publication(rel))? };
         if in_pub {
             return pg_ereport(
                 PG_ERROR,
@@ -297,15 +292,13 @@ pub unsafe extern "C" fn sift_rs_drop_parts_before(
                 ),
             );
         }
-        let store = unsafe { pg_try(move || crate::f2_storage::store::sift_f2_store_open(rel))? };
+        let store = unsafe { pg_try(move || crate::f2::storage::store::sift_f2_store_open(rel))? };
         let mut name_ptr = col;
         if name_ptr.is_null() {
             let mut ttl = CSiftTtlPolicy::default();
             let ttl_p = &raw mut ttl;
             let has_ttl = unsafe {
-                pg_try(move || {
-                    crate::r3_f2_pc_ffi::tier_policy_ffi::sift_ttl_policy_of(rel, ttl_p)
-                })?
+                pg_try(move || crate::f2::storage::tier::policy::sift_ttl_policy_of(rel, ttl_p))?
             };
             if has_ttl {
                 name_ptr = ttl.col;
@@ -341,7 +334,7 @@ pub unsafe extern "C" fn sift_rs_drop_parts_before(
         };
         let st2 = unsafe { sift_tier_pg_op_try(24, &mut col_op, &mut eb) };
         if st2 != sift_abi::SiftStatus::Ok {
-            return Err(crate::f2d_storage_ffi::err_from_buf(st2, &eb));
+            return Err(crate::f2::storage::common::err_from_buf(st2, &eb));
         }
         let attno = col_op.n0 as i16;
         let notnull = col_op.b0;
@@ -350,7 +343,7 @@ pub unsafe extern "C" fn sift_rs_drop_parts_before(
         let mut horizon: u64 = 0;
         let slot = unsafe {
             pg_try(move || {
-                crate::r3_f2_pc_ffi::tier_policy_ffi::sift_tier_time_slot(rel, store, resolved_name)
+                crate::f2::storage::tier::policy::sift_tier_time_slot(rel, store, resolved_name)
             })?
         };
         let cname = if resolved_name.is_null() {
@@ -389,10 +382,10 @@ pub unsafe extern "C" fn sift_rs_drop_parts_before(
             sift_vac_drop_clock_horizon(rel, store, slot, cutoff, &mut clock, &mut horizon, &mut eb)
         };
         if st3 != sift_abi::SiftStatus::Ok {
-            return Err(crate::f2d_storage_ffi::err_from_buf(st3, &eb));
+            return Err(crate::f2::storage::common::err_from_buf(st3, &eb));
         }
         let unit = unsafe { (*store).time_unit[slot as usize] };
-        let cut = crate::f2_derived_compact_ffi::compact::sift_drop_cutoff_units(clock, unit);
+        let cut = crate::f2::storage::compact::core::sift_drop_cutoff_units(clock, unit);
         let r = unsafe {
             pg_try(move || {
                 let res =
@@ -426,14 +419,14 @@ pub unsafe extern "C" fn sift_rs_test_transform_log_stats(
         };
         let mut ndir: i64 = -1;
         if relid != 0 {
-            let mut mop = crate::f2_storage::store::types::CStorePgOp {
+            let mut mop = crate::f2::storage::store::types::CStorePgOp {
                 u0: u64::from(relid),
                 n0: 0,
                 ..Default::default()
             };
-            crate::f2_storage::store::types::store_op_c(0, &mut mop)?;
+            crate::f2::storage::store::types::store_op_c(0, &mut mop)?;
             let rel = mop.p0;
-            let mut rv: crate::f2d_storage_ffi::xform_root_cache_ffi::CSiftTransformRootView =
+            let mut rv: crate::f2::storage::compact::xform_root_cache::CSiftTransformRootView =
                 unsafe { zeroed() };
             let rvp = &raw mut rv;
             let ok = unsafe {
@@ -442,23 +435,23 @@ pub unsafe extern "C" fn sift_rs_test_transform_log_stats(
             let got = match ok {
                 Ok(v) => v,
                 Err(e) => {
-                    let mut cl = crate::f2_storage::store::types::CStorePgOp {
+                    let mut cl = crate::f2::storage::store::types::CStorePgOp {
                         p0: rel,
                         n0: 1,
                         ..Default::default()
                     };
-                    let _ = crate::f2_storage::store::types::store_op_c(1, &mut cl);
+                    let _ = crate::f2::storage::store::types::store_op_c(1, &mut cl);
                     return Err(e);
                 }
             };
             ndir = if got { i64::from(rv.dir_hdr.ndir) } else { 0 };
             unsafe { super::xform_rcache_api::sift_transform_root_free(rvp) };
-            let mut cl = crate::f2_storage::store::types::CStorePgOp {
+            let mut cl = crate::f2::storage::store::types::CStorePgOp {
                 p0: rel,
                 n0: 1,
                 ..Default::default()
             };
-            let _ = crate::f2_storage::store::types::store_op_c(1, &mut cl);
+            let _ = crate::f2::storage::store::types::store_op_c(1, &mut cl);
             super::xform_rcache_api::sift_xform_test_stats_restore(r, h);
         }
         if reset {
@@ -487,7 +480,7 @@ pub unsafe extern "C" fn sift_rs_test_f2_policy(
     kind: c_int,
     rescan: bool,
 ) -> c_int {
-    const SIFT_MK_TAIL_SHRINK: c_int = 8;
+    use crate::f2::consts::SIFT_MK_TAIL_SHRINK;
     run_pg_out(rel, 0, || unsafe {
         pg_try(move || {
             if kind == SIFT_MK_TAIL_SHRINK {
@@ -496,7 +489,7 @@ pub unsafe extern "C" fn sift_rs_test_f2_policy(
                 if rescan {
                     super::vac_maint_api::sift_f2_rescan_rel(rel);
                 }
-                crate::f2d_storage_ffi::vac_req_seal_ffi::sift_f2_vac_asked(relid, kind)
+                crate::f2::storage::compact::vac_req_seal::sift_f2_vac_asked(relid, kind)
             }
         })
     })
@@ -548,7 +541,7 @@ pub unsafe extern "C" fn sift_rs_test_f2_compact_step(
     part_id: u64,
     tier: c_int,
 ) -> *const c_char {
-    const NAMES: [&CStr; 6] = [c"done", c"more", c"busy", c"deferred", c"failed", c"gone"];
+    const STEP_NAMES: [&CStr; 6] = [c"done", c"more", c"busy", c"deferred", c"failed", c"gone"];
     run_pg_out(rel, c"failed".as_ptr(), || {
         let mut claim: CSiftMaintClaim = unsafe { zeroed() };
         claim.db = db;
@@ -567,8 +560,8 @@ pub unsafe extern "C" fn sift_rs_test_f2_compact_step(
                 super::vac_maint_api::sift_f2_maint_step(rel, cp.cast_const())
             })?
         };
-        let idx = (step as usize).min(NAMES.len() - 1);
-        Ok(NAMES[idx].as_ptr())
+        let idx = (step as usize).min(STEP_NAMES.len() - 1);
+        Ok(STEP_NAMES[idx].as_ptr())
     })
 }
 
@@ -597,7 +590,7 @@ pub unsafe extern "C" fn sift_rs_test_f2_maint_enqueue_part(
         let ep = &raw mut e;
         let found = unsafe {
             pg_try(move || {
-                crate::f2_fsm_manifest_ffi::mf_rt_read::sift_manifest_find_entry(
+                crate::f2::manifest::mf_rt_read::sift_manifest_find_entry(
                     rel,
                     part_id,
                     key_lo,
@@ -627,7 +620,7 @@ pub unsafe extern "C" fn sift_rs_test_f2_maint_enqueue_part(
             )?;
             return Ok(ptr::null());
         }
-        let mut req: crate::tbc_rest_ffi::maint_types::CMaintReq = unsafe { zeroed() };
+        let mut req: crate::sys::shm::maint_types::CMaintReq = unsafe { zeroed() };
         req.db = db;
         req.rel = relid;
         req.kind = kind as u32;
@@ -638,11 +631,9 @@ pub unsafe extern "C" fn sift_rs_test_f2_maint_enqueue_part(
         let enq = unsafe {
             pg_try(move || {
                 sift_vac_rel_close_nolock(rel);
-                crate::maint_pg_ffi::runtime::sift_maint_enqueue_here(rp)
+                crate::sys::maint::runtime::sift_maint_enqueue_here(rp)
             })?
         };
-        Ok(crate::r3_core_ffi::core_test::maint::sift_maint_enq_name(
-            enq,
-        ))
+        Ok(crate::sys::crt::test_pg::maint::sift_maint_enq_name(enq))
     })
 }

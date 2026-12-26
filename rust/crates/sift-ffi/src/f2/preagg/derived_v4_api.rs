@@ -4,9 +4,10 @@
 //! - `src/col/f2/derived/am_base_guard.c` (`sift_derived_quarantine_guard`)
 //! - `src/col/f2/derived/eval.c` (`sift_derived_predicate_end`)
 
-use crate::f2::preagg::pdl_pg::derived_ops::sift_derived_guard_handle_err;
-use crate::f2::preagg::pdl_pg::derived_ops::sift_derived_guard_in_parallel;
-use crate::f2::preagg::pdl_pg::derived_ops::sift_derived_read_root_branches_raw;
+use crate::f2::preagg::pdl_pg::derived_ops::{
+    sift_derived_guard_handle_err, sift_derived_guard_in_parallel,
+    sift_derived_read_root_branches_raw,
+};
 
 #[inline]
 unsafe fn sift_derived_guard_run_direct(
@@ -37,19 +38,17 @@ use core::ptr;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 
 use crate::c_host::{sift_host_colz_available, sift_host_free};
-use crate::f2_derived_compact_ffi::host_alloc_bytes;
-use crate::r3_f2_gp_ffi::granule_abi::SIFT_CC_ALG_LZ4;
-use crate::r3_f2_pc_ffi::pg_rs_call;
+use crate::f2::storage::abi::granule_gp::SIFT_CC_ALG_LZ4;
+use crate::f2::storage::common::{host_alloc_bytes, pg_rs_call};
 
 use super::derived_abi::{DerivedBranchEntry, GRANULE_DIR_LEVELS, SiftDerivedLedger};
-use super::derived_io::{
-    SiftDerivedIoHostC, sift_rs_derived_v4_dir_write_cow, sift_rs_derived_v4_dir_write_stream,
-};
+use super::derived_io::{sift_rs_derived_v4_dir_write_cow, sift_rs_derived_v4_dir_write_stream};
 use super::derived_ledger_api::dir::derived_tree_shape_levels;
 
 const DERIVED_DIR_V4_MAGIC: u32 = 0x5047_4434;
 const DERIVED_ROOT_V4_SIZE: usize = 112;
-const V4_BRANCH_CAP: c_int = 332;
+
+use crate::f2::consts::V4_BRANCH_CAP;
 
 const SIFT_ON_CORRUPTION_QUARANTINE: c_int = 1;
 
@@ -84,8 +83,8 @@ unsafe extern "C" {
 
 use crate::f2::preagg::derived_ledger_api::dir::sift_derived_io_host_make;
 
-use crate::core_runtime::spool_ffi::sift_spool_rewind;
 use crate::pg::externs::FreeExecutorState;
+use crate::sys::runtime::spool::sift_spool_rewind;
 
 /// Reads Format 2.5 V4 derived directory root branch entries (`sift_derived_v4_read_root_branches`).
 ///
@@ -188,7 +187,7 @@ pub(crate) unsafe fn sift_derived_v4_dir_write(
         // SAFETY: `previous` is non-null when `validate` is true; zero live `Drop` locals.
         unsafe {
             derived_tree_shape_levels(
-                V4_BRANCH_CAP,
+                V4_BRANCH_CAP as i32,
                 GRANULE_DIR_LEVELS as c_int,
                 (*previous).nleaves,
                 count.as_mut_ptr(),

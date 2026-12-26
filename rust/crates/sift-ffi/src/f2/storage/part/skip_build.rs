@@ -12,27 +12,25 @@ use sift_granule::skip::{
     SKIP_TRIGRAM_SATURATE, SKIP_VERSION, SkipColDesc, SkipIndexHeader, SkipIntBitset64, SkipKind,
     skip_hash_bytes, skip_hash_i64, skip_hash_trigram, skip_trigram,
 };
-use sift_sketches::{SBBF_BPK, SBBF_BPK_LEAN, Sbbf, sbbf::nblocks as sbbf_nblocks};
+use sift_sketches::sbbf::nblocks as sbbf_nblocks;
+use sift_sketches::{SBBF_BPK, SBBF_BPK_LEAN, Sbbf};
 
 use crate::c_host::sift_host_check_interrupts;
-use crate::f2d_storage_ffi::abi::{
+use crate::f2::storage::abi::base::{
     CColIn, CColPromo, CDictEnc, CPartBuf, SIFT_CELL_INT, SIFT_CELL_STR, SIFT_CHINT_AUTO,
     SIFT_CHINT_BOOL, SIFT_CHINT_NUM64, SIFT_CHINT_UUID, SIFT_CHINT_VIEW, sift_f2d_aux_bloom_ok,
     sift_f2d_aux_skip_budget, sift_f2d_aux_skip_caps, sift_f2d_aux_trigram_ok, sift_f2d_dict_code,
     sift_f2d_limit_skip_off_max, sift_f2d_part_buf_append_try,
 };
-use crate::f2d_storage_ffi::abi_structs::CSiftRows;
-use crate::f2d_storage_ffi::err_from_buf;
+use crate::f2::storage::abi::structs::CSiftRows;
+use crate::f2::storage::common::err_from_buf;
 use crate::ffi_guard;
 
 const TAB_N: usize = 16384;
 const TRI_TAB_N: usize = 32768;
 const TRI_CANCEL_BYTES: usize = 65536;
 
-#[inline]
-const fn maxalign64(n: u64) -> u64 {
-    (n + 7) & !7
-}
+use crate::f2::storage::abi::granule::maxalign64;
 
 struct Stream {
     col: u16,

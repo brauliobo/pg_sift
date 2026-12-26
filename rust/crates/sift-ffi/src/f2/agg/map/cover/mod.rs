@@ -1,7 +1,7 @@
 //! Direct Rust cutover for `src/col/f2/agg/map_preagg_cover.c`
 //! backed by `#![forbid(unsafe_code)]` `sift_f2_agg::map_preagg::fold_cover`.
 
-pub(crate) use crate::f2e_f2agg_ffi::leaf_f2e::{
+pub(crate) use crate::f2::agg::leaf::ops::{
     sift_pg_map_cover_parts, sift_pg_map_inline_ok, sift_pg_map_rel_has_embedded_preagg,
 };
 pub(crate) mod combine;
@@ -18,26 +18,25 @@ use sift_f2_agg::map_preagg::fold_cover::{
 };
 use sift_f2_agg::preagg_pred::{SIFT_COLOP_GE, SIFT_COLOP_LE};
 
-use crate::f2_part_l0_ffi::zone_verdict::{SiftColPred, SiftColValUnion, SiftColValue};
-use crate::f2c_preagg_derived_ffi::derived_abi::SiftDerivedRecord;
-use crate::f2e_f2agg_ffi::host_alloc_in;
-use crate::f2e_f2agg_ffi::map_abi::{
+use crate::f2::agg::common::{err_failed, finish_out, host_alloc_in};
+use crate::f2::agg::map::abi::{
     CMapCombineSpan, CMapLazyStored, CMapPreagg, CMapPreaggStored, CMapStoredPartCache,
 };
-use crate::f2e_f2agg_ffi::map_bind_ffi::{map_bind_payload_rs, map_materialize_lazy_stored_rs};
-use crate::f2e_f2agg_ffi::map_bound_ffi::{
+use crate::f2::agg::map::bind::{map_bind_payload_rs, map_materialize_lazy_stored_rs};
+use crate::f2::agg::map::bound::{
     map_apply_bound_rs, map_try_bound_rs, sift_agg_map_release_bound, sift_pg_map_note_elem_hit,
 };
-use crate::f2e_f2agg_ffi::map_dim_ffi::sift_pg_map_list_nth;
-use crate::f2e_f2agg_ffi::map_emit_ffi::budget::sift_agg_map_budget_dominated;
-use crate::f2e_f2agg_ffi::map_emit_ffi::{
+use crate::f2::agg::map::dim::sift_pg_map_list_nth;
+use crate::f2::agg::map::emit::budget::sift_agg_map_budget_dominated;
+use crate::f2::agg::map::emit::{
     map_bind_part_rs, map_budget_rec_rejects_rs, map_note_miss_rs, map_part_cache_at_rs,
     map_preopen_budget_rejects_rs, map_stored_plan_preds_ok_rs, sift_pg_map_list_len,
     sift_pg_map_mcxt_reset, sift_pg_map_veto_has_cost_exceeds,
 };
-use crate::f2e_f2agg_ffi::preagg_elem_month::{CSiftF2GranOffer, CSiftPreaggMonthDaySplit};
+use crate::f2::agg::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggMonthDaySplit};
+use crate::f2::preagg::derived_abi::SiftDerivedRecord;
+use crate::f2::storage::l0::zone_verdict::{SiftColPred, SiftColValUnion, SiftColValue};
 use crate::r3_aex_ffi::group_cells::sift_agg_group_takes_cells;
-use crate::r3_f2as_ffi::{err_failed, finish_out};
 use combine::{
     bind_payload_cb_rs, date_classify_rs, fold_raw_span_rs, open_month_day_recs_rs,
     sift_pg_map_stored_elem_record, sift_preagg_stored_scan, stored_is_month_for_leaf_rs,
@@ -45,14 +44,7 @@ use combine::{
 
 use crate::f2::storage::abi::consts::SIFT_GDESC_HAS_PREAGG;
 
-#[allow(unused_imports)]
-use crate::f2::consts::SLUG_COST_EXCEEDS;
-#[allow(unused_imports)]
-use crate::f2::consts::SLUG_L0_PART;
-#[allow(unused_imports)]
-use crate::f2::consts::SLUG_NO_MATCHING_CUBE;
-#[allow(unused_imports)]
-use crate::f2::consts::SLUG_NO_PREAGG;
+use crate::f2::consts::{SLUG_COST_EXCEEDS, SLUG_L0_PART, SLUG_NO_MATCHING_CUBE, SLUG_NO_PREAGG};
 
 #[inline]
 unsafe fn set_cost_miss(miss_reason: *mut *const c_char, miss_fixable: *mut bool) {
@@ -694,7 +686,7 @@ pub unsafe extern "C" fn sift_rs_map_preagg_try_granule(
             if mr.permanent_no_cube
                 || (mr.bound && mr.part_gen == part_gen && mr.part_no_cube && !or.gd.is_null())
             {
-                crate::f2e_f2agg_ffi::preagg_core_ffi::sift_preagg_note_miss(
+                crate::f2::agg::preagg::core::sift_preagg_note_miss(
                     mr.misses.as_mut_ptr().cast(),
                     or.rel,
                     SLUG_NO_MATCHING_CUBE.as_ptr().cast::<c_char>(),
@@ -737,7 +729,7 @@ pub unsafe extern "C" fn sift_rs_map_preagg_try_granule(
                 } else {
                     SLUG_NO_PREAGG
                 };
-                crate::f2e_f2agg_ffi::preagg_core_ffi::sift_preagg_note_miss(
+                crate::f2::agg::preagg::core::sift_preagg_note_miss(
                     mr.misses.as_mut_ptr().cast(),
                     or.rel,
                     slug.as_ptr().cast::<c_char>(),

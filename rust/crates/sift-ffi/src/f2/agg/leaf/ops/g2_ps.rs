@@ -1,32 +1,24 @@
 //! Rust leaf wrappers & migrated orchestration for `proj_sort_open` (replacing `f2_agg_pg_preagg_proj_sort.c`).
-#![allow(unused_imports, dead_code)]
 
-use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ffi::{c_char, c_int, c_void};
 use core::mem::offset_of;
 use core::ptr;
 
-use sift_abi::agg::{
-    SAGG_C_F64, SAGG_C_TEXT, SAGG_COUNT_STAR, SIFT_CELL_INT, SIFT_VEC_LEN, SIFT_VEC_WORDS,
-    SVEC_DATUM, SVEC_STRVIEW,
-};
-use sift_abi::col::SIFT_COLS_INT;
-use sift_abi::pg::{
-    BOOLOID, BYTEAOID, FLOAT8OID, INT2OID, INT4OID, INT8OID, INVALID_BUFFER, JSONBOID, TEXTOID,
-};
+use sift_abi::pg::{INT8OID, INVALID_BUFFER};
 use sift_abi::{SiftErrBuf, SiftStatus};
 
-use crate::f2e_f2agg_ffi::leaf_bridge::{
-    A_BMS_OP, A_DATUM_OP, A_ERR_OP, A_EXPR_PRED, A_LIST_OP, A_MCXT_CREATE, A_NODE_UNPACK,
-    A_REL_META, A_STR_NODE, A_TYPE_OP, F2AggLeafArgs, call_a, call_c, pg_list_len, pg_list_nth,
+use crate::f2::agg::proj::sort_exec::CSiftAggSortStats;
+use crate::f2::agg::proj::sort_open::exec_node::CProjSortBody;
+use crate::f2::storage::leaf_bridge::{
+    A_BMS_OP, A_ERR_OP, A_EXPR_PRED, A_LIST_OP, A_MCXT_CREATE, A_NODE_UNPACK, A_REL_META,
+    A_STR_NODE, A_TYPE_OP, F2AggLeafArgs, call_a, call_c, pg_list_len, pg_list_nth,
     pg_list_nth_int, pg_mcxt_switch,
 };
-use crate::r3_f2as_ffi::proj_sort_exec::CSiftAggSortStats;
-use crate::r3_f2as_ffi::proj_sort_open::exec_node::CProjSortBody;
 
 const TUPLESORT_ALLOWBOUNDED: i32 = 1 << 3;
 
 pub(crate) unsafe fn sift_pg_ps_body(node: *mut c_void) -> *mut CProjSortBody {
-    let a = unsafe { crate::f2e_f2agg_ffi::leaf_bridge::qc(200, 8, 0, &[node]) };
+    let a = unsafe { crate::f2::storage::leaf_bridge::qc(200, 8, 0, &[node]) };
     a.p[8].cast()
 }
 
@@ -81,7 +73,7 @@ pub(crate) unsafe fn sift_pg_ps_key_init(
         }
         let mut ph_ok = false;
         let (st, val) = unsafe {
-            crate::f2e_f2agg_ffi::leaf_bridge::pg_placeholder_datum(et.w[0], false, &mut ph_ok, err)
+            crate::f2::storage::leaf_bridge::pg_placeholder_datum(et.w[0], false, &mut ph_ok, err)
         };
         if st != SiftStatus::Ok {
             return;
@@ -150,7 +142,7 @@ pub(crate) unsafe fn sift_pg_ps_shape<T>(
         tablespace: u32,
         relid: c_int,
     }
-    let a = unsafe { crate::f2e_f2agg_ffi::leaf_bridge::qc(200, 0, 0, &[root, rel, rte]) };
+    let a = unsafe { crate::f2::storage::leaf_bridge::qc(200, 0, 0, &[root, rel, rte]) };
     let cpu_tup = unsafe { *(a.u[0] as usize as *const f64) };
     unsafe {
         *o.cast::<ShapeOut>() = ShapeOut {
@@ -298,7 +290,7 @@ pub(crate) unsafe fn sift_pg_ps_plan_op(
                 return false;
             }
             need = pv.p[0];
-            let nri = unsafe { crate::f2e_f2agg_ffi::leaf_bridge::pg_list_len(sh.p[3]) };
+            let nri = unsafe { crate::f2::storage::leaf_bridge::pg_list_len(sh.p[3]) };
             for i in 0..nri {
                 let mut rc = F2AggLeafArgs::ws(6, 0).ps([unsafe { pg_list_nth(sh.p[3], i) }]);
                 if unsafe { call_c(200, &mut rc, err) } != SiftStatus::Ok {
@@ -369,7 +361,7 @@ pub(crate) unsafe fn sift_pg_ps_plan_op(
             let mut pok = true;
             if unsafe { *ints } != 0 {
                 let (st, _) = unsafe {
-                    crate::f2e_f2agg_ffi::leaf_bridge::pg_placeholder_datum(t, false, &mut pok, err)
+                    crate::f2::storage::leaf_bridge::pg_placeholder_datum(t, false, &mut pok, err)
                 };
                 if st != SiftStatus::Ok {
                     return false;

@@ -9,37 +9,34 @@ use sift_f2_l0::scan_algo::{
     active_bitmap_init, apply_residual_verdicts, extract_mask_rows, filter_pdel_from_masks,
     filter_pdel_live_only, subtract_dead_mask, time_stride_prune,
 };
-use sift_f2_wire::tags::SiftSectionTag;
 use sift_host::SiftError;
 
-use crate::f2_part_l0_ffi::zone_verdict::SiftZone;
-use crate::f2_storage::col_delta::run_pg;
-use crate::f2_storage::col_delta::srv_scan::sift_cdi_map_granule;
-use crate::f2d_storage_ffi::abi_structs::{CSiftColSchema, CSiftPart};
-use crate::f2d_storage_ffi::part_pin_scan_ffi::sift_f2_exc_has;
-use crate::f2e_f2agg_ffi::scan_verdict::{
+use crate::f2::agg::scan::verdict::{
     sift_f2_heap_verdict, sift_f2_row_verdict, sift_f2_scan_few_rows, sift_f2_scan_window,
 };
-use crate::r3_f2_fm_ffi::col_delta_idx::CColView;
-use crate::r3_f2_gp_ffi::f2_part_ffi::read::sift_part_section;
-use crate::r3_f2_gp_ffi::proj_scan_ffi::CTimeStride;
-use crate::r3_f2_gp_ffi::scan_ffi::sparse_run::{
+use crate::f2::manifest::col_delta_idx::CColView;
+use crate::f2::storage::abi::structs::{CSiftColSchema, CSiftPart};
+use crate::f2::storage::build::proj_scan::CTimeStride;
+use crate::f2::storage::build::scan::sparse_run::{
     emit_deferred_batch, emit_rows_mask, load_decode_payload,
 };
-use crate::r3_f2_gp_ffi::scan_ffi::types::{
+use crate::f2::storage::build::scan::types::{
     CGranuleView, CPartPreds, CScanOp, CScanPgInfo, CSiftLazyGranule, FLG_HAS_SINK,
     FLG_HEAP_DECIDE, FLG_SINK_MAYBE, FLG_TIDS_UNNEEDED, GSTAT_BYTES_COMP, GSTAT_DIRTY,
     GSTAT_POINT_ROWS, SIFT_CFILT_WORDS, SIFT_DV_MASK_WORDS, SIFT_POINT_ROWS_MAX, SIFT_SEL_SLACK,
     STAT_LATE_SKIPPED, STAT_STRIDES_PRUNED, V_MAYBE, V_NO, V_YES, load_dead_mask, pg_op,
     sift_scan_pg_gran_stat, sift_scan_pg_misc_cb, sift_scan_pg_pdel_has, sift_scan_pg_stat,
 };
-use crate::r3_f2_gp_ffi::scan_ffi::{
+use crate::f2::storage::build::scan::{
     load_pred_chunks_impl, scan_emit_impl, scan_sink_bitmap_impl, sift_f2_scan_active_rows,
     sift_f2_scan_bitmap_answers,
 };
-use crate::r3_f2_pc_ffi::pg_alloc_cur;
+use crate::f2::storage::col_delta::srv_scan::sift_cdi_map_granule;
+use crate::f2::storage::common::pg_alloc_cur;
+use crate::f2::storage::l0::zone_verdict::SiftZone;
+use crate::f2::storage::part::base::read::sift_part_section;
+use crate::f2::storage::part::pin_scan::sift_f2_exc_has;
 
-#[allow(unused_imports)]
 use crate::f2::consts::SEC_GRANULE_TSTRIDE;
 use sift_abi::format::SIFT_GRANULE_ROWS;
 
@@ -75,14 +72,14 @@ pub struct F2GroupLoadCtx {
 }
 
 #[inline]
-unsafe fn gran_remaps(gm: *const c_void) -> bool {
+pub(crate) unsafe fn gran_remaps(gm: *const c_void) -> bool {
     if gm.is_null() {
         return false;
     }
     let bloom = unsafe {
-        (*gm.cast::<crate::r3_f2_fm_ffi::col_delta_overlay::CSiftColDeltaGranMap>()).attnum_bloom
+        (*gm.cast::<crate::f2::manifest::col_delta_overlay::CSiftColDeltaGranMap>()).attnum_bloom
     };
-    (bloom & crate::f2_storage::col_delta::cd_att_bit(0)) != 0
+    (bloom & crate::f2::storage::col_delta::cd_att_bit(0)) != 0
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -276,12 +273,12 @@ pub(crate) unsafe fn scan_run_granule_impl(
     .cast::<CColView>();
     if few {
         let hv = unsafe { sift_f2_heap_verdict(s, decided) } as c_int;
-        unsafe { crate::f2_storage::col_delta::sift_cd_pg_mcxt_op(2, outer_cx) };
+        unsafe { crate::f2::storage::col_delta::sift_cd_pg_mcxt_op(2, outer_cx) };
         if info.flag(FLG_HAS_SINK) {
-            if hv == V_MAYBE && !info.flag(FLG_SINK_MAYBE) {
+            if hv == V_MAYBE as i32 && !info.flag(FLG_SINK_MAYBE) {
                 let mut sop = CScanOp {
                     s,
-                    k: V_MAYBE,
+                    k: V_MAYBE as i32,
                     p0: sink_live.as_mut_ptr().cast(),
                     p1: sink_maybe.as_mut_ptr().cast(),
                     n: 0,
@@ -289,7 +286,7 @@ pub(crate) unsafe fn scan_run_granule_impl(
                 };
                 pg_op(46, &mut sop)?;
             }
-            if hv == V_YES {
+            if hv == V_YES as i32 {
                 sink_live[..nwords].copy_from_slice(&active[..nwords]);
             } else {
                 sink_maybe[..nwords].copy_from_slice(&active[..nwords]);
@@ -314,7 +311,7 @@ pub(crate) unsafe fn scan_run_granule_impl(
                     outer_cx,
                 )
             };
-        } else if hv != V_NO {
+        } else if hv != V_NO as i32 {
             for (w, &word) in active[..nwords].iter().enumerate() {
                 let mut bits = word;
                 while bits != 0 {
@@ -512,7 +509,7 @@ pub(crate) unsafe fn scan_run_granule_impl(
                     let r = (w * 64 + word.trailing_zeros() as usize) as c_int;
                     let mut sop = CScanOp {
                         s,
-                        k: V_MAYBE,
+                        k: V_MAYBE as i32,
                         p0: sink_live.as_mut_ptr().cast(),
                         p1: sink_maybe.as_mut_ptr().cast(),
                         n: r,
@@ -556,57 +553,4 @@ pub(crate) unsafe fn scan_run_granule_impl(
             ptr::null(),
         )
     }
-}
-
-/// # Safety
-/// Caller upholds PostgreSQL C-ABI invariants for `sift_f2_scan_run_granule`.
-#[allow(clippy::too_many_arguments)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2_scan_run_granule(
-    rel: *mut c_void,
-    s: *mut c_void,
-    schema: *const CSiftColSchema,
-    part: *const CSiftPart,
-    pp: *const CPartPreds,
-    dg: *const c_void,
-    px: *const c_void,
-    snap: *mut c_void,
-    gcx: *mut c_void,
-    g: u32,
-    lg: *mut CSiftLazyGranule,
-    decided: *mut bool,
-    exceptions: *const bool,
-    mask: *const u64,
-    ncand: c_int,
-    cand: *const u16,
-    pend_hit: bool,
-    stride_zone: *const SiftZone,
-    outer_cx: *mut c_void,
-) {
-    run_pg(rel, || {
-        // SAFETY: caller upholds valid pointers.
-        unsafe {
-            scan_run_granule_impl(
-                rel,
-                s,
-                schema,
-                part,
-                pp,
-                dg,
-                px,
-                snap,
-                gcx,
-                g,
-                lg,
-                decided,
-                exceptions,
-                mask,
-                ncand,
-                cand,
-                pend_hit,
-                stride_zone,
-                outer_cx,
-            )
-        }
-    });
 }

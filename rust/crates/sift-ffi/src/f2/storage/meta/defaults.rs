@@ -1,14 +1,13 @@
 //! Live C-ABI cutover for `src/col/f2/defaults.c` (`SEC_SCHEMA_DEFAULTS`).
 
 use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_abi::SiftErrBuf;
 use sift_f2_wire::page::crc32c;
 
 use crate::c_host::sift_host_realloc;
-use crate::f2d_storage_ffi::abi::{PG_MAX_ALLOC_SIZE, pg_alloc, pg_free};
+use crate::f2::storage::abi::base::{PG_MAX_ALLOC_SIZE, pg_alloc, pg_free};
 
 const SIFT_DEFAULTS_MAGIC: u32 = 1_279_673_427;
 const SIFT_DEFAULTS_VERSION: u16 = 1;
@@ -17,12 +16,7 @@ const SIFT_DEFAULTS_MAX_ATTNUM: u32 = 1664;
 const SIFT_DEFAULTS_MAX_VALUE: u32 = 16_777_216;
 const SIFT_DEFAULTS_MAX_BYTES: u64 = 67_108_864;
 
-#[allow(unused_imports)]
-use crate::abi::consts::SIFT_DEFAULT_F8;
-#[allow(unused_imports)]
-use crate::abi::consts::SIFT_DEFAULT_INT;
-#[allow(unused_imports)]
-use crate::abi::consts::SIFT_DEFAULT_STR;
+use crate::abi::consts::{SIFT_DEFAULT_F8, SIFT_DEFAULT_INT, SIFT_DEFAULT_STR};
 
 use crate::f2::storage::abi::consts::SIFT_DEFAULTS_OK;
 const SIFT_DEFAULTS_SHORT: c_int = 1;
@@ -117,15 +111,12 @@ const STATUS_TEXT: [&[u8]; 16] = [
     b"the defaults of the part and of the catalog differ\0",
 ];
 
-use crate::r3_f2_gp_ffi::f2d_rust_hooks_b::{
+use crate::f2::storage::build::hooks_b::{
     sift_f2d_limit_defaults_attnum, sift_f2d_limit_defaults_bytes,
     sift_f2d_limit_defaults_total_bytes,
 };
 
-#[inline]
-const fn align8(n: u64) -> u64 {
-    (n + 7) & !7
-}
+use crate::f2::storage::abi::granule::maxalign64 as align8;
 
 #[inline]
 fn value_len(v: &CDefaultVal) -> u32 {

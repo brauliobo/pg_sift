@@ -4,8 +4,7 @@
 
 use core::ffi::c_void;
 use core::mem::size_of;
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 
@@ -20,36 +19,27 @@ const SIFT_LINEAGE_MAGIC: u32 = 1_397_509_703;
 const SIFT_LINEAGE_VERSION: u16 = 1;
 const SIFT_LINEAGE_MAX_EVENTS: u16 = 64;
 const SIFT_LINEAGE_MAX_FOLDED: u32 = 4096;
-#[allow(unused_imports)]
 use crate::f2::consts::SIFT_LINEAGE_ROW_DEL;
 const SIFT_LINEAGE_ROW_DELTA: u16 = 2;
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_LINEAGE_F_FOLDED_DEL;
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_LINEAGE_F_FOLDED_DELTA;
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_LINEAGE_F_OVERFLOW;
-use crate::f2::scope::common::SIFT_LINEAGE_F_GRANULE_MAP;
-use crate::f2::scope::common::SIFT_LINEAGE_F_PURE;
+use crate::f2::consts::{
+    SIFT_LINEAGE_F_FOLDED_DEL, SIFT_LINEAGE_F_FOLDED_DELTA, SIFT_LINEAGE_F_OVERFLOW,
+};
+use crate::f2::scope::common::{SIFT_LINEAGE_F_GRANULE_MAP, SIFT_LINEAGE_F_PURE};
 
 #[cfg(feature = "testing")]
 static FAST_FLIP_STATS: [core::sync::atomic::AtomicI64; 3] =
     [const { core::sync::atomic::AtomicI64::new(0) }; 3];
 
 /// Exact C ABI layout of `SiftLineageLogHdr` (16 bytes).
-#[allow(unused_imports)]
 pub use crate::f2::storage::compact::xform_ops::CSiftLineageLogHdr;
 
 /// Exact C ABI layout of `SiftLineageEventHdr` (40 bytes).
-#[allow(unused_imports)]
 pub use crate::f2::storage::compact::xform_ops::CSiftLineageEventHdr;
 
 /// Exact C ABI layout of `SiftLineagePartRef` (32 bytes).
-#[allow(unused_imports)]
 pub use crate::f2::storage::compact::xform_draft::CSiftLineagePartRef;
 
 /// Exact C ABI layout of `SiftLineageFoldedRow` (24 bytes).
-#[allow(unused_imports)]
 pub use crate::f2::storage::compact::xform_draft::CSiftLineageFoldedRow;
 
 /// Exact C ABI layout of `SiftLineageEvent` (96 bytes).

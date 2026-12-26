@@ -2,13 +2,10 @@
 
 use super::*;
 
-#[inline]
-pub(super) unsafe fn sift_f2c_current_mem_ctx() -> *mut HostMemCtx {
-    unsafe { (crate::f2::preagg::pdl_pg::preagg_core::sift_f2c_current_mem_ctx()).cast() }
-}
+pub(super) use crate::f2::preagg::api::am_bridge::sift_f2c_current_mem_ctx;
 #[inline]
 pub(super) unsafe fn sift_host_preagg_stamp_part(
-    hdr: *const crate::r3_f2_pc_ffi::lookup_raw_map::CDerivedListHdr,
+    hdr: *const crate::f2::storage::lookup::raw_map::CDerivedListHdr,
     index: *mut c_void,
     where_str: *const c_char,
     e_stamp: *const SiftConnStamp,
@@ -32,7 +29,7 @@ pub(super) unsafe fn sift_plan_cache_get(
     rel: *mut c_void,
     cx: *mut c_void,
 ) -> *const CPlanSnapshot {
-    unsafe { (crate::f2d_storage_ffi::f2_cache_ffi::sift_plan_cache_get(rel, cx)).cast() }
+    unsafe { (crate::f2::storage::root::cache::sift_plan_cache_get(rel, cx)).cast() }
 }
 
 #[inline]
@@ -69,7 +66,7 @@ pub(super) unsafe fn sift_col_delta_part_att_bloom(
     att_bloom: u64,
 ) -> u64 {
     unsafe {
-        crate::r3_tbl2_ffi::cd_api_io::sift_col_delta_part_att_bloom(
+        crate::table::cd::api_io::sift_col_delta_part_att_bloom(
             base,
             entry.cast(),
             tv.cast(),
@@ -123,7 +120,7 @@ pub(super) unsafe fn sift_bsort_begin_raw(
     arg: *mut c_void,
 ) -> *mut c_void {
     unsafe {
-        (crate::r3_apc_ffi::bsort_cursor::sift_bsort_begin_raw(
+        (crate::agg_core::plan::bsort_cursor::sift_bsort_begin_raw(
             cx,
             budget as _,
             limit,
@@ -137,13 +134,13 @@ pub(super) unsafe fn sift_bsort_begin_raw(
 }
 
 #[inline]
-pub(super) unsafe fn sift_bsort_put_raw(bs: *mut c_void, key: u64, data: *const c_void, len: u32) {
-    unsafe { crate::r3_apc_ffi::bsort_cursor::sift_bsort_put_raw(bs.cast(), key, data, len) }
+pub(crate) unsafe fn sift_bsort_put_raw(bs: *mut c_void, key: u64, data: *const c_void, len: u32) {
+    unsafe { crate::agg_core::plan::bsort_cursor::sift_bsort_put_raw(bs.cast(), key, data, len) }
 }
 
 #[inline]
-pub(super) unsafe fn sift_bsort_finish(bs: *mut c_void) {
-    unsafe { crate::r3_apc_ffi::bsort_cursor::sift_bsort_finish(bs.cast()) }
+pub(crate) unsafe fn sift_bsort_finish(bs: *mut c_void) {
+    unsafe { crate::agg_core::plan::bsort_cursor::sift_bsort_finish(bs.cast()) }
 }
 
 #[inline]
@@ -192,13 +189,13 @@ pub(super) unsafe fn sift_scope_cow_needs_repack(
 
 #[inline]
 pub(super) unsafe fn sift_maint_skip(reason: c_int) {
-    crate::maint_pg_ffi::runtime_loops::sift_maint_skip(reason as _)
+    crate::sys::maint::runtime_loops::sift_maint_skip(reason as _)
 }
 
 #[inline]
 pub(super) unsafe fn sift_fsm_tail_shrink(index: *mut c_void, aggressive: bool) -> CTailShrinkRes {
     unsafe {
-        crate::f2::preagg::pod_cast(crate::f2::manifest::fsm_entry::sift_fsm_tail_shrink(
+        crate::f2::preagg::common::pod_cast(crate::f2::manifest::fsm_entry::sift_fsm_tail_shrink(
             index, aggressive,
         ))
     }
@@ -212,7 +209,7 @@ pub(super) unsafe fn sift_f2_maint_request(
     b: *const c_void,
 ) -> bool {
     unsafe {
-        crate::f2d_storage_ffi::compact_core_ffi::vac_req_plan_api::sift_f2_maint_request(
+        crate::f2::storage::compact::exec_core::vac_req_plan_api::sift_f2_maint_request(
             index,
             kind,
             a,

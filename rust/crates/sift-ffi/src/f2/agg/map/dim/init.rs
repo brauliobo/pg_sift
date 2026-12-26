@@ -1,7 +1,7 @@
 //! Dimension initialization, lookup validation, joined expressions, and teardown
 //! replacing `src/col/f2/agg/map_preagg_dim.c`.
 
-pub(crate) use crate::f2e_f2agg_ffi::leaf_f2e::{
+pub(crate) use crate::f2::agg::leaf::ops::{
     sift_pg_map_base_type, sift_pg_map_close_owned_pgexpr, sift_pg_map_host_schema,
     sift_pg_map_list_nth, sift_pg_map_month_expr_derive, sift_pg_map_month_expr_jexpr,
     sift_pg_map_month_invariant_derive, sift_pg_map_notnull_elem_var, sift_pg_map_on_const_true,
@@ -21,43 +21,32 @@ use sift_vec::{VEC_LEN, VEC_WORDS};
 
 use super::jexpr::{add_attr_slot_ex, init_jexpr};
 use super::{map_add_req_leaf_rs, map_select_in_pred_rs};
-use crate::agg_exec_f2_ffi::CSiftVec;
-use crate::agg_exec_f2_ffi::expr_str::CSiftAggCol;
-use crate::agg2_planner_ffi::star_abi::{CSiftStarDim, SSC_INT, SSC_STR};
-use crate::f2_part_l0_ffi::zone_verdict::{SiftColDef, SiftColPred};
-use crate::f2e_f2agg_ffi::host_alloc_in;
-use crate::f2e_f2agg_ffi::map_abi::{
+use crate::agg_core::exec::CSiftVec;
+use crate::agg_core::exec::expr_str::CSiftAggCol;
+use crate::agg_core::plan::agg2_qual::sift_agg_cells_month_key_ok;
+use crate::agg_core::plan::star_abi::{CSiftStarDim, SSC_INT, SSC_STR};
+use crate::f2::agg::common::{err_failed, host_alloc_in};
+use crate::f2::agg::map::abi::{
     CMapDimCtx, CMapPreagg, CMapUnRun, SIFT_AGG_MAX_KEYS, SIFT_STAR_MAX_PAY,
 };
-use crate::f2e_f2agg_ffi::map_helpers::map_key_bin;
-use crate::f2e_f2agg_ffi::map_kmap_ffi::{
+use crate::f2::agg::map::kmap::{
     kdim_attr_type_ok_rs, sift_agg_kmap_dim_keys_unique, sift_agg_map_dim_kmap_keys_ok,
     sift_agg_map_ldim_distinct_ok,
 };
-use crate::f2e_f2agg_ffi::preagg_dist::verify::sift_agg_preagg_dim_filter_ok;
+use crate::f2::agg::map_helpers::map_key_bin;
+use crate::f2::agg::preagg::dist::verify::sift_agg_preagg_dim_filter_ok;
+use crate::f2::storage::l0::zone_verdict::{SiftColDef, SiftColPred};
 use crate::guard::opt_slice;
-use crate::plan_pg_ffi::agg2_qual::sift_agg_cells_month_key_ok;
 use crate::r3_aex_ffi::agg_abi::{CSiftAggSpec, CSiftAggXDim};
 use crate::r3_aex_ffi::agg_tail_ffi::sift_agg_rdim_shift_interval;
 use crate::r3_aex_ffi::unnest_leaf_ffi::{sift_agg_month_unit_stride, sift_agg_shift_interval_ok};
-use crate::r3_f2as_ffi::err_failed;
 
-use crate::abi::SAGG_J_INNER_EQUI;
-use crate::abi::SAGG_J_LEFT_EQUI;
-use crate::abi::SAGG_SRC_ATTR;
-#[allow(unused_imports)]
 use crate::abi::consts::SAGG_J_RANGE_SMALL;
-use crate::f2::agg::consts::SAGG_J_SEMI_EQUI;
-use crate::f2::agg::consts::SAGG_SRC_DIM;
-use crate::f2::agg::consts::SAGG_SRC_ELEM;
-use crate::f2::agg::consts::SIFT_AGG_JOINED_DIM;
-use crate::f2::storage::abi::consts::SIFT_VEC_ALIGN;
-use crate::f2::storage::abi::consts::SIFT_VEC_PAD;
+use crate::abi::{SAGG_J_INNER_EQUI, SAGG_J_LEFT_EQUI, SAGG_SRC_ATTR};
+use crate::f2::agg::consts::{SAGG_J_SEMI_EQUI, SAGG_SRC_DIM, SAGG_SRC_ELEM, SIFT_AGG_JOINED_DIM};
+use crate::f2::storage::abi::consts::{SIFT_VEC_ALIGN, SIFT_VEC_PAD};
 
-#[inline]
-unsafe fn list_free(list: *mut c_void) {
-    unsafe { crate::f2::storage::compact::exec_core::f2cv_vac_op::list_free(list) };
-}
+use crate::f2::storage::store::op_dispatch_scan::list_free;
 
 #[inline]
 unsafe fn sift_agg_cells_attr_input_ok(col: *const CSiftAggCol) -> bool {
@@ -245,7 +234,7 @@ unsafe fn dim_ok(
         }
         let uc = &*u.cols.add(slot as usize);
         let special = uc.mask > 0 || uc.member || uc.json || uc.month;
-        if !crate::f2e_f2agg_ffi::map_helpers::dim_keys_plain_slot_ok(
+        if !crate::f2::agg::map_helpers::dim_keys_plain_slot_ok(
             dim_p,
             p.fslot[d].as_ptr(),
             slot,
@@ -327,7 +316,7 @@ unsafe fn init_dim_vecs(
                 p as c_int,
             ) as usize;
             let vt = *(*u.pipe).r#type.add(ps);
-            let width = crate::flip5_agg_exec::gather::sift_gather_width(vt);
+            let width = crate::agg_core::exec::gather::sift_gather_width(vt);
             valids[p] =
                 host_alloc_in(ptr::null_mut::<HostMemCtx>(), VEC_WORDS * 8, 8, true).cast::<u64>();
             let data = host_alloc_in(
@@ -336,7 +325,7 @@ unsafe fn init_dim_vecs(
                 SIFT_VEC_ALIGN,
                 false,
             );
-            let mut v = crate::f2e_f2agg_ffi::make_sift_vec(
+            let mut v = crate::f2::agg::common::make_sift_vec(
                 data,
                 valids[p],
                 0,
@@ -505,7 +494,7 @@ pub(crate) unsafe fn map_dim_init_rs(m: *mut CMapPreagg, err: *mut SiftErrBuf) -
                     mr.dim_ctx.month_derive_idx = didx;
                     mr.dim_ctx.month_date_slot = dslot;
                     let ds = dslot as usize;
-                    **u.em.out.add(ds) = crate::f2e_f2agg_ffi::make_sift_vec(
+                    **u.em.out.add(ds) = crate::f2::agg::common::make_sift_vec(
                         *u.em.out_data.add(ds),
                         *u.em.out_valid.add(ds),
                         0,
@@ -570,7 +559,7 @@ pub(crate) unsafe fn map_dim_init_rs(m: *mut CMapPreagg, err: *mut SiftErrBuf) -
             .cast::<i64>();
             mr.dim_ctx.shift_valid =
                 host_alloc_in(ptr::null_mut::<HostMemCtx>(), VEC_WORDS * 8, 8, true).cast::<u64>();
-            mr.dim_ctx.shift_vec = crate::f2e_f2agg_ffi::make_sift_vec(
+            mr.dim_ctx.shift_vec = crate::f2::agg::common::make_sift_vec(
                 mr.dim_ctx.shift_data.cast(),
                 mr.dim_ctx.shift_valid,
                 0,
@@ -594,7 +583,7 @@ pub(crate) unsafe fn map_dim_init_rs(m: *mut CMapPreagg, err: *mut SiftErrBuf) -
             return false;
         }
         let mut resid_ok = false;
-        let _ = crate::r3_f2as_ffi::agg_qual_dim::sift_r3_rs_map_dim_init_resid(
+        let _ = crate::f2::agg::source::qual_dim::sift_r3_rs_map_dim_init_resid(
             m.cast(),
             &mut resid_ok,
             err,

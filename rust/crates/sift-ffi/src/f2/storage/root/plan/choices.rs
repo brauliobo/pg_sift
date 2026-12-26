@@ -9,20 +9,21 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_wire::tags::SiftSectionTag;
 use sift_host::SiftError;
 
-use crate::f2d_storage_ffi::abi::{CGranuleDesc, pg_free};
-use crate::f2d_storage_ffi::abi_structs::CSiftPartDesc;
-use crate::f2d_storage_ffi::f2_tail_ffi::prims::{
+use crate::f2::storage::abi::base::{CGranuleDesc, pg_free};
+use crate::f2::storage::abi::granule::{CChunkRef, CGranuleView, SIFT_ENC_MASK};
+use crate::f2::storage::abi::structs::CSiftPartDesc;
+use crate::f2::storage::common::{
+    check_eb, err_from_buf, pg_mcxt_delete, pg_mcxt_reset, pg_rs_call,
+};
+use crate::f2::storage::part::base::read::sift_part_section;
+use crate::f2::storage::root::pg_prims::{mf_read_parts, mf_read_range};
+use crate::f2::storage::root::tail::prims::{
     SIFT_PART_EXT_REMOTE, sift_f2s3_chk_mcxt_create_try, sift_f2s3_chk_mcxt_switch,
 };
-use crate::f2d_storage_ffi::granule_abi::{CChunkRef, CGranuleView, SIFT_ENC_MASK};
-use crate::f2d_storage_ffi::pg_prims::{mf_read_parts, mf_read_range};
-use crate::f2d_storage_ffi::{check_eb, err_from_buf};
-use crate::f2e_f2agg_ffi::f2_root_ffi::{
+use crate::f2::storage::source_root::{
     sift_f2rs_encoding_label, sift_f2rs_tier_of_level, sift_f2rs_top_k_encodings,
 };
 use crate::guard::{opt_slice, run_ffi};
-use crate::r3_f2_gp_ffi::f2_part_ffi::read::sift_part_section;
-use crate::r3_f2_pc_ffi::{pg_mcxt_delete, pg_mcxt_reset, pg_rs_call};
 
 const ENC_SLOTS: usize = 27;
 const TIER_SLOTS: usize = 3;
@@ -155,7 +156,7 @@ use super::prims::{
     sift_f2s3_choices_col_label_try, sift_f2s3_choices_l0_has_try, sift_f2s3_choices_put_row_try,
     sift_f2s3_choices_read_gran_try, sift_f2s3_choices_rel_info_try,
 };
-use crate::f2d_storage_ffi::f2_check_ffi::prims::sift_f2s3_chk_part_open_try;
+use crate::f2::storage::root::check::prims::sift_f2s3_chk_part_open_try;
 
 fn cstr_bytes(s: &str) -> Vec<u8> {
     let mut v = Vec::with_capacity(s.len() + 1);
@@ -303,7 +304,7 @@ pub unsafe extern "C" fn sift_f2s3_index_choices_rs(
                                         found = true;
                                         t.sec_bytes[si] +=
                                             (*sec
-                                                .cast::<crate::f2d_storage_ffi::abi::CSecDirEntry>(
+                                                .cast::<crate::f2::storage::abi::base::CSecDirEntry>(
                                                 ))
                                             .len;
                                     }

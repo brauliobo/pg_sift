@@ -18,28 +18,27 @@ use super::scan::{
 use super::scan_run::scan_run;
 use super::scan_setup::{scan_end_impl, scan_setup_impl, spec_distinct};
 use super::{CAggScan, SIFT_VEC_ALIGN, sift_f2_agg_dict_leaves};
-use crate::agg_exec_f2_ffi::CSiftBatchSel;
-use crate::f2e_f2agg_ffi::colstat::{
-    sift_agg_vis_ask_index_ver, sift_agg_vis_fence, sift_agg_vis_free, sift_agg_vis_init,
-    sift_agg_vis_trusted,
+use crate::agg_core::exec::CSiftBatchSel;
+use crate::f2::agg::common::{err_failed, err_status, host_alloc_in, host_free_ptr};
+use crate::f2::agg::scan::fetch_part::{
+    sift_f2_scan_count_granules, sift_f2_scan_set_deferred, sift_f2_scan_set_dict_leaves,
 };
-use crate::f2e_f2agg_ffi::scan_zones::agg_zones::zone_tests_impl;
-use crate::f2e_f2agg_ffi::scan_zones::ext_preds::scan_set_ext_impl;
-use crate::f2e_f2agg_ffi::scan_zones::scan_set_zones_impl;
-use crate::f2e_f2agg_ffi::{host_alloc_in, host_free_ptr};
-use crate::r3_aex_ffi::agg_abi::{CSiftAggScanStats, CSiftAggSpec};
-use crate::r3_aex_ffi::vet::sift_agg_vet_fence;
-use crate::r3_f2_pc_ffi::pg_rs_call;
-use crate::r3_f2as_ffi::agg_datum_sink::{sift_f2_agg_flush_grans, sift_f2_agg_scan_leaves};
-use crate::r3_f2as_ffi::agg_qual_dim::sift_r3_rs_agg_scan_set_dyn;
-use crate::r3_f2as_ffi::agg_table_arms::{
+use crate::f2::agg::scan::zones::agg_zones::zone_tests_impl;
+use crate::f2::agg::scan::zones::ext_preds::scan_set_ext_impl;
+use crate::f2::agg::scan::zones::scan_set_zones_impl;
+use crate::f2::agg::source::datum_sink::{sift_f2_agg_flush_grans, sift_f2_agg_scan_leaves};
+use crate::f2::agg::source::qual_dim::sift_r3_rs_agg_scan_set_dyn;
+use crate::f2::agg::source::table_arms::{
     sift_r3_rs_agg_scan_set_rows_bound, sift_r3_rs_agg_scan_table_morsels,
     sift_r3_rs_agg_scan_table_run,
 };
-use crate::r3_f2as_ffi::scan_fetch_part::{
-    sift_f2_scan_count_granules, sift_f2_scan_set_deferred, sift_f2_scan_set_dict_leaves,
+use crate::f2::agg::stats::colstat::{
+    sift_agg_vis_ask_index_ver, sift_agg_vis_fence, sift_agg_vis_free, sift_agg_vis_init,
+    sift_agg_vis_trusted,
 };
-use crate::r3_f2as_ffi::{err_failed, err_status};
+use crate::f2::storage::common::pg_rs_call;
+use crate::r3_aex_ffi::agg_abi::{CSiftAggScanStats, CSiftAggSpec};
+use crate::r3_aex_ffi::vet::sift_agg_vet_fence;
 
 /// Rust entrypoint for `sift_agg_scan_run_ext` (via 1-line `SIFT_RS_CALL` in `f2_agg_pg_scan.c`).
 ///
@@ -328,8 +327,8 @@ pub unsafe extern "C" fn sift_rs_agg_scan_morsel(
                 );
                 (*s).plan_fenced = true;
             }
-            (*s).all_visible = (pref.flags & SIFT_PAR_PART_ALL_VISIBLE) != 0
-                || ((pref.flags & SIFT_PAR_PART_L0_SLAB) == 0
+            (*s).all_visible = (pref.hdr.flags & SIFT_PAR_PART_ALL_VISIBLE) != 0
+                || ((pref.hdr.flags & SIFT_PAR_PART_L0_SLAB) == 0
                     && part_visible(s, ptr::addr_of!(pref.desc).cast()));
             sift_pg_scan_exec_op(
                 16,

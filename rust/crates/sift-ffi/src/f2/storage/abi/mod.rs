@@ -14,9 +14,9 @@ pub mod structs;
 use core::ffi::{c_char, c_int, c_void};
 
 #[cfg(feature = "host-pg")]
-use crate::f2_store::store::types_scan::CSiftGranuleView;
+use crate::f2::storage::abi::base::CGranuleDesc;
 #[cfg(feature = "host-pg")]
-use crate::f2d_storage_ffi::abi::CGranuleDesc;
+use crate::f2::storage::store::types_scan::CSiftGranuleView;
 
 #[cfg(feature = "host-pg")]
 pub use sift_abi::format::SIFT_BOUND_BYTES;
@@ -27,7 +27,6 @@ pub(crate) use sift_abi::pg::PG_MAX_ALLOC_SIZE;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 
 #[cfg(feature = "host-pg")]
-#[allow(unused_imports)]
 pub use crate::abi::consts::SIFT_MANIFEST_TIME_COLS;
 
 /// C-ABI mirror of `SiftPartBuf` in `src/col/f2/part/format.h`.
@@ -160,12 +159,10 @@ pub(crate) struct CSiftFfiFrame {
 
 /// C-ABI mirror of PostgreSQL `MemoryContextCallback` (24 bytes).
 #[cfg(feature = "host-pg")]
-#[allow(unused_imports)]
 pub(crate) use crate::abi::pg_types::PgMemoryContextCallback as PgMcxtCallback;
 
 /// C-ABI mirror of `SiftChunkRef` in `src/col/f2/part/format.h` (16 bytes).
 #[cfg(feature = "host-pg")]
-#[allow(unused_imports)]
 pub use crate::abi::sift_types::SiftChunkRef as CSiftChunkRef;
 
 #[cfg(feature = "host-pg")]
@@ -254,49 +251,39 @@ pub struct CTierReadReq {
 
 pub use crate::f2::storage::abi::consts::SIFT_KEY_PLAN_EMPTY;
 pub const SIFT_TTL_PARTIAL: i32 = 1;
-#[allow(unused_imports)]
 pub use crate::f2::consts::SIFT_TTL_EXPIRED;
 
 #[cfg(feature = "host-pg")]
-#[allow(unused_imports)]
 pub(crate) use crate::abi::consts::SIFT_CDLA_DIRTY_TIME0;
 #[cfg(feature = "host-pg")]
-#[allow(unused_imports)]
 pub(crate) use crate::abi::consts::SIFT_CDLA_DIRTY_TIME1;
 #[cfg(feature = "host-pg")]
-#[allow(unused_imports)]
+pub(crate) use crate::f2::consts::SIFT_DICT_KIND_STR;
+#[cfg(feature = "host-pg")]
 pub(crate) use crate::f2::consts::SIFT_PARTENTRY_TAIL_BACKED;
 #[cfg(feature = "host-pg")]
 pub(crate) use sift_f2_manifest::wire::SIFT_PARTENTRY_HAS_COL_DELTA;
-#[cfg(feature = "host-pg")]
-pub(crate) const SIFT_DICT_KIND_STR: u8 = 0;
 
 #[cfg(feature = "host-pg")]
-#[allow(unused_imports)]
 pub(crate) use crate::f2::consts::SIFT_PAG_BUDGET_SLACK;
 #[cfg(feature = "host-pg")]
 pub(crate) use sift_f2_part::lookup::SIFT_DERIVED_LEAF_BASE;
 #[cfg(feature = "host-pg")]
 pub(crate) const OFF_PART_HDR_NGRANULES: usize = 48;
 #[cfg(feature = "host-pg")]
-pub(crate) const DERIVED_DICT_BYTES: u64 = 32u64 << 20;
+pub(crate) use crate::f2::consts::DERIVED_DICT_BYTES;
 #[cfg(feature = "host-pg")]
-#[allow(unused_imports)]
 pub(crate) use crate::f2::consts::SEC_LOOKUP_DEPS;
 #[cfg(feature = "host-pg")]
-#[allow(unused_imports)]
 pub(crate) use crate::f2::consts::SEC_LOOKUP_RAW_CUBE;
 #[cfg(feature = "host-pg")]
 pub(crate) const OFF_DLPART_PREAGG: usize = 272;
 
 #[cfg(feature = "host-pg")]
-#[allow(unused_imports)]
 pub(crate) use crate::f2::consts::SIFT_DERIVED_GRANULE_PAYLOAD;
 #[cfg(feature = "host-pg")]
-#[allow(unused_imports)]
 pub(crate) use crate::f2::consts::SIFT_DERIVED_LOOKUP_STAMPS;
 #[cfg(feature = "host-pg")]
-#[allow(unused_imports)]
 pub(crate) use crate::f2::consts::SIFT_DERIVED_UNSETTLED_DV;
 #[cfg(feature = "host-pg")]
 pub(crate) const OFF_LEDGER_N: usize = 264;
@@ -324,7 +311,6 @@ pub(crate) const LISTING_CAP: usize = 128;
 #[cfg(feature = "host-pg")]
 pub(crate) const KEY_SLOT_LEN: usize = 160;
 #[cfg(feature = "host-pg")]
-#[allow(unused_imports)]
 pub(crate) use crate::f2::consts::SIFT_TIER_FETCH_BATCH;
 #[cfg(feature = "host-pg")]
 pub(crate) const S3_PART_MIN: u64 = 16 << 20;
@@ -365,7 +351,6 @@ unsafe extern "C" {
 
 }
 #[cfg(feature = "host-pg")]
-#[allow(unused_imports)]
 pub(crate) use crate::pg::externs::sift_pg_raise_status;
 
 #[cfg(feature = "host-pg")]
@@ -397,13 +382,7 @@ pub(crate) unsafe fn sift_granule_open_part(
 ) -> CSiftGranuleView {
     {
         let _r = unsafe {
-            crate::r3_col_ffi::gran_tramps_b::sift_granule_open_part(
-                rel,
-                part,
-                rec,
-                len,
-                desc.cast(),
-            )
+            crate::col::gran::tramps_b::sift_granule_open_part(rel, part, rec, len, desc.cast())
         };
         unsafe { core::ptr::read((&raw const _r).cast()) }
     }
@@ -415,5 +394,5 @@ pub(crate) unsafe fn sift_part_granule_dir(
     rel: *mut c_void,
     part: *const c_void,
 ) -> *mut CGranuleDesc {
-    (unsafe { crate::r3_col_ffi::gran_tramps_b::sift_part_granule_dir(rel, part) }).cast()
+    (unsafe { crate::col::gran::tramps_b::sift_part_granule_dir(rel, part) }).cast()
 }

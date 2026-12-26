@@ -1,7 +1,7 @@
 //! FFI bridge for full `lineage.c`, `transform_log.c` event reading, and
 //! `transform_draft.c` draft-free / inline-collection operations.
 
-use crate::f2d_storage_ffi::compact_visit;
+use crate::f2::storage::common::compact_visit;
 use core::cell::RefCell;
 use core::ffi::c_void;
 use core::ptr;
@@ -20,37 +20,31 @@ use sift_f2_compact::xform_draft_ops::build_legacy_lineage_fallback;
 use sift_f2_compact::xform_wire::{
     CorrParseErr, EventParseErr, XformEvCache, parse_corr_bytes_layout, parse_event_bytes_layout,
 };
-use sift_f2_wire::tags::SiftSectionTag;
 use sift_host::SiftError;
 
-use crate::f2d_storage_ffi::abi::{
+use crate::f2::storage::abi::base::{
     CRelFileLocator, INVALID_BLOCK_NUMBER, SEC_COMPACT_SOURCE_GENS, SEC_GRANULE_SOURCE_GENS,
-    pg_alloc, pg_free, sift_f2d_mcxt_switch, sift_f2d_part_section, sift_f2d_rel_locator,
+    pg_free, sift_f2d_mcxt_switch, sift_f2d_part_section, sift_f2d_rel_locator,
 };
-use crate::f2d_storage_ffi::abi_structs::{
+use crate::f2::storage::abi::structs::{
     CSiftCompactLineageGran, CSiftCompactLineageSrc, CSiftPart, CSiftTransformEvent,
     CSiftTransformEventView,
 };
-use crate::f2d_storage_ffi::compact_core_ffi::xform_log_api::{
+use crate::f2::storage::common::{corrupt_err, invalid_err, oom_err};
+use crate::f2::storage::compact::exec_core::xform_log_api::{
     open_part_try, read_sec_raw_try, with_scratch_mcxt,
 };
-use crate::f2d_storage_ffi::xform_draft_ffi::CSiftTransformDraft;
-use crate::f2d_storage_ffi::xform_ops_ffi::{
+use crate::f2::storage::compact::xform_draft::CSiftTransformDraft;
+use crate::f2::storage::compact::xform_ops::{
     CSiftCompactLineageView, c_src_to_rust, opt_off_ptr, pg_dup_slice, rust_src_to_c, to_c_clng_hdr,
 };
-use crate::f2d_storage_ffi::xform_root_cache_ffi::CSiftTransformDirEntry;
-use crate::f2d_storage_ffi::{corrupt_err, invalid_err, oom_err};
+use crate::f2::storage::compact::xform_root_cache::CSiftTransformDirEntry;
 use crate::ffi_guard;
 use crate::guard::opt_slice;
 
-#[allow(unused_imports)]
-use crate::f2::consts::SEC_COMPACT_LINEAGE;
-#[allow(unused_imports)]
-use crate::f2::consts::SEC_JOIN_SOURCE_GENS;
-#[allow(unused_imports)]
-use crate::f2::consts::SEC_TRANSFORM_CORRECTIONS;
-#[allow(unused_imports)]
-use crate::f2::consts::SEC_TRANSFORM_EVENT;
+use crate::f2::consts::{
+    SEC_COMPACT_LINEAGE, SEC_JOIN_SOURCE_GENS, SEC_TRANSFORM_CORRECTIONS, SEC_TRANSFORM_EVENT,
+};
 
 thread_local! {
     static XFORM_EV_CACHE: RefCell<XformEvCache> = const { RefCell::new(XformEvCache::new()) };
@@ -368,7 +362,6 @@ pub(crate) unsafe extern "C" fn sift_rs_xform_read_part_ev(
 ///
 /// # Safety
 /// `d` may be null or a valid `SiftTransformDraft`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_transform_draft_free(d: *mut CSiftTransformDraft) {
     if d.is_null() {
         return;
@@ -399,7 +392,6 @@ pub unsafe extern "C" fn sift_transform_draft_free(d: *mut CSiftTransformDraft) 
 ///
 /// # Safety
 /// `v` may be null or a valid `SiftTransformEventView`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_transform_event_free(v: *mut CSiftTransformEventView) {
     if v.is_null() {
         return;
@@ -601,12 +593,4 @@ pub(crate) unsafe extern "C" fn sift_rs_lineage_read_part_sections(
         }
         Ok(())
     })
-}
-
-/// Helper for `pg_alloc` returning non-null error.
-#[allow(dead_code)]
-pub(crate) fn alloc_bytes_pg(n: usize) -> Result<*mut u8, SiftError> {
-    // SAFETY: allocates in current PG MemoryContext.
-    let p = unsafe { pg_alloc(ptr::null_mut(), n.max(1), false) }.cast::<u8>();
-    if p.is_null() { Err(oom_err()) } else { Ok(p) }
 }

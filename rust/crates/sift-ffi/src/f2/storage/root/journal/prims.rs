@@ -7,16 +7,16 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_manifest::journal::SiftKeyJrnlHeader;
 use sift_f2_wire::key_journal::Edit;
 
-use crate::f2d_storage_ffi::abi::CRelFileLocator;
-use crate::f2d_storage_ffi::err_from_buf;
-pub(crate) use crate::f2d_storage_ffi::f2_journal_ffi::host_ops::{
+use crate::f2::storage::abi::base::CRelFileLocator;
+use crate::f2::storage::common::err_from_buf;
+use crate::f2::storage::root::host::F2rCall;
+pub(crate) use crate::f2::storage::root::journal::host_ops::{
     sift_f2s3_jrnl_added_extract_try, sift_f2s3_jrnl_check_drop_nn_try,
     sift_f2s3_jrnl_consumer_key_try, sift_f2s3_jrnl_discover_specs_try,
     sift_f2s3_jrnl_ended_keys_try, sift_f2s3_jrnl_heap_fetch_map_try, sift_f2s3_jrnl_ident_ops_try,
     sift_f2s3_jrnl_shm_lookup, sift_f2s3_jrnl_shm_publish, sift_f2s3_jrnl_sole_unique_cands_try,
     sift_f2s3_jrnl_tuple_map_hash_try,
 };
-use crate::f2d_storage_ffi::f2_root_host::F2rCall;
 use sift_host::SiftError;
 
 pub const SIFT_KJ_SLOTS: usize = 16;
@@ -25,16 +25,12 @@ pub const SIFT_KJ_AGE_MAX: u32 = 1 << 30;
 pub const SIFT_KJ_VERSION_LEGACY: u16 = 1;
 pub const SIFT_KJ_VERSION_V2: u16 = 2;
 
-#[allow(unused_imports)]
-pub use crate::abi::consts::SIFT_CONN_NO_JOURNAL;
-#[allow(unused_imports)]
-pub use crate::abi::consts::SIFT_CONN_OK;
+pub use crate::abi::consts::{SIFT_CONN_NO_JOURNAL, SIFT_CONN_OK};
 pub const SIFT_CONN_NOT_COMPLETE: c_int = 2;
 pub const SIFT_CONN_LINEAGE: c_int = 3;
 pub const SIFT_CONN_TRIMMED: c_int = 4;
 pub const SIFT_CONN_SNAPSHOT: c_int = 5;
 pub const SIFT_CONN_AGED: c_int = 7;
-#[allow(unused_imports)]
 pub use crate::abi::consts::SIFT_CONN_OVERFLOW;
 
 pub const SIFT_JID_OK: c_int = 0;
@@ -48,7 +44,6 @@ pub const SIFT_KJ_ADD: u32 = 2;
 pub const SIFT_KJ_INS: u32 = 3;
 pub const SIFT_KJ_MAP: u32 = 4;
 pub const SIFT_KJ_MAP_COV: u32 = 5;
-#[allow(unused_imports)]
 pub use crate::f2::consts::SIFT_KJ_MULTI_SPEC;
 
 pub const SIFT_KJ_OP_INSERT: u8 = 1;
@@ -159,10 +154,7 @@ pub struct CJrnlColRelCache {
     pub full_mask: u16,
 }
 
-#[inline]
-pub const fn xid_is_normal(xid: u32) -> bool {
-    xid >= 3
-}
+pub(crate) use crate::f2::storage::part::vis::xid_is_normal;
 
 #[inline]
 pub const fn xid_precedes(a: u32, b: u32) -> bool {
@@ -235,7 +227,7 @@ pub unsafe fn sift_f2s3_jrnl_visit(tag: c_int, count: u32) {
 }
 
 pub unsafe fn sift_f2s3_jrnl_test_add(tag: c_int, delta: u64) {
-    crate::f2d_storage_ffi::f2_journal_ffi::host_ops::jrnl_test_add_rs(tag, delta);
+    crate::f2::storage::root::journal::host_ops::jrnl_test_add_rs(tag, delta);
 }
 
 fn jrnl_slot_valid(page: &[u8; sift_f2_wire::page::BLCKSZ], used: usize) -> bool {
@@ -270,7 +262,7 @@ pub unsafe fn sift_f2s3_jrnl_lock_page_try(
     payload_out: *mut *const u8,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    use crate::f2_fsm_manifest_ffi::pg_io::{
+    use crate::f2::manifest::pg_io::{
         BUFFER_LOCK_EXCLUSIVE, BUFFER_LOCK_SHARE, PgBuf, sift_f2_pg_page_expect_try,
     };
     use sift_f2_manifest::journal::{
@@ -329,7 +321,7 @@ pub unsafe fn sift_f2s3_jrnl_lock_page_try(
 }
 
 pub unsafe fn sift_f2s3_jrnl_unlock_buf(buf: c_int) {
-    unsafe { crate::f2_fsm_manifest_ffi::pg_io::sift_f2_pg_buf_unlock_release(buf) };
+    unsafe { crate::f2::manifest::pg_io::sift_f2_pg_buf_unlock_release(buf) };
 }
 
 #[inline]
@@ -354,7 +346,7 @@ unsafe fn jrnl_write_page_inner(
     inval: bool,
     upgrade_v2: bool,
 ) -> Result<(), SiftError> {
-    use crate::f2_fsm_manifest_ffi::pg_io::{PgXlog, sift_f2_pg_rel_locator};
+    use crate::f2::manifest::pg_io::{PgXlog, sift_f2_pg_rel_locator};
     use sift_f2_wire::page::{BLCKSZ, PageWriter, SIFT_PAGE_DATA_OFFSET};
     let mut x = PgXlog::start(index, sift_abi::pg::INVALID_BUFFER)?;
     let pg = x.register_borrowed(buf, 0)?;
@@ -368,7 +360,7 @@ unsafe fn jrnl_write_page_inner(
         })?;
         let _ = pw.seal();
         if !is_hdr || inval {
-            crate::f2d_storage_ffi::f2_journal_ffi::host_ops::sift_f2s3_jrnl_shm_inval_rs(
+            crate::f2::storage::root::journal::host_ops::sift_f2s3_jrnl_shm_inval_rs(
                 sift_f2_pg_rel_locator(index).cast(),
             );
         }
@@ -376,7 +368,7 @@ unsafe fn jrnl_write_page_inner(
     x.finish()?;
     if upgrade_v2 {
         crate::guard::host_try(|eb| unsafe {
-            crate::f2d_storage_ffi::f2_root_rel_ffi::prims::sift_f2s3_meta_upgrade_apply_try(
+            crate::f2::storage::root::rel::prims::sift_f2s3_meta_upgrade_apply_try(
                 index,
                 sift_f2_wire::caps::SIFT_F2_FMT_2_3,
                 sift_f2_wire::caps::SIFT_F23_LOOKUP_JOURNAL_V2,
@@ -406,12 +398,12 @@ pub unsafe fn sift_f2s3_jrnl_create_pages_try(
     h: *mut SiftKeyJrnlHeader,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    use crate::f2_fsm_manifest_ffi::core_io_ops::sift_rs_f2_meta_seal;
-    use crate::f2_fsm_manifest_ffi::fsm_rt_release::{
+    use crate::f2::manifest::core_io_ops::sift_rs_f2_meta_seal;
+    use crate::f2::manifest::fsm_rt_release::{
         alloc_meta_page_top_inner, sift_fsm_release_unpublished_blocks_quiet,
     };
-    use crate::f2_fsm_manifest_ffi::journal_pack_ffi::sift_f2_journal_init_page;
-    use crate::f2_fsm_manifest_ffi::pg_io::{
+    use crate::f2::manifest::journal_pack::sift_f2_journal_init_page;
+    use crate::f2::manifest::pg_io::{
         BUFFER_LOCK_EXCLUSIVE, PgBuf, PgXlog, sift_f2_pg_newlog_write_try,
     };
     use sift_f2_manifest::wire::SiftColMetaPageData;
@@ -471,9 +463,7 @@ pub unsafe fn sift_f2s3_jrnl_create_pages_try(
 unsafe fn jrnl_meta_blk(index: *mut c_void, err: *mut SiftErrBuf) -> Result<u32, SiftStatus> {
     let mut m = sift_f2_manifest::wire::SiftColMetaPageData::default();
     let st = unsafe {
-        crate::f2d_storage_ffi::f2_root_rel_ffi::prims::sift_f2s3_meta_read_direct_try(
-            index, &mut m, err,
-        )
+        crate::f2::storage::root::rel::prims::sift_f2s3_meta_read_direct_try(index, &mut m, err)
     };
     if st != SiftStatus::Ok {
         return Err(st);
@@ -823,7 +813,7 @@ pub unsafe fn sift_f2s3_jrnl_peek_pages_try(
     page_out: *mut u8,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    use crate::f2_fsm_manifest_ffi::pg_io::{BUFFER_LOCK_SHARE, PgBuf};
+    use crate::f2::manifest::pg_io::{BUFFER_LOCK_SHARE, PgBuf};
     use sift_f2_wire::page::BLCKSZ;
     unsafe {
         crate::guard::run_ffi(err, || {

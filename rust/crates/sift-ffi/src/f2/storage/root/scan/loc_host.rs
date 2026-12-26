@@ -8,22 +8,22 @@ use core::ptr;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{SiftErrBuf, SiftStatus};
 
-use crate::f2_fsm_manifest_ffi::mf_io::CSiftStructRead;
-use crate::f2_fsm_manifest_ffi::mf_rt_read::{
+use crate::f2::manifest::mf_io::CSiftStructRead;
+use crate::f2::manifest::mf_rt_read::{
     find_key_ver_inner, mf_read_meta_inner, struct_read_end_inner, struct_read_push_inner,
 };
-use crate::f2d_storage_ffi::abi_structs::{CSiftF2PartPin, CSiftPartitionEntry};
-use crate::f2d_storage_ffi::f2_cache_ffi::CSiftPlanSnapshot;
-use crate::f2d_storage_ffi::f2_root_host::F2rCall;
-use crate::f2d_storage_ffi::f2_root_scan_ffi::locate::CSiftF2Loc;
-use crate::f2d_storage_ffi::f2_root_scan_ffi::locate_ops::sift_f2s3_loc_indexed_probe_rs;
-use crate::f2d_storage_ffi::f2_root_scan_ffi::scan_prims::{
+use crate::f2::storage::abi::structs::{CSiftF2PartPin, CSiftPartitionEntry};
+use crate::f2::storage::common::pg_mcxt_reset;
+use crate::f2::storage::l0::delvec::CChainStamp;
+use crate::f2::storage::root::cache::CSiftPlanSnapshot;
+use crate::f2::storage::root::host::F2rCall;
+use crate::f2::storage::root::scan::locate::CSiftF2Loc;
+use crate::f2::storage::root::scan::locate_ops::sift_f2s3_loc_indexed_probe_rs;
+use crate::f2::storage::root::scan::scan_prims::{
     sift_f2s3_loc_filter_key_marks_try, sift_f2s3_loc_pin_open_try, sift_f2s3_loc_pin_release,
     sift_f2s3_loc_visit_gran_try,
 };
 use crate::guard::{host_try, run_ffi};
-use crate::r3_f2_gp_ffi::delvec_ffi::CChainStamp;
-use crate::r3_f2_pc_ffi::pg_mcxt_reset;
 
 use crate::f2::storage::abi::consts::SIFT_PARTENTRY_TAIL_BACKED;
 
@@ -59,8 +59,8 @@ pub(super) unsafe fn loc_slab_check_rs(
                 let in_rec = ac.b[1];
                 let ap = ac.u[2];
                 if !*l0_known_inout || in_rec || *appends_inout != ap {
-                    let mut tv = crate::f2_fsm_manifest_ffi::CSiftPartTailView::none(true);
-                    crate::f2_fsm_manifest_ffi::mf_rt_tail::part_tail_read_captured_inner(
+                    let mut tv = crate::f2::manifest::common::CSiftPartTailView::none(true);
+                    crate::f2::manifest::mf_rt_tail::part_tail_read_captured_inner(
                         rel,
                         &*entry.cast(),
                         snap_ver,
@@ -81,7 +81,7 @@ pub(super) unsafe fn loc_slab_check_rs(
             if !need_bounds && refresh {
                 let mut cur: CChainStamp = zeroed();
                 host_try(|eb| {
-                    crate::r3_f2_gp_ffi::l0_ffi::slab::sift_r3_l0_slab_stamp(
+                    crate::f2::storage::l0::ops::slab::sift_r3_l0_slab_stamp(
                         rel, e.part_id, lh, &mut cur, eb,
                     )
                 })?;
@@ -100,7 +100,7 @@ pub(super) unsafe fn loc_slab_check_rs(
                 let spec = ec.p[1];
                 let (mut tmin, mut tmax) = (0u64, 0u64);
                 host_try(|eb| {
-                    crate::r3_f2_gp_ffi::l0_ffi::slab::sift_r3_l0_slab_tid_bounds(
+                    crate::f2::storage::l0::ops::slab::sift_r3_l0_slab_tid_bounds(
                         rel,
                         e.part_id,
                         lh,
@@ -155,7 +155,7 @@ impl Drop for LocOuterGuard {
         unsafe {
             if !self.done {
                 if !(*self.loc).gb.is_null() {
-                    crate::r3_f2_gp_ffi::gbuf_ffi::gbuf::sift_f2_gbuf_unref((*self.loc).gb);
+                    crate::f2::storage::l0::gbuf::gbuf::sift_f2_gbuf_unref((*self.loc).gb);
                 }
                 ptr::write_bytes(self.loc, 0, 1);
             }
@@ -202,7 +202,7 @@ pub(super) unsafe fn loc_cb_inner(
             loop {
                 let mut nxt: c_int = -1;
                 host_try(|eb| {
-                    crate::r3_f2_gp_ffi::gbuf_ffi::gbuf::sift_r3_gbuf_row_next(
+                    crate::f2::storage::l0::gbuf::gbuf::sift_r3_gbuf_row_next(
                         gb, a.tid, r, &mut nxt, eb,
                     )
                 })?;
@@ -212,14 +212,14 @@ pub(super) unsafe fn loc_cb_inner(
                 r = nxt;
                 let mut dg = ptr::null();
                 host_try(|eb| {
-                    crate::r3_f2_gp_ffi::gbuf_ffi::dv::sift_r3_pin_dv_granule(
+                    crate::f2::storage::l0::gbuf::dv::sift_r3_pin_dv_granule(
                         a.rel, pin_p, gran_id, &mut dg, eb,
                     )
                 })?;
                 let mut dead = false;
                 if !dg.is_null() {
                     host_try(|eb| {
-                        crate::r3_f2_gp_ffi::delvec_ffi::dv_exports::sift_r3_dv_row_deleted(
+                        crate::f2::storage::l0::delvec::dv_exports::sift_r3_dv_row_deleted(
                             dg,
                             r as u16,
                             a.xc.cast(),
@@ -250,7 +250,7 @@ pub(super) unsafe fn loc_cb_inner(
             }
         } else {
             host_try(|eb| {
-                crate::r3_f2_gp_ffi::gbuf_ffi::gbuf::sift_r3_gbuf_row_next(
+                crate::f2::storage::l0::gbuf::gbuf::sift_r3_gbuf_row_next(
                     gb, a.tid, -1, &mut row, eb,
                 )
             })?;
@@ -259,7 +259,7 @@ pub(super) unsafe fn loc_cb_inner(
             return Ok(false);
         }
         (*a.loc).entry = *entry;
-        (*a.loc).gb = crate::r3_f2_gp_ffi::gbuf_ffi::gbuf::sift_f2_gbuf_ref(gb);
+        (*a.loc).gb = crate::f2::storage::l0::gbuf::gbuf::sift_f2_gbuf_ref(gb);
         (*a.loc).row = row as u16;
         Ok(true)
     }
@@ -294,8 +294,7 @@ pub(super) unsafe fn loc_point_rs(
             host_try(|eb| ic.e(115, eb))?;
             let guarded = ic.b[0];
             let is_index = ic.b[1];
-            let gcache_get_fn =
-                crate::r3_tbl2_ffi::tbl_f2_api_cache::sift_f2_gcache_get as *const c_void;
+            let gcache_get_fn = crate::table::f2::api_cache::sift_f2_gcache_get as *const c_void;
             let loc_cb_fn = loc_cb_sentinel as *const c_void;
             let mut loc_arg = LocCbArg {
                 rel,
@@ -378,7 +377,7 @@ pub(super) unsafe fn loc_point_rs(
                         rc.i[0] = 4;
                         rc.e_void(115);
                         let mut end_i: c_int = 0;
-                        let first_i = crate::f2d_storage_ffi::prune_ffi::sift_f2_key_partitions(
+                        let first_i = crate::f2::storage::part::prune::sift_f2_key_partitions(
                             (*v).partitions.cast(),
                             (*v).npartitions,
                             range.cast(),
@@ -403,7 +402,7 @@ pub(super) unsafe fn loc_point_rs(
                                 if (*d).tid_max != 0 && ((*d).tid_min > tid || (*d).tid_max < tid) {
                                     continue;
                                 }
-                                if !crate::f2d_storage_ffi::prune_ffi::sift_f2_key_range_meets(
+                                if !crate::f2::storage::part::prune::sift_f2_key_range_meets(
                                     d.cast(),
                                     range.cast(),
                                 ) {
@@ -515,18 +514,17 @@ pub(super) unsafe fn loc_point_rs(
                     cv = (*v).manifest_version;
                     let mut ok = if published {
                         found
-                            && crate::f2_fsm_manifest_ffi::mf_rt_read::recheck_version_inner(&sr.0)?
-                                == cv
+                            && crate::f2::manifest::mf_rt_read::recheck_version_inner(&sr.0)? == cv
                     } else if found && remap.is_null() {
                         check.is_null()
-                            || crate::f2_fsm_manifest_ffi::mf_rt_read::entry_current_inner(
+                            || crate::f2::manifest::mf_rt_read::entry_current_inner(
                                 rel,
                                 (&raw const (*loc).entry).cast(),
                                 cv,
                                 &mut cv,
                             )?
                     } else {
-                        crate::f2d_storage_ffi::f2_root_rel_ffi::meta_ops::read_meta_inner(rel)?
+                        crate::f2::storage::root::rel::meta_ops::read_meta_inner(rel)?
                             .manifest_version
                             == cv
                     };
@@ -544,7 +542,7 @@ pub(super) unsafe fn loc_point_rs(
                         break;
                     }
                     if !(*loc).gb.is_null() {
-                        crate::r3_f2_gp_ffi::gbuf_ffi::gbuf::sift_f2_gbuf_unref((*loc).gb);
+                        crate::f2::storage::l0::gbuf::gbuf::sift_f2_gbuf_unref((*loc).gb);
                     }
                     ptr::write_bytes(loc, 0, 1);
                     found = false;

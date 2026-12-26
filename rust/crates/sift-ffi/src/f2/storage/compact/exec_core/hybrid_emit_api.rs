@@ -1,8 +1,7 @@
 //! Subpart emission and side-split orchestration split from `hybrid_write_api.rs`.
-#![allow(unused_imports)]
 
-use crate::maint_pg_ffi::runtime::sift_maint_objects;
-use core::ffi::{c_char, c_int, c_void};
+use crate::sys::maint::runtime::sift_maint_objects;
+use core::ffi::{c_int, c_void};
 use core::mem::{size_of, zeroed};
 use core::ptr;
 
@@ -10,41 +9,39 @@ use sift_abi::format::{
     SIFT_F2_FMT_2_4, SIFT_PAGE_PAYLOAD, SIFT_PART_EXT_PREAGG, SIFT_PART_EXT_TID_HASH,
     SIFT_PART_FLAG_ALL_VISIBLE, SIFT_PART_FLAG_BUILT, SIFT_PART_FLAG_UNFROZEN,
 };
-use sift_f2_wire::tags::SiftSectionTag;
 use sift_f2_wire::transform_log::SIFT_XFORM_F_COL_LINEAGE;
 
-use crate::f2_derived_compact_ffi::compact_epoch::sift_epoch_part_flag;
-use crate::f2_part_l0_ffi::vers_codec::sift_vers_v2_maybe_compact;
-use crate::f2d_storage_ffi::abi::{
-    CGranuleDesc, CPartBuf, CSecInput, SIFT_SEC_FLAG_REQUIRED, pg_alloc, pg_free,
+use crate::f2::storage::abi::base::{
+    CCrcSecInput, CGranuleDesc, CPartBuf, SIFT_SEC_FLAG_REQUIRED, pg_alloc, pg_free,
     sift_f2d_alloc_huge, sift_f2d_format_version, sift_f2d_limit_skip_off_max,
     sift_f2d_mcxt_switch, sift_f2d_meta_read_f2, sift_f2d_meta_upgrade_minor_try,
     sift_f2d_repalloc_huge,
 };
-use crate::f2d_storage_ffi::abi_structs::{
+use crate::f2::storage::abi::structs::{
     CSiftHybridCtx, CSiftHybridOutGran, CSiftPart, CSiftPartDesc,
 };
-use crate::f2d_storage_ffi::compact_corr_row_ffi::sift_corr_row_attach_draft;
-use crate::f2d_storage_ffi::compact_exec_ffi::CSiftCompactResult;
-use crate::f2d_storage_ffi::corrupt_err;
-use crate::f2d_storage_ffi::hybrid_emit_ffi::{
+use crate::f2::storage::common::{corrupt_err, pg_rs_call};
+use crate::f2::storage::compact::corr_row::sift_corr_row_attach_draft;
+use crate::f2::storage::compact::epoch::sift_epoch_part_flag;
+use crate::f2::storage::compact::exec::CSiftCompactResult;
+use crate::f2::storage::compact::hybrid_emit::{
     sift_rs_hyb_emit_assemble_meta, sift_rs_hyb_emit_aux_secs,
 };
-use crate::f2d_storage_ffi::hybrid_exec_ffi::{
+use crate::f2::storage::compact::hybrid_exec::{
     sift_hybrid_build_dicts_section, sift_hybrid_tid_hash_single_pass,
 };
-use crate::f2d_storage_ffi::hybrid_ops_ffi::{
+use crate::f2::storage::compact::hybrid_ops::{
     sift_rs_hyb_choose_splits, sift_rs_hyb_emit_dir_layout,
 };
-use crate::f2d_storage_ffi::hybrid_splice_ffi::sift_hybrid_splice_preagg;
-use crate::r3_f2_gp_ffi::f2_part_ffi::api::sift_part_read_section;
-use crate::r3_f2_gp_ffi::granule_part_ffi::sift_part_add_section;
-use crate::r3_f2_pc_ffi::pg_rs_call;
+use crate::f2::storage::compact::hybrid_splice::sift_hybrid_splice_preagg;
+use crate::f2::storage::granule::part::sift_part_add_section;
+use crate::f2::storage::l0::vers_codec::sift_vers_v2_maybe_compact;
+use crate::f2::storage::part::base::api::sift_part_read_section;
 
 use super::hybrid_point_api::sift_hybrid_rebuild_point_dir;
 use super::hybrid_write_api::{
     CSiftPartIn, HybFill, add_kll_section, hyb_fill_cb, hyb_fill_drop_rec, part_inline_sec_bytes,
-    part_key_bounds, spec_int_keys,
+    part_key_bounds,
 };
 use super::pg_try::{SIFT_MAX_PART_LEVEL, part_zones_time_bounds, run_pg_call};
 use super::plan_api::sift_hybrid_lookup_splice;
@@ -56,58 +53,30 @@ use super::xform_log_api::sift_transform_encode_inline;
 
 use crate::f2::storage::abi::consts::SIFT_F25_COL_LINEAGE_DIGEST;
 
-#[allow(unused_imports)]
-use crate::abi::consts::SEC_GRANULES;
-#[allow(unused_imports)]
-use crate::abi::consts::SEC_SCHEMA;
-#[allow(unused_imports)]
-use crate::abi::consts::SEC_SCHEMA_DEFAULTS;
-#[allow(unused_imports)]
-use crate::abi::consts::SEC_TID_HASH;
-#[allow(unused_imports)]
-use crate::abi::consts::SEC_TID_INDEX;
-#[allow(unused_imports)]
-use crate::f2::consts::SEC_COMPACT_LINEAGE;
-#[allow(unused_imports)]
-use crate::f2::consts::SEC_DERIVED_LIST;
-#[allow(unused_imports)]
-use crate::f2::consts::SEC_DICTS;
-#[allow(unused_imports)]
-use crate::f2::consts::SEC_GRANULE_DIR;
-#[allow(unused_imports)]
-use crate::f2::consts::SEC_GRANULE_STATE;
-#[allow(unused_imports)]
-use crate::f2::consts::SEC_POINT;
-#[allow(unused_imports)]
-use crate::f2::consts::SEC_PREAGG;
-#[allow(unused_imports)]
-use crate::f2::consts::SEC_RANGE_ZONES;
-#[allow(unused_imports)]
-use crate::f2::consts::SEC_TID_OFFSETS;
-#[allow(unused_imports)]
-use crate::f2::consts::SEC_TRANSFORM_EVENT;
-#[allow(unused_imports)]
-use crate::f2::consts::SEC_VARIANT_EXC;
-#[allow(unused_imports)]
-use crate::f2::consts::SEC_VERS;
-#[allow(unused_imports)]
-use crate::f2::consts::SEC_ZONES;
+use crate::abi::consts::{
+    SEC_GRANULES, SEC_SCHEMA, SEC_SCHEMA_DEFAULTS, SEC_TID_HASH, SEC_TID_INDEX,
+};
+use crate::f2::consts::{
+    SEC_COMPACT_LINEAGE, SEC_DERIVED_LIST, SEC_DICTS, SEC_GRANULE_DIR, SEC_GRANULE_STATE,
+    SEC_POINT, SEC_PREAGG, SEC_RANGE_ZONES, SEC_TID_OFFSETS, SEC_TRANSFORM_EVENT, SEC_VARIANT_EXC,
+    SEC_VERS, SEC_ZONES,
+};
 
 #[inline]
-unsafe fn sift_manifest_new_gen(rel: *mut c_void, n: u32) -> u64 {
+pub(crate) unsafe fn sift_manifest_new_gen(rel: *mut c_void, n: u32) -> u64 {
     unsafe { crate::f2::storage::compact::exec_core::adopt_api::sift_manifest_new_gen(rel, n) }
 }
 
 #[inline]
 unsafe fn sift_part_add_tstride_section(
-    secs: *mut CSecInput,
+    secs: *mut CCrcSecInput,
     nsec: *mut c_int,
     ng: u32,
     tstride_off: *mut u32,
     tstrides: *const CPartBuf,
 ) {
     unsafe {
-        crate::r3_col_ffi::gran_tramps_b::sift_part_add_tstride_section(
+        crate::col::gran::tramps_b::sift_part_add_tstride_section(
             secs.cast(),
             nsec,
             ng,
@@ -201,7 +170,7 @@ unsafe fn emit_subpart(
                 e,
             )
         });
-        let mut secs: [CSecInput; 30] = zeroed();
+        let mut secs: [CCrcSecInput; 30] = zeroed();
         let mut nsec: c_int = 0;
         let dom_part = (*h.in_parts.add(h.dp.dominant as usize))
             .part
@@ -251,7 +220,7 @@ unsafe fn emit_subpart(
             own_rec: false,
             held_max: 0,
         };
-        secs[nsec as usize] = CSecInput {
+        secs[nsec as usize] = CCrcSecInput {
             tag: SEC_GRANULES,
             flags: SIFT_SEC_FLAG_REQUIRED,
             pad: 0,
@@ -453,7 +422,7 @@ unsafe fn emit_subpart(
         }
         let draft_p = h
             .draft
-            .cast::<crate::f2d_storage_ffi::xform_draft_ffi::CSiftTransformDraft>();
+            .cast::<crate::f2::storage::compact::xform_draft::CSiftTransformDraft>();
         if !draft_p.is_null() && (*draft_p).inline_ok && h.single_out && !(*draft_p).populated {
             let mut tmp_d: CSiftPartDesc = zeroed();
             tmp_d.part_gen = gen_val;
@@ -638,7 +607,6 @@ unsafe fn append_emitted_part(
 
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_hybrid_emit_side`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_hybrid_emit_side(
     hx: *mut CSiftHybridCtx,
     grans: *const CSiftHybridOutGran,

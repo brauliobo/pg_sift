@@ -9,6 +9,7 @@ use core::ptr;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
+use crate::agg_core::exec::sift_host_current_mcxt;
 use crate::f2::cube::abi::{
     SIFT_MPOST_BLOCK, SIFT_MPOST_HDR_RDEP, SIFT_MPOST_MAGIC, SIFT_MPOST_PART_BITMAP,
     SIFT_MPOST_PART_COARSE, SIFT_MPOST_V2_MAGIC, SIFT_MPOST_V2_VER, SIFT_MPOST_VER,
@@ -28,7 +29,6 @@ use crate::f2::cube::mpost::{
 };
 use crate::f2::cube::pfree;
 use crate::f2::cube::wire::WireCurC;
-use crate::flip5_agg_exec::sift_host_current_mcxt;
 
 pub(crate) mod lookup;
 pub(crate) mod merge;

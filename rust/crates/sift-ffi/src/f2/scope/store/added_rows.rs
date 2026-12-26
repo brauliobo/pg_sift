@@ -16,7 +16,6 @@ use super::over_dv::sift_f2b_hook_sc_parts;
 use super::{host_palloc, host_pfree, status_to_err};
 use crate::ffi_guard;
 
-#[allow(unused_imports)]
 pub use crate::f2::consts::SIFT_F2S_SRC_CACHED_SLAB;
 const ADDED_TOP_MAX: usize = 4096;
 const SIFT_F2S_OWN_IN_MAX: usize = 65536;
@@ -34,16 +33,15 @@ pub struct CSiftF2ScopeAdded {
 
 const _: () = assert!(size_of::<CSiftF2ScopeAdded>() == 24);
 
-use super::delta_rt::sift_f2b_hook_added_cells_group;
-use super::delta_rt::sift_f2b_hook_added_keys_info;
-use super::delta_rt::sift_f2b_hook_added_keyset_info;
-use super::delta_rt::sift_f2b_hook_added_keyset_member_apply;
-use super::delta_rt::sift_f2b_hook_added_keyset_member_pm;
-use super::delta_rt::sift_f2b_hook_added_keyset_time;
-use super::delta_rt::sift_f2b_hook_added_run_time_null;
-use super::delta_rt::sift_f2b_hook_added_top_ring_info;
-use super::query_rt::sift_f2b_hook_added_rowset;
-use super::query_rt::sift_pg_over_owns_any_fkeys as sift_f2b_hook_owns_any_fkeys;
+use super::delta_rt::{
+    sift_f2b_hook_added_cells_group, sift_f2b_hook_added_keys_info,
+    sift_f2b_hook_added_keyset_info, sift_f2b_hook_added_keyset_member_apply,
+    sift_f2b_hook_added_keyset_member_pm, sift_f2b_hook_added_keyset_time,
+    sift_f2b_hook_added_run_time_null, sift_f2b_hook_added_top_ring_info,
+};
+use super::query_rt::{
+    sift_f2b_hook_added_rowset, sift_pg_over_owns_any_fkeys as sift_f2b_hook_owns_any_fkeys,
+};
 
 /* ---- 1. added_keys.c ---- */
 

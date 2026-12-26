@@ -54,55 +54,41 @@ use host::{
 use pred::{compile_qual_inner, sift_agg_preagg_bind_preds};
 use stored::close_stored_inner;
 
-use crate::agg_exec_f2_ffi::expr_str::CSiftAggCol;
-use crate::f2_part_l0_ffi::zone_verdict::SiftColDef;
-use crate::f2c_preagg_derived_ffi::preagg_path::sift_preagg_dimension_kind;
-use crate::f2e_f2agg_ffi::agg_totals::{
-    sift_agg_totals_begin, sift_agg_totals_end, sift_agg_totals_set_group,
-};
-use crate::f2e_f2agg_ffi::host_free_ptr;
-use crate::f2e_f2agg_ffi::preagg_dist::bind::sift_agg_preagg_find_cal_dim;
-use crate::f2e_f2agg_ffi::preagg_elem::dicts::sift_agg_preagg_find_dist;
-use crate::f2e_f2agg_ffi::preagg_elem::range::sift_agg_preagg_range_month_aligned;
-use crate::f2e_f2agg_ffi::preagg_elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
-use crate::f2e_f2agg_ffi::preagg_filter::{
+use crate::agg_core::exec::expr_str::CSiftAggCol;
+use crate::agg_core::exec::misc::sift_agg_exact_float;
+use crate::f2::agg::common::{host_free_ptr, sift_host_pg_mcxt_delete};
+use crate::f2::agg::preagg::dist::bind::sift_agg_preagg_find_cal_dim;
+use crate::f2::agg::preagg::elem::dicts::sift_agg_preagg_find_dist;
+use crate::f2::agg::preagg::elem::range::sift_agg_preagg_range_month_aligned;
+use crate::f2::agg::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
+use crate::f2::agg::preagg::filter::{
     sift_agg_preagg_bind_agg_filter, sift_agg_preagg_bind_cond_agg, sift_agg_preagg_fcols_begin,
     sift_agg_preagg_fcols_cubeable,
 };
-use crate::f2e_f2agg_ffi::preagg_map::sift_agg_preagg_bind_map;
-use crate::f2e_f2agg_ffi::preagg_scope::sift_agg_preagg_scope_bind;
-use crate::f2e_f2agg_ffi::preagg_time::CSiftPreaggQual;
+use crate::f2::agg::preagg::map::sift_agg_preagg_bind_map;
+use crate::f2::agg::preagg::scope::sift_agg_preagg_scope_bind;
+use crate::f2::agg::preagg::time::CSiftPreaggQual;
+use crate::f2::agg::source::totals::{
+    sift_agg_totals_begin, sift_agg_totals_end, sift_agg_totals_set_group,
+};
+use crate::f2::preagg::path::sift_preagg_dimension_kind;
+use crate::f2::storage::l0::zone_verdict::SiftColDef;
 use crate::guard::opt_slice;
 use crate::r3_aex_ffi::agg_abi::{CSiftAggScanStats, CSiftAggSpec};
-use crate::r3_agv_ffi::misc::sift_agg_exact_float;
 use crate::r3_apv_ffi::agg_root_ffi::{
     sift_rs_stats_rollup_advice, sift_rs_stats_rollup_needs_advice,
 };
-use crate::r3_f2as_ffi::sift_host_pg_mcxt_delete;
 
 const SIFT_STAT_UNITS_NO_ROLLUP: u32 = 13;
-#[allow(unused_imports)]
-use crate::abi::consts::SAGG_J_RANGE_SMALL;
-#[allow(unused_imports)]
-use crate::abi::consts::SIFT_AGG_SCALE_DATUM;
-pub(crate) use crate::f2::agg::consts::ASRC_RESIDUAL;
-use crate::f2::agg::consts::SAGG_SRC_DIM;
-pub(crate) use crate::f2::agg::consts::SIFT_GVIS_HEAP;
-use crate::f2::agg::consts::SIFT_PDIM_DATE_MONTH;
-pub(crate) use crate::f2::agg::consts::SIFT_PREAGG_DEAD_MAX;
-#[allow(unused_imports)]
+use crate::abi::consts::{SAGG_J_RANGE_SMALL, SIFT_AGG_SCALE_DATUM};
+pub(crate) use crate::f2::agg::consts::{ASRC_RESIDUAL, SIFT_GVIS_HEAP, SIFT_PREAGG_DEAD_MAX};
+use crate::f2::agg::consts::{SAGG_SRC_DIM, SIFT_PDIM_DATE_MONTH};
 pub(crate) use crate::f2::consts::SIFT_GVIS_SETTLED;
 
-#[allow(unused_imports)]
-pub(crate) use crate::f2::consts::SLUG_L0_PART;
-#[allow(unused_imports)]
-pub(crate) use crate::f2::consts::SLUG_NO_MATCHING_CUBE;
-#[allow(unused_imports)]
-pub(crate) use crate::f2::consts::SLUG_NO_PREAGG;
-#[allow(unused_imports)]
-pub(crate) use crate::f2::consts::SLUG_PRED_NOT_IN_CUBE;
+pub(crate) use crate::f2::consts::{
+    SLUG_L0_PART, SLUG_NO_MATCHING_CUBE, SLUG_NO_PREAGG, SLUG_PRED_NOT_IN_CUBE,
+};
 pub(crate) const SLUG_COL_DELTA_PATCH: &[u8] = b"col_delta_patch\0";
-#[allow(unused_imports)]
 pub(crate) use crate::f2::consts::SLUG_UNSETTLED_VIS;
 pub(crate) const SLUG_TOO_MANY_DEAD: &[u8] = b"too_many_dead_rows\0";
 pub(crate) const SLUG_DEAD_UNSUB: &[u8] = b"dead_rows_unsubtractable\0";
@@ -142,7 +128,6 @@ pub(crate) const fn vec_cell_size(t: u32) -> usize {
 ///
 /// # Safety
 /// `d` must be a valid `const SiftColDef *`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_preagg_row_dim(d: *const SiftColDef) -> bool {
     if d.is_null() {
         return false;
@@ -173,7 +158,6 @@ pub(crate) unsafe fn sift_agg_preagg_path_count(
 ///
 /// # Safety
 /// `host` is a valid PG `Relation` when `part_gen != 0`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_dict_gen(host: *const c_void, part_gen: u64) -> u64 {
     if part_gen == 0 || host.is_null() {
         return 0;
@@ -186,7 +170,6 @@ pub unsafe extern "C" fn sift_agg_dict_gen(host: *const c_void, part_gen: u64) -
 ///
 /// # Safety
 /// `ms` is valid mutable; `slug` is a valid NUL-terminated C string.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_note_miss(
     ms: *mut CSiftPreaggMisses,
     rel: *const c_void,
@@ -229,7 +212,6 @@ pub unsafe extern "C" fn sift_preagg_note_miss(
 ///
 /// # Safety
 /// `ms` must be a valid `const SiftPreaggMisses *`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_report_misses(ms: *const CSiftPreaggMisses) {
     if ms.is_null() {
         return;

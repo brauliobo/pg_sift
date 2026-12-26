@@ -1,12 +1,11 @@
 //! Live C-ABI cutover for `src/col/f2/part/vis.c`.
 
 use core::ffi::{c_int, c_void};
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
-use crate::f2d_storage_ffi::abi::{
+use crate::f2::storage::abi::base::{
     CDv, CGranuleDesc, CPartDesc, CPendDelRec, CRowVer, CVisStats, INVALID_BLOCK_NUMBER,
     SEC_TID_INDEX, SIFT_GDESC_ALL_FROZEN, SIFT_GDESC_SINGLE_XACT, SIFT_PART_FLAG_ALL_VISIBLE,
     SIFT_PART_FLAG_DV_SETTLED, SIFT_PART_FLAG_UNFROZEN, pg_free, sift_f2d_dv_cursor_find,
@@ -19,27 +18,20 @@ use crate::f2d_storage_ffi::abi::{
     sift_f2d_xid_horizon_status, sift_f2d_xid_horizon_value, sift_f2d_xid_snapshot_sees,
     sift_f2d_xid_visible_cached,
 };
-use crate::f2d_storage_ffi::abi_structs::CSiftPart;
-use crate::f2d_storage_ffi::{corrupt_err, err_from_buf};
+use crate::f2::storage::abi::structs::CSiftPart;
+use crate::f2::storage::common::{corrupt_err, err_from_buf};
 use crate::ffi_guard;
 
-#[allow(unused_imports)]
 use crate::abi::consts::SNAPSHOT_MVCC;
 use crate::f2::storage::abi::consts::SNAPSHOT_ANY;
 
-#[allow(unused_imports)]
-use crate::abi::consts::SIFT_VIS_GRANULE_SETTLED;
-#[allow(unused_imports)]
-use crate::abi::consts::SIFT_VIS_PER_ROW;
-#[allow(unused_imports)]
+use crate::abi::consts::{SIFT_VIS_GRANULE_SETTLED, SIFT_VIS_PER_ROW};
 use crate::f2::consts::SIFT_VIS_PART_SETTLED_DV;
 use crate::f2::storage::abi::consts::SIFT_VIS_PART_CLEAN;
 
-use crate::f2::storage::abi::consts::SIFT_H_COMMITTED_NEW;
-use crate::f2::storage::abi::consts::SIFT_H_COMMITTED_OLD;
+use crate::f2::storage::abi::consts::{SIFT_H_COMMITTED_NEW, SIFT_H_COMMITTED_OLD};
 
-use crate::f2::storage::abi::consts::SIFT_PD_TID_MASK;
-use crate::f2::storage::abi::consts::SIFT_PD_TID_SUCC;
+use crate::f2::storage::abi::consts::{SIFT_PD_TID_MASK, SIFT_PD_TID_SUCC};
 const SIFT_DV_FLAG_ALL_SETTLED: u32 = 1u32 << 1;
 const TID_INDEX_ENTRY_SIZE: usize = 24;
 
@@ -49,7 +41,7 @@ const fn fxid_is_valid(fxid: u64) -> bool {
 }
 
 #[inline]
-const fn xid_is_normal(xid: u32) -> bool {
+pub(crate) const fn xid_is_normal(xid: u32) -> bool {
     xid >= 3
 }
 
@@ -135,7 +127,6 @@ pub unsafe extern "C" fn sift_vis_part_class(
 
 /// # Safety
 /// `d` and `g` are valid readable pointers.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_vis_granule_inserts_settled(
     d: *const CPartDesc,
     g: *const CGranuleDesc,
@@ -216,7 +207,6 @@ pub unsafe extern "C" fn sift_vis_deleted_cached(c: *mut c_void, xmax: u32, cmax
 
 /// # Safety
 /// `d` points to a readable `SiftPartDesc`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_part_seal_due(d: *const CPartDesc, horizon: u64) -> bool {
     if d.is_null() {
         return false;

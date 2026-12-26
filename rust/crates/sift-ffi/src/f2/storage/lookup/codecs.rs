@@ -3,7 +3,7 @@
 //!
 //! Eliminates all 4 `sift_rs_lookup_raw_*` micro-FFI exports.
 
-use crate::f2c_preagg_derived_ffi::inline_compat::pg_memctx_switch as MemoryContextSwitchTo;
+use crate::f2::preagg::inline_compat::pg_memctx_switch;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::{MaybeUninit, size_of};
 use core::ptr;
@@ -20,42 +20,42 @@ use sift_f2_part::lookup_raw_cube::{assemble_raw_cube_section, deduplicate_raw_c
 use sift_f2_preagg::wire::{SIFT_PCUBE_PER_FACT, SIFT_PREAGG_MAX_CUBES, SIFT_PREAGG_MAX_DIMS};
 
 use crate::c_host::sift_host_free;
-use crate::f2_store::common::host_alloc_bytes;
-use crate::f2_store::preagg::types::SiftPreaggCubeDesc;
-use crate::f2c_preagg_derived_ffi::lookup_deps::SiftDerivedListPart;
-use crate::f2c_preagg_derived_ffi::lookup_read_api::sift_derived_list_raw_cube;
-use crate::f2c_preagg_derived_ffi::preagg_distinct::SiftDictEnc;
-use crate::f2c_preagg_derived_ffi::preagg_ops::SiftPartDictC;
-use crate::f2c_preagg_derived_ffi::preagg_plan::{SiftColIn, SiftPreaggPlan};
-use crate::f2c_preagg_derived_ffi::sift_format_version;
+use crate::f2::preagg::common::sift_format_version;
+use crate::f2::preagg::distinct::SiftDictEnc;
+use crate::f2::preagg::lookup_deps::SiftDerivedListPart;
+use crate::f2::preagg::lookup_read_api::sift_derived_list_raw_cube;
+use crate::f2::preagg::ops::SiftPartDictC;
+use crate::f2::preagg::plan::{SiftColIn, SiftPreaggPlan};
 #[cfg(feature = "testing")]
-use crate::f2c_preagg_derived_ffi::sift_preagg_refresh_stats;
-use crate::f2d_storage_ffi::abi::CGranuleDesc;
-use crate::f2d_storage_ffi::abi_structs::CSiftPart;
+use crate::f2::preagg::sift_preagg_refresh_stats;
+use crate::f2::storage::abi::base::CGranuleDesc;
+use crate::f2::storage::abi::structs::CSiftPart;
+use crate::f2::storage::common::host_alloc_bytes;
+use crate::f2::storage::part::base::read::sift_part_section;
+use crate::f2::storage::preagg::types::SiftPreaggCubeDesc;
 use crate::guard::{opt_slice, opt_slice_mut};
-use crate::r3_f2_gp_ffi::f2_part_ffi::read::sift_part_section;
 
-use crate::f2_store::common::pg_rs_call;
-use crate::f2_store::lookup::raw_map::{
+use crate::f2::storage::common::pg_rs_call;
+use crate::f2::storage::lookup::raw_map::{
     CDerivedListHdr, CRawCubeMap, sift_raw_cube_map_build, sift_raw_cube_source_view,
 };
-use crate::f2_store::preagg::v2_add::{
+use crate::f2::storage::preagg::v2_add::{
     sift_rs_preagg_v2_add_selected, sift_rs_preagg_v2_grow, sift_rs_preagg_v2_remap_images,
     sift_rs_preagg_v2_skip_granule,
 };
-use crate::f2_store::preagg::v2_join::sift_rs_preagg_v2_copy_granule;
-use crate::f2_store::preagg::v2_stage::{
+use crate::f2::storage::preagg::v2_join::sift_rs_preagg_v2_copy_granule;
+use crate::f2::storage::preagg::v2_stage::{
     CPreaggBudget, CPreaggBuild, sift_preagg_v2_rank_leaves, sift_rs_preagg_v2_finish_ng,
 };
-use crate::f2_store::preagg::v2_wire::{CPreaggPart, sift_rs_preagg_part_open_embedded};
+use crate::f2::storage::preagg::v2_wire::{CPreaggPart, sift_rs_preagg_part_open_embedded};
 
-use crate::f2_store::abi::{
+use crate::f2::storage::abi::{
     DERIVED_DICT_BYTES, PgMcxtCallback, SEC_LOOKUP_RAW_CUBE, SIFT_DICT_KIND_STR,
     SIFT_PAG_BUDGET_SLACK, mcxt_register_cb as MemoryContextRegisterResetCallback,
     mcxt_reset_raw as MemoryContextReset,
 };
-use crate::f2_store::common::part_read_section;
-use crate::r3_core_ffi::crt::runtime_ext::sift_mem_allocset_create;
+use crate::f2::storage::common::part_read_section;
+use crate::sys::crt::host::runtime_ext::sift_mem_allocset_create;
 
 /// Shared helper: copies header `H` and populates `dict[0..n]` from decoded descriptors.
 ///
@@ -78,7 +78,7 @@ pub(crate) unsafe fn copy_hdr_and_dicts<H, T>(
         unsafe {
             out.add(i).write(SiftPartDictC {
                 col: SIFT_DERIVED_LEAF_BASE + (i as u16),
-                kind: SIFT_DICT_KIND_STR,
+                kind: SIFT_DICT_KIND_STR as u8,
                 _pad0: 0,
                 n: dn,
                 off: base.add(off_pos).cast::<u32>().cast_mut(),
@@ -215,7 +215,7 @@ pub struct SiftLookupRawCubeBuild {
     skip: bool,
 }
 
-use crate::f2c_preagg_derived_ffi::preagg_api::engine_v2::sift_preagg_v2_begin;
+use crate::f2::preagg::api::engine_v2::sift_preagg_v2_begin;
 
 #[inline]
 unsafe fn sift_part_read_section(
@@ -328,7 +328,7 @@ pub(crate) unsafe fn sift_lookup_raw_begin(
         let hr = &*h;
         let opr = &*out_plan;
         let n_raw = if hr.raw_key_leaf[1] >= 0 { 2 } else { 1 };
-        let old = MemoryContextSwitchTo(cx);
+        let old = pg_memctx_switch(cx);
         let rc = host_alloc_bytes(size_of::<SiftLookupRawCubeBuild>(), true)
             .cast::<SiftLookupRawCubeBuild>();
         (*rc).cx = cx;
@@ -398,7 +398,8 @@ pub(crate) unsafe fn sift_lookup_raw_begin(
         };
         MemoryContextRegisterResetCallback(cx, &raw mut (*rc).dict_cb);
         for i in 0..(n_raw as usize) {
-            (*rc).dict[i] = Box::into_raw(Box::new(LookupDictBuilder::new(DERIVED_DICT_BYTES)));
+            (*rc).dict[i] =
+                Box::into_raw(Box::new(LookupDictBuilder::new(DERIVED_DICT_BYTES as u64)));
         }
         (*rc).budget = CPreaggBudget {
             slack: SIFT_PAG_BUDGET_SLACK,
@@ -406,7 +407,7 @@ pub(crate) unsafe fn sift_lookup_raw_begin(
             ..CPreaggBudget::default()
         };
         (*rc).pa = sift_preagg_v2_begin(&raw const (*rc).raw_plan, ng, &raw mut (*rc).budget);
-        MemoryContextSwitchTo(old);
+        pg_memctx_switch(old);
         rc
     }
 }
@@ -467,7 +468,7 @@ pub(crate) unsafe fn sift_lookup_raw_add(
         if (*rc).skip {
             return false;
         }
-        let old = MemoryContextSwitchTo((*rc).gcx);
+        let old = pg_memctx_switch((*rc).gcx);
         let base_ncols = (*rc).base_ncols as usize;
         let raw_ncols = (*rc).raw_plan.ncols as usize;
         let lg1 = (*rc).h.list_group1;
@@ -575,7 +576,7 @@ pub(crate) unsafe fn sift_lookup_raw_add(
         if !ok {
             (*rc).skip = true;
         }
-        MemoryContextSwitchTo(old);
+        pg_memctx_switch(old);
         MemoryContextReset((*rc).gcx);
         ok
     }
@@ -681,9 +682,7 @@ pub(crate) unsafe fn sift_lookup_raw_copy_granule(
     slot: u32,
     gd: *const CGranuleDesc,
 ) -> bool {
-    crate::f2c_preagg_derived_ffi::f2c_phase_visit(
-        crate::f2c_preagg_derived_ffi::F2C_PV_RAW_COPY_GRANULE,
-    );
+    crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_RAW_COPY_GRANULE);
     if rc.is_null() {
         return false;
     }
@@ -742,9 +741,7 @@ pub(crate) unsafe fn sift_lookup_raw_copy_granule(
             let buf = opt_slice_mut((*pa).cells[k].data, (*pa).cells[k].len as usize);
             let first = *(*pa).first[k].add(slot as usize);
             let last = *(*pa).first[k].add((slot as usize) + 1);
-            crate::f2c_preagg_derived_ffi::f2c_phase_visit(
-                crate::f2c_preagg_derived_ffi::F2C_PV_RAW_ORDER_DIMS,
-            );
+            crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_RAW_ORDER_DIMS);
             order_copied_dims_cells(buf, first, last, csize, cd.ndims, &dim_from[k]);
         }
         true
@@ -899,7 +896,7 @@ pub(crate) unsafe fn sift_lookup_raw_open(
         {
             sift_preagg_refresh_stats.raw_cube_reads += 1;
         }
-        let old = MemoryContextSwitchTo(cx);
+        let old = pg_memctx_switch(cx);
         let mut len: u64 = 0;
         let data = sift_part_read_section(rel, part, SEC_LOOKUP_RAW_CUBE, &mut len);
         let rcp =
@@ -912,7 +909,7 @@ pub(crate) unsafe fn sift_lookup_raw_open(
             (*rcp).dict.as_mut_ptr(),
         );
         if !err.is_null() {
-            MemoryContextSwitchTo(old);
+            pg_memctx_switch(old);
             return ptr::null_mut();
         }
         let mut preagg_out: *mut CPreaggPart = ptr::null_mut();
@@ -934,7 +931,7 @@ pub(crate) unsafe fn sift_lookup_raw_open(
         (*rcp).preagg = preagg_out;
         (*rcp).pa_sec = data.add((*rcp).hdr.preagg_off as usize);
         (*rcp).pa_len = pa_len;
-        MemoryContextSwitchTo(old);
+        pg_memctx_switch(old);
         rcp
     }
 }

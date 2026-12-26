@@ -2,14 +2,13 @@
 //! (`src/col/granule/promo_prefix.c`), backed by `sift_codec` + `CAbiHost`.
 
 use core::ffi::{c_char, c_int};
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_codec::{CcAlg, CcKind, CcMode, CcPolicy, encode_chunk, encode_strs};
 
 use crate::c_host::CAbiHost;
-use crate::f2_store::common::corrupt_data;
+use crate::f2::storage::common::corrupt_data;
 use crate::ffi_guard;
 
 const PREFIX_MAX: usize = 31;

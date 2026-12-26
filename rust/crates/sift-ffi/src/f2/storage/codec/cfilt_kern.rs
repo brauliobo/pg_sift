@@ -5,12 +5,12 @@ use core::slice;
 
 use sift_granule::cfilt::{CfTest, cf_bool};
 
-use crate::f2_store::codec::cfilt_types::{
+use crate::f2::storage::codec::cfilt_types::{
     BLOCK, DictPreflight, active_cf_simd, bitmap_has, bounds_verdict, collect_set_offsets,
     dict_preflight, finish_live, invert_bits, is_range, offset_window, preflight_bits_n,
     prepare_out_and_live, set_bitmap, test_to_rust, width_mask, words_of,
 };
-pub use crate::f2_store::codec::cfilt_types::{
+pub use crate::f2::storage::codec::cfilt_types::{
     SiftCfBounds, SiftCfDict, SiftCfFor, SiftCfKind, SiftCfResult, SiftCfRle, SiftCfSimdOps,
     SiftCfTest,
 };

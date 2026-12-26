@@ -1,7 +1,7 @@
 //! Column-delta input bitmap filtering for `map_preagg` (replacing `sift_agg_map_cd_filter` in
 //! `src/col/f2/agg/map_preagg_bound.c`).
 
-pub(crate) use crate::f2e_f2agg_ffi::leaf_f2e::{
+pub(crate) use crate::f2::agg::leaf::ops::{
     sift_pg_map_filter_inputs_bms, sift_pg_map_pull_quals_attnos,
 };
 use core::ffi::{c_int, c_void};
@@ -10,14 +10,12 @@ use core::ptr;
 use sift_abi::SiftErrBuf;
 use sift_abi::format::SIFT_PCUBE_ELEM_ENUM;
 
-use crate::f2e_f2agg_ffi::map_abi::{CMapBind, CMapF2Store, CMapPreagg, CMapPreaggStored};
-use crate::f2e_f2agg_ffi::map_fold_ffi::DIST_SRC_DIM;
-use crate::f2e_f2agg_ffi::preagg_elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
-use crate::r3_f2as_ffi::err_failed;
+use crate::f2::agg::common::err_failed;
+use crate::f2::agg::map::abi::{CMapBind, CMapF2Store, CMapPreagg, CMapPreaggStored};
+use crate::f2::agg::map::fold::DIST_SRC_DIM;
+use crate::f2::agg::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
 
-use crate::f2::agg::consts::DIST_SRC_ZONE_CONST;
-use crate::f2::agg::consts::MAP_DIST_ONLY;
-use crate::f2::agg::consts::SIFT_PSCOPE_NONE;
+use crate::f2::agg::consts::{DIST_SRC_ZONE_CONST, MAP_DIST_ONLY, SIFT_PSCOPE_NONE};
 
 /// Computes the cube dimension usage bitmask for `map_cd_filter_rs`.
 ///
@@ -91,7 +89,7 @@ unsafe fn mark_leaf(used: &mut [u64], store: &CMapF2Store, leaf: c_int) {
     unsafe {
         let attno = *store.leaf_attno.add(leaf as usize);
         let first = *store.att_first.add(attno as usize);
-        let n = crate::r3_f2as_ffi::store_schema_ops::sift_f2_store_attr_leaves(
+        let n = crate::f2::agg::source::store_schema_ops::sift_f2_store_attr_leaves(
             ptr::addr_of!(*store).cast(),
             c_int::from(attno),
         );

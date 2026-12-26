@@ -9,28 +9,28 @@ use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::f2_fsm_manifest_ffi::fsm_rt_sweep::sift_fsm_note_orphans;
-use crate::f2_fsm_manifest_ffi::mf_io::CSiftManifestEdit;
-use crate::f2_fsm_manifest_ffi::mf_rt_write::commit_many_inner;
-use crate::f2d_storage_ffi::abi::{CPartDesc, CRelFileLocator};
-use crate::f2d_storage_ffi::compact_core_ffi::ext::sift_compact_release_outputs_quiet;
-use crate::f2d_storage_ffi::l0_gc_retire_ffi::{sift_l0_dir_release, sift_l0_flush_retire};
-use crate::f2d_storage_ffi::stor_pg::stor_rel_info;
-use crate::guard::host_try;
-use crate::r3_f2_gp_ffi::bl_pg::{SiftF2BlReq, bl_dsm_fail, bl_fast, bl_op};
-use crate::r3_f2_gp_ffi::du_pg::unit_to_status;
-use crate::r3_f2_gp_ffi::granule_abi::{sift_r3_mcxt_current, sift_r3_mcxt_switch};
-use crate::r3_f2_gp_ffi::l0_ffi::href_fetch::sift_r3_l0h_href_io_init;
-use crate::r3_f2_gp_ffi::l0_ffi::pg_slab::CHrefIo;
-use crate::r3_f2_gp_ffi::l0_ffi::pg_stage::sift_r3_sf_maint_here_available;
-use crate::r3_f2_gp_ffi::l0_ffi::shard_dir::{
+use crate::f2::manifest::fsm_rt_sweep::sift_fsm_note_orphans;
+use crate::f2::manifest::mf_io::CSiftManifestEdit;
+use crate::f2::manifest::mf_rt_write::commit_many_inner;
+use crate::f2::storage::abi::base::{CPartDesc, CRelFileLocator};
+use crate::f2::storage::abi::granule_gp::{sift_r3_mcxt_current, sift_r3_mcxt_switch};
+use crate::f2::storage::build::bl_pg::{SiftF2BlReq, bl_dsm_fail, bl_fast, bl_op};
+use crate::f2::storage::build::du_pg::unit_to_status;
+use crate::f2::storage::compact::exec_core::ext::sift_compact_release_outputs_quiet;
+use crate::f2::storage::l0::gc_retire::{sift_l0_dir_release, sift_l0_flush_retire};
+use crate::f2::storage::l0::ops::href_fetch::sift_r3_l0h_href_io_init;
+use crate::f2::storage::l0::ops::pg_slab::CHrefIo;
+use crate::f2::storage::l0::ops::pg_stage::sift_r3_sf_maint_here_available;
+use crate::f2::storage::l0::ops::shard_dir::{
     CL0Flush, CL0ShardShm, sift_l0_flush_epoch, sift_r3_l0_flush_publish, sift_r3_l0_flush_seal,
 };
-use crate::r3_f2_gp_ffi::l0_ffi::slab::{sift_r3_l0_slab_read_full, sift_r3_l0_slab_write_part};
-use crate::r3_f2_gp_ffi::l0_ffi::{
+use crate::f2::storage::l0::ops::slab::{sift_r3_l0_slab_read_full, sift_r3_l0_slab_write_part};
+use crate::f2::storage::l0::ops::{
     SIFT_L0_SLAB_ADAPT_MAX_PAGES, SIFT_L0_SLAB_WATCHDOG_PAGES, sift_f2_spec_key_sig,
 };
-use crate::r3_f2_gp_ffi::rowbuf_ffi::{CRowBuf, sift_r3_rowbuf_new_named, sift_rowbuf_free};
+use crate::f2::storage::l0::rowbuf::{CRowBuf, sift_r3_rowbuf_new_named, sift_rowbuf_free};
+use crate::f2::storage::root::stor_pg::stor_rel_info;
+use crate::guard::host_try;
 
 use super::pg_l0::{sift_r3_l0_hot_scan_dir_try, sift_r3_l0_part_lock_acquire_try};
 use super::pg_l0_hot::{
@@ -205,7 +205,7 @@ pub unsafe fn sift_r3_l0_hot_flush_body_try(
                 _pad1: 0,
             };
             hf.shards = &raw mut f;
-            let adm_cfg = crate::r3_f2_gp_ffi::granule_part_ffi::write_abi::CPartAdmission {
+            let adm_cfg = crate::f2::storage::granule::part::write_abi::CPartAdmission {
                 started: 0,
                 before_write: Some(rs_admit_hot_part),
                 arg: (&raw mut hf).cast(),
@@ -350,14 +350,14 @@ pub unsafe fn sift_r3_l0_hot_flush_post_try(
     part_level: u8,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut qr = crate::r3_f2_gp_ffi::bl_pg::bl_req(1, 2, rel, ptr::null_mut());
+    let mut qr = crate::f2::storage::build::bl_pg::bl_req(1, 2, rel, ptr::null_mut());
     qr.u64s[0] = part_id;
     unsafe { bl_fast(2, &mut qr) };
-    let mut cr = crate::r3_f2_gp_ffi::bl_pg::bl_req(2, 12, qr.p[1], ptr::null_mut());
+    let mut cr = crate::f2::storage::build::bl_pg::bl_req(2, 12, qr.p[1], ptr::null_mut());
     unsafe { bl_fast(2, &mut cr) };
     if has_part {
         return unsafe {
-            crate::r3_f2_gp_ffi::bl_pg::bl_op_call(
+            crate::f2::storage::build::bl_pg::bl_op_call(
                 4,
                 2,
                 4,

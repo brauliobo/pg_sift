@@ -1,29 +1,22 @@
 //! Thin Rust leaf wrappers backed by `sift_f2s_pg_query`, `sift_f2s_pg_op_a`,
 //! `sift_f2s_phase_visit`, `pl_cte_leaf`, `c_host`, and Rust-owned statics.
 
-#![allow(unused_imports)]
 use core::ffi::{CStr, c_char, c_void};
 use core::ptr;
 
-use sift_abi::ffi::{CRelFileLocator, CSiftColDef, CSiftExtent, CSiftManifestScopeRef};
-use sift_abi::{HostBufFile, SiftErrBuf, SiftStatus};
+use sift_abi::ffi::{CRelFileLocator, CSiftColDef};
+use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_manifest::wire::SiftColMetaPageData;
 
-use crate::c_host::{sift_host_stringinfo_append, sift_host_zstd_decompress};
-use crate::f2::cube::abi::{SiftScopeSectionC, StringInfoDataC};
-use crate::f2d_storage_ffi::abi_structs::{CSiftPartDesc, CSiftPartTailView, CSiftPartitionEntry};
 use crate::planner_ir_ffi::pl_cte_leaf::{p_bms_add, p_list_len, p_list_nth, p_list_nth_int};
 
-use super::super::caches::{CProbeEnv, CSiftScopeSpan};
-use super::super::cfg_structs::{CColDef, CF2Store, CScopeSpec};
+use super::super::cfg_structs::{CF2Store, CScopeKeyDecl};
 #[cfg(feature = "testing")]
 use super::super::chunk_tree_types::sift_f2_scope_chunk_stats;
-use super::super::misc_utils::{CParBgPolicyEnv, sift_scope_xs, xs_on};
-use super::super::scan_storage::CSiftScopeStorage;
-use super::super::store_structs::{CManifestRead, CSiftSecInput};
+use super::super::misc_utils::{sift_scope_xs, xs_on};
 use super::super::structs::CScopeParts;
-use super::super::w6_structs::{CScopeOptions, with_refreshes};
-use super::{F2ScopeArgs, pg_a, pg_err_a, pg_q, pg_q_p, pg_q0, sift_f2s_phase_visit};
+use super::super::w6_structs::with_refreshes;
+use super::{F2ScopeArgs, pg_q, pg_q_p, pg_q0, sift_f2s_phase_visit};
 
 /* ---- Unified Phase Visit Shims ---- */
 
@@ -634,7 +627,7 @@ pub(crate) unsafe fn sift_pg_w5b_scope_stamp_key_of(rel: *mut c_void, ord: i32) 
     a.i[0] = i64::from(ord);
     unsafe { pg_q(20, &mut a) != 0 }
 }
-pub(crate) unsafe fn sift_pg_scope_spec_at(rel: *mut c_void, ord: i32) -> *const CScopeSpec {
+pub(crate) unsafe fn sift_pg_scope_spec_at(rel: *mut c_void, ord: i32) -> *const CScopeKeyDecl {
     let mut a = F2ScopeArgs::default();
     a.u[0] = 13;
     a.p[0] = rel;
@@ -769,9 +762,6 @@ pub(crate) unsafe fn sift_pg_part_set_read_page_if_unset(
     let _ = unsafe { pg_q(23, &mut a) };
 }
 
-#[allow(unused_imports)]
 pub(crate) use super::leaves_a_2::*;
-#[allow(unused_imports)]
 pub(crate) use super::leaves_a_3::*;
-#[allow(unused_imports)]
 pub(crate) use super::leaves_a_4::*;

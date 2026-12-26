@@ -20,50 +20,49 @@ use sift_host::SiftError;
 use crate::c_host::{
     sift_host_buf_read, sift_host_buf_release, sift_host_check_interrupts, sift_host_limit_get,
 };
-use crate::f2_part_l0_ffi::rowbuf_sort::sift_rowbuf_sort;
-use crate::f2d_storage_ffi::abi::CPartDesc;
-use crate::f2d_storage_ffi::l0_batch_codec_ffi::{
+use crate::f2::storage::abi::base::CPartDesc;
+use crate::f2::storage::common::{corrupt_err, err_from_buf, scope_alloc, scope_free, write_opt};
+use crate::f2::storage::granule::part::write::sift_r3_part_write_rows;
+use crate::f2::storage::granule::part::write_abi::CPartAdmission;
+use crate::f2::storage::l0::batch_codec::{
     sift_rs_l0_batch_tid_bounds, sift_rs_l0_decode_batch_cols,
 };
-use crate::guard::opt_slice_mut;
-use crate::r3_f2_gp_ffi::delvec_ffi::CChainStamp;
-use crate::r3_f2_gp_ffi::f2_part_ffi::format_abi::sift_r3_pf_manifest_new_gen_try;
-use crate::r3_f2_gp_ffi::f2_part_ffi::format_exports::sift_r3_part_admission_accept;
-use crate::r3_f2_gp_ffi::granule_part_ffi::write::sift_r3_part_write_rows;
-use crate::r3_f2_gp_ffi::granule_part_ffi::write_abi::CPartAdmission;
-use crate::r3_f2_gp_ffi::l0_ffi::hot::{
+use crate::f2::storage::l0::delvec::CChainStamp;
+use crate::f2::storage::l0::ops::hot::{
     sift_r3_l0_dir_rows, sift_r3_l0_dir_stamp, sift_r3_l0_hot_batches, sift_r3_l0_lock_busy,
     sift_r3_l0_lock_range, sift_r3_l0_settle, sift_r3_l0_slab_is_dir,
 };
-use crate::r3_f2_gp_ffi::l0_ffi::href::{
+use crate::f2::storage::l0::ops::href::{
     SIFT_L0_APPENDED, SIFT_L0_GC_MAX_BYTES, SIFT_L0_MOVED, SIFT_L0_NO_ROOM, SIFT_L0_SLAB_FLUSH_ROWS,
 };
-use crate::r3_f2_gp_ffi::l0_ffi::href_fetch::{
+use crate::f2::storage::l0::ops::href_fetch::{
     sift_r3_l0_href_chain_rows, sift_r3_l0_href_read, sift_r3_l0_slab_is_href,
     sift_r3_l0_slab_request_flush_ex, sift_r3_l0h_href_io_init,
 };
-use crate::r3_f2_gp_ffi::l0_ffi::shard_dir::{
+use crate::f2::storage::l0::ops::shard_dir::{
     CL0PageIO, CL0ScanVisitor, l0_scan_impl, sift_l0_page_is_dir,
 };
-use crate::r3_f2_gp_ffi::l0_ffi::slab_flush::sift_r3_l0_slab_flush_at;
-use crate::r3_f2_gp_ffi::l0_ffi::{
+use crate::f2::storage::l0::ops::slab_flush::sift_r3_l0_slab_flush_at;
+use crate::f2::storage::l0::ops::{
     CL0Bounds, INVALID_BLOCK_NUMBER, SIFT_L0_COMPACT_HDR, SIFT_L0_GC_APPLIED, SIFT_L0_HOT,
     SIFT_L0_HOT_MOVED, SIFT_L0_NOT_HOT, SIFT_L0_OTHER_KIND, SIFT_L0_REFUSED,
     SIFT_L0_SLAB_ADAPT_MAX_PAGES, SIFT_L0_SLAB_WATCHDOG_PAGES, SIFT_PT_L0_SLAB,
     sift_r3_l0_part_lock_release, sift_r3_l0_part_tail_read_try,
 };
-use crate::r3_f2_gp_ffi::rowbuf_ffi::CRowBuf;
-use crate::r3_f2_gp_ffi::rowbuf_ffi::buf_granule::sift_rowbuf_rows;
-use crate::r3_f2_gp_ffi::rowbuf_ffi::cluster_run::sift_r3_rowbuf_cluster_ex;
-use crate::r3_f2_gp_ffi::uniq_ffi::CL0HeapRef;
-use crate::r3_f2_gp_ffi::{corrupt_err, err_from_buf, scope_alloc, scope_free, write_opt};
+use crate::f2::storage::l0::rowbuf::CRowBuf;
+use crate::f2::storage::l0::rowbuf::buf_granule::sift_rowbuf_rows;
+use crate::f2::storage::l0::rowbuf::cluster_run::sift_r3_rowbuf_cluster_ex;
+use crate::f2::storage::l0::rowbuf_sort::sift_rowbuf_sort;
+use crate::f2::storage::l0::uniq::CL0HeapRef;
+use crate::f2::storage::part::base::format_abi::sift_r3_pf_manifest_new_gen_try;
+use crate::f2::storage::part::base::format_exports::sift_r3_part_admission_accept;
+use crate::guard::opt_slice_mut;
 
 const SIFT_L0_SLAB_MAX_PAGES: u32 = 512;
-use crate::f2::storage::abi::consts::PART_LOCK_CHANGE;
-use crate::f2::storage::abi::consts::SIFT_L0_BATCH_ROW_COMPACT;
-use crate::f2::storage::abi::consts::SIFT_L0_TO_L1_DIRECT_ROWS;
-use crate::f2::storage::abi::consts::SIFT_TIER_HOT_L0;
-use crate::f2::storage::abi::consts::SIFT_TIER_WARM_L1;
+use crate::f2::storage::abi::consts::{
+    PART_LOCK_CHANGE, SIFT_L0_BATCH_ROW_COMPACT, SIFT_L0_TO_L1_DIRECT_ROWS, SIFT_TIER_HOT_L0,
+    SIFT_TIER_WARM_L1,
+};
 
 #[inline]
 fn page_is_href(page: &[u8; SIFT_RS_BLCKSZ]) -> bool {
@@ -71,13 +70,13 @@ fn page_is_href(page: &[u8; SIFT_RS_BLCKSZ]) -> bool {
     (flags & SIFT_L0_SLAB_HEAPREF) != 0
 }
 
-mod hooks;
+pub(crate) mod hooks;
 pub use hooks::{
     sift_r3_l0c_encode_batches_try, sift_r3_l0c_free_batches, sift_r3_l0c_maint_active_workers,
     sift_r3_l0c_maint_available, sift_r3_l0c_note_direct_l1, sift_r3_l0c_slab_publish_try,
 };
 
-pub use crate::r3_f2_gp_ffi::l0_ffi::pg_slab::{
+pub use crate::f2::storage::l0::ops::pg_slab::{
     sift_r3_l0c_slab_append_del_try, sift_r3_l0c_slab_commit_batches_try,
     sift_r3_l0c_slab_dropped_refs_conflict_try,
 };
@@ -319,7 +318,6 @@ fn hot_result_to_append(hot: u32) -> Option<c_int> {
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_l0_slab_eff_limits(max_pages: *mut u32, flush_rows: *mut u32) {
     // SAFETY: reads `l0_slab_flush_rows` limit via `sift_host_limit_get`.
     let lim = unsafe {
@@ -367,7 +365,6 @@ pub unsafe extern "C" fn sift_l0_slab_eff_limits(max_pages: *mut u32, flush_rows
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_l0_page_batch_at`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_l0_page_batch_at(
     p_0: *mut c_void,
     p_1: u32,
@@ -378,7 +375,7 @@ pub unsafe extern "C" fn sift_l0_page_batch_at(
 ) -> *const c_void {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call_out(p_0, core::ptr::null(), |out, eb| {
+        crate::f2::storage::common::pg_rs_call_out(p_0, core::ptr::null(), |out, eb| {
             sift_r3_l0_page_batch_at(p_0, p_1, p_2, p_3, p_4, p_5, out, eb)
         })
     }
@@ -430,7 +427,7 @@ pub unsafe extern "C" fn sift_r3_l0_page_batch_at(
 pub unsafe extern "C" fn sift_l0_slab_rows(p_0: *mut c_void, p_1: u64, p_2: u32) -> u64 {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call_out(p_0, 0, |out, eb| {
+        crate::f2::storage::common::pg_rs_call_out(p_0, 0, |out, eb| {
             sift_r3_l0_slab_rows(p_0, p_1, p_2, out, eb)
         })
     }
@@ -476,7 +473,7 @@ pub unsafe extern "C" fn sift_l0_slab_stamp(
     head: u32,
 ) -> CChainStamp {
     unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call_out(rel, CChainStamp::default(), |out, eb| {
+        crate::f2::storage::common::pg_rs_call_out(rel, CChainStamp::default(), |out, eb| {
             sift_r3_l0_slab_stamp(rel, part_id, head, out, eb)
         })
     }
@@ -603,29 +600,6 @@ unsafe extern "C" fn tb_refs_cb(ctx: *mut c_void, refs: *const CL0HeapRef, n: u3
             }
         }
     }
-}
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-#[allow(clippy::too_many_arguments)]
-/// # Safety
-/// Caller upholds C-ABI invariants for `sift_l0_slab_tid_bounds`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_l0_slab_tid_bounds(
-    p_0: *mut c_void,
-    p_1: u64,
-    p_2: u32,
-    p_3: *const c_void,
-    p_4: *mut CChainStamp,
-    p_5: *mut u64,
-    p_6: *mut u64,
-) {
-    // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
-    unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call(p_0, |eb| {
-            sift_r3_l0_slab_tid_bounds(p_0, p_1, p_2, p_3, p_4, p_5, p_6, eb)
-        })
-    };
 }
 
 pub unsafe extern "C" fn sift_r3_l0_slab_tid_bounds(

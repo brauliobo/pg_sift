@@ -14,12 +14,12 @@ pub(crate) fn derived_cache_prepare_view_rs(
             return Ok(view);
         }
     }
-    let mut snap = { crate::maint_pg_ffi::vacuum::sift_vacuum_maint_snap(false) };
+    let mut snap = { crate::sys::maint::vacuum::sift_vacuum_maint_snap(false) };
     if snap.is_null() {
         return Ok(view);
     }
     if qa(1, ptr::null(), ptr::null(), 10) == 0 {
-        unsafe { crate::f2d_storage_ffi::f2_journal_ffi::ops::sift_f2_journal_flush() };
+        unsafe { crate::f2::storage::root::journal::ops::sift_f2_journal_flush() };
     }
     view.status = PDL_LOOKUP_JOURNAL;
     let mut why = take_stamps(r, snap, false, unsafe {
@@ -58,7 +58,7 @@ pub(crate) fn derived_cache_prepare_view_rs(
         let rs = call_b(2, &[snap], &[], &[2, 0])?;
         view.snapshot = rs.u[0] as *mut c_void;
         view.owns_snapshot = true;
-        view.header = unsafe { crate::f2::preagg::pod_cast(derived_header(r, &view)) };
+        view.header = unsafe { crate::f2::preagg::common::pod_cast(derived_header(r, &view)) };
         view.probe = derived_lookup_plan_rs(r, snap, cx, &mut view.probe_bytes, &mut view.status)?;
         if !entity.is_null() {
             unsafe { *(view.stamps_raw.as_mut_ptr().add(8).cast::<u32>()) = rel_oid(entity) };
@@ -93,7 +93,7 @@ pub(crate) fn derived_cache_open_rs(
         unsafe { (*c).cx = cx };
         let mut rs_cache = ptr::null_mut();
         crate::guard::host_try(|eb| unsafe {
-            crate::r3_f2_pc_ffi::lookup_decl_cache_ffi::sift_rs_lookup_cache_new(&mut rs_cache, eb)
+            crate::f2::storage::lookup::decl_cache::sift_rs_lookup_cache_new(&mut rs_cache, eb)
         })?;
         unsafe { (*c).rs_cache = rs_cache };
         let ptrs = cache_ptrs(c.cast());
@@ -163,7 +163,7 @@ pub(crate) fn derived_cache_open_rs(
             }
             &local
         };
-        unsafe { (*c).h = crate::f2::preagg::pod_cast(derived_header(r, view)) };
+        unsafe { (*c).h = crate::f2::preagg::common::pod_cast(derived_header(r, view)) };
         let at = call_b(
             1,
             &[],
@@ -174,14 +174,6 @@ pub(crate) fn derived_cache_open_rs(
         let pk_ty = bt.u[0] as u32;
         let tl = call_b(1, &[], &[u64::from(pk_ty)], &[5, 5])?;
         // entity_pk_type(u32), entity_pk_eq(u32), entity_pk_typlen(i16), entity_pk_byval(bool), entity_pk_align(u8)
-        #[repr(C)]
-        struct PkMeta {
-            ty: u32,
-            eq: u32,
-            typlen: i16,
-            byval: bool,
-            align: u8,
-        }
         unsafe {
             *ptrs[1].cast::<PkMeta>() = PkMeta {
                 ty: pk_ty,
@@ -224,13 +216,6 @@ pub(crate) fn derived_cache_open_rs(
         let es = call_b(2, &[], &[], &[6, 0])?;
         let estate = es.u[0] as *mut c_void;
         // ptrs[9] = &c->estate; layout: estate(*mut), qual(*mut), slot(*mut), qual_direct(bool)
-        #[repr(C)]
-        struct ExecFields {
-            estate: *mut c_void,
-            qual: *mut c_void,
-            slot: *mut c_void,
-            qual_direct: bool,
-        }
         unsafe { (*ptrs[9].cast::<ExecFields>()).estate = estate };
         let ttbl = qb(1, c.cast(), ptr::null(), 14) as *mut c_void;
         let sl = call_b(2, &[r.heap[1], ttbl], &[], &[3, 3])?;
@@ -416,16 +401,7 @@ pub(crate) unsafe fn sift_host_lookup_phase_visit(which: c_int) {
     f2c_phase_visit(if which == 0 { 157 } else { 158 });
 }
 
-pub(crate) unsafe fn sift_host_lookup_corrupt(index: *mut c_void, msg: *const c_char) -> ! {
-    pg_call(|| {
-        let mut a = SiftPdlArgs::default();
-        a.i[0] = 1;
-        a.p[0] = index;
-        a.p[1] = msg.cast_mut().cast();
-        leaf_a(2, &mut a)
-    });
-    unreachable!()
-}
+pub(crate) use crate::f2::preagg::pdl_pg::derived_ops::sift_host_derived_corrupt as sift_host_lookup_corrupt;
 
 pub(crate) unsafe fn sift_host_lookup_seg_corrupt(
     rel: *mut c_void,
@@ -460,13 +436,11 @@ pub(crate) unsafe fn sift_host_lookup_unavailable_status(
     pg_call(|| {
         let s = unsafe { &*source };
         let stage = unsafe {
-            cstr_to_str(
-                crate::r3_f2_pc_ffi::lookup_decl_cache_ffi::sift_rs_lookup_stage_name(status),
-            )
+            cstr_to_str(crate::f2::storage::lookup::decl_cache::sift_rs_lookup_stage_name(status))
         };
         let decl = s
             .decl
-            .cast::<crate::r3_f2_pc_ffi::lookup_decl_cache_ffi::CListLookupDecl>();
+            .cast::<crate::f2::storage::lookup::decl_cache::CListLookupDecl>();
         let r0 = unsafe { cstr_to_str((*decl).relation[0]) };
         let r1 = unsafe { cstr_to_str((*decl).relation[1]) };
         ereport_err(

@@ -1,47 +1,33 @@
 //! Pure-Rust sibling `sift_preagg` discovery & per-part cube folding runtime
 //! (replaces 100% of `src/col/f2/scope/sibling_preagg.c`).
 
-#![allow(unused_imports)]
 #![allow(private_interfaces)]
 
 use super::pg_host::{
-    sift_pg_rel_nblocks, sift_pg_w4_derived_granule_span, sift_pg_w4_derived_is_slice,
-    sift_pg_w4_derived_payload_slot, sift_pg_w4_pag_cell_size, sift_pg_w4_preagg_candidates,
-    sift_pg_w4_preagg_dv_current, sift_pg_w4_preagg_ensure_ledger, sift_pg_w4_preagg_gran_read,
-    sift_pg_w4_preagg_gran_rec, sift_pg_w4_preagg_open, sift_pg_w4_preagg_open_part_sec,
-    sift_pg_w4_preagg_pred_exact, sift_pg_w4_preagg_stored_part,
+    sift_pg_rel_nblocks, sift_pg_w4_pag_cell_size, sift_pg_w4_preagg_candidates,
+    sift_pg_w4_preagg_ensure_ledger, sift_pg_w4_preagg_open, sift_pg_w4_preagg_pred_exact,
 };
 use core::ffi::c_void;
 use core::mem::{offset_of, size_of};
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_abi::col::SIFT_COLT_DATE;
 use sift_abi::{SiftErrBuf, SiftStatus};
 
-use crate::c_host::{sift_host_alloc, sift_host_free};
-use crate::f2::cube::abi::{SiftScopePreaggCellC, SiftScopeShapeC};
-use crate::f2_storage::cube::{SiftMeasMaskC, SiftScopeLeafAggC};
-use crate::f2d_storage_ffi::abi_structs::CSiftPartDesc;
-use crate::r3_f2_pc_ffi::pg_rs_call;
+use crate::c_host::sift_host_free;
+use crate::f2::cube::abi::SiftScopeShapeC;
+use crate::f2::storage::abi::structs::CSiftPartDesc;
+use crate::f2::storage::common::pg_rs_call;
+use crate::f2::storage::cube::core::{SiftMeasMaskC, SiftScopeLeafAggC};
 
-use super::INVALID_BLOCK_NUMBER;
-use super::cfg_structs::{
-    CF2Store, CPartDict, CScopeCfgFull, sift_pg_part_dict_load, sift_pg_slot_leaf_exact,
-    sift_pg_slot_phys_direct,
-};
-use super::delta_rt::{sift_host_pg_mcxt_reset, sift_pg_over_slot_part};
-use super::dims_decode_rt::sift_f2s_dim_canon_str;
-use super::list_lineage::sift_rs_f2b_preagg_step_gran;
+use super::cfg_structs::{CF2Store, CScopeCfgFull};
 use super::list_meas_exec::CSiftScopeListMeasures;
 use super::over_core::CSiftMeasMask;
 use super::pg_leaf::{
     sift_host_current_mcxt, sift_host_pg_mcxt_delete, sift_pg_mcxt_create, sift_pg_mcxt_switch,
 };
-use super::query_rt::sift_pg_over_slot_of;
 use super::sibling_preagg::{
-    PreaggGranWireFfi, sift_rs_f2b_preagg_decode_gran, sift_rs_f2b_preagg_measures_to_leaves,
-    sift_rs_f2b_sibling_scope_eligible,
+    sift_rs_f2b_preagg_measures_to_leaves, sift_rs_f2b_sibling_scope_eligible,
 };
 use super::state_extra::{
     SiblingMatchInFfi, SiblingMatchOutFfi, sift_rs_f2b_sibling_cmp_cand,
@@ -49,32 +35,21 @@ use super::state_extra::{
 };
 use super::structs::{CScopeParts, CScopeSlot};
 
-#[allow(unused_imports)]
 #[path = "sibling_preagg_rt_b.rs"]
 mod b;
-#[allow(unused_imports)]
-pub use self::b::*;
+pub(crate) use self::b::*;
 
-pub(super) use crate::f2::scope::common::SIFT_F2S_VIEW_NEW;
-pub(super) use crate::f2::scope::common::SIFT_SCOPE_DIM_DICT_UNSEEN;
-pub(super) use crate::f2::scope::common::SIFT_SCOPE_DIMS_CAP;
-pub(super) use crate::f2::scope::common::SIFT_SCOPE_L1_CAP;
-pub(super) use crate::f2::scope::common::SIFT_SCOPE_MEAS_CAP;
-pub(super) use crate::f2::scope::common::SIFT_SDIM_DICT;
-pub(super) const SIFT_PREAGG_PART: u8 = 0;
-pub(super) const SIFT_PREAGG_GRANULE: u8 = 1;
-#[allow(unused_imports)]
-pub(super) use crate::f2::consts::SEC_PREAGG;
-#[allow(unused_imports)]
-pub(super) use crate::f2::consts::SEC_PREAGG_ROLLUP;
-#[allow(unused_imports)]
-pub(super) use crate::f2::consts::SIFT_DERIVED_BATCH_CD;
-#[allow(unused_imports)]
-pub(super) use crate::f2::consts::SIFT_DERIVED_GRANULE_LINKS;
-#[allow(unused_imports)]
-pub(super) use crate::f2::consts::SIFT_DERIVED_PART_PARTIALS;
-#[allow(unused_imports)]
-pub(super) use crate::f2::consts::SIFT_DERIVED_SRC_PATCHED;
+pub(super) use crate::f2::scope::common::{
+    SIFT_F2S_VIEW_NEW, SIFT_SCOPE_DIM_DICT_UNSEEN, SIFT_SCOPE_DIMS_CAP, SIFT_SCOPE_L1_CAP,
+    SIFT_SCOPE_MEAS_CAP, SIFT_SDIM_DICT,
+};
+
+pub(super) use crate::f2::consts::SIFT_PREAGG_PART;
+
+pub(super) use crate::f2::consts::{
+    SEC_PREAGG, SEC_PREAGG_ROLLUP, SIFT_DERIVED_BATCH_CD, SIFT_DERIVED_GRANULE_LINKS,
+    SIFT_DERIVED_PART_PARTIALS, SIFT_DERIVED_SRC_PATCHED, SIFT_PREAGG_GRANULE,
+};
 
 /// Exact C ABI mirror of `SiftPreaggCubeDesc` (152 bytes).
 #[repr(C)]
@@ -129,7 +104,6 @@ pub(crate) struct CPreaggPart {
 }
 
 /// Exact C ABI mirror of `SiftPreaggGran` (96 bytes).
-#[allow(unused_imports)]
 pub(super) use crate::f2::storage::preagg::v2_wire::CPreaggGran;
 
 /// Exact C ABI mirror of `SiftDerivedRecord` (384 bytes).
@@ -201,13 +175,10 @@ pub(crate) struct CSiblingPreagg {
     cands: *mut SiblingPreaggCand,
 }
 
-#[allow(dead_code)]
 #[inline]
 unsafe fn sift_preagg_stored_close(st: *mut CPreaggStored) {
     // SAFETY: calls `sift-ffi` Rust implementation directly.
-    unsafe {
-        crate::f2e_f2agg_ffi::preagg_core_ffi::source_ledger::sift_preagg_stored_close(st.cast())
-    }
+    unsafe { crate::f2::agg::preagg::core::source_ledger::sift_preagg_stored_close(st.cast()) }
 }
 
 use sift_pg_rel_nblocks as sift_pg_w4_rel_nblocks;
@@ -250,7 +221,7 @@ pub(super) unsafe fn match_cube(
         dim_leaves[d] = sc.dim_desc[d].leaf;
         dim_kinds[d] = sc.dim_desc[d].kind;
         dim_is_date[d] =
-            unsafe { (*cols.add(sc.dim_desc[d].leaf as usize)).col_type } == SIFT_COLT_DATE;
+            unsafe { (*cols.add(sc.dim_desc[d].leaf as usize)).r#type } == SIFT_COLT_DATE;
     }
     let mut meas_leaves = [0i16; SIFT_SCOPE_MEAS_CAP];
     for m in 0..nm {
@@ -283,7 +254,7 @@ pub(super) unsafe fn match_cube(
         member_leaf: sc.member_leaf,
         time_leaf: sc.time_leaf,
         time_is_date: sc.time_leaf >= 0
-            && unsafe { (*cols.add(sc.time_leaf as usize)).col_type } == SIFT_COLT_DATE,
+            && unsafe { (*cols.add(sc.time_leaf as usize)).r#type } == SIFT_COLT_DATE,
         has_maps,
         map_first_slot,
         map_key_leaf,
@@ -473,8 +444,8 @@ pub(crate) unsafe fn sift_f2s_sibling_preagg_open(
                     let mut pred_ok = false;
                     let bad_shape = cand.stored.has_lookup
                         || (base_nblocks > 0 && cand.stored.nblocks >= base_nblocks)
-                        || (cand.stored.granularity != SIFT_PREAGG_PART
-                            && cand.stored.granularity != SIFT_PREAGG_GRANULE);
+                        || (cand.stored.granularity != SIFT_PREAGG_PART as u8
+                            && cand.stored.granularity != SIFT_PREAGG_GRANULE as u8);
                     if !bad_shape {
                         let rs = sift_pg_w4_preagg_pred_exact(
                             cand.stored.index,

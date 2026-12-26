@@ -1,13 +1,12 @@
 //! Staging, worker dispatch, and slot retirement for `StreamParState` (`two_stream_par.c`).
 
 use core::ffi::c_void;
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
-use crate::agg_exec_f2_ffi::CSiftVec;
-use crate::f2::scope::legacy_r3::check_interrupts;
+use crate::agg_core::exec::CSiftVec;
+use crate::f2::scope::common::check_interrupts;
 use crate::f2::scope::unnest::two_outer::STREAM_MAX_AGGS;
 use crate::f2::scope::unnest::two_par_fold::{
     ContKind, SIFT_VEC_WORDS, STREAM_PAR_OVERFLOW, SlotState, StreamParState, fold_batch,

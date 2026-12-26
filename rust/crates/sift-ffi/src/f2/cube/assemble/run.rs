@@ -97,12 +97,12 @@ pub unsafe extern "C" fn sift_rs_f2a_refresh_run(
     }
     let live_old = base - tomb;
     let renumber = snap.new_l0_slices == 0 && tomb > live_old;
-    let wide = snap.total_granules > SIFT_TOPK_COMPACT_GRANS;
+    let wide = snap.total_granules > SIFT_TOPK_COMPACT_GRANS as u32;
 
     // Build per-key granule mask for subbuild
     // SAFETY: `snap.sub` is valid.
     let sub_nkeys = unsafe { (*snap.sub).nkeys };
-    let mut by_ord: Vec<*const SiftKeyPlanC> = vec![ptr::null(); (sub_nkeys as usize).max(1)];
+    let mut by_ord: Vec<*const SiftCubeKeyPlanC> = vec![ptr::null(); (sub_nkeys as usize).max(1)];
     for p in 0..(snap.nplans as usize) {
         // SAFETY: `p < snap.nplans`.
         let pl = unsafe { snap.plans.add(p) };

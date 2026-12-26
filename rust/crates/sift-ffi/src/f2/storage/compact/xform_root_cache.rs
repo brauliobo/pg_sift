@@ -1,9 +1,9 @@
 //! FFI bridge for `sift-f2-compact::root_cache::RootCache`
 //! backing `src/col/f2/compact/transform_root_cache.c`.
 
-use crate::f2d_storage_ffi::compact_visit;
+use crate::f2::storage::common::compact_visit;
 use core::cell::RefCell;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::ptr;
 use sift_f2_compact::visit::CompactVisit;
 
@@ -13,8 +13,8 @@ use sift_f2_compact::root_cache::{
 };
 use sift_f2_compact::xform_wire::RootParseErr;
 
-use crate::f2d_storage_ffi::abi::{CExtent, CRelFileLocator, INVALID_BLOCK_NUMBER, pg_alloc};
-use crate::f2d_storage_ffi::{invalid_err, oom_err};
+use crate::f2::storage::abi::base::{CExtent, CRelFileLocator, INVALID_BLOCK_NUMBER, pg_alloc};
+use crate::f2::storage::common::{invalid_err, oom_err};
 use crate::ffi_guard;
 use crate::guard::opt_slice;
 
@@ -38,7 +38,6 @@ pub struct CSiftTransformDirEntry {
 pub use crate::f2::storage::compact::xform::CSiftTransformOutEntry;
 
 /// C-ABI mirror of `SiftTransformRootView` (96 bytes).
-#[allow(unused_imports)]
 pub use crate::f2::storage::compact::xform::CSiftTransformRootView;
 
 const _: () = assert!(core::mem::size_of::<CSiftManifestScopeRef>() == 16);
@@ -252,7 +251,6 @@ pub(crate) unsafe extern "C" fn sift_rs_rcache_pin_release(
 ///
 /// # Safety
 /// `locator` may be null or a valid `RelFileLocator`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_transform_root_cache_invalidate(locator: *const CRelFileLocator) {
     if !locator.is_null() {
         // SAFETY: `locator` is non-null.

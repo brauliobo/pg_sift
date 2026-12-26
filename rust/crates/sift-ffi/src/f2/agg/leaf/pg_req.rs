@@ -113,10 +113,7 @@ pub(crate) unsafe fn f2_ext_err(
     unsafe { sift_f2as_pg_ext_op(op, r, err) }
 }
 
-#[inline]
-pub(crate) unsafe fn rd_off<T: Copy>(base: *const c_void, off: usize) -> T {
-    unsafe { ptr::read(base.cast::<u8>().add(off).cast::<T>()) }
-}
+pub(crate) use crate::f2::agg::leaf::pg_leaf::rd_off;
 
 #[inline]
 pub(crate) unsafe fn wr_off<T>(base: *mut c_void, off: usize, val: T) {
@@ -414,21 +411,21 @@ pub unsafe extern "C" fn sift_r3_rs_cb_dispatch(
 ) {
     unsafe {
         match id {
-            0 => crate::f2::agg::compat::f2_source::host_proj::f2as_excl_rest_sink_rs(a, b),
-            1 => crate::f2::agg::compat::f2_source::preagg_ord::f2as_hybrid_sink_rs(a, b),
-            2 => crate::f2::agg::compat::f2_source::host_proj::f2as_excl_store_unit_rs(
+            0 => crate::f2::agg::proj::host::f2as_excl_rest_sink_rs(a, b),
+            1 => crate::f2::agg::preagg::ord::f2as_hybrid_sink_rs(a, b),
+            2 => crate::f2::agg::proj::host::f2as_excl_store_unit_rs(
                 a,
                 b,
                 c,
                 d,
                 u as usize as *const c_void,
             ),
-            3 => crate::f2::agg::compat::f2_source::preagg_ord::f2as_ord_release_rs(a),
-            4 => crate::f2::agg::compat::f2_source::preagg_ord::f2as_pin_slot_release_rs(a),
-            5 => crate::f2::agg::compat::f2_source::preagg_ord::f2as_table_par_done_rs(a),
-            6 => crate::f2::agg::compat::f2_source::preagg_ord::f2as_sort_put_key_rs(a, u),
-            7 => crate::f2::agg::compat::f2_source::qual_store::f2as_proj_pick_cb_rs(a),
-            8 => crate::f2::agg::compat::f2_source::qual_store::f2as_proj_src_cb_rs(a),
+            3 => crate::f2::agg::preagg::ord::f2as_ord_release_rs(a),
+            4 => crate::f2::agg::preagg::ord::f2as_pin_slot_release_rs(a),
+            5 => crate::f2::agg::preagg::ord::f2as_table_par_done_rs(a),
+            6 => crate::f2::agg::preagg::ord::f2as_sort_put_key_rs(a, u),
+            7 => crate::f2::agg::proj::qual_store::f2as_proj_pick_cb_rs(a),
+            8 => crate::f2::agg::proj::qual_store::f2as_proj_src_cb_rs(a),
             _ => {}
         }
     }

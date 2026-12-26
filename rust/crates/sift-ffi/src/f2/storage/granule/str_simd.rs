@@ -1,42 +1,41 @@
 //! Live C-ABI cutover replacing `src/col/granule/cfilt/str_simd.c`.
 
 use core::ffi::{c_char, c_int};
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_granule::granule_algo::{bitmap_rank_set, fsst_live_decode_cap, invert_bits};
 use sift_host::SiftError;
 
-use crate::f2d_storage_ffi::granule_abi::{
+use crate::f2::storage::abi::granule::{
     CChunk, CFsstChunk, CGranuleView, CStrCell, SIFT_FRAME_ROWS, SIFT_FSST_SLACK,
     sift_fsst_decode_strs,
 };
-use crate::f2d_storage_ffi::granule_frame_ffi::sift_rs_frame_strs;
-use crate::f2d_storage_ffi::granule_fsst_ffi::{
-    sift_fsst_chunk_close, sift_rs_fsst_chunk_offsets, sift_rs_fsst_chunk_offsets_for,
-    sift_rs_fsst_chunk_open,
-};
-use crate::r3_f2_gp_ffi::granule_abi::{
+use crate::f2::storage::abi::granule_gp::{
     CCfiltPred, CStrMemo, CStrMemoEnt, SIFT_CENC_STR_BLOCK, SIFT_CENC_STR_FSST,
     SIFT_CENC_STR_INLINE, SIFT_CENC_STR_VIEW, SIFT_COLOP_CONTAINS, SIFT_COLOP_ICONTAINS,
     SIFT_COLOP_NE, SIFT_COLOP_NOTCONTAINS, SIFT_GRANULE_ROWS, SIFT_STR_MEMO_MAX, chunk_zeroed,
     fsst_chunk_zeroed, like_needle_zeroed, sift_cfstr_memo_active, sift_r3_arena_scoped,
     sift_r3_f2_icontains_utf8_try, sift_r3_memo_owns,
 };
-use crate::r3_f2_gp_ffi::granule_dec_ffi::{
+use crate::f2::storage::common::{
+    MAX_ALLOC_SIZE, corrupt_err, err_from_buf, raw_slice, raw_slice_mut, scope_alloc,
+    scope_alloc_t, scope_free,
+};
+use crate::f2::storage::granule::dec::{
     chunk_block_strs_own_impl, chunk_close_impl, chunk_framed, chunk_open_impl,
     chunk_open_str_inline_impl, chunk_open_str_view_impl, chunk_rank_advance_impl, chunk_row_valid,
 };
-use crate::r3_f2_gp_ffi::{
-    MAX_ALLOC_SIZE, corrupt_err, err_from_buf, raw_slice, raw_slice_mut, scope_alloc,
-    scope_alloc_t, scope_free,
+use crate::f2::storage::granule::frame::sift_rs_frame_strs;
+use crate::f2::storage::granule::fsst::{
+    sift_fsst_chunk_close, sift_rs_fsst_chunk_offsets, sift_rs_fsst_chunk_offsets_for,
+    sift_rs_fsst_chunk_open,
 };
 use crate::shred::{
     SiftLikeNeedle, SiftLikeVerdict, sift_like_dict, sift_like_find, sift_like_needle_borrow,
     sift_like_test,
 };
-use crate::simd_ffi::agg_kern::SiftStrView;
+use crate::sys::simd::agg_kern::SiftStrView;
 
 #[inline]
 pub(crate) fn cfs_invert_impl(bits: *mut u64, n: u32) {

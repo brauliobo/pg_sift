@@ -2,7 +2,6 @@
 //! `sift_f2_l0::stage_slice`.
 
 pub mod exports;
-#[allow(unused_imports)]
 pub use exports::*;
 
 use core::ffi::{c_int, c_void};
@@ -23,20 +22,20 @@ pub use sift_f2_l0::stage_slice::{
 };
 use sift_host::SiftError;
 
-use crate::c_host::{sift_host_colz_available, sift_host_colz_bound, sift_host_stringinfo_reset};
-use crate::f2d_storage_ffi::abi::CPendDelRec;
-use crate::f2d_storage_ffi::granule_abi::CStringInfoData;
-use crate::r3_f2_gp_ffi::granule_abi::{
+use crate::c_host::{sift_host_colz_available, sift_host_colz_bound};
+use crate::f2::storage::abi::base::CPendDelRec;
+use crate::f2::storage::abi::granule::CStringInfoData;
+use crate::f2::storage::abi::granule_gp::{
     SIFT_CC_ALG_LZ4, SIFT_CC_ALG_NONE, SIFT_CC_ALG_ZSTD, SIFT_CELL_F8, SIFT_CELL_INT,
     SIFT_CELL_STR, host_colz_compress,
 };
-use crate::r3_f2_gp_ffi::granule_enc_ffi::{sb_append, sb_append_raw, sb_free, sb_init};
-use crate::r3_f2_gp_ffi::rowbuf_ffi::{
+use crate::f2::storage::common::{MAX_ALLOC_SIZE, raw_slice, raw_slice_mut, scope_alloc};
+use crate::f2::storage::granule::enc::{sb_append, sb_append_raw, sb_free, sb_init};
+use crate::f2::storage::l0::rowbuf::{
     CRowBuf, FROZEN_TRANSACTION_ID, SIFT_BOUND_BYTES, rowbuf_is_child, rowbuf_is_group,
 };
-use crate::r3_f2_gp_ffi::{MAX_ALLOC_SIZE, raw_slice, raw_slice_mut, scope_alloc};
 
-pub const SIFT_STAGE_CHUNK_ROWS: c_int = RS_STAGE_CHUNK_ROWS as c_int;
+pub use crate::f2::consts::SIFT_STAGE_CHUNK_ROWS;
 
 /// C-ABI mirror of `StageSliceHdr` (16 bytes).
 #[repr(C)]
@@ -63,7 +62,7 @@ pub struct CStageChunkHdr {
 /// C-ABI mirror of `SiftF2StageDel` (12 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
-pub struct CStageDel {
+pub struct CSliceStageDel {
     pub row_idx: u32,
     pub xmax: u32,
     pub cmax: u32,
@@ -80,15 +79,15 @@ pub struct CStageDelHash {
 
 const _: () = assert!(core::mem::size_of::<CStageSliceHdr>() == 16);
 const _: () = assert!(core::mem::size_of::<CStageChunkHdr>() == 20);
-const _: () = assert!(core::mem::size_of::<CStageDel>() == 12);
+const _: () = assert!(core::mem::size_of::<CSliceStageDel>() == 12);
 const _: () = assert!(core::mem::size_of::<CStageDelHash>() == 24);
 
 #[inline]
 pub unsafe fn sift_r3_stage_progress_spill(active: bool) {
-    crate::r3_core_ffi::progress_ops::sift_progress_spill(active);
+    crate::sys::crt::progress_ops::sift_progress_spill(active);
 }
 
-pub use crate::r3_f2_gp_ffi::build_ffi::pg_build::{
+pub use crate::f2::storage::build::core::pg_build::{
     sift_r3_stage_buffile_tell, sift_r3_stage_count_chunk,
 };
 
@@ -372,7 +371,7 @@ fn encode_chunk(
     lo: usize,
     hi: usize,
     row_base: usize,
-    dels: &[CStageDel],
+    dels: &[CSliceStageDel],
     raw: &mut Vec<u8>,
     comp_tmp: &mut Vec<u8>,
     payloads: &mut Vec<u8>,
@@ -478,7 +477,7 @@ fn append_slice_perm_impl(
     perm_ptr: *const c_int,
     lo_i: c_int,
     hi_i: c_int,
-    dels_ptr: *const CStageDel,
+    dels_ptr: *const CSliceStageDel,
     ndels_i: c_int,
     out: &mut CStringInfoData,
 ) -> Result<usize, SiftError> {

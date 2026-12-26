@@ -9,58 +9,43 @@ pub mod write;
 pub mod write_abi;
 pub mod write_stream;
 
-#[allow(unused_imports)]
 pub use join::*;
-#[allow(unused_imports)]
 pub use read::*;
-#[allow(unused_imports)]
-pub use read_exports::*;
-#[allow(unused_imports)]
-pub use read_tids::*;
-#[allow(unused_imports)]
-pub use write::*;
-#[allow(unused_imports)]
+pub(crate) use read_exports::*;
+pub(crate) use write::*;
 pub use write_stream::*;
 
 use core::ffi::{c_char, c_int, c_void};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
-use crate::f2_part_l0_ffi::vers_codec::{sift_vers_v2_decode_slice, sift_vers_v2_validate_hdr};
-use crate::f2d_storage_ffi::abi::CGranuleDesc;
-use crate::flip3_f2_storage::codec_blob_ffi::{sift_rs_cc_decode_strs_into, sift_rs_cc_strs_bytes};
-use crate::r3_f2_gp_ffi::f2_part_ffi::read::{
+use crate::f2::storage::abi::base::CGranuleDesc;
+use crate::f2::storage::codec::blob::{sift_rs_cc_decode_strs_into, sift_rs_cc_strs_bytes};
+use crate::f2::storage::l0::gbuf::CByteRange;
+use crate::f2::storage::l0::vers_codec::{sift_vers_v2_decode_slice, sift_vers_v2_validate_hdr};
+use crate::f2::storage::part::base::read::{
     sift_r3_part_read_bytes, sift_r3_part_read_ranges, sift_r3_part_read_section_kept,
 };
-use crate::r3_f2_gp_ffi::gbuf_ffi::CByteRange;
 
-#[allow(unused_imports)]
 pub use crate::f2::consts::SEC_ZONES;
-pub use crate::f2::storage::abi::consts::SEC_DICTS;
-pub use crate::f2::storage::abi::consts::SEC_GRANULE_DIR;
-pub use crate::f2::storage::abi::consts::SEC_GRANULE_TSTRIDE;
-pub use crate::f2::storage::abi::consts::SEC_GRANULES;
-pub use crate::f2::storage::abi::consts::SEC_TID_OFFSETS;
-pub use crate::f2::storage::abi::consts::SEC_VARIANT_EXC;
-pub use crate::f2::storage::abi::consts::SEC_VERS;
+pub use crate::f2::storage::abi::consts::{
+    SEC_DICTS, SEC_GRANULE_DIR, SEC_GRANULE_TSTRIDE, SEC_GRANULES, SEC_TID_OFFSETS,
+    SEC_VARIANT_EXC, SEC_VERS,
+};
 
-#[allow(unused_imports)]
-pub use crate::f2::consts::SIFT_DICT_KIND_FSST;
-#[allow(unused_imports)]
-pub use crate::f2::consts::SIFT_DICT_KIND_STR;
-pub use crate::f2::storage::abi::consts::SIFT_DICT_KIND_ZSTD;
-pub use crate::f2::storage::abi::consts::SIFT_DICTS_CHUNK;
-pub use crate::f2::storage::abi::consts::SIFT_GRANULE_MAGIC;
+pub use crate::f2::consts::{SIFT_DICT_KIND_FSST, SIFT_DICT_KIND_STR};
+pub use crate::f2::storage::abi::consts::{
+    SIFT_DICT_KIND_ZSTD, SIFT_DICTS_CHUNK, SIFT_GRANULE_MAGIC,
+};
 pub const SIFT_ZSTD_DICT_MIN_BYTES: u64 = 1024;
-pub const SIFT_ZSTD_DICT_MAX_BYTES: u64 = 16384;
-pub use crate::f2::storage::abi::consts::SIFT_GDESC_ALL_FROZEN;
-pub use crate::f2::storage::abi::consts::SIFT_GDESC_SINGLE_XACT;
-pub use crate::f2::storage::abi::consts::SIFT_PART_F24_COMPACT_VERS;
+
+pub use crate::f2::consts::SIFT_ZSTD_DICT_MAX_BYTES;
+pub use crate::f2::storage::abi::consts::{
+    SIFT_GDESC_ALL_FROZEN, SIFT_GDESC_SINGLE_XACT, SIFT_PART_F24_COMPACT_VERS,
+};
 pub const SIFT_IOS_FULL_SEQ: c_int = 0;
-#[allow(unused_imports)]
 pub use crate::f2::consts::SIFT_FRAME_ROWS;
-pub use crate::f2::storage::abi::consts::SIFT_ENC_FRAMED;
-pub use crate::f2::storage::abi::consts::SIFT_IOS_SELECTIVE;
+pub use crate::f2::storage::abi::consts::{SIFT_ENC_FRAMED, SIFT_IOS_SELECTIVE};
 
 pub use crate::f2::storage::codec::p1::CDictsEntry;
 
@@ -69,7 +54,8 @@ pub use crate::f2::storage::codec::p1::CDictsEntry;
 #[derive(Copy, Clone, Debug)]
 pub struct CPartDict {
     pub col: u16,
-    pub kind: u16,
+    pub kind: u8,
+    pub _pad: u8,
     pub n: u32,
     pub off: *mut u32,
     pub bytes: *mut c_char,
@@ -372,7 +358,7 @@ pub(crate) unsafe fn sift_r3_gp_vers_v2_decode_slice(
     }
 }
 
-pub use crate::r3_col_ffi::gran_host_ops::{
+pub use crate::col::gran::host_ops::{
     sift_r3_gp_cache_stats_dict, sift_r3_gp_chunk_context, sift_r3_gp_count_gdir_load,
     sift_r3_gp_fsst_read_table, sift_r3_gp_phase_visit, sift_r3_gp_visit_read_ranges_try,
     sift_r3_gp_visit_tids_cb_try, sift_r3_gp_zstd_create_ddict_try,

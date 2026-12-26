@@ -9,15 +9,12 @@ pub(crate) mod stage;
 
 pub use chain::sift_col_delta_chain_free;
 
-use crate::f2::manifest::col_delta_batch::sift_col_delta_batch_check;
-use crate::f2::manifest::col_delta_batch::sift_col_delta_rec_rows;
+use crate::f2::manifest::col_delta_batch::{sift_col_delta_batch_check, sift_col_delta_rec_rows};
 use core::ffi::{c_char, c_int};
 use core::mem::size_of;
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 use sift_abi::col::SIFT_COLTAG_WIDE_BLOB;
-use sift_abi::pg::FIRST_NORMAL_XID;
-use sift_abi::pg::FROZEN_XID;
+use sift_abi::pg::{FIRST_NORMAL_XID, FROZEN_XID};
 
 use sift_f2_manifest::col_delta::SiftColDeltaEntryHdr;
 use sift_f2_manifest::wire::SiftColDeltaAnchor;
@@ -38,28 +35,18 @@ use crate::f2::manifest::col_delta_types::{
 
 use super::{INVALID_BLOCK_NUMBER, SIFT_FIB64, internal_err, sift_tid_block_bit};
 
-#[allow(unused_imports)]
-pub(super) use crate::abi::consts::SIFT_CDDIR_FLAT_PAGES;
-#[allow(unused_imports)]
-pub(super) use crate::abi::consts::SIFT_COL_DELTA_MAGIC;
-#[allow(unused_imports)]
 use crate::abi::consts::SIFT_COL_DELTA_MAX_PAGES;
-#[allow(unused_imports)]
-pub(super) use crate::abi::consts::SIFT_COL_DELTA_VERSION;
-use crate::f2::manifest::common::SIFT_COL_DELTA_ANCHOR_MAGIC;
-use crate::f2::manifest::common::SIFT_COL_DELTA_ANCHOR_VER;
-use crate::f2::manifest::common::SIFT_COL_DELTA_MIN_LIVE_ATTRS;
+pub(super) use crate::abi::consts::{
+    SIFT_CDDIR_FLAT_PAGES, SIFT_COL_DELTA_MAGIC, SIFT_COL_DELTA_VERSION,
+};
+use crate::f2::manifest::common::{
+    SIFT_COL_DELTA_ANCHOR_MAGIC, SIFT_COL_DELTA_ANCHOR_VER, SIFT_COL_DELTA_MIN_LIVE_ATTRS,
+};
 pub(super) const SIFT_CDD_FLAG_HAS_BATCH: u16 = 1 << 1;
 pub(super) const TOP_SUBTRANSACTION_ID: u32 = 1;
 pub(super) const SIFT_CDPG_SEALED: u16 = 1 << 0;
-#[allow(unused_imports)]
 pub(super) use crate::abi::consts::SIFT_CDPG_CHAIN_MASK;
-#[allow(unused_imports)]
-use crate::abi::consts::SIFT_CDPG_DIRTY_SCOPE;
-#[allow(unused_imports)]
-use crate::abi::consts::SIFT_CDPG_DIRTY_TIME0;
-#[allow(unused_imports)]
-use crate::abi::consts::SIFT_CDPG_DIRTY_TIME1;
+use crate::abi::consts::{SIFT_CDPG_DIRTY_SCOPE, SIFT_CDPG_DIRTY_TIME0, SIFT_CDPG_DIRTY_TIME1};
 pub(super) const SIFT_CDPG_KNOWN: u16 = SIFT_CDPG_SEALED
     | SIFT_CDPG_DIRTY_TIME0
     | SIFT_CDPG_DIRTY_TIME1
@@ -82,14 +69,8 @@ const SIFT_CDCOL_FLAGS_KNOWN: u8 = SIFT_CDCOL_IS_NULL
     | SIFT_CDCOL_KEY_ABSENT
     | SIFT_CDCOL_GROUP_REPLACE;
 
-#[allow(unused_imports)]
-use crate::abi::consts::SIFT_CDLA_DIRTY_SCOPE;
-#[allow(unused_imports)]
-use crate::abi::consts::SIFT_CDLA_DIRTY_TIME0;
-#[allow(unused_imports)]
-use crate::abi::consts::SIFT_CDLA_DIRTY_TIME1;
-#[allow(unused_imports)]
 pub(super) use crate::abi::consts::SIFT_CDLA_TID_ONLY;
+use crate::abi::consts::{SIFT_CDLA_DIRTY_SCOPE, SIFT_CDLA_DIRTY_TIME0, SIFT_CDLA_DIRTY_TIME1};
 pub(super) use crate::f2::manifest::common::SIFT_CDLA_INDEXED_DIR;
 const SIFT_CDLA_KNOWN: u16 = SIFT_CDLA_DIRTY_TIME0
     | SIFT_CDLA_DIRTY_TIME1
@@ -100,7 +81,6 @@ const SIFT_CDLA_KNOWN: u16 = SIFT_CDLA_DIRTY_TIME0
 use crate::f2::manifest::common::SIFT_CD_ATT_TID_REMAP;
 
 // SiftColDeltaReason enum values
-#[allow(unused_imports)]
 use crate::abi::consts::SIFT_CD_OK;
 const SIFT_CD_DISABLED: c_int = 1;
 const SIFT_CD_NARROW_TABLE: c_int = 2;
@@ -113,14 +93,7 @@ const SIFT_CD_PAYLOAD_TOO_LARGE: c_int = 8;
 const SIFT_CD_CHAIN_FULL: c_int = 9;
 
 // PG TM_Result enum values
-#[allow(unused_imports)]
-pub(super) use crate::abi::consts::TM_BEING_MODIFIED;
-#[allow(unused_imports)]
-pub(super) use crate::abi::consts::TM_OK;
-#[allow(unused_imports)]
-pub(super) use crate::abi::consts::TM_SELF_MODIFIED;
-#[allow(unused_imports)]
-pub(super) use crate::abi::consts::TM_UPDATED;
+pub(super) use crate::abi::consts::{TM_BEING_MODIFIED, TM_OK, TM_SELF_MODIFIED, TM_UPDATED};
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

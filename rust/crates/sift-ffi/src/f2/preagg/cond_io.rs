@@ -1,25 +1,21 @@
 //! Live C-ABI FFI exports replacing pure builder/serializer/lookup logic in
 //! `src/col/f2/preagg/cond_stream_io.c`, backed by `sift-f2-preagg`.
 
-#[inline]
-unsafe fn sift_f2c_current_mem_ctx() -> *mut HostMemCtx {
-    unsafe { (crate::f2::preagg::pdl_pg::preagg_core::sift_f2c_current_mem_ctx()).cast() }
-}
+use crate::f2::preagg::api::am_bridge::sift_f2c_current_mem_ctx;
 use core::cmp::Ordering;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_abi::{HostMemCtx, SiftErrBuf};
 use sift_f2_preagg::spec::{date_month, trunc_stride, trunc_value};
 use sift_f2_preagg::wire::{DimKind, PreaggMeasure, SIFT_PM_IS_NUM64, SIFT_PREAGG_MAX_DIMS};
 
 use crate::c_host::sift_host_alloc;
-use crate::f2_derived_compact_ffi::preagg_types::{
+use crate::f2::storage::common::{host_alloc_bytes, host_free_ptr};
+use crate::f2::storage::preagg::types::{
     SiftPreaggCubeDesc, SiftPreaggGroupHdr, SiftPreaggMeasure,
 };
-use crate::f2_derived_compact_ffi::{host_alloc_bytes, host_free_ptr};
 
 use super::cond::{SiftPreaggCondPred, sift_preagg_cond_eval_batch, sift_preagg_cond_pred_equal};
 use super::distinct::SiftDictEnc;
@@ -28,14 +24,11 @@ use super::plan::{
     SIFT_PMEAS_INT64, SIFT_PMEAS_NUM64, SiftColIn, SiftPreaggPlan, fmix64,
 };
 
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_PAG_COND_MAGIC;
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_PREAGG_COND_MAX_STREAMS;
+use crate::f2::consts::{SIFT_PAG_COND_MAGIC, SIFT_PREAGG_COND_MAX_STREAMS};
 use crate::f2::preagg::common::SIFT_PAG_COND_VERSION;
-const SIFT_PREAGG_COND_COUNT_STAR: u16 = 0xFFFF;
-#[allow(unused_imports)]
+
 use crate::abi::consts::MAX_ALLOC_SIZE;
+use crate::f2::consts::SIFT_PREAGG_COND_COUNT_STAR;
 
 /// C-ABI mirror of `SiftPreaggCondStreamDesc` (344 bytes).
 #[repr(C)]

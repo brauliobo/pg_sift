@@ -10,6 +10,7 @@ use core::ptr;
 
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 
+use crate::agg_core::exec::sift_host_current_mcxt;
 use crate::c_host::sift_host_check_interrupts;
 use crate::f2::cube::abi::{
     SIFT_SCOPE_INLINE_SCAN, SIFT_SCOPE_TOPK_RINGS_CAP, SIFT_SMETA_DICT64, SIFT_SMETA_EM_DAY_MASKS,
@@ -45,7 +46,6 @@ use crate::f2::cube::pool::{
     sift_scpool_close, sift_scpool_close_unwind, sift_scpool_section,
 };
 use crate::f2::cube::{palloc, pfree, set_err, set_err_hint};
-use crate::flip5_agg_exec::sift_host_current_mcxt;
 
 pub(crate) mod serial;
 

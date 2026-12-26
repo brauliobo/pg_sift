@@ -10,6 +10,7 @@ use core::ptr;
 
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 
+use crate::agg_core::exec::sift_host_current_mcxt;
 use crate::c_host::sift_host_check_interrupts;
 use crate::f2::cube::abi::{
     SEC_SCOPE_DAYBLOCKS, SEC_SCOPE_L1, SEC_SCOPE_L2, SEC_SCOPE_L2_YEAR, SEC_SCOPE_MONTHMAP,
@@ -63,11 +64,9 @@ use crate::f2::cube::ring_io::{
 };
 use crate::f2::cube::route::{sift_rs_f2a_scope_ent_route, sift_rs_f2a_scope_member_keys};
 use crate::f2::cube::{palloc, pfree, set_err};
-use crate::flip5_agg_exec::sift_host_current_mcxt;
 
 const EM_AFFECTED_CAP: usize = 4096;
 const EM_UNMAPPED_SCAN_MAX: u64 = 1024;
-#[allow(unused_imports)]
 use crate::f2::consts::SIFT_ROUTE_NONE;
 
 #[inline]
@@ -85,10 +84,7 @@ fn scope_ring_offset(r: &SiftScopeL2RootC) -> u64 {
     (u64::from(r.reserved0) << 32) | u64::from(r.topk_off)
 }
 
-fn set_meets_i64(sorted: &[i64], lo: i64, hi: i64) -> bool {
-    let idx = sorted.partition_point(|&v| v < lo);
-    idx < sorted.len() && sorted[idx] <= hi
-}
+use crate::f2::storage::l0::zone_verdict::set_meets_i64;
 
 unsafe fn em_collect_section_ents(
     sec: *const SiftScopeSectionC,

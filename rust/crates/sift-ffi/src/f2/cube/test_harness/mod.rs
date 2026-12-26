@@ -32,9 +32,8 @@ unsafe fn sift_f2a_test_probed_pairmap(
             &mut cx,
             &mut eb,
         );
-        let mut mem: crate::r3_core_ffi::memtrack::CMemTracker =
-            MaybeUninit::zeroed().assume_init();
-        crate::r3_core_ffi::memtrack::sift_mem_init_sub(
+        let mut mem: crate::sys::crt::memtrack::CMemTracker = MaybeUninit::zeroed().assume_init();
+        crate::sys::crt::memtrack::sift_mem_init_sub(
             &raw mut mem,
             c"scope probe test".as_ptr(),
             cx.cast(),
@@ -53,7 +52,7 @@ unsafe fn sift_f2a_test_probed_pairmap(
             false,
         );
         crate::f2::scope::store::spool::sift_scope_spool_free(rows);
-        crate::r3_core_ffi::memtrack::sift_mem_end(&raw mut mem);
+        crate::sys::crt::memtrack::sift_mem_end(&raw mut mem);
         pm.cast()
     }
 }

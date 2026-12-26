@@ -5,15 +5,14 @@ use core::ffi::{c_char, c_void};
 use core::ptr;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_f2_cube::shape::SIFT_SCOPE_NO_MONTH;
 
 use crate::f2::cube::abi::{
     SiftScopeDictMapC, SiftScopeEditC, SiftScopeL2RootC, SiftScopeMetaC, SiftScopeMonthTableC,
-    SiftScopeNeedMaskC, SiftScopeRowsC,
+    SiftScopeRowsC,
 };
-use crate::f2::scope::legacy_r3::Datum;
+use crate::f2::scope::common::Datum;
 use crate::f2::scope::store::delta_serve::CSiftScopeQueryNeeds;
-use crate::f2_storage::cube::{SiftScopeCubeAccC, SiftScopeShapeC};
+use crate::f2::storage::cube::core::{SiftScopeCubeAccC, SiftScopeShapeC};
 
 use super::pg_leaf::{cstring_to_text, pg_pfree, scope_view};
 
@@ -539,8 +538,4 @@ pub unsafe fn scope_root_at_or_find(
         unsafe { *scratch = *got };
     }
     Ok(Some(unsafe { (*got).scope_key }))
-}
-
-pub fn _unused_marker() -> (i32, SiftScopeNeedMaskC) {
-    (SIFT_SCOPE_NO_MONTH, SiftScopeNeedMaskC::default())
 }

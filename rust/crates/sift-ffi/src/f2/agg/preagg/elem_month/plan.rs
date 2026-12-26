@@ -1,15 +1,14 @@
 use core::cell::RefCell;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_abi::HostMemCtx;
 use sift_vec::{VEC_LEN, VEC_WORDS};
 
-use crate::agg_exec_f2_ffi::{CSiftStrView, CSiftVec, SVEC_F64, SVEC_I64, SVEC_STRVIEW};
-use crate::f2_part_l0_ffi::zone_verdict::{SiftColDef, SiftColPred, SiftZone, ZoneVerdict};
-use crate::f2e_f2agg_ffi::host_alloc_in;
+use crate::agg_core::exec::{CSiftStrView, CSiftVec, SVEC_F64, SVEC_I64, SVEC_STRVIEW};
+use crate::f2::agg::common::host_alloc_in;
+use crate::f2::storage::l0::zone_verdict::{SiftColDef, SiftColPred, SiftZone, ZoneVerdict};
 
 use super::*;
 use sift_abi::SiftErrBuf;
@@ -34,7 +33,7 @@ unsafe fn match_range_span_month(
         }
         if lo <= m_lo && m_hi <= hi {
             // SAFETY: `*nm < rdim_nrng`.
-            unsafe { *mrows.add(*nm as usize) = crate::f2e_f2agg_ffi::rdim_ord(rdim, r) };
+            unsafe { *mrows.add(*nm as usize) = crate::f2::agg::abi_readers::rdim_ord(rdim, r) };
             *nm += 1;
         } else {
             straddle = true;
@@ -127,7 +126,6 @@ pub unsafe fn sift_agg_preagg_date_span_to_dim(
 ///
 /// # Safety
 /// All pointers must match the C signature of `sift_agg_preagg_partial_months`.
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_agg_preagg_partial_months(
     o: *const CSiftF2GranOffer,
@@ -227,13 +225,13 @@ pub unsafe extern "C" fn sift_agg_preagg_partial_months(
         0
     } else {
         // SAFETY: non-throwing C accessor.
-        unsafe { crate::f2e_f2agg_ffi::rdim_nrng(rdim) }
+        unsafe { crate::f2::agg::abi_readers::rdim_nrng(rdim) }
     };
     if !rdim.is_null()
         && !match_rows.is_null()
         && !match_cap.is_null()
         // SAFETY: ensures `match_rows` holds at least `rdim_nrng` entries in `pcx`.
-        && !unsafe { crate::f2e_f2agg_ffi::ensure_u32_buf(pcx, match_rows, match_cap, rdim_nrng) }
+        && !unsafe { crate::f2::agg::common::ensure_u32_buf(pcx, match_rows, match_cap, rdim_nrng) }
     {
         return false;
     }
@@ -422,7 +420,6 @@ pub(crate) unsafe fn cal_start_date_inner(d0: i32, stride: i64) -> Option<i32> {
 ///
 /// # Safety
 /// `ok` must be a valid writable pointer.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_preagg_cal_start_date(
     d0: i32,
     stride: i64,
@@ -448,7 +445,6 @@ pub unsafe extern "C" fn sift_agg_preagg_cal_start_date(
 ///
 /// # Safety
 /// `ok` must be a valid writable pointer.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_preagg_month_start_date(month_id: i32, ok: *mut bool) -> i32 {
     let d0 = pag_month_first_day(month_id);
     // SAFETY: forwards to `cal_start_date_inner` and writes caller-owned `ok`.
@@ -471,10 +467,9 @@ pub unsafe extern "C" fn sift_agg_preagg_month_start_date(month_id: i32, ok: *mu
 ///
 /// # Safety
 /// `dim` must be a valid `SiftStarDim` pointer and `pay` a valid payload index.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_preagg_star_vec_type(dim: *const c_void, pay: c_int) -> u32 {
     // SAFETY: non-throwing C accessor for `dim->shape.pcls[pay]`.
-    match unsafe { crate::f2e_f2agg_ffi::rdim_pcls(dim, pay) } {
+    match unsafe { crate::f2::agg::abi_readers::rdim_pcls(dim, pay) } {
         SSC_STR => SVEC_STRVIEW,
         SSC_F64 => SVEC_F64,
         _ => SVEC_I64,
@@ -554,7 +549,6 @@ pub(crate) unsafe fn sift_agg_preagg_range_set_period(
 ///
 /// # Safety
 /// `dim`, `rpay`, `rvec`, and `rvalid` must be valid for `nkeys` entries and lane `pos < VEC_LEN`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_preagg_range_set_period_row(
     dim: *const c_void,
     row: u32,

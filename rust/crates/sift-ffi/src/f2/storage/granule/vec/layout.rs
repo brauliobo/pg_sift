@@ -10,7 +10,7 @@ use sift_granule::granule_algo::{
 
 use super::*;
 use crate::c_host::CAbiHost;
-use crate::r3_f2_gp_ffi::{maxalign, maxalign_u64, range_within, raw_slice, raw_slice_mut};
+use crate::f2::storage::common::{maxalign, maxalign_u64, range_within, raw_slice, raw_slice_mut};
 
 // Keep parent module's `chunk_row_valid` import used without touching `mod.rs`.
 const _KEEP_CHUNK_ROW_VALID: fn(&CChunk, usize) -> bool = chunk_row_valid;
@@ -338,7 +338,7 @@ pub(super) fn vec_cursor_key_present_impl(
         return Ok(if cur.keyp_const == 1 {
             SIFT_MASK_ALL_ZERO
         } else {
-            SIFT_MASK_ALL_ONE
+            SIFT_MASK_ALL_ONE as i32
         });
     }
     let c = &cur.chunk;
@@ -419,9 +419,9 @@ pub(super) fn vec_cursor_key_present_impl(
     Ok(if hits == 0 {
         SIFT_MASK_ALL_ZERO
     } else if hits == nrows as u32 {
-        SIFT_MASK_ALL_ONE
+        SIFT_MASK_ALL_ONE as i32
     } else {
-        SIFT_MASK_BITS
+        SIFT_MASK_BITS as i32
     })
 }
 
@@ -439,7 +439,6 @@ pub unsafe extern "C" fn sift_vec_cursor_close(cur: *mut CGranVecCursor) {
 
 /// # Safety
 /// `v`, `dict_sv`, `out` must be valid per the C-ABI contract.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_granule_dict_materialize_range(
     v: *mut CSiftVec,
     mut lo: u32,
@@ -485,7 +484,6 @@ pub unsafe extern "C" fn sift_granule_dict_materialize_range(
 
 /// # Safety
 /// `lay`, `mask`, `runs` must be valid per the C-ABI contract.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_array_layout_runs(
     lay: *const CArrayLayout,
     mask: *const u64,
@@ -629,7 +627,7 @@ pub(crate) unsafe fn sift_r3_granule_dict_views(
         .cast::<SiftStrView>();
         if sv.is_null() {
             return Err(err_from_buf(
-                crate::r3_f2_gp_ffi::status_from_eb(&eb, SiftStatus::ErrOom),
+                crate::f2::storage::common::status_from_eb(&eb, SiftStatus::ErrOom),
                 &eb,
             ));
         }

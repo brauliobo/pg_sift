@@ -1,6 +1,5 @@
 //! Split continuation of `refresh_main_rt.rs`.
 
-#![allow(unused_imports)]
 use super::*;
 
 #[allow(clippy::too_many_arguments)]
@@ -404,7 +403,7 @@ pub(super) unsafe fn cap_maint_reader_lru(m: &mut SiftScopeMetaC) {
         cr.nlru = sift_rs_f2b_maint_lru_slots(
             (sift_pg_w6b_mem_raw_maint() / 8) as usize,
             SIFT_SCOPE_CHUNK_BYTES,
-            SIFT_SCOPE_SUB_LRU_SLOTS,
+            SIFT_SCOPE_SUB_LRU_SLOTS as u32,
         );
     }
 }
@@ -763,7 +762,6 @@ pub unsafe extern "C" fn sift_f2_scope_refresh(rel: *mut c_void) -> i32 {
 }
 
 /// Replaces `sift_f2_scope_refresh_merged` (`src/col/f2/scope/refresh.c`).
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_scope_refresh_merged(rel: *mut c_void) -> i32 {
     unsafe { refresh_scopes(rel, refresh_merged) }
 }

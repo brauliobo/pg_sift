@@ -6,8 +6,7 @@
 
 use core::ffi::c_void;
 use core::mem::size_of;
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_abi::{HostBufFile, HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_f2_scope_store::spill::{JoinStep, SpoolStream};
@@ -23,7 +22,6 @@ use crate::ffi_guard;
 
 const FAN_IN: usize = 8;
 const SIFT_PAIR_INIT_ROWS: u32 = (4 * 1024) / 16;
-#[allow(unused_imports)]
 use crate::abi::consts::SIFT_MEM_EXACT_BLOCK;
 
 pub use crate::f2::scope::store::common::CSiftScopeMemberKey;
@@ -31,11 +29,11 @@ pub use crate::f2::scope::store::common::CSiftScopeMemberKey;
 const _: () = assert!(size_of::<CSiftScopeMemberKey>() == 16);
 
 use super::dj_rt::sift_pg_mem_would_exceed as sift_f2b_hook_mem_would_exceed;
-use super::pg_leaf::sift_f2b_hook_log_pair_sort;
-use super::pg_leaf::sift_f2b_hook_mem_info;
-use super::pg_leaf::sift_pg_mem_sort_kb as sift_f2b_hook_mem_sort_kb;
-use super::pg_leaf::sift_pg_mem_used as sift_f2b_hook_mem_used;
-use super::pg_leaf::sift_pg_spool_new_file as sift_f2b_hook_spool_new_file;
+use super::pg_leaf::{
+    sift_f2b_hook_log_pair_sort, sift_f2b_hook_mem_info,
+    sift_pg_mem_sort_kb as sift_f2b_hook_mem_sort_kb, sift_pg_mem_used as sift_f2b_hook_mem_used,
+    sift_pg_spool_new_file as sift_f2b_hook_spool_new_file,
+};
 use super::twohop_rt::sift_f2s_join_via_step;
 
 /// Opaque Rust-owned `SiftScopeSpool`.

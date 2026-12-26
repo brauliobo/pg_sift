@@ -4,7 +4,7 @@ use core::ffi::{c_char, c_void};
 use core::mem::MaybeUninit;
 use core::ptr;
 
-use crate::r3_f2_pc_ffi::pg_rs_call;
+use crate::f2::storage::common::pg_rs_call;
 
 use super::CSiftScopeSection;
 use super::dims_p1::{
@@ -420,7 +420,6 @@ pub unsafe extern "C" fn sift_f2s_lineage_attach_run(
 ///
 /// # Safety
 /// All pointer arguments must satisfy the C signature contract.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2s_lineage_abort(rel: *mut c_void, prep: *mut c_void) {
     // SAFETY: invokes `sift_rs_f2b_lineage_abort` under `pg_rs_call`.
     unsafe {
@@ -514,7 +513,6 @@ pub(crate) unsafe extern "C" fn sift_f2s_foreach_summary(
 ///
 /// # Safety
 /// All pointer arguments must satisfy the C signature contract.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2s_commit_lineage_cas(
     rel: *mut c_void,
     new_ref: *mut CSiftManifestScopeRef,

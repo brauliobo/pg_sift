@@ -1,7 +1,7 @@
 //! Pure-Rust host leaf wrappers replacing `src/host_pg/f2_storage_pg_hooks.c`
 //! and `src/host_pg/f2_storage_pg_xform.c`.
 
-use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 
@@ -10,24 +10,25 @@ use sift_abi::pg::NUMERICOID;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::f2d_storage_ffi::abi::{CColDef, CRelFileLocator};
-use crate::f2d_storage_ffi::abi_structs::CSiftColSchema;
-use crate::f2d_storage_ffi::stor_pg::{
+use crate::f2::storage::abi::base::{CColDef, CRelFileLocator};
+use crate::f2::storage::abi::structs::CSiftColSchema;
+use crate::f2::storage::build::du_pg::res_to_status;
+#[cfg(feature = "testing")]
+use crate::f2::storage::l0::uniq::api::sift_uniq_shm_reserve;
+#[cfg(feature = "testing")]
+use crate::f2::storage::l0::uniq::shm::sift_uniq_key_begin;
+use crate::f2::storage::l0::uniq::unique::sift_f2_unique_key_exact;
+#[cfg(feature = "testing")]
+use crate::f2::storage::l0::uniq::{CItemPointerData, CUniqKey};
+use crate::f2::storage::root::stor_pg::{
     SiftF2StorReq, st_fast, st_op, st_op_res, stor_globals, stor_mcxt_alloc_zero, stor_rel_att,
     stor_rel_info,
 };
-use crate::r3_core_ffi::part_lock::sift_part_shard_stripe;
-use crate::r3_f2_gp_ffi::du_pg::res_to_status;
-#[cfg(feature = "testing")]
-use crate::r3_f2_gp_ffi::uniq_ffi::api::sift_uniq_shm_reserve;
-#[cfg(feature = "testing")]
-use crate::r3_f2_gp_ffi::uniq_ffi::shm::sift_uniq_key_begin;
-use crate::r3_f2_gp_ffi::uniq_ffi::unique::sift_f2_unique_key_exact;
-#[cfg(feature = "testing")]
-use crate::r3_f2_gp_ffi::uniq_ffi::{CItemPointerData, CUniqKey};
+use crate::sys::crt::part_lock::sift_part_shard_stripe;
 
 use crate::f2::storage::abi::consts::INDEX_MAX_KEYS;
-const RELKIND_INDEX: i32 = b'i' as i32;
+
+use crate::f2::consts::RELKIND_INDEX;
 use crate::f2::storage::abi::consts::SIFT_L0_GC_SHARD_MASK;
 
 /* ---- Shared LWLock / DSM / XID / Uniq leaves (from f2_storage_pg_hooks.c) ---- */
@@ -300,7 +301,7 @@ pub unsafe fn sift_f2d_l0_gc_submit_try(
     let total = SIFT_L0_GC_PAYLOAD_OFF + (req.rec_bytes as usize) + dels_bytes;
     let mut buf = vec![0u8; total.max(SIFT_L0_GC_PAYLOAD_OFF)];
     let hdr = unsafe { &mut *buf.as_mut_ptr().cast::<CL0GcSlotHdr>() };
-    hdr.procno = unsafe { crate::f2d_storage_ffi::stor_pg::stor_sift_globals().u32s[3] as i32 };
+    hdr.procno = unsafe { crate::f2::storage::root::stor_pg::stor_sift_globals().u32s[3] as i32 };
     hdr.slab_bytes = req.rec_bytes;
     hdr.ndels = req.ndels;
     hdr.shard_id = req.shard_id;
@@ -331,7 +332,7 @@ pub unsafe fn sift_f2d_l0_gc_submit_try(
         sift_part_shard_stripe(
             (&raw const req.locator).cast(),
             req.part_id,
-            u32::from(req.shard_id) & SIFT_L0_GC_SHARD_MASK,
+            u32::from(req.shard_id) & SIFT_L0_GC_SHARD_MASK as u32,
         )
     };
     let mut r = SiftF2StorReq::default().with_i32s(&[9]).with_ptrs(&[
@@ -469,8 +470,9 @@ pub unsafe fn sift_f2d_uniq_filter_pg_init_try(
         if nkeys <= 0 || nkeys as usize > INDEX_MAX_KEYS {
             return Ok(false);
         }
-        let schema_ptr =
-            unsafe { crate::f2d_storage_ffi::stor_pg::compact_prune::sift_f2d_col_rel_schema(rel) };
+        let schema_ptr = unsafe {
+            crate::f2::storage::root::stor_pg::compact_prune::sift_f2d_col_rel_schema(rel)
+        };
         if schema_ptr.is_null() {
             return Ok(false);
         }
@@ -569,6 +571,3 @@ pub unsafe fn sift_f2d_uniq_filter_pg_hash_try(
     }
     st
 }
-
-#[allow(dead_code)]
-fn _keep_cstr(_: &CStr) {}

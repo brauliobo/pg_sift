@@ -1,7 +1,7 @@
 //! Live C-ABI cutover replacing `src/col/f2/gbuf/{dv,pin,slice,gbuf}.c`.
 
-pub use crate::r3_core_ffi::cachebudget_ops::sift_cache_delete_context;
-pub use crate::r3_core_ffi::crt::cache_prog::{
+pub use crate::sys::crt::cachebudget_ops::sift_cache_delete_context;
+pub use crate::sys::crt::host::cache_prog::{
     sift_cache_adopt_in, sift_cache_commit, sift_cache_resync_context, sift_cache_room,
 };
 pub use sift_abi::format::SIFT_PAGE_PAYLOAD;
@@ -11,29 +11,23 @@ pub mod gbuf;
 pub mod pin_cache;
 pub mod slice;
 
-#[allow(unused_imports)]
 pub use dv::*;
-#[allow(unused_imports)]
 pub use gbuf::*;
-#[allow(unused_imports)]
 pub use pin_cache::*;
-#[allow(unused_imports)]
 pub use slice::*;
 
 use core::ffi::{c_char, c_int, c_void};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
-use crate::f2d_storage_ffi::abi::{CGranuleDesc, CPartDesc};
-use crate::f2d_storage_ffi::granule_abi::{CGranuleView, CStrCell};
-use crate::r3_f2_gp_ffi::delvec_ffi::CDv;
+use crate::f2::storage::abi::base::{CGranuleDesc, CPartDesc};
+use crate::f2::storage::abi::granule::{CGranuleView, CStrCell};
+use crate::f2::storage::l0::delvec::CDv;
 
 pub const SIFT_GBUF_SLICE_BATCH_BYTES: u64 = 4 << 20;
-pub use crate::f2::storage::abi::consts::SIFT_IOS_MAINT_SEQ;
-pub use crate::f2::storage::abi::consts::SIFT_IOS_SELECTIVE;
+pub use crate::f2::storage::abi::consts::{SIFT_IOS_MAINT_SEQ, SIFT_IOS_SELECTIVE};
 pub const SIFT_F2_POINT_READS: u16 = 64;
-pub use crate::f2::storage::abi::consts::SEC_GRANULES;
-pub use crate::f2::storage::abi::consts::SEC_TID_INDEX;
+pub use crate::f2::storage::abi::consts::{SEC_GRANULES, SEC_TID_INDEX};
 
 pub use sift_abi::ffi::CByteRange;
 
@@ -469,10 +463,11 @@ impl CGbufPtr {
     }
 }
 
-pub use self::sift_cache_commit as sift_r3_gb_cache_commit;
-pub use self::sift_cache_resync_context as sift_r3_gb_cache_resync_cx;
-pub use self::sift_cache_room as sift_r3_gb_cache_room;
-pub use self::sift_f2_pin_uncache as sift_r3_gb_pin_uncache;
+pub use self::{
+    sift_cache_commit as sift_r3_gb_cache_commit,
+    sift_cache_resync_context as sift_r3_gb_cache_resync_cx,
+    sift_cache_room as sift_r3_gb_cache_room, sift_f2_pin_uncache as sift_r3_gb_pin_uncache,
+};
 
 /// # Safety
 /// Forwards to `sift_cache_delete_context` with `*mut c_void` pointer.
@@ -490,8 +485,10 @@ pub unsafe fn sift_cache_adopt_in_raw(cx: *mut c_void, parent: *mut c_void) {
     unsafe { sift_cache_adopt_in(cx, parent) };
 }
 
-pub use self::sift_cache_adopt_in_raw as sift_r3_gb_cache_adopt_in;
-pub use self::sift_cache_delete_cx_raw as sift_r3_gb_cache_delete_cx;
+pub use self::{
+    sift_cache_adopt_in_raw as sift_r3_gb_cache_adopt_in,
+    sift_cache_delete_cx_raw as sift_r3_gb_cache_delete_cx,
+};
 
 /// Creates a child cache context via canonical `host_pg/core_cache_prog.c`.
 ///
@@ -527,12 +524,12 @@ pub unsafe extern "C" fn sift_r3_gb_part_read_bytes_no_page_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: `part` is a valid `CSiftPart`; clear `read_page` on local copy.
-    let mut pcopy = unsafe { *part.cast::<crate::f2d_storage_ffi::abi_structs::CSiftPart>() };
+    let mut pcopy = unsafe { *part.cast::<crate::f2::storage::abi::structs::CSiftPart>() };
     pcopy.read_page = core::ptr::null_mut();
     pcopy.read_page_mask = 0;
     // SAFETY: direct Rust call to `sift_r3_part_read_bytes`.
     unsafe {
-        crate::r3_f2_gp_ffi::f2_part_ffi::read::sift_r3_part_read_bytes(
+        crate::f2::storage::part::base::read::sift_r3_part_read_bytes(
             rel,
             (&raw const pcopy).cast(),
             off,
@@ -558,12 +555,12 @@ pub unsafe extern "C" fn sift_r3_gb_part_read_ranges_no_page_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: `part` is a valid `CSiftPart`; clear `read_page` on local copy.
-    let mut pcopy = unsafe { *part.cast::<crate::f2d_storage_ffi::abi_structs::CSiftPart>() };
+    let mut pcopy = unsafe { *part.cast::<crate::f2::storage::abi::structs::CSiftPart>() };
     pcopy.read_page = core::ptr::null_mut();
     pcopy.read_page_mask = 0;
     // SAFETY: direct Rust call to `sift_r3_part_read_ranges`.
     unsafe {
-        crate::r3_f2_gp_ffi::f2_part_ffi::read::sift_r3_part_read_ranges(
+        crate::f2::storage::part::base::read::sift_r3_part_read_ranges(
             rel,
             (&raw const pcopy).cast(),
             ranges,
@@ -591,18 +588,18 @@ pub unsafe extern "C" fn sift_r3_gb_granule_open_part_try(
 ) -> SiftStatus {
     // SAFETY: direct Rust call to `sift_rs_granule_open_part`.
     unsafe {
-        crate::f2d_storage_ffi::granule_core_ffi::sift_rs_granule_open_part(
+        crate::f2::storage::granule::core::sift_rs_granule_open_part(
             rel, part, rec, len, gd, out, err,
         )
     }
 }
 
-pub use crate::f2d_storage_ffi::stor_pg::{
+pub use crate::f2::storage::root::stor_pg::{
     sift_r3_gb_count_dv_full_load, sift_r3_gb_count_dv_v2_neg_hit, sift_r3_gb_lru_hold,
     sift_r3_gb_patch_try,
 };
 #[inline]
-unsafe fn sift_r3_host_cache_create_child(
+pub(crate) unsafe fn sift_r3_host_cache_create_child(
     parent: *mut c_void,
     name: *const c_char,
     out_cx: *mut *mut c_void,

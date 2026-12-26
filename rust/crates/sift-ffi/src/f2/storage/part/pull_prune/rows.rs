@@ -182,7 +182,7 @@ pub unsafe extern "C" fn sift_f2_pull_prune_rows(
 ) {
     let idx = unsafe { (*pr.cast::<CSiftF2PullPrune>()).index };
     unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call(idx, |eb| {
+        crate::f2::storage::common::pg_rs_call(idx, |eb| {
             sift_rs_f2_pull_prune_rows(pr, lg, v, g, rows, eb)
         });
     }
@@ -322,7 +322,6 @@ pub unsafe extern "C" fn sift_rs_f2_pull_prune_rows(
 
 /// # Safety
 /// `lay`, `rows`, `runs`, `nruns` are valid pointers.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_pull_elem_runs(
     lay: *const c_void,
     rows: *const u64,
@@ -365,18 +364,6 @@ pub unsafe extern "C" fn sift_f2_pull_elem_runs(
     }
     // SAFETY: `k == 1` implies `out[0]` was written above.
     k == 1 && unsafe { (*out)[0] == 0 && (*out)[1] == n_elems }
-}
-
-/// # Safety
-/// Direct C-ABI entrypoint for `sift_f2_pull_prune_pred_all`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2_pull_prune_pred_all(pr: *const c_void, g: u32, k: c_int) -> bool {
-    let idx = unsafe { (*pr.cast::<CSiftF2PullPrune>()).index };
-    unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call_out(idx, false, |b, eb| {
-            sift_rs_f2_pull_prune_pred_all(pr, g, k, b, eb)
-        })
-    }
 }
 
 pub unsafe extern "C" fn sift_rs_f2_pull_prune_pred_all(
@@ -439,18 +426,6 @@ pub unsafe extern "C" fn sift_rs_f2_pull_prune_pred_all(
     })
 }
 
-/// # Safety
-/// Direct C-ABI entrypoint for `sift_f2_pull_prune_all`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2_pull_prune_all(pr: *const c_void, g: u32) -> bool {
-    let idx = unsafe { (*pr.cast::<CSiftF2PullPrune>()).index };
-    unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call_out(idx, false, |b, eb| {
-            sift_rs_f2_pull_prune_all(pr, g, b, eb)
-        })
-    }
-}
-
 pub unsafe extern "C" fn sift_rs_f2_pull_prune_all(
     pr: *const c_void,
     g: u32,
@@ -481,23 +456,6 @@ pub unsafe extern "C" fn sift_rs_f2_pull_prune_all(
         unsafe { *all_out = true };
         Ok(())
     })
-}
-
-/// # Safety
-/// Direct C-ABI entrypoint for `sift_f2_pull_prune_elems`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2_pull_prune_elems(
-    pr: *const c_void,
-    v: *const c_void,
-    g: u32,
-    n_elems: u32,
-) -> c_int {
-    let idx = unsafe { (*pr.cast::<CSiftF2PullPrune>()).index };
-    unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call_out(idx, 0, |vr, eb| {
-            sift_rs_f2_pull_prune_elems(pr, v, g, n_elems, vr, eb)
-        })
-    }
 }
 
 pub unsafe extern "C" fn sift_rs_f2_pull_prune_elems(
@@ -535,12 +493,12 @@ pub unsafe extern "C" fn sift_rs_f2_pull_prune_elems(
                 && !pr_has_exc(prr, g, leaf, true)
             {
                 // SAFETY: `verdict_out` is writable.
-                unsafe { *verdict_out = SIFT_F2_ELEMS_NONE_DICT };
+                unsafe { *verdict_out = SIFT_F2_ELEMS_NONE_DICT as i32 };
                 return Ok(());
             }
         }
         // SAFETY: `verdict_out` is writable.
-        unsafe { *verdict_out = SIFT_F2_ELEMS_MAYBE };
+        unsafe { *verdict_out = SIFT_F2_ELEMS_MAYBE as i32 };
         let _ = pg_free;
         Ok(())
     })

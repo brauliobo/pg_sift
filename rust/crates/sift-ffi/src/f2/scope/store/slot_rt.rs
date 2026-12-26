@@ -14,7 +14,7 @@ use sift_abi::ffi::{CByteRange, CRelFileLocator, CSiftGranuleDesc};
 use crate::c_host::sift_host_free;
 use crate::f2::cube::abi::SiftScopeOwnersC;
 use crate::f2::cube::pairmap::{sift_rs_f2a_spm_next, sift_rs_f2a_spm_owners};
-use crate::r3_f2_pc_ffi::pg_rs_call;
+use crate::f2::storage::common::pg_rs_call;
 
 use super::cfg_api::sift_f2s_predicate_want;
 use super::cfg_structs::{CChunkRef, CGranuleHeader, CGranuleView, CScopeCfgFull};
@@ -45,16 +45,12 @@ use super::w5a_structs::{
     sift_pg_w5a_scope_build_em_live, slot_part_open,
 };
 
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_PART_DESC_KNOWN_SECTIONS;
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_PART_DESC_VARIANT_EXC;
+use crate::f2::consts::{SIFT_PART_DESC_KNOWN_SECTIONS, SIFT_PART_DESC_VARIANT_EXC};
 const SIFT_PART_DESC_EXACT_MASK: u32 = 4;
-const SLOT_BATCH_MAX_GRANS: usize = 64;
+
+use crate::f2::consts::SLOT_BATCH_MAX_GRANS;
 const SLOT_BATCH_MAX_BYTES: usize = 131_072;
-#[allow(unused_imports)]
 use crate::abi::consts::SEC_GRANULES;
-#[allow(unused_imports)]
 use crate::f2::consts::SEC_VARIANT_EXC;
 
 #[cfg(feature = "testing")]

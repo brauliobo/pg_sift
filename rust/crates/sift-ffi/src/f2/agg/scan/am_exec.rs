@@ -5,18 +5,15 @@ use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 
-use sift_abi::HostMemCtx;
-use sift_abi::SiftErrBuf;
+use sift_abi::{HostMemCtx, SiftErrBuf};
 
 use crate::agg_core::exec::CSiftGranuleDict;
 use crate::agg_core::exec::f2_bridge_stream::{sift_f2_stream_next, sift_f2_stream_rewind};
 use crate::agg_core::exec::f2_prefetch::{sift_pf_survivor_spans, sift_pf_window_wanted};
 use crate::agg_core::exec::f2_proj::CSiftPartDesc;
 use crate::agg_plan_ffi::filter_adapt::sift_afilt_dense;
-use crate::am_table_ffi::col_api::SiftColSchema;
-use crate::f2_part_l0_ffi::zone_verdict::{SiftColDef, SiftColPred, SiftZone};
-use crate::f2_source::err_failed;
-use crate::f2_source::pg_leaf::{
+use crate::f2::agg::common::{err_failed, host_alloc_in, sift_host_pg_mcxt_reset};
+use crate::f2::agg::leaf::pg_leaf::{
     CSiftLazyGranule, rd_off, sift_f2as_pg_am_beginscan, sift_f2as_pg_am_endscan_free,
     sift_f2as_pg_am_replay_check, sift_f2as_pg_call_gran_sink, sift_f2as_pg_cdi_map_granule,
     sift_f2as_pg_cdi_map_patch, sift_f2as_pg_err_raise, sift_f2as_pg_lazy_gran_load,
@@ -26,23 +23,21 @@ use crate::f2_source::pg_leaf::{
     sift_f2as_pg_scan_prepare_run, sift_f2as_pg_stat_add, sift_f2as_pg_tuplesort_get_tid,
     sift_f2as_pg_zone_bound_excludes, sift_f2e_pg_part_read_sec, sift_r3_pg_mcxt_switch, wr_off,
 };
-use crate::f2_source::scan_fetch_part::{sift_f2_pending_granule, sift_f2_scan_used_cols};
-use crate::f2_source::scan_ord_exec::scan_sort_end_impl;
-use crate::f2_source::scan_rescan::rescan_end_impl;
-use crate::f2_source::sift_host_pg_mcxt_reset;
-use crate::f2d_storage_ffi::abi::{CGranuleDesc, CVariantExcSummary};
-use crate::f2d_storage_ffi::abi_structs::{CSiftF2PartPin, CSiftPart};
-use crate::f2d_storage_ffi::part_pin_scan_ffi::sift_f2_exc_has;
-use crate::f2d_storage_ffi::view_api::{sift_f2_decode_elem_view, sift_f2_decode_view};
-use crate::f2e_f2agg_ffi::host_alloc_in;
-use crate::f2e_f2agg_ffi::preagg_elem_month::{CSiftF2GranOffer, CSiftPartDescHead};
-use crate::f2e_f2agg_ffi::pred::CColView;
-use crate::f2e_f2agg_ffi::scan_bridge::CSiftTidIndexEntry;
-use crate::r3_f2_gp_ffi::f2_part_ffi::read::sift_part_section;
+use crate::f2::agg::preagg::elem_month::{CSiftF2GranOffer, CSiftPartDescHead};
+use crate::f2::agg::scan::bridge::CSiftTidIndexEntry;
+use crate::f2::agg::scan::fetch_part::{sift_f2_pending_granule, sift_f2_scan_used_cols};
+use crate::f2::agg::scan::ord_exec::scan_sort_end_impl;
+use crate::f2::agg::scan::rescan::rescan_end_impl;
+use crate::f2::agg::source::pred::CColView;
+use crate::f2::storage::abi::base::{CGranuleDesc, CVariantExcSummary};
+use crate::f2::storage::abi::structs::{CSiftF2PartPin, CSiftPart};
+use crate::f2::storage::l0::zone_verdict::{SiftColDef, SiftColPred, SiftZone};
+use crate::f2::storage::part::base::read::sift_part_section;
+use crate::f2::storage::part::pin_scan::sift_f2_exc_has;
+use crate::f2::storage::root::view::{sift_f2_decode_elem_view, sift_f2_decode_view};
+use crate::table::col::api::SiftColSchema;
 
-#[allow(unused_imports)]
-use crate::f2::consts::SEC_ZONES;
-use crate::f2_source::consts::{
+use crate::f2::agg::consts::{
     OFF_GRANS_AIO_BATCHES, OFF_GRANS_AIO_BLOCKS, OFF_GRANS_PRUNED_ZONE, OFF_PP_CD_MAP, OFF_PP_EXC,
     OFF_PP_NEXC, OFF_PP_NPATCH, OFF_PP_PATCH, OFF_S_BOUND, OFF_S_BOUND_SINK_LEAF, OFF_S_BRIDGE,
     OFF_S_CANDS, OFF_S_CX, OFF_S_GET, OFF_S_GRAN_ARG, OFF_S_GRAN_SINK, OFF_S_GRANS, OFF_S_ITUPDESC,
@@ -53,6 +48,7 @@ use crate::f2_source::consts::{
     OFF_S_SINK_LEAVES, OFF_S_SINK_MAYBE, OFF_S_SORT, OFF_S_SURVEY, OFF_S_TID_RANGE,
     OFF_S_ZONE_SINK, OFF_SCAN_OPAQUE, OFF_SCAN_SNAP, SCANKEY_SIZE, SIFT_GVIS_HEAP,
 };
+use crate::f2::consts::SEC_ZONES;
 const SIFT_PF_WINDOW_SPANS: usize = 5;
 const F2_SCAN_SIZE: usize = 5544;
 const F2_TBM_SINK_SIZE: usize = 49168;
@@ -452,7 +448,7 @@ pub(crate) unsafe fn pa_call_gran_sink_impl(
         patch: unsafe { sift_f2as_pg_cdi_map_granule(cd_map, g) },
         patch_attno: ptr::null(),
         px,
-        vis: SIFT_GVIS_HEAP,
+        vis: SIFT_GVIS_HEAP as u32,
         phys: ptr::null(),
         rows_pass: false,
     };
@@ -756,7 +752,8 @@ pub(crate) unsafe fn pa_prefetch_window_impl(
                 for k in 0..npreds as usize {
                     let pr = unsafe { preds.add(k) };
                     let col0 = unsafe { (*pr).col };
-                    let nl = unsafe { crate::f2_source::pg_leaf::sift_f2_pred_nleaves(cols, pr) };
+                    let nl =
+                        unsafe { crate::f2::agg::leaf::pg_leaf::sift_f2_pred_nleaves(cols, pr) };
                     for c in col0..(col0 + nl) {
                         if !used[c as usize] {
                             used[c as usize] = true;
@@ -832,7 +829,7 @@ pub(crate) unsafe fn pa_part_dicts_answer_impl(
         }
     }
     unsafe {
-        crate::f2_source::pg_leaf::sift_f2as_pg_pa_call_part_dict_sink(
+        crate::f2::agg::leaf::pg_leaf::sift_f2as_pg_pa_call_part_dict_sink(
             s,
             ptr::from_ref(&pin_ref.desc).cast(),
             dicts.as_ptr(),

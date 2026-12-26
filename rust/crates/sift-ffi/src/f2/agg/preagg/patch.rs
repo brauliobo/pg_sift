@@ -1,19 +1,17 @@
 //! C-ABI FFI cutover for `src/col/f2/agg/preagg_patch.c` (`col/f2/agg/preagg_internal.h`):
 //! Column-delta patch eligibility and measure cell repatching for SEC_PREAGG v2 granules.
 
-pub(crate) use crate::f2e_f2agg_ffi::leaf_f2e::{
+pub(crate) use crate::f2::agg::leaf::ops::{
     sift_f2e_pg_patch_agg_at, sift_f2e_pg_patch_check_view, sift_f2e_pg_patch_collect_int_meas,
     sift_f2e_pg_repatch_apply, sift_f2e_pg_repatch_view,
 };
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
-use crate::f2e_f2agg_ffi::preagg_elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
+use crate::f2::agg::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
 use sift_abi::SiftErrBuf;
 
-use crate::f2::agg::consts::ASRC_MEAS;
-use crate::f2::agg::consts::ASRC_RESIDUAL;
-use crate::f2::agg::consts::SIFT_PMEAS_INT64;
+use crate::f2::agg::consts::{ASRC_MEAS, ASRC_RESIDUAL, SIFT_PMEAS_INT64};
 
 /// Extracted patch-check inputs for `sift_agg_preagg_patch_answerable`.
 #[repr(C)]
@@ -79,12 +77,9 @@ impl Default for CRepatchView {
     }
 }
 
-use crate::f2e_f2agg_ffi::preagg_core_ffi::pred::sift_agg_preagg_quals_patched;
+use crate::f2::agg::preagg::core::pred::sift_agg_preagg_quals_patched;
 
-#[inline]
-fn sift_cd_att_bit(attnum: i16) -> u64 {
-    1u64 << ((attnum as i32 as u32) & 63)
-}
+use crate::f2::agg::preagg::filter::sift_cd_att_bit;
 
 #[inline]
 unsafe fn leaf_patched(bloom: u64, patch_attno: *const i16, leaf: c_int) -> bool {

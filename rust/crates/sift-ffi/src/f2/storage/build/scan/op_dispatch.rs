@@ -7,28 +7,25 @@ use core::ptr;
 use sift_abi::pg::INVALID_BUFFER;
 use sift_host::SiftError;
 
-use crate::f2_storage::store::op_dispatch::{pdel_has, pred_nleaves};
-use crate::f2_storage::store::op_dispatch_scan::skip_kind_is_bloom;
-pub(super) use crate::f2_storage::store::types::{
+pub(super) use crate::f2::storage::abi::base::{CColDef, CGranuleDesc};
+pub(super) use crate::f2::storage::abi::structs::{CSiftF2Rel, CSiftRowBuf};
+pub(super) use crate::f2::storage::compact::exec_core::pg_try::{part_l0_head, pg_try};
+use crate::f2::storage::store::op_dispatch::{pdel_has, pred_nleaves};
+use crate::f2::storage::store::op_dispatch_scan::skip_kind_is_bloom;
+pub(super) use crate::f2::storage::store::types::{
     CSiftGranuleView, pg_alloc0, pg_free, scan_mask_empty, scan_mask_intersect,
 };
-pub(super) use crate::f2_storage::store::types_scan::{CSiftDictPredCache, CSiftPartDict};
-pub(super) use crate::f2d_storage_ffi::abi::{CColDef, CGranuleDesc};
-pub(super) use crate::f2d_storage_ffi::abi_structs::{CSiftF2Rel, CSiftRowBuf};
-pub(super) use crate::f2d_storage_ffi::compact_core_ffi::pg_try::{part_l0_head, pg_try};
+pub(super) use crate::f2::storage::store::types_scan::{CSiftDictPredCache, CSiftPartDict};
 
 pub(super) use super::types::{
     CScanOp, CScanPgInfo, CSiftF2Spans, FLG_TIDS_UNNEEDED, SIFT_COLS_STR, pg_op_c,
     sift_scan_pg_misc_cb_c, sift_scan_pg_set,
 };
 
-pub(super) const SIFT_DICT_KIND_STR: c_int = 0;
-#[allow(unused_imports)]
-pub(super) use crate::f2::consts::PG_INVALID_BLOCK;
+pub(super) use crate::f2::consts::{PG_INVALID_BLOCK, SIFT_DICT_KIND_STR};
 pub(super) use crate::f2::storage::abi::consts::SIFT_DICT_KIND_FSST;
 pub(super) const PART_READ_PAGE_SIZE: usize = 8208;
 
-#[allow(unused_imports)]
 pub use sift_abi::ffi::CItemPointerData as CItemPointer;
 
 unsafe extern "C" {
@@ -57,7 +54,6 @@ unsafe extern "C" {
     #[cfg(feature = "testing")]
     static mut sift_f2_scan_stats: [i64; 15];
 }
-#[allow(unused_imports)]
 pub(crate) use crate::pg::externs::sift_host_pg_blk_read_copy;
 
 #[allow(non_snake_case)]
@@ -76,7 +72,7 @@ pub(super) unsafe fn sift_part_read_nonnull_rows(
     cap: u16,
 ) -> u16 {
     unsafe {
-        crate::r3_col_ffi::gran_tramps_b::sift_part_read_nonnull_rows(
+        crate::col::gran::tramps_b::sift_part_read_nonnull_rows(
             rel,
             part,
             gdesc.cast(),
@@ -88,28 +84,28 @@ pub(super) unsafe fn sift_part_read_nonnull_rows(
 }
 
 #[inline]
-pub(super) unsafe fn sift_part_dict_load(
+pub(crate) unsafe fn sift_part_dict_load(
     rel: *mut c_void,
     part: *const c_void,
     col: c_int,
     kind: c_int,
 ) -> *const CSiftPartDict {
-    (unsafe { crate::r3_col_ffi::gran_tramps_b::sift_part_dict_load(rel, part, col, kind) }).cast()
+    (unsafe { crate::col::gran::tramps_b::sift_part_dict_load(rel, part, col, kind) }).cast()
 }
 
 #[inline]
-pub(super) unsafe fn sift_dict_pred_prepare(
+pub(crate) unsafe fn sift_dict_pred_prepare(
     p: *const c_void,
     n: u32,
     off: *const u32,
     bytes: *const c_char,
 ) -> *mut c_void {
-    unsafe { crate::r3_col_ffi::gran_tramps::sift_dict_pred_prepare(p, n, off, bytes) }
+    unsafe { crate::col::gran::tramps::sift_dict_pred_prepare(p, n, off, bytes) }
 }
 
 #[inline]
-pub(super) unsafe fn sift_fsst_pred_prepare(fsst: *const c_void, p: *const c_void) -> *mut c_void {
-    unsafe { crate::r3_col_ffi::gran_tramps::sift_fsst_pred_prepare(fsst, p) }
+pub(crate) unsafe fn sift_fsst_pred_prepare(fsst: *const c_void, p: *const c_void) -> *mut c_void {
+    unsafe { crate::col::gran::tramps::sift_fsst_pred_prepare(fsst, p) }
 }
 
 #[inline]
@@ -119,7 +115,7 @@ pub(super) unsafe fn sift_lazy_granule_load(
     chunks: *const c_int,
     n: c_int,
 ) -> u64 {
-    unsafe { crate::r3_col_ffi::gran_tramps::sift_lazy_granule_load(rel, lg, chunks, n) }
+    unsafe { crate::col::gran::tramps::sift_lazy_granule_load(rel, lg, chunks, n) }
 }
 
 #[inline]
@@ -130,9 +126,7 @@ pub(super) unsafe fn sift_lazy_granule_open_desc(
     gd: *const CGranuleDesc,
     lg: *mut c_void,
 ) {
-    unsafe {
-        crate::r3_col_ffi::gran_tramps::sift_lazy_granule_open_desc(rel, part, g, gd.cast(), lg)
-    };
+    unsafe { crate::col::gran::tramps::sift_lazy_granule_open_desc(rel, part, g, gd.cast(), lg) };
 }
 
 #[inline]
@@ -145,13 +139,7 @@ pub(super) unsafe fn sift_granule_open_part(
 ) -> CSiftGranuleView {
     {
         let _r = unsafe {
-            crate::r3_col_ffi::gran_tramps_b::sift_granule_open_part(
-                rel,
-                part,
-                rec,
-                len,
-                desc.cast(),
-            )
+            crate::col::gran::tramps_b::sift_granule_open_part(rel, part, rec, len, desc.cast())
         };
         unsafe { core::ptr::read((&raw const _r).cast()) }
     }
@@ -338,7 +326,7 @@ pub(super) unsafe fn sift_f2_walk_units_frontier(
 
 #[inline]
 pub(super) unsafe fn sift_granule_tids_head(v: *const c_void, w: c_int, out: *mut u64) {
-    unsafe { crate::r3_col_ffi::gran_tramps::sift_granule_tids_head(v.cast(), w, out) };
+    unsafe { crate::col::gran::tramps::sift_granule_tids_head(v.cast(), w, out) };
 }
 
 #[inline]
@@ -369,7 +357,7 @@ pub(super) unsafe fn sift_part_read_gdesc(
     g: u32,
 ) -> CGranuleDesc {
     {
-        let _r = unsafe { crate::r3_col_ffi::gran_tramps::sift_part_read_gdesc(rel, part, g) };
+        let _r = unsafe { crate::col::gran::tramps::sift_part_read_gdesc(rel, part, g) };
         unsafe { core::ptr::read((&raw const _r).cast()) }
     }
 }
@@ -379,7 +367,7 @@ pub(super) unsafe fn sift_part_granule_dir(
     rel: *mut c_void,
     part: *const c_void,
 ) -> *mut CGranuleDesc {
-    (unsafe { crate::r3_col_ffi::gran_tramps_b::sift_part_granule_dir(rel, part) }).cast()
+    (unsafe { crate::col::gran::tramps_b::sift_part_granule_dir(rel, part) }).cast()
 }
 
 #[inline]
@@ -430,7 +418,7 @@ pub(super) unsafe fn sift_part_read_tstride(
     g: u32,
     n: *mut c_int,
 ) -> *mut c_void {
-    unsafe { crate::r3_col_ffi::gran_tramps_b::sift_part_read_tstride(rel, part, g, n) }
+    unsafe { crate::col::gran::tramps_b::sift_part_read_tstride(rel, part, g, n) }
 }
 
 pub(crate) unsafe fn scan_pg_gran_stat(s: *mut c_void, field: c_int, add: u64) {
@@ -481,11 +469,11 @@ pub(crate) unsafe fn scan_pg_stat(field: c_int, add: u64) {
     }
 }
 
-use crate::f2::storage::abi::consts::SIFT_L0_SLAB_MAGIC;
-use crate::f2::storage::abi::consts::SIFT_TSTRIDE_ROWS;
+use crate::f2::storage::abi::consts::{SIFT_L0_SLAB_MAGIC, SIFT_TSTRIDE_ROWS};
 pub(super) const SIFT_PT_L0_SLAB_U32: u32 = 37;
 pub(super) const SIFT_PT_DATA_U32: u32 = 4;
-const SIFT_IOS_SELECTIVE: u32 = 2;
+
+use crate::f2::consts::SIFT_IOS_SELECTIVE;
 
 #[repr(C)]
 struct CL0SlabHdr {
@@ -499,7 +487,7 @@ struct CL0SlabHdr {
 pub(super) unsafe extern "C" fn scan_part_match_cb(e: *const c_void, arg: *mut c_void) -> bool {
     // SAFETY: `arg` is `F2Scan*`; `CScanPgInfo::load` reads `&s->keys`.
     let info = unsafe { CScanPgInfo::load(arg) };
-    unsafe { crate::f2e_f2agg_ffi::scan_zones::sift_f2_entry_meets_keys(e, info.keys_ptr.cast()) }
+    unsafe { crate::f2::agg::scan::zones::sift_f2_entry_meets_keys(e, info.keys_ptr.cast()) }
 }
 
 #[inline]
@@ -595,9 +583,9 @@ fn dispatch_op44_read(a: &mut CScanOp) -> Result<(), SiftError> {
     a.n = n;
     let want = (a.k + SIFT_TSTRIDE_ROWS - 1) / SIFT_TSTRIDE_ROWS;
     if a.n != want {
-        return crate::r3_f2_pc_ffi::tier_policy_ffi::pg_ereport(
-            crate::r3_f2_pc_ffi::tier_policy_ffi::PG_ERROR,
-            crate::r3_f2_pc_ffi::tier_policy_ffi::ERRCODE_DATA_CORRUPTED,
+        return crate::f2::storage::tier::policy::pg_ereport(
+            crate::f2::storage::tier::policy::PG_ERROR,
+            crate::f2::storage::tier::policy::ERRCODE_DATA_CORRUPTED,
             &format!("The time stride count does not match granule {}.", a.g),
             None,
         );
@@ -619,14 +607,14 @@ fn dispatch_op39(a: &mut CScanOp) -> Result<(), SiftError> {
         )
     };
     if st != sift_abi::SiftStatus::Ok {
-        return Err(crate::f2d_storage_ffi::err_from_buf(st, &eb));
+        return Err(crate::f2::storage::common::err_from_buf(st, &eb));
     }
     let pgp = pg_buf.as_ptr();
     let ap: *mut CScanOp = a;
     unsafe {
         pg_try(move || {
             let a = &mut *ap;
-            crate::f2_fsm_manifest_ffi::f2_rt_io_meta::sift_page_expect(
+            crate::f2::manifest::rt_io_meta::sift_page_expect(
                 a.rel,
                 pgp,
                 a.g,
@@ -634,15 +622,15 @@ fn dispatch_op39(a: &mut CScanOp) -> Result<(), SiftError> {
                 0,
                 (*a.e).part_id as u32,
             );
-            let data = crate::r3_f2_gp_ffi::f2_part_ffi::format_abi::sift_r3_pf_page_data(
+            let data = crate::f2::storage::part::base::format_abi::sift_r3_pf_page_data(
                 pgp.cast_mut().cast(),
             );
             let sl = &*data.cast::<CL0SlabHdr>();
             a.b0 = sl.magic != SIFT_L0_SLAB_MAGIC
-                || !crate::f2_part_l0_ffi::delvec_l0_wire::sift_l0_slab_sum_ok(pgp.cast(), false);
+                || !crate::f2::storage::l0::delvec_wire::sift_l0_slab_sum_ok(pgp.cast(), false);
             a.g0 = sl.next_blk;
             if !a.b0 {
-                let used = crate::r3_f2_gp_ffi::f2_part_ffi::format_abi::sift_r3_pf_page_get_used(
+                let used = crate::f2::storage::part::base::format_abi::sift_r3_pf_page_get_used(
                     pgp.cast(),
                 );
                 a.u0 = u64::from(used);
@@ -661,16 +649,15 @@ fn dispatch_op53(a: &mut CScanOp) -> Result<(), SiftError> {
     let pages = unsafe { crate::guard::opt_slice(a.p0.cast::<u64>(), np) };
     let mut reqs = Vec::with_capacity(np);
     for &p in pages {
-        let blk = unsafe {
-            crate::r3_f2_gp_ffi::f2_part_ffi::read::sift_part_page_block(a.part.cast(), p)
-        };
-        reqs.push(crate::f2_fsm_manifest_ffi::f2_rt_io_meta::CSiftBlockReq {
+        let blk =
+            unsafe { crate::f2::storage::part::base::read::sift_part_page_block(a.part.cast(), p) };
+        reqs.push(crate::f2::manifest::rt_io_meta::CSiftBlockReq {
             blkno: blk,
             logical_page: p as u32,
             ..unsafe { core::mem::zeroed() }
         });
     }
-    let mut ios: crate::f2_fsm_manifest_ffi::f2_rt_io_meta::CSiftExtentReadStream =
+    let mut ios: crate::f2::manifest::rt_io_meta::CSiftExtentReadStream =
         unsafe { core::mem::zeroed() };
     let ios_p = &raw mut ios;
     let reqs_p = reqs.as_ptr();
@@ -679,7 +666,7 @@ fn dispatch_op53(a: &mut CScanOp) -> Result<(), SiftError> {
     let pid = unsafe { (*a.part).hdr.part_id };
     unsafe {
         pg_try(move || {
-            crate::f2_fsm_manifest_ffi::f2_rt_io_meta::sift_ios_begin_reqs(
+            crate::f2::manifest::rt_io_meta::sift_ios_begin_reqs(
                 ios_p,
                 rel,
                 reqs_p,
@@ -687,18 +674,16 @@ fn dispatch_op53(a: &mut CScanOp) -> Result<(), SiftError> {
                 SIFT_PT_DATA_U32,
                 pgen,
                 pid,
-                SIFT_IOS_SELECTIVE,
+                SIFT_IOS_SELECTIVE as u32,
             );
         })?;
     }
     let mut res = Ok(());
     loop {
-        let mut meta: crate::f2_fsm_manifest_ffi::f2_rt_io_meta::CSiftIoBufMeta =
+        let mut meta: crate::f2::manifest::rt_io_meta::CSiftIoBufMeta =
             unsafe { core::mem::zeroed() };
         let mp = &raw mut meta;
-        match unsafe {
-            pg_try(move || crate::f2_fsm_manifest_ffi::f2_rt_io_meta::sift_ios_next(ios_p, mp))
-        } {
+        match unsafe { pg_try(move || crate::f2::manifest::rt_io_meta::sift_ios_next(ios_p, mp)) } {
             Ok(buf) if buf != INVALID_BUFFER => {
                 if let Err(e) = unsafe { pg_try(move || UnlockReleaseBuffer(buf)) } {
                     res = Err(e);
@@ -714,7 +699,7 @@ fn dispatch_op53(a: &mut CScanOp) -> Result<(), SiftError> {
     }
     let _ = unsafe {
         pg_try(move || {
-            crate::f2_fsm_manifest_ffi::f2_rt_io_meta::sift_ios_end(ios_p);
+            crate::f2::manifest::rt_io_meta::sift_ios_end(ios_p);
         })
     };
     res

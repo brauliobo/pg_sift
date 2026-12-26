@@ -62,7 +62,7 @@ pub struct CSiftUncommittedGuard {
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
-pub struct CExtVec {
+pub struct CFsmExtVec {
     pub v: *mut SiftFsmExtent,
     pub n: usize,
     pub max: usize,
@@ -91,7 +91,7 @@ pub unsafe extern "C" fn sift_rs_fsm_release_guard(
         })?;
         // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
         if unsafe { sift_r3_fsm_testing_assert_enabled() } && n > 0 {
-            let mut held = CExtVec {
+            let mut held = CFsmExtVec {
                 v: ptr::null_mut(),
                 n: 0,
                 max: 0,

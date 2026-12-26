@@ -1,6 +1,6 @@
 //! Unique-index insert, conflict, lookup, and build orchestration in Rust.
 
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 
@@ -9,28 +9,28 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::c_host::sift_host_free;
-use crate::f2d_storage_ffi::abi::CColValue;
-use crate::f2d_storage_ffi::abi_structs::{CSiftColSchema, CSiftF2Rel};
-use crate::f2d_storage_ffi::f2_cache_ffi::sift_f2_manifest_meta;
-use crate::guard::host_try;
-use crate::r3_core_ffi::memtrack::sift_mem_budget_bytes;
-use crate::r3_f2_gp_ffi::du_pg::{
+use crate::f2::storage::abi::base::CColValue;
+use crate::f2::storage::abi::granule_gp::{sift_r3_mcxt_current, sift_r3_mcxt_switch};
+use crate::f2::storage::abi::structs::{CSiftColSchema, CSiftF2Rel};
+use crate::f2::storage::build::du_pg::{
     SiftF2DuReq, du_fast, du_op, du_op_res, res_to_status, reset_mcxt, unit_to_status,
 };
-use crate::r3_f2_gp_ffi::granule_abi::{sift_r3_mcxt_current, sift_r3_mcxt_switch};
-use crate::r3_f2_gp_ffi::uniq_ffi::pg_leaf::{
+use crate::f2::storage::l0::uniq::pg_leaf::{
     BTEQUAL_STRATEGY, INDEX_MAX_KEYS, NUMERICOID, R3PublishedProbe, R3Row, R3UniqueBuild,
     R3UniqueInsert, R3UniqueKey, SIFT_BUDGET_MAINT_MEM, SIFT_CELL_INT, SIFT_COLD_DERIVED,
     SIFT_COLD_LOSSY, SIFT_COLK_SCALAR, SK_ISNULL, SNAPSHOT_DIRTY, eq_keys, index_meta, item_ptr_eq,
     judge, key_equal, key_has_null, key_hash, key_init, probe_staged, published_plan, registry_key,
     row_has_key, warm_probe,
 };
-use crate::r3_f2_gp_ffi::uniq_ffi::unique::sift_f2_unique_key_exact;
-use crate::r3_f2_gp_ffi::uniq_ffi::{
+use crate::f2::storage::l0::uniq::unique::sift_f2_unique_key_exact;
+use crate::f2::storage::l0::uniq::{
     CItemPointerData, CUniqConflict, CUniqHits, CUniqKey, CUniqLookup, SIZEOF_PART_TAIL_VIEW,
     SIZEOF_PARTITION_ENTRY, plan_npartitions, plan_partitions, plan_partlists, plan_tails,
     tv_l0_head,
 };
+use crate::f2::storage::root::cache::sift_f2_manifest_meta;
+use crate::guard::host_try;
+use crate::sys::crt::memtrack::sift_mem_budget_bytes;
 
 pub unsafe fn sift_r3_uniq_insert_state_try(
     index: *mut c_void,
@@ -784,6 +784,3 @@ pub unsafe fn sift_r3_uniq_index_nkeyatts(index: *mut c_void) -> c_int {
 pub unsafe fn sift_r3_uniq_index_nulls_not_distinct(index: *mut c_void) -> bool {
     unsafe { index_meta(index, -1).i32s[2] != 0 }
 }
-
-#[allow(dead_code)]
-fn _keep_c_char_import(_: *const c_char) {}

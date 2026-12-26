@@ -5,11 +5,11 @@
 
 use core::ffi::{c_char, c_void};
 use core::mem::size_of;
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 
+use crate::agg_core::exec::{sift_host_alloc_huge, sift_host_current_mcxt, sift_host_realloc_huge};
 use crate::f2::cube::abi::{
     SIFT_L2_PART_LOCAL, SiftKeyRecC, SiftOptStreamCacheC, SiftOptWritersC, SiftScopeCubeAccC,
     SiftScopeDayBlockEntryC, SiftScopeDayTableC, SiftScopeExclFooterC, SiftScopeExclKeyC,
@@ -27,10 +27,9 @@ use crate::f2::cube::dayblock_sparse::sift_rs_f2a_dayblock_pack_key;
 use crate::f2::cube::opt_stream::opt_rebind_cube_vec;
 use crate::f2::cube::wire::SIFT_EXT_TOP2_MIN_ROWS;
 use crate::f2::cube::{palloc, pfree, set_err_hint};
-use crate::flip5_agg_exec::{sift_host_alloc_huge, sift_host_current_mcxt, sift_host_realloc_huge};
 
 #[inline]
-const fn ext_top2_key_min(row_count: u64) -> u32 {
+pub(crate) const fn ext_top2_key_min(row_count: u64) -> u32 {
     if row_count >= 4096 {
         SIFT_EXT_TOP2_MIN_ROWS
     } else {

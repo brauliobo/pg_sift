@@ -12,42 +12,38 @@ use sift_abi::col::{
 };
 
 use super::CSiftColPrune;
-use crate::agg2_planner_ffi::star_abi::{CSiftStarPush, SIFT_STAR_MAX_DIMS, SIFT_STAR_MAX_KEYS};
-use crate::am_table_ffi::col_api::SiftColSchema;
-use crate::f2_part_l0_ffi::zone_verdict::{SiftColDef, SiftColPred, SiftColValUnion, SiftColValue};
-use crate::f2e_f2agg_ffi::agg_source_batch::bound_preds_rust;
-use crate::f2e_f2agg_ffi::host_alloc_in;
-use crate::f2e_f2agg_ffi::scan_fill_ffi::pg_scan_host::{
+use crate::agg_core::plan::star_abi::{CSiftStarPush, SIFT_STAR_MAX_DIMS, SIFT_STAR_MAX_KEYS};
+use crate::f2::agg::common::{err_failed, err_status, host_alloc_in};
+use crate::f2::agg::scan::batch::bound_preds_rust;
+use crate::f2::agg::scan::fill::pg_scan_host::{
     CF2ScanRelMeta, pg_list_len, pg_list_nth, sift_pg_scan_rel_meta, sift_pg_zones_eval_op,
     sift_pg_zones_or_and_ranges,
 };
-use crate::flip7_core_root::col_abi::SiftColWTest;
-use crate::flip7_core_root::col_shape::{sift_col_shape_test, sift_colw_alts};
-use crate::r3_aex_ffi::agg_abi::{CSiftAggScanStats, CSiftAggSpec};
-use crate::r3_apv_ffi::agg_root_ffi::CSiftAggBound;
-use crate::r3_apv_ffi::vexpr_plan_ffi::CSiftAggInput;
-use crate::r3_f2_pc_ffi::pg_rs_call;
-use crate::r3_f2as_ffi::agg_qual_dim::{
+use crate::f2::agg::source::qual_dim::{
     sift_r3_rs_agg_range_test, sift_r3_rs_agg_time_bound_zones,
 };
-use crate::r3_f2as_ffi::{err_failed, err_status};
-use crate::r3_tbl2_ffi::col_am_preds::sift_col_shape_op;
+use crate::f2::storage::common::pg_rs_call;
+use crate::f2::storage::l0::zone_verdict::{
+    SiftColDef, SiftColPred, SiftColValUnion, SiftColValue,
+};
+use crate::r3_aex_ffi::agg_abi::{CSiftAggScanStats, CSiftAggSpec};
+use crate::r3_apv_ffi::vexpr_plan_ffi::CSiftAggInput;
+use crate::sys::root::col::abi::SiftColWTest;
+use crate::sys::root::col::shape::{sift_col_shape_test, sift_colw_alts};
+use crate::table::col::api::SiftColSchema;
+use crate::table::col_am::preds::sift_col_shape_op;
 
 use crate::f2::agg::consts::SIFT_AGG_MAX_BOUNDS;
-const SIFT_AGG_MAX_SETS: usize = 4;
+
+use crate::f2::consts::SIFT_AGG_MAX_SETS;
 const SIFT_COL_SHAPE_RANGE: u32 = 1;
 const SIFT_COL_SHAPE_INET: u32 = 2;
-#[allow(unused_imports)]
-use crate::abi::consts::SSP_EXACT;
-#[allow(unused_imports)]
-use crate::abi::consts::SSP_RANGE_LIST;
+use crate::abi::consts::{SSP_EXACT, SSP_RANGE_LIST};
 
 /// C-ABI mirror of `SiftAggRange` (`src/agg/vexpr.h`, 264 bytes).
-#[allow(unused_imports)]
 use crate::agg_core::exec::periodic::CSiftAggRange;
 
 /// C-ABI mirror of `SiftAggRangeSet` (`src/agg/vexpr.h`, 24 bytes).
-#[allow(unused_imports)]
 use crate::agg_core::exec::periodic::CSiftAggRangeSet;
 
 pub(crate) use crate::f2::agg::scan::batch::bridge::CSiftColRelPrefix;

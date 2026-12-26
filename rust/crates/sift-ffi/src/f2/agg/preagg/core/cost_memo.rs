@@ -21,29 +21,26 @@ use super::host::{
 };
 use super::preagg_matches_inner;
 use super::source::stored_residual_inner;
-use crate::f2_part_l0_ffi::zone_verdict::SiftColPred;
-use crate::f2c_preagg_derived_ffi::derived_abi::SiftDerivedLinkHeader;
-use crate::f2c_preagg_derived_ffi::derived_demand_ffi::sift_derived_same_base;
-use crate::f2c_preagg_derived_ffi::derived_v4_api::sift_derived_quarantine_guard;
-use crate::f2c_preagg_derived_ffi::preagg_meta::SiftPreaggFamilyMeta;
-use crate::f2e_f2agg_ffi::preagg_cost_hdr::{
+use crate::f2::agg::preagg::cost_hdr::{
     CPreaggCubeStatsCache, sift_rs_agg_preagg_cached_family_meta, sift_rs_agg_preagg_cached_header,
 };
+use crate::f2::agg::proj::host_store::sift_r3_rs_f2_store_compile_quals;
+use crate::f2::agg::scan::ord_stream::sift_r3_rs_f2_scan_col_keys;
+use crate::f2::agg::source::qual_dim::sift_r3_rs_preagg_stored_implied_preds;
+use crate::f2::preagg::derived_abi::SiftDerivedLinkHeader;
+use crate::f2::preagg::derived_demand::sift_derived_same_base;
+use crate::f2::preagg::derived_v4_api::sift_derived_quarantine_guard;
+use crate::f2::preagg::meta::SiftPreaggFamilyMeta;
+use crate::f2::storage::l0::zone_verdict::SiftColPred;
 use crate::r3_aex_ffi::agg_abi::CSiftAggSpec;
-use crate::r3_core_ffi::horizon::{sift_horizon_read_unguard, sift_rs_r3_horizon_read_guard};
-use crate::r3_f2as_ffi::agg_qual_dim::sift_r3_rs_preagg_stored_implied_preds;
-use crate::r3_f2as_ffi::proj_host_store::sift_r3_rs_f2_store_compile_quals;
-use crate::r3_f2as_ffi::scan_ord_stream::sift_r3_rs_f2_scan_col_keys;
-use crate::r3_tbl2_ffi::col_am_preds::{sift_col_preds_keep, sift_rs_col_key_preds};
-use crate::r3_tbl2_ffi::col_am_rel::sift_rs_col_plan_memo;
+use crate::sys::crt::horizon::{sift_horizon_read_unguard, sift_rs_r3_horizon_read_guard};
+use crate::table::col_am::preds::{sift_col_preds_keep, sift_rs_col_key_preds};
+use crate::table::col_am::rel::sift_rs_col_plan_memo;
 
-pub(super) use crate::abi::SAGG_J_INNER_EQUI;
-pub(super) use crate::abi::SAGG_SRC_ATTR;
-#[allow(unused_imports)]
 pub(super) use crate::abi::consts::SAGG_J_RANGE_SMALL;
+pub(super) use crate::abi::{SAGG_J_INNER_EQUI, SAGG_SRC_ATTR};
 use crate::f2::agg::consts::FIRST_LOW_INVALID_HEAP_ATT;
-pub(super) use crate::f2::agg::consts::SAGG_J_SEMI_EQUI;
-pub(super) use crate::f2::agg::consts::SIFT_COL_SHAPE_PREDS;
+pub(super) use crate::f2::agg::consts::{SAGG_J_SEMI_EQUI, SIFT_COL_SHAPE_PREDS};
 
 #[derive(Clone)]
 pub(crate) struct PreaggCostMemo {
@@ -158,7 +155,7 @@ fn memo_store(
 }
 
 #[inline]
-fn nv(n: *const c_void, strip: bool) -> CPgNodeView {
+pub(crate) fn nv(n: *const c_void, strip: bool) -> CPgNodeView {
     pg_node_view(n, strip)
 }
 
@@ -284,7 +281,7 @@ pub(crate) unsafe fn scan_preds_inner(
         // ColKeys.recheck: let's read from the actual CColKeys struct in r3_tbl2_ffi::col_am_preds!
         let ck = &*cols
             .as_ptr()
-            .cast::<crate::r3_tbl2_ffi::col_am_preds_core::CColKeys>();
+            .cast::<crate::table::col_am::preds_core::CColKeys>();
         quals.recheck = ck.recheck;
         quals.npreds = if quals.possible {
             sift_col_preds_keep(quals.preds.cast(), nkeys)
@@ -422,7 +419,7 @@ pub(super) unsafe fn bindable_quals(
                     let mut nkept = 0usize;
                     let cols = (*schema)
                         .cols
-                        .cast::<crate::f2_part_l0_ffi::zone_verdict::SiftColDef>();
+                        .cast::<crate::f2::storage::l0::zone_verdict::SiftColDef>();
                     for k in 0..np {
                         let p = *preds.add(k);
                         let att = c_int::from((*cols.add(p.col as usize)).attno);
@@ -623,7 +620,7 @@ unsafe extern "C" fn read_cost_facts_cb(arg: *mut c_void) {
                     sift_rs_agg_preagg_cached_family_meta(
                         ctx.index,
                         ptr::addr_of!(meta).cast(),
-                        (*def_p).granularity == SIFT_PREAGG_GLOBAL,
+                        (*def_p).granularity == SIFT_PREAGG_GLOBAL as u32,
                         ptr::addr_of_mut!(facts.family_meta).cast(),
                         &mut ok_fm,
                         err,
@@ -811,7 +808,6 @@ pub(crate) unsafe fn cost_facts(
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_derived_preagg_share(
     heap: *mut c_void,
     index: *mut c_void,

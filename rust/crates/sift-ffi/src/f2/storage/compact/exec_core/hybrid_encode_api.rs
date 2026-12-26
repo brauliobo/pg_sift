@@ -7,39 +7,36 @@ use core::ptr;
 use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT};
 use sift_abi::format::SIFT_F2_FMT_2_4;
 
-use crate::f2_storage::key_enc::{SiftKeyValC, sift_key_enc_tuple};
-use crate::f2d_storage_ffi::abi::{
+use crate::f2::storage::abi::base::{
     CColIn, CGranuleDesc, CPartBuf, CVariantExcSummary, SIFT_GDESC_SINGLE_XACT, pg_alloc, pg_free,
     sift_f2d_meta_read_f2, sift_f2d_part_buf_append_try,
 };
-use crate::f2d_storage_ffi::abi_structs::{
+use crate::f2::storage::abi::structs::{
     CSiftHybridCtx, CSiftHybridOutGran, CSiftRowBuf, CSiftRows,
 };
-use crate::f2d_storage_ffi::compact_digest_ffi::{
-    sift_col_digest_cols, sift_col_lineage_write_allowed,
-};
-use crate::f2d_storage_ffi::granule_core_ffi::{sift_colin_slice, sift_xid_to_fxid};
-use crate::f2d_storage_ffi::hybrid_ops_ffi::{
+use crate::f2::storage::common::pg_rs_call;
+use crate::f2::storage::compact::digest::{sift_col_digest_cols, sift_col_lineage_write_allowed};
+use crate::f2::storage::compact::hybrid_ops::{
     CHybXidOut, sift_rs_hyb_classify_xids, sift_rs_hyb_encode_zones_and_strides,
 };
-use crate::f2d_storage_ffi::trampolines_api::sift_skip_build;
-use crate::r3_f2_gp_ffi::granule_part_ffi::sift_exc_classify_col;
-use crate::r3_f2_gp_ffi::rowbuf_ffi::buf_granule::sift_rowbuf_rows;
-use crate::r3_f2_pc_ffi::pg_rs_call;
-use crate::r3_f2_pc_ffi::preagg_v2_add::sift_preagg_v2_finish;
+use crate::f2::storage::granule::core::{sift_colin_slice, sift_xid_to_fxid};
+use crate::f2::storage::granule::part::sift_exc_classify_col;
+use crate::f2::storage::l0::rowbuf::buf_granule::sift_rowbuf_rows;
+use crate::f2::storage::meta::key_enc::{SiftKeyValC, sift_key_enc_tuple};
+use crate::f2::storage::preagg::v2_add::sift_preagg_v2_finish;
+use crate::f2::storage::root::trampolines::sift_skip_build;
 
 use super::hybrid_dict_api::{CSiftPartCodecs, sift_hybrid_encode_col_dcodes};
 use super::plan_api::sift_hybrid_lookup_encode;
 
-use crate::f2::storage::abi::consts::PG_FROZEN_XID;
-use crate::f2::storage::abi::consts::SIFT_AUX_SKIP_AGG_CAP;
-use crate::f2::storage::abi::consts::SIFT_FRAME_ROWS;
-use crate::f2::storage::abi::consts::SIFT_GDESC_HAS_PREAGG;
-use crate::f2::storage::abi::consts::SIFT_GDESC_PREAGG_SKIP;
-use crate::f2::storage::abi::consts::SIFT_KEY_COLS_MAX;
-use crate::f2::storage::abi::consts::SIFT_TIER_COLD_L2;
-const SIFT_AUX_SKIP_MIN_ROWS: c_int = 16384;
-const SIFT_MAX_PART_LEVEL: c_int = 2;
+use crate::f2::storage::abi::consts::{
+    PG_FROZEN_XID, SIFT_AUX_SKIP_AGG_CAP, SIFT_FRAME_ROWS, SIFT_GDESC_HAS_PREAGG,
+    SIFT_GDESC_PREAGG_SKIP, SIFT_KEY_COLS_MAX, SIFT_TIER_COLD_L2,
+};
+
+use crate::f2::consts::SIFT_AUX_SKIP_MIN_ROWS;
+
+use crate::f2::consts::SIFT_MAX_PART_LEVEL;
 
 /// C-ABI mirror of `SiftGranuleIn` (`src/col/granule/granule.h`, 96 bytes).
 #[repr(C)]
@@ -94,7 +91,7 @@ const _: () = assert!(size_of::<CSiftAuxBudget>() == 48);
 
 #[inline]
 unsafe fn sift_granule_encode_buf(buf: *mut CPartBuf, gi: *const CSiftGranuleIn) -> CGranuleDesc {
-    unsafe { crate::r3_col_ffi::gran_tramps_b::sift_granule_encode_buf(buf.cast(), gi.cast()) }
+    unsafe { crate::col::gran::tramps_b::sift_granule_encode_buf(buf.cast(), gi.cast()) }
 }
 
 #[inline]
@@ -107,7 +104,7 @@ unsafe fn sift_range_zone_build(
     types: *const u32,
 ) {
     unsafe {
-        crate::r3_col_ffi::gran_tramps_b::sift_range_zone_build(
+        crate::col::gran::tramps_b::sift_range_zone_build(
             buf.cast(),
             g,
             nrows,
@@ -171,7 +168,6 @@ pub(crate) unsafe fn granule_tid_end(rec: *const c_char) -> u32 {
 
 /// # Safety
 /// `hx`, `rb`, and `out` must be valid.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_hybrid_row_key_bytes(
     hx: *const CSiftHybridCtx,
     rb: *const CSiftRowBuf,
@@ -215,7 +211,6 @@ pub unsafe extern "C" fn sift_hybrid_row_key_bytes(
 
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_hybrid_encode_slice`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_hybrid_encode_slice(
     hx: *mut CSiftHybridCtx,
     rb: *mut CSiftRowBuf,
@@ -336,7 +331,7 @@ pub unsafe extern "C" fn sift_hybrid_encode_slice(
             framed_large: rows.ncol_ids == 0
                 && meta_ok
                 && fmt_minor >= SIFT_F2_FMT_2_4
-                && cnt >= SIFT_FRAME_ROWS * 2,
+                && cnt >= SIFT_FRAME_ROWS as i32 * 2,
             _pad2: [0; 6],
         };
         if !h.draft.is_null() && sift_col_lineage_write_allowed(h.rel) {
@@ -470,9 +465,9 @@ pub unsafe extern "C" fn sift_hybrid_encode_slice(
                 rem: SIFT_AUX_SKIP_AGG_CAP,
                 d_total: u64::from(ogr.gd.data_len),
                 d_comp: u64::from(ogr.gd.data_len),
-                nrows: cnt.max(SIFT_AUX_SKIP_MIN_ROWS) as u32,
+                nrows: cnt.max(SIFT_AUX_SKIP_MIN_ROWS as i32) as u32,
                 ng: 2,
-                level: SIFT_MAX_PART_LEVEL,
+                level: SIFT_MAX_PART_LEVEL as i32,
                 _pad: 0,
             };
             let mut sbuf: CPartBuf = zeroed();

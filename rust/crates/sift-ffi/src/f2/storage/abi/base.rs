@@ -19,61 +19,36 @@ use crate::c_host::{sift_host_alloc, sift_host_free};
 
 // BLCKSZ - SizeOfPageHeaderData - sizeof(SiftPageOpaqueData)
 
-pub use crate::f2::storage::abi::consts::SIFT_CHINT_AUTO;
-pub use crate::f2::storage::abi::consts::SIFT_CHINT_BOOL;
-pub use crate::f2::storage::abi::consts::SIFT_CHINT_INTERVAL;
-pub use crate::f2::storage::abi::consts::SIFT_CHINT_NUM64;
-pub use crate::f2::storage::abi::consts::SIFT_CHINT_NUM128;
-pub use crate::f2::storage::abi::consts::SIFT_CHINT_UUID;
-pub use crate::f2::storage::abi::consts::SIFT_CHINT_VIEW;
+pub use crate::f2::storage::abi::consts::{
+    SIFT_CHINT_AUTO, SIFT_CHINT_BOOL, SIFT_CHINT_INTERVAL, SIFT_CHINT_NUM64, SIFT_CHINT_NUM128,
+    SIFT_CHINT_UUID, SIFT_CHINT_VIEW,
+};
 
-pub use crate::f2::storage::abi::consts::SIFT_GDESC_ALL_FROZEN;
-pub use crate::f2::storage::abi::consts::SIFT_GDESC_SINGLE_XACT;
+pub use crate::f2::storage::abi::consts::{SIFT_GDESC_ALL_FROZEN, SIFT_GDESC_SINGLE_XACT};
 
-pub const SIFT_SEC_FLAG_REQUIRED: u16 = sift_f2_wire::tags::SIFT_SEC_FLAG_REQUIRED;
-pub const SIFT_SEC_FLAG_INLINE: u16 = sift_f2_wire::tags::SIFT_SEC_FLAG_INLINE;
-pub const SIFT_SEC_FLAG_COMPRESSED: u16 = sift_f2_wire::tags::SIFT_SEC_FLAG_COMPRESSED;
-pub const SIFT_SEC_FLAG_NO_CRC: u16 = sift_f2_wire::tags::SIFT_SEC_FLAG_NO_CRC;
-pub const SIFT_SEC_FLAG_BLOCKED: u16 = sift_f2_wire::tags::SIFT_SEC_FLAG_BLOCKED;
+pub use crate::f2::consts::SIFT_SEC_FLAG_REQUIRED;
 
-#[allow(unused_imports)]
-pub use crate::abi::consts::SEC_GRANULES;
-#[allow(unused_imports)]
-pub use crate::abi::consts::SEC_TID_HASH;
-#[allow(unused_imports)]
-pub use crate::abi::consts::SEC_TID_INDEX;
-#[allow(unused_imports)]
-pub use crate::f2::consts::SEC_DERIVED_LIST;
-#[allow(unused_imports)]
-pub use crate::f2::consts::SEC_DYN_JSONB;
-#[allow(unused_imports)]
-pub use crate::f2::consts::SEC_PREAGG;
-#[allow(unused_imports)]
-pub use crate::f2::consts::SEC_PREAGG_ROLLUP;
-#[allow(unused_imports)]
-pub use crate::f2::consts::SEC_RANGE_ZONES;
-#[allow(unused_imports)]
-pub use crate::f2::consts::SEC_SKIP_INDEX;
-#[allow(unused_imports)]
-pub use crate::f2::consts::SEC_VARIANT_EXC;
-#[allow(unused_imports)]
-pub use crate::f2::consts::SEC_ZONES;
-pub const SEC_COMPACT_SOURCE_GENS: u16 =
-    sift_f2_wire::tags::SiftSectionTag::SecCompactSourceGens as u16;
-pub const SEC_GRANULE_SOURCE_GENS: u16 =
-    sift_f2_wire::tags::SiftSectionTag::SecGranuleSourceGens as u16;
-#[allow(unused_imports)]
-pub use crate::f2::consts::SEC_AGG_TOTALS;
-#[allow(unused_imports)]
-pub use crate::f2::consts::SEC_LOOKUP_DEPS;
-#[allow(unused_imports)]
-pub use crate::f2::consts::SEC_MERGEABLE_STATS;
-#[allow(unused_imports)]
-pub use crate::f2::consts::SEC_TIME_DAYMASK;
-pub const SEC_PREAGG_CELL_COUNTS: u16 =
-    sift_f2_wire::tags::SiftSectionTag::SecPreaggCellCounts as u16;
-#[allow(unused_imports)]
-pub use crate::f2::consts::SEC_GRANULE_STATE;
+pub use crate::f2::consts::SIFT_SEC_FLAG_INLINE;
+
+pub use crate::f2::consts::SIFT_SEC_FLAG_COMPRESSED;
+
+pub use crate::f2::consts::SIFT_SEC_FLAG_NO_CRC;
+
+pub use crate::f2::consts::SIFT_SEC_FLAG_BLOCKED;
+
+pub use crate::abi::consts::{SEC_GRANULES, SEC_TID_HASH, SEC_TID_INDEX};
+pub use crate::f2::consts::{
+    SEC_DERIVED_LIST, SEC_DYN_JSONB, SEC_PREAGG, SEC_PREAGG_ROLLUP, SEC_RANGE_ZONES,
+    SEC_SKIP_INDEX, SEC_VARIANT_EXC, SEC_ZONES,
+};
+
+pub use crate::f2::consts::SEC_COMPACT_SOURCE_GENS;
+
+pub use crate::f2::consts::{
+    SEC_AGG_TOTALS, SEC_GRANULE_SOURCE_GENS, SEC_LOOKUP_DEPS, SEC_MERGEABLE_STATS, SEC_TIME_DAYMASK,
+};
+
+pub use crate::f2::consts::{SEC_GRANULE_STATE, SEC_PREAGG_CELL_COUNTS};
 
 /// C-ABI mirror of `SiftPartBuf` (24 bytes).
 #[repr(C)]
@@ -85,7 +60,6 @@ pub struct CPartBuf {
 }
 
 /// C-ABI mirror of `SiftExtent` (8 bytes).
-#[allow(unused_imports)]
 pub use sift_abi::ffi::CSiftExtent as CExtent;
 
 pub use sift_abi::ffi::CRelFileLocator;
@@ -106,7 +80,7 @@ pub type CSecFillFn =
 /// C-ABI mirror of `SiftSecInput` (48 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
-pub struct CSecInput {
+pub struct CCrcSecInput {
     pub tag: u16,
     pub flags: u16,
     pub pad: u32,
@@ -230,19 +204,7 @@ pub struct CColIn {
     pub _tail: [u8; 15],
 }
 
-/// C-ABI mirror of `SiftPartDict` (`src/col/granule/granule.h`, 40 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CPartDict {
-    pub col: u16,
-    pub kind: u8,
-    pub _pad: u8,
-    pub n: u32,
-    pub off: *mut u32,
-    pub bytes: *mut c_char,
-    pub fsst: *mut c_void,
-    pub zstd_ddict: *const c_void,
-}
+pub use crate::f2::storage::granule::part::CPartDict;
 
 /// C-ABI mirror of `SiftDictEnc` (40 bytes).
 #[repr(C)]
@@ -269,7 +231,6 @@ pub struct CColPromo {
 }
 
 /// C-ABI mirror of `SiftColDeltaPatch` (16 bytes).
-#[allow(unused_imports)]
 pub use crate::abi::sift_types::CSiftColDeltaPatch as CColDeltaPatch;
 
 #[repr(C)]
@@ -329,11 +290,9 @@ pub struct CDvXmaxEntry {
 }
 
 /// C-ABI mirror of `SiftDvGran` (40 bytes).
-#[allow(unused_imports)]
 pub use crate::f2::storage::l0::delvec::CDvGran;
 
 /// C-ABI mirror of `SiftDv` (48 bytes).
-#[allow(unused_imports)]
 pub use crate::f2::storage::l0::delvec::CDv;
 
 /// C-ABI mirror of `SiftDictPredCache` (48 bytes).
@@ -442,7 +401,7 @@ const _: () = assert!(core::mem::size_of::<CPartBuf>() == 24);
 const _: () = assert!(core::mem::size_of::<CExtent>() == 8);
 const _: () = assert!(core::mem::size_of::<CRelFileLocator>() == 12);
 const _: () = assert!(core::mem::size_of::<CSecDirEntry>() == 24);
-const _: () = assert!(core::mem::size_of::<CSecInput>() == 48);
+const _: () = assert!(core::mem::size_of::<CCrcSecInput>() == 48);
 const _: () = assert!(core::mem::size_of::<CPartHeaderData>() == 104);
 const _: () = assert!(core::mem::size_of::<CPartDesc>() == 312);
 const _: () = assert!(core::mem::size_of::<CGranuleDesc>() == 64);
@@ -489,7 +448,7 @@ pub(crate) unsafe fn pg_free(p: *mut c_void) {
     }
 }
 
-pub use crate::r3_f2_gp_ffi::f2d_rust_hooks::{
+pub use crate::f2::storage::build::hooks::{
     sift_f2d_aux_bloom_ok, sift_f2d_aux_skip_budget, sift_f2d_aux_skip_caps,
     sift_f2d_aux_trigram_ok, sift_f2d_cache_room, sift_f2d_collation_undecided,
     sift_f2d_colz_available, sift_f2d_colz_bound, sift_f2d_colz_compress, sift_f2d_colz_decompress,
@@ -503,7 +462,7 @@ pub use crate::r3_f2_gp_ffi::f2d_rust_hooks::{
     sift_f2d_undecided, sift_f2d_xid_cache_init, sift_f2d_xid_fxid_at, sift_f2d_xid_horizon_status,
 };
 
-pub use crate::r3_f2_gp_ffi::f2d_rust_hooks_c::{
+pub use crate::f2::storage::build::hooks_c::{
     sift_f2d_cache_adopt_and_commit, sift_f2d_col_def_is_net_or_usable, sift_f2d_col_def_store,
     sift_f2d_col_def_type, sift_f2d_current_mcxt, sift_f2d_daymask_open_into, sift_f2d_dict_code,
     sift_f2d_dv_cursor_find, sift_f2d_dv_cursor_init, sift_f2d_ensure_gstate_compat_try,
@@ -512,7 +471,7 @@ pub use crate::r3_f2_gp_ffi::f2d_rust_hooks_c::{
     sift_f2d_pin_sync_growth, sift_f2d_xid_cache_snap_type, sift_f2d_xid_horizon_value,
 };
 
-pub use crate::f2d_storage_ffi::stor_pg::{
+pub use crate::f2::storage::root::stor_pg::{
     sift_f2d_alloc_huge, sift_f2d_cache_stats_zone, sift_f2d_dyn_deserialize_in_try,
     sift_f2d_format_version, sift_f2d_fsm_release_try, sift_f2d_mcxt_create,
     sift_f2d_meta_upgrade_minor_try, sift_f2d_pglz_compress, sift_f2d_pglz_decompress,
@@ -529,7 +488,7 @@ pub use crate::f2d_storage_ffi::stor_pg::{
 #[inline]
 pub unsafe fn sift_f2d_mcxt_delete(cx: *mut HostMemCtx) {
     // SAFETY: delegates to canonical `sift_host_pg_mcxt_delete`.
-    unsafe { crate::r3_f2_pc_ffi::pg_mcxt_delete(cx.cast()) };
+    unsafe { crate::f2::storage::common::pg_mcxt_delete(cx.cast()) };
 }
 
 /// Resets a PostgreSQL `MemoryContext` via canonical `host_pg/primitives.c`.
@@ -539,5 +498,5 @@ pub unsafe fn sift_f2d_mcxt_delete(cx: *mut HostMemCtx) {
 #[inline]
 pub unsafe fn sift_f2d_mcxt_reset(cx: *mut HostMemCtx) {
     // SAFETY: delegates to canonical `sift_host_pg_mcxt_reset`.
-    unsafe { crate::r3_f2_pc_ffi::pg_mcxt_reset(cx.cast()) };
+    unsafe { crate::f2::storage::common::pg_mcxt_reset(cx.cast()) };
 }

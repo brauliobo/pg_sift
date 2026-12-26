@@ -3,8 +3,8 @@
 use core::ffi::{c_int, c_void};
 use core::mem::{offset_of, size_of};
 
-use crate::f2_part_l0_ffi::zone_verdict::SiftColPred;
-use crate::f2e_f2agg_ffi::preagg_elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
+use crate::f2::agg::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
+use crate::f2::storage::l0::zone_verdict::SiftColPred;
 
 pub use crate::f2::storage::abi::consts::SIFT_PREAGG_MAX_CUBES;
 
@@ -262,7 +262,7 @@ pub struct CMapFamilyMeta {
 #[derive(Copy, Clone, Debug)]
 pub struct CMapF2Store {
     pub _pad0: [u8; 136],
-    pub schema: *const crate::f2d_storage_ffi::abi_structs::CSiftColSchema,
+    pub schema: *const crate::f2::storage::abi::structs::CSiftColSchema,
     pub _pad1: [u8; 36],
     pub ncols: c_int,
     pub _pad2: [u8; 8],
@@ -275,7 +275,7 @@ pub struct CMapF2Store {
 #[derive(Copy, Clone, Debug)]
 pub struct CMapColRel {
     pub _pad0: [u8; 8],
-    pub schema: *const crate::f2d_storage_ffi::abi_structs::CSiftColSchema,
+    pub schema: *const crate::f2::storage::abi::structs::CSiftColSchema,
     pub _pad1: [u8; 688],
     pub first: *const c_int,
     pub _pad2: [u8; 112],

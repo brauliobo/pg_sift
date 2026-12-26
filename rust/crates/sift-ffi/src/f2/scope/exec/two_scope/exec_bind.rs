@@ -15,8 +15,10 @@ use sift_f2_agg::two_scope::{
     COLOP_ISNULL as SIFT_COLOP_ISNULL, DaySpan, intersect_day_spans, parse_date_pred_spans,
 };
 
+use crate::agg_core::plan::star_abi::{CSiftStarDim, SSC_INT};
 use crate::agg1_exec_ffi::agg_class_of_oid;
-use crate::agg2_planner_ffi::star_abi::{CSiftStarDim, SSC_INT};
+use crate::f2::agg::preagg::dist::CSiftPreaggVqual;
+use crate::f2::scope::common::{Datum, Oid};
 use crate::f2::scope::exec::core::SiftScopeDimSetC;
 use crate::f2::scope::exec::run::abi::{CSiftF2ScopeCfg, CSiftScopeMembers};
 use crate::f2::scope::exec::run::core_bridge::int_key_of;
@@ -24,9 +26,7 @@ use crate::f2::scope::exec::run::pg_leaf::{
     deconstruct_array_raw, f2s_pg_two_op, list_len, list_nth, sift_f2e_pg_collation_deterministic,
     two_star_dim, tz_is_utc,
 };
-use crate::f2::scope::legacy_r3::{Datum, Oid};
-use crate::f2d_storage_ffi::abi_structs::CSiftF2Store;
-use crate::f2e_f2agg_ffi::preagg_dist::CSiftPreaggVqual;
+use crate::f2::storage::abi::structs::CSiftF2Store;
 use crate::r3_aex_ffi::agg_abi::CSiftAggSpec;
 use crate::r3_ajsp_ffi::scope_route::CSiftAggScopeRoute;
 
@@ -84,8 +84,8 @@ pub(super) fn two_scope_spec_ok(s: *const CSiftAggSpec) -> bool {
         && !x.late_joined
         && !x.elem.left
         && !x.elem.semi
-        && crate::f2e_f2agg_ffi::preagg_elem::dicts::sift_agg_preagg_fn_ok(x.elem.r#fn)
-        && !crate::f2e_f2agg_ffi::preagg_elem::dicts::sift_agg_preagg_fn_map(x.elem.r#fn)
+        && crate::f2::agg::preagg::elem::dicts::sift_agg_preagg_fn_ok(x.elem.r#fn)
+        && !crate::f2::agg::preagg::elem::dicts::sift_agg_preagg_fn_map(x.elem.r#fn)
 }
 
 pub(super) unsafe fn count_single_int_array(
@@ -210,7 +210,7 @@ pub(super) unsafe fn check_inner_joins_common(
             for a in 0..dim.nrng {
                 let (mut la, mut ha) = (0i64, 0i64);
                 if !unsafe {
-                    crate::agg2_planner_ffi::star_push::sift_star_dim_range(
+                    crate::agg_core::plan::star_push::sift_star_dim_range(
                         t.rdim.cast(),
                         a,
                         &mut la,
@@ -222,7 +222,7 @@ pub(super) unsafe fn check_inner_joins_common(
                 for b in (a + 1)..dim.nrng {
                     let (mut lb, mut hb) = (0i64, 0i64);
                     if unsafe {
-                        crate::agg2_planner_ffi::star_push::sift_star_dim_range(
+                        crate::agg_core::plan::star_push::sift_star_dim_range(
                             t.rdim.cast(),
                             b,
                             &mut lb,
@@ -282,11 +282,11 @@ pub(super) unsafe fn check_key_plan(
     if kp.kind == STWO_KEY_RDIM_PAY {
         let ok = !tp.rdim.is_null()
             && unsafe {
-                crate::f2e_f2agg_ffi::preagg_elem_month::plan::sift_agg_preagg_star_vec_type(
+                crate::f2::agg::preagg::elem_month::plan::sift_agg_preagg_star_vec_type(
                     tp.rdim.cast(),
                     kp.idx,
                 )
-            } != crate::agg_exec_f2_ffi::SVEC_DATUM;
+            } != crate::agg_core::exec::SVEC_DATUM;
         return ok.then_some(kb);
     }
     let inner = unsafe { &*tp.inner_spec };
@@ -300,7 +300,7 @@ pub(super) unsafe fn check_key_plan(
         }
         let cols = unsafe { (*store.schema).cols };
         if ext.month_shifted
-            || ext.month_unit != SIFT_MUNIT_MONTH
+            || ext.month_unit != SIFT_MUNIT_MONTH as u32
             || tp.cfg.time_leaf < 0
             || unsafe { (*cols.add(tp.cfg.time_leaf as usize)).r#type } != SIFT_COLT_DATE
             || ext.month_date_col.src != SAGG_SRC_ATTR

@@ -2,7 +2,6 @@
 //! `f2_scope_pg_abs_leaf.c`, `f2_scope_pg_gran.c`, `f2_scope_pg_cfg_leaf.c`
 //! (granule/skip/keyset), and `f2_scope_pg_w5a_leaf.c` (preagg/href/rowbuf).
 
-#![allow(unused_imports)]
 use core::ffi::{c_char, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -11,37 +10,29 @@ use sift_abi::ffi::CSiftGranuleDesc;
 use sift_abi::format::SIFT_GRANULE_ROWS;
 use sift_abi::{SiftErrBuf, SiftStatus};
 
-use crate::c_host::{sift_host_alloc, sift_host_free};
-use crate::f2::cube::abi::{SiftScopeAbsorbedCellC, SiftScopeLeafAggC, SiftScopeShapeC};
-use crate::f2d_storage_ffi::abi::CColPred;
-use crate::f2d_storage_ffi::abi_structs::{CSiftPartDesc, CSiftPartTailView, CSiftPartitionEntry};
-use crate::f2d_storage_ffi::tid_ffi::CTidHashHit;
-use crate::f2e_f2agg_ffi::pred::CColView;
-use crate::r3_core_ffi::xid_cache::CXidHorizonCache;
-use crate::r3_f2_gp_ffi::del_ops_ffi::delete::CTidHashHdr;
+use crate::c_host::sift_host_free;
+use crate::f2::cube::abi::{SiftScopeLeafAggC, SiftScopeShapeC};
+use crate::f2::storage::abi::base::CColPred;
+use crate::f2::storage::abi::structs::CColView;
+use crate::f2::storage::l0::del_ops::delete::CTidHashHdr;
+use crate::f2::storage::part::tid::CTidHashHit;
 
-use super::super::INVALID_BLOCK_NUMBER;
-use super::super::cfg_structs::{CChunkRef, CF2Store, CGranuleView, CPartDict, CRowBuf};
+use super::super::cfg_structs::{CChunkRef, CF2Store, CGranuleView, CRowBuf};
 use super::super::map_cells::CSiftStrCell;
 use super::super::members_scan_rt::CColVal;
 use super::super::misc_utils::{sift_scope_xs, xs_on};
 use super::super::over_core::CSiftF2ScopeCell;
 use super::super::store_structs::CSiftPart;
-use super::super::structs::{CScopeDv, CScopeDvGran, CScopeParts, CScopeSlot};
-use super::super::w5a_structs::CSiftZone;
+use super::super::structs::{CScopeParts, CScopeSlot};
 use super::leaves_a::{
-    sift_pg_f2_delta_attnum, sift_pg_manifest_read_parts, sift_pg_mcxt_switch,
-    sift_pg_rowbuf_is_group, sift_pg_scope_njournals, sift_pg_scope_spec_at,
-    sift_pg_store_is_table,
+    sift_pg_f2_delta_attnum, sift_pg_mcxt_switch, sift_pg_rowbuf_is_group, sift_pg_store_is_table,
 };
 use super::leaves_b::{
-    sift_pg_granule_f8, sift_pg_granule_ints, sift_pg_granule_strs, sift_pg_part_dict_load,
-    sift_pg_w4_granule_open_part, sift_pg_w4_granule_tags, sift_pg_w4_preagg_gran_read,
-    sift_pg_w5a_part_granule_dir, sift_pg_w5a_rowbuf_new,
+    sift_pg_granule_f8, sift_pg_granule_ints, sift_pg_granule_strs, sift_pg_w4_granule_open_part,
+    sift_pg_w4_granule_tags, sift_pg_w4_preagg_gran_read, sift_pg_w5a_rowbuf_new,
 };
-use super::{F2ScopeArgs, host_try_copy, pg_a, pg_b, pg_q, sift_f2s_phase_visit};
+use super::{F2ScopeArgs, host_try_copy, pg_b, pg_q};
 
-#[allow(unused_imports)]
 use super::abs_ops::*;
 
 pub(crate) unsafe fn sift_pg_replace_patch_rb(
@@ -108,7 +99,7 @@ pub(crate) unsafe fn sift_pg_replace_patch_rb(
                 for c in 0..rb_ncols {
                     if *want.add(c as usize) {
                         let idx = (sift_pg_f2_delta_attnum((*p).store, c) - 1) as usize;
-                        let cv = crate::f2d_storage_ffi::view_api::sift_f2_decode_view(
+                        let cv = crate::f2::storage::root::view::sift_f2_decode_view(
                             cols.add(c as usize).cast(),
                             (&raw const v).cast(),
                             c,
@@ -220,7 +211,7 @@ pub(crate) unsafe fn sift_pg_tid_hash_find_batch(
         let st = unsafe {
             host_try_copy(
                 || {
-                    nh = crate::f2d_storage_ffi::trampolines_api::sift_tid_hash_find(
+                    nh = crate::f2::storage::root::trampolines::sift_tid_hash_find(
                         rel,
                         part.cast(),
                         nrows,
@@ -296,7 +287,7 @@ pub(crate) unsafe fn sift_pg_preagg_gran_step(
     has_cells: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut gran: crate::r3_f2_pc_ffi::preagg_v2_wire::CPreaggGran = unsafe { core::mem::zeroed() };
+    let mut gran: crate::f2::storage::preagg::v2_wire::CPreaggGran = unsafe { core::mem::zeroed() };
     let st = unsafe { sift_pg_w4_preagg_gran_read(rel, pp, cube, g, &mut gran, err) };
     if st != SiftStatus::Ok {
         return st;
@@ -345,7 +336,7 @@ pub(crate) unsafe fn sift_pg_w5a_pag_single_day_check<P>(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { *ok_out = false };
-    let mut pg: crate::r3_f2_pc_ffi::preagg_v2_wire::CPreaggGran = unsafe { core::mem::zeroed() };
+    let mut pg: crate::f2::storage::preagg::v2_wire::CPreaggGran = unsafe { core::mem::zeroed() };
     let st = unsafe { sift_pg_w4_preagg_gran_read(rel, pp, cube, g, &mut pg, err) };
     if st != SiftStatus::Ok {
         return st;
@@ -506,7 +497,7 @@ pub(crate) unsafe fn sift_pg_granule_tags_exact(
         (*chunks.add((ph + 1) as usize)).flags
     };
     // SIFT_CHUNK_HAS_OVERFLOW = 16, SIFT_CHUNK_HAS_KINDS = 4
-    if (flags & (crate::r3_f2_gp_ffi::granule_abi::SIFT_CHUNK_HAS_OVERFLOW | 4)) == 0 {
+    if (flags & (crate::f2::storage::abi::granule_gp::SIFT_CHUNK_HAS_OVERFLOW | 4)) == 0 {
         return SiftStatus::Ok;
     }
     let mut tags = vec![0u8; (n as usize).max(1)];
@@ -555,7 +546,7 @@ pub(crate) unsafe fn sift_pg_w5a_href_rows(
     let st = unsafe {
         host_try_copy(
             || {
-                crate::r3_f2_gp_ffi::l0_ffi::l0_api::sift_href_rows(
+                crate::f2::storage::l0::ops::l0_api::sift_href_rows(
                     rel,
                     snap,
                     ptr::null_mut(),
@@ -608,7 +599,7 @@ pub(crate) unsafe fn sift_pg_f2_key_set_bounds(
     unsafe {
         host_try_copy(
             || {
-                *ok_out = crate::f2d_storage_ffi::prune_ffi::sift_f2_key_set(
+                *ok_out = crate::f2::storage::part::prune::sift_f2_key_set(
                     rel,
                     f.cast(),
                     pr_ptr,
@@ -645,7 +636,7 @@ pub(crate) unsafe fn sift_pg_f2_key_set_in(
     unsafe {
         host_try_copy(
             || {
-                *ok_out = crate::f2d_storage_ffi::prune_ffi::sift_f2_key_set(
+                *ok_out = crate::f2::storage::part::prune::sift_f2_key_set(
                     rel,
                     f.cast(),
                     &pr,
@@ -682,7 +673,7 @@ pub(crate) unsafe fn sift_pg_mc_key_plan(
     unsafe {
         host_try_copy(
             || {
-                crate::f2d_storage_ffi::marks_ffi::sift_f2_key_plan(
+                crate::f2::storage::part::marks::sift_f2_key_plan(
                     f_out.cast(),
                     (*(*store).schema).cols.cast(),
                     &pr,

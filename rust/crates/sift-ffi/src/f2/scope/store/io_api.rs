@@ -7,7 +7,7 @@ use core::ptr;
 
 use sift_f2_manifest::wire::SiftColMetaPageData;
 
-use crate::r3_f2_pc_ffi::pg_rs_call;
+use crate::f2::storage::common::pg_rs_call;
 
 use super::bridge_skip::{sift_rs_f2b_bridge_mark_replacements, sift_rs_f2b_bridge_mark_unnamed};
 use super::delta_journal::{sift_rs_f2b_dj_read_hdr, sift_rs_f2b_dj_write};

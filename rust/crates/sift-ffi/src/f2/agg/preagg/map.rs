@@ -2,29 +2,26 @@
 //! - `sift_agg_preagg_bind_map`
 //! - `sift_agg_preagg_fold_map`
 
-pub(crate) use crate::f2e_f2agg_ffi::leaf_f2e::{
+pub(crate) use crate::f2::agg::leaf::ops::{
     sift_f2e_pg_bind_map_aggs, sift_f2e_pg_map_match_cell, sift_f2e_pg_pb_map_fold_view,
     sift_f2e_pg_pb_set_map_dim, sift_f2e_pg_preagg_merge_cells,
 };
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
-use crate::f2_part_l0_ffi::zone_verdict::SiftColDef;
-use crate::f2e_f2agg_ffi::agg_totals::CAggAcc;
-use crate::f2e_f2agg_ffi::host_alloc_in;
-use crate::f2e_f2agg_ffi::preagg_elem::CSiftPreaggGranPrefix;
-use crate::f2e_f2agg_ffi::preagg_elem_month::{
-    CSiftF2GranOffer, CSiftPreaggCubeDesc, SIFT_PDIM_DICT32,
-};
-use crate::f2e_f2agg_ffi::preagg_scope::{CSiftKeyDict, CSiftPreaggGroupHdr};
+use crate::f2::agg::common::host_alloc_in;
+use crate::f2::agg::preagg::elem::CSiftPreaggGranPrefix;
+use crate::f2::agg::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc, SIFT_PDIM_DICT32};
+use crate::f2::agg::preagg::scope::{CSiftKeyDict, CSiftPreaggGroupHdr};
+use crate::f2::agg::source::totals::CAggAcc;
+use crate::f2::storage::l0::zone_verdict::SiftColDef;
 use sift_abi::SiftErrBuf;
 use sift_abi::format::{
     SIFT_PCUBE_ELEM_ENUM, SIFT_PCUBE_ELEM_ENUM_NN, SIFT_PCUBE_LIST, SIFT_PCUBE_PER_FACT,
 };
 
-use crate::f2e_f2agg_ffi::preagg_core_ffi::pred::sift_agg_preagg_cell_passes;
+use crate::f2::agg::preagg::core::pred::sift_agg_preagg_cell_passes;
 
 #[inline]
 const fn pag_cell_size(c: &CSiftPreaggCubeDesc) -> usize {
@@ -185,15 +182,12 @@ pub(crate) unsafe fn sift_agg_preagg_fold_map(
                 return false;
             }
             // SAFETY: populates COUNT(*) accumulators.
-            unsafe { crate::f2e_f2agg_ffi::map_counts(spec, grph.row_count, out) };
+            unsafe { crate::f2::agg::abi_readers::map_counts(spec, grph.row_count, out) };
         } else {
             // SAFETY: `dict` is valid for `dict.n` entries.
-            let Some((sptr, slen)) = (unsafe {
-                crate::f2::agg::compat::f2e_f2agg_ffi::dict_lookup_str(
-                    dict,
-                    grph.keys[dim as usize],
-                )
-            }) else {
+            let Some((sptr, slen)) =
+                (unsafe { crate::f2::agg::common::dict_lookup_str(dict, grph.keys[dim as usize]) })
+            else {
                 return false;
             };
             // SAFETY: `sptr` holds `slen` readable bytes.
@@ -220,10 +214,10 @@ pub(crate) unsafe fn sift_agg_preagg_fold_map(
 
     if dim == 0 {
         // SAFETY: non-throwing accessor.
-        let nrows = unsafe { crate::f2e_f2agg_ffi::gd_nrows(or.gd.cast()) };
+        let nrows = unsafe { crate::f2::agg::abi_readers::gd_nrows(or.gd.cast()) };
         // SAFETY: `ncells < cap`.
         unsafe {
-            crate::f2e_f2agg_ffi::map_counts(spec, u64::from(nrows), acc.add(ncells * na));
+            crate::f2::agg::abi_readers::map_counts(spec, u64::from(nrows), acc.add(ncells * na));
             *cells.add(ncells) = -1;
         }
         ncells += 1;

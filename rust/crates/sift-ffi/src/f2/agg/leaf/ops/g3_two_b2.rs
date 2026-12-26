@@ -1,39 +1,16 @@
 //! Rust migrated orchestration for `agg_two_core_ffi` (part B: cohort costing, quals, PlanState inspect, spine/jexpr/slot).
-#![allow(unused_imports, dead_code)]
 
-use core::ffi::{c_char, c_int, c_void};
-use core::mem::zeroed;
+use core::ffi::{c_int, c_void};
 use core::ptr;
 
-use sift_abi::agg::{
-    SAGG_C_F64, SAGG_C_TEXT, SAGG_COUNT_STAR, SIFT_CELL_INT, SIFT_VEC_LEN, SIFT_VEC_WORDS,
-    SVEC_DATUM, SVEC_STRVIEW,
-};
-use sift_abi::col::SIFT_COLS_INT;
-use sift_abi::pg::{
-    BOOLOID, BYTEAOID, FLOAT8OID, INT2OID, INT4OID, INT8OID, INVALID_BUFFER, JSONBOID, TEXTOID,
-};
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::pg::{INT2OID, INT4OID, INT8OID};
+use sift_abi::{SiftErrBuf, SiftStatus};
 
-use crate::agg_exec_f2_ffi::CSiftVec;
-use crate::f2c_preagg_derived_ffi::lookup_deps::SiftDerivedListPart;
-use crate::f2e_f2agg_ffi::leaf_bridge::{
-    A_DATUM_OP, A_EXPR_PRED, A_LIST_OP, A_MEM_TRACKER, A_NODE_UNPACK, A_REL_META, A_REL_OPEN_CLOSE,
-    A_STR_NODE, A_SYSCACHE_OP, A_TYPE_OP, F2AggLeafArgs, call_a, call_b, call_c, pg_list_free,
-    pg_list_len, pg_list_nth, pg_mcxt_current, pg_mcxt_switch, pg_pfree,
+use crate::f2::agg::two::core::abi::CTwoPsStep;
+use crate::f2::storage::leaf_bridge::{
+    A_EXPR_PRED, A_NODE_UNPACK, A_TYPE_OP, F2AggLeafArgs, call_a, call_c, pg_list_len, pg_list_nth,
 };
-use crate::f2e_f2agg_ffi::preagg_elem_month::CSiftF2GranOffer;
-use crate::r3_aex_ffi::agg_abi::CSiftAggSpec;
-use crate::r3_aex_ffi::group_abi::CSiftMemTracker;
-use crate::r3_f2as_ffi::agg_cohort_kmap_ffi::sift_rs_two_whole_month_days;
-use crate::r3_f2as_ffi::agg_two_core_ffi::abi::{
-    CSiftAggBound, CSiftAggPgIn, CSiftAggPgItem, CSiftDerivedListBindCtx, CTwoPreaggCtx, CTwoPsStep,
-};
-use crate::r3_f2as_ffi::sift_host_pg_mcxt_reset;
 
-use crate::f2::agg::consts::SIFT_AGG_MAX_BOUNDS;
-use crate::f2::agg::consts::SIFT_AGG_MAX_COLS;
-use crate::f2::agg::consts::SIFT_MEM_MAX_BLOCK;
 use crate::f2::storage::abi::consts::BTEQUAL_STRATEGY;
 use crate::pg::pg_special_vars;
 

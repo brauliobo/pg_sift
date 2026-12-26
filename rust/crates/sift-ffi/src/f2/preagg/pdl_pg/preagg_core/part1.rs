@@ -73,13 +73,7 @@ pub(crate) unsafe fn sift_preagg_family_predicate_hash(predicate: *const c_void)
     })
 }
 
-pub(crate) unsafe fn sift_host_preagg_check_interrupts() {
-    pg_call(|| {
-        let mut a = SiftPdlArgs::default();
-        a.i[0] = 13;
-        leaf_a(2, &mut a)
-    });
-}
+pub(crate) use crate::f2::preagg::pdl_pg::derived_ops::sift_host_derived_check_interrupts as sift_host_preagg_check_interrupts;
 
 pub(crate) unsafe fn sift_host_preagg_fail_corrupt(msg: *const c_char) -> ! {
     pg_call(|| {
@@ -114,10 +108,7 @@ pub(crate) unsafe fn sift_host_preagg_mem_commit(batch: *mut c_void, charge: u64
     });
 }
 
-pub(crate) unsafe fn sift_host_preagg_index_has_lookup(index: *mut c_void) -> bool {
-    let opt = rel_options(index).cast::<CPdlPreaggIndexOptions>();
-    !opt.is_null() && unsafe { (*opt).list_lookup != 0 }
-}
+pub(crate) use crate::f2::preagg::pdl_pg::derived_ops::sift_host_derived_index_has_lookup as sift_host_preagg_index_has_lookup;
 
 pub(crate) unsafe fn sift_host_preagg_is_parallel_worker() -> bool {
     qa(1, ptr::null(), ptr::null(), 10) != 0
@@ -210,7 +201,7 @@ pub(crate) unsafe fn sift_host_preagg_cd_load_part(
             if !tv.has_col_delta {
                 return Ok(ptr::null_mut());
             }
-            let snap = { crate::maint_pg_ffi::vacuum::sift_vacuum_maint_snap(true) };
+            let snap = { crate::sys::maint::vacuum::sift_vacuum_maint_snap(true) };
             if snap.is_null() {
                 return Ok(ptr::null_mut());
             }

@@ -1,7 +1,7 @@
 //! FFI bridge for `sift-f2-compact::{vac_orch,vac_maint_exec}` backing
 //! `src/col/f2/vacuum/maint.c` via a single-switch `SIFT_HOST_TRY` dispatcher.
 
-use crate::f2d_storage_ffi::compact_visit;
+use crate::f2::storage::common::compact_visit;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_f2_compact::visit::CompactVisit;
@@ -15,8 +15,8 @@ use sift_f2_compact::vac_orch::{
 };
 use sift_host::SiftError;
 
-use crate::f2d_storage_ffi::abi_structs::CSiftPartitionEntry;
-use crate::f2d_storage_ffi::invalid_err;
+use crate::f2::storage::abi::structs::CSiftPartitionEntry;
+use crate::f2::storage::common::invalid_err;
 use crate::ffi_guard;
 use crate::guard::opt_slice;
 
@@ -96,7 +96,7 @@ pub struct CW14MaintStepIn {
 const _: () = assert!(core::mem::size_of::<CW14VacOp>() == 64);
 const _: () = assert!(core::mem::size_of::<CSiftMaintCursor>() == 56);
 
-use crate::f2d_storage_ffi::compact_core_ffi::vac_maint_api::vac_maint_op_try;
+use crate::f2::storage::compact::exec_core::vac_maint_api::vac_maint_op_try;
 
 #[inline]
 pub(crate) fn entry_to_info(e: &CSiftPartitionEntry) -> VacPartInfo {

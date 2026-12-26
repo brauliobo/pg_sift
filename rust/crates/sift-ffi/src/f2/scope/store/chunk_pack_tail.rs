@@ -27,10 +27,7 @@ use super::chunk_tree_types::{
 use super::impact_members::CScopeKeyRangeChunk;
 use super::{CScopePlaneSpan, CSiftScopeSection, host_pfree, status_to_err};
 
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_OPT_STREAM_MAGIC_DSET;
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_OPT_STREAM_MAGIC_GROUP;
+use crate::f2::consts::{SIFT_OPT_STREAM_MAGIC_DSET, SIFT_OPT_STREAM_MAGIC_GROUP};
 use crate::f2::scope::common::SEC_SCOPE_COW_MM;
 
 #[allow(clippy::too_many_arguments)]

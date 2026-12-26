@@ -1,7 +1,7 @@
 use super::*;
 
 #[inline]
-fn float_cancelled(gross: f64, net: f64) -> bool {
+pub(crate) fn float_cancelled(gross: f64, net: f64) -> bool {
     net.is_nan() || net.is_infinite() || net.abs() < gross.abs() / 64.0
 }
 

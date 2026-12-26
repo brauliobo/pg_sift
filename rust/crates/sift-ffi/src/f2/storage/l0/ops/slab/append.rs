@@ -20,7 +20,7 @@ pub unsafe extern "C" fn sift_l0_slab_read(
 ) -> bool {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call_out(p_0, false, |out, eb| {
+        crate::f2::storage::common::pg_rs_call_out(p_0, false, |out, eb| {
             sift_r3_l0_slab_read_full(
                 p_0,
                 p_1,
@@ -53,7 +53,7 @@ pub unsafe extern "C" fn sift_l0_slab_read_cols(
 ) -> bool {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call_out(p_0, false, |out, eb| {
+        crate::f2::storage::common::pg_rs_call_out(p_0, false, |out, eb| {
             sift_r3_l0_slab_read_full(
                 p_0,
                 p_1,
@@ -63,39 +63,6 @@ pub unsafe extern "C" fn sift_l0_slab_read_cols(
                 p_5,
                 0,
                 p_6,
-                core::ptr::null_mut(),
-                core::ptr::null_mut(),
-                out,
-                eb,
-            )
-        })
-    }
-}
-
-/// # Safety
-/// Caller upholds C-ABI invariants for `sift_l0_slab_read_tid`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_l0_slab_read_tid(
-    p_0: *mut c_void,
-    p_1: u64,
-    p_2: u32,
-    p_3: *mut c_void,
-    p_4: *const c_void,
-    p_5: *mut c_void,
-    p_6: u64,
-) -> bool {
-    // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
-    unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call_out(p_0, false, |out, eb| {
-            sift_r3_l0_slab_read_full(
-                p_0,
-                p_1,
-                p_2,
-                p_3,
-                p_4,
-                p_5,
-                p_6,
-                core::ptr::null(),
                 core::ptr::null_mut(),
                 core::ptr::null_mut(),
                 out,
@@ -224,27 +191,6 @@ pub unsafe extern "C" fn sift_r3_l0_slab_read_full(
     })
 }
 
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-/// # Safety
-/// Caller upholds C-ABI invariants for `sift_l0_slab_write_part`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_l0_slab_write_part(
-    p_0: *mut c_void,
-    p_1: u64,
-    p_2: *const c_void,
-    p_3: *mut c_void,
-    p_4: *mut CPartDesc,
-    p_5: *const CPartAdmission,
-) -> bool {
-    // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
-    unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call_out(p_0, false, |out, eb| {
-            sift_r3_l0_slab_write_part(p_0, p_1, p_2, p_3, p_4, p_5, out, eb)
-        })
-    }
-}
-
 pub unsafe extern "C" fn sift_r3_l0_slab_write_part(
     rel: *mut c_void,
     part_id: u64,
@@ -285,7 +231,7 @@ pub unsafe extern "C" fn sift_r3_l0_slab_write_part(
             // SAFETY: `spec` is `SiftPartSpec`, first `c_int` field is `ncols`.
             let ncols = unsafe { *spec.cast::<c_int>() }.max(1) as usize;
             let cols = scope_alloc(
-                ncols * core::mem::size_of::<crate::f2d_storage_ffi::abi::CColIn>(),
+                ncols * core::mem::size_of::<crate::f2::storage::abi::base::CColIn>(),
                 false,
             )?;
             let res: Result<(), SiftError> = (|| {
@@ -390,44 +336,6 @@ impl Drop for EncodedBatchesGuard {
             scope_free(self.lens.cast());
         }
     }
-}
-
-/// # Safety
-/// Direct C-ABI entrypoint for `sift_l0_slab_append`.
-#[allow(clippy::too_many_arguments)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_l0_slab_append(
-    rel: *mut c_void,
-    part_id: u64,
-    key_lo: *const u8,
-    key_hi: *const u8,
-    rows: *const c_void,
-    spec: *const c_void,
-    bounds: *const CL0Bounds,
-    committed: *mut bool,
-) -> c_int {
-    let mut c = if !committed.is_null() {
-        unsafe { *committed }
-    } else {
-        false
-    };
-    let c_ptr = if !committed.is_null() {
-        &mut c as *mut bool
-    } else {
-        ptr::null_mut()
-    };
-    let res = unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call_out(rel, 0, |out, eb| {
-            let st = sift_r3_l0_slab_append(
-                rel, part_id, key_lo, key_hi, rows, spec, bounds, c_ptr, out, eb,
-            );
-            if !committed.is_null() {
-                *committed = c;
-            }
-            st
-        })
-    };
-    res
 }
 
 /// # Safety
@@ -711,44 +619,6 @@ pub unsafe extern "C" fn sift_r3_l0_slab_append(
         unsafe { write_opt(out, res) };
         Ok(())
     })
-}
-
-/// # Safety
-/// Direct C-ABI entrypoint for `sift_l0_slab_append_deleting`.
-#[allow(clippy::too_many_arguments)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_l0_slab_append_deleting(
-    rel: *mut c_void,
-    part_id: u64,
-    key_lo: *const u8,
-    key_hi: *const u8,
-    rows: *const c_void,
-    bounds: *const CL0Bounds,
-    dels: *const c_void,
-    ndel: c_int,
-    committed: *mut bool,
-) -> c_int {
-    let mut c = if !committed.is_null() {
-        unsafe { *committed }
-    } else {
-        false
-    };
-    let c_ptr = if !committed.is_null() {
-        &mut c as *mut bool
-    } else {
-        ptr::null_mut()
-    };
-    unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call_out(rel, 0, |out, eb| {
-            let st = sift_r3_l0_slab_append_deleting(
-                rel, part_id, key_lo, key_hi, rows, bounds, dels, ndel, c_ptr, out, eb,
-            );
-            if !committed.is_null() {
-                *committed = c;
-            }
-            st
-        })
-    }
 }
 
 /// # Safety

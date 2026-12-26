@@ -11,7 +11,7 @@ use sift_f2_preagg::path::{
 };
 use sift_f2_preagg::wire::SIFT_PREAGG_MAX_DIMS;
 
-use crate::f2_derived_compact_ffi::host_alloc_bytes;
+use crate::f2::storage::common::host_alloc_bytes;
 use crate::guard::{opt_slice, opt_slice_mut};
 
 use super::decl::{

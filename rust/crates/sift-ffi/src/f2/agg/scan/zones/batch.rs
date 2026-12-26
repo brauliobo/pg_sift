@@ -2,10 +2,10 @@ use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 
-use crate::agg_exec_f2_ffi::f2_proj::{CSiftPartDesc, SIFT_BOUND_BYTES};
-use crate::am_table_ffi::col_api::SiftColSchema;
-use crate::f2_part_l0_ffi::zone_verdict::{SiftColDef, SiftColPred, SiftZone};
-use crate::f2e_f2agg_ffi::host_alloc_in;
+use crate::agg_core::exec::f2_proj::{CSiftPartDesc, SIFT_BOUND_BYTES};
+use crate::f2::agg::common::host_alloc_in;
+use crate::f2::storage::l0::zone_verdict::{SiftColDef, SiftColPred, SiftZone};
+use crate::table::col::api::SiftColSchema;
 
 use super::*;
 use sift_abi::SiftErrBuf;
@@ -14,7 +14,6 @@ use sift_abi::SiftErrBuf;
 ///
 /// # Safety
 /// All pointers must match `sift_f2_prune_preload_zones`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_prune_preload_zones(
     rel: *mut c_void,
     zones: *const CSiftColPrune,
@@ -27,10 +26,10 @@ pub unsafe extern "C" fn sift_f2_prune_preload_zones(
         return zone_by_leaf;
     }
     // SAFETY: reads part header dimensions directly.
-    let (ncols, ng) = unsafe { crate::f2e_f2agg_ffi::part_hdr_dims(part) };
+    let (ncols, ng) = unsafe { crate::f2::agg::abi_readers::part_hdr_dims(part) };
     let expect_len = (u64::from(ncols)) * (u64::from(ng)) * (size_of::<SiftZone>() as u64);
     // SAFETY: non-throwing accessor.
-    if unsafe { crate::f2e_f2agg_ffi::sec_len(zs) } != expect_len || ncols == 0 {
+    if unsafe { crate::f2::agg::abi_readers::sec_len(zs) } != expect_len || ncols == 0 {
         return zone_by_leaf;
     }
     if zone_by_leaf.is_null() {
@@ -90,7 +89,6 @@ pub unsafe extern "C" fn sift_f2_prune_preload_zones(
 ///
 /// # Safety
 /// All pointers must match `sift_f2_prune_exclude_part`.
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_f2_prune_exclude_part(
     rel: *mut c_void,
@@ -120,7 +118,6 @@ pub unsafe extern "C" fn sift_f2_prune_exclude_part(
 ///
 /// # Safety
 /// All pointers must match `sift_f2_zones_exclude_part`.
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_f2_zones_exclude_part(
     rel: *mut c_void,
@@ -199,7 +196,6 @@ unsafe fn zone_pred_int_bounds(p: &SiftColPred) -> Option<(i64, i64, bool)> {
 ///
 /// # Safety
 /// All pointers must match `sift_f2_zones_filter_batch`.
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_f2_zones_filter_batch(
     rel: *mut c_void,
@@ -230,7 +226,7 @@ pub unsafe extern "C" fn sift_f2_zones_filter_batch(
         return ptr::null_mut();
     }
     // SAFETY: reads part header dimensions directly.
-    let (part_ncols, _part_ng) = unsafe { crate::f2e_f2agg_ffi::part_hdr_dims(part) };
+    let (part_ncols, _part_ng) = unsafe { crate::f2::agg::abi_readers::part_hdr_dims(part) };
     // SAFETY: `schema` is valid.
     let cols = unsafe { (*schema).cols }.cast::<SiftColDef>();
     let src = ZoneSrc {
@@ -306,7 +302,8 @@ pub unsafe extern "C" fn sift_f2_zones_filter_batch(
                         // SAFETY: `g` indexes `zl`.
                         let zv = unsafe { &*zl.add(g as usize) };
                         // SAFETY: `base + j < ng`.
-                        let nrows = unsafe { crate::f2e_f2agg_ffi::gds_nrows(gds, base + j) };
+                        let nrows =
+                            unsafe { crate::f2::agg::abi_readers::gds_nrows(gds, base + j) };
                         // SAFETY: checks exceptions blocking `p`.
                         if unsafe {
                             sift_f2_exc_blocks_pred(
@@ -314,7 +311,7 @@ pub unsafe extern "C" fn sift_f2_zones_filter_batch(
                                 ptr::null_mut(),
                                 part,
                                 def,
-                                (p as *const _ as *const SiftColPred),
+                                p as *const _ as *const SiftColPred,
                                 exc,
                                 nexc,
                                 g,
@@ -356,7 +353,7 @@ pub unsafe extern "C" fn sift_f2_zones_filter_batch(
             // SAFETY: `base + j < ng`.
             let g = unsafe { *gids.add((base + j) as usize) };
             // SAFETY: `base + j < ng`.
-            let nrows = unsafe { crate::f2e_f2agg_ffi::gds_nrows(gds, base + j) };
+            let nrows = unsafe { crate::f2::agg::abi_readers::gds_nrows(gds, base + j) };
             for zi in 0..nzones as usize {
                 // SAFETY: `zi < nzones`.
                 if !unsafe {
@@ -386,7 +383,6 @@ pub unsafe extern "C" fn sift_f2_zones_filter_batch(
 ///
 /// # Safety
 /// `preds` holds `npreds`; `gids` holds `ng`; `pred_z` and `has_pred_z` hold `ng * npreds.max(1)`.
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_f2_sparse_preload_zones(
     rel: *mut c_void,
@@ -461,7 +457,6 @@ pub unsafe extern "C" fn sift_f2_sparse_preload_zones(
 ///
 /// # Safety
 /// `e` and `ks` must be valid pointers.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_entry_meets_keys(
     e: *const c_void,
     ks: *const CSiftF2KeySetPrefix,
@@ -481,7 +476,7 @@ pub unsafe extern "C" fn sift_f2_entry_meets_keys(
     let mut elo = [0u8; SIFT_BOUND_BYTES];
     let mut ehi = [0u8; SIFT_BOUND_BYTES];
     // SAFETY: non-throwing C accessor copies `e->key_lo` and `e->key_hi`.
-    unsafe { crate::f2e_f2agg_ffi::entry_key_bounds(e, elo.as_mut_ptr(), ehi.as_mut_ptr()) };
+    unsafe { crate::f2::agg::abi_readers::entry_key_bounds(e, elo.as_mut_ptr(), ehi.as_mut_ptr()) };
     let hi_inf = ehi.iter().all(|&b| b == 0);
 
     let mut desc = CSiftPartDesc {

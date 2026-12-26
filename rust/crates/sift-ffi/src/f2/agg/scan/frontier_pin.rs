@@ -6,19 +6,19 @@ use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_agg::scan::{FrontierGran, sort_frontier_grans};
 
-use crate::f2_part_l0_ffi::zone_verdict::SiftZone;
-use crate::f2_source::pg_leaf::{
+use crate::f2::agg::common::{err_failed, err_status};
+use crate::f2::agg::leaf::pg_leaf::{
     rd_off, sift_f2as_pg_frontier_scan_span, sift_f2as_pg_pin_aux, sift_f2as_pg_pin_exc, wr_off,
 };
-use crate::f2_source::scan_frontier::{
+use crate::f2::agg::scan::frontier::{
     CSiftF2Bound, OFF_S_BOUND, OFF_S_BOUND_SINK_LEAF, OFF_S_SINK_LEAVES, frontier_note_pruned,
     zone_ordered_range,
 };
-use crate::f2_source::{err_failed, err_status};
-use crate::f2d_storage_ffi::abi_structs::{CSiftColSchema as SiftColSchema, CSiftF2PartPin};
-use crate::f2d_storage_ffi::part_pin_scan_ffi::sift_f2_exc_has;
+use crate::f2::storage::abi::structs::{CSiftColSchema as SiftColSchema, CSiftF2PartPin};
+use crate::f2::storage::l0::zone_verdict::SiftZone;
+use crate::f2::storage::part::pin_scan::sift_f2_exc_has;
 
-use crate::f2_source::consts::OFF_S_SURVEY;
+use crate::f2::agg::consts::OFF_S_SURVEY;
 const OFF_S_SURVEY_GRANULES: usize = 4040;
 
 /// Rust worker behind `sift_f2_scan_pinned_frontier` (`frontier.c`).

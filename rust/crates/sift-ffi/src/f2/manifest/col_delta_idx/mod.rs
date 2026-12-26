@@ -8,12 +8,13 @@
 pub(crate) mod patch;
 pub(crate) mod remap;
 
-use crate::f2::manifest::col_delta_batch::sift_col_delta_decode_move;
-use crate::f2::manifest::col_delta_batch::sift_col_delta_recs_init_hdrs;
-use crate::f2::manifest::col_delta_batch::sift_col_delta_recs_next;
-use crate::f2e_f2agg_ffi::pred::sift_f2_str_cmp;
-use crate::r3_f2_pc_ffi::vacuum_vm::sift_vm_dirty_overlaps;
-use crate::r3_f2_pc_ffi::vacuum_vm::sift_vm_dirty_overlaps_bloom;
+use crate::f2::manifest::col_delta_batch::{
+    sift_col_delta_decode_move, sift_col_delta_recs_init_hdrs, sift_col_delta_recs_next,
+};
+use crate::f2::storage::common::sift_f2_str_cmp;
+use crate::f2::storage::compact::vacuum_vm::{
+    sift_vm_dirty_overlaps, sift_vm_dirty_overlaps_bloom,
+};
 use core::cmp::Ordering;
 use core::ffi::{c_int, c_void};
 use core::ptr;
@@ -33,18 +34,13 @@ use super::col_delta_overlay::CSiftColDeltaPatchIter;
 pub(super) use crate::f2::manifest::common::SIFT_CD_ATT_TID_REMAP;
 use crate::f2::manifest::common::SIFT_CDENT_FLAG_TAG_BYTE;
 pub(super) const SIFT_CD_REMAP_HASH_MIN: c_int = 16;
-#[allow(unused_imports)]
 pub(super) use crate::f2::consts::SIFT_EXC_CLS_VALID;
-pub use sift_abi::ffi::CSiftColDef;
 
-#[allow(unused_imports)]
 pub use crate::f2::storage::abi::structs::CSiftColSchema;
 
-#[allow(unused_imports)]
 pub use crate::abi::sift_types::SiftGranuleDict as CSiftGranuleDict;
 
-#[allow(unused_imports)]
-pub use crate::f2::agg::source::pred::CColView;
+pub use crate::f2::storage::abi::structs::CColView;
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]

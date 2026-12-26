@@ -68,20 +68,6 @@ pub(super) unsafe fn leader_end(
     }
 }
 
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-/// # Safety
-/// Caller upholds C-ABI invariants for `sift_f2_build_workers`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2_build_workers(p_0: *mut c_void, p_1: *mut c_void) -> c_int {
-    // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
-    unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call_out(core::ptr::null_mut(), 0, |out, eb| {
-            sift_r3_f2_build_workers(p_0, p_1, out, eb)
-        })
-    }
-}
-
 pub unsafe extern "C" fn sift_r3_f2_build_workers(
     heap: *mut c_void,
     info: *mut c_void,
@@ -104,26 +90,6 @@ pub unsafe extern "C" fn sift_r3_f2_build_workers(
         *out = req.min(((tuples / grows) as c_int) - 1).max(0);
         Ok(())
     })
-}
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-/// # Safety
-/// Caller upholds C-ABI invariants for `sift_f2_build_par`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2_build_par(
-    p_0: *mut c_void,
-    p_1: *mut c_void,
-    p_2: *mut c_void,
-    p_3: *mut c_void,
-    p_4: *mut CIndexBuildResult,
-) -> bool {
-    // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
-    unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call_out(core::ptr::null_mut(), false, |out, eb| {
-            sift_r3_f2_build_par(p_0, p_1, p_2, p_3, p_4, out, eb)
-        })
-    }
 }
 
 pub unsafe extern "C" fn sift_r3_f2_build_par(
@@ -451,7 +417,7 @@ pub(super) unsafe fn worker_end(
 pub unsafe extern "C" fn sift_rs_f2_build_worker(p_0: *mut c_void, p_1: *mut c_void) {
     // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
     unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call(core::ptr::null_mut(), |eb| {
+        crate::f2::storage::common::pg_rs_call(core::ptr::null_mut(), |eb| {
             sift_r3_f2_build_worker(p_0, p_1, eb)
         })
     };

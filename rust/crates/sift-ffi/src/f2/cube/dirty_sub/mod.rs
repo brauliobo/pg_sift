@@ -13,14 +13,14 @@ use crate::f2::cube::abi::{
     SIFT_L1_ALL_PURE, SIFT_L1_FULL_SHAPE, SIFT_L1_HAS_BLOOM, SIFT_L1_HAS_IMPURE, SIFT_L1_REL_OFF,
     SIFT_SCOPE_INLINE_SCAN, SIFT_SCOPE_L1_CAP, SIFT_SCOPE_PURE_GRANULE, SIFT_SLA_BINS,
     SIFT_SLA_SKIP, SIFT_SLA_SUMSQ_OVF, SIFT_SMETA_CLUSTERED_11, SIFT_SMETA_DUAL_EXCL,
-    SIFT_SMETA_MULTISET, SIFT_SMETA_NULL_FILTERED, SiftDsetGoneC, SiftKeyNodeRecC, SiftKeyPlanC,
-    SiftKeySubStateC, SiftMeasMaskC, SiftScopeCubeAccC, SiftScopeDayTableC, SiftScopeDictMapC,
-    SiftScopeDirtyC, SiftScopeGranCubeC, SiftScopeGranRangeC, SiftScopeGranRefC, SiftScopeL1NodeC,
-    SiftScopeLeafAggC, SiftScopeMetaC, SiftScopeMonthTableC, SiftScopePairMapC, SiftScopeRowsC,
-    SiftScopeRowsFullC, SiftScopeShapeC, SiftScopeSubLossC, sift_f2a_gran_source_cube,
-    sift_f2a_gran_source_rows, sift_f2a_l1_encode_full, sift_f2a_mcxt_delete,
-    sift_f2a_phase_visit_dirty_sub, sift_f2a_scope_node_at, sift_f2a_scope_node_part_id,
-    sift_f2a_scope_slice_cube_needs, sift_f2a_spec_sub_info,
+    SIFT_SMETA_MULTISET, SIFT_SMETA_NULL_FILTERED, SiftCubeKeyPlanC, SiftDsetGoneC,
+    SiftKeyNodeRecC, SiftKeySubStateC, SiftMeasMaskC, SiftScopeCubeAccC, SiftScopeDayTableC,
+    SiftScopeDictMapC, SiftScopeDirtyC, SiftScopeGranCubeC, SiftScopeGranRangeC, SiftScopeGranRefC,
+    SiftScopeL1NodeC, SiftScopeLeafAggC, SiftScopeMetaC, SiftScopeMonthTableC, SiftScopePairMapC,
+    SiftScopeRowsC, SiftScopeRowsFullC, SiftScopeShapeC, SiftScopeSubLossC,
+    sift_f2a_gran_source_cube, sift_f2a_gran_source_rows, sift_f2a_l1_encode_full,
+    sift_f2a_mcxt_delete, sift_f2a_phase_visit_dirty_sub, sift_f2a_scope_node_at,
+    sift_f2a_scope_node_part_id, sift_f2a_scope_slice_cube_needs, sift_f2a_spec_sub_info,
 };
 use crate::f2::cube::cube::{
     scope_month_of, scube_add_row_inner, scube_init_inner, scube_merge_inner, shape_equal_ref,
@@ -62,13 +62,10 @@ fn loss_or(dst: &mut SiftScopeSubLossC, src: &SiftScopeSubLossC) {
     dst.time_lost |= src.time_lost;
 }
 
-#[inline]
-fn sub_float_cancelled(gross: f64, net: f64) -> bool {
-    net.is_nan() || net.is_infinite() || net.abs() < gross.abs() / 64.0
-}
+use crate::f2::cube::cube::sub_month::float_cancelled as sub_float_cancelled;
 
 #[inline]
-fn gran_in_ranges(retired: &[SiftScopeGranRangeC], gidx: u32) -> bool {
+pub(crate) fn gran_in_ranges(retired: &[SiftScopeGranRangeC], gidx: u32) -> bool {
     for r in retired {
         if gidx >= r.lo && gidx < r.hi {
             return true;
@@ -92,7 +89,7 @@ fn ci128_sub(
 }
 
 #[inline]
-fn leaf_bin_sub(l: &mut SiftScopeLeafAggC, o: &SiftScopeLeafAggC) {
+pub(crate) fn leaf_bin_sub(l: &mut SiftScopeLeafAggC, o: &SiftScopeLeafAggC) {
     if (l.zflags & SIFT_SLA_BINS) == 0 || (o.zflags & SIFT_SLA_BINS) == 0 {
         l.zflags &= !SIFT_SLA_BINS;
         return;

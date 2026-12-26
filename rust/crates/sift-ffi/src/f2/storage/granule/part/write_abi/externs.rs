@@ -1,38 +1,33 @@
 //! Split submodule of `write_abi`.
 
 use super::*;
-pub use crate::f2_storage::aux_budget::{
-    sift_aux_begin, sift_aux_charge, sift_aux_col_stats, sift_aux_marks,
-};
-pub use crate::f2_storage::key_marks::sift_key_marks_aux_bytes;
-pub use crate::f2c_preagg_derived_ffi::preagg_decl::{
-    sift_preagg_decl_dim, sift_preagg_decl_distinct,
-};
-pub use crate::f2d_storage_ffi::granule_core_ffi::sift_colin_slice;
-use crate::f2d_storage_ffi::granule_put_ffi::{
-    sift_rs_granule_encode_buf, sift_rs_range_zone_build, sift_rs_range_zone_join,
-};
-use crate::f2d_storage_ffi::marks_ffi::sift_rs_f2_marks_join;
-use crate::f2d_storage_ffi::part_agg_totals_ffi::sift_rs_part_agg_totals_join;
-use crate::f2d_storage_ffi::skip_build_ffi::sift_rs_skip_build;
-pub use crate::maint_pg_ffi::runtime::sift_maint_stage;
-use crate::r3_col_ffi::kll_f2::sift_rs_f2_kll_add_section;
-use crate::r3_f2_gp_ffi::f2_part_ffi::format_exports::{
-    sift_r3_part_in_memory, sift_r3_part_write, sift_r3_part_write_version,
-};
-use crate::r3_f2_gp_ffi::f2_part_ffi::read::sift_r3_part_read_section;
-pub use crate::r3_f2_gp_ffi::granule_enc_ffi::f8::sift_cc_policy_tier;
-use crate::r3_f2_gp_ffi::granule_enc_str_ffi::dict::{
-    sift_r3_dict_enc_adopt, sift_r3_dict_enc_build,
-};
-use crate::r3_f2_gp_ffi::granule_part_ffi::read_exports::{
-    sift_r3_part_granule_dir, sift_r3_part_read_granule_cols,
-};
-use crate::r3_f2_gp_ffi::granule_part_ffi::read_tids::sift_r3_part_read_tids;
-use crate::r3_f2_gp_ffi::p1_codecs_ffi::part_codecs::{
+pub use crate::f2::preagg::decl::{sift_preagg_decl_dim, sift_preagg_decl_distinct};
+use crate::f2::storage::codec::p1::part_codecs::{
     sift_part_codecs_free, sift_r3_part_codecs_train,
 };
-use crate::r3_f2_pc_ffi::preagg_v2_join::sift_rs_preagg_v2_join;
+pub use crate::f2::storage::granule::core::sift_colin_slice;
+pub use crate::f2::storage::granule::enc::f8::sift_cc_policy_tier;
+use crate::f2::storage::granule::enc_str::dict::{sift_r3_dict_enc_adopt, sift_r3_dict_enc_build};
+use crate::f2::storage::granule::part::read_exports::{
+    sift_r3_part_granule_dir, sift_r3_part_read_granule_cols,
+};
+use crate::f2::storage::granule::part::read_tids::sift_r3_part_read_tids;
+use crate::f2::storage::granule::put::{
+    sift_rs_granule_encode_buf, sift_rs_range_zone_build, sift_rs_range_zone_join,
+};
+pub use crate::f2::storage::meta::aux_budget::{
+    sift_aux_begin, sift_aux_charge, sift_aux_col_stats, sift_aux_marks,
+};
+pub use crate::f2::storage::meta::key_marks::sift_key_marks_aux_bytes;
+use crate::f2::storage::part::agg_totals::sift_rs_part_agg_totals_join;
+use crate::f2::storage::part::base::format_exports::{
+    sift_r3_part_in_memory, sift_r3_part_write, sift_r3_part_write_version,
+};
+use crate::f2::storage::part::base::read::sift_r3_part_read_section;
+use crate::f2::storage::part::marks::sift_rs_f2_marks_join;
+use crate::f2::storage::part::skip_build::sift_rs_skip_build;
+use crate::f2::storage::preagg::v2_join::sift_rs_preagg_v2_join;
+pub use crate::sys::maint::runtime::sift_maint_stage;
 
 #[inline]
 pub fn rows_defaults_len(r: *const c_void) -> u64 {
@@ -341,16 +336,7 @@ pub(crate) unsafe fn sift_r3_gpw_skip_build_try(
         )
     }
 }
-#[inline]
-pub(crate) unsafe fn sift_r3_gpw_kll_add_sec_try(
-    kll: *mut c_void,
-    secs: *mut CSecInput,
-    nsec: *mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    // SAFETY: forwards directly to Rust `sift_rs_f2_kll_add_section`.
-    unsafe { sift_rs_f2_kll_add_section(kll.cast(), secs.cast(), nsec, err) }
-}
+pub(crate) use crate::f2::storage::build::core::externs::sift_r3_bs_kll_add_section_try as sift_r3_gpw_kll_add_sec_try;
 #[inline]
 pub(crate) unsafe fn sift_r3_gpw_part_write_try(
     rel: *mut c_void,
@@ -419,7 +405,7 @@ pub(crate) unsafe fn sift_r3_gpw_part_read_granule_try(
     unsafe { sift_r3_part_read_granule_cols(rel, part, g, core::ptr::null(), gd_out, out, err) }
 }
 
-pub use crate::r3_col_ffi::gran_host_ops::{
+pub use crate::col::gran::host_ops::{
     sift_r3_gpw_agg_totals_add_try, sift_r3_gpw_agg_totals_begin_try,
     sift_r3_gpw_agg_totals_finish_try, sift_r3_gpw_allow_compact_vers_try,
     sift_r3_gpw_aux_kll_explicit_k, sift_r3_gpw_buf_append_try, sift_r3_gpw_buf_pad8_try,

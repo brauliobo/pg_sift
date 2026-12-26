@@ -8,6 +8,7 @@ use core::ptr;
 
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 
+use crate::agg_core::exec::sift_host_current_mcxt;
 use crate::f2::cube::abi::{
     SIFT_MPOST_BLOCK, SIFT_MPOST_HDR_RDEP, SIFT_MPOST_MAGIC, SIFT_MPOST_PART_BITMAP,
     SIFT_MPOST_PART_COARSE, SIFT_MPOST_V2_MAGIC, SIFT_MPOST_V2_VER, SIFT_MPOST_VER, SiftEntHomeC,
@@ -24,14 +25,12 @@ use crate::f2::cube::abi::{
 use crate::f2::cube::part_contrib::sift_u64_sort_dedup;
 use crate::f2::cube::wire::{WireCurC, put_var};
 use crate::f2::cube::{palloc, pfree, set_err};
-use crate::flip5_agg_exec::sift_host_current_mcxt;
 
 pub(crate) mod serialize;
 
-pub(crate) use serialize::collect_pids_vec;
 pub(crate) use serialize::{
-    sift_rs_f2a_mpost_finish, sift_rs_f2a_mpost_finish_source, sift_rs_f2a_mpost_mw_close,
-    sift_rs_f2a_mpost_mw_serialize,
+    collect_pids_vec, sift_rs_f2a_mpost_finish, sift_rs_f2a_mpost_finish_source,
+    sift_rs_f2a_mpost_mw_close, sift_rs_f2a_mpost_mw_serialize,
 };
 
 use crate::f2::cube::common::SIFT_SCOPE_POOL_INLINE;

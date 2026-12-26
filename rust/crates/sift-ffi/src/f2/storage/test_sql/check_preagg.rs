@@ -3,31 +3,27 @@
 
 use core::ffi::{c_int, c_void};
 use core::mem::{size_of, zeroed};
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_abi::SiftErrBuf;
 use sift_abi::format::SIFT_PAGE_PAYLOAD;
 use sift_host::SiftError;
 
-use crate::f2_derived_compact_ffi::preagg_types::{SiftPreaggDistRef, SiftPreaggGroupHdr};
-use crate::f2c_preagg_derived_ffi::derived_abi::SiftDerivedRecord;
-use crate::f2c_preagg_derived_ffi::preagg_distinct::sift_preagg_distinct_unpack;
-use crate::f2c_preagg_derived_ffi::preagg_soa_pack::sift_preagg_v2_assemble;
-use crate::f2c_preagg_derived_ffi::preagg_v2_join::sift_preagg_copy_sketches;
-use crate::f2d_storage_ffi::abi::{CPartBuf, SEC_PREAGG, pg_free};
-use crate::f2d_storage_ffi::abi_structs::{CSiftPartDesc, CSiftPreaggSecHdr};
-use crate::f2d_storage_ffi::hybrid_splice_ffi::{CSiftPreaggCubeDesc, CSiftPreaggSketchSpec};
-use crate::f2d_storage_ffi::test_sql::common::{
-    col_meta_read, part_open_desc_rs, part_read_sec_rs,
-};
-use crate::f2d_storage_ffi::test_sql::host::{F2tCall, check_st, err_msg, host_call};
-use crate::r3_f2_fm_ffi::fsm_release_guard::{
+use crate::f2::manifest::fsm_release_guard::{
     CSiftUncommittedGuard, sift_rs_uncommitted_guard_track_part,
 };
+use crate::f2::preagg::derived_abi::SiftDerivedRecord;
+use crate::f2::preagg::distinct::sift_preagg_distinct_unpack;
+use crate::f2::preagg::soa_pack::sift_preagg_v2_assemble;
+use crate::f2::preagg::v2_join::sift_preagg_copy_sketches;
+use crate::f2::storage::abi::base::{CPartBuf, SEC_PREAGG, pg_free};
+use crate::f2::storage::abi::structs::{CSiftPartDesc, CSiftPreaggSecHdr};
+use crate::f2::storage::compact::hybrid_splice::{CSiftPreaggCubeDesc, CSiftPreaggSketchSpec};
+use crate::f2::storage::preagg::types::{SiftPreaggDistRef, SiftPreaggGroupHdr};
+use crate::f2::storage::test_sql::common::{col_meta_read, part_open_desc_rs, part_read_sec_rs};
+use crate::f2::storage::test_sql::host::{F2tCall, check_st, err_msg, host_call};
 
-use crate::f2::storage::abi::consts::F2T_AM_PREAGG;
-use crate::f2::storage::abi::consts::F2T_PREAGG_MAGIC;
+use crate::f2::storage::abi::consts::{F2T_AM_PREAGG, F2T_PREAGG_MAGIC};
 const F2T_PREAGG_MAX_CUBES: usize = 16;
 const F2T_PREAGG_MAX_SKETCHES: usize = 16;
 const F2T_PREAGG_V2_MAX_DIMS: usize = 4;
@@ -37,14 +33,12 @@ const F2T_PAG_HAS_DIM_NULLS: u32 = 1 << 4;
 const F2T_PAG_DIST_PACKED_MAX: usize = 1024;
 const F2T_PAG_DIST_LIST_MAX: usize = 64;
 const F2T_PDIST_EMPTY: u8 = 0;
-use crate::f2::storage::abi::consts::F2T_PDIST_I64_LIST;
-use crate::f2::storage::abi::consts::F2T_PDIST_U32_LIST;
+use crate::f2::storage::abi::consts::{F2T_PDIST_I64_LIST, F2T_PDIST_U32_LIST};
 const F2T_PDIST_OVERFLOW: u8 = 4;
 const F2T_PDIST_I64_DELTA: u8 = 5;
-use crate::f2::storage::abi::consts::F2T_PDIST_I64_COUNTED;
-use crate::f2::storage::abi::consts::F2T_PDIST_I64_DELTA_C;
-use crate::f2::storage::abi::consts::F2T_PDIST_INLINE_I64;
-use crate::f2::storage::abi::consts::F2T_PDIST_INLINE_U32;
+use crate::f2::storage::abi::consts::{
+    F2T_PDIST_I64_COUNTED, F2T_PDIST_I64_DELTA_C, F2T_PDIST_INLINE_I64, F2T_PDIST_INLINE_U32,
+};
 const F2T_PDIST_MODE_MASK: u8 = 0x0F;
 const F2T_PAG_NBINS: usize = 3;
 const F2T_PCUBE_PER_FACT: u8 = 1 << 2;
@@ -120,13 +114,7 @@ pub(super) fn pag_dist_off(c: &CSiftPreaggCubeDesc, d: usize) -> usize {
     pag_cell_size(c) - (pag_cell_ndist(c) - d) * size_of::<SiftPreaggDistRef>()
 }
 
-fn put_varint(buf: &mut Vec<u8>, mut v: u64) {
-    while v >= 0x80 {
-        buf.push(((v as u8) & 0x7F) | 0x80);
-        v >>= 7;
-    }
-    buf.push(v as u8);
-}
+use crate::f2::storage::l0::batch_codec::put_varint;
 
 pub(super) fn pad8(buf: &mut Vec<u8>) {
     while buf.len() % 8 != 0 {

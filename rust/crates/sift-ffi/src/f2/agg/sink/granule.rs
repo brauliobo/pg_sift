@@ -2,8 +2,7 @@
 
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_abi::HostMemCtx;
 use sift_f2_agg::scan::{
@@ -14,24 +13,24 @@ use sift_vec::VEC_LEN;
 
 use crate::agg_core::exec::CSiftVec;
 use crate::c_host::sift_host_check_interrupts;
-use crate::f2_source::agg_small::{CSiftF2ExtBatch, CSiftVexprMaskIn};
-use crate::f2_source::common::sift_f2e_pg_pdel_idx_has;
-use crate::f2_source::pg_leaf::{
+use crate::f2::agg::common::{err_failed, finish_out, host_alloc_in, sift_f2e_pg_pdel_idx_has};
+use crate::f2::agg::leaf::pg_leaf::{
     CSiftLazyGranule, CSiftPlanPartList, CSiftTidIndexEntry, OFF_PLAN_PARTITIONS, cdi_gran_remaps,
     pdel_may_hit, rd_off, sift_f2as_pg_array_layout_valid, sift_f2as_pg_cdi_changes,
     sift_f2as_pg_cdi_remap_tids, sift_f2as_pg_dv_granule, sift_f2as_pg_dv_mask64,
     sift_f2as_pg_f2_rel, sift_f2as_pg_gran_read, sift_f2as_pg_l0_slab_read,
     sift_f2as_pg_lazy_gran_load, sift_f2as_pg_lazy_gran_open, sift_r3_pg_mcxt_switch,
 };
-use crate::f2_source::sink_ext_child::{
+use crate::f2::agg::sink::child::{
     pull_decode_groups_impl, pull_next_granule_impl, pull_read_slab_impl,
 };
-use crate::f2_source::sink_ext_core::{pull_no_layout_impl, pull_reset_granule_impl, zero_layout};
-use crate::f2_source::sink_ext_patch::{
+use crate::f2::agg::sink::core::{pull_no_layout_impl, pull_reset_granule_impl, zero_layout};
+use crate::f2::agg::sink::image::sift_f2_pull_image_group;
+use crate::f2::agg::sink::patch::{
     advance_entry_check, advance_part_check, pull_begin_entry, pull_begin_part,
     pull_poison_group_patches,
 };
-use crate::f2_source::sink_ext_slice::{
+use crate::f2::agg::sink::slice::{
     CPullGroup, CSiftArrayLayout, CSiftF2ElemStream, CSiftF2PullHost, OFF_CD, OFF_CHUNKS, OFF_DIR,
     OFF_DV, OFF_E, OFF_ENT, OFF_ES, OFF_G, OFF_GCX, OFF_GCX_GEN, OFF_GM, OFF_GRP, OFF_GV, OFF_HOST,
     OFF_INDEX, OFF_IS_SLAB, OFF_KEY_LEAF, OFF_LG, OFF_LIST, OFF_LIVE, OFF_MASKS, OFF_N, OFF_OFF,
@@ -41,26 +40,26 @@ use crate::f2_source::sink_ext_slice::{
     STAT_ELEM_SKIPPED, STAT_GRANULES_READ, STAT_PARTITIONS_SKIPPED, STAT_PARTS_SKIPPED, pull_field,
     pull_field_mut, pull_index_fill_slice_impl, pull_index_payload_impl, pull_spec, pull_stat_add,
 };
-use crate::f2_source::sink_ext_table::{
+use crate::f2::agg::sink::table::{
     pull_table_advance_impl, pull_table_fill_slice_impl, pull_table_payload_impl,
 };
-use crate::f2_source::{err_failed, finish_out};
-use crate::f2d_storage_ffi::abi::CGranuleDesc;
-use crate::f2d_storage_ffi::abi_structs::{CSiftPart, CSiftPartitionEntry, CSiftRowBuf};
-use crate::f2d_storage_ffi::pull_prune_ffi::{
+use crate::f2::agg::source::small::{CSiftF2ExtBatch, CSiftVexprMaskIn};
+use crate::f2::manifest::col_delta_overlay::{CSiftColDeltaGranMap, CSiftColDeltaPartMap};
+use crate::f2::storage::abi::base::CGranuleDesc;
+use crate::f2::storage::abi::structs::{CSiftPart, CSiftPartitionEntry, CSiftRowBuf};
+use crate::f2::storage::part::pull_prune::{
     sift_f2_pull_elem_runs, sift_rs_f2_pull_prune_elems, sift_rs_f2_pull_prune_entry,
     sift_rs_f2_pull_prune_part, sift_rs_f2_pull_prune_rows,
 };
-use crate::f2e_f2agg_ffi::host_alloc_in;
-use crate::f2e_f2agg_ffi::sink_ext_image::sift_f2_pull_image_group;
-use crate::r3_f2_fm_ffi::col_delta_overlay::{CSiftColDeltaGranMap, CSiftColDeltaPartMap};
 use sift_abi::format::SIFT_DV_MASK_WORDS;
 use sift_abi::{SiftErrBuf, SiftStatus};
 
 // 512 words (4 KiB) provides headroom for `sift_rs_f2_pull_prune_rows` (`f2d_storage_ffi`).
 const PULL_LIVE_MIN_WORDS: usize = 512;
-const SIFT_F2_ELEMS_MAYBE: u32 = 0;
-const SIFT_F2_ELEMS_NONE_DICT: u32 = 2;
+
+use crate::f2::consts::SIFT_F2_ELEMS_MAYBE;
+
+use crate::f2::consts::SIFT_F2_ELEMS_NONE_DICT;
 
 #[allow(clippy::too_many_arguments)]
 unsafe fn poison_live_by_tag(

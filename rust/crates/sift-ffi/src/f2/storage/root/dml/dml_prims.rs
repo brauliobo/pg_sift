@@ -5,10 +5,10 @@ use core::ffi::{c_int, c_void};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_part::probe_write::{PendDelRecC, ProbeDeadHitC};
 
-use crate::f2d_storage_ffi::abi_structs::CSiftPartitionEntry;
-use crate::f2d_storage_ffi::compact_core_ffi::vac_maint_api::sift_maint_step_spent;
-use crate::f2d_storage_ffi::f2_root_dml_ffi::heap_probe::DeadBatchFn;
-use crate::f2d_storage_ffi::f2_root_host::F2rCall;
+use crate::f2::storage::abi::structs::CSiftPartitionEntry;
+use crate::f2::storage::compact::exec_core::vac_maint_api::sift_maint_step_spent;
+use crate::f2::storage::root::dml::heap_probe::DeadBatchFn;
+use crate::f2::storage::root::host::F2rCall;
 
 // ---- heap_probe ops (1..14) ----
 
@@ -72,7 +72,7 @@ pub(super) unsafe fn sift_f2s3_hp_end(
 
 pub(super) unsafe fn sift_f2s3_hp_vm_contains(vm_ptr: *const c_void, blk: u32) -> bool {
     unsafe {
-        let ds = &*vm_ptr.cast::<crate::r3_f2_pc_ffi::vacuum_vm::CVmDirtySet>();
+        let ds = &*vm_ptr.cast::<crate::f2::storage::compact::vacuum_vm::CVmDirtySet>();
         ds.all_dirty
             || blk >= ds.nheap_blocks
             || (*ds.blocks.add((blk / 64) as usize) & (1u64 << (blk % 64))) != 0
@@ -260,8 +260,8 @@ pub(super) unsafe fn sift_f2s3_wr_part_heads_try(
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {
-            let mut tv = crate::f2_fsm_manifest_ffi::CSiftPartTailView::none(false);
-            crate::f2_fsm_manifest_ffi::mf_rt_tail::part_tail_read_inner(rel, &*e.cast(), &mut tv)?;
+            let mut tv = crate::f2::manifest::common::CSiftPartTailView::none(false);
+            crate::f2::manifest::mf_rt_tail::part_tail_read_inner(rel, &*e.cast(), &mut tv)?;
             *l0_out = tv.l0_head;
             *pd_out = if want_rows {
                 sift_abi::pg::INVALID_BLOCK_NUMBER
@@ -271,7 +271,7 @@ pub(super) unsafe fn sift_f2s3_wr_part_heads_try(
             let mut rows = 0u64;
             if want_rows && tv.l0_head != sift_abi::pg::INVALID_BLOCK_NUMBER {
                 crate::guard::host_try(|eb| {
-                    crate::r3_f2_gp_ffi::l0_ffi::slab::sift_r3_l0_slab_rows(
+                    crate::f2::storage::l0::ops::slab::sift_r3_l0_slab_rows(
                         rel,
                         (*e).part_id,
                         tv.l0_head,
@@ -299,7 +299,7 @@ pub(super) unsafe fn sift_f2s3_wr_settle_entry_try(
             let changed = if action == 0 {
                 let mut ok = false;
                 crate::guard::host_try(|eb| {
-                    crate::r3_f2_gp_ffi::l0_ffi::slab_flush::sift_r3_l0_slab_flush_at(
+                    crate::f2::storage::l0::ops::slab_flush::sift_r3_l0_slab_flush_at(
                         rel,
                         (*e).part_id,
                         (*e).key_lo.as_ptr(),
@@ -313,7 +313,7 @@ pub(super) unsafe fn sift_f2s3_wr_settle_entry_try(
             } else if action == 1 {
                 let mut n = 0;
                 crate::guard::host_try(|eb| {
-                    crate::r3_f2_gp_ffi::del_ops_ffi::sift_r3_del_bulk_try(
+                    crate::f2::storage::l0::del_ops::sift_r3_del_bulk_try(
                         rel,
                         (*e).part_id,
                         (*e).key_lo.as_ptr(),
@@ -330,7 +330,7 @@ pub(super) unsafe fn sift_f2s3_wr_settle_entry_try(
             } else {
                 let mut total = 0;
                 crate::guard::host_try(|eb| {
-                    crate::r3_f2_gp_ffi::delvec_ffi::dv_delta_exports::sift_r3_dv_consolidate(
+                    crate::f2::storage::l0::delvec::dv_delta_exports::sift_r3_dv_consolidate(
                         rel,
                         (*e).part_id,
                         (*e).key_lo.as_ptr(),
@@ -357,7 +357,7 @@ pub(super) unsafe fn sift_f2s3_wr_apply_del_bulk_try(
 ) -> SiftStatus {
     unsafe {
         let mut r = 0;
-        let st = crate::r3_f2_gp_ffi::del_ops_ffi::sift_r3_del_bulk_try(
+        let st = crate::f2::storage::l0::del_ops::sift_r3_del_bulk_try(
             rel,
             (*e).part_id,
             (*e).key_lo.as_ptr(),
@@ -423,9 +423,9 @@ pub unsafe extern "C" fn sift_f2s3_test_stats_sql_rs(
     reset: bool,
 ) -> usize {
     unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call_out(core::ptr::null_mut(), 0usize, |out, eb| {
+        crate::f2::storage::common::pg_rs_call_out(core::ptr::null_mut(), 0usize, |out, eb| {
             crate::guard::run_ffi(eb, || {
-                use crate::f2d_storage_ffi::f2_root_maint_ffi::maint_sql::{F2eField, emit_fields};
+                use crate::f2::storage::root::maint::maint_sql::{F2eField, emit_fields};
                 let mut a = [0i64; 8];
                 let n = if which == 0 {
                     super::heap_probe::sift_f2s3_probe_stats_rs(reset, a.as_mut_ptr().cast());

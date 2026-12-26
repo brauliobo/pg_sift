@@ -15,7 +15,6 @@ use crate::r3_aex_ffi::agg_abi::CSiftAggCall;
 
 use crate::f2::scope::common::SIFT_SCOPE_LAYOUT_MEAS;
 const SIFT_SCOPE_LAYOUT_LC_STR: usize = 3;
-#[allow(unused_imports)]
 use crate::abi::consts::SCOPE_MAX_BIN_BANDS;
 const SCOPE_MAX_LC_FILTERS: usize = 16;
 use crate::f2::scope::common::SCOPE_LOOKUP_MAX_KEYS;
@@ -37,17 +36,7 @@ pub struct CScopeKeyGroup {
     pub coll: u32,
 }
 
-/// C-ABI mirror of `ScopeTopkDim` (`src/agg/scope/scope.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CScopeTopkDim {
-    pub left: bool,
-    pub pk_index: u32,
-    pub fk_col: c_int,
-    pub fk_att: i16,
-    pub fk_type: u32,
-    pub quals: *mut c_void,
-}
+pub use crate::f2::scope::exec::run::abi::CScopeTopkDim;
 
 /// C-ABI mirror of `ScopeListCubeFilter` (`src/agg/scope/scope.h`).
 #[repr(C)]

@@ -2,8 +2,7 @@
 //! backed by `sift_f2_wire::daymask` and replacing `src/col/f2/daymask.c`.
 
 use core::ffi::{c_char, c_void};
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_f2_wire::daymask::{
     Daymask, DaymaskBuilder, SIFT_DAYMASK_FLAG_USEC, SiftDaymaskGran, SiftDaymaskHdr,
@@ -11,18 +10,16 @@ use sift_f2_wire::daymask::{
 };
 use sift_f2_wire::tags::SiftSectionTag;
 
-use crate::f2_store::abi::PG_MAX_ALLOC_SIZE;
-use crate::f2_store::common::collect_c_blobs;
-use crate::f2_store::common::host_palloc;
-use crate::f2_store::common::host_palloc_copy;
-use crate::f2_store::common::host_pfree;
-use crate::f2_store::common::host_repalloc;
+use crate::f2::storage::abi::PG_MAX_ALLOC_SIZE;
+use crate::f2::storage::common::{
+    collect_c_blobs, host_palloc, host_palloc_copy, host_pfree, host_repalloc,
+};
 
-/// C-ABI mirror of `SiftColIn` in `src/col/granule/granule.h` (prefix fields
+/// C-ABI mirror of `SiftDayColIn` in `src/col/granule/granule.h` (prefix fields
 /// needed for daymask extraction).
 #[repr(C)]
 #[derive(Debug)]
-pub struct SiftColIn {
+pub struct SiftDayColIn {
     pub kind: i32,
     pub i: *const i64,
     pub f: *const f64,
@@ -173,11 +170,11 @@ pub(crate) unsafe fn sift_daymask_free(b: *mut SiftDaymaskBuilder) {
 
 /// # Safety
 /// `b` must be null or a valid `SiftDaymaskBuilder`; `col` must be null or a valid
-/// `SiftColIn` whose non-null arrays hold at least `nrows` entries.
+/// `SiftDayColIn` whose non-null arrays hold at least `nrows` entries.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_daymask_add_granule(
     b: *mut SiftDaymaskBuilder,
-    col: *const SiftColIn,
+    col: *const SiftDayColIn,
     nrows: i32,
 ) {
     if b.is_null() {

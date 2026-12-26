@@ -18,7 +18,6 @@ use crate::f2::cube::topk::sift_rs_f2a_mmap_add;
 use crate::f2::cube::wire::{put_pod, put_var, si_append, wire_zig};
 use crate::f2::cube::{palloc, set_err};
 
-#[allow(unused_imports)]
 use crate::f2::consts::SIFT_SCOPE_L1_MIN;
 const SIFT_L1_ROWBUF_FOLD: usize = 256 * 1024;
 use crate::f2::cube::common::SIFT_L1_ROWBUF_FOLD_SMALL;

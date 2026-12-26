@@ -14,7 +14,6 @@ use sift_f2_compact::xform_draft_ops::{
 use sift_f2_compact::xform_wire::{
     OutIdxEntry, build_root_part_wire, encode_event_wire_bytes, sort_out_idx_entries,
 };
-use sift_f2_wire::tags::SiftSectionTag;
 use sift_f2_wire::transform_log::{
     SIFT_XFORM_F_COL_LINEAGE, SIFT_XFORM_F_COMPLETE_CORR, SiftTransformColDigest,
     SiftTransformCorrection, SiftTransformDict, SiftTransformPart, SiftTransformRun,
@@ -22,37 +21,33 @@ use sift_f2_wire::transform_log::{
 };
 use sift_host::SiftError;
 
-use crate::f2b_scope_ffi::misc_utils::sift_f2s_unnamed_named;
-use crate::f2b_scope_ffi::prebuilt_lineage_ffi::{
+use crate::f2::scope::store::misc_utils::sift_f2s_unnamed_named;
+use crate::f2::scope::store::prebuilt_lineage::{
     CSiftLineageLog, sift_f2s_lineage_free, sift_rs_f2b_lineage_read,
 };
-use crate::f2b_scope_ffi::scan_storage_ffi::sift_f2s_release_made_quiet;
-use crate::f2d_storage_ffi::abi::{
-    CExtent, CSecInput, INVALID_BLOCK_NUMBER, pg_free, sift_f2d_meta_upgrade_minor_try,
+use crate::f2::scope::store::scan_storage::sift_f2s_release_made_quiet;
+use crate::f2::storage::abi::base::{
+    CCrcSecInput, CExtent, INVALID_BLOCK_NUMBER, pg_free, sift_f2d_meta_upgrade_minor_try,
 };
-use crate::f2d_storage_ffi::compact_core_ffi::pg_try::{pg_try, pg_try_void};
-use crate::f2d_storage_ffi::compact_core_ffi::xform_log_api::{
+use crate::f2::storage::common::{compact_visit, err_from_buf, invalid_err};
+use crate::f2::storage::compact::exec_core::pg_try::{pg_try, pg_try_void};
+use crate::f2::storage::compact::exec_core::xform_log_api::{
     note_full_sort, note_root_read, note_root_write, open_part_try, part_blocks_raw_try,
     rcache_install_try, rcache_lookup_try, read_meta_dir_try, read_sec_raw_try,
     sift_transform_root_free,
 };
-use crate::f2d_storage_ffi::compact_visit;
-use crate::f2d_storage_ffi::xform_batch_ffi::sift_transform_draft_free;
-use crate::f2d_storage_ffi::xform_draft_ffi::{
+use crate::f2::storage::compact::xform_batch::sift_transform_draft_free;
+use crate::f2::storage::compact::xform_draft::{
     CSiftLineageGranMap, CSiftLineagePartRef, CSiftTransformDraft, write_draft_build_out,
 };
-use crate::f2d_storage_ffi::xform_ops_ffi::{CSiftLineageEvent, pg_dup_slice};
-use crate::f2d_storage_ffi::xform_root_cache_ffi::{
+use crate::f2::storage::compact::xform_ops::{CSiftLineageEvent, pg_dup_slice};
+use crate::f2::storage::compact::xform_root_cache::{
     CSiftManifestScopeRef, CSiftTransformDirEntry, CSiftTransformOutEntry, CSiftTransformRootView,
 };
-use crate::f2d_storage_ffi::{err_from_buf, invalid_err};
 use crate::ffi_guard;
 use crate::guard::opt_slice;
 
-#[allow(unused_imports)]
-use crate::f2::consts::SEC_TRANSFORM_CORRECTIONS;
-#[allow(unused_imports)]
-use crate::f2::consts::SEC_TRANSFORM_EVENT;
+use crate::f2::consts::{SEC_TRANSFORM_CORRECTIONS, SEC_TRANSFORM_EVENT};
 use crate::f2::storage::abi::consts::SIFT_SEC_FLAG_REQUIRED;
 const SIFT_F23_TRANSFORM_LOG: u64 = 1 << 29;
 use crate::f2::storage::abi::consts::SIFT_F25_COL_LINEAGE_DIGEST;
@@ -88,7 +83,7 @@ const _: () = assert!(core::mem::size_of::<CSiftTransformPrepared>() == 72);
 const _: () =
     assert!(core::mem::size_of::<CSiftTransformOutEntry>() == core::mem::size_of::<OutIdxEntry>());
 
-const SIFT_SCOPE_LINEAGE_ORD: c_int = 65534;
+use crate::f2::consts::SIFT_SCOPE_LINEAGE_ORD;
 use crate::f2::storage::abi::consts::SIFT_SCOPEREF_LINEAGE;
 
 #[inline]
@@ -100,7 +95,7 @@ unsafe fn sift_manifest_new_gen(rel: *mut c_void, count: u32) -> u64 {
 unsafe fn sift_f2s_write_sections(
     rel: *mut c_void,
     scope_ord: c_int,
-    secs: *const CSecInput,
+    secs: *const CCrcSecInput,
     nsec: c_int,
     meta_gen: u64,
     nrows: u32,
@@ -126,7 +121,7 @@ fn manifest_new_gen(rel: *mut c_void) -> Result<u64, SiftError> {
 
 fn write_lineage_sections(
     rel: *mut c_void,
-    secs: &[CSecInput],
+    secs: &[CCrcSecInput],
     meta_gen: u64,
     nrows: u32,
 ) -> Result<CSiftManifestScopeRef, SiftError> {
@@ -137,7 +132,7 @@ fn write_lineage_sections(
         pg_try(move || {
             let mut out = sift_f2s_write_sections(
                 rel,
-                SIFT_SCOPE_LINEAGE_ORD,
+                SIFT_SCOPE_LINEAGE_ORD as i32,
                 sp,
                 n,
                 meta_gen,
@@ -198,8 +193,8 @@ fn encode_draft_wire(d: &CSiftTransformDraft, seq: u64, m_before: u64, m_after: 
     }
 }
 
-fn make_sec_in(tag: u16, flags: u16, data: *const c_void, len: u64) -> CSecInput {
-    CSecInput {
+fn make_sec_in(tag: u16, flags: u16, data: *const c_void, len: u64) -> CCrcSecInput {
+    CCrcSecInput {
         tag,
         flags,
         pad: 0,

@@ -7,12 +7,10 @@ use self::io::{cursor_cmp_col, load_chunk};
 pub(crate) use self::io::{
     stage_cursor_close_impl, stage_cursor_emit_impl, stage_cursor_open_impl,
 };
-#[allow(unused_imports)]
 pub use stage_cursor_exports::*;
 
 use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
@@ -21,12 +19,12 @@ use crate::c_host::{
     sift_host_buffile_read_exact, sift_host_buffile_seek, sift_host_realloc,
     sift_host_stringinfo_reset,
 };
-use crate::f2d_storage_ffi::granule_abi::CStringInfoData;
-use crate::flip7_core_root::range::{
-    SiftBound, sift_bound_clear, sift_bound_pack, sift_bound_push_key_i64,
-    sift_bound_push_key_null, sift_bound_push_tid,
+use crate::f2::storage::abi::granule::CStringInfoData;
+use crate::f2::storage::abi::granule_gp::{
+    SIFT_CC_ALG_NONE, SIFT_CELL_F8, SIFT_CELL_INT, sift_colz_decompress, sift_r3_mcxt_current,
+    sift_r3_mcxt_switch,
 };
-use crate::r3_f2_gp_ffi::build_ffi::stage_abi::{
+use crate::f2::storage::build::core::stage_abi::{
     CStageScratchSlab, CStageSlice, CStageSliceCursorExt, CStageSliceHdr, SIFT_KEY_DESC,
     SIFT_KEY_NULLS_FIRST, STAGE_CHUNK_ALL_FROZEN, STAGE_COL_ALL_NULL, STAGE_COL_ALL_VALID,
     STAGE_COL_EMPTY, STAGE_COL_EMPTY_GROUP, STAGE_COL_HAS_TAG, STAGE_COL_HAS_XPAY, STAGE_ENC_CONST,
@@ -36,33 +34,23 @@ use crate::r3_f2_gp_ffi::build_ffi::stage_abi::{
     sift_r3_st_rowbuf_add_try, sift_r3_st_sb_enlarge_try, sift_r3_st_stats_add,
     sift_r3_stage_buffile_tell, spec_int_keys,
 };
-use crate::r3_f2_gp_ffi::build_ffi::{CStageColView, CStageSliceCursor};
-use crate::r3_f2_gp_ffi::granule_abi::{
-    SIFT_CC_ALG_NONE, SIFT_CELL_F8, SIFT_CELL_INT, sift_colz_decompress, sift_r3_mcxt_current,
-    sift_r3_mcxt_switch,
+use crate::f2::storage::build::core::{CStageColView, CStageSliceCursor};
+use crate::f2::storage::build::stage_slice::{CSliceStageDel, CStageChunkHdr};
+use crate::f2::storage::common::{
+    corrupt_err, err_from_buf, maxalign, scope_alloc, scope_alloc_huge, scope_free, status_from_eb,
 };
-use crate::r3_f2_gp_ffi::rowbuf_ffi::{
+use crate::f2::storage::l0::rowbuf::{
     CCell, CPartSpec, CRowBuf, FROZEN_TRANSACTION_ID, SIFT_BOUND_BYTES, SIFT_BOUND_COMPS,
     sift_r3_rb_repalloc_huge,
 };
-use crate::r3_f2_gp_ffi::stage_slice_ffi::{CStageChunkHdr, CStageDel};
-use crate::r3_f2_gp_ffi::{
-    corrupt_err, err_from_buf, maxalign, scope_alloc, scope_alloc_huge, scope_free, status_from_eb,
+use crate::sys::root::range::{
+    SiftBound, sift_bound_clear, sift_bound_pack, sift_bound_push_key_i64,
+    sift_bound_push_key_null, sift_bound_push_tid,
 };
 
-#[inline]
-fn run_status(err: *mut SiftErrBuf, f: impl FnOnce() -> Result<(), SiftError>) -> SiftStatus {
-    crate::ffi_guard!(err, { f() })
-}
+use crate::f2::storage::build::core::build::run_status;
 
-#[inline]
-fn check_host(st: SiftStatus, eb: &SiftErrBuf) -> Result<(), SiftError> {
-    if st == SiftStatus::Ok {
-        Ok(())
-    } else {
-        Err(err_from_buf(st, eb))
-    }
-}
+use crate::f2::storage::build::core::build::check_host;
 
 pub(crate) fn stage_chunk_scratch_impl(
     spec: &CPartSpec,
@@ -77,7 +65,7 @@ pub(crate) fn stage_chunk_scratch_impl(
         + maxalign(nr * SIFT_BOUND_BYTES)
         + maxalign(nr * 8)
         + maxalign(nr * 4) * 2
-        + maxalign(nd * core::mem::size_of::<CStageDel>())
+        + maxalign(nd * core::mem::size_of::<CSliceStageDel>())
         + nc * (maxalign((nr + 1) * 4) + maxalign(nr * 24) + 64)
         + if !spec.parent.is_null() {
             (raw_len as usize) * 2
@@ -93,7 +81,7 @@ pub(crate) unsafe fn stage_group_parents_impl(
 ) -> Result<*mut bool, SiftError> {
     // SAFETY: `cx` is a valid MemoryContext and `spec` is valid.
     unsafe {
-        let p = crate::r3_f2_gp_ffi::mcxt_alloc(cx, spec.ncols.max(1) as usize, true)?;
+        let p = crate::f2::storage::common::mcxt_alloc(cx, spec.ncols.max(1) as usize, true)?;
         let is_grp = p.cast::<bool>();
         if !spec.parent.is_null() {
             for j in 0..spec.ncols as usize {

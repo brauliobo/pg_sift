@@ -1,10 +1,10 @@
 //! Live C-ABI cutover replacing `src/col/f2/lookup/raw_cube_remap.c`, backed by
 //! `sift-f2-derived` and `sift-f2-preagg`.
 
-use crate::f2_store::abi::OFF_DLPART_PREAGG;
-use crate::f2_store::common::sift_f2c_current_mem_ctx;
-use crate::f2_store::lookup::build_read::{CDerivedLookupEntry, sift_derived_cache_probe};
-use crate::f2c_preagg_derived_ffi::pdl_pg::lookup_core::sift_derived_str_hash;
+use crate::f2::preagg::pdl_pg::lookup_core::sift_derived_str_hash;
+use crate::f2::storage::abi::OFF_DLPART_PREAGG;
+use crate::f2::storage::common::sift_f2c_current_mem_ctx;
+use crate::f2::storage::lookup::build_read::{CDerivedLookupEntry, sift_derived_cache_probe};
 
 #[inline]
 unsafe fn sift_derived_cache_prefetch_fks(
@@ -14,7 +14,7 @@ unsafe fn sift_derived_cache_prefetch_fks(
     cx: *mut c_void,
 ) {
     unsafe {
-        crate::f2c_preagg_derived_ffi::pdl_pg::lookup_core::sift_derived_cache_prefetch_fks(
+        crate::f2::preagg::pdl_pg::lookup_core::sift_derived_cache_prefetch_fks(
             cache.cast(),
             fks,
             nfks,
@@ -22,28 +22,27 @@ unsafe fn sift_derived_cache_prefetch_fks(
         )
     }
 }
-use crate::f2c_preagg_derived_ffi::lookup_cache_rs::sift_derived_cache_entity;
+use crate::f2::preagg::lookup_cache_rs::sift_derived_cache_entity;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 use std::collections::HashMap;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_preagg::wire::{SIFT_PCUBE_NULL_GROUPS, SIFT_PCUBE_PER_FACT, SIFT_PREAGG_MAX_DIMS};
 
 use crate::c_host::sift_host_free;
-use crate::f2_store::abi::SiftPartBuf;
-use crate::f2_store::common::part_buf_free;
-use crate::f2_store::preagg::rollup::sift_preagg_sec_gran_cells;
-use crate::f2_store::preagg::types::SiftPreaggGroupHdr;
 #[cfg(feature = "testing")]
-use crate::f2c_preagg_derived_ffi::sift_preagg_refresh_stats;
-use crate::f2d_storage_ffi::abi::CGranuleDesc;
+use crate::f2::preagg::sift_preagg_refresh_stats;
+use crate::f2::storage::abi::SiftPartBuf;
+use crate::f2::storage::abi::base::CGranuleDesc;
+use crate::f2::storage::common::part_buf_free;
+use crate::f2::storage::preagg::rollup::sift_preagg_sec_gran_cells;
+use crate::f2::storage::preagg::types::SiftPreaggGroupHdr;
 use crate::ffi_guard;
 
-use crate::f2_store::preagg::v2_stage::CPreaggBuild;
-use crate::f2_store::preagg::v2_wire::{CPreaggGran, CPreaggPart};
+use crate::f2::storage::preagg::v2_stage::CPreaggBuild;
+use crate::f2::storage::preagg::v2_wire::{CPreaggGran, CPreaggPart};
 
 const OFF_DLHDR_N_OUT: usize = 110;
 const OFF_DLHDR_LK_KEY_ATTNUM: usize = 126;
@@ -70,7 +69,7 @@ const OFF_DSTR_DATA: usize = 8;
 
 const OFF_CACHE_ENTITY_IDX: usize = 400;
 
-use crate::f2_store::lookup::raw_map::{
+use crate::f2::storage::lookup::raw_map::{
     CRawCubeMap, cube_has_lookup_out_dim, match_raw_cube, same_payload_impl, sort_cells_vec,
 };
 
@@ -109,9 +108,9 @@ pub type RawNoteRefFn = unsafe extern "C" fn(
     o1_len: u32,
 );
 
-use crate::f2c_preagg_derived_ffi::host_try::host_try_unit;
-use crate::f2c_preagg_derived_ffi::preagg_api::delta_merge::sift_preagg_cell_merge;
-use crate::f2c_preagg_derived_ffi::preagg_api::engine_v2::sift_preagg_gran_read;
+use crate::f2::preagg::api::delta_merge::sift_preagg_cell_merge;
+use crate::f2::preagg::api::engine_v2::sift_preagg_gran_read;
+use crate::f2::preagg::host_try::host_try_unit;
 
 const _: () = assert!(size_of::<CDerivedLookupEntry>() == 80);
 
@@ -274,9 +273,8 @@ pub(crate) unsafe fn sift_lookup_raw_remap_granule(
     }
     // SAFETY: zero live `Drop` locals; opens raw cube and copies raw granule if requested.
     unsafe {
-        let rcp =
-            crate::f2c_preagg_derived_ffi::lookup_read_api::sift_derived_list_raw_cube(src.cast())
-                .cast::<c_void>();
+        let rcp = crate::f2::preagg::lookup_read_api::sift_derived_list_raw_cube(src.cast())
+            .cast::<c_void>();
         if rcp.is_null() {
             return false;
         }
@@ -292,7 +290,7 @@ pub(crate) unsafe fn sift_lookup_raw_remap_granule(
             return false;
         }
         if !dst_raw.is_null() {
-            let _ = crate::f2_store::lookup::codecs::sift_lookup_raw_copy_granule(
+            let _ = crate::f2::storage::lookup::codecs::sift_lookup_raw_copy_granule(
                 dst_raw.cast(),
                 src.cast(),
                 g,
@@ -301,7 +299,7 @@ pub(crate) unsafe fn sift_lookup_raw_remap_granule(
             );
         }
         let mut ok = false;
-        crate::f2_store::common::pg_rs_call(ptr::null_mut(), |eb| {
+        crate::f2::storage::common::pg_rs_call(ptr::null_mut(), |eb| {
             lookup_raw_remap_inner(
                 out_pa,
                 rcp,
@@ -427,7 +425,7 @@ unsafe fn lookup_raw_remap_inner(
                 if !ok {
                     break;
                 }
-                let mut gran = crate::f2_store::preagg::v2_read::empty_preagg_gran(
+                let mut gran = crate::f2::storage::preagg::v2_read::empty_preagg_gran(
                     ptr::null_mut(),
                     ptr::null(),
                     ptr::null_mut(),
@@ -801,7 +799,7 @@ unsafe fn lookup_raw_remap_inner(
                 crate::guard::host_try(|eb| {
                     // SAFETY: direct Rust call to `sift_rs_preagg_v2_put_granule_cells` (never longjmps).
                     unsafe {
-                        crate::f2_store::preagg::v2_join::sift_rs_preagg_v2_put_granule_cells(
+                        crate::f2::storage::preagg::v2_join::sift_rs_preagg_v2_put_granule_cells(
                             out_pa,
                             k as c_int,
                             slot,

@@ -1,8 +1,7 @@
 //! Thin C-ABI FFI shims backed by `#![forbid(unsafe_code)]` `sift-f2-fsm`
 //! for `src/core/f2/fsm/{slab,slab_reclaim,chain,struct_queue,sweep,lists,reclaim}.c`.
 
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_fsm::pages::{FsmChainPage, FsmListPage, FsmRootPage};

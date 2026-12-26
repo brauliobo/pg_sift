@@ -37,7 +37,6 @@ impl Default for F2AggLeafArgs {
     }
 }
 
-#[allow(dead_code)]
 impl F2AggLeafArgs {
     #[inline]
     pub(crate) fn ws(w0: u32, s0: i32) -> Self {
@@ -115,20 +114,6 @@ impl F2AggLeafArgs {
         }
     }
     #[inline]
-    pub(crate) unsafe fn ptr_c<T>(self, op: u32, err: *mut SiftErrBuf) -> *mut T {
-        let (st, a) = unsafe { self.run_c(op, err) };
-        if st == SiftStatus::Ok {
-            a.p[0].cast()
-        } else {
-            ptr::null_mut()
-        }
-    }
-    #[inline]
-    pub(crate) unsafe fn ok_a(self, op: u32, err: *mut SiftErrBuf) -> bool {
-        let (st, a) = unsafe { self.run_a(op, err) };
-        st == SiftStatus::Ok && a.b[0]
-    }
-    #[inline]
     pub(crate) unsafe fn ok_b(self, op: u32, err: *mut SiftErrBuf) -> bool {
         let (st, a) = unsafe { self.run_b(op, err) };
         st == SiftStatus::Ok && a.b[0]
@@ -152,7 +137,6 @@ impl F2AggLeafArgs {
     }
 }
 
-#[allow(dead_code)]
 #[inline]
 pub(crate) unsafe fn la(
     op: u32,
@@ -166,7 +150,6 @@ pub(crate) unsafe fn la(
     unsafe { a.run_a(op, err) }
 }
 
-#[allow(dead_code)]
 #[inline]
 pub(crate) unsafe fn lb(
     op: u32,
@@ -180,7 +163,6 @@ pub(crate) unsafe fn lb(
     unsafe { a.run_b(op, err) }
 }
 
-#[allow(dead_code)]
 #[inline]
 pub(crate) unsafe fn lc(
     op: u32,
@@ -194,19 +176,16 @@ pub(crate) unsafe fn lc(
     unsafe { a.run_c(op, err) }
 }
 
-#[allow(dead_code)]
 #[inline]
 pub(crate) unsafe fn qb(op: u32, w0: u32, s0: i32, ps: &[*mut c_void]) -> F2AggLeafArgs {
     unsafe { lb(op, w0, s0, ps, ptr::null_mut()).1 }
 }
 
-#[allow(dead_code)]
 #[inline]
 pub(crate) unsafe fn qc(op: u32, w0: u32, s0: i32, ps: &[*mut c_void]) -> F2AggLeafArgs {
     unsafe { lc(op, w0, s0, ps, ptr::null_mut()).1 }
 }
 
-#[allow(dead_code)]
 #[inline]
 pub(crate) unsafe fn pg_slot_getattr(
     slot: *mut c_void,
@@ -223,7 +202,6 @@ pub(crate) unsafe fn pg_slot_getattr(
     (st, r.u[0], r.b[0])
 }
 
-#[allow(dead_code)]
 #[inline]
 pub(crate) unsafe fn pg_init_expr_at(
     exprs: *const c_void,
@@ -234,7 +212,6 @@ pub(crate) unsafe fn pg_init_expr_at(
     unsafe { qc(201, 2, 4, &[e, ps]).p[0] }
 }
 
-#[allow(dead_code)]
 pub(crate) unsafe fn pg_create_small_mcxt(
     parent: *mut HostMemCtx,
     name: *const c_char,
@@ -252,7 +229,6 @@ pub(crate) unsafe fn pg_create_small_mcxt(
     (st, r.p[0].cast())
 }
 
-#[allow(dead_code)]
 pub(crate) unsafe fn pg_bind_single_pred(
     spec: *const c_void,
     fidx: c_int,

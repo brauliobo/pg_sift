@@ -6,8 +6,7 @@
 
 use core::ffi::{c_int, c_void};
 use core::mem::{offset_of, size_of};
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_abi::agg::SIFT_VEC_LEN;
 use sift_abi::pg::USECS_PER_DAY;
@@ -17,38 +16,31 @@ use sift_f2_agg::two_scope::{
     month_bounds_for_ent_month, window_from_days,
 };
 
-#[allow(unused_imports)]
-pub(super) use crate::abi::consts::SAGG_SRC_ATTR;
-#[allow(unused_imports)]
-pub(super) use crate::abi::consts::SAGG_SRC_DIM;
-#[allow(unused_imports)]
-pub(super) use crate::abi::consts::SAGG_SRC_ELEM;
-pub(super) use crate::f2::scope::common::DATEVAL_NOBEGIN;
-pub(super) use crate::f2::scope::common::DATEVAL_NOEND;
+pub(super) use crate::abi::consts::{SAGG_SRC_ATTR, SAGG_SRC_DIM, SAGG_SRC_ELEM};
+pub(super) use crate::f2::scope::common::{DATEVAL_NOBEGIN, DATEVAL_NOEND};
 use sift_f2_cube::shape::{SIFT_SCOPE_DIMS_CAP, SIFT_SLA_BINS, scope_month_first};
 
-use crate::agg1_exec_ffi::abi::CSiftAggCol;
-use crate::agg2_planner_ffi::star_abi::CSiftStarDim;
+use crate::agg_core::plan::star_abi::CSiftStarDim;
 use crate::f2::cube::abi::SiftScopeL2RootC;
 use crate::f2::scope::exec::core::SiftScopeDimSetC;
 use crate::f2::scope::exec::ext::sift_f2_scope_select_dim;
 use crate::f2::scope::store::delta_serve::CSiftScopeQueryNeeds;
 use crate::f2::scope::store::list_meas_exec::CSiftScopeListMeasures;
 use crate::f2::scope::store::state::CSiftScopeListMeasure;
-use crate::f2_part_l0_ffi::zone_verdict::SiftColPred;
-use crate::f2_storage::cube::{SiftMeasMaskC, SiftScopeCubeAccC, SiftScopeDimC};
-use crate::f2d_storage_ffi::abi_structs::CSiftF2Store;
+use crate::f2::storage::abi::structs::CSiftF2Store;
+use crate::f2::storage::cube::core::{SiftMeasMaskC, SiftScopeCubeAccC, SiftScopeDimC};
+use crate::f2::storage::l0::zone_verdict::SiftColPred;
 use crate::r3_aex_ffi::agg_abi::CSiftAggSpec;
 
+use crate::f2::scope::common::check_interrupts;
 use crate::f2::scope::exec::run::abi::{
-    CPgInterval, CSiftF2ScopeCfg, DIST_FALLBACK_MAX_MEMBERS, SIFT_SMETA_ENTITY_MONTH,
+    CSiftF2ScopeCfg, DIST_FALLBACK_MAX_MEMBERS, SIFT_SMETA_ENTITY_MONTH,
 };
 use crate::f2::scope::exec::run::dim_fetch::read_cube;
 use crate::f2::scope::exec::run::pg_leaf::{
     PV_TWO_DIM, PV_TWO_FLAT, PV_TWO_PERIOD, PV_TWO_SPAN, PV_TWO_STAGE, f2s_pg_phase_visit,
     pg_mcxt_reset, scope_entity_month_cube, scope_view, scube_dset_ids, scube_free, scube_merge,
 };
-use crate::f2::scope::legacy_r3::check_interrupts;
 
 use super::exec_emit::TwoSpoolBuf;
 use super::{
@@ -57,40 +49,26 @@ use super::{
     sift_rs_two_scope_cube_slots_exact, sift_rs_two_scope_ent_month_match,
 };
 
-#[allow(unused_imports)]
 pub use crate::f2::consts::STWO_KEY_RDIM_PAY;
 pub const STWO_KEY_MONTH: u8 = 3;
 pub const STWO_KEY_ATTR: u8 = 5;
-#[allow(unused_imports)]
-pub use crate::f2::consts::STWO_KEY_CONST;
-#[allow(unused_imports)]
-pub use crate::f2::consts::STWO_KEY_SPINE;
+pub use crate::f2::consts::{STWO_KEY_CONST, STWO_KEY_SPINE};
 
 pub(super) const SIFT_TWO_EXT_MAGIC: u32 = 0x5457_4F32;
-pub(super) use crate::f2::scope::common::SIFT_AGG_MAX_KEYS;
-pub(super) use crate::f2::scope::common::SIFT_STAR_MAX_DIMS;
-pub(super) use crate::f2::scope::common::SIFT_STAR_MAX_KEYS;
+pub(super) use crate::f2::scope::common::{SIFT_AGG_MAX_KEYS, SIFT_STAR_MAX_KEYS};
 pub(super) const SIFT_TWO_CELLS_MAX_AGGS: usize = 64;
-#[allow(unused_imports)]
 pub(super) use crate::f2::consts::SIFT_PREAGG_VQUAL_MAX_SPANS;
 pub(super) const TWO_SCOPE_MAX_DIM_FILTERS: usize = 16;
-pub(super) const SIFT_AGG_JOINED_DIM: i32 = 16;
-#[allow(unused_imports)]
-pub(super) use crate::abi::consts::SAGG_J_INNER_EQUI;
-#[allow(unused_imports)]
-pub(super) use crate::abi::consts::SAGG_J_RANGE_SMALL;
-#[allow(unused_imports)]
-pub(super) use crate::abi::consts::SAGG_J_SEMI_EQUI;
-pub(super) use crate::f2::scope::common::SIFT_SDIM_DICT;
-pub(super) use crate::f2::scope::common::SIFT_SDIM_INT;
-pub(super) const SIFT_MUNIT_MONTH: u32 = 0;
-#[allow(unused_imports)]
-pub(super) use crate::f2::consts::SIFT_DATEBIN_MONTH;
-pub(super) const SIFT_SCOPE_READY: i64 = 0;
-#[allow(unused_imports)]
-pub(super) use crate::f2::consts::SIFT_PAG_MONTH_DAY_MAX;
-#[allow(unused_imports)]
-pub(super) use crate::f2::consts::SIFT_PAG_MONTH_DAY_MIN;
+
+pub(super) use crate::abi::consts::{SAGG_J_INNER_EQUI, SAGG_J_RANGE_SMALL, SAGG_J_SEMI_EQUI};
+pub(super) use crate::f2::consts::SIFT_AGG_JOINED_DIM;
+pub(super) use crate::f2::scope::common::{SIFT_SDIM_DICT, SIFT_SDIM_INT};
+
+pub(super) use crate::f2::consts::{SIFT_DATEBIN_MONTH, SIFT_MUNIT_MONTH};
+
+pub(super) use crate::f2::consts::{
+    SIFT_PAG_MONTH_DAY_MAX, SIFT_PAG_MONTH_DAY_MIN, SIFT_SCOPE_READY,
+};
 pub(super) use crate::f2::scope::common::SIFT_SERVE_DELTA_CUBE;
 pub(super) const STWO_AGG_FACT_COUNT: u32 = 1;
 pub(super) const STWO_AGG_FACT_NONNULL: u32 = 3;
@@ -123,47 +101,9 @@ pub struct CSiftTwoCellsPlan {
     pub agg: [CSiftTwoAggMap; SIFT_TWO_CELLS_MAX_AGGS],
 }
 
-#[allow(unused_imports)]
 pub use crate::f2::agg::two::core::abi::CSiftTwoKeyPlan;
 
-#[repr(C)]
-pub struct CSiftTwoExtPlan {
-    pub base: CSiftTwoCellsPlan,
-    pub magic: u32,
-    pub keys: [CSiftTwoKeyPlan; SIFT_AGG_MAX_KEYS],
-    pub n_spine_keys: c_int,
-    pub spine_keys: [CSiftTwoKeyPlan; SIFT_STAR_MAX_KEYS],
-    pub has_month: bool,
-    pub month_shifted: bool,
-    pub month_unit: u32,
-    pub month_date_col: CSiftAggCol,
-    pub month_date_rcol: c_int,
-    pub month_iv_pay: c_int,
-    pub month_const_iv: CPgInterval,
-    pub mapped_elem_quals: *mut c_void,
-    pub mapped_elem_where_cols: u64,
-    pub mapped_elem_multi_in_cols: u64,
-    pub elem_where_cols: u64,
-    pub elem_where_multi_cols: u64,
-    pub elem_notnull_cols: u64,
-    pub filter_ecol: c_int,
-    pub agg_fclause: [c_int; SIFT_TWO_CELLS_MAX_AGGS],
-    pub mapping_entity_dim: c_int,
-    pub lookup_dims: u32,
-    pub lookup_group_pay: [u32; SIFT_STAR_MAX_DIMS],
-    pub lookup_common_pay: [u32; SIFT_STAR_MAX_DIMS],
-    pub bail_no_cube: bool,
-    pub data_bailed: *mut bool,
-    pub jexpr_keys: *mut c_void,
-    pub derive_mask: u32,
-    pub spine_hash: *mut c_void,
-    pub arm_desc: *mut c_void,
-    pub outer_inputs: *const c_void,
-    pub spine_cell_keys: *const c_void,
-    pub nconsts: c_int,
-    pub consts: [*const c_void; SIFT_AGG_MAX_KEYS + SIFT_STAR_MAX_KEYS],
-    pub _tail_pad: [u8; 6592 - 5984],
-}
+pub use crate::f2::agg::two::core::abi::CSiftTwoExtPlan;
 
 #[derive(Copy, Clone, Default)]
 pub struct KeySlotBind {
@@ -232,11 +172,7 @@ pub(super) fn mm_set(m: &mut SiftMeasMaskC, slot: u32) {
     }
 }
 
-#[inline]
-pub(super) const fn mm_test(m: SiftMeasMaskC, slot: u32) -> bool {
-    let w = (slot / 64) as usize;
-    w < m.w.len() && ((m.w[w] >> (slot & 63)) & 1) != 0
-}
+pub(super) use crate::f2::scope::exec::run::exec_bridge::mm_test;
 
 pub(super) fn find_scope_dim(cfg: &CSiftF2ScopeCfg, leaf: i32) -> i32 {
     for d in 0..usize::from(cfg.shape.ndims).min(SIFT_SCOPE_DIMS_CAP) {
@@ -367,7 +303,7 @@ unsafe fn collect_dim_groups(
         return Ok(false);
     }
     let ng_in = unsafe { (*sd).ngroups };
-    let raw_half = crate::r3_core_ffi::memtrack::sift_mem_raw_bytes(0) / 2;
+    let raw_half = crate::sys::crt::memtrack::sift_mem_raw_bytes(0) / 2;
     let cap_lim = raw_half.min(0x3fff_ffff) / (size_of::<TwoEmitGroupC>() + 5 * size_of::<u32>());
     if (ng_in as usize) > cap_lim {
         return Ok(false);
@@ -717,7 +653,7 @@ pub(super) unsafe fn collect_period(
             }
             let mut ok_d = false;
             let _ = unsafe {
-                crate::f2e_f2agg_ffi::preagg_elem_month::plan::sift_agg_preagg_month_start_date(
+                crate::f2::agg::preagg::elem_month::plan::sift_agg_preagg_month_start_date(
                     m, &mut ok_d,
                 )
             };

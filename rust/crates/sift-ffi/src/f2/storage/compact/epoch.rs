@@ -2,8 +2,7 @@
 //! `sift-f2-compact::epoch`.
 
 use core::ffi::{CStr, c_char, c_int, c_void};
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 use sift_abi::format::SIFT_ZONE_NONE;
 
 use sift_abi::{HostMemCtx, SiftErrBuf};
@@ -16,11 +15,11 @@ use sift_f2_wire::tags::{
 };
 
 use crate::c_host::{sift_host_alloc, sift_host_free};
-use crate::r3_f2_gp_ffi::rowbuf_ffi::api::sift_rowbuf_copy_row;
+use crate::f2::storage::l0::rowbuf::api::sift_rowbuf_copy_row;
 
-pub use crate::f2_store::abi::SiftZone;
-use crate::f2_store::abi::{PG_MAX_ALLOC_SIZE, SiftPartDesc};
-use crate::f2_store::compact::core::SiftCompactCut;
+pub use crate::f2::storage::abi::SiftZone;
+use crate::f2::storage::abi::{PG_MAX_ALLOC_SIZE, SiftPartDesc};
+use crate::f2::storage::compact::core::SiftCompactCut;
 
 const SIFT_PREAGG_SHARE_SIZE: usize = 13_544;
 const SIFT_PREAGG_SHARE_SLACK_OFF: usize = 13_528;

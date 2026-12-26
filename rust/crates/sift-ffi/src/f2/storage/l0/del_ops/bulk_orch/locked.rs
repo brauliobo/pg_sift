@@ -1,13 +1,13 @@
 use super::api::*;
 use super::*;
-use crate::f2d_storage_ffi::pg_prims::mf_read_parts;
-use crate::r3_f2_gp_ffi::del_ops_ffi::bulk_helpers::sift_rs_del_apply_dv_delta;
-use crate::r3_f2_gp_ffi::del_ops_ffi::route_slab::{
+use crate::f2::storage::l0::del_ops::bulk_helpers::sift_rs_del_apply_dv_delta;
+use crate::f2::storage::l0::del_ops::route_slab::{
     sift_pend_del_wait_reason, sift_r3_del_slab_flush,
 };
-use crate::r3_f2_gp_ffi::delvec_ffi::sift_r3_dv_extents_push;
-use crate::r3_f2_gp_ffi::l0_ffi::sift_r3_l0_manifest_lock_part_try;
-use crate::r3_f2_gp_ffi::rowbuf_ffi::sift_r3_rb_ctx_reset;
+use crate::f2::storage::l0::delvec::sift_r3_dv_extents_push;
+use crate::f2::storage::l0::ops::sift_r3_l0_manifest_lock_part_try;
+use crate::f2::storage::l0::rowbuf::sift_r3_rb_ctx_reset;
+use crate::f2::storage::root::pg_prims::mf_read_parts;
 
 #[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn del_bulk_locked(

@@ -4,15 +4,15 @@ use core::ptr;
 
 use sift_abi::HostMemCtx;
 
-use crate::f2_part_l0_ffi::zone_verdict::{SiftColPred, SiftZone, ZoneVerdict};
-use crate::f2e_f2agg_ffi::preagg_elem::{
+use crate::f2::agg::common::{host_alloc_in, host_realloc_ptr};
+use crate::f2::agg::preagg::elem::{
     CSiftPreaggGranPrefix, CSiftPreaggPredBind, cell_preds_pass_inner, dim_passes_inner,
     sift_agg_preagg_find_dim, sift_agg_preagg_range_match_month,
 };
-use crate::f2e_f2agg_ffi::preagg_elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
-use crate::f2e_f2agg_ffi::preagg_scope::{CSiftKeyDict, CSiftPreaggGroupHdr};
-use crate::f2e_f2agg_ffi::pred::CSiftPredSet;
-use crate::f2e_f2agg_ffi::{host_alloc_in, host_realloc_ptr};
+use crate::f2::agg::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
+use crate::f2::agg::preagg::scope::{CSiftKeyDict, CSiftPreaggGroupHdr};
+use crate::f2::agg::source::pred::CSiftPredSet;
+use crate::f2::storage::l0::zone_verdict::{SiftColPred, SiftZone, ZoneVerdict};
 
 use super::bind::{cal_value_inner, vqual_cell_verdict};
 use super::*;
@@ -33,7 +33,7 @@ unsafe fn vq_pred_col_ok(
         return !unsafe { sift_f2_exc_has(pbind.exc.cast(), pbind.nexc, o.g, phys) };
     }
     // SAFETY: non-throwing accessor.
-    let ng = unsafe { crate::f2e_f2agg_ffi::desc_ngranules(o.desc.cast()) };
+    let ng = unsafe { crate::f2::agg::abi_readers::desc_ngranules(o.desc.cast()) };
     for g in 0..ng {
         // SAFETY: checks exceptions.
         if unsafe { sift_f2_exc_has(pbind.exc.cast(), pbind.nexc, g, phys) } {
@@ -61,7 +61,7 @@ unsafe fn vq_preds_ok(
     }
     for k in 0..vqr.ndpred.clamp(0, SIFT_PREAGG_VQUAL_MAX_SPANS as c_int) as usize {
         // SAFETY: checks dict predicate column.
-        if !unsafe { vq_pred_col_ok(o, pbind, eb.dpred_dim[k], vqr.dpred[k].col) } {
+        if !unsafe { vq_pred_col_ok(o, pbind, eb.dpred_dim[k], vqr.dpred[k].leaf) } {
             return false;
         }
     }
@@ -73,7 +73,6 @@ unsafe fn vq_preds_ok(
 ///
 /// # Safety
 /// All pointers must match `sift_agg_preagg_elem_post_vis_ok`.
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_agg_preagg_elem_post_vis_ok(
     o: *const CSiftF2GranOffer,
@@ -124,7 +123,7 @@ pub unsafe extern "C" fn sift_agg_preagg_elem_post_vis_ok(
                     return false;
                 }
                 // SAFETY: non-throwing accessor.
-                let ng = unsafe { crate::f2e_f2agg_ffi::desc_ngranules(or.desc.cast()) };
+                let ng = unsafe { crate::f2::agg::abi_readers::desc_ngranules(or.desc.cast()) };
                 for g in 0..ng {
                     // SAFETY: checks exceptions.
                     if unsafe { sift_f2_exc_has(pbr.exc.cast(), pbr.nexc, g, vqr.leaf) } {
@@ -148,7 +147,7 @@ pub unsafe extern "C" fn sift_agg_preagg_elem_post_vis_ok(
                     unsafe { ebr.vq_zones.add(or.g as usize) }
                 };
                 // SAFETY: non-throwing accessor.
-                let nrows = unsafe { crate::f2e_f2agg_ffi::gd_nrows(or.gd.cast()) } as u16;
+                let nrows = unsafe { crate::f2::agg::abi_readers::gd_nrows(or.gd.cast()) } as u16;
                 // SAFETY: evaluates vqual on zone.
                 let zv = unsafe { sift_agg_preagg_vqual_zone(ebr.vq, zp, nrows, exc) };
                 if zv == ZoneVerdict::ZNone {
@@ -242,7 +241,6 @@ pub unsafe fn sift_agg_preagg_add_filter_dim(
 ///
 /// # Safety
 /// `dim` and `fslots` must be valid.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_preagg_dim_keys_ok(
     dim: *const c_void,
     fslots: *const c_int,
@@ -252,7 +250,7 @@ pub unsafe extern "C" fn sift_agg_preagg_dim_keys_ok(
         return false;
     }
     // SAFETY: non-throwing C check on `SiftStarDim.shape`.
-    unsafe { crate::f2e_f2agg_ffi::star_dim_int_keys_ok(dim, fslots, slot) }
+    unsafe { crate::f2::agg::abi_readers::star_dim_int_keys_ok(dim, fslots, slot) }
 }
 
 /// Checks whether a semi/filter star dim is already pushed into `preds` or can be added to `fdims`
@@ -260,7 +258,6 @@ pub unsafe extern "C" fn sift_agg_preagg_dim_keys_ok(
 ///
 /// # Safety
 /// All pointers must match `sift_agg_preagg_dim_filter_ok`.
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_agg_preagg_dim_filter_ok(
     dim: *const c_void,
@@ -298,7 +295,6 @@ pub unsafe extern "C" fn sift_agg_preagg_dim_filter_ok(
 ///
 /// # Safety
 /// `o`, `cd`, `fdims` (`nfdims`), and `eb` must be valid.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_preagg_elem_bind_fdims(
     o: *const CSiftF2GranOffer,
     cd: *const CSiftPreaggCubeDesc,
@@ -396,7 +392,7 @@ pub(crate) unsafe fn elem_cell_passes_inner(
         let fdim = unsafe { (*ebr.fdims.add(i)).dim };
         // SAFETY: non-throwing C probe into `SiftStarDim`.
         if fdim.is_null()
-            || !unsafe { crate::f2e_f2agg_ffi::star_dim_has(fdim, gr.keys[fd as usize]) }
+            || !unsafe { crate::f2::agg::abi_readers::star_dim_has(fdim, gr.keys[fd as usize]) }
         {
             return false;
         }
@@ -504,7 +500,6 @@ pub(crate) unsafe fn elem_cell_passes_inner(
 ///
 /// # Safety
 /// All pointers must match `sift_agg_preagg_elem_cell_passes`.
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_agg_preagg_elem_cell_passes(
     o: *const CSiftF2GranOffer,
@@ -544,7 +539,6 @@ pub unsafe extern "C" fn sift_agg_preagg_elem_cell_passes(
 ///
 /// # Safety
 /// All pointers must match `sift_agg_preagg_elem_verify_cells`.
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_agg_preagg_elem_verify_cells(
     o: *const CSiftF2GranOffer,
@@ -657,7 +651,6 @@ pub unsafe extern "C" fn sift_agg_preagg_elem_verify_cells(
 ///
 /// # Safety
 /// `dvals` and `cap` must be valid writable pointers.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_preagg_dist_dvals_grow(
     cx: *mut HostMemCtx,
     dvals: *mut *mut i64,
@@ -696,7 +689,6 @@ pub unsafe extern "C" fn sift_agg_preagg_dist_dvals_grow(
 ///
 /// # Safety
 /// `data`, `valid`, `cd`, `eb`, and `grp` must be valid for lane `n`.
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_agg_preagg_month_vec_put(
     data: *mut c_void,
@@ -758,7 +750,6 @@ pub unsafe extern "C" fn sift_agg_preagg_month_vec_put(
 ///
 /// # Safety
 /// `pbind` must be valid.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_preagg_pred_bind_alloc(
     pbind: *mut CSiftPreaggPredBind,
     npred: c_int,

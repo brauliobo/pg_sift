@@ -16,31 +16,31 @@ use sift_f2_compact::skip_splice::{SkipInPart, SkipOutGran, splice_skip_index_se
 
 use sift_f2_wire::tags::SiftSectionTag;
 
-use crate::f2_storage::aux_budget::{
+use crate::f2::storage::abi::base::{
+    CCrcSecInput, CDictEnc, CGranuleDesc, CPartBuf, SEC_COMPACT_SOURCE_GENS,
+    SEC_GRANULE_SOURCE_GENS, SEC_GRANULES, pg_alloc, sift_f2d_part_buf_append_try,
+    sift_f2d_part_read_bytes_try, sift_f2d_part_section,
+};
+use crate::f2::storage::abi::structs::{CSiftHybridOutGran, CSiftPartDesc};
+use crate::f2::storage::common::{err_from_buf, invalid_err, oom_err};
+use crate::f2::storage::compact::exec_core::CCompactDead;
+use crate::f2::storage::compact::xform_ops::pg_dup_slice;
+use crate::f2::storage::meta::aux_budget::{
     SiftAuxBudget, sift_aux_begin, sift_aux_charge, sift_aux_col_stats, sift_aux_marks,
     sift_aux_skip_budget,
 };
-use crate::f2_storage::key_marks::{sift_key_marks_aux_bytes, sift_key_marks_sound};
-use crate::f2_storage::mstats::{
+use crate::f2::storage::meta::key_marks::{sift_key_marks_aux_bytes, sift_key_marks_sound};
+use crate::f2::storage::meta::mstats::{
     SiftMStatsC, SiftMStatsNdv, sift_mstats_col_ndv, sift_mstats_ndv_estimate,
     sift_mstats_ndv_merge, sift_mstats_open,
 };
-use crate::f2_storage::mstats_build::sift_mstats_merge;
-use crate::f2_storage::stats::{SiftColStatsC, sift_col_stats_get, sift_col_stats_open};
-use crate::f2d_storage_ffi::abi::{
-    CDictEnc, CGranuleDesc, CPartBuf, CSecInput, SEC_COMPACT_SOURCE_GENS, SEC_GRANULE_SOURCE_GENS,
-    SEC_GRANULES, pg_alloc, sift_f2d_part_buf_append_try, sift_f2d_part_read_bytes_try,
-    sift_f2d_part_section,
-};
-use crate::f2d_storage_ffi::abi_structs::{CSiftHybridOutGran, CSiftPartDesc};
-use crate::f2d_storage_ffi::compact_core_ffi::CCompactDead;
-use crate::f2d_storage_ffi::xform_ops_ffi::pg_dup_slice;
-use crate::f2d_storage_ffi::{err_from_buf, invalid_err, oom_err};
+use crate::f2::storage::meta::mstats_build::sift_mstats_merge;
+use crate::f2::storage::meta::stats::{SiftColStatsC, sift_col_stats_get, sift_col_stats_open};
 use crate::ffi_guard;
 use crate::guard::opt_slice;
 
 unsafe fn push_sec(
-    secs: *mut CSecInput,
+    secs: *mut CCrcSecInput,
     nsec_inout: *mut c_int,
     tag: u16,
     data: *const c_void,
@@ -49,7 +49,7 @@ unsafe fn push_sec(
     // SAFETY: caller guarantees `secs` has spare capacity and `nsec_inout` is writable.
     unsafe {
         let idx = *nsec_inout as usize;
-        *secs.add(idx) = CSecInput {
+        *secs.add(idx) = CCrcSecInput {
             tag,
             flags: 0,
             pad: 0,
@@ -231,7 +231,7 @@ pub(crate) unsafe extern "C" fn sift_rs_hyb_emit_assemble_meta(
         let mut eb_alloc = SiftErrBuf::default();
         // SAFETY: allocates zones buffer in current PG MemoryContext.
         let zptr = unsafe {
-            crate::f2d_storage_ffi::abi::sift_f2d_alloc_huge(
+            crate::f2::storage::abi::base::sift_f2d_alloc_huge(
                 ptr::null_mut(),
                 zbytes,
                 false,
@@ -696,7 +696,7 @@ pub(crate) unsafe extern "C" fn sift_rs_hyb_emit_aux_secs(
     fixed_inline: u64,
     has_fold: bool,
     all_concat: bool,
-    secs: *mut CSecInput,
+    secs: *mut CCrcSecInput,
     nsec_inout: *mut c_int,
     ext_flags_inout: *mut u8,
     skip_status_out: *mut c_int,

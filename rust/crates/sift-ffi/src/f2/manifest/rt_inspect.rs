@@ -14,8 +14,6 @@ use sift_f2_manifest::inspect_ops::{
 use sift_f2_manifest::wire::{SiftColMetaPageData, SiftPartDesc, SiftPartitionEntry};
 use sift_host::SiftError;
 
-use super::CSiftFsmStats;
-use super::CSiftPartTailView;
 use super::fsm_check::{
     sift_rs_fsm_effective_high_water, sift_rs_fsm_stats_fast, sift_rs_fsm_tail_blocks_and_slab,
 };
@@ -26,17 +24,12 @@ use super::mf_rt_tail::part_tail_read_captured_inner;
 use super::pg_io::{
     pg_call_res, pg_check_interrupts, sift_f2_pg_col_meta_read_try, sift_f2_pg_rel_is_derived,
 };
+use super::{CSiftFsmStats, CSiftPartTailView};
 use crate::f2::manifest::fsm_quarantine::sift_rs_fsm_shrink_block;
 use crate::guard::{host_try, opt_slice, opt_slice_mut};
 
-#[allow(unused_imports)]
-pub(crate) use crate::abi::consts::SIFT_API_COL;
-#[allow(unused_imports)]
-use crate::abi::consts::SIFT_API_PROJ;
-#[allow(unused_imports)]
-use crate::abi::consts::SIFT_API_SCOPE;
-#[allow(unused_imports)]
-pub(crate) use crate::abi::consts::SIFT_API_TABLE;
+pub(crate) use crate::abi::consts::{SIFT_API_COL, SIFT_API_TABLE};
+use crate::abi::consts::{SIFT_API_PROJ, SIFT_API_SCOPE};
 
 pub(crate) const DUE_NONE: u32 = 0;
 pub(crate) const DUE_SLAB_FLUSH: u32 = 1;
@@ -50,14 +43,9 @@ pub(crate) const DUE_SPLIT: u32 = 8;
 pub(crate) const DUE_MERGE: u32 = 9;
 pub(crate) const DUE_TAIL_SHRINK: u32 = 10;
 
-#[allow(unused_imports)]
 pub(crate) use crate::f2::consts::SIFT_PEND_DEL_FOLD_PAGES;
 pub(crate) const SIFT_PARTENTRY_SPLITTING: u32 = 1 << 1;
-#[allow(unused_imports)]
-pub(crate) use crate::abi::consts::SIFT_MSTEP_BUSY;
-#[allow(unused_imports)]
-pub(crate) use crate::abi::consts::SIFT_MSTEP_DONE;
-#[allow(unused_imports)]
+pub(crate) use crate::abi::consts::{SIFT_MSTEP_BUSY, SIFT_MSTEP_DONE};
 pub(crate) use crate::f2::consts::SIFT_SCOPEREF_ACTIVE;
 const MAX_BLOCK_NUMBER: u64 = 0xFFFF_FFFE;
 

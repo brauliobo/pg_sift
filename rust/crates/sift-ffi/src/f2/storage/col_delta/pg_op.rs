@@ -7,17 +7,17 @@ use core::ptr;
 use sift_abi::ffi::CRelFileLocator;
 use sift_abi::{SiftErrBuf, SiftStatus};
 
-use crate::f2_fsm_manifest_ffi::col_delta_types::CSiftColDeltaStage;
-use crate::f2_store::store::types::{CStorePgOp, sift_store_pg_op};
-use crate::f2d_storage_ffi::abi_structs::{CSiftColSchema, CSiftF2Rel};
-use crate::f2d_storage_ffi::compact_core_ffi::pg_try::pg_try_into_err;
-use crate::r3_f2_gp_ffi::l0_ffi::CStageBy;
+use crate::f2::manifest::col_delta_types::CSiftColDeltaStage;
+use crate::f2::storage::abi::structs::{CSiftColSchema, CSiftF2Rel};
+use crate::f2::storage::compact::exec_core::pg_try::pg_try_into_err;
+use crate::f2::storage::l0::ops::CStageBy;
+use crate::f2::storage::store::types::{CStorePgOp, sift_store_pg_op};
 
 use super::{CCdScanInfo, CF2KeyRange};
 
-use crate::f2_store::abi::{sift_f2_pg_next_full_xid, sift_f2st_phase_visit};
-use crate::r3_core_ffi::crt::cache_prog::sift_cache_create_context;
-use crate::r3_core_ffi::crt::runtime::sift_horizon;
+use crate::f2::storage::abi::{sift_f2_pg_next_full_xid, sift_f2st_phase_visit};
+use crate::sys::crt::host::cache_prog::sift_cache_create_context;
+use crate::sys::crt::host::runtime::sift_horizon;
 
 unsafe extern "C" {
     pub(crate) fn sift_cd_pg_mcxt_op(op: c_int, cx: *mut c_void) -> *mut c_void;
@@ -26,19 +26,18 @@ unsafe extern "C" {
     fn sift_col_options_time_slice(rel: *mut c_void) -> *const c_char;
 
 }
-#[allow(unused_imports)]
 use crate::pg::externs::sift_f2_invalidator_register;
 
 #[inline]
 unsafe fn sift_col_rel_private(rel: *mut c_void, cx: *mut c_void) -> *const c_void {
-    (unsafe { crate::r3_col_ffi::am_tramps_b::sift_col_rel_private(rel, cx) })
+    (unsafe { crate::col::am::tramps_b::sift_col_rel_private(rel, cx) })
         .cast_const()
         .cast()
 }
 
 #[inline]
-unsafe fn sift_col_track_on(rel: *mut c_void) -> bool {
-    unsafe { crate::r3_f1_bm_ffi::root::rowkey::sift_col_track_on(rel) }
+pub(crate) unsafe fn sift_col_track_on(rel: *mut c_void) -> bool {
+    unsafe { crate::f1::root::rowkey::sift_col_track_on(rel) }
 }
 
 #[inline]
@@ -81,8 +80,8 @@ pub(crate) unsafe fn sift_cd_pg_misc_hook(kind: c_int, tag: c_int, msg: *const c
         let _ = unsafe { cd_op(19, &mut a, &mut eb) };
     } else if kind == 2 && !msg.is_null() {
         let s = unsafe { CStr::from_ptr(msg) }.to_string_lossy();
-        let _ = crate::f2_store::tier::policy::pg_ereport(
-            crate::f2_store::tier::policy::PG_DEBUG1,
+        let _ = crate::f2::storage::tier::policy::pg_ereport(
+            crate::f2::storage::tier::policy::PG_DEBUG1,
             0,
             &s,
             None,
@@ -92,7 +91,7 @@ pub(crate) unsafe fn sift_cd_pg_misc_hook(kind: c_int, tag: c_int, msg: *const c
 
 use crate::table::common::SyncCacheKind;
 
-static CD_REMAP_KIND: SyncCacheKind = SyncCacheKind(crate::r3_core_ffi::cachebudget::CCacheKind {
+static CD_REMAP_KIND: SyncCacheKind = SyncCacheKind(crate::sys::crt::cachebudget::CCacheKind {
     name: c"f2_col_delta_remaps".as_ptr(),
     oldest: Some(super::remap::sift_rs_cd_remap_oldest_cb),
     evict_one: Some(super::remap::sift_rs_cd_remap_evict_one_cb),
@@ -175,13 +174,11 @@ pub(crate) unsafe fn sift_cd_pg_remap_init_try(
     unsafe {
         pg_try_into_err(err, move || {
             *cx_out = sift_cache_create_context(c"sift cache f2 col delta remaps".as_ptr());
-            crate::r3_core_ffi::cachebudget_evict::sift_cache_register(&CD_REMAP_KIND.0);
+            crate::sys::crt::cachebudget_evict::sift_cache_register(&CD_REMAP_KIND.0);
             sift_f2_invalidator_register(super::remap::sift_rs_cd_remap_inval_cb);
-            let _ = crate::r3_core_ffi::dispatch::sift_xact_callback(
-                Some(cd_xact_cb_rs),
-                ptr::null_mut(),
-            );
-            crate::r3_core_ffi::dispatch::sift_subxact_callback(
+            let _ =
+                crate::sys::crt::dispatch::sift_xact_callback(Some(cd_xact_cb_rs), ptr::null_mut());
+            crate::sys::crt::dispatch::sift_subxact_callback(
                 Some(cd_subxact_cb_rs),
                 ptr::null_mut(),
             );
@@ -252,7 +249,7 @@ pub(crate) unsafe fn sift_cd_pg_host_load_info_try(
     unsafe {
         pg_try_into_err(err, move || {
             *r_out = sift_col_rel_private(rel, cx);
-            *f_out = crate::f2d_storage_ffi::f2_root_rel_ffi::rel::sift_f2_rel(rel).cast();
+            *f_out = crate::f2::storage::root::rel::rel::sift_f2_rel(rel).cast();
             *skip_out = sift_col_options_skip_index(rel);
             *tslice_out = sift_col_options_time_slice(rel);
             *track_out = sift_col_track_on(rel);
@@ -512,17 +509,17 @@ pub(crate) unsafe fn sift_cd_pg_serial_err_try(
             None,
         )
     };
-    let code = crate::f2_store::tier::policy::pg_errcode(b"40001");
+    let code = crate::f2::storage::tier::policy::pg_errcode(b"40001");
     let m = std::ffi::CString::new(msg).unwrap_or_default();
     let h = hint.map(|s| std::ffi::CString::new(s).unwrap_or_default());
-    let mut top = crate::f2_store::tier::policy::CTierPgOp {
-        n0: crate::f2_store::tier::policy::PG_ERROR,
+    let mut top = crate::f2::storage::tier::policy::CTierPgOp {
+        n0: crate::f2::storage::tier::policy::PG_ERROR,
         n1: code,
         s0: m.as_ptr(),
         s1: h.as_ref().map_or(ptr::null(), |c| c.as_ptr()),
         ..Default::default()
     };
-    unsafe { crate::f2_store::tier::policy::sift_tier_pg_op_try(8, &mut top, err) }
+    unsafe { crate::f2::storage::tier::policy::sift_tier_pg_op_try(8, &mut top, err) }
 }
 
 pub(crate) unsafe fn sift_cd_pg_corrupt_try(

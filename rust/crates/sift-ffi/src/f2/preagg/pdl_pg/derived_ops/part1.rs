@@ -72,7 +72,7 @@ pub(crate) unsafe fn sift_host_derived_status_run_pg(
         let mut due_str: *const c_char = ptr::null();
         let mut derived_lag: *const c_char = ptr::null();
         if !e.is_null() {
-            let _ = unsafe { crate::maint_pg_ffi::sift_damage_caught(e) };
+            let _ = unsafe { crate::sys::maint::sift_damage_caught(e) };
             let fn_a = call_c(
                 7,
                 &[e],
@@ -156,8 +156,8 @@ pub(crate) unsafe fn sift_host_derived_status_run_pg(
 pub(crate) unsafe fn sift_host_derived_note_building(index: *mut c_void, is_scope: bool) {
     let db = qa(1, ptr::null(), ptr::null(), 8) as u32;
     unsafe {
-        crate::tbc_rest_ffi::maint_claim::sift_maint_note_derived_building(
-            crate::maint_pg_ffi::runtime::sift_maint_table().cast(),
+        crate::sys::shm::maint_claim::sift_maint_note_derived_building(
+            crate::sys::maint::runtime::sift_maint_table().cast(),
             db,
             rel_oid(index),
             is_scope,
@@ -185,8 +185,8 @@ pub(crate) unsafe fn sift_host_derived_publish_hooks(
             let _cp = call_c(7, &[], &[u64::from(is_proj && has_prev)], &[4, 2])?;
         } else {
             unsafe {
-                crate::r3_core_ffi::progress_ops::sift_progress_build_count(1, 1);
-                crate::r3_core_ffi::progress_ops::sift_progress_build_phase(
+                crate::sys::crt::progress_ops::sift_progress_build_count(1, 1);
+                crate::sys::crt::progress_ops::sift_progress_build_phase(
                     if is_more {
                         c"checkpoint".as_ptr()
                     } else {
@@ -261,7 +261,7 @@ pub(crate) unsafe fn sift_host_derived_step_open(
             || (rel_indflags(index) & 1) == 0
             || (!is_manual
                 && in_queue
-                && (!unsafe { crate::maint_pg_ffi::pacer::sift_maint_worker_options(index) }
+                && (!unsafe { crate::sys::maint::pacer::sift_maint_worker_options(index) }
                     || !derived_allows_async_refresh_rs(index)?));
         if bad {
             if !index.is_null() {

@@ -7,8 +7,15 @@ use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_vec::{VEC_LEN, VEC_WORDS};
 
-use crate::agg_exec_f2_ffi::{CSiftStrView, CSiftVec, SVEC_DICT32, SVEC_I64, SVEC_STRVIEW};
-use crate::agg2_planner_ffi::star_probe_batch::sift_rs_star_probe;
+use crate::agg_core::exec::gather::{sift_gather_width, sift_vec_gather, sift_vec_gather_nan};
+use crate::agg_core::exec::{CSiftStrView, CSiftVec, SVEC_DICT32, SVEC_I64, SVEC_STRVIEW};
+use crate::agg_core::plan::star_probe_batch::sift_rs_star_probe;
+use crate::f2::agg::scan::topn_unnest::{
+    sift_f2rs_unnest_dict_pair_finish, sift_f2rs_unnest_dict_pair_lookup,
+    sift_f2rs_unnest_gather_1key, sift_f2rs_unnest_gather_u32,
+};
+use crate::f2::agg::sink::slice::CSiftF2ElemStream;
+use crate::f2::agg::source::small::CSiftF2ExtBatch;
 use crate::f2::scope::unnest::dict_map::{
     UnDictMapState, dict_cache_valid, resolve_todo_all, use_dict_inner,
 };
@@ -17,18 +24,11 @@ use crate::f2::scope::unnest::two_stream_core::{
     sift_rs_unnest_dict_gather_fixed, sift_rs_unnest_dict_resolve_todo,
     sift_rs_unnest_dict_scatter_keep, sift_rs_unnest_fill_dense_mask,
 };
-use crate::f2e_f2agg_ffi::scan_topn_unnest_ffi::{
-    sift_f2rs_unnest_dict_pair_finish, sift_f2rs_unnest_dict_pair_lookup,
-    sift_f2rs_unnest_gather_1key, sift_f2rs_unnest_gather_u32,
-};
-use crate::flip5_agg_exec::gather::{sift_gather_width, sift_vec_gather, sift_vec_gather_nan};
 use crate::r3_aex_ffi::unnest_plan_ffi::sift_un_emit_row_numbers;
 use crate::r3_apv_ffi::agg_root_ffi::sift_rs_mask_has_nan;
 use crate::r3_apv_ffi::pipe_ffi::exports::{
     sift_rs_pipe_is_pure, sift_rs_pipe_run_pg, sift_rs_pipe_run_pure,
 };
-use crate::r3_f2as_ffi::agg_small::CSiftF2ExtBatch;
-use crate::r3_f2as_ffi::sink_ext_slice::CSiftF2ElemStream;
 
 /// # Safety
 /// `u`, `b`, `ev`, and `err` must be valid.
@@ -337,7 +337,7 @@ unsafe fn resolve_2key_matches(
             ve.typlen = dd.dim_ktyplen;
             ve.typbyval = dd.dim_ktypbyval;
         }
-        let mut pr: crate::agg2_planner_ffi::star_abi::CSiftStarProbe =
+        let mut pr: crate::agg_core::plan::star_abi::CSiftStarProbe =
             unsafe { core::mem::zeroed() };
         pr.n = nuniq as u16;
         pr.active = active.as_ptr();
@@ -439,7 +439,7 @@ pub(crate) unsafe fn dict_emit_pairs_inner(
                 let out_i = gather_fact_col(u, fact, i, m);
                 if *u.em.nan_refused.add(i) {
                     if sift_rs_mask_has_nan((*out_i).nan, u.obs.mask.as_ptr(), u.obs.n_raw) {
-                        crate::flip5_agg_exec::write_err_buf(
+                        crate::agg_core::exec::write_err_buf(
                             err,
                             SiftStatus::ErrUnsupported,
                             "a numeric NaN cannot be used by this aggregate on the stored values",

@@ -1,10 +1,10 @@
-#![allow(dead_code, clippy::too_many_arguments, clippy::missing_safety_doc)]
+#![allow(clippy::too_many_arguments, clippy::missing_safety_doc)]
 
 use core::ptr;
 
 use super::*;
 use crate::f2::cube::{palloc, set_err};
-use crate::r3_core_ffi::memtrack::sift_mem_end;
+use crate::sys::crt::memtrack::sift_mem_end;
 
 #[inline]
 pub unsafe fn sift_f2a_sbld_evict_l1_info(
@@ -246,7 +246,7 @@ pub unsafe fn sift_f2a_sbld_preagg_info(
         *pm = b.pm.cast_const();
         *acc_cx = b.acc_cx;
         *gran_cx = b.gran_cx;
-        *dset_filter_meas = crate::f2_storage::cube::sift_dset_filter_pick(
+        *dset_filter_meas = crate::f2::storage::cube::core::sift_dset_filter_pick(
             b.spec.map_meas.cast(),
             b.spec.list_meas.cast(),
         );

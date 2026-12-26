@@ -9,18 +9,17 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::c_host::sift_host_check_interrupts;
-use crate::f2d_storage_ffi::stor_pg::{SiftF2StorReq, st_op_res};
-use crate::r3_f2_gp_ffi::bl_pg::{SiftF2BlReq, bl_fast, bl_op, bl_op_res};
-use crate::r3_f2_gp_ffi::build_ffi::par::CParLeader;
-use crate::r3_f2_gp_ffi::build_ffi::validate::{
+use crate::f2::storage::build::bl_pg::{SiftF2BlReq, bl_fast, bl_op, bl_op_res};
+use crate::f2::storage::build::core::par::CParLeader;
+use crate::f2::storage::build::core::validate::{
     CBuildSnapshot, CCandidateRows, CValidateIndexState, CValidationPlan,
 };
-use crate::r3_f2_gp_ffi::du_pg::unit_to_status;
+use crate::f2::storage::build::du_pg::unit_to_status;
+use crate::f2::storage::root::stor_pg::{SiftF2StorReq, st_op_res};
 
-use crate::f2::storage::abi::consts::SIFT_VALIDATION_VM_FLAG;
-use crate::f2::storage::abi::consts::VALIDATE_BLOCKS_PER_WORD;
-use crate::f2::storage::abi::consts::VALIDATE_QUEUE_BYTES;
-use crate::f2::storage::abi::consts::VALIDATE_STORE_KB;
+use crate::f2::storage::abi::consts::{
+    SIFT_VALIDATION_VM_FLAG, VALIDATE_BLOCKS_PER_WORD, VALIDATE_QUEUE_BYTES, VALIDATE_STORE_KB,
+};
 
 use super::pg_par::sift_r3_par_pcxt_nworkers;
 /* ---- `build_ffi/validate.rs` hooks ---- */
@@ -208,7 +207,7 @@ pub unsafe fn sift_r3_val_scan_ctx_begin_try(
     moves_out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut r = crate::r3_f2_gp_ffi::bl_pg::bl_req(2, 0, heap, snap);
+    let mut r = crate::f2::storage::build::bl_pg::bl_req(2, 0, heap, snap);
     let st = unsafe { bl_op(3, &mut r, err) };
     if st == SiftStatus::Ok {
         unsafe {
@@ -276,7 +275,7 @@ pub unsafe fn sift_r3_val_scan_tidrange_try(
             rblk = nr.u32s[0];
             let mut ieb = SiftErrBuf::zeroed();
             if unsafe { sift_host_check_interrupts(&mut ieb) } != SiftStatus::Ok {
-                return Err(crate::r3_f2_gp_ffi::err_from_buf(
+                return Err(crate::f2::storage::common::err_from_buf(
                     SiftStatus::ErrCanceled,
                     &ieb,
                 ));
@@ -406,7 +405,7 @@ pub unsafe fn sift_r3_val_setup_par_try(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut r = crate::r3_f2_gp_ffi::bl_pg::bl_req(3, 1, ldr.cast(), snap);
+    let mut r = crate::f2::storage::build::bl_pg::bl_req(3, 1, ldr.cast(), snap);
     r.i32s[2] = workers;
     r.i32s[4] = 1;
     r.u64s[0] = shared_sz as u64;
@@ -563,7 +562,7 @@ pub unsafe fn sift_r3_val_cands_insert_end_try(
         loop {
             let mut ieb = SiftErrBuf::zeroed();
             if unsafe { sift_host_check_interrupts(&mut ieb) } != SiftStatus::Ok {
-                return Err(crate::r3_f2_gp_ffi::err_from_buf(
+                return Err(crate::f2::storage::common::err_from_buf(
                     SiftStatus::ErrCanceled,
                     &ieb,
                 ));
@@ -602,7 +601,7 @@ pub unsafe fn sift_r3_val_ins_begin_try(
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut r = crate::r3_f2_gp_ffi::bl_pg::bl_req(4, 4, heap, index);
+    let mut r = crate::f2::storage::build::bl_pg::bl_req(4, 4, heap, index);
     r.p[2] = info;
     r.p[3] = state.cast();
     let st = unsafe { bl_op(3, &mut r, err) };
@@ -694,7 +693,7 @@ pub unsafe fn sift_r3_val_log_done(
         plan.windows,
         plan.nwords,
         plan.capacity,
-        workers * VALIDATE_QUEUE_BYTES,
+        workers * VALIDATE_QUEUE_BYTES as i32,
         if workers != 0 { VALIDATE_STORE_KB } else { 0 },
         plan.next,
         plan.completed,

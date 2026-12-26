@@ -1,4 +1,3 @@
-#![allow(unused_imports)]
 //! Rust port of `f2_agg_pg_f2as_qual.c` (`range_qual.c`, `zones_dyn.c`,
 //! `map_preagg_dim_cell.c`, `preagg_source_pred.c`, `preagg_pred_dpred.c`)
 //! backed by `sift_f2as_pg_op` and `sift_f2as_pg_ext_op`.
@@ -6,46 +5,21 @@
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 
-use sift_abi::agg::{SVEC_DATUM, SVEC_STRVIEW};
-use sift_abi::calendar::month_first_day;
-use sift_abi::col::{
-    SIFT_COLD_LOSSY, SIFT_COLOP_EQ, SIFT_COLOP_GE, SIFT_COLOP_GT, SIFT_COLOP_IN, SIFT_COLOP_ISNULL,
-    SIFT_COLOP_LE, SIFT_COLOP_LT, SIFT_COLOP_NE, SIFT_COLOP_NOTIN, SIFT_COLOP_NOTNULL,
-    SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLS_STR,
-};
-use sift_abi::pg::{BOOLOID, FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID, TEXTOID};
-use sift_abi::pg::{DATEOID, JSONBOID, TIMESTAMPOID, TIMESTAMPTZOID, VARCHAROID};
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::pg::{INT2OID, INT4OID, INT8OID, JSONBOID, TEXTOID};
+use sift_abi::{SiftErrBuf, SiftStatus};
 
-use crate::agg_core::exec::CSiftGranuleDict;
-use crate::f2::agg::compat::f2_source::agg_qual_dim::{
-    sift_r3_rs_dyn_int_range, sift_r3_rs_range_bound_limits,
+use crate::f2::agg::leaf::pg_bridge_a::{sift_r3_pg_list_len, sift_r3_pg_list_nth};
+use crate::f2::agg::leaf::pg_req::{
+    SiftF2AsPgReq, f2_attr_info, f2_ext_err, f2_ext1, f2_op_err, f2_op_strat, f2_palloc_in,
+    f2_pstrdup, f2_type_oid, rd_off, wr_off,
 };
-use crate::f2::agg::compat::f2_source::pg_bridge_a::{
-    sift_f2as_pg_mcxt_delete, sift_r3_pg_bms_add, sift_r3_pg_list_len, sift_r3_pg_list_nth,
-};
-use crate::f2::agg::compat::f2_source::pg_req::{
-    SiftF2AsPgReq, f2_attr_info, f2_cat_name, f2_cur_mcxt, f2_ext_err, f2_ext1, f2_mcxt_create,
-    f2_mcxt_switch, f2_op_err, f2_op_strat, f2_op1, f2_palloc_in, f2_pstrdup, f2_rel_close,
-    f2_rel_fields, f2_rel_open, f2_slot_op, f2_type_oid, ptr_off_mut, rd_off, wr_off,
-};
-use crate::f2::agg::compat::f2_source::two_core::abi_ops::cell_day;
-use crate::f2d_storage_ffi::abi::{CColDef, CColPred, CColValue};
-use crate::f2d_storage_ffi::abi_structs::CSiftColSchema;
-use crate::f2e_f2agg_ffi::preagg_dist::bind::sift_agg_preagg_cell_month;
-use crate::f2e_f2agg_ffi::preagg_elem_month::CSiftPreaggCubeDesc;
-use crate::f2e_f2agg_ffi::preagg_scope::CSiftPreaggGroupHdr;
-use crate::r3_f2_pc_ffi::pg_rs_call;
+use crate::f2::agg::source::qual_dim::sift_r3_rs_dyn_int_range;
 
 use crate::agg_core::consts::{F_JSONB_TYPEOF, SIFT_AGG_BQ_RELID};
-use crate::f2_source::common::{pfree, sift_f2_agg_strip_relabel_node};
-use crate::f2_source::common::{sift_agg_json_text_unambiguous, sift_agg_pgexpr_exec};
-use crate::f2_source::consts::{
-    DATERANGEOID, F_LOWER_ANYRANGE, F_RANGE_CONTAINED_BY, F_RANGE_CONTAINS, F_RANGE_CONTAINS_ELEM,
-    F_RANGE_OVERLAPS, F_UPPER_ANYRANGE, RELKIND_INDEX, RELKIND_RELATION, SIFT_AGG_JMEMBER_VATT,
-    SIFT_AGG_MAX_KEYS, SIFT_AGG_MAX_SETS, SIFT_COLW_R_CONTAINED, SIFT_COLW_R_CONTAINS,
-    SIFT_COLW_R_ELEM, SIFT_COLW_R_OVERLAPS, SIFT_DYNP_I64_EQ, SIFT_DYNP_I64_RANGE,
-    SIFT_DYNP_STR_EQ, SIFT_PDIM_DATE_DAY, TEXT_EQ_OP, TSRANGEOID, TSTZRANGEOID,
+use crate::f2::agg::common::{sift_agg_json_text_unambiguous, sift_f2_agg_strip_relabel_node};
+use crate::f2::agg::consts::{
+    RELKIND_INDEX, RELKIND_RELATION, SIFT_AGG_JMEMBER_VATT, SIFT_DYNP_I64_EQ, SIFT_DYNP_I64_RANGE,
+    SIFT_DYNP_STR_EQ, TEXT_EQ_OP,
 };
 /* ---- 2. agg/zones_dyn.c ---- */
 
@@ -132,7 +106,7 @@ unsafe fn f2as_dyn_host_att(
     let td = host_rf.p[1];
     let (_, ar0) = unsafe { f2_attr_info(td, 0, err) };
     let natts = ar0.i32s[5];
-    if host_rf.i32s[1] as core::ffi::c_char == RELKIND_INDEX {
+    if host_rf.i32s[1] as core::ffi::c_char == RELKIND_INDEX as i8 {
         let indkeys = host_rf.p[5].cast::<i16>();
         for i in 0..natts.max(0) as usize {
             if i32::from(unsafe { *indkeys.add(i) }) == vr.i32s[2] {
@@ -344,7 +318,7 @@ pub unsafe fn sift_f2as_pg_agg_dyn_preds(
         return ptr::null();
     }
     let rk = hrf.i32s[1] as core::ffi::c_char;
-    if rk != RELKIND_RELATION && rk != RELKIND_INDEX {
+    if rk != RELKIND_RELATION as i8 && rk != RELKIND_INDEX as i8 {
         return ptr::null();
     }
     let td = hrf.p[1];
@@ -365,7 +339,7 @@ pub unsafe fn sift_f2as_pg_agg_dyn_preds(
     let prune_n: c_int = unsafe { rd_off(spec, 6896) };
     let out =
         unsafe { f2_palloc_in(ptr::null_mut(), nq.max(1) as usize * 56, false, err) }.cast::<u8>();
-    if crate::f2::agg::compat::f2_source::err_failed(err) {
+    if crate::f2::agg::common::err_failed(err) {
         return ptr::null();
     }
     let mut nout = 0;
@@ -421,7 +395,7 @@ pub unsafe fn sift_f2as_pg_agg_dyn_preds(
                             unsafe { f2_pstrdup(ptr::null_mut(), key.cast_mut().cast(), err) };
                         let mut kdup = SiftF2AsPgReq::default();
                         kdup.p[1] = kdup_p;
-                        if crate::f2::agg::compat::f2_source::err_failed(err) {
+                        if crate::f2::agg::common::err_failed(err) {
                             return ptr::null();
                         }
                         unsafe {
@@ -511,7 +485,7 @@ pub unsafe fn sift_f2as_pg_agg_dyn_preds(
             let kdup_p = unsafe { f2_pstrdup(ptr::null_mut(), key.cast_mut().cast(), err) };
             let mut kdup = SiftF2AsPgReq::default();
             kdup.p[1] = kdup_p;
-            if crate::f2::agg::compat::f2_source::err_failed(err) {
+            if crate::f2::agg::common::err_failed(err) {
                 return ptr::null();
             }
             unsafe {

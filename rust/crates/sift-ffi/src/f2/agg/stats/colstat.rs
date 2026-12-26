@@ -3,7 +3,7 @@
 //! - Spec predicate `sift_agg_spec_minmax_only`
 //! - Backend per-part column totals cache (`sift_agg_colstat_{forget,begin,offer,note,end}`)
 
-pub(crate) use crate::f2e_f2agg_ffi::leaf_f2e::{
+pub(crate) use crate::f2::agg::leaf::ops::{
     sift_f2e_pg_colstat_alloc_slots, sift_f2e_pg_colstat_batch_info,
     sift_f2e_pg_colstat_batch_leaf_view, sift_f2e_pg_colstat_cache_commit,
     sift_f2e_pg_colstat_combine_acc, sift_f2e_pg_colstat_register_cache,
@@ -23,8 +23,8 @@ use sift_f2_agg::colstat::{
     is_totals_agg_eligible, stat_slot_index,
 };
 
-use crate::f2e_f2agg_ffi::agg_totals::CAggAcc;
-use crate::f2e_f2agg_ffi::{slice_from_raw_mut_opt, slice_from_raw_opt};
+use crate::f2::agg::common::{slice_from_raw_mut_opt, slice_from_raw_opt};
+use crate::f2::agg::source::totals::CAggAcc;
 use sift_abi::agg::{SAGG_COUNT_STAR, SIFT_VEC_LEN};
 
 use sift_abi::SiftErrBuf;
@@ -182,7 +182,6 @@ pub unsafe extern "C" fn sift_agg_vis_part(m: *mut c_void, d: *const c_void) {
 ///
 /// # Safety
 /// `arg` must point to a valid `AggVisMap`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_vis_trusted(arg: *mut c_void) -> bool {
     // SAFETY: delegated to PG hook.
     unsafe { sift_f2e_pg_vis_trusted(arg, SiftErrBuf::uninit_header().as_mut_ptr()) }
@@ -202,7 +201,6 @@ pub unsafe extern "C" fn sift_agg_vis_set_sparse(m: *mut c_void, sparse: bool) {
 ///
 /// # Safety
 /// `v` and `index` must be valid pointers.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_vis_ask_index(v: *mut c_void, index: *mut c_void) {
     // SAFETY: delegated to PG hook.
     unsafe { sift_f2e_pg_vis_ask_index(v, index, SiftErrBuf::uninit_header().as_mut_ptr()) };
@@ -292,7 +290,7 @@ pub unsafe extern "C" fn sift_agg_vis_part_all_visible(
 ) -> bool {
     // SAFETY: `d` is a valid `SiftPartDesc`.
     unsafe {
-        let pd = &*d.cast::<crate::f2d_storage_ffi::abi_structs::CSiftPartDesc>();
+        let pd = &*d.cast::<crate::f2::storage::abi::structs::CSiftPartDesc>();
         sift_agg_vis_range_all_visible(m, heap, d, pd.tid_min, pd.tid_max, 256)
     }
 }
@@ -344,14 +342,14 @@ fn totals_of(a: &CColstatAggInfo) -> bool {
 pub(crate) unsafe fn spec_minmax_only_impl(spec: *const c_void) -> bool {
     let mut si = CColstatSpecInfo::default();
     // SAFETY: `spec` is valid.
-    unsafe { crate::f2e_f2agg_ffi::colstat_spec_info(spec, &mut si) };
+    unsafe { crate::f2::agg::abi_readers::colstat_spec_info(spec, &mut si) };
     if !si.plain {
         return false;
     }
     for j in 0..si.naggs {
         let mut a = CColstatAggInfo::default();
         // SAFETY: `j < si.naggs`.
-        unsafe { crate::f2e_f2agg_ffi::colstat_agg_info(spec, j, &mut a) };
+        unsafe { crate::f2::agg::abi_readers::colstat_agg_info(spec, j, &mut a) };
         if !is_minmax_only_agg(a.kind, a.fclause, a.jleaf, a.scale, a.agg_class, a.typid) {
             return false;
         }
@@ -375,7 +373,7 @@ unsafe extern "C" fn stat_evict_one(_ctx: *mut c_void) -> bool {
     let cx = STAT_CX.swap(ptr::null_mut(), Ordering::Relaxed);
     if !cx.is_null() {
         // SAFETY: `cx` was created by `sift_cache_create_context`.
-        unsafe { crate::r3_core_ffi::cachebudget_ops::sift_cache_delete_context(cx) };
+        unsafe { crate::sys::crt::cachebudget_ops::sift_cache_delete_context(cx) };
     }
     true
 }
@@ -406,7 +404,7 @@ unsafe fn stat_slot(rel: &CRelFileLocator, part_gen: u64, leaf: c_int) -> *mut S
     }
     // SAFETY: calls `sift_cache_tick()`.
     STAT_TICK.store(
-        crate::r3_core_ffi::cachebudget_evict::sift_cache_tick(),
+        crate::sys::crt::cachebudget_evict::sift_cache_tick(),
         Ordering::Relaxed,
     );
     // SAFETY: `slot_idx < STAT_SLOTS`.
@@ -455,7 +453,7 @@ pub(crate) unsafe fn colstat_begin_impl(
 ) -> *mut AggColStat {
     let mut si = CColstatSpecInfo::default();
     // SAFETY: `spec` is valid.
-    unsafe { crate::f2e_f2agg_ffi::colstat_spec_info(spec, &mut si) };
+    unsafe { crate::f2::agg::abi_readers::colstat_spec_info(spec, &mut si) };
     if !si.plain || si.count_only {
         return ptr::null_mut();
     }
@@ -465,7 +463,7 @@ pub(crate) unsafe fn colstat_begin_impl(
     for j in 0..si.naggs {
         let mut a = CColstatAggInfo::default();
         // SAFETY: `j < si.naggs`.
-        unsafe { crate::f2e_f2agg_ffi::colstat_agg_info(spec, j, &mut a) };
+        unsafe { crate::f2::agg::abi_readers::colstat_agg_info(spec, j, &mut a) };
         if !totals_of(&a) {
             return ptr::null_mut();
         }
@@ -481,7 +479,7 @@ pub(crate) unsafe fn colstat_begin_impl(
     let n = naggs.max(1);
     // SAFETY: allocates inside PG `cx` so PG cleans up on context delete.
     unsafe {
-        let cs = crate::f2e_f2agg_ffi::host_alloc_in(cx.cast(), size_of::<AggColStat>(), 8, true)
+        let cs = crate::f2::agg::common::host_alloc_in(cx.cast(), size_of::<AggColStat>(), 8, true)
             .cast::<AggColStat>();
         if cs.is_null() {
             return ptr::null_mut();
@@ -490,7 +488,7 @@ pub(crate) unsafe fn colstat_begin_impl(
         unsafe fn alloc_arr<T>(cx: *mut c_void, n: usize, align: usize) -> *mut T {
             // SAFETY: caller passes a valid PG memory context.
             unsafe {
-                crate::f2e_f2agg_ffi::host_alloc_in(cx.cast(), n * size_of::<T>(), align, false)
+                crate::f2::agg::common::host_alloc_in(cx.cast(), n * size_of::<T>(), align, false)
             }
             .cast::<T>()
         }
@@ -581,7 +579,7 @@ unsafe fn keep_part(cs: &mut AggColStat) {
                 rel: cs.rel,
                 part_gen: cs.part_gen,
                 nrows: cs.part_nrows,
-                used: crate::r3_core_ffi::cachebudget_evict::sift_cache_tick(),
+                used: crate::sys::crt::cachebudget_evict::sift_cache_tick(),
                 header_blk: cs.part_header_blk,
                 leaf: lf,
                 tot,
@@ -609,7 +607,7 @@ pub(crate) unsafe fn colstat_offer_impl(
     let cs = unsafe { &mut *cs };
     // SAFETY: `d` is a valid `SiftPartDesc`; flushes previous part if any.
     let pi = unsafe {
-        let pd = &*d.cast::<crate::f2d_storage_ffi::abi_structs::CSiftPartDesc>();
+        let pd = &*d.cast::<crate::f2::storage::abi::structs::CSiftPartDesc>();
         keep_part(cs);
         CColstatPartInfo {
             part_gen: pd.part_gen,
@@ -645,7 +643,7 @@ pub(crate) unsafe fn colstat_offer_impl(
             let er = &mut *e;
             known = stat_is(er, &cs.rel, &pi, lf);
             if known {
-                er.used = crate::r3_core_ffi::cachebudget_evict::sift_cache_tick();
+                er.used = crate::sys::crt::cachebudget_evict::sift_cache_tick();
                 *known_slot = er.tot;
             }
         }
@@ -677,7 +675,6 @@ pub(crate) unsafe fn colstat_offer_impl(
 ///
 /// # Safety
 /// `cs` and `b` must be valid pointers.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_colstat_note(cs: *mut AggColStat, b: *const c_void) -> u64 {
     // SAFETY: `cs` is valid.
     let cs = unsafe { &mut *cs };

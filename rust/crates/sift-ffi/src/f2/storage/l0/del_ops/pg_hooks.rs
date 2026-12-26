@@ -9,50 +9,50 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::c_host::sift_host_free;
-use crate::f2::storage::l0::del_ops::bulk_orch::api::CDelCommitEdit;
-use crate::f2_fsm_manifest_ffi::mf_io::{CSiftManifestEdit, CSiftStructRead};
-use crate::f2_fsm_manifest_ffi::mf_rt_aux::part_tail_commit_heads_inner;
-use crate::f2_fsm_manifest_ffi::mf_rt_read::{
-    find_key_ver_inner, struct_read_end_inner, struct_read_push_inner,
-};
-use crate::f2_fsm_manifest_ffi::mf_rt_tail::part_tail_read_chain_at_inner;
-use crate::f2_fsm_manifest_ffi::mf_rt_write::manifest_commit_inner;
-use crate::f2_storage::col_delta::srv_scan::cdi_remap_load_inner;
-use crate::f2d_storage_ffi::abi::CPendDelRec;
-use crate::f2d_storage_ffi::abi_structs::{CSiftPartTailView, CSiftPartitionEntry};
-use crate::f2d_storage_ffi::compact_core_ffi::vac_maint_api::{
-    sift_maint_here_available, sift_maint_step_active,
-};
-use crate::guard::host_try;
-use crate::r3_core_ffi::memtrack::{CMemTracker, sift_mem_end, sift_mem_used, sift_rs_r3_mem_init};
-use crate::r3_f2_fm_ffi::col_delta_idx::CSiftCdRemapMap;
-use crate::r3_f2_fm_ffi::col_delta_idx::remap::sift_cd_remap_free;
-use crate::r3_f2_fm_ffi::fsm_release_guard::{
+use crate::f2::manifest::col_delta_idx::CSiftCdRemapMap;
+use crate::f2::manifest::col_delta_idx::remap::sift_cd_remap_free;
+use crate::f2::manifest::fsm_release_guard::{
     CSiftUncommittedGuard, sift_uncommitted_guard_finish, sift_uncommitted_guard_init,
 };
-use crate::r3_f2_gp_ffi::del_ops_ffi::pend::CMetaNew;
-use crate::r3_f2_gp_ffi::del_ops_ffi::pg_leaf::{
+use crate::f2::manifest::mf_io::{CSiftManifestEdit, CSiftStructRead};
+use crate::f2::manifest::mf_rt_aux::part_tail_commit_heads_inner;
+use crate::f2::manifest::mf_rt_read::{
+    find_key_ver_inner, struct_read_end_inner, struct_read_push_inner,
+};
+use crate::f2::manifest::mf_rt_tail::part_tail_read_chain_at_inner;
+use crate::f2::manifest::mf_rt_write::manifest_commit_inner;
+use crate::f2::storage::abi::base::CPendDelRec;
+use crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current;
+use crate::f2::storage::abi::structs::{CSiftPartTailView, CSiftPartitionEntry};
+use crate::f2::storage::build::du_pg::{
+    SiftF2DuReq, du_fast, du_op, du_op_res, mf_find_entry_inner, mf_part_tail_read_res,
+    part_change_lock_res, part_change_unlock, res_to_status, unit_to_status,
+};
+use crate::f2::storage::col_delta::srv_scan::cdi_remap_load_inner;
+use crate::f2::storage::common::{err_from_buf, scope_alloc};
+use crate::f2::storage::compact::exec_core::vac_maint_api::{
+    sift_maint_here_available, sift_maint_step_active,
+};
+use crate::f2::storage::l0::del_ops::bulk_orch::api::CDelCommitEdit;
+use crate::f2::storage::l0::del_ops::pend::CMetaNew;
+use crate::f2::storage::l0::del_ops::pg_leaf::{
     MAX_GENERIC_XLOG_PAGES, SIFT_BUDGET_MAINT_MEM, WALK_MAX, meta_new_inner,
     meta_new_release_inner, pd_hdr, pend_del_append_inner, pend_del_can_place_inner,
     write_chain_pages_inner, write_new_pages_inner,
 };
-use crate::r3_f2_gp_ffi::del_ops_ffi::{
+use crate::f2::storage::l0::del_ops::{
     CPartTailViewBuf, CPartitionEntryBuf, CXlPdAppend, SIFT_PEND_DEL_CAP, SIFT_PEND_DEL_SETTLED,
 };
-use crate::r3_f2_gp_ffi::du_pg::{
-    SiftF2DuReq, du_fast, du_op, du_op_res, mf_find_entry_inner, mf_part_tail_read_res,
-    part_change_lock_res, part_change_unlock, res_to_status, unit_to_status,
-};
-use crate::r3_f2_gp_ffi::granule_abi::sift_r3_mcxt_current;
-use crate::r3_f2_gp_ffi::l0_ffi::sift_r3_l0_lock_range;
-use crate::r3_f2_gp_ffi::{err_from_buf, scope_alloc};
+use crate::f2::storage::l0::ops::sift_r3_l0_lock_range;
+use crate::guard::host_try;
+use crate::sys::crt::memtrack::{CMemTracker, sift_mem_end, sift_mem_used, sift_rs_r3_mem_init};
 
 /* ---- Direct C-ABI export replacing `sift_pd_xlog_redo` ---- */
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_pd_xlog_redo(r_ptr: *mut c_void) {
     unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call(ptr::null_mut(), |eb| {
+        crate::f2::storage::common::pg_rs_call(ptr::null_mut(), |eb| {
             let res = pd_xlog_redo_inner(r_ptr);
             unit_to_status(res, eb)
         });
@@ -82,7 +82,7 @@ unsafe fn pd_xlog_redo_inner(r_ptr: *mut c_void) -> Result<(), SiftError> {
     let recs = data.cast::<CXlPdAppend>();
     let first_is_new = unsafe { (*recs).is_new };
     let npages = if first_is_new > 1 { first_is_new } else { 1 } as usize;
-    if npages > MAX_GENERIC_XLOG_PAGES {
+    if npages > MAX_GENERIC_XLOG_PAGES as usize {
         return unsafe { pd_xlog_damage(&format!("sift pend_del append batch of {npages} pages")) };
     }
     let hdr_bytes = npages * size_of::<CXlPdAppend>();
@@ -608,7 +608,7 @@ pub(crate) unsafe fn sift_r3_del_lf_snapshot_try(
             &mut *(*tv_out)
                 .0
                 .as_mut_ptr()
-                .cast::<crate::f2_fsm_manifest_ffi::CSiftPartTailView>()
+                .cast::<crate::f2::manifest::common::CSiftPartTailView>()
         };
         let ok = part_tail_read_chain_at_inner(&read, &mut ent, ver, u64::MAX, tv_ref)?;
         unsafe {
@@ -773,7 +773,7 @@ pub(crate) unsafe fn sift_r3_del_pend_release_trimmed_try(
     }
     let mut exts = Vec::with_capacity(n as usize);
     for i in 0..n as usize {
-        exts.push(crate::f2_fsm_manifest_ffi::CSiftExtent {
+        exts.push(crate::f2::manifest::common::CSiftExtent {
             start: unsafe { *pages.add(i) },
             nblocks: 1,
         });

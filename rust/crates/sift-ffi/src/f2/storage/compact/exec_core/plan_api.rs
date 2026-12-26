@@ -6,23 +6,20 @@ use core::ffi::{c_char, c_int, c_void};
 use core::mem::zeroed;
 use core::ptr;
 
-use sift_f2_wire::tags::SiftSectionTag;
-
-use crate::f2d_storage_ffi::abi::CColIn;
-use crate::f2d_storage_ffi::abi_structs::{
+use crate::f2::storage::abi::base::CColIn;
+use crate::f2::storage::abi::structs::{
     CSiftCompactCut, CSiftHybridCtx, CSiftHybridOutGran, CSiftPartDesc,
 };
-use crate::f2d_storage_ffi::hybrid_emit_ffi::CSiftHybridIn;
-use crate::f2d_storage_ffi::hybrid_splice_ffi::sift_rs_hyb_lookup_splice_full;
-use crate::r3_f2_gp_ffi::f2_part_ffi::api::sift_part_read_section;
-use crate::r3_f2_pc_ffi::compact_plan::{
+use crate::f2::storage::common::pg_rs_call_out;
+use crate::f2::storage::compact::hybrid_emit::CSiftHybridIn;
+use crate::f2::storage::compact::hybrid_splice::sift_rs_hyb_lookup_splice_full;
+use crate::f2::storage::compact::plan::{
     sift_rs_compact_candidates, sift_rs_compact_plan_all_cut, sift_rs_compact_plan_groups,
 };
-use crate::r3_f2_pc_ffi::pg_rs_call_out;
+use crate::f2::storage::part::base::api::sift_part_read_section;
 
 use super::pg_try::{CSiftCompactChain, CSiftCompactGroup};
 
-#[allow(unused_imports)]
 use crate::f2::consts::SEC_DERIVED_LIST;
 
 /// Partial C-ABI mirror of `SiftDerivedListBuildView` (280 bytes; fields accessed here).
@@ -77,7 +74,7 @@ unsafe fn sift_derived_list_unlock(part: *mut CDerivedPart) {
         crate::f2::preagg::lookup_host_rs::sift_derived_list_unlock(part.cast_const().cast())
     };
 }
-use crate::f2d_storage_ffi::compact_core_ffi::f2cv_op::{
+use crate::f2::storage::compact::exec_core::f2cv_op::{
     sift_f2c_derived_cubes_fields, sift_f2c_derived_part_preagg_off, sift_f2c_derived_view_nout,
     sift_f2c_mem_budget,
 };

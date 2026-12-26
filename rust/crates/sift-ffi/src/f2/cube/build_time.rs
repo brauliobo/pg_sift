@@ -10,6 +10,7 @@ use core::ptr;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
+use crate::agg_core::exec::sift_host_current_mcxt;
 use crate::c_host::sift_host_check_interrupts;
 use crate::f2::cube::abi::{
     KeyAccC, SIFT_L2_HAS_MONTHS, SIFT_SCOPE_SPILL_BLK, SiftEmitStreamStitchC, SiftKeyRecC,
@@ -38,7 +39,6 @@ use crate::f2::cube::dayblock::{
     sift_sday_sort,
 };
 use crate::f2::cube::{pfree, set_err, set_err_hint};
-use crate::flip5_agg_exec::sift_host_current_mcxt;
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]

@@ -26,10 +26,10 @@ use crate::f2::scope::exec::run::pg_leaf::{
 use crate::f2::scope::exec::run::time_member::key_months;
 use crate::f2::scope::store::delta_serve::CSiftScopeQueryNeeds;
 use crate::f2::scope::store::list_meas_exec::CSiftScopeListMeasures;
-use crate::f2_storage::cube::SiftMeasMaskC;
+use crate::f2::storage::common::pg_rs_call;
+use crate::f2::storage::cube::core::SiftMeasMaskC;
 use crate::r3_aex_ffi::agg_abi::CSiftAggSpec;
 use crate::r3_ajsp_ffi::scope_route::CSiftAggScopeRoute;
-use crate::r3_f2_pc_ffi::pg_rs_call;
 
 use super::exec_bind::{
     bind_list_and_aggs, bind_quals_and_dims, check_inner_joins_common, check_key_plan,
@@ -259,7 +259,7 @@ unsafe fn level_impl(
             err,
         )
     };
-    if st != SiftStatus::Ok || ready != SIFT_SCOPE_READY {
+    if st != SiftStatus::Ok || ready != SIFT_SCOPE_READY as i64 {
         return if st != SiftStatus::Ok {
             Err(st)
         } else {
@@ -404,12 +404,12 @@ unsafe fn level_impl(
             unsafe { crate::f2::cube::route_api::object::sift_scope_meta_close(&mut meta) };
             step
         })();
-        unsafe { crate::r3_core_ffi::horizon::sift_horizon_vacuum_read_end(summary) };
+        unsafe { crate::sys::crt::horizon::sift_horizon_vacuum_read_end(summary) };
         if !open_meta_res? {
             return Ok(false);
         }
 
-        let budget = crate::r3_core_ffi::memtrack::sift_mem_raw_bytes(0) / 4;
+        let budget = crate::sys::crt::memtrack::sift_mem_raw_bytes(0) / 4;
         let mut tp = TwoScopePlan {
             outer_spec,
             ext: ext_p,
@@ -579,7 +579,7 @@ unsafe fn level_impl(
         if tp.has_month_key {
             let mut inex = false;
             tp.months = unsafe { key_months(sc, root, scope_key, &q, None, &mut inex, err)? };
-            let m_budget = crate::r3_core_ffi::memtrack::sift_mem_raw_bytes(0) / 4;
+            let m_budget = crate::sys::crt::memtrack::sift_mem_raw_bytes(0) / 4;
             if inex || tp.months.len() * size_of::<i32>() > m_budget {
                 return Ok(false);
             }
@@ -596,7 +596,7 @@ unsafe fn level_impl(
                     }
                     let (mut rlo, mut rhi) = (0i64, 0i64);
                     if !unsafe {
-                        crate::agg2_planner_ffi::star_push::sift_star_dim_range(
+                        crate::agg_core::plan::star_push::sift_star_dim_range(
                             tp.rdim.cast(),
                             r,
                             &mut rlo,

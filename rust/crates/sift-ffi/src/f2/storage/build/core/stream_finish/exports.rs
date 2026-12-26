@@ -635,7 +635,7 @@ pub unsafe extern "C" fn sift_r3_part_stream_finish(
                 crate::guard::host_try(|eb| {
                     sift_r3_bs_preagg_cell_counts_try(hdr_ver, secs.as_mut_ptr(), &mut nsec, eb)
                 })?;
-                let fixed = SIFT_PART_HDR_SIZE
+                let fixed = SIFT_PART_HDR_SIZE as u32
                     + (nsec as u32) * (core::mem::size_of::<CSecDirEntry>() as u32);
                 let mut pin = make_part_in(
                     w,

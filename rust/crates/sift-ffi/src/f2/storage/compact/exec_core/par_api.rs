@@ -1,6 +1,6 @@
 //! Direct C-ABI entrypoints replacing `src/col/f2/compact/par.c` (521 C LOC).
 
-pub(crate) use crate::r3_core_ffi::crt::worker_par::{
+pub(crate) use crate::sys::crt::host::worker_par::{
     sift_par_end, sift_par_enter, sift_par_launch_workers, sift_par_setup, sift_par_terminate,
     sift_par_wait,
 };
@@ -9,41 +9,39 @@ use core::mem::{size_of, zeroed};
 use core::ptr;
 use core::sync::atomic::{AtomicU32, Ordering};
 
-use sift_abi::HostMemCtx;
-use sift_abi::SiftStatus;
+use sift_abi::{HostMemCtx, SiftStatus};
 use sift_f2_compact::compact_exec::{group_par_join_buckets, plan_par_compaction};
 use sift_host::SiftError;
 
-use crate::f2_derived_compact_ffi::compact_epoch::{sift_epoch_cut_splits, sift_epoch_of_part};
-use crate::f2d_storage_ffi::abi::{
+use crate::f2::storage::abi::base::{
     CExtent, CGranuleDesc, CRelFileLocator, PG_MAX_ALLOC_SIZE, pg_alloc, pg_free,
     sift_f2d_current_mcxt, sift_f2d_mcxt_delete, sift_f2d_rel_locator,
 };
-use crate::f2d_storage_ffi::abi_structs::{
+use crate::f2::storage::abi::structs::{
     CSiftCompactCut, CSiftEpochSink, CSiftPart, CSiftPartDesc, CSiftPartSpec,
 };
-use crate::f2d_storage_ffi::compact_core_ffi::ext::{
+use crate::f2::storage::common::err_from_buf;
+use crate::f2::storage::compact::epoch::{sift_epoch_cut_splits, sift_epoch_of_part};
+use crate::f2::storage::compact::exec::{
+    CSiftCompactResult, sift_rs_par_collect_slot_outputs, sift_rs_par_res_add,
+};
+use crate::f2::storage::compact::exec_core::ext::{
     sift_compact_drop_dead_outputs, sift_compact_open_input, sift_compact_release_outputs,
     sift_compact_release_part,
 };
-use crate::f2d_storage_ffi::compact_exec_ffi::{
-    CSiftCompactResult, sift_rs_par_collect_slot_outputs, sift_rs_par_res_add,
-};
-use crate::f2d_storage_ffi::err_from_buf;
-use crate::flip7_core_root::extent::{SiftExtVec, sift_ext_vec_drain};
+use crate::f2::storage::compact::xform::{CParShareSlice, sift_rs_compact_par_share};
 use crate::guard::opt_slice;
-use crate::r3_core_ffi::worker::sift_worker_paced;
-use crate::r3_f2_pc_ffi::compact_xform_ffi::{CParShareSlice, sift_rs_compact_par_share};
+use crate::sys::crt::worker::sift_worker_paced;
+use crate::sys::root::extent::{SiftExtVec, sift_ext_vec_drain};
 
 use super::compact_api::sift_compact_write_slice;
 use super::pg_try::{
     CSiftCompactSlice, pg_try, pg_try_void, run_pg_call_out, sift_f2c_compact_visit, sift_f2c_gate,
 };
 
-use crate::f2::storage::abi::consts::SIFT_COMPACT_PAR_DONE;
-use crate::f2::storage::abi::consts::SIFT_COMPACT_PAR_OFF;
-use crate::f2::storage::abi::consts::SIFT_COMPACT_PAR_UNSETTLED;
-use crate::f2::storage::abi::consts::SIFT_F2_HOST_INDEX;
+use crate::f2::storage::abi::consts::{
+    SIFT_COMPACT_PAR_DONE, SIFT_COMPACT_PAR_OFF, SIFT_COMPACT_PAR_UNSETTLED, SIFT_F2_HOST_INDEX,
+};
 const SIFT_L2_TARGET_PARTS: c_int = 2;
 use crate::f2::storage::abi::consts::SIFT_EPOCH_NONE;
 
@@ -57,7 +55,6 @@ struct CSiftParCommon {
 }
 
 /// C-ABI mirror of `SiftParLeader` (`src/core/parbuild.h`, 56 bytes).
-#[allow(unused_imports)]
 use crate::sys::crt::host::pg_syms::CSiftParLeader;
 
 /// C-ABI mirror of `CompactParShared` (aligned to 8; followed by `nin` `CSiftPartDesc`
@@ -95,7 +92,7 @@ const _: () = assert!(size_of::<CompactSlotHdr>() == 128);
 const _: () = assert!(core::mem::offset_of!(CompactParShared, fileset) == 140);
 
 #[inline]
-const fn maxalign(n: usize) -> usize {
+pub(crate) const fn maxalign(n: usize) -> usize {
     (n + 7) & !7
 }
 
@@ -145,11 +142,8 @@ unsafe fn slot_out_parts(slot: *mut CompactSlotHdr) -> *mut CSiftPartDesc {
 
 use super::rust_deps::{sift_compact_join_outputs, sift_f2_store_open, sift_fsm_note_orphans};
 
-#[inline]
-unsafe fn sift_part_granule_dir(rel: *mut c_void, part: *const CSiftPart) -> *mut CGranuleDesc {
-    (unsafe { crate::r3_col_ffi::gran_tramps_b::sift_part_granule_dir(rel, part.cast()) }).cast()
-}
-use crate::f2d_storage_ffi::compact_core_ffi::f2cv_op::{
+use crate::f2::storage::compact::exec_core::adopt_api::sift_part_granule_dir;
+use crate::f2::storage::compact::exec_core::f2cv_op::{
     sift_f2c_err_is_space, sift_f2c_par_dsm_fail, sift_f2c_par_env, sift_f2c_par_fileset_init,
     sift_f2c_par_finish_workers, sift_f2c_par_read_wide, sift_f2c_par_wait_attach,
     sift_f2c_par_write_wide,
@@ -402,7 +396,6 @@ unsafe fn join_share_outputs(
 
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_compact_par_write`.
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_compact_par_write(
     rel: *mut c_void,
@@ -584,7 +577,6 @@ pub unsafe extern "C" fn sift_compact_par_write(
 
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_compact_par_run`.
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_compact_par_run(
     rel: *mut c_void,

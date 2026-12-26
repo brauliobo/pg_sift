@@ -1,17 +1,16 @@
 //! Live C-ABI cutover replacing the reader path of `src/col/f2/preagg/v2_read.c`,
 //! backed by `sift-f2-preagg`.
 
-use crate::f2c_preagg_derived_ffi::pdl_pg::preagg_core::sift_r3_chunk_ctx;
+use crate::f2::preagg::pdl_pg::preagg_core::sift_r3_chunk_ctx;
 
 mod cells;
 pub(crate) mod entry;
 mod gran;
 
-use crate::f2_store::abi::SiftPartBuf;
-use crate::f2_store::common::pg_alloc_in;
-use crate::f2_store::common::sift_f2c_current_mem_ctx;
-use crate::f2_store::preagg::types::SiftPreaggCubeDesc;
-use crate::f2_store::preagg::v2_wire::{
+use crate::f2::storage::abi::SiftPartBuf;
+use crate::f2::storage::common::{pg_alloc_in, sift_f2c_current_mem_ctx};
+use crate::f2::storage::preagg::types::SiftPreaggCubeDesc;
+use crate::f2::storage::preagg::v2_wire::{
     CPreaggGran, CPreaggPart, CPreaggRead, check_granule_dir_impl, preagg_read_bytes,
 };
 use core::ffi::c_void;

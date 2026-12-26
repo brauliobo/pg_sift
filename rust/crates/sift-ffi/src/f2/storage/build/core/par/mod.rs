@@ -1,6 +1,6 @@
 //! Live C-ABI cutover replacing `src/col/f2/build/par.c`.
 
-pub(crate) use crate::r3_core_ffi::crt::worker_par::{
+pub(crate) use crate::sys::crt::host::worker_par::{
     sift_par_end, sift_par_stop, sift_par_worker_end,
 };
 mod worker;
@@ -13,7 +13,8 @@ use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::r3_f2_gp_ffi::build_ffi::build::{
+use crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current;
+use crate::f2::storage::build::core::build::{
     CBuildGens, CBuildHand, CIndexBuildResult, SIFT_F2_PHASE_WRITE, sift_r3_bld_f2_progress_phase,
     sift_r3_bld_gate_scan_try, sift_r3_bld_info_flags, sift_r3_bld_manifest_new_gen_try,
     sift_r3_bld_progress_build_phase, sift_r3_bld_stage_check_unique_try,
@@ -23,7 +24,7 @@ use crate::r3_f2_gp_ffi::build_ffi::build::{
     sift_r3_f2_build_parts_written, sift_r3_f2_build_rows, sift_r3_f2_build_scan,
     sift_r3_f2_build_share, sift_r3_f2_build_tiny,
 };
-use crate::r3_f2_gp_ffi::build_ffi::commit::{
+use crate::f2::storage::build::core::commit::{
     sift_r3_f2_build_abort_ranged, sift_r3_f2_build_commit_ranged, sift_r3_f2_build_drop,
     sift_r3_f2_build_fuse_attach, sift_r3_f2_build_fuse_begin, sift_r3_f2_build_fuse_decide,
     sift_r3_f2_build_fuse_end, sift_r3_f2_build_rel, sift_r3_f2_build_stage_begin,
@@ -31,21 +32,20 @@ use crate::r3_f2_gp_ffi::build_ffi::commit::{
     sift_r3_f2_build_stage_plan_claims, sift_r3_f2_build_stage_set_shared_codecs,
     sift_r3_f2_build_use_range_out, sift_r3_f2_build_use_ranges,
 };
-use crate::r3_f2_gp_ffi::build_ffi::stage::{stage_direct_spill_impl, stage_pool_cap_impl};
-use crate::r3_f2_gp_ffi::build_ffi::stage_abi::{
+use crate::f2::storage::build::core::stage::{stage_direct_spill_impl, stage_pool_cap_impl};
+use crate::f2::storage::build::core::stage_abi::{
     CStageClaims, CStageWorkerSlot, sift_r3_st_mem_maint_kb, sift_r3_st_progress_build_unit,
 };
-use crate::r3_f2_gp_ffi::build_ffi::{
+use crate::f2::storage::build::core::{
     CBuildPtr, CBuildRange, CBuildRangeOut, INVALID_DSA_POINTER, SIFT_TIER_COLD_L2,
     sift_r3_bs_dsa_alloc_try, sift_r3_bs_dsa_free_try, sift_r3_bs_dsa_get_address,
     sift_r3_bs_granule_rows, sift_r3_bs_needs_unique_sort_try,
 };
-use crate::r3_f2_gp_ffi::granule_abi::sift_r3_mcxt_current;
-use crate::r3_f2_gp_ffi::p1_codecs_ffi::{
+use crate::f2::storage::codec::p1::{
     CF2Rel, sift_r3_p1_build_shared_codecs, sift_r3_shared_codecs_deserialize,
     sift_r3_shared_codecs_serialize,
 };
-use crate::r3_f2_gp_ffi::{err_from_buf, maxalign, scope_free};
+use crate::f2::storage::common::{err_from_buf, maxalign, scope_free};
 
 const SIFT_F2_BUILD_GENS_PER_PARTICIPANT: u64 = 4;
 const DSA_MIN_SEGMENT_SIZE: usize = 262_144;
@@ -62,17 +62,7 @@ pub struct CSortCoordinateData {
     pub sharedsort: *mut c_void,
 }
 
-/// C-ABI mirror of `SiftParLeader` (56 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CParLeader {
-    pub pcxt: *mut c_void,
-    pub _f8: u64,
-    pub snapshot: *mut c_void,
-    pub shared: *mut c_void,
-    pub parts: *mut c_void,
-    pub _tail: [u64; 2],
-}
+pub use crate::f2::scope::store::build_par_rt::CParLeader;
 
 /// C-ABI mirror of `SiftParWorker` (72 bytes).
 #[repr(C)]
@@ -161,19 +151,9 @@ struct ParLayout {
     staged: bool,
 }
 
-#[inline]
-fn run_status(err: *mut SiftErrBuf, f: impl FnOnce() -> Result<(), SiftError>) -> SiftStatus {
-    crate::ffi_guard!(err, { f() })
-}
+use crate::f2::storage::build::core::build::run_status;
 
-#[inline]
-fn check_host(st: SiftStatus, eb: &SiftErrBuf) -> Result<(), SiftError> {
-    if st == SiftStatus::Ok {
-        Ok(())
-    } else {
-        Err(err_from_buf(st, eb))
-    }
-}
+use crate::f2::storage::build::core::build::check_host;
 
 #[inline]
 fn bufferalign(n: usize) -> usize {
@@ -199,20 +179,20 @@ unsafe fn range_out_of(sh: *mut CF2BuildShared) -> *mut CBuildRangeOut {
 #[inline]
 pub unsafe fn sift_r3_par_barrier_join(member: *mut CParMember, bar: *mut u8, pcxt: *mut c_void) {
     unsafe {
-        crate::r3_core_ffi::parbuild::sift_par_barrier_join(member.cast(), bar.cast(), pcxt);
+        crate::sys::crt::parbuild::sift_par_barrier_join(member.cast(), bar.cast(), pcxt);
     }
 }
 #[inline]
 pub unsafe fn sift_r3_par_barrier_finish(member: *mut CParMember) {
-    unsafe { crate::r3_core_ffi::parbuild::sift_par_barrier_finish(member.cast()) };
+    unsafe { crate::sys::crt::parbuild::sift_par_barrier_finish(member.cast()) };
 }
 #[inline]
 pub unsafe fn sift_r3_par_barrier_leave(member: *mut CParMember) {
-    unsafe { crate::r3_core_ffi::parbuild::sift_par_barrier_leave(member.cast()) };
+    unsafe { crate::sys::crt::parbuild::sift_par_barrier_leave(member.cast()) };
 }
 #[inline]
 pub unsafe fn sift_r3_par_lwlock_init(lock: *mut u8, tranche: c_int) {
-    unsafe { crate::r3_f2_gp_ffi::uniq_ffi::sift_r3_uniq_lwlock_init(lock.cast(), tranche) };
+    unsafe { crate::f2::storage::l0::uniq::sift_r3_uniq_lwlock_init(lock.cast(), tranche) };
 }
 
 #[inline]
@@ -236,7 +216,7 @@ pub unsafe fn sift_r3_par_worker_end(w: *mut CParWorker) {
     unsafe { sift_par_worker_end(w.cast()) };
 }
 
-pub use crate::r3_f2_gp_ffi::build_ffi::pg_par_val::{
+pub use crate::f2::storage::build::core::pg_par_val::{
     sift_r3_par_add_worker_batches, sift_r3_par_barrier_arrive_try, sift_r3_par_barrier_await_try,
     sift_r3_par_barrier_init, sift_r3_par_barrier_lead_try, sift_r3_par_beginscan_parallel_try,
     sift_r3_par_bulk_file_private, sift_r3_par_commit_tranche_try, sift_r3_par_common_init,
@@ -291,7 +271,7 @@ unsafe fn leader_publish_codecs(
     // SAFETY: `sh`, `leader`, `slots`, `dsa`, `pcxt` are valid.
     unsafe {
         let npart = sift_r3_par_pcxt_nworkers(pcxt) + 1;
-        let mut local_sums: Vec<*const crate::r3_f2_gp_ffi::p1_codecs_ffi::CP1WorkerSummary> =
+        let mut local_sums: Vec<*const crate::f2::storage::codec::p1::CP1WorkerSummary> =
             vec![ptr::null(); npart as usize];
         let mut blobs = vec![ptr::null(); npart as usize];
         let mut lens = vec![0usize; npart as usize];

@@ -7,12 +7,14 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_l0::delvec_algo::dv_gran_merge_union;
 use sift_host::SiftError;
 
-use crate::f2_part_l0_ffi::delvec_l0_wire::sift_dvd_check_stream;
-use crate::f2d_storage_ffi::abi::{CExtent, CPartDesc};
-use crate::r3_f2_gp_ffi::delvec_ffi::dv_delta::{
+use crate::f2::storage::abi::base::{CExtent, CPartDesc};
+use crate::f2::storage::common::{
+    corrupt_err, err_from_buf, invalid_err, raw_slice, raw_slice_mut, scope_alloc, scope_free,
+};
+use crate::f2::storage::l0::delvec::dv_delta::{
     dvd_deserialize_impl, dvd_gran_union_impl, dvd_read_granule_impl, dvd_read_tail_impl,
 };
-use crate::r3_f2_gp_ffi::delvec_ffi::{
+use crate::f2::storage::l0::delvec::{
     CDv, CDvGran, CDvGranuleEntry, CDvHeaderData, CDvHorizon, CDvMark, CDvWalk, CDvXmaxEntry,
     CXidCacheBuf, CXidHorizonCacheBuf, DESC_DV_BLK_OFF, DESC_DV_GEN_OFF, DESC_DV_NBLOCKS_OFF,
     DESC_NGRANULES_OFF, DESC_PART_GEN_OFF, INVALID_BLOCK_NUMBER, SIFT_DV_ALL_DEAD, SIFT_DV_BITMAP,
@@ -22,12 +24,7 @@ use crate::r3_f2_gp_ffi::delvec_ffi::{
     sift_r3_dv_read_page_try, sift_r3_dv_vis_deleted_cached_try, sift_r3_dv_xid_fxid_at,
     xid_is_normal, xid_is_valid,
 };
-use crate::r3_f2_gp_ffi::granule_abi::sift_r3_mcxt_current;
-use crate::r3_f2_gp_ffi::rowbuf_ffi::sift_r3_rb_alloc;
-use crate::r3_f2_gp_ffi::{
-    corrupt_err, err_from_buf, invalid_err, raw_slice, raw_slice_mut, scope_alloc, scope_free,
-    status_from_eb,
-};
+use crate::f2::storage::l0::delvec_wire::sift_dvd_check_stream;
 
 #[derive(Copy, Clone)]
 pub(super) struct Tup {
@@ -56,17 +53,7 @@ pub struct CDvImage {
     pub(super) g: *mut ImageGran,
 }
 
-pub(super) fn alloc_huge(bytes: usize, zero: bool) -> Result<*mut c_void, SiftError> {
-    let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: `sift_r3_rb_alloc` wraps `MemoryContextAllocExtended` in `SIFT_HOST_TRY`.
-    let cx = unsafe { sift_r3_mcxt_current() };
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    let p = unsafe { sift_r3_rb_alloc(cx, bytes.max(1), zero, true, &mut eb) };
-    if p.is_null() {
-        return Err(err_from_buf(status_from_eb(&eb, SiftStatus::ErrOom), &eb));
-    }
-    Ok(p)
-}
+pub(super) use crate::f2::storage::l0::del_ops::pend::alloc_huge;
 
 pub(super) fn xmax_bounds(g: &CDvGran, next: u64) -> (u64, u64) {
     let mut lo = 0u64;
@@ -569,7 +556,7 @@ pub(crate) fn dv_extents_impl(
         unsafe { *out = ptr::null_mut() };
         return Ok(0);
     }
-    if dv_nblocks > SIFT_FSM_MAX_EXTENT {
+    if dv_nblocks > SIFT_FSM_MAX_EXTENT as u32 {
         let mut page = [0u8; SIFT_PAGE_PAYLOAD];
         let mut used = 0u32;
         crate::guard::host_try(|eb| {

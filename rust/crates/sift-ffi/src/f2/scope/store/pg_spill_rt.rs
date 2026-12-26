@@ -18,7 +18,8 @@ use super::pg_leaf::{
 use super::spill_handoff::CSiftHandoffReader;
 
 const SIFT_SCOPE_SPILL_PAGE: usize = 64;
-const SIFT_SCOPE_SPILL_SLOTS: usize = 32;
+
+use crate::f2::consts::SIFT_SCOPE_SPILL_SLOTS;
 use crate::f2::scope::common::SIFT_LZ4F_MAGIC;
 
 #[inline]
@@ -58,9 +59,9 @@ pub(crate) struct CSiftScopeSpill {
     pub wlen: u32,
     pub need_seek: bool,
     pub pad2: [u8; 3],
-    pub rbuf: [*mut c_char; SIFT_SCOPE_SPILL_SLOTS],
-    pub rblk: [u32; SIFT_SCOPE_SPILL_SLOTS],
-    pub lru: [u64; SIFT_SCOPE_SPILL_SLOTS],
+    pub rbuf: [*mut c_char; SIFT_SCOPE_SPILL_SLOTS as usize],
+    pub rblk: [u32; SIFT_SCOPE_SPILL_SLOTS as usize],
+    pub lru: [u64; SIFT_SCOPE_SPILL_SLOTS as usize],
     pub lru_clock: u64,
     pub blks_decompressed: u64,
     pub bytes_decompressed: u64,

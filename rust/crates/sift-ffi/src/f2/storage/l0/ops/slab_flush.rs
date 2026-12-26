@@ -6,10 +6,10 @@ use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::r3_f2_gp_ffi::err_from_buf;
-use crate::r3_f2_gp_ffi::granule_part_ffi::write_abi::SIFT_CELL_INT;
-use crate::r3_f2_gp_ffi::l0_ffi::hot::{hot_flush_impl, lock_range_impl};
-use crate::r3_f2_gp_ffi::l0_ffi::{
+use crate::f2::storage::common::err_from_buf;
+use crate::f2::storage::granule::part::write_abi::SIFT_CELL_INT;
+use crate::f2::storage::l0::ops::hot::{hot_flush_impl, lock_range_impl};
+use crate::f2::storage::l0::ops::{
     CL0Bounds, INVALID_BLOCK_NUMBER, SIFT_BOUND_BYTES, SIFT_BOUND_TID_MAX, SIFT_L0B_HAS_KEYS,
     SIFT_L0B_HAS_TIME0, SIFT_L0B_HAS_TIME1, SIFT_L0B_NONEMPTY, SIZEOF_SIFT_CELL, cell_i,
     cell_isnull, cell_tag, sift_f2_spec_key_sig, sift_l0_bounds_contains, sift_r3_l0_bound_set_tid,
@@ -20,18 +20,14 @@ use crate::r3_f2_gp_ffi::l0_ffi::{
     sift_r3_l0_post_flush_try, sift_r3_l0_slab_flush_at_prep_try, sift_r3_l0_slab_flush_cold_try,
     sift_r3_l0_slab_is_href_try, spec_kinds, spec_ncols, spec_nsort, spec_time_cols,
 };
-use crate::r3_f2_gp_ffi::uniq_ffi::pe_part_id;
+use crate::f2::storage::l0::uniq::pe_part_id;
 
-#[allow(unused_imports)]
-use crate::f2::consts::PART_LOCK_CHANGE;
-#[allow(unused_imports)]
-use crate::f2::consts::PART_LOCK_FLUSH;
+use crate::f2::consts::{PART_LOCK_CHANGE, PART_LOCK_FLUSH};
 
 // ---- Direct non-throwing C exports ----
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_l0_bounds_set_keys(
     b_ptr: *mut CL0Bounds,
     key_sig: u32,
@@ -53,7 +49,6 @@ pub unsafe extern "C" fn sift_l0_bounds_set_keys(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_l0_bounds_empty_known(spec: *const c_void) -> CL0Bounds {
     let mut b = CL0Bounds::default();
     if spec.is_null() {
@@ -77,7 +72,6 @@ pub unsafe extern "C" fn sift_l0_bounds_empty_known(spec: *const c_void) -> CL0B
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_l0_bounds_from_cells(
     spec: *const c_void,
     key: *const u8,

@@ -1,52 +1,40 @@
 //! Direct Rust orchestration replacing `src/col/f2/preagg/build_index_cd.c`.
 
-#[inline]
-unsafe fn sift_f2c_current_mem_ctx() -> *mut HostMemCtx {
-    unsafe { (crate::f2::preagg::pdl_pg::preagg_core::sift_f2c_current_mem_ctx()).cast() }
-}
-use crate::f2d_storage_ffi::trampolines_api::sift_granule_state_ensure_compat;
-use crate::r3_f2_gp_ffi::f2_part_ffi::api::sift_part_read_section;
+use crate::f2::preagg::api::am_bridge::sift_f2c_current_mem_ctx;
+use crate::f2::storage::part::base::api::sift_part_read_section;
+use crate::f2::storage::root::trampolines::sift_granule_state_ensure_compat;
 
+use crate::f2::preagg::api::am_bridge::sift_part_open_desc;
 #[inline]
-unsafe fn sift_part_open_desc(
-    rel: *mut c_void,
-    desc: *const SiftPartDesc,
-    part_id: u32,
-) -> *mut c_void {
-    unsafe { crate::r3_f2_gp_ffi::f2_part_ffi::api::sift_part_open_desc(rel, desc.cast(), part_id) }
-}
-#[inline]
-unsafe fn sift_dv_read(
+pub(crate) unsafe fn sift_dv_read(
     rel: *mut c_void,
     desc: *const SiftPartDesc,
     part_id: u32,
     grows: *const u16,
 ) -> *mut c_void {
     unsafe {
-        (crate::r3_f2_gp_ffi::delvec_ffi::api::sift_dv_read(rel, desc.cast(), part_id, grows))
-            .cast()
+        (crate::f2::storage::l0::delvec::api::sift_dv_read(rel, desc.cast(), part_id, grows)).cast()
     }
 }
-use crate::f2::preagg::inline_compat::pg_memctx_switch as MemoryContextSwitchTo;
-use crate::f2::preagg::inline_compat::preagg_part_delta_ok as sift_preagg_part_delta_ok;
-use core::ffi::{c_char, c_int, c_void};
+use crate::f2::preagg::inline_compat::{
+    pg_memctx_switch as MemoryContextSwitchTo, preagg_part_delta_ok as sift_preagg_part_delta_ok,
+};
+use core::ffi::{c_int, c_void};
 use core::mem::{MaybeUninit, size_of};
 use core::ptr;
 use sift_abi::format::SIFT_PART_FLAG_DV_SETTLED;
 
-#[allow(unused_imports)]
 use crate::f2::consts::SIFT_PREAGG_DEAD_MAX;
-use crate::f2::preagg::common::SIFT_DERIVED_BATCH_CD;
-use crate::f2::preagg::common::SIFT_DERIVED_HAS_WHERE_EXC;
-use crate::f2::preagg::common::SIFT_DERIVED_PART_PARTIALS;
-use sift_abi::HostMemCtx;
+use crate::f2::preagg::common::{
+    SIFT_DERIVED_BATCH_CD, SIFT_DERIVED_HAS_WHERE_EXC, SIFT_DERIVED_PART_PARTIALS,
+};
 use sift_abi::ffi::CSiftGranuleDesc;
 use sift_abi::pg::{INVALID_BLOCK_NUMBER, PG_MAX_ALLOC_SIZE};
 
 use crate::f2::manifest::col_delta_overlay::iter::sift_col_delta_gran_map;
-use crate::f2_derived_compact_ffi::{SiftPartDesc, host_alloc_bytes};
-use crate::r3_f2_gp_ffi::granule_part_ffi::write_abi::{CPartIn, CSecInput};
-use crate::r3_f2_pc_ffi::pg_rs_call;
+use crate::f2::storage::abi::SiftPartDesc;
+use crate::f2::storage::common::{host_alloc_bytes, pg_rs_call};
+use crate::f2::storage::granule::part::write_abi::{CPartIn, CSecInput};
 
 use super::super::derived_abi::{SiftDerivedBuildPrefix, SiftDerivedRecord};
 use super::super::derived_budget::sift_derived_progress_carried;
@@ -67,31 +55,24 @@ use super::cd_stamp::{
 use super::delta_merge::sift_preagg_dv_subtract_section;
 use super::{CPreaggDvGran, CPreaggDvPart, try_append_copied_sec};
 
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_DERIVED_BATCH_DV;
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_PREAGG_GLOBAL;
-use crate::f2::preagg::common::SIFT_DERIVED_BASE_DICT_REF;
-use crate::f2::preagg::common::SIFT_DERIVED_GLOBAL_MEMBER;
-use crate::f2::preagg::common::SIFT_DERIVED_GRANULE_LINKS;
-use crate::f2::preagg::common::SIFT_DERIVED_PART_ID;
-use crate::f2::preagg::common::SIFT_DERIVED_UNSETTLED_DV;
+use crate::f2::consts::{SIFT_DERIVED_BATCH_DV, SIFT_PREAGG_GLOBAL};
+use crate::f2::preagg::common::{
+    SIFT_DERIVED_BASE_DICT_REF, SIFT_DERIVED_GLOBAL_MEMBER, SIFT_DERIVED_GRANULE_LINKS,
+    SIFT_DERIVED_PART_ID, SIFT_DERIVED_UNSETTLED_DV,
+};
 
-use crate::f2::preagg::common::MemoryContextDelete;
-use crate::f2::preagg::common::MemoryContextReset;
-#[allow(dead_code)]
+use crate::f2::preagg::common::{MemoryContextDelete, MemoryContextReset};
 #[inline]
-unsafe fn sift_part_granule_dir(rel: *mut c_void, part: *const c_void) -> *const CSiftGranuleDesc {
+pub(crate) unsafe fn sift_part_granule_dir(
+    rel: *mut c_void,
+    part: *const c_void,
+) -> *const CSiftGranuleDesc {
     // SAFETY: delegates to canonical extern "C" declaration in `crate::f2::preagg::common`.
     unsafe { crate::f2::preagg::common::sift_part_granule_dir(rel, part.cast_mut().cast()) }.cast()
 }
 use crate::f2::preagg::common::bms_next_member;
 
-#[inline]
-unsafe fn sift_mem_allocset_create(parent: *mut c_void, name: *const c_char) -> *mut c_void {
-    // SAFETY: calls `sift-ffi` Rust implementation directly.
-    unsafe { crate::r3_core_ffi::crt::runtime_ext::sift_mem_allocset_create(parent, name) }
-}
+use crate::f2::storage::compact::exec_core::pg_leaves::sift_mem_allocset_create;
 
 unsafe fn open_base_no_remap(
     base: *const super::abi::CDerivedBase,

@@ -1,6 +1,6 @@
 //! Lazy stored materialization, index spec probing, and list-lookup init (`map_preagg_bind.c`).
 
-pub(crate) use crate::f2e_f2agg_ffi::leaf_f2e::{
+pub(crate) use crate::f2::agg::leaf::ops::{
     sift_pg_map_list_append, sift_pg_map_probe_preagg_index, sift_pg_map_spec_probe_meta,
     sift_pg_map_stored_candidates, sift_pg_map_stored_open, sift_pg_map_two_filter_dims_ok,
     sift_pg_map_two_finish_dead_lookup,
@@ -13,43 +13,34 @@ use sift_abi::agg::SAGG_COUNT;
 use sift_abi::{HostMemCtx, SiftErrBuf};
 
 use super::{sift_agg_elem_eval_cols, spec_ring_get_rs, spec_ring_put_rs};
-use crate::agg_exec_f2_ffi::expr_str::CSiftAggCol;
-use crate::f2_part_l0_ffi::zone_verdict::SiftColPred;
-use crate::f2d_storage_ffi::abi_structs::CSiftColSchema;
-use crate::f2e_f2agg_ffi::host_alloc_in;
-use crate::f2e_f2agg_ffi::map_abi::{
+use crate::agg_core::exec::expr_str::CSiftAggCol;
+use crate::f2::agg::common::{err_failed, host_alloc_in};
+use crate::f2::agg::map::abi::{
     CMapBindLayout, CMapLazyStored, CMapPreagg, CMapPreaggStored, CMapTwoExtPlan, CMapUnRun,
     SIFT_AGG_MAX_KEYS,
 };
-use crate::f2e_f2agg_ffi::map_contract_ffi::{
-    map_layout_req_dims_ok_rs, sift_pg_map_elem_filter_only,
-};
-use crate::f2e_f2agg_ffi::map_dim_ffi::init::{
+use crate::f2::agg::map::contract::{map_layout_req_dims_ok_rs, sift_pg_map_elem_filter_only};
+use crate::f2::agg::map::dim::init::{
     sift_pg_map_cells_month_key_ok, sift_pg_map_host_schema, sift_pg_map_list_nth,
 };
-use crate::f2e_f2agg_ffi::map_emit_ffi::part::{
+use crate::f2::agg::map::emit::part::{
     map_plan_layout_preds_ok_rs, map_sort_stored_rs, sift_pg_map_bms_free, sift_pg_map_list_len,
 };
-use crate::f2e_f2agg_ffi::map_helpers::{map_key_bin, map_preagg_preferred};
-use crate::f2e_f2agg_ffi::preagg_elem::dicts::sift_agg_preagg_fn_ok;
-use crate::f2e_f2agg_ffi::preagg_elem_month::CSiftF2GranOffer;
-use crate::f2e_f2agg_ffi::preagg_source_preds::sift_preagg_cube_covers_preds;
+use crate::f2::agg::map_helpers::{map_key_bin, map_preagg_preferred};
+use crate::f2::agg::preagg::elem::dicts::sift_agg_preagg_fn_ok;
+use crate::f2::agg::preagg::elem_month::CSiftF2GranOffer;
+use crate::f2::agg::preagg::source_preds::sift_preagg_cube_covers_preds;
+use crate::f2::storage::abi::structs::CSiftColSchema;
+use crate::f2::storage::l0::zone_verdict::SiftColPred;
 use crate::r3_aex_ffi::agg_abi::CSiftAggSpec;
 use crate::r3_aex_ffi::unnest_cells::{sift_agg_cells_agg_ok, sift_agg_cells_range_dim};
 use crate::r3_aex_ffi::unnest_plan_ffi::sift_agg_elem_int_bits;
-use crate::r3_f2as_ffi::err_failed;
 
 use crate::abi::SAGG_SRC_ATTR;
-use crate::f2::agg::consts::SAGG_SRC_DIM;
-use crate::f2::agg::consts::SAGG_SRC_ELEM;
-use crate::f2::agg::consts::SIFT_AGG_JOINED_DIM;
+use crate::f2::agg::consts::{SAGG_SRC_DIM, SAGG_SRC_ELEM, SIFT_AGG_JOINED_DIM};
 const SIFT_AGG_ORD_LEAF: c_int = -2;
-#[allow(unused_imports)]
 use crate::abi::consts::SIFT_AGG_SCALE_DATUM;
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_PREAGG_GRANULE;
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_PREAGG_PART;
+use crate::f2::consts::{SIFT_PREAGG_GRANULE, SIFT_PREAGG_PART};
 
 #[inline]
 unsafe fn sift_agg_elem_null_cast_raises(el: *const c_void, kind: c_int) -> bool {
@@ -155,7 +146,7 @@ pub(crate) unsafe fn map_materialize_lazy_stored_rs(
                 }
                 added = true;
             } else {
-                crate::f2e_f2agg_ffi::host_free_ptr(st);
+                crate::f2::agg::common::host_free_ptr(st);
             }
         }
         if added {
@@ -393,7 +384,7 @@ pub(crate) unsafe fn map_open_stored_rs(m: *mut CMapPreagg, err: *mut SiftErrBuf
                     mr.stored_granules = true;
                 }
             } else {
-                crate::f2e_f2agg_ffi::host_free_ptr(st.cast());
+                crate::f2::agg::common::host_free_ptr(st.cast());
             }
         }
         map_sort_stored_rs(m, heap, base, err);

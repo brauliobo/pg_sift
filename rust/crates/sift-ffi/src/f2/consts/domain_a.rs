@@ -1,10 +1,5 @@
 //! Canonical Format 2 domain C-ABI constants.
 
-#![allow(dead_code)]
-
-#[allow(unused_imports)]
-use core::ffi::c_char;
-
 pub const EM_HLL_M: usize = 0x800;
 pub const F2T_VEC_WORDS: usize = 32;
 pub const FIRST_LOW_INVALID_HEAP_ATTNUM: i32 = -7;

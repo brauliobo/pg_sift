@@ -3,13 +3,13 @@ use core::ptr;
 
 use sift_vec::{VEC_LEN, VEC_WORDS};
 
-use crate::agg_exec_f2_ffi::{CSiftVec, SVEC_I64, SVEC_STRVIEW, SVEC_UUID};
-use crate::f2e_f2agg_ffi::agg_totals::CAggAcc;
-use crate::f2e_f2agg_ffi::preagg_elem_month::{
+use crate::agg_core::exec::{CSiftVec, SVEC_I64, SVEC_STRVIEW, SVEC_UUID};
+use crate::f2::agg::preagg::elem_month::{
     CSiftPreaggCubeDesc, SIFT_DATEBIN_DAY, SIFT_PDIM_DATE_DAY, SIFT_PDIM_DICT32, SIFT_TS_END_VALID,
     SIFT_TS_MIN_VALID, pag_floor_div,
 };
-use crate::f2e_f2agg_ffi::preagg_scope::{CSiftKeyDict, CSiftPreaggGroupHdr};
+use crate::f2::agg::preagg::scope::{CSiftKeyDict, CSiftPreaggGroupHdr};
+use crate::f2::agg::source::totals::CAggAcc;
 
 use super::*;
 use sift_abi::SiftErrBuf;
@@ -69,7 +69,7 @@ pub unsafe extern "C" fn sift_agg_preagg_fcols_reset(f: *mut SiftPreaggFcols, pb
         }
         let mut fc = CFcolInfo::default();
         // SAFETY: `c < fr.nfcols`.
-        unsafe { crate::f2e_f2agg_ffi::fcol_at(fr.spec, c as c_int, &mut fc) };
+        unsafe { crate::f2::agg::abi_readers::fcol_at(fr.spec, c as c_int, &mut fc) };
         let vtype = if d == -2 {
             if fc.agg_class == SAGG_C_TEXT {
                 SVEC_STRVIEW
@@ -90,7 +90,7 @@ pub unsafe extern "C" fn sift_agg_preagg_fcols_reset(f: *mut SiftPreaggFcols, pb
         // SAFETY: `c < fr.nfcols`.
         unsafe {
             let vp = fr.vec.add(c);
-            *vp = crate::f2e_f2agg_ffi::make_sift_vec(
+            *vp = crate::f2::agg::common::make_sift_vec(
                 (*vp).data,
                 fr.valid.add(c * VEC_WORDS),
                 0,
@@ -195,10 +195,10 @@ pub unsafe fn sift_agg_preagg_fcols_gather_star(
         let mut fc = CFcolInfo::default();
         // SAFETY: `c < fr.nfcols`.
         unsafe {
-            crate::f2e_f2agg_ffi::fcol_at(fr.spec, c as c_int, &mut fc);
+            crate::f2::agg::abi_readers::fcol_at(fr.spec, c as c_int, &mut fc);
             let vp = fr.vec.add(c);
             ptr::write_bytes((*vp).valid, 0, VEC_WORDS);
-            crate::f2e_f2agg_ffi::star_gather_col(
+            crate::f2::agg::abi_readers::star_gather_col(
                 *dims.add(fc.dim as usize),
                 fc.slot,
                 (*vp).r#type == SVEC_STRVIEW,

@@ -8,44 +8,46 @@ use sift_abi::format::SIFT_PART_EXT_PREAGG;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_agg::two_preagg::comp_exec::STWO_AGG_BIN_COUNT;
 
-use crate::f2_source::cohort_kmap::two_preagg_cell_passes;
-use crate::f2_source::two_core::abi::{
+use crate::f2::agg::common::{
+    err_failed, finish_out, sift_host_pg_mcxt_delete, sift_host_pg_mcxt_reset,
+};
+use crate::f2::agg::map::cohort_kmap::two_preagg_cell_passes;
+use crate::f2::agg::preagg::dist::{
+    sift_agg_preagg_dist3_cells_ok, sift_agg_preagg_elem_cal_ok, sift_agg_preagg_elem_post_vis_ok,
+    sift_agg_preagg_elem_verify_cells,
+};
+use crate::f2::agg::preagg::elem::sift_agg_preagg_preds_pass_or_partial;
+use crate::f2::agg::preagg::elem_month::{
+    CSiftF2GranOffer, CSiftPreaggCubeDesc, CSiftPreaggMonthPlan, sift_agg_preagg_partial_months,
+};
+use crate::f2::agg::two::core::abi::{
     CTwoPreaggCtx, TWO_DERIVED_BATCH_CD, TWO_GDESC_HAS_PREAGG, TWO_MAX_AGGS, TWO_PAG_WIRE_SOA,
     TWO_PPASS_FULL, TWO_PPASS_NONE, TWO_PREAGG_DEAD_MAX, TWO_PREAGG_GRANULE, TWO_SEC_DERIVED_LIST,
     dead_baked, gran_nulls_all_have, gran_nulls_none_have_mask, pag_group, reads_for_aggs,
     stored_slot,
 };
-use crate::f2_source::two_core::comp::{
+use crate::f2::agg::two::core::comp::{
     two_preagg_entity_gran_ok, two_preagg_pair_gran_ok, two_preagg_pair_note_gran,
     two_preagg_verify_ext_gran, two_preagg_verify_month_unit,
 };
-use crate::f2_source::two_core::pg::{
+use crate::f2::agg::two::core::pg::{
     sift_agg_preagg_rows_known, sift_f2agg_mcxt_create, sift_f2pg_two_gran_nulls_read,
     sift_f2pg_two_gran_read, sift_f2pg_two_mcxt_alloc, sift_f2pg_two_mcxt_switch,
     sift_f2pg_two_note_elem_hit, sift_f2pg_two_rel_has_emb_preagg,
 };
-use crate::f2_source::two_core::spine::two_preagg_verify_jexpr_gran;
-use crate::f2_source::two_fill::derived::{
+use crate::f2::agg::two::core::spine::two_preagg_verify_jexpr_gran;
+use crate::f2::agg::two::fill::derived::{
     sift_derived_list_gran_ok, two_preagg_bind_or_try_granule, two_preagg_read_rel,
 };
-use crate::f2_source::two_shared::cache::{
+use crate::f2::agg::two::shared::cache::{
     two_preagg_has_viable_stored, two_preagg_shared_read_gran, two_preagg_shared_sel_get,
 };
-use crate::f2_source::{err_failed, finish_out, sift_host_pg_mcxt_delete, sift_host_pg_mcxt_reset};
-use crate::f2c_preagg_derived_ffi::delta_rows_api::sift_preagg_dead_rows;
-use crate::f2d_storage_ffi::abi_structs::CSiftPartDesc;
-use crate::f2e_f2agg_ffi::preagg_dist::{
-    sift_agg_preagg_dist3_cells_ok, sift_agg_preagg_elem_cal_ok, sift_agg_preagg_elem_post_vis_ok,
-    sift_agg_preagg_elem_verify_cells,
-};
-use crate::f2e_f2agg_ffi::preagg_elem::sift_agg_preagg_preds_pass_or_partial;
-use crate::f2e_f2agg_ffi::preagg_elem_month::{
-    CSiftF2GranOffer, CSiftPreaggCubeDesc, CSiftPreaggMonthPlan, sift_agg_preagg_partial_months,
-};
-use crate::f2e_f2agg_ffi::two_preagg_star_read::{CSiftPreaggReadSpec, two_preagg_star_read_spec};
+use crate::f2::agg::two::star_read::{CSiftPreaggReadSpec, two_preagg_star_read_spec};
+use crate::f2::preagg::delta_rows_api::sift_preagg_dead_rows;
+use crate::f2::storage::abi::structs::CSiftPartDesc;
+use crate::f2::storage::part::base::read::sift_part_section;
+use crate::f2::storage::preagg::v2_wire::CPreaggGran;
 use crate::r3_aex_ffi::group_cells::sift_agg_group_takes_cells;
-use crate::r3_f2_gp_ffi::f2_part_ffi::read::sift_part_section;
-use crate::r3_f2_pc_ffi::preagg_v2_wire::CPreaggGran;
 use sift_abi::format::SIFT_PCUBE_PER_FACT;
 
 use super::par::{two_preagg_batch_add, two_preagg_batch_is_sync, two_preagg_batch_sel_scratch};
@@ -108,7 +110,7 @@ unsafe fn two_preagg_try_cube(
         let offer = &*o;
         let allow_partial = ctx.allow_partial_month
             && !(!ctx.pb.derived.is_null()
-                && crate::f2_source::two_core::abi::dlp_lookup_stale(ctx.pb.derived));
+                && crate::f2::agg::two::core::abi::dlp_lookup_stale(ctx.pb.derived));
         ctx.mplan = CSiftPreaggMonthPlan {
             partial: false,
             any_boundary: false,
@@ -354,7 +356,7 @@ unsafe fn two_preagg_try_cube(
                     ctx.pb.has_dist,
                     ((*cd).flags & SIFT_PCUBE_PER_FACT) != 0,
                 );
-                if !crate::f2_source::two_core::abi::call_elem_live_subtract(
+                if !crate::f2::agg::two::core::abi::call_elem_live_subtract(
                     ctx,
                     o,
                     cd,

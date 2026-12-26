@@ -1,10 +1,9 @@
 //! S3 multipart upload (`s3_ops.multipart`) split from `tier_s3.rs`, backed by
 //! `sift-f2-tier::{crypto, s3, sigv4}`.
 
-use crate::f2_store::tier::s3_api::sift_r3_s3_part_min;
+use crate::f2::storage::tier::s3_api::sift_r3_s3_part_min;
 use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_tier::crypto::{EMPTY_SHA256_HEX, SHA256_LEN, Sha256, crc32c_extend, sha256_hex};
@@ -13,15 +12,15 @@ use sift_f2_tier::sigv4::uri_encode;
 use sift_host::SiftError;
 
 use crate::c_host::sift_host_free;
-use crate::f2_store::tier::core::{SIFT_TIER_OK, SiftTierErrC};
+use crate::f2::storage::tier::core::{SIFT_TIER_OK, SiftTierErrC};
 use crate::ffi_guard;
 
-use crate::f2_store::tier::io::{CTierBackend, CTierObjInfo};
-use crate::f2_store::tier::s3::{CCurlReq, CS3Be, http_fail, s3_request};
-use crate::f2_store::tier::upload::cstr_str;
+use crate::f2::storage::tier::io::{CTierBackend, CTierObjInfo};
+use crate::f2::storage::tier::s3::{CCurlReq, CS3Be, http_fail, s3_request};
+use crate::f2::storage::tier::upload::cstr_str;
 
 const S3_MAX_PARTS: u64 = 10_000;
-use crate::f2_store::abi::S3_PART_MIN;
+use crate::f2::storage::abi::S3_PART_MIN;
 
 #[repr(C)]
 struct BufTierSrc {
@@ -41,7 +40,9 @@ unsafe extern "C" fn read_buffer(arg: *mut c_void, off: u64, n: u64, dst: *mut c
     }
 }
 
-use crate::f2_store::tier::policy::op_dispatch::{sift_r3_tier_src_len, sift_r3_tier_src_read_try};
+use crate::f2::storage::tier::policy::op_dispatch::{
+    sift_r3_tier_src_len, sift_r3_tier_src_read_try,
+};
 
 fn multipart_abort(b: &mut CS3Be, key: &str, query: &str) {
     let mut r = CCurlReq {

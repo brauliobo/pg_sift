@@ -14,8 +14,14 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::c_host::{sift_host_check_interrupts, sift_host_colz_available};
-use crate::r3_f2_gp_ffi::f2_part_ffi::read::{part_read_phys_bytes_impl, sift_part_section};
-use crate::r3_f2_gp_ffi::f2_part_ffi::{
+use crate::f2::storage::abi::granule_gp::{
+    SIFT_CC_ALG_LZ4, SIFT_CC_ALG_NONE, SIFT_CC_ALG_ZSTD, sift_colz_decompress, sift_r3_mcxt_current,
+};
+use crate::f2::storage::common::{corrupt_err, err_from_buf, scope_alloc, status_from_eb};
+use crate::f2::storage::l0::gbuf::CByteRange;
+use crate::f2::storage::l0::rowbuf::sift_r3_rb_alloc;
+use crate::f2::storage::part::base::read::{part_read_phys_bytes_impl, sift_part_section};
+use crate::f2::storage::part::base::{
     CWideBlockDesc, CWideChunkLoc, CWideGranIdx, CWideIdxHdr, CWideMeta, CWideNonGranSeg,
     CWideStreamHdr, CWideStreamLoc, SEC_WIDE_STREAMS, SIFT_IOS_MAINT_SEQ, SIFT_PAGE_PAYLOAD,
     SIFT_SEC_FLAG_INLINE, SIFT_WIDE_BLOCK_SIZE, SIFT_WIDE_FORMAT_VER, SIFT_WIDE_FORMAT_VER_1,
@@ -24,12 +30,6 @@ use crate::r3_f2_gp_ffi::f2_part_ffi::{
     part_wide, sift_r3_part_crc32c, sift_r3_part_crc32c_pair, sift_r3_wide_colz_require_try,
     sift_r3_wide_note_disk, sift_r3_wide_note_stream, sift_r3_wide_read_block_try,
 };
-use crate::r3_f2_gp_ffi::gbuf_ffi::CByteRange;
-use crate::r3_f2_gp_ffi::granule_abi::{
-    SIFT_CC_ALG_LZ4, SIFT_CC_ALG_NONE, SIFT_CC_ALG_ZSTD, sift_colz_decompress, sift_r3_mcxt_current,
-};
-use crate::r3_f2_gp_ffi::rowbuf_ffi::sift_r3_rb_alloc;
-use crate::r3_f2_gp_ffi::{corrupt_err, err_from_buf, scope_alloc, status_from_eb};
 
 #[repr(C)]
 struct WideStreamDir {

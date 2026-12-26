@@ -2,17 +2,11 @@
 //! footer parsing, directory planning, and restart/frame-length range verification
 //! (`src/col/f2/cube/opt_stream_v2.c`).
 
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_OPT_DIR_MAGIC;
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_OPT_STREAM_MAGIC_DSET;
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_OPT_STREAM_RESTART;
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_OPT_STREAM_VER_V2;
+use crate::f2::consts::{
+    SIFT_OPT_DIR_MAGIC, SIFT_OPT_STREAM_MAGIC_DSET, SIFT_OPT_STREAM_RESTART, SIFT_OPT_STREAM_VER_V2,
+};
 const OPT_DIR_HDR_SIZE: usize = 72;
 
 /// Exact 32-byte C-ABI mirror of `SiftScopeOptStreamFooter` in `src/col/f2/cube/record.h`.
@@ -39,10 +33,10 @@ pub struct COptDirHdr {
     pub group: COptStreamFooter,
 }
 
-use crate::f2_store::common::{read_u32_le, read_u64_le};
+use crate::f2::storage::common::{read_u32_le, read_u64_le};
 
 #[inline]
-fn read_u16_le(b: &[u8], off: usize) -> u16 {
+pub(crate) fn read_u16_le(b: &[u8], off: usize) -> u16 {
     u16::from_le_bytes([b[off], b[off + 1]])
 }
 

@@ -47,8 +47,10 @@ use crate::f2::manifest::common::SIFT_FSM_PAGE_HDR_SIZE;
 
 // SiftShrinkBlock enum values
 pub(crate) const SIFT_SHRINK_OPEN: c_int = 0;
-pub(crate) const SIFT_SHRINK_STANDBY: c_int = 1;
-pub(crate) const SIFT_SHRINK_LOCK: c_int = 2;
+
+pub(crate) use crate::f2::consts::SIFT_SHRINK_STANDBY;
+
+pub(crate) use crate::f2::consts::SIFT_SHRINK_LOCK;
 
 pub use crate::f2::manifest::common::CSiftFsmPageHdr;
 

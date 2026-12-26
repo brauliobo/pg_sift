@@ -8,13 +8,12 @@ use core::ptr;
 use sift_f2_part::prune::SiftVariantExcSummary;
 use sift_host::SiftError;
 
-use crate::f2_store::l0::zone_verdict::SiftZone;
-use crate::f2d_storage_ffi::abi::CColPred;
-use crate::f2d_storage_ffi::abi_structs::{
-    CSiftF2PartPin, CSiftF2Store, CSiftPart, CSiftPartDesc, CSiftPartitionEntry,
+use crate::f2::storage::abi::base::CColPred;
+use crate::f2::storage::abi::structs::{
+    CColView, CSiftF2PartPin, CSiftF2Store, CSiftPart, CSiftPartDesc, CSiftPartitionEntry,
 };
-use crate::f2e_f2agg_ffi::pred::CColView;
-use crate::r3_f2_gp_ffi::scan_ffi::types::CSiftF2Batch;
+use crate::f2::storage::build::scan::types::CSiftF2Batch;
+use crate::f2::storage::l0::zone_verdict::SiftZone;
 
 use super::types::{
     CSiftColDeltaGranMap, CSiftDynZone, CSiftF2GranuleBuf, CSiftScopeL2Root,
@@ -443,19 +442,19 @@ pub(crate) fn pg_unreg_snap(snap: *mut c_void) {
 
 pub(crate) fn pg_errctx_push(buf: &mut [u8], rel: *mut c_void) -> Result<(), SiftError> {
     let mut eb = sift_abi::SiftErrBuf::zeroed();
-    let (st, r) = unsafe { crate::r3_f2as_ffi::pg_req::f2_rel_fields(rel, false, &mut eb) };
+    let (st, r) = unsafe { crate::f2::agg::leaf::pg_req::f2_rel_fields(rel, false, &mut eb) };
     if st != sift_abi::SiftStatus::Ok {
         return Err(crate::guard::err_from_buf(st, &eb));
     }
     unsafe {
-        crate::r3_core_ffi::errctx_extlock::sift_errctx_push(buf.as_mut_ptr().cast(), r.u32s[0]);
+        crate::sys::crt::errctx_extlock::sift_errctx_push(buf.as_mut_ptr().cast(), r.u32s[0]);
     }
     Ok(())
 }
 
 pub(crate) fn pg_errctx_pop(buf: &mut [u8]) {
     unsafe {
-        crate::r3_core_ffi::errctx_extlock::sift_errctx_pop(buf.as_mut_ptr().cast());
+        crate::sys::crt::errctx_extlock::sift_errctx_pop(buf.as_mut_ptr().cast());
     }
 }
 

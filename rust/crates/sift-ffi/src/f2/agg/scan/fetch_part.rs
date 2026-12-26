@@ -7,26 +7,26 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 
 use crate::agg_core::exec::f2_proj::CSiftPartDesc;
-use crate::am_table_ffi::col_api::SiftColSchema;
-use crate::f2_part_l0_ffi::zone_verdict::{SiftColDef, SiftColPred, SiftZone};
-use crate::f2_source::pg_leaf::{
+use crate::f2::agg::common::{err_failed, err_status, finish_out};
+use crate::f2::agg::leaf::pg_leaf::{
     CSiftTidIndexEntry as PgTidIndexEntry, pdel_may_hit, sift_f2_pred_nleaves,
     sift_f2as_pg_pa_call_zone_sink, sift_f2as_pg_pin_aux,
 };
-use crate::f2_source::scan_am_exec::{
+use crate::f2::agg::scan::am_exec::{
     pa_deferred_leaf_zone_impl, pa_deferred_load_elems_impl, pa_part_dicts_answer_impl,
     pa_prefetch_window_impl, pa_zones_check_impl, scan_ambeginscan_impl, scan_amendscan_impl,
     scan_amgetbitmap_impl, scan_amrescan_impl, scan_sink_run_impl,
 };
-use crate::f2_source::scan_frontier::CSiftF2Bound;
-use crate::f2_source::{err_failed, err_status, finish_out};
-use crate::f2d_storage_ffi::abi_structs::CSiftF2PartPin;
-use crate::f2e_f2agg_ffi::scan_bridge::CSiftTidIndexEntry;
+use crate::f2::agg::scan::bridge::CSiftTidIndexEntry;
+use crate::f2::agg::scan::frontier::CSiftF2Bound;
+use crate::f2::storage::abi::structs::CSiftF2PartPin;
+use crate::f2::storage::l0::zone_verdict::{SiftColDef, SiftColPred, SiftZone};
+use crate::table::col::api::SiftColSchema;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_part::prune::SIFT_ZONE_NONE;
 
 // Verified byte offsets in `IndexScanDescData` and `F2Scan` (`col/f2/scan/int.h`).
-use crate::f2_source::consts::{
+use crate::f2::agg::consts::{
     OFF_S_BOUND, OFF_S_BOUND_SINK_LEAF, OFF_S_BRIDGE, OFF_S_GRAN_ARG, OFF_S_GRAN_SINK, OFF_S_GRANS,
     OFF_S_NPRED, OFF_S_NRET, OFF_S_NSINK_LEAVES, OFF_S_NSKIP_GENS, OFF_S_PART_DICT_SINK,
     OFF_S_PART_SINK, OFF_S_PINNED_PLAN, OFF_S_PINWIN, OFF_S_PREDS, OFF_S_RET_LEAF, OFF_S_ROUTER,
@@ -65,10 +65,7 @@ unsafe fn get_at<T: Copy>(base: *const u8, off: usize) -> T {
     unsafe { ptr::read(base.add(off).cast::<T>()) }
 }
 
-#[inline]
-unsafe fn sift_cdi_map_remaps(cd_map: *const c_void, g: u32) -> bool {
-    unsafe { crate::f2_storage::col_delta::srv_scan::sift_cdi_map_remaps(cd_map.cast(), g) }
-}
+use crate::f2::agg::scan::bridge::sift_cdi_map_remaps;
 
 /* ---- 15 zero-hook direct F2Scan setter exports (`fetch.c`) ---- */
 
@@ -523,7 +520,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_pa_zones_answer(
             break 'body false;
         }
         let zbuf: *mut CSiftF2PartZone = unsafe {
-            crate::f2::agg::compat::f2_source::proj_sort_open::alloc_host_array(
+            crate::f2::agg::proj::sort_open::alloc_host_array(
                 ptr::null_mut(),
                 nsink as usize,
                 8,

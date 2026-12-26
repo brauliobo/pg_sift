@@ -1,7 +1,7 @@
 //! FFI bridge for `sift-f2-compact::xform_ops` backing
 //! `src/col/f2/compact/{transform_resolve,transform_log_gc}.c`.
 
-use crate::f2d_storage_ffi::compact_visit;
+use crate::f2::storage::common::compact_visit;
 use core::ffi::c_void;
 use core::ptr;
 use sift_f2_compact::visit::CompactVisit;
@@ -24,21 +24,18 @@ use sift_f2_wire::transform_log::{
 };
 use sift_host::SiftError;
 
-use crate::f2d_storage_ffi::abi::pg_alloc;
-use crate::f2d_storage_ffi::abi_structs::{
-    CSiftCompactLineageGran, CSiftCompactLineageSrc, CSiftTransformEventView,
-};
-use crate::f2d_storage_ffi::xform_root_cache_ffi::{
+use crate::f2::storage::abi::base::pg_alloc;
+use crate::f2::storage::abi::structs::{CSiftCompactLineageSrc, CSiftTransformEventView};
+use crate::f2::storage::common::{err_from_buf, invalid_err, oom_err};
+use crate::f2::storage::compact::xform_root_cache::{
     CSiftTransformDirEntry, CSiftTransformOutEntry, CSiftTransformRootView,
 };
-use crate::f2d_storage_ffi::{err_from_buf, invalid_err, oom_err};
 use crate::ffi_guard;
 use crate::guard::opt_slice;
 
 pub use sift_abi::ffi::CSiftCompactLineageHdr;
 
 /// C-ABI mirror of `SiftCompactLineageView` (120 bytes).
-#[allow(unused_imports)]
 pub use crate::f2::storage::compact::lineage::CSiftCompactLineageView;
 
 /// C-ABI mirror of `SiftLineageLogHdr` (16 bytes).
@@ -83,7 +80,6 @@ pub struct CSiftLineageEvent {
 }
 
 /// C-ABI mirror of `SiftLineageLog` (40 bytes).
-#[allow(unused_imports)]
 pub use crate::f2::scope::store::prebuilt_lineage::CSiftLineageLog;
 
 /// C-ABI mirror of `SiftTransformPreaggCorrs` (48 bytes).
@@ -234,18 +230,7 @@ pub(crate) fn rust_src_to_c(s: &CompactLineageSrc) -> CSiftCompactLineageSrc {
     }
 }
 
-#[inline]
-pub(crate) fn c_src_to_rust(s: &CSiftCompactLineageSrc) -> CompactLineageSrc {
-    CompactLineageSrc {
-        src_gen: s.src_gen,
-        dv_gen: s.dv_gen,
-        live_rows: s.live_rows,
-        ndead: s.ndead,
-        ngranules: s.ngranules,
-        flags: s.flags,
-        reserved: s.reserved,
-    }
-}
+pub(crate) use crate::f2::storage::compact::lineage::to_src_rs as c_src_to_rust;
 
 /// Shared `sift_w14_xform_read_event_try` wrapper used by both `xform_ops_ffi` and `xform_gc_ffi`.
 pub(crate) fn read_xform_event_via_c(
@@ -260,7 +245,7 @@ pub(crate) fn read_xform_event_via_c(
     let mut eb = SiftErrBuf::default();
     // SAFETY: direct Rust-to-Rust call to `sift_rs_xform_read_event_full`.
     let st = unsafe {
-        crate::f2d_storage_ffi::xform_batch_ffi::sift_rs_xform_read_event_full(
+        crate::f2::storage::compact::xform_batch::sift_rs_xform_read_event_full(
             rel, &ce, load_corrs, &mut ev, &mut ok, &mut eb,
         )
     };
@@ -395,7 +380,7 @@ impl PgResolveHost {
         // SAFETY: `ev` populated by C trampoline; freed immediately after copy.
         let res = unsafe { event_view_to_owned(ev) };
         // SAFETY: frees `ev`'s C allocations via direct Rust call.
-        unsafe { crate::f2d_storage_ffi::xform_batch_ffi::sift_transform_event_free(ev) };
+        unsafe { crate::f2::storage::compact::xform_batch::sift_transform_event_free(ev) };
         res.map(Some)
     }
 }
@@ -416,7 +401,7 @@ impl ResolveHost for PgResolveHost {
         let mut eb = SiftErrBuf::default();
         // SAFETY: direct Rust-to-Rust call to `sift_rs_xform_read_cached_part_ev`.
         let st = unsafe {
-            crate::f2d_storage_ffi::xform_batch_ffi::sift_rs_xform_read_cached_part_ev(
+            crate::f2::storage::compact::xform_batch::sift_rs_xform_read_cached_part_ev(
                 self.rel, part_gen, header_blk, &mut ev, &mut ok, &mut eb,
             )
         };
@@ -461,7 +446,7 @@ impl ResolveHost for PgResolveHost {
         let mut eb = SiftErrBuf::default();
         // SAFETY: direct Rust-to-Rust call to `sift_rs_xform_read_part_ev`.
         let st = unsafe {
-            crate::f2d_storage_ffi::xform_batch_ffi::sift_rs_xform_read_part_ev(
+            crate::f2::storage::compact::xform_batch::sift_rs_xform_read_part_ev(
                 self.rel,
                 self.part.cast(),
                 &mut ev,
@@ -545,7 +530,7 @@ pub unsafe extern "C" fn sift_rs_xform_resolve_preagg(
             let mut eb = SiftErrBuf::default();
             // SAFETY: direct Rust-to-Rust call to `sift_rs_xform_build_folded_gs`.
             let st = unsafe {
-                crate::f2d_storage_ffi::compact_digest_ffi::sift_rs_xform_build_folded_gs(
+                crate::f2::storage::compact::digest::sift_rs_xform_build_folded_gs(
                     (&raw const ev_c).cast(),
                     c_srcs.len() as u32,
                     c_srcs.as_ptr().cast(),

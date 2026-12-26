@@ -3,14 +3,14 @@
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::{offset_of, size_of};
 
-use crate::f2_store::meta::lazy::SiftLazyFilter;
-use crate::f2d_storage_ffi::abi::CColPred;
-use crate::f2d_storage_ffi::abi_structs::{
-    CSiftF2PartPin, CSiftF2Rel, CSiftF2Store, CSiftKeyPlan, CSiftPartDesc, CSiftPartitionEntry,
+use crate::f2::storage::abi::base::CColPred;
+use crate::f2::storage::abi::structs::{
+    CColView, CSiftF2PartPin, CSiftF2Rel, CSiftF2Store, CSiftKeyPlan, CSiftPartDesc,
+    CSiftPartitionEntry,
 };
-use crate::f2d_storage_ffi::prune_ffi::CF2TimeWin;
-use crate::f2e_f2agg_ffi::pred::CColView;
-use crate::r3_f2_gp_ffi::scan_ffi::types::{CSiftCfiltPred, CSiftF2Spans, CSiftPointCands};
+use crate::f2::storage::build::scan::types::{CSiftCfiltPred, CSiftF2Spans, CSiftPointCands};
+use crate::f2::storage::meta::lazy::SiftLazyFilter;
+use crate::f2::storage::part::prune::CF2TimeWin;
 
 use super::types::{CPlanSnapshot, CSiftCell, SIFT_DV_MASK_WORDS};
 
@@ -33,14 +33,12 @@ const _: () = assert!(offset_of!(CSiftF2ColMap, phys_kind) == 40);
 const _: () = assert!(offset_of!(CSiftF2ColMap, missing_cell) == 64);
 
 /// Mirror of `SiftStrCell` (16 bytes).
-#[allow(unused_imports)]
 pub use crate::abi::sift_types::CSiftStrCell;
 const _: () = assert!(size_of::<CSiftStrCell>() == 16);
 
-pub use crate::f2_store::abi::{CSiftChunkRef, CSiftDynStats, CSiftDynZone};
+pub use crate::f2::storage::abi::{CSiftChunkRef, CSiftDynStats, CSiftDynZone};
 
 /// Mirror of `SiftGranuleView` (64 bytes).
-#[allow(unused_imports)]
 pub use crate::f2::storage::abi::granule::CGranuleView as CSiftGranuleView;
 const _: () = assert!(size_of::<CSiftGranuleView>() == 64);
 const _: () = assert!(offset_of!(CSiftGranuleView, hdr) == 16);
@@ -103,12 +101,10 @@ const _: () = assert!(offset_of!(CSiftF2GranuleBuf, patch_arg) == 328);
 const _: () = assert!(offset_of!(CSiftF2GranuleBuf, ext_holds) == 408);
 
 /// Mirror of `SiftColDeltaGranMap` (40 bytes).
-#[allow(unused_imports)]
 pub use crate::f2::storage::col_delta::delta_reader::CSiftColDeltaGranMap;
 const _: () = assert!(size_of::<CSiftColDeltaGranMap>() == 40);
 
 /// Mirror of `SiftColDeltaPatch` (16 bytes).
-#[allow(unused_imports)]
 pub use crate::abi::sift_types::CSiftColDeltaPatch;
 const _: () = assert!(size_of::<CSiftColDeltaPatch>() == 16);
 
@@ -127,26 +123,15 @@ pub struct CSiftF2GranCounts {
 const _: () = assert!(size_of::<CSiftF2GranCounts>() == 200);
 const _: () = assert!(offset_of!(CSiftF2GranCounts, point_rows) == 160);
 
-/// Mirror of `SiftF2Bound` (16 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftF2Bound {
-    pub active: bool,
-    pub desc: bool,
-    pub nulls_first: bool,
-    pub _pad: [u8; 5],
-    pub bound: i64,
-}
+pub use crate::f2::agg::scan::frontier::CSiftF2Bound;
 const _: () = assert!(size_of::<CSiftF2Bound>() == 16);
 
 /// Mirror of `SiftPartDict` (40 bytes).
-#[allow(unused_imports)]
 pub use crate::f2::storage::abi::base::CPartDict as CSiftPartDict;
 const _: () = assert!(size_of::<CSiftPartDict>() == 40);
 const _: () = assert!(offset_of!(CSiftPartDict, n) == 4);
 
 /// Mirror of `SiftGranuleDict` (40 bytes).
-#[allow(unused_imports)]
 pub use crate::abi::sift_types::SiftGranuleDict as CSiftGranuleDict;
 const _: () = assert!(size_of::<CSiftGranuleDict>() == 40);
 
@@ -181,7 +166,6 @@ pub struct CSiftDynPred {
 const _: () = assert!(size_of::<CSiftDynPred>() == 56);
 
 /// Mirror of `SiftTidBridge` (240 bytes).
-#[allow(unused_imports)]
 pub use crate::bm25::eval_abi::CSiftTidBridge;
 const _: () = assert!(size_of::<CSiftTidBridge>() == 240);
 
@@ -191,7 +175,7 @@ const _: () = assert!(size_of::<CSiftTidBridge>() == 240);
 pub struct CSiftTblVis {
     pub rel: *mut c_void,
     pub snap: *mut c_void,
-    pub xc: crate::r3_core_ffi::xid_cache::CXidCache,
+    pub xc: crate::sys::crt::xid_cache::CXidCache,
     pub snap_xmin: u64,
     pub serializable: bool,
     pub _pad2a: [u8; 7],
@@ -209,7 +193,6 @@ const _: () = assert!(offset_of!(CSiftTblVis, pd_epoch) == 568);
 const _: () = assert!(offset_of!(CSiftTblVis, pd_cid) == 576);
 
 /// Mirror of `dlist_node` / `dlist_head` (16 bytes).
-#[allow(unused_imports)]
 pub use crate::abi::sift_types::CDlistNode;
 const _: () = assert!(size_of::<CDlistNode>() == 16);
 
@@ -411,22 +394,7 @@ pub struct CSiftStorePart {
 const _: () = assert!(size_of::<CSiftStorePart>() == 128);
 const _: () = assert!(offset_of!(CSiftStorePart, rank) == 120);
 
-/// Mirror of `SiftParPartRef` (456 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftParPartRef {
-    pub _pad0: [u8; 16],
-    pub desc: CSiftPartDesc,
-    pub part_id: u64,
-    pub _pad1: [u8; 8],
-    pub manifest_ver: u64,
-    pub _pad2: [u8; 40],
-    pub g_base: u32,
-    pub _pad3: [u8; 12],
-    pub pd_head: u32,
-    pub _pad4: [u8; 40],
-    pub cd_view_off: u32,
-}
+pub use crate::f2::storage::root::scan::par_host::CSiftParPartRef;
 const _: () = assert!(size_of::<CSiftParPartRef>() == 456);
 const _: () = assert!(offset_of!(CSiftParPartRef, desc) == 16);
 const _: () = assert!(offset_of!(CSiftParPartRef, part_id) == 328);

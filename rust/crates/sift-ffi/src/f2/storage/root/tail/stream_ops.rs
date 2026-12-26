@@ -8,20 +8,18 @@ use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_manifest::wire::SiftPartitionEntry;
 
-use crate::f2_fsm_manifest_ffi::manifest_batch_ffi::sift_rs_mf_batch_put;
-use crate::f2_fsm_manifest_ffi::mf_io::{CSiftSourceCursor, CSiftSourcePage};
-use crate::f2_fsm_manifest_ffi::mf_rt_aux::{
-    sift_source_begin, sift_source_close, source_next_inner,
-};
-use crate::f2_fsm_manifest_ffi::mf_rt_owners::{
+use crate::f2::manifest::batch::sift_rs_mf_batch_put;
+use crate::f2::manifest::mf_io::{CSiftSourceCursor, CSiftSourcePage};
+use crate::f2::manifest::mf_rt_aux::{sift_source_begin, sift_source_close, source_next_inner};
+use crate::f2::manifest::mf_rt_owners::{
     batch_begin_inner, batch_publish_inner, sift_manifest_batch_end,
 };
-use crate::f2_fsm_manifest_ffi::mf_rt_read::find_key_ver_inner;
-use crate::f2d_storage_ffi::abi::pg_free;
-use crate::f2d_storage_ffi::abi_structs::{CSiftPartDesc, CSiftPartitionEntry};
-use crate::f2d_storage_ffi::f2_root_host::F2rCall;
+use crate::f2::manifest::mf_rt_read::find_key_ver_inner;
+use crate::f2::storage::abi::base::pg_free;
+use crate::f2::storage::abi::structs::{CSiftPartDesc, CSiftPartitionEntry};
+use crate::f2::storage::common::pg_alloc_cur;
+use crate::f2::storage::root::host::F2rCall;
 use crate::guard::{host_try, run_ffi};
-use crate::r3_f2_pc_ffi::pg_alloc_cur;
 
 struct SourceGuard {
     cur: CSiftSourceCursor,
@@ -201,14 +199,14 @@ pub unsafe fn sift_f2s3_tail_mf_relist_try(
 
 pub unsafe fn tail_dv_copy_rs(
     rel: *mut c_void,
-    from: *const crate::f2d_storage_ffi::abi::CExtent,
-    to: *const crate::f2d_storage_ffi::abi::CExtent,
+    from: *const crate::f2::storage::abi::base::CExtent,
+    to: *const crate::f2::storage::abi::base::CExtent,
     n: c_int,
     dv_gen: u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    use crate::f2_fsm_manifest_ffi::mf_io::SIFT_PART_ID_ANY;
-    use crate::f2_fsm_manifest_ffi::pg_io::{
+    use crate::f2::manifest::mf_io::SIFT_PART_ID_ANY;
+    use crate::f2::manifest::pg_io::{
         BUFFER_LOCK_SHARE, PgBuf, sift_f2_pg_newlog_write_try, sift_f2_pg_page_expect_try,
     };
     use sift_f2_wire::page::{BLCKSZ, SIFT_PAGE_DATA_OFFSET, SiftPageType};
@@ -243,7 +241,8 @@ pub unsafe fn tail_dv_copy_rs(
                         ptr::copy_nonoverlapping(
                             to.add(1).cast::<u8>(),
                             dst.add(SIFT_PAGE_DATA_OFFSET + DV_HDR_BYTES),
-                            ((n - 1) as usize) * size_of::<crate::f2d_storage_ffi::abi::CExtent>(),
+                            ((n - 1) as usize)
+                                * size_of::<crate::f2::storage::abi::base::CExtent>(),
                         );
                     }
                 }

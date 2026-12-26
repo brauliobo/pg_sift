@@ -10,30 +10,28 @@ use sift_f2_l0::gbuf_algo::{
 };
 use sift_host::SiftError;
 
-use crate::f2d_storage_ffi::granule_abi::{CChunkRef, CStrCell};
-use crate::f2d_storage_ffi::granule_codes_ffi::{
-    sift_rs_granule_point_str, sift_rs_granule_point_tag,
+use crate::f2::storage::abi::granule::{CChunkRef, CStrCell};
+use crate::f2::storage::abi::granule_gp::{
+    SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CENC_ALL_NULL, SIFT_CHUNK_ALL_NULL, SIFT_CHUNK_HAS_KINDS,
+    SIFT_CHUNK_HAS_OVERFLOW, SIFT_ENC_MASK, sift_r3_mcxt_switch,
 };
-use crate::f2d_storage_ffi::granule_core_ffi::{
+use crate::f2::storage::codec::p1::{sift_r3_p1_ctx_mem_allocated, sift_r3_p1_mem_release_os};
+use crate::f2::storage::common::{corrupt_err, raw_slice, raw_slice_mut, scope_alloc};
+use crate::f2::storage::granule::codes::{sift_rs_granule_point_str, sift_rs_granule_point_tag};
+use crate::f2::storage::granule::core::{
     sift_rs_granule_f8, sift_rs_granule_ints, sift_rs_granule_point_f8, sift_rs_granule_point_ints,
     sift_rs_granule_strs_range, sift_rs_granule_tags, sift_rs_granule_tids_head,
 };
-use crate::r3_f2_gp_ffi::del_ops_ffi::delete::sift_r3_del_part_read_sec_try;
-use crate::r3_f2_gp_ffi::gbuf_ffi::{
+use crate::f2::storage::granule::part::CLazyGranule;
+use crate::f2::storage::granule::part::read_exports::{
+    sift_r3_lazy_granule_load, sift_r3_lazy_granule_open_desc,
+};
+use crate::f2::storage::l0::del_ops::delete::sift_r3_del_part_read_sec_try;
+use crate::f2::storage::l0::gbuf::{
     CF2Cell, CGbufPtr, CPinPtr, SEC_TID_INDEX, SIFT_F2_POINT_READS, sift_cache_commit,
     sift_cache_delete_cx_raw, sift_cache_resync_context, sift_cache_room, sift_f2_pin_uncache,
     sift_r3_gb_granule_open_part_try, sift_r3_gb_lru_hold, sift_r3_gb_patch_try,
 };
-use crate::r3_f2_gp_ffi::granule_abi::{
-    SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CENC_ALL_NULL, SIFT_CHUNK_ALL_NULL, SIFT_CHUNK_HAS_KINDS,
-    SIFT_CHUNK_HAS_OVERFLOW, SIFT_ENC_MASK, sift_r3_mcxt_switch,
-};
-use crate::r3_f2_gp_ffi::granule_part_ffi::CLazyGranule;
-use crate::r3_f2_gp_ffi::granule_part_ffi::read_exports::{
-    sift_r3_lazy_granule_load, sift_r3_lazy_granule_open_desc,
-};
-use crate::r3_f2_gp_ffi::p1_codecs_ffi::{sift_r3_p1_ctx_mem_allocated, sift_r3_p1_mem_release_os};
-use crate::r3_f2_gp_ffi::{corrupt_err, raw_slice, raw_slice_mut, scope_alloc};
 
 fn gbuf_resync(gb: CGbufPtr) {
     // SAFETY: `gb` is a valid `SiftF2GranuleBuf` pointer for this call.
@@ -339,7 +337,7 @@ pub unsafe extern "C" fn sift_f2_gbuf_unref(gb_p: *mut c_void) {
 pub unsafe extern "C" fn sift_f2_pin_tidx(p_0: *mut c_void, p_1: *mut c_void) -> *const c_void {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call_out(p_0, core::ptr::null(), |out, eb| {
+        crate::f2::storage::common::pg_rs_call_out(p_0, core::ptr::null(), |out, eb| {
             sift_r3_pin_tidx(p_0, p_1, out, eb)
         })
     }
@@ -403,13 +401,14 @@ pub unsafe extern "C" fn sift_r3_pin_tidx(
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_f2_gbuf_tids`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_gbuf_tids(p_0: *mut c_void) -> *const u64 {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call_out(core::ptr::null_mut(), core::ptr::null(), |out, eb| {
-            sift_r3_gbuf_tids(p_0, out, eb)
-        })
+        crate::f2::storage::common::pg_rs_call_out(
+            core::ptr::null_mut(),
+            core::ptr::null(),
+            |out, eb| sift_r3_gbuf_tids(p_0, out, eb),
+        )
     }
 }
 
@@ -430,11 +429,10 @@ pub unsafe extern "C" fn sift_r3_gbuf_tids(
 ///
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_f2_gbuf_row_next`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_gbuf_row_next(gb_p: *mut c_void, tid: u64, after: c_int) -> c_int {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call_out(core::ptr::null_mut(), -1, |r, eb| {
+        crate::f2::storage::common::pg_rs_call_out(core::ptr::null_mut(), -1, |r, eb| {
             sift_r3_gbuf_row_next(gb_p, tid, after, r, eb)
         })
     }
@@ -471,11 +469,10 @@ pub unsafe extern "C" fn sift_r3_gbuf_row_next(
 ///
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_f2_gbuf_decode`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_gbuf_decode(gb_p: *mut c_void, phys: c_int, kind: c_int) {
     // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
     unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call(core::ptr::null_mut(), |eb| {
+        crate::f2::storage::common::pg_rs_call(core::ptr::null_mut(), |eb| {
             sift_r3_gbuf_decode(gb_p, phys, kind, eb)
         });
     }
@@ -490,27 +487,6 @@ pub unsafe extern "C" fn sift_r3_gbuf_decode(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     crate::ffi_guard!(err, { gbuf_decode_impl(CGbufPtr(gb_p.cast()), phys, kind) })
-}
-
-/// Direct C-ABI entrypoint replacing `sift_f2_gbuf_cell`.
-///
-/// # Safety
-/// Caller upholds PostgreSQL C-ABI invariants for `sift_f2_gbuf_cell`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2_gbuf_cell(
-    rel: *mut c_void,
-    gb_p: *mut c_void,
-    phys: c_int,
-    kind: c_int,
-    row: u16,
-    cell: *mut CF2Cell,
-) -> bool {
-    // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
-    unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call_out(rel, false, |dec, eb| {
-            sift_r3_gbuf_cell(rel, gb_p, phys, kind, row, cell, dec, eb)
-        })
-    }
 }
 
 /// # Safety
@@ -628,23 +604,6 @@ pub unsafe extern "C" fn sift_r3_gbuf_cell(
     })
 }
 
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-/// # Safety
-/// Caller upholds C-ABI invariants for `sift_f2_pin_granule_tids`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2_pin_granule_tids(
-    p_0: *mut c_void,
-    p_1: *mut c_void,
-    p_2: u32,
-    p_3: *mut u64,
-) {
-    // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
-    unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call(p_0, |eb| sift_r3_pin_granule_tids(p_0, p_1, p_2, p_3, eb))
-    };
-}
-
 pub unsafe extern "C" fn sift_r3_pin_granule_tids(
     rel: *mut c_void,
     pin_p: *mut c_void,
@@ -670,7 +629,7 @@ pub unsafe extern "C" fn sift_r3_pin_granule_tids(
             unsafe { sift_r3_lazy_granule_load(rel, &mut lg, &tid_chunk, 1, &mut bytes, eb) }
         })?;
         let mut view =
-            core::mem::MaybeUninit::<crate::f2d_storage_ffi::granule_abi::CGranuleView>::zeroed();
+            core::mem::MaybeUninit::<crate::f2::storage::abi::granule::CGranuleView>::zeroed();
         crate::guard::host_try(|eb| {
             // SAFETY: opens granule view over `lg.rec`.
             unsafe {

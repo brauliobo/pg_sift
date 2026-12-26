@@ -1,77 +1,34 @@
 //! Rust leaf wrappers & migrated orchestration for `preagg_filter`, `preagg_cells`,
 //! `preagg_soa`, `preagg_map`, `preagg_cost_hdr`, `unit_zones`, `card_mstats`, `proj_merge`,
 //! `scan_zones`, `scan_chunk_filter`, `preagg_elem*`, and `preagg_count`.
-#![allow(unused_imports, dead_code)]
 
-use core::ffi::{c_char, c_int, c_void};
-use core::mem::{size_of, zeroed};
+use core::ffi::{c_int, c_void};
+use core::mem::zeroed;
 use core::ptr;
 use core::sync::atomic::{AtomicBool, Ordering};
 
-use sift_abi::agg::{
-    SAGG_C_F64, SAGG_C_TEXT, SAGG_COUNT_STAR, SIFT_CELL_INT, SIFT_VEC_LEN, SIFT_VEC_WORDS,
-    SVEC_DATUM, SVEC_STRVIEW,
-};
-use sift_abi::col::SIFT_COLS_INT;
-use sift_abi::ffi::{CRelFileLocator, CSiftGranuleDesc};
-use sift_abi::pg::INVALID_BLOCK_NUMBER;
-use sift_abi::pg::{
-    BOOLOID, BYTEAOID, FLOAT8OID, INT2OID, INT4OID, INT8OID, INVALID_BUFFER, JSONBOID, TEXTOID,
-};
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::agg::SIFT_VEC_LEN;
+use sift_abi::ffi::CSiftGranuleDesc;
+use sift_abi::{SiftErrBuf, SiftStatus};
 
-use crate::agg_exec_f2_ffi::{CSiftBatchSel, CSiftStrView, CSiftVec};
-use crate::am_table_ffi::col_api::SiftColSchema;
-use crate::f2_part_l0_ffi::zone_verdict::{SiftColDef, SiftColValue, SiftZone};
-use crate::f2c_preagg_derived_ffi::derived_abi::{
-    SiftDerivedLedger, SiftDerivedLinkHeader, SiftDerivedRecord,
-};
-use crate::f2e_f2agg_ffi::agg_totals::CAggAcc;
-use crate::f2e_f2agg_ffi::card_mstats::{CSiftCardJoint, CSiftColCardStats};
-use crate::f2e_f2agg_ffi::leaf_bridge::{
-    A_MCXT_CREATE, A_MCXT_QUERY, A_MEM_TRACKER, A_STAT_PHASE, F2AggLeafArgs, call_a, call_b,
-    pg_chunk_cx, pg_list_free, pg_list_len, pg_list_nth, pg_mcxt_alloc, pg_mcxt_current,
-    pg_mcxt_switch, pg_pfree,
-};
-use crate::f2e_f2agg_ffi::preagg_cells::{
-    CCellsAggInfo, CPreaggCellsView, CSiftPreaggDistRef, CSiftPreaggMeasure,
-};
-use crate::f2e_f2agg_ffi::preagg_core_ffi::abi::CSiftPlanSnapshot;
-use crate::f2e_f2agg_ffi::preagg_cost_hdr::CPreaggCubeStatsCache;
-use crate::f2e_f2agg_ffi::preagg_elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
-use crate::f2e_f2agg_ffi::preagg_filter::{CFilterAggBindInfo, CFilterPredInfo, SiftPreaggFcols};
-use crate::f2e_f2agg_ffi::preagg_scope::CSiftKeyDict;
-use crate::f2e_f2agg_ffi::preagg_soa::CSoaFoldView;
-use crate::f2e_f2agg_ffi::preagg_time::CSiftPreaggQual;
-use crate::f2e_f2agg_ffi::pred::CColView;
-use crate::f2e_f2agg_ffi::two_preagg_star_read::CSiftPreaggReadSpec;
-use crate::f2e_f2agg_ffi::unit_zones::{
-    CSiftUnitZone, sift_rs_unit_zone_apply_patch, sift_rs_unit_zone_from_granule,
-};
+use crate::agg_core::exec::{CSiftBatchSel, CSiftVec};
+use crate::f2::agg::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
+use crate::f2::agg::preagg::scope::CSiftKeyDict;
+use crate::f2::agg::preagg::soa::CSoaFoldView;
+use crate::f2::agg::preagg::time::CSiftPreaggQual;
+use crate::f2::agg::source::pred::CColView;
+use crate::f2::agg::source::totals::CAggAcc;
+use crate::f2::agg::stats::card_mstats::{CSiftCardJoint, CSiftColCardStats};
+use crate::f2::agg::two::star_read::CSiftPreaggReadSpec;
+use crate::f2::storage::l0::zone_verdict::{SiftColDef, SiftZone};
+use crate::f2::storage::leaf_bridge::{A_MEM_TRACKER, A_STAT_PHASE, F2AggLeafArgs, call_a, call_b};
 use crate::r3_aex_ffi::agg_abi::CSiftAggSpec;
-use crate::r3_f2_fm_ffi::col_delta_overlay::CSiftColDeltaGranMap;
-use crate::r3_f2as_ffi::sift_host_pg_mcxt_delete;
 
-use crate::f2::agg::consts::ASRC_DIM;
-use crate::f2::agg::consts::ASRC_DIM_DIST;
-use crate::f2::agg::consts::ASRC_DIST;
-use crate::f2::agg::consts::ASRC_HLL;
-use crate::f2::agg::consts::ASRC_MEAS;
-use crate::f2::agg::consts::SEC_ZONES;
-use crate::f2::agg::consts::SIFT_CARD_MAX_PREDS;
-use crate::f2::agg::consts::SIFT_CSTAT_HAS_NDV;
-use crate::f2::agg::consts::SIFT_DERIVED_READY;
-use crate::f2::agg::consts::SIFT_PAR_PART_L0_SLAB;
-use crate::f2::agg::consts::SIFT_PSYN_HAS_CUBE_STATS;
-use crate::f2::agg::consts::SIFT_PSYN_HAS_FAMILY_META;
-#[allow(unused_imports)]
+use crate::f2::agg::consts::{
+    ASRC_DIM, ASRC_DIM_DIST, ASRC_DIST, ASRC_HLL, ASRC_MEAS, SIFT_CARD_MAX_PREDS,
+    SIFT_CSTAT_HAS_NDV,
+};
 use crate::f2::consts::SIFT_AGG_MAX_KEYS;
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_DERIVED_GLOBAL_GEN;
-use crate::f2::storage::abi::consts::SIFT_PARTENTRY_HAS_COL_DELTA;
-use crate::f2::storage::abi::consts::SIFT_PREAGG_MAX_CUBES;
-use crate::f2::storage::abi::consts::SIFT_VEC_ALIGN;
-use crate::f2::storage::abi::consts::SIFT_VEC_PAD;
 
 pub(super) fn all_rows_sel(n: u16) -> CSiftBatchSel {
     let mut bs: CSiftBatchSel = unsafe { zeroed() };
@@ -92,7 +49,7 @@ pub(crate) unsafe fn sift_f2e_pg_part_dict_load(
     leaf: c_int,
     kind: u32,
     err: *mut SiftErrBuf,
-) -> *const crate::f2e_f2agg_ffi::preagg_elem::CSiftPartDict {
+) -> *const crate::f2::agg::preagg::elem::CSiftPartDict {
     let mut a = F2AggLeafArgs::default()
         .ws_arr([5, kind])
         .ss_arr([leaf])
@@ -100,7 +57,7 @@ pub(crate) unsafe fn sift_f2e_pg_part_dict_load(
     if unsafe { call_b(102, &mut a, err) } != SiftStatus::Ok {
         return ptr::null();
     }
-    a.p[0].cast::<crate::f2e_f2agg_ffi::preagg_elem::CSiftPartDict>()
+    a.p[0].cast::<crate::f2::agg::preagg::elem::CSiftPartDict>()
 }
 
 pub(crate) unsafe fn sift_f2e_pg_gran_hdr_chunk_no_overflow(
@@ -460,13 +417,12 @@ pub(crate) unsafe fn sift_f2e_pg_soa_build_read_spec_masks(
     nquals_out: *mut c_int,
     qual_dim_out: *mut *const c_int,
 ) {
-    let a0 = unsafe {
-        crate::f2e_f2agg_ffi::leaf_bridge::qb(106, 0, 0, &[pa.cast_mut(), pb.cast_mut()])
-    };
+    let a0 =
+        unsafe { crate::f2::storage::leaf_bridge::qb(106, 0, 0, &[pa.cast_mut(), pb.cast_mut()]) };
     let a1 = unsafe {
-        crate::f2e_f2agg_ffi::leaf_bridge::qb(106, 0, 1, &[ptr::null_mut(), pb.cast_mut()])
+        crate::f2::storage::leaf_bridge::qb(106, 0, 1, &[ptr::null_mut(), pb.cast_mut()])
     };
-    let a9 = unsafe { crate::f2e_f2agg_ffi::leaf_bridge::qb(106, 0, 9, &[pa.cast_mut()]) };
+    let a9 = unsafe { crate::f2::storage::leaf_bridge::qb(106, 0, 9, &[pa.cast_mut()]) };
 
     let naggs = a0.s[0];
     let nkeys = a0.s[1];

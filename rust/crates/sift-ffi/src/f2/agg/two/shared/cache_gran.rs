@@ -11,9 +11,15 @@ use sift_f2_agg::two_preagg::shared_coord::{
     SharedCompKey, SharedDimKey, SharedDistKey, SharedGranKey, SharedSelKey,
 };
 
-use crate::f2_source::cohort_kmap::two_preagg_cell_passes;
-use crate::f2_source::err_failed;
-use crate::f2_source::two_core::abi::{
+use crate::f2::agg::common::err_failed;
+use crate::f2::agg::map::cohort_kmap::two_preagg_cell_passes;
+use crate::f2::agg::preagg::elem::sift_agg_preagg_range_month_aligned;
+use crate::f2::agg::preagg::elem_month::{
+    CSiftF2GranOffer, CSiftPreaggCubeDesc, SIFT_PREAGG_MAX_DIMS,
+    sift_agg_preagg_cube_has_month_dim, sift_agg_preagg_date_bounds_month_viable,
+};
+use crate::f2::agg::preagg::source_plan::sift_preagg_cube_has_cal_leaf;
+use crate::f2::agg::two::core::abi::{
     CInterval, CSiftPreaggStored, CTwoCompIndex, CTwoKeyValue, CTwoPartBind, CTwoPreaggCtx,
     TWO_DATEBIN_MONTH, TWO_KEY_ATTR, TWO_KEY_ELEM, TWO_KEY_MONTH, TWO_KEY_SHIFTED_MONTH,
     TWO_MUNIT_MONTH, TWO_PDIM_DATE_DAY, TWO_PDIST_EMPTY, TWO_PDIST_MODE_MASK, TWO_PG_BLCKSZ,
@@ -21,20 +27,14 @@ use crate::f2_source::two_core::abi::{
     TWO_SVEC_STRVIEW, cell_day, is_any_month_dim, pag_dist_ref, pag_group, pg_list_ptrs,
     preagg_span_ref, resolve_key_kind, vstr_make,
 };
-use crate::f2_source::two_core::comp::two_preagg_build_comp_index;
-use crate::f2_source::two_core::pg::{
+use crate::f2::agg::two::core::comp::two_preagg_build_comp_index;
+use crate::f2::agg::two::core::pg::{
     sift_f2pg_two_dist_span_read, sift_f2pg_two_list_copy, sift_f2pg_two_mcxt_switch,
     sift_f2pg_two_pfree, sift_f2pg_two_rel_has_emb_preagg, sift_f2pg_two_rel_id,
     sift_f2pg_two_rstat_inc,
 };
-use crate::f2_source::two_fold::par::{TwoDistSet, TwoFoldGran, two_preagg_cal_key};
-use crate::f2e_f2agg_ffi::preagg_elem::sift_agg_preagg_range_month_aligned;
-use crate::f2e_f2agg_ffi::preagg_elem_month::{
-    CSiftF2GranOffer, CSiftPreaggCubeDesc, SIFT_PREAGG_MAX_DIMS,
-    sift_agg_preagg_cube_has_month_dim, sift_agg_preagg_date_bounds_month_viable,
-};
-use crate::f2e_f2agg_ffi::preagg_source_plan_ffi::sift_preagg_cube_has_cal_leaf;
-use crate::r3_f2_pc_ffi::preagg_v2_wire::CPreaggGran;
+use crate::f2::agg::two::fold::par::{TwoDistSet, TwoFoldGran, two_preagg_cal_key};
+use crate::f2::storage::preagg::v2_wire::CPreaggGran;
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn two_preagg_shared_sel_get(

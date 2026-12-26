@@ -4,8 +4,7 @@
 
 use core::ffi::{CStr, c_char, c_void};
 use core::mem::size_of;
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_abi::col::SIFT_COLTAG_JNULL;
 use sift_abi::{SiftErrBuf, SiftStatus};
@@ -41,20 +40,11 @@ use super::pg_leaf::{sift_host_pg_mcxt_delete, sift_pg_invariant_fail, sift_pg_m
 use super::query_rt::sift_pg_over_slot_of;
 use super::structs::{CScopeParts, CScopeSlot};
 
-#[allow(unused_imports)]
-use crate::abi::consts::SIFT_ENC_MASK;
-#[allow(unused_imports)]
-use crate::abi::consts::SIFT_ENC_PART_DICT;
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_CENC_DICT_CODE;
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_SMETA_ENTITY_MONTH;
+use crate::abi::consts::{SIFT_ENC_MASK, SIFT_ENC_PART_DICT};
+use crate::f2::consts::{SIFT_CENC_DICT_CODE, SIFT_SMETA_ENTITY_MONTH};
 use crate::f2::scope::common::SIFT_SCOPE_L1_CAP;
 const F2B_BM: u32 = 256;
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_F2S_NEED_TIME;
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_ROUTE_NONE;
+use crate::f2::consts::{SIFT_F2S_NEED_TIME, SIFT_ROUTE_NONE};
 use crate::f2::scope::common::SIFT_F2S_NEED_ALL;
 
 #[inline]
@@ -73,10 +63,7 @@ fn span_holds_months(s: &CSiftScopeSpan, first: i32, last: i32) -> bool {
     s.all || (s.lo <= scope_month_first(first) && (s.hi_open || ends_by))
 }
 
-#[inline]
-pub(crate) fn scale_time(v: i64, unit: i64) -> i64 {
-    if unit <= 1 { v } else { v.saturating_mul(unit) }
-}
+pub(crate) use crate::f2::scope::store::list_decode_rt::scale_time;
 
 #[inline]
 fn tag_exact(t: u8) -> bool {

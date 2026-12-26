@@ -13,25 +13,25 @@ use sift_f2_agg::col_delta::remap_cache::{
 };
 use sift_host::SiftError;
 
-use crate::f2_fsm_manifest_ffi::col_delta_types::CSiftColDeltaTarget;
-use crate::f2_store::col_delta::srv_scan::remap_load_ops_impl;
-use crate::f2_store::col_delta::{
-    CCdOps, CD_LA_INDEXED_DIR, McxtGuard, cd_anchor_of, run_pg_out, sift_cd_pg_col_delta_point_try,
-    sift_cd_pg_mcxt_op, sift_cd_pg_part_tail_read_captured_try, sift_cd_pg_rel_info,
-    sift_cd_pg_remap_init_try, sift_cd_pg_xid_status, sift_col_delta_ops_make, sift_f2_inval_hits,
-    sift_host_mcxt_register_cb, sift_part_cd_appends, sift_r3_host_alloc_exact_cx,
+use crate::f2::manifest::col_delta_idx::remap::{sift_cd_remap_by_new, sift_cd_remap_supersedes};
+use crate::f2::manifest::col_delta_idx::{CSiftCdRemap, CSiftCdRemapMap};
+use crate::f2::manifest::col_delta_types::CSiftColDeltaTarget;
+use crate::f2::storage::abi::structs::{CSiftPartTailView, CSiftPartitionEntry};
+use crate::f2::storage::col_delta::srv_scan::remap_load_ops_impl;
+use crate::f2::storage::col_delta::{
+    CCdOps, CD_LA_INDEXED_DIR, McxtRestoreGuard, cd_anchor_of, run_pg_out,
+    sift_cd_pg_col_delta_point_try, sift_cd_pg_mcxt_op, sift_cd_pg_part_tail_read_captured_try,
+    sift_cd_pg_rel_info, sift_cd_pg_remap_init_try, sift_cd_pg_xid_status, sift_col_delta_ops_make,
+    sift_f2_inval_hits, sift_host_mcxt_register_cb, sift_part_cd_appends,
+    sift_r3_host_alloc_exact_cx,
 };
-use crate::f2_store::common::pg_alloc_in;
-use crate::f2d_storage_ffi::abi_structs::{CSiftPartTailView, CSiftPartitionEntry};
-use crate::f2d_storage_ffi::err_from_buf;
-use crate::r3_core_ffi::cachebudget::sift_r3_host_mcxt_allocated;
-use crate::r3_core_ffi::cachebudget_evict::{
+use crate::f2::storage::common::{err_from_buf, pg_alloc_in};
+use crate::f2::storage::l0::gbuf::{sift_cache_adopt_in, sift_cache_commit, sift_cache_room};
+use crate::sys::crt::cachebudget::sift_r3_host_mcxt_allocated;
+use crate::sys::crt::cachebudget_evict::{
     sift_cache_cx_bytes, sift_cache_limit_bytes, sift_cache_tick,
 };
-use crate::r3_core_ffi::cachebudget_ops::sift_cache_delete_context;
-use crate::r3_f2_fm_ffi::col_delta_idx::remap::{sift_cd_remap_by_new, sift_cd_remap_supersedes};
-use crate::r3_f2_fm_ffi::col_delta_idx::{CSiftCdRemap, CSiftCdRemapMap};
-use crate::r3_f2_gp_ffi::gbuf_ffi::{sift_cache_adopt_in, sift_cache_commit, sift_cache_room};
+use crate::sys::crt::cachebudget_ops::sift_cache_delete_context;
 
 thread_local! {
     static CD_REMAP_CACHE: RefCell<CdRemapCache> = RefCell::new(CdRemapCache::new());
@@ -531,7 +531,7 @@ unsafe fn cd_remap_build(
     }
     let map = {
         // SAFETY: switches into `cx` and restores on drop.
-        let _g = unsafe { McxtGuard::switch_to(cx) };
+        let _g = unsafe { McxtRestoreGuard::switch_to(cx) };
         // SAFETY: `CCdOps` initialized by `sift_col_delta_ops_make`.
         let mut ops: CCdOps = unsafe { zeroed() };
         unsafe { sift_col_delta_ops_make(&mut ops, w_raw.cast(), committed_or_current_noted_cb) };

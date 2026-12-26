@@ -4,11 +4,11 @@ use core::ffi::{c_int, c_void};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
-use crate::f2d_storage_ffi::abi_structs::CSiftF2PartPin;
-use crate::f2d_storage_ffi::f2_root_host::F2rCall;
-use crate::f2d_storage_ffi::f2_root_scan_ffi::pin_win::CPinSlot;
-use crate::f2d_storage_ffi::granule_abi::CGranuleView;
-use crate::f2d_storage_ffi::hybrid_ops_ffi::CSiftZone;
+use crate::f2::storage::abi::granule::CGranuleView;
+use crate::f2::storage::abi::structs::CSiftF2PartPin;
+use crate::f2::storage::compact::hybrid_ops::CSiftZone;
+use crate::f2::storage::root::host::F2rCall;
+use crate::f2::storage::root::scan::pin_win::CPinSlot;
 
 pub(super) unsafe fn sift_f2s3_pin_win_init_cx_try(
     w_ptr: *mut c_void,
@@ -108,16 +108,8 @@ pub(super) unsafe fn sift_f2s3_pin_win_check_gran_try(
             *ok_out = c.b[0];
             *has_zone_out = false;
             if c.b[0] && zone_leaf >= 0 {
-                let mut zptr = core::ptr::null();
-                crate::guard::host_try(|eb| {
-                    crate::f2d_storage_ffi::part_pin_scan_ffi::sift_rs_f2_pin_zones(
-                        rel,
-                        pin.cast(),
-                        zone_leaf,
-                        &mut zptr,
-                        eb,
-                    )
-                })?;
+                let zptr =
+                    crate::f2::storage::part::pin_scan::pin_zones(rel, pin.cast(), zone_leaf)?;
                 if !zptr.is_null() {
                     *has_zone_out = true;
                     *z_out = *zptr.cast::<CSiftZone>().add(g as usize);
@@ -211,7 +203,7 @@ pub(super) unsafe fn sift_f2s3_pin_win_take_table_try(
             let mut exc = core::ptr::null();
             let mut nexc: c_int = 0;
             crate::guard::host_try(|eb| {
-                crate::f2d_storage_ffi::part_pin_scan_ffi::sift_rs_f2_pin_exc(
+                crate::f2::storage::part::pin_scan::sift_rs_f2_pin_exc(
                     rel,
                     pin.cast_mut().cast(),
                     &mut nexc,
@@ -222,7 +214,7 @@ pub(super) unsafe fn sift_f2s3_pin_win_take_table_try(
             let ntp = usize::try_from(ntpreds).unwrap_or(0);
             for k in 0..ntp {
                 let col = *tpreds.cast::<u8>().add(k * 32).cast::<c_int>();
-                if crate::f2d_storage_ffi::part_pin_scan_ffi::sift_f2_exc_has(exc, nexc, g, col) {
+                if crate::f2::storage::part::pin_scan::sift_f2_exc_has(exc, nexc, g, col) {
                     *ok_out = false;
                     return Ok(());
                 }
@@ -281,7 +273,7 @@ pub(super) unsafe fn sift_f2s3_pin_win_feed_try(
             crate::guard::host_try(|eb| c.e(129, eb))?;
             let slab = (*slot).slab;
             crate::guard::host_try(|eb| {
-                crate::r3_f2_gp_ffi::granule_part_ffi::read_exports::sift_r3_part_read_granule_into(
+                crate::f2::storage::granule::part::read_exports::sift_r3_part_read_granule_into(
                     rel,
                     (*pin).part.cast(),
                     g,
@@ -292,7 +284,7 @@ pub(super) unsafe fn sift_f2s3_pin_win_feed_try(
                 )
             })?;
             crate::guard::host_try(|eb| {
-                crate::f2d_storage_ffi::granule_core_ffi::sift_rs_granule_open_part(
+                crate::f2::storage::granule::core::sift_rs_granule_open_part(
                     rel,
                     (*pin).part.cast(),
                     slab.cast(),
@@ -314,7 +306,7 @@ pub(super) unsafe fn sift_f2s3_pin_win_feed_try(
             (*slot).decided = decided;
             let mut dg = core::ptr::null();
             crate::guard::host_try(|eb| {
-                crate::r3_f2_gp_ffi::gbuf_ffi::dv::sift_r3_pin_dv_granule(
+                crate::f2::storage::l0::gbuf::dv::sift_r3_pin_dv_granule(
                     rel,
                     pin.cast(),
                     g,
@@ -325,7 +317,7 @@ pub(super) unsafe fn sift_f2s3_pin_win_feed_try(
             let mut ndead = 0u16;
             if !dg.is_null() {
                 crate::guard::host_try(|eb| {
-                    crate::r3_f2_gp_ffi::delvec_ffi::dv_exports::sift_r3_dv_mask64(
+                    crate::f2::storage::l0::delvec::dv_exports::sift_r3_dv_mask64(
                         dg,
                         snap,
                         (*slot).dead.as_mut_ptr(),
@@ -354,19 +346,19 @@ pub(super) unsafe fn sift_f2s3_pin_win_read_tids_try(
             let gd = &*(*pin).gdir.add(g as usize);
             let ncols = usize::from((*part).hdr.ncols).max(1);
             let none = vec![false; ncols];
-            let rec = crate::r3_f2_pc_ffi::pg_alloc_cur(
+            let rec = crate::f2::storage::common::pg_alloc_cur(
                 usize::try_from(gd.data_len).unwrap_or(0).max(1),
                 false,
             )?;
             struct FreeRec(*mut c_void);
             impl Drop for FreeRec {
                 fn drop(&mut self) {
-                    unsafe { crate::f2d_storage_ffi::abi::pg_free(self.0) };
+                    unsafe { crate::f2::storage::abi::base::pg_free(self.0) };
                 }
             }
             let rg = FreeRec(rec.cast());
             crate::guard::host_try(|eb| {
-                crate::r3_f2_gp_ffi::granule_part_ffi::read_exports::sift_r3_part_read_granule_into(
+                crate::f2::storage::granule::part::read_exports::sift_r3_part_read_granule_into(
                     rel,
                     part.cast(),
                     g,
@@ -378,7 +370,7 @@ pub(super) unsafe fn sift_f2s3_pin_win_read_tids_try(
             })?;
             let mut v: CGranuleView = core::mem::zeroed();
             crate::guard::host_try(|eb| {
-                crate::f2d_storage_ffi::granule_core_ffi::sift_rs_granule_open_part(
+                crate::f2::storage::granule::core::sift_rs_granule_open_part(
                     rel,
                     part.cast(),
                     rg.0.cast(),
@@ -389,7 +381,7 @@ pub(super) unsafe fn sift_f2s3_pin_win_read_tids_try(
                 )
             })?;
             crate::guard::host_try(|eb| {
-                crate::f2d_storage_ffi::granule_core_ffi::sift_rs_granule_tids_head(
+                crate::f2::storage::granule::core::sift_rs_granule_tids_head(
                     &v,
                     c_int::from(gd.nrows),
                     tids_out,

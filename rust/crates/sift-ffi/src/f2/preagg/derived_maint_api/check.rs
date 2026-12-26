@@ -1,16 +1,12 @@
 //! Direct Rust orchestration replacing `src/col/f2/derived/check.c`.
 
-use crate::f2::preagg::pdl_pg::derived_ops::sift_host_derived_check_interrupts;
-use crate::f2::preagg::pdl_pg::derived_ops::sift_host_derived_check_kind;
-use crate::f2::preagg::pdl_pg::derived_ops::sift_host_derived_check_run_steps;
-use crate::f2::preagg::pdl_pg::derived_ops::sift_host_derived_corrupt;
-use crate::f2::preagg::pdl_pg::derived_ops::sift_host_derived_corrupt_fmt;
-use crate::f2::preagg::pdl_pg::derived_ops::sift_host_derived_seg_corrupt;
+use crate::f2::preagg::pdl_pg::derived_ops::{
+    sift_host_derived_check_interrupts, sift_host_derived_check_kind,
+    sift_host_derived_check_run_steps, sift_host_derived_corrupt, sift_host_derived_corrupt_fmt,
+    sift_host_derived_seg_corrupt,
+};
 
-#[inline]
-unsafe fn sift_f2c_current_mem_ctx() -> *mut HostMemCtx {
-    unsafe { (crate::f2::preagg::pdl_pg::preagg_core::sift_f2c_current_mem_ctx()).cast() }
-}
+use crate::f2::preagg::api::am_bridge::sift_f2c_current_mem_ctx;
 #[inline]
 unsafe fn sift_host_derived_check_bind_base(
     heap: *mut c_void,
@@ -36,16 +32,16 @@ use crate::f2::preagg::derived_host_ops::{
     sift_host_derived_check_route_sec, sift_host_derived_check_scope_cow_part,
     sift_host_derived_dir_offset,
 };
-use crate::f2::preagg::derived_host_ops_ext::sift_host_derived_check_proj_begin;
-use crate::f2::preagg::derived_host_ops_ext::sift_host_derived_check_scope_part;
+use crate::f2::preagg::derived_host_ops_ext::{
+    sift_host_derived_check_proj_begin, sift_host_derived_check_scope_part,
+};
 use crate::f2::preagg::inline_compat::pg_memctx_switch as MemoryContextSwitchTo;
 use core::ffi::{c_int, c_void};
 use core::mem::{MaybeUninit, size_of};
 use core::ptr;
 use std::collections::HashMap;
 
-use crate::r3_core_ffi::horizon::sift_horizon_read_unguard;
-use sift_abi::HostMemCtx;
+use crate::sys::crt::horizon::sift_horizon_read_unguard;
 use sift_abi::format::SIFT_PART_FLAG_SCOPE;
 use sift_f2_derived::record::is_lookup_route_gen;
 
@@ -62,18 +58,13 @@ use crate::f2::preagg::derived_ledger_api::{
 };
 use crate::f2::preagg::derived_status::sift_derived_payload_reps;
 use crate::f2::preagg::lookup_route::sift_lookup_route_validate;
-use crate::f2_derived_compact_ffi::{SiftPartDesc, host_alloc_bytes};
+use crate::f2::storage::abi::SiftPartDesc;
+use crate::f2::storage::common::host_alloc_bytes;
 
-#[allow(unused_imports)]
-use crate::f2::consts::SEC_DELVEC;
-#[allow(unused_imports)]
-use crate::f2::consts::SEC_LOOKUP_ROUTE;
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_DERIVED_BATCH_DV;
-use crate::f2::preagg::common::SIFT_AM_PREAGG;
-use crate::f2::preagg::common::SIFT_AM_PROJ;
-use crate::f2::preagg::common::SIFT_DERIVED_GRANULE_LINKS;
-use crate::f2::preagg::common::SIFT_ROCOMPAT_SCOPE_BASE_ROWS;
+use crate::f2::consts::{SEC_DELVEC, SEC_LOOKUP_ROUTE, SIFT_DERIVED_BATCH_DV};
+use crate::f2::preagg::common::{
+    SIFT_AM_PREAGG, SIFT_AM_PROJ, SIFT_DERIVED_GRANULE_LINKS, SIFT_ROCOMPAT_SCOPE_BASE_ROWS,
+};
 
 #[repr(C)]
 struct DerivedCheckCtx {
@@ -116,8 +107,7 @@ unsafe extern "C" {
 
 }
 
-use crate::f2::preagg::common::MemoryContextDelete;
-use crate::f2::preagg::common::MemoryContextReset;
+use crate::f2::preagg::common::{MemoryContextDelete, MemoryContextReset};
 
 #[inline]
 unsafe fn sift_mem_allocset_create(
@@ -125,14 +115,10 @@ unsafe fn sift_mem_allocset_create(
     name: *const core::ffi::c_char,
 ) -> *mut c_void {
     // SAFETY: calls `sift-ffi` Rust implementation directly.
-    unsafe { crate::r3_core_ffi::crt::runtime_ext::sift_mem_allocset_create(parent, name.cast()) }
+    unsafe { crate::sys::crt::host::runtime_ext::sift_mem_allocset_create(parent, name.cast()) }
 }
 
-#[inline]
-unsafe fn sift_horizon_read_guard(rel: *mut c_void) -> bool {
-    // SAFETY: calls `sift-ffi` Rust implementation directly.
-    unsafe { crate::r3_core_ffi::crt::runtime::sift_horizon_read_guard(rel) }
-}
+use crate::f2::preagg::api::synopsis_kll::sift_horizon_read_guard;
 
 unsafe extern "C" fn check_storage_cb(arg: *mut c_void) {
     // SAFETY: zero live `Drop` locals across PG calls (base part table is PG-allocated).

@@ -12,10 +12,13 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::c_host::sift_host_realloc;
-use crate::f2d_storage_ffi::abi::{CExtent, CGranuleDesc, CPartBuf, CPartDesc, CPendDelRec};
-use crate::f2d_storage_ffi::granule_abi::CStringInfoData;
-use crate::r3_f2_gp_ffi::build_ffi::stream_write::stream_flush_granule_impl;
-use crate::r3_f2_gp_ffi::build_ffi::{
+use crate::f2::storage::abi::base::{CExtent, CGranuleDesc, CPartBuf, CPartDesc, CPendDelRec};
+use crate::f2::storage::abi::granule::CStringInfoData;
+use crate::f2::storage::abi::granule_gp::{
+    sift_r3_mcxt_current, sift_r3_mcxt_switch, sift_r3_part_buf_append,
+};
+use crate::f2::storage::build::core::stream_write::stream_flush_granule_impl;
+use crate::f2::storage::build::core::{
     CStreamPtr, INVALID_BLOCK_NUMBER, SIFT_AUX_BUDGET_SIZE, SIFT_F2_FMT_2_4,
     SIFT_INLINE_EXTENT_RESERVE, SIFT_PACKED_SLOT_MAX_BYTES, SIFT_PAGE_PAYLOAD, SIFT_PART_HDR_SIZE,
     SIFT_STREAM_EXTENT_BLKS, SIFT_STREAM_STAGE_BYTES, f2rel_spec, shared_dicts, shared_dictsec,
@@ -41,13 +44,14 @@ use crate::r3_f2_gp_ffi::build_ffi::{
     sift_r3_bs_stream_point_free, sift_r3_bs_uniq_filter_finish_try,
     sift_r3_bs_vers_maybe_compact_try,
 };
-use crate::r3_f2_gp_ffi::f2_part_ffi::CSecDirEntry;
-use crate::r3_f2_gp_ffi::f2_part_ffi::format_abi::payload_pages;
-use crate::r3_f2_gp_ffi::granule_abi::{
-    sift_r3_mcxt_current, sift_r3_mcxt_switch, sift_r3_part_buf_append,
+use crate::f2::storage::build::stream_aux::{
+    sift_r3_saux_meta_minor, sift_r3_stream_point_finish, sift_r3_stream_skip_finish,
 };
-use crate::r3_f2_gp_ffi::granule_enc_ffi::sb_init;
-use crate::r3_f2_gp_ffi::granule_part_ffi::write_abi::{
+use crate::f2::storage::common::{
+    err_from_buf, maxalign_u64, scope_alloc, scope_alloc_huge, scope_free, status_from_eb,
+};
+use crate::f2::storage::granule::enc::sb_init;
+use crate::f2::storage::granule::part::write_abi::{
     CPartIn, CSecInput, CTidIndexEntry, CZone, SEC_AGG_TOTALS, SEC_COL_STATS, SEC_DERIVED_LIST,
     SEC_DICTS, SEC_GRANULE_DIR, SEC_GRANULES, SEC_KEY_MARKS, SEC_MERGEABLE_STATS, SEC_POINT,
     SEC_PREAGG, SEC_RANGE_ZONES, SEC_SCHEMA, SEC_SCHEMA_DEFAULTS, SEC_SKIP_INDEX, SEC_TID_INDEX,
@@ -56,29 +60,15 @@ use crate::r3_f2_gp_ffi::granule_part_ffi::write_abi::{
     SIFT_PART_FLAG_ALL_VISIBLE, SIFT_PART_FLAG_BUILT, SIFT_PART_FLAG_UNFROZEN,
     SIFT_PART_FLAG_UNKEYED, SIFT_SEC_FLAG_NO_CRC, SIFT_SEC_FLAG_REQUIRED,
 };
-use crate::r3_f2_gp_ffi::rowbuf_ffi::{
+use crate::f2::storage::l0::rowbuf::{
     SIFT_BOUND_BYTES, sift_r3_rb_ctx_delete, sift_r3_rb_repalloc_huge,
 };
-use crate::r3_f2_gp_ffi::stream_aux_ffi::{
-    sift_r3_saux_meta_minor, sift_r3_stream_point_finish, sift_r3_stream_skip_finish,
-};
-use crate::r3_f2_gp_ffi::{
-    err_from_buf, maxalign_u64, scope_alloc, scope_alloc_huge, scope_free, status_from_eb,
-};
+use crate::f2::storage::part::base::CSecDirEntry;
+use crate::f2::storage::part::base::format_abi::payload_pages;
 
-#[inline]
-fn run_status(err: *mut SiftErrBuf, f: impl FnOnce() -> Result<(), SiftError>) -> SiftStatus {
-    crate::ffi_guard!(err, { f() })
-}
+use crate::f2::storage::build::core::build::run_status;
 
-#[inline]
-fn check_host(st: SiftStatus, eb: &SiftErrBuf) -> Result<(), SiftError> {
-    if st == SiftStatus::Ok {
-        Ok(())
-    } else {
-        Err(err_from_buf(st, eb))
-    }
-}
+use crate::f2::storage::build::core::build::check_host;
 
 pub(crate) unsafe fn stream_emit_page_impl(
     w: CStreamPtr,

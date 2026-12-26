@@ -7,25 +7,20 @@ pub mod buf_granule;
 pub mod cluster;
 pub mod cluster_run;
 
-#[allow(unused_imports)]
-pub use buf::*;
-#[allow(unused_imports)]
+pub(crate) use buf::*;
 pub use buf_granule::*;
-#[allow(unused_imports)]
-pub use cluster::*;
-#[allow(unused_imports)]
 pub use cluster_run::*;
 
 use core::ffi::{c_char, c_int, c_void};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
-use crate::f2d_storage_ffi::abi::CColIn;
-use crate::f2d_storage_ffi::granule_abi::{CChunkOpts, CChunkRef, CStringInfoData};
+use crate::f2::storage::abi::base::CColIn;
+use crate::f2::storage::abi::granule::{CChunkOpts, CChunkRef, CStringInfoData};
 
-pub use crate::f2::storage::abi::consts::FROZEN_TRANSACTION_ID;
-pub use crate::f2::storage::abi::consts::SIFT_CHINT_ASTEXT;
-pub use crate::f2::storage::abi::consts::SIFT_MANIFEST_TIME_COLS;
+pub use crate::f2::storage::abi::consts::{
+    FROZEN_TRANSACTION_ID, SIFT_CHINT_ASTEXT, SIFT_MANIFEST_TIME_COLS,
+};
 
 pub use crate::f2::storage::l0::batch_codec::CCell;
 
@@ -145,7 +140,6 @@ pub struct CGranuleKeyRange {
 pub use crate::f2::storage::compact::dict::CCodeMap;
 
 /// C-ABI mirror of `SiftColRemap` (40 bytes).
-#[allow(unused_imports)]
 pub use crate::f2::storage::abi::structs::CSiftColRemap as CColRemap;
 
 pub use crate::f2::storage::abi::base::CRowVer;
@@ -238,7 +232,7 @@ pub(crate) fn spec_int_keys(spec: &CPartSpec) -> c_int {
         let col = unsafe { *spec.sort_cols.add(n as usize) } as usize;
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         if unsafe { *spec.kinds.add(col) }
-            != crate::r3_f2_gp_ffi::granule_abi::SIFT_CELL_INT as c_int
+            != crate::f2::storage::abi::granule_gp::SIFT_CELL_INT as c_int
         {
             break;
         }
@@ -254,7 +248,7 @@ pub(crate) fn spec_int_keys(spec: &CPartSpec) -> c_int {
 #[inline]
 pub unsafe extern "C" fn sift_r3_rb_ctx_reset(cx: *mut c_void) {
     // SAFETY: delegates to canonical `sift_host_pg_mcxt_reset`.
-    unsafe { crate::r3_f2_pc_ffi::pg_mcxt_reset(cx) };
+    unsafe { crate::f2::storage::common::pg_mcxt_reset(cx) };
 }
 
 /// Deletes a PostgreSQL `MemoryContext` via canonical `host_pg/primitives.c`.
@@ -264,7 +258,7 @@ pub unsafe extern "C" fn sift_r3_rb_ctx_reset(cx: *mut c_void) {
 #[inline]
 pub unsafe extern "C" fn sift_r3_rb_ctx_delete(cx: *mut c_void) {
     // SAFETY: delegates to canonical `sift_host_pg_mcxt_delete`.
-    unsafe { crate::r3_f2_pc_ffi::pg_mcxt_delete(cx) };
+    unsafe { crate::f2::storage::common::pg_mcxt_delete(cx) };
 }
 
 #[inline]
@@ -289,7 +283,7 @@ pub unsafe extern "C" fn sift_r3_rb_ctx_create_exact(
     let mut cx = core::ptr::null_mut();
     // SAFETY: `sift_r3_host_alloc_exact_cx` runs under `SIFT_HOST_TRY`.
     let st = unsafe {
-        let cur = crate::f2d_storage_ffi::abi::sift_f2d_current_mcxt().cast();
+        let cur = crate::f2::storage::abi::base::sift_f2d_current_mcxt().cast();
         sift_r3_host_alloc_exact_cx(cur, name, &mut cx, err)
     };
     if st == SiftStatus::Ok {
@@ -310,7 +304,7 @@ pub unsafe extern "C" fn sift_r3_rb_ctx_create(
     err: *mut SiftErrBuf,
 ) -> *mut c_void {
     // SAFETY: delegates to `sift_f2d_mcxt_create` (`SIFT_HOST_TRY`-guarded).
-    unsafe { crate::f2d_storage_ffi::abi::sift_f2d_mcxt_create(parent.cast(), name, err).cast() }
+    unsafe { crate::f2::storage::abi::base::sift_f2d_mcxt_create(parent.cast(), name, err).cast() }
 }
 
 /// Allocates `bytes` in PG `MemoryContext` `cx` (supports huge and zeroed allocations).
@@ -326,7 +320,7 @@ pub unsafe extern "C" fn sift_r3_rb_alloc(
     err: *mut SiftErrBuf,
 ) -> *mut c_void {
     // SAFETY: `sift_f2d_alloc_huge` uses `MemoryContextAllocHuge` under `SIFT_HOST_TRY`.
-    unsafe { crate::f2d_storage_ffi::abi::sift_f2d_alloc_huge(cx.cast(), bytes, zero, err) }
+    unsafe { crate::f2::storage::abi::base::sift_f2d_alloc_huge(cx.cast(), bytes, zero, err) }
 }
 
 /// Reallocates `ptr` to `bytes` via `repalloc_huge`.
@@ -340,7 +334,7 @@ pub unsafe extern "C" fn sift_r3_rb_repalloc_huge(
     err: *mut SiftErrBuf,
 ) -> *mut c_void {
     // SAFETY: delegates to `sift_f2d_repalloc_huge` (`SIFT_HOST_TRY`-guarded).
-    unsafe { crate::f2d_storage_ffi::abi::sift_f2d_repalloc_huge(ptr, bytes, err) }
+    unsafe { crate::f2::storage::abi::base::sift_f2d_repalloc_huge(ptr, bytes, err) }
 }
 
 /// Initializes a `SiftStrArena` in Rust.
@@ -350,7 +344,7 @@ pub unsafe extern "C" fn sift_r3_rb_repalloc_huge(
 #[inline]
 pub unsafe extern "C" fn sift_r3_rb_str_arena_init(arena: *mut c_void, cx: *mut c_void) {
     // SAFETY: direct Rust call to `sift_str_arena_init`.
-    unsafe { crate::f2d_storage_ffi::f2_root_ffi::sift_str_arena_init(arena.cast(), cx.cast()) };
+    unsafe { crate::f2::storage::root::entry::sift_str_arena_init(arena.cast(), cx.cast()) };
 }
 
 /// Copies a string into a `SiftStrArena` in Rust.
@@ -366,8 +360,7 @@ pub unsafe extern "C" fn sift_r3_rb_str_arena_copy(
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: direct Rust call to `sift_str_arena_copy`.
-    let p =
-        unsafe { crate::f2d_storage_ffi::f2_root_ffi::sift_str_arena_copy(arena.cast(), s, len) };
+    let p = unsafe { crate::f2::storage::root::entry::sift_str_arena_copy(arena.cast(), s, len) };
     // SAFETY: `out` is writable.
     unsafe { *out = p };
     SiftStatus::Ok
@@ -418,7 +411,7 @@ pub unsafe extern "C" fn sift_r3_rb_num64_datum_try(
     let mut d = 0u64;
     // SAFETY: `sift_r3_rs_num64_datum` runs under `SIFT_HOST_TRY`.
     let st = unsafe {
-        crate::r3_f2as_ffi::store_schema_ops::sift_r3_rs_num64_datum(v, scale, &mut d, err)
+        crate::f2::agg::source::store_schema_ops::sift_r3_rs_num64_datum(v, scale, &mut d, err)
     };
     if st != SiftStatus::Ok {
         return st;
@@ -455,8 +448,8 @@ pub unsafe extern "C" fn sift_r3_rb_chunk_put_tids_try(
     opt: *const CChunkOpts,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    use crate::flip3_f2_storage::codec_ffi::sift_rs_cc_buf_free;
-    use crate::flip3_f2_storage::granule_tid_ffi::{CSiftChunkRef, sift_rs_chunk_put_tids};
+    use crate::f2::storage::codec::core::sift_rs_cc_buf_free;
+    use crate::f2::storage::codec::granule_tid::{CSiftChunkRef, sift_rs_chunk_put_tids};
 
     let mut ptr: *mut u8 = core::ptr::null_mut();
     let mut len: usize = 0;

@@ -2,8 +2,7 @@
 //! (split from `f2_rt_inspect.rs` to stay under 1000 LOC).
 
 use core::ffi::{CStr, c_char, c_int, c_void};
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_abi::format::{SIFT_GRANULE_ROWS, SIFT_PART_EXT_REMOTE};
 use sift_abi::pg::{INVALID_BLOCK_NUMBER, INVALID_BUFFER};

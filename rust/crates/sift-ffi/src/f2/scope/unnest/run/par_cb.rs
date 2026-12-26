@@ -6,9 +6,13 @@ use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_vec::VEC_WORDS;
 
-use crate::agg_exec_f2_ffi::{CSiftVec, SVEC_DICT32};
-use crate::agg2_planner_ffi::unnest_core::CSiftUnnestIn;
-use crate::f2::scope::legacy_r3::check_interrupts;
+use crate::agg_core::exec::{CSiftVec, SVEC_DICT32};
+use crate::agg_core::plan::unnest_core::CSiftUnnestIn;
+use crate::f2::agg::sink::core::{sift_r3_rs_pull_begin, sift_r3_rs_pull_end};
+use crate::f2::agg::sink::granule::sift_r3_rs_pull_next;
+use crate::f2::agg::sink::slice::CSiftF2ElemStream;
+use crate::f2::agg::source::small::CSiftF2ExtBatch;
+use crate::f2::scope::common::check_interrupts;
 use crate::f2::scope::unnest::dict_map::dict_reset_inner;
 use crate::f2::scope::unnest::dict_map::emit::dict_elem_keep;
 use crate::f2::scope::unnest::emit::heap_flush_inner;
@@ -21,10 +25,6 @@ use crate::f2::scope::unnest::run::rows::{
 use crate::f2::scope::unnest::run::{
     elem_vecs, expand_unnest_loop, fold_heap_fallback, unnest_materialize_dict_inner,
 };
-use crate::r3_f2as_ffi::agg_small::CSiftF2ExtBatch;
-use crate::r3_f2as_ffi::sink_ext_core::{sift_r3_rs_pull_begin, sift_r3_rs_pull_end};
-use crate::r3_f2as_ffi::sink_ext_granule::sift_r3_rs_pull_next;
-use crate::r3_f2as_ffi::sink_ext_slice::CSiftF2ElemStream;
 
 /// # Safety
 /// `u`, `bp`, `cols`, `mask`, and `err` must be valid.

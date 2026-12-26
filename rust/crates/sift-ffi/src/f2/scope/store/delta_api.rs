@@ -6,7 +6,7 @@ use core::mem::MaybeUninit;
 use core::ptr;
 
 use crate::f2::cube::abi::SiftScopeRowsFullC;
-use crate::r3_f2_pc_ffi::pg_rs_call;
+use crate::f2::storage::common::pg_rs_call;
 
 use super::added_rows::sift_rs_f2b_added_keyset;
 use super::caches::CSiftScopeSpan;
@@ -25,17 +25,7 @@ use super::over_dv::{
     sift_rs_f2b_slot_dirty,
 };
 
-use super::common::ScopePartsRelPrefix;
-
-#[inline]
-unsafe fn parts_rel(p: *const c_void) -> *mut c_void {
-    if p.is_null() {
-        ptr::null_mut()
-    } else {
-        // SAFETY: `p` is a valid `SiftF2ScopeParts` whose second pointer field is `Relation rel`.
-        unsafe { (*p.cast::<ScopePartsRelPrefix>()).rel }
-    }
-}
+use crate::f2::scope::store::common::parts_rel;
 
 /// Indexes a scope rowset (`sift_f2s_rowset_index`).
 ///

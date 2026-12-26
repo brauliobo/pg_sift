@@ -3,9 +3,8 @@
 
 use core::cell::Cell;
 use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
-use core::slice;
 use core::sync::atomic::{AtomicU64, Ordering};
+use core::{ptr, slice};
 use sift_abi::format::{
     SIFT_CC_ALG_LZ4, SIFT_CC_ALG_NONE, SIFT_CC_ALG_ZSTD, SIFT_F2_FMT_2_0, SIFT_F2_FMT_2_1,
     SIFT_F2_FMT_2_3, SIFT_F2_FMT_2_4, SIFT_F2_FMT_2_5,
@@ -31,8 +30,8 @@ use sift_f2_wire::tags::{
 };
 
 use crate::c_host::sift_host_check_interrupts;
-use crate::f2d_storage_ffi::abi::{
-    CBlockedSecStats, CSecDirEntry, CSecInput, PG_MAX_ALLOC_SIZE, SEC_COMPACT_SOURCE_GENS,
+use crate::f2::storage::abi::base::{
+    CBlockedSecStats, CCrcSecInput, CSecDirEntry, PG_MAX_ALLOC_SIZE, SEC_COMPACT_SOURCE_GENS,
     SEC_DERIVED_LIST, SEC_GRANULE_SOURCE_GENS, SEC_LOOKUP_DEPS, SEC_MERGEABLE_STATS, SEC_PREAGG,
     SEC_PREAGG_CELL_COUNTS, SEC_PREAGG_ROLLUP, pg_alloc, pg_free, sift_f2d_colz_available,
     sift_f2d_colz_bound, sift_f2d_colz_compress, sift_f2d_colz_decompress,
@@ -40,16 +39,16 @@ use crate::f2d_storage_ffi::abi::{
     sift_f2d_meta_read_f2, sift_f2d_meta_upgrade_minor_try, sift_f2d_part_read_bytes_try,
     sift_f2d_rel_nblocks,
 };
-use crate::f2d_storage_ffi::abi_structs::{CSiftDerivedListHdr, CSiftPart, CSiftPreaggSecHdr};
-use crate::f2d_storage_ffi::{corrupt_err, err_from_buf, invalid_err, oom_err, unsupported_err};
+use crate::f2::storage::abi::structs::{CSiftDerivedListHdr, CSiftPart, CSiftPreaggSecHdr};
+use crate::f2::storage::common::{
+    corrupt_err, err_from_buf, invalid_err, oom_err, unsupported_err,
+};
 use crate::ffi_guard;
 
-#[allow(unused_imports)]
 use crate::f2::consts::SIFT_PREAGG_MAGIC;
 const SIFT_PREAGG_VERSION: u16 = 5;
 const SIFT_PREAGG_SOA_VERSION: u16 = 8;
 const SIFT_PREAGG_SEEK_VERSION: u16 = 9;
-#[allow(unused_imports)]
 use crate::f2::consts::SIFT_DERIVED_MAGIC;
 const SIFT_DERIVED_HDR_SIZE: usize = 168;
 const SIFT_PREAGG_HDR_SIZE: usize = 32;
@@ -119,7 +118,6 @@ thread_local! {
 
 /// # Safety
 /// Returns a pointer to thread-local blocked section stats (single-backend PG model).
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_blocked_sec_stats() -> *const CBlockedSecStats {
     let snap = CBlockedSecStats {
         dir_opens: STAT_DIR_OPENS.load(Ordering::Relaxed),
@@ -135,7 +133,6 @@ pub unsafe extern "C" fn sift_blocked_sec_stats() -> *const CBlockedSecStats {
 }
 
 /// Resets blocked-section test counters.
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_blocked_sec_stats_reset() {
     STAT_DIR_OPENS.store(0, Ordering::Relaxed);
     STAT_BLOCKS_DECODED.store(0, Ordering::Relaxed);
@@ -144,10 +141,7 @@ pub extern "C" fn sift_blocked_sec_stats_reset() {
     STAT_COMP_BYTES_READ.store(0, Ordering::Relaxed);
 }
 
-#[inline]
-const fn range_within(off: u64, len: u64, total: u64) -> bool {
-    off <= total && len <= total - off
-}
+use crate::f2::storage::l0::rdep_read::range_within;
 
 #[inline]
 const fn alloc_size_valid(sz: u64) -> bool {
@@ -226,7 +220,7 @@ pub(crate) unsafe fn create_mcxt(
 }
 
 unsafe fn compress_section_blocked(
-    sec: &mut CSecInput,
+    sec: &mut CCrcSecInput,
     alg: c_int,
     cxp: &mut *mut HostMemCtx,
 ) -> Result<bool, sift_host::SiftError> {
@@ -354,7 +348,7 @@ unsafe fn compress_section_blocked(
 }
 
 unsafe fn compress_sections_impl(
-    secs: &mut [CSecInput],
+    secs: &mut [CCrcSecInput],
     allow_blocked: bool,
     allow_f24_comp: bool,
 ) -> Result<*mut HostMemCtx, sift_host::SiftError> {
@@ -595,7 +589,7 @@ fn check_comp_hdr(
     Ok(())
 }
 
-unsafe fn preagg_section_compat(sec: &CSecInput) -> u64 {
+unsafe fn preagg_section_compat(sec: &CCrcSecInput) -> u64 {
     if sec.data.is_null()
         || sec.fill.is_some()
         || (sec.flags & (SIFT_SEC_FLAG_COMPRESSED | SIFT_SEC_FLAG_BLOCKED)) != 0
@@ -649,7 +643,6 @@ unsafe fn preagg_section_compat(sec: &CSecInput) -> u64 {
 
 /// # Safety
 /// `dir` is a valid `SiftSecBlockDir*`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_part_blocked_dir_raw_len(dir: *const CSecBlockDir) -> u64 {
     if dir.is_null() {
         0
@@ -662,7 +655,7 @@ pub unsafe extern "C" fn sift_part_blocked_dir_raw_len(dir: *const CSecBlockDir)
 /// # Safety
 /// Called via `SIFT_RS_CALL` trampoline for `sift_part_compress_sections`.
 pub unsafe extern "C" fn sift_rs_part_compress_sections(
-    secs: *mut CSecInput,
+    secs: *mut CCrcSecInput,
     nsec: c_int,
     allow_blocked: bool,
     cx_out: *mut *mut HostMemCtx,

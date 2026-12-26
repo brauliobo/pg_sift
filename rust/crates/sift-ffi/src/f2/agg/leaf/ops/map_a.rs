@@ -1,56 +1,25 @@
 //! Rust leaf wrappers & migrated orchestration for `map_*` (replacing `f2_agg_pg_f2e_map.c`).
-#![allow(unused_imports, dead_code)]
 
-use core::ffi::{CStr, c_char, c_int, c_void};
-use core::mem::size_of;
+use core::ffi::{c_int, c_void};
 use core::ptr;
 
-use sift_abi::agg::{
-    SAGG_C_F64, SAGG_C_TEXT, SAGG_COUNT_STAR, SIFT_CELL_INT, SIFT_VEC_LEN, SIFT_VEC_WORDS,
-    SVEC_DATUM, SVEC_STRVIEW,
-};
-use sift_abi::col::SIFT_COLS_INT;
-use sift_abi::pg::{
-    BOOLOID, BYTEAOID, FLOAT8OID, INT2OID, INT4OID, INT8OID, INVALID_BUFFER, JSONBOID, TEXTOID,
-};
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 
-use crate::agg_exec_f2_ffi::CSiftVec;
-use crate::am_table_ffi::col_api::SiftColSchema;
-use crate::f2_part_l0_ffi::zone_verdict::{SiftColPred, ZoneVerdict};
-use crate::f2c_preagg_derived_ffi::derived_abi::SiftDerivedRecord;
-use crate::f2e_f2agg_ffi::leaf_bridge::{
-    A_BMS_OP, A_ENV_GLOBALS, A_ERR_OP, A_EXPR_PRED, A_LIST_OP, A_MEM_TRACKER, A_NODE_UNPACK,
-    A_REL_META, A_REL_OPEN_CLOSE, A_STORE_META, A_STR_NODE, A_TYPE_OP, F2AggLeafArgs, call_a,
-    call_b, pg_bms_free, pg_chunk_cx, pg_list_free, pg_list_len, pg_list_nth,
+use crate::agg_core::exec::CSiftVec;
+use crate::f2::agg::preagg::elem_month::CSiftF2GranOffer;
+use crate::f2::preagg::derived_abi::SiftDerivedRecord;
+use crate::f2::storage::l0::zone_verdict::ZoneVerdict;
+use crate::f2::storage::leaf_bridge::{
+    A_ENV_GLOBALS, A_ERR_OP, A_LIST_OP, A_NODE_UNPACK, A_REL_META, A_TYPE_OP, F2AggLeafArgs,
+    call_a, call_b, pg_chunk_cx, pg_list_len, pg_list_nth,
 };
-use crate::f2e_f2agg_ffi::map_contract_ffi::CMapPartDict;
-use crate::f2e_f2agg_ffi::preagg_cells::CSiftPreaggDistRef;
-use crate::f2e_f2agg_ffi::preagg_core_ffi::abi::CSiftPreaggIndexSpec;
-use crate::f2e_f2agg_ffi::preagg_elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
-use crate::f2e_f2agg_ffi::preagg_source_preds::CSiftPreaggBindLayout;
-use crate::f2e_f2agg_ffi::two_preagg_star_read::CSiftPreaggReadSpec;
-use crate::r3_aex_ffi::agg_abi::CSiftAggSpec;
-
-#[allow(unused_imports)]
-use crate::abi::consts::SIFT_BUDGET_WORK_MEM;
-use crate::f2::agg::consts::FIRST_LOW_INVALID_HEAP_ATTNUM;
-use crate::f2::agg::consts::SAGG_SRC_ELEM;
-use crate::f2::agg::consts::SIFT_AGG_ELEM_VATT;
-use crate::f2::agg::consts::SIFT_AM_PREAGG;
-use crate::f2::agg::consts::SIFT_DICT_KIND_STR;
-use crate::f2::agg::consts::SPK_STR;
-use crate::f2::agg::consts::SPO_EQ;
 
 pub(crate) unsafe fn sift_pg_map_my_pid() -> u32 {
     let a = unsafe { F2AggLeafArgs::default().qa(A_ENV_GLOBALS) };
     a.w[5]
 }
 
-pub(crate) unsafe fn sift_pg_map_force_agg() -> bool {
-    let a = unsafe { F2AggLeafArgs::default().qa(A_ENV_GLOBALS) };
-    a.b[1]
-}
+pub(crate) use crate::f2::agg::leaf::ops::g3_two_a::sift_f2pg_two_agg_force as sift_pg_map_force_agg;
 
 pub(crate) unsafe fn sift_pg_map_granule_rows() -> u32 {
     let a = unsafe { F2AggLeafArgs::default().qa(A_ENV_GLOBALS) };
@@ -101,7 +70,7 @@ pub(crate) unsafe fn sift_pg_map_index_has_pred(idx: *mut c_void) -> bool {
 }
 
 pub(crate) unsafe fn sift_pg_map_sink_is_scope(sink: *const c_void) -> bool {
-    let a = unsafe { crate::f2e_f2agg_ffi::leaf_bridge::qb(104, 5, 0, &[sink.cast_mut()]) };
+    let a = unsafe { crate::f2::storage::leaf_bridge::qb(104, 5, 0, &[sink.cast_mut()]) };
     a.b[0]
 }
 
@@ -111,11 +80,11 @@ pub(crate) unsafe fn sift_pg_map_float_overflow(err: *mut SiftErrBuf) {
 }
 
 pub(crate) unsafe fn sift_pg_map_span_unref(s: *mut c_void) {
-    let _a = unsafe { crate::f2e_f2agg_ffi::leaf_bridge::qb(103, 5, 0, &[s]) };
+    let _a = unsafe { crate::f2::storage::leaf_bridge::qb(103, 5, 0, &[s]) };
 }
 
 pub(crate) unsafe fn sift_pg_map_span_ref(s: *mut c_void) {
-    let _a = unsafe { crate::f2e_f2agg_ffi::leaf_bridge::qb(103, 5, 1, &[s]) };
+    let _a = unsafe { crate::f2::storage::leaf_bridge::qb(103, 5, 1, &[s]) };
 }
 
 pub(crate) unsafe fn sift_pg_map_note_elem_hit(
@@ -155,7 +124,7 @@ pub(crate) unsafe fn sift_pg_map_record_covers_offer(
     o: *const CSiftF2GranOffer,
 ) -> bool {
     let a = unsafe {
-        crate::f2e_f2agg_ffi::leaf_bridge::qb(
+        crate::f2::storage::leaf_bridge::qb(
             103,
             5,
             4,
@@ -175,10 +144,7 @@ pub(crate) unsafe fn sift_pg_map_part_cube_stats<O>(cubes: *const c_void, k: c_i
     };
 }
 
-pub(crate) unsafe fn sift_pg_map_rel_has_embedded_preagg(rel: *mut c_void) -> bool {
-    let a = unsafe { F2AggLeafArgs::ws(1, 0).ps([rel]).qa(A_STORE_META) };
-    a.b[0]
-}
+pub(crate) use crate::f2::agg::leaf::ops::g3_two_a::sift_f2pg_two_rel_has_emb_preagg as sift_pg_map_rel_has_embedded_preagg;
 
 pub(crate) unsafe fn sift_pg_map_elem_eval(
     eev: *mut c_void,

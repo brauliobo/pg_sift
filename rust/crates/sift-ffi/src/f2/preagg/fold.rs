@@ -15,11 +15,12 @@ use sift_f2_preagg::image::{PreaggImageSet, dict_find_sorted, strip_pg_varlena};
 use sift_f2_preagg::wire::{PreaggCubeDesc, PreaggSketchSpec};
 
 use crate::c_host::CAbiHost;
-use crate::f2_derived_compact_ffi::preagg_types::SiftPreaggCubeDesc;
-use crate::f2_derived_compact_ffi::{SiftPartBuf, host_alloc_bytes, part_buf_append};
+use crate::f2::storage::abi::SiftPartBuf;
+use crate::f2::storage::common::{host_alloc_bytes, part_buf_append};
+use crate::f2::storage::preagg::types::SiftPreaggCubeDesc;
+use crate::f2::storage::preagg::v2_stage::CPreaggBudget;
 use crate::ffi_guard;
 use crate::guard::{opt_slice, opt_slice_mut};
-use crate::r3_f2_pc_ffi::preagg_v2_stage::CPreaggBudget;
 
 use super::distinct::SiftDictEnc;
 use super::plan::{SiftColIn, SiftPreaggPlan};

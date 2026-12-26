@@ -752,5 +752,3 @@ pub(crate) unsafe fn sift_r3_chunk_put(
 }
 
 // Keep `c_char` import clean.
-#[allow(dead_code)]
-fn _keep_char(_: *const c_char) {}

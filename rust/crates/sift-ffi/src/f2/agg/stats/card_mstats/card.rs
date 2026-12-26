@@ -22,46 +22,46 @@ use super::card_leaf::{
 use super::{
     CF2CardMStatsSrc, CSiftColCardStats, card_fill_col_stats_impl, card_fold_mstats_joints_impl,
 };
-use crate::agg_exec_f2_ffi::f2_proj::CSiftPartDesc;
+use crate::agg_core::exec::f2_proj::CSiftPartDesc;
 use crate::agg_plan_ffi::cost::SiftCardStatsView;
-use crate::f2_storage::mstats::{SiftMStatsC, sift_mstats_open};
-use crate::f2_storage::stats::{SiftColStatsC, sift_col_stats_open};
-use crate::f2d_storage_ffi::abi_structs::CSiftPartitionEntry;
-use crate::f2e_f2agg_ffi::card_shm::{
-    CCardShmKey, CSiftPlanCardPart, CSiftSampleGranule, card_shm_load_impl, card_shm_make_key_impl,
-    card_shm_store_impl,
-};
-use crate::f2e_f2agg_ffi::colstat::CRelFileLocator;
-use crate::f2e_f2agg_ffi::scan_fill_ffi::pg_scan_host::{
+use crate::f2::agg::abi_readers::{part_hdr_dims, sec_len};
+use crate::f2::agg::common::{err_failed, err_status, host_alloc_in};
+use crate::f2::agg::scan::fill::pg_scan_host::{
     CF2ScanRelMeta, mcxt_cur, mcxt_switch, pg_rel_close, pg_rel_open,
     sift_host_pg_mcxt_create_small, sift_host_pg_mcxt_delete, sift_pg_card_op,
     sift_pg_scan_rel_meta, sift_pg_sf_stat_op,
 };
-use crate::f2e_f2agg_ffi::synopsis::{
+use crate::f2::agg::stats::card_shm::{
+    CCardShmKey, CSiftPlanCardPart, CSiftSampleGranule, card_shm_load_impl, card_shm_make_key_impl,
+    card_shm_store_impl,
+};
+use crate::f2::agg::stats::colstat::CRelFileLocator;
+use crate::f2::agg::stats::synopsis::{
     CSiftCardPartition, synopsis_load_meta_view_impl, synopsis_load_view_impl,
 };
-use crate::f2e_f2agg_ffi::{host_alloc_in, part_hdr_dims, sec_len};
-use crate::r3_f2_gp_ffi::f2_part_ffi::format_exports::sift_r3_part_open_desc;
-use crate::r3_f2_gp_ffi::f2_part_ffi::read::{sift_part_section, sift_r3_part_read_section};
-use crate::r3_f2_gp_ffi::granule_part_ffi::read_exports::sift_r3_part_granule_dir;
-use crate::r3_f2_pc_ffi::pg_rs_call;
-use crate::r3_f2as_ffi::{err_failed, err_status};
-use crate::r3_tbl2_ffi::col_am_rel::sift_rs_col_plan_memo;
+use crate::f2::storage::abi::structs::CSiftPartitionEntry;
+use crate::f2::storage::common::pg_rs_call;
+use crate::f2::storage::granule::part::read_exports::sift_r3_part_granule_dir;
+use crate::f2::storage::meta::mstats::{SiftMStatsC, sift_mstats_open};
+use crate::f2::storage::meta::stats::{SiftColStatsC, sift_col_stats_open};
+use crate::f2::storage::part::base::format_exports::sift_r3_part_open_desc;
+use crate::f2::storage::part::base::read::{sift_part_section, sift_r3_part_read_section};
+use crate::table::col_am::rel::sift_rs_col_plan_memo;
 
 pub(super) use crate::f2::agg::consts::SIFT_AGG_CARD_PARTS;
-const SIFT_CARD_SAMPLE_GRANULES: u32 = 64;
-const SIFT_COL_SYNOPSIS_MAX_COLS: c_int = 64;
 
-use crate::f2::storage::abi::consts::SEC_COL_STATS;
-use crate::f2::storage::abi::consts::SEC_MERGEABLE_STATS;
-use crate::f2::storage::abi::consts::SEC_PREAGG;
-use crate::f2::storage::abi::consts::SEC_VARIANT_EXC;
+use crate::f2::consts::SIFT_CARD_SAMPLE_GRANULES;
+
+use crate::f2::consts::SIFT_COL_SYNOPSIS_MAX_COLS;
+
+use crate::f2::storage::abi::consts::{
+    SEC_COL_STATS, SEC_MERGEABLE_STATS, SEC_PREAGG, SEC_VARIANT_EXC,
+};
 
 const SIFT_STAT_LEAF_BUILT: c_int = 21;
 const SIFT_STAT_LEAF_SHARED: c_int = 22;
 const SIFT_STAT_LEAF_CHECKED: c_int = 23;
-use crate::f2::storage::abi::consts::SIFT_PARTENTRY_HAS_TIME0;
-use crate::f2::storage::abi::consts::SIFT_PARTENTRY_TAIL_BACKED;
+use crate::f2::storage::abi::consts::{SIFT_PARTENTRY_HAS_TIME0, SIFT_PARTENTRY_TAIL_BACKED};
 
 #[inline]
 const fn partentry_bounds_time0(e: &CSiftPartitionEntry) -> bool {
@@ -490,9 +490,9 @@ unsafe fn build_view(
             p.granule_weight = (estimate as f64) / f64::from(p.ng.max(1));
             represented_rows += p.rows;
         }
-        let stride = (granules.saturating_add(u64::from(SIFT_CARD_SAMPLE_GRANULES) - 1)
-            / u64::from(SIFT_CARD_SAMPLE_GRANULES))
-        .max(1) as u32;
+        let stride = (granules.saturating_add(SIFT_CARD_SAMPLE_GRANULES as u64 - 1)
+            / SIFT_CARD_SAMPLE_GRANULES as u64)
+            .max(1) as u32;
         let nsample = granules.div_ceil(u64::from(stride)) as u32;
         let mut at = vec![CardSample::default(); nsample as usize];
         let mut k = 0usize;
@@ -654,7 +654,7 @@ pub unsafe extern "C" fn sift_f2_card_build_full(
             if !schema_hash_out.is_null() {
                 *schema_hash_out = meta.schema_hash;
             }
-            if meta.ncols <= 0 || meta.ncols > SIFT_COL_SYNOPSIS_MAX_COLS {
+            if meta.ncols <= 0 || meta.ncols > SIFT_COL_SYNOPSIS_MAX_COLS as i32 {
                 return err_status(eb);
             }
             let mut sampled = [CSiftPlanCardPart::default(); SIFT_AGG_CARD_PARTS];

@@ -9,10 +9,7 @@ use core::ptr;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_derived::host_io::dir_ops::{OldV2V3Dir, count_dir_touched_pages, write_v2_v3_dir_io};
-use sift_f2_derived::host_io::epochs::{
-    OldEpochTree, read_epoch_chain_io, read_epoch_tree_io, write_epoch_chain_io,
-    write_epoch_tree_io,
-};
+use sift_f2_derived::host_io::epochs::{OldEpochTree, read_epoch_chain_io, read_epoch_tree_io};
 use sift_f2_derived::host_io::v4_write::{
     OldV4Dir, V4RootMeta, write_v4_dir_io, write_v4_dir_stream_io,
 };
@@ -25,7 +22,7 @@ use sift_f2_wire::page::BLCKSZ;
 use sift_host::SiftError;
 
 use crate::c_host::CAbiHost;
-use crate::f2_derived_compact_ffi::host_alloc_bytes;
+use crate::f2::storage::common::host_alloc_bytes;
 use crate::ffi_guard;
 use crate::guard::{opt_slice, opt_slice_mut};
 
@@ -405,132 +402,6 @@ pub(crate) unsafe extern "C" fn sift_rs_derived_read_epoch_tree_io(
             if !pages_read_out.is_null() {
                 *pages_read_out = res.pages_read;
             }
-        }
-        Ok(())
-    })
-}
-
-/// Writes a `PGE2` reversed epoch chain (`sift_derived_write_epochs`).
-///
-/// # Safety
-/// `host`, `ledger`, optional `old`, `pages_out`, `head_out`, `err` valid.
-#[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn sift_rs_derived_write_epochs_io(
-    host: *const SiftDerivedIoHostC,
-    ledger: *const SiftDerivedLedger,
-    old: *const SiftDerivedLedger,
-    generation: u64,
-    below: u32,
-    pages_out: *mut u32,
-    head_out: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `host`, `ledger`, and optional `old` are valid.
-        let (mut h, epochs, old_epochs, old_blocks, can_reuse) = unsafe {
-            let led = &*ledger;
-            let ep = extract_epochs(led.epochs.cast_const(), led.validated.count as usize);
-            let (oe, ob, cr) = if let Some(o) = old.as_ref() {
-                let cr = o.keyed && !o.v4 && o.epochs_rev && o.validated.head != u32::MAX;
-                let oe = if cr {
-                    Some(extract_epochs(
-                        o.epochs.cast_const(),
-                        o.validated.count as usize,
-                    ))
-                } else {
-                    None
-                };
-                let ob = if cr && !o.blocks.is_null() && o.nblocks > 0 {
-                    Some(opt_slice(o.blocks.cast_const(), o.nblocks as usize))
-                } else {
-                    None
-                };
-                (oe, ob, cr)
-            } else {
-                (None, None, false)
-            };
-            (CPageHost(*host), ep, oe, ob, cr)
-        };
-        let (head, pages) = write_epoch_chain_io(
-            &mut h,
-            &epochs,
-            old_epochs.as_deref(),
-            old_blocks,
-            can_reuse,
-            generation,
-            below,
-        )?;
-        // SAFETY: `pages_out` covers `pages.len()`; `head_out` is writable.
-        unsafe {
-            if !pages_out.is_null() && !pages.is_empty() {
-                opt_slice_mut(pages_out, pages.len()).copy_from_slice(&pages);
-            }
-            *head_out = head;
-        }
-        Ok(())
-    })
-}
-
-/// Writes a Format 2.5 `PGE3` EpochTree (`sift_derived_write_epoch_tree`).
-///
-/// # Safety
-/// All non-null pointers must be valid per C caller contract.
-#[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn sift_rs_derived_write_epoch_tree_io(
-    host: *const SiftDerivedIoHostC,
-    ledger: *const SiftDerivedLedger,
-    old: *const SiftDerivedLedger,
-    generation: u64,
-    below: u32,
-    allow_lz4: bool,
-    pages_out: *mut u32,
-    levels_out: *mut u16,
-    npages_out: *mut u32,
-    root_out: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `host`, `ledger`, and optional `old` are readable.
-        let (mut h, epochs, old_ep_vec, old_meta) = unsafe {
-            let led = &*ledger;
-            let ep = extract_epochs(led.epochs.cast_const(), led.validated.count as usize);
-            let mut old_ep = Vec::new();
-            let old_m = if let Some(o) = old.as_ref()
-                && o.v4
-                && o.epoch_levels > 0
-                && o.epoch_nleaves > 0
-                && o.epoch_pages > 0
-                && !o.epochs.is_null()
-                && !o.blocks.is_null()
-                && !o.epoch_leaf_end.is_null()
-            {
-                old_ep = extract_epochs(o.epochs.cast_const(), o.validated.count as usize);
-                let ends = opt_slice(o.epoch_leaf_end.cast_const(), o.epoch_nleaves as usize);
-                let ep_off = (o.nblocks as usize).saturating_sub(o.epoch_pages as usize);
-                let blks = opt_slice(o.blocks.add(ep_off).cast_const(), o.epoch_pages as usize);
-                Some((ends, blks, usize::from(o.epoch_levels)))
-            } else {
-                None
-            };
-            (CPageHost(*host), ep, old_ep, old_m)
-        };
-        let old_arg = old_meta.map(|(ends, blks, lv)| OldEpochTree {
-            epochs: &old_ep_vec,
-            leaf_ends: ends,
-            blocks: blks,
-            levels: lv,
-        });
-        let res = write_epoch_tree_io(
-            &mut h, &CAbiHost, &epochs, old_arg, generation, below, allow_lz4,
-        )?;
-        // SAFETY: output pointers are valid.
-        unsafe {
-            if !pages_out.is_null() && !res.pages.is_empty() {
-                opt_slice_mut(pages_out, res.pages.len()).copy_from_slice(&res.pages);
-            }
-            *levels_out = res.levels;
-            *npages_out = res.npages;
-            *root_out = res.root_blk;
         }
         Ok(())
     })

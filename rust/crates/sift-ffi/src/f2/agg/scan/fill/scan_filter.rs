@@ -21,26 +21,24 @@ use super::{
     col_raises_impl, ensure_col_leaves_impl, fill_one_col_impl, raise_at_impl, raise_row_impl,
     spec_fvec,
 };
-use crate::agg_exec_f2_ffi::{CSiftBatchSel, CSiftVec};
-use crate::agg2_planner_ffi::star_abi::{CSiftStarProbe, SIFT_STAR_MAX_KEYS};
-use crate::agg2_planner_ffi::star_probe::sift_star_apply;
-use crate::f2_part_l0_ffi::zone_verdict::SiftZone;
-use crate::f2e_f2agg_ffi::host_free_ptr;
-use crate::f2e_f2agg_ffi::preagg_filter::{
+use crate::agg_core::exec::filter_eval::{CSiftClause, CSiftPred};
+use crate::agg_core::exec::{CSiftBatchSel, CSiftVec};
+use crate::agg_core::plan::star_abi::{CSiftStarProbe, SIFT_STAR_MAX_KEYS};
+use crate::agg_core::plan::star_probe::sift_star_apply;
+use crate::f2::agg::common::{err_failed, err_status, host_free_ptr};
+use crate::f2::agg::preagg::filter::{
     sift_agg_filter_pred_zone_leaf, sift_agg_filter_pred_zone_match,
 };
-use crate::f2e_f2agg_ffi::pred::CColView;
-use crate::flip5_agg_exec::filter_eval::{CSiftClause, CSiftPred};
+use crate::f2::agg::source::pred::CColView;
+use crate::f2::storage::common::pg_rs_call;
+use crate::f2::storage::l0::zone_verdict::SiftZone;
 use crate::r3_aex_ffi::agg_abi::{CSiftAggPipe, CSiftAggPipeBatch, CSiftAggPipeGate, CSiftAggXDim};
 use crate::r3_aex_ffi::pipe_gate::sift_agg_gate_reads;
 use crate::r3_apv_ffi::pipe_ffi::exports::sift_agg_vec_fclause;
-use crate::r3_f2_pc_ffi::pg_rs_call;
-use crate::r3_f2as_ffi::{err_failed, err_status};
 
 const CLAUSE_MAX_PREDS: usize = 32;
 
-use crate::abi::SAGG_J_INNER_EQUI;
-use crate::abi::SAGG_SRC_ATTR;
+use crate::abi::{SAGG_J_INNER_EQUI, SAGG_SRC_ATTR};
 use crate::f2::agg::consts::SAGG_J_SEMI_EQUI;
 
 #[inline]

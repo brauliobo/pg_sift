@@ -262,7 +262,7 @@ pub(crate) unsafe fn sift_preagg_contrib_tree_build(
     nleaves: c_int,
     out: *mut CContribTreeOut,
 ) -> bool {
-    crate::f2::preagg::f2c_phase_visit(crate::f2::preagg::F2C_PV_GLOBAL_MERGE);
+    crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_GLOBAL_MERGE);
     // SAFETY: zero live `Drop` locals across PG_TRY/PG calls.
     unsafe {
         ptr::write_bytes(out, 0, 1);
@@ -340,7 +340,7 @@ pub(crate) unsafe extern "C" fn sift_preagg_mark_global_members(
     mark_members: bool,
     skip_synthetic: bool,
 ) {
-    crate::f2::preagg::f2c_phase_visit(crate::f2::preagg::F2C_PV_MARK_GLOBAL_MEMBERS);
+    crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_MARK_GLOBAL_MEMBERS);
     // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         let current = &raw mut (*build).ledger;
@@ -383,7 +383,7 @@ pub(crate) unsafe extern "C" fn sift_preagg_contrib_tree_finish(
     previous: *const SiftDerivedLedger,
     build: *mut SiftDerivedBuildPrefix,
 ) -> bool {
-    crate::f2::preagg::f2c_phase_visit(crate::f2::preagg::F2C_PV_CONTRIB_TREE_FINISH);
+    crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_CONTRIB_TREE_FINISH);
     // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         let current = &raw mut (*build).ledger;

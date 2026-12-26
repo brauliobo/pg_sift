@@ -160,7 +160,6 @@ unsafe fn apply_state_op(
 ///
 /// # Safety
 /// `snap_cx` must be a non-null host context handle (or null, which returns `0`).
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_plan_cache_register(snap_cx: *mut c_void) -> u64 {
     let Some(cx_id) = ptr_to_ctx(snap_cx) else {
         return 0;
@@ -172,7 +171,6 @@ pub unsafe extern "C" fn sift_rs_plan_cache_register(snap_cx: *mut c_void) -> u6
 ///
 /// # Safety
 /// `state_out` must be null or a valid writable `CPlanViewState` pointer.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_plan_cache_pin(
     snap_id: u64,
     state_out: *mut CPlanViewState,
@@ -185,7 +183,6 @@ pub unsafe extern "C" fn sift_rs_plan_cache_pin(
 ///
 /// # Safety
 /// Pointer outputs must be null or valid writable pointers; `acts` must hold `cap` elements.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_plan_cache_unpin(
     snap_id: u64,
     deleted_out: *mut bool,
@@ -209,7 +206,6 @@ pub unsafe extern "C" fn sift_rs_plan_cache_unpin(
 ///
 /// # Safety
 /// `state_out` must be null or a valid writable `CPlanViewState` pointer.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_plan_cache_mark_live(
     snap_id: u64,
     state_out: *mut CPlanViewState,
@@ -222,7 +218,6 @@ pub unsafe extern "C" fn sift_rs_plan_cache_mark_live(
 ///
 /// # Safety
 /// `state_out` must be null or a valid writable `CPlanViewState` pointer.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_plan_cache_unlink_for_refresh(
     snap_id: u64,
     state_out: *mut CPlanViewState,
@@ -235,7 +230,6 @@ pub unsafe extern "C" fn sift_rs_plan_cache_unlink_for_refresh(
 ///
 /// # Safety
 /// `state_out` must be null or a valid writable `CPlanViewState` pointer.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_plan_cache_mark_private(
     snap_id: u64,
     drop_temp_pin: bool,
@@ -253,7 +247,6 @@ pub unsafe extern "C" fn sift_rs_plan_cache_mark_private(
 ///
 /// # Safety
 /// Pointer outputs must be null or valid writable pointers; `acts` must hold `cap` elements.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_plan_cache_retire(
     snap_id: u64,
     deleted_out: *mut bool,
@@ -277,7 +270,6 @@ pub unsafe extern "C" fn sift_rs_plan_cache_retire(
 ///
 /// # Safety
 /// `state_out`, `acts`, and `more_out` must be null or valid writable pointers.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_plan_cache_replace_card(
     snap_id: u64,
     new_card_cx: *mut c_void,
@@ -301,7 +293,6 @@ pub unsafe extern "C" fn sift_rs_plan_cache_replace_card(
 ///
 /// # Safety
 /// `to_state_out`, `acts`, and `more_out` must be null or valid writable pointers.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_plan_cache_share_card(
     from_snap_id: u64,
     to_snap_id: u64,
@@ -333,7 +324,6 @@ pub unsafe extern "C" fn sift_rs_plan_cache_share_card(
 ///
 /// # Safety
 /// `acts` must be null or point to `cap` writable elements; `more_out` must be null or writable.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_plan_cache_on_context_deleted(
     snap_id: u64,
     acts: *mut CPlanCtxAction,
@@ -349,7 +339,6 @@ pub unsafe extern "C" fn sift_rs_plan_cache_on_context_deleted(
 ///
 /// # Safety
 /// `acts` must be null or point to `cap` writable elements; `more_out` must be null or writable.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_plan_cache_drain_actions(
     acts: *mut CPlanCtxAction,
     cap: usize,
@@ -385,13 +374,11 @@ pub unsafe extern "C" fn sift_rs_plan_cache_drain_actions(
 }
 
 /// Returns `true` if `snap_id` currently has `pins > 0`.
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_plan_cache_is_pinned(snap_id: u64) -> bool {
     PLAN_LIFECYCLE.with(|cell| cell.borrow().is_pinned(SnapId(snap_id)))
 }
 
 /// Returns `true` if `snap_id` is retired (or no longer tracked).
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_plan_cache_is_retired(snap_id: u64) -> bool {
     PLAN_LIFECYCLE.with(|cell| cell.borrow().is_retired(SnapId(snap_id)))
 }

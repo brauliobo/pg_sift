@@ -1,6 +1,6 @@
 //! Batch preparation, group emission, and distinct-value decoding replacing `map_preagg.c`.
 
-pub(crate) use crate::f2e_f2agg_ffi::leaf_f2e::{
+pub(crate) use crate::f2::agg::leaf::ops::{
     sift_pg_map_chunk_cx, sift_pg_map_dist_batch_read, sift_pg_map_dist_read,
     sift_pg_map_dist_values, sift_pg_map_elem_eval, sift_pg_map_float_overflow,
     sift_pg_map_group_update_cells, sift_pg_map_group_update_dist, sift_pg_map_my_pid,
@@ -12,14 +12,13 @@ use core::ptr;
 use sift_abi::SiftErrBuf;
 use sift_abi::agg::SVEC_I64;
 
-use crate::f2e_f2agg_ffi::make_sift_vec;
-use crate::f2e_f2agg_ffi::map_abi::CMapPreagg;
-use crate::f2e_f2agg_ffi::map_emit_ffi::{
+use crate::f2::agg::common::{err_failed, make_sift_vec};
+use crate::f2::agg::map::abi::CMapPreagg;
+use crate::f2::agg::map::emit::{
     map_dim_eval_jexpr_rs, sift_agg_map_dim_build_keys, sift_agg_map_dim_emit_prep,
 };
-use crate::f2e_f2agg_ffi::map_helpers::{map_set_corrupt, map_spec_nvec};
-use crate::f2e_f2agg_ffi::preagg_live_ffi::{CLiveDistRef, CLiveGran};
-use crate::r3_f2as_ffi::err_failed;
+use crate::f2::agg::map_helpers::{map_set_corrupt, map_spec_nvec};
+use crate::f2::agg::preagg::live::{CLiveDistRef, CLiveGran};
 
 use crate::f2::agg::consts::SVD_PG_EXPR;
 
@@ -76,7 +75,7 @@ pub(crate) unsafe fn prep_batch_rs(
         let em_ncols = em.ncols.max(0) as usize;
         for c in 0..em_nel {
             if *em.eused.add(c) {
-                crate::flip5_agg_exec::gather::sift_vec_gather(
+                crate::agg_core::exec::gather::sift_vec_gather(
                     *em.out.add(em_ncols + c),
                     *em.out_valid.add(em_ncols + c),
                     *em.out_data.add(em_ncols + c),
@@ -101,7 +100,7 @@ pub(crate) unsafe fn prep_batch_rs(
             return;
         }
         if mr.dim_ctx.nresid > 0 {
-            let _ = crate::r3_f2as_ffi::agg_qual_dim::sift_r3_rs_map_dim_eval_resid(
+            let _ = crate::f2::agg::source::qual_dim::sift_r3_rs_map_dim_eval_resid(
                 m.cast(),
                 bs.cast(),
                 err,

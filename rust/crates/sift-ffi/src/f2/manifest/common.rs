@@ -541,37 +541,21 @@ pub(crate) unsafe fn r3_realloc(
 }
 
 // Deduplicated domain constants.
-#[allow(unused_imports)]
-pub use crate::abi::consts::ACCESS_EXCLUSIVE_LOCK;
-#[allow(unused_imports)]
-pub use crate::abi::consts::EXCLUSIVE_LOCK;
-#[allow(unused_imports)]
-pub use crate::abi::consts::MAX_ALLOC_SIZE;
-#[allow(unused_imports)]
-pub use crate::abi::consts::SHARE_LOCK;
+pub use crate::abi::consts::{ACCESS_EXCLUSIVE_LOCK, EXCLUSIVE_LOCK, MAX_ALLOC_SIZE, SHARE_LOCK};
 pub const SIFT_BLK_SCOPE: u32 = 11;
 pub const SIFT_CDENT_FLAG_TAG_BYTE: u8 = 1 << 5;
-#[allow(unused_imports)]
-pub use crate::abi::consts::SIFT_CD_ATT_TID_REMAP;
-#[allow(unused_imports)]
-pub use crate::abi::consts::SIFT_CDLA_INDEXED_DIR;
-#[allow(unused_imports)]
-pub use crate::abi::consts::SIFT_COL_DELTA_ANCHOR_MAGIC;
-#[allow(unused_imports)]
-pub use crate::abi::consts::SIFT_COL_DELTA_ANCHOR_VER;
+pub use crate::abi::consts::{
+    SIFT_CD_ATT_TID_REMAP, SIFT_CDLA_INDEXED_DIR, SIFT_COL_DELTA_ANCHOR_MAGIC,
+    SIFT_COL_DELTA_ANCHOR_VER,
+};
 pub const SIFT_COL_DELTA_MIN_LIVE_ATTRS: core::ffi::c_int = 2;
-#[allow(unused_imports)]
 pub use crate::abi::consts::SIFT_F2_SPLIT_LOCK_BLKNO;
-#[allow(unused_imports)]
 pub use crate::f2::consts::SIFT_COMPAT_PACK_OWNERS;
 pub const SIFT_FSM_BLKNO: u32 = 1;
 pub const SIFT_FSM_PAGE_HDR_SIZE: usize = 24;
-#[allow(unused_imports)]
 pub use crate::f2::consts::SIFT_L0_SLAB_MAGIC;
 pub const SIFT_PART_CHANGE: u32 = 0x51FA;
-#[allow(unused_imports)]
 pub use crate::abi::consts::SIFT_PART_TAIL_VER;
-#[allow(unused_imports)]
 pub use crate::f2::consts::SIFT_WALK_EAGER;
 
 // Deduplicated domain structs.

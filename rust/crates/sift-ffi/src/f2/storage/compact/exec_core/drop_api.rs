@@ -1,51 +1,46 @@
 //! Direct C-ABI entrypoints replacing `src/col/f2/drop/parts.c` (366 C LOC).
 
-pub(crate) use crate::r3_core_ffi::crt::misc_host::sift_wal_snapshot_conflict;
+pub(crate) use crate::sys::crt::host::misc_host::sift_wal_snapshot_conflict;
 use core::ffi::{c_int, c_void};
 use core::mem::{size_of, zeroed};
 use core::ptr;
 
-use sift_abi::HostMemCtx;
 use sift_abi::format::{SIFT_PART_EXT_EXPIRED, SIFT_PART_EXT_REMOTE};
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
-use sift_f2_wire::tags::SiftSectionTag;
 
-use crate::f2_derived_compact_ffi::compact::{
-    SiftDropResult, sift_drop_partition_skippable, sift_drop_plan, sift_drop_time_dirty,
-};
-use crate::f2_storage::ttl::{sift_ttl_classify, sift_ttl_plan_free};
-use crate::f2c_preagg_derived_ffi::derived_check_ffi::{
+use crate::f2::preagg::derived_check::{
     sift_drop_add_tally, sift_drop_flag_parts, sift_drop_newest_xid, sift_drop_unique_granules,
     sift_drop_vm_ranges,
 };
-use crate::f2d_storage_ffi::abi::{
+use crate::f2::storage::abi::base::{
     CExtent, CVariantExcSummary, pg_alloc, pg_free, sift_f2d_current_mcxt, sift_f2d_mcxt_delete,
     sift_f2d_mcxt_reset, sift_f2d_mcxt_switch,
 };
-use crate::f2d_storage_ffi::abi_structs::{
+use crate::f2::storage::abi::structs::{
     CSiftF2PartPin, CSiftF2Store, CSiftManifestRead, CSiftPart, CSiftPartDesc, CSiftPartitionEntry,
 };
-use crate::f2d_storage_ffi::build_tier_anchor_ffi::{
+use crate::f2::storage::compact::core::{
+    SiftDropResult, sift_drop_partition_skippable, sift_drop_plan, sift_drop_time_dirty,
+};
+use crate::f2::storage::l0::delvec::api::sift_dv_refresh_desc;
+use crate::f2::storage::l0::gbuf::gbuf::sift_f2_gbuf_unref;
+use crate::f2::storage::l0::ops::stage_api::sift_stage_flush;
+use crate::f2::storage::l0::ops::stage_exports::sift_stage_has_pending;
+use crate::f2::storage::meta::ttl::{sift_ttl_classify, sift_ttl_plan_free};
+use crate::f2::storage::part::base::api::sift_part_read_section;
+use crate::f2::storage::tier::build_anchor::{
     sift_tier_lock_compaction, sift_tier_lock_part, sift_tier_release_extents,
     sift_tier_unlock_compaction, sift_tier_unlock_part,
 };
-use crate::flip7_core_root::extent::SiftExtVec;
-use crate::r3_f2_gp_ffi::delvec_ffi::api::sift_dv_refresh_desc;
-use crate::r3_f2_gp_ffi::f2_part_ffi::api::sift_part_read_section;
-use crate::r3_f2_gp_ffi::gbuf_ffi::gbuf::sift_f2_gbuf_unref;
-use crate::r3_f2_gp_ffi::l0_ffi::stage_api::sift_stage_flush;
-use crate::r3_f2_gp_ffi::l0_ffi::stage_exports::sift_stage_has_pending;
+use crate::sys::root::extent::SiftExtVec;
 
 use super::pg_try::part_has_col_delta;
 use super::rust_deps::{sift_f2_pin_open, sift_fsm_reclaim, sift_manifest_find_entry};
-#[allow(unused_imports)]
-use crate::f2::consts::SEC_VARIANT_EXC;
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_TTL_EXPIRED;
+use crate::f2::consts::{SEC_VARIANT_EXC, SIFT_TTL_EXPIRED};
 use crate::f2::storage::abi::consts::SIFT_PARTENTRY_HAS_COL_DELTA;
-use crate::f2d_storage_ffi::pg_prims::sift_f2_pg_vac_delay_point_try;
+use crate::f2::storage::root::pg_prims::sift_f2_pg_vac_delay_point_try;
 
-use crate::f2d_storage_ffi::stor_pg::{sift_f2_gbuf_load, sift_f2_pin_hold, sift_f2_pin_unhold};
+use crate::f2::storage::root::stor_pg::{sift_f2_gbuf_load, sift_f2_pin_hold, sift_f2_pin_unhold};
 unsafe extern "C" {
     #[link_name = "sift_manifest_read_range"]
     fn sift_manifest_read_range_raw(
@@ -55,14 +50,13 @@ unsafe extern "C" {
     ) -> CSiftManifestRead;
 
 }
-#[allow(unused_imports)]
 use crate::pg::externs::sift_tbl_is_table;
 
 #[inline]
-unsafe fn sift_f2_scope_refresh(rel: *mut c_void) -> c_int {
+pub(crate) unsafe fn sift_f2_scope_refresh(rel: *mut c_void) -> c_int {
     unsafe { crate::f2::scope::store::refresh_main_rt::sift_f2_scope_refresh(rel) }
 }
-use crate::f2d_storage_ffi::compact_core_ffi::f2cv_op::{
+use crate::f2::storage::compact::exec_core::f2cv_op::{
     sift_f2v_drop_dsm_wide_fail, sift_f2v_drop_finish_stats, sift_f2v_drop_vm_note_eligible,
 };
 
@@ -124,7 +118,6 @@ pub unsafe extern "C" fn sift_part_wide_extents(
 
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_drop_wide_extents`.
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_drop_wide_extents(
     rel: *mut c_void,
@@ -170,7 +163,6 @@ pub unsafe extern "C" fn sift_drop_wide_extents(
 
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_drop_clear_vm`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_drop_clear_vm(
     rel: *mut c_void,
     parts: *const CSiftPartDesc,
@@ -185,13 +177,9 @@ pub unsafe extern "C" fn sift_drop_clear_vm(
         }
         let ranges = pg_alloc(ptr::null_mut(), (ngens.max(1) as usize) * 8, false);
         let nranges = sift_drop_vm_ranges(parts.cast(), np, gens, ngens, ranges.cast());
-        crate::flip4_table_f2::vm_clear_orphan::sift_tbl_vm_clear_ranges(
-            rel,
-            ranges.cast(),
-            nranges,
-        );
+        crate::table::am::vm_clear_orphan::sift_tbl_vm_clear_ranges(rel, ranges.cast(), nranges);
         if nranges > 0 && sift_f2v_drop_vm_note_eligible(rel) {
-            crate::flip4_table_f2::vm_clear_orphan::sift_tbl_vm_note_orphans(rel);
+            crate::table::am::vm_clear_orphan::sift_tbl_vm_note_orphans(rel);
         }
         pg_free(ranges.cast());
     }
@@ -380,16 +368,7 @@ pub(crate) unsafe fn sift_f2_drop_parts_before_rs(
     }
 }
 
-#[inline]
-pub(crate) unsafe fn sift_mem_allocset_create(
-    parent: *mut HostMemCtx,
-    name: *const core::ffi::c_char,
-) -> *mut HostMemCtx {
-    // SAFETY: forwards opaque PG MemoryContext pointer across `HostMemCtx` alias.
-    unsafe {
-        crate::r3_core_ffi::crt::runtime_ext::sift_mem_allocset_create(parent.cast(), name).cast()
-    }
-}
+pub(crate) use crate::f2::storage::compact::exec_core::adopt_api::sift_mem_allocset_create;
 
 #[inline]
 pub(crate) unsafe fn sift_manifest_read_parts(

@@ -16,7 +16,7 @@ pub use sift_abi::format::{
     SIFT_ZONE_KEY_ALL_ABSENT, SIFT_ZONE_KEY_ALL_PRESENT, SIFT_ZONE_KEY_EXACT, SIFT_ZONE_NONE,
 };
 pub use sift_abi::pg::{FIRST_NORMAL_XID, FROZEN_XID};
-mod externs;
+pub(crate) mod externs;
 pub(crate) use self::externs::{
     dict_enc_n, dict_enc_row_codes_slot, gd_data_off_mut, gd_flags_mut, gd_max_xid_mut,
     gd_min_xid_mut, gd_row_base_mut, gd_single_cmin_mut, gd_tid_max, gd_tid_min, part_granule_rows,
@@ -59,73 +59,52 @@ use core::ffi::{c_char, c_int, c_void};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
-use crate::f2d_storage_ffi::abi::{CColIn, CGranuleDesc, CPartBuf, CPartDesc};
-use crate::f2d_storage_ffi::granule_abi::CGranuleIn;
-use crate::r3_f2_gp_ffi::granule_part_ffi::CPartDicts;
+use crate::f2::storage::abi::base::{CColIn, CGranuleDesc, CPartBuf, CPartDesc};
+use crate::f2::storage::abi::granule::CGranuleIn;
+use crate::f2::storage::granule::part::CPartDicts;
 
-#[allow(unused_imports)]
-pub use crate::f2::consts::SIFT_DICT_KIND_FSST;
-#[allow(unused_imports)]
-pub use crate::f2::consts::SIFT_DICT_KIND_STR;
-pub use crate::f2::storage::abi::consts::SIFT_CHINT_UUID;
-pub use crate::f2::storage::abi::consts::SIFT_DICT_KIND_ZSTD;
-pub use crate::f2::storage::abi::consts::SIFT_DICTS_CHUNK;
-pub use crate::f2::storage::abi::consts::SIFT_FRAME_ROWS;
-pub use crate::f2::storage::abi::consts::SIFT_TSTRIDE_ROWS;
+pub use crate::f2::consts::{SIFT_DICT_KIND_FSST, SIFT_DICT_KIND_STR};
+pub use crate::f2::storage::abi::consts::{
+    SIFT_CHINT_UUID, SIFT_DICT_KIND_ZSTD, SIFT_DICTS_CHUNK, SIFT_FRAME_ROWS, SIFT_TSTRIDE_ROWS,
+};
 
-pub use crate::f2::storage::abi::consts::SIFT_EXC_CLS_SHORT_STR;
-pub use crate::f2::storage::abi::consts::SIFT_EXC_CLS_VALID;
-pub use crate::f2::storage::abi::consts::SIFT_EXC_CLS_WIDE_BLOB;
+pub use crate::f2::storage::abi::consts::{
+    SIFT_EXC_CLS_SHORT_STR, SIFT_EXC_CLS_VALID, SIFT_EXC_CLS_WIDE_BLOB,
+};
 pub const SIFT_MAX_TERM_BYTES: u32 = 255;
 
-pub use crate::f2::storage::abi::consts::SIFT_CENC_STR_PROMO;
-pub use crate::f2::storage::abi::consts::SIFT_ENC_KEY_ALL_ABSENT;
-pub use crate::f2::storage::abi::consts::SIFT_ENC_KEY_ALL_PRESENT;
-pub use crate::f2::storage::abi::consts::SIFT_ENC_KEY_ANY;
-pub use crate::f2::storage::abi::consts::SIFT_ENC_MASK;
+pub use crate::f2::storage::abi::consts::{
+    SIFT_CENC_STR_PROMO, SIFT_ENC_KEY_ALL_ABSENT, SIFT_ENC_KEY_ALL_PRESENT, SIFT_ENC_KEY_ANY,
+    SIFT_ENC_MASK,
+};
 
-pub use crate::f2::storage::abi::consts::SIFT_PROMO_NONE;
-pub use crate::f2::storage::abi::consts::SIFT_PROMO_PREFIX_INT;
+pub use crate::f2::storage::abi::consts::{SIFT_PROMO_NONE, SIFT_PROMO_PREFIX_INT};
 
-pub use crate::f2::storage::abi::consts::SIFT_GDESC_ALL_FROZEN;
-pub use crate::f2::storage::abi::consts::SIFT_GDESC_HAS_PREAGG;
-pub use crate::f2::storage::abi::consts::SIFT_GDESC_PREAGG_SKIP;
-pub use crate::f2::storage::abi::consts::SIFT_GDESC_SINGLE_XACT;
+pub use crate::f2::storage::abi::consts::{
+    SIFT_GDESC_ALL_FROZEN, SIFT_GDESC_HAS_PREAGG, SIFT_GDESC_PREAGG_SKIP, SIFT_GDESC_SINGLE_XACT,
+};
 
-#[allow(unused_imports)]
-pub use crate::abi::consts::SIFT_SCHEMA_EXT_ATTNUM;
-#[allow(unused_imports)]
-pub use crate::abi::consts::SIFT_SCHEMA_EXT_PROMO;
+pub use crate::abi::consts::{SIFT_SCHEMA_EXT_ATTNUM, SIFT_SCHEMA_EXT_PROMO};
 pub const SIFT_SCHEMA_EXT_DEFAULTS: u16 = 0x800;
 
-pub use crate::f2::storage::abi::consts::SIFT_PAG_DIST_BM_BITS;
-pub use crate::f2::storage::abi::consts::SIFT_PARTHDR_VERSION_2_3;
-pub use crate::f2::storage::abi::consts::SIFT_TIER_WARM_L1;
+pub use crate::f2::storage::abi::consts::{
+    SIFT_PAG_DIST_BM_BITS, SIFT_PARTHDR_VERSION_2_3, SIFT_TIER_WARM_L1,
+};
 pub const SIFT_PHASE_LOOKUP: c_int = 6;
-#[allow(unused_imports)]
 pub use crate::f2::consts::SIFT_PHASE_PREAGG;
-pub const SIFT_TID_HASH_MIN_ROWS: c_int = 4096;
+
+pub use crate::f2::consts::SIFT_TID_HASH_MIN_ROWS;
 
 pub use crate::f2::storage::abi::consts::SIFT_MANIFEST_TIME_COLS;
 
-pub use crate::f2::storage::abi::consts::SIFT_SEC_FLAG_NO_CRC;
-pub use crate::f2::storage::abi::consts::SIFT_SEC_FLAG_REQUIRED;
+pub use crate::f2::storage::abi::consts::{SIFT_SEC_FLAG_NO_CRC, SIFT_SEC_FLAG_REQUIRED};
 
-#[allow(unused_imports)]
 pub use crate::abi::consts::SEC_ROW_PACK;
-#[allow(unused_imports)]
 pub use crate::f2::consts::SEC_ZONES;
-pub use crate::f2::storage::abi::consts::SEC_DICTS;
-pub use crate::f2::storage::abi::consts::SEC_GRANULE_DIR;
-pub use crate::f2::storage::abi::consts::SEC_GRANULE_TSTRIDE;
-pub use crate::f2::storage::abi::consts::SEC_GRANULES;
-pub use crate::f2::storage::abi::consts::SEC_PREAGG;
-pub use crate::f2::storage::abi::consts::SEC_SCHEMA;
-pub use crate::f2::storage::abi::consts::SEC_TID_HASH;
-pub use crate::f2::storage::abi::consts::SEC_TID_INDEX;
-pub use crate::f2::storage::abi::consts::SEC_TID_OFFSETS;
-pub use crate::f2::storage::abi::consts::SEC_VARIANT_EXC;
-pub use crate::f2::storage::abi::consts::SEC_VERS;
+pub use crate::f2::storage::abi::consts::{
+    SEC_DICTS, SEC_GRANULE_DIR, SEC_GRANULE_TSTRIDE, SEC_GRANULES, SEC_PREAGG, SEC_SCHEMA,
+    SEC_TID_HASH, SEC_TID_INDEX, SEC_TID_OFFSETS, SEC_VARIANT_EXC, SEC_VERS,
+};
 pub const SEC_PREAGG_SUPER: u16 = 0x0202;
 pub use crate::f2::storage::abi::consts::SEC_PREAGG_ROLLUP;
 pub const SEC_PREAGG_EXCEPT: u16 = 0x0204;
@@ -133,32 +112,18 @@ pub const SEC_SETS: u16 = 0x0205;
 pub const SEC_HLL: u16 = 0x0206;
 pub const SEC_KTAB: u16 = 0x0207;
 pub const SEC_RUNS: u16 = 0x0208;
-#[allow(unused_imports)]
-pub use crate::f2::consts::SEC_JOIN_SOURCE_GENS;
-#[allow(unused_imports)]
-pub use crate::f2::consts::SEC_KEY_MARKS;
-#[allow(unused_imports)]
-pub use crate::f2::consts::SEC_KLL;
-#[allow(unused_imports)]
-pub use crate::f2::consts::SEC_POINT;
-#[allow(unused_imports)]
-pub use crate::f2::consts::SEC_RANGE_ZONES;
-#[allow(unused_imports)]
-pub use crate::f2::consts::SEC_SKIP_INDEX;
-pub use crate::f2::storage::abi::consts::SEC_COL_STATS;
-pub use crate::f2::storage::abi::consts::SEC_DERIVED_LIST;
-pub const SEC_COMPACT_SOURCE_GENS: u16 = 0x0212;
-pub const SEC_GRANULE_SOURCE_GENS: u16 = 0x0213;
-#[allow(unused_imports)]
-pub use crate::f2::consts::SEC_COMPACT_LINEAGE;
+pub use crate::f2::consts::{
+    SEC_JOIN_SOURCE_GENS, SEC_KEY_MARKS, SEC_KLL, SEC_POINT, SEC_RANGE_ZONES, SEC_SKIP_INDEX,
+};
+pub use crate::f2::storage::abi::consts::{SEC_COL_STATS, SEC_DERIVED_LIST};
+
+pub use crate::f2::consts::SEC_COMPACT_SOURCE_GENS;
+
+pub use crate::f2::consts::{SEC_COMPACT_LINEAGE, SEC_GRANULE_SOURCE_GENS};
 pub use crate::f2::storage::abi::consts::SEC_AGG_TOTALS;
 pub const SEC_UNIQUE_FILTER: u16 = 0x0217;
-#[allow(unused_imports)]
-pub use crate::f2::consts::SEC_GRANULE_STATE;
-#[allow(unused_imports)]
-pub use crate::f2::consts::SEC_TRANSFORM_EVENT;
-pub use crate::f2::storage::abi::consts::SEC_MERGEABLE_STATS;
-pub use crate::f2::storage::abi::consts::SEC_SCHEMA_DEFAULTS;
+pub use crate::f2::consts::{SEC_GRANULE_STATE, SEC_TRANSFORM_EVENT};
+pub use crate::f2::storage::abi::consts::{SEC_MERGEABLE_STATS, SEC_SCHEMA_DEFAULTS};
 
 #[inline]
 pub fn dict_pack_nc(kind: u16, nc: u32) -> u16 {
@@ -185,52 +150,41 @@ pub fn xid_follows(a: u32, b: u32) -> bool {
     (a.wrapping_sub(b) as i32) > 0
 }
 
-#[inline]
-pub fn tid_block_bit(tid: u64) -> u64 {
-    1u64 << (((tid >> 16).wrapping_mul(0x9E37_79B9_7F4A_7C15)) >> 58)
-}
+pub(crate) use crate::f2::storage::compact::exec_core::hybrid_encode_api::tid_block_bit;
 
 #[inline]
 pub fn f8_exact_int(v: f64) -> bool {
     v > -9_007_199_254_740_992.0 && v < 9_007_199_254_740_992.0 && v == (v as i64) as f64
 }
 
-/// C-ABI mirror of `SiftZone` (24 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Default, Debug)]
-pub struct CZone {
-    pub lo: u64,
-    pub hi: u64,
-    pub nnull: u32,
-    pub flags: u32,
-}
+pub use crate::f2::storage::abi::granule::CZone;
 
 impl CZone {
     #[inline]
     pub fn min_i64(&self) -> i64 {
-        self.lo as i64
+        self.min
     }
     #[inline]
     pub fn max_i64(&self) -> i64 {
-        self.hi as i64
+        self.max
     }
     #[inline]
     pub fn set_i64(&mut self, lo: i64, hi: i64) {
-        self.lo = lo as u64;
-        self.hi = hi as u64;
+        self.min = (lo as u64) as i64;
+        self.max = (hi as u64) as i64;
     }
     #[inline]
     pub fn fmin(&self) -> f64 {
-        f64::from_bits(self.lo)
+        f64::from_bits(self.min as u64)
     }
     #[inline]
     pub fn fmax(&self) -> f64 {
-        f64::from_bits(self.hi)
+        f64::from_bits(self.max as u64)
     }
     #[inline]
     pub fn set_f64(&mut self, lo: f64, hi: f64) {
-        self.lo = lo.to_bits();
-        self.hi = hi.to_bits();
+        self.min = lo.to_bits() as i64;
+        self.max = hi.to_bits() as i64;
     }
 }
 
@@ -239,7 +193,6 @@ pub use crate::f2::storage::build::scan::sparse_part::CTidIndexEntry;
 pub use crate::f2::storage::abi::base::CVariantExcSummary;
 
 /// C-ABI mirror of `SiftColPromo` (8 bytes).
-#[allow(unused_imports)]
 pub use crate::f2::storage::abi::base::CColPromo;
 
 #[repr(C)]
@@ -410,12 +363,7 @@ pub struct CCcPolicy {
     pub _pad: u8,
 }
 
-/// C-ABI mirror of `SiftTidHashBuild` (32 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Default, Debug)]
-pub struct CTidHashBuild {
-    pub raw: [u64; 4],
-}
+pub use crate::f2::storage::part::tid::CTidHashBuild;
 
 /// C-ABI mirror of `SiftF2KllCols` (2052 bytes).
 #[repr(C)]
@@ -540,16 +488,6 @@ pub fn rows_defer_preagg(r: *const c_void) -> bool {
 pub fn rows_preagg_decl(r: *const c_void) -> *const c_void {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { *r.cast::<u8>().add(96).cast() }
-}
-#[inline]
-pub fn rows_derived(r: *const c_void) -> *const c_void {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *r.cast::<u8>().add(104).cast() }
-}
-#[inline]
-pub fn rows_preagg_share(r: *const c_void) -> *mut c_void {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *r.cast::<u8>().add(112).cast() }
 }
 #[inline]
 pub fn rows_time_col(r: *const c_void) -> c_int {

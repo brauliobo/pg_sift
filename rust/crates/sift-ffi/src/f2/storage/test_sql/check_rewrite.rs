@@ -3,52 +3,40 @@
 
 use core::ffi::{c_int, c_void};
 use core::mem::{offset_of, size_of, zeroed};
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_abi::SiftErrBuf;
 use sift_f2_wire::page::crc32c;
-use sift_f2_wire::tags::SiftSectionTag;
 use sift_host::SiftError;
 
 use crate::codec_policy::SiftCcPolicy;
-use crate::f2_derived_compact_ffi::preagg_types::{SiftPreaggDistRef, SiftPreaggGroupHdr};
-use crate::f2d_storage_ffi::abi::{CGranuleDesc, SEC_PREAGG, SEC_ZONES, pg_free};
-use crate::f2d_storage_ffi::abi_structs::{CSiftF2Store, CSiftPart};
-use crate::f2d_storage_ffi::f2_root_ffi::sift_f2_spec_key_sig;
-use crate::f2d_storage_ffi::granule_abi::{
+use crate::f2::storage::abi::base::{CGranuleDesc, SEC_PREAGG, SEC_ZONES, pg_free};
+use crate::f2::storage::abi::granule::{
     CChunkRef, CGranuleHeader, CZone, SIFT_CENC_STR_BLOCK, SIFT_DICT_KIND_STR, SIFT_ENC_MASK,
 };
-use crate::f2d_storage_ffi::test_sql::common::{
+use crate::f2::storage::abi::structs::{CSiftF2Store, CSiftPart};
+use crate::f2::storage::codec::blob::sift_rs_cc_encode_strs;
+use crate::f2::storage::codec::core::sift_rs_cc_buf_free;
+use crate::f2::storage::preagg::types::{SiftPreaggDistRef, SiftPreaggGroupHdr};
+use crate::f2::storage::root::entry::sift_f2_spec_key_sig;
+use crate::f2::storage::test_sql::common::{
     col_meta_read, part_blocks_rs, part_dict_load_rs, part_read_granule_rs, part_read_sec_rs,
 };
-use crate::f2d_storage_ffi::test_sql::host::{
+use crate::f2::storage::test_sql::host::{
     F2tCall, LOCK_NO, LOCK_ROW_EXCL, RELKIND_INDEX_BYTE, RelGuard, SqlRet, arg_i32, check_st,
     err_msg, host_call, rel_info,
 };
-use crate::flip3_f2_storage::codec_blob_ffi::sift_rs_cc_encode_strs;
-use crate::flip3_f2_storage::codec_ffi::sift_rs_cc_buf_free;
 
-#[allow(unused_imports)]
 use crate::abi::consts::SEC_GRANULES;
-#[allow(unused_imports)]
-use crate::f2::consts::SEC_DICTS;
-#[allow(unused_imports)]
-use crate::f2::consts::SEC_GRANULE_DIR;
-#[allow(unused_imports)]
-use crate::f2::consts::SEC_KEY_MARKS;
-#[allow(unused_imports)]
-use crate::f2::consts::SEC_TID_OFFSETS;
+use crate::f2::consts::{SEC_DICTS, SEC_GRANULE_DIR, SEC_KEY_MARKS, SEC_TID_OFFSETS};
 
 use crate::f2::storage::abi::consts::F2T_AM_PREAGG;
 const F2T_PDIM_DICT32: u8 = 2;
 const F2T_PDIST_DICT_BM: u8 = 1;
-use crate::f2::storage::abi::consts::F2T_PDIST_I64_COUNTED;
-use crate::f2::storage::abi::consts::F2T_PDIST_I64_DELTA_C;
-use crate::f2::storage::abi::consts::F2T_PDIST_I64_LIST;
-use crate::f2::storage::abi::consts::F2T_PDIST_INLINE_I64;
-use crate::f2::storage::abi::consts::F2T_PDIST_INLINE_U32;
-use crate::f2::storage::abi::consts::F2T_PDIST_U32_LIST;
+use crate::f2::storage::abi::consts::{
+    F2T_PDIST_I64_COUNTED, F2T_PDIST_I64_DELTA_C, F2T_PDIST_I64_LIST, F2T_PDIST_INLINE_I64,
+    F2T_PDIST_INLINE_U32, F2T_PDIST_U32_LIST,
+};
 const F2T_DICT_KIND_SHIFT: u16 = 12;
 const F2T_DICT_NCHUNKS_MASK: u16 = (1 << 12) - 1;
 
@@ -78,14 +66,14 @@ fn rewrite_dicts_unsorted(
         // SAFETY: `CDictsEntry` is POD.
         let e = unsafe { ptr::read_unaligned(sec.as_ptr().add(off).cast::<CDictsEntry>()) };
         if target_col.is_none()
-            && c_int::from(e.nchunks >> F2T_DICT_KIND_SHIFT) == SIFT_DICT_KIND_STR
+            && c_int::from(e.nchunks >> F2T_DICT_KIND_SHIFT) == SIFT_DICT_KIND_STR as i32
         {
             target_col = Some(e.col);
         }
         ents.push(e);
     }
     let col = target_col.ok_or_else(|| err_msg("the part has no dictionary of strings"))?;
-    let d = part_dict_load_rs(rel, part, i32::from(col), SIFT_DICT_KIND_STR as u16)?;
+    let d = part_dict_load_rs(rel, part, i32::from(col), SIFT_DICT_KIND_STR)?;
     // SAFETY: `d` is valid when non-null.
     let (dn, doff, dbytes) = if d.is_null() {
         return Err(err_msg(format!(
@@ -150,12 +138,13 @@ fn rewrite_dicts_unsorted(
     out.extend_from_slice(&sec[..hdr_bytes]);
     for e in &mut ents {
         let at = out.len() as u64;
-        if e.col == col && c_int::from(e.nchunks >> F2T_DICT_KIND_SHIFT) == SIFT_DICT_KIND_STR {
+        if e.col == col
+            && c_int::from(e.nchunks >> F2T_DICT_KIND_SHIFT) == SIFT_DICT_KIND_STR as i32
+        {
             out.extend_from_slice(&(blob.len() as u32).to_ne_bytes());
             out.extend_from_slice(&(dn as u32).to_ne_bytes());
             out.extend_from_slice(&blob);
-            e.nchunks =
-                ((SIFT_DICT_KIND_STR as u16) << F2T_DICT_KIND_SHIFT) | (1 & F2T_DICT_NCHUNKS_MASK);
+            e.nchunks = (SIFT_DICT_KIND_STR << F2T_DICT_KIND_SHIFT) | (1 & F2T_DICT_NCHUNKS_MASK);
         } else {
             out.extend_from_slice(&sec[e.off as usize..e.off as usize + e.len as usize]);
         }
@@ -400,7 +389,7 @@ fn rewrite_part(rel: *mut c_void, mode: i32, col: i32) -> Result<String, SiftErr
         unsafe { sift_f2_spec_key_sig((&raw const (*sc.p[1].cast::<CSiftF2Store>()).spec).cast()) }
     };
     let drop_gen = fdesc.part_gen;
-    let _ = crate::f2d_storage_ffi::test_sql::common::manifest_commit_rs(
+    let _ = crate::f2::storage::test_sql::common::manifest_commit_rs(
         rel,
         entry.part_id,
         entry.key_lo.as_ptr(),

@@ -1,84 +1,65 @@
-#![allow(unused_imports)]
 //! Direct C-ABI entrypoint & helpers replacing `src/col/f2/compact/hybrid.c` (632 C LOC).
 
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::{size_of, zeroed};
 use core::ptr;
 
-use sift_abi::HostMemCtx;
-use sift_abi::format::{SIFT_PART_EXT_REMOTE, SIFT_PART_FLAG_UNKEYED};
-use sift_f2_wire::tags::SiftSectionTag;
 use sift_host::SiftError;
 
-use crate::f2_derived_compact_ffi::compact_epoch::{
-    SiftHybEpochs, sift_epoch_cut_splits, sift_epoch_of_granule, sift_epoch_of_row,
-    sift_hyb_epochs_ensure, sift_hyb_epochs_init,
+use crate::f2::storage::abi::base::{
+    CColIn, CExtent, pg_alloc, pg_free, sift_f2d_alloc_huge, sift_f2d_current_mcxt,
+    sift_f2d_mcxt_delete, sift_f2d_mcxt_reset, sift_f2d_mcxt_switch, sift_f2d_repalloc_huge,
 };
-use crate::f2_part_l0_ffi::rowbuf_reorder::sift_rowbuf_drop_if;
-use crate::f2_part_l0_ffi::rowbuf_sort::sift_rowbuf_sort;
-use crate::f2_storage::key_marks::sift_key_marks_open;
-use crate::f2d_storage_ffi::abi::{
-    CColIn, CExtent, CGranuleDesc, CVariantExcSummary, pg_alloc, pg_free, sift_f2d_alloc_huge,
-    sift_f2d_current_mcxt, sift_f2d_mcxt_delete, sift_f2d_mcxt_reset, sift_f2d_mcxt_switch,
-    sift_f2d_part_section, sift_f2d_repalloc_huge,
-};
-use crate::f2d_storage_ffi::abi_structs::{
+use crate::f2::storage::abi::structs::{
     CSiftColRemap, CSiftCompactCut, CSiftHybClassItem, CSiftHybridCtx, CSiftHybridOutGran,
     CSiftPart, CSiftPartDesc, CSiftPartSpec, CSiftRowBuf, CSiftRows,
 };
-use crate::f2d_storage_ffi::compact_core_ffi::ext::{
-    sift_compact_open_input, sift_compact_release_outputs_quiet, sift_compact_release_part,
-};
-use crate::f2d_storage_ffi::compact_corr_row_ffi::{
+use crate::f2::storage::codec::p1::part_codecs::sift_part_codecs_free;
+use crate::f2::storage::common::err_from_buf;
+use crate::f2::storage::compact::corr_row::{
     CCorrRowBuf, sift_corr_row_capture_dead, sift_corr_row_diff_after_fold, sift_corr_row_init,
     sift_corr_row_snapshot_before_fold,
 };
-use crate::f2d_storage_ffi::compact_digest_ffi::{
+use crate::f2::storage::compact::digest::{
     sift_col_digest_rowbuf, sift_col_lineage_write_allowed, sift_hybrid_match_col_lineage,
 };
-use crate::f2d_storage_ffi::compact_exec_ffi::CSiftCompactResult;
-use crate::f2d_storage_ffi::compact_sink_ffi::{
-    CSiftCompactRowFilter, CSiftGranuleView, sift_f2c_fold_apply,
+use crate::f2::storage::compact::epoch::{
+    SiftHybEpochs, sift_epoch_cut_splits, sift_epoch_of_row, sift_hyb_epochs_ensure,
+    sift_hyb_epochs_init,
 };
-use crate::f2d_storage_ffi::compact_walk_api::sift_compact_filter_row;
-use crate::f2d_storage_ffi::f2_root_ffi::{sift_f2_part_key_sig, sift_f2_spec_key_sig};
-use crate::f2d_storage_ffi::granule_put_ffi::sift_range_zone_types;
-use crate::f2d_storage_ffi::hybrid_emit_ffi::CSiftHybridIn;
-use crate::f2d_storage_ffi::hybrid_exec_ffi::{
+use crate::f2::storage::compact::exec::CSiftCompactResult;
+use crate::f2::storage::compact::exec_core::ext::{
+    sift_compact_release_outputs_quiet, sift_compact_release_part,
+};
+use crate::f2::storage::compact::hybrid_exec::{
     sift_rs_hyb_classify_granules, sift_rs_hyb_mark_pass_epochs,
 };
-use crate::f2d_storage_ffi::hybrid_ops_ffi::sift_rs_hyb_match_rew_lineage;
-use crate::f2d_storage_ffi::hybrid_splice_ffi::sift_hybrid_same_cubes;
-use crate::f2d_storage_ffi::marks_ffi::sift_f2_key_spec;
-use crate::f2d_storage_ffi::pg_prims::{pace_pay, vac_delay_point};
-use crate::f2d_storage_ffi::xform_draft_ffi::CSiftTransformDraft;
-use crate::f2d_storage_ffi::{corrupt_err, err_from_buf};
-use crate::flip7_core_root::extent::{SiftExtVec, sift_ext_append, sift_ext_vec_drain};
-use crate::r3_core_ffi::memtrack::{
-    CMemTracker, sift_mem_delete_release, sift_mem_release_os, sift_mem_used,
-};
-use crate::r3_f2_gp_ffi::f2_part_ffi::api::{sift_part_read_section, sift_part_read_section_bytes};
-use crate::r3_f2_gp_ffi::p1_codecs_ffi::part_codecs::sift_part_codecs_free;
-use crate::r3_f2_gp_ffi::rowbuf_ffi::api::{
+use crate::f2::storage::compact::hybrid_ops::sift_rs_hyb_match_rew_lineage;
+use crate::f2::storage::compact::sink::{CSiftCompactRowFilter, sift_f2c_fold_apply};
+use crate::f2::storage::compact::xform_draft::CSiftTransformDraft;
+use crate::f2::storage::granule::put::sift_range_zone_types;
+use crate::f2::storage::l0::rowbuf::api::{
     sift_rowbuf_add_granule, sift_rowbuf_cluster_compact, sift_rowbuf_copy_row, sift_rowbuf_new,
 };
-use crate::r3_f2_gp_ffi::rowbuf_ffi::buf_granule::{sift_rowbuf_free, sift_rowbuf_rows};
-
-use super::hybrid_dict_api::{
-    CSiftDictsEntry, CSiftPartDicts, SIFT_DICT_KIND_FSST, SIFT_DICT_KIND_STR, SIFT_DICT_KIND_ZSTD,
-    sift_hybrid_build_dict_plan, sift_hybrid_remap_pass_granule,
+use crate::f2::storage::l0::rowbuf::buf_granule::{sift_rowbuf_free, sift_rowbuf_rows};
+use crate::f2::storage::l0::rowbuf_reorder::sift_rowbuf_drop_if;
+use crate::f2::storage::l0::rowbuf_sort::sift_rowbuf_sort;
+use crate::f2::storage::root::pg_prims::{pace_pay, vac_delay_point};
+use crate::sys::crt::memtrack::{
+    CMemTracker, sift_mem_delete_release, sift_mem_release_os, sift_mem_used,
 };
+use crate::sys::root::extent::{sift_ext_append, sift_ext_vec_drain};
+
+use super::hybrid_dict_api::{sift_hybrid_build_dict_plan, sift_hybrid_remap_pass_granule};
 use super::hybrid_emit_api::sift_hybrid_emit_side;
 use super::hybrid_encode_api::{sift_hybrid_encode_slice, sift_hybrid_row_key_bytes};
-use super::hybrid_write_api::{sift_hybrid_granule_key_bounds, sift_hybrid_pass_freeze_gd};
+use super::hybrid_write_api::sift_hybrid_pass_freeze_gd;
 use super::pg_try::{
     CSiftCompactDead, SIFT_MAX_PART_LEVEL, compact_filter_row_tramp, pg_try, pg_try_void,
     run_pg_call_out, sift_f2c_compact_visit, sift_f2c_interrupts_hold,
 };
-use super::plan_api::sift_hybrid_lookup_open;
 
-use crate::f2::storage::abi::consts::SIFT_KEY_BYTES_MAX;
-use crate::f2::storage::abi::consts::SIFT_TIER_COLD_L2;
+use crate::f2::storage::abi::consts::{SIFT_KEY_BYTES_MAX, SIFT_TIER_COLD_L2};
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -481,7 +462,6 @@ unsafe fn interleave_side(
 
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_compact_hybrid_write`.
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_compact_hybrid_write(
     rel: *mut c_void,
@@ -521,7 +501,7 @@ pub unsafe extern "C" fn sift_compact_hybrid_write(
                 }
                 max_lvl = max_lvl.max((**at.add(i)).level);
             }
-            if max_lvl + 1 < SIFT_MAX_PART_LEVEL {
+            if max_lvl + 1 < SIFT_MAX_PART_LEVEL as u8 {
                 return Ok(false);
             }
             let old = sift_f2d_current_mcxt();

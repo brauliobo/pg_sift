@@ -1,25 +1,21 @@
 //! Shared PG leaf `extern "C"` declarations and C-ABI helpers for `r3_f2as_ffi`.
 
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 
 use sift_abi::SiftStatus;
 use sift_abi::format::SIFT_PART_FLAG_DV_SETTLED;
 
-use crate::f2_fsm_manifest_ffi::col_delta_types::CSiftColDeltaPatch;
-pub(crate) use crate::f2_source::common::sift_f2agg_mcxt_create;
-use crate::f2d_storage_ffi::abi::CColPred;
-use crate::f2d_storage_ffi::abi_structs::{CSiftF2Store, CSiftPartDesc};
-use crate::f2e_f2agg_ffi::pred::CColView;
-use crate::f2e_f2agg_ffi::scan_zones::CSiftColPrune;
-use crate::r3_f2_fm_ffi::col_delta_overlay::{CSiftColDeltaGranMap, CSiftColDeltaPatchIter};
+pub(crate) use crate::f2::agg::common::sift_f2agg_mcxt_create;
+use crate::f2::agg::source::pred::CColView;
+use crate::f2::manifest::col_delta_overlay::{CSiftColDeltaGranMap, CSiftColDeltaPatchIter};
+use crate::f2::manifest::col_delta_types::CSiftColDeltaPatch;
+use crate::f2::storage::abi::structs::CSiftPartDesc;
 
-pub const RELKIND_INDEX: c_char = b'i' as c_char;
-pub use crate::f2::agg::consts::SIFT_CD_ATT_TID_REMAP;
-pub use crate::f2::agg::consts::SIFT_PAR_PART_L0_SLAB;
-pub use crate::f2::storage::abi::consts::SIFT_CHUNK_HAS_OVERFLOW;
-pub use crate::f2::storage::abi::consts::SIFT_COL_TID_IDX;
+pub use crate::f2::agg::consts::{SIFT_CD_ATT_TID_REMAP, SIFT_PAR_PART_L0_SLAB};
+pub use crate::f2::consts::RELKIND_INDEX;
+pub use crate::f2::storage::abi::consts::{SIFT_CHUNK_HAS_OVERFLOW, SIFT_COL_TID_IDX};
 const CD_MAP_LAYERS: usize = 4;
 
 pub use crate::f2::storage::part::pull_prune::abi::CSiftLazyGranule;
@@ -43,11 +39,9 @@ pub struct CF2Batch {
 }
 
 /// Verified C-ABI mirror of `SiftPlanPartList` (`col/f2/cache.h`, 32 bytes).
-#[allow(unused_imports)]
 pub use crate::abi::sift_types::SiftPlanPartList as CSiftPlanPartList;
 
 /// Verified C-ABI mirror of `F2AggGran` (`col/f2/agg/read.h`, 32 bytes).
-#[allow(unused_imports)]
 pub use crate::f2::agg::scan::batch::bridge::CF2AggGran;
 
 /// Verified C-ABI mirror of `F2AggGranState` (`col/f2/agg/read.h`, 224 bytes).
@@ -77,57 +71,7 @@ pub struct CSiftPendDelIndexPrefix {
     pub htab: *mut u64,
 }
 
-/// Verified C-ABI mirror of `SiftStoreScanOpts` (`col/f2/store/scan.h`, 280 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftStoreScanOpts {
-    pub rel: *mut c_void,
-    pub store: *mut CSiftF2Store,
-    pub snap: *mut c_void,
-    pub scan: *mut c_void,
-    pub preds: *const CColPred,
-    pub npreds: c_int,
-    pub _pad0: u32,
-    pub leaves: *const c_int,
-    pub nan_leaves: *const bool,
-    pub nleaves: c_int,
-    pub _pad1: u32,
-    pub skip_gens: *const u64,
-    pub nskip_gens: c_int,
-    pub _pad2: u32,
-    pub row_mask: *const c_void,
-    pub bridge: *const c_void,
-    pub router: *const c_void,
-    pub bridge_seen: *mut u64,
-    pub bridge_skipped: *mut u64,
-    pub tid_range: bool,
-    pub _pad3: [u8; 7],
-    pub tid_lo: u64,
-    pub tid_hi: u64,
-    pub plan: *const c_void,
-    pub tids_unneeded: bool,
-    pub deferred_leaves: bool,
-    pub emit_maybe: bool,
-    pub ext_recheck: bool,
-    pub _pad4: u32,
-    pub pinwin: *mut c_void,
-    pub pinwin_done: *const c_void,
-    pub gran_sink: *const c_void,
-    pub gran_flush: *const c_void,
-    pub gran_arg: *mut c_void,
-    pub zones: *const CSiftColPrune,
-    pub nzones: c_int,
-    pub _pad5: u32,
-    pub dyn_preds: *const c_void,
-    pub ndyn_preds: c_int,
-    pub _pad6: u32,
-    pub grans: *mut c_void,
-    pub bound: *const c_void,
-    pub bound_leaf: c_int,
-    pub _pad7: u32,
-    pub dict_leaves: *const bool,
-    pub part_dict_sink: *const c_void,
-}
+pub use crate::f2::storage::store::types_scan::CSiftStoreScanOpts;
 
 const _: () = {
     assert!(size_of::<CSiftLazyGranule>() == 104);
@@ -143,7 +87,7 @@ const _: () = {
 pub const OFF_PLAN_MVER: usize = 16;
 pub const OFF_PLAN_NPARTITIONS: usize = 84;
 pub const OFF_PLAN_PARTITIONS: usize = 88;
-pub use crate::f2_source::consts::OFF_PLAN_PARTLISTS;
+pub use crate::f2::agg::consts::OFF_PLAN_PARTLISTS;
 pub const OFF_PLAN_TAILS: usize = 104;
 
 // Verified field offsets in `SiftGranuleView` (64 bytes) & `SiftGranuleHeader`.
@@ -173,11 +117,7 @@ pub unsafe fn wr_off<T>(base: *mut c_void, off: usize, val: T) {
     unsafe { ptr::write(base.cast::<u8>().add(off).cast::<T>(), val) }
 }
 
-/// Returns the 64-bit column-delta attribute bloom bit for `attnum`.
-#[inline]
-pub const fn cd_att_bit(attnum: i16) -> u64 {
-    1u64 << ((attnum as u32) & 63)
-}
+pub(crate) use crate::f2::manifest::col_delta_core::cd_att_bit;
 
 /// Pure-Rust equivalent of `sift_cdi_gran_remaps`.
 ///
@@ -243,4 +183,4 @@ pub const fn key_row_present(isnull: bool, tag: u8) -> bool {
 }
 
 pub(crate) const _PG_LEAF_OK: SiftStatus = SiftStatus::Ok;
-pub use crate::f2_source::pg_leaf_ext::*;
+pub use crate::f2::agg::leaf::pg_leaf_ext::*;

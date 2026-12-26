@@ -13,10 +13,11 @@ use sift_f2_wire::key_journal::identity::{
 use sift_f2_wire::page::BLCKSZ;
 use sift_host::SiftError;
 
-use crate::f2d_storage_ffi::abi::pg_free;
-use crate::f2d_storage_ffi::{check_eb, err_from_buf, unsupported_err};
+use crate::f2::storage::abi::base::pg_free;
+use crate::f2::storage::common::{
+    check_eb, err_from_buf, pg_rs_call, pg_rs_call_out, unsupported_err,
+};
 use crate::guard::{opt_slice, run_ffi};
-use crate::r3_f2_pc_ffi::{pg_rs_call, pg_rs_call_out};
 
 use super::prims::{
     CJournalIdentity, CJrnlColRelCache, SIFT_JID_AMBIGUOUS, SIFT_JID_CONFLICT, SIFT_JID_NONE,
@@ -32,7 +33,7 @@ pub(crate) unsafe fn peek_bound_att(index: *mut c_void) -> Result<i16, SiftError
         return Ok(0);
     }
     let mut eb = SiftErrBuf::zeroed();
-    let (st, rf) = unsafe { crate::r3_f2as_ffi::pg_req::f2_rel_fields(index, true, &mut eb) };
+    let (st, rf) = unsafe { crate::f2::agg::leaf::pg_req::f2_rel_fields(index, true, &mut eb) };
     if st != SiftStatus::Ok {
         return Err(err_from_buf(st, &eb));
     }
@@ -284,21 +285,6 @@ pub(super) unsafe fn bind_lock_identity(
         });
     }
     Ok(id)
-}
-
-/// # Safety
-/// `index` must be a valid open PostgreSQL `Relation`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2_journal_bound_att(index: *mut c_void) -> i16 {
-    // SAFETY: `pg_rs_call_out` drops all Rust locals before any PG error raise.
-    unsafe {
-        pg_rs_call_out(index, 0i16, |out, eb| {
-            run_ffi(eb, || {
-                *out = peek_bound_att(index)?;
-                Ok(())
-            })
-        })
-    }
 }
 
 /// # Safety

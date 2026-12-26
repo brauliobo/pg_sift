@@ -74,7 +74,7 @@ fn hash_bytes_inline(bytes: &[u8]) -> u64 {
     for &b in bytes {
         h = (h ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01B3);
     }
-    crate::f2_storage::mstats::mix64(h ^ (bytes.len() as u64))
+    crate::f2::storage::meta::mstats::mix64(h ^ (bytes.len() as u64))
 }
 
 #[inline]
@@ -141,7 +141,8 @@ pub unsafe extern "C" fn sift_f2_mstats_granule(
     let nr = nrows as usize;
     let cols_p = cols.cast::<CColIn>();
     // SAFETY: `mb` is a valid `SiftMStatsBuilder` allocated by `sift_mstats_begin`.
-    let builder = unsafe { &mut *mb.cast::<crate::f2_storage::mstats_build::SiftMStatsBuilder>() };
+    let builder =
+        unsafe { &mut *mb.cast::<crate::f2::storage::meta::mstats_build::SiftMStatsBuilder>() };
 
     // Collect joint pairs first so we know which columns benefit from caching per-row hashes.
     let mut pairs: Vec<(usize, usize)> = Vec::with_capacity(SIFT_MSTATS_JOINT_MAX);
@@ -196,7 +197,7 @@ pub unsafe extern "C" fn sift_f2_mstats_granule(
                     keep_h,
                     &mut hbuf,
                     |r| ivals[r],
-                    |v| crate::f2_storage::mstats::mix64(v as u64),
+                    |v| crate::f2::storage::meta::mstats::mix64(v as u64),
                     |v, h, len| builder.add_int_hashed(c, v, h, len),
                 );
             }
@@ -378,24 +379,6 @@ pub unsafe extern "C" fn sift_f2_col_stats_finish(
     unsafe { sift_f2d_col_stats_finish(b, ng, len) }
 }
 
-/// # Safety
-/// Called via `SIFT_RS_CALL` trampoline for `sift_part_col_stats`.
-/// # Safety
-/// Caller upholds C-ABI invariants for `sift_part_col_stats`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_part_col_stats(
-    p_0: *mut c_void,
-    p_1: *const c_void,
-    p_2: *mut c_void,
-) -> bool {
-    // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
-    unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call_out(p_0, false, |out, eb| {
-            sift_rs_part_col_stats(p_0, p_1, p_2, out, eb)
-        })
-    }
-}
-
 pub unsafe extern "C" fn sift_rs_part_col_stats(
     rel: *mut c_void,
     part: *const c_void,
@@ -442,13 +425,13 @@ pub unsafe extern "C" fn sift_f2_marks_join(
     p_0: *mut c_void,
     p_1: *const *mut c_void,
     p_2: c_int,
-    p_3: *mut CSecInput,
+    p_3: *mut CCrcSecInput,
     p_4: *mut c_int,
     p_5: *mut u8,
 ) {
     // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
     unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call(p_0, |eb| {
+        crate::f2::storage::common::pg_rs_call(p_0, |eb| {
             sift_rs_f2_marks_join(p_0, p_1, p_2, p_3, p_4, p_5, eb)
         })
     };
@@ -458,7 +441,7 @@ pub unsafe extern "C" fn sift_rs_f2_marks_join(
     rel: *mut c_void,
     src: *const *mut c_void,
     n: c_int,
-    secs: *mut CSecInput,
+    secs: *mut CCrcSecInput,
     nsec: *mut c_int,
     ext_flags: *mut u8,
     err: *mut SiftErrBuf,
@@ -592,7 +575,6 @@ pub unsafe extern "C" fn sift_rs_f2_marks_join(
 /// Called via `SIFT_RS_CALL` trampoline for `sift_f2_seed_filter`.
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_f2_seed_filter`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_seed_filter(
     p_0: *mut c_void,
     p_1: *const c_void,
@@ -603,7 +585,7 @@ pub unsafe extern "C" fn sift_f2_seed_filter(
 ) {
     // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
     unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call(p_0, |eb| {
+        crate::f2::storage::common::pg_rs_call(p_0, |eb| {
             sift_rs_f2_seed_filter(p_0, p_1, p_2, p_3, p_4, p_5, eb)
         })
     };

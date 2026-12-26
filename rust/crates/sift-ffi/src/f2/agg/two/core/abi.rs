@@ -7,22 +7,22 @@ use core::mem::{align_of, offset_of, size_of};
 use crate::agg_core::exec::CSiftVec;
 use crate::agg_core::exec::expr_str::CSiftAggCol;
 use crate::agg_core::plan::star_abi::CSiftStarDim;
-use crate::f2_part_l0_ffi::zone_verdict::SiftColPred;
-use crate::f2c_preagg_derived_ffi::derived_abi::{SiftDerivedLedger, SiftDerivedRecord};
-use crate::f2c_preagg_derived_ffi::lookup_deps::SiftDerivedListPart;
-use crate::f2d_storage_ffi::hybrid_ops_ffi::CSiftZone;
-use crate::f2e_f2agg_ffi::agg_totals::CAggAcc;
-use crate::f2e_f2agg_ffi::preagg_dist::{CSiftPreaggElemBind, CSiftPreaggFilterDim};
-use crate::f2e_f2agg_ffi::preagg_elem::CSiftPreaggPredBind;
-use crate::f2e_f2agg_ffi::preagg_elem_month::{
+use crate::f2::agg::preagg::dist::{CSiftPreaggElemBind, CSiftPreaggFilterDim};
+use crate::f2::agg::preagg::elem::CSiftPreaggPredBind;
+use crate::f2::agg::preagg::elem_month::{
     CSiftF2GranOffer, CSiftPreaggCubeDesc, CSiftPreaggMonthPlan, SIFT_PREAGG_MAX_DIMS,
 };
-use crate::f2e_f2agg_ffi::preagg_scope::CSiftKeyDict;
-use crate::f2e_f2agg_ffi::preagg_source_preds::CSiftPreaggBindLayout;
+use crate::f2::agg::preagg::scope::CSiftKeyDict;
+use crate::f2::agg::preagg::source_preds::CSiftPreaggBindLayout;
+use crate::f2::agg::source::totals::CAggAcc;
+use crate::f2::preagg::derived_abi::SiftDerivedRecord;
+use crate::f2::preagg::lookup_deps::SiftDerivedListPart;
+use crate::f2::storage::compact::hybrid_ops::CSiftZone;
+use crate::f2::storage::l0::zone_verdict::SiftColPred;
+use crate::f2::storage::preagg::v2_wire::{CPreaggGran, CPreaggPart};
 use crate::r3_aex_ffi::agg_abi::{CSiftAggExt, CSiftAggScanStats, CSiftAggSpec};
 use crate::r3_aex_ffi::c_bridges::CSiftTwoGranCov;
 use crate::r3_aex_ffi::group_abi::CSiftMemTracker;
-use crate::r3_f2_pc_ffi::preagg_v2_wire::{CPreaggGran, CPreaggPart};
 use sift_abi::HostMemCtx;
 
 pub const TWO_MAX_KEYS: usize = 32;
@@ -532,31 +532,9 @@ pub struct CSiftTwoBinPred {
     pub val: [f64; 4],
 }
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSiftTwoAggMap {
-    pub src: u32,
-    pub ecol: c_int,
-    pub inner_key: c_int,
-    pub has_bin: bool,
-    pub map_only_bin: bool,
-    pub _pad: [u8; 2],
-    pub bin: CSiftTwoBinPred,
-}
+pub use crate::f2::scope::exec::two_scope::exec_collect::CSiftTwoAggMap;
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftTwoCellsPlan {
-    pub inner_elem_dims: u64,
-    pub outer_dims: u64,
-    pub key_ecol: [c_int; TWO_MAX_KEYS],
-    pub month_key_idx: c_int,
-    pub _pad: [u8; 4],
-    pub rewrite_dist_id: u64,
-    pub naggs: c_int,
-    pub _pad2: [u8; 4],
-    pub agg: [CSiftTwoAggMap; TWO_MAX_AGGS],
-}
+pub use crate::f2::scope::exec::two_scope::exec_collect::CSiftTwoCellsPlan;
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -587,7 +565,7 @@ pub struct CSiftTwoDeadLookup {
 }
 
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone)]
 pub struct CSiftTwoExtPlan {
     pub base: CSiftTwoCellsPlan,
     pub magic: u32,
@@ -646,10 +624,8 @@ pub struct CSiftTwoExtPlan {
     pub jexpr_cache: *mut *mut c_void,
 }
 
-#[allow(unused_imports)]
 pub use crate::f2::agg::preagg::core::abi::CSiftPreaggStored;
 
-#[allow(unused_imports)]
 pub use crate::f2::agg::preagg::core::abi::CSiftPreaggCubeStats;
 
 #[repr(C)]
@@ -659,7 +635,6 @@ pub struct CSiftAggPgIn {
     pub scale: i32,
 }
 
-#[allow(unused_imports)]
 pub use crate::f2::agg::preagg::core::abi::CSiftAggPgItem;
 
 #[repr(C)]
@@ -802,7 +777,6 @@ pub struct CSiftPreaggIndexSpecPrefix {
     pub plan: CSiftPreaggPlanPrefix,
 }
 
-#[allow(unused_imports)]
 pub use crate::f2::storage::abi::base::CPartDict as CSiftPartDict;
 
 #[repr(C)]

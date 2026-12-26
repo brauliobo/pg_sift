@@ -7,15 +7,15 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_part::rel_view::LeafCensusC;
 use sift_f2_part::tid_locate::GranuleDescC;
 
-use crate::f2d_storage_ffi::abi_structs::{CSiftPart, CSiftPartDesc, CSiftPartitionEntry};
-use crate::f2d_storage_ffi::compact_core_ffi::vac_maint_api::{
+use crate::f2::storage::abi::structs::{CSiftPart, CSiftPartDesc, CSiftPartitionEntry};
+use crate::f2::storage::compact::exec_core::vac_maint_api::{
     sift_f2_step_budget, sift_maint_step_spent,
 };
-use crate::f2d_storage_ffi::f2_root_host::F2rCall;
-use crate::f2d_storage_ffi::f2_root_maint_ffi::inspect::{
+use crate::f2::storage::root::host::F2rCall;
+use crate::f2::storage::root::maint::inspect::{
     CInspFastMeta, CInspRelInfo, CInspScopeLens, CInspSecInfo,
 };
-use crate::f2d_storage_ffi::f2_root_maint_ffi::pack::{PackCand, PackGroupC};
+use crate::f2::storage::root::maint::pack::{PackCand, PackGroupC};
 
 // ---- maint ops (40..50) ----
 
@@ -34,7 +34,7 @@ pub(super) unsafe fn sift_f2s3_maint_gran_meta_try(
     unsafe {
         crate::guard::run_ffi(err, || {
             let ng = (*part).hdr.ngranules;
-            let gs = crate::r3_f2_gp_ffi::f2_part_ffi::sift_part_section(
+            let gs = crate::f2::storage::part::base::sift_part_section(
                 part.cast(),
                 sift_f2_wire::tags::SiftSectionTag::SecGranules as u16,
             );
@@ -47,7 +47,7 @@ pub(super) unsafe fn sift_f2s3_maint_gran_meta_try(
             if ng > 0 {
                 let mut dir = core::ptr::null_mut();
                 crate::guard::host_try(|eb| {
-                    crate::r3_f2_gp_ffi::granule_part_ffi::read_exports::sift_r3_part_granule_dir(
+                    crate::f2::storage::granule::part::read_exports::sift_r3_part_granule_dir(
                         rel,
                         part.cast(),
                         &mut dir,
@@ -72,7 +72,7 @@ pub(super) unsafe fn sift_f2s3_maint_read_ranges_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        crate::r3_f2_gp_ffi::f2_part_ffi::read::sift_r3_part_read_ranges(
+        crate::f2::storage::part::base::read::sift_r3_part_read_ranges(
             rel,
             part.cast(),
             ranges,
@@ -230,7 +230,7 @@ pub(super) unsafe fn sift_f2s3_pack_due_try(
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {
-            *due_out = crate::f2_fsm_manifest_ffi::mf_rt_read::manifest_pack_due_inner(rel)?;
+            *due_out = crate::f2::manifest::mf_rt_read::manifest_pack_due_inner(rel)?;
             Ok(())
         })
     }
@@ -244,7 +244,7 @@ pub(super) unsafe fn sift_f2s3_pack_read_packable_try(
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {
-            let mr = crate::f2_fsm_manifest_ffi::mf_rt_read::read_range_guarded(
+            let mr = crate::f2::manifest::mf_rt_read::read_range_guarded(
                 rel,
                 core::ptr::null(),
                 core::ptr::null(),
@@ -268,7 +268,8 @@ pub(super) unsafe fn sift_f2s3_pack_item_len_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     use sift_abi::format::{SIFT_PART_EXT_REMOTE, SIFT_PART_FLAG_PACKED_SLOT};
-    const SIFT_PACKED_SLOT_MAX_BYTES: u64 = 2000;
+
+    use crate::f2::consts::SIFT_PACKED_SLOT_MAX_BYTES;
     unsafe {
         let dr = &*d;
         let packable = (dr.ext_flags & SIFT_PART_EXT_REMOTE) == 0
@@ -278,8 +279,8 @@ pub(super) unsafe fn sift_f2s3_pack_item_len_try(
             *len_out = 0;
             return SiftStatus::Ok;
         }
-        let mut item: crate::f2d_storage_ffi::abi::CPackItem = core::mem::zeroed();
-        let st = crate::f2d_storage_ffi::part_packed_ffi::sift_rs_pack_item(
+        let mut item: crate::f2::storage::abi::base::CPackItem = core::mem::zeroed();
+        let st = crate::f2::storage::part::packed::sift_rs_pack_item(
             rel,
             d.cast(),
             part_id,
@@ -333,7 +334,7 @@ pub(super) unsafe fn sift_f2s3_pack_meta_compat_try(
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {
-            let m = crate::f2d_storage_ffi::f2_root_rel_ffi::meta_ops::read_meta_inner(rel)?;
+            let m = crate::f2::storage::root::rel::meta_ops::read_meta_inner(rel)?;
             *compat_out = m.common.compat_flags;
             Ok(())
         })
@@ -347,13 +348,13 @@ pub(super) unsafe fn sift_f2s3_pack_rehome_tail_commit_try(
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {
-            let edit = crate::f2_fsm_manifest_ffi::mf_io::CSiftManifestEdit {
+            let edit = crate::f2::manifest::mf_io::CSiftManifestEdit {
                 part_id: (*e).part_id,
                 key_lo: (*e).key_lo.as_ptr(),
                 ..Default::default()
             };
-            let _ = crate::f2_fsm_manifest_ffi::mf_rt_write::manifest_commit_inner(rel, &edit)?;
-            let _ = crate::f2_fsm_manifest_ffi::fsm_rt_release::reclaim_rel_inner(rel, true, true)?;
+            let _ = crate::f2::manifest::mf_rt_write::manifest_commit_inner(rel, &edit)?;
+            let _ = crate::f2::manifest::fsm_rt_release::reclaim_rel_inner(rel, true, true)?;
             Ok(())
         })
     }
@@ -383,20 +384,18 @@ pub(super) unsafe fn sift_f2s3_insp_open_try(
             crate::guard::host_try(|eb| c.e(60, eb))?;
             let info = &*info_out;
             if !for_granules && info.major != 2 && !(info.is_derived && info.is_empty) {
-                let name =
-                    crate::f2d_storage_ffi::f2_journal_ffi::prims::rel_or_att_name(info.rel, 0)?;
+                let name = crate::f2::storage::root::journal::prims::rel_or_att_name(info.rel, 0)?;
                 sift_f2s3_insp_close(handle_buf);
-                return Err(crate::f2d_storage_ffi::f2_root_host::pg_sqlstate_err(
+                return Err(crate::f2::storage::root::host::pg_sqlstate_err(
                     *b"42809",
                     format!("index \"{name}\" is not a sift index of format major 2"),
                     "",
                 ));
             }
             if for_granules && info.is_bm25 {
-                let name =
-                    crate::f2d_storage_ffi::f2_journal_ffi::prims::rel_or_att_name(info.rel, 0)?;
+                let name = crate::f2::storage::root::journal::prims::rel_or_att_name(info.rel, 0)?;
                 sift_f2s3_insp_close(handle_buf);
-                return Err(crate::f2d_storage_ffi::f2_root_host::pg_sqlstate_err(
+                return Err(crate::f2::storage::root::host::pg_sqlstate_err(
                     *b"42809",
                     format!("\"{name}\" is a sift index, which has no granules"),
                     "Use sift.segments.",
@@ -428,18 +427,14 @@ pub(super) unsafe fn sift_f2s3_insp_begin_census_try(
             crate::guard::host_try(|eb| c.e(62, eb))?;
             *guarded_out = c.b[1];
             let nb = c.u[0] as u32;
-            let m = crate::f2d_storage_ffi::f2_root_rel_ffi::meta_ops::read_meta_inner(rel)?;
-            let mut st = crate::f2_fsm_manifest_ffi::CSiftFsmStats::default();
+            let m = crate::f2::storage::root::rel::meta_ops::read_meta_inner(rel)?;
+            let mut st = crate::f2::manifest::common::CSiftFsmStats::default();
             crate::guard::host_try(|eb| {
-                crate::f2_fsm_manifest_ffi::fsm_check::sift_rs_fsm_stats_fast(
-                    rel.cast(),
-                    &mut st,
-                    eb,
-                )
+                crate::f2::manifest::fsm_check::sift_rs_fsm_stats_fast(rel.cast(), &mut st, eb)
             })?;
             let mut hw = 0u32;
             crate::guard::host_try(|eb| {
-                crate::f2_fsm_manifest_ffi::fsm_check::sift_rs_fsm_effective_high_water(
+                crate::f2::manifest::fsm_check::sift_rs_fsm_effective_high_water(
                     rel.cast(),
                     m.high_water,
                     nb,
@@ -509,7 +504,7 @@ pub(super) unsafe fn sift_f2s3_insp_part_open_raw_try(
 ) -> SiftStatus {
     let mut p = core::ptr::null_mut();
     let st = unsafe {
-        crate::r3_f2_gp_ffi::f2_part_ffi::format_exports::sift_r3_part_open(
+        crate::f2::storage::part::base::format_exports::sift_r3_part_open(
             rel, header_blk, part_gen, 0, &mut p, err,
         )
     };
@@ -600,7 +595,7 @@ pub(super) unsafe fn sift_f2s3_insp_cd_npages_try(
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {
-            let a = crate::f2_fsm_manifest_ffi::mf_rt_aux::read_col_delta_inner(rel, &*e.cast())?;
+            let a = crate::f2::manifest::mf_rt_aux::read_col_delta_inner(rel, &*e.cast())?;
             *npages_out = u64::from(a.npages);
             Ok(())
         })

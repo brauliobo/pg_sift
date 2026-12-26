@@ -110,7 +110,7 @@ pub(crate) unsafe fn sift_f2a_scope_excl_merge_key(
 }
 
 #[inline]
-pub(crate) unsafe fn sift_f2a_scope_free_taken(p: *mut SiftKeyPlanC) {
+pub(crate) unsafe fn sift_f2a_scope_free_taken(p: *mut SiftCubeKeyPlanC) {
     // SAFETY: direct intra-crate call replacing C bounce-back.
     unsafe { crate::f2::cube::row_delta::patch::sift_scope_free_taken(p) }
 }

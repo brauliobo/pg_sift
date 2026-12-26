@@ -17,10 +17,10 @@ use crate::agg1_exec_ffi::agg_class_of_oid;
 use crate::f2::cube::abi::{
     SiftScopeEditC, SiftScopeL2RootC, SiftScopeNeedMaskC, SiftScopeNewestC,
 };
-use crate::f2::scope::legacy_r3::{Datum, Oid};
+use crate::f2::scope::common::{Datum, Oid};
 use crate::f2::scope::store::delta_serve::CSiftScopeQueryNeeds;
 use crate::f2::scope::store::over_core::CSiftF2ScopeCell;
-use crate::f2_storage::cube::SiftScopeCubeAccC;
+use crate::f2::storage::cube::core::SiftScopeCubeAccC;
 
 use super::abi::{
     SCOPE_TOPK_MAX_KEYS, SIFT_L2_HAS_NULL_TIME, SIFT_L2_NULL_TIME_KNOWN, SIFT_SCOPE_MEMBERS_BATCH,
@@ -43,7 +43,7 @@ pub(super) unsafe fn rel_schema_first(
     err: *mut SiftErrBuf,
 ) -> Result<
     (
-        *const crate::f2d_storage_ffi::abi::CColDef,
+        *const crate::f2::storage::abi::base::CColDef,
         *const i32,
         *const i16,
     ),

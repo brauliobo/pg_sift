@@ -3,8 +3,7 @@
 
 use core::ffi::c_int;
 use core::mem::size_of;
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_compact::vm::{SIFT_VM_ALL_VISIBLE_BITS, SIFT_VM_BLOCKS_PER_WORD, vm_blk_bit};
@@ -12,7 +11,7 @@ use sift_f2_compact::vm::{SIFT_VM_ALL_VISIBLE_BITS, SIFT_VM_BLOCKS_PER_WORD, vm_
 use crate::c_host::sift_host_free;
 use crate::ffi_guard;
 
-use crate::f2_store::common::pg_alloc_cur;
+use crate::f2::storage::common::pg_alloc_cur;
 
 /// C-ABI mirror of `SiftVmDirtySet` in `src/col/f2/vacuum/vm.h` (32 bytes).
 #[repr(C)]
@@ -112,7 +111,7 @@ unsafe fn overlaps_impl(ds: &CVmDirtySet, lo: u32, hi: u32, bloom: u64) -> bool 
 pub unsafe extern "C" fn sift_vm_dirty_init(ds: *mut CVmDirtySet, nheap_blocks: u32) {
     // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
     unsafe {
-        crate::f2_store::common::pg_rs_call(core::ptr::null_mut(), |eb| {
+        crate::f2::storage::common::pg_rs_call(core::ptr::null_mut(), |eb| {
             sift_rs_vm_dirty_init(ds, nheap_blocks, eb)
         });
     }

@@ -1,16 +1,18 @@
 //! Rust-migrated `agg/scan_arms.c` cutover, eliminating `f2as_arms_hooks.c`.
 
+use crate::abi::consts::{SPO_GT, SPO_IS_NULL, SPO_NE, SPO_NOT_NULL};
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 
-use sift_abi::HostMemCtx;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_vec::{VEC_LEN, VEC_WORDS};
 
 use crate::agg_core::exec::CSiftVec;
-use crate::f2_source::agg_datum_sink::sift_f2_agg_flush_grans;
-use crate::f2_source::pg_leaf::{
+use crate::f2::agg::common::{
+    err_failed, err_status, finish_out, host_alloc_in, sift_host_pg_mcxt_reset,
+};
+use crate::f2::agg::leaf::pg_leaf::{
     CF2Batch, CSiftStoreScanOpts, rd_off, sift_f2as_pg_agg_arms_batch_ctrl,
     sift_f2as_pg_agg_arms_consume_run, sift_f2as_pg_agg_arms_fill_col,
     sift_f2as_pg_agg_arms_scan_run, sift_f2as_pg_agg_clause_eval, sift_f2as_pg_agg_fuse_dispatch,
@@ -20,17 +22,16 @@ use crate::f2_source::pg_leaf::{
     sift_f2as_pg_err_raise, sift_f2as_pg_filter_pred_zone_leaf, sift_f2as_pg_store_open,
     sift_f2as_pg_store_scan_sink, wr_off,
 };
-use crate::f2_source::proj_host_store::CSiftStoreQuals;
-use crate::f2_source::{err_failed, err_status, finish_out, sift_host_pg_mcxt_reset};
-use crate::f2d_storage_ffi::abi::{CColPred, CColValue};
-use crate::f2d_storage_ffi::abi_structs::CSiftColSchema;
-use crate::f2e_f2agg_ffi::host_alloc_in;
-use crate::f2e_f2agg_ffi::pred::CColView;
-use crate::f2e_f2agg_ffi::scan_zones::CSiftColPrune;
+use crate::f2::agg::proj::host_store::CSiftStoreQuals;
+use crate::f2::agg::scan::zones::CSiftColPrune;
+use crate::f2::agg::source::datum_sink::sift_f2_agg_flush_grans;
+use crate::f2::agg::source::pred::CColView;
+use crate::f2::storage::abi::base::{CColPred, CColValue};
+use crate::f2::storage::abi::structs::CSiftColSchema;
 use crate::r3_aex_ffi::topn_rows::sift_agg_rows_bound;
 
 use crate::agg_core::consts::SIFT_CLAUSE_MAX_PREDS;
-use crate::f2_source::consts::{
+use crate::f2::agg::consts::{
     AGG_COL_SIZE, AGG_DCAP_BLOCK, AGG_SCAN_SIZE, OFF_AC_CLS, OFF_AC_DICT_CAPS, OFF_AC_JSON,
     OFF_AC_LEAF, OFF_AC_VEC, OFF_AS_BS, OFF_AS_COLS, OFF_AS_GATE, OFF_AS_GRANS, OFF_AS_GROUP,
     OFF_AS_HOST, OFF_AS_IS_TABLE, OFF_AS_MEMBERS, OFF_AS_NCOLS, OFF_AS_ROUTER, OFF_AS_ROWS,
@@ -81,14 +82,13 @@ use sift_abi::col::{
 };
 const AGG_DCAP_MASK: u8 = 1 | 2 | 4 | 8;
 
-const SPO_EQ: c_int = 0;
-const SPO_NE: c_int = 1;
-const SPO_LT: c_int = 2;
-const SPO_LE: c_int = 3;
-const SPO_GT: c_int = 4;
-const SPO_GE: c_int = 5;
-const SPO_IS_NULL: c_int = 7;
-const SPO_NOT_NULL: c_int = 8;
+use crate::f2::consts::SPO_EQ;
+
+use crate::f2::consts::SPO_LT;
+
+use crate::f2::consts::SPO_LE;
+
+use crate::f2::consts::SPO_GE;
 const SPK_INT: c_int = 0;
 
 #[repr(C)]
@@ -323,7 +323,7 @@ pub unsafe extern "C" fn sift_r3_rs_arms_sink(
             a.off = off;
             a.n = n;
             a.n_live = unsafe {
-                crate::f2_source::pg_leaf::sift_f2as_pg_agg_vet_slice(
+                crate::f2::agg::leaf::pg_leaf::sift_f2as_pg_agg_vet_slice(
                     lead,
                     b.part.cast(),
                     b.live,
@@ -378,7 +378,7 @@ unsafe fn gate_pred_to_col(
     }
     *out = unsafe { core::mem::zeroed() };
     out.col = leaf;
-    let op = unsafe { rd_off::<c_int>(pred, OFF_PRED_OP) };
+    let op = unsafe { rd_off::<u32>(pred, OFF_PRED_OP) };
     let kind = unsafe { rd_off::<c_int>(pred, OFF_PRED_KIND) };
     match op {
         SPO_EQ => out.op = SIFT_COLOP_EQ as c_int,
@@ -760,7 +760,7 @@ pub(crate) unsafe fn sift_r3_rs_agg_scan_run_arms(
                 o.grans = unsafe { scans.add(OFF_AS_GRANS).cast() };
                 o.tids_unneeded = tids_unneeded;
                 o.deferred_leaves = true;
-                o.zones = zones;
+                o.zones = zones.cast();
                 o.nzones = nzones;
                 unsafe {
                     sift_f2as_pg_store_scan_sink(

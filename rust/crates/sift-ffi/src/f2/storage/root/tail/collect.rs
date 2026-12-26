@@ -16,42 +16,30 @@ use sift_f2_wire::tail_pass::collect::{
 use sift_f2_wire::tail_plan::{Extent, Span};
 use sift_host::SiftError;
 
-use crate::f2d_storage_ffi::abi::{CExtent, pg_free};
-use crate::f2d_storage_ffi::abi_structs::{
+use crate::f2::storage::abi::base::{CExtent, pg_free};
+use crate::f2::storage::abi::structs::{
     CSiftManifestRead, CSiftPart, CSiftPartDesc, CSiftPartitionEntry,
 };
-use crate::f2d_storage_ffi::err_from_buf;
-use crate::f2d_storage_ffi::pg_prims::meta_manifest_version;
+use crate::f2::storage::common::{err_from_buf, pg_mcxt_delete, pg_mcxt_reset};
+use crate::f2::storage::l0::delvec::sift_r3_dv_extents;
+use crate::f2::storage::part::base::read::sift_r3_part_blocks;
+use crate::f2::storage::part::base::sift_r3_part_open;
+use crate::f2::storage::root::pg_prims::meta_manifest_version;
 use crate::guard::opt_slice;
-use crate::r3_f2_gp_ffi::delvec_ffi::sift_r3_dv_extents;
-use crate::r3_f2_gp_ffi::f2_part_ffi::read::sift_r3_part_blocks;
-use crate::r3_f2_gp_ffi::f2_part_ffi::sift_r3_part_open;
-use crate::r3_f2_pc_ffi::{pg_mcxt_delete, pg_mcxt_reset};
 
 use super::prims::{
     CTail, CTailItem, CTailList, CTailPart, CTailResume, SIFT_FSM_REHOME_SLACK,
     SIFT_PART_EXT_REMOTE, SIFT_PART_FLAG_PACKED_SLOT, SIFT_TAIL_LIST_PAGES, SIFT_TAIL_MOVE_HOLDERS,
     TAIL_PART, partentry_disk_tail_blk, sift_f2s3_chk_mcxt_create_try, sift_f2s3_chk_mcxt_switch,
     sift_f2s3_tail_fsm_action_try, sift_f2s3_tail_fsm_is_meta_try,
-    sift_f2s3_tail_fsm_move_meta_below_try, sift_f2s3_tail_mcxt_alloc_in_try,
-    sift_f2s3_tail_mcxt_bytes, sift_f2s3_tail_mcxt_current, sift_f2s3_tail_mf_commit_flag_try,
-    sift_f2s3_tail_mf_leaf_from_try, sift_f2s3_tail_mf_parts_bounded_try,
-    sift_f2s3_tail_mf_relist_try, sift_f2s3_tail_mf_scopedir_from_try,
-    sift_f2s3_tail_mf_stream_partlist_try, sift_f2s3_tail_misc_try,
-    sift_f2s3_tail_part_open_desc_try, sift_f2s3_tail_visit,
+    sift_f2s3_tail_fsm_move_meta_below_try, sift_f2s3_tail_mcxt_current,
+    sift_f2s3_tail_mf_commit_flag_try, sift_f2s3_tail_mf_leaf_from_try,
+    sift_f2s3_tail_mf_parts_bounded_try, sift_f2s3_tail_mf_relist_try,
+    sift_f2s3_tail_mf_scopedir_from_try, sift_f2s3_tail_mf_stream_partlist_try,
+    sift_f2s3_tail_misc_try, sift_f2s3_tail_part_open_desc_try, sift_f2s3_tail_visit,
 };
 
-pub(super) unsafe fn sample_tail(t: &CTail) {
-    if !t.resume.is_null() {
-        // SAFETY: `t.cx` is a valid PG MemoryContext.
-        let bytes = unsafe { sift_f2s3_tail_mcxt_bytes(t.cx, true) };
-        // SAFETY: `t.resume` is live.
-        let r = unsafe { &mut *t.resume };
-        if bytes > r.peak {
-            r.peak = bytes;
-        }
-    }
-}
+pub(super) use crate::f2::storage::root::maint::pack::sample_tail_peak as sample_tail;
 
 pub(super) unsafe fn slab_run_start(rel: *mut c_void, high_water: u32) -> Result<u32, SiftError> {
     // SAFETY: testing phase counter.
@@ -73,16 +61,7 @@ pub(super) unsafe fn slab_run_start(rel: *mut c_void, high_water: u32) -> Result
     Ok(lo)
 }
 
-unsafe fn alloc_in(cx: *mut c_void, bytes: usize, zero: bool) -> Result<*mut c_void, SiftError> {
-    let mut out = ptr::null_mut();
-    let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: `sift_f2s3_tail_mcxt_alloc_in_try` uses `SIFT_HOST_TRY`.
-    let st = unsafe { sift_f2s3_tail_mcxt_alloc_in_try(cx, bytes.max(1), zero, &mut out, &mut eb) };
-    if st != SiftStatus::Ok {
-        return Err(err_from_buf(st, &eb));
-    }
-    Ok(out)
-}
+use crate::f2::storage::root::rel::rel::alloc_in;
 
 pub(super) unsafe fn tail_add(
     rel: *mut c_void,
@@ -315,7 +294,7 @@ unsafe fn fsm_action_u64(rel: *mut c_void, action: c_int, a: u64) -> Result<u64,
     let st = unsafe {
         sift_f2s3_tail_fsm_action_try(rel, action, a, 0, &mut out, ptr::null_mut(), &mut eb)
     };
-    crate::f2d_storage_ffi::check_eb(st, &eb)?;
+    crate::f2::storage::common::check_eb(st, &eb)?;
     Ok(out)
 }
 

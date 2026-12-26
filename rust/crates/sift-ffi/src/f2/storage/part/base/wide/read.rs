@@ -142,7 +142,6 @@ pub(crate) fn wide_read_ranges_impl(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_wide_disk_bytes(wp: *const CWidePart) -> u64 {
     if wp.is_null() {
         0
@@ -521,13 +520,13 @@ pub unsafe extern "C" fn sift_r3_wide_check(
         }
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         let wp = unsafe { &mut *wp_p };
-        if wp.meta.block_size != SIFT_WIDE_BLOCK_SIZE {
+        if wp.meta.block_size != SIFT_WIDE_BLOCK_SIZE as u32 {
             return Err(corrupt_err(format!(
                 "Wide part blocks are {} bytes.",
                 wp.meta.block_size
             )));
         }
-        let mut scratch = vec![0u8; SIFT_WIDE_BLOCK_SIZE as usize];
+        let mut scratch = vec![0u8; SIFT_WIDE_BLOCK_SIZE];
         for slot in 0..=wp.meta.nstreams as usize {
             // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
             let loc = unsafe { *wp.streams.add(slot) };

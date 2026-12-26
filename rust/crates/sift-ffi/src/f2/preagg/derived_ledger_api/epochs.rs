@@ -10,11 +10,9 @@ use sift_abi::format::{
 };
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 
-use crate::c_host::{sift_host_colz_available, sift_host_free};
-use crate::f2_derived_compact_ffi::host_alloc_bytes;
-use crate::r3_apc_ffi::bsort::sift_bsort_end;
-use crate::r3_f2_gp_ffi::granule_abi::SIFT_CC_ALG_LZ4;
-use crate::r3_f2_pc_ffi::pg_rs_call;
+use crate::agg_core::plan::bsort::sift_bsort_end;
+use crate::c_host::sift_host_free;
+use crate::f2::storage::common::{host_alloc_bytes, pg_rs_call};
 
 use super::super::derived_abi::{
     DerivedBranchEntry, DirShape, SiftDerivedLedger, SiftDerivedLinkHeader, SiftDerivedRecord,
@@ -23,15 +21,12 @@ use super::super::derived_epochs::{SiftDerivedEpoch, SiftDerivedWatermark};
 use super::super::derived_io::{
     SiftRecGetTryFn, SiftRecNextTryFn, sift_rs_derived_dir_touched_pages,
     sift_rs_derived_read_epoch_tree_io, sift_rs_derived_read_epochs_io,
-    sift_rs_derived_v2_v3_dir_write, sift_rs_derived_write_epoch_tree_io,
-    sift_rs_derived_write_epochs_io,
+    sift_rs_derived_v2_v3_dir_write,
 };
 use super::super::derived_io_read::{
     SiftRetirePutFn, sift_rs_derived_ledgers_equal_io, sift_rs_derived_retirement_diff_io,
 };
-use super::super::derived_ops::{
-    SiftExtentC, sift_rs_derived_v3_branch_summary, sift_rs_derived_v3_check_branch,
-};
+use super::super::derived_ops::SiftExtentC;
 use super::super::derived_v4::sift_derived_dir_wants_v4;
 use super::super::derived_v4_api::sift_derived_v4_dir_write;
 use super::dir::{
@@ -42,7 +37,7 @@ use super::dir::{
     sift_derived_bsort_next_try, sift_derived_dir_read, sift_derived_io_host_make,
     sift_derived_read_root_branches_raw, sift_derived_rec_get_try, sift_f2c_current_mem_ctx,
     sift_fsm_release, sift_host_derived_bsort_begin, sift_host_derived_chain_read_first,
-    sift_host_derived_chain_read_full, sift_host_derived_corrupt, sift_host_derived_corrupt_blk,
+    sift_host_derived_chain_read_full, sift_host_derived_corrupt,
     sift_host_derived_ledger_write_below_pg, sift_host_derived_maint_budget_div,
     sift_host_derived_meta_info, sift_host_derived_part_blocks,
     sift_host_derived_part_extents_cost, sift_host_derived_preagg_verdict,
@@ -55,48 +50,6 @@ use super::dir::{
 };
 use super::{CDerivedOutput, CU64SetPrefix, derived_retire_push};
 
-/// Validates V3 branch entries (`sift_derived_v3_check_branch`).
-///
-/// # Safety
-/// `index` and `entries[..n]` must be valid.
-#[allow(dead_code)]
-pub(crate) unsafe fn derived_v3_check_branch(
-    index: *mut c_void,
-    blk: u32,
-    entries: *const DerivedBranchEntry,
-    n: c_int,
-    root: bool,
-    total_records: c_int,
-) {
-    let mut eb = sift_abi::SiftErrBuf::zeroed();
-    // SAFETY: `entries` covers `n` items.
-    let st = unsafe { sift_rs_derived_v3_check_branch(entries, n, root, total_records, &mut eb) };
-    if st != sift_abi::SiftStatus::Ok {
-        // SAFETY: `eb.msg` is NUL-terminated.
-        unsafe { sift_host_derived_corrupt_blk(index, blk, eb.msg.as_ptr().cast()) };
-    }
-}
-
-/// Builds a V3 branch summary entry (`sift_derived_v3_branch_summary`).
-///
-/// # Safety
-/// `children[..n]` must be valid (`n > 0`).
-#[allow(dead_code)]
-pub(crate) unsafe fn derived_v3_branch_summary(
-    children: *const DerivedBranchEntry,
-    n: c_int,
-    blk: u32,
-) -> DerivedBranchEntry {
-    let mut out = DerivedBranchEntry::default();
-    // SAFETY: delegates to `sift_rs_derived_v3_branch_summary`.
-    unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_derived_v3_branch_summary(children, n, blk, &mut out, eb)
-        });
-    }
-    out
-}
-
 /// Reads legacy epoch chain (`sift_derived_read_epochs`).
 ///
 /// # Safety
@@ -107,7 +60,7 @@ pub(crate) unsafe fn derived_read_epochs(
     check: *const SiftDerivedEpoch,
     ledger: *mut SiftDerivedLedger,
 ) -> bool {
-    crate::f2::preagg::f2c_phase_visit(crate::f2::preagg::F2C_PV_READ_EPOCHS);
+    crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_READ_EPOCHS);
     let mut io = MaybeUninit::<SiftDerivedPgIoCtxC>::zeroed();
     let mut same = true;
     let mut pages_read = 0u64;
@@ -218,65 +171,6 @@ pub(crate) unsafe fn derived_epochs_current(
     }
 }
 
-/// Writes legacy epoch chain (`sift_derived_write_epochs`).
-///
-/// # Safety
-/// All pointers must be valid.
-#[allow(dead_code)]
-pub(crate) unsafe fn derived_write_epochs(
-    index: *mut c_void,
-    ledger: *const SiftDerivedLedger,
-    old: *const SiftDerivedLedger,
-    pgen: u64,
-    guard: *mut c_void,
-    pages: *mut u32,
-    below: u32,
-) -> u32 {
-    crate::f2::preagg::f2c_phase_visit(crate::f2::preagg::F2C_PV_WRITE_EPOCHS);
-    let mut io = MaybeUninit::<SiftDerivedPgIoCtxC>::zeroed();
-    let mut head = INVALID_BLOCK_NUMBER;
-    // SAFETY: zero live `Drop` locals across PG I/O.
-    unsafe {
-        let host = sift_derived_io_host_make(io.as_mut_ptr(), index, guard);
-        pg_rs_call(index, |eb| {
-            sift_rs_derived_write_epochs_io(&host, ledger, old, pgen, below, pages, &mut head, eb)
-        });
-    }
-    head
-}
-
-/// Writes Format 2.5 epoch tree (`sift_derived_write_epoch_tree`).
-///
-/// # Safety
-/// All pointers must be valid.
-#[allow(clippy::too_many_arguments, dead_code)]
-pub(crate) unsafe fn derived_write_epoch_tree(
-    index: *mut c_void,
-    ledger: *const SiftDerivedLedger,
-    old: *const SiftDerivedLedger,
-    pgen: u64,
-    guard: *mut c_void,
-    pages: *mut u32,
-    below: u32,
-    levels_out: *mut u16,
-    npages_out: *mut u32,
-) -> u32 {
-    let mut io = MaybeUninit::<SiftDerivedPgIoCtxC>::zeroed();
-    let mut head = INVALID_BLOCK_NUMBER;
-    // SAFETY: zero live `Drop` locals across PG I/O.
-    unsafe {
-        let host = sift_derived_io_host_make(io.as_mut_ptr(), index, guard);
-        let allow_lz4 = sift_host_colz_available(SIFT_CC_ALG_LZ4);
-        pg_rs_call(index, |eb| {
-            sift_rs_derived_write_epoch_tree_io(
-                &host, ledger, old, pgen, below, allow_lz4, pages, levels_out, npages_out,
-                &mut head, eb,
-            )
-        });
-    }
-    head
-}
-
 /// Reads first record and header of a derived ledger (`sift_derived_ledger_first`).
 ///
 /// # Safety
@@ -342,7 +236,7 @@ unsafe fn read_ledger(
     header_only: bool,
     stream: bool,
 ) {
-    crate::f2::preagg::f2c_phase_visit(crate::f2::preagg::F2C_PV_READ_LEDGER);
+    crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_READ_LEDGER);
     // SAFETY: zero live `Drop` locals across PG allocations / I/O.
     unsafe {
         let mut mi = CDerivedMetaInfo::default();
@@ -419,7 +313,7 @@ pub unsafe extern "C" fn sift_rs_derived_retirement_diff_build(
     ledger: *const SiftDerivedLedger,
     previous: *const SiftDerivedLedger,
 ) -> *mut c_void {
-    crate::f2::preagg::f2c_phase_visit(crate::f2::preagg::F2C_PV_RETIREMENT_DIFF);
+    crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_RETIREMENT_DIFF);
     // SAFETY: zero live `Drop` locals across PG bsort calls.
     unsafe {
         if previous.is_null()
@@ -451,7 +345,7 @@ pub unsafe extern "C" fn sift_rs_derived_retire_records(
     blocks: *mut u32,
     nblocks: c_int,
 ) {
-    crate::f2::preagg::f2c_phase_visit(crate::f2::preagg::F2C_PV_RETIRE_RECORDS);
+    crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_RETIRE_RECORDS);
     // SAFETY: zero live `Drop` locals across PG allocations / FSM releases.
     unsafe {
         let part_cx = sift_mem_allocset_create(
@@ -473,11 +367,11 @@ pub unsafe extern "C" fn sift_rs_derived_retire_records(
                 ptr::copy_nonoverlapping(data, (&raw mut seen).cast::<u8>(), size_of::<u64>());
                 continue;
             }
-            let mut desc = MaybeUninit::<crate::f2_derived_compact_ffi::SiftPartDesc>::zeroed();
+            let mut desc = MaybeUninit::<crate::f2::storage::abi::SiftPartDesc>::zeroed();
             ptr::copy_nonoverlapping(
                 data,
                 desc.as_mut_ptr().cast::<u8>(),
-                size_of::<crate::f2_derived_compact_ffi::SiftPartDesc>(),
+                size_of::<crate::f2::storage::abi::SiftPartDesc>(),
             );
             let desc = desc.assume_init();
             if desc.part_gen == seen {
@@ -541,7 +435,7 @@ pub(crate) unsafe fn derived_ledger_write_cost(
     index: *mut c_void,
     previous: *const SiftDerivedLedger,
 ) -> u64 {
-    const LINK_CAP: u64 = 23;
+    use crate::f2::consts::LINK_CAP;
     // SAFETY: `index` and `previous` are valid.
     unsafe {
         let mut extents = (*previous).nblocks as u64;
@@ -551,7 +445,8 @@ pub(crate) unsafe fn derived_ledger_write_cost(
                 extents += sift_host_derived_part_extents_cost(index, &r.part);
             }
         }
-        let chain_pages = (((*previous).n as u64).max(1) + 1 + LINK_CAP - 1) / LINK_CAP;
+        let chain_pages =
+            (((*previous).n as u64).max(1) + 1 + LINK_CAP as u64 - 1) / LINK_CAP as u64;
         let releases = (extents + (SIFT_FSM_QUEUE_CAP as u64) - 1) / (SIFT_FSM_QUEUE_CAP as u64);
         sift_maint_page_write_cost(index, 4 + chain_pages + 5 * releases)
     }
@@ -663,9 +558,9 @@ pub(crate) unsafe extern "C" fn sift_derived_dir_write(
     nblocks: *mut c_int,
     below: u32,
 ) -> u32 {
-    crate::f2::preagg::f2c_phase_visit(crate::f2::preagg::F2C_PV_DER_DIR_WRITE);
-    crate::f2::preagg::f2c_phase_visit(crate::f2::preagg::F2C_PV_LAYOUT);
-    crate::f2::preagg::f2c_phase_visit(crate::f2::preagg::F2C_PV_FILL_NODE);
+    crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_DER_DIR_WRITE);
+    crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_LAYOUT);
+    crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_FILL_NODE);
     // SAFETY: zero live `Drop` locals across PG I/O.
     unsafe {
         let want_v4 = sift_derived_dir_wants_v4(ledger, previous);
@@ -728,7 +623,9 @@ pub(crate) unsafe extern "C" fn sift_derived_dir_write(
             root_branches =
                 host_alloc_bytes((nroot as usize) * size_of::<DerivedBranchEntry>(), false)
                     .cast::<DerivedBranchEntry>();
-            crate::f2::preagg::f2c_phase_visit(crate::f2::preagg::F2C_PV_V3_READ_ROOT_BRANCHES);
+            crate::f2::preagg::common::f2c_phase_visit(
+                crate::f2::consts::F2C_PV_V3_READ_ROOT_BRANCHES,
+            );
             sift_derived_read_root_branches_raw(
                 index,
                 (*previous).root_blk,

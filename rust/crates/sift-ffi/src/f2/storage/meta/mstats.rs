@@ -2,8 +2,7 @@
 //! hash/HLL primitives, and histogram merger, part 1 of 2 (with `mstats_build.rs`).
 
 use core::ffi::{c_char, c_void};
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 pub const SIFT_MSTATS_MAGIC: u32 = 0x3254_534D; // "MST2"
 pub const SIFT_MSTATS_VERSION: u16 = 1;

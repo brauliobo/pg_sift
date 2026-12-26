@@ -1,11 +1,11 @@
-#![allow(dead_code, clippy::too_many_arguments, clippy::missing_safety_doc)]
+#![allow(clippy::too_many_arguments, clippy::missing_safety_doc)]
 
 use core::ptr;
 
 use super::*;
 use crate::f2::cube::{palloc, pfree, set_err};
-use crate::r3_core_ffi::memtrack::{sift_mem_delete_release, sift_mem_reset_release};
-use crate::r3_core_ffi::progress_ops::sift_progress_build_count;
+use crate::sys::crt::memtrack::{sift_mem_delete_release, sift_mem_reset_release};
+use crate::sys::crt::progress_ops::sift_progress_build_count;
 
 #[inline]
 pub unsafe fn sift_f2a_scope_write_borrow(

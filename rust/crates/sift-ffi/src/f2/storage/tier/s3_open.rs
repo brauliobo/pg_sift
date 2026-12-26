@@ -1,6 +1,6 @@
 //! S3 async transfer ops, backend open, and close split from `tier_s3.rs`.
 
-use crate::f2_store::tier::s3_api::sift_r3_s3_ops;
+use crate::f2::storage::tier::s3_api::sift_r3_s3_ops;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 
@@ -11,25 +11,25 @@ use sift_f2_tier::sigv4::uri_encode;
 use sift_f2_tier::wire::key_ok;
 
 use crate::c_host::{sift_host_free, sift_host_interrupt_pending};
-use crate::f2_store::tier::core::{
+use crate::f2::storage::tier::core::{
     SIFT_TIER_E_ARG, SIFT_TIER_E_IO, SIFT_TIER_E_URI, SIFT_TIER_OK, SiftTierErrC, map_tier_status,
     write_tier_err,
 };
 use crate::ffi_guard;
 
-use crate::f2_store::common::pg_alloc_cur;
-use crate::f2_store::tier::io::{
+use crate::f2::storage::common::pg_alloc_cur;
+use crate::f2::storage::tier::io::{
     CTierBackend, CTierListing, CTierOpen, CTierRangeGet, sift_tier_list_close,
 };
-use crate::f2_store::tier::prefetch::CTierAsyncDone;
-use crate::f2_store::tier::s3::{
+use crate::f2::storage::tier::prefetch::CTierAsyncDone;
+use crate::f2::storage::tier::s3::{
     CCurlReq, CS3Be, GetenvFn, PreparedReq, env_value, http_fail, load_credentials_into,
     parse_endpoint, reload_credentials, s3_get_impl, s3_prepare, s3_request,
     validate_range_response,
 };
-use crate::f2_store::tier::upload::cstr_str;
+use crate::f2::storage::tier::upload::cstr_str;
 
-use crate::f2_store::abi::{KEY_SLOT_LEN, LISTING_CAP};
+use crate::f2::storage::abi::{KEY_SLOT_LEN, LISTING_CAP};
 
 struct S3AsyncReq {
     curl_req: CCurlReq,
@@ -42,11 +42,11 @@ struct S3AsyncReq {
     dst: *mut c_void,
 }
 
-use crate::f2_store::tier::remote_api::{
+use crate::f2::storage::tier::remote_api::{
     sift_curl_multi_cancel, sift_curl_multi_pop, sift_curl_multi_step, sift_curl_multi_submit,
 };
 
-use crate::f2_store::tier::curl_policy::{sift_curl_close, sift_curl_open};
+use crate::f2::storage::tier::curl_policy::{sift_curl_close, sift_curl_open};
 
 /// # Safety
 /// Called via `SIFT_RS_CALL` trampoline for `s3_ops.list`.

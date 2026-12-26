@@ -5,11 +5,11 @@
 
 use core::ffi::{c_char, c_void};
 use core::mem::size_of;
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 
+use crate::agg_core::exec::sift_host_current_mcxt;
 use crate::c_host::sift_host_colz_available;
 use crate::f2::cube::abi::{
     SIFT_L2_HAS_TOPK, SIFT_SCOPE_KEY_BLOCK, SIFT_SCOPE_TOPK_CAP, SIFT_SCOPE_TOPK_LZ4_MIN_PCT,
@@ -26,7 +26,6 @@ use crate::f2::cube::wire::{
     SIFT_CC_ALG_LZ4, lz4_decompress_exact, lz4_try_compress, require_lz4, scope_inner_lz4,
 };
 use crate::f2::cube::{palloc, palloc_in, pfree, regrow_in, set_err};
-use crate::flip5_agg_exec::sift_host_current_mcxt;
 
 pub(crate) mod blocks;
 
@@ -80,7 +79,7 @@ unsafe fn put_ring_as(
     // SAFETY: NUL-terminates empty StringInfo.
     unsafe { *si_data = 0 };
     for r in 0..nrings {
-        let mut e = [SiftScopeNewestC::default(); SIFT_SCOPE_TOPK_CAP as usize];
+        let mut e = [SiftScopeNewestC::default(); SIFT_SCOPE_TOPK_CAP];
         // SAFETY: queries ring count.
         let mut n = unsafe { sift_f2a_ring_count(&rec.root, r) };
         if !rec.from.is_null() {

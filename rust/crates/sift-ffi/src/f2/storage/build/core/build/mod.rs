@@ -6,7 +6,6 @@ mod run;
 pub(crate) use self::run::build_sample_plan;
 use self::run::{build_ranges, flush_stage_work, serial_end, write_run};
 pub use self::run::{sift_r3_build_cb, sift_r3_build_sample_row};
-#[allow(unused_imports)]
 pub use build_exports::*;
 
 use core::ffi::{c_int, c_void};
@@ -17,70 +16,62 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::c_host::sift_host_realloc;
-use crate::f2d_storage_ffi::abi::{CColIn, CPartDesc, CPendDelRec};
-use crate::r3_f2_gp_ffi::build_ffi::commit::{
+use crate::f2::storage::abi::base::{CColIn, CPartDesc, CPendDelRec};
+use crate::f2::storage::abi::granule_gp::{sift_r3_mcxt_current, sift_r3_mcxt_switch};
+use crate::f2::storage::build::core::commit::{
     sift_r3_f2_build_abort_ranged, sift_r3_f2_build_commit_ranged, sift_r3_f2_build_drop,
     sift_r3_f2_build_fuse_begin, sift_r3_f2_build_fuse_decide, sift_r3_f2_build_fuse_end,
     sift_r3_f2_build_refresh_budget, sift_r3_f2_build_stage_begin, sift_r3_f2_build_stage_end,
     sift_r3_f2_build_stage_merge, sift_r3_f2_build_stage_p1_summary,
     sift_r3_f2_build_stage_set_shared_codecs,
 };
-use crate::r3_f2_gp_ffi::build_ffi::stage::{
+use crate::f2::storage::build::core::stage::{
     sift_r3_f2_stage_flush_work, sift_r3_f2_stage_scan_done, sift_r3_f2_stage_work_full,
     stage_direct_spill_impl, stage_pool_cap_impl,
 };
-use crate::r3_f2_gp_ffi::build_ffi::stage_abi::{
+use crate::f2::storage::build::core::stage_abi::{
     BLCKSZ, SIFT_EPOCH_NONE, sift_r3_st_epoch_cut_splits, sift_r3_st_epoch_part_flag,
     sift_r3_st_mem_maint_kb, sift_r3_st_rel_cut, sift_r3_st_rowbuf_add_try,
     sift_r3_st_rowbuf_at_cap, sift_r3_st_temp_file_limit, spec_int_keys,
 };
-use crate::r3_f2_gp_ffi::build_ffi::stream_write::build_rowbuf_reset_impl;
-use crate::r3_f2_gp_ffi::build_ffi::{
+use crate::f2::storage::build::core::stream_write::build_rowbuf_reset_impl;
+use crate::f2::storage::build::core::{
     CBuildPtr, CBuildRange, CManifestEdit, SIFT_MAX_PART_LEVEL, SIFT_PACKED_SLOT_MAX_BYTES,
     SIFT_TIER_COLD_L2, f2rel_spec, sift_r3_bs_allocset_create_try, sift_r3_bs_del_route_try,
     sift_r3_bs_granule_rows, sift_r3_bs_rowbuf_free, sift_r3_bs_rowbuf_new_try,
     sift_r3_bs_rowbuf_rows_try, sift_r3_bs_shred_reset_keys_try,
 };
-use crate::r3_f2_gp_ffi::granule_abi::{sift_r3_mcxt_current, sift_r3_mcxt_switch};
-use crate::r3_f2_gp_ffi::granule_part_ffi::write_abi::SIFT_PART_FLAG_BUILT;
-use crate::r3_f2_gp_ffi::p1_codecs_ffi::{
+use crate::f2::storage::build::stage_slice::exports::sift_r3_stage_measure_slice;
+use crate::f2::storage::codec::p1::{
     CF2Rel, sift_r3_p1_build_shared_codecs, sift_r3_p1_ctx_mem_allocated, sift_r3_p1_mem_release_os,
 };
-use crate::r3_f2_gp_ffi::rowbuf_ffi::{
+use crate::f2::storage::common::{
+    MAX_ALLOC_SIZE, corrupt_err, err_from_buf, scope_alloc, scope_free, status_from_eb,
+};
+use crate::f2::storage::granule::part::write_abi::SIFT_PART_FLAG_BUILT;
+use crate::f2::storage::l0::rowbuf::{
     CCell, CPartSpec, CRowBuf, CRows, FROZEN_TRANSACTION_ID, SIFT_BOUND_BYTES, SIFT_BOUND_COMPS,
     sift_r3_rb_ctx_delete, sift_r3_rb_ctx_reset,
 };
-use crate::r3_f2_gp_ffi::stage_slice_ffi::exports::sift_r3_stage_measure_slice;
-use crate::r3_f2_gp_ffi::{
-    MAX_ALLOC_SIZE, corrupt_err, err_from_buf, scope_alloc, scope_free, status_from_eb,
-};
 
 pub const SIFT_PARTLIST_CAP: usize = 25;
-pub const SIFT_BUILD_MAX_PARTS: usize = 65536;
-pub use crate::f2::storage::abi::consts::SIFT_BUILD_SAMPLE_RANGES;
-pub use crate::f2::storage::abi::consts::SIFT_BUILD_SAMPLE_ROWS;
-pub const SIFT_BUILD_TARGET_PART_BYTES: f64 = (128u32 << 20) as f64;
-pub const SIFT_BUILD_PART_FLOOR_BYTES: f64 = (1u32 << 20) as f64;
-#[allow(unused_imports)]
-pub use crate::abi::consts::SIFT_JOURNAL_DEFER;
-#[allow(unused_imports)]
-pub use crate::abi::consts::SIFT_JOURNAL_EMPTY;
-#[allow(unused_imports)]
-pub use crate::abi::consts::SIFT_JOURNAL_PLAIN;
-#[allow(unused_imports)]
-pub use crate::f2::consts::SIFT_AM_COL;
-#[allow(unused_imports)]
-pub use crate::f2::consts::SIFT_F2_PHASE_SCAN;
-#[allow(unused_imports)]
-pub use crate::f2::consts::SIFT_F2_PHASE_WRITE;
-pub use crate::f2::storage::abi::consts::SIFT_COMPAT_TRACK_DELETES;
-pub use crate::f2::storage::abi::consts::SIFT_F2_PHASE_SAMPLE;
-pub use crate::f2::storage::abi::consts::SIFT_META_FLAG_AUTO_PENDING;
-pub use crate::f2::storage::abi::consts::SIFT_META_FLAG_UNKEYED;
+
+pub use crate::f2::consts::SIFT_BUILD_MAX_PARTS;
+pub use crate::f2::storage::abi::consts::{SIFT_BUILD_SAMPLE_RANGES, SIFT_BUILD_SAMPLE_ROWS};
+
+pub use crate::f2::consts::SIFT_BUILD_TARGET_PART_BYTES;
+
+pub use crate::abi::consts::{SIFT_JOURNAL_DEFER, SIFT_JOURNAL_EMPTY, SIFT_JOURNAL_PLAIN};
+pub use crate::f2::consts::{
+    SIFT_AM_COL, SIFT_BUILD_PART_FLOOR_BYTES, SIFT_F2_PHASE_SCAN, SIFT_F2_PHASE_WRITE,
+};
+pub use crate::f2::storage::abi::consts::{
+    SIFT_COMPAT_TRACK_DELETES, SIFT_F2_PHASE_SAMPLE, SIFT_META_FLAG_AUTO_PENDING,
+    SIFT_META_FLAG_UNKEYED,
+};
 pub const SIFT_F2_PHASE_TRACK: c_int = 14;
 pub(crate) use crate::abi::SIFT_BUDGET_MAINT_MEM;
-pub use crate::f2::storage::abi::consts::SIFT_BASE_COMPRESSED;
-pub use crate::f2::storage::abi::consts::SIFT_BASE_REBUILT;
+pub use crate::f2::storage::abi::consts::{SIFT_BASE_COMPRESSED, SIFT_BASE_REBUILT};
 
 /// C-ABI mirror of `SiftF2BuildGens` (24 bytes).
 #[repr(C)]
@@ -165,12 +156,15 @@ pub struct CBuildSample {
 }
 
 #[inline]
-fn run_status(err: *mut SiftErrBuf, f: impl FnOnce() -> Result<(), SiftError>) -> SiftStatus {
+pub(crate) fn run_status(
+    err: *mut SiftErrBuf,
+    f: impl FnOnce() -> Result<(), SiftError>,
+) -> SiftStatus {
     crate::ffi_guard!(err, { f() })
 }
 
 #[inline]
-fn check_host(st: SiftStatus, eb: &SiftErrBuf) -> Result<(), SiftError> {
+pub(crate) fn check_host(st: SiftStatus, eb: &SiftErrBuf) -> Result<(), SiftError> {
     if st == SiftStatus::Ok {
         Ok(())
     } else {
@@ -306,11 +300,11 @@ pub unsafe fn sift_r3_bld_small_allocset_try(
 }
 #[inline]
 pub unsafe fn sift_r3_bld_lwlock_acquire(lock: *mut c_void) {
-    unsafe { crate::r3_f2_gp_ffi::uniq_ffi::sift_r3_uniq_lwlock_acq(lock, true) };
+    unsafe { crate::f2::storage::l0::uniq::sift_r3_uniq_lwlock_acq(lock, true) };
 }
 #[inline]
 pub unsafe fn sift_r3_bld_lwlock_release(lock: *mut c_void) {
-    unsafe { crate::r3_f2_gp_ffi::uniq_ffi::sift_r3_uniq_lwlock_rel(lock) };
+    unsafe { crate::f2::storage::l0::uniq::sift_r3_uniq_lwlock_rel(lock) };
 }
 #[inline]
 pub unsafe fn sift_r3_bld_rowbuf_cluster_try(
@@ -321,7 +315,7 @@ pub unsafe fn sift_r3_bld_rowbuf_cluster_try(
 ) -> SiftStatus {
     let mut moved = false;
     unsafe {
-        crate::r3_f2_gp_ffi::rowbuf_ffi::sift_r3_rowbuf_cluster_ex(
+        crate::f2::storage::l0::rowbuf::sift_r3_rowbuf_cluster_ex(
             rb,
             spec,
             tier,
@@ -340,16 +334,16 @@ pub unsafe fn sift_r3_bld_rowbuf_sort_try(
     spec: *const CPartSpec,
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { crate::f2_part_l0_ffi::rowbuf_sort::sift_rowbuf_sort(rb.cast(), spec.cast()) };
+    unsafe { crate::f2::storage::l0::rowbuf_sort::sift_rowbuf_sort(rb.cast(), spec.cast()) };
     SiftStatus::Ok
 }
 #[inline]
 pub unsafe fn sift_r3_bld_progress_build_phase(name: *const core::ffi::c_char, total: c_int) {
-    unsafe { crate::r3_core_ffi::progress_ops::sift_progress_build_phase(name, total as u64) };
+    unsafe { crate::sys::crt::progress_ops::sift_progress_build_phase(name, total as u64) };
 }
 #[inline]
 pub unsafe fn sift_r3_bld_progress_build_count(done: c_int, total: c_int) {
-    crate::r3_core_ffi::progress_ops::sift_progress_build_count(done as u64, total as u64);
+    crate::sys::crt::progress_ops::sift_progress_build_count(done as u64, total as u64);
 }
 #[inline]
 pub unsafe fn sift_r3_bld_row_key_prefix(
@@ -357,7 +351,7 @@ pub unsafe fn sift_r3_bld_row_key_prefix(
     cells: *const CCell,
     out: *mut u8,
 ) {
-    unsafe { crate::r3_f2_gp_ffi::rowbuf_ffi::api::sift_row_key_prefix(spec, cells, out) };
+    unsafe { crate::f2::storage::l0::rowbuf::api::sift_row_key_prefix(spec, cells, out) };
 }
 #[inline]
 pub unsafe fn sift_r3_bld_unique_add_try(
@@ -367,7 +361,7 @@ pub unsafe fn sift_r3_bld_unique_add_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        crate::r3_f2_gp_ffi::uniq_ffi::unique::sift_r3_f2_unique_build_add(
+        crate::f2::storage::l0::uniq::unique::sift_r3_f2_unique_build_add(
             u,
             values.cast(),
             isnull,
@@ -385,7 +379,7 @@ pub unsafe fn sift_r3_bld_unique_begin_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        crate::r3_f2_gp_ffi::uniq_ffi::unique::sift_r3_f2_unique_build_begin(
+        crate::f2::storage::l0::uniq::unique::sift_r3_f2_unique_build_begin(
             heap, index, np, sort, out, err,
         )
     }
@@ -396,7 +390,7 @@ pub unsafe fn sift_r3_bld_unique_end_try(
     worker: bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { crate::r3_f2_gp_ffi::uniq_ffi::unique::sift_r3_f2_unique_build_end(u, worker, err) }
+    unsafe { crate::f2::storage::l0::uniq::unique::sift_r3_f2_unique_build_end(u, worker, err) }
 }
 #[inline]
 pub unsafe fn sift_r3_bld_concurrent_scan_try(
@@ -407,7 +401,7 @@ pub unsafe fn sift_r3_bld_concurrent_scan_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        crate::r3_f2_gp_ffi::build_ffi::validate::sift_r3_f2_concurrent_build_scan(
+        crate::f2::storage::build::core::validate::sift_r3_f2_concurrent_build_scan(
             heap, index, scan, out, err,
         )
     }
@@ -423,13 +417,13 @@ pub unsafe fn sift_r3_bld_par_run_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        crate::r3_f2_gp_ffi::build_ffi::par::sift_r3_f2_build_par(
+        crate::f2::storage::build::core::par::sift_r3_f2_build_par(
             heap, index, info, leader, res, ran_out, err,
         )
     }
 }
 
-pub use crate::r3_f2_gp_ffi::build_ffi::pg_build::{
+pub use crate::f2::storage::build::core::pg_build::{
     sift_r3_bld_ambuild_after_ranges_try, sift_r3_bld_ambuild_epilogue_try,
     sift_r3_bld_ambuild_prelude_try, sift_r3_bld_ambuild_setup_try, sift_r3_bld_ambuildempty_try,
     sift_r3_bld_derived_view_end, sift_r3_bld_epoch_split_try, sift_r3_bld_f2_key_of_try,

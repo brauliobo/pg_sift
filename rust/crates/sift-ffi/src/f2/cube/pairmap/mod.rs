@@ -5,8 +5,7 @@
 use core::cmp::Ordering;
 use core::ffi::c_void;
 use core::mem::size_of;
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_cube::pairmap::{CsrPairMapView, PairLike, build_csr, sort_dedup_keys};
@@ -22,11 +21,10 @@ use crate::f2::cube::{palloc, palloc_huge, pfree};
 
 pub(crate) mod diff;
 
-pub(crate) use diff::spm_next_res;
 pub(crate) use diff::{
     sift_rs_f2a_spm_diff, sift_rs_f2a_spm_next, sift_rs_f2a_spm_owners, sift_rs_f2a_spm_owns_key,
     sift_rs_f2a_spm_primary_key, sift_rs_f2a_spm_range_hits, sift_spm_cluster_auto,
-    sift_spm_first_multi, sift_spm_has_repeat,
+    sift_spm_first_multi, sift_spm_has_repeat, spm_next_res,
 };
 
 impl PairLike for SiftScopeMemberKeyC {

@@ -39,7 +39,6 @@ pub unsafe extern "C" fn sift_part_spec_stamp(spec: *mut c_void) {
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_stage_part_changed(st: *mut c_void, p: *mut CStagePart) {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     let rb = unsafe { (*p).rb };
@@ -69,7 +68,6 @@ pub unsafe extern "C" fn sift_stage_part_changed(st: *mut c_void, p: *mut CStage
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_stage_reset_parts(st: *mut c_void) {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     let nparts = unsafe { *st_nparts_mut(st) } as usize;
@@ -109,7 +107,6 @@ pub unsafe extern "C" fn sift_stage_reset_parts(st: *mut c_void) {
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_stage_tid_invalidate(st: *mut c_void) {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { *st_tid_htab_valid_mut(st) = false };

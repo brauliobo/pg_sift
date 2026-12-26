@@ -1,7 +1,7 @@
 //! Direct C-ABI FFI cutover for `src/col/f2/agg/map_preagg_emit.c`
 //! backed by `#![forbid(unsafe_code)]` `sift_f2_agg::map_preagg::{emit_cost, contract_emit}`.
 
-pub(crate) use crate::f2e_f2agg_ffi::leaf_f2e::{
+pub(crate) use crate::f2::agg::leaf::ops::{
     sift_pg_map_cell_count_get, sift_pg_map_eval_jexpr, sift_pg_map_gran_wire_len,
 };
 pub(crate) mod budget;
@@ -21,31 +21,28 @@ use sift_f2_agg::map_preagg::emit_cost::{
 };
 use sift_vec::VEC_WORDS;
 
-use crate::agg_exec_f2_ffi::{CSiftBatchSel, CSiftVec};
-pub(crate) use crate::agg2_planner_ffi::star_push::sift_star_dim_range;
-use crate::f2_part_l0_ffi::zone_verdict::SiftZone;
-pub(crate) use crate::f2e_f2agg_ffi::map_abi::cube_info;
-use crate::f2e_f2agg_ffi::map_abi::{CMapBind, CMapPreagg, SIFT_PREAGG_VQUAL_MAX_SPANS};
-pub(crate) use crate::f2e_f2agg_ffi::map_dim_ffi::sift_agg_map_apply_exact_spans;
-use crate::f2e_f2agg_ffi::map_dim_ffi::sift_agg_map_mem_exact_keys;
-use crate::f2e_f2agg_ffi::preagg_elem_month::plan::sift_agg_preagg_date_span_to_dim;
-use crate::f2e_f2agg_ffi::preagg_elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
-use crate::f2e_f2agg_ffi::preagg_soa::sift_agg_preagg_apply_pred_bound;
-pub(crate) use crate::f2e_f2agg_ffi::preagg_soa::sift_agg_preagg_tighten_bound;
-use crate::f2e_f2agg_ffi::two_preagg_star_read::CSiftPreaggReadSpec;
+use crate::agg_core::exec::{CSiftBatchSel, CSiftVec};
+pub(crate) use crate::agg_core::plan::star_push::sift_star_dim_range;
+use crate::f2::agg::common::{err_failed, err_status};
+pub(crate) use crate::f2::agg::map::abi::cube_info;
+use crate::f2::agg::map::abi::{CMapBind, CMapPreagg, SIFT_PREAGG_VQUAL_MAX_SPANS};
+pub(crate) use crate::f2::agg::map::dim::sift_agg_map_apply_exact_spans;
+use crate::f2::agg::map::dim::sift_agg_map_mem_exact_keys;
+use crate::f2::agg::preagg::elem_month::plan::sift_agg_preagg_date_span_to_dim;
+use crate::f2::agg::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
+use crate::f2::agg::preagg::soa::sift_agg_preagg_apply_pred_bound;
+pub(crate) use crate::f2::agg::preagg::soa::sift_agg_preagg_tighten_bound;
+use crate::f2::agg::two::star_read::CSiftPreaggReadSpec;
+use crate::f2::storage::l0::zone_verdict::SiftZone;
 use crate::guard::opt_slice;
-use crate::r3_f2as_ffi::{err_failed, err_status};
 use sift_abi::col::SIFT_COLOP_IN;
 use sift_abi::{SiftErrBuf, SiftStatus};
 
 const SIFT_PREAGG_FILTERED_CELL_SHARE: f64 = 0.28;
-use crate::f2::agg::consts::MJ_SRC_ATTR;
-use crate::f2::agg::consts::MJ_SRC_KDIM;
-use crate::f2::agg::consts::MJ_SRC_LDIM;
-use crate::f2::agg::consts::SAGG_SRC_DIM;
-use crate::f2::agg::consts::SIFT_AGG_JOINED_DIM;
 pub(crate) use crate::f2::agg::consts::SIFT_GVIS_PER_ROW;
-use crate::f2::agg::consts::SIFT_PSCOPE_NONE;
+use crate::f2::agg::consts::{
+    MJ_SRC_ATTR, MJ_SRC_KDIM, MJ_SRC_LDIM, SAGG_SRC_DIM, SIFT_AGG_JOINED_DIM, SIFT_PSCOPE_NONE,
+};
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -55,10 +52,7 @@ pub struct CPreaggGranCount {
     pub prunable_dim_mask: u16,
 }
 
-#[inline]
-const fn zone_has_int_range(z: &SiftZone) -> bool {
-    (z.flags & (sift_f2_part::SIFT_ZONE_NONE | sift_f2_part::SIFT_ZONE_FLOAT)) == 0
-}
+use crate::f2::agg::map::cover::combine::zone_has_int_range;
 
 /// Direct C-ABI export of `sift_agg_map_dim_emit_prep`.
 ///
@@ -318,7 +312,7 @@ pub(crate) unsafe fn map_time_frac_impl(
             if rdim.is_null() {
                 return (1.0, false);
             }
-            let nrng = crate::f2e_f2agg_ffi::rdim_nrng(rdim);
+            let nrng = crate::f2::agg::abi_readers::rdim_nrng(rdim);
             if nrng == 0 {
                 return (1.0, false);
             }
@@ -341,7 +335,7 @@ pub(crate) unsafe fn map_time_frac_impl(
             }
         }
         if !has_z && use_gran_zone && !o.gd.is_null() && (*m).range_leaf >= 0 {
-            has_z = crate::f2e_f2agg_ffi::map_offer_int_zone_at(
+            has_z = crate::f2::agg::map_helpers::map_offer_int_zone_at(
                 m,
                 o,
                 o.offer_leaf((*m).range_leaf),
@@ -379,7 +373,8 @@ pub(crate) unsafe fn map_match_frac_impl(
         let mut z = SiftZone::default();
         let has_mz = if dc.has_mem_filter && dc.mem_has_bounds && dc.mem_leaf >= 0 {
             let lphys = o.offer_leaf(dc.mem_leaf);
-            lphys >= 0 && crate::f2e_f2agg_ffi::map_offer_int_zone_at(m, o, lphys, o.g, &mut z)
+            lphys >= 0
+                && crate::f2::agg::map_helpers::map_offer_int_zone_at(m, o, lphys, o.g, &mut z)
         } else {
             false
         };
@@ -454,7 +449,7 @@ pub(crate) unsafe fn map_build_read_spec_rs(
             }
             let offer_zone = |leaf: u16| -> Option<SiftZone> {
                 let mut z = SiftZone::default();
-                let ok = crate::f2e_f2agg_ffi::map_offer_int_zone_at(
+                let ok = crate::f2::agg::map_helpers::map_offer_int_zone_at(
                     m,
                     o,
                     c_int::from(leaf),
@@ -498,7 +493,7 @@ pub(crate) unsafe fn map_build_read_spec_rs(
                         {
                             let mut lo = 0i64;
                             let mut hi = 0i64;
-                            if crate::f2e_f2agg_ffi::map_dim_ffi::sift_agg_map_in_zone_bounds(
+                            if crate::f2::agg::map::dim::sift_agg_map_in_zone_bounds(
                                 (*(*(m)).u).ps.pred.add((k as c_int) as usize),
                                 &z,
                                 &mut lo,
@@ -549,7 +544,7 @@ pub(crate) unsafe fn map_build_read_spec_rs(
             } else if mr.range_dim >= 0 && mr.pb.eb.range_month_dim >= 0 {
                 let rdim = (*(*mr.u).pipe).dim[mr.range_dim as usize];
                 if !rdim.is_null() {
-                    let nrng = crate::f2e_f2agg_ffi::rdim_nrng(rdim) as usize;
+                    let nrng = crate::f2::agg::abi_readers::rdim_nrng(rdim) as usize;
                     if nrng > 0 && nrng <= SIFT_PREAGG_VQUAL_MAX_SPANS {
                         let mut rlo = [0i64; SIFT_PREAGG_VQUAL_MAX_SPANS];
                         let mut rhi = [0i64; SIFT_PREAGG_VQUAL_MAX_SPANS];
@@ -646,7 +641,7 @@ pub(crate) unsafe fn map_build_read_spec_rs(
                 if err_failed(err) {
                     return Ok(());
                 }
-                let row_elems = crate::f2e_f2agg_ffi::map_contract_ffi::map_row_elems_rs(m, err);
+                let row_elems = crate::f2::agg::map::contract::map_row_elems_rs(m, err);
                 if err_failed(err) {
                     return Ok(());
                 }
@@ -665,6 +660,6 @@ pub(crate) unsafe fn map_build_read_spec_rs(
     err_status(err)
 }
 
-pub(crate) use crate::f2e_f2agg_ffi::leaf_f2e::{
+pub(crate) use crate::f2::agg::leaf::ops::{
     sift_pg_map_force_agg, sift_pg_map_list_len, sift_pg_map_veto_has_cost_exceeds,
 };

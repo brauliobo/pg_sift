@@ -64,7 +64,7 @@ pub(crate) unsafe fn sift_pg_part_section(
     part: *const c_void,
     tag: u16,
 ) -> *const CSiftSecDirEntry {
-    unsafe { crate::r3_f2_gp_ffi::f2_part_ffi::read::sift_part_section(part, tag).cast() }
+    unsafe { crate::f2::storage::part::base::read::sift_part_section(part, tag).cast() }
 }
 
 #[inline]
@@ -77,7 +77,7 @@ pub(crate) unsafe fn sift_pg_col_meta_tail_check_hdr(
     hdr_out: *mut c_void,
 ) -> bool {
     unsafe {
-        crate::f2d_storage_ffi::f2_meta_plan_ffi::sift_col_meta_tail_check_hdr(
+        crate::f2::storage::meta::plan::sift_col_meta_tail_check_hdr(
             meta.cast(),
             flag,
             tail.cast(),
@@ -90,7 +90,7 @@ pub(crate) unsafe fn sift_pg_col_meta_tail_check_hdr(
 
 #[inline]
 pub(crate) fn sift_pg_pack_budget() -> usize {
-    let b = crate::r3_core_ffi::memtrack::sift_mem_par_budget(2, 1, 1);
+    let b = crate::sys::crt::memtrack::sift_mem_par_budget(2, 1, 1);
     let cap = (b / 8)
         .min((super::MAX_ALLOC_SIZE / 2) - 1)
         .max(sift_abi::pg::BLCKSZ);
@@ -99,12 +99,12 @@ pub(crate) fn sift_pg_pack_budget() -> usize {
 
 #[inline]
 pub(crate) unsafe fn sift_pg_mem_used(mem: *mut c_void) {
-    let _ = unsafe { crate::r3_core_ffi::memtrack::sift_mem_used(mem.cast()) };
+    let _ = unsafe { crate::sys::crt::memtrack::sift_mem_used(mem.cast()) };
 }
 
 #[inline]
 pub(crate) fn sift_pg_mem_sort_kb(default_kb: i32) -> i32 {
-    crate::r3_core_ffi::memtrack::sift_mem_sort_kb(default_kb)
+    crate::sys::crt::memtrack::sift_mem_sort_kb(default_kb)
 }
 
 #[inline]
@@ -136,21 +136,17 @@ pub(crate) unsafe fn sift_pg_handoff_gate(kind: i32, err: *mut SiftErrBuf) -> Si
 pub(crate) use sift_maint_objects as sift_pg_maint_objects;
 pub(crate) use sift_part_write_cost as sift_pg_part_write_cost;
 
-#[allow(unused_imports)]
 pub(crate) use crate::agg_core::exec::sift_host_current_mcxt;
-#[allow(unused_imports)]
 pub(crate) use crate::pg::externs::sift_host_pg_mcxt_delete;
 
 use crate::f2::scope::common::sift_f2_rel_hash;
 
-#[allow(dead_code)]
 #[inline]
-unsafe fn sift_f2_step_budget() -> u64 {
+pub(crate) unsafe fn sift_f2_step_budget() -> u64 {
     // SAFETY: calls `sift-ffi` Rust implementation directly.
-    crate::maint_pg_ffi::pace_crash::sift_f2_step_budget()
+    crate::sys::maint::pace_crash::sift_f2_step_budget()
 }
 
-#[allow(dead_code)]
 #[inline]
 unsafe fn sift_maint_step_can_write_since(
     budget: u64,
@@ -159,7 +155,7 @@ unsafe fn sift_maint_step_can_write_since(
     started: u64,
 ) -> bool {
     // SAFETY: calls `sift-ffi` Rust implementation directly.
-    crate::maint_pg_ffi::runtime_loops::sift_maint_step_can_write_since(
+    crate::sys::maint::runtime_loops::sift_maint_step_can_write_since(
         budget,
         cost,
         count_write,
@@ -167,20 +163,18 @@ unsafe fn sift_maint_step_can_write_since(
     )
 }
 
-#[allow(dead_code)]
 #[inline]
 pub(crate) unsafe fn sift_part_write_cost(rel: *mut c_void, npages: u64, ninline: u32) -> u64 {
     // SAFETY: calls `sift-ffi` Rust implementation directly.
     unsafe {
-        crate::r3_f2_gp_ffi::f2_part_ffi::format_exports::sift_part_write_cost(rel, npages, ninline)
+        crate::f2::storage::part::base::format_exports::sift_part_write_cost(rel, npages, ninline)
     }
 }
 
-#[allow(dead_code)]
 #[inline]
 pub(crate) unsafe fn sift_maint_objects(nbytes: u64) {
     // SAFETY: calls `sift-ffi` Rust implementation directly.
-    crate::maint_pg_ffi::runtime_loops::sift_maint_objects(nbytes)
+    crate::sys::maint::runtime_loops::sift_maint_objects(nbytes)
 }
 
 pub(crate) fn debug1_str(msg: &str) {
@@ -497,7 +491,6 @@ pub(crate) unsafe fn sift_f2b_hook_mem_info(
     }
 }
 
-#[allow(dead_code)]
 pub(crate) unsafe fn sift_f2b_hook_pool_refs(
     obj: *const CSiftScopeSection,
     refs_out: *mut *const u8,
@@ -511,7 +504,6 @@ pub(crate) unsafe fn sift_f2b_hook_pool_refs(
     }
 }
 
-#[allow(dead_code)]
 pub(crate) unsafe fn sift_f2b_hook_ctree_reuse_meta(
     old: *const c_void,
     hot: bool,
@@ -532,7 +524,6 @@ pub(crate) unsafe fn sift_f2b_hook_ctree_reuse_meta(
     }
 }
 
-#[allow(dead_code)]
 pub(crate) unsafe fn sift_f2b_hook_ctree_route_opt_info(
     old: *const c_void,
     route_start_out: *mut u64,
@@ -574,7 +565,6 @@ pub(crate) unsafe fn enter_temp_mcxt(
     Ok((cx, old))
 }
 
-#[allow(dead_code)]
 pub(crate) unsafe fn sift_f2b_hook_ctree_cow_ptr(old: *const c_void) -> *const CScopeCowDir {
     // SAFETY: `old` is a valid `CScopeChunkReader`.
     unsafe { (*old.cast::<CScopeChunkReader>()).cow }

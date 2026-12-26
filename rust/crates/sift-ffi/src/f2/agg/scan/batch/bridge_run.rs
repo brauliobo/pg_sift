@@ -16,27 +16,26 @@ use super::bridge::{
     morsel_next_impl, par_part_entry,
 };
 use super::{source_cmp_rows_rust, source_cover_rust, source_fill_col_rust, source_fill_mask_rust};
-use crate::agg_exec_f2_ffi::CSiftStrView;
-use crate::f2_part_l0_ffi::zone_verdict::SiftColDef;
-use crate::f2d_storage_ffi::abi_structs::CSiftPartTailView;
-use crate::f2d_storage_ffi::prune_ffi::sift_rs_f2_granule_spans;
-use crate::f2e_f2agg_ffi::scan_fill_ffi::pg_scan_host::{
+use crate::agg_core::exec::CSiftStrView;
+use crate::f2::agg::common::{err_failed, err_status, host_alloc_in, host_free_ptr};
+use crate::f2::agg::scan::fill::pg_scan_host::{
     CF2ScanRelMeta, mcxt_switch, set_inv_err, sift_f2agg_mcxt_create, sift_host_pg_mcxt_delete,
     sift_host_pg_mcxt_reset, sift_pg_scan_rel_meta, sift_pg_src_store_op,
 };
-use crate::f2e_f2agg_ffi::{host_alloc_in, host_free_ptr};
-use crate::flip7_core_root::zoneoff::zone_cover;
-use crate::r3_aex_ffi::win_partsort::{CSiftAggBatch, CSiftAggSource};
-use crate::r3_core_ffi::errctx_extlock::{sift_errctx_pop, sift_errctx_push};
-use crate::r3_f2_pc_ffi::pg_rs_call;
-use crate::r3_f2as_ffi::agg_datum_sink::sift_r3_rs_f2_index_datum;
-use crate::r3_f2as_ffi::agg_table_arms::{
+use crate::f2::agg::source::datum_sink::sift_r3_rs_f2_index_datum;
+use crate::f2::agg::source::table_arms::{
     f2agg_part_why, sift_r3_rs_f2agg_end, sift_r3_rs_f2agg_entry_meets_time,
     sift_r3_rs_f2agg_fetch, sift_r3_rs_f2agg_granule, sift_r3_rs_f2agg_part_close,
     sift_r3_rs_f2agg_part_meets_time, sift_r3_rs_f2agg_part_open, sift_r3_rs_f2agg_pending,
     sift_r3_rs_f2agg_slab, sift_r3_rs_f2agg_vet,
 };
-use crate::r3_f2as_ffi::{err_failed, err_status};
+use crate::f2::storage::abi::structs::CSiftPartTailView;
+use crate::f2::storage::common::pg_rs_call;
+use crate::f2::storage::l0::zone_verdict::SiftColDef;
+use crate::f2::storage::part::prune::sift_rs_f2_granule_spans;
+use crate::r3_aex_ffi::win_partsort::{CSiftAggBatch, CSiftAggSource};
+use crate::sys::crt::errctx_extlock::{sift_errctx_pop, sift_errctx_push};
+use crate::sys::root::zoneoff::zone_cover;
 
 unsafe fn read_run_granule(
     s: *mut CF2Src,
@@ -668,7 +667,7 @@ unsafe fn par_next_granule(s: *mut CF2Src, err: *mut SiftErrBuf) -> bool {
                 (*s).par_px_part = pr.part_id;
                 (*s).par_have_px = true;
             }
-            if (pr.flags & SIFT_PAR_PART_L0_SLAB) != 0 {
+            if (pr.hdr.flags & SIFT_PAR_PART_L0_SLAB) != 0 {
                 run_close(s, r, err);
                 let _ = sift_host_pg_mcxt_reset((*s).gran_cx, err);
                 let old = mcxt_switch((*s).gran_cx, err);
@@ -702,7 +701,7 @@ unsafe fn par_next_granule(s: *mut CF2Src, err: *mut SiftErrBuf) -> bool {
                 run_close(s, r, err);
                 let _ = sift_host_pg_mcxt_reset((*s).run_cx, err);
                 (*s).par_e = e;
-                (*s).par_d = pr.desc;
+                (*s).par_d = *(&raw const pr.desc).cast();
                 let old = mcxt_switch((*s).run_cx, err);
                 let mut part_out = ptr::null_mut();
                 let _ = sift_r3_rs_f2agg_part_open(

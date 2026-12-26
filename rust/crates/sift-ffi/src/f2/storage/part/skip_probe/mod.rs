@@ -2,8 +2,7 @@
 //! and `sift_simd::sbbf`.
 
 use core::ffi::{c_int, c_void};
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 use sift_abi::col::{
     SIFT_COLOP_CONTAINS, SIFT_COLOP_EQ, SIFT_COLOP_GE, SIFT_COLOP_GT, SIFT_COLOP_ICONTAINS,
     SIFT_COLOP_IEQ, SIFT_COLOP_IIN, SIFT_COLOP_IN, SIFT_COLOP_IPREFIX, SIFT_COLOP_ISNULL,
@@ -21,14 +20,14 @@ use sift_granule::skip::{
 use sift_sketches::{SBBF_BLOCK_BYTES, SbbfView};
 
 use crate::c_host::{sift_host_check_interrupts, sift_host_realloc};
-use crate::f2d_storage_ffi::abi::{
+use crate::f2::storage::abi::base::{
     CColPred, CDictPredCache, CSecDirEntry, PG_MAX_ALLOC_SIZE, SEC_SKIP_INDEX, pg_alloc, pg_free,
     sift_f2d_col_def_is_net_or_usable, sift_f2d_col_def_store, sift_f2d_collation_undecided,
     sift_f2d_current_mcxt, sift_f2d_part_read_sec_bytes_try, sift_f2d_part_section,
     sift_f2d_pred_i64_set_try, sift_f2d_undecided,
 };
-use crate::f2d_storage_ffi::abi_structs::CSiftPart;
-use crate::f2d_storage_ffi::{corrupt_err, err_from_buf, oom_err};
+use crate::f2::storage::abi::structs::CSiftPart;
+use crate::f2::storage::common::{corrupt_err, err_from_buf, oom_err};
 use crate::ffi_guard;
 
 const SKIP_SPAN_SLOTS: usize = 4;
@@ -36,14 +35,9 @@ const SKIP_SPAN_BYTES: usize = 4 * 8192;
 const MAX_TRIGRAMS: usize = 32;
 const SKIP_CHECK_CHUNK: usize = 4096;
 
-use crate::f2::storage::abi::consts::SIFT_SKIP_ALL_MATCH;
-use crate::f2::storage::abi::consts::SIFT_SKIP_MAY_MATCH;
-use crate::f2::storage::abi::consts::SIFT_SKIP_PRUNE;
+use crate::f2::storage::abi::consts::{SIFT_SKIP_ALL_MATCH, SIFT_SKIP_MAY_MATCH, SIFT_SKIP_PRUNE};
 
-#[inline]
-const fn maxalign64(n: u64) -> u64 {
-    (n + 7) & !7
-}
+use crate::f2::storage::abi::granule::maxalign64;
 
 #[repr(C)]
 #[derive(Debug)]

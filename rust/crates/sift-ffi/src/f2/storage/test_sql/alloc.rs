@@ -4,8 +4,7 @@
 
 use core::ffi::{c_int, c_void};
 use core::mem::{size_of, zeroed};
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_abi::SiftErrBuf;
 use sift_abi::format::SIFT_GRANULE_ROWS;
@@ -14,31 +13,31 @@ use sift_f2_manifest::wire::SiftColMetaPageData;
 use sift_f2_wire::caps::SIFT_ROCOMPAT_META_INLINE;
 use sift_host::SiftError;
 
-use crate::f2_fsm_manifest_ffi::slab_reclaim_api::CAtomicFsmRecycleCounters;
-use crate::f2_part_l0_ffi::zone_verdict::{ZoneVerdict, sift_f2_zone_verdict};
-use crate::f2d_storage_ffi::abi::{CColPred, CColValue, CExtent, SEC_ZONES, pg_free};
-use crate::f2d_storage_ffi::abi_structs::{CSiftF2Rel, CSiftPartSpec};
-use crate::f2d_storage_ffi::granule_abi::{CStrCell, CZone, SIFT_ENC_MASK};
-use crate::f2d_storage_ffi::granule_core_ffi::{
+use crate::f2::manifest::fsm_release_guard::{
+    CSiftUncommittedGuard, sift_rs_uncommitted_guard_track_extents, sift_uncommitted_guard_disarm,
+    sift_uncommitted_guard_init,
+};
+use crate::f2::manifest::fsm_shrink::{CSiftTailShrinkResult, sift_rs_fsm_tail_shrink};
+use crate::f2::manifest::slab_reclaim_api::CAtomicFsmRecycleCounters;
+use crate::f2::storage::abi::base::{CColPred, CColValue, CExtent, SEC_ZONES, pg_free};
+use crate::f2::storage::abi::granule::{CStrCell, CZone, SIFT_ENC_MASK};
+use crate::f2::storage::abi::structs::{CSiftF2Rel, CSiftPartSpec};
+use crate::f2::storage::granule::core::{
     sift_rs_granule_ints, sift_rs_granule_strs_range, sift_rs_granule_tids_head,
 };
-use crate::f2d_storage_ffi::test_sql::common::{
+use crate::f2::storage::l0::zone_verdict::{ZoneVerdict, sift_f2_zone_verdict};
+use crate::f2::storage::test_sql::common::{
     col_meta_read, enc_label, find_gen_rs, find_parts_rs, fsm_check_rs, gen_row,
     granule_chunk_refs, make_test_spec, make_tid, manifest_check, open_idx_share_nolock,
     open_part_granule_rs, part_granule_dir_rs, part_open_rs, part_read_sec_bytes_rs,
     part_read_tids_rs, part_section_rs,
 };
-use crate::f2d_storage_ffi::test_sql::format_vis_zone::CF2tColSchema;
-use crate::f2d_storage_ffi::test_sql::host::{
+use crate::f2::storage::test_sql::format_vis_zone::CF2tColSchema;
+use crate::f2::storage::test_sql::host::{
     F2T_FORMAT2_MAJOR, F2tCall, LOCK_NO, LOCK_ROW_EXCL, RelGuard, SqlRet, arg_bool, arg_bytes,
     arg_i32, arg_i64, arg_opt_bool, arg_string, check_st, d_bool, d_i32, d_i64, datum_record,
     err_msg, host_call, pg_xact_ctx, rel_info, srf_begin, srf_put,
 };
-use crate::r3_f2_fm_ffi::fsm_release_guard::{
-    CSiftUncommittedGuard, sift_rs_uncommitted_guard_track_extents, sift_uncommitted_guard_disarm,
-    sift_uncommitted_guard_init,
-};
-use crate::r3_f2_fm_ffi::fsm_shrink::{CSiftTailShrinkResult, sift_rs_fsm_tail_shrink};
 
 const F2T_FSM_NCLASSES: usize = 11;
 
@@ -284,7 +283,7 @@ pub fn sql_f2_tail_shrink(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
     let m = col_meta_read(rel.raw())?;
     let nblocks = rel_info(rel.raw(), false)?.nblocks;
     let v = [
-        d_i64(r.blocks_truncated as i64),
+        d_i64(r.pages_freed as i64),
         d_bool(r.lock_skipped),
         d_i64(i64::from(m.high_water)),
         d_i64(i64::from(nblocks)),

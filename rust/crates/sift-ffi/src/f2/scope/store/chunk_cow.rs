@@ -2,8 +2,7 @@
 
 use core::ffi::c_void;
 use core::mem::size_of;
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_f2_scope_store::chunk_wire::SIFT_SCOPE_PACK_LEVEL;
@@ -19,8 +18,7 @@ use crate::c_host::{
 };
 use crate::ffi_guard;
 
-use crate::f2::scope::common::SEC_SCOPE_COW_MM;
-use crate::f2::scope::common::SIFT_SCOPE_COW_VERSION;
+use crate::f2::scope::common::{SEC_SCOPE_COW_MM, SIFT_SCOPE_COW_VERSION};
 use sift_abi::format::SIFT_CC_ALG_ZSTD;
 
 /// Exact C ABI layout of `ScopeCowSpan` (56 bytes).
@@ -60,22 +58,19 @@ pub struct CScopeHotSubKey {
     pub sub_idx: u32,
 }
 
-pub(crate) use super::cow_rt::sift_f2b_hook_cow_batch_cost;
-pub(crate) use super::cow_rt::sift_f2b_hook_cow_flush_batch;
-pub(crate) use super::cow_rt::sift_f2b_hook_cow_link_run;
-use super::cow_rt::sift_f2b_hook_cow_open_raw;
-pub(crate) use super::cow_rt::sift_f2b_hook_cow_plan_read_packed;
-use super::cow_rt::sift_f2b_hook_cow_reader_read;
-pub(crate) use super::cow_rt::sift_f2b_hook_cow_repack_run;
-pub(crate) use super::cow_rt::sift_f2b_hook_cow_root_close_cx;
-pub(crate) use super::cow_rt::sift_f2b_hook_cow_root_open_dir;
-pub(crate) use super::cow_rt::sift_f2b_hook_cow_same_payload;
-pub(crate) use super::cow_rt::sift_f2b_hook_cow_stats_add;
-use super::cow_rt::sift_f2b_phase_visit_cow_span_index;
-pub(crate) use super::pg_leaf::sift_f2b_hook_ctree_cow_ptr;
-pub(crate) use super::pg_leaf::sift_f2b_hook_scope_write;
-pub(crate) use super::pg_leaf::sift_f2b_hook_write_meta;
+pub(crate) use super::cow_rt::{
+    sift_f2b_hook_cow_batch_cost, sift_f2b_hook_cow_flush_batch, sift_f2b_hook_cow_link_run,
+    sift_f2b_hook_cow_plan_read_packed, sift_f2b_hook_cow_repack_run,
+    sift_f2b_hook_cow_root_close_cx, sift_f2b_hook_cow_root_open_dir,
+    sift_f2b_hook_cow_same_payload, sift_f2b_hook_cow_stats_add,
+};
+use super::cow_rt::{
+    sift_f2b_hook_cow_open_raw, sift_f2b_hook_cow_reader_read, sift_f2b_phase_visit_cow_span_index,
+};
 use super::pg_leaf::sift_pg_seg_corrupt as sift_f2b_hook_cow_seg_corrupt;
+pub(crate) use super::pg_leaf::{
+    sift_f2b_hook_ctree_cow_ptr, sift_f2b_hook_scope_write, sift_f2b_hook_write_meta,
+};
 
 #[inline]
 pub(crate) unsafe fn cow_spans<'a>(dir: *const CScopeCowDir) -> &'a [CScopeCowSpan] {
@@ -100,7 +95,7 @@ pub(crate) unsafe fn cow_spans_mut<'a>(dir: *mut CScopeCowDir) -> &'a mut [CScop
 }
 
 #[inline]
-fn range_within(off: u64, len: u64, total: u64) -> bool {
+pub(crate) fn range_within(off: u64, len: u64, total: u64) -> bool {
     off <= total && len <= total - off
 }
 

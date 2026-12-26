@@ -51,20 +51,20 @@ use crate::f2::cube::abi::{
     sift_f2a_scope_write,
 };
 use crate::f2::cube::pairmap::sift_rs_f2a_spm_free;
-use crate::f2_derived_compact_ffi::SiftPartDesc;
-use crate::r3_core_ffi::memtrack::{
+use crate::f2::storage::abi::SiftPartDesc;
+use crate::f2::storage::common::pg_rs_call;
+use crate::sys::crt::memtrack::{
     sift_mem_budget_bytes, sift_mem_delete_release, sift_mem_end, sift_mem_init_sub,
     sift_mem_raw_bytes, sift_mem_trim_os, sift_mem_used,
 };
-use crate::r3_core_ffi::parbuild::{
+use crate::sys::crt::parbuild::{
     sift_par_barrier_finish, sift_par_barrier_join, sift_par_barrier_leave,
 };
-use crate::r3_core_ffi::progress_ops::{
+use crate::sys::crt::progress_ops::{
     sift_progress_build, sift_progress_build_count, sift_progress_build_end,
-    sift_progress_build_inputs, sift_progress_build_phase, sift_progress_build_unit,
-    sift_progress_checkpoint, sift_progress_in_build,
+    sift_progress_build_inputs, sift_progress_build_unit, sift_progress_checkpoint,
+    sift_progress_in_build,
 };
-use crate::r3_f2_pc_ffi::pg_rs_call;
 
 use super::pg_leaf::{sift_pg_derived_append, sift_pg_manifest_new_gen, sift_pg_stringinfo_init};
 use super::w6_structs::{
@@ -75,7 +75,7 @@ use core::sync::atomic::{AtomicU64, Ordering, fence};
 
 #[inline]
 pub(crate) unsafe fn sift_pg_w5b_part_l0_head(rel: *mut c_void, e: *const c_void) -> u32 {
-    let mut tv: crate::f2d_storage_ffi::abi_structs::CSiftPartTailView =
+    let mut tv: crate::f2::storage::abi::structs::CSiftPartTailView =
         unsafe { core::mem::zeroed() };
     unsafe { sift_part_tail_read(rel, e, &mut tv) };
     tv.l0_head
@@ -377,10 +377,7 @@ pub(crate) unsafe fn sift_pg_w6b_progress_build(rel: *mut c_void, phase: *const 
     unsafe { sift_progress_build(rel, rel, phase) };
 }
 
-#[inline]
-pub(crate) unsafe fn sift_pg_w6b_progress_build_phase(phase: *const c_char, total: u64) {
-    unsafe { sift_progress_build_phase(phase, total) };
-}
+pub(crate) use crate::f2::cube::abi::externs_refresh::sift_f2a_bld_progress_phase as sift_pg_w6b_progress_build_phase;
 
 #[inline]
 pub(crate) fn sift_pg_w6b_progress_build_count(a: u64, b: u64) {
@@ -535,8 +532,10 @@ pub(crate) unsafe fn sift_pg_w6b_part_move_tail(
 mod w6_wrappers;
 pub(crate) use w6_wrappers::*;
 
-pub(crate) use crate::r3_core_ffi::horizon::sift_horizon_vacuum_read_end as sift_pg_horizon_vac_end;
-pub(crate) use crate::r3_core_ffi::horizon::sift_horizon_vacuum_read_end as sift_pg_w4_horizon_end;
+pub(crate) use crate::sys::crt::horizon::{
+    sift_horizon_vacuum_read_end as sift_pg_horizon_vac_end,
+    sift_horizon_vacuum_read_end as sift_pg_w4_horizon_end,
+};
 pub(crate) use sift_derived_record as sift_pg_w6a_derived_record;
 pub(crate) use sift_derived_refresh_mode as sift_pg_w6a_derived_refresh_mode;
 pub(crate) use sift_f2_progress_phase as sift_pg_w6b_progress_phase;

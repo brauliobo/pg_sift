@@ -2,15 +2,14 @@
 //! backed by `sift-codec::float` + `CAbiHost`.
 
 use core::ffi::c_int;
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_codec::{AlpChunk, AlpRd, est_alp, f8_from_key};
 
 use crate::c_host::CAbiHost;
-use crate::f2_store::codec::core::export_vec_buf;
-use crate::f2_store::common::corrupt_data;
+use crate::f2::storage::codec::core::export_vec_buf;
+use crate::f2::storage::common::corrupt_data;
 use crate::ffi_guard;
 
 /// C-ABI mirror of `SiftAlpRd` in `src/col/granule/int.h`.
@@ -296,33 +295,5 @@ pub(crate) unsafe fn sift_rs_alp_rd_f8(
         // SAFETY: caller guarantees `out` holds `count` writable f64s.
         let dst = unsafe { slice::from_raw_parts_mut(out, count) };
         opened.decode_range(k0 as u32, dst)
-    })
-}
-
-/// Decodes selected rows `idx[0..m)` of an opened `CSiftAlpRd` (`sift_alp_rd_f8_sel`).
-///
-/// # Safety
-/// `rd` was initialized by `sift_rs_alp_rd_open`; `idx` and `out` hold `m` entries.
-pub(crate) unsafe fn sift_rs_alp_rd_f8_sel(
-    rd: *const CSiftAlpRd,
-    idx: *const u32,
-    m: c_int,
-    out: *mut f64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        if m <= 0 {
-            return Ok(());
-        }
-        if rd.is_null() {
-            return Err(corrupt_data("null ALP-RD handle"));
-        }
-        // SAFETY: caller passes an initialized `CSiftAlpRd`.
-        let opened = unsafe { alprd_reconstruct(&*rd)? };
-        // SAFETY: caller guarantees `idx` and `out` hold `m` entries.
-        let idxs = unsafe { slice::from_raw_parts(idx, m as usize) };
-        // SAFETY: caller guarantees `out` holds `m` writable f64s.
-        let dst = unsafe { slice::from_raw_parts_mut(out, m as usize) };
-        opened.decode_sel(idxs, dst)
     })
 }

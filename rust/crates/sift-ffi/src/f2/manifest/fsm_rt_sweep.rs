@@ -39,7 +39,7 @@ use crate::f2::manifest::pg_io::{
     sift_f2_pg_swept_clean_op, sift_f2_pg_xact_touch,
 };
 use crate::guard::host_try;
-use crate::r3_core_ffi::CRelFileLocator;
+use crate::sys::crt::CRelFileLocator;
 
 const SIFT_NBLK_KINDS: usize = 22;
 

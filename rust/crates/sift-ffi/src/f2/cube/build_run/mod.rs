@@ -500,7 +500,7 @@ pub unsafe extern "C" fn sift_rs_f2a_scope_ring_depth(
         return u32::from(sp.topk);
     }
     if sp.nrows == 0 || nkeys < RING_ADAPT_KEYS {
-        return SIFT_SCOPE_TOPK_CAP;
+        return SIFT_SCOPE_TOPK_CAP as u32;
     }
     if ring > 0 {
         return RING_DEPTH_EXTRA;

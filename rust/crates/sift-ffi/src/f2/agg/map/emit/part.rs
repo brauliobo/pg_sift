@@ -1,7 +1,7 @@
 //! Partition cache, calendar/predicate checks, sorting, miss reporting, and preopen prep
 //! replacing `src/col/f2/agg/map_preagg_emit.c`.
 
-pub(crate) use crate::f2e_f2agg_ffi::leaf_f2e::{
+pub(crate) use crate::f2::agg::leaf::ops::{
     sift_pg_map_cell_counts_read, sift_pg_map_force_agg, sift_pg_map_gran_live_dirty,
     sift_pg_map_index_has_pred, sift_pg_map_list_len, sift_pg_map_part_open_desc,
     sift_pg_map_record_covers_offer, sift_pg_map_stored_implied_preds, sift_pg_map_stored_sort,
@@ -14,34 +14,28 @@ use sift_abi::agg::SVEC_STRVIEW;
 use sift_abi::{HostMemCtx, SiftErrBuf};
 use sift_f2_agg::map_preagg::contract_emit::{SIFT_PCUBE_ELEMENTS, SIFT_PCUBE_KIND};
 
-use crate::f2c_preagg_derived_ffi::derived_abi::SiftDerivedRecord;
-use crate::f2e_f2agg_ffi::host_alloc_in;
-use crate::f2e_f2agg_ffi::map_abi::{
+use crate::f2::agg::common::{err_failed, host_alloc_in};
+use crate::f2::agg::map::abi::{
     CMapCellCountsHdr, CMapCovReq, CMapPlanPredQuery, CMapPreagg, CMapPreaggStored,
     CMapStoredPartCache, SIFT_AGG_MAX_KEYS,
 };
-use crate::f2e_f2agg_ffi::map_bound_ffi::map_cd_filter_rs;
-use crate::f2e_f2agg_ffi::map_helpers::{
+use crate::f2::agg::map::bound::map_cd_filter_rs;
+use crate::f2::agg::map_helpers::{
     map_date_day_dim, map_ensure_part_exc, map_preagg_preferred, map_stored_slot,
 };
-use crate::f2e_f2agg_ffi::preagg_dist::bind::sift_agg_preagg_find_cal_dim;
-use crate::f2e_f2agg_ffi::preagg_elem::dicts::sift_agg_preagg_fn_map;
-use crate::f2e_f2agg_ffi::preagg_elem::range::{
+use crate::f2::agg::preagg::dist::bind::sift_agg_preagg_find_cal_dim;
+use crate::f2::agg::preagg::elem::dicts::sift_agg_preagg_fn_map;
+use crate::f2::agg::preagg::elem::range::{
     sift_agg_preagg_range_match_month, sift_agg_preagg_range_month_aligned,
 };
-use crate::f2e_f2agg_ffi::preagg_elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
-use crate::f2e_f2agg_ffi::preagg_source_preds::sift_rs_preagg_layout_cube_preds_ok;
-use crate::r3_f2as_ffi::err_failed;
+use crate::f2::agg::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
+use crate::f2::agg::preagg::source_preds::sift_rs_preagg_layout_cube_preds_ok;
+use crate::f2::preagg::derived_abi::SiftDerivedRecord;
 
 use crate::f2::agg::consts::SIFT_DATEBIN_MONTH;
-#[allow(unused_imports)]
-use crate::f2::consts::SLUG_COL_DELTA;
-#[allow(unused_imports)]
-use crate::f2::consts::SLUG_COST_EXCEEDS;
-#[allow(unused_imports)]
-use crate::f2::consts::SLUG_NO_MATCHING_CUBE;
+use crate::f2::consts::{SLUG_COL_DELTA, SLUG_COST_EXCEEDS, SLUG_NO_MATCHING_CUBE};
 
-pub(crate) use crate::r3_f2as_ffi::pg_bridge_a::sift_r3_pg_mcxt_switch;
+pub(crate) use crate::f2::agg::leaf::pg_bridge_a::sift_r3_pg_mcxt_switch;
 
 unsafe extern "C" {
 
@@ -299,7 +293,7 @@ pub(crate) unsafe fn map_plan_calendar_ok_rs(
 pub(crate) unsafe fn map_plan_layout_preds_ok_rs(
     m: *mut CMapPreagg,
     o: *const CSiftF2GranOffer,
-    layout: *const crate::f2e_f2agg_ffi::map_abi::CMapBindLayout,
+    layout: *const crate::f2::agg::map::abi::CMapBindLayout,
     implied: *const c_void,
     want_kind: c_int,
     reject_all_uncovered_without_zones: bool,
@@ -581,7 +575,7 @@ pub(crate) unsafe fn map_note_miss_rs(
         {
             why = SLUG_COST_EXCEEDS.as_ptr().cast::<c_char>();
         }
-        crate::f2e_f2agg_ffi::preagg_core_ffi::sift_preagg_note_miss(
+        crate::f2::agg::preagg::core::sift_preagg_note_miss(
             mr.misses.as_mut_ptr().cast(),
             or.rel,
             why,

@@ -2,10 +2,10 @@
 
 use super::cluster::*;
 use super::*;
-use crate::f2d_storage_ffi::granule_abi::CGranuleView;
-use crate::f2d_storage_ffi::granule_core_ffi::{sift_rs_granule_ints, sift_rs_granule_tids_head};
-use crate::r3_f2_gp_ffi::err_from_buf;
-use crate::r3_f2_gp_ffi::granule_abi::tier_is_cold;
+use crate::f2::storage::abi::granule::CGranuleView;
+use crate::f2::storage::abi::granule_gp::tier_is_cold;
+use crate::f2::storage::common::err_from_buf;
+use crate::f2::storage::granule::core::{sift_rs_granule_ints, sift_rs_granule_tids_head};
 use core::ffi::c_int;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;

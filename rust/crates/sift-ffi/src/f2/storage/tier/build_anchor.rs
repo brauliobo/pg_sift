@@ -2,36 +2,28 @@
 //! `src/col/f2/tier/{check,host}.c`, and `src/core/f2/manifest/anchor.c`.
 
 use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 use sift_abi::format::{SIFT_PART_EXT_REMOTE, SIFT_PART_FLAG_PACKED_SLOT};
 
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 
-use crate::f2d_storage_ffi::abi::{CExtent, CRelFileLocator, pg_alloc};
-use crate::f2d_storage_ffi::abi_structs::{
+use crate::f2::storage::abi::base::{CExtent, CRelFileLocator, pg_alloc};
+use crate::f2::storage::abi::structs::{
     CSiftCompactCut, CSiftPartDesc, CSiftPartSpec, CSiftPartitionEntry, CStageSliceCursor,
 };
-use crate::f2d_storage_ffi::{corrupt_err, err_from_buf, oom_err};
+use crate::f2::storage::common::{corrupt_err, err_from_buf, oom_err};
 use crate::ffi_guard;
 
 const SIFT_EPOCH_NULL: i64 = i64::MIN;
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_TIER_E_CORRUPT;
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_TIER_E_MISMATCH;
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_TIER_E_NOT_FOUND;
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_TIER_OK;
+use crate::f2::consts::{
+    SIFT_TIER_E_CORRUPT, SIFT_TIER_E_MISMATCH, SIFT_TIER_E_NOT_FOUND, SIFT_TIER_OK,
+};
 use crate::f2::storage::abi::consts::SIFT_TIER_FETCH_BATCH;
 const TIER_REF_SIZE: usize = 96;
 use crate::f2::storage::abi::consts::PART_ENTRY_SIZE;
 
-#[allow(unused_imports)]
 pub use crate::f2::storage::build::core::stage_abi::CLoserNode;
 
-#[allow(unused_imports)]
 pub use crate::f2::storage::build::core::stage_abi::CLoserTree;
 
 #[repr(C)]
@@ -44,13 +36,13 @@ const _: () = assert!(core::mem::size_of::<CLoserNode>() == 32);
 const _: () = assert!(core::mem::size_of::<CLoserTree>() == 40);
 const _: () = assert!(core::mem::size_of::<CColDeltaAnchor>() == 32);
 
-use crate::r3_f2_gp_ffi::f2d_rust_hooks::{
+use crate::f2::storage::build::hooks::{
     sift_f2d_epoch_of, sift_f2d_mf_read_parts_try, sift_f2d_part_lock_release,
     sift_f2d_stage_cursor_advance_try, sift_f2d_stage_cursor_cmp_tail, sift_f2d_tier_refs_find,
 };
-use crate::r3_f2_gp_ffi::f2d_rust_hooks_c::sift_f2d_mf_read_all_entries_try;
+use crate::f2::storage::build::hooks_c::sift_f2d_mf_read_all_entries_try;
 
-use crate::f2d_storage_ffi::stor_pg::{
+use crate::f2::storage::root::stor_pg::{
     sift_f2d_anchor_lru_evict, sift_f2d_anchor_lru_get, sift_f2d_anchor_lru_put,
     sift_f2d_part_lock_acquire, sift_f2d_stage_check_unique_try, sift_f2d_tier_check_one_try,
     sift_f2d_tier_host_open_try, sift_f2d_tier_host_pf_open_try, sift_f2d_tier_host_prime_try,
@@ -168,7 +160,6 @@ unsafe fn replay_from_leaf(lt: &mut CLoserTree, mut cand: CLoserNode, leaf_idx: 
 
 /// # Safety
 /// `cx`, `cursors`, and `cut` are valid pointers.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_loser_tree_create(
     cx: *mut HostMemCtx,
     cursors: *mut *mut c_void,
@@ -217,7 +208,6 @@ pub unsafe extern "C" fn sift_loser_tree_create(
 
 /// # Safety
 /// `lt` is valid.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_loser_tree_winner(lt: *const CLoserTree) -> *mut c_void {
     // SAFETY: `lt` and `lt.tree` are valid.
     let ltr = unsafe { &*lt };
@@ -235,11 +225,10 @@ pub unsafe extern "C" fn sift_loser_tree_winner(lt: *const CLoserTree) -> *mut c
 /// Called via `SIFT_RS_CALL` trampoline for `sift_loser_tree_advance`.
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_loser_tree_advance`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_loser_tree_advance(p_0: *mut CLoserTree, p_1: *mut c_int) {
     // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
     unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call(core::ptr::null_mut(), |eb| {
+        crate::f2::storage::common::pg_rs_call(core::ptr::null_mut(), |eb| {
             sift_rs_loser_tree_advance(p_0, p_1, eb)
         })
     };
@@ -298,7 +287,7 @@ pub unsafe extern "C" fn sift_f2_stage_check_unique(
 ) -> bool {
     let idx = unsafe { *bs.cast::<*mut c_void>().add(1) };
     unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call_out(idx, false, |r, eb| {
+        crate::f2::storage::common::pg_rs_call_out(idx, false, |r, eb| {
             sift_rs_f2_stage_check_unique(st_ptr, bs, next, r, eb)
         })
     }
@@ -336,7 +325,7 @@ fn tier_is_damage(st: c_int) -> bool {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tier_check_remote(p_0: *mut c_void) {
     // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
-    unsafe { crate::r3_f2_pc_ffi::pg_rs_call(p_0, |eb| sift_rs_tier_check_remote(p_0, eb)) };
+    unsafe { crate::f2::storage::common::pg_rs_call(p_0, |eb| sift_rs_tier_check_remote(p_0, eb)) };
 }
 
 pub unsafe extern "C" fn sift_rs_tier_check_remote(
@@ -451,7 +440,7 @@ pub unsafe extern "C" fn sift_tier_host_open(
 ) {
     // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
     unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call(p_0, |eb| {
+        crate::f2::storage::common::pg_rs_call(p_0, |eb| {
             sift_rs_tier_host_open(p_0, p_1, p_2, p_3, p_4, eb)
         })
     };
@@ -491,7 +480,7 @@ pub unsafe extern "C" fn sift_tier_host_prime(
 ) {
     // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
     unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call(p_0, |eb| sift_rs_tier_host_prime(p_0, p_1, p_2, eb))
+        crate::f2::storage::common::pg_rs_call(p_0, |eb| sift_rs_tier_host_prime(p_0, p_1, p_2, eb))
     };
 }
 
@@ -520,7 +509,7 @@ pub unsafe extern "C" fn sift_rs_tier_host_prime(
 pub unsafe extern "C" fn sift_tier_host_pf_open(p_0: *mut c_void, p_1: *mut c_void) -> *mut c_void {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call_out(p_0, core::ptr::null_mut(), |out, eb| {
+        crate::f2::storage::common::pg_rs_call_out(p_0, core::ptr::null_mut(), |out, eb| {
             sift_rs_tier_host_pf_open(p_0, p_1, out, eb)
         })
     }
@@ -562,7 +551,7 @@ pub unsafe extern "C" fn sift_tier_host_read(
 ) {
     // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
     unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call(p_0, |eb| {
+        crate::f2::storage::common::pg_rs_call(p_0, |eb| {
             sift_rs_tier_host_read(p_0, p_1, p_2, p_3, p_4, eb)
         })
     };
@@ -585,26 +574,6 @@ pub(crate) unsafe fn sift_rs_tier_host_read(
         }
         Ok(())
     })
-}
-
-/// # Safety
-/// Called via `SIFT_RS_CALL` trampoline for `sift_tier_host_read_ranges`.
-/// # Safety
-/// Caller upholds C-ABI invariants for `sift_tier_host_read_ranges`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tier_host_read_ranges(
-    p_0: *mut c_void,
-    p_1: *mut c_void,
-    p_2: *const c_void,
-    p_3: c_int,
-    p_4: *mut c_char,
-) {
-    // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
-    unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call(p_0, |eb| {
-            sift_rs_tier_host_read_ranges(p_0, p_1, p_2, p_3, p_4, eb)
-        })
-    };
 }
 
 pub unsafe extern "C" fn sift_rs_tier_host_read_ranges(
@@ -633,7 +602,6 @@ pub unsafe extern "C" fn sift_rs_tier_host_read_ranges(
 
 /// # Safety
 /// `rel` is a valid PG `Relation`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tier_lock_compaction(rel: *mut c_void, part_id: u64) -> bool {
     // SAFETY: acquires conditional partition compaction lock (`kind=0`).
     unsafe { sift_f2d_part_lock_acquire(rel, part_id, 0, true) }
@@ -641,7 +609,6 @@ pub unsafe extern "C" fn sift_tier_lock_compaction(rel: *mut c_void, part_id: u6
 
 /// # Safety
 /// `rel` is a valid PG `Relation`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tier_unlock_compaction(rel: *mut c_void, part_id: u64) {
     // SAFETY: releases partition compaction lock (`kind=0`).
     unsafe { sift_f2d_part_lock_release(rel, part_id, 0) };
@@ -649,7 +616,6 @@ pub unsafe extern "C" fn sift_tier_unlock_compaction(rel: *mut c_void, part_id: 
 
 /// # Safety
 /// `rel` is a valid PG `Relation`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tier_lock_part(rel: *mut c_void, part_id: u64) {
     // SAFETY: acquires blocking partition change lock (`kind=1`).
     let _ = unsafe { sift_f2d_part_lock_acquire(rel, part_id, 1, false) };
@@ -657,7 +623,6 @@ pub unsafe extern "C" fn sift_tier_lock_part(rel: *mut c_void, part_id: u64) {
 
 /// # Safety
 /// `rel` is a valid PG `Relation`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tier_unlock_part(rel: *mut c_void, part_id: u64) {
     // SAFETY: releases partition change lock (`kind=1`).
     unsafe { sift_f2d_part_lock_release(rel, part_id, 1) };
@@ -668,7 +633,6 @@ pub unsafe extern "C" fn sift_tier_unlock_part(rel: *mut c_void, part_id: u64) {
 #[allow(clippy::too_many_arguments)]
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_tier_release_extents`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tier_release_extents(
     p_0: *mut c_void,
     p_1: u64,
@@ -681,7 +645,7 @@ pub unsafe extern "C" fn sift_tier_release_extents(
 ) -> c_int {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call_out(p_0, 0, |out, eb| {
+        crate::f2::storage::common::pg_rs_call_out(p_0, 0, |out, eb| {
             sift_rs_tier_release_extents(p_0, p_1, p_2, p_3, p_4, p_5, p_6, p_7, out, eb)
         })
     }
@@ -762,7 +726,6 @@ pub unsafe extern "C" fn sift_rs_tier_release_extents(
 
 /* ---- 4. core/f2/manifest/anchor.c ---- */
 
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_mf_anchor_evict() -> bool {
     // SAFETY: evicts one entry from PG-managed LRU.
     unsafe { sift_f2d_anchor_lru_evict() }
@@ -770,7 +733,6 @@ pub extern "C" fn sift_mf_anchor_evict() -> bool {
 
 /// # Safety
 /// `loc`, `entry`, and `out` are valid pointers.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_mf_anchor_get(
     loc: *const CRelFileLocator,
     entry: *const c_void,
@@ -784,7 +746,6 @@ pub unsafe extern "C" fn sift_mf_anchor_get(
 
 /// # Safety
 /// `loc` and `entry` are valid pointers.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_mf_anchor_put(
     loc: *const CRelFileLocator,
     entry: *const c_void,

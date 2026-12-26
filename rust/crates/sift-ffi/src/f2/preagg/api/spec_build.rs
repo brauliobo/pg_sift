@@ -17,8 +17,8 @@ use sift_abi::format::{
 };
 use sift_f2_preagg::wire::SIFT_PREAGG_MAX_CUBES;
 
-use crate::f2_derived_compact_ffi::preagg_types::SiftPreaggCubeDesc;
-use crate::r3_f2_pc_ffi::pg_rs_call;
+use crate::f2::storage::common::pg_rs_call;
+use crate::f2::storage::preagg::types::SiftPreaggCubeDesc;
 
 use super::super::range_finish_api::sift_preagg_spec_mark_inputs;
 use super::super::spec::{
@@ -26,25 +26,12 @@ use super::super::spec::{
 };
 use super::abi::{CColDef, CColSchema, CDerivedBase, CListLookupSource, CPreaggIndexSpec};
 
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_PSTREAM_ADDITIVE;
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_PSTREAM_EXTREMA;
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_PSTREAM_MERGE_ONLY;
-use crate::f2::preagg::common::SIFT_PMEAS_F4;
-use crate::f2::preagg::common::SIFT_PMEAS_F8;
-use crate::f2::preagg::common::SIFT_PMEAS_INT64;
-use crate::f2::preagg::common::SIFT_PMEAS_NUM64;
-use crate::f2::preagg::common::SIFT_PREAGG_MAX_DIMS;
-use crate::f2::preagg::common::SIFT_PREAGG_MAX_DIST;
-use crate::f2::preagg::common::SIFT_PREAGG_MAX_MEAS;
-use crate::f2::preagg::common::SIFT_PREAGG_MAX_SKETCHES;
-use crate::f2::preagg::common::SPM_COUNT;
-use crate::f2::preagg::common::SPM_COUNT_DISTINCT;
-use crate::f2::preagg::common::SPM_COUNT_STAR;
-use crate::f2::preagg::common::SPM_MAX;
-use crate::f2::preagg::common::SPM_MIN;
+use crate::f2::consts::{SIFT_PSTREAM_ADDITIVE, SIFT_PSTREAM_EXTREMA, SIFT_PSTREAM_MERGE_ONLY};
+use crate::f2::preagg::common::{
+    SIFT_PMEAS_F4, SIFT_PMEAS_F8, SIFT_PMEAS_INT64, SIFT_PMEAS_NUM64, SIFT_PREAGG_MAX_DIMS,
+    SIFT_PREAGG_MAX_DIST, SIFT_PREAGG_MAX_MEAS, SIFT_PREAGG_MAX_SKETCHES, SPM_COUNT,
+    SPM_COUNT_DISTINCT, SPM_COUNT_STAR, SPM_MAX, SPM_MIN,
+};
 
 #[repr(C)]
 #[derive(Copy, Clone)]
@@ -103,7 +90,7 @@ use crate::f2::preagg::common::bms_add_member;
 #[inline]
 unsafe fn sift_f2d_col_def_is_wide(d: *const CColDef) -> bool {
     // SAFETY: forwards to canonical `f2d_rust_hooks_c::sift_f2d_col_def_is_wide`.
-    unsafe { crate::r3_f2_gp_ffi::f2d_rust_hooks_c::sift_f2d_col_def_is_wide(d.cast()) }
+    unsafe { crate::f2::storage::build::hooks_c::sift_f2d_col_def_is_wide(d.cast()) }
 }
 
 #[inline]
@@ -158,7 +145,7 @@ pub unsafe extern "C" fn sift_rs_preagg_spec_measure_kind(d: *const CColDef) -> 
             SIFT_COLS_F4 => SIFT_PMEAS_F4,
             SIFT_COLS_F8 => SIFT_PMEAS_F8,
             SIFT_COLS_INT => {
-                if d.col_type == SIFT_COLT_NUMERIC {
+                if d.r#type == SIFT_COLT_NUMERIC {
                     SIFT_PMEAS_NUM64
                 } else {
                     SIFT_PMEAS_INT64
@@ -373,8 +360,8 @@ pub unsafe extern "C" fn sift_rs_preagg_spec_finalize_body(
                 for leaf in 0..schema.ncols {
                     let col = &*schema.cols.add(leaf as usize);
                     if c_int::from(col.parent) == p.group
-                        && col.col_type != SIFT_COLT_TEXT
-                        && col.col_type != SIFT_COLT_JSONB
+                        && col.r#type != SIFT_COLT_TEXT
+                        && col.r#type != SIFT_COLT_JSONB
                     {
                         s.input_leaves = bms_add_member(s.input_leaves, leaf);
                     }

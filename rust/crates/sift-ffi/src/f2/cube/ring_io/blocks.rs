@@ -205,7 +205,7 @@ pub unsafe extern "C" fn sift_rs_f2a_scope_topk_open_blocks(
     let n = nkeys.div_ceil(SIFT_SCOPE_KEY_BLOCK);
     let cap = SIFT_SCOPE_KEY_BLOCK
         * ntr
-        * SIFT_SCOPE_TOPK_CAP
+        * SIFT_SCOPE_TOPK_CAP as u32
         * (size_of::<SiftScopeTopKEntryWideC>() as u32);
     let bytes = ((n as usize) + 1)
         * if wide {

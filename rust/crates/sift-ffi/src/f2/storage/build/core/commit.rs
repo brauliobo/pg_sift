@@ -8,9 +8,10 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::c_host::sift_host_realloc;
-use crate::f2d_storage_ffi::abi::{CPartDesc, CPendDelRec};
-use crate::r3_f2_gp_ffi::build_ffi::stream_finish::part_stream_release_parts_impl;
-use crate::r3_f2_gp_ffi::build_ffi::{
+use crate::f2::storage::abi::base::{CPartDesc, CPendDelRec};
+use crate::f2::storage::abi::granule_gp::{sift_r3_mcxt_current, sift_r3_mcxt_switch};
+use crate::f2::storage::build::core::stream_finish::part_stream_release_parts_impl;
+use crate::f2::storage::build::core::{
     CBuildPtr, CBuildRange, CBuildRangeOut, CManifestEdit, INVALID_DSA_POINTER,
     SIFT_SCOPEREF_ACTIVE, SIFT_SCOPEREF_PREBUILT, f2rel_spec, sift_r3_bs_alloc_grow_try,
     sift_r3_bs_build_budget, sift_r3_bs_count_stream_part, sift_r3_bs_del_route_try,
@@ -23,22 +24,13 @@ use crate::r3_f2_gp_ffi::build_ffi::{
     sift_r3_bs_stage_p1_summary, sift_r3_bs_stage_plan_claims_try,
     sift_r3_bs_stage_set_shared_codecs,
 };
-use crate::r3_f2_gp_ffi::granule_abi::{sift_r3_mcxt_current, sift_r3_mcxt_switch};
-use crate::r3_f2_gp_ffi::{err_from_buf, mcxt_alloc, scope_alloc, scope_free, status_from_eb};
+use crate::f2::storage::common::{
+    err_from_buf, mcxt_alloc, scope_alloc, scope_free, status_from_eb,
+};
 
-#[inline]
-fn run_status(err: *mut SiftErrBuf, f: impl FnOnce() -> Result<(), SiftError>) -> SiftStatus {
-    crate::ffi_guard!(err, { f() })
-}
+use crate::f2::storage::build::core::build::run_status;
 
-#[inline]
-fn check_host(st: SiftStatus, eb: &SiftErrBuf) -> Result<(), SiftError> {
-    if st == SiftStatus::Ok {
-        Ok(())
-    } else {
-        Err(err_from_buf(st, eb))
-    }
-}
+use crate::f2::storage::build::core::build::check_host;
 
 unsafe fn range_reserve(
     bs: CBuildPtr,
@@ -198,8 +190,8 @@ pub unsafe extern "C" fn sift_f2_build_stage_begin(
     #[cfg(not(feature = "testing"))]
     let stats = ptr::null_mut();
     unsafe {
-        crate::r3_f2_gp_ffi::build_ffi::stage_abi::sift_r3_st_phase_visit(7);
-        crate::r3_f2_pc_ffi::pg_rs_call(ptr::null_mut(), |eb| {
+        crate::f2::storage::build::core::stage_abi::sift_r3_st_phase_visit(7);
+        crate::f2::storage::common::pg_rs_call(ptr::null_mut(), |eb| {
             sift_r3_f2_build_stage_begin(
                 bs,
                 parallel,
@@ -557,9 +549,9 @@ pub unsafe extern "C" fn sift_r3_f2_build_fuse_end(
         let mut eb = SiftErrBuf::zeroed();
         if leader {
             let mode = if concurrent {
-                SIFT_SCOPEREF_PREBUILT
+                SIFT_SCOPEREF_PREBUILT as i32
             } else {
-                SIFT_SCOPEREF_ACTIVE
+                SIFT_SCOPEREF_ACTIVE as i32
             };
             let mut fused = 0u32;
             check_host(

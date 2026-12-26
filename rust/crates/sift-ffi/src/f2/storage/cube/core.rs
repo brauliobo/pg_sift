@@ -2,7 +2,7 @@
 //! `dayblock_widen.c`, `same.c`), part 1 of 2 (with `cube_fit.rs`).
 
 #[cfg(feature = "host-pg")]
-use crate::f2a_cube_ffi::cube::ops::sift_scube_dset_append;
+use crate::f2::cube::cube::ops::sift_scube_dset_append;
 use core::ffi::{c_char, c_void};
 #[cfg(feature = "host-pg")]
 use core::ptr;
@@ -14,20 +14,13 @@ use sift_f2_wire::meas_mask::SiftMeasMask;
 use sift_f2_wire::meas_mask::{SIFT_SCOPE_MEAS_CAP, SIFT_SCOPE_MEAS_WORDS};
 
 #[cfg(feature = "host-pg")]
-use crate::f2_store::common::{host_palloc, host_pfree};
+use crate::f2::storage::common::{host_palloc, host_pfree};
 
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_SCOPE_DIMS_CAP;
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_SCOPE_DSETS_CAP;
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_SCOPE_MAP_KEY_BYTES;
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_SCOPE_RDIMS_CAP;
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_SCOPE_ROLLUPS_CAP;
+use crate::f2::consts::{
+    SIFT_SCOPE_DIMS_CAP, SIFT_SCOPE_DSETS_CAP, SIFT_SCOPE_MAP_KEY_BYTES, SIFT_SCOPE_RDIMS_CAP,
+    SIFT_SCOPE_ROLLUPS_CAP,
+};
 const SIFT_SCOPE_LIST_MAX: usize = 4;
-#[allow(unused_imports)]
 use crate::f2::consts::SIFT_SCOPE_LIST_ENUM_MAX;
 const SIFT_SCOPE_LIST_VAL_BYTES: usize = 64;
 
@@ -313,7 +306,7 @@ pub struct SiftScopeRowsC {
 }
 
 #[cfg(feature = "host-pg")]
-use crate::f2a_cube_ffi::api_io::{sift_scube_view, sift_scube_widen};
+use crate::f2::cube::api_io::{sift_scube_view, sift_scube_widen};
 
 #[cfg(feature = "host-pg")]
 #[inline]

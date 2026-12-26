@@ -2,7 +2,7 @@
 //! backing `src/col/f2/compact/{hybrid_splice,hybrid_dict}.c`.
 
 #[inline]
-unsafe fn sift_derived_list_decode(
+pub(crate) unsafe fn sift_derived_list_decode(
     section: *const c_void,
     len: u64,
     ncols: c_int,
@@ -10,7 +10,7 @@ unsafe fn sift_derived_list_decode(
     dict: *mut CPartDict,
 ) -> *const c_char {
     unsafe {
-        crate::f2c_preagg_derived_ffi::pdl_pg::lookup_core::sift_derived_list_decode(
+        crate::f2::preagg::pdl_pg::lookup_core::sift_derived_list_decode(
             section,
             len,
             ncols,
@@ -34,27 +34,25 @@ use sift_f2_preagg::wire::{
 };
 use sift_host::SiftError;
 
-use crate::f2_derived_compact_ffi::SiftPartBuf;
-use crate::f2_derived_compact_ffi::preagg_rollup::sift_preagg_sec_gran_cells;
-use crate::f2_derived_compact_ffi::preagg_types::SiftPreaggCubeDesc;
-use crate::f2c_preagg_derived_ffi::preagg_soa_pack::{
+use crate::f2::preagg::soa_pack::{
     SiftPreaggSecHdr, SiftPreaggSketchSpec, sift_preagg_v2_assemble,
 };
-use crate::f2c_preagg_derived_ffi::preagg_v2_join::{
-    sift_preagg_copy_sketches, sift_preagg_v2_cells_fit,
-};
-use crate::f2d_storage_ffi::abi::{
-    CColIn, CDictEnc, CGranuleDesc, CPartBuf, CPartDict, CSecInput, pg_free,
+use crate::f2::preagg::v2_join::{sift_preagg_copy_sketches, sift_preagg_v2_cells_fit};
+use crate::f2::storage::abi::SiftPartBuf;
+use crate::f2::storage::abi::base::{
+    CColIn, CCrcSecInput, CDictEnc, CGranuleDesc, CPartBuf, CPartDict, pg_free,
     sift_f2d_part_buf_append_try,
 };
-use crate::f2d_storage_ffi::abi_structs::CSiftHybridOutGran;
-use crate::f2d_storage_ffi::hybrid_dict_ffi::CSiftHybridDictPlan;
-use crate::f2d_storage_ffi::hybrid_emit_ffi::CSiftHybridIn;
-use crate::f2d_storage_ffi::xform_ops_ffi::pg_dup_slice;
-use crate::f2d_storage_ffi::{corrupt_err, err_from_buf, invalid_err};
+use crate::f2::storage::abi::structs::CSiftHybridOutGran;
+use crate::f2::storage::common::{corrupt_err, err_from_buf, invalid_err};
+use crate::f2::storage::compact::hybrid_dict::CSiftHybridDictPlan;
+use crate::f2::storage::compact::hybrid_emit::CSiftHybridIn;
+use crate::f2::storage::compact::xform_ops::pg_dup_slice;
+use crate::f2::storage::granule::enc_str::sift_dict_find;
+use crate::f2::storage::preagg::rollup::sift_preagg_sec_gran_cells;
+use crate::f2::storage::preagg::types::SiftPreaggCubeDesc;
 use crate::ffi_guard;
 use crate::guard::{opt_slice, opt_slice_mut};
-use crate::r3_f2_gp_ffi::granule_enc_str_ffi::sift_dict_find;
 
 use crate::f2::consts::{SIFT_PAG_HAS_DISTINCT, SIFT_PAG_HAS_FLOAT, SIFT_PAG_HAS_MULTIKEY};
 use crate::f2::storage::abi::consts::{SIFT_GDESC_PREAGG_SKIP, SIFT_PMEAS_F4};
@@ -165,7 +163,6 @@ pub(crate) unsafe extern "C" fn sift_rs_hyb_encode_col_dcodes(
 ///
 /// # Safety
 /// `a` and `b` may be null or valid `SiftPreaggPart` pointers.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_hybrid_same_cubes(a: *const c_void, b: *const c_void) -> bool {
     if a.is_null() || b.is_null() {
         return false;
@@ -183,12 +180,7 @@ pub unsafe extern "C" fn sift_hybrid_same_cubes(a: *const c_void, b: *const c_vo
     let nc = usize::from(pa.hdr.ncubes).min(SIFT_PREAGG_MAX_CUBES);
     for k in 0..nc {
         // SAFETY: `pa.cube[k]` and `pb.cube[k]` are valid `SiftPreaggCubeDesc`.
-        if !unsafe {
-            crate::f2c_preagg_derived_ffi::preagg_v2_join::sift_preagg_same_cube(
-                &pa.cube[k],
-                &pb.cube[k],
-            )
-        } {
+        if !unsafe { crate::f2::preagg::v2_join::sift_preagg_same_cube(&pa.cube[k], &pb.cube[k]) } {
             return false;
         }
         let nsk = usize::from(pa.cube[k].nsketches).min(SIFT_PREAGG_MAX_SKETCHES);
@@ -409,7 +401,7 @@ unsafe fn assemble_preagg_bufs(
 /// `hx`, `grans`, `dir`, and `len` must be valid per C contract.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_hybrid_splice_preagg(
-    hx: *const crate::f2d_storage_ffi::abi_structs::CSiftHybridCtx,
+    hx: *const crate::f2::storage::abi::structs::CSiftHybridCtx,
     grans: *const CSiftHybridOutGran,
     ng: u32,
     dir: *mut CGranuleDesc,
@@ -435,7 +427,7 @@ pub unsafe extern "C" fn sift_hybrid_splice_preagg(
         let sketches = pp
             .add(7328)
             .cast::<[SiftPreaggSketchSpec; SIFT_PREAGG_MAX_SKETCHES]>();
-        crate::r3_f2_pc_ffi::pg_rs_call_out(h.rel, ptr::null_mut(), |out, eb| {
+        crate::f2::storage::common::pg_rs_call_out(h.rel, ptr::null_mut(), |out, eb| {
             sift_rs_hyb_splice_preagg_full(
                 h.in_parts, h.ngens, &h.dp, cubes, sketches, ncubes, ncols, exempt, h.slack, grans,
                 ng, dir, out, len, eb,
@@ -902,7 +894,7 @@ pub unsafe extern "C" fn sift_rs_hyb_derived_list_assemble(
     derived_dicts: *const *const CDictEnc,
     pa: *const c_void,
     pa_len: u64,
-    sec_out: *mut CSecInput,
+    sec_out: *mut CCrcSecInput,
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -964,21 +956,20 @@ pub unsafe extern "C" fn sift_rs_hyb_derived_list_assemble(
 ///
 /// # Safety
 /// `derived_dicts`, `pa` (`pa_len` bytes), and `sec_out` must be valid per C contract.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_derived_list_assemble(
-    hdr: crate::f2d_storage_ffi::abi_structs::CSiftDerivedListHdr,
+    hdr: crate::f2::storage::abi::structs::CSiftDerivedListHdr,
     where_str: *const c_char,
     derived_dicts: *const *const CDictEnc,
     pa: *const c_void,
     pa_len: u64,
-    sec_out: *mut CSecInput,
+    sec_out: *mut CCrcSecInput,
 ) -> bool {
     let mut ok = false;
     // `n_out` (`uint16`) sits at byte offset 110 in `SiftDerivedListHdr`, i.e., `_mid[102..104]`.
     let n_out = u16::from_le_bytes([hdr._mid[102], hdr._mid[103]]);
     // SAFETY: `CSiftDerivedListHdr` is 168 bytes `#[repr(C)]`; calls `sift_rs_hyb_derived_list_assemble` via `pg_rs_call`.
     unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call(ptr::null_mut(), |eb| {
+        crate::f2::storage::common::pg_rs_call(ptr::null_mut(), |eb| {
             sift_rs_hyb_derived_list_assemble(
                 (&raw const hdr).cast::<[u8; 168]>(),
                 n_out,

@@ -7,8 +7,8 @@ use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::f2_fsm_manifest_ffi::mf_rt_read::find_key_ver_inner;
-use crate::f2_fsm_manifest_ffi::mf_rt_tail::part_tail_read_inner;
+use crate::f2::manifest::mf_rt_read::find_key_ver_inner;
+use crate::f2::manifest::mf_rt_tail::part_tail_read_inner;
 use crate::guard::host_try;
 
 /// Unified request struct matching `SiftF2DuReq` in `src/host_pg/f2_del_uniq_pg.c`.
@@ -92,7 +92,7 @@ pub(crate) unsafe fn du_op_res(op: u32, r: &mut SiftF2DuReq) -> Result<(), SiftE
     if st == SiftStatus::Ok {
         Ok(())
     } else {
-        Err(crate::r3_f2_gp_ffi::err_from_buf(st, &eb))
+        Err(crate::f2::storage::common::err_from_buf(st, &eb))
     }
 }
 
@@ -142,7 +142,7 @@ pub(crate) unsafe fn mf_part_tail_read_res(
     tv: *mut u8,
 ) -> Result<(), SiftError> {
     let ent = unsafe { &*entry.cast::<sift_f2_manifest::wire::SiftPartitionEntry>() };
-    let view = unsafe { &mut *tv.cast::<crate::f2_fsm_manifest_ffi::CSiftPartTailView>() };
+    let view = unsafe { &mut *tv.cast::<crate::f2::manifest::common::CSiftPartTailView>() };
     part_tail_read_inner(rel, ent, view)
 }
 
@@ -150,7 +150,7 @@ pub(crate) unsafe fn mf_part_tail_read_res(
 pub(crate) unsafe fn part_change_lock_res(rel: *mut c_void, part_id: u64) -> Result<(), SiftError> {
     let mut ok = false;
     host_try(|eb| unsafe {
-        crate::r3_core_ffi::part_lock::sift_rs_r3_part_lock_acquire(
+        crate::sys::crt::part_lock::sift_rs_r3_part_lock_acquire(
             rel,
             part_id as u32,
             20986,
@@ -165,7 +165,7 @@ pub(crate) unsafe fn part_change_lock_res(rel: *mut c_void, part_id: u64) -> Res
 /// Non-throwing Rust wrapper around `sift_part_lock_release` (`SIFT_PART_CHANGE`, `ExclusiveLock`).
 pub(crate) unsafe fn part_change_unlock(rel: *mut c_void, part_id: u64) {
     unsafe {
-        crate::r3_core_ffi::part_lock::sift_part_lock_release(rel, part_id as u32, 20986, 7);
+        crate::sys::crt::part_lock::sift_part_lock_release(rel, part_id as u32, 20986, 7);
     }
 }
 

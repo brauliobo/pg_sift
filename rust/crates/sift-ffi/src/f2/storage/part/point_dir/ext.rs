@@ -4,7 +4,6 @@ use super::*;
 /// Called via `SIFT_RS_CALL` trampoline for `sift_point_dir_open`.
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_point_dir_open`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_point_dir_open(
     p_0: *mut c_void,
     p_1: *const c_void,
@@ -12,7 +11,7 @@ pub unsafe extern "C" fn sift_point_dir_open(
 ) -> *mut CPointDir {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call_out(p_0, core::ptr::null_mut(), |out, eb| {
+        crate::f2::storage::common::pg_rs_call_out(p_0, core::ptr::null_mut(), |out, eb| {
             sift_rs_point_dir_open(p_0, p_1, p_2, out, eb)
         })
     }
@@ -222,7 +221,7 @@ pub unsafe extern "C" fn sift_point_dir_cands(
 ) -> bool {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call_out(p_0, false, |out, eb| {
+        crate::f2::storage::common::pg_rs_call_out(p_0, false, |out, eb| {
             sift_rs_point_dir_cands(p_0, p_1, p_2, p_3, p_4, p_5, p_6, p_7, out, eb)
         })
     }
@@ -446,7 +445,6 @@ fn first_at(refs: &[u32], g: u32) -> usize {
 
 /// # Safety
 /// `pc` is readable; `rows` holds `cap` writable u16s.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_point_cands_rows(
     pc: *const CPointCands,
     g: u32,
@@ -478,7 +476,6 @@ pub unsafe extern "C" fn sift_point_cands_rows(
 
 /// # Safety
 /// `pc` is readable.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_point_cands_next(pc: *const CPointCands, g: u32) -> u32 {
     // SAFETY: `pc` is readable.
     let pcr = unsafe { &*pc };
@@ -500,7 +497,6 @@ pub unsafe extern "C" fn sift_point_cands_next(pc: *const CPointCands, g: u32) -
 /// Called via `SIFT_RS_CALL` trampoline for `sift_point_cands_verify`.
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_point_cands_verify`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_point_cands_verify(
     p_0: *const CPointCands,
     p_1: *const c_void,
@@ -509,7 +505,7 @@ pub unsafe extern "C" fn sift_point_cands_verify(
 ) -> c_int {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call_out(core::ptr::null_mut(), 0, |out, eb| {
+        crate::f2::storage::common::pg_rs_call_out(core::ptr::null_mut(), 0, |out, eb| {
             sift_rs_point_cands_verify(p_0, p_1, p_2, p_3, out, eb)
         })
     }

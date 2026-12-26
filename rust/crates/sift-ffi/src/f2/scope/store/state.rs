@@ -4,8 +4,7 @@
 
 use core::ffi::c_char;
 use core::mem::size_of;
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_scope_store::lineage_handoff::{HandoffMapPlanOutput, V3GenRunLike};

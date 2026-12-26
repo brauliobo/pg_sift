@@ -402,7 +402,7 @@ pub(super) fn dispatch_sql(fcinfo: *mut c_void, id: i32) -> Result<u64, SiftErro
             let mut entry = [0u8; 192];
             let (parts, n) = f2t_find_parts_rs(rel, fcinfo, &mut entry)?;
             let fg = call_c(9, &[parts.cast()], &[args[3]], &[9, i64::from(n)])?;
-            let d = fg.u[0] as *const crate::f2_derived_compact_ffi::SiftPartDesc;
+            let d = fg.u[0] as *const crate::f2::storage::abi::SiftPartDesc;
             let g = args[4] as u32;
             let pid = unsafe { *(entry.as_ptr().cast::<u64>()) } as u32;
             let mut out = crate::f2::preagg::api::test_stats::CTestPreaggRunOut::default();
@@ -619,14 +619,14 @@ pub(super) fn dispatch_sql(fcinfo: *mut c_void, id: i32) -> Result<u64, SiftErro
             let n = args[1] as i32;
             let ts = call_c(9, &[rel], &[], &[26, i64::from(n)])?;
             let part = unsafe {
-                crate::r3_f2_gp_ffi::f2_part_ffi::sift_part_open(rel, ts.u[0] as u32, ts.u[1], 1)
+                crate::f2::storage::part::base::sift_part_open(rel, ts.u[0] as u32, ts.u[1], 1)
                     .cast::<CPart>()
             };
             let (mut good, mut strides) = (0i32, 0i32);
             unsafe { sift_rs_test_f2_tstride_verify(rel, part, n, &mut good, &mut strides) };
             let mut nb = 0i32;
             let blocks = unsafe {
-                crate::r3_f2_gp_ffi::f2_part_ffi::api::sift_part_blocks(part.cast(), &mut nb)
+                crate::f2::storage::part::base::api::sift_part_blocks(part.cast(), &mut nb)
             };
             unsafe {
                 crate::f2::manifest::fsm_rt_release::sift_fsm_release(rel, blocks.cast(), nb, 0);
@@ -709,15 +709,15 @@ pub(super) fn dispatch_sql(fcinfo: *mut c_void, id: i32) -> Result<u64, SiftErro
                 }
                 "remove" => {
                     unsafe {
-                        crate::tbc_rest_ffi::quar_qset::sift_qset_remove(loc.as_ptr().cast());
+                        crate::sys::shm::quar_qset::sift_qset_remove(loc.as_ptr().cast());
                     }
                     0
                 }
                 "has" => i64::from(unsafe {
-                    crate::tbc_rest_ffi::quar_qset::sift_qset_has(loc.as_ptr().cast())
+                    crate::sys::shm::quar_qset::sift_qset_has(loc.as_ptr().cast())
                 }),
-                "count" => i64::from({ crate::tbc_rest_ffi::quar_qset::sift_qset_count() }),
-                _ => ({ crate::tbc_rest_ffi::quar_qset::sift_qset_generation() }) as i64,
+                "count" => i64::from({ crate::sys::shm::quar_qset::sift_qset_count() }),
+                _ => ({ crate::sys::shm::quar_qset::sift_qset_generation() }) as i64,
             };
             rel_close_op(3, rel, PDL_NO_LOCK)?;
             Ok(r as u64)

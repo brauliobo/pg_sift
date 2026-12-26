@@ -11,7 +11,7 @@ use sift_f2_part::store_ops::{
 };
 use sift_host::SiftError;
 
-use crate::agg2_planner_ffi::col_scope_keys::{sift_keymap_same_kind, sift_scope_word_type};
+use crate::agg_core::plan::col_scope_keys::{sift_keymap_same_kind, sift_scope_word_type};
 
 use super::pg_ops::{
     pg_close_rel, pg_errctx_pop, pg_errctx_push, pg_fresh_snap, pg_open_rel, pg_scope_l2_find,
@@ -25,7 +25,6 @@ use super::types::{
 };
 
 const SCOPE_LAYOUT_BYTES: usize = 13216;
-#[allow(unused_imports)]
 use crate::f2::consts::SCOPE_META_BYTES;
 
 thread_local! {

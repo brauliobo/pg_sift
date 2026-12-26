@@ -1,64 +1,31 @@
-#![allow(unused_imports)]
 //! Rust port of `excl_host.c` + `excl_proj.c` (`proj/host.c`, `store/scan_plan.c`,
 //! `store/quals.c`, `proj/ctx.c`, `proj/key.c`) backed by `sift_f2as_pg_op` and
 //! `sift_f2as_pg_ext_op`.
 
-use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ffi::{c_int, c_void};
 use core::mem::{MaybeUninit, size_of};
 use core::ptr;
 
-use sift_abi::format::SIFT_PART_EXT_SLAB;
-use sift_abi::format::{SIFT_GRANULE_ROWS, SIFT_KEY_DESC, SIFT_KEY_NULLS_FIRST};
-use sift_abi::pg::DATEOID;
-use sift_abi::pg::{BLCKSZ, BOOLOID, FLOAT4OID, INT2OID, INT4OID, INVALID_BLOCK_NUMBER};
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 
-use crate::agg_core::exec::f2_proj::CSiftCell;
-use crate::agg_core::exec::f2_proj::{CSiftProjConst, CSiftProjPred};
-use crate::agg_core::exec::f2_proj_pred::{sift_proj_preds_decidable, sift_proj_preds_pass};
-use crate::f2::agg::compat::f2_source::pg_bridge_a::{
-    sift_f2as_pg_mcxt_delete, sift_r3_pg_list_len, sift_r3_pg_list_nth,
+use crate::f2::agg::leaf::pg_bridge_a::{sift_r3_pg_list_len, sift_r3_pg_list_nth};
+use crate::f2::agg::leaf::pg_req::{
+    SiftF2AsPgReq, cbs_main, f2_cur_mcxt, f2_ext_err, f2_ext1, f2_mcxt_create, f2_mcxt_switch,
+    f2_op_err, f2_op_strat, f2_palloc_in, f2_rel_fields, ptr_off_mut, rd_off, sift_f2as_pg_phase,
+    wr_off,
 };
-use crate::f2::agg::compat::f2_source::pg_leaf::CF2Batch;
-use crate::f2::agg::compat::f2_source::pg_req::{
-    SiftF2AsPgReq, cbs_ext, cbs_main, f2_attr_info, f2_cat_name, f2_cur_mcxt, f2_ext_err, f2_ext1,
-    f2_mcxt_create, f2_mcxt_switch, f2_op_err, f2_op_strat, f2_op1, f2_palloc_in, f2_pstrdup,
-    f2_rel_close, f2_rel_fields, f2_rel_open, f2_slot_op, f2_type_oid, ptr_off_mut, rd_off,
-    sift_f2as_pg_phase, wr_off,
+use crate::f2::storage::abi::structs::{
+    CSiftColSchema, CSiftF2PartPin, CSiftPartDesc, CSiftPartTailView, CSiftPartitionEntry,
 };
-use crate::f2::agg::compat::f2_source::proj_ctx_key::CKeyScanMeta;
-use crate::f2::agg::compat::f2_source::proj_host_store::sift_r3_rs_cell_of_view;
-use crate::f2::agg::compat::f2_source::trampolines::sift_f2_scan_sink_maybe;
-use crate::f2_derived_compact_ffi::derived::sift_proj_vis_class;
-use crate::f2_source::scan_fetch_part::{sift_f2_scan_set_plan, sift_f2_scan_skip_parts};
-use crate::f2_storage::store::scan::sift_store_part_wanted;
-use crate::f2_storage::store::scan_rows::{
+use crate::f2::storage::common::pg_rs_call;
+use crate::f2::storage::store::scan::sift_store_part_wanted;
+use crate::f2::storage::store::scan_rows::{
     sift_store_partition_dirty, sift_store_partition_in_window,
 };
-use crate::f2d_storage_ffi::abi::CGranuleDesc;
-use crate::f2d_storage_ffi::abi_structs::{
-    CSiftColSchema, CSiftF2PartPin, CSiftF2Store, CSiftPart, CSiftPartDesc, CSiftPartTailView,
-    CSiftPartitionEntry,
-};
-use crate::f2d_storage_ffi::part_vis_ffi::{
-    sift_vis_part_class, sift_vis_part_inserts_settled, sift_vis_snap_xmin,
-};
-use crate::f2e_f2agg_ffi::colstat::{sift_agg_vis_init, sift_agg_vis_trusted};
-use crate::f2e_f2agg_ffi::preagg_core_ffi::abi::CSiftAggProjHost;
-use crate::r3_f2_fm_ffi::core_ext_vis::sift_vis_f2_begin;
-use crate::r3_f2_fm_ffi::fm_entry_ffi::sift_vis_f2_desc;
-use crate::r3_f2_gp_ffi::delvec_ffi::dv_exports::sift_dv_ndead;
-use crate::r3_f2_pc_ffi::pg_rs_call;
-use crate::r3_tbl2_ffi::col_am_preds_core::CColKeys;
+use crate::table::col_am::preds_core::CColKeys;
 
-use crate::f2::agg::compat::f2_source::CSiftProjVisIn;
-use crate::f2_source::common::{
-    MemoryContextReset, RecoveryInProgress, TransactionIdDidCommit, pfree,
-};
-use crate::f2_source::consts::{
-    SIFT_PART_ID_ANY, SIFT_VIS_PART_SETTLED_DV, SK_ISNULL, SK_SEARCHARRAY, SK_SEARCHNOTNULL,
-    SK_SEARCHNULL, SPO_IN,
-};
+use crate::f2::agg::common::{MemoryContextReset, pfree};
+use crate::f2::agg::consts::{SK_ISNULL, SK_SEARCHARRAY, SK_SEARCHNOTNULL, SK_SEARCHNULL};
 
 /* ---- store/scan_plan.c ---- */
 
@@ -244,7 +211,7 @@ pub(crate) unsafe fn f2as_excl_store_unit_rs(
         unsafe {
             pg_rs_call(ptr::null_mut(), |eb| {
                 f2as_excl_add_part_units(arg, &mut u, e.cast(), d_use, tv.cast(), 0, cd_off, eb);
-                crate::f2::agg::compat::f2_source::err_status(eb)
+                crate::f2::agg::common::err_status(eb)
             });
         }
     }
@@ -258,7 +225,7 @@ pub unsafe fn sift_r3_pg_store_par_plan(s: *mut c_void, out: *mut c_void, err: *
         cap: 16,
     };
     let refs = unsafe { f2_palloc_in(ptr::null_mut(), 16 * 456, false, err) };
-    if crate::f2::agg::compat::f2_source::err_failed(err) {
+    if crate::f2::agg::common::err_failed(err) {
         return;
     }
     unsafe {
@@ -366,7 +333,7 @@ pub unsafe fn sift_r3_pg_store_par_plan(s: *mut c_void, out: *mut c_void, err: *
                     unsafe {
                         f2as_excl_add_part_units(s, &mut u, e, lp, tv, mver, cd_view_off, err);
                     }
-                    if crate::f2::agg::compat::f2_source::err_failed(err) {
+                    if crate::f2::agg::common::err_failed(err) {
                         return;
                     }
                 }
@@ -438,7 +405,7 @@ unsafe fn f2as_excl_fill_preds(
             err,
         )
     };
-    if crate::f2::agg::compat::f2_source::err_failed(err) {
+    if crate::f2::agg::common::err_failed(err) {
         return;
     }
     let mut kp = SiftF2AsPgReq::sub(9)
@@ -510,7 +477,7 @@ pub unsafe fn sift_r3_pg_store_key_preds(
     keys: *const c_void,
     nkeys: c_int,
     cx: *mut c_void,
-    out: *mut crate::f2::agg::compat::f2_source::proj_host_store::CSiftStoreQuals,
+    out: *mut crate::f2::agg::proj::host_store::CSiftStoreQuals,
     err: *mut SiftErrBuf,
 ) {
     let old = unsafe { f2_mcxt_switch(cx.cast()) };
@@ -530,14 +497,14 @@ pub unsafe fn sift_r3_pg_store_compile_quals(
     quals: *const c_void,
     jsonqual: *mut c_void,
     cx: *mut c_void,
-    out: *mut crate::f2::agg::compat::f2_source::proj_host_store::CSiftStoreQuals,
+    out: *mut crate::f2::agg::proj::host_store::CSiftStoreQuals,
     err: *mut SiftErrBuf,
 ) {
     let nq = unsafe { sift_r3_pg_list_len(quals) };
     let njq = unsafe { sift_r3_pg_list_len(jsonqual) };
     let keys = unsafe { f2_palloc_in(cx.cast(), ((nq + njq).max(1) as usize) * 72, false, err) }
         .cast::<u8>();
-    if crate::f2::agg::compat::f2_source::err_failed(err) {
+    if crate::f2::agg::common::err_failed(err) {
         return;
     }
     let mut rt_indices = Vec::<c_int>::new();
@@ -587,7 +554,7 @@ pub unsafe fn sift_r3_pg_store_compile_quals(
             unsafe { f2as_excl_key_of_op(store, nr.u32s[0], nr.u32s[1], 0, a0, a1, sk, err) };
             a1
         };
-        if crate::f2::agg::compat::f2_source::err_failed(err) {
+        if crate::f2::agg::common::err_failed(err) {
             return;
         }
         if !opnd.is_null() {
@@ -613,7 +580,7 @@ pub unsafe fn sift_r3_pg_store_compile_quals(
     } else {
         let qcx = unsafe { f2_mcxt_create(2, cx.cast(), c"sift store quals", err) };
         let rt_arr = unsafe { f2_palloc_in(cx.cast(), rt_indices.len() * 24, false, err) };
-        if crate::f2::agg::compat::f2_source::err_failed(err) {
+        if crate::f2::agg::common::err_failed(err) {
             return;
         }
         unsafe {
@@ -648,7 +615,7 @@ pub unsafe fn sift_r3_pg_store_compile_quals(
 pub unsafe fn sift_r3_pg_store_bind_quals(
     rel: *mut c_void,
     store: *const c_void,
-    q: *mut crate::f2::agg::compat::f2_source::proj_host_store::CSiftStoreQuals,
+    q: *mut crate::f2::agg::proj::host_store::CSiftStoreQuals,
     econtext: *mut c_void,
     err: *mut SiftErrBuf,
 ) {

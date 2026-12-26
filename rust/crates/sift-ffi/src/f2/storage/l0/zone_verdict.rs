@@ -1,33 +1,16 @@
 //! C-ABI FFI export for `sift_f2_zone_verdict` (`src/col/f2/f2.h`),
 //! replacing `src/col/f2/zone_verdict.c` and backed by `sift_f2_part::prune`.
 
-use crate::f2e_f2agg_ffi::pred::sift_f2_collation_undecided;
+use crate::f2::agg::source::pred::sift_f2_collation_undecided;
 use core::ffi::{c_char, c_void};
 use core::slice;
-use sift_abi::col::SIFT_COLD_NET;
-use sift_abi::col::SIFT_COLD_SHAPE;
-use sift_abi::col::SIFT_COLOP_EQ;
-use sift_abi::col::SIFT_COLOP_GE;
-use sift_abi::col::SIFT_COLOP_GT;
-use sift_abi::col::SIFT_COLOP_IN;
-use sift_abi::col::SIFT_COLOP_ISNULL;
-use sift_abi::col::SIFT_COLOP_JSON_TYPE;
-use sift_abi::col::SIFT_COLOP_KEY_EXISTS;
-use sift_abi::col::SIFT_COLOP_LE;
-use sift_abi::col::SIFT_COLOP_LT;
-use sift_abi::col::SIFT_COLOP_NE;
-use sift_abi::col::SIFT_COLOP_NOTNULL;
-use sift_abi::col::SIFT_COLOP_SHAPE;
-use sift_abi::col::SIFT_COLS_F4;
-use sift_abi::col::SIFT_COLS_F8;
-use sift_abi::col::SIFT_COLS_INT;
-use sift_abi::col::SIFT_COLS_STR;
-use sift_abi::col::SIFT_COLT_BOOL;
-use sift_abi::col::SIFT_COLT_OTHER;
-use sift_abi::col::SIFT_COLT_VARLENA;
-use sift_abi::col::SIFT_COLTAG_BOOLEAN;
-use sift_abi::col::SIFT_COLTAG_NUMBER;
-use sift_abi::col::SIFT_COLTAG_STRING;
+use sift_abi::col::{
+    SIFT_COLD_NET, SIFT_COLD_SHAPE, SIFT_COLOP_EQ, SIFT_COLOP_GE, SIFT_COLOP_GT, SIFT_COLOP_IN,
+    SIFT_COLOP_ISNULL, SIFT_COLOP_JSON_TYPE, SIFT_COLOP_KEY_EXISTS, SIFT_COLOP_LE, SIFT_COLOP_LT,
+    SIFT_COLOP_NE, SIFT_COLOP_NOTNULL, SIFT_COLOP_SHAPE, SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT,
+    SIFT_COLS_STR, SIFT_COLT_BOOL, SIFT_COLT_OTHER, SIFT_COLT_VARLENA, SIFT_COLTAG_BOOLEAN,
+    SIFT_COLTAG_NUMBER, SIFT_COLTAG_STRING,
+};
 
 use sift_f2_part::prune::{
     SIFT_ZONE_ALL_INT_EXACT, SIFT_ZONE_FLOAT, SIFT_ZONE_HAS_NAN, SIFT_ZONE_KEY_ALL_ABSENT,
@@ -62,7 +45,7 @@ impl From<RustZoneVerdict> for ZoneVerdict {
     }
 }
 
-pub use crate::f2_store::abi::SiftZone;
+pub use crate::f2::storage::abi::SiftZone;
 
 impl SiftZone {
     #[inline]
@@ -89,11 +72,9 @@ impl SiftZone {
 pub(crate) use crate::abi::SiftColDef;
 
 /// C-ABI mirror of the `v` union in `SiftColValue`.
-#[allow(unused_imports)]
 pub use crate::sys::root::col::abi::SiftColValUnion;
 
 /// C-ABI mirror of `SiftColValue` in `src/col/api/leaf.h`.
-#[allow(unused_imports)]
 pub use crate::sys::root::col::abi::SiftColValue;
 
 /// C-ABI mirror of `SiftColPred` in `src/col/api/source.h`.
@@ -125,7 +106,7 @@ pub struct SiftPredSetPrefix {
 
 #[inline]
 unsafe fn sift_promo_literal(zone_flags: u32, s: *const c_char, len: u32, v: *mut i64) -> bool {
-    unsafe { crate::r3_col_ffi::gran_tramps_b::sift_promo_literal(zone_flags, s, len, v) }
+    unsafe { crate::col::gran::tramps_b::sift_promo_literal(zone_flags, s, len, v) }
 }
 
 #[inline]
@@ -311,7 +292,7 @@ fn float_verdict(d: &SiftColDef, p: &SiftColPred, z: &SiftZone, nrows: u32) -> Z
 }
 
 #[inline]
-fn set_meets_i64(sorted: &[i64], lo: i64, hi: i64) -> bool {
+pub(crate) fn set_meets_i64(sorted: &[i64], lo: i64, hi: i64) -> bool {
     let idx = sorted.partition_point(|&v| v < lo);
     idx < sorted.len() && sorted[idx] <= hi
 }
@@ -338,7 +319,7 @@ fn int_in_verdict(
         let mut n: u32 = 0;
         // SAFETY: `ps` points to a valid `SiftPredSet` and `p` is a valid `SiftColPred`.
         let ivals = unsafe {
-            crate::f2e_f2agg_ffi::pred::sift_f2_pred_i64_set(
+            crate::f2::agg::source::pred::sift_f2_pred_i64_set(
                 ps.cast_mut().cast(),
                 (p as *const SiftColPred).cast(),
                 &mut n,

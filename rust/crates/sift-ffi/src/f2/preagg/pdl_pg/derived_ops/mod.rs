@@ -14,20 +14,17 @@ use super::derived_am::derived_allows_async_refresh_rs;
 use super::derived_bind::{derived_bind_rs, derived_kind_rs, sift_am_oid_is_derived};
 use super::*;
 use crate::f2::preagg::api::abi::{CColMetaPageData, CDerivedBase, CDerivedPredicate};
+use crate::f2::preagg::common::f2c_phase_visit;
 use crate::f2::preagg::derived_abi::DerivedBranchEntry;
 use crate::f2::preagg::derived_check::sift_derived_cell_value;
 use crate::f2::preagg::derived_maint_api::inspect::CDerivedStatusReadOut;
 use crate::f2::preagg::derived_status::sift_derived_state_label;
-use crate::f2::preagg::f2c_phase_visit;
 
 mod part1;
-#[allow(unused_imports)]
-pub use self::part1::*;
+pub(crate) use self::part1::*;
 
-#[allow(unused_imports)]
 pub use crate::f2::preagg::derived_maint_api::check::CCheckBaseInfo;
 
-#[allow(unused_imports)]
 pub use crate::f2::preagg::derived_maint_api::step::CStepOpen;
 
 #[repr(C)]
@@ -163,7 +160,7 @@ pub(crate) unsafe fn sift_derived_guard_handle_err(
         } else {
             "sift_preagg index"
         };
-        let caught = unsafe { crate::maint_pg_ffi::sift_damage_caught(e) };
+        let caught = unsafe { crate::sys::maint::sift_damage_caught(e) };
         let known_out = unsafe { crate::r3_ajsp_ffi::quar_orch::sift_index_known_out(index) };
         if !caught || !known_out {
             let mut ra = SiftPdlArgs::default();

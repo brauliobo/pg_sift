@@ -5,9 +5,8 @@ use core::ffi::c_void;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::f2d_storage_ffi::err_from_buf;
+use crate::f2::storage::common::{err_from_buf, pg_rs_call};
 use crate::guard::run_ffi;
-use crate::r3_f2_pc_ffi::pg_rs_call;
 
 use super::prims::{
     sift_f2s3_connect_build_journal_try, sift_f2s3_connect_each_parent_try,

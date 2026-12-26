@@ -1,13 +1,14 @@
 //! Live C-ABI cutover replacing `src/col/f2/preagg/v2_join.c`, backed by
 //! `sift-f2-preagg`.
 
-use crate::f2_store::abi::{OFF_PART_HDR_NGRANULES, SIFT_DERIVED_LEAF_BASE, SIFT_PAG_BUDGET_SLACK};
-use crate::f2_store::common::part_read_section;
-use crate::f2c_preagg_derived_ffi::pdl_pg::preagg_core::sift_r3_memctx_switch;
+use crate::f2::preagg::pdl_pg::preagg_core::sift_r3_memctx_switch;
+use crate::f2::storage::abi::{
+    OFF_PART_HDR_NGRANULES, SIFT_DERIVED_LEAF_BASE, SIFT_PAG_BUDGET_SLACK,
+};
+use crate::f2::storage::common::part_read_section;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 use sift_abi::format::SIFT_PDIM_DICT32;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
@@ -17,29 +18,28 @@ use sift_f2_preagg::wire::{
 use sift_host::SiftError;
 
 use crate::c_host::sift_host_free;
-use crate::f2_store::abi::SiftPartBuf;
-use crate::f2_store::common::part_buf_append;
-use crate::f2_store::common::part_buf_free;
-use crate::f2_store::preagg::rollup::sift_preagg_sec_gran_cells;
-use crate::f2_store::preagg::types::{SiftPreaggCubeDesc, SiftPreaggGroupHdr};
-use crate::f2c_preagg_derived_ffi::preagg_decl::sift_preagg_cube_declared;
-use crate::f2c_preagg_derived_ffi::preagg_soa_pack::{
+use crate::f2::preagg::decl::sift_preagg_cube_declared;
+use crate::f2::preagg::soa_pack::{
     SiftPreaggSecHdr, SiftPreaggSketchSpec, sift_preagg_v2_assemble,
 };
-use crate::f2c_preagg_derived_ffi::preagg_v2_join::{
+use crate::f2::preagg::v2_join::{
     sift_preagg_copy_sketches, sift_preagg_same_cube, sift_preagg_v2_cells_fit,
 };
-use crate::f2d_storage_ffi::abi::{CGranuleDesc, SEC_PREAGG};
+use crate::f2::storage::abi::SiftPartBuf;
+use crate::f2::storage::abi::base::{CGranuleDesc, SEC_PREAGG};
+use crate::f2::storage::common::{part_buf_append, part_buf_free};
+use crate::f2::storage::preagg::rollup::sift_preagg_sec_gran_cells;
+use crate::f2::storage::preagg::types::{SiftPreaggCubeDesc, SiftPreaggGroupHdr};
 use crate::ffi_guard;
 
-use crate::f2_store::common::pg_alloc_cur;
-use crate::f2_store::preagg::v2_add::{
+use crate::f2::storage::common::pg_alloc_cur;
+use crate::f2::storage::preagg::v2_add::{
     budget_add_granule, budget_exempt_fits, budget_fits, budget_use, dist_ref_ptr,
 };
-use crate::f2_store::preagg::v2_stage::{
+use crate::f2::storage::preagg::v2_stage::{
     CPreaggBudget, CPreaggBuild, build_seal_impl, sift_preagg_build_fits,
 };
-use crate::f2_store::preagg::v2_wire::{
+use crate::f2::storage::preagg::v2_wire::{
     CPreaggPart, check_cubes_impl, check_granule_dir_impl, check_places_impl, check_sketches_impl,
     corrupt, layout_cube_desc_size, sec_within, unpack_cube_desc, wire_layout_buf,
 };
@@ -48,7 +48,7 @@ use crate::f2::storage::abi::consts::SIFT_GDESC_PREAGG_SKIP;
 
 pub type CopyKeyFn = unsafe extern "C" fn(arg: *mut c_void, leaf: c_int, key: *mut i64) -> bool;
 
-use crate::f2c_preagg_derived_ffi::host_try::host_try_unit;
+use crate::f2::preagg::host_try::host_try_unit;
 
 #[inline]
 unsafe fn sift_part_read_section(

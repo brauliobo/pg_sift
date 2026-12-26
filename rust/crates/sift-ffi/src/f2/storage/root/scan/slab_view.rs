@@ -10,16 +10,15 @@ use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::f2d_storage_ffi::abi::CRelFileLocator;
-use crate::f2d_storage_ffi::abi_structs::{CSiftPart, CSiftPartDesc, CSiftPartitionEntry};
-use crate::f2d_storage_ffi::err_from_buf;
-use crate::f2d_storage_ffi::f2_cache_ffi::{CPlanPartList, CSiftPlanSnapshot};
-use crate::f2d_storage_ffi::f2_tail_ffi::prims::{
+use crate::f2::storage::abi::base::CRelFileLocator;
+use crate::f2::storage::abi::structs::{CSiftPart, CSiftPartDesc, CSiftPartitionEntry};
+use crate::f2::storage::common::{err_from_buf, pg_mcxt_delete, pg_rs_call_out};
+use crate::f2::storage::root::cache::{CPlanPartList, CSiftPlanSnapshot};
+use crate::f2::storage::root::tail::prims::{
     sift_f2s3_chk_mcxt_create_try, sift_f2s3_chk_mcxt_switch, sift_f2s3_tail_mcxt_alloc_in_try,
 };
 use crate::guard::run_ffi;
 use crate::r3_aex_ffi::sift_host_mcxt_register_cb;
-use crate::r3_f2_pc_ffi::{pg_mcxt_delete, pg_rs_call_out};
 
 use sift_abi::format::SIFT_PART_EXT_SLAB;
 
@@ -260,7 +259,6 @@ pub unsafe extern "C" fn sift_f2_slab_desc_read(
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_slab_locate_tid(
     rel: *mut c_void,
     store: *const c_void,
@@ -416,7 +414,6 @@ pub(crate) unsafe fn view_matching_res(
     vres
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_view_matching(
     rel: *mut c_void,
     store: *const c_void,
@@ -434,7 +431,6 @@ pub unsafe extern "C" fn sift_f2_view_matching(
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_view(
     rel: *mut c_void,
     store: *const c_void,

@@ -2,7 +2,6 @@
 //! diff, and refresh_parts runtime orchestration (replaces part 1 of
 //! `src/host_pg/f2_scope_pg_v3.c`).
 
-#![allow(unused_imports)]
 pub(crate) use super::pg_host::{
     sift_pg_mem_delete_release, sift_pg_partentry_at_watermark, sift_pg_pck2_iter_diff_live,
     sift_pg_phase_visit_v3, sift_pg_reconcile_should_rebuild, sift_pg_v3_checkpoint_changes,
@@ -11,16 +10,12 @@ pub(crate) use super::pg_host::{
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
-use core::slice;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
-use crate::c_host::{sift_host_alloc, sift_host_free};
-use crate::f2::cube::abi::{
-    SiftScopeMetaC, SiftScopePairMapC, SiftScopePartMapEntryC, sift_f2a_scope_part_at,
-};
-use crate::f2d_storage_ffi::abi_structs::CSiftPartDesc;
-use crate::r3_f2_pc_ffi::pg_rs_call;
+use crate::c_host::sift_host_free;
+use crate::f2::cube::abi::SiftScopeMetaC;
+use crate::f2::storage::abi::structs::CSiftPartDesc;
 
 use super::absorb_rt::sift_pg_manifest_read_parts;
 use super::dims_lin_rt::sift_pg_gen_map_find;
@@ -28,29 +23,19 @@ use super::hooks_exec2::{
     CScopePartitionV3, V3ManifestItemC, V3ReadBatchC, sift_rs_f2b_v3_scan_plan,
 };
 use super::lineage_remap::CScopeGenerationRunV3;
-use super::pg_leaf::{
-    sift_f2b_hook_bytes_read, sift_host_current_mcxt, sift_pg_debug1, sift_pg_invariant_fail,
-    sift_pg_mcxt_create, sift_pg_mcxt_switch,
-};
-use super::prebuilt_lineage::{CSiftLineageFoldBuf, sift_rs_f2b_lineage_prepare};
+use super::pg_leaf::{sift_f2b_hook_bytes_read, sift_pg_invariant_fail};
 use super::query_rt::sift_pg_over_slot_of;
 use super::refresh_budget::CSiftF2PartDiff;
-use super::refresh_rt::sift_f2b_hook_part_shape_run;
 use super::store_structs::{
-    CGenMap, CManifestRead, sift_pg_gen_map_init, sift_pg_gen_map_put, sift_pg_limit_exceeded_err,
-    sift_pg_meta_map, sift_pg_scan_parts_add, sift_pg_scan_parts_new,
+    CGenMap, CManifestRead, sift_pg_gen_map_init, sift_pg_gen_map_put, sift_pg_scan_parts_add,
 };
 use super::structs::{CScopeParts, CScopeSlot};
 
-#[allow(unused_imports)]
 #[path = "v3_rt_b.rs"]
 mod b;
-#[allow(unused_imports)]
-pub use self::b::*;
+pub(crate) use self::b::*;
 
-#[allow(unused_imports)]
 pub(crate) use crate::f2::consts::SIFT_SMETA_CODED_MEM;
-#[allow(unused_imports)]
 pub(super) use crate::f2::consts::SIFT_SMETA_L2_ONLY;
 pub(super) use crate::f2::scope::common::SIFT_SMETA_NATIVE_V3;
 
@@ -558,7 +543,7 @@ pub(crate) unsafe fn sift_f2b_hook_lazy_slot_load_run(
     let mut np = 0i32;
     let entry = unsafe {
         p.mr_entries
-            .cast::<crate::f2d_storage_ffi::abi_structs::CSiftPartitionEntry>()
+            .cast::<crate::f2::storage::abi::structs::CSiftPartitionEntry>()
             .add(mri as usize)
     };
     let rs = unsafe { sift_pg_manifest_read_parts(p.rel, entry, &mut pts, &mut np, err) };

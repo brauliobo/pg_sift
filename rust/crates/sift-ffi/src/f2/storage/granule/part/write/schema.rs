@@ -61,7 +61,8 @@ pub(crate) fn part_encode_schema_impl(
         if rem == 0 {
             return Ok(());
         }
-        const ZEROS: [u8; 8] = [0; 8];
+
+        use crate::f2::consts::ZEROS;
         // SAFETY: `sift_host_stringinfo_append` wraps `appendBinaryStringInfo` in `SIFT_HOST_TRY`.
         let rc = unsafe {
             crate::c_host::sift_host_stringinfo_append(out.cast(), ZEROS.as_ptr(), 8 - rem, eb)
@@ -217,7 +218,7 @@ pub(super) fn part_promos(
             ptr::null_mut()
         };
         if !dict.is_null() {
-            let skip_dist = dict_enc_n(dict) <= SIFT_PAG_DIST_BM_BITS
+            let skip_dist = dict_enc_n(dict) <= SIFT_PAG_DIST_BM_BITS as u32
                 // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
                 && unsafe { sift_preagg_decl_distinct(decl.cast(), c as c_int) };
             // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
@@ -375,7 +376,6 @@ pub(super) fn write_rows_impl(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_part_compressible_bytes(rows: *const c_void, data_bytes: u64) -> u64 {
     let nc = rows_ncols(rows) as usize;
     let nr = rows_nrows(rows) as u64;

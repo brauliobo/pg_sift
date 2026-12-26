@@ -2,40 +2,37 @@
 
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_agg::unnest::r3_exec::{ArmGranSet, intersect_skip_gens, sorted_u64_contains};
 
-use crate::agg_exec_f2_ffi::CSiftVec;
-use crate::f2::scope::legacy_r3::check_interrupts;
+use crate::agg_core::exec::CSiftVec;
+use crate::f2::agg::abi_readers::desc_part_gen;
+use crate::f2::agg::map::cover::{sift_rs_mc_cover, sift_rs_mc_try_granule};
+use crate::f2::agg::preagg::elem_month::CSiftF2GranOffer;
+use crate::f2::agg::sink::core::{sift_r3_rs_pull_begin, sift_r3_rs_pull_end};
+use crate::f2::agg::sink::granule::sift_r3_rs_pull_next;
+use crate::f2::agg::sink::slice::{CSiftF2ElemStream, CSiftF2PullGroup, CSiftF2PullSpec};
+use crate::f2::agg::source::small::{
+    CSiftF2ExtBatch, CSiftF2PullCol, CSiftF2PullMask, CSiftVexprMaskIn,
+};
+use crate::f2::scope::common::check_interrupts;
 use crate::f2::scope::unnest::run::abi::*;
 use crate::f2::scope::unnest::run::cols::{count_grans, sift_f2_unnest_close};
 use crate::f2::scope::unnest::run::rows::xtest_open_inner;
 use crate::f2::scope::unnest::run::{
     unnest_batch_inner, unnest_open_run_inner, unnest_pull_begin_inner, unnest_pull_end_inner,
 };
-use crate::f2_part_l0_ffi::zone_verdict::{SiftColPred, SiftColValue};
-use crate::f2d_storage_ffi::abi_structs::CSiftColSchema;
-use crate::f2e_f2agg_ffi::abi_readers::desc_part_gen;
-use crate::f2e_f2agg_ffi::map_cover_ffi::{sift_rs_mc_cover, sift_rs_mc_try_granule};
-use crate::f2e_f2agg_ffi::preagg_elem_month::CSiftF2GranOffer;
-use crate::r3_f2as_ffi::agg_small::{
-    CSiftF2ExtBatch, CSiftF2PullCol, CSiftF2PullMask, CSiftVexprMaskIn,
-};
-use crate::r3_f2as_ffi::sink_ext_core::{sift_r3_rs_pull_begin, sift_r3_rs_pull_end};
-use crate::r3_f2as_ffi::sink_ext_granule::sift_r3_rs_pull_next;
-use crate::r3_f2as_ffi::sink_ext_slice::{CSiftF2ElemStream, CSiftF2PullGroup, CSiftF2PullSpec};
+use crate::f2::storage::abi::structs::CSiftColSchema;
+use crate::f2::storage::l0::zone_verdict::{SiftColPred, SiftColValue};
 
 use sift_abi::col::{
     SIFT_COLOP_ARR_CONTAINS, SIFT_COLOP_ARR_OVERLAP, SIFT_COLOP_JSON_TYPE, SIFT_COLOP_KEY_EXISTS,
     SIFT_COLOP_SHAPE,
 };
 
-const SIFT_POINT_MAX_VALUES: c_int = 4096;
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_F2_PULL_MAX_CHILD;
+use crate::f2::consts::{SIFT_F2_PULL_MAX_CHILD, SIFT_POINT_MAX_VALUES};
 
 struct SharedSpec {
     ps: CSiftF2PullSpec,
@@ -409,7 +406,7 @@ pub unsafe extern "C" fn sift_rs_agg_unnest_run_arms(
                     index,
                     ptr::null_mut(),
                     0,
-                    SIFT_POINT_MAX_VALUES,
+                    SIFT_POINT_MAX_VALUES as i32,
                     &mut keys,
                     &mut nkeys,
                     err,

@@ -33,31 +33,30 @@ use super::source::{
     stored_residual_inner,
 };
 use super::stored_live::{fill_live_checks, fold_derived};
-use crate::f2_derived_compact_ffi::SiftPartDesc;
-use crate::f2_derived_compact_ffi::scope::sift_scope_router_wants_part;
-use crate::f2_part_l0_ffi::zone_verdict::{SiftColPred, SiftColValUnion, SiftColValue};
-use crate::f2c_preagg_derived_ffi::derived_abi::SiftDerivedRecord;
-use crate::f2d_storage_ffi::part_vis_ffi::{
-    sift_rs_part_inserts_visible, sift_vis_part_class, sift_vis_snap_xmin,
-};
-use crate::f2e_f2agg_ffi::host_free_ptr;
-use crate::f2e_f2agg_ffi::preagg_elem_month::{
+use crate::f2::agg::common::{host_free_ptr, sift_host_pg_mcxt_reset};
+use crate::f2::agg::preagg::elem_month::{
     CSiftF2GranOffer, sift_agg_preagg_cube_is_day_for_leaf, sift_agg_preagg_cube_is_month_for_leaf,
     sift_agg_preagg_find_date_span,
 };
-use crate::f2e_f2agg_ffi::preagg_source_plan_ffi::sift_preagg_fallback_slug;
-use crate::f2e_f2agg_ffi::preagg_source_preds::{
+use crate::f2::agg::preagg::source_plan::sift_preagg_fallback_slug;
+use crate::f2::agg::preagg::source_preds::{
     CSiftPreaggPlanPredQuery, sift_rs_preagg_layout_cube_preds_ok,
 };
-use crate::f2e_f2agg_ffi::preagg_time::CSiftPreaggQual;
-use crate::f2e_f2agg_ffi::pred::set::sift_f2_pred_sets_new;
+use crate::f2::agg::preagg::time::CSiftPreaggQual;
+use crate::f2::agg::source::pred::set::sift_f2_pred_sets_new;
+use crate::f2::agg::source::qual_dim::sift_r3_rs_preagg_stored_implied_preds;
+use crate::f2::preagg::derived_abi::SiftDerivedRecord;
+use crate::f2::storage::abi::SiftPartDesc;
+use crate::f2::storage::cube::scope::sift_scope_router_wants_part;
+use crate::f2::storage::l0::ops::stage_exports::sift_stage_has_pending;
+use crate::f2::storage::l0::zone_verdict::{SiftColPred, SiftColValUnion, SiftColValue};
+use crate::f2::storage::part::base::format_exports::sift_r3_part_open_desc;
+use crate::f2::storage::part::vis::{
+    sift_rs_part_inserts_visible, sift_vis_part_class, sift_vis_snap_xmin,
+};
 use crate::r3_aex_ffi::agg_abi::CSiftDeltaStats;
 use crate::r3_aex_ffi::group_cells::sift_agg_group_takes_cells;
 use crate::r3_ajsp_ffi::maint_inspect::sift_maint_rel_obs_note_preagg;
-use crate::r3_f2_gp_ffi::f2_part_ffi::format_exports::sift_r3_part_open_desc;
-use crate::r3_f2_gp_ffi::l0_ffi::stage_exports::sift_stage_has_pending;
-use crate::r3_f2as_ffi::agg_qual_dim::sift_r3_rs_preagg_stored_implied_preds;
-use crate::r3_f2as_ffi::sift_host_pg_mcxt_reset;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 
 #[inline]
@@ -343,9 +342,9 @@ unsafe fn row_open_month_partner(
         if has_err(err) {
             return false;
         }
-        let heap = if ri.relkind == RELKIND_RELATION {
+        let heap = if ri.relkind == RELKIND_RELATION as u8 {
             (*o).rel
-        } else if ri.relkind == RELKIND_INDEX && ri.is_index {
+        } else if ri.relkind == RELKIND_INDEX as u8 && ri.is_index {
             sift_pg_pp_rel_op(
                 0,
                 ri.indrelid,
@@ -548,8 +547,8 @@ unsafe fn row_try_combine_month_day(
             if !ok || has_err(err) {
                 break;
             }
-            (*tmp_lo_p).v.i = i64::from(split.boundary[i][0]);
-            (*tmp_hi_p).v.i = i64::from(split.boundary[i][1]);
+            (*tmp_lo_p).v.i = i64::from(split.boundary[i].lo);
+            (*tmp_hi_p).v.i = i64::from(split.boundary[i].hi);
             let slot = derived_payload_slot(&*day_rec, or.g);
             ok = fold_derived(pa, day_rec, o, slot, ptr::null(), 0, 1, err);
         }
@@ -599,7 +598,7 @@ pub(crate) unsafe fn try_stored_inner(
             && ((u32::from(desc.flags) & SIFT_PART_FLAG_DV_SETTLED) == 0
                 || or.snap.is_null()
                 || sift_vis_part_class(or.desc.cast(), false, sift_vis_snap_xmin(or.snap))
-                    > SIFT_VIS_PART_SETTLED_DV as c_int);
+                    > SIFT_VIS_PART_SETTLED_DV);
         let gran_vis = preagg_granule_visible_inner(pa, o, err);
         if has_err(err) {
             return false;
@@ -809,7 +808,7 @@ pub(crate) unsafe fn preagg_cover_inner(
         }
         let skipped = pg_alloc_cur((n.max(1) as usize) * size_of::<u64>(), false).cast::<u64>();
         let global_done = router.is_null()
-            && par.stored.granularity == SIFT_PREAGG_GLOBAL
+            && par.stored.granularity == SIFT_PREAGG_GLOBAL as u32
             && fold_global(pa, units, n, total, &filter, skipped, nskip, err);
         if has_err(err) {
             return ptr::null();

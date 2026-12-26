@@ -9,8 +9,8 @@ use super::bridge::{
     CF2AggCtx, CF2AggPart, CF2Src, CSiftAggSkipStats, SIFT_AGG_MAX_BOUNDS, SIFT_AGG_MAX_COLS,
     SIFT_AGG_MAX_MASKS,
 };
-use crate::agg_exec_f2_ffi::expr_str::CSiftAggCol;
-use crate::f2_part_l0_ffi::zone_verdict::SiftZone;
+use crate::agg_core::exec::expr_str::CSiftAggCol;
+use crate::f2::storage::l0::zone_verdict::SiftZone;
 use crate::r3_aex_ffi::win_plan_ffi::CSiftTopNWinRow;
 
 pub(super) const SIFT_TOURN_MAX_KEYS: usize = 4;

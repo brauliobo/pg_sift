@@ -9,14 +9,14 @@ use sift_f2_derived::lookup::{
 use sift_f2_part::lookup_cache::{PlanPayloadCache, rdep_range_has_hit};
 
 use crate::c_host::sift_host_free;
-use crate::f2c_preagg_derived_ffi::lookup_deps::SiftDerivedListPart;
-use crate::f2c_preagg_derived_ffi::lookup_rdep::sift_lookup_rdep_dirty_granules;
-use crate::f2c_preagg_derived_ffi::lookup_read_api::{
+use crate::f2::preagg::lookup_deps::SiftDerivedListPart;
+use crate::f2::preagg::lookup_rdep::sift_lookup_rdep_dirty_granules;
+use crate::f2::preagg::lookup_read_api::{
     sift_derived_list_granule_dependent, sift_derived_list_load_deps, sift_derived_list_refs_match,
 };
-use crate::f2c_preagg_derived_ffi::lookup_route::{SiftPlanBudget, sift_plan_budget_charge};
+use crate::f2::preagg::lookup_route::{SiftPlanBudget, sift_plan_budget_charge};
 #[cfg(feature = "testing")]
-use crate::f2c_preagg_derived_ffi::sift_preagg_refresh_stats;
+use crate::f2::preagg::sift_preagg_refresh_stats;
 use crate::guard::opt_slice;
 
 use super::{

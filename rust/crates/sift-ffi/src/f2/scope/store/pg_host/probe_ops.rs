@@ -2,29 +2,21 @@
 //! spooling, table/index conditional locking, covering-index search, and
 //! journal probing loops from `f2_scope_pg_w5b_leaf.c` & `f2_scope_pg_v3_leaf.c`.
 
-#![allow(unused_imports)]
 use core::ffi::{c_char, c_void};
-use core::mem::size_of;
 use core::ptr;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
-use crate::c_host::{sift_host_alloc, sift_host_check_interrupts, sift_host_free};
-use crate::f2::cube::abi::{SiftScopeMemberKeyC, SiftScopePairMapC};
-use crate::f2d_storage_ffi::abi_structs::{CSiftPartTailView, CSiftPartitionEntry};
-use crate::flip7_core_root::cache_slot::{SiftCachePin, sift_pin_cache_unpin};
+use crate::f2::storage::abi::structs::{CSiftPartTailView, CSiftPartitionEntry};
 use crate::planner_ir_ffi::pl_cte_leaf::{
     p_bms_free, p_bms_members, p_list_free, p_list_len, p_list_nth_oid,
 };
 
-use super::super::cfg_structs::{CScopeCfgFull, CScopeSpec};
+use super::super::cfg_structs::{CScopeCfgFull, CScopeKeyDecl};
 use super::super::spool::ScopeSpool;
-use super::super::structs::CScopeParts;
-use super::super::twohop_rt::CMemberRead;
 use super::leaves_a::{
-    sift_pg_f2_gate, sift_pg_phase_visit_w5b, sift_pg_rel_oid, sift_pg_w4_index_close_nolock,
-    sift_pg_w4_rel_close_nolock, sift_pg_w4_table_close_nolock, sift_pg_w5a_snap_is_mvcc,
-    sift_pg_w5b_rel_is_scope_am, sift_pg_w6b_index_close_share,
+    sift_pg_f2_gate, sift_pg_rel_oid, sift_pg_w4_index_close_nolock, sift_pg_w4_rel_close_nolock,
+    sift_pg_w4_table_close_nolock, sift_pg_w5b_rel_is_scope_am, sift_pg_w6b_index_close_share,
 };
 use super::leaves_b::{sift_pg_w5b_rel_index, sift_pg_w6b_index_open_share};
 use super::{F2ScopeArgs, host_try_copy, pg_a, pg_b, pg_err_a, pg_q, pg_q_p};
@@ -145,17 +137,16 @@ pub unsafe extern "C" fn sift_rs_f2b_delta_overlap_cb(
     arg: *mut c_void,
 ) -> bool {
     let bloom = unsafe { *arg.cast::<u64>() };
-    let mut chain: crate::r3_tbl2_ffi::cd_compact::CSiftColDeltaChain =
-        unsafe { core::mem::zeroed() };
+    let mut chain: crate::table::cd::compact::CSiftColDeltaChain = unsafe { core::mem::zeroed() };
     let mut ok = false;
     unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call(rel, |eb| {
+        crate::f2::storage::common::pg_rs_call(rel, |eb| {
             host_try_copy(
                 || {
-                    let mut prune: crate::r3_tbl2_ffi::cd_dir_cov::CSiftColDeltaPrune =
+                    let mut prune: crate::table::cd::dir_cov_pg::CSiftColDeltaPrune =
                         core::mem::zeroed();
                     prune.attnum_bloom = bloom;
-                    ok = crate::r3_tbl2_ffi::cd_api_io::sift_col_delta_read_captured_chain(
+                    ok = crate::table::cd::api_io::sift_col_delta_read_captured_chain(
                         rel,
                         entry.cast(),
                         tail.cast(),
@@ -181,7 +172,7 @@ pub unsafe extern "C" fn sift_rs_f2b_delta_overlap_cb(
         a.p[0] = (&raw const chain).cast_mut().cast();
         a.i[0] = i64::from(i);
         unsafe {
-            crate::r3_f2_pc_ffi::pg_rs_call(rel, |eb| pg_b(20, &mut a, eb));
+            crate::f2::storage::common::pg_rs_call(rel, |eb| pg_b(20, &mut a, eb));
         }
         overlaps = (a.u[2] & bloom) != 0;
     }
@@ -724,7 +715,7 @@ pub(crate) unsafe fn sift_pg_w5b_key_index(
 pub(super) unsafe fn open_pair_rel_and_bt(
     heap: *mut c_void,
     ix: *mut c_void,
-    spec: *const CScopeSpec,
+    spec: *const CScopeKeyDecl,
     err: *mut SiftErrBuf,
 ) -> Result<(*mut c_void, *mut c_void, i16, i16), SiftStatus> {
     let mut rel: *mut c_void = ptr::null_mut();
@@ -775,7 +766,5 @@ pub(super) unsafe fn ixscan_key_datum(
     unsafe { ixscan_key_op(6, typid, km, id, 0, err) }.map(|a| a.u[2])
 }
 
-#[allow(unused_imports)]
 pub(crate) use super::probe_ops_2::*;
-#[allow(unused_imports)]
 pub(crate) use super::probe_ops_3::*;

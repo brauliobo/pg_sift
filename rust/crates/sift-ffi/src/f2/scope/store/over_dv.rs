@@ -4,8 +4,7 @@
 
 use core::ffi::c_void;
 use core::mem::MaybeUninit;
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_cube::shape::{scope_month_end, scope_month_first, scope_month_of};
@@ -21,12 +20,13 @@ use super::over_core::{
 };
 use crate::ffi_guard;
 
-pub const SIFT_GONE_NONE: i32 = 0;
-pub const SIFT_GONE_ROWS: i32 = 1;
+pub use crate::f2::consts::SIFT_GONE_NONE;
+
+pub use crate::f2::consts::SIFT_GONE_ROWS;
 pub const SIFT_GONE_MANY: i32 = 2;
 pub use crate::f2::scope::common::SIFT_GONE_ABORT;
 
-const SIFT_TIER_FETCH_BATCH: i32 = 8;
+use crate::f2::consts::SIFT_TIER_FETCH_BATCH;
 
 struct GoneGran {
     slot_idx: i32,
@@ -34,30 +34,19 @@ struct GoneGran {
     rows: Vec<u16>,
 }
 
-use super::query_rt::sift_f2b_hook_dv_apply_granule;
-use super::query_rt::sift_f2b_hook_dv_entry_rows;
-use super::query_rt::sift_f2b_hook_dv_gran_id;
-use super::query_rt::sift_f2b_hook_dv_info;
-use super::query_rt::sift_f2b_hook_gone_begin;
-use super::query_rt::sift_f2b_hook_gone_cacheable;
-use super::query_rt::sift_f2b_hook_gone_excl_keys;
-use super::query_rt::sift_f2b_hook_gone_mark_clean;
-use super::query_rt::sift_f2b_hook_gone_materialize_begin;
-use super::query_rt::sift_f2b_hook_gone_materialize_end;
-use super::query_rt::sift_f2b_hook_gone_materialize_gran;
-use super::query_rt::sift_f2b_hook_gone_meta_key_months;
-use super::query_rt::sift_f2b_hook_gone_rowset;
-use super::query_rt::sift_f2b_hook_gone_set_span;
-use super::query_rt::sift_f2b_hook_gone_slot_granules;
-use super::query_rt::sift_f2b_hook_gone_state;
-use super::query_rt::sift_f2b_hook_parts_cfg;
-use super::query_rt::sift_f2b_hook_parts_slot_ptr;
-pub(crate) use super::query_rt::sift_f2b_hook_sc_parts;
-pub(crate) use super::query_rt::sift_f2b_hook_scube_row_count;
-use super::query_rt::sift_f2b_hook_slot_dirty_run;
-use super::query_rt::sift_pg_over_dv_delta_sink as sift_f2b_hook_dv_delta_sink;
-use super::query_rt::sift_pg_over_granule_gone as sift_f2b_hook_granule_gone;
-use super::query_rt::sift_pg_over_prime_slots as sift_f2b_hook_gone_prime_batch;
+use super::query_rt::{
+    sift_f2b_hook_dv_apply_granule, sift_f2b_hook_dv_entry_rows, sift_f2b_hook_dv_gran_id,
+    sift_f2b_hook_dv_info, sift_f2b_hook_gone_begin, sift_f2b_hook_gone_cacheable,
+    sift_f2b_hook_gone_excl_keys, sift_f2b_hook_gone_mark_clean,
+    sift_f2b_hook_gone_materialize_begin, sift_f2b_hook_gone_materialize_end,
+    sift_f2b_hook_gone_materialize_gran, sift_f2b_hook_gone_meta_key_months,
+    sift_f2b_hook_gone_rowset, sift_f2b_hook_gone_set_span, sift_f2b_hook_gone_slot_granules,
+    sift_f2b_hook_gone_state, sift_f2b_hook_parts_cfg, sift_f2b_hook_parts_slot_ptr,
+    sift_f2b_hook_slot_dirty_run, sift_pg_over_dv_delta_sink as sift_f2b_hook_dv_delta_sink,
+    sift_pg_over_granule_gone as sift_f2b_hook_granule_gone,
+    sift_pg_over_prime_slots as sift_f2b_hook_gone_prime_batch,
+};
+pub(crate) use super::query_rt::{sift_f2b_hook_sc_parts, sift_f2b_hook_scube_row_count};
 
 /* ---- 1. over_dv_delta.c ---- */
 
@@ -182,8 +171,8 @@ fn gone_open(p: *mut c_void) -> Result<(), sift_host::SiftError> {
         if !ok {
             break;
         }
-        if i % SIFT_TIER_FETCH_BATCH == 0 {
-            let end = nparts.min(i + SIFT_TIER_FETCH_BATCH);
+        if i % SIFT_TIER_FETCH_BATCH as i32 == 0 {
+            let end = nparts.min(i + SIFT_TIER_FETCH_BATCH as i32);
             crate::guard::host_try(|eb| {
                 // SAFETY: primes batch of slots.
                 unsafe { sift_f2b_hook_gone_prime_batch(p, i, end, mask, eb) }
@@ -564,7 +553,7 @@ pub unsafe extern "C" fn sift_rs_f2b_gone_sink(
         gone_cover(p, span)?;
         if read_gone_state(p).gone_many {
             // SAFETY: writes abort status.
-            unsafe { *what_out = SIFT_GONE_ABORT };
+            unsafe { *what_out = SIFT_GONE_ABORT as i32 };
             return Ok(());
         }
         // SAFETY: reads `p->gone`.
@@ -619,7 +608,7 @@ fn gone_one(
         // SAFETY: populates sink with gone rows.
         unsafe { sift_rs_f2b_gone_sink(p, scope_key, span, &mut k, &mut gwhat, eb) }
     })?;
-    if gwhat == SIFT_GONE_ABORT {
+    if gwhat == SIFT_GONE_ABORT as i32 {
         // SAFETY: frees cube on abort.
         unsafe { sift_f2b_hook_scube_free(out) };
         return Ok(many);
@@ -662,7 +651,7 @@ pub unsafe extern "C" fn sift_rs_f2b_gone_span_cube(
 ) -> SiftStatus {
     ffi_guard!(err, {
         let what = if read_gone_state(p).any_dirty {
-            gone_one(p, scope_key, span, SIFT_GONE_ABORT, out)?
+            gone_one(p, scope_key, span, SIFT_GONE_ABORT as i32, out)?
         } else {
             SIFT_GONE_NONE
         };

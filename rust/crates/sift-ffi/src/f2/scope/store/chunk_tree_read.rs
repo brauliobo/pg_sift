@@ -2,8 +2,7 @@
 
 use core::ffi::{CStr, c_void};
 use core::mem::size_of;
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_f2_scope_store::chunk_wire::{
@@ -27,10 +26,11 @@ use crate::c_host::{sift_host_alloc, sift_host_lz4_decompress, sift_host_zstd_de
 
 pub(crate) use sift_abi::format::{SIFT_CC_ALG_LZ4, SIFT_CC_ALG_ZSTD};
 
-use super::pg_leaf::sift_f2b_hook_ctree_packed_read;
-use super::pg_leaf::sift_f2b_hook_part_gen;
 pub(crate) use super::pg_leaf::sift_pg_colz_require as sift_f2b_hook_colz_require;
-use super::pg_leaf::sift_pg_seg_corrupt as sift_f2b_hook_cow_seg_corrupt;
+use super::pg_leaf::{
+    sift_f2b_hook_ctree_packed_read, sift_f2b_hook_part_gen,
+    sift_pg_seg_corrupt as sift_f2b_hook_cow_seg_corrupt,
+};
 
 #[inline]
 pub(crate) fn part_gen_of(r: &CScopeChunkReader) -> u64 {

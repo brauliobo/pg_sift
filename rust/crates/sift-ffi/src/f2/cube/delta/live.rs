@@ -437,10 +437,10 @@ unsafe fn gone_taken_out(
         return Err(st);
     }
     st_out.aborted = what == SIFT_GONE_ABORT;
-    if what == SIFT_GONE_NONE {
+    if what == SIFT_GONE_NONE as u32 {
         return Ok(true);
     }
-    if what == SIFT_GONE_ROWS {
+    if what == SIFT_GONE_ROWS as u32 {
         let mut ok = false;
         // SAFETY: subtracts `gone` from `out`.
         let st = unsafe { sift_rs_f2a_scope_cube_take_out(out, gone.as_ptr(), q, &mut ok, err) };

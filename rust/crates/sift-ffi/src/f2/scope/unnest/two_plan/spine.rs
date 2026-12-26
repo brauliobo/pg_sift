@@ -1,13 +1,13 @@
 //! Pure-Rust two-stream spine map, outer plan builder, `fsum` accumulators, and coverage lookup.
 
 use core::ffi::{c_int, c_void};
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_agg_vexpr::group_ops::{Acc, fsum_add, fsum_combine};
 
-use crate::agg_exec_f2_ffi::{CSiftVec, SVEC_I32, SVEC_I64};
+use crate::agg_core::exec::{CSiftVec, SVEC_I32, SVEC_I64};
+use crate::f2::agg::source::totals::CAggAcc;
 use crate::f2::scope::unnest::run::abi::*;
 use crate::f2::scope::unnest::two_plan::{
     STREAM_OUTER_AGGS, STREAM_OUTER_KEY_CONST, STREAM_OUTER_KEY_NULL, STREAM_OUTER_KEY_SPINE,
@@ -18,7 +18,6 @@ use crate::f2::scope::unnest::two_stream_core::{
     sift_rs_two_stream_spine_ht_insert, sift_rs_two_stream_spine_ht_probe,
     sift_two_stream_outer_fixed_type, sift_two_stream_outer_int_type,
 };
-use crate::f2e_f2agg_ffi::agg_totals::CAggAcc;
 use crate::r3_aex_ffi::c_bridges::CSiftTwoGranCov;
 use crate::r3_aex_ffi::two_fold::{
     sift_rs_two_fold_direct_attno, sift_rs_two_fold_direct_const, sift_rs_two_fold_direct_spine,
@@ -30,12 +29,7 @@ use crate::r3_aex_ffi::two_hash::{
     sift_two_hash_spine_typid, sift_two_hash_unique_keys,
 };
 
-#[allow(unused_imports)]
-use crate::abi::consts::FSUM_COUNT_MASK;
-#[allow(unused_imports)]
-use crate::abi::consts::FSUM_FLAG_SHIFT;
-#[allow(unused_imports)]
-use crate::abi::consts::FSUM_TOP_SHIFT;
+use crate::abi::consts::{FSUM_COUNT_MASK, FSUM_FLAG_SHIFT, FSUM_TOP_SHIFT};
 const FSUM_NAN: u32 = 1;
 const FSUM_PINF: u32 = 2;
 const FSUM_NINF: u32 = 4;
@@ -263,7 +257,7 @@ pub(crate) unsafe fn outer_add_lit(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let is_str = t == UN_OID_TEXT || t == UN_OID_VARCHAR;
-    let mut sv = crate::agg_exec_f2_ffi::CSiftStrView::empty();
+    let mut sv = crate::agg_core::exec::CSiftStrView::empty();
     if is_str {
         let mut ptr: *const core::ffi::c_char = ptr::null();
         let mut len = 0u32;

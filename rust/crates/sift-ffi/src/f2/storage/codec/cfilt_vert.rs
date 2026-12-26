@@ -2,11 +2,10 @@
 //! (`sift_cf_for_vert`, `sift_cf_dict_vert`, `sift_cf_delta_vert`), replacing the
 //! vertical half of `src/col/granule/cfilt/kern.c`.
 
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
-use crate::f2_store::codec::cfilt_kern::range_width_u32;
-use crate::f2_store::codec::cfilt_types::{
+use crate::f2::storage::codec::cfilt_kern::range_width_u32;
+use crate::f2::storage::codec::cfilt_types::{
     SiftCfBounds, SiftCfKind, SiftCfResult, SiftCfTest, active_cf_simd, bitmap_has, bounds_verdict,
     cfstat_add, collect_set_offsets, finish_live, invert_bits, is_range, offset_window,
     preflight_bits_n, prepare_out_and_live, set_bitmap, test_to_rust, width_mask, words_of,

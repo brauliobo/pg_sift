@@ -16,9 +16,7 @@ use super::{
     SIFT_SEC_FOOTER_OFF64,
 };
 
-#[allow(unused_imports)]
 use crate::f2::consts::L1_NODE_SIZE;
-#[allow(unused_imports)]
 pub(crate) use crate::f2::consts::L2_ROOT_SIZE;
 const YEAR_CELL_SIZE: u32 = 24;
 const DAYBLOCK_ENTRY_SIZE: u32 = 32;

@@ -20,27 +20,27 @@ use super::scan::{
 };
 use super::scan_setup::{scan_end_impl, scan_setup_impl};
 use crate::agg_plan_ffi::scope_abi::CSiftScopeWeights;
-use crate::f2_derived_compact_ffi::scope::SiftScopeRouter;
-use crate::f2e_f2agg_ffi::colstat::{
+use crate::f2::agg::common::err_failed;
+use crate::f2::agg::scan::fetch_part::{
+    sift_f2_scan_set_bridge, sift_f2_scan_set_pin_win, sift_f2_scan_set_plan,
+    sift_f2_scan_set_row_mask, sift_f2_scan_set_tid_range, sift_f2_scan_skip_parts,
+};
+use crate::f2::agg::scan::zones::agg_zones::zone_tests_impl;
+use crate::f2::agg::source::datum_sink::{
+    sift_f2_agg_can_part_dict, sift_f2_agg_flush_grans, sift_f2_agg_scan_leaves,
+};
+use crate::f2::agg::source::table_arms::{
+    sift_f2_agg_has_key, sift_f2_agg_unit_weights, sift_r3_rs_agg_scan_set_rows_bound,
+};
+use crate::f2::agg::stats::colstat::{
     colstat_begin_impl, colstat_end_impl, sift_agg_vis_ask_index_ver, sift_agg_vis_fence,
     sift_agg_vis_free, sift_agg_vis_init, sift_agg_vis_set_sparse, sift_agg_vis_trusted,
     spec_minmax_only_impl,
 };
-use crate::f2e_f2agg_ffi::scan_zones::agg_zones::zone_tests_impl;
+use crate::f2::storage::cube::scope::SiftScopeRouter;
 use crate::r3_aex_ffi::agg_abi::CSiftAggSpec;
 use crate::r3_aex_ffi::vet::sift_agg_vet_fence;
 use crate::r3_apv_ffi::group_ffi::sift_agg_spec_count_only;
-use crate::r3_f2as_ffi::agg_datum_sink::{
-    sift_f2_agg_can_part_dict, sift_f2_agg_flush_grans, sift_f2_agg_scan_leaves,
-};
-use crate::r3_f2as_ffi::agg_table_arms::{
-    sift_f2_agg_has_key, sift_f2_agg_unit_weights, sift_r3_rs_agg_scan_set_rows_bound,
-};
-use crate::r3_f2as_ffi::err_failed;
-use crate::r3_f2as_ffi::scan_fetch_part::{
-    sift_f2_scan_set_bridge, sift_f2_scan_set_pin_win, sift_f2_scan_set_plan,
-    sift_f2_scan_set_row_mask, sift_f2_scan_set_tid_range, sift_f2_scan_skip_parts,
-};
 
 unsafe fn par_pin_win(which: c_int, ptr_a: *mut c_void, err: *mut SiftErrBuf) -> *mut c_void {
     // SAFETY: op 5=par_window, 6=pinrun_window.

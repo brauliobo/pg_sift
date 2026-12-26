@@ -13,19 +13,18 @@ use sift_f2_part::SIFT_EXTLIST_CAP;
 use sift_f2_wire::tail_plan::{Pick, Span};
 use sift_host::SiftError;
 
-use crate::f2d_storage_ffi::abi::{CExtent, CPartDesc, pg_free};
-use crate::f2d_storage_ffi::abi_structs::{CSiftPartDesc, CSiftPartitionEntry};
-use crate::f2d_storage_ffi::pg_prims::{
+use crate::f2::manifest::fsm_rehome_coalesce::sift_fsm_meta_move_set;
+use crate::f2::storage::abi::base::{CExtent, CPartDesc, pg_free};
+use crate::f2::storage::abi::structs::{CSiftPartDesc, CSiftPartitionEntry};
+use crate::f2::storage::common::{check_eb, err_from_buf};
+use crate::f2::storage::l0::delvec::dv_delta_exports::sift_r3_dv_stamp;
+use crate::f2::storage::l0::delvec::{CChainStamp, sift_r3_dv_extents};
+use crate::f2::storage::part::base::format_abi::CPartMove;
+use crate::f2::storage::root::pg_prims::{
     PG_EXCLUSIVE_LOCK, PartChangeLockGuard, mf_find_entry, sift_f2_pg_mf_commit_update_try,
 };
-use crate::f2d_storage_ffi::{check_eb, err_from_buf};
 use crate::guard::opt_slice;
-use crate::r3_core_ffi::part_lock::sift_part_lock_release;
-use crate::r3_f2_fm_ffi::fsm_rehome_coalesce::sift_fsm_meta_move_set;
-use crate::r3_f2_gp_ffi::delvec_ffi::CChainStamp;
-use crate::r3_f2_gp_ffi::delvec_ffi::dv_delta_exports::sift_r3_dv_stamp;
-use crate::r3_f2_gp_ffi::delvec_ffi::sift_r3_dv_extents;
-use crate::r3_f2_gp_ffi::f2_part_ffi::format_abi::CPartMove;
+use crate::sys::crt::part_lock::sift_part_lock_release;
 
 use super::prims::{
     CTailItem, CTailPart, CTailRelSnap, HEADER_ONLY, PIECES_MOVED, PIECES_NO_ROOM, PIECES_SKIPPED,
@@ -725,7 +724,7 @@ pub(super) unsafe fn tail_move_below(
     horizon: u64,
     keep_dead: bool,
 ) -> Result<(bool, bool), SiftError> {
-    let max = (span.blocks / SIFT_FSM_MAX_EXTENT + SIFT_FSM_NCLASSES + 1) as usize;
+    let max = (span.blocks / SIFT_FSM_MAX_EXTENT + SIFT_FSM_NCLASSES as u64 + 1) as usize;
     // SAFETY: `CExtent` is POD.
     let mut ext: Vec<CExtent> = vec![unsafe { zeroed() }; max];
     let _n: c_int = 0;

@@ -11,6 +11,7 @@ use core::ptr;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
+use crate::agg_core::exec::sift_host_current_mcxt;
 use crate::c_host::sift_host_check_interrupts;
 use crate::f2::cube::abi::{
     EM_FENCE, EmKeyC, EmOutC, SIFT_EM_DM_WIDE_LEN, SIFT_ENT_MONTH_MAGIC, SIFT_SCOPE_MEAS_CAP,
@@ -36,7 +37,6 @@ use crate::f2::cube::ent_month_day::{
 use crate::f2::cube::ent_month_part::em_key_cmp;
 use crate::f2::cube::extrema::{mm_and, mm_any, mm_eq, mm_or, mm_set, mm_test};
 use crate::f2::cube::{palloc, pfree, set_err};
-use crate::flip5_agg_exec::sift_host_current_mcxt;
 
 pub(crate) mod cursor;
 pub(crate) mod merge_sec;
@@ -58,10 +58,7 @@ fn mm_clear(m: &mut SiftMeasMaskC, bit: u32) {
     m.w[(bit / 64) as usize] &= !(1u64 << (bit % 64));
 }
 
-#[inline]
-const fn bytes_fit(s: &SiftScopeSectionC, off: u64, len: u64) -> bool {
-    off <= s.len && len <= s.len - off
-}
+use crate::f2::cube::emit::bytes_fit;
 
 /// FFI entrypoint for `sift_em_out_init_budget`.
 ///

@@ -9,18 +9,20 @@ use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_f2_manifest::wire::SiftColMetaPageData;
 
-use crate::f2_fsm_manifest_ffi::mf_io::CSiftManifestEdit;
-use crate::f2d_storage_ffi::abi::CExtent;
-use crate::f2d_storage_ffi::abi_structs::{
+use crate::f2::manifest::mf_io::CSiftManifestEdit;
+use crate::f2::storage::abi::base::CExtent;
+use crate::f2::storage::abi::structs::{
     CSiftColIn, CSiftPart, CSiftPartDesc, CSiftPartitionEntry, CSiftRows,
 };
-use crate::f2d_storage_ffi::xform_root_cache_ffi::{CSiftManifestScopeRef, CSiftTransformRootView};
+use crate::f2::storage::compact::xform_root_cache::{
+    CSiftManifestScopeRef, CSiftTransformRootView,
+};
 
 use super::pg_try::{CSiftCompactFold, pg_try_into_err};
 
-use crate::f2::storage::abi::consts::SIFT_IOS_MAINT_SEQ;
-use crate::f2::storage::abi::consts::SIFT_SCOPE_LINEAGE_ORD;
-use crate::f2::storage::abi::consts::SIFT_SCOPEREF_LINEAGE;
+use crate::f2::storage::abi::consts::{
+    SIFT_IOS_MAINT_SEQ, SIFT_SCOPE_LINEAGE_ORD, SIFT_SCOPEREF_LINEAGE,
+};
 
 #[repr(C)]
 struct HybCdictCb {
@@ -37,18 +39,15 @@ unsafe extern "C" {
 
 }
 
-#[inline]
-unsafe fn sift_f2st_phase_visit(which: c_int) {
-    unsafe { crate::f2::storage::abi::sift_f2st_phase_visit(which) };
-}
+use crate::f2::storage::compact::exec_core::f2cv_vac_op::sift_f2st_phase_visit;
+
+use crate::f2::storage::compact::exec_core::f2cv_vac_op::sift_col_meta_read;
 
 #[inline]
-unsafe fn sift_col_meta_read(rel: *mut c_void) -> SiftColMetaPageData {
-    unsafe { crate::f2::storage::root::rel::meta_ops::sift_col_meta_read(rel) }
-}
-
-#[inline]
-unsafe fn sift_mem_allocset_create(parent: *mut c_void, name: *const c_char) -> *mut c_void {
+pub(crate) unsafe fn sift_mem_allocset_create(
+    parent: *mut c_void,
+    name: *const c_char,
+) -> *mut c_void {
     unsafe { crate::sys::crt::host::runtime_ext::sift_mem_allocset_create(parent, name) }
 }
 
@@ -57,7 +56,7 @@ unsafe extern "C" fn hyb_cdict_free(arg: *mut c_void) {
     unsafe {
         let h = &mut *arg.cast::<HybCdictCb>();
         if !h.cdict.is_null() {
-            crate::r3_col_ffi::compress::sift_colz_zstd_free_cdict(h.cdict);
+            crate::col::compress::sift_colz_zstd_free_cdict(h.cdict);
             h.cdict = ptr::null_mut();
         }
     }
@@ -67,7 +66,7 @@ unsafe extern "C" fn root_pin_cb(arg: *mut c_void) {
     // SAFETY: `arg` points to a PG-allocated `TransformRootPin`.
     unsafe {
         sift_f2st_phase_visit(5);
-        crate::f2d_storage_ffi::compact_core_ffi::xform_rcache_api::sift_transform_root_pin_release(
+        crate::f2::storage::compact::exec_core::xform_rcache_api::sift_transform_root_pin_release(
             arg,
         );
     }
@@ -85,11 +84,11 @@ pub(crate) unsafe fn sift_r3_compact_group_joinable_try<T>(
     unsafe { *out_ok = false };
     unsafe {
         pg_try_into_err(err, move || {
-            let cur = crate::f2_storage::col_delta::sift_cd_pg_mcxt_op(0, ptr::null_mut());
+            let cur = crate::f2::storage::col_delta::sift_cd_pg_mcxt_op(0, ptr::null_mut());
             let scratch = sift_mem_allocset_create(cur, c"sift compact plan joinable".as_ptr());
-            let old = crate::f2_storage::col_delta::sift_cd_pg_mcxt_op(2, scratch);
+            let old = crate::f2::storage::col_delta::sift_cd_pg_mcxt_op(2, scratch);
             let cnt = n.max(0) as usize;
-            if let Ok(buf) = crate::r3_f2_pc_ffi::pg_alloc_in(
+            if let Ok(buf) = crate::f2::storage::common::pg_alloc_in(
                 scratch,
                 cnt.max(1) * size_of::<*mut c_void>(),
                 false,
@@ -97,7 +96,7 @@ pub(crate) unsafe fn sift_r3_compact_group_joinable_try<T>(
                 let src = buf.cast::<*mut c_void>();
                 for i in 0..cnt {
                     let d = &**at_d.add(i);
-                    *src.add(i) = crate::r3_f2_gp_ffi::f2_part_ffi::format_exports::sift_part_open(
+                    *src.add(i) = crate::f2::storage::part::base::format_exports::sift_part_open(
                         rel,
                         d.header_blk,
                         d.part_gen,
@@ -112,8 +111,8 @@ pub(crate) unsafe fn sift_r3_compact_group_joinable_try<T>(
                     false,
                 );
             }
-            let _ = crate::f2_storage::col_delta::sift_cd_pg_mcxt_op(2, old);
-            crate::r3_core_ffi::memtrack::sift_mem_delete_release(scratch);
+            let _ = crate::f2::storage::col_delta::sift_cd_pg_mcxt_op(2, old);
+            crate::sys::crt::memtrack::sift_mem_delete_release(scratch);
         })
     }
 }
@@ -176,7 +175,7 @@ pub(crate) unsafe fn sift_f2c_fold_apply(
     part_gen: u64,
     g: u32,
     r0: u32,
-    rb: *mut crate::f2d_storage_ffi::abi_structs::CSiftRowBuf,
+    rb: *mut crate::f2::storage::abi::structs::CSiftRowBuf,
     rel_ext: *mut *mut CExtent,
     nrel: *mut c_int,
 ) {
@@ -259,9 +258,7 @@ pub(crate) unsafe fn sift_f2c_col_delta_anchor_flags(
     rel: *mut c_void,
     e: *const CSiftPartitionEntry,
 ) -> u16 {
-    unsafe {
-        crate::f2_fsm_manifest_ffi::mf_rt_aux::sift_manifest_read_col_delta(rel, e.cast()).flags
-    }
+    unsafe { crate::f2::manifest::mf_rt_aux::sift_manifest_read_col_delta(rel, e.cast()).flags }
 }
 
 pub(crate) unsafe fn sift_f2c_edit_init_online(
@@ -320,8 +317,7 @@ pub(crate) unsafe fn sift_f2c_manifest_commit_scope(
         ..Default::default()
     };
     unsafe {
-        let _ =
-            crate::f2_fsm_manifest_ffi::mf_rt_write::sift_manifest_commit_directory(rel, &mut ed);
+        let _ = crate::f2::manifest::mf_rt_write::sift_manifest_commit_directory(rel, &mut ed);
     }
     applied
 }
@@ -345,7 +341,7 @@ pub(crate) unsafe fn sift_f2c_derived_encode_gran<T>(
         rows.nrows = c_int::from(nrows);
         rows.cols = cols.cast::<CSiftColIn>();
         rows.preagg_decl = preagg_decl;
-        let build = crate::r3_f2_pc_ffi::lookup_build_read_ffi::sift_derived_list_begin(
+        let build = crate::f2::storage::lookup::build_read::sift_derived_list_begin(
             rel,
             ncols,
             preagg_decl,
@@ -353,11 +349,11 @@ pub(crate) unsafe fn sift_f2c_derived_encode_gran<T>(
             ptr::null(),
             (&raw const rows).cast(),
         );
-        crate::r3_f2_pc_ffi::lookup_build_read_ffi::sift_derived_list_use_cubes(
+        crate::f2::storage::lookup::build_read::sift_derived_list_use_cubes(
             build,
             derived_cubes.cast(),
         );
-        let _ = crate::r3_f2_pc_ffi::lookup_build_read_ffi::finish::sift_derived_list_add(
+        let _ = crate::f2::storage::lookup::build_read::finish::sift_derived_list_add(
             build,
             0,
             cols.cast(),
@@ -366,7 +362,7 @@ pub(crate) unsafe fn sift_f2c_derived_encode_gran<T>(
             u64::from(data_len),
             ptr::null(),
         );
-        crate::r3_f2_pc_ffi::lookup_build_read_ffi::finish::sift_derived_list_finish(
+        crate::f2::storage::lookup::build_read::finish::sift_derived_list_finish(
             build,
             1,
             ptr::null(),
@@ -377,10 +373,12 @@ pub(crate) unsafe fn sift_f2c_derived_encode_gran<T>(
 
 pub(crate) unsafe fn sift_f2c_hyb_cdict_register(cx: *mut HostMemCtx, cdict: *mut c_void) {
     unsafe {
-        if let Ok(p) = crate::r3_f2_pc_ffi::pg_alloc_in(cx.cast(), size_of::<HybCdictCb>(), false) {
+        if let Ok(p) =
+            crate::f2::storage::common::pg_alloc_in(cx.cast(), size_of::<HybCdictCb>(), false)
+        {
             (*p.cast::<HybCdictCb>()).cdict = cdict;
             let mut eb = SiftErrBuf::zeroed();
-            let _ = crate::f2_storage::col_delta::sift_host_mcxt_register_cb(
+            let _ = crate::f2::storage::col_delta::sift_host_mcxt_register_cb(
                 cx,
                 hyb_cdict_free,
                 p.cast(),
@@ -402,8 +400,7 @@ pub unsafe extern "C" fn sift_transform_find_lineage_ref(
 ) -> bool {
     unsafe {
         let mut n: c_int = 0;
-        let refs =
-            crate::f2_fsm_manifest_ffi::mf_rt_aux::sift_manifest_read_scopes(rel, meta, &mut n);
+        let refs = crate::f2::manifest::mf_rt_aux::sift_manifest_read_scopes(rel, meta, &mut n);
         let found = if n > 0 && !refs.is_null() {
             let last = &*refs.add((n - 1) as usize);
             last.scope_ord == SIFT_SCOPE_LINEAGE_ORD
@@ -454,11 +451,13 @@ pub(crate) unsafe fn sift_xform_pg_meta_dir_fields(
 
 pub(crate) unsafe fn sift_xform_pg_attach_pin(out: *mut CSiftTransformRootView, pin_id: u64) {
     unsafe {
-        let cur = crate::f2_storage::col_delta::sift_cd_pg_mcxt_op(0, ptr::null_mut());
-        if let Ok(p) = crate::r3_f2_pc_ffi::pg_alloc_in(cur, size_of::<TransformRootPin>(), false) {
+        let cur = crate::f2::storage::col_delta::sift_cd_pg_mcxt_op(0, ptr::null_mut());
+        if let Ok(p) =
+            crate::f2::storage::common::pg_alloc_in(cur, size_of::<TransformRootPin>(), false)
+        {
             (*p.cast::<TransformRootPin>()).pin_id = pin_id;
             let mut eb = SiftErrBuf::zeroed();
-            let _ = crate::f2_storage::col_delta::sift_host_mcxt_register_cb(
+            let _ = crate::f2::storage::col_delta::sift_host_mcxt_register_cb(
                 cur.cast(),
                 root_pin_cb,
                 p.cast(),

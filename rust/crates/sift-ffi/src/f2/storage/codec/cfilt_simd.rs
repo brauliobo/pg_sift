@@ -1,7 +1,7 @@
 //! C-ABI FFI exports for `src/col/granule/cfilt/simd.c` scalar baselines and
 //! SIMD dispatch (`sift_cf_simd`, `sift_cf_simd_for`, `sift_cf_simd_init`).
 
-use crate::core_runtime::cpu_api::sift_cpu_register;
+use crate::sys::runtime::cpu_api::sift_cpu_register;
 use core::slice;
 use core::sync::atomic::{AtomicBool, AtomicPtr, Ordering};
 #[cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
@@ -9,15 +9,15 @@ use sift_abi::{SIFT_CPU_AVX2, SIFT_CPU_AVX512, SIFT_SIMD_AVX2, SIFT_SIMD_AVX512}
 #[cfg(all(not(feature = "simd-none"), target_arch = "aarch64"))]
 use sift_abi::{SIFT_CPU_NEON, SIFT_SIMD_NEON};
 
-use crate::f2_store::codec::kern::CSiftCpu;
+use crate::f2::storage::codec::kern::CSiftCpu;
 #[cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
-use crate::simd_ffi::cfilt_kern::{
+use crate::sys::simd::cfilt_kern::{
     sift_cf_bitmap_hpack_avx2, sift_cf_range_hpack_avx2, sift_cf_range_w8_avx2,
     sift_cf_set_hpack_avx2, sift_cf_vblock_bitmap_avx2, sift_cf_vblock_bitmap_avx512,
     sift_cf_vblock_set_avx2, sift_cf_vblock_set_avx512,
 };
 #[cfg(all(not(feature = "simd-none"), target_arch = "aarch64"))]
-use crate::simd_ffi::cfilt_kern::{
+use crate::sys::simd::cfilt_kern::{
     sift_cf_bitmap_hpack_neon, sift_cf_range_hpack_neon, sift_cf_range_w8_neon,
     sift_cf_set_hpack_neon, sift_cf_vblock_bitmap_neon, sift_cf_vblock_set_neon,
 };
@@ -292,7 +292,7 @@ pub extern "C" fn sift_cf_simd_for(level: i32) -> *const SiftCfSimdOps {
     &raw const CF_SIMD_SCALAR
 }
 
-unsafe extern "C" fn cfilt_rebind(cpu: *const crate::core_runtime::cpu_api::CSiftCpu) {
+unsafe extern "C" fn cfilt_rebind(cpu: *const crate::sys::runtime::cpu_api::CSiftCpu) {
     if cpu.is_null() {
         return;
     }

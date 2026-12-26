@@ -5,16 +5,14 @@
 
 use core::ffi::{c_char, c_void};
 use core::mem::{size_of, size_of_val};
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
 use super::{host_palloc, host_pfree};
 use crate::ffi_guard;
 
-use crate::f2::scope::common::SIFT_SCOPE_DIM_GROUPS;
-use crate::f2::scope::common::SIFT_SCOPE_DIMS_CAP;
+use crate::f2::scope::common::{SIFT_SCOPE_DIM_GROUPS, SIFT_SCOPE_DIMS_CAP};
 const SIFT_F2S_DIM_STR_MAX: u32 = 63;
 const SIFT_F2S_DIM_CELL_BUDGET: u32 = 128;
 const SIFT_F2S_ROLLUP_MAX_PROD: u64 = 128;
@@ -23,10 +21,9 @@ const SIFT_F2S_CUBE_CELL_BUDGET: u32 = 320;
 const SIFT_F2S_DIM_DICT_MEM_MAX: u64 = 4_194_304;
 const SIFT_F2S_DIM_DICT_MEM_MIN: u64 = 24_192;
 
-use crate::f2::scope::common::SIFT_SDIM_ARR_FLAGS;
-use crate::f2::scope::common::SIFT_SDIM_DICT;
-use crate::f2::scope::common::SIFT_SDIM_INT;
-use crate::f2::scope::common::SIFT_SDIM_KEY_EXISTS;
+use crate::f2::scope::common::{
+    SIFT_SDIM_ARR_FLAGS, SIFT_SDIM_DICT, SIFT_SDIM_INT, SIFT_SDIM_KEY_EXISTS,
+};
 
 /// Exact C ABI layout of `SiftDimStrItem` (24 bytes).
 #[repr(C)]

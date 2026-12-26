@@ -87,7 +87,9 @@ unsafe extern "C" {
 pub(crate) fn pg_call(f: impl FnOnce() -> Result<(), SiftError>) {
     // SAFETY: `pg_rs_call` runs `f` inside `ffi_guard!`, dropping all locals before any raise.
     unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call(ptr::null_mut(), |eb| crate::ffi_guard!(eb, { f() }));
+        crate::f2::storage::common::pg_rs_call(ptr::null_mut(), |eb| {
+            crate::ffi_guard!(eb, { f() })
+        });
     }
 }
 

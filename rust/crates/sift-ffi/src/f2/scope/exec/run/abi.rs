@@ -15,15 +15,13 @@ use crate::f2::scope::common::SIFT_SCOPE_MEAS_CAP;
 
 use crate::agg_plan_ffi::scope_abi::{CScopeKeyGroup, CScopeSpec, SCOPE_LAYOUT_MEAS};
 use crate::f2::cube::abi::{SiftScopeDimDescC, SiftScopeMetaC, SiftScopeMonthTableC};
+use crate::f2::scope::common::{Datum, Oid, R3ScopeAggDesc, R3ScopeDimFilterDesc, R3ScopeSpecInfo};
 use crate::f2::scope::exec::core::SiftScopeDimSetC;
 use crate::f2::scope::exec::lookup_prep::{
     R3LookupGroupSpec, R3LookupJoinSpec, SCOPE_LOOKUP_MAX_KEYS,
 };
-use crate::f2::scope::legacy_r3::{
-    Datum, Oid, R3ScopeAggDesc, R3ScopeDimFilterDesc, R3ScopeSpecInfo,
-};
 use crate::f2::scope::store::list_meas_exec::CSiftScopeListMeasures;
-use crate::f2_storage::cube::{SiftMeasMaskC, SiftScopeCubeAccC, SiftScopeShapeC};
+use crate::f2::storage::cube::core::{SiftMeasMaskC, SiftScopeCubeAccC, SiftScopeShapeC};
 
 pub const SCOPE_FCLAUSE_DIST_DIM: i32 = 1024;
 pub use crate::f2::scope::common::SCOPE_FCLAUSE_DIST_NOTNULL;
@@ -34,25 +32,12 @@ pub const SCOPE_TOPK_MAX: i64 = 1000;
 pub const SCOPE_TOPK_MAX_KEYS: u32 = 64;
 pub const SDFLT_EQ_STR: u8 = 1;
 pub const SDFLT_IN_SET: u8 = 7;
-#[allow(unused_imports)]
-pub use crate::f2::consts::SIFT_L2_HAS_NULL_TIME;
-#[allow(unused_imports)]
-pub use crate::f2::consts::SIFT_L2_NULL_TIME_KNOWN;
-#[allow(unused_imports)]
-pub use crate::f2::consts::SIFT_L2_TOPK_PARTIAL;
-#[allow(unused_imports)]
-pub use crate::f2::consts::SIFT_SCOPE_DELTA_ROOT_MAX;
-#[allow(unused_imports)]
-pub use crate::f2::consts::SIFT_SMETA_DUAL_EXCL;
-#[allow(unused_imports)]
-pub use crate::f2::consts::SIFT_SMETA_EM_DAY_MASKS;
-#[allow(unused_imports)]
-pub use crate::f2::consts::SIFT_SMETA_ENTITY_MONTH;
-#[allow(unused_imports)]
-pub use crate::f2::consts::SIFT_SMETA_NULL_FILTERED;
-pub use crate::f2::scope::common::SIFT_GONE_ABORT;
-pub use crate::f2::scope::common::SIFT_L2_HAS_TOPK;
-pub use crate::f2::scope::common::SIFT_SCOPE_MEMBERS_BATCH;
+pub use crate::f2::consts::{
+    SIFT_L2_HAS_NULL_TIME, SIFT_L2_NULL_TIME_KNOWN, SIFT_L2_TOPK_PARTIAL,
+    SIFT_SCOPE_DELTA_ROOT_MAX, SIFT_SMETA_DUAL_EXCL, SIFT_SMETA_EM_DAY_MASKS,
+    SIFT_SMETA_ENTITY_MONTH, SIFT_SMETA_NULL_FILTERED,
+};
+pub use crate::f2::scope::common::{SIFT_GONE_ABORT, SIFT_L2_HAS_TOPK, SIFT_SCOPE_MEMBERS_BATCH};
 pub const SCOPE_COL_KEY: i32 = -1;
 pub const SCOPE_COL_MONTH: i32 = -2;
 pub const SCOPE_COL_KEYS: i32 = -3;
@@ -61,10 +46,9 @@ pub const SIFT_SCOPE_DIM_JOIN_MAX_KEYS: usize = 4096;
 pub const SIFT_SCOPE_KEY_REL_MAX_KEYS: usize = 65536;
 pub const SIFT_SCOPE_DIM_EXT_MAX_KEYS: usize = 4096;
 pub use crate::f2::scope::common::DIST_FALLBACK_MAX_MEMBERS;
-pub const SIFT_SCOPE_TOPK_RINGS_CAP: usize = 4;
-pub use crate::f2::scope::common::SIFT_SLC_MAX_GROUPS;
-pub use crate::f2::scope::common::SIFT_SLC_MAX_STR;
-pub use crate::f2::scope::common::SIFT_SLC_MAX_VAL;
+
+pub use crate::f2::consts::SIFT_SCOPE_TOPK_RINGS_CAP;
+pub use crate::f2::scope::common::{SIFT_SLC_MAX_GROUPS, SIFT_SLC_MAX_STR, SIFT_SLC_MAX_VAL};
 
 /// C-ABI mirror of `SiftScopeJoinKeys` (`src/col/f2/agg/scope/int.h`).
 #[repr(C)]
@@ -266,7 +250,6 @@ pub struct CScopeStateTail {
 }
 
 /// Snapshot returned by `f2s_pg_scope_view`.
-#[allow(dead_code)]
 #[derive(Copy, Clone)]
 pub struct ScopeView {
     pub meta: *const SiftScopeMetaC,

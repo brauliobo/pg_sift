@@ -1,6 +1,6 @@
 //! Live C-ABI cutover replacing `src/col/f2/del/delete.c` (locate + TID matching).
 
-use crate::r3_f2_fm_ffi::col_delta_idx::remap::{sift_cd_remap_by_new, sift_cd_remap_supersedes};
+use crate::f2::manifest::col_delta_idx::remap::{sift_cd_remap_by_new, sift_cd_remap_supersedes};
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use std::collections::HashSet;
@@ -9,22 +9,20 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::c_host::sift_host_check_interrupts;
-use crate::f2d_storage_ffi::abi::{CGranuleDesc, CPendDelRec};
-use crate::r3_f2_gp_ffi::del_ops_ffi::pend::tid_block_bit;
-use crate::r3_f2_gp_ffi::delvec_ffi::{CDvImage, sift_dv_image_dead};
-use crate::r3_f2_gp_ffi::delvec_ffi::{
-    CDvMark, CXidHorizonCacheBuf, SIFT_H_ABORTED, SIFT_H_COMMITTED_OLD, SIFT_H_RUNNING,
-    sift_r3_dv_horizon_init_try, sift_r3_dv_horizon_status_try, xid_is_normal,
+use crate::f2::storage::abi::base::{CGranuleDesc, CPendDelRec};
+use crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current;
+use crate::f2::storage::codec::p1::fmix64;
+use crate::f2::storage::common::{corrupt_err, err_from_buf, scope_free, status_from_eb};
+use crate::f2::storage::l0::del_ops::pend::tid_block_bit;
+use crate::f2::storage::l0::delvec::{
+    CDvImage, CDvMark, CXidHorizonCacheBuf, SIFT_H_ABORTED, SIFT_H_COMMITTED_OLD, SIFT_H_RUNNING,
+    sift_dv_image_dead, sift_r3_dv_horizon_init_try, sift_r3_dv_horizon_status_try, xid_is_normal,
 };
-use crate::r3_f2_gp_ffi::granule_abi::sift_r3_mcxt_current;
-use crate::r3_f2_gp_ffi::p1_codecs_ffi::fmix64;
-use crate::r3_f2_gp_ffi::rowbuf_ffi::sift_r3_rb_alloc;
-use crate::r3_f2_gp_ffi::{corrupt_err, err_from_buf, scope_free, status_from_eb};
+use crate::f2::storage::l0::rowbuf::sift_r3_rb_alloc;
 
-pub const SIFT_TID_HASH_MIN_ROWS: u64 = 4096;
+pub use crate::f2::consts::SIFT_TID_HASH_MIN_ROWS;
 pub const SIFT_TID_HASH_MAGIC: u32 = 0x4844_4954;
-pub use crate::f2::storage::abi::consts::SEC_TID_HASH;
-pub use crate::f2::storage::abi::consts::SEC_TID_INDEX;
+pub use crate::f2::storage::abi::consts::{SEC_TID_HASH, SEC_TID_INDEX};
 pub const DESC_TID_MIN_OFF: usize = 192;
 pub const DESC_TID_MAX_OFF: usize = 200;
 pub const DESC_LEVEL_OFF: usize = 8;
@@ -86,7 +84,7 @@ pub(crate) unsafe fn sift_r3_del_cd_remap_supersedes(
 #[inline]
 pub(crate) unsafe fn sift_r3_del_part_section(part: *const c_void, tag: u16) -> *const c_void {
     // SAFETY: forwards directly to Rust `sift_part_section`.
-    unsafe { crate::r3_f2_gp_ffi::f2_part_ffi::read::sift_part_section(part, tag).cast() }
+    unsafe { crate::f2::storage::part::base::read::sift_part_section(part, tag).cast() }
 }
 #[inline]
 pub(crate) unsafe fn sift_r3_del_part_read_sec_bytes_try(
@@ -100,7 +98,7 @@ pub(crate) unsafe fn sift_r3_del_part_read_sec_bytes_try(
 ) -> SiftStatus {
     // SAFETY: forwards directly to Rust `sift_r3_part_read_section_bytes`.
     unsafe {
-        crate::r3_f2_gp_ffi::f2_part_ffi::read::sift_r3_part_read_section_bytes(
+        crate::f2::storage::part::base::read::sift_r3_part_read_section_bytes(
             rel,
             part,
             se.cast(),
@@ -122,7 +120,7 @@ pub(crate) unsafe fn sift_r3_del_part_read_sec_try(
 ) -> SiftStatus {
     // SAFETY: forwards directly to Rust `sift_r3_part_read_section`.
     unsafe {
-        crate::r3_f2_gp_ffi::f2_part_ffi::read::sift_r3_part_read_section(
+        crate::f2::storage::part::base::read::sift_r3_part_read_section(
             rel, part, tag, len_out, out, err,
         )
     }
@@ -138,7 +136,7 @@ pub(crate) unsafe fn sift_r3_del_part_read_tids_try(
 ) -> SiftStatus {
     // SAFETY: forwards directly to Rust `sift_r3_part_read_tids`.
     unsafe {
-        crate::r3_f2_gp_ffi::granule_part_ffi::read_tids::sift_r3_part_read_tids(
+        crate::f2::storage::granule::part::read_tids::sift_r3_part_read_tids(
             rel, part, dir, g, out, err,
         )
     }
@@ -161,7 +159,7 @@ pub(crate) unsafe fn sift_r3_del_tid_hash_probe_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        crate::f2d_storage_ffi::tid_ffi::sift_rs_tid_hash_probe(
+        crate::f2::storage::part::tid::sift_rs_tid_hash_probe(
             rel,
             part,
             dir.cast(),
@@ -698,7 +696,7 @@ pub unsafe extern "C" fn sift_del_locate(
 ) -> c_int {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call_out(p_0, 0, |out, eb| {
+        crate::f2::storage::common::pg_rs_call_out(p_0, 0, |out, eb| {
             sift_r3_del_locate(p_0, p_1, p_2, p_3, p_4, p_5, p_6, p_7, p_8, out, eb)
         })
     }
@@ -759,7 +757,6 @@ pub unsafe extern "C" fn sift_r3_del_locate(
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_del_bulk_range`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_del_bulk_range(
     p_0: *mut c_void,
     p_1: u64,
@@ -772,7 +769,7 @@ pub unsafe extern "C" fn sift_del_bulk_range(
 ) -> c_int {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call_out(p_0, 0, |out, eb| {
+        crate::f2::storage::common::pg_rs_call_out(p_0, 0, |out, eb| {
             sift_r3_del_bulk_range(p_0, p_1, p_2, p_3, p_4, p_5, p_6, p_7, out, eb)
         })
     }

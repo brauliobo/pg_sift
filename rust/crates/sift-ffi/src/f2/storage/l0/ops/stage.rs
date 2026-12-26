@@ -28,21 +28,24 @@ pub(crate) unsafe fn rb_alloc_typed<T>(
     Ok(p)
 }
 
-use crate::r3_f2_gp_ffi::granule_abi::sift_r3_mcxt_switch;
-use crate::r3_f2_gp_ffi::granule_part_ffi::write_abi::FROZEN_XID;
-use crate::r3_f2_gp_ffi::l0_ffi::stage_del::{
+use crate::f2::storage::abi::granule_gp::sift_r3_mcxt_switch;
+use crate::f2::storage::common::{
+    MAX_ALLOC_SIZE, err_from_buf, raw_slice, raw_slice_mut, scope_alloc, scope_free, status_from_eb,
+};
+use crate::f2::storage::granule::part::write_abi::FROZEN_XID;
+use crate::f2::storage::l0::ops::stage_del::{
     sift_r3_stage_del_end_sub, sift_r3_stage_del_stream, sift_stage_del_index_add,
     stage_del_index_reset_impl,
 };
-use crate::r3_f2_gp_ffi::l0_ffi::stage_flush::{
+use crate::f2::storage::l0::ops::stage_flush::{
     sift_r3_stage_bulk_check, sift_r3_stage_conflict_in, sift_r3_stage_del_pages,
     sift_r3_stage_flush_deletes, sift_r3_stage_flush_rows,
 };
-use crate::r3_f2_gp_ffi::l0_ffi::stage_part::{
+use crate::f2::storage::l0::ops::stage_part::{
     sift_r3_stage_drain_updates, sift_r3_stage_part_get, sift_r3_stage_part_mark_dropped,
     sift_r3_stage_part_trim_tail, sift_r3_stage_queue_update, sift_stage_updates_end_sub,
 };
-use crate::r3_f2_gp_ffi::l0_ffi::{
+use crate::f2::storage::l0::ops::{
     CL0Bounds, CStageBy, CStageDel, CStagePart, SIFT_BOUND_BYTES, SIFT_STAGE_HEAP_REFS,
     SIZEOF_SIFT_CELL, rb_mem_bytes, rb_n, rb_tid, sift_r3_l0_bms_free, sift_r3_l0_bms_is_member,
     sift_r3_l0_mem_release_os, sift_r3_l0_rowbuf_drop_at_try, sift_r3_l0_rowbuf_drop_if_try,
@@ -51,13 +54,9 @@ use crate::r3_f2_gp_ffi::l0_ffi::{
     st_nparts_mut, st_part_htab_mask_mut, st_part_htab_slot, st_parts_slot, st_row_source, st_spec,
     st_sub_max_mut, st_updates_slot,
 };
-use crate::r3_f2_gp_ffi::rowbuf_ffi::sift_r3_rb_alloc;
-use crate::r3_f2_gp_ffi::rowbuf_ffi::sift_r3_rb_ctx_delete;
-use crate::r3_f2_gp_ffi::uniq_ffi::shm::sift_uniq_shm_release;
-use crate::r3_f2_gp_ffi::uniq_ffi::{CRelFileLocator, sift_r3_uniq_rel_locator};
-use crate::r3_f2_gp_ffi::{
-    MAX_ALLOC_SIZE, err_from_buf, raw_slice, raw_slice_mut, scope_alloc, scope_free, status_from_eb,
-};
+use crate::f2::storage::l0::rowbuf::{sift_r3_rb_alloc, sift_r3_rb_ctx_delete};
+use crate::f2::storage::l0::uniq::shm::sift_uniq_shm_release;
+use crate::f2::storage::l0::uniq::{CRelFileLocator, sift_r3_uniq_rel_locator};
 
 const SIFT_STG_POINT_PROBES: u64 = 16;
 const SIFT_STG_TID_TOMB: u32 = STAGE_TID_TOMB;
@@ -204,9 +203,9 @@ fn rb_cx(rb: *const c_void) -> *mut c_void {
     unsafe { *rb.cast::<u8>().add(216).cast() }
 }
 
-use crate::f2_fsm_manifest_ffi::manifest_aux::sift_l0_bounds_widen;
-use crate::r3_f2_gp_ffi::rowbuf_ffi::CPartSpec;
-use crate::r3_f2_gp_ffi::rowbuf_ffi::buf_granule::sift_r3_rowbuf_add;
+use crate::f2::manifest::aux::sift_l0_bounds_widen;
+use crate::f2::storage::l0::rowbuf::CPartSpec;
+use crate::f2::storage::l0::rowbuf::buf_granule::sift_r3_rowbuf_add;
 
 #[inline]
 unsafe fn same_bytes_opt(a: *const u8, b: *const u8, n: usize) -> bool {
@@ -259,7 +258,7 @@ pub(crate) unsafe fn same_part_spec(a_ptr: *const c_void, b_ptr: *const c_void) 
 #[inline]
 pub unsafe fn sift_r3_stg_bulk_budget() -> u64 {
     let wm = unsafe { sift_r3_stg_work_mem_bytes() };
-    wm.max(crate::r3_core_ffi::memtrack::sift_mem_budget_bytes(2, 1, 4) as u64)
+    wm.max(crate::sys::crt::memtrack::sift_mem_budget_bytes(2, 1, 4) as u64)
 }
 #[inline]
 pub unsafe fn sift_r3_stg_relid(rel: *mut c_void) -> u32 {
@@ -275,7 +274,7 @@ pub unsafe fn sift_r3_stg_rowbuf_drop_sub_try(
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        *out = crate::f2_part_l0_ffi::rowbuf_reorder::sift_rowbuf_drop_sub(
+        *out = crate::f2::storage::l0::rowbuf_reorder::sift_rowbuf_drop_sub(
             rb.cast(),
             sub,
             parent,
@@ -288,7 +287,7 @@ pub unsafe fn sift_r3_stg_rowbuf_drop_sub_try(
 #[inline]
 pub unsafe fn sift_r3_stg_rowbuf_drops_move_last(rb: *const c_void) -> bool {
     unsafe {
-        (*rb.cast::<crate::f2d_storage_ffi::abi_structs::CSiftRowBuf>())
+        (*rb.cast::<crate::f2::storage::abi::structs::CSiftRowBuf>())
             .estart
             .is_null()
     }
@@ -298,7 +297,7 @@ pub unsafe fn sift_r3_stg_rowbuf_has_wide(rb: *const c_void, sub: u32) -> bool {
     if rb.is_null() {
         return false;
     }
-    let r = unsafe { &*rb.cast::<crate::f2d_storage_ffi::abi_structs::CSiftRowBuf>() };
+    let r = unsafe { &*rb.cast::<crate::f2::storage::abi::structs::CSiftRowBuf>() };
     if r.tag.is_null() || r.xpay.is_null() {
         return false;
     }
@@ -339,17 +338,13 @@ pub unsafe fn sift_r3_stg_cdi_sub_aborted(st: *mut c_void) {
     unsafe { sift_cdi_cache_sub_aborted(st) };
 }
 
-use crate::f2_storage::col_delta::srv_stage::{
+use crate::f2::storage::col_delta::srv_stage::{
     sift_cdi_cache_free, sift_cdi_cache_staged_changed, sift_cdi_cache_sub_aborted,
 };
 
-#[inline]
-unsafe fn sift_fsm_note_orphans(loc: *const CRelFileLocator) {
-    // SAFETY: forwards to canonical `fsm_rt_sweep::sift_fsm_note_orphans`.
-    unsafe { crate::f2_fsm_manifest_ffi::fsm_rt_sweep::sift_fsm_note_orphans(loc.cast()) };
-}
+use crate::f2::storage::compact::exec_core::rust_deps::sift_fsm_note_orphans;
 
-pub use crate::r3_f2_gp_ffi::l0_ffi::pg_stage::{
+pub use crate::f2::storage::l0::ops::pg_stage::{
     sift_r3_stg_alloc_new_try, sift_r3_stg_bulk_when_loading_try,
     sift_r3_stg_check_ser_conflict_try, sift_r3_stg_define_gucs, sift_r3_stg_host_event_try,
     sift_r3_stg_host_holds_in, sift_r3_stg_note_sub_scan, sift_r3_stg_open_rel_for_del_try,
@@ -765,7 +760,7 @@ fn stage_row_impl(
     } else {
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         let rb_b = unsafe {
-            crate::r3_f2_gp_ffi::l0_ffi::slab_flush::sift_l0_bounds_from_cells(
+            crate::f2::storage::l0::ops::slab_flush::sift_l0_bounds_from_cells(
                 st_spec(st),
                 key,
                 cells,
@@ -958,5 +953,4 @@ fn add_delete_impl(
 
 #[path = "stage_exports/mod.rs"]
 pub mod stage_exports;
-#[allow(unused_imports)]
 pub use stage_exports::*;

@@ -1,17 +1,16 @@
 //! Live C-ABI cutover for `src/col/granule/put.c` and `src/col/granule/part/range_zone.c`.
 
 use core::ffi::{c_int, c_void};
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_wire::page::crc32c;
 
-use crate::f2d_storage_ffi::abi::{
+use crate::f2::storage::abi::base::{
     CColIn, CGranuleDesc, CPartBuf, CRangeZone, SEC_RANGE_ZONES, SIFT_GRANULE_ROWS,
     sift_f2d_part_buf_append_try, sift_f2d_part_read_sec_try,
 };
-use crate::f2d_storage_ffi::granule_abi::{
+use crate::f2::storage::abi::granule::{
     CChunkOpts, CChunkRef, CGranuleHeader, CGranuleIn, CStringInfoData, SIFT_CHUNK_ELEMS,
     SIFT_CHUNK_GROUP_MAX, SIFT_CHUNK_GROUP_SHIFT, SIFT_CHUNK_WIDE_STR_MIN, SIFT_COL_TID_IDX,
     SIFT_GDESC_ALL_FROZEN, SIFT_GDESC_HAS_NULLS, SIFT_GRANULE_MAGIC, sift_chunk_payload,
@@ -21,7 +20,7 @@ use crate::f2d_storage_ffi::granule_abi::{
     sift_f2d_gran_sb_append, sift_f2d_gran_sb_init, sift_f2d_gran_sb_pad8, sift_f2d_gran_sb_spaces,
     sift_f2d_scope_free,
 };
-use crate::f2d_storage_ffi::{err_from_buf, invalid_err, limit_err};
+use crate::f2::storage::common::{err_from_buf, invalid_err, limit_err};
 use crate::ffi_guard;
 
 const VALUE_BYTES_MAX: u64 = 32;

@@ -17,10 +17,10 @@ use sift_f2_cube::shape::{
 use crate::agg_plan_ffi::scope_abi::CScopeSpec;
 use crate::agg1_exec_ffi::abi::CSiftAggCall;
 use crate::f2::cube::abi::SiftScopeL2RootC;
-use crate::f2::scope::legacy_r3::{Datum, check_interrupts};
+use crate::f2::scope::common::{Datum, check_interrupts};
 use crate::f2::scope::store::delta_serve::CSiftScopeQueryNeeds;
 use crate::f2::scope::store::over_core::CSiftF2sSink;
-use crate::f2_storage::cube::SiftScopeCubeAccC;
+use crate::f2::storage::cube::core::SiftScopeCubeAccC;
 
 use super::abi::{
     DIST_FALLBACK_MAX_MEMBERS, SCOPE_FCLAUSE_DIST_DIM, SCOPE_FCLAUSE_DIST_NOTNULL, SIFT_GONE_ABORT,
@@ -35,9 +35,9 @@ use super::pg_leaf::{
 use super::time_member::{key_months, take_cube};
 
 const SIFT_SCOPE_DAY_GROUP_MAX: i64 = 4096;
-use crate::f2::scope::common::SIFT_SCOPE_DIM_DICT_NULL;
-use crate::f2::scope::common::SIFT_SCOPE_DIM_DICT_UNSEEN;
-use crate::f2::scope::common::SIFT_SCOPE_DIM_NULL;
+use crate::f2::scope::common::{
+    SIFT_SCOPE_DIM_DICT_NULL, SIFT_SCOPE_DIM_DICT_UNSEEN, SIFT_SCOPE_DIM_NULL,
+};
 
 #[inline]
 const fn scope_week_day(day: i32) -> i32 {
@@ -216,7 +216,7 @@ where
         if st != SiftStatus::Ok {
             return Err(st);
         }
-        ok = gres != SIFT_GONE_ABORT;
+        ok = gres != SIFT_GONE_ABORT as i32;
     }
     if ok && sv.has_added_cube() {
         let st = unsafe {

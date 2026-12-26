@@ -7,8 +7,7 @@
 use crate::f2::manifest::col_delta_idx::sift_cdi_encode_group;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 
@@ -25,13 +24,11 @@ use crate::f2::manifest::common::SIFT_COL_DELTA_MIN_LIVE_ATTRS;
 const SIFT_COL_DELTA_MAX_RATIO_NUM: c_int = 3;
 const SIFT_COL_DELTA_MAX_RATIO_DEN: c_int = 4;
 const SIFT_COL_DELTA_MAX_COLS_INDEX: c_int = 12;
-#[allow(unused_imports)]
 use crate::abi::consts::SIFT_COL_DELTA_MAX_PAGES;
 
 const SIFT_PRED_NEITHER: c_int = 0;
 const SIFT_PRED_ENTERED: c_int = 1;
 const SIFT_PRED_EXITED: c_int = 2;
-#[allow(unused_imports)]
 use crate::f2::consts::SIFT_PRED_BOTH;
 
 #[repr(C)]
@@ -60,7 +57,7 @@ pub struct CSiftF2DiffResult {
     pub leaves: CSiftF2LeafDiff,
 }
 
-use crate::f2d_storage_ffi::stor_pg::{sift_r3_diff_update_try, sift_r3_diff_varlena_fast_equal};
+use crate::f2::storage::root::stor_pg::{sift_r3_diff_update_try, sift_r3_diff_varlena_fast_equal};
 
 /// Direct C-ABI export replacing `sift_f2_att_diff`.
 ///
@@ -502,7 +499,7 @@ pub(crate) unsafe fn sift_f2_diff_update(
     let index = unsafe { *env.cast::<*mut c_void>() };
     // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
     unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call(index, |eb| {
+        crate::f2::storage::common::pg_rs_call(index, |eb| {
             sift_rs_f2_diff_update(env, oldt, newt, res, eb)
         });
     }

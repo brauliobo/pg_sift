@@ -2,34 +2,22 @@
 //! spooling, table/index conditional locking, covering-index search, and
 //! journal probing loops from `f2_scope_pg_w5b_leaf.c` & `f2_scope_pg_v3_leaf.c`.
 
-#![allow(unused_imports)]
-use core::ffi::{c_char, c_void};
-use core::mem::size_of;
+use core::ffi::c_void;
 use core::ptr;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
-use crate::c_host::{sift_host_alloc, sift_host_check_interrupts, sift_host_free};
+use crate::c_host::{sift_host_check_interrupts, sift_host_free};
 use crate::f2::cube::abi::{SiftScopeMemberKeyC, SiftScopePairMapC};
-use crate::f2d_storage_ffi::abi_structs::{CSiftPartTailView, CSiftPartitionEntry};
-use crate::flip7_core_root::cache_slot::{SiftCachePin, sift_pin_cache_unpin};
-use crate::planner_ir_ffi::pl_cte_leaf::{
-    p_bms_free, p_bms_members, p_list_free, p_list_len, p_list_nth_oid,
-};
 
-use super::super::cfg_structs::{CScopeCfgFull, CScopeSpec};
+use super::super::cfg_structs::CScopeCfgFull;
 use super::super::spool::ScopeSpool;
 use super::super::structs::CScopeParts;
-use super::super::twohop_rt::CMemberRead;
 use super::leaves_a::{
-    sift_pg_f2_gate, sift_pg_phase_visit_w5b, sift_pg_rel_oid, sift_pg_w4_index_close_nolock,
-    sift_pg_w4_rel_close_nolock, sift_pg_w4_table_close_nolock, sift_pg_w5a_snap_is_mvcc,
-    sift_pg_w5b_rel_is_scope_am, sift_pg_w6b_index_close_share,
+    sift_pg_phase_visit_w5b, sift_pg_w4_index_close_nolock, sift_pg_w4_table_close_nolock,
 };
-use super::leaves_b::{sift_pg_w5b_rel_index, sift_pg_w6b_index_open_share};
-use super::{F2ScopeArgs, host_try_copy, pg_a, pg_b, pg_err_a, pg_q, pg_q_p};
+use super::{F2ScopeArgs, host_try_copy, pg_b, pg_q};
 
-#[allow(unused_imports)]
 use super::probe_ops::*;
 
 pub(crate) unsafe fn sift_pg_w5b_probe_via(
@@ -193,7 +181,7 @@ pub unsafe extern "C" fn sift_rs_f2b_journal_row_cb(arg: *mut c_void, slot: *mut
     ta.u[0] = 1;
     ta.p[0] = (&raw mut j.pred).cast();
     ta.p[1] = slot;
-    unsafe { crate::r3_f2_pc_ffi::pg_rs_call(ptr::null_mut(), |eb| pg_b(39, &mut ta, eb)) };
+    unsafe { crate::f2::storage::common::pg_rs_call(ptr::null_mut(), |eb| pg_b(39, &mut ta, eb)) };
     if ta.u[1] == 0 {
         return true;
     }
@@ -202,14 +190,14 @@ pub unsafe extern "C" fn sift_rs_f2b_journal_row_cb(arg: *mut c_void, slot: *mut
     ga.p[0] = slot;
     ga.i[0] = i64::from(j.att_a);
     ga.i[1] = i64::from(j.att_b);
-    unsafe { crate::r3_f2_pc_ffi::pg_rs_call(ptr::null_mut(), |eb| pg_b(39, &mut ga, eb)) };
+    unsafe { crate::f2::storage::common::pg_rs_call(ptr::null_mut(), |eb| pg_b(39, &mut ga, eb)) };
     if ga.u[3] != 0 {
         return true;
     }
     let mut ca = 0i64;
     let mut cb = 0i64;
     unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call(ptr::null_mut(), |eb| {
+        crate::f2::storage::common::pg_rs_call(ptr::null_mut(), |eb| {
             match ixscan_key_code(ga.u[4] as u32, j.ma, ga.u[1], eb) {
                 Ok(v) => {
                     ca = v;
@@ -218,7 +206,7 @@ pub unsafe extern "C" fn sift_rs_f2b_journal_row_cb(arg: *mut c_void, slot: *mut
                 Err(st) => st,
             }
         });
-        crate::r3_f2_pc_ffi::pg_rs_call(ptr::null_mut(), |eb| {
+        crate::f2::storage::common::pg_rs_call(ptr::null_mut(), |eb| {
             match ixscan_key_code(ga.u[5] as u32, j.mb, ga.u[2], eb) {
                 Ok(v) => {
                     cb = v;

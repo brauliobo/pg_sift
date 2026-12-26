@@ -3,8 +3,7 @@
 
 use core::ffi::{c_char, c_void};
 use core::mem::size_of;
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_abi::ffi::CSiftSecDirEntry;
 use sift_abi::format::{SIFT_F2_FMT_2_1, SIFT_F2_FMT_2_3, SIFT_F2_FMT_2_4, SIFT_F2_FMT_2_5};
@@ -13,7 +12,7 @@ use sift_abi::pg::BLCKSZ;
 use sift_abi::{SiftErrBuf, SiftStatus};
 
 use crate::c_host::{sift_host_alloc, sift_host_free};
-use crate::r3_f2_pc_ffi::pg_rs_call;
+use crate::f2::storage::common::pg_rs_call;
 
 use super::chunk_cow::{CScopeCowDir, CScopeCowSpan, sift_rs_f2b_cow_copy_spans};
 use super::chunk_tree_types::{CScopeChunkReader, CScopeChunkTreeHdr, CScopePackedRange};
@@ -35,29 +34,22 @@ use super::pg_leaf::{
 };
 use super::scan_storage::sift_rs_f2b_write_sections;
 use super::store_structs::{
-    CPartHeaderData, CScopeWrite, CSiftExtent, CSiftPart, CSiftSecInput, extent_slots,
-    payload_pages, sift_pg_buffile_close, sift_pg_buffile_create_temp, sift_pg_buffile_write,
+    CPartHeaderData, CScopeWrite, CSecInput, CSiftExtent, CSiftPart, extent_slots, payload_pages,
+    sift_pg_buffile_close, sift_pg_buffile_create_temp, sift_pg_buffile_write,
     sift_pg_col_meta_compat_flags, sift_pg_maint_step_active, sift_pg_maint_step_spent,
     sift_pg_meta_is_f2, sift_pg_rel_nblocks,
 };
 use super::{SIFT_PAGE_PAYLOAD, SIFT_SCOPE_EXTENT_BIT};
 
-use crate::f2::scope::common::SIFT_SCOPE_COW_TARGET_PACKED;
-use crate::f2::scope::common::SIFT_SCOPE_CTREE_VER;
-use crate::f2::scope::common::SIFT_SCOPE_CTREE_VER_OPT_SPLIT;
-const SIFT_SCOPE_CTREE_MAX_CHUNKS: u32 = 1024;
-#[allow(unused_imports)]
-use crate::f2::consts::SEC_SCOPE_ROOT;
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_SMETA_L1_MEAS_ONLY;
-use crate::f2::scope::common::SEC_SCOPE_CHUNK;
-use crate::f2::scope::common::SIFT_F21_L1_MEAS_ONLY;
-use crate::f2::scope::common::SIFT_F23_PAIR_JOURNAL;
-use crate::f2::scope::common::SIFT_F23_SCOPE_NATIVE;
-use crate::f2::scope::common::SIFT_F24_SMP2;
-use crate::f2::scope::common::SIFT_F25_SCOPE_OPT_SPLIT;
-use crate::f2::scope::common::SIFT_SEC_FLAG_REQUIRED;
-use crate::f2::scope::common::SIFT_SMETA_NATIVE_V3;
+use crate::f2::scope::common::{
+    SIFT_SCOPE_COW_TARGET_PACKED, SIFT_SCOPE_CTREE_VER, SIFT_SCOPE_CTREE_VER_OPT_SPLIT,
+};
+
+use crate::f2::consts::{SEC_SCOPE_ROOT, SIFT_SCOPE_CTREE_MAX_CHUNKS, SIFT_SMETA_L1_MEAS_ONLY};
+use crate::f2::scope::common::{
+    SEC_SCOPE_CHUNK, SIFT_F21_L1_MEAS_ONLY, SIFT_F23_PAIR_JOURNAL, SIFT_F23_SCOPE_NATIVE,
+    SIFT_F24_SMP2, SIFT_F25_SCOPE_OPT_SPLIT, SIFT_SEC_FLAG_REQUIRED, SIFT_SMETA_NATIVE_V3,
+};
 const F2B_ROOT_MAGIC: u32 = 0x5343_5232;
 
 #[repr(C)]
@@ -437,7 +429,7 @@ pub(crate) unsafe fn read_root_hdr(
         F2B_ROOT_MAGIC,
         h.nextents,
         5,
-        2 * SIFT_SCOPE_CTREE_MAX_CHUNKS + 6,
+        2 * SIFT_SCOPE_CTREE_MAX_CHUNKS as u32 + 6,
         h.first_gen,
         h.owner_gen,
         size_of::<RootHdr>() as u64,
@@ -561,7 +553,7 @@ unsafe fn store_extent(
         }
     } else {
         let mut slc = PSlice { pk, st: *off };
-        let mut sec = CSiftSecInput {
+        let mut sec = CSecInput {
             tag: SEC_SCOPE_CHUNK,
             flags: SIFT_SEC_FLAG_REQUIRED,
             _pad0: 0,
@@ -940,7 +932,7 @@ pub(crate) unsafe fn write_root_object(
     rt.hdr.crc = unsafe {
         sift_rs_f2b_cow_root_crc(rt.hdr.owner_gen, rt.hdr.first_gen, rt.exts, rt.hdr.nextents)
     };
-    let sec = CSiftSecInput::from_fill(
+    let sec = CSecInput::from_fill(
         SEC_SCOPE_ROOT,
         SIFT_SEC_FLAG_REQUIRED,
         sec_len,

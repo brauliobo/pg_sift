@@ -1,9 +1,9 @@
 //! Live C-ABI cutover replacing `src/col/f2/l0/{xlog,stage_del,stage_part,slab_flush,hot/*}.c`
 //! (and remaining L0 modules).
 
-pub use crate::f2_fsm_manifest_ffi::manifest_aux::sift_l0_bounds_contains;
-pub use crate::f2d_storage_ffi::f2_root_ffi::sift_f2_spec_key_sig;
-pub use crate::f2d_storage_ffi::part_vis_ffi::sift_vis_deleted;
+pub use crate::f2::manifest::aux::sift_l0_bounds_contains;
+pub use crate::f2::storage::part::vis::sift_vis_deleted;
+pub use crate::f2::storage::root::entry::sift_f2_spec_key_sig;
 pub use sift_abi::format::{SIFT_BOUND_BYTES, SIFT_PAGE_PAYLOAD};
 pub use sift_abi::hash::SIFT_FIB64;
 pub use sift_abi::pg::INVALID_BLOCK_NUMBER;
@@ -30,27 +30,16 @@ pub(crate) mod stage_flush_orch;
 pub mod stage_part;
 pub mod xlog;
 
-#[allow(unused_imports)]
 pub use hot::*;
-#[allow(unused_imports)]
 pub use href::*;
-#[allow(unused_imports)]
 pub use href_fetch::*;
-#[allow(unused_imports)]
 pub use shard_dir::*;
-#[allow(unused_imports)]
 pub use slab::*;
-#[allow(unused_imports)]
 pub use slab_flush::*;
-#[allow(unused_imports)]
 pub use stage::*;
-#[allow(unused_imports)]
 pub use stage_del::*;
-#[allow(unused_imports)]
 pub use stage_flush::*;
-#[allow(unused_imports)]
 pub use stage_part::*;
-#[allow(unused_imports)]
 pub use xlog::*;
 
 use core::ffi::{c_char, c_int, c_void};
@@ -59,24 +48,19 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 
 pub const SIFT_BOUND_TID_MAX: u64 = 0x0000_FFFF_FFFF_FFFF;
 
-pub const SIFT_L0_COMPACT_HDR: u16 = 16;
+pub use crate::f2::consts::SIFT_L0_COMPACT_HDR;
 pub use crate::f2::storage::abi::consts::SIFT_L0_SLAB_MAGIC;
 pub const SIFT_L0_SLAB_SEALED: u16 = 1;
-#[allow(unused_imports)]
 pub use crate::f2::consts::SIFT_L0_SLAB_SHARD_DIR;
 pub const SIFT_L0_SLAB_REV: u16 = 4;
 pub use crate::f2::storage::abi::consts::SIFT_L0_SLAB_HEAPREF;
 pub const SIFT_L0_DIR_HEAPREF: u16 = 1;
-#[allow(unused_imports)]
-pub use crate::abi::consts::SIFT_PT_L0_SLAB;
-#[allow(unused_imports)]
-pub use crate::abi::consts::SIFT_PT_PEND_DEL;
+pub use crate::abi::consts::{SIFT_PT_L0_SLAB, SIFT_PT_PEND_DEL};
 pub const SIZEOF_L0_SLAB_HDR: u32 = 40;
 
-pub use crate::f2::storage::abi::consts::SIFT_L0B_HAS_KEYS;
-pub use crate::f2::storage::abi::consts::SIFT_L0B_HAS_TIME0;
-pub use crate::f2::storage::abi::consts::SIFT_L0B_HAS_TIME1;
-pub use crate::f2::storage::abi::consts::SIFT_L0B_NONEMPTY;
+pub use crate::f2::storage::abi::consts::{
+    SIFT_L0B_HAS_KEYS, SIFT_L0B_HAS_TIME0, SIFT_L0B_HAS_TIME1, SIFT_L0B_NONEMPTY,
+};
 
 pub const SIFT_STAGE_VALUES: c_int = 0;
 pub const SIFT_STAGE_HEAP_VALUES: c_int = 1;
@@ -101,11 +85,9 @@ pub const SIFT_L0_HOT_MOVED: u32 = 5;
 
 pub const SIFT_L0_SLAB_ADAPT_MAX_PAGES: u32 = 4096;
 pub const SIFT_L0_SLAB_WATCHDOG_PAGES: u32 = 128;
-#[allow(unused_imports)]
-pub use crate::abi::consts::SIFT_COMB_HOT_EPOCHS;
-#[allow(unused_imports)]
-pub use crate::abi::consts::SIFT_COMB_HOT_STREAK;
-pub const SIFT_L0_SHARD_ABS_MAX: u32 = 8;
+pub use crate::abi::consts::{SIFT_COMB_HOT_EPOCHS, SIFT_COMB_HOT_STREAK};
+
+pub use crate::f2::consts::SIFT_L0_SHARD_ABS_MAX;
 
 /// C-ABI mirror of `SiftXlL0Append` (40 bytes).
 #[repr(C)]
@@ -150,7 +132,6 @@ impl Default for CL0Bounds {
 }
 
 /// C-ABI mirror of `SiftL0Totals` (16 bytes).
-#[allow(unused_imports)]
 pub use crate::f2::storage::l0::gc_retire::CL0Totals;
 
 /// C-ABI mirror of `SiftStageBy` (24 bytes).
@@ -366,7 +347,7 @@ pub(crate) fn cell_i(c: *const u8) -> i64 {
 
 #[inline]
 pub unsafe fn sift_r3_l0_rowbuf_free(rb: *mut c_void) {
-    unsafe { crate::r3_f2_gp_ffi::rowbuf_ffi::sift_rowbuf_free(rb.cast()) };
+    unsafe { crate::f2::storage::l0::rowbuf::sift_rowbuf_free(rb.cast()) };
 }
 #[inline]
 pub unsafe fn sift_r3_l0_rowbuf_drop_at_try(
@@ -374,7 +355,7 @@ pub unsafe fn sift_r3_l0_rowbuf_drop_at_try(
     idx: c_int,
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { crate::f2_part_l0_ffi::rowbuf_reorder::sift_rowbuf_drop_at(rb.cast(), idx) };
+    unsafe { crate::f2::storage::l0::rowbuf_reorder::sift_rowbuf_drop_at(rb.cast(), idx) };
     SiftStatus::Ok
 }
 #[inline]
@@ -390,7 +371,7 @@ pub unsafe fn sift_r3_l0_rowbuf_drop_if_try(
         arg: *mut c_void,
     }
     unsafe extern "C" fn adapt(
-        rb: *mut crate::f2_part_l0_ffi::rowbuf_sort::SiftRowBuf,
+        rb: *mut crate::f2::storage::l0::rowbuf_sort::SiftRowBuf,
         i: c_int,
         ctx: *mut c_void,
     ) -> bool {
@@ -399,7 +380,7 @@ pub unsafe fn sift_r3_l0_rowbuf_drop_if_try(
     }
     let mut ctx = Ctx { pred, arg };
     unsafe {
-        *out = crate::f2_part_l0_ffi::rowbuf_reorder::sift_rowbuf_drop_if(
+        *out = crate::f2::storage::l0::rowbuf_reorder::sift_rowbuf_drop_if(
             rb.cast(),
             Some(adapt),
             (&raw mut ctx).cast(),
@@ -407,19 +388,16 @@ pub unsafe fn sift_r3_l0_rowbuf_drop_if_try(
     }
     SiftStatus::Ok
 }
-#[inline]
-pub unsafe fn sift_r3_l0_mem_release_os(bytes: usize) {
-    crate::r3_core_ffi::memtrack::sift_mem_release_os(bytes);
-}
+pub use crate::f2::storage::codec::p1::sift_r3_p1_mem_release_os as sift_r3_l0_mem_release_os;
 #[inline]
 pub unsafe fn sift_r3_l0_part_lock_release(rel: *mut c_void, part_id: u64, kind: c_int) {
     let plk = if kind == 0 { 20986 } else { 20987 };
-    unsafe { crate::r3_core_ffi::part_lock::sift_part_lock_release(rel, part_id as u32, plk, 7) };
+    unsafe { crate::sys::crt::part_lock::sift_part_lock_release(rel, part_id as u32, plk, 7) };
 }
 #[inline]
 pub unsafe fn sift_r3_l0_part_lock_held(rel: *mut c_void, part_id: u64, kind: c_int) -> bool {
     let plk = if kind == 0 { 20986 } else { 20987 };
-    unsafe { crate::r3_core_ffi::part_lock::sift_part_lock_mode_held(rel, part_id as u32, plk, 7) }
+    unsafe { crate::sys::crt::part_lock::sift_part_lock_mode_held(rel, part_id as u32, plk, 7) }
 }
 #[inline]
 pub unsafe fn sift_r3_l0_manifest_find_key_try(
@@ -429,7 +407,7 @@ pub unsafe fn sift_r3_l0_manifest_find_key_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        crate::r3_f2_gp_ffi::del_ops_ffi::sift_r3_del_manifest_find_key_try(
+        crate::f2::storage::l0::del_ops::sift_r3_del_manifest_find_key_try(
             rel,
             key_lo,
             entry_buf.cast(),
@@ -438,7 +416,7 @@ pub unsafe fn sift_r3_l0_manifest_find_key_try(
     }
 }
 
-pub use crate::r3_f2_gp_ffi::l0_ffi::pg_l0::{
+pub use crate::f2::storage::l0::ops::pg_l0::{
     sift_r3_l0_bms_add_member_try, sift_r3_l0_bms_del_member, sift_r3_l0_bms_free,
     sift_r3_l0_bms_is_member, sift_r3_l0_call_del_emit_try, sift_r3_l0_cdi_restore_updates_try,
     sift_r3_l0_hot_flush_body_try, sift_r3_l0_hot_flush_post_try, sift_r3_l0_hot_my_shard,
@@ -470,23 +448,21 @@ unsafe extern "C" {
 
 #[inline]
 pub unsafe fn sift_r3_l0_fsm_note_orphans(rel: *mut c_void) {
-    let loc = unsafe { crate::r3_f2_gp_ffi::uniq_ffi::sift_r3_uniq_rel_locator(rel) };
+    let loc = unsafe { crate::f2::storage::l0::uniq::sift_r3_uniq_rel_locator(rel) };
     unsafe {
-        crate::f2_fsm_manifest_ffi::fsm_rt_sweep::sift_fsm_note_orphans(
-            core::ptr::from_ref(&loc).cast(),
-        )
+        crate::f2::manifest::fsm_rt_sweep::sift_fsm_note_orphans(core::ptr::from_ref(&loc).cast())
     };
 }
 
 /// Pure-Rust replacement for `sift_r3_l0_bound_set_tid`.
 pub(crate) unsafe fn sift_r3_l0_bound_set_tid(buf: *mut u8, tid: u64) {
-    let mut sb = crate::flip7_core_root::range::SiftBound::default();
+    let mut sb = crate::sys::root::range::SiftBound::default();
     // SAFETY: `buf` is a 40-byte packed bound; calls Rust `sift_bound_{unpack,set_tid,pack}`.
     unsafe {
-        if crate::flip7_core_root::range::sift_bound_unpack(buf, &mut sb)
-            && crate::flip7_core_root::range::sift_bound_set_tid(&mut sb, tid)
+        if crate::sys::root::range::sift_bound_unpack(buf, &mut sb)
+            && crate::sys::root::range::sift_bound_set_tid(&mut sb, tid)
         {
-            crate::flip7_core_root::range::sift_bound_pack(&sb, buf);
+            crate::sys::root::range::sift_bound_pack(&sb, buf);
         }
     }
 }
@@ -591,13 +567,11 @@ pub(crate) unsafe fn sift_r3_l0_slab_flush_cold_try(
     out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    use crate::r3_f2_gp_ffi::delvec_ffi::sift_r3_dv_alloc_scratch_cx;
-    use crate::r3_f2_gp_ffi::granule_abi::{sift_r3_mcxt_current, sift_r3_mcxt_switch};
-    use crate::r3_f2_gp_ffi::p1_codecs_ffi::{
-        sift_r3_p1_ctx_mem_allocated, sift_r3_p1_mem_release_os,
-    };
-    use crate::r3_f2_gp_ffi::rowbuf_ffi::buf_granule::sift_r3_rowbuf_new_named;
-    use crate::r3_f2_gp_ffi::rowbuf_ffi::sift_r3_rb_ctx_delete;
+    use crate::f2::storage::abi::granule_gp::{sift_r3_mcxt_current, sift_r3_mcxt_switch};
+    use crate::f2::storage::codec::p1::{sift_r3_p1_ctx_mem_allocated, sift_r3_p1_mem_release_os};
+    use crate::f2::storage::l0::delvec::sift_r3_dv_alloc_scratch_cx;
+    use crate::f2::storage::l0::rowbuf::buf_granule::sift_r3_rowbuf_new_named;
+    use crate::f2::storage::l0::rowbuf::sift_r3_rb_ctx_delete;
 
     // SAFETY: creates scratch context, reads slab into RowBuf, publishes part, cleans up context.
     unsafe {
@@ -607,7 +581,7 @@ pub(crate) unsafe fn sift_r3_l0_slab_flush_cold_try(
             return SiftStatus::ErrOom;
         }
         let old = sift_r3_mcxt_switch(cx);
-        let mut rb: *mut crate::r3_f2_gp_ffi::rowbuf_ffi::CRowBuf = core::ptr::null_mut();
+        let mut rb: *mut crate::f2::storage::l0::rowbuf::CRowBuf = core::ptr::null_mut();
         let mut st = sift_r3_rowbuf_new_named(spec.cast(), c"sift rowbuf".as_ptr(), &mut rb, err);
         if st == SiftStatus::Ok {
             let mut pages: *mut u32 = core::ptr::null_mut();
@@ -668,7 +642,7 @@ pub(crate) unsafe fn sift_r3_l0_hot_test_draining_try(
             .cast::<u8>()
             .add(552)
             .cast::<shard_dir::CL0PageIO>();
-        let mut dir = crate::r3_f2_gp_ffi::uniq_ffi::CL0ShardDirData::default();
+        let mut dir = crate::f2::storage::l0::uniq::CL0ShardDirData::default();
         let st = shard_dir::sift_r3_l0_dir_read(io_ptr, anchor, &mut dir, err);
         if st == SiftStatus::Ok {
             *out = dir.draining_slab_blk;

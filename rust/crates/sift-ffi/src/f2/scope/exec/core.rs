@@ -1,18 +1,14 @@
 //! Live C-ABI FFI exports for `src/col/f2/agg/scope/{bin_band,dim_set,cover,keys,window,merge,run_list_cube,topn}.c`.
 
 use core::ffi::c_void;
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_f2_agg::scope::exec::{
     LcAggAccC, LcAggDescC, LcCellC, LcFilterDescC, LcGroupKeyC, ListCubeExecTable, TopRowC,
-    bin_band_agg_mask, bin_band_rows, bucket_end, bucket_start, check_date_utc_bucket_safe,
-    eval_date_col_bound, eval_inf_bound, eval_tz_to_ts_dst, intersect_sorted_keys, lc_dict_find,
-    quarter_end, quarter_of_month, sort_dedup_i64, subset_sorted_i64, topk_month_rows_above,
-    topk_reach_max_req, topn_merge_kway, topn_sort_rows,
+    bin_band_rows, intersect_sorted_keys, lc_dict_find, quarter_end, quarter_of_month,
+    sort_dedup_i64, subset_sorted_i64, topn_merge_kway, topn_sort_rows,
 };
 use sift_f2_agg::two_scope::{DimFilterMatch, DimSetSpec, dim_set_match};
-use sift_f2_cube::shape::scope_month_of;
 
 /// C-ABI mirror of `SiftScopeDimSet` (`src/col/f2/agg/scope/int.h`).
 #[repr(C)]
@@ -86,15 +82,6 @@ pub unsafe extern "C" fn sift_rs_scope_bin_band_rows(bin_n: *const u64, nnull: u
     bin_band_rows(b, nnull, bm)
 }
 
-pub extern "C" fn sift_rs_scope_bin_band_agg_mask(
-    bm: u8,
-    fclause: i32,
-    map_slot_rep: i32,
-    is_count: bool,
-) -> u8 {
-    bin_band_agg_mask(bm, fclause, map_slot_rep, is_count)
-}
-
 /// # Safety
 /// `vals` must point to `n` writable `i64`s when `n > 0`.
 pub unsafe extern "C" fn sift_rs_scope_sort_dedup_i64(vals: *mut i64, n: i32) -> i32 {
@@ -160,157 +147,6 @@ pub unsafe extern "C" fn sift_rs_scope_intersect_keys(
         }
     }
     n as u32
-}
-
-/// Sorts `(key, orig_idx)` pairs by `key` ascending and deduplicates keeping first occurrence.
-/// Writes unique keys to `out_keys` and their original indices to `out_orig_idx`.
-///
-/// # Safety
-/// `keys_in`, `out_keys`, and `out_orig_idx` must be valid for `n` elements when `n > 0`.
-pub unsafe extern "C" fn sift_rs_scope_sort_dedup_key_idx(
-    keys_in: *const i64,
-    n: u32,
-    out_keys: *mut i64,
-    out_orig_idx: *mut u32,
-) -> u32 {
-    if keys_in.is_null() || out_keys.is_null() || out_orig_idx.is_null() || n == 0 {
-        return 0;
-    }
-    // SAFETY: caller guarantees `keys_in` has `n` valid `i64`s.
-    let ks = unsafe { slice::from_raw_parts(keys_in, n as usize) };
-    let mut pairs: Vec<(i64, u32)> = ks.iter().enumerate().map(|(i, &k)| (k, i as u32)).collect();
-    pairs.sort_by_key(|&(k, _)| k);
-    let mut u = 0usize;
-    let mut prev = 0i64;
-    for (k, idx) in pairs {
-        if u == 0 || prev != k {
-            // SAFETY: `out_keys` and `out_orig_idx` have capacity `n >= u + 1`.
-            unsafe {
-                *out_keys.add(u) = k;
-                *out_orig_idx.add(u) = idx;
-            }
-            prev = k;
-            u += 1;
-        }
-    }
-    u as u32
-}
-
-pub extern "C" fn sift_rs_scope_topk_reach_max_req(want: i32) -> u32 {
-    topk_reach_max_req(want)
-}
-
-pub extern "C" fn sift_rs_scope_topk_month_rows_above(
-    month_id: i32,
-    hi_month: i32,
-    hi: i64,
-    row_count: u64,
-    has_time: bool,
-    time_min: i64,
-    time_max: i64,
-) -> u64 {
-    topk_month_rows_above(
-        month_id, hi_month, hi, row_count, has_time, time_min, time_max,
-    )
-}
-
-pub extern "C" fn sift_rs_scope_bucket_start(grain: u32, bucket: i32) -> i64 {
-    bucket_start(grain, bucket)
-}
-
-pub extern "C" fn sift_rs_scope_bucket_end(grain: u32, bucket: i32) -> i64 {
-    bucket_end(grain, bucket)
-}
-
-/// # Safety
-/// `out` and `hi_max` must be valid pointers (`hi_max` may be null when `!upper`).
-pub unsafe extern "C" fn sift_rs_scope_eval_tz_dst(
-    tz_b: i64,
-    n_zones: i32,
-    from1: i64,
-    off0: i64,
-    off1: i64,
-    strat: i32,
-    upper: bool,
-    out: *mut i64,
-    hi_max: *mut bool,
-) -> i32 {
-    let (verdict, val, clear_hi_max) =
-        eval_tz_to_ts_dst(tz_b, n_zones, from1, off0, off1, strat, upper);
-    if verdict == 0 {
-        if !out.is_null() {
-            // SAFETY: caller guarantees `out` is writable.
-            unsafe {
-                *out = val;
-            }
-        }
-        if clear_hi_max && !hi_max.is_null() {
-            // SAFETY: caller guarantees `hi_max` is writable.
-            unsafe {
-                *hi_max = false;
-            }
-        }
-    }
-    verdict
-}
-
-/// # Safety
-/// `out` and optional `hi_max` must be valid pointers.
-pub unsafe extern "C" fn sift_rs_scope_eval_inf_bound(
-    neg_inf: bool,
-    is_date_col: bool,
-    strat: i32,
-    upper: bool,
-    out: *mut i64,
-    hi_max: *mut bool,
-) -> i32 {
-    let (verdict, val, hm) = eval_inf_bound(neg_inf, is_date_col, strat, upper);
-    if verdict == 0 {
-        if !out.is_null() {
-            // SAFETY: caller guarantees `out` is writable.
-            unsafe {
-                *out = val;
-            }
-        }
-        if upper && !hi_max.is_null() {
-            // SAFETY: caller guarantees `hi_max` is writable.
-            unsafe {
-                *hi_max = hm;
-            }
-        }
-    }
-    verdict
-}
-
-/// # Safety
-/// `out` must be a valid writable pointer.
-pub unsafe extern "C" fn sift_rs_scope_eval_date_col_bound(
-    is_date_bound: bool,
-    raw_val: i64,
-    strat: i32,
-    out: *mut i64,
-) -> i32 {
-    let (verdict, val) = eval_date_col_bound(is_date_bound, raw_val, strat);
-    if verdict == 0 && !out.is_null() {
-        // SAFETY: caller guarantees `out` is writable.
-        unsafe {
-            *out = val;
-        }
-    }
-    verdict
-}
-
-pub extern "C" fn sift_rs_scope_check_date_utc_bucket_safe(
-    grain: u32,
-    bucket: i32,
-    t0: i64,
-    t1: i64,
-) -> bool {
-    check_date_utc_bucket_safe(grain, bucket, t0, t1)
-}
-
-pub extern "C" fn sift_rs_scope_month_of_ts(ts: i64) -> i32 {
-    scope_month_of(ts)
 }
 
 // ---- List-Cube FFI (`scope/run_list_cube.c`) ----

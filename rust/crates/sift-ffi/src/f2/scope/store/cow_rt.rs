@@ -3,8 +3,7 @@
 
 use core::ffi::{c_char, c_void};
 use core::mem::size_of;
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_abi::ffi::{CSiftExtent, CSiftManifestScopeRef, CSiftSecDirEntry};
 use sift_abi::format::SIFT_PART_FLAG_SCOPE;
@@ -13,8 +12,8 @@ use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 
 use crate::f2::cube::abi::SiftScopeWriteC;
 use crate::f2::preagg::derived_abi::SiftDerivedRecord;
-use crate::f2d_storage_ffi::abi_structs::CSiftPartDesc;
-use crate::r3_f2_pc_ffi::pg_rs_call;
+use crate::f2::storage::abi::structs::CSiftPartDesc;
+use crate::f2::storage::common::pg_rs_call;
 
 use super::chunk_cow::{
     CScopeCowDir, CScopeCowSpan, sift_rs_f2b_cow_encode, sift_rs_f2b_cow_open, sift_scope_cow_size,
@@ -37,10 +36,10 @@ use super::{
     CScopeDeltaJournalHdr, INVALID_BLOCK_NUMBER, MAX_ALLOC_SIZE, SEC_SCOPE_HDR, SIFT_PAGE_PAYLOAD,
 };
 
-#[allow(unused_imports)]
 use crate::f2::consts::SEC_SCOPE_COW_DIR;
 use crate::f2::scope::common::SIFT_SEC_FLAG_REQUIRED;
-const SIFT_PART_HDR_SIZE: usize = 104;
+
+use crate::f2::consts::SIFT_PART_HDR_SIZE;
 
 pub(crate) unsafe fn enter_mcxt(
     name: *const c_char,
@@ -59,23 +58,9 @@ pub(crate) unsafe fn enter_mcxt(
     Ok((cx, prev))
 }
 
-#[repr(C)]
-struct CSiftSecInput {
-    tag: u16,
-    flags: u16,
-    pad0: u32,
-    data: *const c_void,
-    len: u64,
-    inline_in_header: bool,
-    pad1: [u8; 7],
-    fill: Option<unsafe extern "C" fn(*mut c_void, u64, u64, *mut c_char)>,
-    fill_arg: *mut c_void,
-}
+use crate::f2::storage::granule::part::write_abi::CSecInput;
 
-#[inline]
-const fn maxalign(n: u64) -> u64 {
-    (n + 7) & !7
-}
+use crate::f2::storage::abi::granule::maxalign64 as maxalign;
 
 #[inline]
 const fn payload_pages(len: u64) -> u64 {
@@ -610,7 +595,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_repack_run(
                 let dir_size = sift_scope_cow_size(n);
                 let hdr_len = unsafe { (*hdr_sec).len };
                 let ninline =
-                    ((SIFT_PAGE_PAYLOAD - SIFT_PART_HDR_SIZE - 2 * size_of::<CSiftSecInput>())
+                    ((SIFT_PAGE_PAYLOAD - SIFT_PART_HDR_SIZE - 2 * size_of::<CSecInput>())
                         / size_of::<CSiftExtent>()) as u32;
                 let cost = publication_cost
                     + unsafe {
@@ -661,25 +646,25 @@ pub(crate) unsafe fn sift_f2b_hook_cow_repack_run(
                                 sec: hdr_sec,
                             };
                             let secs = [
-                                CSiftSecInput {
+                                CSecInput {
                                     tag: SEC_SCOPE_HDR,
                                     flags: SIFT_SEC_FLAG_REQUIRED,
-                                    pad0: 0,
+                                    _pad0: 0,
                                     data: ptr::null(),
                                     len: hdr_len,
                                     inline_in_header: false,
-                                    pad1: [0; 7],
+                                    _pad1: [0; 7],
                                     fill: Some(fill_old_hdr_cb),
                                     fill_arg: (&raw mut hdr_src).cast(),
                                 },
-                                CSiftSecInput {
+                                CSecInput {
                                     tag: SEC_SCOPE_COW_DIR,
                                     flags: SIFT_SEC_FLAG_REQUIRED,
-                                    pad0: 0,
+                                    _pad0: 0,
                                     data: enc_ptr,
                                     len: enc_len,
                                     inline_in_header: false,
-                                    pad1: [0; 7],
+                                    _pad1: [0; 7],
                                     fill: None,
                                     fill_arg: ptr::null_mut(),
                                 },

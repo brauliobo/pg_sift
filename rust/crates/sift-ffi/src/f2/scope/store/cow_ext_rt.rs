@@ -3,8 +3,7 @@
 
 use core::ffi::c_void;
 use core::mem::size_of;
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
@@ -16,7 +15,7 @@ use crate::f2::cube::pool::{
     sift_rs_f2a_scpool_append, sift_rs_f2a_scpool_init_blk, sift_rs_f2a_scpool_read,
     sift_scpool_close,
 };
-use crate::r3_f2_pc_ffi::pg_rs_call;
+use crate::f2::storage::common::pg_rs_call;
 
 use super::SIFT_SCOPE_EXTENT_BIT;
 use super::chunk_tree_types::{CScopeChunkReader, CScopeChunkTreeHdr};
@@ -37,7 +36,7 @@ use super::pg_leaf::{
 };
 use super::scan_storage::sift_rs_f2b_write_sections;
 use super::store_structs::{
-    CScopeObjectOutput, CScopeStorageFull, CSiftExtent, CSiftPart, CSiftPartMove, CSiftSecInput,
+    CScopeObjectOutput, CScopeStorageFull, CSecInput, CSiftExtent, CSiftPart, CSiftPartMove,
     sift_pg_fsm_release, sift_pg_horizon_vac_end, sift_pg_maint_step_active,
     sift_pg_maint_step_can_reserve_since, sift_pg_maint_step_lock_waiter,
     sift_pg_manifest_commit_scopes, sift_pg_manifest_read_scopes, sift_pg_mem_budget_maint,
@@ -45,16 +44,10 @@ use super::store_structs::{
     sift_pg_transform_part_blocks,
 };
 
-#[allow(unused_imports)]
-use crate::f2::consts::SEC_SCOPE_ROOT;
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_SCOPE_SPILL_BLK;
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_SCOPE_SPILL_SLOTS;
-use crate::f2::scope::common::SEC_SCOPE_CHUNK;
-use crate::f2::scope::common::SIFT_SCOPEREF_ACTIVE;
-use crate::f2::scope::common::SIFT_SEC_FLAG_REQUIRED;
-use crate::f2::scope::common::SIFT_SMETA_OPEN_LAZY_TOPK;
+use crate::f2::consts::{SEC_SCOPE_ROOT, SIFT_SCOPE_SPILL_BLK, SIFT_SCOPE_SPILL_SLOTS};
+use crate::f2::scope::common::{
+    SEC_SCOPE_CHUNK, SIFT_SCOPEREF_ACTIVE, SIFT_SEC_FLAG_REQUIRED, SIFT_SMETA_OPEN_LAZY_TOPK,
+};
 
 /* ---- Direct Rust implementations of cow_root_ffi hooks ---- */
 
@@ -367,7 +360,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_write_root_hdr_run(
             ptr::copy_nonoverlapping(hot, im.as_mut_ptr().add(pfx_len), tr_r.hot_hdr_len as usize);
         }
     }
-    let sec = CSiftSecInput {
+    let sec = CSecInput {
         tag: SEC_SCOPE_ROOT,
         flags: SIFT_SEC_FLAG_REQUIRED,
         _pad0: 0,

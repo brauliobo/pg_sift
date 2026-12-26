@@ -4,10 +4,10 @@ use core::ffi::{c_int, c_void};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
-use crate::f2d_storage_ffi::abi::CExtent;
-use crate::f2d_storage_ffi::abi_structs::CSiftPart;
-use crate::f2d_storage_ffi::f2_root_host::F2rCall;
-use crate::f2d_storage_ffi::xform_root_cache_ffi::CSiftTransformRootView;
+use crate::f2::storage::abi::base::CExtent;
+use crate::f2::storage::abi::structs::CSiftPart;
+use crate::f2::storage::compact::xform_root_cache::CSiftTransformRootView;
+use crate::f2::storage::root::host::F2rCall;
 
 use super::prims::{CScopeChunkExtent, CTail, sift_f2s3_tail_fsm_action_try};
 
@@ -37,7 +37,7 @@ pub unsafe fn sift_f2s3_tail_xform_root_try(
             *ok_out = false;
             let hblk = (*part).header_blk;
             let pgen = (*part).hdr.part_gen;
-            if crate::f2d_storage_ffi::compact_core_ffi::xform_rcache_api::rcache_lookup_part_try(
+            if crate::f2::storage::compact::exec_core::xform_rcache_api::rcache_lookup_part_try(
                 rel, hblk, pgen, rv_out,
             )? {
                 *ok_out = true;
@@ -46,7 +46,7 @@ pub unsafe fn sift_f2s3_tail_xform_root_try(
             let mut raw = core::ptr::null_mut();
             let mut len = 0u64;
             crate::guard::host_try(|eb| {
-                crate::r3_f2_gp_ffi::f2_part_ffi::read::sift_r3_part_read_section(
+                crate::f2::storage::part::base::read::sift_r3_part_read_section(
                     rel,
                     part.cast(),
                     sift_f2_wire::tags::SiftSectionTag::SecTransformEvent as u16,
@@ -56,12 +56,12 @@ pub unsafe fn sift_f2s3_tail_xform_root_try(
                 )
             })?;
             if !raw.is_null() {
-                if crate::f2d_storage_ffi::compact_core_ffi::xform_rcache_api::parse_root_bytes_try(
+                if crate::f2::storage::compact::exec_core::xform_rcache_api::parse_root_bytes_try(
                     raw, len, rv_out,
                 )? {
                     *ok_out = true;
                 } else {
-                    crate::f2d_storage_ffi::abi::pg_free(raw);
+                    crate::f2::storage::abi::base::pg_free(raw);
                 }
             }
             Ok(())
@@ -141,7 +141,7 @@ pub unsafe fn sift_f2s3_tail_rehome_packed_try(
     t: *const CTail,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { crate::f2d_storage_ffi::f2_root_maint_ffi::pack::rehome_packed_try(rel, from, t, err) }
+    unsafe { crate::f2::storage::root::maint::pack::rehome_packed_try(rel, from, t, err) }
 }
 
 pub unsafe fn sift_f2s3_tail_misc_try(
@@ -154,9 +154,9 @@ pub unsafe fn sift_f2s3_tail_misc_try(
 ) -> SiftStatus {
     if op == 3 {
         unsafe {
-            crate::f2d_storage_ffi::compact_core_ffi::vac_req_plan_api::sift_f2_maint_request(
+            crate::f2::storage::compact::exec_core::vac_req_plan_api::sift_f2_maint_request(
                 rel,
-                crate::f2d_storage_ffi::compact_core_ffi::vac_maint_api::SIFT_MK_COMPACT_PART,
+                crate::f2::storage::compact::exec_core::vac_maint_api::SIFT_MK_COMPACT_PART,
                 a,
                 ptr_arg.cast(),
             );
@@ -215,6 +215,6 @@ pub(super) unsafe fn tail_fsm_u64(
     let st = unsafe {
         sift_f2s3_tail_fsm_action_try(rel, action, a, b, &mut out, core::ptr::null_mut(), &mut eb)
     };
-    crate::f2d_storage_ffi::check_eb(st, &eb)?;
+    crate::f2::storage::common::check_eb(st, &eb)?;
     Ok(out)
 }

@@ -6,8 +6,8 @@ use core::ptr;
 
 use sift_sketches::kll::{KLL_K_DEFAULT, Kll};
 
-use crate::f2_store::common::host_palloc;
-use crate::f2_store::meta::mstats::{
+use crate::f2::storage::common::host_palloc;
+use crate::f2::storage::meta::mstats::{
     SIFT_MCOL_HAS_HIST, SIFT_MCOL_HAS_MCV, SIFT_MCOL_HAS_NDV, SIFT_MCOL_HIST_REST,
     SIFT_MCOL_IS_HASH, SIFT_MCOL_NDV_EXACT, SIFT_MSTATS_HIST_BINS, SIFT_MSTATS_JOINT_MAX,
     SIFT_MSTATS_MAGIC, SIFT_MSTATS_MCV_MAX, SIFT_MSTATS_NDV_REGS, SIFT_MSTATS_VERSION, SiftMStatsC,
@@ -685,7 +685,7 @@ pub unsafe extern "C" fn sift_mstats_merge(
 ) -> *mut c_void {
     // SAFETY: `blobs` and `lens` hold `n` valid entries when `n > 0`.
     let Some(raw_blobs) = (unsafe {
-        crate::f2_store::common::collect_c_blobs(
+        crate::f2::storage::common::collect_c_blobs(
             blobs,
             lens,
             n,

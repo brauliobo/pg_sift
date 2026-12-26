@@ -21,11 +21,11 @@ use super::{
     SIFT_EL_REJECTED_GRANULES_SKIPPED, ensure_col_buf, ensure_col_leaves_impl, fill_one_col_impl,
     fill_scan_tidvec, raise_at_impl, spec_fvec,
 };
-use crate::f2e_f2agg_ffi::pred::CColView;
-use crate::flip5_agg_exec::filter_eval::{sift_clause_pred_reach, sift_clause_union_rows};
+use crate::agg_core::exec::filter_eval::{sift_clause_pred_reach, sift_clause_union_rows};
+use crate::f2::agg::common::{err_failed, err_status};
+use crate::f2::agg::source::pred::CColView;
+use crate::f2::storage::common::pg_rs_call;
 use crate::guard::{opt_slice, opt_slice_mut};
-use crate::r3_f2_pc_ffi::pg_rs_call;
-use crate::r3_f2as_ffi::{err_failed, err_status};
 use sift_abi::agg::SAGG_C_DATUM;
 
 #[inline]

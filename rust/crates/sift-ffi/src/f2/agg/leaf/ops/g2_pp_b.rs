@@ -1,32 +1,14 @@
 //! Rust leaf wrappers & migrated orchestration for `preagg_core_ffi` (replacing `f2_agg_pg_preagg_proj.c`).
-#![allow(unused_imports, dead_code)]
 
-use core::ffi::{c_char, c_int, c_void};
-use core::mem::size_of;
+use core::ffi::{c_int, c_void};
 use core::ptr;
 
-use sift_abi::agg::{
-    SAGG_C_F64, SAGG_C_TEXT, SAGG_COUNT_STAR, SIFT_CELL_INT, SIFT_VEC_LEN, SIFT_VEC_WORDS,
-    SVEC_DATUM, SVEC_STRVIEW,
-};
-use sift_abi::col::SIFT_COLS_INT;
-use sift_abi::pg::{
-    BOOLOID, BYTEAOID, FLOAT8OID, INT2OID, INT4OID, INT8OID, INVALID_BUFFER, JSONBOID, TEXTOID,
-};
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{SiftErrBuf, SiftStatus};
 
-use crate::f2_part_l0_ffi::zone_verdict::SiftColValue;
-use crate::f2e_f2agg_ffi::leaf_bridge::{
-    A_ARRAY_OP, A_DATUM_OP, A_ENV_GLOBALS, A_EXPR_PRED, A_LIST_OP, A_MCXT_CREATE, A_MCXT_QUERY,
-    A_MEM_ALLOC, A_NODE_UNPACK, A_REL_META, A_REL_OPEN_CLOSE, A_STAT_PHASE, A_STORE_META,
-    A_STR_NODE, A_TYPE_OP, F2AggLeafArgs, call_a, call_b, pg_mcxt_alloc, pg_pfree,
+use crate::f2::agg::preagg::core::abi::{CPgPlanRelInfo, CSiftDerivedBase, CSiftDerivedPredicate};
+use crate::f2::storage::leaf_bridge::{
+    A_REL_META, A_STAT_PHASE, A_STORE_META, F2AggLeafArgs, call_a, call_b,
 };
-use crate::f2e_f2agg_ffi::preagg_core_ffi::abi::{
-    CPgEnvState, CPgNodeView, CPgPlanRelInfo, CPgRelInfo, CSiftDerivedBase, CSiftDerivedPredicate,
-};
-use crate::plan_pg_ffi::sift_agg_class;
-
-use crate::f2::agg::consts::NOT_EXPR;
 
 pub(crate) unsafe fn sift_pg_pp_pred_ctx_op(
     op: c_int,
@@ -113,7 +95,7 @@ pub(crate) unsafe fn sift_pg_pp_call_c(
         }
         19 => {
             a = F2AggLeafArgs::ws(0, 5).ps([a0, b0]);
-            unsafe { crate::f2e_f2agg_ffi::leaf_bridge::call_c(202, &mut a, err) == SiftStatus::Ok }
+            unsafe { crate::f2::storage::leaf_bridge::call_c(202, &mut a, err) == SiftStatus::Ok }
         }
         21 => {
             a = F2AggLeafArgs::ws(2, 0).ps([a0, b0, c0]);
@@ -131,7 +113,7 @@ pub(crate) unsafe fn sift_pg_pp_call_c(
             } else {
                 a.w[0] = 16;
                 a.p[0] = a0;
-                a.p[1] = unsafe { crate::f2e_f2agg_ffi::leaf_bridge::pg_mcxt_current() }.cast();
+                a.p[1] = unsafe { crate::f2::storage::leaf_bridge::pg_mcxt_current() }.cast();
                 if unsafe { call_b(101, &mut a, err) } != SiftStatus::Ok {
                     return false;
                 }
@@ -142,7 +124,7 @@ pub(crate) unsafe fn sift_pg_pp_call_c(
                     a0,
                     b0,
                     p,
-                    unsafe { crate::f2e_f2agg_ffi::leaf_bridge::pg_mcxt_current() }.cast(),
+                    unsafe { crate::f2::storage::leaf_bridge::pg_mcxt_current() }.cast(),
                 ]);
                 if unsafe { call_b(101, &mut sv, err) } != SiftStatus::Ok {
                     return false;
@@ -157,7 +139,7 @@ pub(crate) unsafe fn sift_pg_pp_call_c(
         25 => {
             let mut ok = false;
             let st = unsafe {
-                crate::f2e_f2agg_ffi::map_contract_ffi::plan::sift_rs_map_preagg_plan_match(
+                crate::f2::agg::map::contract::plan::sift_rs_map_preagg_plan_match(
                     a0.cast(),
                     b0,
                     c0.cast(),
@@ -171,7 +153,7 @@ pub(crate) unsafe fn sift_pg_pp_call_c(
             st == SiftStatus::Ok && ok
         }
         26 => {
-            let (st, r) = unsafe { crate::f2e_f2agg_ffi::leaf_bridge::lb(104, 2, 4, &[a0], err) };
+            let (st, r) = unsafe { crate::f2::storage::leaf_bridge::lb(104, 2, 4, &[a0], err) };
             if st == SiftStatus::Ok {
                 unsafe { *b0.cast::<*mut c_void>() = r.p[1] };
             }
@@ -179,7 +161,7 @@ pub(crate) unsafe fn sift_pg_pp_call_c(
         }
         28 => {
             let (st, r) =
-                unsafe { crate::f2e_f2agg_ffi::leaf_bridge::lc(202, 0, 5, &[a0, d0, b0], err) };
+                unsafe { crate::f2::storage::leaf_bridge::lc(202, 0, 5, &[a0, d0, b0], err) };
             if st == SiftStatus::Ok {
                 unsafe { *c0.cast::<bool>() = r.b[0] };
             }
@@ -370,7 +352,7 @@ pub(crate) unsafe fn sift_pg_pp_plan_op(
             let mut cs = 0.0f64;
             let mut oid = 0u32;
             unsafe {
-                let _ = crate::f2e_f2agg_ffi::leaf_f2e::scan_b::sift_rs_map_month_day_pair(
+                let _ = crate::f2::agg::leaf::ops::scan_b::sift_rs_map_month_day_pair(
                     root,
                     rel,
                     *ptrs,

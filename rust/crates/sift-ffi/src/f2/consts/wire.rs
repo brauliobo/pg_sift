@@ -1,7 +1,5 @@
 //! Canonical Format 2 wire section tags and section flags.
 
-#![allow(dead_code)]
-
 pub const SEC_AGG_TOTALS: u16 = 534;
 pub const SEC_COL_STATS: u16 = 526;
 pub const SEC_COMPACT_LINEAGE: u16 = 532;

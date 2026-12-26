@@ -709,7 +709,7 @@ pub unsafe extern "C" fn sift_rs_f2a_sbld_raw_next(
     };
     let pool = v.end_nodes;
     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    let cur_cx = unsafe { crate::flip5_agg_exec::sift_host_current_mcxt() };
+    let cur_cx = unsafe { crate::agg_core::exec::sift_host_current_mcxt() };
     // SAFETY: initializes `end_work.nodes` entries pool.
     crate::try_status!(unsafe { sift_rs_f2a_scpool_init_entries(pool, cur_cx, err) });
     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.

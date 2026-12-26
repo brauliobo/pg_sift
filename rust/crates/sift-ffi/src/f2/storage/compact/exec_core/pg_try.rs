@@ -7,30 +7,29 @@ use core::mem::needs_drop;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::f2d_storage_ffi::abi::{
+use crate::f2::storage::abi::base::{
     CExtent, CGranuleDesc, sift_f2d_mcxt_delete, sift_f2d_mcxt_switch,
 };
-use crate::f2d_storage_ffi::abi_structs::{
+use crate::f2::storage::abi::structs::{
     CSiftCompactCut, CSiftPart, CSiftPartDesc, CSiftPartSpec, CSiftPartitionEntry,
 };
-use crate::f2d_storage_ffi::err_from_buf;
-use crate::f2d_storage_ffi::xform_draft_ffi::CSiftTransformDraft;
-use crate::f2d_storage_ffi::xform_log_ffi::CSiftTransformPrepared;
-use crate::r3_core_ffi::memtrack::sift_mem_delete_release;
-use crate::r3_core_ffi::part_lock::sift_part_lock_release;
-use crate::r3_f2_pc_ffi::{pg_rs_call, pg_rs_call_out};
+use crate::f2::storage::common::{err_from_buf, pg_rs_call, pg_rs_call_out};
+use crate::f2::storage::compact::xform_draft::CSiftTransformDraft;
+use crate::f2::storage::compact::xform_log::CSiftTransformPrepared;
+use crate::sys::crt::memtrack::sift_mem_delete_release;
+use crate::sys::crt::part_lock::sift_part_lock_release;
 
 use super::xform_log_api::sift_transform_dep_hint_end;
 
-pub use crate::f2::storage::abi::consts::PG_EXCLUSIVE_LOCK;
-pub use crate::f2::storage::abi::consts::SIFT_F2_SPLIT_LOCK_BLKNO;
-pub use crate::f2::storage::abi::consts::SIFT_PART_CHANGE;
-pub use crate::f2::storage::abi::consts::SIFT_PART_COMPACT;
+pub use crate::f2::storage::abi::consts::{
+    PG_EXCLUSIVE_LOCK, SIFT_F2_SPLIT_LOCK_BLKNO, SIFT_PART_CHANGE, SIFT_PART_COMPACT,
+};
 pub const SIFT_F2_LINEAGE_LOCK_BLKNO: u32 = 4_294_965_253;
 pub use crate::f2::storage::abi::consts::SIFT_MAX_PART_LEVEL;
 pub const SIFT_COMPACT_ADOPT_MAX: i64 = 1_073_741_823;
 pub(crate) use crate::abi::SIFT_BUDGET_MAINT_MEM;
-pub const SIFT_BLCKSZ: usize = 8192;
+
+pub use crate::f2::consts::SIFT_BLCKSZ;
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -177,7 +176,7 @@ pub struct CSiftCompactFold {
             *mut u64,
             *mut u64,
             *mut u64,
-            *mut *mut crate::f2d_storage_ffi::compact_digest_ffi::CTransformColDigest,
+            *mut *mut crate::f2::storage::compact::digest::CTransformColDigest,
             *mut u32,
         ) -> bool,
     >,
@@ -242,16 +241,13 @@ unsafe extern "C" {
 
 }
 
-#[inline]
-unsafe fn sift_f2st_phase_visit(which: c_int) {
-    unsafe { crate::f2::storage::abi::sift_f2st_phase_visit(which) };
-}
+use crate::f2::storage::compact::exec_core::f2cv_vac_op::sift_f2st_phase_visit;
 
 #[inline]
 pub(crate) unsafe fn sift_f2c_compact_visit(tag: c_int) {
     unsafe { sift_f2st_phase_visit(75 + (tag - 30)) };
 }
-pub(crate) use crate::f2d_storage_ffi::compact_core_ffi::f2cv_op::{
+pub(crate) use crate::f2::storage::compact::exec_core::f2cv_op::{
     sift_f2c_gate, sift_f2c_holdoff_count, sift_f2c_interrupts_hold, sift_f2c_page_lock,
     sift_f2c_page_unlock, sift_f2c_rowbuf_caps,
 };
@@ -268,12 +264,12 @@ const SIFT_PARTENTRY_HAS_COL_DELTA_U32: u32 = 1 << 5;
 /// # Safety
 /// Caller upholds `sift_compact_filter_row` preconditions for `rb`, `r`, and `arg`.
 pub(crate) unsafe extern "C" fn compact_filter_row_tramp(
-    rb: *mut crate::f2_part_l0_ffi::rowbuf_sort::SiftRowBuf,
+    rb: *mut crate::f2::storage::l0::rowbuf_sort::SiftRowBuf,
     r: c_int,
     arg: *mut c_void,
 ) -> bool {
     // SAFETY: forwards to `sift_compact_filter_row`.
-    unsafe { crate::f2d_storage_ffi::compact_walk_api::sift_compact_filter_row(rb.cast(), r, arg) }
+    unsafe { crate::f2::storage::compact::walk::sift_compact_filter_row(rb.cast(), r, arg) }
 }
 
 /// Rust port of `static inline sift_rowbuf_row_cap()`.
@@ -299,7 +295,7 @@ pub(crate) fn rowbuf_elem_cap() -> u32 {
 /// # Safety
 /// `rb` must point to a valid `CSiftRowBuf`.
 pub(crate) unsafe fn rowbuf_at_cap(
-    rb: *const crate::f2d_storage_ffi::abi_structs::CSiftRowBuf,
+    rb: *const crate::f2::storage::abi::structs::CSiftRowBuf,
     extra_rows: c_int,
 ) -> bool {
     let (mut max_rows, mut max_elems) = (0, 0u32);
@@ -376,7 +372,7 @@ pub(crate) unsafe fn part_l0_head(rel: *mut c_void, e: *const CSiftPartitionEntr
         if ((*e).flags & SIFT_PARTENTRY_TAIL_BACKED) == 0 {
             return (*e).l0_slab_blk;
         }
-        let mut tv: crate::f2d_storage_ffi::abi_structs::CSiftPartTailView = core::mem::zeroed();
+        let mut tv: crate::f2::storage::abi::structs::CSiftPartTailView = core::mem::zeroed();
         sift_part_tail_read(rel, e, &mut tv);
         tv.l0_head
     }
@@ -392,7 +388,7 @@ pub(crate) unsafe fn part_pd_head(rel: *mut c_void, e: *const CSiftPartitionEntr
         if ((*e).flags & SIFT_PARTENTRY_TAIL_BACKED) == 0 {
             return (*e).pend_del_blk;
         }
-        let mut tv: crate::f2d_storage_ffi::abi_structs::CSiftPartTailView = core::mem::zeroed();
+        let mut tv: crate::f2::storage::abi::structs::CSiftPartTailView = core::mem::zeroed();
         sift_part_tail_read(rel, e, &mut tv);
         tv.pd_head
     }
@@ -411,7 +407,7 @@ pub(crate) unsafe fn part_has_col_delta(rel: *mut c_void, e: *const CSiftPartiti
         if ((*e).flags & SIFT_PARTENTRY_TAIL_BACKED) == 0 {
             return true;
         }
-        let mut tv: crate::f2d_storage_ffi::abi_structs::CSiftPartTailView = core::mem::zeroed();
+        let mut tv: crate::f2::storage::abi::structs::CSiftPartTailView = core::mem::zeroed();
         sift_part_tail_read(rel, e, &mut tv);
         tv.has_col_delta
     }
@@ -686,7 +682,7 @@ impl Drop for DepHintGuard {
 pub(crate) unsafe fn sift_col_delta_fold_gens(
     rel: *mut c_void,
     e: *const CSiftPartitionEntry,
-    parts: *const crate::f2d_storage_ffi::abi_structs::CSiftPartDesc,
+    parts: *const crate::f2::storage::abi::structs::CSiftPartDesc,
     np: c_int,
     horizon: u64,
     all: bool,
@@ -695,12 +691,12 @@ pub(crate) unsafe fn sift_col_delta_fold_gens(
 ) -> c_int {
     // SAFETY: forwards directly to the Rust `sift_col_delta_fold_gens` entrypoint.
     unsafe {
-        crate::r3_tbl2_ffi::cd_api_io::sift_col_delta_fold_gens(
+        crate::table::cd::api_io::sift_col_delta_fold_gens(
             rel,
             e.cast(),
             parts.cast(),
             np,
-            crate::r3_core_ffi::CFullTransactionId { value: horizon },
+            crate::sys::crt::CFullTransactionId { value: horizon },
             all,
             out,
             limit,
@@ -713,14 +709,14 @@ pub(crate) unsafe fn sift_col_delta_gc(
     part_id: u64,
     key_lo: *const u8,
     horizon: u64,
-) -> crate::r3_tbl2_ffi::cd_fold::CSiftColDeltaGc {
+) -> crate::table::cd::fold::CSiftColDeltaGc {
     // SAFETY: forwards directly to the Rust `sift_col_delta_gc` entrypoint.
     unsafe {
-        crate::r3_tbl2_ffi::cd_api_io::sift_col_delta_gc(
+        crate::table::cd::api_io::sift_col_delta_gc(
             rel,
             part_id,
             key_lo,
-            crate::r3_core_ffi::CFullTransactionId { value: horizon },
+            crate::sys::crt::CFullTransactionId { value: horizon },
         )
     }
 }

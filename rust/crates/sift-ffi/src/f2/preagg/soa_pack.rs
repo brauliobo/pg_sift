@@ -4,8 +4,7 @@
 
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_f2_preagg::compact::pack_granule;
 use sift_f2_preagg::soa_pack::{SIFT_PAG_SOA_MIN_CELLS, SIFT_SOA_SLICE_SEEK_BLOCKS, soa_gran_pack};
@@ -18,13 +17,12 @@ use sift_f2_preagg::wire::{
     SIFT_PREAGG_SOA_VERSION, SIFT_PREAGG_VERSION, WireLayout,
 };
 
-use crate::f2_derived_compact_ffi::preagg_rollup::{
-    sift_preagg_rollup_elidable, sift_preagg_rollup_elide,
+use crate::f2::storage::abi::SiftPartBuf;
+use crate::f2::storage::common::{
+    host_alloc_bytes, host_free_ptr, part_buf_append, part_buf_free, read_u64_le,
 };
-use crate::f2_derived_compact_ffi::preagg_types::SiftPreaggCubeDesc;
-use crate::f2_derived_compact_ffi::{
-    SiftPartBuf, host_alloc_bytes, host_free_ptr, part_buf_append, part_buf_free, read_u64_le,
-};
+use crate::f2::storage::preagg::rollup::{sift_preagg_rollup_elidable, sift_preagg_rollup_elide};
+use crate::f2::storage::preagg::types::SiftPreaggCubeDesc;
 
 use super::soa_read::host_alloc_copy;
 use super::{
@@ -88,18 +86,9 @@ const fn zero_cube_desc() -> SiftPreaggCubeDesc {
     }
 }
 
-#[inline]
-const fn align8(n: usize) -> usize {
-    (n + 7) & !7
-}
+use crate::f2::storage::compact::exec_core::par_api::maxalign as align8;
 
-#[inline]
-fn pad8_vec(out: &mut Vec<u8>) {
-    let rem = out.len() & 7;
-    if rem != 0 {
-        out.resize(out.len() + (8 - rem), 0);
-    }
-}
+use crate::f2::storage::codec::blob::pad8 as pad8_vec;
 
 /// Decodes `ncells` C AoS cells into safe Rust `PreaggCell`s.
 ///

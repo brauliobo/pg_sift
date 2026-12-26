@@ -2,10 +2,7 @@
 
 use super::*;
 
-#[inline]
-pub(super) unsafe fn sift_f2c_current_mem_ctx() -> *mut HostMemCtx {
-    unsafe { (crate::f2::preagg::pdl_pg::preagg_core::sift_f2c_current_mem_ctx()).cast() }
-}
+pub(super) use crate::f2::preagg::api::am_bridge::sift_f2c_current_mem_ctx;
 #[inline]
 pub(super) unsafe fn sift_derived_identity(
     base: *const c_void,
@@ -18,7 +15,7 @@ pub(super) unsafe fn sift_derived_base_close(base: *mut c_void, heap: *mut c_voi
     unsafe { crate::f2::preagg::pdl_pg::derived_bind::sift_derived_base_close(base.cast(), heap) }
 }
 #[inline]
-pub(super) unsafe fn sift_preagg_verdict(index: *mut c_void) -> *mut c_void {
+pub(crate) unsafe fn sift_preagg_verdict(index: *mut c_void) -> *mut c_void {
     unsafe { (crate::f2::preagg::pdl_pg::preagg_core::sift_preagg_verdict(index)).cast() }
 }
 #[inline]
@@ -42,7 +39,7 @@ pub(super) unsafe fn sift_bsort_begin_raw(
     arg: *mut c_void,
 ) -> *mut c_void {
     unsafe {
-        (crate::r3_apc_ffi::bsort_cursor::sift_bsort_begin_raw(
+        (crate::agg_core::plan::bsort_cursor::sift_bsort_begin_raw(
             cx,
             budget as _,
             limit,
@@ -56,7 +53,7 @@ pub(super) unsafe fn sift_bsort_begin_raw(
 }
 #[inline]
 pub(super) unsafe fn sift_maint_skip(reason: c_int) {
-    crate::maint_pg_ffi::runtime_loops::sift_maint_skip(reason as _)
+    crate::sys::maint::runtime_loops::sift_maint_skip(reason as _)
 }
 #[inline]
 pub(super) unsafe fn sift_compact_lineage_source_gens(
@@ -65,43 +62,33 @@ pub(super) unsafe fn sift_compact_lineage_source_gens(
     out: *mut c_void,
 ) {
     unsafe {
-        crate::f2d_storage_ffi::compact_core_ffi::xform_lineage_api::sift_compact_lineage_source_gens(rel, part.cast(), out)
+        crate::f2::storage::compact::exec_core::xform_lineage_api::sift_compact_lineage_source_gens(
+            rel,
+            part.cast(),
+            out,
+        )
     }
 }
 #[inline]
-pub(super) unsafe fn sift_part_open_desc(
+pub(crate) unsafe fn sift_part_open_desc(
     rel: *mut c_void,
     desc: *const SiftPartDesc,
     pid: u32,
 ) -> *mut c_void {
-    unsafe { crate::r3_f2_gp_ffi::f2_part_ffi::api::sift_part_open_desc(rel, desc.cast(), pid) }
+    unsafe { crate::f2::storage::part::base::api::sift_part_open_desc(rel, desc.cast(), pid) }
 }
 #[inline]
 pub(super) unsafe fn sift_part_blocks(part: *const c_void, n_out: *mut c_int) -> *mut SiftExtentC {
-    unsafe { (crate::r3_f2_gp_ffi::f2_part_ffi::api::sift_part_blocks(part, n_out)).cast() }
+    unsafe { (crate::f2::storage::part::base::api::sift_part_blocks(part, n_out)).cast() }
 }
-#[inline]
-pub(super) unsafe fn sift_part_view_section(
-    rel: *mut c_void,
-    part: *const c_void,
-    sec: *const crate::r3_f2_gp_ffi::f2_part_ffi::CSecDirEntry,
-) -> *const c_void {
-    unsafe { crate::r3_f2_gp_ffi::f2_part_ffi::api::sift_part_view_section(rel, part, sec.cast()) }
-}
-#[inline]
-pub(super) unsafe fn sift_part_section_length(
-    rel: *mut c_void,
-    part: *const c_void,
-    sec: *const crate::r3_f2_gp_ffi::f2_part_ffi::CSecDirEntry,
-) -> u64 {
-    unsafe {
-        crate::r3_f2_gp_ffi::f2_part_ffi::api::sift_part_section_length(rel, part, sec.cast())
-    }
-}
+pub(super) use crate::f2::preagg::api::build_cube::sift_part_view_section;
+pub(super) use crate::f2::preagg::api::engine_v2::sift_part_section_length;
 #[inline]
 pub(super) unsafe fn sift_f2_inspect_free(rel: *mut c_void) -> CF2Free {
     unsafe {
-        crate::f2::preagg::pod_cast(crate::f2::manifest::rt_inspect::sift_f2_inspect_free(rel))
+        crate::f2::preagg::common::pod_cast(crate::f2::manifest::rt_inspect::sift_f2_inspect_free(
+            rel,
+        ))
     }
 }
 #[inline]
@@ -111,17 +98,13 @@ pub(super) unsafe fn sift_f2_reclaimable_blocks(
     top: u32,
 ) -> u64 {
     unsafe {
-        crate::f2d_storage_ffi::f2_tail_ffi::rehome::sift_f2_reclaimable_blocks(
-            rel,
-            meta.cast(),
-            top,
-        )
+        crate::f2::storage::root::tail::rehome::sift_f2_reclaimable_blocks(rel, meta.cast(), top)
     }
 }
 #[inline]
 pub(super) unsafe fn sift_fsm_tail_coarse(rel: *mut c_void, hw: u32, nblocks: u32) -> CTailCoarse {
     unsafe {
-        crate::f2::preagg::pod_cast(crate::f2::manifest::fsm_entry::sift_fsm_tail_coarse(
+        crate::f2::preagg::common::pod_cast(crate::f2::manifest::fsm_entry::sift_fsm_tail_coarse(
             rel, hw, nblocks,
         ))
     }
@@ -136,8 +119,8 @@ pub(super) unsafe fn sift_part_move_tail_guarded(
     guard: *mut c_void,
 ) -> CPartMove {
     unsafe {
-        crate::f2::preagg::pod_cast(
-            crate::r3_f2_gp_ffi::f2_part_ffi::api::sift_part_move_tail_guarded(
+        crate::f2::preagg::common::pod_cast(
+            crate::f2::storage::part::base::api::sift_part_move_tail_guarded(
                 index,
                 p,
                 cut,
@@ -161,7 +144,7 @@ pub(super) unsafe fn sift_fsm_release(
 }
 #[inline]
 pub(super) unsafe fn sift_pacer_defer(tier: c_int, relid: u32) -> bool {
-    crate::maint_pg_ffi::pacer::sift_pacer_defer(tier as _, relid)
+    crate::sys::maint::pacer::sift_pacer_defer(tier as _, relid)
 }
 #[inline]
 pub(super) unsafe fn sift_fsm_tail_shrink(
@@ -169,7 +152,7 @@ pub(super) unsafe fn sift_fsm_tail_shrink(
     aggressive: bool,
 ) -> CTailShrinkResult {
     unsafe {
-        crate::f2::preagg::pod_cast(crate::f2::manifest::fsm_entry::sift_fsm_tail_shrink(
+        crate::f2::preagg::common::pod_cast(crate::f2::manifest::fsm_entry::sift_fsm_tail_shrink(
             index, aggressive,
         ))
     }
@@ -184,7 +167,7 @@ pub(super) unsafe fn sift_f2_check_part(
     rows: *mut u64,
 ) {
     unsafe {
-        crate::f2d_storage_ffi::f2_check_ffi::sift_f2_check_part(
+        crate::f2::storage::root::check::sift_f2_check_part(
             index,
             spec.cast(),
             entry.cast(),

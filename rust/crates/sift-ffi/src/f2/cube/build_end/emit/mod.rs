@@ -22,7 +22,7 @@ unsafe fn build_end_emit(
         (v, sp)
     };
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let wide = unsafe { *v.total_granules } > SIFT_TOPK_COMPACT_GRANS;
+    let wide = unsafe { *v.total_granules } > SIFT_TOPK_COMPACT_GRANS as u32;
     let has_time = sp.time_leaf >= 0;
     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
     let old_cx = unsafe { sift_f2a_mcxt_switch(v.run_cx) };
@@ -57,7 +57,7 @@ unsafe fn build_end_emit(
         if !sp.list_meas.is_null() {
             let lm = &*sp
                 .list_meas
-                .cast::<crate::flip3_f2_storage::cube_meas_ffi::CListMeasures>();
+                .cast::<crate::f2::storage::cube::meas::CListMeasures>();
             if lm.n > 0 {
                 bin_meas = mm_and(bin_meas, mm_low_bits(u32::from(lm.entry[0].avg_slot)));
             }

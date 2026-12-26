@@ -3,8 +3,7 @@
 
 use core::ffi::{c_char, c_void};
 use core::mem::size_of;
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_f2_derived::lookup::{
     SIFT_LDEP_HDR_BYPASS_ONLY, SIFT_LDEP_HDR_HAS_RDEP, SIFT_LDEP_HDR_HAS_REFS,
@@ -12,10 +11,8 @@ use sift_f2_derived::lookup::{
     SIFT_LOOKUP_DEPS_VERSION_V2,
 };
 
-use crate::f2_derived_compact_ffi::derived::{
-    sift_deps_pool_parse, sift_deps_pooled_refs_validate,
-};
-use crate::f2_part_l0_ffi::rdep_read::{sift_rdep_validate, sift_rdep_validate_header};
+use crate::f2::storage::derived::core::{sift_deps_pool_parse, sift_deps_pooled_refs_validate};
+use crate::f2::storage::l0::rdep_read::{sift_rdep_validate, sift_rdep_validate_header};
 
 use super::lookup_deps::{
     SiftDerivedListPart, SiftLookupDepsHdr, SiftLookupDepsSlot, align8, deps_slot_validate,

@@ -10,24 +10,21 @@ use std::collections::HashMap;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_f2_part::tid_locate::{GranSlotC, TidSlotC, build_tid_index_slots, fill_tid_slots_tree};
-use sift_f2_wire::tags::SiftSectionTag;
 use sift_host::SiftError;
 
-use crate::f2d_storage_ffi::abi::CRelFileLocator;
-use crate::f2d_storage_ffi::abi_structs::CSiftPartitionEntry;
-use crate::f2d_storage_ffi::err_from_buf;
-use crate::f2d_storage_ffi::f2_cache_ffi::CSiftPlanSnapshot;
-use crate::f2d_storage_ffi::pg_prims::sift_f2_pg_check_interrupts_try;
+use crate::f2::storage::abi::base::CRelFileLocator;
+use crate::f2::storage::common::err_from_buf;
+use crate::f2::storage::l0::delvec::CChainStamp;
+use crate::f2::storage::root::cache::CSiftPlanSnapshot;
+use crate::f2::storage::root::pg_prims::sift_f2_pg_check_interrupts_try;
 use crate::r3_aex_ffi::sift_host_mcxt_register_cb;
-use crate::r3_core_ffi::cachebudget_evict::{
+use crate::sys::crt::cachebudget_evict::{
     sift_cache_limit_bytes, sift_cache_tick, sift_cache_used_in_xact,
 };
-use crate::r3_f2_gp_ffi::delvec_ffi::CChainStamp;
 
 pub(super) const GRAN_INDEX_MIN_GRANULES: u32 = 16;
 pub(super) const GRAN_DIR_CANDIDATES: usize = 4;
 const TID_INDEX_MAX: usize = 64;
-#[allow(unused_imports)]
 pub(super) use crate::abi::consts::SEC_TID_HASH;
 
 #[derive(Copy, Clone, Eq, PartialEq, Hash)]
@@ -202,7 +199,6 @@ thread_local! {
     static TIDS: RefCell<TidCache> = RefCell::new(TidCache::new());
 }
 
-#[allow(unused_imports)]
 pub use crate::f2::storage::col_delta::CSiftF2Loc;
 
 #[derive(Debug)]
@@ -283,7 +279,6 @@ pub unsafe extern "C" fn sift_f2s3_loc_evict_one_rs(_ctx: *mut c_void) -> bool {
     true
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn f2_locate_invalidate(relid: u32) {
     TIDS.with(|c| {
         let mut st = c.borrow_mut();
@@ -321,7 +316,6 @@ pub unsafe extern "C" fn f2_locate_invalidate(relid: u32) {
     });
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn f2_locate_forget(locator: *const c_void) {
     if locator.is_null() {
         return;
@@ -339,7 +333,6 @@ pub unsafe extern "C" fn f2_locate_forget(locator: *const c_void) {
     });
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn f2_locate_invalidate_hits(hashvalue: u32) {
     let relids: Vec<u32> = TIDS.with(|c| {
         c.borrow()
@@ -524,9 +517,9 @@ pub(super) unsafe fn acquire_tid_index(
 
 pub use super::locate_ops::*;
 
-use crate::f2d_storage_ffi::f2_tail_ffi::prims::sift_f2s3_chk_mcxt_create_try;
+use crate::f2::storage::common::{pg_mcxt_delete, pg_rs_call_out};
+use crate::f2::storage::root::tail::prims::sift_f2s3_chk_mcxt_create_try;
 use crate::guard::run_ffi;
-use crate::r3_f2_pc_ffi::{pg_mcxt_delete, pg_rs_call_out};
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn locate_checked_packed_res(
@@ -541,13 +534,13 @@ pub(crate) unsafe fn locate_checked_packed_res(
 ) -> Result<bool, SiftError> {
     let mut pins = ptr::null_mut();
     let mut ceb = SiftErrBuf::zeroed();
-    crate::f2d_storage_ffi::check_eb(
+    crate::f2::storage::common::check_eb(
         unsafe { sift_f2s3_chk_mcxt_create_try(c"sift f2 visit".as_ptr(), &mut pins, &mut ceb) },
         &ceb,
     )?;
     let res = (|| -> Result<bool, SiftError> {
         let mut staged = false;
-        crate::f2d_storage_ffi::check_eb(
+        crate::f2::storage::common::check_eb(
             unsafe { sift_f2s3_loc_stage_flush_if_try(rel, tid, &mut staged, &mut ceb) },
             &ceb,
         )?;
@@ -574,7 +567,7 @@ pub(crate) unsafe fn locate_checked_packed_res(
                 &mut ceb,
             )
         };
-        crate::f2d_storage_ffi::check_eb(st, &ceb)?;
+        crate::f2::storage::common::check_eb(st, &ceb)?;
         Ok(found)
     })();
     unsafe { pg_mcxt_delete(pins) };
@@ -582,7 +575,6 @@ pub(crate) unsafe fn locate_checked_packed_res(
 }
 
 #[allow(clippy::too_many_arguments)]
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_locate_checked_packed(
     rel: *mut c_void,
     store: *mut c_void,

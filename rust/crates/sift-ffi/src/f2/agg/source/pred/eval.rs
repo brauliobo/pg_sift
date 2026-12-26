@@ -1,32 +1,24 @@
 use core::cmp::Ordering;
 use core::ffi::{c_char, c_int};
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
-use crate::f2_part_l0_ffi::zone_verdict::{SiftColDef, SiftColPred};
-use crate::f2e_f2agg_ffi::pg_f8_cmp;
-use crate::f2e_f2agg_ffi::pred_ext::{
+use crate::f2::agg::common::pg_f8_cmp;
+use crate::f2::agg::source::pred_ext::{
     CSiftArrQuery, SIFT_LIKE_NO, SIFT_LIKE_YES, iin_set_new_in, sift_f2_arr_match,
     sift_f2_iin_set_free, sift_f2_iin_set_new, sift_f2_iin_test, sift_f2_iprefix_test,
 };
+use crate::f2::storage::l0::zone_verdict::{SiftColDef, SiftColPred};
 
 use super::*;
 use sift_abi::SiftErrBuf;
 
-#[inline]
-const fn col_pred_is_bound(op: u32) -> bool {
-    matches!(
-        op,
-        SIFT_COLOP_LT | SIFT_COLOP_LE | SIFT_COLOP_GT | SIFT_COLOP_GE
-    )
-}
+use crate::f2::agg::map::month_day::pred_is_bound as col_pred_is_bound;
 
 /// Returns whether a string predicate's collation prevents bytewise evaluation
 /// (`sift_f2_collation_undecided`).
 ///
 /// # Safety
 /// `p` must be a valid `SiftColPred` pointer.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_collation_undecided(p: *const SiftColPred) -> bool {
     if p.is_null() {
         return false;
@@ -163,7 +155,7 @@ pub unsafe extern "C" fn sift_f2_str_verdict(
 
 #[inline]
 fn col_def_shape(d: &SiftColDef) -> i32 {
-    i32::from(crate::am_table_ffi::col_api::col_shape_of(
+    i32::from(crate::table::col::api::col_shape_of(
         d.lane, d.col_type, d.flags, d.lanes,
     ))
 }
@@ -440,7 +432,6 @@ unsafe fn str_row(p: *const SiftColPred, ps: *mut CSiftPredSet, cv: &CColView, r
 ///
 /// # Safety
 /// `d`, `p`, and `cv` must be valid pointers with row `r` in bounds; `ps` may be null or valid.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_pred_row(
     d: *const SiftColDef,
     p: *const SiftColPred,
@@ -551,7 +542,6 @@ pub unsafe extern "C" fn sift_f2_pred_row(
 ///
 /// # Safety
 /// `d`, `p`, `cv`, and `sel` (covering `n` bits) must be valid pointers.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_pred_int_refuse(
     d: *const SiftColDef,
     p: *const SiftColPred,

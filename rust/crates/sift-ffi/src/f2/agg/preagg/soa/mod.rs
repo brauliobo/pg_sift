@@ -4,7 +4,7 @@
 //! - `sift_agg_preagg_build_read_spec`
 //! - `sift_agg_preagg_fold_soa`
 
-pub(crate) use crate::f2e_f2agg_ffi::leaf_f2e::{
+pub(crate) use crate::f2::agg::leaf::ops::{
     sift_f2e_pg_soa_build_read_spec_masks, sift_f2e_pg_soa_finish_batch,
     sift_f2e_pg_soa_fold_prepare,
 };
@@ -13,24 +13,21 @@ pub(crate) mod fold;
 pub use fold::*;
 
 use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_vec::VEC_WORDS;
 
-use crate::agg_exec_f2_ffi::CSiftVec;
-use crate::f2_part_l0_ffi::zone_verdict::SiftColPred;
-use crate::f2e_f2agg_ffi::agg_totals::CAggAcc;
-use crate::f2e_f2agg_ffi::preagg_elem_month::{
-    CSiftF2GranOffer, CSiftPreaggCubeDesc, SIFT_DATEBIN_DAY, SIFT_PAG_MONTH_DAY_MAX,
-    SIFT_PAG_MONTH_DAY_MIN, SIFT_PDIM_DATE_DAY, SIFT_PDIM_DATE_YEAR, SIFT_PDIM_DICT32,
-    SIFT_PDIM_INT64, SIFT_PDIM_MONTH, SIFT_PREAGG_MAX_DIMS, SIFT_PREAGG_MAX_MEAS,
-    SIFT_TS_END_VALID, SIFT_TS_MIN_VALID, pag_date_month,
+use crate::agg_core::exec::{CSiftGranuleDict, CSiftVec};
+use crate::f2::agg::preagg::elem_month::{
+    CSiftF2GranOffer, CSiftPreaggCubeDesc, SIFT_PAG_MONTH_DAY_MAX, SIFT_PAG_MONTH_DAY_MIN,
+    SIFT_PDIM_DICT32, SIFT_PDIM_INT64, SIFT_PDIM_MONTH, SIFT_PREAGG_MAX_DIMS, SIFT_PREAGG_MAX_MEAS,
+    pag_date_month,
 };
-use crate::f2e_f2agg_ffi::preagg_scope::CSiftKeyDict;
-use crate::f2e_f2agg_ffi::preagg_time::CSiftPreaggQual;
-use crate::f2e_f2agg_ffi::two_preagg_star_read::{CSiftPreaggDimBound, CSiftPreaggReadSpec};
-use crate::flip5_agg_exec::CSiftGranuleDict;
+use crate::f2::agg::preagg::scope::CSiftKeyDict;
+use crate::f2::agg::preagg::time::CSiftPreaggQual;
+use crate::f2::agg::source::totals::CAggAcc;
+use crate::f2::agg::two::star_read::{CSiftPreaggDimBound, CSiftPreaggReadSpec};
+use crate::f2::storage::l0::zone_verdict::SiftColPred;
 use sift_abi::col::{
     SIFT_COLOP_EQ, SIFT_COLOP_GE, SIFT_COLOP_GT, SIFT_COLOP_IN, SIFT_COLOP_ISNULL, SIFT_COLOP_LE,
     SIFT_COLOP_LT, SIFT_COLOP_NE, SIFT_COLOP_NOTIN, SIFT_COLOP_NOTNULL,
@@ -42,8 +39,7 @@ use sift_abi::format::{SIFT_PDIM_IMAGE32, SIFT_PDIM_NULLFLAG};
 // SiftColOp
 
 // PreaggQualKind
-use crate::f2::agg::consts::PQ_AND;
-use crate::f2::agg::consts::PQ_PRED;
+use crate::f2::agg::consts::{PQ_AND, PQ_PRED};
 
 /// C-ABI mirror of `SiftPreaggSoaGran` (`src/col/f2/preagg/v2_soa.h`).
 #[repr(C)]
@@ -90,45 +86,20 @@ unsafe fn sift_host_check_interrupts(err: *mut sift_abi::SiftErrBuf) -> sift_abi
         as sift_abi::SiftStatus
 }
 
-#[inline]
-const fn is_dict_dim(kind: u8) -> bool {
-    kind == SIFT_PDIM_DICT32 || kind == SIFT_PDIM_IMAGE32
-}
+use crate::f2::agg::preagg::elem::is_dict_dim;
 
 #[inline]
 const fn pag_dim_unsigned(kind: u8) -> bool {
     kind == SIFT_PDIM_DICT32 || kind == SIFT_PDIM_IMAGE32 || kind == SIFT_PDIM_NULLFLAG
 }
 
-#[inline]
-const fn trunc_is_date(kind: u8) -> bool {
-    kind >= SIFT_PDIM_DATE_DAY && kind <= SIFT_PDIM_DATE_YEAR
-}
+use crate::f2::agg::preagg::dist::trunc_is_date;
 
-#[inline]
-const fn trunc_stride(kind: u8) -> i64 {
-    crate::f2e_f2agg_ffi::preagg_trunc_stride(kind)
-}
+use crate::f2::agg::preagg::dist::trunc_stride;
 
-#[inline]
-const fn ts_finite(t: i64) -> bool {
-    t != i64::MIN && t != i64::MAX
-}
+use crate::f2::agg::preagg::elem::ts_finite;
 
-#[inline]
-const fn calendar_date_ts(day: i64) -> Option<i64> {
-    if day == (i32::MIN as i64) {
-        Some(i64::MIN)
-    } else if day == (i32::MAX as i64) {
-        Some(i64::MAX)
-    } else if day < SIFT_TS_MIN_VALID / SIFT_DATEBIN_DAY
-        || day >= SIFT_TS_END_VALID / SIFT_DATEBIN_DAY
-    {
-        None
-    } else {
-        Some(day * SIFT_DATEBIN_DAY)
-    }
-}
+use crate::f2::agg::preagg::elem_month::calendar_date_timestamp as calendar_date_ts;
 
 #[inline]
 fn tighten_bound(

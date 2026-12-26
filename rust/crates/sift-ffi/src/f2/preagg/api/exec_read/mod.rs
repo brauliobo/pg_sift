@@ -5,10 +5,7 @@
 use crate::f2::preagg::pdl_pg::derived_ops::sift_derived_predicate_begin;
 use crate::f2::preagg::pdl_pg::preagg_core::sift_host_preagg_repalloc;
 
-#[inline]
-unsafe fn sift_f2c_current_mem_ctx() -> *mut HostMemCtx {
-    unsafe { (crate::f2::preagg::pdl_pg::preagg_core::sift_f2c_current_mem_ctx()).cast() }
-}
+use crate::f2::preagg::api::am_bridge::sift_f2c_current_mem_ctx;
 #[inline]
 unsafe fn sift_derived_predicate_pass(
     p: *const CDerivedPredicate,
@@ -29,11 +26,11 @@ unsafe fn sift_derived_predicate_pass(
 }
 #[inline]
 unsafe fn sift_dv_mask64(g: *const CDvGran, snap: *mut c_void, words128: *mut u64) -> u16 {
-    unsafe { crate::r3_f2_gp_ffi::delvec_ffi::api::sift_dv_mask64(g.cast(), snap, words128) }
+    unsafe { crate::f2::storage::l0::delvec::api::sift_dv_mask64(g.cast(), snap, words128) }
 }
 #[inline]
 unsafe fn sift_rowbuf_new(spec: *const CPartSpec) -> *mut CRowBuf {
-    unsafe { crate::r3_f2_gp_ffi::rowbuf_ffi::api::sift_rowbuf_new(spec.cast()).cast() }
+    unsafe { crate::f2::storage::l0::rowbuf::api::sift_rowbuf_new(spec.cast()).cast() }
 }
 
 #[inline]
@@ -73,7 +70,7 @@ unsafe fn sift_hybrid_encode_col_dcodes(
     n: c_int,
 ) -> *const u32 {
     unsafe {
-        (crate::f2d_storage_ffi::compact_core_ffi::hybrid_dict_api::sift_hybrid_encode_col_dcodes(
+        (crate::f2::storage::compact::exec_core::hybrid_dict_api::sift_hybrid_encode_col_dcodes(
             dict.cast(),
             col,
             n,
@@ -92,7 +89,7 @@ unsafe fn sift_rowbuf_add_granule_cols(
     want: *const bool,
 ) {
     unsafe {
-        crate::r3_f2_gp_ffi::rowbuf_ffi::api::sift_rowbuf_add_granule_cols(
+        crate::f2::storage::l0::rowbuf::api::sift_rowbuf_add_granule_cols(
             rb.cast(),
             view.cast(),
             layout.cast(),
@@ -106,32 +103,30 @@ unsafe fn sift_rowbuf_add_granule_cols(
 #[inline]
 unsafe fn sift_corr_row_init(corr: *mut CCorrRowBuf, rel: *mut c_void, cx: *mut c_void) {
     unsafe {
-        crate::f2d_storage_ffi::compact_corr_row_ffi::sift_corr_row_init(
-            corr.cast(),
-            rel,
-            cx.cast(),
-        )
+        crate::f2::storage::compact::corr_row::sift_corr_row_init(corr.cast(), rel, cx.cast())
     }
 }
-use crate::f2::manifest::col_delta_overlay::iter::sift_col_delta_gran_map;
-use crate::f2::manifest::col_delta_overlay::iter::sift_col_delta_patches_all;
-use crate::f2::manifest::col_delta_overlay::iter::sift_col_delta_patches_of;
+use crate::f2::agg::source::store_schema_ops::sift_f2_store_attr_leaves;
+use crate::f2::manifest::col_delta_overlay::iter::{
+    sift_col_delta_gran_map, sift_col_delta_patches_all, sift_col_delta_patches_of,
+};
 use crate::f2::preagg::api::delta_merge::sift_preagg_v2_subtract;
 use crate::f2::preagg::derived_v4_api::sift_derived_predicate_end;
-use crate::f2::preagg::inline_compat::col_delta_patch_next as sift_col_delta_patch_next;
-use crate::f2::preagg::inline_compat::pg_memctx_switch as MemoryContextSwitchTo;
-use crate::f2d_storage_ffi::compact_corr_row_ffi::sift_corr_row_diff_after_fold;
-use crate::f2d_storage_ffi::compact_corr_row_ffi::sift_corr_row_snapshot_before_fold;
-use crate::f2d_storage_ffi::part_granule_state_ffi::sift_granule_state_digest_col_patch;
-use crate::f2d_storage_ffi::part_granule_state_ffi::sift_granule_state_digest_finish;
-use crate::r3_f2_gp_ffi::delvec_ffi::dv_exports::sift_dv_granule;
-use crate::r3_f2_gp_ffi::rowbuf_ffi::buf_granule::sift_rowbuf_rows;
-use crate::r3_f2as_ffi::store_schema_ops::sift_f2_store_attr_leaves;
+use crate::f2::preagg::inline_compat::{
+    col_delta_patch_next as sift_col_delta_patch_next, pg_memctx_switch as MemoryContextSwitchTo,
+};
+use crate::f2::storage::compact::corr_row::{
+    sift_corr_row_diff_after_fold, sift_corr_row_snapshot_before_fold,
+};
+use crate::f2::storage::l0::delvec::dv_exports::sift_dv_granule;
+use crate::f2::storage::l0::rowbuf::buf_granule::sift_rowbuf_rows;
+use crate::f2::storage::part::granule_state::{
+    sift_granule_state_digest_col_patch, sift_granule_state_digest_finish,
+};
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::{MaybeUninit, size_of};
 use core::ptr;
 
-use sift_abi::HostMemCtx;
 use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT};
 use sift_abi::col::SIFT_COLT_BYTEA;
 use sift_abi::ffi::CSiftGranuleDesc;
@@ -139,9 +134,10 @@ use sift_abi::format::SIFT_DV_MASK_WORDS;
 use sift_abi::pg::PG_MAX_ALLOC_SIZE;
 
 use crate::c_host::sift_host_free;
-use crate::f2_derived_compact_ffi::{SiftPartDesc, host_alloc_bytes};
-use crate::f2d_storage_ffi::abi::CColIn;
-use crate::r3_f2_pc_ffi::preagg_v2_wire::CPreaggGran;
+use crate::f2::storage::abi::SiftPartDesc;
+use crate::f2::storage::abi::base::CColIn;
+use crate::f2::storage::common::host_alloc_bytes;
+use crate::f2::storage::preagg::v2_wire::CPreaggGran;
 
 use super::super::contrib_cd::SiftPreaggCdDigestC;
 use super::super::corr::{SiftPreaggCorrFilterC, sift_preagg_apply_corrections};
@@ -159,30 +155,17 @@ use super::build_read::{sift_preagg_physical_columns, sift_preagg_want_predicate
 use super::stream_img::sift_preagg_image_codes;
 use super::{CPreaggDvGran, CPreaggDvPart};
 
-#[allow(unused_imports)]
-use crate::abi::consts::SIFT_CD_ATT_TID_REMAP;
-#[allow(unused_imports)]
-use crate::abi::consts::SIFT_CDCOL_GROUP_REPLACE;
-#[allow(unused_imports)]
-use crate::abi::consts::SIFT_CDCOL_IS_NULL;
-#[allow(unused_imports)]
-use crate::abi::consts::SIFT_CHUNK_ELEMS;
-#[allow(unused_imports)]
-use crate::abi::consts::SIFT_CHUNK_HAS_KINDS;
-#[allow(unused_imports)]
-use crate::abi::consts::SIFT_CHUNK_HAS_OVERFLOW;
-#[allow(unused_imports)]
-use crate::abi::consts::SIFT_ENC_MASK;
-#[allow(unused_imports)]
-use crate::abi::consts::SIFT_ENC_PART_DICT;
-#[allow(unused_imports)]
+use crate::abi::consts::{
+    SIFT_CD_ATT_TID_REMAP, SIFT_CDCOL_GROUP_REPLACE, SIFT_CDCOL_IS_NULL, SIFT_CHUNK_ELEMS,
+    SIFT_CHUNK_HAS_KINDS, SIFT_CHUNK_HAS_OVERFLOW, SIFT_ENC_MASK, SIFT_ENC_PART_DICT,
+};
 use crate::f2::consts::SIFT_CENC_DICT_CODE;
 use crate::f2::preagg::common::SIFT_F2_HOST_TABLE;
-const SIFT_CHUNK_GROUP_SHIFT: u32 = 6;
+
+use crate::f2::consts::SIFT_CHUNK_GROUP_SHIFT;
 use crate::f2::preagg::common::FIRST_LOW_INVALID_HEAP_ATTNUM;
 
 /// C-ABI mirror of `SiftCell` (`src/col/granule/granule.h`, 56 bytes).
-#[allow(unused_imports)]
 use crate::abi::sift_types::CSiftCell;
 
 const _: () = assert!(size_of::<CSiftCell>() == 56);
@@ -285,13 +268,10 @@ unsafe fn sift_granule_array_layout(
     unsafe { crate::col::gran::tramps_b::sift_granule_array_layout(v.cast(), len_col, lay.cast()) }
 }
 
-use crate::f2::preagg::common::MemoryContextAllocHuge;
-use crate::f2::preagg::common::MemoryContextAllocZero;
-use crate::f2::preagg::common::MemoryContextReset;
-use crate::f2::preagg::common::bms_is_member;
-use crate::f2::preagg::common::bms_next_member;
-use crate::f2::preagg::common::sift_f2c_phase_visit;
-#[allow(dead_code)]
+use crate::f2::preagg::common::{
+    MemoryContextAllocHuge, MemoryContextAllocZero, MemoryContextReset, bms_is_member,
+    bms_next_member, sift_f2c_phase_visit,
+};
 #[inline]
 unsafe fn sift_part_read_granule_into(
     rel: *mut c_void,
@@ -313,17 +293,13 @@ unsafe fn sift_part_read_granule_into(
         )
     }
 }
-#[allow(dead_code)]
 #[inline]
 unsafe fn sift_granule_chunk_len(v: *const CGranuleView, phys: c_int) -> c_int {
     // SAFETY: delegates to canonical extern "C" declaration in `crate::f2::preagg::common`.
     unsafe { crate::f2::preagg::common::sift_granule_chunk_len(v.cast(), phys) }
 }
 
-#[inline]
-fn cd_att_bit(attnum: i16) -> u64 {
-    1u64 << ((attnum as u32) & 63)
-}
+use crate::f2::storage::part::granule_state::cd_att_bit;
 
 #[inline]
 unsafe fn f2_delta_attnum(store: *const CF2Store, leaf: c_int) -> i16 {
@@ -924,7 +900,7 @@ unsafe fn encode_dictionaries(
             };
             if bms_is_member(leaf, (*input).local_dicts) {
                 let strip = !(*store).headerless
-                    && (*(*(*store).schema).cols.add(ul)).col_type == SIFT_COLT_BYTEA;
+                    && (*(*(*store).schema).cols.add(ul)).r#type == SIFT_COLT_BYTEA;
                 if !sift_preagg_image_codes(
                     images.cast(),
                     leaf,

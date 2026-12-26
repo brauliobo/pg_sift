@@ -10,12 +10,14 @@ use core::ptr;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
+use crate::agg_core::exec::sift_host_current_mcxt;
 use crate::f2::cube::abi::{
     SIFT_SCOPE_L1_CAP, SIFT_SMETA_CODED_MEM, SIFT_SMETA_L1_MEAS_ONLY, SIFT_SMETA_MULTISET,
-    SIFT_SMETA_PART_ALIGNED, SiftEntHomeC, SiftKeyPlanC, SiftRefreshJobSnapC, SiftRefreshSpecInfoC,
-    SiftScopeDirtyC, SiftScopeGranHeadC, SiftScopeGranRangeC, SiftScopeGranRefC, SiftScopeL1NodeC,
-    SiftScopeL2RootC, SiftScopeMemberKeyC, SiftScopeMemberSpanC, SiftScopeMetaC, SiftScopePairMapC,
-    SiftScopePartMapEntryC, SiftScopePartSwapC, StringInfoDataC, sift_f2a_gran_source_head,
+    SIFT_SMETA_PART_ALIGNED, SiftCubeKeyPlanC, SiftEntHomeC, SiftRefreshJobSnapC,
+    SiftRefreshSpecInfoC, SiftScopeDirtyC, SiftScopeGranHeadC, SiftScopeGranRangeC,
+    SiftScopeGranRefC, SiftScopeL1NodeC, SiftScopeL2RootC, SiftScopeMemberKeyC,
+    SiftScopeMemberSpanC, SiftScopeMetaC, SiftScopePairMapC, SiftScopePartMapEntryC,
+    SiftScopePartSwapC, StringInfoDataC, sift_f2a_gran_source_head,
     sift_f2a_gran_source_member_mask, sift_f2a_gran_source_runs, sift_f2a_phase_visit_refresh,
     sift_f2a_refresh_compact_rebuild, sift_f2a_refresh_mpost_hit_cb, sift_f2a_refresh_rebuild_cost,
     sift_f2a_refresh_set_dirty_out, sift_f2a_refresh_spec_info_raw, sift_f2a_refresh_walk_touched,
@@ -42,7 +44,6 @@ use crate::f2::cube::pairmap::{
 use crate::f2::cube::part_contrib::{sift_scope_parts_base_order, sift_u64_sort_dedup};
 use crate::f2::cube::row_delta::{sift_rs_f2a_scope_patch_membership, sift_rs_f2a_scope_take_rows};
 use crate::f2::cube::{palloc, palloc_huge, pfree, set_err, set_err_hint};
-use crate::flip5_agg_exec::sift_host_current_mcxt;
 
 pub(super) unsafe fn load_node_and_hits(
     key_old: *const SiftScopeMetaC,
@@ -527,7 +528,7 @@ unsafe fn plan_dirty_key(
     hits: &[u32],
     held: *const u32,
     nheld: u32,
-    p: *mut SiftKeyPlanC,
+    p: *mut SiftCubeKeyPlanC,
     sub_granules: *mut u64,
     job: *mut c_void,
     err: *mut SiftErrBuf,

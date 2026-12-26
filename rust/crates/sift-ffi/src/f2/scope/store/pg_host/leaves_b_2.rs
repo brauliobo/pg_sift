@@ -1,29 +1,21 @@
 //! Thin Rust leaf wrappers backed by `sift_f2s_pg_op_b` and direct `sift-ffi`
 //! calls inside `host_try_copy` (`SIFT_HOST_TRY`).
 
-#![allow(unused_imports)]
 use core::ffi::{c_char, c_void};
 use core::ptr;
 
-use sift_abi::ffi::{CSiftExtent, CSiftGranuleDesc, CSiftManifestScopeRef, CSiftSecDirEntry};
+use sift_abi::ffi::CSiftGranuleDesc;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_manifest::wire::SiftColMetaPageData;
 
-use crate::f2d_storage_ffi::abi_structs::{CSiftPartDesc, CSiftPartTailView, CSiftPartitionEntry};
+use crate::f2::storage::abi::structs::CSiftPartitionEntry;
 
-use super::super::cfg_structs::{
-    CF2Store, CGranuleView, CPartDict, CPreaggPartPrefix, CRowBuf, CScopeMapMeasures, CScopeSpec,
-};
-use super::super::map_cells::{CSiftGranuleDict, CSiftStrCell};
+use super::super::cfg_structs::{CF2Store, CScopeKeyDecl, CScopeMapMeasures};
 use super::super::scope_open_rt::CScopeLayoutFull;
-use super::super::store_structs::{CManifestRead, CSiftPartMove, CSourcePage};
-use super::super::structs::{CScopeDv, CScopeDvGran, CScopeParts};
-use super::super::w5a_structs::{CChainStamp, CPlanSnapshot, CTimeStride};
-use super::super::w6_structs::{CDerivedLedger, CDerivedLinkHeader, CDerivedRecord, CExtVec};
-use super::{F2ScopeArgs, host_try_copy, pg_b, sift_col_meta_read};
-
-#[allow(unused_imports)]
-use super::leaves_b::*;
+use super::super::store_structs::CSourcePage;
+use super::super::w5a_structs::CPlanSnapshot;
+use super::super::w6_structs::{CDerivedLedger, CDerivedLinkHeader, CDerivedRecord};
+use super::{F2ScopeArgs, host_try_copy, pg_b};
 
 pub(crate) unsafe fn sift_pg_derived_ledger_write_below<L>(
     ix: *mut c_void,
@@ -314,7 +306,7 @@ unsafe fn scope_rel_or_hop_index(
     sub: u64,
     heap: *mut c_void,
     index: *mut c_void,
-    spec: *const CScopeSpec,
+    spec: *const CScopeKeyDecl,
     hop: i32,
     rel_out: *mut *mut c_void,
     a_out: *mut i16,
@@ -340,7 +332,7 @@ unsafe fn scope_rel_or_hop_index(
 pub(crate) unsafe fn sift_pg_w5b_rel_index(
     heap: *mut c_void,
     index: *mut c_void,
-    spec: *const CScopeSpec,
+    spec: *const CScopeKeyDecl,
     rel_out: *mut *mut c_void,
     m_out: *mut i16,
     k_out: *mut i16,
@@ -356,7 +348,7 @@ pub(crate) unsafe fn sift_pg_w5b_rel_index(
 pub(crate) unsafe fn sift_pg_w5b_hop_index(
     heap: *mut c_void,
     index: *mut c_void,
-    spec: *const CScopeSpec,
+    spec: *const CScopeKeyDecl,
     hop: i32,
     rel_out: *mut *mut c_void,
     a_out: *mut i16,
@@ -481,8 +473,8 @@ pub(crate) unsafe fn sift_pg_plan_cache_get<T>(
         let mcxt = cur.p[0];
         host_try_copy(
             || {
-                *out = crate::f2d_storage_ffi::f2_cache_ffi::sift_plan_cache_get(rel, mcxt.cast())
-                    .cast();
+                *out =
+                    crate::f2::storage::root::cache::sift_plan_cache_get(rel, mcxt.cast()).cast();
             },
             err,
         )
@@ -497,7 +489,7 @@ pub(crate) unsafe fn sift_pg_plan_cache_get_plan(
         *out = ptr::null();
         host_try_copy(
             || {
-                *out = crate::f2d_storage_ffi::f2_cache_ffi::sift_plan_cache_get_plan(rel).cast();
+                *out = crate::f2::storage::root::cache::sift_plan_cache_get_plan(rel).cast();
             },
             err,
         )
@@ -516,7 +508,7 @@ pub(crate) unsafe fn sift_pg_w5b_plan_get(
                 *out = if hydrated {
                     crate::f2::manifest::mf_rt_tail::sift_plan_hydrated_get(rel, cx.cast()).cast()
                 } else {
-                    crate::f2d_storage_ffi::f2_cache_ffi::sift_plan_cache_get(rel, cx.cast()).cast()
+                    crate::f2::storage::root::cache::sift_plan_cache_get(rel, cx.cast()).cast()
                 };
             },
             err,
@@ -601,7 +593,7 @@ pub(crate) unsafe fn sift_pg_w4_plan_map_put(
     unsafe {
         host_try_copy(
             || {
-                crate::f2d_storage_ffi::f2_cache_ffi::views::sift_plan_scope_map_put(
+                crate::f2::storage::root::cache::views::sift_plan_scope_map_put(
                     plan.cast(),
                     ord,
                     meta_gen,
@@ -625,7 +617,7 @@ pub(crate) unsafe fn sift_pg_f2_store_open(
         *out = ptr::null_mut();
         host_try_copy(
             || {
-                *out = crate::f2_storage::store::sift_f2_store_open(rel).cast();
+                *out = crate::f2::storage::store::sift_f2_store_open(rel).cast();
             },
             err,
         )
@@ -671,7 +663,7 @@ pub(crate) unsafe fn sift_pg_maint_request_scope(
         host_try_copy(
             || {
                 *ok_out =
-                    crate::f2d_storage_ffi::compact_core_ffi::vac_req_plan_api::sift_f2_maint_request_tier(
+                    crate::f2::storage::compact::exec_core::vac_req_plan_api::sift_f2_maint_request_tier(
                         rel,
                         4, // SIFT_MK_SCOPE_REFRESH
                         if urgent { 1 } else { 2 },
@@ -691,7 +683,7 @@ pub(crate) unsafe fn sift_pg_w6b_maint_request_refresh(
         host_try_copy(
             || {
                 let _ =
-                    crate::f2d_storage_ffi::compact_core_ffi::vac_req_plan_api::sift_f2_maint_request(
+                    crate::f2::storage::compact::exec_core::vac_req_plan_api::sift_f2_maint_request(
                         rel,
                         4,
                         0,

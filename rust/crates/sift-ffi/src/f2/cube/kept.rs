@@ -8,9 +8,10 @@ use core::ptr;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
+use crate::agg_core::exec::sift_host_current_mcxt;
 use crate::c_host::sift_host_mem_budget_bytes;
 use crate::f2::cube::abi::{
-    SiftKeyExclC, SiftKeyPlanC, SiftScopeCubeAccC, SiftScopeDayTableC, SiftScopeMonthTableC,
+    SiftCubeKeyPlanC, SiftKeyExclC, SiftScopeCubeAccC, SiftScopeDayTableC, SiftScopeMonthTableC,
     SiftScopeShapeC, sift_f2a_key_tables_fold, sift_f2a_key_tables_put,
     sift_f2a_phase_visit_kept_load, sift_f2a_refresh_job_kept_info, sift_f2a_scope_free_taken,
     sift_f2a_scope_inline_pool_cap, sift_f2a_scpool_append, sift_f2a_scpool_attach_budget,
@@ -23,11 +24,11 @@ use crate::f2::cube::cube::{
 use crate::f2::cube::dayblock::{sift_sday_free, sift_sday_init};
 use crate::f2::cube::wire::si_append;
 use crate::f2::cube::{palloc, pfree, set_err};
-use crate::flip5_agg_exec::sift_host_current_mcxt;
 
 const KEPT_TIME: u8 = 1;
 const KEPT_EXCL: u8 = 2;
-const SIFT_BUDGET_MAINT_MEM: u8 = 2;
+
+use crate::f2::consts::SIFT_BUDGET_MAINT_MEM;
 
 /// C-ABI export for `sift_refresh_pool_inline`.
 ///
@@ -63,7 +64,7 @@ pub unsafe extern "C" fn sift_rs_f2a_refresh_kept_init(
     unsafe { sift_f2a_spec_pool_info(spec, &mut pool_limit, &mut pool_budget) };
     let mut kept_pool: *mut c_void = ptr::null_mut();
     let mut shape = SiftScopeShapeC::default();
-    let mut plans: *mut SiftKeyPlanC = ptr::null_mut();
+    let mut plans: *mut SiftCubeKeyPlanC = ptr::null_mut();
     let mut nplans = 0u32;
     // SAFETY: gets pointer to `job->kept`.
     unsafe {
@@ -97,8 +98,8 @@ pub(crate) unsafe fn free_pg_table<T>(p: *mut T, free_inner: unsafe extern "C" f
 /// C-ABI export for `sift_plan_free_kept`.
 ///
 /// # Safety
-/// `p` must be a valid `SiftKeyPlanC` pointer.
-pub unsafe extern "C" fn sift_plan_free_kept(p: *mut SiftKeyPlanC) {
+/// `p` must be a valid `SiftCubeKeyPlanC` pointer.
+pub unsafe extern "C" fn sift_plan_free_kept(p: *mut SiftCubeKeyPlanC) {
     // SAFETY: `p` is valid.
     let pr = unsafe { &mut *p };
     // SAFETY: frees kept cube, month, and day tables.
@@ -129,7 +130,7 @@ pub unsafe extern "C" fn sift_plan_free_kept(p: *mut SiftKeyPlanC) {
 /// `job` and `p` must be valid.
 pub unsafe extern "C" fn sift_rs_f2a_refresh_kept_spool(
     job: *mut c_void,
-    p: *mut SiftKeyPlanC,
+    p: *mut SiftCubeKeyPlanC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: `p` is valid.
@@ -208,7 +209,7 @@ pub unsafe extern "C" fn sift_rs_f2a_refresh_kept_spool(
 
     let mut kept_pool: *mut c_void = ptr::null_mut();
     let mut shape = SiftScopeShapeC::default();
-    let mut plans: *mut SiftKeyPlanC = ptr::null_mut();
+    let mut plans: *mut SiftCubeKeyPlanC = ptr::null_mut();
     let mut nplans = 0u32;
     // SAFETY: gets `job->kept`.
     unsafe {
@@ -235,7 +236,7 @@ pub unsafe extern "C" fn sift_rs_f2a_refresh_kept_spool(
 /// `job` and `p` must be valid.
 pub unsafe extern "C" fn sift_rs_f2a_refresh_kept_load(
     job: *const c_void,
-    p: *mut SiftKeyPlanC,
+    p: *mut SiftCubeKeyPlanC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: `p` is valid.
@@ -248,7 +249,7 @@ pub unsafe extern "C" fn sift_rs_f2a_refresh_kept_load(
 
     let mut kept_pool: *mut c_void = ptr::null_mut();
     let mut shape = SiftScopeShapeC::default();
-    let mut plans: *mut SiftKeyPlanC = ptr::null_mut();
+    let mut plans: *mut SiftCubeKeyPlanC = ptr::null_mut();
     let mut nplans = 0u32;
     // SAFETY: reads `job->kept` and `job->spec.shape`.
     unsafe {
@@ -395,7 +396,7 @@ pub unsafe extern "C" fn sift_rs_f2a_refresh_free_plans(
 ) -> SiftStatus {
     let mut kept_pool: *mut c_void = ptr::null_mut();
     let mut shape = SiftScopeShapeC::default();
-    let mut plans: *mut SiftKeyPlanC = ptr::null_mut();
+    let mut plans: *mut SiftCubeKeyPlanC = ptr::null_mut();
     let mut nplans = 0u32;
     // SAFETY: reads `job->kept`, `job->plans`, `job->nplans`.
     unsafe {

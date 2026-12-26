@@ -6,8 +6,7 @@
 //! `sift_f2_scope_dim_setup`, and `sift_f2_scope_map_dim_emit`.
 
 use core::ffi::c_void;
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_agg::scope::exec_ext::{map_dim_dist_days, map_dim_dist_months};
@@ -17,19 +16,18 @@ use sift_f2_agg::scope::r3_exec::{
 use sift_f2_agg::two_scope::ScopeMonthWindowC;
 use sift_f2_cube::shape::{SIFT_SCOPE_DIMS_CAP, SIFT_SLA_BINS, SIFT_SLA_FLOAT, SIFT_SLA_SKIP};
 
-use crate::f2::scope::exec::ext::{sift_f2_scope_ext_bin_ok, sift_f2_scope_select_dim};
-use crate::f2::scope::exec::run_ext::sift_f2_scope_ext_filter_matches;
-use crate::f2::scope::legacy_r3::{
+use crate::f2::scope::common::{
     Datum, R3ScopeAggDesc, R3ScopeSpecInfo, ScopeAggAccC, apply_merge_view, check_interrupts,
     leaf_to_merge_view, r3_pg_scope_agg_desc, r3_pg_scope_spec_info,
 };
-use crate::f2_storage::cube::{
+use crate::f2::scope::exec::ext::{sift_f2_scope_ext_bin_ok, sift_f2_scope_select_dim};
+use crate::f2::scope::exec::run_ext::sift_f2_scope_ext_filter_matches;
+use crate::f2::storage::cube::core::{
     SiftMeasMaskC, SiftScopeCubeAccC, SiftScopeDimC, SiftScopeGroupBinsC, SiftScopeGroupExtC,
     SiftScopeGroupMC, SiftScopeLeafAggC, SiftScopeShapeC,
 };
 
-use crate::f2::scope::common::DIST_FALLBACK_MAX_MEMBERS;
-use crate::f2::scope::common::SIFT_SCOPE_LAYOUT_MEAS;
+use crate::f2::scope::common::{DIST_FALLBACK_MAX_MEMBERS, SIFT_SCOPE_LAYOUT_MEAS};
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -320,7 +318,7 @@ pub unsafe extern "C" fn sift_f2_scope_map_dim_acc(
             );
         // SAFETY: `aggs[j]` is valid.
         let mut st: ScopeAggAccState = unsafe { (*aggs.add(j as usize)).to_state() };
-        if !crate::f2::scope::legacy_r3::acc_dim_group_exact(
+        if !crate::f2::scope::common::acc_dim_group_exact(
             &mut st,
             ad.kind,
             ad.fclause,
@@ -803,7 +801,7 @@ pub unsafe extern "C" fn sift_rs_scope_map_each_emit(
             if ngroups != nmap {
                 let src_view = leaf_to_merge_view(src_leaf);
                 let mut tnn = syn.row_count;
-                crate::f2::scope::legacy_r3::merge_slot_leaf_exact(
+                crate::f2::scope::common::merge_slot_leaf_exact(
                     &mut dst_view,
                     &mut tnn,
                     &src_view,

@@ -7,10 +7,10 @@ use core::ptr;
 use sift_abi::format::SIFT_ZONE_NONE;
 use sift_abi::{SiftErrBuf, SiftStatus};
 
-use crate::f2d_storage_ffi::abi::CVariantExcSummary;
-use crate::f2d_storage_ffi::abi_structs::CSiftPartDesc;
-use crate::f2d_storage_ffi::err_from_buf;
-use crate::f2d_storage_ffi::f2_tail_ffi::prims::SIFT_PART_EXT_REMOTE;
+use crate::f2::storage::abi::base::CVariantExcSummary;
+use crate::f2::storage::abi::structs::CSiftPartDesc;
+use crate::f2::storage::common::err_from_buf;
+use crate::f2::storage::root::tail::prims::SIFT_PART_EXT_REMOTE;
 use crate::guard::{opt_slice, run_ffi};
 
 #[repr(C)]
@@ -31,7 +31,7 @@ use super::prims::{
     sift_f2s3_cluster_col_scored, sift_f2s3_cluster_collect_try, sift_f2s3_cluster_emit_row_try,
     sift_f2s3_cluster_pin_unhold, sift_f2s3_cluster_pin_zones_try,
 };
-use crate::f2d_storage_ffi::f2_check_ffi::prims::sift_f2s3_chk_part_open_try;
+use crate::f2::storage::root::check::prims::sift_f2s3_chk_part_open_try;
 
 struct CollectState {
     items: Vec<ClustPart>,
@@ -198,10 +198,10 @@ pub unsafe extern "C" fn sift_f2s3_col_clustering_sql_rs(
     relid: u32,
     width: f64,
 ) -> usize {
-    use crate::f2d_storage_ffi::f2_root_host::F2rCall;
+    use crate::f2::storage::root::host::F2rCall;
     use crate::guard::host_try;
     unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call_out(ptr::null_mut(), 0, |out, eb| {
+        crate::f2::storage::common::pg_rs_call_out(ptr::null_mut(), 0, |out, eb| {
             run_ffi(eb, || {
                 if !(0.0..=1.0).contains(&width) {
                     return Err(sift_host::SiftError::InvalidParam {

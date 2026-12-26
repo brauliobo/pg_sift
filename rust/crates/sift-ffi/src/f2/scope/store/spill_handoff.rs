@@ -81,22 +81,15 @@ struct SiftLz4Footer {
     dir_off: u64,
 }
 
-use super::pg_leaf::sift_f2b_hook_handoff_has_offsets;
-use super::pg_leaf::sift_f2b_hook_handoff_log_consumed;
-use super::pg_leaf::sift_f2b_hook_handoff_log_read;
-use super::pg_leaf::sift_f2b_hook_handoff_log_write;
-use super::pg_leaf::sift_f2b_hook_spill_append;
-use super::pg_leaf::sift_f2b_hook_spill_finish_lz4;
-use super::pg_leaf::sift_f2b_hook_spill_free;
-use super::pg_leaf::sift_f2b_hook_spill_init;
-use super::pg_leaf::sift_f2b_hook_spill_open_lz4;
-use super::pg_leaf::sift_f2b_hook_spill_raw_len;
-use super::pg_leaf::sift_f2b_hook_spill_read;
-use super::pg_leaf::sift_f2b_hook_spill_set_prefix;
-use super::pg_leaf::sift_pg_fs_create as sift_f2b_hook_fs_create;
-use super::pg_leaf::sift_pg_fs_open as sift_f2b_hook_fs_open;
-use super::pg_leaf::sift_pg_handoff_gate as sift_f2b_hook_handoff_gate;
-use super::pg_leaf::sift_pg_mcxt_allocated as sift_f2b_hook_mcxt_allocated;
+use super::pg_leaf::{
+    sift_f2b_hook_handoff_has_offsets, sift_f2b_hook_handoff_log_consumed,
+    sift_f2b_hook_handoff_log_read, sift_f2b_hook_handoff_log_write, sift_f2b_hook_spill_append,
+    sift_f2b_hook_spill_finish_lz4, sift_f2b_hook_spill_free, sift_f2b_hook_spill_init,
+    sift_f2b_hook_spill_open_lz4, sift_f2b_hook_spill_raw_len, sift_f2b_hook_spill_read,
+    sift_f2b_hook_spill_set_prefix, sift_pg_fs_create as sift_f2b_hook_fs_create,
+    sift_pg_fs_open as sift_f2b_hook_fs_open, sift_pg_handoff_gate as sift_f2b_hook_handoff_gate,
+    sift_pg_mcxt_allocated as sift_f2b_hook_mcxt_allocated,
+};
 
 /// Replaces `sift_lz4w_init` (`src/col/f2/scope/lz4file.c`).
 ///

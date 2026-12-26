@@ -17,7 +17,7 @@ use sift_f2_derived::host_io::ledger_queries::{
 use sift_host::SiftError;
 
 use crate::c_host::CAbiHost;
-use crate::f2_derived_compact_ffi::host_alloc_bytes;
+use crate::f2::storage::common::host_alloc_bytes;
 use crate::ffi_guard;
 use crate::guard::opt_slice_mut;
 

@@ -3,26 +3,17 @@
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
-use crate::r3_f2_gp_ffi::uniq_ffi::shm::{sift_r3_uniq_shm_probe, sift_r3_uniq_shm_reserve};
-use crate::r3_f2_gp_ffi::uniq_ffi::unique::{
+use crate::f2::storage::common::{pg_rs_call, pg_rs_call_out};
+use crate::f2::storage::l0::uniq::shm::sift_r3_uniq_shm_reserve;
+use crate::f2::storage::l0::uniq::unique::{
     CUniqueOrdered, sift_r3_f2_unique_build_add, sift_r3_f2_unique_build_begin,
     sift_r3_f2_unique_build_end, sift_r3_f2_unique_insert, sift_r3_f2_unique_lookup,
     sift_r3_f2_unique_order_begin, sift_r3_f2_unique_order_matches, sift_r3_f2_unique_order_visit,
 };
-use crate::r3_f2_gp_ffi::uniq_ffi::{CItemPointerData, CUniqHits, CUniqKey, CUniqLookup};
-use crate::r3_f2_pc_ffi::{pg_rs_call, pg_rs_call_out};
-
-/// # Safety
-/// Caller upholds C-ABI invariants for `sift_uniq_shm_probe`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_uniq_shm_probe(k: *const CUniqKey, hits: *mut CUniqHits) {
-    // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
-    unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_r3_uniq_shm_probe(k, hits, eb)) };
-}
+use crate::f2::storage::l0::uniq::{CItemPointerData, CUniqKey, CUniqLookup};
 
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_uniq_shm_reserve`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_uniq_shm_reserve(
     k: *const CUniqKey,
     xid: u32,
@@ -53,7 +44,6 @@ pub unsafe extern "C" fn sift_f2_unique_order_matches(
 
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_f2_unique_order_begin`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_unique_order_begin(
     heap: *mut c_void,
     index: *mut c_void,
@@ -146,7 +136,6 @@ pub unsafe extern "C" fn sift_f2_unique_build_end(u: *mut c_void, partial: bool)
 
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_f2_unique_lookup`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_unique_lookup(
     scan: *mut c_void,
     cx: *mut c_void,

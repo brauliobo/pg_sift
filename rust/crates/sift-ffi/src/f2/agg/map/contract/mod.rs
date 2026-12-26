@@ -1,7 +1,7 @@
 //! Direct Rust cutover for `src/col/f2/agg/map_preagg_contract.c`
 //! backed by `#![forbid(unsafe_code)]` `sift_f2_agg::map_preagg::contract_emit`.
 
-pub(crate) use crate::f2e_f2agg_ffi::leaf_f2e::{
+pub(crate) use crate::f2::agg::leaf::ops::{
     sift_pg_map_exceeds_budget, sift_pg_map_filter_eq_str, sift_pg_map_load_part_dict,
     sift_pg_map_read_projected, sift_pg_map_where_eq_str,
 };
@@ -21,25 +21,22 @@ use sift_f2_agg::map_preagg::kmap::{
     enum_aggs_count_only, enum_dict_all_collision_free, enum_hash_collision_free, enum_hash_count,
 };
 
-use crate::f2e_f2agg_ffi::host_alloc_in;
-use crate::f2e_f2agg_ffi::map_abi::{
-    CMapBind, CMapPreagg, CMapPreaggPart, CMapPreaggStored, cube_info,
-};
-use crate::f2e_f2agg_ffi::map_dim_ffi::sift_agg_map_budget_note_reject;
-use crate::f2e_f2agg_ffi::map_emit_ffi::part::{
+use crate::f2::agg::common::{err_failed, host_alloc_in};
+use crate::f2::agg::map::abi::{CMapBind, CMapPreagg, CMapPreaggPart, CMapPreaggStored, cube_info};
+use crate::f2::agg::map::dim::sift_agg_map_budget_note_reject;
+use crate::f2::agg::map::emit::part::{
     sift_pg_map_cell_counts_read, sift_pg_map_force_agg, sift_pg_map_gran_live_dirty,
     sift_r3_pg_mcxt_switch,
 };
-use crate::f2e_f2agg_ffi::map_emit_ffi::{
+use crate::f2::agg::map::emit::{
     CPreaggGranCount, map_budget_dir_rejects_rs, map_build_read_spec_rs, sift_pg_map_cell_count_get,
 };
-use crate::f2e_f2agg_ffi::map_helpers::map_stored_slot;
-use crate::f2e_f2agg_ffi::preagg_cells::CSiftPreaggMeasure;
-use crate::f2e_f2agg_ffi::preagg_elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
-use crate::f2e_f2agg_ffi::preagg_scope::CSiftPreaggGroupHdr;
-use crate::f2e_f2agg_ffi::two_preagg_star_read::CSiftPreaggReadSpec;
+use crate::f2::agg::map_helpers::map_stored_slot;
+use crate::f2::agg::preagg::cells::CSiftPreaggMeasure;
+use crate::f2::agg::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
+use crate::f2::agg::preagg::scope::CSiftPreaggGroupHdr;
+use crate::f2::agg::two::star_read::CSiftPreaggReadSpec;
 use crate::guard::opt_slice;
-use crate::r3_f2as_ffi::err_failed;
 
 use crate::f2::storage::abi::consts::SIFT_PAG_WIRE_SOA;
 
@@ -76,7 +73,7 @@ pub struct CMapPartDict {
 }
 
 #[inline]
-const fn pag_bins_size(cd: &CSiftPreaggCubeDesc) -> usize {
+pub(crate) const fn pag_bins_size(cd: &CSiftPreaggCubeDesc) -> usize {
     if cd.bin_meas != 0 { 24 } else { 0 }
 }
 
@@ -693,4 +690,4 @@ pub(crate) unsafe fn map_enum_count_rs(
     }
 }
 
-pub(crate) use crate::f2e_f2agg_ffi::leaf_f2e::sift_pg_map_elem_eval_open;
+pub(crate) use crate::f2::agg::leaf::ops::sift_pg_map_elem_eval_open;

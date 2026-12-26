@@ -1,63 +1,44 @@
 //! Pure-Rust scope public entrypoint & layout discovery runtime
 //! (replaces 100% of `src/col/f2/scope/scope.c`).
 
-#![allow(unused_imports)]
 #![allow(private_interfaces)]
 
 use super::super::pg_host::{
-    sift_pg_w4_close_reader, sift_pg_w4_index_close_nolock, sift_pg_w4_pair_types,
-    sift_pg_w4_plan_map_put, sift_pg_w4_readiness, sift_pg_w4_rel_close_nolock,
-    sift_pg_w4_scope_am_options, sift_pg_w4_scope_open_raw, sift_pg_w4_scope_ready_check,
-    sift_pg_w4_table_close_nolock, sift_pg_w4_table_open_fact, sift_pg_w4_try_index_open,
+    sift_pg_w4_close_reader, sift_pg_w4_index_close_nolock, sift_pg_w4_plan_map_put,
+    sift_pg_w4_rel_close_nolock, sift_pg_w4_table_close_nolock, sift_pg_w4_try_index_open,
     sift_pg_w4_xs_fallback,
 };
-use core::ffi::{c_char, c_void};
-use core::mem::{offset_of, size_of};
+use core::ffi::c_void;
+use core::mem::size_of;
 use core::ptr;
 
-use sift_abi::col::{
-    SIFT_COLD_DERIVED, SIFT_COLD_SCOPE, SIFT_COLS_INT, SIFT_COLT_BOOL, SIFT_COLT_DATE,
-};
-use sift_abi::pg::{INVALID_OID, USECS_PER_DAY};
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::SiftStatus;
+use sift_abi::col::SIFT_COLS_INT;
+use sift_abi::pg::INVALID_OID;
 
-use crate::f2::cube::abi::{
-    SiftScopeBaseBinsC, SiftScopeCubeAccC, SiftScopeL2RootC, SiftScopeMetaC, SiftScopeNeedMaskC,
-};
-use crate::f2::cube::cube::sift_scube_free;
+use crate::f2::cube::abi::{SiftScopeBaseBinsC, SiftScopeMetaC, SiftScopeNeedMaskC};
 use crate::f2::cube::route_api::object::{sift_scope_meta_close, sift_scope_meta_ensure_topk};
-use crate::f2_storage::cube_fit::sift_scope_key_cube_mask;
-use crate::r3_f2_pc_ffi::pg_rs_call;
+use crate::f2::storage::common::pg_rs_call;
 
-use super::super::absorb_rt::sift_pg_f2_store_open;
-use super::super::build_cur_bridge::sift_rs_f2b_base_bins_match;
 use super::super::caches::CSiftScopeSpan;
-use super::super::cfg_api::{sift_f2s_cfg, sift_f2s_cfg_options};
 use super::super::cfg_maps::{
-    sift_f2s_bind_maps, sift_f2s_kept, sift_f2s_key_order_leaf, sift_f2s_map_reads,
-    sift_f2s_maps_of, sift_f2s_maps_possible, sift_f2s_measure_leaf, sift_f2s_nscopes,
-    sift_f2s_plain_leaf, sift_f2s_ring_kind, sift_f2s_supported,
+    sift_f2s_bind_maps, sift_f2s_kept, sift_f2s_maps_possible, sift_f2s_plain_leaf,
+    sift_f2s_ring_kind, sift_f2s_supported,
 };
 use super::super::cfg_structs::{
-    CF2Store, CScopeCfgFull, CScopeMapMeasures, CScopeOptions, sift_pg_scope_spec_at,
-    sift_pg_store_is_table,
+    CF2Store, CScopeCfgFull, CScopeMapMeasures, sift_pg_scope_spec_at, sift_pg_store_is_table,
 };
 use super::super::cow_api::sift_f2_scope_open_ref;
 use super::super::cur_twohop::sift_rs_f2b_layout_apply_base_bins;
 use super::super::io_api::sift_scope_plan_synopsis_fill_layout;
 use super::super::lineage_api::sift_f2s_dims_layout;
-use super::super::list_meas_exec::CSiftScopeListMeasures;
 use super::super::ops_api::sift_f2s_list_cube_layout;
 use super::super::over_core::{CSiftMeasMask, SIFT_SCOPE_MEAS_CAP};
 use super::super::pg_leaf::sift_host_pg_mcxt_delete;
 use super::super::scan_storage::CSiftScopeStorage;
-use super::super::storage_api::{sift_f2s_key_map, sift_scope_storage_ref};
-use super::super::store_structs::sift_pg_rel_locator_copy;
+use super::super::storage_api::sift_scope_storage_ref;
 use super::super::structs::{CScopeHandle, CScopeParts};
-use super::super::syn_rt::CScopeLayoutDim;
-use super::super::w6_externs::scope_root_at as sift_scope_root_at;
 
-#[allow(unused_imports)]
 use super::*;
 
 /// Replaces `sift_f2_scope_need` (`src/col/f2/scope/scope.c`).
@@ -398,7 +379,7 @@ pub(crate) unsafe fn sift_f2_scope_layout_storage(
         } else {
             0
         };
-        out.meas_scale[m] = cd.scale;
+        out.meas_scale[m] = cd.scale as i8;
         if bin_mask.test(m as u32) {
             out.bin_meas.set(m as u32);
             out.bin_cut[m] = sc.bin_cut[m];

@@ -260,10 +260,9 @@ pub(super) unsafe fn granule_whole(
     let mut remapped = MaybeUninit::<SiftScopeCubeAccC>::zeroed();
     let mut have_remapped = false;
     let mut stored: *const SiftScopeCubeAccC = ptr::null();
-    let mut tail = [[SiftScopeTailC::default(); SIFT_SCOPE_TOPK_CAP as usize];
-        SIFT_SCOPE_TOPK_RINGS_CAP as usize];
-    let mut nt = [0u32; SIFT_SCOPE_TOPK_RINGS_CAP as usize];
-    let mut tail_read = [false; SIFT_SCOPE_TOPK_RINGS_CAP as usize];
+    let mut tail = [[SiftScopeTailC::default(); SIFT_SCOPE_TOPK_CAP]; SIFT_SCOPE_TOPK_RINGS_CAP];
+    let mut nt = [0u32; SIFT_SCOPE_TOPK_RINGS_CAP];
+    let mut tail_read = [false; SIFT_SCOPE_TOPK_RINGS_CAP];
     let mut cube_read = false;
     let single = h.member.has_min_max && h.member.nnull == 0 && h.member.min == h.member.max;
     let ht = sp.time_leaf >= 0;
@@ -385,7 +384,7 @@ pub(super) unsafe fn granule_whole(
                                 src,
                                 gidx,
                                 r,
-                                SIFT_SCOPE_TOPK_CAP,
+                                SIFT_SCOPE_TOPK_CAP as u32,
                                 tail[r as usize].as_mut_ptr(),
                                 &mut nt[r as usize],
                                 err,

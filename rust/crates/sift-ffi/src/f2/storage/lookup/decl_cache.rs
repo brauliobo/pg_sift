@@ -18,7 +18,7 @@ use sift_f2_part::lookup_decl::{
 use crate::ffi_guard;
 use crate::guard::{opt_slice, opt_slice_mut};
 
-use crate::f2_store::common::pg_alloc_cur;
+use crate::f2::storage::common::pg_alloc_cur;
 
 /// C-ABI mirror of `SiftListLookupDecl` (`src/col/api/lookup_decl.h`, 136 bytes).
 #[repr(C)]
@@ -167,7 +167,7 @@ pub(crate) unsafe fn sift_rs_lookup_is_bypass_suffix(
 ) -> SiftStatus {
     ffi_guard!(err, {
         // SAFETY: `s` is null or a valid C string.
-        let text = unsafe { crate::f2_store::common::opt_cstr_str(s) };
+        let text = unsafe { crate::f2::storage::common::opt_cstr_str(s) };
         // SAFETY: `ok_out` is writable.
         unsafe { ok_out.write(is_bypass_suffix(text)) };
         Ok(())
@@ -200,7 +200,7 @@ pub(crate) unsafe fn sift_rs_lookup_match_leaf(
                 // SAFETY: `c.att_name` and `c.path` are valid NUL-terminated C strings.
                 let att = unsafe { CStr::from_ptr(c.att_name) }.to_str().unwrap_or("");
                 // SAFETY: `c.path` is null or a valid NUL-terminated C string.
-                let path = unsafe { crate::f2_store::common::opt_cstr_str(c.path) };
+                let path = unsafe { crate::f2::storage::common::opt_cstr_str(c.path) };
                 SchemaLeafMeta {
                     parent: c.parent,
                     lane: c.lane,

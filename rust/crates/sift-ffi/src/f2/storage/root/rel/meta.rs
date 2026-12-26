@@ -21,12 +21,12 @@ use sift_f2_wire::caps::{
 };
 use sift_f2_wire::page::SIFT_FSM_BLKNO;
 
-use crate::f2d_storage_ffi::{corrupt_err, err_from_buf, unsupported_err};
+use crate::f2::storage::common::{
+    corrupt_err, err_from_buf, pg_rs_call, pg_rs_call_out, unsupported_err,
+};
 use crate::guard::run_ffi;
-use crate::r3_f2_pc_ffi::{pg_rs_call, pg_rs_call_out};
 
-use crate::abi::XACT_EVENT_ABORT;
-use crate::abi::XACT_EVENT_PRE_COMMIT;
+use crate::abi::{XACT_EVENT_ABORT, XACT_EVENT_PRE_COMMIT};
 
 #[derive(Copy, Clone)]
 struct PendingTrackSeal {
@@ -330,7 +330,6 @@ pub unsafe extern "C" fn sift_f2s3_meta_seal_xact_cb_rs(event: c_int) {
 
 /// # Safety
 /// `index` must be a valid open PostgreSQL `Relation`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_track_defer_seal(index: *mut c_void, witness: u32, reindex: bool) {
     let oid = unsafe { sift_f2s3_meta_rel_id(index) };
     let need_reg = PENDING_SEALS.with(|c| {

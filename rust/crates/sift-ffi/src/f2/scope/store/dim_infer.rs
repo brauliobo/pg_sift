@@ -21,8 +21,7 @@ use super::dims_slot_ent::{DimColMetaFfi, to_dim_meta};
 use crate::ffi_guard;
 use crate::guard::{opt_slice, opt_slice_mut};
 
-use crate::f2::scope::common::SIFT_SDIM_INT;
-use crate::f2::scope::common::SIFT_SDIM_KEY_EXISTS;
+use crate::f2::scope::common::{SIFT_SDIM_INT, SIFT_SDIM_KEY_EXISTS};
 
 const DIM_PART_SKIP: u8 = 0;
 const DIM_PART_UNREADABLE: u8 = 1;

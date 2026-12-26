@@ -12,9 +12,9 @@ use std::sync::OnceLock;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_manifest::wire::SiftColMetaPageData;
 
-use crate::f2d_storage_ffi::abi_structs::{CSiftF2Store, CSiftManifestRead, CSiftPartitionEntry};
+use crate::f2::storage::abi::structs::{CSiftF2Store, CSiftManifestRead, CSiftPartitionEntry};
 #[cfg(feature = "testing")]
-use crate::f2d_storage_ffi::abi_structs::{CSiftPartDesc, CSiftPartSpec};
+use crate::f2::storage::abi::structs::{CSiftPartDesc, CSiftPartSpec};
 
 use super::f2cv_op::{CF2CvOp, cv_op, sift_f2c_rel_is_table, sift_f2cv_pg_op};
 use super::vac_maint_api::CSiftMaintClaim;
@@ -32,13 +32,11 @@ unsafe extern "C" {
     fn VacuumUpdateCosts();
 }
 #[cfg(feature = "testing")]
-#[allow(unused_imports)]
 use crate::pg::externs::GetCurrentTransactionId;
-#[allow(unused_imports)]
 pub(crate) use crate::pg::externs::list_free;
 
 #[inline]
-unsafe fn sift_manifest_read_range(
+pub(crate) unsafe fn sift_manifest_read_range(
     rel: *mut c_void,
     lo: *const u8,
     hi: *const u8,
@@ -61,7 +59,7 @@ unsafe fn sift_manifest_read_parts(
 }
 
 #[inline]
-unsafe fn sift_f2st_phase_visit(which: c_int) {
+pub(crate) unsafe fn sift_f2st_phase_visit(which: c_int) {
     unsafe { crate::f2::storage::abi::sift_f2st_phase_visit(which) };
 }
 
@@ -72,7 +70,7 @@ unsafe fn initStringInfo(si: *mut c_void) {
 }
 
 #[inline]
-unsafe fn sift_col_meta_read(rel: *mut c_void) -> SiftColMetaPageData {
+pub(crate) unsafe fn sift_col_meta_read(rel: *mut c_void) -> SiftColMetaPageData {
     unsafe { crate::f2::storage::root::rel::meta_ops::sift_col_meta_read(rel) }
 }
 
@@ -83,7 +81,7 @@ unsafe fn sift_put_cc_ints(
     n: c_int,
     opt: *const c_void,
 ) -> c_int {
-    unsafe { crate::r3_col_ffi::gran_tramps::sift_put_cc_ints(si, codes, n, opt) }
+    unsafe { crate::col::gran::tramps::sift_put_cc_ints(si, codes, n, opt) }
 }
 
 #[inline]
@@ -140,7 +138,7 @@ pub(crate) unsafe fn sift_f2c_hyb_put_cc_ints(
         cursor: c_int,
     }
     #[repr(C)]
-    struct CChunkOpts {
+    struct CVacChunkOpts {
         tier: c_int,
         alg: c_int,
         cdict: *const c_void,
@@ -151,7 +149,7 @@ pub(crate) unsafe fn sift_f2c_hyb_put_cc_ints(
         maxlen: 0,
         cursor: 0,
     };
-    let opt = CChunkOpts {
+    let opt = CVacChunkOpts {
         tier: 3, // SIFT_TIER_COLD_L2
         alg,
         cdict: ptr::null(),
@@ -185,7 +183,7 @@ pub(crate) unsafe fn sift_f2c_hyb_copy_preagg_plan(
 
 pub(crate) unsafe fn sift_xform_pg_has_scope_dep(rel: *mut c_void) -> bool {
     unsafe {
-        let sc = crate::f2b_scope_ffi::scope_lineage_api::sift_f2s_scope_dependents(rel);
+        let sc = crate::f2::scope::store::lineage_api::sift_f2s_scope_dependents(rel);
         let has = !sc.is_null();
         if has {
             list_free(sc);
@@ -200,7 +198,7 @@ pub(crate) unsafe fn sift_xform_pg_cache_register(
     b: unsafe extern "C" fn(*mut c_void) -> usize,
 ) {
     let kind = ROOT_CACHE_KIND.get_or_init(|| {
-        SyncCacheKind(crate::r3_core_ffi::cachebudget::CCacheKind {
+        SyncCacheKind(crate::sys::crt::cachebudget::CCacheKind {
             name: c"transform_root".as_ptr(),
             oldest: Some(o),
             evict_one: Some(e),
@@ -210,7 +208,7 @@ pub(crate) unsafe fn sift_xform_pg_cache_register(
             ctx: ptr::null_mut(),
         })
     });
-    unsafe { crate::r3_core_ffi::cachebudget_evict::sift_cache_register(&kind.0) };
+    unsafe { crate::sys::crt::cachebudget_evict::sift_cache_register(&kind.0) };
 }
 
 pub(crate) unsafe fn sift_xform_pg_cache_counted(hit: bool) {
@@ -221,7 +219,6 @@ pub(crate) unsafe fn sift_xform_pg_cache_counted(hit: bool) {
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_transform_has_preagg(rel: *mut c_void) -> bool {
     unsafe {
         if !sift_f2c_rel_is_table(rel) {
@@ -234,11 +231,11 @@ pub unsafe extern "C" fn sift_transform_has_preagg(rel: *mut c_void) -> bool {
         };
         cv_op(11, &mut a);
         let preagg_am = a.u0 as u32;
-        let mut idx_op = crate::f2_storage::store::types::CStorePgOp {
+        let mut idx_op = crate::f2::storage::store::types::CStorePgOp {
             p0: rel,
             ..Default::default()
         };
-        let _ = crate::f2_storage::store::types::store_op_c(4, &mut idx_op);
+        let _ = crate::f2::storage::store::types::store_op_c(4, &mut idx_op);
         let oids_p = idx_op.p1.cast::<u32>();
         let n = idx_op.n0.max(0) as usize;
         let mut found = false;
@@ -261,7 +258,6 @@ pub unsafe extern "C" fn sift_transform_has_preagg(rel: *mut c_void) -> bool {
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_transform_preagg_caps(
     rel: *mut c_void,
     need_str_dicts: *mut bool,
@@ -278,11 +274,11 @@ pub unsafe extern "C" fn sift_transform_preagg_caps(
         let preagg_am = a.u0 as u32;
         let baseoid = a.u1 as u32;
         let is_index = a.b0;
-        let mut idx_op = crate::f2_storage::store::types::CStorePgOp {
+        let mut idx_op = crate::f2::storage::store::types::CStorePgOp {
             p0: heap,
             ..Default::default()
         };
-        let _ = crate::f2_storage::store::types::store_op_c(4, &mut idx_op);
+        let _ = crate::f2::storage::store::types::store_op_c(4, &mut idx_op);
         let oids_p = idx_op.p1.cast::<u32>();
         let n = idx_op.n0.max(0) as usize;
         let mut needs = false;
@@ -326,23 +322,23 @@ pub unsafe extern "C" fn sift_transform_preagg_caps(
                     needs = true;
                 }
             }
-            let mut cl = crate::f2_storage::store::types::CStorePgOp {
+            let mut cl = crate::f2::storage::store::types::CStorePgOp {
                 p0: idx,
                 n0: 1,
                 ..Default::default()
             };
-            let _ = crate::f2_storage::store::types::store_op_c(1, &mut cl);
+            let _ = crate::f2::storage::store::types::store_op_c(1, &mut cl);
         }
         if !oids_p.is_null() {
             crate::c_host::sift_host_free(oids_p.cast());
         }
         if is_index {
-            let mut cl = crate::f2_storage::store::types::CStorePgOp {
+            let mut cl = crate::f2::storage::store::types::CStorePgOp {
                 p0: heap,
                 n0: 3,
                 ..Default::default()
             };
-            let _ = crate::f2_storage::store::types::store_op_c(1, &mut cl);
+            let _ = crate::f2::storage::store::types::store_op_c(1, &mut cl);
         }
         if !need_str_dicts.is_null() {
             *need_str_dicts = needs;
@@ -391,7 +387,7 @@ pub(crate) unsafe fn sift_f2v_stat_add(stat: c_int, delta: i64) {
 pub(crate) unsafe fn sift_f2v_drop_finish_stats(rel: *mut c_void, store: *const CSiftF2Store) {
     unsafe {
         if (*store).opts.vacuum_truncate {
-            let _ = crate::r3_f2_fm_ffi::fsm_entry_ffi::sift_fsm_tail_shrink(rel, false);
+            let _ = crate::f2::manifest::fsm_entry::sift_fsm_tail_shrink(rel, false);
         }
         let m = sift_col_meta_read(rel);
         let mut a = CF2CvOp {
@@ -504,7 +500,7 @@ pub(crate) unsafe fn sift_f2v_finish_sweep_u64set(
         };
         if n_unique > 0 {
             unsafe {
-                crate::maint_pg_ffi::step_drain_ops::sift_maint_rel_vacuum_compacted(
+                crate::sys::maint::step_drain_ops::sift_maint_rel_vacuum_compacted(
                     relid,
                     (&raw const fin).cast(),
                 );
@@ -536,7 +532,7 @@ pub(crate) unsafe fn sift_f2v_policy_raw(
 ) {
     unsafe {
         if sift_f2c_rel_is_table(rel) {
-            let o = &(*crate::f2_storage::store::sift_f2_store_open(rel)).opts;
+            let o = &(*crate::f2::storage::store::sift_f2_store_open(rel)).opts;
             *l0 = o.compact_l0_threshold;
             *sc = o.dead_scale_factor;
             *pct = if o.dead_rewrite_pct > 0 {
@@ -577,12 +573,13 @@ pub(crate) unsafe fn sift_f2v_maint_read_claim(
         if (*claim).part_id == 0 {
             return sift_f2v_maint_read_all(rel);
         }
-        let cur = crate::f2_storage::col_delta::sift_cd_pg_mcxt_op(0, ptr::null_mut());
-        let entry = crate::r3_f2_pc_ffi::pg_alloc_in(cur, size_of::<CSiftPartitionEntry>(), false)
-            .map_or(ptr::null_mut(), |p| p.cast::<CSiftPartitionEntry>());
+        let cur = crate::f2::storage::col_delta::sift_cd_pg_mcxt_op(0, ptr::null_mut());
+        let entry =
+            crate::f2::storage::common::pg_alloc_in(cur, size_of::<CSiftPartitionEntry>(), false)
+                .map_or(ptr::null_mut(), |p| p.cast::<CSiftPartitionEntry>());
         #[cfg(feature = "testing")]
         let vis = sift_test_manifest_dir_visits;
-        let found = crate::f2_fsm_manifest_ffi::mf_rt_read::sift_manifest_find_entry(
+        let found = crate::f2::manifest::mf_rt_read::sift_manifest_find_entry(
             rel,
             (*claim).part_id,
             (*claim).part_key.as_ptr(),
@@ -606,13 +603,13 @@ pub(crate) unsafe fn sift_f2v_maint_read_claim(
 }
 
 pub(crate) unsafe fn sift_vac_rel_close_nolock(rel: *mut c_void) {
-    let mut op = crate::r3_f2_pc_ffi::tier_policy_ffi::CTierPgOp {
+    let mut op = crate::f2::storage::tier::policy::CTierPgOp {
         rel,
         n0: 4,
         n1: 0,
         ..Default::default()
     };
-    unsafe { crate::r3_f2_pc_ffi::tier_policy_ffi::sift_tier_pg_info(5, &mut op) };
+    unsafe { crate::f2::storage::tier::policy::sift_tier_pg_info(5, &mut op) };
 }
 
 pub(crate) unsafe fn sift_vac_drop_clock_horizon(
@@ -733,7 +730,7 @@ pub(crate) unsafe fn sift_f2v_settle_log_after(
 ) {
     unsafe {
         let mut after: CSiftPartitionEntry = zeroed();
-        if crate::f2_fsm_manifest_ffi::mf_rt_read::sift_manifest_find_entry(
+        if crate::f2::manifest::mf_rt_read::sift_manifest_find_entry(
             rel,
             (*e).part_id,
             (*e).key_lo.as_ptr(),
@@ -748,8 +745,8 @@ pub(crate) unsafe fn sift_f2v_settle_log_after(
             let written = out_after.wrapping_sub(out_before);
             let wal = a.u1.wrapping_sub(wal_before);
             let fpi = a.i0.wrapping_sub(fpi_before);
-            let _ = crate::r3_f2_pc_ffi::tier_policy_ffi::pg_ereport(
-                crate::r3_f2_pc_ffi::tier_policy_ffi::PG_DEBUG1,
+            let _ = crate::f2::storage::tier::policy::pg_ereport(
+                crate::f2::storage::tier::policy::PG_DEBUG1,
                 0,
                 &format!(
                     "sift l0 settle part={} merged={merged} written={written} wal={wal} fpi={fpi}",

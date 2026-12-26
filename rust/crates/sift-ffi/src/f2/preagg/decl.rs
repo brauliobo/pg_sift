@@ -1,16 +1,14 @@
 //! Thin C-ABI FFI bridge for `src/col/f2/preagg/decl.c`, backed by
 //! `#![forbid(unsafe_code)]` `sift-f2-preagg::{decl, path}`.
 
-use crate::f2::preagg::pdl_pg::preagg_core::sift_f2c_limit_preagg_dims;
-use crate::f2::preagg::pdl_pg::preagg_core::sift_f2c_limit_preagg_meas;
-use crate::f2::preagg::pdl_pg::preagg_core::sift_f2c_limit_preagg_rleaves;
+use crate::f2::preagg::pdl_pg::preagg_core::{
+    sift_f2c_limit_preagg_dims, sift_f2c_limit_preagg_meas, sift_f2c_limit_preagg_rleaves,
+};
 use core::ffi::{CStr, c_char, c_int};
 use core::ptr;
-pub use sift_abi::col::SIFT_COLK_GROUP;
-pub use sift_abi::col::SIFT_COLS_F4;
-pub use sift_abi::col::SIFT_COLS_F8;
-pub use sift_abi::col::SIFT_COLS_INT;
-pub use sift_abi::col::SIFT_COLS_STR;
+pub use sift_abi::col::{
+    SIFT_COLK_GROUP, SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLS_STR,
+};
 
 use sift_f2_preagg::decl::{
     DeclLimits, decl_disabled, is_cube_declared, parse_buckets, parse_decl,
@@ -21,8 +19,8 @@ use sift_f2_preagg::path::{
 };
 use sift_f2_preagg::wire::{SIFT_PREAGG_MAX_DIMS, SIFT_PREAGG_MAX_DIST, SIFT_PREAGG_MAX_MEAS};
 
-use crate::f2_derived_compact_ffi::host_alloc_bytes;
-use crate::f2_derived_compact_ffi::preagg_types::SiftPreaggCubeDesc;
+use crate::f2::storage::common::host_alloc_bytes;
+use crate::f2::storage::preagg::types::SiftPreaggCubeDesc;
 use crate::guard::opt_slice;
 
 pub const SIFT_PREAGG_MAX_RLEAVES: usize = 16;
@@ -45,11 +43,9 @@ const C_COLT_TIMESTAMPTZ: u8 = 12;
 const C_COLT_UUID: u8 = 13;
 
 /// C-ABI mirror of `SiftColDef` in `src/col/api/leaf.h`.
-#[allow(unused_imports)]
 pub use crate::abi::sift_types::SiftColDef;
 
 /// C-ABI mirror of `SiftColSchema` in `src/col/api/schema.h`.
-#[allow(unused_imports)]
 pub use crate::table::col::api::SiftColSchema;
 
 /// C-ABI mirror of `SiftPreaggDecl` in `src/col/f2/preagg/v2.h`.

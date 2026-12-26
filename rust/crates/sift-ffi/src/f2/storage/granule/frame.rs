@@ -1,16 +1,15 @@
 //! Live C-ABI cutover for `src/col/granule/enc_frame.c`.
 
 use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 use sift_abi::format::{SIFT_CC_ALG_LZ4, SIFT_CC_ALG_ZSTD};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
-use crate::f2d_storage_ffi::abi::{
+use crate::f2::storage::abi::base::{
     sift_f2d_colz_available, sift_f2d_colz_bound, sift_f2d_colz_compress, sift_f2d_colz_decompress,
 };
-use crate::f2d_storage_ffi::granule_abi::{
+use crate::f2::storage::abi::granule::{
     CChunk, CStringInfoData, SIFT_CFILT_ALL_TRUE, SIFT_CFILT_BITS, SIFT_CFILT_DENSE_WORDS,
     SIFT_CFILT_UNSUPPORTED, SIFT_ENC_FRAMED, SIFT_FRAME_ROWS, maxalign64, sift_cc_close,
     sift_f2d_gran_bss_decode_f8, sift_f2d_gran_bss_encode_f8, sift_f2d_gran_cc_blob_ints_try,
@@ -21,7 +20,7 @@ use crate::f2d_storage_ffi::granule_abi::{
     sift_f2d_gran_sb_pad8, sift_f2d_gran_sb_spaces, sift_f2d_scope_alloc,
     sift_f2d_scope_alloc_huge, sift_f2d_scope_free,
 };
-use crate::f2d_storage_ffi::{corrupt_err, err_from_buf, oom_err, unsupported_err};
+use crate::f2::storage::common::{corrupt_err, err_from_buf, oom_err, unsupported_err};
 use crate::ffi_guard;
 
 const FRAME_HDR_BYTES: u32 = 8;

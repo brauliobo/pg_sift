@@ -571,7 +571,7 @@ pub(crate) unsafe fn sift_f2a_pcontrib_fold_cold_l1(
 pub(crate) unsafe fn sift_f2a_plan_drops_part_local(
     old: *const SiftScopeMetaC,
     spec: *const c_void,
-    p: *mut SiftKeyPlanC,
+    p: *mut SiftCubeKeyPlanC,
     force_local: bool,
     ok_out: *mut bool,
     err: *mut SiftErrBuf,

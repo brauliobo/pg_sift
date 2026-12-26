@@ -77,7 +77,8 @@ pub(super) unsafe fn load_chunk(cur: &mut CStageSliceCursor) -> Result<bool, Sif
         let prev_demand = cur.scratch_used + cur.scratch_ovf_bytes;
         cursor_free_ovf(cur);
         let need_scratch =
-            stage_chunk_scratch_impl(&*cur.spec, nrows, hdr.ndels, hdr.raw_len).max(prev_demand);
+            stage_chunk_scratch_impl(&*cur.spec.cast(), nrows, hdr.ndels, hdr.raw_len)
+                .max(prev_demand);
         if need_scratch > cur.scratch_cap {
             let new_cap = need_scratch.max(cur.scratch_cap.saturating_mul(2));
             let old = sift_r3_mcxt_current();
@@ -159,7 +160,7 @@ pub(super) unsafe fn load_chunk(cur: &mut CStageSliceCursor) -> Result<bool, Sif
         if spec.nsort == 0 {
             ptr::write_bytes(keys, 0, nrows as usize);
         } else {
-            let ncomp = spec_int_keys(spec).min(SIFT_BOUND_COMPS as c_int);
+            let ncomp = spec_int_keys(&*ptr::from_ref(spec).cast()).min(SIFT_BOUND_COMPS as c_int);
             for r in 0..nrows as usize {
                 let mut b: SiftBound = core::mem::zeroed();
                 sift_bound_clear(&mut b);
@@ -184,8 +185,8 @@ pub(super) unsafe fn load_chunk(cur: &mut CStageSliceCursor) -> Result<bool, Sif
         read_bytes(&mut p, end, (&mut cur.ndels as *mut u32).cast(), 4)?;
         cur.del_at = 0;
         if cur.ndels > 0 {
-            let dbytes = (cur.ndels as usize) * core::mem::size_of::<CStageDel>();
-            let ds = cursor_arena_alloc(cur, dbytes)?.cast::<CStageDel>();
+            let dbytes = (cur.ndels as usize) * core::mem::size_of::<CSliceStageDel>();
+            let ds = cursor_arena_alloc(cur, dbytes)?.cast::<CSliceStageDel>();
             let dsrc = take_bytes(&mut p, end, dbytes)?;
             ptr::copy_nonoverlapping(dsrc, ds.cast(), dbytes);
             cur.dels = ds;
@@ -222,7 +223,7 @@ pub(crate) unsafe fn stage_cursor_open_impl(
             let cur = &mut (*ext).pub_;
             let sl = &*slice_ptr;
             cur.slice = slice_ptr.cast();
-            cur.spec = spec;
+            cur.spec = spec.cast();
             cur.is_group_parent = is_group_parent;
             cur.mem_base = if !mem_base.is_null() {
                 mem_base.cast::<c_char>().add(sl.offset as usize)
@@ -428,7 +429,7 @@ pub(super) unsafe fn col_view_cell(cv: &CStageColView, kind: c_int, idx: usize) 
 pub(crate) unsafe fn stage_cursor_emit_impl(
     cur_ptr: *mut CStageSliceCursor,
     dst_rb: *mut CRowBuf,
-    del_out: *mut CStageDel,
+    del_out: *mut CSliceStageDel,
     has_del_out: *mut bool,
 ) -> Result<(), SiftError> {
     // SAFETY: `cur_ptr` and `dst_rb` are valid.
@@ -513,7 +514,7 @@ pub(crate) unsafe fn stage_cursor_emit_impl(
         if cur.del_at < cur.ndels && (*cur.dels.add(cur.del_at as usize)).row_idx == cur.row {
             let d = *cur.dels.add(cur.del_at as usize);
             if !del_out.is_null() && !has_del_out.is_null() {
-                *del_out = CStageDel {
+                *del_out = CSliceStageDel {
                     row_idx: (*dst_rb).n as u32,
                     xmax: d.xmax,
                     cmax: d.cmax,

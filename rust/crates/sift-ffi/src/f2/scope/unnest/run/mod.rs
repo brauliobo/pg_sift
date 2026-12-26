@@ -13,16 +13,20 @@ pub mod xtest;
 
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_agg::unnest::r3_exec::active_elem_span;
 use sift_vec::VEC_WORDS;
 
-use crate::agg_exec_f2_ffi::{CSiftVec, SVEC_DICT32, SVEC_I64, SVEC_STRVIEW};
-use crate::agg2_planner_ffi::unnest_core::{CSiftUnnestIn, sift_unnest_done, sift_unnest_expand};
-use crate::f2::scope::legacy_r3::check_interrupts;
+use crate::agg_core::exec::{CSiftVec, SVEC_DICT32, SVEC_I64, SVEC_STRVIEW};
+use crate::agg_core::plan::unnest_core::{CSiftUnnestIn, sift_unnest_done, sift_unnest_expand};
+use crate::f2::agg::map::cover::sift_rs_mc_cover;
+use crate::f2::agg::sink::core::{sift_r3_rs_pull_begin, sift_r3_rs_pull_end};
+use crate::f2::agg::sink::granule::sift_r3_rs_pull_next;
+use crate::f2::agg::sink::slice::CSiftF2ElemStream;
+use crate::f2::agg::source::small::CSiftF2ExtBatch;
+use crate::f2::scope::common::check_interrupts;
 use crate::f2::scope::unnest::dict_map::emit::{dict_begin_batch, dict_elem_keep};
 use crate::f2::scope::unnest::emit::{
     emit_heap_row_inner, emit_pairs_inner, emit_test_heap_row_inner, heap_flush_inner,
@@ -38,16 +42,11 @@ use crate::f2::scope::unnest::run::rows::{
     star_filter, star_parent_left, vet_rows, xtest_open_inner,
 };
 use crate::f2::scope::unnest::two_outer::sift_f2_unnest_apply_two_cov_mask;
-use crate::f2e_f2agg_ffi::map_cover_ffi::sift_rs_mc_cover;
-use crate::r3_aex_ffi::agg_abi::CSiftAggSpec;
-use crate::r3_apv_ffi::pipe_ffi::exports::sift_agg_pipe_semi_reset;
-use crate::r3_f2_gp_ffi::granule_vec_ffi::layout::{
+use crate::f2::storage::granule::vec::layout::{
     sift_granule_dict_materialize_range, sift_r3_granule_dict_views,
 };
-use crate::r3_f2as_ffi::agg_small::CSiftF2ExtBatch;
-use crate::r3_f2as_ffi::sink_ext_core::{sift_r3_rs_pull_begin, sift_r3_rs_pull_end};
-use crate::r3_f2as_ffi::sink_ext_granule::sift_r3_rs_pull_next;
-use crate::r3_f2as_ffi::sink_ext_slice::CSiftF2ElemStream;
+use crate::r3_aex_ffi::agg_abi::CSiftAggSpec;
+use crate::r3_apv_ffi::pipe_ffi::exports::sift_agg_pipe_semi_reset;
 pub(crate) use open::unnest_open_run_inner;
 pub(crate) use par_cb::{par_elem_keep, par_fold_slot, par_next_batch, par_redo};
 
@@ -55,7 +54,7 @@ unsafe extern "C" {
     fn sift_agg_map_preagg_try_granule(arg: *mut c_void, o: *const c_void) -> bool;
     pub(super) fn sift_f2_unnest_scope_sink(
         arg: *mut c_void,
-        bs: *const crate::agg_exec_f2_ffi::CSiftBatchSel,
+        bs: *const crate::agg_core::exec::CSiftBatchSel,
         keys: *const *mut CSiftVec,
         args: *const *mut CSiftVec,
     );
@@ -207,15 +206,14 @@ pub(crate) unsafe fn unnest_materialize_dict_inner(
     let cu = c as usize;
     if u.mat[su][cu].dict_sv.is_null() || u.mat[su][cu].out.is_null() {
         // SAFETY: `v.dict` is non-null.
-        let dn = unsafe { (*v.dict.cast::<crate::flip5_agg_exec::CSiftGranuleDict>()).n };
+        let dn = unsafe { (*v.dict.cast::<crate::agg_core::exec::CSiftGranuleDict>()).n };
         let need_sv = if u.mat[su][cu].dict_sv.is_null() {
-            u64::from(dn.max(1)) * (size_of::<crate::agg_exec_f2_ffi::CSiftStrView>() as u64)
+            u64::from(dn.max(1)) * (size_of::<crate::agg_core::exec::CSiftStrView>() as u64)
         } else {
             0
         };
         let need_out = if u.mat[su][cu].out.is_null() {
-            ((es.n_elems as usize) * size_of::<crate::agg_exec_f2_ffi::CSiftStrView>()).max(1)
-                as u64
+            ((es.n_elems as usize) * size_of::<crate::agg_core::exec::CSiftStrView>()).max(1) as u64
                 + UN_VEC_PAD as u64
         } else {
             0
@@ -236,7 +234,7 @@ pub(crate) unsafe fn unnest_materialize_dict_inner(
         u.mat_reserved += need;
     }
     if u.mat[su][cu].dict_sv.is_null() {
-        let mut dsv: *mut crate::agg_exec_f2_ffi::CSiftStrView = ptr::null_mut();
+        let mut dsv: *mut crate::agg_core::exec::CSiftStrView = ptr::null_mut();
         // SAFETY: direct Rust `sift_r3_granule_dict_views`.
         crate::try_status!(unsafe {
             sift_r3_granule_dict_views(v.dict.cast(), u.mat_cx.cast(), (&raw mut dsv).cast(), err)
@@ -244,7 +242,7 @@ pub(crate) unsafe fn unnest_materialize_dict_inner(
         u.mat[su][cu].dict_sv = dsv;
     }
     if u.mat[su][cu].out.is_null() {
-        let sz = ((es.n_elems as usize) * size_of::<crate::agg_exec_f2_ffi::CSiftStrView>()).max(1)
+        let sz = ((es.n_elems as usize) * size_of::<crate::agg_core::exec::CSiftStrView>()).max(1)
             + UN_VEC_PAD;
         let op = unsafe { u_pg_alloc(u.mat_cx, ptr::null_mut(), 0, sz, UN_VEC_ALIGN, false, err) };
         if op.is_null() {
@@ -320,7 +318,7 @@ pub(super) unsafe fn expand_unnest_loop(
     check_reject: bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut cur = crate::agg2_planner_ffi::unnest_core::CSiftUnnestCursor::default();
+    let mut cur = crate::agg_core::plan::unnest_core::CSiftUnnestCursor::default();
     while !unsafe { sift_unnest_done(un_in, &cur) } {
         let m = unsafe {
             sift_unnest_expand(un_in, &mut cur, u.pidx, u.eidx, UN_BATCH_LIMIT, fallback)

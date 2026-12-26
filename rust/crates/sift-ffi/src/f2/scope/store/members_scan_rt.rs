@@ -12,10 +12,10 @@ use core::ptr;
 use sift_abi::format::{SIFT_GRANULE_ROWS, SIFT_ZONE_NONE};
 use sift_abi::{SiftErrBuf, SiftStatus};
 
-use crate::f2::cube::abi::{SiftScopeCubeAccC, SiftScopeShapeC};
+use crate::f2::cube::abi::SiftScopeCubeAccC;
 use crate::f2::cube::cube::sift_scube_free;
-use crate::f2d_storage_ffi::prune_ffi::{CF2TimeWin, sift_f2_part_meets_time};
-use crate::r3_f2_pc_ffi::pg_rs_call;
+use crate::f2::storage::common::pg_rs_call;
+use crate::f2::storage::part::prune::{CF2TimeWin, sift_f2_part_meets_time};
 
 use super::caches::CSiftScopeSpan;
 use super::cfg_structs::{CF2Store, CScopeCfgFull};
@@ -37,39 +37,24 @@ use super::w5a_structs::{
     sift_pg_w5a_store_time_cols, slot_part_open,
 };
 
-use crate::f2::scope::common::SIFT_F2S_NEED_ALL;
-use crate::f2::scope::common::SIFT_F2S_NEED_MEMBER;
-use crate::f2::scope::common::SIFT_SCOPE_MEMBERS_BATCH;
+use crate::f2::scope::common::{SIFT_F2S_NEED_ALL, SIFT_F2S_NEED_MEMBER, SIFT_SCOPE_MEMBERS_BATCH};
 
 #[repr(C)]
 #[derive(Copy, Clone)]
-pub(crate) struct CColVal {
+pub struct CColVal {
     pub v: u64,
     pub len: u32,
-    pub _rest: [u32; 9],
+    pub _pad12: [u8; 12],
+    pub isnull: bool,
+    pub _pad25: [u8; 23],
 }
+const _: () = assert!(core::mem::size_of::<CColVal>() == 48);
 
 const _: () = assert!(core::mem::size_of::<CColVal>() == 48);
 
-#[allow(dead_code)]
-#[inline]
-unsafe fn sift_scube_init(a: *mut SiftScopeCubeAccC, shape: SiftScopeShapeC) {
-    // SAFETY: calls `sift-ffi` Rust implementation directly.
-    unsafe { crate::f2::cube::api_io::sift_scube_init(a, shape) }
-}
+use crate::f2::scope::store::ent_cb_rt::sift_scube_init;
 
-#[allow(dead_code)]
-#[inline]
-unsafe fn sift_scube_add_row(
-    a: *mut SiftScopeCubeAccC,
-    r: *const CScopeRowsFull,
-    i: u32,
-    map: *const c_void,
-    cuts: *const [f64; 2],
-) {
-    // SAFETY: calls `sift-ffi` Rust implementation directly.
-    unsafe { crate::f2::cube::api_io::sift_scube_add_row(a, r.cast(), i, map.cast(), cuts) }
-}
+use crate::f2::scope::store::ent_cb_rt::sift_scube_add_row;
 
 /// Pure-Rust `SIFT_HOST_TRY`-safe replacement for `sift_pg_member_mask_probe`.
 #[allow(clippy::too_many_arguments)]
@@ -118,7 +103,7 @@ pub(crate) unsafe fn member_mask_probe_rust(
         let mut values = [CColVal {
             v: 0,
             len: 0,
-            _rest: [0; 9],
+            ..unsafe { core::mem::zeroed() }
         }; SIFT_SCOPE_MEMBERS_BATCH];
         for i in 0..chunk {
             let mut ptr_s: *const c_char = ptr::null();
@@ -204,7 +189,7 @@ pub(crate) unsafe fn members_cubes_scan_rust(
     let mut vals = [CColVal {
         v: 0,
         len: 0,
-        _rest: [0; 9],
+        ..unsafe { core::mem::zeroed() }
     }; SIFT_SCOPE_MEMBERS_BATCH];
     for i in 0..(n as usize).min(SIFT_SCOPE_MEMBERS_BATCH) {
         unsafe { sift_scube_init(out.add(i), sc.shape) };
@@ -350,8 +335,8 @@ pub(crate) unsafe fn members_cubes_scan_rust(
                                     if (tz.flags & SIFT_ZONE_NONE) != 0
                                         || !sift_rs_f2b_span_meets_scaled(
                                             span,
-                                            tz.min,
-                                            tz.max,
+                                            tz.lo_bits as i64,
+                                            tz.hi_bits as i64,
                                             sc.time_unit,
                                         )
                                     {

@@ -2,7 +2,7 @@
 //! replacing 160+ per-op C `SIFT_HOST_TRY` functions with `sift_core_f2_pg_op` /
 //! `sift_core_f2_pg_query` and direct non-throwing PG/sift C symbols.
 
-#![allow(dead_code, clippy::too_many_arguments, clippy::missing_safety_doc)]
+#![allow(clippy::too_many_arguments, clippy::missing_safety_doc)]
 
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
@@ -11,26 +11,18 @@ use sift_abi::pg::INVALID_BUFFER;
 use sift_abi::{SIFT_RS_BLCKSZ, SiftErrBuf, SiftStatus};
 use sift_f2_fsm::wire::SiftFsmExtent;
 use sift_f2_manifest::wire::SiftColMetaPageData;
-use sift_host::SiftError;
 
 use super::core_f2_dsm_rt;
 use super::core_f2_leaf::*;
 use super::pg_io::{CFsmCtx, CSiftFsmSlabDir, CSiftXlog, SiftF2BlockEmitFn};
 use crate::guard::write_err_buf;
-use crate::r3_core_ffi::CRelFileLocator;
+use crate::sys::crt::CRelFileLocator;
 
 const SIFT_F2_LOAD_LOCK_BLKNO: u32 = 0xFFFF_F801;
-#[allow(unused_imports)]
 use crate::abi::consts::SIFT_F2_VACUUM_READ_LOCK_BLKNO;
 use crate::f2::manifest::common::EXCLUSIVE_LOCK;
 
-#[inline]
-fn res_to_status(res: Result<(), SiftError>, err: *mut SiftErrBuf) -> SiftStatus {
-    match res {
-        Ok(()) => SiftStatus::Ok,
-        Err(e) => write_err_buf(err, &e),
-    }
-}
+use crate::f2::manifest::core_f2_wrap_mf::res_to_status;
 
 /* ---- `pg_io` wrappers (`sift_f2_pg_*`) ---- */
 
@@ -308,7 +300,7 @@ pub(crate) unsafe fn sift_f2_pg_format_version() -> c_int {
 }
 #[inline]
 pub(crate) unsafe fn sift_f2_pg_standby_replay_floor() -> u64 {
-    crate::r3_core_ffi::horizon::sift_standby_replay_floor()
+    crate::sys::crt::horizon::sift_standby_replay_floor()
 }
 #[inline]
 pub(crate) unsafe fn sift_f2_pg_standby_conflicts() -> bool {
@@ -316,11 +308,11 @@ pub(crate) unsafe fn sift_f2_pg_standby_conflicts() -> bool {
 }
 #[inline]
 pub(crate) unsafe fn sift_f2_pg_standby_streams() -> bool {
-    crate::r3_f1_ct_ffi::core_space_ops::sift_maint_standby_streams()
+    crate::f1::store::space_ops::sift_maint_standby_streams()
 }
 #[inline]
 pub(crate) unsafe fn sift_f2_pg_standby_blocks_tail() -> bool {
-    crate::maint_pg_ffi::pace_crash::sift_maint_standby_blocks_tail()
+    crate::sys::maint::pace_crash::sift_maint_standby_blocks_tail()
 }
 #[inline]
 pub(crate) unsafe fn sift_f2_pg_is_foreground() -> bool {
@@ -332,7 +324,7 @@ pub(crate) unsafe fn sift_f2_pg_xid_unassignable() -> bool {
 }
 #[inline]
 pub(crate) unsafe fn sift_f2_pg_feedback_horizon() -> u64 {
-    crate::r3_core_ffi::horizon::sift_standby_feedback_horizon().value
+    crate::sys::crt::horizon::sift_standby_feedback_horizon().value
 }
 #[inline]
 pub(crate) unsafe fn sift_f2_pg_note_block0_x(which: c_int) {
@@ -374,9 +366,8 @@ pub(crate) unsafe fn sift_f2_pg_horizon_try(
         }
         let mut h = a.u[0];
         crate::f2::scope::store::bridge_rt::sift_f2s_bridge_attach();
-        let mut self_fence = crate::r3_core_ffi::CFullTransactionId { value: 0 };
-        let vac =
-            crate::r3_core_ffi::horizon::sift_horizon_vacuum_reading_other(rel, &mut self_fence);
+        let mut self_fence = crate::sys::crt::CFullTransactionId { value: 0 };
+        let vac = crate::sys::crt::horizon::sift_horizon_vacuum_reading_other(rel, &mut self_fence);
         if !vac && self_fence.value != 0 && self_fence.value < h {
             h = self_fence.value;
         }
@@ -453,7 +444,7 @@ pub(crate) unsafe fn sift_f2_pg_struct_epoch_bump_stat(kind: c_int) {
 }
 #[inline]
 pub(crate) unsafe fn sift_f2_pg_meta_memo_inval(rel: *mut c_void) {
-    unsafe { crate::r3_core_ffi::meta_peek::sift_meta_memo_inval(rel) };
+    unsafe { crate::sys::crt::meta_peek::sift_meta_memo_inval(rel) };
 }
 #[inline]
 pub(crate) unsafe fn sift_f2_pg_maint_request_try(
@@ -525,11 +516,7 @@ pub(crate) unsafe fn sift_f2_pg_cur_subxid() -> u32 {
 }
 #[inline]
 pub(crate) unsafe fn sift_f2_pg_xact_touch() {
-    crate::r3_core_ffi::dispatch::sift_xact_touch();
-}
-#[inline]
-pub(crate) unsafe fn sift_f2_pg_is_exiting() -> bool {
-    unsafe { sift_shm_is_exiting() }
+    crate::sys::crt::dispatch::sift_xact_touch();
 }
 
 pub(crate) unsafe fn sift_f2_pg_sweep_lock_try(

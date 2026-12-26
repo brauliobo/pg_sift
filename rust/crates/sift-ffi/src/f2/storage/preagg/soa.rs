@@ -11,9 +11,11 @@ use sift_f2_preagg::soa_codec::{decode_u64, encode_u64, put_bitmap};
 use sift_f2_preagg::soa_prune::soa_try_skip;
 use sift_f2_preagg::spec::cube_dims_subset;
 
-use crate::f2_store::abi::SiftPartBuf;
-use crate::f2_store::common::part_buf_append;
-use crate::f2_store::preagg::types::{SiftPreaggCubeDesc, SiftPreaggReadSpec, read_spec_to_rust};
+use crate::f2::storage::abi::SiftPartBuf;
+use crate::f2::storage::common::part_buf_append;
+use crate::f2::storage::preagg::types::{
+    SiftPreaggCubeDesc, SiftPreaggReadSpec, read_spec_to_rust,
+};
 
 unsafe fn req_bytes<'a>(ptr: *const u8, len: usize) -> Option<&'a [u8]> {
     if len == 0 {

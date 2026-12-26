@@ -15,25 +15,25 @@ use sift_f2_agg::two_preagg::comp_exec::{
 use crate::agg_core::plan::star_abi::CSiftStarDim;
 use crate::agg_core::plan::star_probe::sift_star_probe_i64;
 use crate::agg_core::plan::star_push::sift_star_push;
-use crate::f2_source::cohort_kmap::two_preagg_pair_verify_null_sub;
-use crate::f2_source::err_failed;
-use crate::f2_source::two_shared::cache::two_preagg_shared_comp_get;
-use crate::f2d_storage_ffi::abi_structs::CSiftPartDesc;
-use crate::f2d_storage_ffi::hybrid_ops_ffi::CSiftZone;
-use crate::f2d_storage_ffi::part_pin_scan_ffi::sift_f2_exc_has;
-use crate::f2e_f2agg_ffi::preagg_cells::CSiftPreaggMeasure;
-use crate::f2e_f2agg_ffi::preagg_dist::{sift_agg_preagg_cal_value, sift_agg_preagg_read_zones};
-use crate::f2e_f2agg_ffi::preagg_elem::sift_agg_preagg_cell_range_matches;
-use crate::f2e_f2agg_ffi::preagg_elem_month::{
+use crate::f2::agg::common::err_failed;
+use crate::f2::agg::map::cohort_kmap::two_preagg_pair_verify_null_sub;
+use crate::f2::agg::preagg::cells::CSiftPreaggMeasure;
+use crate::f2::agg::preagg::dist::{sift_agg_preagg_cal_value, sift_agg_preagg_read_zones};
+use crate::f2::agg::preagg::elem::sift_agg_preagg_cell_range_matches;
+use crate::f2::agg::preagg::elem_month::{
     CSiftF2GranOffer, CSiftPreaggCubeDesc, SIFT_PREAGG_MAX_DIMS, sift_agg_preagg_cal_start_date,
 };
-use crate::f2e_f2agg_ffi::preagg_scope::CSiftPreaggGroupHdr;
-use crate::f2e_f2agg_ffi::two_preagg_star_read::CSiftPreaggReadSpec;
-use crate::f2f_scope_unnest_ffi::unnest_core::sift_f2_unnest_bin_mask;
+use crate::f2::agg::preagg::scope::CSiftPreaggGroupHdr;
+use crate::f2::agg::two::shared::cache::two_preagg_shared_comp_get;
+use crate::f2::agg::two::star_read::CSiftPreaggReadSpec;
+use crate::f2::scope::unnest::core::sift_f2_unnest_bin_mask;
+use crate::f2::storage::abi::structs::CSiftPartDesc;
+use crate::f2::storage::compact::hybrid_ops::CSiftZone;
+use crate::f2::storage::part::pin_scan::sift_f2_exc_has;
+use crate::f2::storage::preagg::v2_wire::CPreaggGran;
 use crate::guard::opt_slice;
 use crate::r3_aex_ffi::agg_tail_ffi::sift_agg_rdim_shift_interval;
 use crate::r3_aex_ffi::unnest_leaf_ffi::{sift_agg_month_unit_stride, sift_agg_shift_date};
-use crate::r3_f2_pc_ffi::preagg_v2_wire::CPreaggGran;
 
 use super::abi::{
     CInterval, CSiftTwoBinPred, CTwoCompIndex, CTwoLookupKey, CTwoPartBind, CTwoPreaggCtx,
@@ -65,7 +65,7 @@ pub(crate) unsafe fn zone_key_ok(
             return false;
         }
         let z = &*(*zones).add(offer.g as usize);
-        let nrows = crate::f2e_f2agg_ffi::abi_readers::gd_nrows(offer.gd.cast::<c_void>());
+        let nrows = crate::f2::agg::abi_readers::gd_nrows(offer.gd.cast::<c_void>());
         if z.nnull == nrows {
             return true;
         }
@@ -394,7 +394,7 @@ pub(crate) unsafe fn two_preagg_verify_ext_gran(
             return false;
         }
         if ctx.pb.comp_cube >= 0 {
-            let read_rel = crate::f2_source::two_fill::derived::two_preagg_read_rel(&ctx.pb, offer);
+            let read_rel = crate::f2::agg::two::fill::derived::two_preagg_read_rel(&ctx.pb, offer);
             let read_gen = if !ctx.pb.record.is_null() {
                 (*ctx.pb.record).link.derived_gen
             } else {
@@ -478,7 +478,7 @@ unsafe fn lookup_head(
             (v, key)
         } else {
             let z = &*bind.zones.add(o.g as usize);
-            let nrows = crate::f2e_f2agg_ffi::abi_readers::gd_nrows(o.gd.cast::<c_void>());
+            let nrows = crate::f2::agg::abi_readers::gd_nrows(o.gd.cast::<c_void>());
             let v = z.nnull != nrows;
             (v, if v { z.lo_bits as i64 } else { 0 })
         };

@@ -22,8 +22,13 @@ use sift_f2_agg::two_preagg::worker_pool::{
 };
 
 use crate::agg_core::exec::CSiftVec;
-use crate::f2_source::err_failed;
-use crate::f2_source::two_core::abi::{
+use crate::f2::agg::common::err_failed;
+use crate::f2::agg::preagg::cells::sift_agg_preagg_try_meas_acc;
+use crate::f2::agg::preagg::dist::sift_agg_preagg_cal_value;
+use crate::f2::agg::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
+use crate::f2::agg::preagg::scope::{CSiftKeyDict, CSiftPreaggGroupHdr};
+use crate::f2::agg::source::totals::CAggAcc;
+use crate::f2::agg::two::core::abi::{
     CInterval, CMemoryContextCallback, CSiftTwoExtPlan, CTwoCompIndex, CTwoKeyValue, CTwoPartBind,
     CTwoPreaggCtx, TWO_DIST_BINS, TWO_KEY_ATTR, TWO_KEY_CONST, TWO_KEY_DIM, TWO_KEY_MONTH,
     TWO_KEY_SHIFTED_MONTH, TWO_MAX_AGGS, TWO_MAX_DIST, TWO_MAX_KEYS, TWO_MUNIT_MONTH,
@@ -31,22 +36,17 @@ use crate::f2_source::two_core::abi::{
     TWO_SVEC_STRVIEW, agg_class, cell_day, pag_bins, pag_dist_ref, pag_fact_bins, pag_fact_meas,
     pag_group, pag_measure, two_preagg_cell_fcnt, vstr_make,
 };
-use crate::f2_source::two_core::comp::{two_preagg_comp_count, two_preagg_lookup_rows};
-use crate::f2_source::two_core::pg::{
+use crate::f2::agg::two::core::comp::{two_preagg_comp_count, two_preagg_lookup_rows};
+use crate::f2::agg::two::core::pg::{
     sift_f2pg_two_acc_combine, sift_f2pg_two_err_op, sift_f2pg_two_exact_float,
 };
-use crate::f2_source::two_core::spine::sift_two_put_payload;
-use crate::f2_source::two_shared::cache::{
+use crate::f2::agg::two::core::spine::sift_two_put_payload;
+use crate::f2::agg::two::shared::cache::{
     TwoSharedComp, TwoSharedDim, TwoSharedDist, TwoSharedSel, two_preagg_month_matches,
 };
-use crate::f2e_f2agg_ffi::agg_totals::CAggAcc;
-use crate::f2e_f2agg_ffi::preagg_cells::sift_agg_preagg_try_meas_acc;
-use crate::f2e_f2agg_ffi::preagg_dist::sift_agg_preagg_cal_value;
-use crate::f2e_f2agg_ffi::preagg_elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
-use crate::f2e_f2agg_ffi::preagg_scope::{CSiftKeyDict, CSiftPreaggGroupHdr};
+use crate::f2::storage::preagg::v2_wire::CPreaggGran;
 use crate::guard::opt_slice;
 use crate::r3_aex_ffi::unnest_leaf_ffi::{sift_agg_month_unit_stride, sift_agg_shift_date};
-use crate::r3_f2_pc_ffi::preagg_v2_wire::CPreaggGran;
 use sift_abi::ffi::CSiftGranuleDesc;
 
 use super::try_gran::{two_preagg_fold_cells, two_preagg_fold_dist};
@@ -486,7 +486,7 @@ unsafe fn project_native(
         while m != 0 {
             let i = m.trailing_zeros() as usize;
             m &= m - 1;
-            let (key, kind) = crate::f2_source::two_core::abi::resolve_key_kind(ctx, i);
+            let (key, kind) = crate::f2::agg::two::core::abi::resolve_key_kind(ctx, i);
             let v = &*ctx.keyvec[i];
             if !f.shared_dim[i].is_null() {
                 let sd = &*f.shared_dim[i];
@@ -760,7 +760,7 @@ unsafe fn prep_gran(ctx: &CTwoPreaggCtx, exact_float: bool, f: &mut TwoFoldGran)
                     let dref =
                         &*pag_dist_ref(cd, grp_p, c_int::from(inp.dim), c_int::from(inp.bin));
                     let set = &mut *f.sets.add((c as usize) * (f.nsets as usize) + k);
-                    crate::f2_source::two_shared::cache::decode_dist_ref_set(
+                    crate::f2::agg::two::shared::cache::decode_dist_ref_set(
                         dref,
                         f.dist_bytes,
                         f.dist_off,

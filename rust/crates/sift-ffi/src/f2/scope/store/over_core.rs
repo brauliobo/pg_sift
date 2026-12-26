@@ -5,8 +5,7 @@
 
 use core::ffi::c_void;
 use core::mem::{MaybeUninit, size_of};
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_cube::shape::scope_day_of;
@@ -148,7 +147,6 @@ pub struct CSiftF2ScopeCell {
 }
 
 /// Exact C ABI layout of `SiftPendDelIndex` (64 bytes).
-#[allow(unused_imports)]
 pub use crate::f2::storage::store::op_dispatch::CSiftPendDelIndex;
 
 /// Exact C ABI layout of `SiftScopeOwners` (24 bytes).
@@ -168,30 +166,23 @@ const _: () = assert!(size_of::<CSiftF2ScopeCell>() == 32);
 const _: () = assert!(size_of::<CSiftPendDelIndex>() == 64);
 const _: () = assert!(size_of::<CSiftScopeOwners>() == 24);
 
-use super::query_rt::sift_f2b_hook_cfg_shape_bins;
-use super::query_rt::sift_f2b_hook_keys_mask_fill;
-use super::query_rt::sift_f2b_hook_keys_mask_lookup_or_slot;
-use super::query_rt::sift_f2b_hook_mcxt_alloc_of;
-use super::query_rt::sift_f2b_hook_pend_need_mask;
-use super::query_rt::sift_f2b_hook_px_build_granules;
-use super::query_rt::sift_f2b_hook_px_slot_state;
-use super::query_rt::sift_f2b_hook_rowset_index_prep;
-use super::query_rt::sift_f2b_hook_rowset_run_info;
-use super::query_rt::sift_f2b_hook_rowset_set_index;
-use super::query_rt::sift_f2b_hook_scube_add_row;
-pub(crate) use super::query_rt::sift_f2b_hook_scube_free;
-pub(crate) use super::query_rt::sift_f2b_hook_scube_init;
-use super::query_rt::sift_f2b_hook_sink_day_invariant;
-use super::query_rt::sift_f2b_hook_slot_bridge_dead;
-use super::query_rt::sift_f2b_hook_spm_key_of;
-use super::query_rt::sift_f2b_hook_spm_next;
-use super::query_rt::sift_f2b_hook_spm_owners;
-pub(crate) use super::query_rt::sift_pg_over_key_runs as sift_f2b_hook_key_runs;
-use super::query_rt::sift_pg_over_pairs_array as sift_f2b_hook_pairs_array;
-use super::query_rt::sift_pg_pdel_may_hit_granule as sift_f2b_hook_pdel_may_hit_granule;
+use super::query_rt::{
+    sift_f2b_hook_cfg_shape_bins, sift_f2b_hook_keys_mask_fill,
+    sift_f2b_hook_keys_mask_lookup_or_slot, sift_f2b_hook_mcxt_alloc_of,
+    sift_f2b_hook_pend_need_mask, sift_f2b_hook_px_build_granules, sift_f2b_hook_px_slot_state,
+    sift_f2b_hook_rowset_index_prep, sift_f2b_hook_rowset_run_info, sift_f2b_hook_rowset_set_index,
+    sift_f2b_hook_scube_add_row, sift_f2b_hook_sink_day_invariant, sift_f2b_hook_slot_bridge_dead,
+    sift_f2b_hook_spm_key_of, sift_f2b_hook_spm_next, sift_f2b_hook_spm_owners,
+    sift_pg_over_pairs_array as sift_f2b_hook_pairs_array,
+    sift_pg_pdel_may_hit_granule as sift_f2b_hook_pdel_may_hit_granule,
+};
+pub(crate) use super::query_rt::{
+    sift_f2b_hook_scube_free, sift_f2b_hook_scube_init,
+    sift_pg_over_key_runs as sift_f2b_hook_key_runs,
+};
 
 #[inline]
-const fn to_span_bounds(s: CSiftScopeSpan) -> SpanBounds {
+pub(crate) const fn to_span_bounds(s: CSiftScopeSpan) -> SpanBounds {
     SpanBounds {
         lo: s.lo,
         hi: s.hi,

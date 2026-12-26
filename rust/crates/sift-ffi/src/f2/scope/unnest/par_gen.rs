@@ -9,24 +9,24 @@ use sift_abi::agg::{
 };
 use sift_f2_agg::two_scope::exec::fsum_of_double;
 
-use crate::agg_exec_f2_ffi::{
-    CSiftStrView, CSiftVec, SVEC_BOOL, SVEC_DICT32, SVEC_F64, SVEC_I32, SVEC_I64, SVEC_STRVIEW,
+use crate::agg_core::exec::par_group_key::{CSiftStrRef, sift_par_group_spec_holds};
+use crate::agg_core::exec::{
+    CSiftGranuleDict, CSiftStrView, CSiftVec, SVEC_BOOL, SVEC_DICT32, SVEC_F64, SVEC_I32, SVEC_I64,
+    SVEC_STRVIEW,
+};
+use crate::agg_core::plan::star_abi::{CSiftStarDim, SSC_F64, SSC_STR};
+use crate::agg_core::plan::star_probe_batch::sift_rs_star_probe;
+use crate::agg_core::plan::unnest_core::{
+    CSiftUnnestCursor, CSiftUnnestIn, sift_unnest_done, sift_unnest_expand,
 };
 use crate::agg1_exec_ffi::agg_class_of_oid;
 use crate::agg1_exec_ffi::par_group::CSiftParGroupBatch;
 use crate::agg1_exec_ffi::par_wordsink::CSiftParWordShape;
-use crate::agg2_planner_ffi::star_abi::{CSiftStarDim, SSC_F64, SSC_STR};
-use crate::agg2_planner_ffi::star_probe_batch::sift_rs_star_probe;
-use crate::agg2_planner_ffi::unnest_core::{
-    CSiftUnnestCursor, CSiftUnnestIn, sift_unnest_done, sift_unnest_expand,
-};
-use crate::core_runtime::shm_par::sift_err_fill;
 use crate::f2::scope::unnest::dict_map::{dict_dim_1key, dict_dim_2key, dict_drv_active};
 use crate::f2::scope::unnest::par::UnParSlotFull;
 use crate::f2::scope::unnest::run::abi::*;
-use crate::flip5_agg_exec::CSiftGranuleDict;
-use crate::flip5_agg_exec::par_group_key::{CSiftStrRef, sift_par_group_spec_holds};
 use crate::r3_aex_ffi::par_pin_ffi::sift_par_unnest_shape;
+use crate::sys::runtime::shm_par::sift_err_fill;
 
 pub use crate::f2::scope::unnest::par::gen_types::*;
 
@@ -604,7 +604,7 @@ unsafe fn star_probe_check_multi(
     nkeys: usize,
     out_match: *mut u32,
 ) -> bool {
-    let mut pr: crate::agg2_planner_ffi::star_abi::CSiftStarProbe = unsafe { core::mem::zeroed() };
+    let mut pr: crate::agg_core::plan::star_abi::CSiftStarProbe = unsafe { core::mem::zeroed() };
     pr.n = n;
     pr.active = active;
     for k in 0..nkeys {

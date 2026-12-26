@@ -14,18 +14,17 @@ use sift_f2_l0::l0_wire::{
 use sift_host::SiftError;
 
 use crate::c_host::sift_host_limit_get;
-use crate::guard::opt_slice;
-use crate::r3_f2_gp_ffi::l0_ffi::href::{
+use crate::f2::storage::l0::ops::href::{
     SIFT_L0_GC_SHARD_HEAPREF, sift_l0_href_add, sift_l0_href_fxid, sift_r3_l0h_next_fxid,
     sift_r3_l0h_xid_fxid_at,
 };
-use crate::r3_f2_gp_ffi::l0_ffi::{SIFT_L0_GC_APPLIED, SIFT_L0_GC_NO_PAGES, SIFT_L0_GC_STALE};
+use crate::f2::storage::l0::ops::{SIFT_L0_GC_APPLIED, SIFT_L0_GC_NO_PAGES, SIFT_L0_GC_STALE};
+use crate::guard::opt_slice;
 
 use super::*;
 
-const SIFT_L0_GC_SHARD_MASK: u16 = 0x00FF;
-#[allow(unused_imports)]
 use crate::abi::consts::SIFT_COMB_APPLIED;
+use crate::f2::consts::SIFT_L0_GC_SHARD_MASK;
 use crate::f2::storage::abi::consts::SIFT_L0_FRESH_MAX;
 
 #[repr(C)]
@@ -37,7 +36,7 @@ struct CL0ShardCtx {
     flush_now_pages: u32,
 }
 
-use crate::r3_f2_gp_ffi::l0_ffi::pg_l0::{
+use crate::f2::storage::l0::ops::pg_l0::{
     sift_r3_l0s_io_alloc_pooled_try, sift_r3_l0s_io_rec_abort_try, sift_r3_l0s_test_rotate_fail_try,
 };
 

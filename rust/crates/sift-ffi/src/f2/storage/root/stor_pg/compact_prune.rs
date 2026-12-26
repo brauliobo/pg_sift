@@ -12,52 +12,50 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::c_host::{sift_host_check_interrupts, sift_host_free};
-use crate::f2_fsm_manifest_ffi::mf_rt_aux::read_col_delta_inner;
-use crate::f2_fsm_manifest_ffi::mf_rt_owners::require_owners_inner;
-use crate::f2_fsm_manifest_ffi::mf_rt_read::collect_range_inner;
-use crate::f2_storage::store::store_open_impl;
-use crate::f2d_storage_ffi::abi::{
+use crate::f2::agg::scan::zones::sift_f2_prune_exclude_part;
+use crate::f2::manifest::mf_rt_aux::read_col_delta_inner;
+use crate::f2::manifest::mf_rt_owners::require_owners_inner;
+use crate::f2::manifest::mf_rt_read::collect_range_inner;
+use crate::f2::storage::abi::base::{
     CColPred, CExtent, CGranuleDesc, CPartDesc, CRelFileLocator, CSecDirEntry, CVariantExcSummary,
 };
-use crate::f2d_storage_ffi::abi_structs::{
-    CSiftColSchema, CSiftCompactIn, CSiftF2Rel, CSiftPartDesc,
-};
-use crate::f2d_storage_ffi::build_tier_anchor_ffi::CColDeltaAnchor;
-use crate::f2d_storage_ffi::compact_core_ffi::vac_maint_api::{
-    sift_f2_step_budget, sift_maint_stage, sift_maint_step_spent,
-};
-use crate::f2d_storage_ffi::compact_core_ffi::{sift_compact_bits_of, sift_compact_open_input};
-use crate::f2d_storage_ffi::f2_root_rel_ffi::rel::sift_f2_rel;
-use crate::f2d_storage_ffi::granule_abi::CZone;
-use crate::f2d_storage_ffi::stor_pg::{
-    SiftF2StorReq, st_fast, st_op, st_op_res, stor_mcxt_create, stor_mcxt_delete, stor_store_info,
-};
-use crate::f2e_f2agg_ffi::scan_zones::sift_f2_prune_exclude_part;
-use crate::flip7_core_root::cache_lru::{
-    SiftCacheLru, SiftCacheLruNode, sift_cache_lru_enter, sift_cache_lru_evict,
-    sift_cache_lru_find, sift_cache_lru_touch,
-};
-use crate::flip7_core_root::extent::sift_ext_append;
-use crate::guard::host_try;
-use crate::r3_core_ffi::horizon::{sift_horizon_vacuum_read_end, sift_rs_r3_horizon_vac_acquire};
-use crate::r3_core_ffi::memtrack::sift_mem_delete_release;
-use crate::r3_f2_gp_ffi::build_ffi::CBuildPtr;
-use crate::r3_f2_gp_ffi::delvec_ffi::dv_exports::sift_r3_dv_extents_push;
-use crate::r3_f2_gp_ffi::du_pg::{
+use crate::f2::storage::abi::granule::CZone;
+use crate::f2::storage::abi::granule_gp::{sift_r3_mcxt_current, sift_r3_mcxt_switch};
+use crate::f2::storage::abi::structs::{CSiftColSchema, CSiftCompactIn, CSiftF2Rel, CSiftPartDesc};
+use crate::f2::storage::build::core::CBuildPtr;
+use crate::f2::storage::build::du_pg::{
     SiftF2DuReq, du_op_res, mf_find_entry_inner, part_change_lock_res, part_change_unlock,
     res_to_status, reset_mcxt, unit_to_status,
 };
-use crate::r3_f2_gp_ffi::f2_part_ffi::format_exports::sift_r3_part_open_desc;
-use crate::r3_f2_gp_ffi::f2_part_ffi::read::sift_r3_part_blocks;
-use crate::r3_f2_gp_ffi::gbuf_ffi::{sift_cache_commit, sift_cache_room};
-use crate::r3_f2_gp_ffi::granule_abi::{sift_r3_mcxt_current, sift_r3_mcxt_switch};
-use crate::r3_f2_gp_ffi::granule_part_ffi::part_ngranules;
-use crate::r3_f2_gp_ffi::uniq_ffi::api::sift_f2_unique_order_begin;
-use crate::r3_f2_gp_ffi::{corrupt_err, scope_alloc};
+use crate::f2::storage::common::{corrupt_err, scope_alloc};
+use crate::f2::storage::compact::exec_core::vac_maint_api::{
+    sift_f2_step_budget, sift_maint_stage, sift_maint_step_spent,
+};
+use crate::f2::storage::compact::exec_core::{sift_compact_bits_of, sift_compact_open_input};
+use crate::f2::storage::granule::part::part_ngranules;
+use crate::f2::storage::l0::delvec::dv_exports::sift_r3_dv_extents_push;
+use crate::f2::storage::l0::gbuf::{sift_cache_commit, sift_cache_room};
+use crate::f2::storage::l0::uniq::api::sift_f2_unique_order_begin;
+use crate::f2::storage::part::base::format_exports::sift_r3_part_open_desc;
+use crate::f2::storage::part::base::read::sift_r3_part_blocks;
+use crate::f2::storage::root::rel::rel::sift_f2_rel;
+use crate::f2::storage::root::stor_pg::{
+    SiftF2StorReq, st_fast, st_op, st_op_res, stor_mcxt_create, stor_mcxt_delete, stor_store_info,
+};
+use crate::f2::storage::store::store_open_impl;
+use crate::f2::storage::tier::build_anchor::CColDeltaAnchor;
+use crate::guard::host_try;
+use crate::sys::crt::horizon::{sift_horizon_vacuum_read_end, sift_rs_r3_horizon_vac_acquire};
+use crate::sys::crt::memtrack::sift_mem_delete_release;
+use crate::sys::root::cache::lru::{
+    SiftCacheLru, SiftCacheLruNode, sift_cache_lru_enter, sift_cache_lru_evict,
+    sift_cache_lru_find, sift_cache_lru_touch,
+};
+use crate::sys::root::extent::sift_ext_append;
 
-use crate::f2::storage::abi::consts::SIFT_F2_SPLIT_LOCK_BLKNO;
-use crate::f2::storage::abi::consts::SIFT_PARTENTRY_HAS_COL_DELTA;
-use crate::f2::storage::abi::consts::SIFT_PARTITION_MERGE_BYTES;
+use crate::f2::storage::abi::consts::{
+    SIFT_F2_SPLIT_LOCK_BLKNO, SIFT_PARTENTRY_HAS_COL_DELTA, SIFT_PARTITION_MERGE_BYTES,
+};
 const SIFT_PHASE_MERGE_NEIGHBOURS: c_int = 8;
 use crate::f2::storage::abi::consts::SIFT_TIER_FETCH_BATCH;
 
@@ -78,7 +76,7 @@ pub unsafe fn sift_f2d_compact_drop_row_wide_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let res = (|| -> Result<(), SiftError> {
-        let store = crate::f2_storage::store::store_open_impl(rel)?;
+        let store = crate::f2::storage::store::store_open_impl(rel)?;
         let mut r = SiftF2StorReq::default();
         r.i32s[0] = 0;
         r.i32s[1] = row;
@@ -92,10 +90,11 @@ pub unsafe fn sift_f2d_compact_drop_row_wide_try(
 }
 
 #[repr(C)]
-struct CExtVec {
-    ext: *mut CExtent,
-    n: c_int,
-    cap: c_int,
+#[derive(Debug)]
+pub struct CExtVec {
+    pub ext: *mut CExtent,
+    pub n: c_int,
+    pub cap: c_int,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -115,7 +114,7 @@ pub unsafe fn sift_f2d_compact_drop_cols_wide_try(
         if si.i32s[3] == 0 {
             return Ok(());
         }
-        let gv = unsafe { &*v.cast::<crate::f2d_storage_ffi::granule_abi::CGranuleView>() };
+        let gv = unsafe { &*v.cast::<crate::f2::storage::abi::granule::CGranuleView>() };
         let ncols = i32::from(unsafe { (*gv.hdr).nchunks }) - 1;
         let mut drop_flags = vec![true; ncols.max(1) as usize];
         let remap_ncols = unsafe { *(remap.cast::<c_int>()) };
@@ -131,7 +130,7 @@ pub unsafe fn sift_f2d_compact_drop_cols_wide_try(
             n: 0,
             cap: 0,
         };
-        let store = crate::f2_storage::store::store_open_impl(rel)?;
+        let store = crate::f2::storage::store::store_open_impl(rel)?;
         let mut r = SiftF2StorReq::default();
         r.i32s[0] = 1;
         r.i32s[1] = ncols;
@@ -189,7 +188,7 @@ pub unsafe fn sift_f2d_compact_read_one_input_try(
         let dir = gr.p[1].cast::<CGranuleDesc>();
         let ng = part_ngranules(part);
         let dst = unsafe { &mut *dst_in.cast::<CSiftCompactIn>() };
-        dst.d = unsafe { *found.cast::<CPartDesc>() };
+        dst.d = unsafe { *found.cast() };
         dst.ngranules = ng;
         dst.g_hi = ng;
         let grows = scope_alloc((ng.max(1) as usize) * size_of::<u16>(), false)?.cast::<u16>();
@@ -205,14 +204,14 @@ pub unsafe fn sift_f2d_compact_read_one_input_try(
             rmr.p[1] = store.cast();
             rmr.p[2] = part;
             unsafe { st_op_res(3, &mut rmr)? };
-            dst._dead_and_tail[5] = rmr.u64s[0];
+            dst.remap = rmr.u64s[0] as *mut c_void;
         }
         unsafe { stor_mcxt_delete(icx) };
         let dead = unsafe { sift_compact_bits_of(rel, found.cast(), ng, grows, hc) };
         unsafe {
             ptr::copy_nonoverlapping(
                 (&raw const dead).cast::<u8>(),
-                dst._dead_and_tail.as_mut_ptr().cast::<u8>(),
+                (&raw mut dst.dead).cast::<u8>(),
                 40,
             );
         }
@@ -222,8 +221,8 @@ pub unsafe fn sift_f2d_compact_read_one_input_try(
 }
 
 fn entry_idle(e: &sift_f2_manifest::wire::SiftPartitionEntry) -> bool {
-    if crate::f2_fsm_manifest_ffi::mf_io::is_tail_backed(e) {
-        return crate::f2_fsm_manifest_ffi::mf_io::disk_tail_blk(e) == INVALID_BLOCK_NUMBER;
+    if crate::f2::manifest::mf_io::is_tail_backed(e) {
+        return crate::f2::manifest::mf_io::disk_tail_blk(e) == INVALID_BLOCK_NUMBER;
     }
     e.l0_slab_blk == INVALID_BLOCK_NUMBER
         && e.pend_del_blk == INVALID_BLOCK_NUMBER
@@ -257,7 +256,7 @@ pub unsafe fn sift_f2d_compact_merge_neighbours_try(
         let _vg = VacG(rel);
         let mut meta = sift_f2_manifest::wire::SiftColMetaPageData::default();
         host_try(|eb| unsafe {
-            crate::f2_fsm_manifest_ffi::pg_io::sift_f2_pg_col_meta_read_try(rel, &mut meta, eb)
+            crate::f2::manifest::pg_io::sift_f2_pg_col_meta_read_try(rel, &mut meta, eb)
         })?;
         let (mut entries, _) = collect_range_inner(
             rel,
@@ -302,7 +301,7 @@ pub unsafe fn sift_f2d_compact_merge_neighbours_try(
             let j = next[i] as usize;
             let mut eb = SiftErrBuf::zeroed();
             if unsafe { sift_host_check_interrupts(&mut eb) } != SiftStatus::Ok {
-                return Err(crate::r3_f2_gp_ffi::err_from_buf(
+                return Err(crate::f2::storage::common::err_from_buf(
                     SiftStatus::ErrCanceled,
                     &eb,
                 ));
@@ -413,11 +412,11 @@ pub unsafe fn sift_f2d_fold_folds_granule(fold: *mut c_void, src_gen: u64, granu
 /* ---- Prune / Stage validate / Tier / Anchor LRU (f2_storage_pg_prune.c) ---- */
 
 pub unsafe fn sift_f2d_col_rel_schema(index: *mut c_void) -> *const CSiftColSchema {
-    let mut r = crate::r3_f2_gp_ffi::du_pg::SiftF2DuReq::default();
+    let mut r = crate::f2::storage::build::du_pg::SiftF2DuReq::default();
     r.i32s[0] = 4;
     r.p[0] = index;
     let mut eb = SiftErrBuf::zeroed();
-    if unsafe { crate::r3_f2_gp_ffi::du_pg::du_op(10, &mut r, &mut eb) } == SiftStatus::Ok {
+    if unsafe { crate::f2::storage::build::du_pg::du_op(10, &mut r, &mut eb) } == SiftStatus::Ok {
         r.p[1].cast()
     } else {
         ptr::null()
@@ -457,7 +456,7 @@ pub unsafe fn sift_f2d_part_cfilt_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let res = unsafe {
-        crate::r3_f2_gp_ffi::scan_ffi::part_cfilt_impl(
+        crate::f2::storage::build::scan::part_cfilt_impl(
             index,
             part.cast(),
             schema.cast(),
@@ -538,7 +537,7 @@ pub unsafe fn sift_f2d_stage_check_unique_try(
     unsafe { *ran_out = false };
     let res = (|| -> Result<bool, SiftError> {
         let st =
-            unsafe { &mut *st_p.cast::<crate::r3_f2_gp_ffi::build_ffi::stage_abi::CF2Stage>() };
+            unsafe { &mut *st_p.cast::<crate::f2::storage::build::core::stage_abi::CF2Stage>() };
         if st.key_spec.ncols == 0 {
             return Ok(false);
         }
@@ -562,7 +561,7 @@ pub unsafe fn sift_f2d_stage_check_unique_try(
                 let unique =
                     unsafe { sift_f2_unique_order_begin(bs.heap(), bs.index(), bs.f().cast()) };
                 host_try(|eb| unsafe {
-                    crate::r3_f2_gp_ffi::build_ffi::stage_merge::sift_r3_f2_stage_merge_partition(
+                    crate::f2::storage::build::core::stage_merge::sift_r3_f2_stage_merge_partition(
                         st_p.cast(),
                         bs_p.cast(),
                         p as c_int,
@@ -660,7 +659,7 @@ pub unsafe fn sift_f2d_tier_host_open_try(
     remote_out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut r = crate::f2d_storage_ffi::stor_pg::st_req(3, 0, rel, ptr::null_mut());
+    let mut r = crate::f2::storage::root::stor_pg::st_req(3, 0, rel, ptr::null_mut());
     r.u64s[0] = part_gen;
     let st = unsafe { st_op(5, &mut r, err) };
     if st == SiftStatus::Ok {
@@ -680,7 +679,7 @@ pub unsafe fn sift_f2d_tier_host_prime_try(
     let res = (|| -> Result<(), SiftError> {
         let nu = n as usize;
         if nu > SIFT_TIER_FETCH_BATCH {
-            return Err(crate::r3_f2_gp_ffi::invalid_err(format!(
+            return Err(crate::f2::storage::common::invalid_err(format!(
                 "sift: {n} parts to prime, at most {SIFT_TIER_FETCH_BATCH}"
             )));
         }
@@ -691,7 +690,7 @@ pub unsafe fn sift_f2d_tier_host_prime_try(
         let mut refs = [sift_f2_manifest::wire::SiftTierPartRef::default(); SIFT_TIER_FETCH_BATCH];
         let mut found = [false; SIFT_TIER_FETCH_BATCH];
         unsafe {
-            crate::r3_f2_pc_ffi::tier_policy_ffi::sift_tier_ref_find_batch(
+            crate::f2::storage::tier::policy::sift_tier_ref_find_batch(
                 rel,
                 gens.as_ptr(),
                 n,
@@ -703,7 +702,7 @@ pub unsafe fn sift_f2d_tier_host_prime_try(
             if !found[i] {
                 let rname = unsafe {
                     CStr::from_ptr(
-                        crate::f2d_storage_ffi::stor_pg::stor_rel_info(rel, ptr::null_mut()).p[1]
+                        crate::f2::storage::root::stor_pg::stor_rel_info(rel, ptr::null_mut()).p[1]
                             .cast(),
                     )
                     .to_string_lossy()
@@ -876,7 +875,7 @@ struct AnchorMemo {
 
 #[inline]
 unsafe fn anchors_lru() -> *mut SiftCacheLru {
-    unsafe { crate::f2d_storage_ffi::stor_pg::stor_sift_globals().p[5].cast() }
+    unsafe { crate::f2::storage::root::stor_pg::stor_sift_globals().p[5].cast() }
 }
 
 pub unsafe fn sift_f2d_anchor_lru_evict() -> bool {
@@ -928,6 +927,6 @@ pub unsafe fn sift_f2d_anchor_lru_put(
     let m = unsafe { sift_cache_lru_enter(lru, (&raw const key).cast()) }.cast::<AnchorMemo>();
     unsafe { (*m).anchor = *val };
     if !unsafe { sift_cache_commit() } {
-        crate::f2_fsm_manifest_ffi::mf_rt_aux::sift_manifest_anchor_forget();
+        crate::f2::manifest::mf_rt_aux::sift_manifest_anchor_forget();
     }
 }

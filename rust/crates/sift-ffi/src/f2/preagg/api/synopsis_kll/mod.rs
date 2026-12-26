@@ -2,38 +2,38 @@
 
 use crate::f2::preagg::pdl_pg::derived_am::sift_derived_part_id;
 use crate::f2::preagg::pdl_pg::derived_ops::sift_host_derived_seg_corrupt;
-use crate::f2::preagg::pdl_pg::preagg_core::sift_host_preagg_check_interrupts;
-use crate::f2::preagg::pdl_pg::preagg_core::sift_host_preagg_kll_close;
-use crate::f2::preagg::pdl_pg::preagg_core::sift_host_preagg_synopsis_allowed;
+use crate::f2::preagg::pdl_pg::preagg_core::{
+    sift_host_preagg_check_interrupts, sift_host_preagg_kll_close,
+    sift_host_preagg_synopsis_allowed,
+};
 
 mod shims;
 use self::shims::*;
-use crate::r3_f2_gp_ffi::f2_part_ffi::api::sift_part_read_section;
+use crate::f2::storage::part::base::api::sift_part_read_section;
 
-use crate::f2::preagg::inline_compat::derived_part_share as sift_derived_part_share;
-use crate::f2::preagg::inline_compat::part_gen_of as sift_part_gen_of;
-use crate::f2::preagg::inline_compat::pg_memctx_switch as MemoryContextSwitchTo;
-use crate::f2::preagg::inline_compat::preagg_part_cube_stats as sift_preagg_part_cube_stats;
-use crate::f2::preagg::inline_compat::sift_f2d_f24_ext_write_allowed as sift_f24_cost_synopsis_write_allowed;
-use crate::f2d_storage_ffi::f2_meta_plan_ffi::sift_col_meta_tail_apply;
-use crate::f2d_storage_ffi::f2_meta_plan_ffi::sift_col_meta_tail_check_hdr;
-use crate::r3_f2_gp_ffi::l0_ffi::stage_exports::sift_stage_has_pending;
-use core::ffi::{c_char, c_int, c_void};
+use crate::f2::preagg::inline_compat::{
+    derived_part_share as sift_derived_part_share, part_gen_of as sift_part_gen_of,
+    pg_memctx_switch as MemoryContextSwitchTo,
+    preagg_part_cube_stats as sift_preagg_part_cube_stats,
+    sift_f2d_f24_ext_write_allowed as sift_f24_cost_synopsis_write_allowed,
+};
+use crate::f2::storage::l0::ops::stage_exports::sift_stage_has_pending;
+use crate::f2::storage::meta::plan::{sift_col_meta_tail_apply, sift_col_meta_tail_check_hdr};
+use core::ffi::{c_int, c_void};
 use core::mem::{MaybeUninit, offset_of, size_of};
 use core::ptr;
 
-use sift_abi::HostMemCtx;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_f2_derived::record::SIFT_DERIVED_GLOBAL_GEN;
 use sift_f2_preagg::wire::SIFT_PREAGG_MAX_CUBES;
 
 use crate::c_host::sift_host_free;
-use crate::f2_derived_compact_ffi::{SiftPartDesc, host_alloc_bytes};
+use crate::f2::storage::abi::SiftPartDesc;
+use crate::f2::storage::common::{host_alloc_bytes, pg_rs_call};
+use crate::f2::storage::part::base::read::sift_part_section;
+use crate::f2::storage::preagg::v2_wire::{CPreaggGran, CPreaggPart};
 use crate::kll::sift_kll_merge_wire;
-use crate::r3_core_ffi::horizon::sift_horizon_read_unguard;
-use crate::r3_f2_gp_ffi::f2_part_ffi::read::sift_part_section;
-use crate::r3_f2_pc_ffi::pg_rs_call;
-use crate::r3_f2_pc_ffi::preagg_v2_wire::{CPreaggGran, CPreaggPart};
+use crate::sys::crt::horizon::sift_horizon_read_unguard;
 
 use super::super::corr::{
     SiftPreaggCostSynopsisC, SiftPreaggCostSynopsisHdrC, sift_rs_preagg_synopsis_cube_wire_size,
@@ -63,49 +63,32 @@ use super::engine_v2::{
     sift_preagg_dist_span_read, sift_preagg_gran_read, sift_preagg_part_open,
     sift_preagg_part_open_embedded, sift_preagg_part_open_section,
 };
-use crate::r3_f2_pc_ffi::lookup_raw_map::CDerivedListHdr;
+use crate::f2::storage::lookup::raw_map::CDerivedListHdr;
 
 const SYNOPSIS_SAMPLE_PARTS: usize = 4;
-#[allow(unused_imports)]
 use crate::f2::consts::SIFT_PAG_WIRE_SOA;
 const SIFT_PREAGG_SYNOPSIS_MAGIC: u32 = 1_346_589_529;
 const SIFT_PREAGG_SYNOPSIS_VERSION: u16 = 3;
-const SIFT_PSYN_HAS_CUBE_STATS: u16 = 1u16 << 0;
-const SIFT_PREAGG_GLOBAL: u8 = 2;
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_F24_PLANNER_COST_SYNOPSIS;
-use crate::f2::preagg::common::SIFT_DERIVED_GRANULE_LINKS;
-use crate::f2::preagg::common::SIFT_DERIVED_PART_ID;
-use crate::f2::preagg::common::SIFT_DERIVED_PART_PARTIALS;
-use crate::f2::preagg::common::SIFT_DERIVED_READY;
-use crate::f2::preagg::common::SIFT_F21_PREAGG_GRANULE_DIR;
-use crate::f2::preagg::common::SIFT_F21_PREAGG_GRANULE_RANGES;
-use crate::f2::preagg::common::SIFT_F23_DERIVED_DIR_V3;
-use crate::f2::preagg::common::SIFT_F25_DERIVED_EPOCH_TREE;
 
-use crate::f2::preagg::common::MemoryContextDelete;
-use crate::f2::preagg::common::sift_crc32c;
+use crate::f2::consts::SIFT_PSYN_HAS_CUBE_STATS;
 
-#[inline]
-unsafe fn sift_mem_allocset_create(parent: *mut c_void, name: *const c_char) -> *mut c_void {
-    // SAFETY: calls `sift-ffi` Rust implementation directly.
-    unsafe { crate::r3_core_ffi::crt::runtime_ext::sift_mem_allocset_create(parent, name) }
-}
+use crate::f2::consts::{SIFT_F24_PLANNER_COST_SYNOPSIS, SIFT_PREAGG_GLOBAL};
+use crate::f2::preagg::common::{
+    SIFT_DERIVED_GRANULE_LINKS, SIFT_DERIVED_PART_ID, SIFT_DERIVED_PART_PARTIALS,
+    SIFT_DERIVED_READY, SIFT_F21_PREAGG_GRANULE_DIR, SIFT_F21_PREAGG_GRANULE_RANGES,
+    SIFT_F23_DERIVED_DIR_V3, SIFT_F25_DERIVED_EPOCH_TREE,
+};
+
+use crate::f2::preagg::common::{MemoryContextDelete, sift_crc32c};
+
+use crate::f2::storage::compact::exec_core::pg_leaves::sift_mem_allocset_create;
+
+use crate::f2::preagg::api::am_bridge::sift_col_meta_read;
 
 #[inline]
-unsafe fn sift_col_meta_read(rel: *mut c_void) -> super::abi::CColMetaPageData {
+pub(crate) unsafe fn sift_horizon_read_guard(rel: *mut c_void) -> bool {
     // SAFETY: calls `sift-ffi` Rust implementation directly.
-    unsafe {
-        crate::f2::preagg::pod_cast(
-            crate::f2d_storage_ffi::f2_root_rel_ffi::meta_ops::sift_col_meta_read(rel),
-        )
-    }
-}
-
-#[inline]
-unsafe fn sift_horizon_read_guard(rel: *mut c_void) -> bool {
-    // SAFETY: calls `sift-ffi` Rust implementation directly.
-    unsafe { crate::r3_core_ffi::crt::runtime::sift_horizon_read_guard(rel) }
+    unsafe { crate::sys::crt::host::runtime::sift_horizon_read_guard(rel) }
 }
 
 #[repr(C)]
@@ -513,7 +496,7 @@ pub(crate) unsafe fn sift_preagg_cost_synopsis_build(
                         let fm_raw = sift_preagg_family_meta_serialize(
                             pag_raw,
                             pag_len,
-                            SIFT_PREAGG_GLOBAL,
+                            SIFT_PREAGG_GLOBAL as u8,
                             0,
                             0,
                             0,

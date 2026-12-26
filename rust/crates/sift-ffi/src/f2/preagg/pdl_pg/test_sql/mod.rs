@@ -23,27 +23,21 @@ use crate::f2::preagg::api::test_oracle::{
 };
 use crate::f2::preagg::api::test_stats::{
     sift_rs_test_derived_granule_coverage, sift_rs_test_derived_list_report_cubes,
-    sift_rs_test_derived_list_report_part, sift_rs_test_preagg_contrib_tree_state,
-    sift_rs_test_preagg_soa_info, sift_rs_test_preagg_storage_breakdown,
-};
-use crate::f2::preagg::api::test_stats::{
-    sift_rs_test_f2_order_scan, sift_rs_test_f2_part_digest_one, sift_rs_test_f2_preagg_run,
-    sift_rs_test_f2_tstride_verify,
+    sift_rs_test_derived_list_report_part, sift_rs_test_f2_order_scan,
+    sift_rs_test_f2_part_digest_one, sift_rs_test_f2_preagg_run, sift_rs_test_f2_tstride_verify,
+    sift_rs_test_preagg_contrib_tree_state, sift_rs_test_preagg_soa_info,
+    sift_rs_test_preagg_storage_breakdown,
 };
 use crate::f2::preagg::lookup_deps::SiftDerivedListHdr;
 use crate::f2::preagg::sift_preagg_refresh_stats;
 
 mod part1;
-#[allow(unused_imports)]
-pub use self::part1::*;
+use self::part1::*;
 mod part2;
-#[allow(unused_imports)]
-pub use self::part2::*;
+pub(crate) use self::part2::*;
 
-#[allow(unused_imports)]
 pub(super) use crate::f2::consts::SEC_DERIVED_LIST;
-pub(super) use crate::f2::preagg::common::SIFT_DERIVED_CONTRIB_GEN_BASE;
-pub(super) use crate::f2::preagg::common::SIFT_PAG_NBINS;
+pub(super) use crate::f2::preagg::common::{SIFT_DERIVED_CONTRIB_GEN_BASE, SIFT_PAG_NBINS};
 
 unsafe extern "C" {
     static mut sift_merge_width: u64;
@@ -153,7 +147,7 @@ pub(super) fn f2t_find_parts_rs(
     rel: *mut c_void,
     fcinfo: *mut c_void,
     entry: &mut [u8; 192],
-) -> Result<(*mut crate::f2_derived_compact_ffi::SiftPartDesc, i32), SiftError> {
+) -> Result<(*mut crate::f2::storage::abi::SiftPartDesc, i32), SiftError> {
     let a = call_c(
         9,
         &[fcinfo, rel, entry.as_mut_ptr().cast()],
@@ -211,13 +205,13 @@ pub(super) struct ListVisitCtx {
 pub unsafe extern "C" fn sift_rs_pdl_test_list_visit_desc(
     rel: *mut c_void,
     part_id: u64,
-    desc: *const crate::f2_derived_compact_ffi::SiftPartDesc,
+    desc: *const crate::f2::storage::abi::SiftPartDesc,
     arg: *mut c_void,
 ) {
     pg_call(|| {
         let v = unsafe { &*arg.cast::<ListVisitCtx>() };
         let part = unsafe {
-            crate::r3_f2_gp_ffi::f2_part_ffi::api::sift_part_open_desc(
+            crate::f2::storage::part::base::api::sift_part_open_desc(
                 rel,
                 desc.cast(),
                 part_id as u32,
@@ -240,7 +234,7 @@ pub unsafe extern "C" fn sift_rs_pdl_test_list_visit_desc(
         } else {
             let mut len = 0u64;
             let data = unsafe {
-                crate::r3_f2_gp_ffi::f2_part_ffi::api::sift_part_read_section(
+                crate::f2::storage::part::base::api::sift_part_read_section(
                     rel,
                     part.cast(),
                     SEC_DERIVED_LIST,

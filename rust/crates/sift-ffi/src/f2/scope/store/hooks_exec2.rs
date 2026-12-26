@@ -18,17 +18,7 @@ use super::state::alloc_copy_host;
 use crate::ffi_guard;
 use crate::guard::{opt_slice, opt_slice_mut};
 
-/// Exact C ABI mirror of `SiftScopeAbsorbedCell` (24 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSiftScopeAbsorbedCell {
-    pub granule: u32,
-    pub row: u16,
-    pub attnum: i16,
-    pub flags: u8,
-    pub pad: [u8; 7],
-    pub val: i64,
-}
+pub use crate::f2::scope::store::absorb::CSiftScopeAbsorbedCell;
 
 pub use crate::f2::scope::store::common::CScopePartitionV3;
 
@@ -91,7 +81,7 @@ fn c_to_abs_cell(c: CSiftScopeAbsorbedCell) -> AbsorbedCellRec {
         row: c.row,
         attnum: c.attnum,
         flags: c.flags,
-        val: c.val,
+        val: c.val as i64,
     }
 }
 

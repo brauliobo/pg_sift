@@ -1,7 +1,7 @@
 //! Direct Rust replacements for ping-pong and publish hooks formerly in
 //! `src/host_pg/f2_l0_pg_slab.c`.
 
-use crate::maint_pg_ffi::runtime::sift_maint_active_workers;
+use crate::sys::maint::runtime::sift_maint_active_workers;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 
@@ -11,13 +11,15 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use super::{CPartAdmission, CPartDesc, sift_r3_l0_slab_write_part};
 
 #[inline]
-unsafe fn sift_fsm_note_orphans(loc: *const crate::r3_f2_gp_ffi::uniq_ffi::CRelFileLocator) {
+pub(crate) unsafe fn sift_fsm_note_orphans(
+    loc: *const crate::f2::storage::l0::uniq::CRelFileLocator,
+) {
     // SAFETY: forwards to canonical `fsm_rt_sweep::sift_fsm_note_orphans`.
-    unsafe { crate::f2_fsm_manifest_ffi::fsm_rt_sweep::sift_fsm_note_orphans(loc.cast()) };
+    unsafe { crate::f2::manifest::fsm_rt_sweep::sift_fsm_note_orphans(loc.cast()) };
 }
 
-use crate::r3_f2_gp_ffi::l0_ffi::pg_slab::sift_r3_l0c_manifest_publish_try;
-use crate::r3_f2_gp_ffi::l0_ffi::pg_stage::{
+use crate::f2::storage::l0::ops::pg_slab::sift_r3_l0c_manifest_publish_try;
+use crate::f2::storage::l0::ops::pg_stage::{
     sift_r3_sf_maint_here_available, sift_r3_sf_note_direct_l1,
 };
 
@@ -50,9 +52,9 @@ pub unsafe fn sift_r3_l0c_encode_batches_try(
         *nrecs_out = 0;
         *ok_out = false;
     }
-    let n = crate::r3_f2_gp_ffi::l0_ffi::rb_n(rows).max(0) as usize;
+    let n = crate::f2::storage::l0::ops::rb_n(rows).max(0) as usize;
     let sbufs = unsafe {
-        crate::f2d_storage_ffi::abi::pg_alloc(
+        crate::f2::storage::abi::base::pg_alloc(
             ptr::null_mut(),
             (n + 1) * core::mem::size_of::<*mut c_void>(),
             true,
@@ -65,7 +67,7 @@ pub unsafe fn sift_r3_l0c_encode_batches_try(
     let mut nrecs = 0;
     let mut ok = false;
     let st = unsafe {
-        crate::f2d_storage_ffi::l0_batch_codec_ffi::sift_rs_l0_encode_batches(
+        crate::f2::storage::l0::batch_codec::sift_rs_l0_encode_batches(
             rows, sbufs, &mut nrecs, &mut ok, err,
         )
     };
@@ -80,21 +82,21 @@ pub unsafe fn sift_r3_l0c_encode_batches_try(
     if ok && nrecs > 0 {
         let nr = nrecs as usize;
         let rp = unsafe {
-            crate::f2d_storage_ffi::abi::pg_alloc(
+            crate::f2::storage::abi::base::pg_alloc(
                 ptr::null_mut(),
                 nr * core::mem::size_of::<*const c_char>(),
                 false,
             )
         }
         .cast::<*const c_char>();
-        let lp = unsafe { crate::f2d_storage_ffi::abi::pg_alloc(ptr::null_mut(), nr * 4, false) }
+        let lp = unsafe { crate::f2::storage::abi::base::pg_alloc(ptr::null_mut(), nr * 4, false) }
             .cast::<u32>();
         if rp.is_null() || lp.is_null() {
             return SiftStatus::ErrOom;
         }
         for i in 0..nr {
             let si = unsafe {
-                &*(*sbufs.add(i)).cast::<crate::f2d_storage_ffi::granule_abi::CStringInfoData>()
+                &*(*sbufs.add(i)).cast::<crate::f2::storage::abi::granule::CStringInfoData>()
             };
             unsafe {
                 *rp.add(i) = si.data;
@@ -117,9 +119,8 @@ pub unsafe fn sift_r3_l0c_free_batches(sbufs: *mut c_void, nrecs: c_int) {
     for i in 0..nrecs.max(0) as usize {
         let si_p = unsafe { *arr.add(i) };
         if !si_p.is_null() {
-            let data = unsafe {
-                (*si_p.cast::<crate::f2d_storage_ffi::granule_abi::CStringInfoData>()).data
-            };
+            let data =
+                unsafe { (*si_p.cast::<crate::f2::storage::abi::granule::CStringInfoData>()).data };
             if !data.is_null() {
                 unsafe { crate::c_host::sift_host_free(data.cast()) };
             }
@@ -162,20 +163,20 @@ pub unsafe fn sift_r3_l0c_slab_publish_try(
         sift_r3_l0_slab_write_part(rel, part_id, spec, rb, &mut d, adm_p, &mut admitted, err)
     };
     if st != SiftStatus::Ok {
-        let loc = unsafe { crate::r3_f2_gp_ffi::uniq_ffi::sift_r3_uniq_rel_locator(rel) };
+        let loc = unsafe { crate::f2::storage::l0::uniq::sift_r3_uniq_rel_locator(rel) };
         unsafe { sift_fsm_note_orphans(&loc) };
         return st;
     }
     if admitted {
         let np = npages.max(0) as usize;
-        let exts: Vec<crate::f2d_storage_ffi::abi::CExtent> = (0..np)
-            .map(|i| crate::f2d_storage_ffi::abi::CExtent {
+        let exts: Vec<crate::f2::storage::abi::base::CExtent> = (0..np)
+            .map(|i| crate::f2::storage::abi::base::CExtent {
                 start: unsafe { *pages.add(i) },
                 nblocks: 1,
             })
             .collect();
         let has_part = d.header_blk != INVALID_BLOCK_NUMBER;
-        let key_sig = unsafe { crate::f2d_storage_ffi::f2_root_ffi::sift_f2_spec_key_sig(spec) };
+        let key_sig = unsafe { crate::f2::storage::root::entry::sift_f2_spec_key_sig(spec) };
         let mut committed = false;
         let mut is_table = false;
         let st = unsafe {
@@ -195,7 +196,7 @@ pub unsafe fn sift_r3_l0c_slab_publish_try(
         if st != SiftStatus::Ok {
             if has_part && !committed {
                 unsafe {
-                    crate::r3_f2_gp_ffi::f2d_rust_hooks_e::sift_f2d_compact_release_outputs_quiet(
+                    crate::f2::storage::build::hooks_e::sift_f2d_compact_release_outputs_quiet(
                         rel,
                         part_id,
                         (&mut d as *mut CPartDesc).cast(),
@@ -203,15 +204,17 @@ pub unsafe fn sift_r3_l0c_slab_publish_try(
                     );
                 }
             } else if !has_part {
-                let loc = unsafe { crate::r3_f2_gp_ffi::uniq_ffi::sift_r3_uniq_rel_locator(rel) };
+                let loc = unsafe { crate::f2::storage::l0::uniq::sift_r3_uniq_rel_locator(rel) };
                 unsafe { sift_fsm_note_orphans(&loc) };
             }
             return st;
         }
         if has_part {
             unsafe {
-                crate::f2e_f2agg_ffi::synopsis::sift_col_plan_synopsis_refresh(rel, is_table, true);
-                let _ = crate::r3_f2_gp_ffi::l0_ffi::sift_r3_l0_hot_flush_post_try(
+                crate::f2::agg::stats::synopsis::sift_col_plan_synopsis_refresh(
+                    rel, is_table, true,
+                );
+                let _ = crate::f2::storage::l0::ops::sift_r3_l0_hot_flush_post_try(
                     rel,
                     part_id,
                     true,

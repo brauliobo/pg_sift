@@ -448,7 +448,7 @@ pub(crate) fn sift_derived_meta_has_dir_rs(compat_flags: u64) -> bool {
 
 #[inline]
 pub(crate) fn sift_preagg_trunc_stride_rs(kind: i32) -> i64 {
-    const STRIDES: [i64; 7] = [86_400_000_000, -1, 60_000_000, 3_600_000_000, -2, -3, -4];
+    use crate::f2::consts::STRIDES;
     if (5..=18).contains(&kind) {
         STRIDES[((kind - 5) as usize) % 7]
     } else {

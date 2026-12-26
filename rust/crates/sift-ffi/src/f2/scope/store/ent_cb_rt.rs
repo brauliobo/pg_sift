@@ -5,8 +5,7 @@
 
 #[path = "ent_cb_rt_b.rs"]
 mod b;
-#[allow(unused_imports)]
-pub use self::b::*;
+pub(crate) use self::b::*;
 
 pub(super) use core::ffi::c_void;
 pub(super) use core::mem::{offset_of, size_of};
@@ -27,7 +26,7 @@ pub(super) use crate::f2::cube::pairmap::{
     sift_rs_f2a_spm_key_of, sift_rs_f2a_spm_next, sift_rs_f2a_spm_owners, sift_rs_f2a_spm_owns_key,
     sift_rs_f2a_spm_primary_key,
 };
-pub(super) use crate::r3_f2_pc_ffi::pg_rs_call;
+pub(super) use crate::f2::storage::common::pg_rs_call;
 
 pub(super) use super::absorb::{sift_f2s_absorbed_count, sift_f2s_view_counts_cells};
 pub(super) use super::cfg_structs::CScopeCfgFull;
@@ -69,11 +68,10 @@ pub(super) use super::w5a_structs::{
     slot_part_open,
 };
 
-#[allow(unused_imports)]
 pub(super) use crate::f2::consts::SIFT_GRANULE_STRIDES;
 
 #[inline]
-unsafe fn sift_scube_init(a: *mut SiftScopeCubeAccC, shape: SiftScopeShapeC) {
+pub(crate) unsafe fn sift_scube_init(a: *mut SiftScopeCubeAccC, shape: SiftScopeShapeC) {
     // SAFETY: calls `sift-ffi` Rust implementation directly.
     unsafe { crate::f2::cube::api_io::sift_scube_init(a, shape) }
 }
@@ -94,7 +92,7 @@ unsafe fn sift_scube_add_rows(
 }
 
 #[inline]
-unsafe fn sift_scube_add_row(
+pub(crate) unsafe fn sift_scube_add_row(
     a: *mut SiftScopeCubeAccC,
     r: *const CScopeRowsFull,
     i: u32,
@@ -194,8 +192,8 @@ pub(super) unsafe fn with_reset_child_cx(
 #[inline]
 pub(super) fn zone_of(z: &CSiftZone, unit: i64) -> CScopeZone {
     CScopeZone {
-        min: scale_time_i64(z.min, unit),
-        max: scale_time_i64(z.max, unit),
+        min: scale_time_i64(z.lo_bits as i64, unit),
+        max: scale_time_i64(z.hi_bits as i64, unit),
         nnull: z.nnull,
         has_min_max: (z.flags & SIFT_ZONE_NONE) == 0,
         _pad: [0; 3],
@@ -245,10 +243,10 @@ unsafe extern "C" fn src_cube(arg: *mut c_void, gidx: u32, c: *mut CScopeGranCub
         let mz = unsafe { sift_f2s_slot_zone(p_ptr, s, sc.member_leaf, g) };
         if (mz.flags & SIFT_ZONE_NONE) == 0
             && mz.nnull == 0
-            && mz.min == mz.max
+            && mz.lo_bits == mz.hi_bits
             && !unsafe {
                 super::ent_rt::with_probe_quiet(p, || {
-                    super::slot_rt::sift_f2s_member_owned(p_ptr, mz.min)
+                    super::slot_rt::sift_f2s_member_owned(p_ptr, mz.lo_bits as i64)
                 })
             }
         {
@@ -425,12 +423,7 @@ unsafe extern "C" fn src_tail_ring(
     }
 }
 
-#[repr(C)]
-#[derive(Copy, Clone)]
-pub(crate) struct CEntHome {
-    member: i64,
-    key: i64,
-}
+pub(crate) use crate::f2::scope::store::build_rt::CEntHome;
 
 pub(crate) unsafe extern "C" fn src_runs(arg: *mut c_void, gidx: u32, out: *mut CEntHome) -> u32 {
     let p_ptr = arg.cast::<CScopeParts>();
@@ -440,13 +433,16 @@ pub(crate) unsafe extern "C" fn src_runs(arg: *mut c_void, gidx: u32, out: *mut 
     let s = unsafe { sift_f2s_slot_of(p_ptr, gidx, &mut g) };
     let pm = unsafe { parts_pairs(p_ptr) };
     let z = unsafe { sift_f2s_slot_zone(p_ptr, s, sc.member_leaf, g) };
-    if (z.flags & SIFT_ZONE_NONE) == 0 && z.nnull == 0 && z.min == z.max {
+    if (z.flags & SIFT_ZONE_NONE) == 0 && z.nnull == 0 && z.lo_bits == z.hi_bits {
         let (mut key, mut multi) = (0i64, false);
         unsafe {
             pg_rs_call(p.rel, |eb| {
-                sift_rs_f2a_spm_primary_key(pm, z.min, &mut multi, &mut key, eb)
+                sift_rs_f2a_spm_primary_key(pm, z.lo_bits as i64, &mut multi, &mut key, eb)
             });
-            *out = CEntHome { member: z.min, key };
+            *out = CEntHome {
+                entity_id: z.lo_bits as i64,
+                home: key,
+            };
         }
         return 1;
     }
@@ -493,8 +489,8 @@ pub(crate) unsafe extern "C" fn src_runs(arg: *mut c_void, gidx: u32, out: *mut 
                     return rs;
                 }
                 *out.add(i) = CEntHome {
-                    member: m_buf[i],
-                    key,
+                    entity_id: m_buf[i],
+                    home: key,
                 };
             }
             SiftStatus::Ok

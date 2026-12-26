@@ -2,7 +2,7 @@
 //! `sift_core_f2_pg_op` / `sift_core_f2_pg_query` and direct Rust calls,
 //! replacing `src/host_pg/core_f2_fm_pg.c`.
 
-#![allow(dead_code, clippy::too_many_arguments, clippy::missing_safety_doc)]
+#![allow(clippy::too_many_arguments, clippy::missing_safety_doc)]
 
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
@@ -14,13 +14,9 @@ use sift_f2_manifest::bounds::SIFT_BOUND_BYTES;
 use sift_f2_manifest::wire::{SiftColDeltaAnchor, SiftPartDesc, SiftPartitionEntry};
 use sift_f2_wire::page::SiftPageType;
 
-use crate::f2::manifest::CSiftExtent;
-use crate::f2::manifest::CSiftPartTailView;
 use crate::f2::manifest::core_f2_leaf::*;
-use crate::f2::manifest::core_f2_wrap_mf::sift_mf_pg_mcxt_enter_try;
-use crate::f2::manifest::core_f2_wrap_mf::sift_mf_pg_mcxt_leave;
-use crate::f2::manifest::core_f2_wrap_pg::sift_f2_pg_col_meta_read_try;
-use crate::f2::manifest::core_f2_wrap_pg::sift_f2_pg_rel_locator;
+use crate::f2::manifest::core_f2_wrap_mf::{sift_mf_pg_mcxt_enter_try, sift_mf_pg_mcxt_leave};
+use crate::f2::manifest::core_f2_wrap_pg::{sift_f2_pg_col_meta_read_try, sift_f2_pg_rel_locator};
 use crate::f2::manifest::fsm_rt_release::sift_fsm_release_unpublished_quiet;
 use crate::f2::manifest::fsm_rt_sweep::sift_fsm_note_orphans;
 use crate::f2::manifest::mf_rt_aux::read_parts_vec;
@@ -29,6 +25,7 @@ use crate::f2::manifest::mf_rt_tail::part_tail_read_chain_inner;
 use crate::f2::manifest::rt_bulk::{
     CSiftChainReadSpec, CSiftChainSpec, chain_read_inner, chain_write_inner,
 };
+use crate::f2::manifest::{CSiftExtent, CSiftPartTailView};
 use crate::guard::write_err_buf;
 
 use super::col_delta_core::{CSiftColDeltaChain, CSiftColDeltaLast};
@@ -442,13 +439,10 @@ pub(crate) unsafe fn sift_r3_cache_create_context_try(
 
 #[inline]
 pub(crate) unsafe fn sift_r3_cache_delete_context(cx: *mut HostMemCtx) {
-    unsafe { crate::r3_core_ffi::cachebudget_ops::sift_cache_delete_context(cx.cast()) };
+    unsafe { crate::sys::crt::cachebudget_ops::sift_cache_delete_context(cx.cast()) };
 }
 
-#[inline]
-pub(crate) unsafe fn sift_r3_mem_release_os(bytes: usize) {
-    crate::r3_core_ffi::memtrack::sift_mem_release_os(bytes);
-}
+pub(crate) use crate::f2::storage::codec::p1::sift_r3_p1_mem_release_os as sift_r3_mem_release_os;
 
 #[inline]
 pub(crate) unsafe fn sift_r3_lru_hold(owner: *mut c_void) {
@@ -571,7 +565,7 @@ unsafe extern "C" fn r3_ext_read_cb(
     let mut next = INVALID_BLOCK_NUMBER;
     unsafe {
         let a = &mut *arg.cast::<ExtReadArg>();
-        crate::r3_core_ffi::pg_rs_call(rel, |eb| {
+        crate::sys::crt::pg_rs_call(rel, |eb| {
             sift_rs_extlist_decode_page(
                 blk, page, a.part_gen, a.n, a.out, a.pages, &mut a.got, &mut a.np, &mut next, eb,
             )
@@ -812,10 +806,7 @@ pub(crate) unsafe fn sift_r3_vis_part_unchanged_try(
 
 /* ---- FSM Shrink & Release Guard PG hooks ---- */
 
-#[inline]
-pub(crate) unsafe fn sift_r3_fsm_testing_assert_enabled() -> bool {
-    cfg!(feature = "testing")
-}
+pub(crate) use crate::f2::storage::granule::part::write_abi::externs::sift_r3_gpw_is_testing as sift_r3_fsm_testing_assert_enabled;
 
 #[inline]
 pub(crate) unsafe extern "C" fn sift_r3_hold_interrupts() {
@@ -834,12 +825,12 @@ pub(crate) unsafe extern "C" fn sift_r3_resume_interrupts() {
 #[inline]
 pub(crate) unsafe fn sift_r3_fsm_note_tail_deferred() {
     let db = unsafe { cf2_env_flags().n[1] };
-    crate::maint_pg_ffi::runtime_loops::sift_maint_note_tail_deferred(db);
+    crate::sys::maint::runtime_loops::sift_maint_note_tail_deferred(db);
 }
 
 #[inline]
 pub(crate) unsafe fn sift_r3_fsm_maint_step_note_cut() {
-    crate::maint_pg_ffi::runtime_loops::sift_maint_step_note_cut();
+    crate::sys::maint::runtime_loops::sift_maint_step_note_cut();
 }
 
 #[inline]
@@ -909,15 +900,14 @@ pub(crate) unsafe fn sift_r3_fsm_try_lock_truncate_try(
 ) -> SiftStatus {
     unsafe {
         *out = CSiftTailShrinkResult::default();
-        if sift_fsm_scanned_here(rel)
-            || crate::r3_core_ffi::horizon::sift_horizon_vacuum_reading(rel)
+        if sift_fsm_scanned_here(rel) || crate::sys::crt::horizon::sift_horizon_vacuum_reading(rel)
         {
             (*out).lock_skipped = true;
             return SiftStatus::Ok;
         }
         let db = cf2_env_flags().n[1];
         loop {
-            if crate::maint_pg_ffi::pace_crash::sift_maint_standby_blocks_tail() {
+            if crate::sys::maint::pace_crash::sift_maint_standby_blocks_tail() {
                 (*out).standby_skipped = true;
                 break;
             }
@@ -932,7 +922,7 @@ pub(crate) unsafe fn sift_r3_fsm_try_lock_truncate_try(
                 break;
             }
             attempts -= 1;
-            if attempts == 0 || crate::r3_core_ffi::worker::sift_worker_should_yield(db) {
+            if attempts == 0 || crate::sys::crt::worker::sift_worker_should_yield(db) {
                 (*out).lock_skipped = true;
                 break;
             }
@@ -945,8 +935,8 @@ pub(crate) unsafe fn sift_r3_fsm_try_lock_truncate_try(
         }
         if !(*out).lock_skipped && !(*out).standby_skipped {
             (*out).standby_skipped =
-                crate::maint_pg_ffi::pace_crash::sift_maint_standby_blocks_tail();
-            (*out).lock_skipped = crate::r3_core_ffi::horizon::sift_horizon_vacuum_reading(rel);
+                crate::sys::maint::pace_crash::sift_maint_standby_blocks_tail();
+            (*out).lock_skipped = crate::sys::crt::horizon::sift_horizon_vacuum_reading(rel);
             if (*out).standby_skipped || (*out).lock_skipped {
                 UnlockRelation(rel, ACCESS_EXCLUSIVE_LOCK);
             }

@@ -3,49 +3,22 @@
 pub mod chunks;
 pub mod decode;
 pub mod exports;
-#[allow(unused_imports)]
-pub use chunks::*;
-#[allow(unused_imports)]
-pub use decode::*;
-#[allow(unused_imports)]
+pub(crate) use chunks::*;
+pub(crate) use decode::*;
 pub use exports::*;
 
 use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::f2d_storage_ffi::granule_abi::{
+use crate::f2::storage::abi::granule::{
     CChunk, CChunkRef, CExcHeader, CGranuleDict, CGranulePartDict, CGranuleView, CStrCell,
     SIFT_COL_PAD, SIFT_DICT_KIND_STR, SIFT_DICT_KIND_ZSTD, SIFT_EXC_KINDS_PACKED, SIFT_EXC_MASKED,
     sift_f2d_gran_bss_decode_f8,
 };
-use crate::f2d_storage_ffi::granule_codes_ffi::{
-    sift_rs_cc_blob_u32, sift_rs_granule_point_str, sift_rs_granule_point_str_codes,
-    sift_rs_granule_point_strs, sift_rs_granule_point_tag, sift_rs_granule_str_codes_cap,
-};
-use crate::f2d_storage_ffi::granule_core_ffi::{
-    sift_rs_granule_chunk_len, sift_rs_granule_strs_range, sift_rs_granule_tags,
-};
-use crate::f2d_storage_ffi::granule_core_ffi::{
-    sift_rs_granule_f8, sift_rs_granule_ints, sift_rs_granule_point_f8, sift_rs_granule_point_ints,
-};
-use crate::f2d_storage_ffi::granule_frame_ffi::{
-    sift_rs_frames_block_strs, sift_rs_frames_f8, sift_rs_frames_f8_sel, sift_rs_frames_ints,
-    sift_rs_frames_ints_sel, sift_rs_frames_strs,
-};
-use crate::f2d_storage_ffi::granule_fsst_ffi::sift_rs_fsst_chunk_range;
-use crate::f2d_storage_ffi::granule_promo_ffi::sift_rs_promo_strs;
-use crate::flip3_f2_storage::codec_ffi::{
-    sift_rs_cc_decode, sift_rs_cc_decode_range, sift_rs_cc_decode_sel, sift_rs_cc_drop,
-    sift_rs_cc_open,
-};
-use crate::flip3_f2_storage::granule_float_ffi::{
-    sift_rs_alp_f8, sift_rs_alp_f8_sel, sift_rs_alp_rd_f8, sift_rs_alp_rd_open,
-};
-use crate::r3_f2_gp_ffi::granule_abi::{
+use crate::f2::storage::abi::granule_gp::{
     CAlpRd, CArena, CArenaErr, CArenaScope, CKeyPresentHdr, CStrOwn, CVariantExcEntry,
     SIFT_CENC_ALL_NULL, SIFT_CENC_ALP, SIFT_CENC_ALP_RD, SIFT_CENC_BOOL_BITS, SIFT_CENC_DICT_CODE,
     SIFT_CENC_FIXED16, SIFT_CENC_FLOAT_BSS, SIFT_CENC_FLOAT_RAW, SIFT_CENC_INT_CONST,
@@ -65,12 +38,33 @@ use crate::r3_f2_gp_ffi::granule_abi::{
     sift_r3_cc_decode_strs_dict_try, sift_r3_cc_open_rows_try, sift_r3_granule_part_dict_try,
     sift_r3_mask_to_sel16, view_hdr_chunks,
 };
-use crate::r3_f2_gp_ffi::granule_vec_ffi::key_present_check_impl;
-use crate::r3_f2_gp_ffi::{
+use crate::f2::storage::codec::core::{
+    sift_rs_cc_decode, sift_rs_cc_decode_range, sift_rs_cc_decode_sel, sift_rs_cc_drop,
+    sift_rs_cc_open,
+};
+use crate::f2::storage::codec::granule_float::{
+    sift_rs_alp_f8, sift_rs_alp_f8_sel, sift_rs_alp_rd_f8, sift_rs_alp_rd_open,
+};
+use crate::f2::storage::common::{
     corrupt_err, err_from_buf, invalid_err, maxalign, maxalign_u64, range_within, scope_alloc,
     scope_alloc_t, scope_free, unsupported_err,
 };
-use crate::simd_ffi::agg_kern::SiftStrView;
+use crate::f2::storage::granule::codes::{
+    sift_rs_cc_blob_u32, sift_rs_granule_point_str, sift_rs_granule_point_str_codes,
+    sift_rs_granule_point_strs, sift_rs_granule_point_tag, sift_rs_granule_str_codes_cap,
+};
+use crate::f2::storage::granule::core::{
+    sift_rs_granule_chunk_len, sift_rs_granule_f8, sift_rs_granule_ints, sift_rs_granule_point_f8,
+    sift_rs_granule_point_ints, sift_rs_granule_strs_range, sift_rs_granule_tags,
+};
+use crate::f2::storage::granule::frame::{
+    sift_rs_frames_block_strs, sift_rs_frames_f8, sift_rs_frames_f8_sel, sift_rs_frames_ints,
+    sift_rs_frames_ints_sel, sift_rs_frames_strs,
+};
+use crate::f2::storage::granule::fsst::sift_rs_fsst_chunk_range;
+use crate::f2::storage::granule::promo::sift_rs_promo_strs;
+use crate::f2::storage::granule::vec::key_present_check_impl;
+use crate::sys::simd::agg_kern::SiftStrView;
 
 #[inline]
 pub(crate) fn chunk_framed(c: &CChunk) -> bool {

@@ -10,10 +10,15 @@ use sift_vec::VEC_WORDS;
 
 pub(crate) use super::cov::{ts_can_add_inner, ts_cov_inner};
 
-use crate::agg_exec_f2_ffi::{CSiftBatchSel, CSiftVec, SVEC_DICT32, SVEC_STRVIEW};
-use crate::f2::scope::legacy_r3::{Datum, check_interrupts};
-use crate::f2::scope::unnest::run::abi::sift_agg_genkeys_bytes;
-use crate::f2::scope::unnest::run::abi::*;
+use crate::agg_core::exec::filter_eval::sift_clause_eval;
+use crate::agg_core::exec::{CSiftBatchSel, CSiftVec, SVEC_DICT32, SVEC_STRVIEW};
+use crate::f2::agg::preagg::elem_month::CSiftF2GranOffer;
+use crate::f2::agg::sink::core::sift_r3_rs_pull_begin;
+use crate::f2::agg::sink::granule::sift_r3_rs_pull_next;
+use crate::f2::agg::source::small::CSiftF2ExtBatch;
+use crate::f2::agg::source::totals::CAggAcc;
+use crate::f2::scope::common::{Datum, check_interrupts};
+use crate::f2::scope::unnest::run::abi::{sift_agg_genkeys_bytes, *};
 use crate::f2::scope::unnest::run::cols::sift_f2_unnest_close;
 use crate::f2::scope::unnest::run::rows::xtest_open_inner;
 use crate::f2::scope::unnest::run::{
@@ -32,17 +37,11 @@ use crate::f2::scope::unnest::two_plan::{
     sift_agg_native_datum, t_pg_ast_meta, t_pg_genkeys_new, t_pg_genkeys_slice_apply,
     t_pg_slot_ops,
 };
-use crate::f2e_f2agg_ffi::agg_totals::CAggAcc;
-use crate::f2e_f2agg_ffi::preagg_elem_month::CSiftF2GranOffer;
-use crate::flip5_agg_exec::filter_eval::sift_clause_eval;
 use crate::r3_aex_ffi::agg_abi::{CSiftAggExt, CSiftAggSpec};
 use crate::r3_aex_ffi::two_fold::{
     sift_rs_two_fold_set_stream_parallel_batches, sift_rs_two_fold_values,
 };
 use crate::r3_aex_ffi::two_hash::{sift_rs_two_hash_next, sift_rs_two_hash_probe};
-use crate::r3_f2as_ffi::agg_small::CSiftF2ExtBatch;
-use crate::r3_f2as_ffi::sink_ext_core::sift_r3_rs_pull_begin;
-use crate::r3_f2as_ffi::sink_ext_granule::sift_r3_rs_pull_next;
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn ts_fold_output(
@@ -520,7 +519,7 @@ unsafe fn stable_spine_keys(plan: &StreamPlan, spine_keys: *const c_void, coded:
 unsafe extern "C" fn stream_cov_gran_skip(arg: *mut c_void, offer: *const c_void) -> bool {
     let cov = arg.cast::<CSiftTwoCoverage>();
     let o = unsafe { &*offer.cast::<CSiftF2GranOffer>() };
-    let pgen = unsafe { crate::f2e_f2agg_ffi::abi_readers::desc_part_gen(o.desc.cast()) };
+    let pgen = unsafe { crate::f2::agg::abi_readers::desc_part_gen(o.desc.cast()) };
     let e = unsafe { two_cov_find(cov, pgen, o.g) };
     if e.is_null() {
         return false;

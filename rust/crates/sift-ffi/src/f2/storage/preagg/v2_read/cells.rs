@@ -2,20 +2,19 @@
 
 use super::{PREAGG_SPAN_BYTES, SIZEOF_SOA_GRAN, sift_r3_chunk_ctx};
 use crate::c_host::sift_host_free;
-use crate::f2_store::common::pg_alloc_cur;
-use crate::f2_store::common::pg_alloc_in;
-use crate::f2_store::preagg::types::{SiftPreaggCubeDesc, SiftPreaggReadSpec, read_spec_to_rust};
-use crate::f2_store::preagg::v2_wire::{
+#[cfg(feature = "testing")]
+use crate::f2::preagg::sift_preagg_read_stats;
+use crate::f2::preagg::soa_read::sift_preagg_soa_gran_unpack_projected;
+#[cfg(feature = "testing")]
+use crate::f2::preagg::soa_read::{record_decode_blocks, record_soa_decode_phase};
+use crate::f2::storage::common::{pg_alloc_cur, pg_alloc_in};
+use crate::f2::storage::preagg::types::{
+    SiftPreaggCubeDesc, SiftPreaggReadSpec, read_spec_to_rust,
+};
+use crate::f2::storage::preagg::v2_wire::{
     CPreaggGran, CPreaggPart, CPreaggRead, CPreaggSpan, SIFT_PAG_WIRE_LEGACY_V2, SIFT_PAG_WIRE_SOA,
     align8, layout_wire_cell_size,
 };
-use crate::f2c_preagg_derived_ffi::preagg_soa_read::sift_preagg_soa_gran_unpack_projected;
-#[cfg(feature = "testing")]
-use crate::f2c_preagg_derived_ffi::preagg_soa_read::{
-    record_decode_blocks, record_soa_decode_phase,
-};
-#[cfg(feature = "testing")]
-use crate::f2c_preagg_derived_ffi::sift_preagg_read_stats;
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::{ptr, slice};

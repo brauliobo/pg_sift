@@ -8,19 +8,20 @@ pub use sift_abi::pg::BLCKSZ;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
-use crate::f2d_storage_ffi::abi::CPendDelRec;
-use crate::f2d_storage_ffi::granule_abi::CStringInfoData;
-use crate::r3_f2_gp_ffi::build_ffi::{CBuildRange, CStageSliceCursor};
-use crate::r3_f2_gp_ffi::granule_abi::SIFT_CELL_INT;
-use crate::r3_f2_gp_ffi::p1_codecs_ffi::CF2Rel;
-use crate::r3_f2_gp_ffi::rowbuf_ffi::{CCell, CPartSpec, CRowBuf};
-use crate::r3_f2_gp_ffi::stage_slice_ffi::{CStageChunkHdr, CStageDel, CStageDelHash};
+use crate::f2::storage::abi::base::CPendDelRec;
+use crate::f2::storage::abi::granule::CStringInfoData;
+use crate::f2::storage::abi::granule_gp::SIFT_CELL_INT;
+use crate::f2::storage::build::core::{CBuildRange, CStageSliceCursor};
+use crate::f2::storage::build::stage_slice::{CSliceStageDel, CStageChunkHdr, CStageDelHash};
+use crate::f2::storage::codec::p1::CF2Rel;
+use crate::f2::storage::l0::rowbuf::{CCell, CPartSpec, CRowBuf};
 
 pub use crate::f2::storage::abi::consts::SIFT_EPOCH_NONE;
 pub const SIFT_STAGE_DIRECT_BUCKETS: usize = 64;
 pub const SIFT_STAGE_FANIN_CAP: usize = 64;
 pub const SIFT_STAGE_CURSOR_READAHEAD: usize = 262_144;
-pub const SIFT_STAGE_CHUNK_ROWS: u32 = 8192;
+
+pub use crate::f2::consts::SIFT_STAGE_CHUNK_ROWS;
 pub const SIFT_STAGE_CHUNK_TARGET_RAW: u32 = 262_144;
 pub const STAGE_EPOCH_FANIN: c_int = 8;
 pub use crate::f2::storage::abi::consts::INDEX_MAX_KEYS;
@@ -259,7 +260,7 @@ pub struct CF2Stage {
     pub perm_cap: c_int,
     pub _pad4: u32,
     pub slice_buf: CStringInfoData,
-    pub dels_tmp: *mut CStageDel,
+    pub dels_tmp: *mut CSliceStageDel,
     pub dels_cap: c_int,
     pub _pad5: u32,
     pub heads: *mut CStageHead,
@@ -327,11 +328,11 @@ pub fn stage_rowbuf_used(rb: &CRowBuf) -> u64 {
 
 #[inline]
 pub unsafe fn sift_r3_st_temp_file_limit() -> c_int {
-    unsafe { crate::r3_f2_gp_ffi::f2_part_ffi::format_abi::sift_r3_pf_temp_file_limit() }
+    unsafe { crate::f2::storage::part::base::format_abi::sift_r3_pf_temp_file_limit() }
 }
 #[inline]
 pub unsafe fn sift_r3_st_mem_maint_kb() -> usize {
-    crate::r3_core_ffi::memtrack::sift_mem_maint_kb() as usize
+    crate::sys::crt::memtrack::sift_mem_maint_kb() as usize
 }
 #[inline]
 pub unsafe fn sift_r3_st_chunk_cx(ptr: *const c_void) -> *mut c_void {
@@ -339,7 +340,7 @@ pub unsafe fn sift_r3_st_chunk_cx(ptr: *const c_void) -> *mut c_void {
 }
 #[inline]
 pub unsafe fn sift_r3_st_index_nkeys(index: *mut c_void) -> c_int {
-    unsafe { crate::r3_f2_gp_ffi::uniq_ffi::sift_r3_uniq_index_nkeyatts(index) }
+    unsafe { crate::f2::storage::l0::uniq::sift_r3_uniq_index_nkeyatts(index) }
 }
 #[inline]
 pub unsafe fn sift_r3_st_unique_order_matches_try(
@@ -349,7 +350,7 @@ pub unsafe fn sift_r3_st_unique_order_matches_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        crate::r3_f2_gp_ffi::uniq_ffi::unique::sift_r3_f2_unique_order_matches(
+        crate::f2::storage::l0::uniq::unique::sift_r3_f2_unique_order_matches(
             index,
             f.cast(),
             out,
@@ -359,7 +360,7 @@ pub unsafe fn sift_r3_st_unique_order_matches_try(
 }
 #[inline]
 pub unsafe fn sift_r3_st_rel_cut(f: *const CF2Rel, cut_out: *mut u8) {
-    let c = unsafe { crate::f2d_storage_ffi::prune_ffi::sift_f2_rel_cut(f.cast()) };
+    let c = unsafe { crate::f2::storage::part::prune::sift_f2_rel_cut(f.cast()) };
     unsafe {
         core::ptr::copy_nonoverlapping(
             (&raw const c).cast::<u8>(),
@@ -370,9 +371,7 @@ pub unsafe fn sift_r3_st_rel_cut(f: *const CF2Rel, cut_out: *mut u8) {
 }
 #[inline]
 pub unsafe fn sift_r3_st_epoch_cut_splits(cut: *const u8, spec: *const CPartSpec) -> bool {
-    unsafe {
-        crate::f2_derived_compact_ffi::compact_epoch::sift_epoch_cut_splits(cut.cast(), spec.cast())
-    }
+    unsafe { crate::f2::storage::compact::epoch::sift_epoch_cut_splits(cut.cast(), spec.cast()) }
 }
 #[inline]
 pub unsafe fn sift_r3_st_epoch_of_row(
@@ -382,7 +381,7 @@ pub unsafe fn sift_r3_st_epoch_of_row(
     row: c_int,
 ) -> i64 {
     unsafe {
-        crate::f2_derived_compact_ffi::compact_epoch::sift_epoch_of_row(
+        crate::f2::storage::compact::epoch::sift_epoch_of_row(
             cut.cast(),
             spec.cast(),
             rb.cast(),
@@ -392,12 +391,12 @@ pub unsafe fn sift_r3_st_epoch_of_row(
 }
 #[inline]
 pub unsafe fn sift_r3_st_epoch_part_flag(cut: *const u8, epoch: i64) -> u32 {
-    unsafe { crate::f2_derived_compact_ffi::compact_epoch::sift_epoch_part_flag(cut.cast(), epoch) }
+    unsafe { crate::f2::storage::compact::epoch::sift_epoch_part_flag(cut.cast(), epoch) }
 }
 #[inline]
 pub unsafe fn sift_r3_st_rowbuf_at_cap(rb: *const CRowBuf, extra: c_int) -> bool {
-    let max_rows = unsafe { crate::r3_f2_gp_ffi::rowbuf_ffi::sift_r3_rb_row_cap() };
-    let max_elems = unsafe { crate::r3_f2_gp_ffi::rowbuf_ffi::sift_r3_rb_elem_cap() } as u32;
+    let max_rows = unsafe { crate::f2::storage::l0::rowbuf::sift_r3_rb_row_cap() };
+    let max_elems = unsafe { crate::f2::storage::l0::rowbuf::sift_r3_rb_elem_cap() } as u32;
     let headroom = (max_elems / 16).min(1u32 << 20);
     let r = unsafe { &*rb };
     if i64::from(r.n) + i64::from(extra) >= max_rows {
@@ -419,7 +418,7 @@ pub unsafe fn sift_r3_st_rowbuf_sort_perm_try(
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        crate::f2_part_l0_ffi::rowbuf_sort::sift_rowbuf_sort_perm(rb.cast(), spec.cast(), perm);
+        crate::f2::storage::l0::rowbuf_sort::sift_rowbuf_sort_perm(rb.cast(), spec.cast(), perm);
     }
     SiftStatus::Ok
 }
@@ -437,26 +436,26 @@ pub unsafe fn sift_r3_st_rowbuf_add_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        crate::r3_f2_gp_ffi::rowbuf_ffi::sift_r3_rowbuf_add(
+        crate::f2::storage::l0::rowbuf::sift_r3_rowbuf_add(
             rb, tid, xmin, cmin, subxid, key, cells, elem, err,
         )
     }
 }
 #[inline]
 pub unsafe fn sift_r3_st_p1_free(p1: *mut c_void) {
-    unsafe { crate::r3_f2_gp_ffi::p1_codecs_ffi::sift_p1_summary_free(p1.cast()) };
+    unsafe { crate::f2::storage::codec::p1::sift_p1_summary_free(p1.cast()) };
 }
 #[inline]
 pub unsafe fn sift_r3_st_shared_codecs_free(sc: *mut c_void) {
-    unsafe { crate::r3_f2_gp_ffi::p1_codecs_ffi::sift_shared_codecs_free(sc.cast()) };
+    unsafe { crate::f2::storage::codec::p1::sift_shared_codecs_free(sc.cast()) };
 }
 #[inline]
 pub unsafe fn sift_r3_st_progress_build_mem(used: usize, budget: usize, spilled: u64) {
-    crate::r3_core_ffi::progress_ops::sift_progress_build_mem(used as u64, budget as u64, spilled);
+    crate::sys::crt::progress_ops::sift_progress_build_mem(used as u64, budget as u64, spilled);
 }
 #[inline]
 pub unsafe fn sift_r3_st_progress_build_unit() {
-    crate::r3_core_ffi::progress_ops::sift_progress_build_unit();
+    crate::sys::crt::progress_ops::sift_progress_build_unit();
 }
 #[inline]
 pub unsafe fn sift_r3_st_loser_create_try(
@@ -469,7 +468,7 @@ pub unsafe fn sift_r3_st_loser_create_try(
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        *out = crate::f2d_storage_ffi::build_tier_anchor_ffi::sift_loser_tree_create(
+        *out = crate::f2::storage::tier::build_anchor::sift_loser_tree_create(
             cx.cast(),
             cursors.cast(),
             k,
@@ -482,9 +481,7 @@ pub unsafe fn sift_r3_st_loser_create_try(
 }
 #[inline]
 pub unsafe fn sift_r3_st_loser_winner(lt: *const CLoserTree) -> *mut CStageSliceCursor {
-    unsafe {
-        crate::f2d_storage_ffi::build_tier_anchor_ffi::sift_loser_tree_winner(lt.cast()).cast()
-    }
+    unsafe { crate::f2::storage::tier::build_anchor::sift_loser_tree_winner(lt.cast()).cast() }
 }
 #[inline]
 pub unsafe fn sift_r3_st_loser_advance_try(
@@ -493,10 +490,7 @@ pub unsafe fn sift_r3_st_loser_advance_try(
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        crate::f2d_storage_ffi::build_tier_anchor_ffi::sift_loser_tree_advance(
-            lt.cast(),
-            exhausted,
-        );
+        crate::f2::storage::tier::build_anchor::sift_loser_tree_advance(lt.cast(), exhausted);
     }
     SiftStatus::Ok
 }
@@ -507,7 +501,7 @@ pub unsafe fn sift_r3_st_unique_order_visit_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        crate::r3_f2_gp_ffi::uniq_ffi::unique::sift_r3_f2_unique_order_visit(
+        crate::f2::storage::l0::uniq::unique::sift_r3_f2_unique_order_visit(
             unique.cast(),
             top.cast_mut().cast(),
             err,
@@ -515,7 +509,7 @@ pub unsafe fn sift_r3_st_unique_order_visit_try(
     }
 }
 
-pub use crate::r3_f2_gp_ffi::build_ffi::pg_par_val::{
+pub use crate::f2::storage::build::core::pg_par_val::{
     sift_r3_st_buffile_close_slot, sift_r3_st_buffile_close_try,
     sift_r3_st_buffile_create_fileset_try, sift_r3_st_buffile_delete_fileset_try,
     sift_r3_st_buffile_export_close_try, sift_r3_st_buffile_open_fileset_try,
@@ -532,12 +526,12 @@ unsafe fn sift_r3_host_mcxt_chunk_ctx(ptr: *mut c_void) -> *mut c_void {
 }
 
 /* Re-exports of existing Rust C-ABI stage_slice functions we can call directly */
-pub use crate::r3_f2_gp_ffi::stage_slice_ffi::exports::{
+pub use crate::f2::storage::build::stage_slice::exports::{
     sift_r3_stage_append_slice_perm, sift_r3_stage_del_hash_build, sift_r3_stage_stream_begin,
     sift_r3_stage_stream_chunk, sift_r3_stage_stream_end, sift_stage_del_hash_find,
     sift_stage_find_split_perm,
 };
-pub use crate::r3_f2_gp_ffi::stage_slice_ffi::{
+pub use crate::f2::storage::build::stage_slice::{
     CStageSliceHdr, STAGE_CHUNK_ALL_FROZEN, STAGE_COL_ALL_NULL, STAGE_COL_ALL_VALID,
     STAGE_COL_EMPTY, STAGE_COL_EMPTY_GROUP, STAGE_COL_HAS_TAG, STAGE_COL_HAS_XPAY, STAGE_ENC_CONST,
     STAGE_ENC_U8, STAGE_ENC_U16, STAGE_ENC_U32, STAGE_SLICE_MAGIC, sift_r3_stage_buffile_tell,

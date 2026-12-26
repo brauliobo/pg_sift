@@ -2,26 +2,25 @@
 //! `sift_f2_part::packed`.
 
 use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_wire::tags::{SIFT_PARTHDR_MAGIC, SIFT_PARTHDR_VERSION_2_3};
 
-use crate::f2d_storage_ffi::abi::{
+use crate::f2::storage::abi::base::{
     CPackItem, CPackedSlot, CPartDesc, CPartHeaderData, SIFT_PART_FLAG_INLINE_STREAM, pg_alloc,
     sift_f2d_page_init_packed, sift_f2d_page_seal_used, sift_f2d_part_open_desc_try,
     sift_f2d_pglz_compress, sift_f2d_pglz_decompress, sift_f2d_xlog_write_packed_try,
 };
-use crate::f2d_storage_ffi::abi_structs::CSiftPart;
-use crate::f2d_storage_ffi::part_sec_comp_ffi::sift_rs_part_publish_caps;
-use crate::f2d_storage_ffi::{corrupt_err, err_from_buf, oom_err};
+use crate::f2::storage::abi::structs::CSiftPart;
+use crate::f2::storage::common::{corrupt_err, err_from_buf, oom_err};
+use crate::f2::storage::part::sec_comp::sift_rs_part_publish_caps;
 use crate::ffi_guard;
 
 const PACKED_PGLZ: u32 = 0x5047_5A33;
-use crate::f2::storage::abi::consts::SIFT_PACKED_MAGIC;
-use crate::f2::storage::abi::consts::SIFT_PACKED_VERSION;
-const SIFT_PACKED_SLOT_MAX_BYTES: usize = 2000;
+use crate::f2::storage::abi::consts::{SIFT_PACKED_MAGIC, SIFT_PACKED_VERSION};
+
+use crate::f2::consts::SIFT_PACKED_SLOT_MAX_BYTES;
 
 const SIFT_PACKED_PAGE_HDR_SIZE: u32 = 272;
 use crate::f2::storage::abi::consts::PAGE_DATA_OFF;
@@ -67,7 +66,7 @@ pub unsafe extern "C" fn sift_rs_pack_item(
             _pad1: [0; 6],
         };
         if (hdr.flags & SIFT_PART_FLAG_INLINE_STREAM) != 0
-            && (inline_len as usize) <= SIFT_PACKED_SLOT_MAX_BYTES
+            && (inline_len as usize) <= SIFT_PACKED_SLOT_MAX_BYTES as usize
         {
             item.image = inline_payload;
             item.len = inline_len as u16;
@@ -139,7 +138,7 @@ pub unsafe extern "C" fn sift_rs_pack_read(
         if (h.inline_meta_off as usize) < hdr_sz
             || h.inline_meta_off >= u32::from(sl.len)
             || u64::from(h.inline_meta_off) + u64::from(h.inline_meta_len)
-                > (SIFT_PACKED_SLOT_MAX_BYTES as u64)
+                > SIFT_PACKED_SLOT_MAX_BYTES
         {
             return Err(corrupt_err("Invalid compressed slot bounds."));
         }

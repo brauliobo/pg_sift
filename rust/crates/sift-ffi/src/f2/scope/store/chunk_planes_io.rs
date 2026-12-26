@@ -20,52 +20,25 @@ use super::{
 use crate::ffi_guard;
 
 const L0_SLICE_ENTRY_SIZE: u32 = 32;
-#[allow(unused_imports)]
-use crate::f2::consts::L1_NODE_SIZE;
-#[allow(unused_imports)]
-use crate::f2::consts::L2_ROOT_SIZE;
+use crate::f2::consts::{L1_NODE_SIZE, L2_ROOT_SIZE};
 const TOPK_ENTRY_SIZE: u32 = 12;
 const TOPK_ENTRY_WIDE_SIZE: u32 = 16;
 const TOPK_BLOCK_SIZE: u64 = 8;
 
-pub(crate) use super::pg_leaf::sift_f2b_hook_bytes_read;
-pub(crate) use super::pg_leaf::sift_f2b_hook_cow_has_range;
-pub(crate) use super::pg_leaf::sift_f2b_hook_ctree_em_info;
-pub(crate) use super::pg_leaf::sift_f2b_hook_ctree_has_cow;
-use super::pg_leaf::sift_f2b_hook_ctree_packed_read;
-pub(crate) use super::pg_leaf::sift_f2b_hook_scope_write;
-pub(crate) use super::pg_leaf::sift_f2b_hook_scpool_find_source;
-pub(crate) use super::pg_leaf::sift_f2b_hook_scpool_same_source;
-pub(crate) use super::pg_leaf::sift_f2b_hook_write_add_len;
-use super::pg_leaf::sift_f2b_hook_write_mark;
-pub(crate) use super::pg_leaf::sift_f2b_hook_write_mark_reused;
-pub(crate) use super::pg_leaf::sift_f2b_hook_write_meta;
-pub(crate) use super::pg_leaf::sift_pg_chunk_stats_add as sift_f2b_hook_chunk_stats_add;
+pub(crate) use super::pg_leaf::{
+    sift_f2b_hook_bytes_read, sift_f2b_hook_cow_has_range, sift_f2b_hook_ctree_em_info,
+    sift_f2b_hook_ctree_has_cow, sift_f2b_hook_scope_write, sift_f2b_hook_scpool_find_source,
+    sift_f2b_hook_scpool_same_source, sift_f2b_hook_write_add_len, sift_f2b_hook_write_mark_reused,
+    sift_f2b_hook_write_meta, sift_pg_chunk_stats_add as sift_f2b_hook_chunk_stats_add,
+};
+use super::pg_leaf::{sift_f2b_hook_ctree_packed_read, sift_f2b_hook_write_mark};
 use super::syn_rt::ctree_verify_part as sift_f2b_hook_ctree_verify_part;
 
-#[inline]
-pub(crate) fn le_u16(b: &[u8], off: usize) -> u16 {
-    u16::from_le_bytes([b[off], b[off + 1]])
-}
+pub(crate) use crate::f2::storage::cube::opt_v2::read_u16_le as le_u16;
 
-#[inline]
-pub(crate) fn le_u32(b: &[u8], off: usize) -> u32 {
-    u32::from_le_bytes([b[off], b[off + 1], b[off + 2], b[off + 3]])
-}
+pub(crate) use crate::f2::scope::store::chunk_part_plan::le_u32;
 
-#[inline]
-pub(crate) fn le_u64(b: &[u8], off: usize) -> u64 {
-    u64::from_le_bytes([
-        b[off],
-        b[off + 1],
-        b[off + 2],
-        b[off + 3],
-        b[off + 4],
-        b[off + 5],
-        b[off + 6],
-        b[off + 7],
-    ])
-}
+pub(crate) use crate::f2::scope::store::chunk_part_plan::le_u64;
 
 fn raw_read(obj: *const CSiftScopeSection, off: u64, dst: &mut [u8]) -> Result<(), SiftError> {
     super::section_read_bytes(obj, off, dst, true)
@@ -210,8 +183,9 @@ pub(crate) unsafe fn sift_rs_f2b_plane_spans(
                                 width: ring,
                             });
                         }
-                    } else if flags == SIFT_SEC_TOPK_BLOCKS && len >= TOPK_BLOCK_SIZE {
-                        let nblocks = u64::from(hdr_nkeys).div_ceil(SIFT_SCOPE_KEY_BLOCK) + 1;
+                    } else if flags == SIFT_SEC_TOPK_BLOCKS as u16 && len >= TOPK_BLOCK_SIZE {
+                        let nblocks =
+                            u64::from(hdr_nkeys).div_ceil(SIFT_SCOPE_KEY_BLOCK as u64) + 1;
                         let body = len.wrapping_sub(nblocks * TOPK_BLOCK_SIZE);
                         let nrec = body / u64::from(ring);
                         let mut end = [0u8; 8];

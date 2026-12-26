@@ -8,7 +8,7 @@ pub mod driver;
 pub mod helpers;
 pub mod spine;
 
-pub(crate) use crate::f2e_f2agg_ffi::leaf_f2e::{
+pub(crate) use crate::f2::scope::leaf::g3_unnest_two::{
     t_pg_arm_unwrap, t_pg_ast_meta, t_pg_date_in_range, t_pg_detoast_str, t_pg_explain,
     t_pg_fold_direct_inputs, t_pg_fold_new, t_pg_genkeys_intern, t_pg_genkeys_new,
     t_pg_genkeys_slice_apply, t_pg_node_natts, t_pg_same_expr, t_pg_same_resid,
@@ -16,43 +16,34 @@ pub(crate) use crate::f2e_f2agg_ffi::leaf_f2e::{
     t_pg_unique_id,
 };
 use core::ffi::{CStr, c_int, c_void};
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
-use crate::agg_exec_f2_ffi::{CSiftStrView, CSiftVec};
-use crate::agg2_planner_ffi::star_abi::CSiftStarDim;
+use crate::agg_core::exec::filter_eval::CSiftClause;
+use crate::agg_core::exec::{CSiftStrView, CSiftVec};
+use crate::agg_core::plan::star_abi::CSiftStarDim;
 use crate::f2::scope::unnest::core::{
     sift_rs_two_stream_date_bounds, sift_rs_two_stream_trunc_unit_ok,
 };
 use crate::f2::scope::unnest::run::abi::*;
-use crate::flip5_agg_exec::filter_eval::CSiftClause;
 use crate::r3_aex_ffi::agg_abi::{CSiftAggExt, CSiftAggPipe, CSiftAggSpec, agg_col_same};
 use crate::r3_ajsp_ffi::scope_route::CSiftAggScopeRoute;
 
-pub use crate::f2::scope::common::STREAM_MAX_AGGS;
-pub use crate::f2::scope::common::STREAM_OUTER_AGGS;
-pub use crate::f2::scope::common::STREAM_OUTER_KEY_CONST;
-pub use crate::f2::scope::common::STREAM_OUTER_KEY_NULL;
-pub use crate::f2::scope::common::STREAM_OUTER_KEY_SPINE;
+pub use crate::f2::scope::common::{
+    STREAM_MAX_AGGS, STREAM_OUTER_AGGS, STREAM_OUTER_KEY_CONST, STREAM_OUTER_KEY_NULL,
+    STREAM_OUTER_KEY_SPINE,
+};
 
 const SIFT_DATEBIN_MONTH_DAY_MIN: i64 = -2_451_000;
 const SIFT_DATEBIN_MONTH_DAY_MAX: i64 = 106_751_000;
-#[allow(unused_imports)]
-use crate::abi::consts::F_DATE_TIMESTAMP;
-#[allow(unused_imports)]
-use crate::abi::consts::F_DATE_TIMESTAMPTZ;
+use crate::abi::consts::{F_DATE_TIMESTAMP, F_DATE_TIMESTAMPTZ};
 const F_DATE_PL_INTERVAL: u32 = 2071;
 const F_INTERVAL_PL_DATE: u32 = 2546;
-#[allow(unused_imports)]
-use crate::abi::consts::F_DATE_TRUNC_TEXT_TIMESTAMP;
-#[allow(unused_imports)]
-use crate::abi::consts::F_DATE_TRUNC_TEXT_TIMESTAMPTZ;
-#[allow(unused_imports)]
-use crate::abi::consts::F_TIMESTAMP_DATE;
-#[allow(unused_imports)]
-use crate::abi::consts::F_TIMESTAMPTZ_DATE;
+use crate::abi::consts::{
+    F_DATE_TRUNC_TEXT_TIMESTAMP, F_DATE_TRUNC_TEXT_TIMESTAMPTZ, F_TIMESTAMP_DATE,
+    F_TIMESTAMPTZ_DATE,
+};
 
 #[derive(Copy, Clone, Debug)]
 pub struct StreamOutput {
@@ -196,7 +187,7 @@ unsafe extern "C" {
 #[inline]
 pub unsafe fn sift_star_lazy_same(a: *const c_void, b: *const c_void) -> bool {
     // SAFETY: calls `sift-ffi` Rust implementation directly.
-    unsafe { crate::flip6_planner::star_lazy_ffi::sift_star_lazy_same(a, b) }
+    unsafe { crate::agg_core::plan::star_lazy_ffi::sift_star_lazy_same(a, b) }
 }
 
 #[inline]
@@ -207,7 +198,7 @@ pub unsafe fn sift_star_lazy_same_pay(
     bp: c_int,
 ) -> bool {
     // SAFETY: calls `sift-ffi` Rust implementation directly.
-    unsafe { crate::flip6_planner::star_lazy_ffi::sift_star_lazy_same_pay(a, ap, b, bp) }
+    unsafe { crate::agg_core::plan::star_lazy_ffi::sift_star_lazy_same_pay(a, ap, b, bp) }
 }
 
 #[inline]
@@ -248,7 +239,7 @@ pub unsafe fn sift_agg_scope_routers_equal(
 #[inline]
 pub unsafe fn sift_agg_fuse_detach(arm: *mut c_void) {
     // SAFETY: calls `sift-ffi` Rust implementation directly.
-    unsafe { crate::plan_pg_ffi::plan_fuse_scope::sift_agg_fuse_detach(arm.cast()) }
+    unsafe { crate::agg_core::plan::plan_fuse_scope::sift_agg_fuse_detach(arm.cast()) }
 }
 
 #[inline]

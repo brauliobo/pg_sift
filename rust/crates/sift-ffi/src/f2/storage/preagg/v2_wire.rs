@@ -4,9 +4,7 @@
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::format::SIFT_PDIM_DICT32;
-use sift_abi::format::SIFT_PDIM_IMAGE32;
-use sift_abi::format::SIFT_PDIM_INT64;
+use sift_abi::format::{SIFT_PDIM_DICT32, SIFT_PDIM_IMAGE32, SIFT_PDIM_INT64};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_preagg::wire::{
@@ -19,29 +17,26 @@ use sift_f2_preagg::wire::{
 };
 use sift_host::SiftError;
 
-use crate::f2_store::abi::SiftPartBuf;
-use crate::f2_store::preagg::types::SiftPreaggCubeDesc;
-use crate::f2c_preagg_derived_ffi::preagg_soa_pack::{
-    SiftPreaggGranNulls, SiftPreaggSecHdr, SiftPreaggSketchSpec,
-};
-use crate::f2d_storage_ffi::abi::{SEC_PREAGG, SEC_PREAGG_ROLLUP, sift_f2d_part_section};
+use crate::f2::preagg::soa_pack::{SiftPreaggGranNulls, SiftPreaggSecHdr, SiftPreaggSketchSpec};
+use crate::f2::storage::abi::SiftPartBuf;
+use crate::f2::storage::abi::base::{SEC_PREAGG, SEC_PREAGG_ROLLUP, sift_f2d_part_section};
+use crate::f2::storage::preagg::types::SiftPreaggCubeDesc;
 use crate::ffi_guard;
 
-use crate::f2_store::abi::{OFF_PART_HDR_NGRANULES, SIFT_DERIVED_LEAF_BASE};
-use crate::f2_store::common::{
+use crate::f2::storage::abi::{OFF_PART_HDR_NGRANULES, SIFT_DERIVED_LEAF_BASE};
+use crate::f2::storage::common::{
     part_read_section_bytes as sift_part_read_section_bytes,
     part_section_length as sift_part_section_length, pg_alloc_cur,
 };
 
 const SIFT_PREAGG_V2_MAX_DIMS: u8 = 4;
 const SIFT_PREAGG_V2_MAX_MEAS: u8 = 8;
-const SIFT_PREAGG_V2_MAX_DIST: u8 = 4;
+
+use crate::f2::consts::SIFT_PREAGG_V2_MAX_DIST;
 const SIFT_PREAGG_V2_MAX_SKETCHES: u8 = 8;
-use crate::f2::storage::abi::consts::SIFT_KLL_K_MAX;
-use crate::f2::storage::abi::consts::SIFT_KLL_K_MIN;
-use crate::f2::storage::abi::consts::SIFT_PSK_HLL32;
-use crate::f2::storage::abi::consts::SIFT_PSK_KLL;
-use crate::f2::storage::abi::consts::SIFT_PSK_KLL_TIMESTAMP;
+use crate::f2::storage::abi::consts::{
+    SIFT_KLL_K_MAX, SIFT_KLL_K_MIN, SIFT_PSK_HLL32, SIFT_PSK_KLL, SIFT_PSK_KLL_TIMESTAMP,
+};
 const OFF_PART_HDR_NCOLS: usize = 30;
 
 pub const SIFT_PAG_WIRE_INVALID: u32 = 0;
@@ -141,8 +136,8 @@ pub(crate) struct CCubeDescV2 {
 
 const _: () = assert!(size_of::<CCubeDescV2>() == 88);
 
-use crate::f2c_preagg_derived_ffi::host_try::host_try_unit;
-use crate::r3_f2_gp_ffi::f2_part_ffi::read::sift_part_section;
+use crate::f2::preagg::host_try::host_try_unit;
+use crate::f2::storage::part::base::read::sift_part_section;
 
 #[allow(clippy::too_many_arguments)]
 #[inline]
@@ -189,15 +184,9 @@ pub(crate) fn corrupt(what: &str) -> SiftError {
     }
 }
 
-#[inline]
-pub(crate) const fn align8(n: u64) -> u64 {
-    (n + 7) & !7
-}
+pub(crate) use crate::f2::storage::abi::granule::maxalign64 as align8;
 
-#[inline]
-pub(crate) const fn range_within(off: u64, len: u64, total: u64) -> bool {
-    off <= total && len <= total - off
-}
+pub(crate) use crate::f2::storage::l0::rdep_read::range_within;
 
 #[inline]
 pub(crate) const fn sec_within(base: u64, off: u64, len: u64, slen: u64) -> bool {
@@ -486,7 +475,7 @@ pub(crate) fn check_cubes_impl(
         SIFT_PREAGG_MAX_MEAS as u8
     };
     let max_dist = if narrow {
-        SIFT_PREAGG_V2_MAX_DIST
+        SIFT_PREAGG_V2_MAX_DIST as u8
     } else {
         SIFT_PREAGG_MAX_DIST as u8
     };

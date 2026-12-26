@@ -6,9 +6,16 @@ use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::f2d_storage_ffi::abi::CExtent;
-use crate::r3_f2_gp_ffi::f2_part_ffi::wide::{wide_read_bytes_impl, wide_read_ranges_impl};
-use crate::r3_f2_gp_ffi::f2_part_ffi::{
+use crate::f2::storage::abi::base::CExtent;
+use crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current;
+use crate::f2::storage::common::{
+    corrupt_err, err_from_buf, scope_alloc, scope_free, status_from_eb,
+};
+use crate::f2::storage::granule::part::sift_r3_gp_chunk_context;
+use crate::f2::storage::l0::gbuf::CByteRange;
+use crate::f2::storage::l0::rowbuf::sift_r3_rb_alloc;
+use crate::f2::storage::part::base::wide::{wide_read_bytes_impl, wide_read_ranges_impl};
+use crate::f2::storage::part::base::{
     CBlockReq, CCopySlice, CSecDecoded, CSecDirEntry, SIFT_PAGE_PAYLOAD,
     SIFT_PART_FLAG_INLINE_STREAM, SIFT_SEC_DECOMP_MAX, SIFT_SEC_FLAG_BLOCKED,
     SIFT_SEC_FLAG_COMPRESSED, SIFT_SEC_FLAG_INLINE, SIFT_SEC_FLAG_NO_CRC, part_decoded_slot,
@@ -22,11 +29,6 @@ use crate::r3_f2_gp_ffi::f2_part_ffi::{
     sift_r3_part_read_single_req_try, sift_r3_part_read_streamed_try,
     sift_r3_part_tier_read_ranges_try, sift_r3_part_tier_read_try,
 };
-use crate::r3_f2_gp_ffi::gbuf_ffi::CByteRange;
-use crate::r3_f2_gp_ffi::granule_abi::sift_r3_mcxt_current;
-use crate::r3_f2_gp_ffi::granule_part_ffi::sift_r3_gp_chunk_context;
-use crate::r3_f2_gp_ffi::rowbuf_ffi::sift_r3_rb_alloc;
-use crate::r3_f2_gp_ffi::{corrupt_err, err_from_buf, scope_alloc, scope_free, status_from_eb};
 
 #[inline]
 fn is_inline(part: *const c_void) -> bool {

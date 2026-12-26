@@ -7,9 +7,9 @@ use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_agg::scope::exec_ext::ScopeSpanC;
 
-use crate::f2::scope::legacy_r3::Datum;
+use crate::f2::scope::common::Datum;
 use crate::f2::scope::store::hot_cache::CSiftScopeNeedMask;
-use crate::f2_storage::cube::SiftMeasMaskC;
+use crate::f2::storage::cube::core::SiftMeasMaskC;
 
 use super::abi::CSiftScopeStorage;
 use super::pg_leaf::{

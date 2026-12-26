@@ -7,38 +7,30 @@ use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_vec::{VEC_LEN, VEC_WORDS};
 
-use crate::agg_exec_f2_ffi::CSiftVec;
-use crate::agg2_planner_ffi::star_probe::sift_star_apply;
-use crate::agg2_planner_ffi::star_probe_batch::sift_rs_star_probe;
+use crate::agg_core::exec::CSiftVec;
+use crate::agg_core::exec::filter_eval::{
+    CSiftPred, CSiftPredStr, CSiftPredValue, sift_clause_eval, sift_in_set_build,
+};
+use crate::agg_core::plan::star_probe::sift_star_apply;
+use crate::agg_core::plan::star_probe_batch::sift_rs_star_probe;
+use crate::f2::agg::sink::slice::CSiftF2ElemStream;
+use crate::f2::agg::source::small::CSiftF2ExtBatch;
+use crate::f2::agg::stats::colstat::{sift_agg_vis_part, sift_agg_vis_part_visible};
 use crate::f2::scope::unnest::core::{
     sift_rs_unnest_count_active, sift_rs_unnest_drop_failed_mask, sift_rs_unnest_mask_and_any,
     sift_rs_unnest_merge_heap_mask, sift_rs_unnest_split_heap_mask,
 };
 use crate::f2::scope::unnest::run::abi::*;
 use crate::f2::scope::unnest::run::cols::col_index;
-use crate::f2_part_l0_ffi::zone_verdict::SiftColPred;
-use crate::f2e_f2agg_ffi::colstat::{sift_agg_vis_part, sift_agg_vis_part_visible};
-use crate::flip5_agg_exec::filter_eval::{
-    CSiftPred, CSiftPredStr, CSiftPredValue, sift_clause_eval, sift_in_set_build,
-};
+use crate::f2::storage::l0::zone_verdict::SiftColPred;
 use crate::r3_aex_ffi::unnest_leaf_ffi::sift_agg_unnest_cardinality;
 use crate::r3_aex_ffi::vet::{sift_rs_agg_tid_mask, sift_rs_agg_vet_mask};
-use crate::r3_f2as_ffi::agg_small::CSiftF2ExtBatch;
-use crate::r3_f2as_ffi::sink_ext_slice::CSiftF2ElemStream;
-use crate::r3_tbl2_ffi::col_am_preds::sift_rs_col_key_preds;
+use crate::table::col_am::preds::sift_rs_col_key_preds;
 
 use sift_abi::col::{SIFT_COLOP_EQ, SIFT_COLOP_IN};
-const SPO_EQ: u32 = 0;
-#[allow(unused_imports)]
-use crate::abi::consts::SPK_F64;
-#[allow(unused_imports)]
-use crate::abi::consts::SPK_INT;
-#[allow(unused_imports)]
-use crate::abi::consts::SPK_STR;
-#[allow(unused_imports)]
-use crate::abi::consts::SPO_IN;
-#[allow(unused_imports)]
-use crate::abi::consts::SPO_IS_NULL;
+
+use crate::abi::consts::{SPK_F64, SPK_INT, SPK_STR, SPO_IN, SPO_IS_NULL};
+use crate::f2::consts::SPO_EQ;
 
 /// # Safety
 /// `u` and `b` must be valid.
@@ -394,7 +386,7 @@ unsafe fn fact_keys(
     d: usize,
     b: &CSiftF2ExtBatch,
     allow_left: bool,
-    pr: &mut crate::agg2_planner_ffi::star_abi::CSiftStarProbe,
+    pr: &mut crate::agg_core::plan::star_abi::CSiftStarProbe,
 ) -> bool {
     // SAFETY: `u.pipe` and `u.x` are valid.
     let p = unsafe { &*u.pipe };
@@ -479,7 +471,7 @@ pub(crate) unsafe fn star_filter(
                 continue;
             }
             // SAFETY: POD zero init.
-            let mut pr: crate::agg2_planner_ffi::star_abi::CSiftStarProbe =
+            let mut pr: crate::agg_core::plan::star_abi::CSiftStarProbe =
                 unsafe { core::mem::zeroed() };
             pr.n = b.n;
             pr.active = u.bs.mask.as_ptr();
@@ -545,7 +537,7 @@ pub(crate) unsafe fn star_parent_left(
             continue;
         }
         // SAFETY: POD zero init.
-        let mut pr: crate::agg2_planner_ffi::star_abi::CSiftStarProbe =
+        let mut pr: crate::agg_core::plan::star_abi::CSiftStarProbe =
             unsafe { core::mem::zeroed() };
         pr.n = b.n;
         pr.active = u.bs.mask.as_ptr();

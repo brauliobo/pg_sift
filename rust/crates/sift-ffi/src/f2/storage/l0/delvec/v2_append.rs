@@ -6,10 +6,12 @@ use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::f2_part_l0_ffi::delvec_l0_wire::sift_dvd_base_crc;
-use crate::f2d_storage_ffi::abi::{CExtent, CPartDesc};
-use crate::f2d_storage_ffi::granule_abi::sift_f2d_gran_part_desc_crc;
-use crate::r3_f2_gp_ffi::delvec_ffi::{
+use crate::f2::storage::abi::base::{CExtent, CPartDesc};
+use crate::f2::storage::abi::granule::sift_f2d_gran_part_desc_crc;
+use crate::f2::storage::common::{
+    corrupt_err, err_from_buf, scope_alloc, scope_free, status_from_eb,
+};
+use crate::f2::storage::l0::delvec::{
     CDvAppend, CDvCoverage, CDvDeltaChunkHdr, CDvDeltaChunkHdr32, CDvHeaderData, CDvMark,
     DESC_DV_BLK_OFF, DESC_DV_GEN_OFF, DESC_DV_NBLOCKS_OFF, INVALID_BLOCK_NUMBER,
     MAX_GENERIC_XLOG_PAGES, SIFT_DV_BITMAP_BYTES, SIFT_DV_DELTA_MAGIC, SIFT_DV_DELTA_MAGIC32,
@@ -20,8 +22,8 @@ use crate::r3_f2_gp_ffi::delvec_ffi::{
     sift_r3_dv_read_page_try, sift_r3_dv_stream_untailed_try, sift_r3_dv_write_delta_try,
     sift_r3_dv_xid_fxid_at,
 };
-use crate::r3_f2_gp_ffi::rowbuf_ffi::sift_r3_rb_alloc;
-use crate::r3_f2_gp_ffi::{corrupt_err, err_from_buf, scope_alloc, scope_free, status_from_eb};
+use crate::f2::storage::l0::delvec_wire::sift_dvd_base_crc;
+use crate::f2::storage::l0::rowbuf::sift_r3_rb_alloc;
 
 fn read_cov_pages(
     rel: *mut c_void,
@@ -370,7 +372,7 @@ fn dv_prepare_delta_impl(
     let dv_blk = unsafe { *desc_u32_mut(d.cast_mut(), DESC_DV_BLK_OFF) };
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     let dv_nblocks = unsafe { *desc_u32_mut(d.cast_mut(), DESC_DV_NBLOCKS_OFF) };
-    if dv_nblocks > SIFT_FSM_MAX_EXTENT {
+    if dv_nblocks > SIFT_FSM_MAX_EXTENT as u32 {
         return Ok(ptr::null_mut());
     }
     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
@@ -506,7 +508,7 @@ pub unsafe extern "C" fn sift_dv_read_coverage(
 ) -> bool {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call_out(p_0, false, |out, eb| {
+        crate::f2::storage::common::pg_rs_call_out(p_0, false, |out, eb| {
             sift_r3_dv_read_coverage(p_0, p_1, p_2, p_3, p_4, out, eb)
         })
     }
@@ -543,7 +545,7 @@ pub unsafe extern "C" fn sift_dv_v2_dirty_granules(
 ) -> bool {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call_out(p_0, false, |out, eb| {
+        crate::f2::storage::common::pg_rs_call_out(p_0, false, |out, eb| {
             sift_r3_dv_v2_dirty_granules(p_0, p_1, p_2, p_3, p_4, out, eb)
         })
     }
@@ -596,7 +598,9 @@ pub unsafe extern "C" fn sift_dv_write_delta(
     p_2: *const CDvAppend,
 ) {
     // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
-    unsafe { crate::r3_f2_pc_ffi::pg_rs_call(p_0, |eb| sift_r3_dv_write_delta(p_0, p_1, p_2, eb)) };
+    unsafe {
+        crate::f2::storage::common::pg_rs_call(p_0, |eb| sift_r3_dv_write_delta(p_0, p_1, p_2, eb))
+    };
 }
 
 pub unsafe extern "C" fn sift_r3_dv_write_delta(
@@ -621,7 +625,7 @@ pub unsafe extern "C" fn sift_dv_stream_untailed(
 ) -> bool {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call_out(p_0, false, |out, eb| {
+        crate::f2::storage::common::pg_rs_call_out(p_0, false, |out, eb| {
             sift_r3_dv_stream_untailed(p_0, p_1, p_2, out, eb)
         })
     }

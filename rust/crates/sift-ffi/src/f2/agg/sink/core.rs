@@ -12,16 +12,18 @@ use sift_vec::{VEC_ALIGN, VEC_LEN, VEC_PAD, VEC_WORDS};
 
 use crate::agg_core::exec::f2_proj::SIFT_CELL_INT;
 use crate::agg_core::exec::{CSiftVec, SVEC_STRVIEW};
-use crate::f2_source::agg_small::CSiftVexprMaskIn;
-use crate::f2_source::pg_leaf::{
+use crate::f2::agg::common::{
+    err_failed, err_status, finish_out, host_alloc_in, sift_host_pg_mcxt_reset,
+};
+use crate::f2::agg::leaf::pg_leaf::{
     RELKIND_INDEX, sift_f2agg_mcxt_create, sift_f2as_pg_err_raise, sift_f2as_pg_rel_kind,
     sift_f2as_pg_xid_cache_init, sift_r3_pg_cache_delete_context, sift_r3_pg_mcxt_switch,
 };
-use crate::f2_source::sink_ext_child::sift_f2_pull_empty_children;
-use crate::f2_source::sink_ext_patch::{
+use crate::f2::agg::sink::child::sift_f2_pull_empty_children;
+use crate::f2::agg::sink::patch::{
     pull_close_cursors, pull_index_begin, pull_release_pin, pull_unit_impl,
 };
-use crate::f2_source::sink_ext_slice::{
+use crate::f2::agg::sink::slice::{
     CPullGroup, CSiftArrayLayout, CSiftF2ElemStream, CSiftF2PullHost, CSiftF2PullSpec, OFF_BOOLS,
     OFF_CHILD_CUR, OFF_CHUNKS, OFF_CUR, OFF_CUR_ON, OFF_CX, OFF_ECX, OFF_ES, OFF_GCX, OFF_GCX_GEN,
     OFF_GRP, OFF_INDEX, OFF_KINDS, OFF_MASKS, OFF_MBITS, OFF_MCUR, OFF_MCUR_ON, OFF_N, OFF_NAN,
@@ -29,9 +31,8 @@ use crate::f2_source::sink_ext_slice::{
     SIFT_F2_PULL_MAX_CHILD, SIFT_F2_PULL_SIZE, SIFT_GRAN_VEC_CURSOR_SIZE, pull_field,
     pull_field_mut, pull_spec, pull_spec_mut_ptr,
 };
-use crate::f2_source::sink_ext_table::{pull_table_begin_impl, pull_table_end_impl};
-use crate::f2_source::{err_failed, err_status, finish_out, sift_host_pg_mcxt_reset};
-use crate::f2e_f2agg_ffi::host_alloc_in;
+use crate::f2::agg::sink::table::{pull_table_begin_impl, pull_table_end_impl};
+use crate::f2::agg::source::small::CSiftVexprMaskIn;
 use sift_abi::{SiftErrBuf, SiftStatus};
 
 static LAST_GCX_GEN: AtomicU64 = AtomicU64::new(0);
@@ -177,7 +178,7 @@ unsafe fn pull_vectors(p: *mut c_void) {
         // SAFETY: `i < spec.ncols`.
         let cs = unsafe { *spec.col.add(i) };
         // SAFETY: reads cell width for `cs.vec_type`.
-        let es = crate::f2_source::sink_ext_slice::vec_cell_size(cs.vec_type);
+        let es = crate::f2::agg::sink::slice::vec_cell_size(cs.vec_type);
         // SAFETY: allocates aligned vector data and valid bitmap in `cx`.
         let data = unsafe { host_alloc_in(cx, VEC_LEN * es + VEC_PAD, VEC_ALIGN, false) };
         // SAFETY: allocates zeroed valid bitmap.
@@ -253,7 +254,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_pull_begin(
         // SAFETY: switches into `cx`.
         let old = unsafe { sift_r3_pg_mcxt_switch(cx) };
         // SAFETY: checks `rel->rd_rel->relkind == RELKIND_INDEX`.
-        if unsafe { sift_f2as_pg_rel_kind(rel) == RELKIND_INDEX } {
+        if unsafe { sift_f2as_pg_rel_kind(rel) == RELKIND_INDEX as i8 } {
             // SAFETY: initializes index pull state.
             unsafe { pull_index_begin(p, &INDEX_HOST, false, ptr::null(), err) };
         } else {

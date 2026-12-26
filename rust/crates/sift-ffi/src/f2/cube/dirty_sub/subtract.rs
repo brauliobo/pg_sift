@@ -46,7 +46,7 @@ unsafe fn sub_gran_checked(
 
 unsafe fn repair_l2_from_slices(
     old: *const SiftScopeMetaC,
-    p: &SiftKeyPlanC,
+    p: &SiftCubeKeyPlanC,
     l2: *mut SiftKeySubStateC,
     loss_all: &SiftScopeSubLossC,
     loss_mo: &SiftScopeSubLossC,
@@ -185,7 +185,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_subtract_key(
     src: *const c_void,
     retired: *const SiftScopeGranRangeC,
     nretired: u32,
-    p: *mut SiftKeyPlanC,
+    p: *mut SiftCubeKeyPlanC,
     sub_granules: *mut u64,
     exact_out: *mut bool,
     err: *mut SiftErrBuf,

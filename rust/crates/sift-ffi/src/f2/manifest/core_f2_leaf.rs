@@ -1,7 +1,7 @@
 //! Flat `SIFT_HOST_TRY` PG leaf bridge and direct non-throwing PG/sift C externs
 //! for Format 2 Core (`core_f2_pg_leaf.c` + `core_f2_pg_rt.c`).
 
-#![allow(dead_code, clippy::too_many_arguments, clippy::missing_safety_doc)]
+#![allow(clippy::too_many_arguments, clippy::missing_safety_doc)]
 
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
@@ -10,8 +10,8 @@ use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 
 use super::mf_io::CSiftManifestPublish;
 use super::pg_io::CSiftXlog;
-use crate::r3_core_ffi::CRelFileLocator;
-pub(crate) use crate::r3_core_ffi::crt::runtime_ext::sift_r3_host_maint_ring;
+use crate::sys::crt::CRelFileLocator;
+pub(crate) use crate::sys::crt::host::runtime_ext::sift_r3_host_maint_ring;
 
 /// Flat argument block shared with `src/host_pg/core_f2_pg_leaf.c`.
 #[repr(C)]
@@ -103,26 +103,12 @@ unsafe extern "C" {
 
     /* Direct non-throwing sift C helpers in other shards */
 }
-#[allow(unused_imports)]
 pub use crate::abi::externs::MemoryContextDelete;
-#[allow(unused_imports)]
-pub use crate::pg::externs::MemoryContextMemAllocated;
-#[allow(unused_imports)]
-pub use crate::pg::externs::MemoryContextReset;
-#[allow(unused_imports)]
-pub use crate::pg::externs::ReadNextFullTransactionId;
-#[allow(unused_imports)]
-pub use crate::pg::externs::UnlockRelation;
-#[allow(unused_imports)]
-pub use crate::pg::externs::UnlockRelationOid;
-#[allow(unused_imports)]
-pub use crate::pg::externs::hash_bytes_extended;
-#[allow(unused_imports)]
-pub use crate::pg::externs::sift_cf2_rt_spin_op;
-#[allow(unused_imports)]
-pub use crate::pg::externs::sift_fsm_scanned_here;
-#[allow(unused_imports)]
-pub use crate::pg::externs::sift_xid_unassignable;
+pub use crate::pg::externs::{
+    MemoryContextMemAllocated, MemoryContextReset, ReadNextFullTransactionId, UnlockRelation,
+    UnlockRelationOid, hash_bytes_extended, sift_cf2_rt_spin_op, sift_fsm_scanned_here,
+    sift_xid_unassignable,
+};
 
 pub use crate::pg::externs::{
     BufFileClose, BufferGetBlockNumber, GetCurrentSubTransactionId, GetCurrentTimestamp,
@@ -136,55 +122,55 @@ pub use crate::pg::externs::{
 #[inline]
 pub unsafe fn sift_cache_adopt_in(cx: *mut HostMemCtx, parent: *mut HostMemCtx) {
     // SAFETY: calls `sift-ffi` Rust implementation directly.
-    unsafe { crate::r3_core_ffi::crt::cache_prog::sift_cache_adopt_in(cx.cast(), parent.cast()) }
+    unsafe { crate::sys::crt::host::cache_prog::sift_cache_adopt_in(cx.cast(), parent.cast()) }
 }
 
 #[inline]
 pub unsafe fn sift_cache_room(bytes: usize) -> bool {
     // SAFETY: calls `sift-ffi` Rust implementation directly.
-    unsafe { crate::r3_core_ffi::crt::cache_prog::sift_cache_room(bytes) }
+    unsafe { crate::sys::crt::host::cache_prog::sift_cache_room(bytes) }
 }
 
 #[inline]
 pub unsafe fn sift_cache_commit() -> bool {
     // SAFETY: calls `sift-ffi` Rust implementation directly.
-    unsafe { crate::r3_core_ffi::crt::cache_prog::sift_cache_commit() }
+    unsafe { crate::sys::crt::host::cache_prog::sift_cache_commit() }
 }
 
 #[inline]
 pub unsafe fn sift_struct_epoch_floor(rel: *mut c_void) -> u64 {
     // SAFETY: calls `sift-ffi` Rust implementation directly.
-    unsafe { crate::r3_core_ffi::crt::shm_host::sift_struct_epoch_floor(rel) }
+    unsafe { crate::sys::crt::host::shm_host::sift_struct_epoch_floor(rel) }
 }
 
 #[inline]
 pub unsafe fn sift_struct_epoch_advance(prev: u64) -> u64 {
     // SAFETY: calls `sift-ffi` Rust implementation directly.
-    unsafe { crate::r3_core_ffi::crt::shm_host::sift_struct_epoch_advance(prev) }
+    unsafe { crate::sys::crt::host::shm_host::sift_struct_epoch_advance(prev) }
 }
 
 #[inline]
 pub unsafe fn sift_struct_epoch_attach() -> bool {
     // SAFETY: calls `sift-ffi` Rust implementation directly.
-    unsafe { crate::r3_core_ffi::crt::shm_host::sift_struct_epoch_attach() }
+    unsafe { crate::sys::crt::host::shm_host::sift_struct_epoch_attach() }
 }
 
 #[inline]
 pub unsafe fn sift_struct_epoch_enter(rel: *mut c_void) -> bool {
     // SAFETY: calls `sift-ffi` Rust implementation directly.
-    unsafe { crate::r3_core_ffi::crt::shm_host::sift_struct_epoch_enter(rel) }
+    unsafe { crate::sys::crt::host::shm_host::sift_struct_epoch_enter(rel) }
 }
 
 #[inline]
 pub unsafe fn sift_struct_epoch_leave(rel: *mut c_void) {
     // SAFETY: calls `sift-ffi` Rust implementation directly.
-    unsafe { crate::r3_core_ffi::crt::shm_host::sift_struct_epoch_leave(rel) }
+    unsafe { crate::sys::crt::host::shm_host::sift_struct_epoch_leave(rel) }
 }
 
 #[inline]
 pub unsafe fn sift_part_appends(loc: *const CRelFileLocator, part_id: u32) -> u64 {
     // SAFETY: calls `sift-ffi` Rust implementation directly.
-    unsafe { crate::r3_core_ffi::crt::runtime::sift_part_appends(loc, part_id) }
+    unsafe { crate::sys::crt::host::runtime::sift_part_appends(loc, part_id) }
 }
 
 #[inline]
@@ -195,54 +181,50 @@ pub unsafe fn sift_col_meta_set_inline(
 ) {
     // SAFETY: calls `sift-ffi` Rust implementation directly.
     unsafe {
-        crate::f2d_storage_ffi::f2_root_rel_ffi::meta_api::sift_col_meta_set_inline(
-            page,
-            ents.cast(),
-            n,
-        )
+        crate::f2::storage::root::rel::meta_api::sift_col_meta_set_inline(page, ents.cast(), n)
     }
 }
 
 #[inline]
 pub unsafe fn sift_index_ident(rel: *mut c_void) -> *const c_char {
     // SAFETY: calls `sift-ffi` Rust implementation directly.
-    unsafe { crate::r3_core_ffi::crt::runtime_ext::sift_index_ident(rel) }
+    unsafe { crate::sys::crt::host::runtime_ext::sift_index_ident(rel) }
 }
 
 #[inline]
 pub unsafe fn sift_shm_is_exiting() -> bool {
     // SAFETY: calls `sift-ffi` Rust implementation directly.
-    crate::r3_core_ffi::crt::shm_budget_host::sift_shm_is_exiting()
+    crate::sys::crt::host::shm_budget_host::sift_shm_is_exiting()
 }
 
 #[inline]
 pub unsafe fn sift_spool_len(s: *const c_void) -> u64 {
     // SAFETY: calls `sift-ffi` Rust implementation directly.
-    unsafe { crate::core_runtime::spool_ffi::sift_spool_len(s) }
+    unsafe { crate::sys::runtime::spool::sift_spool_len(s) }
 }
 
 #[inline]
 pub unsafe extern "C" fn sift_spool_close(s: *mut c_void) {
     // SAFETY: calls `sift-ffi` Rust implementation directly.
-    unsafe { crate::core_runtime::spool_ffi::sift_spool_close(s) }
+    unsafe { crate::sys::runtime::spool::sift_spool_close(s) }
 }
 
 #[inline]
 pub unsafe fn sift_part_append_counter(loc: *const CRelFileLocator, part_id: u32) -> *mut u64 {
     // SAFETY: calls `sift-ffi` Rust implementation directly.
-    unsafe { crate::r3_core_ffi::crt::runtime::sift_part_append_counter(loc, part_id) }.cast()
+    unsafe { crate::sys::crt::host::runtime::sift_part_append_counter(loc, part_id) }.cast()
 }
 
 #[inline]
 pub unsafe fn sift_part_cd_append_counter(loc: *const CRelFileLocator, part_id: u32) -> *mut u64 {
     // SAFETY: calls `sift-ffi` Rust implementation directly.
-    unsafe { crate::r3_core_ffi::crt::runtime::sift_part_cd_append_counter(loc, part_id) }.cast()
+    unsafe { crate::sys::crt::host::runtime::sift_part_cd_append_counter(loc, part_id) }.cast()
 }
 
 #[inline]
 pub unsafe fn sift_comb_queue_init(q: *mut c_void, tranche: c_int) {
     // SAFETY: calls `sift-ffi` Rust implementation directly.
-    unsafe { crate::r3_core_ffi::crt::shm_host::sift_comb_queue_init(q, tranche) }
+    unsafe { crate::sys::crt::host::shm_host::sift_comb_queue_init(q, tranche) }
 }
 
 #[inline]
@@ -254,7 +236,7 @@ pub unsafe fn sift_shm_dhash_ctrl_init(
 ) {
     // SAFETY: calls `sift-ffi` Rust implementation directly.
     unsafe {
-        crate::r3_core_ffi::crt::shm_host::sift_shm_dhash_ctrl_init(ctrl, tranche, key_sz, val_sz)
+        crate::sys::crt::host::shm_host::sift_shm_dhash_ctrl_init(ctrl, tranche, key_sz, val_sz)
     }
 }
 
@@ -266,13 +248,13 @@ pub unsafe fn sift_shm_dhash_attach(
     name: *const c_char,
 ) -> bool {
     // SAFETY: calls `sift-ffi` Rust implementation directly.
-    unsafe { crate::r3_core_ffi::crt::shm_host::sift_shm_dhash_attach(loc, ctrl, create, name) }
+    unsafe { crate::sys::crt::host::shm_host::sift_shm_dhash_attach(loc, ctrl, create, name) }
 }
 
 #[inline]
 pub unsafe fn sift_mc_init(mc: *mut c_void, tranche: c_int) {
     // SAFETY: calls `sift-ffi` Rust implementation directly.
-    unsafe { crate::r3_core_ffi::crt::runtime::sift_mc_init(mc, tranche) }
+    unsafe { crate::sys::crt::host::runtime::sift_mc_init(mc, tranche) }
 }
 
 #[inline]

@@ -4,6 +4,7 @@ mod load;
 mod prims;
 pub mod views;
 
+use crate::f2::manifest::CSiftPartTailView;
 use core::cell::RefCell;
 use core::ffi::{c_int, c_void};
 use core::mem::{size_of, zeroed};
@@ -15,6 +16,10 @@ use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
+use crate::f2::manifest::ops::sift_rs_mf_leaf_search;
+use crate::f2::storage::abi::base::{CRelFileLocator, pg_free};
+use crate::f2::storage::abi::structs::{CSiftManifestRead, CSiftPartitionEntry};
+use crate::f2::storage::common::{err_from_buf, pg_alloc_cur, pg_rs_call_out};
 use crate::f2::storage::meta::plan_cache::{
     CPlanCtxAction, CPlanViewState, SIFT_PLAN_ACT_ADOPT_IN, SIFT_PLAN_ACT_DELETE_CX,
     sift_rs_plan_cache_drain_actions, sift_rs_plan_cache_is_pinned, sift_rs_plan_cache_is_retired,
@@ -23,15 +28,11 @@ use crate::f2::storage::meta::plan_cache::{
     sift_rs_plan_cache_replace_card, sift_rs_plan_cache_retire, sift_rs_plan_cache_share_card,
     sift_rs_plan_cache_unlink_for_refresh, sift_rs_plan_cache_unpin,
 };
-use crate::f2_fsm_manifest_ffi::manifest_ops::sift_rs_mf_leaf_search;
-use crate::f2d_storage_ffi::abi::{CRelFileLocator, pg_free};
-use crate::f2d_storage_ffi::abi_structs::{CSiftManifestRead, CSiftPartDesc, CSiftPartitionEntry};
-use crate::f2d_storage_ffi::err_from_buf;
-use crate::f2d_storage_ffi::f2_tail_ffi::prims::{
+use crate::f2::storage::root::tail::prims::{
     SIFT_PARTENTRY_TAIL_BACKED, partentry_disk_tail_blk, sift_f2s3_tail_mcxt_alloc_in_try,
     sift_f2s3_tail_mcxt_bytes, sift_f2s3_tail_mcxt_current,
 };
-use crate::f2e_f2agg_ffi::f2_root_ffi::{
+use crate::f2::storage::source_root::{
     F2RsCardKeepMetaC, F2RsPartFpEntryC, F2RsPartKeyC, F2RsPlanPartStatInC, F2RsPlanPartStatsOutC,
     sift_f2rs_admit_directory_bytes, sift_f2rs_aggregate_plan_part_stats,
     sift_f2rs_build_part_id_table, sift_f2rs_fingerprint_plan_parts,
@@ -40,15 +41,13 @@ use crate::f2e_f2agg_ffi::f2_root_ffi::{
 };
 use crate::guard::{opt_slice, run_ffi};
 use crate::r3_aex_ffi::sift_host_mcxt_register_cb;
-use crate::r3_core_ffi::cachebudget_evict::{
+use crate::sys::crt::cachebudget_evict::{
     sift_cache_cx_bytes, sift_cache_limit_bytes, sift_cache_tick, sift_cache_used_in_xact,
 };
-use crate::r3_f2_pc_ffi::{pg_alloc_cur, pg_rs_call_out};
 
 const PART_ID_HT_MIN_PARTITIONS: c_int = 16;
 const SIFT_PLAN_ACT_BATCH: usize = 16;
-use crate::f2::storage::abi::consts::SIFT_PARTENTRY_L1_COUNT_BIT;
-use crate::f2::storage::abi::consts::SIFT_PARTENTRY_L1_SHIFT;
+use crate::f2::storage::abi::consts::{SIFT_PARTENTRY_L1_COUNT_BIT, SIFT_PARTENTRY_L1_SHIFT};
 
 #[repr(C)]
 #[derive(Copy, Clone, Default, Debug)]
@@ -75,7 +74,6 @@ pub struct CShmIndexMeta {
     pub vm_total_vblocks: u64,
 }
 
-#[allow(unused_imports)]
 pub use crate::abi::sift_types::SiftPlanPartList as CPlanPartList;
 
 #[repr(C)]
@@ -97,6 +95,7 @@ pub struct CPlanTailStats {
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftPlanSnapshot {
     pub locator: CRelFileLocator,
+    pub _pad12: [u8; 4],
     pub manifest_version: u64,
     pub scope_dir_gen: u64,
     pub total_rows: u64,
@@ -105,16 +104,18 @@ pub struct CSiftPlanSnapshot {
     pub tail_appends: u64,
     pub tail_stats: CPlanTailStats,
     pub tail_stats_cached: bool,
+    pub _pad81: [u8; 3],
     pub npartitions: c_int,
     pub partitions: *mut CSiftPartitionEntry,
     pub partlists: *mut CPlanPartList,
-    pub tails: *mut c_void,
+    pub tails: *const CSiftPartTailView,
     pub part_id_ht: *mut u32,
     pub part_id_mask: u32,
     pub nscopes: c_int,
     pub scopes: *mut CSiftManifestScopeRef,
     pub scope_maps: *mut c_void,
     pub nscope_maps: c_int,
+    pub _pad148: [u8; 4],
     pub preagg: *mut c_void,
     pub card_view: *mut c_void,
     pub card_cx: *mut c_void,
@@ -122,6 +123,7 @@ pub struct CSiftPlanSnapshot {
     pub card_cb: [usize; 3],
     pub card_old: *mut c_void,
     pub card_built: bool,
+    pub _pad217: [u8; 3],
     pub card_schema_hash: u32,
     pub card_version: u64,
     pub card_live_rows: u64,
@@ -130,17 +132,21 @@ pub struct CSiftPlanSnapshot {
     pub card_sampled: [CPlanCardPart; 16],
     pub checked_plan: u64,
     pub slabs_in_memory: bool,
+    pub _pad513: [u8; 7],
     pub cx: *mut c_void,
     pub size: usize,
     pub pins: c_int,
     pub retired: bool,
+    pub _pad541: [u8; 3],
     pub used: u64,
     pub node: [usize; 2],
     pub queue: [usize; 2],
     pub fingerprinted: bool,
+    pub _pad585: [u8; 7],
     pub parts_fp: u64,
     pub visibility_fp: u64,
 }
+const _: () = assert!(core::mem::size_of::<CSiftPlanSnapshot>() == 608);
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -485,7 +491,6 @@ pub(crate) unsafe fn alloc_in(
 
 use self::load::build_snap;
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_plan_card_replace(s: *mut CSiftPlanSnapshot, card_cx: *mut c_void) {
     let id = unsafe { ensure_lifecycle(s) };
     let mut acts = empty_actions();
@@ -539,7 +544,6 @@ pub unsafe extern "C" fn sift_f2_manifest_meta(rel: *mut c_void) -> CShmIndexMet
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_manifest_meta_plan(rel: *mut c_void) -> CShmIndexMeta {
     unsafe {
         pg_rs_call_out(rel, CShmIndexMeta::default(), |out, eb| {
@@ -592,7 +596,6 @@ pub unsafe extern "C" fn sift_f2_manifest_meta_plan(rel: *mut c_void) -> CShmInd
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_plan_cache_directory(rel: *mut c_void) -> CSiftManifestRead {
     unsafe {
         pg_rs_call_out(rel, zeroed(), |out, eb| {
@@ -644,7 +647,6 @@ pub unsafe extern "C" fn sift_plan_cache_directory(rel: *mut c_void) -> CSiftMan
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_plan_cache_l0_count(rel: *mut c_void, npartitions: *mut u32) -> u64 {
     let mut meta = unsafe { sift_f2_manifest_meta(rel) };
     if meta.l0_count_plus_one == 0 {
@@ -715,7 +717,6 @@ pub unsafe extern "C" fn sift_plan_cache_peek_route(
     true
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_plan_cache_nparts(
     rel: *mut c_void,
     version: u64,
@@ -850,7 +851,6 @@ pub unsafe extern "C" fn sift_plan_cache_get_plan(rel: *mut c_void) -> *const CS
     snap
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_plan_snapshot_account(s: *mut CSiftPlanSnapshot) {
     let id = unsafe { ensure_lifecycle(s) };
     let cx = unsafe { (*s).cx };

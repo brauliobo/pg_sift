@@ -4,8 +4,7 @@
 
 use core::ffi::c_void;
 use core::mem::size_of;
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_abi::ffi::{CRelFileLocator, CSiftColDef};
 use sift_abi::format::{SIFT_F2_FMT_2_4, SIFT_PART_FLAG_SCOPE};
@@ -40,27 +39,15 @@ use super::pg_leaf::{
 use super::plan_synopsis::{CPlanSynopsisBuildRaw, CPlanSynopsisKeyRow, CScopePlanSynopsis};
 use super::{INVALID_BLOCK_NUMBER, SIFT_SCOPE_CHUNK_BYTES};
 
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_OPT_STREAM_MAGIC_DSET;
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_OPT_STREAM_MAGIC_GROUP;
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_SMETA_CLUSTERED;
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_SMETA_EM_DAY_MASKS;
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_SMETA_ENTITY_MONTH;
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_SMETA_LIST_CUBE;
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_SMETA_LIST_MEAS;
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_SMETA_MAP_MEAS;
-use crate::f2::scope::common::SEC_SCOPE_DELTA_JOURNAL;
-use crate::f2::scope::common::SIFT_DERIVED_READY;
-use crate::f2::scope::common::SIFT_SDIM_ARR_FLAGS;
-use crate::f2::scope::common::SIFT_SMETA_DSETS;
-use crate::f2::scope::common::SIFT_SMETA_MULTI_TOPK;
+use crate::f2::consts::{
+    SIFT_OPT_STREAM_MAGIC_DSET, SIFT_OPT_STREAM_MAGIC_GROUP, SIFT_SMETA_CLUSTERED,
+    SIFT_SMETA_EM_DAY_MASKS, SIFT_SMETA_ENTITY_MONTH, SIFT_SMETA_LIST_CUBE, SIFT_SMETA_LIST_MEAS,
+    SIFT_SMETA_MAP_MEAS,
+};
+use crate::f2::scope::common::{
+    SEC_SCOPE_DELTA_JOURNAL, SIFT_DERIVED_READY, SIFT_SDIM_ARR_FLAGS, SIFT_SMETA_DSETS,
+    SIFT_SMETA_MULTI_TOPK,
+};
 const SIFT_F25_SCOPE_SYNOPSIS: u64 = 1u64 << 61;
 const SIFT_META_TAIL_SYNOPSIS_MASK: u64 = (1u64 << 53) | (1u64 << 60) | (1u64 << 61);
 

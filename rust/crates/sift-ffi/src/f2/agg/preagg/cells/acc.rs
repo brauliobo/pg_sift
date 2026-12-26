@@ -7,18 +7,18 @@ use sift_f2_agg::preagg::{
 };
 use sift_vec::VEC_LEN;
 
-use crate::agg_exec_f2_ffi::{
+use crate::agg_core::exec::{
     CSiftStrView, CSiftStrViewTail, CSiftVec, SVEC_DICT32, SVEC_I64, SVEC_STRVIEW, SVEC_UUID,
 };
-use crate::f2e_f2agg_ffi::agg_totals::CAggAcc;
-use crate::f2e_f2agg_ffi::preagg_elem_month::{
+use crate::f2::agg::preagg::elem_month::{
     CSiftPreaggCubeDesc, SIFT_PDIM_MONTH, pag_month_first_day,
 };
-use crate::f2e_f2agg_ffi::preagg_filter::{
+use crate::f2::agg::preagg::filter::{
     sift_agg_preagg_cells_to, sift_agg_preagg_dist_to, sift_agg_preagg_fcols_put,
     sift_agg_preagg_fcols_reset,
 };
-use crate::f2e_f2agg_ffi::preagg_scope::{CSiftKeyDict, CSiftPreaggGroupHdr};
+use crate::f2::agg::preagg::scope::{CSiftKeyDict, CSiftPreaggGroupHdr};
+use crate::f2::agg::source::totals::CAggAcc;
 
 use super::*;
 use sift_abi::SiftErrBuf;
@@ -119,7 +119,7 @@ pub unsafe extern "C" fn sift_agg_preagg_try_meas_acc(
     let mut is_float = false;
     // SAFETY: `a` and `pm` are valid.
     unsafe {
-        crate::f2e_f2agg_ffi::cells_call_info(a, &mut kind, &mut is_float);
+        crate::f2::agg::abi_readers::cells_call_info(a, &mut kind, &mut is_float);
         try_meas_acc_inner(kind, is_float, &*pm, out)
     }
 }
@@ -532,10 +532,10 @@ pub(super) unsafe fn read_dist(
                 (refs[i]).cast(),
                 payloads[i],
                 v.scratch,
-                SIFT_PAG_DIST_BM_BITS,
+                SIFT_PAG_DIST_BM_BITS as u32,
             )
         };
-        if n > SIFT_PAG_DIST_BM_BITS {
+        if n > SIFT_PAG_DIST_BM_BITS as u32 {
             return None;
         }
         if n > 0 {
@@ -627,7 +627,7 @@ pub(super) unsafe fn merge_dist(
     };
     // SAFETY: initializes `dvec` and resets `kb`.
     unsafe {
-        *v.dvec = crate::f2e_f2agg_ffi::make_sift_vec(
+        *v.dvec = crate::f2::agg::common::make_sift_vec(
             v.ddata,
             ptr::null_mut(),
             0,

@@ -7,28 +7,23 @@ use super::abi::*;
 use core::ffi::{c_char, c_int, c_void};
 
 use crate::agg_core::plan::star_abi::CSiftStarDim;
-use crate::f2c_preagg_derived_ffi::derived_abi::{
-    SiftConnStamp, SiftDerivedLedger, SiftDerivedRecord,
-};
-use crate::f2c_preagg_derived_ffi::lookup_deps::SiftDerivedListPart;
-use crate::f2c_preagg_derived_ffi::preagg_soa_pack::SiftPreaggGranNulls;
-use crate::f2d_storage_ffi::abi_structs::CSiftPartDesc;
-use crate::f2d_storage_ffi::hybrid_ops_ffi::CSiftZone;
-use crate::f2e_f2agg_ffi::preagg_cells::{CSiftPreaggDistRef, CSiftPreaggMeasure};
-use crate::f2e_f2agg_ffi::preagg_elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
-use crate::f2e_f2agg_ffi::preagg_scope::{CSiftKeyDict, CSiftPreaggGroupHdr};
+use crate::f2::agg::preagg::cells::{CSiftPreaggDistRef, CSiftPreaggMeasure};
+use crate::f2::agg::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
+use crate::f2::agg::preagg::scope::{CSiftKeyDict, CSiftPreaggGroupHdr};
+use crate::f2::preagg::derived_abi::{SiftConnStamp, SiftDerivedLedger, SiftDerivedRecord};
+use crate::f2::preagg::lookup_deps::SiftDerivedListPart;
+use crate::f2::preagg::soa_pack::SiftPreaggGranNulls;
+use crate::f2::storage::abi::structs::CSiftPartDesc;
+use crate::f2::storage::compact::hybrid_ops::CSiftZone;
+use crate::f2::storage::preagg::v2_wire::{CPreaggPart, CPreaggSpan};
 use crate::r3_aex_ffi::agg_abi::CSiftAggCall;
-use crate::r3_f2_pc_ffi::preagg_v2_wire::{CPreaggPart, CPreaggSpan};
 use sift_abi::format::{
     SIFT_PCUBE_ELEM_ENUM, SIFT_PCUBE_ELEM_ENUM_NN, SIFT_PCUBE_PER_FACT, SIFT_PDIM_INT64,
 };
 
 // ---- Pure inline cell / layout / arithmetic helpers ----
 
-#[inline]
-pub const fn pag_bins_size(cd: &CSiftPreaggCubeDesc) -> usize {
-    if cd.bin_meas != 0 { 24 } else { 0 }
-}
+pub(crate) use crate::f2::agg::map::contract::pag_bins_size;
 
 #[inline]
 pub const fn pag_enum_size(cd: &CSiftPreaggCubeDesc) -> usize {
@@ -59,10 +54,7 @@ pub const fn pag_fact_size(cd: &CSiftPreaggCubeDesc) -> usize {
     }
 }
 
-#[inline]
-pub const fn pag_cell_ndist(cd: &CSiftPreaggCubeDesc) -> usize {
-    (cd.ndistinct as usize) * if cd.bin_meas != 0 { 6 } else { 1 }
-}
+pub(crate) use crate::f2::agg::map::dim::pag_cell_ndist;
 
 #[inline]
 pub const fn pag_cell_size(cd: &CSiftPreaggCubeDesc) -> usize {
@@ -594,8 +586,8 @@ pub fn reads_for_aggs(
     has_bin: bool,
     has_dist: bool,
     per_fact: bool,
-) -> crate::f2e_f2agg_ffi::preagg_core_ffi::CSiftPreaggReads {
-    let mut reads = crate::f2e_f2agg_ffi::preagg_core_ffi::CSiftPreaggReads {
+) -> crate::f2::agg::preagg::core::CSiftPreaggReads {
+    let mut reads = crate::f2::agg::preagg::core::CSiftPreaggReads {
         meas: 0,
         minmax: 0,
         float_sum: 0,
@@ -725,7 +717,7 @@ pub unsafe fn dlp_set_mvcc_cached(dlp: *mut SiftDerivedListPart, v: bool) {
 
 #[inline]
 pub unsafe fn dlh_entity_stamp_mut(
-    h: *mut crate::f2c_preagg_derived_ffi::lookup_deps::SiftDerivedListHdr,
+    h: *mut crate::f2::preagg::lookup_deps::SiftDerivedListHdr,
 ) -> *mut SiftConnStamp {
     // SAFETY: `offsetof(SiftDerivedListHdr, entity_stamp) == 40`.
     unsafe { h.cast::<u8>().add(40).cast::<SiftConnStamp>() }
@@ -733,65 +725,51 @@ pub unsafe fn dlh_entity_stamp_mut(
 
 #[inline]
 pub unsafe fn dlh_lookup_stamp_mut(
-    h: *mut crate::f2c_preagg_derived_ffi::lookup_deps::SiftDerivedListHdr,
+    h: *mut crate::f2::preagg::lookup_deps::SiftDerivedListHdr,
 ) -> *mut SiftConnStamp {
     // SAFETY: `offsetof(SiftDerivedListHdr, lookup_stamp) == 88`.
     unsafe { h.cast::<u8>().add(88).cast::<SiftConnStamp>() }
 }
 
 #[inline]
-pub unsafe fn dlh_lookup_relid(
-    h: &crate::f2c_preagg_derived_ffi::lookup_deps::SiftDerivedListHdr,
-) -> u32 {
+pub unsafe fn dlh_lookup_relid(h: &crate::f2::preagg::lookup_deps::SiftDerivedListHdr) -> u32 {
     // SAFETY: `offsetof(SiftDerivedListHdr, lookup_relid) == 56`.
     unsafe { *(h as *const _ as *const u8).add(56).cast::<u32>() }
 }
 
 #[inline]
-pub unsafe fn dlh_fk_leaf(
-    h: &crate::f2c_preagg_derived_ffi::lookup_deps::SiftDerivedListHdr,
-) -> i32 {
+pub unsafe fn dlh_fk_leaf(h: &crate::f2::preagg::lookup_deps::SiftDerivedListHdr) -> i32 {
     // SAFETY: `offsetof(SiftDerivedListHdr, fk_leaf) == 104` (int16).
     i32::from(unsafe { *(h as *const _ as *const u8).add(104).cast::<i16>() })
 }
 
 #[inline]
-pub unsafe fn dlh_list_group1(
-    h: &crate::f2c_preagg_derived_ffi::lookup_deps::SiftDerivedListHdr,
-) -> i32 {
+pub unsafe fn dlh_list_group1(h: &crate::f2::preagg::lookup_deps::SiftDerivedListHdr) -> i32 {
     // SAFETY: `offsetof(SiftDerivedListHdr, list_group1) == 106` (uint16).
     i32::from(unsafe { *(h as *const _ as *const u8).add(106).cast::<u16>() })
 }
 
 #[inline]
-pub unsafe fn dlh_bypass_leaf(
-    h: &crate::f2c_preagg_derived_ffi::lookup_deps::SiftDerivedListHdr,
-) -> i32 {
+pub unsafe fn dlh_bypass_leaf(h: &crate::f2::preagg::lookup_deps::SiftDerivedListHdr) -> i32 {
     // SAFETY: `offsetof(SiftDerivedListHdr, bypass_leaf) == 108` (int16).
     i32::from(unsafe { *(h as *const _ as *const u8).add(108).cast::<i16>() })
 }
 
 #[inline]
-pub unsafe fn dlh_n_out(
-    h: &crate::f2c_preagg_derived_ffi::lookup_deps::SiftDerivedListHdr,
-) -> usize {
+pub unsafe fn dlh_n_out(h: &crate::f2::preagg::lookup_deps::SiftDerivedListHdr) -> usize {
     // SAFETY: `offsetof(SiftDerivedListHdr, n_out) == 110` (uint16).
     usize::from(unsafe { *(h as *const _ as *const u8).add(110).cast::<u16>() }).min(2)
 }
 
 #[inline]
-pub unsafe fn dlh_raw_key_leaf(
-    h: &crate::f2c_preagg_derived_ffi::lookup_deps::SiftDerivedListHdr,
-) -> [i32; 2] {
+pub unsafe fn dlh_raw_key_leaf(h: &crate::f2::preagg::lookup_deps::SiftDerivedListHdr) -> [i32; 2] {
     // SAFETY: `offsetof(SiftDerivedListHdr, raw_key_leaf) == 112` (int16[2]).
     let a = unsafe { *(h as *const _ as *const u8).add(112).cast::<[i16; 2]>() };
     [i32::from(a[0]), i32::from(a[1])]
 }
 
 #[inline]
-pub unsafe fn dlh_out_attnum(
-    h: &crate::f2c_preagg_derived_ffi::lookup_deps::SiftDerivedListHdr,
-) -> [i16; 2] {
+pub unsafe fn dlh_out_attnum(h: &crate::f2::preagg::lookup_deps::SiftDerivedListHdr) -> [i16; 2] {
     // SAFETY: `offsetof(SiftDerivedListHdr, out_attnum) == 116` (int16[2]).
     unsafe { *(h as *const _ as *const u8).add(116).cast::<[i16; 2]>() }
 }
@@ -807,7 +785,7 @@ pub unsafe fn pg_list_ptrs(list: *mut c_void) -> Vec<*mut c_void> {
     let mut buf = [ptr::null_mut::<c_void>(); 64];
     // SAFETY: `sift_f2pg_two_list_copy` safely handles any valid PG `List *`.
     unsafe {
-        let n = crate::f2_source::two_core::pg::sift_f2pg_two_list_copy(
+        let n = crate::f2::agg::two::core::pg::sift_f2pg_two_list_copy(
             list,
             false,
             buf.as_mut_ptr().cast::<c_void>(),
@@ -821,7 +799,7 @@ pub unsafe fn pg_list_ptrs(list: *mut c_void) -> Vec<*mut c_void> {
             buf[..nu].to_vec()
         } else {
             let mut vec = vec![ptr::null_mut::<c_void>(); nu];
-            crate::f2_source::two_core::pg::sift_f2pg_two_list_copy(
+            crate::f2::agg::two::core::pg::sift_f2pg_two_list_copy(
                 list,
                 false,
                 vec.as_mut_ptr().cast::<c_void>(),
@@ -868,8 +846,8 @@ pub unsafe fn call_elem_live_subtract(
     o: *const CSiftF2GranOffer,
     cd: *const CSiftPreaggCubeDesc,
     dicts: *const CSiftKeyDict,
-    reads: &crate::f2e_f2agg_ffi::preagg_core_ffi::CSiftPreaggReads,
-    gran: &mut crate::r3_f2_pc_ffi::preagg_v2_wire::CPreaggGran,
+    reads: &crate::f2::agg::preagg::core::CSiftPreaggReads,
+    gran: &mut crate::f2::storage::preagg::v2_wire::CPreaggGran,
     err: *mut sift_abi::SiftErrBuf,
 ) -> bool {
     // SAFETY: caller guarantees valid pointers; `stored` may be null.
@@ -879,7 +857,7 @@ pub unsafe fn call_elem_live_subtract(
         } else {
             (0, ptr::null())
         };
-        let sub_ok = crate::f2e_f2agg_ffi::preagg_live_ffi::elem::elem_live_subtract_inner(
+        let sub_ok = crate::f2::agg::preagg::live::elem::elem_live_subtract_inner(
             ctx.pb.stored.cast(),
             ctx.pb.record,
             o,
@@ -891,7 +869,7 @@ pub unsafe fn call_elem_live_subtract(
             ptr::from_mut(gran).cast(),
             err,
         );
-        return !crate::f2_source::err_failed(err) && sub_ok;
+        return !crate::f2::agg::common::err_failed(err) && sub_ok;
     }
 }
 
@@ -909,7 +887,7 @@ pub unsafe fn alloc_typed_mcxt<T>(
 ) -> *mut T {
     // SAFETY: delegates to `F2AGG_TRY`-guarded PG allocation wrapper.
     unsafe {
-        crate::f2_source::two_core::pg::sift_f2pg_two_mcxt_alloc(
+        crate::f2::agg::two::core::pg::sift_f2pg_two_mcxt_alloc(
             cx,
             count * core::mem::size_of::<T>(),
             align,
@@ -962,7 +940,7 @@ pub unsafe fn check_derived_mvcc(
     unsafe {
         apply_dlp_lookup_cert(dlp, stored, record);
         let mut mvcc_ok = false;
-        let _ = crate::f2_source::agg_small::sift_r3_rs_derived_list_mvcc_cached(
+        let _ = crate::f2::agg::source::small::sift_r3_rs_derived_list_mvcc_cached(
             mvcc_cache,
             cache_cx,
             dlp.cast::<c_void>(),
@@ -970,12 +948,12 @@ pub unsafe fn check_derived_mvcc(
             &mut mvcc_ok,
             err,
         );
-        if crate::f2_source::err_failed(err) {
+        if crate::f2::agg::common::err_failed(err) {
             return false;
         }
         dlp_set_lookup_stale(dlp, !mvcc_ok);
         !dlp_lookup_stale(dlp)
-            || crate::f2_source::two_core::pg::sift_f2pg_two_misc_op(
+            || crate::f2::agg::two::core::pg::sift_f2pg_two_misc_op(
                 6,
                 dlp.cast::<c_void>(),
                 snap,

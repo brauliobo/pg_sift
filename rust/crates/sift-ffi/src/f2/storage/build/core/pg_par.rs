@@ -8,11 +8,11 @@ use core::sync::atomic::{AtomicU64, Ordering};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
-use crate::f2d_storage_ffi::granule_abi::CStringInfoData;
-use crate::r3_f2_gp_ffi::bl_pg::{SiftF2BlReq, bl_fast, bl_op, bl_phase_visit};
-use crate::r3_f2_gp_ffi::build_ffi::par::{CParLeader, CParMember, CParWorker};
-use crate::r3_f2_gp_ffi::build_ffi::stage_abi::CF2Stage;
-use crate::r3_f2_gp_ffi::build_ffi::{CBuildRange, CBuildRangeOut};
+use crate::f2::storage::abi::granule::CStringInfoData;
+use crate::f2::storage::build::bl_pg::{SiftF2BlReq, bl_fast, bl_op, bl_phase_visit};
+use crate::f2::storage::build::core::par::{CParLeader, CParMember, CParWorker};
+use crate::f2::storage::build::core::stage_abi::CF2Stage;
+use crate::f2::storage::build::core::{CBuildRange, CBuildRangeOut};
 
 /* ---- `build_ffi/par/mod.rs` hooks ---- */
 
@@ -24,7 +24,7 @@ pub unsafe fn sift_r3_par_workers_info_try(
     tuples_out: *mut f64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut r = crate::r3_f2_gp_ffi::bl_pg::bl_req(0, 0, heap, info);
+    let mut r = crate::f2::storage::build::bl_pg::bl_req(0, 0, heap, info);
     let st = unsafe { bl_op(2, &mut r, err) };
     if st == SiftStatus::Ok {
         unsafe {
@@ -206,7 +206,7 @@ pub unsafe fn sift_r3_par_barrier_arrive_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        crate::r3_f2_gp_ffi::bl_pg::bl_op_bool(
+        crate::f2::storage::build::bl_pg::bl_op_bool(
             2,
             1,
             2,
@@ -224,11 +224,11 @@ pub unsafe fn sift_r3_par_stage_dsa_tranche_try(
     out: *mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { crate::r3_f2_gp_ffi::bl_pg::bl_op_i32(2, 1, 3, ptr::null_mut(), 2, out, err) }
+    unsafe { crate::f2::storage::build::bl_pg::bl_op_i32(2, 1, 3, ptr::null_mut(), 2, out, err) }
 }
 
 pub unsafe fn sift_r3_par_commit_tranche_try(out: *mut c_int, err: *mut SiftErrBuf) -> SiftStatus {
-    unsafe { crate::r3_f2_gp_ffi::bl_pg::bl_op_i32(2, 1, 4, ptr::null_mut(), 2, out, err) }
+    unsafe { crate::f2::storage::build::bl_pg::bl_op_i32(2, 1, 4, ptr::null_mut(), 2, out, err) }
 }
 
 pub unsafe fn sift_r3_par_tranche_register(id: c_int, is_dsa: bool) {
@@ -401,7 +401,7 @@ pub unsafe fn sift_r3_par_setup_try(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut r = crate::r3_f2_gp_ffi::bl_pg::bl_req(3, 1, ldr.cast(), snap);
+    let mut r = crate::f2::storage::build::bl_pg::bl_req(3, 1, ldr.cast(), snap);
     r.i32s[2] = nworkers;
     r.u64s[0] = shared_sz as u64;
     r.u64s[1] = parts_sz as u64;
@@ -420,7 +420,7 @@ pub unsafe fn sift_r3_par_launch_try(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut r = crate::r3_f2_gp_ffi::bl_pg::bl_req(3, 2, ldr.cast(), index);
+    let mut r = crate::f2::storage::build::bl_pg::bl_req(3, 2, ldr.cast(), index);
     r.i32s[2] = nworkers;
     r.p[2] = phase.cast();
     let st = unsafe { bl_op(2, &mut r, err) };
@@ -814,12 +814,7 @@ pub unsafe fn sift_r3_st_in_validation() -> bool {
     r.i32s[2] != 0
 }
 
-pub unsafe fn sift_r3_st_gate_build_write_try(err: *mut SiftErrBuf) -> SiftStatus {
-    let mut r = SiftF2BlReq::default();
-    r.i32s[0] = 4;
-    r.i32s[1] = 1;
-    unsafe { bl_op(1, &mut r, err) }
-}
+pub use crate::f2::storage::build::core::pg_build::sift_r3_bld_gate_write_try as sift_r3_st_gate_build_write_try;
 
 pub unsafe fn sift_r3_st_phase_visit(which: c_int) {
     unsafe { bl_phase_visit(0, which) };

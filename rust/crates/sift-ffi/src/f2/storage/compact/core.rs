@@ -6,12 +6,10 @@
 //! - `src/col/f2/compact/plan_due.c`
 //! - `src/col/f2/compact/tiered.c`
 
-use crate::f2_store::meta::ttl::sift_ttl_classify;
-use crate::f2_store::meta::ttl::sift_ttl_plan;
+use crate::f2::storage::meta::ttl::{sift_ttl_classify, sift_ttl_plan};
 use core::cmp::Reverse;
 use core::ffi::c_int;
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 use sift_abi::format::SIFT_PART_EXT_REMOTE;
 
 use sift_f2_compact::drop::drop_cutoff_units;
@@ -27,13 +25,13 @@ use sift_f2_manifest::wire::{
 };
 use sift_f2_wire::tags::SIFT_PART_FLAG_TIME_COLD;
 
-use crate::f2_store::abi::{
+use crate::f2::storage::abi::{
     SIFT_BOUND_BYTES, SIFT_CDLA_DIRTY_TIME0, SIFT_CDLA_DIRTY_TIME1, SIFT_TTL_EXPIRED,
     SIFT_TTL_PARTIAL, SiftColDeltaAnchor, SiftPartDesc, SiftPartitionEntry,
 };
-use crate::f2_store::common::host_alloc_bytes;
+use crate::f2::storage::common::host_alloc_bytes;
 
-use crate::f2d_storage_ffi::compact_core_ffi::f2cv_op::sift_compact_limit_eff;
+use crate::f2::storage::compact::exec_core::f2cv_op::sift_compact_limit_eff;
 
 // ============================================================================
 // 1. drop/plan.c (`sift_drop_*`)

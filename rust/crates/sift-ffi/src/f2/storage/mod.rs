@@ -18,6 +18,8 @@ pub mod granule;
 #[cfg(feature = "host-pg")]
 pub mod l0;
 #[cfg(feature = "host-pg")]
+pub(crate) mod leaf_bridge;
+#[cfg(feature = "host-pg")]
 pub mod lookup;
 pub mod meta;
 #[cfg(feature = "host-pg")]
@@ -26,6 +28,8 @@ pub mod part;
 pub mod preagg;
 #[cfg(feature = "host-pg")]
 pub mod root;
+#[cfg(feature = "host-pg")]
+pub mod source_root;
 #[cfg(feature = "host-pg")]
 pub mod store;
 #[cfg(all(feature = "host-pg", feature = "testing"))]

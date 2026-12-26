@@ -11,15 +11,15 @@ use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_agg::unnest::r3_exec::two_stream_mix64;
 
-use crate::agg_exec_f2_ffi::CSiftVec;
-use crate::f2::scope::legacy_r3::Datum;
+use crate::agg_core::exec::CSiftVec;
+use crate::f2::agg::source::totals::CAggAcc;
+use crate::f2::scope::common::Datum;
 use crate::f2::scope::unnest::two_outer::{
     CStreamParContResult, CStreamParValue, SIFT_AGG_MAX_KEYS, STREAM_MAX_AGGS,
     sift_rs_two_stream_outer_emit, sift_two_stream_outer_add_words, sift_two_stream_outer_can_fit,
     sift_two_stream_outer_full, sift_two_stream_outer_reset,
 };
 use crate::f2::scope::unnest::two_par_fold::{CStreamParPlanInfo, r3_pg_two_par_combine};
-use crate::f2e_f2agg_ffi::agg_totals::CAggAcc;
 
 use crate::f2::scope::common::STREAM_HASH_MIN;
 pub(crate) use crate::f2::scope::common::STREAM_INIT_CELLS;

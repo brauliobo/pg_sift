@@ -4,20 +4,13 @@
 //! local) inside C's `sift_host_try_thunk`, catching any PG `elog(ERROR)`
 //! `siglongjmp` cleanly into `SiftErrBuf` without unwinding across Rust frames.
 
-#[inline]
-unsafe fn sift_bsort_next_raw(bs: *mut c_void, data: *mut *const u8, len: *mut u32) -> bool {
-    unsafe { crate::r3_apc_ffi::bsort_cursor::sift_bsort_next_raw(bs.cast(), data, len) }
-}
-#[inline]
-unsafe fn sift_bsort_put_raw(bs: *mut c_void, key: u64, data: *const c_void, len: u32) {
-    unsafe { crate::r3_apc_ffi::bsort_cursor::sift_bsort_put_raw(bs.cast(), key, data, len) }
-}
+use crate::f2::preagg::derived_host_plan::shims::sift_bsort_put_raw;
+use crate::f2::preagg::derived_plan_api::sched_exec::sift_bsort_next_raw;
 use core::ffi::c_void;
 use core::mem::MaybeUninit;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
-#[allow(unused_imports)]
 use crate::pg::externs::sift_host_try_thunk;
 
 /// Runs `f` inside `SIFT_HOST_TRY`, returning `Ok(val)` or `Err(status)` with
@@ -69,7 +62,7 @@ pub(crate) unsafe fn host_try_unit<F: FnOnce() + Copy>(err: *mut SiftErrBuf, f: 
     }
 }
 
-use crate::core_runtime::spool_ffi::sift_spool_write;
+use crate::sys::runtime::spool::sift_spool_write;
 
 /// `SIFT_HOST_TRY`-wrapped `sift_derived_get` callback (`sift_derived_rec_get_try`).
 pub(crate) unsafe extern "C" fn sift_derived_rec_get_try(

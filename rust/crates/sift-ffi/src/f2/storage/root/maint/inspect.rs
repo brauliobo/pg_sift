@@ -10,24 +10,22 @@ use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_wire::page::BLCKSZ;
 use sift_f2_wire::size_census::{Category, NAMES, chunk_category, page_category, section_category};
-use sift_f2_wire::tags::SiftSectionTag;
 use sift_host::SiftError;
 
 use crate::c_host::sift_host_free;
-use crate::f2d_storage_ffi::abi_structs::{CSiftManifestRead, CSiftPart, CSiftPartDesc};
-use crate::f2d_storage_ffi::f2_cache_ffi::{CSiftPlanSnapshot, sift_plan_cache_get};
-use crate::f2d_storage_ffi::f2_tail_ffi::prims::{
+use crate::f2::storage::abi::structs::{CSiftManifestRead, CSiftPart, CSiftPartDesc};
+use crate::f2::storage::common::{check_eb, err_from_buf, pg_mcxt_delete, pg_rs_call_out};
+use crate::f2::storage::part::base::read::sift_part_section;
+use crate::f2::storage::root::cache::{CSiftPlanSnapshot, sift_plan_cache_get};
+use crate::f2::storage::root::pg_prims::{
+    sift_f2_pg_check_interrupts_try, sift_f2_pg_mf_read_range_try,
+};
+use crate::f2::storage::root::tail::prims::{
     SIFT_PART_EXT_REMOTE, SIFT_SCOPEREF_HELD, sift_f2s3_chk_mcxt_create_try,
     sift_f2s3_chk_mcxt_switch, sift_f2s3_tail_mcxt_current, sift_f2s3_tail_mf_scopes_try,
     sift_f2s3_tail_part_open_desc_try, sift_f2s3_tail_scope_root_read_try,
 };
-use crate::f2d_storage_ffi::pg_prims::{
-    sift_f2_pg_check_interrupts_try, sift_f2_pg_mf_read_range_try,
-};
-use crate::f2d_storage_ffi::{check_eb, err_from_buf};
 use crate::guard::run_ffi;
-use crate::r3_f2_gp_ffi::f2_part_ffi::read::sift_part_section;
-use crate::r3_f2_pc_ffi::{pg_mcxt_delete, pg_rs_call_out};
 
 use super::maint::sift_f2_part_chunk_refs;
 
@@ -35,15 +33,13 @@ const CAT_COUNT: usize = NAMES.len();
 use crate::f2::storage::abi::consts::SIFT_SEC_FLAG_INLINE;
 const SIFT_PAGE_PAYLOAD_U64: u64 = sift_f2_wire::page::SIFT_PAGE_PAYLOAD as u64;
 use crate::f2::storage::abi::consts::SIFT_PARTENTRY_HAS_COL_DELTA;
-const SIFT_SHRINK_STANDBY: u16 = 1;
-const SIFT_SHRINK_LOCK: u16 = 2;
 
-#[allow(unused_imports)]
+use crate::f2::consts::SIFT_SHRINK_STANDBY;
+
+use crate::f2::consts::SIFT_SHRINK_LOCK;
+
 use crate::abi::consts::SEC_GRANULES;
-#[allow(unused_imports)]
-use crate::f2::consts::SEC_SCOPE_HDR;
-#[allow(unused_imports)]
-use crate::f2::consts::SEC_SCOPE_ROOT;
+use crate::f2::consts::{SEC_SCOPE_HDR, SEC_SCOPE_ROOT};
 
 #[inline]
 const fn payload_pages(bytes: u64) -> u64 {
@@ -54,7 +50,6 @@ const fn payload_pages(bytes: u64) -> u64 {
     }
 }
 
-#[allow(unused_imports)]
 pub use crate::bm25::pg_b::exports_plan::CSiftIndexStats;
 
 #[repr(C)]
@@ -180,10 +175,10 @@ pub(crate) unsafe fn sift_f2s3_insp_block_cause_rs(
     if b == "snapshot" {
         return c"snapshot".as_ptr();
     }
-    if standby_blocks_tail || shrink_blocked == SIFT_SHRINK_STANDBY {
+    if standby_blocks_tail || shrink_blocked == SIFT_SHRINK_STANDBY as u16 {
         return c"standby".as_ptr();
     }
-    if shrink_blocked == SIFT_SHRINK_LOCK {
+    if shrink_blocked == SIFT_SHRINK_LOCK as u16 {
         return c"lock".as_ptr();
     }
     tail_blocker_name

@@ -1,100 +1,62 @@
 //! Pure-Rust scope open & named_parts host callbacks
 //! (replaces 100% of `src/col/f2/scope/open.c`).
 
-#![allow(unused_imports)]
 #![allow(private_interfaces)]
 
 use super::pg_host::{
-    sift_pg_w4_table_close_nolock, sift_pg_w4_table_open_fact, sift_pg_w4_xs_fallback,
-    sift_pg_w5b_bridge_deletes, sift_pg_w5b_bridge_lookup, sift_pg_w5b_col_meta_manifest_ver,
-    sift_pg_w5b_open_stale_err, sift_pg_w5b_pdel_idx_build, sift_pg_w5b_plan_get,
-    sift_pg_w5b_refresh_for_edits, sift_pg_w5b_xs_add_added,
+    sift_pg_w5b_col_meta_manifest_ver, sift_pg_w5b_plan_get, sift_pg_w5b_refresh_for_edits,
 };
-use core::ffi::{c_char, c_void};
-use core::mem::size_of;
+use core::ffi::c_void;
 use core::ptr;
-use core::slice;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
-use crate::c_host::{sift_host_alloc, sift_host_free};
 use crate::f2::cube::abi::{
-    SiftScopeBaseBinsC, SiftScopeCubeAccC, SiftScopeEditC, SiftScopeL2RootC, SiftScopeMetaC,
-    SiftScopeNeedMaskC, SiftScopePairMapC, SiftScopePartMapEntryC, SiftScopeReadMaskC,
+    SiftScopeBaseBinsC, SiftScopeCubeAccC, SiftScopeL2RootC, SiftScopeMetaC, SiftScopeNeedMaskC,
+    SiftScopePairMapC, SiftScopeReadMaskC,
 };
 use crate::f2::cube::cube::sift_scube_free;
-use crate::f2::cube::mask::sift_rmask_want_span;
-use crate::f2::cube::object::{
-    sift_scope_dset_filter_meas, sift_scope_null_filter_leaf, sift_scope_serves_null_filter,
-};
-use crate::f2::cube::overlay::sift_scope_edit_free;
+use crate::f2::cube::object::{sift_scope_dset_filter_meas, sift_scope_serves_null_filter};
 use crate::f2::cube::pairmap::sift_rs_f2a_spm_free;
-use crate::f2::cube::route_api::object::{sift_scope_l2_find, sift_scope_meta_close};
-use crate::f2::cube::route_api::sift_scope_overlay_classify;
-use crate::f2_derived_compact_ffi::SiftPartDesc;
-use crate::f2_storage::cube::SiftMeasMaskC;
-use crate::f2_storage::cube_fit::sift_scope_key_cube_mask;
-use crate::r3_f2_pc_ffi::pg_rs_call;
+use crate::f2::cube::route_api::object::sift_scope_meta_close;
+use crate::f2::storage::abi::SiftPartDesc;
+use crate::f2::storage::cube::core::SiftMeasMaskC;
+use crate::f2::storage::cube::fit::sift_scope_key_cube_mask;
 
-use super::INVALID_BLOCK_NUMBER;
-use super::absorb_rt::sift_pg_f2_store_open;
 use super::caches::CSiftScopeSpan;
 use super::cfg_maps::{sift_f2s_maps_match, sift_f2s_maps_of};
-use super::cfg_structs::{
-    CF2Store, CScopeCfgFull, CScopeMapMeasures, base_measures_of, sift_pg_store_is_table,
-};
+use super::cfg_structs::{CF2Store, CScopeCfgFull, CScopeMapMeasures, base_measures_of};
 use super::cow_api::sift_f2_scope_open_ref;
 use super::cur_rt::{sift_f2s_pair_edits, sift_f2s_schema_matches};
 use super::dims_rt::sift_f2s_dims_of;
-use super::ent_cb_rt::{sift_f2s_entity, sift_f2s_source};
-use super::ent_rt::{sift_f2s_parts_add, sift_f2s_parts_new};
+use super::ent_rt::sift_f2s_parts_new;
 use super::list_meas_rt::sift_f2s_lists_of;
-use super::named_parts::{
-    CBridgeDeletes, CBridgeRecord, CPlanPartition, CScopeReadMask, sift_f2s_named_parts,
-};
-use super::open::{
-    COpenDsets, COpenMaskInputs, COpenNeed, COpenRequest, COpenResult, sift_rs_f2b_scope_open,
-};
+use super::named_parts::sift_f2s_named_parts;
+use super::open::{COpenDsets, COpenMaskInputs, COpenNeed};
 use super::ops_api::{
     sift_f2s_mem_open, sift_f2s_mem_translate_stored, sift_f2s_mem_translate_transient,
     sift_f2s_parts_meta,
 };
 use super::over_core::CSiftMeasMask;
-use super::over_rt::sift_f2s_overlay_open;
 use super::pack_open::CSiftManifestScopeRef;
-use super::pg_leaf::{
-    sift_host_current_mcxt, sift_host_pg_mcxt_delete, sift_pg_mcxt_create, sift_pg_mcxt_switch,
-};
 use super::scan_storage::CSiftScopeStorage;
 use super::scope_open_rt::{sift_f2s_cfg_rings_of, sift_f2s_storage_cfg, sift_f2s_stored_measures};
-use super::slot_meta_rt::sift_f2s_stored_visibility;
-use super::storage_api::{sift_f2s_object_pairs, sift_scope_storage_ref};
 use super::structs::{CScopeHandle, CScopeParts};
-use super::twohop_rt::{sift_f2s_load_pairs, sift_f2s_probe_pairs};
 use super::w5a_structs::{
-    CPlanSnapshot, CScopeRowSetFull, OFF_PARTS_LIST_MEAS, OFF_PARTS_NEED_COMPLETE_MAPS,
-    parts_field, sift_pg_w5a_store_time_cols,
+    CPlanSnapshot, OFF_PARTS_LIST_MEAS, OFF_PARTS_NEED_COMPLETE_MAPS, parts_field,
 };
-use super::w6_externs::{scope_part_at as sift_scope_part_at, scope_root_at as sift_scope_root_at};
+use super::w6_externs::scope_root_at as sift_scope_root_at;
 
-#[allow(unused_imports)]
 #[path = "open_rt_b.rs"]
 mod b;
-#[allow(unused_imports)]
-pub use self::b::*;
+pub(crate) use self::b::*;
 
-#[allow(unused_imports)]
-pub(super) use crate::abi::consts::SIFT_CDLA_DIRTY_TIME0;
-#[allow(unused_imports)]
-pub(super) use crate::abi::consts::SIFT_CDLA_DIRTY_TIME1;
-#[allow(unused_imports)]
-pub(super) use crate::f2::consts::SIFT_SMETA_DUAL_EXCL;
-#[allow(unused_imports)]
-pub(super) use crate::f2::consts::SIFT_SMETA_NULL_FILTERED;
-pub(super) use crate::f2::scope::common::SIFT_SCOPE_NO_MONTH;
-pub(super) use crate::f2::scope::common::SIFT_SCOPE_OVERLAY_MAX_PAIR_EDITS;
-pub(super) use crate::f2::scope::common::SIFT_SMETA_DSETS;
-pub(super) use crate::f2::scope::common::SIFT_SMETA_OPEN_LAZY_TOPK;
+pub(super) use crate::abi::consts::{SIFT_CDLA_DIRTY_TIME0, SIFT_CDLA_DIRTY_TIME1};
+pub(super) use crate::f2::consts::{SIFT_SMETA_DUAL_EXCL, SIFT_SMETA_NULL_FILTERED};
+pub(super) use crate::f2::scope::common::{
+    SIFT_SCOPE_NO_MONTH, SIFT_SCOPE_OVERLAY_MAX_PAIR_EDITS, SIFT_SMETA_DSETS,
+    SIFT_SMETA_OPEN_LAZY_TOPK,
+};
 
 pub(super) const OFF_PARTS_SKIPPED_MISSING: usize = 7537;
 
@@ -187,14 +149,12 @@ pub(super) unsafe fn sift_pg_w5b_bridge_unpin(
     SiftStatus::Ok
 }
 
-#[allow(dead_code)]
 #[inline]
 unsafe fn sift_v3_part_phys_first_at(m: *const SiftScopeMetaC, idx: u32) -> u32 {
     // SAFETY: calls `sift-ffi` Rust implementation directly.
     unsafe { crate::f2::cube::api_io::sift_v3_part_phys_first_at(m.cast(), idx) }
 }
 
-#[allow(dead_code)]
 #[inline]
 unsafe fn sift_scope_dirty_fast(
     m: *const SiftScopeMetaC,
@@ -215,7 +175,6 @@ unsafe fn sift_scope_dirty_fast(
     }
 }
 
-#[allow(dead_code)]
 #[inline]
 unsafe fn sift_scope_rmask_build(
     m: *const SiftScopeMetaC,

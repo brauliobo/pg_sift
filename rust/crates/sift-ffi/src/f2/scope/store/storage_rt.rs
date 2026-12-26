@@ -3,10 +3,9 @@
 
 use core::ffi::c_void;
 use core::mem::size_of;
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
-use crate::f2d_storage_ffi::abi_structs::CSiftPartDesc;
+use crate::f2::storage::abi::structs::CSiftPartDesc;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_wire::caps::SiftDerivedLinkHeader;
 
@@ -27,7 +26,7 @@ use super::pg_leaf::{
 };
 use super::scan_storage::{CSiftScopeStorage, sift_rs_f2b_readiness_memo};
 use super::store_structs::{
-    CGenMap, CSiftExtent, CSiftSecInput, sift_pg_base_readiness_eval, sift_pg_bridge_coverage,
+    CGenMap, CSecInput, CSiftExtent, sift_pg_base_readiness_eval, sift_pg_bridge_coverage,
     sift_pg_bulk_run_eligible, sift_pg_f2_gate, sift_pg_fsm_note_orphans, sift_pg_fsm_release,
     sift_pg_gen_map_init, sift_pg_gen_map_put, sift_pg_hold_interrupts, sift_pg_horizon_vac_begin,
     sift_pg_horizon_vac_end, sift_pg_index_ready_ok, sift_pg_manifest_commit_scopes,
@@ -36,18 +35,10 @@ use super::store_structs::{
     sift_pg_scope_am_owner, sift_pg_scope_am_ref, sift_pg_scope_am_ref_header,
 };
 
-#[allow(unused_imports)]
-use crate::f2::consts::SEC_SCOPE_ROOT;
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_SCOPE_READY;
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_SCOPE_STALE;
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_SCOPEREF_HELD;
-use crate::f2::scope::common::SEC_SCOPE_CHUNK;
-use crate::f2::scope::common::SIFT_DERIVED_STALE;
-use crate::f2::scope::common::SIFT_SCOPEREF_ACTIVE;
-use crate::f2::scope::common::SIFT_SMETA_OPEN_LAZY_TOPK;
+use crate::f2::consts::{SEC_SCOPE_ROOT, SIFT_SCOPE_READY, SIFT_SCOPE_STALE, SIFT_SCOPEREF_HELD};
+use crate::f2::scope::common::{
+    SEC_SCOPE_CHUNK, SIFT_DERIVED_STALE, SIFT_SCOPEREF_ACTIVE, SIFT_SMETA_OPEN_LAZY_TOPK,
+};
 
 pub(crate) use super::scan_rt::{
     sift_f2b_hook_capture_run, sift_f2b_hook_cursor_begin_pass_run, sift_f2b_hook_cursor_close_run,
@@ -127,7 +118,7 @@ pub(crate) unsafe fn sift_f2b_hook_write_sections_run(
     out: *mut CSiftManifestScopeRef,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let sec0 = unsafe { &*sec.cast::<CSiftSecInput>() };
+    let sec0 = unsafe { &*sec.cast::<CSecInput>() };
     let bulk_tail = unsafe { sift_pg_bulk_run_eligible(rel) }
         || (sec0.tag != SEC_SCOPE_ROOT && sec0.tag != SEC_SCOPE_CHUNK);
     unsafe { sift_f2s_unnamed_written(rel) };

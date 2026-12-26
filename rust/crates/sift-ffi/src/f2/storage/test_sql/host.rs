@@ -1,18 +1,14 @@
 //! Safe Rust host adapters and RAII guards over `src/host_pg/f2_test_pg.c`.
 
 use core::ffi::{CStr, c_char, c_int, c_void};
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::f2d_storage_ffi::err_from_buf;
+use crate::f2::storage::common::err_from_buf;
 
-#[allow(unused_imports)]
-pub use crate::abi::consts::LOCK_ACCESS_SHARE;
-#[allow(unused_imports)]
-pub use crate::abi::consts::LOCK_NO;
+pub use crate::abi::consts::{LOCK_ACCESS_SHARE, LOCK_NO};
 pub const LOCK_ROW_EXCL: i64 = 3;
 pub const LOCK_SHARE_UPD_EXCL: i64 = 4;
 pub const LOCK_SHARE: i64 = 5;
@@ -82,10 +78,7 @@ pub fn check_st(st: SiftStatus, eb: &SiftErrBuf) -> Result<(), SiftError> {
     Ok(())
 }
 
-/// Returns a `SiftError::Invariant` (`ERRCODE_INTERNAL_ERROR`) with a formatted message.
-pub fn err_msg(msg: impl Into<String>) -> SiftError {
-    SiftError::Invariant { msg: msg.into() }
-}
+pub(crate) use crate::f2::manifest::common::internal_err as err_msg;
 
 /// Returns a `SiftError::InvalidParam` with a formatted message.
 pub fn err_param(msg: impl Into<String>) -> SiftError {

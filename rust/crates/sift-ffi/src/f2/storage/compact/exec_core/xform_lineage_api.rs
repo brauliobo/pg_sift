@@ -6,52 +6,50 @@ use core::ptr;
 
 use sift_abi::HostMemCtx;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
-use sift_f2_wire::tags::SiftSectionTag;
 
-use crate::f2b_scope_ffi::prebuilt_lineage_ffi::CSiftLineageFoldBuf;
-use crate::f2d_storage_ffi::abi::{sift_f2d_mcxt_switch, sift_f2d_part_section};
-use crate::f2d_storage_ffi::abi_structs::{
+use crate::f2::scope::store::prebuilt_lineage::CSiftLineageFoldBuf;
+use crate::f2::storage::abi::base::{sift_f2d_mcxt_switch, sift_f2d_part_section};
+use crate::f2::storage::abi::structs::{
     CSiftHybridCtx, CSiftHybridOutGran, CSiftPart, CSiftPartDesc, CSiftPartSpec,
 };
-use crate::f2d_storage_ffi::compact_digest_ffi::sift_col_lineage_write_allowed;
-use crate::f2d_storage_ffi::compact_exec_ffi::CSiftCompactResult;
-use crate::f2d_storage_ffi::xform_batch_ffi::{
+use crate::f2::storage::common::{pg_rs_call, pg_rs_call_out};
+use crate::f2::storage::compact::digest::sift_col_lineage_write_allowed;
+use crate::f2::storage::compact::exec::CSiftCompactResult;
+use crate::f2::storage::compact::lineage::{
+    sift_rs_code_map_is_identity, sift_rs_lineage_dict_map, sift_rs_lineage_gmap_is_concat,
+};
+use crate::f2::storage::compact::skip::sift_rs_xform_capture_generic;
+use crate::f2::storage::compact::xform_batch::{
     sift_rs_lineage_read_part_sections, sift_transform_draft_free,
 };
-use crate::f2d_storage_ffi::xform_capture_ffi::{
+use crate::f2::storage::compact::xform_capture::{
     sift_rs_granule_state_build_full, sift_rs_lineage_build_from_inputs,
     sift_rs_xform_capture_draft_direct, sift_rs_xform_collect_inline_inputs,
 };
-use crate::f2d_storage_ffi::xform_draft_ffi::{
+use crate::f2::storage::compact::xform_draft::{
     CSiftTransformDraft, sift_rs_xform_draft_add_folds, sift_rs_xform_draft_clone,
 };
-use crate::f2d_storage_ffi::xform_ops_ffi::CSiftCompactLineageView;
-use crate::f2d_storage_ffi::xform_resolve_api::{
+use crate::f2::storage::compact::xform_ops::CSiftCompactLineageView;
+use crate::f2::storage::compact::xform_resolve::{
     sift_transform_resolve_preagg, sift_transform_resolve_preagg_desc, sift_transform_source_gens,
 };
-use crate::f2d_storage_ffi::xform_root_cache_ffi::CSiftTransformRootView;
-use crate::r3_f2_gp_ffi::f2_part_ffi::format_exports::sift_r3_part_open;
-use crate::r3_f2_pc_ffi::compact_lineage::{
-    sift_rs_code_map_is_identity, sift_rs_lineage_dict_map, sift_rs_lineage_gmap_is_concat,
-};
-use crate::r3_f2_pc_ffi::compact_skip_ffi::sift_rs_xform_capture_generic;
-use crate::r3_f2_pc_ffi::{pg_rs_call, pg_rs_call_out};
+use crate::f2::storage::compact::xform_root_cache::CSiftTransformRootView;
+use crate::f2::storage::part::base::format_exports::sift_r3_part_open;
 
 use super::xform_log_api::{
     sift_transform_encode_inline, sift_transform_read_root, sift_transform_root_free,
 };
 
-const SIFT_CLNG_GRANULE_CONCAT: u16 = 1u16 << 2;
+use crate::f2::consts::SIFT_CLNG_GRANULE_CONCAT;
 const SIFT_XFORM_F_EXACT_RUNS: u16 = 1u16 << 3;
-#[allow(unused_imports)]
 use crate::f2::consts::SEC_TRANSFORM_EVENT;
 use crate::f2::storage::abi::consts::SIFT_F24_LOGICAL_LINEAGE;
 
 use super::rust_deps::{sift_f2_store_open, sift_part_open_desc};
-use crate::r3_f2_gp_ffi::f2d_rust_hooks::sift_f2d_granule_rows;
-use crate::r3_f2_gp_ffi::f2d_rust_hooks_f::sift_f2d_cd_att_bit;
+use crate::f2::storage::build::hooks::sift_f2d_granule_rows;
+use crate::f2::storage::build::hooks_f::sift_f2d_cd_att_bit;
 
-use crate::f2d_storage_ffi::stor_pg::sift_f2d_store_delta_attnum;
+use crate::f2::storage::root::stor_pg::sift_f2d_store_delta_attnum;
 unsafe extern "C" {
 
     pub(crate) fn sift_f2_pg_u64set_add_try(
@@ -61,16 +59,13 @@ unsafe extern "C" {
     ) -> sift_abi::SiftStatus;
 }
 
-#[inline]
-unsafe fn sift_f2st_phase_visit(which: c_int) {
-    unsafe { crate::f2::storage::abi::sift_f2st_phase_visit(which) };
-}
+use crate::f2::storage::compact::exec_core::f2cv_vac_op::sift_f2st_phase_visit;
 #[inline]
 pub(super) unsafe fn sift_xform_pg_visit(tag: c_int) {
     unsafe { sift_f2st_phase_visit(47 + tag) };
 }
 
-use crate::f2d_storage_ffi::compact_core_ffi::f2cv_op::{
+use crate::f2::storage::compact::exec_core::f2cv_op::{
     sift_transform_has_preagg, sift_transform_preagg_caps,
 };
 
@@ -226,7 +221,7 @@ pub unsafe extern "C" fn sift_compact_granule_state_build(
     rel: *mut c_void,
     at: *const *const CSiftPartDesc,
     src_ngranules: *const u32,
-    in_parts: *const crate::f2d_storage_ffi::hybrid_emit_ffi::CSiftHybridIn,
+    in_parts: *const crate::f2::storage::compact::hybrid_emit::CSiftHybridIn,
     ngens: c_int,
     fold: *mut c_void,
     len_out: *mut u64,
@@ -285,7 +280,6 @@ pub unsafe extern "C" fn sift_compact_granule_state_build_hybrid(
 
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_compact_lineage_read_desc`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_compact_lineage_read_desc(
     rel: *mut c_void,
     desc: *const CSiftPartDesc,
@@ -537,7 +531,6 @@ pub unsafe extern "C" fn sift_transform_draft_capture_full(
 
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_transform_capture_inline_full`.
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_transform_capture_inline_full(
     d: *mut CSiftTransformDraft,

@@ -42,10 +42,9 @@ use super::pg_io::{
     sift_f2_pg_rel_locator, sift_f2_pg_rel_needs_wal, sift_f2_pg_standby_replay_floor,
     sift_f2_pg_struct_epoch_attach, sift_f2_pg_struct_epoch_floor,
 };
-use crate::f2::manifest::CSiftExtent;
 use crate::f2::manifest::fsm_rehome_coalesce::CR3WindowSwap;
-use crate::f2::manifest::fsm_release_guard::CExtVec;
-use crate::f2::manifest::sift_r3_pfree;
+use crate::f2::manifest::fsm_release_guard::CFsmExtVec;
+use crate::f2::manifest::{CSiftExtent, sift_r3_pfree};
 use crate::guard::host_try;
 
 #[inline]
@@ -262,9 +261,9 @@ pub(crate) fn peek_struct_head(
 pub(crate) unsafe fn collect_held(
     rel: *mut c_void,
     root: *const u8,
-    out_held: *mut CExtVec,
+    out_held: *mut CFsmExtVec,
 ) -> Result<(), SiftError> {
-    let mut pages = CExtVec {
+    let mut pages = CFsmExtVec {
         v: ptr::null_mut(),
         n: 0,
         max: 0,
@@ -625,14 +624,4 @@ pub(crate) fn reopen_ctx_box(rel: *mut c_void) -> Result<Box<CFsmCtx>, SiftError
 
 pub(crate) fn close_ctx_box(ctx: Box<CFsmCtx>) {
     let _guard = CtxGuard(*ctx);
-}
-
-#[allow(dead_code)]
-pub(crate) fn lock_ctx(rel: *mut c_void) -> Result<CtxGuard, SiftError> {
-    let mut cg = CtxGuard(CFsmCtx {
-        rel,
-        ..CFsmCtx::default()
-    });
-    unsafe { ctx_lock_inner(&mut cg.0)? };
-    Ok(cg)
 }

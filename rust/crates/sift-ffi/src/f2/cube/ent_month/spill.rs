@@ -34,7 +34,7 @@ unsafe fn em_fill_slots(
     unsafe { sort_slots_by_key(a) };
     let mut leaf = [MaybeUninit::<SiftScopeLeafAggC>::zeroed(); SIFT_SCOPE_MEAS_CAP as usize];
     for i in 0..a.n {
-        if (i & (EM_CHECK_STRIDE - 1)) == 0 {
+        if (i & (EM_CHECK_STRIDE as u32 - 1)) == 0 {
             // SAFETY: checks interrupts.
             crate::try_status!(unsafe { sift_host_check_interrupts(err) });
         }
@@ -367,7 +367,7 @@ pub(super) unsafe fn em_merge(
     while status.is_ok() && ok && !heap.is_empty() {
         let best = cur[heap[0]].k;
         nout = nout.wrapping_add(1);
-        if (nout & (EM_CHECK_STRIDE - 1)) == 0 {
+        if (nout & (EM_CHECK_STRIDE as u32 - 1)) == 0 {
             // SAFETY: checks interrupts.
             status = unsafe { sift_host_check_interrupts(err) };
             if !status.is_ok() {

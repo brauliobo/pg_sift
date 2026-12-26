@@ -9,8 +9,8 @@ use core::sync::atomic::{AtomicUsize, Ordering};
 
 use sift_host::SiftError;
 
-use crate::agg_exec_f2_ffi::expr_str::CSiftAggCol;
-use crate::f2d_storage_ffi::compact_core_ffi::pg_try::pg_try;
+use crate::agg_core::exec::expr_str::CSiftAggCol;
+use crate::f2::storage::compact::exec_core::pg_try::pg_try;
 use crate::r3_aex_ffi::agg_abi::{CSiftAggBin, CSiftAggSpec};
 
 use super::types::{
@@ -32,7 +32,7 @@ struct CAggScopeRoute {
     share: f64,
 }
 
-use crate::r3_f2as_ffi::migrated_qual_ops::sift_f2_agg_range_prune;
+use crate::f2::agg::proj::qual_ops::sift_f2_agg_range_prune;
 
 thread_local! {
     static JPATH_SHM: Cell<usize> = const { Cell::new(0) };
@@ -65,7 +65,7 @@ pub(crate) fn dispatch_jpath_shm(a: &mut CStorePgOp) -> Result<(), SiftError> {
             let fp = &raw mut fail_flag;
             let attached = unsafe {
                 pg_try(move || {
-                    crate::r3_csys_ffi::dsmreg_entry::sift_dsm_attach(
+                    crate::sys::csys::dsmreg_entry::sift_dsm_attach(
                         c"pg_sift_f2_jpath_1".as_ptr(),
                         sz,
                         jpath_shm_init,
@@ -188,7 +188,7 @@ pub(crate) fn dispatch_op20_sub2(a: &mut CStorePgOp) -> Result<(), SiftError> {
     // SAFETY: `sp_ptr` is a valid `CSiftAggSpec`.
     let has_ext = unsafe { !(*sp_ptr).ext.is_null() };
     if has_ext {
-        let cur = unsafe { crate::f2_store::col_delta::sift_cd_pg_mcxt_op(0, ptr::null_mut()) };
+        let cur = unsafe { crate::f2::storage::col_delta::sift_cd_pg_mcxt_op(0, ptr::null_mut()) };
         let ap: *mut CStorePgOp = a;
         return unsafe {
             pg_try(move || {
@@ -201,9 +201,7 @@ pub(crate) fn dispatch_op20_sub2(a: &mut CStorePgOp) -> Result<(), SiftError> {
                 };
                 a.b0 = ext.unnest
                     && ext.elem.image == 0
-                    && crate::f2e_f2agg_ffi::preagg_elem::dicts::sift_agg_preagg_fn_ok(
-                        ext.elem.r#fn,
-                    )
+                    && crate::f2::agg::preagg::elem::dicts::sift_agg_preagg_fn_ok(ext.elem.r#fn)
                     && crate::unnest_pg::cells_vqual::sift_agg_elem_cells_ok_f2(
                         sp_ptr.cast(),
                         ee,
@@ -225,7 +223,7 @@ pub(crate) fn dispatch_op20_sub2(a: &mut CStorePgOp) -> Result<(), SiftError> {
                 false,
                 true,
                 true,
-            ) && crate::f2e_f2agg_ffi::preagg_filter::sift_agg_preagg_fcols_cubeable(sp_ptr.cast())
+            ) && crate::f2::agg::preagg::filter::sift_agg_preagg_fcols_cubeable(sp_ptr.cast())
         })?
     };
     a.b0 = ok;
@@ -245,9 +243,9 @@ pub(crate) fn dispatch_op20_sub2(a: &mut CStorePgOp) -> Result<(), SiftError> {
     a.b0 = unsafe {
         pg_try(move || {
             for i in 0..n {
-                let mut q: crate::f2e_f2agg_ffi::preagg_time::CSiftPreaggQual = zeroed();
+                let mut q: crate::f2::agg::preagg::time::CSiftPreaggQual = zeroed();
                 let mut nl: c_int = 0;
-                if !crate::f2e_f2agg_ffi::preagg_core_ffi::pred::sift_agg_preagg_compile_qual(
+                if !crate::f2::agg::preagg::core::pred::sift_agg_preagg_compile_qual(
                     *qptr.add(i),
                     &mut q,
                     &mut nl,

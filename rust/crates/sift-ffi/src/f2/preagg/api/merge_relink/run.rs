@@ -42,7 +42,7 @@ unsafe fn rewrite_granule_run(
             };
             sift_preagg_part_open_section(index, sp.cast(), tag)
         };
-        let mut dw: *mut crate::r3_f2_pc_ffi::lookup_deps_writer_ffi::SiftLookupDepsWriter =
+        let mut dw: *mut crate::f2::storage::lookup::deps_writer::SiftLookupDepsWriter =
             ptr::null_mut();
         let mut ok = false;
 
@@ -149,7 +149,8 @@ unsafe fn rewrite_granule_run(
                 dicts.derived = derived_dicts.as_ptr().cast();
             }
             let mut pa_len = 0u64;
-            let mut pa = sift_preagg_merge_parts(&mp, 1, SIFT_PREAGG_GRANULE, &dicts, &mut pa_len);
+            let mut pa =
+                sift_preagg_merge_parts(&mp, 1, SIFT_PREAGG_GRANULE as i32, &dicts, &mut pa_len);
             if pa.is_null() {
                 break 'work;
             }
@@ -256,7 +257,7 @@ unsafe fn rewrite_granule_run(
                     hdr.lookup_stamp_xmin = s1.xmin;
                 }
                 let hdr_raw = *(&raw const hdr)
-                    .cast::<crate::f2d_storage_ffi::abi_structs::CSiftDerivedListHdr>();
+                    .cast::<crate::f2::storage::abi::structs::CSiftDerivedListHdr>();
                 if !sift_derived_list_assemble(
                     hdr_raw,
                     (*dlp).where_str,
@@ -700,7 +701,7 @@ pub(crate) unsafe fn relink_or_lookup_merge(
 ) -> bool {
     // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
-        let by_granule = (*spec).granularity == SIFT_PREAGG_GRANULE;
+        let by_granule = (*spec).granularity == SIFT_PREAGG_GRANULE as i32;
         let mut ok = false;
         if by_granule || (*build).ledger.header.link_mode == SIFT_DERIVED_GRANULE_LINKS {
             ok = relink_granules(

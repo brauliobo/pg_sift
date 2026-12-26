@@ -28,11 +28,13 @@ thread_local! {
     static UNNAMED_REGISTERED: RefCell<bool> = const { RefCell::new(false) };
 }
 
-use super::dj_rt::sift_f2b_hook_unnamed_invariant;
-use super::dj_rt::sift_pg_unnamed_note_orphans as sift_f2b_hook_unnamed_note_orphans;
-use super::dj_rt::sift_pg_unnamed_register as sift_f2b_hook_unnamed_register;
-use super::dj_rt::sift_pg_unnamed_rel_info as sift_f2b_hook_unnamed_rel_info;
-use super::dj_rt::sift_pg_unnamed_xact_touch as sift_f2b_hook_unnamed_xact_touch;
+use super::dj_rt::{
+    sift_f2b_hook_unnamed_invariant,
+    sift_pg_unnamed_note_orphans as sift_f2b_hook_unnamed_note_orphans,
+    sift_pg_unnamed_register as sift_f2b_hook_unnamed_register,
+    sift_pg_unnamed_rel_info as sift_f2b_hook_unnamed_rel_info,
+    sift_pg_unnamed_xact_touch as sift_f2b_hook_unnamed_xact_touch,
+};
 
 /// Called from the PG XactCallback registered by `sift_f2b_hook_unnamed_register`.
 #[unsafe(no_mangle)]
@@ -250,11 +252,12 @@ pub(crate) fn xs_on() -> bool {
     sift_scope_xs_on.load(core::sync::atomic::Ordering::Relaxed)
 }
 
-use super::dj_rt::sift_pg_delta_stats_merge as sift_f2b_hook_delta_stats_merge;
-use super::dj_rt::sift_pg_xs_explain_info as sift_f2b_hook_xs_explain_info;
-use super::dj_rt::sift_pg_xs_group as sift_f2b_hook_xs_group;
-use super::dj_rt::sift_pg_xs_prop_text as sift_f2b_hook_xs_prop_text;
-use super::dj_rt::sift_pg_xs_prop_u64 as sift_f2b_hook_xs_prop_u64;
+use super::dj_rt::{
+    sift_pg_delta_stats_merge as sift_f2b_hook_delta_stats_merge,
+    sift_pg_xs_explain_info as sift_f2b_hook_xs_explain_info,
+    sift_pg_xs_group as sift_f2b_hook_xs_group, sift_pg_xs_prop_text as sift_f2b_hook_xs_prop_text,
+    sift_pg_xs_prop_u64 as sift_f2b_hook_xs_prop_u64,
+};
 
 /// Accumulates `x` into `into` (called by the C `PG_TRY`/`PG_FINALLY` wrapper
 /// for `sift_scope_xs_count`).
@@ -473,8 +476,10 @@ pub struct CParBgPolicyEnv {
     pub diag_effective_max: i32,
 }
 
-use super::dj_rt::sift_pg_par_bg_env as sift_f2b_hook_par_bg_env;
-use super::dj_rt::sift_pg_par_maint_ok as sift_f2b_hook_par_maint_ok;
+use super::dj_rt::{
+    sift_pg_par_bg_env as sift_f2b_hook_par_bg_env,
+    sift_pg_par_maint_ok as sift_f2b_hook_par_maint_ok,
+};
 
 /// Replaces `sift_f2s_par_bg_workers` (`src/col/f2/scope/par_build.c`).
 ///

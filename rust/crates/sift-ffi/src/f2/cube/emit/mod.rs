@@ -96,7 +96,7 @@ pub(crate) const fn scope_monthmap_offset(m: &SiftScopeMetaC, r: &SiftScopeL2Roo
 }
 
 #[inline]
-const fn bytes_fit(s: &SiftScopeSectionC, off: u64, len: u64) -> bool {
+pub(crate) const fn bytes_fit(s: &SiftScopeSectionC, off: u64, len: u64) -> bool {
     off <= s.len && len <= s.len - off
 }
 

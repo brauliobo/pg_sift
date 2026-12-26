@@ -21,8 +21,8 @@ use crate::f2::cube::object::sift_rs_f2a_scope_meta_close;
 use crate::f2::cube::pairmap::sift_rs_f2a_spm_free;
 use crate::f2::cube::route_api::sift_scope_member_keys_exact;
 use crate::f2::preagg::derived_abi::SiftDerivedLedger;
-use crate::f2d_storage_ffi::abi_structs::{CSiftPartDesc, CSiftPartTailView, CSiftPartitionEntry};
-use crate::r3_f2_gp_ffi::uniq_ffi::CPlanPartList;
+use crate::f2::storage::abi::structs::{CSiftPartDesc, CSiftPartTailView, CSiftPartitionEntry};
+use crate::f2::storage::l0::uniq::CPlanPartList;
 
 use super::chunk_tree_types::CScopeChunkReader;
 use super::impact_members::{
@@ -33,10 +33,8 @@ use super::refresh_budget::{CSiftF2PartDiff, sift_rs_f2b_diff_parts_with_mode};
 
 /* ---- impact_plan_run pure-Rust orchestration ---- */
 
-#[allow(unused_imports)]
 use crate::f2::consts::SIFT_SMETA_L2_ONLY;
-use crate::f2::scope::common::SIFT_DERIVED_READY;
-use crate::f2::scope::common::SIFT_SCOPE_OVERLAY_MAX_PAIR_EDITS;
+use crate::f2::scope::common::{SIFT_DERIVED_READY, SIFT_SCOPE_OVERLAY_MAX_PAIR_EDITS};
 
 #[repr(C)]
 struct PlanTailStatsC {

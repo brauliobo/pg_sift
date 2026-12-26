@@ -53,7 +53,7 @@ pub unsafe extern "C" fn sift_r3_part_stream_push_cursor_row(
                 || *w.gbuf_str_bytes() + row_str
                     > crate::c_host::sift_host_limit_get(
                         c"granule_bytes_max".as_ptr(),
-                        (crate::r3_f2_gp_ffi::MAX_ALLOC_SIZE / 4) as i64,
+                        (crate::f2::storage::common::MAX_ALLOC_SIZE / 4) as i64,
                     ) as u64)
         {
             stream_flush_granule_impl(w)?;
@@ -117,7 +117,7 @@ pub unsafe extern "C" fn sift_r3_part_stream_push_cursor_row(
 
         unsafe fn copy_cursor_cell_to_rowbuf(
             rb: &mut CRowBuf,
-            cv: &crate::r3_f2_gp_ffi::build_ffi::CStageColView,
+            cv: &crate::f2::storage::build::core::CStageColView,
             c: usize,
             src_idx: usize,
             dst_idx: usize,
@@ -392,7 +392,7 @@ pub unsafe extern "C" fn sift_r3_part_stream_begin(
                     exp_trigram |= (d & SIFT_SKIP_DECL_TRIGRAM) != 0;
                 }
             }
-            *w.want_skip() = *w.has_explicit_skip() || est_rows >= SIFT_AUX_SKIP_MIN_ROWS;
+            *w.want_skip() = *w.has_explicit_skip() || est_rows >= SIFT_AUX_SKIP_MIN_ROWS as u64;
             if *w.want_skip() {
                 *w.skip_tab() = scope_alloc(SKIP_TAB_N * 8, true)?.cast();
                 *w.skip_tab_gen() = scope_alloc(SKIP_TAB_N * 4, true)?.cast();
@@ -409,7 +409,7 @@ pub unsafe extern "C" fn sift_r3_part_stream_begin(
             *w.want_point() = (*spec).ncol_ids == 0 && est_rows >= SIFT_POINT_MIN_ROWS;
             *w.pt_mem_cap() = (*w.budget() / 4).clamp(128 << 10, 64 << 20);
 
-            if !(*spec).kll.is_null() && est_rows >= SIFT_AUX_KLL_MIN_ROWS {
+            if !(*spec).kll.is_null() && est_rows >= SIFT_AUX_KLL_MIN_ROWS as u64 {
                 ptr::copy_nonoverlapping(
                     (*spec).kll.cast::<u8>(),
                     w.kll_cols(),
@@ -417,8 +417,8 @@ pub unsafe extern "C" fn sift_r3_part_stream_begin(
                 );
                 let kn = *w.kll_cols().cast::<c_int>();
                 let kk = w.kll_cols().add(516).cast::<u16>();
-                let cap_k = if est_rows < SIFT_AUX_KLL_FULL_ROWS {
-                    SIFT_AUX_KLL_SMALL_K
+                let cap_k = if est_rows < SIFT_AUX_KLL_FULL_ROWS as u64 {
+                    SIFT_AUX_KLL_SMALL_K as u16
                 } else {
                     u16::MAX
                 };

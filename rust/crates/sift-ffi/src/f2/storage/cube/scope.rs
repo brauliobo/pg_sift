@@ -4,8 +4,7 @@
 //! - `src/col/f2/scope/route_part.c`
 
 use core::ffi::c_int;
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_abi::{HostMemCtx, SiftErrBuf};
 use sift_f2_cube::SIFT_SCOPE_MEAS_CAP;

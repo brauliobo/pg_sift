@@ -1,19 +1,18 @@
 //! Live C-ABI cutover for `src/col/granule/promo.c`.
 
 use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 use sift_abi::col::{
     SIFT_COLTAG_BOOLEAN, SIFT_COLTAG_NUMBER, SIFT_COLTAG_STRING, SIFT_COLTAG_UNKNOWN,
 };
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
-use crate::f2d_storage_ffi::abi::{
+use crate::f2::storage::abi::base::{
     CColIn, CDictEnc, SIFT_CELL_INT, SIFT_CELL_STR, SIFT_CHINT_AUTO, SIFT_CHINT_BOOL,
     SIFT_CHINT_NUM64,
 };
-use crate::f2d_storage_ffi::granule_abi::{
+use crate::f2::storage::abi::granule::{
     CChunk, CChunkOpts, CChunkRef, CPromoPrefix, CPromoSpec, CStringInfoData, CZone,
     SIFT_CENC_STR_PROMO, SIFT_CHUNK_ALL_VALID, SIFT_ENC_MASK, SIFT_PROMO_BOOL, SIFT_PROMO_DATE,
     SIFT_PROMO_FLAG_TS_T_SEP, SIFT_PROMO_FLAG_TS_Z_SUFFIX, SIFT_PROMO_FLOAT64, SIFT_PROMO_INT64,
@@ -24,7 +23,7 @@ use crate::f2d_storage_ffi::granule_abi::{
     sift_f2d_gran_sb_init, sift_f2d_gran_sb_pad8, sift_f2d_scope_alloc, sift_f2d_scope_free,
     sift_prefix_derive, sift_prefix_format, sift_prefix_typed, sift_promo_prefix_infer,
 };
-use crate::f2d_storage_ffi::{corrupt_err, err_from_buf, oom_err};
+use crate::f2::storage::common::{corrupt_err, err_from_buf, oom_err};
 use crate::ffi_guard;
 
 const SIFT_PROMO_SAMPLE: usize = 4096;

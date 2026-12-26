@@ -3,8 +3,7 @@
 //! `src/host_pg/f2_scope_pg_mm.c`).
 
 use core::ffi::{c_char, c_void};
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_abi::col::{
     SIFT_COLD_LOSSY, SIFT_COLK_SCALAR, SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLT_FLOAT4,
@@ -14,7 +13,7 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 
 use crate::c_host::sift_host_check_interrupts;
 use crate::f2::cube::abi::SiftScopeMetaC;
-use crate::f2_storage::cube::sift_dset_filter_pick;
+use crate::f2::storage::cube::core::sift_dset_filter_pick;
 
 use super::cfg_rt::{
     sift_f2b_hook_cfg_kept, sift_f2b_hook_cfg_map_selected, sift_f2b_hook_cfg_measure_cuts,
@@ -90,9 +89,9 @@ pub(crate) unsafe fn sift_f2b_hook_mm_key_leaf(st_ptr: *const c_void, v: i32) ->
         || unsafe { (*cols.add(d.parent as usize)).parent >= 0 }
         || d.kind != SIFT_COLK_SCALAR
         || (d.flags & SIFT_COLD_LOSSY) != 0
-        || (d.col_type != SIFT_COLT_FLOAT4
-            && d.col_type != SIFT_COLT_FLOAT8
-            && (d.col_type < SIFT_COLT_INT2 || d.col_type > SIFT_COLT_INT8))
+        || (d.r#type != SIFT_COLT_FLOAT4
+            && d.r#type != SIFT_COLT_FLOAT8
+            && (d.r#type < SIFT_COLT_INT2 || d.r#type > SIFT_COLT_INT8))
     {
         return -1;
     }

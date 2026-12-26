@@ -1,10 +1,10 @@
 //! Direct C-ABI entrypoints replacing `src/col/f2/compact/batch.c` (267 C LOC).
 
-use crate::f2c_preagg_derived_ffi::pdl_pg::derived_am::sift_derived_request_for_base;
-use crate::maint_pg_ffi::pacer::sift_maint_worker_budget_bytes;
-use crate::maint_pg_ffi::runtime::sift_maint_step_active;
-pub(crate) use crate::r3_core_ffi::crt::misc_host::sift_wal_snapshot_conflict;
-pub(crate) use crate::r3_core_ffi::crt::runtime::sift_part_lock_acquire;
+use crate::f2::preagg::pdl_pg::derived_am::sift_derived_request_for_base;
+pub(crate) use crate::sys::crt::host::misc_host::sift_wal_snapshot_conflict;
+pub(crate) use crate::sys::crt::host::runtime::sift_part_lock_acquire;
+use crate::sys::maint::pacer::sift_maint_worker_budget_bytes;
+use crate::sys::maint::runtime::sift_maint_step_active;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::{size_of, zeroed};
 use core::ptr;
@@ -13,20 +13,20 @@ use sift_abi::HostMemCtx;
 use sift_abi::format::SIFT_PART_FLAG_UNFROZEN;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 
-use crate::f2b_scope_ffi::prebuilt_lineage_ffi::CSiftLineageFoldBuf;
-use crate::f2d_storage_ffi::abi::{
+use crate::f2::scope::store::prebuilt_lineage::CSiftLineageFoldBuf;
+use crate::f2::storage::abi::base::{
     pg_alloc, pg_free, sift_f2d_current_mcxt, sift_f2d_mcxt_delete, sift_f2d_mcxt_reset,
     sift_f2d_mcxt_switch, sift_f2d_repalloc_huge,
 };
-use crate::f2d_storage_ffi::abi_structs::{CSiftPartDesc, CSiftPartitionEntry};
-use crate::f2d_storage_ffi::compact_core_ffi::ext::{
+use crate::f2::storage::abi::structs::{CSiftPartDesc, CSiftPartitionEntry};
+use crate::f2::storage::compact::exec::CSiftCompactResult;
+use crate::f2::storage::compact::exec_core::ext::{
     sift_compact_release_outputs_dv, sift_compact_release_outputs_quiet,
 };
-use crate::f2d_storage_ffi::compact_exec_ffi::CSiftCompactResult;
-use crate::f2d_storage_ffi::f2_root_ffi::sift_f2_spec_key_sig;
-use crate::f2d_storage_ffi::xform_batch_ffi::sift_transform_draft_free;
-use crate::f2d_storage_ffi::xform_draft_ffi::CSiftTransformDraft;
-use crate::r3_core_ffi::memtrack::{
+use crate::f2::storage::compact::xform_batch::sift_transform_draft_free;
+use crate::f2::storage::compact::xform_draft::CSiftTransformDraft;
+use crate::f2::storage::root::entry::sift_f2_spec_key_sig;
+use crate::sys::crt::memtrack::{
     CMemTracker, sift_mem_budget_bytes, sift_mem_end, sift_mem_init_sub, sift_mem_used,
 };
 
@@ -53,21 +53,20 @@ use super::rust_deps::{
     sift_manifest_batch_retire, sift_manifest_batch_set_scope_ref,
 };
 
-#[allow(unused_imports)]
 pub(crate) use crate::c_host::sift_host_pin_heap;
 
 #[inline]
-unsafe fn sift_derived_list_view_end(view: *mut c_void) {
+pub(crate) unsafe fn sift_derived_list_view_end(view: *mut c_void) {
     unsafe { crate::f2::preagg::lookup_host_rs::sift_derived_list_view_end(view.cast()) };
 }
 
 #[inline]
-unsafe fn sift_f2s_bridge_needed(rel: *mut c_void) -> bool {
+pub(crate) unsafe fn sift_f2s_bridge_needed(rel: *mut c_void) -> bool {
     unsafe { crate::f2::scope::store::bridge_rt::sift_f2s_bridge_needed(rel) }
 }
 
 #[inline]
-unsafe fn sift_f2s_bridge_begin(
+pub(crate) unsafe fn sift_f2s_bridge_begin(
     rel: *mut c_void,
     part_id: u64,
     inputs: *const c_char,
@@ -88,11 +87,11 @@ unsafe fn sift_f2s_bridge_begin(
         )
     }
 }
-use crate::f2d_storage_ffi::compact_core_ffi::f2cv_op::{
+use crate::f2::storage::compact::exec_core::f2cv_op::{
     sift_f2c_bridge_slot_push, sift_f2c_bridge_slots_finish, sift_f2c_compact_note,
 };
 
-use crate::core_runtime::spool_ffi::{
+use crate::sys::runtime::spool::{
     sift_spool_budget, sift_spool_close, sift_spool_len, sift_spool_read, sift_spool_rewind,
     sift_spool_write,
 };
@@ -101,7 +100,7 @@ fn batch_output_budget(entry: *const CSiftPartitionEntry) -> usize {
     let est_parts = if !entry.is_null() {
         // SAFETY: `entry` validated non-null.
         let e = unsafe { &*entry };
-        (e.nparts as usize).max((e.total_bytes as usize) / SIFT_BLCKSZ)
+        (e.nparts as usize).max((e.total_bytes as usize) / SIFT_BLCKSZ as usize)
     } else {
         0
     };
@@ -234,8 +233,8 @@ unsafe fn stage_outputs(
         for i in 0..rr.nout.max(0) as usize {
             let d = &mut *rr.out.add(i);
             sift_manifest_batch_put(br.list, d);
-            br.plan_rewrites |=
-                d.level == SIFT_MAX_PART_LEVEL || (d.flags & SIFT_PART_FLAG_UNFROZEN as u16) != 0;
+            br.plan_rewrites |= d.level == SIFT_MAX_PART_LEVEL as u8
+                || (d.flags & SIFT_PART_FLAG_UNFROZEN as u16) != 0;
             sift_spool_write(
                 br.outputs,
                 ptr::from_ref(d).cast(),
@@ -485,16 +484,7 @@ pub unsafe extern "C" fn sift_compact_batch_end(b: *mut CSiftCompactBatch) {
     }
 }
 
-#[inline]
-pub(crate) unsafe fn sift_mem_allocset_create(
-    parent: *mut HostMemCtx,
-    name: *const core::ffi::c_char,
-) -> *mut HostMemCtx {
-    // SAFETY: forwards opaque PG MemoryContext pointer across `HostMemCtx` alias.
-    unsafe {
-        crate::r3_core_ffi::crt::runtime_ext::sift_mem_allocset_create(parent.cast(), name).cast()
-    }
-}
+pub(crate) use crate::f2::storage::compact::exec_core::adopt_api::sift_mem_allocset_create;
 
 #[inline]
 pub(crate) unsafe fn sift_mem_allocset_exact_create(
@@ -503,7 +493,7 @@ pub(crate) unsafe fn sift_mem_allocset_exact_create(
 ) -> *mut HostMemCtx {
     // SAFETY: forwards opaque PG MemoryContext pointer across `HostMemCtx` alias.
     unsafe {
-        crate::r3_core_ffi::crt::runtime_ext::sift_mem_allocset_exact_create(parent.cast(), name)
+        crate::sys::crt::host::runtime_ext::sift_mem_allocset_exact_create(parent.cast(), name)
             .cast()
     }
 }

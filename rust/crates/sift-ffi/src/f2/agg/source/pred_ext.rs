@@ -17,16 +17,14 @@ use sift_f2_agg::pred_ext::{
 pub use sift_f2_agg::pred_ext::{SIFT_LIKE_MAYBE, SIFT_LIKE_NO, SIFT_LIKE_YES};
 use sift_shred::has_high_byte;
 
-use crate::am_table_ffi::col_api::sift_arr_img_next;
-use crate::am_table_ffi::col_api::sift_arr_img_open;
-use crate::f2_part_l0_ffi::zone_verdict::SiftColPred;
-use crate::f2e_f2agg_ffi::{
+use crate::f2::agg::common::{
     PG_MAX_ALLOC_SIZE, host_alloc_in, host_free_ptr, host_realloc_ptr, slice_from_raw_mut_opt,
     slice_from_raw_opt,
 };
+use crate::f2::storage::l0::zone_verdict::SiftColPred;
+use crate::table::col::api::{sift_arr_img_next, sift_arr_img_open};
 
 #[cfg(all(feature = "host-pg", feature = "testing"))]
-#[allow(unused_imports)]
 use crate::pg::externs::sift_f2e_pg_totals_phase_visit;
 
 #[cfg(all(feature = "host-pg", feature = "testing"))]

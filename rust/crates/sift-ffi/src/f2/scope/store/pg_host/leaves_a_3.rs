@@ -1,32 +1,20 @@
 //! Thin Rust leaf wrappers backed by `sift_f2s_pg_query`, `sift_f2s_pg_op_a`,
 //! `sift_f2s_phase_visit`, `pl_cte_leaf`, `c_host`, and Rust-owned statics.
 
-#![allow(unused_imports)]
-use core::ffi::{CStr, c_char, c_void};
+use core::ffi::{c_char, c_void};
 use core::ptr;
 
-use sift_abi::ffi::{CRelFileLocator, CSiftColDef, CSiftExtent, CSiftManifestScopeRef};
+use sift_abi::ffi::{CSiftExtent, CSiftManifestScopeRef};
 use sift_abi::{HostBufFile, SiftErrBuf, SiftStatus};
-use sift_f2_manifest::wire::SiftColMetaPageData;
 
 use crate::c_host::{sift_host_stringinfo_append, sift_host_zstd_decompress};
 use crate::f2::cube::abi::{SiftScopeSectionC, StringInfoDataC};
-use crate::f2d_storage_ffi::abi_structs::{CSiftPartDesc, CSiftPartTailView, CSiftPartitionEntry};
-use crate::planner_ir_ffi::pl_cte_leaf::{p_bms_add, p_list_len, p_list_nth, p_list_nth_int};
+use crate::f2::storage::abi::structs::{CSiftPartDesc, CSiftPartTailView, CSiftPartitionEntry};
 
-use super::super::caches::{CProbeEnv, CSiftScopeSpan};
-use super::super::cfg_structs::{CColDef, CF2Store, CScopeSpec};
-#[cfg(feature = "testing")]
-use super::super::chunk_tree_types::sift_f2_scope_chunk_stats;
-use super::super::misc_utils::{CParBgPolicyEnv, sift_scope_xs, xs_on};
 use super::super::scan_storage::CSiftScopeStorage;
-use super::super::store_structs::{CManifestRead, CSiftSecInput};
+use super::super::store_structs::{CManifestRead, CSecInput};
 use super::super::structs::CScopeParts;
-use super::super::w6_structs::{CScopeOptions, with_refreshes};
-use super::{F2ScopeArgs, pg_a, pg_err_a, pg_q, pg_q_p, pg_q0, sift_f2s_phase_visit};
-
-#[allow(unused_imports)]
-use super::leaves_a::*;
+use super::{F2ScopeArgs, pg_a, pg_err_a};
 
 pub(crate) unsafe fn sift_pg_mcxt_create(
     parent: *mut c_void,
@@ -560,7 +548,7 @@ pub(crate) unsafe fn sift_pg_part_write_one(
 pub(crate) unsafe fn sift_pg_part_write_scope(
     rel: *mut c_void,
     gen_id: u64,
-    secs: *const CSiftSecInput,
+    secs: *const CSecInput,
     nsec: i32,
     nkeys: u32,
     bulk_tail: bool,

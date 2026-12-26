@@ -63,7 +63,7 @@ pub(super) unsafe fn read_rows(
                     if !rr.cell_dict.is_null() && !(*rr.cell_dict.add(d)).is_null() {
                         (*rr.cell_dict.add(d)).cast()
                     } else {
-                        sift_granule_part_dict(v.cast(), leaf, SIFT_DICT_KIND_STR).cast()
+                        sift_granule_part_dict(v.cast(), leaf, SIFT_DICT_KIND_STR as i32).cast()
                     };
                 (*rv).dict[d] = dptr.cast();
                 if dptr.is_null() {
@@ -129,7 +129,7 @@ pub(super) unsafe fn read_rows(
                 continue;
             }
             let leaf = c_int::from(cdr.dist_leaf[d]);
-            if !sift_granule_part_dict(v.cast(), leaf, SIFT_DICT_KIND_STR).is_null() {
+            if !sift_granule_part_dict(v.cast(), leaf, SIFT_DICT_KIND_STR as i32).is_null() {
                 return false;
             }
             let cap = (if edist[d] { nerows } else { u32::from(nrows) }).max(1) as usize;
@@ -227,7 +227,7 @@ unsafe fn load_patch_input(
             ptr::null_mut()
         };
         for c in 0..ncols {
-            *dicts.add(c as usize) = sift_part_dict_load(index, part, c, SIFT_DICT_KIND_STR);
+            *dicts.add(c as usize) = sift_part_dict_load(index, part, c, SIFT_DICT_KIND_STR as i32);
         }
         *out = SiftContribPatchInputC {
             sec_data: sec.cast(),

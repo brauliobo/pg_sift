@@ -2,40 +2,15 @@
 //! trampolines (`sift_pg_over_*`, `sift_pg_scan_*`, `sift_pg_v3_*`,
 //! `sift_pg_w4_*`, `sift_pg_dims_*`, `sift_pg_slot_*`, `sift_pg_decode_*`).
 
-#![allow(unused_imports)]
-use core::ffi::{c_char, c_void};
+use core::ffi::c_void;
 use core::ptr;
 
-use sift_abi::ffi::{CSiftGranuleDesc, CSiftManifestScopeRef};
 use sift_abi::{SiftErrBuf, SiftStatus};
 
-use crate::f2::cube::abi::{
-    SiftScopeDirtyC, SiftScopeMetaC, SiftScopePairMapC, SiftScopeReadMaskC,
-};
-use crate::f2d_storage_ffi::abi_structs::CSiftPartDesc;
+use crate::f2::cube::abi::SiftScopePairMapC;
 
-use super::super::INVALID_BLOCK_NUMBER;
-use super::super::added_rows::CSiftF2ScopeAdded;
-use super::super::caches::CSiftScopeSpan;
-use super::super::cfg_structs::CF2sGranView;
-use super::super::dims_p1::{CSiftDimCand, CSiftScopeDimPlan};
-use super::super::list_meas_rt::CVariantExcSummary;
-use super::super::map_cells::CSiftStrCell;
-use super::super::over_core::{CSiftF2ScopeCell, CSiftF2sSink, CSiftMeasMask};
-use super::super::refresh_budget::CSiftF2PartDiff;
-use super::super::scan_storage::CSiftScopeStorage;
-use super::super::store_structs::{CGenMap, CScopeCursor, CScopeGranSource};
-use super::super::structs::{CScopeDvGran, CScopeHandle, CScopeParts, CScopeSlot};
-use super::super::w5a_structs::{CScopeRowsFull, CScopeSlotFull};
-use super::super::w6_structs::{CFuseScope, CScopeStorageFull};
-use super::leaves_a::{
-    sift_pg_mcxt_create, sift_pg_mcxt_of, sift_pg_mcxt_switch, sift_pg_w5a_store_time_cols,
-};
-use super::leaves_b::sift_pg_part_open_desc;
-use super::{F2ScopeArgs, host_try_copy, pg_a};
-
-#[allow(unused_imports)]
-use super::bridge_ops::*;
+use super::super::w6_structs::CFuseScope;
+use super::host_try_copy;
 
 pub(crate) unsafe fn sift_pg_v3_probe_pairs(
     heap: *mut c_void,

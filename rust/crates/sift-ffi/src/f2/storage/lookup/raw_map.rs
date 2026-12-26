@@ -15,13 +15,13 @@ use sift_f2_part::lookup::{
 };
 use sift_f2_preagg::wire::{SIFT_PCUBE_PER_FACT, SIFT_PREAGG_MAX_DIMS};
 
-use crate::f2_store::preagg::soa::{sift_preagg_cube_dims_subset, sift_preagg_cube_find_dim};
-use crate::f2_store::preagg::types::{SiftPreaggCubeDesc, SiftPreaggGroupHdr};
-use crate::f2c_preagg_derived_ffi::preagg_plan::SiftPreaggPlan;
+use crate::f2::preagg::plan::SiftPreaggPlan;
+use crate::f2::storage::preagg::soa::{sift_preagg_cube_dims_subset, sift_preagg_cube_find_dim};
+use crate::f2::storage::preagg::types::{SiftPreaggCubeDesc, SiftPreaggGroupHdr};
 use crate::ffi_guard;
 
-use crate::f2_store::abi::OFF_DLPART_PREAGG;
-use crate::f2_store::preagg::v2_wire::CPreaggPart;
+use crate::f2::storage::abi::OFF_DLPART_PREAGG;
+use crate::f2::storage::preagg::v2_wire::CPreaggPart;
 
 const _: () = assert!(offset_of!(SiftPreaggGroupHdr, dim_null_mask) == SIFT_PGRP_MASK_OFF);
 const _: () = assert!(offset_of!(SiftPreaggGroupHdr, keys) == SIFT_PGRP_KEYS_OFF);

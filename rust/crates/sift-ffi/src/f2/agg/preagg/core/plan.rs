@@ -27,9 +27,9 @@ use super::plan_lookup::{
     CSiftAggAggPrice, CSiftAggScopeRoute, load_cand_lookup, lookup_dims_cover, lookup_rels_match,
     plan_cand_get, save_cand, spec_uses_no_lookup_elem_keys,
 };
-use crate::am_table_ffi::col_api::SiftColSchema;
+use crate::f2::agg::common::{sift_host_pg_mcxt_delete, sift_host_pg_mcxt_reset};
 use crate::r3_aex_ffi::agg_abi::CSiftAggSpec;
-use crate::r3_f2as_ffi::{sift_host_pg_mcxt_delete, sift_host_pg_mcxt_reset};
+use crate::table::col::api::SiftColSchema;
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_preagg_base_scan_rows(

@@ -5,8 +5,7 @@
 
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_abi::HostMemCtx;
 use sift_f2_agg::proj::{FirstKeyIntPred, first_key_bounds};
@@ -16,10 +15,10 @@ pub(crate) use crate::agg_core::exec::f2_proj::{
     CSiftProjKey, CSiftProjPartServe, CSiftProjParts, CSiftProjPred, CSiftProjSpec, SIFT_CELL_INT,
     SRV_END, SRV_TAKE,
 };
-pub(crate) use crate::f2e_f2agg_ffi::proj_merge::{CSiftProjStream, SiftProjMerge, SiftProjTopK};
-use crate::f2e_f2agg_ffi::{host_alloc_in, host_free_ptr};
+use crate::f2::agg::common::{host_alloc_in, host_free_ptr};
+pub(crate) use crate::f2::agg::proj::merge::{CSiftProjStream, SiftProjMerge, SiftProjTopK};
 
-pub(crate) use crate::f2_source::consts::SAGG_P_MAX;
+pub(crate) use crate::f2::agg::consts::SAGG_P_MAX;
 pub(crate) const SPW_COL_DELTA: u8 = 4;
 pub(crate) use crate::f2::storage::abi::consts::SIFT_MEM_INIT_BLOCK;
 pub(crate) use sift_abi::format::{SIFT_PART_FLAG_HAS_TIME0, SIFT_PART_FLAG_HAS_TIME1};
@@ -145,25 +144,26 @@ pub(crate) mod ext {
         sift_agg_in_seek_order, sift_agg_in_seek_pred_index, sift_agg_in_seek_preds,
         sift_agg_in_seek_values, sift_proj_preds_decidable, sift_proj_row_verdict,
     };
-    pub(crate) use crate::f2_derived_compact_ffi::derived::sift_proj_link_of;
-    pub(crate) use crate::f2e_f2agg_ffi::proj_merge::{
+    pub(crate) use crate::f2::agg::proj::merge::{
         sift_proj_merge_free, sift_proj_merge_new, sift_proj_merge_source, sift_proj_topk_accepts,
         sift_proj_topk_add, sift_proj_topk_free, sift_proj_topk_new, sift_proj_topk_stale,
         sift_proj_topk_stream, sift_proj_topk_worst,
     };
-    pub(crate) use crate::r3_f2_gp_ffi::proj_ffi::{
+    pub(crate) use crate::f2::storage::build::proj::{
         sift_proj_cursor_columns, sift_proj_cursor_reverse, sift_proj_cursor_stats,
         sift_proj_cursor_window,
     };
+    pub(crate) use crate::f2::storage::derived::core::sift_proj_link_of;
     pub(crate) unsafe fn sift_proj_cursor_progressive(cur: *mut c_void) {
-        unsafe { crate::r3_f2_gp_ffi::proj_ffi::sift_proj_cursor_progressive(cur.cast()) };
+        unsafe { crate::f2::storage::build::proj::sift_proj_cursor_progressive(cur.cast()) };
     }
-    pub(crate) use crate::f2_source::pg_bridge_a::{
+    pub(crate) use crate::f2::agg::leaf::pg_bridge_a::{
         sift_r3_pg_count_index_scan, sift_r3_pg_mcxt_alloc_bytes, sift_r3_pg_mcxt_child_delta,
         sift_r3_pg_mcxt_create, sift_r3_pg_mcxt_switch, sift_r3_pg_mem_work_half,
     };
-    pub(crate) use crate::f2_source::proj_ctx_key::sift_agg_proj_query_pred;
-    pub(crate) use crate::f2_source::proj_sort::{
+    pub(crate) use crate::f2::agg::leaf::trampolines::sift_r3_pg_sort_part_next_cb;
+    pub(crate) use crate::f2::agg::proj::ctx_key::sift_agg_proj_query_pred;
+    pub(crate) use crate::f2::agg::proj::sort::{
         sift_r3_pg_phase_open_stream, sift_r3_pg_phase_open_streams, sift_r3_pg_sort_call_vet,
         sift_r3_pg_sort_ctx_alloc_open, sift_r3_pg_sort_cursor_close,
         sift_r3_pg_sort_cursor_on_seek, sift_r3_pg_sort_cursor_step, sift_r3_pg_sort_host_view,
@@ -171,7 +171,6 @@ pub(crate) mod ext {
         sift_r3_pg_sort_pps_fill_want, sift_r3_pg_sort_row_dead, sift_r3_pg_sort_scan_rest,
         sift_r3_pg_sort_served_gens,
     };
-    pub(crate) use crate::f2_source::trampolines::sift_r3_pg_sort_part_next_cb;
 
     unsafe extern "C" {
         pub(crate) fn sift_proj_merge_add(m: *mut SiftProjMerge, s: CSiftProjStream);
@@ -486,8 +485,8 @@ pub(crate) unsafe fn init_stream(
     }
 }
 
-use crate::f2::agg::compat::f2_source::proj_sort_open::open_streams;
-use crate::f2_source::{err_failed, err_status, finish_out, sift_host_pg_mcxt_delete};
+use crate::f2::agg::common::{err_failed, err_status, finish_out, sift_host_pg_mcxt_delete};
+use crate::f2::agg::proj::sort_open::open_streams;
 use sift_abi::{SiftErrBuf, SiftStatus};
 
 /// Rust worker behind `sift_agg_proj_sort_begin`.

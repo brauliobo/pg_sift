@@ -1,115 +1,43 @@
-#![allow(unused_imports)]
 //! Direct C-ABI entrypoint & helpers replacing `src/col/f2/compact/hybrid.c` (632 C LOC).
 
-use core::ffi::{c_char, c_int, c_void};
-use core::mem::{size_of, zeroed};
+use core::ffi::{c_int, c_void};
+use core::mem::size_of;
 use core::ptr;
 
 use sift_abi::HostMemCtx;
 use sift_abi::format::{SIFT_PART_EXT_REMOTE, SIFT_PART_FLAG_UNKEYED};
-use sift_f2_wire::tags::SiftSectionTag;
 use sift_host::SiftError;
 
-use crate::f2_derived_compact_ffi::compact_epoch::{
-    SiftHybEpochs, sift_epoch_cut_splits, sift_epoch_of_granule, sift_epoch_of_row,
-    sift_hyb_epochs_ensure, sift_hyb_epochs_init,
+use crate::f2::storage::abi::base::{
+    CGranuleDesc, CVariantExcSummary, pg_alloc, pg_free, sift_f2d_part_section,
 };
-use crate::f2_part_l0_ffi::rowbuf_reorder::sift_rowbuf_drop_if;
-use crate::f2_part_l0_ffi::rowbuf_sort::sift_rowbuf_sort;
-use crate::f2_storage::key_marks::sift_key_marks_open;
-use crate::f2d_storage_ffi::abi::{
-    CColIn, CExtent, CGranuleDesc, CVariantExcSummary, pg_alloc, pg_free, sift_f2d_alloc_huge,
-    sift_f2d_current_mcxt, sift_f2d_mcxt_delete, sift_f2d_mcxt_reset, sift_f2d_mcxt_switch,
-    sift_f2d_part_section, sift_f2d_repalloc_huge,
-};
-use crate::f2d_storage_ffi::abi_structs::{
-    CSiftColRemap, CSiftCompactCut, CSiftHybClassItem, CSiftHybridCtx, CSiftHybridOutGran,
-    CSiftPart, CSiftPartDesc, CSiftPartSpec, CSiftRowBuf, CSiftRows,
-};
-use crate::f2d_storage_ffi::compact_core_ffi::ext::{
-    sift_compact_open_input, sift_compact_release_outputs_quiet, sift_compact_release_part,
-};
-use crate::f2d_storage_ffi::compact_corr_row_ffi::{
-    CCorrRowBuf, sift_corr_row_capture_dead, sift_corr_row_diff_after_fold, sift_corr_row_init,
-    sift_corr_row_snapshot_before_fold,
-};
-use crate::f2d_storage_ffi::compact_digest_ffi::{
-    sift_col_digest_rowbuf, sift_col_lineage_write_allowed, sift_hybrid_match_col_lineage,
-};
-use crate::f2d_storage_ffi::compact_exec_ffi::CSiftCompactResult;
-use crate::f2d_storage_ffi::compact_sink_ffi::{
-    CSiftCompactRowFilter, CSiftGranuleView, sift_f2c_fold_apply,
-};
-use crate::f2d_storage_ffi::compact_walk_api::sift_compact_filter_row;
-use crate::f2d_storage_ffi::f2_root_ffi::{sift_f2_part_key_sig, sift_f2_spec_key_sig};
-use crate::f2d_storage_ffi::granule_put_ffi::sift_range_zone_types;
-use crate::f2d_storage_ffi::hybrid_emit_ffi::CSiftHybridIn;
-use crate::f2d_storage_ffi::hybrid_exec_ffi::{
-    sift_rs_hyb_classify_granules, sift_rs_hyb_mark_pass_epochs,
-};
-use crate::f2d_storage_ffi::hybrid_ops_ffi::sift_rs_hyb_match_rew_lineage;
-use crate::f2d_storage_ffi::hybrid_splice_ffi::sift_hybrid_same_cubes;
-use crate::f2d_storage_ffi::marks_ffi::sift_f2_key_spec;
-use crate::f2d_storage_ffi::pg_prims::{pace_pay, vac_delay_point};
-use crate::f2d_storage_ffi::xform_draft_ffi::CSiftTransformDraft;
-use crate::f2d_storage_ffi::{corrupt_err, err_from_buf};
-use crate::flip7_core_root::extent::{SiftExtVec, sift_ext_append, sift_ext_vec_drain};
-use crate::r3_core_ffi::memtrack::{
-    CMemTracker, sift_mem_delete_release, sift_mem_release_os, sift_mem_used,
-};
-use crate::r3_f2_gp_ffi::f2_part_ffi::api::{sift_part_read_section, sift_part_read_section_bytes};
-use crate::r3_f2_gp_ffi::p1_codecs_ffi::part_codecs::sift_part_codecs_free;
-use crate::r3_f2_gp_ffi::rowbuf_ffi::api::{
-    sift_rowbuf_add_granule, sift_rowbuf_cluster_compact, sift_rowbuf_copy_row, sift_rowbuf_new,
-};
-use crate::r3_f2_gp_ffi::rowbuf_ffi::buf_granule::{sift_rowbuf_free, sift_rowbuf_rows};
+use crate::f2::storage::abi::structs::{CSiftHybridCtx, CSiftPart, CSiftPartDesc, CSiftRows};
+use crate::f2::storage::common::corrupt_err;
+use crate::f2::storage::compact::epoch::sift_epoch_of_granule;
+use crate::f2::storage::compact::exec_core::ext::sift_compact_open_input;
+use crate::f2::storage::compact::hybrid_emit::CSiftHybridIn;
+use crate::f2::storage::compact::hybrid_splice::sift_hybrid_same_cubes;
+use crate::f2::storage::meta::key_marks::sift_key_marks_open;
+use crate::f2::storage::part::base::api::{sift_part_read_section, sift_part_read_section_bytes};
+use crate::f2::storage::part::marks::sift_f2_key_spec;
+use crate::f2::storage::root::entry::{sift_f2_part_key_sig, sift_f2_spec_key_sig};
 
 use super::hybrid_dict_api::{
     CSiftDictsEntry, CSiftPartDicts, SIFT_DICT_KIND_FSST, SIFT_DICT_KIND_STR, SIFT_DICT_KIND_ZSTD,
-    sift_hybrid_build_dict_plan, sift_hybrid_remap_pass_granule,
 };
-use super::hybrid_encode_api::{sift_hybrid_encode_slice, sift_hybrid_row_key_bytes};
-use super::hybrid_write_api::{sift_hybrid_granule_key_bounds, sift_hybrid_pass_freeze_gd};
-use super::pg_try::{
-    CSiftCompactDead, SIFT_MAX_PART_LEVEL, pg_try, pg_try_void, run_pg_call_out,
-    sift_f2c_compact_visit, sift_f2c_interrupts_hold,
-};
+use super::hybrid_write_api::sift_hybrid_granule_key_bounds;
+use super::pg_try::{CSiftCompactDead, SIFT_MAX_PART_LEVEL, pg_try, pg_try_void};
 use super::plan_api::sift_hybrid_lookup_open;
 
-use crate::f2::storage::abi::consts::SIFT_KEY_BYTES_MAX;
 use crate::f2::storage::abi::consts::SIFT_KEY_COLS_MAX;
-use crate::f2::storage::abi::consts::SIFT_TIER_COLD_L2;
 
-#[allow(unused_imports)]
-use crate::abi::consts::SEC_ROW_PACK;
-#[allow(unused_imports)]
-use crate::abi::consts::SEC_SCHEMA;
-#[allow(unused_imports)]
-use crate::abi::consts::SEC_SCHEMA_DEFAULTS;
-#[allow(unused_imports)]
-use crate::abi::consts::SEC_TID_HASH;
-#[allow(unused_imports)]
-use crate::abi::consts::SEC_TID_INDEX;
-#[allow(unused_imports)]
-use crate::f2::consts::SEC_COL_STATS;
-#[allow(unused_imports)]
-use crate::f2::consts::SEC_DICTS;
-#[allow(unused_imports)]
-use crate::f2::consts::SEC_GRANULE_TSTRIDE;
-#[allow(unused_imports)]
-use crate::f2::consts::SEC_KEY_MARKS;
-#[allow(unused_imports)]
-use crate::f2::consts::SEC_MERGEABLE_STATS;
-#[allow(unused_imports)]
-use crate::f2::consts::SEC_PREAGG;
-#[allow(unused_imports)]
-use crate::f2::consts::SEC_SKIP_INDEX;
-#[allow(unused_imports)]
-use crate::f2::consts::SEC_TID_OFFSETS;
-#[allow(unused_imports)]
-use crate::f2::consts::SEC_VARIANT_EXC;
-#[allow(unused_imports)]
-use crate::f2::consts::SEC_ZONES;
+use crate::abi::consts::{
+    SEC_ROW_PACK, SEC_SCHEMA, SEC_SCHEMA_DEFAULTS, SEC_TID_HASH, SEC_TID_INDEX,
+};
+use crate::f2::consts::{
+    SEC_COL_STATS, SEC_DICTS, SEC_GRANULE_TSTRIDE, SEC_KEY_MARKS, SEC_MERGEABLE_STATS, SEC_PREAGG,
+    SEC_SKIP_INDEX, SEC_TID_OFFSETS, SEC_VARIANT_EXC, SEC_ZONES,
+};
 
 use crate::f2::storage::compact::exec_core::hybrid_api::CHybEpochItem;
 
@@ -117,34 +45,12 @@ const _: () = assert!(size_of::<CHybEpochItem>() == 24);
 
 #[inline]
 unsafe fn sift_part_dicts(rel: *mut c_void, part: *const CSiftPart) -> *const CSiftPartDicts {
-    (unsafe { crate::r3_col_ffi::gran_tramps_b::sift_part_dicts(rel, part.cast()) }).cast()
+    (unsafe { crate::col::gran::tramps_b::sift_part_dicts(rel, part.cast()) }).cast()
 }
 
-#[inline]
-unsafe fn sift_part_granule_dir(rel: *mut c_void, part: *const CSiftPart) -> *mut CGranuleDesc {
-    (unsafe { crate::r3_col_ffi::gran_tramps_b::sift_part_granule_dir(rel, part.cast()) }).cast()
-}
+use crate::f2::storage::compact::exec_core::adopt_api::sift_part_granule_dir;
 
-#[inline]
-pub(crate) unsafe fn sift_part_read_granule_into(
-    rel: *mut c_void,
-    part: *const CSiftPart,
-    g: u32,
-    want: *const bool,
-    gd: *const CGranuleDesc,
-    dst: *mut c_char,
-) {
-    unsafe {
-        crate::r3_col_ffi::gran_tramps_b::sift_part_read_granule_into(
-            rel,
-            part.cast(),
-            g,
-            want,
-            gd.cast(),
-            dst,
-        )
-    };
-}
+pub(crate) use crate::f2::storage::compact::exec_core::hybrid_dict_api::sift_part_read_granule_into;
 
 pub(crate) use crate::f2::storage::compact::sink::sift_granule_open_part;
 
@@ -155,9 +61,7 @@ pub(crate) unsafe fn sift_part_read_vers(
     dir: *const CGranuleDesc,
     g: u32,
 ) -> *mut c_void {
-    unsafe {
-        crate::r3_col_ffi::gran_tramps_b::sift_part_read_vers(rel, part.cast(), dir.cast(), g)
-    }
+    unsafe { crate::col::gran::tramps_b::sift_part_read_vers(rel, part.cast(), dir.cast(), g) }
 }
 
 #[inline]
@@ -171,17 +75,17 @@ unsafe fn sift_range_zone_read(
     part: *const CSiftPart,
     n_out: *mut c_int,
 ) -> *mut c_void {
-    (unsafe { crate::r3_col_ffi::gran_tramps_b::sift_range_zone_read(rel, part.cast(), n_out) })
+    (unsafe { crate::col::gran::tramps_b::sift_range_zone_read(rel, part.cast(), n_out) })
         .cast_mut()
         .cast()
 }
 
 #[inline]
 pub(crate) unsafe fn sift_rows_granule_len(rows: *const CSiftRows, from: c_int) -> c_int {
-    unsafe { crate::r3_col_ffi::gran_tramps_b::sift_rows_granule_len(rows.cast(), from) }
+    unsafe { crate::col::gran::tramps_b::sift_rows_granule_len(rows.cast(), from) }
 }
-pub(crate) use crate::f2d_storage_ffi::compact_core_ffi::f2cv_op::sift_f2c_mem_cx_allocated;
-use crate::f2d_storage_ffi::compact_core_ffi::f2cv_op::{
+pub(crate) use crate::f2::storage::compact::exec_core::f2cv_op::sift_f2c_mem_cx_allocated;
+use crate::f2::storage::compact::exec_core::f2cv_op::{
     sift_f2c_hyb_copy_preagg_plan, sift_f2c_hyb_derived_preagg,
 };
 
@@ -201,7 +105,7 @@ unsafe fn find_dict_entry(
     unsafe {
         for i in 0..(*ds).n.max(0) as usize {
             let di = &*(*ds).d.add(i);
-            if c_int::from(di.col) == col && di.kind == kind {
+            if c_int::from(di.col) == col && u16::from(di.kind) == kind as u16 {
                 return (*ds).dir.add(i);
             }
         }
@@ -310,19 +214,23 @@ pub(crate) unsafe fn hyb_class_helper_try(
                     let dd = sift_part_dicts(hx.rel, dom_part);
                     let dp = sift_part_dicts(hx.rel, inp_part);
                     let mut diff = 0u8;
-                    if !part_codec_entry_matches(hx.rel, dom_part, inp_part, c, SIFT_DICT_KIND_ZSTD)
-                        || !part_codec_entry_matches(
-                            hx.rel,
-                            dom_part,
-                            inp_part,
-                            c,
-                            SIFT_DICT_KIND_FSST,
-                        )
-                    {
+                    if !part_codec_entry_matches(
+                        hx.rel,
+                        dom_part,
+                        inp_part,
+                        c,
+                        SIFT_DICT_KIND_ZSTD as u8,
+                    ) || !part_codec_entry_matches(
+                        hx.rel,
+                        dom_part,
+                        inp_part,
+                        c,
+                        SIFT_DICT_KIND_FSST as u8,
+                    ) {
                         diff |= 1;
                     }
-                    let has_d = !find_dict_entry(dd, c, SIFT_DICT_KIND_STR).is_null();
-                    let has_p = !find_dict_entry(dp, c, SIFT_DICT_KIND_STR).is_null();
+                    let has_d = !find_dict_entry(dd, c, SIFT_DICT_KIND_STR as u8).is_null();
+                    let has_p = !find_dict_entry(dp, c, SIFT_DICT_KIND_STR as u8).is_null();
                     if has_d != has_p {
                         diff |= if has_d { 4 } else { 2 };
                     }
@@ -605,7 +513,7 @@ pub(crate) unsafe fn init_inputs(
                 && (!sp.preagg || !(*inp).pp.is_null())
                 && (h.derived.is_null() || !(*inp).derived.is_null())
             {
-                if (*ati).level >= SIFT_MAX_PART_LEVEL && (*ati).nrows > best_l2 {
+                if (*ati).level >= SIFT_MAX_PART_LEVEL as u8 && (*ati).nrows > best_l2 {
                     best_l2 = (*ati).nrows;
                     dom = i as c_int;
                 }
@@ -671,13 +579,4 @@ pub unsafe extern "C" fn sift_hybrid_init_inputs(
     }
 }
 
-#[inline]
-pub(crate) unsafe fn sift_mem_allocset_create(
-    parent: *mut HostMemCtx,
-    name: *const core::ffi::c_char,
-) -> *mut HostMemCtx {
-    // SAFETY: forwards opaque PG MemoryContext pointer across `HostMemCtx` alias.
-    unsafe {
-        crate::r3_core_ffi::crt::runtime_ext::sift_mem_allocset_create(parent.cast(), name).cast()
-    }
-}
+pub(crate) use crate::f2::storage::compact::exec_core::adopt_api::sift_mem_allocset_create;

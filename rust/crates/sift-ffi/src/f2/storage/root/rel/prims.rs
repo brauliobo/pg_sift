@@ -5,8 +5,8 @@ use core::ffi::{c_char, c_int, c_void};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_manifest::wire::SiftColMetaPageData;
 
-use crate::f2d_storage_ffi::f2_root_host::F2rCall;
-use crate::f2d_storage_ffi::f2_root_rel_ffi::rel::{
+use crate::f2::storage::root::host::F2rCall;
+use crate::f2::storage::root::rel::rel::{
     CColDefInfo, CRelBuildCtx, CSiftCell, CSiftF2Rel, CSiftStageBy,
 };
 
@@ -58,29 +58,16 @@ pub(super) unsafe fn sift_f2s3_meta_run_seal_one_try(
                     }
                     let _sg = SnapPopGuard;
                     crate::guard::host_try(|eb| {
-                        crate::f2d_storage_ffi::f2_root_dml_ffi::track_prims::sift_f2s3_trk_install_try(
+                        crate::f2::storage::root::dml::track_prims::sift_f2s3_trk_install_try(
                             heap, idx, true, eb,
                         )
                     })?;
-                    let mut tw =
-                        crate::f2d_storage_ffi::f2_root_dml_ffi::track::CTrackWitness::default();
-                    let mut ok = false;
-                    crate::guard::host_try(|eb| {
-                        crate::f2d_storage_ffi::f2_root_dml_ffi::track_prims::sift_f2s3_trk_trigger_whole_try(
-                            heap, idx, false, &mut tw, &mut ok, eb,
-                        )
-                    })?;
-                    if ok {
-                        let _ = crate::f2d_storage_ffi::f2_journal_ffi::ops::make_journal_impl(
-                            heap, idx, false, 0,
-                        )?;
-                    }
+                    crate::f2::storage::root::dml::track_prims::journal_if_whole(heap, idx)?;
                 }
-                let mut w =
-                    crate::f2d_storage_ffi::f2_root_dml_ffi::track::CTrackWitness::default();
+                let mut w = crate::f2::storage::root::dml::track::CTrackWitness::default();
                 let mut whole = false;
                 crate::guard::host_try(|eb| {
-                    crate::f2d_storage_ffi::f2_root_dml_ffi::track_prims::sift_f2s3_trk_trigger_whole_try(
+                    crate::f2::storage::root::dml::track_prims::sift_f2s3_trk_trigger_whole_try(
                         heap, idx, true, &mut w, &mut whole, eb,
                     )
                 })?;
@@ -95,18 +82,18 @@ pub(super) unsafe fn sift_f2s3_meta_run_seal_one_try(
                 }
                 if whole && w.id == witness && xmin_ok {
                     if !reindex && workers_off {
-                        crate::f2d_storage_ffi::f2_root_rel_ffi::meta_api::set_probed_inner(
+                        crate::f2::storage::root::rel::meta_api::set_probed_inner(
                             idx, w.id, top_xid,
                         )?;
                     } else {
-                        crate::f2d_storage_ffi::f2_root_rel_ffi::meta_api::set_heard_inner(
+                        crate::f2::storage::root::rel::meta_api::set_heard_inner(
                             idx, true, w.id, top_xid,
                         )?;
                     }
                 } else {
-                    crate::f2d_storage_ffi::compact_core_ffi::vac_req_plan_api::sift_f2_maint_request(
+                    crate::f2::storage::compact::exec_core::vac_req_plan_api::sift_f2_maint_request(
                         idx,
-                        crate::f2d_storage_ffi::compact_core_ffi::vac_maint_api::SIFT_MK_TRACK_SEAL,
+                        crate::f2::storage::compact::exec_core::vac_maint_api::SIFT_MK_TRACK_SEAL,
                         0,
                         core::ptr::null(),
                     );
@@ -137,7 +124,7 @@ pub(crate) unsafe fn sift_f2s3_meta_upgrade_apply_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        crate::f2d_storage_ffi::f2_root_rel_ffi::meta_ops::meta_upgrade_apply_try(
+        crate::f2::storage::root::rel::meta_ops::meta_upgrade_apply_try(
             rel,
             target_minor,
             add_compat,
@@ -167,9 +154,7 @@ pub(crate) unsafe fn sift_f2s3_meta_read_direct_try(
     out: *mut SiftColMetaPageData,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        crate::f2d_storage_ffi::f2_root_rel_ffi::meta_ops::meta_read_direct_try(rel, out, err)
-    }
+    unsafe { crate::f2::storage::root::rel::meta_ops::meta_read_direct_try(rel, out, err) }
 }
 
 // ---- rel_ops ops (30..39) ----
@@ -225,9 +210,7 @@ pub(super) unsafe fn sift_f2s3_relops_write_hash_try(
             let idx = oc.p[0];
             if !idx.is_null() {
                 let res =
-                    crate::f2d_storage_ffi::f2_root_rel_ffi::meta_ops::meta_set_schema_hash_inner(
-                        idx, hash,
-                    );
+                    crate::f2::storage::root::rel::meta_ops::meta_set_schema_hash_inner(idx, hash);
                 let mut cc = F2rCall::new();
                 cc.i[0] = 1;
                 cc.p[0] = idx;
@@ -254,7 +237,7 @@ pub(super) unsafe fn sift_f2s3_relops_stored_meta_try(
             crate::guard::host_try(|eb| c.r(34, eb))?;
             *has_out = c.b[0];
             if c.b[0] {
-                let m = crate::f2d_storage_ffi::f2_root_rel_ffi::meta_ops::read_meta_inner(index)?;
+                let m = crate::f2::storage::root::rel::meta_ops::read_meta_inner(index)?;
                 *relid_out = c.u[0] as u32;
                 *hash_out = m.schema_hash;
                 *state_flags_out = m.state_flags;
@@ -498,7 +481,7 @@ pub(super) unsafe fn sift_f2s3_rel_key_of_try(
                 cells.add(col),
             );
         }
-        crate::r3_f2_gp_ffi::rowbuf_ffi::sift_r3_row_key(
+        crate::f2::storage::l0::rowbuf::sift_r3_row_key(
             (&raw const (*f).spec).cast(),
             cells.cast(),
             c.u[0],
@@ -584,7 +567,7 @@ pub(super) unsafe fn sift_f2s3_rel_make_row_try(
             }
         }
         if (*f).has_groups {
-            crate::f2d_storage_ffi::f2_root_rel_ffi::rel::sift_f2_overflow_large_groups(
+            crate::f2::storage::root::rel::rel::sift_f2_overflow_large_groups(
                 schema,
                 (*f).ncols,
                 cells,
@@ -596,7 +579,7 @@ pub(super) unsafe fn sift_f2s3_rel_make_row_try(
                 let gc = &*cells.add(g as usize);
                 let n = if gc.isnull { 0i64 } else { gc.i };
                 if n > 0 {
-                    let p = match crate::r3_f2_fm_ffi::r3_alloc(
+                    let p = match crate::f2::manifest::common::r3_alloc(
                         rowcxt.cast(),
                         (n as usize) * core::mem::size_of::<CSiftCell>(),
                         false,
@@ -633,10 +616,10 @@ pub(super) unsafe fn sift_f2s3_rel_make_row_try(
                     if gc.isnull { 0 } else { gc.i.max(0) as u64 }
                 };
             }
-            crate::f2d_storage_ffi::f2_root_dml_ffi::track_host::add_write_cells(det, leaves);
+            crate::f2::storage::root::dml::track_host::add_write_cells(det, leaves);
         }
         if !key.is_null() {
-            return crate::r3_f2_gp_ffi::rowbuf_ffi::sift_r3_row_key(
+            return crate::f2::storage::l0::rowbuf::sift_r3_row_key(
                 (&raw const (*f).spec).cast(),
                 cells.cast(),
                 tid_u64,
@@ -661,7 +644,7 @@ pub(super) unsafe fn sift_f2s3_rel_href_bounds_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let rb = &mut *row_b.cast::<crate::r3_f2_gp_ffi::l0_ffi::CL0Bounds>();
+        let rb = &mut *row_b.cast::<crate::f2::storage::l0::ops::CL0Bounds>();
         *rb = core::mem::zeroed();
         let mut c0 = F2rCall::new();
         c0.i[0] = 0;
@@ -706,7 +689,7 @@ pub(super) unsafe fn sift_f2s3_rel_href_bounds_try(
         }
         rb.flags = 1; // SIFT_L0B_NONEMPTY
         if nsort > 0 {
-            crate::r3_f2_gp_ffi::l0_ffi::slab_flush::sift_l0_bounds_set_keys(rb, key_sig, key, key);
+            crate::f2::storage::l0::ops::slab_flush::sift_l0_bounds_set_keys(rb, key_sig, key, key);
         }
         for s in 0..2usize {
             if (tmask & (1u64 << s)) != 0 && !tvals[s].overflow {
@@ -754,7 +737,7 @@ pub(super) unsafe fn sift_f2s3_rel_stage_add_try(
     elem: *const *const CSiftCell,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let cby = crate::r3_f2_gp_ffi::l0_ffi::CStageBy {
+    let cby = crate::f2::storage::l0::ops::CStageBy {
         xid: by.xid,
         cid: by.cid,
         sub: by.subxid,
@@ -764,7 +747,7 @@ pub(super) unsafe fn sift_f2s3_rel_stage_add_try(
         row_bounds: by.row_bounds.cast(),
     };
     unsafe {
-        crate::r3_f2_gp_ffi::l0_ffi::stage::stage_exports::sift_r3_stage_add(
+        crate::f2::storage::l0::ops::stage::stage_exports::sift_r3_stage_add(
             index,
             st_ptr,
             key,
@@ -785,7 +768,7 @@ pub(super) unsafe fn sift_f2s3_rel_holds_check_try(
 ) -> SiftStatus {
     unsafe {
         if entry.is_null() {
-            return crate::r3_f2_gp_ffi::l0_ffi::stage::stage_exports::sift_r3_stage_holds_in(
+            return crate::f2::storage::l0::ops::stage::stage_exports::sift_r3_stage_holds_in(
                 rel,
                 0,
                 u64::MAX,
@@ -795,8 +778,8 @@ pub(super) unsafe fn sift_f2s3_rel_holds_check_try(
         }
         crate::guard::run_ffi(err, || {
             let e = &*entry.cast::<sift_f2_manifest::wire::SiftPartitionEntry>();
-            let mut tv = crate::f2_fsm_manifest_ffi::CSiftPartTailView::none(false);
-            crate::f2_fsm_manifest_ffi::mf_rt_tail::part_tail_read_inner(rel, e, &mut tv)?;
+            let mut tv = crate::f2::manifest::common::CSiftPartTailView::none(false);
+            crate::f2::manifest::mf_rt_tail::part_tail_read_inner(rel, e, &mut tv)?;
             *holds_out = tv.l0_head != sift_abi::pg::INVALID_BLOCK_NUMBER
                 || tv.pd_head != sift_abi::pg::INVALID_BLOCK_NUMBER;
             Ok(())

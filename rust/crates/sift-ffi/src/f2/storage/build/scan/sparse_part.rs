@@ -7,38 +7,22 @@ use core::ptr;
 use sift_abi::format::SIFT_PAGE_PAYLOAD;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_l0::scan_algo::{coalesce_prefetch_pages, sparse_pred_eval_order};
-use sift_f2_wire::tags::SiftSectionTag;
 use sift_host::SiftError;
 
-use crate::f2_derived_compact_ffi::scope::sift_scope_router_part_granules;
-use crate::f2_part_l0_ffi::zone_verdict::{SiftZone, ZoneVerdict, sift_f2_zone_verdict};
-use crate::f2_storage::col_delta::srv_scan::{
-    sift_cdi_map_exceptions, sift_cdi_map_granule, sift_cdi_map_remaps, sift_cdi_scan_begin_part,
+use crate::agg_core::exec::f2_bridge_stream::{
+    sift_f2_bridge_granule_excluded, sift_f2_tid_range_excludes,
 };
-use crate::f2_storage::col_delta::{
-    McxtGuard, check_interrupts, run_pg_out, sift_r3_host_alloc_exact_cx,
-};
-use crate::f2d_storage_ffi::abi::{
+use crate::f2::agg::scan::fetch_part::sift_f2_pending_granule;
+use crate::f2::storage::abi::base::{
     CColDef, CColPred, CGranuleDesc, CSecDirEntry, CVariantExcSummary, SEC_GRANULES, SEC_TID_INDEX,
     SEC_VARIANT_EXC, SEC_ZONES, SIFT_PART_FLAG_INLINE_STREAM,
 };
-use crate::f2d_storage_ffi::abi_structs::{
+use crate::f2::storage::abi::structs::{
     CSiftColSchema, CSiftF2Rel, CSiftPart, CSiftPartDesc, CSiftPartTailView, CSiftPartitionEntry,
 };
-use crate::f2d_storage_ffi::err_from_buf;
-use crate::f2d_storage_ffi::part_pin_scan_ffi::sift_f2_exc_has;
-use crate::f2d_storage_ffi::prune_ffi::sift_f2_time_window_leaf;
-use crate::flip5_agg_exec::f2_bridge_stream::{
-    sift_f2_bridge_granule_excluded, sift_f2_tid_range_excludes,
-};
-use crate::r3_core_ffi::cachebudget_evict::sift_cache_limit_bytes;
-use crate::r3_f2_gp_ffi::delvec_ffi::dv_exports::sift_dv_granule;
-use crate::r3_f2_gp_ffi::f2_part_ffi::read::{
-    sift_part_section, sift_r3_part_read_section, sift_r3_part_read_section_bytes,
-};
-use crate::r3_f2_gp_ffi::scan_ffi::exec_gran::scan_sparse_rows_impl;
-use crate::r3_f2_gp_ffi::scan_ffi::sparse_gran::scan_run_granule_impl;
-use crate::r3_f2_gp_ffi::scan_ffi::types::{
+use crate::f2::storage::build::scan::exec_gran::scan_sparse_rows_impl;
+use crate::f2::storage::build::scan::sparse_gran::scan_run_granule_impl;
+use crate::f2::storage::build::scan::types::{
     CPartPreds, CScanOp, CScanPgInfo, CSiftF2GranOffer, CSiftLazyGranule, ExactCxGuard,
     FLG_AF_SEEN_ANY, FLG_BOUND_ACTIVE, FLG_HAS_GRAN_SINK, FLG_HAS_PART_DICT_SINK,
     FLG_HAS_PART_SINK, FLG_HAS_ZONE_SINK, FLG_SURVEY, FLG_TID_RANGE, FLG_TIDS_UNNEEDED,
@@ -49,20 +33,29 @@ use crate::r3_f2_gp_ffi::scan_ffi::types::{
     STAT_ZONE_SKIPPED, exc_blocks_pred_op, pg_op, row_mask_for_granule, sift_scan_pg_gran_stat,
     sift_scan_pg_misc_cb, sift_scan_pg_set, sift_scan_pg_stat, skip_probe_one,
 };
-use crate::r3_f2_gp_ffi::scan_ffi::{cur_mcxt, scan_part_preds_impl, sift_f2_bound_excludes};
-use crate::r3_f2_pc_ffi::{pg_alloc_in, pg_mcxt_reset};
-use crate::r3_f2as_ffi::scan_fetch_part::sift_f2_pending_granule;
+use crate::f2::storage::build::scan::{cur_mcxt, scan_part_preds_impl, sift_f2_bound_excludes};
+use crate::f2::storage::col_delta::srv_scan::{
+    sift_cdi_map_exceptions, sift_cdi_map_granule, sift_cdi_map_remaps, sift_cdi_scan_begin_part,
+};
+use crate::f2::storage::col_delta::{
+    McxtRestoreGuard, check_interrupts, sift_r3_host_alloc_exact_cx,
+};
+use crate::f2::storage::common::{err_from_buf, pg_alloc_in, pg_mcxt_reset};
+use crate::f2::storage::cube::scope::sift_scope_router_part_granules;
+use crate::f2::storage::l0::delvec::dv_exports::sift_dv_granule;
+use crate::f2::storage::l0::zone_verdict::{SiftZone, ZoneVerdict, sift_f2_zone_verdict};
+use crate::f2::storage::part::base::read::{
+    sift_part_section, sift_r3_part_read_section, sift_r3_part_read_section_bytes,
+};
+use crate::f2::storage::part::pin_scan::sift_f2_exc_has;
+use crate::f2::storage::part::prune::sift_f2_time_window_leaf;
+use crate::sys::crt::cachebudget_evict::sift_cache_limit_bytes;
 
 use sift_abi::format::SIFT_GRANULE_ROWS;
 use sift_abi::pg::BLCKSZ;
 
 const SPARSE_PART_MAX_GRANULES: usize = 8;
-#[allow(unused_imports)]
-use crate::f2::consts::INVALID_BLK;
-#[allow(unused_imports)]
-use crate::f2::consts::SEC_GRANULE_TSTRIDE;
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_GVIS_HEAP;
+use crate::f2::consts::{INVALID_BLK, SEC_GRANULE_TSTRIDE, SIFT_GVIS_HEAP};
 
 #[repr(C)]
 #[derive(Copy, Clone, Default, Debug)]
@@ -274,7 +267,7 @@ pub(crate) unsafe fn sparse_part_scan_impl(
     }
     unsafe { pg_mcxt_reset(part_cx) };
     let _rg = ResetGuard(part_cx);
-    let _mg = unsafe { McxtGuard::switch_to(part_cx) };
+    let _mg = unsafe { McxtRestoreGuard::switch_to(part_cx) };
 
     let mut pop = CScanOp {
         rel,
@@ -508,7 +501,7 @@ pub(crate) unsafe fn sparse_part_scan_impl(
             let col_def = unsafe { &*(*schema).cols.add(col as usize) };
             let pset = unsafe {
                 info.psets
-                    .cast::<crate::f2e_f2agg_ffi::pred::CSiftPredSet>()
+                    .cast::<crate::f2::agg::source::pred::CSiftPredSet>()
                     .add(k)
             };
             let zv = unsafe {
@@ -848,7 +841,7 @@ pub(crate) unsafe fn sparse_part_scan_impl(
         };
         let gold = cur_mcxt();
         {
-            let _mg = unsafe { McxtGuard::switch_to(gcx) };
+            let _mg = unsafe { McxtRestoreGuard::switch_to(gcx) };
             let mut mop = CScanOp {
                 cx: gcx,
                 ..Default::default()
@@ -909,26 +902,4 @@ pub(crate) unsafe fn sparse_part_scan_impl(
         unsafe { pg_mcxt_reset(gcx) };
     }
     Ok(true)
-}
-
-/// # Safety
-/// Caller upholds PostgreSQL C-ABI invariants for `sift_f2_sparse_part_scan`.
-#[allow(clippy::too_many_arguments)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2_sparse_part_scan(
-    rel: *mut c_void,
-    s: *mut c_void,
-    f: *const CSiftF2Rel,
-    schema: *const CSiftColSchema,
-    e: *const CSiftPartitionEntry,
-    tv: *const CSiftPartTailView,
-    ver: u64,
-    d: *const CSiftPartDesc,
-    px: *const c_void,
-    snap: *mut c_void,
-) -> bool {
-    run_pg_out(rel, false, || {
-        // SAFETY: caller upholds valid pointers.
-        unsafe { sparse_part_scan_impl(rel, s, f, schema, e, tv, ver, d, px, snap) }
-    })
 }

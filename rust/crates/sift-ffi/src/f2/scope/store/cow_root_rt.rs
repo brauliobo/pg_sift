@@ -4,7 +4,7 @@ use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 
-use crate::f2d_storage_ffi::abi_structs::CSiftPartDesc;
+use crate::f2::storage::abi::structs::CSiftPartDesc;
 use sift_abi::ffi::CSiftSecDirEntry;
 use sift_abi::format::{SIFT_F2_FMT_2_1, SIFT_F2_FMT_2_4, SIFT_F2_FMT_2_5};
 use sift_abi::pg::BLCKSZ;
@@ -35,28 +35,21 @@ use super::pg_leaf::{
 use super::scan_storage::sift_rs_f2b_write_sections;
 use super::store_structs::{
     CDerivedBuildCow, CPartHeaderData, CScopeObjectOutput, CScopeStorageFull, CScopeWrite,
-    CSiftExtent, CSiftSecInput, extent_slots, payload_pages, sift_pg_mem_budget_maint,
+    CSecInput, CSiftExtent, extent_slots, payload_pages, sift_pg_mem_budget_maint,
 };
 use super::{CSiftScopeSection, SIFT_PAGE_PAYLOAD, SIFT_SCOPE_CHUNK_BYTES};
 
 const SIFT_SCOPE_COMPACT_BYTES: u64 = 2 * (SIFT_SCOPE_CHUNK_BYTES as u64);
-#[allow(unused_imports)]
-use crate::f2::consts::SEC_SCOPE_COW_DIR;
-#[allow(unused_imports)]
-use crate::f2::consts::SEC_SCOPE_HDR;
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_SMETA_L1_MEAS_ONLY;
-use crate::f2::scope::common::SIFT_F21_L1_MEAS_ONLY;
-use crate::f2::scope::common::SIFT_SCOPE_CTREE_VER_OPT_SPLIT;
-use crate::f2::scope::common::SIFT_SEC_FLAG_REQUIRED;
-use crate::f2::scope::common::SIFT_SMETA_NATIVE_V3;
+use crate::f2::consts::{SEC_SCOPE_COW_DIR, SEC_SCOPE_HDR, SIFT_SMETA_L1_MEAS_ONLY};
+use crate::f2::scope::common::{
+    SIFT_F21_L1_MEAS_ONLY, SIFT_SCOPE_CTREE_VER_OPT_SPLIT, SIFT_SEC_FLAG_REQUIRED,
+    SIFT_SMETA_NATIVE_V3,
+};
 const SIFT_F21_SCOPE_COW_V2: u64 = 1u64 << 19;
-#[allow(unused_imports)]
 use crate::f2::consts::SIFT_F24_REVERSE_DEP_POSTINGS;
-use crate::f2::scope::common::SIFT_F23_PAIR_JOURNAL;
-use crate::f2::scope::common::SIFT_F23_SCOPE_NATIVE;
-use crate::f2::scope::common::SIFT_F24_SMP2;
-use crate::f2::scope::common::SIFT_F25_SCOPE_OPT_SPLIT;
+use crate::f2::scope::common::{
+    SIFT_F23_PAIR_JOURNAL, SIFT_F23_SCOPE_NATIVE, SIFT_F24_SMP2, SIFT_F25_SCOPE_OPT_SPLIT,
+};
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2b_hook_cow_write_object_run(
@@ -198,7 +191,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_write_object_run(
                     let dir_n = unsafe { (*dir).n };
                     let mut secs = [
                         hdr_sec_input(l.file, l.bytes.as_ptr(), lw.len),
-                        CSiftSecInput {
+                        CSecInput {
                             tag: SEC_SCOPE_COW_DIR,
                             flags: SIFT_SEC_FLAG_REQUIRED,
                             _pad0: 0,
@@ -389,8 +382,8 @@ pub(crate) unsafe fn sift_f2b_hook_cow_write_object_run(
     op_st
 }
 
-fn hdr_sec_input(file: *mut c_void, bytes: *const u8, len: u64) -> CSiftSecInput {
-    CSiftSecInput {
+fn hdr_sec_input(file: *mut c_void, bytes: *const u8, len: u64) -> CSecInput {
+    CSecInput {
         tag: SEC_SCOPE_HDR,
         flags: SIFT_SEC_FLAG_REQUIRED,
         _pad0: 0,

@@ -12,23 +12,25 @@ use sift_f2_agg::two_preagg::shared_coord::{
     GranuleStepInput, SharedStepAction, TwoSharedCacheState, bail_paired_arms, decide_granule_step,
 };
 
-use crate::f2_source::agg_plan_injective::{
+use crate::f2::agg::common::{err_failed, err_status, finish_out, sift_host_pg_mcxt_delete};
+use crate::f2::agg::preagg::elem_month::CSiftF2GranOffer;
+use crate::f2::agg::sink::core::sift_r3_rs_pull_begin;
+use crate::f2::agg::sink::granule::sift_r3_rs_pull_next;
+use crate::f2::agg::source::plan_injective::{
     sift_r3_rs_preagg_cover_parts, sift_r3_rs_two_preagg_ctx_finish, sift_r3_rs_two_preagg_ctx_init,
 };
-use crate::f2_source::agg_small::{
+use crate::f2::agg::source::small::{
     CSiftF2ExtBatch, CTwoSlabArmMap, sift_r3_rs_derived_list_close_mvcc_cache,
     sift_r3_rs_preagg_probe_first_granule, sift_r3_rs_two_fanout_slab_batch,
     two_preagg_prepare_slab_fanout,
 };
-use crate::f2_source::sink_ext_core::sift_r3_rs_pull_begin;
-use crate::f2_source::sink_ext_granule::sift_r3_rs_pull_next;
-use crate::f2_source::two_core::abi::{
+use crate::f2::agg::two::core::abi::{
     CSiftTwoExtPlan, CSiftTwoSharedArm, CTwoPreaggCtx, CTwoPullProgress, CTwoUnRun, TWO_EXT_MAGIC,
 };
-use crate::f2_source::two_core::comp::{
+use crate::f2::agg::two::core::comp::{
     two_preagg_gran_set_add, two_preagg_gran_set_new, two_preagg_gran_set_skip,
 };
-use crate::f2_source::two_core::pg::{
+use crate::f2::agg::two::core::pg::{
     sift_f2agg_mcxt_create, sift_f2pg_two_list_copy, sift_f2pg_two_list_lappend,
     sift_f2pg_two_mcxt_alloc, sift_f2pg_two_mcxt_current, sift_f2pg_two_mcxt_switch,
     sift_f2pg_two_misc_op, sift_f2pg_two_rel_has_emb_preagg, sift_f2pg_two_rstat_inc,
@@ -36,14 +38,12 @@ use crate::f2_source::two_core::pg::{
     sift_f2pg_two_shared_try_gran_cb, sift_f2pg_two_shared_try_whole_cb,
     sift_f2pg_two_stored_open_shared,
 };
-use crate::f2_source::two_fold::par::two_preagg_batch_flush_rs;
-use crate::f2_source::two_fold::try_gran::two_preagg_try_granule_rs;
-use crate::f2_source::{err_failed, err_status, finish_out, sift_host_pg_mcxt_delete};
-use crate::f2d_storage_ffi::abi_structs::CSiftPartDesc;
-use crate::f2e_f2agg_ffi::preagg_elem_month::CSiftF2GranOffer;
+use crate::f2::agg::two::fold::par::two_preagg_batch_flush_rs;
+use crate::f2::agg::two::fold::try_gran::two_preagg_try_granule_rs;
+use crate::f2::scope::unnest::run::{sift_rs_unnest_batch, sift_rs_unnest_pull_end};
+use crate::f2::storage::abi::structs::CSiftPartDesc;
 use crate::r3_aex_ffi::group_abi::CSiftMemTracker;
-use crate::r3_core_ffi::memtrack::{sift_mem_end, sift_rs_r3_mem_init};
-use crate::r3_f2su_ffi::unnest_run::{sift_rs_unnest_batch, sift_rs_unnest_pull_end};
+use crate::sys::crt::memtrack::{sift_mem_end, sift_rs_r3_mem_init};
 
 use super::cache::{
     TwoSharedScanState, two_preagg_ctx_needs_hybrid_month, two_preagg_prune_stored_static,

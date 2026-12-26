@@ -3,7 +3,7 @@
 //! - `sift_f2_card_fold_mstats_joints`
 //! - `sift_agg_preagg_granule_cells`
 
-pub(crate) use crate::f2e_f2agg_ffi::leaf_f2e::sift_f2e_pg_granule_cell_inputs;
+pub(crate) use crate::f2::agg::leaf::ops::sift_f2e_pg_granule_cell_inputs;
 pub(crate) mod card;
 mod card_abi;
 mod card_leaf;
@@ -13,16 +13,15 @@ pub use card_leaf::*;
 use core::ffi::{c_int, c_void};
 use core::slice;
 
-use crate::agg_plan_ffi::cost::sift_card_ndv;
-use crate::agg_plan_ffi::cost::sift_card_ndv_multi;
-use crate::f2_storage::mstats::{
+use crate::agg_plan_ffi::cost::{sift_card_ndv, sift_card_ndv_multi};
+use crate::f2::storage::meta::mstats::{
     SIFT_MCOL_IS_HASH, SIFT_MCOL_NDV_EXACT, SIFT_MSTATS_HIST_BINS, SIFT_MSTATS_MCV_MAX,
     SiftMStatsC, SiftMStatsHistSrc, SiftMStatsMcv, SiftMStatsNdv, sift_mstats_col_get,
     sift_mstats_col_hist, sift_mstats_col_mcvs, sift_mstats_col_ndv, sift_mstats_hist_src,
     sift_mstats_joint_get, sift_mstats_joint_ndv, sift_mstats_merge_hists,
     sift_mstats_ndv_estimate, sift_mstats_ndv_merge,
 };
-use crate::f2_storage::stats::{SiftColStatsC, sift_col_stats_get, sift_col_stats_nulls};
+use crate::f2::storage::meta::stats::{SiftColStatsC, sift_col_stats_get, sift_col_stats_nulls};
 use sift_abi::SiftErrBuf;
 
 pub const SIFT_CARD_MCV_MAX: usize = 16;
@@ -30,12 +29,10 @@ pub use crate::f2::agg::consts::SIFT_CARD_HIST_BUCKETS;
 pub const SIFT_CARD_JOINT_MAX: usize = 8;
 pub use crate::f2::agg::consts::SIFT_CARD_MAX_PREDS;
 
-#[allow(unused_imports)]
 use crate::abi::consts::SIFT_CSTAT_HAS_MSTATS;
-use crate::f2::agg::consts::SIFT_CSTAT_HAS_HIST;
-use crate::f2::agg::consts::SIFT_CSTAT_HAS_MCV;
-use crate::f2::agg::consts::SIFT_CSTAT_HAS_NDV;
-use crate::f2::agg::consts::SIFT_CSTAT_HIST_REST;
+use crate::f2::agg::consts::{
+    SIFT_CSTAT_HAS_HIST, SIFT_CSTAT_HAS_MCV, SIFT_CSTAT_HAS_NDV, SIFT_CSTAT_HIST_REST,
+};
 const SIFT_MCV_IS_HASH: u32 = 1;
 
 /// C-ABI mirror of `SiftCardMcv` (`src/agg/cost/card_est.h`).

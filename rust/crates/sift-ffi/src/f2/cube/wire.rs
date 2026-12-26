@@ -18,8 +18,7 @@ use crate::f2::cube::extrema::{
 };
 use crate::f2::cube::set_err;
 
-pub use sift_abi::format::SIFT_CC_ALG_LZ4;
-pub use sift_abi::format::SIFT_CC_ALG_ZSTD;
+pub use sift_abi::format::{SIFT_CC_ALG_LZ4, SIFT_CC_ALG_ZSTD};
 
 pub const SIFT_EXT_WIRE_COUNTS: u8 = 1;
 pub const SIFT_EXT_WIRE_TOP2: u8 = 2;
@@ -27,7 +26,8 @@ pub const SIFT_EXT_WIRE_TOP2_FULL: u8 = 4;
 pub const SIFT_EXT_TOP2_MAX_CNT: u64 = 1;
 pub use crate::f2::cube::common::SIFT_EXT_TOP2_MIN_ROWS;
 pub const SIFT_EXT_TOP2_DELTA_MAX: u64 = 0x00FF_FFFF;
-pub const SIFT_EXT_TOP2_CNT_SAT: u64 = u8::MAX as u64;
+
+pub use crate::f2::consts::SIFT_EXT_TOP2_CNT_SAT;
 
 pub const SIFT_SCUBE_LZ4: u16 = 1 << 0;
 pub const SIFT_SCUBE_HAS_DSETS: u16 = 1 << 1;
@@ -636,8 +636,8 @@ fn get_top2_pack(c: &mut WireCurC, max_cnt2: u64, pack: &mut u32) {
     if c.bad
         || d == 0
         || d > SIFT_EXT_TOP2_DELTA_MAX
-        || v >= SIFT_EXT_TOP2_CNT_SAT
-        || (v + 1 < SIFT_EXT_TOP2_CNT_SAT && v + 1 > max_cnt2)
+        || v >= SIFT_EXT_TOP2_CNT_SAT as u64
+        || (v + 1 < SIFT_EXT_TOP2_CNT_SAT as u64 && v + 1 > max_cnt2)
     {
         c.bad = true;
         return;

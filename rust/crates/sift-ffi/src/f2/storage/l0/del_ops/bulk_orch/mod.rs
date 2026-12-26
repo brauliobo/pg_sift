@@ -17,40 +17,39 @@ use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_host::SiftError;
 
 use crate::c_host::{sift_host_free, sift_host_limit_get};
-use crate::f2d_storage_ffi::abi::{CExtent, CPartDesc};
-use crate::f2d_storage_ffi::abi_structs::CSiftPartitionEntry;
-use crate::f2d_storage_ffi::pg_prims::{
-    sift_f2_pg_check_interrupts_try, sift_f2_pg_maint_step_budget_spent,
-};
-use crate::r3_f2_fm_ffi::col_delta_idx::CSiftCdRemapMap;
-use crate::r3_f2_gp_ffi::build_ffi::build::sift_r3_bld_manifest_new_gen_try;
-use crate::r3_f2_gp_ffi::del_ops_ffi::bulk_helpers::{
+use crate::f2::manifest::col_delta_idx::CSiftCdRemapMap;
+use crate::f2::storage::abi::base::{CExtent, CPartDesc};
+use crate::f2::storage::abi::granule_gp::{sift_r3_mcxt_current, sift_r3_mcxt_switch};
+use crate::f2::storage::abi::structs::CSiftPartitionEntry;
+use crate::f2::storage::build::core::build::sift_r3_bld_manifest_new_gen_try;
+use crate::f2::storage::l0::del_ops::bulk_helpers::{
     sift_rs_del_combine_recs, sift_rs_del_locate_part, sift_rs_del_part_may_hold,
     sift_rs_del_unresolved_waiting_alloc,
 };
-use crate::r3_f2_gp_ffi::del_ops_ffi::pend::{
+use crate::f2::storage::l0::del_ops::pend::{
     CPendDelSnap, sift_r3_pend_del_read_chain, sift_r3_pend_del_settleable, sift_r3_pend_del_stamp,
     sift_r3_pend_del_trim_settled,
 };
-use crate::r3_f2_gp_ffi::del_ops_ffi::route_slab::sift_r3_pend_del_chain_ready_at;
-use crate::r3_f2_gp_ffi::del_ops_ffi::{
+use crate::f2::storage::l0::del_ops::route_slab::sift_r3_pend_del_chain_ready_at;
+use crate::f2::storage::l0::del_ops::{
     CPartTailViewBuf, CPartitionEntryBuf, CPendDelRec, sift_r3_del_manifest_find_entry_try,
     sift_r3_del_manifest_find_key_try, sift_r3_del_part_lock_held, sift_r3_del_part_tail_read_try,
     sift_r3_del_pd_append_try,
 };
-use crate::r3_f2_gp_ffi::delvec_ffi::{
+use crate::f2::storage::l0::delvec::{
     CChainStamp, CDvAppend, CDvImage, CDvMark, CDvStream, sift_r3_dv_image_merge,
     sift_r3_dv_prepare_delta, sift_r3_dv_stamp, sift_r3_dv_write_streams_try,
 };
-use crate::r3_f2_gp_ffi::granule_abi::{sift_r3_mcxt_current, sift_r3_mcxt_switch};
-use crate::r3_f2_gp_ffi::l0_ffi::sift_r3_l0_manifest_route_check_try;
-use crate::r3_f2_gp_ffi::l0_ffi::slab_flush::sift_r3_l0_slab_flush_at;
+use crate::f2::storage::l0::ops::sift_r3_l0_manifest_route_check_try;
+use crate::f2::storage::l0::ops::slab_flush::sift_r3_l0_slab_flush_at;
+use crate::f2::storage::root::pg_prims::{
+    sift_f2_pg_check_interrupts_try, sift_f2_pg_maint_step_budget_spent,
+};
 
 use api::*;
 
 const SIFT_DEL_LOCKFREE_RETRIES: i64 = 4;
-use crate::f2::storage::abi::consts::SIFT_DEL_SLAB_BUSY;
-use crate::f2::storage::abi::consts::SIFT_PD_CHAIN_ALL;
+use crate::f2::storage::abi::consts::{SIFT_DEL_SLAB_BUSY, SIFT_PD_CHAIN_ALL};
 
 pub(super) struct CombinedRecs {
     pub recs: *mut CPendDelRec,
@@ -410,7 +409,7 @@ pub(super) unsafe fn append_pend_release_extents(
     }
     if !init_exts.is_empty() {
         unsafe {
-            crate::flip7_core_root::extent::sift_ext_append(
+            crate::sys::root::extent::sift_ext_append(
                 (rel_ext as *mut *mut CExtent).cast(),
                 nrel,
                 init_exts.as_ptr().cast(),

@@ -16,60 +16,43 @@ use sift_f2_agg::map_preagg::fold_cover::{
 use sift_f2_agg::map_preagg::kmap::pag_enum_hash;
 use sift_vec::{VEC_LEN, VEC_WORDS};
 
-use crate::agg_exec_f2_ffi::CSiftStrView;
+use crate::agg_core::exec::CSiftStrView;
 use crate::agg_plan_ffi::scope_scan::sift_agg_scope_scale_acc;
 pub(crate) use crate::agg_plan_ffi::scope_scan::sift_agg_scope_spec_scalable;
-use crate::f2e_f2agg_ffi::agg_totals::CAggAcc;
-use crate::f2e_f2agg_ffi::map_abi::{CMapPreagg, SIFT_AGG_MAX_KEYS, make_str_view};
-pub(crate) use crate::f2e_f2agg_ffi::map_contract_ffi::sift_agg_map_enum_hash_count;
-use crate::f2e_f2agg_ffi::map_dim_ffi::sift_agg_map_dim_ldim_first;
-pub(crate) use crate::f2e_f2agg_ffi::map_dim_ffi::{
-    sift_agg_map_cell_notnull, sift_agg_map_dim_ldim_next,
-};
-use crate::f2e_f2agg_ffi::map_emit_ffi::sift_agg_map_dim_batch_reset;
-use crate::f2e_f2agg_ffi::map_kmap_ffi::sift_agg_map_dim_kdim_first;
-pub(crate) use crate::f2e_f2agg_ffi::map_kmap_ffi::sift_agg_map_dim_kdim_next;
-use crate::f2e_f2agg_ffi::preagg_cells::CSiftPreaggMeasure;
-use crate::f2e_f2agg_ffi::preagg_dist::sift_agg_preagg_dist3_cells_ok;
-pub(crate) use crate::f2e_f2agg_ffi::preagg_dist::verify::sift_agg_preagg_elem_cell_passes;
-pub(crate) use crate::f2e_f2agg_ffi::preagg_elem::range::sift_agg_preagg_mapped_masks_pass;
-use crate::f2e_f2agg_ffi::preagg_elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
-use crate::f2e_f2agg_ffi::preagg_elem_where::sift_agg_preagg_elem_where_passes;
-use crate::f2e_f2agg_ffi::preagg_live_ffi::{CLiveGran, CLivePartDict};
-use crate::f2e_f2agg_ffi::preagg_scope::CSiftPreaggGroupHdr;
-use crate::f2e_f2agg_ffi::preagg_scope::sift_agg_preagg_scope_cell_mult;
+use crate::f2::agg::common::err_failed;
+use crate::f2::agg::map::abi::{CMapPreagg, SIFT_AGG_MAX_KEYS, make_str_view};
+pub(crate) use crate::f2::agg::map::contract::sift_agg_map_enum_hash_count;
+use crate::f2::agg::map::dim::sift_agg_map_dim_ldim_first;
+pub(crate) use crate::f2::agg::map::dim::{sift_agg_map_cell_notnull, sift_agg_map_dim_ldim_next};
+use crate::f2::agg::map::emit::sift_agg_map_dim_batch_reset;
+use crate::f2::agg::map::kmap::sift_agg_map_dim_kdim_first;
+pub(crate) use crate::f2::agg::map::kmap::sift_agg_map_dim_kdim_next;
+use crate::f2::agg::preagg::cells::CSiftPreaggMeasure;
+use crate::f2::agg::preagg::dist::sift_agg_preagg_dist3_cells_ok;
+pub(crate) use crate::f2::agg::preagg::dist::verify::sift_agg_preagg_elem_cell_passes;
+pub(crate) use crate::f2::agg::preagg::elem::range::sift_agg_preagg_mapped_masks_pass;
+use crate::f2::agg::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
+use crate::f2::agg::preagg::elem_where::sift_agg_preagg_elem_where_passes;
+use crate::f2::agg::preagg::live::{CLiveGran, CLivePartDict};
+use crate::f2::agg::preagg::scope::{CSiftPreaggGroupHdr, sift_agg_preagg_scope_cell_mult};
+use crate::f2::agg::source::totals::CAggAcc;
 use crate::guard::opt_slice;
-use crate::r3_f2as_ffi::err_failed;
 use sift_abi::SiftErrBuf;
 pub(crate) use sift_abi::agg::{SAGG_C_I32, SVEC_I32, SVEC_I64, SVEC_STRVIEW};
 
-pub(crate) use crate::f2::agg::consts::DIST_SRC_DIM;
-pub(crate) use crate::f2::agg::consts::DIST_SRC_LIST;
-pub(crate) use crate::f2::agg::consts::DIST_SRC_NONE;
-pub(crate) use crate::f2::agg::consts::DIST_SRC_ZONE_CONST;
-use crate::f2::agg::consts::MAP_BIN_COUNT;
-use crate::f2::agg::consts::MAP_DIST_ONLY;
-use crate::f2::agg::consts::MAP_ROWS_COUNT;
-use crate::f2::agg::consts::MAP_ROWS_ONLY;
-pub(crate) use crate::f2::agg::consts::SIFT_PAG_NBINS;
-pub(crate) const SIFT_PAG_DIST_LIST_MAX: u32 = 64;
+pub(crate) use crate::f2::agg::consts::{
+    DIST_SRC_DIM, DIST_SRC_LIST, DIST_SRC_NONE, DIST_SRC_ZONE_CONST, SIFT_PAG_NBINS,
+};
+use crate::f2::agg::consts::{MAP_BIN_COUNT, MAP_DIST_ONLY, MAP_ROWS_COUNT, MAP_ROWS_ONLY};
+
+pub(crate) use crate::f2::consts::SIFT_PAG_DIST_LIST_MAX;
 pub(crate) const SIFT_PAG_DIST_PACKED_MAX: u32 = 8192;
-pub(crate) use crate::f2::agg::consts::SIFT_PDIST_EMPTY;
-pub(crate) use crate::f2::agg::consts::SIFT_PDIST_MODE_MASK;
-pub(crate) use crate::f2::agg::consts::SIFT_PSCOPE_NONE;
+pub(crate) use crate::f2::agg::consts::{SIFT_PDIST_EMPTY, SIFT_PDIST_MODE_MASK, SIFT_PSCOPE_NONE};
 pub(crate) const SIFT_AMEM_SPILL: u32 = 5;
 
-#[inline]
-const fn pag_bins_size(cd: &CSiftPreaggCubeDesc) -> usize {
-    if cd.bin_meas != 0 { 24 } else { 0 }
-}
+use crate::f2::agg::map::contract::pag_bins_size;
 
-#[inline]
-const fn pag_enum_size(cd: &CSiftPreaggCubeDesc) -> usize {
-    let a = if (cd.flags & (1 << 4)) != 0 { 48 } else { 0 };
-    let b = if (cd.flags & (1 << 5)) != 0 { 16 } else { 0 };
-    a + b
-}
+use crate::f2::agg::map::dim::pag_enum_size;
 
 #[inline]
 const fn pag_fact_size(cd: &CSiftPreaggCubeDesc) -> usize {
@@ -80,10 +63,7 @@ const fn pag_fact_size(cd: &CSiftPreaggCubeDesc) -> usize {
     }
 }
 
-#[inline]
-const fn pag_cell_ndist(cd: &CSiftPreaggCubeDesc) -> usize {
-    (cd.ndistinct as usize) * if cd.bin_meas != 0 { 6 } else { 1 }
-}
+use crate::f2::agg::map::dim::pag_cell_ndist;
 
 #[inline]
 pub(crate) const fn pag_cell_size(cd: &CSiftPreaggCubeDesc) -> usize {
@@ -298,7 +278,7 @@ unsafe fn cell_acc_impl(
                 .add(144 + (meas as usize) * 48)
                 .cast::<CSiftPreaggMeasure>();
             let a = (*mr.spec).agg.add(j).cast::<c_void>();
-            if !crate::f2e_f2agg_ffi::preagg_cells::sift_agg_preagg_try_meas_acc(a, pm, out) {
+            if !crate::f2::agg::preagg::cells::sift_agg_preagg_try_meas_acc(a, pm, out) {
                 sift_pg_map_float_overflow(err);
                 return;
             }
@@ -375,11 +355,11 @@ unsafe fn push_bins_impl(
             if cnt == 0 {
                 continue;
             }
-            crate::f2e_f2agg_ffi::map_cell_dims_rs(m, grp, n, err);
+            crate::f2::agg::map_helpers::map_cell_dims_rs(m, grp, n, err);
             if err_failed(err) {
                 return n;
             }
-            crate::f2e_f2agg_ffi::map_bin_value_rs(m, cd, b as c_int, n);
+            crate::f2::agg::map_helpers::map_bin_value_rs(m, cd, b as c_int, n);
             for j in 0..naggs {
                 let dst = (*m).acc.add((n as usize) * naggs + j);
                 cell_acc_impl(
@@ -421,7 +401,7 @@ unsafe fn fold_cell_count_only(
     // SAFETY: `m`, `cd`, `grp` are valid.
     unsafe {
         let naggs = (*(*m).spec).naggs.max(0) as usize;
-        crate::f2e_f2agg_ffi::map_cell_dims_rs(m, grp, n, err);
+        crate::f2::agg::map_helpers::map_cell_dims_rs(m, grp, n, err);
         if err_failed(err) {
             return n;
         }
@@ -526,7 +506,7 @@ pub(crate) unsafe fn fold_cell_one_impl(
                 }
                 continue;
             }
-            crate::f2e_f2agg_ffi::map_cell_dims_rs(m, grp, n, err);
+            crate::f2::agg::map_helpers::map_cell_dims_rs(m, grp, n, err);
             if err_failed(err) {
                 return n;
             }
@@ -570,7 +550,7 @@ pub(crate) unsafe fn fold_cell_one_impl(
                     let e = (*m).pb.enum_direct;
                     let fc = (*(*(*m).spec).agg.add(j)).fclause;
                     let cnt = if e {
-                        crate::f2e_f2agg_ffi::map_contract_ffi::map_enum_count_rs(
+                        crate::f2::agg::map::contract::map_enum_count_rs(
                             &(*m).pb,
                             cd,
                             grp,

@@ -8,10 +8,10 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::c_host::{sift_host_check_interrupts, sift_host_limit_get};
-use crate::f2d_storage_ffi::abi::CPendDelRec;
-use crate::r3_f2_gp_ffi::corrupt_err;
-use crate::r3_f2_gp_ffi::del_ops_ffi::slab_flush::{del_slab_flush_impl, l0_slab_due_impl};
-use crate::r3_f2_gp_ffi::del_ops_ffi::{
+use crate::f2::storage::abi::base::CPendDelRec;
+use crate::f2::storage::common::corrupt_err;
+use crate::f2::storage::l0::del_ops::slab_flush::{del_slab_flush_impl, l0_slab_due_impl};
+use crate::f2::storage::l0::del_ops::{
     CPartTailViewBuf, CPartitionEntryBuf, CPendDelPageData, CSlabDue, INVALID_BLOCK_NUMBER,
     SIFT_BOUND_BYTES, SIFT_BULK_DEL_MIN, SIFT_DEL_FINISH_TRIES, SIFT_L0_GRACE_PAGES,
     SIFT_PD_TID_SUCC, SIFT_PEND_DEL_CAP, SIFT_PEND_DEL_FOLD_PAGES, SIFT_PEND_DEL_PLAIN,
@@ -26,7 +26,7 @@ use crate::r3_f2_gp_ffi::del_ops_ffi::{
     sift_r3_del_pd_append_try, sift_r3_del_pd_stamp_unsettled_try, sift_r3_del_rel_index_invalid,
     sift_r3_del_xid_in_progress,
 };
-use crate::r3_f2_gp_ffi::delvec_ffi::{CChainStamp, xid_is_normal};
+use crate::f2::storage::l0::delvec::{CChainStamp, xid_is_normal};
 
 use crate::f2::storage::abi::consts::WALK_MAX;
 
@@ -423,7 +423,6 @@ pub unsafe extern "C" fn sift_r3_pend_del_chain_ready_at(
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_pend_del_foldable`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_pend_del_foldable(
     p_0: *mut c_void,
     p_1: u64,
@@ -434,7 +433,7 @@ pub unsafe extern "C" fn sift_pend_del_foldable(
 ) -> bool {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call_out(p_0, false, |out, eb| {
+        crate::f2::storage::common::pg_rs_call_out(p_0, false, |out, eb| {
             sift_r3_pend_del_foldable(p_0, p_1, p_2, p_3, p_4, p_5, out, eb)
         })
     }
@@ -467,7 +466,9 @@ pub unsafe extern "C" fn sift_r3_pend_del_foldable(
 pub unsafe extern "C" fn sift_pend_del_request_ready(p_0: *mut c_void, p_1: u64, p_2: *const u8) {
     // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
     unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call(p_0, |eb| sift_r3_pend_del_request_ready(p_0, p_1, p_2, eb))
+        crate::f2::storage::common::pg_rs_call(p_0, |eb| {
+            sift_r3_pend_del_request_ready(p_0, p_1, p_2, eb)
+        })
     };
 }
 
@@ -527,7 +528,7 @@ pub unsafe extern "C" fn sift_pend_del_request_ready_at(
 ) {
     // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
     unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call(p_0, |eb| {
+        crate::f2::storage::common::pg_rs_call(p_0, |eb| {
             sift_r3_pend_del_request_ready_at(p_0, p_1, p_2, p_3, eb)
         })
     };
@@ -592,9 +593,11 @@ pub unsafe extern "C" fn sift_del_route(
 ) -> u32 {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call_out(p_0, sift_abi::pg::INVALID_BLOCK_NUMBER, |out, eb| {
-            sift_r3_del_route(p_0, p_1, p_2, p_3, p_4, p_5, out, eb)
-        })
+        crate::f2::storage::common::pg_rs_call_out(
+            p_0,
+            sift_abi::pg::INVALID_BLOCK_NUMBER,
+            |out, eb| sift_r3_del_route(p_0, p_1, p_2, p_3, p_4, p_5, out, eb),
+        )
     }
 }
 
@@ -782,7 +785,7 @@ pub unsafe extern "C" fn sift_del_route_finish(
 ) {
     // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
     unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call(p_0, |eb| {
+        crate::f2::storage::common::pg_rs_call(p_0, |eb| {
             sift_r3_del_route_finish(p_0, p_1, p_2, p_3, p_4, eb)
         })
     };

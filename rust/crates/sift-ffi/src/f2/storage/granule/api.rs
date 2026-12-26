@@ -1,20 +1,20 @@
 //! Direct C-ABI granule collector replacing `src/col/f2/granules.c`.
 
-use crate::r3_f2_gp_ffi::delvec_ffi::api::sift_dv_read;
-use crate::r3_f2_gp_ffi::delvec_ffi::dv_exports::sift_dv_granule;
-use crate::r3_f2_gp_ffi::f2_part_ffi::read::sift_part_section;
+use crate::f2::storage::l0::delvec::api::sift_dv_read;
+use crate::f2::storage::l0::delvec::dv_exports::sift_dv_granule;
+use crate::f2::storage::part::base::read::sift_part_section;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 
-use crate::f2_derived_compact_ffi::{SiftPartDesc, host_alloc_bytes};
-use crate::f2d_storage_ffi::abi::CGranuleDesc;
-use crate::f2d_storage_ffi::abi_structs::{CSiftManifestRead, CSiftPart, CSiftPartitionEntry};
+use crate::f2::storage::abi::SiftPartDesc;
+use crate::f2::storage::abi::structs::{CSiftManifestRead, CSiftPart, CSiftPartitionEntry};
+use crate::f2::storage::common::host_alloc_bytes;
 
-use crate::f2::storage::abi::consts::SEC_GRANULE_TSTRIDE;
-use crate::f2::storage::abi::consts::SIFT_GDESC_ALL_FROZEN;
-use crate::f2::storage::abi::consts::SIFT_GDESC_HAS_PREAGG;
+use crate::f2::storage::abi::consts::{
+    SEC_GRANULE_TSTRIDE, SIFT_GDESC_ALL_FROZEN, SIFT_GDESC_HAS_PREAGG,
+};
 
 /// One row emitted for `sift.col_granules(rel)`.
 #[repr(C)]
@@ -40,7 +40,7 @@ unsafe fn sift_part_open_desc(
     part_id: u32,
 ) -> *mut CSiftPart {
     unsafe {
-        crate::r3_f2_gp_ffi::f2_part_ffi::api::sift_part_open_desc(rel, d.cast(), part_id).cast()
+        crate::f2::storage::part::base::api::sift_part_open_desc(rel, d.cast(), part_id).cast()
     }
 }
 
@@ -73,10 +73,7 @@ unsafe fn sift_manifest_read_parts(
     .cast()
 }
 
-#[inline]
-unsafe fn sift_part_granule_dir(rel: *mut c_void, part: *const CSiftPart) -> *mut CGranuleDesc {
-    (unsafe { crate::r3_col_ffi::gran_tramps_b::sift_part_granule_dir(rel, part.cast()) }).cast()
-}
+use crate::f2::storage::compact::exec_core::adopt_api::sift_part_granule_dir;
 
 /// Emits granule rows for one Format 2 part into `rsi` (`sift_f2_granules_emit_part`).
 ///
@@ -112,7 +109,7 @@ pub(crate) unsafe fn sift_f2_granules_emit_part(
                 let dg = sift_dv_granule(dv.cast(), g);
                 if dg.is_null() { 0 } else { (*dg).ndead }
             };
-            use crate::f2d_storage_ffi::f2_root_maint_ffi::maint_sql::{F2eField, emit_fields};
+            use crate::f2::storage::root::maint::maint_sql::{F2eField, emit_fields};
             let fs = [
                 F2eField::i64(part_id as i64),
                 F2eField::i64(desc.part_gen as i64),

@@ -82,7 +82,6 @@ pub unsafe extern "C" fn sift_pdel_idx_release(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_pend_del_release_until(
     rel: *mut c_void,
     part_id: u64,
@@ -106,7 +105,7 @@ pub unsafe extern "C" fn sift_pend_del_release_until(
 pub unsafe extern "C" fn sift_pdel_idx_build(p_0: *const u64, p_1: c_int) -> *mut CPendDelIndex {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call_out(
+        crate::f2::storage::common::pg_rs_call_out(
             core::ptr::null_mut(),
             core::ptr::null_mut(),
             |out, eb| sift_r3_pdel_idx_build(p_0, p_1, out, eb),
@@ -140,7 +139,7 @@ pub unsafe extern "C" fn sift_pdel_idx_chain(
 ) -> *mut CPendDelIndex {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call_out(
+        crate::f2::storage::common::pg_rs_call_out(
             core::ptr::null_mut(),
             core::ptr::null_mut(),
             |out, eb| sift_r3_pdel_idx_chain(p_0, p_1, p_2, out, eb),
@@ -176,26 +175,6 @@ pub unsafe extern "C" fn sift_r3_pdel_idx_chain(
         unsafe { *out = px };
         Ok(())
     })
-}
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-/// # Safety
-/// Caller upholds C-ABI invariants for `sift_pend_del_unpair`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_pend_del_unpair(
-    p_0: *mut CPendDelRec,
-    p_1: c_int,
-    p_2: c_int,
-    p_3: *mut *mut CPendDelRec,
-    p_4: *mut c_int,
-) -> c_int {
-    // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
-    unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call_out(core::ptr::null_mut(), 0, |out, eb| {
-            sift_r3_pend_del_unpair(p_0, p_1, p_2, p_3, p_4, out, eb)
-        })
-    }
 }
 
 pub unsafe extern "C" fn sift_r3_pend_del_unpair(
@@ -272,7 +251,7 @@ pub unsafe extern "C" fn sift_pend_del_read(
 ) -> *mut CPendDelRec {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call_out(p_0, core::ptr::null_mut(), |out, eb| {
+        crate::f2::storage::common::pg_rs_call_out(p_0, core::ptr::null_mut(), |out, eb| {
             sift_r3_pend_del_read_chain(
                 p_0,
                 p_1,
@@ -282,77 +261,6 @@ pub unsafe extern "C" fn sift_pend_del_read(
                 p_4,
                 p_5,
                 core::ptr::null_mut(),
-                false,
-                core::ptr::null_mut(),
-                core::ptr::null_mut(),
-                out,
-                eb,
-            )
-        })
-    }
-}
-
-/// # Safety
-/// Caller upholds C-ABI invariants for `sift_pend_del_read_unsettled`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_pend_del_read_unsettled(
-    p_0: *mut c_void,
-    p_1: u64,
-    p_2: u32,
-    p_3: *mut u32,
-    p_4: *mut c_int,
-    p_5: *mut *mut u32,
-    p_6: *mut c_int,
-    p_7: *mut *mut u32,
-    p_8: *mut c_int,
-) -> *mut CPendDelRec {
-    // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
-    unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call_out(p_0, core::ptr::null_mut(), |out, eb| {
-            sift_r3_pend_del_read_chain(
-                p_0,
-                p_1,
-                p_2,
-                p_3,
-                p_4,
-                p_5,
-                p_6,
-                core::ptr::null_mut(),
-                true,
-                p_7,
-                p_8,
-                out,
-                eb,
-            )
-        })
-    }
-}
-
-/// # Safety
-/// Caller upholds C-ABI invariants for `sift_pend_del_read_unsettled_ro`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_pend_del_read_unsettled_ro(
-    p_0: *mut c_void,
-    p_1: u64,
-    p_2: u32,
-    p_3: *mut u32,
-    p_4: *mut c_int,
-    p_5: *mut *mut u32,
-    p_6: *mut c_int,
-    p_7: *mut CPendDelSnap,
-) -> *mut CPendDelRec {
-    // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
-    unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call_out(p_0, core::ptr::null_mut(), |out, eb| {
-            sift_r3_pend_del_read_chain(
-                p_0,
-                p_1,
-                p_2,
-                p_3,
-                p_4,
-                p_5,
-                p_6,
-                p_7,
                 false,
                 core::ptr::null_mut(),
                 core::ptr::null_mut(),
@@ -401,26 +309,6 @@ pub unsafe extern "C" fn sift_r3_pend_del_read_chain(
     })
 }
 
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-/// # Safety
-/// Caller upholds C-ABI invariants for `sift_pend_del_trim_settled`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_pend_del_trim_settled(
-    p_0: *mut c_void,
-    p_1: u32,
-    p_2: u32,
-    p_3: *mut *mut u32,
-    p_4: *mut c_int,
-) -> u32 {
-    // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
-    unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call_out(p_0, sift_abi::pg::INVALID_BLOCK_NUMBER, |out, eb| {
-            sift_r3_pend_del_trim_settled(p_0, p_1, p_2, p_3, p_4, out, eb)
-        })
-    }
-}
-
 pub unsafe extern "C" fn sift_r3_pend_del_trim_settled(
     rel: *mut c_void,
     part_id: u32,
@@ -436,28 +324,6 @@ pub unsafe extern "C" fn sift_r3_pend_del_trim_settled(
         unsafe { *out_blk = b };
         Ok(())
     })
-}
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-/// # Safety
-/// Caller upholds C-ABI invariants for `sift_pend_del_tail_suffix`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_pend_del_tail_suffix(
-    p_0: *mut c_void,
-    p_1: u64,
-    p_2: *const CPendDelSnap,
-    p_3: *const CPendDelRec,
-    p_4: c_int,
-    p_5: *mut *mut CPendDelRec,
-    p_6: *mut c_int,
-) -> bool {
-    // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
-    unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call_out(p_0, false, |out, eb| {
-            sift_r3_pend_del_tail_suffix(p_0, p_1, p_2, p_3, p_4, p_5, p_6, out, eb)
-        })
-    }
 }
 
 pub unsafe extern "C" fn sift_r3_pend_del_tail_suffix(
@@ -592,27 +458,6 @@ pub unsafe extern "C" fn sift_r3_pend_del_stamp(
         unsafe { *out = st };
         Ok(())
     })
-}
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-/// # Safety
-/// Caller upholds C-ABI invariants for `sift_pend_del_settleable`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_pend_del_settleable(
-    p_0: *mut c_void,
-    p_1: u64,
-    p_2: *const u32,
-    p_3: c_int,
-    p_4: c_int,
-    p_5: *mut c_int,
-) -> c_int {
-    // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
-    unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call_out(p_0, 0, |out, eb| {
-            sift_r3_pend_del_settleable(p_0, p_1, p_2, p_3, p_4, p_5, out, eb)
-        })
-    }
 }
 
 pub unsafe extern "C" fn sift_r3_pend_del_settleable(

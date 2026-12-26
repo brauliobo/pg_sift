@@ -1,13 +1,14 @@
 //! Direct Rust orchestration for `sift_derived_refresh`, `sift_derived_needs_refresh`,
 //! `sift_derived_wants_restart`, `sift_derived_step`, and `sift_derived_maintain` (`refresh.c`).
 
-pub(crate) use crate::f2::preagg::pdl_pg::derived_am::sift_derived_async_build;
-pub(crate) use crate::f2::preagg::pdl_pg::derived_am::sift_derived_refresh_mode;
+pub(crate) use crate::f2::preagg::pdl_pg::derived_am::{
+    sift_derived_async_build, sift_derived_refresh_mode,
+};
 pub(crate) use crate::f2::preagg::pdl_pg::derived_bind::sift_derived_base_quarantined;
-pub(crate) use crate::f2::preagg::pdl_pg::derived_ops::sift_host_derived_note_building;
-pub(crate) use crate::f2::preagg::pdl_pg::derived_ops::sift_host_derived_now_and_io;
-pub(crate) use crate::f2::preagg::pdl_pg::derived_ops::sift_host_derived_publish_hooks;
-pub(crate) use crate::f2::preagg::pdl_pg::derived_ops::sift_host_derived_run_with_try;
+pub(crate) use crate::f2::preagg::pdl_pg::derived_ops::{
+    sift_host_derived_note_building, sift_host_derived_now_and_io, sift_host_derived_publish_hooks,
+    sift_host_derived_run_with_try,
+};
 #[inline]
 pub(crate) unsafe fn sift_host_derived_step_open(
     indexoid: u32,
@@ -31,11 +32,11 @@ pub(super) use crate::f2::preagg::derived_host_ops::{
     sift_host_derived_ops_call_build, sift_host_derived_ops_has_build,
     sift_host_derived_ops_refresh_needed,
 };
-pub(super) use crate::f2::preagg::derived_host_ops_ext::sift_host_derived_refresh_finish_obs;
-pub(super) use crate::f2::preagg::derived_host_ops_ext::sift_host_derived_scope_snapshot_begin;
-pub(super) use crate::f2::preagg::derived_host_ops_ext::sift_host_derived_step_close;
-pub(super) use crate::f2::preagg::derived_host_ops_ext::sift_host_derived_wants_restart_close;
-pub(super) use crate::f2::preagg::derived_host_ops_ext::sift_host_derived_wants_restart_open;
+pub(super) use crate::f2::preagg::derived_host_ops_ext::{
+    sift_host_derived_refresh_finish_obs, sift_host_derived_scope_snapshot_begin,
+    sift_host_derived_step_close, sift_host_derived_wants_restart_close,
+    sift_host_derived_wants_restart_open,
+};
 pub(super) use crate::f2::preagg::derived_host_plan::{
     sift_derived_track_col_delta, sift_host_derived_backpressure,
     sift_host_derived_index_quarantined, sift_host_derived_is_preagg_global,
@@ -51,24 +52,23 @@ pub(super) use crate::f2::preagg::derived_host_plan::{
     sift_host_derived_stat_add_rescanned, sift_host_derived_step_watch_rel,
     sift_host_derived_tail_shrink_standby,
 };
-pub(crate) use crate::f2::preagg::pdl_pg::derived_ops::sift_host_derived_maintain_close;
-pub(crate) use crate::f2::preagg::pdl_pg::derived_ops::sift_host_derived_maintain_open;
-pub(crate) use crate::f2::preagg::pdl_pg::derived_ops::sift_host_derived_rel_nblocks;
-pub(crate) use crate::f2::preagg::pdl_pg::derived_ops::sift_host_derived_rel_oid;
-pub(crate) use crate::f2::preagg::pdl_pg::derived_ops::sift_host_derived_wal_bytes;
-pub(crate) use crate::f2::scope::store::bridge_rt::sift_f2s_bridge_build_begin;
-pub(crate) use crate::f2::scope::store::bridge_rt::sift_f2s_bridge_build_end;
-pub(crate) use crate::f2::scope::store::bridge_rt::sift_f2s_lineage_consumer_end;
-pub(crate) use crate::maint_pg_ffi::vacuum::sift_vacuum_snapshot_blocked;
+pub(crate) use crate::f2::preagg::pdl_pg::derived_ops::{
+    sift_host_derived_maintain_close, sift_host_derived_maintain_open,
+    sift_host_derived_rel_nblocks, sift_host_derived_rel_oid, sift_host_derived_wal_bytes,
+};
+pub(crate) use crate::f2::scope::store::bridge_rt::{
+    sift_f2s_bridge_build_begin, sift_f2s_bridge_build_end, sift_f2s_lineage_consumer_end,
+};
+pub(crate) use crate::sys::maint::vacuum::sift_vacuum_snapshot_blocked;
 use core::ffi::{c_int, c_void};
 use core::mem::MaybeUninit;
 use core::ptr;
 use core::sync::atomic::Ordering;
 
-use crate::r3_core_ffi::horizon::sift_horizon_read_unguard;
+use crate::sys::crt::horizon::sift_horizon_read_unguard;
 
-use crate::f2_derived_compact_ffi::SiftPartDesc;
-use crate::r3_f2_pc_ffi::lookup_route_ffi::CDerivedListBuildView;
+use crate::f2::storage::abi::SiftPartDesc;
+use crate::f2::storage::lookup::route::CDerivedListBuildView;
 
 use super::super::derived_abi::{
     SiftDerivedBuildPrefix, SiftDerivedLedger, SiftDerivedResumeCursor,
@@ -101,29 +101,15 @@ use super::refresh::{
     sift_spool_close, unchanged_sources_cb,
 };
 
-pub(super) const SIFT_MSTEP_GONE: c_int = 5;
+pub(super) use crate::f2::consts::SIFT_MSTEP_GONE;
 const SIFT_F21_LOOKUP_REFS: u64 = 4_194_304;
 use crate::f2::preagg::common::SIFT_F24_DERIVED_PAYLOAD_SLICES;
 const SIFT_F24_CONTRIB_TREE: u64 = 35_184_372_088_832;
-#[allow(unused_imports)]
 use crate::abi::consts::SIFT_DTRIG_NONE;
 const SIFT_DTRIG_BASE_L0: u32 = 2;
 pub(super) use crate::f2::preagg::common::SIFT_DTRIG_MANUAL;
 
-/// C-ABI mirror of `MaintainResult` (`src/core/sql/inspect_ops.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CMaintainResult {
-    pub busy: bool,
-    pub _pad0: [u8; 7],
-    pub dead_rows: i64,
-    pub promoted: i32,
-    pub merged: i32,
-    pub blocks_before: i64,
-    pub blocks_after: i64,
-    pub step: c_int,
-    pub _pad1: i32,
-}
+pub use crate::f2::manifest::rt_inspect::CMaintainResult;
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -148,11 +134,7 @@ pub struct CStepOpen {
     pub _pad: i32,
 }
 
-#[inline]
-pub(super) unsafe fn sift_horizon_read_guard(rel: *mut c_void) -> bool {
-    // SAFETY: calls `sift-ffi` Rust implementation directly.
-    unsafe { crate::r3_core_ffi::crt::runtime::sift_horizon_read_guard(rel) }
-}
+pub(super) use crate::f2::preagg::api::synopsis_kll::sift_horizon_read_guard;
 
 #[repr(C)]
 struct RefreshTryCtx {
@@ -553,7 +535,7 @@ pub(crate) unsafe fn sift_derived_refresh(
     info: *const c_void,
     step: *mut c_int,
 ) -> bool {
-    crate::f2::preagg::f2c_phase_visit(crate::f2::preagg::F2C_PV_DER_REFRESH);
+    crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_DER_REFRESH);
     // SAFETY: zero live `Drop` locals across PG_TRY/PG calls.
     unsafe {
         let ops = sift_derived_ops(index);

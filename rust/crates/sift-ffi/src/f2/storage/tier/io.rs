@@ -1,12 +1,11 @@
 //! Live C-ABI cutover replacing `src/col/f2/tier/io.c`, backed by
 //! `sift-f2-tier::store` and `sift-f2-tier::wire`.
 
-use crate::f2_store::tier::s3_open::sift_tier_s3_open;
+use crate::f2::storage::tier::s3_open::sift_tier_s3_open;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::mem::size_of;
-use core::ptr;
-use core::slice;
 use core::sync::atomic::{AtomicU32, Ordering};
+use core::{ptr, slice};
 use std::fs::{self, DirBuilder, File, OpenOptions};
 use std::io::Write;
 use std::os::unix::fs::{DirBuilderExt, FileExt, MetadataExt, OpenOptionsExt};
@@ -17,16 +16,15 @@ use sift_f2_tier::store::{TierScheme, parse_uri};
 use sift_f2_tier::wire::key_ok;
 
 use crate::c_host::{sift_host_check_interrupts, sift_host_free};
-use crate::f2_store::tier::core::{
+use crate::f2::storage::tier::core::{
     SIFT_TIER_E_ARG, SIFT_TIER_E_CORRUPT, SIFT_TIER_E_IO, SIFT_TIER_E_NOT_FOUND, SIFT_TIER_OK,
     SiftTierErrC, map_tier_status, write_tier_err,
 };
 use crate::ffi_guard;
 
-use crate::f2_store::common::err_from_buf;
-use crate::f2_store::common::pg_alloc_cur;
+use crate::f2::storage::common::{err_from_buf, pg_alloc_cur};
 
-use crate::f2_store::abi::{KEY_SLOT_LEN, LISTING_CAP, SIFT_TIER_CHUNK, SIFT_TIER_ETAG_LEN};
+use crate::f2::storage::abi::{KEY_SLOT_LEN, LISTING_CAP, SIFT_TIER_CHUNK, SIFT_TIER_ETAG_LEN};
 
 static TMP_SERIAL: AtomicU32 = AtomicU32::new(0);
 
@@ -187,11 +185,11 @@ struct FileListCursor {
     iter: fs::ReadDir,
 }
 
-use crate::f2_store::tier::policy::op_dispatch::{
+use crate::f2::storage::tier::policy::op_dispatch::{
     sift_r3_tier_file_ops, sift_r3_tier_src_len, sift_r3_tier_src_read_try,
 };
 
-fn cstr_to_str<'a>(p: *const c_char) -> Option<&'a str> {
+pub(crate) fn cstr_to_str<'a>(p: *const c_char) -> Option<&'a str> {
     if p.is_null() {
         return None;
     }

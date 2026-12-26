@@ -8,7 +8,8 @@ use core::sync::atomic::{AtomicPtr, Ordering};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::r3_f2_gp_ffi::uniq_ffi::{
+use crate::f2::storage::common::{err_from_buf, scope_alloc};
+use crate::f2::storage::l0::uniq::{
     CItemPointerData, CRelFileLocator, CShmUniqEntry, CUniqHit, CUniqHits, CUniqKey, SIFT_FIB64,
     SIFT_UNIQ_HITS, SIFT_UNIQ_INLINE_MAX, SIFT_UNIQ_LEN_EXTERNAL, SIFT_UNIQ_SHM_BUCKETS,
     SIFT_UNIQ_SHM_SLOTS, SIFT_UNIQ_SHM_SPARE, SIFT_UNIQ_SHM_STRIPES, sift_fmix64,
@@ -18,7 +19,6 @@ use crate::r3_f2_gp_ffi::uniq_ffi::{
     sift_r3_uniq_test_dsm_fail_owned, sift_r3_uniq_tranche_new, sift_r3_uniq_tranche_reg,
     sift_r3_uniq_varlena_inline, sift_r3_uniq_xid_runs,
 };
-use crate::r3_f2_gp_ffi::{err_from_buf, scope_alloc};
 
 const SLOTS_PER_STRIPE: usize = SIFT_UNIQ_SHM_SLOTS / SIFT_UNIQ_SHM_STRIPES;
 const BUCKETS_PER_STRIPE: usize = SIFT_UNIQ_SHM_BUCKETS / SIFT_UNIQ_SHM_STRIPES;
@@ -325,7 +325,6 @@ fn reserve_slot(u: &mut UniqShm, st_idx: usize) -> u32 {
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_uniq_key_begin(
     k: *mut CUniqKey,
     locator: *const CRelFileLocator,
@@ -350,7 +349,6 @@ pub unsafe extern "C" fn sift_uniq_key_begin(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_uniq_key_add(
     k_ptr: *mut CUniqKey,
     value: usize,
@@ -404,7 +402,6 @@ pub unsafe extern "C" fn sift_uniq_key_add(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_uniq_shm_release(locator: *const CRelFileLocator) {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     let loc = unsafe { *locator };

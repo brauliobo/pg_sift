@@ -15,10 +15,10 @@ use sift_host::SiftError;
 use super::{
     R3ProjCursor, sift_proj_cursor_close, sift_r3_proj_rowbuf_free, sift_rs_proj_cursor_next,
 };
+use crate::f2::storage::abi::granule_gp::{SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR};
+use crate::f2::storage::common::{err_from_buf, raw_slice, scope_free, write_opt};
+use crate::f2::storage::l0::rowbuf::{CCell, FROZEN_TRANSACTION_ID};
 use crate::ffi_guard;
-use crate::r3_f2_gp_ffi::granule_abi::{SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR};
-use crate::r3_f2_gp_ffi::rowbuf_ffi::{CCell, FROZEN_TRANSACTION_ID};
-use crate::r3_f2_gp_ffi::{err_from_buf, raw_slice, scope_free, write_opt};
 
 const PROJ_PART_ID: u32 = 1;
 
@@ -30,7 +30,7 @@ unsafe fn sift_r3_pa_rowbuf_new_try(
     // `SiftProjPartSpec::spec` is at offset 0.
     let mut rb = ptr::null_mut();
     let st = unsafe {
-        crate::r3_f2_gp_ffi::rowbuf_ffi::sift_r3_rowbuf_new_named(
+        crate::f2::storage::l0::rowbuf::sift_r3_rowbuf_new_named(
             layout.cast(),
             c"sift f2 rowbuf".as_ptr(),
             &mut rb,
@@ -46,12 +46,12 @@ unsafe fn sift_r3_pa_rowbuf_sort_try(
     layout: *const c_void,
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { crate::f2_part_l0_ffi::rowbuf_sort::sift_rowbuf_sort(rb.cast(), layout.cast()) };
+    unsafe { crate::f2::storage::l0::rowbuf_sort::sift_rowbuf_sort(rb.cast(), layout.cast()) };
     SiftStatus::Ok
 }
 
 unsafe fn sift_r3_pa_rowbuf_info(rb: *const c_void, n_out: *mut c_int, mem_out: *mut u64) {
-    let r = unsafe { &*rb.cast::<crate::r3_f2_gp_ffi::rowbuf_ffi::CRowBuf>() };
+    let r = unsafe { &*rb.cast::<crate::f2::storage::l0::rowbuf::CRowBuf>() };
     unsafe {
         *n_out = r.n;
         *mem_out = r.mem_bytes;
@@ -66,7 +66,7 @@ unsafe fn sift_r3_pa_rowbuf_row(
     key_out: *mut u8,
     cells_out: *mut CCell,
 ) {
-    let rbuf = unsafe { &*rb.cast::<crate::r3_f2_gp_ffi::rowbuf_ffi::CRowBuf>() };
+    let rbuf = unsafe { &*rb.cast::<crate::f2::storage::l0::rowbuf::CRowBuf>() };
     unsafe {
         *tid_out = *rbuf.tid.add(r as usize);
         ptr::copy_nonoverlapping(
@@ -76,7 +76,7 @@ unsafe fn sift_r3_pa_rowbuf_row(
         );
         for c in 0..ncols {
             *cells_out.add(c as usize) =
-                crate::r3_f2_gp_ffi::rowbuf_ffi::sift_rowbuf_cell(rbuf, c, r);
+                crate::f2::storage::l0::rowbuf::sift_rowbuf_cell(rbuf, c, r);
         }
     }
 }
@@ -90,7 +90,7 @@ unsafe fn sift_r3_pa_rowbuf_add_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        crate::r3_f2_gp_ffi::rowbuf_ffi::sift_r3_rowbuf_add(
+        crate::f2::storage::l0::rowbuf::sift_r3_rowbuf_add(
             rb.cast(),
             tid,
             xmin,
@@ -105,10 +105,10 @@ unsafe fn sift_r3_pa_rowbuf_add_try(
 }
 
 unsafe fn sift_r3_pa_mem_release(bytes: u64) {
-    crate::r3_core_ffi::memtrack::sift_mem_release_os(bytes as usize);
+    crate::sys::crt::memtrack::sift_mem_release_os(bytes as usize);
 }
 
-use crate::f2d_storage_ffi::stor_pg::{
+use crate::f2::storage::root::stor_pg::{
     sift_r3_pa_eval_row_try, sift_r3_pa_flush_rows_try, sift_r3_pa_merge_emit_try,
     sift_r3_pa_merge_setup_try, sift_r3_pa_spool_close, sift_r3_pa_spool_new_try,
     sift_r3_pa_spool_read_try, sift_r3_pa_spool_rewind_try, sift_r3_pa_spool_write_try,

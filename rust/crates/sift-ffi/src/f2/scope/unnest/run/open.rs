@@ -7,21 +7,21 @@ use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_vec::{VEC_LEN, VEC_WORDS};
 
-use crate::agg_exec_f2_ffi::{CSiftVec, SVEC_DICT32, SVEC_F64, SVEC_I64};
+use crate::agg_core::exec::filter_eval::sift_clause_reads;
+use crate::agg_core::exec::{CSiftVec, SVEC_DICT32, SVEC_F64, SVEC_I64};
 use crate::agg1_exec_ffi::group_summary::sift_agg_group_exec_budget;
+use crate::f2::agg::sink::slice::{CSiftF2PullGroup, CSiftF2PullSpec};
+use crate::f2::agg::source::small::{CSiftF2PullCol, CSiftF2PullMask};
+use crate::f2::agg::stats::colstat::sift_agg_vis_open;
 use crate::f2::scope::unnest::dict_map::dict_open_inner;
 use crate::f2::scope::unnest::run::abi::*;
 use crate::f2::scope::unnest::run::cols::{col_index, nan_col, setup_cols};
 use crate::f2::scope::unnest::run::rows::setup_bq;
 use crate::f2::scope::unnest::run::{elem_col_in_distinct, sift_f2_unnest_scope_sink};
 use crate::f2::scope::unnest::where_eval::{elem_preds_inner, where_preds_inner};
-use crate::f2e_f2agg_ffi::colstat::sift_agg_vis_open;
-use crate::flip5_agg_exec::filter_eval::sift_clause_reads;
 use crate::r3_aex_ffi::agg_abi::{CSiftAggScanStats, CSiftAggSpec};
 use crate::r3_aex_ffi::unnest_plan_ffi::{sift_agg_elem_int_bits, sift_agg_elem_read_type};
-use crate::r3_core_ffi::memtrack::sift_rs_r3_mem_init;
-use crate::r3_f2as_ffi::agg_small::{CSiftF2PullCol, CSiftF2PullMask};
-use crate::r3_f2as_ffi::sink_ext_slice::{CSiftF2PullGroup, CSiftF2PullSpec};
+use crate::sys::crt::memtrack::sift_rs_r3_mem_init;
 
 struct FactCbArg<'a> {
     u: *mut CUnRun,
@@ -423,7 +423,7 @@ pub(crate) unsafe fn unnest_open_run_inner(
                     ptr::null_mut(),
                     ptr::null_mut(),
                     0,
-                    VEC_LEN * size_of::<crate::agg_exec_f2_ffi::CSiftStrView>() + UN_VEC_PAD,
+                    VEC_LEN * size_of::<crate::agg_core::exec::CSiftStrView>() + UN_VEC_PAD,
                     UN_VEC_ALIGN,
                     false,
                     err,

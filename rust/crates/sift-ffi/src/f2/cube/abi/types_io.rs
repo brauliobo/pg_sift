@@ -128,7 +128,7 @@ pub struct SiftKeyExclC {
     pub years: SiftScopeYearTableC,
     pub months: SiftScopeMonthTableC,
     pub days: SiftScopeDayTableC,
-    pub ring_excl_mask: [u64; SIFT_SCOPE_TOPK_RINGS_CAP as usize],
+    pub ring_excl_mask: [u64; SIFT_SCOPE_TOPK_RINGS_CAP],
 }
 
 /// C-ABI mirror of `SiftKeyRec` (240 bytes).
@@ -156,7 +156,6 @@ pub struct SiftKeyRecC {
 }
 
 /// C-ABI mirror of PostgreSQL `StringInfoData`.
-#[allow(unused_imports)]
 pub use crate::table::col::gorder::StringInfoDataC;
 
 /// C-ABI mirror of `SiftScopeSection`.

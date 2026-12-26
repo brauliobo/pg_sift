@@ -11,8 +11,11 @@ use sift_f2_l0::delvec_algo::{
 };
 use sift_host::SiftError;
 
-use crate::f2_part_l0_ffi::delvec_l0_wire::sift_dvd_check_stream;
-use crate::r3_f2_gp_ffi::delvec_ffi::{
+use crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current;
+use crate::f2::storage::common::{
+    corrupt_err, err_from_buf, raw_slice, raw_slice_mut, scope_alloc, scope_free, status_from_eb,
+};
+use crate::f2::storage::l0::delvec::{
     CChainStamp, CDv, CDvDeltaChunkHdr32, CDvGran, CDvGranuleEntry, CDvHeaderData, CDvOps,
     CDvXmaxEntry, SIFT_DV_ALL_DEAD, SIFT_DV_ARRAY16, SIFT_DV_BITMAP, SIFT_DV_BITMAP_BYTES,
     SIFT_DV_DELTA_MAX_MARKS, SIFT_DV_DELTA_SETTLED, SIFT_DV_FLAG_DELTA_TAIL, SIFT_DV_FLAG_RLE_XMAX,
@@ -20,11 +23,8 @@ use crate::r3_f2_gp_ffi::delvec_ffi::{
     SIFT_DVG_SINGLE_XMAX, SIFT_GRANULE_ROWS, SIFT_PAGE_PAYLOAD, dv_entries_off, dv_hdr_ver_ok,
     fxid_follows, fxid_is_valid, sift_r3_dv_ops_fxid, sift_r3_dv_read_page_lsn_try, xid_is_valid,
 };
-use crate::r3_f2_gp_ffi::granule_abi::sift_r3_mcxt_current;
-use crate::r3_f2_gp_ffi::rowbuf_ffi::sift_r3_rb_alloc;
-use crate::r3_f2_gp_ffi::{
-    corrupt_err, err_from_buf, raw_slice, raw_slice_mut, scope_alloc, scope_free, status_from_eb,
-};
+use crate::f2::storage::l0::delvec_wire::sift_dvd_check_stream;
+use crate::f2::storage::l0::rowbuf::sift_r3_rb_alloc;
 
 const ERR_BAD_FLAGS: &CStr =
     c"a granule of the deletion vector has flags that no form of the vector has";

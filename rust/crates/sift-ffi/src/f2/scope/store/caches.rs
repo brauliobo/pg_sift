@@ -5,8 +5,7 @@
 
 use core::ffi::{c_char, c_void};
 use core::mem::size_of;
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 use std::cell::RefCell;
 
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
@@ -16,7 +15,7 @@ use super::misc_utils::{sift_scope_xs, xs_on};
 use super::{CRelFileLocator, host_palloc, status_to_err};
 use crate::c_host::sift_host_alloc;
 use crate::ffi_guard;
-use crate::flip7_core_root::cache_slot::{
+use crate::sys::root::cache::slot::{
     SiftCacheSlot, SiftPinCache, sift_pin_cache_bytes, sift_pin_cache_drop,
     sift_pin_cache_drop_all, sift_pin_cache_evict_one, sift_pin_cache_fill, sift_pin_cache_oldest,
     sift_pin_cache_pin, sift_pin_cache_replace, sift_pin_cache_unpin,
@@ -109,7 +108,7 @@ pub struct CProbeEnv {
 #[inline]
 pub(crate) unsafe fn sift_cache_register(kind: *const CacheKind) {
     // SAFETY: `CacheKind` is ABI-identical to `CCacheKind`.
-    unsafe { crate::r3_core_ffi::cachebudget_evict::sift_cache_register(kind.cast()) };
+    unsafe { crate::sys::crt::cachebudget_evict::sift_cache_register(kind.cast()) };
 }
 
 #[inline]
@@ -118,11 +117,7 @@ pub(crate) unsafe fn sift_cache_room(bytes: usize) -> bool {
     let mut eb = SiftErrBuf::uninit_header();
     // SAFETY: calls canonical Rust cachebudget entrypoint directly without C bounce.
     let st = unsafe {
-        crate::r3_core_ffi::cachebudget_evict::sift_rs_r3_cache_room(
-            bytes,
-            &mut ok,
-            eb.as_mut_ptr(),
-        )
+        crate::sys::crt::cachebudget_evict::sift_rs_r3_cache_room(bytes, &mut ok, eb.as_mut_ptr())
     };
     st == SiftStatus::Ok && ok
 }
@@ -133,14 +128,14 @@ pub(crate) unsafe fn sift_cache_commit() -> bool {
     let mut eb = SiftErrBuf::uninit_header();
     // SAFETY: calls canonical Rust cachebudget entrypoint directly without C bounce.
     let st = unsafe {
-        crate::r3_core_ffi::cachebudget_evict::sift_rs_r3_cache_commit(&mut ok, eb.as_mut_ptr())
+        crate::sys::crt::cachebudget_evict::sift_rs_r3_cache_commit(&mut ok, eb.as_mut_ptr())
     };
     st == SiftStatus::Ok && ok
 }
 
 #[inline]
 pub(crate) unsafe fn sift_cache_tick() -> u64 {
-    crate::r3_core_ffi::cachebudget_evict::sift_cache_tick()
+    crate::sys::crt::cachebudget_evict::sift_cache_tick()
 }
 
 #[inline]
@@ -148,7 +143,7 @@ pub(crate) unsafe fn sift_cache_adopt(cx: *mut HostMemCtx) {
     let mut eb = SiftErrBuf::uninit_header();
     // SAFETY: calls canonical Rust cachebudget entrypoint directly without C bounce.
     let _ = unsafe {
-        crate::r3_core_ffi::cachebudget_ops::sift_rs_r3_cache_adopt_in(
+        crate::sys::crt::cachebudget_ops::sift_rs_r3_cache_adopt_in(
             cx.cast(),
             ptr::null_mut(),
             eb.as_mut_ptr(),
@@ -161,7 +156,7 @@ pub(crate) unsafe fn sift_cache_adopt_in(cx: *mut HostMemCtx, parent: *mut HostM
     let mut eb = SiftErrBuf::uninit_header();
     // SAFETY: calls canonical Rust cachebudget entrypoint directly without C bounce.
     let _ = unsafe {
-        crate::r3_core_ffi::cachebudget_ops::sift_rs_r3_cache_adopt_in(
+        crate::sys::crt::cachebudget_ops::sift_rs_r3_cache_adopt_in(
             cx.cast(),
             parent.cast(),
             eb.as_mut_ptr(),
@@ -169,32 +164,24 @@ pub(crate) unsafe fn sift_cache_adopt_in(cx: *mut HostMemCtx, parent: *mut HostM
     };
 }
 
-#[inline]
-pub(crate) unsafe fn sift_cache_delete_context(cx: *mut HostMemCtx) {
-    // SAFETY: `cx` is a valid PG `MemoryContext`.
-    unsafe { crate::r3_core_ffi::cachebudget_ops::sift_cache_delete_context(cx.cast()) };
-}
+pub(crate) use crate::f2::manifest::fm_leaf::sift_r3_cache_delete_context as sift_cache_delete_context;
 
 #[inline]
 pub(crate) unsafe fn sift_cache_cx_bytes(cx: *mut HostMemCtx) -> usize {
     // SAFETY: `cx` is a valid PG `MemoryContext`.
-    unsafe { crate::r3_core_ffi::cachebudget_evict::sift_cache_cx_bytes(cx.cast()) }
+    unsafe { crate::sys::crt::cachebudget_evict::sift_cache_cx_bytes(cx.cast()) }
 }
 
-#[inline]
-pub(crate) unsafe fn sift_cache_limit_bytes() -> usize {
-    crate::r3_core_ffi::cachebudget_evict::sift_cache_limit_bytes()
-}
+pub(crate) use crate::f2::storage::l0::uniq::sift_r3_uniq_cache_limit_bytes as sift_cache_limit_bytes;
 
-pub(crate) use super::delta_rt::sift_f2b_hook_gone_parts_key;
-pub(crate) use super::delta_rt::sift_f2b_hook_scube_bytes;
-pub(crate) use super::delta_rt::sift_f2b_hook_scube_copy;
-pub(crate) use super::delta_rt::sift_f2b_hook_scube_copy_in_cx;
-use super::delta_rt::sift_f2b_hook_tid_resolve;
-use super::delta_rt::sift_f2b_hook_tid_slot_info;
-pub(crate) use super::delta_rt::sift_pg_cache_create_cx as sift_f2b_hook_cache_create_cx_in_current;
-pub(crate) use super::delta_rt::sift_pg_probe_env as sift_f2b_hook_probe_env;
-pub(crate) use super::delta_rt::sift_pg_probe_register_syscache as sift_f2b_hook_probe_register_syscache;
+pub(crate) use super::delta_rt::{
+    sift_f2b_hook_gone_parts_key, sift_f2b_hook_scube_bytes, sift_f2b_hook_scube_copy,
+    sift_f2b_hook_scube_copy_in_cx,
+    sift_pg_cache_create_cx as sift_f2b_hook_cache_create_cx_in_current,
+    sift_pg_probe_env as sift_f2b_hook_probe_env,
+    sift_pg_probe_register_syscache as sift_f2b_hook_probe_register_syscache,
+};
+use super::delta_rt::{sift_f2b_hook_tid_resolve, sift_f2b_hook_tid_slot_info};
 pub(crate) use super::pg_leaf::sift_host_current_mcxt as sift_f2b_hook_current_mcxt;
 
 /* ---- 1. tid_memo.c ---- */
@@ -332,8 +319,8 @@ pub(crate) fn commit_or_drop_slot(on_reject: impl FnOnce()) {
 }
 
 pub(crate) unsafe fn drop_if_unchanged(
-    pool: *mut crate::flip7_core_root::cache_slot::SiftPinCache,
-    slot: *mut crate::flip7_core_root::cache_slot::SiftCacheSlot,
+    pool: *mut crate::sys::root::cache::slot::SiftPinCache,
+    slot: *mut crate::sys::root::cache::slot::SiftCacheSlot,
     cx: *mut HostMemCtx,
     used: u64,
 ) {
@@ -398,7 +385,7 @@ pub(crate) unsafe fn sift_rs_f2b_tid_granules(
 
         let (had_ptr, pin, had_pairs): (
             *const MemoSlot,
-            *mut crate::flip7_core_root::cache_slot::SiftCachePin,
+            *mut crate::sys::root::cache::slot::SiftCachePin,
             Vec<MemoPair>,
         ) = with_memo(|st| {
             let mut found: *mut MemoSlot = ptr::null_mut();

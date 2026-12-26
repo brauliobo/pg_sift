@@ -159,7 +159,7 @@ pub(crate) unsafe fn st_op_res(op: u32, r: &mut SiftF2StorReq) -> Result<(), Sif
     if st == SiftStatus::Ok {
         Ok(())
     } else {
-        Err(crate::r3_f2_gp_ffi::err_from_buf(st, &eb))
+        Err(crate::f2::storage::common::err_from_buf(st, &eb))
     }
 }
 

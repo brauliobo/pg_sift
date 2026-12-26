@@ -22,31 +22,33 @@ unsafe fn sift_host_preagg_serialize_packed_dv(
         )
     }
 }
-use crate::f2d_storage_ffi::trampolines_api::sift_granule_state_ensure_compat;
+use crate::f2::storage::root::trampolines::sift_granule_state_ensure_compat;
 
 #[inline]
-unsafe fn sift_part_write(rel: *mut c_void, part_in: *const CPartIn) -> SiftPartDesc {
+pub(crate) unsafe fn sift_part_write(rel: *mut c_void, part_in: *const CPartIn) -> SiftPartDesc {
     unsafe {
-        crate::f2::preagg::pod_cast(crate::r3_f2_gp_ffi::f2_part_ffi::api::sift_part_write(
+        crate::f2::preagg::common::pod_cast(crate::f2::storage::part::base::api::sift_part_write(
             rel,
             part_in.cast(),
         ))
     }
 }
 #[inline]
-unsafe fn sift_dicts_section(
+pub(crate) unsafe fn sift_dicts_section(
     dicts: *const *const SiftDictEnc,
     ncols: c_int,
     alg: c_int,
     remap: *const c_void,
 ) -> SiftPartBuf {
     unsafe {
-        crate::f2::preagg::pod_cast(crate::f2d_storage_ffi::hybrid_exec_ffi::sift_dicts_section(
-            dicts.cast(),
-            ncols,
-            alg,
-            remap.cast(),
-        ))
+        crate::f2::preagg::common::pod_cast(
+            crate::f2::storage::compact::hybrid_exec::sift_dicts_section(
+                dicts.cast(),
+                ncols,
+                alg,
+                remap.cast(),
+            ),
+        )
     }
 }
 use crate::f2::preagg::lookup_host_rs::sift_lookup_deps_note_written;
@@ -55,18 +57,18 @@ use core::mem::MaybeUninit;
 use core::ptr;
 use sift_abi::format::SIFT_PART_FLAG_DV_SETTLED;
 
-use crate::f2::preagg::common::SIFT_DERIVED_BATCH_CD;
-use crate::f2::preagg::common::SIFT_DERIVED_HAS_WHERE_EXC;
-use crate::f2::preagg::common::SIFT_DERIVED_PART_PARTIALS;
+use crate::f2::preagg::common::{
+    SIFT_DERIVED_BATCH_CD, SIFT_DERIVED_HAS_WHERE_EXC, SIFT_DERIVED_PART_PARTIALS,
+};
 use sift_abi::ffi::CSiftGranuleDesc;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 
 use crate::c_host::sift_host_free;
-use crate::f2_derived_compact_ffi::{SiftPartBuf, SiftPartDesc};
-use crate::r3_f2_gp_ffi::granule_part_ffi::write_abi::{CPartIn, CSecInput};
-use crate::r3_f2_pc_ffi::lookup_deps_writer_ffi::sift_deps_writer_has_rdep;
-use crate::r3_f2_pc_ffi::lookup_route_ffi::CDerivedListBuildView;
-use crate::r3_f2_pc_ffi::pg_rs_call;
+use crate::f2::storage::abi::{SiftPartBuf, SiftPartDesc};
+use crate::f2::storage::common::pg_rs_call;
+use crate::f2::storage::granule::part::write_abi::{CPartIn, CSecInput};
+use crate::f2::storage::lookup::deps_writer::sift_deps_writer_has_rdep;
+use crate::f2::storage::lookup::route::CDerivedListBuildView;
 
 use super::super::contrib_cd::SiftPreaggCdDigestC;
 use super::super::derived_abi::{SiftDerivedBuildPrefix, SiftDerivedRecord, SiftDerivedSourcePart};
@@ -95,22 +97,16 @@ use super::build_cd::{sift_preagg_try_fold_cd_delta, sift_preagg_try_fold_dv_del
 use super::build_cube::sift_preagg_build_cube_exec;
 use super::cd_stamp::sift_preagg_cd_serialize;
 
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_DERIVED_BATCH_DV;
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_PREAGG_GLOBAL;
-use crate::f2::preagg::common::SIFT_DERIVED_GLOBAL_MEMBER;
-use crate::f2::preagg::common::SIFT_DERIVED_GRANULE_LINKS;
-use crate::f2::preagg::common::SIFT_DERIVED_PART_ID;
-use crate::f2::preagg::common::SIFT_DERIVED_SRC_PATCHED;
-use crate::f2::preagg::common::SIFT_DERIVED_UNSETTLED_DV;
-use crate::f2::preagg::common::SIFT_LDEP_HDR_HAS_RDEP;
-use crate::f2::preagg::common::SIFT_PREAGG_GRANULE;
+use crate::f2::consts::{SIFT_DERIVED_BATCH_DV, SIFT_PREAGG_GLOBAL};
+use crate::f2::preagg::common::{
+    SIFT_DERIVED_GLOBAL_MEMBER, SIFT_DERIVED_GRANULE_LINKS, SIFT_DERIVED_PART_ID,
+    SIFT_DERIVED_SRC_PATCHED, SIFT_DERIVED_UNSETTLED_DV, SIFT_LDEP_HDR_HAS_RDEP,
+    SIFT_PREAGG_GRANULE,
+};
 
 use crate::f2::preagg::common::sift_manifest_new_gen;
-#[allow(dead_code)]
 #[inline]
-unsafe fn sift_uncommitted_guard_track_part(
+pub(crate) unsafe fn sift_uncommitted_guard_track_part(
     guard: *mut c_void,
     part: *const SiftPartDesc,
     pid: u32,
@@ -161,7 +157,7 @@ pub unsafe extern "C" fn sift_preagg_serialize_dv(dv: *const c_void, len: *mut u
 
 /// Checks if `[start, end)` is clean in `dirty_bits`.
 pub(super) unsafe fn range_clean_in_plan(dirty_bits: *const u64, start: u32, end: u32) -> bool {
-    crate::f2::preagg::f2c_phase_visit(crate::f2::preagg::F2C_PV_RANGE_CLEAN_IN_PLAN);
+    crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_RANGE_CLEAN_IN_PLAN);
     let mut clean = false;
     // SAFETY: delegates directly to `sift_rs_preagg_range_clean_in_plan`.
     unsafe {
@@ -443,7 +439,7 @@ pub unsafe extern "C" fn sift_preagg_index_part(
         };
         let has_dv = part.dv_blk != INVALID_BLOCK_NUMBER;
         let unsettled = has_dv && (part.flags & (SIFT_PART_FLAG_DV_SETTLED as u16)) == 0;
-        let by_granule = granularity == SIFT_PREAGG_GRANULE;
+        let by_granule = granularity == SIFT_PREAGG_GRANULE as i32;
         let gran_links =
             by_granule || (*build).ledger.header.link_mode == SIFT_DERIVED_GRANULE_LINKS;
         let first = if gran_links && (*build).resume_granule < part.ngranules {

@@ -15,19 +15,19 @@ use sift_f2_l0::l0_wire::{
 use sift_f2_l0::wire::INVALID_BLOCK_NO;
 use sift_f2_wire::page::{PageReader, SiftPageType};
 
-use crate::f2d_storage_ffi::l0_batch_codec_ffi::sift_rs_l0_decode_batch_cols;
+use crate::f2::storage::common::{corrupt_err, err_from_buf, scope_alloc, write_opt};
+use crate::f2::storage::l0::batch_codec::sift_rs_l0_decode_batch_cols;
+use crate::f2::storage::l0::ops::shard_dir::sift_l0_page_is_dir;
+use crate::f2::storage::l0::ops::sift_r3_l0_rowbuf_free;
+use crate::f2::storage::l0::ops::slab::{sift_r3_l0_page_batch_at, sift_r3_l0_slab_stamp};
+use crate::f2::storage::l0::rowbuf::CRowBuf;
+use crate::f2::storage::l0::rowbuf::buf_granule::sift_r3_rowbuf_new_named;
+use crate::f2::storage::l0::uniq::{CChainStamp, CItemPointerData, CL0HeapRef, CL0ShardDirData};
 use crate::guard::{opt_slice, opt_slice_mut};
-use crate::r3_f2_gp_ffi::l0_ffi::shard_dir::sift_l0_page_is_dir;
-use crate::r3_f2_gp_ffi::l0_ffi::sift_r3_l0_rowbuf_free;
-use crate::r3_f2_gp_ffi::l0_ffi::slab::{sift_r3_l0_page_batch_at, sift_r3_l0_slab_stamp};
-use crate::r3_f2_gp_ffi::rowbuf_ffi::CRowBuf;
-use crate::r3_f2_gp_ffi::rowbuf_ffi::buf_granule::sift_r3_rowbuf_new_named;
-use crate::r3_f2_gp_ffi::uniq_ffi::{CChainStamp, CItemPointerData, CL0HeapRef, CL0ShardDirData};
-use crate::r3_f2_gp_ffi::{corrupt_err, err_from_buf, scope_alloc, write_opt};
 
-use crate::r3_f2_gp_ffi::uniq_ffi::pg_leaf::sift_r3_uniq_rel_spec_snap_try;
+use crate::f2::storage::l0::uniq::pg_leaf::sift_r3_uniq_rel_spec_snap_try;
 
-use crate::r3_f2_gp_ffi::l0_ffi::slab::{BufGuard, read_slab_rows_into};
+use crate::f2::storage::l0::ops::slab::{BufGuard, read_slab_rows_into};
 
 struct UniqRowBufGuard(*mut CRowBuf);
 impl Drop for UniqRowBufGuard {

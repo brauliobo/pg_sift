@@ -14,46 +14,42 @@ use sift_f2_l0::wire::{INVALID_BLOCK_NO, INVALID_FULL_XID, SIFT_BOUND_BYTES, xid
 use sift_host::SiftError;
 
 use crate::c_host::{sift_host_buf_read, sift_host_buf_release};
-use crate::f2d_storage_ffi::abi::CPendDelRec;
-use crate::guard::{opt_slice, opt_slice_mut};
-use crate::r3_f2_gp_ffi::del_ops_ffi::pend::{
+use crate::f2::storage::abi::base::CPendDelRec;
+use crate::f2::storage::common::{corrupt_err, err_from_buf, scope_free};
+use crate::f2::storage::l0::del_ops::pend::{
     CPendDelIndex, sift_pdel_idx_free, sift_r3_pdel_idx_build, sift_r3_pend_del_stamp,
 };
-use crate::r3_f2_gp_ffi::del_ops_ffi::route_slab::{sift_l0_grace_due, sift_r3_pend_del_foldable};
-use crate::r3_f2_gp_ffi::del_ops_ffi::{
+use crate::f2::storage::l0::del_ops::route_slab::{sift_l0_grace_due, sift_r3_pend_del_foldable};
+use crate::f2::storage::l0::del_ops::{
     CPartTailViewBuf, CPartitionEntryBuf, CSlabDue, sift_r3_del_manifest_find_entry_try,
     sift_r3_del_part_tail_read_try,
 };
-use crate::r3_f2_gp_ffi::delvec_ffi::{
+use crate::f2::storage::l0::delvec::{
     CXidHorizonCacheBuf, sift_r3_dv_horizon_init_try, sift_r3_dv_horizon_status_try,
 };
-use crate::r3_f2_gp_ffi::l0_ffi::hot::sift_r3_l0_slab_units;
-use crate::r3_f2_gp_ffi::l0_ffi::href::href_chain_read_impl;
-use crate::r3_f2_gp_ffi::l0_ffi::href_fetch::{
+use crate::f2::storage::l0::ops::hot::sift_r3_l0_slab_units;
+use crate::f2::storage::l0::ops::href::href_chain_read_impl;
+use crate::f2::storage::l0::ops::href_fetch::{
     sift_r3_href_rows, sift_r3_l0_href_refs, sift_r3_l0_slab_is_href, sift_r3_l0h_href_io_init,
 };
-use crate::r3_f2_gp_ffi::l0_ffi::shard_dir::CL0PageIO;
-use crate::r3_f2_gp_ffi::l0_ffi::slab::sift_r3_l0_slab_publish;
-use crate::r3_f2_gp_ffi::l0_ffi::{
+use crate::f2::storage::l0::ops::shard_dir::CL0PageIO;
+use crate::f2::storage::l0::ops::slab::sift_r3_l0_slab_publish;
+use crate::f2::storage::l0::ops::{
     sift_r3_l0_manifest_lock_part_try, sift_r3_l0_part_lock_acquire_try,
     sift_r3_l0_part_lock_release, sift_r3_l0_rowbuf_free,
 };
-use crate::r3_f2_gp_ffi::rowbuf_ffi::CRowBuf;
-use crate::r3_f2_gp_ffi::rowbuf_ffi::buf_granule::sift_r3_rowbuf_new_named;
-use crate::r3_f2_gp_ffi::uniq_ffi::{CChainStamp, CL0HeapRef};
-use crate::r3_f2_gp_ffi::{corrupt_err, err_from_buf, scope_free};
+use crate::f2::storage::l0::rowbuf::CRowBuf;
+use crate::f2::storage::l0::rowbuf::buf_granule::sift_r3_rowbuf_new_named;
+use crate::f2::storage::l0::uniq::{CChainStamp, CL0HeapRef};
+use crate::guard::{opt_slice, opt_slice_mut};
 
-#[allow(unused_imports)]
 use crate::f2::consts::PART_LOCK_FLUSH;
-use crate::f2::storage::abi::consts::PART_LOCK_CHANGE;
-use crate::f2::storage::abi::consts::SIFT_DEL_SLAB_BUSY;
-use crate::f2::storage::abi::consts::SIFT_H_COMMITTED_OLD;
-use crate::f2::storage::abi::consts::SIFT_PD_CHAIN_UNSETTLED;
-use crate::f2::storage::abi::consts::SIFT_SLAB_ABSENT;
-use crate::f2::storage::abi::consts::SIFT_SLAB_DUE;
-use crate::f2::storage::abi::consts::SIFT_SLAB_WAITING;
+use crate::f2::storage::abi::consts::{
+    PART_LOCK_CHANGE, SIFT_DEL_SLAB_BUSY, SIFT_H_COMMITTED_OLD, SIFT_PD_CHAIN_UNSETTLED,
+    SIFT_SLAB_ABSENT, SIFT_SLAB_DUE, SIFT_SLAB_WAITING,
+};
 
-use crate::r3_f2_gp_ffi::del_ops_ffi::pg_leaf::{
+use crate::f2::storage::l0::del_ops::pg_leaf::{
     sift_r3_del_grace_visit, sift_r3_del_note_flushes_try,
 };
 
@@ -139,7 +135,7 @@ fn collect_slab_tids(
             return Err(err_from_buf(st2, &eb));
         }
         let _rbg = RowBufGuard(rb_ptr);
-        crate::r3_f2_gp_ffi::l0_ffi::slab::read_slab_rows_into(
+        crate::f2::storage::l0::ops::slab::read_slab_rows_into(
             rel,
             part_id,
             head,
@@ -226,7 +222,7 @@ pub(crate) unsafe fn del_slab_flush_impl(
         .collect();
 
     let (is_dir, is_href) =
-        crate::r3_f2_gp_ffi::l0_ffi::slab::check_slab_dir_href(rel, part_id, tail)?;
+        crate::f2::storage::l0::ops::slab::check_slab_dir_href(rel, part_id, tail)?;
     let mut eb = SiftErrBuf::zeroed();
 
     if is_dir || !is_href {

@@ -5,40 +5,32 @@ pub use sift_abi::format::{SIFT_ZONE_NONE, SIFT_ZONE_PROMO, SIFT_ZONE_PROMO_EXC}
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
-use crate::f2d_storage_ffi::abi::{CColIn, CDictEnc, CPartBuf};
+use crate::f2::storage::abi::base::{CColIn, CDictEnc, CPartBuf};
 
-#[allow(unused_imports)]
 pub use crate::f2::consts::SIFT_FRAME_ROWS;
-pub use crate::f2::storage::abi::consts::SIFT_COL_TID_IDX;
-pub use crate::f2::storage::abi::consts::SIFT_GRANULE_MAGIC;
+pub use crate::f2::storage::abi::consts::{SIFT_COL_TID_IDX, SIFT_GRANULE_MAGIC};
 pub const SIFT_FSST_CHECKPOINT_ROWS: u32 = 256;
 pub const SIFT_FSST_CHECKPOINT_MAGIC: u32 = 1_179_861_840;
 pub const SIFT_FSST_SLACK: u64 = 8;
 pub const SIFT_COL_PAD: usize = 64;
-pub use crate::f2::storage::abi::consts::SIFT_ENC_FRAMED;
-pub use crate::f2::storage::abi::consts::SIFT_ENC_MASK;
-pub use crate::f2::storage::abi::consts::SIFT_ENC_PART_DICT;
+pub use crate::f2::storage::abi::consts::{SIFT_ENC_FRAMED, SIFT_ENC_MASK, SIFT_ENC_PART_DICT};
 
-pub use crate::f2::storage::abi::consts::SIFT_CENC_ALL_NULL;
-pub use crate::f2::storage::abi::consts::SIFT_CENC_DICT_CODE;
-pub use crate::f2::storage::abi::consts::SIFT_CENC_FIXED16;
-pub use crate::f2::storage::abi::consts::SIFT_CENC_STR_BLOCK;
-pub use crate::f2::storage::abi::consts::SIFT_CENC_STR_FSST;
-pub use crate::f2::storage::abi::consts::SIFT_CENC_STR_PROMO;
+pub use crate::f2::storage::abi::consts::{
+    SIFT_CENC_ALL_NULL, SIFT_CENC_DICT_CODE, SIFT_CENC_FIXED16, SIFT_CENC_STR_BLOCK,
+    SIFT_CENC_STR_FSST, SIFT_CENC_STR_PROMO,
+};
 
-pub const SIFT_DICT_KIND_STR: c_int = 0;
+pub use crate::f2::consts::SIFT_DICT_KIND_STR;
 pub use crate::f2::storage::abi::consts::SIFT_DICT_KIND_FSST;
-pub const SIFT_DICT_KIND_ZSTD: c_int = 2;
 
-pub use crate::f2::storage::abi::consts::SIFT_CHUNK_ALL_VALID;
-pub use crate::f2::storage::abi::consts::SIFT_CHUNK_COMPRESSED;
-pub use crate::f2::storage::abi::consts::SIFT_CHUNK_ELEMS;
-pub use crate::f2::storage::abi::consts::SIFT_CHUNK_GROUP_SHIFT;
-pub use crate::f2::storage::abi::consts::SIFT_CHUNK_HAS_KINDS;
-pub use crate::f2::storage::abi::consts::SIFT_CHUNK_HAS_OVERFLOW;
+pub use crate::f2::consts::SIFT_DICT_KIND_ZSTD;
+
+pub use crate::f2::storage::abi::consts::{
+    SIFT_CHUNK_ALL_VALID, SIFT_CHUNK_COMPRESSED, SIFT_CHUNK_ELEMS, SIFT_CHUNK_GROUP_SHIFT,
+    SIFT_CHUNK_HAS_KINDS, SIFT_CHUNK_HAS_OVERFLOW,
+};
 pub const SIFT_CHUNK_GROUP_MAX: c_int = 1023;
-pub use crate::f2::storage::abi::consts::SIFT_CHUNK_OWN_RAW;
-pub use crate::f2::storage::abi::consts::SIFT_CHUNK_WIDE_STR_MIN;
+pub use crate::f2::storage::abi::consts::{SIFT_CHUNK_OWN_RAW, SIFT_CHUNK_WIDE_STR_MIN};
 
 pub const SIFT_EXC_MASKED: u16 = 1;
 pub const SIFT_EXC_KINDS_PACKED: u16 = 2;
@@ -59,16 +51,16 @@ pub const SIFT_PROMO_FLAG_TS_T_SEP: u8 = 16;
 pub const SIFT_PROMO_PREFIX_MAX: usize = 31;
 pub const SIFT_PROMO_PREFIX_DIGITS: usize = 18;
 
-pub use crate::f2::storage::abi::consts::SIFT_CFILT_ALL_TRUE;
-pub use crate::f2::storage::abi::consts::SIFT_CFILT_BITS;
-pub use crate::f2::storage::abi::consts::SIFT_CFILT_UNSUPPORTED;
-pub const SIFT_CFILT_DENSE_WORDS: usize = 136;
+pub use crate::f2::storage::abi::consts::{
+    SIFT_CFILT_ALL_TRUE, SIFT_CFILT_BITS, SIFT_CFILT_UNSUPPORTED,
+};
+
+pub use crate::f2::consts::SIFT_CFILT_DENSE_WORDS;
 
 pub use crate::f2::storage::abi::consts::SIFT_FSST_SIZE;
 
 pub use sift_abi::ffi::CStringInfoData;
 
-#[allow(unused_imports)]
 pub use crate::abi::sift_types::SiftChunkRef as CChunkRef;
 
 /// C-ABI mirror of `SiftGranuleHeader` (16 bytes before flexible `chunks[]`).
@@ -104,15 +96,7 @@ pub struct CGranulePartDict {
     pub _tail: *const c_void,
 }
 
-/// C-ABI mirror of `SiftPartDicts` (24 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CPartDicts {
-    pub n: c_int,
-    pub _pad: u32,
-    pub d: *const CGranulePartDict,
-    pub _tail: *const c_void,
-}
+pub use crate::f2::storage::granule::part::CPartDicts;
 
 /// C-ABI mirror of `SiftGranuleView` (64 bytes).
 #[repr(C)]
@@ -139,7 +123,6 @@ pub struct CExcHeader {
 }
 
 /// C-ABI mirror of `SiftVariantExcEntry` (8 bytes).
-#[allow(unused_imports)]
 pub use crate::f2::storage::abi::granule_gp::CVariantExcEntry;
 
 /// C-ABI mirror of `SiftChunk` (88 bytes).
@@ -165,10 +148,8 @@ pub struct CChunk {
 }
 
 /// C-ABI mirror of `SiftGranuleDict` (40 bytes).
-#[allow(unused_imports)]
 pub use crate::abi::sift_types::SiftGranuleDict as CGranuleDict;
 
-#[allow(unused_imports)]
 pub use crate::abi::sift_types::CSiftStrCell as CStrCell;
 
 /// C-ABI mirror of `SiftFrameRef` (8 bytes).
@@ -348,7 +329,7 @@ pub(crate) unsafe fn exc_entries(h: *const CExcHeader) -> *const CVariantExcEntr
     unsafe { h.cast::<u8>().add(off).cast::<CVariantExcEntry>() }
 }
 
-pub use crate::r3_col_ffi::gran_host::{
+pub use crate::col::gran::host::{
     sift_f2d_gran_bss_decode_f8, sift_f2d_gran_bss_encode_f8, sift_f2d_gran_cc_decode_range_try,
     sift_f2d_gran_cc_decode_sel_try, sift_f2d_gran_cc_decode_strs_dict_try,
     sift_f2d_gran_cc_decode_strs_into_try, sift_f2d_gran_cc_decode_try,
@@ -367,7 +348,7 @@ pub use crate::r3_col_ffi::gran_host::{
 
 #[inline]
 pub unsafe fn sift_chunk_validity_len(ref_: *const CChunkRef, nrows: c_int) -> u32 {
-    unsafe { crate::r3_col_ffi::gran_tramps_b::sift_chunk_validity_len(ref_.cast(), nrows) }
+    unsafe { crate::col::gran::tramps_b::sift_chunk_validity_len(ref_.cast(), nrows) }
 }
 
 #[inline]
@@ -392,7 +373,7 @@ pub unsafe fn sift_promo_prefix_infer(
     }
 }
 
-pub use crate::core_runtime::codec_bridge_ffi::sift_cc_close;
+pub use crate::sys::runtime::codec_bridge::sift_cc_close;
 
 /// Direct Rust forwarders to `sift-ffi` exports (avoids self-FFI `extern "C"`).
 ///
@@ -400,21 +381,21 @@ pub use crate::core_runtime::codec_bridge_ffi::sift_cc_close;
 /// Callers uphold the target function's C-ABI pointer invariants.
 #[inline]
 pub unsafe fn sift_chunk_close(c: *mut CChunk) {
-    unsafe { crate::r3_f2_gp_ffi::granule_dec_ffi::exports::sift_chunk_close(c.cast()) }
+    unsafe { crate::f2::storage::granule::dec::exports::sift_chunk_close(c.cast()) }
 }
 
 /// # Safety
 /// Caller upholds `sift_chunk_release_strs` invariants.
 #[inline]
 pub unsafe fn sift_chunk_release_strs(c: *mut CChunk) {
-    unsafe { crate::r3_f2_gp_ffi::granule_dec_ffi::exports::sift_chunk_release_strs(c.cast()) }
+    unsafe { crate::f2::storage::granule::dec::exports::sift_chunk_release_strs(c.cast()) }
 }
 
 /// # Safety
 /// Caller upholds `sift_chunk_rank` invariants.
 #[inline]
 pub unsafe fn sift_chunk_rank(c: *const CChunk, row: c_int) -> c_int {
-    unsafe { crate::r3_f2_gp_ffi::granule_dec_ffi::exports::sift_chunk_rank(c.cast(), row) }
+    unsafe { crate::f2::storage::granule::dec::exports::sift_chunk_rank(c.cast(), row) }
 }
 
 /// # Safety
@@ -427,7 +408,7 @@ pub unsafe fn sift_chunk_rank_advance(
     row: c_int,
 ) -> c_int {
     unsafe {
-        crate::r3_f2_gp_ffi::granule_dec_ffi::exports::sift_chunk_rank_advance(
+        crate::f2::storage::granule::dec::exports::sift_chunk_rank_advance(
             c.cast(),
             word,
             rank,
@@ -440,7 +421,7 @@ pub unsafe fn sift_chunk_rank_advance(
 /// Caller upholds `sift_chunk_payload` invariants.
 #[inline]
 pub unsafe fn sift_chunk_payload(col: *const CColIn, n: c_int) -> u64 {
-    unsafe { crate::r3_f2_gp_ffi::granule_enc_str_ffi::dict::sift_chunk_payload(col.cast(), n) }
+    unsafe { crate::f2::storage::granule::enc_str::dict::sift_chunk_payload(col.cast(), n) }
 }
 
 /// # Safety
@@ -476,7 +457,7 @@ pub unsafe fn sift_prefix_typed(
     v: *mut i64,
 ) -> bool {
     unsafe {
-        crate::flip3_f2_storage::granule_promo_ffi::sift_prefix_typed(px.cast(), s, len, tag, v)
+        crate::f2::storage::codec::granule_promo::sift_prefix_typed(px.cast(), s, len, tag, v)
     }
 }
 
@@ -484,7 +465,7 @@ pub unsafe fn sift_prefix_typed(
 /// Caller upholds `sift_prefix_format` invariants.
 #[inline]
 pub unsafe fn sift_prefix_format(px: *const CPromoPrefix, v: i64, out: *mut c_char) -> u32 {
-    unsafe { crate::flip3_f2_storage::granule_promo_ffi::sift_prefix_format(px.cast(), v, out) }
+    unsafe { crate::f2::storage::codec::granule_promo::sift_prefix_format(px.cast(), v, out) }
 }
 
 /// # Safety
@@ -497,12 +478,7 @@ pub unsafe fn sift_f2d_gran_chunk_open_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        crate::r3_f2_gp_ffi::granule_dec_ffi::exports::sift_r3_chunk_open(
-            v.cast(),
-            idx,
-            c.cast(),
-            err,
-        )
+        crate::f2::storage::granule::dec::exports::sift_r3_chunk_open(v.cast(), idx, c.cast(), err)
     }
 }
 
@@ -517,7 +493,7 @@ pub unsafe fn sift_f2d_gran_chunk_dict_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        crate::r3_f2_gp_ffi::granule_dec_ffi::exports::sift_r3_chunk_dict(
+        crate::f2::storage::granule::dec::exports::sift_r3_chunk_dict(
             c.cast(),
             d.cast(),
             codes,
@@ -538,13 +514,7 @@ pub unsafe fn sift_f2d_gran_chunk_ints_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        crate::r3_f2_gp_ffi::granule_dec_ffi::exports::sift_r3_chunk_ints(
-            c.cast(),
-            k0,
-            k1,
-            out,
-            err,
-        )
+        crate::f2::storage::granule::dec::exports::sift_r3_chunk_ints(c.cast(), k0, k1, out, err)
     }
 }
 
@@ -559,7 +529,7 @@ pub unsafe fn sift_f2d_gran_chunk_ints_sel_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        crate::r3_f2_gp_ffi::granule_dec_ffi::exports::sift_r3_chunk_ints_sel(
+        crate::f2::storage::granule::dec::exports::sift_r3_chunk_ints_sel(
             c.cast(),
             idx,
             m,
@@ -580,7 +550,7 @@ pub unsafe fn sift_f2d_gran_chunk_f8_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        crate::r3_f2_gp_ffi::granule_dec_ffi::exports::sift_r3_chunk_f8(c.cast(), k0, k1, out, err)
+        crate::f2::storage::granule::dec::exports::sift_r3_chunk_f8(c.cast(), k0, k1, out, err)
     }
 }
 
@@ -595,13 +565,7 @@ pub unsafe fn sift_f2d_gran_chunk_f8_sel_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        crate::r3_f2_gp_ffi::granule_dec_ffi::exports::sift_r3_chunk_f8_sel(
-            c.cast(),
-            idx,
-            m,
-            out,
-            err,
-        )
+        crate::f2::storage::granule::dec::exports::sift_r3_chunk_f8_sel(c.cast(), idx, m, out, err)
     }
 }
 
@@ -617,7 +581,7 @@ pub unsafe fn sift_f2d_gran_chunk_strs_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        crate::r3_f2_gp_ffi::granule_dec_ffi::exports::sift_r3_chunk_strs_own(
+        crate::f2::storage::granule::dec::exports::sift_r3_chunk_strs_own(
             c.cast(),
             k0,
             k1,
@@ -640,13 +604,7 @@ pub unsafe fn sift_f2d_gran_chunk_str_one_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        crate::r3_f2_gp_ffi::granule_dec_ffi::exports::sift_r3_chunk_str_one(
-            c.cast(),
-            k,
-            p,
-            len,
-            err,
-        )
+        crate::f2::storage::granule::dec::exports::sift_r3_chunk_str_one(c.cast(), k, p, len, err)
     }
 }
 
@@ -662,7 +620,7 @@ pub unsafe fn sift_f2d_gran_chunk_fixed16_sel_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        crate::r3_f2_gp_ffi::granule_dec_ffi::exports::sift_r3_chunk_fixed16_sel(
+        crate::f2::storage::granule::dec::exports::sift_r3_chunk_fixed16_sel(
             c.cast(),
             idx,
             m,
@@ -685,7 +643,7 @@ pub unsafe fn sift_f2d_gran_chunk_put_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        crate::r3_f2_gp_ffi::granule_enc_ffi::f8::sift_r3_chunk_put(
+        crate::f2::storage::granule::enc::f8::sift_r3_chunk_put(
             body.cast(),
             col.cast(),
             n,
@@ -709,7 +667,7 @@ pub unsafe fn sift_f2d_gran_chunk_put_int_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        crate::r3_f2_gp_ffi::granule_enc_ffi::f8::sift_r3_chunk_put_int(
+        crate::f2::storage::granule::enc::f8::sift_r3_chunk_put_int(
             body.cast(),
             col.cast(),
             n,
@@ -733,7 +691,7 @@ pub unsafe fn sift_f2d_gran_chunk_put_spliced_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        crate::r3_f2_gp_ffi::granule_enc_str_ffi::dict::sift_r3_chunk_put_spliced(
+        crate::f2::storage::granule::enc_str::dict::sift_r3_chunk_put_spliced(
             body.cast(),
             col.cast(),
             n,
@@ -755,7 +713,7 @@ pub unsafe fn sift_f2d_gran_cc_blob_open_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        crate::r3_f2_gp_ffi::granule_dec_ffi::exports::sift_r3_cc_blob_open(
+        crate::f2::storage::granule::dec::exports::sift_r3_cc_blob_open(
             p,
             avail,
             nvals,
@@ -779,7 +737,7 @@ pub unsafe fn sift_f2d_gran_cc_blob_ints_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        crate::r3_f2_gp_ffi::granule_dec_ffi::exports::sift_r3_cc_blob_ints(
+        crate::f2::storage::granule::dec::exports::sift_r3_cc_blob_ints(
             p, avail, cnt as u32, lo, hi, out, err,
         )
     }

@@ -5,7 +5,7 @@
 use core::ffi::{c_int, c_void};
 use core::mem::{offset_of, size_of};
 
-use crate::f2_derived_compact_ffi::SiftPartDesc;
+use crate::f2::storage::abi::SiftPartDesc;
 
 use super::derived_dirty::SiftPreaggDirtyRange;
 use super::derived_epochs::{SiftDerivedEpoch, SiftDerivedWatermark};

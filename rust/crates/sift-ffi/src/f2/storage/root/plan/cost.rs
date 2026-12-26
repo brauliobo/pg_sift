@@ -14,18 +14,14 @@ use sift_f2_wire::cost_est::{
     point_cost_finish, point_cost_plan, scattered_in_mark_bound,
 };
 
-use crate::f2d_storage_ffi::abi::{CRelFileLocator, pg_free};
-use crate::f2d_storage_ffi::err_from_buf;
-use crate::f2d_storage_ffi::f2_cache_ffi::{CPlanPartStats, sift_plan_cache_nparts};
-use crate::f2d_storage_ffi::f2_tail_ffi::prims::{
-    SIFT_PARTENTRY_TAIL_BACKED, partentry_disk_tail_blk,
-};
+use crate::f2::storage::abi::base::{CRelFileLocator, pg_free};
+use crate::f2::storage::common::{err_from_buf, pg_rs_call};
+use crate::f2::storage::root::cache::{CPlanPartStats, sift_plan_cache_nparts};
+use crate::f2::storage::root::tail::prims::{SIFT_PARTENTRY_TAIL_BACKED, partentry_disk_tail_blk};
 use crate::guard::{opt_slice, run_ffi};
-use crate::r3_f2_pc_ffi::pg_rs_call;
 
 const SIFT_COST_GRANULE_ROWS: f64 = 8192.0;
-use crate::f2::storage::abi::consts::SIFT_PARTENTRY_L1_COUNT_BIT;
-use crate::f2::storage::abi::consts::SIFT_PARTENTRY_L1_SHIFT;
+use crate::f2::storage::abi::consts::{SIFT_PARTENTRY_L1_COUNT_BIT, SIFT_PARTENTRY_L1_SHIFT};
 
 thread_local! {
     static COST_PART_CACHE: RefCell<CostPartCache> = const { RefCell::new(CostPartCache::new()) };
@@ -314,7 +310,6 @@ pub unsafe extern "C" fn sift_f2_amcostestimate(
 
 /// # Safety
 /// `d` must point to a valid `SiftColDef`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_integer_leaf(d: *const c_void) -> bool {
     let mut col_type = 0u8;
     let mut path_empty = false;
@@ -341,7 +336,7 @@ pub unsafe extern "C" fn sift_f2_integer_leaf(d: *const c_void) -> bool {
 pub unsafe extern "C" fn sift_f2_native_order_matches(index: *mut c_void) -> bool {
     // SAFETY: `pg_rs_call_out` drops all Rust locals before any PG error raise.
     unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call_out(index, false, |out, eb| {
+        crate::f2::storage::common::pg_rs_call_out(index, false, |out, eb| {
             run_ffi(eb, || {
                 let mut cols: [NativeOrderCol; 3] = [zeroed(); 3];
                 let mut nk: c_int = 0;

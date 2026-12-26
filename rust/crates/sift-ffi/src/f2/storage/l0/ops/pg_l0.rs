@@ -11,26 +11,26 @@ use sift_abi::format::SIFT_BOUND_BYTES;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::f2_fsm_manifest_ffi::CSiftPartTailView;
-use crate::f2_fsm_manifest_ffi::mf_rt_tail::part_tail_read_inner;
-use crate::f2d_storage_ffi::abi::{CPartDesc, CRelFileLocator};
-use crate::f2d_storage_ffi::stor_pg::{SiftF2StorReq, st_fast, st_op, stor_globals};
-use crate::r3_f2_gp_ffi::bl_pg::{
+use crate::f2::manifest::common::CSiftPartTailView;
+use crate::f2::manifest::mf_rt_tail::part_tail_read_inner;
+use crate::f2::storage::abi::base::{CPartDesc, CRelFileLocator};
+use crate::f2::storage::build::bl_pg::{
     SiftF2BlReq, bl_dsm_fail, bl_fast, bl_op, bl_op_res, bl_phase_visit, sift_rs_l0_apply_page,
 };
-use crate::r3_f2_gp_ffi::corrupt_err;
-use crate::r3_f2_gp_ffi::du_pg::unit_to_status;
-use crate::r3_f2_gp_ffi::l0_ffi::href_fetch::sift_r3_l0h_href_io_init;
-use crate::r3_f2_gp_ffi::l0_ffi::pg_slab::CHrefIo;
-use crate::r3_f2_gp_ffi::l0_ffi::shard_dir::{
+use crate::f2::storage::build::du_pg::unit_to_status;
+use crate::f2::storage::common::corrupt_err;
+use crate::f2::storage::l0::ops::href_fetch::sift_r3_l0h_href_io_init;
+use crate::f2::storage::l0::ops::pg_slab::CHrefIo;
+use crate::f2::storage::l0::ops::shard_dir::{
     CL0Flush, CL0PageIO, CL0ScanVisitor, CL0ShardShm, l0_scan_impl,
 };
-use crate::r3_f2_gp_ffi::l0_ffi::{
+use crate::f2::storage::l0::ops::{
     CL0Bounds, CL0Totals, CXlL0Append, SIFT_COMB_HOT_EPOCHS, SIFT_COMB_HOT_STREAK,
     SIFT_L0_COMPACT_HDR,
 };
-use crate::r3_f2_gp_ffi::rowbuf_ffi::{CPartSpec, CRowBuf, sift_r3_rowbuf_new_named};
-use crate::r3_f2_gp_ffi::uniq_ffi::CL0HeapRef;
+use crate::f2::storage::l0::rowbuf::{CPartSpec, CRowBuf, sift_r3_rowbuf_new_named};
+use crate::f2::storage::l0::uniq::CL0HeapRef;
+use crate::f2::storage::root::stor_pg::{SiftF2StorReq, st_fast, st_op, stor_globals};
 
 use crate::f2::storage::abi::consts::SIFT_L0_TABLE_HOT_OFF;
 
@@ -132,7 +132,7 @@ pub unsafe fn sift_r3_l0_xlog_redo_try(xr: *mut c_void, err: *mut SiftErrBuf) ->
         let rec = unsafe { &*r1.p[1].cast::<CXlL0Append>() };
         let bb = usize::from(rec.batch_bytes);
         let legacy = len != rec_sz;
-        if rec.batch_bytes < SIFT_L0_COMPACT_HDR || (legacy && len != rec_sz + bb) {
+        if rec.batch_bytes < SIFT_L0_COMPACT_HDR as u16 || (legacy && len != rec_sz + bb) {
             return Err(corrupt_err(format!(
                 "sift L0 append record length {len} mismatches batch {bb}"
             )));
@@ -174,10 +174,10 @@ pub unsafe fn sift_r3_l0_xlog_redo_try(xr: *mut c_void, err: *mut SiftErrBuf) ->
             Ok(())
         })();
         if buf > 0 {
-            let mut ur = crate::r3_f2_gp_ffi::du_pg::SiftF2DuReq::default();
+            let mut ur = crate::f2::storage::build::du_pg::SiftF2DuReq::default();
             ur.i32s[0] = 2;
             ur.i32s[1] = buf;
-            unsafe { crate::r3_f2_gp_ffi::du_pg::du_fast(1, &mut ur) };
+            unsafe { crate::f2::storage::build::du_pg::du_fast(1, &mut ur) };
         }
         step_res
     })();
@@ -457,7 +457,7 @@ pub unsafe fn sift_r3_l0_part_lock_acquire_try(
 ) -> SiftStatus {
     let k = if kind == 0 { 20986 } else { 20987 }; // SIFT_PART_CHANGE=0x51FA, SIFT_PART_FLUSH=0x51FB
     unsafe {
-        crate::r3_core_ffi::part_lock::sift_rs_r3_part_lock_acquire(
+        crate::sys::crt::part_lock::sift_rs_r3_part_lock_acquire(
             rel,
             part_id as u32,
             k,
@@ -555,7 +555,7 @@ pub unsafe fn sift_r3_l0_manifest_route_check_try(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut r = crate::r3_f2_gp_ffi::bl_pg::bl_req(1, 2, rel, key_lo.cast_mut().cast());
+    let mut r = crate::f2::storage::build::bl_pg::bl_req(1, 2, rel, key_lo.cast_mut().cast());
     r.u64s[0] = part_id;
     r.p[2] = key_hi.cast_mut().cast();
     r.p[3] = entry_buf;
@@ -683,7 +683,7 @@ pub unsafe fn sift_r3_l0s_io_alloc_pooled_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        crate::r3_f2_gp_ffi::bl_pg::bl_op_bool(
+        crate::f2::storage::build::bl_pg::bl_op_bool(
             4,
             4,
             7,

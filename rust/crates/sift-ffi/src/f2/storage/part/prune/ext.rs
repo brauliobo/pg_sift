@@ -93,7 +93,7 @@ pub unsafe extern "C" fn sift_f2_granule_spans(
 ) -> c_int {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call_out(p_0, 0, |out, eb| {
+        crate::f2::storage::common::pg_rs_call_out(p_0, 0, |out, eb| {
             sift_rs_f2_granule_spans(p_0, p_1, p_2, p_3, p_4, p_5, p_6, out, eb)
         })
     }

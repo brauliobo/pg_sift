@@ -12,6 +12,7 @@ use core::sync::atomic::{AtomicU8, AtomicU32, Ordering as AtomicOrd};
 
 use sift_abi::{HostBufFile, HostMemCtx, SiftErrBuf, SiftStatus};
 
+use crate::agg_core::exec::sift_host_current_mcxt;
 use crate::c_host::{
     sift_host_buffile_create_temp, sift_host_buffile_read_exact, sift_host_buffile_seek,
     sift_host_buffile_write, sift_host_check_interrupts, sift_host_colz_available,
@@ -60,7 +61,6 @@ use crate::f2::cube::wire::{WireCurC, put_var, si_append, wire_unzig, wire_zig};
 use crate::f2::cube::{
     palloc, palloc_huge, palloc_in, pfree, repalloc_huge, repalloc_or_alloc, set_err,
 };
-use crate::flip5_agg_exec::sift_host_current_mcxt;
 
 pub(crate) mod finish;
 pub(crate) mod run_writer;
@@ -78,12 +78,13 @@ pub use spill::sift_rs_f2a_em_spill;
 use sift_abi::pg::BLCKSZ;
 const EM_HLL_BITS: u32 = 11;
 const EM_FRAME_BLK: usize = 64 * 1024;
-const EM_CHECK_STRIDE: u32 = 256;
+
+use crate::f2::consts::EM_CHECK_STRIDE;
 const EM_FAN_IN: usize = 32;
-const EM_PART_MEM: usize = 2 * BLCKSZ;
+
+use crate::f2::consts::EM_PART_MEM;
 use crate::f2::cube::common::SIFT_ENT_MONTH_MIN_ROWS;
-use sift_abi::format::SIFT_CC_ALG_LZ4;
-use sift_abi::format::SIFT_CC_ALG_ZSTD;
+use sift_abi::format::{SIFT_CC_ALG_LZ4, SIFT_CC_ALG_ZSTD};
 
 #[repr(C)]
 #[derive(Copy, Clone, Default)]
@@ -107,12 +108,12 @@ fn em_u32_cnt(v: u64) -> u32 {
 }
 
 #[inline]
-const fn slot_dim_slot(h: &EmSlotHdrC) -> u32 {
+pub(crate) const fn slot_dim_slot(h: &EmSlotHdrC) -> u32 {
     h.bitfield & ((1u32 << 30) - 1)
 }
 
 #[inline]
-fn set_slot_dim_slot(h: &mut EmSlotHdrC, val: u32) {
+pub(crate) fn set_slot_dim_slot(h: &mut EmSlotHdrC, val: u32) {
     h.bitfield = (h.bitfield & !((1u32 << 30) - 1)) | (val & ((1u32 << 30) - 1));
 }
 

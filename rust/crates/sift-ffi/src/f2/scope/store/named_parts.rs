@@ -12,9 +12,9 @@ use sift_f2_scope_store::named_parts::{
 use sift_host::SiftError;
 
 use super::bridge_skip::sift_f2s_bridge_is_replacement;
-use crate::f2_derived_compact_ffi::SiftPartDesc;
+use crate::f2::storage::abi::SiftPartDesc;
+use crate::f2::storage::common::pg_rs_call;
 use crate::ffi_guard;
-use crate::r3_f2_pc_ffi::pg_rs_call;
 
 use super::status_to_err;
 

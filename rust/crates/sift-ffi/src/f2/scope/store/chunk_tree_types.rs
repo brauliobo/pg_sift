@@ -8,7 +8,7 @@ use super::chunk_part_pack::CScopeOptSubEntry;
 use super::impact_members::CScopeKeyRangeChunk;
 use super::{CRelFileLocator, CScopeEmSpan, CScopePlaneSpan, SIFT_SCOPE_SECTIONS_CAP};
 
-pub const SIFT_SCOPE_SUB_LRU_SLOTS: usize = 24;
+pub use crate::f2::consts::SIFT_SCOPE_SUB_LRU_SLOTS;
 pub const SIFT_SCOPE_IDX_WIN_SLOTS: usize = 8;
 pub const SIFT_SCOPE_IDX_WIN_LEN: usize = 64;
 pub const SIFT_SCOPE_OPT_INLINE_ENTS: usize = 128;
@@ -305,10 +305,7 @@ pub static sift_f2_scope_chunk_stats: super::CStaticCell<CSiftScopeChunkStats> =
         cow_bytes_written: 0,
     });
 
-#[inline]
-pub(crate) fn range_within(off: u64, len: u64, total: u64) -> bool {
-    off <= total && len <= total - off
-}
+pub(crate) use crate::f2::scope::store::chunk_cow::range_within;
 
 /// Computes `ScopeHotSubKey` matching `sift_scope_sub_key` in `chunk_tree.h`.
 pub(crate) fn compute_sub_key(

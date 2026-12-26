@@ -7,7 +7,7 @@ use core::ptr;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
-use crate::f2e_f2agg_ffi::pred::CColView;
+use crate::f2::storage::abi::structs::CColView;
 use crate::planner_ir_ffi::pl_cte_leaf::{p_list_len, p_list_nth};
 
 use super::super::cfg_structs::{CChunkRef, CF2Store, CGranuleView, CScopeCfgFull};
@@ -218,7 +218,7 @@ unsafe fn pred_null_match(
     let store = unsafe { &*(*p).store.cast::<CF2Store>() };
     let d = unsafe { &*(*store.schema).cols.add(pr.null_leaf as usize) };
     let res = super::super::cfg_hooks::sift_rs_f2b_cfg_null_match(
-        d.col_type,
+        d.r#type,
         unsafe { sift_pg_store_is_table((*p).store) },
         pr.want_null,
         nl,
@@ -274,7 +274,7 @@ unsafe fn pred_match(
                 host_try_copy(
                     || {
                         for k in 0..lanes {
-                            let cv = crate::f2d_storage_ffi::view_api::sift_f2_rowbuf_view(
+                            let cv = crate::f2::storage::root::view::sift_f2_rowbuf_view(
                                 rb.cast(),
                                 lf + k,
                             );
@@ -492,7 +492,7 @@ pub(crate) unsafe fn sift_pg_pred_slab(
         let st = unsafe {
             host_try_copy(
                 || {
-                    let v = crate::f2d_storage_ffi::view_api::sift_f2_rowbuf_view(rb.cast(), nl_lf);
+                    let v = crate::f2::storage::root::view::sift_f2_rowbuf_view(rb.cast(), nl_lf);
                     ptr::copy_nonoverlapping(
                         (&raw const v).cast::<u8>(),
                         (&raw mut cv).cast::<u8>(),
@@ -638,7 +638,7 @@ pub(crate) unsafe fn sift_pg_pred_filter(
         }
         let fres = unsafe {
             super::super::cfg_hooks::sift_rs_f2b_cfg_null_filter_rows(
-                d.col_type,
+                d.r#type,
                 sift_pg_store_is_table((*p).store),
                 pr.want_null,
                 r.excluded,
@@ -691,7 +691,7 @@ pub(crate) unsafe fn sift_pg_pred_filter(
             let st2 = unsafe {
                 host_try_copy(
                     || {
-                        let cv = crate::f2d_storage_ffi::view_api::sift_f2_decode_view(
+                        let cv = crate::f2::storage::root::view::sift_f2_decode_view(
                             cols.add((lf + k) as usize).cast(),
                             v.cast(),
                             ph,

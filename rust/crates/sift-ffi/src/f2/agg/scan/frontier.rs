@@ -9,10 +9,8 @@ use core::ptr;
 use sift_f2_agg::scan::{FrontierBound, FrontierPart, sort_frontier_parts};
 
 use crate::agg_core::exec::f2_proj::CSiftPartDesc;
-use crate::am_table_ffi::col_api::SiftColSchema;
-use crate::f2_derived_compact_ffi::scope::sift_scope_router_sparse;
-use crate::f2_part_l0_ffi::zone_verdict::SiftZone;
-use crate::f2_source::pg_leaf::{
+use crate::f2::agg::common::host_free_ptr;
+use crate::f2::agg::leaf::pg_leaf::{
     CSiftPlanPartList, OFF_PLAN_MVER, OFF_PLAN_PARTITIONS, OFF_PLAN_PARTLISTS, OFF_PLAN_TAILS,
     rd_off, sift_f2as_pg_f2_rel, sift_f2as_pg_frontier_partition_step,
     sift_f2as_pg_frontier_unit_call, sift_f2as_pg_frontier_walk_begin, sift_f2as_pg_part_key_marks,
@@ -21,28 +19,29 @@ use crate::f2_source::pg_leaf::{
     sift_f2as_pg_stat_add, sift_f2as_pg_stride_read_tstride, sift_f2as_pg_stride_sub_count,
     sift_f2as_pg_stride_sub_overlaps, sift_f2as_pg_stride_sub_time, wr_off,
 };
-use crate::f2d_storage_ffi::abi::CVariantExcSummary;
-use crate::f2d_storage_ffi::abi_structs::{CSiftF2PartPin, CSiftPartTailView, CSiftPartitionEntry};
-use crate::f2d_storage_ffi::prune_ffi::sift_f2_time_window_leaf;
-use crate::f2e_f2agg_ffi::host_free_ptr;
-use crate::flip7_core_root::range::{SiftBound, SiftComp, sift_bound_comp, sift_bound_unpack};
-use crate::r3_f2_gp_ffi::del_ops_ffi::pend::stamp::sift_pdel_idx_release;
-use crate::r3_f2_gp_ffi::f2_part_ffi::read::sift_part_section;
+use crate::f2::storage::abi::base::CVariantExcSummary;
+use crate::f2::storage::abi::structs::{CSiftF2PartPin, CSiftPartTailView, CSiftPartitionEntry};
+use crate::f2::storage::cube::scope::sift_scope_router_sparse;
+use crate::f2::storage::l0::del_ops::pend::stamp::sift_pdel_idx_release;
+use crate::f2::storage::l0::zone_verdict::SiftZone;
+use crate::f2::storage::part::base::read::sift_part_section;
+use crate::f2::storage::part::prune::sift_f2_time_window_leaf;
+use crate::sys::root::range::{SiftBound, SiftComp, sift_bound_comp, sift_bound_unpack};
+use crate::table::col::api::SiftColSchema;
 
 use crate::f2::storage::abi::consts::{
     SEC_GRANULE_TSTRIDE, SIFT_CDLA_DIRTY_TIME0, SIFT_CDLA_DIRTY_TIME1,
 };
 use sift_abi::format::{SIFT_KEY_DESC, SIFT_PART_FLAG_HAS_TIME0, SIFT_PART_FLAG_HAS_TIME1};
-const SIFT_KEY_SUBGRAN_ROWS: u32 = 256;
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_TSTRIDE_ROWS;
+
+use crate::f2::consts::{SIFT_KEY_SUBGRAN_ROWS, SIFT_TSTRIDE_ROWS};
 const SIFT_KEY_PLAN_RANGES: u32 = 2;
 
-use crate::f2_source::consts::{
+use crate::f2::agg::consts::{
     OFF_GRANS_PRUNED_ZONE, OFF_PP_EXC, OFF_PP_NEXC, OFF_PP_NPATCH, OFF_PP_PATCH, OFF_S_GRANS,
     OFF_S_NPRED, OFF_S_PREDS, OFF_S_ROUTER,
 };
-pub(crate) use crate::f2_source::consts::{OFF_S_BOUND, OFF_S_BOUND_SINK_LEAF, OFF_S_SINK_LEAVES};
+pub(crate) use crate::f2::agg::consts::{OFF_S_BOUND, OFF_S_BOUND_SINK_LEAF, OFF_S_SINK_LEAVES};
 const OFF_S_KEYPLAN: usize = 2576;
 
 const OFF_PP_STRIDE_LEAF: usize = 60;
@@ -141,22 +140,12 @@ struct CStrideMaskView {
 }
 
 use crate::c_host::sift_host_check_interrupts;
-use crate::f2_source::{err_failed, err_status, finish_out};
-use crate::f2d_storage_ffi::part_pin_scan_ffi::sift_f2_exc_has;
+use crate::f2::agg::common::{err_failed, err_status, finish_out};
+use crate::f2::storage::part::pin_scan::sift_f2_exc_has;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_part::prune::{SIFT_ZONE_FLOAT, SIFT_ZONE_HAS_NAN, SIFT_ZONE_NONE, SIFT_ZONE_PROMO};
 
-#[inline]
-fn f64_order_i64(mut d: f64) -> i64 {
-    if d.is_nan() {
-        return i64::MAX;
-    }
-    if d == 0.0 {
-        d = 0.0;
-    }
-    let s = d.to_bits() as i64;
-    if s < 0 { s ^ i64::MAX } else { s }
-}
+use crate::f2::storage::store::op_dispatch::f64_order_i64;
 
 #[inline]
 pub(crate) fn zone_ordered_range(z: &SiftZone) -> Option<(i64, i64)> {

@@ -8,12 +8,12 @@ use sift_abi::format::SIFT_PCUBE_NULL_GROUPS;
 use sift_f2_preagg::wire::{SIFT_PREAGG_MAX_CUBES, SIFT_PREAGG_MAX_SKETCHES};
 
 use crate::c_host::sift_host_free;
-use crate::f2_derived_compact_ffi::preagg_types::SiftPreaggCubeDesc;
-use crate::f2_derived_compact_ffi::{SiftPartBuf, SiftPartDesc, host_alloc_bytes};
-use crate::r3_f2_gp_ffi::f2_part_ffi::read::sift_part_section;
-use crate::r3_f2_gp_ffi::granule_part_ffi::write_abi::{CPartIn, CSecInput};
-use crate::r3_f2_pc_ffi::pg_rs_call;
-use crate::r3_f2_pc_ffi::preagg_v2_wire::{CPreaggGran, CPreaggPart};
+use crate::f2::storage::abi::{SiftPartBuf, SiftPartDesc};
+use crate::f2::storage::common::{host_alloc_bytes, pg_rs_call};
+use crate::f2::storage::granule::part::write_abi::{CPartIn, CSecInput};
+use crate::f2::storage::part::base::read::sift_part_section;
+use crate::f2::storage::preagg::types::SiftPreaggCubeDesc;
+use crate::f2::storage::preagg::v2_wire::{CPreaggGran, CPreaggPart};
 
 use super::super::corr::sift_rs_preagg_combine_cell;
 use super::super::derived_abi::{SiftDerivedLedger, SiftDerivedRecord};
@@ -95,7 +95,7 @@ pub(crate) unsafe fn sift_preagg_union_part_dicts(
             .cast::<*const SiftPartDictC>();
         let empty = MaybeUninit::<SiftPartDictC>::zeroed().assume_init();
         for p in 0..nu {
-            let d = sift_part_dict_load(index, *parts.add(p), leaf, SIFT_DICT_KIND_STR);
+            let d = sift_part_dict_load(index, *parts.add(p), leaf, SIFT_DICT_KIND_STR as i32);
             if d.is_null() {
                 if !image {
                     return false;
@@ -203,7 +203,7 @@ pub(crate) unsafe fn sift_preagg_merge_inputs(
 ) -> *mut c_void {
     // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
-        let by_granule = granularity == SIFT_PREAGG_GRANULE;
+        let by_granule = granularity == SIFT_PREAGG_GRANULE as i32;
         *len = 0;
         if n <= 0 || (ng + 1) * 4 > SIFT_PAG_AGG_CAP {
             return ptr::null_mut();
@@ -448,7 +448,7 @@ pub unsafe extern "C" fn sift_preagg_merge_parts(
 ) -> *mut c_void {
     // SAFETY: `parts[..n]` and `len` are valid.
     unsafe {
-        let by_granule = granularity == SIFT_PREAGG_GRANULE;
+        let by_granule = granularity == SIFT_PREAGG_GRANULE as i32;
         let mut ng: u64 = if by_granule { 0 } else { 1 };
         let mut flags = 0u32;
         *len = 0;

@@ -13,50 +13,50 @@ use sift_f2_l0::del_route::SIFT_BULK_DEL_MIN;
 use sift_f2_l0::l0_stage_algo::stage_subxid_runs;
 use sift_f2_l0::pend_del::{SIFT_PD_TID_SUCC, SIFT_PD_TID_UPDATED};
 
-use crate::f2d_storage_ffi::abi::{CColIn, CPartDesc, CPendDelRec};
-use crate::f2d_storage_ffi::abi_structs::{CSiftPartitionEntry, CSiftRowBuf};
-use crate::f2d_storage_ffi::f2_root_ffi::sift_f2_spec_key_sig;
-use crate::f2d_storage_ffi::pg_prims::sift_f2_pg_check_interrupts_try;
-use crate::r3_f2_gp_ffi::build_ffi::build::sift_r3_bld_manifest_new_gen_try;
-use crate::r3_f2_gp_ffi::del_ops_ffi::sift_r3_del_manifest_find_entry_try;
-use crate::r3_f2_gp_ffi::f2d_rust_hooks::sift_f2d_granule_rows;
-use crate::r3_f2_gp_ffi::f2d_rust_hooks_e::{
+use crate::f2::storage::abi::base::{CColIn, CPartDesc, CPendDelRec};
+use crate::f2::storage::abi::granule_gp::{sift_r3_mcxt_current, sift_r3_mcxt_switch};
+use crate::f2::storage::abi::structs::{CSiftPartitionEntry, CSiftRowBuf};
+use crate::f2::storage::build::core::build::sift_r3_bld_manifest_new_gen_try;
+use crate::f2::storage::build::hooks::sift_f2d_granule_rows;
+use crate::f2::storage::build::hooks_e::{
     sift_f2d_compact_release_outputs_quiet, sift_f2d_compact_release_outputs_try,
 };
-use crate::r3_f2_gp_ffi::granule_abi::{sift_r3_mcxt_current, sift_r3_mcxt_switch};
-use crate::r3_f2_gp_ffi::granule_part_ffi::write_abi::xid_is_normal;
-use crate::r3_f2_gp_ffi::l0_ffi::hot::{sift_l0_hot_active, sift_r3_l0_lock_range};
-use crate::r3_f2_gp_ffi::l0_ffi::href::{sift_r3_l0_href_append, sift_r3_l0_href_append_deleting};
-use crate::r3_f2_gp_ffi::l0_ffi::slab::{sift_r3_l0_slab_append, sift_r3_l0_slab_append_deleting};
-use crate::r3_f2_gp_ffi::l0_ffi::stage::{sift_r3_stg_bulk_budget, st_bulk_rows_mut};
-use crate::r3_f2_gp_ffi::l0_ffi::stage_del::sift_r3_stage_del_index_reset;
-use crate::r3_f2_gp_ffi::l0_ffi::stage_exports::{sift_r3_stage_row_added, sift_stage_reset_parts};
-use crate::r3_f2_gp_ffi::l0_ffi::stage_flush::{
+use crate::f2::storage::common::{raw_slice, raw_slice_mut, scope_free};
+use crate::f2::storage::granule::part::write_abi::xid_is_normal;
+use crate::f2::storage::l0::del_ops::sift_r3_del_manifest_find_entry_try;
+use crate::f2::storage::l0::ops::hot::{sift_l0_hot_active, sift_r3_l0_lock_range};
+use crate::f2::storage::l0::ops::href::{sift_r3_l0_href_append, sift_r3_l0_href_append_deleting};
+use crate::f2::storage::l0::ops::slab::{sift_r3_l0_slab_append, sift_r3_l0_slab_append_deleting};
+use crate::f2::storage::l0::ops::stage::{sift_r3_stg_bulk_budget, st_bulk_rows_mut};
+use crate::f2::storage::l0::ops::stage_del::sift_r3_stage_del_index_reset;
+use crate::f2::storage::l0::ops::stage_exports::{sift_r3_stage_row_added, sift_stage_reset_parts};
+use crate::f2::storage::l0::ops::stage_flush::{
     disarm_wide, sift_r3_sf_del_flush_aux, sift_r3_sf_layout_uncommitted,
 };
-use crate::r3_f2_gp_ffi::l0_ffi::stage_part::{
+use crate::f2::storage::l0::ops::stage_part::{
     sift_r3_stage_cancel_staged, sift_r3_stage_forget_prefix, sift_r3_stage_part_get,
     sift_r3_stage_renew_part,
 };
-use crate::r3_f2_gp_ffi::l0_ffi::{
+use crate::f2::storage::l0::ops::{
     CL0Bounds, CStageDel, CStagePart, SIFT_L0_APPENDED, SIFT_L0_MOVED, SIFT_L0_NO_ROOM,
     SIFT_STAGE_HEAP_REFS, SIFT_STAGE_VALUES, rb_n, sift_r3_l0_mem_release_os,
     sift_r3_l0_part_lock_release, sift_r3_l0_rowbuf_free, spec_ncols, st_cap_parts_mut, st_dels,
     st_dels_disordered_mut, st_ndels_mut, st_nparts_mut, st_parts_slot, st_row_source, st_spec,
 };
-use crate::r3_f2_gp_ffi::rowbuf_ffi::{
+use crate::f2::storage::l0::rowbuf::{
     sift_r3_rb_ctx_create, sift_r3_rb_ctx_delete, sift_r3_rowbuf_cluster_ex,
     sift_r3_rowbuf_copy_row, sift_r3_rowbuf_new_named, sift_rowbuf_rows,
 };
-use crate::r3_f2_gp_ffi::uniq_ffi::{CItemPointerData, CL0HeapRef, sift_r3_uniq_rel_locator};
-use crate::r3_f2_gp_ffi::{raw_slice, raw_slice_mut, scope_free};
+use crate::f2::storage::l0::uniq::{CItemPointerData, CL0HeapRef, sift_r3_uniq_rel_locator};
+use crate::f2::storage::root::entry::sift_f2_spec_key_sig;
+use crate::f2::storage::root::pg_prims::sift_f2_pg_check_interrupts_try;
 
 use crate::f2::storage::abi::consts::SIFT_L0_TO_L1_DIRECT_ROWS;
-const SIFT_L0_MICRO_MIN: c_int = 256;
+
+use crate::f2::consts::SIFT_L0_MICRO_MIN;
 const SIFT_L0_FUSE_ROWS: c_int = 16;
 const SIFT_L0_HEAPREF_BATCH_MAX: c_int = 4096;
-use crate::f2::storage::abi::consts::SIFT_TIER_HOT_L0;
-use crate::f2::storage::abi::consts::SIFT_TIER_WARM_L1;
+use crate::f2::storage::abi::consts::{SIFT_TIER_HOT_L0, SIFT_TIER_WARM_L1};
 
 #[derive(Copy, Clone, Default)]
 pub(super) struct DelRun {
@@ -72,13 +72,13 @@ struct FlushedPart {
     key_lo: [u8; SIFT_BOUND_BYTES],
 }
 
-use crate::r3_f2_gp_ffi::l0_ffi::pg_stage::{
+use crate::f2::storage::l0::ops::pg_stage::{
     sift_r3_sf_href_stage_values_try, sift_r3_sf_maint_here_available,
     sift_r3_sf_manifest_commit_add_try, sift_r3_sf_note_direct_l1, sift_r3_sf_note_flushes_try,
     sift_r3_sf_phase_visit, sift_r3_sf_post_part_flushed_try, sift_r3_sf_spill_wide_try,
     sift_r3_sf_split_lock_try, sift_r3_sf_test_route_moved,
 };
-pub(super) use crate::r3_f2_gp_ffi::l0_ffi::pg_stage::{
+pub(super) use crate::f2::storage::l0::ops::pg_stage::{
     sift_r3_sf_note_stage_flush, sift_r3_sf_on_stage_written_try, sift_r3_sf_release_rb_wide,
 };
 
@@ -87,11 +87,7 @@ unsafe fn sift_r3_host_mcxt_allocated(cx: *mut c_void, recursive: bool) -> usize
     unsafe { crate::pg::externs::sift_r3_host_mcxt_allocated(cx, recursive) }
 }
 
-#[inline]
-unsafe fn sift_fsm_note_orphans(loc: *const crate::r3_f2_gp_ffi::uniq_ffi::CRelFileLocator) {
-    // SAFETY: forwards to canonical `fsm_rt_sweep::sift_fsm_note_orphans`.
-    unsafe { crate::f2_fsm_manifest_ffi::fsm_rt_sweep::sift_fsm_note_orphans(loc.cast()) };
-}
+use crate::f2::storage::l0::ops::slab::hooks::sift_fsm_note_orphans;
 
 pub(super) struct ScratchTopCx {
     caller: *mut c_void,
@@ -297,7 +293,7 @@ unsafe fn write_part_rust(
     let spec = st_spec(st);
     let ncols = spec_ncols(spec).max(1) as usize;
     let mut cols: Vec<CColIn> = vec![unsafe { zeroed() }; ncols];
-    unsafe { crate::f2_part_l0_ffi::rowbuf_sort::sift_rowbuf_sort(p.rb.cast(), spec.cast()) };
+    unsafe { crate::f2::storage::l0::rowbuf_sort::sift_rowbuf_sort(p.rb.cast(), spec.cast()) };
     let mut dummy_cross = false;
     let mut dummy_moved = false;
     let rc = unsafe {
@@ -330,7 +326,7 @@ unsafe fn write_part_rust(
     }
     let mut d: CPartDesc = unsafe { zeroed() };
     let rc = unsafe {
-        crate::r3_f2_gp_ffi::granule_part_ffi::sift_r3_part_write_rows(
+        crate::f2::storage::granule::part::sift_r3_part_write_rows(
             rel,
             p.part_id as u32,
             pgen,
@@ -427,7 +423,7 @@ unsafe fn write_part_rust(
     }
     if committed {
         unsafe {
-            crate::f2e_f2agg_ffi::synopsis::sift_col_plan_synopsis_refresh(rel, is_table, true);
+            crate::f2::agg::stats::synopsis::sift_col_plan_synopsis_refresh(rel, is_table, true);
         }
     }
     *compressed_out = level > 0;
@@ -456,13 +452,13 @@ unsafe fn flush_values_rust(
             let bulk_rows = unsafe { *st_bulk_rows_mut(st) };
             let n = rb_n(p.rb);
             if bulk_rows == 0
-                && n < SIFT_L0_MICRO_MIN
+                && n < SIFT_L0_MICRO_MIN as i32
                 && !unsafe { sift_r3_sf_layout_uncommitted(rel) }
             {
                 let b: CL0Bounds = p.l0_bounds;
                 let spec = st_spec(st);
                 unsafe {
-                    crate::f2_part_l0_ffi::rowbuf_sort::sift_rowbuf_sort(p.rb.cast(), spec.cast())
+                    crate::f2::storage::l0::rowbuf_sort::sift_rowbuf_sort(p.rb.cast(), spec.cast())
                 };
                 unsafe {
                     try_fused_append(rel, st, p, run.as_deref_mut(), &mut done, err, |fa, d| {

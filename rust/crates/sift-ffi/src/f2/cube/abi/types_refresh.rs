@@ -6,8 +6,6 @@ use super::*;
 pub struct SiftScopeMergeSrcC {
     pub meta: *const SiftScopeMetaC,
     pub gidx_shift: u32,
-    #[allow(dead_code)]
-    #[allow(dead_code)]
     pub pad0: u32,
     pub part_gidx_map: *const c_void,
     pub npart_gidx_map: u32,
@@ -63,7 +61,7 @@ pub struct SiftScopeParMergePlanC {
     pub wide: bool,
     pub report_ranges: bool,
     pub pad0: [u8; 2],
-    pub depth: [u32; SIFT_SCOPE_TOPK_RINGS_CAP as usize],
+    pub depth: [u32; SIFT_SCOPE_TOPK_RINGS_CAP],
     pub slice_base: [u32; SIFT_SCOPE_PAR_MERGE_MAX_SRC],
     pub items: [SiftScopeParMergeItemC; SIFT_SCOPE_PAR_MERGE_MAX_ITEMS],
     pub order: [u32; SIFT_SCOPE_PAR_MERGE_MAX_ITEMS],
@@ -124,7 +122,7 @@ pub struct SiftRefreshJobSnapC {
     pub spec_ptr: *const c_void,
     pub sub: *mut SiftScopePairMapC,
     pub pairs: *const SiftScopePairMapC,
-    pub plans: *mut SiftKeyPlanC,
+    pub plans: *mut SiftCubeKeyPlanC,
     pub nplans: u32,
     pub nparts: u32,
     pub parts: *mut SiftScopePartMapEntryC,
@@ -163,7 +161,6 @@ pub struct SiftRefreshSpecInfoC {
     pub remapped_compaction: bool,
     pub has_defer_rebuild: bool,
     pub has_dirty_keys_out: bool,
-    #[allow(dead_code)]
     pub pad0: u8,
     pub schema_hash: u64,
     pub meta_epoch: u64,
@@ -335,7 +332,7 @@ pub struct SiftScopeExclKeyC {
     pub year_dir_off: u32,
     pub month_dir_off: u32,
     pub pad: u32,
-    pub ring_excl_mask: [u64; SIFT_SCOPE_TOPK_RINGS_CAP as usize],
+    pub ring_excl_mask: [u64; SIFT_SCOPE_TOPK_RINGS_CAP],
 }
 
 /// C-ABI mirror of `SiftScopeYearCell`.

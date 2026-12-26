@@ -31,7 +31,7 @@ use crate::f2::manifest::fsm_shrink::{
 };
 use crate::f2::manifest::pg_io::CFsmCtx;
 use crate::f2::manifest::{CSiftExtent, CSiftFsmStats, CSiftTailCoarse};
-use crate::r3_core_ffi::pg_rs_call;
+use crate::sys::crt::pg_rs_call;
 
 /// Direct C-ABI export replacing `sift_fsm_quarantine_peek`.
 ///

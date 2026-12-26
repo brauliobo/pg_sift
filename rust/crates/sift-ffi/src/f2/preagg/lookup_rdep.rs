@@ -1,37 +1,23 @@
 //! Live C-ABI FFI exports replacing pure RDEP dirty-granule evaluation and build-view
 //! packing in `src/col/f2/lookup/read_rdep.c`.
 
-#[inline]
-unsafe fn sift_derived_list_stamps_current(
-    verdict: *mut c_void,
-    lookup: *const SiftDerivedListPart,
-    snap: *mut c_void,
-) -> bool {
-    unsafe {
-        crate::f2::preagg::pdl_pg::preagg_core::sift_derived_list_stamps_current(
-            verdict.cast(),
-            lookup,
-            snap,
-        )
-    }
-}
 use crate::f2::preagg::inline_compat::pg_memctx_switch as MemoryContextSwitchTo;
 use crate::f2::preagg::lookup_host_rs::{
     sift_derived_list_dirty_view, sift_derived_list_view_cache,
     sift_host_lookup_cache_reset_scratch,
 };
+use crate::f2::storage::lookup::impact::sift_derived_list_stamps_current;
 use core::ffi::c_void;
 use core::mem::size_of;
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_f2_derived::lookup::make_lookup_spec;
 use sift_f2_part::rdep::{
     SIFT_RDEP_DOMAIN_CANDIDATE_ONLY, SIFT_RDEP_DOMAIN_LOOKUP_ENTITY, SIFT_RDEP_DOMAIN_LOOKUP_MAP,
 };
 
-use crate::f2_derived_compact_ffi::host_alloc_bytes;
-use crate::f2_part_l0_ffi::rdep_read::{
+use crate::f2::storage::common::host_alloc_bytes;
+use crate::f2::storage::l0::rdep_read::{
     SiftRdepBmCtx, sift_rdep_lookup_hash, sift_rdep_lookup_i64, sift_rdep_mark_bm,
 };
 
@@ -279,7 +265,7 @@ unsafe fn eval_rdep_dirty_bm(
     // SAFETY: `src` and `cache` are valid.
     unsafe {
         let dh =
-            (&raw const (*src).hdr).cast::<crate::r3_f2_pc_ffi::lookup_raw_map::CDerivedListHdr>();
+            (&raw const (*src).hdr).cast::<crate::f2::storage::lookup::raw_map::CDerivedListHdr>();
         let dirty = sift_derived_list_dirty_view(cache, dh);
         let mut dirty_bm: *mut u8 = ptr::null_mut();
         let mut nchanged: u32 = 0;
@@ -315,7 +301,7 @@ pub unsafe extern "C" fn sift_lookup_granule_current_rdep(
             let old = MemoryContextSwitchTo((*msrc).cx);
             let ng = (*(*src)
                 .part
-                .cast::<crate::f2d_storage_ffi::abi_structs::CSiftPart>())
+                .cast::<crate::f2::storage::abi::structs::CSiftPart>())
             .hdr
             .ngranules;
             (*msrc).rdep_dirty_bm = eval_rdep_dirty_bm(src, cache, ng);
@@ -393,7 +379,7 @@ pub(crate) unsafe fn sift_lookup_refs_current_rdep(
     unsafe {
         let ng = (*(*src)
             .part
-            .cast::<crate::f2d_storage_ffi::abi_structs::CSiftPart>())
+            .cast::<crate::f2::storage::abi::structs::CSiftPart>())
         .hdr
         .ngranules;
         if u64::from(first_slot) + u64::from(nslots) > u64::from(ng) {
@@ -436,7 +422,7 @@ pub(crate) unsafe fn sift_derived_list_refs_current(
 pub(crate) unsafe fn sift_derived_list_stale_slots(
     source: *const c_void,
     ncols: core::ffi::c_int,
-    view: *mut crate::r3_f2_pc_ffi::lookup_route_ffi::CDerivedListBuildView,
+    view: *mut crate::f2::storage::lookup::route::CDerivedListBuildView,
     src: *const SiftDerivedListPart,
     verdict: *mut c_void,
 ) -> *mut u8 {
@@ -450,7 +436,7 @@ pub(crate) unsafe fn sift_derived_list_stale_slots(
         }
         let ng = (*(*src)
             .part
-            .cast::<crate::f2d_storage_ffi::abi_structs::CSiftPart>())
+            .cast::<crate::f2::storage::abi::structs::CSiftPart>())
         .hdr
         .ngranules;
         let stale = host_alloc_bytes((ng as usize) / 8 + 1, true);
@@ -484,8 +470,8 @@ pub(crate) unsafe fn sift_derived_list_view_unpack(
     len: usize,
     snapshot: *mut c_void,
     cx: *mut c_void,
-) -> *mut crate::r3_f2_pc_ffi::lookup_route_ffi::CDerivedListBuildView {
-    use crate::r3_f2_pc_ffi::lookup_route_ffi::CDerivedListBuildView;
+) -> *mut crate::f2::storage::lookup::route::CDerivedListBuildView {
+    use crate::f2::storage::lookup::route::CDerivedListBuildView;
     if len == 0 {
         return ptr::null_mut();
     }

@@ -7,8 +7,8 @@ use core::ptr;
 use sift_f2_tier::curl_state::SC_OK;
 use sift_f2_tier::fc_shm::curl_timeout_secs;
 
-use crate::f2_store::tier::curl_policy::{CCurlXferData, CSiftCurl, CSiftCurlReq};
-use crate::f2_store::tier::misc::tier_curl_parse_hdr_raw;
+use crate::f2::storage::tier::curl_policy::{CCurlXferData, CSiftCurl, CSiftCurlReq};
+use crate::f2::storage::tier::misc::tier_curl_parse_hdr_raw;
 
 const GROW_MAX: u64 = 64u64 << 20;
 const SC_READFUNC_ABORT: usize = 0x1000_0000;

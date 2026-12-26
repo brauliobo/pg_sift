@@ -4,38 +4,35 @@
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 
-use sift_abi::HostMemCtx;
 use sift_abi::ffi::CSiftArrayLayout;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 
-use crate::agg_core::exec::CSiftGranuleDict;
-use crate::agg_core::exec::CSiftVec;
-pub use crate::f2::agg::compat::f2_source::pg_bridge_a2::*;
-pub use crate::f2::agg::compat::f2_source::pg_bridge_a3::*;
-use crate::f2::agg::compat::f2_source::pg_leaf::{CF2Batch, CSiftLazyGranule, CSiftStoreScanOpts};
-use crate::f2::agg::compat::f2_source::pg_req::{
+use crate::agg_core::exec::{CSiftGranuleDict, CSiftVec};
+use crate::f2::agg::common::{bms_next_member, pfree};
+pub use crate::f2::agg::leaf::pg_bridge_a2::*;
+pub use crate::f2::agg::leaf::pg_bridge_a3::*;
+use crate::f2::agg::leaf::pg_leaf::{CF2Batch, CSiftLazyGranule, CSiftStoreScanOpts};
+use crate::f2::agg::leaf::pg_req::{
     SiftF2AsPgReq, cbs_ext, cbs_main, f2_cur_mcxt, f2_ext_err, f2_mcxt_switch, f2_op_err, f2_op1,
     ptr_off_mut, rd_off, wr_off,
 };
-use crate::f2_source::common::{bms_next_member, pfree};
-use crate::f2_storage::store::sift_f2_path_key_leaves;
-use crate::f2d_storage_ffi::abi::CGranuleDesc;
-use crate::f2d_storage_ffi::abi_structs::{
+use crate::f2::agg::preagg::elem_month::CSiftF2GranOffer;
+use crate::f2::agg::source::pred::CColView;
+use crate::f2::manifest::col_delta_overlay::{CSiftColDeltaGranMap, CSiftColDeltaPartMap};
+use crate::f2::storage::abi::base::CGranuleDesc;
+use crate::f2::storage::abi::structs::{
     CSiftF2PartPin, CSiftF2Rel, CSiftF2Store, CSiftPart, CSiftPartDesc, CSiftPartSpec,
     CSiftPartTailView, CSiftPartitionEntry, CSiftRowBuf,
 };
-use crate::f2e_f2agg_ffi::preagg_elem_month::CSiftF2GranOffer;
-use crate::f2e_f2agg_ffi::pred::CColView;
-use crate::r3_core_ffi::xid_cache::sift_xid_cache_init;
-use crate::r3_f2_fm_ffi::col_delta_overlay::{CSiftColDeltaGranMap, CSiftColDeltaPartMap};
-use crate::r3_f2_gp_ffi::delvec_ffi::dv_exports::sift_dv_granule;
+use crate::f2::storage::l0::delvec::dv_exports::sift_dv_granule;
+use crate::f2::storage::store::sift_f2_path_key_leaves;
+use crate::sys::crt::xid_cache::sift_xid_cache_init;
 
 unsafe extern "C" {
     static mut sift_active_cache_stats: *mut c_void;
     pub(crate) fn MemoryContextGetParent(cx: *mut HostMemCtx) -> *mut HostMemCtx;
     fn bms_equal(a: *const c_void, b: *const c_void) -> bool;
 }
-#[allow(unused_imports)]
 pub(crate) use crate::pg::externs::bms_free;
 
 #[inline]
@@ -46,7 +43,7 @@ unsafe fn MemoryContextMemAllocated(cx: *mut HostMemCtx, recurse: bool) -> usize
 
 #[inline]
 unsafe fn sift_cache_adopt_in(child: *mut HostMemCtx, parent: *mut HostMemCtx) {
-    unsafe { crate::r3_core_ffi::crt::cache_prog::sift_cache_adopt_in(child.cast(), parent.cast()) }
+    unsafe { crate::sys::crt::host::cache_prog::sift_cache_adopt_in(child.cast(), parent.cast()) }
 }
 
 /* ---- Shared PG mcxt / bms / list / cache primitives ---- */
@@ -84,7 +81,7 @@ pub unsafe fn sift_r3_pg_mcxt_create(
     r.p[2].cast()
 }
 pub unsafe fn sift_f2as_pg_mcxt_delete(cx: *mut HostMemCtx, err: *mut SiftErrBuf) {
-    let _ = unsafe { crate::f2::agg::compat::f2_source::sift_host_pg_mcxt_delete(cx, err) };
+    let _ = unsafe { crate::f2::agg::common::sift_host_pg_mcxt_delete(cx, err) };
 }
 pub unsafe fn sift_r3_pg_cache_delete_context(cx: *mut HostMemCtx, err: *mut SiftErrBuf) {
     let mut r = SiftF2AsPgReq::sub(6).p(0, cx.cast());
@@ -363,7 +360,9 @@ pub unsafe fn sift_f2as_pg_cdi_changes(
     cd: *mut CSiftColDeltaPartMap,
     g: u32,
 ) -> *const CSiftColDeltaGranMap {
-    unsafe { crate::flip4_table_f2::sift_col_delta_gran_map(cd.cast(), g).cast() }
+    unsafe {
+        crate::f2::manifest::col_delta_overlay::iter::sift_col_delta_gran_map(cd.cast(), g).cast()
+    }
 }
 pub unsafe fn sift_f2as_pg_cdi_remap_tids(
     gm: *const CSiftColDeltaGranMap,

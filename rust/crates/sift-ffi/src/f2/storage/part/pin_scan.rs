@@ -1,8 +1,7 @@
 //! Live C-ABI cutover for `src/col/f2/part/pin_scan.c`.
 
 use core::ffi::{c_int, c_void};
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 use sift_abi::col::{
     SIFT_COLOP_EQ, SIFT_COLOP_GE, SIFT_COLOP_GT, SIFT_COLOP_IN, SIFT_COLOP_LE, SIFT_COLOP_LT,
     SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLS_STR, SIFT_COLT_BOOL, SIFT_COLTAG_BOOLEAN,
@@ -12,7 +11,7 @@ use sift_abi::col::{
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_wire::tags::SIFT_PARTHDR_VERSION_2_1;
 
-use crate::f2d_storage_ffi::abi::{
+use crate::f2::storage::abi::base::{
     CColDef, CColPred, CGranuleDesc, CPartDesc, CRangeZone, CVariantExcSummary, SEC_DYN_JSONB,
     SEC_TIME_DAYMASK, SEC_VARIANT_EXC, SEC_ZONES, pg_alloc, pg_free, sift_f2d_cache_stats_zone,
     sift_f2d_col_def_store, sift_f2d_col_def_type, sift_f2d_daymask_open_into,
@@ -21,8 +20,8 @@ use crate::f2d_storage_ffi::abi::{
     sift_f2d_pin_open_scan_try, sift_f2d_pin_sync_growth, sift_f2d_point_dir_open_try,
     sift_f2d_range_zone_read_try,
 };
-use crate::f2d_storage_ffi::abi_structs::{CSiftF2PartPin, CSiftPart};
-use crate::f2d_storage_ffi::err_from_buf;
+use crate::f2::storage::abi::structs::{CSiftF2PartPin, CSiftPart};
+use crate::f2::storage::common::err_from_buf;
 use crate::ffi_guard;
 
 const EXC_CLS_LOADED: u8 = 1 << 0;
@@ -31,8 +30,7 @@ const EXC_CLS_SHORT_STR: u8 = 1 << 2;
 
 use crate::f2::storage::abi::consts::SIFT_EXC_CLS_VALID;
 const SIFT_EXC_CLS_TAG_MASK: u16 = 1023;
-use crate::f2::storage::abi::consts::SIFT_EXC_CLS_SHORT_STR;
-use crate::f2::storage::abi::consts::SIFT_EXC_CLS_WIDE_BLOB;
+use crate::f2::storage::abi::consts::{SIFT_EXC_CLS_SHORT_STR, SIFT_EXC_CLS_WIDE_BLOB};
 
 use crate::f2::storage::abi::consts::SIFT_SHRED_DEFAULT_TEXT;
 const ZONE_SIZE: u64 = 24;
@@ -212,7 +210,7 @@ pub unsafe extern "C" fn sift_f2_exc_blocks_pred(
     col: c_int,
 ) -> bool {
     unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call_out(rel, false, |b, eb| {
+        crate::f2::storage::common::pg_rs_call_out(rel, false, |b, eb| {
             sift_rs_f2_exc_blocks_pred(rel, pin, part, def, pred, ex, nex, g, col, b, eb)
         })
     }
@@ -573,6 +571,16 @@ pub unsafe extern "C" fn sift_rs_f2_pin_exc(
         }
         Ok(())
     })
+}
+
+pub(crate) unsafe fn pin_zones(
+    rel: *mut c_void,
+    pin: *mut c_void,
+    col: c_int,
+) -> Result<*const c_void, sift_host::SiftError> {
+    let mut zones = core::ptr::null();
+    crate::guard::host_try(|eb| unsafe { sift_rs_f2_pin_zones(rel, pin, col, &mut zones, eb) })?;
+    Ok(zones)
 }
 
 /// # Safety

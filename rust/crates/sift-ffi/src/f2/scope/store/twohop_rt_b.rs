@@ -1,50 +1,34 @@
 //! Pure-Rust scope pair loading, two-hop B-tree/journal probing, member
 //! reading, and pair merging runtime (replaces 100% of `src/col/f2/scope/twohop.c`).
 
-#![allow(unused_imports)]
 #![allow(private_interfaces)]
 
 use super::super::pg_host::{
     sift_pg_phase_visit_w5b, sift_pg_w4_index_close_nolock, sift_pg_w4_table_close_nolock,
-    sift_pg_w5b_check_pair_types, sift_pg_w5b_hop_index, sift_pg_w5b_journal_probe,
-    sift_pg_w5b_key_index, sift_pg_w5b_keymap_collect_begin, sift_pg_w5b_keymap_collect_end,
-    sift_pg_w5b_mem_init, sift_pg_w5b_probe_keys, sift_pg_w5b_probe_via, sift_pg_w5b_rel_index,
-    sift_pg_w5b_scan_pairs,
+    sift_pg_w5b_mem_init, sift_pg_w5b_probe_keys, sift_pg_w5b_scan_pairs,
 };
-use core::ffi::{c_char, c_void};
-use core::mem::size_of;
+use core::ffi::c_void;
 use core::ptr;
 
-use sift_abi::pg::INVALID_OID;
 use sift_abi::{SiftErrBuf, SiftStatus};
 
-use crate::c_host::{sift_host_check_interrupts, sift_host_free};
+use crate::c_host::sift_host_check_interrupts;
 use crate::f2::cube::abi::{SiftScopeMemberSpanC, SiftScopePairMapC};
 use crate::f2::cube::pairmap::{
     sift_rs_f2a_spm_free, sift_rs_f2a_spm_key_of, sift_rs_f2a_spm_member_at,
-    sift_rs_f2a_spm_ordinal_at, sift_spm_build,
+    sift_rs_f2a_spm_ordinal_at,
 };
-use crate::r3_f2_pc_ffi::pg_rs_call;
+use crate::f2::storage::common::pg_rs_call;
 
-use super::super::cfg_structs::{CScopeCfgFull, CScopeSpec};
+use super::super::cfg_structs::CScopeKeyDecl;
 use super::super::cow_api::{
     sift_scope_spool_new, sift_scope_spool_next, sift_scope_spool_put, sift_scope_spool_sort,
 };
 use super::super::impact_members::sift_f2s_selected_key;
 use super::super::io_api::sift_f2s_member_add;
-use super::super::mem_replace::sift_f2s_mem_map;
-use super::super::pg_leaf::sift_pg_debug1;
 use super::super::route_reader::sift_rs_f2b_i64_in_sorted;
-use super::super::spool::{
-    ScopeSpool, sift_rs_f2b_spool_join_via, sift_rs_f2b_spool_remap_codes, sift_scope_spool_free,
-    sift_scope_spool_rows, sift_scope_spool_spilled,
-};
-use super::super::storage_api::sift_f2s_pair_pages;
-use super::super::structs::CScopeParts;
-use super::super::v3_rt::sift_pg_pairs_multiset;
-use super::super::w5a_structs::sift_pg_w5a_mcxt_alloc_huge;
+use super::super::spool::sift_scope_spool_free;
 
-#[allow(unused_imports)]
 use super::*;
 
 /// Replaces `sift_f2s_read_members` (`src/col/f2/scope/twohop.c`).
@@ -53,13 +37,13 @@ pub unsafe extern "C" fn sift_f2s_read_members(
     r_ptr: *mut CMemberRead,
     heap: *mut c_void,
     index: *mut c_void,
-    spec: *const CScopeSpec,
+    spec: *const CScopeKeyDecl,
     snap: *mut c_void,
     km: *mut c_void,
 ) {
     unsafe { sift_pg_phase_visit_w5b(5) };
     let r = unsafe { &mut *r_ptr };
-    let spec_r = unsafe { &*spec.cast::<super::super::structs::CScopeSpec>() };
+    let spec_r = unsafe { &*spec.cast::<super::super::structs::CScopeKeyDecl>() };
     let (rel, member, key, btree, ix) =
         unsafe { super::open_rel_and_key_ix(heap, index, spec, false) };
     let mut pairs = if !ix.is_null() || !spec_r.joined.is_null() || !r.map.is_null() {

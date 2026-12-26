@@ -12,8 +12,7 @@ use sift_f2_agg::unnest::exec::{
 };
 use sift_vec::{VEC_LEN, VEC_WORDS};
 
-use crate::agg_exec_f2_ffi::{CSiftStrView, CSiftVec, SVEC_DICT32};
-use crate::flip5_agg_exec::CSiftGranuleDict;
+use crate::agg_core::exec::{CSiftGranuleDict, CSiftStrView, CSiftVec, SVEC_DICT32};
 
 /// C-ABI mirror of `SiftTwoBinPred` (`src/agg/unnest/cells.h`).
 #[repr(C)]

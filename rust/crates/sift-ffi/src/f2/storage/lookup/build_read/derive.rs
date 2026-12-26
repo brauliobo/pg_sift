@@ -6,13 +6,13 @@ use sift_abi::agg::SIFT_CELL_STR;
 use sift_f2_derived::rdep::{SIFT_RDEP_DOMAIN_LOOKUP_ENTITY, SIFT_RDEP_DOMAIN_LOOKUP_MAP};
 use sift_f2_part::lookup_cache::{GranuleRefDeduper, derive_granule_tags_ok};
 
-use crate::f2_store::common::host_alloc_bytes;
-use crate::f2_store::l0::rdep::{sift_rdep_add_composite, sift_rdep_add_i64};
-use crate::f2c_preagg_derived_ffi::lookup_deps::{
+use crate::f2::preagg::distinct::SiftDictEnc;
+use crate::f2::preagg::lookup_deps::{
     sift_gran_deps_add_fk, sift_gran_deps_add_map, sift_map_key_hash,
 };
-use crate::f2c_preagg_derived_ffi::preagg_distinct::SiftDictEnc;
-use crate::f2c_preagg_derived_ffi::preagg_plan::SiftColIn;
+use crate::f2::preagg::plan::SiftColIn;
+use crate::f2::storage::common::host_alloc_bytes;
+use crate::f2::storage::l0::rdep::{sift_rdep_add_composite, sift_rdep_add_i64};
 use crate::guard::opt_slice;
 
 use super::{
@@ -21,11 +21,11 @@ use super::{
     refs_deduper_reset_cb, sift_derived_cache_entity, sift_derived_cache_prefetch_entities,
     sift_derived_cache_probe,
 };
-use crate::f2_store::lookup::codecs::sift_lookup_elem_str;
-use crate::f2_store::lookup::deps_writer::{
+use crate::f2::storage::lookup::codecs::sift_lookup_elem_str;
+use crate::f2::storage::lookup::deps_writer::{
     sift_deps_writer_max_bytes, sift_deps_writer_used_bytes,
 };
-use crate::f2_store::lookup::raw_remap::CDerivedLookupKey;
+use crate::f2::storage::lookup::raw_remap::CDerivedLookupKey;
 
 pub(super) unsafe fn dict_intern(
     b: *mut SiftDerivedListBuild,

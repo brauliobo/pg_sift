@@ -22,7 +22,7 @@ use crate::f2::cube::abi::{
 };
 use crate::f2::cube::object::sift_rs_f2a_scope_meta_close;
 use crate::f2::cube::pairmap::{sift_rs_f2a_spm_diff, sift_rs_f2a_spm_free};
-use crate::r3_f2_pc_ffi::pg_rs_call;
+use crate::f2::storage::common::pg_rs_call;
 
 use super::INVALID_BLOCK_NUMBER;
 use super::absorb_rt::sift_f2s_diff_parts;
@@ -49,21 +49,19 @@ use super::pg_leaf::{
 };
 use super::refresh_budget::CSiftF2PartDiff;
 use super::scan_storage::sift_rs_f2b_write_sections;
-use super::store_structs::{CSiftPart, CSiftSecInput, sift_pg_rel_locator_copy};
+use super::store_structs::{CSecInput, CSiftPart, sift_pg_rel_locator_copy};
 use super::v3_rt::{sift_pg_pairs_multiset, sift_pg_v3_load_pairs};
 
 const SIFT_SCOPE_CTREE_MAGIC: u32 = 0x5343_5432;
 const SIFT_SCOPE_CTREE_VER_V4: u16 = 4;
-use crate::f2::scope::common::SIFT_SCOPE_CTREE_VER;
-use crate::f2::scope::common::SIFT_SCOPE_CTREE_VER_OPT_SPLIT;
-const SIFT_SCOPE_CTREE_MAX_CHUNKS: u16 = 1024;
-use crate::f2::scope::common::SIFT_SEC_FLAG_INLINE;
-#[cfg_attr(not(feature = "testing"), allow(dead_code))]
-const SIFT_SEC_FLAG_NO_CRC: u16 = 1 << 3;
-#[allow(unused_imports)]
-use crate::f2::consts::SEC_SCOPE_HDR;
-use crate::f2::scope::common::SIFT_SCOPEREF_ACTIVE;
-use crate::f2::scope::common::SIFT_SEC_FLAG_REQUIRED;
+use crate::f2::scope::common::{SIFT_SCOPE_CTREE_VER, SIFT_SCOPE_CTREE_VER_OPT_SPLIT};
+
+#[cfg(feature = "testing")]
+use crate::f2::consts::SIFT_SEC_FLAG_NO_CRC;
+use crate::f2::consts::{SEC_SCOPE_HDR, SIFT_SCOPE_CTREE_MAX_CHUNKS};
+use crate::f2::scope::common::{
+    SIFT_SCOPEREF_ACTIVE, SIFT_SEC_FLAG_INLINE, SIFT_SEC_FLAG_REQUIRED,
+};
 
 #[repr(C)]
 #[derive(Copy, Clone, Default)]
@@ -107,7 +105,7 @@ unsafe fn sift_pg_lz4_decompress(
     dst_len: u32,
 ) -> bool {
     unsafe {
-        crate::r3_col_ffi::compress::sift_colz_decompress(
+        crate::col::compress::sift_colz_decompress(
             i32::from(sift_abi::format::SIFT_CC_ALG_LZ4),
             src.cast(),
             src_len as usize,
@@ -562,7 +560,7 @@ unsafe fn fast_flip_write(
         nsp: nfl,
         cur: 0,
     };
-    let sec = CSiftSecInput::from_fill(
+    let sec = CSecInput::from_fill(
         SEC_SCOPE_HDR,
         SIFT_SEC_FLAG_REQUIRED,
         pos,
@@ -766,7 +764,6 @@ pub(crate) unsafe fn sift_f2b_hook_validate_one_run(
                     unsafe { sift_pg_refreshes_inc(1) };
                     #[cfg(feature = "testing")]
                     unsafe {
-                        #[allow(unused_imports)]
                         use crate::pg::externs::sift_f2_scope_note;
 
                         sift_f2_scope_note(c"fast_flip".as_ptr(), false);

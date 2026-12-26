@@ -2,20 +2,19 @@
 
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::mem::size_of;
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_vec::VEC_WORDS;
 
-use crate::agg_exec_f2_ffi::{CSiftBatchSel, CSiftStrView, SVEC_DICT32, SVEC_F64, SVEC_I64};
+use crate::agg_core::exec::gather::sift_gather_width;
+use crate::agg_core::exec::{CSiftBatchSel, CSiftStrView, SVEC_DICT32, SVEC_F64, SVEC_I64};
+use crate::f2::agg::sink::granule::sift_r3_rs_pull_payload;
+use crate::f2::agg::sink::slice::CSiftF2ElemStream;
+use crate::f2::agg::source::small::CSiftF2ExtBatch;
 use crate::f2::scope::unnest::core::sift_rs_unnest_find_map_dict;
 use crate::f2::scope::unnest::run::abi::*;
 use crate::f2::scope::unnest::run::cols::grow_cols;
-use crate::flip5_agg_exec::gather::sift_gather_width;
-use crate::r3_f2as_ffi::agg_small::CSiftF2ExtBatch;
-use crate::r3_f2as_ffi::sink_ext_granule::sift_r3_rs_pull_payload;
-use crate::r3_f2as_ffi::sink_ext_slice::CSiftF2ElemStream;
 
 /// Allocates or grows a zeroed PG array buffer.
 pub(crate) unsafe fn grow_pg_array<T>(

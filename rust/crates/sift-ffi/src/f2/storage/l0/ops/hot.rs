@@ -8,10 +8,10 @@ use core::sync::atomic::{Ordering, fence};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::f2d_storage_ffi::abi::CPartDesc;
-use crate::r3_f2_gp_ffi::f2_part_ffi::format_abi::pd_level_mut;
-use crate::r3_f2_gp_ffi::l0_ffi::slab_flush::hot_widen_bounds_impl;
-use crate::r3_f2_gp_ffi::l0_ffi::{
+use crate::f2::storage::abi::base::CPartDesc;
+use crate::f2::storage::common::{corrupt_err, err_from_buf};
+use crate::f2::storage::l0::ops::slab_flush::hot_widen_bounds_impl;
+use crate::f2::storage::l0::ops::{
     CL0Bounds, INVALID_BLOCK_NUMBER, SIFT_COMB_HOT_STREAK, SIFT_L0_COLD, SIFT_L0_GC_STALE,
     SIFT_L0_HOT, SIFT_L0_HOT_MOVED, SIFT_L0_NOT_HOT, SIFT_L0_OTHER_KIND, SIFT_L0_REFUSED,
     SIFT_PT_L0_SLAB, sift_l0_hot_claim, sift_l0_hot_find, sift_l0_hot_unpin,
@@ -25,13 +25,12 @@ use crate::r3_f2_gp_ffi::l0_ffi::{
     sift_r3_l0_part_lock_release, sift_r3_l0_shm_active, sift_r3_l0_shm_dir_blk,
     sift_r3_l0_shm_heapref,
 };
-use crate::r3_f2_gp_ffi::uniq_ffi::{
+use crate::f2::storage::l0::uniq::{
     CChainStamp, CL0HeapRef, pe_key_hi, pe_key_lo, pe_part_id, sift_r3_uniq_rel_locator,
 };
-use crate::r3_f2_gp_ffi::{corrupt_err, err_from_buf};
+use crate::f2::storage::part::base::format_abi::pd_level_mut;
 
 const HELD_MAX: usize = 8;
-#[allow(unused_imports)]
 use crate::f2::consts::PART_LOCK_CHANGE;
 
 thread_local! {
@@ -516,7 +515,6 @@ pub unsafe extern "C" fn sift_r3_l0_settle(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_l0_hot_active(rel: *mut c_void, part_id: u64) -> bool {
     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
     let t = unsafe { sift_r3_l0_hot_table_try_c() };
@@ -814,7 +812,6 @@ pub unsafe extern "C" fn sift_r3_l0_hot_test_promote(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_l0_hot_test_holders(rel: *mut c_void, part_id: u64) -> u32 {
     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
     let t = unsafe { sift_r3_l0_hot_table_try_c() };

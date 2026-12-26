@@ -10,8 +10,8 @@ use sift_granule::{
     SkipIndexReader, skip_param_joins,
 };
 
-use crate::f2_store::codec::core::export_vec_buf;
-use crate::f2_store::common::corrupt_data;
+use crate::f2::storage::codec::core::export_vec_buf;
+use crate::f2::storage::common::corrupt_data;
 use crate::ffi_guard;
 
 #[derive(Copy, Clone)]

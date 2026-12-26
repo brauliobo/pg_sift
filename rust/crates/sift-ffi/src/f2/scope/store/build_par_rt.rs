@@ -5,7 +5,6 @@
 
 #[path = "build_par_rt_b.rs"]
 mod b;
-#[allow(unused_imports)]
 pub use self::b::*;
 
 pub(super) use core::cell::Cell;
@@ -26,7 +25,7 @@ pub(super) use crate::f2::cube::merge_par::sift_scope_par_merge_set_handoff;
 pub(super) use crate::f2::cube::route_api::object::{
     sift_scope_meta_close, sift_scope_meta_open_range,
 };
-pub(super) use crate::r3_f2_pc_ffi::pg_rs_call;
+pub(super) use crate::f2::storage::common::pg_rs_call;
 
 pub(super) use super::absorb_rt::sift_pg_f2_store_open;
 pub(super) use super::build_cur_bridge::{CParBudgetOut, sift_rs_f2b_solve_par_budget};
@@ -71,18 +70,11 @@ pub(super) use super::w6_structs::{
 pub(super) const MODE_MAPS: i32 = 1;
 pub(super) const MODE_BUILD: i32 = 2;
 pub(super) const BUILDER_PART: u32 = 2;
-pub(super) const SIFT_SCOPE_SPILL_BLK: usize = 64 * 1024;
-#[allow(unused_imports)]
-pub(super) use crate::abi::consts::ACCESS_SHARE_LOCK;
-#[allow(unused_imports)]
-pub(super) use crate::abi::consts::NO_LOCK;
-#[allow(unused_imports)]
-pub(super) use crate::f2::consts::EM_HLL_M;
 
-#[inline]
-pub(super) const fn maxalign(n: usize) -> usize {
-    (n + 7) & !7
-}
+pub(super) use crate::abi::consts::{ACCESS_SHARE_LOCK, NO_LOCK};
+pub(super) use crate::f2::consts::{EM_HLL_M, SIFT_SCOPE_SPILL_BLK};
+
+pub(super) use crate::f2::storage::compact::exec_core::par_api::maxalign;
 
 #[inline]
 pub(super) const fn maxalign_down(n: usize) -> usize {
@@ -102,17 +94,17 @@ pub(super) struct CParCommon {
 }
 
 #[repr(C)]
-pub(super) struct CParLeader {
-    pcxt: *mut c_void,
-    aux_workers: i32,
-    _pad0: u32,
-    snapshot: *mut c_void,
-    shared: *mut c_void,
-    parts: *mut c_void,
-    _tail: [u8; 16],
+#[derive(Debug)]
+pub struct CParLeader {
+    pub pcxt: *mut c_void,
+    pub aux_workers: i32,
+    pub _pad0: u32,
+    pub snapshot: *mut c_void,
+    pub shared: *mut c_void,
+    pub parts: *mut c_void,
+    pub _tail: [u8; 16],
 }
 
-#[allow(unused_imports)]
 pub(super) use crate::f2::storage::build::core::par::CParWorker;
 
 #[repr(C)]
@@ -561,7 +553,8 @@ pub(super) unsafe fn participate(
         wout.arg = (&raw mut sink).cast();
         spec.source = (&raw const scan.source).cast();
         let mbud = unsafe { (*mem).budget };
-        let held = unsafe { sift_pg_w6b_mem_used(mem) } + (mbud / 4).max(2 * SIFT_SCOPE_SPILL_BLK);
+        let held = unsafe { sift_pg_w6b_mem_used(mem) }
+            + (mbud / 4).max(2 * SIFT_SCOPE_SPILL_BLK as usize);
         spec.mem_budget = ((mbud - held.min(mbud / 2)) / BUILDER_PART as usize) as u64;
         spec.pool_limit = sift_f2s_obj_limit().min(spec.mem_budget / 8);
         spec.envelope = mem.cast();

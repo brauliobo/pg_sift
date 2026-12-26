@@ -4,7 +4,7 @@ pub(super) fn pass_list(
     total_granules: u32,
     all_lo: u32,
     all_hi: u32,
-    plans: *const SiftKeyPlanC,
+    plans: *const SiftCubeKeyPlanC,
     nplans: u32,
     pass_out: &mut *mut u32,
     npass_out: &mut u32,
@@ -144,8 +144,13 @@ pub(crate) unsafe fn sift_rs_f2a_scope_refresh_dirty(
     }
 
     // SAFETY: allocates plans array.
-    let plans = unsafe { palloc((ndirty as usize).max(1) * size_of::<SiftKeyPlanC>(), true) }
-        .cast::<SiftKeyPlanC>();
+    let plans = unsafe {
+        palloc(
+            (ndirty as usize).max(1) * size_of::<SiftCubeKeyPlanC>(),
+            true,
+        )
+    }
+    .cast::<SiftCubeKeyPlanC>();
     // SAFETY: gets pointer to `job->sub_granules`.
     let sub_g_ptr = unsafe { sift_f2a_rjob_sub_granules_ptr(job) };
     let mut keys = Vec::with_capacity(ndirty as usize);

@@ -19,10 +19,10 @@ use sift_f2_tier::nvmeseg::parse_tmp_pid;
 use crate::ffi_guard;
 use crate::guard::{opt_slice, opt_slice_mut};
 
-use crate::f2_store::abi::{ESRCH, LOCK_EX, LOCK_NB, flock};
-use crate::f2_store::common::check_interrupts;
-use crate::f2_store::tier::cache::{CFcEvicted, kill};
-use crate::f2_store::tier::nvmeseg::CFcLoc;
+use crate::f2::storage::abi::{ESRCH, LOCK_EX, LOCK_NB, flock};
+use crate::f2::storage::common::check_interrupts;
+use crate::f2::storage::tier::cache::{CFcEvicted, kill};
+use crate::f2::storage::tier::nvmeseg::CFcLoc;
 
 /// C-ABI mirror of `FcSlot` (`src/col/f2/tier/filecache.c`, 64 bytes).
 #[repr(C)]

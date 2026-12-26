@@ -11,7 +11,7 @@ pub mod pred_ext;
 pub mod qual_dim;
 pub mod read;
 pub mod read_ext;
-pub mod root;
+pub use crate::f2::storage::source_root as root;
 pub mod scan_arms;
 pub mod small;
 pub mod store_ops_prefetch;

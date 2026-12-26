@@ -5,8 +5,7 @@
 
 use core::ffi::{c_char, c_void};
 use core::mem::size_of;
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
@@ -31,14 +30,14 @@ use crate::f2::cube::extrema::{
     time_merge, time_sub,
 };
 use crate::f2::cube::{palloc, pfree, repalloc_or_alloc, set_err};
-use crate::f2_storage::cube::sift_dset_filter_cube_row;
+use crate::f2::storage::cube::core::sift_dset_filter_cube_row;
 
 use crate::f2::cube::common::SIFT_AGG_USECS_PER_DAY;
 use sift_abi::calendar::DAYS_1970_TO_2000;
 const SMONTH_SORTED_MAX: u32 = 16;
 
 #[inline]
-const fn floor_div(a: i64, b: i64) -> i64 {
+pub(crate) const fn floor_div(a: i64, b: i64) -> i64 {
     let q = a / b;
     let r = a % b;
     if r != 0 && ((a < 0) != (b < 0)) {

@@ -11,7 +11,7 @@ use core::sync::atomic::{AtomicU64, Ordering};
 
 use sift_f2_agg::preagg::source_rank::{LateStatsBank, SIFT_EL_COUNT, cube_has_cal_leaf};
 
-use crate::f2e_f2agg_ffi::preagg_elem_month::{CSiftPreaggCubeDesc, SIFT_PREAGG_MAX_DIMS};
+use crate::f2::agg::preagg::elem_month::{CSiftPreaggCubeDesc, SIFT_PREAGG_MAX_DIMS};
 use crate::guard::opt_slice_mut;
 
 static LOCAL_LATE_STATS: LateStatsBank = LateStatsBank::new();
@@ -71,7 +71,7 @@ static LATE_STATS_SHARED: AtomicPtr<u64> = AtomicPtr::new(ptr::null_mut());
 static LATE_STATS_UNAVAILABLE: AtomicBool = AtomicBool::new(false);
 
 #[cfg(feature = "testing")]
-use crate::r3_csys_ffi::dsmreg_entry::sift_dsm_try;
+use crate::sys::csys::dsmreg_entry::sift_dsm_try;
 
 #[cfg(feature = "testing")]
 unsafe extern "C" fn exec_late_dsm_init(ptr: *mut c_void, _arg: *mut c_void) {
@@ -161,7 +161,6 @@ pub(crate) fn sift_preagg_fallback_slug(reason: u32) -> *const c_char {
 ///
 /// # Safety
 /// `cd` must be valid when non-null.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_cube_has_cal_leaf(
     cd: *const CSiftPreaggCubeDesc,
     leaf: c_int,

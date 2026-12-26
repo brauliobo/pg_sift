@@ -9,23 +9,20 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_manifest::col_delta::SiftColDeltaEntryHdr;
 use sift_host::SiftError;
 
-use crate::f2_fsm_manifest_ffi::col_delta_types::{CSiftColDeltaPatch, CSiftColDeltaStage};
-use crate::f2_store::col_delta::{
+use crate::f2::manifest::col_delta_core::sift_col_delta_decode_col;
+use crate::f2::manifest::col_delta_types::{CSiftColDeltaPatch, CSiftColDeltaStage};
+use crate::f2::storage::abi::structs::{CSiftColSchema, CSiftF2Rel, CSiftF2Store, CSiftPartSpec};
+use crate::f2::storage::col_delta::{
     CD_ATT_TID_REMAP, CD_COMPAT_NATIVE_MVCC, CMetaCommon, check_interrupts, run_pg,
     sift_cd_pg_col_info, sift_cd_pg_host_load_info_try, sift_cd_pg_part_spec_clone_try,
     sift_cd_pg_restore_close_try, sift_cd_pg_restore_open_try, sift_cd_pg_restore_step_try,
     sift_cd_pg_vis_filter,
 };
-use crate::f2_store::common::pg_alloc_in;
-use crate::f2d_storage_ffi::abi_structs::{
-    CSiftColSchema, CSiftF2Rel, CSiftF2Store, CSiftPartSpec,
-};
-use crate::f2d_storage_ffi::err_from_buf;
-use crate::flip7_core_root::col_jsonb::sift_col_shred_reset_keys;
-use crate::r3_f2_fm_ffi::col_delta_core::sift_col_delta_decode_col;
-use crate::r3_f2_gp_ffi::l0_ffi::CStageBy;
-use crate::r3_f2_gp_ffi::l0_ffi::stage_exports::sift_r3_stage_get;
-use crate::r3_f2_gp_ffi::l0_ffi::stage_part::sift_r3_stage_pop_update;
+use crate::f2::storage::common::{err_from_buf, pg_alloc_in};
+use crate::f2::storage::l0::ops::CStageBy;
+use crate::f2::storage::l0::ops::stage_exports::sift_r3_stage_get;
+use crate::f2::storage::l0::ops::stage_part::sift_r3_stage_pop_update;
+use crate::sys::root::col::jsonb::sift_col_shred_reset_keys;
 
 /// # Safety
 /// Caller upholds `SiftF2HostOps.filter_granule_vis` invariants.

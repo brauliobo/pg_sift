@@ -2,16 +2,15 @@
 
 use core::cell::RefCell;
 use core::ffi::{c_int, c_void};
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 use sift_abi::format::SIFT_F2_FMT_2_4;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_manifest::wire::{SiftColMetaPageData, SiftMetaInlineHeader};
 use sift_f2_wire::page::crc32c;
 
-use crate::f2_fsm_manifest_ffi::core_io_ops::sift_rs_f2_meta_seal;
-use crate::f2d_storage_ffi::abi::{
+use crate::f2::manifest::core_io_ops::sift_rs_f2_meta_seal;
+use crate::f2::storage::abi::base::{
     CRelFileLocator, SIFT_PAGE_PAYLOAD, pg_alloc, sift_f2d_rel_locator,
 };
 use crate::ffi_guard;
@@ -24,9 +23,7 @@ use crate::f2::storage::abi::consts::PAGE_DATA_OFF;
 
 const SIFT_FMT_KNOWN: i32 = 1;
 use crate::abi::SIFT_META_QUARANTINED;
-#[allow(unused_imports)]
 use crate::abi::consts::SIFT_F2_META_PREFIX_QUARANTINED;
-#[allow(unused_imports)]
 use crate::f2::consts::SIFT_F24_PLANNER_COST_SYNOPSIS;
 
 /// C-ABI mirror of `SiftMetaPeek` (20 bytes).
@@ -129,9 +126,9 @@ thread_local! {
     static META_PLAN: RefCell<MetaPlanCache> = RefCell::new(MetaPlanCache::new());
 }
 
-use crate::f2_fsm_manifest_ffi::mf_rt_read::sift_struct_read_active;
+use crate::f2::manifest::mf_rt_read::sift_struct_read_active;
 
-use crate::f2d_storage_ffi::stor_pg::{
+use crate::f2::storage::root::stor_pg::{
     sift_f2d_inval_and_cid, sift_f2d_meta_read_tail_inline_uncached_try,
 };
 
@@ -189,7 +186,6 @@ unsafe fn sift_f2d_struct_read_active() -> bool {
 
 /// # Safety
 /// `locator` and `page` are valid pointers.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_meta_plan_put_page(
     locator: *const CRelFileLocator,
     page: *const u8,
@@ -302,7 +298,6 @@ unsafe fn with_meta_plan_slot(
 
 /// # Safety
 /// `locator` and `out` are valid pointers.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_meta_plan_get_meta(
     locator: *const CRelFileLocator,
     out: *mut u8,
@@ -325,7 +320,6 @@ pub unsafe extern "C" fn sift_col_meta_plan_get_meta(
 
 /// # Safety
 /// `locator` and `meta_out` are valid pointers; `inline_entries` and `n` are nullable.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_meta_plan_get_inline(
     locator: *const CRelFileLocator,
     meta_out: *mut u8,
@@ -487,18 +481,22 @@ pub unsafe extern "C" fn sift_col_meta_read_tail_inline(
 ) -> SiftColMetaPageData {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call_out(rel, SiftColMetaPageData::default(), |out, eb| {
-            sift_rs_col_meta_read_tail_inline(
-                rel,
-                inline_entries,
-                n,
-                tail_buf,
-                tail_cap,
-                tail_len_out,
-                (out as *mut SiftColMetaPageData).cast::<u8>(),
-                eb,
-            )
-        })
+        crate::f2::storage::common::pg_rs_call_out(
+            rel,
+            SiftColMetaPageData::default(),
+            |out, eb| {
+                sift_rs_col_meta_read_tail_inline(
+                    rel,
+                    inline_entries,
+                    n,
+                    tail_buf,
+                    tail_cap,
+                    tail_len_out,
+                    (out as *mut SiftColMetaPageData).cast::<u8>(),
+                    eb,
+                )
+            },
+        )
     }
 }
 
@@ -690,7 +688,6 @@ pub unsafe extern "C" fn sift_col_meta_tail_apply(
 
 /// # Safety
 /// `meta`, `tail`, and `hdr_out` are valid when non-null.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_meta_tail_check_hdr(
     meta: *const u8,
     flag: u64,

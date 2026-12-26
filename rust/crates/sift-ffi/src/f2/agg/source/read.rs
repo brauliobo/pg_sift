@@ -3,19 +3,18 @@
 
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
-use sift_abi::HostMemCtx;
 use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR};
 use sift_abi::col::{SIFT_COLS_INT, SIFT_COLS_STR, SIFT_COLS_VAR, SIFT_COLT_NUMERIC};
 use sift_abi::format::SIFT_DV_MASK_WORDS;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_f2_agg::scan::live_rows_mask;
 
-use crate::f2_fsm_manifest_ffi::col_delta_types::CSiftCell as CdCell;
-use crate::f2_part_l0_ffi::zone_verdict::SiftColDef;
-use crate::f2_source::pg_leaf::{
+use crate::f2::agg::common::{
+    err_failed, err_status, finish_out, host_alloc_in, sift_host_pg_mcxt_delete,
+};
+use crate::f2::agg::leaf::pg_leaf::{
     CF2AggGran, CF2AggGranState, CSiftTidIndexEntry, SIFT_COL_TID_IDX, cd_patch_iter_empty,
     cd_patch_next, cdi_gran_remaps, dvd_part_takes, pdel_may_hit, rd_off, sift_f2agg_mcxt_create,
     sift_f2as_pg_cd_view_tail, sift_f2as_pg_cdi_changes, sift_f2as_pg_cdi_patch_granule,
@@ -27,31 +26,31 @@ use crate::f2_source::pg_leaf::{
     sift_f2as_pg_vet_begin, sift_f2as_pg_vet_end, sift_f2as_pg_xid_cache_init,
     sift_r3_pg_mcxt_switch, wr_off,
 };
-use crate::f2_source::{err_failed, err_status, finish_out, sift_host_pg_mcxt_delete};
-use crate::f2d_storage_ffi::abi_structs::{
+use crate::f2::agg::sink::image::CSiftStrCell;
+use crate::f2::agg::source::pred::CColView;
+use crate::f2::manifest::col_delta_idx::sift_rs_cdi_walk_group;
+use crate::f2::manifest::col_delta_overlay::{
+    CSiftColDeltaGranMap, CSiftColDeltaPartMap, sift_col_delta_patches_all,
+};
+use crate::f2::manifest::col_delta_types::CSiftCell;
+use crate::f2::storage::abi::structs::{
     CSiftColSchema, CSiftF2PartPin, CSiftF2Rel, CSiftPart, CSiftPartDesc, CSiftPartitionEntry,
 };
-use crate::f2d_storage_ffi::prune_ffi::{
+use crate::f2::storage::l0::zone_verdict::SiftColDef;
+use crate::f2::storage::part::prune::{
     CF2TimeWin, sift_f2_entry_meets_time, sift_f2_part_meets_time,
 };
-use crate::f2d_storage_ffi::pull_prune_ffi::{
+use crate::f2::storage::part::pull_prune::{
     sift_f2_time_window_clean_flags, sift_rs_f2_time_window_clean,
 };
-use crate::f2d_storage_ffi::view_api::{
+use crate::f2::storage::root::view::{
     sift_f2_decode_keyp, sift_f2_decode_payloads, sift_f2_decode_view,
-};
-use crate::f2e_f2agg_ffi::host_alloc_in;
-use crate::f2e_f2agg_ffi::pred::CColView;
-use crate::f2e_f2agg_ffi::sink_ext_image::CSiftStrCell;
-use crate::r3_f2_fm_ffi::col_delta_idx::sift_rs_cdi_walk_group;
-use crate::r3_f2_fm_ffi::col_delta_overlay::{
-    CSiftColDeltaGranMap, CSiftColDeltaPartMap, sift_col_delta_patches_all,
 };
 
 const F2AGG_CTX_SIZE: usize = 1336;
 const OFF_CTX_CX: usize = 0;
-use crate::f2_source::common::sift_f2e_pg_pdel_idx_has;
-use crate::f2_source::consts::{
+use crate::f2::agg::common::sift_f2e_pg_pdel_idx_has;
+use crate::f2::agg::consts::{
     OFF_CTX_F, OFF_CTX_INDEX, OFF_CTX_SCHEMA, OFF_CTX_SNAP, OFF_CTX_VET, OFF_PART_CD, OFF_PART_CX,
     OFF_PART_D, OFF_PART_NGRANULES, OFF_PART_PIN, SIFT_CDCOL_GROUP_REPLACE,
 };
@@ -82,7 +81,7 @@ unsafe extern "C" fn grp_leaves_cb(
     _is_elem: bool,
     _elem_idx: u32,
     _elem_count: u32,
-    _cell: *const CdCell,
+    _cell: *const CSiftCell,
     arg: *mut c_void,
 ) {
     let ctx = unsafe { &*(arg.cast::<GrpLeavesCtx>()) };
@@ -285,7 +284,7 @@ unsafe fn time_window_impl(
         let _ = unsafe { sift_rs_f2_time_window_clean(index, e.cast(), w, out, err) };
     } else {
         let flags = if unsafe { (*tv).has_col_delta } {
-            unsafe { (*tv).col_delta[0] as u16 }
+            unsafe { (*tv).col_delta.magic as u16 }
         } else {
             0
         };
@@ -724,7 +723,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_f2agg_part_open(
         let dir = unsafe { (*pin).gdir };
         let ngranules = unsafe { (*part).hdr.ngranules };
         let tv = unsafe { sift_f2as_pg_cd_view_tail(plan, e) };
-        let mver = unsafe { rd_off::<u64>(plan, crate::f2_source::pg_leaf::OFF_PLAN_MVER) };
+        let mver = unsafe { rd_off::<u64>(plan, crate::f2::agg::leaf::pg_leaf::OFF_PLAN_MVER) };
         let xc = unsafe { c.cast::<u8>().add(OFF_CTX_XC).cast::<c_void>() };
         let cd = unsafe { sift_f2as_pg_cdi_snapshot_map(index, e, tv, mver, part, xc, err) };
         unsafe { sift_r3_pg_mcxt_switch(old) };

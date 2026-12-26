@@ -1,37 +1,23 @@
 //! Rust leaf wrappers & migrated CustomScanMethods (`sift_rs_scope_*`) for `f2_agg_pg_scope.c`.
-#![allow(unused_imports, dead_code)]
 
-use core::ffi::{c_char, c_int, c_void};
-use core::mem::{size_of, zeroed};
+use core::ffi::{c_char, c_void};
+use core::mem::size_of;
 use core::ptr;
 
-use sift_abi::agg::{
-    SAGG_C_F64, SAGG_C_TEXT, SAGG_COUNT_STAR, SIFT_CELL_INT, SIFT_VEC_LEN, SIFT_VEC_WORDS,
-    SVEC_DATUM, SVEC_STRVIEW,
-};
-use sift_abi::col::SIFT_COLS_INT;
-use sift_abi::pg::{
-    BOOLOID, BYTEAOID, FLOAT8OID, INT2OID, INT4OID, INT8OID, INVALID_BUFFER, JSONBOID, TEXTOID,
-};
+use sift_abi::pg::{BYTEAOID, INT4OID};
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
-use sift_f2_agg::scope::exec_ext::ScopeSpanC;
 
-use crate::f2_storage::cube::SiftScopeShapeC;
-use crate::f2e_f2agg_ffi::leaf_bridge::{
-    A_BMS_OP, A_DATUM_OP, A_ERR_OP, A_FUNC_TZ_OP, A_LIST_OP, A_MCXT_CREATE, A_MEM_ALLOC,
-    A_MEM_TRACKER, A_NODE_UNPACK, A_REL_META, A_REL_OPEN_CLOSE, A_STAT_PHASE, A_STR_NODE,
-    A_TYPE_OP, F2AggLeafArgs, call_a, call_c, pg_bms_is_member, pg_list_len, pg_list_nth,
-    pg_mcxt_alloc, pg_mcxt_current, pg_mcxt_switch, pg_pfree,
+use crate::f2::agg::common::sift_host_pg_mcxt_delete;
+use crate::f2::scope::common::Datum;
+use crate::f2::scope::exec::run::abi::CScopeStateTail;
+use crate::f2::storage::cube::core::SiftScopeShapeC;
+use crate::f2::storage::leaf_bridge::{
+    A_DATUM_OP, A_ERR_OP, A_FUNC_TZ_OP, A_MCXT_CREATE, A_MEM_TRACKER, A_REL_META, A_STAT_PHASE,
+    A_TYPE_OP, F2AggLeafArgs, call_a, call_c, pg_mcxt_alloc, pg_mcxt_switch, pg_pfree,
 };
-use crate::r3_f2as_ffi::{sift_host_pg_mcxt_delete, sift_host_pg_mcxt_reset};
-use crate::r3_f2su_ffi::Datum;
-use crate::r3_f2su_ffi::scope_run::abi::{CScopeStateTail, SCOPE_COL_KEY, SCOPE_COL_MONTH};
 
-#[allow(unused_imports)]
 use crate::abi::consts::SIFT_BUDGET_WORK_MEM;
-use crate::f2::agg::consts::C_COLLATION_OID;
-use crate::f2::agg::consts::INT4_LESS_OP;
-use crate::f2::agg::consts::SIFT_SERVE_DELTA_CUBE;
+use crate::f2::agg::consts::{C_COLLATION_OID, INT4_LESS_OP};
 
 #[repr(C)]
 pub struct F2sMergePgCtx {
@@ -47,7 +33,7 @@ pub struct F2sMergePgCtx {
 }
 
 pub(crate) unsafe fn f2s_pg_state_tail(st: *mut c_void) -> *mut CScopeStateTail {
-    let a = unsafe { crate::f2e_f2agg_ffi::leaf_bridge::qc(201, 0, 0, &[st]) };
+    let a = unsafe { crate::f2::storage::leaf_bridge::qc(201, 0, 0, &[st]) };
     a.p[0].cast()
 }
 
@@ -58,7 +44,7 @@ pub(crate) unsafe fn f2s_pg_scope_view(
     ints: *mut i32,
 ) {
     let _a = unsafe {
-        crate::f2e_f2agg_ffi::leaf_bridge::qc(
+        crate::f2::storage::leaf_bridge::qc(
             201,
             1,
             0,
@@ -183,7 +169,7 @@ pub(crate) unsafe fn f2s_pg_merge_op(
                 unsafe { call_c(200, &mut a, ptr::null_mut()) };
                 a.p[0] = r.get;
                 unsafe { call_c(200, &mut a, ptr::null_mut()) };
-                let _ft = unsafe { crate::f2e_f2agg_ffi::leaf_bridge::qc(201, 2, 13, &[r.desc]) };
+                let _ft = unsafe { crate::f2::storage::leaf_bridge::qc(201, 2, 13, &[r.desc]) };
             }
             unsafe { sift_host_pg_mcxt_delete(r.cx.cast(), ptr::null_mut()) };
         }
@@ -393,7 +379,7 @@ pub(crate) unsafe fn f2s_pg_merge_sort_io(
         if has_key {
             c += 1;
             let (st, val, _) =
-                unsafe { crate::f2e_f2agg_ffi::leaf_bridge::pg_slot_getattr(mc.get, c, err) };
+                unsafe { crate::f2::storage::leaf_bridge::pg_slot_getattr(mc.get, c, err) };
             if st != SiftStatus::Ok {
                 return st;
             }
@@ -403,14 +389,14 @@ pub(crate) unsafe fn f2s_pg_merge_sort_io(
         }
         c += 1;
         let (st, mo_val, _) =
-            unsafe { crate::f2e_f2agg_ffi::leaf_bridge::pg_slot_getattr(mc.get, c, err) };
+            unsafe { crate::f2::storage::leaf_bridge::pg_slot_getattr(mc.get, c, err) };
         if st != SiftStatus::Ok {
             return st;
         }
         unsafe { *mo_io = mo_val as i32 };
         c += 1;
         let (st, pay_val, _) =
-            unsafe { crate::f2e_f2agg_ffi::leaf_bridge::pg_slot_getattr(mc.get, c, err) };
+            unsafe { crate::f2::storage::leaf_bridge::pg_slot_getattr(mc.get, c, err) };
         if st != SiftStatus::Ok {
             return st;
         }

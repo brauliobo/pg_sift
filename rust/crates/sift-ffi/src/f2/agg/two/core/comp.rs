@@ -14,16 +14,16 @@ use sift_f2_agg::preagg::plan_live::{find_dict_str_code, match_companion_dims};
 use sift_f2_agg::two_preagg::comp_exec::{TwoGranSet, lookup_common_distinct};
 
 use crate::agg_core::plan::star_abi::CSiftStarDim;
-use crate::f2_source::err_failed;
-use crate::f2d_storage_ffi::abi_structs::{CSiftColSchema, CSiftPartDesc};
-use crate::f2e_f2agg_ffi::preagg_dist::{
+use crate::f2::agg::common::err_failed;
+use crate::f2::agg::preagg::dist::{
     sift_agg_preagg_find_dim_kind, sift_agg_preagg_zone_const_col_ok,
     sift_agg_preagg_zone_const_part_ok,
 };
-use crate::f2e_f2agg_ffi::preagg_elem::sift_agg_preagg_find_meas;
-use crate::f2e_f2agg_ffi::preagg_elem_month::{
+use crate::f2::agg::preagg::elem::sift_agg_preagg_find_meas;
+use crate::f2::agg::preagg::elem_month::{
     CSiftF2GranOffer, CSiftPreaggCubeDesc, SIFT_PREAGG_MAX_DIMS,
 };
+use crate::f2::storage::abi::structs::{CSiftColSchema, CSiftPartDesc};
 use crate::guard::opt_slice;
 use crate::r3_aex_ffi::agg_tail_ffi::sift_agg_ldim_keys_unique;
 
@@ -408,7 +408,7 @@ pub(crate) unsafe fn two_preagg_bind_ext_part(
             let phys = offer_leaf(offer, raw);
             let sc = &*offer
                 .schema
-                .cast::<crate::f2c_preagg_derived_ffi::preagg_decl::SiftColSchema>();
+                .cast::<crate::f2::preagg::decl::SiftColSchema>();
             let col = sc.cols.add(raw as usize);
             let mut kname: *const c_char = ptr::null();
             let mut klen: c_int = 0;
@@ -555,7 +555,7 @@ pub(crate) unsafe fn two_preagg_bind_ext_part(
                         );
                         let Some(th) = enum_hash_collision_free(
                             offs,
-                            unsafe {
+                            {
                                 core::slice::from_raw_parts(
                                     bytes.as_ptr().cast::<u8>(),
                                     bytes.len(),
@@ -606,7 +606,7 @@ pub(crate) unsafe fn two_preagg_bind_ext_part(
                         );
                         i64::from(find_dict_str_code(
                             offs,
-                            unsafe {
+                            {
                                 core::slice::from_raw_parts(
                                     bytes.as_ptr().cast::<u8>(),
                                     bytes.len(),

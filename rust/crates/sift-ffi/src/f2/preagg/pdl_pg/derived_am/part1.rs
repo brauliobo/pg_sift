@@ -323,7 +323,7 @@ pub unsafe extern "C" fn sift_rs_pdl_amvacuumcleanup(
                 "could not be checked during vacuum cleanup",
             )?;
             let async_avail = derived_refresh_mode_rs(index) == PDL_DERIVED_ASYNC && {
-                crate::maint_pg_ffi::runtime::sift_maint_here_available()
+                crate::sys::maint::runtime::sift_maint_here_available()
             };
             if err {
                 if !unsafe {
@@ -404,7 +404,7 @@ pub unsafe extern "C" fn sift_rs_pdl_ambuild(
         }
         #[cfg(feature = "testing")]
         unsafe {
-            crate::f2d_storage_ffi::test_sql::stats::sift_f2_build_stats_reset();
+            crate::f2::storage::test_sql::stats::sift_f2_build_stats_reset();
         }
         let _pp = call_a(6, &[index], &[], &[1, 2])?;
         let _ph = call_a(6, &[heap], &[], &[1, 3])?;
@@ -453,8 +453,8 @@ pub unsafe extern "C" fn sift_rs_pdl_ambuild(
         qa(2, result, total_rows as usize as *const c_void, 10);
         let db = qa(1, ptr::null(), ptr::null(), 8) as u32;
         unsafe {
-            crate::tbc_rest_ffi::maint_snapshot::sift_maint_clear_job_err(
-                crate::maint_pg_ffi::runtime::sift_maint_table().cast(),
+            crate::sys::shm::maint_snapshot::sift_maint_clear_job_err(
+                crate::sys::maint::runtime::sift_maint_table().cast(),
                 db,
                 idx_oid,
                 10, // SIFT_MK_DERIVED_REFRESH
@@ -511,7 +511,7 @@ pub unsafe extern "C" fn sift_derived_queue_change(
         f2c_phase_visit(153);
         if qa(0, base, ptr::null(), 3) == PDL_RELPERSISTENCE_TEMP
             || qa(1, ptr::null(), ptr::null(), 10) != 0
-            || !crate::maint_pg_ffi::runtime::sift_maint_here_available()
+            || !crate::sys::maint::runtime::sift_maint_here_available()
         {
             return Ok(());
         }

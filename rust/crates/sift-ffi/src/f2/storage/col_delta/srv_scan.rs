@@ -9,44 +9,42 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_agg::col_delta::srv_validate::find_unique_point_row;
 use sift_host::SiftError;
 
-use crate::f2_fsm_manifest_ffi::col_delta_types::CSiftColDeltaTarget;
-use crate::f2_store::col_delta::remap::committed_or_current_cb;
-use crate::f2_store::col_delta::{
+use crate::f2::agg::scan::zones::sift_f2_zones_leaves;
+use crate::f2::agg::source::pred::eval::sift_f2_undecided;
+use crate::f2::manifest::col_delta_core::CSiftColDeltaChain;
+use crate::f2::manifest::col_delta_core::chain::sift_col_delta_chain_free;
+use crate::f2::manifest::col_delta_idx::patch::exports::{
+    sift_rs_cdi_exceptions, sift_rs_cdi_patch_granule_att, sift_rs_cdi_schema_parent,
+};
+use crate::f2::manifest::col_delta_idx::patch::sift_rs_cdi_remap_tids;
+use crate::f2::manifest::col_delta_idx::remap::sift_rs_cd_remap_build;
+use crate::f2::manifest::col_delta_idx::{CColView, CSiftCdRemapMap, CSiftVariantExcSummary};
+use crate::f2::manifest::col_delta_overlay::iter::sift_rs_col_delta_part_map_free;
+use crate::f2::manifest::col_delta_overlay::map::{
+    sift_rs_col_delta_build_part_map, sift_rs_col_delta_part_map_take,
+};
+use crate::f2::manifest::col_delta_overlay::{
+    CSiftColDeltaGranMap, CSiftColDeltaPartMap, sift_col_delta_collector_free,
+    sift_rs_col_delta_collector_new,
+};
+use crate::f2::manifest::col_delta_types::CSiftColDeltaTarget;
+use crate::f2::storage::abi::base::{CColDef, CColPred, CGranuleDesc, CVariantExcSummary};
+use crate::f2::storage::abi::structs::{
+    CSiftColSchema, CSiftF2PartPin, CSiftF2Rel, CSiftPart, CSiftPartTailView, CSiftPartitionEntry,
+};
+use crate::f2::storage::col_delta::remap::committed_or_current_cb;
+use crate::f2::storage::col_delta::{
     CCdOps, CCdPrune, CCdScanInfo, CD_ATT_TID_REMAP, CD_PARTENTRY_HAS_COL_DELTA, CXidCache,
-    McxtGuard, cd_att_bit, cd_corrupt, cd_serial_err, run_pg, run_pg_out,
+    McxtRestoreGuard, cd_att_bit, cd_corrupt, cd_serial_err, run_pg, run_pg_out,
     sift_cd_pg_chain_load_try, sift_cd_pg_col_delta_point_try, sift_cd_pg_col_info,
     sift_cd_pg_delta_changes, sift_cd_pg_mcxt_op, sift_cd_pg_misc_hook,
     sift_cd_pg_point_row_read_try, sift_cd_pg_rel_info, sift_cd_pg_scan_info,
     sift_cd_pg_scan_set_cd, sift_cd_pg_snapshot_map_try, sift_cd_pg_vis_inserted,
     sift_cd_pg_xid_cache_init, sift_col_delta_ops_make, sift_r3_host_alloc_exact_cx,
 };
-use crate::f2_store::common::pg_alloc_in;
-use crate::f2_store::common::pg_mcxt_delete;
-use crate::f2d_storage_ffi::abi::{CColDef, CColPred, CGranuleDesc, CVariantExcSummary};
-use crate::f2d_storage_ffi::abi_structs::{
-    CSiftColSchema, CSiftF2PartPin, CSiftF2Rel, CSiftPart, CSiftPartTailView, CSiftPartitionEntry,
-};
-use crate::f2d_storage_ffi::err_from_buf;
-use crate::f2d_storage_ffi::trampolines_api::sift_f2_pin_exc;
-use crate::f2e_f2agg_ffi::pred::eval::sift_f2_undecided;
-use crate::f2e_f2agg_ffi::scan_zones::sift_f2_zones_leaves;
-use crate::r3_f2_fm_ffi::col_delta_core::CSiftColDeltaChain;
-use crate::r3_f2_fm_ffi::col_delta_core::chain::sift_col_delta_chain_free;
-use crate::r3_f2_fm_ffi::col_delta_idx::patch::exports::{
-    sift_rs_cdi_exceptions, sift_rs_cdi_patch_granule_att, sift_rs_cdi_schema_parent,
-};
-use crate::r3_f2_fm_ffi::col_delta_idx::patch::sift_rs_cdi_remap_tids;
-use crate::r3_f2_fm_ffi::col_delta_idx::remap::sift_rs_cd_remap_build;
-use crate::r3_f2_fm_ffi::col_delta_idx::{CColView, CSiftCdRemapMap, CSiftVariantExcSummary};
-use crate::r3_f2_fm_ffi::col_delta_overlay::iter::sift_rs_col_delta_part_map_free;
-use crate::r3_f2_fm_ffi::col_delta_overlay::map::{
-    sift_rs_col_delta_build_part_map, sift_rs_col_delta_part_map_take,
-};
-use crate::r3_f2_fm_ffi::col_delta_overlay::{
-    CSiftColDeltaGranMap, CSiftColDeltaPartMap, sift_col_delta_collector_free,
-    sift_rs_col_delta_collector_new,
-};
-use crate::r3_f2_gp_ffi::granule_part_ffi::read_tids::sift_r3_part_read_tids;
+use crate::f2::storage::common::{err_from_buf, pg_alloc_in, pg_mcxt_delete};
+use crate::f2::storage::granule::part::read_tids::sift_r3_part_read_tids;
+use crate::f2::storage::root::trampolines::sift_f2_pin_exc;
 
 use sift_abi::col::{SIFT_COLOP_EQ as ABI_COLOP_EQ, SIFT_COLS_INT};
 
@@ -204,7 +202,6 @@ pub unsafe extern "C" fn sift_cdi_remap_load(
 
 /// # Safety
 /// Backing entrypoint for C shim `sift_cdi_part_map`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cdi_part_map(
     rel: *mut c_void,
     e: *const CSiftPartitionEntry,
@@ -354,7 +351,7 @@ unsafe fn point_row_impl(
     let mut nulls = vec![false; n];
     let read_res = {
         // SAFETY: switches into `tmp` and restores on drop.
-        let _g = unsafe { McxtGuard::switch_to(tmp) };
+        let _g = unsafe { McxtRestoreGuard::switch_to(tmp) };
         let mut reb = SiftErrBuf::zeroed();
         let rst = unsafe {
             sift_cd_pg_point_row_read_try(
@@ -473,7 +470,7 @@ unsafe fn point_map_impl(
     };
     unsafe { slot_drop(dst)? };
     // SAFETY: switches into `dst.cx` and restores on drop.
-    let _g = unsafe { McxtGuard::switch_to((*dst).cx) };
+    let _g = unsafe { McxtRestoreGuard::switch_to((*dst).cx) };
     let mut collector = ptr::null_mut();
     let mut ceb = SiftErrBuf::zeroed();
     // SAFETY: creates collector in current PG context.
@@ -577,7 +574,7 @@ unsafe fn scan_begin_part_impl(
     unsafe { slot_drop(dst)? };
     sl.part_id = pid;
     sl.part_gen = pgen;
-    let _g = unsafe { McxtGuard::switch_to(sl.cx) };
+    let _g = unsafe { McxtRestoreGuard::switch_to(sl.cx) };
     let mut map_out: *const c_void = ptr::null();
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: opens snapshot map under `SIFT_HOST_TRY`.
@@ -634,7 +631,7 @@ unsafe fn map_exceptions_impl(
     // SAFETY: reads `s->cx` and `s->cd`.
     let mut info: CCdScanInfo = unsafe { zeroed() };
     unsafe { sift_cd_pg_scan_info(s, &mut info) };
-    let _g = unsafe { McxtGuard::switch_to(info.cx) };
+    let _g = unsafe { McxtRestoreGuard::switch_to(info.cx) };
     let mut out: *const CSiftVariantExcSummary = ptr::null();
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: calls Rust exceptions merger directly.
@@ -733,7 +730,7 @@ pub(crate) unsafe fn sift_cdi_part_patches(
                 *npatch = 0;
                 return Ok(ptr::null());
             }
-            let _g = McxtGuard::switch_to(info.cx);
+            let _g = McxtRestoreGuard::switch_to(info.cx);
             let mut res: *const CSiftVariantExcSummary = ptr::null();
             let mut eeb = SiftErrBuf::zeroed();
             let st = sift_rs_cdi_exceptions(
@@ -776,7 +773,6 @@ pub unsafe extern "C" fn sift_cdi_map_granule(
 
 /// # Safety
 /// Backing entrypoint for C shim `sift_cdi_map_remaps`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cdi_map_remaps(map: *const CSiftColDeltaPartMap, g: u32) -> bool {
     // SAFETY: checks TID remap bit in granule map bloom.
     unsafe { gran_remaps(sift_cdi_map_granule(map, g)) }

@@ -1,12 +1,12 @@
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
-use crate::f2_part_l0_ffi::zone_verdict::{
+use crate::f2::agg::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
+use crate::f2::agg::preagg::scope::CSiftKeyDict;
+use crate::f2::storage::l0::zone_verdict::{
     SiftColDef, SiftColPred, SiftColValUnion, SiftColValue, SiftZone, ZoneVerdict,
     sift_f2_zone_verdict,
 };
-use crate::f2e_f2agg_ffi::preagg_elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
-use crate::f2e_f2agg_ffi::preagg_scope::CSiftKeyDict;
 
 use super::*;
 use sift_abi::SiftErrBuf;
@@ -15,7 +15,6 @@ use sift_abi::SiftErrBuf;
 ///
 /// # Safety
 /// `spec`, `first`, `defs`, `pred`, and `leaf_out` must be valid pointers.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_filter_pred_zone_leaf(
     spec: *const c_void,
     first: *const c_int,
@@ -30,7 +29,7 @@ pub unsafe extern "C" fn sift_agg_filter_pred_zone_leaf(
     let mut pi = CFilterPredInfo::default();
     // SAFETY: valid pointers.
     unsafe {
-        crate::f2e_f2agg_ffi::fcol_spec_counts(spec, &mut nfcols, &mut nfilters, &mut ndims);
+        crate::f2::agg::abi_readers::fcol_spec_counts(spec, &mut nfcols, &mut nfilters, &mut ndims);
         sift_f2e_pg_pred_info(pred, &mut pi);
     }
     if pi.vec < 0 || pi.vec >= nfcols {
@@ -38,7 +37,7 @@ pub unsafe extern "C" fn sift_agg_filter_pred_zone_leaf(
     }
     let mut fc = CFcolInfo::default();
     // SAFETY: `pi.vec < nfcols`.
-    unsafe { crate::f2e_f2agg_ffi::fcol_at(spec, pi.vec, &mut fc) };
+    unsafe { crate::f2::agg::abi_readers::fcol_at(spec, pi.vec, &mut fc) };
     if fc.src != SAGG_SRC_ATTR || fc.jleaf != 0 || fc.derive != 0 || fc.attno <= 0 {
         return false;
     }
@@ -86,7 +85,6 @@ pub unsafe extern "C" fn sift_agg_filter_pred_zone_leaf(
 ///
 /// # Safety
 /// `def`, `pred`, and `z` must be valid pointers.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_filter_pred_zone_match(
     def: *const SiftColDef,
     leaf: c_int,
@@ -413,7 +411,7 @@ unsafe extern "C" fn clause_zone_empty_sample_cb(
             flags: 0,
         };
         // SAFETY: reads zone from section.
-        if !unsafe { crate::f2e_f2agg_ffi::read_zone_at(rel, part, zs, fleaf, g, &mut z) } {
+        if !unsafe { crate::f2::agg::abi_readers::read_zone_at(rel, part, zs, fleaf, g, &mut z) } {
             return false;
         }
         // SAFETY: `fleaf < ndefs`.
@@ -471,7 +469,7 @@ pub(crate) unsafe fn sift_agg_preagg_residual_empty(
         return false;
     }
     // SAFETY: checks SEC_ZONES presence and length.
-    if !unsafe { crate::f2e_f2agg_ffi::residual_has_zones_sec(o) } {
+    if !unsafe { crate::f2::agg::abi_readers::residual_has_zones_sec(o) } {
         return false;
     }
     // SAFETY: `info.fc` is non-null.

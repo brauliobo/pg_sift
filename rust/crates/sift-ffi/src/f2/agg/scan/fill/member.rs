@@ -21,16 +21,14 @@ use super::pg_scan_host::{
     sift_pg_scan_rel_meta, sift_pg_sf_json_op, sift_pg_sf_stat_op,
 };
 use super::{CAggCol, CAggDocCacheEntry, CAggMember, CAggScan, text_view_at};
-use crate::agg_exec_f2_ffi::CSiftStrView;
-use crate::agg_exec_f2_ffi::expr_str::CSiftAggCol;
-use crate::f2_part_l0_ffi::zone_verdict::SiftColDef;
-use crate::f2e_f2agg_ffi::agg_source_batch::dict_code_rust;
-use crate::f2e_f2agg_ffi::pred::CColView;
-use crate::f2e_f2agg_ffi::{host_alloc_in, host_realloc_ptr};
-use crate::flip5_agg_exec::CSiftGranuleDict;
+use crate::agg_core::exec::expr_str::CSiftAggCol;
+use crate::agg_core::exec::{CSiftGranuleDict, CSiftStrView};
+use crate::f2::agg::common::{err_failed, err_status, host_alloc_in, host_realloc_ptr};
+use crate::f2::agg::scan::batch::dict_code_rust;
+use crate::f2::agg::source::pred::CColView;
+use crate::f2::storage::common::pg_rs_call;
+use crate::f2::storage::l0::zone_verdict::SiftColDef;
 use crate::r3_aex_ffi::agg_abi::CSiftAggScanStats;
-use crate::r3_f2_pc_ffi::pg_rs_call;
-use crate::r3_f2as_ffi::{err_failed, err_status};
 
 const SIFT_EL_MAP_DICT_RESOLUTIONS: c_int = 4;
 const SIFT_EL_PARENT_DETOASTS: c_int = 6;
@@ -38,7 +36,6 @@ const SIFT_EL_DOC_REREADS: c_int = 7;
 const SIFT_EL_DOC_REREAD_CACHE_HITS: c_int = 8;
 
 use crate::f2::agg::consts::SAGG_JX_RAISES;
-#[allow(unused_imports)]
 use crate::f2::consts::SAGG_JX_VALUE;
 const SAGG_JX_INEXACT: c_int = 3;
 const F8_EXACT_LIMIT: f64 = 9_007_199_254_740_992.0;
@@ -311,7 +308,6 @@ pub unsafe extern "C" fn sift_f2_agg_doc_cache_get(
 ///
 /// # Safety
 /// All pointers must match `sift_f2_agg_dict_resolve_cached` in `col/f2/agg/late_stats.h`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_agg_dict_resolve_cached(
     cache_dict: *mut *const CSiftGranuleDict,
     cache_gen: *mut u64,

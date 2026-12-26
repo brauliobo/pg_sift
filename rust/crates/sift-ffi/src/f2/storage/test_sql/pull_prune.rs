@@ -2,39 +2,40 @@
 
 use core::ffi::{c_int, c_void};
 use core::mem::zeroed;
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_host::SiftError;
 use sift_planner::unnest_exec::CSiftUnnestCursor;
 
-use crate::agg2_planner_ffi::unnest_core::{
+use crate::agg_core::exec::CSiftGranuleDict;
+use crate::agg_core::plan::unnest_core::{
     CSiftUnnestIn, sift_unnest_any, sift_unnest_count_codes, sift_unnest_done,
     sift_unnest_elem_mask, sift_unnest_expand, sift_unnest_semi, sift_unnest_weights,
 };
-use crate::f2d_storage_ffi::abi::{CColDef, CColPred, CColValue};
-use crate::f2d_storage_ffi::test_sql::format_vis_zone::CF2tColSchema;
-use crate::f2d_storage_ffi::test_sql::host::{
+use crate::f2::agg::sink::core::sift_f2_pull_stats;
+use crate::f2::agg::sink::slice::{CSiftF2ElemStream, CSiftF2PullGroup, CSiftF2PullSpec};
+use crate::f2::agg::source::small::{CSiftF2ExtBatch, CSiftF2PullCol};
+use crate::f2::storage::abi::base::{CColDef, CColPred, CColValue};
+use crate::f2::storage::abi::granule_gp::CSiftVec;
+use crate::f2::storage::test_sql::format_vis_zone::CF2tColSchema;
+use crate::f2::storage::test_sql::host::{
     F2tCall, LOCK_ACCESS_SHARE, REL_CLOSE_INDEX, REL_OPEN_PG_INDEX, RelGuard, SqlRet,
     arg_array_copy, arg_bool, arg_i32, arg_oid, arg_string, arg_text_array, d_i64, datum_record,
     datum_text, err_msg, host_call, pg_xact_ctx,
 };
-use crate::flip5_agg_exec::CSiftGranuleDict;
-use crate::r3_f2_gp_ffi::granule_abi::CSiftVec;
-use crate::r3_f2as_ffi::agg_small::{CSiftF2ExtBatch, CSiftF2PullCol};
-use crate::r3_f2as_ffi::sink_ext_core::sift_f2_pull_stats;
-use crate::r3_f2as_ffi::sink_ext_slice::{CSiftF2ElemStream, CSiftF2PullGroup, CSiftF2PullSpec};
 
 const TP_MAX: usize = 8;
 const VEC_LEN: usize = 2048;
 const VEC_WORDS: usize = VEC_LEN / 64;
 
-const COLOP_EQ: i32 = 1;
+use crate::f2::consts::COLOP_EQ;
 const COLOP_NE: i32 = 2;
 const COLOP_LT: i32 = 3;
-const COLOP_LE: i32 = 4;
+
+use crate::f2::consts::COLOP_LE;
 const COLOP_GT: i32 = 5;
-const COLOP_GE: i32 = 6;
+
+use crate::f2::consts::COLOP_GE;
 
 const COLK_SCALAR: u8 = 1;
 const COLK_GROUP: u8 = 2;
@@ -70,7 +71,6 @@ struct CF2tPullStats {
     _aio_blocks: i64,
 }
 
-#[allow(unused_imports)]
 use crate::f2::storage::test_sql::enc::CStrViewRaw;
 
 #[derive(Copy, Clone, Default)]

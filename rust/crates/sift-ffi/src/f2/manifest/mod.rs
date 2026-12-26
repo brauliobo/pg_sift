@@ -73,77 +73,32 @@ pub use common::*;
 /// Transitional alias module preserving `crate::f2_fsm_manifest_ffi::*` paths.
 #[allow(unused_imports)]
 pub mod legacy_fsm {
-    pub use super::aux as manifest_aux;
-    pub use super::batch as manifest_batch_ffi;
-    pub use super::col_delta_batch as col_delta_batch_ffi;
-    pub use super::col_delta_coalesce as col_delta_coalesce_ffi;
-    pub use super::col_delta_types;
     pub use super::common::*;
-    pub use super::core as manifest_core;
-    pub use super::core_f2_dsm_rt;
-    pub use super::core_f2_leaf;
-    pub use super::core_f2_wrap_f2i;
-    pub use super::core_f2_wrap_f2r;
-    pub use super::core_f2_wrap_mf;
-    pub use super::core_f2_wrap_pg;
-    pub use super::core_io_ops;
-    pub use super::core_walk_meta as core_walk_meta_ffi;
-    pub use super::fsm_alloc as fsm_alloc_ffi;
-    pub use super::fsm_check;
-    pub use super::fsm_core;
-    pub use super::fsm_ops;
-    pub use super::fsm_ops_ext;
-    pub use super::fsm_repack as fsm_repack_ffi;
-    pub use super::fsm_rt_chain;
-    pub use super::fsm_rt_core;
-    pub use super::fsm_rt_lists;
-    pub use super::fsm_rt_r3;
-    pub use super::fsm_rt_reclaim;
-    pub use super::fsm_rt_release;
-    pub use super::fsm_rt_slab;
-    pub use super::fsm_rt_struct;
-    pub use super::fsm_rt_sweep;
-    pub use super::fsm_slab_sweep as fsm_slab_sweep_ffi;
-    pub use super::journal_pack as journal_pack_ffi;
-    pub use super::mf_io;
-    pub use super::mf_rt_aux;
-    pub use super::mf_rt_edit;
-    pub use super::mf_rt_owners;
-    pub use super::mf_rt_read;
-    pub use super::mf_rt_tail;
-    pub use super::mf_rt_write;
-    pub use super::mf_state;
-    pub use super::ops as manifest_ops;
-    pub use super::owners_batch as manifest_owners_batch_ffi;
-    pub use super::pg_io;
-    pub use super::prog_vm_rt;
-    pub use super::rt_bulk as f2_rt_bulk;
-    pub use super::rt_inspect as f2_rt_inspect;
-    pub use super::rt_inspect_ops as f2_rt_inspect_ops;
-    pub use super::rt_io_meta as f2_rt_io_meta;
-    pub use super::rt_walk as f2_rt_walk;
-    pub use super::slab_reclaim_api;
-    pub use super::vm_xlog_rt;
-    pub use super::wide_cache_rt;
+    pub use super::{
+        aux as manifest_aux, batch as manifest_batch_ffi, col_delta_batch as col_delta_batch_ffi,
+        col_delta_coalesce as col_delta_coalesce_ffi, col_delta_types, core as manifest_core,
+        core_f2_dsm_rt, core_f2_leaf, core_f2_wrap_f2i, core_f2_wrap_f2r, core_f2_wrap_mf,
+        core_f2_wrap_pg, core_io_ops, core_walk_meta as core_walk_meta_ffi,
+        fsm_alloc as fsm_alloc_ffi, fsm_check, fsm_core, fsm_ops, fsm_ops_ext,
+        fsm_repack as fsm_repack_ffi, fsm_rt_chain, fsm_rt_core, fsm_rt_lists, fsm_rt_r3,
+        fsm_rt_reclaim, fsm_rt_release, fsm_rt_slab, fsm_rt_struct, fsm_rt_sweep,
+        fsm_slab_sweep as fsm_slab_sweep_ffi, journal_pack as journal_pack_ffi, mf_io, mf_rt_aux,
+        mf_rt_edit, mf_rt_owners, mf_rt_read, mf_rt_tail, mf_rt_write, mf_state,
+        ops as manifest_ops, owners_batch as manifest_owners_batch_ffi, pg_io, prog_vm_rt,
+        rt_bulk as f2_rt_bulk, rt_inspect as f2_rt_inspect, rt_inspect_ops as f2_rt_inspect_ops,
+        rt_io_meta as f2_rt_io_meta, rt_walk as f2_rt_walk, slab_reclaim_api, vm_xlog_rt,
+        wide_cache_rt,
+    };
 }
 
 /// Transitional alias module preserving `crate::r3_f2_fm_ffi::*` paths.
 #[allow(unused_imports)]
 pub mod legacy_r3 {
-    pub use super::col_delta_core;
-    pub use super::col_delta_diff;
-    pub use super::col_delta_idx;
-    pub use super::col_delta_overlay;
-    pub use super::col_vac_sparse;
     pub use super::common::*;
-    pub use super::core_ext_vis;
-    pub use super::fm_entry as fm_entry_ffi;
-    pub use super::fm_leaf;
-    pub use super::fsm_entry as fsm_entry_ffi;
-    pub use super::fsm_quarantine;
-    pub use super::fsm_rehome_coalesce;
-    pub use super::fsm_release_guard;
-    pub use super::fsm_shrink;
-    pub use super::tail_xlog as manifest_tail_xlog;
-    pub use super::tierdir as manifest_tierdir;
+    pub use super::{
+        col_delta_core, col_delta_diff, col_delta_idx, col_delta_overlay, col_vac_sparse,
+        core_ext_vis, fm_entry as fm_entry_ffi, fm_leaf, fsm_entry as fsm_entry_ffi,
+        fsm_quarantine, fsm_rehome_coalesce, fsm_release_guard, fsm_shrink,
+        tail_xlog as manifest_tail_xlog, tierdir as manifest_tierdir,
+    };
 }

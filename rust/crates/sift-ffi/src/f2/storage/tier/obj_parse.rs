@@ -2,8 +2,7 @@
 //! and range cover (`src/col/f2/tier/obj.c`), part 2 of 2 (with `tier_obj.rs`).
 
 use core::ffi::c_void;
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_f2_tier::obj::{
     ParsedV2IdxBlock, parse_base_tail, parse_header, parse_v2_idx_block, parse_v2_root,
@@ -11,12 +10,11 @@ use sift_f2_tier::obj::{
 };
 use sift_f2_tier::wire::{RemoteFooter, RemotePartHeader, RemoteRange};
 
-use crate::f2_store::common::host_palloc_copy;
-use crate::f2_store::common::host_palloc_slice;
-use crate::f2_store::tier::core::{
+use crate::f2::storage::common::{host_palloc_copy, host_palloc_slice};
+use crate::f2::storage::tier::core::{
     SIFT_TIER_E_ARG, SIFT_TIER_OK, SiftTierErrC, map_tier_status, write_tier_err,
 };
-use crate::f2_store::tier::obj::{
+use crate::f2::storage::tier::obj::{
     SiftRemoteIdxEntryC, SiftRemotePartHeaderC, SiftRemoteRangeC, SiftRemoteRootMetaC,
     SiftTierPartRefC,
 };

@@ -8,19 +8,19 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::c_host::{sift_host_hash_bytes, sift_host_hash_u32_ext};
-use crate::f2_part_l0_ffi::rowbuf_reorder::sift_rowbuf_permute;
-use crate::f2_part_l0_ffi::rowbuf_sort::sift_rowbuf_cmp_val;
-use crate::f2d_storage_ffi::abi::CColIn;
-use crate::f2d_storage_ffi::granule_abi::{CChunkOpts, CChunkRef, CStringInfoData};
-use crate::r3_f2_gp_ffi::granule_abi::{
+use crate::f2::storage::abi::base::CColIn;
+use crate::f2::storage::abi::granule::{CChunkOpts, CChunkRef, CStringInfoData};
+use crate::f2::storage::abi::granule_gp::{
     SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CHINT_AUTO, SIFT_CHINT_UUID, SIFT_TIER_WARM_L1,
 };
-use crate::r3_f2_gp_ffi::granule_enc_ffi::{chunk_put_impl, sb_free, sb_init};
-use crate::r3_f2_gp_ffi::rowbuf_ffi::{
+use crate::f2::storage::common::{col_f8_key, err_from_buf};
+use crate::f2::storage::granule::enc::{chunk_put_impl, sb_free, sb_init};
+use crate::f2::storage::l0::rowbuf::{
     CPartSpec, CRowBuf, SIFT_CHINT_ASTEXT, rowbuf_is_child, rowbuf_is_group,
     sift_r3_rb_chunk_put_tids_try,
 };
-use crate::r3_f2_gp_ffi::{col_f8_key, err_from_buf};
+use crate::f2::storage::l0::rowbuf_reorder::sift_rowbuf_permute;
+use crate::f2::storage::l0::rowbuf_sort::sift_rowbuf_cmp_val;
 
 pub(super) const SIFT_CLUSTER_MIN_ROWS: c_int = 256;
 pub(super) const SIFT_CLUSTER_SAMPLE: usize = 1024;

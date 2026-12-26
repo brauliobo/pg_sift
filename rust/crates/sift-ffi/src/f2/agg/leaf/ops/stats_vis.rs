@@ -1,53 +1,29 @@
 //! Rust leaf wrappers & migrated orchestration for `colstat`, `synopsis`, `card_shm`, `preagg_patch`.
-#![allow(unused_imports, dead_code)]
 
 use core::ffi::{c_int, c_void};
-use core::mem::size_of;
 use core::ptr;
 
-use sift_abi::agg::{
-    SAGG_C_F64, SAGG_C_TEXT, SAGG_COUNT_STAR, SIFT_CELL_INT, SIFT_VEC_LEN, SIFT_VEC_WORDS,
-    SVEC_DATUM, SVEC_STRVIEW,
-};
-use sift_abi::col::SIFT_COLS_INT;
 use sift_abi::ffi::CRelFileLocator;
-use sift_abi::pg::{
-    BOOLOID, BYTEAOID, FLOAT8OID, INT2OID, INT4OID, INT8OID, INVALID_BUFFER, JSONBOID, TEXTOID,
-};
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{SiftErrBuf, SiftStatus};
 
-use crate::f2_fsm_manifest_ffi::col_delta_types::CSiftColDeltaPatch;
-use crate::f2e_f2agg_ffi::agg_totals::CAggAcc;
-use crate::f2e_f2agg_ffi::card_mstats::{CSiftCardJoint, CSiftColCardStats};
-use crate::f2e_f2agg_ffi::card_shm::{
-    CCardShmKey, CCardShmViewExport, CCardShmViewImport, CSiftSampleGranule,
+use crate::f2::agg::common::sift_host_pg_mcxt_delete;
+use crate::f2::agg::preagg::core::abi::CSiftPlanPartList;
+use crate::f2::agg::source::totals::CAggAcc;
+use crate::f2::agg::stats::card_mstats::{CSiftCardJoint, CSiftColCardStats};
+use crate::f2::agg::stats::synopsis::{
+    CSiftCardPartition, CSiftColPlanSynopsis, CSynBuiltView, CSynMetaInfo, CSynPlanInfo,
 };
-use crate::f2e_f2agg_ffi::leaf_bridge::{
+use crate::f2::storage::leaf_bridge::{
     A_ERR_OP, A_MCXT_CREATE, F2AggLeafArgs, call_a, call_b, pg_mcxt_alloc, pg_mcxt_current,
     pg_mcxt_switch,
 };
-use crate::f2e_f2agg_ffi::preagg_core_ffi::abi::CSiftPlanPartList;
-use crate::f2e_f2agg_ffi::preagg_elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
-use crate::f2e_f2agg_ffi::preagg_patch::{CPatchCheckView, CRepatchView};
-use crate::f2e_f2agg_ffi::synopsis::CSiftCardPartition;
-use crate::f2e_f2agg_ffi::synopsis::{
-    CSiftColPlanSynopsis, CSynBuiltView, CSynMetaInfo, CSynPlanInfo,
-};
-use crate::r3_aex_ffi::agg_abi::CSiftAggSpec;
-use crate::r3_f2_fm_ffi::col_delta_overlay::CSiftColDeltaPatchIter;
-use crate::r3_f2as_ffi::sift_host_pg_mcxt_delete;
-use sift_abi::ffi::CSiftCardZone;
 
-use crate::abi::SAGG_SRC_ATTR;
-use crate::abi::SIFT_CDCOL_IS_NULL;
-use crate::f2::agg::consts::HEAP_TABLE_AM_OID;
-use crate::f2::agg::consts::SIFT_COL_SYNOPSIS_MAX_COLS;
-use crate::f2::agg::consts::SIFT_CSYN_ALL_PARTS;
+use crate::f2::agg::consts::{HEAP_TABLE_AM_OID, SIFT_COL_SYNOPSIS_MAX_COLS, SIFT_CSYN_ALL_PARTS};
 
 // ---- colstat / visibility map ----
 
 pub(crate) unsafe fn sift_f2e_pg_vis_init(m: *mut c_void, cx: *mut c_void) {
-    let _a = unsafe { crate::f2e_f2agg_ffi::leaf_bridge::qb(100, 0, 0, &[m, cx]) };
+    let _a = unsafe { crate::f2::storage::leaf_bridge::qb(100, 0, 0, &[m, cx]) };
 }
 
 pub(crate) unsafe fn sift_f2e_pg_vis_fence(
@@ -69,7 +45,7 @@ pub(crate) unsafe fn sift_f2e_pg_vis_open_fields(
     snap_out: *mut *mut c_void,
     cur_cx_out: *mut *mut c_void,
 ) {
-    let a = unsafe { crate::f2e_f2agg_ffi::leaf_bridge::qb(100, 2, 0, &[v]) };
+    let a = unsafe { crate::f2::storage::leaf_bridge::qb(100, 2, 0, &[v]) };
     unsafe {
         *heap_out = a.p[0];
         *snap_out = a.p[1];
@@ -83,12 +59,12 @@ pub(crate) unsafe fn sift_f2e_pg_vis_set_sparse(m: *mut c_void, sparse: bool) {
 
 pub(crate) unsafe fn sift_f2e_pg_vis_part_settled(v: *const c_void, d: *const c_void) -> bool {
     let a =
-        unsafe { crate::f2e_f2agg_ffi::leaf_bridge::qb(100, 4, 0, &[v.cast_mut(), d.cast_mut()]) };
+        unsafe { crate::f2::storage::leaf_bridge::qb(100, 4, 0, &[v.cast_mut(), d.cast_mut()]) };
     a.b[0]
 }
 
 pub(crate) unsafe fn sift_f2e_pg_vis_vet_heap(v: *const c_void) -> *mut c_void {
-    let a = unsafe { crate::f2e_f2agg_ffi::leaf_bridge::qb(100, 2, 0, &[v.cast_mut()]) };
+    let a = unsafe { crate::f2::storage::leaf_bridge::qb(100, 2, 0, &[v.cast_mut()]) };
     a.p[0]
 }
 
@@ -162,7 +138,7 @@ pub(crate) unsafe fn sift_f2e_pg_vis_range_all_visible(
     }
     let lo = (tid_min >> 16) as u32;
     let hi = (tid_max >> 16) as u32;
-    let st_a = unsafe { crate::f2e_f2agg_ffi::leaf_bridge::qb(100, 14, 0, &[m]) };
+    let st_a = unsafe { crate::f2::storage::leaf_bridge::qb(100, 14, 0, &[m]) };
     let sparse = st_a.b[0];
     let remapped = st_a.b[1];
     let ok = if sparse {
@@ -204,7 +180,7 @@ pub(crate) unsafe fn sift_f2e_pg_vis_range_all_visible(
 }
 
 pub(crate) unsafe fn sift_f2e_pg_vis_free(m: *mut c_void) {
-    let _a = unsafe { crate::f2e_f2agg_ffi::leaf_bridge::qb(100, 13, 0, &[m]) };
+    let _a = unsafe { crate::f2::storage::leaf_bridge::qb(100, 13, 0, &[m]) };
 }
 
 pub(crate) unsafe fn sift_f2e_pg_colstat_rel_locator(
@@ -252,7 +228,7 @@ pub(crate) unsafe fn sift_f2e_pg_colstat_register_cache(
     evict_one: unsafe extern "C" fn(*mut c_void) -> bool,
 ) {
     let _a = unsafe {
-        crate::f2e_f2agg_ffi::leaf_bridge::qb(
+        crate::f2::storage::leaf_bridge::qb(
             101,
             1,
             0,
@@ -276,7 +252,7 @@ pub(crate) unsafe fn sift_f2e_pg_colstat_combine_acc(
     acc: *const CAggAcc,
 ) {
     let _a = unsafe {
-        crate::f2e_f2agg_ffi::leaf_bridge::qb(
+        crate::f2::storage::leaf_bridge::qb(
             101,
             3,
             j,
@@ -292,7 +268,7 @@ pub(crate) unsafe fn sift_f2e_pg_colstat_batch_info(
     n_out: *mut c_int,
     live_out: *mut *const u64,
 ) {
-    let a = unsafe { crate::f2e_f2agg_ffi::leaf_bridge::qb(101, 4, -1, &[b.cast_mut()]) };
+    let a = unsafe { crate::f2::storage::leaf_bridge::qb(101, 4, -1, &[b.cast_mut()]) };
     unsafe {
         *has_part_out = a.b[0];
         *part_gen_out = a.u[0];
@@ -307,7 +283,7 @@ pub(crate) unsafe fn sift_f2e_pg_colstat_batch_leaf_view(
     ints_out: *mut *const i64,
     isnull_out: *mut *const bool,
 ) {
-    let a = unsafe { crate::f2e_f2agg_ffi::leaf_bridge::qb(101, 4, leaf, &[b.cast_mut()]) };
+    let a = unsafe { crate::f2::storage::leaf_bridge::qb(101, 4, leaf, &[b.cast_mut()]) };
     unsafe {
         *ints_out = a.p[1].cast();
         *isnull_out = a.p[2].cast();
@@ -407,7 +383,7 @@ pub(crate) unsafe fn sift_f2e_pg_syn_read_inline_only(
 }
 
 pub(crate) unsafe fn sift_f2e_pg_syn_plan_info(plan: *const c_void, out: *mut CSynPlanInfo) {
-    let a = unsafe { crate::f2e_f2agg_ffi::leaf_bridge::qb(101, 6, 0, &[plan.cast_mut()]) };
+    let a = unsafe { crate::f2::storage::leaf_bridge::qb(101, 6, 0, &[plan.cast_mut()]) };
     let nparts = a.s[0];
     let pls: *const CSiftPlanPartList = a.p[1].cast();
     let mut total = 0u32;
@@ -541,7 +517,7 @@ pub(crate) unsafe fn sift_f2e_pg_syn_build_view(
             if !fv.is_null() {
                 let mut rd = F2AggLeafArgs::ws(8, 0).bs_arr([true]).ps([fv]);
                 unsafe { call_b(101, &mut rd, err) };
-                if rd.w[0] > 0 && rd.w[0] <= SIFT_COL_SYNOPSIS_MAX_COLS {
+                if rd.w[0] > 0 && rd.w[0] <= SIFT_COL_SYNOPSIS_MAX_COLS as u32 {
                     unsafe {
                         *out = CSynBuiltView {
                             ok: true,

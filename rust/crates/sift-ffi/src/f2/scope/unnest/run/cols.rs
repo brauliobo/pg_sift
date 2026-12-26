@@ -5,16 +5,16 @@ use core::ptr;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
-use crate::agg_exec_f2_ffi::{SVEC_F64, SVEC_I64};
+use crate::agg_core::exec::{SVEC_F64, SVEC_I64};
 use crate::agg1_exec_ffi::unnest_path_ffi::sift_rs_un_path_recheck_rows;
+use crate::f2::agg::sink::core::sift_f2_pull_stats;
+use crate::f2::agg::sink::slice::CSiftF2ElemStream;
+use crate::f2::agg::source::small::CSiftF2ExtBatch;
 use crate::f2::scope::unnest::dict_map::dict_close_inner;
 use crate::f2::scope::unnest::run::abi::*;
 use crate::f2::scope::unnest::run::rows::xtest_close_inner;
-use crate::f2d_storage_ffi::abi::CColDef;
+use crate::f2::storage::abi::base::CColDef;
 use crate::r3_apv_ffi::pipe_ffi::exports::{sift_agg_vec_col, sift_rs_pipe_finish};
-use crate::r3_f2as_ffi::agg_small::CSiftF2ExtBatch;
-use crate::r3_f2as_ffi::sink_ext_core::sift_f2_pull_stats;
-use crate::r3_f2as_ffi::sink_ext_slice::CSiftF2ElemStream;
 
 #[inline]
 pub(crate) fn nan_col(c: &CUnCol) -> bool {
@@ -528,7 +528,7 @@ pub unsafe extern "C" fn sift_f2_unnest_close(u_ptr: *mut c_void) {
     // SAFETY: non-throwing teardown of vet, vis, exec state, recfns, hb, mat_cx, bcx, rmt.
     unsafe {
         sift_agg_vet_end(u.vet.as_mut_ptr().cast());
-        crate::f2e_f2agg_ffi::colstat::sift_agg_vis_free(u.vis.as_mut_ptr().cast());
+        crate::f2::agg::stats::colstat::sift_agg_vis_free(u.vis.as_mut_ptr().cast());
         if !u.estate.is_null() {
             u_pg_free_exec(u.estate, u.econtext, u.hrow, ptr::null_mut());
         }
@@ -551,6 +551,6 @@ pub unsafe extern "C" fn sift_f2_unnest_close(u_ptr: *mut c_void) {
         if !u.bcx.is_null() {
             MemoryContextDelete(u.bcx);
         }
-        crate::r3_core_ffi::memtrack::sift_mem_end(u.rmt.as_mut_ptr().cast());
+        crate::sys::crt::memtrack::sift_mem_end(u.rmt.as_mut_ptr().cast());
     }
 }

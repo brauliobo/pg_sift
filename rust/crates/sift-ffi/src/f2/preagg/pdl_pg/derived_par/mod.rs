@@ -13,15 +13,15 @@ use super::derived_am::{call_ops_prepare, derived_ops_rs, derived_part_id_rs};
 use super::derived_bind::derived_base_of_rs;
 use super::*;
 use crate::f2::preagg::api::abi::{CDerivedBase, CPreaggIndexSpec};
+use crate::f2::preagg::common::f2c_phase_visit;
 use crate::f2::preagg::derived_abi::{
     SiftDerivedBuildPrefix, SiftDerivedLedger, SiftDerivedRecord, SiftDerivedSourcePart,
     SiftPreaggSplitOut,
 };
 use crate::f2::preagg::derived_ledger_api::sift_derived_append;
-use crate::f2::preagg::derived_par::sift_derived_order_ledger;
 use crate::f2::preagg::derived_par::{
-    sift_derived_par_build_bytes, sift_derived_par_build_shape, sift_derived_par_dirty_layout,
-    sift_derived_par_dirty_record_cap,
+    sift_derived_order_ledger, sift_derived_par_build_bytes, sift_derived_par_build_shape,
+    sift_derived_par_dirty_layout, sift_derived_par_dirty_record_cap,
 };
 use crate::f2::preagg::derived_plan_api::par_exec::{
     DerivedParallelC, sift_rs_derived_par_build_dirty_ranges, sift_rs_derived_par_build_parts,
@@ -36,7 +36,6 @@ use crate::f2::preagg::derived_plan_api::sched_exec::{
     sift_rs_derived_sched_window_bytes,
 };
 use crate::f2::preagg::derived_sched_tail::{SiftScheduleRunPlanC, sift_derived_schedule_plan_run};
-use crate::f2::preagg::f2c_phase_visit;
 use crate::f2::preagg::lookup_host_rs::sift_derived_list_view_end;
 use crate::f2::preagg::lookup_rdep::{
     sift_derived_list_view_pack_size, sift_derived_list_view_unpack,
@@ -44,14 +43,13 @@ use crate::f2::preagg::lookup_rdep::{
 use sift_f2_derived::parallel::SiftDerivedBuildShape;
 
 mod part1;
-#[allow(unused_imports)]
 pub use self::part1::*;
 mod part2;
-#[allow(unused_imports)]
-pub use self::part2::*;
+pub(crate) use self::part2::*;
 
 pub(super) const CLAIM_BYTES: usize = 256 * 1024;
-pub(super) const SIFT_BUDGET_MAINT_MEM: u64 = 2;
+
+pub(super) use crate::f2::consts::SIFT_BUDGET_MAINT_MEM;
 
 #[repr(C)]
 #[derive(Copy, Clone, Default)]
@@ -297,12 +295,11 @@ pub unsafe extern "C" fn sift_rs_pdl_derived_build_worker(seg: *mut c_void, toc:
                     let mut eb = sift_abi::SiftErrBuf::zeroed();
                     let st = unsafe {
                         crate::f2::preagg::host_try::host_try_unit(&mut eb, || {
-                            let mut wplan =
-                                crate::f2d_storage_ffi::f2_cache_ffi::sift_plan_cache_get(
-                                    base.rel,
-                                    gcx.cast(),
-                                )
-                                .cast::<c_void>();
+                            let mut wplan = crate::f2::storage::root::cache::sift_plan_cache_get(
+                                base.rel,
+                                gcx.cast(),
+                            )
+                            .cast::<c_void>();
                             crate::f2::manifest::mf_rt_tail::sift_plan_ensure_hydrated(
                                 base.rel,
                                 (&raw mut wplan).cast(),
@@ -469,9 +466,8 @@ pub(crate) unsafe fn sift_derived_parallel_build(
         let lookup_view = unsafe { (*build).lookup_view };
         let mut snapshot = if !lookup_view.is_null() {
             unsafe {
-                (*lookup_view
-                    .cast::<crate::r3_f2_pc_ffi::lookup_route_ffi::CDerivedListBuildView>())
-                .snapshot
+                (*lookup_view.cast::<crate::f2::storage::lookup::route::CDerivedListBuildView>())
+                    .snapshot
             }
         } else {
             ptr::null_mut()
@@ -500,7 +496,7 @@ pub(crate) unsafe fn sift_derived_parallel_build(
             snapshot = sn.u[0] as *mut c_void;
         }
         let share = {
-            crate::r3_core_ffi::memtrack::sift_mem_budget_bytes(
+            crate::sys::crt::memtrack::sift_mem_budget_bytes(
                 SIFT_BUDGET_MAINT_MEM as c_int,
                 nworkers + 1,
                 1,
@@ -517,7 +513,7 @@ pub(crate) unsafe fn sift_derived_parallel_build(
             )
         };
         let view_bytes = unsafe { sift_derived_list_view_pack_size(lookup_view.cast()) };
-        unsafe { crate::f2d_storage_ffi::f2_journal_ffi::ops::sift_f2_journal_flush() };
+        unsafe { crate::f2::storage::root::journal::ops::sift_f2_journal_flush() };
         let pe = call_c(7, &[], &[u64::from(concurrent)], &[5, 5])?;
         let ldr = pe.u[0] as *mut c_void;
         let mut entered = true;
@@ -626,7 +622,7 @@ pub(crate) unsafe fn sift_derived_parallel_build(
                     }
                     #[cfg(feature = "testing")]
                     unsafe {
-                        crate::f2d_storage_ffi::test_sql::stats::sift_f2_build_set_derived_workers(
+                        crate::f2::storage::test_sql::stats::sift_f2_build_set_derived_workers(
                             launched,
                         );
                     }

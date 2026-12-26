@@ -5,8 +5,7 @@
 
 use core::ffi::c_void;
 use core::mem::size_of;
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
@@ -65,8 +64,7 @@ enum OldMember {
     Maybe,
 }
 
-use crate::f2::cube::common::SIFT_COV_DIRECT;
-use crate::f2::cube::common::SIFT_PATCH_OK;
+use crate::f2::cube::common::{SIFT_COV_DIRECT, SIFT_PATCH_OK};
 
 #[inline]
 fn span_empty(s: &SiftScopeSpanC) -> bool {
@@ -74,7 +72,7 @@ fn span_empty(s: &SiftScopeSpanC) -> bool {
 }
 
 #[inline]
-fn span_meets(s: &SiftScopeSpanC, lo: i64, hi: i64) -> bool {
+pub(crate) fn span_meets(s: &SiftScopeSpanC, lo: i64, hi: i64) -> bool {
     if s.all {
         return true;
     }

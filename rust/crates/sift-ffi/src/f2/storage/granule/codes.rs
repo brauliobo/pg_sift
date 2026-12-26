@@ -1,14 +1,11 @@
 //! Live C-ABI cutover for `src/col/granule/codes.c` and `src/col/granule/point_decode.c`.
 
 use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
-use crate::f2d_storage_ffi::corrupt_err;
-use crate::f2d_storage_ffi::err_from_buf;
-use crate::f2d_storage_ffi::granule_abi::{
+use crate::f2::storage::abi::granule::{
     CChunk, CFrameRef, CGranuleDict, CGranulePartDict, CGranuleView, CStrCell, SIFT_CENC_DICT_CODE,
     SIFT_CENC_FIXED16, SIFT_CENC_STR_BLOCK, SIFT_CENC_STR_FSST, SIFT_FRAME_ROWS, cc_cap32,
     chunk_row_valid, sift_cc_close, sift_chunk_close, sift_chunk_rank, sift_chunk_rank_advance,
@@ -18,13 +15,14 @@ use crate::f2d_storage_ffi::granule_abi::{
     sift_f2d_gran_chunk_open_try, sift_f2d_gran_chunk_str_one_try, sift_f2d_gran_chunk_strs_try,
     sift_f2d_gran_dict_stat_code_u32, sift_f2d_scope_alloc, sift_f2d_scope_free,
 };
-use crate::f2d_storage_ffi::granule_core_ffi::{
+use crate::f2::storage::common::{corrupt_err, err_from_buf};
+use crate::f2::storage::granule::core::{
     sift_exc_reader_close, sift_exc_reader_tag, sift_rs_exc_reader_open,
 };
-use crate::f2d_storage_ffi::granule_frame_ffi::{
+use crate::f2::storage::granule::frame::{
     sift_chunk_framed, sift_rs_frame_strs, sift_rs_frames_f8, sift_rs_frames_strs_sel,
 };
-use crate::f2d_storage_ffi::granule_fsst_ffi::sift_rs_fsst_chunk_select;
+use crate::f2::storage::granule::fsst::sift_rs_fsst_chunk_select;
 use crate::ffi_guard;
 
 /// # Safety
@@ -57,7 +55,7 @@ pub unsafe extern "C" fn sift_granule_part_dict(
     for (i, ent) in arr.iter().enumerate() {
         if c_int::from(ent.col) == col && c_int::from(ent.kind) == kind && ent.n != 0 {
             // SAFETY: `i < ds.n`.
-            return unsafe { ds.d.add(i) };
+            return unsafe { ds.d.add(i).cast_const().cast() };
         }
     }
     ptr::null()

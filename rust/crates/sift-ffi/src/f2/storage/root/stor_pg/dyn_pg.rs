@@ -14,34 +14,37 @@ use sift_abi::pg::JSONBOID;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::f2_storage::store::store_open_impl;
-use crate::f2d_storage_ffi::abi::CGranuleDesc;
-use crate::f2d_storage_ffi::abi_structs::CSiftColSchema;
-use crate::f2d_storage_ffi::granule_abi::{CExcReader, CGranuleView, CStrCell};
-use crate::f2d_storage_ffi::granule_core_ffi::{
-    sift_exc_reader_close, sift_rs_granule_chunk_len, sift_rs_granule_exc_payload_in,
-    sift_rs_granule_f8, sift_rs_granule_ints, sift_rs_granule_open, sift_rs_granule_open_part,
-    sift_rs_granule_strs_range, sift_rs_granule_tags,
-};
-use crate::f2d_storage_ffi::stor_pg::{
-    SiftF2StorReq, st_fast, st_op, st_op_res, st_req, stor_rel_att, stor_rel_info, stor_store_info,
-};
-use crate::flip3_f2_storage::shred_dyn_ffi::{
+use crate::f2::storage::abi::base::CGranuleDesc;
+use crate::f2::storage::abi::granule::{CExcReader, CGranuleView, CStrCell};
+use crate::f2::storage::abi::granule_gp::sift_r3_mcxt_switch;
+use crate::f2::storage::abi::structs::CSiftColSchema;
+use crate::f2::storage::build::du_pg::unit_to_status;
+use crate::f2::storage::codec::shred_dyn::{
     CSiftDynConfig, sift_rs_dyn_builder_begin_row, sift_rs_dyn_builder_end_row,
     sift_rs_dyn_builder_put_bool, sift_rs_dyn_builder_put_f64, sift_rs_dyn_builder_put_i64,
     sift_rs_dyn_builder_put_null, sift_rs_dyn_builder_put_str,
 };
+use crate::f2::storage::granule::core::{
+    sift_exc_reader_close, sift_rs_granule_chunk_len, sift_rs_granule_exc_payload_in,
+    sift_rs_granule_f8, sift_rs_granule_ints, sift_rs_granule_open, sift_rs_granule_open_part,
+    sift_rs_granule_strs_range, sift_rs_granule_tags,
+};
+use crate::f2::storage::granule::part::write_abi::{CPartColIdentity, CPartIn, CSecInput};
+use crate::f2::storage::part::base::format_abi::CDynProbe;
+use crate::f2::storage::root::stor_pg::{
+    SiftF2StorReq, st_fast, st_op, st_op_res, st_req, stor_rel_att, stor_rel_info, stor_store_info,
+};
+use crate::f2::storage::store::store_open_impl;
 use crate::guard::host_try;
-use crate::r3_f2_gp_ffi::du_pg::unit_to_status;
-use crate::r3_f2_gp_ffi::f2_part_ffi::format_abi::CDynProbe;
-use crate::r3_f2_gp_ffi::granule_abi::sift_r3_mcxt_switch;
-use crate::r3_f2_gp_ffi::granule_part_ffi::write_abi::{CPartColIdentity, CPartIn, CSecInput};
-use crate::r3_tbl2_ffi::tbl_ddl::sift_rs_tbl_f2_schema_identities;
+use crate::table::f2::ddl::sift_rs_tbl_f2_schema_identities;
 
 use crate::f2::storage::abi::consts::SEC_SCHEMA;
-const RELKIND_INDEX: i32 = b'i' as i32;
-const RELKIND_RELATION: i32 = b'r' as i32;
-const SIFT_AM_COL: u32 = 2;
+
+use crate::f2::consts::RELKIND_INDEX;
+
+use crate::f2::consts::RELKIND_RELATION;
+
+use crate::f2::consts::SIFT_AM_COL;
 const SIFT_DYN_SUBCOL_DEFAULT: u32 = 256;
 const SIFT_DYN_BLOB_THRESHOLD: u32 = 4096;
 
@@ -144,7 +147,7 @@ pub unsafe fn sift_r3_dyn_probe_rel_try(
         if is_index {
             let ncols = store_ncols.min(pin_ncols);
             let schema_ptr = s0.p[2].cast::<CSiftColSchema>();
-            if s0.p[1].is_null() || s0.u32s[1] != SIFT_AM_COL || schema_ptr.is_null() {
+            if s0.p[1].is_null() || s0.u32s[1] != SIFT_AM_COL as u32 || schema_ptr.is_null() {
                 return Ok(());
             }
             let schema = unsafe { &*schema_ptr };

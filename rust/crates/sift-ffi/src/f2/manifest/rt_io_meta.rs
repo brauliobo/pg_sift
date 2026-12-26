@@ -29,10 +29,7 @@ use super::pg_io::{
 };
 use crate::guard::host_try;
 
-#[allow(unused_imports)]
-use crate::abi::consts::SIFT_FORMAT2_MAJOR;
-#[allow(unused_imports)]
-use crate::abi::consts::SIFT_PART_ID_ANY;
+use crate::abi::consts::{SIFT_FORMAT2_MAJOR, SIFT_PART_ID_ANY};
 
 thread_local! {
     static TRACKED_METADATA: Cell<*mut c_void> = const { Cell::new(ptr::null_mut()) };

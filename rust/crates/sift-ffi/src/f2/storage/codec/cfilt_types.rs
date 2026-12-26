@@ -17,7 +17,7 @@ pub(crate) const SET_BITMAP_BITS: u64 = 1u64 << 18;
 #[cfg(feature = "testing")]
 pub const SIFT_CFSTAT_COUNT: usize = 9;
 #[cfg(feature = "testing")]
-pub const SIFT_CFSTAT_PACKED_PASSES: u32 = 0;
+pub use crate::f2::consts::SIFT_CFSTAT_PACKED_PASSES;
 
 /// C-ABI mirror of `SiftCfResult` in `src/col/granule/cfilt/kern.h`.
 #[repr(C)]
@@ -110,8 +110,8 @@ pub struct SiftCfDict {
     pub live: *const u64,
 }
 
-pub use crate::f2_store::codec::cfilt_simd::SiftCfSimdOps;
-use crate::f2_store::codec::cfilt_simd::sift_cf_simd;
+pub use crate::f2::storage::codec::cfilt_simd::SiftCfSimdOps;
+use crate::f2::storage::codec::cfilt_simd::sift_cf_simd;
 
 #[inline]
 pub(crate) unsafe fn active_cf_simd() -> &'static SiftCfSimdOps {
@@ -232,10 +232,7 @@ pub(crate) fn cfstat_add(_id: u32, _delta: u64) {
 // Shared pure bit/test helpers
 // ============================================================================
 
-#[inline]
-pub(crate) const fn words_of(n: u32) -> usize {
-    (n as usize).div_ceil(64)
-}
+pub(crate) use crate::f2::storage::codec::core::bit_words as words_of;
 
 #[inline]
 pub(crate) const fn width_mask(bits: u32) -> u64 {

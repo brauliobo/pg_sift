@@ -70,7 +70,6 @@ pub struct CSiftTransformRootView {
 const _: () = assert!(size_of::<CSiftTransformRootView>() == 96);
 
 /// C-ABI mirror of `SiftTransformDraft` (`src/col/f2/compact/transform_log.h`).
-#[allow(unused_imports)]
 pub use crate::f2::storage::compact::xform_draft::CSiftTransformDraft;
 
 const _: () = assert!(size_of::<CSiftTransformDraft>() == 144);

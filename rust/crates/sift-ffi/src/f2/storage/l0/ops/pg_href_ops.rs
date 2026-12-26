@@ -8,28 +8,27 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::c_host::sift_host_check_interrupts;
-use crate::f2d_storage_ffi::abi_structs::CSiftColSchema;
-use crate::f2d_storage_ffi::f2_root_rel_ffi::rel::sift_f2_rel;
-use crate::f2d_storage_ffi::stor_pg::{SiftF2StorReq, st_op_res, stor_rel_info};
-use crate::guard::host_try;
-use crate::r3_core_ffi::CFullTransactionId;
-use crate::r3_core_ffi::xid_cache::{CXidCache, sift_xid_cache_init, sift_xid_cache_status};
-use crate::r3_f2_gp_ffi::bl_pg::{SiftF2BlReq, bl_fast, bl_op_res};
-use crate::r3_f2_gp_ffi::du_pg::unit_to_status;
-use crate::r3_f2_gp_ffi::err_from_buf;
-use crate::r3_f2_gp_ffi::f2d_rust_hooks_c::sift_f2d_pdel_idx_has;
-use crate::r3_f2_gp_ffi::granule_abi::{sift_r3_mcxt_current, sift_r3_mcxt_switch};
-use crate::r3_f2_gp_ffi::l0_ffi::href_fetch::{
+use crate::f2::storage::abi::granule_gp::{sift_r3_mcxt_current, sift_r3_mcxt_switch};
+use crate::f2::storage::abi::structs::CSiftColSchema;
+use crate::f2::storage::build::bl_pg::{SiftF2BlReq, bl_fast, bl_op_res};
+use crate::f2::storage::build::du_pg::unit_to_status;
+use crate::f2::storage::build::hooks_c::sift_f2d_pdel_idx_has;
+use crate::f2::storage::common::err_from_buf;
+use crate::f2::storage::l0::ops::href_fetch::{
     CHrefHeap, CHrefTuple, CHrefVis, sift_href_prefilter, sift_href_sort_dedup,
     sift_href_unique_blocks, sift_r3_href_resolve,
 };
-use crate::r3_f2_gp_ffi::rowbuf_ffi::{CCell, CRowBuf, sift_r3_rowbuf_add};
-use crate::r3_f2_gp_ffi::uniq_ffi::{CItemPointerData, CL0HeapRef};
+use crate::f2::storage::l0::rowbuf::{CCell, CRowBuf, sift_r3_rowbuf_add};
+use crate::f2::storage::l0::uniq::{CItemPointerData, CL0HeapRef};
+use crate::f2::storage::root::rel::rel::sift_f2_rel;
+use crate::f2::storage::root::stor_pg::{SiftF2StorReq, st_op_res, stor_rel_info};
+use crate::guard::host_try;
+use crate::sys::crt::CFullTransactionId;
+use crate::sys::crt::xid_cache::{CXidCache, sift_xid_cache_init, sift_xid_cache_status};
 
-use crate::f2::storage::abi::consts::SIFT_H_ABORTED;
-use crate::f2::storage::abi::consts::SIFT_XSTAT_ABORTED;
-use crate::f2::storage::abi::consts::SIFT_XSTAT_COMMITTED;
-use crate::f2::storage::abi::consts::SNAPSHOT_MVCC;
+use crate::f2::storage::abi::consts::{
+    SIFT_H_ABORTED, SIFT_XSTAT_ABORTED, SIFT_XSTAT_COMMITTED, SNAPSHOT_MVCC,
+};
 
 /* ---- `l0_ffi/href_fetch.rs` hooks ---- */
 
@@ -38,7 +37,7 @@ struct RsCurState {
     cur: *mut c_void,
     values: *mut c_void,
     isnull: *mut bool,
-    f: *const crate::f2d_storage_ffi::abi_structs::CSiftF2Rel,
+    f: *const crate::f2::storage::abi::structs::CSiftF2Rel,
     rowcxt: *mut c_void,
     cells: Vec<CCell>,
     elem: Vec<*mut CCell>,
@@ -99,7 +98,7 @@ unsafe fn rs_cur_project(
     });
     unsafe {
         sift_r3_mcxt_switch(old);
-        crate::r3_f2_gp_ffi::du_pg::reset_mcxt(st.rowcxt);
+        crate::f2::storage::build::du_pg::reset_mcxt(st.rowcxt);
     }
     let mut er = SiftF2BlReq::default();
     er.i32s[0] = 0;
@@ -129,7 +128,8 @@ unsafe fn open_cur_state(
     let mut pruned = false;
     if !want_cols.is_null() {
         let schema = unsafe {
-            crate::f2d_storage_ffi::stor_pg::sift_f2d_col_rel_schema(index).cast::<CSiftColSchema>()
+            crate::f2::storage::root::stor_pg::sift_f2d_col_rel_schema(index)
+                .cast::<CSiftColSchema>()
         };
         let natts = unsafe { stor_rel_info(index, ptr::null_mut()).i32s[3] };
         for col in 0..ncols {
@@ -266,7 +266,7 @@ pub unsafe fn sift_r3_l0h_href_stage_values_try(
 
 struct RsVisCtx {
     xc: CXidCache,
-    hc: crate::r3_core_ffi::xid_cache::CXidHorizonCache,
+    hc: crate::sys::crt::xid_cache::CXidHorizonCache,
     snapshot: bool,
     px: *const c_void,
 }
@@ -275,7 +275,7 @@ unsafe extern "C" fn rs_vis_status_cb(ctx: *mut c_void, xid: u32) -> c_int {
     let v = unsafe { &mut *ctx.cast::<RsVisCtx>() };
     if v.snapshot {
         unsafe { sift_xid_cache_status(&mut v.xc, xid) }
-    } else if unsafe { crate::r3_core_ffi::xid_cache::sift_xid_horizon_status(&mut v.hc, xid) }
+    } else if unsafe { crate::sys::crt::xid_cache::sift_xid_horizon_status(&mut v.hc, xid) }
         == SIFT_H_ABORTED
     {
         SIFT_XSTAT_ABORTED
@@ -310,7 +310,7 @@ unsafe extern "C" fn rs_cur_fetch_cb(
     let res = unsafe { bl_op_res(5, &mut fr) };
     if let Err(e) = res {
         return unsafe {
-            crate::r3_f2_pc_ffi::pg_rs_call_out(st.index, false, |_, eb| {
+            crate::f2::storage::common::pg_rs_call_out(st.index, false, |_, eb| {
                 unit_to_status(Err(e.clone()), eb)
             })
         };
@@ -331,7 +331,7 @@ unsafe extern "C" fn rs_cur_is_current_cb(_ctx: *mut c_void, xid: u32) -> bool {
     r.i32s[0] = 5;
     r.i32s[1] = 0;
     r.u32s[0] = xid;
-    unsafe { crate::f2d_storage_ffi::stor_pg::st_fast(1, &mut r) };
+    unsafe { crate::f2::storage::root::stor_pg::st_fast(1, &mut r) };
     r.i32s[1] != 0
 }
 
@@ -345,7 +345,9 @@ unsafe extern "C" fn rs_cur_hit_cb(
     let tid = unsafe { (*href).ctid };
     if let Err(e) = unsafe { rs_cur_project(st, &tid, xmin, cmin, 0, ptr::null()) } {
         unsafe {
-            crate::r3_f2_pc_ffi::pg_rs_call(st.index, |eb| unit_to_status(Err(e.clone()), eb));
+            crate::f2::storage::common::pg_rs_call(st.index, |eb| {
+                unit_to_status(Err(e.clone()), eb)
+            });
         }
     }
 }
@@ -368,7 +370,7 @@ pub unsafe fn sift_r3_l0h_href_rows_try(
             let mut sr = SiftF2StorReq::default();
             sr.i32s[0] = 4;
             sr.p[0] = snap;
-            unsafe { crate::f2d_storage_ffi::stor_pg::st_fast(1, &mut sr) };
+            unsafe { crate::f2::storage::root::stor_pg::st_fast(1, &mut sr) };
             sr.i32s[1] == SNAPSHOT_MVCC
         };
         let mut vc = RsVisCtx {
@@ -381,7 +383,7 @@ pub unsafe fn sift_r3_l0h_href_rows_try(
             unsafe { sift_xid_cache_init(&mut vc.xc, snap) };
         } else {
             unsafe {
-                crate::r3_core_ffi::xid_cache::sift_xid_horizon_init(
+                crate::sys::crt::xid_cache::sift_xid_horizon_init(
                     &mut vc.hc,
                     CFullTransactionId { value: 0 },
                 );

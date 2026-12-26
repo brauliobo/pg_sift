@@ -16,14 +16,13 @@ use sift_f2_part::probe_write::{
 use sift_host::SiftError;
 
 use crate::c_host::sift_host_free;
-use crate::f2d_storage_ffi::abi_structs::{CSiftManifestRead, CSiftPartitionEntry};
-use crate::f2d_storage_ffi::err_from_buf;
-use crate::f2d_storage_ffi::pg_prims::{
+use crate::f2::storage::abi::structs::{CSiftManifestRead, CSiftPartitionEntry};
+use crate::f2::storage::common::{err_from_buf, pg_rs_call_out};
+use crate::f2::storage::root::pg_prims::{
     sift_f2_pg_horizon_vac_begin_try, sift_f2_pg_mf_read_range_try,
 };
 use crate::guard::{opt_slice, run_ffi};
-use crate::r3_core_ffi::horizon::sift_horizon_vacuum_read_end;
-use crate::r3_f2_pc_ffi::{pg_rs_call, pg_rs_call_out};
+use crate::sys::crt::horizon::sift_horizon_vacuum_read_end;
 
 use crate::f2::storage::abi::consts::SIFT_MAX_PART_LEVEL;
 
@@ -113,7 +112,7 @@ pub(crate) fn sift_f2s3_write_should_probe_part_rs(
         level,
         flags,
         SIFT_PART_FLAG_BUILT as u16,
-        SIFT_MAX_PART_LEVEL,
+        SIFT_MAX_PART_LEVEL as u8,
     )
 }
 
@@ -209,7 +208,6 @@ use super::dml_prims::{
 };
 
 #[allow(clippy::too_many_arguments)]
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_aminsert(
     index: *mut c_void,
     values: *mut c_void,
@@ -343,7 +341,6 @@ unsafe fn try_settled_manifest_impl(
     Ok(true)
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_try_settled_manifest(
     rel: *mut c_void,
     spec: *const c_void,
@@ -404,14 +401,6 @@ pub(crate) unsafe fn track_probe_heap_try(
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2_track_probe_heap(rel: *mut c_void, heap: *mut c_void) {
-    unsafe {
-        pg_rs_call(rel, |eb| track_probe_heap_try(rel, heap, eb));
-    }
-}
-
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_ambulkdelete(
     info: *mut c_void,
     stats: *mut c_void,
@@ -425,7 +414,6 @@ pub unsafe extern "C" fn sift_f2_ambulkdelete(
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_amvacuumcleanup(
     info: *mut c_void,
     stats: *mut c_void,

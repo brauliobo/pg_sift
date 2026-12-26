@@ -1,8 +1,7 @@
 //! COW planning, batching, repacking, and link cutover (`src/col/f2/scope/chunk_cow.c`).
 
 use core::ffi::c_void;
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_wire::page::crc32c;
@@ -19,8 +18,7 @@ use super::{SEC_SCOPE_COW_CHUNK, host_palloc};
 use crate::c_host::sift_host_check_interrupts;
 use crate::ffi_guard;
 
-use crate::f2::scope::common::SEC_SCOPE_COW_MM;
-use crate::f2::scope::common::SIFT_SCOPE_COW_VERSION;
+use crate::f2::scope::common::{SEC_SCOPE_COW_MM, SIFT_SCOPE_COW_VERSION};
 const SIFT_SCOPE_COW_TAGS: usize = (SEC_SCOPE_COW_MM - SEC_SCOPE_COW_CHUNK + 1) as usize;
 use crate::f2::scope::common::SIFT_SCOPE_COW_TARGET_PACKED;
 const SIFT_SCOPE_COW_PART_LIVE_DENOM: u64 = 2;

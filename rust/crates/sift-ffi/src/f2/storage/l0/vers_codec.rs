@@ -2,12 +2,11 @@
 //! (`src/col/granule/part/vers_codec.h`), replacing `src/col/granule/part/vers_codec.c`.
 
 use core::ffi::{c_char, c_void};
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 use std::collections::HashMap;
 
 use crate::c_host::sift_host_free;
-use crate::f2_store::common::host_alloc_raw;
+use crate::f2::storage::common::host_alloc_raw;
 
 pub const SIFT_VERS_V2_MAGIC: u32 = 0x4356_5232; // "CVR2"
 pub const SIFT_VERS_V2_VERSION: u16 = 1;
@@ -34,7 +33,7 @@ pub struct SiftVersV2Hdr {
     pub total_rows: u32,
 }
 
-pub use crate::f2_store::abi::SiftPartBuf;
+pub use crate::f2::storage::abi::SiftPartBuf;
 
 #[inline]
 const fn vers_key(rv: SiftRowVer) -> u64 {

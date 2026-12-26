@@ -19,22 +19,19 @@ use super::host::{
     sift_pg_pp_rel_schema,
 };
 use super::pred::{vatt_is_json, vatt_leaf};
-use crate::agg_exec_f2_ffi::expr_str::CSiftAggCol;
-use crate::am_table_ffi::col_api::SiftColSchema;
-use crate::f2_part_l0_ffi::zone_verdict::SiftColDef;
-use crate::f2c_preagg_derived_ffi::preagg_path::sift_preagg_find_group;
-use crate::f2e_f2agg_ffi::map_kmap_ffi::sift_agg_pgexpr_item;
-use crate::f2e_f2agg_ffi::preagg_elem_month::CSiftPreaggCubeDesc;
+use crate::agg_core::exec::expr_str::CSiftAggCol;
+use crate::f2::agg::map::kmap::sift_agg_pgexpr_item;
+use crate::f2::agg::preagg::elem_month::CSiftPreaggCubeDesc;
+use crate::f2::preagg::path::sift_preagg_find_group;
+use crate::f2::storage::l0::zone_verdict::SiftColDef;
 use crate::r3_aex_ffi::agg_abi::CSiftAggSpec;
-use crate::r3_tbl2_ffi::col_am_rel::sift_rs_col_plan_memo;
+use crate::table::col::api::SiftColSchema;
+use crate::table::col_am::rel::sift_rs_col_plan_memo;
 use sift_abi::col::{SIFT_COLD_DERIVED, SIFT_COLK_SCALAR};
 
 use crate::abi::SAGG_SRC_ATTR;
-use crate::f2::agg::consts::SAGG_SRC_DIM;
-use crate::f2::agg::consts::SAGG_SRC_ELEM;
-use crate::f2::agg::consts::SVD_PG_EXPR;
+use crate::f2::agg::consts::{SAGG_SRC_DIM, SAGG_SRC_ELEM, SVD_PG_EXPR};
 
-#[allow(unused_imports)]
 pub use crate::agg_core::plan::pb::price_bytes::CSiftAggAggPrice;
 
 #[repr(C)]

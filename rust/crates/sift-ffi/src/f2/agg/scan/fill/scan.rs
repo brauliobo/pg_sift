@@ -23,20 +23,26 @@ use super::{
     CAggScan, CAggSliceFill, CSiftF2Batch, col_dict_ok, ensure_col_buf, fill_scan_tidvec,
     sift_f2_agg_dict_leaves,
 };
-use crate::agg_exec_f2_ffi::CSiftBatchSel;
-use crate::agg_exec_f2_ffi::f2_proj::CSiftPartDesc;
+use crate::agg_core::exec::f2_proj::CSiftPartDesc;
+use crate::agg_core::exec::{CSiftBatchSel, CSiftGranuleDict};
 use crate::agg_plan_ffi::scope_scan::{sift_agg_scope_emit, sift_agg_scope_fold};
 use crate::agg1_exec_ffi::group_filter_derive::sift_agg_group_set_row_prepare;
 use crate::agg1_exec_ffi::win_datebin::sift_datebin_batch;
-use crate::f2e_f2agg_ffi::colstat::{
+use crate::f2::agg::common::{err_failed, err_status, host_alloc_in};
+use crate::f2::agg::preagg::core::sift_agg_dict_gen;
+use crate::f2::agg::scan::fetch_part::{
+    sift_f2_scan_count_granules, sift_f2_scan_set_deferred, sift_f2_scan_set_dict_leaves,
+    sift_f2_scan_set_gran_sink, sift_f2_scan_set_part_dict_sink, sift_f2_scan_set_part_sink,
+    sift_f2_scan_set_scope_router, sift_f2_scan_set_zone_sink,
+};
+use crate::f2::agg::scan::zones::ext_preds::scan_set_ext_impl;
+use crate::f2::agg::scan::zones::{CSiftColPrune, scan_set_zones_impl};
+use crate::f2::agg::source::pred::CColView;
+use crate::f2::agg::source::qual_dim::sift_r3_rs_agg_scan_set_dyn;
+use crate::f2::agg::stats::colstat::{
     colstat_offer_impl, sift_agg_vis_part, sift_agg_vis_part_visible,
 };
-use crate::f2e_f2agg_ffi::host_alloc_in;
-use crate::f2e_f2agg_ffi::preagg_core_ffi::sift_agg_dict_gen;
-use crate::f2e_f2agg_ffi::pred::CColView;
-use crate::f2e_f2agg_ffi::scan_zones::ext_preds::scan_set_ext_impl;
-use crate::f2e_f2agg_ffi::scan_zones::{CSiftColPrune, scan_set_zones_impl};
-use crate::flip5_agg_exec::CSiftGranuleDict;
+use crate::f2::storage::common::pg_rs_call;
 use crate::guard::opt_slice;
 use crate::r3_aex_ffi::group_dist::{
     CSiftDictSrc, group_dist_dict_fits, sift_rs_group_dist_dict_part,
@@ -44,19 +50,11 @@ use crate::r3_aex_ffi::group_dist::{
 use crate::r3_aex_ffi::topn_rows::{sift_agg_rows_bound, sift_rs_agg_rows_update};
 use crate::r3_aex_ffi::vet::sift_rs_agg_vet_mask;
 use crate::r3_apv_ffi::group_ffi::sift_agg_group_add_rows;
-use crate::r3_f2_pc_ffi::pg_rs_call;
-use crate::r3_f2as_ffi::agg_qual_dim::sift_r3_rs_agg_scan_set_dyn;
-use crate::r3_f2as_ffi::scan_fetch_part::{
-    sift_f2_scan_count_granules, sift_f2_scan_set_deferred, sift_f2_scan_set_dict_leaves,
-    sift_f2_scan_set_gran_sink, sift_f2_scan_set_part_dict_sink, sift_f2_scan_set_part_sink,
-    sift_f2_scan_set_scope_router, sift_f2_scan_set_zone_sink,
-};
-use crate::r3_f2as_ffi::{err_failed, err_status};
 
-#[allow(unused_imports)]
 pub(super) use crate::f2::consts::SIFT_PAR_PART_L0_SLAB;
 pub(super) const SIFT_PAR_PART_ALL_VISIBLE: u16 = 1 << 2;
-const SC_DICT_COLS: usize = 32 + 16;
+
+use crate::f2::consts::SC_DICT_COLS;
 
 use crate::f2::agg::scan::fetch_part::CSiftF2PartZone;
 
@@ -68,29 +66,7 @@ struct CSiftAggPinCol {
     plain_int: bool,
 }
 
-/// C-ABI mirror of `SiftParPartRef` header/desc/manifest_ver (`src/core/f2/par_part.h`, 456 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftParPartRef {
-    pub ngranules: u32,
-    pub flags: u16,
-    pub _hdr_pad: u16,
-    pub est_work: u64,
-    pub desc: CSiftPartDesc,
-    pub part_id: u64,
-    pub manifest_gen: u64,
-    pub manifest_ver: u64,
-    pub _col_delta: [u8; 32],
-    pub l0_slab_blk: u32,
-    pub pend_del_blk: u32,
-    pub g_base: u32,
-    pub entry_flags: u32,
-    pub manifest_blk: u32,
-    pub l0_head: u32,
-    pub pd_head: u32,
-    pub key_lo: [u8; 40],
-    pub cd_view_off: u32,
-}
+pub use crate::f2::storage::root::scan::par_host::CSiftParPartRef;
 
 const _: () = {
     assert!(size_of::<CSiftParPartRef>() == 456);
@@ -639,7 +615,6 @@ pub unsafe extern "C" fn sift_f2_agg_part_dict_offer(
 ///
 /// # Safety
 /// `s` must be a valid `AggScan`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_agg_rows_bound_leaf(s: *const CAggScan) -> c_int {
     if s.is_null() {
         return -1;

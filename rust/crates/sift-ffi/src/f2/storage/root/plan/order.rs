@@ -8,13 +8,12 @@ use std::collections::HashSet;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::f2d_storage_ffi::err_from_buf;
-use crate::f2e_f2agg_ffi::f2_root_ffi::{
+use crate::f2::storage::common::{err_from_buf, pg_rs_call, pg_rs_call_out};
+use crate::f2::storage::source_root::{
     F2RsAutoCandSummaryC, sift_f2rs_auto_order_pick, sift_f2rs_ends_in_id,
     sift_f2rs_sample_range_blocks,
 };
 use crate::guard::run_ffi;
-use crate::r3_f2_pc_ffi::{pg_rs_call, pg_rs_call_out};
 
 const F2_AUTO_SAMPLE: u32 = 4096;
 const F2_AUTO_MIN_SAMPLE: u32 = 64;

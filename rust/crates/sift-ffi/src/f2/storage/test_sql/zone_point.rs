@@ -2,44 +2,41 @@
 
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::{offset_of, size_of, zeroed};
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_abi::SiftErrBuf;
 use sift_abi::format::SIFT_GRANULE_ROWS;
 use sift_f2_part::point_dir::{PointCol, PointHdr};
 use sift_host::SiftError;
 
-use crate::f2_part_l0_ffi::zone_verdict::{ZoneVerdict, sift_f2_zone_verdict};
-use crate::f2d_storage_ffi::abi::{
+use crate::f2::storage::abi::base::{
     CColDef, CColPred, CColValue, SEC_GRANULES, SEC_ZONES, SIFT_CELL_INT, SIFT_CELL_STR,
     SIFT_CHINT_UUID, pg_free,
 };
-use crate::f2d_storage_ffi::abi_structs::CSiftColIn;
-use crate::f2d_storage_ffi::granule_abi::{
+use crate::f2::storage::abi::granule::{
     CChunkRef, CGranuleHeader, CStringInfoData, CZone, sift_f2d_gran_sb_init,
 };
-use crate::f2d_storage_ffi::point_dir_ffi::{
+use crate::f2::storage::abi::structs::CSiftColIn;
+use crate::f2::storage::l0::zone_verdict::{ZoneVerdict, sift_f2_zone_verdict};
+use crate::f2::storage::part::point_dir::{
     CPointDir, sift_rs_point_dir_build, sift_rs_point_dir_open,
 };
-use crate::f2d_storage_ffi::test_sql::common::{
+use crate::f2::storage::part::tid::sift_rs_tid_hash_stats;
+use crate::f2::storage::test_sql::common::{
     col_def_label, for_each_part_rs, open_idx_share_nolock, part_granule_dir_rs, part_open_desc_rs,
     part_open_rs, part_read_bytes_rs, part_read_sec_bytes_rs, part_section_rs, part_tid_ends_rs,
     splitmix_next,
 };
-use crate::f2d_storage_ffi::test_sql::host::{
+use crate::f2::storage::test_sql::host::{
     F2tCall, SqlRet, arg_array_copy, arg_bool, arg_f64, arg_i32, arg_i64, arg_string, check_st,
     err_msg, err_param, host_call, pg_xact_ctx,
 };
-use crate::f2d_storage_ffi::tid_ffi::sift_rs_tid_hash_stats;
 
 const F2T_ZONE_FLOAT: u32 = 0x80;
 const F2T_POINT_MIN_ROWS: i32 = 16384;
 use crate::f2::storage::abi::consts::F2T_POINT_ROW_BITS;
 const F2T_POINT_MAX_COMP: usize = 4;
-use crate::f2::storage::abi::consts::F2T_POINT_MAGIC;
-use crate::f2::storage::abi::consts::F2T_POINT_NO_LEAF;
-use crate::f2::storage::abi::consts::F2T_POINT_VERSION;
+use crate::f2::storage::abi::consts::{F2T_POINT_MAGIC, F2T_POINT_NO_LEAF, F2T_POINT_VERSION};
 const F2T_PK_INT64: u8 = 1;
 const F2T_PK_UUID16: u8 = 2;
 const F2T_PK_TEXT: u8 = 3;
@@ -51,7 +48,6 @@ const F2T_COLT_INT8: u8 = 4;
 const F2T_COLT_FLOAT8: u8 = 6;
 const F2T_COLK_SCALAR: u8 = 1;
 
-#[allow(unused_imports)]
 pub use crate::f2::storage::test_sql::format_vis_zone::CF2tColSchema;
 
 #[repr(C)]
@@ -354,14 +350,7 @@ pub fn sql_tid_hash_stats(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
 
 /* ---- point_dir ---- */
 
-#[inline]
-fn pt_fmix64(mut x: u64) -> u64 {
-    x ^= x >> 33;
-    x = x.wrapping_mul(0xff51_afd7_ed55_8ccd);
-    x ^= x >> 33;
-    x = x.wrapping_mul(0xc4ce_b9fe_1a85_ec53);
-    x ^ (x >> 33)
-}
+use crate::f2::agg::two::core::spine::fmix64 as pt_fmix64;
 
 #[inline]
 fn pt_hash_i64(v: i64) -> u64 {

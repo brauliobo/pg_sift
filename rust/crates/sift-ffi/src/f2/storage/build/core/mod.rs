@@ -4,7 +4,7 @@
 
 pub use sift_abi::format::{SIFT_F2_FMT_2_4, SIFT_PAGE_PAYLOAD};
 pub use sift_abi::pg::INVALID_BLOCK_NUMBER;
-mod externs;
+pub(crate) mod externs;
 mod externs_rust;
 pub mod pg_build;
 pub mod pg_par;
@@ -67,46 +67,49 @@ pub mod stream_finish;
 pub mod stream_write;
 pub mod validate;
 
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_int, c_void};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
-use crate::f2d_storage_ffi::abi::{
+use crate::f2::storage::abi::base::{
     CColIn, CExtent, CGranuleDesc, CPartBuf, CPartDesc, CPendDelRec,
 };
-use crate::f2d_storage_ffi::granule_abi::{CChunkRef, CGranuleIn, CStringInfoData};
-use crate::r3_f2_gp_ffi::f2_part_ffi::CSecDirEntry;
-use crate::r3_f2_gp_ffi::granule_part_ffi::write_abi::{
+use crate::f2::storage::abi::granule::{CChunkRef, CGranuleIn, CStringInfoData};
+use crate::f2::storage::codec::p1::{CBuildSharedCodecs, CF2Rel};
+use crate::f2::storage::granule::part::write_abi::{
     CColPromo, CGranuleSummaryState, CPartIn, CSecInput, CTidIndexEntry, CZone,
 };
-use crate::r3_f2_gp_ffi::p1_codecs_ffi::{CBuildSharedCodecs, CF2Rel};
-use crate::r3_f2_gp_ffi::rowbuf_ffi::{CClusterGate, CPartSpec, CRowBuf, SIFT_BOUND_BYTES};
-use crate::r3_f2_gp_ffi::stage_slice_ffi::CStageDel;
+use crate::f2::storage::l0::rowbuf::{CClusterGate, CPartSpec, CRowBuf, SIFT_BOUND_BYTES};
+use crate::f2::storage::part::base::CSecDirEntry;
 
-#[allow(unused_imports)]
 pub use crate::abi::consts::INVALID_DSA_POINTER;
-#[allow(unused_imports)]
 pub use crate::f2::consts::SIFT_MAX_PART_LEVEL;
 pub use crate::f2::storage::abi::consts::SIFT_TIER_COLD_L2;
 pub const SIFT_STREAM_EXTENT_BLKS: u32 = 1024;
 pub const SIFT_STREAM_STAGE_BYTES: usize = 512 * 1024;
 pub const STREAM_KEEP_BUF_BYTES: u64 = 8 << 20;
-pub use crate::f2::storage::abi::consts::SIFT_FRAME_ROWS;
-pub use crate::f2::storage::abi::consts::SIFT_PARTHDR_VERSION_2_3;
-pub const SIFT_AUX_SKIP_MIN_ROWS: u64 = 16384;
+pub use crate::f2::storage::abi::consts::{SIFT_FRAME_ROWS, SIFT_PARTHDR_VERSION_2_3};
+
+pub use crate::f2::consts::SIFT_AUX_SKIP_MIN_ROWS;
 pub use crate::f2::storage::abi::consts::SIFT_POINT_MIN_ROWS;
-pub const SIFT_AUX_KLL_MIN_ROWS: u64 = 32768;
-pub const SIFT_AUX_KLL_FULL_ROWS: u64 = 131072;
-pub const SIFT_AUX_KLL_SMALL_K: u16 = 100;
-pub use crate::f2::storage::abi::consts::SIFT_PACKED_SLOT_MAX_BYTES;
-pub use crate::f2::storage::abi::consts::SIFT_SKIP_DECL_TRIGRAM;
-pub use crate::f2::storage::abi::consts::SIFT_SKIP_NKINDS;
-pub use crate::f2::storage::abi::consts::SIFT_TRIGRAM_SATURATE;
-pub use crate::f2::storage::abi::consts::SKIP_TAB_N;
-pub const SIFT_INLINE_EXTENT_RESERVE: u32 = 256;
-pub const SIFT_PART_HDR_SIZE: u32 = 104;
-pub const SIFT_SCOPEREF_ACTIVE: c_int = 1;
-pub const SIFT_SCOPEREF_PREBUILT: c_int = 2;
+
+pub use crate::f2::consts::SIFT_AUX_KLL_MIN_ROWS;
+
+pub use crate::f2::consts::SIFT_AUX_KLL_FULL_ROWS;
+
+pub use crate::f2::consts::SIFT_AUX_KLL_SMALL_K;
+pub use crate::f2::storage::abi::consts::{
+    SIFT_PACKED_SLOT_MAX_BYTES, SIFT_SKIP_DECL_TRIGRAM, SIFT_SKIP_NKINDS, SIFT_TRIGRAM_SATURATE,
+    SKIP_TAB_N,
+};
+
+pub use crate::f2::consts::SIFT_INLINE_EXTENT_RESERVE;
+
+pub use crate::f2::consts::SIFT_PART_HDR_SIZE;
+
+pub use crate::f2::consts::SIFT_SCOPEREF_ACTIVE;
+
+pub use crate::f2::consts::SIFT_SCOPEREF_PREBUILT;
 pub use crate::f2::storage::abi::consts::SIFT_PT_DATA;
 pub const SIFT_AUX_BUDGET_SIZE: usize = 48;
 pub use crate::f2::storage::abi::consts::SIFT_PREAGG_PLAN_SIZE;
@@ -151,61 +154,9 @@ pub struct CManifestEdit {
 }
 
 /// C-ABI mirror of `StageColView` (80 bytes).
-#[allow(unused_imports)]
 pub use crate::f2::storage::abi::structs::CStageColView;
 
-/// C-ABI mirror of `StageSliceCursor` (280 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CStageSliceCursor {
-    pub slice: *const c_void,
-    pub spec: *const CPartSpec,
-    pub is_group_parent: *const bool,
-    pub mem_base: *const c_char,
-    pub spill_file: *mut c_void,
-    pub owns_file: bool,
-    pub _pad0: [u8; 3],
-    pub next_fileno: c_int,
-    pub next_offset: i64,
-    pub mem_off: usize,
-    pub nchunks: u32,
-    pub chunk_idx: u32,
-    pub chunk_hdrs: *mut c_void,
-    pub streaming: bool,
-    pub _pad1: [u8; 7],
-    pub io_buf: *mut c_char,
-    pub io_pos: u32,
-    pub io_len: u32,
-    pub io_cap: u32,
-    pub _pad2: u32,
-    pub comp_buf: *mut c_char,
-    pub comp_cap: u32,
-    pub _pad3: u32,
-    pub comp_scratch: *mut CStringInfoData,
-    pub raw_buf: *mut c_char,
-    pub raw_cap: u32,
-    pub _pad4: u32,
-    pub scratch_buf: *mut c_char,
-    pub scratch_used: usize,
-    pub scratch_cap: usize,
-    pub scratch_ovf: *mut c_void,
-    pub scratch_ovf_bytes: usize,
-    pub chunk_nrows: u32,
-    pub row: u32,
-    pub keys: *const [u8; SIFT_BOUND_BYTES],
-    pub tid: *const u64,
-    pub xmin: *const u32,
-    pub cmin: *const u32,
-    pub cols: *mut CStageColView,
-    pub ndels: u32,
-    pub del_at: u32,
-    pub dels: *const CStageDel,
-    pub all_frozen: bool,
-    pub done: bool,
-    pub _pad5: [u8; 6],
-    pub key_hi: u64,
-    pub key_lo: u64,
-}
+pub use crate::f2::storage::abi::structs::CStageSliceCursor;
 
 const _: () = assert!(core::mem::size_of::<CBuildRange>() == 48);
 const _: () = assert!(core::mem::size_of::<CBuildRangeOut>() == 360);

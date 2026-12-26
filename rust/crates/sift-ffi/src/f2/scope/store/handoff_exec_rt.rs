@@ -5,8 +5,6 @@
 
 pub(crate) use super::pg_host::sift_pg_phase_visit_w4;
 use super::pg_host::sift_pg_w4_v3_remap_run;
-#[cfg(feature = "testing")]
-use core::ffi::c_char;
 use core::ffi::c_void;
 use core::mem::{offset_of, size_of};
 use core::ptr;
@@ -23,7 +21,7 @@ use crate::f2::cube::pool::{
     sift_rs_f2a_scpool_init, sift_scpool_attach_budget, sift_scpool_close, sift_scpool_section,
 };
 use crate::f2::cube::route_api::object::sift_scope_meta_open_range;
-use crate::r3_f2_pc_ffi::pg_rs_call;
+use crate::f2::storage::common::pg_rs_call;
 
 use super::cow_root::sift_f2s_obj_limit;
 use super::lineage_api::{
@@ -53,7 +51,6 @@ use super::state::{CScopePartitionV3, CSiftScopePartMapEntry};
 use super::storage_api::{sift_f2s_publish_borrowed_object, sift_f2s_reserve_publication};
 use super::store_structs::CScopeWrite;
 
-#[allow(unused_imports)]
 use crate::f2::consts::SIFT_SCOPE_POOL_INLINE;
 use crate::f2::scope::common::SIFT_SMETA_NATIVE_V3;
 
@@ -95,7 +92,6 @@ pub struct CScopeHandoffPlan {
     pub pool_budget: *mut CSiftScopePoolBudget,
 }
 
-#[allow(unused_imports)]
 use crate::f2::scope::store::store_structs::CScopeObjectOutput;
 
 const _: () = {
@@ -117,21 +113,18 @@ use super::w6_externs::sift_pg_w4_maint_step_bytes;
 
 #[inline]
 fn sift_pg_w4_maint_mem_budget() -> u64 {
-    crate::r3_core_ffi::memtrack::sift_mem_budget_bytes(2, 1, 1) as u64
+    crate::sys::crt::memtrack::sift_mem_budget_bytes(2, 1, 1) as u64
 }
 
 #[cfg(feature = "testing")]
-#[allow(unused_imports)]
 use crate::pg::externs::sift_f2_scope_note;
 
-#[allow(dead_code)]
 #[inline]
 unsafe extern "C" fn sift_scpool_write_cb(arg: *mut c_void, bytes: *const c_void, len: u64) {
     // SAFETY: calls `sift-ffi` Rust implementation directly.
     unsafe { crate::f2::cube::api_io::sift_scpool_write_cb(arg.cast(), bytes, len) }
 }
 
-#[allow(dead_code)]
 #[inline]
 unsafe extern "C" fn sift_scpool_borrow(
     arg: *mut c_void,

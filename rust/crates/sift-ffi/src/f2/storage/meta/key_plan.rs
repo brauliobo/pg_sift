@@ -2,8 +2,7 @@
 //! part 1 of 2 (with `key_plan_probe.rs`), replacing `src/col/f2/key/plan.c`.
 
 use core::cmp::Ordering;
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_f2_wire::key_marks::enc::{
     SIFT_KEY_BYTES_MAX, SIFT_KEY_COLS_MAX, SIFT_KEY_VALUE_TAG, SIFT_KEYCOL_DESC, SiftKeyCol,
@@ -11,28 +10,23 @@ use sift_f2_wire::key_marks::enc::{
 };
 
 use crate::c_host::sift_host_mem_budget_bytes;
-use crate::f2_store::abi::PG_MAX_ALLOC_SIZE;
-use crate::f2_store::common::host_palloc;
-use crate::f2_store::common::host_repalloc;
-use crate::f2_store::meta::key_enc::{SiftKeyValC, sift_key_enc_val, sift_key_val_cmp};
+use crate::f2::storage::abi::PG_MAX_ALLOC_SIZE;
+use crate::f2::storage::common::{host_palloc, host_repalloc};
+use crate::f2::storage::meta::key_enc::{SiftKeyValC, sift_key_enc_val, sift_key_val_cmp};
 
 pub const SIFT_KEY_PLAN_MAX_RANGES: usize = 16;
 
-pub(crate) use crate::f2::storage::abi::consts::SIFT_KOP_EQ;
-pub(crate) use crate::f2::storage::abi::consts::SIFT_KOP_GE;
-pub(crate) use crate::f2::storage::abi::consts::SIFT_KOP_GT;
-pub(crate) use crate::f2::storage::abi::consts::SIFT_KOP_LE;
-pub(crate) use crate::f2::storage::abi::consts::SIFT_KOP_LT;
+pub(crate) use crate::f2::storage::abi::consts::{
+    SIFT_KOP_EQ, SIFT_KOP_GE, SIFT_KOP_GT, SIFT_KOP_LE, SIFT_KOP_LT,
+};
 pub(crate) const SIFT_KOP_BETWEEN: u8 = 6;
-pub(crate) use crate::f2::storage::abi::consts::SIFT_KOP_IN;
-pub(crate) use crate::f2::storage::abi::consts::SIFT_KOP_ISNULL;
-pub(crate) use crate::f2::storage::abi::consts::SIFT_KOP_NOTNULL;
-pub(crate) use crate::f2::storage::abi::consts::SIFT_KOP_PREFIX;
+pub(crate) use crate::f2::storage::abi::consts::{
+    SIFT_KOP_IN, SIFT_KOP_ISNULL, SIFT_KOP_NOTNULL, SIFT_KOP_PREFIX,
+};
 
-#[allow(unused_imports)]
 pub use crate::abi::consts::SIFT_KEY_PLAN_RANGES;
+pub use crate::f2::storage::abi::SIFT_KEY_PLAN_EMPTY;
 pub use crate::f2::storage::abi::consts::SIFT_KEY_PLAN_FULL;
-pub use crate::f2_store::abi::SIFT_KEY_PLAN_EMPTY;
 
 /// C-ABI mirror of `SiftKeyPred` in `src/col/f2/key/plan.h`.
 #[repr(C)]

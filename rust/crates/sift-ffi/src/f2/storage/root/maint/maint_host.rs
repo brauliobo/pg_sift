@@ -10,24 +10,23 @@ use sift_f2_manifest::wire::{SiftPartDesc, SiftPartitionEntry};
 use sift_f2_wire::page::{BLCKSZ, PageReader, SIFT_PAGE_DATA_OFFSET, SiftPageType};
 use sift_host::SiftError;
 
-use crate::f2_fsm_manifest_ffi::CSiftExtent;
-use crate::f2_fsm_manifest_ffi::mf_io::{CSiftManifestEdit, sift_owner_stats};
-use crate::f2_fsm_manifest_ffi::mf_rt_aux::read_parts_bounded_inner;
-use crate::f2_fsm_manifest_ffi::mf_rt_read::find_key_ver_inner;
-use crate::f2_fsm_manifest_ffi::mf_rt_write::manifest_commit_many_inner;
-use crate::f2_fsm_manifest_ffi::pg_io::{BUFFER_LOCK_SHARE, PgBuf};
-use crate::f2d_storage_ffi::abi::pg_free;
-use crate::f2d_storage_ffi::f2_root_host::F2rCall;
-use crate::f2d_storage_ffi::f2_root_maint_ffi::inspect::sift_f2s3_insp_page_cat_rs;
-use crate::f2d_storage_ffi::f2_root_maint_ffi::pack::{
-    PackCand, PackGroupC, sift_f2s3_pack_match_swap_rs,
-};
+use crate::f2::manifest::common::CSiftExtent;
+use crate::f2::manifest::mf_io::{CSiftManifestEdit, sift_owner_stats};
+use crate::f2::manifest::mf_rt_aux::read_parts_bounded_inner;
+use crate::f2::manifest::mf_rt_read::find_key_ver_inner;
+use crate::f2::manifest::mf_rt_write::manifest_commit_many_inner;
+use crate::f2::manifest::pg_io::{BUFFER_LOCK_SHARE, PgBuf};
+use crate::f2::storage::abi::base::pg_free;
+use crate::f2::storage::root::host::F2rCall;
+use crate::f2::storage::root::maint::inspect::sift_f2s3_insp_page_cat_rs;
+use crate::f2::storage::root::maint::pack::{PackCand, PackGroupC, sift_f2s3_pack_match_swap_rs};
 use crate::guard::{host_try, run_ffi};
 
 use sift_abi::format::SIFT_PART_FLAG_PACKED_SLOT;
 
-const SIFT_PACKED_MAX_SLOTS: usize = 16;
-const SIFT_PART_PACK_SLOT_SHIFT: u16 = 12;
+use crate::f2::consts::SIFT_PACKED_MAX_SLOTS;
+
+use crate::f2::consts::SIFT_PART_PACK_SLOT_SHIFT;
 const SIFT_PART_PACK_SLOT_MASK: u16 = 0xF << SIFT_PART_PACK_SLOT_SHIFT;
 
 struct PackLocksGuard {
@@ -97,12 +96,12 @@ pub(super) unsafe fn pack_commit_batch_rs(
                 }
             }
             // Collect pack items and require owners in Rust, then init guard + optional split lock
-            let mut items: Vec<crate::f2d_storage_ffi::abi::CPackItem> = Vec::with_capacity(nu);
+            let mut items: Vec<crate::f2::storage::abi::base::CPackItem> = Vec::with_capacity(nu);
             for i in 0..nu {
-                let mut it: crate::f2d_storage_ffi::abi::CPackItem = core::mem::zeroed();
+                let mut it: crate::f2::storage::abi::base::CPackItem = core::mem::zeroed();
                 let cand = &*cands.add(i);
                 host_try(|eb| {
-                    crate::f2d_storage_ffi::part_packed_ffi::sift_rs_pack_item(
+                    crate::f2::storage::part::packed::sift_rs_pack_item(
                         rel,
                         (&raw const cand.d).cast(),
                         cand.part_id as u32,
@@ -112,7 +111,7 @@ pub(super) unsafe fn pack_commit_batch_rs(
                 })?;
                 items.push(it);
             }
-            crate::f2_fsm_manifest_ffi::mf_rt_owners::require_owners_inner(rel)?;
+            crate::f2::manifest::mf_rt_owners::require_owners_inner(rel)?;
             let mut init_c = F2rCall::new();
             init_c.i[0] = 0;
             init_c.p[0] = rel;
@@ -241,7 +240,7 @@ pub(super) unsafe fn pack_commit_batch_rs(
                     if live {
                         let mut blk = 0u32;
                         host_try(|eb| {
-                            crate::f2d_storage_ffi::part_packed_ffi::sift_rs_pack_write(
+                            crate::f2::storage::part::packed::sift_rs_pack_write(
                                 rel,
                                 items.as_ptr().add(i),
                                 (end - i) as c_int,
@@ -311,7 +310,7 @@ pub(super) unsafe fn insp_pages_exact_rs(
                 let mut ic = SiftErrBuf::zeroed();
                 let st = crate::c_host::sift_host_check_interrupts(&mut ic);
                 if st != SiftStatus::Ok {
-                    return Err(crate::f2d_storage_ffi::err_from_buf(st, &ic));
+                    return Err(crate::f2::storage::common::err_from_buf(st, &ic));
                 }
                 let pb = PgBuf::read(rel, b, BUFFER_LOCK_SHARE)?;
                 let page = &*pb.page.cast::<[u8; BLCKSZ]>();
@@ -344,16 +343,16 @@ pub(super) unsafe fn insp_pages_exact_rs(
 
 unsafe fn load_col_stats(
     rel: *mut c_void,
-    part: *const crate::f2d_storage_ffi::abi_structs::CSiftPart,
-) -> Result<Option<crate::f2_storage::stats::SiftColStatsC>, SiftError> {
-    let mut cs = crate::f2_storage::stats::SiftColStatsC {
+    part: *const crate::f2::storage::abi::structs::CSiftPart,
+) -> Result<Option<crate::f2::storage::meta::stats::SiftColStatsC>, SiftError> {
+    let mut cs = crate::f2::storage::meta::stats::SiftColStatsC {
         hdr: ptr::null(),
         recs: ptr::null(),
         nulls: ptr::null(),
     };
     let mut has = false;
     host_try(|eb| unsafe {
-        crate::f2d_storage_ffi::marks_ffi::ext::sift_rs_part_col_stats(
+        crate::f2::storage::part::marks::ext::sift_rs_part_col_stats(
             rel,
             part.cast(),
             (&raw mut cs).cast(),
@@ -366,7 +365,7 @@ unsafe fn load_col_stats(
 
 pub(super) unsafe fn maint_leaves_part_stats_rs(
     rel: *mut c_void,
-    part: *const crate::f2d_storage_ffi::abi_structs::CSiftPart,
+    part: *const crate::f2::storage::abi::structs::CSiftPart,
     lc: *mut sift_f2_part::rel_view::LeafCensusC,
     ncols: c_int,
     has_cs_out: *mut bool,
@@ -375,8 +374,7 @@ pub(super) unsafe fn maint_leaves_part_stats_rs(
     unsafe {
         run_ffi(err, || {
             let nc = ncols.max(0) as usize;
-            let ds =
-                crate::r3_f2_gp_ffi::granule_part_ffi::read::part_dicts_impl(rel, part.cast())?;
+            let ds = crate::f2::storage::granule::part::read::part_dicts_impl(rel, part.cast())?;
             if !ds.is_null() {
                 for k in 0..((*ds).n.max(0) as usize) {
                     let e = &*(*ds).dir.add(k);
@@ -391,7 +389,7 @@ pub(super) unsafe fn maint_leaves_part_stats_rs(
             if let Some(cs) = cs {
                 let lim = usize::from((*part).hdr.ncols).min(nc);
                 for k in 0..lim {
-                    let st = crate::f2_storage::stats::sift_col_stats_get(&cs, k as i32);
+                    let st = crate::f2::storage::meta::stats::sift_col_stats_get(&cs, k as i32);
                     let row = &mut *lc.add(k);
                     row.nconst += i64::from(st.chunks[0]);
                     row.nfor += i64::from(st.chunks[1]);
@@ -408,16 +406,16 @@ pub(super) unsafe fn maint_leaves_part_stats_rs(
 
 pub(super) unsafe fn insp_gran_exact_rs(
     rel: *mut c_void,
-    part: *const crate::f2d_storage_ffi::abi_structs::CSiftPart,
+    part: *const crate::f2::storage::abi::structs::CSiftPart,
     leaf: *mut u64,
     nleaf: c_int,
     bytes: *mut u64,
     covered_out: *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    use crate::f2d_storage_ffi::abi::CGranuleDesc;
-    use crate::f2d_storage_ffi::f2_root_maint_ffi::inspect::sift_f2s3_insp_chunk_cat_rs;
-    use crate::f2d_storage_ffi::granule_abi::{CChunk, CGranuleView};
+    use crate::f2::storage::abi::base::CGranuleDesc;
+    use crate::f2::storage::abi::granule::{CChunk, CGranuleView};
+    use crate::f2::storage::root::maint::inspect::sift_f2s3_insp_chunk_cat_rs;
     unsafe {
         run_ffi(err, || {
             let mut cov = 0u64;
@@ -425,7 +423,7 @@ pub(super) unsafe fn insp_gran_exact_rs(
                 host_try(|eb| crate::c_host::sift_host_check_interrupts(eb))?;
                 let mut gd: CGranuleDesc = core::mem::zeroed();
                 let mut v: CGranuleView = core::mem::zeroed();
-                crate::f2d_storage_ffi::f2_check_ffi::prims::read_open_granule_inner(
+                crate::f2::storage::root::check::prims::read_open_granule_inner(
                     rel,
                     part,
                     g,
@@ -438,7 +436,7 @@ pub(super) unsafe fn insp_gran_exact_rs(
                 for i in 0..nchunks {
                     let mut ch: CChunk = core::mem::zeroed();
                     host_try(|eb| {
-                        crate::r3_f2_gp_ffi::granule_dec_ffi::exports::sift_r3_chunk_open(
+                        crate::f2::storage::granule::dec::exports::sift_r3_chunk_open(
                             (&raw const v).cast(),
                             i as c_int,
                             (&raw mut ch).cast(),
@@ -468,7 +466,7 @@ pub(super) unsafe fn insp_gran_exact_rs(
 
 pub(super) unsafe fn insp_col_stats_rs(
     rel: *mut c_void,
-    part: *const crate::f2d_storage_ffi::abi_structs::CSiftPart,
+    part: *const crate::f2::storage::abi::structs::CSiftPart,
     has_out: *mut bool,
     encs_out: *mut u16,
     lens_out: *mut u64,
@@ -481,7 +479,7 @@ pub(super) unsafe fn insp_col_stats_rs(
             *has_out = cs.is_some();
             if let Some(cs) = cs {
                 for k in 0..(ncols.max(0) as usize) {
-                    let st = crate::f2_storage::stats::sift_col_stats_get(&cs, k as i32);
+                    let st = crate::f2::storage::meta::stats::sift_col_stats_get(&cs, k as i32);
                     *encs_out.add(k) = st.dominant_enc;
                     *lens_out.add(k) = st.total_bytes;
                 }

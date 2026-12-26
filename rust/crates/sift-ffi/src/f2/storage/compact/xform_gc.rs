@@ -7,44 +7,41 @@ use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_compact::xform_ops::{RootDirData, compute_prune_plan};
 use sift_f2_compact::xform_wire::OutIdxEntry;
-use sift_f2_wire::tags::SiftSectionTag;
 use sift_f2_wire::transform_log::SiftTransformDirEntry;
 use sift_host::SiftError;
 
 use crate::c_host::sift_host_check_interrupts;
-use crate::f2d_storage_ffi::abi::{
+use crate::f2::storage::abi::base::{
     CExtent, INVALID_BLOCK_NUMBER, pg_alloc, pg_free, sift_f2d_fsm_release_try,
     sift_f2d_part_section,
 };
-use crate::f2d_storage_ffi::abi_structs::{CSiftPart, CSiftTransformEventView};
-use crate::f2d_storage_ffi::compact_core_ffi::pg_try::{pg_try, pg_try_void};
-use crate::f2d_storage_ffi::compact_core_ffi::xform_log_api::{
+use crate::f2::storage::abi::structs::{CSiftPart, CSiftTransformEventView};
+use crate::f2::storage::common::{err_from_buf, invalid_err, oom_err};
+use crate::f2::storage::compact::exec_core::pg_try::{pg_try, pg_try_void};
+use crate::f2::storage::compact::exec_core::xform_log_api::{
     find_lineage_ref_try, note_root_read, open_part_try, parse_root_bytes_try, part_blocks_raw_try,
     rcache_install_or_invalidate, rcache_lookup_part_try, read_meta_dir_try, read_root_try,
     read_sec_raw_try, sift_transform_root_free, with_scratch_mcxt,
 };
-use crate::f2d_storage_ffi::pg_prims::VacReadGuard;
-use crate::f2d_storage_ffi::xform_batch_ffi::{
+use crate::f2::storage::compact::xform_batch::{
     sift_rs_xform_read_event_full, sift_transform_event_free,
 };
-use crate::f2d_storage_ffi::xform_log_ffi::{CSiftU64SetPrefix, write_root_merged_inner};
-use crate::f2d_storage_ffi::xform_ops_ffi::{
+use crate::f2::storage::compact::xform_log::{CSiftU64SetPrefix, write_root_merged_inner};
+use crate::f2::storage::compact::xform_ops::{
     c_dir_to_rust, c_out_to_rust, pg_dup_slice, read_xform_event_via_c, rust_dir_to_c,
     rust_out_to_c,
 };
-use crate::f2d_storage_ffi::xform_root_cache_ffi::{
+use crate::f2::storage::compact::xform_root_cache::{
     CSiftManifestScopeRef, CSiftTransformDirEntry, CSiftTransformOutEntry, CSiftTransformRootView,
 };
-use crate::f2d_storage_ffi::{err_from_buf, invalid_err, oom_err};
+use crate::f2::storage::root::pg_prims::VacReadGuard;
 use crate::ffi_guard;
 use crate::guard::opt_slice;
 
-#[allow(unused_imports)]
 use crate::f2::consts::SEC_TRANSFORM_EVENT;
 use crate::f2::storage::abi::consts::SIFT_SCOPE_LINEAGE_ORD;
 
 /// C-ABI mirror of `SiftPartMove` (`src/col/f2/part/format.h`, 40 bytes).
-#[allow(unused_imports)]
 use crate::f2::storage::part::base::format_abi::CPartMove as CSiftPartMove;
 
 const _: () = assert!(core::mem::size_of::<CSiftPartMove>() == 40);
@@ -59,7 +56,7 @@ unsafe fn sift_part_move_tail(
 ) -> CSiftPartMove {
     // SAFETY: forwards to canonical `f2_part_ffi::api::sift_part_move_tail`.
     let r = unsafe {
-        crate::r3_f2_gp_ffi::f2_part_ffi::api::sift_part_move_tail(
+        crate::f2::storage::part::base::api::sift_part_move_tail(
             rel,
             part.cast(),
             cut,
@@ -98,7 +95,7 @@ unsafe fn sift_f2s_commit_lineage_cas(
     };
 }
 
-use crate::f2::storage::compat::f2d_storage_ffi::compact_core_ffi::pg_leaves::sift_f2c_manifest_commit_scope;
+use crate::f2::storage::compact::exec_core::pg_leaves::sift_f2c_manifest_commit_scope;
 
 fn free_raw_opt(p: *mut u8) {
     if !p.is_null() {

@@ -2,8 +2,7 @@
 
 use core::ffi::{c_int, c_void};
 use core::mem::{size_of, zeroed};
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_abi::SiftErrBuf;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
@@ -11,34 +10,33 @@ use sift_f2_wire::caps::{SIFT_F24_PLANNER_COST_SYNOPSIS, SIFT_KNOWN_COMPAT_MASK}
 use sift_f2_wire::tags::SiftSectionTag;
 use sift_host::SiftError;
 
-use crate::f2d_storage_ffi::abi::{
+use crate::f2::manifest::core_ext_vis::{sift_rs_vis_f2_granule_filter, sift_rs_vis_f2_part};
+use crate::f2::storage::abi::base::{
     CColDef, CPartDesc, CVariantExcSummary, SEC_TID_INDEX, SEC_VARIANT_EXC, SIFT_GDESC_SINGLE_XACT,
     pg_free,
 };
-use crate::f2d_storage_ffi::abi_structs::CSiftPartDesc;
-use crate::f2d_storage_ffi::pg_prims::sift_f2_pg_mf_commit_update_try;
-use crate::f2d_storage_ffi::test_sql::common::{
+use crate::f2::storage::abi::structs::CSiftPartDesc;
+use crate::f2::storage::l0::delvec::dv_exports::{
+    sift_dv_granule, sift_r3_dv_mask64, sift_r3_dv_read_stream,
+};
+use crate::f2::storage::root::pg_prims::sift_f2_pg_mf_commit_update_try;
+use crate::f2::storage::test_sql::common::{
     col_meta_read, dir_rows_vec, find_gen_rs, find_parts_rs, for_each_part_rs,
     open_idx_share_nolock, part_granule_dir_rs, part_open_desc_rs, part_open_rs, part_read_sec_rs,
     part_read_tids_rs, part_section_rs,
 };
-use crate::f2d_storage_ffi::test_sql::host::{
+use crate::f2::storage::test_sql::host::{
     BUF_LOCK_EXCL, BufPin, F2tCall, LOCK_ACCESS_SHARE, LOCK_NO, LOCK_ROW_EXCL, LOCK_SHARE_UPD_EXCL,
     REL_CLOSE_TABLE, REL_OPEN_PG_TABLE, RelGuard, SqlRet, arg_bool, arg_i32, arg_i64, arg_oid,
     check_st, d_bool, d_i32, d_i64, datum_record, err_msg, err_param, host_call, pg_xact_ctx,
     srf_begin, srf_put,
 };
-use crate::r3_core_ffi::meta_peek::sift_meta_memo_inval;
-use crate::r3_csys_ffi::vis::{sift_rs_vis_begin, sift_vis_end};
-use crate::r3_f2_fm_ffi::core_ext_vis::{sift_rs_vis_f2_granule_filter, sift_rs_vis_f2_part};
-use crate::r3_f2_gp_ffi::delvec_ffi::dv_exports::{
-    sift_dv_granule, sift_r3_dv_mask64, sift_r3_dv_read_stream,
-};
+use crate::sys::crt::meta_peek::sift_meta_memo_inval;
+use crate::sys::csys::vis::{sift_rs_vis_begin, sift_vis_end};
 
 const F2T_PART_DESC_F21_FORMAT21: u32 = 1 << 8;
 const F2T_EXC_CLS_VALID: u16 = 1 << 15;
-use crate::f2::storage::abi::consts::F2T_DV_MASK_WORDS;
-use crate::f2::storage::abi::consts::F2T_SOURCE_PAGE_PARTS;
+use crate::f2::storage::abi::consts::{F2T_DV_MASK_WORDS, F2T_SOURCE_PAGE_PARTS};
 
 #[repr(C)]
 pub(crate) struct CF2tSourcePage {
@@ -426,8 +424,7 @@ pub fn sql_f2_vis_count(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
     )?;
     let stale = arg_bool(fcinfo, 2)?;
     let snap = pg_xact_ctx(8)?.snap;
-    let (mr_ver, entries) =
-        crate::f2d_storage_ffi::test_sql::common::read_all_partitions(rel.raw())?;
+    let (mr_ver, entries) = crate::f2::storage::test_sql::common::read_all_partitions(rel.raw())?;
 
     let mut vc = F2tCall::default();
     vc.p[0] = rel.raw();
@@ -458,7 +455,7 @@ pub fn sql_f2_vis_count(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
     let res = (|| -> Result<u64, SiftError> {
         let mut visible = 0u64;
         for e in &entries {
-            let parts = crate::f2d_storage_ffi::test_sql::common::read_parts_vec(rel.raw(), e)?;
+            let parts = crate::f2::storage::test_sql::common::read_parts_vec(rel.raw(), e)?;
             for d in &parts {
                 let part = part_open_rs(rel.raw(), d.header_blk, d.part_gen, e.part_id as u32)?;
                 let dir = part_granule_dir_rs(rel.raw(), part)?;

@@ -1,8 +1,6 @@
 //! Rust-owned DSM runtime tables (`McTable`, `RecycledShm`, `OrphanHints`,
 //! `WideIoShm`) and `swept_clean` cache set migrated out of `core_f2_*_pg.c`.
 
-#![allow(dead_code)]
-
 use core::cell::{Cell, RefCell};
 use core::ffi::{c_char, c_void};
 use core::ptr;
@@ -22,8 +20,8 @@ use super::core_f2_leaf::{
     sift_shm_dhash_ctrl_init, sift_shm_is_exiting,
 };
 use super::mf_io::{CSiftManifestEntryDelta, SIFT_MC_MAX_BATCH, SiftMcPublishFn};
-use crate::r3_core_ffi::CRelFileLocator;
-use crate::r3_csys_ffi::dsmreg_entry::{sift_dsm_find, sift_dsm_try_warm};
+use crate::sys::crt::CRelFileLocator;
+use crate::sys::csys::dsmreg_entry::{sift_dsm_find, sift_dsm_try_warm};
 
 const PG_CACHE_LINE: usize = 128;
 const MC_NAME: &core::ffi::CStr = c"sift_shm_mc_2";
@@ -93,7 +91,7 @@ unsafe extern "C" fn mc_init_cb(raw: *mut c_void, _area: *mut c_void) {
         ptr::write_bytes(base, 0, MC_TABLE_SIZE);
         let tranche = sift_cf2_rt_tranche_op(false, 0, MC_NAME.as_ptr());
         *base.cast::<core::ffi::c_int>() = tranche;
-        crate::tbc_rest_ffi::shm_combiner::sift_comb_pool_init(base.add(MC_DYN_POOL_OFF).cast());
+        crate::sys::shm::shm_combiner::sift_comb_pool_init(base.add(MC_DYN_POOL_OFF).cast());
         sift_shm_dhash_ctrl_init(
             base.add(MC_QDIR_OFF).cast(),
             tranche,
@@ -131,58 +129,45 @@ fn mc_get(create: bool) -> *mut u8 {
     base
 }
 
-unsafe extern "C" fn mc_inval_rel(loc: *const sift_shm::RelFileLocator) {
+fn with_mc_queues(f: impl FnOnce(*mut c_void)) {
     let base = mc_get(false);
     if base.is_null() {
         return;
     }
     MC_QDIR_LOC.with(|cell| {
-        let mut q = cell.borrow_mut();
-        unsafe {
-            if sift_shm_dhash_attach(
-                q.as_mut_ptr().cast(),
-                base.add(MC_QDIR_OFF).cast(),
-                false,
-                c"sift cache mc queues".as_ptr(),
-            ) {
-                let _ = crate::tbc_rest_ffi::shm_dhash::sift_shm_dhash_delete(
-                    q.as_mut_ptr().cast(),
-                    loc.cast(),
-                    mc_rel_hash64(&*loc.cast::<CRelFileLocator>()),
-                );
-            }
+        let mut queues = cell.borrow_mut();
+        let q = queues.as_mut_ptr().cast();
+        let name = c"sift cache mc queues".as_ptr();
+        if unsafe { sift_shm_dhash_attach(q, base.add(MC_QDIR_OFF).cast(), false, name) } {
+            f(q);
         }
     });
 }
 
+unsafe extern "C" fn mc_inval_rel(loc: *const sift_shm::RelFileLocator) {
+    with_mc_queues(|q| unsafe {
+        let _ = crate::sys::shm::shm_dhash::sift_shm_dhash_delete(
+            q.cast(),
+            loc.cast(),
+            mc_rel_hash64(&*loc.cast::<CRelFileLocator>()),
+        );
+    });
+}
+
 unsafe extern "C" fn mc_inval_db(db: u32) {
-    let base = mc_get(false);
-    if base.is_null() {
-        return;
-    }
-    MC_QDIR_LOC.with(|cell| {
-        let mut q = cell.borrow_mut();
-        let mut db_val = db;
-        unsafe {
-            if sift_shm_dhash_attach(
-                q.as_mut_ptr().cast(),
-                base.add(MC_QDIR_OFF).cast(),
-                false,
-                c"sift cache mc queues".as_ptr(),
-            ) {
-                let _ = crate::tbc_rest_ffi::shm_dhash::sift_shm_dhash_delete_if(
-                    q.as_mut_ptr().cast(),
-                    mc_match_db,
-                    (&raw mut db_val).cast(),
-                );
-            }
-        }
+    let mut db_val = db;
+    with_mc_queues(|q| unsafe {
+        let _ = crate::sys::shm::shm_dhash::sift_shm_dhash_delete_if(
+            q.cast(),
+            mc_match_db,
+            (&raw mut db_val).cast(),
+        );
     });
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_mf_combine_init() {
-    crate::tbc_rest_ffi::shm_manifest_epoch::sift_shm_manifest_register_invalidator(
+    crate::sys::shm::shm_manifest_epoch::sift_shm_manifest_register_invalidator(
         Some(mc_inval_rel),
         Some(mc_inval_db),
     );
@@ -211,7 +196,6 @@ struct McDynCtx {
 }
 
 #[repr(C, align(128))]
-#[allow(dead_code)]
 struct McSlotC {
     hdr_state: u32,
     hdr_next: u32,
@@ -283,7 +267,7 @@ pub(crate) unsafe fn combine_submit_try(
                 base.add(MC_QDIR_OFF).cast(),
                 true,
                 c"sift cache mc queues".as_ptr(),
-            ) && crate::tbc_rest_ffi::shm_dhash::sift_shm_dhash_pin_or_insert(
+            ) && crate::sys::shm::shm_dhash::sift_shm_dhash_pin_or_insert(
                 q.as_mut_ptr().cast(),
                 (&raw const loc).cast(),
                 mc_rel_hash64(&loc),
@@ -325,7 +309,7 @@ pub(crate) unsafe fn combine_submit_try(
             let st = cf2_op(48, &mut a, err);
             MC_QDIR_LOC.with(|cell| {
                 let mut q = cell.borrow_mut();
-                crate::tbc_rest_ffi::shm_dhash::sift_shm_dhash_unpin(
+                crate::sys::shm::shm_dhash::sift_shm_dhash_unpin(
                     q.as_mut_ptr().cast(),
                     qpin.as_mut_ptr().cast(),
                 );
@@ -528,7 +512,7 @@ pub(crate) unsafe fn swept_clean_op(loc: *const CRelFileLocator, op: core::ffi::
     if op == 1 {
         let found = SWEPT_CLEAN.with(|s| s.borrow().contains(&key));
         if found {
-            SWEPT_TICK.with(|t| t.set(crate::r3_core_ffi::cachebudget_evict::sift_cache_tick()));
+            SWEPT_TICK.with(|t| t.set(crate::sys::crt::cachebudget_evict::sift_cache_tick()));
         }
         return found;
     }
@@ -539,7 +523,7 @@ pub(crate) unsafe fn swept_clean_op(loc: *const CRelFileLocator, op: core::ffi::
     SWEPT_CLEAN.with(|s| {
         s.borrow_mut().insert(key);
     });
-    SWEPT_TICK.with(|t| t.set(crate::r3_core_ffi::cachebudget_evict::sift_cache_tick()));
+    SWEPT_TICK.with(|t| t.set(crate::sys::crt::cachebudget_evict::sift_cache_tick()));
     if !unsafe { sift_cache_commit() } {
         sift_rs_swept_clean_evict();
         return false;

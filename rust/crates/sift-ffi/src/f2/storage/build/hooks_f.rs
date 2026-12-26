@@ -1,7 +1,7 @@
 //! Direct Rust replacements for compact join/dict/digest/corr_row hooks formerly in
 //! `f2_storage_pg_compact.c`.
 
-use crate::maint_pg_ffi::runtime::sift_maint_objects;
+use crate::sys::maint::runtime::sift_maint_objects;
 use core::ffi::{c_int, c_void};
 use core::mem::zeroed;
 use core::ptr;
@@ -12,27 +12,24 @@ use sift_abi::format::{
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{SiftErrBuf, SiftStatus};
 
-use crate::f2d_storage_ffi::abi::{
+use crate::f2::storage::abi::base::{
     CExtent, CGranuleDesc, SEC_PREAGG, SEC_ZONES, pg_alloc, pg_free, sift_f2d_fsm_release_try,
     sift_f2d_part_granule_dir_try, sift_f2d_part_read_sec_try, sift_f2d_part_section,
     sift_f2d_xid_horizon_status,
 };
-use crate::f2d_storage_ffi::abi_structs::{
+use crate::f2::storage::abi::granule::CZone;
+use crate::f2::storage::abi::structs::{
     CSiftCompactCut, CSiftPart, CSiftPartDesc, CSiftPartSpec, CSiftPartitionEntry, CSiftRowBuf,
 };
-use crate::f2d_storage_ffi::f2_root_ffi::{
+use crate::f2::storage::build::hooks::sift_f2d_dv_read_try;
+use crate::f2::storage::build::hooks_b::{read_col_meta_page, sift_f2d_compact_release_part_try};
+use crate::f2::storage::build::hooks_e::{ScratchCx, open_maint_part};
+use crate::f2::storage::l0::delvec::sift_r3_dv_write;
+use crate::f2::storage::root::entry::{
     CDvJoinIn, sift_dv_concat_shifted, sift_dv_join_keeps_sketch, sift_dv_join_sparse,
     sift_f2_spec_key_sig, sift_rs_f2_part_key_sig,
 };
-use crate::f2d_storage_ffi::granule_abi::CZone;
-use crate::r3_f2_gp_ffi::delvec_ffi::sift_r3_dv_write;
-use crate::r3_f2_gp_ffi::f2d_rust_hooks::sift_f2d_dv_read_try;
-use crate::r3_f2_gp_ffi::f2d_rust_hooks_b::{
-    read_col_meta_page, sift_f2d_compact_release_part_try,
-};
-use crate::r3_f2_gp_ffi::f2d_rust_hooks_e::{ScratchCx, open_maint_part};
 
-#[allow(unused_imports)]
 use crate::f2::consts::SIFT_MAX_PART_LEVEL;
 use crate::f2::storage::abi::consts::{
     SEC_KLL, SIFT_F24_LOGICAL_LINEAGE, SIFT_H_COMMITTED_OLD, SIFT_PARTENTRY_HAS_COL_DELTA,
@@ -65,7 +62,7 @@ unsafe extern "C" {
     static sift_format_write_ceiling: c_int;
     static sift_format_24_compat: c_int;
 }
-use crate::f2d_storage_ffi::compact_core_ffi::f2cv_op::sift_transform_has_preagg;
+use crate::f2::storage::compact::exec_core::f2cv_op::sift_transform_has_preagg;
 
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_f2d_compact_join_outputs_try(
@@ -110,7 +107,7 @@ pub unsafe fn sift_f2d_compact_join_outputs_try(
                         done_cur: &mut bool|
          -> SiftStatus {
             unsafe {
-                crate::f2d_storage_ffi::compact_core_ffi::sift_rs_compact_join_parts(
+                crate::f2::storage::compact::exec_core::sift_rs_compact_join_parts(
                     rel,
                     part_id,
                     at.as_ptr(),
@@ -204,7 +201,7 @@ pub unsafe fn sift_f2d_parts_joinable_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        crate::r3_f2_gp_ffi::granule_part_ffi::join::sift_r3_parts_joinable(
+        crate::f2::storage::granule::part::join::sift_r3_parts_joinable(
             rel, src, n, freeze, ok_out, err,
         )
     }
@@ -220,9 +217,9 @@ unsafe fn w4b_can_freeze(part: &CSiftPartDesc, horizon: u64) -> bool {
     }
     let mut hc = [0u64; 70];
     unsafe {
-        crate::r3_core_ffi::xid_cache::sift_xid_horizon_init(
+        crate::sys::crt::xid_cache::sift_xid_horizon_init(
             hc.as_mut_ptr().cast(),
-            crate::r3_core_ffi::CFullTransactionId { value: horizon },
+            crate::sys::crt::CFullTransactionId { value: horizon },
         );
     }
     let hs = unsafe { sift_f2d_xid_horizon_status(hc.as_mut_ptr().cast(), part.max_xid as u32) };
@@ -300,15 +297,12 @@ pub unsafe fn sift_f2d_compact_join_scratch_try(
     let spec = unsafe { &*spec_p.cast::<CSiftPartSpec>() };
     let cut = unsafe { &*cut_p.cast::<CSiftCompactCut>() };
     let split = unsafe {
-        crate::f2_derived_compact_ffi::compact_epoch::sift_epoch_cut_splits(
-            cut_p.cast(),
-            spec_p.cast(),
-        )
+        crate::f2::storage::compact::epoch::sift_epoch_cut_splits(cut_p.cast(), spec_p.cast())
     };
     let mut ep0 = 0i64;
     if split
         && !unsafe {
-            crate::f2_derived_compact_ffi::compact_epoch::sift_epoch_of_part(
+            crate::f2::storage::compact::epoch::sift_epoch_of_part(
                 at[0].cast(),
                 cut_p.cast(),
                 bounds_hold,
@@ -322,9 +316,8 @@ pub unsafe fn sift_f2d_compact_join_scratch_try(
     let tier0 = unsafe { (*at[0]).flags } & tier_mask;
     let freeze = n == 1 && unsafe { w4b_can_freeze(&*at[0], horizon) };
     let side = if split {
-        (unsafe {
-            crate::f2_derived_compact_ffi::compact_epoch::sift_epoch_part_flag(cut_p.cast(), ep0)
-        }) as u16
+        (unsafe { crate::f2::storage::compact::epoch::sift_epoch_part_flag(cut_p.cast(), ep0) })
+            as u16
     } else {
         0
     };
@@ -340,14 +333,14 @@ pub unsafe fn sift_f2d_compact_join_scratch_try(
         let mut ep = 0i64;
         if (i > 0
             && !unsafe {
-                crate::f2d_storage_ffi::compact_core_ffi::sift_compact_part_follows(
+                crate::f2::storage::compact::exec_core::sift_compact_part_follows(
                     at[i - 1].cast(),
                     at[i].cast(),
                 )
             })
             || (split
                 && (!unsafe {
-                    crate::f2_derived_compact_ffi::compact_epoch::sift_epoch_of_part(
+                    crate::f2::storage::compact::epoch::sift_epoch_of_part(
                         at[i].cast(),
                         cut_p.cast(),
                         bounds_hold,
@@ -386,7 +379,7 @@ pub unsafe fn sift_f2d_compact_join_scratch_try(
     let at_void: Vec<*const c_void> = at.iter().map(|p| p.cast()).collect();
     let mut joinable = false;
     let st = unsafe {
-        crate::f2d_storage_ffi::compact_core_ffi::sift_rs_compact_parts_joinable(
+        crate::f2::storage::compact::exec_core::sift_rs_compact_parts_joinable(
             rel,
             src.as_ptr(),
             at_void.as_ptr(),
@@ -413,7 +406,7 @@ pub unsafe fn sift_f2d_compact_join_scratch_try(
     }
     let res = unsafe { &mut *res_p.cast::<CCompactResult>() };
     let st = unsafe {
-        crate::r3_f2_gp_ffi::build_ffi::build::sift_r3_bld_manifest_new_gen_try(
+        crate::f2::storage::build::core::build::sift_r3_bld_manifest_new_gen_try(
             rel,
             1,
             &mut res.new_gen,
@@ -423,14 +416,14 @@ pub unsafe fn sift_f2d_compact_join_scratch_try(
     if st != SiftStatus::Ok {
         return st;
     }
-    let mut kll: *mut crate::r3_col_ffi::kll_f2::CSiftF2KllBuild = ptr::null_mut();
+    let mut kll: *mut crate::col::f2::kll::CSiftF2KllBuild = ptr::null_mut();
     if !spec.kll.is_null()
         && !unsafe { sift_f2d_part_section(src[0], SEC_KLL) }.is_null()
         && unsafe { sift_dv_join_keeps_sketch(nrows.as_ptr(), ndead.as_ptr(), n) }
     {
-        let cur_cx = unsafe { crate::r3_f2_gp_ffi::granule_abi::sift_r3_mcxt_current() };
+        let cur_cx = unsafe { crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current() };
         let st = unsafe {
-            crate::r3_col_ffi::kll_f2::sift_rs_f2_kll_begin(
+            crate::col::f2::kll::sift_rs_f2_kll_begin(
                 cur_cx.cast(),
                 spec.kll.cast(),
                 res.new_gen,
@@ -444,7 +437,7 @@ pub unsafe fn sift_f2d_compact_join_scratch_try(
         for i in 0..n_us {
             let mut ok = false;
             let st = unsafe {
-                crate::r3_col_ffi::kll_f2::sift_rs_f2_kll_merge_part(
+                crate::col::f2::kll::sift_rs_f2_kll_merge_part(
                     kll,
                     rel,
                     src[i],
@@ -454,7 +447,7 @@ pub unsafe fn sift_f2d_compact_join_scratch_try(
                 )
             };
             if st != SiftStatus::Ok || !ok {
-                unsafe { crate::r3_col_ffi::kll_f2::sift_f2_kll_free(kll) };
+                unsafe { crate::col::f2::kll::sift_f2_kll_free(kll) };
                 return st;
             }
         }
@@ -467,7 +460,7 @@ pub unsafe fn sift_f2d_compact_join_scratch_try(
         (level + 1).min(SIFT_MAX_PART_LEVEL)
     };
     let st = unsafe {
-        crate::f2::storage::compat::r3_f2_gp_ffi::granule_part_ffi::sift_r3_part_write_joined(
+        crate::f2::storage::granule::part::sift_r3_part_write_joined(
             rel,
             part_id as u32,
             res.new_gen,
@@ -529,7 +522,7 @@ pub unsafe fn sift_f2d_compact_join_scratch_try(
     }
     let mut dv_gen = 0u64;
     let st = unsafe {
-        crate::r3_f2_gp_ffi::build_ffi::build::sift_r3_bld_manifest_new_gen_try(
+        crate::f2::storage::build::core::build::sift_r3_bld_manifest_new_gen_try(
             rel,
             1,
             &mut dv_gen,
@@ -595,11 +588,11 @@ pub unsafe fn sift_f2d_part_dict_load_str_try(
     rel: *mut c_void,
     part: *const c_void,
     phys_col: c_int,
-    out_dict: *mut *const crate::f2d_storage_ffi::compact_dict_ffi::CPartDict,
+    out_dict: *mut *const crate::f2::storage::compact::dict::CPartDict,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        crate::r3_f2_gp_ffi::granule_part_ffi::read_exports::sift_r3_part_dict_load(
+        crate::f2::storage::granule::part::read_exports::sift_r3_part_dict_load(
             rel,
             part,
             phys_col,

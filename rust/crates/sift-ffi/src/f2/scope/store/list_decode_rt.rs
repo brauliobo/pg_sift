@@ -4,14 +4,13 @@
 #![allow(private_interfaces)]
 
 use core::ffi::{c_char, c_void};
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_abi::col::{SIFT_COLS_F4, SIFT_COLS_F8};
 use sift_abi::{SiftErrBuf, SiftStatus};
 
-use crate::f2_storage::cube::SiftMeasMaskC;
-use crate::r3_f2_pc_ffi::pg_rs_call;
+use crate::f2::storage::common::pg_rs_call;
+use crate::f2::storage::cube::core::SiftMeasMaskC;
 
 use super::caches::CSiftScopeSpan;
 use super::cfg_structs::{
@@ -39,12 +38,8 @@ use super::query_rt::sift_pg_over_slot_gdir;
 use super::state::{CSiftScopeListMeasure, sift_rs_f2b_list_elem_offsets};
 use super::structs::{CScopeParts, CScopeSlot};
 
-#[allow(unused_imports)]
 use crate::abi::consts::SIFT_CHUNK_HAS_KINDS;
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_MEAS_ASIDE;
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_SCOPE_LIST_ENUM_MAX;
+use crate::f2::consts::{SIFT_MEAS_ASIDE, SIFT_SCOPE_LIST_ENUM_MAX};
 use crate::f2::scope::common::SIFT_CHUNK_HAS_OVERFLOW;
 
 unsafe fn read_chunk_tags(
@@ -473,7 +468,7 @@ pub(crate) unsafe extern "C" fn sift_f2s_list_part_exact(
 }
 
 #[inline]
-fn scale_time(v: i64, unit: i64) -> i64 {
+pub(crate) fn scale_time(v: i64, unit: i64) -> i64 {
     if unit <= 1 { v } else { v.saturating_mul(unit) }
 }
 

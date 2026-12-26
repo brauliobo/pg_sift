@@ -1,19 +1,17 @@
 //! Thread-safe slot filter/decode and drain/replay for `PinWin`.
 
 use core::ffi::{c_int, c_void};
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_abi::format::SIFT_GRANULE_ROWS;
 use sift_abi::{SiftErrBuf, SiftStatus};
 
-use crate::f2d_storage_ffi::err_from_buf;
-use crate::f2d_storage_ffi::f2_tail_ffi::prims::{
+use crate::f2::storage::common::{err_from_buf, pg_mcxt_delete, pg_mcxt_reset, pg_rs_call};
+use crate::f2::storage::granule::filter::sift_granule_filter_compressed_live_a;
+use crate::f2::storage::root::tail::prims::{
     sift_f2s3_chk_mcxt_create_try, sift_f2s3_chk_mcxt_switch,
 };
 use crate::guard::run_ffi;
-use crate::r3_f2_gp_ffi::granule_filter_ffi::sift_granule_filter_compressed_live_a;
-use crate::r3_f2_pc_ffi::{pg_mcxt_delete, pg_mcxt_reset, pg_rs_call};
 
 use super::pin_win::*;
 

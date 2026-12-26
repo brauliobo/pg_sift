@@ -10,21 +10,21 @@ use sift_f2_tier::cache_engine::{
 use sift_f2_tier::crypto::crc32c_extend;
 use sift_f2_tier::wire::{SIFT_TIER_MAX_RUN_BYTES, SIFT_TIER_OBJ_V2, TierRefTail};
 
-use crate::f2_store::tier::core::{SIFT_TIER_E_ARG, SIFT_TIER_OK, SiftTierErrC, write_tier_err};
-use crate::f2_store::tier::obj::SiftTierPartRefC;
+use crate::f2::storage::tier::core::{SIFT_TIER_E_ARG, SIFT_TIER_OK, SiftTierErrC, write_tier_err};
+use crate::f2::storage::tier::obj::SiftTierPartRefC;
 use crate::ffi_guard;
 use crate::guard::{opt_slice, opt_slice_mut};
 
-use crate::f2_store::tier::cache::{
+use crate::f2::storage::tier::cache::{
     CSiftTierCache, PHASE_NEXT_CHUNK, PHASE_READ_BATCH, PHASE_SCATTER_CHUNK, check_interrupts,
     drop_entry, evict_for_quota, host_mut, record_fetched, sift_tier_phase_visit, sync_stats,
 };
-use crate::f2_store::tier::cache_io::{
+use crate::f2::storage::tier::cache_io::{
     be_get, be_get_batch, ensure_chunk_fd, lookup_chunk, serve_hit, sift_r3_be_has_get_batch,
     stage_push, store_chunk,
 };
-use crate::f2_store::tier::io::{CTierBackend, CTierRangeGet};
-use crate::f2_store::tier::upload::{CTierReadReq, CTierReadStage};
+use crate::f2::storage::tier::io::{CTierBackend, CTierRangeGet};
+use crate::f2::storage::tier::upload::{CTierReadReq, CTierReadStage};
 
 /// Coalesced batch read through the local cache (staged when `stage != NULL`).
 ///

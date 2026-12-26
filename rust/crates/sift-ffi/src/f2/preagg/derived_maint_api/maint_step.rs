@@ -8,7 +8,7 @@ use core::sync::atomic::Ordering;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 
 use crate::c_host::sift_host_free;
-use crate::r3_core_ffi::horizon::sift_horizon_read_unguard;
+use crate::sys::crt::horizon::sift_horizon_read_unguard;
 
 use super::super::derived_abi::{SiftDerivedLedger, SiftDerivedLinkHeader};
 use super::super::derived_demand::sift_derived_same_base;
@@ -376,16 +376,16 @@ pub unsafe extern "C" fn sift_derived_maintain(indexoid: u32, res: *mut CMaintai
         let mut blocks_before = i64::from(INVALID_BLOCK_NUMBER);
         loop {
             sift_host_derived_check_interrupts();
-            (*res).step = derived_step_impl(indexoid, res);
+            (*res).step = (derived_step_impl(indexoid, res)) as u32;
             if blocks_before == i64::from(INVALID_BLOCK_NUMBER) {
                 blocks_before = (*res).blocks_before;
             }
-            if (*res).step != SIFT_MSTEP_MORE || sift_maint_step_active() {
+            if (*res).step != SIFT_MSTEP_MORE as u32 || sift_maint_step_active() {
                 break;
             }
         }
         (*res).blocks_before = blocks_before;
-        (*res).busy = (*res).step == SIFT_MSTEP_BUSY;
+        (*res).busy = (*res).step == SIFT_MSTEP_BUSY as u32;
         sift_host_derived_maintain_close(heap);
     }
 }

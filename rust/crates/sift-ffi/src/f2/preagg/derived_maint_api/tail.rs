@@ -1,15 +1,15 @@
 //! Direct Rust orchestration replacing `src/col/f2/derived/idle_tail.c`.
 
-pub(crate) use crate::f2::manifest::fsm_entry::sift_fsm_effective_high_water;
-pub(crate) use crate::f2::manifest::fsm_entry::sift_fsm_is_meta_block;
-pub(crate) use crate::f2::manifest::fsm_entry::sift_fsm_move_meta_below;
-pub(crate) use crate::f2::manifest::fsm_entry::sift_fsm_reusable_blocks;
-pub(crate) use crate::f2::manifest::fsm_entry::sift_fsm_slab_rehome_start;
+pub(crate) use crate::f2::manifest::fsm_entry::{
+    sift_fsm_effective_high_water, sift_fsm_is_meta_block, sift_fsm_move_meta_below,
+    sift_fsm_reusable_blocks, sift_fsm_slab_rehome_start,
+};
 pub(crate) use crate::f2::manifest::fsm_rt_reclaim::sift_fsm_reclaim_maintenance;
 pub(crate) use crate::f2::manifest::fsm_rt_release::sift_fsm_rehome_cut;
-pub(crate) use crate::f2::preagg::pdl_pg::derived_ops::sift_host_derived_meta_hw;
-pub(crate) use crate::f2::preagg::pdl_pg::derived_ops::sift_host_derived_tail_page_peek;
-pub(crate) use crate::maint_pg_ffi::pace_crash::sift_maint_standby_blocks_tail;
+pub(crate) use crate::f2::preagg::pdl_pg::derived_ops::{
+    sift_host_derived_meta_hw, sift_host_derived_tail_page_peek,
+};
+pub(crate) use crate::sys::maint::pace_crash::sift_maint_standby_blocks_tail;
 
 #[inline]
 pub(crate) unsafe fn sift_fsm_alloc_below(
@@ -54,10 +54,10 @@ pub(super) use crate::f2::preagg::derived_host_ops::{
     sift_host_derived_tail_coarse, sift_host_derived_tail_shrink,
     sift_host_derived_u64set_build_from_parts, sift_host_derived_u64set_free,
 };
-pub(super) use crate::f2::preagg::derived_host_ops_ext::sift_host_derived_move_ready_tail;
-pub(super) use crate::f2::preagg::derived_host_ops_ext::sift_host_derived_reclaim_pending;
-pub(super) use crate::f2::preagg::derived_host_ops_ext::sift_host_derived_rehome_meta_slabs_pg;
-pub(super) use crate::f2::preagg::derived_host_ops_ext::sift_host_derived_try_move_tail_loop;
+pub(super) use crate::f2::preagg::derived_host_ops_ext::{
+    sift_host_derived_move_ready_tail, sift_host_derived_reclaim_pending,
+    sift_host_derived_rehome_meta_slabs_pg, sift_host_derived_try_move_tail_loop,
+};
 
 use core::ffi::{c_int, c_void};
 use core::mem::{MaybeUninit, size_of};
@@ -70,8 +70,7 @@ use sift_abi::format::SIFT_PAGE_PAYLOAD;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 
 use crate::c_host::sift_host_free;
-use crate::f2_derived_compact_ffi::host_alloc_bytes;
-use crate::r3_f2_pc_ffi::pg_rs_call;
+use crate::f2::storage::common::{host_alloc_bytes, pg_rs_call};
 
 use super::super::derived_abi::{SiftDerivedLedger, SiftDerivedRecord};
 use super::super::derived_io_read::sift_rs_derived_eval_tail_cut;
@@ -89,22 +88,19 @@ use super::super::derived_sched_tail::{
     sift_derived_tail_cut_precheck,
 };
 
-pub(super) const SIFT_TAIL_SHRINK_MIN_BLOCKS: u64 = 4;
+pub(super) use crate::f2::consts::SIFT_TAIL_SHRINK_MIN_BLOCKS;
 pub(super) const SIFT_TAIL_SHRINK_FREE_PCT: u64 = 3;
 const SIFT_TAIL_PIECES_PCT: u64 = 5;
-#[allow(unused_imports)]
 use crate::f2::consts::SIFT_TAIL_MOVE_BLOCKS;
-const SIFT_TAIL_MAX_PIECES: u32 = 4096;
+
+use crate::f2::consts::SIFT_TAIL_MAX_PIECES;
 pub(super) const SIFT_DERIVED_PRE_BLOAT_PCT: u64 = 25;
-#[allow(unused_imports)]
 use crate::f2::consts::SIFT_FSM_META_SLAB;
-const SIFT_EXTLIST_CAP: u32 = 1016;
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_PT_PACKED_PART;
-const SIFT_PT_FSM_SLABS: u16 = 48;
-pub(super) use crate::f2::preagg::common::SIFT_MSTEP_DEFERRED;
-pub(super) use crate::f2::preagg::common::SIFT_MSTEP_DONE;
-pub(super) use crate::f2::preagg::common::SIFT_MSTEP_MORE;
+
+use crate::f2::consts::{SIFT_EXTLIST_CAP, SIFT_PT_PACKED_PART};
+
+use crate::f2::consts::SIFT_PT_FSM_SLABS;
+pub(super) use crate::f2::preagg::common::{SIFT_MSTEP_DEFERRED, SIFT_MSTEP_DONE, SIFT_MSTEP_MORE};
 
 /// C-ABI mirror of `SiftDerivedPreReclaim` (`src/col/f2/derived/derived.h`, 3 bytes).
 #[repr(C)]
@@ -149,10 +145,9 @@ pub struct CTailCoarse {
 
 const _: () = assert!(size_of::<CTailCoarse>() == 48);
 
-#[allow(unused_imports)]
 pub(super) use crate::pg::externs::sift_xid_unassignable;
 
-pub(super) use crate::core_runtime::spool_ffi::sift_spool_close;
+pub(super) use crate::sys::runtime::spool::sift_spool_close;
 
 unsafe fn live_tail_part(
     index: *mut c_void,
@@ -161,7 +156,7 @@ unsafe fn live_tail_part(
     skip_gen_from: u64,
     tail_dir: &mut bool,
 ) -> *const c_void {
-    crate::f2::preagg::f2c_phase_visit(crate::f2::preagg::F2C_PV_LIVE_TAIL_PART);
+    crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_LIVE_TAIL_PART);
     *tail_dir = false;
     // SAFETY: zero live `Drop` locals across PG buffer/part reads.
     unsafe {
@@ -576,7 +571,7 @@ pub unsafe extern "C" fn sift_derived_move_idle_tail(
     guard: *mut c_void,
     skip_gen_from: u64,
 ) -> bool {
-    crate::f2::preagg::f2c_phase_visit(crate::f2::preagg::F2C_PV_MOVE_IDLE_TAIL);
+    crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_MOVE_IDLE_TAIL);
     // SAFETY: zero live `Drop` locals across PG/FSM calls.
     unsafe {
         let mut nblocks = 0u32;

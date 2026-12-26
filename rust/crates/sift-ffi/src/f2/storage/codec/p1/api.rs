@@ -4,29 +4,27 @@ use core::ffi::{c_char, c_int, c_void};
 use core::mem::zeroed;
 use core::ptr;
 
-use crate::f2d_storage_ffi::abi::{CColIn, CColPromo, CPartBuf, CPendDelRec};
-use crate::f2d_storage_ffi::granule_abi::{CPartDicts, CStringInfoData};
-use crate::r3_f2_gp_ffi::granule_abi::CR3DictEnc;
-use crate::r3_f2_gp_ffi::p1_codecs_ffi::merge::sift_r3_p1_build_shared_codecs;
-use crate::r3_f2_gp_ffi::p1_codecs_ffi::part_codecs::sift_r3_part_codecs_train;
-use crate::r3_f2_gp_ffi::p1_codecs_ffi::summary::{
-    sift_r3_p1_summary_begin, sift_r3_p1_summary_observe_rowbuf, sift_r3_p1_summary_serialize,
-};
-use crate::r3_f2_gp_ffi::p1_codecs_ffi::wire::{
-    sift_r3_shared_codecs_deserialize, sift_r3_shared_codecs_serialize, sift_r3_shared_dict_code,
-};
-use crate::r3_f2_gp_ffi::p1_codecs_ffi::{
-    CBuildSharedCodecs, CF2Rel, CP1WorkerSummary, CPartCodecs,
-};
-use crate::r3_f2_gp_ffi::rowbuf_ffi::{CRowBuf, CRows};
-use crate::r3_f2_gp_ffi::stage_slice_ffi::exports::{
+use crate::f2::storage::abi::base::{CColIn, CColPromo, CPartBuf, CPendDelRec};
+use crate::f2::storage::abi::granule::{CPartDicts, CStringInfoData};
+use crate::f2::storage::abi::granule_gp::CR3DictEnc;
+use crate::f2::storage::build::stage_slice::exports::{
     sift_r3_stage_append_slice_perm, sift_r3_stage_del_hash_build,
 };
-use crate::r3_f2_gp_ffi::stage_slice_ffi::{CStageDel, CStageDelHash};
-use crate::r3_f2_gp_ffi::stream_aux_ffi::point::{
+use crate::f2::storage::build::stage_slice::{CSliceStageDel, CStageDelHash};
+use crate::f2::storage::build::stream_aux::point::{
     sift_r3_stream_skip_add, sift_r3_stream_skip_finish,
 };
-use crate::r3_f2_pc_ffi::{pg_rs_call, pg_rs_call_out};
+use crate::f2::storage::codec::p1::merge::sift_r3_p1_build_shared_codecs;
+use crate::f2::storage::codec::p1::part_codecs::sift_r3_part_codecs_train;
+use crate::f2::storage::codec::p1::summary::{
+    sift_r3_p1_summary_begin, sift_r3_p1_summary_observe_rowbuf, sift_r3_p1_summary_serialize,
+};
+use crate::f2::storage::codec::p1::wire::{
+    sift_r3_shared_codecs_deserialize, sift_r3_shared_codecs_serialize, sift_r3_shared_dict_code,
+};
+use crate::f2::storage::codec::p1::{CBuildSharedCodecs, CF2Rel, CP1WorkerSummary, CPartCodecs};
+use crate::f2::storage::common::{pg_rs_call, pg_rs_call_out};
+use crate::f2::storage::l0::rowbuf::{CRowBuf, CRows};
 
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_part_codecs_train`.
@@ -167,7 +165,7 @@ pub unsafe extern "C" fn sift_f2_stage_append_slice_perm(
     perm: *const c_int,
     lo: c_int,
     hi: c_int,
-    dels: *const CStageDel,
+    dels: *const CSliceStageDel,
     ndels: c_int,
     out: *mut CStringInfoData,
 ) -> usize {

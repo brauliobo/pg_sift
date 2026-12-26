@@ -1,13 +1,12 @@
 use core::ffi::{c_int, c_void};
 
-use crate::agg_exec_f2_ffi::{CSiftStrView, CSiftVec, SVEC_I32, SVEC_STRVIEW};
-use crate::f2_part_l0_ffi::zone_verdict::{SiftColDef, SiftColPred};
-use crate::f2e_f2agg_ffi::preagg_elem_month::{
+use crate::agg_core::exec::{CSiftGranuleDict, CSiftStrView, CSiftVec, SVEC_I32, SVEC_STRVIEW};
+use crate::f2::agg::preagg::elem_month::{
     CSiftF2GranOffer, CSiftPreaggCubeDesc, SIFT_PDIM_DICT32, SIFT_PREAGG_MAX_DIMS,
     SIFT_PREAGG_MAX_DIST,
 };
-use crate::f2e_f2agg_ffi::preagg_scope::{CSiftKeyDict, CSiftPreaggGroupHdr};
-use crate::flip5_agg_exec::CSiftGranuleDict;
+use crate::f2::agg::preagg::scope::{CSiftKeyDict, CSiftPreaggGroupHdr};
+use crate::f2::storage::l0::zone_verdict::{SiftColDef, SiftColPred};
 
 use super::*;
 use sift_abi::SiftErrBuf;
@@ -79,7 +78,7 @@ pub unsafe extern "C" fn sift_agg_preagg_find_dist(
 
 unsafe fn make_key_dict(o: &CSiftF2GranOffer, pd: &CSiftPartDict) -> CSiftKeyDict {
     // SAFETY: non-throwing C accessor for `o.desc->part_gen`.
-    let pgen = unsafe { crate::f2e_f2agg_ffi::desc_part_gen(o.desc.cast()) };
+    let pgen = unsafe { crate::f2::agg::abi_readers::desc_part_gen(o.desc.cast()) };
     // SAFETY: computes per-relation part dictionary generation.
     let gen_id = unsafe { sift_agg_dict_gen(o.rel, pgen) };
     CSiftKeyDict {
@@ -118,7 +117,6 @@ unsafe fn make_list_dict(derived: *const c_void, leaf: u16) -> CSiftKeyDict {
 ///
 /// # Safety
 /// `cd`, `dict` (`cd.ndims` entries), and `derived` must be valid.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_preagg_rebind_list_dicts(
     cd: *const CSiftPreaggCubeDesc,
     dict: *mut CSiftKeyDict,
@@ -141,7 +139,6 @@ pub unsafe extern "C" fn sift_agg_preagg_rebind_list_dicts(
 ///
 /// # Safety
 /// `o`, `cd`, and `dict` (`cd.ndims` entries) must be valid; `derived` may be null.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_preagg_dim_dicts(
     o: *const CSiftF2GranOffer,
     cd: *const CSiftPreaggCubeDesc,
@@ -172,7 +169,7 @@ pub unsafe extern "C" fn sift_agg_preagg_dim_dicts(
                 or.rel,
                 or.part,
                 c_int::from(leaf),
-                SIFT_DICT_KIND_STR,
+                SIFT_DICT_KIND_STR as u32,
                 SiftErrBuf::uninit_header().as_mut_ptr(),
             )
         };
@@ -213,7 +210,7 @@ pub(crate) unsafe fn sift_agg_preagg_dist_dict(
             or.rel,
             or.part,
             leaf,
-            SIFT_DICT_KIND_STR,
+            SIFT_DICT_KIND_STR as u32,
             SiftErrBuf::uninit_header().as_mut_ptr(),
         )
     };
@@ -426,7 +423,6 @@ unsafe fn is_nullflag_pred(
 ///
 /// # Safety
 /// `o`, `cd`, `preds`, `pb`, and `nf_covered` must be valid pointers.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_preagg_bind_nullflag_preds(
     o: *const CSiftF2GranOffer,
     cd: *const CSiftPreaggCubeDesc,

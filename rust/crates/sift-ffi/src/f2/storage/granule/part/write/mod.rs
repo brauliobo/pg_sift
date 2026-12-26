@@ -1,12 +1,11 @@
 //! Live C-ABI cutover replacing `src/col/granule/part/write.c`.
 
 pub(crate) mod schema;
-pub(crate) use self::schema::{part_add_tstride_section_impl, part_encode_schema_impl};
 pub(crate) use self::schema::{
-    sift_exc_classify_col, sift_granule_xid_bounds, sift_part_add_section,
-    sift_part_compressible_bytes, sift_r3_granule_summarize, sift_r3_part_add_tstride_section,
-    sift_r3_part_encode_schema, sift_r3_part_write_rows, sift_r3_row_elems_fit,
-    sift_r3_rows_granule_len,
+    part_add_tstride_section_impl, part_encode_schema_impl, sift_exc_classify_col,
+    sift_granule_xid_bounds, sift_part_add_section, sift_part_compressible_bytes,
+    sift_r3_granule_summarize, sift_r3_part_add_tstride_section, sift_r3_part_encode_schema,
+    sift_r3_part_write_rows, sift_r3_row_elems_fit, sift_r3_rows_granule_len,
 };
 
 use core::ffi::{c_char, c_int, c_void};
@@ -15,17 +14,17 @@ use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::f2d_storage_ffi::abi::{CColIn, CGranuleDesc, CPartBuf, CPartDesc};
-use crate::f2d_storage_ffi::granule_abi::{CGranuleIn, CStringInfoData};
-use crate::r3_f2_gp_ffi::granule_abi::sift_r3_mcxt_switch;
-use crate::r3_f2_gp_ffi::granule_part_ffi::write_abi::*;
-use crate::r3_f2_gp_ffi::granule_part_ffi::write_stream::{
+use crate::f2::storage::abi::base::{CColIn, CGranuleDesc, CPartBuf, CPartDesc};
+use crate::f2::storage::abi::granule::{CGranuleIn, CStringInfoData};
+use crate::f2::storage::abi::granule_gp::sift_r3_mcxt_switch;
+use crate::f2::storage::common::{err_from_buf, invalid_err, limit_err, scope_alloc, scope_free};
+use crate::f2::storage::granule::part::write_abi::*;
+use crate::f2::storage::granule::part::write_stream::{
     part_rows_writer_append_impl, part_rows_writer_finish_impl, part_rows_writer_open_impl,
 };
-use crate::r3_f2_gp_ffi::granule_part_ffi::{
+use crate::f2::storage::granule::part::{
     CDictsEntry, CPartDicts, CRowVer, CTStrideHeader, CTimeStride,
 };
-use crate::r3_f2_gp_ffi::{err_from_buf, invalid_err, limit_err, scope_alloc, scope_free};
 
 fn zone_add_float(z: &mut CZone, v: f64) {
     if (z.flags & SIFT_ZONE_FLOAT) == 0 {
@@ -219,7 +218,7 @@ pub(crate) fn rows_granule_len_impl(rows: *const c_void, from: c_int) -> Result<
     let max_bytes = unsafe {
         crate::c_host::sift_host_limit_get(
             c"granule_bytes_max".as_ptr(),
-            (crate::r3_f2_gp_ffi::MAX_ALLOC_SIZE / 4) as i64,
+            (crate::f2::storage::common::MAX_ALLOC_SIZE / 4) as i64,
         )
     } as u64;
     let nc = rows_ncols(rows) as usize;

@@ -4,14 +4,14 @@ use core::ptr;
 use sift_abi::HostMemCtx;
 use sift_vec::VEC_WORDS;
 
-use crate::agg_exec_f2_ffi::CSiftStrView;
-use crate::f2_part_l0_ffi::zone_verdict::{SiftColDef, SiftZone};
-use crate::f2e_f2agg_ffi::preagg_elem_month::{
+use crate::agg_core::exec::CSiftStrView;
+use crate::f2::agg::preagg::elem_month::{
     CSiftF2GranOffer, CSiftPreaggCubeDesc, SIFT_DATEBIN_DAY, SIFT_PAG_MONTH_DAY_MAX,
     SIFT_PAG_MONTH_DAY_MIN, SIFT_PDIM_DATE_MONTH, SIFT_PDIM_INT64, pag_date_month, pag_floor_div,
     pag_month_first_day,
 };
-use crate::f2e_f2agg_ffi::preagg_scope::CSiftPreaggGroupHdr;
+use crate::f2::agg::preagg::scope::CSiftPreaggGroupHdr;
+use crate::f2::storage::l0::zone_verdict::{SiftColDef, SiftZone};
 
 use super::preds::trunc_boundary_aligned;
 use super::*;
@@ -49,7 +49,7 @@ pub unsafe fn sift_agg_preagg_range_rows_distinct_ok(
                 let mut nna = [0u64; VEC_WORDS];
                 let mut nnb = [0u64; VEC_WORDS];
                 // SAFETY: non-throwing C accessor.
-                let pcls = unsafe { crate::f2e_f2agg_ffi::rdim_pcls(dim, pay) };
+                let pcls = unsafe { crate::f2::agg::abi_readers::rdim_pcls(dim, pay) };
                 if pcls == SSC_STR {
                     let mut sa = CSiftStrView::empty();
                     let mut sb = CSiftStrView::empty();
@@ -107,7 +107,7 @@ unsafe fn match_range_span(
     let mut straddle = false;
     *nmatch = 0;
     // SAFETY: non-throwing C accessor.
-    let nrng = unsafe { crate::f2e_f2agg_ffi::rdim_nrng(dim) };
+    let nrng = unsafe { crate::f2::agg::abi_readers::rdim_nrng(dim) };
     for r in 0..nrng {
         let mut lo = 0i64;
         let mut hi = 0i64;
@@ -121,7 +121,7 @@ unsafe fn match_range_span(
         if lo <= span_lo && span_hi <= hi && no_nulls {
             // SAFETY: `match_rows` has capacity `>= nrng`.
             unsafe {
-                *match_rows.add(*nmatch as usize) = crate::f2e_f2agg_ffi::rdim_ord(dim, r);
+                *match_rows.add(*nmatch as usize) = crate::f2::agg::abi_readers::rdim_ord(dim, r);
             }
             *nmatch += 1;
         } else {
@@ -194,7 +194,6 @@ pub unsafe fn sift_agg_preagg_month_cell_matches(
 ///
 /// # Safety
 /// `dim`, `cd`, `grp`, `rpay`, `match_rows`, and `nmatch` must be valid.
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_agg_preagg_cell_range_matches(
     dim: *const c_void,
@@ -252,7 +251,7 @@ pub unsafe extern "C" fn sift_agg_preagg_range_month_aligned(dim: *const c_void)
         return true;
     }
     // SAFETY: non-throwing C accessor.
-    let nrng = unsafe { crate::f2e_f2agg_ffi::rdim_nrng(dim) };
+    let nrng = unsafe { crate::f2::agg::abi_readers::rdim_nrng(dim) };
     for r in 0..nrng {
         let mut lo = 0i64;
         let mut hi = 0i64;
@@ -274,7 +273,6 @@ pub unsafe extern "C" fn sift_agg_preagg_range_month_aligned(dim: *const c_void)
 ///
 /// # Safety
 /// All pointers must be valid.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_preagg_load_range_zone(
     o: *const CSiftF2GranOffer,
     pcx: *mut HostMemCtx,
@@ -296,7 +294,7 @@ pub unsafe extern "C" fn sift_agg_preagg_load_range_zone(
     if !pbr.range_zones_done {
         // SAFETY: PG_TRY-guarded C hook reads zones.
         pbr.range_zones =
-            unsafe { crate::f2e_f2agg_ffi::preagg_dist::sift_agg_preagg_read_zones(o, pcx, phys) };
+            unsafe { crate::f2::agg::preagg::dist::sift_agg_preagg_read_zones(o, pcx, phys) };
         pbr.range_zones_done = true;
     }
     if pbr.range_zones.is_null() {
@@ -304,7 +302,7 @@ pub unsafe extern "C" fn sift_agg_preagg_load_range_zone(
     }
     if or.gd.is_null() {
         // SAFETY: non-throwing accessor.
-        let ng = unsafe { crate::f2e_f2agg_ffi::desc_ngranules(or.desc.cast()) };
+        let ng = unsafe { crate::f2::agg::abi_readers::desc_ngranules(or.desc.cast()) };
         let mut any = false;
         let mut acc = SiftZone::default();
         for g in 0..ng {
@@ -369,7 +367,7 @@ unsafe fn range_day_pairs_distinct_ok(
     nkeys: c_int,
 ) -> bool {
     // SAFETY: non-throwing C accessor.
-    let nrng = unsafe { crate::f2e_f2agg_ffi::rdim_nrng(dim) };
+    let nrng = unsafe { crate::f2::agg::abi_readers::rdim_nrng(dim) };
     for a in 0..nrng {
         let mut lo_a = 0i64;
         let mut hi_a = 0i64;
@@ -396,8 +394,8 @@ unsafe fn range_day_pairs_distinct_ok(
             // SAFETY: `a, b < nrng`.
             let pair = unsafe {
                 [
-                    crate::f2e_f2agg_ffi::rdim_ord(dim, a),
-                    crate::f2e_f2agg_ffi::rdim_ord(dim, b),
+                    crate::f2::agg::abi_readers::rdim_ord(dim, a),
+                    crate::f2::agg::abi_readers::rdim_ord(dim, b),
                 ]
             };
             // SAFETY: `pair` has 2 entries.
@@ -416,7 +414,6 @@ unsafe fn range_day_pairs_distinct_ok(
 ///
 /// # Safety
 /// All pointers must match `sift_agg_preagg_range_match_month`.
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_agg_preagg_range_match_month(
     o: *const CSiftF2GranOffer,
@@ -462,7 +459,7 @@ pub unsafe extern "C" fn sift_agg_preagg_range_match_month(
         return false;
     }
     // SAFETY: non-throwing C accessor.
-    let nrng = unsafe { crate::f2e_f2agg_ffi::rdim_nrng(dim) };
+    let nrng = unsafe { crate::f2::agg::abi_readers::rdim_nrng(dim) };
     if nrng == 0 {
         return true;
     }
@@ -483,7 +480,7 @@ pub unsafe extern "C" fn sift_agg_preagg_range_match_month(
         return false;
     }
     // SAFETY: ensures `match_rows` holds at least `nrng` entries in `pcx`.
-    if !unsafe { crate::f2e_f2agg_ffi::ensure_u32_buf(pcx, match_rows, match_cap, nrng) } {
+    if !unsafe { crate::f2::agg::common::ensure_u32_buf(pcx, match_rows, match_cap, nrng) } {
         return false;
     }
     // SAFETY: `z` is non-null.
@@ -579,7 +576,6 @@ pub unsafe extern "C" fn sift_agg_preagg_range_match_month(
 ///
 /// # Safety
 /// `cdim` and `grp` must be valid pointers.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_preagg_mapped_masks_pass(
     cdim: *const c_int,
     notnull_mask: u64,

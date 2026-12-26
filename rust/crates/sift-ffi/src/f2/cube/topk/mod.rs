@@ -6,8 +6,7 @@
 use core::cmp::Ordering;
 use core::ffi::{c_char, c_void};
 use core::mem::size_of;
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
@@ -209,7 +208,7 @@ pub unsafe extern "C" fn sift_rs_f2a_rings_write(
     root: *mut SiftScopeL2RootC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    if !(1..=SIFT_SCOPE_TOPK_RINGS_CAP).contains(&nrings) {
+    if !(1..=SIFT_SCOPE_TOPK_RINGS_CAP as u32).contains(&nrings) {
         return set_err(
             err,
             SiftStatus::ErrInvariant,
@@ -265,7 +264,7 @@ pub unsafe extern "C" fn sift_rings_excl_masks(
     nrings: u32,
     masks: *mut u64,
 ) {
-    for r in 0..SIFT_SCOPE_TOPK_RINGS_CAP {
+    for r in 0..SIFT_SCOPE_TOPK_RINGS_CAP as u32 {
         let m = if r < nrings {
             // SAFETY: `r < nrings`.
             unsafe { sift_topk_excl_mask(rings.add(r as usize)) }
@@ -512,7 +511,7 @@ pub(crate) unsafe fn scope_topk_get_ring_inner(
         );
     }
     // SAFETY: zeroes output buffer.
-    unsafe { ptr::write_bytes(out, 0, SIFT_SCOPE_TOPK_CAP as usize) };
+    unsafe { ptr::write_bytes(out, 0, SIFT_SCOPE_TOPK_CAP) };
     // SAFETY: checks ring presence.
     if !unsafe { sift_scope_ring_present(m, r, ring) } {
         *n_out = 0;
@@ -521,7 +520,7 @@ pub(crate) unsafe fn scope_topk_get_ring_inner(
     let wide = (info.hdr_flags & SIFT_SMETA_TOPK_WIDE) != 0;
     let esize = topk_entry_size(wide);
     // SAFETY: reads ring count and offset.
-    let n = unsafe { sift_ring_count(r, ring) }.min(SIFT_SCOPE_TOPK_CAP);
+    let n = unsafe { sift_ring_count(r, ring) }.min(SIFT_SCOPE_TOPK_CAP as u32);
     // SAFETY: computes ring start offset.
     let at =
         unsafe { sift_f2a_ring_offset(r) } + u64::from(unsafe { sift_ring_start(r, ring, wide) });
@@ -535,8 +534,7 @@ pub(crate) unsafe fn scope_topk_get_ring_inner(
         // SAFETY: `tsec.p + at` spans `n * esize` bytes.
         unsafe { sift_topk_read(tsec.p.add(at as usize), n, wide, out) };
     } else {
-        let mut bytes =
-            [0u8; (SIFT_SCOPE_TOPK_CAP as usize) * size_of::<SiftScopeTopKEntryWideC>()];
+        let mut bytes = [0u8; SIFT_SCOPE_TOPK_CAP * size_of::<SiftScopeTopKEntryWideC>()];
         // SAFETY: reads ring bytes.
         crate::try_status!(unsafe {
             sift_f2a_bytes_read(

@@ -5,17 +5,14 @@
 
 use core::ffi::c_void;
 use core::mem::size_of;
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
 use super::{host_palloc, host_pfree};
 use crate::ffi_guard;
 
-use sift_abi::pg::INT2OID;
-use sift_abi::pg::INT4OID;
-use sift_abi::pg::INT8OID;
+use sift_abi::pg::{INT2OID, INT4OID, INT8OID};
 
 /// Exact C ABI layout of `SiftPartGidxMap` (12 bytes).
 #[repr(C)]

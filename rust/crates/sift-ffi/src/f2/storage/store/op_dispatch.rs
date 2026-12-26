@@ -11,10 +11,10 @@ use sift_abi::ffi::CSiftTidIndexEntry;
 use sift_abi::format::{SIFT_ZONE_FLOAT, SIFT_ZONE_HAS_NAN, SIFT_ZONE_NONE, SIFT_ZONE_PROMO};
 use sift_host::SiftError;
 
-use crate::f2_store::l0::zone_verdict::SiftZone;
-use crate::f2d_storage_ffi::abi::{CColDef, CColPred, CGranuleDesc};
-use crate::f2d_storage_ffi::abi_structs::{CSiftF2PartPin, CSiftF2Store};
-use crate::f2d_storage_ffi::compact_core_ffi::pg_try::pg_try;
+use crate::f2::storage::abi::base::{CColDef, CColPred, CGranuleDesc};
+use crate::f2::storage::abi::structs::{CSiftF2PartPin, CSiftF2Store};
+use crate::f2::storage::compact::exec_core::pg_try::pg_try;
+use crate::f2::storage::l0::zone_verdict::SiftZone;
 
 use super::types::{
     CSiftGranuleView, CStorePgOp, PG_FLOAT4OID, PG_FLOAT8OID, PG_NUMERICOID, store_op_c,
@@ -87,16 +87,13 @@ const PG_TIMESTAMPOID: u32 = 1114;
 const PG_TIMESTAMPTZOID: u32 = 1184;
 
 use crate::abi::SIFT_BUDGET_WORK_MEM;
-#[allow(unused_imports)]
-pub(super) use crate::f2::consts::SEC_PREAGG;
-#[allow(unused_imports)]
-pub(super) use crate::f2::consts::SIFT_SMETA_OPEN_LAZY_TOPK;
+pub(super) use crate::f2::consts::{SEC_PREAGG, SIFT_SMETA_OPEN_LAZY_TOPK};
 pub(super) const SIFT_PREAGG_PAGE_READ_WORK: f64 = 750.0;
 pub(super) const SIFT_PREAGG_STORED_WORK_COST: f64 = 0.000192;
 
 /// Mirror of `SiftPendDelIndex` (`src/col/f2/del/pend.h`, 64 bytes).
 #[repr(C)]
-#[derive(Copy, Clone)]
+#[derive(Copy, Clone, Debug)]
 pub struct CSiftPendDelIndex {
     pub tid_min: u64,
     pub tid_max: u64,
@@ -128,23 +125,23 @@ struct CSiftF2HostOpsFull {
 
 use crate::f2::storage::build::scan::op_dispatch::CItemPointer;
 
-use crate::f2_fsm_manifest_ffi::core_f2_dsm_rt::sift_standby_recycled_attach;
-pub(crate) use crate::f2_store::abi::sift_f2st_phase_visit;
-use crate::f2_store::abi::{
+pub(super) use crate::f2::agg::leaf::ops::map_a::sift_pg_map_granule_rows;
+pub(super) use crate::f2::agg::leaf::trampolines_ext::sift_f2_ops_leaf_holds;
+use crate::f2::manifest::core_f2_dsm_rt::sift_standby_recycled_attach;
+pub(crate) use crate::f2::storage::abi::sift_f2st_phase_visit;
+use crate::f2::storage::abi::{
     mcxt_register_cb as abi_mcxt_reg_cb, sift_granule_open_part,
     sift_host_pg_mcxt_delete as abi_mcxt_delete, sift_host_pg_mcxt_reset as abi_mcxt_reset,
     sift_part_granule_dir,
 };
-use crate::f2d_storage_ffi::pg_prims::sift_f2_pg_check_interrupts_try;
-pub(super) use crate::f2e_f2agg_ffi::leaf_f2e::map_a::sift_pg_map_granule_rows;
-use crate::r3_core_ffi::crt::cache_prog::{
+use crate::f2::storage::root::pg_prims::sift_f2_pg_check_interrupts_try;
+use crate::sys::crt::host::cache_prog::{
     sift_cache_adopt, sift_cache_adopt_in, sift_cache_commit, sift_cache_resync_context,
     sift_cache_room,
 };
-pub(super) use crate::r3_core_ffi::crt::runtime::sift_horizon_vacuum_read_begin;
-use crate::r3_core_ffi::crt::runtime::{sift_part_appends, sift_part_cd_appends};
-use crate::r3_core_ffi::crt::runtime_ext::sift_mem_allocset_create;
-pub(super) use crate::r3_f2as_ffi::trampolines_ext::sift_f2_ops_leaf_holds;
+pub(super) use crate::sys::crt::host::runtime::sift_horizon_vacuum_read_begin;
+use crate::sys::crt::host::runtime::{sift_part_appends, sift_part_cd_appends};
+use crate::sys::crt::host::runtime_ext::sift_mem_allocset_create;
 
 #[inline]
 unsafe fn sift_host_pg_mcxt_delete(
@@ -172,7 +169,6 @@ unsafe extern "C" {
     pub(super) static sift_f2_scope_ops: u8;
 
 }
-#[allow(unused_imports)]
 pub(super) use crate::pg::externs::UnregisterSnapshot;
 
 #[allow(non_snake_case)]
@@ -191,27 +187,20 @@ unsafe fn sift_part_read_granule_into(
     rec: *mut c_char,
 ) {
     unsafe {
-        crate::r3_col_ffi::gran_tramps_b::sift_part_read_granule_into(
-            rel,
-            part,
-            g,
-            want,
-            d.cast(),
-            rec,
-        )
+        crate::col::gran::tramps_b::sift_part_read_granule_into(rel, part, g, want, d.cast(), rec)
     };
 }
 
 #[inline]
 unsafe fn sift_exc_reader_open(v: *const CSiftGranuleView, col: c_int, er: *mut c_void) {
-    unsafe { crate::r3_col_ffi::gran_tramps::sift_exc_reader_open(v.cast(), col, er.cast()) };
+    unsafe { crate::col::gran::tramps::sift_exc_reader_open(v.cast(), col, er.cast()) };
 }
 
 #[inline]
 pub(super) unsafe fn sift_col_plan_memo(plan: *mut u64) -> *mut c_void {
-    unsafe { crate::r3_col_ffi::am_tramps_c::sift_col_plan_memo(plan) }
+    unsafe { crate::col::am::tramps_c::sift_col_plan_memo(plan) }
 }
-use crate::f2d_storage_ffi::compact_core_ffi::f2cv_op::sift_f2c_mem_cx_allocated;
+use crate::f2::storage::compact::exec_core::f2cv_op::sift_f2c_mem_cx_allocated;
 
 #[inline]
 pub(crate) unsafe fn cmap_direct_col(map: *const CSiftF2ColMap, leaf: c_int) -> c_int {
@@ -241,7 +230,7 @@ pub(crate) unsafe fn pred_nleaves(defs: *const c_void, p: *const CColPred) -> c_
 }
 
 #[inline]
-fn f64_order_i64(mut d: f64) -> i64 {
+pub(crate) fn f64_order_i64(mut d: f64) -> i64 {
     if d.is_nan() {
         return i64::MAX;
     }
@@ -331,7 +320,7 @@ pub(super) fn agg_class(typid: u32) -> c_int {
 
 #[inline]
 pub(super) fn cur_mcxt() -> Result<*mut c_void, SiftError> {
-    Ok(unsafe { crate::f2_store::col_delta::sift_cd_pg_mcxt_op(0, ptr::null_mut()) })
+    Ok(unsafe { crate::f2::storage::col_delta::sift_cd_pg_mcxt_op(0, ptr::null_mut()) })
 }
 
 #[inline]
@@ -367,10 +356,10 @@ fn dispatch_op6(a: &mut CStorePgOp) -> Result<(), SiftError> {
             let a = &mut *ap;
             match a.n0 {
                 0 => {
-                    let top = crate::f2_store::col_delta::sift_cd_pg_mcxt_op(1, ptr::null_mut());
+                    let top = crate::f2::storage::col_delta::sift_cd_pg_mcxt_op(1, ptr::null_mut());
                     sift_cache_adopt_in(a.p0, top);
                 }
-                1 => crate::r3_core_ffi::cachebudget_ops::sift_cache_delete_context(a.p0),
+                1 => crate::sys::crt::cachebudget_ops::sift_cache_delete_context(a.p0),
                 2 => sift_cache_adopt(a.p0),
                 3 => a.b0 = sift_cache_room(a.u0 as usize),
                 4 => a.b0 = sift_cache_commit(),
@@ -378,15 +367,15 @@ fn dispatch_op6(a: &mut CStorePgOp) -> Result<(), SiftError> {
                 6 => a.u0 = sift_f2c_mem_cx_allocated(a.p0.cast(), true) as u64,
                 7 => sift_standby_recycled_attach(),
                 8 => {
-                    crate::r3_core_ffi::dispatch::sift_xact_touch();
+                    crate::sys::crt::dispatch::sift_xact_touch();
                     a.u0 = u64::from(GetCurrentSubTransactionId());
                 }
                 11 => {
-                    let _ = crate::r3_core_ffi::dispatch::sift_xact_callback(
+                    let _ = crate::sys::crt::dispatch::sift_xact_callback(
                         Some(store_xact_end_cb_rs),
                         ptr::null_mut(),
                     );
-                    crate::r3_core_ffi::dispatch::sift_subxact_callback(
+                    crate::sys::crt::dispatch::sift_subxact_callback(
                         Some(store_subxact_end_cb_rs),
                         ptr::null_mut(),
                     );
@@ -420,7 +409,7 @@ fn dispatch_op7(a: &mut CStorePgOp) -> Result<(), SiftError> {
     match a.n0 {
         0 => {
             let parent = if a.p0.is_null() {
-                unsafe { crate::f2_store::col_delta::sift_cd_pg_mcxt_op(0, ptr::null_mut()) }
+                unsafe { crate::f2::storage::col_delta::sift_cd_pg_mcxt_op(0, ptr::null_mut()) }
             } else {
                 a.p0
             };
@@ -430,13 +419,13 @@ fn dispatch_op7(a: &mut CStorePgOp) -> Result<(), SiftError> {
         }
         1 => {
             let parent = if a.p0.is_null() {
-                unsafe { crate::f2_store::col_delta::sift_cd_pg_mcxt_op(0, ptr::null_mut()) }
+                unsafe { crate::f2::storage::col_delta::sift_cd_pg_mcxt_op(0, ptr::null_mut()) }
             } else {
                 a.p0
             };
             let mut eb = sift_abi::SiftErrBuf::zeroed();
             let st = unsafe {
-                crate::f2_store::col_delta::sift_host_pg_mcxt_create_small(
+                crate::f2::storage::col_delta::sift_host_pg_mcxt_create_small(
                     parent,
                     a.p2.cast(),
                     &mut a.p1,
@@ -444,17 +433,17 @@ fn dispatch_op7(a: &mut CStorePgOp) -> Result<(), SiftError> {
                 )
             };
             if st != sift_abi::SiftStatus::Ok {
-                return Err(crate::f2d_storage_ffi::err_from_buf(st, &eb));
+                return Err(crate::f2::storage::common::err_from_buf(st, &eb));
             }
             Ok(())
         }
         2 | 3 => {
             let parent = if a.p0.is_null() {
-                unsafe { crate::f2_store::col_delta::sift_cd_pg_mcxt_op(0, ptr::null_mut()) }
+                unsafe { crate::f2::storage::col_delta::sift_cd_pg_mcxt_op(0, ptr::null_mut()) }
             } else {
                 a.p0
             };
-            let p = crate::f2_store::common::pg_alloc_in(parent, a.u0 as usize, a.n0 == 2)?;
+            let p = crate::f2::storage::common::pg_alloc_in(parent, a.u0 as usize, a.n0 == 2)?;
             a.p1 = p.cast();
             Ok(())
         }
@@ -468,12 +457,12 @@ fn dispatch_op7(a: &mut CStorePgOp) -> Result<(), SiftError> {
                 }
             };
             if st != sift_abi::SiftStatus::Ok {
-                return Err(crate::f2d_storage_ffi::err_from_buf(st, &eb));
+                return Err(crate::f2::storage::common::err_from_buf(st, &eb));
             }
             Ok(())
         }
         7 => {
-            a.p1 = unsafe { crate::f2_store::col_delta::sift_cd_pg_mcxt_op(2, a.p0) };
+            a.p1 = unsafe { crate::f2::storage::col_delta::sift_cd_pg_mcxt_op(2, a.p0) };
             Ok(())
         }
         8 => {
@@ -488,12 +477,12 @@ fn dispatch_op7(a: &mut CStorePgOp) -> Result<(), SiftError> {
             let mut eb = sift_abi::SiftErrBuf::zeroed();
             let st = unsafe { sift_f2_pg_check_interrupts_try(&mut eb) };
             if st != sift_abi::SiftStatus::Ok {
-                return Err(crate::f2d_storage_ffi::err_from_buf(st, &eb));
+                return Err(crate::f2::storage::common::err_from_buf(st, &eb));
             }
             Ok(())
         }
         11 => {
-            a.p1 = unsafe { crate::f2_store::col_delta::sift_cd_pg_mcxt_op(0, ptr::null_mut()) };
+            a.p1 = unsafe { crate::f2::storage::col_delta::sift_cd_pg_mcxt_op(0, ptr::null_mut()) };
             Ok(())
         }
         _ => store_op_c(7, a),
@@ -510,7 +499,7 @@ fn dispatch_op8(a: &mut CStorePgOp) -> Result<(), SiftError> {
                 let blk = (u64::from(tid.bi_hi) << 16) | u64::from(tid.bi_lo);
                 let tid64 = (blk << 16) | u64::from(tid.ip_posid);
                 let st = &*a.p0.cast::<CSiftF2Store>();
-                crate::r3_f2_gp_ffi::rowbuf_ffi::api::sift_row_key(
+                crate::f2::storage::l0::rowbuf::api::sift_row_key(
                     (&raw const st.spec).cast(),
                     a.p1.cast(),
                     tid64,
@@ -519,7 +508,7 @@ fn dispatch_op8(a: &mut CStorePgOp) -> Result<(), SiftError> {
             } else {
                 let mut k: *const c_char = ptr::null();
                 let mut kl: c_int = 0;
-                a.b0 = crate::f2d_storage_ffi::f2_root_rel_ffi::rel::sift_f2_def_top_key(
+                a.b0 = crate::f2::storage::root::rel::rel::sift_f2_def_top_key(
                     a.p0.cast(),
                     &mut k,
                     &mut kl,
@@ -566,24 +555,24 @@ fn dispatch_op13(a: &mut CStorePgOp) -> Result<(), SiftError> {
             let (out_b, out_p) = unsafe {
                 pg_try(move || match n0 {
                     0 => (
-                        crate::r3_f2_gp_ffi::l0_ffi::stage_exports::sift_stage_has_pending(p0),
+                        crate::f2::storage::l0::ops::stage_exports::sift_stage_has_pending(p0),
                         p1,
                     ),
                     1 => {
-                        crate::r3_f2_gp_ffi::l0_ffi::stage_api::sift_stage_flush(p0);
+                        crate::f2::storage::l0::ops::stage_api::sift_stage_flush(p0);
                         (b0, p1)
                     }
                     2 => {
                         let pl = if b0 {
-                            crate::f2d_storage_ffi::f2_cache_ffi::sift_plan_cache_get(p0, cx)
+                            crate::f2::storage::root::cache::sift_plan_cache_get(p0, cx)
                         } else {
-                            crate::f2d_storage_ffi::f2_cache_ffi::sift_plan_cache_get_plan(p0)
+                            crate::f2::storage::root::cache::sift_plan_cache_get_plan(p0)
                         };
                         (b0, pl.cast_mut().cast())
                     }
                     _ => {
                         let mut pl: *const c_void = p1;
-                        crate::f2_fsm_manifest_ffi::mf_rt_tail::sift_plan_ensure_hydrated(
+                        crate::f2::manifest::mf_rt_tail::sift_plan_ensure_hydrated(
                             p0,
                             &mut pl,
                             cx.cast(),
@@ -625,14 +614,14 @@ fn dispatch_op14(a: &mut CStorePgOp) -> Result<(), SiftError> {
             let a = &mut *ap;
             match a.n0 {
                 0 => {
-                    a.p3 = crate::r3_f2_gp_ffi::f2_part_ffi::api::sift_part_open_desc(
+                    a.p3 = crate::f2::storage::part::base::api::sift_part_open_desc(
                         a.p0,
                         a.p1.cast(),
                         a.u0 as u32,
                     );
                 }
                 1 => {
-                    a.p3 = crate::r3_f2_gp_ffi::f2_part_ffi::api::sift_part_read_section(
+                    a.p3 = crate::f2::storage::part::base::api::sift_part_read_section(
                         a.p0,
                         a.p1,
                         a.n1 as u16,
@@ -656,7 +645,7 @@ fn dispatch_op14(a: &mut CStorePgOp) -> Result<(), SiftError> {
                     sift_exc_reader_open(&v, a.u1 as c_int, a.p5);
                 }
                 4 => {
-                    a.p3 = crate::r3_f2_gp_ffi::gbuf_ffi::pin_cache::sift_f2_pin_open(
+                    a.p3 = crate::f2::storage::l0::gbuf::pin_cache::sift_f2_pin_open(
                         a.p0,
                         a.p1,
                         a.p2.cast(),
@@ -664,20 +653,19 @@ fn dispatch_op14(a: &mut CStorePgOp) -> Result<(), SiftError> {
                     );
                 }
                 5 => {
-                    crate::r3_f2_gp_ffi::gbuf_ffi::pin_cache::sift_f2_pin_release(a.p0);
+                    crate::f2::storage::l0::gbuf::pin_cache::sift_f2_pin_release(a.p0);
                 }
                 6 => {
-                    a.p3 = crate::f2d_storage_ffi::trampolines_api::sift_f2_pin_exc(
+                    a.p3 = crate::f2::storage::root::trampolines::sift_f2_pin_exc(
                         a.p0, a.p1, &mut a.n1,
                     )
                     .cast_mut()
                     .cast();
                 }
                 7 => {
-                    a.p3 = crate::f2d_storage_ffi::trampolines_api::sift_f2_pin_zones(
-                        a.p0, a.p1, a.n1,
-                    )
-                    .cast_mut();
+                    a.p3 =
+                        crate::f2::storage::root::trampolines::sift_f2_pin_zones(a.p0, a.p1, a.n1)
+                            .cast_mut();
                 }
                 8 => {
                     let st = &*a.p0.cast::<CSiftF2Store>();
@@ -688,8 +676,8 @@ fn dispatch_op14(a: &mut CStorePgOp) -> Result<(), SiftError> {
                     };
                 }
                 9 => {
-                    let rb = crate::r3_f2_gp_ffi::rowbuf_ffi::api::sift_rowbuf_new(a.p1.cast());
-                    crate::r3_f2_gp_ffi::l0_ffi::slab::sift_l0_slab_read_cols(
+                    let rb = crate::f2::storage::l0::rowbuf::api::sift_rowbuf_new(a.p1.cast());
+                    crate::f2::storage::l0::ops::slab::sift_l0_slab_read_cols(
                         a.p0,
                         a.u0,
                         a.u1 as u32,
@@ -699,18 +687,18 @@ fn dispatch_op14(a: &mut CStorePgOp) -> Result<(), SiftError> {
                         a.p2.cast(),
                     );
                     a.p3 = rb.cast();
-                    a.u2 = crate::r3_core_ffi::memtrack::sift_mem_budget_bytes(
+                    a.u2 = crate::sys::crt::memtrack::sift_mem_budget_bytes(
                         SIFT_BUDGET_WORK_MEM,
                         1,
                         1,
                     ) as u64;
                 }
                 10 => {
-                    crate::r3_f2_gp_ffi::rowbuf_ffi::buf_granule::sift_rowbuf_free(a.p0.cast());
-                    crate::r3_core_ffi::memtrack::sift_mem_release_os(a.u0 as usize);
+                    crate::f2::storage::l0::rowbuf::buf_granule::sift_rowbuf_free(a.p0.cast());
+                    crate::sys::crt::memtrack::sift_mem_release_os(a.u0 as usize);
                 }
                 11 => {
-                    crate::f2d_storage_ffi::granule_core_ffi::sift_exc_reader_close(a.p0.cast());
+                    crate::f2::storage::granule::core::sift_exc_reader_close(a.p0.cast());
                 }
                 _ => {}
             }

@@ -20,15 +20,14 @@ use super::*;
 use crate::f2::preagg::api::abi::CDerivedBase;
 use crate::f2::preagg::derived_abi::SiftDerivedLinkHeader;
 use crate::f2::preagg::derived_check::sift_derived_refresh_label;
-use crate::f2::preagg::derived_demand::sift_derived_order_prefix;
-use crate::f2::preagg::derived_demand::{sift_derived_plan_base_get, sift_derived_plan_base_put};
+use crate::f2::preagg::derived_demand::{
+    sift_derived_order_prefix, sift_derived_plan_base_get, sift_derived_plan_base_put,
+};
 use crate::f2::preagg::derived_maint_api::maint_step::sift_derived_needs_refresh;
 
 mod part1;
-#[allow(unused_imports)]
 pub use self::part1::*;
 mod part2;
-#[allow(unused_imports)]
 pub use self::part2::*;
 
 pub(crate) fn derived_kind_rs(am: u32) -> c_int {

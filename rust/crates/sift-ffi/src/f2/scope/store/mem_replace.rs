@@ -4,8 +4,7 @@
 
 use core::ffi::{c_char, c_void};
 use core::mem::size_of;
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
@@ -50,8 +49,8 @@ impl Default for MemStrCache {
     }
 }
 
-use crate::agg2_planner_ffi::col_scope_keys::sift_member_hash_bytes;
-use crate::plan_pg_ffi::agg2_scope::sift_keymap_transient_n;
+use crate::agg_core::plan::agg2_scope::sift_keymap_transient_n;
+use crate::agg_core::plan::col_scope_keys::sift_member_hash_bytes;
 
 use super::mem_repl_rt::{
     sift_f2b_hook_cfg_mem, sift_f2b_hook_keymap_bytes, sift_f2b_hook_keystore_word_codes,
@@ -466,7 +465,7 @@ fn translate_stored_st(
     }
     #[cfg(feature = "testing")]
     {
-        let test_bits = crate::agg2_planner_ffi::col_scope_keys::sift_test_member_hash_bits
+        let test_bits = crate::agg_core::plan::col_scope_keys::sift_test_member_hash_bits
             .load(core::sync::atomic::Ordering::Relaxed);
         if test_bits > 0 {
             matched = false;

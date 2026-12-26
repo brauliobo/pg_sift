@@ -4,15 +4,16 @@
 
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
-use sift_abi::HostMemCtx;
-use sift_abi::SiftErrBuf;
 use sift_abi::format::{SIFT_KEY_DESC, SIFT_KEY_NULLS_FIRST};
+use sift_abi::{HostMemCtx, SiftErrBuf};
 use sift_f2_agg::scan::{OrdWin, push_unique_leaf};
 
-use crate::f2_source::pg_leaf::{
+use crate::f2::agg::common::{
+    err_failed, host_alloc_in, host_realloc_ptr, sift_host_pg_mcxt_reset,
+};
+use crate::f2::agg::leaf::pg_leaf::{
     CF2Batch, CSiftPlanPartList, OFF_PLAN_MVER, OFF_PLAN_PARTITIONS, OFF_PLAN_PARTLISTS,
     OFF_PLAN_TAILS, rd_off, sift_f2agg_mcxt_create, sift_f2as_pg_col_rel, sift_f2as_pg_f2_rel,
     sift_f2as_pg_frontier_scan_span, sift_f2as_pg_ord_part_open, sift_f2as_pg_ord_qsort_rows,
@@ -23,20 +24,18 @@ use crate::f2_source::pg_leaf::{
     sift_f2as_pg_slab_wanted, sift_f2as_pg_stage_plan_init, sift_f2as_pg_tuplesort_op,
     sift_f2as_pg_view_datum_idx, sift_r3_pg_mcxt_switch, wr_off,
 };
-use crate::f2_source::scan_ord_cursor::{COrdRow, ord_cur_granule, ord_cur_init};
-use crate::f2_source::scan_rescan::{rescan_begin_impl, rescan_granule_impl, rescan_part_ok_impl};
-use crate::f2_source::{err_failed, sift_host_pg_mcxt_reset};
-use crate::f2d_storage_ffi::abi_structs::{
+use crate::f2::agg::scan::ord_cursor::{COrdRow, ord_cur_granule, ord_cur_init};
+use crate::f2::agg::scan::rescan::{rescan_begin_impl, rescan_granule_impl, rescan_part_ok_impl};
+use crate::f2::storage::abi::structs::{
     CSiftColSchema, CSiftF2Rel, CSiftPartTailView, CSiftPartitionEntry,
 };
-use crate::f2d_storage_ffi::prune_ffi::{
+use crate::f2::storage::part::prune::{
     CF2TimeWin, sift_f2_entry_overlaps, sift_f2_part_meets_time, sift_f2_part_overlaps,
 };
-use crate::f2d_storage_ffi::pull_prune_ffi::sift_f2_time_window_clean_flags;
-use crate::f2e_f2agg_ffi::{host_alloc_in, host_realloc_ptr};
+use crate::f2::storage::part::pull_prune::sift_f2_time_window_clean_flags;
 
 const OFF_SCAN_INDEX_REL: usize = 8;
-use crate::f2_source::consts::{
+use crate::f2::agg::consts::{
     OFF_C_CACHED, OFF_C_D, OFF_C_E, OFF_C_LOADED, OFF_C_NGRAN, OFF_C_NROWS, OFF_C_OS, OFF_C_PCX_PP,
     OFF_C_PIN, OFF_C_PX, OFF_C_ROWS, OFF_C_SLAB_CURSOR, OFF_C_SLAB_FWD, OFF_C_SLAB_NROWS,
     OFF_C_SLAB_POS, OFF_C_SLAB_SLOT_VALID, OFF_C_SLAB_SORT, OFF_C_SPAN_ENDS, OFF_C_SPANS,
@@ -82,10 +81,13 @@ const OFF_C_SLAB_PUT: usize = 520;
 const OFF_C_SLAB_GET: usize = 528;
 const OFF_C_SLAB_SORTING: usize = 561;
 
-const SIFT_KOP_LT: u32 = 2;
-const SIFT_KOP_GT: u32 = 4;
-const SIFT_KOP_GE: u32 = 5;
-const SIFT_F2_MAX_RANGES: c_int = 16;
+use crate::f2::consts::SIFT_KOP_LT;
+
+use crate::f2::consts::SIFT_KOP_GT;
+
+use crate::f2::consts::SIFT_KOP_GE;
+
+use crate::f2::consts::SIFT_F2_MAX_RANGES;
 
 #[inline]
 fn batch_rows(b: &CF2Batch) -> c_int {
@@ -366,7 +368,7 @@ pub(crate) unsafe fn ord_cur_load_impl(
         }
     } else if unsafe { rd_off::<bool>(c, OFF_C_CACHED) } {
         let rc =
-            unsafe { rd_off::<*mut crate::f2_source::scan_rescan::SiftRescanScan>(os, OFF_OS_RC) };
+            unsafe { rd_off::<*mut crate::f2::agg::scan::rescan::SiftRescanScan>(os, OFF_OS_RC) };
         let tv = unsafe { rd_off::<*const c_void>(c, OFF_C_TV) };
         let mver = unsafe { rd_off::<u64>(c, OFF_C_MANIFEST_VER) };
         let g = unsafe { ord_cur_granule(c, gi) };
@@ -509,14 +511,14 @@ pub(crate) unsafe fn ord_part_cursors_impl(
         return;
     }
     let cd_flags = if unsafe { (*tv).has_col_delta } {
-        unsafe { (*tv).col_delta[0] as u16 }
+        unsafe { (*tv).col_delta.magic as u16 }
     } else {
         0
     };
     let time_ptr = unsafe { s.cast::<u8>().add(OFF_S_TIME).cast::<CF2TimeWin>() };
     let win = unsafe { sift_f2_time_window_clean_flags(cd_flags, time_ptr) };
     let in_window =
-        unsafe { crate::f2d_storage_ffi::prune_ffi::sift_f2_entry_meets_time(e.cast(), &win) };
+        unsafe { crate::f2::storage::part::prune::sift_f2_entry_meets_time(e.cast(), &win) };
     let old = unsafe { sift_r3_pg_mcxt_switch(pcx) };
     let rel = unsafe { rd_off::<*mut c_void>(os, OFF_OS_REL) };
     let snap = unsafe { rd_off::<*mut c_void>(os, OFF_OS_SNAP) };
@@ -529,7 +531,7 @@ pub(crate) unsafe fn ord_part_cursors_impl(
         let heap = host_alloc_in(pcx, cap * size_of::<c_int>(), 4, false);
         wr_off(os, OFF_OS_CUR, cur);
         wr_off(os, OFF_OS_HEAP, heap);
-        crate::f2_source::pg_leaf::sift_f2as_pg_ord_reg_release(pcx, os, err);
+        crate::f2::agg::leaf::pg_leaf::sift_f2as_pg_ord_reg_release(pcx, os, err);
     }
     if err_failed(err) {
         unsafe { sift_r3_pg_mcxt_switch(old) };
@@ -607,7 +609,7 @@ pub(crate) unsafe fn ord_part_cursors_impl(
             let open_ok = nspans > 0
                 && (cached
                     || unsafe {
-                        crate::f2_source::pg_leaf::sift_f2as_pg_ord_part_slot_open(
+                        crate::f2::agg::leaf::pg_leaf::sift_f2as_pg_ord_part_slot_open(
                             os, c, e, tv, mver, err,
                         )
                     });
@@ -616,7 +618,7 @@ pub(crate) unsafe fn ord_part_cursors_impl(
             }
             if open_ok {
                 let items = unsafe { rd_off::<*const [u32; 2]>(c, OFF_C_SPANS) };
-                let span_ends = if nspans > SIFT_F2_MAX_RANGES {
+                let span_ends = if nspans > SIFT_F2_MAX_RANGES as i32 {
                     let se = unsafe {
                         host_alloc_in(pcx, (nspans as usize) * size_of::<u32>(), 4, false)
                     }
@@ -698,7 +700,7 @@ pub(crate) unsafe fn ord_begin_init_impl(
         if !sn.is_null() {
             sn
         } else {
-            unsafe { crate::f2_source::pg_leaf::sift_f2as_pg_active_snap(err) }
+            unsafe { crate::f2::agg::leaf::pg_leaf::sift_f2as_pg_active_snap(err) }
         }
     };
     if err_failed(err) {
@@ -749,7 +751,7 @@ pub(crate) unsafe fn ord_begin_init_impl(
         let att = unsafe { *ret_att.add(j) };
         let lf = unsafe { *ret_leaf.add(j) };
         let byval =
-            unsafe { crate::f2_source::pg_leaf::sift_f2as_pg_tupdesc_byval(itupdesc, att - 1) };
+            unsafe { crate::f2::agg::leaf::pg_leaf::sift_f2as_pg_tupdesc_byval(itupdesc, att - 1) };
         unsafe { leaf_add_arr(all_leaves, nall_leaves, lf) };
         if byval {
             unsafe {
@@ -805,7 +807,7 @@ pub(crate) unsafe fn ord_begin_init_impl(
         }
         unsafe { wr_off(os, OFF_OS_STAGED_PX, staged_px) };
         if !unsafe { rd_off::<bool>(s, OFF_S_COMPILED) } {
-            unsafe { crate::f2_source::pg_leaf::sift_f2as_pg_compile_preds(s, schema, err) };
+            unsafe { crate::f2::agg::leaf::pg_leaf::sift_f2as_pg_compile_preds(s, schema, err) };
             if err_failed(err) {
                 unsafe { sift_r3_pg_mcxt_switch(old) };
                 return ptr::null_mut();
@@ -835,6 +837,6 @@ pub(crate) unsafe fn ord_begin_init_impl(
     os
 }
 
-pub(crate) use crate::f2_source::scan_ord_emit::{
+pub(crate) use crate::f2::agg::scan::ord_emit::{
     ord_emit_row_impl, ord_sorted_gettuple_impl, scan_sort_end_impl, scan_sort_put_impl,
 };

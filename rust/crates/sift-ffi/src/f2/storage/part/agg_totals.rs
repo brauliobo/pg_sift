@@ -2,8 +2,7 @@
 //! `sift_f2_part::agg_totals`.
 
 use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_part::agg_totals::{
@@ -12,20 +11,20 @@ use sift_f2_part::agg_totals::{
 };
 use sift_f2_wire::page::crc32c;
 
-use crate::f2d_storage_ffi::abi::{
+use crate::f2::storage::abi::base::{
     CColIn, SEC_AGG_TOTALS, SIFT_CELL_INT, SIFT_CHINT_AUTO, SIFT_CHINT_NUM64, pg_alloc,
     sift_f2d_alloc_huge, sift_f2d_part_read_sec_try, sift_f2d_repalloc_huge,
 };
-use crate::f2d_storage_ffi::abi_structs::CSiftPart;
-use crate::f2d_storage_ffi::err_from_buf;
+use crate::f2::storage::abi::structs::CSiftPart;
+use crate::f2::storage::common::err_from_buf;
 use crate::ffi_guard;
 
 #[cfg(feature = "testing")]
-use crate::f2d_storage_ffi::stor_pg::sift_f2d_phase_visit;
+use crate::f2::storage::root::stor_pg::sift_f2d_phase_visit;
 
 #[cfg(feature = "testing")]
 #[inline]
-fn f2d_phase_visit(which: c_int) {
+pub(crate) fn f2d_phase_visit(which: c_int) {
     // SAFETY: pure counter increment under `SIFT_TESTING`, never throws.
     unsafe { sift_f2d_phase_visit(which) };
 }
@@ -429,7 +428,6 @@ pub unsafe extern "C" fn sift_agg_totals_validate(
 
 /// # Safety
 /// `sec`, `hdr`, and `col` are valid pointers into a validated `SEC_AGG_TOTALS` section.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_totals_col_sums(
     sec: *const c_void,
     len: u64,

@@ -1,14 +1,14 @@
 //! Remote tiered part reader (`sift_tier_remote_{open,close,read}`), backed by `sift-f2-tier`.
 
-pub(crate) use crate::f2_store::tier::cache_api::sift_tier_cache_slot_gen;
-pub(crate) use crate::f2_store::tier::cache_api::sift_tier_cache_stage_abort;
-pub(crate) use crate::f2_store::tier::cache_api::sift_tier_cache_stage_commit;
-pub(crate) use crate::f2_store::tier::obj_parse::sift_tier_obj_parse_v2_idx_block;
-pub(crate) use crate::f2_store::tier::obj_parse::sift_tier_ranges_cover;
+pub(crate) use crate::f2::storage::tier::cache_api::{
+    sift_tier_cache_slot_gen, sift_tier_cache_stage_abort, sift_tier_cache_stage_commit,
+};
+pub(crate) use crate::f2::storage::tier::obj_parse::{
+    sift_tier_obj_parse_v2_idx_block, sift_tier_ranges_cover,
+};
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_tier::crypto::crc32c_extend;
@@ -16,25 +16,25 @@ use sift_f2_tier::wire::{SIFT_REMOTE_V2_ROOT_MAX, SIFT_TIER_MAX_RUN_BYTES, SIFT_
 use sift_host::SiftError;
 
 use crate::c_host::sift_host_free;
-pub(crate) use crate::f2_store::tier::core::{
+pub(crate) use crate::f2::storage::tier::core::{
     SIFT_TIER_E_ARG, SIFT_TIER_E_CORRUPT, SIFT_TIER_E_MISMATCH, SIFT_TIER_OK, SiftTierErrC,
     write_tier_err,
 };
-pub(crate) use crate::f2_store::tier::obj::{SiftRemotePartHeaderC, SiftTierPartRefC};
+pub(crate) use crate::f2::storage::tier::obj::{SiftRemotePartHeaderC, SiftTierPartRefC};
 use crate::ffi_guard;
 
-use crate::f2_store::common::pg_alloc_cur;
-use crate::f2_store::preagg::v2_wire::range_within;
-use crate::f2_store::tier::io::sift_tier_key_ok;
-use crate::f2_store::tier::prefetch::{CRemoteRange, CTierVia, sift_tier_pf_close};
-use crate::f2_store::tier::upload::{
+use crate::f2::storage::common::pg_alloc_cur;
+use crate::f2::storage::preagg::v2_wire::range_within;
+use crate::f2::storage::tier::io::sift_tier_key_ok;
+use crate::f2::storage::tier::prefetch::{CRemoteRange, CTierVia, sift_tier_pf_close};
+use crate::f2::storage::tier::upload::{
     CRemoteIdxEntry, CRemoteRootMeta, CTierIdxLeafCache, CTierReadStage, CTierRemote, cstr_str,
     header_names_ref, sift_tier_obj_parse_header, sift_tier_obj_parse_tail,
     sift_tier_obj_parse_v2_root, stream_base,
 };
 
-use crate::f2_store::tier::policy::op_dispatch::sift_r3_cache_read_staged_try;
-pub(crate) use crate::f2_store::tier::policy::op_dispatch::sift_r3_pf_read_try;
+use crate::f2::storage::tier::policy::op_dispatch::sift_r3_cache_read_staged_try;
+pub(crate) use crate::f2::storage::tier::policy::op_dispatch::sift_r3_pf_read_try;
 
 fn cache_read_staged(
     via: &CTierVia,

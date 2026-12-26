@@ -2,8 +2,7 @@
 
 use core::ffi::c_void;
 use core::mem::size_of;
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
@@ -16,18 +15,10 @@ use crate::c_host::sift_host_check_interrupts;
 use crate::ffi_guard;
 
 const SIFT_ROUTE_KEY_MASK_CACHE_MAX: u64 = 16 * 1024 * 1024;
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_ENT_ROUTE_EXACT;
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_ENT_ROUTE_FENCE;
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_ENT_ROUTE_MULT;
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_ENT_ROUTE_MULTI;
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_PCK2_BLK_HAS_MULT;
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_PCK2_BLK_SINGLETON;
+use crate::f2::consts::{
+    SIFT_ENT_ROUTE_EXACT, SIFT_ENT_ROUTE_FENCE, SIFT_ENT_ROUTE_MULT, SIFT_ENT_ROUTE_MULTI,
+    SIFT_PCK2_BLK_HAS_MULT, SIFT_PCK2_BLK_SINGLETON,
+};
 use crate::f2::scope::common::SIFT_ENT_ROUTE_HAS_PARTS;
 
 #[repr(C)]
@@ -121,16 +112,12 @@ impl Default for CSiftScopeReadMask {
     }
 }
 
-use super::dj_rt::sift_f2b_hook_meta_route_secs;
-use super::dj_rt::sift_f2b_hook_pck2_read_hdr;
-use super::dj_rt::sift_f2b_hook_rmask_member_one;
-use super::pg_leaf::sift_f2b_hook_bytes_read;
-use super::pg_leaf::sift_f2b_hook_bytes_view;
+use super::dj_rt::{
+    sift_f2b_hook_meta_route_secs, sift_f2b_hook_pck2_read_hdr, sift_f2b_hook_rmask_member_one,
+};
+use super::pg_leaf::{sift_f2b_hook_bytes_read, sift_f2b_hook_bytes_view};
 
-#[inline]
-const fn mroute_pad8(n: u64) -> u64 {
-    (n + 7) & !7
-}
+use crate::f2::storage::abi::granule::maxalign64 as mroute_pad8;
 
 #[inline]
 fn check_interrupts() -> Result<(), SiftError> {
@@ -191,10 +178,7 @@ fn wire_skip_var(cur: *const u8, end: *const u8) -> (*const u8, bool) {
     (p, bad)
 }
 
-#[inline(always)]
-const fn wire_unzig(v: u64) -> i64 {
-    ((v >> 1) as i64) ^ -((v & 1) as i64)
-}
+use crate::f2::cube::wire::wire_unzig;
 
 #[inline]
 fn pck2_decode_keys(

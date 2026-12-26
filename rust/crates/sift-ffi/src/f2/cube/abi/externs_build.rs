@@ -1,7 +1,7 @@
 //! Build/merge/refresh/mpost/spill PG leaf wrappers for `f2a_cube_ffi` backed by
 //! `sift_f2a_pg_op` / `sift_f2a_pg_query` and Rust-owned `RustScopeBuild` / `RustRefreshJob`.
 
-#![allow(dead_code, clippy::too_many_arguments, clippy::missing_safety_doc)]
+#![allow(clippy::too_many_arguments, clippy::missing_safety_doc)]
 
 use core::ptr;
 
@@ -124,7 +124,7 @@ pub unsafe fn sift_f2a_mpost_collect_source_parts(
 
 #[inline]
 pub unsafe fn sift_f2a_mpost_rdep_validate(raw: *const c_char, len: u64) -> bool {
-    unsafe { crate::f2_part_l0_ffi::rdep_read::sift_rdep_validate(raw.cast(), len).is_null() }
+    unsafe { crate::f2::storage::l0::rdep_read::sift_rdep_validate(raw.cast(), len).is_null() }
 }
 
 #[inline]
@@ -136,7 +136,7 @@ pub unsafe fn sift_f2a_mpost_rdep_lookup(
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let _ = crate::f2_part_l0_ffi::rdep_read::sift_rdep_lookup_i64(
+        let _ = crate::f2::storage::l0::rdep_read::sift_rdep_lookup_i64(
             raw.cast(),
             len,
             sift_f2_part::SIFT_RDEP_DOMAIN_SCOPE_MEMBER,

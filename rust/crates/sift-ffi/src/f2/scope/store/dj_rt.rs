@@ -26,7 +26,7 @@ use crate::f2::cube::abi::{
 use crate::f2::cube::mask::sift_rs_f2a_scope_rmask_members;
 use crate::f2::cube::object::{sift_rs_f2a_scope_meta_close, sift_rs_f2a_scope_meta_open_range};
 use crate::f2::cube::pair_ckpt::sift_rs_f2a_pck2_read_hdr;
-use crate::f2d_storage_ffi::abi_structs::CSiftPartDesc;
+use crate::f2::storage::abi::structs::CSiftPartDesc;
 
 use super::chunk_planes_io::sift_rs_f2b_ctree_verify;
 use super::chunk_tree_types::CScopeChunkReader;
@@ -42,32 +42,19 @@ use super::route_members::{CSiftPairCkptV2Hdr, CSiftScopeReadMask};
 use super::scan_storage::{CSiftScopeStorage, sift_rs_f2b_write_sections};
 use super::{CScopeDeltaJournalHdr, CSiftScopeSection, SIFT_SMETA_DICT64};
 
-use crate::f2::scope::common::SEC_SCOPE_DELTA_JOURNAL;
-use crate::f2::scope::common::SIFT_F25_SCOPE_OPT_SPLIT;
-use crate::f2::scope::common::SIFT_SEC_FLAG_REQUIRED;
-use crate::f2::scope::common::SIFT_SMETA_NATIVE_V3;
+use crate::f2::scope::common::{
+    SEC_SCOPE_DELTA_JOURNAL, SIFT_F25_SCOPE_OPT_SPLIT, SIFT_SEC_FLAG_REQUIRED, SIFT_SMETA_NATIVE_V3,
+};
 
-#[repr(C)]
-struct CSiftSecInput {
-    tag: u16,
-    flags: u16,
-    pad0: u32,
-    data: *const c_void,
-    len: u64,
-    inline_in_header: bool,
-    pad1: [u8; 7],
-    fill: *const c_void,
-    fill_arg: *mut c_void,
-}
+use crate::f2::storage::granule::part::write_abi::CSecInput;
 
 #[inline]
 pub(crate) unsafe fn sift_pg_mem_would_exceed(mem: *mut c_void, bytes: usize) -> bool {
-    unsafe { crate::r3_core_ffi::memtrack::sift_mem_would_exceed(mem.cast(), bytes) }
+    unsafe { crate::sys::crt::memtrack::sift_mem_would_exceed(mem.cast(), bytes) }
 }
 
 pub(crate) use sift_fsm_note_orphans as sift_pg_unnamed_note_orphans;
 
-#[allow(dead_code)]
 #[inline]
 pub(crate) unsafe fn sift_fsm_note_orphans(loc: *const CRelFileLocator) {
     // SAFETY: calls `sift-ffi` Rust implementation directly.
@@ -352,15 +339,15 @@ pub(crate) unsafe fn sift_f2b_hook_dj_write_commit(
             return st;
         }
     }
-    let sec = CSiftSecInput {
+    let sec = CSecInput {
         tag: SEC_SCOPE_DELTA_JOURNAL,
         flags: SIFT_SEC_FLAG_REQUIRED,
-        pad0: 0,
+        _pad0: 0,
         data: buf.cast(),
         len: sec_len,
         inline_in_header: false,
-        pad1: [0; 7],
-        fill: ptr::null(),
+        _pad1: [0; 7],
+        fill: None,
         fill_arg: ptr::null_mut(),
     };
     let mut desc: CSiftPartDesc = unsafe { core::mem::zeroed() };

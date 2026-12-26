@@ -12,8 +12,8 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use crate::f2::cube::abi::{
     PG_MAX_ALLOC_SIZE, SIFT_L1_CELL_REL, SIFT_L1_MONTHS_FROM_DAYS, SIFT_L1_REL_OFF,
     SIFT_L2_CELL_REL, SIFT_L2_PART_LOCAL, SIFT_L2_REL_OFF, SIFT_SCOPE_NO_MONTH, SIFT_SLA_SKIP,
-    SIFT_SMETA_DUAL_EXCL, SIFT_SMETA_MULTISET, SIFT_SMETA_NULL_FILTERED, SiftKeyExclC,
-    SiftKeyNodeRecC, SiftKeyPlanC, SiftKeySubStateC, SiftMeasMaskC, SiftScopeCubeAccC,
+    SIFT_SMETA_DUAL_EXCL, SIFT_SMETA_MULTISET, SIFT_SMETA_NULL_FILTERED, SiftCubeKeyPlanC,
+    SiftKeyExclC, SiftKeyNodeRecC, SiftKeySubStateC, SiftMeasMaskC, SiftScopeCubeAccC,
     SiftScopeDayTableC, SiftScopeDimC, SiftScopeDirtyC, SiftScopeGroupExtC, SiftScopeGroupMC,
     SiftScopeL1NodeC, SiftScopeL2RootC, SiftScopeLeafAggC, SiftScopeMemberKeyC, SiftScopeMetaC,
     SiftScopeMonthCellC, SiftScopeMonthTableC, SiftScopePairMapC, SiftScopeRowHitC,

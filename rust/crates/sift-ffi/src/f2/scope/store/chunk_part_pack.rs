@@ -2,8 +2,7 @@
 
 use core::ffi::c_void;
 use core::mem::size_of;
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_scope_store::chunk_wire::{
@@ -23,15 +22,14 @@ use super::{
     SIFT_SEC_FOOTER_OFF64, host_palloc,
 };
 use crate::c_host::{sift_host_colz_available, sift_host_colz_bound, sift_host_zstd_compress};
+use crate::col::compress::sift_colz_compress;
 use crate::ffi_guard;
-use crate::r3_col_ffi::compress::sift_colz_compress;
 
-use sift_abi::format::SIFT_CC_ALG_LZ4;
-use sift_abi::format::SIFT_CC_ALG_ZSTD;
-const L1_NODE_SIZE: usize = 104;
-const L2_ROOT_SIZE: u64 = 104;
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_L1_HAS_BLOOM;
+use sift_abi::format::{SIFT_CC_ALG_LZ4, SIFT_CC_ALG_ZSTD};
+
+use crate::f2::consts::L1_NODE_SIZE;
+
+use crate::f2::consts::{L2_ROOT_SIZE, SIFT_L1_HAS_BLOOM};
 
 /// Exact C ABI layout of `ScopeOptSubEntry` (32 bytes).
 #[repr(C)]
@@ -45,13 +43,13 @@ pub struct CScopeOptSubEntry {
     pub pad: u32,
 }
 
-pub(crate) use super::pg_leaf::sift_f2b_hook_chunk_raw_read;
-use super::pg_leaf::sift_f2b_hook_ctree_packed_read;
-use super::pg_leaf::sift_f2b_hook_ctree_reuse_meta;
-pub(crate) use super::pg_leaf::sift_f2b_hook_ctree_route_opt_info;
-use super::pg_leaf::sift_f2b_hook_pool_refs;
-pub(crate) use super::pg_leaf::sift_f2b_hook_write_mark;
-use super::pg_leaf::sift_pg_stringinfo_init_set as sift_f2b_hook_stringinfo_init_set;
+pub(crate) use super::pg_leaf::{
+    sift_f2b_hook_chunk_raw_read, sift_f2b_hook_ctree_route_opt_info, sift_f2b_hook_write_mark,
+};
+use super::pg_leaf::{
+    sift_f2b_hook_ctree_packed_read, sift_f2b_hook_ctree_reuse_meta, sift_f2b_hook_pool_refs,
+    sift_pg_stringinfo_init_set as sift_f2b_hook_stringinfo_init_set,
+};
 
 /// Replaces `sift_scope_l1_exact_delta` (`src/col/f2/scope/chunk_part_pack.c`).
 ///
@@ -74,7 +72,7 @@ pub unsafe extern "C" fn sift_scope_l1_exact_delta(
     let spans = unsafe { slice::from_raw_parts(spans_ptr, nspans as usize) };
     let Some(l1_span) = spans
         .iter()
-        .find(|s| s.width == L1_NODE_SIZE as u32 && u64::from(s.off) < cold_end)
+        .find(|s| s.width == L1_NODE_SIZE && u64::from(s.off) < cold_end)
     else {
         return false;
     };
@@ -106,7 +104,7 @@ pub unsafe extern "C" fn sift_scope_l1_exact_delta(
     let mut moved = false;
     let mut tmp: Vec<u64> = Vec::new();
     for r in 0..l1_span.nrec {
-        let nd_pos = (span_off - off) as usize + (r as usize) * L1_NODE_SIZE;
+        let nd_pos = (span_off - off) as usize + (r as usize) * L1_NODE_SIZE as usize;
         let nd_flags = le_u32(from_slice, nd_pos + 12);
         let bloom_off = le_u32(from_slice, nd_pos + 64);
         let bloom_len = le_u32(from_slice, nd_pos + 68);
@@ -772,8 +770,8 @@ pub(crate) unsafe fn sift_rs_f2b_fill_chunk_keys(
                 unsafe {
                     sift_f2b_hook_chunk_raw_read(
                         raw_obj,
-                        kl.l2_roots_base + u64::from(k0) * L2_ROOT_SIZE,
-                        L2_ROOT_SIZE,
+                        kl.l2_roots_base + u64::from(k0) * L2_ROOT_SIZE as u64,
+                        L2_ROOT_SIZE as u64,
                         r0.as_mut_ptr().cast(),
                         eb,
                     )
@@ -784,8 +782,8 @@ pub(crate) unsafe fn sift_rs_f2b_fill_chunk_keys(
                 unsafe {
                     sift_f2b_hook_chunk_raw_read(
                         raw_obj,
-                        kl.l2_roots_base + u64::from(k1 - 1) * L2_ROOT_SIZE,
-                        L2_ROOT_SIZE,
+                        kl.l2_roots_base + u64::from(k1 - 1) * L2_ROOT_SIZE as u64,
+                        L2_ROOT_SIZE as u64,
                         r1.as_mut_ptr().cast(),
                         eb,
                     )

@@ -11,32 +11,32 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_agg::two_preagg::par_reduce::{can_worker_reduce_keys, two_preagg_gran_bytes};
 use sift_f2_agg::two_preagg::worker_pool::TwoParWorkerState;
 
-use crate::f2_source::two_core::abi::{
+use crate::f2::agg::common::{err_failed, err_status, sift_host_pg_mcxt_delete};
+use crate::f2::agg::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
+use crate::f2::agg::source::totals::CAggAcc;
+use crate::f2::agg::two::core::abi::{
     CMemoryContextCallback, CTwoKeyValue, CTwoPreaggCtx, TWO_AGGA_SUM_F64_ROW, TWO_DIST_BINS,
     TWO_MAX_AGGS, TWO_MAX_DIST, TWO_MAX_KEYS, TWO_MEM_INIT_BLOCK, TWO_PG_C_COLL,
     TWO_PG_DEFAULT_COLL, TWO_STAR_MAX_DIMS, pag_cell_size, preagg_span_ref, preagg_span_unref,
     stored_slot,
 };
-use crate::f2_source::two_core::pg::{
+use crate::f2::agg::two::core::pg::{
     sift_f2pg_two_agg_par_meta, sift_f2pg_two_err_op, sift_f2pg_two_exact_float,
     sift_f2pg_two_mcxt_alloc, sift_f2pg_two_mcxt_current, sift_f2pg_two_mcxt_reg_cb,
     sift_f2pg_two_mcxt_switch, sift_f2pg_two_par_pool_wait, sift_f2pg_two_pfree,
     sift_f2pg_two_rstat_inc, sift_f2pg_two_work_mem_budget,
 };
-use crate::f2_source::two_shared::cache::{
+use crate::f2::agg::two::shared::cache::{
     TwoSharedComp, TwoSharedSel, two_preagg_init_dist, two_preagg_read_dist,
     two_preagg_shared_attach_dims, two_preagg_shared_dist_get, two_shared_comp_ref,
     two_shared_comp_unref, two_shared_dim_ref, two_shared_dim_unref, two_shared_dist_ref,
     two_shared_dist_unref, two_shared_sel_ref, two_shared_sel_unref,
 };
-use crate::f2_source::{err_failed, err_status, sift_host_pg_mcxt_delete};
-use crate::f2d_storage_ffi::abi_structs::CSiftPartDesc;
-use crate::f2e_f2agg_ffi::agg_totals::CAggAcc;
-use crate::f2e_f2agg_ffi::preagg_elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
-use crate::r3_csys_ffi::par_pool::{
+use crate::f2::storage::abi::structs::CSiftPartDesc;
+use crate::f2::storage::preagg::v2_wire::CPreaggGran;
+use crate::sys::csys::par_pool::{
     sift_par_pool_busy, sift_par_pool_drain, sift_par_pool_start, sift_par_pool_threads,
 };
-use crate::r3_f2_pc_ffi::preagg_v2_wire::CPreaggGran;
 use sift_abi::ffi::CSiftGranuleDesc;
 
 use super::try_gran::{two_preagg_emit_reduced, two_preagg_fold_dist};
@@ -675,7 +675,7 @@ pub(crate) unsafe fn two_preagg_batch_add(
         .cast::<CAggAcc>();
         f.acc_ok = sift_f2pg_two_mcxt_alloc(ptr::null_mut(), gran.ncells as usize, 0, false, err)
             .cast::<bool>();
-        use crate::f2_source::two_core::abi::alloc_typed_mcxt;
+        use crate::f2::agg::two::core::abi::alloc_typed_mcxt;
         if lookup {
             f.lookup = alloc_typed_mcxt::<[u32; TWO_STAR_MAX_DIMS]>(
                 ptr::null_mut(),

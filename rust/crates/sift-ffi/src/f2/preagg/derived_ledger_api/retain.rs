@@ -9,8 +9,8 @@ use sift_f2_derived::ledger_ops::{cmp_epoch, epoch_of_part, merge_settled_epochs
 use sift_f2_derived::record::{SIFT_DERIVED_CONTRIB_GEN_BASE, is_synthetic_gen};
 
 use crate::c_host::sift_host_free;
-use crate::f2_derived_compact_ffi::{SiftPartDesc, host_alloc_bytes};
-use crate::r3_f2_pc_ffi::pg_rs_call;
+use crate::f2::storage::abi::SiftPartDesc;
+use crate::f2::storage::common::{host_alloc_bytes, pg_rs_call};
 
 use super::super::derived_abi::{SiftDerivedBuildPrefix, SiftDerivedLedger, SiftDerivedRecord};
 use super::super::derived_epochs::{SiftDerivedEpoch, SiftDerivedWatermark};
@@ -170,7 +170,7 @@ pub(crate) unsafe fn derived_retain_superseded(
     build: *mut SiftDerivedBuildPrefix,
     pending: *mut c_void,
 ) {
-    crate::f2::preagg::f2c_phase_visit(crate::f2::preagg::F2C_PV_RETAIN_SUPERSEDED);
+    crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_RETAIN_SUPERSEDED);
     // SAFETY: zero live `Drop` locals across PG spool / lineage calls.
     unsafe {
         if (*build).checked_missing_prev && !(*build).has_missing_prev {
@@ -323,7 +323,7 @@ pub(crate) unsafe fn derived_note_prev_tail(
     last_prev_gen: u64,
     build: *mut SiftDerivedBuildPrefix,
 ) {
-    crate::f2::preagg::f2c_phase_visit(crate::f2::preagg::F2C_PV_DER_NOTE_PREV_TAIL);
+    crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_DER_NOTE_PREV_TAIL);
     if previous.is_null() {
         return;
     }

@@ -1,8 +1,7 @@
 //! Live C-ABI cutover for `src/col/f2/marks.c`.
 
 use core::ffi::{c_int, c_void};
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 use sift_abi::col::{
     SIFT_COLOP_EQ, SIFT_COLOP_GE, SIFT_COLOP_GT, SIFT_COLOP_IN, SIFT_COLOP_ISNULL, SIFT_COLOP_LE,
     SIFT_COLOP_LT, SIFT_COLOP_NOTNULL, SIFT_COLOP_PREFIX,
@@ -10,55 +9,36 @@ use sift_abi::col::{
 use sift_abi::format::{SIFT_BOUND_COMPS, SIFT_PART_EXT_COL_STATS, SIFT_PART_EXT_KEY_MARKS};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_f2_wire::tags::SiftSectionTag;
 
-use crate::f2d_storage_ffi::abi::{
-    CColDef, CColIn, CColPred, CPartHeaderData, CSecInput, SIFT_CELL_F8, SIFT_CELL_INT,
+use crate::f2::storage::abi::base::{
+    CColDef, CColIn, CColPred, CCrcSecInput, CPartHeaderData, SIFT_CELL_F8, SIFT_CELL_INT,
     SIFT_CELL_STR, SIFT_CHINT_NUM64, SIFT_CHINT_UUID, pg_alloc, pg_free,
     sift_f2d_part_read_sec_try, sift_f2d_part_section, sift_f2d_undecided,
 };
-use crate::f2d_storage_ffi::abi_structs::{CSiftF2Rel, CSiftF2Store, CSiftKeyPlan, CSiftPartSpec};
-use crate::f2d_storage_ffi::compact_dict_ffi::CDictEnc;
-use crate::f2d_storage_ffi::prune_ffi::{CF2KeySet, sift_f2_nan_passes};
-use crate::f2d_storage_ffi::{corrupt_err, err_from_buf};
+use crate::f2::storage::abi::structs::{CSiftF2Rel, CSiftF2Store, CSiftKeyPlan, CSiftPartSpec};
+use crate::f2::storage::common::{corrupt_err, err_from_buf};
+use crate::f2::storage::compact::dict::CDictEnc;
+use crate::f2::storage::part::prune::{CF2KeySet, sift_f2_nan_passes};
 use crate::ffi_guard;
 
-#[allow(unused_imports)]
 use crate::abi::consts::SIFT_KEY_BYTES_MAX;
 use crate::f2::storage::abi::consts::SIFT_KEY_COLS_MAX;
-const SIFT_KEY_SUBGRAN_ROWS: usize = 256;
-use crate::f2::storage::abi::consts::SIFT_CHINT_ASTEXT;
-use crate::f2::storage::abi::consts::SIFT_MSTATS_JOINT_MAX;
-const SIFT_KEYCOL_DESC: u8 = 1;
+
+use crate::f2::consts::SIFT_KEY_SUBGRAN_ROWS;
+use crate::f2::storage::abi::consts::{SIFT_CHINT_ASTEXT, SIFT_MSTATS_JOINT_MAX};
+
+use crate::f2::consts::SIFT_KEYCOL_DESC;
 const SIFT_KEYCOL_NULLS_FIRST: u8 = 2;
-#[allow(unused_imports)]
 use crate::abi::consts::SIFT_KK_INT8;
 const SIFT_KK_FLOAT4: u8 = 5;
-#[allow(unused_imports)]
-use crate::abi::consts::SIFT_KK_FLOAT8;
-#[allow(unused_imports)]
-use crate::abi::consts::SIFT_KK_TEXT;
-#[allow(unused_imports)]
-use crate::abi::consts::SIFT_KK_UUID;
-#[allow(unused_imports)]
-use crate::f2::consts::SEC_COL_STATS;
-#[allow(unused_imports)]
-use crate::f2::consts::SEC_KEY_MARKS;
-#[allow(unused_imports)]
-use crate::f2::consts::SEC_MERGEABLE_STATS;
-#[allow(unused_imports)]
-use crate::f2::consts::SEC_TIME_DAYMASK;
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_KEY_PLAN_FULL;
-use crate::f2::storage::abi::consts::SIFT_KOP_EQ;
-use crate::f2::storage::abi::consts::SIFT_KOP_GE;
-use crate::f2::storage::abi::consts::SIFT_KOP_GT;
-use crate::f2::storage::abi::consts::SIFT_KOP_IN;
-use crate::f2::storage::abi::consts::SIFT_KOP_ISNULL;
-use crate::f2::storage::abi::consts::SIFT_KOP_LE;
-use crate::f2::storage::abi::consts::SIFT_KOP_LT;
-use crate::f2::storage::abi::consts::SIFT_KOP_NOTNULL;
-use crate::f2::storage::abi::consts::SIFT_KOP_PREFIX;
+use crate::abi::consts::{SIFT_KK_FLOAT8, SIFT_KK_TEXT, SIFT_KK_UUID};
+use crate::f2::consts::{
+    SEC_COL_STATS, SEC_KEY_MARKS, SEC_MERGEABLE_STATS, SEC_TIME_DAYMASK, SIFT_KEY_PLAN_FULL,
+};
+use crate::f2::storage::abi::consts::{
+    SIFT_KOP_EQ, SIFT_KOP_GE, SIFT_KOP_GT, SIFT_KOP_IN, SIFT_KOP_ISNULL, SIFT_KOP_LE, SIFT_KOP_LT,
+    SIFT_KOP_NOTNULL, SIFT_KOP_PREFIX,
+};
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -116,7 +96,7 @@ const _: () = assert!(core::mem::size_of::<CKeySpec>() == 18);
 const _: () = assert!(core::mem::size_of::<CKeyVal>() == 40);
 const _: () = assert!(core::mem::size_of::<CKeyPred>() == 16);
 
-use crate::r3_f2_gp_ffi::f2d_rust_hooks::{
+use crate::f2::storage::build::hooks::{
     sift_f2d_col_stats_finish, sift_f2d_col_stats_ndv, sift_f2d_col_stats_open,
     sift_f2d_col_stats_set_ndv_exact, sift_f2d_key_marks_add, sift_f2d_key_marks_add_sub,
     sift_f2d_key_marks_begin, sift_f2d_key_marks_cap_subgran, sift_f2d_key_marks_enable_subgran,
@@ -125,7 +105,7 @@ use crate::r3_f2_gp_ffi::f2d_rust_hooks::{
     sift_f2d_ndv_add_i64, sift_f2d_part_add_section, sift_f2d_spec_int_keys,
 };
 
-use crate::r3_f2_gp_ffi::f2d_rust_hooks_d::{
+use crate::f2::storage::build::hooks_d::{
     sift_f2d_col_stats_granule, sift_f2d_part_key_marks_load_try, sift_f2d_seed_filter_apply_try,
 };
 
@@ -185,7 +165,6 @@ pub unsafe extern "C" fn sift_f2_key_spec(
 
 /// # Safety
 /// `ps` points to `SiftPartSpec`; `spec` is writable.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_part_key_spec(ps: *const c_void, spec: *mut CKeySpec) -> bool {
     // SAFETY: `ps` points to a valid `SiftPartSpec`.
     let psr = unsafe { &*ps.cast::<CSiftPartSpec>() };
@@ -468,7 +447,7 @@ pub unsafe extern "C" fn sift_f2_marks_add_granule_sub(
     let gcols_p = gcols.cast::<CColIn>();
     let mut f0 = 0usize;
     while f0 < nr {
-        let f1 = (f0 + SIFT_KEY_SUBGRAN_ROWS).min(nr);
+        let f1 = (f0 + SIFT_KEY_SUBGRAN_ROWS as usize).min(nr);
         let mut sfirst = [CKeyVal::default(); SIFT_KEY_COLS_MAX];
         let mut slast = [CKeyVal::default(); SIFT_KEY_COLS_MAX];
         let mut tmin = i64::MAX;
@@ -510,7 +489,7 @@ pub unsafe extern "C" fn sift_f2_marks_add_granule_sub(
         }
         // SAFETY: adds subgranule mark.
         unsafe { sift_f2d_key_marks_add_sub(b, sfirst.as_ptr(), slast.as_ptr(), tmin, tmax) };
-        f0 += SIFT_KEY_SUBGRAN_ROWS;
+        f0 += SIFT_KEY_SUBGRAN_ROWS as usize;
     }
 }
 
@@ -637,7 +616,7 @@ pub unsafe extern "C" fn sift_part_key_marks(
 ) -> *const c_void {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call_out(p_0, core::ptr::null(), |out, eb| {
+        crate::f2::storage::common::pg_rs_call_out(p_0, core::ptr::null(), |out, eb| {
             sift_rs_part_key_marks(p_0, p_1, p_2, out, eb)
         })
     }

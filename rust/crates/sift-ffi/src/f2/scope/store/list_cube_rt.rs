@@ -16,7 +16,7 @@ use crate::f2::cube::abi::{SiftScopeMetaC, SiftScopeOwnersC, SiftScopeRowsFullC}
 use crate::f2::cube::pairmap::{
     sift_rs_f2a_spm_key_of, sift_rs_f2a_spm_next, sift_rs_f2a_spm_owners,
 };
-use crate::flip3_f2_storage::cube_list_ffi::{
+use crate::f2::storage::cube::list::{
     CListCubeGroup, CListCubeHdr, sift_rs_slc_builder_add, sift_rs_slc_builder_drop,
     sift_rs_slc_builder_finish, sift_rs_slc_builder_invalidate, sift_rs_slc_builder_new,
     sift_rs_slc_read_header,
@@ -49,7 +49,6 @@ use super::store_structs::{CScopeCursor, CSiftPart};
 use super::structs::{CScopeHandle, CScopeParts};
 use super::syn_rt::CSiftF2ScopeLayout;
 
-#[allow(unused_imports)]
 use crate::f2::consts::SIFT_SMETA_LIST_CUBE;
 
 unsafe fn tags_exact_or_invalidate(
@@ -142,9 +141,9 @@ pub(crate) unsafe fn sift_f2b_hook_list_cube_detect(
             {
                 g.str_leaf[usize::from(g.nstr)] = c as u16;
                 g.nstr += 1;
-            } else if (cd.col_type == SIFT_COLT_FLOAT4
-                || cd.col_type == SIFT_COLT_FLOAT8
-                || (cd.col_type >= SIFT_COLT_INT2 && cd.col_type <= SIFT_COLT_INT8))
+            } else if (cd.r#type == SIFT_COLT_FLOAT4
+                || cd.r#type == SIFT_COLT_FLOAT8
+                || (cd.r#type >= SIFT_COLT_INT2 && cd.r#type <= SIFT_COLT_INT8))
                 && usize::from(g.nval) < SIFT_SLC_MAX_VAL
             {
                 g.val_is_float[usize::from(g.nval)] =

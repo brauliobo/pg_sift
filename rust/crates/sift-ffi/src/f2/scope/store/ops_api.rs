@@ -3,7 +3,7 @@
 use core::ffi::{c_char, c_void};
 use core::ptr;
 
-use crate::r3_f2_pc_ffi::pg_rs_call;
+use crate::f2::storage::common::pg_rs_call;
 
 use super::absorb::{
     CSiftScopeRowHits, sift_rs_f2b_absorb, sift_rs_f2b_absorbed_verify, sift_rs_f2b_diff_deltas,

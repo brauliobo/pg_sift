@@ -31,8 +31,8 @@ use crate::f2::cube::route_api::{
     sift_scope_topk_get_ring,
 };
 use crate::f2::cube::topk::{sift_scope_ring_partial, sift_scope_ring_present};
-use crate::f2_storage::cube_fit::sift_scope_key_dayrange_cube;
-use crate::r3_f2_pc_ffi::pg_rs_call;
+use crate::f2::storage::common::pg_rs_call;
+use crate::f2::storage::cube::fit::sift_scope_key_dayrange_cube;
 
 use super::INVALID_BLOCK_NUMBER;
 use super::absorb_rt::sift_pg_f2_store_open;
@@ -59,42 +59,25 @@ use super::w6_externs::{
 };
 use super::w6_structs::{CScopeOptions, CScopeStorageFull, with_refreshes};
 
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_L2_CELL_REL;
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_L2_HAS_MONTHS;
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_L2_PART_LOCAL;
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_L2_SINGLE_L1;
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_SMETA_L0_OFF64;
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_SMETA_L1_OFF64;
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_SMETA_LIST_CUBE;
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_SMETA_OFF64;
-use crate::f2::scope::common::SIFT_L2_HAS_MONTHMAP;
-use crate::f2::scope::common::SIFT_L2_REL_OFF;
-use crate::f2::scope::common::SIFT_SCOPE_NO_MONTH;
+use crate::f2::consts::{
+    SIFT_L2_CELL_REL, SIFT_L2_HAS_MONTHS, SIFT_L2_PART_LOCAL, SIFT_L2_SINGLE_L1,
+    SIFT_SMETA_L0_OFF64, SIFT_SMETA_L1_OFF64, SIFT_SMETA_LIST_CUBE, SIFT_SMETA_OFF64,
+};
+use crate::f2::scope::common::{SIFT_L2_HAS_MONTHMAP, SIFT_L2_REL_OFF, SIFT_SCOPE_NO_MONTH};
 
 use sift_pg_plan_cache_get as sift_pg_w4_plan_cache_get;
-#[allow(dead_code)]
 #[inline]
 unsafe fn sift_scope_am_owner(storage: *const CScopeStorageFull) -> *mut c_void {
     // SAFETY: delegates to canonical extern "C" declaration in `crate::f2::scope::common`.
     unsafe { crate::f2::scope::common::sift_scope_am_owner(storage.cast()) }
 }
 
-#[allow(dead_code)]
 #[inline]
 unsafe fn sift_v3_part_owner_at(m: *const SiftScopeMetaC, i: u32) -> u64 {
     // SAFETY: calls `sift-ffi` Rust implementation directly.
     unsafe { crate::f2::cube::api_io::sift_v3_part_owner_at(m.cast(), i) }
 }
 
-#[allow(dead_code)]
 #[inline]
 unsafe fn sift_v3_resolve_local(
     m: *const SiftScopeMetaC,
@@ -107,14 +90,12 @@ unsafe fn sift_v3_resolve_local(
     unsafe { crate::f2::cube::api_io::sift_v3_resolve_local(m.cast(), owner, base_g, pgen, pgran) }
 }
 
-#[allow(dead_code)]
 #[inline]
 unsafe fn sift_v3_unreachable_bytes(m: *const SiftScopeMetaC) -> u64 {
     // SAFETY: calls `sift-ffi` Rust implementation directly.
     unsafe { crate::f2::cube::api_io::sift_v3_unreachable_bytes(m.cast()) }
 }
 
-#[allow(dead_code)]
 #[inline]
 unsafe fn sift_scope_cube_live(
     m: *const SiftScopeMetaC,
@@ -128,7 +109,6 @@ unsafe fn sift_scope_cube_live(
     unsafe { crate::f2::cube::api_build::sift_scope_cube_live(m, r, q, ent, out, st.cast()) }
 }
 
-#[allow(dead_code)]
 #[inline]
 unsafe fn sift_scope_ring_excl_mask(
     m: *const SiftScopeMetaC,
@@ -139,14 +119,12 @@ unsafe fn sift_scope_ring_excl_mask(
     unsafe { crate::f2::cube::api_build::sift_scope_ring_excl_mask(m.cast(), r.cast(), ring) }
 }
 
-#[allow(dead_code)]
 #[inline]
 unsafe fn sift_v3_key_months(m: *const SiftScopeMetaC, k: u32, out: *mut *mut i32) -> u32 {
     // SAFETY: calls `sift-ffi` Rust implementation directly.
     unsafe { crate::f2::cube::api_io::sift_v3_key_months(m.cast(), k, out) }
 }
 
-#[allow(dead_code)]
 #[inline]
 unsafe fn sift_scube_write(d: *mut StringInfoDataC, c: *const SiftScopeCubeAccC) {
     // SAFETY: calls `sift-ffi` Rust implementation directly.
@@ -733,18 +711,16 @@ pub(crate) unsafe fn sift_rs_f2b_test_meta_linear(
     let n = nparts.max(0) as usize;
     let mut plan: CPlanSnapshot = unsafe { core::mem::zeroed() };
     let mut parts: CScopeParts = unsafe { core::mem::zeroed() };
-    let mut entries = vec![
-        unsafe {
-            core::mem::zeroed::<crate::f2d_storage_ffi::abi_structs::CSiftPartitionEntry>()
-        };
-        n.max(1)
-    ];
-    let mut tails = vec![
-        unsafe {
-            core::mem::zeroed::<crate::f2d_storage_ffi::abi_structs::CSiftPartTailView>()
-        };
-        n.max(1)
-    ];
+    let mut entries =
+        vec![
+            unsafe { core::mem::zeroed::<crate::f2::storage::abi::structs::CSiftPartitionEntry>() };
+            n.max(1)
+        ];
+    let mut tails =
+        vec![
+            unsafe { core::mem::zeroed::<crate::f2::storage::abi::structs::CSiftPartTailView>() };
+            n.max(1)
+        ];
     let mut slots: Vec<CScopeSlotFull> = (0..n.max(1))
         .map(|_| unsafe { core::mem::zeroed() })
         .collect();
@@ -783,7 +759,7 @@ pub(crate) unsafe fn sift_rs_f2b_test_meta_linear(
         if !ok {
             break;
         }
-        let mut d: crate::f2_derived_compact_ffi::SiftPartDesc = unsafe { core::mem::zeroed() };
+        let mut d: crate::f2::storage::abi::SiftPartDesc = unsafe { core::mem::zeroed() };
         d.part_gen = gens[i] + 1_000_000;
         if slots[i].partition != i as i32 || slots[i].px_lazy != ((i & 1) != 0) {
             ok = false;

@@ -4,36 +4,32 @@
 
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use crate::agg_core::exec::f2_proj::{CSiftCell, SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR};
-use crate::am_table_ffi::col_api::SiftColSchema;
-use crate::f2_part_l0_ffi::zone_verdict::SiftColDef;
-use crate::f2_source::{err_failed, finish_out};
-use crate::f2e_f2agg_ffi::host_realloc_ptr;
-use crate::f2e_f2agg_ffi::preagg_elem_month::{
+use crate::f2::agg::common::{err_failed, finish_out, host_realloc_ptr};
+use crate::f2::agg::preagg::elem_month::{
     CSiftF2GranOffer, CSiftPreaggCubeDesc, SIFT_PDIM_DICT32, SIFT_PDIM_INT64, SIFT_PDIM_MONTH,
     SIFT_PREAGG_MAX_DIMS,
 };
-use crate::f2e_f2agg_ffi::preagg_live_ffi::sift_preagg_live_dim_transform;
-use crate::f2e_f2agg_ffi::preagg_scope::{CSiftKeyDict, CSiftPreaggGroupHdr};
-use crate::f2e_f2agg_ffi::sink_ext_image::CSiftStrCell;
+use crate::f2::agg::preagg::live::sift_preagg_live_dim_transform;
+use crate::f2::agg::preagg::scope::{CSiftKeyDict, CSiftPreaggGroupHdr};
+use crate::f2::agg::sink::image::CSiftStrCell;
+use crate::f2::storage::l0::zone_verdict::SiftColDef;
+use crate::table::col::api::SiftColSchema;
 use sift_abi::format::{
     SIFT_PCUBE_ELEM_ENUM, SIFT_PCUBE_ELEM_ENUM_NN, SIFT_PCUBE_PER_FACT, SIFT_PDIM_NULLFLAG,
 };
 use sift_abi::{SiftErrBuf, SiftStatus};
 
-use crate::f2::agg::consts::SIFT_PDIM_DATE_YEAR;
-use crate::f2::agg::consts::SIFT_PDIM_TS_DAY;
-use crate::f2::agg::consts::SIFT_PMEAS_F8;
-use crate::f2::agg::consts::SIFT_PMEAS_INT64;
-use crate::f2::agg::consts::SIFT_PMEAS_NUM64;
+use crate::f2::agg::consts::{
+    SIFT_PDIM_DATE_YEAR, SIFT_PDIM_TS_DAY, SIFT_PMEAS_F8, SIFT_PMEAS_INT64, SIFT_PMEAS_NUM64,
+};
 use crate::f2::storage::abi::consts::SIFT_PMEAS_F4;
 
 #[inline]
 const fn preagg_trunc_stride(kind: u8) -> i64 {
-    const STRIDES: [i64; 7] = [86_400_000_000, -1, 60_000_000, 3_600_000_000, -2, -3, -4];
+    use crate::f2::consts::STRIDES;
     if kind >= SIFT_PDIM_TS_DAY && kind <= SIFT_PDIM_DATE_YEAR {
         STRIDES[(kind - SIFT_PDIM_TS_DAY) as usize % STRIDES.len()]
     } else {
@@ -42,7 +38,6 @@ const fn preagg_trunc_stride(kind: u8) -> i64 {
 }
 
 /// C-ABI prefix of `SiftPreaggGran` (`col/f2/preagg/v2_read.h`).
-#[allow(unused_imports)]
 pub use crate::f2::agg::preagg::elem::CSiftPreaggGranPrefix;
 
 #[derive(Default)]
@@ -71,7 +66,7 @@ struct MatchGroupCtx {
     matched: bool,
 }
 
-use crate::f2::agg::compat::f2_source::pg_bridge_b::{
+use crate::f2::agg::leaf::pg_bridge_b::{
     sift_r3_pg_live_elem_enum_add, sift_r3_pg_live_elem_finish_facts,
     sift_r3_pg_live_elem_is_group_replace, sift_r3_pg_live_elem_meas_add_f8,
     sift_r3_pg_live_elem_meas_add_i64, sift_r3_pg_live_elem_pag_cell_size,

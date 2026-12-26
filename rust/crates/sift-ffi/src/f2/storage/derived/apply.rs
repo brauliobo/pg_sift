@@ -1,26 +1,23 @@
 //! Live C-ABI cutover replacing `src/col/f2/derived/dirty_apply.c`, backed by
 //! `sift-f2-derived`.
 
-use crate::f2c_preagg_derived_ffi::derived_budget::sift_derived_progress_carried;
+use crate::f2::preagg::derived_budget::sift_derived_progress_carried;
 use core::ffi::{c_int, c_void};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
-use crate::f2_store::abi::{
+#[cfg(feature = "testing")]
+use crate::f2::preagg::sift_preagg_refresh_stats;
+use crate::f2::storage::abi::{
     OFF_LEDGER_N, OFF_REC_FLAGS, OFF_REC_SRC_DV_GEN, OFF_REC_SRC_NDEAD, SIFT_DERIVED_UNSETTLED_DV,
     SIZEOF_DERIVED_REC, SiftPartDesc,
 };
-#[cfg(feature = "testing")]
-use crate::f2c_preagg_derived_ffi::sift_preagg_refresh_stats;
 use crate::ffi_guard;
 
-#[allow(unused_imports)]
 use crate::f2::consts::SIFT_AM_PREAGG;
 const SIFT_DPART_CLEAN_CARRY: c_int = 0;
-#[allow(unused_imports)]
 use crate::f2::consts::SIFT_DPART_UNSETTLED_CARRY;
 const SIFT_DPART_DEFERRED_CARRY: c_int = 2;
-#[allow(unused_imports)]
 use crate::f2::consts::SIFT_DPART_DEFERRED_PENDING;
 use crate::f2::storage::abi::consts::SIFT_DERIVED_GLOBAL_MEMBER;
 const SIZEOF_SPART: usize = 320;
@@ -31,13 +28,13 @@ const OFF_BUILD_BUDGET: usize = 336;
 const OFF_BUILD_REUSED_BATCHES: usize = 392;
 const OFF_BUILD_GLOBAL_INVALIDATED: usize = 512;
 
-use crate::f2c_preagg_derived_ffi::derived_ledger_api::{
+use crate::f2::preagg::derived_ledger_api::{
     sift_derived_append_carried, sift_derived_carry_records, sift_derived_lower,
     sift_derived_next_record,
 };
-use crate::f2c_preagg_derived_ffi::host_try::host_try_unit;
+use crate::f2::preagg::host_try::host_try_unit;
 
-use crate::core_runtime::spool_ffi::{sift_spool_budget, sift_spool_write};
+use crate::sys::runtime::spool::{sift_spool_budget, sift_spool_write};
 
 #[inline]
 unsafe fn sift_r3_derived_lower_try(

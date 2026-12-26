@@ -1,40 +1,27 @@
 //! Rust migrated orchestration for `agg_two_core_ffi` (part B: cohort costing, quals, PlanState inspect, spine/jexpr/slot).
-#![allow(unused_imports, dead_code)]
 
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::zeroed;
 use core::ptr;
 
-use sift_abi::agg::{
-    SAGG_C_F64, SAGG_C_TEXT, SAGG_COUNT_STAR, SIFT_CELL_INT, SIFT_VEC_LEN, SIFT_VEC_WORDS,
-    SVEC_DATUM, SVEC_STRVIEW,
-};
-use sift_abi::col::SIFT_COLS_INT;
-use sift_abi::pg::{
-    BOOLOID, BYTEAOID, FLOAT8OID, INT2OID, INT4OID, INT8OID, INVALID_BUFFER, JSONBOID, TEXTOID,
-};
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 
-use crate::agg_exec_f2_ffi::CSiftVec;
-use crate::f2c_preagg_derived_ffi::lookup_deps::SiftDerivedListPart;
-use crate::f2e_f2agg_ffi::leaf_bridge::{
-    A_DATUM_OP, A_EXPR_PRED, A_LIST_OP, A_MEM_TRACKER, A_NODE_UNPACK, A_REL_META, A_REL_OPEN_CLOSE,
-    A_STR_NODE, A_SYSCACHE_OP, A_TYPE_OP, F2AggLeafArgs, call_a, call_b, call_c, pg_list_free,
-    pg_list_len, pg_list_nth, pg_mcxt_current, pg_mcxt_switch, pg_pfree,
+use crate::agg_core::exec::CSiftVec;
+use crate::f2::agg::common::sift_host_pg_mcxt_reset;
+use crate::f2::agg::map::cohort_kmap::sift_rs_two_whole_month_days;
+use crate::f2::agg::preagg::elem_month::CSiftF2GranOffer;
+use crate::f2::agg::two::core::abi::{
+    CSiftAggBound, CSiftAggPgIn, CSiftAggPgItem, CSiftDerivedListBindCtx, CTwoPreaggCtx,
 };
-use crate::f2e_f2agg_ffi::preagg_elem_month::CSiftF2GranOffer;
+use crate::f2::preagg::lookup_deps::SiftDerivedListPart;
+use crate::f2::storage::leaf_bridge::{
+    A_DATUM_OP, A_EXPR_PRED, A_LIST_OP, A_MEM_TRACKER, A_NODE_UNPACK, A_REL_META, A_REL_OPEN_CLOSE,
+    A_SYSCACHE_OP, A_TYPE_OP, F2AggLeafArgs, call_a, call_b, call_c, pg_list_free, pg_list_len,
+    pg_list_nth, pg_mcxt_current, pg_mcxt_switch, pg_pfree,
+};
 use crate::r3_aex_ffi::agg_abi::CSiftAggSpec;
 use crate::r3_aex_ffi::group_abi::CSiftMemTracker;
-use crate::r3_f2as_ffi::agg_cohort_kmap_ffi::sift_rs_two_whole_month_days;
-use crate::r3_f2as_ffi::agg_two_core_ffi::abi::{
-    CSiftAggBound, CSiftAggPgIn, CSiftAggPgItem, CSiftDerivedListBindCtx, CTwoPreaggCtx, CTwoPsStep,
-};
-use crate::r3_f2as_ffi::sift_host_pg_mcxt_reset;
 
-use crate::f2::agg::consts::SIFT_AGG_MAX_BOUNDS;
-use crate::f2::agg::consts::SIFT_AGG_MAX_COLS;
-use crate::f2::agg::consts::SIFT_MEM_MAX_BLOCK;
-use crate::f2::storage::abi::consts::BTEQUAL_STRATEGY;
+use crate::f2::agg::consts::{SIFT_AGG_MAX_BOUNDS, SIFT_AGG_MAX_COLS, SIFT_MEM_MAX_BLOCK};
 
 // PG NodeTag constants (verified in PG 17/18/19 `nodes/nodetags.h`? NEVER guess NodeTag values!
 // Instead use a tiny tag helper OR match via `leaf_c`!).
@@ -50,13 +37,6 @@ unsafe fn hist_span_days(heap_oid: u32, attno: i16, err: *mut SiftErrBuf) -> f64
         return 0.0;
     }
     a.f[0]
-}
-
-#[repr(C)]
-struct CSiftAggInputCol {
-    attno: i16,
-    _pad: u16,
-    typid: u32,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -123,7 +103,7 @@ pub(crate) unsafe fn sift_f2pg_two_qual_range_days(
     #[repr(C)]
     struct CSiftAggRangeSet {
         nranges: c_int,
-        range: *mut crate::r3_agv_ffi::periodic::CSiftAggRange,
+        range: *mut crate::agg_core::exec::periodic::CSiftAggRange,
         periodic: bool,
     }
     for qi in 0..nq {
@@ -150,7 +130,7 @@ pub(crate) unsafe fn sift_f2pg_two_qual_range_days(
             for r in 0..rset.nranges.max(0) as usize {
                 let rng = unsafe { &*rset.range.add(r) };
                 if unsafe {
-                    crate::r3_f2as_ffi::agg_cohort_kmap_ffi::sift_rs_two_bounds_date_range(
+                    crate::f2::agg::map::cohort_kmap::sift_rs_two_bounds_date_range(
                         typids.as_ptr(),
                         attnos.as_ptr(),
                         ncols,
@@ -173,7 +153,7 @@ pub(crate) unsafe fn sift_f2pg_two_qual_range_days(
         }
     }
     if unsafe {
-        crate::r3_f2as_ffi::agg_cohort_kmap_ffi::sift_rs_two_bounds_date_range(
+        crate::f2::agg::map::cohort_kmap::sift_rs_two_bounds_date_range(
             typids.as_ptr(),
             attnos.as_ptr(),
             ncols,
@@ -230,9 +210,7 @@ pub(crate) unsafe fn sift_f2pg_two_derived_meta(
     if unsafe { call_a(A_REL_META, &mut rm, err) } != SiftStatus::Ok {
         return;
     }
-    let meta = unsafe {
-        &*meta_out.cast::<crate::f2c_preagg_derived_ffi::preagg_api::abi::CColMetaPageData>()
-    };
+    let meta = unsafe { &*meta_out.cast::<crate::f2::preagg::api::abi::CColMetaPageData>() };
     // `meta_slab_end` (`u32`) sits immediately after `high_water` (offset 76 + 4 = 80).
     let meta_slab_end = unsafe { ptr::read_unaligned(meta_out.cast::<u8>().add(80).cast::<u32>()) };
     unsafe {
@@ -536,7 +514,7 @@ pub(crate) unsafe fn sift_f2pg_two_jexpr_finish(
                 let mut bt = F2AggLeafArgs::default().ws_arr([0, et.w[0]]);
                 unsafe { call_a(A_TYPE_OP, &mut bt, err) };
                 // `pg->restype`: set via `CSiftAggPgExpr` mirror
-                let pg = op.p[0].cast::<crate::r3_core_ffi::expr_eval_ffi::CSiftAggPgExpr>();
+                let pg = op.p[0].cast::<crate::sys::crt::expr_eval::CSiftAggPgExpr>();
                 unsafe { (*pg).restype = bt.w[0] };
             }
             unsafe { pg_mcxt_switch(old) };
@@ -554,7 +532,7 @@ pub(crate) unsafe fn sift_f2pg_two_jexpr_finish(
     }
     let drv = &raw const ispec.derive[idx as usize];
     let (st, of) = unsafe {
-        crate::f2e_f2agg_ffi::leaf_bridge::lb(
+        crate::f2::storage::leaf_bridge::lb(
             104,
             2,
             5,
@@ -589,7 +567,7 @@ pub(crate) unsafe fn sift_f2pg_two_bind_filter_clause(
     let cr = unsafe { &mut *ctx };
     let fc = unsafe { (*cr.ext).agg_fclause[j as usize] };
     let Some(pi) = (unsafe {
-        crate::f2e_f2agg_ffi::leaf_bridge::pg_bind_single_pred(cr.inner_spec.cast(), fc - 1, err)
+        crate::f2::storage::leaf_bridge::pg_bind_single_pred(cr.inner_spec.cast(), fc - 1, err)
     }) else {
         return false;
     };
@@ -638,7 +616,7 @@ pub(crate) unsafe fn sift_f2pg_two_eval_expr(
             d = a.u[0];
             unsafe { *isnull_out = a.b[0] };
         }
-        let _rs = unsafe { crate::f2e_f2agg_ffi::leaf_bridge::qc(200, 9, 20, &[cr.sp.spine_cx]) };
+        let _rs = unsafe { crate::f2::storage::leaf_bridge::qc(200, 9, 20, &[cr.sp.spine_cx]) };
     } else if mode == 1 {
         let mut nu = F2AggLeafArgs::default().ps([arg]);
         unsafe { call_a(A_NODE_UNPACK, &mut nu, err) };
@@ -656,7 +634,7 @@ pub(crate) unsafe fn sift_f2pg_two_eval_expr(
     } else {
         let mut ev = F2AggLeafArgs::ws(2, 4).ps([pg, in_p.cast_mut().cast()]);
         if unsafe { call_c(202, &mut ev, err) } == SiftStatus::Ok {
-            let pgr = unsafe { &*pg.cast::<crate::r3_core_ffi::expr_eval_ffi::CSiftAggPgExpr>() };
+            let pgr = unsafe { &*pg.cast::<crate::sys::crt::expr_eval::CSiftAggPgExpr>() };
             let nl = pgr.isnull[0];
             unsafe { *isnull_out = nl };
             if !nl {

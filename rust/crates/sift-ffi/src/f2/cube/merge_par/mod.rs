@@ -11,6 +11,7 @@ use core::ptr;
 
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 
+use crate::agg_core::exec::sift_host_current_mcxt;
 use crate::c_host::sift_host_check_interrupts;
 use crate::f2::cube::abi::{
     EmOutC, SIFT_L1_REL_OFF, SIFT_L2_CELL_REL, SIFT_L2_HAS_MONTHMAP, SIFT_L2_HAS_TOPK,
@@ -52,7 +53,6 @@ use crate::f2::cube::pairmap::spm_key_of_res;
 use crate::f2::cube::pool::sift_rs_f2a_scpool_append;
 use crate::f2::cube::topk::sift_rings_bytes;
 use crate::f2::cube::{palloc, pfree, set_err};
-use crate::flip5_agg_exec::sift_host_current_mcxt;
 
 pub(crate) mod finish;
 pub(crate) mod stitch;
@@ -218,7 +218,7 @@ pub unsafe extern "C" fn sift_rs_f2a_scope_par_merge_plan(
     pr.nsrc = jr.nsrc;
     pr.nkeys = nkeys;
     pr.nrings = m0.ntopk_rings;
-    pr.wide = total_grans > SIFT_TOPK_COMPACT_GRANS;
+    pr.wide = total_grans > SIFT_TOPK_COMPACT_GRANS as u32;
     for r in 0..pr.nrings {
         // SAFETY: computes ring depth.
         pr.depth[r as usize] = unsafe { sift_f2a_scope_ring_depth(jr.spec, nkeys, r) };

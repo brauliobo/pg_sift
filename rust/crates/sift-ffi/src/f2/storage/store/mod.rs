@@ -33,8 +33,8 @@ use sift_f2_part::store_state::{
 };
 use sift_host::SiftError;
 
-use crate::f2d_storage_ffi::abi_structs::CSiftF2Store;
-use crate::r3_core_ffi::cachebudget_evict::{
+use crate::f2::storage::abi::structs::CSiftF2Store;
+use crate::sys::crt::cachebudget_evict::{
     sift_cache_limit_bytes, sift_cache_tick, sift_cache_used_in_xact,
 };
 use sift_abi::ffi::CRelFileLocator;

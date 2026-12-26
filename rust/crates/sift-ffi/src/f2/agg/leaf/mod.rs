@@ -1,6 +1,6 @@
 //! Format 2 aggregation PostgreSQL leaf ops, bridges, and trampolines.
 
-pub mod bridge;
+pub(crate) use crate::f2::storage::leaf_bridge as bridge;
 pub mod ops;
 pub mod pg_bridge_a;
 pub mod pg_bridge_a2;

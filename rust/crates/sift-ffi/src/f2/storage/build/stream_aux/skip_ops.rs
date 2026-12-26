@@ -5,7 +5,7 @@ use sift_granule::granule_algo::{
 };
 
 use super::*;
-use crate::r3_f2_gp_ffi::{raw_slice, raw_slice_mut};
+use crate::f2::storage::common::{raw_slice, raw_slice_mut};
 
 pub(super) fn skip_stream_ensure_gcap(s: &mut CSkipStreamCol, need: u32) -> Result<(), SiftError> {
     if s.gcap >= need {

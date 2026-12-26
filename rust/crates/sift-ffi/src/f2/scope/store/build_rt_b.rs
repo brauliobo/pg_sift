@@ -1,6 +1,5 @@
 //! Split continuation of `build_rt.rs`.
 
-#![allow(unused_imports)]
 use super::*;
 
 pub(super) unsafe fn build_summary_parts(
@@ -651,7 +650,7 @@ pub unsafe extern "C" fn sift_f2_scope_move(rel: *mut c_void, ord: i32) {
             sec,
             crc: 0,
         };
-        let mut input = CSecInput {
+        let mut input = CScopeSecInput {
             tag: s.tag,
             flags: SIFT_SEC_FLAG_REQUIRED,
             _pad: 0,

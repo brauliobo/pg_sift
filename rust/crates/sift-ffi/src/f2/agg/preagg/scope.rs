@@ -7,17 +7,17 @@ use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 
+use crate::agg_core::exec::CSiftGranuleDict;
 use crate::agg_plan_ffi::scope_scan::sift_agg_scope_weight_i64;
 use crate::agg_plan_ffi::scope_scan_rt::sift_agg_scope_weight_str;
-use crate::f2_part_l0_ffi::zone_verdict::SiftColDef;
-use crate::f2c_preagg_derived_ffi::preagg_path::sift_preagg_dimension_kind;
-use crate::f2e_f2agg_ffi::preagg_core_ffi::sift_agg_preagg_row_dim;
-use crate::f2e_f2agg_ffi::preagg_dist::sift_agg_preagg_find_dim_kind;
-use crate::f2e_f2agg_ffi::preagg_elem_month::{
+use crate::f2::agg::preagg::core::sift_agg_preagg_row_dim;
+use crate::f2::agg::preagg::dist::sift_agg_preagg_find_dim_kind;
+use crate::f2::agg::preagg::elem_month::{
     CSiftF2GranOffer, CSiftPreaggCubeDesc, SIFT_PDIM_DICT32, SIFT_PDIM_INT64, SIFT_PREAGG_MAX_DIMS,
 };
-use crate::flip5_agg_exec::CSiftGranuleDict;
-use crate::r3_f2as_ffi::agg_table_arms::sift_f2_agg_unit_weights;
+use crate::f2::agg::source::table_arms::sift_f2_agg_unit_weights;
+use crate::f2::preagg::path::sift_preagg_dimension_kind;
+use crate::f2::storage::l0::zone_verdict::SiftColDef;
 
 use crate::f2::agg::consts::SIFT_PSCOPE_NONE;
 const SIFT_PSCOPE_MEMBERSHIP: u32 = 1;
@@ -78,7 +78,6 @@ const _: () = {
 ///
 /// # Safety
 /// `o`, `cd`, and `out` must be valid pointers; `weights` may be null.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_preagg_scope_bind(
     weights: *const c_void,
     o: *const CSiftF2GranOffer,
@@ -236,5 +235,5 @@ pub unsafe extern "C" fn sift_agg_preagg_scope_scale_cell(
         return true;
     }
     // SAFETY: PG_TRY-guarded C helper loops over `spec->agg[j]` and calls `sift_agg_scope_scale_acc`.
-    unsafe { crate::f2e_f2agg_ffi::scope_scale_all(spec, acc, mult) }
+    unsafe { crate::f2::agg::abi_readers::scope_scale_all(spec, acc, mult) }
 }

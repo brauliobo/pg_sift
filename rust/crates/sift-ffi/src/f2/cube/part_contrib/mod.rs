@@ -10,11 +10,12 @@ use core::ptr;
 
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 
+use crate::agg_core::exec::sift_host_current_mcxt;
 use crate::f2::cube::abi::{
     KeyAccC, SIFT_PART_CONTRIB_MAGIC, SIFT_SCOPE_L1_CAP, SIFT_SCOPE_META_VER_V3,
     SIFT_SCOPE_SPILL_BLK, SIFT_SMETA_DUAL_EXCL, SIFT_SMETA_L1_MEAS_ONLY, SIFT_SMETA_NATIVE_V3,
-    SIFT_SMETA_PART_ALIGNED, ScopeKeyPartEntryC, ScopeKeyPartRouteHdrC, ScopeRootV3C, SiftKeyExclC,
-    SiftKeyPlanC, SiftPartContribWriterC, SiftPcontribCursorC, SiftScopeCubeAccC,
+    SIFT_SMETA_PART_ALIGNED, ScopeKeyPartEntryC, ScopeKeyPartRouteHdrC, ScopeRootV3C,
+    SiftCubeKeyPlanC, SiftKeyExclC, SiftPartContribWriterC, SiftPcontribCursorC, SiftScopeCubeAccC,
     SiftScopeDayTableC, SiftScopeGranRefC, SiftScopeL1NodeC, SiftScopeL2RootC, SiftScopeMetaC,
     SiftScopeMonthTableC, SiftScopePartContribEntryC, SiftScopePartContribHdrC,
     SiftScopePartMapEntryC, SiftScopePoolBudgetC, SiftScopeSectionC, SiftScopeShapeC,
@@ -47,7 +48,6 @@ use crate::f2::cube::part_contrib_codec::{
     sift_rs_f2a_pcontrib_single_part_id,
 };
 use crate::f2::cube::{palloc, pfree, set_err};
-use crate::flip5_agg_exec::sift_host_current_mcxt;
 
 pub(crate) mod flush;
 pub(crate) mod fold;
@@ -92,7 +92,7 @@ fn is_part_aligned(m: *const SiftScopeMetaC) -> bool {
 }
 
 #[inline]
-const fn shape_needs_pcontrib(shape: SiftScopeShapeC) -> bool {
+pub(crate) const fn shape_needs_pcontrib(shape: SiftScopeShapeC) -> bool {
     shape.ndims > 0 || shape.nrollups > 0 || shape.ndsets > 0
 }
 

@@ -1,6 +1,6 @@
 //! Complete Rust cutover of `src/col/f2/agg/proj/sort_plan_exec.c`.
 
-pub(crate) use crate::f2e_f2agg_ffi::leaf_f2e::{sift_pg_ps_body, sift_pg_ps_exec_op};
+pub(crate) use crate::f2::agg::leaf::ops::{sift_pg_ps_body, sift_pg_ps_exec_op};
 use core::ffi::{c_int, c_void};
 use core::mem::{offset_of, size_of};
 use core::ptr;
@@ -10,23 +10,23 @@ use sift_abi::SiftErrBuf;
 use super::plan::{CSortSpec, build_sort_keys, build_sort_query};
 use super::plan_compile::{rel_descr, unpack_sort_spec};
 use crate::agg_core::exec::f2_proj::{CSiftCell, CSiftProjPred};
-use crate::f2_source::proj_ctx_key::sift_r3_rs_proj_preds_of_keys;
-use crate::f2_source::proj_sort_exec::{
+use crate::f2::agg::common::sift_host_pg_mcxt_delete;
+use crate::f2::agg::preagg::core::abi::{ACCESS_SHARE_LOCK, CSiftAggProjHost};
+use crate::f2::agg::preagg::core::host::{
+    has_err, pg_mcxt_switch, run_pg_ret, sift_pg_pp_call_c, sift_pg_pp_rel_op,
+};
+use crate::f2::agg::proj::ctx_key::sift_r3_rs_proj_preds_of_keys;
+use crate::f2::agg::proj::sort_exec::{
     CSiftAggSortStats, SiftAggSortScan, sift_agg_proj_sort_cells_current, sift_agg_proj_sort_guard,
     sift_agg_proj_sort_name, sift_agg_proj_sort_next, sift_agg_proj_sort_stats,
     sift_r3_rs_proj_sort_begin, sift_r3_rs_proj_sort_end,
 };
-use crate::f2_source::proj_sort_ios::{
+use crate::f2::agg::proj::sort_ios::{
     CSiftProjVetCache, sift_r3_rs_sort_exec_limit, sift_r3_rs_sort_ios_answers,
     sift_r3_rs_sort_ios_fill, sift_r3_rs_vet_cache_end, sift_r3_rs_vet_cache_put,
     sift_r3_rs_vet_cache_take,
 };
-use crate::f2_source::sift_host_pg_mcxt_delete;
-use crate::f2e_f2agg_ffi::preagg_core_ffi::abi::{ACCESS_SHARE_LOCK, CSiftAggProjHost};
-use crate::f2e_f2agg_ffi::preagg_core_ffi::host::{
-    has_err, pg_mcxt_switch, run_pg_ret, sift_pg_pp_call_c, sift_pg_pp_rel_op,
-};
-use crate::r3_core_ffi::horizon::{sift_horizon_read_unguard, sift_rs_r3_horizon_read_guard};
+use crate::sys::crt::horizon::{sift_horizon_read_unguard, sift_rs_r3_horizon_read_guard};
 
 /// C-ABI mirror of `ProjSortBody` (`src/host_pg/f2_agg_pg_preagg_proj_sort.c`, 232 bytes).
 #[repr(C)]

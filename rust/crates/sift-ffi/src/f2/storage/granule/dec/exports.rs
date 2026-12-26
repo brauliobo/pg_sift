@@ -16,7 +16,6 @@ pub unsafe extern "C" fn sift_chunk_close(c: *mut CChunk) {
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_chunk_release_strs(c: *mut CChunk) {
     if !c.is_null() {
         // SAFETY: caller passes a valid `SiftChunk`.
@@ -26,7 +25,6 @@ pub unsafe extern "C" fn sift_chunk_release_strs(c: *mut CChunk) {
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_chunk_rank_advance(
     c: *const CChunk,
     cur_word: *mut c_int,
@@ -44,7 +42,6 @@ pub unsafe extern "C" fn sift_chunk_rank_advance(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_chunk_rank(c: *const CChunk, row: c_int) -> c_int {
     // SAFETY: caller passes a valid opened `SiftChunk`.
     chunk_rank_impl(unsafe { &*c }, row)
@@ -52,7 +49,6 @@ pub unsafe extern "C" fn sift_chunk_rank(c: *const CChunk, row: c_int) -> c_int 
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_str_own_free(own: *mut CStrOwn) {
     if own.is_null() {
         return;
@@ -650,7 +646,3 @@ pub unsafe extern "C" fn sift_granule_point_tag_a(
 }
 
 // Keep unused slice import clean if needed elsewhere.
-#[allow(dead_code)]
-fn _check_slice(s: &[u8]) -> usize {
-    slice::from_ref(&s[0]).len()
-}

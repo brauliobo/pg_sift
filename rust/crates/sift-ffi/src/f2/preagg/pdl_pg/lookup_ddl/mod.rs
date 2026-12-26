@@ -13,33 +13,15 @@ use super::*;
 use crate::f2::preagg::api::abi::{CColSchema, CListLookupSource};
 
 mod part1;
-#[allow(unused_imports)]
 pub use self::part1::*;
 mod part2;
-#[allow(unused_imports)]
 pub use self::part2::*;
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub(super) struct CListLookupDecl {
-    list_path: *const c_char,
-    fk: *const c_char,
-    schema: [*const c_char; 2],
-    relation: [*const c_char; 2],
-    entity_pk: *const c_char,
-    entity_attr: *const c_char,
-    lk_attr: *const c_char,
-    key: [*const c_char; 2],
-    raw: [*const c_char; 2],
-    out: [*const c_char; 2],
-    where_str: *const c_char,
-    bypass: *const c_char,
-}
+pub(super) use crate::f2::storage::lookup::decl_cache::CListLookupDecl;
 const _: () = assert!(size_of::<CListLookupDecl>() == 136);
-const _: () = assert!(core::mem::offset_of!(CListLookupDecl, where_str) == 120);
+const _: () = assert!(core::mem::offset_of!(CListLookupDecl, where_sql) == 120);
 const _: () = assert!(core::mem::offset_of!(CListLookupDecl, bypass) == 128);
 
-#[allow(unused_imports)]
 pub(super) use crate::f2::storage::lookup::decl_cache::CSchemaLeafMeta;
 const _: () = assert!(size_of::<CSchemaLeafMeta>() == 24);
 
@@ -86,9 +68,7 @@ pub unsafe extern "C" fn sift_rs_pdl_is_bypass_suffix(p: *const c_char) -> bool 
     let mut ok = false;
     pg_call(|| {
         crate::guard::host_try(|eb| unsafe {
-            crate::r3_f2_pc_ffi::lookup_decl_cache_ffi::sift_rs_lookup_is_bypass_suffix(
-                p, &mut ok, eb,
-            )
+            crate::f2::storage::lookup::decl_cache::sift_rs_lookup_is_bypass_suffix(p, &mut ok, eb)
         })
     });
     ok
@@ -103,7 +83,7 @@ pub(crate) fn list_lookup_parse_rs(
     let mut expected: *const c_char = ptr::null();
     let mut rc = 0i32;
     crate::guard::host_try(|eb| unsafe {
-        crate::r3_f2_pc_ffi::lookup_decl_cache_ffi::sift_rs_lookup_decl_parse(
+        crate::f2::storage::lookup::decl_cache::sift_rs_lookup_decl_parse(
             p,
             unnest,
             d.cast(),
@@ -126,7 +106,7 @@ pub(crate) fn list_lookup_parse_rs(
     }
     if !where_tail.is_null() {
         let rw = call_b(1, &[where_tail.cast()], &[], &[0])?;
-        unsafe { (*d).where_str = rw.p[1].cast() };
+        unsafe { (*d).where_sql = rw.p[1].cast() };
         if rw.u[0] == 0 {
             syntax_error("a WHERE expression")?;
         }

@@ -712,7 +712,7 @@ pub(crate) fn chunk_dict_impl(
     // SAFETY: `c.ref_` is valid for an opened chunk.
     let rf = unsafe { &*c.ref_ };
     if (rf.enc & SIFT_ENC_PART_DICT) != 0 {
-        let pd = part_dict(c, SIFT_DICT_KIND_STR)?;
+        let pd = part_dict(c, SIFT_DICT_KIND_STR as i32)?;
         *d = CGranuleDict {
             n: pd.n,
             off: pd.off,

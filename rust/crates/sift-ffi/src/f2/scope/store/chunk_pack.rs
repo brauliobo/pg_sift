@@ -3,8 +3,7 @@
 
 use core::ffi::c_void;
 use core::mem::size_of;
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_scope_store::chunk_wire::{
@@ -37,9 +36,10 @@ use crate::c_host::{sift_host_colz_bound, sift_host_zstd_compress};
 use sift_abi::format::SIFT_CC_ALG_ZSTD;
 pub(crate) const SIFT_SCOPE_DERIVED_LEVEL: i32 = 9;
 
-pub(crate) use super::pg_leaf::sift_f2b_hook_write_at_or_si;
-pub(crate) use super::pg_leaf::sift_f2b_hook_write_stopped;
-pub(crate) use super::pg_leaf::sift_pg_opt_stats_set as sift_f2b_hook_opt_stats_set;
+pub(crate) use super::pg_leaf::{
+    sift_f2b_hook_write_at_or_si, sift_f2b_hook_write_stopped,
+    sift_pg_opt_stats_set as sift_f2b_hook_opt_stats_set,
+};
 
 #[inline]
 fn clip_span(s: CScopePlaneSpan, off: u64, len: u32) -> Option<(u32, u32)> {

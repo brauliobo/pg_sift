@@ -10,8 +10,7 @@ use sift_abi::HostMemCtx;
 use sift_f2_agg::proj::{SIFT_PROJ_VET_CACHE_SZ, limit_rows, sort_ios_type_ok, vet_cache_idx};
 
 use crate::agg_core::exec::f2_proj::CSiftCell;
-use crate::f2_source::{err_failed, err_status, finish_out};
-use crate::f2e_f2agg_ffi::{host_alloc_in, host_free_ptr};
+use crate::f2::agg::common::{err_failed, err_status, finish_out, host_alloc_in, host_free_ptr};
 use sift_abi::{SiftErrBuf, SiftStatus};
 
 /// Maximum attributes in `SortIosCols` (`SORT_IOS_MAX` in `sort_ios.h`).
@@ -49,7 +48,7 @@ const _: () = {
     assert!(size_of::<CSiftProjVetCache>() == 16);
 };
 
-use crate::f2::agg::compat::f2_source::proj_sort::{
+use crate::f2::agg::proj::sort::{
     sift_r3_pg_drop_slot, sift_r3_pg_sort_bound_fixed, sift_r3_pg_sort_exec_limit_vals,
     sift_r3_pg_sort_ios_answers, sift_r3_pg_sort_ios_fill_slot, sift_r3_pg_sort_plan_limit_vals,
     sift_r3_pg_vet_cache_copy_minimal, sift_r3_pg_vet_cache_copy_out,

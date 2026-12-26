@@ -1,6 +1,6 @@
 //! Cube binding and payload binding (`map_preagg_bind.c`).
 
-pub(crate) use crate::f2e_f2agg_ffi::leaf_f2e::{
+pub(crate) use crate::f2::agg::leaf::ops::{
     sift_pg_map_cube_skipped_grans, sift_pg_map_derived_list_bind_part, sift_pg_map_granule_rows,
     sift_pg_map_injective, sift_pg_map_part_cube_stats, sift_pg_map_record_open,
     sift_pg_map_vqual_bind,
@@ -12,37 +12,36 @@ use sift_abi::col::{SIFT_COLOP_ISNULL, SIFT_COLOP_NOTNULL};
 use sift_abi::{HostMemCtx, SiftErrBuf};
 
 use super::{bind_aggs_rs, bind_bins_rs, bind_dims_rs};
-use crate::f2_part_l0_ffi::zone_verdict::SiftZone;
-use crate::f2c_preagg_derived_ffi::derived_abi::SiftDerivedRecord;
-use crate::f2e_f2agg_ffi::host_alloc_in;
-use crate::f2e_f2agg_ffi::map_abi::{
+use crate::f2::agg::common::{err_failed, host_alloc_in};
+use crate::f2::agg::map::abi::{
     CMapBind, CMapDerivedListPart, CMapElemBind, CMapPreagg, CMapPreaggCubeStats, CMapPreaggPart,
     CMapPreaggStored,
 };
-use crate::f2e_f2agg_ffi::map_bound_ffi::map_cd_filter_rs;
-use crate::f2e_f2agg_ffi::map_contract_ffi::{map_fallback_work, map_physical_cost};
-use crate::f2e_f2agg_ffi::map_dim_ffi::{sift_agg_map_bind_notnull, sift_agg_map_dim_part_init};
-use crate::f2e_f2agg_ffi::map_emit_ffi::part::{
+use crate::f2::agg::map::bound::map_cd_filter_rs;
+use crate::f2::agg::map::contract::{map_fallback_work, map_physical_cost};
+use crate::f2::agg::map::dim::{sift_agg_map_bind_notnull, sift_agg_map_dim_part_init};
+use crate::f2::agg::map::emit::part::{
     map_part_cache_at_rs, part_cache_drop_derived_rs, sift_pg_map_derived_list_release,
     sift_pg_map_mcxt_reset, sift_pg_map_part_open_desc, sift_pg_map_record_covers_offer,
     sift_pg_map_stored_implied_preds, sift_r3_pg_mcxt_switch,
 };
-use crate::f2e_f2agg_ffi::map_helpers::{
+use crate::f2::agg::map_helpers::{
     map_bind_same_layout, map_bind_save_layout, map_ensure_part_exc,
 };
-use crate::f2e_f2agg_ffi::preagg_dist::bind::sift_agg_preagg_elem_bind_cube;
-use crate::f2e_f2agg_ffi::preagg_dist::sift_agg_preagg_dist_score;
-use crate::f2e_f2agg_ffi::preagg_dist::verify::{
+use crate::f2::agg::preagg::dist::bind::sift_agg_preagg_elem_bind_cube;
+use crate::f2::agg::preagg::dist::sift_agg_preagg_dist_score;
+use crate::f2::agg::preagg::dist::verify::{
     sift_agg_preagg_elem_bind_fdims, sift_agg_preagg_pred_bind_alloc,
 };
-use crate::f2e_f2agg_ffi::preagg_elem::dicts::{
+use crate::f2::agg::preagg::elem::dicts::{
     sift_agg_preagg_dim_dicts, sift_agg_preagg_rebind_list_dicts,
 };
-use crate::f2e_f2agg_ffi::preagg_elem::range::sift_agg_preagg_range_month_aligned;
-use crate::f2e_f2agg_ffi::preagg_elem_month::CSiftF2GranOffer;
-use crate::f2e_f2agg_ffi::preagg_scope::sift_agg_preagg_scope_bind;
+use crate::f2::agg::preagg::elem::range::sift_agg_preagg_range_month_aligned;
+use crate::f2::agg::preagg::elem_month::CSiftF2GranOffer;
+use crate::f2::agg::preagg::scope::sift_agg_preagg_scope_bind;
+use crate::f2::preagg::derived_abi::SiftDerivedRecord;
+use crate::f2::storage::l0::zone_verdict::SiftZone;
 use crate::r3_aex_ffi::agg_abi::CSiftAggSpec;
-use crate::r3_f2as_ffi::err_failed;
 
 use crate::f2::storage::abi::consts::SIFT_DERIVED_BASE_DICT_REF;
 
@@ -53,7 +52,7 @@ unsafe fn sift_preagg_stored_residual(
 ) -> *const CSiftAggSpec {
     // SAFETY: forwards to `preagg_core_ffi::source_ledger::sift_preagg_stored_residual`.
     unsafe {
-        crate::f2e_f2agg_ffi::preagg_core_ffi::source_ledger::sift_preagg_stored_residual(
+        crate::f2::agg::preagg::core::source_ledger::sift_preagg_stored_residual(
             stored.cast(),
             spec,
         )
@@ -68,7 +67,7 @@ unsafe fn sift_preagg_record_section(
 ) -> u16 {
     // SAFETY: forwards to `preagg_core_ffi::source_live::sift_preagg_record_section`.
     unsafe {
-        crate::f2e_f2agg_ffi::preagg_core_ffi::source_live::sift_preagg_record_section(
+        crate::f2::agg::preagg::core::source_live::sift_preagg_record_section(
             stored.cast(),
             record,
             o,
@@ -173,14 +172,16 @@ unsafe fn bind_cubes_rs(
             try_pb.db = mr.pb.db;
 
             let cur_cx = ptr::null_mut::<HostMemCtx>();
-            try_pb.meas = crate::f2e_f2agg_ffi::host_alloc_typed::<c_int>(cur_cx, naggs, 4, false);
+            try_pb.meas =
+                crate::f2::agg::common::host_alloc_typed::<c_int>(cur_cx, naggs, 4, false);
             try_pb.dist_mode =
-                crate::f2e_f2agg_ffi::host_alloc_typed::<u8>(cur_cx, naggs, 1, false);
-            try_pb.dist = crate::f2e_f2agg_ffi::host_alloc_typed::<c_int>(cur_cx, naggs, 4, false);
+                crate::f2::agg::common::host_alloc_typed::<u8>(cur_cx, naggs, 1, false);
+            try_pb.dist =
+                crate::f2::agg::common::host_alloc_typed::<c_int>(cur_cx, naggs, 4, false);
             try_pb.dist_str =
-                crate::f2e_f2agg_ffi::host_alloc_typed::<bool>(cur_cx, naggs, 1, false);
+                crate::f2::agg::common::host_alloc_typed::<bool>(cur_cx, naggs, 1, false);
             try_pb.dist_nn_meas =
-                crate::f2e_f2agg_ffi::host_alloc_typed::<c_int>(cur_cx, naggs, 4, false);
+                crate::f2::agg::common::host_alloc_typed::<c_int>(cur_cx, naggs, 4, false);
             sift_agg_preagg_pred_bind_alloc(
                 ptr::addr_of_mut!(try_pb.pbind).cast(),
                 u.ps.npred,

@@ -2,12 +2,12 @@
 
 use super::gran::{dist_span_read_impl, gran_read_filled, gran_read_stored};
 use super::{PREAGG_SPAN_BYTES, SIFT_SEC_BLOCK_SIZE, ensure_granule_dir_impl};
-use crate::f2_store::preagg::types::SiftPreaggDistRef;
-use crate::f2_store::preagg::v2_wire::{
+use crate::f2::preagg::soa_pack::SiftPreaggGranNulls;
+use crate::f2::storage::abi::base::{SIFT_SEC_FLAG_BLOCKED, sift_f2d_part_section};
+use crate::f2::storage::preagg::types::SiftPreaggDistRef;
+use crate::f2::storage::preagg::v2_wire::{
     CPreaggGran, CPreaggPart, gran_wire_range, preagg_read_bytes,
 };
-use crate::f2c_preagg_derived_ffi::preagg_soa_pack::SiftPreaggGranNulls;
-use crate::f2d_storage_ffi::abi::{SIFT_SEC_FLAG_BLOCKED, sift_f2d_part_section};
 use crate::ffi_guard;
 use core::ffi::{c_int, c_void};
 use core::{ptr, slice};

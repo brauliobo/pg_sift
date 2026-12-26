@@ -20,8 +20,7 @@ const SIFT_PCOND_LT: u8 = 3;
 const SIFT_PCOND_LE: u8 = 4;
 const SIFT_PCOND_GT: u8 = 5;
 const SIFT_PCOND_GE: u8 = 6;
-use crate::f2::preagg::common::SIFT_PCOND_ISNULL;
-use crate::f2::preagg::common::SIFT_PCOND_NOTNULL;
+use crate::f2::preagg::common::{SIFT_PCOND_ISNULL, SIFT_PCOND_NOTNULL};
 
 use crate::f2::preagg::common::SIFT_PCOND_VAL_I64;
 const SIFT_PCOND_VAL_F64: u8 = 2;

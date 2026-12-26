@@ -16,7 +16,7 @@ use sift_f2_wire::page::BLCKSZ;
 use sift_host::{Host, SiftError};
 
 use crate::c_host::CAbiHost;
-use crate::f2::manifest::fsm_release_guard::CExtVec;
+use crate::f2::manifest::fsm_release_guard::CFsmExtVec;
 use crate::f2::manifest::{r3_alloc, r3_realloc, sift_r3_current_mcxt};
 use crate::ffi_guard;
 use crate::guard::opt_slice_mut;
@@ -67,7 +67,7 @@ impl From<CRsRepackEnv> for RepackEnv {
 
 use super::core_f2_wrap_f2i::sift_fsm_repack_phase_visit;
 
-fn extvec_push(ev: *mut CExtVec, start: u32, nblocks: u32, fence: u64) -> Result<(), SiftError> {
+fn extvec_push(ev: *mut CFsmExtVec, start: u32, nblocks: u32, fence: u64) -> Result<(), SiftError> {
     if ev.is_null() {
         return Ok(());
     }
@@ -285,10 +285,10 @@ pub unsafe extern "C" fn sift_rs_fsm_walk_list(
             },
         )?;
         for e in entries {
-            extvec_push(out_ext.cast::<CExtVec>(), e.start, e.nblocks, e.fence)?;
+            extvec_push(out_ext.cast::<CFsmExtVec>(), e.start, e.nblocks, e.fence)?;
         }
         for blk in pages {
-            extvec_push(out_pages.cast::<CExtVec>(), blk, 1, 0)?;
+            extvec_push(out_pages.cast::<CFsmExtVec>(), blk, 1, 0)?;
         }
         *tail_dst = tail;
         Ok(())

@@ -109,16 +109,7 @@ fn span_month_local(month_id: i32) -> SiftScopeSpanC {
     }
 }
 
-#[inline]
-fn span_meets_local(s: &SiftScopeSpanC, lo: i64, hi: i64) -> bool {
-    if s.all {
-        return true;
-    }
-    if hi < s.lo {
-        return false;
-    }
-    s.hi_open || lo < s.hi
-}
+use crate::f2::cube::overlay::span_meets as span_meets_local;
 
 unsafe fn scan_months(
     m: *const c_void,
@@ -154,7 +145,7 @@ unsafe fn scan_months(
         Err(st) => return st,
     };
     let mut ords = vec![0u32; ng_cap.max(1) as usize];
-    let mut rows = vec![SiftScopeNewestC::default(); SIFT_TSTRIDE_ROWS];
+    let mut rows = vec![SiftScopeNewestC::default(); SIFT_TSTRIDE_ROWS as usize];
     for bucket in &bk[..nb] {
         let ms = span_month_local(bucket.month_id);
         if let Some(b) = bound
@@ -403,7 +394,7 @@ unsafe fn latest_ring_raw(
     let mut bounded = false;
     let mut spill = true;
     if !filtered && present {
-        let mut slot = [SiftScopeNewestC::default(); SIFT_SCOPE_TOPK_CAP as usize];
+        let mut slot = [SiftScopeNewestC::default(); SIFT_SCOPE_TOPK_CAP];
         let mut k = 0u32;
         // SAFETY: reads ring entries.
         let st = unsafe { scope_topk_get_ring_inner(m, r, ring, slot.as_mut_ptr(), &mut k, err) };
@@ -455,7 +446,7 @@ unsafe fn latest_ring_raw(
         }
         *from_ring = set_n as u32;
         bounded = k > 0;
-        spill = set_n < (n as usize) && (k == SIFT_SCOPE_TOPK_CAP || partial);
+        spill = set_n < (n as usize) && (k == SIFT_SCOPE_TOPK_CAP as u32 || partial);
     }
     if spill {
         let rem = (n as usize) - set_n;
@@ -624,7 +615,7 @@ pub unsafe extern "C" fn sift_rs_f2a_scope_ring_ties(
                 Err(st) => return st,
             };
             let mut ords = vec![0u32; ngranules as usize];
-            let mut rows = vec![SiftScopeNewestC::default(); SIFT_TSTRIDE_ROWS];
+            let mut rows = vec![SiftScopeNewestC::default(); SIFT_TSTRIDE_ROWS as usize];
             // SAFETY: reads granules for month of `value`.
             let ng = match unsafe {
                 monthmap_granules_inner(
@@ -741,7 +732,7 @@ pub(crate) unsafe fn sift_scope_rings_pick(
     let mut rings = 1u32;
     if time_leaf >= 0 {
         for c in &ok {
-            if rings >= SIFT_SCOPE_TOPK_RINGS_CAP {
+            if rings >= SIFT_SCOPE_TOPK_RINGS_CAP as u32 {
                 break;
             }
             extra[(rings - 1) as usize] = c.leaf;

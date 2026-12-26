@@ -11,13 +11,20 @@ use sift_f2_agg::col_delta::srv_validate::CdTxnStageCache;
 use sift_f2_manifest::col_delta::SiftColDeltaEntryHdr;
 use sift_host::SiftError;
 
-use crate::f2_fsm_manifest_ffi::col_delta_batch_ffi::sift_col_delta_decode_move;
-use crate::f2_fsm_manifest_ffi::col_delta_types::{
+use crate::f2::manifest::col_delta_batch::sift_col_delta_decode_move;
+use crate::f2::manifest::col_delta_core::sift_col_delta_encode;
+use crate::f2::manifest::col_delta_core::stage::sift_col_delta_stage_part_bytes;
+use crate::f2::manifest::col_delta_diff::{CSiftF2DiffResult, sift_f2_col_delta_admit_index};
+use crate::f2::manifest::col_delta_idx::{sift_cdi_prepare, sift_cdi_time_flags};
+use crate::f2::manifest::col_delta_types::{
     CSiftColDeltaCol, CSiftColDeltaMove, CSiftColDeltaStage, CSiftColDeltaTarget,
     SIFT_COL_DELTA_MAX_COLS_LEAF_ADDR, SIFT_COL_DELTA_MAX_REC_BYTES,
 };
-use crate::f2_store::col_delta::remap::{remap_lookup_impl, remap_own_end};
-use crate::f2_store::col_delta::{
+use crate::f2::storage::abi::structs::{
+    CSiftColSchema, CSiftF2Store, CSiftPartTailView, CSiftPartitionEntry,
+};
+use crate::f2::storage::col_delta::remap::{remap_lookup_impl, remap_own_end};
+use crate::f2::storage::col_delta::{
     CD_MAX_PAGES, CD_PAGE_ROOM, CD_STAGE_BYTES, CF2KeyRange, CPlanSnapshotPrefix,
     CSiftF2GranuleBufPrefix, CSiftF2Loc, cd_anchor_of, check_interrupts, run_pg, run_pg_out,
     sift_cd_pg_col_info, sift_cd_pg_diff_env_info, sift_cd_pg_horizon_pinned_try,
@@ -25,23 +32,16 @@ use crate::f2_store::col_delta::{
     sift_cd_pg_misc_hook, sift_cd_pg_rel_info, sift_cd_pg_stage_action_try,
     sift_cd_pg_stage_fields, sift_cd_pg_stage_upd_prep_try, sift_host_mcxt_register_cb,
 };
-use crate::f2_store::common::pg_alloc_in;
-use crate::f2d_storage_ffi::abi_structs::{
-    CSiftColSchema, CSiftF2Store, CSiftPartTailView, CSiftPartitionEntry,
-};
-use crate::f2d_storage_ffi::err_from_buf;
-use crate::f2d_storage_ffi::prune_ffi::sift_f2_key_partitions;
-use crate::r3_f2_fm_ffi::col_delta_core::sift_col_delta_encode;
-use crate::r3_f2_fm_ffi::col_delta_core::stage::sift_col_delta_stage_part_bytes;
-use crate::r3_f2_fm_ffi::col_delta_diff::{CSiftF2DiffResult, sift_f2_col_delta_admit_index};
-use crate::r3_f2_fm_ffi::col_delta_idx::{sift_cdi_prepare, sift_cdi_time_flags};
-use crate::r3_f2_gp_ffi::gbuf_ffi::gbuf::sift_f2_gbuf_unref;
-use crate::r3_f2_gp_ffi::l0_ffi::sift_r3_stage_cancel_tid;
+use crate::f2::storage::common::{err_from_buf, pg_alloc_in};
+use crate::f2::storage::l0::gbuf::gbuf::sift_f2_gbuf_unref;
+use crate::f2::storage::l0::ops::sift_r3_stage_cancel_tid;
+use crate::f2::storage::part::prune::sift_f2_key_partitions;
 
 use crate::f2::storage::abi::consts::SIFT_PRED_BOTH;
 const SIFT_STAGE_PRESSURE: u64 = 0;
-const SIFT_STAGE_FLUSH: u64 = 1;
-use crate::f2_store::abi::{INVALID_BLOCK_NUMBER as INVALID_BLK, SIFT_PARTENTRY_TAIL_BACKED};
+
+use crate::f2::consts::SIFT_STAGE_FLUSH;
+use crate::f2::storage::abi::{INVALID_BLOCK_NUMBER as INVALID_BLK, SIFT_PARTENTRY_TAIL_BACKED};
 
 static REMAP_MISSES: AtomicI64 = AtomicI64::new(0);
 static REMAP_BUILDS: AtomicI64 = AtomicI64::new(0);
@@ -257,7 +257,7 @@ unsafe extern "C" fn not_moved_on_cb(
     let ok = unsafe {
         let pgen = (*gb.pin).part_gen;
         let tid = *gb.tids.add(row as usize);
-        crate::f2_store::col_delta::remap::sift_cdi_remap_is_current(
+        crate::f2::storage::col_delta::remap::sift_cdi_remap_is_current(
             cur.index,
             entry,
             pgen,

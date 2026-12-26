@@ -1,11 +1,10 @@
 //! C-ABI FFI exports replacing `src/col/f2/preagg/rollup_elide.c`, backed by
 //! `sift-f2-preagg`.
 
-use crate::f2c_preagg_derived_ffi::preagg_soa_read::sift_preagg_soa_gran_unpack_into;
+use crate::f2::preagg::soa_read::sift_preagg_soa_gran_unpack_into;
 use core::cmp::Ordering;
 use core::ffi::c_int;
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_f2_preagg::compact::{rollup_elidable, unpack_cell};
 use sift_f2_preagg::wire::{
@@ -13,12 +12,11 @@ use sift_f2_preagg::wire::{
     SIFT_PCUBE_PER_FACT, SIFT_PCUBE_ROLLUP_ELIDED, SIFT_PREAGG_MAX_DIMS, Span, key_cmp,
 };
 
-use crate::f2_store::abi::SiftPartBuf;
-use crate::f2_store::common::part_buf_append;
-use crate::f2_store::common::part_buf_free;
-use crate::f2_store::common::read_u32_le;
-use crate::f2_store::common::read_u64_le;
-use crate::f2_store::preagg::types::{SiftPreaggCubeDesc, SiftPreaggDistRef, SiftPreaggGroupHdr};
+use crate::f2::storage::abi::SiftPartBuf;
+use crate::f2::storage::common::{part_buf_append, part_buf_free, read_u32_le, read_u64_le};
+use crate::f2::storage::preagg::types::{
+    SiftPreaggCubeDesc, SiftPreaggDistRef, SiftPreaggGroupHdr,
+};
 
 const WIRE_LEGACY_V2: u32 = 1;
 const WIRE_COMPACT: u32 = 3;

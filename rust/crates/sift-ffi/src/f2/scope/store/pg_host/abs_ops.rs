@@ -2,51 +2,34 @@
 //! `f2_scope_pg_abs_leaf.c`, `f2_scope_pg_gran.c`, `f2_scope_pg_cfg_leaf.c`
 //! (granule/skip/keyset), and `f2_scope_pg_w5a_leaf.c` (preagg/href/rowbuf).
 
-#![allow(unused_imports)]
 use core::ffi::{c_char, c_void};
-use core::mem::size_of;
 use core::ptr;
 
 use sift_abi::ffi::CSiftGranuleDesc;
-use sift_abi::format::SIFT_GRANULE_ROWS;
 use sift_abi::{SiftErrBuf, SiftStatus};
 
-use crate::c_host::{sift_host_alloc, sift_host_free};
-use crate::f2::cube::abi::{SiftScopeAbsorbedCellC, SiftScopeLeafAggC, SiftScopeShapeC};
-use crate::f2d_storage_ffi::abi::CColPred;
-use crate::f2d_storage_ffi::abi_structs::{CSiftPartDesc, CSiftPartTailView, CSiftPartitionEntry};
-use crate::f2d_storage_ffi::tid_ffi::CTidHashHit;
-use crate::f2e_f2agg_ffi::pred::CColView;
-use crate::r3_core_ffi::xid_cache::CXidHorizonCache;
-use crate::r3_f2_gp_ffi::del_ops_ffi::delete::CTidHashHdr;
+use crate::c_host::sift_host_free;
+use crate::f2::cube::abi::SiftScopeAbsorbedCellC;
+use crate::f2::storage::abi::structs::{CSiftPartDesc, CSiftPartTailView, CSiftPartitionEntry};
+use crate::sys::crt::xid_cache::CXidHorizonCache;
 
 use super::super::INVALID_BLOCK_NUMBER;
-use super::super::cfg_structs::{CChunkRef, CF2Store, CGranuleView, CPartDict, CRowBuf};
-use super::super::map_cells::CSiftStrCell;
-use super::super::members_scan_rt::CColVal;
-use super::super::misc_utils::{sift_scope_xs, xs_on};
-use super::super::over_core::CSiftF2ScopeCell;
 use super::super::store_structs::CSiftPart;
-use super::super::structs::{CScopeDv, CScopeDvGran, CScopeParts, CScopeSlot};
-use super::super::w5a_structs::CSiftZone;
+use super::super::structs::{CScopeDv, CScopeDvGran};
 use super::leaves_a::{
-    sift_pg_f2_delta_attnum, sift_pg_manifest_read_parts, sift_pg_mcxt_switch,
-    sift_pg_rowbuf_is_group, sift_pg_scope_njournals, sift_pg_scope_spec_at,
-    sift_pg_store_is_table,
+    sift_pg_manifest_read_parts, sift_pg_scope_njournals, sift_pg_scope_spec_at,
 };
-use super::leaves_b::{
-    sift_pg_granule_f8, sift_pg_granule_ints, sift_pg_granule_strs, sift_pg_part_dict_load,
-    sift_pg_w4_granule_open_part, sift_pg_w4_granule_tags, sift_pg_w4_preagg_gran_read,
-    sift_pg_w5a_part_granule_dir, sift_pg_w5a_rowbuf_new,
-};
-use super::{F2ScopeArgs, host_try_copy, pg_a, pg_b, pg_q, sift_f2s_phase_visit};
+use super::leaves_b::sift_pg_w5a_part_granule_dir;
+use super::{F2ScopeArgs, host_try_copy, pg_a, pg_b, sift_f2s_phase_visit};
 
-#[allow(unused_imports)]
 pub(super) use crate::abi::consts::SIFT_CD_ATT_TID_REMAP;
 pub(super) const SIFT_POINT_ROWS_MAX: u32 = 2048;
-pub(super) const COLOP_IN: i32 = sift_abi::col::SIFT_COLOP_IN as i32;
-pub(super) const COLOP_GE: i32 = sift_abi::col::SIFT_COLOP_GE as i32;
-pub(super) const COLOP_LE: i32 = sift_abi::col::SIFT_COLOP_LE as i32;
+
+pub(super) use crate::f2::consts::COLOP_IN;
+
+pub(super) use crate::f2::consts::COLOP_GE;
+
+pub(super) use crate::f2::consts::COLOP_LE;
 
 #[repr(C)]
 #[derive(Copy, Clone)]
@@ -116,16 +99,16 @@ pub(crate) unsafe fn sift_pg_xid_horizon_settled_batch(
         host_try_copy(
             || {
                 let mut hc: CXidHorizonCache = core::mem::zeroed();
-                crate::r3_core_ffi::xid_cache::sift_xid_horizon_init(
+                crate::sys::crt::xid_cache::sift_xid_horizon_init(
                     &mut hc,
-                    crate::r3_core_ffi::CFullTransactionId { value: hz_u64 },
+                    crate::sys::crt::CFullTransactionId { value: hz_u64 },
                 );
                 let g = &*dg;
                 let xmax = g.xmax.cast::<DvXmaxEntry>();
                 for i in 0..g.ndead.max(0) as usize {
                     let settled = xmax.is_null()
                         || (*xmax.add(i)).xmax == 0
-                        || crate::r3_core_ffi::xid_cache::sift_xid_horizon_status(
+                        || crate::sys::crt::xid_cache::sift_xid_horizon_status(
                             &mut hc,
                             (*xmax.add(i)).xmax,
                         ) == 1;
@@ -148,7 +131,7 @@ pub unsafe extern "C" fn sift_rs_f2b_abs_find_cb(
     let mut parts: *mut CSiftPartDesc = ptr::null_mut();
     let mut np = 0i32;
     unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call(base, |eb| {
+        crate::f2::storage::common::pg_rs_call(base, |eb| {
             sift_pg_manifest_read_parts(base, entry, &mut parts, &mut np, eb)
         });
         sift_f2s_phase_visit(116);
@@ -219,7 +202,7 @@ pub(crate) unsafe fn sift_pg_dv_read_for_part(
     let st2 = unsafe {
         host_try_copy(
             || {
-                *dv_out = crate::r3_f2_gp_ffi::delvec_ffi::api::sift_dv_read(
+                *dv_out = crate::f2::storage::l0::delvec::api::sift_dv_read(
                     base,
                     d.cast(),
                     part_id,
@@ -367,8 +350,7 @@ pub(crate) unsafe fn sift_pg_cd_settled_part_map(
 ) -> SiftStatus {
     unsafe { *map_out = ptr::null_mut() };
     let mut tv: CSiftPartTailView = unsafe { core::mem::zeroed() };
-    let mut chain: crate::r3_tbl2_ffi::cd_compact::CSiftColDeltaChain =
-        unsafe { core::mem::zeroed() };
+    let mut chain: crate::table::cd::compact::CSiftColDeltaChain = unsafe { core::mem::zeroed() };
     let mut read_ok = false;
     let st = unsafe {
         host_try_copy(
@@ -379,10 +361,10 @@ pub(crate) unsafe fn sift_pg_cd_settled_part_map(
                     (&raw mut tv).cast(),
                 );
                 if tv.has_col_delta {
-                    let mut prune: crate::r3_tbl2_ffi::cd_dir_cov::CSiftColDeltaPrune =
+                    let mut prune: crate::table::cd::dir_cov_pg::CSiftColDeltaPrune =
                         core::mem::zeroed();
                     prune.part_gen = part_gen;
-                    read_ok = crate::r3_tbl2_ffi::cd_api_io::sift_col_delta_read_captured_chain(
+                    read_ok = crate::table::cd::api_io::sift_col_delta_read_captured_chain(
                         rel,
                         pe.cast(),
                         (&raw const tv).cast(),
@@ -547,7 +529,5 @@ pub(crate) unsafe fn sift_pg_replace_gran_patches(
     unsafe { super::pg_alloc_pair_copy(&atts, &rows, patts_out, prows_out, npat_out, err) }
 }
 
-#[allow(unused_imports)]
 pub(crate) use super::abs_ops_2::*;
-#[allow(unused_imports)]
 pub(crate) use super::abs_ops_3::*;

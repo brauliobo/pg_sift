@@ -17,7 +17,7 @@ use crate::c_host::sift_host_free;
 use crate::f2::cube::abi::{SiftScopeMetaC, SiftScopePairMapC, SiftScopeSectionC};
 use crate::f2::cube::build_run::sift_rs_f2a_scope_inline_pool_cap;
 use crate::f2::cube::object::{sift_rs_f2a_scope_meta_close, sift_rs_f2a_scope_meta_open_range};
-use crate::r3_f2_pc_ffi::pg_rs_call;
+use crate::f2::storage::common::pg_rs_call;
 
 use super::absorb_rt::sift_pg_f2_store_open;
 use super::pairs_probe::{
@@ -35,9 +35,9 @@ use super::store_structs::{
     CGenMap, sift_pg_buffile_close, sift_pg_f2_gate, sift_pg_mcxt_create_exact,
 };
 
-#[allow(unused_imports)]
 use crate::abi::consts::INVALID_DSA_POINTER;
-const SIFT_SCOPE_PAR_MERGE_MAX_SRC: i32 = 64;
+
+use crate::f2::consts::SIFT_SCOPE_PAR_MERGE_MAX_SRC;
 
 /// Exact C ABI mirror of `FuseScope` (35168 bytes).
 #[repr(C)]
@@ -55,15 +55,12 @@ struct CFuseScope {
 }
 
 /// Exact C ABI mirror of `FuseHdr` (104 bytes, flexible `scope[]` follows).
-#[allow(unused_imports)]
 use crate::f2::scope::store::w6_structs::CFuseHdr;
 
 /// Exact C ABI mirror of `FuseParSrcs` (56 bytes).
-#[allow(unused_imports)]
 use crate::f2::scope::store::w6_structs::CFuseParSrcs;
 
 /// Exact C ABI mirror of `SiftF2ScopeFuse` (280 bytes).
-#[allow(unused_imports)]
 use crate::f2::scope::store::w6_structs::CF2ScopeFuse;
 
 /// Exact C ABI mirror of `SiftScopeMergeJob` (88 bytes).
@@ -166,7 +163,8 @@ pub(crate) unsafe fn sift_f2b_hook_fuse_srcs_open_run(
     let zalloc = |sz: usize| -> *mut c_void {
         unsafe { crate::f2::scope::store::common::host_alloc_cur(sz.max(1), true, err) }
     };
-    const LZ4R_BYTES: usize = 1376;
+
+    use crate::f2::consts::LZ4R_BYTES;
     out.files = zalloc(np * size_of::<*mut c_void>()).cast();
     out.readers = zalloc(np * LZ4R_BYTES).cast();
     out.metas = zalloc(np * size_of::<SiftScopeMetaC>()).cast();
@@ -258,7 +256,8 @@ pub(crate) unsafe fn sift_f2b_hook_fuse_srcs_close_run(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let srcs = unsafe { &mut *srcs_ptr.cast::<CFuseParSrcs>() };
-    const LZ4R_BYTES: usize = 1376;
+
+    use crate::f2::consts::LZ4R_BYTES;
     for i in 0..srcs.nsrc.max(0) as usize {
         if !srcs.src.is_null() {
             let pmap = unsafe { (*srcs.src.add(i)).part_gidx_map };
@@ -560,7 +559,8 @@ pub(crate) unsafe fn sift_f2b_hook_fuse_par_leader_run(
                     .filter(|&w| unsafe { *lens.add((s as usize) * (h.max_participants as usize) + (w as usize)) } > 0)
                     .count() as i32;
                 fs.merge_active = false;
-                if (held & (1u32 << s)) == 0 || ne == 0 || ne > SIFT_SCOPE_PAR_MERGE_MAX_SRC {
+                if (held & (1u32 << s)) == 0 || ne == 0 || ne > SIFT_SCOPE_PAR_MERGE_MAX_SRC as i32
+                {
                     continue;
                 }
                 let (scx, prev) = match unsafe {

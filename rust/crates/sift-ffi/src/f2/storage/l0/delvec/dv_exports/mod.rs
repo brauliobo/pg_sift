@@ -9,16 +9,17 @@ pub use self::tail::{
 
 use super::dv_core::*;
 use super::*;
-use crate::f2d_storage_ffi::abi::{CExtent, CGranuleDesc, CPartDesc};
-use crate::r3_f2_gp_ffi::delvec_ffi::dv_delta::dvd_read_granule_impl;
-use crate::r3_f2_gp_ffi::delvec_ffi::write::{
+use crate::f2::storage::abi::base::{CExtent, CGranuleDesc, CPartDesc};
+use crate::f2::storage::abi::granule_gp::{sift_r3_mcxt_current, sift_r3_mcxt_switch};
+use crate::f2::storage::common::{
+    corrupt_err, err_from_buf, scope_alloc, scope_free, status_from_eb,
+};
+use crate::f2::storage::l0::delvec::dv_delta::dvd_read_granule_impl;
+use crate::f2::storage::l0::delvec::write::{
     dvb_finish_impl, dvb_gran_impl, dvb_raw_impl, serialize_dv, sift_dvb_new,
 };
-use crate::r3_f2_gp_ffi::granule_abi::{sift_r3_mcxt_current, sift_r3_mcxt_switch};
-use crate::r3_f2_gp_ffi::{corrupt_err, err_from_buf, scope_alloc, scope_free, status_from_eb};
 use core::ffi::{CStr, c_char, c_int, c_void};
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
@@ -52,7 +53,6 @@ pub unsafe extern "C" fn sift_dv_granule(dv: *const CDv, granule: u32) -> *const
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_dv_granule_equal(
     left: *const CDv,
     lg: u32,
@@ -163,7 +163,6 @@ pub unsafe extern "C" fn sift_dv_image_header(image: *const CDvImage) -> *const 
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_dv_image_dead(img: *const CDvImage, granule: u32, row: u16) -> bool {
     // SAFETY: `img` points to a valid `CDvImage`.
     let img = unsafe { &*img };
@@ -194,7 +193,6 @@ pub unsafe extern "C" fn sift_dv_image_dead(img: *const CDvImage, granule: u32, 
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_dv_gran_free(g: *mut CDvGran) {
     // SAFETY: `g` points to a `CDvGran` whose arrays were palloc'd.
     let g = unsafe { &*g };
@@ -353,7 +351,7 @@ pub unsafe extern "C" fn sift_dv_conflict_out(
 ) {
     // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
     unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call(p_1, |eb| sift_r3_dv_conflict_out(p_0, p_1, p_2, eb))
+        crate::f2::storage::common::pg_rs_call(p_1, |eb| sift_r3_dv_conflict_out(p_0, p_1, p_2, eb))
     };
 }
 

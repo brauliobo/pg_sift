@@ -17,8 +17,8 @@ use sift_f2_agg::two_scope::ScopeMonthWindowC;
 use sift_f2_cube::shape::{SIFT_SLA_BINS, SIFT_SLA_SKIP};
 
 use crate::agg_plan_ffi::scope_abi::CScopeSpec;
-use crate::f2::scope::legacy_r3::{Datum, ScopeAggAccC};
-use crate::f2_storage::cube::{
+use crate::f2::scope::common::{Datum, ScopeAggAccC};
+use crate::f2::storage::cube::core::{
     SiftMeasMaskC, SiftScopeCubeAccC, SiftScopeLeafAggC, SiftScopeShapeC,
 };
 
@@ -35,7 +35,7 @@ pub use super::summary_read::{list_cube_run, read_summary};
 const SCOPE_COL_BIN_BAND: i32 = 6;
 
 #[inline]
-const fn mm_test(m: SiftMeasMaskC, slot: u32) -> bool {
+pub(crate) const fn mm_test(m: SiftMeasMaskC, slot: u32) -> bool {
     let w = (slot / 64) as usize;
     w < m.w.len() && ((m.w[w] >> (slot & 63)) & 1) != 0
 }

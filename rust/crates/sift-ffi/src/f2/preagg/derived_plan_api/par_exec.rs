@@ -2,27 +2,22 @@
 //! from `src/host_pg/f2_derived_pg_par.c`.
 
 use crate::f2::preagg::pdl_pg::derived_am::sift_derived_ops;
-use crate::f2::preagg::pdl_pg::derived_par::sift_host_par_collect_links;
-use crate::f2::preagg::pdl_pg::derived_par::sift_host_par_read_range_file;
-use crate::f2::preagg::pdl_pg::derived_par::sift_host_par_spill_range;
-use crate::f2::preagg::pdl_pg::derived_par::sift_host_par_write_links;
+use crate::f2::preagg::pdl_pg::derived_par::{
+    sift_host_par_collect_links, sift_host_par_read_range_file, sift_host_par_spill_range,
+    sift_host_par_write_links,
+};
 use crate::f2::preagg::pdl_pg::preagg_core::sift_host_preagg_is_parallel_worker;
 
-#[inline]
-unsafe fn sift_f2c_current_mem_ctx() -> *mut HostMemCtx {
-    unsafe { (crate::f2::preagg::pdl_pg::preagg_core::sift_f2c_current_mem_ctx()).cast() }
-}
+use crate::f2::preagg::api::am_bridge::sift_f2c_current_mem_ctx;
 use crate::f2::preagg::inline_compat::pg_memctx_switch as MemoryContextSwitchTo;
 use crate::f2::preagg::lookup_rdep::sift_derived_list_view_pack;
 #[cfg(feature = "testing")]
-use crate::f2d_storage_ffi::test_sql::stats::sift_f2_build_add_derived_temp;
-use crate::maint_pg_ffi::step_drain::sift_maint_step_lock_waiter;
-use core::ffi::{c_char, c_int, c_void};
+use crate::f2::storage::test_sql::stats::sift_f2_build_add_derived_temp;
+use crate::sys::maint::step_drain::sift_maint_step_lock_waiter;
+use core::ffi::{c_int, c_void};
 use core::mem::{MaybeUninit, offset_of, size_of};
 use core::ptr;
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
-
-use sift_abi::HostMemCtx;
 
 use crate::f2::preagg::api::abi::{
     CDerivedBase, CPreaggIndexSpec, CPreaggRange, CPreaggRangeSink, derived_build_guard_ptr,
@@ -113,27 +108,12 @@ struct RangeRead {
 }
 
 #[cfg(feature = "testing")]
-#[allow(unused_imports)]
 use crate::pg::externs::sift_test_phase_wait;
 
-use crate::f2::preagg::common::MemoryContextDelete;
-use crate::f2::preagg::common::MemoryContextReset;
-#[allow(dead_code)]
-#[inline]
-unsafe fn sift_uncommitted_guard_track_part(
-    guard: *mut c_void,
-    part: *const crate::f2_derived_compact_ffi::SiftPartDesc,
-    pid: u32,
-) {
-    // SAFETY: delegates to canonical extern "C" declaration in `crate::f2::preagg::common`.
-    unsafe { crate::f2::preagg::common::sift_uncommitted_guard_track_part(guard, part.cast(), pid) }
-}
+use crate::f2::preagg::api::contrib_tree::sift_uncommitted_guard_track_part;
+use crate::f2::preagg::common::{MemoryContextDelete, MemoryContextReset};
 
-#[inline]
-unsafe fn sift_mem_allocset_create(parent: *mut c_void, name: *const c_char) -> *mut c_void {
-    // SAFETY: calls `sift-ffi` Rust implementation directly.
-    unsafe { crate::r3_core_ffi::crt::runtime_ext::sift_mem_allocset_create(parent, name) }
-}
+use crate::f2::storage::compact::exec_core::pg_leaves::sift_mem_allocset_create;
 
 #[inline]
 const fn maxalign(len: usize) -> usize {
@@ -469,7 +449,7 @@ pub unsafe extern "C" fn sift_rs_derived_par_build_dirty_ranges(
         let saved_prev = (*build).previous;
         let saved_no_yield = (*build).no_yield;
         let by_granule =
-            (*spec).granularity == SIFT_PREAGG_GRANULE || !(*spec).lookup.decl.is_null();
+            (*spec).granularity == SIFT_PREAGG_GRANULE as i32 || !(*spec).lookup.decl.is_null();
         let verdict = if (*sh).has_lookup_view {
             sift_host_derived_preagg_verdict(index)
         } else {

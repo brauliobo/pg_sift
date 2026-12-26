@@ -2,25 +2,24 @@
 //! - `sift_agg_preagg_time_bound_qual`
 //! - `sift_agg_preagg_quals_safe`
 
-pub(crate) use crate::f2e_f2agg_ffi::leaf_f2e::{
+pub(crate) use crate::f2::agg::leaf::ops::{
     sift_f2e_pg_partbind_quals_exc, sift_f2e_pg_time_bound_of,
 };
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 
-use crate::f2_part_l0_ffi::zone_verdict::{SiftColPred, SiftColValUnion, SiftColValue, SiftZone};
-use crate::f2d_storage_ffi::part_pin_scan_ffi::sift_f2_exc_has;
-use crate::f2e_f2agg_ffi::host_alloc_in;
-use crate::f2e_f2agg_ffi::preagg_elem_month::CSiftF2GranOffer;
+use crate::f2::agg::common::host_alloc_in;
+use crate::f2::agg::preagg::elem_month::CSiftF2GranOffer;
+use crate::f2::storage::l0::zone_verdict::{SiftColPred, SiftColValUnion, SiftColValue, SiftZone};
+use crate::f2::storage::part::pin_scan::sift_f2_exc_has;
 use sift_abi::SiftErrBuf;
 use sift_abi::col::{SIFT_COLOP_GE, SIFT_COLOP_IN, SIFT_COLOP_LT};
 use sift_abi::format::{SIFT_ZONE_FLOAT, SIFT_ZONE_NONE};
 
 use crate::f2::agg::consts::PREAGG_QUAL_MAX_LEAVES;
 
-use crate::f2::agg::consts::PQ_AND;
-use crate::f2::agg::consts::PQ_PRED;
+use crate::f2::agg::consts::{PQ_AND, PQ_PRED};
 
 /// C-ABI mirror of `SiftPreaggQual` (`src/col/f2/agg/preagg_internal.h`).
 #[repr(C)]
@@ -64,7 +63,7 @@ const _: () = {
     assert!(size_of::<CSiftPreaggQual>() == 144);
 };
 
-use crate::f2e_f2agg_ffi::preagg_core_ffi::pred::sift_agg_preagg_qual_col;
+use crate::f2::agg::preagg::core::pred::sift_agg_preagg_qual_col;
 
 unsafe fn init_bound_pred(
     q: *mut CSiftPreaggQual,
@@ -224,7 +223,7 @@ unsafe fn qual_pred_safe(
     }
     let mut zv = SiftZone::default();
     // SAFETY: PG_TRY-guarded C hook reads granule zone `(phys, or.g)`.
-    if !unsafe { crate::f2e_f2agg_ffi::part_read_gran_zone(o, phys, &mut zv) } {
+    if !unsafe { crate::f2::agg::abi_readers::part_read_gran_zone(o, phys, &mut zv) } {
         return false;
     }
     if (zv.flags & SIFT_ZONE_NONE) != 0 {
@@ -234,7 +233,7 @@ unsafe fn qual_pred_safe(
         return false;
     }
     // SAFETY: checks domain safety against granule zone.
-    crate::f2e_f2agg_ffi::time_bound_zone_safe(
+    crate::f2::agg::abi_readers::time_bound_zone_safe(
         qr.r#type,
         qr.safe_allow_inf,
         qr.safe_lo,

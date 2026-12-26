@@ -100,7 +100,7 @@ pub(super) fn preagg_spec(
         }
         let func = d.measures[m].func;
         let mleaf = if func == SPM_COUNT_STAR {
-            SIFT_PREAGG_COND_COUNT_STAR
+            SIFT_PREAGG_COND_COUNT_STAR as i32
         } else {
             unsafe { *paths.measure.add(m) }
         };

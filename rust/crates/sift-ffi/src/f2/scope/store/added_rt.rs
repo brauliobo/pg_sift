@@ -3,8 +3,7 @@
 
 use core::ffi::c_void;
 use core::mem::size_of;
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 
@@ -768,7 +767,7 @@ pub(crate) unsafe fn sift_f2b_hook_added_keyset_member_apply(
             cv.push(super::members_scan_rt::CColVal {
                 v: unsafe { *vals.add(i) } as u64,
                 len: 0,
-                _rest: [0; 9],
+                ..unsafe { core::mem::zeroed() }
             });
         }
         unsafe { sift_pg_f2_key_set_in(rel, f, ml, cv.as_ptr(), nvals, ks, any, err) }

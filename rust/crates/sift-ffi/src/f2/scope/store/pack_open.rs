@@ -3,8 +3,7 @@
 //! - `src/col/f2/scope/chunk_tree_open.c`
 
 use core::ffi::c_void;
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
@@ -15,9 +14,10 @@ use crate::f2::scope::common::SIFT_SCOPEREF_ACTIVE;
 
 pub use sift_abi::ffi::CSiftManifestScopeRef;
 
-use super::cow_rt::sift_f2b_hook_ctree_open_run;
-use super::cow_rt::sift_f2b_hook_scope_open_part_run;
-use super::cow_rt::sift_f2b_hook_scope_open_ref_run;
+use super::cow_rt::{
+    sift_f2b_hook_ctree_open_run, sift_f2b_hook_scope_open_part_run,
+    sift_f2b_hook_scope_open_ref_run,
+};
 use super::pg_leaf::sift_pg_plan_scopes as sift_f2b_hook_plan_scopes;
 
 /// Replaces `sift_f2_scope_ref` (`src/col/f2/scope/pack.c`).

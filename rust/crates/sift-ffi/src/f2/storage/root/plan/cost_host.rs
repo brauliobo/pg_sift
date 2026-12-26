@@ -5,17 +5,17 @@ use core::ptr;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
-use crate::f2d_storage_ffi::abi::{CRelFileLocator, pg_free};
-use crate::f2d_storage_ffi::f2_root_host::F2rCall;
-use crate::f2d_storage_ffi::f2_root_plan_ffi::cost::{CAmCostPgInput, CScatteredInArg};
-use crate::r3_f2_pc_ffi::pg_rs_call;
+use crate::f2::storage::abi::base::{CRelFileLocator, pg_free};
+use crate::f2::storage::common::pg_rs_call;
+use crate::f2::storage::root::host::F2rCall;
+use crate::f2::storage::root::plan::cost::{CAmCostPgInput, CScatteredInArg};
 
 use sift_abi::format::SIFT_BOUND_COMPS;
 use sift_abi::pg::{
     DATEOID, INT2OID, INT4OID, INT8OID, TEXTOID, TIMESTAMPOID, TIMESTAMPTZOID, UUIDOID, VARCHAROID,
 };
 
-const SIFT_POINT_SAMPLE: f64 = 4096.0;
+use crate::f2::consts::SIFT_POINT_SAMPLE;
 
 #[inline]
 const fn ord_is_time(t: u32) -> bool {
@@ -116,7 +116,7 @@ pub unsafe extern "C" fn sift_f2s3_ord_withhold_rs(root: *mut c_void, rel: *mut 
             if st != SiftStatus::Ok {
                 return st;
             }
-            crate::f2d_storage_ffi::f2_meta_plan_ffi::sift_meta_plan_cache_begin_glob(bc.p[3]);
+            crate::f2::storage::meta::plan::sift_meta_plan_cache_begin_glob(bc.p[3]);
             let n = bc.i[1] as usize;
             let list_ptr: *mut *mut c_void = bc.p[2].cast();
             let mut out_st = SiftStatus::Ok;
@@ -133,7 +133,7 @@ pub unsafe extern "C" fn sift_f2s3_ord_withhold_rs(root: *mut c_void, rel: *mut 
             if !list_ptr.is_null() {
                 pg_free(list_ptr.cast());
             }
-            crate::f2d_storage_ffi::f2_meta_plan_ffi::sift_meta_plan_cache_end_glob(true);
+            crate::f2::storage::meta::plan::sift_meta_plan_cache_end_glob(true);
             out_st
         });
     }
@@ -263,8 +263,8 @@ pub(super) unsafe fn cost_gather_rust(
         }
         let irel = c0.p[2];
         *rel_out = irel;
-        crate::f2d_storage_ffi::f2_meta_plan_ffi::sift_meta_plan_cache_begin_glob(c0.p[3]);
-        let meta = crate::f2d_storage_ffi::f2_cache_ffi::sift_f2_manifest_meta_plan(irel);
+        crate::f2::storage::meta::plan::sift_meta_plan_cache_begin_glob(c0.p[3]);
+        let meta = crate::f2::storage::root::cache::sift_f2_manifest_meta_plan(irel);
         let index_ncols = c0.i[1] as c_int;
         let nkey = c0.i[2] as c_int;
         let lead_col = c0.i[3] as c_int;
@@ -291,8 +291,7 @@ pub(super) unsafe fn cost_gather_rust(
         let f_mark = dv[7];
         let rel_tuples = dv[8].max(1.0);
         let loc = core::ptr::read(
-            crate::f2_fsm_manifest_ffi::pg_io::sift_f2_pg_rel_locator(irel)
-                .cast::<CRelFileLocator>(),
+            crate::f2::manifest::pg_io::sift_f2_pg_rel_locator(irel).cast::<CRelFileLocator>(),
         );
 
         let lead_corr = if has_pathkeys && has_sortopfamily {
@@ -405,7 +404,9 @@ pub(super) unsafe fn cost_gather_rust(
                         Ok(v) => v,
                         Err(st) => return st,
                     };
-                    if card_ndv(est, rel_tuples, SIFT_POINT_SAMPLE) >= SIFT_POINT_SAMPLE / 4.0 {
+                    if card_ndv(est, rel_tuples, SIFT_POINT_SAMPLE as f64)
+                        >= SIFT_POINT_SAMPLE as f64 / 4.0
+                    {
                         fewest = nv as c_int;
                     }
                 }
@@ -421,7 +422,9 @@ pub(super) unsafe fn cost_gather_rust(
                     Ok(v) => v,
                     Err(st) => return st,
                 };
-                if card_ndv(est, rel_tuples, SIFT_POINT_SAMPLE) >= SIFT_POINT_SAMPLE / 4.0 {
+                if card_ndv(est, rel_tuples, SIFT_POINT_SAMPLE as f64)
+                    >= SIFT_POINT_SAMPLE as f64 / 4.0
+                {
                     fewest = prod as c_int;
                 }
             }

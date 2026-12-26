@@ -9,31 +9,31 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use crate::agg_core::exec::CSiftVec;
 use crate::agg_core::exec::f2_bridge_stream::sift_f2_tid_range_excludes;
 use crate::agg_plan_ffi::filter_adapt::sift_afilt_dense;
-use crate::f2::agg::compat::f2_source::pg_bridge_a::{
+use crate::f2::agg::leaf::pg_bridge_a::{
     sift_f2as_pg_err_raise, sift_f2as_pg_pin_aux, sift_r3_pg_list_len, sift_r3_pg_list_nth,
 };
-use crate::f2::agg::compat::f2_source::pg_leaf::CSiftStoreScanOpts;
-use crate::f2::agg::compat::f2_source::pg_req::{
-    SiftF2AsPgReq, cbs_ext, cbs_main, f2_ext_err, f2_mcxt_create, f2_mcxt_switch, f2_op_err,
-    f2_palloc_in, f2_rel_close, f2_rel_open, ptr_off_mut, rd_off, wr_off,
+use crate::f2::agg::leaf::pg_leaf::CSiftStoreScanOpts;
+use crate::f2::agg::leaf::pg_req::{
+    SiftF2AsPgReq, cbs_ext, cbs_main, f2_ext_err, f2_mcxt_switch, f2_op_err, f2_palloc_in,
+    f2_rel_close, f2_rel_open, ptr_off_mut, rd_off, wr_off,
 };
-use crate::f2_source::scan_fetch_part::sift_f2_scan_set_scope_router;
-use crate::f2_storage::key_plan_probe::sift_key_plan_overlaps;
-use crate::f2_storage::store::scan::sift_f2_store_morsel_set_cdview;
-use crate::f2_storage::store::scan_rows::sift_store_pred_likely_selective;
-use crate::f2d_storage_ffi::abi::CColDef;
-use crate::f2d_storage_ffi::abi_structs::{
+use crate::f2::agg::scan::fetch_part::sift_f2_scan_set_scope_router;
+use crate::f2::agg::stats::colstat::sift_agg_vis_set_sparse;
+use crate::f2::storage::abi::base::CColDef;
+use crate::f2::storage::abi::structs::{
     CSiftF2PartPin, CSiftPartDesc, CSiftPartTailView, CSiftPartitionEntry,
 };
-use crate::f2d_storage_ffi::f2_root_scan_ffi::par::{
+use crate::f2::storage::meta::key_plan_probe::sift_key_plan_overlaps;
+use crate::f2::storage::part::base::read::sift_part_section;
+use crate::f2::storage::root::scan::par::{
     sift_f2_scan_morsel_set_cdview, sift_f2_scan_morsel_set_view,
 };
-use crate::f2e_f2agg_ffi::colstat::sift_agg_vis_set_sparse;
-use crate::flip7_core_root::tidbridge_probe::sift_tidbridge_granule_may_match;
-use crate::r3_f2_gp_ffi::f2_part_ffi::read::sift_part_section;
+use crate::f2::storage::store::scan::sift_f2_store_morsel_set_cdview;
+use crate::f2::storage::store::scan_rows::sift_store_pred_likely_selective;
+use crate::sys::root::tidbridge_probe::sift_tidbridge_granule_may_match;
 
 #[inline]
-unsafe fn scan_mask_empty_rs(mask: *const u64, nrows: c_int) -> bool {
+pub(crate) unsafe fn scan_mask_empty_rs(mask: *const u64, nrows: c_int) -> bool {
     let words = ((nrows.max(0) as usize) + 63) / 64;
     for w in 0..words {
         if unsafe { *mask.add(w) } != 0 {
@@ -185,7 +185,7 @@ pub unsafe fn sift_f2as_pg_store_pf_sel_info(
     selective_out: *mut bool,
 ) {
     let s: *const c_void = unsafe { rd_off(p, 0) };
-    let af = unsafe { crate::f2::agg::compat::f2_source::pg_req::ptr_off(s, 4264) };
+    let af = unsafe { crate::f2::agg::leaf::pg_req::ptr_off(s, 4264) };
     let dense = unsafe { sift_afilt_dense(af.cast()) };
     let gseen: u32 = unsafe { rd_off(s, 4312) };
     unsafe {
@@ -260,7 +260,7 @@ pub unsafe fn sift_f2as_pg_store_pf_granule_wanted(
     let bridge = unsafe { (*o).bridge };
     if !bridge.is_null() {
         let tix = unsafe { sift_f2as_pg_pin_aux((*o).rel, pin, 2, 0, err) };
-        if crate::f2::agg::compat::f2_source::err_failed(err) {
+        if crate::f2::agg::common::err_failed(err) {
             return false;
         }
         let te = unsafe {
@@ -416,7 +416,7 @@ pub unsafe fn sift_f2as_pg_two_fanout_arm(
     lead_idx: c_int,
     arms: *mut c_void,
     col_idx: *mut c_int,
-    view: *const crate::f2::agg::compat::f2_source::agg_small::CSiftF2ExtBatch,
+    view: *const crate::f2::agg::source::small::CSiftF2ExtBatch,
     err: *mut SiftErrBuf,
 ) {
     let ctx_i = unsafe { ptr_off_mut(ctxs, (idx as usize) * 123_360) };
@@ -425,26 +425,21 @@ pub unsafe fn sift_f2as_pg_two_fanout_arm(
     let u_lead: *mut c_void = unsafe { rd_off(ctx_l, 8) };
     let saved_pcol: *mut c_int = unsafe { rd_off(u, 43_488) };
     unsafe {
-        crate::f2::agg::compat::f2_source::two_fold::par_batch::two_preagg_batch_flush_rs(
-            &mut *ctx_i.cast(),
-            err,
-        );
+        crate::f2::agg::two::fold::par_batch::two_preagg_batch_flush_rs(&mut *ctx_i.cast(), err);
     }
-    if crate::f2::agg::compat::f2_source::err_failed(err) {
+    if crate::f2::agg::common::err_failed(err) {
         return;
     }
     let arm_i = unsafe {
         ptr_off_mut(
             arms,
             (idx as usize)
-                * core::mem::size_of::<
-                    crate::f2::agg::compat::f2_source::two_core::abi::CSiftTwoSharedArm,
-                >(),
+                * core::mem::size_of::<crate::f2::agg::two::core::abi::CSiftTwoSharedArm>(),
         )
     };
     unsafe {
-        (*(arm_i.cast::<crate::f2::agg::compat::f2_source::two_core::abi::CSiftTwoSharedArm>()))
-            .has_l0_overlay = true;
+        (*(arm_i.cast::<crate::f2::agg::two::core::abi::CSiftTwoSharedArm>())).has_l0_overlay =
+            true;
         let pull_l: *mut c_void = rd_off(u_lead, 43_304);
         wr_off(u, 43_304, pull_l);
         wr_off(u, 43_488, col_idx);
@@ -494,7 +489,7 @@ pub unsafe fn sift_f2as_pg_agg_scan_plan_op(
         let _ = unsafe { f2_op_err(9, &mut r, err) };
     } else if op == 2 {
         let _ = unsafe {
-            crate::f2::agg::compat::f2_source::proj_host_store::sift_r3_rs_f2_store_par_stream(
+            crate::f2::agg::proj::host_store::sift_r3_rs_f2_store_par_stream(
                 s_p,
                 arg_u,
                 fn_p,
@@ -520,7 +515,7 @@ pub unsafe fn sift_f2as_pg_agg_scan_plan_op(
             let _ = unsafe { f2_op_err(4, &mut sr, err) };
             sr.p[1]
         };
-        if !crate::f2::agg::compat::f2_source::err_failed(err) {
+        if !crate::f2::agg::common::err_failed(err) {
             let cbs = unsafe { cbs_main() };
             let mut mr = SiftF2AsPgReq::sub(3)
                 .p(0, scan)
@@ -554,7 +549,7 @@ pub unsafe fn sift_f2as_pg_agg_scan_plan_op(
             let _ = unsafe { f2_op_err(9, &mut r, err) };
         } else if arg_u == 1 {
             let refs = unsafe { f2_palloc_in(ptr::null_mut(), 456, false, err) };
-            if !crate::f2::agg::compat::f2_source::err_failed(err) {
+            if !crate::f2::agg::common::err_failed(err) {
                 unsafe {
                     ptr::write_bytes(ptr_b.cast::<u8>(), 0, 56);
                     wr_off(ptr_b, 0, refs);
@@ -563,7 +558,7 @@ pub unsafe fn sift_f2as_pg_agg_scan_plan_op(
             }
         } else {
             let _ = unsafe {
-                crate::f2::agg::compat::f2_source::proj_host_store::sift_r3_rs_f2_store_par_plan(
+                crate::f2::agg::proj::host_store::sift_r3_rs_f2_store_par_plan(
                     rd_off(s_p, 5392),
                     ptr_b,
                     err,
@@ -631,7 +626,7 @@ pub unsafe fn sift_f2as_pg_max_scale() -> c_int {
     unsafe { cbs_ext().i32s[1] }
 }
 pub unsafe fn sift_f2as_pg_col_def_datum_ok(
-    d: *const crate::f2_part_l0_ffi::zone_verdict::SiftColDef,
+    d: *const crate::f2::storage::l0::zone_verdict::SiftColDef,
     nleaves: c_int,
 ) -> bool {
     use sift_abi::col::*;
@@ -711,7 +706,4 @@ pub unsafe fn sift_f2as_pg_proj_sort_offered(rel: *const c_void) -> bool {
         }
     }
     false
-}
-pub(crate) unsafe fn _keep_mcxt_create_used() {
-    let _ = f2_mcxt_create;
 }

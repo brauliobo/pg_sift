@@ -1,55 +1,36 @@
 //! Pure-Rust sibling `sift_preagg` discovery & per-part cube folding runtime
 //! (replaces 100% of `src/col/f2/scope/sibling_preagg.c`).
 
-#![allow(unused_imports)]
 #![allow(private_interfaces)]
 
 use super::super::pg_host::{
-    sift_pg_rel_nblocks, sift_pg_w4_derived_granule_span, sift_pg_w4_derived_is_slice,
-    sift_pg_w4_derived_payload_slot, sift_pg_w4_pag_cell_size, sift_pg_w4_preagg_candidates,
-    sift_pg_w4_preagg_dv_current, sift_pg_w4_preagg_ensure_ledger, sift_pg_w4_preagg_gran_read,
-    sift_pg_w4_preagg_gran_rec, sift_pg_w4_preagg_open, sift_pg_w4_preagg_open_part_sec,
-    sift_pg_w4_preagg_pred_exact, sift_pg_w4_preagg_stored_part,
+    sift_pg_w4_derived_granule_span, sift_pg_w4_derived_is_slice, sift_pg_w4_derived_payload_slot,
+    sift_pg_w4_pag_cell_size, sift_pg_w4_preagg_dv_current, sift_pg_w4_preagg_gran_read,
+    sift_pg_w4_preagg_gran_rec, sift_pg_w4_preagg_open_part_sec, sift_pg_w4_preagg_stored_part,
 };
 use core::ffi::c_void;
-use core::mem::{offset_of, size_of};
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
-use sift_abi::col::SIFT_COLT_DATE;
 use sift_abi::{SiftErrBuf, SiftStatus};
 
-use crate::c_host::{sift_host_alloc, sift_host_free};
-use crate::f2::cube::abi::{SiftScopePreaggCellC, SiftScopeShapeC};
-use crate::f2_storage::cube::{SiftMeasMaskC, SiftScopeLeafAggC};
-use crate::f2d_storage_ffi::abi_structs::CSiftPartDesc;
-use crate::r3_f2_pc_ffi::pg_rs_call;
+use crate::f2::cube::abi::SiftScopePreaggCellC;
+use crate::f2::storage::abi::structs::CSiftPartDesc;
+use crate::f2::storage::common::pg_rs_call;
+use crate::f2::storage::cube::core::SiftMeasMaskC;
 
 use super::super::INVALID_BLOCK_NUMBER;
 use super::super::cfg_structs::{
-    CF2Store, CPartDict, CScopeCfgFull, sift_pg_part_dict_load, sift_pg_slot_leaf_exact,
+    CPartDict, CScopeCfgFull, sift_pg_part_dict_load, sift_pg_slot_leaf_exact,
     sift_pg_slot_phys_direct,
 };
 use super::super::delta_rt::{sift_host_pg_mcxt_reset, sift_pg_over_slot_part};
 use super::super::dims_decode_rt::sift_f2s_dim_canon_str;
 use super::super::list_lineage::sift_rs_f2b_preagg_step_gran;
-use super::super::list_meas_exec::CSiftScopeListMeasures;
-use super::super::over_core::CSiftMeasMask;
-use super::super::pg_leaf::{
-    sift_host_current_mcxt, sift_host_pg_mcxt_delete, sift_pg_mcxt_create, sift_pg_mcxt_switch,
-};
+use super::super::pg_leaf::sift_pg_mcxt_switch;
 use super::super::query_rt::sift_pg_over_slot_of;
-use super::super::sibling_preagg::{
-    PreaggGranWireFfi, sift_rs_f2b_preagg_decode_gran, sift_rs_f2b_preagg_measures_to_leaves,
-    sift_rs_f2b_sibling_scope_eligible,
-};
-use super::super::state_extra::{
-    SiblingMatchInFfi, SiblingMatchOutFfi, sift_rs_f2b_sibling_cmp_cand,
-    sift_rs_f2b_sibling_match_cube,
-};
+use super::super::sibling_preagg::{PreaggGranWireFfi, sift_rs_f2b_preagg_decode_gran};
 use super::super::structs::{CScopeParts, CScopeSlot};
 
-#[allow(unused_imports)]
 use super::*;
 
 pub(super) unsafe fn leaf_direct_exact(
@@ -222,7 +203,7 @@ pub(super) unsafe fn collect_part_records(
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     recs.clear();
-    if stored.has_lookup || (!whole_part && stored.granularity != SIFT_PREAGG_GRANULE) {
+    if stored.has_lookup || (!whole_part && stored.granularity != SIFT_PREAGG_GRANULE as u8) {
         return Ok(false);
     }
     if stored.ledger_link_mode != SIFT_DERIVED_GRANULE_LINKS {
@@ -416,8 +397,9 @@ pub(crate) unsafe extern "C" fn sift_f2s_part_preagg(
                         break;
                     }
                     let pp = &*pp_ptr;
-                    let per_gran =
-                        cand.stored.granularity == SIFT_PREAGG_GRANULE || sliced || use_rollup;
+                    let per_gran = cand.stored.granularity == SIFT_PREAGG_GRANULE as u8
+                        || sliced
+                        || use_rollup;
                     let rg0 = if per_gran {
                         sift_pg_w4_derived_payload_slot(&rs_rec.rec, rs_rec.phys_g0)
                     } else {

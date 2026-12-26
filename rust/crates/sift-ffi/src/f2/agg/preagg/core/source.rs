@@ -21,15 +21,15 @@ use super::host::{
     run_pg_ret, sift_derived_kind, sift_host_current_mcxt, sift_index_quarantined,
     sift_pg_pp_derived_op, sift_pg_pp_rel_op, sift_preagg_stored_oid_allowed, store_open_inner,
 };
-use crate::f2_derived_compact_ffi::SiftPartDesc;
-use crate::f2_derived_compact_ffi::derived::sift_proj_part_meets_pend;
-use crate::f2c_preagg_derived_ffi::derived_abi::SiftDerivedRecord;
-use crate::f2c_preagg_derived_ffi::preagg_v2_join::sift_preagg_same_cube;
-use crate::f2e_f2agg_ffi::host_free_ptr;
-use crate::f2e_f2agg_ffi::preagg_elem_month::CSiftF2GranOffer;
-use crate::f2e_f2agg_ffi::preagg_source_preds::CSiftPreaggBindLayout;
+use crate::f2::agg::common::host_free_ptr;
+use crate::f2::agg::preagg::elem_month::CSiftF2GranOffer;
+use crate::f2::agg::preagg::source_preds::CSiftPreaggBindLayout;
+use crate::f2::agg::proj::host_store::sift_r3_rs_agg_host_base;
+use crate::f2::preagg::derived_abi::SiftDerivedRecord;
+use crate::f2::preagg::v2_join::sift_preagg_same_cube;
+use crate::f2::storage::abi::SiftPartDesc;
+use crate::f2::storage::derived::core::sift_proj_part_meets_pend;
 use crate::r3_ajsp_ffi::quar_orch::sift_quarantine_planned;
-use crate::r3_f2as_ffi::proj_host_store::sift_r3_rs_agg_host_base;
 
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 
@@ -106,23 +106,23 @@ pub(crate) fn preagg_record_unit(
         && derived_granule_span(rr) == dr.ngranules
     {
         return if dr.ngranules == 1 {
-            SIFT_PREAGG_UNIT_SINGLE_GRAN
+            SIFT_PREAGG_UNIT_SINGLE_GRAN as u32
         } else {
-            SIFT_PREAGG_UNIT_WHOLE_PART
+            SIFT_PREAGG_UNIT_WHOLE_PART as u32
         };
     }
     if sr.ledger.header.link_mode == SIFT_DERIVED_GRANULE_LINKS {
         return if rr.part.ngranules == 1 && dr.ngranules == 1 {
-            SIFT_PREAGG_UNIT_SINGLE_GRAN
+            SIFT_PREAGG_UNIT_SINGLE_GRAN as u32
         } else {
             SIFT_PREAGG_UNIT_PER_GRANULE
         };
     }
     if rr.part.ngranules == 1 && dr.ngranules == 1 {
-        return SIFT_PREAGG_UNIT_SINGLE_GRAN;
+        return SIFT_PREAGG_UNIT_SINGLE_GRAN as u32;
     }
     if rr.part.ngranules == 1 {
-        return SIFT_PREAGG_UNIT_WHOLE_PART;
+        return SIFT_PREAGG_UNIT_WHOLE_PART as u32;
     }
     if rr.part.ngranules == dr.ngranules {
         return SIFT_PREAGG_UNIT_PER_GRANULE;
@@ -145,7 +145,7 @@ pub(crate) unsafe fn preagg_offer_reads_partials(
         if derived_is_slice(rr) {
             return true;
         }
-        preagg_record_unit(stored, record, or.desc.cast()) == SIFT_PREAGG_UNIT_WHOLE_PART
+        preagg_record_unit(stored, record, or.desc.cast()) == SIFT_PREAGG_UNIT_WHOLE_PART as u32
             && (sr.ledger.header.link_mode == SIFT_DERIVED_GRANULE_LINKS
                 || !preagg_dv_current(rr, &*or.desc.cast::<SiftPartDesc>())
                 || (rr.link.flags & SIFT_DERIVED_BATCH_CD) != 0)
@@ -162,16 +162,16 @@ pub(super) unsafe fn preagg_record_covers_offer(
     unsafe {
         let unit = preagg_record_unit(stored, record, (*o).desc.cast());
         if (*o).gd.is_null() {
-            unit == SIFT_PREAGG_UNIT_WHOLE_PART || unit == SIFT_PREAGG_UNIT_SINGLE_GRAN
+            unit == SIFT_PREAGG_UNIT_WHOLE_PART as u32
+                || unit == SIFT_PREAGG_UNIT_SINGLE_GRAN as u32
         } else {
             unit == SIFT_PREAGG_UNIT_PER_GRANULE
-                || unit == SIFT_PREAGG_UNIT_SINGLE_GRAN
+                || unit == SIFT_PREAGG_UNIT_SINGLE_GRAN as u32
                 || preagg_offer_reads_partials(stored, record, o)
         }
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_bind_same_layout(
     layout: *const CSiftPreaggBindLayout,
     pp: *const super::abi::CSiftPreaggPart,
@@ -199,7 +199,6 @@ pub unsafe extern "C" fn sift_preagg_bind_same_layout(
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_bind_save_layout(
     layout: *mut CSiftPreaggBindLayout,
     pp: *const super::abi::CSiftPreaggPart,
@@ -371,7 +370,7 @@ pub(crate) unsafe fn stored_can_open_inner(
         }
         let quar = sift_index_quarantined(derived);
         if !di.indisvalid
-            || sift_derived_kind(di.am) != SIFT_AM_PREAGG
+            || sift_derived_kind(di.am) != SIFT_AM_PREAGG as u32
             || quar
             || !pg_pred_implied(di.indpred, fact_quals.cast_mut(), false, err)
             || has_err(err)

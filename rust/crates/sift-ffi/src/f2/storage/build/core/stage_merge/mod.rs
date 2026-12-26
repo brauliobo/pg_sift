@@ -18,16 +18,17 @@ use crate::c_host::{
     sift_host_buffile_create_temp, sift_host_check_interrupts, sift_host_limit_get,
     sift_host_realloc,
 };
-use crate::f2d_storage_ffi::abi::{CPartDesc, CPendDelRec};
-use crate::f2d_storage_ffi::granule_abi::CStringInfoData;
-use crate::r3_f2_gp_ffi::build_ffi::commit::{
+use crate::f2::storage::abi::base::{CPartDesc, CPendDelRec};
+use crate::f2::storage::abi::granule::CStringInfoData;
+use crate::f2::storage::abi::granule_gp::{sift_r3_mcxt_current, sift_r3_mcxt_switch};
+use crate::f2::storage::build::core::commit::{
     sift_r3_f2_build_index, sift_r3_f2_build_part_id, sift_r3_f2_build_record_part,
 };
-use crate::r3_f2_gp_ffi::build_ffi::stage::{
+use crate::f2::storage::build::core::stage::{
     format_bucket_name, stage_claim_order_impl, stage_collect_slices_impl, stage_drop_bucket_impl,
     stage_free_slice_impl, stage_next_impl, stage_spilled_impl,
 };
-use crate::r3_f2_gp_ffi::build_ffi::stage_abi::{
+use crate::f2::storage::build::core::stage_abi::{
     BLCKSZ, CF2Stage, CStageClaims, CStageNode, CStageReduce, CStageSlice, CStageSliceIter,
     SIFT_EPOCH_NONE, SIFT_STAGE_CHUNK_ROWS, SIFT_STAGE_CHUNK_TARGET_RAW,
     SIFT_STAGE_CURSOR_READAHEAD, SIFT_STAGE_DIRECT_BUCKETS, SIFT_STAGE_FANIN_CAP,
@@ -41,43 +42,34 @@ use crate::r3_f2_gp_ffi::build_ffi::stage_abi::{
     sift_r3_stage_stream_begin, sift_r3_stage_stream_chunk, sift_r3_stage_stream_end,
     stage_cut_epoch_kind, stage_rowbuf_used,
 };
-use crate::r3_f2_gp_ffi::build_ffi::stage_cursor::{
+use crate::f2::storage::build::core::stage_cursor::{
     stage_chunk_scratch_impl, stage_cursor_close_impl, stage_cursor_emit_impl,
     stage_cursor_open_impl, stage_group_parents_impl,
 };
-use crate::r3_f2_gp_ffi::build_ffi::stream_finish::{
+use crate::f2::storage::build::core::stream_finish::{
     part_stream_release_parts_impl, sift_r3_part_stream_abort, sift_r3_part_stream_finish,
 };
-use crate::r3_f2_gp_ffi::build_ffi::stream_write::{
+use crate::f2::storage::build::core::stream_write::{
     build_rowbuf_reset_impl, sift_r3_part_stream_begin, sift_r3_part_stream_free,
     sift_r3_part_stream_push_cursor_row, sift_r3_part_stream_set_epoch,
 };
-use crate::r3_f2_gp_ffi::build_ffi::{
+use crate::f2::storage::build::core::{
     CStageSliceCursor, SIFT_STREAM_STAGE_BYTES, f2rel_spec, sift_r3_bs_allocset_create_try,
     sift_r3_bs_dsa_get_address, sift_r3_bs_rowbuf_free, sift_r3_bs_rowbuf_new_try,
 };
-use crate::r3_f2_gp_ffi::granule_abi::{sift_r3_mcxt_current, sift_r3_mcxt_switch};
-use crate::r3_f2_gp_ffi::granule_enc_ffi::sb_init;
-use crate::r3_f2_gp_ffi::p1_codecs_ffi::{
+use crate::f2::storage::build::stage_slice::CSliceStageDel;
+use crate::f2::storage::codec::p1::{
     sift_r3_p1_ctx_mem_allocated, sift_r3_p1_mem_delete_release, sift_r3_p1_mem_release_os,
 };
-use crate::r3_f2_gp_ffi::rowbuf_ffi::{CPartSpec, CRowBuf, sift_r3_rb_ctx_delete};
-use crate::r3_f2_gp_ffi::stage_slice_ffi::CStageDel;
-use crate::r3_f2_gp_ffi::{corrupt_err, err_from_buf, scope_alloc, scope_free, status_from_eb};
+use crate::f2::storage::common::{
+    corrupt_err, err_from_buf, scope_alloc, scope_free, status_from_eb,
+};
+use crate::f2::storage::granule::enc::sb_init;
+use crate::f2::storage::l0::rowbuf::{CPartSpec, CRowBuf, sift_r3_rb_ctx_delete};
 
-#[inline]
-fn run_status(err: *mut SiftErrBuf, f: impl FnOnce() -> Result<(), SiftError>) -> SiftStatus {
-    crate::ffi_guard!(err, { f() })
-}
+use crate::f2::storage::build::core::build::run_status;
 
-#[inline]
-fn check_host(st: SiftStatus, eb: &SiftErrBuf) -> Result<(), SiftError> {
-    if st == SiftStatus::Ok {
-        Ok(())
-    } else {
-        Err(err_from_buf(st, eb))
-    }
-}
+use crate::f2::storage::build::core::build::check_host;
 
 #[derive(Copy, Clone)]
 struct BatchSpillHandle {
@@ -353,7 +345,7 @@ unsafe fn stage_merge_batch(
             pad: 0,
         };
         let mut dst_rb: *mut CRowBuf = ptr::null_mut();
-        let mut dels: *mut CStageDel = ptr::null_mut();
+        let mut dels: *mut CSliceStageDel = ptr::null_mut();
         let mut ndels: c_int = 0;
         let mut dels_cap: c_int = 0;
         let io_cap =
@@ -362,7 +354,7 @@ unsafe fn stage_merge_batch(
         let reduce_rows = if stage_cut_epoch_kind(st) != SIFT_EPOCH_NONE {
             st.epoch_rows
         } else {
-            SIFT_STAGE_CHUNK_ROWS as c_int
+            SIFT_STAGE_CHUNK_ROWS
         };
 
         let body_res = (|| -> Result<(), SiftError> {
@@ -432,13 +424,14 @@ unsafe fn stage_merge_batch(
                     let ep = (*(*lt).tree).epoch;
                     part_sink_push_row(sink, top, ep)?;
                 } else {
-                    let mut del = CStageDel::default();
+                    let mut del = CSliceStageDel::default();
                     let mut has_del = false;
                     stage_cursor_emit_impl(top, dst_rb, &mut del, &mut has_del)?;
                     if has_del {
                         if ndels == dels_cap {
                             dels_cap = (dels_cap * 2).max(32);
-                            let bytes = (dels_cap as usize) * core::mem::size_of::<CStageDel>();
+                            let bytes =
+                                (dels_cap as usize) * core::mem::size_of::<CSliceStageDel>();
                             dels = if !dels.is_null() {
                                 let q =
                                     sift_host_realloc(dels.cast(), ptr::null_mut(), bytes, &mut eb);

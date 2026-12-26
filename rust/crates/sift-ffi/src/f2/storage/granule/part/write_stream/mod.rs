@@ -1,9 +1,9 @@
 //! Live C-ABI cutover replacing `src/col/granule/part/write_stream.c`.
 
 pub(crate) mod finish;
-pub(crate) use self::finish::{add_nonnull_sec, part_rows_writer_finish_impl};
 pub(crate) use self::finish::{
-    sift_r3_part_rows_writer_append, sift_r3_part_rows_writer_finish, sift_r3_part_rows_writer_open,
+    add_nonnull_sec, part_rows_writer_finish_impl, sift_r3_part_rows_writer_append,
+    sift_r3_part_rows_writer_finish, sift_r3_part_rows_writer_open,
 };
 
 use core::ffi::{c_int, c_void};
@@ -12,17 +12,19 @@ use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::f2d_storage_ffi::abi::{CColIn, CGranuleDesc, CPartBuf, CPartDesc};
-use crate::f2d_storage_ffi::granule_abi::{CGranuleIn, CStringInfoData};
-use crate::r3_f2_gp_ffi::granule_abi::sift_r3_mcxt_switch;
-use crate::r3_f2_gp_ffi::granule_part_ffi::write::{
+use crate::f2::storage::abi::base::{CColIn, CGranuleDesc, CPartBuf, CPartDesc};
+use crate::f2::storage::abi::granule::{CGranuleIn, CStringInfoData};
+use crate::f2::storage::abi::granule_gp::sift_r3_mcxt_switch;
+use crate::f2::storage::common::{
+    err_from_buf, invalid_err, scope_alloc, scope_free, status_from_eb,
+};
+use crate::f2::storage::granule::part::write::{
     granule_summarize_impl, part_add_tstride_section_impl, part_encode_schema_impl,
     rows_granule_len_impl, sift_granule_xid_bounds, sift_part_add_section,
     sift_part_compressible_bytes,
 };
-use crate::r3_f2_gp_ffi::granule_part_ffi::write_abi::*;
-use crate::r3_f2_gp_ffi::rowbuf_ffi::sift_r3_rb_alloc;
-use crate::r3_f2_gp_ffi::{err_from_buf, invalid_err, scope_alloc, scope_free, status_from_eb};
+use crate::f2::storage::granule::part::write_abi::*;
+use crate::f2::storage::l0::rowbuf::sift_r3_rb_alloc;
 
 /// Private writer state allocated in `w.cx` (matches `struct SiftPartRowsWriter`).
 #[repr(C)]
@@ -92,16 +94,7 @@ pub struct CPartRowsWriter {
     pub dl: *mut c_void,
 }
 
-#[inline]
-fn inline_sec_bytes(secs: &[CSecInput], nsec: usize) -> u64 {
-    let mut b = 0u64;
-    for s in &secs[..nsec] {
-        if s.tag != SEC_GRANULES && s.tag != SEC_DICTS {
-            b += s.len;
-        }
-    }
-    b
-}
+use crate::f2::storage::granule::part::join::inline_sec_bytes;
 
 fn source_granules_match(rows: *const c_void, start: *const c_int, ng: c_int) -> bool {
     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
@@ -351,7 +344,7 @@ pub(crate) fn part_rows_writer_open_impl(
             crate::guard::host_try(|eb| {
                 // SAFETY: creates allocset context under `parent`.
                 unsafe {
-                    crate::r3_f2_gp_ffi::build_ffi::sift_r3_bs_allocset_create_try(
+                    crate::f2::storage::build::core::sift_r3_bs_allocset_create_try(
                         parent,
                         name.as_ptr(),
                         &mut out,
@@ -363,7 +356,7 @@ pub(crate) fn part_rows_writer_open_impl(
         };
     // SAFETY: reads `CurrentMemoryContext`.
     let cx = create_ctx(
-        unsafe { crate::r3_f2_gp_ffi::granule_abi::sift_r3_mcxt_current() },
+        unsafe { crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current() },
         c"sift part stream write",
     )?;
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
@@ -378,7 +371,7 @@ pub(crate) fn part_rows_writer_open_impl(
     };
     if w_raw.is_null() {
         // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        unsafe { crate::r3_f2_gp_ffi::rowbuf_ffi::sift_r3_rb_ctx_delete(cx) };
+        unsafe { crate::f2::storage::l0::rowbuf::sift_r3_rb_ctx_delete(cx) };
         return Err(err_from_buf(status_from_eb(&eb, SiftStatus::ErrOom), &eb));
     }
     let w = w_raw.cast::<CPartRowsWriter>();
@@ -386,7 +379,7 @@ pub(crate) fn part_rows_writer_open_impl(
         Ok(g) => g,
         Err(e) => {
             // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            unsafe { crate::r3_f2_gp_ffi::rowbuf_ffi::sift_r3_rb_ctx_delete(cx) };
+            unsafe { crate::f2::storage::l0::rowbuf::sift_r3_rb_ctx_delete(cx) };
             return Err(e);
         }
     };
@@ -517,7 +510,7 @@ pub(crate) fn part_rows_writer_append_impl(
                     && !w.rel.is_null()
                     && w.single_memory.is_null()
                     && minor >= SIFT_F2_FMT_2_4
-                    && cnt >= SIFT_FRAME_ROWS * 2,
+                    && cnt >= SIFT_FRAME_ROWS as i32 * 2,
                 _pad2: [0; 6],
             };
             // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
@@ -578,7 +571,7 @@ pub(crate) fn part_rows_writer_append_impl(
             }
             // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
             unsafe {
-                crate::r3_f2_gp_ffi::rowbuf_ffi::sift_r3_rb_ctx_reset(w.granule_cx);
+                crate::f2::storage::l0::rowbuf::sift_r3_rb_ctx_reset(w.granule_cx);
                 w.granule = CPartBuf {
                     data: ptr::null_mut(),
                     len: 0,

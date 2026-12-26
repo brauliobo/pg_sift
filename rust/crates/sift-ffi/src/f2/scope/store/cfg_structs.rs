@@ -24,35 +24,9 @@ use super::map_cells::CSiftScopeMapMeasure;
 use super::over_core::{CSiftMeasMask, SIFT_SCOPE_MEAS_CAP};
 use super::structs::CScopeCfg;
 
-/// Exact C ABI mirror of `SiftColDef` (40 bytes).
-#[repr(C)]
-#[derive(Copy, Clone)]
-pub(crate) struct CColDef {
-    pub id: i16,
-    pub parent: i16,
-    pub kind: u8,
-    pub store: u8,
-    pub flags: u16,
-    pub attno: i16,
-    pub col_type: u8,
-    pub _pad0: [u8; 5],
-    pub path: *const c_char,
-    pub scale: i8,
-    pub lanes: u8,
-    pub lane: u8,
-    pub _pad2: [u8; 5],
-    pub name: *const c_char,
-}
+pub(crate) use crate::f2::storage::abi::base::CColDef;
 
-/// Exact C ABI mirror of `SiftColSchema` (48 bytes).
-#[repr(C)]
-pub(crate) struct CColSchema {
-    pub _pad0: [u8; 16],
-    pub cols: *const CColDef,
-    pub _pad1: [u8; 16],
-    pub hash: u32,
-    pub _pad2: u32,
-}
+pub(crate) use crate::f2::preagg::api::abi::CColSchema;
 
 /// Exact C ABI mirror of `SiftF2Store.spec` (`SiftStoreSpec`, 176 bytes).
 #[repr(C)]
@@ -114,17 +88,9 @@ pub(crate) struct CF2Store {
     pub host_data: *const c_void,
 }
 
-/// Exact C ABI mirror of `SiftScopeSpec` (96 bytes).
-#[repr(C)]
-pub(crate) struct CScopeSpec {
-    pub key_name: *const c_char,
-    pub _pad0: [u8; 64],
-    pub cols: *const c_void,
-    pub _pad1: [u8; 16],
-}
+pub(crate) use crate::f2::scope::store::structs::CScopeKeyDecl;
 
 /// Exact C ABI mirror of `SiftScopeOptions` (56 bytes).
-#[allow(unused_imports)]
 pub(crate) use crate::f2::scope::store::w6_structs::CScopeOptions;
 
 /// Exact C ABI mirror of `SiftScopeMeasureOption` (24 bytes).
@@ -148,19 +114,15 @@ pub(crate) struct CScopeMapMeasures {
 }
 
 /// Exact C ABI mirror of `SiftRowBuf` (272 bytes).
-#[allow(unused_imports)]
 pub(crate) use crate::f2::storage::l0::rowbuf::CRowBuf;
 
 /// Exact C ABI mirror of `SiftP1ScopeCol` (312 bytes).
-#[allow(unused_imports)]
 pub(crate) use crate::f2::storage::codec::p1::CP1ScopeCol;
 
 /// Exact C ABI mirror of `SiftBuildSharedCodecs` (13616 bytes).
-#[allow(unused_imports)]
 pub(crate) use crate::f2::storage::codec::p1::CBuildSharedCodecs;
 
 /// Exact C ABI mirror of `SiftPartDict` (40 bytes).
-#[allow(unused_imports)]
 pub(crate) use crate::f2::storage::abi::base::CPartDict;
 
 /// Exact C ABI mirror of `SiftPreaggCubeDesc` (152 bytes).
@@ -177,22 +139,19 @@ pub(crate) struct CPreaggCubeDesc {
 
 /// Exact C ABI mirror of `SiftPreaggPart` header + cubes prefix.
 #[repr(C)]
-pub(crate) struct CPreaggPartPrefix {
+pub(crate) struct CPreaggCubesPrefix {
     pub _pad0: [u8; 8],
     pub hdr_pad: [u8; 32],
     pub cube: [CPreaggCubeDesc; 48],
 }
 
 /// Exact C ABI mirror of `SiftChunkRef` (16 bytes).
-#[allow(unused_imports)]
 pub(crate) use crate::abi::sift_types::SiftChunkRef as CChunkRef;
 
 /// Exact C ABI mirror of `SiftGranuleHeader` (16 bytes, flexible `chunks[]` follows).
-#[allow(unused_imports)]
 pub(crate) use crate::f2::storage::abi::granule::CGranuleHeader;
 
 /// Exact C ABI mirror of `SiftGranuleView` (64 bytes).
-#[allow(unused_imports)]
 pub(crate) use crate::f2::storage::abi::granule::CGranuleView;
 
 /// Exact C ABI mirror of `SiftF2sGranView` (168 bytes).
@@ -222,7 +181,7 @@ pub(crate) struct CScopeCfgFull {
     pub ord: i32,
     pub summary: CRelFileLocator,
     pub owner: *mut c_void,
-    pub spec: *const CScopeSpec,
+    pub spec: *const CScopeKeyDecl,
     pub mem: *mut c_void,
     pub member_leaf: i32,
     pub time_leaf: i32,
@@ -273,8 +232,8 @@ const _: () = {
     assert!(offset_of!(CF2Store, scopes) == 328);
     assert!(offset_of!(CF2Store, spec) == 408);
     assert!(offset_of!(CF2Store, host_data) == 584);
-    assert!(size_of::<CScopeSpec>() == 96);
-    assert!(offset_of!(CScopeSpec, cols) == 72);
+    assert!(size_of::<CScopeKeyDecl>() == 96);
+    assert!(offset_of!(CScopeKeyDecl, cols) == 72);
     assert!(size_of::<CScopeOptions>() == 56);
     assert!(size_of::<CScopeMeasureOption>() == 24);
     assert!(size_of::<CScopeMapMeasures>() == 13320);
@@ -315,17 +274,15 @@ pub(crate) unsafe fn sift_pg_preagg_bucket_check(
 pub(crate) use sift_f2_def_map_key as sift_pg_def_map_key;
 pub(crate) use sift_scope_time_leaf as sift_pg_scope_time_leaf;
 
-#[allow(dead_code)]
 #[inline]
 pub(crate) unsafe fn sift_scope_time_leaf(cols: *const CColDef, ncols: i32) -> i32 {
     unsafe { crate::col::scope::tramps::sift_scope_time_leaf(cols.cast(), ncols) }
 }
 
-#[allow(dead_code)]
 #[inline]
 pub(crate) unsafe fn sift_f2_def_map_key(d: *const CColDef) -> bool {
     // SAFETY: calls `sift-ffi` Rust implementation directly.
-    unsafe { crate::f2d_storage_ffi::f2_root_rel_ffi::rel::sift_f2_def_map_key(d.cast()) }
+    unsafe { crate::f2::storage::root::rel::rel::sift_f2_def_map_key(d.cast()) }
 }
 
 #[inline]

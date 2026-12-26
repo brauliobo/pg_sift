@@ -10,21 +10,17 @@ pub use eval::*;
 pub(crate) use set::set_meets_i64;
 pub use set::*;
 
-use core::cmp::Ordering;
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_char, c_void};
 use core::mem::size_of;
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_abi::HostMemCtx;
 
-use crate::f2_part_l0_ffi::zone_verdict::SiftColPred;
-use crate::f2e_f2agg_ffi::pred_ext::SiftIinSet;
-use crate::f2e_f2agg_ffi::{fmix64, fnv1a_64};
-use crate::flip5_agg_exec::CSiftGranuleDict;
-use crate::flip7_core_root::col_shape::sift_colw_alts;
-use crate::shred::{sift_like_find, sift_like_has_high};
-use crate::shred::{sift_like_needle_borrow, sift_like_test};
+use crate::f2::agg::common::{fmix64, fnv1a_64};
+use crate::f2::agg::source::pred_ext::SiftIinSet;
+use crate::f2::storage::l0::zone_verdict::SiftColPred;
+use crate::shred::{sift_like_find, sift_like_has_high, sift_like_needle_borrow, sift_like_test};
+use crate::sys::root::col::shape::sift_colw_alts;
 use sift_abi::SiftErrBuf;
 use sift_abi::agg::{SIFT_CELL_INT, SIFT_CELL_STR};
 use sift_abi::col::{
@@ -40,9 +36,12 @@ use sift_abi::col::{
 };
 
 // Verdict (`src/col/f2/pred/pred.h`)
-pub const V_NO: u32 = 0;
-pub const V_YES: u32 = 1;
-pub const V_MAYBE: u32 = 2;
+
+pub use crate::f2::consts::V_NO;
+
+pub use crate::f2::consts::V_YES;
+
+pub use crate::f2::consts::V_MAYBE;
 
 const SIFT_PRED_SET_MIN_VALS: i32 = 9;
 
@@ -57,7 +56,6 @@ const SIFT_PRED_SET_MIN_VALS: i32 = 9;
 // SiftColTag (`src/col/api/leaf.h`)
 
 // SiftColShape (`src/col/api/leaf.h`)
-#[allow(unused_imports)]
 use crate::abi::consts::SIFT_COL_SHAPE_INET;
 
 // SiftColWVerdict (`src/col/api/source.h`)
@@ -119,23 +117,7 @@ pub struct CSiftPredSet {
     pub needle: CSiftLikeNeedle,
 }
 
-/// C-ABI mirror of `ColView` (`src/core/scan_types.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CColView {
-    pub kind: u32,
-    pub i: *const i64,
-    pub f: *const f64,
-    pub s: *const *const c_char,
-    pub slen: *const u32,
-    pub isnull: *const bool,
-    pub tag: *const u8,
-    pub keyp: *const bool,
-    pub xpay: *const *const c_char,
-    pub xplen: *const u32,
-    pub dcode: *const u32,
-    pub dict: *const CSiftGranuleDict,
-}
+pub use crate::f2::storage::abi::structs::CColView;
 
 /// C-ABI mirror of `SiftColWTest` (`src/col/api/source.h`).
 #[repr(C)]
@@ -168,50 +150,16 @@ unsafe extern "C" {
 
     fn sift_f2e_pg_ctype_is_c(collid: u32, err: *mut SiftErrBuf) -> bool;
 }
-#[allow(unused_imports)]
-use crate::pg::externs::sift_f2e_pg_collation_ascii_lower;
-#[allow(unused_imports)]
-use crate::pg::externs::sift_f2e_pg_varlena_bytes;
+use crate::pg::externs::{sift_f2e_pg_collation_ascii_lower, sift_f2e_pg_varlena_bytes};
 
 #[inline]
 unsafe fn sift_f2e_pg_collation_deterministic(collid: u32, err: *mut SiftErrBuf) -> bool {
     unsafe { crate::f2::agg::proj::ctx_key::sift_f2e_pg_collation_deterministic(collid, err) }
 }
 
-#[inline]
-unsafe fn sift_f2e_pg_collate_is_c(collid: u32) -> bool {
-    unsafe { crate::f2::agg::proj::ctx_key::sift_f2e_pg_collate_is_c(collid) }
-}
+use crate::f2::agg::scan::fill::pg_scan_host::sift_f2e_pg_collate_is_c;
 
-/// Bytewise string comparison (`sift_f2_str_cmp`).
-///
-/// # Safety
-/// `a` must be readable for `alen` bytes when `alen > 0`; `b` for `blen` bytes when `blen > 0`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2_str_cmp(
-    a: *const c_char,
-    alen: u32,
-    b: *const c_char,
-    blen: u32,
-) -> c_int {
-    let sa = if alen == 0 {
-        &[][..]
-    } else {
-        // SAFETY: caller guarantees `a` is valid for `alen` bytes.
-        unsafe { slice::from_raw_parts(a.cast::<u8>(), alen as usize) }
-    };
-    let sb = if blen == 0 {
-        &[][..]
-    } else {
-        // SAFETY: caller guarantees `b` is valid for `blen` bytes.
-        unsafe { slice::from_raw_parts(b.cast::<u8>(), blen as usize) }
-    };
-    match sa.cmp(sb) {
-        Ordering::Less => -1,
-        Ordering::Equal => 0,
-        Ordering::Greater => 1,
-    }
-}
+pub use crate::f2::storage::common::sift_f2_str_cmp;
 
 #[inline]
 const fn cmp_op(op: u32, c: i32) -> bool {

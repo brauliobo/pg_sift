@@ -31,7 +31,7 @@ pub(crate) unsafe fn sift_host_lookup_fill_dirty_view(
                 let keys_p = unsafe { *(dst.cast::<*const i64>()) };
                 let keys_n = unsafe { *(dst.add(24).cast::<u32>()) };
                 crate::guard::host_try(|eb| unsafe {
-                    crate::r3_f2_pc_ffi::lookup_build_read_ffi::sift_rs_lookup_bloom_union(
+                    crate::f2::storage::lookup::build_read::sift_rs_lookup_bloom_union(
                         keys_p, keys_n, bloom, eb,
                     )
                 })?;
@@ -65,7 +65,7 @@ pub(crate) unsafe fn sift_host_lookup_fill_dirty_view(
             ev.entity_unkeyed_add = ent.has_unkeyed_add;
             ev.entity_unchanged = ent.unchanged;
             copy_bloom(
-                &ent.keys,
+                unsafe { &*(&raw const ent.keys).cast() },
                 (&raw mut ev.entity_ids).cast(),
                 ev.entity_exact && !ev.entity_unchanged,
                 &mut ev.entity_bloom_union,
@@ -81,12 +81,12 @@ pub(crate) unsafe fn sift_host_lookup_fill_dirty_view(
             ev.lookup_exact = lk.ok && lk.map_exact;
             ev.lookup_unchanged = lk.unchanged;
             copy_bloom(
-                &lk.map_hashes,
+                unsafe { &*(&raw const lk.map_hashes).cast() },
                 (&raw mut ev.map_hashes).cast(),
                 ev.lookup_exact && !ev.lookup_unchanged,
                 &mut ev.map_bloom_union,
             )?;
-            let _ = call_b(2, &[lk.keys.as_mut_ptr().cast()], &[], &[0, 13])?;
+            let _ = call_b(2, &[(&raw mut lk.keys).cast()], &[], &[0, 13])?;
         }
         Ok(true)
     })
@@ -280,7 +280,7 @@ pub(crate) unsafe fn sift_host_lookup_begin_for_index(
                         sd.i[1] = 12;
                         sd.p[0] = unsafe { rcols.add(c * 120) }.cast_mut().cast();
                         sd.i[2] = i64::from(rnrows);
-                        sd.i[3] = SIFT_PAG_DERIVED_CARD;
+                        sd.i[3] = SIFT_PAG_DERIVED_CARD as i64;
                         leaf_b(2, &mut sd)?;
                         unsafe { *card.add(c) = sd.u[0] as u8 };
                     }
@@ -398,7 +398,7 @@ pub(crate) unsafe fn sift_derived_cache_prefetch_fks(
         let last_fk_valid = unsafe { *ptrs[4].cast::<u8>().add(16).cast::<bool>() };
         let mut m = 0i32;
         crate::guard::host_try(|eb| unsafe {
-            crate::r3_f2_pc_ffi::lookup_decl_cache_ffi::sift_rs_entity_filter_missing_fks(
+            crate::f2::storage::lookup::decl_cache::sift_rs_entity_filter_missing_fks(
                 (*c).rs_cache,
                 fks,
                 nfks,
@@ -410,14 +410,6 @@ pub(crate) unsafe fn sift_derived_cache_prefetch_fks(
         })?;
         if m < 2 {
             return Ok(());
-        }
-        #[repr(C)]
-        struct PkMeta {
-            ty: u32,
-            eq: u32,
-            typlen: i16,
-            byval: bool,
-            align: u8,
         }
         let pm = unsafe { &*ptrs[1].cast::<PkMeta>() };
         let coll = unsafe { *(qa(0, eidx, ptr::null(), 18) as *const u32) };
@@ -557,7 +549,7 @@ pub unsafe extern "C" fn sift_list_lookup_reset(index: *mut c_void, before: u64)
             return Ok(());
         }
         let d = list_lookup_parse_rs(lookup, unnest)?
-            .cast::<crate::r3_f2_pc_ffi::lookup_decl_cache_ffi::CListLookupDecl>();
+            .cast::<crate::f2::storage::lookup::decl_cache::CListLookupDecl>();
         let e1 = call_b(1, &[index], &[], &[4, PDL_ANUM_INDPRED])?;
         let e2 = call_b(1, &[index], &[], &[4, PDL_ANUM_INDPRS])?;
         let fact = rel_indrelid(index);

@@ -10,25 +10,25 @@ use sift_f2_l0::l0_stage_algo::{stage_del_run_extent, stage_dels_lower_bound};
 use sift_f2_l0::pend_del::{SIFT_PD_TID_SUCC, SIFT_PD_TID_UPDATED};
 use sift_f2_l0::wire::SIFT_BOUND_BYTES;
 
-use crate::f2d_storage_ffi::abi::CPendDelRec;
-use crate::r3_f2_gp_ffi::del_ops_ffi::route_slab::{
+use crate::f2::storage::abi::base::CPendDelRec;
+use crate::f2::storage::abi::granule_gp::sift_r3_mcxt_switch;
+use crate::f2::storage::common::{err_from_buf, raw_slice, raw_slice_mut, scope_alloc, scope_free};
+use crate::f2::storage::granule::part::write_abi::xid_is_normal;
+use crate::f2::storage::l0::del_ops::route_slab::{
     sift_r3_del_route, sift_r3_del_route_finish, sift_r3_del_route_range,
 };
-use crate::r3_f2_gp_ffi::delvec_ffi::sift_r3_dv_alloc_scratch_cx;
-use crate::r3_f2_gp_ffi::granule_abi::sift_r3_mcxt_switch;
-use crate::r3_f2_gp_ffi::granule_part_ffi::write_abi::xid_is_normal;
-use crate::r3_f2_gp_ffi::l0_ffi::hot::sift_r3_l0_lock_range;
-use crate::r3_f2_gp_ffi::l0_ffi::stage_del::sift_r3_stage_del_index_reset;
-use crate::r3_f2_gp_ffi::l0_ffi::{
+use crate::f2::storage::l0::delvec::sift_r3_dv_alloc_scratch_cx;
+use crate::f2::storage::l0::ops::hot::sift_r3_l0_lock_range;
+use crate::f2::storage::l0::ops::stage_del::sift_r3_stage_del_index_reset;
+use crate::f2::storage::l0::ops::{
     CStageDel, CStagePart, sift_r3_l0_manifest_lock_part_try, sift_r3_l0_manifest_route_try,
     sift_r3_l0_part_lock_release, st_dels, st_dels_disordered_mut, st_ndels_mut, st_routing_mut,
     st_spec,
 };
-use crate::r3_f2_gp_ffi::rowbuf_ffi::sift_r3_rb_ctx_delete;
-use crate::r3_f2_gp_ffi::uniq_ffi::{
+use crate::f2::storage::l0::rowbuf::sift_r3_rb_ctx_delete;
+use crate::f2::storage::l0::uniq::{
     CRelFileLocator, sift_r3_uniq_cur_subxid, sift_r3_uniq_rel_locator, sift_r3_uniq_top_xact_cx,
 };
-use crate::r3_f2_gp_ffi::{err_from_buf, raw_slice, raw_slice_mut, scope_alloc, scope_free};
 
 use crate::f2::storage::abi::consts::PART_LOCK_CHANGE;
 
@@ -41,7 +41,7 @@ use super::stage_flush_orch::{
     sift_r3_sf_on_stage_written_try, sift_r3_sf_release_rb_wide, write_stage_rust,
 };
 
-pub use crate::r3_f2_gp_ffi::l0_ffi::pg_stage::{
+pub use crate::f2::storage::l0::ops::pg_stage::{
     sift_r3_sf_conflict_in_page_try, sift_r3_sf_del_flush_aux, sift_r3_sf_is_serializable,
     sift_r3_sf_register_layout_cbs_try,
 };
@@ -587,15 +587,15 @@ pub(crate) unsafe fn sift_r3_sf_bulk_check_try(
     p: *mut CStagePart,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    use crate::f2d_storage_ffi::f2_root_ffi::sift_batch_flush_rows;
-    use crate::r3_f2_gp_ffi::l0_ffi::stage::{
+    use crate::f2::storage::l0::ops::stage::{
         st_bulk_budget_mut, st_bulk_rows_mut, st_mem_bytes_mut, st_total_rows_mut,
     };
-    use crate::r3_f2_gp_ffi::l0_ffi::stage_part::sift_r3_stage_renew_part;
-    use crate::r3_f2_gp_ffi::l0_ffi::{
+    use crate::f2::storage::l0::ops::stage_part::sift_r3_stage_renew_part;
+    use crate::f2::storage::l0::ops::{
         SIFT_L0_MOVED, rb_mem_bytes, rb_n, st_nparts_mut, st_parts_slot,
     };
-    use crate::r3_f2_gp_ffi::uniq_ffi::shm::sift_uniq_shm_release;
+    use crate::f2::storage::l0::uniq::shm::sift_uniq_shm_release;
+    use crate::f2::storage::root::entry::sift_batch_flush_rows;
 
     let pr = unsafe { &*p };
     let pn = rb_n(pr.rb);
@@ -669,11 +669,12 @@ pub(crate) unsafe fn sift_r3_sf_flush_rows_try(
     at_end: bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    use crate::r3_f2_gp_ffi::l0_ffi::st_nparts_mut;
-    use crate::r3_f2_gp_ffi::l0_ffi::stage::{
+    use crate::f2::storage::l0::ops::st_nparts_mut;
+    use crate::f2::storage::l0::ops::stage::{
         sift_r3_stg_cdi_changed, sift_r3_stg_host_event_try, st_host_stage,
     };
-    const SIFT_STAGE_FLUSH: c_int = 1;
+
+    use crate::f2::consts::SIFT_STAGE_FLUSH;
     const SIFT_STAGE_FLUSH_AT_END: c_int = 2;
 
     let any = unsafe { *st_nparts_mut(st) > 0 || *st_ndels_mut(st) > 0 };
@@ -698,7 +699,7 @@ pub(crate) unsafe fn sift_r3_sf_flush_rows_try(
         let ev = if at_end {
             SIFT_STAGE_FLUSH_AT_END
         } else {
-            SIFT_STAGE_FLUSH
+            SIFT_STAGE_FLUSH as i32
         };
         let rc = unsafe { sift_r3_stg_host_event_try(rel, st, ev, 0, 0, err) };
         if rc != SiftStatus::Ok {
@@ -715,7 +716,7 @@ pub(crate) unsafe fn sift_r3_sf_flush_rows_try(
 }
 
 pub(super) unsafe fn disarm_wide(rb_raw: *mut c_void, r0: c_int, r1: c_int) {
-    use crate::f2d_storage_ffi::abi_structs::CSiftRowBuf;
+    use crate::f2::storage::abi::structs::CSiftRowBuf;
     use sift_abi::col::{SIFT_COLTAG_NONE, SIFT_COLTAG_WIDE_BLOB};
     if rb_raw.is_null() {
         return;

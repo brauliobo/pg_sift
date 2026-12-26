@@ -5,7 +5,6 @@
 
 #[path = "refresh_main_rt_b.rs"]
 mod b;
-#[allow(unused_imports)]
 pub use self::b::*;
 
 pub(super) use core::ffi::{CStr, c_char, c_void};
@@ -15,6 +14,7 @@ pub(super) use core::ptr;
 pub(super) use sift_abi::SiftErrBuf;
 
 pub(super) use crate::c_host::{sift_host_alloc, sift_host_check_interrupts, sift_host_free};
+pub(super) use crate::f1::conn::{SiftConnKeysC, sift_conn_keys_free};
 pub(super) use crate::f2::cube::abi::{
     SiftScopeMetaC, SiftScopePairMapC, SiftScopePartSwapC, SiftScopeRowHitsC, SiftScopeSecEntryC,
     SiftScopeTrailerC, SiftScopeWriteC, StringInfoDataC,
@@ -26,9 +26,8 @@ pub(super) use crate::f2::cube::route_api::object::sift_scope_meta_close;
 pub(super) use crate::f2::cube::route_api::{
     sift_scope_member_keys_exact, sift_scope_member_pairmap,
 };
-pub(super) use crate::f2_derived_compact_ffi::SiftPartDesc;
-pub(super) use crate::r3_f1_bm_ffi::conn::{SiftConnKeysC, sift_conn_keys_free};
-pub(super) use crate::r3_f2_pc_ffi::pg_rs_call;
+pub(super) use crate::f2::storage::abi::SiftPartDesc;
+pub(super) use crate::f2::storage::common::pg_rs_call;
 
 pub(super) use super::absorb::sift_f2s_absorbs;
 pub(super) use super::absorb_rt::{
@@ -95,8 +94,7 @@ pub(super) use super::w6_structs::*;
 pub(super) use super::{SIFT_SCOPE_CHUNK_BYTES, SIFT_SCOPE_SECTIONS_CAP};
 
 pub(super) const SIFT_F2S_VIEW_OLD: i32 = 1;
-pub(super) use crate::f2::scope::common::SIFT_CONN_OK;
-pub(super) use crate::f2::scope::common::SIFT_F2S_VIEW_TAKEN;
+pub(super) use crate::f2::scope::common::{SIFT_CONN_OK, SIFT_F2S_VIEW_TAKEN};
 pub(super) const SCOPE_REFRESH_DUE: i32 = 0;
 pub(super) const SCOPE_REFRESH_FORCED: i32 = 1;
 pub(super) const SCOPE_REFRESH_MERGED: i32 = 2;

@@ -18,30 +18,30 @@ use sift_f2_tier::nvmeseg::{CHUNK_MAGIC, ChunkTrailer};
 use sift_f2_tier::wire::SIFT_TIER_MAX_RUN_BYTES;
 use sift_host::SiftError;
 
-use crate::f2_store::tier::core::{SIFT_TIER_E_ARG, SIFT_TIER_OK, SiftTierErrC, write_tier_err};
-use crate::f2_store::tier::obj::SiftTierPartRefC;
+use crate::f2::storage::tier::core::{SIFT_TIER_E_ARG, SIFT_TIER_OK, SiftTierErrC, write_tier_err};
+use crate::f2::storage::tier::obj::SiftTierPartRefC;
 use crate::ffi_guard;
 use crate::guard::opt_slice_mut;
 
-use crate::f2_store::tier::cache::{
+use crate::f2::storage::tier::cache::{
     AcquireExternalFD, CSiftTierCache, ReleaseExternalFD, TierCacheHost, adopt_peer, c_dir_str,
     check_interrupts, drop_entry, evict_down_to, evict_for_quota, fc_shm_unpin_unlink, host_mut,
     publish_entry, record_fetched, sift_fc_shm_pin_loc, sift_fc_shm_remove,
     sift_tier_cache_quota_add, sync_stats,
 };
-use crate::f2_store::tier::io::{CTierBackend, CTierRangeGet};
-use crate::f2_store::tier::nvmeseg::{
+use crate::f2::storage::tier::io::{CTierBackend, CTierRangeGet};
+use crate::f2::storage::tier::nvmeseg::{
     CFcLoc, nvme_read_chunk_rs, nvme_store_chunk_rs, pread_exact,
 };
-use crate::f2_store::tier::upload::CTierReadStage;
+use crate::f2::storage::tier::upload::CTierReadStage;
 
 const ENOSPC: i32 = 28;
 const EDQUOT: i32 = 122;
 
 static CHK_TMP_SERIAL: AtomicU32 = AtomicU32::new(0);
 
-pub(crate) use crate::f2_store::tier::policy::op_dispatch::sift_r3_be_has_get_batch;
-use crate::f2_store::tier::policy::op_dispatch::{sift_r3_be_get_batch_try, sift_r3_be_get_try};
+pub(crate) use crate::f2::storage::tier::policy::op_dispatch::sift_r3_be_has_get_batch;
+use crate::f2::storage::tier::policy::op_dispatch::{sift_r3_be_get_batch_try, sift_r3_be_get_try};
 
 unsafe extern "C" {
     fn futimens(fd: c_int, times: *const c_void) -> c_int;

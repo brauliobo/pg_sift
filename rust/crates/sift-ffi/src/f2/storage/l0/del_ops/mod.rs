@@ -21,60 +21,49 @@ pub use pg_leaf::{
     sift_r3_del_xid_in_progress,
 };
 
-#[allow(unused_imports)]
 pub use bulk_helpers::*;
 
-#[allow(unused_imports)]
 pub use delete::*;
-#[allow(unused_imports)]
 pub use pend::*;
-#[allow(unused_imports)]
 pub use pend_xlog::*;
-#[allow(unused_imports)]
 pub use route_slab::*;
 
 use core::ffi::{c_int, c_void};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
-use crate::f2d_storage_ffi::abi::CPendDelRec;
-use crate::r3_f2_gp_ffi::delvec_ffi::CChainStamp;
+use crate::f2::storage::abi::base::CPendDelRec;
+use crate::f2::storage::l0::delvec::CChainStamp;
 
-#[allow(unused_imports)]
 pub use crate::abi::consts::SIFT_PEND_DEL_REV;
-#[allow(unused_imports)]
 pub use crate::f2::consts::SIFT_PEND_DEL_MAGIC;
-pub use crate::f2::storage::abi::consts::SIFT_PEND_DEL_SEALED;
-pub use crate::f2::storage::abi::consts::SIFT_PEND_DEL_SETTLED;
+pub use crate::f2::storage::abi::consts::{SIFT_PEND_DEL_SEALED, SIFT_PEND_DEL_SETTLED};
 pub const SIFT_PEND_DEL_PLAIN: u16 = 1 << 4;
 pub use crate::f2::storage::abi::consts::SIFT_PEND_DEL_WAITING;
-pub const SIFT_PEND_DEL_WAIT_INDEX: u16 = 1 << 6;
+
+pub use crate::f2::consts::SIFT_PEND_DEL_WAIT_INDEX;
 pub use crate::f2::storage::abi::consts::SIFT_PEND_DEL_WAIT_SLAB;
 pub const SIFT_PEND_DEL_WAIT_MASK: u16 =
     SIFT_PEND_DEL_WAITING | SIFT_PEND_DEL_WAIT_INDEX | SIFT_PEND_DEL_WAIT_SLAB;
-#[allow(unused_imports)]
 pub use crate::f2::consts::SIFT_PEND_DEL_FOLD_PAGES;
 pub const SIFT_PEND_DEL_PAGES_SHIFT: u32 = 8;
 pub const SIFT_PEND_DEL_PAGES_MASK: u16 = 0xFF00;
-pub const SIFT_PEND_DEL_CAP: usize = 507;
+
+pub use crate::f2::consts::SIFT_PEND_DEL_CAP;
 pub const SIFT_BULK_DEL_MIN: c_int = 64;
 pub const SIFT_DEL_FINISH_TRIES: c_int = 16;
 
-#[allow(unused_imports)]
 pub use crate::abi::consts::SIFT_PD_TID_UPDATED;
-pub use crate::f2::storage::abi::consts::SIFT_PD_TID_MASK;
-pub use crate::f2::storage::abi::consts::SIFT_PD_TID_SUCC;
+pub use crate::f2::storage::abi::consts::{SIFT_PD_TID_MASK, SIFT_PD_TID_SUCC};
 pub const SIFT_PD_TID_RUN: u64 = 1u64 << 61;
 
-pub use crate::f2::storage::abi::consts::SIFT_DEL_SLAB_BUSY;
-pub use crate::f2::storage::abi::consts::SIFT_L0_SLAB_FLUSH_ROWS;
-pub use crate::f2::storage::abi::consts::SIFT_SLAB_ABSENT;
-pub use crate::f2::storage::abi::consts::SIFT_SLAB_DUE;
-pub use crate::f2::storage::abi::consts::SIFT_SLAB_WAITING;
+pub use crate::f2::storage::abi::consts::{
+    SIFT_DEL_SLAB_BUSY, SIFT_L0_SLAB_FLUSH_ROWS, SIFT_SLAB_ABSENT, SIFT_SLAB_DUE, SIFT_SLAB_WAITING,
+};
 pub const SIFT_L0_GRACE_PAGES: u32 = 8;
-pub use crate::f2::storage::abi::consts::SIFT_L0_SLAB_HEAPREF;
-pub use crate::f2::storage::abi::consts::SIFT_PD_CHAIN_ALL;
-pub use crate::f2::storage::abi::consts::SIFT_PD_CHAIN_UNSETTLED;
+pub use crate::f2::storage::abi::consts::{
+    SIFT_L0_SLAB_HEAPREF, SIFT_PD_CHAIN_ALL, SIFT_PD_CHAIN_UNSETTLED,
+};
 pub const PD_MAX_RECS: c_int = (u16::MAX as c_int) - 1;
 
 /// C-ABI mirror of `SiftPendDelPageData` header (32 bytes before `recs[]`).
@@ -156,7 +145,7 @@ const _: () = assert!(core::mem::size_of::<CSlabDue>() == 16);
 /// Safe in PostgreSQL backend context.
 #[inline]
 pub unsafe fn sift_r3_del_xid_to_fxid(xid: u32) -> u64 {
-    crate::f2d_storage_ffi::granule_core_ffi::sift_xid_to_fxid(xid)
+    crate::f2::storage::granule::core::sift_xid_to_fxid(xid)
 }
 
 /// Initializes a pending-delete page header directly in Rust (`SIFT_PT_PEND_DEL`).
@@ -166,9 +155,9 @@ pub unsafe fn sift_r3_del_xid_to_fxid(xid: u32) -> u64 {
 #[inline]
 pub unsafe fn sift_r3_del_page_init_pend(page: *mut u8, gen_id: u64, part_id: u32) {
     unsafe {
-        crate::r3_f2_gp_ffi::f2_part_ffi::format_abi::sift_r3_pf_page_init_part(
+        crate::f2::storage::part::base::format_abi::sift_r3_pf_page_init_part(
             page.cast(),
-            crate::r3_f2_gp_ffi::l0_ffi::SIFT_PT_PEND_DEL,
+            crate::f2::storage::l0::ops::SIFT_PT_PEND_DEL,
             gen_id,
             part_id,
         );
@@ -181,20 +170,10 @@ pub unsafe fn sift_r3_del_page_init_pend(page: *mut u8, gen_id: u64, part_id: u3
 /// `page` must point to a valid 8192-byte Sift page.
 #[inline]
 pub unsafe fn sift_r3_del_page_get_used(page: *const u8) -> u32 {
-    unsafe { crate::r3_f2_gp_ffi::f2_part_ffi::format_abi::sift_r3_pf_page_get_used(page.cast()) }
+    unsafe { crate::f2::storage::part::base::format_abi::sift_r3_pf_page_get_used(page.cast()) }
 }
 
-/// Sets `SiftPageSetUsed(page, used)` and seals CRC32C directly in Rust.
-///
-/// # Safety
-/// `page` must point to a valid writable 8192-byte Sift page.
-#[inline]
-pub unsafe fn sift_r3_del_page_set_used_seal(page: *mut u8, used: u32) {
-    unsafe {
-        crate::r3_f2_gp_ffi::f2_part_ffi::format_abi::sift_r3_pf_page_set_used(page.cast(), used);
-        crate::r3_f2_gp_ffi::f2_part_ffi::format_abi::sift_r3_pf_page_seal(page.cast());
-    }
-}
+pub use crate::f2::storage::build::hooks::sift_f2d_page_seal_used as sift_r3_del_page_set_used_seal;
 
 /// Direct Rust call to `sift_part_lock_mode_held` (`SIFT_PART_CHANGE = 20986`, `ExclusiveLock = 7`).
 ///
@@ -202,9 +181,7 @@ pub unsafe fn sift_r3_del_page_set_used_seal(page: *mut u8, used: u32) {
 /// `rel` must be a valid PG `Relation`.
 #[inline]
 pub unsafe fn sift_r3_del_part_lock_held(rel: *mut c_void, part_id: u64) -> bool {
-    unsafe {
-        crate::r3_core_ffi::part_lock::sift_part_lock_mode_held(rel, part_id as u32, 20986, 7)
-    }
+    unsafe { crate::sys::crt::part_lock::sift_part_lock_mode_held(rel, part_id as u32, 20986, 7) }
 }
 
 /// Direct C-ABI entrypoints replacing trampolines in `f2_del_pg_ops.c` & `f2_del_pg_bulk.c`.
@@ -215,14 +192,13 @@ pub unsafe extern "C" fn sift_pd_apply(
     enc: *const CPendDelRec,
 ) {
     unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call(core::ptr::null_mut(), |eb| {
+        crate::f2::storage::common::pg_rs_call(core::ptr::null_mut(), |eb| {
             pend_xlog::sift_r3_pd_apply(page, rec, enc, eb)
         });
     }
 }
 
 #[allow(clippy::too_many_arguments)]
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_pend_del_chain_ready_at(
     rel: *mut c_void,
     e: *const CPartitionEntryBuf,
@@ -235,7 +211,7 @@ pub unsafe extern "C" fn sift_pend_del_chain_ready_at(
     blocked_slab: *mut u32,
 ) -> bool {
     unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call_out(rel, false, |r, eb| {
+        crate::f2::storage::common::pg_rs_call_out(rel, false, |r, eb| {
             route_slab::sift_r3_pend_del_chain_ready_at(
                 rel,
                 e,
@@ -253,30 +229,6 @@ pub unsafe extern "C" fn sift_pend_del_chain_ready_at(
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_pend_del_chain_ready(
-    rel: *mut c_void,
-    e: *const CPartitionEntryBuf,
-    min_normal: c_int,
-    growing: c_int,
-    may_flush_slab: bool,
-) -> bool {
-    unsafe {
-        sift_pend_del_chain_ready_at(
-            rel,
-            e,
-            core::ptr::null(),
-            core::ptr::null(),
-            min_normal,
-            growing,
-            may_flush_slab,
-            false,
-            core::ptr::null_mut(),
-        )
-    }
-}
-
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_pend_del_worker_ready(
     rel: *mut c_void,
     e: *const CPartitionEntryBuf,
@@ -303,7 +255,7 @@ pub(crate) unsafe fn sift_l0_slab_due(
     horizon: u64,
 ) -> CSlabDue {
     unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call_out(rel, core::mem::zeroed(), |d, eb| {
+        crate::f2::storage::common::pg_rs_call_out(rel, core::mem::zeroed(), |d, eb| {
             route_slab::sift_r3_l0_slab_due(rel, entry, horizon, d, eb)
         })
     }
@@ -318,7 +270,7 @@ pub unsafe extern "C" fn sift_pend_del_read_live(
 ) -> *mut CPendDelRec {
     let mut s = sift_abi::pg::INVALID_BLOCK_NUMBER;
     unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call_out(rel, core::ptr::null_mut(), |r, eb| {
+        crate::f2::storage::common::pg_rs_call_out(rel, core::ptr::null_mut(), |r, eb| {
             pend::sift_r3_pend_del_read_chain(
                 rel,
                 part_id,
@@ -346,7 +298,7 @@ pub unsafe extern "C" fn sift_pend_del_stamp(
     scope: c_int,
 ) -> CChainStamp {
     unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call_out(rel, core::mem::zeroed(), |st, eb| {
+        crate::f2::storage::common::pg_rs_call_out(rel, core::mem::zeroed(), |st, eb| {
             pend::sift_r3_pend_del_stamp(rel, part_id, head, scope, st, eb)
         })
     }
@@ -387,7 +339,7 @@ pub(crate) unsafe fn sift_r3_del_l0_slab_flush_available_try(
 ) -> SiftStatus {
     // SAFETY: delegates to Rust `sift_r3_l0_slab_flush_available`.
     unsafe {
-        crate::r3_f2_gp_ffi::l0_ffi::slab_flush::sift_r3_l0_slab_flush_available(
+        crate::f2::storage::l0::ops::slab_flush::sift_r3_l0_slab_flush_available(
             rel,
             e.cast(),
             out,
@@ -440,7 +392,7 @@ pub(crate) unsafe fn sift_r3_del_l0_slab_flush_at_try(
     let mut ignored = false;
     // SAFETY: delegates to Rust `sift_r3_l0_slab_flush_at`.
     unsafe {
-        crate::r3_f2_gp_ffi::l0_ffi::slab_flush::sift_r3_l0_slab_flush_at(
+        crate::f2::storage::l0::ops::slab_flush::sift_r3_l0_slab_flush_at(
             rel,
             part_id,
             key_lo,

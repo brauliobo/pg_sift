@@ -3,7 +3,7 @@
 
 #![cfg(feature = "testing")]
 
-use core::ffi::{CStr, c_char};
+use core::ffi::c_char;
 use core::ptr;
 use std::cell::RefCell;
 
@@ -13,13 +13,7 @@ thread_local! {
     static TELEMETRY: RefCell<ScopeTestTelemetry> = RefCell::new(ScopeTestTelemetry::default());
 }
 
-fn cstr_opt<'a>(p: *const c_char) -> Option<&'a str> {
-    if p.is_null() {
-        return None;
-    }
-    // SAFETY: caller passes a valid NUL-terminated C string.
-    unsafe { CStr::from_ptr(p) }.to_str().ok()
-}
+use crate::f2::storage::tier::io::cstr_to_str as cstr_opt;
 
 /// Snapshot passed from C `SiftScopeBuildStats` (22 `u64` fields + `internal_rebuild_reason`).
 #[repr(C)]

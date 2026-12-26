@@ -13,28 +13,27 @@ use sift_f2_wire::page::{
 };
 use sift_host::SiftError;
 
-use crate::f2_fsm_manifest_ffi::core_io_ops::sift_rs_f2_meta_seal;
-use crate::f2_fsm_manifest_ffi::fsm_core::sift_fsm_build_root;
-use crate::f2_fsm_manifest_ffi::manifest_core::sift_partdir_build_root;
-use crate::f2_fsm_manifest_ffi::mf_io::CSiftStructRead;
-use crate::f2_fsm_manifest_ffi::mf_rt_read::{
+use crate::f2::manifest::core::sift_partdir_build_root;
+use crate::f2::manifest::core_io_ops::sift_rs_f2_meta_seal;
+use crate::f2::manifest::fsm_core::sift_fsm_build_root;
+use crate::f2::manifest::mf_io::CSiftStructRead;
+use crate::f2::manifest::mf_rt_read::{
     sift_struct_read_meta, struct_read_end_inner, struct_read_push_inner,
 };
-use crate::f2_fsm_manifest_ffi::pg_io::{
+use crate::f2::manifest::pg_io::{
     BUFFER_LOCK_EXCLUSIVE, BUFFER_LOCK_SHARE, PgBuf, PgXlog, pg_call_res, sift_f2_pg_buf_page,
     sift_f2_pg_buf_unlock_release, sift_f2_pg_rel_locator,
 };
-use crate::f2d_storage_ffi::abi_structs::CSiftPartitionEntry;
-use crate::f2d_storage_ffi::f2_meta_plan_ffi::{
+use crate::f2::storage::abi::structs::CSiftPartitionEntry;
+use crate::f2::storage::meta::plan::{
     sift_col_meta_plan_get_inline, sift_col_meta_plan_get_meta, sift_col_meta_plan_put_page,
 };
-use crate::f2d_storage_ffi::f2_root_host::F2rCall;
-use crate::f2d_storage_ffi::f2_root_rel_ffi::meta_api::copy_inline_inner;
+use crate::f2::storage::root::host::F2rCall;
+use crate::f2::storage::root::rel::meta_api::copy_inline_inner;
 use crate::guard::host_try;
 
 use crate::f2::storage::abi::consts::SIFT_MAGIC;
 const SIFT_META_OK_BURST_US: i64 = 5_000_000;
-#[allow(unused_imports)]
 use crate::abi::consts::SIFT_JOB_ROLLUP;
 
 struct StructReadEndGuard(CSiftStructRead);
@@ -140,7 +139,6 @@ pub unsafe extern "C" fn sift_col_meta_read_inline(
     pg_call_res(rel, || read_meta_inline_inner(rel, inline_entries, n))
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_open_meta(
     rel: *mut c_void,
     out: *mut SiftColMetaPageData,
@@ -216,7 +214,7 @@ pub(crate) fn meta_upgrade_apply_inner(
     };
     if (add_compat & !cur.common.compat_flags & SIFT_COMPAT_PACK_OWNERS) != 0 {
         drop(buf);
-        crate::f2_fsm_manifest_ffi::mf_rt_owners::require_owners_inner(rel)?;
+        crate::f2::manifest::mf_rt_owners::require_owners_inner(rel)?;
         return Ok(());
     }
     if cur.common.format_minor >= target_minor
@@ -233,7 +231,7 @@ pub(crate) fn meta_upgrade_apply_inner(
         sift_rs_f2_meta_seal(p0, m.common.struct_size as usize);
     }
     x.finish()?;
-    unsafe { crate::r3_core_ffi::meta_peek::sift_meta_memo_inval(rel) };
+    unsafe { crate::sys::crt::meta_peek::sift_meta_memo_inval(rel) };
     Ok(())
 }
 

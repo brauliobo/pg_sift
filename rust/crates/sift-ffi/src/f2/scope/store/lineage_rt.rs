@@ -11,8 +11,7 @@ use super::pg_host::{
 };
 use core::ffi::{c_char, c_void};
 use core::mem::{offset_of, size_of};
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 use std::collections::HashSet;
 
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
@@ -20,7 +19,7 @@ use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use crate::c_host::{sift_host_alloc, sift_host_free, sift_host_realloc};
 use crate::f2::cube::abi::{SiftScopeMetaC, SiftScopePartMapEntryC, sift_f2a_scope_part_at};
 use crate::f2::cube::object::sift_rs_f2a_scope_meta_close;
-use crate::r3_f2_pc_ffi::pg_rs_call;
+use crate::f2::storage::common::pg_rs_call;
 
 use super::INVALID_BLOCK_NUMBER;
 use super::bridge_rt::sift_f2s_lineage_has_consumers;
@@ -44,23 +43,19 @@ use super::refresh_budget::CSiftF2PartDiff;
 use super::scan_storage::sift_rs_f2b_write_sections;
 use super::storage_rt::sift_f2b_hook_release_made_quiet;
 use super::store_structs::{
-    CSiftExtent, CSiftSecInput, sift_pg_horizon_vac_begin, sift_pg_horizon_vac_end,
+    CSecInput, CSiftExtent, sift_pg_horizon_vac_begin, sift_pg_horizon_vac_end,
     sift_pg_manifest_commit_scopes, sift_pg_manifest_read_scopes, sift_pg_part_blocks,
 };
 use super::structs::CScopeParts;
 
 const SEC_SCOPE_LINEAGE: u16 = 0x0419;
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_LINEAGE_F_FOLDED_DEL;
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_LINEAGE_F_FOLDED_DELTA;
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_LINEAGE_F_OVERFLOW;
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_SCOPE_LINEAGE_ORD;
-use crate::f2::scope::common::SIFT_SCOPEREF_ACTIVE;
-use crate::f2::scope::common::SIFT_SCOPEREF_LINEAGE;
-use crate::f2::scope::common::SIFT_SMETA_OPEN_LAZY_TOPK;
+use crate::f2::consts::{
+    SIFT_LINEAGE_F_FOLDED_DEL, SIFT_LINEAGE_F_FOLDED_DELTA, SIFT_LINEAGE_F_OVERFLOW,
+    SIFT_SCOPE_LINEAGE_ORD,
+};
+use crate::f2::scope::common::{
+    SIFT_SCOPEREF_ACTIVE, SIFT_SCOPEREF_LINEAGE, SIFT_SMETA_OPEN_LAZY_TOPK,
+};
 const SIFT_XFORM_F_DV_EXCISED: u32 = 1 << 4;
 const SIFT_XFORM_F_DELTA_FOLDED: u32 = 1 << 5;
 const SIFT_XFORM_F_ABORTED_REMOVED: u32 = 1 << 7;
@@ -754,7 +749,7 @@ unsafe fn lineage_prune_in_cx(
             if rs != SiftStatus::Ok {
                 return rs;
             }
-            let sec = CSiftSecInput::from_bytes(SEC_SCOPE_LINEAGE, buf.cast(), u64::from(blen));
+            let sec = CSecInput::from_bytes(SEC_SCOPE_LINEAGE, buf.cast(), u64::from(blen));
             let rs = unsafe {
                 sift_rs_f2b_write_sections(
                     rel,

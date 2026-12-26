@@ -11,9 +11,9 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 
 use crate::f2::cube::abi::{
     SIFT_SCOPE_L1_CAP, SIFT_SCOPE_META_VER_V3, SIFT_SCOPE_NO_MONTH, SIFT_SMETA_L1_MEAS_ONLY,
-    SIFT_SMETA_NATIVE_V3, SIFT_SMETA_PART_ALIGNED, SiftDsetGoneC, SiftKeyPlanC, SiftKeySubStateC,
-    SiftPatchedPartContribC, SiftScopeCubeAccC, SiftScopeDirtyC, SiftScopeGranRangeC,
-    SiftScopeGranRefC, SiftScopeL1NodeC, SiftScopeMetaC, SiftScopePairMapC,
+    SIFT_SMETA_NATIVE_V3, SIFT_SMETA_PART_ALIGNED, SiftCubeKeyPlanC, SiftDsetGoneC,
+    SiftKeySubStateC, SiftPatchedPartContribC, SiftScopeCubeAccC, SiftScopeDirtyC,
+    SiftScopeGranRangeC, SiftScopeGranRefC, SiftScopeL1NodeC, SiftScopeMetaC, SiftScopePairMapC,
     SiftScopePartContribBlobHdrC, SiftScopeSectionC, SiftScopeShapeC, SiftScopeSubLossC,
     sift_f2a_bytes_view, sift_f2a_call_dset_gone, sift_f2a_phase_visit_repair_plan,
     sift_f2a_plan_drops_part_local, sift_f2a_scope_node_at, sift_f2a_scope_node_part_id,
@@ -56,24 +56,13 @@ fn is_part_aligned(m: *const SiftScopeMetaC) -> bool {
         && mr.part_owner.len == u64::from(mr.hdr.nparts) * 8
 }
 
-#[inline]
-const fn shape_needs_pcontrib(shape: SiftScopeShapeC) -> bool {
-    shape.ndims > 0 || shape.nrollups > 0 || shape.ndsets > 0
-}
+use crate::f2::cube::part_contrib::shape_needs_pcontrib;
 
-#[inline]
-fn gran_in_ranges(retired: &[SiftScopeGranRangeC], gidx: u32) -> bool {
-    for r in retired {
-        if gidx >= r.lo && gidx < r.hi {
-            return true;
-        }
-    }
-    false
-}
+use crate::f2::cube::dirty_sub::gran_in_ranges;
 
 unsafe fn count_dirty_granules(
     old: *const SiftScopeMetaC,
-    p: &SiftKeyPlanC,
+    p: &SiftCubeKeyPlanC,
     err: *mut SiftErrBuf,
 ) -> Result<u64, SiftStatus> {
     if p.old.is_null() || p.dirty_node.is_null() {
@@ -107,7 +96,7 @@ unsafe fn count_dirty_granules(
 }
 
 unsafe fn restore_dirty_masks(
-    p: &mut SiftKeyPlanC,
+    p: &mut SiftCubeKeyPlanC,
     saved_node: &[bool],
     saved_refs: Option<&[u64]>,
 ) {
@@ -123,7 +112,7 @@ unsafe fn restore_dirty_masks(
 
 unsafe fn estimate_part_local(
     old: *const SiftScopeMetaC,
-    p: &SiftKeyPlanC,
+    p: &SiftCubeKeyPlanC,
     retired: &[SiftScopeGranRangeC],
     part_live_out: &mut u64,
     ncold_out: &mut u32,
@@ -207,7 +196,7 @@ unsafe fn plan_meas_only_repair(
     src: *const c_void,
     retired: *const SiftScopeGranRangeC,
     nretired: u32,
-    p: *mut SiftKeyPlanC,
+    p: *mut SiftCubeKeyPlanC,
     sub_granules: *mut u64,
     exact_grans: u64,
     exact_live: u64,
@@ -328,7 +317,7 @@ pub(crate) unsafe fn sift_rs_f2a_plan_key_repair(
     src: *const c_void,
     retired: *const SiftScopeGranRangeC,
     nretired: u32,
-    p: *mut SiftKeyPlanC,
+    p: *mut SiftCubeKeyPlanC,
     sub_granules: *mut u64,
     exact_grans_out: *mut u64,
     after_part_grans_out: *mut u64,

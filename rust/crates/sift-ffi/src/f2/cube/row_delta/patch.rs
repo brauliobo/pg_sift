@@ -22,7 +22,7 @@ unsafe fn spec_row_delta_info(
 
 unsafe fn with_l2_and_psub(
     old: *const SiftScopeMetaC,
-    p: *mut SiftKeyPlanC,
+    p: *mut SiftCubeKeyPlanC,
     err: *mut SiftErrBuf,
     on_loaded: impl FnOnce(&mut SiftKeySubStateC, *mut c_void) -> SiftStatus,
 ) -> SiftStatus {
@@ -54,7 +54,7 @@ unsafe fn with_l2_and_psub(
 unsafe fn finish_patch_plan(
     job: *mut c_void,
     old: *const SiftScopeMetaC,
-    p: *mut SiftKeyPlanC,
+    p: *mut SiftCubeKeyPlanC,
     l2: *mut SiftKeySubStateC,
     psub: *mut c_void,
     gone: *const SiftDsetGoneC,
@@ -175,7 +175,7 @@ pub(crate) unsafe extern "C" fn sift_rs_f2a_scope_take_rows(
     ntaken: u32,
     live: *const u32,
     nlive: u32,
-    p: *mut SiftKeyPlanC,
+    p: *mut SiftCubeKeyPlanC,
     job: *mut c_void,
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
@@ -267,7 +267,7 @@ pub(crate) unsafe extern "C" fn sift_rs_f2a_scope_take_rows(
 unsafe fn run_l1_patch_loop(
     job: *mut c_void,
     old: *const SiftScopeMetaC,
-    p: *mut SiftKeyPlanC,
+    p: *mut SiftCubeKeyPlanC,
     l2: *mut SiftKeySubStateC,
     psub: *mut c_void,
     dl: &mut Delta,
@@ -591,7 +591,7 @@ pub(crate) unsafe extern "C" fn sift_rs_f2a_scope_patch_membership(
     src: *const c_void,
     hits: *const u32,
     nhits: u32,
-    p: *mut SiftKeyPlanC,
+    p: *mut SiftCubeKeyPlanC,
     job: *mut c_void,
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
@@ -708,7 +708,7 @@ pub(crate) unsafe extern "C" fn sift_rs_f2a_scope_patch_membership(
 ///
 /// # Safety
 /// `p` must be valid.
-pub unsafe extern "C" fn sift_scope_free_taken(p: *mut SiftKeyPlanC) {
+pub unsafe extern "C" fn sift_scope_free_taken(p: *mut SiftCubeKeyPlanC) {
     // SAFETY: records phase visit.
     unsafe { sift_f2a_phase_visit_row_delta(9) };
     // SAFETY: `p` is valid.
@@ -730,7 +730,7 @@ pub unsafe extern "C" fn sift_scope_free_taken(p: *mut SiftKeyPlanC) {
 /// # Safety
 /// `plans` must be valid for `nplans` entries.
 pub unsafe extern "C" fn sift_scope_slice_swaps(
-    plans: *const SiftKeyPlanC,
+    plans: *const SiftCubeKeyPlanC,
     nplans: u32,
     nl0: u32,
 ) -> *mut *const SiftSliceSwapC {

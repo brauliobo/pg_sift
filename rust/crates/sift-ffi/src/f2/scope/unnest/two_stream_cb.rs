@@ -6,8 +6,8 @@ use core::ptr;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
-use crate::agg_exec_f2_ffi::CSiftVec;
-use crate::f2::scope::legacy_r3::Datum;
+use crate::agg_core::exec::CSiftVec;
+use crate::f2::scope::common::Datum;
 use crate::f2::scope::unnest::two_outer::{
     SIFT_AGG_MAX_KEYS, STREAM_MAX_AGGS, sift_rs_two_stream_outer_emit,
     sift_rs_two_stream_outer_plan, sift_two_stream_outer_free, sift_two_stream_outer_new,

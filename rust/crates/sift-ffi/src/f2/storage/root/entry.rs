@@ -2,28 +2,24 @@
 //! `src/core/f2/walk.c`, and `src/core/f2/manifest/pages.c`.
 
 use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 use sift_abi::format::SIFT_KEY_ORDER_MAX;
 
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_f2_wire::page::Crc32cHasher;
-use sift_f2_wire::tags::{
-    SIFT_SEC_FLAG_BLOCKED, SIFT_SEC_FLAG_COMPRESSED, SIFT_SEC_FLAG_NO_CRC, SiftSectionTag,
-};
+use sift_f2_wire::tags::{SIFT_SEC_FLAG_BLOCKED, SIFT_SEC_FLAG_COMPRESSED, SIFT_SEC_FLAG_NO_CRC};
 
 use crate::c_host::sift_host_check_interrupts;
-use crate::f2d_storage_ffi::abi::{
+use crate::f2::storage::abi::base::{
     CDv, CDvGran, CPartHeaderData, CPendDelRec, INVALID_BLOCK_NUMBER, pg_alloc, pg_free,
     sift_f2d_part_read_sec_bytes_try, sift_f2d_part_read_sec_try, sift_f2d_xid_cache_init,
 };
-use crate::f2d_storage_ffi::abi_structs::{CSiftPartSpec, CSiftPartitionEntry};
-use crate::f2d_storage_ffi::part_sec_comp_ffi::sift_rs_part_check_blocked_section;
-use crate::f2d_storage_ffi::part_vis_ffi::sift_vis_deleted_cached;
-use crate::f2d_storage_ffi::{corrupt_err, err_from_buf, oom_err};
+use crate::f2::storage::abi::structs::{CSiftPartSpec, CSiftPartitionEntry};
+use crate::f2::storage::common::{corrupt_err, err_from_buf, oom_err};
+use crate::f2::storage::part::sec_comp::sift_rs_part_check_blocked_section;
+use crate::f2::storage::part::vis::sift_vis_deleted_cached;
 use crate::ffi_guard;
 
-#[allow(unused_imports)]
 use crate::abi::consts::SIFT_BATCH_DIRECT;
 const SIFT_BATCH_STAGED_SMALL: c_int = 1;
 const SIFT_BATCH_STAGED_PUBLISHED: c_int = 2;
@@ -32,11 +28,8 @@ const SIFT_BATCH_MIN_SLOTS: c_int = 64;
 const SIFT_BATCH_RESET_ROWS: u64 = 1024;
 const SIFT_BATCH_VBLOCK_ROWS: u64 = 291;
 const SIFT_BATCH_STR_CHUNK: usize = 262_144;
-use crate::f2::storage::abi::consts::SIFT_PAR_VIEW_MAGIC;
-use crate::f2::storage::abi::consts::SIFT_PD_TID_MASK;
-use crate::f2::storage::abi::consts::SIFT_PD_TID_SUCC;
+use crate::f2::storage::abi::consts::{SIFT_PAR_VIEW_MAGIC, SIFT_PD_TID_MASK, SIFT_PD_TID_SUCC};
 const SUM_WINDOW: usize = 1024 * 1024;
-#[allow(unused_imports)]
 use crate::abi::consts::SEC_SCHEMA;
 
 #[repr(C)]
@@ -70,17 +63,17 @@ pub struct CWalk {
 const _: () = assert!(core::mem::size_of::<CDvJoinIn>() == 16);
 const _: () = assert!(core::mem::size_of::<CStrArena>() == 48);
 
-use crate::r3_f2_gp_ffi::f2d_rust_hooks::{
+use crate::f2::storage::build::hooks::{
     sift_f2d_dv_settle, sift_f2d_granule_rows, sift_f2d_hash_bytes_u32, sift_f2d_main_nblocks_try,
     sift_f2d_part_sec_len_try, sift_f2d_part_secdir_of, sift_f2d_pdel_idx_chain,
     sift_f2d_pend_del_read_live_try,
 };
-use crate::r3_f2_gp_ffi::f2d_rust_hooks_b::{
+use crate::f2::storage::build::hooks_b::{
     sift_f2d_check_l0_try, sift_f2d_check_objects_try, sift_f2d_key_trusted_gen_read,
     sift_f2d_part_pd_head_try,
 };
 
-use crate::f2d_storage_ffi::stor_pg::{sift_f2d_mf_alloc_meta_try, sift_f2d_mf_write_image_try};
+use crate::f2::storage::root::stor_pg::sift_f2d_mf_write_image_try;
 
 /* ---- 1. dv_join.c ---- */
 
@@ -391,7 +384,7 @@ pub unsafe extern "C" fn sift_f2_spec_key_sig(spec: *const c_void) -> u32 {
 pub unsafe extern "C" fn sift_f2_part_key_sig(p_0: *mut c_void, p_1: *const c_void) -> u32 {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call_out(p_0, 0, |out, eb| {
+        crate::f2::storage::common::pg_rs_call_out(p_0, 0, |out, eb| {
             sift_rs_f2_part_key_sig(p_0, p_1, out, eb)
         })
     }
@@ -430,7 +423,7 @@ pub unsafe extern "C" fn sift_rs_f2_part_key_sig(
             let mut ieb = SiftErrBuf::zeroed();
             // SAFETY: parses schema column identities (attnum array stride 8).
             let ist = unsafe {
-                crate::r3_tbl2_ffi::tbl_ddl::sift_rs_tbl_f2_schema_identities(
+                crate::table::f2::ddl::sift_rs_tbl_f2_schema_identities(
                     schema.cast(),
                     len,
                     &mut nids,
@@ -493,7 +486,7 @@ pub unsafe extern "C" fn sift_rs_f2_part_key_sig(
 pub unsafe extern "C" fn sift_f2_key_trusted_gen(p_0: *mut c_void, p_1: u32) -> u64 {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call_out(p_0, 0, |out, eb| {
+        crate::f2::storage::common::pg_rs_call_out(p_0, 0, |out, eb| {
             sift_rs_f2_key_trusted_gen(p_0, p_1, out, eb)
         })
     }
@@ -578,7 +571,6 @@ unsafe fn collect_unsorted_pending_dead(
 #[allow(clippy::too_many_arguments)]
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_f2_pending_dead_head`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_pending_dead_head(
     p_0: *mut c_void,
     p_1: u64,
@@ -588,7 +580,7 @@ pub unsafe extern "C" fn sift_f2_pending_dead_head(
 ) -> *mut u64 {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call_out(p_0, core::ptr::null_mut(), |out, eb| {
+        crate::f2::storage::common::pg_rs_call_out(p_0, core::ptr::null_mut(), |out, eb| {
             sift_rs_f2_pending_dead_head(p_0, p_1, p_2, p_3, p_4, out, eb)
         })
     }
@@ -632,26 +624,6 @@ pub unsafe extern "C" fn sift_rs_f2_pending_dead_head(
         }
         Ok(())
     })
-}
-
-/// # Safety
-/// Called via `SIFT_RS_CALL` trampoline for `sift_f2_pending_dead`.
-#[allow(clippy::too_many_arguments)]
-/// # Safety
-/// Caller upholds C-ABI invariants for `sift_f2_pending_dead`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2_pending_dead(
-    p_0: *mut c_void,
-    p_1: *const c_void,
-    p_2: *const c_void,
-    p_3: *mut c_int,
-) -> *mut u64 {
-    // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
-    unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call_out(p_0, core::ptr::null_mut(), |out, eb| {
-            sift_rs_f2_pending_dead(p_0, p_1, p_2, p_3, out, eb)
-        })
-    }
 }
 
 pub unsafe extern "C" fn sift_rs_f2_pending_dead(
@@ -717,7 +689,7 @@ pub unsafe extern "C" fn sift_f2_pending_index_head(
 ) -> *mut c_void {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call_out(p_0, core::ptr::null_mut(), |out, eb| {
+        crate::f2::storage::common::pg_rs_call_out(p_0, core::ptr::null_mut(), |out, eb| {
             sift_rs_f2_pending_index_head(p_0, p_1, p_2, p_3, p_4, out, eb)
         })
     }
@@ -752,18 +724,6 @@ pub unsafe extern "C" fn sift_rs_f2_pending_index_head(
 }
 
 /* ---- 5. check_objects.c ---- */
-
-/// # Safety
-/// Called via `SIFT_RS_CALL` trampoline for `sift_f2_check_section_sums`.
-/// # Safety
-/// Caller upholds C-ABI invariants for `sift_f2_check_section_sums`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2_check_section_sums(p_0: *mut c_void, p_1: *const c_void) {
-    // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
-    unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call(p_0, |eb| sift_rs_f2_check_section_sums(p_0, p_1, eb))
-    };
-}
 
 pub unsafe extern "C" fn sift_rs_f2_check_section_sums(
     rel: *mut c_void,
@@ -837,20 +797,6 @@ pub unsafe extern "C" fn sift_rs_f2_check_section_sums(
     })
 }
 
-/// # Safety
-/// Called via `SIFT_RS_CALL` trampoline for `sift_f2_check_l0`.
-/// # Safety
-/// Caller upholds C-ABI invariants for `sift_f2_check_l0`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2_check_l0(
-    p_0: *mut c_void,
-    p_1: *const c_void,
-    p_2: *const c_void,
-) {
-    // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
-    unsafe { crate::r3_f2_pc_ffi::pg_rs_call(p_0, |eb| sift_rs_f2_check_l0(p_0, p_1, p_2, eb)) };
-}
-
 pub unsafe extern "C" fn sift_rs_f2_check_l0(
     rel: *mut c_void,
     spec: *const c_void,
@@ -859,16 +805,6 @@ pub unsafe extern "C" fn sift_rs_f2_check_l0(
 ) -> SiftStatus {
     // SAFETY: runs L0 check under SIFT_HOST_TRY.
     unsafe { crate::guard::run_host_try(err, |eb| sift_f2d_check_l0_try(rel, spec, entry, eb)) }
-}
-
-/// # Safety
-/// Called via `SIFT_RS_CALL` trampoline for `sift_f2_check_objects`.
-/// # Safety
-/// Caller upholds C-ABI invariants for `sift_f2_check_objects`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2_check_objects(p_0: *mut c_void) {
-    // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
-    unsafe { crate::r3_f2_pc_ffi::pg_rs_call(p_0, |eb| sift_rs_f2_check_objects(p_0, eb)) };
 }
 
 pub unsafe extern "C" fn sift_rs_f2_check_objects(
@@ -881,7 +817,6 @@ pub unsafe extern "C" fn sift_rs_f2_check_objects(
 
 /* ---- 6. core/f2/walk.c + core/f2/manifest/pages.c ---- */
 
-#[allow(unused_imports)]
 use crate::f2::consts::SIFT_WALK_EAGER;
 
 /// # Safety
@@ -893,7 +828,7 @@ pub unsafe extern "C" fn sift_walk_grow(w: *mut CWalk, blk: u32) {
     } else {
         unsafe { (*w).rel }
     };
-    unsafe { crate::r3_f2_pc_ffi::pg_rs_call(rel, |eb| sift_rs_walk_grow(w, blk, eb)) };
+    unsafe { crate::f2::storage::common::pg_rs_call(rel, |eb| sift_rs_walk_grow(w, blk, eb)) };
 }
 
 pub unsafe extern "C" fn sift_rs_walk_grow(
@@ -930,46 +865,13 @@ pub unsafe extern "C" fn sift_rs_walk_grow(
 }
 
 /// # Safety
-/// Called via `SIFT_RS_CALL` trampoline for `sift_mf_new_page_blk` / `sift_mf_chain_blk`.
-/// # Safety
-/// Caller upholds C-ABI invariants for `sift_mf_new_page_blk`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_mf_new_page_blk(p_0: *mut c_void, p_1: *mut c_void) -> u32 {
-    // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
-    unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call_out(p_0, sift_abi::pg::INVALID_BLOCK_NUMBER, |out, eb| {
-            sift_rs_mf_new_page_blk(p_0, p_1, out, eb)
-        })
-    }
-}
-
-pub unsafe extern "C" fn sift_rs_mf_new_page_blk(
-    rel: *mut c_void,
-    created: *mut c_void,
-    blk_out: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    // SAFETY: allocates preferred or FSM meta page and appends to `created`.
-    unsafe {
-        crate::guard::run_host_try(err, |eb| {
-            sift_f2d_mf_alloc_meta_try(rel, created, blk_out, eb)
-        })
-    }
-}
-
-/// # Safety
-/// Direct C-ABI entrypoint for `sift_mf_chain_blk`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_mf_chain_blk(rel: *mut c_void, created: *mut c_void) -> u32 {
-    unsafe { sift_mf_new_page_blk(rel, created) }
-}
-
-/// # Safety
 /// Direct C-ABI entrypoint for `sift_mf_write_image`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_mf_write_image(rel: *mut c_void, blk: u32, image: *const c_char) {
     unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call(rel, |eb| sift_rs_mf_write_image(rel, blk, image, eb))
+        crate::f2::storage::common::pg_rs_call(rel, |eb| {
+            sift_rs_mf_write_image(rel, blk, image, eb)
+        })
     };
 }
 

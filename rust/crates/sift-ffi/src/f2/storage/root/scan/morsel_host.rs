@@ -9,20 +9,18 @@ use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_manifest::wire::{SiftPartDesc, SiftPartitionEntry};
 
-use crate::f2_fsm_manifest_ffi::CSiftPartTailView;
-use crate::f2d_storage_ffi::abi_structs::CSiftF2PartPin;
-use crate::f2d_storage_ffi::f2_root_host::F2rCall;
-use crate::f2d_storage_ffi::f2_root_scan_ffi::par_host::CSiftParPartRef;
+use crate::f2::manifest::common::CSiftPartTailView;
+use crate::f2::storage::abi::structs::CSiftF2PartPin;
+use crate::f2::storage::common::pg_mcxt_reset;
+use crate::f2::storage::l0::del_ops::pend::stamp::sift_pdel_idx_release;
+use crate::f2::storage::l0::gbuf::pin_cache::sift_f2_pin_release;
+use crate::f2::storage::root::host::F2rCall;
+use crate::f2::storage::root::scan::par_host::CSiftParPartRef;
 use crate::guard::{host_try, run_ffi};
-use crate::r3_f2_gp_ffi::del_ops_ffi::pend::stamp::sift_pdel_idx_release;
-use crate::r3_f2_gp_ffi::gbuf_ffi::pin_cache::sift_f2_pin_release;
-use crate::r3_f2_pc_ffi::pg_mcxt_reset;
-use crate::r3_tbl2_ffi::cd_api::sift_par_cdview_attach;
+use crate::table::cd::api::sift_par_cdview_attach;
 
-#[allow(unused_imports)]
 use crate::f2::consts::SIFT_PAR_PART_L0_SLAB;
-use crate::f2::storage::abi::consts::SIFT_PARTENTRY_HAS_COL_DELTA;
-use crate::f2::storage::abi::consts::SIFT_PARTENTRY_TAIL_BACKED;
+use crate::f2::storage::abi::consts::{SIFT_PARTENTRY_HAS_COL_DELTA, SIFT_PARTENTRY_TAIL_BACKED};
 
 struct MorselCxRs {
     part_cx: *mut c_void,

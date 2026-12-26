@@ -6,49 +6,44 @@
 #[cfg(feature = "testing")]
 pub(crate) use crate::f2::preagg::pdl_pg::preagg_core::sift_host_preagg_set_cancel_pending;
 
-#[inline]
-pub(crate) unsafe fn sift_f2c_current_mem_ctx() -> *mut HostMemCtx {
-    unsafe { (crate::f2::preagg::pdl_pg::preagg_core::sift_f2c_current_mem_ctx()).cast() }
-}
+pub(crate) use crate::f2::preagg::api::am_bridge::sift_f2c_current_mem_ctx;
 #[inline]
 pub(crate) unsafe fn sift_part_section_length(
     rel: *mut c_void,
     part: *const c_void,
-    sec: *const crate::r3_f2_gp_ffi::f2_part_ffi::CSecDirEntry,
+    sec: *const crate::f2::storage::part::base::CSecDirEntry,
 ) -> u64 {
-    unsafe {
-        crate::r3_f2_gp_ffi::f2_part_ffi::api::sift_part_section_length(rel, part, sec.cast())
-    }
+    unsafe { crate::f2::storage::part::base::api::sift_part_section_length(rel, part, sec.cast()) }
 }
-pub(super) use crate::f2::preagg::inline_compat::part_buf_reserve as sift_part_buf_reserve;
-pub(super) use crate::f2::preagg::inline_compat::pg_memctx_switch as MemoryContextSwitchTo;
-pub(super) use crate::f2::preagg::inline_compat::preagg_budget_add_granule as sift_preagg_budget_add_granule;
-pub(super) use crate::f2::preagg::inline_compat::sift_host_stat_add as sift_stat_add;
+pub(super) use crate::f2::preagg::inline_compat::{
+    part_buf_reserve as sift_part_buf_reserve, pg_memctx_switch as MemoryContextSwitchTo,
+    preagg_budget_add_granule as sift_preagg_budget_add_granule,
+    sift_host_stat_add as sift_stat_add,
+};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 
-use sift_abi::HostMemCtx;
 use sift_f2_preagg::wire::SIFT_PREAGG_MAX_CUBES;
 
-use crate::r3_f2_gp_ffi::f2_part_ffi::read::sift_part_section;
-use crate::r3_f2_pc_ffi::preagg_engine::sift_rs_preagg_gran_exceeds_budget;
-use crate::r3_f2_pc_ffi::preagg_v2_add::{
+use crate::f2::storage::common::{pg_rs_call, pg_rs_seg_call};
+use crate::f2::storage::part::base::read::sift_part_section;
+use crate::f2::storage::preagg::engine::sift_rs_preagg_gran_exceeds_budget;
+use crate::f2::storage::preagg::v2_add::{
     sift_rs_preagg_v2_add_selected, sift_rs_preagg_v2_grow, sift_rs_preagg_v2_remap_images,
     sift_rs_preagg_v2_skip_granule,
 };
-use crate::r3_f2_pc_ffi::preagg_v2_join::{sift_rs_preagg_v2_copy_granule, sift_rs_preagg_v2_join};
-use crate::r3_f2_pc_ffi::preagg_v2_read::entry::{
+use crate::f2::storage::preagg::v2_join::{sift_rs_preagg_v2_copy_granule, sift_rs_preagg_v2_join};
+use crate::f2::storage::preagg::v2_read::entry::{
     sift_rs_preagg_cube_skipped_grans, sift_rs_preagg_dist_span_read,
     sift_rs_preagg_gran_dist_batch_read, sift_rs_preagg_gran_nulls_read, sift_rs_preagg_gran_read,
     sift_rs_preagg_gran_wire_len,
 };
-use crate::r3_f2_pc_ffi::preagg_v2_stage::{
+use crate::f2::storage::preagg::v2_stage::{
     CPreaggBudget, CPreaggBuild, sift_rs_preagg_v2_finish_ng,
 };
-use crate::r3_f2_pc_ffi::preagg_v2_wire::{
+use crate::f2::storage::preagg::v2_wire::{
     CPreaggGran, CPreaggPart, sift_rs_preagg_part_open_embedded,
 };
-use crate::r3_f2_pc_ffi::{pg_rs_call, pg_rs_seg_call};
 
 use super::super::decl::SiftPreaggDecl;
 use super::super::distinct::SiftDictEnc;
@@ -57,16 +52,10 @@ use super::super::soa_pack::SiftPreaggGranNulls;
 use super::CPreaggSectionOpener;
 pub(crate) use super::stream_img::*;
 
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_PAG_HAS_DISTINCT;
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_PAG_HAS_FLOAT;
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_PAG_HAS_MULTIKEY;
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_PDIST_PATCHED;
-use crate::f2::preagg::common::SIFT_PAG_HAS_PACKED_DIST;
-use crate::f2::preagg::common::SIFT_PMEAS_F4;
+use crate::f2::consts::{
+    SIFT_PAG_HAS_DISTINCT, SIFT_PAG_HAS_FLOAT, SIFT_PAG_HAS_MULTIKEY, SIFT_PDIST_PATCHED,
+};
+use crate::f2::preagg::common::{SIFT_PAG_HAS_PACKED_DIST, SIFT_PMEAS_F4};
 
 unsafe extern "C" {
     #[cfg_attr(not(feature = "testing"), allow(dead_code))]
@@ -121,26 +110,12 @@ unsafe extern "C" {
 
 }
 
-pub(super) use crate::f2::preagg::common::MemoryContextReset;
-#[allow(dead_code, non_snake_case)]
-#[inline]
-pub(super) unsafe fn MemoryContextRegisterResetCallback(cx: *mut c_void, cb: *mut PgMcxtCallback) {
-    // SAFETY: delegates to canonical extern "C" declaration in `crate::f2::preagg::common`.
-    unsafe { crate::f2::preagg::common::MemoryContextRegisterResetCallback(cx, cb.cast()) }
-}
-pub(super) use crate::f2::preagg::common::bms_is_member;
-pub(super) use crate::f2::preagg::common::bms_next_member;
+pub(super) use crate::f2::preagg::api::delta_merge::MemoryContextRegisterResetCallback;
+pub(super) use crate::f2::preagg::common::{MemoryContextReset, bms_is_member, bms_next_member};
 
-#[inline]
-pub(super) unsafe fn sift_mem_allocset_create(
-    parent: *mut c_void,
-    name: *const c_char,
-) -> *mut c_void {
-    // SAFETY: calls `sift-ffi` Rust implementation directly.
-    unsafe { crate::r3_core_ffi::crt::runtime_ext::sift_mem_allocset_create(parent, name) }
-}
+pub(super) use crate::f2::preagg::api::delta_merge::sift_mem_allocset_create;
 
-pub(super) use crate::core_runtime::spool_ffi::{
+pub(super) use crate::sys::runtime::spool::{
     sift_spool_budget, sift_spool_close, sift_spool_read, sift_spool_rewind, sift_spool_write,
 };
 
@@ -459,7 +434,7 @@ pub unsafe extern "C" fn sift_preagg_dist_span_read(
 pub unsafe extern "C" fn sift_preagg_dist_read(
     rel: *mut c_void,
     pp: *const CPreaggPart,
-    dref: *const crate::f2_derived_compact_ffi::preagg_types::SiftPreaggDistRef,
+    dref: *const crate::f2::storage::preagg::types::SiftPreaggDistRef,
 ) -> *mut u8 {
     // SAFETY: `dref` is valid.
     unsafe { sift_preagg_dist_span_read(rel, pp, u64::from((*dref).off), u64::from((*dref).len)) }
@@ -473,7 +448,7 @@ pub unsafe extern "C" fn sift_preagg_dist_read(
 pub unsafe extern "C" fn sift_preagg_gran_dist_read(
     rel: *mut c_void,
     gran: *const CPreaggGran,
-    dref: *const crate::f2_derived_compact_ffi::preagg_types::SiftPreaggDistRef,
+    dref: *const crate::f2::storage::preagg::types::SiftPreaggDistRef,
 ) -> *mut u8 {
     // SAFETY: `gran` and `dref` are valid.
     unsafe {
@@ -495,7 +470,7 @@ pub unsafe extern "C" fn sift_preagg_gran_dist_read(
 pub unsafe extern "C" fn sift_preagg_gran_dist_batch_read(
     rel: *mut c_void,
     gran: *const CPreaggGran,
-    refs: *const *const crate::f2_derived_compact_ffi::preagg_types::SiftPreaggDistRef,
+    refs: *const *const crate::f2::storage::preagg::types::SiftPreaggDistRef,
     n: c_int,
     out: *mut *const u8,
 ) {

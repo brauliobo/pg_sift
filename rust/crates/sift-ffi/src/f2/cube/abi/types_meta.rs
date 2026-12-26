@@ -107,7 +107,7 @@ pub struct SiftKeyNodeRecC {
 /// C-ABI mirror of `SiftKeyPlan` (280 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
-pub struct SiftKeyPlanC {
+pub struct SiftCubeKeyPlanC {
     pub key: i64,
     pub old: *const SiftScopeL2RootC,
     pub old_root: SiftScopeL2RootC,

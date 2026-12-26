@@ -14,7 +14,6 @@ use crate::sys::hll::{SiftHll, sift_hll_check, sift_hll_init, sift_hll_merge_blo
 
 use super::soa_pack::SiftPreaggSketchSpec;
 
-#[allow(unused_imports)]
 use crate::f2::consts::SIFT_PSK_KLL;
 
 /// C-ABI mirror of `SiftPreaggSketch` union in `src/col/f2/preagg/sketch.h`.

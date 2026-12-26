@@ -1,16 +1,13 @@
 //! Thin C-ABI shims bridging `src/col/f2/tier/cache.c` to
 //! `#![forbid(unsafe_code)]` `sift-f2-tier::cache_engine`.
 
-pub(crate) use crate::f2_store::tier::cache_api::sift_tier_cache_quota_add;
-pub(crate) use crate::f2_store::tier::cache_api::sift_tier_quota_recalibrate;
-pub(crate) use crate::f2_store::tier::cache_api::sift_tier_quota_total;
-pub(crate) use crate::f2_store::tier::fc_api::sift_fc_directory_ready;
-pub(crate) use crate::f2_store::tier::fc_api::sift_fc_shm_insert_loc;
-pub(crate) use crate::f2_store::tier::fc_api::sift_fc_shm_pin_loc;
-pub(crate) use crate::f2_store::tier::fc_api::sift_fc_shm_register_dir;
-pub(crate) use crate::f2_store::tier::fc_api::sift_fc_shm_remove;
-pub(crate) use crate::f2_store::tier::fc_api::sift_fc_shm_unpin;
-pub(crate) use crate::f2_store::tier::fc_api::sift_fc_sweep_dead_tmp_files;
+pub(crate) use crate::f2::storage::tier::cache_api::{
+    sift_tier_cache_quota_add, sift_tier_quota_recalibrate, sift_tier_quota_total,
+};
+pub(crate) use crate::f2::storage::tier::fc_api::{
+    sift_fc_directory_ready, sift_fc_shm_insert_loc, sift_fc_shm_pin_loc, sift_fc_shm_register_dir,
+    sift_fc_shm_remove, sift_fc_shm_unpin, sift_fc_sweep_dead_tmp_files,
+};
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -30,17 +27,17 @@ use sift_f2_tier::crypto::fnv1a_dir_hash;
 use sift_f2_tier::nvmeseg::parse_tmp_pid;
 use sift_host::SiftError;
 
-pub(crate) use crate::f2_store::tier::core::{
+pub(crate) use crate::f2::storage::tier::core::{
     SIFT_TIER_E_ARG, SIFT_TIER_E_IO, SiftTierErrC, write_tier_err,
 };
 use crate::ffi_guard;
 
-use crate::f2_store::tier::nvmeseg::{CFcLoc, nvme_recover_incremental_rs};
+use crate::f2::storage::tier::nvmeseg::{CFcLoc, nvme_recover_incremental_rs};
 
-pub(crate) use crate::f2_store::abi::{
+pub(crate) use crate::f2::storage::abi::{
     AcquireExternalFD, ESRCH, LOCK_EX, LOCK_NB, ReleaseExternalFD, flock, sift_tier_phase_visit,
 };
-pub(crate) use crate::f2_store::common::check_interrupts;
+pub(crate) use crate::f2::storage::common::check_interrupts;
 
 pub(crate) const PHASE_CACHE_PUBLISH: c_int = 1;
 pub(crate) const PHASE_RECOVER_DIR: c_int = 2;

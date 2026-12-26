@@ -17,14 +17,13 @@ use super::scan_setup::{
     sift_agg_spec_pg_inputs, sift_agg_xdim_key_col, slot_of, spec_nvec, vec_takes_nan,
 };
 use super::{CAggDerived, CAggScan, SIFT_VEC_ALIGN, SIFT_VEC_PAD};
-use crate::agg_exec_f2_ffi::expr_str::{CSiftAggCol, sift_vx_out_init_sized};
-use crate::agg_exec_f2_ffi::{CSiftStrView, CSiftVec};
+use crate::agg_core::exec::expr_str::{CSiftAggCol, sift_vx_out_init_sized};
+use crate::agg_core::exec::{CSiftStrView, CSiftVec};
 use crate::agg_plan_ffi::scope_abi::CSiftScopeWeights;
-use crate::f2e_f2agg_ffi::host_alloc_in;
+use crate::f2::agg::common::{err_failed, host_alloc_in};
 use crate::r3_aex_ffi::agg_abi::CSiftAggPipe;
 use crate::r3_apv_ffi::expr_num::sift_vn_prefix_of;
 use crate::r3_apv_ffi::pipe_ffi::exports::{sift_agg_pipe_take_emit, sift_agg_vec_col};
-use crate::r3_f2as_ffi::err_failed;
 
 pub(super) unsafe fn setup_derived(
     s: *mut CAggScan,

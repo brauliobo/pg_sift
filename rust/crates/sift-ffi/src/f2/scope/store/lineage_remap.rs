@@ -5,8 +5,7 @@
 
 use core::ffi::c_void;
 use core::mem::size_of;
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 use std::collections::HashSet;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
@@ -15,17 +14,13 @@ use super::host_palloc;
 use super::refresh_budget::{CSiftF2PartDiff, CSiftScopeNewPart};
 use crate::ffi_guard;
 
-#[allow(unused_imports)]
 use crate::f2::consts::SIFT_LINEAGE_F_FOLDED_DELTA;
-use crate::f2::scope::common::SIFT_LINEAGE_F_GRANULE_MAP;
-use crate::f2::scope::common::SIFT_LINEAGE_F_PURE;
+use crate::f2::scope::common::{SIFT_LINEAGE_F_GRANULE_MAP, SIFT_LINEAGE_F_PURE};
 use sift_abi::pg::BLCKSZ;
 const SIFT_LINEAGE_F_PARTIAL_MAP: u32 = 32;
-#[allow(unused_imports)]
 use crate::f2::consts::SIFT_LINEAGE_GMAP_EXCISED;
 
 /// Exact C ABI layout of `SiftLineageGranMap` (32 bytes).
-#[allow(unused_imports)]
 pub use crate::f2::storage::compact::xform_draft::CSiftLineageGranMap;
 
 /// Exact C ABI layout of `ScopeGenerationRunV3` (24 bytes).

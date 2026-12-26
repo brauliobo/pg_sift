@@ -9,18 +9,20 @@ use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::f2d_storage_ffi::abi::{CGranuleDesc, CPartBuf, CPartDesc};
-use crate::r3_f2_gp_ffi::f2_part_ffi::read::sift_part_section;
-use crate::r3_f2_gp_ffi::granule_abi::sift_r3_mcxt_current;
-use crate::r3_f2_gp_ffi::granule_part_ffi::write::{
+use crate::f2::storage::abi::base::{CGranuleDesc, CPartBuf, CPartDesc};
+use crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current;
+use crate::f2::storage::common::{
+    corrupt_err, err_from_buf, scope_alloc, scope_free, status_from_eb,
+};
+use crate::f2::storage::granule::part::write::{
     part_add_tstride_section_impl, sift_part_add_section,
 };
-use crate::r3_f2_gp_ffi::granule_part_ffi::write_abi::*;
-use crate::r3_f2_gp_ffi::granule_part_ffi::{
+use crate::f2::storage::granule::part::write_abi::*;
+use crate::f2::storage::granule::part::{
     CTStrideHeader, CTimeStride, gd_data_len, gd_nrows, part_flags, part_ncols, part_ngranules,
 };
-use crate::r3_f2_gp_ffi::rowbuf_ffi::sift_r3_rb_alloc;
-use crate::r3_f2_gp_ffi::{corrupt_err, err_from_buf, scope_alloc, scope_free, status_from_eb};
+use crate::f2::storage::l0::rowbuf::sift_r3_rb_alloc;
+use crate::f2::storage::part::base::read::sift_part_section;
 
 #[repr(C)]
 struct JoinFill {
@@ -36,7 +38,7 @@ struct JoinFill {
 }
 
 #[inline]
-fn inline_sec_bytes(secs: &[CSecInput], nsec: usize) -> u64 {
+pub(crate) fn inline_sec_bytes(secs: &[CSecInput], nsec: usize) -> u64 {
     let mut b = 0u64;
     for s in &secs[..nsec] {
         if s.tag != SEC_GRANULES && s.tag != SEC_DICTS {
@@ -167,7 +169,7 @@ fn join_tid_hash(
     nrows: u64,
     len: &mut u64,
 ) -> Result<*mut c_char, SiftError> {
-    let mut b = CTidHashBuild::default();
+    let mut b = unsafe { core::mem::zeroed::<CTidHashBuild>() };
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
     let rc = unsafe { sift_r3_gpw_tid_hash_begin_try(&mut b, nrows, ng, len, &mut eb) };
@@ -224,7 +226,7 @@ pub(crate) unsafe fn sift_r3_parts_joinable(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     crate::ffi_guard!(err, {
-        const SAME: [u16; 2] = [SEC_SCHEMA, SEC_DICTS];
+        const SHARED_SECTIONS: [u16; 2] = [SEC_SCHEMA, SEC_DICTS];
         const NEVER: [u16; 9] = [
             SEC_VERS,
             SEC_PREAGG_SUPER,
@@ -242,8 +244,8 @@ pub(crate) unsafe fn sift_r3_parts_joinable(
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         let s0 = unsafe { *src };
         if n > 1 {
-            for t in 0..SAME.len() {
-                base[t] = read_sec(rel, s0, SAME[t], &mut blen[t])?;
+            for t in 0..SHARED_SECTIONS.len() {
+                base[t] = read_sec(rel, s0, SHARED_SECTIONS[t], &mut blen[t])?;
             }
         }
         for i in 0..n as usize {
@@ -280,12 +282,12 @@ pub(crate) unsafe fn sift_r3_parts_joinable(
                 ok = unsafe { sift_part_section(si, tag) }.is_null();
             }
             if ok && i > 0 {
-                for t in 0..SAME.len() {
+                for t in 0..SHARED_SECTIONS.len() {
                     if !ok {
                         break;
                     }
                     let mut b = 0u64;
-                    let y = read_sec(rel, si, SAME[t], &mut b)?;
+                    let y = read_sec(rel, si, SHARED_SECTIONS[t], &mut b)?;
                     ok = base[t].is_null() == y.is_null()
                         && blen[t] == b
                         && (y.is_null()

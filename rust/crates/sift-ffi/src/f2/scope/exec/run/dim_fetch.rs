@@ -26,12 +26,12 @@ use crate::agg_plan_ffi::scope_abi::CScopeSpec;
 use crate::agg1_exec_ffi::abi::CSiftAggCall;
 use crate::agg1_exec_ffi::agg_class_of_oid;
 use crate::f2::cube::abi::SiftScopeL2RootC;
-use crate::f2::scope::exec::ext::sift_f2_scope_select_dim;
-use crate::f2::scope::legacy_r3::{
+use crate::f2::scope::common::{
     Datum, Oid, ScopeAggAccC, check_interrupts, ci128_to_i128, scope_rec_size,
 };
+use crate::f2::scope::exec::ext::sift_f2_scope_select_dim;
 use crate::f2::scope::store::delta_serve::CSiftScopeQueryNeeds;
-use crate::f2_storage::cube::{SiftScopeCubeAccC, SiftScopeDimC};
+use crate::f2::storage::cube::core::{SiftScopeCubeAccC, SiftScopeDimC};
 
 use super::abi::{
     CSiftScopeDerivedDim, CSiftScopeDimExec, CSiftScopeDimExt, CSiftScopeDimGroupExec,
@@ -48,14 +48,7 @@ use super::pg_leaf::{
 };
 use super::time_member::dist_check;
 
-#[inline]
-const fn c_fmix64(mut x: u64) -> u64 {
-    x ^= x >> 33;
-    x = x.wrapping_mul(0xff51_afd7_ed55_8ccd);
-    x ^= x >> 33;
-    x = x.wrapping_mul(0xc4ce_b9fe_1a85_ec53);
-    x ^ (x >> 33)
-}
+use crate::f2::storage::compact::exec_core::hybrid_point_api::fmix64 as c_fmix64;
 
 // ---- 1. Extended dim join preparation & active FK collection ----
 
@@ -178,7 +171,7 @@ unsafe fn prepare_one_dim_join(
             continue;
         }
         let mut v = 0i64;
-        if !unsafe { crate::flip7_core_root::col_types::sift_col_int_datum(typid, d, &mut v) } {
+        if !unsafe { crate::sys::root::col::types::sift_col_int_datum(typid, d, &mut v) } {
             return Ok(0);
         }
         if is_ext && retry_active && active_fks.binary_search(&v).is_err() {

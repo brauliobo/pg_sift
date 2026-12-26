@@ -8,23 +8,24 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::c_host::{sift_host_check_interrupts, sift_host_limit_get, sift_host_mem_budget_bytes};
-use crate::r3_f2_gp_ffi::build_ffi::build::{
+use crate::f2::storage::abi::granule_gp::{sift_r3_mcxt_current, sift_r3_mcxt_switch};
+use crate::f2::storage::build::core::build::{
     SIFT_BUDGET_MAINT_MEM, sift_r3_bld_progress_build_count, sift_r3_bld_small_allocset_try,
 };
-use crate::r3_f2_gp_ffi::build_ffi::par::{
+use crate::f2::storage::build::core::par::{
     CParLeader, CParWorker, sift_r3_par_common_init, sift_r3_par_cv_cancel_sleep, sift_r3_par_end,
     sift_r3_par_enter_try, sift_r3_par_spin_acquire, sift_r3_par_spin_init,
     sift_r3_par_spin_release, sift_r3_par_wait_try, sift_r3_par_worker_begin_try,
     sift_r3_par_worker_end, sift_r3_par_worker_number,
 };
-use crate::r3_f2_gp_ffi::granule_abi::{sift_r3_mcxt_current, sift_r3_mcxt_switch};
-use crate::r3_f2_gp_ffi::p1_codecs_ffi::sift_r3_p1_ctx_mem_allocated;
-use crate::r3_f2_gp_ffi::rowbuf_ffi::sift_r3_rb_ctx_delete;
-use crate::r3_f2_gp_ffi::{err_from_buf, maxalign, scope_alloc, scope_free};
+use crate::f2::storage::codec::p1::sift_r3_p1_ctx_mem_allocated;
+use crate::f2::storage::common::{maxalign, scope_alloc, scope_free};
+use crate::f2::storage::l0::rowbuf::sift_r3_rb_ctx_delete;
 
-const VALIDATE_QUEUE_BYTES: usize = 16 * 1024;
+use crate::f2::consts::VALIDATE_QUEUE_BYTES;
 use crate::f2::storage::abi::consts::VALIDATE_BLOCKS_PER_WORD;
-const VALIDATE_STORE_KB: usize = 256;
+
+use crate::f2::consts::VALIDATE_STORE_KB;
 const VALIDATE_STORE_PAYLOAD_KB: c_int = ((VALIDATE_STORE_KB - 64) / 2) as c_int;
 const VALIDATE_PARTICIPANT_KB: usize = 64 + 64 + 64 + 16;
 
@@ -91,19 +92,9 @@ const _: () = assert!(core::mem::size_of::<CValidateIndexState>() == 32);
 const _: () = assert!(core::mem::size_of::<CValidationPlan>() == 48);
 const _: () = assert!(core::mem::size_of::<CValidationShared>() == 72);
 
-#[inline]
-fn run_status(err: *mut SiftErrBuf, f: impl FnOnce() -> Result<(), SiftError>) -> SiftStatus {
-    crate::ffi_guard!(err, { f() })
-}
+use crate::f2::storage::build::core::build::run_status;
 
-#[inline]
-fn check_host(st: SiftStatus, eb: &SiftErrBuf) -> Result<(), SiftError> {
-    if st == SiftStatus::Ok {
-        Ok(())
-    } else {
-        Err(err_from_buf(st, eb))
-    }
-}
+use crate::f2::storage::build::core::build::check_host;
 
 #[inline]
 fn plan_size(capacity: u32) -> usize {
@@ -127,10 +118,10 @@ unsafe fn plan_words(plan: *mut CValidationPlan) -> *mut u64 {
 
 #[inline]
 unsafe fn sift_r3_val_rel_nblocks(heap: *mut c_void) -> u32 {
-    unsafe { crate::f2d_storage_ffi::abi::sift_f2d_rel_nblocks(heap) }
+    unsafe { crate::f2::storage::abi::base::sift_f2d_rel_nblocks(heap) }
 }
 
-pub use crate::r3_f2_gp_ffi::build_ffi::pg_par_val::{
+pub use crate::f2::storage::build::core::pg_par_val::{
     sift_r3_val_cands_begin_try, sift_r3_val_cands_collect_try, sift_r3_val_cands_insert_end_try,
     sift_r3_val_capture_try, sift_r3_val_concurrent_scan_try, sift_r3_val_cv_broadcast,
     sift_r3_val_cv_init, sift_r3_val_cv_sleep_try, sift_r3_val_debug_query_len,
@@ -534,7 +525,7 @@ pub unsafe extern "C" fn sift_f2_concurrent_build_scan(
 ) -> *mut c_void {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call_out(
+        crate::f2::storage::common::pg_rs_call_out(
             core::ptr::null_mut(),
             core::ptr::null_mut(),
             |out, eb| sift_r3_f2_concurrent_build_scan(p_0, p_1, p_2, out, eb),
@@ -557,25 +548,6 @@ pub unsafe extern "C" fn sift_r3_f2_concurrent_build_scan(
             &eb,
         )
     })
-}
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-/// # Safety
-/// Caller upholds C-ABI invariants for `sift_f2_validation_capture`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2_validation_capture(
-    p_0: *mut c_void,
-    p_1: *mut c_void,
-) -> *mut CBuildSnapshot {
-    // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
-    unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call_out(
-            core::ptr::null_mut(),
-            core::ptr::null_mut(),
-            |out, eb| sift_r3_f2_validation_capture(p_0, p_1, out, eb),
-        )
-    }
 }
 
 pub unsafe extern "C" fn sift_r3_f2_validation_capture(
@@ -613,7 +585,7 @@ pub(crate) unsafe fn sift_r3_f2_validation_heap_blocks(heap: *mut c_void) -> u64
 pub unsafe extern "C" fn sift_rs_f2_validate_worker(p_0: *mut c_void, p_1: *mut c_void) {
     // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
     unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call(core::ptr::null_mut(), |eb| {
+        crate::f2::storage::common::pg_rs_call(core::ptr::null_mut(), |eb| {
             sift_r3_f2_validate_worker(p_0, p_1, eb)
         })
     };
@@ -690,7 +662,7 @@ pub unsafe extern "C" fn sift_f2_validate_concurrent(
 ) -> u64 {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call_out(core::ptr::null_mut(), 0, |out, eb| {
+        crate::f2::storage::common::pg_rs_call_out(core::ptr::null_mut(), 0, |out, eb| {
             sift_r3_f2_validate_concurrent(p_0, p_1, p_2, p_3, p_4, p_5, out, eb)
         })
     }

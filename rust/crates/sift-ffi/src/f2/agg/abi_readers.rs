@@ -5,9 +5,9 @@ use core::ptr;
 
 use sift_abi::SiftErrBuf;
 
-use crate::f2::agg::compat::f2e_f2agg_ffi::{
-    agg_totals, colstat, preagg_elem_month, preagg_filter,
-};
+use crate::f2::agg::preagg::{elem_month, filter};
+use crate::f2::agg::source::totals;
+use crate::f2::agg::stats::colstat;
 
 /// Direct ABI field readers for Format 2 descriptors (`SiftGranuleDesc`, `SiftSecDirEntry`,
 /// `SiftPart`, `SiftPartDesc`, `SiftPartitionEntry`), eliminating C getter trampolines.
@@ -53,7 +53,7 @@ pub(crate) unsafe fn sec_len(zs: *const c_void) -> u64 {
 #[inline]
 pub(crate) unsafe fn part_hdr_dims(part: *const c_void) -> (u32, u32) {
     // SAFETY: `SiftPart.hdr` (`SiftPartHeaderData`) is at offset 0 of `SiftPart`.
-    let hdr = unsafe { &*part.cast::<crate::f2d_storage_ffi::abi::CPartHeaderData>() };
+    let hdr = unsafe { &*part.cast::<crate::f2::storage::abi::base::CPartHeaderData>() };
     (hdr.ncols as u32, hdr.ngranules)
 }
 
@@ -65,7 +65,7 @@ pub(crate) unsafe fn part_hdr_dims(part: *const c_void) -> (u32, u32) {
 #[inline]
 pub(crate) unsafe fn desc_part_gen(desc: *const c_void) -> u64 {
     // SAFETY: caller passes a valid `SiftPartDesc` pointer.
-    unsafe { (*desc.cast::<crate::f2d_storage_ffi::abi_structs::CSiftPartDesc>()).part_gen }
+    unsafe { (*desc.cast::<crate::f2::storage::abi::structs::CSiftPartDesc>()).part_gen }
 }
 
 /// Reads `desc->ngranules` directly from a `SiftPartDesc`.
@@ -76,7 +76,7 @@ pub(crate) unsafe fn desc_part_gen(desc: *const c_void) -> u64 {
 #[inline]
 pub(crate) unsafe fn desc_ngranules(desc: *const c_void) -> u32 {
     // SAFETY: caller passes a valid `SiftPartDesc` pointer.
-    unsafe { (*desc.cast::<crate::f2d_storage_ffi::abi_structs::CSiftPartDesc>()).ngranules }
+    unsafe { (*desc.cast::<crate::f2::storage::abi::structs::CSiftPartDesc>()).ngranules }
 }
 
 /// Reads `desc->section_flags` directly from a `SiftPartDesc`.
@@ -87,7 +87,7 @@ pub(crate) unsafe fn desc_ngranules(desc: *const c_void) -> u32 {
 #[inline]
 pub(crate) unsafe fn desc_section_flags(desc: *const c_void) -> u32 {
     // SAFETY: caller passes a valid `SiftPartDesc` pointer.
-    unsafe { (*desc.cast::<crate::f2d_storage_ffi::abi_structs::CSiftPartDesc>()).section_flags }
+    unsafe { (*desc.cast::<crate::f2::storage::abi::structs::CSiftPartDesc>()).section_flags }
 }
 
 /// Copies `e->key_lo` and `e->key_hi` directly from a `SiftPartitionEntry`.
@@ -99,7 +99,7 @@ pub(crate) unsafe fn desc_section_flags(desc: *const c_void) -> u32 {
 pub(crate) unsafe fn entry_key_bounds(e: *const c_void, lo: *mut u8, hi: *mut u8) {
     // SAFETY: caller guarantees valid `SiftPartitionEntry` and 40-byte output buffers.
     unsafe {
-        let ent = &*e.cast::<crate::f2d_storage_ffi::abi_structs::CSiftPartitionEntry>();
+        let ent = &*e.cast::<crate::f2::storage::abi::structs::CSiftPartitionEntry>();
         ptr::copy_nonoverlapping(ent.key_lo.as_ptr(), lo, ent.key_lo.len());
         ptr::copy_nonoverlapping(ent.key_hi.as_ptr(), hi, ent.key_hi.len());
     }
@@ -131,7 +131,7 @@ pub(crate) fn time_bound_zone_safe(
 #[cfg(feature = "host-pg")]
 #[inline]
 pub(crate) const fn partentry_l0_blk(
-    e: &crate::f2d_storage_ffi::abi_structs::CSiftPartitionEntry,
+    e: &crate::f2::storage::abi::structs::CSiftPartitionEntry,
 ) -> u32 {
     if (e.flags & sift_f2_manifest::SIFT_PARTENTRY_TAIL_BACKED) != 0 {
         e.pend_del_blk
@@ -145,7 +145,7 @@ pub(crate) const fn partentry_l0_blk(
 #[inline]
 pub(crate) unsafe fn rdim_nrng(dim: *const c_void) -> u32 {
     // SAFETY: caller guarantees `dim` is a valid `SiftStarDim`.
-    unsafe { (*dim.cast::<crate::agg2_planner_ffi::star_abi::CSiftStarDim>()).nrng }
+    unsafe { (*dim.cast::<crate::agg_core::plan::star_abi::CSiftStarDim>()).nrng }
 }
 
 /// Reads `dim->rng_ord[r]`.
@@ -157,7 +157,7 @@ pub(crate) unsafe fn rdim_nrng(dim: *const c_void) -> u32 {
 pub(crate) unsafe fn rdim_ord(dim: *const c_void, r: u32) -> u32 {
     // SAFETY: caller guarantees `dim` is valid and `r` is in bounds.
     unsafe {
-        *(*dim.cast::<crate::agg2_planner_ffi::star_abi::CSiftStarDim>())
+        *(*dim.cast::<crate::agg_core::plan::star_abi::CSiftStarDim>())
             .rng_ord
             .add(r as usize)
     }
@@ -171,7 +171,7 @@ pub(crate) unsafe fn rdim_ord(dim: *const c_void, r: u32) -> u32 {
 #[inline]
 pub(crate) unsafe fn rdim_disjoint(dim: *const c_void) -> bool {
     // SAFETY: caller guarantees `dim` is a valid `SiftStarDim`.
-    unsafe { (*dim.cast::<crate::agg2_planner_ffi::star_abi::CSiftStarDim>()).rng_disjoint }
+    unsafe { (*dim.cast::<crate::agg_core::plan::star_abi::CSiftStarDim>()).rng_disjoint }
 }
 
 /// Reads `dim->shape.pcls[pay]`.
@@ -183,7 +183,7 @@ pub(crate) unsafe fn rdim_disjoint(dim: *const c_void) -> bool {
 pub(crate) unsafe fn rdim_pcls(dim: *const c_void, pay: core::ffi::c_int) -> u32 {
     // SAFETY: caller guarantees `dim` is valid and `pay` is in bounds.
     unsafe {
-        (*dim.cast::<crate::agg2_planner_ffi::star_abi::CSiftStarDim>())
+        (*dim.cast::<crate::agg_core::plan::star_abi::CSiftStarDim>())
             .shape
             .pcls[pay as usize]
     }
@@ -208,7 +208,7 @@ pub(crate) unsafe fn rdim_init_sub(
     hull_min: i64,
     hull_max: i64,
 ) {
-    use crate::agg2_planner_ffi::star_abi::CSiftStarDim;
+    use crate::agg_core::plan::star_abi::CSiftStarDim;
     // SAFETY: caller guarantees `orig` is readable and `sub_out` is writable.
     unsafe {
         let dst = &mut *sub_out.cast::<CSiftStarDim>();
@@ -233,7 +233,7 @@ pub(crate) unsafe fn rdim_init_sub(
 /// `dim_p` must be null or a valid finished `SiftStarDim`.
 #[cfg(feature = "host-pg")]
 pub(crate) unsafe fn star_dim_has(dim_p: *const c_void, key: i64) -> bool {
-    use crate::agg2_planner_ffi::star_abi::{CSiftStarDim, star_mix64};
+    use crate::agg_core::plan::star_abi::{CSiftStarDim, star_mix64};
     if dim_p.is_null() {
         return false;
     }
@@ -278,7 +278,7 @@ pub(crate) unsafe fn star_dim_int_keys_ok(
     fslots: *const core::ffi::c_int,
     slot: core::ffi::c_int,
 ) -> bool {
-    use crate::agg2_planner_ffi::star_abi::{CSiftStarDim, SSC_INT};
+    use crate::agg_core::plan::star_abi::{CSiftStarDim, SSC_INT};
     // SAFETY: `dim_p` is valid.
     let dim = unsafe { &*dim_p.cast::<CSiftStarDim>() };
     if dim.shape.nkeys < 1 || dim.shape.kcls[0] != SSC_INT {
@@ -317,14 +317,14 @@ pub(crate) unsafe fn read_zone_at(
     zs: *const c_void,
     leaf: core::ffi::c_int,
     g: u32,
-    out: *mut crate::f2_part_l0_ffi::zone_verdict::SiftZone,
+    out: *mut crate::f2::storage::l0::zone_verdict::SiftZone,
 ) -> bool {
     if zs.is_null() || leaf < 0 {
         return false;
     }
     // SAFETY: `part` and `zs` are valid.
     let (ncols, ng) = unsafe { part_hdr_dims(part) };
-    let zsz = core::mem::size_of::<crate::f2_part_l0_ffi::zone_verdict::SiftZone>() as u64;
+    let zsz = core::mem::size_of::<crate::f2::storage::l0::zone_verdict::SiftZone>() as u64;
     if (leaf as u32) >= ncols || g >= ng {
         return false;
     }
@@ -353,16 +353,15 @@ pub(crate) unsafe fn read_zone_at(
 /// `o` and `zv_out` must be valid pointers.
 #[cfg(feature = "host-pg")]
 pub(crate) unsafe fn part_read_gran_zone(
-    o: *const preagg_elem_month::CSiftF2GranOffer,
+    o: *const elem_month::CSiftF2GranOffer,
     phys: core::ffi::c_int,
-    zv_out: *mut crate::f2_part_l0_ffi::zone_verdict::SiftZone,
+    zv_out: *mut crate::f2::storage::l0::zone_verdict::SiftZone,
 ) -> bool {
-    const SEC_ZONES: u16 = sift_f2_wire::tags::SiftSectionTag::SecZones as u16;
+    use crate::f2::consts::SEC_ZONES;
     // SAFETY: `o` is a valid `CSiftF2GranOffer`.
     let or = unsafe { &*o };
     // SAFETY: `or.part` is a valid `SiftPart`.
-    let zs =
-        unsafe { crate::r3_f2_gp_ffi::f2_part_ffi::read::sift_part_section(or.part, SEC_ZONES) };
+    let zs = unsafe { crate::f2::storage::part::base::read::sift_part_section(or.part, SEC_ZONES) };
     // SAFETY: `or.rel`, `or.part`, `zs`, `zv_out` are valid.
     unsafe { read_zone_at(or.rel, or.part, zs.cast(), phys, or.g, zv_out) }
 }
@@ -372,19 +371,18 @@ pub(crate) unsafe fn part_read_gran_zone(
 /// # Safety
 /// `o` must be a valid `CSiftF2GranOffer`.
 #[cfg(feature = "host-pg")]
-pub(crate) unsafe fn residual_has_zones_sec(o: *const preagg_elem_month::CSiftF2GranOffer) -> bool {
-    const SEC_ZONES: u16 = sift_f2_wire::tags::SiftSectionTag::SecZones as u16;
+pub(crate) unsafe fn residual_has_zones_sec(o: *const elem_month::CSiftF2GranOffer) -> bool {
+    use crate::f2::consts::SEC_ZONES;
     // SAFETY: `o` is valid.
     let or = unsafe { &*o };
     // SAFETY: `or.part` is valid.
-    let zs =
-        unsafe { crate::r3_f2_gp_ffi::f2_part_ffi::read::sift_part_section(or.part, SEC_ZONES) };
+    let zs = unsafe { crate::f2::storage::part::base::read::sift_part_section(or.part, SEC_ZONES) };
     if zs.is_null() {
         return false;
     }
     // SAFETY: `or.part` and `zs` are valid.
     let (ncols, ng) = unsafe { part_hdr_dims(or.part) };
-    let zsz = core::mem::size_of::<crate::f2_part_l0_ffi::zone_verdict::SiftZone>() as u64;
+    let zsz = core::mem::size_of::<crate::f2::storage::l0::zone_verdict::SiftZone>() as u64;
     // SAFETY: `zs` is non-null.
     unsafe { sec_len(zs.cast()) == u64::from(ncols) * u64::from(ng) * zsz }
 }
@@ -450,14 +448,14 @@ pub(crate) unsafe fn totals_spec_header(
 pub(crate) unsafe fn totals_spec_agg(
     spec_p: *const c_void,
     j: core::ffi::c_int,
-    out: *mut agg_totals::CTotalsAggInfo,
+    out: *mut totals::CTotalsAggInfo,
 ) {
     use crate::r3_aex_ffi::agg_abi::CSiftAggSpec;
     // SAFETY: `spec_p` and `j` are in bounds.
     let a = unsafe { &*(*spec_p.cast::<CSiftAggSpec>()).agg.add(j as usize) };
     // SAFETY: `out` is writable.
     unsafe {
-        *out = agg_totals::CTotalsAggInfo {
+        *out = totals::CTotalsAggInfo {
             kind: a.kind,
             fclause: a.fclause as u32,
             nxcols: a.nxcols,
@@ -572,14 +570,14 @@ pub(crate) unsafe fn fcol_spec_counts(
 pub(crate) unsafe fn fcol_at(
     spec_p: *const c_void,
     c: core::ffi::c_int,
-    out: *mut preagg_filter::CFcolInfo,
+    out: *mut filter::CFcolInfo,
 ) {
     use crate::r3_aex_ffi::agg_abi::CSiftAggSpec;
     // SAFETY: `spec_p` and `c` are in bounds.
     let fc = unsafe { &(*spec_p.cast::<CSiftAggSpec>()).fcol[c as usize] };
     // SAFETY: `out` is writable.
     unsafe {
-        *out = preagg_filter::CFcolInfo {
+        *out = filter::CFcolInfo {
             src: fc.src,
             derive: fc.derive,
             jleaf: fc.jleaf,
@@ -646,7 +644,7 @@ pub(crate) unsafe fn cells_star_key_info(
 /// `spec_p` and `acc` must be valid.
 #[cfg(feature = "host-pg")]
 #[inline]
-pub(crate) unsafe fn map_counts(spec_p: *const c_void, rows: u64, acc: *mut agg_totals::CAggAcc) {
+pub(crate) unsafe fn map_counts(spec_p: *const c_void, rows: u64, acc: *mut totals::CAggAcc) {
     use crate::r3_aex_ffi::agg_abi::CSiftAggSpec;
     use sift_abi::agg::SAGG_COUNT_STAR;
     // SAFETY: `spec_p` is valid.
@@ -670,7 +668,7 @@ pub(crate) unsafe fn scope_scale_all(spec_p: *const c_void, acc_p: *mut c_void, 
     use sift_abi::agg::SAGG_COUNT_DISTINCT;
     // SAFETY: `spec_p` is valid.
     let s = unsafe { &*spec_p.cast::<CSiftAggSpec>() };
-    let accs = acc_p.cast::<agg_totals::CAggAcc>();
+    let accs = acc_p.cast::<totals::CAggAcc>();
     for j in 0..(s.naggs.max(0) as usize) {
         // SAFETY: `j < s.naggs`.
         let a = unsafe { s.agg.add(j) };
@@ -710,7 +708,7 @@ pub(crate) unsafe fn star_gather_col(
     if is_str {
         // SAFETY: delegates directly to Rust `sift_star_gather_str`.
         unsafe {
-            crate::agg2_planner_ffi::star_probe::sift_star_gather_str(
+            crate::agg_core::plan::star_probe::sift_star_gather_str(
                 dim.cast(),
                 slot,
                 rows,
@@ -722,7 +720,7 @@ pub(crate) unsafe fn star_gather_col(
     } else {
         // SAFETY: delegates directly to Rust `sift_star_gather_bits`.
         unsafe {
-            crate::agg2_planner_ffi::star_probe::sift_star_gather_bits(
+            crate::agg_core::plan::star_probe::sift_star_gather_bits(
                 dim.cast(),
                 slot,
                 rows,

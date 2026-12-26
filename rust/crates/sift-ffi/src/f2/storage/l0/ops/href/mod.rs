@@ -16,28 +16,28 @@ use sift_host::SiftError;
 use crate::c_host::{
     sift_host_buf_read, sift_host_buf_release, sift_host_check_interrupts, sift_host_limit_get,
 };
-use crate::r3_f2_gp_ffi::f2_part_ffi::format_abi::{
-    sift_r3_pf_page_data, sift_r3_pf_page_expect_try, sift_r3_pf_page_get_used,
-    sift_r3_pf_page_layout_ok, sift_r3_pf_page_opaque_type, sift_r3_pf_page_seal,
-    sift_r3_pf_page_set_used, sift_r3_pf_page_sum_ok,
-};
-use crate::r3_f2_gp_ffi::granule_part_ffi::write_abi::xid_is_normal;
-use crate::r3_f2_gp_ffi::l0_ffi::hot::{
+use crate::f2::storage::common::{err_from_buf, scope_alloc};
+use crate::f2::storage::granule::part::write_abi::xid_is_normal;
+use crate::f2::storage::l0::ops::hot::{
     lock_range_impl, sift_r3_l0_hot_refs, sift_r3_l0_lock_busy, sift_r3_l0_settle,
 };
-use crate::r3_f2_gp_ffi::l0_ffi::href_fetch::sift_r3_l0h_href_io_init;
-use crate::r3_f2_gp_ffi::l0_ffi::shard_dir::{
+use crate::f2::storage::l0::ops::href_fetch::sift_r3_l0h_href_io_init;
+use crate::f2::storage::l0::ops::shard_dir::{
     CL0PageIO, CL0ScanVisitor, l0_scan_impl, sift_l0_page_is_dir,
 };
-use crate::r3_f2_gp_ffi::l0_ffi::slab_flush::sift_r3_l0_slab_flush_at;
-use crate::r3_f2_gp_ffi::l0_ffi::{
+use crate::f2::storage::l0::ops::slab_flush::sift_r3_l0_slab_flush_at;
+use crate::f2::storage::l0::ops::{
     CL0Bounds, INVALID_BLOCK_NUMBER, SIFT_L0_COLD, SIFT_L0_GC_APPLIED, SIFT_L0_HOT,
     SIFT_L0_NOT_HOT, SIFT_L0_REFUSED, SIFT_L0_SLAB_ADAPT_MAX_PAGES, SIFT_L0_SLAB_HEAPREF,
     SIFT_L0_SLAB_MAGIC, SIFT_L0_SLAB_REV, SIFT_L0_SLAB_SEALED, SIFT_L0_SLAB_SHARD_DIR,
     SIFT_PT_L0_SLAB, SIZEOF_L0_SLAB_HDR, sift_r3_l0_hot_is_dir_try, sift_r3_l0_part_lock_release,
 };
-use crate::r3_f2_gp_ffi::uniq_ffi::{CL0HeapRef, CRelFileLocator, SIFT_L0_HEAPREF_CAP};
-use crate::r3_f2_gp_ffi::{err_from_buf, scope_alloc};
+use crate::f2::storage::l0::uniq::{CL0HeapRef, CRelFileLocator, SIFT_L0_HEAPREF_CAP};
+use crate::f2::storage::part::base::format_abi::{
+    sift_r3_pf_page_data, sift_r3_pf_page_expect_try, sift_r3_pf_page_get_used,
+    sift_r3_pf_page_layout_ok, sift_r3_pf_page_opaque_type, sift_r3_pf_page_seal,
+    sift_r3_pf_page_set_used, sift_r3_pf_page_sum_ok,
+};
 
 pub const SIFT_L0_SLAB_NOCRC_OPEN: u16 = 16;
 pub const SIFT_L0_HREF_MIDTXN: u16 = 1;
@@ -47,7 +47,8 @@ pub const SIFT_L0_HEAPREF_MAX_PAGES: u32 = 16;
 pub const SIFT_L0_HEAPREF_HARD_ROWS: u32 = 32768;
 pub const SIFT_L0_HEAPREF_HARD_PAGES: u32 = 64;
 pub use crate::f2::storage::abi::consts::SIFT_L0_SLAB_FLUSH_ROWS;
-pub const SIFT_L0_MICRO_MIN: u32 = 256;
+
+pub use crate::f2::consts::SIFT_L0_MICRO_MIN;
 pub const SIFT_L0_HOT_MAX_REFS: u32 = 298;
 pub const SIFT_L0_GC_MAX_BYTES: usize = 3584;
 pub const SIFT_L0_GC_SHARD_HEAPREF: u16 = 0x8000;
@@ -55,7 +56,7 @@ pub const SIFT_L0_APPENDED: c_int = 0;
 pub const SIFT_L0_NO_ROOM: c_int = 1;
 pub const SIFT_L0_MOVED: c_int = 2;
 
-pub use crate::r3_f2_gp_ffi::l0_ffi::pg_slab::{
+pub use crate::f2::storage::l0::ops::pg_slab::{
     sift_r3_l0h_append_chain_try, sift_r3_l0h_append_deleting_try, sift_r3_l0h_gc_submit_href_try,
     sift_r3_l0h_io_alloc_try, sift_r3_l0h_io_rdlock_try, sift_r3_l0h_io_rdunlock,
     sift_r3_l0h_io_rec_begin_try, sift_r3_l0h_io_rec_done_try, sift_r3_l0h_io_rec_page_try,
@@ -232,7 +233,6 @@ pub(crate) fn href_verify(pg: *const c_char) -> Option<&'static core::ffi::CStr>
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_l0_href_fxid(xid: u32) -> u64 {
     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
     unsafe { sift_r3_l0h_xid_fxid_at(sift_r3_l0h_next_fxid(), xid) }
@@ -240,7 +240,6 @@ pub unsafe extern "C" fn sift_l0_href_fxid(xid: u32) -> u64 {
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_l0_href_format(
     pg: *mut c_char,
     prev: u32,
@@ -266,7 +265,6 @@ pub unsafe extern "C" fn sift_l0_href_format(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_l0_href_add(pg: *mut c_char, refs: *const CL0HeapRef, k: u32) {
     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
     let sl = unsafe { sift_r3_pf_page_data(pg).cast::<u8>() };
@@ -318,7 +316,6 @@ pub unsafe extern "C" fn sift_l0_href_add(pg: *mut c_char, refs: *const CL0HeapR
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_l0_href_seal(pg: *mut c_char) {
     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
     let sl = unsafe { sift_r3_pf_page_data(pg).cast::<u8>() };
@@ -336,14 +333,6 @@ pub unsafe extern "C" fn sift_l0_href_seal(pg: *mut c_char) {
 pub unsafe extern "C" fn sift_href_io_init(h: *mut c_void, rel: *mut c_void, part_id: u32) {
     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
     unsafe { sift_r3_l0h_href_io_init(h, rel, part_id) };
-}
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_href_io_spare_abort(h: *mut c_void, holdoff: u32) {
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    unsafe { sift_r3_l0h_spare_abort(h, holdoff) };
 }
 
 // ---- Throwing C entrypoints ----

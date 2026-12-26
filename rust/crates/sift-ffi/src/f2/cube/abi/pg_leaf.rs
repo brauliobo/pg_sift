@@ -8,14 +8,14 @@ use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 
 use super::{
     KeyAccC, NodeRecC, SIFT_SCOPE_DIMS_CAP, SIFT_SCOPE_MEAS_CAP, SIFT_SCOPE_TOPK_RINGS_CAP,
-    SiftBuildSpecSnapC, SiftBuildViewC, SiftEntityMonthAccC, SiftHomeSetC, SiftKeyPlanC,
+    SiftBuildSpecSnapC, SiftBuildViewC, SiftCubeKeyPlanC, SiftEntityMonthAccC, SiftHomeSetC,
     SiftMaxHeapC, SiftMpostAccC, SiftPartContribWriterC, SiftRefreshJobSnapC, SiftRefreshSpecInfoC,
     SiftScopeAbsorbedC, SiftScopeDimDescC, SiftScopeGranMaskC, SiftScopePairMapC,
     SiftScopePartContribHdrC, SiftScopePartMapEntryC, SiftScopePoolBudgetC, SiftScopePoolC,
     SiftScopeSectionC, SiftScopeShapeC, SiftScopeSortC, SiftScopeWriteC, StringInfoDataC,
 };
 use crate::f2::cube::{palloc, set_err};
-use crate::r3_core_ffi::memtrack::{CMemTracker, sift_mem_budget_bytes};
+use crate::sys::crt::memtrack::{CMemTracker, sift_mem_budget_bytes};
 
 /// Flat argument block shared with `src/host_pg/f2_cube_pg_leaf.c`.
 #[repr(C)]
@@ -54,15 +54,9 @@ unsafe extern "C" {
     #[cfg_attr(not(feature = "testing"), allow(dead_code))]
     pub fn BufFileTell(file: *mut c_void, fileno: *mut core::ffi::c_int, offset: *mut i64);
 }
-#[allow(unused_imports)]
-pub use crate::pg::externs::BufFileClose;
-#[allow(unused_imports)]
-pub use crate::pg::externs::MemoryContextMemAllocated;
-#[cfg_attr(not(feature = "testing"), allow(dead_code))]
-#[allow(unused_imports)]
+#[cfg(feature = "testing")]
 pub use crate::pg::externs::hash_bytes_extended;
-#[allow(unused_imports)]
-pub use crate::pg::externs::sift_cf2_rt_spin_op;
+pub use crate::pg::externs::{BufFileClose, MemoryContextMemAllocated, sift_cf2_rt_spin_op};
 
 #[inline]
 pub(crate) unsafe fn sift_buffile_close_unwind(fp: *mut *mut c_void) {
@@ -215,7 +209,7 @@ pub struct SiftScopeBuildSpecC {
     pub delta_out: *mut StringInfoDataC,
     pub no_opt_streams: bool,
     pub ntopk_rings: u8,
-    pub extra_leaf: [i16; (SIFT_SCOPE_TOPK_RINGS_CAP - 1) as usize],
+    pub extra_leaf: [i16; SIFT_SCOPE_TOPK_RINGS_CAP - 1],
     pub schema_hash: u64,
     pub meta_epoch: u64,
     pub mem_budget: u64,
@@ -394,26 +388,6 @@ impl KeyIdxTab {
             p = (p + 1) & mask;
         }
     }
-
-    pub unsafe fn set_idx(&mut self, ord: u32, idx: u32) {
-        if self.cap == 0 || self.slots.is_null() {
-            return;
-        }
-        let mask = self.cap - 1;
-        let mut p = Self::hash_u32(ord) & mask;
-        loop {
-            // SAFETY: `p < self.cap`.
-            let slot = unsafe { &mut *self.slots.add(p as usize) };
-            if !slot.used {
-                return;
-            }
-            if slot.ord == ord {
-                slot.idx = idx;
-                return;
-            }
-            p = (p + 1) & mask;
-        }
-    }
 }
 
 /// Rust-owned `EndWork` (opaque to C).
@@ -499,13 +473,12 @@ pub struct RustScopeBuild {
     pub stats_core: [u64; 16],
     pub testing_before_evict: usize,
     pub nrings: u32,
-    pub depth: [u32; SIFT_SCOPE_TOPK_RINGS_CAP as usize],
+    pub depth: [u32; SIFT_SCOPE_TOPK_RINGS_CAP],
     pub homes: SiftHomeSetC,
     pub mpost: SiftMpostAccC,
     pub em: *mut SiftEntityMonthAccC,
     pub closed: bool,
     pub end_work: RustEndWork,
-    #[allow(dead_code)]
     pub directory_hash: u64,
     pub memberships: u64,
     pub membership_spills: u64,
@@ -517,7 +490,7 @@ pub struct RustRefreshJob {
     pub spec: SiftScopeBuildSpecC,
     pub sub: *mut SiftScopePairMapC,
     pub pairs: *const SiftScopePairMapC,
-    pub plans: *mut SiftKeyPlanC,
+    pub plans: *mut SiftCubeKeyPlanC,
     pub nplans: u32,
     pub parts: *mut SiftScopePartMapEntryC,
     pub part_ids: *mut u64,

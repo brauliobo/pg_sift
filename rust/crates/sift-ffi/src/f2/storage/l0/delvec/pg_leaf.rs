@@ -11,53 +11,53 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::c_host::sift_host_free;
-use crate::f2_fsm_manifest_ffi::fsm_rt_core::{alloc_inner, alloc_stream_into_inner};
-use crate::f2_fsm_manifest_ffi::fsm_rt_release::alloc_meta_page_top_inner;
-use crate::f2_fsm_manifest_ffi::mf_io::CSiftManifestEdit;
-use crate::f2_fsm_manifest_ffi::mf_rt_aux::{new_gen_inner, read_parts_vec};
-use crate::f2_fsm_manifest_ffi::mf_rt_write::manifest_commit_inner;
-use crate::f2_storage::store::store_open_impl;
-use crate::f2d_storage_ffi::abi::{CExtent, CGranuleDesc, CPartDesc};
-use crate::f2d_storage_ffi::compact_core_ffi::vac_maint_api::{
-    sift_f2_pace_pay, sift_f2_step_budget, sift_maint_step_active, sift_maint_step_spent,
-};
-use crate::guard::host_try;
-use crate::r3_core_ffi::horizon::{sift_horizon_vacuum_read_end, sift_rs_r3_horizon_vac_acquire};
-use crate::r3_core_ffi::memtrack::{
-    CMemTracker, sift_mem_end, sift_mem_pressure, sift_rs_r3_mem_init,
-};
-use crate::r3_f2_fm_ffi::fsm_release_guard::{
+use crate::f2::manifest::fsm_release_guard::{
     CSiftUncommittedGuard, sift_rs_uncommitted_guard_track_blocks,
     sift_rs_uncommitted_guard_track_extents, sift_uncommitted_guard_disarm,
     sift_uncommitted_guard_finish, sift_uncommitted_guard_init,
 };
-use crate::r3_f2_gp_ffi::delvec_ffi::dv_delta_exports::sift_r3_dv_stamp;
-use crate::r3_f2_gp_ffi::delvec_ffi::dv_exports::{
-    sift_dv_gran_free, sift_dv_walk_end, sift_r3_dv_extents_push, sift_r3_dv_walk_begin,
-    sift_r3_dv_walk_next,
-};
-use crate::r3_f2_gp_ffi::delvec_ffi::write::{
-    CDvBuilder, sift_dvb_new, sift_r3_dvb_finish, sift_r3_dvb_gran, sift_r3_dvb_raw,
-};
-use crate::r3_f2_gp_ffi::delvec_ffi::{
-    CChainStamp, CDvAppend, CDvGran, CDvHeaderData, CDvHorizon, CDvOps, CDvQPage, CDvStream,
-    CDvWalk, CDvWriteFn, SIFT_DV_FLAG_DELTA_TAIL, SIFT_DV_MAGIC, SIFT_PART_FLAG_DV_SETTLED,
-};
-use crate::r3_f2_gp_ffi::du_pg::{
+use crate::f2::manifest::fsm_rt_core::{alloc_inner, alloc_stream_into_inner};
+use crate::f2::manifest::fsm_rt_release::alloc_meta_page_top_inner;
+use crate::f2::manifest::mf_io::CSiftManifestEdit;
+use crate::f2::manifest::mf_rt_aux::{new_gen_inner, read_parts_vec};
+use crate::f2::manifest::mf_rt_write::manifest_commit_inner;
+use crate::f2::storage::abi::base::{CExtent, CGranuleDesc, CPartDesc};
+use crate::f2::storage::abi::granule_gp::{sift_r3_mcxt_current, sift_r3_mcxt_switch};
+use crate::f2::storage::build::du_pg::{
     SiftF2DuReq, alloc_small_cx, du_fast, du_op, du_op_res, maint_step_can_write_est,
     mf_find_entry_inner, part_change_lock_res, part_change_unlock, res_to_status, reset_mcxt,
     unit_to_status,
 };
-use crate::r3_f2_gp_ffi::f2_part_ffi::format_exports::sift_r3_part_open_desc;
-use crate::r3_f2_gp_ffi::granule_abi::{sift_r3_mcxt_current, sift_r3_mcxt_switch};
-use crate::r3_f2_gp_ffi::granule_part_ffi::part_ngranules;
-use crate::r3_f2_gp_ffi::{corrupt_err, scope_alloc};
+use crate::f2::storage::common::{corrupt_err, scope_alloc};
+use crate::f2::storage::compact::exec_core::vac_maint_api::{
+    sift_f2_pace_pay, sift_f2_step_budget, sift_maint_step_active, sift_maint_step_spent,
+};
+use crate::f2::storage::granule::part::part_ngranules;
+use crate::f2::storage::l0::delvec::dv_delta_exports::sift_r3_dv_stamp;
+use crate::f2::storage::l0::delvec::dv_exports::{
+    sift_dv_gran_free, sift_dv_walk_end, sift_r3_dv_extents_push, sift_r3_dv_walk_begin,
+    sift_r3_dv_walk_next,
+};
+use crate::f2::storage::l0::delvec::write::{
+    CDvBuilder, sift_dvb_new, sift_r3_dvb_finish, sift_r3_dvb_gran, sift_r3_dvb_raw,
+};
+use crate::f2::storage::l0::delvec::{
+    CChainStamp, CDvAppend, CDvGran, CDvHeaderData, CDvHorizon, CDvOps, CDvQPage, CDvStream,
+    CDvWalk, CDvWriteFn, SIFT_DV_FLAG_DELTA_TAIL, SIFT_DV_MAGIC, SIFT_PART_FLAG_DV_SETTLED,
+};
+use crate::f2::storage::part::base::format_exports::sift_r3_part_open_desc;
+use crate::f2::storage::store::store_open_impl;
+use crate::guard::host_try;
+use crate::sys::crt::horizon::{sift_horizon_vacuum_read_end, sift_rs_r3_horizon_vac_acquire};
+use crate::sys::crt::memtrack::{
+    CMemTracker, sift_mem_end, sift_mem_pressure, sift_rs_r3_mem_init,
+};
 
 const SIFT_DV_CONSOLIDATE_TAIL_BYTES: u32 = 1024;
 use crate::abi::SIFT_BUDGET_MAINT_MEM;
-use crate::f2::storage::abi::consts::SIFT_FSM_MAX_EXTENT;
-use crate::f2::storage::abi::consts::SIFT_PART_DESC_DV_TAIL_KNOWN;
-use crate::f2::storage::abi::consts::SIFT_PART_DESC_HAS_DELTA_TAIL;
+use crate::f2::storage::abi::consts::{
+    SIFT_FSM_MAX_EXTENT, SIFT_PART_DESC_DV_TAIL_KNOWN, SIFT_PART_DESC_HAS_DELTA_TAIL,
+};
 
 #[inline]
 fn payload_bytes(nblocks: u32) -> u64 {
@@ -161,7 +161,7 @@ pub unsafe fn sift_r3_dv_fsm_alloc_stream(
         alloc_stream_into_inner(
             rel,
             u64::from(npages),
-            SIFT_FSM_MAX_EXTENT,
+            SIFT_FSM_MAX_EXTENT as u32,
             exts.cast(),
             cap,
             &mut n,

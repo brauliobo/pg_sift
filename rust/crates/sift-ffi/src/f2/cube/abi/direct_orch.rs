@@ -222,14 +222,14 @@ pub(crate) unsafe fn sift_f2a_rdep_begin(
 ) -> SiftStatus {
     unsafe {
         let rb = palloc(
-            core::mem::size_of::<crate::f2_part_l0_ffi::rdep::SiftRdepBuilder>(),
+            core::mem::size_of::<crate::f2::storage::l0::rdep::SiftRdepBuilder>(),
             true,
         )
-        .cast::<crate::f2_part_l0_ffi::rdep::SiftRdepBuilder>();
+        .cast::<crate::f2::storage::l0::rdep::SiftRdepBuilder>();
         if rb.is_null() {
             return set_err(err, SiftStatus::ErrOom, "rdep builder palloc failed");
         }
-        crate::f2_part_l0_ffi::rdep::sift_rdep_builder_init(
+        crate::f2::storage::l0::rdep::sift_rdep_builder_init(
             rb,
             crate::f2::manifest::sift_r3_current_mcxt(),
             max_bytes,
@@ -248,8 +248,8 @@ pub(crate) unsafe fn sift_f2a_rdep_add(
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let rb = handle.cast::<crate::f2_part_l0_ffi::rdep::SiftRdepBuilder>();
-        crate::f2_part_l0_ffi::rdep::sift_rdep_add_i64(
+        let rb = handle.cast::<crate::f2::storage::l0::rdep::SiftRdepBuilder>();
+        crate::f2::storage::l0::rdep::sift_rdep_add_i64(
             rb,
             sift_f2_part::SIFT_RDEP_DOMAIN_SCOPE_MEMBER,
             0,
@@ -270,14 +270,14 @@ pub(crate) unsafe fn sift_f2a_rdep_finish(
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let rb = handle.cast::<crate::f2_part_l0_ffi::rdep::SiftRdepBuilder>();
+        let rb = handle.cast::<crate::f2::storage::l0::rdep::SiftRdepBuilder>();
         let mut len = 0u64;
         let mut out = if nparts > 0 {
-            crate::f2_part_l0_ffi::rdep::sift_rdep_builder_finish(rb, nparts, &mut len)
+            crate::f2::storage::l0::rdep::sift_rdep_builder_finish(rb, nparts, &mut len)
         } else {
             ptr::null_mut()
         };
-        crate::f2_part_l0_ffi::rdep::sift_rdep_builder_free(rb);
+        crate::f2::storage::l0::rdep::sift_rdep_builder_free(rb);
         pfree(rb.cast());
         if !out.is_null() && len > u64::from(u32::MAX) {
             pfree(out);
@@ -377,7 +377,7 @@ pub(crate) unsafe fn sift_f2a_pcw_pools_close(p: *mut c_void, _err: *mut SiftErr
 }
 
 #[inline]
-unsafe fn get_bld_view(b: *mut c_void) -> SiftBuildViewC {
+pub(crate) unsafe fn get_bld_view(b: *mut c_void) -> SiftBuildViewC {
     let mut v = MaybeUninit::<SiftBuildViewC>::zeroed();
     // SAFETY: fills `SiftBuildViewC` from `SiftScopeBuild`.
     unsafe {

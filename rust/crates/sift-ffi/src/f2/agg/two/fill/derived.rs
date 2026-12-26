@@ -5,12 +5,14 @@ use core::ffi::{CStr, c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 
-use sift_abi::SiftErrBuf;
-use sift_abi::SiftStatus;
+use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_agg::two_preagg::derived_bind::{derived_list_elem_leaf, derived_outputs_match};
 
-use crate::f2_source::agg_small::sift_r3_rs_derived_list_close_mvcc_cache;
-use crate::f2_source::two_core::abi::{
+use crate::f2::agg::common::{err_failed, err_status, finish_out};
+use crate::f2::agg::preagg::elem::CSiftPreaggPredBind;
+use crate::f2::agg::preagg::elem_month::CSiftF2GranOffer;
+use crate::f2::agg::source::small::sift_r3_rs_derived_list_close_mvcc_cache;
+use crate::f2::agg::two::core::abi::{
     CSiftDerivedListBindCtx, CSiftPreaggStored, CSiftTwoExtPlan, CTwoLookupValidation,
     CTwoPartBind, CTwoPreaggCtx, CTwoQualCacheEntry, CTwoUnRun, TWO_PREAGG_GRANULE,
     TWO_STAR_MAX_PAY, TWO_XELEM_COLS, apply_dlp_lookup_cert, check_derived_mvcc, dlh_bypass_leaf,
@@ -18,7 +20,7 @@ use crate::f2_source::two_core::abi::{
     dlp_lookup_stale, dlp_set_lookup_stale, dlp_set_mvcc_cached, dlp_source, dlp_where, offer_leaf,
     pg_list_ptrs, stored_slot,
 };
-use crate::f2_source::two_core::pg::{
+use crate::f2::agg::two::core::pg::{
     sift_derived_list_granule_dependent, sift_f2pg_two_cache_close,
     sift_f2pg_two_derived_open_query, sift_f2pg_two_list_copy, sift_f2pg_two_list_free,
     sift_f2pg_two_list_lappend, sift_f2pg_two_mcxt_alloc, sift_f2pg_two_misc_op,
@@ -27,19 +29,16 @@ use crate::f2_source::two_core::pg::{
     sift_f2pg_two_stored_candidates, sift_f2pg_two_stored_open, sift_f2pg_two_validation_open,
     sift_f2pg_two_validation_visit,
 };
-use crate::f2_source::{err_failed, err_status, finish_out};
-use crate::f2c_preagg_derived_ffi::derived_abi::SiftDerivedRecord;
-use crate::f2c_preagg_derived_ffi::lookup_deps::{SiftDerivedListHdr, SiftDerivedListPart};
-use crate::f2c_preagg_derived_ffi::lookup_deps_sec::sift_lookup_deps_has_slot_refs;
-use crate::f2d_storage_ffi::abi_structs::CSiftPartDesc;
-use crate::f2d_storage_ffi::part_pin_scan_ffi::sift_f2_exc_has;
-use crate::f2e_f2agg_ffi::preagg_elem::CSiftPreaggPredBind;
-use crate::f2e_f2agg_ffi::preagg_elem_month::CSiftF2GranOffer;
+use crate::f2::preagg::derived_abi::SiftDerivedRecord;
+use crate::f2::preagg::lookup_deps::{SiftDerivedListHdr, SiftDerivedListPart};
+use crate::f2::preagg::lookup_deps_sec::sift_lookup_deps_has_slot_refs;
+use crate::f2::storage::abi::structs::CSiftPartDesc;
+use crate::f2::storage::part::pin_scan::sift_f2_exc_has;
 use crate::guard::opt_slice;
 
 use super::derived_keys::two_preagg_derived_keys_match;
 
-pub(super) use crate::f2_source::consts::SIFT_PART_READ_PAGE_SZ;
+pub(super) use crate::f2::agg::consts::SIFT_PART_READ_PAGE_SZ;
 
 #[inline]
 pub(super) fn two_part_bind_worse(a: &CTwoPartBind, b: &CTwoPartBind) -> bool {

@@ -7,11 +7,11 @@ use core::ptr;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
-use crate::f2d_storage_ffi::f2_journal_ffi::prims::sift_f2s3_jrnl_raise_trim_try;
-use crate::f2d_storage_ffi::f2_root_dml_ffi::track_prims::sift_f2s3_trk_swap_witness_try;
-use crate::f2d_storage_ffi::f2_root_dml_ffi::write::sift_f2s3_write_set_cic_scope_rs;
-use crate::f2d_storage_ffi::f2_root_host::F2rCall;
-use crate::f2d_storage_ffi::f2_root_rel_ffi::meta_api::set_probed_inner;
+use crate::f2::storage::root::dml::track_prims::sift_f2s3_trk_swap_witness_try;
+use crate::f2::storage::root::dml::write::sift_f2s3_write_set_cic_scope_rs;
+use crate::f2::storage::root::host::F2rCall;
+use crate::f2::storage::root::journal::prims::sift_f2s3_jrnl_raise_trim_try;
+use crate::f2::storage::root::rel::meta_api::set_probed_inner;
 use crate::guard::{host_try, run_ffi};
 
 use super::write_host::{CIndexBulkDeleteResult, wr_probe_index_parts_rs};
@@ -73,7 +73,8 @@ pub(super) unsafe fn wr_ambulkdelete_rs(
             let stats = if !stats_in.is_null() {
                 stats_in
             } else {
-                crate::r3_f2_pc_ffi::pg_alloc_cur(size_of::<CIndexBulkDeleteResult>(), true)?.cast()
+                crate::f2::storage::common::pg_alloc_cur(size_of::<CIndexBulkDeleteResult>(), true)?
+                    .cast()
             };
             let ctx_buf = bc.p[5];
             let tr_buf = bc.p[6];
@@ -93,7 +94,7 @@ pub(super) unsafe fn wr_ambulkdelete_rs(
                 active: true,
             };
             host_try(|eb| {
-                crate::r3_f2_gp_ffi::l0_ffi::stage::stage_exports::sift_r3_stage_flush(irel, eb)
+                crate::f2::storage::l0::ops::stage::stage_exports::sift_r3_stage_flush(irel, eb)
             })?;
 
             let mut witness = 0u32;
@@ -156,34 +157,33 @@ pub(super) unsafe fn wr_ambulkdelete_rs(
                 vr?;
                 guard.scope_replaced = vc.b[2];
                 if def {
-                    crate::f2d_storage_ffi::compact_core_ffi::vac_req_plan_api::sift_f2_maint_request(
+                    crate::f2::storage::compact::exec_core::vac_req_plan_api::sift_f2_maint_request(
                         irel,
-                        crate::f2d_storage_ffi::compact_core_ffi::vac_maint_api::SIFT_MK_SLAB_FLUSH,
+                        crate::f2::storage::compact::exec_core::vac_maint_api::SIFT_MK_SLAB_FLUSH,
                         0,
                         ptr::null(),
                     );
                 }
                 if track_on {
                     if !seal {
-                        crate::f2d_storage_ffi::compact_core_ffi::vac_req_plan_api::sift_f2_maint_request(
+                        crate::f2::storage::compact::exec_core::vac_req_plan_api::sift_f2_maint_request(
                             irel,
-                            crate::f2d_storage_ffi::compact_core_ffi::vac_maint_api::SIFT_MK_TRACK_SEAL,
+                            crate::f2::storage::compact::exec_core::vac_maint_api::SIFT_MK_TRACK_SEAL,
                             0,
                             ptr::null(),
                         );
                     }
                     if seal {
-                        crate::f2d_storage_ffi::f2_root_rel_ffi::meta::sift_f2_track_defer_seal(
+                        crate::f2::storage::root::rel::meta::sift_f2_track_defer_seal(
                             irel,
                             witness,
                             origin != 0,
                         );
                     }
                     let jrnl_on =
-                        crate::f2d_storage_ffi::f2_journal_ffi::identity::peek_bound_att(irel)?
-                            != 0;
+                        crate::f2::storage::root::journal::identity::peek_bound_att(irel)? != 0;
                     if jrnl_on && !seal && origin != 0 {
-                        crate::f2d_storage_ffi::f2_root_rel_ffi::meta::sift_f2_track_defer_seal(
+                        crate::f2::storage::root::rel::meta::sift_f2_track_defer_seal(
                             irel, 0, true,
                         );
                     }

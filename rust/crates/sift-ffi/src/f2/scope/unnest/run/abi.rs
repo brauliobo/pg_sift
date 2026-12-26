@@ -7,24 +7,24 @@ use core::mem::{offset_of, size_of};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_vec::VEC_WORDS;
 
-use crate::agg_exec_f2_ffi::{
-    CSiftBatchSel, CSiftStrView, CSiftVec, SVEC_BOOL, SVEC_F64, SVEC_I32, SVEC_I64, SVEC_STRVIEW,
+use crate::agg_core::exec::filter_eval::CSiftClause;
+use crate::agg_core::exec::{
+    CSiftBatchSel, CSiftGranuleDict, CSiftStrView, CSiftVec, SVEC_BOOL, SVEC_F64, SVEC_I32,
+    SVEC_I64, SVEC_STRVIEW,
 };
-use crate::f2d_storage_ffi::abi_structs::CSiftColSchema;
-use crate::f2e_f2agg_ffi::preagg_scope::CSiftKeyDict;
-use crate::flip5_agg_exec::CSiftGranuleDict;
-use crate::flip5_agg_exec::filter_eval::CSiftClause;
+use crate::f2::agg::preagg::scope::CSiftKeyDict;
+use crate::f2::agg::sink::slice::CSiftF2PullSpec;
+use crate::f2::storage::abi::structs::CSiftColSchema;
 use crate::r3_aex_ffi::agg_abi::{
     CSiftAggExt, CSiftAggPipe, CSiftAggScanStats, CSiftAggSpec, CSiftAggXElem,
 };
 use crate::r3_aex_ffi::c_bridges::CSiftTwoGranCov;
 use crate::r3_aex_ffi::unnest_plan_ffi::CSiftUnEmit;
-use crate::r3_f2as_ffi::sink_ext_slice::CSiftF2PullSpec;
 
-pub use crate::agg_exec_f2_ffi::expr_str::{CSiftAggCol, CSiftAggDerive};
+pub use crate::agg_core::exec::expr_str::{CSiftAggCol, CSiftAggDerive};
+pub(crate) use crate::f2::agg::map::kmap::CSiftAggPgItem;
+pub use crate::f2::agg::scan::zones::CSiftColPrune;
 pub use crate::f2::scope::unnest::run::host::*;
-pub(crate) use crate::f2e_f2agg_ffi::map_kmap_ffi::CSiftAggPgItem;
-pub use crate::f2e_f2agg_ffi::scan_zones::CSiftColPrune;
 pub use sift_abi::agg::SVEC_DATUM;
 
 pub const UN_XELEM_COLS: usize = 16;
@@ -471,13 +471,11 @@ const _: () = {
     assert!(offset_of!(CSiftAggScanArm, star) == 32);
 };
 
-#[allow(unused_imports)]
 pub use crate::agg_core::plan::plan_fuse_scope::CSiftAggFuseCohort;
 const _: () = {
     assert!(size_of::<CSiftAggFuseCohort>() == 720);
 };
 
-#[allow(unused_imports)]
 pub use crate::f2::agg::two::core::abi::CSiftTwoCoverage;
 const _: () = {
     assert!(size_of::<CSiftTwoCoverage>() == 56);
@@ -546,7 +544,6 @@ pub struct CUHeapIter {
     pub _pad: [u8; 7],
 }
 
-#[allow(unused_imports)]
 pub use crate::agg_core::plan::star_abi::CSiftStarPush;
 const _: () = {
     assert!(size_of::<CSiftStarPush>() == 72);
@@ -600,7 +597,6 @@ const _: () = {
     assert!(offset_of!(CSiftAggState, ran) == 1240);
 };
 
-#[allow(unused_imports)]
 pub use crate::f2::storage::root::scan::par_host::CSiftParPlan;
 const _: () = {
     assert!(size_of::<CSiftParPlan>() == 56);
@@ -813,8 +809,8 @@ pub fn make_col_keys(
     idesc: *mut c_void,
     bare_bytea: bool,
     whole_jsonb: bool,
-) -> crate::r3_tbl2_ffi::col_am_preds_core::CColKeys {
-    crate::r3_tbl2_ffi::col_am_preds_core::CColKeys {
+) -> crate::table::col_am::preds_core::CColKeys {
+    crate::table::col_am::preds_core::CColKeys {
         defs: sch.cols.cast(),
         ndefs: sch.ncols,
         first,

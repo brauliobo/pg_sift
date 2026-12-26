@@ -12,41 +12,40 @@ use sift_f2_tier::step::{TierMove, TierPartitions, TtlPartitions, ttl_step};
 use sift_host::SiftError;
 
 use crate::c_host::sift_host_free;
-use crate::f2_store::col_delta::{
-    McxtGuard, check_interrupts, sift_cd_pg_mcxt_op, sift_r3_host_alloc_exact_cx,
-};
-use crate::f2_store::common::{pg_mcxt_delete, pg_mcxt_reset};
-use crate::f2_store::meta::ttl::{sift_ttl_cut_gens, sift_ttl_plan, sift_ttl_plan_free};
-use crate::f2_store::tier::core::{SIFT_TIER_OK, SiftTierErrC};
-use crate::f2_store::tier::io::CTierBackend;
-use crate::f2_store::tier::obj::{SiftTierPartRefC, sift_tier_object_key_ver};
-use crate::f2_store::tier::policy::{
-    CSiftTierPolicy, CTierPgOp, PG_DEBUG1, PG_WARNING, pg_ereport, tier_op,
-};
-use crate::f2_store::tier::prefetch::CRemoteRange;
-use crate::f2_store::tier::remote_api::sift_tier_upload_opts;
-use crate::f2_store::tier::sweep::sift_tier_part_eligible;
-use crate::f2d_storage_ffi::abi::{
+use crate::f2::storage::abi::base::{
     CExtent, CPartHeaderData, SEC_VARIANT_EXC, SIFT_PART_FLAG_INLINE_STREAM,
 };
-use crate::f2d_storage_ffi::abi_structs::{
+use crate::f2::storage::abi::structs::{
     CSiftF2Store, CSiftManifestRead, CSiftPart, CSiftPartDesc, CSiftPartitionEntry,
 };
-use crate::f2d_storage_ffi::err_from_buf;
-use crate::f2d_storage_ffi::pg_prims::{mf_find_entry, mf_read_parts, mf_read_range};
-use crate::r3_f2_gp_ffi::f2_part_ffi::read::sift_part_section;
+use crate::f2::storage::col_delta::{
+    McxtRestoreGuard, check_interrupts, sift_cd_pg_mcxt_op, sift_r3_host_alloc_exact_cx,
+};
+use crate::f2::storage::common::{err_from_buf, pg_mcxt_delete, pg_mcxt_reset};
+use crate::f2::storage::meta::ttl::{sift_ttl_cut_gens, sift_ttl_plan, sift_ttl_plan_free};
+use crate::f2::storage::part::base::read::sift_part_section;
+use crate::f2::storage::root::pg_prims::{mf_find_entry, mf_read_parts, mf_read_range};
+use crate::f2::storage::tier::core::{SIFT_TIER_OK, SiftTierErrC};
+use crate::f2::storage::tier::io::CTierBackend;
+use crate::f2::storage::tier::obj::{SiftTierPartRefC, sift_tier_object_key_ver};
+use crate::f2::storage::tier::policy::{
+    CSiftTierPolicy, CTierPgOp, PG_DEBUG1, PG_WARNING, pg_ereport, tier_op,
+};
+use crate::f2::storage::tier::prefetch::CRemoteRange;
+use crate::f2::storage::tier::remote_api::sift_tier_upload_opts;
+use crate::f2::storage::tier::sweep::sift_tier_part_eligible;
 
 use sift_abi::format::{
     SIFT_F2_FMT_2_4 as ABI_F2_FMT_2_4, SIFT_PART_EXT_EXPIRED, SIFT_PART_EXT_REMOTE,
 };
 
-use crate::f2_store::abi::INVALID_BLOCK_NUMBER as INVALID_BLK;
+use crate::f2::storage::abi::INVALID_BLOCK_NUMBER;
 const SIFT_PART_DESC_F21_WIDE: u32 = 512;
-use crate::f2::storage::abi::consts::SIFT_PART_F21_WIDE;
-use crate::f2::storage::abi::consts::SIFT_PARTHDR_VERSION_2_1;
+use crate::f2::storage::abi::consts::{SIFT_PART_F21_WIDE, SIFT_PARTHDR_VERSION_2_1};
 const FMT_2_4: c_int = ABI_F2_FMT_2_4 as c_int;
-pub(crate) use crate::f2::storage::abi::consts::SIFT_PARTENTRY_HAS_TIME0;
-pub(crate) use crate::f2::storage::abi::consts::SIFT_PARTENTRY_HAS_TIME1;
+pub(crate) use crate::f2::storage::abi::consts::{
+    SIFT_PARTENTRY_HAS_TIME0, SIFT_PARTENTRY_HAS_TIME1,
+};
 
 #[repr(C)]
 struct CTierPartSrc {
@@ -89,19 +88,19 @@ pub(crate) fn warn_store(what: &str, err: &SiftTierErrC) {
 
 pub(crate) fn my_db_oid() -> u32 {
     let mut gi = CTierPgOp::default();
-    unsafe { crate::f2_store::tier::policy::sift_tier_pg_info(0, &mut gi) };
+    unsafe { crate::f2::storage::tier::policy::sift_tier_pg_info(0, &mut gi) };
     gi.u0 as u32
 }
 
 pub(crate) fn current_ts() -> i64 {
     let mut gi = CTierPgOp::default();
-    unsafe { crate::f2_store::tier::policy::sift_tier_pg_info(0, &mut gi) };
+    unsafe { crate::f2::storage::tier::policy::sift_tier_pg_info(0, &mut gi) };
     gi.i0
 }
 
 fn format_version() -> c_int {
     let mut gi = CTierPgOp::default();
-    unsafe { crate::f2_store::tier::policy::sift_tier_pg_info(0, &mut gi) };
+    unsafe { crate::f2::storage::tier::policy::sift_tier_pg_info(0, &mut gi) };
     gi.n0
 }
 
@@ -110,21 +109,17 @@ pub(crate) fn crash_or_gate(kind: c_int) {
         n0: kind,
         ..Default::default()
     };
-    unsafe { crate::f2_store::tier::policy::sift_tier_pg_info(4, &mut op) };
+    unsafe { crate::f2::storage::tier::policy::sift_tier_pg_info(4, &mut op) };
 }
 
 pub(crate) fn unlock_op(rel: *mut c_void, kind: c_int, part_id: u64) {
     if kind == 1 {
-        unsafe {
-            crate::f2d_storage_ffi::build_tier_anchor_ffi::sift_tier_unlock_part(rel, part_id)
-        };
+        unsafe { crate::f2::storage::tier::build_anchor::sift_tier_unlock_part(rel, part_id) };
         return;
     }
     if kind == 2 {
         unsafe {
-            crate::f2d_storage_ffi::build_tier_anchor_ffi::sift_tier_unlock_compaction(
-                rel, part_id,
-            );
+            crate::f2::storage::tier::build_anchor::sift_tier_unlock_compaction(rel, part_id);
         }
         return;
     }
@@ -134,7 +129,7 @@ pub(crate) fn unlock_op(rel: *mut c_void, kind: c_int, part_id: u64) {
         u0: part_id,
         ..Default::default()
     };
-    unsafe { crate::f2_store::tier::policy::sift_tier_pg_info(5, &mut op) };
+    unsafe { crate::f2::storage::tier::policy::sift_tier_pg_info(5, &mut op) };
 }
 
 pub(crate) struct Walk {
@@ -217,8 +212,8 @@ fn time_dirty(rel: *mut c_void, e: &CSiftPartitionEntry, slot: c_int) -> Result<
     Ok(op.b0)
 }
 
-pub(crate) struct PartLockGuard(pub(crate) *mut c_void, pub(crate) u64);
-impl Drop for PartLockGuard {
+pub(crate) struct TierPartLockGuard(pub(crate) *mut c_void, pub(crate) u64);
+impl Drop for TierPartLockGuard {
     fn drop(&mut self) {
         unlock_op(self.0, 1, self.1);
     }
@@ -246,7 +241,7 @@ fn ttl_commit(
         cutoff
     };
     let plan_p = unsafe { sift_ttl_plan(parts_raw.cast(), np, slot, eff_cut, s.horizon) };
-    struct PlanGuard(*mut crate::f2_store::meta::ttl::SiftTtlPlanC);
+    struct PlanGuard(*mut crate::f2::storage::meta::ttl::SiftTtlPlanC);
     impl Drop for PlanGuard {
         fn drop(&mut self) {
             unsafe { sift_ttl_plan_free(self.0) };
@@ -336,7 +331,7 @@ fn ttl_commit(
         if plan.ndrop > 0 {
             crash_or_gate(1);
         }
-        let rname = crate::f2_store::tier::policy::sql::rel_name(s.rel);
+        let rname = crate::f2::storage::tier::policy::sql::rel_name(s.rel);
         let _ = pg_ereport(
             PG_DEBUG1,
             0,
@@ -365,7 +360,7 @@ pub(crate) fn ttl_cut(
             ..Default::default()
         };
         tier_op(11, &mut lop)?;
-        let _plg = PartLockGuard(s.rel, listed.part_id);
+        let _plg = TierPartLockGuard(s.rel, listed.part_id);
         let eopt = entry_locked(s.rel, listed)?;
         if let Some(ref e) = eopt
             && !time_dirty(s.rel, e, slot)?
@@ -441,7 +436,7 @@ impl TtlPartitions for TtlRunner {
             ..Default::default()
         };
         tier_op(11, &mut lop)?;
-        let _plg = PartLockGuard(self.s.rel, listed.part_id);
+        let _plg = TierPartLockGuard(self.s.rel, listed.part_id);
         if let Some(e) = entry_locked(self.s.rel, &listed)? {
             ttl_commit(&self.s, self.slot, self.cutoff, &e)?;
         }
@@ -501,7 +496,7 @@ fn commit_tiered(
         ..Default::default()
     };
     tier_op(11, &mut plop)?;
-    let _plg = PartLockGuard(s.rel, listed.part_id);
+    let _plg = TierPartLockGuard(s.rel, listed.part_id);
     let Some(e) = (unsafe { mf_find_entry(s.rel, listed.part_id, listed.key_lo.as_ptr())? }) else {
         return Ok(());
     };
@@ -534,7 +529,7 @@ fn commit_tiered(
         let mut r = *now;
         r.ext_flags |= SIFT_PART_EXT_REMOTE;
         r.section_flags &= !SIFT_PART_DESC_F21_WIDE;
-        r.header_blk = INVALID_BLK;
+        r.header_blk = INVALID_BLOCK_NUMBER;
         remote.push(r);
         kept_refs.push(refs[i]);
     }
@@ -596,7 +591,7 @@ fn move_part(
             rel: s.rel,
             ..Default::default()
         };
-        unsafe { crate::f2_store::tier::policy::sift_tier_pg_info(1, &mut ri) };
+        unsafe { crate::f2::storage::tier::policy::sift_tier_pg_info(1, &mut ri) };
         if !ri.b0 {
             let mut wop = CTierPgOp {
                 rel: s.rel,
@@ -622,7 +617,7 @@ fn move_part(
     );
     h.total_extents = 0;
     h.ninline_extents = 0;
-    h.extlist_blk = INVALID_BLK;
+    h.extlist_blk = INVALID_BLOCK_NUMBER;
     h.fmt21_flags &= !SIFT_PART_F21_WIDE;
 
     let sec_sl = unsafe { crate::guard::opt_slice(part.secdir, usize::from(part.hdr.nsec)) };
@@ -646,7 +641,7 @@ fn move_part(
         })
         .collect();
     let mut cb_info = CTierPgOp::default();
-    unsafe { crate::f2_store::tier::policy::sift_tier_pg_info(8, &mut cb_info) };
+    unsafe { crate::f2::storage::tier::policy::sift_tier_pg_info(8, &mut cb_info) };
     let mut lp = CTierPgOp {
         rel: s.rel,
         part,
@@ -670,7 +665,7 @@ fn move_part(
         rel: s.rel,
         ..Default::default()
     };
-    unsafe { crate::f2_store::tier::policy::sift_tier_pg_info(1, &mut ri) };
+    unsafe { crate::f2::storage::tier::policy::sift_tier_pg_info(1, &mut ri) };
     let rel_num = ri.u1 as u32;
     let mut key: [c_char; 160] = [0; 160];
     unsafe {
@@ -770,13 +765,13 @@ impl TierPartitions for TierOutRunner<'_> {
         if st != sift_abi::SiftStatus::Ok {
             return Err(err_from_buf(st, &eb));
         }
-        let _cg = crate::f2_store::store::types::StoreMcxtGuard {
+        let _cg = crate::f2::storage::store::types::StoreMcxtGuard {
             cx,
             prev: ptr::null_mut(),
         };
         let mut rref: SiftTierPartRefC = unsafe { zeroed() };
         let mv = {
-            let _mg = unsafe { McxtGuard::switch_to(cx) };
+            let _mg = unsafe { McxtRestoreGuard::switch_to(cx) };
             move_part(&self.s, self.t, &self.e, &self.parts[part], &mut rref)?
         };
         if mv == TierMove::Uploaded {

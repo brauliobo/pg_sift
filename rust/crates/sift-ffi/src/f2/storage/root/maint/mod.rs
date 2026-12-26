@@ -15,13 +15,12 @@ use sift_abi::SiftErrBuf;
 use sift_host::SiftError;
 
 use crate::c_host::sift_host_free;
-use crate::f2d_storage_ffi::abi_structs::{CSiftPartDesc, CSiftPartitionEntry};
-use crate::f2d_storage_ffi::check_eb;
-use crate::f2d_storage_ffi::f2_tail_ffi::prims::{
+use crate::f2::storage::abi::structs::{CSiftPartDesc, CSiftPartitionEntry};
+use crate::f2::storage::common::{check_eb, pg_mcxt_delete, pg_mcxt_reset};
+use crate::f2::storage::root::pg_prims::sift_f2_pg_mf_read_parts_try;
+use crate::f2::storage::root::tail::prims::{
     sift_f2s3_chk_mcxt_create_try, sift_f2s3_chk_mcxt_switch, sift_f2s3_tail_mcxt_current,
 };
-use crate::f2d_storage_ffi::pg_prims::sift_f2_pg_mf_read_parts_try;
-use crate::r3_f2_pc_ffi::{pg_mcxt_delete, pg_mcxt_reset};
 
 /// Walks every part descriptor in `ents[0..nents)`, running `f` inside a fresh
 /// per-part scratch memory context and freeing each partlist cleanly on exit.

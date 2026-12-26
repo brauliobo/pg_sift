@@ -6,18 +6,18 @@ use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::flip7_core_root::range::{
-    SiftBound, sift_bound_clear, sift_bound_pack, sift_bound_push_key_i64,
-    sift_bound_push_key_null, sift_bound_push_tid,
-};
-use crate::r3_f2_gp_ffi::granule_abi::{SIFT_CELL_F8, SIFT_CELL_INT};
-use crate::r3_f2_gp_ffi::rowbuf_ffi::{
+use crate::f2::storage::abi::granule_gp::{SIFT_CELL_F8, SIFT_CELL_INT};
+use crate::f2::storage::common::{err_from_buf, invalid_err, limit_err, status_from_eb};
+use crate::f2::storage::l0::rowbuf::{
     CCell, CPartSpec, CRowBuf, SIFT_BOUND_BYTES, SIFT_BOUND_COMPS, rowbuf_is_child,
     rowbuf_is_group, sift_r3_rb_alloc, sift_r3_rb_ctx_create_exact, sift_r3_rb_ctx_delete,
     sift_r3_rb_elem_cap, sift_r3_rb_repalloc_huge, sift_r3_rb_row_cap, sift_r3_rb_str_arena_copy,
     sift_r3_rb_str_arena_init, spec_int_keys,
 };
-use crate::r3_f2_gp_ffi::{err_from_buf, invalid_err, limit_err, status_from_eb};
+use crate::sys::root::range::{
+    SiftBound, sift_bound_clear, sift_bound_pack, sift_bound_push_key_i64,
+    sift_bound_push_key_null, sift_bound_push_tid,
+};
 
 #[inline]
 fn value_slot_bytes(kind: c_int) -> u32 {

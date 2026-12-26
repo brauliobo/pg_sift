@@ -1,7 +1,7 @@
 //! Shared `extern "C"` declarations for irreducible PG C-API leaf primitives in
 //! `src/host_pg/f2_agg_pg_scan.c`, `f2_agg_pg_prim.c`, and `primitives.c`.
 
-pub(crate) use crate::f2e_f2agg_ffi::leaf_f2e::{
+pub(crate) use crate::f2::agg::leaf::ops::{
     sift_pg_card_op, sift_pg_mem_fetch_jsonb, sift_pg_mem_init_info, sift_pg_mem_jb_op,
     sift_pg_scan_exec_op, sift_pg_scan_mcxt_op, sift_pg_scan_preagg_par_open,
     sift_pg_scan_prefetch_open, sift_pg_scan_rel_meta, sift_pg_scan_setup_op, sift_pg_sf_batch_op,
@@ -13,8 +13,8 @@ use core::ffi::{c_char, c_int, c_void};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
-use crate::am_table_ffi::col_api::SiftColSchema;
-use crate::f2e_f2agg_ffi::colstat::CRelFileLocator;
+use crate::f2::agg::stats::colstat::CRelFileLocator;
+use crate::table::col::api::SiftColSchema;
 
 /// C-ABI mirror of `F2ScanRelMeta` (`src/host_pg/f2_agg_pg_scan.c`).
 #[repr(C)]
@@ -109,25 +109,13 @@ impl Default for CF2ZoneClauseInfo {
 }
 
 mod raw_mcxt {
-    use core::ffi::c_char;
-    use sift_abi::{HostMemCtx, SiftErrBuf};
 
-    #[inline]
-    pub(super) unsafe fn sift_f2agg_mcxt_create(
-        parent: *mut HostMemCtx,
-        name: *const c_char,
-        err: *mut SiftErrBuf,
-    ) -> *mut HostMemCtx {
-        unsafe { crate::f2::agg::common::sift_f2agg_mcxt_create(parent, name, err) }
-    }
+    pub(super) use crate::f2::agg::map::emit::part::sift_f2agg_mcxt_create;
 }
 
-pub(crate) use crate::r3_col_ffi::am_host_b::sift_r3_pred_key_value_try;
+pub(crate) use crate::col::am::host_b::sift_r3_pred_key_value_try;
 
-#[allow(unused_imports)]
-pub(crate) use crate::pg::externs::sift_f2e_pg_collation_ascii_lower;
-#[allow(unused_imports)]
-pub(crate) use crate::pg::externs::sift_f2e_pg_varlena_bytes;
+pub(crate) use crate::pg::externs::{sift_f2e_pg_collation_ascii_lower, sift_f2e_pg_varlena_bytes};
 
 #[inline]
 pub(crate) unsafe fn sift_f2e_pg_collation_deterministic(
@@ -142,20 +130,7 @@ pub(crate) unsafe fn sift_f2e_pg_collate_is_c(collid: u32) -> bool {
     unsafe { crate::f2::agg::proj::ctx_key::sift_f2e_pg_collate_is_c(collid) }
 }
 
-#[inline]
-pub(crate) unsafe fn sift_f2e_pg_part_read_sec(
-    rel: *mut c_void,
-    part: *const c_void,
-    zs: *const c_void,
-    off: u64,
-    len: u64,
-    dst: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> bool {
-    unsafe {
-        crate::f2::agg::abi_readers::sift_f2e_pg_part_read_sec(rel, part, zs, off, len, dst, err)
-    }
-}
+pub(crate) use crate::f2::agg::leaf::pg_leaf_ext::sift_f2e_pg_part_read_sec;
 
 #[inline]
 pub(crate) unsafe fn sift_host_pg_mcxt_create_small(
@@ -182,9 +157,7 @@ pub(crate) unsafe fn sift_f2_key_leaf(
     len: c_int,
 ) -> c_int {
     // SAFETY: forwards directly to `f2_root_rel_ffi::rel::sift_f2_key_leaf`.
-    unsafe {
-        crate::f2d_storage_ffi::f2_root_rel_ffi::rel::sift_f2_key_leaf(f.cast(), attno, key, len)
-    }
+    unsafe { crate::f2::storage::root::rel::rel::sift_f2_key_leaf(f.cast(), attno, key, len) }
 }
 
 #[inline]
@@ -200,13 +173,13 @@ pub(crate) unsafe fn sift_f2agg_mcxt_create(
 #[inline]
 pub(crate) unsafe fn sift_host_pg_mcxt_reset(cx: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
     // SAFETY: forwards to canonical `r3_f2as_ffi::sift_host_pg_mcxt_reset`.
-    unsafe { crate::r3_f2as_ffi::sift_host_pg_mcxt_reset(cx.cast(), err) }
+    unsafe { crate::f2::agg::common::sift_host_pg_mcxt_reset(cx.cast(), err) }
 }
 
 #[inline]
 pub(crate) unsafe fn sift_host_pg_mcxt_delete(cx: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
     // SAFETY: forwards to canonical `r3_f2as_ffi::sift_host_pg_mcxt_delete`.
-    unsafe { crate::r3_f2as_ffi::sift_host_pg_mcxt_delete(cx.cast(), err) }
+    unsafe { crate::f2::agg::common::sift_host_pg_mcxt_delete(cx.cast(), err) }
 }
 
 #[inline]

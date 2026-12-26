@@ -12,26 +12,27 @@ use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_f2_agg::scan::PrefetchSpans;
 use sift_gpu::{SiftVkKey, SiftVkTabKey};
 
-use crate::f2_source::pg_leaf::{
+use crate::col::f2::gpu_plan::{CSiftGpuDictView, CSiftGpuPlan};
+use crate::col::f2::gpu_plan_ops::{
+    sift_gpu_f2_covers, sift_gpu_f2_dict, sift_gpu_f2_free, sift_gpu_f2_keys, sift_gpu_f2_locate,
+    sift_gpu_f2_part, sift_gpu_f2_tab_key, sift_gpu_f2_unload,
+};
+use crate::f2::agg::common::{err_failed, err_status};
+use crate::f2::agg::leaf::pg_leaf::{
     rd_off, sift_f2as_pg_prefetch_cols, sift_f2as_pg_proj_sort_offered,
     sift_f2as_pg_store_pf_granule_wanted, sift_f2as_pg_store_pf_remote_emit,
     sift_f2as_pg_store_pf_remote_op, sift_f2as_pg_store_pf_sel_info,
     sift_f2as_pg_zone_bind_quals_tramp, sift_f2as_pg_zone_compile_quals_tramp, wr_off,
 };
-use crate::f2_source::{err_failed, err_status};
-use crate::f2d_storage_ffi::abi_structs::{CSiftF2PartPin, CSiftPartDesc};
-use crate::f2e_f2agg_ffi::unit_zones::{CSiftUnitZone, sift_agg_scan_zones};
-use crate::r3_col_ffi::gpu_plan::{CSiftGpuDictView, CSiftGpuPlan};
-use crate::r3_col_ffi::gpu_plan_ops::{
-    sift_gpu_f2_covers, sift_gpu_f2_dict, sift_gpu_f2_free, sift_gpu_f2_keys, sift_gpu_f2_locate,
-    sift_gpu_f2_part, sift_gpu_f2_tab_key, sift_gpu_f2_unload,
-};
+use crate::f2::agg::scan::unit_zones::{CSiftUnitZone, sift_agg_scan_zones};
+use crate::f2::storage::abi::structs::{CSiftF2PartPin, CSiftPartDesc};
 
-use crate::f2_source::consts::{
+use crate::f2::agg::consts::{
     OFF_GRANS_AIO_BATCHES, OFF_GRANS_AIO_BLOCKS, SIFT_PF_WINDOW_GRANULES,
 };
 const SIFT_TIER_PF_WINDOW_GRANULES: usize = 32;
-const SIFT_POINT_MAX_VALUES: u32 = 4096;
+
+use crate::f2::consts::SIFT_POINT_MAX_VALUES;
 
 // Verified byte offsets in `SiftStorePart`, `SiftPartRead`, `SiftStoreScan`, `SiftStoreScanOpts`, `SiftPart`, `SiftStoreQuals`.
 const OFF_SP_S: usize = 0;
@@ -195,11 +196,11 @@ unsafe extern "C" fn zone_quals_keys(
     }
 }
 
-use crate::f2d_storage_ffi::f2_root_scan_ffi::par::sift_f2_plan_window;
+use crate::f2::storage::root::scan::par::sift_f2_plan_window;
 
 unsafe extern "C" fn sift_gpu_f2_plan(q: *const c_void, mcxt: *mut HostMemCtx) -> *mut c_void {
     // SAFETY: direct Rust call to `r3_col_ffi::gpu_plan_ops::sift_gpu_f2_plan`.
-    unsafe { crate::r3_col_ffi::gpu_plan_ops::sift_gpu_f2_plan(q, mcxt).cast() }
+    unsafe { crate::col::f2::gpu_plan_ops::sift_gpu_f2_plan(q, mcxt).cast() }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -214,7 +215,7 @@ unsafe extern "C" fn sift_gpu_f2_load(
 ) -> bool {
     // SAFETY: direct Rust call to `r3_col_ffi::gpu_plan_ops::sift_gpu_f2_load`.
     unsafe {
-        crate::r3_col_ffi::gpu_plan_ops::sift_gpu_f2_load(
+        crate::col::f2::gpu_plan_ops::sift_gpu_f2_load(
             p.cast(),
             g0,
             gmax,
@@ -226,7 +227,7 @@ unsafe extern "C" fn sift_gpu_f2_load(
     }
 }
 
-use crate::f2::agg::compat::f2_source::trampolines::{
+use crate::f2::agg::leaf::trampolines::{
     sift_agg_scan_morsel_begin, sift_agg_scan_morsel_set_cdview, sift_agg_scan_morsel_stream,
     sift_agg_scan_plan, sift_agg_scan_plan_stream, sift_agg_scan_run_arms, sift_agg_scan_table,
 };
@@ -296,7 +297,7 @@ pub static sift_f2_zone_ops: CSiftZoneOps = CSiftZoneOps {
     table_star: true,
     table_json: true,
     batch_cols: 0,
-    in_keys_max: SIFT_POINT_MAX_VALUES,
+    in_keys_max: SIFT_POINT_MAX_VALUES as u32,
     compile_quals: sift_f2as_pg_zone_compile_quals_tramp,
     bind_quals: sift_f2as_pg_zone_bind_quals_tramp,
     quals_keys: zone_quals_keys,

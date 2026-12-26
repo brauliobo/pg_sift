@@ -69,7 +69,7 @@ pub unsafe extern "C" fn sift_r3_stage_append_slice_perm(
     perm: *const c_int,
     lo: c_int,
     hi: c_int,
-    dels: *const CStageDel,
+    dels: *const CSliceStageDel,
     ndels: c_int,
     out: *mut CStringInfoData,
     raw_len_out: *mut usize,
@@ -82,28 +82,6 @@ pub unsafe extern "C" fn sift_r3_stage_append_slice_perm(
         })?;
         // SAFETY: `raw_len_out` is valid and writable.
         unsafe { *raw_len_out = l };
-        Ok(())
-    })
-}
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_stage_encode_slice(
-    rb: *const CRowBuf,
-    lo: c_int,
-    hi: c_int,
-    dels: *const CStageDel,
-    ndels: c_int,
-    out: *mut CStringInfoData,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: `out` and `rb` are valid C-ABI pointers.
-        unsafe {
-            let out_ref = &mut *out;
-            sift_host_stringinfo_reset((out_ref as *mut CStringInfoData).cast());
-            let _ = append_slice_perm_impl(&*rb, ptr::null(), lo, hi, dels, ndels, out_ref)?;
-        }
         Ok(())
     })
 }
@@ -182,7 +160,7 @@ pub unsafe extern "C" fn sift_r3_stage_stream_begin(
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe extern "C" fn sift_r3_stage_stream_chunk(
     rb: *const CRowBuf,
-    dels: *const CStageDel,
+    dels: *const CSliceStageDel,
     ndels: c_int,
     out: *mut c_void,
     written_out: *mut usize,

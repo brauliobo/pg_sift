@@ -4,8 +4,7 @@
 
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::mem::size_of;
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_abi::HostMemCtx;
 use sift_f2_agg::proj::{
@@ -19,21 +18,21 @@ use crate::agg_core::exec::f2_proj::{
     CSiftProjLink, CSiftProjPartServe, CSiftProjParts, CSiftProjPred, CSiftProjSpec, SIFT_KEY_DESC,
     SIFT_PROJ_MAX_COLS, SPO_IN, SPO_IS_NOT_NULL, SPO_IS_NULL, SPS_BASE, sift_agg_proj_choose,
 };
-use crate::f2_derived_compact_ffi::derived::{
+use crate::f2::agg::common::host_alloc_in;
+use crate::f2::storage::derived::core::{
     sift_proj_link_of, sift_proj_part_meets_pend, sift_proj_serve_part,
 };
-use crate::f2e_f2agg_ffi::host_alloc_in;
 use sift_abi::format::SIFT_KEY_NULLS_FIRST;
 use sift_abi::pg::{BPCHAROID, TEXTOID, VARCHAROID};
 
-use crate::f2_source::{err_failed, err_status, finish_out};
+use crate::f2::agg::common::{err_failed, err_status, finish_out};
 use sift_abi::pg::BLCKSZ;
 use sift_abi::{SiftErrBuf, SiftStatus};
 const BTLESS_STRAT: u16 = 1;
 const BTEQUAL_STRAT: u16 = 3;
 const BTGREATER_STRAT: u16 = 5;
 const COL_STRAT_NE: u16 = 6;
-use crate::f2_source::consts::{SK_ISNULL, SK_SEARCHARRAY, SK_SEARCHNOTNULL, SK_SEARCHNULL};
+use crate::f2::agg::consts::{SK_ISNULL, SK_SEARCHARRAY, SK_SEARCHNOTNULL, SK_SEARCHNULL};
 
 /// C-ABI mirror of `SiftProjServeIn` (`src/col/f2/proj/proj.h`, 48 bytes).
 #[repr(C)]
@@ -112,7 +111,7 @@ pub(crate) struct CKeyScanMeta {
     pub(crate) array_nitems: c_int,
 }
 
-use crate::f2::agg::compat::f2_source::host_proj::{
+use crate::f2::agg::proj::host::{
     sift_r3_pg_proj_ctx_choose_env, sift_r3_pg_proj_ctx_open_parts, sift_r3_pg_proj_key_fill_vals,
     sift_r3_pg_proj_key_meta, sift_r3_pg_proj_part_missing_err, sift_r3_pg_proj_plan_rest_rows,
     sift_r3_pg_proj_rest_stage_and_slabs,
@@ -121,7 +120,6 @@ use crate::f2::agg::compat::f2_source::host_proj::{
 unsafe extern "C" {
     pub(crate) fn sift_f2e_pg_collate_is_c(collid: u32) -> bool;
 }
-#[allow(unused_imports)]
 pub(crate) use crate::pg::externs::sift_f2e_pg_collation_deterministic;
 
 unsafe fn serve_source(c: &CSiftAggProjCtx, s: &mut CSiftAggProjSource) {

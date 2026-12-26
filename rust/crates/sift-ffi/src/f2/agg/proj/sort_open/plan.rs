@@ -1,6 +1,6 @@
 //! Complete Rust cutover of `src/col/f2/agg/proj/sort_plan.c` (planning & pathlist).
 
-pub(crate) use crate::f2e_f2agg_ffi::leaf_f2e::{
+pub(crate) use crate::f2::agg::leaf::ops::{
     sift_pg_ps_key_init, sift_pg_ps_order_key, sift_pg_ps_pack_ints, sift_pg_ps_plan_op,
     sift_pg_ps_shape,
 };
@@ -16,29 +16,29 @@ use super::plan_compile::{pack_sort_spec, rel_descr};
 use crate::agg_core::exec::f2_proj::{
     CSiftAggProjQuery, CSiftProjColumns, CSiftProjKey, CSiftProjPred, CSiftProjSpec, SIFT_CELL_INT,
 };
-use crate::f2_derived_compact_ffi::derived::sift_proj_spec_uses;
-use crate::f2_source::proj_ctx_key::{sift_agg_proj_query_pred, sift_r3_rs_proj_preds_of_keys};
-use crate::f2_source::proj_sort_ios::{
-    CSortIosCols, sift_r3_rs_sort_bound_fixed, sift_r3_rs_sort_plan_limit,
-};
-use crate::f2_source::store_ops_prefetch::sift_agg_proj_sort_offered;
-use crate::f2_source::store_schema_ops::{
-    sift_r3_rs_proj_am_base_index, sift_r3_rs_proj_am_indexes, sift_r3_rs_proj_am_pick,
-    sift_r3_rs_proj_index_advice,
-};
-use crate::f2c_preagg_derived_ffi::proj_build::sift_proj_columns_of_store;
-use crate::f2e_f2agg_ffi::preagg_core_ffi::abi::{
+use crate::f2::agg::preagg::core::abi::{
     AGG_REFUSE_DERIVED_SHAPE, AGG_REFUSE_DETACHED, AGG_REFUSE_PREDICATE, CSiftDerivedBase,
     CSiftRefusalCandidate, NO_LOCK,
 };
-use crate::f2e_f2agg_ffi::preagg_core_ffi::host::{
+use crate::f2::agg::preagg::core::host::{
     has_err, pg_alloc_cur, pg_env, pg_ix_info, pg_list_len, pg_list_nth, pg_plan_rel_info,
     pg_rel_info, run_pg_ret, sift_derived_proj_orderable, sift_host_current_mcxt,
     sift_pg_pp_call_c, sift_pg_pp_plan_op, sift_pg_pp_rel_op,
 };
+use crate::f2::agg::proj::ctx_key::{sift_agg_proj_query_pred, sift_r3_rs_proj_preds_of_keys};
+use crate::f2::agg::proj::sort_ios::{
+    CSortIosCols, sift_r3_rs_sort_bound_fixed, sift_r3_rs_sort_plan_limit,
+};
+use crate::f2::agg::source::store_ops_prefetch::sift_agg_proj_sort_offered;
+use crate::f2::agg::source::store_schema_ops::{
+    sift_r3_rs_proj_am_base_index, sift_r3_rs_proj_am_indexes, sift_r3_rs_proj_am_pick,
+    sift_r3_rs_proj_index_advice,
+};
+use crate::f2::preagg::proj_build::sift_proj_columns_of_store;
+use crate::f2::storage::derived::core::sift_proj_spec_uses;
 use crate::guard::opt_slice;
 
-pub(super) use crate::f2_source::consts::SAGG_P_MAX;
+pub(super) use crate::f2::agg::consts::SAGG_P_MAX;
 pub(super) const SIFT_PROJ_NAME_LEN: usize = 64;
 const SORT_LIMIT_GUESS: c_int = 100;
 pub(super) const SORT_RESIDUAL_SEL_MIN: f64 = 1e-6;
@@ -121,14 +121,14 @@ pub(super) unsafe fn store_fields(
     c_int,
     *const c_int,
     bool,
-    *const crate::am_table_ffi::col_api::SiftColSchema,
+    *const crate::table::col::api::SiftColSchema,
 ) {
     // SAFETY: verified offsets in `SiftF2Store`: schema@136, natts@184, att_first@192, headerless@275.
     unsafe {
         let p = store.cast::<u8>();
         let schema = *p
             .add(136)
-            .cast::<*const crate::am_table_ffi::col_api::SiftColSchema>();
+            .cast::<*const crate::table::col::api::SiftColSchema>();
         let natts = *p.add(184).cast::<c_int>();
         let att_first = *p.add(192).cast::<*const c_int>();
         let headerless = *p.add(275).cast::<bool>();

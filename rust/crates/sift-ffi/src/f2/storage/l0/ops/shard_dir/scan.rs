@@ -52,7 +52,7 @@ pub(crate) fn l0_scan_impl(
             }
         }
         scan_unlock(io, v, blk)?;
-        if (d.nshards as u32) > SIFT_L0_SHARD_ABS_MAX {
+        if (d.nshards as u32) > SIFT_L0_SHARD_ABS_MAX as u32 {
             return Err(corrupt_err(format!(
                 "sift: the L0 directory at block {blk} names {} shards, past the {SIFT_L0_SHARD_ABS_MAX} a directory holds",
                 d.nshards
@@ -126,7 +126,6 @@ pub unsafe extern "C" fn sift_l0_page_is_dir(pg: *const c_char) -> bool {
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_l0_shm_unload(shm: *mut CL0ShardShm) {
     fence(Ordering::SeqCst);
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
@@ -158,7 +157,6 @@ pub unsafe extern "C" fn sift_l0_hot_init(t: *mut c_void, tranche: c_int) {
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_l0_hot_unpin(e: *mut CL0ShardShm) {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { (*e).active.fetch_sub(1, Ordering::SeqCst) };
@@ -166,7 +164,6 @@ pub unsafe extern "C" fn sift_l0_hot_unpin(e: *mut CL0ShardShm) {
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_l0_hot_find(
     t: *mut c_void,
     loc: *const CRelFileLocator,
@@ -201,7 +198,6 @@ pub unsafe extern "C" fn sift_l0_hot_find(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_l0_hot_claim(
     t: *mut c_void,
     loc: *const CRelFileLocator,
@@ -286,7 +282,6 @@ unsafe fn with_locked_flush_shards<R>(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_l0_flush_epoch(f: *mut CL0Flush) -> u64 {
     // SAFETY: locks all shards of `f` while reading `write_epoch`.
     unsafe { with_locked_flush_shards(f, |_, shm| shm.write_epoch.load(Ordering::Relaxed)) }
@@ -294,7 +289,6 @@ pub unsafe extern "C" fn sift_l0_flush_epoch(f: *mut CL0Flush) -> u64 {
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_l0_flush_pause(
     f: *mut CL0Flush,
     _dir: u32,
@@ -314,7 +308,6 @@ pub unsafe extern "C" fn sift_l0_flush_pause(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_l0_flush_resume(f: *mut CL0Flush, dir: u32) {
     fence(Ordering::SeqCst);
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.

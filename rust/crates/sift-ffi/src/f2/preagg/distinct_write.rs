@@ -2,8 +2,7 @@
 
 use core::ffi::c_void;
 use core::mem::size_of;
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_f2_preagg::wire::{
     SIFT_PAG_DIST_BM_BITS, SIFT_PAG_DIST_LIST_MAX, SIFT_PAG_DIST_PACKED_MAX, SIFT_PDIST_C_ALL_ONE,
@@ -12,10 +11,9 @@ use sift_f2_preagg::wire::{
     SIFT_PDIST_U32_LIST, put_varint, varint_len, zigzag,
 };
 
-use crate::f2_derived_compact_ffi::preagg_types::SiftPreaggDistRef;
-use crate::f2_derived_compact_ffi::{
-    SiftPartBuf, host_alloc_bytes, host_free_ptr, part_buf_append,
-};
+use crate::f2::storage::abi::SiftPartBuf;
+use crate::f2::storage::common::{host_alloc_bytes, host_free_ptr, part_buf_append};
+use crate::f2::storage::preagg::types::SiftPreaggDistRef;
 
 use super::distinct::{
     SIFT_PDIST_MULT_SAT, SiftDictEnc, SiftPreaggDistIter, SiftPreaggDistinct, SiftPreaggSetWriter,

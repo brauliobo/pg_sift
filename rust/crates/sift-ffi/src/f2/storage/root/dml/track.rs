@@ -10,30 +10,26 @@ use std::collections::HashMap;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::f2d_storage_ffi::abi::CRelFileLocator;
-use crate::f2d_storage_ffi::{check_eb, err_from_buf};
+use crate::f2::storage::abi::base::CRelFileLocator;
+use crate::f2::storage::common::{check_eb, err_from_buf, pg_rs_call, pg_rs_call_out};
 use crate::guard::run_ffi;
-use crate::r3_f2_pc_ffi::{pg_rs_call, pg_rs_call_out};
 
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_SCOPE_READY;
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_SCOPE_SERIALIZABLE;
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_SCOPE_STALE;
+use crate::f2::consts::{SIFT_SCOPE_READY, SIFT_SCOPE_SERIALIZABLE, SIFT_SCOPE_STALE};
 const SIFT_SCOPE_TRACKING_UNSEALED: c_int = 3;
-#[allow(unused_imports)]
 use crate::f2::consts::SIFT_SCOPE_SNAPSHOT;
 const SIFT_SCOPE_STAGED: c_int = 5;
 
-const SIFT_MSTEP_DONE: c_int = 0;
-const SIFT_MSTEP_MORE: c_int = 1;
-const SIFT_MSTEP_BUSY: c_int = 2;
-const SIFT_MSTEP_GONE: c_int = 5;
+use crate::f2::consts::SIFT_MSTEP_DONE;
 
-use crate::f2::storage::abi::consts::SIFT_META_FLAG_DELETES_HEARD;
-use crate::f2::storage::abi::consts::SIFT_META_FLAG_QUARANTINED;
-use crate::f2::storage::abi::consts::SIFT_META_FLAG_TRACK_PROBED;
+use crate::f2::consts::SIFT_MSTEP_MORE;
+
+use crate::f2::consts::SIFT_MSTEP_BUSY;
+
+use crate::f2::consts::SIFT_MSTEP_GONE;
+
+use crate::f2::storage::abi::consts::{
+    SIFT_META_FLAG_DELETES_HEARD, SIFT_META_FLAG_QUARANTINED, SIFT_META_FLAG_TRACK_PROBED,
+};
 const UNCHANGED_NOTES_PER_KB: usize = 4;
 const TRIGGER_MEMO_N: usize = 4;
 
@@ -195,7 +191,6 @@ pub unsafe extern "C" fn sift_f2_track_note_unchanged(index: *mut c_void, new_ti
     });
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_track_trigger(fcinfo: *mut c_void) -> usize {
     unsafe {
         pg_rs_call_out(ptr::null_mut(), 0usize, |out, eb| {
@@ -240,19 +235,6 @@ pub unsafe extern "C" fn sift_f2_track_swap_witness(
                 }
                 Ok(())
             })
-        })
-    }
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2_track_trigger_witness(
-    heap: *mut c_void,
-    index: *mut c_void,
-    witness: *mut CTrackWitness,
-) -> bool {
-    unsafe {
-        pg_rs_call_out(index, false, |out, eb| {
-            sift_f2s3_trk_trigger_whole_try(heap, index, true, witness, out, eb)
         })
     }
 }

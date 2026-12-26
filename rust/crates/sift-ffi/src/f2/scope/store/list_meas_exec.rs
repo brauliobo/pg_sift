@@ -14,7 +14,7 @@ use sift_f2_scope_store::list_meas::{
 use sift_host::SiftError;
 
 use super::state::CSiftScopeListMeasure;
-use crate::f2_storage::cube::SiftMeasMaskC;
+use crate::f2::storage::cube::core::SiftMeasMaskC;
 use crate::ffi_guard;
 use crate::guard::{opt_slice, opt_slice_mut};
 

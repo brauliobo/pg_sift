@@ -1,16 +1,12 @@
 //! Live C-ABI cutover replacing `src/col/f2/preagg/v2_stage.c`, backed by
 //! `sift-f2-preagg`.
 
-use crate::f2c_preagg_derived_ffi::pdl_pg::preagg_core::sift_r3_memctx_delete;
-use crate::f2c_preagg_derived_ffi::pdl_pg::preagg_core::sift_r3_memctx_switch;
+use crate::f2::preagg::pdl_pg::preagg_core::{sift_r3_memctx_delete, sift_r3_memctx_switch};
 use core::cmp::Ordering;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
-use core::ptr;
-use core::slice;
-use sift_abi::format::SIFT_CC_ALG_LZ4;
-use sift_abi::format::SIFT_CC_ALG_NONE;
-use sift_abi::format::SIFT_CC_ALG_ZSTD;
+use core::{ptr, slice};
+use sift_abi::format::{SIFT_CC_ALG_LZ4, SIFT_CC_ALG_NONE, SIFT_CC_ALG_ZSTD};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_preagg::compact::pack_granule;
@@ -21,20 +17,19 @@ use crate::c_host::{
     sift_host_colz_available, sift_host_colz_bound, sift_host_free, sift_host_lz4_compress,
     sift_host_lz4_decompress, sift_host_zstd_compress, sift_host_zstd_decompress,
 };
-use crate::f2_store::abi::SiftPartBuf;
-use crate::f2_store::common::part_buf_append;
-use crate::f2_store::common::part_buf_free;
-use crate::f2_store::preagg::types::{SiftPreaggCubeDesc, SiftPreaggGroupHdr};
-use crate::f2c_preagg_derived_ffi::preagg_plan::SiftPreaggPlan;
-use crate::f2c_preagg_derived_ffi::preagg_soa_pack::{
+use crate::f2::preagg::plan::SiftPreaggPlan;
+use crate::f2::preagg::soa_pack::{
     SiftPreaggGranNulls, sift_preagg_cube_nulls, sift_preagg_soa_gran_pack,
     sift_preagg_soa_should_use, sift_preagg_v2_assemble, sift_preagg_v2_assemble_packed,
 };
-use crate::f2c_preagg_derived_ffi::preagg_v2_join::sift_preagg_v2_bytes_fit;
+use crate::f2::preagg::v2_join::sift_preagg_v2_bytes_fit;
+use crate::f2::storage::abi::SiftPartBuf;
+use crate::f2::storage::common::{part_buf_append, part_buf_free};
+use crate::f2::storage::preagg::types::{SiftPreaggCubeDesc, SiftPreaggGroupHdr};
 use crate::ffi_guard;
 
-use crate::f2_store::abi::SIFT_DERIVED_LEAF_BASE;
-use crate::f2_store::common::{err_from_buf, pg_alloc_cur, pg_alloc_in};
+use crate::f2::storage::abi::SIFT_DERIVED_LEAF_BASE;
+use crate::f2::storage::common::{err_from_buf, pg_alloc_cur, pg_alloc_in};
 
 /// C-ABI mirror of `SiftPreaggBudget` (64 bytes).
 #[repr(C)]
@@ -88,7 +83,7 @@ pub struct CPreaggBuild {
 
 const _: () = assert!(size_of::<CPreaggBuild>() == 18104);
 
-use crate::f2c_preagg_derived_ffi::preagg_api::engine_v2::sift_preagg_v2_grow;
+use crate::f2::preagg::api::engine_v2::sift_preagg_v2_grow;
 
 #[inline]
 pub(crate) fn build_cube_bytes(b: &CPreaggBuild, k: usize) -> u64 {
@@ -295,7 +290,7 @@ pub(crate) fn build_granule_cells_impl(
 }
 
 fn sort_aos_cells(cells: &mut [u8], n: usize, csize: usize) {
-    crate::f2_store::lookup::raw_map::sort_cells_vec(cells, n, csize);
+    crate::f2::storage::lookup::raw_map::sort_cells_vec(cells, n, csize);
 }
 
 fn rank_granule(b: &CPreaggBuild, k: usize, cells: &mut [u8], n: usize) {

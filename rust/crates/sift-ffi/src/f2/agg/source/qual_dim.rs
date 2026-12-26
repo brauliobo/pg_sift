@@ -9,11 +9,11 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_agg::scan::{dyn_int_range, range_bound_limits};
 
 use crate::agg_core::exec::CSiftVec;
-use crate::f2_source::pg_leaf::{
+use crate::f2::agg::common::{err_failed, err_status, finish_out};
+use crate::f2::agg::leaf::pg_leaf::{
     rd_off, sift_f2as_pg_agg_dyn_preds, sift_f2as_pg_map_dim_cell, sift_f2as_pg_pgexpr_eval,
     sift_f2as_pg_scan_set_dyn_preds, wr_off,
 };
-use crate::f2_source::{err_failed, err_status, finish_out};
 
 // Verified offsets in `SiftAggMapPreagg`, `MapDimCtx`, `MapResidExpr`, `SiftUnEmit`, `SiftBatchSel`, `SiftAggPgExpr`.
 const OFF_MP_U: usize = 0;
@@ -29,12 +29,10 @@ const OFF_MR_NIN: usize = 16;
 const OFF_MR_SRC_KIND: usize = 20;
 const OFF_MR_PAY: usize = 276;
 const OFF_U_EM: usize = 40; // UnRun.em offset — verified below via probe or C leaf? Wait: pass em via pg_leaf!
-use crate::f2_source::consts::{OFF_BS_ALL_ACT, OFF_BS_MASK, OFF_BS_NACT, OFF_BS_NRAW, OFF_EM_OUT};
+use crate::f2::agg::consts::{OFF_BS_ALL_ACT, OFF_BS_MASK, OFF_BS_NACT, OFF_BS_NRAW, OFF_EM_OUT};
 const OFF_PGX_VALS: usize = 6248;
 const OFF_PGX_ISNULL: usize = 22632;
-use crate::f2::agg::consts::MJ_SRC_ATTR;
-use crate::f2::agg::consts::MJ_SRC_KDIM;
-use crate::f2::agg::consts::MJ_SRC_LDIM;
+use crate::f2::agg::consts::{MJ_SRC_ATTR, MJ_SRC_KDIM, MJ_SRC_LDIM};
 
 /// Safe Rust-backed range bound encoder (`range_qual.c:bound_test`).
 ///
@@ -146,7 +144,8 @@ pub(crate) unsafe fn sift_r3_rs_map_dim_eval_resid(
         let nresid: c_int = rd_off(dc, OFF_DC_NRESID);
         let n_raw: u16 = rd_off(bs, OFF_BS_NRAW);
         let nw = (n_raw as usize).div_ceil(64);
-        let em_out: *const *const CSiftVec = crate::f2_source::pg_leaf::sift_f2as_pg_map_em_out(m);
+        let em_out: *const *const CSiftVec =
+            crate::f2::agg::leaf::pg_leaf::sift_f2as_pg_map_em_out(m);
         let lvec = dc.cast::<u8>().add(OFF_DC_LVEC).cast::<CSiftVec>();
         let kvec = dc.cast::<u8>().add(OFF_DC_KVEC).cast::<CSiftVec>();
         let ev0 = m.cast::<u8>().add(OFF_MP_EV).cast::<CSiftVec>();
@@ -200,7 +199,7 @@ pub(crate) unsafe fn sift_r3_rs_map_dim_eval_resid(
     err_status(err)
 }
 
-use crate::f2::agg::compat::f2_source::qual_store::{
+use crate::f2::agg::proj::qual_store::{
     sift_r3_pg_agg_range_test, sift_r3_pg_agg_time_bound_zones, sift_r3_pg_map_dim_init_resid,
     sift_r3_pg_map_dim_open_pgexpr, sift_r3_pg_preagg_stored_implied_preds,
 };
@@ -215,7 +214,7 @@ pub unsafe extern "C" fn sift_r3_rs_agg_range_test(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let res = unsafe { sift_r3_pg_agg_range_test(in_p, schema, first, q, out, err) };
-    unsafe { crate::f2_source::finish_out(ret_out, err, res) }
+    unsafe { crate::f2::agg::common::finish_out(ret_out, err, res) }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -239,7 +238,7 @@ pub unsafe extern "C" fn sift_r3_rs_map_dim_init_resid(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let res = unsafe { sift_r3_pg_map_dim_init_resid(m, err) };
-    unsafe { crate::f2_source::finish_out(out, err, res) }
+    unsafe { crate::f2::agg::common::finish_out(out, err, res) }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -261,7 +260,7 @@ pub unsafe extern "C" fn sift_r3_rs_map_dim_open_pgexpr(
             spec, e, vars, nin, pin, cache_slot, ncache, idx, owned_out, err,
         )
     };
-    unsafe { crate::f2_source::finish_out(out, err, res) }
+    unsafe { crate::f2::agg::common::finish_out(out, err, res) }
 }
 
 pub unsafe extern "C" fn sift_r3_rs_preagg_stored_implied_preds(
@@ -275,5 +274,5 @@ pub unsafe extern "C" fn sift_r3_rs_preagg_stored_implied_preds(
 ) -> SiftStatus {
     let res =
         unsafe { sift_r3_pg_preagg_stored_implied_preds(stored, base, schema, pred, npred, err) };
-    unsafe { crate::f2_source::finish_out(out, err, res) }
+    unsafe { crate::f2::agg::common::finish_out(out, err, res) }
 }

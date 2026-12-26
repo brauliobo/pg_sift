@@ -1,6 +1,6 @@
 //! Unified `pub(crate)` PG leaf wrappers for `mf_io` (`sift_mf_pg_*`).
 
-#![allow(dead_code, clippy::too_many_arguments, clippy::missing_safety_doc)]
+#![allow(clippy::too_many_arguments, clippy::missing_safety_doc)]
 
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
@@ -10,25 +10,22 @@ use sift_f2_manifest::wire::{SiftColDeltaAnchor, SiftColMetaPageData, SiftPartit
 use sift_f2_wire::page::SIFT_PAGE_DATA_OFFSET;
 use sift_host::SiftError;
 
-use super::CSiftPartTailView;
-use super::core_f2_dsm_rt;
 use super::core_f2_leaf::*;
 use super::core_f2_wrap_pg::*;
 use super::mf_io::{
     CSiftManifestEntryDelta, CSiftManifestPublish, CSiftPlanTailStats, SiftMcPublishFn,
 };
 use super::pg_io::CSiftXlog;
+use super::{CSiftPartTailView, core_f2_dsm_rt};
 use crate::f2::manifest::tail_xlog::CSiftXlPartTailSet;
 use crate::guard::write_err_buf;
 
-use crate::f2::manifest::common::EXCLUSIVE_LOCK;
-use crate::f2::manifest::common::SHARE_LOCK;
-use crate::f2::manifest::common::SIFT_CDLA_INDEXED_DIR;
-use crate::f2::manifest::common::SIFT_F2_SPLIT_LOCK_BLKNO;
-use crate::f2::manifest::common::SIFT_PART_CHANGE;
+use crate::f2::manifest::common::{
+    EXCLUSIVE_LOCK, SHARE_LOCK, SIFT_CDLA_INDEXED_DIR, SIFT_F2_SPLIT_LOCK_BLKNO, SIFT_PART_CHANGE,
+};
 
 #[inline]
-fn res_to_status(res: Result<(), SiftError>, err: *mut SiftErrBuf) -> SiftStatus {
+pub(crate) fn res_to_status(res: Result<(), SiftError>, err: *mut SiftErrBuf) -> SiftStatus {
     match res {
         Ok(()) => SiftStatus::Ok,
         Err(e) => write_err_buf(err, &e),
@@ -53,7 +50,7 @@ pub(crate) unsafe fn sift_mf_pg_part_lock_try(
 #[inline]
 pub(crate) unsafe fn sift_mf_pg_part_lock_release(rel: *mut c_void, part_id: u64, excl: bool) {
     unsafe {
-        crate::r3_core_ffi::part_lock::sift_part_lock_release(
+        crate::sys::crt::part_lock::sift_part_lock_release(
             rel,
             part_id as u32,
             SIFT_PART_CHANGE as i32,
@@ -64,12 +61,12 @@ pub(crate) unsafe fn sift_mf_pg_part_lock_release(rel: *mut c_void, part_id: u64
 #[inline]
 pub(crate) unsafe fn sift_mf_pg_part_lock_held(rel: *mut c_void, part_id: u64) -> bool {
     unsafe {
-        crate::r3_core_ffi::part_lock::sift_part_lock_mode_held(
+        crate::sys::crt::part_lock::sift_part_lock_mode_held(
             rel,
             part_id as u32,
             SIFT_PART_CHANGE as i32,
             EXCLUSIVE_LOCK,
-        ) || crate::r3_core_ffi::part_lock::sift_part_lock_mode_held(
+        ) || crate::sys::crt::part_lock::sift_part_lock_mode_held(
             rel,
             part_id as u32,
             SIFT_PART_CHANGE as i32,

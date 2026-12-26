@@ -403,7 +403,7 @@ pub unsafe extern "C" fn sift_rs_part_decompress_prefix(
 /// Called via `SIFT_RS_CALL` trampoline for `sift_part_prepare_sections`.
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_rs_part_prepare_sections(
-    secs: *mut CSecInput,
+    secs: *mut CCrcSecInput,
     nsec: c_int,
     hdr_ver: u16,
     fmt21_flags: *mut u32,

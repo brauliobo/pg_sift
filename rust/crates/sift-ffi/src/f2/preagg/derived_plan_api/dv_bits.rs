@@ -3,13 +3,13 @@
 #[inline]
 unsafe fn sift_compact_lineage_read_desc(
     rel: *mut c_void,
-    desc: *const crate::f2_derived_compact_ffi::SiftPartDesc,
+    desc: *const crate::f2::storage::abi::SiftPartDesc,
     part_id: u32,
     previous: *const SiftDerivedLedger,
     out: *mut CSiftCompactLineageView,
 ) -> bool {
     unsafe {
-        crate::f2d_storage_ffi::compact_core_ffi::xform_lineage_api::sift_compact_lineage_read_desc(
+        crate::f2::storage::compact::exec_core::xform_lineage_api::sift_compact_lineage_read_desc(
             rel,
             desc.cast(),
             part_id,
@@ -18,24 +18,16 @@ unsafe fn sift_compact_lineage_read_desc(
         )
     }
 }
-#[inline]
-unsafe fn sift_part_open_desc(
-    rel: *mut c_void,
-    desc: *const crate::f2_derived_compact_ffi::SiftPartDesc,
-    part_id: u32,
-) -> *mut c_void {
-    unsafe { crate::r3_f2_gp_ffi::f2_part_ffi::api::sift_part_open_desc(rel, desc.cast(), part_id) }
-}
+use crate::f2::preagg::api::cd_stamp::sift_part_open_desc;
 #[inline]
 unsafe fn sift_dv_read(
     rel: *mut c_void,
-    desc: *const crate::f2_derived_compact_ffi::SiftPartDesc,
+    desc: *const crate::f2::storage::abi::SiftPartDesc,
     part_id: u32,
     grows: *const u16,
 ) -> *const c_void {
     unsafe {
-        (crate::r3_f2_gp_ffi::delvec_ffi::api::sift_dv_read(rel, desc.cast(), part_id, grows))
-            .cast()
+        (crate::f2::storage::l0::delvec::api::sift_dv_read(rel, desc.cast(), part_id, grows)).cast()
     }
 }
 use crate::f2::preagg::derived_host_ops::{
@@ -48,13 +40,13 @@ use core::ffi::c_void;
 use core::mem::{MaybeUninit, size_of};
 use core::ptr;
 
-use crate::r3_f2_gp_ffi::delvec_ffi::dv_exports::sift_dv_granule_equal;
+use crate::f2::storage::l0::delvec::dv_exports::sift_dv_granule_equal;
 use sift_abi::ffi::CSiftGranuleDesc;
 use sift_abi::format::SIFT_PART_FLAG_DV_SETTLED;
 use sift_abi::pg::{BLCKSZ, INVALID_BLOCK_NUMBER};
 
-use crate::f2_derived_compact_ffi::host_alloc_bytes;
-use crate::r3_f2_pc_ffi::compact_lineage::CSiftCompactLineageView;
+use crate::f2::storage::common::host_alloc_bytes;
+use crate::f2::storage::compact::lineage::CSiftCompactLineageView;
 
 use super::super::api::cd_stamp::sift_preagg_cd_dirty_granules;
 use super::super::derived_abi::{SiftDerivedLedger, SiftDerivedRecord, SiftDerivedSourcePart};
@@ -68,19 +60,12 @@ use super::{
     sift_host_derived_base_rel, sift_mem_allocset_create,
 };
 
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_DERIVED_BATCH_DV;
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_DERIVED_GRANULE_PAYLOAD;
-use crate::f2::preagg::common::SIFT_CLNG_GRAN_EXACT;
-use crate::f2::preagg::common::SIFT_CLNG_GRANULE_CONCAT;
-use crate::f2::preagg::common::SIFT_CLNG_GRANULE_MAP;
-use crate::f2::preagg::common::SIFT_DERIVED_BASE_DICT_REF;
-use crate::f2::preagg::common::SIFT_DERIVED_UNSETTLED_DV;
-use crate::f2::preagg::common::SIFT_DREBUILD_COL_DELTA;
-use crate::f2::preagg::common::SIFT_DREBUILD_DICT_OR_META;
-use crate::f2::preagg::common::SIFT_DREBUILD_DV;
-use crate::f2::preagg::common::SIFT_DREBUILD_UNSETTLED_DV;
+use crate::f2::consts::{SIFT_DERIVED_BATCH_DV, SIFT_DERIVED_GRANULE_PAYLOAD};
+use crate::f2::preagg::common::{
+    SIFT_CLNG_GRAN_EXACT, SIFT_CLNG_GRANULE_CONCAT, SIFT_CLNG_GRANULE_MAP,
+    SIFT_DERIVED_BASE_DICT_REF, SIFT_DERIVED_UNSETTLED_DV, SIFT_DREBUILD_COL_DELTA,
+    SIFT_DREBUILD_DICT_OR_META, SIFT_DREBUILD_DV, SIFT_DREBUILD_UNSETTLED_DV,
+};
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -94,7 +79,6 @@ struct CDvCacheEntry {
     dv: *const c_void,
 }
 
-#[allow(dead_code)]
 #[inline]
 unsafe fn sift_part_granule_dir(rel: *mut c_void, part: *mut c_void) -> *const CSiftGranuleDesc {
     // SAFETY: delegates to canonical extern "C" declaration in `crate::f2::preagg::common`.
@@ -160,7 +144,7 @@ pub(super) unsafe fn check_part_lineage(
             if lv.hdr.out_nrows != (*s).part.nrows {
                 has = false;
             } else if by_granule
-                && (lv.hdr.flags & (SIFT_CLNG_GRANULE_MAP | SIFT_CLNG_GRANULE_CONCAT)) != 0
+                && (lv.hdr.flags & (SIFT_CLNG_GRANULE_MAP | SIFT_CLNG_GRANULE_CONCAT as u32)) != 0
             {
                 let mut any_present = false;
                 for k in 0..lv.hdr.nsources {

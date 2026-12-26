@@ -2,7 +2,7 @@
 //! tables, SIMD kernel dispatch (`sift_cck`, `sift_cc_kernels_for`,
 //! `sift_cc_kernels_init`), and `sift_cc_set_ones`.
 
-use crate::core_runtime::cpu_api::sift_cpu_register;
+use crate::sys::runtime::cpu_api::sift_cpu_register;
 use core::ffi::c_void;
 use core::sync::atomic::{AtomicPtr, Ordering};
 #[cfg(all(not(feature = "simd-none"), target_arch = "aarch64"))]
@@ -12,7 +12,7 @@ use sift_abi::{SIFT_SIMD_AVX2, SIFT_SIMD_AVX512};
 
 use sift_codec::{P10_F4, P10_F8};
 
-use crate::simd_ffi::codec_kern::{
+use crate::sys::simd::codec_kern::{
     SiftCcKernels, cc_alp_f4_sc, cc_alp_f8_sc, cc_alp_keys_f4_sc, cc_alp_keys_f8_sc,
     cc_alprd_decode_f8_sc, cc_bss_decode_f8_sc, cc_bss_encode_f8_sc, cc_bytes_to_bits_sc,
     cc_count_nonzero_u8_sc, cc_delta_u32_sc, cc_f8_from_keys_sc, cc_for_i64_u8_sc,
@@ -25,7 +25,6 @@ use crate::simd_ffi::codec_kern::{
 };
 
 /// C-ABI mirror of `SiftCpu` in `src/core/cpu.h`.
-#[allow(unused_imports)]
 pub use crate::sys::runtime::cpu_api::CSiftCpu;
 
 unsafe extern "C" {
@@ -120,7 +119,7 @@ pub extern "C" fn sift_cc_kernels_for(level: i32) -> *const SiftCcKernels {
     &raw const sift_cc_kernels_scalar
 }
 
-unsafe extern "C" fn cc_rebind(cpu: *const crate::core_runtime::cpu_api::CSiftCpu) {
+unsafe extern "C" fn cc_rebind(cpu: *const crate::sys::runtime::cpu_api::CSiftCpu) {
     if cpu.is_null() {
         return;
     }

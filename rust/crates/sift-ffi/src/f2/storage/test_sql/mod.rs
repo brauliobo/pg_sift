@@ -26,7 +26,7 @@ use ::core::ffi::c_void;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::f2d_storage_ffi::test_sql::host::{SqlRet, err_msg};
+use crate::f2::storage::test_sql::host::{SqlRet, err_msg};
 use crate::ffi_guard;
 
 fn dispatch_sql(id: i32, fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {

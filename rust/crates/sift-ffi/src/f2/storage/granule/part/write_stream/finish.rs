@@ -506,7 +506,7 @@ pub(crate) fn part_rows_writer_finish_impl(
             let idx_tbl = unsafe { sift_r3_gpw_indexed_table(w.rel, rows_ncol_ids(rows)) };
             let mut rdata = ptr::null();
             let mut rlen = 0u64;
-            if idx_tbl && w.level > 0 && rows_nrows(rows) >= SIFT_TID_HASH_MIN_ROWS {
+            if idx_tbl && w.level > 0 && rows_nrows(rows) >= SIFT_TID_HASH_MIN_ROWS as i32 {
                 // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
                 let rc = unsafe {
                     sift_r3_gpw_row_pack_build_try(
@@ -832,7 +832,7 @@ pub(crate) fn part_rows_writer_finish_impl(
     unsafe { sift_r3_mcxt_switch(old) };
     if res.is_ok() {
         // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        unsafe { crate::r3_f2_gp_ffi::rowbuf_ffi::sift_r3_rb_ctx_delete(cx) };
+        unsafe { crate::f2::storage::l0::rowbuf::sift_r3_rb_ctx_delete(cx) };
     }
     res.map(|()| desc)
 }

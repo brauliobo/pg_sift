@@ -5,18 +5,12 @@
 //! `sift_rs_derived_list_assemble`, `sift_rs_derived_list_matches_view`,
 //! `sift_rs_collect_ref_prefetch_fks`).
 
-use crate::f2c_preagg_derived_ffi::pdl_pg::lookup_core::sift_derived_str_hash;
-use crate::f2c_preagg_derived_ffi::pdl_pg::lookup_core::sift_host_lookup_seg_corrupt;
+use crate::f2::preagg::pdl_pg::lookup_core::{sift_derived_str_hash, sift_host_lookup_seg_corrupt};
 
 #[cfg(feature = "testing")]
 #[inline]
 pub(crate) unsafe fn sift_test_lookup_reverse_cubes(pa: *mut CPreaggBuild, ng: u32) {
-    unsafe {
-        crate::f2c_preagg_derived_ffi::pdl_pg::test_sql::sift_test_lookup_reverse_cubes(
-            pa.cast(),
-            ng,
-        )
-    }
+    unsafe { crate::f2::preagg::pdl_pg::test_sql::sift_test_lookup_reverse_cubes(pa.cast(), ng) }
 }
 #[inline]
 pub(crate) unsafe fn sift_derived_cache_probe(
@@ -25,7 +19,7 @@ pub(crate) unsafe fn sift_derived_cache_probe(
     scratch: *mut CDerivedLookupEntry,
 ) -> *mut CDerivedLookupEntry {
     unsafe {
-        (crate::f2c_preagg_derived_ffi::pdl_pg::lookup_probe::sift_derived_cache_probe(
+        (crate::f2::preagg::pdl_pg::lookup_probe::sift_derived_cache_probe(
             c.cast(),
             key.cast(),
             scratch.cast(),
@@ -47,7 +41,7 @@ unsafe fn sift_host_lookup_begin_for_index(
     row_card_out: *mut *mut u8,
 ) -> *mut c_void {
     unsafe {
-        (crate::f2c_preagg_derived_ffi::pdl_pg::lookup_core::sift_host_lookup_begin_for_index(
+        (crate::f2::preagg::pdl_pg::lookup_core::sift_host_lookup_begin_for_index(
             index,
             ncols,
             decl,
@@ -65,17 +59,15 @@ unsafe fn sift_host_lookup_begin_for_index(
 #[inline]
 unsafe fn sift_host_lookup_unavailable_cache(source: *const c_void) -> ! {
     unsafe {
-        crate::f2c_preagg_derived_ffi::pdl_pg::lookup_core::sift_host_lookup_unavailable_cache(
-            source.cast(),
-        )
+        crate::f2::preagg::pdl_pg::lookup_core::sift_host_lookup_unavailable_cache(source.cast())
     }
 }
-pub(super) use crate::f2c_preagg_derived_ffi::inline_compat::pg_memctx_switch as MemoryContextSwitchTo;
-pub(super) use crate::f2c_preagg_derived_ffi::lookup_cache_rs::sift_derived_cache_close;
-pub(super) use crate::f2c_preagg_derived_ffi::lookup_cache_rs::sift_derived_cache_entity;
-pub(super) use crate::f2c_preagg_derived_ffi::lookup_cache_rs::sift_derived_cache_prefetch_entities;
-use crate::f2c_preagg_derived_ffi::lookup_host_rs::sift_host_lookup_begin_open;
-pub(super) use crate::f2c_preagg_derived_ffi::lookup_host_rs::{
+pub(super) use crate::f2::preagg::inline_compat::pg_memctx_switch as MemoryContextSwitchTo;
+pub(super) use crate::f2::preagg::lookup_cache_rs::{
+    sift_derived_cache_close, sift_derived_cache_entity, sift_derived_cache_prefetch_entities,
+};
+use crate::f2::preagg::lookup_host_rs::sift_host_lookup_begin_open;
+pub(super) use crate::f2::preagg::lookup_host_rs::{
     sift_host_lookup_cache_meta, sift_host_lookup_cache_reset_scratch,
     sift_host_lookup_schema_date_col,
 };
@@ -91,49 +83,48 @@ use sift_f2_part::lookup_cache::{GranuleRefDeduper, lookup_bloom_union};
 use sift_f2_part::lookup_decl::remap_derived_cube_leaves;
 use sift_f2_part::lookup_dict::LookupDictBuilder;
 
-use crate::f2_store::common::host_alloc_bytes;
-use crate::f2_store::l0::rdep::{SiftRdepBuilder, sift_rdep_builder_init};
-use crate::f2c_preagg_derived_ffi::lookup_deps::{
+use crate::f2::preagg::lookup_deps::{
     SiftDerivedGranDeps, SiftDerivedListPart, SiftGranDepsBuf, sift_gran_deps_finish,
     sift_lookup_spec_sig,
 };
-use crate::f2c_preagg_derived_ffi::lookup_rdep::sift_lookup_granule_current_rdep;
-use crate::f2c_preagg_derived_ffi::lookup_read_api::sift_derived_list_granule_dependent;
-use crate::f2c_preagg_derived_ffi::preagg_plan::{SiftPreaggPlan, SiftRows};
-use crate::f2d_storage_ffi::abi::CGranuleDesc;
+use crate::f2::preagg::lookup_rdep::sift_lookup_granule_current_rdep;
+use crate::f2::preagg::lookup_read_api::sift_derived_list_granule_dependent;
+use crate::f2::preagg::plan::{SiftPreaggPlan, SiftRows};
+use crate::f2::storage::abi::base::CGranuleDesc;
+use crate::f2::storage::common::host_alloc_bytes;
+use crate::f2::storage::granule::part::write_abi::CSecInput;
+use crate::f2::storage::l0::rdep::{SiftRdepBuilder, sift_rdep_builder_init};
 use crate::ffi_guard;
 use crate::guard::opt_slice;
-use crate::r3_f2_gp_ffi::granule_part_ffi::write_abi::CSecInput;
 
-use crate::f2_store::abi::{
+use crate::f2::storage::abi::{
     DERIVED_DICT_BYTES, DerivedStrHdr, PgMcxtCallback, SEC_LOOKUP_RAW_CUBE, SIFT_PAG_BUDGET_SLACK,
     mcxt_delete_raw as MemoryContextDelete, mcxt_register_cb as MemoryContextRegisterResetCallback,
     mcxt_reset_raw as MemoryContextReset,
 };
-use crate::f2_store::common::{pg_rs_call, sift_f2c_current_mem_ctx};
-use crate::f2_store::lookup::codecs::{
+use crate::f2::storage::common::{pg_rs_call, sift_f2c_current_mem_ctx};
+use crate::f2::storage::lookup::codecs::{
     SiftLookupRawCubeBuild, lookup_dicts_used_bytes, sift_lookup_raw_begin,
     sift_lookup_raw_copy_granule, sift_lookup_raw_skip_granule,
 };
-use crate::f2_store::lookup::deps_writer::{
+use crate::f2::storage::lookup::deps_writer::{
     SiftLookupDepsWriter, sift_deps_writer_add, sift_deps_writer_begin, sift_deps_writer_copy_slot,
     sift_deps_writer_mark_candidate,
 };
-use crate::f2_store::lookup::raw_map::{CDerivedListHdr, sift_derived_list_matches_plan};
-use crate::f2_store::lookup::raw_remap::{CDerivedLookupKey, sift_lookup_raw_remap_granule};
-use crate::f2_store::lookup::route::CDerivedListBuildView;
-use crate::f2_store::preagg::v2_add::sift_rs_preagg_v2_skip_granule;
-use crate::f2_store::preagg::v2_join::sift_rs_preagg_v2_copy_granule;
-use crate::f2_store::preagg::v2_stage::{
+use crate::f2::storage::lookup::raw_map::{CDerivedListHdr, sift_derived_list_matches_plan};
+use crate::f2::storage::lookup::raw_remap::{CDerivedLookupKey, sift_lookup_raw_remap_granule};
+use crate::f2::storage::lookup::route::CDerivedListBuildView;
+use crate::f2::storage::preagg::v2_add::sift_rs_preagg_v2_skip_granule;
+use crate::f2::storage::preagg::v2_join::sift_rs_preagg_v2_copy_granule;
+use crate::f2::storage::preagg::v2_stage::{
     CPreaggBudget, CPreaggBuild, sift_preagg_v2_stage_granules,
 };
-use crate::f2_store::preagg::v2_wire::CPreaggPart;
-use crate::r3_core_ffi::crt::runtime_ext::sift_mem_allocset_create;
+use crate::f2::storage::preagg::v2_wire::CPreaggPart;
+use crate::sys::crt::host::runtime_ext::sift_mem_allocset_create;
 
 pub(super) const DERIVED_ELEMENT_BYTES: u64 = 128;
 pub(super) const DERIVED_ROW_SLACK: u64 = 2u64 << 20;
-pub(super) use crate::abi::ACCESS_SHARE_LOCK;
-pub(super) use crate::abi::NO_LOCK;
+pub(super) use crate::abi::{ACCESS_SHARE_LOCK, NO_LOCK};
 use crate::f2::storage::abi::consts::SIFT_DERIVED_LIST_BYPASS_ONLY;
 
 /// C-ABI mirror of `SiftDerivedLookupEntry` (`src/col/f2/lookup/cache.h`, 80 bytes).
@@ -212,7 +203,7 @@ pub(super) struct LookupRefs {
     complete: bool,
 }
 
-pub(super) use crate::f2c_preagg_derived_ffi::preagg_api::engine_v2::sift_preagg_v2_begin;
+pub(super) use crate::f2::preagg::api::engine_v2::sift_preagg_v2_begin;
 
 #[cfg(feature = "testing")]
 unsafe extern "C" {
@@ -316,7 +307,8 @@ unsafe fn init_build_struct(
         };
         MemoryContextRegisterResetCallback(cx, &raw mut (*b).dict_cb);
         for i in 0..usize::from(meta.h.n_out) {
-            (*b).dict[i] = Box::into_raw(Box::new(LookupDictBuilder::new(DERIVED_DICT_BYTES)));
+            (*b).dict[i] =
+                Box::into_raw(Box::new(LookupDictBuilder::new(DERIVED_DICT_BYTES as u64)));
         }
         b
     }
@@ -508,7 +500,7 @@ unsafe extern "C" fn copy_key(arg: *mut c_void, leaf: c_int, key: *mut i64) -> b
             let pp = (*copy.src).preagg.cast::<CPreaggPart>();
             let pgen = (*(*pp)
                 .part
-                .cast::<crate::f2d_storage_ffi::abi_structs::CSiftPart>())
+                .cast::<crate::f2::storage::abi::structs::CSiftPart>())
             .hdr
             .part_gen;
             sift_host_lookup_seg_corrupt(

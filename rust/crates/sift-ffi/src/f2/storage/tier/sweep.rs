@@ -1,7 +1,7 @@
 //! Live C-ABI cutover replacing the eligibility and 2-phase orphan sweep logic
 //! of `src/col/f2/tier/tier.c`, backed by `sift-f2-tier::maint` and `sift-f2-tier::policy`.
 
-use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 
@@ -11,16 +11,17 @@ use sift_f2_tier::maint::{is_disposable_artifact, parse_orphan_marker};
 use sift_f2_tier::policy::{PartMeta, part_eligible_for_tier};
 use sift_f2_tier::wire::{SIFT_TIER_OBJ_V2, parse_object_key};
 
-use crate::f2_store::abi::INVALID_BLOCK_NUMBER;
-use crate::f2_store::abi::SiftPartDesc;
-use crate::f2_store::tier::core::{SIFT_TIER_E_NOT_FOUND, SIFT_TIER_OK, SiftTierErrC};
-use crate::f2_store::tier::obj::{SiftTierPartRefC, sift_tier_object_key_ver};
-use crate::f2_store::tier::page::sift_tier_refs_find;
+use crate::f2::storage::abi::{INVALID_BLOCK_NUMBER, SiftPartDesc};
+use crate::f2::storage::tier::core::{SIFT_TIER_E_NOT_FOUND, SIFT_TIER_OK, SiftTierErrC};
+use crate::f2::storage::tier::obj::{SiftTierPartRefC, sift_tier_object_key_ver};
+use crate::f2::storage::tier::page::sift_tier_refs_find;
 use crate::ffi_guard;
 
-use crate::f2_store::common::err_from_buf;
-use crate::f2_store::compact::plan::sift_part_has_time;
-use crate::f2_store::tier::io::{CTierBackend, CTierListing, CTierObjInfo, sift_tier_list_close};
+use crate::f2::storage::common::err_from_buf;
+use crate::f2::storage::compact::plan::sift_part_has_time;
+use crate::f2::storage::tier::io::{
+    CTierBackend, CTierListing, CTierObjInfo, sift_tier_list_close,
+};
 
 /// C-ABI mirror of `SiftTierSweepGate` (48 bytes).
 #[repr(C)]
@@ -50,18 +51,12 @@ pub struct CTierSweepTally {
 
 const _: () = assert!(size_of::<CTierSweepTally>() == 16);
 
-pub(crate) use crate::f2_store::tier::policy::op_dispatch::sift_r3_be_list_try;
-use crate::f2_store::tier::policy::op_dispatch::{
+pub(crate) use crate::f2::storage::tier::policy::op_dispatch::sift_r3_be_list_try;
+use crate::f2::storage::tier::policy::op_dispatch::{
     sift_r3_be_del_try, sift_r3_be_head_try, sift_r3_be_put_empty_try,
 };
 
-fn cstr_str<'a>(p: *const c_char) -> Option<&'a str> {
-    if p.is_null() {
-        return None;
-    }
-    // SAFETY: valid NUL-terminated C string.
-    unsafe { CStr::from_ptr(p) }.to_str().ok()
-}
+use crate::f2::storage::tier::io::cstr_to_str as cstr_str;
 
 fn key_part_parse(scope_id: u64, key: &str) -> Option<(u32, u32, u64, bool)> {
     let parsed = parse_object_key(scope_id, key)?;

@@ -13,7 +13,7 @@ use sift_f2_derived::status::{
 };
 
 use super::derived_abi::{SiftDerivedPartPlan, SiftDerivedRecord};
-use crate::f2_derived_compact_ffi::SiftPartDesc;
+use crate::f2::storage::abi::SiftPartDesc;
 use crate::guard::{opt_slice, opt_slice_mut};
 
 /// # Safety

@@ -10,10 +10,11 @@ use core::ptr;
 
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 
+use crate::agg_core::exec::sift_host_current_mcxt;
 use crate::c_host::{sift_host_colz_available, sift_host_colz_bound, sift_host_lz4_compress};
 use crate::f2::cube::abi::{
-    PG_MAX_ALLOC_SIZE, SEC_SCOPE_DAYBLOCKS, SEC_SCOPE_EXCL, SEC_SCOPE_L1, SEC_SCOPE_L2,
-    SEC_SCOPE_L2_YEAR, SEC_SCOPE_MONTHMAP, SEC_SCOPE_TOPK, SIFT_L2_HAS_MONTHMAP, SIFT_L2_HAS_TOPK,
+    SEC_SCOPE_DAYBLOCKS, SEC_SCOPE_EXCL, SEC_SCOPE_L1, SEC_SCOPE_L2, SEC_SCOPE_L2_YEAR,
+    SEC_SCOPE_MONTHMAP, SEC_SCOPE_TOPK, SIFT_L2_HAS_MONTHMAP, SIFT_L2_HAS_TOPK,
     SIFT_PAR_SHARD_L1_OFF64, SIFT_PAR_SHARD_MAGIC, SIFT_PAR_SHARD_OFF64, SIFT_SCOPE_KEY_BLOCK,
     SIFT_SCOPE_SECTIONS_CAP, SIFT_SCOPE_SPILL_BLK, SIFT_SCOPE_TOPK_CAP, SIFT_SEC_FOOTER_OFF64,
     SIFT_SEC_LZ4, SIFT_SEC_TOPK_BLOCKS, SIFT_SEC_TOPK_BLOCKS64, SIFT_SMETA_DSETS,
@@ -54,7 +55,6 @@ use crate::f2::cube::topk::{
 };
 use crate::f2::cube::wire::{scope_inner_lz4, si_append};
 use crate::f2::cube::{align8_u64, palloc_in, pfree, set_err};
-use crate::flip5_agg_exec::sift_host_current_mcxt;
 
 pub(crate) mod finish;
 pub(crate) mod init;
@@ -72,10 +72,11 @@ pub use topk::{
 };
 
 use crate::f2::cube::common::SIFT_EMIT_STREAM_POOL_CAP;
-const SIFT_MEM_POOL_MAX_INLINE: u64 = ((PG_MAX_ALLOC_SIZE / 2) - 1) as u64;
-use sift_abi::format::SIFT_CC_ALG_LZ4;
-use sift_abi::format::SIFT_CC_ALG_ZSTD;
-const SIFT_SCOPE_TOPK_LZ4_MIN_PCT: usize = 10;
+
+use crate::f2::consts::SIFT_MEM_POOL_MAX_INLINE;
+use sift_abi::format::{SIFT_CC_ALG_LZ4, SIFT_CC_ALG_ZSTD};
+
+use crate::f2::consts::SIFT_SCOPE_TOPK_LZ4_MIN_PCT;
 
 #[inline]
 const fn scope_ring_offset(r: &SiftScopeL2RootC) -> u64 {

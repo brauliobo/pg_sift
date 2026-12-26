@@ -11,39 +11,39 @@ use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::f2d_storage_ffi::abi::{CGranuleDesc, CPartDesc, CRelFileLocator};
-use crate::f2d_storage_ffi::granule_abi::CStrCell;
-use crate::f2d_storage_ffi::granule_core_ffi::sift_rs_granule_open_part;
-use crate::f2d_storage_ffi::stor_pg::hooks::sift_f2d_rel_locator;
-use crate::f2d_storage_ffi::stor_pg::{
+use crate::f2::storage::abi::base::{CGranuleDesc, CPartDesc, CRelFileLocator};
+use crate::f2::storage::abi::granule::CStrCell;
+use crate::f2::storage::abi::granule_gp::{sift_r3_mcxt_current, sift_r3_mcxt_switch};
+use crate::f2::storage::build::du_pg::{SiftF2DuReq, du_op_res, res_to_status};
+use crate::f2::storage::common::pg_rs_call_out;
+use crate::f2::storage::granule::core::sift_rs_granule_open_part;
+use crate::f2::storage::granule::part::read_exports::{
+    sift_r3_lazy_granule_load, sift_r3_lazy_granule_open_desc, sift_r3_part_read_vers,
+};
+use crate::f2::storage::granule::part::{CLazyGranule, part_ngranules};
+use crate::f2::storage::l0::gbuf::gbuf::{
+    sift_f2_gbuf_bytes, sift_f2_gbuf_ref, sift_f2_gbuf_tids, sift_f2_gbuf_unref,
+};
+use crate::f2::storage::l0::gbuf::pin_cache::{sift_f2_pin_mark_scan, sift_f2_pin_release};
+use crate::f2::storage::l0::gbuf::slice::sift_f2_gbuf_init_sliced;
+use crate::f2::storage::part::base::part_ncols;
+use crate::f2::storage::root::stor_pg::hooks::sift_f2d_rel_locator;
+use crate::f2::storage::root::stor_pg::{
     SiftF2StorReq, st_fast, st_op, st_op_res, stor_globals, stor_mcxt_alloc_zero, stor_mcxt_create,
     stor_mcxt_reg_cb, stor_rel_info, stor_store_info,
 };
-use crate::flip7_core_root::cache_lru::{DListHead, DListNode};
 use crate::guard::host_try;
-use crate::r3_core_ffi::cachebudget_evict::sift_cache_tick;
-use crate::r3_core_ffi::cachebudget_ops::sift_cache_delete_context;
-use crate::r3_core_ffi::memtrack::sift_mem_release_os;
-use crate::r3_f2_gp_ffi::du_pg::{SiftF2DuReq, du_op_res, res_to_status};
-use crate::r3_f2_gp_ffi::f2_part_ffi::part_ncols;
-use crate::r3_f2_gp_ffi::gbuf_ffi::gbuf::{
-    sift_f2_gbuf_bytes, sift_f2_gbuf_ref, sift_f2_gbuf_tids, sift_f2_gbuf_unref,
-};
-use crate::r3_f2_gp_ffi::gbuf_ffi::pin_cache::{sift_f2_pin_mark_scan, sift_f2_pin_release};
-use crate::r3_f2_gp_ffi::gbuf_ffi::slice::sift_f2_gbuf_init_sliced;
-use crate::r3_f2_gp_ffi::granule_abi::{sift_r3_mcxt_current, sift_r3_mcxt_switch};
-use crate::r3_f2_gp_ffi::granule_part_ffi::read_exports::{
-    sift_r3_lazy_granule_load, sift_r3_lazy_granule_open_desc, sift_r3_part_read_vers,
-};
-use crate::r3_f2_gp_ffi::granule_part_ffi::{CLazyGranule, part_ngranules};
-use crate::r3_f2_pc_ffi::pg_rs_call_out;
+use crate::sys::crt::cachebudget_evict::sift_cache_tick;
+use crate::sys::crt::cachebudget_ops::sift_cache_delete_context;
+use crate::sys::crt::memtrack::sift_mem_release_os;
+use crate::sys::root::cache::lru::{DListHead, DListNode};
 
 const PIN_SZ: usize = 720;
 const GBUF_SZ: usize = 416;
 const SIFT_CACHE_CLS_PIN: c_int = 1;
-use crate::f2::storage::abi::consts::SIFT_COL_TID_IDX;
-use crate::f2::storage::abi::consts::SIFT_GDESC_ALL_FROZEN;
-use crate::f2::storage::abi::consts::SIFT_GDESC_SINGLE_XACT;
+use crate::f2::storage::abi::consts::{
+    SIFT_COL_TID_IDX, SIFT_GDESC_ALL_FROZEN, SIFT_GDESC_SINGLE_XACT,
+};
 
 // Verified `SiftF2PartPin` offsets
 const PIN_REF: usize = 28;
@@ -93,7 +93,7 @@ const GB_ON_XACT: usize = 404;
 const GB_EXT_HOLDS: usize = 408;
 
 #[repr(C)]
-pub(crate) struct CPinSlot {
+pub(crate) struct CGbufPinSlot {
     pub pin: *mut u8,
     pub slot: *mut *mut u8,
     pub node: DListNode,
@@ -144,7 +144,7 @@ unsafe fn dlist_del_n(n: *mut DListNode) {
     }
 }
 
-pub(crate) unsafe fn pin_slot_attach(pin: *mut u8, s: *mut CPinSlot, slot: *mut *mut u8) {
+pub(crate) unsafe fn pin_slot_attach(pin: *mut u8, s: *mut CGbufPinSlot, slot: *mut *mut u8) {
     unsafe {
         if !slot.is_null() {
             *slot = pin;
@@ -158,7 +158,7 @@ pub(crate) unsafe fn pin_slot_attach(pin: *mut u8, s: *mut CPinSlot, slot: *mut 
     }
 }
 
-pub(crate) unsafe fn pin_slot_detach(s: *mut CPinSlot) {
+pub(crate) unsafe fn pin_slot_detach(s: *mut CGbufPinSlot) {
     unsafe {
         if (*s).pin.is_null() {
             return;
@@ -219,7 +219,6 @@ pub unsafe extern "C" fn sift_f2_pin_hold_ref(pin: *mut c_void) -> *mut c_void {
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_pin_disown(pin: *mut c_void) {
     unsafe {
         *pin.cast::<u8>().add(PIN_EXT_HOLDS).cast::<i32>() -= 1;
@@ -402,7 +401,6 @@ pub unsafe extern "C" fn sift_f2_gbuf_untrack_xact(gb: *mut c_void) {
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_pin_track_xact(pin: *mut c_void) {
     unsafe {
         ensure_xact_hooks();
@@ -415,7 +413,6 @@ pub unsafe extern "C" fn sift_f2_pin_track_xact(pin: *mut c_void) {
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_pin_untrack_xact(pin: *mut c_void) {
     let p = pin.cast::<u8>();
     if unsafe { *p.add(PIN_ON_XACT).cast::<bool>() } {
@@ -432,7 +429,7 @@ pub(crate) unsafe fn sift_r3_pin_gone_cb(arg: *mut c_void) {
         let mut cur = (*head).next;
         while !cur.is_null() && cur != head {
             let next = (*cur).next;
-            let slot = cur.cast::<u8>().sub(16).cast::<CPinSlot>();
+            let slot = cur.cast::<u8>().sub(16).cast::<CGbufPinSlot>();
             pin_slot_detach(slot);
             cur = next;
         }
@@ -827,7 +824,6 @@ unsafe fn gbuf_make_inner(
     res
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_gbuf_load_cols(
     rel: *mut c_void,
     store: *mut c_void,
@@ -911,7 +907,7 @@ pub unsafe extern "C" fn sift_f2_gbuf_load_lazy(
         let lg = *gb.cast::<u8>().add(GB_LAZY).cast::<*mut CLazyGranule>();
         let tid_chunk = SIFT_COL_TID_IDX;
         let mut bytes: u64 = 0;
-        crate::r3_f2_pc_ffi::pg_rs_call(rel, |eb| {
+        crate::f2::storage::common::pg_rs_call(rel, |eb| {
             sift_r3_lazy_granule_load(rel, lg, &tid_chunk, 1, &mut bytes, eb)
         });
         let _ = sift_f2_gbuf_tids(gb);

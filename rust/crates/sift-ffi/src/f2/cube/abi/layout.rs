@@ -151,9 +151,9 @@ const _: () = {
     assert!(size_of::<SiftPatchedPartContribC>() == 24);
     assert!(size_of::<SiftKeyNodeRecC>() == 152);
     assert!(offset_of!(SiftKeyNodeRecC, block) == 104);
-    assert!(size_of::<SiftKeyPlanC>() == 280);
-    assert!(offset_of!(SiftKeyPlanC, kept_cube) == 216);
-    assert!(offset_of!(SiftKeyPlanC, patched_pcontrib) == 272);
+    assert!(size_of::<SiftCubeKeyPlanC>() == 280);
+    assert!(offset_of!(SiftCubeKeyPlanC, kept_cube) == 216);
+    assert!(offset_of!(SiftCubeKeyPlanC, patched_pcontrib) == 272);
     assert!(size_of::<SiftScopeMetaC>() == 22672);
     assert!(offset_of!(SiftScopeMetaC, len) == 18952);
     assert!(offset_of!(SiftScopeMetaC, l0) == 19048);

@@ -7,10 +7,10 @@ use core::mem::size_of;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_derived::dir_codec::{
-    TailExtent, batch_tail_meta_need, check_v3_branch, claim_worker_cap, compute_tree_shape_levels,
+    TailExtent, batch_tail_meta_need, claim_worker_cap, compute_tree_shape_levels,
     compute_unchanged_source_gens, fence_compare, filter_retained_previous_gens,
-    least_loaded_worker, next_tail_shrink_cut, part_hi_block, plan_split_claims,
-    summarize_v3_branch, take_tail_extents, v3_branch_bsearch,
+    least_loaded_worker, next_tail_shrink_cut, part_hi_block, plan_split_claims, take_tail_extents,
+    v3_branch_bsearch,
 };
 use sift_f2_derived::record::DerivedRecord;
 use sift_f2_wire::epoch_wire::{
@@ -64,13 +64,6 @@ pub(super) fn decode_c_record(rec: &SiftDerivedRecord) -> Result<DerivedRecord, 
     DerivedRecord::decode(bytes)
 }
 
-fn corrupt_err(msg: &str) -> SiftError {
-    SiftError::CorruptIndex {
-        msg: msg.to_owned(),
-        detail: String::new(),
-    }
-}
-
 /// Computes derived directory tree levels and offsets (`sift_derived_tree_shape_levels`).
 ///
 /// # Safety
@@ -99,53 +92,6 @@ pub(crate) unsafe fn sift_rs_derived_tree_shape_levels(
                 *np = npages;
             }
         }
-        Ok(())
-    })
-}
-
-/// Validates a V3/V4 directory branch separator array (`sift_derived_v3_check_branch`).
-///
-/// # Safety
-/// `entries` covers `n` elements when `n > 0`; `err` is valid.
-pub(crate) unsafe fn sift_rs_derived_v3_check_branch(
-    entries: *const DerivedBranchEntry,
-    n: c_int,
-    is_root: bool,
-    total_records: c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let nu = n.max(0) as usize;
-        // SAFETY: `entries` holds `nu` readable elements.
-        let raw = unsafe { opt_slice(entries, nu) };
-        let wire: Vec<WireBranchEntry> = raw.iter().copied().map(to_wire_branch).collect();
-        check_v3_branch(&wire, is_root, total_records).map_err(corrupt_err)
-    })
-}
-
-/// Summarizes `children[..n]` into a parent `DerivedBranchEntry` (`sift_derived_v3_branch_summary`).
-///
-/// # Safety
-/// `children` covers `n` elements; `out` and `err` are valid.
-pub(crate) unsafe extern "C" fn sift_rs_derived_v3_branch_summary(
-    children: *const DerivedBranchEntry,
-    n: c_int,
-    blk: u32,
-    out: *mut DerivedBranchEntry,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let nu = n.max(0) as usize;
-        // SAFETY: `children` covers `nu` entries; `out` is writable.
-        let (raw, o) = unsafe { (opt_slice(children, nu), &mut *out) };
-        let wire: Vec<WireBranchEntry> = raw.iter().copied().map(to_wire_branch).collect();
-        let s = summarize_v3_branch(&wire, blk);
-        *o = DerivedBranchEntry {
-            max_src_gen: s.max_src_gen,
-            max_subkey: s.max_subkey,
-            child_blk: s.child_blk,
-            subtree_records: s.subtree_records,
-        };
         Ok(())
     })
 }

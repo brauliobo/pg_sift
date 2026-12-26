@@ -5,18 +5,18 @@ use core::ptr;
 
 use sift_abi::HostMemCtx;
 
-use crate::f2_part_l0_ffi::zone_verdict::{SiftColDef, SiftColPred, ZoneVerdict};
-use crate::f2e_f2agg_ffi::host_alloc_in;
-use crate::f2e_f2agg_ffi::preagg_elem::{
+use crate::f2::agg::common::host_alloc_in;
+use crate::f2::agg::preagg::elem::{
     CSiftPreaggPredBind, sift_agg_preagg_pred_on_dim, sift_agg_preagg_pred_partial_month_dim,
 };
-use crate::f2e_f2agg_ffi::preagg_elem_month::{
+use crate::f2::agg::preagg::elem_month::{
     CSiftF2GranOffer, CSiftPreaggCubeDesc, SIFT_DATEBIN_DAY, SIFT_DATEBIN_MONTH,
     SIFT_PAG_MONTH_DAY_MAX, SIFT_PAG_MONTH_DAY_MIN, SIFT_PDIM_DATE_DAY, SIFT_PDIM_DATE_MONTH,
     SIFT_PDIM_DICT32, SIFT_PDIM_INT64, SIFT_PDIM_MONTH, SIFT_PREAGG_MAX_DIMS, cal_start_date_inner,
     pag_date_month, pag_floor_div, pag_month_first_day,
 };
-use crate::f2e_f2agg_ffi::preagg_scope::CSiftPreaggGroupHdr;
+use crate::f2::agg::preagg::scope::CSiftPreaggGroupHdr;
+use crate::f2::storage::l0::zone_verdict::{SiftColDef, SiftColPred, ZoneVerdict};
 
 use super::*;
 
@@ -24,7 +24,6 @@ use super::*;
 ///
 /// # Safety
 /// `eb`, `spec`, and `o` must be valid pointers; `rdim` may be null.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_preagg_elem_bind_init(
     eb: *mut CSiftPreaggElemBind,
     spec: *const c_void,
@@ -65,7 +64,7 @@ pub unsafe extern "C" fn sift_agg_preagg_elem_bind_init(
     if vqr.nexcl > 0 {
         // SAFETY: allocates pred sets for exclusion predicates.
         ebr.excl_psets = unsafe {
-            crate::f2e_f2agg_ffi::pred::sift_f2_pred_sets_new(ptr::null_mut(), vqr.nexcl)
+            crate::f2::agg::source::pred::sift_f2_pred_sets_new(ptr::null_mut(), vqr.nexcl)
         };
     }
     if !rdim.is_null() && !vqr.always_true {
@@ -85,7 +84,6 @@ pub unsafe extern "C" fn sift_agg_preagg_elem_bind_init(
 ///
 /// # Safety
 /// `cd` and `grp` must be valid pointers with `0 <= dim < SIFT_PREAGG_MAX_DIMS`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_preagg_cell_month(
     cd: *const CSiftPreaggCubeDesc,
     grp: *const CSiftPreaggGroupHdr,
@@ -240,7 +238,6 @@ pub(crate) unsafe fn cal_value_inner(
 ///
 /// # Safety
 /// `cd`, `grp`, and `out` must be valid pointers.
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_agg_preagg_cal_value(
     cd: *const CSiftPreaggCubeDesc,
@@ -323,7 +320,6 @@ pub(crate) unsafe fn sift_agg_preagg_month_pred_verdict(
 ///
 /// # Safety
 /// `o` and `cd` must be valid pointers.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_preagg_find_cal_dim(
     o: *const CSiftF2GranOffer,
     cd: *const CSiftPreaggCubeDesc,
@@ -420,7 +416,6 @@ pub(super) unsafe fn vqual_cell_verdict(
 ///
 /// # Safety
 /// All pointers must match `sift_agg_preagg_elem_bind_cube`.
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_agg_preagg_elem_bind_cube(
     o: *const CSiftF2GranOffer,
@@ -607,7 +602,7 @@ pub unsafe extern "C" fn sift_agg_preagg_elem_bind_cube(
         for k in 0..vqr.ndpred.clamp(0, SIFT_PREAGG_VQUAL_MAX_SPANS as c_int) as usize {
             let dp = &vqr.dpred[k];
             // SAFETY: `dp.col` indexes `or.phys`.
-            let leaf = unsafe { or.offer_leaf(dp.col) };
+            let leaf = unsafe { or.offer_leaf(dp.leaf) };
             ebr.dpred_dim[k] = if leaf >= 0 {
                 // SAFETY: finds `SIFT_PDIM_DICT32` dim.
                 unsafe { sift_agg_preagg_find_dim_kind(cd, leaf, u32::from(SIFT_PDIM_DICT32)) }
@@ -628,7 +623,6 @@ pub unsafe extern "C" fn sift_agg_preagg_elem_bind_cube(
 ///
 /// # Safety
 /// All pointers must match `sift_agg_preagg_elem_cal_ok`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_preagg_elem_cal_ok(
     o: *const CSiftF2GranOffer,
     pcx: *mut HostMemCtx,

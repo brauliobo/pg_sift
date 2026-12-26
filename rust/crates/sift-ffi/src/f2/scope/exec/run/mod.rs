@@ -30,6 +30,7 @@ use sift_f2_agg::scope::exec_ext::{ScopeSpanC, union_window_spans};
 use sift_f2_agg::two_scope::ScopeMonthWindowC;
 
 use crate::agg_plan_ffi::scope_abi::CScopeSpec;
+use crate::f2::scope::common::Datum;
 use crate::f2::scope::exec::lookup_prep::{
     sift_f2_scope_lookup_free, sift_rs_scope_lookup_prepare,
 };
@@ -37,8 +38,7 @@ use crate::f2::scope::exec::merge::{
     sift_rs_scope_merge_begin, sift_rs_scope_merge_emit_counted, sift_scope_merge_dset1_meas,
     sift_scope_merge_free,
 };
-use crate::f2::scope::legacy_r3::Datum;
-use crate::f2_storage::cube::SiftScopeCubeAccC;
+use crate::f2::storage::cube::core::SiftScopeCubeAccC;
 
 use abi::{CSiftScopeDerivedDim, spec_has_agg_kind, spec_is_scalar};
 use core_bridge::{
@@ -142,9 +142,9 @@ unsafe fn open_nth_source(
     st.kr_vals = ptr::null_mut();
     st.kr_nulls = ptr::null_mut();
 
-    let mut ctx: crate::r3_core_ffi::errctx_extlock::CErrCtx = unsafe { core::mem::zeroed() };
+    let mut ctx: crate::sys::crt::errctx_extlock::CErrCtx = unsafe { core::mem::zeroed() };
     let rid = unsafe { rel_info(st.rel).1 };
-    unsafe { crate::r3_core_ffi::errctx_extlock::sift_errctx_push(&mut ctx, rid) };
+    unsafe { crate::sys::crt::errctx_extlock::sift_errctx_push(&mut ctx, rid) };
 
     let res = (|| -> Result<bool, SiftStatus> {
         let mut es_ptr = estate;
@@ -249,7 +249,7 @@ unsafe fn open_nth_source(
         Ok(true)
     })();
 
-    unsafe { crate::r3_core_ffi::errctx_extlock::sift_errctx_pop(&mut ctx) };
+    unsafe { crate::sys::crt::errctx_extlock::sift_errctx_pop(&mut ctx) };
     res
 }
 
@@ -263,9 +263,9 @@ unsafe fn read_one_source(
     let st = unsafe { state_tail(st_ptr) };
     let sc = os.sc;
     let saved_keys = st.keys_read;
-    let mut ctx: crate::r3_core_ffi::errctx_extlock::CErrCtx = unsafe { core::mem::zeroed() };
+    let mut ctx: crate::sys::crt::errctx_extlock::CErrCtx = unsafe { core::mem::zeroed() };
     let rid = unsafe { rel_info(os.rel).1 };
-    unsafe { crate::r3_core_ffi::errctx_extlock::sift_errctx_push(&mut ctx, rid) };
+    unsafe { crate::sys::crt::errctx_extlock::sift_errctx_push(&mut ctx, rid) };
 
     let res = (|| -> Result<bool, SiftStatus> {
         st.spec = os.spec;
@@ -413,7 +413,7 @@ unsafe fn read_one_source(
         Ok(ok)
     })();
 
-    unsafe { crate::r3_core_ffi::errctx_extlock::sift_errctx_pop(&mut ctx) };
+    unsafe { crate::sys::crt::errctx_extlock::sift_errctx_pop(&mut ctx) };
     res
 }
 
@@ -578,7 +578,7 @@ unsafe fn finish_run(
         st.fallback = reason;
     }
     unsafe {
-        let _ = crate::r3_core_ffi::memtrack::sift_mem_used((&raw mut st.mt).cast());
+        let _ = crate::sys::crt::memtrack::sift_mem_used((&raw mut st.mt).cast());
         switch_cx(old_cx);
         if !period_cx.is_null() && period_cx != st.rcx {
             pg_mcxt_delete(period_cx);

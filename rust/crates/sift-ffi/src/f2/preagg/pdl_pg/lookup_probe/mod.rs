@@ -16,12 +16,11 @@ use crate::f2::preagg::lookup_cache_rs::{
 use crate::f2::preagg::lookup_host_rs::CDerivedListCache;
 
 mod part1;
-#[allow(unused_imports)]
-pub use self::part1::*;
+pub(crate) use self::part1::*;
 
 pub(super) const DERIVED_LOOKUP_MAX_KEYS: usize = 8;
-pub(super) use crate::f2::preagg::common::DERIVED_DICT_BYTES;
-pub(super) use crate::f2::preagg::common::DERIVED_LOOKUP_HEAP_PAGES;
+pub(super) use crate::f2::preagg::common::{DERIVED_DICT_BYTES, DERIVED_LOOKUP_HEAP_PAGES};
+pub(super) use crate::f2::preagg::pdl_pg::lookup_core::ExecFields;
 
 #[repr(C)]
 #[derive(Copy, Clone, Default)]
@@ -74,25 +73,13 @@ impl Default for BtreeCand {
 }
 
 #[repr(C)]
-pub(super) struct ExecFields {
-    estate: *mut c_void,
-    qual: *mut c_void,
-    slot: *mut c_void,
-    qual_direct: bool,
-}
-
-#[repr(C)]
 pub(super) struct BtreeFields {
     btree: *mut c_void,
     btree_mask: u32,
     nprobe: c_int,
 }
 
-pub(super) fn cache_ptrs(c: *const c_void) -> [*mut c_void; 11] {
-    let mut out: [*mut c_void; 11] = [ptr::null_mut(); 11];
-    qb(1, c, out.as_mut_ptr().cast(), 11);
-    out
-}
+pub(super) use crate::f2::preagg::pdl_pg::lookup_core::cache_ptrs;
 
 pub(super) fn func_is_builtin_internal(fid: u32) -> bool {
     let mut a = SiftPdlArgs::default();

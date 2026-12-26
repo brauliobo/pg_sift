@@ -1,8 +1,7 @@
 //! Live C-ABI cutover for `src/col/f2/prune.c`.
 
 use core::ffi::{c_int, c_void};
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 use sift_abi::col::{
     SIFT_COLOP_EQ, SIFT_COLOP_GE, SIFT_COLOP_GT, SIFT_COLOP_IN, SIFT_COLOP_ISNULL, SIFT_COLOP_LE,
     SIFT_COLOP_LT, SIFT_COLOP_NOTNULL,
@@ -14,53 +13,35 @@ use sift_abi::format::{
 use sift_abi::pg::USECS_PER_DAY;
 
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
-use sift_f2_wire::tags::SiftSectionTag;
 
-use crate::f2d_storage_ffi::abi::{
+use crate::f2::storage::abi::base::{
     CColPred, CPartHeaderData, CSecDirEntry, INVALID_BLOCK_NUMBER, SIFT_CHINT_NUM64, pg_alloc,
     sift_f2d_part_read_sec_bytes_try, sift_f2d_part_section,
 };
-use crate::f2d_storage_ffi::abi_structs::{
+use crate::f2::storage::abi::granule::CZone;
+use crate::f2::storage::abi::structs::{
     CSiftF2Rel, CSiftF2Store, CSiftKeyPlan, CSiftPartDesc, CSiftPartTailView, CSiftPartitionEntry,
 };
-use crate::f2d_storage_ffi::f2_root_ffi::sift_f2_spec_key_sig;
-use crate::f2d_storage_ffi::granule_abi::CZone;
-use crate::f2d_storage_ffi::{err_from_buf, oom_err};
+use crate::f2::storage::common::{err_from_buf, oom_err};
+use crate::f2::storage::root::entry::sift_f2_spec_key_sig;
 use crate::ffi_guard;
 
-use crate::f2::storage::abi::consts::SIFT_F2_MAX_RANGES;
-use crate::f2::storage::abi::consts::SIFT_KEY_BYTES_MAX;
-use crate::f2::storage::abi::consts::SIFT_MANIFEST_TIME_COLS;
+use crate::f2::storage::abi::consts::{
+    SIFT_F2_MAX_RANGES, SIFT_KEY_BYTES_MAX, SIFT_MANIFEST_TIME_COLS,
+};
 const SIFT_HOT_WINDOW_DAYS: i64 = 30;
-#[allow(unused_imports)]
 use crate::f2::consts::SIFT_EPOCH_NONE;
 
-#[allow(unused_imports)]
 use crate::abi::consts::SIFT_KEY_PLAN_RANGES;
-#[allow(unused_imports)]
 use crate::f2::consts::SIFT_KEY_PLAN_EMPTY;
-use crate::f2::storage::abi::consts::SIFT_L0B_HAS_KEYS;
-use crate::f2::storage::abi::consts::SIFT_L0B_HAS_TIME0;
-use crate::f2::storage::abi::consts::SIFT_L0B_HAS_TIME1;
-use crate::f2::storage::abi::consts::SIFT_L0B_NONEMPTY;
-use crate::f2::storage::abi::consts::SIFT_PARTENTRY_HAS_TIME0;
-use crate::f2::storage::abi::consts::SIFT_PARTENTRY_HAS_TIME1;
+use crate::f2::storage::abi::consts::{
+    SIFT_L0B_HAS_KEYS, SIFT_L0B_HAS_TIME0, SIFT_L0B_HAS_TIME1, SIFT_L0B_NONEMPTY,
+    SIFT_PARTENTRY_HAS_TIME0, SIFT_PARTENTRY_HAS_TIME1,
+};
 
-#[allow(unused_imports)]
 use crate::f2::consts::SEC_ZONES;
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CF2KeyRange {
-    pub lo: [u8; SIFT_BOUND_BYTES],
-    pub hi: [u8; SIFT_BOUND_BYTES],
-    pub has_lo: bool,
-    pub has_hi: bool,
-    pub null_only: bool,
-    pub _pad: [u8; 5],
-    pub ilo: i64,
-    pub ihi: i64,
-}
+pub use crate::f2::storage::col_delta::CF2KeyRange;
 
 impl Default for CF2KeyRange {
     fn default() -> Self {
@@ -178,12 +159,12 @@ struct LeadRange {
     nan: bool,
 }
 
-use crate::r3_f2_gp_ffi::f2d_rust_hooks::{
+use crate::f2::storage::build::hooks::{
     sift_f2d_get_current_timestamp, sift_f2d_key_marks_spans, sift_f2d_key_plan_overlaps,
     sift_f2d_key_span_capacity, sift_f2d_manifest_overlaps, sift_f2d_part_key_marks_try,
     sift_f2d_spec_int_keys,
 };
-use crate::r3_f2_gp_ffi::f2d_rust_hooks_c::{
+use crate::f2::storage::build::hooks_c::{
     sift_f2d_key_bound_image, sift_f2d_key_trusted_gen_try, sift_f2d_mf_leaf_search,
     sift_f2d_pack_prefix, sift_f2d_row_key_prefix_next,
 };
@@ -195,7 +176,6 @@ fn lead_empty(r: &mut LeadRange) {
     r.ints_only = true;
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_f2_nan_passes(op: i32) -> bool {
     op == (SIFT_COLOP_GT as i32)
         || op == (SIFT_COLOP_GE as i32)
@@ -419,7 +399,7 @@ pub unsafe extern "C" fn sift_f2_key_set(
 ) -> bool {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call_out(p_0, false, |out, eb| {
+        crate::f2::storage::common::pg_rs_call_out(p_0, false, |out, eb| {
             sift_rs_f2_key_set(p_0, p_1, p_2, p_3, p_4, out, eb)
         })
     }
@@ -532,24 +512,6 @@ unsafe fn key_range_at(ks: &CF2KeySet, i: usize) -> &CF2KeyRange {
     }
 }
 
-/// # Safety
-/// Called via `SIFT_RS_CALL` trampoline for `sift_f2_row_key_range`.
-/// # Safety
-/// Caller upholds C-ABI invariants for `sift_f2_row_key_range`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2_row_key_range(
-    p_0: *const c_void,
-    p_1: *const c_void,
-    p_2: *mut CF2KeyRange,
-) -> bool {
-    // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
-    unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call_out(core::ptr::null_mut(), false, |out, eb| {
-            sift_rs_f2_row_key_range(p_0, p_1, p_2, out, eb)
-        })
-    }
-}
-
 pub unsafe extern "C" fn sift_rs_f2_row_key_range(
     spec: *const c_void,
     cells: *const c_void,
@@ -590,7 +552,6 @@ pub unsafe extern "C" fn sift_rs_f2_row_key_range(
 
 /// # Safety
 /// `entries` holds `n` 192-byte `SiftPartitionEntry`s; `end` is writable.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_key_partitions(
     entries: *const c_void,
     n: c_int,
@@ -623,7 +584,6 @@ pub unsafe extern "C" fn sift_f2_key_partitions(
 
 /// # Safety
 /// `d` points to `SiftPartDesc`; `k` points to `CF2KeyRange`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_key_range_meets(d: *const c_void, k: *const CF2KeyRange) -> bool {
     // SAFETY: `k` is readable; `d.key_lo` @80, `d.key_hi` @120.
     let kr = unsafe { &*k };
@@ -691,7 +651,6 @@ fn key_bounds_overlap(lo: *const u8, hi: *const u8, ks: &CF2KeySet) -> bool {
 
 /// # Safety
 /// `f`, `range`, and `plan` are valid pointers.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_key_range_plan(
     f: *const c_void,
     range: *const CF2KeyRange,
@@ -739,7 +698,6 @@ pub unsafe extern "C" fn sift_f2_key_range_plan(
 
 /// # Safety
 /// `e` points to `SiftPartitionEntry`; `ks` points to `CF2KeySet`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_entry_overlaps(e: *const c_void, ks: *const CF2KeySet) -> bool {
     // SAFETY: `ks` is readable; `e->key_lo` @8, `e->key_hi` @48.
     let ksr = unsafe { &*ks };

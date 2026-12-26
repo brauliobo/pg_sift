@@ -30,8 +30,7 @@ use crate::f2::cube::abi::SiftScopeL1NodeC;
 use crate::ffi_guard;
 use crate::guard::{opt_slice, opt_slice_mut};
 
-use crate::f2::scope::common::SIFT_SDIM_INT;
-use crate::f2::scope::common::SIFT_SDIM_KEY_EXISTS;
+use crate::f2::scope::common::{SIFT_SDIM_INT, SIFT_SDIM_KEY_EXISTS};
 
 /// Exact C ABI mirror of `SiftP1ScopeCol` (`src/col/f2/build/p1_summary.h`).
 #[repr(C)]

@@ -11,53 +11,34 @@ use sift_host::SiftError;
 use crate::c_host::{sift_host_alloc, sift_host_free, sift_host_realloc};
 use crate::ffi_guard;
 
-#[allow(unused_imports)]
 pub use crate::abi::consts::MAX_ALLOC_SIZE;
 pub use sift_abi::format::SIFT_PAGE_PAYLOAD;
 pub use sift_abi::pg::INVALID_BLOCK_NUMBER;
 pub const SIFT_SCOPE_CHUNK_BYTES: usize = 64 * 1024;
-#[allow(unused_imports)]
 pub use crate::f2::consts::SIFT_SCOPE_SECTIONS_CAP;
-pub const SIFT_SCOPE_KEY_BLOCK: u64 = 256;
+
+pub use crate::f2::consts::SIFT_SCOPE_KEY_BLOCK;
 
 pub const SIFT_SCOPE_META_MAGIC: u32 = 0x5343_4D36;
-#[allow(unused_imports)]
-pub use crate::f2::consts::SIFT_ENT_ROUTE_MAGIC;
-#[allow(unused_imports)]
-pub use crate::f2::consts::SIFT_ENT_ROUTE_VER;
-#[allow(unused_imports)]
-pub use crate::f2::consts::SIFT_SEC_FOOTER_OFF64;
-#[allow(unused_imports)]
-pub use crate::f2::consts::SIFT_SMETA_DICT64;
-#[allow(unused_imports)]
-pub use crate::f2::consts::SIFT_SMETA_TOPK_WIDE;
-pub const SIFT_SEC_TOPK_BLOCKS: u16 = 2;
+pub use crate::f2::consts::{
+    SIFT_ENT_ROUTE_MAGIC, SIFT_ENT_ROUTE_VER, SIFT_SEC_FOOTER_OFF64, SIFT_SMETA_DICT64,
+    SIFT_SMETA_TOPK_WIDE,
+};
 
-#[allow(unused_imports)]
-pub use crate::f2::consts::SEC_SCOPE_DAYBLOCKS;
-#[allow(unused_imports)]
-pub use crate::f2::consts::SEC_SCOPE_EXCL;
-#[allow(unused_imports)]
-pub use crate::f2::consts::SEC_SCOPE_HDR;
-#[allow(unused_imports)]
-pub use crate::f2::consts::SEC_SCOPE_L2_YEAR;
-#[allow(unused_imports)]
-pub use crate::f2::consts::SEC_SCOPE_MEMBER_KEYS;
-#[allow(unused_imports)]
-pub use crate::f2::consts::SEC_SCOPE_MONTHMAP;
-pub use crate::f2::scope::common::SEC_SCOPE_ENT_ROUTE;
-pub use crate::f2::scope::common::SEC_SCOPE_L0_SLICE;
-pub use crate::f2::scope::common::SEC_SCOPE_L1;
-pub use crate::f2::scope::common::SEC_SCOPE_L2;
-pub use crate::f2::scope::common::SEC_SCOPE_TOPK;
+pub use crate::f2::consts::SIFT_SEC_TOPK_BLOCKS;
+
+pub use crate::f2::consts::{
+    SEC_SCOPE_DAYBLOCKS, SEC_SCOPE_EXCL, SEC_SCOPE_HDR, SEC_SCOPE_L2_YEAR, SEC_SCOPE_MEMBER_KEYS,
+    SEC_SCOPE_MONTHMAP,
+};
+pub use crate::f2::scope::common::{
+    SEC_SCOPE_ENT_ROUTE, SEC_SCOPE_L0_SLICE, SEC_SCOPE_L1, SEC_SCOPE_L2, SEC_SCOPE_TOPK,
+};
 pub const SEC_SCOPE_COW_CHUNK: u16 = 1046;
 pub const SEC_SCOPE_COW_EM: u16 = 1047;
 
-#[allow(unused_imports)]
 pub use crate::f2::consts::SIFT_L1_REL_OFF;
-pub use crate::f2::scope::common::SIFT_L2_HAS_MONTHMAP;
-pub use crate::f2::scope::common::SIFT_L2_HAS_TOPK;
-pub use crate::f2::scope::common::SIFT_L2_REL_OFF;
+pub use crate::f2::scope::common::{SIFT_L2_HAS_MONTHMAP, SIFT_L2_HAS_TOPK, SIFT_L2_REL_OFF};
 
 pub const SIFT_SCOPE_EXTENT_BIT: u64 = 1u64 << 63;
 
@@ -436,7 +417,6 @@ pub(crate) unsafe fn storage_summaries(st: *const scan_storage::CSiftScopeStorag
 }
 
 // Deduplicated domain structs.
-#[allow(unused_imports)]
 pub use crate::f2::storage::root::tail::prims::CScopeChunkExtent;
 
 #[repr(C)]
@@ -460,13 +440,7 @@ pub struct CScopePartitionV3 {
     pub key_count: u64,
 }
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct CSiftByteRange {
-    pub off: u64,
-    pub len: u32,
-    pub dst_off: u32,
-}
+pub use crate::f2::storage::abi::structs::CSiftByteRange;
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq, Ord, PartialOrd)]
@@ -531,7 +505,7 @@ pub(crate) unsafe fn mcxt_create_switch(
     // SAFETY: creates child memory context and switches to it.
     let old = unsafe {
         let cur = super::pg_leaf::sift_host_current_mcxt();
-        crate::r3_f2_pc_ffi::pg_rs_call(rel, |eb| {
+        crate::f2::storage::common::pg_rs_call(rel, |eb| {
             super::pg_host::sift_pg_mcxt_create(cur.cast(), name.as_ptr(), exact, &mut cx, eb)
         });
         super::pg_host::sift_pg_mcxt_switch(cx)
@@ -621,14 +595,14 @@ pub(crate) unsafe fn horizon_begin_pair(rel: *mut c_void, summary: *mut c_void) 
     if summary != rel {
         // SAFETY: begins horizon read on `rel` and `summary`, rolling back `rel` on failure.
         unsafe {
-            crate::r3_f2_pc_ffi::pg_rs_call(rel, |eb| {
+            crate::f2::storage::common::pg_rs_call(rel, |eb| {
                 let s1 = super::pg_host::sift_pg_horizon_vac_begin(rel, eb);
                 if s1 != SiftStatus::Ok {
                     return s1;
                 }
                 let s2 = super::pg_host::sift_pg_horizon_vac_begin(summary, eb);
                 if s2 != SiftStatus::Ok {
-                    crate::r3_core_ffi::horizon::sift_horizon_vacuum_read_end(rel);
+                    crate::sys::crt::horizon::sift_horizon_vacuum_read_end(rel);
                     return s2;
                 }
                 SiftStatus::Ok

@@ -1,17 +1,12 @@
 //! Pure-Rust fused index-build scope summary orchestration
 //! (replaces 100% of `src/col/f2/scope/build_fused.c`).
 
-#![allow(unused_imports)]
 #![allow(private_interfaces)]
 
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 
-use sift_abi::pg::BLCKSZ;
-use sift_abi::{SiftErrBuf, SiftStatus};
-
-use crate::c_host::{sift_host_alloc, sift_host_free};
 use crate::f2::cube::abi::{
     SiftScopeMergeJobC, SiftScopeMetaC, SiftScopePairMapC, SiftScopePartMapEntryC,
     SiftScopeSectionC, SiftScopeWriteC,
@@ -19,61 +14,43 @@ use crate::f2::cube::abi::{
 use crate::f2::cube::build_time::sift_scope_build_abort;
 use crate::f2::cube::pairmap::sift_spm_cluster_auto;
 use crate::f2::cube::route_api::object::{sift_scope_meta_close, sift_scope_meta_open_range};
-use crate::f2_derived_compact_ffi::SiftPartDesc;
-use crate::r3_f2_pc_ffi::pg_rs_call;
+use crate::f2::storage::abi::SiftPartDesc;
+use crate::f2::storage::common::pg_rs_call;
 
 use super::super::absorb_rt::sift_pg_f2_store_open;
 use super::super::build_rt::{
     sift_f2s_decide, sift_f2s_parts_rows, sift_f2s_spec_init, use_l1_meas_only,
 };
-use super::super::cfg_api::{sift_f2s_cfg, sift_f2s_maps_from_p1};
-use super::super::cfg_maps::{sift_f2s_bind_maps, sift_f2s_nscopes, sift_f2s_supported};
-use super::super::cfg_structs::{
-    CF2Store, CScopeCfgFull, CScopeMapMeasures, sift_pg_store_is_table,
-};
+use super::super::cfg_api::sift_f2s_cfg;
+use super::super::cfg_maps::sift_f2s_bind_maps;
+use super::super::cfg_structs::{CF2Store, CScopeCfgFull};
 use super::super::cow_api::{sift_lz4r_read, sift_lz4w_write};
-use super::super::dims_p1::sift_f2s_dim_plan_pack;
-use super::super::dims_rt::sift_f2s_dims_seed;
 use super::super::ent_cb_rt::sift_f2s_source;
 use super::super::ent_rt::{
     sift_f2s_leaf_direct, sift_f2s_leaf_shape, sift_f2s_parts_add, sift_f2s_parts_new,
 };
 use super::super::fuse_refresh::{
-    F2bFuseSpecHoldC, sift_rs_f2b_fuse_builder_budget, sift_rs_f2b_fuse_can_use_phase3,
-    sift_rs_f2b_fuse_flush_order, sift_rs_f2b_fuse_part_align, sift_rs_f2b_fuse_parts_covered,
-    sift_rs_f2b_fuse_plan_dim_pack, sift_rs_f2b_fuse_plan_header_layout,
-    sift_rs_f2b_fuse_spec_holds,
+    F2bFuseSpecHoldC, sift_rs_f2b_fuse_can_use_phase3, sift_rs_f2b_fuse_part_align,
+    sift_rs_f2b_fuse_parts_covered, sift_rs_f2b_fuse_spec_holds,
 };
-use super::super::lineage_api::{
-    sift_f2s_dim_plan_unpack, sift_f2s_dims_from_p1, sift_f2s_dims_hold,
-};
-use super::super::list_lineage::sift_rs_f2b_fuse_clustering;
-use super::super::list_meas_rt::{sift_f2s_bind_lists, sift_f2s_lists_from_p1};
-use super::super::ops_api::sift_f2s_mem_open;
+use super::super::lineage_api::sift_f2s_dims_hold;
+use super::super::list_meas_rt::sift_f2s_bind_lists;
 use super::super::pack_open::CSiftManifestScopeRef;
-use super::super::pair_pages_rt::{sift_f2s_pair_attach, sift_f2s_pair_share};
-use super::super::pairs_probe::sift_f2s_pair_bytes;
-use super::super::pg_leaf::{
-    sift_host_current_mcxt, sift_host_pg_mcxt_delete, sift_pg_mcxt_create, sift_pg_mcxt_switch,
-};
+use super::super::pg_leaf::{sift_host_pg_mcxt_delete, sift_pg_mcxt_create, sift_pg_mcxt_switch};
 use super::super::slot_meta_rt::{sift_f2s_parts_in_manifest, sift_f2s_parts_of_manifest};
 use super::super::storage_api::{
-    sift_f2s_build_pairs, sift_f2s_commit_scopes, sift_f2s_fuse_parts_gen_map,
-    sift_f2s_fuse_srcs_close, sift_f2s_fuse_srcs_open, sift_f2s_key_map, sift_f2s_obj_append,
-    sift_f2s_obj_init, sift_f2s_write_object,
+    sift_f2s_commit_scopes, sift_f2s_fuse_parts_gen_map, sift_f2s_fuse_srcs_close,
+    sift_f2s_fuse_srcs_open, sift_f2s_obj_append, sift_f2s_obj_init, sift_f2s_write_object,
 };
 use super::super::store_structs::{CGenMap, CManifestRead};
 use super::super::structs::CScopeParts;
 use super::super::w5a_structs::CScopeSlotFull;
-use super::super::w6_externs::*;
 use super::super::w6_structs::{
-    CBuildSharedCodecs, CF2ScopeFuse, CF2sShapes, CFuseBuilder, CFuseHdr, CFuseParSrcs, CFuseScope,
-    CLz4Reader, CScopeBuildSpec, CScopeDimPlan, CScopeLeafShape, CScopeStorageFull,
-    SIFT_SCOPE_PART_ALIGN_GRANS, SIFT_SCOPEREF_PREBUILT, SIFT_SMETA_CLUSTERED,
+    CF2ScopeFuse, CF2sShapes, CFuseParSrcs, CLz4Reader, CScopeBuildSpec, CScopeLeafShape,
+    CScopeStorageFull, SIFT_SCOPE_PART_ALIGN_GRANS, SIFT_SCOPEREF_PREBUILT, SIFT_SMETA_CLUSTERED,
     SIFT_SMETA_L1_MEAS_ONLY, SIFT_SMETA_L2_ONLY, SIFT_SMETA_OPEN_LAZY_TOPK, with_refreshes,
 };
 
-#[allow(unused_imports)]
 use super::*;
 
 /// Replaces `sift_f2_scope_fuse_part` (`src/col/f2/scope/build_fused.c`).

@@ -180,7 +180,7 @@ pub(super) fn narrowed(
     let np = plan_npartitions(plan) as usize;
     // SAFETY: allocates `CPlanPartList` array in `cx`.
     let partlists: *mut CPlanPartList =
-        unsafe { crate::r3_f2_gp_ffi::l0_ffi::stage::rb_alloc_typed(cx, np.max(1), false)? };
+        unsafe { crate::f2::storage::l0::ops::stage::rb_alloc_typed(cx, np.max(1), false)? };
     // SAFETY: caller guarantees non-overlapping, valid, writable destination range.
     unsafe { ptr::copy_nonoverlapping(f.rest_partlists, partlists, np) };
     let mut counts = vec![0usize; np.max(1)];
@@ -196,7 +196,7 @@ pub(super) fn narrowed(
             let total = (list.nparts as usize) + cnt;
             // SAFETY: allocates `CPartDesc` array in `cx`.
             let arr: *mut CPartDesc =
-                unsafe { crate::r3_f2_gp_ffi::l0_ffi::stage::rb_alloc_typed(cx, total, false)? };
+                unsafe { crate::f2::storage::l0::ops::stage::rb_alloc_typed(cx, total, false)? };
             if rest.nparts > 0 {
                 // SAFETY: caller guarantees non-overlapping, valid, writable destination range.
                 unsafe {
@@ -237,7 +237,7 @@ pub(crate) unsafe fn uniq_cache_alloc_ctx<T>(
         unsafe { sift_r3_uniq_cache_create_cx_try(name.as_ptr(), ptr::null_mut(), &mut cx, eb) }
     })?;
     // SAFETY: allocates zeroed `T` inside `cx`.
-    let val: *mut T = unsafe { crate::r3_f2_gp_ffi::l0_ffi::stage::rb_alloc_typed(cx, 1, true)? };
+    let val: *mut T = unsafe { crate::f2::storage::l0::ops::stage::rb_alloc_typed(cx, 1, true)? };
     Ok((cx, val))
 }
 
@@ -268,7 +268,7 @@ pub(super) fn candidate_parts(
     let count = probe.count.max(0) as usize;
     // SAFETY: allocates `CPlanPartList` array in `cx`.
     let lists: *mut CPlanPartList =
-        unsafe { crate::r3_f2_gp_ffi::l0_ffi::stage::rb_alloc_typed(cx, count.max(1), false)? };
+        unsafe { crate::f2::storage::l0::ops::stage::rb_alloc_typed(cx, count.max(1), false)? };
     let slice = shallow_snapshot(plan, lists, cx)?;
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe {
@@ -295,7 +295,7 @@ pub(super) fn candidate_parts(
             if dst.nparts == 0 {
                 // SAFETY: allocates `CPartDesc` array in `cx`.
                 dst.parts = unsafe {
-                    crate::r3_f2_gp_ffi::l0_ffi::stage::rb_alloc_typed(
+                    crate::f2::storage::l0::ops::stage::rb_alloc_typed(
                         cx,
                         src.nparts as usize,
                         false,

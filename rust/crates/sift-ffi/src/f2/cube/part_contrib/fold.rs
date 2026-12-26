@@ -574,7 +574,7 @@ pub unsafe extern "C" fn sift_refresh_all_parts_dirty(job: *const c_void) -> boo
 pub unsafe extern "C" fn sift_rs_f2a_plan_drops_part_local(
     old: *const SiftScopeMetaC,
     spec: *const c_void,
-    p: *mut SiftKeyPlanC,
+    p: *mut SiftCubeKeyPlanC,
     force_local: bool,
     ok_out: *mut bool,
     err: *mut SiftErrBuf,

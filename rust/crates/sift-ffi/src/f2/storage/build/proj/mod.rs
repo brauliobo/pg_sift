@@ -3,8 +3,6 @@
 //! `sift_f2_l0::proj_algo`.
 
 pub mod am;
-#[allow(unused_imports)]
-pub use am::*;
 
 use core::ffi::{c_int, c_void};
 use core::ptr;
@@ -13,15 +11,15 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_l0::proj_algo::ProjCursorState;
 use sift_host::SiftError;
 
+use crate::f2::storage::common::{raw_slice, scope_free, write_opt};
 use crate::ffi_guard;
-use crate::r3_f2_gp_ffi::{raw_slice, scope_free, write_opt};
 
 pub(crate) unsafe fn sift_r3_proj_unown(slot: *mut c_void) {
     unsafe { sift_rs_owned_drop(slot) };
 }
 
 pub(crate) unsafe fn sift_r3_proj_rowbuf_free(rb: *mut c_void) {
-    unsafe { crate::r3_f2_gp_ffi::rowbuf_ffi::sift_rowbuf_free(rb.cast()) };
+    unsafe { crate::f2::storage::l0::rowbuf::sift_rowbuf_free(rb.cast()) };
 }
 
 pub(crate) unsafe fn sift_r3_proj_check_interrupts_try(err: *mut SiftErrBuf) -> SiftStatus {
@@ -32,7 +30,7 @@ pub(crate) unsafe fn sift_r3_proj_assert_no_arrays_try(
     spec: *const c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let sp = unsafe { &*spec.cast::<crate::r3_f2_gp_ffi::rowbuf_ffi::CPartSpec>() };
+    let sp = unsafe { &*spec.cast::<crate::f2::storage::l0::rowbuf::CPartSpec>() };
     if !sp.parent.is_null() {
         return ffi_guard!(err, {
             Err(SiftError::invariant(
@@ -51,7 +49,7 @@ pub(crate) unsafe fn sift_r3_proj_own_try(
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let target = if cx.is_null() {
-        unsafe { crate::f2d_storage_ffi::abi::sift_f2d_current_mcxt().cast() }
+        unsafe { crate::f2::storage::abi::base::sift_f2d_current_mcxt().cast() }
     } else {
         cx
     };
@@ -59,11 +57,10 @@ pub(crate) unsafe fn sift_r3_proj_own_try(
     SiftStatus::Ok
 }
 
-pub(crate) use crate::f2d_storage_ffi::stor_pg::{
+pub(crate) use crate::f2::storage::root::stor_pg::{
     sift_r3_proj_cursor_init_pg_try, sift_r3_proj_dv_dead, sift_r3_proj_load_whole_try,
     sift_r3_proj_load_window_try, sift_r3_proj_open_granule_try, sift_r3_proj_seek_try,
 };
-#[allow(unused_imports)]
 use crate::pg::externs::sift_rs_owned_drop;
 
 /// Rust-owned projection cursor replacing `struct SiftProjCursor` (`src/col/f2/proj/scan.c`).
@@ -217,7 +214,7 @@ pub unsafe extern "C" fn sift_proj_cursor_on(
 ) -> *mut R3ProjCursor {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call_out(
+        crate::f2::storage::common::pg_rs_call_out(
             core::ptr::null_mut(),
             core::ptr::null_mut(),
             |out, eb| sift_rs_proj_cursor_on(p_0, p_1, p_2, out, eb),
@@ -238,26 +235,6 @@ pub unsafe extern "C" fn sift_rs_proj_cursor_on(
         unsafe { write_opt(out, cur) };
         Ok(())
     })
-}
-
-/// # Safety
-/// Caller upholds C-ABI pointer and lifetime contracts.
-/// # Safety
-/// Caller upholds C-ABI invariants for `sift_proj_cursor_open`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_proj_cursor_open(
-    p_0: *mut c_void,
-    p_1: *const c_void,
-    p_2: u32,
-    p_3: *const c_void,
-    p_4: bool,
-) -> *mut R3ProjCursor {
-    // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
-    unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call_out(p_0, core::ptr::null_mut(), |out, eb| {
-            sift_rs_proj_cursor_open(p_0, p_1, p_2, p_3, p_4, out, eb)
-        })
-    }
 }
 
 pub unsafe extern "C" fn sift_rs_proj_cursor_open(
@@ -289,7 +266,7 @@ pub unsafe extern "C" fn sift_proj_cursor_seek(
 ) -> bool {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call_out(core::ptr::null_mut(), false, |out, eb| {
+        crate::f2::storage::common::pg_rs_call_out(core::ptr::null_mut(), false, |out, eb| {
             sift_rs_proj_cursor_seek(p_0, p_1, p_2, out, eb)
         })
     }
@@ -349,7 +326,7 @@ pub unsafe extern "C" fn sift_rs_proj_cursor_seek(
 pub unsafe extern "C" fn sift_proj_cursor_progressive(c: *mut R3ProjCursor) {
     // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
     unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call(ptr::null_mut(), |eb| {
+        crate::f2::storage::common::pg_rs_call(ptr::null_mut(), |eb| {
             sift_rs_proj_cursor_progressive(c, eb)
         });
     }
@@ -383,7 +360,7 @@ pub unsafe extern "C" fn sift_proj_cursor_next(
 ) -> bool {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call_out(core::ptr::null_mut(), false, |out, eb| {
+        crate::f2::storage::common::pg_rs_call_out(core::ptr::null_mut(), false, |out, eb| {
             sift_rs_proj_cursor_next(p_0, p_1, p_2, out, eb)
         })
     }
@@ -433,7 +410,6 @@ pub unsafe extern "C" fn sift_rs_proj_cursor_next(
 
 /// # Safety
 /// `c` must be a valid `R3ProjCursor` pointer.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_proj_cursor_stats(
     c: *const R3ProjCursor,
     skipped: *mut u32,
@@ -451,7 +427,6 @@ pub unsafe extern "C" fn sift_proj_cursor_stats(
 
 /// # Safety
 /// `c` must be a valid `R3ProjCursor` pointer.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_proj_cursor_window(c: *mut R3ProjCursor, lo: i64, hi: i64) {
     // SAFETY: `c` is null-checked.
     if let Some(cur) = unsafe { c.as_mut() } {
@@ -461,7 +436,6 @@ pub unsafe extern "C" fn sift_proj_cursor_window(c: *mut R3ProjCursor, lo: i64, 
 
 /// # Safety
 /// `c` must be a valid `R3ProjCursor` pointer.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_proj_cursor_reverse(c: *mut R3ProjCursor) {
     // SAFETY: `c` is null-checked.
     if let Some(cur) = unsafe { c.as_mut() } {
@@ -471,7 +445,6 @@ pub unsafe extern "C" fn sift_proj_cursor_reverse(c: *mut R3ProjCursor) {
 
 /// # Safety
 /// `c` must be a valid `R3ProjCursor` pointer.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_proj_cursor_columns(c: *mut R3ProjCursor, want: *const bool) {
     // SAFETY: `c` is null-checked.
     if let Some(cur) = unsafe { c.as_mut() } {
@@ -481,7 +454,6 @@ pub unsafe extern "C" fn sift_proj_cursor_columns(c: *mut R3ProjCursor, want: *c
 
 /// # Safety
 /// `c` must be a valid `R3ProjCursor` pointer.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_proj_cursor_remap(c: *mut R3ProjCursor, remap: *const c_void) {
     // SAFETY: `c` is null-checked.
     if let Some(cur) = unsafe { c.as_mut() } {
@@ -509,9 +481,9 @@ pub unsafe extern "C" fn sift_proj_cursor_close(c: *mut R3ProjCursor) {
             drop_proj_cursor_cb(c.cast());
         }
         if !owned.is_null() {
-            crate::r3_f2_pc_ffi::pg_mcxt_delete(owned);
+            crate::f2::storage::common::pg_mcxt_delete(owned);
         } else {
-            crate::r3_f2_pc_ffi::pg_mcxt_delete(gcx);
+            crate::f2::storage::common::pg_mcxt_delete(gcx);
             if !io.is_null() {
                 scope_free(io);
             }

@@ -4,8 +4,7 @@
 //! - `src/col/f2/lookup/deps_refs.c` (pool parser, pooled/verbatim ref iter, pooled validator)
 
 use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_f2_derived::proj::{
     ProjColumn, ProjHostVis, ProjKey, ProjLink, ProjOverlay, ProjServe, ProjServeIn, ProjSpec,
@@ -15,10 +14,8 @@ use sift_f2_derived::rdep::{svarint_get, varint_get};
 use sift_f2_derived::record::PartDesc;
 use sift_f2_wire::tags::{SIFT_PART_FLAG_ALL_VISIBLE, SIFT_PART_FLAG_DV_SETTLED};
 
-use crate::f2_store::abi::INVALID_BLOCK_NUMBER;
-use crate::f2_store::abi::SiftPartDesc;
-use crate::f2_store::common::read_u32_le;
-use crate::f2_store::common::read_u64_le;
+use crate::f2::storage::abi::{INVALID_BLOCK_NUMBER, SiftPartDesc};
+use crate::f2::storage::common::{read_u32_le, read_u64_le};
 
 // ============================================================================
 // 1. proj/fresh.c & proj/overlay.c (`sift_proj_*`)
@@ -550,7 +547,7 @@ pub unsafe extern "C" fn sift_deps_ref_iter_next(
     rec: *mut SiftDepsRefRec,
     corrupt: *mut bool,
 ) -> bool {
-    crate::f2c_preagg_derived_ffi::f2c_phase_visit(34);
+    crate::f2::preagg::common::f2c_phase_visit(34);
     if it.is_null() || rec.is_null() || corrupt.is_null() {
         return false;
     }
@@ -573,7 +570,7 @@ pub unsafe extern "C" fn sift_deps_ref_iter_next(
 
     if it_r.pooled {
         let mut pos = 0usize;
-        crate::f2c_preagg_derived_ffi::f2c_phase_visit(36);
+        crate::f2::preagg::common::f2c_phase_visit(36);
         let Some(delta) = svarint_get(rem, &mut pos) else {
             *cor_r = true;
             return false;
@@ -582,7 +579,7 @@ pub unsafe extern "C" fn sift_deps_ref_iter_next(
         it_r.prev_fk = rec_r.fk;
         let mut codes = [0u64; 4];
         for slot in &mut codes {
-            crate::f2c_preagg_derived_ffi::f2c_phase_visit(36);
+            crate::f2::preagg::common::f2c_phase_visit(36);
             let Some(c) = varint_get(rem, &mut pos) else {
                 *cor_r = true;
                 return false;
@@ -693,12 +690,12 @@ pub unsafe fn sift_deps_pooled_refs_validate(
     let buf = unsafe { slice::from_raw_parts(refs_ptr.cast::<u8>(), len) };
     let mut pos = 0usize;
     while pos < buf.len() {
-        crate::f2c_preagg_derived_ffi::f2c_phase_visit(36);
+        crate::f2::preagg::common::f2c_phase_visit(36);
         if svarint_get(buf, &mut pos).is_none() {
             return c"a pooled lookup dependencies ref record is truncated".as_ptr();
         }
         for _ in 0..4 {
-            crate::f2c_preagg_derived_ffi::f2c_phase_visit(36);
+            crate::f2::preagg::common::f2c_phase_visit(36);
             let Some(code) = varint_get(buf, &mut pos) else {
                 return c"a pooled lookup dependencies ref record is truncated".as_ptr();
             };

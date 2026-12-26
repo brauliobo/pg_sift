@@ -13,13 +13,13 @@ use sift_f2_part::store_rows::{
 use sift_f2_part::store_scan::{order_granules_by_bound, pred_ops_likely_selective};
 use sift_host::SiftError;
 
-use crate::f2_store::meta::lazy::sift_lf_count;
-use crate::f2d_storage_ffi::abi::CColPred;
-use crate::f2d_storage_ffi::abi_structs::{
+use crate::f2::storage::abi::base::CColPred;
+use crate::f2::storage::abi::structs::{
     CSiftColSchema, CSiftF2PartPin, CSiftPartTailView, CSiftPartitionEntry,
 };
-use crate::r3_f2_gp_ffi::scan_ffi::sift_f2_scan_active_rows;
-use crate::r3_f2_gp_ffi::scan_ffi::types::CSiftF2Batch;
+use crate::f2::storage::build::scan::sift_f2_scan_active_rows;
+use crate::f2::storage::build::scan::types::CSiftF2Batch;
+use crate::f2::storage::meta::lazy::sift_lf_count;
 
 use super::pg_ops::{pg_gbuf_ensure_chunks, pg_gbuf_tids, pg_pin_tidx, pg_pin_zones_for_phys};
 use super::scan_filter::{

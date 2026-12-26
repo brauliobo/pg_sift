@@ -7,17 +7,16 @@ use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::f2d_storage_ffi::abi::{CExtent, CPartDesc};
-use crate::f2d_storage_ffi::abi_structs::{CSiftManifestRead, CSiftPartitionEntry};
-use crate::f2d_storage_ffi::err_from_buf;
-use crate::r3_core_ffi::horizon::sift_horizon_vacuum_read_end;
-use crate::r3_core_ffi::part_lock::sift_part_lock_release;
+use crate::f2::storage::abi::base::{CExtent, CPartDesc};
+use crate::f2::storage::abi::structs::{CSiftManifestRead, CSiftPartitionEntry};
+use crate::f2::storage::common::err_from_buf;
+use crate::sys::crt::horizon::sift_horizon_vacuum_read_end;
+use crate::sys::crt::part_lock::sift_part_lock_release;
 
-pub use crate::f2::storage::abi::consts::PG_EXCLUSIVE_LOCK;
-pub use crate::f2::storage::abi::consts::SIFT_PART_CHANGE;
+pub use crate::f2::storage::abi::consts::{PG_EXCLUSIVE_LOCK, SIFT_PART_CHANGE};
 
-pub use crate::r3_f2_gp_ffi::del_ops_ffi::pg_hooks::sift_r3_del_manifest_find_entry_try;
-pub use crate::r3_f2_gp_ffi::l0_ffi::pg_l0::{
+pub use crate::f2::storage::l0::del_ops::pg_hooks::sift_r3_del_manifest_find_entry_try;
+pub use crate::f2::storage::l0::ops::pg_l0::{
     sift_r3_l0_pace_pay_try, sift_r3_l0_part_lock_acquire_try,
 };
 

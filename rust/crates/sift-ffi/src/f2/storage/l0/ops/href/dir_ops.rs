@@ -227,19 +227,17 @@ pub unsafe extern "C" fn sift_r3_l0_href_submit(
     })
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_href_io_spare_fill(h: *mut c_void) {
     unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call(core::ptr::null_mut(), |eb| {
+        crate::f2::storage::common::pg_rs_call(core::ptr::null_mut(), |eb| {
             sift_r3_href_io_spare_fill(h, eb)
         });
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_href_io_spare_release(h: *mut c_void) {
     unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call(core::ptr::null_mut(), |eb| {
+        crate::f2::storage::common::pg_rs_call(core::ptr::null_mut(), |eb| {
             sift_r3_href_io_spare_release(h, eb)
         });
     }
@@ -412,7 +410,7 @@ pub unsafe extern "C" fn sift_r3_l0_href_append(
             if takes {
                 break;
             }
-            if flush_cold && n < SIFT_L0_MICRO_MIN {
+            if flush_cold && n < SIFT_L0_MICRO_MIN as u32 {
                 let mut is_dir = false;
                 let mut is_href = false;
                 // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.

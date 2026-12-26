@@ -31,17 +31,17 @@ use super::source_ledger::{
     gran_baseline_inner, stored_cd_inner, stored_ensure_ledger_inner, stored_part_inner,
     stored_record, whole_part_ok,
 };
-use crate::f2_derived_compact_ffi::SiftPartDesc;
-use crate::f2_derived_compact_ffi::derived::sift_proj_part_meets_pend;
-use crate::f2c_preagg_derived_ffi::delta_rows_api::sift_preagg_has_pending_row;
-use crate::f2c_preagg_derived_ffi::derived_abi::SiftDerivedRecord;
-use crate::f2d_storage_ffi::part_vis_ffi::{sift_vis_part_class, sift_vis_snap_xmin};
-use crate::f2e_f2agg_ffi::abi_readers::part_hdr_dims;
-use crate::f2e_f2agg_ffi::preagg_elem_month::CSiftF2GranOffer;
+use crate::f2::agg::abi_readers::part_hdr_dims;
+use crate::f2::agg::preagg::elem_month::CSiftF2GranOffer;
+use crate::f2::agg::proj::host_store::sift_r3_rs_agg_host_base;
+use crate::f2::preagg::delta_rows_api::sift_preagg_has_pending_row;
+use crate::f2::preagg::derived_abi::SiftDerivedRecord;
+use crate::f2::storage::abi::SiftPartDesc;
+use crate::f2::storage::derived::core::sift_proj_part_meets_pend;
+use crate::f2::storage::l0::delvec::dv_exports::sift_r3_dv_mask64;
+use crate::f2::storage::part::vis::{sift_vis_part_class, sift_vis_snap_xmin};
 use crate::r3_aex_ffi::agg_abi::CSiftDeltaStats;
 use crate::r3_ajsp_ffi::maint_inspect::sift_maint_rel_obs_note_preagg;
-use crate::r3_f2_gp_ffi::delvec_ffi::dv_exports::sift_r3_dv_mask64;
-use crate::r3_f2as_ffi::proj_host_store::sift_r3_rs_agg_host_base;
 
 pub(crate) unsafe fn cd_slot_digest(cd: *const c_void, slot: u32) -> [u64; 3] {
     // SAFETY: non-throwing cd_slot read.
@@ -128,7 +128,7 @@ pub(crate) unsafe fn cd_matches_offer_inner(
             && !or.patch.is_null()
             && ((*or
                 .patch
-                .cast::<crate::f2e_f2agg_ffi::preagg_live_ffi::CLiveGranMap>())
+                .cast::<crate::f2::agg::preagg::live::CLiveGranMap>())
             .attnum_bloom
                 & eff_bloom)
                 != 0;
@@ -311,7 +311,7 @@ pub(crate) unsafe fn stored_granule_why_inner(
             && !or.px.is_null()
             && ((*or
                 .patch
-                .cast::<crate::f2e_f2agg_ffi::preagg_live_ffi::CLiveGranMap>())
+                .cast::<crate::f2::agg::preagg::live::CLiveGranMap>())
             .attnum_bloom
                 & sr.att_bloom)
                 != 0
@@ -343,7 +343,7 @@ pub(crate) unsafe fn stored_granule_why_inner(
                 if !or.patch.is_null()
                     && ((*or
                         .patch
-                        .cast::<crate::f2e_f2agg_ffi::preagg_live_ffi::CLiveGranMap>())
+                        .cast::<crate::f2::agg::preagg::live::CLiveGranMap>())
                     .attnum_bloom
                         & sr.att_bloom)
                         != 0
@@ -371,7 +371,7 @@ pub(crate) unsafe fn stored_granule_why_inner(
             || (!or.patch.is_null()
                 && ((*or
                     .patch
-                    .cast::<crate::f2e_f2agg_ffi::preagg_live_ffi::CLiveGranMap>())
+                    .cast::<crate::f2::agg::preagg::live::CLiveGranMap>())
                 .attnum_bloom
                     & sr.att_bloom)
                     != 0)
@@ -401,7 +401,7 @@ pub(crate) unsafe fn stored_granule_why_inner(
         if dead != 0
             && (rr.link.src_dv_gen != desc.dv_gen
                 || sift_vis_part_class(or.desc.cast(), false, sift_vis_snap_xmin(or.snap))
-                    > SIFT_VIS_PART_SETTLED_DV as c_int)
+                    > SIFT_VIS_PART_SETTLED_DV)
         {
             set_why(SIFT_PREAGG_FB_DV_UNSETTLED);
             return ptr::null();
@@ -410,7 +410,6 @@ pub(crate) unsafe fn stored_granule_why_inner(
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_record_section(
     stored: *const CSiftPreaggStored,
     record: *const SiftDerivedRecord,
@@ -465,7 +464,7 @@ pub unsafe extern "C" fn sift_preagg_elem_granule(
             let rel_patch = !or.patch.is_null()
                 && ((*or
                     .patch
-                    .cast::<crate::f2e_f2agg_ffi::preagg_live_ffi::CLiveGranMap>())
+                    .cast::<crate::f2::agg::preagg::live::CLiveGranMap>())
                 .attnum_bloom
                     & sr.att_bloom)
                     != 0;

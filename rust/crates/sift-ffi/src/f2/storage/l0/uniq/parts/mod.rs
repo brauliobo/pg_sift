@@ -1,8 +1,9 @@
 //! Live C-ABI cutover replacing `src/col/f2/uniq/parts.c`.
 
 mod refresh;
-pub(crate) use self::refresh::uniq_cache_alloc_ctx;
-pub(crate) use self::refresh::{sift_r3_uniq_parts_prune, sift_uniq_parts_forget};
+pub(crate) use self::refresh::{
+    sift_r3_uniq_parts_prune, sift_uniq_parts_forget, uniq_cache_alloc_ctx,
+};
 
 use core::ffi::{c_int, c_void};
 use core::ptr;
@@ -10,14 +11,11 @@ use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::f2d_storage_ffi::abi::CPartDesc;
-use crate::r3_f2_gp_ffi::f2_part_ffi::format_abi::{
-    SIFT_PART_DESC_UNIQUE_FILTER, pd_header_blk_mut, pd_min_xid_mut, pd_nrows_mut, pd_part_gen_mut,
-    pd_section_flags_mut,
-};
-use crate::r3_f2_gp_ffi::rowbuf_ffi::{sift_r3_rb_alloc, sift_r3_rb_ctx_reset};
-use crate::r3_f2_gp_ffi::uniq_ffi::persist::{sift_uniq_persist_store, uniq_persist_load_impl};
-use crate::r3_f2_gp_ffi::uniq_ffi::{
+use crate::f2::storage::abi::base::CPartDesc;
+use crate::f2::storage::common::{err_from_buf, scope_free, status_from_eb};
+use crate::f2::storage::l0::rowbuf::{sift_r3_rb_alloc, sift_r3_rb_ctx_reset};
+use crate::f2::storage::l0::uniq::persist::{sift_uniq_persist_store, uniq_persist_load_impl};
+use crate::f2::storage::l0::uniq::{
     CF2KeyRange, CF2KeySet, CPlanPartList, CRelFileLocator, CUniqFilterHdr, CUniqPartId,
     CUniqSlabKeyFn, SIFT_FIB64, SIFT_FOLD64, SIFT_UNIQ_BLOOM_BLOCK_BYTES,
     SIFT_UNIQ_BLOOM_MAX_BYTES, SIFT_UNIQ_BLOOM_PROBES, SIFT_UNIQ_FILTER_MAGIC,
@@ -32,7 +30,10 @@ use crate::r3_f2_gp_ffi::uniq_ffi::{
     sift_r3_uniq_read_part_tags_try, sift_r3_uniq_rel_locator, uniq_bloom_bytes, uniq_bloom_has,
     uniq_bloom_nblocks, uniq_bloom_put, uniq_bloom_tag,
 };
-use crate::r3_f2_gp_ffi::{err_from_buf, scope_free, status_from_eb};
+use crate::f2::storage::part::base::format_abi::{
+    SIFT_PART_DESC_UNIQUE_FILTER, pd_header_blk_mut, pd_min_xid_mut, pd_nrows_mut, pd_part_gen_mut,
+    pd_section_flags_mut,
+};
 
 const PART_ROWS_MAX: u64 = 1_048_576;
 const DIRECT_ROWS_THRESHOLD: u64 = 16384;
@@ -219,10 +220,11 @@ fn parse_filter_sec(buf: *const c_void, len: u64) -> Option<(CUniqFilterHdr, *co
         || hdr.nprobes as usize != SIFT_UNIQ_BLOOM_PROBES
         || hdr.flags != 0
         || hdr.nblocks == 0
-        || (hdr.nblocks as usize) * SIFT_UNIQ_BLOOM_BLOCK_BYTES > SIFT_UNIQ_BLOOM_MAX_BYTES
+        || (hdr.nblocks as usize) * SIFT_UNIQ_BLOOM_BLOCK_BYTES as usize > SIFT_UNIQ_BLOOM_MAX_BYTES
         || len
             != (core::mem::size_of::<CUniqFilterHdr>()
-                + (hdr.nblocks as usize) * SIFT_UNIQ_BLOOM_BLOCK_BYTES) as u64
+                + (hdr.nblocks as usize) * SIFT_UNIQ_BLOOM_BLOCK_BYTES as usize)
+                as u64
     {
         return None;
     }
@@ -526,7 +528,7 @@ fn build_rest_partlists(f: &mut PartsFilter, plan: *const c_void) -> Result<(), 
                 if to.parts.is_null() {
                     // SAFETY: allocates `CPartDesc` array in `f.rest_cx`.
                     to.parts = unsafe {
-                        crate::r3_f2_gp_ffi::l0_ffi::stage::rb_alloc_typed(
+                        crate::f2::storage::l0::ops::stage::rb_alloc_typed(
                             f.rest_cx,
                             from.nparts as usize,
                             false,

@@ -10,10 +10,9 @@ use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_f2_manifest::wire::SIFT_PARTDIR_MAX_LEVEL;
 use sift_f2_wire::page::BLCKSZ;
 
-use crate::f2d_storage_ffi::check_eb;
-use crate::f2e_f2agg_ffi::f2_root_ffi::{sift_f2rs_par_part_flags, sift_f2rs_plan_window_bytes};
+use crate::f2::storage::common::{check_eb, pg_rs_call, pg_rs_call_out};
+use crate::f2::storage::source_root::{sift_f2rs_par_part_flags, sift_f2rs_plan_window_bytes};
 use crate::guard::run_ffi;
-use crate::r3_f2_pc_ffi::{pg_rs_call, pg_rs_call_out};
 
 use super::scan_prims::{
     sift_f2s3_par_morsel_begin_try, sift_f2s3_par_morsel_run_try, sift_f2s3_par_morsel_set_cdview,
@@ -42,7 +41,6 @@ pub unsafe extern "C" fn sift_f2_stream_ref(stream: *mut c_void, r: *const c_voi
 }
 
 #[allow(clippy::too_many_arguments)]
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_stream_parts_matching(
     rel: *mut c_void,
     snap: *mut c_void,
@@ -121,12 +119,10 @@ pub unsafe extern "C" fn sift_f2_scan_morsel_begin(
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_scan_morsel_set_view(scan: *mut c_void, view: *const u64) {
     unsafe { sift_f2s3_par_morsel_set_view(scan, view) };
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_scan_morsel_set_cdview(
     scan: *mut c_void,
     read_fn: *const c_void,

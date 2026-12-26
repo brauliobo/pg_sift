@@ -30,26 +30,25 @@ pub use super::topn_abi::{CSiftAggTopNSource, CSiftAggTopNSpec};
 use super::topn_scan::{
     top_close_cb, top_expand_cb, top_fetch_cb, top_frontier_next_cb, top_scan_cb,
 };
-use crate::agg_exec_f2_ffi::f2_proj::CSiftPartDesc;
-use crate::agg_exec_f2_ffi::f2_proj_pred::sift_f2_agg_lead_range;
-use crate::f2_part_l0_ffi::zone_verdict::{SiftColDef, SiftZone};
-use crate::f2d_storage_ffi::abi_structs::{CSiftPartTailView, CSiftPartitionEntry};
-use crate::f2e_f2agg_ffi::host_alloc_in;
-use crate::f2e_f2agg_ffi::scan_fill_ffi::pg_scan_host::{
+use crate::agg_core::exec::f2_proj::CSiftPartDesc;
+use crate::agg_core::exec::f2_proj_pred::sift_f2_agg_lead_range;
+use crate::f2::agg::common::{err_failed, err_status, host_alloc_in};
+use crate::f2::agg::scan::fill::pg_scan_host::{
     mcxt_allocated, mcxt_switch, pg_estate_info, set_inv_err, sift_f2agg_mcxt_create,
     sift_host_pg_mcxt_delete, sift_host_pg_mcxt_reset, sift_pg_topn_op, sift_pg_topn_phase_and_cap,
 };
-use crate::f2e_f2agg_ffi::store_prune::sift_store_gen_skipped;
-use crate::r3_aex_ffi::win_plan_ffi::{CSiftTopNWinRow, CSiftTournBound};
-use crate::r3_apv_ffi::vexpr_plan_ffi::{CSiftAggInput, sift_agg_input_attno};
-use crate::r3_f2_pc_ffi::pg_rs_call;
-use crate::r3_f2as_ffi::agg_table_arms::{
+use crate::f2::agg::source::store_prune::sift_store_gen_skipped;
+use crate::f2::agg::source::table_arms::{
     sift_r3_rs_f2agg_begin, sift_r3_rs_f2agg_end, sift_r3_rs_f2agg_entry_meets_time,
     sift_r3_rs_f2agg_granule, sift_r3_rs_f2agg_part_close, sift_r3_rs_f2agg_part_meets_time,
     sift_r3_rs_f2agg_part_open, sift_r3_rs_f2agg_pending, sift_r3_rs_f2agg_time_window,
     sift_r3_rs_f2agg_zones,
 };
-use crate::r3_f2as_ffi::{err_failed, err_status};
+use crate::f2::storage::abi::structs::{CSiftPartTailView, CSiftPartitionEntry};
+use crate::f2::storage::common::pg_rs_call;
+use crate::f2::storage::l0::zone_verdict::{SiftColDef, SiftZone};
+use crate::r3_aex_ffi::win_plan_ffi::{CSiftTopNWinRow, CSiftTournBound};
+use crate::r3_apv_ffi::vexpr_plan_ffi::{CSiftAggInput, sift_agg_input_attno};
 
 const SIFT_SOURCE_PAGE_PARTS: u32 = 16;
 

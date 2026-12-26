@@ -11,37 +11,37 @@ use sift_f2_agg::two_preagg::shared_coord::{
     SharedGranKey, SharedPartKey, SharedPartVal, TwoSharedCacheState,
 };
 
-use crate::f2_source::two_core::abi::{
+use crate::f2::agg::common::{err_failed, sift_host_pg_mcxt_reset};
+use crate::f2::agg::preagg::cells::CSiftPreaggDistRef;
+use crate::f2::agg::preagg::elem::sift_agg_preagg_cell_range_matches;
+use crate::f2::agg::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
+use crate::f2::agg::preagg::scope::CSiftPreaggGroupHdr;
+use crate::f2::agg::two::core::abi::{
     CSiftPreaggStored, CSiftTwoCoverage, CTwoCompIndex, CTwoKeyValue, CTwoPartBind, CTwoPreaggCtx,
     TWO_DERIVED_PART_ID, TWO_DIST_BINS, TWO_DIST_SRC_LIST, TWO_MAX_AGGS, TWO_MAX_DIST,
     TWO_PAG_DIST_LIST_MAX, TWO_PAG_DIST_PACKED_MAX, TWO_PDIST_EMPTY, TWO_PDIST_MODE_MASK,
     TWO_PG_BLCKSZ, TWO_PG_MAX_ALLOC, TWO_SEC_VARIANT_EXC, check_derived_mvcc, dlp_preagg,
     pag_dist_ref, pag_group, pg_list_ptrs, preagg_span_ref, preagg_span_unref,
 };
-use crate::f2_source::two_core::pg::{
+use crate::f2::agg::two::core::pg::{
     sift_f2e_pg_read_sec_in_cx, sift_f2pg_two_chunk_cx, sift_f2pg_two_derived_open_query,
     sift_f2pg_two_dist_span_read, sift_f2pg_two_gran_read, sift_f2pg_two_mcxt_alloc,
     sift_f2pg_two_mcxt_switch, sift_f2pg_two_misc_op, sift_f2pg_two_pfree,
     sift_f2pg_two_preagg_record_open, sift_f2pg_two_rel_id, sift_f2pg_two_rstat_inc,
     sift_part_open_desc, sift_preagg_record_section,
 };
-use crate::f2_source::two_fold::par::{
+use crate::f2::agg::two::fold::par::{
     TwoDistInput, TwoDistSet, TwoFoldGran, two_preagg_batch_flush_rs,
 };
-use crate::f2_source::{err_failed, sift_host_pg_mcxt_reset};
-use crate::f2c_preagg_derived_ffi::derived_abi::SiftDerivedRecord;
-use crate::f2c_preagg_derived_ffi::lookup_deps::SiftDerivedListPart;
-use crate::f2d_storage_ffi::abi_structs::{CSiftPart, CSiftPartDesc};
-use crate::f2e_f2agg_ffi::preagg_cells::CSiftPreaggDistRef;
-use crate::f2e_f2agg_ffi::preagg_elem::sift_agg_preagg_cell_range_matches;
-use crate::f2e_f2agg_ffi::preagg_elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
-use crate::f2e_f2agg_ffi::preagg_scope::CSiftPreaggGroupHdr;
-use crate::f2e_f2agg_ffi::two_preagg_star_read::CSiftPreaggReadSpec;
+use crate::f2::agg::two::star_read::CSiftPreaggReadSpec;
+use crate::f2::preagg::derived_abi::SiftDerivedRecord;
+use crate::f2::preagg::lookup_deps::SiftDerivedListPart;
+use crate::f2::storage::abi::structs::{CSiftPart, CSiftPartDesc};
+use crate::f2::storage::preagg::v2_wire::{CPreaggGran, CPreaggPart, CPreaggSpan};
 use crate::r3_aex_ffi::group_abi::CSiftMemTracker;
-use crate::r3_core_ffi::memtrack::sift_mem_would_exceed;
-use crate::r3_f2_pc_ffi::preagg_v2_wire::{CPreaggGran, CPreaggPart, CPreaggSpan};
+use crate::sys::crt::memtrack::sift_mem_would_exceed;
 
-use crate::f2_source::consts::SIFT_PART_READ_PAGE_SZ;
+use crate::f2::agg::consts::SIFT_PART_READ_PAGE_SZ;
 
 pub(crate) struct TwoSharedSel {
     pub refs: u32,
@@ -220,7 +220,7 @@ pub(crate) unsafe fn decode_dist_ref_set(
             ptr::null()
         };
         set_out.offset = *off;
-        set_out.count = crate::f2c_preagg_derived_ffi::preagg_distinct::sift_preagg_dist_decode(
+        set_out.count = crate::f2::preagg::distinct::sift_preagg_dist_decode(
             ptr::from_ref(dref).cast(),
             bytes,
             values_out.add(*off as usize),

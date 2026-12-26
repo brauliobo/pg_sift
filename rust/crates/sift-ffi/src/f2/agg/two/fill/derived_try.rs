@@ -12,42 +12,40 @@ use sift_f2_agg::two_preagg::derived_bind::{
     build_month_day_spans, cal_grain_unusable, check_derived_schema_incompat,
 };
 
-use crate::f2_part_l0_ffi::zone_verdict::{SiftColPred, SiftColValue};
-use crate::f2_source::two_core::abi::{
+use crate::f2::agg::common::{err_failed, sift_host_pg_mcxt_reset};
+use crate::f2::agg::preagg::dist::{sift_agg_preagg_elem_cal_ok, sift_agg_preagg_pred_bind_alloc};
+use crate::f2::agg::preagg::elem::{
+    sift_agg_preagg_preds_pass_or_partial, sift_agg_preagg_preds_unusable_in_part_ex,
+    sift_agg_preagg_rebind_list_dicts,
+};
+use crate::f2::agg::preagg::elem_month::{
+    CSiftF2GranOffer, CSiftPreaggCubeDesc, CSiftPreaggMonthDaySplit, SIFT_PREAGG_MAX_DIMS,
+    sift_agg_preagg_cube_is_day_for_leaf, sift_agg_preagg_cube_is_month_for_leaf,
+    sift_agg_preagg_find_date_span,
+};
+use crate::f2::agg::two::core::abi::{
     CSiftPreaggStored, CTwoPreaggCtx, TWO_DERIVED_BASE_DICT_REF, TWO_DERIVED_PART_ID,
     TWO_PPASS_NONE, TWO_XELEM_COLS, dlh_out_attnum, dlp_lookup_stale, dlp_preagg,
     gran_nulls_none_have_mask, offer_leaf, pg_list_ptrs, record_covers_offer, stored_slot,
 };
-use crate::f2_source::two_core::pg::{
+use crate::f2::agg::two::core::pg::{
     sift_f2pg_two_gran_nulls_read, sift_f2pg_two_list_copy, sift_f2pg_two_mcxt_alloc,
     sift_f2pg_two_mcxt_switch, sift_f2pg_two_misc_op, sift_f2pg_two_preagg_record_open,
     sift_f2pg_two_rel_has_emb_preagg, sift_f2pg_two_stored_elem_record, sift_part_open_desc,
     sift_preagg_bind_same_layout, sift_preagg_bind_save_layout, sift_preagg_part_open,
     sift_preagg_record_section,
 };
-use crate::f2_source::two_fold::par::two_preagg_batch_flush_rs;
-use crate::f2_source::two_shared::cache::{
+use crate::f2::agg::two::fold::par::two_preagg_batch_flush_rs;
+use crate::f2::agg::two::shared::cache::{
     two_preagg_bind_part, two_preagg_has_viable_stored, two_preagg_shared_flush_all,
     two_preagg_shared_open_part,
 };
-use crate::f2_source::{err_failed, sift_host_pg_mcxt_reset};
-use crate::f2c_preagg_derived_ffi::derived_abi::SiftDerivedRecord;
-use crate::f2c_preagg_derived_ffi::lookup_deps::SiftDerivedListPart;
-use crate::f2c_preagg_derived_ffi::preagg_soa_pack::SiftPreaggGranNulls;
-use crate::f2d_storage_ffi::abi_structs::{CSiftPart, CSiftPartDesc};
-use crate::f2e_f2agg_ffi::preagg_dist::{
-    sift_agg_preagg_elem_cal_ok, sift_agg_preagg_pred_bind_alloc,
-};
-use crate::f2e_f2agg_ffi::preagg_elem::{
-    sift_agg_preagg_preds_pass_or_partial, sift_agg_preagg_preds_unusable_in_part_ex,
-    sift_agg_preagg_rebind_list_dicts,
-};
-use crate::f2e_f2agg_ffi::preagg_elem_month::{
-    CSiftF2GranOffer, CSiftPreaggCubeDesc, CSiftPreaggMonthDaySplit, SIFT_PREAGG_MAX_DIMS,
-    sift_agg_preagg_cube_is_day_for_leaf, sift_agg_preagg_cube_is_month_for_leaf,
-    sift_agg_preagg_find_date_span,
-};
-use crate::r3_f2_pc_ffi::preagg_v2_wire::CPreaggPart;
+use crate::f2::preagg::derived_abi::SiftDerivedRecord;
+use crate::f2::preagg::lookup_deps::SiftDerivedListPart;
+use crate::f2::preagg::soa_pack::SiftPreaggGranNulls;
+use crate::f2::storage::abi::structs::{CSiftPart, CSiftPartDesc};
+use crate::f2::storage::l0::zone_verdict::{SiftColPred, SiftColValue};
+use crate::f2::storage::preagg::v2_wire::CPreaggPart;
 
 unsafe fn bind_payload(
     ctx: &mut CTwoPreaggCtx,

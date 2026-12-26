@@ -10,9 +10,9 @@ use sift_granule::tid::{decode_tids_head, encode_tids};
 use sift_granule::{ChunkOpts, ChunkRef, CompressTier};
 
 use crate::c_host::CAbiHost;
-pub use crate::f2_store::abi::CSiftChunkRef;
-use crate::f2_store::codec::core::export_vec_buf;
-use crate::f2_store::common::corrupt_data;
+pub use crate::f2::storage::abi::CSiftChunkRef;
+use crate::f2::storage::codec::core::export_vec_buf;
+use crate::f2::storage::common::corrupt_data;
 use crate::ffi_guard;
 
 #[inline]

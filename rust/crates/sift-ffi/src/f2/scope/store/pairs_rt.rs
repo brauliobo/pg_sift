@@ -8,8 +8,7 @@ use super::pg_host::{
 };
 use core::ffi::c_void;
 use core::mem::size_of;
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
@@ -24,7 +23,7 @@ use crate::f2::cube::pairmap::{
 };
 use crate::f2::cube::route::sift_rs_f2a_scope_member_keys;
 use crate::f2::cube::route_api::sift_scope_member_keys_exact;
-use crate::flip7_core_root::cache_slot::{
+use crate::sys::root::cache::slot::{
     SiftCacheSlot, SiftPinCache, sift_pin_cache_bytes, sift_pin_cache_claim, sift_pin_cache_drop,
     sift_pin_cache_drop_all, sift_pin_cache_fill, sift_pin_cache_pin, sift_pin_cache_victim,
 };
@@ -41,7 +40,7 @@ use super::mem_replace::sift_f2s_mem_transient;
 use super::pg_leaf::sift_pg_mcxt_switch;
 use super::query_rt::sift_pg_over_pairs_array;
 use super::route_reader::sift_rs_f2b_i64_in_sorted;
-use super::structs::{CScopeParts, CScopeSpec};
+use super::structs::{CScopeKeyDecl, CScopeParts};
 use super::v3_rt::{sift_pg_pairs_multiset, sift_pg_v3_load_pairs};
 
 const SIFT_PAIR_RUN_ROWS: u64 = 2048;
@@ -73,12 +72,12 @@ thread_local! {
         const { core::cell::RefCell::new(None) };
 }
 
-unsafe extern "C" fn pairs_oldest_cb(ctx: *mut c_void) -> u64 {
+pub(crate) unsafe extern "C" fn pairs_oldest_cb(ctx: *mut c_void) -> u64 {
     let v = unsafe { sift_pin_cache_victim(ctx.cast()) };
     if v.is_null() { 0 } else { unsafe { (*v).used } }
 }
 
-unsafe extern "C" fn pairs_evict_one_cb(ctx: *mut c_void) -> bool {
+pub(crate) unsafe extern "C" fn pairs_evict_one_cb(ctx: *mut c_void) -> bool {
     let v = unsafe { sift_pin_cache_victim(ctx.cast()) };
     if v.is_null() {
         return false;
@@ -129,11 +128,10 @@ fn with_pairs_cache<R>(f: impl FnOnce(&mut PairsCacheState) -> R) -> R {
     })
 }
 
-#[allow(dead_code)]
 #[inline]
 unsafe fn sift_keymap_transient_n(map: *const c_void) -> u32 {
     // SAFETY: calls `sift-ffi` Rust implementation directly.
-    unsafe { crate::plan_pg_ffi::agg2_scope_keymap::sift_keymap_transient_n(map.cast()) }
+    unsafe { crate::agg_core::plan::agg2_scope_keymap::sift_keymap_transient_n(map.cast()) }
 }
 
 /* ---- 1. pairs.c hooks ---- */
@@ -373,7 +371,7 @@ unsafe fn object_pairs_in_rdr(
                 Ok(v) => v,
                 Err(st) => return st,
             }
-        } else if unsafe { (*sc.spec.cast::<CScopeSpec>()).joined.is_null() } {
+        } else if unsafe { (*sc.spec.cast::<CScopeKeyDecl>()).joined.is_null() } {
             // one-hop (`spec->joined == NULL`): scan via C leaf
             let mut out_pm: *mut SiftScopePairMapC = ptr::null_mut();
             let rs = unsafe { sift_pg_ed_one_hop_scan(p_ptr, cpm, &mut out_pm, err) };

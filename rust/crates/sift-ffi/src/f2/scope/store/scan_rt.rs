@@ -8,8 +8,8 @@ use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 
 use crate::c_host::sift_host_check_interrupts;
-use crate::f2d_storage_ffi::abi_structs::{CSiftPartDesc, CSiftPartTailView, CSiftPartitionEntry};
-use crate::r3_f2_pc_ffi::pg_rs_call;
+use crate::f2::storage::abi::structs::{CSiftPartDesc, CSiftPartTailView, CSiftPartitionEntry};
+use crate::f2::storage::common::pg_rs_call;
 
 use super::chunk_cow::sift_f2b_hook_scope_write;
 use super::delta_rt::sift_host_pg_mcxt_reset;
@@ -41,16 +41,11 @@ use super::store_structs::{
 use super::structs::{CScopeParts, CScopeSlot};
 use super::{INVALID_BLOCK_NUMBER, SIFT_PAGE_PAYLOAD};
 
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_SMETA_L2_ONLY;
 const SIFT_SOURCE_CURSOR_BYTES: usize = 2824;
 
 /* ---- 2. Build-scan cursor hooks (replaces f2_scope_pg_storage.c part 1) ---- */
 
-#[inline]
-fn part_at_watermark(d: &CSiftPartDesc, flags: u32) -> bool {
-    (flags & SIFT_SMETA_L2_ONLY) == 0 || d.level >= 2
-}
+use crate::f2::scope::store::absorb_rt::part_at_wm as part_at_watermark;
 
 unsafe fn input_add(
     scan: &mut CScopeCursor,

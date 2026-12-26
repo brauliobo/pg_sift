@@ -9,9 +9,9 @@ use sift_f2_agg::scope::r3_exec::{SCOPE_LKEY_DIM_INT, SCOPE_LKEY_MAP_KEY, SCOPE_
 use sift_f2_agg::two_scope::ScopeMonthWindowC;
 
 use crate::agg_plan_ffi::scope_abi::CScopeSpec;
+use crate::f2::scope::common::{Datum, Oid, ScopeAggAccC};
 use crate::f2::scope::exec::lookup_prep::{R3LookupGroupSpec, R3LookupJoinSpec};
-use crate::f2::scope::legacy_r3::{Datum, Oid, ScopeAggAccC};
-use crate::f2_storage::cube::{SiftMeasMaskC, SiftScopeCubeAccC};
+use crate::f2::storage::cube::core::{SiftMeasMaskC, SiftScopeCubeAccC};
 
 use super::abi::{CSiftScopeDimExt, read_lookup_group_spec, read_lookup_join_spec};
 use super::core_bridge::switch_cx;
@@ -230,9 +230,7 @@ pub(crate) unsafe fn r3_pg_lookup_next_row(
             let kind = lk.keys[j].kind;
             if kind == SCOPE_LKEY_DIM_INT || kind == SCOPE_LKEY_MEMBER {
                 let mut v = 0i64;
-                if !unsafe {
-                    crate::flip7_core_root::col_types::sift_col_int_datum(typid, d, &mut v)
-                } {
+                if !unsafe { crate::sys::root::col::types::sift_col_int_datum(typid, d, &mut v) } {
                     return Ok(-1);
                 }
                 unsafe { *ik.add(j) = v };

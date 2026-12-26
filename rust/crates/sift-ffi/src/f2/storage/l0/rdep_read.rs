@@ -3,8 +3,7 @@
 
 use core::cmp::Ordering;
 use core::ffi::{c_char, c_void};
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_f2_part::rdep::{
     RdepDirHdr, RdepEntry, SIFT_RDEP_ENC_BITMAP, SIFT_RDEP_ENC_DELTA, SIFT_RDEP_ENC_RUNS,
@@ -48,10 +47,10 @@ pub type SiftRdepForEachCb = unsafe extern "C" fn(
 pub type SiftRdepForEachKeyCb =
     unsafe extern "C" fn(arg: *mut c_void, domain: u8, binding_id: u64, key_hash: u64);
 
-use crate::f2_store::l0::rdep::cmp_rdep_tuple;
+use crate::f2::storage::l0::rdep::cmp_rdep_tuple;
 
 #[inline]
-const fn range_within(off: u64, len: u64, total: u64) -> bool {
+pub(crate) const fn range_within(off: u64, len: u64, total: u64) -> bool {
     off <= total && len <= total - off
 }
 

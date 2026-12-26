@@ -1,7 +1,7 @@
 //! Direct Rust cutover for `src/col/f2/agg/map_preagg_bind.c`
 //! backed by `#![forbid(unsafe_code)]` `sift_f2_agg::map_preagg::{contract_emit, fold_cover}`.
 
-pub(crate) use crate::f2e_f2agg_ffi::leaf_f2e::{
+pub(crate) use crate::f2::agg::leaf::ops::{
     sift_pg_map_bind_filter_clause, sift_pg_map_where_bin_mask,
 };
 pub(crate) mod payload;
@@ -26,42 +26,30 @@ use sift_f2_agg::map_preagg::contract_emit::{
 use sift_f2_agg::map_preagg::fold_cover::{MapSpecRingCache, MapSpecRingEntry};
 use sift_f2_preagg::{DimKind, trunc_stride};
 
-use crate::f2e_f2agg_ffi::host_alloc_in;
-use crate::f2e_f2agg_ffi::map_abi::{CMapBind, CMapPreagg, SIFT_AGG_XELEM_COLS};
-use crate::f2e_f2agg_ffi::map_contract_ffi::{
-    map_enum_bind_dispatch_rs, sift_pg_map_dist_notnull_elem,
-};
-use crate::f2e_f2agg_ffi::map_dim_ffi::sift_agg_map_dim_bind_cube;
-use crate::f2e_f2agg_ffi::preagg_dist::{
-    sift_agg_preagg_bind_dist_attr, sift_agg_preagg_row_dim_leaf,
-};
-use crate::f2e_f2agg_ffi::preagg_elem::dicts::{
+use crate::agg_core::exec::filter_eval::CSiftClause;
+use crate::f2::agg::common::{err_failed, host_alloc_in};
+use crate::f2::agg::map::abi::{CMapBind, CMapPreagg, SIFT_AGG_XELEM_COLS};
+use crate::f2::agg::map::contract::{map_enum_bind_dispatch_rs, sift_pg_map_dist_notnull_elem};
+use crate::f2::agg::map::dim::sift_agg_map_dim_bind_cube;
+use crate::f2::agg::preagg::dist::{sift_agg_preagg_bind_dist_attr, sift_agg_preagg_row_dim_leaf};
+use crate::f2::agg::preagg::elem::dicts::{
     sift_agg_preagg_bind_nullflag_preds, sift_agg_preagg_find_dim, sift_agg_preagg_find_meas,
     sift_agg_preagg_fn_map,
 };
-use crate::f2e_f2agg_ffi::preagg_elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
-use crate::flip5_agg_exec::filter_eval::CSiftClause;
+use crate::f2::agg::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
 use crate::guard::opt_slice_mut;
-use crate::r3_f2as_ffi::err_failed;
 
-use crate::f2::agg::consts::DIST_SRC_DIM;
-use crate::f2::agg::consts::DIST_SRC_NONE;
-use crate::f2::agg::consts::MAP_BIN_COUNT;
-use crate::f2::agg::consts::MAP_DIST_ONLY;
-use crate::f2::agg::consts::MAP_ROWS_COUNT;
-use crate::f2::agg::consts::MAP_ROWS_ONLY;
-use crate::f2::agg::consts::SIFT_PDIM_DATE_MONTH;
-use crate::f2::agg::consts::SIFT_PDIM_MONTH;
+use crate::f2::agg::consts::{
+    DIST_SRC_DIM, DIST_SRC_NONE, MAP_BIN_COUNT, MAP_DIST_ONLY, MAP_ROWS_COUNT, MAP_ROWS_ONLY,
+    SIFT_PDIM_DATE_MONTH, SIFT_PDIM_MONTH,
+};
 
 const BIND_LAYOUT_BYTES: usize = 7304;
 const MAP_SPEC_CACHE_SIZE: usize = 16;
 
 static SPEC_RING: Mutex<Option<MapSpecRingCache<[u8; BIND_LAYOUT_BYTES]>>> = Mutex::new(None);
 
-#[inline]
-pub(crate) unsafe fn sift_agg_elem_eval_cols(eev: *const c_void) -> u64 {
-    unsafe { crate::unnest_pg::test_eval::sift_agg_elem_eval_cols(eev) }
-}
+pub(crate) use crate::f2::scope::unnest::run::host::sift_agg_elem_eval_cols;
 
 #[inline]
 unsafe fn col_dim_rs(
@@ -73,7 +61,7 @@ unsafe fn col_dim_rs(
 ) -> c_int {
     // SAFETY: `m`, `o`, `cd`, `pb` valid.
     unsafe {
-        let leaf = crate::r3_f2as_ffi::agg_two_fill_ffi::derived::sift_derived_list_elem_leaf(
+        let leaf = crate::f2::agg::two::fill::derived::sift_derived_list_elem_leaf(
             (*m).u.cast(),
             (*m).list_ext.cast(),
             o.cast(),
@@ -662,4 +650,4 @@ pub(crate) unsafe fn spec_ring_put_rs(
     }
 }
 
-pub(crate) use crate::f2e_f2agg_ffi::leaf_f2e::{sift_pg_map_list_append, sift_pg_map_stored_open};
+pub(crate) use crate::f2::agg::leaf::ops::{sift_pg_map_list_append, sift_pg_map_stored_open};

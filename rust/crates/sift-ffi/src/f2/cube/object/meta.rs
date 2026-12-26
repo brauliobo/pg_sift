@@ -192,7 +192,7 @@ pub unsafe extern "C" fn sift_rs_f2a_scope_meta_open_range(
     }
     if !rings_valid(&mr.hdr, &mut mr.ntopk_rings)
         || !filter_valid(&mr.hdr)
-        || u32::from(mr.hdr.topk) > SIFT_SCOPE_TOPK_CAP
+        || u32::from(mr.hdr.topk) > SIFT_SCOPE_TOPK_CAP as u32
         || mr.hdr.reserved_tail != 0
     {
         return SiftStatus::Ok;

@@ -8,12 +8,12 @@ use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::f2_store::preagg::soa::sift_preagg_soa_try_skip;
-use crate::f2_store::preagg::types::SiftPreaggCubeDesc;
+use crate::f2::storage::preagg::soa::sift_preagg_soa_try_skip;
+use crate::f2::storage::preagg::types::SiftPreaggCubeDesc;
 use crate::ffi_guard;
 
-use crate::f2_store::preagg::v2_read::ensure_granule_dir_impl;
-use crate::f2_store::preagg::v2_wire::{
+use crate::f2::storage::preagg::v2_read::ensure_granule_dir_impl;
+use crate::f2::storage::preagg::v2_wire::{
     CPreaggPart, SIFT_PAG_WIRE_SOA, gran_wire_range, is_byte_dir, preagg_read_bytes,
 };
 

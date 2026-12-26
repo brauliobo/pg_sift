@@ -2,8 +2,8 @@
 
 use super::*;
 
-use crate::f2_part_l0_ffi::cfilt_types::{SiftCfTest, test_to_rust};
-use crate::flip3_f2_storage::codec_ffi::RsCcHandle;
+use crate::f2::storage::codec::cfilt_types::{SiftCfTest, test_to_rust};
+use crate::f2::storage::codec::core::RsCcHandle;
 use sift_granule::cfilt::{CfResult, CfStats, filter_cc_live};
 
 pub(super) fn eval_cf_cc_live_stats(
@@ -49,7 +49,7 @@ pub(super) fn eval_cf_cc_live_stats(
     // SAFETY: records cfilt kernel stats without longjmp.
     unsafe {
         if st.packed_passes > 0 {
-            sift_r3_cfilt_stat_add(SIFT_CFSTAT_PACKED_PASSES, st.packed_passes);
+            sift_r3_cfilt_stat_add(SIFT_CFSTAT_PACKED_PASSES as i32, st.packed_passes);
         }
         if st.full_decoded_arrays > 0 {
             sift_r3_cfilt_stat_add(SIFT_CFSTAT_FULL_DECODED_ARRAYS, st.full_decoded_arrays);
@@ -199,7 +199,7 @@ pub(super) fn numeric_dense(
                 SIFT_CT_NONE | SIFT_CT_NONNULL | SIFT_CT_RANGE | SIFT_CT_NRANGE
             ) || (matches!(cp.ct.kind, SIFT_CT_SET | SIFT_CT_NSET) && cp.ct.nset <= 1)
             {
-                let chunk = crate::r3_f2_gp_ffi::granule_dec_ffi::chunks::cc_blob_open_stack(
+                let chunk = crate::f2::storage::granule::dec::chunks::cc_blob_open_stack(
                     c.body, c.body_len, nn,
                 )?;
                 return cascade_test_stack(&chunk, &cp.ct, nn, live, live_nn, dense);
@@ -216,7 +216,7 @@ pub(super) fn numeric_dense(
             ) || (matches!(cp.ct.kind, SIFT_CT_SET | SIFT_CT_NSET) && cp.ct.nset <= 1)
             {
                 // SAFETY: `c.body_len >= 8`.
-                let chunk = crate::r3_f2_gp_ffi::granule_dec_ffi::chunks::cc_blob_open_stack(
+                let chunk = crate::f2::storage::granule::dec::chunks::cc_blob_open_stack(
                     unsafe { c.body.add(8) },
                     c.body_len - 8,
                     nn,
@@ -281,7 +281,7 @@ fn dict_probe_bits(
     let mut handled = false;
     eval_cf_cc_live_stats(cc_rs, &cft, live, out, &mut tag, &mut handled)?;
     // SAFETY: updates thread-local cfilt kernel stats without longjmp.
-    unsafe { crate::r3_f2_gp_ffi::granule_abi::sift_r3_cf_cc_note(tag, handled) };
+    unsafe { crate::f2::storage::abi::granule_gp::sift_r3_cf_cc_note(tag, handled) };
     if !handled {
         crate::guard::host_try(|eb| {
             // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.

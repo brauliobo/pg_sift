@@ -1,29 +1,32 @@
 //! Rust-owned track state machines and `F2rCall` leaf wrappers for `f2_root_dml_ffi::track`.
 
 use core::ffi::{c_int, c_void};
+use sift_host::SiftError;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_manifest::wire::SiftColMetaPageData;
 
-use crate::f2d_storage_ffi::abi::CRelFileLocator;
-use crate::f2d_storage_ffi::f2_root_dml_ffi::track::{CTrackReadinessInfo, CTrackWitness};
-use crate::f2d_storage_ffi::f2_root_host::F2rCall;
-use crate::f2d_storage_ffi::f2_root_rel_ffi::meta_api::{
+use crate::f2::storage::abi::base::CRelFileLocator;
+use crate::f2::storage::root::dml::track::{CTrackReadinessInfo, CTrackWitness};
+use crate::f2::storage::root::host::F2rCall;
+use crate::f2::storage::root::rel::meta_api::{
     set_copy_trigger_inner, set_heard_inner, try_heard_inner,
 };
-use crate::f2d_storage_ffi::f2_root_rel_ffi::meta_ops::{
+use crate::f2::storage::root::rel::meta_ops::{
     meta_copies_trigger_inner, read_meta_inner, read_meta_now_inner,
 };
-use crate::f2d_storage_ffi::f2_root_rel_ffi::prims::sift_f2s3_meta_read_direct_try;
+use crate::f2::storage::root::rel::prims::sift_f2s3_meta_read_direct_try;
 
 use sift_abi::pg::{FROZEN_XID, USECS_PER_SEC};
 
-const SIFT_MSTEP_DONE: c_int = 0;
-const SIFT_MSTEP_MORE: c_int = 1;
-const SIFT_MSTEP_BUSY: c_int = 2;
-const SIFT_MSTEP_GONE: c_int = 5;
-use crate::f2::storage::abi::consts::SIFT_META_FLAG_DELETES_HEARD;
-use crate::f2::storage::abi::consts::SIFT_META_FLAG_TRACK_PROBED;
+use crate::f2::consts::SIFT_MSTEP_DONE;
+
+use crate::f2::consts::SIFT_MSTEP_MORE;
+
+use crate::f2::consts::SIFT_MSTEP_BUSY;
+
+use crate::f2::consts::SIFT_MSTEP_GONE;
+use crate::f2::storage::abi::consts::{SIFT_META_FLAG_DELETES_HEARD, SIFT_META_FLAG_TRACK_PROBED};
 
 #[inline]
 const fn xid_is_normal(x: u32) -> bool {
@@ -168,8 +171,7 @@ pub(crate) unsafe fn sift_f2s3_trk_install_try(
     if c.b[3] {
         return unsafe {
             crate::guard::run_ffi(err, || {
-                let name =
-                    crate::f2d_storage_ffi::f2_journal_ffi::prims::rel_or_att_name(index, 0)?;
+                let name = crate::f2::storage::root::journal::prims::rel_or_att_name(index, 0)?;
                 Err(sift_host::SiftError::HostSqlState {
                     sqlstate: sift_col_am::am_orch::make_sqlstate(b'5', b'5', b'P', b'0', b'3')
                         as u32,
@@ -293,6 +295,23 @@ pub(super) unsafe fn sift_f2s3_trk_seal_try(
     SiftStatus::Ok
 }
 
+pub(crate) unsafe fn journal_if_whole(
+    heap: *mut c_void,
+    index: *mut c_void,
+) -> Result<(), SiftError> {
+    let mut witness = CTrackWitness::default();
+    let mut whole = false;
+    crate::guard::host_try(|eb| unsafe {
+        sift_f2s3_trk_trigger_whole_try(heap, index, false, &mut witness, &mut whole, eb)
+    })?;
+    if whole {
+        let _ = unsafe {
+            crate::f2::storage::root::journal::ops::make_journal_impl(heap, index, false, 0)?
+        };
+    }
+    Ok(())
+}
+
 pub(super) unsafe fn sift_f2s3_trk_seal_step_try(
     index: *mut c_void,
     allow_rearm: bool,
@@ -355,23 +374,9 @@ pub(super) unsafe fn sift_f2s3_trk_seal_step_try(
                 let st2 = unsafe {
                     crate::guard::run_ffi(err, || {
                         let bound =
-                            crate::f2d_storage_ffi::f2_journal_ffi::identity::peek_bound_att(
-                                index,
-                            )?;
+                            crate::f2::storage::root::journal::identity::peek_bound_att(index)?;
                         if bound != 0 {
-                            let mut tw = CTrackWitness::default();
-                            let mut wok = false;
-                            crate::guard::host_try(|eb| {
-                                sift_f2s3_trk_trigger_whole_try(
-                                    heap, index, false, &mut tw, &mut wok, eb,
-                                )
-                            })?;
-                            if wok {
-                                let _ =
-                                    crate::f2d_storage_ffi::f2_journal_ffi::ops::make_journal_impl(
-                                        heap, index, false, 0,
-                                    )?;
-                            }
+                            journal_if_whole(heap, index)?;
                         }
                         let m = read_meta_inner(index)?;
                         if (m.state_flags
@@ -443,7 +448,7 @@ pub(super) unsafe fn sift_f2s3_trk_seal_step_try(
         if !probed_ok {
             if !allow_probe {
                 unsafe {
-                    crate::f2d_storage_ffi::compact_core_ffi::vac_req_plan_api::sift_f2_maint_request(
+                    crate::f2::storage::compact::exec_core::vac_req_plan_api::sift_f2_maint_request(
                         index,
                         12, // SIFT_MK_TRACK_PROBE
                         0,
@@ -453,9 +458,7 @@ pub(super) unsafe fn sift_f2s3_trk_seal_step_try(
                 return Ok(SIFT_MSTEP_DONE);
             }
             let st = unsafe {
-                crate::f2d_storage_ffi::f2_root_dml_ffi::write::track_probe_heap_try(
-                    index, heap, err,
-                )
+                crate::f2::storage::root::dml::write::track_probe_heap_try(index, heap, err)
             };
             if st != SiftStatus::Ok {
                 return Err(st);
@@ -751,9 +754,9 @@ pub(super) unsafe fn sift_f2s3_trk_reconcile_try(
         {
             unsafe { clear_heard_if_set(index, m.state_flags, err)? };
             unsafe {
-                crate::f2d_storage_ffi::compact_core_ffi::vac_req_plan_api::sift_f2_maint_request(
+                crate::f2::storage::compact::exec_core::vac_req_plan_api::sift_f2_maint_request(
                     index,
-                    crate::f2d_storage_ffi::compact_core_ffi::vac_maint_api::SIFT_MK_TRACK_SEAL,
+                    crate::f2::storage::compact::exec_core::vac_maint_api::SIFT_MK_TRACK_SEAL,
                     0,
                     core::ptr::null(),
                 );

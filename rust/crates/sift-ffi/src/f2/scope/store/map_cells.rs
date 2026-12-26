@@ -51,11 +51,9 @@ pub struct CSiftMapProjection {
 }
 
 /// Exact C ABI layout of `SiftGranuleDict` (40 bytes).
-#[allow(unused_imports)]
 pub use crate::abi::sift_types::SiftGranuleDict as CSiftGranuleDict;
 
 /// Exact C ABI layout of `SiftStrCell` (24 bytes).
-#[allow(unused_imports)]
 pub use crate::abi::sift_types::CSiftStrCell;
 
 const _: () = assert!(size_of::<CMapDispatch>() == 4096);
@@ -65,18 +63,14 @@ const _: () = assert!(size_of::<CSiftGranuleDict>() == 40);
 const _: () = assert!(size_of::<CSiftStrCell>() == 16);
 
 pub(crate) use super::query_rt::sift_f2b_hook_allocset_create;
-use super::query_rt::sift_f2b_hook_copy_cstr_in;
-use super::query_rt::sift_f2b_hook_granule_decode_col;
-use super::query_rt::sift_f2b_hook_granule_open_for_cells;
-use super::query_rt::sift_f2b_hook_leaf_store_kind;
-use super::query_rt::sift_f2b_hook_map_part_code_get;
-use super::query_rt::sift_f2b_hook_map_part_dict_code;
-use super::query_rt::sift_f2b_hook_map_strings_get_or_init;
-use super::query_rt::sift_f2b_hook_scope_cells_run_group;
-use super::query_rt::sift_f2b_hook_string_bucket;
-use super::query_rt::sift_pg_preagg_gran_step as sift_f2b_hook_preagg_gran_step;
-use super::query_rt::sift_pg_preagg_ngranules as sift_f2b_hook_preagg_ngranules;
-#[allow(unused_imports)]
+use super::query_rt::{
+    sift_f2b_hook_copy_cstr_in, sift_f2b_hook_granule_decode_col,
+    sift_f2b_hook_granule_open_for_cells, sift_f2b_hook_leaf_store_kind,
+    sift_f2b_hook_map_part_code_get, sift_f2b_hook_map_part_dict_code,
+    sift_f2b_hook_map_strings_get_or_init, sift_f2b_hook_scope_cells_run_group,
+    sift_f2b_hook_string_bucket, sift_pg_preagg_gran_step as sift_f2b_hook_preagg_gran_step,
+    sift_pg_preagg_ngranules as sift_f2b_hook_preagg_ngranules,
+};
 pub use crate::pg::externs::sift_host_pg_mcxt_delete;
 
 /* ---- 1. map_dispatch.c ---- */

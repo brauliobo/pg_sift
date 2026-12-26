@@ -10,30 +10,28 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::c_host::sift_host_free;
-use crate::f2_fsm_manifest_ffi::fsm_rt_core::alloc_stream_into_inner;
-use crate::f2_fsm_manifest_ffi::fsm_rt_release::alloc_meta_page_top_inner;
-use crate::f2_fsm_manifest_ffi::fsm_rt_sweep::sift_fsm_note_orphans;
-use crate::f2_fsm_manifest_ffi::mf_rt_aux::new_gen_inner;
-use crate::f2d_storage_ffi::abi::{CExtent, CPartDesc, CRelFileLocator};
-use crate::f2d_storage_ffi::compact_core_ffi::vac_maint_api::sift_maint_page_write_cost;
-use crate::f2d_storage_ffi::part_preferred_ffi::{
-    sift_part_preferred_of, sift_part_take_preferred,
-};
-use crate::f2d_storage_ffi::stor_pg::hooks::sift_f2d_rel_locator;
-use crate::f2d_storage_ffi::stor_pg::{
-    SiftF2StorReq, sql_err, st_fast, st_op, st_op_res, stor_globals, stor_rel_info,
-};
-use crate::r3_core_ffi::meta_peek::sift_rs_r3_meta_resolve_minor;
-use crate::r3_f2_fm_ffi::core_ext_vis::sift_rs_extlist_read;
-use crate::r3_f2_fm_ffi::fsm_release_guard::{
+use crate::f2::manifest::core_ext_vis::sift_rs_extlist_read;
+use crate::f2::manifest::fsm_release_guard::{
     sift_fsm_release_blocks_quiet, sift_fsm_release_quiet, sift_rs_uncommitted_guard_alloc_meta,
 };
-use crate::r3_f2_gp_ffi::du_pg::{res_to_status, unit_to_status};
-use crate::r3_f2_gp_ffi::f2_part_ffi::read::sift_part_page_block;
-use crate::r3_f2_gp_ffi::f2_part_ffi::{
+use crate::f2::manifest::fsm_rt_core::alloc_stream_into_inner;
+use crate::f2::manifest::fsm_rt_release::alloc_meta_page_top_inner;
+use crate::f2::manifest::fsm_rt_sweep::sift_fsm_note_orphans;
+use crate::f2::manifest::mf_rt_aux::new_gen_inner;
+use crate::f2::storage::abi::base::{CExtent, CPartDesc, CRelFileLocator};
+use crate::f2::storage::build::du_pg::{res_to_status, unit_to_status};
+use crate::f2::storage::compact::exec_core::vac_maint_api::sift_maint_page_write_cost;
+use crate::f2::storage::granule::part::write_abi::{CPartAdmission, CSecInput};
+use crate::f2::storage::part::base::read::sift_part_page_block;
+use crate::f2::storage::part::base::{
     CBlockReq, CCopySlice, part_header_blk, part_part_gen, part_part_id,
 };
-use crate::r3_f2_gp_ffi::granule_part_ffi::write_abi::{CPartAdmission, CSecInput};
+use crate::f2::storage::part::preferred::{sift_part_preferred_of, sift_part_take_preferred};
+use crate::f2::storage::root::stor_pg::hooks::sift_f2d_rel_locator;
+use crate::f2::storage::root::stor_pg::{
+    SiftF2StorReq, sql_err, st_fast, st_op, st_op_res, stor_globals, stor_rel_info,
+};
+use crate::sys::crt::meta_peek::sift_rs_r3_meta_resolve_minor;
 
 const RELPERSISTENCE_TEMP: i32 = b't' as i32;
 use crate::f2::storage::abi::consts::SIFT_EXTLIST_CAP;
@@ -259,7 +257,7 @@ pub unsafe fn sift_r3_part_ios_exec_slices_try(
     mode: c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut r = crate::f2d_storage_ffi::stor_pg::st_req(10, mode, rel, reqs.cast_mut().cast());
+    let mut r = crate::f2::storage::root::stor_pg::st_req(10, mode, rel, reqs.cast_mut().cast());
     r.u32s[0] = nreqs;
     r.u32s[1] = part_id;
     r.u64s[0] = part_gen;
@@ -436,7 +434,7 @@ pub unsafe fn sift_r3_pf_part_write_cost_try(
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let listed = pages.saturating_sub(u64::from(ninline));
-    let total = 1 + pages + listed.div_ceil(SIFT_EXTLIST_CAP);
+    let total = 1 + pages + listed.div_ceil(SIFT_EXTLIST_CAP as u64);
     unsafe { *out = sift_maint_page_write_cost(rel, total) };
     SiftStatus::Ok
 }

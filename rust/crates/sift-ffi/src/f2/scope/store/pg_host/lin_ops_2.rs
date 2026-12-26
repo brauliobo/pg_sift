@@ -2,40 +2,26 @@
 //! `f2_scope_pg_lin_leaf.c`, `f2_scope_pg_rel.c`, `f2_scope_pg_w4_leaf.c`,
 //! and `f2_scope_pg_w6a_leaf.c`.
 
-#![allow(unused_imports)]
-use core::ffi::{c_char, c_void};
+use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 
-use sift_abi::ffi::{CSiftExtent, CSiftManifestScopeRef};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_manifest::wire::SiftColMetaPageData;
 
-use crate::c_host::{sift_host_alloc, sift_host_free, sift_host_mem_budget_bytes};
+use crate::c_host::sift_host_mem_budget_bytes;
 use crate::f2::cube::abi::{SiftScopeMetaC, SiftScopePairMapC};
-use crate::f2d_storage_ffi::abi_structs::CSiftPartDesc;
-use crate::planner_ir_ffi::pl_cte_leaf::{p_list_free, p_list_len, p_list_nth_oid};
 
-use super::super::dims_p1::CSiftScopeDimPlan;
 use super::super::impact_members::{CSiftScopeMembers, sift_rs_f2b_member_finish};
-use super::super::lineage_handoff::CSiftHandoffAffPart;
-use super::super::lineage_remap::{CScopeGenerationRunV3, CSiftHandoffRemap};
-use super::super::prebuilt_lineage::{CSiftLineageFoldBuf, CSiftLineageLog};
 use super::super::refresh_budget::CSiftF2PartDiff;
-use super::super::store_structs::{CGenMap, CSiftPart};
-use super::super::w6_structs::{CDerivedLedger, CExtVec, CScopeHandoffPlan, CScopeStorageFull};
+use super::super::w6_structs::CScopeStorageFull;
 use super::leaves_a::{
-    sift_pg_buffile_close, sift_pg_buffile_read_exact, sift_pg_buffile_write,
-    sift_pg_mcxt_create_exact, sift_pg_mcxt_switch, sift_pg_rel_is_index, sift_pg_snap_unregister,
-    sift_pg_w4_table_close_nolock, sift_pg_w6b_buffile_create_fs, sift_pg_w6b_buffile_open_fs,
+    sift_pg_mcxt_create_exact, sift_pg_mcxt_switch, sift_pg_snap_unregister,
+    sift_pg_w4_table_close_nolock,
 };
-use super::leaves_b::{sift_pg_f2_store_open, sift_pg_part_blocks, sift_pg_part_open};
-use super::{
-    F2ScopeArgs, host_try_copy, pg_a, pg_b, pg_err_a, pg_q, pg_q_p, sift_col_meta_read,
-    sift_scope_am_pairs,
-};
+use super::leaves_b::sift_pg_f2_store_open;
+use super::{F2ScopeArgs, host_try_copy, pg_a, pg_b, pg_q, pg_q_p, sift_col_meta_read};
 
-#[allow(unused_imports)]
 use super::lin_ops::*;
 
 pub(crate) unsafe fn sift_pg_collect_derived_list(
@@ -93,7 +79,7 @@ pub unsafe extern "C" fn sift_rs_f2b_lin_visit_cb(arg: *mut c_void) {
     let c = unsafe { &mut *arg.cast::<LinVisitCtx>() };
     let mut ix: *mut c_void = ptr::null_mut();
     unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call(c.base, |eb| {
+        crate::f2::storage::common::pg_rs_call(c.base, |eb| {
             super::leaves_b::sift_pg_w4_try_index_open(c.oid, &mut ix, eb)
         });
     }
@@ -105,7 +91,7 @@ pub unsafe extern "C" fn sift_rs_f2b_lin_visit_cb(arg: *mut c_void) {
         return;
     }
     unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call(ix, |eb| {
+        crate::f2::storage::common::pg_rs_call(ix, |eb| {
             super::leaves_a::sift_pg_horizon_vac_begin(ix, eb)
         });
     }
@@ -143,7 +129,7 @@ pub unsafe extern "C" fn sift_rs_f2b_lin_visit_cb(arg: *mut c_void) {
     }
     if st != SiftStatus::Ok {
         unsafe {
-            crate::r3_f2_pc_ffi::pg_rs_call(ix, |out| {
+            crate::f2::storage::common::pg_rs_call(ix, |out| {
                 *out = eb;
                 st
             })
@@ -186,7 +172,7 @@ pub unsafe extern "C" fn sift_rs_f2b_preagg_floor_cb(arg: *mut c_void) {
     let c = unsafe { &mut *arg.cast::<PreaggFloorCtx>() };
     let mut ix: *mut c_void = ptr::null_mut();
     unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call(ptr::null_mut(), |eb| {
+        crate::f2::storage::common::pg_rs_call(ptr::null_mut(), |eb| {
             super::leaves_b::sift_pg_w4_try_index_open(c.oid, &mut ix, eb)
         });
     }
@@ -199,13 +185,13 @@ pub unsafe extern "C" fn sift_rs_f2b_preagg_floor_cb(arg: *mut c_void) {
         let mut ga = F2ScopeArgs::default();
         ga.u[0] = 11;
         ga.p[0] = ix;
-        unsafe { crate::r3_f2_pc_ffi::pg_rs_call(ix, |eb| pg_a(30, &mut ga, eb)) };
+        unsafe { crate::f2::storage::common::pg_rs_call(ix, |eb| pg_a(30, &mut ga, eb)) };
         let g = ga.u[1] != 0;
         let mut im: SiftColMetaPageData = unsafe { core::mem::zeroed() };
         let mut l: crate::f2::preagg::derived_abi::SiftDerivedLedger =
             unsafe { core::mem::zeroed() };
         unsafe {
-            crate::r3_f2_pc_ffi::pg_rs_call(ix, |eb| {
+            crate::f2::storage::common::pg_rs_call(ix, |eb| {
                 host_try_copy(
                     || {
                         im = sift_col_meta_read(ix);
@@ -463,7 +449,7 @@ pub(crate) unsafe fn sift_pg_cur_delta_and_bloom(
                         build: ptr::null_mut(),
                         publication_cost: 0,
                     };
-                    let store = crate::f2_storage::store::sift_f2_store_open(base);
+                    let store = crate::f2::storage::store::sift_f2_store_open(base);
                     let mut cfg: super::super::cfg_structs::CScopeCfgFull = core::mem::zeroed();
                     super::super::scope_open_rt::sift_f2s_storage_cfg(
                         (&raw const stg).cast(),
@@ -621,7 +607,7 @@ pub(crate) unsafe fn sift_pg_cur_lock_and_edits(
                 .cast::<i64>();
             if kp.is_null() {
                 unsafe {
-                    crate::r3_f1_bm_ffi::conn::sift_conn_keys_free((&raw mut changed).cast());
+                    crate::f1::conn::sift_conn_keys_free((&raw mut changed).cast());
                     sift_pg_snap_unregister(snap);
                     super::probe_ops::sift_pg_w5b_scope_tables_unlock(locks);
                 }
@@ -634,7 +620,7 @@ pub(crate) unsafe fn sift_pg_cur_lock_and_edits(
             }
         }
         unsafe {
-            crate::r3_f1_bm_ffi::conn::sift_conn_keys_free((&raw mut changed).cast());
+            crate::f1::conn::sift_conn_keys_free((&raw mut changed).cast());
             sift_pg_snap_unregister(snap);
         }
         if st3 != SiftStatus::Ok {

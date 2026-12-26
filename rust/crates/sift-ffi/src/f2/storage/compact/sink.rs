@@ -1,110 +1,52 @@
 //! Direct Rust host state for `sift-f2-compact::{sink,write_outputs}`
 //! (`CompactJobState`, `CompactOnlineState`, `PgCompact`).
-#![allow(unused_imports)]
 
-pub(crate) use crate::maint_pg_ffi::runtime::sift_maint_objects;
-pub(crate) use crate::maint_pg_ffi::runtime::sift_maint_step_active;
-pub(crate) use crate::r3_core_ffi::crt::misc_host::sift_wal_snapshot_conflict;
-pub(crate) use crate::r3_core_ffi::crt::runtime::sift_part_lock_acquire;
+pub(crate) use crate::sys::crt::host::misc_host::sift_wal_snapshot_conflict;
+pub(crate) use crate::sys::crt::host::runtime::sift_part_lock_acquire;
+pub(crate) use crate::sys::maint::runtime::{sift_maint_objects, sift_maint_step_active};
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::{size_of, zeroed};
 use core::ptr;
 
 use sift_abi::HostMemCtx;
-use sift_abi::format::{SIFT_PART_FLAG_BUILT, SIFT_PART_FLAG_UNFROZEN};
-use sift_abi::pg::INVALID_BLOCK_NUMBER;
-use sift_f2_compact::compact_exec::{compute_granule_ends, plan_write_outputs};
-use sift_f2_compact::sink::{
-    FlushAt, GranuleHost, InputSpan, OutStat, RowsStat, SettledRows, SinkHost, SinkParams,
-};
-use sift_f2_compact::write_outputs::{
-    Deletes, OnlineHost, OnlinePlan, ParOutcome, WriteHost, WriteInputs,
-};
+use sift_f2_compact::compact_exec::compute_granule_ends;
+use sift_f2_compact::sink::SettledRows;
+use sift_f2_compact::write_outputs::OnlinePlan;
 use sift_host::SiftError;
 
-use crate::f2_derived_compact_ffi::compact::{
-    SiftCompactMerge, sift_compact_key_order, sift_compact_merge_begin, sift_compact_merge_next,
-    sift_compact_merge_read, sift_compact_merge_under,
+use crate::f2::scope::store::prebuilt_lineage::CSiftLineageFoldBuf;
+use crate::f2::storage::abi::base::{CExtent, CGranuleDesc, pg_alloc, sift_f2d_mcxt_switch};
+use crate::f2::storage::abi::structs::{
+    CSiftColIn, CSiftColRemap, CSiftCompactCut, CSiftEpochSink, CSiftPart, CSiftPartDesc,
+    CSiftPartSpec, CSiftPartitionEntry, CSiftRowBuf, CSiftRows,
 };
-use crate::f2_derived_compact_ffi::compact_epoch::{
-    sift_epoch_bounds_hold, sift_epoch_cut_splits, sift_epoch_of_row, sift_epoch_part_flag,
-    sift_epoch_sink_ensure, sift_epoch_sink_init, sift_epoch_sink_preagg,
+use crate::f2::storage::compact::core::SiftCompactMerge;
+use crate::f2::storage::compact::corr_row::{CCorrRowBuf, sift_corr_row_attach_draft};
+use crate::f2::storage::compact::dict::{CDictMerge, sift_dict_merge_finish};
+use crate::f2::storage::compact::exec::{CSiftCompactDeletes, CSiftCompactResult};
+use crate::f2::storage::compact::exec_core::ext::sift_compact_open_input;
+use crate::f2::storage::compact::exec_core::pg_try::{
+    CSiftCompactIn, SIFT_MAX_PART_LEVEL, pg_try, pg_try_void, sift_f2c_compact_visit,
 };
-use crate::f2_part_l0_ffi::rowbuf_reorder::sift_rowbuf_drop_if;
-use crate::f2_part_l0_ffi::rowbuf_sort::sift_rowbuf_sort;
-use crate::f2b_scope_ffi::prebuilt_lineage_ffi::CSiftLineageFoldBuf;
-use crate::f2d_storage_ffi::abi::{
-    CExtent, CGranuleDesc, pg_alloc, pg_free, sift_f2d_alloc_huge, sift_f2d_current_mcxt,
-    sift_f2d_mcxt_delete, sift_f2d_mcxt_reset, sift_f2d_mcxt_switch, sift_f2d_repalloc_huge,
-};
-use crate::f2d_storage_ffi::abi_structs::{
-    CSiftColIn, CSiftColRemap, CSiftCompactCut, CSiftEpochSink, CSiftF2Store, CSiftPart,
-    CSiftPartDesc, CSiftPartSpec, CSiftPartitionEntry, CSiftRowBuf, CSiftRows,
-};
-use crate::f2d_storage_ffi::compact_core_ffi::adopt_api::{
-    sift_compact_adopt_deletes, sift_compact_collect_meanwhile, sift_compact_collect_settled_dead,
-    sift_compact_collect_unsettled_dead,
-};
-use crate::f2d_storage_ffi::compact_core_ffi::ext::{
-    sift_compact_adopt_part_dicts, sift_compact_drop_dead_outputs, sift_compact_open_input,
-    sift_compact_output_row_cap, sift_compact_preagg_slack, sift_compact_release_outputs,
-    sift_compact_release_part,
-};
-use crate::f2d_storage_ffi::compact_core_ffi::par_api::sift_compact_par_run;
-use crate::f2d_storage_ffi::compact_core_ffi::pg_try::{
-    CSiftCompactIn, PG_EXCLUSIVE_LOCK, SIFT_F2_LINEAGE_LOCK_BLKNO, SIFT_F2_SPLIT_LOCK_BLKNO,
-    SIFT_MAX_PART_LEVEL, SIFT_PART_CHANGE, pg_try, pg_try_void, sift_f2c_compact_visit,
-    sift_f2c_gate, sift_f2c_holdoff_count, sift_f2c_page_lock, sift_maint_par_commit_lock,
-};
-use crate::f2d_storage_ffi::compact_core_ffi::xform_lineage_api::{
+use crate::f2::storage::compact::exec_core::xform_lineage_api::{
     sift_compact_granule_state_build, sift_compact_lineage_build_full,
     sift_transform_capture_inline_full, sift_transform_draft_capture_full,
-    sift_transform_inline_ok,
 };
-use crate::f2d_storage_ffi::compact_core_ffi::xform_log_api::{
-    sift_transform_commit, sift_transform_dep_hint_begin, sift_transform_needed,
-};
-use crate::f2d_storage_ffi::compact_core_ffi::{
-    sift_compact_any_packed_slot, sift_compact_drop_cols_wide, sift_compact_read_inputs,
-};
-use crate::f2d_storage_ffi::compact_corr_row_ffi::{
-    CCorrRowBuf, sift_corr_row_attach_draft, sift_corr_row_capture_dead,
-    sift_corr_row_diff_after_fold, sift_corr_row_init, sift_corr_row_snapshot_before_fold,
-};
-use crate::f2d_storage_ffi::compact_dict_ffi::{
-    CDictMerge, sift_dict_merge_finish, sift_dict_merge_plan_from,
-};
-use crate::f2d_storage_ffi::compact_exec_ffi::{CSiftCompactDeletes, CSiftCompactResult};
-use crate::f2d_storage_ffi::compact_walk_api::{
-    sift_compact_filter_row, sift_compact_row_bytes_of, sift_compact_rows_stat,
-};
-use crate::f2d_storage_ffi::f2_root_ffi::sift_f2_spec_key_sig;
-use crate::f2d_storage_ffi::hybrid_ops_ffi::sift_compact_hybrid_parts_disjoint;
-use crate::f2d_storage_ffi::pg_prims::{pace_pay, vac_delay_point};
-use crate::f2d_storage_ffi::xform_draft_ffi::CSiftTransformDraft;
-use crate::f2d_storage_ffi::xform_ops_ffi::pg_dup_slice;
-use crate::flip7_core_root::extent::{SiftExtVec, sift_ext_vec_drain};
+use crate::f2::storage::compact::xform_draft::CSiftTransformDraft;
+use crate::f2::storage::compact::xform_ops::pg_dup_slice;
+use crate::f2::storage::l0::rowbuf::api::sift_rowbuf_cluster_compact;
+use crate::f2::storage::l0::rowbuf::buf_granule::sift_rowbuf_rows;
+use crate::f2::storage::l0::rowbuf_sort::sift_rowbuf_sort;
 use crate::guard::opt_slice;
-use crate::r3_core_ffi::CFullTransactionId;
-use crate::r3_core_ffi::memtrack::{
-    CMemTracker, sift_mem_delete_release, sift_mem_release_os, sift_mem_used,
-};
-use crate::r3_core_ffi::xid_cache::{CXidHorizonCache, sift_xid_horizon_init};
-use crate::r3_f2_gp_ffi::delvec_ffi::api::{
-    sift_dv_extents_push, sift_dv_read, sift_dv_stream_len,
-};
-use crate::r3_f2_gp_ffi::rowbuf_ffi::api::{
-    sift_rowbuf_add_granule_mapped, sift_rowbuf_cluster_compact, sift_rowbuf_copy_row,
-    sift_rowbuf_new,
-};
-use crate::r3_f2_gp_ffi::rowbuf_ffi::buf_granule::{sift_rowbuf_free, sift_rowbuf_rows};
+use crate::sys::crt::memtrack::CMemTracker;
+use crate::sys::crt::xid_cache::CXidHorizonCache;
+use crate::sys::root::extent::SiftExtVec;
 
 pub(crate) const SIFT_COMPACT_DICT_SHARE: usize = 8;
-pub(crate) use crate::f2::storage::abi::consts::SIFT_COMPACT_JOIN_ONLY;
-pub(crate) use crate::f2::storage::abi::consts::SIFT_MEM_INIT_BLOCK;
-pub(crate) use crate::f2::storage::abi::consts::SIFT_PARTENTRY_HAS_COL_DELTA;
-use crate::f2::storage::abi::consts::SIFT_TIER_COLD_L2;
-use crate::f2::storage::abi::consts::SIFT_TIER_WARM_L1;
+pub(crate) use crate::f2::storage::abi::consts::{
+    SIFT_COMPACT_JOIN_ONLY, SIFT_MEM_INIT_BLOCK, SIFT_PARTENTRY_HAS_COL_DELTA,
+};
+use crate::f2::storage::abi::consts::{SIFT_TIER_COLD_L2, SIFT_TIER_WARM_L1};
 
 #[repr(C)]
 #[derive(Copy, Clone)]
@@ -115,16 +57,7 @@ pub(crate) struct CSiftGranuleSource {
     pub grows: *const u16,
 }
 
-#[allow(unused_imports)]
 pub(crate) use crate::f2::storage::abi::granule::CGranuleView as CSiftGranuleView;
-
-#[repr(C)]
-#[derive(Copy, Clone)]
-pub(crate) struct CSiftGranuleHdrPrefix {
-    _pad0: u32,
-    pub(crate) nrows: u16,
-    _pad1: [u8; 10],
-}
 
 #[repr(C)]
 #[derive(Copy, Clone)]
@@ -219,7 +152,6 @@ pub(crate) struct CompactOnlineState {
     pub nout: c_int,
     pub parts: *mut CSiftPartDesc,
     pub nparts: c_int,
-    #[allow(dead_code)]
     pub by_gen: [u8; 32],
     pub rel_ext: *mut CExtent,
     pub nrel: c_int,
@@ -242,18 +174,15 @@ pub(crate) struct CompactOnlineState {
     pub derived: [u8; 280],
 }
 
-pub(crate) use crate::f2d_storage_ffi::compact_core_ffi::rust_deps::{
+pub(crate) use crate::f2::storage::compact::exec_core::rust_deps::{
     sift_col_meta_maybe_upgrade_24, sift_compact_join_outputs, sift_compact_join_parts_at_level,
     sift_dict_merge_spec, sift_f2_store_open, sift_f2_unnamed_path_ids, sift_fsm_meta_pool_drain,
     sift_manifest_commit, sift_manifest_find_entry, sift_manifest_require_owners,
 };
 
-pub(crate) use crate::r3_f2_gp_ffi::f2d_rust_hooks::sift_f2d_granule_rows;
+pub(crate) use crate::f2::storage::build::hooks::sift_f2d_granule_rows;
 
-#[inline]
-pub(crate) unsafe fn sift_manifest_new_gen(rel: *mut c_void, n: u32) -> u64 {
-    unsafe { crate::f2::storage::compact::exec_core::adopt_api::sift_manifest_new_gen(rel, n) }
-}
+pub(crate) use crate::f2::storage::compact::exec_core::hybrid_emit_api::sift_manifest_new_gen;
 
 #[inline]
 pub(crate) unsafe fn sift_manifest_read_parts(
@@ -271,7 +200,7 @@ pub(crate) unsafe fn sift_part_granule_dir(
     rel: *mut c_void,
     part: *const CSiftPart,
 ) -> *mut CGranuleDesc {
-    (unsafe { crate::r3_col_ffi::gran_tramps_b::sift_part_granule_dir(rel, part.cast()) }).cast()
+    (unsafe { crate::col::gran::tramps_b::sift_part_granule_dir(rel, part.cast()) }).cast()
 }
 
 #[inline]
@@ -279,29 +208,10 @@ pub(crate) unsafe fn sift_part_codec_dicts(
     rel: *mut c_void,
     part: *const CSiftPart,
 ) -> *const c_void {
-    unsafe { crate::r3_col_ffi::gran_tramps_b::sift_part_codec_dicts(rel, part.cast()) }
+    unsafe { crate::col::gran::tramps_b::sift_part_codec_dicts(rel, part.cast()) }
 }
 
-#[inline]
-pub(crate) unsafe fn sift_part_read_granule_into(
-    rel: *mut c_void,
-    part: *const CSiftPart,
-    g: u32,
-    want: *const bool,
-    gd: *const CGranuleDesc,
-    dst: *mut c_char,
-) {
-    unsafe {
-        crate::r3_col_ffi::gran_tramps_b::sift_part_read_granule_into(
-            rel,
-            part.cast(),
-            g,
-            want,
-            gd.cast(),
-            dst,
-        )
-    };
-}
+pub(crate) use crate::f2::storage::compact::exec_core::hybrid_dict_api::sift_part_read_granule_into;
 
 #[inline]
 pub(crate) unsafe fn sift_granule_open_part(
@@ -312,28 +222,12 @@ pub(crate) unsafe fn sift_granule_open_part(
     gd: *const CGranuleDesc,
 ) -> CSiftGranuleView {
     let r = unsafe {
-        crate::r3_col_ffi::gran_tramps_b::sift_granule_open_part(
-            rel,
-            part.cast(),
-            rec,
-            len,
-            gd.cast(),
-        )
+        crate::col::gran::tramps_b::sift_granule_open_part(rel, part.cast(), rec, len, gd.cast())
     };
     unsafe { core::ptr::read((&raw const r).cast()) }
 }
 
-#[inline]
-pub(crate) unsafe fn sift_part_read_vers(
-    rel: *mut c_void,
-    part: *const CSiftPart,
-    dir: *const CGranuleDesc,
-    g: u32,
-) -> *mut c_void {
-    unsafe {
-        crate::r3_col_ffi::gran_tramps_b::sift_part_read_vers(rel, part.cast(), dir.cast(), g)
-    }
-}
+pub(crate) use crate::f2::storage::compact::exec_core::hybrid_init_api::sift_part_read_vers;
 
 #[inline]
 pub(crate) unsafe fn sift_part_write_rows(
@@ -346,7 +240,7 @@ pub(crate) unsafe fn sift_part_write_rows(
 ) -> CSiftPartDesc {
     {
         let _r = unsafe {
-            crate::r3_col_ffi::gran_tramps_b::sift_part_write_rows(
+            crate::col::gran::tramps_b::sift_part_write_rows(
                 rel,
                 part_id,
                 part_gen,
@@ -362,45 +256,18 @@ pub(crate) unsafe fn sift_part_write_rows(
 #[inline]
 pub(crate) unsafe fn sift_derived_list_prepare(
     rel: *mut c_void,
-) -> crate::f2d_storage_ffi::compact_core_ffi::pg_try::CDerivedBuildViewBuf {
+) -> crate::f2::storage::compact::exec_core::pg_try::CDerivedBuildViewBuf {
     {
         let _r = unsafe { crate::f2::preagg::lookup_host_rs::sift_derived_list_prepare(rel) };
         unsafe { core::ptr::read((&raw const _r).cast()) }
     }
 }
 
-#[inline]
-pub(crate) unsafe fn sift_derived_list_view_end(view: *mut c_void) {
-    unsafe { crate::f2::preagg::lookup_host_rs::sift_derived_list_view_end(view.cast()) };
-}
+pub(crate) use crate::f2::storage::compact::exec_core::batch_api::sift_derived_list_view_end;
 
-#[inline]
-pub(crate) unsafe fn sift_f2s_bridge_needed(rel: *mut c_void) -> bool {
-    unsafe { crate::f2::scope::store::bridge_rt::sift_f2s_bridge_needed(rel) }
-}
+pub(crate) use crate::f2::storage::compact::exec_core::batch_api::sift_f2s_bridge_needed;
 
-#[inline]
-pub(crate) unsafe fn sift_f2s_bridge_begin(
-    rel: *mut c_void,
-    part_id: u64,
-    inputs: *const c_char,
-    stride: usize,
-    nold: c_int,
-    outputs: *const CSiftPartDesc,
-    nnew: c_int,
-) -> c_int {
-    unsafe {
-        crate::f2::scope::store::bridge_rt::sift_f2s_bridge_begin(
-            rel,
-            part_id,
-            inputs.cast(),
-            stride,
-            nold,
-            outputs.cast(),
-            nnew,
-        )
-    }
-}
+pub(crate) use crate::f2::storage::compact::exec_core::batch_api::sift_f2s_bridge_begin;
 
 #[allow(clippy::too_many_arguments)]
 #[inline]
@@ -446,15 +313,12 @@ pub(crate) unsafe fn sift_f2s_lineage_attach_run(
     };
 }
 
-#[inline]
-pub(crate) unsafe fn sift_f2s_lineage_abort(rel: *mut c_void, lineage: *mut c_void) {
-    unsafe { crate::f2::scope::store::lineage_api::sift_f2s_lineage_abort(rel, lineage) };
-}
-pub(crate) use crate::f2d_storage_ffi::compact_core_ffi::f2cv_op::sift_f2c_mem_cx_allocated;
+pub(crate) use crate::f2::storage::compact::exec_core::compact_api::sift_f2s_lineage_abort;
+pub(crate) use crate::f2::storage::compact::exec_core::f2cv_op::sift_f2c_mem_cx_allocated;
 #[cfg(feature = "testing")]
-pub(crate) use crate::f2d_storage_ffi::compact_core_ffi::f2cv_op::sift_f2c_test_compact_delete_pending;
+pub(crate) use crate::f2::storage::compact::exec_core::f2cv_op::sift_f2c_test_compact_delete_pending;
 
-pub(crate) use crate::f2::storage::compat::f2d_storage_ffi::compact_core_ffi::pg_leaves::{
+pub(crate) use crate::f2::storage::compact::exec_core::pg_leaves::{
     sift_f2c_col_delta_anchor_flags, sift_f2c_edit_init_online, sift_f2c_edit_set_publish,
     sift_f2c_fold_apply, sift_f2c_fold_commit, sift_f2c_fold_finish, sift_f2c_fold_folds_part,
     sift_f2c_fold_leaves, sift_f2c_fold_open, sift_f2c_fold_prepare, sift_f2c_fold_row_tids_fn,
@@ -800,25 +664,6 @@ impl<'a> PgCompact<'a> {
     }
 }
 
-#[inline]
-pub(crate) unsafe fn sift_mem_allocset_create(
-    parent: *mut HostMemCtx,
-    name: *const core::ffi::c_char,
-) -> *mut HostMemCtx {
-    // SAFETY: forwards opaque PG MemoryContext pointer across `HostMemCtx` alias.
-    unsafe {
-        crate::r3_core_ffi::crt::runtime_ext::sift_mem_allocset_create(parent.cast(), name).cast()
-    }
-}
+pub(crate) use crate::f2::storage::compact::exec_core::adopt_api::sift_mem_allocset_create;
 
-#[inline]
-pub(crate) unsafe fn sift_mem_allocset_exact_create(
-    parent: *mut HostMemCtx,
-    name: *const core::ffi::c_char,
-) -> *mut HostMemCtx {
-    // SAFETY: forwards opaque PG MemoryContext pointer across `HostMemCtx` alias.
-    unsafe {
-        crate::r3_core_ffi::crt::runtime_ext::sift_mem_allocset_exact_create(parent.cast(), name)
-            .cast()
-    }
-}
+pub(crate) use crate::f2::storage::compact::exec_core::batch_api::sift_mem_allocset_exact_create;

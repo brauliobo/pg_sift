@@ -1,7 +1,7 @@
 //! Plan-time cube contract, required-dim validation, calendar/qual checks, and row-elems
 //! replacing `src/col/f2/agg/map_preagg_contract.c`.
 
-pub(crate) use crate::f2e_f2agg_ffi::leaf_f2e::{
+pub(crate) use crate::f2::agg::leaf::ops::{
     sift_pg_map_elem_cells_ok_f2, sift_pg_map_elem_eval_open, sift_pg_map_family_meta_read,
     sift_pg_map_quals_cal_aligned, sift_pg_map_quals_varattnos,
 };
@@ -20,52 +20,44 @@ use sift_f2_agg::map_preagg::contract_emit::{
 };
 
 use super::{CMapCubeCoverage, CMapEnumBindCtx, map_enum_bind_rs, map_plan_match_cubes_rs};
-use crate::agg_exec_f2_ffi::expr_str::CSiftAggCol;
-use crate::f2_part_l0_ffi::zone_verdict::SiftColDef;
-use crate::f2d_storage_ffi::abi_structs::CSiftColSchema;
-use crate::f2e_f2agg_ffi::map_abi::{
+use crate::agg_core::exec::expr_str::CSiftAggCol;
+use crate::f2::agg::common::{err_failed, finish_out};
+use crate::f2::agg::map::abi::{
     CMapBind, CMapBindLayout, CMapFamilyMeta, CMapPreagg, CMapPreaggCubeStats, CMapPreaggIndexSpec,
     CMapPreaggStored, SIFT_PREAGG_MAX_CUBES,
 };
-use crate::f2e_f2agg_ffi::map_dim_ffi::init::{
+use crate::f2::agg::map::dim::init::{
     map_notnull_col_rs, sift_pg_map_cells_attr_input_ok, sift_pg_map_cells_month_key_ok,
     sift_pg_map_host_schema, sift_pg_map_list_free, sift_pg_map_list_nth,
     sift_pg_map_month_expr_derive, sift_pg_map_month_expr_jexpr,
     sift_pg_map_month_invariant_derive, sift_pg_map_pgexpr_vars, sift_pg_map_var_attno,
 };
-use crate::f2e_f2agg_ffi::map_emit_ffi::part::sift_pg_map_list_len;
-use crate::f2e_f2agg_ffi::map_helpers::{
+use crate::f2::agg::map::emit::part::sift_pg_map_list_len;
+use crate::f2::agg::map::kmap::{CSiftAggPgItem, sift_agg_pgexpr_item};
+use crate::f2::agg::map_helpers::{
     map_any_month_dim, map_key_bin, map_vatt_is_json, map_vatt_leaf, preagg_day_dim_for_col,
     preagg_is_month_dim_for_col,
 };
-use crate::f2e_f2agg_ffi::map_kmap_ffi::{CSiftAggPgItem, sift_agg_pgexpr_item};
-use crate::f2e_f2agg_ffi::preagg_dist::sift_agg_preagg_find_dim_kind;
-use crate::f2e_f2agg_ffi::preagg_elem::dicts::{
+use crate::f2::agg::preagg::dist::sift_agg_preagg_find_dim_kind;
+use crate::f2::agg::preagg::elem::dicts::{
     sift_agg_preagg_find_dim, sift_agg_preagg_find_meas, sift_agg_preagg_fn_map,
     sift_agg_preagg_fn_ok,
 };
-use crate::f2e_f2agg_ffi::preagg_elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
+use crate::f2::agg::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
+use crate::f2::storage::abi::structs::CSiftColSchema;
+use crate::f2::storage::l0::zone_verdict::SiftColDef;
 use crate::r3_aex_ffi::agg_abi::CSiftAggSpec;
-use crate::r3_f2as_ffi::{err_failed, finish_out};
 
-use crate::abi::SAGG_J_LEFT_EQUI;
-use crate::abi::SAGG_SRC_ATTR;
-#[allow(unused_imports)]
 use crate::abi::consts::SAGG_J_RANGE_SMALL;
-use crate::f2::agg::consts::SAGG_SRC_DIM;
-use crate::f2::agg::consts::SAGG_SRC_ELEM;
-use crate::f2::agg::consts::SIFT_AGG_JOINED_DIM;
-use crate::f2::agg::consts::SVD_PG_EXPR;
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_PREAGG_GRANULE;
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_PREAGG_PART;
-const SIFT_PREAGG_RAW_ROW_ELEMS: f64 = 2.5;
-use crate::f2::agg::consts::SIFT_DATEBIN_DAY;
-use crate::f2::agg::consts::SIFT_DATEBIN_MONTH;
-use crate::f2::agg::consts::SIFT_DATEBIN_QUARTER;
-use crate::f2::agg::consts::SIFT_DATEBIN_WEEK;
-use crate::f2::agg::consts::SIFT_DATEBIN_YEAR;
+use crate::abi::{SAGG_J_LEFT_EQUI, SAGG_SRC_ATTR};
+use crate::f2::agg::consts::{SAGG_SRC_DIM, SAGG_SRC_ELEM, SIFT_AGG_JOINED_DIM, SVD_PG_EXPR};
+use crate::f2::consts::{SIFT_PREAGG_GRANULE, SIFT_PREAGG_PART};
+
+use crate::f2::agg::consts::{
+    SIFT_DATEBIN_DAY, SIFT_DATEBIN_MONTH, SIFT_DATEBIN_QUARTER, SIFT_DATEBIN_WEEK,
+    SIFT_DATEBIN_YEAR,
+};
+use crate::f2::consts::SIFT_PREAGG_RAW_ROW_ELEMS;
 const SIFT_DATEBIN_HOUR: i64 = 3_600_000_000;
 const SIFT_DATEBIN_MINUTE: i64 = 60_000_000;
 
@@ -163,7 +155,7 @@ pub(crate) unsafe fn map_cube_time_grain(
                 0
             }
         } else {
-            match crate::f2e_f2agg_ffi::preagg_trunc_stride(kind) {
+            match crate::f2::agg::common::preagg_trunc_stride(kind) {
                 SIFT_DATEBIN_YEAR => 1,
                 SIFT_DATEBIN_QUARTER => 2,
                 SIFT_DATEBIN_MONTH => 3,

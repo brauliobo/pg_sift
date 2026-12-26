@@ -3,33 +3,31 @@
 
 use core::ffi::c_void;
 use core::mem::size_of;
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 use std::sync::Arc;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_agg::unnest::r3_exec::{copy_bits_shifted, copy_valid_bits, par_threads_fit};
 use sift_vec::VEC_WORDS;
 
-use crate::agg_exec_f2_ffi::{CSiftVec, SVEC_DICT32, SVEC_STRVIEW};
+use crate::agg_core::exec::gather::sift_gather_width;
+use crate::agg_core::exec::{CSiftGranuleDict, CSiftVec, SVEC_DICT32, SVEC_STRVIEW};
 use crate::agg1_exec_ffi::par_group::CSiftParGroupHooks;
 use crate::agg1_exec_ffi::par_group_p2::{sift_par_group_create, sift_par_group_ops};
 use crate::agg1_exec_ffi::par_wordsink::CSiftParWordShape;
-use crate::core_runtime::shm_par::CShmErr;
-use crate::f2::scope::legacy_r3::check_interrupts;
+use crate::f2::agg::sink::slice::CSiftF2ElemStream;
+use crate::f2::scope::common::check_interrupts;
 use crate::f2::scope::unnest::dict_map::dict_fill_slot_inner;
 use crate::f2::scope::unnest::par_gen::{
     UnParPlan, UnParWorker, build_par_plan, par_gen_fill, par_gen_fold,
 };
 use crate::f2::scope::unnest::run::abi::*;
 use crate::f2::scope::unnest::run::{par_elem_keep, par_fold_slot, par_next_batch, par_redo};
-use crate::flip5_agg_exec::CSiftGranuleDict;
-use crate::flip5_agg_exec::gather::sift_gather_width;
 use crate::r3_aex_ffi::agg_abi::CSiftAggSpec;
 use crate::r3_aex_ffi::par_pin_ffi::sift_par_unnest_shape;
-use crate::r3_csys_ffi::par_morsel::{CParCfg, CParOps, sift_rs_par_run};
-use crate::r3_csys_ffi::par_pool::sift_par_pool_threads;
-use crate::r3_f2as_ffi::sink_ext_slice::CSiftF2ElemStream;
+use crate::sys::csys::par_morsel::{CParCfg, CParOps, sift_rs_par_run};
+use crate::sys::csys::par_pool::sift_par_pool_threads;
+use crate::sys::runtime::shm_par::CShmErr;
 
 pub(crate) mod gen_types;
 mod slot;
@@ -409,9 +407,9 @@ unsafe extern "C" fn grp_fill_cb(
     worker: i32,
     lo: u32,
     _hi: u32,
-    _scratch: *mut crate::flip5_agg_exec::group_cmp::CSiftArena,
+    _scratch: *mut crate::agg_core::exec::group_cmp::CSiftArena,
     out: *mut crate::agg1_exec_ffi::par_group::CSiftParGroupBatch,
-    err: *mut crate::flip5_agg_exec::par_tseries::CSiftErr,
+    err: *mut crate::agg_core::exec::par_tseries::CSiftErr,
 ) -> bool {
     let r = unsafe { &mut *ctx.cast::<UnParState>() };
     let sl = &r.slots[(lo as usize) % r.nslots];
@@ -434,7 +432,7 @@ unsafe extern "C" fn grp_fill_cb(
 unsafe extern "C" fn grp_emit_cb(
     ctx: *mut c_void,
     worker: i32,
-    row: *const crate::flip5_agg_exec::par_group_key::CSiftParGroupRow,
+    row: *const crate::agg_core::exec::par_group_key::CSiftParGroupRow,
 ) {
     let r = unsafe { &*ctx.cast::<UnParState>() };
     unsafe { sift_agg_gsink_emit(r.sink, worker, row.cast()) };
@@ -487,7 +485,7 @@ unsafe extern "C" fn op_phase1_cb(
     t: i32,
     lo: u32,
     hi: u32,
-    sc: *mut crate::core_runtime::shm_par::CShmArena,
+    sc: *mut crate::sys::runtime::shm_par::CShmArena,
     d: *mut u32,
     e: *mut CShmErr,
 ) -> bool {
@@ -511,7 +509,7 @@ unsafe extern "C" fn op_phase2_cb(
     ctx: *mut c_void,
     t: i32,
     p: u32,
-    w: *mut crate::core_runtime::shm_par::CShmArena,
+    w: *mut crate::sys::runtime::shm_par::CShmArena,
     e: *mut CShmErr,
 ) -> bool {
     let r = unsafe { &*ctx.cast::<UnParState>() };
@@ -525,7 +523,7 @@ unsafe extern "C" fn op_finish_cb(ctx: *mut c_void) {
 
 unsafe extern "C" fn op_ovf_cb(
     _ctx: *mut c_void,
-    _l: *const crate::r3_csys_ffi::par_morsel::CParRange,
+    _l: *const crate::sys::csys::par_morsel::CParRange,
     _n: u32,
 ) {
 }

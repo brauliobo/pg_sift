@@ -3,48 +3,38 @@
 
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::{size_of, zeroed};
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_abi::SiftErrBuf;
 use sift_abi::format::{SIFT_PAGE_PAYLOAD, SIFT_PART_FLAG_INLINE_STREAM};
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_f2_wire::page::crc32c;
-use sift_f2_wire::tags::SiftSectionTag;
 use sift_host::SiftError;
 
-use crate::f2c_preagg_derived_ffi::derived_abi::SiftDerivedLedger;
-use crate::f2d_storage_ffi::abi::{
+use crate::f2::preagg::derived_abi::SiftDerivedLedger;
+use crate::f2::storage::abi::base::{
     CSecDirEntry, SIFT_SEC_FLAG_COMPRESSED, SIFT_SEC_FLAG_INLINE, SIFT_SEC_FLAG_NO_CRC,
     SIFT_SEC_FLAG_REQUIRED, pg_free,
 };
-use crate::f2d_storage_ffi::abi_structs::{CSiftPart, CSiftPartDesc, CSiftPartitionEntry};
-use crate::f2d_storage_ffi::granule_abi::{CChunkRef, CGranuleHeader, CGranuleView, SIFT_ENC_MASK};
-use crate::f2d_storage_ffi::granule_core_ffi::{
-    sift_rs_granule_open_part, sift_rs_granule_visit_wide,
-};
-use crate::f2d_storage_ffi::test_sql::common::{
+use crate::f2::storage::abi::granule::{CChunkRef, CGranuleHeader, CGranuleView, SIFT_ENC_MASK};
+use crate::f2::storage::abi::structs::{CSiftPart, CSiftPartDesc, CSiftPartitionEntry};
+use crate::f2::storage::granule::core::{sift_rs_granule_open_part, sift_rs_granule_visit_wide};
+use crate::f2::storage::granule::part::write_abi::{CPartIn, CSecInput};
+use crate::f2::storage::l0::delvec::CDvHeaderData;
+use crate::f2::storage::l0::ops::shard_dir::sift_l0_page_is_dir;
+use crate::f2::storage::part::base::read::sift_part_page_block;
+use crate::f2::storage::test_sql::common::{
     col_meta_read, manifest_new_gen, part_l0_head_rs, part_open_desc_rs, part_open_rs,
     part_read_granule_rs, part_section_rs, part_write_rs, read_all_partitions, read_parts_vec,
 };
-use crate::f2d_storage_ffi::test_sql::core::CScopeRef;
-use crate::f2d_storage_ffi::test_sql::host::{
+use crate::f2::storage::test_sql::core::CScopeRef;
+use crate::f2::storage::test_sql::host::{
     BUF_LOCK_EXCL, BufPin, F2tCall, LOCK_NO, LOCK_ROW_EXCL, RelGuard, SqlRet, arg_bool, arg_i32,
     check_st, err_msg, host_call,
 };
-use crate::r3_f2_gp_ffi::delvec_ffi::CDvHeaderData;
-use crate::r3_f2_gp_ffi::f2_part_ffi::read::sift_part_page_block;
-use crate::r3_f2_gp_ffi::granule_part_ffi::write_abi::{CPartIn, CSecInput};
-use crate::r3_f2_gp_ffi::l0_ffi::shard_dir::sift_l0_page_is_dir;
 
-#[allow(unused_imports)]
 use crate::abi::consts::SEC_GRANULES;
-#[allow(unused_imports)]
-use crate::f2::consts::SEC_DELVEC;
-#[allow(unused_imports)]
-use crate::f2::consts::SEC_SCOPE_HDR;
-#[allow(unused_imports)]
-use crate::f2::consts::SEC_SCOPE_ROOT;
+use crate::f2::consts::{SEC_DELVEC, SEC_SCOPE_HDR, SEC_SCOPE_ROOT};
 
 const F2T_SCOPEREF_HELD: u8 = 1 | 2 | 4;
 const F2T_L0_DIR_HEAPREF: u16 = 1 << 0;
@@ -444,7 +434,7 @@ pub(super) fn write_rewritten_part(
     rel: *mut c_void,
     part_id: u32,
     level: u8,
-    hdr: &crate::f2d_storage_ffi::abi::CPartHeaderData,
+    hdr: &crate::f2::storage::abi::base::CPartHeaderData,
     min_xid: u64,
     max_xid: u64,
     secdir: &[CSecDirEntry],

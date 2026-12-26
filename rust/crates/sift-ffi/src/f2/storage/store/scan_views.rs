@@ -11,12 +11,11 @@ use sift_f2_part::store_scan::{
 };
 use sift_host::SiftError;
 
-use crate::f2_store::l0::zone_verdict::SiftZone;
-use crate::f2d_storage_ffi::abi_structs::CSiftF2Store;
-use crate::f2d_storage_ffi::part_pin_scan_ffi::sift_f2_exc_has;
-use crate::f2d_storage_ffi::part_vis_ffi::sift_vis_part_class;
-use crate::f2e_f2agg_ffi::pred::CColView;
-use crate::r3_f2_fm_ffi::col_delta_overlay::iter::sift_col_delta_find_row;
+use crate::f2::manifest::col_delta_overlay::iter::sift_col_delta_find_row;
+use crate::f2::storage::abi::structs::{CColView, CSiftF2Store};
+use crate::f2::storage::l0::zone_verdict::SiftZone;
+use crate::f2::storage::part::pin_scan::sift_f2_exc_has;
+use crate::f2::storage::part::vis::sift_vis_part_class;
 
 use super::leaf_is_path_impl;
 use super::pg_ops::{

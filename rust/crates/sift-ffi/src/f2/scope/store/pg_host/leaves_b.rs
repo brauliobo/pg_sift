@@ -1,25 +1,15 @@
 //! Thin Rust leaf wrappers backed by `sift_f2s_pg_op_b` and direct `sift-ffi`
 //! calls inside `host_try_copy` (`SIFT_HOST_TRY`).
 
-#![allow(unused_imports)]
 use core::ffi::{c_char, c_void};
 use core::ptr;
 
-use sift_abi::ffi::{CSiftExtent, CSiftGranuleDesc, CSiftManifestScopeRef, CSiftSecDirEntry};
+use sift_abi::ffi::{CSiftExtent, CSiftManifestScopeRef, CSiftSecDirEntry};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_manifest::wire::SiftColMetaPageData;
 
-use crate::f2d_storage_ffi::abi_structs::{CSiftPartDesc, CSiftPartTailView, CSiftPartitionEntry};
-
-use super::super::cfg_structs::{
-    CF2Store, CGranuleView, CPartDict, CPreaggPartPrefix, CRowBuf, CScopeMapMeasures, CScopeSpec,
-};
-use super::super::map_cells::{CSiftGranuleDict, CSiftStrCell};
-use super::super::scope_open_rt::CScopeLayoutFull;
-use super::super::store_structs::{CManifestRead, CSiftPartMove, CSourcePage};
-use super::super::structs::{CScopeDv, CScopeDvGran, CScopeParts};
-use super::super::w5a_structs::{CChainStamp, CPlanSnapshot, CTimeStride};
-use super::super::w6_structs::{CDerivedLedger, CDerivedLinkHeader, CDerivedRecord, CExtVec};
+use super::super::cfg_structs::CF2Store;
+use super::super::store_structs::{CManifestRead, CSiftPartMove};
 use super::{F2ScopeArgs, host_try_copy, pg_b, sift_col_meta_read};
 
 /* ---- Direct `host_try_copy` wrappers around Rust-already `sift-ffi` functions ---- */
@@ -36,7 +26,7 @@ pub(crate) unsafe fn sift_pg_part_open(
         *out = ptr::null_mut();
         host_try_copy(
             || {
-                *out = crate::r3_f2_gp_ffi::f2_part_ffi::format_exports::sift_part_open(
+                *out = crate::f2::storage::part::base::format_exports::sift_part_open(
                     rel, blk, gen_id, part_id,
                 )
                 .cast();
@@ -57,7 +47,7 @@ pub(crate) unsafe fn sift_pg_part_open_desc(
         *out = ptr::null_mut();
         host_try_copy(
             || {
-                *out = crate::r3_f2_gp_ffi::f2_part_ffi::api::sift_part_open_desc(
+                *out = crate::f2::storage::part::base::api::sift_part_open_desc(
                     rel,
                     d.cast(),
                     part_id,
@@ -82,7 +72,7 @@ pub(crate) unsafe fn sift_pg_part_read_sec(
         *bytes_out = 0;
         host_try_copy(
             || {
-                *ptr_out = crate::r3_f2_gp_ffi::f2_part_ffi::api::sift_part_read_section(
+                *ptr_out = crate::f2::storage::part::base::api::sift_part_read_section(
                     rel,
                     part.cast(),
                     tag,
@@ -107,7 +97,7 @@ pub(crate) unsafe fn sift_pg_part_read_sec_bytes(
     unsafe {
         host_try_copy(
             || {
-                crate::r3_f2_gp_ffi::f2_part_ffi::api::sift_part_read_section_bytes(
+                crate::f2::storage::part::base::api::sift_part_read_section_bytes(
                     rel,
                     part.cast(),
                     sec.cast(),
@@ -133,7 +123,7 @@ pub(crate) unsafe fn sift_pg_part_blocks(
         host_try_copy(
             || {
                 *ext_out =
-                    crate::r3_f2_gp_ffi::f2_part_ffi::api::sift_part_blocks(part.cast(), n_out)
+                    crate::f2::storage::part::base::api::sift_part_blocks(part.cast(), n_out)
                         .cast();
             },
             err,
@@ -153,7 +143,7 @@ pub(crate) unsafe fn sift_pg_part_move_tail<M>(
     unsafe {
         host_try_copy(
             || {
-                let mv = crate::r3_f2_gp_ffi::f2_part_ffi::api::sift_part_move_tail(
+                let mv = crate::f2::storage::part::base::api::sift_part_move_tail(
                     rel,
                     part.cast(),
                     cut,
@@ -184,7 +174,7 @@ pub(crate) unsafe fn sift_pg_part_move_tail_guarded(
     unsafe {
         host_try_copy(
             || {
-                let mv = crate::r3_f2_gp_ffi::f2_part_ffi::api::sift_part_move_tail_guarded(
+                let mv = crate::f2::storage::part::base::api::sift_part_move_tail_guarded(
                     rel,
                     part.cast(),
                     cut,
@@ -212,7 +202,7 @@ pub(crate) unsafe fn sift_pg_col_meta_tail_apply(
     unsafe {
         host_try_copy(
             || {
-                crate::f2d_storage_ffi::f2_meta_plan_ffi::sift_col_meta_tail_apply(
+                crate::f2::storage::meta::plan::sift_col_meta_tail_apply(
                     page.cast(),
                     compat_bit,
                     mask,
@@ -238,7 +228,7 @@ pub(crate) unsafe fn sift_pg_col_meta_read_tail(
     unsafe {
         host_try_copy(
             || {
-                let m = crate::f2d_storage_ffi::f2_meta_plan_ffi::sift_col_meta_read_tail(
+                let m = crate::f2::storage::meta::plan::sift_col_meta_read_tail(
                     index,
                     buf.cast(),
                     cap,
@@ -260,7 +250,7 @@ pub(crate) unsafe fn sift_pg_col_meta_upgrade_minor(
     let _ = unsafe {
         host_try_copy(
             || {
-                crate::f2d_storage_ffi::f2_root_rel_ffi::meta::sift_col_meta_upgrade_minor(
+                crate::f2::storage::root::rel::meta::sift_col_meta_upgrade_minor(
                     rel, minor, compat,
                 );
             },
@@ -429,10 +419,8 @@ pub(crate) unsafe fn sift_pg_w6b_settled_manifest(
         host_try_copy(
             || {
                 let sp = &raw const (*(store.cast::<CF2Store>())).spec;
-                let r = crate::f2d_storage_ffi::f2_root_dml_ffi::write::sift_f2_settled_manifest(
-                    rel,
-                    sp.cast(),
-                );
+                let r =
+                    crate::f2::storage::root::dml::write::sift_f2_settled_manifest(rel, sp.cast());
                 ptr::copy_nonoverlapping(
                     (&raw const r).cast::<u8>(),
                     out.cast::<u8>(),
@@ -456,13 +444,12 @@ pub(crate) unsafe fn sift_pg_w6b_try_settled_manifest(
         host_try_copy(
             || {
                 let sp = &raw const (*(store.cast::<CF2Store>())).spec;
-                *ok_out =
-                    crate::f2d_storage_ffi::f2_root_dml_ffi::write::sift_f2_try_settled_manifest(
-                        rel,
-                        sp.cast(),
-                        budget,
-                        out.cast(),
-                    );
+                *ok_out = crate::f2::storage::root::dml::write::sift_f2_try_settled_manifest(
+                    rel,
+                    sp.cast(),
+                    budget,
+                    out.cast(),
+                );
             },
             err,
         )
@@ -559,7 +546,7 @@ pub(crate) unsafe fn sift_pg_tail_write_below_cut(
     unsafe {
         host_try_copy(
             || {
-                let _ = crate::f2d_storage_ffi::f2_tail_ffi::sift_tail_write_below_cut(
+                let _ = crate::f2::storage::root::tail::sift_tail_write_below_cut(
                     rel, need, cut, guard, cb, arg,
                 );
             },
@@ -750,9 +737,6 @@ pub(crate) unsafe fn sift_pg_derived_ledger_account_part<L, R>(
     }
 }
 
-#[allow(unused_imports)]
 pub(crate) use super::leaves_b_2::*;
-#[allow(unused_imports)]
 pub(crate) use super::leaves_b_3::*;
-#[allow(unused_imports)]
 pub(crate) use super::leaves_b_4::*;

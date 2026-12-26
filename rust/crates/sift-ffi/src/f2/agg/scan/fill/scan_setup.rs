@@ -30,29 +30,24 @@ use super::{
     AGG_DCAP_GROUP, CAggBin, CAggCol, CAggScan, SIFT_AGG_SCORE_ATTNO, SIFT_VEC_ALIGN, SIFT_VEC_PAD,
     cols_setup_impl, spec_fvec,
 };
-use crate::agg_exec_f2_ffi::CSiftVec;
-use crate::agg_exec_f2_ffi::expr_str::{CSiftAggCol, CSiftAggDerive};
+use crate::agg_core::exec::CSiftVec;
+use crate::agg_core::exec::expr_str::{CSiftAggCol, CSiftAggDerive};
 use crate::agg1_exec_ffi::agg_class_of_oid;
-use crate::f2_part_l0_ffi::zone_verdict::SiftColDef;
-use crate::f2e_f2agg_ffi::host_alloc_in;
+use crate::f2::agg::common::{err_failed, err_status, host_alloc_in};
+use crate::f2::storage::common::pg_rs_call;
+use crate::f2::storage::l0::zone_verdict::SiftColDef;
 use crate::r3_aex_ffi::agg_abi::{CSiftAggExt, CSiftAggSpec};
 use crate::r3_aex_ffi::topn_rows::sift_agg_rows_code_key;
 use crate::r3_apv_ffi::pipe_ffi::exports::{sift_agg_pipe_dim_slot, sift_agg_vec_col};
 use crate::r3_apv_ffi::vexpr_plan_ffi::CSiftAggInCol;
-use crate::r3_f2_pc_ffi::pg_rs_call;
-use crate::r3_f2as_ffi::{err_failed, err_status};
 
 pub(super) use crate::abi::SAGG_SRC_ATTR;
-#[allow(unused_imports)]
 use crate::abi::consts::SIFT_AGG_SCALE_DATUM;
-use crate::f2::agg::consts::SAGG_SRC_DIM;
-use crate::f2::agg::consts::SAGG_SRC_ELEM;
-use crate::f2::agg::consts::SIFT_AGG_JVIRT_VATT;
-use crate::f2::agg::consts::SIFT_COL_ARRLEN_LANES;
+use crate::f2::agg::consts::{
+    SAGG_SRC_DIM, SAGG_SRC_ELEM, SIFT_AGG_JVIRT_VATT, SIFT_COL_ARRLEN_LANES,
+};
 pub(super) const SVD_NUM_EXPR: u32 = 6;
-pub(super) use crate::f2::agg::consts::SIFT_AGG_MAX_COLS;
-pub(super) use crate::f2::agg::consts::SIFT_COL_MAX_LANES;
-pub(super) use crate::f2::agg::consts::SVD_PG_EXPR;
+pub(super) use crate::f2::agg::consts::{SIFT_AGG_MAX_COLS, SIFT_COL_MAX_LANES, SVD_PG_EXPR};
 pub(super) const SIZEOF_SIFT_I256: usize = 32;
 
 pub(super) struct SyncVec(pub CSiftVec);
@@ -93,10 +88,7 @@ pub(super) unsafe fn sift_agg_spec_pg_inputs(spec: *const CSiftAggSpec) -> c_int
     unsafe { crate::r3_apv_ffi::s1_exports::sift_agg_spec_pg_inputs(spec.cast()) }
 }
 
-#[inline]
-pub(super) unsafe fn sift_agg_key_takes_nan(spec: *const CSiftAggSpec, i: c_int) -> bool {
-    unsafe { crate::agg_core_b_ffi::pipe_exec::sift_agg_key_takes_nan(spec, i) }
-}
+pub(super) use crate::f2::scope::unnest::run::host::sift_agg_key_takes_nan;
 
 #[inline]
 unsafe fn sift_agg_vec_of_gen(spec: *const CSiftAggSpec, v: c_int) -> bool {

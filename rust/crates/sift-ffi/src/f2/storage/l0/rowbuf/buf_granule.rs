@@ -2,21 +2,19 @@
 
 use super::buf::*;
 use super::*;
-use crate::f2d_storage_ffi::abi::CColIn;
-use crate::f2d_storage_ffi::granule_abi::{CGranuleView, CStrCell};
-use crate::f2d_storage_ffi::granule_core_ffi::{
+use crate::f2::storage::abi::base::CColIn;
+use crate::f2::storage::abi::granule::{CGranuleView, CStrCell};
+use crate::f2::storage::abi::granule_gp::{
+    SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR, SIFT_CHINT_AUTO, SIFT_CHINT_LIST,
+    sift_r3_mcxt_current, sift_r3_mcxt_switch,
+};
+use crate::f2::storage::common::{err_from_buf, invalid_err};
+use crate::f2::storage::granule::core::{
     sift_exc_reader_close, sift_rs_granule_chunk_len, sift_rs_granule_dict_codes,
     sift_rs_granule_exc_payload_in, sift_rs_granule_f8, sift_rs_granule_ints,
     sift_rs_granule_strs_range, sift_rs_granule_tags, sift_rs_granule_tids_head,
 };
-use crate::flip7_core_root::range::{
-    SiftBound, sift_bound_pack, sift_bound_set_tid, sift_bound_unpack,
-};
-use crate::r3_f2_gp_ffi::granule_abi::{
-    SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR, SIFT_CHINT_AUTO, SIFT_CHINT_LIST,
-    sift_r3_mcxt_current, sift_r3_mcxt_switch,
-};
-use crate::r3_f2_gp_ffi::{err_from_buf, invalid_err};
+use crate::sys::root::range::{SiftBound, sift_bound_pack, sift_bound_set_tid, sift_bound_unpack};
 use core::ffi::{c_char, c_int};
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
@@ -28,7 +26,7 @@ fn exc_payload_one(
     i: c_int,
 ) -> Result<(*const c_char, u32), SiftError> {
     // SAFETY: zero-initialized `SiftExcReader` (128 bytes).
-    let mut er: crate::f2d_storage_ffi::granule_abi::CExcReader = unsafe { core::mem::zeroed() };
+    let mut er: crate::f2::storage::abi::granule::CExcReader = unsafe { core::mem::zeroed() };
     let mut len = 0u32;
     let mut p: *const c_char = ptr::null();
     let mut eb = SiftErrBuf::zeroed();
@@ -251,7 +249,7 @@ fn add_granule_rows(
     let old = unsafe { sift_r3_mcxt_current() };
     // SAFETY: creates temporary granule row and column contexts.
     let (tmp, col_cx) = unsafe {
-        crate::r3_f2_gp_ffi::p1_codecs_ffi::wire::rb_ctx_create_pair(
+        crate::f2::storage::codec::p1::wire::rb_ctx_create_pair(
             old,
             c"sift granule rows",
             c"sift granule column",

@@ -15,10 +15,10 @@ use sift_f2_compact::vac_sweep::{SweepInputs, VacSweepHost};
 use sift_f2_compact::vac_tail::{RelocInputs, VacTailHost};
 use sift_host::SiftError;
 
-use crate::f2d_storage_ffi::abi::INVALID_BLOCK_NUMBER;
-use crate::f2d_storage_ffi::abi_structs::CSiftPartitionEntry;
-use crate::f2d_storage_ffi::invalid_err;
-use crate::f2d_storage_ffi::vac_orch_ffi::{CW14VacOp, entry_to_info};
+use crate::f2::storage::abi::base::INVALID_BLOCK_NUMBER;
+use crate::f2::storage::abi::structs::CSiftPartitionEntry;
+use crate::f2::storage::common::invalid_err;
+use crate::f2::storage::compact::vac_orch::{CW14VacOp, entry_to_info};
 use crate::ffi_guard;
 use crate::guard::opt_slice;
 
@@ -113,7 +113,7 @@ const _: () = assert!(core::mem::size_of::<CSiftMaintCleanStamp>() == 80);
 const _: () = assert!(core::mem::size_of::<CSiftVacSweepInputs>() == 28);
 const _: () = assert!(core::mem::size_of::<CSiftVacRelocInputs>() == 40);
 
-use crate::f2d_storage_ffi::compact_core_ffi::vac_run_api::vac_run_op_try;
+use crate::f2::storage::compact::exec_core::vac_run_api::vac_run_op_try;
 
 fn call_run_idx(ctx: *mut c_void, op: c_int, idx: usize) -> Result<CW14VacOp, SiftError> {
     call_run(

@@ -4,8 +4,7 @@ mod codec_build;
 pub use self::codec_build::sift_r3_p1_build_shared_codecs;
 
 use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
@@ -13,21 +12,19 @@ use sift_host::SiftError;
 use crate::c_host::{
     sift_host_colz_available, sift_host_colz_bound, sift_host_hash_bytes, sift_host_limit_get,
 };
-use crate::f2d_storage_ffi::abi::{CColIn, CColPromo};
-use crate::f2d_storage_ffi::granule_abi::{CStringInfoData, SIFT_FSST_SIZE, SIFT_PROMO_NONE};
-use crate::r3_f2_gp_ffi::granule_abi::{
+use crate::f2::storage::abi::base::{CColIn, CColPromo};
+use crate::f2::storage::abi::granule::{CStringInfoData, SIFT_FSST_SIZE, SIFT_PROMO_NONE};
+use crate::f2::storage::abi::granule_gp::{
     CR3DictEnc, SIFT_CC_ALG_LZ4, SIFT_CC_ALG_ZSTD, SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR,
     SIFT_CHINT_AUTO, SIFT_CHINT_UUID, SIFT_TIER_COLD_L2, host_colz_compress, sift_fsst_encode,
     sift_fsst_train, sift_r3_fsst_put_table_try, sift_r3_mcxt_current, sift_r3_mcxt_switch,
     tier_is_cold,
 };
-use crate::r3_f2_gp_ffi::granule_enc_ffi::{sb_free, sb_init};
-use crate::r3_f2_gp_ffi::granule_enc_str_ffi::sift_part_dict_max;
-use crate::r3_f2_gp_ffi::p1_codecs_ffi::summary::{
+use crate::f2::storage::codec::p1::summary::{
     dict_set_insert_id, p1_dict_set_free_impl, p1_hll_estimate_impl, rd_bytes, rd_u32, rd_u64,
 };
-use crate::r3_f2_gp_ffi::p1_codecs_ffi::wire::{build_dictsec, shared_dict_code_impl};
-use crate::r3_f2_gp_ffi::p1_codecs_ffi::{
+use crate::f2::storage::codec::p1::wire::{build_dictsec, shared_dict_code_impl};
+use crate::f2::storage::codec::p1::{
     CBuildSharedCodecs, CDictLookup, CF2Rel, CP1ColSummary, CP1ScopeCol, CP1WorkerSummary,
     CPartCodecs, P1_HLL_REGS, P1_SUM_MAGIC, SIFT_P1_F8_SAMPLES, SIFT_P1_GLOBAL_BYTES_CAP,
     SIFT_P1_GLOBAL_DICT_CAP, SIFT_P1_INT_CARD_CAP, SIFT_P1_STR_SAMPLE_BYTES, SIFT_P1_STR_SAMPLES,
@@ -36,8 +33,10 @@ use crate::r3_f2_gp_ffi::p1_codecs_ffi::{
     sift_r3_p1_mem_trim_if_free, sift_r3_p1_preagg_decl_distinct, sift_r3_p1_preagg_v2_plan_try,
     sift_r3_p1_promo_infer_try, sift_r3_p1_zstd_compress_zdict, sift_r3_p1_zstd_train_dict,
 };
-use crate::r3_f2_gp_ffi::rowbuf_ffi::{CRowBuf, SIFT_CHINT_ASTEXT, sift_rowbuf_rows};
-use crate::r3_f2_gp_ffi::{err_from_buf, invalid_err, scope_alloc, scope_free};
+use crate::f2::storage::common::{err_from_buf, invalid_err, scope_alloc, scope_free};
+use crate::f2::storage::granule::enc::{sb_free, sb_init};
+use crate::f2::storage::granule::enc_str::sift_part_dict_max;
+use crate::f2::storage::l0::rowbuf::{CRowBuf, SIFT_CHINT_ASTEXT, sift_rowbuf_rows};
 
 struct MergeColState {
     kind: u8,

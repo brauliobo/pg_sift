@@ -2,8 +2,7 @@
 //! backed by `sift_f2_wire::key_marks` and replacing `src/col/f2/key/marks.c`.
 
 use core::ffi::{c_char, c_void};
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 #[cfg(feature = "host-pg")]
 use sift_f2_wire::key_marks::builder::concat_key_marks;
@@ -19,11 +18,11 @@ use sift_f2_wire::key_marks::enc::{
 };
 use sift_f2_wire::key_marks::reader::KeyMarks;
 
-use crate::f2_store::abi::PG_MAX_ALLOC_SIZE;
+use crate::f2::storage::abi::PG_MAX_ALLOC_SIZE;
 #[cfg(feature = "host-pg")]
-use crate::f2_store::common::{collect_c_blobs, host_palloc_copy};
-use crate::f2_store::common::{host_palloc, host_pfree, host_repalloc};
-use crate::f2_store::meta::key_enc::{SiftKeyValC, sift_key_enc_tuple};
+use crate::f2::storage::common::{collect_c_blobs, host_palloc_copy};
+use crate::f2::storage::common::{host_palloc, host_pfree, host_repalloc};
+use crate::f2::storage::meta::key_enc::{SiftKeyValC, sift_key_enc_tuple};
 
 /// C-ABI mirror of `SiftKeyMarks` in `src/col/f2/key/marks.h`.
 #[repr(C)]

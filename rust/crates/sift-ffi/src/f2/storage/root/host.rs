@@ -8,7 +8,7 @@ use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::f2d_storage_ffi::err_from_buf;
+use crate::f2::storage::common::err_from_buf;
 
 pub(crate) fn pg_sqlstate_err(code: [u8; 5], msg: String, hint: &str) -> SiftError {
     SiftError::HostSqlState {
@@ -94,8 +94,8 @@ impl F2rCall {
     }
 
     #[inline]
-    pub fn loc(&self, off: usize) -> crate::f2d_storage_ffi::abi::CRelFileLocator {
-        crate::f2d_storage_ffi::abi::CRelFileLocator {
+    pub fn loc(&self, off: usize) -> crate::f2::storage::abi::base::CRelFileLocator {
+        crate::f2::storage::abi::base::CRelFileLocator {
             spc_oid: self.u[off] as u32,
             db_oid: self.u[off + 1] as u32,
             rel_number: self.u[off + 2] as u32,

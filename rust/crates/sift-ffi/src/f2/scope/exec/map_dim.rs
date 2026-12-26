@@ -2,8 +2,7 @@
 
 use core::ffi::c_void;
 use core::mem::size_of;
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_agg::scope::exec_ext::ScopeSpanC;
@@ -13,6 +12,10 @@ use sift_f2_agg::scope::r3_exec::{
 use sift_f2_agg::two_scope::ScopeMonthWindowC;
 use sift_f2_cube::shape::{SIFT_SCOPE_DIMS_CAP, SIFT_SCOPE_NO_MONTH, SIFT_SLA_SKIP};
 
+use crate::f2::scope::common::{
+    Datum, R3ScopeAggDesc, R3ScopeSpecInfo, ScopeAggAccC, check_interrupts, r3_pg_scope_agg_desc,
+    r3_pg_scope_phase_visit_map_dim, r3_pg_scope_spec_info, scope_rec_size, scope_rec_view,
+};
 use crate::f2::scope::exec::ext::sift_f2_scope_ext_bin_cnt;
 use crate::f2::scope::exec::map_each::{
     sift_f2_scope_build_slot_groups, sift_f2_scope_dim_setup, sift_f2_scope_ent_dim_view,
@@ -21,11 +24,7 @@ use crate::f2::scope::exec::map_each::{
 use crate::f2::scope::exec::run_ext::{
     sift_f2_scope_ext_cell_matches, sift_f2_scope_ext_filter_matches, sift_rs_scope_resolve_dim_out,
 };
-use crate::f2::scope::legacy_r3::{
-    Datum, R3ScopeAggDesc, R3ScopeSpecInfo, ScopeAggAccC, check_interrupts, r3_pg_scope_agg_desc,
-    r3_pg_scope_phase_visit_map_dim, r3_pg_scope_spec_info, scope_rec_size, scope_rec_view,
-};
-use crate::f2_storage::cube::{
+use crate::f2::storage::cube::core::{
     SiftScopeCubeAccC, SiftScopeDimC, SiftScopeGroupBinsC, SiftScopeGroupExtC, SiftScopeGroupMC,
     SiftScopeShapeC,
 };
@@ -401,7 +400,7 @@ pub(super) fn extract_dim_group_meas(
     } else {
         // SAFETY: integer sum arm is active.
         (
-            crate::f2::scope::legacy_r3::ci128_to_i128(unsafe { m.val.sum }),
+            crate::f2::scope::common::ci128_to_i128(unsafe { m.val.sum }),
             0.0,
         )
     };
@@ -713,7 +712,7 @@ pub unsafe extern "C" fn sift_rs_scope_map_dim_emit(
                    rvals: &mut [Datum],
                    rnulls: &mut [bool],
                    inex: &mut bool|
-     -> Result<Option<crate::f2::scope::legacy_r3::ScopeRecView>, SiftStatus> {
+     -> Result<Option<crate::f2::scope::common::ScopeRecView>, SiftStatus> {
         check_interrupts(err)?;
         // SAFETY: `idx < sd.ngroups`.
         let rv =

@@ -1,33 +1,20 @@
 //! Rust leaf wrappers & migrated orchestration for `r3_f2su_ffi::unnest_*` (part B, replacing `f2_agg_pg_unnest.c`).
-#![allow(unused_imports, dead_code)]
 
-use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ffi::{c_int, c_void};
 use core::ptr;
 
-use sift_abi::agg::{
-    SAGG_C_F64, SAGG_C_TEXT, SAGG_COUNT_STAR, SIFT_CELL_INT, SIFT_VEC_LEN, SIFT_VEC_WORDS,
-    SVEC_DATUM, SVEC_STRVIEW,
-};
-use sift_abi::col::SIFT_COLS_INT;
-use sift_abi::pg::{
-    BOOLOID, BYTEAOID, FLOAT8OID, INT2OID, INT4OID, INT8OID, INVALID_BUFFER, JSONBOID, TEXTOID,
-};
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::agg::{SIFT_VEC_LEN, SVEC_STRVIEW};
+use sift_abi::pg::{FLOAT8OID, INT2OID, INT4OID, TEXTOID};
+use sift_abi::{SiftErrBuf, SiftStatus};
 
-use crate::agg_exec_f2_ffi::{CSiftBatchSel, CSiftStrView, CSiftVec};
-use crate::f2_part_l0_ffi::zone_verdict::{SiftColPred, SiftColValue};
-use crate::f2e_f2agg_ffi::leaf_bridge::{
-    A_ARRAY_OP, A_DATUM_OP, A_ERR_OP, A_FUNC_TZ_OP, A_REL_META, A_STORE_META, A_STR_NODE,
-    A_TYPE_OP, F2AggLeafArgs, call_a, call_b, call_c, pg_list_len, pg_list_nth, pg_mcxt_current,
-    pg_mcxt_switch, pg_pfree,
+use crate::agg_core::exec::{CSiftStrView, CSiftVec};
+use crate::f2::scope::unnest::run::abi::{CSiftParPlan, CSiftStarPush, CUHeapIter, CUnRun};
+use crate::f2::storage::l0::zone_verdict::{SiftColPred, SiftColValue};
+use crate::f2::storage::leaf_bridge::{
+    A_ARRAY_OP, A_DATUM_OP, A_ERR_OP, A_REL_META, A_STORE_META, A_TYPE_OP, F2AggLeafArgs, call_a,
+    call_b, call_c, pg_mcxt_switch,
 };
-use crate::r3_aex_ffi::agg_abi::{
-    CSiftAggExt, CSiftAggPipe, CSiftAggPipeGate, CSiftAggSpec, CSiftAggXElem,
-};
-use crate::r3_aex_ffi::unnest_test::CSiftAggStreamIn;
-use crate::r3_f2su_ffi::unnest_run::abi::{CSiftParPlan, CSiftStarPush, CUHeapIter, CUnRun};
-
-use crate::f2::agg::consts::C_COLLATION_OID;
+use crate::r3_aex_ffi::agg_abi::{CSiftAggExt, CSiftAggPipe, CSiftAggPipeGate, CSiftAggXElem};
 
 pub(crate) unsafe fn u_pg_heap_fetch_qual(
     u: *mut CUnRun,
@@ -107,11 +94,7 @@ pub(crate) unsafe fn u_pg_heap_open(
     } else {
         let vet_slot = unsafe { *(&raw const ur.vet).cast::<*mut c_void>().add(3) };
         let (st, dv, nl) = unsafe {
-            crate::f2e_f2agg_ffi::leaf_bridge::pg_slot_getattr(
-                vet_slot,
-                i32::from(ust.heap_att),
-                err,
-            )
+            crate::f2::storage::leaf_bridge::pg_slot_getattr(vet_slot, i32::from(ust.heap_att), err)
         };
         if st != SiftStatus::Ok {
             return st;
@@ -165,7 +148,7 @@ pub(crate) unsafe fn u_pg_heap_next(
     let hr = unsafe { &*h };
     let ust = unsafe {
         &*hr.st
-            .cast::<crate::r3_f2su_ffi::unnest_run::abi::CUnStream>()
+            .cast::<crate::f2::scope::unnest::run::abi::CUnStream>()
     };
     if !ust.rec.is_null() {
         let mut rn = F2AggLeafArgs::ws(0, 34).ps([ust.rec, ur.ccx, ev.cast()]);
@@ -198,7 +181,7 @@ pub(crate) unsafe fn u_pg_heap_next(
                 }
                 unsafe {
                     *ev0.data.cast::<CSiftStrView>().add(n as usize) =
-                        crate::agg_exec_f2_ffi::expr_str::sift_vx_strview(dt.p[0].cast(), dt.w[0]);
+                        crate::agg_core::exec::expr_str::sift_vx_strview(dt.p[0].cast(), dt.w[0]);
                 }
             } else {
                 let v = if el_type == INT2OID {
@@ -784,6 +767,6 @@ pub(crate) unsafe fn u_pg_par_plan_scan(
         ]);
         st = unsafe { call_c(203, &mut pp, err) };
     }
-    let _es = unsafe { crate::f2e_f2agg_ffi::leaf_bridge::qc(201, 5, 18, &[scan]) };
+    let _es = unsafe { crate::f2::storage::leaf_bridge::qc(201, 5, 18, &[scan]) };
     st
 }

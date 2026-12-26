@@ -1,13 +1,11 @@
 //! Live C-ABI cutover replacing `src/col/f2/tier/prefetch.c`, backed by
 //! `sift-f2-tier::prefetch`, `sift-f2-tier::obj`, and `sift-f2-tier::crypto`.
 
-use crate::f2_store::tier::cache_api::sift_tier_cache_has_range;
-use crate::f2_store::tier::cache_api::sift_tier_cache_slot_gen;
-use crate::f2_store::tier::obj_parse::sift_tier_ranges_cover;
+use crate::f2::storage::tier::cache_api::{sift_tier_cache_has_range, sift_tier_cache_slot_gen};
+use crate::f2::storage::tier::obj_parse::sift_tier_ranges_cover;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::mem::size_of;
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_tier::crypto::crc32c_extend;
@@ -18,13 +16,13 @@ use sift_f2_tier::prefetch::{
 use sift_f2_tier::wire::{RemotePartHeader, SIFT_TIER_OBJ_V2};
 
 use crate::c_host::sift_host_check_interrupts;
-use crate::f2_store::tier::core::{
+use crate::f2::storage::abi::base::{CGranuleDesc, SEC_GRANULES, sift_f2d_part_section};
+use crate::f2::storage::tier::core::{
     SIFT_TIER_E_CORRUPT, SIFT_TIER_OK, SiftTierErrC, write_tier_err,
 };
-use crate::f2d_storage_ffi::abi::{CGranuleDesc, SEC_GRANULES, sift_f2d_part_section};
 use crate::ffi_guard;
 
-use crate::f2_store::tier::io::{CTierBackend, CTierRangeGet};
+use crate::f2::storage::tier::io::{CTierBackend, CTierRangeGet};
 
 // Verified offsets in `SiftTierRemote` (504 bytes):
 const OFF_REMOTE_KEY: usize = 0;
@@ -46,8 +44,8 @@ const OFF_HDR_STREAM_LEN: usize = 32;
 // Verified offsets in `SiftF2PartPin` and `SiftPart`:
 const OFF_PIN_PART: usize = 160;
 const OFF_PIN_GDIR: usize = 480;
+use crate::f2::storage::abi::OFF_PART_HDR_NGRANULES;
 use crate::f2::storage::abi::consts::OFF_PART_REMOTE;
-use crate::f2_store::abi::OFF_PART_HDR_NGRANULES;
 
 /// C-ABI mirror of `SiftTierVia` (16 bytes).
 #[repr(C)]
@@ -124,7 +122,7 @@ struct CTierBackendOpsPartial {
     async_cancel: Option<AsyncCancelFn>,
 }
 
-use crate::f2_store::tier::policy::op_dispatch::{
+use crate::f2::storage::tier::policy::op_dispatch::{
     sift_r3_tier_host_pf_open_try, sift_r3_tier_pf_register_cb,
 };
 

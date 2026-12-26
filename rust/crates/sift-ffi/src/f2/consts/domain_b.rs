@@ -1,10 +1,5 @@
 //! Canonical Format 2 domain C-ABI constants.
 
-#![allow(dead_code)]
-
-#[allow(unused_imports)]
-use core::ffi::c_char;
-
 pub const SIFT_PAG_BUDGET_SLACK: u64 = 0x10000;
 pub const SIFT_PAG_COND_MAGIC: u32 = 0x53434150;
 pub const SIFT_PAG_ENUM_SLOTS: u32 = 4;

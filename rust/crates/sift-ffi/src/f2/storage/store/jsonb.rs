@@ -15,8 +15,8 @@ use sift_f2_part::store_scan::{
 use sift_f2_part::store_state::JpathLocalCache;
 use sift_host::SiftError;
 
-use crate::f2d_storage_ffi::abi::CGranuleDesc;
-use crate::f2d_storage_ffi::abi_structs::{
+use crate::f2::storage::abi::base::CGranuleDesc;
+use crate::f2::storage::abi::structs::{
     CSiftColSchema, CSiftF2Store, CSiftPart, CSiftPartDesc, CSiftPartTailView, CSiftPartitionEntry,
     CSiftRowBuf,
 };
@@ -35,9 +35,9 @@ thread_local! {
 }
 
 #[inline]
-fn cstr_str<'a>(p: *const c_char) -> &'a str {
+pub(crate) fn cstr_str<'a>(p: *const c_char) -> &'a str {
     // SAFETY: caller provides null or a NUL-terminated C string.
-    unsafe { crate::f2_store::common::opt_cstr_str(p) }
+    unsafe { crate::f2::storage::common::opt_cstr_str(p) }
 }
 
 use super::jsonb_key::{

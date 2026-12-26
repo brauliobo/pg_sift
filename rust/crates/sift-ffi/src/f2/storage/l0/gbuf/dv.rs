@@ -10,22 +10,24 @@ use sift_f2_l0::gbuf_algo::{
 };
 use sift_host::SiftError;
 
-use crate::f2d_storage_ffi::abi::CPartDesc;
-use crate::r3_f2_gp_ffi::delvec_ffi::dv_core::dv_read_stream_impl;
-use crate::r3_f2_gp_ffi::delvec_ffi::dv_delta::dv_stamp_impl;
-use crate::r3_f2_gp_ffi::delvec_ffi::dv_exports::sift_dv_granule;
-use crate::r3_f2_gp_ffi::delvec_ffi::{
+use crate::f2::storage::abi::base::CPartDesc;
+use crate::f2::storage::abi::granule_gp::{sift_r3_mcxt_current, sift_r3_mcxt_switch};
+use crate::f2::storage::common::{
+    err_from_buf, raw_slice, scope_alloc, scope_free, status_from_eb,
+};
+use crate::f2::storage::l0::delvec::dv_core::dv_read_stream_impl;
+use crate::f2::storage::l0::delvec::dv_delta::dv_stamp_impl;
+use crate::f2::storage::l0::delvec::dv_exports::sift_dv_granule;
+use crate::f2::storage::l0::delvec::{
     CDv, CDvGran, DESC_DV_BLK_OFF, DESC_DV_GEN_OFF, DESC_DV_NBLOCKS_OFF, DESC_FLAGS_OFF,
     DESC_NDEAD_OFF, INVALID_BLOCK_NUMBER, SIFT_PART_FLAG_DV_SETTLED, desc_u16_mut, desc_u32_mut,
     desc_u64_mut, sift_r3_dv_read_coverage,
 };
-use crate::r3_f2_gp_ffi::gbuf_ffi::{
+use crate::f2::storage::l0::gbuf::{
     CPinPtr, sift_cache_adopt_in_raw, sift_cache_commit, sift_cache_delete_cx_raw,
     sift_cache_resync_context, sift_f2_pin_uncache, sift_r3_gb_cache_create_cx_in,
     sift_r3_gb_count_dv_full_load, sift_r3_gb_count_dv_v2_neg_hit,
 };
-use crate::r3_f2_gp_ffi::granule_abi::{sift_r3_mcxt_current, sift_r3_mcxt_switch};
-use crate::r3_f2_gp_ffi::{err_from_buf, raw_slice, scope_alloc, scope_free, status_from_eb};
 
 #[inline]
 unsafe fn read_desc_snap(d: *const CPartDesc) -> DvDescSnap {
@@ -59,7 +61,6 @@ fn pin_retire_dv(pin: CPinPtr) {
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_pin_take_desc(pin_p: *mut c_void, d: *const CPartDesc) {
     let pin = CPinPtr(pin_p.cast());
     // SAFETY: `pin` and `d` are valid `SiftF2PartPin` and `SiftPartDesc` pointers.
@@ -360,7 +361,7 @@ fn pin_dv_cov_clean(
 pub unsafe extern "C" fn sift_f2_pin_dv(p_0: *mut c_void, p_1: *mut c_void) -> *const CDv {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call_out(p_0, core::ptr::null(), |out, eb| {
+        crate::f2::storage::common::pg_rs_call_out(p_0, core::ptr::null(), |out, eb| {
             sift_r3_pin_dv(p_0, p_1, out, eb)
         })
     }
@@ -392,7 +393,7 @@ pub unsafe extern "C" fn sift_f2_pin_dv_granule(
 ) -> *const CDvGran {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call_out(p_0, core::ptr::null(), |out, eb| {
+        crate::f2::storage::common::pg_rs_call_out(p_0, core::ptr::null(), |out, eb| {
             sift_r3_pin_dv_granule(p_0, p_1, p_2, out, eb)
         })
     }

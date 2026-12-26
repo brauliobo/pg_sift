@@ -3,18 +3,15 @@
 //! `sift-codec` + `CAbiHost`.
 
 use core::ffi::c_void;
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_codec::{
-    CcChunk, CcInfo, CcKind, CcPolicy, CcScanTerms, encode_chunk, scan_lz4, scan_terms,
-};
+use sift_codec::{CcChunk, CcInfo, CcKind, CcPolicy, encode_chunk, scan_lz4};
 use sift_host::SiftError;
 
 use crate::c_host::CAbiHost;
 use crate::codec_policy::SiftCcPolicy;
-use crate::f2_store::common::corrupt_data;
+use crate::f2::storage::common::corrupt_data;
 use crate::ffi_guard;
 
 /// Opaque Rust chunk handle held inside C `SiftCc`.
@@ -63,12 +60,12 @@ pub struct CSiftCcScanTerms {
 }
 
 #[inline]
-const fn col_nwords(n: u32) -> usize {
+pub(crate) const fn col_nwords(n: u32) -> usize {
     ((n as usize).div_ceil(512)) * 8
 }
 
 #[inline]
-const fn bit_words(n: u32) -> usize {
+pub(crate) const fn bit_words(n: u32) -> usize {
     (n as usize).div_ceil(64)
 }
 
@@ -102,32 +99,6 @@ pub(crate) unsafe fn sift_rs_cc_buf_free(ptr: *mut u8, len: usize, cap: usize) {
     if !ptr.is_null() && cap > 0 {
         // SAFETY: reconstructs the exact Vec forgotten in `export_vec_buf`.
         drop(unsafe { Vec::from_raw_parts(ptr, len, cap) });
-    }
-}
-
-/// Computes the LZ4-vs-zstd scan cost terms (`sift_cc_scan_terms`).
-///
-/// # Safety
-/// `t` must point to writable `SiftCcScanTerms`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_cc_scan_terms(z: f64, l: f64, raw: f64, t: *mut CSiftCcScanTerms) {
-    if t.is_null() {
-        return;
-    }
-    let st: CcScanTerms = scan_terms(z, l, raw);
-    // SAFETY: caller guarantees `t` is writable.
-    unsafe {
-        ptr::write(
-            t,
-            CSiftCcScanTerms {
-                zipb: st.zipb,
-                lipb: st.lipb,
-                speedup: st.speedup,
-                growth: st.growth,
-                benefit: st.benefit,
-                cost: st.cost,
-            },
-        );
     }
 }
 

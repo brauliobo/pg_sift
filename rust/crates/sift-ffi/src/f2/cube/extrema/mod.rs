@@ -4,8 +4,7 @@
 
 use core::ffi::{c_char, c_void};
 use core::mem::size_of;
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_wire::meas_mask::SiftMeasMask;
@@ -22,7 +21,7 @@ pub(crate) mod dset;
 
 pub(crate) use dset::*;
 
-const SIFT_EXT_TOP2_CNT_SAT: u8 = u8::MAX;
+use crate::f2::consts::SIFT_EXT_TOP2_CNT_SAT;
 
 /// Common extrema fields shared by `SiftScopeLeafAggC` and `SiftScopeGroupExtC`.
 pub(crate) trait ExtFields {
@@ -384,16 +383,7 @@ pub(crate) fn leaf_bin_merge(l: &mut SiftScopeLeafAggC, o: &SiftScopeLeafAggC) {
     }
 }
 
-#[inline]
-pub(crate) fn leaf_bin_sub(l: &mut SiftScopeLeafAggC, o: &SiftScopeLeafAggC) {
-    if (l.zflags & SIFT_SLA_BINS) == 0 || (o.zflags & SIFT_SLA_BINS) == 0 {
-        l.zflags &= !SIFT_SLA_BINS;
-        return;
-    }
-    for b in 0..5 {
-        l.bin_n[b] = l.bin_n[b].wrapping_sub(o.bin_n[b]);
-    }
-}
+pub(crate) use crate::f2::cube::dirty_sub::leaf_bin_sub;
 
 use sift_f2_cube::shape::{ext_pack_cnt, ext_pack_delta, ext_pack_make};
 

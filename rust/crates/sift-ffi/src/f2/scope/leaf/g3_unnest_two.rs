@@ -1,19 +1,17 @@
 //! Rust leaf wrappers & migrated orchestration for `r3_f2su_ffi::unnest_two_*` (replacing `f2_agg_pg_unnest_two.c`).
-#![allow(unused_imports, dead_code)]
 
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::zeroed;
 use core::ptr;
 
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{SiftErrBuf, SiftStatus};
 
-use crate::agg_exec_f2_ffi::{CSiftBatchSel, CSiftVec};
-use crate::f2e_f2agg_ffi::leaf_bridge::{
-    A_DATUM_OP, A_EXPR_PRED, A_REL_META, A_STR_NODE, A_TYPE_OP, F2AggLeafArgs, call_a, call_c,
-    pg_list_len, pg_list_nth_int,
+use crate::agg_core::exec::{CSiftBatchSel, CSiftVec};
+use crate::f2::scope::unnest::run::abi::{CSiftAggCol, CSiftAggScanSrc, CSiftAggState};
+use crate::f2::storage::leaf_bridge::{
+    A_DATUM_OP, A_EXPR_PRED, A_REL_META, A_TYPE_OP, F2AggLeafArgs, call_a, call_c, pg_list_len,
+    pg_list_nth_int,
 };
 use crate::r3_aex_ffi::agg_abi::{CSiftAggExt, CSiftAggSpec};
-use crate::r3_f2su_ffi::unnest_run::abi::{CSiftAggCol, CSiftAggScanSrc, CSiftAggState};
 
 pub(crate) unsafe fn t_pg_date_in_range(base: *const c_void, lo: i64, hi: i64) -> bool {
     let a = unsafe {
@@ -37,8 +35,8 @@ pub(crate) unsafe fn t_pg_node_pred(a0: *const c_void, b0: *const c_void, kind: 
 }
 
 pub(crate) unsafe fn t_pg_same_scan_exprs(a0: *mut c_void, b0: *mut c_void) -> bool {
-    let x = unsafe { crate::f2e_f2agg_ffi::leaf_bridge::qc(204, 0, 0, &[a0]) };
-    let y = unsafe { crate::f2e_f2agg_ffi::leaf_bridge::qc(204, 0, 0, &[b0]) };
+    let x = unsafe { crate::f2::storage::leaf_bridge::qc(204, 0, 0, &[a0]) };
+    let y = unsafe { crate::f2::storage::leaf_bridge::qc(204, 0, 0, &[b0]) };
     if !x.b[0] || !y.b[0] {
         return false;
     }
@@ -56,10 +54,8 @@ unsafe fn t_same_lexpr(a: *mut c_void, b: *mut c_void) -> bool {
 }
 
 unsafe fn t_same_lookup(ast: *const CSiftAggState, a_id: c_int, b_id: c_int) -> bool {
-    let la =
-        unsafe { crate::f2e_f2agg_ffi::leaf_bridge::qc(204, 1, a_id, &[ast.cast_mut().cast()]) };
-    let ra =
-        unsafe { crate::f2e_f2agg_ffi::leaf_bridge::qc(204, 1, b_id, &[ast.cast_mut().cast()]) };
+    let la = unsafe { crate::f2::storage::leaf_bridge::qc(204, 1, a_id, &[ast.cast_mut().cast()]) };
+    let ra = unsafe { crate::f2::storage::leaf_bridge::qc(204, 1, b_id, &[ast.cast_mut().cast()]) };
     if !la.b[0]
         || !ra.b[0]
         || la.w[0] != ra.w[0]
@@ -97,8 +93,8 @@ pub(crate) unsafe fn t_pg_same_expr(
     a0: *mut c_void,
     b0: *mut c_void,
 ) -> bool {
-    let x = unsafe { crate::f2e_f2agg_ffi::leaf_bridge::qc(204, 0, 1, &[a0]) };
-    let y = unsafe { crate::f2e_f2agg_ffi::leaf_bridge::qc(204, 0, 1, &[b0]) };
+    let x = unsafe { crate::f2::storage::leaf_bridge::qc(204, 0, 1, &[a0]) };
+    let y = unsafe { crate::f2::storage::leaf_bridge::qc(204, 0, 1, &[b0]) };
     if x.b[1] || y.b[1] || !unsafe { t_pg_node_pred(x.p[0], y.p[0], 0) } {
         return false;
     }
@@ -127,7 +123,7 @@ pub(crate) unsafe fn t_pg_same_resid(
 ) -> bool {
     let ax = unsafe { (*(*ast).spec).ext };
     let m = unsafe {
-        crate::f2e_f2agg_ffi::leaf_bridge::qc(
+        crate::f2::storage::leaf_bridge::qc(
             204,
             0,
             2,
@@ -144,12 +140,7 @@ pub(crate) unsafe fn t_pg_same_resid(
         return false;
     }
     let cr = unsafe {
-        crate::f2e_f2agg_ffi::leaf_bridge::qc(
-            204,
-            0,
-            3,
-            &[r, ptr::null_mut(), bx.cast_mut().cast()],
-        )
+        crate::f2::storage::leaf_bridge::qc(204, 0, 3, &[r, ptr::null_mut(), bx.cast_mut().cast()])
     };
     if !unsafe { t_pg_node_pred(m.p[0], ptr::null(), 6) || t_pg_node_pred(cr.p[0], ptr::null(), 6) }
     {
@@ -170,7 +161,7 @@ pub(crate) unsafe fn t_pg_arm_unwrap(
     is_unnest_out: *mut bool,
 ) -> bool {
     unsafe { *sub_tl_out = ptr::null_mut() };
-    let a = unsafe { crate::f2e_f2agg_ffi::leaf_bridge::qc(204, 2, 0, &[node]) };
+    let a = unsafe { crate::f2::storage::leaf_bridge::qc(204, 2, 0, &[node]) };
     if !a.b[0] {
         return false;
     }
@@ -241,7 +232,7 @@ pub(crate) unsafe fn t_pg_unique_id(
 }
 
 pub(crate) unsafe fn t_pg_node_natts(ps: *mut c_void, td_out: *mut *mut c_void) -> c_int {
-    let a = unsafe { crate::f2e_f2agg_ffi::leaf_bridge::qc(201, 2, 6, &[ps]) };
+    let a = unsafe { crate::f2::storage::leaf_bridge::qc(201, 2, 6, &[ps]) };
     if !td_out.is_null() {
         unsafe { *td_out = a.p[0] };
     }
@@ -254,7 +245,7 @@ pub(crate) unsafe fn t_pg_ast_meta(
     started_out: *mut bool,
     in_keys_max_out: *mut c_int,
 ) -> *mut c_void {
-    let a = unsafe { crate::f2e_f2agg_ffi::leaf_bridge::qc(204, 3, 0, &[ast.cast_mut().cast()]) };
+    let a = unsafe { crate::f2::storage::leaf_bridge::qc(204, 3, 0, &[ast.cast_mut().cast()]) };
     unsafe {
         if !qcx_out.is_null() {
             *qcx_out = a.p[1];
@@ -362,7 +353,7 @@ pub(crate) unsafe fn t_pg_slot_ops(
         _ => {}
     }
     if !vals_out.is_null() || !nulls_out.is_null() {
-        let sl = unsafe { crate::f2e_f2agg_ffi::leaf_bridge::qc(201, 2, 21, &[s]) };
+        let sl = unsafe { crate::f2::storage::leaf_bridge::qc(201, 2, 21, &[s]) };
         unsafe {
             if !vals_out.is_null() {
                 *vals_out = sl.p[0].cast();

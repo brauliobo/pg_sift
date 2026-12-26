@@ -8,9 +8,9 @@ pub(crate) mod map;
 
 pub use iter::{sift_col_delta_patches_all, sift_col_delta_patches_of};
 
-use crate::f2::manifest::col_delta_batch::sift_col_delta_recs_init_hdrs;
-use crate::f2::manifest::col_delta_batch::sift_col_delta_recs_next;
-use crate::f2::manifest::col_delta_batch::sift_col_delta_recs_patch;
+use crate::f2::manifest::col_delta_batch::{
+    sift_col_delta_recs_init_hdrs, sift_col_delta_recs_next, sift_col_delta_recs_patch,
+};
 use core::cmp::Ordering;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
@@ -65,7 +65,6 @@ pub struct CSiftColDeltaCollector {
     pub(super) strs: *mut StrChunk,
 }
 
-#[allow(unused_imports)]
 pub use crate::f2::storage::col_delta::delta_reader::CSiftColDeltaGranMap;
 
 #[repr(C)]
@@ -98,7 +97,6 @@ pub struct CSiftColDeltaPatchIter {
     pub end: [*const CSiftColDeltaPatch; SIFT_COL_DELTA_MAP_LAYERS],
 }
 
-#[allow(unused_imports)]
 pub use crate::abi::sift_types::CSiftStrCell;
 
 #[repr(C)]

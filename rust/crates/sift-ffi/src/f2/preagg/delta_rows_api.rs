@@ -1,9 +1,10 @@
 //! Direct C-ABI entrypoints for pre-aggregate excluded/pending/dead/unseen row sets
 //! (replaces `src/col/f2/preagg/delta_rows.c`).
 
-use crate::f2::preagg::pdl_pg::preagg_core::sift_preagg_host_pending_mask_visit;
-use crate::f2::preagg::pdl_pg::preagg_core::sift_preagg_host_pending_rows;
-use crate::f2::preagg::pdl_pg::preagg_core::sift_preagg_host_unseen_rows;
+use crate::f2::preagg::pdl_pg::preagg_core::{
+    sift_preagg_host_pending_mask_visit, sift_preagg_host_pending_rows,
+    sift_preagg_host_unseen_rows,
+};
 #[inline]
 unsafe fn sift_dv_visible_rows(
     g: *const c_void,
@@ -11,7 +12,7 @@ unsafe fn sift_dv_visible_rows(
     out: *mut u16,
     max: u16,
 ) -> u16 {
-    unsafe { crate::r3_f2_gp_ffi::delvec_ffi::api::sift_dv_visible_rows(g.cast(), snap, out, max) }
+    unsafe { crate::f2::storage::l0::delvec::api::sift_dv_visible_rows(g.cast(), snap, out, max) }
 }
 use core::ffi::{c_int, c_void};
 use core::mem::{offset_of, size_of};
@@ -23,10 +24,7 @@ use sift_f2_preagg::delta_rows::PREAGG_DEAD_MAX;
 use super::api::abi::CColDeltaGranMap;
 use super::overlay::{sift_preagg_excluded_cap, sift_preagg_mask_rows, sift_preagg_merge_excluded};
 
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_GVIS_HEAP;
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_GVIS_PER_ROW;
+use crate::f2::consts::{SIFT_GVIS_HEAP, SIFT_GVIS_PER_ROW};
 const SIFT_CD_ATT_TID_REMAP_BIT: u64 = 1;
 
 #[repr(C)]

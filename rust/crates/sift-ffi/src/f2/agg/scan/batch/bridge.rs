@@ -18,36 +18,35 @@ use super::bridge_run::{
     batch_finish, batch_reset, bridge_close_cb, bridge_fetch_cb, bridge_next_cb, fill_rows,
 };
 use super::{bound_preds_rust, source_ruled_out_rust};
-use crate::agg_exec_f2_ffi::f2_proj::CSiftPartDesc;
-use crate::agg_exec_f2_ffi::sip::sift_sip_probe_granule;
-use crate::agg_exec_f2_ffi::{CSiftStrView, CSiftVec};
-use crate::am_table_ffi::col_api::SiftColSchema;
-use crate::f2_part_l0_ffi::zone_verdict::{
-    SiftColDef, SiftColPred, SiftColValUnion, SiftColValue, SiftZone,
-};
-use crate::f2d_storage_ffi::abi_structs::{CSiftF2Rel, CSiftPartTailView, CSiftPartitionEntry};
-use crate::f2d_storage_ffi::f2_root_ffi::{sift_f2_spec_key_sig, sift_f2_staged_index};
-use crate::f2d_storage_ffi::marks_ffi::sift_f2_key_plan;
-use crate::f2d_storage_ffi::prune_ffi::{
-    sift_f2_entry_overlaps, sift_f2_l0_bounds_wanted, sift_f2_part_overlaps, sift_rs_f2_key_set,
-};
-use crate::f2e_f2agg_ffi::card_mstats::card::CSiftPlanSnapshot;
-use crate::f2e_f2agg_ffi::pred::CColView;
-use crate::f2e_f2agg_ffi::scan_fill_ffi::SIFT_VEC_ALIGN;
-use crate::f2e_f2agg_ffi::scan_fill_ffi::pg_scan_host::{
+use crate::agg_core::exec::f2_proj::CSiftPartDesc;
+use crate::agg_core::exec::inset::CSiftAggInSet;
+use crate::agg_core::exec::sip::sift_sip_probe_granule;
+use crate::agg_core::exec::vexpr_eval::sift_rs_vexpr_ctx_new;
+use crate::agg_core::exec::{CSiftStrView, CSiftVec};
+use crate::f2::agg::common::{err_failed, err_status, host_alloc_in, host_free_ptr};
+use crate::f2::agg::scan::fill::SIFT_VEC_ALIGN;
+use crate::f2::agg::scan::fill::pg_scan_host::{
     get_typlenbyval_pg, mcxt_switch, pg_estate_info, sift_f2_key_leaf, sift_f2agg_mcxt_create,
 };
-use crate::f2e_f2agg_ffi::scan_fill_ffi::scan::CSiftParPartRef;
-use crate::f2e_f2agg_ffi::scan_fill_ffi::scan_setup::col_def_value_lanes;
-use crate::f2e_f2agg_ffi::{host_alloc_in, host_free_ptr};
-use crate::flip5_agg_exec::vexpr_eval::sift_rs_vexpr_ctx_new;
+use crate::f2::agg::scan::fill::scan::CSiftParPartRef;
+use crate::f2::agg::scan::fill::scan_setup::col_def_value_lanes;
+use crate::f2::agg::source::pred::CColView;
+use crate::f2::agg::source::table_arms::{sift_r3_rs_f2agg_begin, sift_r3_rs_f2agg_zones};
+use crate::f2::agg::stats::card_mstats::card::CSiftPlanSnapshot;
+use crate::f2::storage::abi::structs::{CSiftF2Rel, CSiftPartTailView, CSiftPartitionEntry};
+use crate::f2::storage::common::pg_rs_call;
+use crate::f2::storage::l0::zone_verdict::{
+    SiftColDef, SiftColPred, SiftColValUnion, SiftColValue, SiftZone,
+};
+use crate::f2::storage::part::marks::sift_f2_key_plan;
+use crate::f2::storage::part::prune::{
+    sift_f2_entry_overlaps, sift_f2_l0_bounds_wanted, sift_f2_part_overlaps, sift_rs_f2_key_set,
+};
+use crate::f2::storage::root::entry::{sift_f2_spec_key_sig, sift_f2_staged_index};
 use crate::r3_aex_ffi::win_partsort::{CSiftAggBatch, CSiftAggSource};
-use crate::r3_agv_ffi::inset::CSiftAggInSet;
 use crate::r3_apv_ffi::agg_root_ffi::CSiftAggBound;
 use crate::r3_apv_ffi::vexpr_plan_ffi::{CSiftAggInCol, CSiftAggInput};
-use crate::r3_f2_pc_ffi::pg_rs_call;
-use crate::r3_f2as_ffi::agg_table_arms::{sift_r3_rs_f2agg_begin, sift_r3_rs_f2agg_zones};
-use crate::r3_f2as_ffi::{err_failed, err_status};
+use crate::table::col::api::SiftColSchema;
 
 pub(crate) use crate::f2::agg::consts::SIFT_AGG_MAX_COLS;
 pub(crate) const SIFT_AGG_MAX_MASKS: usize = 16;
@@ -55,15 +54,12 @@ pub(crate) use crate::f2::agg::consts::SIFT_AGG_MAX_BOUNDS;
 const SIFT_AGG_MAX_INSETS: usize = 4;
 use crate::f2::agg::consts::SIFT_COL_MAX_LANES;
 use crate::f2::storage::abi::consts::SIFT_MANIFEST_TIME_COLS;
-const SIFT_KEY_PLAN_EMPTY: u32 = 1;
-#[allow(unused_imports)]
-pub(crate) use crate::f2::consts::SIFT_PAR_PART_L0_SLAB;
-#[allow(unused_imports)]
-pub(crate) use crate::f2::consts::SIFT_VET_VM;
+
+use crate::f2::consts::SIFT_KEY_PLAN_EMPTY;
+pub(crate) use crate::f2::consts::{SIFT_PAR_PART_L0_SLAB, SIFT_VET_VM};
 use crate::f2::storage::abi::consts::SIFT_VEC_PAD;
 
 /// C-ABI mirror of `SiftVexprMaskIn` (`src/agg/vexpr/vexpr.h`, 16 bytes).
-#[allow(unused_imports)]
 pub(crate) use crate::agg_core::exec::vexpr_eval::CSiftVexprMaskIn;
 
 /// C-ABI mirror of `SiftAggSkipStats` (`src/agg/topn/topn.h`, 24 bytes).
@@ -86,7 +82,6 @@ pub(crate) struct CSiftF2TimeWin {
 }
 
 /// C-ABI mirror of `SiftF2Spans` (`src/col/f2/marks.h`, 136 bytes).
-#[allow(unused_imports)]
 pub(crate) use crate::abi::sift_types::CSiftF2Spans;
 
 /// C-ABI mirror of `SiftSourceParState` (`src/agg/batch_source.h`, 40 bytes).
@@ -313,7 +308,7 @@ pub(crate) unsafe fn morsel_next_impl(
                 .cast::<u8>()
                 .add(((*c).r#ref as usize) * stride)
                 .cast::<CSiftParPartRef>();
-            let ng = u64::from((*pref).ngranules);
+            let ng = u64::from((*pref).hdr.ngranules);
             if u < (*c).base + ng {
                 *g = (u - (*c).base) as u32;
                 return pref;
@@ -500,7 +495,7 @@ unsafe fn key_set_init(s: *mut CF2Src, err: *mut SiftErrBuf) {
                 (*s).keyplan.as_mut_ptr().cast(),
             );
             let kp_state = *(*s).keyplan.as_ptr().cast::<u32>();
-            (*s).possible = poss && kp_state != SIFT_KEY_PLAN_EMPTY;
+            (*s).possible = poss && kp_state != SIFT_KEY_PLAN_EMPTY as u32;
         }
         for p in preds.iter().take(n) {
             if p.op == SIFT_COLOP_IN {

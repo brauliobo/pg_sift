@@ -8,15 +8,15 @@ use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::f2d_storage_ffi::{check_eb, err_from_buf, unsupported_err};
+use crate::f2::storage::common::{
+    check_eb, err_from_buf, pg_rs_call, pg_rs_call_out, unsupported_err,
+};
 use crate::guard::run_ffi;
-use crate::r3_f2_pc_ffi::{pg_rs_call, pg_rs_call_out};
 
-use crate::abi::SIFT_META_QUARANTINED;
-use crate::abi::SUBXACT_EVENT_ABORT_SUB;
-use crate::abi::SUBXACT_EVENT_COMMIT_SUB;
-use crate::abi::XACT_EVENT_PRE_COMMIT;
-use crate::abi::XACT_EVENT_PRE_PREPARE;
+use crate::abi::{
+    SIFT_META_QUARANTINED, SUBXACT_EVENT_ABORT_SUB, SUBXACT_EVENT_COMMIT_SUB,
+    XACT_EVENT_PRE_COMMIT, XACT_EVENT_PRE_PREPARE,
+};
 use crate::f2::storage::abi::consts::SIFT_META_FLAG_QUARANTINED;
 
 #[derive(Copy, Clone)]
@@ -38,7 +38,6 @@ use super::prims::{
     sift_f2s3_relops_take_leaves_try, sift_f2s3_relops_write_hash_try,
 };
 
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_f2_max_leaves() -> c_int {
     // SAFETY: reads configured limit.
     unsafe { sift_f2s3_relops_max_leaves() }
@@ -46,7 +45,6 @@ pub extern "C" fn sift_f2_max_leaves() -> c_int {
 
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_f2_init_rel`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_init_rel(
     index: *mut c_void,
     r: *mut c_void,
@@ -188,7 +186,6 @@ unsafe fn defer_schema_hash(index: *mut c_void, hash: u32) -> Result<(), SiftErr
 
 /// # Safety
 /// `index`, `hash`, and `flags` must be valid.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_stored_layout(
     index: *mut c_void,
     hash: *mut u32,
@@ -238,7 +235,6 @@ pub unsafe extern "C" fn sift_f2_stored_layout(
 
 /// # Safety
 /// `index`, `schema`, `from`, and `to` must be valid.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_rekey_layout(
     index: *mut c_void,
     schema: *const c_void,
@@ -280,7 +276,6 @@ pub unsafe extern "C" fn sift_f2_rekey_layout(
 
 /// # Safety
 /// `index` must be a valid open PostgreSQL `Relation`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_take_leaves(index: *mut c_void) -> bool {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
@@ -312,7 +307,6 @@ pub unsafe extern "C" fn sift_f2_take_leaves(index: *mut c_void) -> bool {
 
 /// # Safety
 /// `index` must be a valid open PostgreSQL `Relation`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_alter_check(index: *mut c_void, before: usize) {
     // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
     unsafe {

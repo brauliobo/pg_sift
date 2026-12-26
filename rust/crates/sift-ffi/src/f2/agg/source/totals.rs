@@ -1,7 +1,7 @@
 //! C-ABI FFI cutover for `src/col/f2/agg/totals.c` (`col/f2/agg/totals.h`):
 //! `SEC_AGG_TOTALS` whole-granule `SUM`/`AVG`/`COUNT`/`MIN`/`MAX` shortcut engine.
 
-pub(crate) use crate::f2e_f2agg_ffi::leaf_f2e::{
+pub(crate) use crate::f2::agg::leaf::ops::{
     sift_f2e_pg_alloc_huge_in_cx, sift_f2e_pg_totals_merge_cells,
 };
 use core::ffi::{c_int, c_void};
@@ -10,10 +10,10 @@ use core::ptr;
 
 use sift_abi::HostMemCtx;
 
-use crate::f2_part_l0_ffi::zone_verdict::{SiftColDef, SiftZone};
-use crate::f2d_storage_ffi::part_pin_scan_ffi::sift_f2_exc_has;
-use crate::f2e_f2agg_ffi::preagg_elem_month::CSiftF2GranOffer;
-use crate::f2e_f2agg_ffi::{host_alloc_in, host_free_ptr};
+use crate::f2::agg::common::{host_alloc_in, host_free_ptr};
+use crate::f2::agg::preagg::elem_month::CSiftF2GranOffer;
+use crate::f2::storage::l0::zone_verdict::{SiftColDef, SiftZone};
+use crate::f2::storage::part::pin_scan::sift_f2_exc_has;
 use crate::r3_aex_ffi::group_cells::sift_agg_group_takes_cells;
 use sift_abi::SiftErrBuf;
 use sift_abi::agg::{SAGG_AVG, SAGG_COUNT, SAGG_COUNT_STAR, SAGG_MAX, SAGG_MIN, SAGG_SUM};
@@ -30,16 +30,13 @@ const SIFT_AGGTOT_INT: u8 = 1;
 const SIFT_AGGTOT_NUM64: u8 = 2;
 const SIFT_AGGTOT_F_OVERFLOW: u8 = 1 << 2;
 
-#[allow(unused_imports)]
 use crate::f2::consts::SIFT_PART_DESC_VARIANT_EXC;
 use crate::f2::storage::abi::consts::SIFT_PART_DESC_AGG_TOTALS;
 
 use crate::f2::agg::consts::SIFT_GVIS_HEAP;
-#[allow(unused_imports)]
 use crate::f2::consts::SIFT_GVIS_SETTLED;
 
 /// C-ABI mirror of `AggAcc` (`src/agg/acc_type.h`, 32 bytes).
-#[allow(unused_imports)]
 pub use crate::abi::sift_types::CAggAcc;
 
 /// C-ABI mirror of `SiftAggTotalsCol` (`src/col/f2/part/agg_totals.h`, 64 bytes).
@@ -133,9 +130,6 @@ unsafe extern "C" {
     ) -> bool;
 
 }
-#[cfg(feature = "testing")]
-#[allow(unused_imports)]
-use crate::pg::externs::sift_f2e_pg_totals_phase_visit;
 
 #[inline]
 unsafe fn sift_f2agg_mcxt_create(
@@ -147,7 +141,7 @@ unsafe fn sift_f2agg_mcxt_create(
 }
 
 #[inline]
-unsafe fn sift_f2e_pg_read_sec_in_cx(
+pub(crate) unsafe fn sift_f2e_pg_read_sec_in_cx(
     rel: *mut c_void,
     part: *const c_void,
     tag: u16,
@@ -168,27 +162,10 @@ unsafe fn sift_f2e_pg_read_sec_in_cx(
     .cast()
 }
 
-#[inline]
-unsafe fn sift_f2e_pg_part_read_sec(
-    rel: *mut c_void,
-    part: *const c_void,
-    zs: *const c_void,
-    off: u64,
-    len: u64,
-    dst: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> bool {
-    unsafe {
-        crate::f2::agg::abi_readers::sift_f2e_pg_part_read_sec(rel, part, zs, off, len, dst, err)
-    }
-}
+use crate::f2::agg::leaf::pg_leaf_ext::sift_f2e_pg_part_read_sec;
 
 #[cfg(feature = "testing")]
-#[inline]
-fn totals_phase_visit(which: c_int) {
-    // SAFETY: pure counter increment under `SIFT_TESTING`, never throws.
-    unsafe { sift_f2e_pg_totals_phase_visit(which) };
-}
+use crate::f2::agg::proj::merge::proj_phase_visit as totals_phase_visit;
 
 #[cfg(not(feature = "testing"))]
 #[inline]
@@ -224,30 +201,6 @@ fn agg_eligible(a: &CTotalsAggInfo) -> Option<(u8, i32)> {
     None
 }
 
-#[allow(dead_code)]
-fn def_plain_totals(d: &SiftColDef, want_kind: u8, want_scale: i32) -> bool {
-    let has_path = if d.path.is_null() {
-        false
-    } else {
-        // SAFETY: `d.path` is NUL-terminated.
-        unsafe { *d.path != 0 }
-    };
-    if d.parent >= 0
-        || d.lane != 0
-        || d.lanes > 1
-        || (d.flags & SIFT_COLD_LOSSY) != 0
-        || has_path
-        || d.store != SIFT_COLS_INT
-    {
-        return false;
-    }
-    if want_kind == SIFT_AGGTOT_NUM64 {
-        d.col_type == SIFT_COLT_NUMERIC && i32::from(d.scale) == want_scale
-    } else {
-        d.col_type != SIFT_COLT_NUMERIC && d.scale == 0
-    }
-}
-
 /// Initializes a `SiftAggTotals` shortcut state for `spec`, or returns null (`sift_agg_totals_begin`).
 ///
 /// # Safety
@@ -269,8 +222,9 @@ pub unsafe extern "C" fn sift_agg_totals_begin(
     let mut naggs = 0i32;
     let mut constant_groups = false;
     // SAFETY: non-throwing spec check.
-    if !unsafe { crate::f2e_f2agg_ffi::totals_spec_header(spec, &mut naggs, &mut constant_groups) }
-        || naggs <= 0
+    if !unsafe {
+        crate::f2::agg::abi_readers::totals_spec_header(spec, &mut naggs, &mut constant_groups)
+    } || naggs <= 0
     {
         return ptr::null_mut();
     }
@@ -279,7 +233,7 @@ pub unsafe extern "C" fn sift_agg_totals_begin(
     for j in 0..na {
         let mut info = CTotalsAggInfo::default();
         // SAFETY: reads `spec->agg[j]`.
-        unsafe { crate::f2e_f2agg_ffi::totals_spec_agg(spec, j as c_int, &mut info) };
+        unsafe { crate::f2::agg::abi_readers::totals_spec_agg(spec, j as c_int, &mut info) };
         let Some((kind, scale)) = agg_eligible(&info) else {
             return ptr::null_mut();
         };
@@ -287,9 +241,8 @@ pub unsafe extern "C" fn sift_agg_totals_begin(
     }
 
     // SAFETY: allocates `SiftAggTotals` and its per-aggregate arrays in `CurrentMemoryContext`.
-    let t: *mut SiftAggTotals = unsafe {
-        crate::f2::agg::compat::f2e_f2agg_ffi::host_alloc_typed(ptr::null_mut(), 1, 8, true)
-    };
+    let t: *mut SiftAggTotals =
+        unsafe { crate::f2::agg::common::host_alloc_typed(ptr::null_mut(), 1, 8, true) };
     if t.is_null() {
         return ptr::null_mut();
     }
@@ -421,30 +374,36 @@ unsafe fn bind_part(t: &mut SiftAggTotals, o: *const CSiftF2GranOffer) -> bool {
     totals_phase_visit(3);
     // SAFETY: resets per-part memory context.
     let _ = unsafe {
-        crate::r3_f2as_ffi::sift_host_pg_mcxt_reset(t.pcx, SiftErrBuf::uninit_header().as_mut_ptr())
+        crate::f2::agg::common::sift_host_pg_mcxt_reset(
+            t.pcx,
+            SiftErrBuf::uninit_header().as_mut_ptr(),
+        )
     };
     // SAFETY: `o` is valid.
     let or = unsafe { &*o };
     t.bound = true;
     // SAFETY: non-throwing accessor.
-    t.bound_gen = unsafe { crate::f2e_f2agg_ffi::desc_part_gen(or.desc.cast()) };
+    t.bound_gen = unsafe { crate::f2::agg::abi_readers::desc_part_gen(or.desc.cast()) };
     t.usable = false;
     t.exc = ptr::null_mut();
     t.nexc = 0;
 
     // SAFETY: non-throwing accessor.
-    let sec_flags = unsafe { crate::f2e_f2agg_ffi::desc_section_flags(or.desc.cast()) };
+    let sec_flags = unsafe { crate::f2::agg::abi_readers::desc_section_flags(or.desc.cast()) };
     if (sec_flags & SIFT_PART_DESC_AGG_TOTALS) == 0 {
         return false;
     }
 
-    let (part_ncols, ng) = unsafe { crate::f2e_f2agg_ffi::part_hdr_dims(or.part) };
+    let (part_ncols, ng) = unsafe { crate::f2::agg::abi_readers::part_hdr_dims(or.part) };
     if ng == 0 {
         return false;
     }
-    const SEC_ZONES: u16 = sift_f2_wire::tags::SiftSectionTag::SecZones as u16;
-    const SEC_VARIANT_EXC: u16 = sift_f2_wire::tags::SiftSectionTag::SecVariantExc as u16;
-    const SEC_AGG_TOTALS: u16 = sift_f2_wire::tags::SiftSectionTag::SecAggTotals as u16;
+
+    use crate::f2::consts::SEC_ZONES;
+
+    use crate::f2::consts::SEC_VARIANT_EXC;
+
+    use crate::f2::consts::SEC_AGG_TOTALS;
     const SIFT_VARIANT_EXC_SZ: u64 = 8;
     let mut sec_len_v = 0u64;
     // SAFETY: reads `SEC_AGG_TOTALS` section into `t.pcx`.
@@ -463,7 +422,7 @@ unsafe fn bind_part(t: &mut SiftAggTotals, o: *const CSiftF2GranOffer) -> bool {
     // SAFETY: validates `SEC_AGG_TOTALS` wire format in Rust.
     if sec.is_null()
         || !unsafe {
-            crate::f2d_storage_ffi::part_agg_totals_ffi::sift_agg_totals_validate(
+            crate::f2::storage::part::agg_totals::sift_agg_totals_validate(
                 sec, sec_len_v, ng, &mut hdr, &mut cols,
             )
         }
@@ -473,14 +432,14 @@ unsafe fn bind_part(t: &mut SiftAggTotals, o: *const CSiftF2GranOffer) -> bool {
     let nl = t.nleaf.max(0) as usize;
     let zs = if nl > 0 {
         // SAFETY: `or.part` is valid.
-        unsafe { crate::r3_f2_gp_ffi::f2_part_ffi::read::sift_part_section(or.part, SEC_ZONES) }
+        unsafe { crate::f2::storage::part::base::read::sift_part_section(or.part, SEC_ZONES) }
     } else {
         ptr::null()
     };
     let zsz = size_of::<SiftZone>() as u64;
     if nl > 0
         && (zs.is_null()
-            || unsafe { crate::f2e_f2agg_ffi::sec_len(zs.cast()) }
+            || unsafe { crate::f2::agg::abi_readers::sec_len(zs.cast()) }
                 != u64::from(part_ncols) * u64::from(ng) * zsz)
     {
         return false;
@@ -502,7 +461,7 @@ unsafe fn bind_part(t: &mut SiftAggTotals, o: *const CSiftF2GranOffer) -> bool {
         let def = unsafe {
             let sc = &*or
                 .schema
-                .cast::<crate::f2d_storage_ffi::abi_structs::CSiftColSchema>();
+                .cast::<crate::f2::storage::abi::structs::CSiftColSchema>();
             if today >= sc.ncols || sc.cols.is_null() {
                 return false;
             }
@@ -527,11 +486,7 @@ unsafe fn bind_part(t: &mut SiftAggTotals, o: *const CSiftF2GranOffer) -> bool {
         }
         // SAFETY: finds column in validated `SEC_AGG_TOTALS`.
         let col = unsafe {
-            crate::f2d_storage_ffi::part_agg_totals_ffi::sift_agg_totals_find(
-                hdr,
-                cols,
-                phys as u16,
-            )
+            crate::f2::storage::part::agg_totals::sift_agg_totals_find(hdr, cols, phys as u16)
         };
         if col.is_null() {
             return false;
@@ -543,9 +498,7 @@ unsafe fn bind_part(t: &mut SiftAggTotals, o: *const CSiftF2GranOffer) -> bool {
         }
         // SAFETY: resolves granule sums slice in `sec`.
         let sums = unsafe {
-            crate::f2d_storage_ffi::part_agg_totals_ffi::sift_agg_totals_col_sums(
-                sec, sec_len_v, hdr, col,
-            )
+            crate::f2::storage::part::agg_totals::sift_agg_totals_col_sums(sec, sec_len_v, hdr, col)
         };
         if sums.is_null() {
             return false;
@@ -634,7 +587,7 @@ pub unsafe extern "C" fn sift_agg_totals_try_granule(
         return false;
     }
     // SAFETY: non-throwing accessor.
-    if (unsafe { crate::f2e_f2agg_ffi::desc_section_flags(or.desc.cast()) }
+    if (unsafe { crate::f2::agg::abi_readers::desc_section_flags(or.desc.cast()) }
         & SIFT_PART_DESC_AGG_TOTALS)
         == 0
     {
@@ -649,7 +602,7 @@ pub unsafe extern "C" fn sift_agg_totals_try_granule(
             return false;
         }
     }
-    let visible = if or.vis == SIFT_GVIS_HEAP {
+    let visible = if or.vis == SIFT_GVIS_HEAP as u32 {
         !tr.vet.is_null()
             && !tr.vis.is_null()
             // SAFETY: checks heap all-visible fence.
@@ -661,7 +614,7 @@ pub unsafe extern "C" fn sift_agg_totals_try_granule(
         return false;
     }
     // SAFETY: non-throwing accessor.
-    let pgen = unsafe { crate::f2e_f2agg_ffi::desc_part_gen(or.desc.cast()) };
+    let pgen = unsafe { crate::f2::agg::abi_readers::desc_part_gen(or.desc.cast()) };
     if !tr.bound || tr.bound_gen != pgen {
         // SAFETY: binds part sections.
         let _ = unsafe { bind_part(tr, o) };
@@ -671,7 +624,7 @@ pub unsafe extern "C" fn sift_agg_totals_try_granule(
     }
 
     // SAFETY: non-throwing accessor.
-    let nrows = unsafe { crate::f2e_f2agg_ffi::gd_nrows(or.gd.cast()) };
+    let nrows = unsafe { crate::f2::agg::abi_readers::gd_nrows(or.gd.cast()) };
     for k in 0..tr.nleaf.max(0) as usize {
         // SAFETY: `k < tr.nleaf`.
         let b = unsafe { &*tr.bind.add(k) };
@@ -746,7 +699,7 @@ pub(crate) unsafe fn sift_agg_totals_end(t: *mut SiftAggTotals) {
     if !tr.pcx.is_null() {
         // SAFETY: deletes PG memory context.
         let _ = unsafe {
-            crate::r3_f2as_ffi::sift_host_pg_mcxt_delete(
+            crate::f2::agg::common::sift_host_pg_mcxt_delete(
                 tr.pcx,
                 SiftErrBuf::uninit_header().as_mut_ptr(),
             )

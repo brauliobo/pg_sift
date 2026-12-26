@@ -4,7 +4,7 @@ use core::ffi::c_void;
 use core::mem::MaybeUninit;
 use core::ptr;
 
-use crate::r3_f2_pc_ffi::pg_rs_call;
+use crate::f2::storage::common::pg_rs_call;
 
 use super::chunk_tree_types::CScopeChunkReader;
 use super::cow_root::{
@@ -382,7 +382,6 @@ pub(crate) unsafe extern "C" fn sift_scope_storage_publish(
 ///
 /// # Safety
 /// All pointer arguments must satisfy the C signature contract.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2s_write_sections(
     rel: *mut c_void,
     ord: i32,

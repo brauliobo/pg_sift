@@ -23,33 +23,22 @@ use super::over_core::CSiftMeasMask;
 use super::pg_leaf::{sift_pg_mcxt_switch, sift_pg_part_section, sift_pg_rel_locator_hash};
 use super::structs::{CScopeDvDeltaEntry, CScopeParts, CScopeSlabCacheEntry, CScopeSlot};
 
-#[allow(unused_imports)]
 use crate::abi::consts::SEC_TID_HASH;
-#[allow(unused_imports)]
-pub(crate) use crate::f2::consts::SIFT_F2S_SRC_CACHED_SLAB;
-#[allow(unused_imports)]
-pub(crate) use crate::f2::consts::SIFT_F2S_SRC_PART;
-#[allow(unused_imports)]
-pub(crate) use crate::f2::consts::SIFT_SMETA_EM_DAY_MASKS;
-#[allow(unused_imports)]
-pub(crate) use crate::f2::consts::SIFT_SMETA_ENTITY_MONTH;
+pub(crate) use crate::f2::consts::{
+    SIFT_F2S_SRC_CACHED_SLAB, SIFT_F2S_SRC_PART, SIFT_SMETA_EM_DAY_MASKS, SIFT_SMETA_ENTITY_MONTH,
+};
 
 pub(crate) use sift_cache_room as sift_pg_cache_room;
 
-#[allow(unused_imports)]
 pub(crate) use crate::pg::externs::sift_host_pg_mcxt_reset;
 
-#[allow(dead_code)]
 #[inline]
 pub(crate) unsafe fn sift_cache_room(sz: usize) -> bool {
     // SAFETY: calls `sift-ffi` Rust implementation directly.
-    unsafe { crate::r3_core_ffi::crt::cache_prog::sift_cache_room(sz) }
+    unsafe { crate::sys::crt::host::cache_prog::sift_cache_room(sz) }
 }
 
-#[inline]
-const fn maxalign(n: usize) -> usize {
-    (n + 7) & !7
-}
+use crate::f2::storage::compact::exec_core::par_api::maxalign;
 
 #[inline]
 pub(crate) fn span_month_c(month: i32) -> CSiftScopeSpan {

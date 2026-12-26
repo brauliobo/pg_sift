@@ -16,9 +16,9 @@ use sift_f2_cube::shape::{
 
 use crate::agg_plan_ffi::scope_abi::CScopeSpec;
 use crate::f2::cube::abi::{SiftScopeL2RootC, SiftScopeNeedMaskC};
-use crate::f2::scope::legacy_r3::check_interrupts;
+use crate::f2::scope::common::check_interrupts;
 use crate::f2::scope::store::delta_serve::CSiftScopeQueryNeeds;
-use crate::f2_storage::cube::{SiftMeasMaskC, SiftScopeCubeAccC};
+use crate::f2::storage::cube::core::{SiftMeasMaskC, SiftScopeCubeAccC};
 
 use super::abi::{SIFT_SCOPE_MEMBERS_BATCH, flat_need};
 use super::core_bridge::date_utc_bucket_safe;

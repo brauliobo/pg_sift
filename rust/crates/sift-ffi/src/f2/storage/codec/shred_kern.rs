@@ -2,17 +2,16 @@
 //! runtime SIMD dispatch (`sift_shred_kernels_scalar`, `sift_shred_kern`,
 //! `sift_shred_kernels_for`, `sift_shred_init`).
 
-use crate::core_runtime::cpu_api::sift_cpu_register;
-use core::ptr;
-use core::slice;
+use crate::sys::runtime::cpu_api::sift_cpu_register;
 use core::sync::atomic::{AtomicBool, AtomicPtr, Ordering};
+use core::{ptr, slice};
 #[cfg(all(not(feature = "simd-none"), target_arch = "aarch64"))]
 use sift_abi::SIFT_SIMD_NEON;
 #[cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
 use sift_abi::{SIFT_SIMD_AVX2, SIFT_SIMD_AVX512};
 
-use crate::f2_store::codec::kern::CSiftCpu;
-use crate::simd_ffi::shred_kern::{
+use crate::f2::storage::codec::kern::CSiftCpu;
+use crate::sys::simd::shred_kern::{
     SiftShredKernels, sift_shred_kernels_avx2, sift_shred_kernels_avx512, sift_shred_kernels_neon,
 };
 
@@ -40,7 +39,7 @@ unsafe extern "C" fn state_bits_scalar(state: *const u8, n: u32, nulls: *mut u64
         return;
     }
     // SAFETY: caller guarantees valid buffers for `n` rows.
-    unsafe { crate::simd_ffi::shred_kern::state_bits_sc(state, n, nulls, ovf) };
+    unsafe { crate::sys::simd::shred_kern::state_bits_sc(state, n, nulls, ovf) };
 }
 
 unsafe extern "C" fn minmax_i64_scalar(
@@ -54,7 +53,7 @@ unsafe extern "C" fn minmax_i64_scalar(
         return false;
     }
     // SAFETY: caller guarantees valid buffers for `n` rows and writable `min`/`max`.
-    unsafe { crate::simd_ffi::shred_kern::minmax_sc(state, val, n, 0i64, min, max) }
+    unsafe { crate::sys::simd::shred_kern::minmax_sc(state, val, n, 0i64, min, max) }
 }
 
 unsafe extern "C" fn minmax_f64_scalar(
@@ -68,7 +67,7 @@ unsafe extern "C" fn minmax_f64_scalar(
         return false;
     }
     // SAFETY: caller guarantees valid buffers for `n` rows and writable `min`/`max`.
-    unsafe { crate::simd_ffi::shred_kern::minmax_sc(state, val, n, 0.0f64, min, max) }
+    unsafe { crate::sys::simd::shred_kern::minmax_sc(state, val, n, 0.0f64, min, max) }
 }
 
 #[unsafe(no_mangle)]
@@ -115,7 +114,7 @@ pub extern "C" fn sift_shred_kernels_for(level: i32) -> *const SiftShredKernels 
     &raw const sift_shred_kernels_scalar
 }
 
-unsafe extern "C" fn shred_rebind(cpu: *const crate::core_runtime::cpu_api::CSiftCpu) {
+unsafe extern "C" fn shred_rebind(cpu: *const crate::sys::runtime::cpu_api::CSiftCpu) {
     if cpu.is_null() {
         return;
     }

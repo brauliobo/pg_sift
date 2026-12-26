@@ -8,18 +8,17 @@ use core::ptr;
 
 use sift_host::SiftError;
 
-use crate::f2d_storage_ffi::abi_structs::{
-    CSiftF2PartPin, CSiftF2Store, CSiftPartDesc, CSiftPartTailView, CSiftPartitionEntry,
+use crate::agg_core::exec::f2_bridge_stream::sift_f2_tid_range_excludes;
+use crate::f2::storage::abi::structs::{
+    CColView, CSiftF2PartPin, CSiftF2Store, CSiftPartDesc, CSiftPartTailView, CSiftPartitionEntry,
 };
-use crate::f2d_storage_ffi::part_pin_scan_ffi::sift_f2_exc_has;
-use crate::f2d_storage_ffi::part_vis_ffi::{
+use crate::f2::storage::build::scan::sift_f2_bound_excludes;
+use crate::f2::storage::build::scan::types::{CSiftF2Batch, CSiftF2GranOffer};
+use crate::f2::storage::l0::delvec::api::sift_dv_mask64;
+use crate::f2::storage::part::pin_scan::sift_f2_exc_has;
+use crate::f2::storage::part::vis::{
     sift_vis_granule_inserts_settled, sift_vis_part_inserts_settled, sift_vis_snap_xmin,
 };
-use crate::f2e_f2agg_ffi::pred::CColView;
-use crate::flip5_agg_exec::f2_bridge_stream::sift_f2_tid_range_excludes;
-use crate::r3_f2_gp_ffi::delvec_ffi::api::sift_dv_mask64;
-use crate::r3_f2_gp_ffi::scan_ffi::sift_f2_bound_excludes;
-use crate::r3_f2_gp_ffi::scan_ffi::types::{CSiftF2Batch, CSiftF2GranOffer};
 
 use super::pg_ops::{
     pg_col_delta_granule, pg_exc_blocks_pred, pg_invoke_sink, pg_pin_dv_granule,
@@ -392,7 +391,7 @@ pub(crate) fn store_granule_answered_impl(
         patch_attno: unsafe { (*s.store).leaf_attno.cast_const() },
         px: unsafe { (*p).px },
         vis: if settled {
-            SIFT_GVIS_SETTLED
+            SIFT_GVIS_SETTLED as i32
         } else {
             SIFT_GVIS_PER_ROW
         },

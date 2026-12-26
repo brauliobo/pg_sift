@@ -2,8 +2,7 @@
 //! replacing C state machines in `src/core/f2/fsm/{fsm,reclaim,chain,sweep}.c` and
 //! `src/core/f2/block_walk.c`.
 
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_fsm::ops_helpers::{

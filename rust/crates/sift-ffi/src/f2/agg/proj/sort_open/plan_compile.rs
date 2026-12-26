@@ -9,24 +9,25 @@ use sift_abi::SiftErrBuf;
 use sift_abi::pg::BOOLOID;
 
 use super::plan::{
-    CPgSortShape, CSortSpec, SAGG_P_MAX, SCAN_KEY_SIZE, SIFT_PROJ_NAME_LEN, SORT_RESIDUAL_MAX_ROWS,
+    CSortSpec, SAGG_P_MAX, SCAN_KEY_SIZE, SIFT_PROJ_NAME_LEN, SORT_RESIDUAL_MAX_ROWS,
     SORT_RESIDUAL_SEL_MIN, SortPlanCtx, build_sort_query, sift_pg_ps_key_init,
     sift_pg_ps_pack_ints, sift_pg_ps_plan_op, store_fields,
 };
 use crate::agg_core::exec::f2_proj::{CSiftProjPred, CSiftProjSpec, sift_agg_proj_pick_sort};
-use crate::f2_source::proj_ctx_key::sift_r3_rs_proj_pred_of_key;
-use crate::f2_source::proj_sort_ios::{SORT_IOS_MAX, sift_agg_sort_ios_type};
-use crate::f2e_f2agg_ffi::preagg_core_ffi::abi::CPgNodeView;
-use crate::f2e_f2agg_ffi::preagg_core_ffi::host::{
+use crate::f2::agg::preagg::core::abi::CPgNodeView;
+use crate::f2::agg::preagg::core::host::{
     has_err, pg_alloc_cur, pg_bms_free, pg_bms_next, pg_list_append_ptr, pg_list_len, pg_list_nth,
     pg_list_nth_int, sift_host_current_mcxt, sift_pg_pp_call_c, sift_pg_pp_expr_leaf,
     sift_pg_pp_list_bms, sift_pg_pp_node_view,
 };
+use crate::f2::agg::proj::ctx_key::sift_r3_rs_proj_pred_of_key;
+use crate::f2::agg::proj::sort_ios::{SORT_IOS_MAX, sift_agg_sort_ios_type};
 use sift_f2_agg::scan::scan_plan::sort_plan_residual_read_rows;
 
 use crate::agg_core::consts::FIRST_LOW_INVALID_HEAP_ATT;
-use crate::f2::agg::consts::BT_EQUAL_STRATEGY;
-use crate::f2_source::consts::{SK_ISNULL, SK_SEARCHARRAY, SK_SEARCHNOTNULL, SK_SEARCHNULL};
+use crate::f2::agg::consts::{
+    BT_EQUAL_STRATEGY, SK_ISNULL, SK_SEARCHARRAY, SK_SEARCHNOTNULL, SK_SEARCHNULL,
+};
 const BOOLEAN_EQUAL_OPERATOR: u32 = 91;
 const PARAM_EXTERN: c_int = 0;
 
@@ -500,7 +501,7 @@ impl SortPlanCtx {
             let (_, att_first, _, schema) = store_fields(self.store);
             let cols = (*schema)
                 .cols
-                .cast::<crate::f2_part_l0_ffi::zone_verdict::SiftColDef>();
+                .cast::<crate::f2::storage::l0::zone_verdict::SiftColDef>();
             self.spec.iosc.n = 0;
             let mut att = -1;
             let mut ok = true;
@@ -580,5 +581,3 @@ impl SortPlanCtx {
         }
     }
 }
-
-pub(super) fn _keep_shape_import(_: &CPgSortShape) {}

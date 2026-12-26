@@ -40,16 +40,15 @@ use sift_f2_agg::scan::fill_vec::{
 };
 use sift_vec::{VEC_LEN, VEC_WORDS};
 
-use crate::agg_exec_f2_ffi::{CSiftStrView, CSiftVec};
-use crate::f2e_f2agg_ffi::host_alloc_in;
-use crate::f2e_f2agg_ffi::map_abi::make_str_view;
-use crate::f2e_f2agg_ffi::preagg_core_ffi::sift_agg_dict_gen;
-use crate::f2e_f2agg_ffi::preagg_scope::CSiftKeyDict;
-use crate::f2e_f2agg_ffi::pred::CColView;
+use crate::agg_core::exec::{CSiftStrView, CSiftVec};
+use crate::f2::agg::common::{err_failed, err_status, host_alloc_in};
+use crate::f2::agg::map::abi::make_str_view;
+use crate::f2::agg::preagg::core::sift_agg_dict_gen;
+use crate::f2::agg::preagg::scope::CSiftKeyDict;
+use crate::f2::agg::source::datum_sink::sift_r3_rs_f2_agg_fill_datum;
+use crate::f2::agg::source::pred::CColView;
+use crate::f2::storage::common::pg_rs_call;
 use crate::guard::{opt_slice, opt_slice_mut};
-use crate::r3_f2_pc_ffi::pg_rs_call;
-use crate::r3_f2as_ffi::agg_datum_sink::sift_r3_rs_f2_agg_fill_datum;
-use crate::r3_f2as_ffi::{err_failed, err_status};
 
 use member::{fill_member_impl, member_raise_impl};
 use pg_scan_host::{
@@ -58,7 +57,6 @@ use pg_scan_host::{
 };
 
 use crate::f2::agg::consts::SAGG_JX_RAISES;
-#[allow(unused_imports)]
 use crate::f2::consts::SAGG_JX_VALUE;
 
 const TRUE_BYTES: &[u8] = b"true";

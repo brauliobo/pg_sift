@@ -2,8 +2,7 @@
 //! `sift_f2_part::granule_state`.
 
 use core::ffi::{c_int, c_void};
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_part::granule_state::{
@@ -13,23 +12,16 @@ use sift_f2_part::granule_state::{
 };
 
 use crate::c_host::sift_host_realloc;
-use crate::f2d_storage_ffi::abi::{
+use crate::f2::storage::abi::base::{
     CColDeltaPatch, PG_MAX_ALLOC_SIZE, SEC_GRANULE_STATE, SIFT_CELL_F8, SIFT_CELL_INT, pg_alloc,
     pg_free, sift_f2d_ensure_gstate_compat_try, sift_f2d_hash_bytes_ext,
     sift_f2d_part_read_sec_try,
 };
-use crate::f2d_storage_ffi::{corrupt_err, limit_err, oom_err};
+use crate::f2::storage::common::{corrupt_err, limit_err, oom_err};
 use crate::ffi_guard;
 
 #[cfg(feature = "testing")]
-use crate::f2d_storage_ffi::stor_pg::sift_f2d_phase_visit;
-
-#[cfg(feature = "testing")]
-#[inline]
-fn f2d_phase_visit(which: c_int) {
-    // SAFETY: pure counter increment under `SIFT_TESTING`, never throws.
-    unsafe { sift_f2d_phase_visit(which) };
-}
+use crate::f2::storage::part::agg_totals::f2d_phase_visit;
 
 #[cfg(not(feature = "testing"))]
 #[inline]
@@ -39,7 +31,7 @@ use crate::abi::SIFT_CDCOL_IS_NULL;
 const LEGACY_ENTRY_SIZE: usize = 48;
 
 #[inline]
-fn cd_att_bit(attnum: i16) -> u64 {
+pub(crate) fn cd_att_bit(attnum: i16) -> u64 {
     1u64 << ((attnum as u32) & 63)
 }
 
@@ -54,7 +46,6 @@ unsafe fn mix_bytes(h0: &mut u64, h1: &mut u64, data: &[u8]) {
 
 /// # Safety
 /// `h0`, `h1`, and `p` are valid pointers.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_granule_state_digest_patch(
     h0: *mut u64,
     h1: *mut u64,
@@ -194,7 +185,6 @@ pub unsafe extern "C" fn sift_granule_state_digest_finish(any: bool, h0: *mut u6
 
 /// # Safety
 /// `sec`, `st`, `h0_out`, and `h1_out` are valid pointers (first two nullable).
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_granule_state_project_digest(
     sec: *const GranuleStateHeader,
     st: *const GranuleState,

@@ -23,30 +23,28 @@ use sift_f2_l0::scan_algo::{
 use sift_f2_l0::wire::SIFT_BOUND_BYTES;
 use sift_host::SiftError;
 
-use crate::f2_derived_compact_ffi::scope::sift_scope_router_wants_part;
-use crate::f2_part_l0_ffi::zone_verdict::SiftZone;
-use crate::f2_storage::col_delta::{CPlanSnapshotPrefix, run_pg, run_pg_out, sift_cd_pg_mcxt_op};
-use crate::f2d_storage_ffi::abi::{CColDef, CColPred, CVariantExcSummary};
-use crate::f2d_storage_ffi::abi_structs::{
+use crate::f2::agg::scan::bridge::{sift_f2_scan_bridge_part_skip, sift_f2_scan_tid_part_skip};
+use crate::f2::agg::scan::zones::sift_f2_entry_meets_keys;
+use crate::f2::agg::source::pred::eval::sift_f2_undecided;
+use crate::f2::manifest::col_delta_idx::CColView;
+use crate::f2::storage::abi::base::{CColDef, CColPred, CVariantExcSummary};
+use crate::f2::storage::abi::structs::{
     CSiftColSchema, CSiftPart, CSiftPartDesc, CSiftPartTailView, CSiftPartitionEntry,
 };
-use crate::f2d_storage_ffi::prune_ffi::{CF2TimeWin, sift_f2_part_overlaps};
-use crate::f2d_storage_ffi::pull_prune_ffi::sift_f2_time_window_clean_flags;
-use crate::f2e_f2agg_ffi::pred::eval::sift_f2_undecided;
-use crate::f2e_f2agg_ffi::scan_bridge::{
-    sift_f2_scan_bridge_part_skip, sift_f2_scan_tid_part_skip,
-};
-use crate::f2e_f2agg_ffi::scan_zones::sift_f2_entry_meets_keys;
-use crate::r3_f2_fm_ffi::col_delta_idx::CColView;
-use crate::r3_f2_gp_ffi::proj_scan_ffi::CF2Bound;
-use crate::r3_f2_gp_ffi::scan_ffi::types::{
+use crate::f2::storage::build::proj_scan::CF2Bound;
+use crate::f2::storage::build::scan::types::{
     COLOP_EQ, COLOP_IN, COLOP_PREFIX, CPartPreds, CScanOp, CScanPgInfo, CSiftCfiltPred,
     CSiftF2Batch, CSiftLazyGranule, FLG_HAS_SINK, FLG_RECHECK_ALL, FLG_TIDS_UNNEEDED, GSTAT_DIRTY,
     SIFT_CFILT_WORDS, SIFT_COLOP_EXT_BASE, SIFT_DV_MASK_WORDS, SIFT_POINT_ROWS_MAX, STAT_EXACT,
     STAT_RECHECK, V_MAYBE, load_chunks_and_stat, load_dead_mask, pg_op, sift_scan_pg_gran_stat,
     sift_scan_pg_misc_cb, sift_scan_pg_set, sift_scan_pg_stat,
 };
-use crate::r3_f2_pc_ffi::pg_alloc_cur;
+use crate::f2::storage::col_delta::{CPlanSnapshotPrefix, run_pg, run_pg_out, sift_cd_pg_mcxt_op};
+use crate::f2::storage::common::pg_alloc_cur;
+use crate::f2::storage::cube::scope::sift_scope_router_wants_part;
+use crate::f2::storage::l0::zone_verdict::SiftZone;
+use crate::f2::storage::part::prune::{CF2TimeWin, sift_f2_part_overlaps};
+use crate::f2::storage::part::pull_prune::sift_f2_time_window_clean_flags;
 
 pub(crate) fn cur_mcxt() -> *mut c_void {
     // SAFETY: reads `CurrentMemoryContext`.
@@ -62,7 +60,7 @@ pub(crate) unsafe fn scan_emit_impl(
     r: c_int,
 ) -> Result<(), SiftError> {
     let info = unsafe { CScanPgInfo::load(s) };
-    let maybe = v == V_MAYBE || info.flag(FLG_RECHECK_ALL);
+    let maybe = v == V_MAYBE as i32 || info.flag(FLG_RECHECK_ALL);
     unsafe { sift_scan_pg_stat(if maybe { STAT_RECHECK } else { STAT_EXACT }, 1) };
     let mut op = CScanOp {
         s,
@@ -79,25 +77,7 @@ pub(crate) unsafe fn scan_emit_impl(
 }
 
 /// # Safety
-/// Caller upholds PostgreSQL C-ABI invariants for `sift_f2_scan_emit`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2_scan_emit(
-    s: *mut c_void,
-    schema: *const CSiftColSchema,
-    tid: u64,
-    v: c_int,
-    views: *const CColView,
-    r: c_int,
-) {
-    run_pg(ptr::null_mut(), || {
-        // SAFETY: caller guarantees valid `s` and `schema`.
-        unsafe { scan_emit_impl(s, schema, tid, v, views, r) }
-    });
-}
-
-/// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_f2_bound_excludes`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_bound_excludes(
     b: *const CF2Bound,
     z: *const SiftZone,
@@ -129,7 +109,6 @@ pub unsafe extern "C" fn sift_f2_bound_excludes(
 
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_f2_scan_active_rows`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_scan_active_rows(
     active: *const u64,
     live: u32,
@@ -150,7 +129,6 @@ pub unsafe extern "C" fn sift_f2_scan_active_rows(
 
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_f2_scan_bitmap_answers`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_scan_bitmap_answers(
     s: *const c_void,
     decided: *const bool,
@@ -213,23 +191,6 @@ pub(crate) unsafe fn scan_sink_bitmap_impl(
 }
 
 /// # Safety
-/// Caller upholds PostgreSQL C-ABI invariants for `sift_f2_scan_sink_bitmap`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2_scan_sink_bitmap(
-    s: *mut c_void,
-    schema: *const CSiftColSchema,
-    dg: *const c_void,
-    snap: *mut c_void,
-    active: *const u64,
-    n: c_int,
-) {
-    run_pg(ptr::null_mut(), || {
-        // SAFETY: caller upholds valid pointers.
-        unsafe { scan_sink_bitmap_impl(s, schema, dg, snap, active, n) }
-    });
-}
-
-/// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `compile_preds`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn compile_preds(s: *mut c_void, schema: *const CSiftColSchema) {
@@ -272,7 +233,7 @@ pub(crate) unsafe fn part_cfilt_impl(
         let (p, ok_k, cfk) = unsafe { (&*preds.add(k), *cf_ok.add(k), &mut *cf.add(k)) };
         let col_def = unsafe { &*(*schema).cols.add(p.col as usize) };
         let is_ext = p.op >= SIFT_COLOP_EXT_BASE;
-        let is_str = (is_ext || (ok_k && cfk.str_flag))
+        let is_str = (is_ext || (ok_k && cfk.str))
             && !unsafe {
                 sift_f2_undecided(
                     (col_def as *const CColDef).cast(),
@@ -320,7 +281,7 @@ pub(crate) unsafe fn part_cfilt_impl(
                 continue;
             }
         }
-        if ok_k && cfk.str_flag && (p.op == COLOP_EQ || p.op == COLOP_IN || p.op == COLOP_PREFIX) {
+        if ok_k && cfk.str && (p.op == COLOP_EQ || p.op == COLOP_IN || p.op == COLOP_PREFIX) {
             let mut op = CScanOp {
                 rel,
                 part,
@@ -420,24 +381,6 @@ pub(crate) unsafe fn scan_part_preds_impl(
     Ok(true)
 }
 
-/// # Safety
-/// Caller upholds PostgreSQL C-ABI invariants for `sift_f2_scan_part_preds`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2_scan_part_preds(
-    rel: *mut c_void,
-    s: *const c_void,
-    schema: *const CSiftColSchema,
-    part: *const CSiftPart,
-    exc: *const CVariantExcSummary,
-    nexc: c_int,
-    pp: *mut CPartPreds,
-) -> bool {
-    run_pg_out(rel, false, || {
-        // SAFETY: caller upholds valid pointers.
-        unsafe { scan_part_preds_impl(rel, s, schema, part, exc, nexc, pp) }
-    })
-}
-
 pub(crate) unsafe fn load_pred_chunks_impl(
     rel: *mut c_void,
     s: *const c_void,
@@ -473,22 +416,6 @@ pub(crate) unsafe fn load_pred_chunks_impl(
     Ok(())
 }
 
-/// # Safety
-/// Caller upholds PostgreSQL C-ABI invariants for `load_pred_chunks`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn load_pred_chunks(
-    rel: *mut c_void,
-    s: *const c_void,
-    schema: *const CSiftColSchema,
-    lg: *mut CSiftLazyGranule,
-    decided: *const bool,
-) {
-    run_pg(rel, || {
-        // SAFETY: caller guarantees valid pointers.
-        unsafe { load_pred_chunks_impl(rel, s, schema, lg, decided) }
-    });
-}
-
 pub(crate) unsafe fn load_payload_chunks_impl(
     rel: *mut c_void,
     s: *const c_void,
@@ -507,21 +434,6 @@ pub(crate) unsafe fn load_payload_chunks_impl(
     let chunks = collect_payload_chunks(need_tids, info.flag(FLG_HAS_SINK), rl, sl, ld);
     unsafe { load_chunks_and_stat(rel, s, lg, &chunks)? };
     Ok(())
-}
-
-/// # Safety
-/// Caller upholds PostgreSQL C-ABI invariants for `load_payload_chunks`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn load_payload_chunks(
-    rel: *mut c_void,
-    s: *const c_void,
-    lg: *mut CSiftLazyGranule,
-    need_tids: bool,
-) {
-    run_pg(rel, || {
-        // SAFETY: caller guarantees valid pointers.
-        unsafe { load_payload_chunks_impl(rel, s, lg, need_tids) }
-    });
 }
 
 /// # Safety
@@ -627,7 +539,7 @@ pub unsafe extern "C" fn sift_f2_select_entry(
     // SAFETY: computes clean time window and checks entry key overlap.
     unsafe {
         let flags = if (*tv).has_col_delta {
-            crate::f2_storage::col_delta::cd_anchor_of(&*tv).flags
+            crate::f2::storage::col_delta::cd_anchor_of(&*tv).flags
         } else {
             0
         };

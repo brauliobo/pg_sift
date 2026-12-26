@@ -2,34 +2,20 @@
 //! spooling, table/index conditional locking, covering-index search, and
 //! journal probing loops from `f2_scope_pg_w5b_leaf.c` & `f2_scope_pg_v3_leaf.c`.
 
-#![allow(unused_imports)]
-use core::ffi::{c_char, c_void};
-use core::mem::size_of;
+use core::ffi::c_void;
 use core::ptr;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
-use crate::c_host::{sift_host_alloc, sift_host_check_interrupts, sift_host_free};
-use crate::f2::cube::abi::{SiftScopeMemberKeyC, SiftScopePairMapC};
-use crate::f2d_storage_ffi::abi_structs::{CSiftPartTailView, CSiftPartitionEntry};
-use crate::flip7_core_root::cache_slot::{SiftCachePin, sift_pin_cache_unpin};
-use crate::planner_ir_ffi::pl_cte_leaf::{
-    p_bms_free, p_bms_members, p_list_free, p_list_len, p_list_nth_oid,
-};
+use crate::c_host::{sift_host_check_interrupts, sift_host_free};
+use crate::sys::root::cache::slot::{SiftCachePin, sift_pin_cache_unpin};
 
-use super::super::cfg_structs::{CScopeCfgFull, CScopeSpec};
 use super::super::spool::ScopeSpool;
-use super::super::structs::CScopeParts;
 use super::super::twohop_rt::CMemberRead;
-use super::leaves_a::{
-    sift_pg_f2_gate, sift_pg_phase_visit_w5b, sift_pg_rel_oid, sift_pg_w4_index_close_nolock,
-    sift_pg_w4_rel_close_nolock, sift_pg_w4_table_close_nolock, sift_pg_w5a_snap_is_mvcc,
-    sift_pg_w5b_rel_is_scope_am, sift_pg_w6b_index_close_share,
-};
-use super::leaves_b::{sift_pg_w5b_rel_index, sift_pg_w6b_index_open_share};
-use super::{F2ScopeArgs, host_try_copy, pg_a, pg_b, pg_err_a, pg_q, pg_q_p};
+use super::leaves_a::{sift_pg_w4_index_close_nolock, sift_pg_w5a_snap_is_mvcc};
+use super::leaves_b::sift_pg_w6b_index_open_share;
+use super::{F2ScopeArgs, host_try_copy, pg_a, pg_b, pg_q, pg_q_p};
 
-#[allow(unused_imports)]
 use super::probe_ops::*;
 
 pub(super) unsafe fn ixscan_key_code(
@@ -85,9 +71,9 @@ pub(super) unsafe fn keymap_hold_opt(
         host_try_copy(
             || {
                 if hold {
-                    crate::plan_pg_ffi::agg2_scope_keymap::sift_keymap_hold(km.cast());
+                    crate::agg_core::plan::agg2_scope_keymap::sift_keymap_hold(km.cast());
                 } else {
-                    crate::plan_pg_ffi::agg2_scope_keymap::sift_keymap_release(km.cast());
+                    crate::agg_core::plan::agg2_scope_keymap::sift_keymap_release(km.cast());
                 }
             },
             err,

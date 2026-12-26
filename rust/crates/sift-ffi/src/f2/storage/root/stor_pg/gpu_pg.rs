@@ -14,55 +14,52 @@ use sift_abi::pg::{BLCKSZ, INVALID_BLOCK_NUMBER, INVALID_BUFFER};
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::agg_exec_f2_ffi::gpu::sift_gpu_dead_count;
+use crate::agg_core::exec::gpu::sift_gpu_dead_count;
 use crate::c_host::{sift_host_check_interrupts, sift_host_free};
-use crate::f2_storage::store::store_open_impl;
-use crate::f2d_storage_ffi::abi::CColValue;
-use crate::f2d_storage_ffi::abi::CPartDesc;
-use crate::f2d_storage_ffi::abi_structs::{CSiftColSchema, CSiftF2Rel};
-use crate::f2d_storage_ffi::granule_abi::{CGranuleView, CZone};
-use crate::f2d_storage_ffi::granule_core_ffi::sift_rs_granule_open_part;
-use crate::f2d_storage_ffi::marks_ffi::sift_f2_key_plan;
-use crate::f2d_storage_ffi::prune_ffi::{sift_f2_key_set, sift_f2_part_overlaps};
-use crate::f2d_storage_ffi::stor_pg::gbuf_pg::{
-    CPinSlot, pin_slot_attach, pin_slot_detach, sift_f2_pin_disown, sift_f2_pin_hold,
-    sift_f2_pin_unhold,
-};
-use crate::f2d_storage_ffi::stor_pg::hooks::sift_f2d_rel_locator;
-use crate::f2d_storage_ffi::stor_pg::{
-    SiftF2StorReq, st_fast, st_op, st_op_res, stor_mcxt_alloc_zero, stor_mcxt_create,
-    stor_mcxt_reg_cb, stor_store_info,
-};
-use crate::guard::host_try;
-use crate::r3_col_ffi::gpu_plan::{
+use crate::col::f2::gpu_plan::{
     CR3AdmittedPart, CR3GpuQueryView, CSiftGpuDictView, CSiftGpuIn, CSiftGpuZoneCmp,
 };
-use crate::r3_f2_gp_ffi::del_ops_ffi::pend::stamp::sift_pdel_idx_free;
-use crate::r3_f2_gp_ffi::du_pg::unit_to_status;
-use crate::r3_f2_gp_ffi::f2_part_ffi::part_ncols;
-use crate::r3_f2_gp_ffi::f2_part_ffi::read::{sift_part_section, sift_r3_part_read_section_bytes};
-use crate::r3_f2_gp_ffi::f2d_rust_hooks_c::{sift_f2d_pdel_idx_has, sift_f2d_pdel_idx_may_hit};
-use crate::r3_f2_gp_ffi::gbuf_ffi::CPinPtr;
-use crate::r3_f2_gp_ffi::gbuf_ffi::gbuf::sift_f2_pin_tidx;
-use crate::r3_f2_gp_ffi::gbuf_ffi::pin_cache::{sift_f2_pin_open, sift_f2_pin_release};
-use crate::r3_f2_gp_ffi::granule_abi::{sift_r3_mcxt_current, sift_r3_mcxt_switch};
-use crate::r3_f2_gp_ffi::granule_part_ffi::read_exports::{
+use crate::f2::storage::abi::base::{CColValue, CPartDesc};
+use crate::f2::storage::abi::granule::{CGranuleView, CZone};
+use crate::f2::storage::abi::granule_gp::{sift_r3_mcxt_current, sift_r3_mcxt_switch};
+use crate::f2::storage::abi::structs::{CSiftColSchema, CSiftF2Rel};
+use crate::f2::storage::build::du_pg::unit_to_status;
+use crate::f2::storage::build::hooks_c::{sift_f2d_pdel_idx_has, sift_f2d_pdel_idx_may_hit};
+use crate::f2::storage::granule::core::sift_rs_granule_open_part;
+use crate::f2::storage::granule::part::read_exports::{
     sift_r3_lazy_granule_load, sift_r3_lazy_granule_open_desc, sift_r3_part_dict_load,
     sift_r3_part_read_gdesc,
 };
-use crate::r3_f2_gp_ffi::granule_part_ffi::read_tids::sift_r3_part_read_tids;
-use crate::r3_f2_gp_ffi::granule_part_ffi::{CLazyGranule, SEC_ZONES, part_ngranules};
-use crate::r3_f2_gp_ffi::uniq_ffi::{
+use crate::f2::storage::granule::part::read_tids::sift_r3_part_read_tids;
+use crate::f2::storage::granule::part::{CLazyGranule, SEC_ZONES, part_ngranules};
+use crate::f2::storage::l0::del_ops::pend::stamp::sift_pdel_idx_free;
+use crate::f2::storage::l0::gbuf::CPinPtr;
+use crate::f2::storage::l0::gbuf::gbuf::sift_f2_pin_tidx;
+use crate::f2::storage::l0::gbuf::pin_cache::{sift_f2_pin_open, sift_f2_pin_release};
+use crate::f2::storage::l0::uniq::{
     CF2KeySet, SIZEOF_PART_TAIL_VIEW, SIZEOF_PARTITION_ENTRY, plan_manifest_ver, plan_npartitions,
     plan_partitions, plan_partlists, plan_tails, tv_l0_head,
 };
+use crate::f2::storage::part::base::part_ncols;
+use crate::f2::storage::part::base::read::{sift_part_section, sift_r3_part_read_section_bytes};
+use crate::f2::storage::part::marks::sift_f2_key_plan;
+use crate::f2::storage::part::prune::{sift_f2_key_set, sift_f2_part_overlaps};
+use crate::f2::storage::root::stor_pg::gbuf_pg::{
+    CGbufPinSlot, pin_slot_attach, pin_slot_detach, sift_f2_pin_disown, sift_f2_pin_hold,
+    sift_f2_pin_unhold,
+};
+use crate::f2::storage::root::stor_pg::hooks::sift_f2d_rel_locator;
+use crate::f2::storage::root::stor_pg::{
+    SiftF2StorReq, st_fast, st_op, st_op_res, stor_mcxt_alloc_zero, stor_mcxt_create,
+    stor_mcxt_reg_cb, stor_store_info,
+};
+use crate::f2::storage::store::store_open_impl;
+use crate::guard::host_try;
 
 const SIFT_GPU_ZONE_TESTS: usize = 8;
-#[allow(unused_imports)]
 use crate::f2::consts::SIFT_KEY_PLAN_EMPTY;
-const SIFT_CMAP_DIRECT: u8 = 0;
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_DICT_KIND_STR;
+
+use crate::f2::consts::{SIFT_CMAP_DIRECT, SIFT_DICT_KIND_STR};
 use crate::f2::storage::abi::consts::SIFT_CHINT_AUTO;
 
 #[inline]
@@ -114,7 +111,6 @@ struct R3PlanWalk {
     cur_pdel: *mut c_void,
 }
 
-#[allow(unused_imports)]
 use crate::f2::storage::abi::base::CColPred;
 
 #[inline]
@@ -210,7 +206,7 @@ pub unsafe fn sift_r3_gpu_query_view(q_raw: *const c_void, out: *mut CR3GpuQuery
     for i in 0..(o.nzone as usize).min(SIFT_GPU_ZONE_TESTS) {
         o.zone[i] = unsafe { *z.add(i) };
     }
-    o.ops = unsafe { crate::f2d_storage_ffi::stor_pg::stor_sift_globals().p[1] };
+    o.ops = unsafe { crate::f2::storage::root::stor_pg::stor_sift_globals().p[1] };
 }
 
 pub unsafe fn sift_r3_gpu_plan_cx_create(
@@ -227,7 +223,7 @@ pub unsafe fn sift_r3_gpu_plan_cx_create(
     let res = (|| -> Result<(), SiftError> {
         let pcx = unsafe { stor_mcxt_create(mcxt.cast(), c"sift gpu plan".as_ptr(), 0)? };
         let lcx = unsafe { stor_mcxt_create(pcx, c"sift gpu chunks".as_ptr(), 0)? };
-        let cb_fn = crate::r3_col_ffi::gpu_plan_ops::sift_rs_gpu_f2_drop_priv as *mut c_void;
+        let cb_fn = crate::col::f2::gpu_plan_ops::sift_rs_gpu_f2_drop_priv as *mut c_void;
         unsafe { stor_mcxt_reg_cb(mcxt.cast(), cb_fn, priv_ptr, ptr::null_mut())? };
         unsafe {
             *plan_cx_out = pcx.cast();
@@ -242,7 +238,7 @@ pub unsafe fn sift_r3_gpu_release_pin(slot_ptr: *mut c_void) {
     if slot_ptr.is_null() {
         return;
     }
-    let slot = slot_ptr.cast::<CPinSlot>();
+    let slot = slot_ptr.cast::<CGbufPinSlot>();
     let pin = unsafe { (*slot).pin };
     if !pin.is_null() {
         unsafe {
@@ -402,7 +398,7 @@ unsafe fn heap_vm_clean(vm: &mut R3HeapVm, first: u32, last: u32) -> Result<bool
         if (b & 0xFFFF) == 0 {
             let mut eb = SiftErrBuf::zeroed();
             if unsafe { sift_host_check_interrupts(&mut eb) } != SiftStatus::Ok {
-                return Err(crate::r3_f2_gp_ffi::err_from_buf(
+                return Err(crate::f2::storage::common::err_from_buf(
                     SiftStatus::ErrCanceled,
                     &eb,
                 ));
@@ -415,7 +411,7 @@ unsafe fn heap_vm_clean(vm: &mut R3HeapVm, first: u32, last: u32) -> Result<bool
         vr.p[0] = vm.heap;
         unsafe { st_op_res(6, &mut vr)? };
         vm.vmbuf = vr.i32s[1];
-        if (vr.u32s[1] & VISIBILITYMAP_ALL_VISIBLE) == 0 || vr.p[1].is_null() {
+        if (vr.u32s[1] & VISIBILITYMAP_ALL_VISIBLE as u32) == 0 || vr.p[1].is_null() {
             return Ok(false);
         }
         let map = vr.p[1].cast::<u8>();
@@ -434,7 +430,7 @@ unsafe fn heap_vm_clean(vm: &mut R3HeapVm, first: u32, last: u32) -> Result<bool
             } else {
                 let byte = unsafe { *map.add((at / VM_BLOCKS_PER_BYTE) as usize) };
                 if ((u32::from(byte) >> (2 * (at % VM_BLOCKS_PER_BYTE)))
-                    & VISIBILITYMAP_ALL_VISIBLE)
+                    & VISIBILITYMAP_ALL_VISIBLE as u32)
                     == 0
                 {
                     return Ok(false);
@@ -517,7 +513,7 @@ pub unsafe fn sift_r3_gpu_plan_begin_walk(
         let mut bloom = 0u64;
         for c in 0..unsafe { q_ncols(q) } as usize {
             let att = unsafe {
-                crate::f2d_storage_ffi::stor_pg::compact_prune::sift_f2d_store_delta_attnum(
+                crate::f2::storage::root::stor_pg::compact_prune::sift_f2d_store_delta_attnum(
                     store.cast(),
                     q_leaf(q, c),
                 )
@@ -844,8 +840,8 @@ pub unsafe fn sift_r3_gpu_admit_part_pg(
                 }
                 o.pend = masks;
             }
-            let pslot = unsafe { stor_mcxt_alloc_zero(plan_cx.cast(), size_of::<CPinSlot>())? }
-                .cast::<CPinSlot>();
+            let pslot = unsafe { stor_mcxt_alloc_zero(plan_cx.cast(), size_of::<CGbufPinSlot>())? }
+                .cast::<CGbufPinSlot>();
             unsafe {
                 pin_slot_attach(pin.cast(), pslot, ptr::null_mut());
                 *pin.cast::<u8>().add(112).cast::<i32>() += 1;
@@ -904,7 +900,7 @@ pub unsafe fn sift_r3_gpu_part_spans(
         let kp = unsafe { &*kp_p.cast::<R3KeyPrune>() };
         let mut sp = [0u8; 136];
         let n = unsafe {
-            crate::f2d_storage_ffi::prune_ffi::sift_f2_granule_spans(
+            crate::f2::storage::part::prune::sift_f2_granule_spans(
                 rel,
                 part,
                 (&raw const kp.f).cast(),
@@ -943,7 +939,7 @@ pub unsafe fn sift_r3_gpu_load_granule_view(
 ) -> SiftStatus {
     unsafe { *nrows_ok_out = false };
     let mut lg = unsafe { core::mem::zeroed::<CLazyGranule>() };
-    let mut gd = unsafe { core::mem::zeroed::<crate::f2d_storage_ffi::abi::CGranuleDesc>() };
+    let mut gd = unsafe { core::mem::zeroed::<crate::f2::storage::abi::base::CGranuleDesc>() };
     let st = unsafe { sift_r3_part_read_gdesc(rel, part, gl, &mut gd, err) };
     if st != SiftStatus::Ok {
         return st;

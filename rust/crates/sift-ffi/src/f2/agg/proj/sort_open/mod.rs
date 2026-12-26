@@ -16,17 +16,17 @@ use crate::agg_core::exec::f2_proj::{
     CSiftAggProjQuery, CSiftCell, CSiftPartDesc, CSiftProjConst, CSiftProjLink, CSiftProjPred,
     SIFT_PROJ_MAX_COLS, SPS_BASE,
 };
-use crate::f2_source::proj_sort_exec::{
+use crate::f2::agg::common::{PG_MAX_ALLOC_SIZE, host_alloc_in};
+use crate::f2::agg::proj::merge::CSiftProjStream;
+use crate::f2::agg::proj::sort_exec::{
     CPartStream, SAGG_P_MAX, SIFT_MEM_INIT_BLOCK, SIFT_PART_FLAG_HAS_TIME0,
     SIFT_PART_FLAG_HAS_TIME1, SPW_COL_DELTA, SiftAggSortScan, init_stream,
     sift_r3_rs_sort_part_next, sift_r3_rs_sort_rest_row, stream_close,
 };
-use crate::f2e_f2agg_ffi::proj_merge::CSiftProjStream;
-use crate::f2e_f2agg_ffi::{PG_MAX_ALLOC_SIZE, host_alloc_in};
 
 use crate::c_host::sift_host_check_interrupts;
-use crate::f2::agg::compat::f2_source::proj_sort_exec::ext::*;
-use crate::f2_source::{err_failed, sift_host_pg_mcxt_delete, sift_host_pg_mcxt_reset};
+use crate::f2::agg::common::{err_failed, sift_host_pg_mcxt_delete, sift_host_pg_mcxt_reset};
+use crate::f2::agg::proj::sort_exec::ext::*;
 use sift_abi::SiftErrBuf;
 
 #[inline]

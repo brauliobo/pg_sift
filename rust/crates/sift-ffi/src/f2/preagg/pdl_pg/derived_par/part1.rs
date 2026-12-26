@@ -31,7 +31,7 @@ pub(crate) unsafe fn sift_host_derived_launch_dirty_ranges(
             return Ok(false);
         }
         let share = {
-            crate::r3_core_ffi::memtrack::sift_mem_budget_bytes(
+            crate::sys::crt::memtrack::sift_mem_budget_bytes(
                 SIFT_BUDGET_MAINT_MEM as c_int,
                 nworkers + 1,
                 1,
@@ -47,15 +47,14 @@ pub(crate) unsafe fn sift_host_derived_launch_dirty_ranges(
         };
         let snapshot = if !lookup_view.is_null() {
             unsafe {
-                (*lookup_view
-                    .cast::<crate::r3_f2_pc_ffi::lookup_route_ffi::CDerivedListBuildView>())
-                .snapshot
+                (*lookup_view.cast::<crate::f2::storage::lookup::route::CDerivedListBuildView>())
+                    .snapshot
             }
         } else {
             let sn = call_b(2, &[], &[], &[2, 2])?;
             sn.u[0] as *mut c_void
         };
-        unsafe { crate::f2d_storage_ffi::f2_journal_ffi::ops::sift_f2_journal_flush() };
+        unsafe { crate::f2::storage::root::journal::ops::sift_f2_journal_flush() };
         let pe = call_c(7, &[], &[], &[5, 5])?;
         let ldr = pe.u[0] as *mut c_void;
         let mut entered = true;
@@ -184,7 +183,7 @@ pub(crate) unsafe fn sift_host_derived_launch_dirty_ranges(
                     {
                         qa(2, ldr, lf.as_mut_ptr().cast(), 15);
                         unsafe {
-                            crate::f2d_storage_ffi::test_sql::stats::sift_f2_build_set_derived_workers(
+                            crate::f2::storage::test_sql::stats::sift_f2_build_set_derived_workers(
                                 lf[4] as i32,
                             );
                         }
@@ -303,7 +302,7 @@ pub(crate) unsafe fn sift_bsort_begin_raw_ord(
     arg: *mut c_void,
 ) -> *mut c_void {
     unsafe {
-        crate::r3_apc_ffi::bsort_cursor::sift_bsort_begin_raw(
+        crate::agg_core::plan::bsort_cursor::sift_bsort_begin_raw(
             cx,
             budget as u64,
             limit,

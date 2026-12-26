@@ -16,10 +16,10 @@ use crate::agg_plan_ffi::scope_abi::{CScopeSpec, CSiftScopeUnionProbe};
 use crate::f2::cube::abi::{
     SiftScopeL2RootC, SiftScopeMetaC, SiftScopeMonthBucketC, SiftScopeNeedMaskC, SiftScopeNewestC,
 };
+use crate::f2::scope::common::{Datum, Oid, check_interrupts};
 use crate::f2::scope::exec::core::SiftScopeDimSetC;
-use crate::f2::scope::legacy_r3::{Datum, Oid, check_interrupts};
-use crate::f2_storage::cube::SiftScopeCubeAccC;
-use crate::r3_f2_pc_ffi::pg_rs_call;
+use crate::f2::storage::common::pg_rs_call;
+use crate::f2::storage::cube::core::SiftScopeCubeAccC;
 
 use super::abi::{CSiftScopeDimExec, SDFLT_IN_SET, SIFT_L2_HAS_TOPK, SIFT_L2_TOPK_PARTIAL};
 use super::pg_leaf::{
@@ -31,7 +31,6 @@ use super::pg_leaf::{
 
 pub use super::window::*;
 
-#[allow(unused_imports)]
 use crate::f2::consts::SIFT_SCOPE_TOPK_CAP;
 
 #[inline]
@@ -293,7 +292,7 @@ pub unsafe fn dim_sets_prepare(
 }
 
 pub unsafe fn dim_set_init_preds(
-    pr: &crate::f2_part_l0_ffi::zone_verdict::SiftColPred,
+    pr: &crate::f2::storage::l0::zone_verdict::SiftColPred,
     sc: *const c_void,
     is_str: bool,
     err: *mut SiftErrBuf,

@@ -1,7 +1,7 @@
 //! C-ABI FFI cutover for `src/col/f2/scan/bridge.c` (`col/f2/scan/int.h`):
 //! TID bridge and ctid-range pruning/probing on Format 2 index scans.
 
-pub(crate) use crate::f2e_f2agg_ffi::leaf_f2e::{
+pub(crate) use crate::f2::agg::leaf::ops::{
     sift_f2e_pg_bridge_load_tids, sift_f2e_pg_f2scan_bridge_view,
     sift_f2e_pg_f2scan_note_bridge_probe, sift_f2e_pg_f2scan_note_pruned_search,
     sift_f2e_pg_f2scan_set_bscores, sift_f2e_pg_lg_nrows, sift_f2e_pg_scan_set_ext_preds,
@@ -13,15 +13,13 @@ use core::ptr;
 
 use sift_abi::HostMemCtx;
 
-use crate::agg_exec_f2_ffi::f2_proj::CSiftPartDesc;
-use crate::f2_part_l0_ffi::zone_verdict::SiftColPred;
-use crate::f2e_f2agg_ffi::{host_alloc_in, host_free_ptr};
-use crate::flip5_agg_exec::f2_bridge_stream::{
-    sift_f2_bridge_granule_excluded, sift_f2_bridge_slab_rows,
+use crate::agg_core::exec::f2_bridge_stream::{
+    sift_f2_bridge_granule_excluded, sift_f2_bridge_part_excluded, sift_f2_bridge_probe_rows,
+    sift_f2_bridge_slab_rows, sift_f2_tid_range_excludes,
 };
-use crate::flip5_agg_exec::f2_bridge_stream::{
-    sift_f2_bridge_part_excluded, sift_f2_bridge_probe_rows, sift_f2_tid_range_excludes,
-};
+use crate::agg_core::exec::f2_proj::CSiftPartDesc;
+use crate::f2::agg::common::{host_alloc_in, host_free_ptr};
+use crate::f2::storage::l0::zone_verdict::SiftColPred;
 use sift_abi::format::SIFT_DV_MASK_WORDS;
 
 use sift_abi::SiftErrBuf;
@@ -78,7 +76,7 @@ unsafe fn sift_f2e_pg_pdel_idx_has(px: *const c_void, tid: u64) -> bool {
 }
 
 #[inline]
-unsafe fn sift_cdi_map_remaps(cd_map: *const c_void, g: u32) -> bool {
+pub(crate) unsafe fn sift_cdi_map_remaps(cd_map: *const c_void, g: u32) -> bool {
     unsafe { crate::f2::storage::col_delta::srv_scan::sift_cdi_map_remaps(cd_map.cast(), g) }
 }
 
@@ -91,7 +89,6 @@ unsafe extern "C" fn pend_dead_cb(arg: *mut c_void, tid: u64) -> bool {
 ///
 /// # Safety
 /// `s` and `d` must be valid pointers.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_scan_bridge_part_skip(
     s: *mut c_void,
     has_col_delta: bool,
@@ -123,7 +120,6 @@ pub unsafe extern "C" fn sift_f2_scan_bridge_part_skip(
 ///
 /// # Safety
 /// `s` and `tix` (when non-null, covering `g`) must be valid.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_scan_bridge_granule_miss(
     s: *mut c_void,
     cd_map: *const c_void,
@@ -169,7 +165,6 @@ fn tid_range_excludes_bounds(s: *const c_void, remapped: bool, tid_min: u64, tid
 ///
 /// # Safety
 /// `s` and `d` must be valid pointers.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_scan_tid_part_skip(
     s: *const c_void,
     has_col_delta: bool,
@@ -187,7 +182,6 @@ pub unsafe extern "C" fn sift_f2_scan_tid_part_skip(
 ///
 /// # Safety
 /// `s` and `tix` (covering `g`) must be valid.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_scan_tid_granule_miss(
     s: *const c_void,
     cd_map: *const c_void,
@@ -208,7 +202,6 @@ pub unsafe extern "C" fn sift_f2_scan_tid_granule_miss(
 ///
 /// # Safety
 /// All pointers must match `sift_f2_scan_bridge_probe`.
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_f2_scan_bridge_probe(
     rel: *mut c_void,
@@ -337,7 +330,6 @@ pub unsafe extern "C" fn sift_f2_scan_bridge_probe(
 ///
 /// # Safety
 /// `s` and `tids` (`n` entries) must be valid.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_scan_slab_bridge(
     s: *mut c_void,
     tids: *const u64,
@@ -394,7 +386,6 @@ pub unsafe extern "C" fn sift_f2_scan_append_ext(s: *mut c_void, kept: c_int) ->
 ///
 /// # Safety
 /// `scan` must be a valid `IndexScanDesc`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_scan_set_ext_preds(
     scan: *mut c_void,
     preds: *const SiftColPred,
@@ -428,7 +419,6 @@ pub(crate) unsafe fn scan_set_ext_recheck_impl(scan: *mut c_void) {
 ///
 /// # Safety
 /// `scan` must be a valid `IndexScanDesc`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_scan_set_heap_decide(scan: *mut c_void) {
     // SAFETY: non-throwing C setter.
     unsafe { sift_f2e_pg_scan_set_heap_decide(scan) };

@@ -2,20 +2,19 @@
 //! (eliminates all C bounces from `scope_{merge,read,run_ext,map_each,map_dim,lookup_*}`).
 
 use core::ffi::{c_char, c_void};
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_agg::two_scope::ScopeMonthWindowC;
 use sift_f2_cube::shape::SIFT_SCOPE_DIMS_CAP;
 
 use crate::agg_plan_ffi::scope_abi::CScopeSpec;
-use crate::f2::scope::exec::run_ext::{R3DimGroupMeta, R3PkTableView};
-use crate::f2::scope::legacy_r3::{
+use crate::f2::scope::common::{
     Datum, Oid, R3ScopeAggDesc, R3ScopeDimFilterDesc, R3ScopeSpecInfo, ScopeAggAccC,
 };
+use crate::f2::scope::exec::run_ext::{R3DimGroupMeta, R3PkTableView};
 use crate::f2::scope::store::delta_serve::CSiftScopeQueryNeeds;
-use crate::f2_storage::cube::{SiftScopeCubeAccC, SiftScopeShapeC};
+use crate::f2::storage::cube::core::{SiftScopeCubeAccC, SiftScopeShapeC};
 
 use super::abi::{
     CSiftScopeDimExec, CSiftScopeDimExt, flat_need, read_agg_desc, read_col_at,

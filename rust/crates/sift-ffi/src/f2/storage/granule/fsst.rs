@@ -1,22 +1,21 @@
 //! Live C-ABI cutover for `src/col/granule/dec_fsst.c`.
 
 use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
-use core::slice;
 #[cfg(feature = "testing")]
 use core::sync::atomic::{AtomicU64, Ordering};
+use core::{ptr, slice};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
-use crate::f2d_storage_ffi::granule_abi::{
+use crate::f2::storage::abi::granule::{
     CChunk, CFsstChunk, SIFT_COL_PAD, SIFT_DICT_KIND_FSST, SIFT_ENC_PART_DICT,
     SIFT_FSST_CHECKPOINT_MAGIC, SIFT_FSST_CHECKPOINT_ROWS, SIFT_FSST_SIZE, SIFT_FSST_SLACK,
     maxalign64, sift_cc_close, sift_f2d_gran_cc_blob_open_try, sift_f2d_gran_cc_decode_range_try,
     sift_f2d_gran_cc_decode_try, sift_f2d_scope_alloc, sift_f2d_scope_free, sift_fsst_decode_strs,
     sift_fsst_read_table,
 };
-use crate::f2d_storage_ffi::granule_codes_ffi::sift_granule_part_dict;
-use crate::f2d_storage_ffi::{corrupt_err, err_from_buf, oom_err};
+use crate::f2::storage::common::{corrupt_err, err_from_buf, oom_err};
+use crate::f2::storage::granule::codes::sift_granule_part_dict;
 use crate::ffi_guard;
 
 #[cfg(feature = "testing")]
@@ -57,7 +56,7 @@ unsafe fn chunk_open_impl(c: &CChunk, f: &mut CFsstChunk) -> Result<bool, sift_h
     let enc = unsafe { (*c.ref_).enc };
     if (enc & SIFT_ENC_PART_DICT) != 0 {
         // SAFETY: looks up part-level FSST table.
-        let pd = unsafe { sift_granule_part_dict(c.view, c.idx - 1, SIFT_DICT_KIND_FSST) };
+        let pd = unsafe { sift_granule_part_dict(c.view, c.idx - 1, SIFT_DICT_KIND_FSST as i32) };
         if pd.is_null() {
             return Ok(false);
         }

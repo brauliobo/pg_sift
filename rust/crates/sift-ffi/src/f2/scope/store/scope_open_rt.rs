@@ -1,77 +1,58 @@
 //! Pure-Rust scope public entrypoint & layout discovery runtime
 //! (replaces 100% of `src/col/f2/scope/scope.c`).
 
-#![allow(unused_imports)]
 #![allow(private_interfaces)]
 
 use super::pg_host::{
-    sift_pg_w4_close_reader, sift_pg_w4_index_close_nolock, sift_pg_w4_pair_types,
-    sift_pg_w4_plan_map_put, sift_pg_w4_readiness, sift_pg_w4_rel_close_nolock,
-    sift_pg_w4_scope_am_options, sift_pg_w4_scope_open_raw, sift_pg_w4_scope_ready_check,
-    sift_pg_w4_table_close_nolock, sift_pg_w4_table_open_fact, sift_pg_w4_try_index_open,
-    sift_pg_w4_xs_fallback,
+    sift_pg_w4_pair_types, sift_pg_w4_readiness, sift_pg_w4_scope_am_options,
+    sift_pg_w4_scope_open_raw, sift_pg_w4_scope_ready_check, sift_pg_w4_table_close_nolock,
+    sift_pg_w4_table_open_fact, sift_pg_w4_xs_fallback,
 };
-use core::ffi::{c_char, c_void};
+use core::ffi::c_void;
 use core::mem::{offset_of, size_of};
 use core::ptr;
 
-use sift_abi::col::{
-    SIFT_COLD_DERIVED, SIFT_COLD_SCOPE, SIFT_COLS_INT, SIFT_COLT_BOOL, SIFT_COLT_DATE,
-};
-use sift_abi::pg::{INVALID_OID, USECS_PER_DAY};
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::SiftStatus;
+use sift_abi::col::{SIFT_COLD_DERIVED, SIFT_COLD_SCOPE, SIFT_COLT_BOOL, SIFT_COLT_DATE};
+use sift_abi::pg::USECS_PER_DAY;
 
 use crate::f2::cube::abi::{
     SiftScopeBaseBinsC, SiftScopeCubeAccC, SiftScopeL2RootC, SiftScopeMetaC, SiftScopeNeedMaskC,
 };
 use crate::f2::cube::cube::sift_scube_free;
-use crate::f2::cube::route_api::object::{sift_scope_meta_close, sift_scope_meta_ensure_topk};
-use crate::f2_storage::cube_fit::sift_scope_key_cube_mask;
-use crate::r3_f2_pc_ffi::pg_rs_call;
+use crate::f2::storage::common::pg_rs_call;
+use crate::f2::storage::cube::fit::sift_scope_key_cube_mask;
 
 use super::absorb_rt::sift_pg_f2_store_open;
 use super::build_cur_bridge::sift_rs_f2b_base_bins_match;
 use super::caches::CSiftScopeSpan;
 use super::cfg_api::{sift_f2s_cfg, sift_f2s_cfg_options};
 use super::cfg_maps::{
-    sift_f2s_bind_maps, sift_f2s_kept, sift_f2s_key_order_leaf, sift_f2s_map_reads,
-    sift_f2s_maps_of, sift_f2s_maps_possible, sift_f2s_measure_leaf, sift_f2s_nscopes,
-    sift_f2s_plain_leaf, sift_f2s_ring_kind, sift_f2s_supported,
+    sift_f2s_kept, sift_f2s_key_order_leaf, sift_f2s_map_reads, sift_f2s_measure_leaf,
+    sift_f2s_nscopes, sift_f2s_plain_leaf, sift_f2s_ring_kind, sift_f2s_supported,
 };
 use super::cfg_structs::{
     CF2Store, CScopeCfgFull, CScopeMapMeasures, CScopeOptions, sift_pg_scope_spec_at,
     sift_pg_store_is_table,
 };
-use super::cow_api::sift_f2_scope_open_ref;
-use super::cur_twohop::sift_rs_f2b_layout_apply_base_bins;
-use super::io_api::sift_scope_plan_synopsis_fill_layout;
-use super::lineage_api::sift_f2s_dims_layout;
 use super::list_meas_exec::CSiftScopeListMeasures;
-use super::ops_api::sift_f2s_list_cube_layout;
 use super::over_core::{CSiftMeasMask, SIFT_SCOPE_MEAS_CAP};
-use super::pg_leaf::sift_host_pg_mcxt_delete;
 use super::scan_storage::CSiftScopeStorage;
-use super::storage_api::{sift_f2s_key_map, sift_scope_storage_ref};
+use super::storage_api::sift_f2s_key_map;
 use super::store_structs::sift_pg_rel_locator_copy;
-use super::structs::{CScopeHandle, CScopeParts};
+use super::structs::CScopeHandle;
 use super::syn_rt::CScopeLayoutDim;
 use super::w6_externs::scope_root_at as sift_scope_root_at;
 
-#[allow(unused_imports)]
 #[path = "scope_open_rt_b.rs"]
 mod b;
-#[allow(unused_imports)]
 pub use self::b::*;
 
-#[allow(unused_imports)]
-pub(super) use crate::f2::consts::SIFT_SMETA_EM_DAY_MASKS;
-#[allow(unused_imports)]
-pub(super) use crate::f2::consts::SIFT_SMETA_ENTITY_MONTH;
-pub(super) use crate::f2::scope::common::SIFT_SCOPE_NO_MONTH;
-pub(super) use crate::f2::scope::common::SIFT_SDIM_ARR_FLAGS;
-pub(super) use crate::f2::scope::common::SIFT_SMETA_DSETS;
-pub(super) use crate::f2::scope::common::SIFT_SMETA_MULTI_TOPK;
-pub(super) use crate::f2::scope::common::SIFT_SMETA_OPEN_LAZY_TOPK;
+pub(super) use crate::f2::consts::{SIFT_SMETA_EM_DAY_MASKS, SIFT_SMETA_ENTITY_MONTH};
+pub(super) use crate::f2::scope::common::{
+    SIFT_SCOPE_NO_MONTH, SIFT_SDIM_ARR_FLAGS, SIFT_SMETA_DSETS, SIFT_SMETA_MULTI_TOPK,
+    SIFT_SMETA_OPEN_LAZY_TOPK,
+};
 
 /// Exact C ABI mirror of `SiftF2ScopeLayout` (13216 bytes).
 #[repr(C)]
@@ -127,10 +108,11 @@ use super::store_structs::{
 
 #[inline]
 pub(super) unsafe fn sift_pg_w4_store_attr_leaves(store: *const CF2Store, col: i32) -> i32 {
-    unsafe { crate::r3_f2as_ffi::store_schema_ops::sift_f2_store_attr_leaves(store.cast(), col) }
+    unsafe {
+        crate::f2::agg::source::store_schema_ops::sift_f2_store_attr_leaves(store.cast(), col)
+    }
 }
 
-#[allow(dead_code)]
 #[inline]
 unsafe fn sift_plan_scope_map_get(
     plan: *const c_void,
@@ -144,7 +126,7 @@ unsafe fn sift_plan_scope_map_get(
 ) -> bool {
     // SAFETY: calls `sift-ffi` Rust implementation directly.
     unsafe {
-        crate::f2d_storage_ffi::f2_cache_ffi::views::sift_plan_scope_map_get(
+        crate::f2::storage::root::cache::views::sift_plan_scope_map_get(
             plan.cast(),
             ord,
             meta_gen,
@@ -235,7 +217,7 @@ pub(crate) unsafe fn sift_f2s_reads_leaf(
         sift_f2s_kept(store_ptr.cast(), sc.spec.cast(), leaf)
             && (sift_f2s_measure_leaf(d_ptr.cast())
                 || sift_f2s_ring_kind(d_ptr.cast()) != 0
-                || (sift_f2s_plain_leaf(d_ptr.cast()) && d.col_type == SIFT_COLT_BOOL))
+                || (sift_f2s_plain_leaf(d_ptr.cast()) && d.r#type == SIFT_COLT_BOOL))
     }
 }
 
@@ -335,7 +317,7 @@ pub(crate) unsafe extern "C" fn sift_f2s_cfg_rings_of(
     for q in 1..(cfg.nrings.max(0) as usize).min(4) {
         let leaf = i32::from(extra[q - 1]);
         cfg.ring_leaf[q - 1] = leaf;
-        cfg.ring_unit[q - 1] = if unsafe { (*cols.add(leaf as usize)).col_type } == SIFT_COLT_DATE {
+        cfg.ring_unit[q - 1] = if unsafe { (*cols.add(leaf as usize)).r#type } == SIFT_COLT_DATE {
             USECS_PER_DAY
         } else {
             1

@@ -7,8 +7,8 @@ use core::ptr;
 
 use sift_host::SiftError;
 
-use crate::f2d_storage_ffi::abi_structs::{CSiftF2Store, CSiftPartDesc};
-use crate::f2d_storage_ffi::compact_core_ffi::pg_try::pg_try;
+use crate::f2::storage::abi::structs::{CSiftF2Store, CSiftPartDesc};
+use crate::f2::storage::compact::exec_core::pg_try::pg_try;
 
 use super::op_dispatch::{
     SEC_PREAGG, SIFT_PREAGG_PAGE_READ_WORK, SIFT_PREAGG_STORED_WORK_COST,
@@ -68,7 +68,7 @@ pub(super) fn dispatch_op21(a: &mut CStorePgOp) -> Result<(), SiftError> {
                             if a.n0 == 0 {
                                 let (mut cubes, mut phys, mut cov) =
                                     (ptr::null(), ptr::null(), ptr::null());
-                                a.b0 = crate::f2d_storage_ffi::f2_cache_ffi::views::sift_plan_preagg_get(
+                                a.b0 = crate::f2::storage::root::cache::views::sift_plan_preagg_get(
                                     a.p0.cast(),
                                     pgen,
                                     hblk,
@@ -84,7 +84,7 @@ pub(super) fn dispatch_op21(a: &mut CStorePgOp) -> Result<(), SiftError> {
                                 a.p4 = phys.cast_mut().cast();
                                 a.p5 = cov.cast_mut().cast();
                             } else if a.n0 == 1 {
-                                crate::f2d_storage_ffi::f2_cache_ffi::views::sift_plan_preagg_put(
+                                crate::f2::storage::root::cache::views::sift_plan_preagg_put(
                                     a.p0.cast(),
                                     pgen,
                                     hblk,
@@ -97,7 +97,7 @@ pub(super) fn dispatch_op21(a: &mut CStorePgOp) -> Result<(), SiftError> {
                                     a.p5.cast(),
                                 );
                             } else {
-                                crate::f2d_storage_ffi::f2_cache_ffi::views::sift_plan_preagg_set_cov(
+                                crate::f2::storage::root::cache::views::sift_plan_preagg_set_cov(
                                     a.p0.cast(),
                                     pgen,
                                     hblk,
@@ -108,19 +108,18 @@ pub(super) fn dispatch_op21(a: &mut CStorePgOp) -> Result<(), SiftError> {
                             }
                         }
                         3 => {
-                            a.p2 =
-                                crate::f2c_preagg_derived_ffi::preagg_api::engine_v2::sift_preagg_part_open(
-                                    a.p0, a.p1,
-                                )
-                                .cast();
+                            a.p2 = crate::f2::preagg::api::engine_v2::sift_preagg_part_open(
+                                a.p0, a.p1,
+                            )
+                            .cast();
                         }
                         4 => {
-                            let sec = crate::r3_f2_gp_ffi::f2_part_ffi::read::sift_part_section(
+                            let sec = crate::f2::storage::part::base::read::sift_part_section(
                                 a.p1, SEC_PREAGG,
                             );
                             a.b0 = !sec.is_null();
                             if !sec.is_null() && !a.p2.is_null() {
-                                crate::r3_f2_gp_ffi::f2_part_ffi::api::sift_part_read_section_bytes(
+                                crate::f2::storage::part::base::api::sift_part_read_section_bytes(
                                     a.p0, a.p1, sec, a.u0, a.u1, a.p2,
                                 );
                             }
@@ -128,30 +127,31 @@ pub(super) fn dispatch_op21(a: &mut CStorePgOp) -> Result<(), SiftError> {
                         5 => {
                             let mut known = false;
                             a.b0 = if a.p1.is_null() {
-                                crate::f2e_f2agg_ffi::synopsis::sift_col_plan_synopsis_has_preagg_meta(
+                                crate::f2::agg::stats::synopsis::sift_col_plan_synopsis_has_preagg_meta(
                                     a.p0,
                                     &mut known,
                                 )
                             } else {
-                                crate::f2e_f2agg_ffi::synopsis::sift_col_plan_synopsis_has_preagg(
+                                crate::f2::agg::stats::synopsis::sift_col_plan_synopsis_has_preagg(
                                     a.p0, a.p1, &mut known,
                                 )
                             };
                             a.b1 = known;
                         }
                         7 => {
-                            a.d0 =
-                                crate::f2b_scope_ffi::am_rt::sift_scope_am_stored_share(a.p0, a.p1);
+                            a.d0 = crate::f2::scope::store::am_rt::sift_scope_am_stored_share(
+                                a.p0, a.p1,
+                            );
                         }
                         8 => {
                             a.d0 =
-                                crate::f2e_f2agg_ffi::preagg_core_ffi::cost_memo::sift_agg_derived_preagg_share(
+                                crate::f2::agg::preagg::core::cost_memo::sift_agg_derived_preagg_share(
                                     a.p0, a.p1, a.p2,
                                 );
                         }
                         9 => {
                             a.b0 =
-                                crate::f2f_scope_unnest_ffi::two_scope::exec_plan::sift_agg_two_scope_eligible(
+                                crate::f2::scope::exec::two_scope::exec_plan::sift_agg_two_scope_eligible(
                                     a.p0.cast(),
                                 );
                         }
@@ -215,17 +215,18 @@ pub(super) fn dispatch_op22(a: &mut CStorePgOp) -> Result<(), SiftError> {
             let keys = a.p1.cast::<usize>();
             let km = unsafe {
                 pg_try(move || {
-                    let km = if crate::agg2_planner_ffi::col_scope_keys::sift_keymap_type(typid) {
-                        crate::f2b_scope_ffi::scope_open_rt::sift_f2_scope_keymap(rel, ord)
+                    let km = if crate::agg_core::plan::col_scope_keys::sift_keymap_type(typid) {
+                        crate::f2::scope::store::scope_open_rt::sift_f2_scope_keymap(rel, ord)
                     } else {
                         ptr::null_mut()
                     };
                     for i in 0..n {
-                        *codes.add(i) = crate::plan_pg_ffi::agg2_scope_keymap::sift_scope_key_code(
-                            typid,
-                            km.cast(),
-                            *keys.add(i),
-                        );
+                        *codes.add(i) =
+                            crate::agg_core::plan::agg2_scope_keymap::sift_scope_key_code(
+                                typid,
+                                km.cast(),
+                                *keys.add(i),
+                            );
                     }
                     km
                 })?
@@ -252,22 +253,22 @@ pub(super) fn dispatch_op22(a: &mut CStorePgOp) -> Result<(), SiftError> {
                 pg_try(move || {
                     let a = &mut *ap;
                     if a.n0 == 1 {
-                        let mut ctx: crate::r3_core_ffi::errctx_extlock::CErrCtx = zeroed();
-                        crate::r3_core_ffi::errctx_extlock::sift_errctx_push(&mut ctx, oid);
-                        let storage = crate::f2b_scope_ffi::scan_storage_ffi::CSiftScopeStorage {
+                        let mut ctx: crate::sys::crt::errctx_extlock::CErrCtx = zeroed();
+                        crate::sys::crt::errctx_extlock::sift_errctx_push(&mut ctx, oid);
+                        let storage = crate::f2::scope::store::scan_storage::CSiftScopeStorage {
                             base: a.p0,
                             summaries: a.p1,
                             summary_gen: 0,
                             rest: [0; 2],
                         };
-                        a.b0 = crate::f2b_scope_ffi::scope_open_rt::sift_f2_scope_layout_storage(
+                        a.b0 = crate::f2::scope::store::scope_open_rt::sift_f2_scope_layout_storage(
                             &storage,
                             a.n1,
                             a.p2.cast(),
                         );
-                        crate::r3_core_ffi::errctx_extlock::sift_errctx_pop(&mut ctx);
+                        crate::sys::crt::errctx_extlock::sift_errctx_pop(&mut ctx);
                     } else {
-                        crate::r3_core_ffi::errctx_extlock::sift_errctx_push(a.p0.cast(), oid);
+                        crate::sys::crt::errctx_extlock::sift_errctx_push(a.p0.cast(), oid);
                     }
                 })
             }
@@ -284,7 +285,8 @@ fn dispatch_op22_rest(a: &mut CStorePgOp) -> Result<(), SiftError> {
             match a.n0 {
                 4 => {
                     super::op_dispatch::sift_f2st_phase_visit(0);
-                    crate::f2b_scope_ffi::scope_io_api::sift_f2s_key_members(
+                    let (lo, hi) = (a.u0 as u32, a.u1 as u32);
+                    crate::f2::scope::store::io_api::sift_f2s_key_members(
                         a.p0,
                         a.p1,
                         ptr::null_mut(),
@@ -292,14 +294,15 @@ fn dispatch_op22_rest(a: &mut CStorePgOp) -> Result<(), SiftError> {
                         a.p2,
                         a.p3,
                         a.p4.cast(),
-                        a.u0 as u32,
-                        a.u1 as u32,
+                        lo,
+                        hi,
                         a.b0,
                         a.p5.cast(),
                     );
                 }
                 5 => {
-                    a.p5 = crate::f2b_scope_ffi::route_rt::sift_f2_scope_build_router(
+                    let cx = a.u1 as *mut c_void;
+                    a.p5 = crate::f2::scope::store::route_rt::sift_f2_scope_build_router(
                         a.p0,
                         a.n1,
                         a.p1,
@@ -307,19 +310,19 @@ fn dispatch_op22_rest(a: &mut CStorePgOp) -> Result<(), SiftError> {
                         a.u0 as u32,
                         a.p3,
                         a.p4.cast(),
-                        a.u1 as *mut c_void,
+                        cx,
                     )
                     .cast();
                 }
                 6 => {
                     super::op_dispatch::sift_horizon_vacuum_read_begin(a.p0);
-                    let storage = crate::f2b_scope_ffi::scan_storage_ffi::CSiftScopeStorage {
+                    let storage = crate::f2::scope::store::scan_storage::CSiftScopeStorage {
                         base: a.p1,
                         summaries: a.p0,
                         summary_gen: 0,
                         rest: [0; 2],
                     };
-                    a.b0 = crate::f2b_scope_ffi::scope_storage_api::sift_scope_storage_open(
+                    a.b0 = crate::f2::scope::store::storage_api::sift_scope_storage_open(
                         &storage,
                         a.n1,
                         a.p2,
@@ -328,15 +331,15 @@ fn dispatch_op22_rest(a: &mut CStorePgOp) -> Result<(), SiftError> {
                 }
                 7 => {
                     if a.b0 {
-                        crate::f2a_cube_ffi::route_api::object::sift_scope_meta_close(a.p1.cast());
+                        crate::f2::cube::route_api::object::sift_scope_meta_close(a.p1.cast());
                     }
-                    crate::r3_core_ffi::horizon::sift_horizon_vacuum_read_end(a.p0);
+                    crate::sys::crt::horizon::sift_horizon_vacuum_read_end(a.p0);
                 }
                 8 => {
-                    a.p0 = crate::f2b_scope_ffi::cur_rt::sift_f2s_fresh_snapshot();
+                    a.p0 = crate::f2::scope::store::cur_rt::sift_f2s_fresh_snapshot();
                 }
                 10 => {
-                    a.b0 = crate::f2b_scope_ffi::cur_rt::sift_f2s_pairs_unchanged(
+                    a.b0 = crate::f2::scope::store::cur_rt::sift_f2s_pairs_unchanged(
                         a.p0,
                         a.n1,
                         a.p1.cast(),
@@ -346,8 +349,8 @@ fn dispatch_op22_rest(a: &mut CStorePgOp) -> Result<(), SiftError> {
                 11 => {
                     let syn = &*a
                         .p1
-                        .cast::<crate::f2b_scope_ffi::plan_synopsis::CScopePlanSynopsis>();
-                    a.b0 = crate::f2b_scope_ffi::cur_rt::sift_f2s_pairs_unchanged_stamps(
+                        .cast::<crate::f2::scope::store::plan_synopsis::CScopePlanSynopsis>();
+                    a.b0 = crate::f2::scope::store::cur_rt::sift_f2s_pairs_unchanged_stamps(
                         a.p0,
                         a.n1,
                         syn.hdr.stamps.as_ptr().cast(),
@@ -356,7 +359,7 @@ fn dispatch_op22_rest(a: &mut CStorePgOp) -> Result<(), SiftError> {
                     );
                 }
                 12 => {
-                    a.p3 = crate::f2a_cube_ffi::route_api::object::sift_scope_l2_find(
+                    a.p3 = crate::f2::cube::route_api::object::sift_scope_l2_find(
                         a.p0.cast(),
                         a.i0,
                         a.p1.cast(),
@@ -366,7 +369,7 @@ fn dispatch_op22_rest(a: &mut CStorePgOp) -> Result<(), SiftError> {
                 }
                 13 => {
                     let mut has = false;
-                    let _ = crate::f2b_scope_ffi::scope_io_api::sift_scope_plan_synopsis_read_meta(
+                    let _ = crate::f2::scope::store::io_api::sift_scope_plan_synopsis_read_meta(
                         a.p0,
                         a.p1.cast(),
                         &mut has,
@@ -374,16 +377,17 @@ fn dispatch_op22_rest(a: &mut CStorePgOp) -> Result<(), SiftError> {
                     a.b0 = has;
                 }
                 14 => {
-                    a.p2 = crate::f2b_scope_ffi::plan_synopsis::sift_scope_plan_synopsis_find_key(
-                        a.p0.cast(),
-                        a.i0,
-                    )
-                    .cast_mut()
-                    .cast();
+                    a.p2 =
+                        crate::f2::scope::store::plan_synopsis::sift_scope_plan_synopsis_find_key(
+                            a.p0.cast(),
+                            a.i0,
+                        )
+                        .cast_mut()
+                        .cast();
                 }
                 15 => {
                     a.b0 =
-                        crate::f2b_scope_ffi::plan_synopsis::sift_scope_plan_synopsis_may_have_key(
+                        crate::f2::scope::store::plan_synopsis::sift_scope_plan_synopsis_may_have_key(
                             a.p0.cast(),
                             a.i0,
                         );
@@ -393,7 +397,7 @@ fn dispatch_op22_rest(a: &mut CStorePgOp) -> Result<(), SiftError> {
                 }
                 17 => {
                     a.b0 =
-                        crate::r3_f2su_ffi::scope_run::core_bridge::sift_f2_scope_meta_topk_in_reach(
+                        crate::f2::scope::exec::run::core_bridge::sift_f2_scope_meta_topk_in_reach(
                             a.p0.cast(),
                             a.p1.cast(),
                             a.n1,
@@ -402,10 +406,11 @@ fn dispatch_op22_rest(a: &mut CStorePgOp) -> Result<(), SiftError> {
                         );
                 }
                 18 => {
-                    let km = crate::f2b_scope_ffi::scope_open_rt::sift_f2_scope_keymap(a.p0, a.n1);
+                    let km =
+                        crate::f2::scope::store::scope_open_rt::sift_f2_scope_keymap(a.p0, a.n1);
                     let mut changed: *mut i64 = ptr::null_mut();
                     let mut nchanged: u32 = 0;
-                    a.b0 = crate::f2b_scope_ffi::cur_rt::sift_f2s_pair_edits(
+                    a.b0 = crate::f2::scope::store::cur_rt::sift_f2s_pair_edits(
                         a.p0,
                         a.n1,
                         a.p1.cast(),
@@ -422,14 +427,14 @@ fn dispatch_op22_rest(a: &mut CStorePgOp) -> Result<(), SiftError> {
                     a.u0 = u64::from(nchanged);
                 }
                 20 => {
-                    let storage = crate::f2b_scope_ffi::scan_storage_ffi::CSiftScopeStorage {
+                    let storage = crate::f2::scope::store::scan_storage::CSiftScopeStorage {
                         base: a.p0,
                         summaries: a.p1,
                         summary_gen: 0,
                         rest: [0; 2],
                     };
                     a.p4 = if a.b0 {
-                        crate::f2b_scope_ffi::route_rt::sift_f2_scope_build_member_router_storage(
+                        crate::f2::scope::store::route_rt::sift_f2_scope_build_member_router_storage(
                             &storage,
                             a.n1,
                             a.p2,
@@ -442,7 +447,7 @@ fn dispatch_op22_rest(a: &mut CStorePgOp) -> Result<(), SiftError> {
                             all: true,
                             ..Default::default()
                         };
-                        crate::f2b_scope_ffi::route_rt::sift_f2_scope_build_router_storage(
+                        crate::f2::scope::store::route_rt::sift_f2_scope_build_router_storage(
                             &storage,
                             a.n1,
                             a.p2,
@@ -456,13 +461,13 @@ fn dispatch_op22_rest(a: &mut CStorePgOp) -> Result<(), SiftError> {
                     .cast();
                 }
                 21 => {
-                    let storage = crate::f2b_scope_ffi::scan_storage_ffi::CSiftScopeStorage {
+                    let storage = crate::f2::scope::store::scan_storage::CSiftScopeStorage {
                         base: a.p0,
                         summaries: a.p1,
                         summary_gen: 0,
                         rest: [0; 2],
                     };
-                    a.b0 = crate::f2b_scope_ffi::route_rt::sift_f2_scope_probe_members(
+                    a.b0 = crate::f2::scope::store::route_rt::sift_f2_scope_probe_members(
                         &storage,
                         a.n1,
                         a.p2,
@@ -474,7 +479,7 @@ fn dispatch_op22_rest(a: &mut CStorePgOp) -> Result<(), SiftError> {
                     );
                 }
                 23 => {
-                    crate::r3_core_ffi::errctx_extlock::sift_errctx_pop(a.p0.cast());
+                    crate::sys::crt::errctx_extlock::sift_errctx_pop(a.p0.cast());
                 }
                 24 => {
                     crate::agg_plan_ffi::scope_plan_driver::sift_agg_scope_upper_paths(

@@ -8,24 +8,22 @@ use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 
-use sift_abi::HostMemCtx;
-use sift_abi::SiftErrBuf;
+use sift_abi::{HostMemCtx, SiftErrBuf};
 use sift_f2_agg::scan::OrdWin;
 
-use crate::f2_source::pg_leaf::{
+use crate::f2::agg::common::{err_failed, host_alloc_in, sift_host_pg_mcxt_reset};
+use crate::f2::agg::leaf::pg_leaf::{
     CSiftLazyGranule, rd_off, sift_f2as_pg_cdi_map_patch, sift_f2as_pg_lazy_gran_load,
     sift_f2as_pg_lazy_gran_open, sift_f2as_pg_ord_form_tuple, sift_f2as_pg_scan_emit_tid,
     sift_f2as_pg_scan_sort_drain_begin, sift_f2as_pg_scan_sort_end_pg,
     sift_f2as_pg_scan_sort_put_row, sift_f2as_pg_view_datum_idx, sift_r3_pg_mcxt_switch, wr_off,
 };
-use crate::f2_source::scan_ord_cursor::{COrdRow, ord_cur_granule};
-use crate::f2_source::{err_failed, sift_host_pg_mcxt_reset};
-use crate::f2d_storage_ffi::abi_structs::{CSiftColSchema, CSiftF2PartPin};
-use crate::f2d_storage_ffi::view_api::{sift_f2_decode_payloads, sift_f2_decode_view};
-use crate::f2e_f2agg_ffi::host_alloc_in;
-use crate::f2e_f2agg_ffi::pred::CColView;
+use crate::f2::agg::scan::ord_cursor::{COrdRow, ord_cur_granule};
+use crate::f2::agg::source::pred::CColView;
+use crate::f2::storage::abi::structs::{CSiftColSchema, CSiftF2PartPin};
+use crate::f2::storage::root::view::{sift_f2_decode_payloads, sift_f2_decode_view};
 
-use crate::f2_source::consts::{
+use crate::f2::agg::consts::{
     OFF_C_PCX_PP, OFF_C_PIN, OFF_C_SLAB_SORT, OFF_C_WIN, OFF_ORDROW_RET, OFF_OS_BYREF_LEAVES,
     OFF_OS_ITUP_OK, OFF_OS_MAT_CX, OFF_OS_MAT_VALID, OFF_OS_NBYREF_LEAVES, OFF_OS_REL,
     OFF_OS_RET_SLOT, OFF_OS_ROWCX, OFF_OS_S, OFF_OS_SCHEMA, OFF_PP_CD_MAP, OFF_S_GET,
@@ -39,7 +37,7 @@ const OFF_OS_MAT_G: usize = 704;
 const OFF_OS_MAT_LG: usize = 712;
 const OFF_OS_MAT_V: usize = 816;
 
-use crate::f2_source::scan_ord_exec::ord_end_slabs_impl;
+use crate::f2::agg::scan::ord_exec::ord_end_slabs_impl;
 
 /// Rust-migrated `ord_emit_row` (including lazy byref materialization).
 pub(crate) unsafe fn ord_emit_row_impl(
@@ -301,7 +299,9 @@ pub(crate) unsafe fn ord_sorted_gettuple_impl(
     let get = unsafe { rd_off::<*mut c_void>(s, OFF_S_GET) };
     let mut t = 0u64;
     if !unsafe {
-        crate::f2_source::pg_leaf::sift_f2as_pg_tuplesort_get_tid(sort_ptr, get, fwd, &mut t, err)
+        crate::f2::agg::leaf::pg_leaf::sift_f2as_pg_tuplesort_get_tid(
+            sort_ptr, get, fwd, &mut t, err,
+        )
     } || err_failed(err)
     {
         return false;

@@ -44,7 +44,7 @@ use crate::f2::manifest::pg_io::{
 };
 use crate::f2::manifest::{CSiftExtent, CSiftFsmSlabTableHdr, CSiftFsmStats};
 use crate::guard::host_try;
-use crate::tbc_rest_ffi::shm_lease::sift_lease_page_drain;
+use crate::sys::shm::shm_lease::sift_lease_page_drain;
 use sift_shm::RelFileLocator;
 
 const SIFT_FSM_SMALL_SLAB_LIMIT: u32 = 3;
@@ -52,13 +52,13 @@ const SIFT_FSM_SMALL_META_RESERVE: u32 = 8;
 const SIFT_FSM_META_RESERVE: u32 = 16;
 
 #[inline]
-unsafe fn root_slabs_hdr(root: *mut u8) -> *mut CSiftFsmSlabTableHdr {
+pub(crate) unsafe fn root_slabs_hdr(root: *mut u8) -> *mut CSiftFsmSlabTableHdr {
     // SAFETY: `SIFT_FSM_SLABS_OFF` is within BLCKSZ.
     unsafe { root.add(SIFT_PAGE_DATA_OFFSET + SIFT_FSM_SLABS_OFF).cast() }
 }
 
 #[inline]
-unsafe fn fsm_struct_mut<'a>(root: *mut u8) -> &'a mut SiftFsmStructQueue {
+pub(crate) unsafe fn fsm_struct_mut<'a>(root: *mut u8) -> &'a mut SiftFsmStructQueue {
     // SAFETY: `SIFT_FSM_STRUCT_OFF` is within BLCKSZ.
     unsafe {
         &mut *root
@@ -172,7 +172,7 @@ fn claim_slab_record(c: &mut CFsmCtx, split: bool) -> Result<u32, SiftError> {
     Ok(emptied_out)
 }
 
-fn stats_fast_inner(rel: *mut c_void) -> Result<CSiftFsmStats, SiftError> {
+pub(crate) fn stats_fast_inner(rel: *mut c_void) -> Result<CSiftFsmStats, SiftError> {
     let mut st = CSiftFsmStats::default();
     host_try(|eb| unsafe { sift_rs_fsm_stats_fast(rel.cast::<HostRel>(), &mut st, eb) })?;
     Ok(st)

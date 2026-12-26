@@ -1,6 +1,6 @@
 //! Scan-level `begin`/`end` lifecycle for `map_preagg` (`map_preagg_cover.c`).
 
-pub(crate) use crate::f2e_f2agg_ffi::leaf_f2e::{
+pub(crate) use crate::f2::agg::leaf::ops::{
     sift_pg_map_mem_init_validation, sift_pg_map_sink_is_scope,
 };
 use core::ffi::{c_int, c_void};
@@ -11,36 +11,33 @@ use sift_abi::agg::SAGG_COUNT_ROWS;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_vec::{VEC_LEN, VEC_WORDS};
 
-use crate::agg_exec_f2_ffi::expr_str::CSiftAggCol;
-use crate::agg_exec_f2_ffi::{CSiftStrView, CSiftVec};
-use crate::f2e_f2agg_ffi::agg_totals::CAggAcc;
-use crate::f2e_f2agg_ffi::host_alloc_in;
-use crate::f2e_f2agg_ffi::map_abi::{CMapPreagg, CMapTwoExtPlan, CMapUnRun, SIFT_AGG_MAX_KEYS};
-use crate::f2e_f2agg_ffi::map_bind_ffi::{
+use crate::agg_core::exec::expr_str::CSiftAggCol;
+use crate::agg_core::exec::{CSiftStrView, CSiftVec};
+use crate::f2::agg::common::{err_failed, err_status, finish_out, host_alloc_in};
+use crate::f2::agg::map::abi::{CMapPreagg, CMapTwoExtPlan, CMapUnRun, SIFT_AGG_MAX_KEYS};
+use crate::f2::agg::map::bind::{
     map_list_lookup_init_rs, map_open_stored_rs, sift_agg_elem_eval_cols,
 };
-use crate::f2e_f2agg_ffi::map_contract_ffi::{
+use crate::f2::agg::map::contract::{
     map_preagg_spec_ok_rs, sift_pg_map_elem_eval_open, sift_pg_map_elem_filter_only,
 };
-use crate::f2e_f2agg_ffi::map_dim_ffi::{
+use crate::f2::agg::map::dim::{
     map_dim_close_rs, map_dim_init_rs, map_notnull_col_rs, sift_pg_map_list_nth,
 };
-use crate::f2e_f2agg_ffi::map_emit_ffi::{
+use crate::f2::agg::map::emit::{
     MemoryContextDelete, sift_f2agg_mcxt_create, sift_pg_map_derived_list_release,
     sift_pg_map_list_len,
 };
-use crate::f2e_f2agg_ffi::map_helpers::map_spec_nvec;
-use crate::f2e_f2agg_ffi::preagg_elem_month::plan::sift_agg_preagg_star_vec_type;
+use crate::f2::agg::map_helpers::map_spec_nvec;
+use crate::f2::agg::preagg::elem_month::plan::sift_agg_preagg_star_vec_type;
+use crate::f2::agg::source::totals::CAggAcc;
 use crate::r3_aex_ffi::agg_abi::CSiftAggSpec;
-use crate::r3_f2as_ffi::{err_failed, err_status, finish_out};
 
-#[allow(unused_imports)]
 use crate::abi::consts::SAGG_J_RANGE_SMALL;
 use crate::f2::agg::consts::SAGG_SRC_DIM;
-use crate::f2::storage::abi::consts::SIFT_VEC_ALIGN;
-use crate::f2::storage::abi::consts::SIFT_VEC_PAD;
+use crate::f2::storage::abi::consts::{SIFT_VEC_ALIGN, SIFT_VEC_PAD};
 
-use crate::r3_f2as_ffi::trampolines::sift_derived_list_close_mvcc_cache;
+use crate::f2::agg::leaf::trampolines::sift_derived_list_close_mvcc_cache;
 
 unsafe extern "C" {
 
@@ -55,11 +52,7 @@ unsafe fn sift_agg_key_generic(spec: *const CSiftAggSpec, key: *const CSiftAggCo
 #[inline]
 unsafe fn sift_preagg_stored_close(stored: *mut c_void) {
     // SAFETY: forwards to `preagg_core_ffi::source_ledger::sift_preagg_stored_close`.
-    unsafe {
-        crate::f2e_f2agg_ffi::preagg_core_ffi::source_ledger::sift_preagg_stored_close(
-            stored.cast(),
-        )
-    };
+    unsafe { crate::f2::agg::preagg::core::source_ledger::sift_preagg_stored_close(stored.cast()) };
 }
 
 /// Rust entrypoint for `sift_agg_map_preagg_begin` (called by 3-line C trampoline).
@@ -143,7 +136,7 @@ pub(crate) unsafe fn sift_rs_map_preagg_begin(
                 )
                 .cast::<CMapTwoExtPlan>();
                 if le.is_null() {
-                    crate::f2e_f2agg_ffi::host_free_ptr(m.cast());
+                    crate::f2::agg::common::host_free_ptr(m.cast());
                     return Ok(());
                 }
                 *le = list_ext;
@@ -162,7 +155,7 @@ pub(crate) unsafe fn sift_rs_map_preagg_begin(
                 mr.list_bind.u = u.cast();
                 mr.list_bind.ext = le.cast();
                 mr.list_bind.cache_cx =
-                    crate::f2e_f2agg_ffi::map_fold_ffi::sift_pg_map_chunk_cx(m.cast()).cast();
+                    crate::f2::agg::map::fold::sift_pg_map_chunk_cx(m.cast()).cast();
                 mr.list_bind.validation_mem = mr.validation_mem.as_mut_ptr().cast();
             }
             for j in 0..(sr.naggs.max(0) as usize) {
@@ -196,18 +189,16 @@ pub(crate) unsafe fn sift_rs_map_preagg_begin(
                     -1
                 };
                 if mr.rpay[i] >= 0 && mr.has_count_rows && sift_agg_key_generic(spec, k) {
-                    crate::f2e_f2agg_ffi::host_free_ptr(m.cast());
+                    crate::f2::agg::common::host_free_ptr(m.cast());
                     return Ok(());
                 }
             }
             if !map_dim_init_rs(m, err) || err_failed(err) {
                 if !mr.list_ext.is_null() {
-                    crate::r3_core_ffi::memtrack::sift_mem_end(
-                        mr.validation_mem.as_mut_ptr().cast(),
-                    );
+                    crate::sys::crt::memtrack::sift_mem_end(mr.validation_mem.as_mut_ptr().cast());
                 }
                 map_dim_close_rs(m);
-                crate::f2e_f2agg_ffi::host_free_ptr(m.cast());
+                crate::f2::agg::common::host_free_ptr(m.cast());
                 return Ok(());
             }
             let nkeys_alloc = nkeys.max(1);
@@ -221,7 +212,7 @@ pub(crate) unsafe fn sift_rs_map_preagg_begin(
                 for i in 0..nkeys {
                     if mr.rpay[i] >= 0 {
                         let vt = sift_agg_preagg_star_vec_type(dim, mr.rpay[i]);
-                        let w = crate::flip5_agg_exec::gather::sift_gather_width(vt);
+                        let w = crate::agg_core::exec::gather::sift_gather_width(vt);
                         mr.rvalid[i] =
                             host_alloc_in(ptr::null_mut::<HostMemCtx>(), VEC_WORDS * 8, 8, true)
                                 .cast::<u64>();
@@ -231,7 +222,7 @@ pub(crate) unsafe fn sift_rs_map_preagg_begin(
                             SIFT_VEC_ALIGN,
                             false,
                         );
-                        mr.rvec[i] = crate::f2e_f2agg_ffi::make_sift_vec(
+                        mr.rvec[i] = crate::f2::agg::common::make_sift_vec(
                             data,
                             mr.rvalid[i],
                             0,
@@ -244,9 +235,9 @@ pub(crate) unsafe fn sift_rs_map_preagg_begin(
                 }
             }
             if ur.ps.npred > 0 {
-                let m_cx = crate::f2e_f2agg_ffi::map_fold_ffi::sift_pg_map_chunk_cx(m.cast());
+                let m_cx = crate::f2::agg::map::fold::sift_pg_map_chunk_cx(m.cast());
                 mr.psets =
-                    crate::f2e_f2agg_ffi::pred::set::sift_f2_pred_sets_new(m_cx, ur.ps.npred)
+                    crate::f2::agg::source::pred::set::sift_f2_pred_sets_new(m_cx, ur.ps.npred)
                         .cast();
             }
             let elem_w = size_of::<CSiftStrView>().max(size_of::<i64>());
@@ -261,7 +252,7 @@ pub(crate) unsafe fn sift_rs_map_preagg_begin(
                 let valid =
                     host_alloc_in(ptr::null_mut::<HostMemCtx>(), (VEC_WORDS + 1) * 8, 8, true)
                         .cast::<u64>();
-                mr.ev[c] = crate::f2e_f2agg_ffi::make_sift_vec(
+                mr.ev[c] = crate::f2::agg::common::make_sift_vec(
                     data,
                     valid,
                     0,
@@ -277,7 +268,7 @@ pub(crate) unsafe fn sift_rs_map_preagg_begin(
                 SIFT_VEC_ALIGN,
                 false,
             );
-            mr.dv = crate::f2e_f2agg_ffi::make_sift_vec(
+            mr.dv = crate::f2::agg::common::make_sift_vec(
                 dv_data,
                 ptr::null_mut(),
                 0,
@@ -348,9 +339,7 @@ pub(crate) unsafe fn sift_rs_map_preagg_end(
         // SAFETY: `m` checked non-null.
         unsafe {
             let mr = &mut *m;
-            crate::f2e_f2agg_ffi::preagg_core_ffi::sift_preagg_report_misses(
-                mr.misses.as_ptr().cast(),
-            );
+            crate::f2::agg::preagg::core::sift_preagg_report_misses(mr.misses.as_ptr().cast());
             sift_pg_map_derived_list_release(&mut mr.cur_derived);
             for i in 0..(mr.part_cache_n.max(0) as usize) {
                 let ce = &mut *mr.part_cache.add(i);
@@ -359,7 +348,7 @@ pub(crate) unsafe fn sift_rs_map_preagg_end(
             if !mr.list_ext.is_null() {
                 sift_derived_list_close_validations(mr.list_bind.validations);
                 sift_derived_list_close_mvcc_cache(mr.list_bind.mvcc_cache);
-                crate::r3_core_ffi::memtrack::sift_mem_end(mr.validation_mem.as_mut_ptr().cast());
+                crate::sys::crt::memtrack::sift_mem_end(mr.validation_mem.as_mut_ptr().cast());
             }
             let nstored = sift_pg_map_list_len(mr.stored);
             for i in 0..nstored {

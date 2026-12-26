@@ -11,6 +11,7 @@ use core::ptr;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
+use crate::agg_core::exec::sift_host_current_mcxt;
 use crate::c_host::sift_host_check_interrupts;
 use crate::f2::cube::abi::{
     KeyAccC, KeyExclAccC, NodeRecC, SIFT_CC_ALG_LZ4, SIFT_CC_ALG_ZSTD, SIFT_L1_ROWBUF_FOLD_SMALL,
@@ -23,9 +24,8 @@ use crate::f2::cube::abi::{
     sift_f2a_bld_colz_available, sift_f2a_bld_colz_decompress, sift_f2a_bld_env_info,
     sift_f2a_bld_mem_pressure_ok, sift_f2a_bld_mem_used, sift_f2a_bld_phase_visit,
     sift_f2a_bld_progress_mem, sift_f2a_bld_spec_snap, sift_f2a_bld_testing_before_evict,
-    sift_f2a_bld_testing_fanout_folds, sift_f2a_bld_view, sift_f2a_bytes_read,
-    sift_f2a_mcxt_mem_allocated, sift_f2a_mcxt_reset, sift_f2a_mcxt_switch,
-    sift_f2a_temp_file_limit,
+    sift_f2a_bld_testing_fanout_folds, sift_f2a_bytes_read, sift_f2a_mcxt_mem_allocated,
+    sift_f2a_mcxt_reset, sift_f2a_mcxt_switch, sift_f2a_temp_file_limit,
 };
 use crate::f2::cube::assemble::shape_needs_pcontrib;
 use crate::f2::cube::build_l1::sift_rs_f2a_sbld_flush_l1;
@@ -51,7 +51,6 @@ use crate::f2::cube::pool::{
 };
 use crate::f2::cube::topk::sift_rs_f2a_mmap_add;
 use crate::f2::cube::{palloc, palloc_in, pfree, repalloc_or_alloc, set_err};
-use crate::flip5_agg_exec::sift_host_current_mcxt;
 
 pub(crate) mod fold;
 pub(crate) mod unspill;
@@ -127,15 +126,7 @@ pub(crate) const ST_RUNS: usize = 13;
 pub(crate) const ST_BETWEEN_GRANULES: usize = 14;
 pub(crate) const ST_SPLIT_GRANULES: usize = 15;
 
-#[inline]
-pub(crate) unsafe fn bld_view(b: *mut c_void) -> SiftBuildViewC {
-    let mut v = MaybeUninit::<SiftBuildViewC>::zeroed();
-    // SAFETY: `b` points to a valid `SiftScopeBuild`.
-    unsafe {
-        sift_f2a_bld_view(b, v.as_mut_ptr());
-        v.assume_init()
-    }
-}
+pub(crate) use crate::f2::cube::abi::direct_orch::get_bld_view as bld_view;
 
 #[inline]
 pub(crate) unsafe fn bld_spec(v: &SiftBuildViewC) -> SiftBuildSpecSnapC {
@@ -303,10 +294,7 @@ impl<'a> WireSlice<'a> {
     }
 }
 
-#[inline]
-pub(crate) const fn wire_unzig(v: u64) -> i64 {
-    ((v >> 1) as i64) ^ (-((v & 1) as i64))
-}
+pub(crate) use crate::f2::storage::l0::batch_codec::unzigzag as wire_unzig;
 
 /* ---- Accounting ---- */
 

@@ -2,47 +2,32 @@
 //! `f2_scope_pg_lin_leaf.c`, `f2_scope_pg_rel.c`, `f2_scope_pg_w4_leaf.c`,
 //! and `f2_scope_pg_w6a_leaf.c`.
 
-#![allow(unused_imports)]
 use core::ffi::{c_char, c_void};
 use core::mem::size_of;
 use core::ptr;
 
 use sift_abi::ffi::{CSiftExtent, CSiftManifestScopeRef};
 use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_f2_manifest::wire::SiftColMetaPageData;
 
-use crate::c_host::{sift_host_alloc, sift_host_free, sift_host_mem_budget_bytes};
-use crate::f2::cube::abi::{SiftScopeMetaC, SiftScopePairMapC};
-use crate::f2d_storage_ffi::abi_structs::CSiftPartDesc;
+use crate::c_host::sift_host_free;
 use crate::planner_ir_ffi::pl_cte_leaf::{p_list_free, p_list_len, p_list_nth_oid};
 
 use super::super::dims_p1::CSiftScopeDimPlan;
-use super::super::impact_members::{CSiftScopeMembers, sift_rs_f2b_member_finish};
-use super::super::lineage_handoff::CSiftHandoffAffPart;
-use super::super::lineage_remap::{CScopeGenerationRunV3, CSiftHandoffRemap};
+use super::super::impact_members::CSiftScopeMembers;
 use super::super::prebuilt_lineage::{CSiftLineageFoldBuf, CSiftLineageLog};
-use super::super::refresh_budget::CSiftF2PartDiff;
-use super::super::store_structs::{CGenMap, CSiftPart};
-use super::super::w6_structs::{CDerivedLedger, CExtVec, CScopeHandoffPlan, CScopeStorageFull};
 use super::leaves_a::{
-    sift_pg_buffile_close, sift_pg_buffile_read_exact, sift_pg_buffile_write,
-    sift_pg_mcxt_create_exact, sift_pg_mcxt_switch, sift_pg_rel_is_index, sift_pg_snap_unregister,
-    sift_pg_w4_table_close_nolock, sift_pg_w6b_buffile_create_fs, sift_pg_w6b_buffile_open_fs,
+    sift_pg_buffile_close, sift_pg_buffile_read_exact, sift_pg_buffile_write, sift_pg_rel_is_index,
+    sift_pg_w6b_buffile_create_fs, sift_pg_w6b_buffile_open_fs,
 };
-use super::leaves_b::{sift_pg_f2_store_open, sift_pg_part_blocks, sift_pg_part_open};
-use super::{
-    F2ScopeArgs, host_try_copy, pg_a, pg_b, pg_err_a, pg_q, pg_q_p, sift_col_meta_read,
-    sift_scope_am_pairs,
-};
+use super::{F2ScopeArgs, host_try_copy, pg_b, pg_q, pg_q_p};
 
 #[repr(C)]
 pub(super) struct ScopeLineagePrepared {
     pub(super) active: bool,
     pub(super) _pad: [u8; 7],
-    pub(super) xform: crate::f2d_storage_ffi::xform_log_ffi::CSiftTransformPrepared,
+    pub(super) xform: crate::f2::storage::compact::xform_log::CSiftTransformPrepared,
 }
 
-#[allow(unused_imports)]
 pub(super) use crate::f2::scope::store::pg_host::probe_ops::ScopeSpecsPrefix;
 
 #[repr(C)]
@@ -254,7 +239,7 @@ pub(crate) unsafe fn sift_pg_transform_part_blocks(
         host_try_copy(
             || {
                 *handled_out =
-                    crate::f2d_storage_ffi::compact_core_ffi::xform_log_api::sift_transform_part_blocks(
+                    crate::f2::storage::compact::exec_core::xform_log_api::sift_transform_part_blocks(
                         rel,
                         part.cast(),
                         keep.cast(),
@@ -277,7 +262,7 @@ pub(crate) unsafe fn sift_pg_transform_to_scope_log(
         *ok_out = false;
         host_try_copy(
             || {
-                *ok_out = crate::f2d_storage_ffi::xform_resolve_api::sift_transform_to_scope_log(
+                *ok_out = crate::f2::storage::compact::xform_resolve::sift_transform_to_scope_log(
                     rel,
                     log.cast(),
                 );
@@ -324,19 +309,19 @@ pub(crate) unsafe fn sift_pg_transform_prepare_generic(
     unsafe {
         host_try_copy(
             || {
-                let mut d: crate::f2d_storage_ffi::xform_draft_ffi::CSiftTransformDraft =
+                let mut d: crate::f2::storage::compact::xform_draft::CSiftTransformDraft =
                     core::mem::zeroed();
-                crate::f2d_storage_ffi::compact_core_ffi::xform_lineage_api::sift_transform_draft_capture_generic(
+                crate::f2::storage::compact::exec_core::xform_lineage_api::sift_transform_draft_capture_generic(
                     &mut d, rel, pid, in_p.cast(), st_sz, no, o.cast(), nn, pgo, dd, ad, fd, fb.cast(),
                 );
                 if d.populated {
                     let prep = pr.cast::<ScopeLineagePrepared>();
                     (*prep).xform =
-                        crate::f2d_storage_ffi::compact_core_ffi::xform_log_api::sift_transform_prepare_batch(
+                        crate::f2::storage::compact::exec_core::xform_log_api::sift_transform_prepare_batch(
                             rel, &d, 1,
                         );
                     (*prep).active = (*prep).xform.active;
-                    crate::f2d_storage_ffi::xform_batch_ffi::sift_transform_draft_free(&mut d);
+                    crate::f2::storage::compact::xform_batch::sift_transform_draft_free(&mut d);
                 }
             },
             err,
@@ -355,18 +340,18 @@ pub(crate) unsafe fn sift_pg_transform_attach_draft(
     pr: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let dr = dr_raw.cast::<crate::f2d_storage_ffi::xform_draft_ffi::CSiftTransformDraft>();
-    let mut prom: *mut crate::f2d_storage_ffi::xform_draft_ffi::CSiftTransformDraft =
+    let dr = dr_raw.cast::<crate::f2::storage::compact::xform_draft::CSiftTransformDraft>();
+    let mut prom: *mut crate::f2::storage::compact::xform_draft::CSiftTransformDraft =
         ptr::null_mut();
     let mut np = 0i32;
     let st = unsafe {
         host_try_copy(
             || {
                 (*dr).part_id = pid;
-                crate::f2d_storage_ffi::compact_core_ffi::xform_lineage_api::sift_transform_draft_add_folds(
+                crate::f2::storage::compact::exec_core::xform_lineage_api::sift_transform_draft_add_folds(
                     dr, fb.cast(),
                 );
-                np = crate::f2d_storage_ffi::compact_core_ffi::xform_lineage_api::sift_transform_collect_inline_inputs(
+                np = crate::f2::storage::compact::exec_core::xform_lineage_api::sift_transform_collect_inline_inputs(
                     rel, in_p.cast(), st_sz, no, &mut prom,
                 );
             },
@@ -380,9 +365,9 @@ pub(crate) unsafe fn sift_pg_transform_attach_draft(
     if np > 0 {
         let np_u = np as usize;
         let b_sz =
-            (np_u + 1) * size_of::<crate::f2d_storage_ffi::xform_draft_ffi::CSiftTransformDraft>();
+            (np_u + 1) * size_of::<crate::f2::storage::compact::xform_draft::CSiftTransformDraft>();
         let b = unsafe { crate::f2::scope::store::common::host_alloc_cur(b_sz, true, err) }
-            .cast::<crate::f2d_storage_ffi::xform_draft_ffi::CSiftTransformDraft>();
+            .cast::<crate::f2::storage::compact::xform_draft::CSiftTransformDraft>();
         if b.is_null() {
             return SiftStatus::ErrOom;
         }
@@ -394,11 +379,11 @@ pub(crate) unsafe fn sift_pg_transform_attach_draft(
             host_try_copy(
                 || {
                     (*prep).xform =
-                        crate::f2d_storage_ffi::compact_core_ffi::xform_log_api::sift_transform_prepare_batch(
+                        crate::f2::storage::compact::exec_core::xform_log_api::sift_transform_prepare_batch(
                             rel, b, np + 1,
                         );
                     for i in 0..np_u {
-                        crate::f2d_storage_ffi::xform_batch_ffi::sift_transform_draft_free(
+                        crate::f2::storage::compact::xform_batch::sift_transform_draft_free(
                             prom.add(i),
                         );
                     }
@@ -417,7 +402,7 @@ pub(crate) unsafe fn sift_pg_transform_attach_draft(
         host_try_copy(
             || {
                 (*prep).xform =
-                    crate::f2d_storage_ffi::compact_core_ffi::xform_log_api::sift_transform_prepare_batch(
+                    crate::f2::storage::compact::exec_core::xform_log_api::sift_transform_prepare_batch(
                         rel, dr, 1,
                     );
                 (*prep).active = (*prep).xform.active;
@@ -436,7 +421,7 @@ pub(crate) unsafe fn sift_pg_transform_abort(
         host_try_copy(
             || {
                 let prep = pr.cast::<ScopeLineagePrepared>();
-                crate::f2d_storage_ffi::compact_core_ffi::xform_log_api::sift_transform_abort(
+                crate::f2::storage::compact::exec_core::xform_log_api::sift_transform_abort(
                     rel,
                     &mut (*prep).xform,
                 );
@@ -448,15 +433,15 @@ pub(crate) unsafe fn sift_pg_transform_abort(
 }
 
 unsafe fn transform_root_present(rel: *mut c_void) -> bool {
-    let mut rv: crate::f2d_storage_ffi::xform_root_cache_ffi::CSiftTransformRootView =
+    let mut rv: crate::f2::storage::compact::xform_root_cache::CSiftTransformRootView =
         unsafe { core::mem::zeroed() };
     if unsafe {
-        crate::f2d_storage_ffi::compact_core_ffi::xform_rcache_api::sift_transform_read_root(
+        crate::f2::storage::compact::exec_core::xform_rcache_api::sift_transform_read_root(
             rel, &mut rv,
         )
     } {
         unsafe {
-            crate::f2d_storage_ffi::compact_core_ffi::xform_rcache_api::sift_transform_root_free(
+            crate::f2::storage::compact::exec_core::xform_rcache_api::sift_transform_root_free(
                 &mut rv,
             );
         }
@@ -483,9 +468,10 @@ pub(crate) unsafe fn sift_pg_transform_has_folded_check(
             || {
                 if transform_root_present(rel) {
                     *has_root_out = true;
-                    *res_out = crate::f2d_storage_ffi::xform_resolve_api::sift_transform_has_folded(
-                        rel, ret, nret, donly, rows,
-                    );
+                    *res_out =
+                        crate::f2::storage::compact::xform_resolve::sift_transform_has_folded(
+                            rel, ret, nret, donly, rows,
+                        );
                 }
             },
             err,
@@ -526,7 +512,7 @@ pub(crate) unsafe fn sift_pg_transform_read_part_ev(
         host_try_copy(
             || {
                 found =
-                    crate::f2d_storage_ffi::compact_core_ffi::xform_log_api::sift_transform_read_part_event(
+                    crate::f2::storage::compact::exec_core::xform_log_api::sift_transform_read_part_event(
                         rel,
                         pt.cast(),
                         (&raw mut ev).cast(),
@@ -553,7 +539,7 @@ pub(crate) unsafe fn sift_pg_transform_read_part_ev(
             let _ = unsafe {
                 host_try_copy(
                     || {
-                        crate::f2d_storage_ffi::xform_batch_ffi::sift_transform_event_free(
+                        crate::f2::storage::compact::xform_batch::sift_transform_event_free(
                             (&raw mut ev).cast(),
                         );
                     },
@@ -570,7 +556,7 @@ pub(crate) unsafe fn sift_pg_transform_read_part_ev(
     unsafe {
         host_try_copy(
             || {
-                crate::f2d_storage_ffi::xform_batch_ffi::sift_transform_event_free(
+                crate::f2::storage::compact::xform_batch::sift_transform_event_free(
                     (&raw mut ev).cast(),
                 );
             },
@@ -613,7 +599,7 @@ pub(crate) unsafe fn sift_pg_transform_prune_gens(
     let st3 = unsafe {
         host_try_copy(
             || {
-                crate::f2d_storage_ffi::compact_core_ffi::xform_log_api::sift_transform_prune(
+                crate::f2::storage::compact::exec_core::xform_log_api::sift_transform_prune(
                     rel,
                     named.as_mut_ptr().cast(),
                     mver,
@@ -639,7 +625,7 @@ pub(crate) unsafe fn sift_pg_w6b_transform_repoint(
     unsafe {
         host_try_copy(
             || {
-                crate::f2d_storage_ffi::compact_core_ffi::xform_rcache_api::sift_transform_root_cache_repoint(
+                crate::f2::storage::compact::exec_core::xform_rcache_api::sift_transform_root_cache_repoint(
                     rel,
                     cur.cast(),
                     upd.cast(),
@@ -735,7 +721,5 @@ pub(super) unsafe fn collect_derived_vec(
     Ok(out)
 }
 
-#[allow(unused_imports)]
 pub(crate) use super::lin_ops_2::*;
-#[allow(unused_imports)]
 pub(crate) use super::lin_ops_3::*;

@@ -6,9 +6,9 @@ use core::ptr;
 
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 
-use crate::f2d_storage_ffi::abi::{CRelFileLocator, INVALID_BLOCK_NUMBER};
-use crate::f2d_storage_ffi::abi_structs::CSiftL0Flush;
-use crate::f2d_storage_ffi::{corrupt_err, err_from_buf};
+use crate::f2::storage::abi::base::{CRelFileLocator, INVALID_BLOCK_NUMBER};
+use crate::f2::storage::abi::structs::CSiftL0Flush;
+use crate::f2::storage::common::{corrupt_err, err_from_buf};
 use crate::ffi_guard;
 
 const SIFT_L0_GC_MAX_SHARDS: usize = 8;
@@ -23,13 +23,12 @@ pub struct CL0Totals {
     pub pd_pages: u32,
 }
 
-#[allow(unused_imports)]
 pub use crate::f2::storage::l0::uniq::CL0ShardDirData;
 
 const _: () = assert!(core::mem::size_of::<CL0Totals>() == 16);
 const _: () = assert!(core::mem::size_of::<CL0ShardDirData>() == 152);
 
-use crate::r3_f2_gp_ffi::f2d_rust_hooks::{sift_f2d_l0_gc_init, sift_f2d_part_shard_stripe};
+use crate::f2::storage::build::hooks::{sift_f2d_l0_gc_init, sift_f2d_part_shard_stripe};
 
 #[inline]
 unsafe fn sift_f2d_l0_dir_read_try(
@@ -39,16 +38,16 @@ unsafe fn sift_f2d_l0_dir_read_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        crate::r3_f2_gp_ffi::f2d_rust_hooks::sift_f2d_l0_dir_read_try(io, blk, dir_out.cast(), err)
+        crate::f2::storage::build::hooks::sift_f2d_l0_dir_read_try(io, blk, dir_out.cast(), err)
     }
 }
 
-use crate::r3_f2_gp_ffi::f2d_rust_hooks_d::{
+use crate::f2::storage::build::hooks_d::{
     sift_f2d_l0_dir_release_try, sift_f2d_uniq_filter_add_cols_try, sift_f2d_uniq_filter_begin_try,
     sift_f2d_uniq_filter_finish,
 };
 
-use crate::f2d_storage_ffi::stor_pg::{
+use crate::f2::storage::root::stor_pg::{
     sift_f2d_l0_gc_submit_try, sift_f2d_l0_io_release_one_try, sift_f2d_l0_pd_prev_try,
     sift_f2d_l0_slab_chain_rows_try, sift_f2d_part_stripe_lock, sift_f2d_part_stripe_unlock,
 };
@@ -67,7 +66,6 @@ pub unsafe extern "C" fn sift_l0_gc_init(gc: *mut c_void) {
 /// Called via `SIFT_RS_CALL` trampoline for `sift_l0_gc_submit`.
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_l0_gc_submit`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_l0_gc_submit(
     p_0: *mut c_void,
     p_1: *const c_void,
@@ -76,7 +74,7 @@ pub unsafe extern "C" fn sift_l0_gc_submit(
 ) -> u32 {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call_out(core::ptr::null_mut(), 0, |out, eb| {
+        crate::f2::storage::common::pg_rs_call_out(core::ptr::null_mut(), 0, |out, eb| {
             sift_rs_l0_gc_submit(p_0, p_1, p_2, p_3, out, eb)
         })
     }
@@ -103,7 +101,6 @@ pub unsafe extern "C" fn sift_rs_l0_gc_submit(
 
 /// # Safety
 /// `loc` and `held` are valid pointers (`held` holds at least `nshards` u32s).
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_l0_gc_lock_shards(
     _gc: *mut c_void,
     loc: *const CRelFileLocator,
@@ -135,7 +132,6 @@ pub unsafe extern "C" fn sift_l0_gc_lock_shards(
 
 /// # Safety
 /// `held` holds `nheld` stripe ids locked by `sift_l0_gc_lock_shards`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_l0_gc_unlock_shards(_gc: *mut c_void, held: *const u32, nheld: u32) {
     for i in (0..(nheld as usize)).rev() {
         // SAFETY: releases stripes in reverse order.
@@ -149,11 +145,10 @@ pub unsafe extern "C" fn sift_l0_gc_unlock_shards(_gc: *mut c_void, held: *const
 /// Called via `SIFT_RS_CALL` trampoline for `sift_l0_dir_release`.
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_l0_dir_release`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_l0_dir_release(p_0: *const c_void, p_1: u32, p_2: bool) {
     // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
     unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call(core::ptr::null_mut(), |eb| {
+        crate::f2::storage::common::pg_rs_call(core::ptr::null_mut(), |eb| {
             sift_rs_l0_dir_release(p_0, p_1, p_2, eb)
         })
     };
@@ -180,11 +175,10 @@ pub unsafe extern "C" fn sift_rs_l0_dir_release(
 /// Called via `SIFT_RS_CALL` trampoline for `sift_l0_flush_retire`.
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_l0_flush_retire`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_l0_flush_retire(p_0: *mut c_void) {
     // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
     unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call(core::ptr::null_mut(), |eb| {
+        crate::f2::storage::common::pg_rs_call(core::ptr::null_mut(), |eb| {
             sift_rs_l0_flush_retire(p_0, eb)
         })
     };
@@ -224,7 +218,6 @@ pub unsafe extern "C" fn sift_rs_l0_flush_retire(
 
 /// # Safety
 /// Direct C-ABI entrypoint for `sift_l0_dir_totals`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_l0_dir_totals(
     io: *const c_void,
     anchor: u32,
@@ -232,9 +225,11 @@ pub unsafe extern "C" fn sift_l0_dir_totals(
     follow_draining: bool,
 ) -> CL0Totals {
     unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call_out(ptr::null_mut(), CL0Totals::default(), |t, eb| {
-            sift_rs_l0_dir_totals(io, anchor, &dir, follow_draining, t, eb)
-        })
+        crate::f2::storage::common::pg_rs_call_out(
+            ptr::null_mut(),
+            CL0Totals::default(),
+            |t, eb| sift_rs_l0_dir_totals(io, anchor, &dir, follow_draining, t, eb),
+        )
     }
 }
 
@@ -339,7 +334,7 @@ pub unsafe extern "C" fn sift_uniq_filter_begin(
 ) -> *mut c_void {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call_out(p_0, core::ptr::null_mut(), |out, eb| {
+        crate::f2::storage::common::pg_rs_call_out(p_0, core::ptr::null_mut(), |out, eb| {
             sift_rs_uniq_filter_begin(p_0, p_1, p_2, out, eb)
         })
     }
@@ -376,7 +371,7 @@ pub unsafe extern "C" fn sift_uniq_filter_add_cols(
 ) {
     // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
     unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call(core::ptr::null_mut(), |eb| {
+        crate::f2::storage::common::pg_rs_call(core::ptr::null_mut(), |eb| {
             sift_rs_uniq_filter_add_cols(p_0, p_1, p_2, p_3, eb)
         })
     };

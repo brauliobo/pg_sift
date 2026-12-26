@@ -33,44 +33,36 @@ pub mod xform_lineage_api;
 pub mod xform_log_api;
 pub mod xform_rcache_api;
 use core::ffi::{c_int, c_void};
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 use sift_abi::format::{
     SIFT_BOUND_BYTES, SIFT_PART_EXT_KEY_MARKS, SIFT_PART_FLAG_PACKED_SLOT,
     SIFT_PART_FLAG_TIME_COLD, SIFT_PART_FLAG_TIME_HOT, SIFT_PART_FLAG_UNKEYED,
 };
 
 use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_f2_wire::tags::SiftSectionTag;
 
 use crate::c_host::sift_host_check_interrupts;
-use crate::f2d_storage_ffi::abi::{
+use crate::f2::storage::abi::base::{
     CDvGran, CExtent, CGranuleDesc, CPartHeaderData, INVALID_BLOCK_NUMBER,
     SIFT_PART_FLAG_DV_SETTLED, SIFT_PART_FLAG_UNFROZEN, pg_alloc, pg_free, sift_f2d_part_section,
     sift_f2d_xid_fxid_at, sift_f2d_xid_horizon_status, sift_f2d_xid_horizon_value,
 };
-use crate::f2d_storage_ffi::abi_structs::{
+use crate::f2::storage::abi::structs::{
     CSiftCompactIn, CSiftEpochSink, CSiftManifestRead, CSiftPartDesc, CSiftPartitionEntry,
 };
-use crate::f2d_storage_ffi::f2_root_ffi::{sift_f2_spec_key_sig, sift_rs_f2_part_key_sig};
-use crate::f2d_storage_ffi::{err_from_buf, invalid_err, oom_err};
+use crate::f2::storage::common::{err_from_buf, invalid_err, oom_err};
+use crate::f2::storage::root::entry::{sift_f2_spec_key_sig, sift_rs_f2_part_key_sig};
 use crate::ffi_guard;
 
 const PART_DESC_SIZE: usize = 312;
 use crate::f2::storage::abi::consts::PART_ENTRY_SIZE;
 const COMPACT_IN_SIZE: usize = 416;
-use crate::f2::storage::abi::consts::SIFT_H_ABORTED;
-use crate::f2::storage::abi::consts::SIFT_H_COMMITTED_NEW;
-use crate::f2::storage::abi::consts::SIFT_H_COMMITTED_OLD;
-use crate::f2::storage::abi::consts::SIFT_PAG_BUDGET_SLACK;
-use crate::f2::storage::abi::consts::SIFT_PARTITION_MERGE_BYTES;
+use crate::f2::storage::abi::consts::{
+    SIFT_H_ABORTED, SIFT_H_COMMITTED_NEW, SIFT_H_COMMITTED_OLD, SIFT_PAG_BUDGET_SLACK,
+    SIFT_PARTITION_MERGE_BYTES,
+};
 const SIFT_JOIN_MICRO_GRAN_DIV: u64 = 8;
-#[allow(unused_imports)]
-use crate::f2::consts::SEC_DERIVED_LIST;
-#[allow(unused_imports)]
-use crate::f2::consts::SEC_KLL;
-#[allow(unused_imports)]
-use crate::f2::consts::SEC_PREAGG;
+use crate::f2::consts::{SEC_DERIVED_LIST, SEC_KLL, SEC_PREAGG};
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -86,24 +78,24 @@ pub struct CCompactDead {
 
 const _: () = assert!(core::mem::size_of::<CCompactDead>() == 40);
 
-use crate::r3_f2_gp_ffi::f2d_rust_hooks::sift_f2d_granule_rows;
-use crate::r3_f2_gp_ffi::f2d_rust_hooks_b::{
+use crate::f2::storage::build::hooks::sift_f2d_granule_rows;
+use crate::f2::storage::build::hooks_b::{
     sift_f2d_compact_release_part_try, sift_f2d_dv_release_try, sift_f2d_mf_find_key_try,
 };
-use crate::r3_f2_gp_ffi::f2d_rust_hooks_c::sift_f2d_xid_horizon_next;
-use crate::r3_f2_gp_ffi::f2d_rust_hooks_e::{
+use crate::f2::storage::build::hooks_c::sift_f2d_xid_horizon_next;
+use crate::f2::storage::build::hooks_e::{
     sift_f2d_compact_adopt_dicts_try, sift_f2d_compact_dv_walk_bits_try,
     sift_f2d_compact_open_input_raw_try, sift_f2d_compact_output_row_cap,
     sift_f2d_compact_ranges_begin_try, sift_f2d_compact_ranges_end,
     sift_f2d_compact_ranges_overlap_try, sift_f2d_compact_release_outputs_quiet,
     sift_f2d_compact_release_outputs_try,
 };
-use crate::r3_f2_gp_ffi::f2d_rust_hooks_f::{
+use crate::f2::storage::build::hooks_f::{
     sift_f2d_compact_join_outputs_try, sift_f2d_compact_join_scratch_try, sift_f2d_partentry_idle,
     sift_f2d_parts_joinable_try,
 };
 
-use crate::f2d_storage_ffi::stor_pg::{
+use crate::f2::storage::root::stor_pg::{
     sift_f2d_compact_drop_cols_wide_try, sift_f2d_compact_drop_row_wide_try,
     sift_f2d_compact_merge_neighbours_try, sift_f2d_compact_read_one_input_try,
     sift_f2d_spool_read_desc_try,
@@ -113,7 +105,6 @@ use crate::f2d_storage_ffi::stor_pg::{
 
 /// # Safety
 /// Direct C-ABI entrypoint for `sift_compact_drop_row_wide`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_compact_drop_row_wide(
     rel: *mut c_void,
     rb: *const c_void,
@@ -121,7 +112,7 @@ pub unsafe extern "C" fn sift_compact_drop_row_wide(
     ev: *mut c_void,
 ) {
     unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call(rel, |eb| {
+        crate::f2::storage::common::pg_rs_call(rel, |eb| {
             sift_rs_compact_drop_row_wide(rel, rb, r, ev, eb)
         });
     }
@@ -148,7 +139,6 @@ pub unsafe extern "C" fn sift_rs_compact_drop_row_wide(
 #[allow(clippy::too_many_arguments)]
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_compact_drop_cols_wide`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_compact_drop_cols_wide(
     p_0: *mut c_void,
     p_1: *const c_void,
@@ -160,7 +150,7 @@ pub unsafe extern "C" fn sift_compact_drop_cols_wide(
 ) {
     // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
     unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call(p_0, |eb| {
+        crate::f2::storage::common::pg_rs_call(p_0, |eb| {
             sift_rs_compact_drop_cols_wide(p_0, p_1, p_2, p_3, p_4, p_5, p_6, eb)
         })
     };
@@ -189,7 +179,6 @@ pub unsafe extern "C" fn sift_rs_compact_drop_cols_wide(
 
 /// # Safety
 /// Direct C-ABI entrypoint for `sift_compact_bits_of`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_compact_bits_of(
     rel: *mut c_void,
     d: *const c_void,
@@ -198,7 +187,7 @@ pub unsafe extern "C" fn sift_compact_bits_of(
     hc: *mut c_void,
 ) -> CCompactDead {
     unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call_out(rel, CCompactDead::default(), |dead, eb| {
+        crate::f2::storage::common::pg_rs_call_out(rel, CCompactDead::default(), |dead, eb| {
             sift_rs_compact_bits_of(rel, d, ngranules, grows, hc, dead, eb)
         })
     }
@@ -282,7 +271,6 @@ pub unsafe extern "C" fn sift_rs_compact_bits_of(
 /// Called via `SIFT_RS_CALL` trampoline for `sift_compact_ranges_begin`.
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_compact_ranges_begin`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_compact_ranges_begin(
     p_0: *mut c_void,
     p_1: u32,
@@ -292,7 +280,7 @@ pub unsafe extern "C" fn sift_compact_ranges_begin(
 ) -> *mut c_void {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call_out(p_0, core::ptr::null_mut(), |out, eb| {
+        crate::f2::storage::common::pg_rs_call_out(p_0, core::ptr::null_mut(), |out, eb| {
             sift_rs_compact_ranges_begin(p_0, p_1, p_2, p_3, p_4, out, eb)
         })
     }
@@ -318,29 +306,10 @@ pub unsafe extern "C" fn sift_rs_compact_ranges_begin(
 
 /// # Safety
 /// `ranges` is null or created by `sift_compact_ranges_begin`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_compact_ranges_end(ranges: *mut c_void) {
     if !ranges.is_null() {
         // SAFETY: releases range cache memory.
         unsafe { sift_f2d_compact_ranges_end(ranges) };
-    }
-}
-
-/// # Safety
-/// Called via `SIFT_RS_CALL` trampoline for `sift_compact_granules_overlap` / `sift_compact_pruning_gain`.
-/// # Safety
-/// Caller upholds C-ABI invariants for `sift_compact_pruning_gain`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_compact_pruning_gain(
-    p_0: *mut c_void,
-    p_1: *const c_void,
-    p_2: *const c_void,
-) -> bool {
-    // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
-    unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call_out(core::ptr::null_mut(), false, |out, eb| {
-            sift_rs_compact_ranges_overlap(p_0, p_1, p_2, true, out, eb)
-        })
     }
 }
 
@@ -372,7 +341,6 @@ pub(crate) unsafe fn sift_rs_compact_ranges_overlap(
 #[allow(clippy::too_many_arguments)]
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_compact_read_inputs`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_compact_read_inputs(
     p_0: *mut c_void,
     p_1: u64,
@@ -385,7 +353,7 @@ pub unsafe extern "C" fn sift_compact_read_inputs(
 ) -> *mut u8 {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call_out(p_0, core::ptr::null_mut(), |out, eb| {
+        crate::f2::storage::common::pg_rs_call_out(p_0, core::ptr::null_mut(), |out, eb| {
             sift_rs_compact_read_inputs(p_0, p_1, p_2, p_3, p_4, p_5, p_6, p_7, out, eb)
         })
     }
@@ -467,7 +435,6 @@ pub unsafe extern "C" fn sift_rs_compact_read_inputs(
 
 /// # Safety
 /// `ins` holds `ngens` 416-byte `SiftCompactIn` entries.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_compact_any_packed_slot(ins: *const u8, ngens: c_int) -> bool {
     let ins_p = ins.cast::<CSiftCompactIn>();
     for i in 0..(ngens.max(0) as usize) {

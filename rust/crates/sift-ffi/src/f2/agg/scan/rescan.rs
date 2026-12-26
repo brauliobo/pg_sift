@@ -2,35 +2,33 @@
 //! Decoded-granule LRU cache for rescanned ordered index scans (parameterized nested loops),
 //! with compact 32/64-bit value/TID packing and binary-search key windowing in `sift_f2_agg::scan`.
 
-pub(crate) use crate::r3_core_ffi::crt::cache_prog::sift_cache_room;
+pub(crate) use crate::sys::crt::host::cache_prog::sift_cache_room;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_abi::HostMemCtx;
 use sift_f2_agg::scan::{RescanBound, rescan_rows_window};
 
-use crate::am_table_ffi::col_api::SiftColSchema;
-use crate::f2_part_l0_ffi::zone_verdict::{SiftColDef, SiftColPred};
-use crate::f2_source::pg_leaf::{
+use crate::f2::agg::common::{err_failed, host_alloc_in, sift_host_pg_mcxt_delete};
+use crate::f2::agg::leaf::pg_leaf::{
     CF2Batch, CSiftLazyGranule, SIFT_COL_TID_IDX, rd_off, sift_f2agg_mcxt_create,
     sift_f2as_pg_call_f2_sink, sift_f2as_pg_dv_mask64, sift_f2as_pg_err_raise,
     sift_f2as_pg_gran_read, sift_f2as_pg_lazy_gran_load, sift_f2as_pg_lazy_gran_open,
     sift_f2as_pg_part_tail_read_ver, sift_f2as_pg_pfree, sift_f2as_pg_pin_aux,
     sift_f2as_pg_pin_exc, sift_r3_pg_cache_delete_context, sift_r3_pg_mcxt_switch, wr_off,
 };
-use crate::f2_source::{err_failed, sift_host_pg_mcxt_delete};
-use crate::f2d_storage_ffi::abi_structs::{
+use crate::f2::agg::scan::verdict::sift_f2_row_verdict;
+use crate::f2::agg::source::pred::eval::sift_f2_undecided;
+use crate::f2::agg::source::pred::{CColView, V_MAYBE, V_NO, V_YES};
+use crate::f2::storage::abi::structs::{
     CSiftF2PartPin, CSiftF2Rel, CSiftPartTailView, CSiftPartitionEntry,
 };
-use crate::f2e_f2agg_ffi::host_alloc_in;
-use crate::f2e_f2agg_ffi::pred::eval::sift_f2_undecided;
-use crate::f2e_f2agg_ffi::pred::{CColView, V_MAYBE, V_NO, V_YES};
-use crate::f2e_f2agg_ffi::scan_verdict::sift_f2_row_verdict;
-use crate::r3_core_ffi::cachebudget_evict::sift_cache_tick;
+use crate::f2::storage::l0::zone_verdict::{SiftColDef, SiftColPred};
+use crate::sys::crt::cachebudget_evict::sift_cache_tick;
+use crate::table::col::api::SiftColSchema;
 
-use crate::f2_source::consts::{
+use crate::f2::agg::consts::{
     OFF_S_BRIDGE, OFF_S_CX, OFF_S_N_EXT_PREDS, OFF_S_NPRED, OFF_S_NROWCMP, OFF_S_NSINK_LEAVES,
     OFF_S_NSKIP_GENS, OFF_S_PART, OFF_S_PART_SINK, OFF_S_PINNED_PLAN, OFF_S_PREDS, OFF_S_RESCAN,
     OFF_S_RESCANS, OFF_S_ROUTER, OFF_S_ROWCMP, OFF_S_SINK, OFF_S_SINK_LEAVES, OFF_S_SINK_MAYBE,
@@ -41,7 +39,7 @@ const OFF_PIN_CX: usize = 48;
 const OFF_PIN_UNCACHED: usize = 33;
 const OFF_PIN_COL_MAP: usize = 512;
 const OFF_PIN_RESCAN: usize = 680;
-use crate::f2_source::common::sift_f2e_pg_pdel_idx_has;
+use crate::f2::agg::common::sift_f2e_pg_pdel_idx_has;
 use sift_abi::SiftErrBuf;
 use sift_abi::agg::SIFT_CELL_INT;
 use sift_abi::col::{
@@ -55,8 +53,7 @@ use sift_abi::format::{
 const RC_SLOTS: usize = 64;
 const RC_MIN_RESCANS: u32 = 2;
 
-use crate::f2::storage::abi::consts::SIFT_KOP_GE;
-use crate::f2::storage::abi::consts::SIFT_KOP_GT;
+use crate::f2::storage::abi::consts::{SIFT_KOP_GE, SIFT_KOP_GT};
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -137,9 +134,9 @@ struct CRowCmpVal {
     v0: i64,
 }
 
-use crate::f2d_storage_ffi::f2_root_plan_ffi::cost::sift_f2_integer_leaf;
+use crate::f2::storage::root::plan::cost::sift_f2_integer_leaf;
 
-use crate::f2::agg::compat::f2_source::pg_bridge_a::{
+use crate::f2::agg::leaf::pg_bridge_a::{
     sift_r3_pg_bms_add, sift_r3_pg_bms_copy, sift_r3_pg_bms_equal, sift_r3_pg_bms_free,
     sift_r3_pg_bms_next, sift_r3_pg_cache_adopt_in, sift_r3_pg_mcxt_bytes, sift_r3_pg_mcxt_parent,
 };

@@ -12,9 +12,10 @@ use crate::c_host::{
     sift_host_buffile_write, sift_host_check_interrupts, sift_host_realloc,
     sift_host_stringinfo_reset,
 };
-use crate::f2d_storage_ffi::abi::CPendDelRec;
-use crate::f2d_storage_ffi::granule_abi::CStringInfoData;
-use crate::r3_f2_gp_ffi::build_ffi::stage_abi::{
+use crate::f2::storage::abi::base::CPendDelRec;
+use crate::f2::storage::abi::granule::CStringInfoData;
+use crate::f2::storage::abi::granule_gp::{sift_r3_mcxt_current, sift_r3_mcxt_switch};
+use crate::f2::storage::build::core::stage_abi::{
     BLCKSZ, CF2Stage, CStageClaims, CStageHead, CStageNode, CStagePosition, CStageSlice,
     CStageSliceIter, CStageWorkerSlot, INDEX_MAX_KEYS, SIFT_EPOCH_NONE, SIFT_STAGE_CHUNK_ROWS,
     SIFT_STAGE_DIRECT_BUCKETS, STAT_EVICTIONS, STAT_VAL_TEMP_BYTES, sift_r3_st_buffile_close_slot,
@@ -31,37 +32,24 @@ use crate::r3_f2_gp_ffi::build_ffi::stage_abi::{
     sift_stage_del_hash_find, sift_stage_find_split_perm, spec_int_keys, stage_cut_epoch_kind,
     stage_rowbuf_used, stage_set_cut_epoch_kind,
 };
-use crate::r3_f2_gp_ffi::build_ffi::stage_cursor::stage_chunk_scratch_impl;
-use crate::r3_f2_gp_ffi::build_ffi::{
+use crate::f2::storage::build::core::stage_cursor::stage_chunk_scratch_impl;
+use crate::f2::storage::build::core::{
     CBuildRange, INVALID_DSA_POINTER, SIFT_STREAM_STAGE_BYTES, f2rel_spec,
     sift_r3_bs_allocset_create_try, sift_r3_bs_dsa_alloc_try, sift_r3_bs_dsa_free_try,
     sift_r3_bs_dsa_get_address,
 };
-use crate::r3_f2_gp_ffi::granule_abi::{sift_r3_mcxt_current, sift_r3_mcxt_switch};
-use crate::r3_f2_gp_ffi::granule_enc_ffi::sb_init;
-use crate::r3_f2_gp_ffi::p1_codecs_ffi::{
+use crate::f2::storage::build::stage_slice::{CSliceStageDel, CStageDelHash};
+use crate::f2::storage::codec::p1::{
     CF2Rel, sift_r3_p1_ctx_mem_allocated, sift_r3_p1_mem_release_os, sift_r3_p1_summary_begin,
     sift_r3_p1_summary_observe_rowbuf, sift_r3_p1_summary_serialize,
 };
-use crate::r3_f2_gp_ffi::rowbuf_ffi::{
-    CPartSpec, CRowBuf, SIFT_BOUND_COMPS, sift_r3_rb_ctx_delete,
-};
-use crate::r3_f2_gp_ffi::stage_slice_ffi::{CStageDel, CStageDelHash};
-use crate::r3_f2_gp_ffi::{err_from_buf, scope_alloc, scope_free, status_from_eb};
+use crate::f2::storage::common::{err_from_buf, scope_alloc, scope_free, status_from_eb};
+use crate::f2::storage::granule::enc::sb_init;
+use crate::f2::storage::l0::rowbuf::{CPartSpec, CRowBuf, SIFT_BOUND_COMPS, sift_r3_rb_ctx_delete};
 
-#[inline]
-fn run_status(err: *mut SiftErrBuf, f: impl FnOnce() -> Result<(), SiftError>) -> SiftStatus {
-    crate::ffi_guard!(err, { f() })
-}
+use crate::f2::storage::build::core::build::run_status;
 
-#[inline]
-fn check_host(st: SiftStatus, eb: &SiftErrBuf) -> Result<(), SiftError> {
-    if st == SiftStatus::Ok {
-        Ok(())
-    } else {
-        Err(err_from_buf(st, eb))
-    }
-}
+use crate::f2::storage::build::core::build::check_host;
 
 fn work_cap_mode(budget: usize, direct_spill: bool) -> usize {
     if direct_spill {
@@ -100,7 +88,7 @@ pub fn format_bucket_name(bucket_id: c_int, worker_id: c_int) -> [u8; 32] {
 fn epoch_window_rows(spec: &CPartSpec, budget: usize) -> c_int {
     let target = SIFT_STREAM_STAGE_BYTES.min(budget / 4);
     let available = budget.saturating_sub(target).saturating_sub(budget / 4);
-    let mut rows = (SIFT_STAGE_CHUNK_ROWS / 2) as c_int;
+    let mut rows = SIFT_STAGE_CHUNK_ROWS / 2;
     while rows > 1 {
         let raw = (rows as usize) * (8 + (spec.ncols as usize) * 8);
         let scratch = stage_chunk_scratch_impl(spec, rows as u32, rows as u32, raw as u32);
@@ -355,7 +343,8 @@ unsafe fn store_slice(st: &mut CF2Stage, mut s: CStageSlice) -> Result<(), SiftE
                         s.dp = dp;
                         dp
                     } else {
-                        let ptr_out = crate::r3_f2_gp_ffi::mcxt_alloc(st.pool_cx, bytes, false)?;
+                        let ptr_out =
+                            crate::f2::storage::common::mcxt_alloc(st.pool_cx, bytes, false)?;
                         s.local_ptr = ptr_out;
                         ptr_out as u64
                     };
@@ -458,17 +447,17 @@ unsafe fn run_deletes(
                 }
                 if ndels == st.dels_cap {
                     let cap = (st.dels_cap * 2).max(32).min(n);
-                    let bytes = (cap as usize) * core::mem::size_of::<CStageDel>();
+                    let bytes = (cap as usize) * core::mem::size_of::<CSliceStageDel>();
                     let p = if !st.dels_tmp.is_null() {
-                        crate::r3_f2_gp_ffi::host_realloc(st.dels_tmp.cast(), bytes)?
-                            .cast::<CStageDel>()
+                        crate::f2::storage::common::host_realloc(st.dels_tmp.cast(), bytes)?
+                            .cast::<CSliceStageDel>()
                     } else {
-                        scope_alloc(bytes, false)?.cast::<CStageDel>()
+                        scope_alloc(bytes, false)?.cast::<CSliceStageDel>()
                     };
                     st.dels_tmp = p;
                     st.dels_cap = cap;
                 }
-                *st.dels_tmp.add(ndels as usize) = CStageDel {
+                *st.dels_tmp.add(ndels as usize) = CSliceStageDel {
                     row_idx: k as u32,
                     xmax: (*d).xmax,
                     cmax: (*d).cmax,
@@ -742,5 +731,4 @@ pub(crate) unsafe fn stage_collect_slices_impl(
 
 #[path = "stage_exports.rs"]
 pub mod stage_exports;
-#[allow(unused_imports)]
 pub use stage_exports::*;

@@ -3,8 +3,7 @@
 
 use core::ffi::c_void;
 use core::mem::size_of;
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT};
 use sift_abi::{SiftErrBuf, SiftStatus};
@@ -17,7 +16,7 @@ use crate::f2::cube::absorbed::{
     sift_rs_f2a_scope_absorbed_read, sift_scope_absorbed_cells, sift_scope_absorbed_delta,
     sift_scope_absorbed_rows, sift_scope_absorbed_set_cells, sift_scope_absorbed_span_rows,
 };
-use crate::f2d_storage_ffi::abi_structs::{CSiftPartDesc, CSiftPartitionEntry};
+use crate::f2::storage::abi::structs::{CSiftPartDesc, CSiftPartitionEntry};
 
 use super::absorb::{CSiftScopeAbsorbedCell, CSiftScopeRowHits, sift_rs_f2b_moved};
 use super::absorb_rt::{
@@ -46,16 +45,8 @@ use super::scan_storage::CSiftScopeStorage;
 use super::store_structs::{CGenMap, CManifestRead, CSiftPart, sift_pg_meta_map};
 use super::structs::{CScopeDv, CScopeParts, CScopeSlot};
 
-#[allow(unused_imports)]
-use crate::abi::consts::SIFT_CDCOL_HAS_TAG;
-#[allow(unused_imports)]
-use crate::abi::consts::SIFT_CDCOL_IS_NULL;
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_CDCOL_KEY_ABSENT;
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_SMETA_DUAL_EXCL;
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_SMETA_NULL_FILTERED;
+use crate::abi::consts::{SIFT_CDCOL_HAS_TAG, SIFT_CDCOL_IS_NULL};
+use crate::f2::consts::{SIFT_CDCOL_KEY_ABSENT, SIFT_SMETA_DUAL_EXCL, SIFT_SMETA_NULL_FILTERED};
 
 pub(crate) unsafe fn sift_f2b_hook_absorbed_verify_run(
     index: *mut c_void,

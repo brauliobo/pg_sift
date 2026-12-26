@@ -2,42 +2,15 @@
 //! `pg_split_bridge.c`, `par.c` (`sift_derived_parallel_refresh`), and
 //! `schedule.c` (`plan_from_sorted`, `report_telemetry`, `dirty_plan_free`).
 
-pub(crate) use crate::f2::preagg::pdl_pg::derived_ops::sift_derived_guard_in_parallel;
-pub(crate) use crate::f2::preagg::pdl_pg::derived_ops::sift_host_derived_index_has_lookup;
+pub(crate) use crate::f2::preagg::pdl_pg::derived_ops::{
+    sift_derived_guard_in_parallel, sift_host_derived_index_has_lookup,
+};
 pub(crate) use crate::f2::preagg::pdl_pg::derived_par::sift_derived_refresh_max_workers;
 
-#[inline]
-pub(crate) unsafe fn sift_f2c_current_mem_ctx() -> *mut HostMemCtx {
-    unsafe { (crate::f2::preagg::pdl_pg::preagg_core::sift_f2c_current_mem_ctx()).cast() }
-}
-#[inline]
-pub(crate) unsafe fn sift_derived_ops(index: *mut c_void) -> *const c_void {
-    unsafe { (crate::f2::preagg::pdl_pg::derived_am::sift_derived_ops(index)).cast() }
-}
-#[inline]
-pub(crate) unsafe fn sift_derived_parallel_build(
-    heap: *mut c_void,
-    index: *mut c_void,
-    base: *const c_void,
-    info: *const c_void,
-    parts: *const SiftDerivedSourcePart,
-    n: c_int,
-    spec: *const c_void,
-    build: *mut c_void,
-) -> bool {
-    unsafe {
-        crate::f2::preagg::pdl_pg::derived_par::sift_derived_parallel_build(
-            heap,
-            index,
-            base.cast(),
-            info,
-            parts,
-            n,
-            spec,
-            build.cast(),
-        )
-    }
-}
+pub(crate) use crate::f2::preagg::api::am_bridge::sift_f2c_current_mem_ctx;
+pub(crate) use crate::f2::preagg::derived_maint_api::refresh::{
+    sift_derived_ops, sift_derived_parallel_build,
+};
 #[inline]
 pub(crate) unsafe fn sift_host_derived_launch_dirty_ranges(
     heap: *mut c_void,
@@ -68,20 +41,13 @@ pub(crate) unsafe fn sift_host_derived_launch_dirty_ranges(
         )
     }
 }
-pub(crate) use crate::maint_pg_ffi::runtime_loops::sift_maint_step_active;
-pub(crate) use crate::maint_pg_ffi::step_drain::sift_maint_step_lock_waiter;
+pub(crate) use crate::sys::maint::runtime_loops::sift_maint_step_active;
+pub(crate) use crate::sys::maint::step_drain::sift_maint_step_lock_waiter;
 
-#[inline]
-pub(crate) unsafe fn sift_bsort_next_raw(
-    sort: *mut c_void,
-    data: *mut *const u8,
-    len: *mut u32,
-) -> bool {
-    unsafe { crate::r3_apc_ffi::bsort_cursor::sift_bsort_next_raw(sort.cast(), data, len) }
-}
+pub(crate) use crate::f2::preagg::derived_ledger_api::dir::sift_bsort_next_raw;
 #[inline]
 pub(crate) unsafe fn sift_maint_stage(phase: c_int, done: u64, total: u64) {
-    crate::maint_pg_ffi::runtime_loops::sift_maint_stage(phase as _, done, total)
+    crate::sys::maint::runtime_loops::sift_maint_stage(phase as _, done, total)
 }
 pub(super) use crate::f2::preagg::derived_host_ops::{
     sift_host_derived_base_is_table_global, sift_host_derived_base_rel,
@@ -103,23 +69,21 @@ pub mod sched_exec;
 
 pub(crate) use par_refresh::*;
 
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_int, c_void};
 use core::mem::{MaybeUninit, size_of};
 use core::ptr;
 
-use sift_abi::HostMemCtx;
 use sift_abi::format::SIFT_PART_FLAG_DV_SETTLED;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_f2_derived::ledger_ops::cmp_epoch;
 
 use crate::c_host::sift_host_free;
-use crate::f2_derived_compact_ffi::host_alloc_bytes;
-use crate::guard::opt_slice;
-use crate::r3_f2_pc_ffi::lookup_impact_ffi::{
+use crate::f2::storage::common::{host_alloc_bytes, pg_rs_call};
+use crate::f2::storage::lookup::impact::{
     CLookupPlanCtx, sift_lookup_plan_ctx_end, sift_lookup_plan_ctx_init,
 };
-use crate::r3_f2_pc_ffi::lookup_route_ffi::CDerivedListBuildView;
-use crate::r3_f2_pc_ffi::pg_rs_call;
+use crate::f2::storage::lookup::route::CDerivedListBuildView;
+use crate::guard::opt_slice;
 
 use super::api::am_bridge::sift_preagg_certified_lookup_current;
 use super::api::cd_stamp::sift_preagg_cd_source_current;
@@ -137,29 +101,21 @@ use super::derived_ledger_api::{
 };
 use super::derived_maint_api::inspect::derived_ledger_gens;
 use super::lookup_route::SiftPlanBudget;
-use crate::r3_f2_pc_ffi::derived_split::CPreaggSplitOut as SiftPreaggSplitOut;
+use crate::f2::storage::derived::split::CPreaggSplitOut as SiftPreaggSplitOut;
 
-#[allow(unused_imports)]
-pub(super) use crate::f2::consts::SIFT_DPART_DEFERRED_PENDING;
-#[allow(unused_imports)]
-pub(super) use crate::f2::consts::SIFT_DPART_UNSETTLED_CARRY;
-pub(super) use crate::f2::preagg::common::SIFT_AM_PREAGG;
-pub(super) use crate::f2::preagg::common::SIFT_DDEFER_BUDGET;
-pub(super) use crate::f2::preagg::common::SIFT_DDEFER_LOCK_WAITER;
-use crate::f2::preagg::common::SIFT_DERIVED_BATCH_CD;
-pub(super) use crate::f2::preagg::common::SIFT_DERIVED_GRANULE_LINKS;
-use crate::f2::preagg::common::SIFT_DERIVED_READY;
-use crate::f2::preagg::common::SIFT_DERIVED_SRC_PATCHED;
-pub(super) use crate::f2::preagg::common::SIFT_DPART_LINEAGE;
-pub(super) use crate::f2::preagg::common::SIFT_DPART_REBUILD;
-pub(super) use crate::f2::preagg::common::SIFT_PREAGG_GRANULE;
-pub(super) use crate::f2::preagg::common::SIFT_PREAGG_PART;
+pub(super) use crate::f2::consts::{SIFT_DPART_DEFERRED_PENDING, SIFT_DPART_UNSETTLED_CARRY};
+pub(super) use crate::f2::preagg::common::{
+    SIFT_AM_PREAGG, SIFT_DDEFER_BUDGET, SIFT_DDEFER_LOCK_WAITER, SIFT_DERIVED_GRANULE_LINKS,
+    SIFT_DPART_LINEAGE, SIFT_DPART_REBUILD, SIFT_PREAGG_GRANULE, SIFT_PREAGG_PART,
+};
+use crate::f2::preagg::common::{
+    SIFT_DERIVED_BATCH_CD, SIFT_DERIVED_READY, SIFT_DERIVED_SRC_PATCHED,
+};
 pub(super) const SIFT_DSCAN_KEEP: c_int = 0;
 pub(super) const SIFT_DSCAN_SPLIT_DIRTY: c_int = 1;
 pub(super) const SIFT_DSCAN_SPLIT_ADD: c_int = 2;
 pub(super) const SIFT_DSCAN_WHOLE: c_int = 3;
 pub(super) const SIFT_DSCAN_ABORT: c_int = 4;
-#[allow(unused_imports)]
 use crate::f2::consts::SIFT_PREAGG_DEAD_PCT;
 
 /// C-ABI mirror of `SiftDerivedDirtyPlan` (`src/col/f2/derived/dirty_plan.h`, 152 bytes).
@@ -232,16 +188,9 @@ unsafe extern "C" {
 
 pub(super) use crate::f2::preagg::common::MemoryContextDelete;
 
-#[inline]
-pub(super) unsafe fn sift_mem_allocset_create(
-    parent: *mut c_void,
-    name: *const c_char,
-) -> *mut c_void {
-    // SAFETY: calls `sift-ffi` Rust implementation directly.
-    unsafe { crate::r3_core_ffi::crt::runtime_ext::sift_mem_allocset_create(parent, name) }
-}
+pub(super) use crate::f2::preagg::api::delta_merge::sift_mem_allocset_create;
 
-pub(super) use crate::core_runtime::spool_ffi::sift_spool_close;
+pub(super) use crate::sys::runtime::spool::sift_spool_close;
 
 /// Checks whether `previous` records for `src_gen` support unsettled DV carry (`sift_derived_records_unsettled_carry_ok`).
 ///
@@ -310,7 +259,7 @@ pub(crate) unsafe fn sift_derived_source_current(
     plan: *const c_void,
     spec: *const c_void,
 ) -> bool {
-    crate::f2::preagg::f2c_phase_visit(crate::f2::preagg::F2C_PV_DER_SOURCE_CURRENT);
+    crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_DER_SOURCE_CURRENT);
     // SAFETY: zero live `Drop` locals across PG/ops calls.
     unsafe {
         let lr = &*ledger;
@@ -516,7 +465,7 @@ pub(crate) unsafe extern "C" fn sift_derived_dirty_plan_build(
             sift_host_derived_preagg_spec_meta(preagg, &mut sm);
         }
         let by_granule = !preagg.is_null()
-            && (sm.granularity == SIFT_PREAGG_GRANULE
+            && (sm.granularity == SIFT_PREAGG_GRANULE as i32
                 || sm.has_lookup
                 || (!previous.is_null()
                     && (*previous).header.link_mode == SIFT_DERIVED_GRANULE_LINKS));

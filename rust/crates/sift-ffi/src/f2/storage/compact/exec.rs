@@ -6,10 +6,10 @@ use core::ffi::c_int;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_compact::compact_exec::{FilterRowOutcome, classify_filter_row};
 
-use crate::f2d_storage_ffi::abi::{CDvXmaxEntry, CPendDelRec};
-use crate::f2d_storage_ffi::abi_structs::CSiftPartDesc;
-use crate::f2d_storage_ffi::invalid_err;
-use crate::f2d_storage_ffi::xform_ops_ffi::pg_dup_array;
+use crate::f2::storage::abi::base::{CDvXmaxEntry, CPendDelRec};
+use crate::f2::storage::abi::structs::CSiftPartDesc;
+use crate::f2::storage::common::invalid_err;
+use crate::f2::storage::compact::xform_ops::pg_dup_array;
 use crate::ffi_guard;
 use crate::guard::opt_slice;
 

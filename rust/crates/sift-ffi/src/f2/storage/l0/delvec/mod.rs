@@ -26,26 +26,18 @@ pub use pg_leaf::{
 
 pub(crate) use self::consolidate::sift_r3_dv_set_meta_try;
 
-#[allow(unused_imports)]
 pub use dv_core::*;
-#[allow(unused_imports)]
-pub use dv_delta::*;
-#[allow(unused_imports)]
 pub use dv_delta_exports::*;
-#[allow(unused_imports)]
 pub use dv_exports::*;
-#[allow(unused_imports)]
 pub use v2_append::*;
-#[allow(unused_imports)]
 pub use write::*;
 
 use core::ffi::{c_char, c_int, c_void};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
-use crate::f2d_storage_ffi::abi::{CExtent, CPartDesc};
+use crate::f2::storage::abi::base::{CExtent, CPartDesc};
 
-#[allow(unused_imports)]
 pub use crate::abi::consts::SIFT_DV_MAGIC;
 pub const SIFT_DV_VERSION: u16 = 1;
 pub const SIFT_DV_VERSION_V2: u16 = 2;
@@ -59,7 +51,6 @@ pub const SIFT_DV_ARRAY16: u16 = 1;
 pub const SIFT_DV_BITMAP: u16 = 2;
 pub const SIFT_DV_ALL_DEAD: u16 = 3;
 pub const SIFT_DV_FLAG_HAS_XMAX: u16 = 1;
-#[allow(unused_imports)]
 pub use crate::abi::consts::SIFT_DV_FLAG_ALL_SETTLED;
 pub const SIFT_DV_FLAG_SINGLE_XMAX: u16 = 4;
 pub const SIFT_DV_FLAG_DELTA_TAIL: u16 = 8;
@@ -72,9 +63,12 @@ pub const SIFT_DV_DELTA_SETTLED: u16 = 1;
 pub use crate::f2::storage::abi::consts::SIFT_FSM_MAX_EXTENT;
 pub const SIFT_DV_MAX_EXTENTS: usize = 1010;
 pub use crate::f2::storage::abi::consts::MAX_GENERIC_XLOG_PAGES;
-pub const SIFT_PART_DESC_HAS_DELTA_TAIL: u32 = 64;
-pub const SIFT_PART_DESC_DV_TAIL_KNOWN: u32 = 32;
-pub const SIFT_PART_DESC_DV_META: u32 = 16;
+
+pub use crate::f2::consts::SIFT_PART_DESC_HAS_DELTA_TAIL;
+
+pub use crate::f2::consts::SIFT_PART_DESC_DV_TAIL_KNOWN;
+
+pub use crate::f2::consts::SIFT_PART_DESC_DV_META;
 pub const SIFT_F23_DV_V2: u64 = 134_217_728;
 
 #[inline]
@@ -325,12 +319,10 @@ pub const DESC_DV_NROWS_OFF: usize = 232;
 pub const DESC_DV_TMIN_OFF: usize = 240;
 pub const DESC_DV_TMAX_OFF: usize = 248;
 
-#[allow(unused_imports)]
 pub use crate::abi::consts::SIFT_H_RUNNING;
-pub use crate::f2::storage::abi::consts::SIFT_H_ABORTED;
-pub use crate::f2::storage::abi::consts::SIFT_H_COMMITTED_NEW;
-pub use crate::f2::storage::abi::consts::SIFT_H_COMMITTED_OLD;
-pub use crate::f2::storage::abi::consts::SNAPSHOT_ANY;
+pub use crate::f2::storage::abi::consts::{
+    SIFT_H_ABORTED, SIFT_H_COMMITTED_NEW, SIFT_H_COMMITTED_OLD, SNAPSHOT_ANY,
+};
 
 /// C-ABI mirror of `SiftDvWalk` (72 bytes).
 #[repr(C)]
@@ -439,7 +431,7 @@ pub unsafe fn sift_r3_dv_image_header(img: *const c_void) -> *const CDvHeaderDat
 /// `xc` and `snap` must be valid.
 #[inline]
 pub unsafe fn sift_r3_dv_xid_cache_init(xc: *mut CXidCacheBuf, snap: *mut c_void) {
-    unsafe { crate::r3_core_ffi::xid_cache::sift_xid_cache_init(xc.cast(), snap) };
+    unsafe { crate::sys::crt::xid_cache::sift_xid_cache_init(xc.cast(), snap) };
 }
 
 /// Direct Rust call to `sift_vis_deleted_cached`.
@@ -455,7 +447,7 @@ pub unsafe fn sift_r3_dv_vis_deleted_cached_try(
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        *out = crate::f2d_storage_ffi::part_vis_ffi::sift_vis_deleted_cached(xc.cast(), xmax, cmax);
+        *out = crate::f2::storage::part::vis::sift_vis_deleted_cached(xc.cast(), xmax, cmax);
     }
     SiftStatus::Ok
 }
@@ -466,7 +458,7 @@ pub unsafe fn sift_r3_dv_vis_deleted_cached_try(
 /// Safe in PostgreSQL backend context.
 #[inline]
 pub unsafe fn sift_r3_dv_xid_is_current(xid: u32) -> bool {
-    unsafe { crate::r3_f2_gp_ffi::uniq_ffi::sift_r3_uniq_xid_is_current(xid) }
+    unsafe { crate::f2::storage::l0::uniq::sift_r3_uniq_xid_is_current(xid) }
 }
 
 /// Direct Rust call to `sift_xid_horizon_init`.
@@ -480,9 +472,9 @@ pub unsafe fn sift_r3_dv_horizon_init_try(
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        crate::r3_core_ffi::xid_cache::sift_xid_horizon_init(
+        crate::sys::crt::xid_cache::sift_xid_horizon_init(
             hc.cast(),
-            crate::r3_core_ffi::CFullTransactionId { value: horizon },
+            crate::sys::crt::CFullTransactionId { value: horizon },
         );
     }
     SiftStatus::Ok
@@ -495,7 +487,7 @@ pub unsafe fn sift_r3_dv_horizon_init_try(
 #[inline]
 pub unsafe fn sift_r3_dv_horizon_older(hc: *const CXidHorizonCacheBuf, xid: u32) -> bool {
     unsafe {
-        let c = &*hc.cast::<crate::r3_core_ffi::xid_cache::CXidHorizonCache>();
+        let c = &*hc.cast::<crate::sys::crt::xid_cache::CXidHorizonCache>();
         sift_r3_dv_xid_fxid_at(c.next.value, xid) < c.horizon.value
     }
 }
@@ -512,7 +504,7 @@ pub unsafe fn sift_r3_dv_horizon_status_try(
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        *out = crate::r3_core_ffi::xid_cache::sift_xid_horizon_status(hc.cast(), xid);
+        *out = crate::sys::crt::xid_cache::sift_xid_horizon_status(hc.cast(), xid);
     }
     SiftStatus::Ok
 }
@@ -528,7 +520,7 @@ pub unsafe fn sift_r3_dv_fsm_release_try(
     n: c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { crate::f2d_storage_ffi::abi::sift_f2d_fsm_release_try(rel, exts.cast(), n, err) }
+    unsafe { crate::f2::storage::abi::base::sift_f2d_fsm_release_try(rel, exts.cast(), n, err) }
 }
 
 /// Direct Rust call to `sift_ext_append`.
@@ -544,7 +536,7 @@ pub unsafe fn sift_r3_dv_ext_append_try(
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        crate::flip7_core_root::extent::sift_ext_append(v.cast(), n, exts.cast(), ne);
+        crate::sys::root::extent::sift_ext_append(v.cast(), n, exts.cast(), ne);
     }
     SiftStatus::Ok
 }
@@ -559,7 +551,7 @@ pub unsafe fn sift_r3_dv_alloc_scratch_cx(
     name: *const c_char,
     err: *mut SiftErrBuf,
 ) -> *mut c_void {
-    unsafe { crate::f2d_storage_ffi::abi::sift_f2d_mcxt_create(parent.cast(), name, err).cast() }
+    unsafe { crate::f2::storage::abi::base::sift_f2d_mcxt_create(parent.cast(), name, err).cast() }
 }
 
 /// Direct Rust call to `sift_mem_delete_release`.
@@ -568,12 +560,12 @@ pub unsafe fn sift_r3_dv_alloc_scratch_cx(
 /// `cx` must be null or a valid PostgreSQL `MemoryContext`.
 #[inline]
 pub unsafe fn sift_r3_dv_delete_release_cx(cx: *mut c_void) {
-    unsafe { crate::r3_core_ffi::memtrack::sift_mem_delete_release(cx) };
+    unsafe { crate::sys::crt::memtrack::sift_mem_delete_release(cx) };
 }
 
 // Remaining host leaf wrappers live in `pg_leaf.rs`.
 
-pub use crate::r3_f2_gp_ffi::l0_ffi::href::{
+pub use crate::f2::storage::l0::ops::href::{
     sift_r3_l0h_next_fxid as sift_r3_dv_next_fxid,
     sift_r3_l0h_xid_fxid_at as sift_r3_dv_xid_fxid_at,
 };
@@ -602,7 +594,7 @@ pub(crate) unsafe fn sift_r3_dv_read_page_lsn_try(
             )
         };
         if st != SiftStatus::Ok {
-            return Err(crate::r3_f2_gp_ffi::err_from_buf(st, &eb));
+            return Err(crate::f2::storage::common::err_from_buf(st, &eb));
         }
         let res = (|| -> Result<(), sift_host::SiftError> {
             // SAFETY: `buf.page` is a valid pinned 8 KiB page; released before return.
@@ -652,7 +644,7 @@ pub(crate) unsafe fn sift_r3_dv_stream_untailed_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     crate::ffi_guard!(err, {
-        let bg = crate::r3_f2_gp_ffi::l0_ffi::slab::BufGuard::read_share(rel, dv_blk)?;
+        let bg = crate::f2::storage::l0::ops::slab::BufGuard::read_share(rel, dv_blk)?;
         // SAFETY: `SiftDvHeaderData` sits at byte 24 of `bg.page()`.
         unsafe {
             let h = &*bg.page_ptr().add(24).cast::<CDvHeaderData>();

@@ -1,6 +1,5 @@
 //! Shared C-ABI constants for `f2_source`.
 
-#[allow(unused_imports)]
 use core::ffi::{c_char, c_int};
 
 pub const AGG_COL_SIZE: usize = 760;
@@ -11,7 +10,6 @@ pub const BTGREATER: u16 = 5;
 pub const BTGREATEREQUAL: u16 = 4;
 pub const BTLESS: u16 = 1;
 pub const BTLESSEQUAL: u16 = 2;
-#[allow(unused_imports)]
 pub use crate::abi::consts::DATERANGEOID;
 pub const ERRCODE_INVALID_PARAMETER_VALUE: i32 = 0x0202_0082;
 pub const ERRCODE_UNDEFINED_COLUMN: i32 = 0x0407_0382;
@@ -172,83 +170,81 @@ pub const OFF_S_SURVEY: usize = 4038;
 pub const OFF_S_TID_RANGE: usize = 3984;
 pub const OFF_S_ZONE_SINK: usize = 40;
 pub const ORD_CURSOR_SIZE: usize = 608;
-pub const RELKIND_INDEX: c_char = b'i' as c_char;
+
+pub use crate::f2::consts::RELKIND_INDEX;
 pub const RELKIND_MATVIEW: c_char = b'm' as c_char;
-pub const RELKIND_RELATION: c_char = b'r' as c_char;
+
+pub use crate::f2::consts::RELKIND_RELATION;
 pub const ROW_BOUND_SIZE: usize = 328;
-pub const SAGG_J_RANGE_SMALL: i32 = 5;
+
+pub use crate::f2::consts::SAGG_J_RANGE_SMALL;
 pub const SAGG_P_MAX: usize = 32;
 pub const SCANKEY_SIZE: usize = 72;
-#[allow(unused_imports)]
 pub use crate::abi::consts::SIFT_AGG_JMEMBER_VATT;
-pub const SIFT_AGG_MAX_KEYS: i32 = 32;
-pub const SIFT_AGG_MAX_SETS: i32 = 4;
+
+pub use crate::f2::consts::SIFT_AGG_MAX_KEYS;
+
+pub use crate::f2::consts::SIFT_AGG_MAX_SETS;
 pub(crate) use crate::f2::storage::abi::consts::SIFT_CCM_LAYER;
 pub const SIFT_CCM_NONE: u8 = 1;
-#[allow(unused_imports)]
 pub use crate::abi::consts::SIFT_CDCOL_GROUP_REPLACE;
 pub(crate) use crate::f2::storage::abi::consts::SIFT_CHINT_NUM64;
 pub const SIFT_COLW_R_CONTAINED: i32 = 17;
-#[allow(unused_imports)]
 pub use crate::abi::consts::SIFT_COLW_R_CONTAINS;
 pub const SIFT_COLW_R_ELEM: i32 = 24;
 pub const SIFT_COLW_R_OVERLAPS: i32 = 18;
-#[allow(unused_imports)]
 pub use crate::abi::consts::SIFT_COL_SHAPE_PREDS;
-#[allow(unused_imports)]
 pub use crate::f2::consts::SIFT_DYNP_I64_EQ;
 pub(crate) use crate::f2::storage::abi::consts::SIFT_DERIVED_HAS_WHERE_EXC;
 pub const SIFT_DYNP_I64_RANGE: i32 = 0;
-#[allow(unused_imports)]
 pub use crate::f2::consts::SIFT_DYNP_STR_EQ;
-pub const SIFT_FORMAT2_MAJOR: i32 = 2;
-pub const SIFT_GVIS_HEAP: u32 = 0;
-pub const SIFT_GVIS_SETTLED: i32 = 1;
-pub(crate) use crate::f2::storage::abi::consts::SIFT_KEY_PLAN_EMPTY;
-pub(crate) use crate::f2::storage::abi::consts::SIFT_KEY_PLAN_FULL;
-pub const SIFT_KOP_GE: i32 = 5;
-pub const SIFT_KOP_GT: i32 = 4;
+
+pub use crate::f2::consts::SIFT_FORMAT2_MAJOR;
+
+pub use crate::f2::consts::SIFT_GVIS_HEAP;
+
+pub use crate::f2::consts::SIFT_GVIS_SETTLED;
+pub(crate) use crate::f2::storage::abi::consts::{SIFT_KEY_PLAN_EMPTY, SIFT_KEY_PLAN_FULL};
+
+pub use crate::f2::consts::SIFT_KOP_GE;
+
+pub use crate::f2::consts::SIFT_KOP_GT;
 pub const SIFT_KOP_LE: i32 = 3;
-pub const SIFT_KOP_LT: i32 = 2;
-pub const SIFT_MUNIT_MONTH: i32 = 0;
-#[allow(unused_imports)]
+
+pub use crate::f2::consts::SIFT_KOP_LT;
+
 pub use crate::abi::consts::SIFT_PART_ID_ANY;
+pub use crate::f2::consts::SIFT_MUNIT_MONTH;
 pub const SIFT_PART_READ_PAGE_SZ: usize = 8240;
-#[allow(unused_imports)]
 pub use crate::f2::consts::SIFT_PDIM_DATE_DAY;
 pub(crate) use crate::f2::storage::abi::consts::SIFT_PF_WINDOW_GRANULES;
-pub const SIFT_PREAGG_GRANULE: i32 = 1;
-pub const SIFT_PREAGG_PART: i32 = 0;
-pub const SIFT_PREAGG_UNIT_SINGLE_GRAN: i32 = 3;
-pub const SIFT_PREAGG_UNIT_WHOLE_PART: i32 = 1;
+
+pub use crate::f2::consts::SIFT_PREAGG_GRANULE;
+
+pub use crate::f2::consts::SIFT_PREAGG_PART;
+
+pub use crate::f2::consts::SIFT_PREAGG_UNIT_SINGLE_GRAN;
+
+pub use crate::f2::consts::SIFT_PREAGG_UNIT_WHOLE_PART;
 pub const SIFT_PROJLINK_HAS_WHERE_EXC: u32 = 2;
 pub const SIFT_ROW_BOUNDS_MAX: usize = 4;
-#[allow(unused_imports)]
 pub use crate::f2::consts::SIFT_VET_NONE;
 pub const SIFT_VET_UNSETTLED: i32 = 2;
-#[allow(unused_imports)]
-pub use crate::f2::consts::SIFT_VET_VM;
-#[allow(unused_imports)]
-pub use crate::f2::consts::SIFT_VIS_PART_SETTLED_DV;
+pub use crate::f2::consts::{SIFT_VET_VM, SIFT_VIS_PART_SETTLED_DV};
 pub(crate) use crate::f2::storage::abi::consts::SK_ISNULL;
 pub const SK_ROW_END: i32 = 0x0010;
 pub const SK_ROW_HEADER: i32 = 0x0004;
-#[allow(unused_imports)]
 pub use crate::f2::consts::SK_SEARCHARRAY;
 pub const SK_SEARCHNOTNULL: i32 = 0x0080;
-pub(crate) use crate::f2::storage::abi::consts::SK_SEARCHNULL;
-pub const SPO_IN: i32 = 6;
-#[allow(unused_imports)]
+pub use crate::abi::consts::SPO_IN;
 pub use crate::f2::consts::STWO_KEY_CONST;
+pub(crate) use crate::f2::storage::abi::consts::SK_SEARCHNULL;
 pub const STWO_KEY_DERIVE: u8 = 8;
 pub const STWO_KEY_DIM: u8 = 6;
 pub const STWO_KEY_ELEM: u8 = 1;
 pub const STWO_KEY_JEXPR: u8 = 7;
 pub const STWO_KEY_NONE: u8 = 0;
-#[allow(unused_imports)]
-pub use crate::f2::consts::STWO_KEY_RDIM_PAY;
-#[allow(unused_imports)]
-pub use crate::f2::consts::STWO_KEY_SPINE;
+pub use crate::f2::consts::{STWO_KEY_RDIM_PAY, STWO_KEY_SPINE};
 pub const TEXT_EQ_OP: u32 = 98;
 pub const TSRANGEOID: u32 = 3908;
 pub const TSTZRANGEOID: u32 = 3910;
@@ -264,19 +260,12 @@ pub const ASRC_HLL: u32 = 4;
 pub const ASRC_MEAS: u32 = 1;
 pub const ASRC_RESIDUAL: u32 = 7;
 pub const BT_EQUAL_STRATEGY: c_int = 3;
-#[allow(unused_imports)]
 pub use crate::abi::consts::C_COLLATION_OID;
 pub const DIST_SRC_DIM: u8 = 1;
 pub const DIST_SRC_LIST: u8 = 3;
 pub const DIST_SRC_NONE: u8 = 0;
 pub const DIST_SRC_ZONE_CONST: u8 = 2;
-#[allow(unused_imports)]
-pub use crate::abi::consts::F_JSONB_ARRAY_LENGTH;
-#[allow(unused_imports)]
-pub use crate::abi::consts::F_LOWER_TEXT;
-#[allow(unused_imports)]
-pub use crate::abi::consts::FIRST_LOW_INVALID_HEAP_ATT;
-#[allow(unused_imports)]
+pub use crate::abi::consts::{F_JSONB_ARRAY_LENGTH, F_LOWER_TEXT, FIRST_LOW_INVALID_HEAP_ATT};
 pub use crate::f2::consts::FIRST_LOW_INVALID_HEAP_ATTNUM;
 pub const HEAP_TABLE_AM_OID: u32 = 2;
 pub const INT4_LESS_OP: u32 = 97;
@@ -293,71 +282,54 @@ pub const PQ_AND: u32 = 1;
 pub const PQ_PRED: u32 = 0;
 pub const PREAGG_QUAL_MAX_LEAVES: c_int = 32;
 pub const SAGG_JX_RAISES: c_int = 2;
-#[allow(unused_imports)]
-pub use crate::abi::consts::SAGG_J_SEMI_EQUI;
-#[allow(unused_imports)]
-pub use crate::abi::consts::SAGG_SRC_DIM;
-#[allow(unused_imports)]
-pub use crate::abi::consts::SAGG_SRC_ELEM;
-#[allow(unused_imports)]
+pub use crate::abi::consts::{SAGG_J_SEMI_EQUI, SAGG_SRC_DIM, SAGG_SRC_ELEM};
 pub use crate::f2::consts::SAGG_JX_VALUE;
 pub const SAGG_STAGE_UNCAST_WHERE: u8 = 0;
 pub const SAGG_STAGE_WHERE: u8 = 1;
-pub const SEC_ZONES: u32 = 0x0200;
+
+pub use crate::f2::consts::SEC_ZONES;
 pub const SIFT_AGG_CARD_PARTS: usize = 16;
-#[allow(unused_imports)]
 pub use crate::abi::consts::SIFT_AGG_ELEM_VATT;
-pub const SIFT_AGG_JOINED_DIM: c_int = 16;
-#[allow(unused_imports)]
-pub use crate::abi::consts::SIFT_AGG_JVIRT_SPAN;
-#[allow(unused_imports)]
-pub use crate::abi::consts::SIFT_AGG_JVIRT_VATT;
+
+pub use crate::abi::consts::{SIFT_AGG_JVIRT_SPAN, SIFT_AGG_JVIRT_VATT};
+pub use crate::f2::consts::SIFT_AGG_JOINED_DIM;
 pub const SIFT_AGG_MAX_BOUNDS: usize = 8;
-#[allow(unused_imports)]
 pub use crate::abi::consts::SIFT_AGG_MAX_COLS;
 pub const SIFT_AGG_XELEM_COLS: usize = 16;
-pub const SIFT_AM_PREAGG: u32 = 6;
+
+pub use crate::f2::consts::SIFT_AM_PREAGG;
 pub const SIFT_ARR_END: i32 = 0;
 pub const SIFT_CARD_HIST_BUCKETS: usize = 16;
 pub const SIFT_CARD_MAX_PREDS: usize = 32;
-#[allow(unused_imports)]
 pub use crate::abi::consts::SIFT_CD_ATT_TID_REMAP;
 pub const SIFT_COL_ARRLEN_LANES: u8 = 3;
-#[allow(unused_imports)]
 pub use crate::abi::consts::SIFT_COL_MAX_LANES;
-pub const SIFT_COL_SYNOPSIS_MAX_COLS: u32 = 64;
+
+pub use crate::f2::consts::SIFT_COL_SYNOPSIS_MAX_COLS;
 pub const SIFT_CSTAT_HAS_HIST: u16 = 1 << 3;
 pub const SIFT_CSTAT_HAS_MCV: u16 = 1 << 4;
-#[allow(unused_imports)]
 pub use crate::abi::consts::SIFT_CSTAT_HAS_NDV;
 pub const SIFT_CSTAT_HIST_REST: u16 = 1 << 10;
 pub const SIFT_CSYN_ALL_PARTS: u16 = 1 << 0;
-#[allow(unused_imports)]
-pub use crate::f2::consts::SIFT_DATEBIN_DAY;
-#[allow(unused_imports)]
-pub use crate::f2::consts::SIFT_DATEBIN_MONTH;
+pub use crate::f2::consts::{SIFT_DATEBIN_DAY, SIFT_DATEBIN_MONTH};
 pub const SIFT_DATEBIN_QUARTER: i64 = -3;
 pub const SIFT_DATEBIN_WEEK: i64 = -2;
 pub const SIFT_DATEBIN_YEAR: i64 = -4;
-#[allow(unused_imports)]
 pub use crate::f2::consts::SIFT_DERIVED_LEAF_BASE;
-pub const SIFT_DERIVED_READY: u32 = 2;
-pub const SIFT_DICT_KIND_STR: u32 = 0;
-pub const SIFT_GVIS_PER_ROW: u32 = 2;
+
+pub use crate::f2::consts::SIFT_DERIVED_READY;
+
+pub use crate::f2::consts::SIFT_DICT_KIND_STR;
+
+pub use crate::f2::consts::SIFT_GVIS_PER_ROW;
 pub const SIFT_MEM_GEN_BLOCK: usize = 65536;
-pub const SIFT_MEM_MAX_BLOCK: u64 = 262144;
-#[allow(unused_imports)]
-pub use crate::f2::consts::SIFT_PAG_NBINS;
-pub const SIFT_PAR_PART_L0_SLAB: u32 = 1;
+
+pub use crate::f2::consts::{SIFT_MEM_MAX_BLOCK, SIFT_PAG_NBINS};
+
+pub use crate::f2::consts::SIFT_PAR_PART_L0_SLAB;
 pub const SIFT_PDIM_DATE_MONTH: u8 = 13;
-#[allow(unused_imports)]
-pub use crate::f2::consts::SIFT_PDIM_DATE_YEAR;
-#[allow(unused_imports)]
-pub use crate::f2::consts::SIFT_PDIM_MONTH;
-#[allow(unused_imports)]
-pub use crate::f2::consts::SIFT_PDIM_TS_DAY;
+pub use crate::f2::consts::{SIFT_PDIM_DATE_YEAR, SIFT_PDIM_MONTH, SIFT_PDIM_TS_DAY};
 pub const SIFT_PDIM_TS_MONTH: u8 = 6;
-#[allow(unused_imports)]
 pub use crate::f2::consts::SIFT_PDIST_EMPTY;
 pub const SIFT_PDIST_I64_COUNTED: u8 = 10;
 pub const SIFT_PDIST_I64_DELTA: u8 = 5;
@@ -365,38 +337,19 @@ pub const SIFT_PDIST_I64_DELTA_C: u8 = 9;
 pub const SIFT_PDIST_I64_FIXED: u8 = 6;
 pub const SIFT_PDIST_I64_LIST: u8 = 3;
 pub const SIFT_PDIST_INLINE_I64: u8 = 7;
-#[allow(unused_imports)]
-pub use crate::f2::consts::SIFT_PDIST_MODE_MASK;
-#[allow(unused_imports)]
-pub use crate::f2::consts::SIFT_PDIST_OVERFLOW;
+pub use crate::f2::consts::{SIFT_PDIST_MODE_MASK, SIFT_PDIST_OVERFLOW};
 pub const SIFT_PDIST_U32_LIST: u8 = 2;
-#[allow(unused_imports)]
-pub use crate::f2::consts::SIFT_PMEAS_F8;
-#[allow(unused_imports)]
-pub use crate::f2::consts::SIFT_PMEAS_INT64;
-#[allow(unused_imports)]
-pub use crate::f2::consts::SIFT_PMEAS_NUM64;
+pub use crate::f2::consts::{SIFT_PMEAS_F8, SIFT_PMEAS_INT64, SIFT_PMEAS_NUM64};
 pub const SIFT_PPRED_UNRESOLVED: u8 = 0;
-#[allow(unused_imports)]
-pub use crate::f2::consts::SIFT_PREAGG_DEAD_MAX;
-#[allow(unused_imports)]
-pub use crate::f2::consts::SIFT_PREAGG_MAX_DIST;
-#[allow(unused_imports)]
-pub use crate::f2::consts::SIFT_PREAGG_VQUAL_MAX_SPANS;
+pub use crate::f2::consts::{
+    SIFT_PREAGG_DEAD_MAX, SIFT_PREAGG_MAX_DIST, SIFT_PREAGG_VQUAL_MAX_SPANS,
+};
 pub const SIFT_PSCOPE_NONE: u32 = 0;
-pub const SIFT_PSYN_HAS_CUBE_STATS: u32 = 1 << 0;
-#[allow(unused_imports)]
-pub use crate::abi::consts::SIFT_STAR_MAX_DIMS;
-#[allow(unused_imports)]
-pub use crate::abi::consts::SPK_STR;
-#[allow(unused_imports)]
-pub use crate::f2::consts::SIFT_PSYN_HAS_FAMILY_META;
-#[allow(unused_imports)]
-pub use crate::f2::consts::SIFT_SERVE_DELTA_CUBE;
-pub const SPO_EQ: u32 = 0;
-#[allow(unused_imports)]
-pub use crate::abi::consts::SSC_F64;
-#[allow(unused_imports)]
-pub use crate::abi::consts::SSC_STR;
-#[allow(unused_imports)]
-pub use crate::abi::consts::SVD_PG_EXPR;
+
+pub use crate::abi::consts::{SIFT_STAR_MAX_DIMS, SPK_STR};
+pub use crate::f2::consts::{
+    SIFT_PSYN_HAS_CUBE_STATS, SIFT_PSYN_HAS_FAMILY_META, SIFT_SERVE_DELTA_CUBE,
+};
+
+pub use crate::abi::consts::{SSC_F64, SSC_STR, SVD_PG_EXPR};
+pub use crate::f2::consts::SPO_EQ;

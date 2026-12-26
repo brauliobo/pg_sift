@@ -8,22 +8,22 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 
 use crate::agg_core::exec::CSiftVec;
 use crate::agg1_exec_ffi::group_filter_derive::sift_agg_group_set_filter_all_true;
-use crate::f2::agg::compat::f2_source::pg_leaf::{CF2Batch, CSiftStoreScanOpts};
-use crate::f2::agg::compat::f2_source::pg_req::{
+use crate::f2::agg::leaf::pg_leaf::{CF2Batch, CSiftStoreScanOpts};
+use crate::f2::agg::leaf::pg_req::{
     SiftF2AsPgReq, cbs_main, cbs_main2, f2_cur_mcxt, f2_ext_err, f2_op_err, f2_rel_close,
     f2_rel_fields, ptr_off_mut, rd_off, wr_off,
 };
-use crate::f2_source::scan_fetch_part::sift_f2_scan_set_bound;
-use crate::f2d_storage_ffi::abi::{CColDef, CColPred};
-use crate::f2d_storage_ffi::abi_structs::{
+use crate::f2::agg::preagg::filter::zone::sift_agg_filter_pred_zone_leaf;
+use crate::f2::agg::scan::fetch_part::sift_f2_scan_set_bound;
+use crate::f2::agg::scan::fill::scan::sift_f2_agg_rows_bound_leaf;
+use crate::f2::agg::scan::zones::CSiftColPrune;
+use crate::f2::agg::source::pred::CColView;
+use crate::f2::agg::stats::colstat::sift_agg_vis_ask_index;
+use crate::f2::storage::abi::base::{CColDef, CColPred};
+use crate::f2::storage::abi::structs::{
     CSiftColSchema, CSiftF2Rel, CSiftF2Store, CSiftPart, CSiftPartDesc, CSiftPartTailView,
     CSiftPartitionEntry, CSiftRowBuf,
 };
-use crate::f2e_f2agg_ffi::colstat::sift_agg_vis_ask_index;
-use crate::f2e_f2agg_ffi::preagg_filter::zone::sift_agg_filter_pred_zone_leaf;
-use crate::f2e_f2agg_ffi::pred::CColView;
-use crate::f2e_f2agg_ffi::scan_fill_ffi::scan::sift_f2_agg_rows_bound_leaf;
-use crate::f2e_f2agg_ffi::scan_zones::CSiftColPrune;
 use crate::r3_aex_ffi::vet::sift_agg_vet_fence;
 
 #[inline]
@@ -31,14 +31,11 @@ unsafe fn sift_col_delta_view_tail(
     plan: *const c_void,
     e: *const CSiftPartitionEntry,
 ) -> *const CSiftPartTailView {
-    unsafe { crate::r3_tbl2_ffi::pg_leaf::cd_disk::sift_col_delta_view_tail(plan.cast(), e) }
+    unsafe { crate::table::pg_leaf::cd_disk::sift_col_delta_view_tail(plan.cast(), e) }
 }
+use crate::f2::scope::unnest::run::host::sift_agg_star_joins_none;
 #[inline]
-unsafe fn sift_agg_star_joins_none(star: *const c_void) -> bool {
-    unsafe { crate::agg_core::plan::star_run_exports::sift_agg_star_joins_none(star.cast()) }
-}
-#[inline]
-unsafe fn sift_agg_preagg_star_ok(spec: *const c_void) -> bool {
+pub(crate) unsafe fn sift_agg_preagg_star_ok(spec: *const c_void) -> bool {
     unsafe { crate::r3_apv_ffi::core_a::misc::sift_agg_preagg_star_ok(spec.cast()) }
 }
 #[inline]
@@ -614,7 +611,7 @@ pub unsafe fn sift_f2as_pg_agg_arms_scan_run(
     let vis = unsafe { ptr_off_mut(lead, 5088) };
     let stats: *mut c_void = unsafe { rd_off(lead, 48) };
     unsafe { sift_f2as_pg_vet_begin(vet, heap, snap, stats, ptr::null_mut(), err) };
-    if crate::f2::agg::compat::f2_source::err_failed(err) {
+    if crate::f2::agg::common::err_failed(err) {
         return;
     }
     let mut vr = SiftF2AsPgReq::sub(5).p(0, vis).p(1, vet).p(2, index);
@@ -650,7 +647,7 @@ pub unsafe fn sift_f2as_pg_agg_arms_scan_run(
         return;
     }
     let st = unsafe {
-        crate::f2::agg::compat::f2_source::scan_fetch_part::sift_r3_rs_scan_sink_run(
+        crate::f2::agg::scan::fetch_part::sift_r3_rs_scan_sink_run(
             scan, cbs1[1], // f2as_arms_sink_cb
             arms_ctx, leaves, nleaves, false, err,
         )
@@ -688,7 +685,7 @@ pub unsafe fn sift_f2as_pg_agg_store_key_preds(
 ) {
     let cx = unsafe { f2_cur_mcxt() };
     unsafe {
-        crate::f2::agg::compat::f2_source::host_proj::sift_r3_pg_store_key_preds(
+        crate::f2::agg::proj::host::sift_r3_pg_store_key_preds(
             heap,
             store.cast(),
             keys,

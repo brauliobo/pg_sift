@@ -6,13 +6,13 @@ use core::sync::atomic::{AtomicPtr, AtomicU64, Ordering};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
-use crate::r3_f2_gp_ffi::rowbuf_ffi::sift_r3_rb_alloc;
-use crate::r3_f2_gp_ffi::uniq_ffi::{
+use crate::f2::storage::common::{err_from_buf, scope_free, status_from_eb};
+use crate::f2::storage::l0::rowbuf::sift_r3_rb_alloc;
+use crate::f2::storage::l0::uniq::{
     CRelFileLocator, CUniqPartId, sift_fmix64, sift_fold64, sift_r3_uniq_cache_room,
     sift_r3_uniq_dsm_try, sift_r3_uniq_lwlock_acq, sift_r3_uniq_lwlock_init,
     sift_r3_uniq_lwlock_rel, sift_r3_uniq_tranche_new, sift_r3_uniq_tranche_reg, uniq_bloom_bytes,
 };
-use crate::r3_f2_gp_ffi::{err_from_buf, scope_free, status_from_eb};
 
 const UNIQ_PERSIST_SHARDS: usize = 16;
 const UNIQ_PERSIST_WAYS: usize = 2;
@@ -168,38 +168,6 @@ pub(crate) fn uniq_persist_load_impl(
         scope_free(copy.cast());
     }
     Ok(false)
-}
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_uniq_persist_load(
-    loc: *const CRelFileLocator,
-    id: *const CUniqPartId,
-    cx: *mut c_void,
-    bloom: *mut *mut u64,
-    nblocks: *mut u32,
-    ntags: *mut u32,
-    out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        let ok = uniq_persist_load_impl(
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe { &*loc },
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe { &*id },
-            cx,
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe { &mut *bloom },
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe { &mut *nblocks },
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe { &mut *ntags },
-        )?;
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { *out = ok };
-        Ok(())
-    })
 }
 
 /// # Safety

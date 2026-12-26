@@ -11,34 +11,34 @@ use sift_f2_agg::two_preagg::derived_bind::{
     BindAggItem, BindDimsInput, NnCheckCubeCand, bind_derived_agg_item, bind_derived_dims,
 };
 
-use crate::f2_source::agg_qual_dim::sift_r3_rs_preagg_stored_implied_preds;
-use crate::f2_source::err_failed;
-use crate::f2_source::two_core::abi::{
-    CSiftPreaggCubeStats, CSiftPreaggStored, CTwoPartBind, CTwoPreaggCtx, TWO_COLOP_ISNULL,
-    TWO_COLOP_NOTNULL, TWO_DIST_SRC_NONE, TWO_MAX_CUBES, TWO_MAX_MEAS, TWO_SAGG_C_TEXT,
-    TWO_XELEM_COLS, agg_class, fallback_work, offer_leaf, physical_cost,
-};
-use crate::f2_source::two_core::comp::{two_preagg_bind_ext_part, two_preagg_compile_bin_mask};
-use crate::f2_source::two_core::pg::{
-    sift_f2d_granule_rows, sift_f2pg_two_cube_skipped_grans, sift_f2pg_two_mcxt_alloc,
-    sift_f2pg_two_part_cube_stats, sift_f2pg_two_stored_residual,
-};
-use crate::f2_source::two_core::spine::two_preagg_bind_jexpr_part;
-use crate::f2c_preagg_derived_ffi::derived_abi::SiftDerivedRecord;
-use crate::f2c_preagg_derived_ffi::lookup_deps::SiftDerivedListPart;
-use crate::f2e_f2agg_ffi::preagg_dist::{
+use crate::f2::agg::common::err_failed;
+use crate::f2::agg::preagg::dist::{
     sift_agg_preagg_bind_dist_attr, sift_agg_preagg_dist_score, sift_agg_preagg_elem_bind_cube,
     sift_agg_preagg_elem_bind_fdims, sift_agg_preagg_elem_bind_init,
     sift_agg_preagg_pred_bind_alloc, sift_agg_preagg_row_dim_leaf,
 };
-use crate::f2e_f2agg_ffi::preagg_elem::{
+use crate::f2::agg::preagg::elem::{
     sift_agg_preagg_bind_nullflag_preds, sift_agg_preagg_dim_dicts, sift_agg_preagg_fn_map,
     sift_agg_preagg_range_month_aligned,
 };
-use crate::f2e_f2agg_ffi::preagg_elem_month::{
+use crate::f2::agg::preagg::elem_month::{
     CSiftF2GranOffer, CSiftPreaggCubeDesc, SIFT_PREAGG_MAX_DIMS,
 };
-use crate::r3_f2_pc_ffi::preagg_v2_wire::CPreaggPart;
+use crate::f2::agg::source::qual_dim::sift_r3_rs_preagg_stored_implied_preds;
+use crate::f2::agg::two::core::abi::{
+    CSiftPreaggCubeStats, CSiftPreaggStored, CTwoPartBind, CTwoPreaggCtx, TWO_COLOP_ISNULL,
+    TWO_COLOP_NOTNULL, TWO_DIST_SRC_NONE, TWO_MAX_CUBES, TWO_MAX_MEAS, TWO_SAGG_C_TEXT,
+    TWO_XELEM_COLS, agg_class, fallback_work, offer_leaf, physical_cost,
+};
+use crate::f2::agg::two::core::comp::{two_preagg_bind_ext_part, two_preagg_compile_bin_mask};
+use crate::f2::agg::two::core::pg::{
+    sift_f2d_granule_rows, sift_f2pg_two_cube_skipped_grans, sift_f2pg_two_mcxt_alloc,
+    sift_f2pg_two_part_cube_stats, sift_f2pg_two_stored_residual,
+};
+use crate::f2::agg::two::core::spine::two_preagg_bind_jexpr_part;
+use crate::f2::preagg::derived_abi::SiftDerivedRecord;
+use crate::f2::preagg::lookup_deps::SiftDerivedListPart;
+use crate::f2::storage::preagg::v2_wire::CPreaggPart;
 use sift_f2_agg::two_preagg::comp_exec::{
     STWO_AGG_BIN_COUNT, STWO_AGG_DIST_ATTR, STWO_AGG_ELEM_CNT_COL, STWO_AGG_ELEM_MINMAX,
     STWO_AGG_ELEM_SUM, STWO_AGG_ELEM_SUM_AVG, STWO_AGG_FACT_AVG, STWO_AGG_FACT_NONNULL,
@@ -187,8 +187,12 @@ unsafe fn bind_aggs(
             );
             let needs_bin = src == STWO_AGG_BIN_COUNT || (src == STWO_AGG_DIST_ATTR && am.has_bin);
             let mut compiled_mask = 63u8;
-            let compiled_ok =
-                needs_bin && two_preagg_compile_bin_mask(cdr, &am.bin, &mut compiled_mask);
+            let compiled_ok = needs_bin
+                && two_preagg_compile_bin_mask(
+                    cdr,
+                    &*(&raw const am.bin).cast(),
+                    &mut compiled_mask,
+                );
             let item = BindAggItem {
                 src,
                 outer_kind: oa.kind,

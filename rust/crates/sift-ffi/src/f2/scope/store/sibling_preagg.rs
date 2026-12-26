@@ -13,7 +13,7 @@ use sift_f2_scope_store::sibling_preagg_exec::{
 
 use super::host_palloc;
 use crate::f2::cube::abi::SiftScopePreaggCellC;
-use crate::f2_storage::cube::{SiftCI128A8, SiftMeasMaskC, SiftScopeLeafAggC};
+use crate::f2::storage::cube::core::{SiftCI128A8, SiftMeasMaskC, SiftScopeLeafAggC};
 use crate::ffi_guard;
 use crate::guard::{opt_slice, opt_slice_mut};
 

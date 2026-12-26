@@ -16,44 +16,23 @@ use sift_f2_part::rel_view::{
 };
 use sift_host::SiftError;
 
-use crate::f2d_storage_ffi::abi::pg_free;
-use crate::f2d_storage_ffi::abi_structs::CSiftPartSpec;
-use crate::f2d_storage_ffi::f2_tail_ffi::prims::{
+use crate::f2::storage::abi::base::pg_free;
+use crate::f2::storage::abi::structs::CSiftPartSpec;
+use crate::f2::storage::common::{
+    check_eb, err_from_buf, pg_mcxt_reset, pg_rs_call, pg_rs_call_out,
+};
+use crate::f2::storage::root::pg_prims::mf_read_range;
+use crate::f2::storage::root::tail::prims::{
     sift_f2s3_chk_mcxt_switch, sift_f2s3_tail_mcxt_alloc_in_try,
 };
-use crate::f2d_storage_ffi::pg_prims::mf_read_range;
-use crate::f2d_storage_ffi::{check_eb, err_from_buf};
 use crate::guard::{opt_slice, run_ffi};
-use crate::r3_f2_pc_ffi::{pg_mcxt_reset, pg_rs_call, pg_rs_call_out};
 use sift_abi::col::{SIFT_COLK_GROUP, SIFT_COLTAG_ARRAY, SIFT_COLTAG_OBJECT};
 
 use crate::f2::storage::abi::consts::SIFT_STAGE_HEAP_REFS;
 
-#[allow(unused_imports)]
 pub use crate::abi::sift_types::CSiftCell;
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftF2Rel {
-    pub ncols: c_int,
-    pub kinds: *mut i32,
-    pub hints: *mut u8,
-    pub scales: *mut u8,
-    pub key_cols: [u16; SIFT_KEY_ORDER_MAX],
-    pub nkey: c_int,
-    pub parent: *mut i16,
-    pub key_leaf: *mut bool,
-    pub key: *mut *const c_char,
-    pub key_len: *mut u16,
-    pub key_attno: *mut i16,
-    pub has_keys: bool,
-    pub has_groups: bool,
-    pub time_unit: [i64; 2],
-    pub epoch_kind: c_int,
-    pub epoch_mult: u32,
-    pub kll: *mut c_void,
-    pub spec: CSiftPartSpec,
-}
+pub use crate::f2::storage::abi::structs::CSiftF2Rel;
 
 #[repr(C)]
 #[derive(Copy, Clone, Default, Debug)]
@@ -77,7 +56,7 @@ pub(super) struct CColDefInfo {
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
-struct CColValue {
+struct CRelColValue {
     isnull: bool,
     overflow: bool,
     tag: u8,
@@ -212,7 +191,11 @@ pub unsafe extern "C" fn sift_f2_def_map_key(d: *const c_void) -> bool {
     def_map_key_info(&info)
 }
 
-unsafe fn alloc_in(cx: *mut c_void, bytes: usize, zero: bool) -> Result<*mut c_void, SiftError> {
+pub(crate) unsafe fn alloc_in(
+    cx: *mut c_void,
+    bytes: usize,
+    zero: bool,
+) -> Result<*mut c_void, SiftError> {
     let mut out = ptr::null_mut();
     let mut eb = SiftErrBuf::zeroed();
     let st = unsafe { sift_f2s3_tail_mcxt_alloc_in_try(cx, bytes.max(1), zero, &mut out, &mut eb) };
@@ -867,7 +850,7 @@ pub unsafe extern "C" fn sift_f2_holds_rows(rel: *mut c_void) -> bool {
                     pg_free(mr.entries.cast());
                 }
                 *out = holds;
-                let _ = (INVALID_BLOCK_NUMBER, zeroed::<CColValue>);
+                let _ = (INVALID_BLOCK_NUMBER, zeroed::<CRelColValue>);
                 Ok(())
             })
         })

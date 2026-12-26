@@ -3,8 +3,7 @@
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
-use sift_abi::HostMemCtx;
-use sift_abi::SiftErrBuf;
+use sift_abi::{HostMemCtx, SiftErrBuf};
 use sift_f2_agg::preagg::live_engine::{
     SIFT_CDCOL_IS_NULL, SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR, SIFT_PDIM_DICT32,
     SIFT_PDIM_INT64, SIFT_PDIM_MONTH, SIFT_PDIM_NULLFLAG, live_dim_transform, pag_bin_f8,
@@ -22,43 +21,35 @@ use super::{
     pag_cell_size, pag_dist_off, patch_kind, sift_col_delta_find_row, sift_col_delta_patch_next,
     sift_col_delta_patches_all,
 };
-use crate::f2_part_l0_ffi::zone_verdict::SiftColDef;
-use crate::f2c_preagg_derived_ffi::derived_abi::SiftDerivedRecord;
-use crate::f2d_storage_ffi::granule_codes_ffi::sift_rs_granule_point_strs;
-use crate::f2d_storage_ffi::granule_core_ffi::{
-    sift_rs_granule_point_f8, sift_rs_granule_point_ints,
-};
-use crate::f2e_f2agg_ffi::host_alloc_in;
-use crate::f2e_f2agg_ffi::preagg_cells::CSiftPreaggMeasure;
-use crate::f2e_f2agg_ffi::preagg_core_ffi::abi::{
+use crate::f2::agg::common::host_alloc_in;
+use crate::f2::agg::preagg::cells::CSiftPreaggMeasure;
+use crate::f2::agg::preagg::core::abi::{
     CSiftDerivedLeafInput, CSiftPreaggStored, SIFT_COV_CORRECT, SIFT_DERIVED_BATCH_CD,
     SIFT_DERIVED_GRANULE_PAYLOAD, SIFT_DERIVED_UNSETTLED_DV, SIFT_PREAGG_GRANULE,
 };
-use crate::f2e_f2agg_ffi::preagg_core_ffi::host::{
+use crate::f2::agg::preagg::core::host::{
     has_err, run_pg_ret, sift_derived_classify_leaf, sift_f2e_pg_bms_is_member,
     sift_host_current_mcxt, sift_pg_pp_call_c, sift_pg_pp_note_stat, sift_preagg_delta_ok,
 };
-use crate::f2e_f2agg_ffi::preagg_core_ffi::source::{
+use crate::f2::agg::preagg::core::source::{
     cd_matches_offer_inner, gran_baseline_inner, stored_granule_why_inner,
 };
-use crate::f2e_f2agg_ffi::preagg_elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
-use crate::f2e_f2agg_ffi::preagg_scope::{CSiftKeyDict, CSiftPreaggGroupHdr};
-use crate::guard::opt_slice;
-use crate::r3_f2_gp_ffi::delvec_ffi::dv_exports::sift_r3_dv_mask64;
-use crate::r3_f2_gp_ffi::granule_abi::sift_r3_part_buf_append;
-use crate::r3_f2as_ffi::preagg_live_elem::{
+use crate::f2::agg::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
+use crate::f2::agg::preagg::live_elem::{
     sift_r3_rs_preagg_elem_live_replay_row, sift_r3_rs_preagg_elem_patch_matches_group,
 };
+use crate::f2::agg::preagg::scope::{CSiftKeyDict, CSiftPreaggGroupHdr};
+use crate::f2::preagg::derived_abi::SiftDerivedRecord;
+use crate::f2::storage::abi::granule_gp::sift_r3_part_buf_append;
+use crate::f2::storage::granule::codes::sift_rs_granule_point_strs;
+use crate::f2::storage::granule::core::{sift_rs_granule_point_f8, sift_rs_granule_point_ints};
+use crate::f2::storage::l0::delvec::dv_exports::sift_r3_dv_mask64;
+use crate::f2::storage::l0::zone_verdict::SiftColDef;
+use crate::guard::opt_slice;
 
 use crate::f2::agg::consts::SIFT_CDCOL_GROUP_REPLACE;
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_PM_HAS_NAN;
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_PM_HAS_NINF;
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_PM_HAS_PINF;
+use crate::f2::consts::{SIFT_PM_HAS_NAN, SIFT_PM_HAS_NINF, SIFT_PM_HAS_PINF};
 const SIFT_PM_IS_FLOAT: u32 = 1 << 4;
-#[allow(unused_imports)]
 use crate::f2::consts::SIFT_PM_HAS_NONNAN;
 const SIFT_PM_SUM_NEG_ZERO: u32 = 1 << 7;
 

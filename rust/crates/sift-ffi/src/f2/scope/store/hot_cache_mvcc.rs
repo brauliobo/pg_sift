@@ -17,7 +17,7 @@ use super::hot_cache::{
 };
 use super::misc_utils::{sift_scope_xs, xs_on};
 use crate::ffi_guard;
-use crate::flip7_core_root::cache_slot::{
+use crate::sys::root::cache::slot::{
     SiftCachePin, SiftCacheSlot, SiftPinCache, sift_pin_cache_drop_if,
 };
 

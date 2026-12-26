@@ -9,41 +9,40 @@ use core::ptr;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
-use crate::f2d_storage_ffi::abi::{CColPromo, CDictEnc, pg_free};
-use crate::f2d_storage_ffi::abi_structs::CSiftColIn;
-use crate::f2d_storage_ffi::f2_root_host::F2rCall;
-use crate::f2d_storage_ffi::granule_abi::{CChunk, CChunkRef};
-use crate::flip3_f2_storage::codec_ffi::sift_rs_cc_buf_free;
-use crate::flip3_f2_storage::cube_list_ffi::{
-    CListCubeCell, CListCubeGroup, CListCubeHdr, sift_rs_slc_builder_add, sift_rs_slc_builder_drop,
-    sift_rs_slc_builder_finish, sift_rs_slc_builder_invalidate, sift_rs_slc_builder_new,
-    sift_rs_slc_merge, sift_rs_slc_read_dict, sift_rs_slc_read_header, sift_rs_slc_read_key,
+use crate::f2::storage::abi::base::{CColPromo, CDictEnc, pg_free};
+use crate::f2::storage::abi::granule::{CChunk, CChunkRef};
+use crate::f2::storage::abi::structs::CSiftColIn;
+use crate::f2::storage::codec::core::sift_rs_cc_buf_free;
+use crate::f2::storage::codec::granule_promo::{
+    CSiftPromoPrefix, sift_rs_prefix_derive, sift_rs_prefix_get_head, sift_rs_promo_prefix_infer,
 };
-use crate::flip3_f2_storage::cube_meas_ffi::{
+use crate::f2::storage::codec::granule_tid::{sift_rs_chunk_put_tids, sift_rs_chunk_tids_head};
+use crate::f2::storage::codec::skip::sift_rs_skip_join;
+use crate::f2::storage::cube::list::{
+    CListCubeCell, CListCubeGroup, CListCubeHdr, sift_rs_slc_merge, sift_rs_slc_read_dict,
+    sift_rs_slc_read_header, sift_rs_slc_read_key,
+};
+use crate::f2::storage::cube::meas::{
     CBaseBins, CListMeasures, CMapMeasures, sift_rs_scope_base_bins_read,
     sift_rs_scope_base_bins_write, sift_rs_scope_list_meas_read, sift_rs_scope_list_meas_write,
     sift_rs_scope_map_meas_read, sift_rs_scope_map_meas_write,
 };
-use crate::flip3_f2_storage::cube_opt_v2_ffi::{
+use crate::f2::storage::cube::opt_v2::{
     COptDirHdr, COptStreamFooter, sift_rs_opt_dir_read_footer, sift_rs_opt_verify_block,
 };
-use crate::flip3_f2_storage::granule_promo_ffi::{
-    CSiftPromoPrefix, sift_rs_prefix_derive, sift_rs_prefix_get_head, sift_rs_promo_prefix_infer,
-};
-use crate::flip3_f2_storage::granule_tid_ffi::{sift_rs_chunk_put_tids, sift_rs_chunk_tids_head};
-use crate::flip3_f2_storage::skip_ffi::sift_rs_skip_join;
+use crate::f2::storage::root::host::F2rCall;
 
-use crate::f2::storage::compat::f2d_storage_ffi::f2_storage_api::{
-    CSiftChunkOpts, RsHandle, append_and_free, append_bytes, check_granule_st, check_pg_st,
-    handle_rs, read_scope_sec_bytes, wrap_mcxt_handle,
+use crate::f2::storage::root::api::{
+    CSiftChunkOpts, append_and_free, append_bytes, check_granule_st, check_pg_st,
+    read_scope_sec_bytes,
 };
 
 use sift_abi::agg::SIFT_CELL_STR;
 use sift_abi::col::SIFT_COLTAG_UNKNOWN;
 
-use crate::f2::storage::abi::consts::SIFT_CHINT_AUTO;
-use crate::f2::storage::abi::consts::SIFT_OPT_STREAM_RESTART;
-use crate::f2::storage::abi::consts::SIFT_PROMO_PREFIX_INT;
+use crate::f2::storage::abi::consts::{
+    SIFT_CHINT_AUTO, SIFT_OPT_STREAM_RESTART, SIFT_PROMO_PREFIX_INT,
+};
 
 unsafe fn finish_cc_buf(
     kind: i64,
@@ -141,12 +140,11 @@ pub unsafe extern "C" fn sift_skip_join(
         );
         let mut ncols = 0u32;
         for i in 0..count {
-            let p =
-                unsafe { (*src.add(i)).cast::<crate::f2d_storage_ffi::abi_structs::CSiftPart>() };
+            let p = unsafe { (*src.add(i)).cast::<crate::f2::storage::abi::structs::CSiftPart>() };
             let mut slen = 0u64;
             let mut sptr = ptr::null_mut();
             let s = unsafe {
-                crate::r3_f2_gp_ffi::f2_part_ffi::read::sift_r3_part_read_section(
+                crate::f2::storage::part::base::read::sift_r3_part_read_section(
                     rel,
                     p.cast(),
                     sift_f2_wire::tags::SiftSectionTag::SecSkipIndex as u16,
@@ -189,88 +187,6 @@ pub unsafe extern "C" fn sift_skip_join(
 }
 
 // ---- 6. Scope List-Cube Bridge ----
-
-unsafe extern "C" fn slc_builder_mcxt_cb(arg: *mut c_void) {
-    let h = arg.cast::<RsHandle>();
-    if !unsafe { (*h).rs }.is_null() {
-        unsafe {
-            sift_rs_slc_builder_drop((*h).rs);
-            (*h).rs = ptr::null_mut();
-        }
-    }
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_slc_builder_new(
-    groups: *const CListCubeGroup,
-    ngroups: u16,
-) -> *mut c_void {
-    let rs = unsafe { sift_rs_slc_builder_new(groups, ngroups) };
-    unsafe { wrap_mcxt_handle(rs, slc_builder_mcxt_cb) }
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_slc_builder_free(b: *mut c_void) {
-    if !b.is_null() {
-        unsafe { slc_builder_mcxt_cb(b) };
-    }
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_slc_builder_invalidate(b: *mut c_void, group_idx: u8) {
-    if !b.is_null() {
-        unsafe { sift_rs_slc_builder_invalidate(handle_rs(b), group_idx) };
-    }
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_slc_builder_add(
-    b: *mut c_void,
-    group_idx: u8,
-    scope_key: i64,
-    month: i32,
-    strs: *const *const c_char,
-    str_lens: *const u32,
-    str_nulls: *const bool,
-    vals: *const f64,
-    val_nulls: *const bool,
-) {
-    if !b.is_null() {
-        unsafe {
-            sift_rs_slc_builder_add(
-                handle_rs(b),
-                group_idx,
-                scope_key,
-                month,
-                strs,
-                str_lens,
-                str_nulls,
-                vals,
-                val_nulls,
-            );
-        }
-    }
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_slc_builder_finish(b: *mut c_void, out: *mut c_void) -> bool {
-    let mut wrote = false;
-    let mut ptr = ptr::null_mut();
-    let mut len = 0usize;
-    let mut cap = 0usize;
-    let mut eb = SiftErrBuf::zeroed();
-    let st = unsafe {
-        sift_rs_slc_builder_finish(
-            handle_rs(b),
-            &mut wrote,
-            &mut ptr,
-            &mut len,
-            &mut cap,
-            &mut eb,
-        )
-    };
-    unsafe { finish_cc_buf(1, out, st, ptr, len, cap, wrote, &eb, false) }
-}
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_slc_merge(
@@ -451,7 +367,6 @@ pub unsafe extern "C" fn sift_scope_list_meas_read(meta: *mut c_void, sec: *cons
 
 // ---- 8. Granule Prefix-Int Promotion Bridge ----
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_prefix_derive(
     col: *const CSiftColIn,
     n: c_int,
@@ -573,9 +488,8 @@ pub unsafe extern "C" fn sift_opt_stream_verify_ranges(
     let ft_ref = unsafe { &*ft };
     for b in 0..ft_ref.nrestarts {
         let mut roff = 0u64;
-        let mut lens = [0u32; SIFT_OPT_STREAM_RESTART];
-        let cnt = (SIFT_OPT_STREAM_RESTART as u32)
-            .min(ft_ref.nframes - b * SIFT_OPT_STREAM_RESTART as u32);
+        let mut lens = [0u32; SIFT_OPT_STREAM_RESTART as usize];
+        let cnt = SIFT_OPT_STREAM_RESTART.min(ft_ref.nframes - b * SIFT_OPT_STREAM_RESTART);
         let mut eb = SiftErrBuf::zeroed();
         let mut c1 = F2rCall::new();
         c1.i[0] = 3;

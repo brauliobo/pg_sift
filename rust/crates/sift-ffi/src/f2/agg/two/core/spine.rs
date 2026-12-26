@@ -10,13 +10,13 @@ use sift_f2_agg::two_preagg::comp_exec::{two_join_zero_key_ok, two_plan_mult_inv
 
 use crate::agg_core::exec::CSiftVec;
 use crate::agg_core::exec::expr_str::CSiftAggCol;
-use crate::f2_source::{err_failed, err_status, finish_out, sift_host_pg_mcxt_delete};
-use crate::f2e_f2agg_ffi::preagg_dist::sift_agg_preagg_dim_filter_ok;
-use crate::f2e_f2agg_ffi::preagg_elem_month::sift_agg_preagg_star_vec_type;
+use crate::f2::agg::common::{err_failed, err_status, finish_out, sift_host_pg_mcxt_delete};
+use crate::f2::agg::preagg::dist::sift_agg_preagg_dim_filter_ok;
+use crate::f2::agg::preagg::elem_month::sift_agg_preagg_star_vec_type;
+use crate::f2::scope::unnest::where_eval::sift_f2_unnest_nn_elem;
 use crate::r3_aex_ffi::agg_abi::{CSiftAggBin, CSiftAggSpec};
 use crate::r3_aex_ffi::agg_tail_ffi::sift_agg_ldim_keys_unique;
 use crate::r3_aex_ffi::two_hash::{CTwoHash, sift_two_hash_has_match, sift_two_hash_spilled};
-use crate::r3_f2su_ffi::unnest_where::sift_f2_unnest_nn_elem;
 
 use super::abi::{
     CSiftAggPgIn, CSiftAggPgItem, CSiftTwoCellsPlan, CSiftTwoExtPlan, CSiftTwoKeyPlan, CTwoJExpr,
@@ -42,7 +42,7 @@ pub(super) const TWO_SPINE_CACHE_SLOTS: usize = 256;
 pub(super) const TWO_SPINE_CACHE_MAX_ROWS: u32 = 8192;
 
 #[inline]
-pub(super) fn fmix64(mut x: u64) -> u64 {
+pub(crate) fn fmix64(mut x: u64) -> u64 {
     x ^= x >> 33;
     x = x.wrapping_mul(0xff51_afd7_ed55_8ccd);
     x ^= x >> 33;
@@ -181,7 +181,7 @@ pub(crate) unsafe extern "C" fn two_preagg_joins_ok(
                 return false;
             }
             let uc = &*ur.cols.add(slot as usize);
-            if !crate::f2e_f2agg_ffi::map_helpers::dim_keys_plain_slot_ok(
+            if !crate::f2::agg::map_helpers::dim_keys_plain_slot_ok(
                 dim.cast::<c_void>(),
                 p.fslot[d].as_ptr(),
                 slot,
@@ -259,7 +259,7 @@ pub(crate) unsafe extern "C" fn two_preagg_find_month_leaf(
                     let dk = (k_i.derive - 1) as usize;
                     let mut it = MaybeUninit::<CSiftAggPgItem>::zeroed();
                     let derive_ptr = (&raw const spec.derive[dk]).cast();
-                    crate::f2e_f2agg_ffi::map_kmap_ffi::sift_agg_pgexpr_item(
+                    crate::f2::agg::map::kmap::sift_agg_pgexpr_item(
                         ur.spec,
                         derive_ptr,
                         it.as_mut_ptr().cast(),

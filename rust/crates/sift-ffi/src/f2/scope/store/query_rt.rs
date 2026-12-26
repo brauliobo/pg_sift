@@ -53,9 +53,9 @@ use super::pg_leaf::{
 };
 use super::structs::{CScopeDv, CScopeHandle, CScopeParts, CScopeRowSet, CScopeSlot};
 
-pub(crate) use crate::f2::scope::common::SIFT_PART_READ_PAGE_SIZE;
-pub(crate) use crate::f2::scope::common::SIFT_SCOPE_DIMS_CAP;
-pub(crate) use crate::f2::scope::common::SIFT_SCOPE_MEAS_CAP;
+pub(crate) use crate::f2::scope::common::{
+    SIFT_PART_READ_PAGE_SIZE, SIFT_SCOPE_DIMS_CAP, SIFT_SCOPE_MEAS_CAP,
+};
 
 /// Prefix of `SiftScopeMapMeasures` (`uint16 n; uint16 built_n; SiftScopeMapMeasure entry[...]`).
 #[repr(C)]
@@ -77,12 +77,12 @@ pub(crate) struct ZoneNnullPrefix {
 
 #[inline]
 pub(crate) unsafe fn sift_pg_vis_snap_xmin(snap: *const c_void) -> u64 {
-    unsafe { crate::f2d_storage_ffi::part_vis_ffi::sift_vis_snap_xmin(snap) }
+    unsafe { crate::f2::storage::part::vis::sift_vis_snap_xmin(snap) }
 }
 
 #[inline]
 pub(crate) unsafe fn sift_pg_vis_part_inserts_settled(d: *const c_void, xmin: u64) -> bool {
-    unsafe { crate::f2d_storage_ffi::part_vis_ffi::sift_vis_part_inserts_settled(d.cast(), xmin) }
+    unsafe { crate::f2::storage::part::vis::sift_vis_part_inserts_settled(d.cast(), xmin) }
 }
 
 #[inline]

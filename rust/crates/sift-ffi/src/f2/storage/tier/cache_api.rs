@@ -4,18 +4,20 @@
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 
-use crate::f2_store::tier::core::{SIFT_TIER_OK, SiftTierErrC};
-use crate::f2_store::tier::obj::SiftTierPartRefC;
+use crate::f2::storage::tier::core::{SIFT_TIER_OK, SiftTierErrC};
+use crate::f2::storage::tier::obj::SiftTierPartRefC;
 
-use crate::f2_store::common::pg_rs_call;
-use crate::f2_store::tier::cache::{CSiftTierCache, CTierCacheStats, sift_rs_tier_cache_init};
-use crate::f2_store::tier::cache_batch::{sift_rs_tier_cache_prime, sift_rs_tier_cache_read_batch};
-use crate::f2_store::tier::cache_io::{
+use crate::f2::storage::common::pg_rs_call;
+use crate::f2::storage::tier::cache::{CSiftTierCache, CTierCacheStats, sift_rs_tier_cache_init};
+use crate::f2::storage::tier::cache_batch::{
+    sift_rs_tier_cache_prime, sift_rs_tier_cache_read_batch,
+};
+use crate::f2::storage::tier::cache_io::{
     sift_rs_tier_cache_forget, sift_rs_tier_cache_has_range, sift_rs_tier_cache_read,
     sift_rs_tier_cache_slot_gen, sift_rs_tier_cache_stage_abort, sift_rs_tier_cache_stage_commit,
 };
-use crate::f2_store::tier::io::CTierBackend;
-use crate::f2_store::tier::upload::{CTierReadReq, CTierReadStage};
+use crate::f2::storage::tier::io::CTierBackend;
+use crate::f2::storage::tier::upload::{CTierReadReq, CTierReadStage};
 
 const TIER_QUOTA_SLOTS: usize = 32;
 
@@ -26,7 +28,7 @@ struct TierQuotaSlot {
     inited: bool,
 }
 
-use crate::r3_core_ffi::crt::shm_host::sift_tier_quota_dsm_get;
+use crate::sys::crt::host::shm_host::sift_tier_quota_dsm_get;
 
 #[inline]
 unsafe fn sift_shm_host_spin_lock(lock: *mut c_void) {
@@ -50,28 +52,29 @@ unsafe extern "C" fn tier_cache_reset_cb(arg: *mut c_void) {
         let c = cl.cache;
         if !c.is_null() {
             cl.cache = ptr::null_mut();
-            crate::f2_store::tier::cache::tier_cache_destroy_rs(c);
+            crate::f2::storage::tier::cache::tier_cache_destroy_rs(c);
         }
     }
 }
 
 unsafe fn sift_tier_cache_alloc_host() -> *mut CSiftTierCache {
     unsafe {
-        let cx = crate::f2_store::col_delta::sift_cd_pg_mcxt_op(0, ptr::null_mut());
-        let Ok(c_raw) = crate::f2_store::common::pg_alloc_in(cx, size_of::<CSiftTierCache>(), true)
+        let cx = crate::f2::storage::col_delta::sift_cd_pg_mcxt_op(0, ptr::null_mut());
+        let Ok(c_raw) =
+            crate::f2::storage::common::pg_alloc_in(cx, size_of::<CSiftTierCache>(), true)
         else {
             return ptr::null_mut();
         };
         let c = c_raw.cast::<CSiftTierCache>();
         (*c).cx = cx;
         if let Ok(cl_raw) =
-            crate::f2_store::common::pg_alloc_in(cx, size_of::<TierCacheCleanup>(), true)
+            crate::f2::storage::common::pg_alloc_in(cx, size_of::<TierCacheCleanup>(), true)
         {
             let cl = cl_raw.cast::<TierCacheCleanup>();
             (*cl).cache = c;
             (*c).cleanup = cl.cast();
             let mut eb = sift_abi::SiftErrBuf::zeroed();
-            let _ = crate::f2_store::col_delta::sift_host_mcxt_register_cb(
+            let _ = crate::f2::storage::col_delta::sift_host_mcxt_register_cb(
                 cx.cast(),
                 tier_cache_reset_cb,
                 cl.cast(),
@@ -87,7 +90,7 @@ unsafe fn sift_tier_cache_free_host(c: *mut CSiftTierCache) {
         if !(*c).cleanup.is_null() {
             (*(*c).cleanup.cast::<TierCacheCleanup>()).cache = ptr::null_mut();
         }
-        crate::f2_store::tier::cache::tier_cache_destroy_rs(c);
+        crate::f2::storage::tier::cache::tier_cache_destroy_rs(c);
         crate::c_host::sift_host_free(c.cast());
     }
 }

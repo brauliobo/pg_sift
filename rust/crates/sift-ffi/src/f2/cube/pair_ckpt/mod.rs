@@ -11,6 +11,7 @@ use std::collections::HashSet;
 
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 
+use crate::agg_core::exec::sift_host_current_mcxt;
 use crate::f2::cube::abi::{
     PG_MAX_ALLOC_SIZE, SIFT_ENT_ROUTE_MULTI, SIFT_PAIR_CKPT_V2_BLOCK, SIFT_PAIR_CKPT_V2_MAGIC,
     SIFT_PAIR_CKPT_V2_VER, SIFT_PCK2_BLK_HAS_MULT, SIFT_PCK2_BLK_SINGLETON, SIFT_PCK2_EXACT,
@@ -30,7 +31,6 @@ use crate::f2::cube::pairmap::{
 use crate::f2::cube::route::ent_route_view_open_inner;
 use crate::f2::cube::wire::{WireCurC, put_var, si_append, wire_unzig, wire_zig};
 use crate::f2::cube::{palloc, pfree, repalloc_or_alloc, set_err, set_err_hint};
-use crate::flip5_agg_exec::sift_host_current_mcxt;
 
 pub(super) unsafe fn pck2_iter_next_opt(
     it: *mut SiftPairIterC,

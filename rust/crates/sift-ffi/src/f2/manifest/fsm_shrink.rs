@@ -34,13 +34,7 @@ use super::fsm_quarantine::{
 const SIFT_TAIL_SHRINK_FOREGROUND_TRIES: c_int = 50;
 const SIFT_TAIL_SHRINK_BACKGROUND_TRIES: c_int = 10;
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSiftTailShrinkResult {
-    pub blocks_truncated: u64,
-    pub lock_skipped: bool,
-    pub standby_skipped: bool,
-}
+pub use crate::f2::storage::compact::exec_core::vac_run_api::CSiftTailShrinkResult;
 
 use super::fm_leaf::{
     sift_r3_fsm_gate_tail_shrink_try, sift_r3_fsm_maint_step_note_cut,
@@ -99,7 +93,8 @@ unsafe fn try_lock_truncate_inner(
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     if unsafe { standby_feedback_pinned(rel)? } {
         return Ok(CSiftTailShrinkResult {
-            blocks_truncated: 0,
+            _pad: unsafe { core::mem::zeroed() },
+            pages_freed: 0,
             lock_skipped: true,
             standby_skipped: false,
         });
@@ -324,7 +319,7 @@ unsafe fn tail_shrink_pass(
         }
         res.standby_skipped = !trunc_ok;
         if trunc_ok {
-            res.blocks_truncated = u64::from(cur_nblocks - new_hw);
+            res.pages_freed = u64::from(cur_nblocks - new_hw);
             // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
             unsafe { sift_r3_fsm_maint_step_note_cut() };
         }
@@ -358,7 +353,8 @@ pub unsafe extern "C" fn sift_rs_fsm_tail_shrink(
             // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
             unsafe {
                 *out = CSiftTailShrinkResult {
-                    blocks_truncated: 0,
+                    _pad: { core::mem::zeroed() },
+                    pages_freed: 0,
                     lock_skipped: false,
                     standby_skipped: true,
                 };
@@ -386,7 +382,7 @@ pub unsafe extern "C" fn sift_rs_fsm_tail_shrink(
         } else {
             SIFT_SHRINK_OPEN
         };
-        note_shrink_rel(rel, blocked as u16, res.blocks_truncated > 0)?;
+        note_shrink_rel(rel, blocked as u16, res.pages_freed > 0)?;
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         unsafe { *out = res };
         Ok(())

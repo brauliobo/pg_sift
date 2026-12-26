@@ -1,33 +1,27 @@
 //! Rust leaf wrappers & migrated orchestration for `agg_two_core_ffi` (part A, replacing `f2_agg_pg_two_preagg.c`).
-#![allow(unused_imports, dead_code)]
 
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::zeroed;
 use core::ptr;
 
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 
-use crate::agg_exec_f2_ffi::CSiftVec;
-use crate::f2c_preagg_derived_ffi::derived_abi::SiftDerivedRecord;
-use crate::f2c_preagg_derived_ffi::lookup_deps::SiftDerivedListPart;
-use crate::f2c_preagg_derived_ffi::preagg_decl::SiftColDef;
-use crate::f2e_f2agg_ffi::agg_totals::CAggAcc;
-use crate::f2e_f2agg_ffi::leaf_bridge::{
-    A_DATUM_OP, A_ENV_GLOBALS, A_ERR_OP, A_EXPR_PRED, A_LIST_OP, A_MEM_ALLOC, A_MEM_TRACKER,
-    A_NODE_UNPACK, A_REL_META, A_REL_OPEN_CLOSE, A_STAT_PHASE, A_STORE_META, A_STR_NODE,
-    A_SYSCACHE_OP, A_TYPE_OP, F2AggLeafArgs, call_a, call_b, call_c, pg_chunk_cx, pg_list_free,
-    pg_list_len, pg_list_nth, pg_list_nth_oid, pg_mcxt_alloc, pg_mcxt_current, pg_mcxt_switch,
-    pg_pfree, pg_repalloc,
+use crate::f2::agg::preagg::cells::CSiftPreaggDistRef;
+use crate::f2::agg::preagg::elem_month::CSiftF2GranOffer;
+use crate::f2::agg::source::totals::CAggAcc;
+use crate::f2::agg::two::core::abi::{
+    CMemoryContextCallback, CSiftPartDict, CSiftPreaggCubeStats, CSiftPreaggStored, CTwoPreaggCtx,
 };
-use crate::f2e_f2agg_ffi::preagg_cells::CSiftPreaggDistRef;
-use crate::f2e_f2agg_ffi::preagg_elem_month::CSiftF2GranOffer;
+use crate::f2::preagg::decl::SiftColDef;
+use crate::f2::preagg::derived_abi::SiftDerivedRecord;
+use crate::f2::preagg::lookup_deps::SiftDerivedListPart;
+use crate::f2::storage::leaf_bridge::{
+    A_ENV_GLOBALS, A_ERR_OP, A_LIST_OP, A_MEM_ALLOC, A_NODE_UNPACK, A_REL_META, A_REL_OPEN_CLOSE,
+    A_STAT_PHASE, A_STORE_META, A_TYPE_OP, F2AggLeafArgs, call_a, call_b, call_c, pg_chunk_cx,
+    pg_list_free, pg_list_len, pg_list_nth, pg_list_nth_oid, pg_mcxt_alloc, pg_mcxt_current,
+    pg_mcxt_switch, pg_pfree, pg_repalloc,
+};
+use crate::f2::storage::preagg::v2_wire::{CPreaggGran, CPreaggPart};
 use crate::r3_aex_ffi::agg_abi::{CSiftAggCall, CSiftAggScanStats, CSiftAggSpec};
-use crate::r3_aex_ffi::group_abi::CSiftMemTracker;
-use crate::r3_f2_pc_ffi::preagg_v2_wire::{CPreaggGran, CPreaggPart};
-use crate::r3_f2as_ffi::agg_two_core_ffi::abi::{
-    CMemoryContextCallback, CSiftAggPgIn, CSiftAggPgItem, CSiftDerivedListBindCtx, CSiftPartDict,
-    CSiftPreaggCubeStats, CSiftPreaggStored, CTwoPreaggCtx, CTwoPsStep,
-};
 
 pub(crate) unsafe fn sift_f2pg_two_mcxt_current() -> *mut HostMemCtx {
     unsafe { pg_mcxt_current() }
@@ -225,8 +219,7 @@ pub(crate) unsafe fn sift_f2pg_two_agg_par_meta(
     op: *mut u8,
     nan: *mut u8,
 ) {
-    let a =
-        unsafe { crate::f2e_f2agg_ffi::leaf_bridge::qc(202, 2, 5, &[a_call.cast_mut().cast()]) };
+    let a = unsafe { crate::f2::storage::leaf_bridge::qc(202, 2, 5, &[a_call.cast_mut().cast()]) };
     unsafe {
         *is_gen = a.b[0];
         *ext = a.b[1];
@@ -252,7 +245,7 @@ pub(crate) unsafe fn sift_f2pg_two_set_covers_i64(
     a.b[0]
 }
 pub(crate) unsafe fn sift_f2pg_two_col_def_is_wide(d: *const SiftColDef) -> bool {
-    let a = unsafe { crate::f2e_f2agg_ffi::leaf_bridge::qb(106, 1, 4, &[d.cast_mut().cast()]) };
+    let a = unsafe { crate::f2::storage::leaf_bridge::qb(106, 1, 4, &[d.cast_mut().cast()]) };
     a.b[0]
 }
 pub(crate) unsafe fn sift_f2pg_two_part_cube_stats(
@@ -385,10 +378,7 @@ pub(crate) unsafe fn sift_f2pg_two_stored_residual(
     _err: *mut SiftErrBuf,
 ) -> *const CSiftAggSpec {
     unsafe {
-        crate::f2e_f2agg_ffi::preagg_core_ffi::source_ledger::sift_preagg_stored_residual(
-            s.cast(),
-            sp,
-        )
+        crate::f2::agg::preagg::core::source_ledger::sift_preagg_stored_residual(s.cast(), sp)
     }
 }
 pub(crate) unsafe fn sift_f2pg_two_stored_elem_record(
@@ -511,7 +501,7 @@ pub(crate) unsafe fn sift_f2pg_two_gran_read(
     c: c_int,
     s: u32,
     b: bool,
-    sp: *const crate::f2e_f2agg_ffi::two_preagg_star_read::CSiftPreaggReadSpec,
+    sp: *const crate::f2::agg::two::star_read::CSiftPreaggReadSpec,
     o: *mut CPreaggGran,
     err: *mut SiftErrBuf,
 ) {

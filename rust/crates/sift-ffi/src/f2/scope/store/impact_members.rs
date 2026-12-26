@@ -4,8 +4,7 @@
 
 use core::ffi::c_void;
 use core::mem::size_of;
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
@@ -77,39 +76,40 @@ pub struct CSiftF2MemberRow {
 }
 
 /// Exact C ABI layout of `SiftScopeMembers` (24 bytes).
-#[allow(unused_imports)]
 pub use crate::f2::scope::exec::run::abi::CSiftScopeMembers;
 
 /// Exact C ABI layout of `SiftF2MemberRead` (192 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftF2MemberRead {
-    pub mem: [u8; 112],
+    pub mem: crate::r3_aex_ffi::group_abi::CSiftMemTracker,
     pub out: *mut CSiftScopeMembers,
     pub keys: *const i64,
     pub nkeys: u32,
-    pub pad0: u32,
+    pub _pad132: [u8; 4],
     pub rows: *mut c_void,
     pub last: CSiftF2MemberRow,
     pub total: u32,
     pub limit: u32,
     pub map: *mut c_void,
     pub by_key: bool,
-    pub pad1: [u8; 7],
+    pub _pad177: [u8; 7],
     pub key: i64,
 }
+const _: () = assert!(core::mem::size_of::<CSiftF2MemberRead>() == 192);
 
 #[cfg_attr(not(feature = "testing"), allow(dead_code))]
 static MEMBER_PROBES: AtomicU64 = AtomicU64::new(0);
 
-use super::dj_rt::sift_f2b_hook_impact_plan_run;
-use super::dj_rt::sift_f2b_hook_ocr_key_chunks;
-use super::dj_rt::sift_pg_key_members_run as sift_f2b_hook_key_members_exec;
-use super::dj_rt::sift_pg_mem_would_exceed as sift_f2b_hook_mem_would_exceed;
-use super::dj_rt::sift_pg_scope_key_datum as sift_f2b_hook_scope_key_datum;
-use super::dj_rt::sift_pg_spool_read_row as sift_f2b_hook_spool_read_row;
-use super::dj_rt::sift_pg_spool_rewind as sift_f2b_hook_spool_rewind;
-use super::dj_rt::sift_pg_spool_write_row as sift_f2b_hook_spool_write_row;
+use super::dj_rt::{
+    sift_f2b_hook_impact_plan_run, sift_f2b_hook_ocr_key_chunks,
+    sift_pg_key_members_run as sift_f2b_hook_key_members_exec,
+    sift_pg_mem_would_exceed as sift_f2b_hook_mem_would_exceed,
+    sift_pg_scope_key_datum as sift_f2b_hook_scope_key_datum,
+    sift_pg_spool_read_row as sift_f2b_hook_spool_read_row,
+    sift_pg_spool_rewind as sift_f2b_hook_spool_rewind,
+    sift_pg_spool_write_row as sift_f2b_hook_spool_write_row,
+};
 use super::pg_leaf::sift_f2b_hook_log_dirty_chunks;
 
 /// Replaces `sift_f2s_sorted_members` (`src/col/f2/scope/impact.c`).
@@ -444,7 +444,7 @@ pub(crate) unsafe fn sift_rs_f2b_member_finish(
             })?;
         }
         // SAFETY: pure memory budget check on `r.mem`.
-        let over_mem = unsafe { sift_f2b_hook_mem_would_exceed(r.mem.as_mut_ptr().cast(), bytes) };
+        let over_mem = unsafe { sift_f2b_hook_mem_would_exceed((&raw mut r.mem).cast(), bytes) };
         if r.total > r.limit || bytes > MAX_ALLOC_SIZE || over_mem {
             // SAFETY: clears `r.out[0..groups)` and stores total count in `r.out[0].n`.
             unsafe {

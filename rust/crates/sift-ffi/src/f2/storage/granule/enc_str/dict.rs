@@ -5,7 +5,7 @@ use sift_granule::granule_algo::{
 };
 
 use super::*;
-use crate::r3_f2_gp_ffi::{raw_slice, raw_slice_mut};
+use crate::f2::storage::common::{raw_slice, raw_slice_mut};
 
 fn str_total(col: &CColIn, n: c_int) -> u64 {
     if col.kind != SIFT_CELL_STR as i32 || col.slen.is_null() || n <= 0 {
@@ -189,7 +189,7 @@ fn dict_enc_build_impl(col: &CColIn, n: c_int) -> Result<*mut CR3DictEnc, SiftEr
     if maxnd == 0 {
         return Ok(ptr::null_mut());
     }
-    let target = ((nn as u64).min(2 * SIFT_DICT_PART_MAX) * 2) as usize;
+    let target = ((nn as u64).min(2 * SIFT_DICT_PART_MAX as u64) * 2) as usize;
     let mut cap = 16usize;
     while cap < target {
         cap *= 2;
@@ -331,13 +331,12 @@ pub extern "C" fn sift_part_dict_max(nn: u64) -> u32 {
     if nn < 64 {
         0
     } else {
-        (nn * 35 / 100).min(SIFT_DICT_PART_MAX) as u32
+        (nn * 35 / 100).min(SIFT_DICT_PART_MAX as u64) as u32
     }
 }
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_dict_find(d: *const CR3DictEnc, s: *const c_char, len: u32) -> u32 {
     // SAFETY: caller passes a valid `SiftDictEnc` and `len`-byte string.
     dict_find_impl(unsafe { &*d }, s, len)
@@ -345,7 +344,6 @@ pub unsafe extern "C" fn sift_dict_find(d: *const CR3DictEnc, s: *const c_char, 
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_chunk_payload(col: *const CColIn, n: c_int) -> u64 {
     // SAFETY: caller passes a valid `SiftColIn` for `n` rows.
     let c = unsafe { &*col };
@@ -557,8 +555,8 @@ pub(crate) fn chunk_put_str_impl(
             let mut block_wins = false;
             let mut mods: u16 = 0;
             if cold && (nd as u64) * DICT_TRIAL_DIV > (nn as u64) {
-                let mut dict_sb = crate::r3_f2_gp_ffi::granule_enc_ffi::sb_zeroed();
-                let mut block_sb = crate::r3_f2_gp_ffi::granule_enc_ffi::sb_zeroed();
+                let mut dict_sb = crate::f2::storage::granule::enc::sb_zeroed();
+                let mut block_sb = crate::f2::storage::granule::enc::sb_zeroed();
                 let r = (|| {
                     sb_init(&mut dict_sb)?;
                     sb_init(&mut block_sb)?;
@@ -590,8 +588,8 @@ pub(crate) fn chunk_put_str_impl(
         && nn > 0
         && (opt.tier == SIFT_TIER_COLD_L2 || opt.framed || opt.framed_large)
     {
-        let mut part = crate::r3_f2_gp_ffi::granule_enc_ffi::sb_zeroed();
-        let mut block = crate::r3_f2_gp_ffi::granule_enc_ffi::sb_zeroed();
+        let mut part = crate::f2::storage::granule::enc::sb_zeroed();
+        let mut block = crate::f2::storage::granule::enc::sb_zeroed();
         let r = (|| -> Result<bool, SiftError> {
             sb_init(&mut part)?;
             sb_init(&mut block)?;

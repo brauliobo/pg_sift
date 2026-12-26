@@ -33,37 +33,35 @@ use super::{
     SLUG_TOO_MANY_DEAD, SLUG_UNSETTLED_VIS, bind_cube, col_def_info, preagg_begin_inner,
     preagg_dict_dim, preagg_end_inner, sift_preagg_note_miss,
 };
-use crate::f2_part_l0_ffi::zone_verdict::{SiftColDef, SiftColPred};
-use crate::f2c_preagg_derived_ffi::delta_rows_api::sift_preagg_excl_rows;
-use crate::f2c_preagg_derived_ffi::derived_abi::SiftDerivedRecord;
-use crate::f2c_preagg_derived_ffi::preagg_delta_ffi::sift_rs_preagg_v2_subtract_cols;
-use crate::f2c_preagg_derived_ffi::preagg_meta::{
+use crate::agg_core::exec::misc::sift_agg_exact_float;
+use crate::f2::agg::abi_readers::part_hdr_dims;
+use crate::f2::agg::common::sift_host_pg_mcxt_reset;
+use crate::f2::agg::preagg::cells::sift_agg_preagg_fold_cells;
+use crate::f2::agg::preagg::count::sift_agg_preagg_count;
+use crate::f2::agg::preagg::elem::dicts::{sift_agg_preagg_dim_dicts, sift_agg_preagg_dist_dict};
+use crate::f2::agg::preagg::elem_month::CSiftF2GranOffer;
+use crate::f2::agg::preagg::filter::zone::{
+    sift_agg_preagg_residual_empty, sift_agg_preagg_residual_frac,
+};
+use crate::f2::agg::preagg::map::sift_agg_preagg_fold_map;
+use crate::f2::agg::preagg::patch::{
+    sift_agg_preagg_patch_answerable, sift_agg_preagg_repatch_cells,
+};
+use crate::f2::agg::preagg::scope::CSiftKeyDict;
+use crate::f2::agg::preagg::soa::sift_agg_preagg_build_read_spec;
+use crate::f2::agg::preagg::time::sift_agg_preagg_quals_safe;
+use crate::f2::agg::source::totals::sift_agg_totals_try_granule;
+use crate::f2::preagg::delta::sift_rs_preagg_v2_subtract_cols;
+use crate::f2::preagg::delta_rows_api::sift_preagg_excl_rows;
+use crate::f2::preagg::derived_abi::SiftDerivedRecord;
+use crate::f2::preagg::meta::{
     SiftPreaggFamilyMeta, SiftPreaggRouteInput, sift_preagg_cube_route_cost,
     sift_preagg_family_meta_synth,
 };
-use crate::f2e_f2agg_ffi::abi_readers::part_hdr_dims;
-use crate::f2e_f2agg_ffi::agg_totals::sift_agg_totals_try_granule;
-use crate::f2e_f2agg_ffi::preagg_cells::sift_agg_preagg_fold_cells;
-use crate::f2e_f2agg_ffi::preagg_count::sift_agg_preagg_count;
-use crate::f2e_f2agg_ffi::preagg_elem::dicts::{
-    sift_agg_preagg_dim_dicts, sift_agg_preagg_dist_dict,
-};
-use crate::f2e_f2agg_ffi::preagg_elem_month::CSiftF2GranOffer;
-use crate::f2e_f2agg_ffi::preagg_filter::zone::{
-    sift_agg_preagg_residual_empty, sift_agg_preagg_residual_frac,
-};
-use crate::f2e_f2agg_ffi::preagg_map::sift_agg_preagg_fold_map;
-use crate::f2e_f2agg_ffi::preagg_patch::{
-    sift_agg_preagg_patch_answerable, sift_agg_preagg_repatch_cells,
-};
-use crate::f2e_f2agg_ffi::preagg_scope::CSiftKeyDict;
-use crate::f2e_f2agg_ffi::preagg_soa::sift_agg_preagg_build_read_spec;
-use crate::f2e_f2agg_ffi::preagg_time::sift_agg_preagg_quals_safe;
+use crate::f2::storage::l0::zone_verdict::{SiftColDef, SiftColPred};
+use crate::f2::storage::part::base::read::sift_r3_part_read_section;
 use crate::r3_aex_ffi::agg_abi::CSiftAggSpec;
 use crate::r3_aex_ffi::group_cells::sift_agg_group_takes_cells;
-use crate::r3_agv_ffi::misc::sift_agg_exact_float;
-use crate::r3_f2_gp_ffi::f2_part_ffi::read::sift_r3_part_read_section;
-use crate::r3_f2as_ffi::sift_host_pg_mcxt_reset;
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn preagg_matches_inner(
@@ -609,7 +607,7 @@ pub(crate) unsafe fn preagg_granule_visible_inner(
     // SAFETY: pointers valid.
     unsafe {
         let or = &*o;
-        if or.vis == SIFT_GVIS_HEAP {
+        if or.vis == SIFT_GVIS_HEAP as u32 {
             return sift_pg_pp_call_c(
                 0,
                 (*pa).vet.cast(),

@@ -19,7 +19,7 @@ pub unsafe extern "C" fn sift_r3_f2_build_part_gen(
         }
         let mut eb = SiftErrBuf::zeroed();
         if (*b_range_gen_taken(b)).is_null() {
-            let p = crate::r3_f2_gp_ffi::mcxt_alloc(b.cx(), *b.ranges() as usize, true)?;
+            let p = crate::f2::storage::common::mcxt_alloc(b.cx(), *b.ranges() as usize, true)?;
             *b_range_gen_taken(b) = p.cast();
         }
         let slot = (*b_range_gen_taken(b)).add(range as usize);
@@ -48,26 +48,6 @@ pub extern "C" fn sift_r3_f2_build_budget(nparticipants: c_int, noperators: c_in
         ) as u64
             * 3
             / 4
-    }
-}
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-/// # Safety
-/// Caller upholds C-ABI invariants for `sift_f2_build_begin`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2_build_begin(
-    p_0: *mut c_void,
-    p_1: *mut c_void,
-    p_2: c_int,
-) -> *mut c_void {
-    // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
-    unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call_out(
-            core::ptr::null_mut(),
-            core::ptr::null_mut(),
-            |out, eb| sift_r3_f2_build_begin(p_0, p_1, p_2, out, eb),
-        )
     }
 }
 
@@ -160,7 +140,7 @@ pub unsafe extern "C" fn sift_r3_f2_build_scan(
         }
         let mut needs_usort = false;
         check_host(
-            crate::r3_f2_gp_ffi::build_ffi::sift_r3_bs_needs_unique_sort_try(
+            crate::f2::storage::build::core::sift_r3_bs_needs_unique_sort_try(
                 bs,
                 &mut needs_usort,
                 &mut eb,
@@ -226,7 +206,7 @@ pub unsafe extern "C" fn sift_r3_f2_build_scan(
             hand_over(b);
         } else {
             commit_written(b, false)?;
-            crate::r3_f2_gp_ffi::build_ffi::stage_abi::sift_r3_st_progress_build_unit();
+            crate::f2::storage::build::core::stage_abi::sift_r3_st_progress_build_unit();
         }
         *out = reltuples;
         Ok(())
@@ -353,7 +333,9 @@ pub unsafe extern "C" fn sift_r3_f2_build_end(bs: *mut c_void, err: *mut SiftErr
 pub unsafe extern "C" fn sift_f2_forget_file(p_0: *mut c_void) {
     // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
     unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call(core::ptr::null_mut(), |eb| sift_r3_f2_forget_file(p_0, eb))
+        crate::f2::storage::common::pg_rs_call(core::ptr::null_mut(), |eb| {
+            sift_r3_f2_forget_file(p_0, eb)
+        })
     };
 }
 
@@ -494,7 +476,7 @@ pub unsafe extern "C" fn sift_r3_f2_ambuild(
                     sift_r3_bld_f2_progress_phase(SIFT_F2_PHASE_WRITE);
                     let mut sc = ptr::null_mut();
                     let p1_arr = [p1
-                        .cast::<crate::r3_f2_gp_ffi::p1_codecs_ffi::CP1WorkerSummary>()
+                        .cast::<crate::f2::storage::codec::p1::CP1WorkerSummary>()
                         .cast_const()];
                     check_host(
                         sift_r3_p1_build_shared_codecs(
@@ -527,7 +509,7 @@ pub unsafe extern "C" fn sift_r3_f2_ambuild(
                         sift_r3_f2_build_commit_ranged(bs_raw, &mut any, &mut eb),
                         &eb,
                     )?;
-                    crate::r3_f2_gp_ffi::build_ffi::stage_abi::sift_r3_st_progress_build_unit();
+                    crate::f2::storage::build::core::stage_abi::sift_r3_st_progress_build_unit();
                     check_host(
                         sift_r3_f2_build_fuse_end(bs_raw, true, is_conc, &mut eb),
                         &eb,
@@ -575,11 +557,6 @@ pub(crate) unsafe fn sift_r3_f2_ambuildempty(
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn sift_f2_build_budget(nparticipants: c_int, noperators: c_int) -> u64 {
-    sift_r3_f2_build_budget(nparticipants, noperators)
-}
-
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_build_note_tiny(bs: *mut c_void, tiny: bool) {
     unsafe { sift_r3_f2_build_note_tiny(bs, tiny) };
 }
@@ -591,15 +568,16 @@ pub unsafe extern "C" fn sift_f2_ambuild(
     info: *mut c_void,
 ) -> *mut CIndexBuildResult {
     unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call_out(ptr::null_mut(), ptr::null_mut(), |res, eb| {
+        crate::f2::storage::common::pg_rs_call_out(ptr::null_mut(), ptr::null_mut(), |res, eb| {
             sift_r3_f2_ambuild(heap, index, info, res, eb)
         })
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_ambuildempty(index: *mut c_void) {
     unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call(ptr::null_mut(), |eb| sift_r3_f2_ambuildempty(index, eb));
+        crate::f2::storage::common::pg_rs_call(ptr::null_mut(), |eb| {
+            sift_r3_f2_ambuildempty(index, eb)
+        });
     }
 }

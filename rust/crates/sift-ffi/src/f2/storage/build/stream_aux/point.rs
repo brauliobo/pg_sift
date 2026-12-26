@@ -452,7 +452,6 @@ fn stream_point_finish_impl(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_stream_point_free(w: *mut c_void) {
     let wp = CStreamWriterPtr(w.cast::<u8>());
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.

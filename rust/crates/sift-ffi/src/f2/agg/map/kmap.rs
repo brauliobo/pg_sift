@@ -1,7 +1,7 @@
 //! Direct C-ABI exports replacing `src/col/f2/agg/map_preagg_kmap.c`,
 //! backed by `#![forbid(unsafe_code)]` `sift_f2_agg::map_preagg::kmap`.
 
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 
 use sift_f2_agg::key_buf::KeyPart;
 use sift_f2_agg::map_preagg::kmap::{
@@ -10,36 +10,27 @@ use sift_f2_agg::map_preagg::kmap::{
 };
 use sift_vec::VEC_LEN;
 
-use crate::agg_exec_f2_ffi::expr_str::{CSiftAggCol, CSiftAggDerive};
-use crate::agg_exec_f2_ffi::{CSiftStrView, CSiftVec};
-use crate::agg2_planner_ffi::star_abi::{
-    CSiftStarDim, SIFT_STAR_MAX_PAY, SSC_F64, SSC_INT, SSC_STR,
-};
-use crate::f2e_f2agg_ffi::map_abi::{CMapPreagg, SIFT_AGG_MAX_KEYS};
-use crate::f2e_f2agg_ffi::map_dim_ffi::sift_agg_map_dim_ldim_first;
-use crate::f2e_f2agg_ffi::preagg_elem::range::sift_agg_preagg_cell_range_matches;
-use crate::f2e_f2agg_ffi::preagg_elem_month::{
-    CSiftF2GranOffer, CSiftPreaggCubeDesc, SIFT_PDIM_DICT32,
-};
-use crate::f2e_f2agg_ffi::preagg_live_ffi::CLiveGran;
-use crate::f2e_f2agg_ffi::preagg_scope::CSiftPreaggGroupHdr;
-use crate::flip5_agg_exec::CSiftGranuleDict;
+use crate::agg_core::exec::expr_str::{CSiftAggCol, CSiftAggDerive};
+use crate::agg_core::exec::{CSiftGranuleDict, CSiftStrView, CSiftVec};
+use crate::agg_core::plan::star_abi::{CSiftStarDim, SIFT_STAR_MAX_PAY, SSC_F64, SSC_INT, SSC_STR};
+use crate::f2::agg::common::{err_failed, finish_out};
+use crate::f2::agg::map::abi::{CMapPreagg, SIFT_AGG_MAX_KEYS};
+use crate::f2::agg::map::dim::sift_agg_map_dim_ldim_first;
+use crate::f2::agg::preagg::elem::range::sift_agg_preagg_cell_range_matches;
+use crate::f2::agg::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc, SIFT_PDIM_DICT32};
+use crate::f2::agg::preagg::live::CLiveGran;
+use crate::f2::agg::preagg::scope::CSiftPreaggGroupHdr;
 use crate::guard::opt_slice;
 use crate::r3_aex_ffi::agg_abi::CSiftAggSpec;
 use crate::r3_aex_ffi::agg_tail_ffi::sift_agg_ldim_keys_unique;
-use crate::r3_f2as_ffi::{err_failed, finish_out};
 use sift_abi::agg::{SVEC_BOOL, SVEC_DATUM, SVEC_I32, SVEC_STRVIEW};
 use sift_abi::{SiftErrBuf, SiftStatus};
 
-use crate::f2::agg::consts::MJ_SRC_ELEM0;
-use crate::f2::agg::consts::MJ_SRC_KDIM;
-use crate::f2::agg::consts::SAGG_SRC_DIM;
-use crate::f2::agg::consts::SAGG_SRC_ELEM;
-use crate::f2::agg::consts::SIFT_AGG_JOINED_DIM;
-use crate::f2::agg::consts::SIFT_AGG_MAX_COLS;
-use crate::f2::agg::consts::SVD_PG_EXPR;
+use crate::f2::agg::consts::{
+    MJ_SRC_ELEM0, MJ_SRC_KDIM, SAGG_SRC_DIM, SAGG_SRC_ELEM, SIFT_AGG_JOINED_DIM, SIFT_AGG_MAX_COLS,
+    SVD_PG_EXPR,
+};
 
-#[allow(unused_imports)]
 pub(crate) use crate::f2::agg::preagg::core::abi::CSiftAggPgItem;
 
 #[inline]
@@ -59,20 +50,12 @@ unsafe fn sift_agg_key_generic(spec: *const CSiftAggSpec, c: *const CSiftAggCol)
 
 #[inline]
 unsafe fn sift_granule_dict_code(v: i64, d: *const CSiftGranuleDict) -> u32 {
-    unsafe { crate::r3_col_ffi::gran_tramps_b::sift_granule_dict_code(v, d.cast()) }
+    unsafe { crate::col::gran::tramps_b::sift_granule_dict_code(v, d.cast()) }
 }
 
-#[inline]
-const fn pag_bins_size(cd: &CSiftPreaggCubeDesc) -> usize {
-    if cd.bin_meas != 0 { 24 } else { 0 }
-}
+use crate::f2::agg::map::contract::pag_bins_size;
 
-#[inline]
-const fn pag_enum_size(cd: &CSiftPreaggCubeDesc) -> usize {
-    let a = if (cd.flags & (1 << 4)) != 0 { 48 } else { 0 };
-    let b = if (cd.flags & (1 << 5)) != 0 { 16 } else { 0 };
-    a + b
-}
+use crate::f2::agg::map::dim::pag_enum_size;
 
 #[inline]
 const fn pag_fact_size(cd: &CSiftPreaggCubeDesc) -> usize {
@@ -83,10 +66,7 @@ const fn pag_fact_size(cd: &CSiftPreaggCubeDesc) -> usize {
     }
 }
 
-#[inline]
-const fn pag_cell_ndist(cd: &CSiftPreaggCubeDesc) -> usize {
-    (cd.ndistinct as usize) * if cd.bin_meas != 0 { 6 } else { 1 }
-}
+use crate::f2::agg::map::dim::pag_cell_ndist;
 
 #[inline]
 const fn pag_cell_size(cd: &CSiftPreaggCubeDesc) -> usize {
@@ -676,7 +656,7 @@ pub(crate) unsafe fn map_dim_kmap_gran_injective_rs(
             if mr.range_dim >= 0 && !mr.match_rows.is_null() && nmatch > 0 {
                 mr.period_row = *mr.match_rows;
             }
-            crate::f2e_f2agg_ffi::map_fold_ffi::batch_reset_impl(m);
+            crate::f2::agg::map::fold::batch_reset_impl(m);
             for c in 0..=gr.ncells {
                 if !ok {
                     break;
@@ -691,8 +671,7 @@ pub(crate) unsafe fn map_dim_kmap_gran_injective_rs(
                     if grpr.row_count == 0 {
                         continue;
                     }
-                    let passes =
-                        crate::f2e_f2agg_ffi::map_fold_ffi::sift_agg_map_cell_passes(m, o, cd, grp);
+                    let passes = crate::f2::agg::map::fold::sift_agg_map_cell_passes(m, o, cd, grp);
                     if !passes {
                         continue;
                     }
@@ -725,7 +704,7 @@ pub(crate) unsafe fn map_dim_kmap_gran_injective_rs(
                     }
                     mr.dim_ctx.kdim_row = sift_agg_map_dim_kdim_first(m, grp);
                     cell_idx[n as usize] = c;
-                    crate::f2e_f2agg_ffi::map_cell_dims_rs(m, grp, n, err);
+                    crate::f2::agg::map_helpers::map_cell_dims_rs(m, grp, n, err);
                     if err_failed(err) {
                         return false;
                     }
@@ -736,7 +715,7 @@ pub(crate) unsafe fn map_dim_kmap_gran_injective_rs(
                 }
                 if n > 0 {
                     let bs = (*mr.u).em.obs;
-                    crate::f2e_f2agg_ffi::map_fold_ffi::prep_batch_rs(m, n, true, err);
+                    crate::f2::agg::map::fold::prep_batch_rs(m, n, true, err);
                     if err_failed(err) {
                         return false;
                     }
@@ -770,7 +749,7 @@ pub(crate) unsafe fn map_dim_kmap_gran_injective_rs(
                             }
                         }
                     }
-                    crate::f2e_f2agg_ffi::map_fold_ffi::batch_reset_impl(m);
+                    crate::f2::agg::map::fold::batch_reset_impl(m);
                     n = 0;
                 }
             }

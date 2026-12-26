@@ -7,11 +7,11 @@ use core::ptr;
 use sift_abi::ffi::CSiftManifestScopeRef;
 use sift_abi::{SiftErrBuf, SiftStatus};
 
-use crate::f2d_storage_ffi::abi::pg_free;
-use crate::f2d_storage_ffi::abi_structs::CSiftManifestRead;
-use crate::f2d_storage_ffi::f2_cache_ffi::{CShmIndexMeta, CSiftPlanSnapshot, F2CacheEnv};
-use crate::f2d_storage_ffi::f2_root_host::F2rCall;
-use crate::f2d_storage_ffi::f2_tail_ffi::prims::sift_f2s3_tail_mcxt_alloc_in_try;
+use crate::f2::storage::abi::base::pg_free;
+use crate::f2::storage::abi::structs::CSiftManifestRead;
+use crate::f2::storage::root::cache::{CShmIndexMeta, CSiftPlanSnapshot, F2CacheEnv};
+use crate::f2::storage::root::host::F2rCall;
+use crate::f2::storage::root::tail::prims::sift_f2s3_tail_mcxt_alloc_in_try;
 
 use crate::f2::storage::abi::consts::SIFT_PREAGG_MAX_CUBES;
 
@@ -48,7 +48,7 @@ pub(super) unsafe fn sift_f2s3_cache_env(rel: *mut c_void, out: *mut F2CacheEnv)
     unsafe {
         c.r_void(3);
         *out = F2CacheEnv {
-            locator: crate::f2d_storage_ffi::abi::CRelFileLocator {
+            locator: crate::f2::storage::abi::base::CRelFileLocator {
                 spc_oid: c.u[0] as u32,
                 db_oid: c.u[1] as u32,
                 rel_number: c.u[2] as u32,
@@ -93,7 +93,7 @@ pub(super) unsafe fn sift_f2s3_cache_read_dir_try(
     unsafe {
         crate::guard::run_ffi(err, || {
             if keep_struct {
-                crate::f2_fsm_manifest_ffi::mf_rt_read::struct_read_push_inner(
+                crate::f2::manifest::mf_rt_read::struct_read_push_inner(
                     rel,
                     &mut *sread.cast(),
                     false,
@@ -106,7 +106,7 @@ pub(super) unsafe fn sift_f2s3_cache_read_dir_try(
             let mut sc_ptr = ptr::null_mut();
             let mut ns: c_int = 0;
             let want_scopes = !scopes.is_null();
-            let r = crate::f2_fsm_manifest_ffi::mf_rt_read::read_range_guarded(
+            let r = crate::f2::manifest::mf_rt_read::read_range_guarded(
                 rel,
                 ptr::null(),
                 ptr::null(),
@@ -125,9 +125,7 @@ pub(super) unsafe fn sift_f2s3_cache_read_dir_try(
             )?;
             ptr::copy_nonoverlapping((&raw const r).cast::<CSiftManifestRead>(), mr, 1);
             if !meta.is_null() {
-                *meta = crate::f2d_storage_ffi::f2_root_rel_ffi::meta_api::sift_col_meta_shm(
-                    rel, &page,
-                );
+                *meta = crate::f2::storage::root::rel::meta_api::sift_col_meta_shm(rel, &page);
             }
             if want_scopes {
                 *scopes = sc_ptr.cast();
@@ -142,7 +140,7 @@ pub(super) unsafe fn sift_f2s3_cache_read_dir_try(
 
 pub(super) unsafe fn sift_f2s3_cache_struct_end(sread: *mut c_void) {
     unsafe {
-        crate::f2_fsm_manifest_ffi::mf_rt_read::struct_read_end_inner(&*sread.cast());
+        crate::f2::manifest::mf_rt_read::struct_read_end_inner(&*sread.cast());
     }
 }
 
@@ -153,8 +151,8 @@ pub(super) unsafe fn sift_f2s3_cache_meta_shm_try(
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {
-            let m = crate::f2d_storage_ffi::f2_root_rel_ffi::meta_ops::read_meta_inner(rel)?;
-            *out = crate::f2d_storage_ffi::f2_root_rel_ffi::meta_api::sift_col_meta_shm(rel, &m);
+            let m = crate::f2::storage::root::rel::meta_ops::read_meta_inner(rel)?;
+            *out = crate::f2::storage::root::rel::meta_api::sift_col_meta_shm(rel, &m);
             Ok(())
         })
     }

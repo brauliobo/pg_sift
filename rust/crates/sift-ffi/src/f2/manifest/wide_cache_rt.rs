@@ -13,9 +13,9 @@ use super::core_f2_leaf::{
 };
 use super::pg_io::pg_call_res;
 use crate::guard::host_try;
-use crate::r3_core_ffi::CRelFileLocator;
+use crate::sys::crt::CRelFileLocator;
 
-const SIFT_WIDE_BLOCK_SIZE: usize = 64 * 1024;
+use crate::f2::consts::SIFT_WIDE_BLOCK_SIZE;
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -144,7 +144,7 @@ pub unsafe extern "C" fn sift_ios_wide_read_block(
             block_idx: key.block_idx,
         };
         let use_cache =
-            key.cacheable && crate::r3_core_ffi::cachebudget_evict::sift_cache_limit_bytes() > 0;
+            key.cacheable && crate::sys::crt::cachebudget_evict::sift_cache_limit_bytes() > 0;
         if use_cache {
             let mut bytes = 0u32;
             let mut data: *mut c_void = ptr::null_mut();
@@ -235,7 +235,6 @@ pub unsafe extern "C" fn sift_ios_wide_read_block(
     });
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_ios_wide_stats() -> *const CSiftWideIoStats {
     #[cfg(feature = "testing")]
     {
@@ -257,7 +256,6 @@ pub extern "C" fn sift_ios_wide_stats() -> *const CSiftWideIoStats {
     WIDE_IO_STATS.with(|c| c.as_ptr().cast_const())
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_ios_wide_stats_reset() {
     WIDE_IO_STATS.with(|c| *c.borrow_mut() = CSiftWideIoStats::default());
     #[cfg(feature = "testing")]

@@ -9,6 +9,7 @@ use core::ptr;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
+use crate::agg_core::exec::sift_host_current_mcxt;
 use crate::c_host::{sift_host_colz_available, sift_host_lz4_decompress};
 use crate::f2::cube::abi::{
     PG_MAX_ALLOC_SIZE, SEC_SCOPE_ABSORBED, SEC_SCOPE_BASE_BINS, SEC_SCOPE_DAYBLOCKS,
@@ -55,7 +56,6 @@ use crate::f2::cube::ring_io::sift_rs_f2a_scope_topk_open_blocks;
 use crate::f2::cube::route::sift_rs_f2a_ent_route_check;
 use crate::f2::cube::wire::{WireCurC, wire_unzig};
 use crate::f2::cube::{palloc, pfree, set_err};
-use crate::flip5_agg_exec::sift_host_current_mcxt;
 
 pub(crate) mod gidx;
 pub(crate) mod meta;
@@ -77,7 +77,6 @@ pub use query::{
     sift_rs_f2a_scope_node_cube, sift_rs_f2a_scope_slice_cube,
 };
 
-#[allow(unused_imports)]
 use crate::f2::consts::SIFT_DAYBLOCK_KEY_PACK;
 use sift_abi::format::SIFT_CC_ALG_LZ4;
 const SIFT_PAIR_CKPT_V2_HDR_SIZE: u64 = 48;
@@ -117,10 +116,7 @@ const fn legacy_need(distinct: bool, dim_bins: bool) -> SiftScopeNeedMaskC {
     }
 }
 
-#[inline]
-const fn bytes_fit(s: &SiftScopeSectionC, off: u64, len: u64) -> bool {
-    off <= s.len && len <= s.len - off
-}
+use crate::f2::cube::emit::bytes_fit;
 
 #[inline]
 const fn l2_base(r: &SiftScopeL2RootC) -> u64 {
@@ -560,13 +556,13 @@ fn rings_valid(h: &SiftScopeMetaHeaderC, nrings: &mut u32) -> bool {
         return h.reserved[0] == 0;
     }
     if u32::from(d.ntopk_rings) < 2
-        || u32::from(d.ntopk_rings) > SIFT_SCOPE_TOPK_RINGS_CAP
+        || u32::from(d.ntopk_rings) > SIFT_SCOPE_TOPK_RINGS_CAP as u32
         || h.time_leaf < 0
         || u32::from(d.nulls_last_mask) != (1u32 << d.ntopk_rings) - 1
     {
         return false;
     }
-    for i in 0..(SIFT_SCOPE_TOPK_RINGS_CAP - 1) as usize {
+    for i in 0..(SIFT_SCOPE_TOPK_RINGS_CAP - 1) {
         if (i < (d.ntopk_rings as usize) - 1) != (d.extra_leaf[i] >= 0) {
             return false;
         }
@@ -605,7 +601,7 @@ unsafe fn topk_unpack(
     let clen = m.topk.len - 4;
     let max_raw = u64::from(m.hdr.nkeys)
         * u64::from(m.ntopk_rings)
-        * u64::from(SIFT_SCOPE_TOPK_CAP)
+        * SIFT_SCOPE_TOPK_CAP as u64
         * (size_of::<SiftScopeTopKEntryWideC>() as u64);
     if u64::from(raw_len) <= clen || u64::from(raw_len) / 255 > clen || u64::from(raw_len) > max_raw
     {

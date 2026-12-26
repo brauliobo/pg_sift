@@ -1,7 +1,6 @@
 //! Rust implementations of all 28 `SIFT_TESTING` SQL inspection/telemetry
 //! functions and `sift_f2_scope_note` (replacing 500+ LOC of `f2_scope_pg_test.c`).
 
-#![allow(unused_imports)]
 #![cfg(feature = "testing")]
 
 use core::ffi::{CStr, c_char, c_void};
@@ -9,43 +8,34 @@ use core::ptr;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
-use crate::f2::cube::abi::{
-    SiftScopeCubeAccC, SiftScopeL2RootC, SiftScopeMemberKeyC, SiftScopeMetaC, SiftScopeNewestC,
-    SiftScopeQueryNeedsC, StringInfoDataC,
-};
-use crate::f2::cube::cube::sift_scube_free;
+use crate::f2::cube::abi::SiftScopeMetaC;
 use crate::f2::cube::opt_stream::sift_f2_scope_opt_stats;
-use crate::f2::cube::route_api::object::{
-    sift_scope_key_cube, sift_scope_l2_find, sift_scope_meta_close,
-};
-use crate::r3_f2_pc_ffi::pg_rs_call;
+use crate::f2::cube::route_api::object::sift_scope_meta_close;
+use crate::f2::storage::common::pg_rs_call;
 
 use super::super::CStaticCell;
-use super::super::chunk_tree_types::{CSiftScopeChunkStats, sift_f2_scope_chunk_stats};
+use super::super::chunk_tree_types::sift_f2_scope_chunk_stats;
 use super::super::stats_test::{
     CScopeBuildStatsIn, sift_rs_f2b_telemetry_build_read, sift_rs_f2b_telemetry_map_puts,
     sift_rs_f2b_telemetry_note, sift_rs_f2b_telemetry_refresh_read,
 };
-use super::super::structs::CScopeHandle;
 use super::super::test_rt::{
-    sift_rs_f2b_test_digest, sift_rs_f2b_test_info_fmt, sift_rs_f2b_test_meta_linear,
-    sift_rs_f2b_test_storage, sift_rs_f2b_test_v3_info,
+    sift_rs_f2b_test_digest, sift_rs_f2b_test_meta_linear, sift_rs_f2b_test_v3_info,
 };
-use super::super::w6_externs::scope_root_at;
 use super::super::w6_structs::{
-    CScopeOptions, CScopeStorageFull, sift_f2_scope_refreshes, sift_test_f2_scope_cas_misses,
+    CScopeStorageFull, sift_f2_scope_refreshes, sift_test_f2_scope_cas_misses,
 };
 use super::leaves_a::{
-    sift_pg_mcxt_allocated, sift_pg_mcxt_create, sift_pg_mcxt_switch, sift_pg_rel_name,
-    sift_pg_rel_nblocks, sift_pg_rel_oid, sift_pg_stringinfo_init, sift_pg_w4_index_close_nolock,
-    sift_pg_w4_rel_close_nolock, sift_pg_w4_table_close_nolock, sift_pg_w5b_rel_is_scope_am,
-    sift_pg_w6b_index_close_share,
+    sift_pg_mcxt_create, sift_pg_mcxt_switch, sift_pg_rel_name, sift_pg_rel_nblocks,
+    sift_pg_rel_oid, sift_pg_w4_index_close_nolock, sift_pg_w4_rel_close_nolock,
+    sift_pg_w4_table_close_nolock, sift_pg_w5b_rel_is_scope_am,
 };
 use super::{F2ScopeArgs, host_try_copy, pg_a, pg_b, pg_q, pg_q_p, pg_t};
 
 pub(super) use crate::f2::scope::common::SIFT_SCOPE_NO_MONTH;
 pub(super) use sift_abi::pg::{INT8OID, TEXTOID};
-pub(super) const ERRCODE_WRONG_OBJECT_TYPE: i32 = 0x0900_8084;
+
+pub(super) use crate::f2::consts::ERRCODE_WRONG_OBJECT_TYPE;
 pub(super) const ERRCODE_NO_DATA_FOUND: i32 = 0x0200_0020;
 pub(super) const ERRCODE_DATATYPE_MISMATCH: i32 = 0x0400_8084;
 pub(super) const ERRCODE_INTERNAL_ERROR: i32 = 0x0000_0a28;
@@ -749,5 +739,4 @@ pub(super) unsafe fn test_v3_info(fcinfo: *mut c_void) -> usize {
     res
 }
 
-#[allow(unused_imports)]
-pub(crate) use super::test_sql_2::*;
+use super::test_sql_2::*;

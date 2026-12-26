@@ -45,13 +45,14 @@ use crate::f2::cube::topk::{
 };
 use crate::f2::cube::{palloc, pfree, set_err};
 
-#[allow(unused_imports)]
 use crate::f2::consts::SIFT_COV_REFOLD;
 use crate::f2::cube::common::SIFT_COV_DIRECT;
 
-const SIFT_GONE_NONE: u32 = 0;
-const SIFT_GONE_ROWS: u32 = 1;
-const SIFT_GONE_ABORT: u32 = 3;
+use crate::f2::consts::SIFT_GONE_NONE;
+
+use crate::f2::consts::SIFT_GONE_ROWS;
+
+use crate::f2::consts::SIFT_GONE_ABORT;
 
 use crate::f2::cube::common::SIFT_PATCH_OK;
 const SIFT_PATCH_RESCAN: u32 = 1;

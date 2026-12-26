@@ -11,7 +11,7 @@ pub(crate) use sift_f2_agg::scope::r3_exec::{
 };
 pub use sift_f2_cube::shape::SIFT_SCOPE_DIMS_CAP;
 
-use crate::f2_storage::cube::{
+use crate::f2::storage::cube::core::{
     SiftCI128A8, SiftScopeGroupBinsC, SiftScopeGroupExtC, SiftScopeGroupMC, SiftScopeLeafAggC,
     SiftScopeShapeC,
 };
@@ -264,50 +264,30 @@ pub(crate) use crate::f2::scope::exec::run::r3_compat::{
     r3_pg_scope_phase_visit_merge_sort, r3_pg_scope_spec_info,
 };
 
-#[allow(dead_code)]
 unsafe extern "C" {
     pub fn sift_scope_am_owner(a0: *const core::ffi::c_void) -> *mut core::ffi::c_void;
 }
-#[allow(unused_imports)]
 pub use crate::pg::externs::sift_f2_rel_hash;
 
-#[allow(dead_code)]
 pub use crate::col::scope::tramps::sift_scope_pairs_multiset;
 
 // Deduplicated domain constants.
-#[allow(unused_imports)]
-pub use crate::abi::consts::DATEVAL_NOBEGIN;
-#[allow(unused_imports)]
-pub use crate::abi::consts::DATEVAL_NOEND;
+pub use crate::abi::consts::{DATEVAL_NOBEGIN, DATEVAL_NOEND};
 pub const DIST_FALLBACK_MAX_MEMBERS: u32 = 512;
 pub const SCOPE_FCLAUSE_DIST_NOTNULL: i32 = 0x0800;
 pub const SCOPE_LOOKUP_MAX_KEYS: usize = 8;
 pub const SEC_SCOPE_CHUNK: u16 = 0x0414;
 pub const SEC_SCOPE_COW_MM: u16 = 1048;
 pub const SEC_SCOPE_DELTA_JOURNAL: u16 = 1062;
-#[allow(unused_imports)]
 pub use crate::abi::consts::SIFT_CHUNK_HAS_OVERFLOW;
-#[allow(unused_imports)]
-pub use crate::f2::consts::SEC_SCOPE_ENT_ROUTE;
-#[allow(unused_imports)]
-pub use crate::f2::consts::SEC_SCOPE_L0_SLICE;
-#[allow(unused_imports)]
-pub use crate::f2::consts::SEC_SCOPE_L1;
-#[allow(unused_imports)]
-pub use crate::f2::consts::SEC_SCOPE_L2;
-#[allow(unused_imports)]
-pub use crate::f2::consts::SEC_SCOPE_TOPK;
-#[allow(unused_imports)]
-pub use crate::f2::consts::SIFT_AGG_MAX_KEYS;
-pub const SIFT_CMAP_DIRECT: i32 = 0;
-#[allow(unused_imports)]
+pub use crate::f2::consts::{
+    SEC_SCOPE_ENT_ROUTE, SEC_SCOPE_L0_SLICE, SEC_SCOPE_L1, SEC_SCOPE_L2, SEC_SCOPE_TOPK,
+    SIFT_AGG_MAX_KEYS,
+};
+
 pub use crate::abi::consts::SIFT_CONN_OK;
-#[allow(unused_imports)]
-pub use crate::f2::consts::SIFT_DERIVED_READY;
-#[allow(unused_imports)]
-pub use crate::f2::consts::SIFT_DERIVED_STALE;
+pub use crate::f2::consts::{SIFT_CMAP_DIRECT, SIFT_DERIVED_READY, SIFT_DERIVED_STALE};
 pub const SIFT_DIM_RAW_CAP: usize = 16;
-#[allow(unused_imports)]
 pub use crate::f2::consts::SIFT_ENT_ROUTE_HAS_PARTS;
 pub const SIFT_F21_L1_MEAS_ONLY: u64 = 1u64 << 13;
 pub const SIFT_F23_PAIR_JOURNAL: u64 = 1u64 << 35;
@@ -319,46 +299,33 @@ pub const SIFT_F2S_NEED_ALL: u32 = 0x0f;
 pub const SIFT_F2S_NEED_MEMBER: u32 = 1;
 pub const SIFT_F2S_VIEW_NEW: i32 = 0;
 pub const SIFT_F2S_VIEW_TAKEN: i32 = 2;
-pub const SIFT_GONE_ABORT: i32 = 3;
-#[allow(unused_imports)]
-pub use crate::f2::consts::SIFT_L2_HAS_MONTHMAP;
-#[allow(unused_imports)]
-pub use crate::f2::consts::SIFT_L2_HAS_TOPK;
-#[allow(unused_imports)]
-pub use crate::f2::consts::SIFT_L2_REL_OFF;
+
+pub use crate::f2::consts::{
+    SIFT_GONE_ABORT, SIFT_L2_HAS_MONTHMAP, SIFT_L2_HAS_TOPK, SIFT_L2_REL_OFF,
+};
 pub const SIFT_LINEAGE_F_GRANULE_MAP: u32 = 2;
 pub const SIFT_LINEAGE_F_PURE: u32 = 1;
 pub const SIFT_LZ4F_MAGIC: u32 = 0x534C_5A34;
-#[allow(unused_imports)]
-pub use crate::f2::consts::SIFT_PARTENTRY_HAS_TIME0;
-#[allow(unused_imports)]
-pub use crate::f2::consts::SIFT_PARTENTRY_HAS_TIME1;
+pub use crate::f2::consts::{SIFT_PARTENTRY_HAS_TIME0, SIFT_PARTENTRY_HAS_TIME1};
 pub const SIFT_PART_READ_PAGE_SIZE: usize = 8208;
-pub const SIFT_RING_KIND_ORDINAL: i32 = 3;
-#[allow(unused_imports)]
-pub use crate::f2::consts::SIFT_SCOPEREF_ACTIVE;
-#[allow(unused_imports)]
-pub use crate::f2::consts::SIFT_SCOPEREF_LINEAGE;
-#[allow(unused_imports)]
-pub use crate::f2::consts::SIFT_SCOPEREF_PREBUILT;
+
+pub use crate::f2::consts::{
+    SIFT_RING_KIND_ORDINAL, SIFT_SCOPEREF_ACTIVE, SIFT_SCOPEREF_LINEAGE, SIFT_SCOPEREF_PREBUILT,
+};
 pub const SIFT_SCOPE_COW_TARGET_PACKED: u64 = 6 << 20;
 pub const SIFT_SCOPE_COW_VERSION: u32 = 2;
 pub const SIFT_SCOPE_CTREE_VER: u16 = 5;
 pub const SIFT_SCOPE_CTREE_VER_OPT_SPLIT: u16 = 6;
 pub const SIFT_SCOPE_DIM_DICT_NULL: i64 = -1;
 pub const SIFT_SCOPE_DIM_DICT_UNSEEN: i64 = -2;
-#[allow(unused_imports)]
 pub use crate::f2::consts::SIFT_SCOPE_DIM_GROUPS;
 pub const SIFT_SCOPE_DIM_NULL: i64 = i64::MIN;
 pub const SIFT_SCOPE_FRESH: i32 = 0;
-#[allow(unused_imports)]
 pub use crate::f2::consts::SIFT_SCOPE_L1_CAP;
 pub const SIFT_SCOPE_LAYOUT_MEAS: usize = 128;
-#[allow(unused_imports)]
 pub use crate::f2::consts::SIFT_SCOPE_MAP_KEY_BYTES;
 pub const SIFT_SCOPE_MEAS_CAP: usize = 128;
 pub const SIFT_SCOPE_MEMBERS_BATCH: usize = 256;
-#[allow(unused_imports)]
 pub use crate::f2::consts::SIFT_SCOPE_NO_MONTH;
 pub const SIFT_SCOPE_OVERLAY_MAX_PAIR_EDITS: u32 = 2048;
 pub const SIFT_SCOPE_URGENT: i32 = 2;
@@ -366,27 +333,18 @@ pub const SIFT_SDIM_ARR_FLAGS: u8 = 3;
 pub const SIFT_SDIM_DICT: u8 = 1;
 pub const SIFT_SDIM_INT: u8 = 0;
 pub const SIFT_SDIM_KEY_EXISTS: u8 = 2;
-pub const SIFT_SEC_FLAG_INLINE: u16 = 1 << 1;
-pub const SIFT_SEC_FLAG_REQUIRED: u16 = 1;
-#[allow(unused_imports)]
-pub use crate::f2::consts::SIFT_SERVE_DELTA_CUBE;
+
+pub use crate::f2::consts::SIFT_SEC_FLAG_INLINE;
+
+pub use crate::f2::consts::{SIFT_SEC_FLAG_REQUIRED, SIFT_SERVE_DELTA_CUBE};
 pub const SIFT_SLC_MAX_GROUPS: usize = 4;
 pub const SIFT_SLC_MAX_STR: usize = 3;
 pub const SIFT_SLC_MAX_VAL: usize = 2;
-#[allow(unused_imports)]
-pub use crate::abi::consts::SIFT_STAR_MAX_DIMS;
-#[allow(unused_imports)]
-pub use crate::abi::consts::SIFT_STAR_MAX_KEYS;
-#[allow(unused_imports)]
-pub use crate::f2::consts::SIFT_SMETA_DSETS;
-#[allow(unused_imports)]
-pub use crate::f2::consts::SIFT_SMETA_MULTI_TOPK;
-#[allow(unused_imports)]
-pub use crate::f2::consts::SIFT_SMETA_MULTISET;
-#[allow(unused_imports)]
-pub use crate::f2::consts::SIFT_SMETA_NATIVE_V3;
-#[allow(unused_imports)]
-pub use crate::f2::consts::SIFT_SMETA_OPEN_LAZY_TOPK;
+pub use crate::abi::consts::{SIFT_STAR_MAX_DIMS, SIFT_STAR_MAX_KEYS};
+pub use crate::f2::consts::{
+    SIFT_SMETA_DSETS, SIFT_SMETA_MULTI_TOPK, SIFT_SMETA_MULTISET, SIFT_SMETA_NATIVE_V3,
+    SIFT_SMETA_OPEN_LAZY_TOPK,
+};
 pub const STREAM_HASH_MIN: usize = 8;
 pub const STREAM_INIT_CELLS: usize = 64;
 pub const STREAM_MAX_AGGS: usize = 8;

@@ -1,34 +1,24 @@
 //! Rust leaf wrappers & migrated orchestration for `preagg_core_ffi` (replacing `f2_agg_pg_preagg_proj.c`).
-#![allow(unused_imports, dead_code)]
 
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 
-use sift_abi::agg::{
-    SAGG_C_F64, SAGG_C_TEXT, SAGG_COUNT_STAR, SIFT_CELL_INT, SIFT_VEC_LEN, SIFT_VEC_WORDS,
-    SVEC_DATUM, SVEC_STRVIEW,
-};
-use sift_abi::col::SIFT_COLS_INT;
-use sift_abi::pg::{
-    BOOLOID, BYTEAOID, FLOAT8OID, INT2OID, INT4OID, INT8OID, INVALID_BUFFER, JSONBOID, TEXTOID,
-};
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::agg::SAGG_C_TEXT;
+use sift_abi::{SiftErrBuf, SiftStatus};
 
-use crate::f2_part_l0_ffi::zone_verdict::SiftColValue;
-use crate::f2e_f2agg_ffi::leaf_bridge::{
-    A_ARRAY_OP, A_DATUM_OP, A_ENV_GLOBALS, A_EXPR_PRED, A_LIST_OP, A_MCXT_CREATE, A_MCXT_QUERY,
-    A_MEM_ALLOC, A_NODE_UNPACK, A_REL_META, A_REL_OPEN_CLOSE, A_STAT_PHASE, A_STORE_META,
-    A_STR_NODE, A_TYPE_OP, F2AggLeafArgs, call_a, call_b, pg_mcxt_alloc, pg_pfree,
+use crate::agg_core::plan::sift_agg_class;
+use crate::f2::agg::preagg::core::abi::{CPgEnvState, CPgNodeView, CPgRelInfo};
+use crate::f2::storage::l0::zone_verdict::SiftColValue;
+use crate::f2::storage::leaf_bridge::{
+    A_ARRAY_OP, A_ENV_GLOBALS, A_EXPR_PRED, A_LIST_OP, A_MCXT_CREATE, A_MCXT_QUERY, A_NODE_UNPACK,
+    A_REL_META, A_REL_OPEN_CLOSE, A_STAT_PHASE, A_STORE_META, A_STR_NODE, A_TYPE_OP, F2AggLeafArgs,
+    call_a, call_b, pg_mcxt_alloc, pg_pfree,
 };
-use crate::f2e_f2agg_ffi::preagg_core_ffi::abi::{
-    CPgEnvState, CPgNodeView, CPgPlanRelInfo, CPgRelInfo, CSiftDerivedBase, CSiftDerivedPredicate,
-};
-use crate::plan_pg_ffi::sift_agg_class;
 
 use crate::f2::agg::consts::NOT_EXPR;
 
-use crate::r3_col_ffi::am_host_b::sift_r3_pred_key_value_try;
+use crate::col::am::host_b::sift_r3_pred_key_value_try;
 
 pub(crate) unsafe fn sift_pg_pp_note_stat(which: c_int) {
     let mut a = F2AggLeafArgs::default();
@@ -345,13 +335,14 @@ pub(crate) unsafe fn sift_pg_pp_node_view(
 }
 
 #[repr(C)]
-struct CSiftPreaggDictPred {
-    node: *const c_void,
-    attno: i16,
-    typid: u32,
-    typmod: i32,
-    collid: u32,
-    leaf: c_int,
+#[derive(Copy, Clone, Debug)]
+pub struct CSiftPreaggDictPred {
+    pub node: *const c_void,
+    pub attno: i16,
+    pub typid: u32,
+    pub typmod: i32,
+    pub collid: u32,
+    pub leaf: c_int,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -542,9 +533,7 @@ pub(crate) unsafe fn sift_pg_pp_expr_leaf(
             let ptypmod = ru.s[3];
             let mut ph_ok = false;
             let (ph_st, ph_val) = unsafe {
-                crate::f2e_f2agg_ffi::leaf_bridge::pg_placeholder_datum(
-                    ptype, true, &mut ph_ok, err,
-                )
+                crate::f2::storage::leaf_bridge::pg_placeholder_datum(ptype, true, &mut ph_ok, err)
             };
             if ph_st != SiftStatus::Ok || !ph_ok {
                 return false;

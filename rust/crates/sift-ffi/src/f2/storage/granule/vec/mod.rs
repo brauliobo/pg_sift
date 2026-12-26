@@ -1,22 +1,18 @@
 //! Live C-ABI cutover replacing `src/col/granule/vec.c`.
 
 pub mod layout;
-#[allow(unused_imports)]
 pub use layout::*;
 
 use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::f2d_storage_ffi::granule_abi::{
+use crate::f2::storage::abi::granule::{
     CChunk, CExcHeader, CGranuleDict, CGranuleView, SIFT_COL_PAD, SIFT_EXC_MASKED,
 };
-use crate::f2d_storage_ffi::granule_codes_ffi::sift_rs_cc_blob_u32;
-use crate::flip3_f2_storage::codec_ffi::{sift_rs_cc_decode, sift_rs_cc_decode_range};
-use crate::r3_f2_gp_ffi::granule_abi::{
+use crate::f2::storage::abi::granule_gp::{
     CArrayLayout, CGranVecCursor, CKeyPresentHdr, CSiftVec, CStrOwn, CVariantExcEntry,
     CVariantExcStream, SIFT_CENC_ALL_NULL, SIFT_CENC_ALP, SIFT_CENC_ALP_RD, SIFT_CENC_BOOL_BITS,
     SIFT_CENC_DICT_CODE, SIFT_CENC_FIXED16, SIFT_CENC_FLOAT_BSS, SIFT_CENC_FLOAT_RAW,
@@ -32,15 +28,17 @@ use crate::r3_f2_gp_ffi::granule_abi::{
     chunk_keyp, chunk_zeroed, exc_mask_bytes, sift_cc_close, sift_cc_rs_handle,
     sift_r3_mcxt_current, sift_r3_mcxt_switch, vec_cell_size, view_hdr_chunks, vstr_make,
 };
-use crate::r3_f2_gp_ffi::granule_dec_ffi::{
+use crate::f2::storage::codec::core::{sift_rs_cc_decode, sift_rs_cc_decode_range};
+use crate::f2::storage::common::{
+    corrupt_err, err_from_buf, invalid_err, scope_alloc, scope_alloc_t, scope_free, unsupported_err,
+};
+use crate::f2::storage::granule::codes::sift_rs_cc_blob_u32;
+use crate::f2::storage::granule::dec::{
     chunk_cc_open_impl, chunk_close_impl, chunk_dict_impl, chunk_exc_mask_impl, chunk_f8_impl,
     chunk_ints_impl, chunk_open_impl, chunk_rank_advance_impl, chunk_release_strs_impl,
     chunk_row_valid, chunk_strs_own_impl, sift_str_own_free,
 };
-use crate::r3_f2_gp_ffi::{
-    corrupt_err, err_from_buf, invalid_err, scope_alloc, scope_alloc_t, scope_free, unsupported_err,
-};
-use crate::simd_ffi::agg_kern::SiftStrView;
+use crate::sys::simd::agg_kern::SiftStrView;
 
 #[inline]
 fn load_word(bits: *const u8, nbytes: u32, at: u32) -> u64 {

@@ -6,11 +6,10 @@ use core::ptr;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
-use crate::f2d_storage_ffi::err_from_buf;
-use crate::f2d_storage_ffi::f2_tail_ffi::prims::sift_f2s3_tail_mcxt_alloc_in_try;
-use crate::f2e_f2agg_ffi::f2_root_ffi::sift_f2rs_scope_ord_position;
+use crate::f2::storage::common::{err_from_buf, pg_rs_call};
+use crate::f2::storage::root::tail::prims::sift_f2s3_tail_mcxt_alloc_in_try;
+use crate::f2::storage::source_root::sift_f2rs_scope_ord_position;
 use crate::guard::run_ffi;
-use crate::r3_f2_pc_ffi::pg_rs_call;
 
 use super::{
     CPlanCardPart, CSiftPlanSnapshot, sift_f2s3_cache_preagg_get, sift_f2s3_cache_preagg_put_try,
@@ -208,7 +207,6 @@ pub unsafe extern "C" fn sift_plan_scope_map_put(
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_plan_preagg_get`.
 #[allow(clippy::too_many_arguments)]
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_plan_preagg_get(
     snap: *const CSiftPlanSnapshot,
     part_gen: u64,
@@ -241,7 +239,6 @@ pub unsafe extern "C" fn sift_plan_preagg_get(
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_plan_preagg_put`.
 #[allow(clippy::too_many_arguments)]
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_plan_preagg_put(
     snap: *const CSiftPlanSnapshot,
     part_gen: u64,
@@ -278,7 +275,6 @@ pub unsafe extern "C" fn sift_plan_preagg_put(
 
 /// # Safety
 /// `snap` must be valid.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_plan_preagg_set_cov(
     snap: *const CSiftPlanSnapshot,
     part_gen: u64,

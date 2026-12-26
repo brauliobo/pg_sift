@@ -1,36 +1,34 @@
 //! Live C-ABI cutover for `src/col/f2/compact/digest.c`.
 
 use core::ffi::{c_int, c_void};
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 use sift_abi::format::SIFT_F2_FMT_2_4;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_compact::digest::CompactLineageGran;
-use sift_f2_compact::resolved_chain::{event_gran_bloom_lookup, init_gran_blooms_slice};
 use sift_f2_wire::transform_log::SiftTransformState;
 
-use crate::f2d_storage_ffi::abi::{CColIn, SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR, pg_alloc};
-use crate::f2d_storage_ffi::abi_structs::{
+use crate::f2::storage::abi::base::{CColIn, SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR, pg_alloc};
+use crate::f2::storage::abi::structs::{
     CSiftCompactLineageGran, CSiftCompactLineageSrc, CSiftHybClassItem, CSiftHybridCtx,
     CSiftHybridOutGran, CSiftPartSpec, CSiftRowBuf, CSiftTransformEventView, CSiftTransformState,
 };
 use crate::ffi_guard;
-use crate::guard::opt_slice;
 
 const SIFT_GSTATE_HASH_SEED0: u64 = 0x9E37_79B9_7F4A_7C15;
 const SIFT_GSTATE_HASH_SEED1: u64 = 0xBF58_476D_1CE4_E5B9;
 const SIFT_TRANSFORM_VERSION_V2: u16 = 2;
 const SIFT_XFORM_F_COL_LINEAGE: u16 = 512;
 const SIFT_XFORM_STATE_GRAN_FOLD: u16 = 2;
-const SIFT_GSTATE_HAS_DV: u16 = 1 << 0;
-const SIFT_GSTATE_HAS_DELTA: u16 = 1 << 1;
-const SIFT_GSTATE_DV_SETTLED: u16 = 1 << 2;
-const SIFT_GSTATE_EXACT_DIGEST: u16 = 1 << 3;
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_GSTATE_NO_DV_SLICE;
-use crate::f2::storage::abi::consts::COL_IN_SIZE;
-use crate::f2::storage::abi::consts::SIFT_GSTATE_HDR_FOLDED;
+
+use crate::f2::consts::SIFT_GSTATE_HAS_DV;
+
+use crate::f2::consts::SIFT_GSTATE_HAS_DELTA;
+
+use crate::f2::consts::SIFT_GSTATE_DV_SETTLED;
+
+use crate::f2::consts::{SIFT_GSTATE_EXACT_DIGEST, SIFT_GSTATE_NO_DV_SLICE};
+use crate::f2::storage::abi::consts::{COL_IN_SIZE, SIFT_GSTATE_HDR_FOLDED};
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -60,13 +58,13 @@ pub struct CGranuleState {
 const _: () = assert!(core::mem::size_of::<CTransformColDigest>() == 24);
 const _: () = assert!(core::mem::size_of::<CGranuleState>() == 56);
 
-use crate::r3_f2_gp_ffi::f2d_rust_hooks::sift_f2d_hash_bytes_ext;
-use crate::r3_f2_gp_ffi::f2d_rust_hooks_b::{
+use crate::f2::storage::build::hooks::sift_f2d_hash_bytes_ext;
+use crate::f2::storage::build::hooks_b::{
     sift_f2d_meta_resolve_minor_try, sift_f2d_rowbuf_to_col_in,
 };
 
 #[inline]
-unsafe fn sift_f2d_granule_state_serialize_cols_try(
+pub(crate) unsafe fn sift_f2d_granule_state_serialize_cols_try(
     entries: *const c_void,
     nentries: u32,
     cols: *const CTransformColDigest,
@@ -76,7 +74,7 @@ unsafe fn sift_f2d_granule_state_serialize_cols_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        crate::r3_f2_gp_ffi::f2d_rust_hooks_b::sift_f2d_granule_state_serialize_cols_try(
+        crate::f2::storage::build::hooks_b::sift_f2d_granule_state_serialize_cols_try(
             entries,
             nentries,
             cols.cast(),
@@ -88,9 +86,9 @@ unsafe fn sift_f2d_granule_state_serialize_cols_try(
     }
 }
 
-use crate::r3_f2_gp_ffi::f2d_rust_hooks_f::{sift_f2d_cd_att_bit, sift_f2d_f24_ext_write_allowed};
+use crate::f2::storage::build::hooks_f::{sift_f2d_cd_att_bit, sift_f2d_f24_ext_write_allowed};
 
-use crate::f2d_storage_ffi::stor_pg::{sift_f2d_store_delta_attnum, sift_f2d_store_open_try};
+use crate::f2::storage::root::stor_pg::{sift_f2d_store_delta_attnum, sift_f2d_store_open_try};
 
 #[inline]
 fn digest_mix(h0: &mut u64, h1: &mut u64, data: *const u8, len: c_int) {
@@ -200,11 +198,10 @@ unsafe fn digest_one_col(
 /// Called via `SIFT_RS_CALL` trampoline for `sift_col_lineage_write_allowed`.
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_col_lineage_write_allowed`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_lineage_write_allowed(p_0: *mut c_void) -> bool {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call_out(p_0, false, |out, eb| {
+        crate::f2::storage::common::pg_rs_call_out(p_0, false, |out, eb| {
             sift_rs_col_lineage_write_allowed(p_0, out, eb)
         })
     }
@@ -237,7 +234,6 @@ pub unsafe extern "C" fn sift_rs_col_lineage_write_allowed(
 /// Called via `SIFT_RS_CALL` trampoline for `sift_col_digest_cols`.
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_col_digest_cols`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_digest_cols(
     p_0: *mut c_void,
     p_1: *const u8,
@@ -246,7 +242,7 @@ pub unsafe extern "C" fn sift_col_digest_cols(
 ) -> *mut CTransformColDigest {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call_out(p_0, core::ptr::null_mut(), |out, eb| {
+        crate::f2::storage::common::pg_rs_call_out(p_0, core::ptr::null_mut(), |out, eb| {
             sift_rs_col_digest_cols(p_0, p_1, p_2, p_3, out, eb)
         })
     }
@@ -309,7 +305,6 @@ pub unsafe extern "C" fn sift_rs_col_digest_cols(
 /// Called via `SIFT_RS_CALL` trampoline for `sift_col_digest_rowbuf`.
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_col_digest_rowbuf`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_digest_rowbuf(
     p_0: *mut c_void,
     p_1: *mut c_void,
@@ -317,7 +312,7 @@ pub unsafe extern "C" fn sift_col_digest_rowbuf(
 ) -> *mut CTransformColDigest {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call_out(p_0, core::ptr::null_mut(), |out, eb| {
+        crate::f2::storage::common::pg_rs_call_out(p_0, core::ptr::null_mut(), |out, eb| {
             sift_rs_col_digest_rowbuf(p_0, p_1, p_2, out, eb)
         })
     }
@@ -357,7 +352,6 @@ pub unsafe extern "C" fn sift_rs_col_digest_rowbuf(
 
 /// # Safety
 /// `hx`, `items`, and `out` are valid pointers.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_hybrid_match_col_lineage(
     hx: *const c_void,
     items: *const u8,
@@ -471,26 +465,6 @@ pub unsafe extern "C" fn sift_hybrid_match_col_lineage(
     }
 }
 
-/// # Safety
-/// Called via `SIFT_RS_CALL` trampoline for `sift_xform_build_folded_gs`.
-/// # Safety
-/// Caller upholds C-ABI invariants for `sift_xform_build_folded_gs`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_xform_build_folded_gs(
-    p_0: *const c_void,
-    p_1: u32,
-    p_2: *const u8,
-) -> *mut c_void {
-    // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
-    unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call_out(
-            core::ptr::null_mut(),
-            core::ptr::null_mut(),
-            |out, eb| sift_rs_xform_build_folded_gs(p_0, p_1, p_2, out, eb),
-        )
-    }
-}
-
 pub unsafe extern "C" fn sift_rs_xform_build_folded_gs(
     ev: *const c_void,
     nsrcs: u32,
@@ -559,13 +533,13 @@ pub unsafe extern "C" fn sift_rs_xform_build_folded_gs(
             let dv_gen = st.dv_gen;
             entries.push(CGranuleState {
                 slot: src_base[sidx as usize] + gran,
-                flags: SIFT_GSTATE_HAS_DELTA
+                flags: (SIFT_GSTATE_HAS_DELTA
                     | SIFT_GSTATE_EXACT_DIGEST
                     | if dv_gen != 0 {
                         SIFT_GSTATE_HAS_DV | SIFT_GSTATE_DV_SETTLED
                     } else {
                         0
-                    },
+                    }) as u16,
                 pad0: 0,
                 dv_gen,
                 delta_cut: st.delta_cut,
@@ -598,69 +572,5 @@ pub unsafe extern "C" fn sift_rs_xform_build_folded_gs(
     })
 }
 
-/// # Safety
-/// `ptr` holds `n` entries for as long as the slice is used.
-unsafe fn states_slice<'a>(ptr: *const CSiftTransformState, n: u32) -> &'a [SiftTransformState] {
-    // SAFETY: `CSiftTransformState` and the wire `SiftTransformState` share one `repr(C)` layout.
-    unsafe { opt_slice(ptr.cast::<SiftTransformState>(), n as usize) }
-}
-
 const _: () = assert!(size_of::<CSiftTransformState>() == size_of::<SiftTransformState>());
 const _: () = assert!(size_of::<CSiftCompactLineageGran>() == size_of::<CompactLineageGran>());
-
-/// # Safety
-/// `ev` is null or valid `SiftTransformEventView`; `found_out` is nullable.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_xform_event_gran_bloom(
-    ev: *const c_void,
-    src_idx: u32,
-    src_granule: u32,
-    found_out: *mut bool,
-) -> u64 {
-    let (bloom, found) = if let Some(evr) =
-        // SAFETY: `ev` is null or valid `SiftTransformEventView`.
-        unsafe { ev.cast::<CSiftTransformEventView>().as_ref() }
-    {
-        // SAFETY: the view holds `nstates` states while `ev` is borrowed.
-        let states = unsafe { states_slice(evr.states, evr.hdr.nstates) };
-        event_gran_bloom_lookup(evr.hdr.version, evr.hdr.flags, states, src_idx, src_granule)
-    } else {
-        (0, false)
-    };
-    if !found_out.is_null() {
-        // SAFETY: `found_out` is writable.
-        unsafe { *found_out = found };
-    }
-    bloom
-}
-
-/// # Safety
-/// `ev` and `gmap` are nullable/valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_xform_init_gran_blooms(
-    ev: *const c_void,
-    gmap: *mut u8,
-    ng: u32,
-) -> *mut u64 {
-    if ev.is_null() || gmap.is_null() || ng == 0 {
-        return ptr::null_mut();
-    }
-    // SAFETY: `ev` points to a valid `SiftTransformEventView`.
-    let evr = unsafe { &*ev.cast::<CSiftTransformEventView>() };
-    // SAFETY: the view holds `nstates` states while `ev` is borrowed.
-    let states = unsafe { states_slice(evr.states, evr.hdr.nstates) };
-    // SAFETY: `gmap` holds `ng` entries of the `repr(C)` layout `CompactLineageGran` shares.
-    let gmap_rs =
-        unsafe { slice::from_raw_parts_mut(gmap.cast::<CompactLineageGran>(), ng as usize) };
-    let Some(blooms_vec) = init_gran_blooms_slice(evr.hdr.version, evr.hdr.flags, states, gmap_rs)
-    else {
-        return ptr::null_mut();
-    };
-    // SAFETY: allocates zeroed blooms array in CurrentMemoryContext.
-    let blooms = unsafe { pg_alloc(ptr::null_mut(), blooms_vec.len() * 8, true) }.cast::<u64>();
-    if !blooms.is_null() {
-        // SAFETY: `blooms` holds `blooms_vec.len()` writable `u64`s.
-        unsafe { ptr::copy_nonoverlapping(blooms_vec.as_ptr(), blooms, blooms_vec.len()) };
-    }
-    blooms
-}

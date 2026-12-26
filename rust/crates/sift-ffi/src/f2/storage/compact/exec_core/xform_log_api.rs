@@ -5,27 +5,25 @@ use core::ffi::{c_int, c_void};
 use core::mem::zeroed;
 use core::ptr;
 
-use crate::f2d_storage_ffi::abi::CExtent;
-use crate::f2d_storage_ffi::abi_structs::{CSiftPart, CSiftTransformEventView};
-use crate::f2d_storage_ffi::xform_batch_ffi::{
-    sift_rs_xform_read_cached_part_ev, sift_rs_xform_read_event_full, sift_rs_xform_read_part_ev,
-};
-use crate::f2d_storage_ffi::xform_draft_ffi::CSiftTransformDraft;
-use crate::f2d_storage_ffi::xform_gc_ffi::{
+use crate::f2::storage::abi::base::CExtent;
+use crate::f2::storage::abi::structs::{CSiftPart, CSiftTransformEventView};
+use crate::f2::storage::common::{pg_rs_call, pg_rs_call_out};
+use crate::f2::storage::compact::xform::sift_rs_xform_find_output;
+use crate::f2::storage::compact::xform_batch::sift_rs_xform_read_part_ev;
+use crate::f2::storage::compact::xform_draft::CSiftTransformDraft;
+use crate::f2::storage::compact::xform_gc::{
     sift_rs_xform_move_event_full, sift_rs_xform_part_blocks_full, sift_rs_xform_prune_full,
     sift_rs_xform_verify_full,
 };
-use crate::f2d_storage_ffi::xform_log_ffi::{
+use crate::f2::storage::compact::xform_log::{
     CSiftTransformPrepared, CSiftU64SetPrefix, sift_rs_xform_encode_inline_full,
     sift_rs_xform_finish_prepared, sift_rs_xform_prepare_batch_full,
     sift_rs_xform_write_root_merged_part,
 };
-use crate::f2d_storage_ffi::xform_ops_ffi::sift_rs_xform_max_seq_at_ver;
-use crate::f2d_storage_ffi::xform_root_cache_ffi::{
+use crate::f2::storage::compact::xform_ops::sift_rs_xform_max_seq_at_ver;
+use crate::f2::storage::compact::xform_root_cache::{
     CSiftManifestScopeRef, CSiftTransformDirEntry, CSiftTransformOutEntry, CSiftTransformRootView,
 };
-use crate::r3_f2_pc_ffi::compact_xform_ffi::sift_rs_xform_find_output;
-use crate::r3_f2_pc_ffi::{pg_rs_call, pg_rs_call_out};
 
 use super::xform_lineage_api::sift_xform_pg_visit;
 pub(crate) use super::xform_rcache_api::{
@@ -40,16 +38,13 @@ thread_local! {
     static DEP_HINT_VAL: Cell<bool> = const { Cell::new(false) };
 }
 
-#[inline]
-unsafe fn sift_f2s_bridge_needed(rel: *mut c_void) -> bool {
-    unsafe { crate::f2::scope::store::bridge_rt::sift_f2s_bridge_needed(rel) }
-}
+use crate::f2::storage::compact::exec_core::batch_api::sift_f2s_bridge_needed;
 
 #[inline]
 unsafe fn sift_f2s_lineage_has_consumers(rel: *mut c_void) -> bool {
     unsafe { crate::f2::scope::store::bridge_rt::sift_f2s_lineage_has_consumers(rel) }
 }
-use crate::f2d_storage_ffi::compact_core_ffi::f2cv_op::{
+use crate::f2::storage::compact::exec_core::f2cv_op::{
     sift_transform_has_preagg, sift_xform_pg_has_scope_dep, sift_xform_pg_rel_id,
 };
 
@@ -76,49 +71,13 @@ pub extern "C" fn sift_transform_dep_hint_end() {
 
 /// # Safety
 /// `rel` must be a valid open PostgreSQL `Relation`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_transform_needed(rel: *mut c_void) -> bool {
     // SAFETY: queries preagg and scope bridge state on `rel`.
     unsafe { sift_transform_has_preagg(rel) || sift_f2s_bridge_needed(rel) }
 }
 
 /// # Safety
-/// Caller upholds PostgreSQL C-ABI invariants for `sift_transform_read_event`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_transform_read_event(
-    rel: *mut c_void,
-    e: *const CSiftTransformDirEntry,
-    load_corrs: bool,
-    out: *mut CSiftTransformEventView,
-) -> bool {
-    // SAFETY: zero live `Drop` locals across `pg_rs_call_out`.
-    unsafe {
-        pg_rs_call_out(rel, false, |ok, eb| {
-            sift_rs_xform_read_event_full(rel, e, load_corrs, out, ok, eb)
-        })
-    }
-}
-
-/// # Safety
-/// Caller upholds PostgreSQL C-ABI invariants for `sift_transform_read_cached_part_event`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_transform_read_cached_part_event(
-    rel: *mut c_void,
-    part_gen: u64,
-    header_blk: u32,
-    out: *mut CSiftTransformEventView,
-) -> bool {
-    // SAFETY: zero live `Drop` locals across `pg_rs_call_out`.
-    unsafe {
-        pg_rs_call_out(rel, false, |ok, eb| {
-            sift_rs_xform_read_cached_part_ev(rel, part_gen, header_blk, out, ok, eb)
-        })
-    }
-}
-
-/// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_transform_read_part_event`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_transform_read_part_event(
     rel: *mut c_void,
     part: *const CSiftPart,
@@ -246,7 +205,6 @@ pub unsafe extern "C" fn sift_transform_prepare_batch(
 
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_transform_commit`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_transform_commit(
     rel: *mut c_void,
     prep: *mut CSiftTransformPrepared,
@@ -257,7 +215,6 @@ pub unsafe extern "C" fn sift_transform_commit(
 
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_transform_abort`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_transform_abort(rel: *mut c_void, prep: *mut CSiftTransformPrepared) {
     // SAFETY: zero live `Drop` locals across `pg_rs_call`.
     unsafe {

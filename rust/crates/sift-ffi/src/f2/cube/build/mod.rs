@@ -85,7 +85,7 @@ const fn scope_min_slice_rows(nrows: u32) -> u32 {
 }
 
 #[inline]
-const fn scope_independent_slices(flags: u32, time_leaf: i16) -> bool {
+pub(crate) const fn scope_independent_slices(flags: u32, time_leaf: i16) -> bool {
     (flags & (SIFT_SMETA_L1_MEAS_ONLY | SIFT_SMETA_DUAL_EXCL)) == SIFT_SMETA_L1_MEAS_ONLY
         && time_leaf < 0
 }
@@ -140,7 +140,7 @@ pub unsafe extern "C" fn sift_rs_f2a_scope_build_begin(
         sift_f2a_bld_spec_snap(spec, sp.as_mut_ptr());
         sp.assume_init()
     };
-    if u32::from(sp.ntopk_rings) > SIFT_SCOPE_TOPK_RINGS_CAP
+    if u32::from(sp.ntopk_rings) > SIFT_SCOPE_TOPK_RINGS_CAP as u32
         || (sp.ntopk_rings > 1 && sp.time_leaf < 0)
     {
         let msg = format!(

@@ -21,13 +21,13 @@ pub use sift_abi::format::{
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
-use crate::f2d_storage_ffi::abi::{CColIn, CColPred};
-use crate::f2d_storage_ffi::granule_abi::{
+use crate::f2::storage::abi::base::{CColIn, CColPred};
+use crate::f2::storage::abi::granule::{
     CChunk, CChunkRef, CExcHeader, CFsstChunk, CGranuleDict, CGranulePartDict, CGranuleView,
     CStringInfoData,
 };
 use crate::shred::SiftLikeNeedle;
-use crate::simd_ffi::agg_kern::SiftStrView;
+use crate::sys::simd::agg_kern::SiftStrView;
 
 /// Exact C-ABI mirror of `SiftColDef` (`src/col/api/leaf.h`, 40 bytes).
 #[repr(C)]
@@ -170,36 +170,30 @@ pub(crate) fn part_dict_zstd(pd: &CGranulePartDict) -> *const c_void {
 pub const SIFT_CHUNK_RAW_MAX: u32 = 1_073_741_815;
 pub use crate::f2::storage::abi::consts::SIFT_CHUNK_WIDE_STR_MIN;
 pub const SIFT_DICT_GRANULE_MAX: u32 = 65536;
-pub const SIFT_DICT_PART_MAX: u64 = 1 << 20;
+
+pub use crate::f2::consts::SIFT_DICT_PART_MAX;
 pub const SIFT_EXC_SPARSE_MAX: u32 = 511;
 pub const SIFT_EXC_MASK_WORDS: usize = 128;
 pub const SIFT_EXC_MASK_MIN_ROWS: i32 = 2048;
-pub const SIFT_NULL_SPARSE_MAX_DIV: i32 = 16;
 
-pub use crate::f2::storage::abi::consts::SIFT_CHUNK_ALL_NULL;
-pub use crate::f2::storage::abi::consts::SIFT_CHUNK_ALL_VALID;
-pub use crate::f2::storage::abi::consts::SIFT_CHUNK_COMPRESSED;
-pub use crate::f2::storage::abi::consts::SIFT_CHUNK_ELEMS;
-pub use crate::f2::storage::abi::consts::SIFT_CHUNK_GROUP_SHIFT;
-pub use crate::f2::storage::abi::consts::SIFT_CHUNK_HAS_KINDS;
-pub use crate::f2::storage::abi::consts::SIFT_CHUNK_HAS_OVERFLOW;
+pub use crate::f2::consts::SIFT_NULL_SPARSE_MAX_DIV;
+
+pub use crate::f2::storage::abi::consts::{
+    SIFT_CHUNK_ALL_NULL, SIFT_CHUNK_ALL_VALID, SIFT_CHUNK_COMPRESSED, SIFT_CHUNK_ELEMS,
+    SIFT_CHUNK_GROUP_SHIFT, SIFT_CHUNK_HAS_KINDS, SIFT_CHUNK_HAS_OVERFLOW,
+};
 
 pub use crate::f2::storage::abi::consts::SIFT_CHUNK_OWN_RAW;
 pub const SIFT_CHUNK_OWN_VALID: u8 = 2;
 pub const SIFT_CHUNK_OWN_EXC: u8 = 4;
 
-#[allow(unused_imports)]
-pub use crate::abi::consts::SIFT_ENC_NONNULL_SPARSE;
-#[allow(unused_imports)]
-pub use crate::abi::consts::SIFT_ENC_NULL_SPARSE;
-pub use crate::f2::storage::abi::consts::SIFT_ENC_KEY_ALL_ABSENT;
-pub use crate::f2::storage::abi::consts::SIFT_ENC_KEY_ALL_PRESENT;
-pub use crate::f2::storage::abi::consts::SIFT_ENC_MASK;
-pub use crate::f2::storage::abi::consts::SIFT_ENC_PART_DICT;
+pub use crate::abi::consts::{SIFT_ENC_NONNULL_SPARSE, SIFT_ENC_NULL_SPARSE};
+pub use crate::f2::storage::abi::consts::{
+    SIFT_ENC_KEY_ALL_ABSENT, SIFT_ENC_KEY_ALL_PRESENT, SIFT_ENC_MASK, SIFT_ENC_PART_DICT,
+};
 pub const SIFT_ENC_KEY_EQ_VALID: u16 = 8192;
 pub const SIFT_ENC_KEY_HAS_MASK: u16 = 16384;
-pub use crate::f2::storage::abi::consts::SIFT_ENC_FRAMED;
-pub use crate::f2::storage::abi::consts::SIFT_ENC_KEY_ANY;
+pub use crate::f2::storage::abi::consts::{SIFT_ENC_FRAMED, SIFT_ENC_KEY_ANY};
 
 pub const SIFT_CENC_INT_FOR: u16 = 2;
 pub const SIFT_CENC_INT_DELTA: u16 = 3;
@@ -207,8 +201,7 @@ pub const SIFT_CENC_INT_CONST: u16 = 4;
 pub use crate::f2::storage::abi::consts::SIFT_CENC_DICT_CODE;
 pub const SIFT_CENC_STR_INLINE: u16 = 6;
 pub const SIFT_CENC_FLOAT_RAW: u16 = 7;
-pub use crate::f2::storage::abi::consts::SIFT_CENC_ALL_NULL;
-pub use crate::f2::storage::abi::consts::SIFT_CENC_LIST_LEN;
+pub use crate::f2::storage::abi::consts::{SIFT_CENC_ALL_NULL, SIFT_CENC_LIST_LEN};
 pub const SIFT_CENC_BOOL_BITS: u16 = 10;
 pub const SIFT_CENC_NUM64: u16 = 11;
 pub const SIFT_CENC_NUM128: u16 = 12;
@@ -218,33 +211,20 @@ pub const SIFT_CENC_RLE: u16 = 15;
 pub const SIFT_CENC_ALP: u16 = 16;
 pub const SIFT_CENC_STR_VIEW: u16 = 18;
 pub const SIFT_CENC_FLOAT_BSS: u16 = 20;
-pub use crate::f2::storage::abi::consts::SIFT_CENC_FIXED16;
-pub use crate::f2::storage::abi::consts::SIFT_CENC_KEY_PRESENT;
-pub use crate::f2::storage::abi::consts::SIFT_CENC_STR_BLOCK;
-pub use crate::f2::storage::abi::consts::SIFT_CENC_STR_FSST;
+pub use crate::f2::storage::abi::consts::{
+    SIFT_CENC_FIXED16, SIFT_CENC_KEY_PRESENT, SIFT_CENC_STR_BLOCK, SIFT_CENC_STR_FSST,
+};
 pub const SIFT_CENC_ALP_RD: u16 = 25;
 pub use crate::f2::storage::abi::consts::SIFT_CENC_STR_PROMO;
 
-#[allow(unused_imports)]
 pub use crate::abi::consts::SIFT_CHINT_F4;
-#[allow(unused_imports)]
-pub use crate::f2::consts::SIFT_CHINT_DOC_PRESENT;
-#[allow(unused_imports)]
-pub use crate::f2::consts::SIFT_CHINT_KEY_PRESENT;
-#[allow(unused_imports)]
-pub use crate::f2::consts::SIFT_CHINT_LIST;
-pub use crate::f2::storage::abi::consts::SIFT_CHINT_AUTO;
-pub use crate::f2::storage::abi::consts::SIFT_CHINT_BOOL;
-pub use crate::f2::storage::abi::consts::SIFT_CHINT_INTERVAL;
-pub use crate::f2::storage::abi::consts::SIFT_CHINT_NUM64;
-pub use crate::f2::storage::abi::consts::SIFT_CHINT_NUM128;
-pub use crate::f2::storage::abi::consts::SIFT_CHINT_UUID;
-pub use crate::f2::storage::abi::consts::SIFT_CHINT_VIEW;
+pub use crate::f2::consts::{SIFT_CHINT_DOC_PRESENT, SIFT_CHINT_KEY_PRESENT, SIFT_CHINT_LIST};
+pub use crate::f2::storage::abi::consts::{
+    SIFT_CHINT_AUTO, SIFT_CHINT_BOOL, SIFT_CHINT_INTERVAL, SIFT_CHINT_NUM64, SIFT_CHINT_NUM128,
+    SIFT_CHINT_UUID, SIFT_CHINT_VIEW,
+};
 
-#[allow(unused_imports)]
-pub use crate::abi::consts::SIFT_TIER_COLD_L2;
-#[allow(unused_imports)]
-pub use crate::abi::consts::SIFT_TIER_WARM_L1;
+pub use crate::abi::consts::{SIFT_TIER_COLD_L2, SIFT_TIER_WARM_L1};
 
 pub use crate::f2::storage::abi::consts::SIFT_CCM_LAYER;
 
@@ -272,12 +252,13 @@ pub const SIFT_ALP_RD_MAX_LEFT: i32 = 16;
 pub const SIFT_ALPRD_HAS_EXC: u8 = 1;
 pub const SIFT_ALPRD_MAX_TZ: u32 = 48;
 
-pub use crate::f2::storage::abi::consts::SIFT_CFILT_ALL_FALSE;
-pub use crate::f2::storage::abi::consts::SIFT_CFILT_ALL_TRUE;
-pub use crate::f2::storage::abi::consts::SIFT_CFILT_BITS;
-pub use crate::f2::storage::abi::consts::SIFT_CFILT_UNSUPPORTED;
-pub const SIFT_CFILT_WORDS: usize = SIFT_GRANULE_ROWS / 64;
-pub const SIFT_CFILT_DENSE_WORDS: usize = SIFT_CFILT_WORDS + 8;
+pub use crate::f2::storage::abi::consts::{
+    SIFT_CFILT_ALL_FALSE, SIFT_CFILT_ALL_TRUE, SIFT_CFILT_BITS, SIFT_CFILT_UNSUPPORTED,
+};
+
+pub use crate::f2::consts::SIFT_CFILT_WORDS;
+
+pub use crate::f2::consts::SIFT_CFILT_DENSE_WORDS;
 
 pub const SIFT_CF_FALSE: c_int = 0;
 pub const SIFT_CF_TRUE: c_int = 1;
@@ -294,17 +275,17 @@ pub const SIFT_CT_NSET: c_int = 8;
 pub const SIFT_LIKE_YES: c_int = 1;
 pub const SIFT_LIKE_MAYBE: c_int = 2;
 
-pub use crate::f2::storage::abi::consts::SIFT_SEL_SLACK;
-pub use crate::f2::storage::abi::consts::SIFT_VEC_ALIGN;
-pub use crate::f2::storage::abi::consts::SIFT_VEC_PAD;
+pub use crate::f2::storage::abi::consts::{SIFT_SEL_SLACK, SIFT_VEC_ALIGN, SIFT_VEC_PAD};
 
 pub const SIFT_MASK_ALL_ZERO: c_int = 0;
-pub const SIFT_MASK_ALL_ONE: c_int = 1;
-pub const SIFT_MASK_BITS: c_int = 2;
+
+pub use crate::f2::consts::SIFT_MASK_ALL_ONE;
+
+pub use crate::f2::consts::SIFT_MASK_BITS;
 
 pub const SIFT_STR_MEMO_MAX: usize = 8;
 
-pub const SIFT_CFSTAT_PACKED_PASSES: c_int = 0;
+pub use crate::f2::consts::SIFT_CFSTAT_PACKED_PASSES;
 pub const SIFT_CFSTAT_FULL_DECODED_ARRAYS: c_int = 1;
 pub const SIFT_CFSTAT_BLOCKS_TOUCHED: c_int = 2;
 pub const SIFT_CFSTAT_BLOCKS_DECODED: c_int = 3;
@@ -355,11 +336,11 @@ pub fn exc_mask_bytes(flags: u16) -> usize {
 pub fn exc_block_len(h: &CExcHeader) -> u64 {
     let hdr = core::mem::size_of::<CExcHeader>() as u64;
     if (h.flags & 2) != 0 {
-        hdr + crate::r3_f2_gp_ffi::maxalign_u64(h.payload_bytes as u64)
+        hdr + crate::f2::storage::common::maxalign_u64(h.payload_bytes as u64)
     } else {
         hdr + exc_mask_bytes(h.flags) as u64
             + (h.n_entries as u64 + 1) * core::mem::size_of::<CVariantExcEntry>() as u64
-            + crate::r3_f2_gp_ffi::maxalign_u64(h.payload_bytes as u64)
+            + crate::f2::storage::common::maxalign_u64(h.payload_bytes as u64)
     }
 }
 
@@ -692,8 +673,7 @@ pub struct CArenaScope {
     pub jmp: *mut c_void,
 }
 
-pub use crate::f2d_storage_ffi::stor_pg::sift_r3_cf_cc_note;
-pub use crate::r3_col_ffi::gran_host::{
+pub use crate::col::gran::host::{
     sift_r3_alloc_aligned, sift_r3_alp_put_try, sift_r3_arena_enter, sift_r3_arena_fill_err,
     sift_r3_arena_leave, sift_r3_arena_scoped, sift_r3_bytes_to_bits,
     sift_r3_cc_decode_strs_dict_try, sift_r3_cc_open_rows_try, sift_r3_cfilt_shm_ensure,
@@ -702,6 +682,7 @@ pub use crate::r3_col_ffi::gran_host::{
     sift_r3_f2_str_verdict_try, sift_r3_fsst_put_table_try, sift_r3_granule_part_dict_try,
     sift_r3_mask_to_sel16, sift_r3_memo_owns, sift_r3_part_buf_append, sift_r3_sb_char,
 };
+pub use crate::f2::storage::root::stor_pg::sift_r3_cf_cc_note;
 
 unsafe extern "C" {
     #[link_name = "sift_cfstr_memo_active"]
@@ -716,7 +697,7 @@ unsafe extern "C" {
     ) -> SiftStatus;
 }
 
-pub use crate::core_runtime::codec_bridge_ffi::{sift_cc_close, sift_cc_rs_handle};
+pub use crate::sys::runtime::codec_bridge::{sift_cc_close, sift_cc_rs_handle};
 
 /// Typed wrapper over `sift_cfstr_memo_active` matching `f2d_storage_ffi`'s `*const c_void` extern.
 ///
@@ -728,7 +709,7 @@ pub unsafe fn sift_cfstr_memo_active() -> *mut CStrMemo {
 }
 
 pub use crate::codec_policy::sift_cc_policy_default;
-pub use crate::flip3_f2_storage::granule_float_ffi::{sift_alp_npatch, sift_f8_est_alp};
+pub use crate::f2::storage::codec::granule_float::{sift_alp_npatch, sift_f8_est_alp};
 
 /// # Safety
 /// Caller upholds `sift_colz_decompress` invariants.
@@ -741,13 +722,7 @@ pub unsafe fn sift_colz_decompress(
     dst_len: usize,
 ) -> bool {
     unsafe {
-        crate::r3_col_ffi::compress::sift_colz_decompress(
-            alg,
-            src.cast(),
-            src_len,
-            dst.cast(),
-            dst_len,
-        )
+        crate::col::compress::sift_colz_decompress(alg, src.cast(), src_len, dst.cast(), dst_len)
     }
 }
 
@@ -755,7 +730,7 @@ pub unsafe fn sift_colz_decompress(
 /// Caller upholds `sift_f2_undecided` invariants.
 #[inline]
 pub unsafe fn sift_f2_undecided(def: *const CR3ColDef, p: *const CColPred) -> bool {
-    unsafe { crate::f2e_f2agg_ffi::pred::eval::sift_f2_undecided(def.cast(), p.cast()) }
+    unsafe { crate::f2::agg::source::pred::eval::sift_f2_undecided(def.cast(), p.cast()) }
 }
 
 /// # Safety
@@ -805,7 +780,7 @@ pub unsafe fn sift_fsst_decode(t: *const c_void, coded: *const u8, len: u32, out
 #[inline]
 pub unsafe fn sift_r3_mcxt_current() -> *mut c_void {
     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    unsafe { crate::r3_f1_bm_ffi::abi::sift_r3_mcxt_current().cast() }
+    unsafe { crate::f1::abi::bm::sift_r3_mcxt_current().cast() }
 }
 
 /// Bridges `sift_r3_mcxt_switch` through the canonical `r3_f1_bm_ffi::abi` declaration.
@@ -815,7 +790,7 @@ pub unsafe fn sift_r3_mcxt_current() -> *mut c_void {
 #[inline]
 pub unsafe fn sift_r3_mcxt_switch(cx: *mut c_void) -> *mut c_void {
     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    unsafe { crate::r3_f1_bm_ffi::abi::sift_r3_mcxt_switch(cx.cast()).cast() }
+    unsafe { crate::f1::abi::bm::sift_r3_mcxt_switch(cx.cast()).cast() }
 }
 
 /// Constructs an inline/pointer `SiftStrView` matching `sift_vstr_make`.

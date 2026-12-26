@@ -9,33 +9,32 @@ use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_part::rel_view::LeafCensusC;
 use sift_f2_wire::caps::SIFT_FORMAT2_MAJOR;
-use sift_f2_wire::tags::SiftSectionTag;
 use sift_host::SiftError;
 
-use crate::f2_derived_compact_ffi::compact::sift_compact_pressure_target;
-use crate::f2_fsm_manifest_ffi::CSiftPartTailView;
-use crate::f2_fsm_manifest_ffi::core_io_ops::sift_f2_block_extent_name;
-use crate::f2_fsm_manifest_ffi::f2_rt_inspect::{inspect_free_inner, inspect_partitions_with};
-use crate::f2_fsm_manifest_ffi::f2_rt_walk::{CSiftF2BlockWalk, walk_blocks_inner};
-use crate::f2_fsm_manifest_ffi::fsm_check::sift_rs_fsm_effective_high_water;
-use crate::f2_fsm_manifest_ffi::mf_rt_aux::read_parts_bounded_inner;
-use crate::f2_fsm_manifest_ffi::mf_rt_read::read_range_guarded;
-use crate::f2_fsm_manifest_ffi::mf_rt_tail::part_tail_read_inner;
-use crate::f2d_storage_ffi::abi::pg_free;
-use crate::f2d_storage_ffi::abi_structs::{CSiftPart, CSiftPartDesc, CSiftPartitionEntry};
-use crate::f2d_storage_ffi::f2_root_host::F2rCall;
-use crate::f2d_storage_ffi::f2_root_maint_ffi::inspect::{
-    sift_f2s3_insp_block_cause_rs, sift_f2s3_insp_cat_name_rs,
-};
-use crate::f2d_storage_ffi::f2_root_rel_ffi::meta_ops::read_meta_inner;
-use crate::f2d_storage_ffi::granules_api::{
+use crate::f2::manifest::common::CSiftPartTailView;
+use crate::f2::manifest::core_io_ops::sift_f2_block_extent_name;
+use crate::f2::manifest::fsm_check::sift_rs_fsm_effective_high_water;
+use crate::f2::manifest::fsm_quarantine::sift_rs_fsm_shrink_block;
+use crate::f2::manifest::mf_rt_aux::read_parts_bounded_inner;
+use crate::f2::manifest::mf_rt_read::read_range_guarded;
+use crate::f2::manifest::mf_rt_tail::part_tail_read_inner;
+use crate::f2::manifest::rt_inspect::{inspect_free_inner, inspect_partitions_with};
+use crate::f2::manifest::rt_walk::{CSiftF2BlockWalk, walk_blocks_inner};
+use crate::f2::storage::abi::base::pg_free;
+use crate::f2::storage::abi::structs::{CSiftPart, CSiftPartDesc, CSiftPartitionEntry};
+use crate::f2::storage::compact::core::sift_compact_pressure_target;
+use crate::f2::storage::granule::api::{
     sift_f2_granules_emit_part, sift_f2_granules_walk_manifest,
 };
+use crate::f2::storage::part::base::format_exports::sift_r3_part_open_desc;
+use crate::f2::storage::part::base::read::sift_r3_part_blocks;
+use crate::f2::storage::part::base::sift_part_section;
+use crate::f2::storage::root::host::F2rCall;
+use crate::f2::storage::root::maint::inspect::{
+    sift_f2s3_insp_block_cause_rs, sift_f2s3_insp_cat_name_rs,
+};
+use crate::f2::storage::root::rel::meta_ops::read_meta_inner;
 use crate::guard::{host_try, run_ffi};
-use crate::r3_f2_fm_ffi::fsm_quarantine::sift_rs_fsm_shrink_block;
-use crate::r3_f2_gp_ffi::f2_part_ffi::format_exports::sift_r3_part_open_desc;
-use crate::r3_f2_gp_ffi::f2_part_ffi::read::sift_r3_part_blocks;
-use crate::r3_f2_gp_ffi::f2_part_ffi::sift_part_section;
 
 const SIFT_SQL_SPACE: c_int = 0;
 const SIFT_SQL_EXTENTS: c_int = 1;
@@ -51,12 +50,7 @@ const SIFT_SQL_WORKER_HISTORY: c_int = 13;
 const SIFT_SQL_REFRESH: c_int = 14;
 const SIFT_SQL_CLUSTERING: c_int = 15;
 
-#[allow(unused_imports)]
-use crate::f2::consts::SEC_PREAGG;
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_BLK_SLAB_FREE;
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_BLK_STRUCT_PENDING;
+use crate::f2::consts::{SEC_PREAGG, SIFT_BLK_SLAB_FREE, SIFT_BLK_STRUCT_PENDING};
 use sift_abi::format::SIFT_PART_EXT_PREAGG;
 
 #[repr(C)]

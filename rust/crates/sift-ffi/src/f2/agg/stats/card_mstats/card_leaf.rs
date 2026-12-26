@@ -7,9 +7,7 @@ use core::mem::size_of;
 use core::ptr;
 
 use sift_abi::ffi::CSiftCardZone;
-use sift_abi::format::{
-    SIFT_ZONE_FLOAT, SIFT_ZONE_KEY_ALL_ABSENT, SIFT_ZONE_KEY_ALL_PRESENT, SIFT_ZONE_NONE,
-};
+use sift_abi::format::{SIFT_ZONE_KEY_ALL_ABSENT, SIFT_ZONE_KEY_ALL_PRESENT};
 use sift_abi::{HostMemCtx, SiftErrBuf};
 use sift_f2_agg::card_fold::scale_card_leaf_counts;
 
@@ -19,20 +17,19 @@ use super::card::{
     card_open_part, choose_parts,
 };
 use crate::agg_plan_ffi::cost::SiftCardStatsView;
-use crate::f2_part_l0_ffi::zone_verdict::SiftZone;
-use crate::f2e_f2agg_ffi::card_shm::card_shm_update_col_impl;
-use crate::f2e_f2agg_ffi::colstat::CRelFileLocator;
-use crate::f2e_f2agg_ffi::scan_fill_ffi::pg_scan_host::{
+use crate::f2::agg::abi_readers::{part_hdr_dims, sec_len};
+use crate::f2::agg::common::{err_failed, err_status, host_alloc_in};
+use crate::f2::agg::scan::fill::pg_scan_host::{
     CF2ScanRelMeta, mcxt_cur, mcxt_switch, pg_rel_close, pg_rel_open, sift_f2e_pg_part_read_sec,
     sift_host_pg_mcxt_create_small, sift_host_pg_mcxt_delete, sift_pg_card_op,
     sift_pg_scan_rel_meta,
 };
-use crate::f2e_f2agg_ffi::{host_alloc_in, part_hdr_dims, sec_len};
-use crate::r3_f2_gp_ffi::f2_part_ffi::read::sift_part_section;
-use crate::r3_f2_pc_ffi::pg_rs_call;
-use crate::r3_f2as_ffi::{err_failed, err_status};
+use crate::f2::agg::stats::card_shm::card_shm_update_col_impl;
+use crate::f2::agg::stats::colstat::CRelFileLocator;
+use crate::f2::storage::common::pg_rs_call;
+use crate::f2::storage::l0::zone_verdict::SiftZone;
+use crate::f2::storage::part::base::read::sift_part_section;
 
-#[allow(unused_imports)]
 use crate::abi::consts::SIFT_CSTAT_HAS_RANGE;
 use crate::f2::agg::consts::SIFT_CARD_HIST_BUCKETS;
 const SIFT_CSTAT_HAS_KEY_PRESENT: u16 = 1 << 2;
@@ -41,7 +38,6 @@ const SIFT_CSTAT_SAMPLED: u16 = 1 << 6;
 const SIFT_CSTAT_KEY_LEAF: u16 = 1 << 8;
 const SIFT_CZONE_KEY_NONE: u8 = 1;
 const SIFT_CZONE_KEY_ALL: u8 = 2;
-#[allow(unused_imports)]
 use crate::f2::consts::SEC_ZONES;
 
 #[inline]
@@ -119,10 +115,7 @@ pub(super) unsafe fn sample_unheld(
     }
 }
 
-#[inline]
-const fn zone_has_int_range(z: &SiftZone) -> bool {
-    (z.flags & (SIFT_ZONE_NONE | SIFT_ZONE_FLOAT)) == 0
-}
+use crate::f2::agg::preagg::dist::zone_has_int_range;
 
 #[inline]
 const fn card_zone_of(z: &SiftZone) -> CSiftCardZone {

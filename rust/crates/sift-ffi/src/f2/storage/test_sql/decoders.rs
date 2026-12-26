@@ -2,8 +2,7 @@
 
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::{offset_of, size_of, zeroed};
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_abi::SiftErrBuf;
 use sift_abi::format::SIFT_BOUND_BYTES;
@@ -12,43 +11,36 @@ use sift_f2_manifest::wire::{SiftColDeltaAnchor, SiftColMetaPageData};
 use sift_f2_part::point_dir::{PointCol, PointHdr};
 use sift_f2_part::tid::{TidHashHdr, TidHashSlotV2};
 use sift_f2_wire::page::crc32c;
-use sift_f2_wire::tags::SiftSectionTag;
 use sift_host::SiftError;
 use sift_table_f2::blob::SiftTblBlobRefHdr;
 use sift_table_f2::row::pack::{SiftRowPackBlockEntry, SiftRowPackCol, SiftRowPackHdr};
 
-use crate::am_table_ffi::table_row_pack_read::{sift_row_pack_cell, sift_rs_row_pack_row};
-use crate::f2d_storage_ffi::abi::{CExtent, SEC_PREAGG, SIFT_CELL_INT};
-use crate::f2d_storage_ffi::abi_structs::{
-    CSiftPart, CSiftPartDesc, CSiftPartitionEntry, CSiftPreaggSecHdr,
-};
-use crate::f2d_storage_ffi::granule_abi::{
+use crate::col::compress::{sift_colz_bound, sift_colz_compress};
+use crate::f2::storage::abi::base::{CExtent, SEC_PREAGG, SIFT_CELL_INT};
+use crate::f2::storage::abi::granule::{
     CChunk, CChunkRef, CGranuleHeader, CGranuleView, SIFT_CHUNK_ALL_VALID, SIFT_CHUNK_COMPRESSED,
 };
-use crate::f2d_storage_ffi::hybrid_splice_ffi::CSiftPreaggCubeDesc;
-use crate::f2d_storage_ffi::test_sql::common::{
+use crate::f2::storage::abi::structs::{
+    CSiftPart, CSiftPartDesc, CSiftPartitionEntry, CSiftPreaggSecHdr,
+};
+use crate::f2::storage::compact::hybrid_splice::CSiftPreaggCubeDesc;
+use crate::f2::storage::granule::dec::exports::{
+    sift_chunk_close, sift_r3_chunk_open, sift_r3_chunk_strs_own,
+};
+use crate::f2::storage::granule::part::write_abi::{CPartIn, CSecInput};
+use crate::f2::storage::part::tid::sift_rs_tid_hash_find;
+use crate::f2::storage::test_sql::common::{
     manifest_new_gen, part_blocks_rs, part_l0_head_rs, part_open_desc_rs, part_open_rs,
     part_write_rs, read_all_partitions, read_parts_vec,
 };
-use crate::f2d_storage_ffi::test_sql::host::{
+use crate::f2::storage::test_sql::host::{
     BUF_LOCK_EXCL, BufPin, F2tCall, LOCK_NO, LOCK_ROW_EXCL, RelGuard, SqlRet, arg_i32, arg_i64,
     check_st, err_msg, host_call, pg_xact_ctx, run_subxact,
 };
-use crate::f2d_storage_ffi::tid_ffi::sift_rs_tid_hash_find;
-use crate::r3_col_ffi::compress::{sift_colz_bound, sift_colz_compress};
-use crate::r3_f2_gp_ffi::granule_dec_ffi::exports::{
-    sift_chunk_close, sift_r3_chunk_open, sift_r3_chunk_strs_own,
-};
-use crate::r3_f2_gp_ffi::granule_part_ffi::write_abi::{CPartIn, CSecInput};
-use crate::r3_tbl2_ffi::tbl_blob::sift_rs_tbl_blob_read;
+use crate::table::f2::blob::sift_rs_tbl_blob_read;
+use crate::table::row::pack_read::{sift_row_pack_cell, sift_rs_row_pack_row};
 
-#[allow(unused_imports)]
-use crate::abi::consts::SEC_ROW_PACK;
-#[allow(unused_imports)]
-use crate::abi::consts::SEC_SCHEMA;
-#[allow(unused_imports)]
-use crate::abi::consts::SEC_TID_HASH;
-#[allow(unused_imports)]
+use crate::abi::consts::{SEC_ROW_PACK, SEC_SCHEMA, SEC_TID_HASH};
 use crate::f2::consts::SEC_POINT;
 
 const F2T_ROW_PACK_MAGIC: u32 = 0x5250_4B32;
@@ -58,17 +50,17 @@ const F2T_RPACK_CODEC_RAW: u16 = 0;
 const F2T_RPACK_CODEC_LZ4: u16 = 1;
 const F2T_TBL_BLOB_MAGIC: u32 = 0x424C_4F42;
 const F2T_BLOB_FLAG_LZ4: u16 = 1;
-const F2T_CC_ALG_LZ4: u32 = 1;
+
+use crate::f2::consts::F2T_CC_ALG_LZ4;
 const F2T_CENC_INT_CONST: u16 = 4;
 const F2T_CENC_STR_INLINE: u16 = 6;
 const F2T_TID_HASH_MAGIC: u32 = 0x4844_4954;
 const F2T_TID_HASH_VER_V2: u16 = 2;
 use crate::f2::storage::abi::consts::F2T_PREAGG_MAGIC;
 const F2T_PREAGG_VERSION: u16 = 5;
-use crate::f2::storage::abi::consts::F2T_POINT_MAGIC;
-use crate::f2::storage::abi::consts::F2T_POINT_NO_LEAF;
-use crate::f2::storage::abi::consts::F2T_POINT_ROW_BITS;
-use crate::f2::storage::abi::consts::F2T_POINT_VERSION;
+use crate::f2::storage::abi::consts::{
+    F2T_POINT_MAGIC, F2T_POINT_NO_LEAF, F2T_POINT_ROW_BITS, F2T_POINT_VERSION,
+};
 const F2T_L0_COMPACT_HDR: u32 = 16;
 
 #[repr(C)]
@@ -128,7 +120,7 @@ fn write_part_desc(
 
 fn commit_add_part(rel: *mut c_void, d: &CSiftPartDesc) -> Result<(), SiftError> {
     let lo = [0u8; SIFT_BOUND_BYTES];
-    let _ = crate::f2d_storage_ffi::test_sql::common::manifest_commit_rs(
+    let _ = crate::f2::storage::test_sql::common::manifest_commit_rs(
         rel,
         1,
         lo.as_ptr(),

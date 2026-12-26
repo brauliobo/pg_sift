@@ -12,13 +12,12 @@ use sift_f2_part::rel_view::{LeafCensusC, census_granule_hdrs, plan_granule_hdr_
 use sift_host::SiftError;
 
 use crate::c_host::sift_host_free;
-use crate::f2d_storage_ffi::abi_structs::{CSiftManifestRead, CSiftPart};
-use crate::f2d_storage_ffi::f2_tail_ffi::prims::sift_f2s3_tail_part_open_desc_try;
-use crate::f2d_storage_ffi::pg_prims::sift_f2_pg_mf_read_range_try;
-use crate::f2d_storage_ffi::{check_eb, err_from_buf};
+use crate::f2::storage::abi::structs::{CSiftManifestRead, CSiftPart};
+use crate::f2::storage::common::{check_eb, err_from_buf, pg_rs_call, pg_rs_call_out};
+use crate::f2::storage::granule::part::SIFT_GRANULE_MAGIC;
+use crate::f2::storage::root::pg_prims::sift_f2_pg_mf_read_range_try;
+use crate::f2::storage::root::tail::prims::sift_f2s3_tail_part_open_desc_try;
 use crate::guard::{opt_slice, run_ffi};
-use crate::r3_f2_gp_ffi::granule_part_ffi::SIFT_GRANULE_MAGIC;
-use crate::r3_f2_pc_ffi::{pg_rs_call, pg_rs_call_out};
 
 const SIFT_GRANULE_HEADER_BASE: u32 = 16;
 const SIFT_CHUNK_REF_SIZE: u32 = 16;
@@ -170,7 +169,6 @@ pub unsafe extern "C" fn sift_f2_check_relation(ck: *mut c_void, rel: *mut c_voi
     unsafe { pg_rs_call(rel, |eb| run_ffi(eb, || check_rel_steps(ck, rel))) };
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_check(ck: *mut c_void, indexoid: u32, heapallindexed: bool) {
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
@@ -279,7 +277,6 @@ unsafe fn run_f2_leaves(fcinfo: *mut c_void) -> Result<usize, SiftError> {
     Ok(0)
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_v2_sql(fn_id: c_int, fcinfo: *mut c_void) -> usize {
     if fn_id == SIFT_SQL_SECTIONS {
         return unsafe { sift_f2_sections(fcinfo) };

@@ -33,7 +33,7 @@ pub(crate) use sift_abi::ffi::CSiftExtent;
 use sift_abi::{SiftErrBuf, SiftStatus};
 
 use crate::f2::cube::abi::SiftScopePoolC;
-use crate::f2d_storage_ffi::abi_structs::{CSiftPartDesc, CSiftPartitionEntry};
+use crate::f2::storage::abi::structs::{CSiftPartDesc, CSiftPartitionEntry};
 
 use super::scan_storage::CSiftScopeStorage;
 
@@ -45,29 +45,14 @@ pub struct CScopeObjectOutput {
 }
 
 /// Exact C ABI mirror of `SiftPartHeaderData` (104 bytes).
-#[allow(unused_imports)]
 pub(crate) use crate::f2::storage::abi::base::CPartHeaderData;
 
 /// Exact C ABI mirror of `SiftPart` (264 bytes).
-#[allow(unused_imports)]
 pub(crate) use crate::f2::storage::abi::structs::CSiftPart;
 
-/// Exact C ABI mirror of `SiftSecInput` (48 bytes).
-#[repr(C)]
-#[derive(Copy, Clone)]
-pub(crate) struct CSiftSecInput {
-    pub tag: u16,
-    pub flags: u16,
-    pub _pad0: u32,
-    pub data: *const c_void,
-    pub len: u64,
-    pub inline_in_header: bool,
-    pub _pad1: [u8; 7],
-    pub fill: Option<unsafe extern "C" fn(*mut c_void, u64, u64, *mut c_char)>,
-    pub fill_arg: *mut c_void,
-}
+pub(crate) use crate::f2::storage::granule::part::write_abi::CSecInput;
 
-impl CSiftSecInput {
+impl CSecInput {
     #[inline]
     pub(crate) fn from_bytes(tag: u16, data: *const c_void, len: u64) -> Self {
         Self {
@@ -106,7 +91,6 @@ impl CSiftSecInput {
 }
 
 /// Exact C ABI mirror of `SiftPartMove` (40 bytes).
-#[allow(unused_imports)]
 pub(crate) use crate::f2::storage::part::base::format_abi::CPartMove as CSiftPartMove;
 
 /// Prefix of `SiftDerivedBuild` up to `cow_clean` at offset 361.
@@ -282,8 +266,8 @@ const _: () = {
     assert!(offset_of!(CSiftPart, is_packed) == 172);
     assert!(offset_of!(CSiftPart, remote) == 176);
     assert!(offset_of!(CSiftPart, read_uncached) == 209);
-    assert!(size_of::<CSiftSecInput>() == 48);
-    assert!(offset_of!(CSiftSecInput, fill) == 32);
+    assert!(size_of::<CSecInput>() == 48);
+    assert!(offset_of!(CSecInput, fill) == 32);
     assert!(size_of::<CSiftPartMove>() == 40);
     assert!(size_of::<CScopeInputPart>() == 328);
     assert!(size_of::<CScopeInput>() == 4056);
@@ -317,7 +301,7 @@ pub(crate) unsafe fn sift_pg_maint_step_can_reserve_since(
 
 #[inline]
 pub(crate) unsafe fn sift_pg_mem_budget_maint(div: i32, min_mb: i32) -> u64 {
-    crate::r3_core_ffi::memtrack::sift_mem_budget_bytes(2, div, min_mb) as u64
+    crate::sys::crt::memtrack::sift_mem_budget_bytes(2, div, min_mb) as u64
 }
 
 #[inline]
@@ -327,7 +311,7 @@ pub(crate) unsafe fn sift_pg_fsm_meta_move_set(rel: *mut c_void) -> *mut c_void 
 
 #[inline]
 pub(crate) unsafe fn sift_pg_horizon_vac_end(rel: *mut c_void) {
-    unsafe { crate::r3_core_ffi::horizon::sift_horizon_vacuum_read_end(rel) };
+    unsafe { crate::sys::crt::horizon::sift_horizon_vacuum_read_end(rel) };
 }
 
 #[inline]
@@ -356,28 +340,20 @@ pub(crate) use sift_scope_am_owner as sift_pg_scope_am_owner;
 pub(crate) use sift_scope_build_reports_granule as sift_pg_scan_build_reports;
 pub(crate) use sift_source_begin as sift_pg_source_begin;
 
-#[allow(dead_code)]
 #[inline]
 pub(crate) unsafe fn sift_scope_am_owner(st: *const CSiftScopeStorage) -> *mut c_void {
     // SAFETY: delegates to canonical extern "C" declaration in `crate::f2::scope::common`.
     unsafe { crate::f2::scope::common::sift_scope_am_owner(st.cast()) }
 }
 
-#[allow(dead_code)]
+use crate::f2::scope::store::pg_leaf::sift_f2_step_budget;
+
 #[inline]
-unsafe fn sift_f2_step_budget() -> u64 {
+pub(crate) unsafe fn sift_maint_step_spent(budget: u64) -> bool {
     // SAFETY: calls `sift-ffi` Rust implementation directly.
-    crate::maint_pg_ffi::pace_crash::sift_f2_step_budget()
+    crate::sys::maint::runtime_loops::sift_maint_step_spent(budget)
 }
 
-#[allow(dead_code)]
-#[inline]
-unsafe fn sift_maint_step_spent(budget: u64) -> bool {
-    // SAFETY: calls `sift-ffi` Rust implementation directly.
-    crate::maint_pg_ffi::runtime_loops::sift_maint_step_spent(budget)
-}
-
-#[allow(dead_code)]
 #[inline]
 unsafe fn sift_maint_step_can_reserve_since(
     budget: u64,
@@ -386,7 +362,7 @@ unsafe fn sift_maint_step_can_reserve_since(
     started: u64,
 ) -> bool {
     // SAFETY: calls `sift-ffi` Rust implementation directly.
-    crate::maint_pg_ffi::runtime_loops::sift_maint_step_can_reserve_since(
+    crate::sys::maint::runtime_loops::sift_maint_step_can_reserve_since(
         budget,
         cost,
         count_write,
@@ -394,35 +370,26 @@ unsafe fn sift_maint_step_can_reserve_since(
     )
 }
 
-#[allow(dead_code)]
 #[inline]
 pub(crate) unsafe fn sift_maint_step_active() -> bool {
     // SAFETY: calls `sift-ffi` Rust implementation directly.
-    crate::maint_pg_ffi::runtime_loops::sift_maint_step_active()
+    crate::sys::maint::runtime_loops::sift_maint_step_active()
 }
 
-#[allow(dead_code)]
 #[inline]
 pub(crate) unsafe fn sift_maint_step_lock_waiter() -> bool {
     // SAFETY: calls `sift-ffi` Rust implementation directly.
-    crate::maint_pg_ffi::step_drain::sift_maint_step_lock_waiter()
+    crate::sys::maint::step_drain::sift_maint_step_lock_waiter()
 }
 
-#[allow(dead_code)]
-#[inline]
-pub(crate) unsafe fn sift_meta_is_f2(rel: *mut c_void) -> bool {
-    // SAFETY: calls `sift-ffi` Rust implementation directly.
-    unsafe { crate::r3_core_ffi::crt::io_meta::sift_meta_is_f2(rel) }
-}
+pub(crate) use crate::f2::preagg::lookup_host_rs::sift_meta_is_f2;
 
-#[allow(dead_code)]
 #[inline]
 pub(crate) unsafe fn sift_derived_part_hi_block(p: *const c_void) -> u32 {
     // SAFETY: calls `sift-ffi` Rust implementation directly.
     unsafe { crate::f2::preagg::derived_maint_api::tail::sift_derived_part_hi_block(p) }
 }
 
-#[allow(dead_code)]
 #[inline]
 pub(crate) unsafe fn sift_derived_part_touches_tail(
     p: *const c_void,
@@ -435,14 +402,12 @@ pub(crate) unsafe fn sift_derived_part_touches_tail(
     }
 }
 
-#[allow(dead_code)]
 #[inline]
 pub(crate) unsafe fn sift_source_begin(c: *mut c_void, e: *const CSiftPartitionEntry) {
     // SAFETY: calls `sift-ffi` Rust implementation directly.
     unsafe { crate::f2::manifest::mf_rt_aux::sift_source_begin(c.cast(), e.cast()) }
 }
 
-#[allow(dead_code)]
 #[inline]
 pub(crate) unsafe fn sift_scope_build_reports_granule(b: *const c_void, g: u32) -> bool {
     // SAFETY: calls `sift-ffi` Rust implementation directly.

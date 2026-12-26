@@ -13,8 +13,9 @@ use sift_f2_preagg::merge_runs_exec::{
 use sift_f2_preagg::wire::{PreaggDistRef, PreaggSketchSpec, SIFT_DERIVED_LEAF_BASE};
 use sift_host::SiftError;
 
-use crate::f2_derived_compact_ffi::preagg_types::{SiftPreaggCubeDesc, SiftPreaggDistRef};
-use crate::f2_derived_compact_ffi::{SiftPartBuf, part_buf_append};
+use crate::f2::storage::abi::SiftPartBuf;
+use crate::f2::storage::common::part_buf_append;
+use crate::f2::storage::preagg::types::{SiftPreaggCubeDesc, SiftPreaggDistRef};
 use crate::ffi_guard;
 use crate::guard::opt_slice;
 

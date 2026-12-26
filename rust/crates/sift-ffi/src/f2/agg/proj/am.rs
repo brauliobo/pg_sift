@@ -1,4 +1,3 @@
-#![allow(unused_imports)]
 //! Rust port of `f2_agg_pg_f2as_store.c` (store schema/hydrate, `sift_f2_store_ops`
 //! vtable methods, `proj/plan_am.c`, `sift_preagg_probe_first_granule`) backed by
 //! `sift_f2as_pg_op` and `sift_f2as_pg_ext_op`.
@@ -8,46 +7,30 @@ use core::mem::{MaybeUninit, size_of};
 use core::ptr;
 use std::ffi::CString;
 
-use sift_abi::col::{SIFT_COLD_LOSSY, SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLS_STR};
-use sift_abi::col::{
-    SIFT_COLK_SCALAR, SIFT_COLT_FLOAT4, SIFT_COLT_FLOAT8, SIFT_COLT_NUMERIC, SIFT_COLT_OTHER,
-    SIFT_COLTAG_UNSURE,
-};
-use sift_abi::pg::{BLCKSZ, FLOAT4OID};
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{SiftErrBuf, SiftStatus};
 
-use crate::agg_core::exec::f2_proj::CSiftCell;
 use crate::agg_core::exec::misc::sift_enable_agg;
-use crate::f2::agg::compat::f2_source::pg_bridge_a::{
-    sift_f2as_pg_mcxt_delete, sift_r3_pg_bms_add, sift_r3_pg_list_len, sift_r3_pg_list_nth,
+use crate::f2::agg::leaf::pg_bridge_a::{
+    sift_r3_pg_bms_add, sift_r3_pg_list_len, sift_r3_pg_list_nth,
 };
-use crate::f2::agg::compat::f2_source::pg_req::{
-    SiftF2AsPgReq, cbs_ext, f2_attr_info, f2_cat_name, f2_cur_mcxt, f2_ext_err, f2_ext1,
-    f2_mcxt_create, f2_mcxt_switch, f2_op_err, f2_op_strat, f2_op1, f2_palloc_in, f2_pstrdup,
-    f2_rel_close, f2_rel_fields, f2_rel_open, f2_slot_op, f2_type_oid, ptr_off_mut, rd_off, wr_off,
+use crate::f2::agg::leaf::pg_req::{
+    SiftF2AsPgReq, cbs_ext, f2_cat_name, f2_ext_err, f2_ext1, f2_op_err, f2_op_strat, f2_palloc_in,
+    f2_rel_close, f2_rel_fields, f2_type_oid, ptr_off_mut, rd_off, wr_off,
 };
-use crate::f2::agg::compat::f2_source::trampolines::sift_agg_proj_plan_rest_rows;
-use crate::f2_derived_compact_ffi::derived::sift_proj_spec_uses;
-use crate::f2_source::store_schema_ops::{sift_f2_attr_lossless_str, sift_f2_store_attr_leaves};
-use crate::f2_storage::store::sift_f2_leaf_is_path;
-use crate::f2d_storage_ffi::abi::{CColDef, CGranuleDesc};
-use crate::f2d_storage_ffi::abi_structs::{CSiftColSchema, CSiftPartDesc};
-use crate::f2d_storage_ffi::f2_ops_api::sift_col_v2_ops;
-use crate::f2d_storage_ffi::f2_root_rel_ffi::rel::{sift_f2_def_hint, sift_f2_def_kind};
-use crate::f2e_f2agg_ffi::preagg_core_ffi::abi::CSiftAggProjHost;
-use crate::r3_core_ffi::core_entry_pg_ops::sift_catalog;
-use crate::r3_f2_pc_ffi::pg_rs_call;
-use crate::r3_tbl2_ffi::table_am_router::sift_tbl_is_f2_oid;
+use crate::f2::agg::leaf::trampolines::sift_agg_proj_plan_rest_rows;
+use crate::f2::agg::preagg::core::abi::CSiftAggProjHost;
+use crate::f2::storage::abi::structs::CSiftPartDesc;
+use crate::f2::storage::common::pg_rs_call;
+use crate::f2::storage::derived::core::sift_proj_spec_uses;
+use crate::f2::storage::root::ops::sift_col_v2_ops;
+use crate::sys::crt::entry_pg_ops::sift_catalog;
 
-use crate::f2_source::common::{
-    bms_is_subset, bms_next_member, get_rel_relam, get_rel_relkind, pfree, sift_col_index_stale,
+use crate::f2::agg::common::{
+    bms_is_subset, bms_next_member, get_rel_relam, sift_agg_arms_noted, sift_derived_proj_orderable,
 };
-use crate::f2_source::common::{sift_agg_arms_noted, sift_derived_proj_orderable};
-use crate::f2_source::consts::{
-    ERRCODE_INVALID_PARAMETER_VALUE, ERRCODE_UNDEFINED_COLUMN, FIRST_LOW_INVALID_HEAP_ATTNO,
-    RELKIND_INDEX, RELKIND_MATVIEW, RELKIND_RELATION, SIFT_CCM_LAYER, SIFT_CCM_NONE,
-    SIFT_CHINT_NUM64, SIFT_DERIVED_HAS_WHERE_EXC, SIFT_FORMAT2_MAJOR, SIFT_GVIS_SETTLED,
-    SIFT_PART_ID_ANY, SIFT_PROJLINK_HAS_WHERE_EXC,
+use crate::f2::agg::consts::{
+    FIRST_LOW_INVALID_HEAP_ATTNO, RELKIND_INDEX, SIFT_DERIVED_HAS_WHERE_EXC,
+    SIFT_PROJLINK_HAS_WHERE_EXC,
 };
 
 unsafe extern "C" {
@@ -93,12 +76,12 @@ pub(crate) unsafe fn f2as_proj_pick_cb_rs(arg: *mut c_void) {
         pg_rs_call(ptr::null_mut(), |eb| {
             let mut rfr = SiftF2AsPgReq::sub(3).p(0, base_rel);
             if f2_op_err(2, &mut rfr, eb) != SiftStatus::Ok {
-                return crate::f2::agg::compat::f2_source::err_status(eb);
+                return crate::f2::agg::common::err_status(eb);
             }
-            if rfr.i32s[1] as core::ffi::c_char == RELKIND_INDEX {
+            if rfr.i32s[1] as core::ffi::c_char == RELKIND_INDEX as i8 {
                 let mut hor = SiftF2AsPgReq::sub(0).i(1, 0).i(2, 2).u(0, rfr.u32s[1]);
                 if f2_op_err(2, &mut hor, eb) != SiftStatus::Ok {
-                    return crate::f2::agg::compat::f2_source::err_status(eb);
+                    return crate::f2::agg::common::err_status(eb);
                 }
                 (*hp).heap = hor.p[0];
             }
@@ -136,7 +119,7 @@ pub(crate) unsafe fn f2as_proj_pick_cb_rs(arg: *mut c_void) {
             if !(*hp).heap.is_null() {
                 let _ = f2_rel_close(2, (*hp).heap, 0, eb);
             }
-            crate::f2::agg::compat::f2_source::err_status(eb)
+            crate::f2::agg::common::err_status(eb)
         });
     }
 }
@@ -353,7 +336,7 @@ pub(crate) unsafe fn f2_proj_am_source_err(
     }
     .cast::<CSiftPartDesc>();
     let links_arr = unsafe { f2_palloc_in(ptr::null_mut(), ln.max(1) as usize * 32, false, err) };
-    if crate::f2::agg::compat::f2_source::err_failed(err) {
+    if crate::f2::agg::common::err_failed(err) {
         return false;
     }
     unsafe {
@@ -421,7 +404,7 @@ pub(crate) unsafe fn f2_proj_am_source_err(
     let cols_n: c_int = unsafe { rd_off(ctx, 8) };
     let used =
         unsafe { f2_palloc_in(ptr::null_mut(), cols_n.max(1) as usize, false, err) }.cast::<bool>();
-    if crate::f2::agg::compat::f2_source::err_failed(err) {
+    if crate::f2::agg::common::err_failed(err) {
         return false;
     }
     let mut pr: *mut c_void = ptr::null_mut();

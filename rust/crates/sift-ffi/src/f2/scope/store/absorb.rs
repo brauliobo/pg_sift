@@ -4,8 +4,7 @@
 
 use core::ffi::c_void;
 use core::mem::size_of;
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
@@ -14,14 +13,9 @@ use super::over_core::CSiftMeasMask;
 use super::refresh_budget::CSiftF2PartDiff;
 use crate::ffi_guard;
 
-#[allow(unused_imports)]
 use crate::abi::consts::SIFT_CDCOL_IS_NULL;
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_SMETA_CODED_MEM;
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_SMETA_DUAL_EXCL;
-use crate::f2::scope::common::SIFT_F2S_VIEW_NEW;
-use crate::f2::scope::common::SIFT_F2S_VIEW_TAKEN;
+use crate::f2::consts::{SIFT_SMETA_CODED_MEM, SIFT_SMETA_DUAL_EXCL};
+use crate::f2::scope::common::{SIFT_F2S_VIEW_NEW, SIFT_F2S_VIEW_TAKEN};
 
 #[cfg(feature = "testing")]
 #[unsafe(no_mangle)]

@@ -35,7 +35,7 @@ pub(super) fn run_schedule(
         )?;
     } else {
         unsafe {
-            crate::r3_core_ffi::progress_ops::sift_progress_build_phase(
+            crate::sys::crt::progress_ops::sift_progress_build_phase(
                 c"scan".as_ptr(),
                 (*s).vst.rows,
             );
@@ -49,7 +49,7 @@ pub(super) fn run_schedule(
                 let sn = call_b(2, &[], &[], &[2, 2])?;
                 sn.u[0] as *mut c_void
             };
-            unsafe { crate::f2d_storage_ffi::f2_journal_ffi::ops::sift_f2_journal_flush() };
+            unsafe { crate::f2::storage::root::journal::ops::sift_f2_journal_flush() };
             let pe = call_c(7, &[], &[u64::from(concurrent)], &[5, 5])?;
             ldr = pe.u[0] as *mut c_void;
             let ps = call_c(
@@ -151,7 +151,7 @@ pub(super) fn run_schedule(
             (*p).window = win;
             (*win).n = 0;
             (*win).link_mode = (*(*s).build).ledger.header.link_mode;
-            (*win).budget = crate::r3_core_ffi::memtrack::sift_mem_par_budget(
+            (*win).budget = crate::sys::crt::memtrack::sift_mem_par_budget(
                 SIFT_BUDGET_MAINT_MEM as c_int,
                 participants,
                 1,
@@ -182,22 +182,22 @@ pub(super) fn run_schedule(
                 .cast::<crate::f2::preagg::derived_ledger_api::CDerivedOutput>();
             if !out.is_null() {
                 let spill = if !(*out).sort.is_null() {
-                    crate::r3_apc_ffi::bsort::sift_bsort_spilled_bytes((*out).sort.cast())
+                    crate::agg_core::plan::bsort::sift_bsort_spilled_bytes((*out).sort.cast())
                 } else {
                     pdl_spool_temp_bytes((*out).records.cast())
                 };
                 if spill > 0 {
-                    crate::f2d_storage_ffi::test_sql::stats::sift_f2_build_add_derived_temp(spill);
+                    crate::f2::storage::test_sql::stats::sift_f2_build_add_derived_temp(spill);
                 }
                 if pdl_spool_spilled((*out).pending.cast()) {
-                    crate::f2d_storage_ffi::test_sql::stats::sift_f2_build_add_derived_temp(
+                    crate::f2::storage::test_sql::stats::sift_f2_build_add_derived_temp(
                         pdl_spool_temp_bytes((*out).pending.cast()),
                     );
                 }
-                crate::f2d_storage_ffi::test_sql::stats::sift_f2_build_set_derived_workers(
+                crate::f2::storage::test_sql::stats::sift_f2_build_set_derived_workers(
                     (*s).participants - 1,
                 );
-                crate::f2d_storage_ffi::test_sql::stats::sift_f2_build_set_derived_parts(
+                crate::f2::storage::test_sql::stats::sift_f2_build_set_derived_parts(
                     (*s).vst.nparts,
                     (*out).written,
                 );
@@ -327,7 +327,7 @@ pub(crate) unsafe fn sift_derived_schedule(
                 run_schedule(s, walk_buf.as_ptr().cast(), walk_rel, info, &rp)?;
             } else if !unsafe { (*s).whole }.is_null() {
                 unsafe {
-                    crate::r3_apc_ffi::bsort::sift_bsort_end((*s).whole.cast());
+                    crate::agg_core::plan::bsort::sift_bsort_end((*s).whole.cast());
                     (*s).whole = ptr::null_mut();
                 }
             }
@@ -339,7 +339,7 @@ pub(crate) unsafe fn sift_derived_schedule(
         })();
         if !unsafe { (*s).whole }.is_null() {
             unsafe {
-                crate::r3_apc_ffi::bsort::sift_bsort_end((*s).whole.cast());
+                crate::agg_core::plan::bsort::sift_bsort_end((*s).whole.cast());
                 (*s).whole = ptr::null_mut();
             }
         }

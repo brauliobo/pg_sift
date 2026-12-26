@@ -1,7 +1,6 @@
 //! Live C-ABI FFI exports for `src/col/f2/agg/unnest/{dict_emit,two_stream_spine,two_stream_par_fold}.c`.
 
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_f2_agg::unnest::two_stream_exec::{
     build_rollup_dag, dict_resolve_todo, dict_scatter_keep, fill_dense_mask, gather_dict_fixed,

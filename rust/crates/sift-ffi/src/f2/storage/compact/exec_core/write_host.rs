@@ -1,83 +1,30 @@
 //! `WriteHost` implementation for `PgCompact`.
-#![allow(unused_imports)]
 
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::c_int;
 use core::mem::{size_of, zeroed};
 use core::ptr;
 
-use sift_abi::HostMemCtx;
-use sift_abi::format::{SIFT_PART_FLAG_BUILT, SIFT_PART_FLAG_UNFROZEN};
-use sift_abi::pg::INVALID_BLOCK_NUMBER;
+use sift_abi::format::SIFT_PART_FLAG_UNFROZEN;
 use sift_f2_compact::compact_exec::plan_write_outputs;
-use sift_f2_compact::sink::{
-    FlushAt, GranuleHost, InputSpan, OutStat, RowsStat, SettledRows, SinkHost, SinkParams,
-};
-use sift_f2_compact::write_outputs::{
-    Deletes, OnlineHost, OnlinePlan, ParOutcome, WriteHost, WriteInputs,
-};
+use sift_f2_compact::sink::{InputSpan, SinkParams};
+use sift_f2_compact::write_outputs::{ParOutcome, WriteHost, WriteInputs};
 use sift_host::SiftError;
 
-use crate::f2_derived_compact_ffi::compact::{
-    sift_compact_key_order, sift_compact_merge_begin, sift_compact_merge_next,
-    sift_compact_merge_read, sift_compact_merge_under,
+use crate::f2::storage::abi::base::{
+    pg_alloc, sift_f2d_current_mcxt, sift_f2d_mcxt_delete, sift_f2d_mcxt_switch,
 };
-use crate::f2_derived_compact_ffi::compact_epoch::{
-    sift_epoch_bounds_hold, sift_epoch_cut_splits, sift_epoch_of_row, sift_epoch_part_flag,
-    sift_epoch_sink_ensure, sift_epoch_sink_init, sift_epoch_sink_preagg,
-};
-use crate::f2_part_l0_ffi::rowbuf_reorder::sift_rowbuf_drop_if;
-use crate::f2d_storage_ffi::abi::{
-    CExtent, pg_alloc, pg_free, sift_f2d_alloc_huge, sift_f2d_current_mcxt, sift_f2d_mcxt_delete,
-    sift_f2d_mcxt_reset, sift_f2d_mcxt_switch, sift_f2d_repalloc_huge,
-};
-use crate::f2d_storage_ffi::abi_structs::{CSiftEpochSink, CSiftPartDesc, CSiftRowBuf};
-use crate::f2d_storage_ffi::compact_core_ffi::adopt_api::{
-    sift_compact_adopt_deletes, sift_compact_collect_meanwhile, sift_compact_collect_settled_dead,
-    sift_compact_collect_unsettled_dead,
-};
-use crate::f2d_storage_ffi::compact_core_ffi::ext::{
-    sift_compact_adopt_part_dicts, sift_compact_drop_dead_outputs, sift_compact_output_row_cap,
-    sift_compact_preagg_slack, sift_compact_release_outputs, sift_compact_release_part,
-};
-use crate::f2d_storage_ffi::compact_core_ffi::hybrid_api::sift_compact_hybrid_write;
-use crate::f2d_storage_ffi::compact_core_ffi::par_api::sift_compact_par_run;
-use crate::f2d_storage_ffi::compact_core_ffi::pg_try::{
-    CSiftCompactIn, PG_EXCLUSIVE_LOCK, SIFT_F2_LINEAGE_LOCK_BLKNO, SIFT_F2_SPLIT_LOCK_BLKNO,
-    SIFT_MAX_PART_LEVEL, SIFT_PART_CHANGE, pg_try, pg_try_void, sift_f2c_compact_visit,
-    sift_f2c_gate, sift_f2c_holdoff_count, sift_f2c_page_lock, sift_maint_par_commit_lock,
-};
-use crate::f2d_storage_ffi::compact_core_ffi::xform_lineage_api::sift_transform_inline_ok;
-use crate::f2d_storage_ffi::compact_core_ffi::xform_log_api::{
-    sift_transform_commit, sift_transform_dep_hint_begin, sift_transform_needed,
-};
-use crate::f2d_storage_ffi::compact_core_ffi::{
-    sift_compact_any_packed_slot, sift_compact_drop_cols_wide, sift_compact_read_inputs,
-};
-use crate::f2d_storage_ffi::compact_corr_row_ffi::{
-    sift_corr_row_capture_dead, sift_corr_row_diff_after_fold, sift_corr_row_init,
-    sift_corr_row_snapshot_before_fold,
-};
-use crate::f2d_storage_ffi::compact_dict_ffi::sift_dict_merge_plan_from;
-use crate::f2d_storage_ffi::compact_exec_ffi::CSiftCompactDeletes;
-use crate::f2d_storage_ffi::compact_sink_ffi::*;
-use crate::f2d_storage_ffi::compact_walk_api::{
-    sift_compact_filter_row, sift_compact_row_bytes_of, sift_compact_rows_stat,
-};
-use crate::f2d_storage_ffi::f2_root_ffi::sift_f2_spec_key_sig;
-use crate::f2d_storage_ffi::hybrid_ops_ffi::sift_compact_hybrid_parts_disjoint;
-use crate::f2d_storage_ffi::pg_prims::{pace_pay, vac_delay_point};
-use crate::flip7_core_root::extent::{SiftExtVec, sift_ext_vec_drain};
-use crate::guard::opt_slice;
-use crate::r3_core_ffi::CFullTransactionId;
-use crate::r3_core_ffi::memtrack::{sift_mem_delete_release, sift_mem_release_os, sift_mem_used};
-use crate::r3_core_ffi::xid_cache::sift_xid_horizon_init;
-use crate::r3_f2_gp_ffi::delvec_ffi::api::{
-    sift_dv_extents_push, sift_dv_read, sift_dv_stream_len,
-};
-use crate::r3_f2_gp_ffi::rowbuf_ffi::api::{
-    sift_rowbuf_add_granule_mapped, sift_rowbuf_copy_row, sift_rowbuf_new,
-};
-use crate::r3_f2_gp_ffi::rowbuf_ffi::buf_granule::sift_rowbuf_free;
+use crate::f2::storage::abi::structs::CSiftPartDesc;
+use crate::f2::storage::compact::core::{sift_compact_key_order, sift_compact_merge_begin};
+use crate::f2::storage::compact::corr_row::sift_corr_row_init;
+use crate::f2::storage::compact::dict::sift_dict_merge_plan_from;
+use crate::f2::storage::compact::epoch::{sift_epoch_cut_splits, sift_epoch_sink_init};
+use crate::f2::storage::compact::exec_core::ext::sift_compact_output_row_cap;
+use crate::f2::storage::compact::exec_core::hybrid_api::sift_compact_hybrid_write;
+use crate::f2::storage::compact::exec_core::par_api::sift_compact_par_run;
+use crate::f2::storage::compact::exec_core::pg_try::{pg_try, pg_try_void, sift_f2c_compact_visit};
+use crate::f2::storage::compact::hybrid_ops::sift_compact_hybrid_parts_disjoint;
+use crate::f2::storage::compact::sink::*;
+use crate::sys::crt::memtrack::sift_mem_delete_release;
 
 impl WriteHost for PgCompact<'_> {
     fn inputs(&mut self) -> Result<WriteInputs, SiftError> {
@@ -156,7 +103,7 @@ impl WriteHost for PgCompact<'_> {
     fn try_join(&mut self) -> Result<bool, SiftError> {
         let j: *const CompactJobState = self.job;
         let at_ptr = self.job.at.as_ptr();
-        let horizon = unsafe { crate::f2d_storage_ffi::abi::sift_f2d_xid_horizon_value((*j).hc) };
+        let horizon = unsafe { crate::f2::storage::abi::base::sift_f2d_xid_horizon_value((*j).hc) };
         // SAFETY: attempts zero-copy part join under `pg_try`.
         unsafe {
             pg_try(move || {
@@ -270,7 +217,7 @@ impl WriteHost for PgCompact<'_> {
         let j: *const CompactJobState = self.job;
         let n = self.job.ngens.max(0) as usize;
         let at_ptr = self.job.at.as_ptr();
-        let horizon = unsafe { crate::f2d_storage_ffi::abi::sift_f2d_xid_horizon_value((*j).hc) };
+        let horizon = unsafe { crate::f2::storage::abi::base::sift_f2d_xid_horizon_value((*j).hc) };
         // SAFETY: orders inputs by key and invokes `sift_compact_par_run`.
         let ord = unsafe { pg_try(move || sift_compact_key_order(at_ptr.cast(), (*j).ngens))? };
         let mut descs = Vec::with_capacity(n);

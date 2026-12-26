@@ -1,51 +1,29 @@
-#![allow(unused_imports)]
 //! Rust port of ordered-scan, scan_prepare, view_datum, sort, col_keys,
 //! lead_range, amcanreturn, returned_tuple, and frontier walk/partition functions
 //! previously in `f2_agg_pg_f2as_ord.c`, `_sink.c`, and `_scan.c`.
 
+use crate::table::pg_leaf::dispatch::pg_off;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::MaybeUninit;
 use core::ptr;
 
-use sift_abi::col::{SIFT_COLOP_GE, SIFT_COLOP_LE};
-use sift_abi::col::{
-    SIFT_COLT_BOOL, SIFT_COLT_DATE, SIFT_COLT_FLOAT4, SIFT_COLT_INT2, SIFT_COLT_INT4,
-    SIFT_COLT_INT8, SIFT_COLT_NUMERIC, SIFT_COLT_OTHER, SIFT_COLT_TEXT, SIFT_COLT_TIMESTAMP,
-    SIFT_COLT_TIMESTAMPTZ, SIFT_COLT_UUID,
-};
-use sift_abi::pg::INT8OID;
+use sift_abi::col::SIFT_COLT_OTHER;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 
-use crate::f2::agg::compat::f2_source::pg_leaf::CF2Batch;
-use crate::f2::agg::compat::f2_source::pg_req::{
-    SiftF2AsPgReq, cbs_ext, cbs_main, f2_attr_info, f2_cat_name, f2_cur_mcxt, f2_ext_err, f2_ext1,
-    f2_mcxt_create, f2_mcxt_switch, f2_op_err, f2_op_strat, f2_op1, f2_palloc_in, f2_pstrdup,
-    f2_rel_close, f2_rel_fields, f2_rel_open, f2_slot_op, f2_type_oid, ptr_off_mut, rd_off,
-    sift_f2as_pg_phase, wr_off,
+use crate::f2::agg::leaf::pg_leaf::CF2Batch;
+use crate::f2::agg::leaf::pg_req::{
+    SiftF2AsPgReq, cbs_main, f2_attr_info, f2_ext_err, f2_ext1, f2_mcxt_switch, f2_op_err,
+    f2_slot_op, ptr_off_mut, rd_off, wr_off,
 };
-use crate::f2_fsm_manifest_ffi::manifest_core::sift_manifest_overlaps;
-use crate::f2d_storage_ffi::abi::{CColDef, CColValue};
-use crate::f2d_storage_ffi::abi_structs::{
-    CSiftColSchema, CSiftPartDesc, CSiftPartSpec, CSiftPartTailView, CSiftPartitionEntry,
-};
-use crate::f2e_f2agg_ffi::pred::{CColView, sift_f2_net_lane_preds};
+use crate::f2::agg::source::pred::CColView;
+use crate::f2::storage::abi::base::CColDef;
+use crate::f2::storage::abi::structs::{CSiftColSchema, CSiftPartDesc, CSiftPartSpec};
+use crate::f2::storage::common::pg_rs_call;
 use crate::r3_ajsp_ffi::quar_orch::sift_index_known_out;
-use crate::r3_f2_pc_ffi::pg_rs_call;
-use crate::r3_tbl2_ffi::col_am_preds::sift_col_preds_keep;
-use crate::r3_tbl2_ffi::col_am_preds_core::CColKeys;
+use crate::table::col_am::preds_core::CColKeys;
 
-use crate::agg_core::consts::{SIFT_KEY_COLS_MAX, UUID_LEN};
-use crate::f2_source::consts::{
-    BTEQUAL, BTGREATER, BTGREATEREQUAL, BTLESS, BTLESSEQUAL, INT8LESS_OP, SIFT_COL_SHAPE_PREDS,
-    SIFT_KEY_PLAN_EMPTY, SIFT_KEY_PLAN_FULL, SIFT_KOP_GE, SIFT_KOP_GT, SIFT_KOP_LE, SIFT_KOP_LT,
-    SIFT_ROW_BOUNDS_MAX, SK_ISNULL, SK_ROW_END, SK_ROW_HEADER, SK_SEARCHARRAY, SK_SEARCHNOTNULL,
-    SK_SEARCHNULL,
-};
-
-use crate::f2::agg::compat::f2_source::ord_ops::{
-    CSiftF2KeyRange, f2_sort_alloc_state, f2_sort_tupdesc_err, f2_view_datum_err,
-};
-use crate::f2_source::common::{MemoryContextReset, bms_is_member, pfree};
+use crate::f2::agg::common::{MemoryContextReset, pfree};
+use crate::f2::agg::proj::ord_ops::{CSiftF2KeyRange, f2_sort_alloc_state, f2_view_datum_err};
 
 #[allow(clippy::too_many_arguments)]
 unsafe fn f2_sort_put_slot_row(
@@ -136,7 +114,7 @@ pub unsafe fn sift_f2as_pg_ord_sort_slot_put(
             }
         }
         let _ = unsafe { f2_mcxt_switch(old) };
-        if crate::f2::agg::compat::f2_source::err_failed(err) {
+        if crate::f2::agg::common::err_failed(err) {
             return;
         }
     }
@@ -265,6 +243,37 @@ pub unsafe fn sift_f2as_pg_ord_slab_seek(
     }
 }
 
+/// Remembers the formed tuple in its owner and hands it to the scan.
+unsafe fn publish_tuple(
+    scan: *mut c_void,
+    owner: *mut c_void,
+    slot: usize,
+    field: usize,
+    tuple: *mut c_void,
+) {
+    unsafe {
+        wr_off(owner, slot, tuple);
+        wr_off(scan, pg_off::get(field), tuple);
+    }
+}
+
+unsafe fn form_tuple(
+    scan: *mut c_void,
+    index_only: bool,
+    desc: usize,
+    vp: *const usize,
+    np: *const bool,
+    err: *mut SiftErrBuf,
+) -> Option<*mut c_void> {
+    let desc = unsafe { rd_off(scan, pg_off::get(desc)) };
+    let mut fr = SiftF2AsPgReq::sub(8)
+        .b(0, index_only)
+        .p(0, desc)
+        .p(1, vp.cast_mut().cast())
+        .p(2, np.cast_mut().cast());
+    (unsafe { f2_ext_err(0, &mut fr, err) } == SiftStatus::Ok).then(|| fr.p[3])
+}
+
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_f2as_pg_ord_form_tuple(
     scan: *mut c_void,
@@ -280,12 +289,8 @@ pub unsafe fn sift_f2as_pg_ord_form_tuple(
     // sift_f2_tid_set(&scan->xs_heaptid, tid)
     let blk = (tid >> 16) as u32;
     let off = (tid & 0xffff) as u16;
-    let tid_off = crate::table::pg_leaf::dispatch::pg_off::get(
-        crate::table::pg_leaf::dispatch::pg_off::ISCAN_HEAPTID,
-    );
-    let recheck_off = crate::table::pg_leaf::dispatch::pg_off::get(
-        crate::table::pg_leaf::dispatch::pg_off::ISCAN_RECHECK,
-    );
+    let tid_off = pg_off::get(pg_off::ISCAN_HEAPTID);
+    let recheck_off = pg_off::get(pg_off::ISCAN_RECHECK);
     unsafe {
         wr_off(scan, tid_off, (blk >> 16) as u16);
         wr_off(scan, tid_off + 2, (blk & 0xffff) as u16);
@@ -323,29 +328,9 @@ pub unsafe fn sift_f2as_pg_ord_form_tuple(
         if !prev.is_null() {
             unsafe { pfree(prev) };
         }
-        let mut fr = SiftF2AsPgReq::sub(8)
-            .b(0, true)
-            .p(0, unsafe {
-                rd_off(
-                    scan,
-                    crate::table::pg_leaf::dispatch::pg_off::get(
-                        crate::table::pg_leaf::dispatch::pg_off::ISCAN_ITUPDESC,
-                    ),
-                )
-            })
-            .p(1, vp.cast_mut().cast())
-            .p(2, np.cast_mut().cast());
-        if unsafe { f2_ext_err(0, &mut fr, err) } == SiftStatus::Ok {
-            let it = fr.p[3];
+        if let Some(it) = unsafe { form_tuple(scan, true, pg_off::ISCAN_ITUPDESC, vp, np, err) } {
             unsafe {
-                wr_off(os, 920, it);
-                wr_off(
-                    scan,
-                    crate::table::pg_leaf::dispatch::pg_off::get(
-                        crate::table::pg_leaf::dispatch::pg_off::ISCAN_ITUP,
-                    ),
-                    it,
-                );
+                publish_tuple(scan, os, 920, pg_off::ISCAN_ITUP, it);
                 ptr::copy_nonoverlapping(scan.cast::<u8>().add(tid_off), it.cast::<u8>(), 6);
             }
         }
@@ -355,28 +340,10 @@ pub unsafe fn sift_f2as_pg_ord_form_tuple(
             let mut hr = SiftF2AsPgReq::sub(9).p(0, prev);
             let _ = unsafe { f2_ext_err(0, &mut hr, err) };
         }
-        let mut fr = SiftF2AsPgReq::sub(8)
-            .b(0, false)
-            .p(0, unsafe {
-                rd_off(
-                    scan,
-                    crate::table::pg_leaf::dispatch::pg_off::get(
-                        crate::table::pg_leaf::dispatch::pg_off::ISCAN_HITUPDESC,
-                    ),
-                )
-            })
-            .p(1, vp.cast_mut().cast())
-            .p(2, np.cast_mut().cast());
-        if unsafe { f2_ext_err(0, &mut fr, err) } == SiftStatus::Ok {
+        if let Some(hit) = unsafe { form_tuple(scan, false, pg_off::ISCAN_HITUPDESC, vp, np, err) }
+        {
             unsafe {
-                wr_off(s, 2056, fr.p[3]);
-                wr_off(
-                    scan,
-                    crate::table::pg_leaf::dispatch::pg_off::get(
-                        crate::table::pg_leaf::dispatch::pg_off::ISCAN_HITUP,
-                    ),
-                    fr.p[3],
-                );
+                publish_tuple(scan, s, 2056, pg_off::ISCAN_HITUP, hit);
             }
         }
         if !from_slab {
@@ -414,7 +381,6 @@ pub unsafe fn sift_f2as_pg_scan_sort_put_row(
 
 /* ---- Call sink, col_keys, lead_range, amcanreturn, returned_tuple ---- */
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_call_sink(s: *mut c_void, b: *const CF2Batch) {
     let caller_cx: *mut c_void = unsafe { rd_off(s, 144) };
     let old = if !caller_cx.is_null() {
@@ -511,17 +477,17 @@ pub unsafe extern "C" fn sift_f2_scan_lead_range(
     keys: *const c_void,
     nkeys: c_int,
 ) -> CSiftF2KeyRange {
-    let mut out = CSiftF2KeyRange { raw: [0; 13] };
+    let mut out: CSiftF2KeyRange = unsafe { core::mem::zeroed() };
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
             let mut fr = SiftF2AsPgReq::sub(0).p(0, index);
             if f2_op_err(3, &mut fr, eb) != SiftStatus::Ok {
-                return crate::f2::agg::compat::f2_source::err_status(eb);
+                return crate::f2::agg::common::err_status(eb);
             }
             let mut ck = MaybeUninit::<CColKeys>::zeroed();
             sift_r3_pg_scan_col_keys(index, ck.as_mut_ptr().cast(), eb);
-            if crate::f2::agg::compat::f2_source::err_failed(eb) {
-                return crate::f2::agg::compat::f2_source::err_status(eb);
+            if crate::f2::agg::common::err_failed(eb) {
+                return crate::f2::agg::common::err_status(eb);
             }
             let mut ck = ck.assume_init();
             let f_rel = fr.p[1];
@@ -549,7 +515,7 @@ pub unsafe extern "C" fn sift_f2_scan_lead_range(
                             if f2_ext_err(3, &mut kr, eb) == SiftStatus::Ok && kr.b[0] {
                                 ptr::copy_nonoverlapping(
                                     ks.as_ptr().add(1688),
-                                    out.raw.as_mut_ptr().cast::<u8>(),
+                                    (&raw mut out).cast::<u8>(),
                                     104,
                                 );
                             }
@@ -558,7 +524,7 @@ pub unsafe extern "C" fn sift_f2_scan_lead_range(
                     }
                 }
             }
-            crate::f2::agg::compat::f2_source::err_status(eb)
+            crate::f2::agg::common::err_status(eb)
         });
     }
     out
@@ -603,7 +569,7 @@ pub(crate) unsafe extern "C" fn sift_f2_amcanreturn(index: *mut c_void, attno: c
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
             r = f2_amcanreturn_err(index, attno, eb);
-            crate::f2::agg::compat::f2_source::err_status(eb)
+            crate::f2::agg::common::err_status(eb)
         });
     }
     r
@@ -640,15 +606,7 @@ pub unsafe extern "C" fn sift_f2_returned_tuple(scan: *mut c_void, s: *mut c_voi
             }
             let mut fr = SiftF2AsPgReq::sub(8)
                 .b(0, false)
-                .p(
-                    0,
-                    rd_off(
-                        scan,
-                        crate::table::pg_leaf::dispatch::pg_off::get(
-                            crate::table::pg_leaf::dispatch::pg_off::ISCAN_HITUPDESC,
-                        ),
-                    ),
-                )
+                .p(0, rd_off(scan, pg_off::get(pg_off::ISCAN_HITUPDESC)))
                 .p(1, vals.as_mut_ptr().cast())
                 .p(2, nulls.as_mut_ptr().cast());
             if f2_ext_err(0, &mut fr, eb) == SiftStatus::Ok {
@@ -656,7 +614,7 @@ pub unsafe extern "C" fn sift_f2_returned_tuple(scan: *mut c_void, s: *mut c_voi
                 res = fr.p[3];
             }
             let _ = f2_mcxt_switch(old);
-            crate::f2::agg::compat::f2_source::err_status(eb)
+            crate::f2::agg::common::err_status(eb)
         });
     }
     res

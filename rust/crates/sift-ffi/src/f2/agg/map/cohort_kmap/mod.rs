@@ -9,27 +9,27 @@ use sift_f2_agg::two_preagg::cohort::{
     cohort_worth_stored_decision, eval_stored_arm_cubes, plan_kinds_month_only, whole_month_days,
 };
 
-use crate::f2_source::two_core::abi::{
+use crate::f2::agg::common::{err_failed, finish_out};
+use crate::f2::agg::preagg::cost_hdr::{
+    CPreaggCubeStatsCache, sift_rs_agg_preagg_cached_family_meta, sift_rs_agg_preagg_cached_header,
+};
+use crate::f2::agg::preagg::elem_month::SIFT_PREAGG_MAX_DIMS;
+use crate::f2::agg::two::core::abi::{
     CSiftAggBound, CSiftPreaggFamilyMeta, CSiftPreaggIndexSpecPrefix, TWO_CFAM_CAL_DAY,
     TWO_CFAM_CAL_MONTH, TWO_F24_CUBE_FAMILY_META, TWO_MAX_CUBES, TWO_PG_BLCKSZ, TWO_PG_DATEOID,
     TWO_PG_TIMESTAMPOID, TWO_PG_TIMESTAMPTZOID,
 };
-use crate::f2_source::two_core::pg::{
+use crate::f2::agg::two::core::pg::{
     sift_f2pg_two_agg_force, sift_f2pg_two_derived_meta, sift_f2pg_two_list_copy,
     sift_f2pg_two_list_free, sift_f2pg_two_qual_range_days, sift_f2pg_two_rel_close,
     sift_f2pg_two_rel_index_heap_oid, sift_f2pg_two_rel_nblocks, sift_f2pg_two_rel_open,
     sift_f2pg_two_rel_tuples, sift_f2pg_two_rstat_inc, sift_f2pg_two_stored_can_open,
     sift_f2pg_two_stored_candidates,
 };
-use crate::f2_source::{err_failed, finish_out};
-use crate::f2c_preagg_derived_ffi::derived_abi::SiftDerivedLinkHeader;
-use crate::f2e_f2agg_ffi::preagg_cost_hdr::{
-    CPreaggCubeStatsCache, sift_rs_agg_preagg_cached_family_meta, sift_rs_agg_preagg_cached_header,
-};
-use crate::f2e_f2agg_ffi::preagg_elem_month::SIFT_PREAGG_MAX_DIMS;
+use crate::f2::preagg::derived_abi::SiftDerivedLinkHeader;
 use crate::guard::opt_slice;
 use crate::r3_aex_ffi::agg_abi::CSiftAggSpec;
-use crate::r3_core_ffi::horizon::sift_horizon_read_unguard;
+use crate::sys::crt::horizon::sift_horizon_read_unguard;
 
 use crate::pg::pg_special_vars;
 

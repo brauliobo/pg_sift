@@ -147,7 +147,7 @@ pub(super) unsafe fn add_ended(b: CBuildPtr, del: CPendDelRec) -> Result<(), Sif
                 }
                 q.cast::<CPendDelRec>()
             } else {
-                crate::r3_f2_gp_ffi::mcxt_alloc(b.cx(), bytes, false)?.cast::<CPendDelRec>()
+                crate::f2::storage::common::mcxt_alloc(b.cx(), bytes, false)?.cast::<CPendDelRec>()
             };
             *b_ended(b) = p;
             *b_capended(b) = cap;
@@ -188,7 +188,7 @@ pub(super) fn build_part_target_bytes(budget: usize) -> f64 {
 pub(super) fn build_sample_capacity(est_bytes: f64, budget: usize) -> c_int {
     let part_target = build_part_target_bytes(budget);
     let mem_cap = ((budget / (4 * SIFT_BOUND_BYTES)) as u64).max(64);
-    let max_cap = (SIFT_BUILD_MAX_PARTS as u64) * 2;
+    let max_cap = SIFT_BUILD_MAX_PARTS * 2;
     let mut want = SIFT_BUILD_SAMPLE_ROWS;
     let est_parts = (est_bytes / part_target).ceil();
     if est_parts > (SIFT_BUILD_SAMPLE_ROWS / 2) as f64 {
@@ -212,7 +212,7 @@ pub(super) fn build_target_parts(
     capacity: c_int,
 ) -> c_int {
     let part_target = build_part_target_bytes(budget);
-    let max_parts = SIFT_BUILD_MAX_PARTS
+    let max_parts = (SIFT_BUILD_MAX_PARTS as usize)
         .min((capacity / 2) as usize)
         .min(MAX_ALLOC_SIZE / core::mem::size_of::<CBuildRange>()) as c_int;
     if max_parts < 2 {

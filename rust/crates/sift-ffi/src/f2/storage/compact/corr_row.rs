@@ -1,14 +1,13 @@
 //! Live C-ABI cutover for `src/col/f2/compact/corr_row.c`.
 
 use core::ffi::{c_char, c_void};
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 
 use crate::c_host::sift_host_realloc;
-use crate::f2d_storage_ffi::abi::{SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR, pg_alloc};
-use crate::f2d_storage_ffi::abi_structs::CSiftRowBuf;
+use crate::f2::storage::abi::base::{SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR, pg_alloc};
+use crate::f2::storage::abi::structs::CSiftRowBuf;
 use crate::ffi_guard;
 
 const SIFT_TRANSFORM_CORR_CAP: u32 = 2_097_152;
@@ -89,11 +88,11 @@ const _: () = assert!(core::mem::size_of::<CCorrRowHdr>() == 8);
 const _: () = assert!(core::mem::size_of::<CCorrVal>() == 16);
 const _: () = assert!(core::mem::size_of::<CCorrRowBuf>() == 48);
 
-use crate::r3_f2_gp_ffi::f2d_rust_hooks_b::sift_f2d_current_memctx;
+use crate::f2::storage::build::hooks_b::sift_f2d_current_memctx;
 
-use crate::r3_f2_gp_ffi::f2d_rust_hooks_f::sift_f2d_corr_row_enabled_try;
+use crate::f2::storage::build::hooks_f::sift_f2d_corr_row_enabled_try;
 
-use crate::f2d_storage_ffi::stor_pg::sift_f2d_fold_folds_granule;
+use crate::f2::storage::root::stor_pg::sift_f2d_fold_folds_granule;
 
 #[inline]
 fn corr_kind_ok(k: i32) -> bool {
@@ -483,14 +482,15 @@ fn emit_row_from_snap(
 /// Called via `SIFT_RS_CALL` trampoline for `sift_corr_row_init`.
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_corr_row_init`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_corr_row_init(
     p_0: *mut CCorrRowBuf,
     p_1: *mut c_void,
     p_2: *mut HostMemCtx,
 ) {
     // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
-    unsafe { crate::r3_f2_pc_ffi::pg_rs_call(p_1, |eb| sift_rs_corr_row_init(p_0, p_1, p_2, eb)) };
+    unsafe {
+        crate::f2::storage::common::pg_rs_call(p_1, |eb| sift_rs_corr_row_init(p_0, p_1, p_2, eb))
+    };
 }
 
 pub unsafe extern "C" fn sift_rs_corr_row_init(
@@ -524,7 +524,6 @@ pub unsafe extern "C" fn sift_rs_corr_row_init(
 
 /// # Safety
 /// `buf`, `one`, and `dead` are nullable/valid pointers.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_corr_row_capture_dead(
     buf: *mut CCorrRowBuf,
     one: *const c_void,
@@ -564,7 +563,6 @@ pub unsafe extern "C" fn sift_corr_row_capture_dead(
 
 /// # Safety
 /// `buf`, `one`, and `fold` are nullable/valid pointers.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_corr_row_snapshot_before_fold(
     buf: *const CCorrRowBuf,
     one: *const c_void,
@@ -811,7 +809,6 @@ unsafe fn row_changed(snap: &CorrSnap, after: *const c_void, r: usize) -> bool {
 
 /// # Safety
 /// `snap` was returned by `sift_corr_row_snapshot_before_fold` (or null).
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_corr_row_diff_after_fold(
     buf: *mut CCorrRowBuf,
     snap: *mut CorrSnap,

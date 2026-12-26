@@ -7,25 +7,23 @@ use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 
-use sift_abi::HostMemCtx;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 
-use crate::f2_source::pg_leaf::{
+use crate::f2::agg::common::{err_failed, err_status, finish_out, host_alloc_in};
+use crate::f2::agg::leaf::pg_leaf::{
     CF2AggGran, cd_att_bit, key_row_present, rd_off, sift_f2as_pg_cdi_changes,
     sift_f2as_pg_l0_slab_read, sift_f2as_pg_pin_aux, sift_f2as_pg_rowbuf_view,
     sift_f2as_pg_vet_fetch, sift_f2as_pg_vet_mask,
 };
-use crate::f2_source::{err_failed, err_status, finish_out};
-use crate::f2d_storage_ffi::abi_structs::{
+use crate::f2::agg::source::pred::CColView;
+use crate::f2::agg::stats::colstat::sift_agg_vis_part_settled;
+use crate::f2::manifest::col_delta_overlay::CSiftColDeltaPartMap;
+use crate::f2::storage::abi::granule::CZone;
+use crate::f2::storage::abi::structs::{
     CSiftColSchema, CSiftF2PartPin, CSiftF2Rel, CSiftPartitionEntry, CSiftRowBuf,
 };
-use crate::f2d_storage_ffi::granule_abi::CZone;
-use crate::f2e_f2agg_ffi::colstat::sift_agg_vis_part_settled;
-use crate::f2e_f2agg_ffi::host_alloc_in;
-use crate::f2e_f2agg_ffi::pred::CColView;
-use crate::r3_f2_fm_ffi::col_delta_overlay::CSiftColDeltaPartMap;
 
-use crate::f2_source::consts::{
+use crate::f2::agg::consts::{
     OFF_CTX_F, OFF_CTX_INDEX, OFF_CTX_SCHEMA, OFF_CTX_SNAP, OFF_CTX_VET, OFF_PART_CD, OFF_PART_CX,
     OFF_PART_D, OFF_PART_NGRANULES, OFF_PART_PIN, SIFT_VET_NONE, SIFT_VET_UNSETTLED,
 };
@@ -34,7 +32,7 @@ const SIFT_VET_L0_SLAB: c_int = 4;
 const SIFT_VET_COL_DELTA: c_int = 5;
 use sift_abi::format::SIFT_ZONE_NONE;
 
-use crate::f2_source::agg_read::read_live_rows_impl;
+use crate::f2::agg::source::read::read_live_rows_impl;
 
 /// # Safety
 /// `c`, `e`, `px`, `leaves`, `out`, `err` must be valid per the C-ABI contract.

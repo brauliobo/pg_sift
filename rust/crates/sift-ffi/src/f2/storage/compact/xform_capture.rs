@@ -1,7 +1,7 @@
 //! Direct-struct FFI bridge for `lineage.c`, `transform_draft.c`, and `transform_log.c`
 //! reading `CSiftHybridIn`, `CSiftHybridDictPlan`, `CDictMerge`, and `CSiftHybridOutGran` directly.
 
-use crate::f2d_storage_ffi::compact_visit;
+use crate::f2::storage::common::compact_visit;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_f2_compact::visit::CompactVisit;
@@ -19,39 +19,37 @@ use sift_f2_compact::xform_wire::OutIdxEntry;
 use sift_f2_wire::transform_log::SiftTransformColDigest;
 use sift_host::SiftError;
 
-use crate::f2d_storage_ffi::abi::{
+use crate::f2::storage::abi::base::{
     INVALID_BLOCK_NUMBER, SIFT_CELL_STR, SIFT_PART_FLAG_DV_SETTLED, pg_free,
     sift_f2d_ensure_gstate_compat_try,
 };
-use crate::f2d_storage_ffi::abi_structs::{
+use crate::f2::storage::abi::structs::{
     CSiftHybridOutGran, CSiftPartDesc, CSiftPartSpec, CSiftTransformEventView,
 };
-use crate::f2d_storage_ffi::compact_core_ffi::pg_try::pg_try;
-use crate::f2d_storage_ffi::compact_core_ffi::xform_lineage_api::sift_transform_folded_bloom_cut;
-use crate::f2d_storage_ffi::compact_dict_ffi::{CCodeMap, CDictMerge};
-use crate::f2d_storage_ffi::compact_digest_ffi::CTransformColDigest;
-use crate::f2d_storage_ffi::hybrid_dict_ffi::CSiftHybridDictPlan;
-use crate::f2d_storage_ffi::hybrid_emit_ffi::CSiftHybridIn;
-use crate::f2d_storage_ffi::xform_batch_ffi::{
+use crate::f2::storage::common::{err_from_buf, invalid_err};
+use crate::f2::storage::compact::dict::{CCodeMap, CDictMerge};
+use crate::f2::storage::compact::digest::CTransformColDigest;
+use crate::f2::storage::compact::exec_core::pg_try::pg_try;
+use crate::f2::storage::compact::exec_core::xform_lineage_api::sift_transform_folded_bloom_cut;
+use crate::f2::storage::compact::hybrid_dict::CSiftHybridDictPlan;
+use crate::f2::storage::compact::hybrid_emit::CSiftHybridIn;
+use crate::f2::storage::compact::xform_batch::{
     sift_rs_xform_read_part_ev, sift_transform_event_free,
 };
-use crate::f2d_storage_ffi::xform_draft_ffi::{
+use crate::f2::storage::compact::xform_draft::{
     CSiftTransformDraft, sift_rs_xform_draft_clone, write_draft_build_out,
 };
-use crate::f2d_storage_ffi::xform_ops_ffi::{c_out_to_rust, pg_dup_slice};
-use crate::f2d_storage_ffi::xform_root_cache_ffi::CSiftTransformOutEntry;
-use crate::f2d_storage_ffi::{err_from_buf, invalid_err};
+use crate::f2::storage::compact::xform_ops::{c_out_to_rust, pg_dup_slice};
+use crate::f2::storage::compact::xform_root_cache::CSiftTransformOutEntry;
+use crate::f2::storage::part::base::format_exports::sift_r3_part_open;
 use crate::ffi_guard;
 use crate::guard::opt_slice;
-use crate::r3_f2_gp_ffi::f2_part_ffi::format_exports::sift_r3_part_open;
 
-const SIFT_GSTATE_HAS_DV: u32 = 1 << 0;
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_GSTATE_HAS_DELTA;
-const SIFT_GSTATE_DV_SETTLED: u32 = 1 << 2;
-const SIFT_GSTATE_EXACT_DIGEST: u32 = 1 << 3;
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_GSTATE_NO_DV_SLICE;
+use crate::f2::consts::{SIFT_GSTATE_HAS_DELTA, SIFT_GSTATE_HAS_DV};
+
+use crate::f2::consts::SIFT_GSTATE_DV_SETTLED;
+
+use crate::f2::consts::{SIFT_GSTATE_EXACT_DIGEST, SIFT_GSTATE_NO_DV_SLICE};
 use crate::f2::storage::abi::consts::SIFT_GSTATE_HDR_FOLDED;
 
 #[repr(C)]
@@ -71,32 +69,11 @@ struct CGranuleStateRec {
 
 const _: () = assert!(core::mem::size_of::<CGranuleStateRec>() == 56);
 
-use crate::r3_f2_gp_ffi::f2d_rust_hooks_f::sift_f2d_cd_att_bit;
+use crate::f2::storage::build::hooks_f::sift_f2d_cd_att_bit;
 
-#[inline]
-unsafe fn sift_f2d_granule_state_serialize_cols_try(
-    entries: *const c_void,
-    nentries: u32,
-    cols: *const CTransformColDigest,
-    ncols: u32,
-    hdr_flags: u16,
-    out_ptr: *mut *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        crate::r3_f2_gp_ffi::f2d_rust_hooks_b::sift_f2d_granule_state_serialize_cols_try(
-            entries,
-            nentries,
-            cols.cast(),
-            ncols,
-            hdr_flags,
-            out_ptr,
-            err,
-        )
-    }
-}
+use crate::f2::storage::compact::digest::sift_f2d_granule_state_serialize_cols_try;
 
-use crate::f2::storage::compat::f2d_storage_ffi::compact_core_ffi::pg_leaves::sift_f2c_fold_vtable;
+use crate::f2::storage::compact::exec_core::pg_leaves::sift_f2c_fold_vtable;
 
 fn fold_query(
     rel: *mut c_void,
@@ -754,10 +731,4 @@ pub(crate) unsafe extern "C" fn sift_rs_xform_collect_inline_inputs(
         }
         Ok(())
     })
-}
-
-/// Ensures `CSiftTransformEventView` remains referenced cleanly.
-#[allow(dead_code)]
-fn _keep_ev_view() -> usize {
-    core::mem::size_of::<CSiftTransformEventView>()
 }

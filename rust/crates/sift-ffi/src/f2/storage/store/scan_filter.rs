@@ -17,23 +17,23 @@ use sift_f2_part::store_scan::dyn_granules_aligned_check;
 use sift_f2_part::store_state::{PredChunkCand, plan_whole_granule_chunks};
 use sift_host::SiftError;
 
-use crate::f2_store::codec::shred_dyn::{
-    sift_dyn_skip_may_match_i64, sift_dyn_skip_may_match_str, sift_dyn_zone_may_match_i64,
-};
-use crate::f2_store::col_delta::cd_anchor_of;
-use crate::f2_store::l0::zone_verdict::{ZoneVerdict, sift_f2_zone_verdict};
-use crate::f2_store::meta::lazy::{SiftConjunctInit, SiftLfOps};
-use crate::f2d_storage_ffi::abi::CColPred;
-use crate::f2d_storage_ffi::abi_structs::{
+use crate::f2::agg::scan::chunk_filter::sift_f2_cfilt_apply_res;
+use crate::f2::agg::source::pred::eval::sift_f2_undecided;
+use crate::f2::agg::source::store_prune::{CSiftStoreTimeWindow, sift_store_time_may_hold};
+use crate::f2::storage::abi::base::CColPred;
+use crate::f2::storage::abi::structs::{
     CSiftColSchema, CSiftF2PartPin, CSiftPartTailView, CSiftPartitionEntry,
 };
-use crate::f2d_storage_ffi::f2_root_ffi::sift_f2_spec_key_sig;
-use crate::f2d_storage_ffi::part_pin_scan_ffi::sift_f2_exc_has;
-use crate::f2d_storage_ffi::prune_ffi::{sift_f2_entry_overlaps, sift_f2_l0_bounds_wanted};
-use crate::f2e_f2agg_ffi::pred::eval::sift_f2_undecided;
-use crate::f2e_f2agg_ffi::scan_chunk_filter::sift_f2_cfilt_apply_res;
-use crate::f2e_f2agg_ffi::store_prune::{CSiftStoreTimeWindow, sift_store_time_may_hold};
-use crate::r3_f2_gp_ffi::scan_ffi::types::CSiftCfiltPred;
+use crate::f2::storage::build::scan::types::CSiftCfiltPred;
+use crate::f2::storage::codec::shred_dyn::{
+    sift_dyn_skip_may_match_i64, sift_dyn_skip_may_match_str, sift_dyn_zone_may_match_i64,
+};
+use crate::f2::storage::col_delta::cd_anchor_of;
+use crate::f2::storage::l0::zone_verdict::{ZoneVerdict, sift_f2_zone_verdict};
+use crate::f2::storage::meta::lazy::{SiftConjunctInit, SiftLfOps};
+use crate::f2::storage::part::pin_scan::sift_f2_exc_has;
+use crate::f2::storage::part::prune::{sift_f2_entry_overlaps, sift_f2_l0_bounds_wanted};
+use crate::f2::storage::root::entry::sift_f2_spec_key_sig;
 
 use super::pg_ops::{
     pg_col_delta_granule, pg_dyn_subcol_zone, pg_gbuf_ensure_chunks, pg_part_dict_load, pg_pin_exc,
@@ -52,10 +52,7 @@ use super::types::{
 
 use super::op_dispatch::cmap_direct_col as sift_cmap_direct_col;
 
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_DYNP_I64_EQ;
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_DYNP_STR_EQ;
+use crate::f2::consts::{SIFT_DYNP_I64_EQ, SIFT_DYNP_STR_EQ};
 
 #[inline]
 fn colop_is_ext(op: c_int) -> bool {
@@ -380,7 +377,7 @@ impl PartFilter for StorePartHost {
             } else {
                 0
             };
-            if ok && (*cf).str_flag {
+            if ok && (*cf).str {
                 flags |= SIFT_BIND_CF_STR;
             }
             if flags != 0
@@ -425,7 +422,7 @@ impl PartFilter for StorePartHost {
     }
 
     fn load_fsst(&mut self, pred: usize) -> Result<(), SiftError> {
-        let (ppred, dict_p) = self.load_pred_dict(pred, SIFT_DICT_KIND_FSST)?;
+        let (ppred, dict_p) = self.load_pred_dict(pred, SIFT_DICT_KIND_FSST as i32)?;
         if !dict_p.is_null() {
             let mut fp = CStorePgOp {
                 n0: 7,

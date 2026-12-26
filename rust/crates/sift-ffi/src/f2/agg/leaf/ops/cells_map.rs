@@ -1,77 +1,30 @@
 //! Rust leaf wrappers & migrated orchestration for `preagg_filter`, `preagg_cells`,
 //! `preagg_soa`, `preagg_map`, `preagg_cost_hdr`, `unit_zones`, `card_mstats`, `proj_merge`,
 //! `scan_zones`, `scan_chunk_filter`, `preagg_elem*`, and `preagg_count`.
-#![allow(unused_imports, dead_code)]
 
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::{size_of, zeroed};
+use core::mem::size_of;
 use core::ptr;
-use core::sync::atomic::{AtomicBool, Ordering};
 
-use sift_abi::agg::{
-    SAGG_C_F64, SAGG_C_TEXT, SAGG_COUNT_STAR, SIFT_CELL_INT, SIFT_VEC_LEN, SIFT_VEC_WORDS,
-    SVEC_DATUM, SVEC_STRVIEW,
-};
-use sift_abi::col::SIFT_COLS_INT;
-use sift_abi::ffi::{CRelFileLocator, CSiftGranuleDesc};
-use sift_abi::pg::INVALID_BLOCK_NUMBER;
-use sift_abi::pg::{
-    BOOLOID, BYTEAOID, FLOAT8OID, INT2OID, INT4OID, INT8OID, INVALID_BUFFER, JSONBOID, TEXTOID,
-};
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::agg::SAGG_COUNT_STAR;
+use sift_abi::{SiftErrBuf, SiftStatus};
 
-use crate::agg_exec_f2_ffi::{CSiftStrView, CSiftVec};
-use crate::am_table_ffi::col_api::SiftColSchema;
-use crate::f2_part_l0_ffi::zone_verdict::{SiftColDef, SiftColValue, SiftZone};
-use crate::f2c_preagg_derived_ffi::derived_abi::{
-    SiftDerivedLedger, SiftDerivedLinkHeader, SiftDerivedRecord,
-};
-use crate::f2e_f2agg_ffi::agg_totals::CAggAcc;
-use crate::f2e_f2agg_ffi::card_mstats::{CSiftCardJoint, CSiftColCardStats};
-use crate::f2e_f2agg_ffi::leaf_bridge::{
-    A_MCXT_CREATE, A_MCXT_QUERY, A_MEM_TRACKER, A_STAT_PHASE, F2AggLeafArgs, call_a, call_b,
-    pg_chunk_cx, pg_list_free, pg_list_len, pg_list_nth, pg_mcxt_alloc, pg_mcxt_current,
-    pg_mcxt_switch, pg_pfree,
-};
-use crate::f2e_f2agg_ffi::preagg_cells::{
+use crate::agg_core::exec::CSiftVec;
+use crate::f2::agg::preagg::cells::{
     CCellsAggInfo, CPreaggCellsView, CSiftPreaggDistRef, CSiftPreaggMeasure,
 };
-use crate::f2e_f2agg_ffi::preagg_core_ffi::abi::CSiftPlanSnapshot;
-use crate::f2e_f2agg_ffi::preagg_cost_hdr::CPreaggCubeStatsCache;
-use crate::f2e_f2agg_ffi::preagg_elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
-use crate::f2e_f2agg_ffi::preagg_filter::{CFilterAggBindInfo, CFilterPredInfo, SiftPreaggFcols};
-use crate::f2e_f2agg_ffi::preagg_scope::CSiftKeyDict;
-use crate::f2e_f2agg_ffi::preagg_soa::CSoaFoldView;
-use crate::f2e_f2agg_ffi::preagg_time::CSiftPreaggQual;
-use crate::f2e_f2agg_ffi::pred::CColView;
-use crate::f2e_f2agg_ffi::two_preagg_star_read::CSiftPreaggReadSpec;
-use crate::f2e_f2agg_ffi::unit_zones::{
-    CSiftUnitZone, sift_rs_unit_zone_apply_patch, sift_rs_unit_zone_from_granule,
+use crate::f2::agg::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
+use crate::f2::agg::preagg::scope::CSiftKeyDict;
+use crate::f2::agg::source::totals::CAggAcc;
+use crate::f2::storage::l0::zone_verdict::SiftColDef;
+use crate::f2::storage::leaf_bridge::{
+    A_STAT_PHASE, F2AggLeafArgs, call_a, call_b, pg_chunk_cx, pg_list_free, pg_list_len,
+    pg_list_nth, pg_mcxt_alloc, pg_pfree,
 };
 use crate::r3_aex_ffi::agg_abi::CSiftAggSpec;
-use crate::r3_f2_fm_ffi::col_delta_overlay::CSiftColDeltaGranMap;
-use crate::r3_f2as_ffi::sift_host_pg_mcxt_delete;
+use crate::table::col::api::SiftColSchema;
 
-use crate::f2::agg::consts::ASRC_DIM;
-use crate::f2::agg::consts::ASRC_DIM_DIST;
-use crate::f2::agg::consts::ASRC_DIST;
-use crate::f2::agg::consts::ASRC_HLL;
 use crate::f2::agg::consts::ASRC_MEAS;
-use crate::f2::agg::consts::SEC_ZONES;
-use crate::f2::agg::consts::SIFT_CARD_MAX_PREDS;
-use crate::f2::agg::consts::SIFT_CSTAT_HAS_NDV;
-use crate::f2::agg::consts::SIFT_DERIVED_READY;
-use crate::f2::agg::consts::SIFT_PAR_PART_L0_SLAB;
-use crate::f2::agg::consts::SIFT_PSYN_HAS_CUBE_STATS;
-use crate::f2::agg::consts::SIFT_PSYN_HAS_FAMILY_META;
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_AGG_MAX_KEYS;
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_DERIVED_GLOBAL_GEN;
-use crate::f2::storage::abi::consts::SIFT_PARTENTRY_HAS_COL_DELTA;
-use crate::f2::storage::abi::consts::SIFT_PREAGG_MAX_CUBES;
-use crate::f2::storage::abi::consts::SIFT_VEC_ALIGN;
-use crate::f2::storage::abi::consts::SIFT_VEC_PAD;
 
 // ---- preagg_cells ----
 
@@ -93,10 +46,10 @@ pub(crate) unsafe fn sift_f2e_pg_cells_view(
 ) {
     let (a0, a1, a2, ag) = unsafe {
         (
-            crate::f2e_f2agg_ffi::leaf_bridge::qb(106, 0, 0, &[pa, pb.cast_mut()]),
-            crate::f2e_f2agg_ffi::leaf_bridge::qb(106, 0, 1, &[ptr::null_mut(), pb.cast_mut()]),
-            crate::f2e_f2agg_ffi::leaf_bridge::qb(106, 0, 2, &[pa]),
-            crate::f2e_f2agg_ffi::leaf_bridge::qb(106, 4, 0, &[gran.cast_mut()]),
+            crate::f2::storage::leaf_bridge::qb(106, 0, 0, &[pa, pb.cast_mut()]),
+            crate::f2::storage::leaf_bridge::qb(106, 0, 1, &[ptr::null_mut(), pb.cast_mut()]),
+            crate::f2::storage::leaf_bridge::qb(106, 0, 2, &[pa]),
+            crate::f2::storage::leaf_bridge::qb(106, 4, 0, &[gran.cast_mut()]),
         )
     };
     unsafe {
@@ -220,7 +173,7 @@ pub(crate) unsafe fn sift_f2e_pg_cells_cond_lookup(
 }
 
 pub(crate) unsafe fn sift_f2e_pg_cells_has_bin_out(pa: *const c_void, i: c_int) -> bool {
-    let a2 = unsafe { crate::f2e_f2agg_ffi::leaf_bridge::qb(106, 0, 2, &[pa.cast_mut()]) };
+    let a2 = unsafe { crate::f2::storage::leaf_bridge::qb(106, 0, 2, &[pa.cast_mut()]) };
     let bin_out: *const *mut i64 = a2.p[8].cast();
     unsafe { !(*bin_out.add(i as usize)).is_null() }
 }
@@ -316,7 +269,7 @@ pub(crate) unsafe fn sift_f2e_pg_cells_scope_mult_scale<G>(
     mult_out: *mut u32,
 ) -> bool {
     let a = unsafe {
-        crate::f2e_f2agg_ffi::leaf_bridge::qb(
+        crate::f2::storage::leaf_bridge::qb(
             104,
             4,
             1,
@@ -348,14 +301,14 @@ pub(crate) unsafe fn sift_f2e_pg_cells_star_open(
     dims_out: *mut *const c_void,
     ndims_out: *mut c_int,
 ) -> bool {
-    let a0 = unsafe { crate::f2e_f2agg_ffi::leaf_bridge::qb(106, 0, 0, &[pa.cast_mut()]) };
+    let a0 = unsafe { crate::f2::storage::leaf_bridge::qb(106, 0, 0, &[pa.cast_mut()]) };
     let nd = a0.s[2];
     unsafe { *ndims_out = nd };
     let star = a0.p[3];
     if star.is_null() {
         return false;
     }
-    let op = unsafe { crate::f2e_f2agg_ffi::leaf_bridge::qb(104, 3, 1, &[star]) };
+    let op = unsafe { crate::f2::storage::leaf_bridge::qb(104, 3, 1, &[star]) };
     if !op.b[0] {
         return false;
     }
@@ -433,7 +386,7 @@ pub(crate) unsafe fn sift_f2e_pg_bind_map_aggs(
     parent_out: *mut c_int,
 ) -> bool {
     let sp = unsafe { &*spec_p.cast::<CSiftAggSpec>() };
-    let oa = unsafe { crate::f2e_f2agg_ffi::leaf_bridge::qb(106, 4, 1, &[o.cast_mut().cast()]) };
+    let oa = unsafe { crate::f2::storage::leaf_bridge::qb(106, 4, 1, &[o.cast_mut().cast()]) };
     let sc = unsafe { &*oa.p[5].cast::<SiftColSchema>() };
     let cols: *const SiftColDef = sc.cols.cast();
     let mut parent = -1i32;
@@ -499,7 +452,7 @@ pub(crate) unsafe fn sift_f2e_pg_pb_map_fold_view(
     naggs_out: *mut c_int,
 ) {
     let a1 = unsafe {
-        crate::f2e_f2agg_ffi::leaf_bridge::qb(106, 0, 1, &[ptr::null_mut(), pb_p.cast_mut()])
+        crate::f2::storage::leaf_bridge::qb(106, 0, 1, &[ptr::null_mut(), pb_p.cast_mut()])
     };
     let map_dim = a1.s[3];
     let dict_base: *const CSiftKeyDict = a1.p[2].cast();

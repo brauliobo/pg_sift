@@ -9,30 +9,29 @@ use sift_abi::agg::SIFT_CELL_INT;
 use sift_abi::ffi::CStringInfoData;
 use sift_host::SiftError;
 
-use crate::f2d_storage_ffi::abi::{
+use crate::f2::storage::abi::base::{
     CGranuleDesc, CPartBuf, CPartDict, pg_alloc, pg_free, sift_f2d_current_mcxt,
     sift_f2d_mcxt_delete, sift_f2d_mcxt_reset, sift_f2d_mcxt_switch,
 };
-use crate::f2d_storage_ffi::abi_structs::{CSiftHybridCtx, CSiftHybridOutGran, CSiftPart};
-use crate::f2d_storage_ffi::compact_sink_ffi::CSiftGranuleView;
-use crate::f2d_storage_ffi::hybrid_dict_ffi::sift_rs_hyb_rebuild_point_dir_full;
-use crate::f2d_storage_ffi::hybrid_ops_ffi::sift_rs_hyb_pack_str_dict_flat;
-use crate::f2d_storage_ffi::point_dir_ffi::ext::sift_point_dir_open;
-use crate::f2d_storage_ffi::point_dir_ffi::{
+use crate::f2::storage::abi::structs::{CSiftHybridCtx, CSiftHybridOutGran, CSiftPart};
+use crate::f2::storage::common::{pg_rs_call, pg_rs_call_out};
+use crate::f2::storage::compact::hybrid_dict::sift_rs_hyb_rebuild_point_dir_full;
+use crate::f2::storage::compact::hybrid_ops::sift_rs_hyb_pack_str_dict_flat;
+use crate::f2::storage::compact::sink::CSiftGranuleView;
+use crate::f2::storage::granule::dec::exports::{sift_chunk_close, sift_str_own_free};
+use crate::f2::storage::part::point_dir::ext::sift_point_dir_open;
+use crate::f2::storage::part::point_dir::{
     CPointCol, CPointDir, sift_point_col_bytes, sift_point_col_put, sift_point_dir_fits,
 };
-use crate::r3_f2_gp_ffi::granule_dec_ffi::exports::{sift_chunk_close, sift_str_own_free};
-use crate::r3_f2_pc_ffi::{pg_rs_call, pg_rs_call_out};
 
 use super::hybrid_dict_api::{
     CSiftChunk, CSiftPartDicts, SIFT_DICT_KIND_FSST, SIFT_DICT_KIND_STR, SIFT_DICT_KIND_ZSTD,
 };
 use super::pg_try::{pg_try, pg_try_void};
 
-use crate::f2::storage::abi::consts::SIFT_CHUNK_ALL_NULL;
-use crate::f2::storage::abi::consts::SIFT_CHUNK_ALL_VALID;
-use crate::f2::storage::abi::consts::SIFT_POINT_MAX_COMP;
-use crate::f2::storage::abi::consts::SIFT_POINT_ROW_BITS;
+use crate::f2::storage::abi::consts::{
+    SIFT_CHUNK_ALL_NULL, SIFT_CHUNK_ALL_VALID, SIFT_POINT_MAX_COMP, SIFT_POINT_ROW_BITS,
+};
 
 #[inline]
 unsafe fn sift_part_dict_load(
@@ -41,8 +40,7 @@ unsafe fn sift_part_dict_load(
     col: c_int,
     kind: c_int,
 ) -> *const CPartDict {
-    (unsafe { crate::r3_col_ffi::gran_tramps_b::sift_part_dict_load(rel, part.cast(), col, kind) })
-        .cast()
+    (unsafe { crate::col::gran::tramps_b::sift_part_dict_load(rel, part.cast(), col, kind) }).cast()
 }
 
 #[inline]
@@ -53,9 +51,7 @@ unsafe fn sift_granule_open(
     gd: *const CGranuleDesc,
 ) -> CSiftGranuleView {
     {
-        let _r = unsafe {
-            crate::r3_col_ffi::gran_tramps_b::sift_granule_open(rel, rec, len, gd.cast())
-        };
+        let _r = unsafe { crate::col::gran::tramps_b::sift_granule_open(rel, rec, len, gd.cast()) };
         unsafe { core::ptr::read((&raw const _r).cast()) }
     }
 }
@@ -63,7 +59,7 @@ unsafe fn sift_granule_open(
 use crate::f2::storage::compact::sink::sift_granule_open_part;
 
 #[inline]
-unsafe fn sift_part_read_granule_cols(
+pub(crate) unsafe fn sift_part_read_granule_cols(
     rel: *mut c_void,
     part: *const CSiftPart,
     g: u32,
@@ -71,7 +67,7 @@ unsafe fn sift_part_read_granule_cols(
     gd_out: *mut CGranuleDesc,
 ) -> *mut c_char {
     unsafe {
-        crate::r3_col_ffi::gran_tramps_b::sift_part_read_granule_cols(
+        crate::col::gran::tramps_b::sift_part_read_granule_cols(
             rel,
             part.cast(),
             g,
@@ -88,12 +84,12 @@ unsafe fn sift_granule_ints(
     dst: *mut i64,
     nulls: *mut bool,
 ) {
-    unsafe { crate::r3_col_ffi::gran_tramps_b::sift_granule_ints(v.cast(), col, dst, nulls) };
+    unsafe { crate::col::gran::tramps_b::sift_granule_ints(v.cast(), col, dst, nulls) };
 }
 
 #[inline]
 unsafe fn sift_chunk_open(v: *const CSiftGranuleView, col_idx: c_int, ch: *mut CSiftChunk) {
-    unsafe { crate::r3_col_ffi::gran_tramps_b::sift_chunk_open(v.cast(), col_idx, ch.cast()) };
+    unsafe { crate::col::gran::tramps_b::sift_chunk_open(v.cast(), col_idx, ch.cast()) };
 }
 
 #[inline]
@@ -106,20 +102,13 @@ unsafe fn sift_chunk_strs_own(
     own: *mut [u8; 24],
 ) {
     unsafe {
-        crate::r3_col_ffi::gran_tramps_b::sift_chunk_strs_own(
-            ch.cast(),
-            from,
-            n,
-            sp,
-            slen,
-            own.cast(),
-        )
+        crate::col::gran::tramps_b::sift_chunk_strs_own(ch.cast(), from, n, sp, slen, own.cast())
     };
 }
-use crate::f2d_storage_ffi::compact_core_ffi::f2cv_op::sift_f2c_stringinfo_init;
+use crate::f2::storage::compact::exec_core::f2cv_op::sift_f2c_stringinfo_init;
 
 #[inline]
-const fn fmix64(mut x: u64) -> u64 {
+pub(crate) const fn fmix64(mut x: u64) -> u64 {
     x ^= x >> 33;
     x = x.wrapping_mul(0xff51_afd7_ed55_8ccd);
     x ^= x >> 33;
@@ -205,7 +194,7 @@ unsafe fn build_point_rew_dicts(
                 (*ds).n += 1;
                 let d = &mut *(*ds).d.add(idx);
                 d.col = c as u16;
-                d.kind = SIFT_DICT_KIND_STR;
+                d.kind = SIFT_DICT_KIND_STR as u8;
                 d.n = (*(*dp.dicts.add(c))).n;
                 pg_rs_call(h.rel, |eb| {
                     sift_rs_hyb_pack_str_dict_flat(*dp.dicts.add(c), &mut d.off, &mut d.bytes, eb)
@@ -464,13 +453,4 @@ pub unsafe extern "C" fn sift_hybrid_rebuild_point_dir(
     }
 }
 
-#[inline]
-pub(crate) unsafe fn sift_mem_allocset_create(
-    parent: *mut HostMemCtx,
-    name: *const core::ffi::c_char,
-) -> *mut HostMemCtx {
-    // SAFETY: forwards opaque PG MemoryContext pointer across `HostMemCtx` alias.
-    unsafe {
-        crate::r3_core_ffi::crt::runtime_ext::sift_mem_allocset_create(parent.cast(), name).cast()
-    }
-}
+pub(crate) use crate::f2::storage::compact::exec_core::adopt_api::sift_mem_allocset_create;

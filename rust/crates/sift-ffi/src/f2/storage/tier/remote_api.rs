@@ -6,25 +6,25 @@ use core::ptr;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
-use crate::f2_store::abi::sift_tier_phase_visit;
-use crate::f2_store::common::{pg_rs_call, pg_rs_call_out};
-use crate::f2_store::tier::core::{SIFT_TIER_OK, SiftTierErrC};
-use crate::f2_store::tier::curl_policy::{
+use crate::f2::storage::abi::sift_tier_phase_visit;
+use crate::f2::storage::common::{pg_rs_call, pg_rs_call_out};
+use crate::f2::storage::tier::core::{SIFT_TIER_OK, SiftTierErrC};
+use crate::f2::storage::tier::curl_policy::{
     CSiftCurl, CSiftCurlReq, sift_curl_c_free_err, sift_curl_c_rethrow, sift_curl_c_wait_nap,
     sift_rs_curl_multi_cancel, sift_rs_curl_multi_pop, sift_rs_curl_multi_step,
     sift_rs_curl_multi_submit, sift_rs_curl_perform_batch, sift_rs_curl_perform_once,
 };
-use crate::f2_store::tier::io::{CTierBackend, CTierListing};
-use crate::f2_store::tier::obj::SiftTierPartRefC;
-use crate::f2_store::tier::prefetch::{
+use crate::f2::storage::tier::io::{CTierBackend, CTierListing};
+use crate::f2::storage::tier::obj::SiftTierPartRefC;
+use crate::f2::storage::tier::prefetch::{
     CTierVia, RustTierPrefetch, sift_rs_tier_pf_read, sift_rs_tier_pf_table_step,
 };
-use crate::f2_store::tier::remote::{sift_rs_tier_remote_open, sift_rs_tier_remote_read};
-use crate::f2_store::tier::remote_batch::sift_rs_tier_remote_read_ranges;
-use crate::f2_store::tier::sweep::{
+use crate::f2::storage::tier::remote::{sift_rs_tier_remote_open, sift_rs_tier_remote_read};
+use crate::f2::storage::tier::remote_batch::sift_rs_tier_remote_read_ranges;
+use crate::f2::storage::tier::sweep::{
     CTierSweepGate, CTierSweepTally, sift_rs_tier_mark_exists, sift_rs_tier_sweep_key,
 };
-use crate::f2_store::tier::upload::{
+use crate::f2::storage::tier::upload::{
     CTierRemote, sift_rs_tier_check_object, sift_rs_tier_upload_opts,
 };
 use sift_abi::ffi::CByteRange;
@@ -326,7 +326,7 @@ pub(crate) unsafe fn curl_perform_batch_status(
         return SiftStatus::ErrInvalidParam;
     }
     // SAFETY: checks PG interrupts under `SIFT_HOST_TRY`.
-    unsafe { crate::f2d_storage_ffi::pg_prims::sift_f2_pg_check_interrupts_try(err) }
+    unsafe { crate::f2::storage::root::pg_prims::sift_f2_pg_check_interrupts_try(err) }
 }
 
 pub(crate) unsafe fn curl_perform_status(
@@ -368,7 +368,7 @@ pub(crate) unsafe fn curl_perform_status(
         if aborted {
             // SAFETY: checks PG interrupts under `SIFT_HOST_TRY`.
             let ist =
-                unsafe { crate::f2d_storage_ffi::pg_prims::sift_f2_pg_check_interrupts_try(err) };
+                unsafe { crate::f2::storage::root::pg_prims::sift_f2_pg_check_interrupts_try(err) };
             if ist != SiftStatus::Ok {
                 return ist;
             }
@@ -423,7 +423,7 @@ pub unsafe extern "C" fn sift_curl_perform(
         if aborted {
             unsafe {
                 pg_rs_call(ptr::null_mut(), |eb| {
-                    crate::f2d_storage_ffi::pg_prims::sift_f2_pg_check_interrupts_try(eb)
+                    crate::f2::storage::root::pg_prims::sift_f2_pg_check_interrupts_try(eb)
                 });
             }
         }

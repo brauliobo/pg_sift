@@ -8,15 +8,16 @@ use std::ffi::CString;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::f2_store::col_delta::{run_pg, run_pg_out};
-use crate::f2_store::common::pg_alloc_cur;
-use crate::f2_store::tier::cache_api::{sift_tier_cache_forget, sift_tier_cache_stats};
-use crate::f2_store::tier::core::{
+use crate::f2::storage::abi::structs::CSiftF2Store;
+use crate::f2::storage::col_delta::{run_pg, run_pg_out};
+use crate::f2::storage::common::{err_from_buf, pg_alloc_cur};
+use crate::f2::storage::tier::cache_api::{sift_tier_cache_forget, sift_tier_cache_stats};
+use crate::f2::storage::tier::core::{
     SIFT_TIER_OK, SiftTierErrC, SiftTierPlanRangeC, SiftTierRawRangeC, sift_tier_plan_ranges,
 };
-use crate::f2_store::tier::io::{CTierOpen, sift_rs_tier_open, sift_tier_uri_check};
-use crate::f2_store::tier::obj::{SiftTierPartRefC, sift_tier_ref_key};
-use crate::f2_store::tier::policy::{
+use crate::f2::storage::tier::io::{CTierOpen, sift_rs_tier_open, sift_tier_uri_check};
+use crate::f2::storage::tier::obj::{SiftTierPartRefC, sift_tier_ref_key};
+use crate::f2::storage::tier::policy::{
     CSiftTierPolicy, CSiftTierPolicyRow, CSiftTtlPolicy, CTierPgOp, ERRCODE_DATETIME_RANGE,
     ERRCODE_FEATURE_NOT_SUPPORTED, ERRCODE_INSUFFICIENT_PRIV, ERRCODE_INVALID_PARAM,
     ERRCODE_LOCK_NOT_AVAIL, ERRCODE_NOT_NULL, ERRCODE_PREREQ_STATE, ERRCODE_SYSTEM_ERROR,
@@ -24,19 +25,16 @@ use crate::f2_store::tier::policy::{
     sift_tier_cache, sift_tier_time_slot, tier_op, tier_policy_by_id_impl, tier_raise_err,
     tier_refs_impl,
 };
-use crate::f2_store::tier::prefetch::CTierVia;
-use crate::f2_store::tier::remote::sift_tier_remote_close;
-use crate::f2_store::tier::remote_api::{
+use crate::f2::storage::tier::prefetch::CTierVia;
+use crate::f2::storage::tier::remote::sift_tier_remote_close;
+use crate::f2::storage::tier::remote_api::{
     sift_tier_close, sift_tier_remote_open, sift_tier_remote_read_ranges,
 };
-use crate::f2_store::tier::step::ttl_unmark_all_impl;
-use crate::f2_store::tier::step_run::tier_reclaim_impl;
-use crate::f2_store::tier::upload::CTierRemote;
-use crate::f2d_storage_ffi::abi_structs::CSiftF2Store;
-use crate::f2d_storage_ffi::err_from_buf;
+use crate::f2::storage::tier::step::ttl_unmark_all_impl;
+use crate::f2::storage::tier::step_run::tier_reclaim_impl;
+use crate::f2::storage::tier::upload::CTierRemote;
 use sift_abi::ffi::CByteRange;
 
-#[allow(unused_imports)]
 use crate::abi::consts::ACL_MAINTAIN;
 const SIFT_RETENTION_ACL: u64 = 24;
 const PG_NO_LOCK: c_int = 0;
@@ -65,7 +63,7 @@ impl Drop for TierRelCloseGuard {
                 ..Default::default()
             };
             // SAFETY: closes relation with lockmode.
-            unsafe { crate::f2_store::tier::policy::sift_tier_pg_info(5, &mut op) };
+            unsafe { crate::f2::storage::tier::policy::sift_tier_pg_info(5, &mut op) };
         }
     }
 }
@@ -75,7 +73,7 @@ pub(crate) fn rel_name(rel: *mut c_void) -> String {
         rel,
         ..Default::default()
     };
-    unsafe { crate::f2_store::tier::policy::sift_tier_pg_info(1, &mut info) };
+    unsafe { crate::f2::storage::tier::policy::sift_tier_pg_info(1, &mut info) };
     if info.s0.is_null() {
         String::new()
     } else {
@@ -103,7 +101,7 @@ fn open_f2_rel(relid: u32, any_of: u64, fn_name: &str) -> Result<TierRelCloseGua
         rel: op.rel,
         ..Default::default()
     };
-    unsafe { crate::f2_store::tier::policy::sift_tier_pg_info(1, &mut ri) };
+    unsafe { crate::f2::storage::tier::policy::sift_tier_pg_info(1, &mut ri) };
     let rname = if ri.s0.is_null() {
         String::new()
     } else {
@@ -139,7 +137,7 @@ fn open_f2_rel(relid: u32, any_of: u64, fn_name: &str) -> Result<TierRelCloseGua
 
 fn require_superuser(what: &str) -> Result<(), SiftError> {
     let mut gi = CTierPgOp::default();
-    unsafe { crate::f2_store::tier::policy::sift_tier_pg_info(0, &mut gi) };
+    unsafe { crate::f2::storage::tier::policy::sift_tier_pg_info(0, &mut gi) };
     if !gi.b0 {
         pg_ereport(
             PG_ERROR,
@@ -158,7 +156,7 @@ fn interval_us(iv: *const c_void) -> Result<i64, SiftError> {
         p0: iv.cast_mut(),
         ..Default::default()
     };
-    unsafe { crate::f2_store::tier::policy::sift_tier_pg_info(7, &mut op) };
+    unsafe { crate::f2::storage::tier::policy::sift_tier_pg_info(7, &mut op) };
     let time = op.i0;
     let day = i64::from(op.n0);
     let month = i64::from(op.n1);
@@ -473,7 +471,7 @@ pub unsafe extern "C" fn sift_rs_tier_sql_set_ttl(
             rel,
             ..Default::default()
         };
-        unsafe { crate::f2_store::tier::policy::sift_tier_pg_info(1, &mut ri) };
+        unsafe { crate::f2::storage::tier::policy::sift_tier_pg_info(1, &mut ri) };
         let rname = rel_name(rel);
         if ri.b1 {
             pg_ereport(
@@ -584,7 +582,7 @@ fn may_read_policy(relid: u32) -> bool {
         u0: u64::from(relid),
         ..Default::default()
     };
-    unsafe { crate::f2_store::tier::policy::sift_tier_pg_info(6, &mut op) };
+    unsafe { crate::f2::storage::tier::policy::sift_tier_pg_info(6, &mut op) };
     op.b0
 }
 
@@ -619,7 +617,7 @@ pub unsafe extern "C" fn sift_rs_tier_sql_status(rsi: *mut c_void) {
                 rel: oop.rel,
                 ..Default::default()
             };
-            unsafe { crate::f2_store::tier::policy::sift_tier_pg_info(1, &mut ri) };
+            unsafe { crate::f2::storage::tier::policy::sift_tier_pg_info(1, &mut ri) };
             if !(may_read_policy(row.relid) && (ri.b1 || ri.b2) && oop.n1 == SIFT_FORMAT2_MAJOR) {
                 continue;
             }

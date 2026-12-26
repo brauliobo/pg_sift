@@ -3,29 +3,28 @@
 //! - `src/col/f2/agg/preagg_injective.c`
 
 use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_f2_agg::scan::router_is_sparse;
 use sift_f2_agg::two_preagg::{InjKeyCell, InjKeySet, common_grouping_key_mask};
 use sift_vec::{VEC_LEN, VEC_WORDS};
 
-use crate::agg_core::exec::CSiftGranuleDict;
 use crate::agg_core::exec::{
-    CSiftStrView, CSiftVec, SVEC_BOOL, SVEC_DATUM, SVEC_F64, SVEC_I32, SVEC_STRVIEW,
+    CSiftGranuleDict, CSiftStrView, CSiftVec, SVEC_BOOL, SVEC_DATUM, SVEC_F64, SVEC_I32,
+    SVEC_STRVIEW,
 };
-use crate::f2_source::pg_leaf::{
+use crate::f2::agg::common::{err_failed, err_status, finish_out};
+use crate::f2::agg::leaf::pg_leaf::{
     rd_off, sift_f2as_pg_agg_scan_plan_op, sift_f2as_pg_inj_elem_eval_batch,
     sift_f2as_pg_inj_pgexpr_inputs, sift_f2as_pg_inj_run_derive, sift_f2as_pg_mcxt_delete,
     sift_f2as_pg_phase, sift_r3_pg_mcxt_create, sift_r3_pg_mcxt_switch, wr_off,
 };
-use crate::f2_source::{err_failed, err_status, finish_out};
 
 // Verified offsets in `SiftAggScan` (sizeof == 6208) and `SiftScopeRouter` (mask.n=0, mask.kept=16).
 const OFF_AS_SCAN: usize = 5384;
 use crate::agg_core::consts::{SAGG_SRC_ELEM, SVD_PG_EXPR};
-use crate::f2_source::consts::{
+use crate::f2::agg::consts::{
     OFF_AS_STORE_SCAN, OFF_AS_UNSAT, OFF_BS_ALL_ACT, OFF_BS_MASK, OFF_BS_NACT, OFF_BS_NRAW,
     OFF_EM_OUT,
 };
@@ -40,7 +39,7 @@ const OFF_SPEC_SET_MASK: usize = 144;
 const OFF_SPEC_NDERIVE: usize = 6936;
 const OFF_SPEC_DERIVE: usize = 6944;
 
-const AGG_COL_SIZE: usize = 44;
+const ACOL_SIZE: usize = 44;
 const OFF_ACOL_SRC: usize = 24;
 const OFF_ACOL_SLOT: usize = 32;
 const OFF_ACOL_DERIVE: usize = 36;
@@ -50,7 +49,6 @@ const OFF_DRV_KIND: usize = 0;
 const OFF_DRV_SRC: usize = 4;
 const OFF_DRV_NCOND: usize = 56;
 const OFF_DRV_COND: usize = 60;
-#[allow(unused_imports)]
 use crate::f2::consts::SIFT_AGG_MAX_KEYS;
 const SIFT_AGG_MAX_DERIVE: usize = 64;
 
@@ -62,7 +60,7 @@ const OFF_EM_OUT_DATA: usize = 168;
 const OFF_EM_OUTV: usize = 176;
 const OFF_PIPE_KEY_SLOT: usize = 2336;
 
-use crate::f2::agg::compat::f2_source::preagg_ord::{
+use crate::f2::agg::preagg::ord::{
     sift_r3_pg_preagg_cover_parts, sift_r3_pg_two_preagg_ctx_finish, sift_r3_pg_two_preagg_ctx_init,
 };
 
@@ -297,7 +295,7 @@ unsafe fn mark_slot0_derives(
         for i in 0..ncond {
             let cond = unsafe {
                 drv.cast::<u8>()
-                    .add(OFF_DRV_COND + (i as usize) * AGG_COL_SIZE)
+                    .add(OFF_DRV_COND + (i as usize) * ACOL_SIZE)
                     .cast::<c_void>()
             };
             unsafe { mark_slot0_derives(spec, cond, need, err) };
@@ -308,18 +306,14 @@ unsafe fn mark_slot0_derives(
         let src = unsafe { drv.cast::<u8>().add(OFF_DRV_SRC).cast::<c_void>() };
         unsafe { mark_slot0_derives(spec, src, need, err) };
     } else {
-        let mut buf = [0u8; 32 * AGG_COL_SIZE];
+        let mut buf = [0u8; 32 * ACOL_SIZE];
         let mut nin = 0;
         unsafe { sift_f2as_pg_inj_pgexpr_inputs(spec, drv, buf.as_mut_ptr(), &mut nin, err) };
         if err_failed(err) {
             return;
         }
         for i in 0..nin {
-            let cptr = unsafe {
-                buf.as_ptr()
-                    .add((i as usize) * AGG_COL_SIZE)
-                    .cast::<c_void>()
-            };
+            let cptr = unsafe { buf.as_ptr().add((i as usize) * ACOL_SIZE).cast::<c_void>() };
             unsafe { mark_slot0_derives(spec, cptr, need, err) };
             if err_failed(err) {
                 return;
@@ -363,7 +357,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_agg_preagg_map_injective(
             if nsets != 0 && ((common_mask >> i) & 1) == 0 {
                 continue;
             }
-            let kptr = unsafe { keys_base.add(i * AGG_COL_SIZE).cast::<c_void>() };
+            let kptr = unsafe { keys_base.add(i * ACOL_SIZE).cast::<c_void>() };
             let drv: c_int = unsafe { rd_off(kptr, OFF_ACOL_DERIVE) };
             let src: u32 = unsafe { rd_off(kptr, OFF_ACOL_SRC) };
             let slot: c_int = unsafe { rd_off(kptr, OFF_ACOL_SLOT) };

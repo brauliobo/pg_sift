@@ -332,7 +332,7 @@ unsafe fn join_ring(
     partial_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let cap = (SIFT_SCOPE_TOPK_CAP as usize) * src.len().max(1);
+    let cap = SIFT_SCOPE_TOPK_CAP * src.len().max(1);
     let mut cand = Vec::with_capacity(cap);
     let mut cand_excl = Vec::with_capacity(cap);
     let mut limit = SiftScopeNewestC::default();
@@ -344,7 +344,7 @@ unsafe fn join_ring(
         if s.root.is_null() {
             continue;
         }
-        let mut slot = [SiftScopeNewestC::default(); SIFT_SCOPE_TOPK_CAP as usize];
+        let mut slot = [SiftScopeNewestC::default(); SIFT_SCOPE_TOPK_CAP];
         let mut k = 0u32;
         // SAFETY: reads ring entries from `s.meta`.
         crate::try_status!(unsafe {
@@ -373,7 +373,7 @@ unsafe fn join_ring(
             sift_rs_f2a_scope_ring_excl_mask_ord(s.meta.cast::<c_void>(), ord, ring, &mut excl, err)
         });
         // SAFETY: checks ring completeness flags.
-        let is_partial = k == SIFT_SCOPE_TOPK_CAP
+        let is_partial = k == SIFT_SCOPE_TOPK_CAP as u32
             || (unsafe { sift_scope_ring_present(s.meta.cast::<c_void>(), s.root, ring) }
                 && unsafe { sift_scope_ring_partial(s.root, ring) });
         if is_partial {
@@ -438,7 +438,7 @@ unsafe fn join_ring(
             }
         }
     }
-    *partial_out = limited && h.n < SIFT_SCOPE_TOPK_CAP;
+    *partial_out = limited && h.n < SIFT_SCOPE_TOPK_CAP as u32;
     SiftStatus::Ok
 }
 
@@ -459,7 +459,7 @@ pub(super) unsafe fn join_rings(
         excl_bits: 0,
         e: ptr::null_mut(),
         order: ptr::null(),
-    }; SIFT_SCOPE_TOPK_RINGS_CAP as usize];
+    }; SIFT_SCOPE_TOPK_RINGS_CAP];
     let mut partial = 0u32;
     let mut any = false;
     let mut status = SiftStatus::Ok;

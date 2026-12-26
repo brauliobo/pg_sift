@@ -11,49 +11,45 @@ use sift_abi::pg::{BOOLOID, INVALID_BLOCK_NUMBER, JSONBOID, NUMERICOID};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::agg_exec_f2_ffi::f2_proj::{
+use crate::agg_core::exec::f2_proj::{
     CSiftProjColumns, CSiftProjKey, CSiftProjPartSpec, CSiftProjSpec,
 };
 use crate::c_host::{sift_host_free, sift_host_limit_get};
-use crate::f2c_preagg_derived_ffi::derived_abi::{
-    SiftDerivedLedger, SiftDerivedRecord, SiftDerivedSourcePart,
-};
-use crate::f2c_preagg_derived_ffi::derived_budget::sift_derived_progress_carried;
-use crate::f2c_preagg_derived_ffi::derived_ledger_api::{
+use crate::f2::preagg::api::abi::CDerivedBase;
+use crate::f2::preagg::derived_abi::{SiftDerivedLedger, SiftDerivedRecord, SiftDerivedSourcePart};
+use crate::f2::preagg::derived_budget::sift_derived_progress_carried;
+use crate::f2::preagg::derived_ledger_api::{
     sift_derived_append_carried, sift_derived_lower, sift_derived_next_record,
 };
-use crate::f2c_preagg_derived_ffi::preagg_api::abi::CDerivedBase;
-use crate::f2c_preagg_derived_ffi::proj_build::{
+use crate::f2::preagg::proj_build::{
     SiftProjColumnC, sift_proj_columns_of_store, sift_proj_layout_width, sift_proj_part_spec,
 };
-use crate::f2d_storage_ffi::compact_core_ffi::xform_lineage_api::sift_compact_lineage_read_for_ledger;
-use crate::f2d_storage_ffi::stor_pg::proj_scan_pg::{
-    FIRST_LOW_INVALID_HEAP_ATT, SIFT_PROJ_LAYOUT_MAX,
-};
-use crate::f2d_storage_ffi::stor_pg::{
-    SiftF2StorReq, sql_err, st_fast, st_op, st_op_res, stor_rel_att, stor_rel_info, stor_store_info,
-};
-use crate::guard::host_try;
-use crate::r3_f2_gp_ffi::du_pg::{res_to_status, unit_to_status};
-use crate::r3_f2_gp_ffi::f2_part_ffi::format_exports::sift_r3_part_open_desc;
-use crate::r3_f2_gp_ffi::proj_ffi::am::{
+use crate::f2::storage::build::du_pg::{res_to_status, unit_to_status};
+use crate::f2::storage::build::proj::am::{
     sift_rs_proj_merge_lineage_ok, sift_rs_proj_merge_part, sift_rs_proj_part_reusable,
     sift_rs_proj_write_part,
 };
-use crate::r3_f2_gp_ffi::proj_scan_ffi::{sift_rs_proj_leaves_unique, sift_rs_proj_oid_orderable};
-use crate::r3_f2_gp_ffi::scope_alloc;
-use crate::r3_f2_pc_ffi::compact_lineage::CSiftCompactLineageView;
-use crate::r3_f2_pc_ffi::{pg_rs_call, pg_rs_call_out};
+use crate::f2::storage::build::proj_scan::{
+    sift_rs_proj_leaves_unique, sift_rs_proj_oid_orderable,
+};
+use crate::f2::storage::common::{pg_rs_call, pg_rs_call_out, scope_alloc};
+use crate::f2::storage::compact::exec_core::xform_lineage_api::sift_compact_lineage_read_for_ledger;
+use crate::f2::storage::compact::lineage::CSiftCompactLineageView;
+use crate::f2::storage::part::base::format_exports::sift_r3_part_open_desc;
+use crate::f2::storage::root::stor_pg::proj_scan_pg::{
+    FIRST_LOW_INVALID_HEAP_ATT, SIFT_PROJ_LAYOUT_MAX,
+};
+use crate::f2::storage::root::stor_pg::{
+    SiftF2StorReq, sql_err, st_fast, st_op, st_op_res, stor_rel_att, stor_rel_info, stor_store_info,
+};
+use crate::guard::host_try;
 use sift_f2_derived::{SIFT_PROJ_OVERLAY_DEAD_DENOM, SIFT_PROJ_SORT_DV_OVERLAY_MAX};
 
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_CLNG_DELTA_FOLDED;
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_CLNG_WHOLE_PARTS;
-use crate::f2::storage::abi::consts::SIFT_DERIVED_HAS_WHERE_EXC;
-use crate::f2::storage::abi::consts::SIFT_DERIVED_RETAINED;
-use crate::f2::storage::abi::consts::SIFT_DERIVED_UNSETTLED_DV;
-use crate::f2::storage::abi::consts::SIFT_PROJ_MAX_COLS;
+use crate::f2::consts::{SIFT_CLNG_DELTA_FOLDED, SIFT_CLNG_WHOLE_PARTS};
+use crate::f2::storage::abi::consts::{
+    SIFT_DERIVED_HAS_WHERE_EXC, SIFT_DERIVED_RETAINED, SIFT_DERIVED_UNSETTLED_DV,
+    SIFT_PROJ_MAX_COLS,
+};
 const INDOPTION_DESC: u16 = 0x0001;
 const INDOPTION_NULLS_FIRST: u16 = 0x0002;
 
@@ -66,7 +62,6 @@ pub(super) struct ProjBuildSpec {
 
 /* ---- Direct C-ABI exports for `sift_proj` AM & `f2_storage_leaf_pg.c` ---- */
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_derived_proj_orderable(typid: u32, collid: u32) -> bool {
     let mut res: c_int = 0;
     let _ = unsafe { sift_rs_proj_oid_orderable(typid, &mut res, ptr::null_mut()) };
@@ -317,7 +312,7 @@ pub unsafe extern "C" fn sift_rs_proj_prepare(
         }
         if att > 0 {
             let mut br =
-                crate::f2d_storage_ffi::stor_pg::st_req(8, 10, ptr::null_mut(), ptr::null_mut());
+                crate::f2::storage::root::stor_pg::st_req(8, 10, ptr::null_mut(), ptr::null_mut());
             br.i32s[2] = att;
             unsafe { st_fast(2, &mut br) };
             bloom |= br.u64s[0];

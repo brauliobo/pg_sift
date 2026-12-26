@@ -9,6 +9,10 @@ use sift_f2_agg::scope::r3_exec::SAGG_COUNT_DISTINCT;
 use sift_f2_agg::two_scope::ScopeMonthWindowC;
 use sift_f2_cube::shape::{SIFT_SCOPE_DIMS_CAP, SIFT_SLA_SKIP};
 
+use crate::f2::scope::common::{
+    Datum, R3ScopeAggDesc, R3ScopeSpecInfo, ScopeAggAccC, check_interrupts, r3_pg_scope_agg_desc,
+    r3_pg_scope_spec_info, scope_rec_size, scope_rec_view,
+};
 use crate::f2::scope::exec::lookup_dist::{
     accumulate_cube_slot, accumulate_dim_member_dist, find_or_add_bucket, lookup_dim_slots_ok,
     resolve_all_lookups,
@@ -25,11 +29,7 @@ use crate::f2::scope::exec::map_each::{
 use crate::f2::scope::exec::run_ext::{
     sift_f2_scope_ext_cell_matches, sift_rs_scope_resolve_dim_out,
 };
-use crate::f2::scope::legacy_r3::{
-    Datum, R3ScopeAggDesc, R3ScopeSpecInfo, ScopeAggAccC, check_interrupts, r3_pg_scope_agg_desc,
-    r3_pg_scope_spec_info, scope_rec_size, scope_rec_view,
-};
-use crate::f2_storage::cube::{SiftMeasMaskC, SiftScopeCubeAccC, SiftScopeShapeC};
+use crate::f2::storage::cube::core::{SiftMeasMaskC, SiftScopeCubeAccC, SiftScopeShapeC};
 
 impl LookupAccum {
     fn new(
@@ -185,7 +185,7 @@ impl LookupAccum {
         ext: *const c_void,
         ls: &LookupState,
         shape: SiftScopeShapeC,
-        rv: &crate::f2::scope::legacy_r3::ScopeRecView,
+        rv: &crate::f2::scope::common::ScopeRecView,
         dim_slot: &[i32; SIFT_SCOPE_DIMS_CAP],
         member_id: i64,
         bucket: i32,

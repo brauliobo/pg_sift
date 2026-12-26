@@ -18,62 +18,46 @@ use sift_abi::format::SIFT_KEY_ORDER_MAX;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_part::f2_check::{PartKeyChecker, PartKeyErr};
-use sift_f2_wire::tags::SiftSectionTag;
 use sift_host::SiftError;
 
-use crate::f2_storage::key_marks::{SiftKeyMarksC, sift_key_marks_open};
-use crate::f2d_storage_ffi::abi::{CGranuleDesc, CVariantExcSummary, pg_free};
-use crate::f2d_storage_ffi::abi_structs::{
-    CSiftPart, CSiftPartDesc, CSiftPartSpec, CSiftPartitionEntry,
-};
-use crate::f2d_storage_ffi::f2_root_ffi::sift_rs_f2_check_section_sums;
-use crate::f2d_storage_ffi::granule_abi::CGranuleView;
-use crate::f2d_storage_ffi::hybrid_ops_ffi::CSiftZone;
-use crate::f2d_storage_ffi::marks_ffi::{CKeySpec, sift_f2_part_key_spec};
-use crate::f2d_storage_ffi::skip_probe_ffi::sift_rs_skip_check;
-use crate::f2d_storage_ffi::tid_ffi::sift_rs_tid_hash_check;
-use crate::f2d_storage_ffi::{corrupt_err, err_from_buf};
-use crate::f2e_f2agg_ffi::check_aux_api::{
+use crate::f2::agg::source::check_aux_api::{
     CSiftAuxPart, CSiftAuxSchema, sift_aux_check, sift_aux_check_absent, sift_aux_checked,
     sift_aux_schema,
 };
+use crate::f2::storage::abi::base::{CGranuleDesc, CVariantExcSummary, pg_free};
+use crate::f2::storage::abi::granule::CGranuleView;
+use crate::f2::storage::abi::structs::{
+    CSiftPart, CSiftPartDesc, CSiftPartSpec, CSiftPartitionEntry,
+};
+use crate::f2::storage::common::{
+    corrupt_err, err_from_buf, pg_alloc_cur, pg_mcxt_delete, pg_mcxt_reset, pg_rs_call,
+};
+use crate::f2::storage::compact::hybrid_ops::CSiftZone;
+use crate::f2::storage::l0::delvec::sift_r3_dv_read_stream;
+use crate::f2::storage::meta::key_marks::{SiftKeyMarksC, sift_key_marks_open};
+use crate::f2::storage::part::base::read::{sift_part_section, sift_r3_part_read_section};
+use crate::f2::storage::part::base::wide::sift_r3_wide_check;
+use crate::f2::storage::part::marks::{CKeySpec, sift_f2_part_key_spec};
+use crate::f2::storage::part::skip_probe::sift_rs_skip_check;
+use crate::f2::storage::part::tid::sift_rs_tid_hash_check;
+use crate::f2::storage::root::entry::sift_rs_f2_check_section_sums;
 use crate::ffi_guard;
 use crate::guard::{opt_slice, run_ffi};
 use crate::kll_wire::sift_kll_sec_find;
-use crate::r3_core_ffi::memtrack::sift_mem_trim_os;
-use crate::r3_f2_gp_ffi::delvec_ffi::sift_r3_dv_read_stream;
-use crate::r3_f2_gp_ffi::f2_part_ffi::read::{sift_part_section, sift_r3_part_read_section};
-use crate::r3_f2_gp_ffi::f2_part_ffi::wide::sift_r3_wide_check;
-use crate::r3_f2_pc_ffi::{pg_alloc_cur, pg_mcxt_delete, pg_mcxt_reset, pg_rs_call};
+use crate::sys::crt::memtrack::sift_mem_trim_os;
 
 use self::chunks::{ChunkCheckState, check_chunks};
 
 pub(crate) use crate::abi::SIFT_BUDGET_MAINT_MEM;
-#[allow(unused_imports)]
 use crate::abi::consts::SIFT_KLL_WHOLE_PART;
 use crate::f2::storage::abi::consts::SIFT_PART_F24_COMPACT_VERS;
 pub(crate) const HEAP_RECHECK_BATCH: i64 = 8192;
 
-#[allow(unused_imports)]
-use crate::abi::consts::SEC_ROW_PACK;
-#[allow(unused_imports)]
-use crate::abi::consts::SEC_SCHEMA;
-#[allow(unused_imports)]
-use crate::abi::consts::SEC_TID_HASH;
-#[allow(unused_imports)]
-use crate::f2::consts::SEC_DYN_JSONB;
-#[allow(unused_imports)]
-use crate::f2::consts::SEC_KEY_MARKS;
-#[allow(unused_imports)]
-use crate::f2::consts::SEC_SKIP_INDEX;
-#[allow(unused_imports)]
-use crate::f2::consts::SEC_TID_OFFSETS;
-#[allow(unused_imports)]
-use crate::f2::consts::SEC_VARIANT_EXC;
-#[allow(unused_imports)]
-use crate::f2::consts::SEC_VERS;
-#[allow(unused_imports)]
-use crate::f2::consts::SEC_ZONES;
+use crate::abi::consts::{SEC_ROW_PACK, SEC_SCHEMA, SEC_TID_HASH};
+use crate::f2::consts::{
+    SEC_DYN_JSONB, SEC_KEY_MARKS, SEC_SKIP_INDEX, SEC_TID_OFFSETS, SEC_VARIANT_EXC, SEC_VERS,
+    SEC_ZONES,
+};
 
 use crate::f2::storage::granule::part::write_abi::CPartColIdentity;
 
@@ -131,9 +115,9 @@ pub(crate) use self::prims::{
     sift_f2s3_chk_store_info_try, sift_f2s3_chk_test_bump,
 };
 
-pub(crate) struct McxtGuard(pub(crate) *mut c_void);
+pub(crate) struct McxtDeleteGuard(pub(crate) *mut c_void);
 
-impl Drop for McxtGuard {
+impl Drop for McxtDeleteGuard {
     fn drop(&mut self) {
         if !self.0.is_null() {
             // SAFETY: deletes PG MemoryContext created for this scope.
@@ -156,7 +140,7 @@ impl Drop for HeapCloseGuard {
     }
 }
 
-pub(crate) unsafe fn create_mcxt(name: &CStr) -> Result<McxtGuard, SiftError> {
+pub(crate) unsafe fn create_mcxt(name: &CStr) -> Result<McxtDeleteGuard, SiftError> {
     let mut cx = ptr::null_mut();
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: `sift_f2s3_chk_mcxt_create_try` uses `SIFT_HOST_TRY`.
@@ -164,7 +148,7 @@ pub(crate) unsafe fn create_mcxt(name: &CStr) -> Result<McxtGuard, SiftError> {
     if st != SiftStatus::Ok {
         return Err(err_from_buf(st, &eb));
     }
-    Ok(McxtGuard(cx))
+    Ok(McxtDeleteGuard(cx))
 }
 
 unsafe fn read_section_try(
@@ -196,7 +180,7 @@ unsafe fn section_of_size(
         return Ok(ptr::null_mut());
     }
     // SAFETY: `e` points to a valid `SiftSecDirEntry` whose `len` is at offset 16.
-    let elen = unsafe { (*e.cast::<crate::f2d_storage_ffi::abi::CSecDirEntry>()).len };
+    let elen = unsafe { (*e.cast::<crate::f2::storage::abi::base::CSecDirEntry>()).len };
     if elen != size {
         return Ok(ptr::null_mut());
     }
@@ -538,7 +522,7 @@ pub(crate) unsafe fn check_part_impl(
     let col_cx = unsafe { create_mcxt(c"sift f2 check column")? };
 
     let mut read_wide = ptr::null_mut();
-    if !unsafe { crate::f2_fsm_manifest_ffi::core_f2_wrap_pg::sift_f2_pg_rel_is_derived(rel) } {
+    if !unsafe { crate::f2::manifest::core_f2_wrap_pg::sift_f2_pg_rel_is_derived(rel) } {
         // SAFETY: `sift_f2s3_chk_store_info_try` uses `SIFT_HOST_TRY`.
         let st =
             unsafe { sift_f2s3_chk_store_info_try(rel, ptr::null_mut(), &mut read_wide, &mut eb) };
@@ -587,7 +571,7 @@ pub(crate) unsafe fn check_part_impl(
     let ex_ent = unsafe { sift_part_section(part_ptr.cast(), SEC_VARIANT_EXC) };
     if !ex_ent.is_null() {
         // SAFETY: `ex_ent` is a valid `CSecDirEntry`.
-        let ex_len = unsafe { (*ex_ent.cast::<crate::f2d_storage_ffi::abi::CSecDirEntry>()).len };
+        let ex_len = unsafe { (*ex_ent.cast::<crate::f2::storage::abi::base::CSecDirEntry>()).len };
         let stride = size_of::<CVariantExcSummary>() as u64;
         if ex_len % stride == 0 {
             exc = unsafe { section_of_size(rel, part, SEC_VARIANT_EXC, ex_len)? }.cast();
@@ -735,7 +719,6 @@ pub(crate) unsafe fn check_part_impl(
 
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_f2_check_part`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_check_part(
     rel: *mut c_void,
     current: *const CSiftPartSpec,

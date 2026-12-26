@@ -3,8 +3,7 @@
 
 use core::ffi::c_void;
 use core::mem::size_of;
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_scope_store::plan_synopsis::{
@@ -86,12 +85,13 @@ pub struct CPlanSynopsisKeyRow {
 }
 
 use super::pg_leaf::sift_pg_syn_page_meta_ok as sift_f2b_hook_syn_page_meta_ok;
-use super::syn_rt::syn_apply as sift_f2b_hook_syn_apply;
-use super::syn_rt::syn_collect as sift_f2b_hook_syn_collect;
-use super::syn_rt::syn_crc_ok as sift_f2b_hook_syn_crc_ok;
-use super::syn_rt::syn_fill_layout_apply as sift_f2b_hook_syn_fill_layout_apply;
-use super::syn_rt::syn_links_match as sift_f2b_hook_syn_links_match;
-use super::syn_rt::syn_tail_check as sift_f2b_hook_syn_tail_check;
+use super::syn_rt::{
+    syn_apply as sift_f2b_hook_syn_apply, syn_collect as sift_f2b_hook_syn_collect,
+    syn_crc_ok as sift_f2b_hook_syn_crc_ok,
+    syn_fill_layout_apply as sift_f2b_hook_syn_fill_layout_apply,
+    syn_links_match as sift_f2b_hook_syn_links_match,
+    syn_tail_check as sift_f2b_hook_syn_tail_check,
+};
 
 #[inline]
 const fn synopsis_bytes(ntop_keys: u16) -> usize {

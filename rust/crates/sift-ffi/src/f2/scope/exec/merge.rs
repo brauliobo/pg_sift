@@ -7,23 +7,20 @@
 use core::cmp::Ordering;
 use core::ffi::c_void;
 use core::mem::size_of;
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_agg::scope::r3_exec::{ScopeAggPlanItem, plan_scope_merge_shape};
 use sift_f2_cube::shape::{SIFT_SLA_FLOAT, SIFT_SLA_SKIP};
 
-use crate::f2::scope::legacy_r3::{
+use crate::f2::scope::common::{
     Datum, Oid, R3ScopeAggDesc, R3ScopeSpecInfo, r3_pg_scope_agg_desc,
     r3_pg_scope_phase_visit_merge_sort, r3_pg_scope_spec_info,
 };
-use crate::f2_storage::cube::{SiftScopeCubeAccC, SiftScopeLeafAggC, SiftScopeShapeC};
+use crate::f2::storage::cube::core::{SiftScopeCubeAccC, SiftScopeLeafAggC, SiftScopeShapeC};
 
-use crate::f2::scope::common::SCOPE_FCLAUSE_DIST_NOTNULL;
-use crate::f2::scope::common::SIFT_SCOPE_LAYOUT_MEAS;
-use sift_abi::agg::SAGG_COUNT_DISTINCT;
-use sift_abi::agg::SAGG_COUNT_STAR;
+use crate::f2::scope::common::{SCOPE_FCLAUSE_DIST_NOTNULL, SIFT_SCOPE_LAYOUT_MEAS};
+use sift_abi::agg::{SAGG_COUNT_DISTINCT, SAGG_COUNT_STAR};
 
 /// Payload header serialized into PG tuplesort bytea when spilling.
 #[repr(C)]

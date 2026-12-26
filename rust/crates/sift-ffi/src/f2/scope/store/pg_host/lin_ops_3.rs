@@ -2,40 +2,27 @@
 //! `f2_scope_pg_lin_leaf.c`, `f2_scope_pg_rel.c`, `f2_scope_pg_w4_leaf.c`,
 //! and `f2_scope_pg_w6a_leaf.c`.
 
-#![allow(unused_imports)]
-use core::ffi::{c_char, c_void};
+use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 
-use sift_abi::ffi::{CSiftExtent, CSiftManifestScopeRef};
+use sift_abi::ffi::CSiftExtent;
 use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_f2_manifest::wire::SiftColMetaPageData;
 
-use crate::c_host::{sift_host_alloc, sift_host_free, sift_host_mem_budget_bytes};
-use crate::f2::cube::abi::{SiftScopeMetaC, SiftScopePairMapC};
-use crate::f2d_storage_ffi::abi_structs::CSiftPartDesc;
+use crate::c_host::sift_host_free;
+use crate::f2::cube::abi::SiftScopeMetaC;
+use crate::f2::storage::abi::structs::CSiftPartDesc;
 use crate::planner_ir_ffi::pl_cte_leaf::{p_list_free, p_list_len, p_list_nth_oid};
 
-use super::super::dims_p1::CSiftScopeDimPlan;
-use super::super::impact_members::{CSiftScopeMembers, sift_rs_f2b_member_finish};
 use super::super::lineage_handoff::CSiftHandoffAffPart;
 use super::super::lineage_remap::{CScopeGenerationRunV3, CSiftHandoffRemap};
-use super::super::prebuilt_lineage::{CSiftLineageFoldBuf, CSiftLineageLog};
+use super::super::prebuilt_lineage::CSiftLineageLog;
 use super::super::refresh_budget::CSiftF2PartDiff;
 use super::super::store_structs::{CGenMap, CSiftPart};
-use super::super::w6_structs::{CDerivedLedger, CExtVec, CScopeHandoffPlan, CScopeStorageFull};
-use super::leaves_a::{
-    sift_pg_buffile_close, sift_pg_buffile_read_exact, sift_pg_buffile_write,
-    sift_pg_mcxt_create_exact, sift_pg_mcxt_switch, sift_pg_rel_is_index, sift_pg_snap_unregister,
-    sift_pg_w4_table_close_nolock, sift_pg_w6b_buffile_create_fs, sift_pg_w6b_buffile_open_fs,
-};
-use super::leaves_b::{sift_pg_f2_store_open, sift_pg_part_blocks, sift_pg_part_open};
-use super::{
-    F2ScopeArgs, host_try_copy, pg_a, pg_b, pg_err_a, pg_q, pg_q_p, sift_col_meta_read,
-    sift_scope_am_pairs,
-};
+use super::super::w6_structs::CExtVec;
+use super::leaves_b::{sift_pg_part_blocks, sift_pg_part_open};
+use super::{F2ScopeArgs, host_try_copy, pg_b, pg_err_a, pg_q_p, sift_scope_am_pairs};
 
-#[allow(unused_imports)]
 use super::lin_ops::*;
 
 pub(crate) unsafe fn sift_pg_w4_v3_remap_run(
@@ -163,7 +150,7 @@ pub(crate) unsafe fn sift_pg_w4_preagg_candidates(
     let st = unsafe {
         host_try_copy(
             || {
-                oids = crate::f2e_f2agg_ffi::preagg_core_ffi::source::sift_preagg_stored_candidates(
+                oids = crate::f2::agg::preagg::core::source::sift_preagg_stored_candidates(
                     heap,
                     0,
                     ptr::null(),
@@ -422,7 +409,7 @@ pub(crate) unsafe fn sift_pg_w6a_bridge_part_extents<D>(
     let st = unsafe {
         host_try_copy(
             || {
-                *ndv_out = crate::r3_f2_gp_ffi::delvec_ffi::api::sift_dv_extents(
+                *ndv_out = crate::f2::storage::l0::delvec::api::sift_dv_extents(
                     rel,
                     desc.cast(),
                     dvext_out.cast(),

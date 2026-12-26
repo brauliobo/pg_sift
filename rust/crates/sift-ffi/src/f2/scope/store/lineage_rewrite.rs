@@ -3,8 +3,7 @@
 
 use core::ffi::c_void;
 use core::mem::size_of;
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
@@ -13,7 +12,6 @@ use super::lineage_remap::CSiftScopeGenSwap;
 use crate::ffi_guard;
 
 const LINEAGE_COPY_CHUNK: usize = 32768;
-#[allow(unused_imports)]
 use crate::f2::consts::SIFT_ENT_ROUTE_PARTS_MAGIC;
 
 /// Exact C ABI layout of `SiftEntRoutePartTriple` (12 bytes).
@@ -43,8 +41,7 @@ use super::handoff_rt::{
     sift_f2b_hook_handoff_build_object_run, sift_f2b_hook_handoff_plan_swaps,
     sift_f2b_hook_handoff_rewrite_mpost_run, sift_f2b_hook_scope_write_pad,
 };
-use super::pg_leaf::sift_f2b_hook_bytes_read;
-use super::pg_leaf::sift_f2b_hook_scope_write;
+use super::pg_leaf::{sift_f2b_hook_bytes_read, sift_f2b_hook_scope_write};
 
 fn copy_section_stream(
     out: *mut c_void,

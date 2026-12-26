@@ -5,7 +5,6 @@
 
 #[path = "build_rt_b.rs"]
 mod b;
-#[allow(unused_imports)]
 pub use self::b::*;
 
 pub(super) use core::ffi::{c_char, c_void};
@@ -31,8 +30,8 @@ pub(super) use crate::f2::cube::abi::{
 pub(super) use crate::f2::cube::build_time::sift_scope_build_abort;
 pub(super) use crate::f2::cube::pairmap::sift_spm_cluster_auto;
 pub(super) use crate::f2::cube::topk::sift_scope_rings_pick;
-pub(super) use crate::f2_derived_compact_ffi::SiftPartDesc;
-pub(super) use crate::r3_f2_pc_ffi::pg_rs_call;
+pub(super) use crate::f2::storage::abi::SiftPartDesc;
+pub(super) use crate::f2::storage::common::pg_rs_call;
 
 pub(super) use super::absorb_rt::sift_pg_f2_store_open;
 pub(super) use super::build_cur_bridge::{
@@ -58,17 +57,16 @@ pub(super) use super::dims_ent_slot::{CLeafShapeAcc, sift_rs_f2b_leaf_shape_step
 pub(super) use super::dims_rt::{
     sift_f2s_dim_leaf_exact_all, sift_f2s_dim_zones, sift_f2s_dims_infer, sift_f2s_dims_seed,
 };
-pub(super) use super::ent_cb_rt::sift_f2s_source;
-pub(super) use super::ent_cb_rt::src_runs;
+pub(super) use super::ent_cb_rt::{sift_f2s_source, src_runs};
 pub(super) use super::ent_rt::sift_f2s_parts_exact;
 pub(super) use super::io_api::sift_f2s_unnamed_written;
 pub(super) use super::lineage_api::sift_f2s_validate_one;
 pub(super) use super::list_meas_exec::CSiftScopeListMeasures;
 pub(super) use super::list_meas_rt::sift_f2s_lists_infer;
 pub(super) use super::misc_utils::sift_f2s_unnamed_named;
-pub(super) use super::ops_api::sift_f2s_refresh_budget_attach;
 pub(super) use super::ops_api::{
     sift_f2s_list_cube_attach, sift_f2s_mem_open, sift_f2s_part_shape,
+    sift_f2s_refresh_budget_attach,
 };
 pub(super) use super::pack_open::CSiftManifestScopeRef;
 pub(super) use super::pg_leaf::{
@@ -94,11 +92,9 @@ pub(super) use super::w6_externs::*;
 pub(super) use super::w6_structs::*;
 pub(super) use super::{INVALID_BLOCK_NUMBER, SEC_SCOPE_HDR};
 
-pub(super) use crate::f2::scope::common::SIFT_SEC_FLAG_INLINE;
-pub(super) use crate::f2::scope::common::SIFT_SEC_FLAG_REQUIRED;
-pub(super) const SIFT_SEC_FLAG_NO_CRC: u16 = 1 << 3;
-#[allow(unused_imports)]
-pub(super) use crate::f2::consts::SEC_SCOPE_ROOT;
+pub(super) use crate::f2::scope::common::{SIFT_SEC_FLAG_INLINE, SIFT_SEC_FLAG_REQUIRED};
+
+pub(super) use crate::f2::consts::{SEC_SCOPE_ROOT, SIFT_SEC_FLAG_NO_CRC};
 pub(super) const CLUSTER_SAMPLE_GRANULES: u32 = 16;
 pub(super) const SIFT_PAYLOAD_BLOCK: u64 = 8160;
 pub(super) use crate::f2::scope::common::SIFT_CONN_OK;
@@ -113,7 +109,7 @@ pub(crate) type ScopeBuilderFn = unsafe extern "C" fn(
 ) -> CSiftManifestScopeRef;
 
 #[repr(C)]
-pub(super) struct CSecInput {
+pub(super) struct CScopeSecInput {
     tag: u16,
     flags: u16,
     _pad: u32,
@@ -133,9 +129,9 @@ pub(super) struct CScopeCopy {
 
 #[repr(C)]
 #[derive(Copy, Clone)]
-pub(super) struct CEntHome {
-    entity_id: i64,
-    home: i64,
+pub struct CEntHome {
+    pub entity_id: i64,
+    pub home: i64,
 }
 
 #[inline]
@@ -255,16 +251,16 @@ pub(super) unsafe fn detect_dual_excl_leaf(
     let shape_fn = shapes.shape.unwrap();
     for i in 0..store.ncols.max(0) {
         let d = unsafe { &*cols.add(i as usize) };
-        let is_ts = d.col_type == SIFT_COLT_TIMESTAMPTZ
-            || d.col_type == SIFT_COLT_TIMESTAMP
-            || d.col_type == SIFT_COLT_DATE;
+        let is_ts = d.r#type == SIFT_COLT_TIMESTAMPTZ
+            || d.r#type == SIFT_COLT_TIMESTAMP
+            || d.r#type == SIFT_COLT_DATE;
         if i == cfg.member_leaf
             || i == cfg.time_leaf
             || is_key_order_leaf(store, i)
             || !unsafe { sift_f2s_kept((store as *const CF2Store).cast(), cfg.spec.cast(), i) }
             || !unsafe { sift_f2s_plain_leaf((d as *const super::cfg_structs::CColDef).cast()) }
             || d.store != SIFT_COLS_INT
-            || (!is_ts && d.col_type != SIFT_COLT_BOOL)
+            || (!is_ts && d.r#type != SIFT_COLT_BOOL)
             || !unsafe { direct_fn(shapes.arg, i) }
         {
             continue;
@@ -308,7 +304,8 @@ pub(super) unsafe fn pick_rings(
         }
         let mut sh = CScopeLeafShape::default();
         unsafe { shape_fn(shapes.arg, i, &mut sh) };
-        if kind == SIFT_RING_KIND_ORDINAL && sh.nrise * 100 < sh.nzones * SIFT_SCOPE_RING_RISING_PCT
+        if kind == SIFT_RING_KIND_ORDINAL as i32
+            && sh.nrise * 100 < sh.nzones * SIFT_SCOPE_RING_RISING_PCT
         {
             continue;
         }
@@ -329,7 +326,7 @@ pub(super) unsafe fn pick_rings(
     for q in 1..cfg.nrings.clamp(0, 4) as usize {
         cfg.ring_leaf[q - 1] = i32::from(spec.extra_leaf[q - 1]);
         let col = unsafe { &*cols.add(cfg.ring_leaf[q - 1] as usize) };
-        cfg.ring_unit[q - 1] = if col.col_type == SIFT_COLT_DATE {
+        cfg.ring_unit[q - 1] = if col.r#type == SIFT_COLT_DATE {
             USECS_PER_DAY
         } else {
             1
@@ -401,10 +398,10 @@ pub(super) unsafe fn infer_shapes(scan: &mut CScopeCursor, spec: &CScopeBuildSpe
             && unsafe { sift_f2s_ring_kind((d as *const super::cfg_structs::CColDef).cast()) } != 0;
         let excl = !spec.store_l0
             && !spec.row_filter
-            && (d.col_type == SIFT_COLT_TIMESTAMPTZ
-                || d.col_type == SIFT_COLT_TIMESTAMP
-                || d.col_type == SIFT_COLT_DATE
-                || d.col_type == SIFT_COLT_BOOL);
+            && (d.r#type == SIFT_COLT_TIMESTAMPTZ
+                || d.r#type == SIFT_COLT_TIMESTAMP
+                || d.r#type == SIFT_COLT_DATE
+                || d.r#type == SIFT_COLT_BOOL);
         let st = unsafe { &mut *stats.add(l as usize) };
         st.dimension = unsafe { sift_f2s_dim_zones(store, cfg, l) };
         st.shape_needed = st.dimension
@@ -446,7 +443,14 @@ pub(super) unsafe fn infer_shapes(scan: &mut CScopeCursor, spec: &CScopeBuildSpe
                     pad: 0,
                 };
                 unsafe {
-                    sift_rs_f2b_leaf_shape_step(&mut acc, rows, z.nnull, z.flags, z.min, z.max)
+                    sift_rs_f2b_leaf_shape_step(
+                        &mut acc,
+                        rows,
+                        z.nnull,
+                        z.flags,
+                        z.lo_bits as i64,
+                        z.hi_bits as i64,
+                    )
                 };
                 st.shape = CScopeLeafShape {
                     nrows: acc.nrows,

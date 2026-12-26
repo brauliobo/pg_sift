@@ -2,7 +2,7 @@
 //! FILTER (WHERE ...) column vectors, clause zone proofs, residual fraction sampling,
 //! and cell/distinct delivery into `SiftAggGroup`.
 
-pub(crate) use crate::f2e_f2agg_ffi::leaf_f2e::{
+pub(crate) use crate::f2::agg::leaf::ops::{
     sift_f2e_pg_bind_cond_stream, sift_f2e_pg_clause_npred, sift_f2e_pg_clause_pred_at,
     sift_f2e_pg_col_def_flags, sift_f2e_pg_fcols_alloc_init, sift_f2e_pg_filter_agg_info,
     sift_f2e_pg_group_dist_cells_prov, sift_f2e_pg_group_update_cells_prov,
@@ -20,15 +20,14 @@ use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 
-use crate::agg_exec_f2_ffi::CSiftVec;
-use crate::f2_part_l0_ffi::zone_verdict::SiftColDef;
-use crate::f2c_preagg_derived_ffi::preagg_path::sift_preagg_dimension_kind;
-use crate::f2e_f2agg_ffi::preagg_core_ffi::sift_agg_preagg_row_dim;
-use crate::f2e_f2agg_ffi::preagg_elem::dicts::sift_agg_preagg_dict_str_vec;
-use crate::f2e_f2agg_ffi::preagg_elem_month::{
+use crate::agg_core::exec::CSiftVec;
+use crate::f2::agg::preagg::core::sift_agg_preagg_row_dim;
+use crate::f2::agg::preagg::elem::dicts::sift_agg_preagg_dict_str_vec;
+use crate::f2::agg::preagg::elem_month::{
     CSiftF2GranOffer, CSiftPreaggCubeDesc, SIFT_PDIM_DATE_DAY,
 };
-use crate::flip5_agg_exec::CSiftGranuleDict;
+use crate::f2::preagg::path::sift_preagg_dimension_kind;
+use crate::f2::storage::l0::zone_verdict::SiftColDef;
 use sift_abi::SiftErrBuf;
 use sift_abi::agg::{
     SAGG_AVG, SAGG_C_BOOL, SAGG_C_F64, SAGG_C_I32, SAGG_C_I64, SAGG_C_TEXT, SAGG_COUNT,
@@ -51,28 +50,20 @@ const SIFT_CELL_AGG_FILTER: u8 = 0;
 const SIFT_CELL_AGG_DIRECT: u8 = 1;
 const SIFT_CELL_AGG_SKIP: u8 = 2;
 
-#[allow(unused_imports)]
 use crate::abi::consts::SIFT_CLAUSE_MAX_PREDS;
 
-#[allow(unused_imports)]
 use crate::abi::consts::SPO_NE;
 use crate::f2::agg::consts::SPO_EQ;
-const SPO_LT: u32 = 2;
-const SPO_LE: u32 = 3;
-#[allow(unused_imports)]
-use crate::abi::consts::SPO_GT;
-const SPO_GE: u32 = 5;
-#[allow(unused_imports)]
-use crate::abi::consts::SPO_IN;
-#[allow(unused_imports)]
-use crate::abi::consts::SPO_IS_NULL;
-#[allow(unused_imports)]
-use crate::abi::consts::SPO_NOT_NULL;
 
-#[allow(unused_imports)]
-use crate::abi::consts::SPK_F64;
-#[allow(unused_imports)]
-use crate::abi::consts::SPK_INT;
+use crate::f2::consts::SPO_LT;
+
+use crate::abi::consts::SPO_GT;
+use crate::f2::consts::SPO_LE;
+
+use crate::abi::consts::{SPO_IN, SPO_IS_NULL, SPO_NOT_NULL};
+use crate::f2::consts::SPO_GE;
+
+use crate::abi::consts::{SPK_F64, SPK_INT};
 
 /// Opaque C struct `SiftPreaggFcols` (`src/col/f2/agg/preagg_internal.h`).
 #[repr(C)]
@@ -138,11 +129,11 @@ pub struct CFilterAggBindInfo {
 
 #[inline]
 unsafe fn sift_agg_preagg_star_ok(spec: *const c_void) -> bool {
-    unsafe { crate::r3_agv_ffi::cube_approx::agg_preagg_star_ok_inner(spec.cast()) }
+    unsafe { crate::agg_core::exec::cube_approx::agg_preagg_star_ok_inner(spec.cast()) }
 }
 
 #[inline]
-fn sift_cd_att_bit(attnum: i16) -> u64 {
+pub(crate) fn sift_cd_att_bit(attnum: i16) -> u64 {
     1u64 << ((attnum as i32 as u32) & 63)
 }
 
@@ -156,14 +147,7 @@ unsafe fn offer_leaf(o: &CSiftF2GranOffer, leaf: c_int) -> c_int {
     }
 }
 
-#[inline]
-fn dict_code(key: i64, d: &CSiftGranuleDict) -> u32 {
-    if d.n == 0 {
-        0
-    } else {
-        (key as u64 as u32).min(d.n - 1)
-    }
-}
+use crate::f2::agg::preagg::cells::dict_code;
 
 #[inline]
 fn fcol_dim(spec: *const c_void, fc: &CFcolInfo, ndims: c_int) -> bool {
@@ -198,17 +182,18 @@ fn fcol_dim(spec: *const c_void, fc: &CFcolInfo, ndims: c_int) -> bool {
 ///
 /// # Safety
 /// `spec` must point to a valid `SiftAggSpec`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_preagg_fcols_cubeable(spec: *const c_void) -> bool {
     let mut nfcols: c_int = 0;
     let mut nfilters: c_int = 0;
     let mut ndims: c_int = 0;
     // SAFETY: `spec` is valid.
-    unsafe { crate::f2e_f2agg_ffi::fcol_spec_counts(spec, &mut nfcols, &mut nfilters, &mut ndims) };
+    unsafe {
+        crate::f2::agg::abi_readers::fcol_spec_counts(spec, &mut nfcols, &mut nfilters, &mut ndims)
+    };
     for c in 0..nfcols {
         let mut fc = CFcolInfo::default();
         // SAFETY: `c < nfcols`.
-        unsafe { crate::f2e_f2agg_ffi::fcol_at(spec, c, &mut fc) };
+        unsafe { crate::f2::agg::abi_readers::fcol_at(spec, c, &mut fc) };
         if !fcol_dim(spec, &fc, ndims) {
             return false;
         }
@@ -225,13 +210,20 @@ pub(crate) unsafe fn sift_agg_preagg_fcols_begin(spec: *const c_void) -> *mut Si
     let mut nfilters: c_int = 0;
     let mut ndims: c_int = 0;
     // SAFETY: `spec` is valid.
-    unsafe { crate::f2e_f2agg_ffi::fcol_spec_counts(spec, &mut nfcols, &mut nfilters, &mut ndims) };
+    unsafe {
+        crate::f2::agg::abi_readers::fcol_spec_counts(spec, &mut nfcols, &mut nfilters, &mut ndims)
+    };
     if nfilters == 0 {
         return ptr::null_mut();
     }
     // SAFETY: allocates in PG `CurrentMemoryContext`.
     let f = unsafe {
-        crate::f2e_f2agg_ffi::host_alloc_in(ptr::null_mut(), size_of::<SiftPreaggFcols>(), 8, true)
+        crate::f2::agg::common::host_alloc_in(
+            ptr::null_mut(),
+            size_of::<SiftPreaggFcols>(),
+            8,
+            true,
+        )
     }
     .cast::<SiftPreaggFcols>();
     if f.is_null() {
@@ -359,7 +351,7 @@ pub unsafe fn sift_agg_preagg_fcols_bind_clause(
         }
         let mut fc = CFcolInfo::default();
         // SAFETY: `c < fr.nfcols`.
-        unsafe { crate::f2e_f2agg_ffi::fcol_at(fr.spec, c, &mut fc) };
+        unsafe { crate::f2::agg::abi_readers::fcol_at(fr.spec, c, &mut fc) };
         // SAFETY: `first`, `oref`, `cdref` are valid.
         let Some(dim) = (unsafe { bind_one_fcol(&fc, first, oref, cdref) }) else {
             return false;

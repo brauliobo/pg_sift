@@ -15,20 +15,20 @@ use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_vec::{VEC_LEN, VEC_WORDS};
 
-use crate::agg_exec_f2_ffi::{CSiftBatchSel, CSiftStrView, CSiftVec, SVEC_STRVIEW};
+use crate::agg_core::exec::gather::sift_gather_width;
+use crate::agg_core::exec::{
+    CSiftBatchSel, CSiftGranuleDict, CSiftStrView, CSiftVec, SVEC_STRVIEW,
+};
+use crate::agg_core::plan::star_probe_batch::sift_rs_star_probe;
 use crate::agg1_exec_ffi::SIFT_AGG_MAX_DERIVE;
-use crate::agg2_planner_ffi::star_probe_batch::sift_rs_star_probe;
-use crate::f2::scope::unnest::run::abi::*;
-use crate::f2e_f2agg_ffi::scan_topn_unnest_ffi::{
+use crate::f2::agg::scan::topn_unnest::{
     sift_f2rs_unnest_dict_map_needs, sift_f2rs_unnest_dict_use_budget,
 };
-use crate::flip5_agg_exec::CSiftGranuleDict;
-use crate::flip5_agg_exec::gather::sift_gather_width;
+use crate::f2::scope::unnest::run::abi::*;
 use crate::r3_aex_ffi::agg_abi::CSiftAggExt;
 
 pub const UDM_PAIR_HT_CAP: usize = 4096;
 
-#[allow(unused_imports)]
 pub use crate::f2::agg::scan::topn_unnest::CUnDictPairSlot;
 const _: () = {
     assert!(size_of::<CUnDictPairSlot>() == 24);
@@ -803,7 +803,7 @@ pub(crate) unsafe fn probe_1key_todo(
         kvec.valid = key_valid.as_mut_ptr();
         kvec.len = cnt as u16;
         kvec.dense = true;
-        let mut pr: crate::agg2_planner_ffi::star_abi::CSiftStarProbe =
+        let mut pr: crate::agg_core::plan::star_abi::CSiftStarProbe =
             unsafe { core::mem::zeroed() };
         pr.n = cnt as u16;
         pr.active = active.as_ptr();

@@ -6,17 +6,17 @@ use core::ptr;
 
 use sift_host::SiftError;
 
-use crate::f2_store::l0::zone_verdict::{ZoneVerdict, sift_f2_zone_verdict};
-use crate::f2d_storage_ffi::abi::CColPred;
-use crate::f2d_storage_ffi::abi_structs::{
-    CSiftF2PartPin, CSiftF2Store, CSiftPartDesc, CSiftPartTailView, CSiftPartitionEntry,
-};
-use crate::f2d_storage_ffi::prune_ffi::{sift_f2_entry_overlaps, sift_f2_part_overlaps};
-use crate::f2e_f2agg_ffi::store_prune::{
+use crate::f2::agg::source::store_prune::{
     CSiftStoreTimeWindow, sift_store_gen_skipped, sift_store_time_may_hold,
 };
-use crate::r3_f2_gp_ffi::scan_ffi::types::CSiftF2Batch;
-use crate::r3_tbl2_ffi::cd_scan::{
+use crate::f2::storage::abi::base::CColPred;
+use crate::f2::storage::abi::structs::{
+    CSiftF2PartPin, CSiftF2Store, CSiftPartDesc, CSiftPartTailView, CSiftPartitionEntry,
+};
+use crate::f2::storage::build::scan::types::CSiftF2Batch;
+use crate::f2::storage::l0::zone_verdict::{ZoneVerdict, sift_f2_zone_verdict};
+use crate::f2::storage::part::prune::{sift_f2_entry_overlaps, sift_f2_part_overlaps};
+use crate::table::cd::scan::{
     sift_col_delta_scan_set_attnums, sift_col_delta_scan_set_tail, sift_col_delta_scan_set_view,
 };
 
@@ -413,7 +413,7 @@ fn morsel_part(
         m.px = pending_index(unsafe { &*s }, refp.part_id, refp.pd_head)?;
         m.have_px = true;
     }
-    m.d = refp.desc;
+    m.d = unsafe { *(&raw const refp.desc).cast() };
     if m.part.is_null() {
         m.part = part_new(s, &raw const m.e, &raw const m.d, m.px)?;
     }

@@ -1,12 +1,8 @@
 //! Direct C-ABI entrypoints for external F2 scope/agg callers of `f2a_cube_ffi`.
 
 use core::ffi::{c_char, c_void};
-#[allow(unused_imports)]
-use core::mem::MaybeUninit;
-#[allow(unused_imports)]
 use core::ptr;
 
-#[allow(unused_imports)]
 use sift_abi::HostMemCtx;
 
 use super::abi::*;

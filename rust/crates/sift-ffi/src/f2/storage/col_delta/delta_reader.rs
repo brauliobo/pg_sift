@@ -4,7 +4,7 @@ use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 
-use crate::f2c_preagg_derived_ffi::f2c_phase_visit;
+use crate::f2::preagg::common::f2c_phase_visit;
 
 const F2C_PV_PATCH_OPEN: i32 = 53;
 const F2C_PV_PATCH_NEXT: i32 = 54;
@@ -84,7 +84,6 @@ unsafe extern "C" {
     static sift_delta_writer: c_void;
 
 }
-#[allow(unused_imports)]
 use crate::pg::externs::sift_col_delta_part_map_free;
 
 #[inline]
@@ -144,7 +143,10 @@ unsafe extern "C" fn delta_next(r: *mut CSiftDeltaReader) -> *const c_void {
 unsafe extern "C" fn delta_changes(source: *const c_void, unit: u32) -> *const c_void {
     f2c_phase_visit(F2C_PV_PATCH_CHANGES);
     // SAFETY: delegates to `sift_col_delta_gran_map` with zero live `Drop` locals.
-    unsafe { crate::flip4_table_f2::sift_col_delta_gran_map(source.cast(), unit).cast::<c_void>() }
+    unsafe {
+        crate::f2::manifest::col_delta_overlay::iter::sift_col_delta_gran_map(source.cast(), unit)
+            .cast::<c_void>()
+    }
 }
 
 unsafe extern "C" fn delta_close(r: *mut CSiftDeltaReader) {

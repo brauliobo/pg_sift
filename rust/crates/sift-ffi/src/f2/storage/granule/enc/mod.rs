@@ -1,10 +1,9 @@
 //! Live C-ABI cutover replacing `src/col/granule/enc.c`.
 
 pub mod f8;
-#[allow(unused_imports)]
 pub use f8::*;
 
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_int, c_void};
 use core::ptr;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
@@ -12,16 +11,13 @@ use sift_host::SiftError;
 
 use crate::c_host::{sift_host_colz_available, sift_host_colz_bound, sift_host_stringinfo_reset};
 use crate::codec_policy::SiftCcPolicy;
-use crate::f2d_storage_ffi::abi::CColIn;
-use crate::f2d_storage_ffi::granule_abi::{
+use crate::f2::storage::abi::base::CColIn;
+use crate::f2::storage::abi::granule::{
     CChunkOpts, CChunkRef, CExcHeader, CStringInfoData, SIFT_FRAME_ROWS,
     sift_f2d_gran_bss_encode_f8, sift_f2d_gran_sb_append, sift_f2d_gran_sb_init,
     sift_f2d_gran_sb_pad8,
 };
-use crate::f2d_storage_ffi::granule_frame_ffi::{sift_rs_frame_f8_put, sift_rs_frames_put};
-use crate::f2d_storage_ffi::granule_promo_ffi::sift_rs_chunk_put_promo;
-use crate::flip3_f2_storage::codec_ffi::{sift_rs_cc_buf_free, sift_rs_cc_encode};
-use crate::r3_f2_gp_ffi::granule_abi::{
+use crate::f2::storage::abi::granule_gp::{
     CCcInfo, CChunkSplices, CKeyPresentHdr, CVariantExcEntry, SIFT_ALP_RD_DICT,
     SIFT_ALP_RD_MAX_LEFT, SIFT_ALP_RD_MIN_LEFT, SIFT_ALPRD_HAS_EXC, SIFT_ALPRD_MAX_TZ,
     SIFT_CC_ALG_LZ4, SIFT_CC_ALG_NONE, SIFT_CC_ALG_ZSTD, SIFT_CC_F4, SIFT_CC_F8, SIFT_CC_INT,
@@ -44,14 +40,17 @@ use crate::r3_f2_gp_ffi::granule_abi::{
     sift_f8_est_alp, sift_r3_alp_put_try, sift_r3_bytes_to_bits, sift_r3_count_nonzero_u8,
     tier_is_cold,
 };
-use crate::r3_f2_gp_ffi::granule_enc_str_ffi::{
-    chunk_bytes_impl, chunk_pad8_impl, chunk_put_inline_impl, chunk_put_str_impl,
-    chunk_str_wide_impl, xp_len,
-};
-use crate::r3_f2_gp_ffi::{
+use crate::f2::storage::codec::core::{sift_rs_cc_buf_free, sift_rs_cc_encode};
+use crate::f2::storage::common::{
     MAX_ALLOC_SIZE, col_f8_key, err_from_buf, invalid_err, limit_err, maxalign, maxalign_u64,
     scope_alloc, scope_alloc_t, scope_free,
 };
+use crate::f2::storage::granule::enc_str::{
+    chunk_bytes_impl, chunk_pad8_impl, chunk_put_inline_impl, chunk_put_str_impl,
+    chunk_str_wide_impl, xp_len,
+};
+use crate::f2::storage::granule::frame::{sift_rs_frame_f8_put, sift_rs_frames_put};
+use crate::f2::storage::granule::promo::sift_rs_chunk_put_promo;
 
 const SIFT_WRAP_MIN: c_int = 512;
 const SIFT_WRAP_HOT_MIN: c_int = 2048;

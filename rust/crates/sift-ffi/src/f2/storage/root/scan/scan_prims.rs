@@ -7,20 +7,20 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_part::tid_locate::{TidHashHitC, TidIndexEntryC};
 
 pub(super) use super::pin_prims::*;
-use crate::f2d_storage_ffi::abi::{CGranuleDesc, CRelFileLocator};
-use crate::f2d_storage_ffi::abi_structs::{
+use crate::f2::storage::abi::base::{CGranuleDesc, CRelFileLocator};
+use crate::f2::storage::abi::structs::{
     CSiftF2PartPin, CSiftPart, CSiftPartDesc, CSiftPartitionEntry,
 };
-use crate::f2d_storage_ffi::f2_cache_ffi::CSiftPlanSnapshot;
-use crate::f2d_storage_ffi::f2_root_host::F2rCall;
-use crate::f2d_storage_ffi::f2_root_scan_ffi::locate::CSiftF2Loc;
-use crate::r3_f2_gp_ffi::delvec_ffi::CChainStamp;
+use crate::f2::storage::l0::delvec::CChainStamp;
+use crate::f2::storage::root::cache::CSiftPlanSnapshot;
+use crate::f2::storage::root::host::F2rCall;
+use crate::f2::storage::root::scan::locate::CSiftF2Loc;
 
 // ---- slab_view ops (80..89) ----
 
 pub(super) unsafe fn sift_f2s3_slab_rel_loc(rel: *mut c_void, loc_out: *mut CRelFileLocator) {
     unsafe {
-        let loc = crate::f2_fsm_manifest_ffi::pg_io::sift_f2_pg_rel_locator(rel);
+        let loc = crate::f2::manifest::pg_io::sift_f2_pg_rel_locator(rel);
         core::ptr::copy_nonoverlapping(loc.cast::<CRelFileLocator>(), loc_out, 1);
     }
 }
@@ -61,7 +61,7 @@ pub(super) unsafe fn sift_f2s3_slab_build_part_try(
 }
 
 pub(super) unsafe fn sift_f2s3_slab_free_rb(rb: *mut c_void) {
-    unsafe { crate::r3_f2_gp_ffi::rowbuf_ffi::buf_granule::sift_rowbuf_free(rb.cast()) };
+    unsafe { crate::f2::storage::l0::rowbuf::buf_granule::sift_rowbuf_free(rb.cast()) };
 }
 
 pub(super) unsafe fn sift_f2s3_slab_gate_reread_try(err: *mut SiftErrBuf) -> SiftStatus {
@@ -105,7 +105,7 @@ pub(super) unsafe fn sift_f2s3_slab_tail_head(snap: *const CSiftPlanSnapshot, id
         } else {
             let tv = (*snap)
                 .tails
-                .cast::<crate::f2_fsm_manifest_ffi::CSiftPartTailView>()
+                .cast::<crate::f2::manifest::common::CSiftPartTailView>()
                 .add(idx as usize);
             (*tv).l0_head
         }
@@ -300,7 +300,7 @@ pub(super) unsafe fn sift_f2s3_loc_tid_dir_grans_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        crate::f2d_storage_ffi::tid_ffi::sift_rs_f2_tid_dir_granules(
+        crate::f2::storage::part::tid::sift_rs_f2_tid_dir_granules(
             rel,
             pin.cast(),
             tid,
@@ -332,7 +332,7 @@ pub(super) unsafe fn sift_f2s3_loc_filter_key_marks_try(
             }
             let mut km_raw = core::ptr::null();
             crate::guard::host_try(|eb| {
-                crate::f2d_storage_ffi::marks_ffi::sift_rs_part_key_marks(
+                crate::f2::storage::part::marks::sift_rs_part_key_marks(
                     rel,
                     (*pin).part.cast(),
                     f,
@@ -343,9 +343,9 @@ pub(super) unsafe fn sift_f2s3_loc_filter_key_marks_try(
             if km_raw.is_null() {
                 return Ok(());
             }
-            let km = &*km_raw.cast::<crate::f2d_storage_ffi::hybrid_emit_ffi::CSiftKeyMarks>();
-            let mut plan: crate::f2d_storage_ffi::abi_structs::CSiftKeyPlan = core::mem::zeroed();
-            if !crate::f2d_storage_ffi::prune_ffi::sift_f2_key_range_plan(
+            let km = &*km_raw.cast::<crate::f2::storage::compact::hybrid_emit::CSiftKeyMarks>();
+            let mut plan: crate::f2::storage::abi::structs::CSiftKeyPlan = core::mem::zeroed();
+            if !crate::f2::storage::part::prune::sift_f2_key_range_plan(
                 f,
                 range.cast(),
                 (&raw mut plan).cast(),
@@ -366,7 +366,7 @@ pub(super) unsafe fn sift_f2s3_loc_filter_key_marks_try(
                 } else {
                     mk.as_ptr()
                 };
-                if crate::f2_storage::key_plan_probe::sift_key_plan_overlaps(
+                if crate::f2::storage::meta::key_plan_probe::sift_key_plan_overlaps(
                     (&raw const plan).cast(),
                     klo,
                     khi,
@@ -392,7 +392,7 @@ pub(super) unsafe fn sift_f2s3_loc_pin_open_try(
 ) -> SiftStatus {
     let mut p = core::ptr::null_mut();
     let st = unsafe {
-        crate::r3_f2_gp_ffi::gbuf_ffi::pin_cache::sift_r3_pin_open(
+        crate::f2::storage::l0::gbuf::pin_cache::sift_r3_pin_open(
             rel,
             store,
             desc.cast(),
@@ -407,7 +407,7 @@ pub(super) unsafe fn sift_f2s3_loc_pin_open_try(
 }
 
 pub(super) unsafe fn sift_f2s3_loc_pin_release(pin: *mut CSiftF2PartPin) {
-    unsafe { crate::r3_f2_gp_ffi::gbuf_ffi::pin_cache::sift_f2_pin_release(pin.cast()) };
+    unsafe { crate::f2::storage::l0::gbuf::pin_cache::sift_f2_pin_release(pin.cast()) };
 }
 
 pub(super) unsafe fn sift_f2s3_loc_hash_find_try(
@@ -419,7 +419,7 @@ pub(super) unsafe fn sift_f2s3_loc_hash_find_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        crate::f2d_storage_ffi::tid_ffi::sift_rs_tid_hash_find(
+        crate::f2::storage::part::tid::sift_rs_tid_hash_find(
             rel,
             (*pin).part.cast(),
             (*pin).desc.nrows,
@@ -440,7 +440,7 @@ pub(super) unsafe fn sift_f2s3_loc_tidx_try(
 ) -> SiftStatus {
     let mut out = core::ptr::null();
     let st = unsafe {
-        crate::r3_f2_gp_ffi::gbuf_ffi::gbuf::sift_r3_pin_tidx(rel, pin.cast(), &mut out, err)
+        crate::f2::storage::l0::gbuf::gbuf::sift_r3_pin_tidx(rel, pin.cast(), &mut out, err)
     };
     unsafe { *tidx_out = out.cast() };
     st
@@ -456,10 +456,9 @@ pub(super) unsafe fn sift_f2s3_loc_gcache_has_try(
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let is_gc =
-            load_fn == (crate::r3_tbl2_ffi::tbl_f2_api_cache::sift_f2_gcache_get as *const c_void);
-        *has_out = is_gc
-            && crate::r3_tbl2_ffi::tbl_gcache::sift_rs_f2_gcache_has(rel, store, pin.cast(), g);
+        let is_gc = load_fn == (crate::table::f2::api_cache::sift_f2_gcache_get as *const c_void);
+        *has_out =
+            is_gc && crate::table::f2::gcache::sift_rs_f2_gcache_has(rel, store, pin.cast(), g);
     }
     SiftStatus::Ok
 }
@@ -490,7 +489,7 @@ pub(super) unsafe fn sift_f2s3_loc_visit_gran_try(
             if one_block {
                 let mut tidx = core::ptr::null();
                 crate::guard::host_try(|eb| {
-                    crate::r3_f2_gp_ffi::gbuf_ffi::gbuf::sift_r3_pin_tidx(
+                    crate::f2::storage::l0::gbuf::gbuf::sift_r3_pin_tidx(
                         rel,
                         pin.cast(),
                         &mut tidx,
@@ -515,7 +514,7 @@ pub(super) unsafe fn sift_f2s3_loc_visit_gran_try(
             impl Drop for GbufDrop {
                 fn drop(&mut self) {
                     if !self.0.is_null() {
-                        unsafe { crate::r3_f2_gp_ffi::gbuf_ffi::gbuf::sift_f2_gbuf_unref(self.0) };
+                        unsafe { crate::f2::storage::l0::gbuf::gbuf::sift_f2_gbuf_unref(self.0) };
                     }
                 }
             }
@@ -575,7 +574,7 @@ pub(super) unsafe fn sift_f2s3_loc_ordinal_try(
         crate::guard::run_ffi(err, || {
             let mut pin_raw = core::ptr::null_mut();
             crate::guard::host_try(|eb| {
-                crate::r3_f2_gp_ffi::gbuf_ffi::pin_cache::sift_r3_pin_open(
+                crate::f2::storage::l0::gbuf::pin_cache::sift_r3_pin_open(
                     rel,
                     store,
                     desc.cast(),
@@ -588,9 +587,7 @@ pub(super) unsafe fn sift_f2s3_loc_ordinal_try(
             struct PinRel(*mut c_void);
             impl Drop for PinRel {
                 fn drop(&mut self) {
-                    unsafe {
-                        crate::r3_f2_gp_ffi::gbuf_ffi::pin_cache::sift_f2_pin_release(self.0)
-                    };
+                    unsafe { crate::f2::storage::l0::gbuf::pin_cache::sift_f2_pin_release(self.0) };
                 }
             }
             let pg = PinRel(pin_raw);
@@ -605,21 +602,21 @@ pub(super) unsafe fn sift_f2s3_loc_ordinal_try(
             }
             let mut gb = core::ptr::null_mut();
             crate::guard::host_try(|eb| {
-                crate::r3_tbl2_ffi::tbl_gcache::sift_rs_f2_gcache_get(
+                crate::table::f2::gcache::sift_rs_f2_gcache_get(
                     rel, store, pg.0, granule, &mut gb, eb,
                 )
             })?;
             (*loc).gb = gb;
             let mut dg = core::ptr::null();
             crate::guard::host_try(|eb| {
-                crate::r3_f2_gp_ffi::gbuf_ffi::dv::sift_r3_pin_dv_granule(
+                crate::f2::storage::l0::gbuf::dv::sift_r3_pin_dv_granule(
                     rel, pg.0, granule, &mut dg, eb,
                 )
             })?;
             if !dg.is_null() {
                 let mut dead = false;
                 crate::guard::host_try(|eb| {
-                    crate::r3_f2_gp_ffi::delvec_ffi::dv_exports::sift_r3_dv_row_deleted(
+                    crate::f2::storage::l0::delvec::dv_exports::sift_r3_dv_row_deleted(
                         dg,
                         row,
                         core::ptr::null_mut(),
@@ -628,7 +625,7 @@ pub(super) unsafe fn sift_f2s3_loc_ordinal_try(
                     )
                 })?;
                 if dead {
-                    crate::r3_f2_gp_ffi::gbuf_ffi::gbuf::sift_f2_gbuf_unref(gb);
+                    crate::f2::storage::l0::gbuf::gbuf::sift_f2_gbuf_unref(gb);
                     core::ptr::write_bytes(loc, 0, 1);
                 }
             }
@@ -715,7 +712,7 @@ pub(super) unsafe fn sift_f2s3_loc_stage_flush_if_try(
     staged_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    use crate::r3_f2_gp_ffi::l0_ffi::stage::stage_exports::{
+    use crate::f2::storage::l0::ops::stage::stage_exports::{
         sift_r3_stage_flush, sift_r3_stage_holds_in,
     };
     let mut holds = false;
@@ -747,7 +744,7 @@ pub(super) unsafe fn sift_f2s3_loc_tail_at(
             core::ptr::null()
         } else {
             (*v).tails
-                .cast::<crate::f2_fsm_manifest_ffi::CSiftPartTailView>()
+                .cast::<crate::f2::manifest::common::CSiftPartTailView>()
                 .add(part_idx as usize)
                 .cast()
         }

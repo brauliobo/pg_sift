@@ -178,7 +178,7 @@ pub unsafe extern "C" fn sift_r3_part_write_header_page(
 pub unsafe extern "C" fn sift_part_write_version(p_0: *mut c_void, p_1: u32) -> u16 {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call_out(p_0, 0, |out, eb| {
+        crate::f2::storage::common::pg_rs_call_out(p_0, 0, |out, eb| {
             sift_r3_part_write_version(p_0, p_1, out, eb)
         })
     }
@@ -201,11 +201,10 @@ pub unsafe extern "C" fn sift_r3_part_write_version(
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_part_write_cost`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_part_write_cost(p_0: *mut c_void, p_1: u64, p_2: u32) -> u64 {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call_out(p_0, 0, |out, eb| {
+        crate::f2::storage::common::pg_rs_call_out(p_0, 0, |out, eb| {
             sift_r3_part_write_cost(p_0, p_1, p_2, out, eb)
         })
     }
@@ -242,59 +241,6 @@ pub unsafe extern "C" fn sift_r3_part_admission_accept(
         let mut eb = SiftErrBuf::zeroed();
         // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
         let rc = unsafe { sift_r3_pf_admission_accept_try(rel, adm, bytes, out, &mut eb) };
-        if rc != SiftStatus::Ok {
-            return Err(err_from_buf(rc, &eb));
-        }
-        Ok(())
-    })
-}
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_part_admit(
-    rel: *mut c_void,
-    pin: *mut CPartIn,
-    pages: u64,
-    ninline: u32,
-    out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { *out = part_admit_impl(rel, &mut *pin, pages, ninline)? };
-        Ok(())
-    })
-}
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_part_alloc(
-    rel: *mut c_void,
-    pin: *const CPartIn,
-    npages: u64,
-    chunk: u64,
-    ext: *mut CExtent,
-    next_out: *mut c_int,
-    taken_out: *mut c_int,
-    pre_ext_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        let mut eb = SiftErrBuf::zeroed();
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let rc = unsafe {
-            sift_r3_pf_part_alloc_try(
-                rel,
-                (*pin).bulk_tail,
-                npages,
-                chunk,
-                ext,
-                next_out,
-                taken_out,
-                pre_ext_out,
-                &mut eb,
-            )
-        };
         if rc != SiftStatus::Ok {
             return Err(err_from_buf(rc, &eb));
         }
@@ -638,7 +584,7 @@ pub unsafe extern "C" fn sift_r3_part_write(
             unsafe {
                 *pin.write_out.cast::<CPartWriteOut>() = CPartWriteOut {
                     total_extents: next as u32,
-                    extlist_pages: listed.div_ceil(SIFT_EXTLIST_CAP) as u32,
+                    extlist_pages: listed.div_ceil(SIFT_EXTLIST_CAP as u64) as u32,
                     data_pages: if wide_mode {
                         payload_pages(wmeta.phys_bytes)
                     } else {

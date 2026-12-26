@@ -4,8 +4,7 @@
 use core::cmp::Ordering;
 use core::ffi::{c_char, c_int, c_void};
 use core::slice;
-pub(crate) use sift_abi::agg::SIFT_CELL_F8;
-pub(crate) use sift_abi::agg::SIFT_CELL_INT;
+pub(crate) use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT};
 
 use sift_abi::HostMemCtx;
 use sift_f2_l0::rowbuf::cmp_f8;
@@ -14,9 +13,9 @@ use sift_f2_l0::rowbuf_algo::{
 };
 use sift_f2_l0::wire::{SIFT_BOUND_BYTES, SIFT_KEY_DESC, SIFT_KEY_ORDER_MAX};
 
-use crate::r3_f2_gp_ffi::{raw_slice, raw_slice_mut};
+use crate::f2::storage::common::{raw_slice, raw_slice_mut};
 
-use crate::f2_store::l0::rowbuf_reorder::sift_rowbuf_permute;
+use crate::f2::storage::l0::rowbuf_reorder::sift_rowbuf_permute;
 
 /// C-ABI mirror of `SiftStrArena` in `src/col/f2/batch.h`.
 #[repr(C)]

@@ -10,50 +10,50 @@ use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::f2_fsm_manifest_ffi::CSiftPartTailView;
-use crate::f2_fsm_manifest_ffi::fsm_rt_sweep::sift_fsm_note_orphans;
-use crate::f2_fsm_manifest_ffi::mf_io::CSiftManifestEdit;
-use crate::f2_fsm_manifest_ffi::mf_rt_aux::part_tail_commit_heads_inner;
-use crate::f2_fsm_manifest_ffi::mf_rt_tail::part_tail_read_inner;
-use crate::f2_fsm_manifest_ffi::mf_rt_write::commit_many_inner;
-use crate::f2_storage::store::store_open_impl;
-use crate::f2d_storage_ffi::abi::CRelFileLocator;
-use crate::f2d_storage_ffi::compact_core_ffi::vac_maint_api::sift_maint_page_write_cost;
-use crate::f2d_storage_ffi::l0_gc_retire_ffi::{
+use crate::f2::manifest::common::CSiftPartTailView;
+use crate::f2::manifest::fsm_rt_sweep::sift_fsm_note_orphans;
+use crate::f2::manifest::mf_io::CSiftManifestEdit;
+use crate::f2::manifest::mf_rt_aux::part_tail_commit_heads_inner;
+use crate::f2::manifest::mf_rt_tail::part_tail_read_inner;
+use crate::f2::manifest::mf_rt_write::commit_many_inner;
+use crate::f2::storage::abi::base::CRelFileLocator;
+use crate::f2::storage::abi::granule_gp::{sift_r3_mcxt_current, sift_r3_mcxt_switch};
+use crate::f2::storage::build::bl_pg::{SiftF2BlReq, bl_dsm_fail, bl_fast, bl_op_res};
+use crate::f2::storage::build::core::CManifestEdit;
+use crate::f2::storage::build::du_pg::{mf_find_entry_inner, unit_to_status};
+use crate::f2::storage::compact::exec_core::vac_maint_api::sift_maint_page_write_cost;
+use crate::f2::storage::l0::gc_retire::{
     CL0ShardDirData as GcL0ShardDirData, sift_l0_dir_totals, sift_l0_gc_lock_shards,
     sift_l0_gc_submit, sift_l0_gc_unlock_shards,
 };
-use crate::f2d_storage_ffi::stor_pg::{
-    SiftF2StorReq, st_op_res, stor_globals, stor_rel_info, stor_store_info,
-};
-use crate::guard::host_try;
-use crate::r3_f2_gp_ffi::bl_pg::{SiftF2BlReq, bl_dsm_fail, bl_fast, bl_op_res};
-use crate::r3_f2_gp_ffi::build_ffi::CManifestEdit;
-use crate::r3_f2_gp_ffi::du_pg::{mf_find_entry_inner, unit_to_status};
-use crate::r3_f2_gp_ffi::granule_abi::{sift_r3_mcxt_current, sift_r3_mcxt_switch};
-use crate::r3_f2_gp_ffi::l0_ffi::href::{
+use crate::f2::storage::l0::ops::href::{
     sift_r3_l0_href_submit, sift_r3_l0h_request_flush_try, sift_r3_l0h_spare_abort,
     sift_r3_l0h_spare_fill_try, sift_r3_l0h_spare_release_try,
 };
-use crate::r3_f2_gp_ffi::l0_ffi::href_fetch::sift_r3_l0h_href_io_init;
-use crate::r3_f2_gp_ffi::l0_ffi::pg_slab::CHrefIo;
-use crate::r3_f2_gp_ffi::l0_ffi::pg_stage::sift_r3_sf_maint_here_available;
-use crate::r3_f2_gp_ffi::l0_ffi::shard_dir::{
+use crate::f2::storage::l0::ops::href_fetch::sift_r3_l0h_href_io_init;
+use crate::f2::storage::l0::ops::pg_slab::CHrefIo;
+use crate::f2::storage::l0::ops::pg_stage::sift_r3_sf_maint_here_available;
+use crate::f2::storage::l0::ops::shard_dir::{
     CL0PageIO, CL0ShardShm, sift_l0_flush_pause, sift_l0_flush_resume, sift_l0_page_is_dir,
     sift_r3_l0_dir_create, sift_r3_l0_dir_promote, sift_r3_l0_dir_read, sift_r3_l0_flush_seal,
     sift_r3_l0_shard_apply, sift_r3_l0_shm_load,
 };
-use crate::r3_f2_gp_ffi::l0_ffi::slab_flush::{
+use crate::f2::storage::l0::ops::slab_flush::{
     sift_l0_bounds_empty_known, sift_r3_l0_slab_flush_at, sift_r3_l0_slab_flush_cold,
 };
-use crate::r3_f2_gp_ffi::l0_ffi::{
+use crate::f2::storage::l0::ops::{
     CL0Bounds, CL0Totals, SIFT_L0_DIR_HEAPREF, SIFT_L0_FLUSH_ASYNC, SIFT_L0_FLUSH_NONE,
     SIFT_L0_FLUSH_NOW, SIFT_L0_FLUSH_QUEUED, SIFT_L0_FLUSH_RUNNING, SIFT_L0_GC_APPLIED,
     SIFT_L0_GC_NO_PAGES, SIFT_L0_SHARD_ABS_MAX, SIFT_L0_SLAB_ADAPT_MAX_PAGES, SIFT_L0_SLAB_HEAPREF,
     SIFT_L0_SLAB_SEALED, SIFT_L0_SLAB_SHARD_DIR, SIFT_L0_SLAB_WATCHDOG_PAGES, SIFT_PT_L0_SLAB,
     SIFT_PT_PEND_DEL,
 };
-use crate::r3_f2_gp_ffi::uniq_ffi::CL0HeapRef;
+use crate::f2::storage::l0::uniq::CL0HeapRef;
+use crate::f2::storage::root::stor_pg::{
+    SiftF2StorReq, st_op_res, stor_globals, stor_rel_info, stor_store_info,
+};
+use crate::f2::storage::store::store_open_impl;
+use crate::guard::host_try;
 
 use crate::f2::storage::abi::consts::SIFT_L0_GC_SHARD_MASK;
 
@@ -140,7 +140,7 @@ pub(super) unsafe fn hot_shm_load_sync(
         let nshards = sh.nshards.load(Ordering::Relaxed);
         let mut loc = CRelFileLocator::default();
         unsafe { stor_rel_info(rel, (&raw mut loc).cast()) };
-        let mut held = [0u32; SIFT_L0_SHARD_ABS_MAX as usize];
+        let mut held = [0u32; SIFT_L0_SHARD_ABS_MAX];
         let nheld = unsafe {
             sift_l0_gc_lock_shards(
                 t,
@@ -252,15 +252,7 @@ unsafe fn flush_if_wanted(
     Ok(())
 }
 
-pub(super) unsafe fn hot_part_lock_release(rel: *mut c_void, part_id: u64) {
-    let mut r = SiftF2BlReq::default();
-    r.i32s[0] = 2;
-    r.i32s[1] = 10;
-    r.p[0] = rel;
-    r.u64s[0] = part_id;
-    r.i32s[2] = 0;
-    unsafe { bl_fast(2, &mut r) };
-}
+pub(super) use crate::f2::storage::l0::ops::pg_href_append::part_change_unlock_l0 as hot_part_lock_release;
 
 pub(super) unsafe fn hot_gate(which: i32) -> Result<(), SiftError> {
     let mut r = SiftF2BlReq::default();
@@ -277,7 +269,7 @@ pub(super) unsafe extern "C" fn rs_add_flush_stamp(ctx: *mut c_void, _blk: u32, 
     let lsn_lo = u64::from(unsafe { *p.add(4).cast::<u32>() });
     let pd_lower = u64::from(unsafe { *p.add(12).cast::<u16>() });
     let ptype =
-        unsafe { crate::r3_f2_gp_ffi::f2_part_ffi::format_abi::sift_r3_pf_page_opaque_type(pg) };
+        unsafe { crate::f2::storage::part::base::format_abi::sift_r3_pf_page_opaque_type(pg) };
     st.lsn = st.lsn.wrapping_add((lsn_hi << 32) | lsn_lo);
     st.used = st.used.wrapping_add(pd_lower);
     st.pages += 1;
@@ -327,8 +319,8 @@ pub(super) unsafe extern "C" fn rs_flush_anchor(ctx: *mut c_void, anchor: u32, t
     })();
     if let Err(e) = res {
         unsafe {
-            crate::r3_f2_pc_ffi::pg_rs_call(hf.rel, |eb| {
-                crate::r3_f2_gp_ffi::du_pg::unit_to_status(Err(e.clone()), eb)
+            crate::f2::storage::common::pg_rs_call(hf.rel, |eb| {
+                crate::f2::storage::build::du_pg::unit_to_status(Err(e.clone()), eb)
             });
         }
     }
@@ -350,8 +342,8 @@ pub(super) unsafe extern "C" fn rs_flush_publish(ctx: *mut c_void, anchor: u32, 
     let res = commit_many_inner(hf.rel, &edit, 1);
     if let Err(e) = res {
         unsafe {
-            crate::r3_f2_pc_ffi::pg_rs_call(hf.rel, |eb| {
-                crate::r3_f2_gp_ffi::du_pg::unit_to_status(Err(e.clone()), eb)
+            crate::f2::storage::common::pg_rs_call(hf.rel, |eb| {
+                crate::f2::storage::build::du_pg::unit_to_status(Err(e.clone()), eb)
             });
         }
     }
@@ -366,7 +358,7 @@ pub(super) unsafe extern "C" fn rs_admit_hot_part(
     let f = unsafe { &mut *hf.shards };
     let res = (|| -> Result<bool, SiftError> {
         let rot = if !f.shm.is_null() {
-            unsafe { sift_maint_page_write_cost(rel, 24 + 4 * u64::from(SIFT_L0_SHARD_ABS_MAX)) }
+            unsafe { sift_maint_page_write_cost(rel, 24 + 4 * SIFT_L0_SHARD_ABS_MAX as u64) }
         } else {
             0
         };
@@ -406,7 +398,7 @@ pub(super) unsafe extern "C" fn rs_admit_hot_part(
             }
         }
         if matches {
-            let adm_check = crate::r3_f2_gp_ffi::granule_part_ffi::write_abi::CPartAdmission {
+            let adm_check = crate::f2::storage::granule::part::write_abi::CPartAdmission {
                 started: hf.started as i64,
                 before_write: None,
                 arg: ptr::null_mut(),
@@ -435,8 +427,8 @@ pub(super) unsafe extern "C" fn rs_admit_hot_part(
     match res {
         Ok(v) => v,
         Err(e) => unsafe {
-            crate::r3_f2_pc_ffi::pg_rs_call_out(rel, false, |_, eb| {
-                crate::r3_f2_gp_ffi::du_pg::unit_to_status(Err(e.clone()), eb)
+            crate::f2::storage::common::pg_rs_call_out(rel, false, |_, eb| {
+                crate::f2::storage::build::du_pg::unit_to_status(Err(e.clone()), eb)
             })
         },
     }
@@ -467,7 +459,7 @@ pub unsafe fn sift_r3_l0_hot_settle_body_try(
             if anchor != INVALID_BLOCK_NUMBER {
                 let mut pg: *const c_char = ptr::null();
                 host_try(|eb| unsafe {
-                    crate::r3_f2_gp_ffi::l0_ffi::href::sift_r3_l0h_io_rdlock_try(
+                    crate::f2::storage::l0::ops::href::sift_r3_l0h_io_rdlock_try(
                         &h.io,
                         anchor,
                         SIFT_PT_L0_SLAB,
@@ -477,7 +469,7 @@ pub unsafe fn sift_r3_l0_hot_settle_body_try(
                 })?;
                 let flags = unsafe { *pg.cast::<u8>().add(24 + 4).cast::<u16>() };
                 unsafe {
-                    crate::r3_f2_gp_ffi::l0_ffi::href::sift_r3_l0h_io_rdunlock(&h.io, anchor);
+                    crate::f2::storage::l0::ops::href::sift_r3_l0h_io_rdunlock(&h.io, anchor);
                 }
                 let open_refs = (flags
                     & (SIFT_L0_SLAB_HEAPREF | SIFT_L0_SLAB_SEALED | SIFT_L0_SLAB_SHARD_DIR))
@@ -512,7 +504,7 @@ pub unsafe fn sift_r3_l0_hot_settle_body_try(
                 host_try(|eb| unsafe {
                     sift_r3_l0_dir_create(
                         &h.io,
-                        SIFT_L0_SHARD_ABS_MAX,
+                        SIFT_L0_SHARD_ABS_MAX as u32,
                         INVALID_BLOCK_NUMBER,
                         1,
                         if href { SIFT_L0_DIR_HEAPREF } else { 0 },
@@ -526,7 +518,7 @@ pub unsafe fn sift_r3_l0_hot_settle_body_try(
                     sift_r3_l0_dir_promote(
                         &h.io,
                         anchor,
-                        SIFT_L0_SHARD_ABS_MAX,
+                        SIFT_L0_SHARD_ABS_MAX as u32,
                         floor,
                         &mut dir,
                         eb,
@@ -534,7 +526,7 @@ pub unsafe fn sift_r3_l0_hot_settle_body_try(
                 })?;
             }
             let mut d =
-                unsafe { core::mem::zeroed::<crate::r3_f2_gp_ffi::uniq_ffi::CL0ShardDirData>() };
+                unsafe { core::mem::zeroed::<crate::f2::storage::l0::uniq::CL0ShardDirData>() };
             host_try(|eb| unsafe { sift_r3_l0_dir_read(&h.io, dir, &mut d, eb) })?;
             let d_gc: GcL0ShardDirData = unsafe { ptr::read((&raw const d).cast()) };
             let totals = unsafe { sift_l0_dir_totals((&raw const h.io).cast(), dir, d_gc, false) };
@@ -621,7 +613,7 @@ pub unsafe fn sift_r3_l0_hot_peek_head_try(
             unsafe { sift_r3_l0h_href_io_init((&raw mut h).cast(), rel, part_id as u32) };
             let mut pg: *const c_char = ptr::null();
             host_try(|eb| unsafe {
-                crate::r3_f2_gp_ffi::l0_ffi::href::sift_r3_l0h_io_rdlock_try(
+                crate::f2::storage::l0::ops::href::sift_r3_l0h_io_rdlock_try(
                     &h.io,
                     tv.l0_head,
                     SIFT_PT_L0_SLAB,
@@ -632,11 +624,11 @@ pub unsafe fn sift_r3_l0_hot_peek_head_try(
             let is_d = unsafe { sift_l0_page_is_dir(pg) };
             let dflags = unsafe {
                 *pg.cast::<u8>()
-                    .add(24 + crate::r3_f2_gp_ffi::l0_ffi::SIZEOF_L0_SLAB_HDR as usize + 6)
+                    .add(24 + crate::f2::storage::l0::ops::SIZEOF_L0_SLAB_HDR as usize + 6)
                     .cast::<u16>()
             };
             unsafe {
-                crate::r3_f2_gp_ffi::l0_ffi::href::sift_r3_l0h_io_rdunlock(&h.io, tv.l0_head);
+                crate::f2::storage::l0::ops::href::sift_r3_l0h_io_rdunlock(&h.io, tv.l0_head);
                 *is_dir_out = is_d;
                 *other_kind_out = is_d && (((dflags & SIFT_L0_DIR_HEAPREF) != 0) != href);
             }
@@ -669,7 +661,7 @@ where
             shm: shm.cast(),
             committed,
             leader_procno: unsafe {
-                crate::f2d_storage_ffi::stor_pg::stor_sift_globals().u32s[3] as i32
+                crate::f2::storage::root::stor_pg::stor_sift_globals().u32s[3] as i32
             },
             flush_now_pages: if unsafe { sift_r3_sf_maint_here_available() } {
                 SIFT_L0_SLAB_ADAPT_MAX_PAGES
@@ -802,7 +794,7 @@ pub unsafe fn sift_r3_l0_hot_write_batches_try(
                         wr.i32s[2] = i32::from(bl_dsm_fail(c"l0_shard_wait_follower_2"));
                         wr.p[0] = rel;
                         wr.u64s[0] = part_id;
-                        wr.u32s[0] = shard & SIFT_L0_GC_SHARD_MASK;
+                        wr.u32s[0] = shard & SIFT_L0_GC_SHARD_MASK as u32;
                         bl_op_res(4, &mut wr)?;
                     }
                 }
@@ -847,7 +839,7 @@ pub unsafe fn sift_r3_l0_hot_write_batches_try(
 
 unsafe extern "C" fn sift_l0_shard_apply_cb(ctx: *mut c_void, items: *const *mut c_void, n: u32) {
     unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call(ptr::null_mut(), |eb| {
+        crate::f2::storage::common::pg_rs_call(ptr::null_mut(), |eb| {
             sift_r3_l0_shard_apply(ctx, items, n, eb)
         });
     }

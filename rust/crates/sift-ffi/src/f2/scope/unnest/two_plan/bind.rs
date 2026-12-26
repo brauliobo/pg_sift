@@ -1,14 +1,13 @@
 //! Dimension matching and arm binding (`bind_dim`, `bind_arm`, `two_stream_bind`) in Rust.
 
 use core::ffi::{c_int, c_void};
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
-use crate::agg2_planner_ffi::star_abi::{CSiftStarDim, SSC_STR};
-use crate::agg2_planner_ffi::star_dense::sift_star_dense_next;
-use crate::agg2_planner_ffi::star_probe::sift_star_probe_key;
+use crate::agg_core::plan::star_abi::{CSiftStarDim, SSC_STR};
+use crate::agg_core::plan::star_dense::sift_star_dense_next;
+use crate::agg_core::plan::star_probe::sift_star_probe_key;
 use crate::f2::scope::unnest::run::abi::*;
 use crate::f2::scope::unnest::two_plan::{
     StreamArm, StreamPlan, same_expr_nodes, sift_star_lazy_same, sift_star_lazy_same_pay,

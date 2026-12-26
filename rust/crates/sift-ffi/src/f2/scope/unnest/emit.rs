@@ -3,24 +3,23 @@
 
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_vec::{VEC_LEN, VEC_WORDS};
 
-use crate::agg_exec_f2_ffi::{CSiftVec, SVEC_DICT32, SVEC_F64, SVEC_I64};
+use crate::agg_core::exec::gather::sift_gather_width;
+use crate::agg_core::exec::{CSiftVec, SVEC_DICT32, SVEC_F64, SVEC_I64};
 use crate::agg1_exec_ffi::SIFT_AGG_MAX_DERIVE;
-use crate::f2::scope::legacy_r3::check_interrupts;
+use crate::f2::agg::sink::core::sift_f2_pull_stats;
+use crate::f2::scope::common::check_interrupts;
 use crate::f2::scope::unnest::dict_map::emit::dict_emit_pairs_inner;
 use crate::f2::scope::unnest::run::abi::*;
 use crate::f2::scope::unnest::run::cols::{json_raise_col, member_heap_col};
-use crate::flip5_agg_exec::gather::sift_gather_width;
 use crate::r3_aex_ffi::agg_tail_ffi::sift_un_emit_derive_ins;
 use crate::r3_aex_ffi::pipe_gate::sift_agg_gate_reads;
 use crate::r3_aex_ffi::unnest_plan_ffi::{sift_un_derive_clear, sift_un_fn_late};
-use crate::r3_core_ffi::memtrack::sift_mem_used;
-use crate::r3_f2as_ffi::sink_ext_core::sift_f2_pull_stats;
+use crate::sys::crt::memtrack::sift_mem_used;
 
 /// # Safety
 /// `u`, `fact`, and `err` must be valid (`elems` may be null).

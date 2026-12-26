@@ -6,11 +6,11 @@
 use core::cmp::Ordering;
 use core::ffi::c_void;
 use core::mem::size_of;
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
+use crate::agg_core::exec::sift_host_current_mcxt;
 use crate::c_host::sift_host_check_interrupts;
 use crate::f2::cube::abi::{
     PG_MAX_ALLOC_SIZE, SIFT_ENT_ROUTE_FENCE, SIFT_ENT_ROUTE_HAS_PARTS, SIFT_ENT_ROUTE_MAGIC,
@@ -24,7 +24,6 @@ use crate::f2::cube::route::{
     ent_route_view_homes_inner, ent_route_view_open_inner, sift_ent_route_base_len,
 };
 use crate::f2::cube::{set_err, set_err_hint};
-use crate::flip5_agg_exec::sift_host_current_mcxt;
 
 pub(crate) mod merge;
 

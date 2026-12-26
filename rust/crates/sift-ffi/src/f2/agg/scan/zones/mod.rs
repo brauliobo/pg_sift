@@ -2,7 +2,7 @@
 //! multi-range / disjunctive zone pruning trees (`SiftColPrune`), zone preloading,
 //! SIMD batch zone filtering, and partition-entry key-set overlap checks.
 
-pub(crate) use crate::f2e_f2agg_ffi::leaf_f2e::{
+pub(crate) use crate::f2::agg::leaf::ops::{
     sift_f2e_pg_f2scan_zones, sift_f2e_pg_pin_range_zone, sift_f2e_pg_pin_zones,
     sift_f2e_pg_scan_set_dyn_preds, sift_f2e_pg_scan_set_zones,
 };
@@ -16,32 +16,29 @@ pub use ext_preds::*;
 
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
-use crate::agg_exec_f2_ffi::f2_proj::SIFT_BOUND_BYTES;
-use crate::agg_exec_f2_ffi::sip::sift_sip_probe_granule;
-use crate::am_table_ffi::col_api::SiftColSchema;
-use crate::f2_fsm_manifest_ffi::manifest_core::sift_manifest_overlaps;
-use crate::f2_part_l0_ffi::zone_verdict::{
+use crate::agg_core::exec::f2_proj::SIFT_BOUND_BYTES;
+use crate::agg_core::exec::sip::sift_sip_probe_granule;
+use crate::f2::agg::source::pred::set_meets_i64;
+use crate::f2::manifest::core::sift_manifest_overlaps;
+use crate::f2::storage::l0::zone_verdict::{
     SiftColDef, SiftColPred, SiftZone, ZoneVerdict, sift_f2_zone_verdict,
 };
-use crate::f2d_storage_ffi::part_pin_scan_ffi::sift_f2_exc_has;
-use crate::f2d_storage_ffi::prune_ffi::sift_f2_entry_overlaps;
-use crate::f2d_storage_ffi::prune_ffi::sift_f2_part_overlaps;
-use crate::f2e_f2agg_ffi::pred::set_meets_i64;
+use crate::f2::storage::part::pin_scan::sift_f2_exc_has;
+use crate::f2::storage::part::prune::{sift_f2_entry_overlaps, sift_f2_part_overlaps};
+use crate::table::col::api::SiftColSchema;
 use sift_abi::SiftErrBuf;
 use sift_abi::col::{
-    SIFT_COLD_DERIVED, SIFT_COLD_NET, SIFT_COLD_SHAPE, SIFT_COLOP_EQ, SIFT_COLOP_GE, SIFT_COLOP_GT,
-    SIFT_COLOP_LE, SIFT_COLOP_LT, SIFT_COLOP_NOTNULL, SIFT_COLS_INT, SIFT_COLS_STR, SIFT_COLS_VAR,
-    SIFT_COLT_INT8, SIFT_COLT_VARLENA,
+    SIFT_COLD_NET, SIFT_COLD_SHAPE, SIFT_COLOP_EQ, SIFT_COLOP_GE, SIFT_COLOP_GT, SIFT_COLOP_LE,
+    SIFT_COLOP_LT, SIFT_COLOP_NOTNULL, SIFT_COLS_INT, SIFT_COLS_STR, SIFT_COLT_INT8,
+    SIFT_COLT_VARLENA,
 };
-use sift_abi::format::{SIFT_ZONE_FLOAT, SIFT_ZONE_NONE};
+use sift_abi::format::SIFT_ZONE_NONE;
 
 use crate::f2::storage::abi::consts::SIFT_F2_MAX_RANGES;
 
 /// C-ABI mirror of `SiftColPrune` (`src/col/api/source.h`).
-#[allow(unused_imports)]
 pub use crate::f2::storage::part::pull_prune::abi::CSiftColPrune;
 
 /// C-ABI mirror of `SiftF2KeyRange` (`src/core/scan_types.h`).
@@ -104,7 +101,7 @@ unsafe fn sift_f2_exc_blocks_pred(
     leaf: c_int,
 ) -> bool {
     unsafe {
-        crate::f2d_storage_ffi::part_pin_scan_ffi::sift_f2_exc_blocks_pred(
+        crate::f2::storage::part::pin_scan::sift_f2_exc_blocks_pred(
             rel,
             pin,
             part,
@@ -118,25 +115,9 @@ unsafe fn sift_f2_exc_blocks_pred(
     }
 }
 
-#[inline]
-unsafe fn sift_f2e_pg_part_read_sec(
-    rel: *mut c_void,
-    part: *const c_void,
-    zs: *const c_void,
-    off: u64,
-    len: u64,
-    dst: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> bool {
-    unsafe {
-        crate::f2::agg::abi_readers::sift_f2e_pg_part_read_sec(rel, part, zs, off, len, dst, err)
-    }
-}
+use crate::f2::agg::leaf::pg_leaf_ext::sift_f2e_pg_part_read_sec;
 
-#[inline]
-const fn zone_has_int_range(z: &SiftZone) -> bool {
-    (z.flags & (SIFT_ZONE_NONE | SIFT_ZONE_FLOAT)) == 0
-}
+use crate::f2::agg::preagg::dist::zone_has_int_range;
 
 #[inline]
 unsafe fn def_is_range_lane(d: *const SiftColDef) -> bool {
@@ -154,14 +135,7 @@ unsafe fn def_is_range_lane(d: *const SiftColDef) -> bool {
         && head.lanes == 3
 }
 
-#[inline]
-unsafe fn def_has_kinds(d: &SiftColDef) -> bool {
-    if d.store == SIFT_COLS_VAR || d.lane != 0 || (d.flags & SIFT_COLD_DERIVED) != 0 {
-        return false;
-    }
-    // SAFETY: `d.path` is a NUL-terminated C string.
-    !d.path.is_null() && unsafe { *d.path } != 0
-}
+use crate::f2::agg::preagg::elem::def_has_kinds;
 
 /// Sets zone-pruning trees on an `IndexScanDesc` (`sift_f2_scan_set_zones`).
 ///
@@ -180,7 +154,6 @@ pub(crate) unsafe fn scan_set_zones_impl(
 ///
 /// # Safety
 /// `scan` must be a valid `IndexScanDesc`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_scan_set_dyn_preds(
     scan: *mut c_void,
     preds: *const c_void,
@@ -301,7 +274,7 @@ unsafe fn read_zone(src: &ZoneSrc, leaf: c_int, g: u32, out: &mut SiftZone) -> b
     let mut ng = 0u32;
     if !src.part.is_null() {
         // SAFETY: non-throwing accessor.
-        let (_nc, _ng) = unsafe { crate::f2e_f2agg_ffi::part_hdr_dims(src.part) };
+        let (_nc, _ng) = unsafe { crate::f2::agg::abi_readers::part_hdr_dims(src.part) };
         ncols = _nc;
         ng = _ng;
     }
@@ -323,7 +296,7 @@ unsafe fn read_zone(src: &ZoneSrc, leaf: c_int, g: u32, out: &mut SiftZone) -> b
     }
     let expect_len = (u64::from(ncols)) * (u64::from(ng)) * (size_of::<SiftZone>() as u64);
     // SAFETY: non-throwing accessor.
-    if unsafe { crate::f2e_f2agg_ffi::sec_len(src.zs) } != expect_len {
+    if unsafe { crate::f2::agg::abi_readers::sec_len(src.zs) } != expect_len {
         return false;
     }
     let off = ((leaf as u64) * u64::from(ng) + u64::from(g)) * (size_of::<SiftZone>() as u64);
@@ -373,7 +346,7 @@ unsafe fn zone_admits(
                 return true;
             }
             // SAFETY: calls `sift_agg_time_bound_zone_safe` via C helper.
-            if !crate::f2e_f2agg_ffi::time_bound_zone_safe(
+            if !crate::f2::agg::abi_readers::time_bound_zone_safe(
                 z.safe_type,
                 z.safe_allow_inf,
                 z.safe_lo,
@@ -515,7 +488,6 @@ unsafe fn zone_admits(
 ///
 /// # Safety
 /// All pointers must match `sift_f2_zone_admits`.
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_f2_zone_admits(
     rel: *mut c_void,
@@ -574,7 +546,6 @@ unsafe fn tree_leaves(z: &CSiftColPrune, leaves: *mut bool) {
 ///
 /// # Safety
 /// `zones` holds `nzones` entries; `leaves` covers all referenced column indices.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_prune_leaves(
     zones: *const CSiftColPrune,
     nzones: c_int,
@@ -593,7 +564,6 @@ pub unsafe extern "C" fn sift_f2_prune_leaves(
 ///
 /// # Safety
 /// `s` and `leaves` must be valid.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_zones_leaves(s: *const c_void, leaves: *mut bool) {
     if s.is_null() {
         return;
@@ -641,7 +611,6 @@ unsafe fn any_zone_excludes(
 ///
 /// # Safety
 /// All pointers must match `sift_f2_zones_exclude`.
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_f2_zones_exclude(
     rel: *mut c_void,

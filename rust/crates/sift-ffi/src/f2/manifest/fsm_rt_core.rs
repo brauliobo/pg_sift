@@ -10,8 +10,7 @@ use sift_abi::HostRel;
 use sift_abi::pg::{INVALID_BLOCK_NUMBER, INVALID_BUFFER};
 use sift_f2_fsm::wire::{
     SIFT_FSM_CLASS_QUEUE, SIFT_FSM_MAX_EXTENT, SIFT_FSM_PAGE_DIRECTORY, SIFT_FSM_ROOT_V2_OFF,
-    SIFT_FSM_VERSION, SIFT_FSM_WINDOW_CLASSES, SiftFsmExtent, SiftFsmMetaPageData, SiftFsmRootV2,
-    SiftQueueDirectory,
+    SIFT_FSM_VERSION, SIFT_FSM_WINDOW_CLASSES, SiftFsmExtent, SiftFsmRootV2, SiftQueueDirectory,
 };
 use sift_f2_manifest::meta::meta_seal_buf;
 use sift_f2_manifest::wire::SiftColMetaPageData;
@@ -30,8 +29,6 @@ use crate::f2::manifest::fsm_ops_ext::{
     sift_rs_fsm_init_list_page, sift_rs_fsm_pop_list_head,
 };
 use crate::f2::manifest::fsm_rehome_coalesce::sift_fsm_meta_move_active;
-#[allow(unused_imports)]
-use crate::f2::manifest::fsm_rt_core::{};
 use crate::f2::manifest::fsm_rt_lists::{
     push_free_run_step_inner, sift_fsm_recycle_empty_slabs, slab_put_inner,
 };
@@ -54,15 +51,7 @@ use crate::guard::host_try;
 const SIFT_ROCOMPAT_FSM_CHAIN: u64 = 1 << 6;
 const SIFT_B0_FSM: c_int = 1;
 
-#[inline]
-pub(crate) unsafe fn fsm_meta_mut<'a>(root: *mut u8) -> &'a mut SiftFsmMetaPageData {
-    // SAFETY: caller provides a valid BLCKSZ FSM root page.
-    unsafe {
-        &mut *root
-            .add(SIFT_PAGE_DATA_OFFSET)
-            .cast::<SiftFsmMetaPageData>()
-    }
-}
+pub(crate) use crate::f2::manifest::fsm_rt_chain::fsm_meta_mut;
 
 #[inline]
 pub(crate) unsafe fn fsm_v2_mut<'a>(root: *mut u8) -> &'a mut SiftFsmRootV2 {

@@ -1,6 +1,5 @@
 //! Split continuation of `build_par_rt.rs`.
 
-#![allow(unused_imports)]
 use super::*;
 
 #[unsafe(no_mangle)]

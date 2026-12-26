@@ -2,7 +2,7 @@
 //! - `src/col/f2/preagg/delta.c` (`sift_preagg_v2_subtract_cols`, `sift_preagg_v2_subtract`, `sift_preagg_v2_repatch`)
 //! - `src/col/f2/preagg/build_read.c` (`sift_preagg_dv_granule_newly_dead`, `sift_preagg_physical_columns`)
 
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
@@ -15,15 +15,15 @@ use sift_f2_preagg::wire::{
     WireLayout,
 };
 
-use crate::f2_derived_compact_ffi::preagg_types::{SiftPreaggCubeDesc, SiftPreaggDistRef};
-use crate::f2_derived_compact_ffi::{SiftPartBuf, part_buf_append};
+use crate::f2::storage::abi::SiftPartBuf;
+use crate::f2::storage::common::part_buf_append;
+use crate::f2::storage::preagg::types::{SiftPreaggCubeDesc, SiftPreaggDistRef};
 use crate::ffi_guard;
 use crate::guard::{opt_slice, opt_slice_mut};
 
 use super::ops::SiftPartDictC;
 
 /// C-ABI mirror of `SiftStrCell` in `src/col/granule/granule.h` (16 bytes).
-#[allow(unused_imports)]
 pub use crate::abi::sift_types::CSiftStrCell as SiftStrCellC;
 
 const _: () = assert!(size_of::<SiftStrCellC>() == 16);

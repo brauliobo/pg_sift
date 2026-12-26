@@ -3,8 +3,7 @@
 
 use core::cmp::Ordering;
 use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 use sift_abi::col::{
     SIFT_COLD_ASTEXT, SIFT_COLOP_EQ, SIFT_COLOP_IN, SIFT_COLS_INT, SIFT_COLS_STR, SIFT_COLT_TEXT,
     SIFT_COLT_UUID,
@@ -17,25 +16,22 @@ use sift_f2_part::point_dir::{
     SIFT_POINT_ROW_BITS, SIFT_POINT_VERSION, point_bucket, point_column_buckets, point_hash_bytes,
     point_hash_combine, point_hash_i64,
 };
-use sift_f2_wire::tags::SiftSectionTag;
 
-use crate::f2d_storage_ffi::abi::{
+use crate::f2::storage::abi::base::{
     CColPred, CColValue, CSecDirEntry, PG_MAX_ALLOC_SIZE, SIFT_CELL_INT, SIFT_CELL_STR,
     SIFT_CHINT_AUTO, SIFT_CHINT_UUID, pg_alloc, pg_free, sift_f2d_part_read_sec_bytes_try,
     sift_f2d_part_section, sift_f2d_undecided,
 };
-use crate::f2d_storage_ffi::abi_structs::{CSiftColIn, CSiftColSchema, CSiftRows};
-use crate::f2d_storage_ffi::{corrupt_err, err_from_buf, oom_err};
+use crate::f2::storage::abi::structs::{CSiftColIn, CSiftColSchema, CSiftRows};
+use crate::f2::storage::common::{corrupt_err, err_from_buf, oom_err};
 use crate::ffi_guard;
 
 const POINT_POOL: usize = 6;
-const SIFT_POINT_SAMPLE: usize = 4096;
-#[allow(unused_imports)]
-use crate::f2::consts::SEC_POINT;
-use crate::f2::storage::abi::consts::SIFT_PK_INT64;
-use crate::f2::storage::abi::consts::SIFT_PK_TEXT;
-use crate::f2::storage::abi::consts::SIFT_PK_UUID16;
-use crate::f2::storage::abi::consts::SIFT_POINT_ROWS_MAX;
+
+use crate::f2::consts::{SEC_POINT, SIFT_POINT_SAMPLE};
+use crate::f2::storage::abi::consts::{
+    SIFT_PK_INT64, SIFT_PK_TEXT, SIFT_PK_UUID16, SIFT_POINT_ROWS_MAX,
+};
 const SIFT_PK_COMPOSITE: u8 = 4;
 
 pub use crate::f2::storage::build::stream_aux::CPointHdr;
@@ -79,10 +75,10 @@ struct PointKey {
     distinct: usize,
 }
 
-use crate::r3_f2_gp_ffi::f2d_rust_hooks::{
+use crate::f2::storage::build::hooks::{
     sift_f2d_str_cmp, sift_f2d_strinfo_append_try, sift_f2d_strinfo_data, sift_f2d_strinfo_len,
 };
-use crate::r3_f2_gp_ffi::f2d_rust_hooks_c::{
+use crate::f2::storage::build::hooks_c::{
     sift_f2d_col_def_is_wide, sift_f2d_col_def_net_lane, sift_f2d_granule_point_ints_try,
     sift_f2d_granule_point_strs_try, sift_f2d_limit_point_cols, sift_f2d_limit_point_comp,
     sift_f2d_strinfo_append_zeros_try,
@@ -252,7 +248,7 @@ pub unsafe extern "C" fn sift_point_col_put(
 ) {
     // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
     unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call(core::ptr::null_mut(), |eb| {
+        crate::f2::storage::common::pg_rs_call(core::ptr::null_mut(), |eb| {
             sift_rs_point_col_put(p_0, p_1, p_2, p_3, p_4, eb)
         })
     };
@@ -342,7 +338,7 @@ pub unsafe extern "C" fn sift_point_dir_build(
 ) -> bool {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call_out(core::ptr::null_mut(), false, |out, eb| {
+        crate::f2::storage::common::pg_rs_call_out(core::ptr::null_mut(), false, |out, eb| {
             sift_rs_point_dir_build(p_0, p_1, p_2, p_3, p_4, out, eb)
         })
     }

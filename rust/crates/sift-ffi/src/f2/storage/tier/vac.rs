@@ -16,7 +16,7 @@ use sift_f2_tier::policy::validate_tier_cache_dir;
 use crate::ffi_guard;
 use crate::guard::opt_slice;
 
-pub use crate::f2_store::abi::CTierReadReq;
+pub use crate::f2::storage::abi::CTierReadReq;
 
 /// C-ABI mirror of `SiftVacSealable` (`src/col/f2/vacuum/run.h`, 16 bytes).
 #[repr(C)]

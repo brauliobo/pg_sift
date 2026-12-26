@@ -4,8 +4,7 @@
 
 use core::ffi::{c_int, c_void};
 use core::mem::zeroed;
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_abi::SiftErrBuf;
 use sift_abi::format::{SIFT_GRANULE_ROWS, SIFT_PART_FLAG_INLINE_STREAM};
@@ -15,39 +14,37 @@ use sift_host::SiftError;
 use crate::agg_plan_ffi::cost::{
     SiftCardEst, SiftCardPred, SiftCardQuery, SiftCardStatsView, sift_rs_card_estimate,
 };
-use crate::f2d_storage_ffi::abi::{
+use crate::f2::storage::abi::base::{
     CColPred, CColValue, CPartDesc, CPendDelRec, CVisStats, pg_free,
 };
-use crate::f2d_storage_ffi::abi_structs::{CSiftF2PartPin, CSiftF2Store};
-use crate::f2d_storage_ffi::granule_core_ffi::sift_rs_granule_ints;
-use crate::f2d_storage_ffi::part_vis_ffi::sift_rs_part_count_visible;
-use crate::f2d_storage_ffi::pg_prims::mf_read_range;
-use crate::f2d_storage_ffi::test_sql::common::{
+use crate::f2::storage::abi::structs::{CSiftF2PartPin, CSiftF2Store};
+use crate::f2::storage::granule::core::sift_rs_granule_ints;
+use crate::f2::storage::l0::del_ops::route_slab::sift_r3_del_route;
+use crate::f2::storage::l0::delvec::CDvMark;
+use crate::f2::storage::l0::delvec::dv_exports::sift_r3_dv_image_read;
+use crate::f2::storage::l0::delvec::v2_append::{sift_r3_dv_prepare_delta, sift_r3_dv_write_delta};
+use crate::f2::storage::l0::gbuf::{CGbufPtr, sift_f2_pin_tidx};
+use crate::f2::storage::l0::ops::CStageBy;
+use crate::f2::storage::l0::ops::slab::sift_r3_l0_slab_read_full;
+use crate::f2::storage::l0::ops::stage_exports::{
+    sift_r3_stage_add, sift_r3_stage_flush, sift_r3_stage_get, sift_stage_rows,
+};
+use crate::f2::storage::l0::rowbuf::CCell;
+use crate::f2::storage::l0::rowbuf::api::sift_rowbuf_new;
+use crate::f2::storage::part::vis::sift_rs_part_count_visible;
+use crate::f2::storage::root::pg_prims::mf_read_range;
+use crate::f2::storage::test_sql::common::{
     CPlanSnap, col_meta_read, dir_rows_vec, dv_read_stream_rs, encode_key, find_gen_rs,
     find_parts_rs, gen_row, make_test_spec, make_tid, open_idx_share_nolock, part_dict_load_rs,
     part_dicts_rs, part_l0_head_rs, part_open_desc_rs, part_open_rs, part_pd_head_rs,
     pend_del_read_chain_rs, plan_cache_get_rs, xmin_of_rs,
 };
-use crate::f2d_storage_ffi::test_sql::host::{
+use crate::f2::storage::test_sql::host::{
     F2tCall, LOCK_ACCESS_EXCL, LOCK_ACCESS_SHARE, LOCK_NO, LOCK_ROW_EXCL, RelGuard, SqlRet,
     arg_i32, arg_i64, check_st, d_bool, d_i32, d_i64, datum_record, datum_text, err_msg, host_call,
     pg_xact_ctx, rel_info, srf_begin, srf_put,
 };
-use crate::r3_f2_gp_ffi::del_ops_ffi::route_slab::sift_r3_del_route;
-use crate::r3_f2_gp_ffi::delvec_ffi::CDvMark;
-use crate::r3_f2_gp_ffi::delvec_ffi::dv_exports::sift_r3_dv_image_read;
-use crate::r3_f2_gp_ffi::delvec_ffi::v2_append::{
-    sift_r3_dv_prepare_delta, sift_r3_dv_write_delta,
-};
-use crate::r3_f2_gp_ffi::gbuf_ffi::{CGbufPtr, sift_f2_pin_tidx};
-use crate::r3_f2_gp_ffi::l0_ffi::CStageBy;
-use crate::r3_f2_gp_ffi::l0_ffi::slab::sift_r3_l0_slab_read_full;
-use crate::r3_f2_gp_ffi::l0_ffi::stage_exports::{
-    sift_r3_stage_add, sift_r3_stage_flush, sift_r3_stage_get, sift_stage_rows,
-};
-use crate::r3_f2_gp_ffi::rowbuf_ffi::CCell;
-use crate::r3_f2_gp_ffi::rowbuf_ffi::api::sift_rowbuf_new;
-use crate::tbc_rest_ffi::shm_lease::sift_lease_test_evict;
+use crate::sys::shm::shm_lease::sift_lease_test_evict;
 
 const F2T_DV_ARRAY_MAX: u16 = 512;
 const F2T_COLOP_GE: i32 = 6;
@@ -57,7 +54,6 @@ const F2T_CSTAT_HAS_RANGE: u16 = 1 << 0;
 const F2T_CSTAT_HAS_HIST: u16 = 1 << 1;
 const F2T_PIN_ACTIVE_WORDS: usize = 128;
 
-#[allow(unused_imports)]
 use crate::f2::storage::build::scan::sparse_part::CTidIndexEntry;
 
 use super::alloc::*;
@@ -135,7 +131,7 @@ pub fn sql_f2_stage_rows(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
 pub fn sql_f2_slab(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
     let rel = open_idx_share_nolock(fcinfo)?;
     let part_id = arg_i64(fcinfo, 1)? as u64;
-    let lo = crate::f2d_storage_ffi::test_sql::common::arg_bound_rs(fcinfo, 2)?;
+    let lo = crate::f2::storage::test_sql::common::arg_bound_rs(fcinfo, 2)?;
     // SAFETY: `rel` is open.
     let mr = unsafe { mf_read_range(rel.raw(), lo.as_ptr(), ptr::null()) }?;
     let entry = (mr.n > 0 && !mr.entries.is_null()).then(|| unsafe { *mr.entries });
@@ -186,7 +182,7 @@ pub fn sql_f2_slab(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
 pub fn sql_f2_slab_flush(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
     let rel = RelGuard::open_index(fcinfo, LOCK_ROW_EXCL, LOCK_NO)?;
     let part_id = arg_i64(fcinfo, 1)? as u64;
-    let lo = crate::f2d_storage_ffi::test_sql::common::arg_bound_rs(fcinfo, 2)?;
+    let lo = crate::f2::storage::test_sql::common::arg_bound_rs(fcinfo, 2)?;
     let spec = slab_spec(rel.raw())?;
     let mut c = F2tCall::default();
     c.p[0] = rel.raw();
@@ -200,7 +196,7 @@ pub fn sql_f2_slab_flush(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
 pub fn sql_f2_delete(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
     let rel = RelGuard::open_index(fcinfo, LOCK_ROW_EXCL, LOCK_NO)?;
     let part_id = arg_i64(fcinfo, 1)? as u64;
-    let lo = crate::f2d_storage_ffi::test_sql::common::arg_bound_rs(fcinfo, 2)?;
+    let lo = crate::f2::storage::test_sql::common::arg_bound_rs(fcinfo, 2)?;
     let tid_base = arg_i64(fcinfo, 3)?;
     let first = arg_i32(fcinfo, 4)?;
     let count = arg_i32(fcinfo, 5)?;
@@ -239,7 +235,7 @@ pub fn sql_f2_delete(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
 pub fn sql_f2_pending(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
     let rel = open_idx_share_nolock(fcinfo)?;
     let part_id = arg_i64(fcinfo, 1)? as u64;
-    let lo = crate::f2d_storage_ffi::test_sql::common::arg_bound_rs(fcinfo, 2)?;
+    let lo = crate::f2::storage::test_sql::common::arg_bound_rs(fcinfo, 2)?;
     // SAFETY: `rel` is open.
     let mr = unsafe { mf_read_range(rel.raw(), lo.as_ptr(), ptr::null()) }?;
     let entry = (mr.n > 0 && !mr.entries.is_null()).then(|| unsafe { *mr.entries });

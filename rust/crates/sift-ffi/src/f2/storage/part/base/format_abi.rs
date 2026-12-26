@@ -16,51 +16,40 @@ use sift_f2_wire::page::{
 };
 use sift_f2_wire::tags::{section_flags_allowed, section_known};
 
-use crate::f2d_storage_ffi::abi::{CExtent, CPartDesc};
-use crate::f2d_storage_ffi::part_packed_ffi::sift_rs_pack_read;
-use crate::f2d_storage_ffi::part_sec_comp_ffi::{
-    sift_rs_part_prepare_sections, sift_rs_part_publish_caps,
-};
+use crate::f2::manifest::core_ext_vis::{sift_rs_extlist_read, sift_rs_extlist_write_guarded};
+use crate::f2::storage::abi::base::{CExtent, CPartDesc};
+use crate::f2::storage::granule::part::write_abi::CSecInput;
+use crate::f2::storage::part::base::CSecDirEntry;
+use crate::f2::storage::part::base::wide::sift_r3_wide_open;
+use crate::f2::storage::part::packed::sift_rs_pack_read;
+use crate::f2::storage::part::sec_comp::sift_rs_part_prepare_sections;
 use crate::guard::{opt_slice, opt_slice_mut};
-use crate::r3_f2_fm_ffi::core_ext_vis::{sift_rs_extlist_read, sift_rs_extlist_write_guarded};
-use crate::r3_f2_gp_ffi::f2_part_ffi::CSecDirEntry;
-use crate::r3_f2_gp_ffi::f2_part_ffi::wide::sift_r3_wide_open;
-use crate::r3_f2_gp_ffi::granule_part_ffi::write_abi::CSecInput;
 
 pub const SIFT_PARTHDR_MAGIC: u32 = 0x5048_4432;
 pub const SIFT_PARTHDR_VERSION_2_0: u16 = 1;
-#[allow(unused_imports)]
 pub use crate::f2::consts::SIFT_PARTHDR_VERSION_2_4;
-pub use crate::f2::storage::abi::consts::SIFT_PARTHDR_VERSION_2_1;
-pub use crate::f2::storage::abi::consts::SIFT_PARTHDR_VERSION_2_3;
+pub use crate::f2::storage::abi::consts::{SIFT_PARTHDR_VERSION_2_1, SIFT_PARTHDR_VERSION_2_3};
 
-pub use crate::f2::storage::abi::consts::SIFT_PART_F21_DYN_JSONB;
-pub use crate::f2::storage::abi::consts::SIFT_PART_F21_WIDE;
+pub use crate::f2::storage::abi::consts::{SIFT_PART_F21_DYN_JSONB, SIFT_PART_F21_WIDE};
 pub const SIFT_PART_F21_SEC_COMP: u32 = 8;
 pub const SIFT_PART_F24_BLOCKED_SEC: u32 = 16;
 pub const SIFT_PART_F21_KNOWN_MASK: u32 = 0x3f;
 
-#[allow(unused_imports)]
 pub use crate::f2::consts::SIFT_PART_DESC_KNOWN_SECTIONS;
 pub use crate::f2::storage::abi::consts::SIFT_PART_DESC_AGG_TOTALS;
 pub const SIFT_PART_DESC_UNIQUE_FILTER: u32 = 0x4000;
 
-pub const SIFT_PART_PACK_SLOT_SHIFT: u32 = 12;
+pub use crate::f2::consts::SIFT_PART_PACK_SLOT_SHIFT;
 
-pub use crate::f2::storage::abi::consts::SIFT_PACKED_MAGIC;
-pub use crate::f2::storage::abi::consts::SIFT_PACKED_VERSION;
-pub const SIFT_PACKED_MAX_SLOTS: u16 = 16;
+pub use crate::f2::storage::abi::consts::{SIFT_PACKED_MAGIC, SIFT_PACKED_VERSION};
 
-pub const SIFT_INLINE_EXTENT_RESERVE: u64 = 256;
-#[allow(unused_imports)]
-pub use crate::f2::consts::SIFT_FSM_MAX_EXTENT;
-pub use crate::f2::storage::abi::consts::SIFT_EXTLIST_CAP;
-pub use crate::f2::storage::abi::consts::SIFT_PT_DATA;
-pub const SIFT_PT_PARTHDR: u16 = 34;
-#[allow(unused_imports)]
+pub use crate::f2::consts::SIFT_PACKED_MAX_SLOTS;
+
+pub use crate::f2::consts::{SIFT_FSM_MAX_EXTENT, SIFT_INLINE_EXTENT_RESERVE};
+pub use crate::f2::storage::abi::consts::{SIFT_EXTLIST_CAP, SIFT_PT_DATA};
+
 pub use crate::abi::consts::SIFT_PART_ID_ANY;
-#[allow(unused_imports)]
-pub use crate::f2::consts::SIFT_PT_PACKED_PART;
+pub use crate::f2::consts::{SIFT_PT_PACKED_PART, SIFT_PT_PARTHDR};
 pub use crate::f2::storage::abi::consts::SIFT_SEC_FLAG_REQUIRED;
 pub const SIFT_SEC_FLAG_KNOWN_MASK: u16 = 0x1f;
 
@@ -69,27 +58,24 @@ pub const SIFT_WIDE_MIN_COLS: i32 = 32;
 pub const SIFT_WIDE_MEM_SPOOL_BYTES: usize = 16 << 20;
 pub use crate::f2::storage::abi::consts::SIFT_CHUNK_COMPRESSED;
 
-#[allow(unused_imports)]
 pub use crate::f2::consts::SEC_DYN_JSONB;
-pub use crate::f2::storage::abi::consts::SEC_LOOKUP_DEPS;
-pub use crate::f2::storage::abi::consts::SEC_LOOKUP_RAW_CUBE;
+pub use crate::f2::storage::abi::consts::{SEC_LOOKUP_DEPS, SEC_LOOKUP_RAW_CUBE};
 pub const SEC_PREAGG_CONTRIB: u16 = 0x0220;
-pub use crate::f2::storage::abi::consts::SEC_LOOKUP_ROUTE;
-pub use crate::f2::storage::abi::consts::SEC_PREAGG_CELL_COUNTS;
-pub use crate::f2::storage::abi::consts::SEC_TIME_DAYMASK;
+pub use crate::f2::storage::abi::consts::{
+    SEC_LOOKUP_ROUTE, SEC_PREAGG_CELL_COUNTS, SEC_TIME_DAYMASK,
+};
 
 #[inline]
 pub fn payload_pages(n: u64) -> u64 {
-    n.div_ceil(crate::r3_f2_gp_ffi::f2_part_ffi::SIFT_PAGE_PAYLOAD as u64)
+    n.div_ceil(crate::f2::storage::part::base::SIFT_PAGE_PAYLOAD as u64)
 }
 
 #[inline]
 pub fn payload_bytes(np: u64) -> u64 {
-    np * (crate::r3_f2_gp_ffi::f2_part_ffi::SIFT_PAGE_PAYLOAD as u64)
+    np * (crate::f2::storage::part::base::SIFT_PAGE_PAYLOAD as u64)
 }
 
 /// C-ABI mirror of `SiftPartHeaderData` (104 bytes).
-#[allow(unused_imports)]
 pub use crate::f2::storage::abi::base::CPartHeaderData;
 
 /// C-ABI mirror of `SiftPartWriteOut` (16 bytes).
@@ -482,17 +468,7 @@ pub(crate) unsafe fn sift_r3_pf_prepare_sections_try(
         )
     }
 }
-#[inline]
-pub(crate) unsafe fn sift_r3_pf_publish_caps_try(
-    rel: *mut c_void,
-    hdr_ver: u16,
-    fmt21_flags: u32,
-    req_compat: u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    // SAFETY: forwards directly to Rust `sift_rs_part_publish_caps`.
-    unsafe { sift_rs_part_publish_caps(rel, hdr_ver, fmt21_flags, req_compat, err) }
-}
+pub(crate) use crate::f2::storage::build::core::externs::sift_r3_bs_part_publish_caps_try as sift_r3_pf_publish_caps_try;
 #[inline]
 pub(crate) unsafe fn sift_r3_pf_extlist_write_try(
     rel: *mut c_void,
@@ -572,7 +548,7 @@ pub(crate) unsafe fn sift_r3_pf_blk_copy_try(
     unsafe { sift_host_pg_blk_read_copy(rel, blk, core::ptr::null_mut(), dst.cast(), err) }
 }
 
-pub use crate::f2d_storage_ffi::stor_pg::{
+pub use crate::f2::storage::root::stor_pg::{
     sift_r3_dyn_builder_create_try, sift_r3_dyn_builder_finish_serialize_try,
     sift_r3_dyn_builder_free, sift_r3_dyn_probe_rel_try, sift_r3_dyn_process_granule_try,
     sift_r3_pf_abandon_quiet, sift_r3_pf_admission_accept_try, sift_r3_pf_buffile_write_try,

@@ -9,19 +9,18 @@
 
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_abi::HostMemCtx;
 
-use crate::agg2_planner_ffi::star_push::sift_star_dim_range;
-use crate::f2_part_l0_ffi::zone_verdict::{SiftColPred, SiftColValue, SiftZone};
-use crate::f2e_f2agg_ffi::host_alloc_in;
-use crate::f2e_f2agg_ffi::preagg_elem::range::sift_agg_preagg_range_month_aligned;
-use crate::f2e_f2agg_ffi::preagg_elem_month::{
+use crate::agg_core::plan::star_push::sift_star_dim_range;
+use crate::f2::agg::common::host_alloc_in;
+use crate::f2::agg::preagg::elem::range::sift_agg_preagg_range_month_aligned;
+use crate::f2::agg::preagg::elem_month::{
     CSiftF2GranOffer, CSiftPreaggMonthDaySplit, SIFT_PAG_MONTH_DAY_MAX, SIFT_PAG_MONTH_DAY_MIN,
     sift_agg_preagg_split_month_day,
 };
+use crate::f2::storage::l0::zone_verdict::{SiftColPred, SiftColValue, SiftZone};
 use sift_abi::col::{SIFT_COLOP_GE, SIFT_COLOP_GT, SIFT_COLOP_LE, SIFT_COLOP_LT};
 
 pub const MAP_RANGE_MD_PERIODS: usize = 16;
@@ -60,7 +59,7 @@ impl Default for CMapRangeMonthDaySplit {
 unsafe extern "C" {}
 
 #[inline]
-const fn pred_is_bound(op: u32) -> bool {
+pub(crate) const fn pred_is_bound(op: u32) -> bool {
     matches!(
         op,
         SIFT_COLOP_LT | SIFT_COLOP_LE | SIFT_COLOP_GT | SIFT_COLOP_GE
@@ -110,9 +109,9 @@ pub(crate) unsafe fn sift_agg_map_split_range_dim(
         return false;
     }
     // SAFETY: non-throwing C accessors.
-    let nrng = unsafe { crate::f2e_f2agg_ffi::rdim_nrng(rdim) };
+    let nrng = unsafe { crate::f2::agg::abi_readers::rdim_nrng(rdim) };
     // SAFETY: non-throwing C accessor.
-    let disjoint = unsafe { crate::f2e_f2agg_ffi::rdim_disjoint(rdim) };
+    let disjoint = unsafe { crate::f2::agg::abi_readers::rdim_disjoint(rdim) };
     if nrng == 0 || (nrng as usize) > MAP_RANGE_MD_PERIODS || !disjoint {
         // SAFETY: `out` is valid.
         unsafe { *out = res };
@@ -147,7 +146,7 @@ pub(crate) unsafe fn sift_agg_map_split_range_dim(
             return false;
         }
         // SAFETY: `r < nrng`.
-        let ord = unsafe { crate::f2e_f2agg_ffi::rdim_ord(rdim, r) };
+        let ord = unsafe { crate::f2::agg::abi_readers::rdim_ord(rdim, r) };
         if ps.has_interior {
             let idx = res.ninterior as usize;
             res.interior[idx] = CMapRangeSubSpan {
@@ -239,7 +238,7 @@ pub(crate) unsafe fn sift_agg_map_build_sub_rdim(
 
     // SAFETY: non-throwing C struct copy & field setter for `SiftStarDim`.
     unsafe {
-        crate::f2e_f2agg_ffi::rdim_init_sub(
+        crate::f2::agg::abi_readers::rdim_init_sub(
             orig, sub_out, nrng, sz, ord_buf, lo_buf, hi_buf, max_buf, disjoint, hull_min, hull_max,
         );
     }
@@ -275,7 +274,7 @@ pub(crate) unsafe fn sift_agg_map_classify_range_zone(
         let mut any_ov = false;
         let mut straddle = false;
         // SAFETY: non-throwing C accessor.
-        let nrng = unsafe { crate::f2e_f2agg_ffi::rdim_nrng(rdim) };
+        let nrng = unsafe { crate::f2::agg::abi_readers::rdim_nrng(rdim) };
         for r in 0..nrng {
             let mut lo = 0i64;
             let mut hi = 0i64;

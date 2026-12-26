@@ -12,8 +12,8 @@ use sift_abi::col::{
 };
 use sift_host::SiftError;
 
-use crate::f2d_storage_ffi::abi_structs::{CSiftPart, CSiftPartitionEntry};
-use crate::f2d_storage_ffi::compact_core_ffi::pg_try::{part_has_col_delta, pg_try};
+use crate::f2::storage::abi::structs::{CSiftPart, CSiftPartitionEntry};
+use crate::f2::storage::compact::exec_core::pg_try::{part_has_col_delta, pg_try};
 
 use super::op_dispatch::{
     CSiftPendDelIndex, pin_slot_attach, pin_slot_detach, sift_f2st_phase_visit,
@@ -54,18 +54,17 @@ struct CParPartRefFull {
 }
 const _: () = assert!(size_of::<CParPartRefFull>() == 456);
 
-use crate::f2d_storage_ffi::f2_storage_api::{sift_dyn_find_subcol, sift_dyn_part_attno};
-use crate::f2d_storage_ffi::stor_pg::gbuf_pg::sift_f2_gbuf_open_sliced;
-use crate::r3_f2as_ffi::trampolines_ext::{
+use crate::f2::agg::leaf::trampolines_ext::{
     sift_f2_scan_sink, sift_f2_scan_sink_maybe, sift_store_prefetch_advance,
     sift_store_prefetch_close, sift_store_prefetch_morsel, sift_store_prefetch_window,
 };
+use crate::f2::storage::root::api::{sift_dyn_find_subcol, sift_dyn_part_attno};
+use crate::f2::storage::root::stor_pg::gbuf_pg::sift_f2_gbuf_open_sliced;
 
 #[inline]
 unsafe fn sift_col_delta_view_tail(view: *const c_void, entry: *const c_void) -> *const c_void {
     unsafe {
-        crate::r3_tbl2_ffi::pg_leaf::cd_disk::sift_col_delta_view_tail(view.cast(), entry.cast())
-            .cast()
+        crate::table::pg_leaf::cd_disk::sift_col_delta_view_tail(view.cast(), entry.cast()).cast()
     }
 }
 
@@ -79,7 +78,7 @@ unsafe fn sift_col_delta_patch_widened(
     slen: *mut u32,
 ) {
     unsafe {
-        crate::r3_tbl2_ffi::pg_leaf::cd_fold::sift_col_delta_patch_widened(
+        crate::table::pg_leaf::cd_fold::sift_col_delta_patch_widened(
             gb.cast(),
             attnum,
             scale,
@@ -92,24 +91,24 @@ unsafe fn sift_col_delta_patch_widened(
 
 #[inline]
 unsafe fn sift_dyn_part_stats(p: *const c_void) -> CSiftDynStats {
-    let s = unsafe { crate::f2d_storage_ffi::f2_storage_api::sift_dyn_part_stats(p) };
+    let s = unsafe { crate::f2::storage::root::api::sift_dyn_part_stats(p) };
     // SAFETY: layout-identical 56-byte `#[repr(C)]` mirrors of `SiftDynStats`.
     unsafe { ptr::read((&raw const s).cast()) }
 }
 
 #[inline]
 unsafe fn sift_dyn_subcol_zone(p: *const c_void, subcol: c_int, g: u32) -> *const c_void {
-    unsafe { crate::f2d_storage_ffi::f2_storage_api::sift_dyn_subcol_zone(p, subcol, g).cast() }
+    unsafe { crate::f2::storage::root::api::sift_dyn_subcol_zone(p, subcol, g).cast() }
 }
 
 #[inline]
-unsafe fn list_free(list: *mut c_void) {
+pub(crate) unsafe fn list_free(list: *mut c_void) {
     unsafe { crate::f2::storage::compact::exec_core::f2cv_vac_op::list_free(list) };
 }
 
 #[inline]
 unsafe fn sift_cfilt_compile(cp: *mut c_void, def: *const c_void, p: *const c_void) -> bool {
-    unsafe { crate::r3_col_ffi::gran_tramps::sift_cfilt_compile(cp, def, p) }
+    unsafe { crate::col::gran::tramps::sift_cfilt_compile(cp, def, p) }
 }
 
 #[inline]
@@ -122,7 +121,7 @@ unsafe fn sift_granule_filter_compressed_live_ex(
     has_recheck: *mut bool,
 ) -> c_int {
     unsafe {
-        crate::r3_col_ffi::gran_tramps::sift_granule_filter_compressed_live_ex(
+        crate::col::gran::tramps::sift_granule_filter_compressed_live_ex(
             v,
             cp,
             live,
@@ -133,30 +132,11 @@ unsafe fn sift_granule_filter_compressed_live_ex(
     }
 }
 
-#[inline]
-unsafe fn sift_part_dict_load(
-    rel: *mut c_void,
-    part: *const c_void,
-    col: c_int,
-    kind: c_int,
-) -> *const CSiftPartDict {
-    (unsafe { crate::r3_col_ffi::gran_tramps_b::sift_part_dict_load(rel, part, col, kind) }).cast()
-}
+use crate::f2::storage::build::scan::op_dispatch::sift_part_dict_load;
 
-#[inline]
-unsafe fn sift_dict_pred_prepare(
-    p: *const c_void,
-    n: u32,
-    off: *const u32,
-    bytes: *const c_char,
-) -> *mut c_void {
-    unsafe { crate::r3_col_ffi::gran_tramps::sift_dict_pred_prepare(p, n, off, bytes) }
-}
+use crate::f2::storage::build::scan::op_dispatch::sift_dict_pred_prepare;
 
-#[inline]
-unsafe fn sift_fsst_pred_prepare(fsst: *const c_void, p: *const c_void) -> *mut c_void {
-    unsafe { crate::r3_col_ffi::gran_tramps::sift_fsst_pred_prepare(fsst, p) }
-}
+use crate::f2::storage::build::scan::op_dispatch::sift_fsst_pred_prepare;
 
 #[inline]
 unsafe fn sift_granule_exc_payload(
@@ -165,7 +145,7 @@ unsafe fn sift_granule_exc_payload(
     i: c_int,
     len: *mut u32,
 ) -> *const c_char {
-    unsafe { crate::r3_col_ffi::gran_tramps::sift_granule_exc_payload(v.cast(), col, i, len) }
+    unsafe { crate::col::gran::tramps::sift_granule_exc_payload(v.cast(), col, i, len) }
 }
 
 #[inline]
@@ -176,12 +156,12 @@ unsafe fn sift_granule_str_codes(
     isnull: *mut bool,
     dict: *mut c_void,
 ) -> bool {
-    unsafe { crate::r3_col_ffi::gran_tramps_b::sift_granule_str_codes(v, col, codes, isnull, dict) }
+    unsafe { crate::col::gran::tramps_b::sift_granule_str_codes(v, col, codes, isnull, dict) }
 }
 
 #[inline]
 unsafe fn sift_granule_tags(v: *const c_void, col: c_int, tag: *mut u8) -> c_int {
-    unsafe { crate::r3_col_ffi::gran_tramps_b::sift_granule_tags(v, col, tag) }
+    unsafe { crate::col::gran::tramps_b::sift_granule_tags(v, col, tag) }
 }
 
 #[inline]
@@ -236,7 +216,7 @@ fn dispatch_op30(a: &mut CStorePgOp) -> Result<(), SiftError> {
             let np = &raw mut n;
             let dead = unsafe {
                 pg_try(move || {
-                    crate::r3_f2_gp_ffi::l0_ffi::stage_api::sift_stage_dead(rel, snap, np)
+                    crate::f2::storage::l0::ops::stage_api::sift_stage_dead(rel, snap, np)
                 })?
             };
             a.p2 = dead.cast();
@@ -278,7 +258,7 @@ fn dispatch_op30(a: &mut CStorePgOp) -> Result<(), SiftError> {
                     let a = &mut *ap;
                     match a.n0 {
                         0 => {
-                            a.b0 = crate::r3_tbl2_ffi::tbl_f2_api_cache::sift_tbl_f2_vis_row(
+                            a.b0 = crate::table::f2::api_cache::sift_tbl_f2_vis_row(
                                 a.p0,
                                 a.p1,
                                 a.u0 as u16,
@@ -286,7 +266,7 @@ fn dispatch_op30(a: &mut CStorePgOp) -> Result<(), SiftError> {
                             );
                         }
                         1 => {
-                            let _ = crate::r3_tbl2_ffi::tbl_f2_api_cache::sift_tbl_f2_vis_granule(
+                            let _ = crate::table::f2::api_cache::sift_tbl_f2_vis_granule(
                                 a.p0,
                                 a.p1,
                                 ptr::null(),
@@ -295,14 +275,14 @@ fn dispatch_op30(a: &mut CStorePgOp) -> Result<(), SiftError> {
                         }
                         2 => {
                             a.p3 = if a.b0 {
-                                crate::r3_tbl2_ffi::tbl_f2_api_cache::sift_tbl_f2_pending_index_head(
+                                crate::table::f2::api_cache::sift_tbl_f2_pending_index_head(
                                     a.p0,
                                     a.u0,
                                     a.u1 as u32,
                                     a.p1,
                                 )
                             } else {
-                                crate::f2d_storage_ffi::f2_root_ffi::sift_f2_pending_index_head(
+                                crate::f2::storage::root::entry::sift_f2_pending_index_head(
                                     a.p0,
                                     a.u0,
                                     a.u1 as u32,
@@ -312,28 +292,24 @@ fn dispatch_op30(a: &mut CStorePgOp) -> Result<(), SiftError> {
                             };
                         }
                         3 => {
-                            crate::r3_f2_gp_ffi::del_ops_ffi::pend::stamp::sift_pdel_idx_release(
+                            crate::f2::storage::l0::del_ops::pend::stamp::sift_pdel_idx_release(
                                 a.p0.cast(),
                                 a.p1.cast(),
                             );
                         }
                         4 => {
-                            a.p2 = crate::f2d_storage_ffi::f2_root_ffi::sift_f2_staged_index(
+                            a.p2 = crate::f2::storage::root::entry::sift_f2_staged_index(
                                 a.p0.cast(),
                                 a.n1,
                             );
                         }
                         7 => {
-                            crate::r3_tbl2_ffi::tbl_f2_api_cache::sift_tbl_f2_predicate_scan(
-                                a.p0, a.p1,
-                            );
-                            crate::r3_tbl2_ffi::tbl_f2_api_cache::sift_tbl_f2_vis_begin(
-                                a.p2, a.p0, a.p1,
-                            );
+                            crate::table::f2::api_cache::sift_tbl_f2_predicate_scan(a.p0, a.p1);
+                            crate::table::f2::api_cache::sift_tbl_f2_vis_begin(a.p2, a.p0, a.p1);
                         }
                         8 => {
                             let mut sc: f32 = 0.0;
-                            a.n1 = crate::flip7_core_root::tidbridge_probe::sift_tidbridge_probe_tid(
+                            a.n1 = crate::sys::root::tidbridge_probe::sift_tidbridge_probe_tid(
                                 a.p0.cast(),
                                 a.u0,
                                 &mut sc,
@@ -342,7 +318,7 @@ fn dispatch_op30(a: &mut CStorePgOp) -> Result<(), SiftError> {
                         }
                         9 => {
                             a.b0 =
-                                crate::flip7_core_root::tidbridge_probe::sift_tidbridge_granule_may_match(
+                                crate::sys::root::tidbridge_probe::sift_tidbridge_granule_may_match(
                                     a.p0.cast(),
                                     a.u0,
                                     a.u1,
@@ -350,14 +326,14 @@ fn dispatch_op30(a: &mut CStorePgOp) -> Result<(), SiftError> {
                                 );
                         }
                         10 => {
-                            a.b0 = crate::f2_store::cube::scope::sift_scope_router_wants(
+                            a.b0 = crate::f2::storage::cube::scope::sift_scope_router_wants(
                                 a.p0.cast(),
                                 a.u0,
                                 a.u1 as u32,
                             );
                         }
                         11 => {
-                            a.p2 = crate::r3_f2_gp_ffi::gbuf_ffi::dv::sift_f2_pin_dv_granule(
+                            a.p2 = crate::f2::storage::l0::gbuf::dv::sift_f2_pin_dv_granule(
                                 a.p0,
                                 a.p1,
                                 a.u0 as u32,
@@ -366,26 +342,24 @@ fn dispatch_op30(a: &mut CStorePgOp) -> Result<(), SiftError> {
                             .cast();
                         }
                         12 => {
-                            a.p2 =
-                                crate::r3_f2_gp_ffi::gbuf_ffi::gbuf::sift_f2_pin_tidx(a.p0, a.p1)
-                                    .cast_mut();
+                            a.p2 = crate::f2::storage::l0::gbuf::gbuf::sift_f2_pin_tidx(a.p0, a.p1)
+                                .cast_mut();
                         }
                         15 => {
-                            a.b0 =
-                                crate::f2d_storage_ffi::f2_root_scan_ffi::pin_win::sift_pin_win_take_table(
-                                    a.p0.cast(),
-                                    a.p1,
-                                    a.p2,
-                                    a.p3,
-                                    a.p4.cast(),
-                                    a.u0 as u32,
-                                    a.b1,
-                                    a.p5,
-                                    a.u1 as *mut c_void,
-                                );
+                            a.b0 = crate::f2::storage::root::scan::pin_win::sift_pin_win_take_table(
+                                a.p0.cast(),
+                                a.p1,
+                                a.p2,
+                                a.p3,
+                                a.p4.cast(),
+                                a.u0 as u32,
+                                a.b1,
+                                a.p5,
+                                a.u1 as *mut c_void,
+                            );
                         }
                         16 => {
-                            crate::f2d_storage_ffi::f2_root_scan_ffi::pin_win::sift_pin_win_table_preds(
+                            crate::f2::storage::root::scan::pin_win::sift_pin_win_table_preds(
                                 a.p0.cast(),
                                 a.p1,
                                 a.p2,
@@ -441,7 +415,7 @@ fn dispatch_op31(a: &mut CStorePgOp) -> Result<(), SiftError> {
             unsafe {
                 pg_try(move || {
                     for i in 0..n {
-                        crate::r3_f2_gp_ffi::del_ops_ffi::pend::stamp::sift_pdel_idx_release(
+                        crate::f2::storage::l0::del_ops::pend::stamp::sift_pdel_idx_release(
                             (*ptrs.add(i)).cast(),
                             parent.cast(),
                         );
@@ -463,10 +437,10 @@ fn dispatch_op31_try(a: &mut CStorePgOp) -> Result<(), SiftError> {
                     a.p4 = sift_f2_gbuf_open_sliced(a.p0, a.p1, a.p2, a.u0 as u32, a.p3);
                 }
                 1 => {
-                    crate::r3_f2_gp_ffi::gbuf_ffi::gbuf::sift_f2_gbuf_unref(a.p0);
+                    crate::f2::storage::l0::gbuf::gbuf::sift_f2_gbuf_unref(a.p0);
                 }
                 2 => {
-                    a.u0 = crate::r3_f2_gp_ffi::gbuf_ffi::slice::sift_f2_gbuf_ensure_chunks(
+                    a.u0 = crate::f2::storage::l0::gbuf::slice::sift_f2_gbuf_ensure_chunks(
                         a.p0,
                         a.p1,
                         a.p2.cast(),
@@ -474,21 +448,21 @@ fn dispatch_op31_try(a: &mut CStorePgOp) -> Result<(), SiftError> {
                     );
                 }
                 3 => {
-                    a.p2 = crate::r3_f2_gp_ffi::gbuf_ffi::gbuf::sift_f2_gbuf_tids(a.p0)
+                    a.p2 = crate::f2::storage::l0::gbuf::gbuf::sift_f2_gbuf_tids(a.p0)
                         .cast_mut()
                         .cast();
                 }
                 4 => {
-                    crate::r3_f2_gp_ffi::gbuf_ffi::gbuf::sift_f2_gbuf_decode(a.p0, a.n1, a.n2);
+                    crate::f2::storage::l0::gbuf::gbuf::sift_f2_gbuf_decode(a.p0, a.n1, a.n2);
                 }
                 5 => {
-                    a.p3 = crate::r3_tbl2_ffi::cd_api_io::sift_col_delta_scan_begin(
+                    a.p3 = crate::table::cd::api_io::sift_col_delta_scan_begin(
                         a.p0, a.p1, a.p2, false,
                     )
                     .cast();
                 }
                 6 => {
-                    a.p3 = crate::r3_tbl2_ffi::cd_api_io::sift_col_delta_scan_granule(
+                    a.p3 = crate::table::cd::api_io::sift_col_delta_scan_granule(
                         a.p0.cast(),
                         a.p1,
                         a.p2,
@@ -497,11 +471,7 @@ fn dispatch_op31_try(a: &mut CStorePgOp) -> Result<(), SiftError> {
                     .cast_mut();
                 }
                 7 => {
-                    crate::r3_tbl2_ffi::cd_api_io::sift_col_delta_scan_attach(
-                        a.p0.cast(),
-                        a.p1,
-                        a.p2,
-                    );
+                    crate::table::cd::api_io::sift_col_delta_scan_attach(a.p0.cast(), a.p1, a.p2);
                 }
                 8 => {
                     a.p2 = sift_col_delta_view_tail(a.p0, a.p1).cast_mut();
@@ -517,7 +487,7 @@ fn dispatch_op31_try(a: &mut CStorePgOp) -> Result<(), SiftError> {
                     );
                 }
                 10 => {
-                    crate::r3_f2_fm_ffi::fm_entry_ffi::sift_cdi_patch_granule_att(
+                    crate::f2::manifest::fm_entry::sift_cdi_patch_granule_att(
                         a.p0.cast(),
                         a.n1,
                         a.p1.cast(),
@@ -534,7 +504,7 @@ fn dispatch_op31_try(a: &mut CStorePgOp) -> Result<(), SiftError> {
                     a.b0 = part_has_col_delta(a.p0, a.p1.cast());
                 }
                 13 => {
-                    a.n1 = crate::f2d_storage_ffi::prune_ffi::sift_f2_granule_spans(
+                    a.n1 = crate::f2::storage::part::prune::sift_f2_granule_spans(
                         a.p0,
                         a.p1,
                         a.p2,
@@ -545,23 +515,22 @@ fn dispatch_op31_try(a: &mut CStorePgOp) -> Result<(), SiftError> {
                     );
                 }
                 14 => {
-                    a.p5 =
-                        crate::f2d_storage_ffi::f2_root_scan_ffi::slab_view::sift_f2_view_matching(
-                            a.p0, a.p1, a.p2, a.p3, a.p4,
-                        )
-                        .cast_mut()
-                        .cast();
+                    a.p5 = crate::f2::storage::root::scan::slab_view::sift_f2_view_matching(
+                        a.p0, a.p1, a.p2, a.p3, a.p4,
+                    )
+                    .cast_mut()
+                    .cast();
                 }
                 15 => {
                     let s = &mut *a.p0.cast::<CSiftStoreScan>();
                     let o = &*s.o;
-                    s.f = crate::f2d_storage_ffi::marks_ffi::sift_f2_store_rel(o.store.cast());
-                    s.psets = crate::f2e_f2agg_ffi::pred::set::sift_f2_pred_sets_new(
+                    s.f = crate::f2::storage::part::marks::sift_f2_store_rel(o.store.cast());
+                    s.psets = crate::f2::agg::source::pred::set::sift_f2_pred_sets_new(
                         s.cx.cast(),
                         o.npreds,
                     )
                     .cast();
-                    let ks_ok = crate::f2d_storage_ffi::prune_ffi::sift_f2_key_set(
+                    let ks_ok = crate::f2::storage::part::prune::sift_f2_key_set(
                         o.rel,
                         (&raw const s.f).cast(),
                         o.preds,
@@ -569,14 +538,14 @@ fn dispatch_op31_try(a: &mut CStorePgOp) -> Result<(), SiftError> {
                         (&raw mut s.ks).cast(),
                     );
                     a.b0 = ks_ok
-                        && crate::f2d_storage_ffi::prune_ffi::sift_f2_time_window(
+                        && crate::f2::storage::part::prune::sift_f2_time_window(
                             (&raw const s.f).cast(),
                             o.preds,
                             o.npreds,
                             &raw mut s.tw,
                         );
                     let cols = (*(*o.store).schema).cols;
-                    crate::f2d_storage_ffi::marks_ffi::sift_f2_key_plan(
+                    crate::f2::storage::part::marks::sift_f2_key_plan(
                         (&raw const s.f).cast(),
                         cols.cast(),
                         o.preds,
@@ -588,7 +557,7 @@ fn dispatch_op31_try(a: &mut CStorePgOp) -> Result<(), SiftError> {
                 16 => {
                     let o = &*a.p0.cast::<CSiftStoreScanOpts>();
                     if !o.bridge.is_null() {
-                        crate::r3_f2as_ffi::scan_fetch_part::sift_f2_scan_set_bridge(
+                        crate::f2::agg::scan::fetch_part::sift_f2_scan_set_bridge(
                             o.scan,
                             o.bridge.cast(),
                             o.bridge_seen,
@@ -596,7 +565,7 @@ fn dispatch_op31_try(a: &mut CStorePgOp) -> Result<(), SiftError> {
                         );
                     }
                     if o.nskip_gens > 0 {
-                        crate::r3_f2as_ffi::scan_fetch_part::sift_f2_scan_skip_parts(
+                        crate::f2::agg::scan::fetch_part::sift_f2_scan_skip_parts(
                             o.scan,
                             o.skip_gens,
                             o.nskip_gens,
@@ -612,7 +581,7 @@ fn dispatch_op31_try(a: &mut CStorePgOp) -> Result<(), SiftError> {
                     let r = &*a.p0.cast::<CParPartRefFull>();
                     let tail_backed = (r.entry_flags & SIFT_PARTENTRY_TAIL_BACKED) != 0;
                     let tv =
-                        a.p1.cast::<crate::f2d_storage_ffi::abi_structs::CSiftPartTailView>();
+                        a.p1.cast::<crate::f2::storage::abi::structs::CSiftPartTailView>();
                     *tv = zeroed();
                     (*tv).tail_blk = if tail_backed {
                         r.pend_del_blk
@@ -621,15 +590,11 @@ fn dispatch_op31_try(a: &mut CStorePgOp) -> Result<(), SiftError> {
                     };
                     (*tv).l0_head = r.l0_head;
                     (*tv).pd_head = r.pd_head;
-                    (*tv).col_delta = r.col_delta;
+                    (*tv).col_delta = ptr::read((&raw const r.col_delta).cast());
                     (*tv).tail_backed = tail_backed;
                     (*tv).has_col_delta = (r.entry_flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0;
                     if !a.p2.is_null() {
-                        crate::r3_tbl2_ffi::cd_api::sift_par_cdview_attach(
-                            a.p2,
-                            a.u0 as u32,
-                            tv.cast(),
-                        );
+                        crate::table::cd::api::sift_par_cdview_attach(a.p2, a.u0 as u32, tv.cast());
                     }
                     let e = a.p3.cast::<CSiftPartitionEntry>();
                     *e = zeroed();
@@ -648,7 +613,7 @@ fn dispatch_op31_try(a: &mut CStorePgOp) -> Result<(), SiftError> {
                     3 => sift_store_prefetch_close(a.p0),
                     _ => {
                         a.b0 =
-                            crate::r3_f2as_ffi::store_ops_prefetch::sift_store_prefetch_was_offered(
+                            crate::f2::agg::source::store_ops_prefetch::sift_store_prefetch_was_offered(
                                 a.p0,
                                 a.u0 as u32,
                                 &mut a.b1,
@@ -693,7 +658,7 @@ fn dispatch_op32(a: &mut CStorePgOp) -> Result<(), SiftError> {
     match a.n0 {
         31 | 32 => store_op_c(32, a),
         33 => {
-            use crate::f2_store::tier::policy::{
+            use crate::f2::storage::tier::policy::{
                 ERRCODE_FEATURE_NOT_SUPPORTED, PG_ERROR, pg_ereport,
             };
             if a.n1 == 0 {
@@ -748,7 +713,7 @@ fn dispatch_op32(a: &mut CStorePgOp) -> Result<(), SiftError> {
                     let a = &mut *ap;
                     match a.n0 {
                         0 => a.b0 = sift_cfilt_compile(a.p0, a.p1, a.p2),
-                        2 => crate::f2_store::meta::lazy::sift_lf_init(
+                        2 => crate::f2::storage::meta::lazy::sift_lf_init(
                             a.p0.cast(),
                             a.p1.cast(),
                             a.p2,
@@ -758,7 +723,7 @@ fn dispatch_op32(a: &mut CStorePgOp) -> Result<(), SiftError> {
                         ),
                         3 => {
                             a.u0 = u64::from(
-                                crate::f2_store::meta::lazy::sift_lf_granule(
+                                crate::f2::storage::meta::lazy::sift_lf_granule(
                                     a.p0.cast(),
                                     a.u0 as u32,
                                     a.u1 as u32,
@@ -792,11 +757,11 @@ fn dispatch_op32(a: &mut CStorePgOp) -> Result<(), SiftError> {
                         }
                         8 => {
                             a.p2 =
-                                crate::f2d_storage_ffi::trampolines_api::sift_skip_open(a.p0, a.p1)
+                                crate::f2::storage::root::trampolines::sift_skip_open(a.p0, a.p1)
                                     .cast();
                         }
                         9 => {
-                            a.p5 = crate::f2d_storage_ffi::trampolines_api::sift_skip_query(
+                            a.p5 = crate::f2::storage::root::trampolines::sift_skip_query(
                                 a.p0.cast(),
                                 a.p1,
                                 a.p2.cast(),
@@ -807,7 +772,7 @@ fn dispatch_op32(a: &mut CStorePgOp) -> Result<(), SiftError> {
                         }
                         10 => {
                             let mut sk: c_int = 0;
-                            a.n1 = crate::f2d_storage_ffi::trampolines_api::sift_skip_probe_kind(
+                            a.n1 = crate::f2::storage::root::trampolines::sift_skip_probe_kind(
                                 a.p0,
                                 a.p1,
                                 a.p2.cast(),
@@ -819,13 +784,13 @@ fn dispatch_op32(a: &mut CStorePgOp) -> Result<(), SiftError> {
                             a.b1 = skip_kind_is_bloom(sk);
                         }
                         11 => {
-                            a.p2 = crate::f2d_storage_ffi::trampolines_api::sift_f2_pin_point(
+                            a.p2 = crate::f2::storage::root::trampolines::sift_f2_pin_point(
                                 a.p0, a.p1,
                             )
                             .cast_mut();
                         }
                         12 => {
-                            a.b0 = crate::f2d_storage_ffi::point_dir_ffi::ext::sift_point_dir_cands(
+                            a.b0 = crate::f2::storage::part::point_dir::ext::sift_point_dir_cands(
                                 a.p0,
                                 a.p1,
                                 a.p2.cast(),
@@ -838,24 +803,23 @@ fn dispatch_op32(a: &mut CStorePgOp) -> Result<(), SiftError> {
                         }
                         13 => {
                             a.u1 = u64::from(
-                                crate::f2d_storage_ffi::point_dir_ffi::ext::sift_point_cands_next(
+                                crate::f2::storage::part::point_dir::ext::sift_point_cands_next(
                                     a.p0.cast(),
                                     a.u0 as u32,
                                 ),
                             );
                         }
                         14 => {
-                            a.n2 =
-                                crate::f2d_storage_ffi::point_dir_ffi::ext::sift_point_cands_rows(
-                                    a.p0.cast(),
-                                    a.u0 as u32,
-                                    a.p1.cast(),
-                                    a.n1,
-                                );
+                            a.n2 = crate::f2::storage::part::point_dir::ext::sift_point_cands_rows(
+                                a.p0.cast(),
+                                a.u0 as u32,
+                                a.p1.cast(),
+                                a.n1,
+                            );
                         }
                         15 => {
                             a.n2 =
-                                crate::f2d_storage_ffi::point_dir_ffi::ext::sift_point_cands_verify(
+                                crate::f2::storage::part::point_dir::ext::sift_point_cands_verify(
                                     a.p0.cast(),
                                     a.p1,
                                     a.p2.cast(),
@@ -863,7 +827,7 @@ fn dispatch_op32(a: &mut CStorePgOp) -> Result<(), SiftError> {
                                 );
                         }
                         16 => {
-                            crate::f2d_storage_ffi::marks_ffi::sift_f2_seed_filter(
+                            crate::f2::storage::part::marks::sift_f2_seed_filter(
                                 a.p0,
                                 a.p1,
                                 a.p2,
@@ -873,10 +837,9 @@ fn dispatch_op32(a: &mut CStorePgOp) -> Result<(), SiftError> {
                             );
                         }
                         17 => {
-                            a.p2 = crate::f2d_storage_ffi::trampolines_api::sift_f2_pin_dyn(
-                                a.p0, a.p1,
-                            )
-                            .cast_mut();
+                            a.p2 =
+                                crate::f2::storage::root::trampolines::sift_f2_pin_dyn(a.p0, a.p1)
+                                    .cast_mut();
                         }
                         18 => {
                             *a.p1.cast::<CSiftDynStats>() = sift_dyn_part_stats(a.p0);
@@ -889,7 +852,7 @@ fn dispatch_op32(a: &mut CStorePgOp) -> Result<(), SiftError> {
                             a.p2 = sift_dyn_subcol_zone(a.p0, a.n1, a.u0 as u32).cast_mut();
                         }
                         21 => {
-                            a.b0 = crate::f2e_f2agg_ffi::scan_zones::sift_f2_zone_admits(
+                            a.b0 = crate::f2::agg::scan::zones::sift_f2_zone_admits(
                                 a.p0,
                                 a.p1.cast(),
                                 a.p2,
@@ -902,21 +865,20 @@ fn dispatch_op32(a: &mut CStorePgOp) -> Result<(), SiftError> {
                             );
                         }
                         22 => {
-                            a.b0 =
-                                crate::f2d_storage_ffi::part_pin_scan_ffi::sift_f2_exc_blocks_pred(
-                                    a.p0,
-                                    a.p1,
-                                    a.p2,
-                                    a.p3.cast(),
-                                    a.p4.cast(),
-                                    a.p5.cast(),
-                                    a.n1,
-                                    a.u0 as u32,
-                                    a.n2,
-                                );
+                            a.b0 = crate::f2::storage::part::pin_scan::sift_f2_exc_blocks_pred(
+                                a.p0,
+                                a.p1,
+                                a.p2,
+                                a.p3.cast(),
+                                a.p4.cast(),
+                                a.p5.cast(),
+                                a.n1,
+                                a.u0 as u32,
+                                a.n2,
+                            );
                         }
                         23 => {
-                            a.n2 = crate::f2e_f2agg_ffi::pred::eval::sift_f2_pred_row(
+                            a.n2 = crate::f2::agg::source::pred::eval::sift_f2_pred_row(
                                 a.p0.cast(),
                                 a.p1.cast(),
                                 a.p2.cast(),
@@ -925,7 +887,7 @@ fn dispatch_op32(a: &mut CStorePgOp) -> Result<(), SiftError> {
                             ) as c_int;
                         }
                         24 => {
-                            a.b0 = crate::f2e_f2agg_ffi::pred::eval::sift_f2_pred_int_refuse(
+                            a.b0 = crate::f2::agg::source::pred::eval::sift_f2_pred_int_refuse(
                                 a.p0.cast(),
                                 a.p1.cast(),
                                 a.p2.cast(),
@@ -948,8 +910,8 @@ fn dispatch_op32(a: &mut CStorePgOp) -> Result<(), SiftError> {
                             let _ = sift_granule_tags(a.p0, a.n1, a.p1.cast());
                         }
                         28 => {
-                            *a.p3.cast::<crate::f2e_f2agg_ffi::pred::CColView>() =
-                                crate::f2d_storage_ffi::view_api::sift_f2_decode_view(
+                            *a.p3.cast::<crate::f2::storage::abi::structs::CColView>() =
+                                crate::f2::storage::root::view::sift_f2_decode_view(
                                     a.p0.cast(),
                                     a.p1,
                                     a.n1,
@@ -960,14 +922,14 @@ fn dispatch_op32(a: &mut CStorePgOp) -> Result<(), SiftError> {
                                 );
                         }
                         29 => {
-                            crate::f2d_storage_ffi::view_api::sift_f2_decode_payloads(
+                            crate::f2::storage::root::view::sift_f2_decode_payloads(
                                 a.p0,
                                 a.n1,
                                 a.p1.cast(),
                             );
                         }
                         30 => {
-                            crate::f2d_storage_ffi::view_api::sift_f2_decode_elem_view(
+                            crate::f2::storage::root::view::sift_f2_decode_elem_view(
                                 a.p0.cast(),
                                 a.p1,
                                 a.n1,

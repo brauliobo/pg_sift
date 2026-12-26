@@ -4,12 +4,9 @@
 use crate::f2::preagg::pdl_pg::derived_ops::sift_derived_predicate_begin;
 use crate::f2::preagg::pdl_pg::preagg_core::sift_host_preagg_check_interrupts;
 
+use crate::f2::preagg::api::am_bridge::sift_f2c_current_mem_ctx;
 #[inline]
-unsafe fn sift_f2c_current_mem_ctx() -> *mut HostMemCtx {
-    unsafe { (crate::f2::preagg::pdl_pg::preagg_core::sift_f2c_current_mem_ctx()).cast() }
-}
-#[inline]
-unsafe fn sift_compact_lineage_dict_map(
+pub(crate) unsafe fn sift_compact_lineage_dict_map(
     lin: *const CSiftCompactLineageView,
     src_idx: u32,
     leaf: u16,
@@ -17,7 +14,7 @@ unsafe fn sift_compact_lineage_dict_map(
     ncodes: *mut u32,
 ) -> *const u32 {
     unsafe {
-        crate::f2d_storage_ffi::compact_core_ffi::xform_lineage_api::sift_compact_lineage_dict_map(
+        crate::f2::storage::compact::exec_core::xform_lineage_api::sift_compact_lineage_dict_map(
             lin.cast(),
             src_idx,
             leaf,
@@ -27,69 +24,36 @@ unsafe fn sift_compact_lineage_dict_map(
     }
 }
 
-#[inline]
-unsafe fn sift_part_view_section(
-    rel: *mut c_void,
-    part: *const c_void,
-    sec: *const crate::r3_f2_gp_ffi::f2_part_ffi::CSecDirEntry,
-) -> *const c_void {
-    unsafe { crate::r3_f2_gp_ffi::f2_part_ffi::api::sift_part_view_section(rel, part, sec.cast()) }
-}
-#[inline]
-unsafe fn sift_part_write(rel: *mut c_void, part_in: *const CPartIn) -> SiftPartDesc {
-    unsafe {
-        crate::f2::preagg::pod_cast(crate::r3_f2_gp_ffi::f2_part_ffi::api::sift_part_write(
-            rel,
-            part_in.cast(),
-        ))
-    }
-}
-#[inline]
-unsafe fn sift_dicts_section(
-    dicts: *const *const SiftDictEnc,
-    ncols: c_int,
-    alg: c_int,
-    remap: *const c_void,
-) -> SiftPartBuf {
-    unsafe {
-        crate::f2::preagg::pod_cast(crate::f2d_storage_ffi::hybrid_exec_ffi::sift_dicts_section(
-            dicts.cast(),
-            ncols,
-            alg,
-            remap.cast(),
-        ))
-    }
-}
+use crate::f2::preagg::api::build_cube::sift_part_view_section;
+use crate::f2::preagg::api::build_idx::{sift_dicts_section, sift_part_write};
 use crate::f2::preagg::derived_v4_api::sift_derived_predicate_end;
-use crate::f2::preagg::inline_compat::derived_list_link_flags as sift_derived_list_link_flags;
-use crate::f2::preagg::inline_compat::pg_memctx_switch as MemoryContextSwitchTo;
+use crate::f2::preagg::inline_compat::{
+    derived_list_link_flags as sift_derived_list_link_flags,
+    pg_memctx_switch as MemoryContextSwitchTo,
+};
 use crate::f2::preagg::lookup_host_rs::sift_lookup_deps_note_written;
-use crate::r3_f2_pc_ffi::lookup_build_read_ffi::finish::sift_derived_list_abort;
-use crate::r3_f2_pc_ffi::lookup_build_read_ffi::finish::sift_derived_list_add;
-use crate::r3_f2_pc_ffi::lookup_build_read_ffi::finish::sift_derived_list_finish;
-use crate::r3_f2_pc_ffi::lookup_build_read_ffi::finish::sift_derived_list_set_deps_out;
-use crate::r3_f2_pc_ffi::lookup_build_read_ffi::sift_derived_list_begin_on_view;
-use crate::r3_f2_pc_ffi::lookup_build_read_ffi::sift_derived_list_copy_granule_remap;
-use crate::r3_f2_pc_ffi::lookup_build_read_ffi::sift_derived_list_skip_granule;
+use crate::f2::storage::lookup::build_read::finish::{
+    sift_derived_list_abort, sift_derived_list_add, sift_derived_list_finish,
+    sift_derived_list_set_deps_out,
+};
+use crate::f2::storage::lookup::build_read::{
+    sift_derived_list_begin_on_view, sift_derived_list_copy_granule_remap,
+    sift_derived_list_skip_granule,
+};
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::{MaybeUninit, size_of};
 use core::ptr;
 
-use sift_abi::HostMemCtx;
-use sift_abi::ffi::CSiftGranuleDesc;
 use sift_abi::{SiftErrBuf, SiftStatus};
 
 use crate::c_host::sift_host_free;
-use crate::f2_derived_compact_ffi::{SiftPartBuf, SiftPartDesc, host_alloc_bytes};
-use crate::r3_f2_gp_ffi::f2_part_ffi::read::sift_part_section;
-use crate::r3_f2_gp_ffi::granule_part_ffi::write_abi::{CPartIn, CSecInput};
-use crate::r3_f2_pc_ffi::compact_lineage::CSiftCompactLineageView;
-use crate::r3_f2_pc_ffi::lookup_deps_writer_ffi::{
-    sift_deps_writer_close, sift_deps_writer_has_rdep,
-};
-use crate::r3_f2_pc_ffi::lookup_raw_map::sift_derived_list_matches_plan;
-use crate::r3_f2_pc_ffi::pg_rs_call;
-use crate::r3_f2_pc_ffi::preagg_v2_wire::CPreaggPart;
+use crate::f2::storage::common::{host_alloc_bytes, pg_rs_call};
+use crate::f2::storage::compact::lineage::CSiftCompactLineageView;
+use crate::f2::storage::granule::part::write_abi::{CPartIn, CSecInput};
+use crate::f2::storage::lookup::deps_writer::{sift_deps_writer_close, sift_deps_writer_has_rdep};
+use crate::f2::storage::lookup::raw_map::sift_derived_list_matches_plan;
+use crate::f2::storage::part::base::read::sift_part_section;
+use crate::f2::storage::preagg::v2_wire::CPreaggPart;
 
 use super::super::corr::{SiftPreaggCorrFilterC, sift_preagg_apply_corrections};
 use super::super::derived_abi::{SiftDerivedBuildPrefix, SiftDerivedRecord, SiftDerivedSourcePart};
@@ -115,20 +79,12 @@ use super::stream_img::{
     sift_preagg_images_finish,
 };
 
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_DERIVED_BATCH_DV;
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_DERIVED_LEAF_BASE;
-use crate::f2::preagg::common::SIFT_DERIVED_BASE_DICT_REF;
-use crate::f2::preagg::common::SIFT_DERIVED_GRANULE_LINKS;
-use crate::f2::preagg::common::SIFT_DERIVED_LOOKUP_REFS;
-use crate::f2::preagg::common::SIFT_DERIVED_PART_ID;
-use crate::f2::preagg::common::SIFT_DERIVED_PART_PARTIALS;
-use crate::f2::preagg::common::SIFT_LDEP_HDR_HAS_RDEP;
-use crate::f2::preagg::common::SIFT_MLU_DIRTY;
-use crate::f2::preagg::common::SIFT_MLU_ROUTE_ONLY;
-use crate::f2::preagg::common::SIFT_PREAGG_GRANULE;
-use crate::f2::preagg::common::SIFT_PREAGG_PART;
+use crate::f2::consts::{SIFT_DERIVED_BATCH_DV, SIFT_DERIVED_LEAF_BASE};
+use crate::f2::preagg::common::{
+    SIFT_DERIVED_BASE_DICT_REF, SIFT_DERIVED_GRANULE_LINKS, SIFT_DERIVED_LOOKUP_REFS,
+    SIFT_DERIVED_PART_ID, SIFT_DERIVED_PART_PARTIALS, SIFT_LDEP_HDR_HAS_RDEP, SIFT_MLU_DIRTY,
+    SIFT_MLU_ROUTE_ONLY, SIFT_PREAGG_GRANULE, SIFT_PREAGG_PART,
+};
 
 #[repr(C)]
 pub(super) struct PreaggMergeInput {
@@ -161,37 +117,16 @@ unsafe extern "C" {
 
 }
 
-use crate::f2::preagg::common::MemoryContextDelete;
-use crate::f2::preagg::common::MemoryContextReset;
-use crate::f2::preagg::common::bms_add_member;
-use crate::f2::preagg::common::bms_is_member;
-use crate::f2::preagg::common::bms_next_member;
-use crate::f2::preagg::common::sift_f2c_phase_visit;
-#[allow(dead_code)]
-#[inline]
-unsafe fn sift_part_granule_dir(rel: *mut c_void, part: *const c_void) -> *const CSiftGranuleDesc {
-    // SAFETY: delegates to canonical extern "C" declaration in `crate::f2::preagg::common`.
-    unsafe { crate::f2::preagg::common::sift_part_granule_dir(rel, part.cast_mut().cast()) }.cast()
-}
-use crate::f2::preagg::common::sift_manifest_new_gen;
-#[allow(dead_code)]
-#[inline]
-unsafe fn sift_uncommitted_guard_track_part(
-    guard: *mut c_void,
-    part: *const SiftPartDesc,
-    pid: u32,
-) {
-    // SAFETY: delegates to canonical extern "C" declaration in `crate::f2::preagg::common`.
-    unsafe { crate::f2::preagg::common::sift_uncommitted_guard_track_part(guard, part.cast(), pid) }
-}
+use crate::f2::preagg::api::build_cd::sift_part_granule_dir;
+use crate::f2::preagg::api::build_idx::sift_uncommitted_guard_track_part;
+use crate::f2::preagg::common::{
+    MemoryContextDelete, MemoryContextReset, bms_add_member, bms_is_member, bms_next_member,
+    sift_f2c_phase_visit, sift_manifest_new_gen,
+};
 
-#[inline]
-unsafe fn sift_mem_allocset_create(parent: *mut c_void, name: *const c_char) -> *mut c_void {
-    // SAFETY: calls `sift-ffi` Rust implementation directly.
-    unsafe { crate::r3_core_ffi::crt::runtime_ext::sift_mem_allocset_create(parent, name) }
-}
+use crate::f2::storage::compact::exec_core::pg_leaves::sift_mem_allocset_create;
 
-use crate::core_runtime::spool_ffi::sift_spool_write;
+use crate::sys::runtime::spool::sift_spool_write;
 
 /// Remap callback used by `SiftPreaggMergePart` for compaction/relink merges.
 pub(super) unsafe extern "C" fn merge_remap_code(arg: *const c_void, leaf: u16, code: u32) -> u32 {
@@ -497,7 +432,7 @@ pub(super) unsafe fn merge_opened_parts(
         };
         let mut sec = [CSecInput::default(); 3];
         sec[0].tag = sift_f2_wire::tags::SiftSectionTag::SecPreagg as u16;
-        let mode = if (*spec).granularity == SIFT_PREAGG_GRANULE {
+        let mode = if (*spec).granularity == SIFT_PREAGG_GRANULE as i32 {
             SIFT_PREAGG_GRANULE
         } else {
             SIFT_PREAGG_PART
@@ -581,7 +516,8 @@ pub(super) unsafe fn merge_opened_parts(
         {
             return false;
         }
-        sec[0].data = sift_preagg_merge_parts(parts, n, mode, &dictionaries, &mut sec[0].len);
+        sec[0].data =
+            sift_preagg_merge_parts(parts, n, mode as c_int, &dictionaries, &mut sec[0].len);
         if sec[0].data.is_null() {
             return false;
         }
@@ -634,8 +570,13 @@ pub(super) unsafe fn merge_opened_parts(
                 });
             }
             let mut rlen = 0u64;
-            let mut rdata =
-                sift_preagg_merge_parts(rparts, n, SIFT_PREAGG_GRANULE, &dictionaries, &mut rlen);
+            let mut rdata = sift_preagg_merge_parts(
+                rparts,
+                n,
+                SIFT_PREAGG_GRANULE as i32,
+                &dictionaries,
+                &mut rlen,
+            );
             if rdata.is_null() {
                 return false;
             }

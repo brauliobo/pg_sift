@@ -5,26 +5,24 @@
 
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_abi::HostMemCtx;
 use sift_f2_agg::scan::{PrefetchSpans, SIFT_COLTAG_JNULL, elem_kind_val, poison_parents_from_exc};
 use sift_vec::{VEC_ALIGN, VEC_LEN, VEC_PAD, VEC_WORDS};
 
-use crate::agg_core::exec::CSiftGranuleDict;
-use crate::agg_core::exec::{CSiftVec, SVEC_DICT32, SVEC_I64, SVEC_STRVIEW};
+use crate::agg_core::exec::{CSiftGranuleDict, CSiftVec, SVEC_DICT32, SVEC_I64, SVEC_STRVIEW};
 use crate::agg_core::plan::unnest_core::sift_unnest_int_cells;
-use crate::f2_source::err_failed;
-use crate::f2_source::pg_leaf::{
+use crate::f2::agg::common::{err_failed, host_alloc_in};
+use crate::f2::agg::leaf::pg_leaf::{
     CSiftLazyGranule, sift_f2as_pg_call_void_cb, sift_f2as_pg_gran_read,
     sift_f2as_pg_gran_str_codes, sift_f2as_pg_l0_slab_read, sift_f2as_pg_lazy_gran_load,
     sift_f2as_pg_vec_cursor_decode, sift_f2as_pg_vec_cursor_open,
 };
-use crate::f2_source::sink_ext_patch::{
+use crate::f2::agg::sink::patch::{
     child_can_dict, pull_granule_answered, pull_read_ahead_prefetch,
 };
-use crate::f2_source::sink_ext_slice::{
+use crate::f2::agg::sink::slice::{
     CPullGroup, CSiftArrayLayout, OFF_AHEAD, OFF_AHEAD_AT, OFF_AHEAD_N, OFF_CHILD_CUR, OFF_CHUNKS,
     OFF_E, OFF_G, OFF_GCX, OFF_GCX_GEN, OFF_GRP, OFF_GV, OFF_INDEX, OFF_L0_HEAD, OFF_LG, OFF_N,
     OFF_NCHILD_CUR, OFF_POISON, OFF_PRUNE, OFF_RB, OFF_SNAP, OFF_STATS, SIFT_GRAN_VEC_CURSOR_SIZE,
@@ -32,12 +30,11 @@ use crate::f2_source::sink_ext_slice::{
     STAT_CHILD_DICT_SPARSE, STAT_CHILD_STR_GRANULES, STAT_CHILD_STREAMS_SKIPPED, pull_field,
     pull_field_mut, pull_spec, pull_stat_add,
 };
-use crate::f2d_storage_ffi::abi_structs::{CSiftF2Rel, CSiftPartitionEntry, CSiftRowBuf};
-use crate::f2d_storage_ffi::pull_prune_ffi::sift_rs_f2_pull_prune_next;
-use crate::f2e_f2agg_ffi::host_alloc_in;
+use crate::f2::storage::abi::structs::{CSiftF2Rel, CSiftPartitionEntry, CSiftRowBuf};
+use crate::f2::storage::part::pull_prune::sift_rs_f2_pull_prune_next;
 use sift_abi::SiftErrBuf;
 
-use crate::f2_source::consts::SIFT_PF_WINDOW_GRANULES;
+use crate::f2::agg::consts::SIFT_PF_WINDOW_GRANULES;
 
 /// Direct export of `sift_f2_pull_child_ints` (`ext_child.c`).
 ///
@@ -213,7 +210,7 @@ unsafe fn decode_child_vec(p: *mut c_void, g: c_int, c: c_int, vtype: u32, err: 
     // SAFETY: `gu` indexes `grp_arr`.
     let gr = unsafe { &mut *grp_arr.add(gu) };
     // SAFETY: reads cell width for `vtype`.
-    let es = crate::f2_source::sink_ext_slice::vec_cell_size(vtype);
+    let es = crate::f2::agg::sink::slice::vec_cell_size(vtype);
     let n = gr.n_elems as usize;
     let vwords = n.div_ceil(64) + 1;
 
@@ -524,7 +521,7 @@ pub(crate) unsafe fn pull_read_slab_impl(
 ) -> bool {
     let ncols = unsafe { (*f).ncols }.max(1) as usize;
     let mut want = vec![false; ncols];
-    unsafe { crate::f2_source::sink_ext_patch::mark_spec_col_mask_leaves(p, &mut want) };
+    unsafe { crate::f2::agg::sink::patch::mark_spec_col_mask_leaves(p, &mut want) };
     let index = unsafe { pull_field::<*mut c_void>(p, OFF_INDEX) };
     let e = unsafe { pull_field::<*const CSiftPartitionEntry>(p, OFF_E) };
     let l0_head = unsafe { pull_field::<u32>(p, OFF_L0_HEAD) };

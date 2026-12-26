@@ -8,28 +8,18 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_l0::scan_algo::{build_keyp_from_rowbuf, filter_slab_live_rows};
 use sift_host::SiftError;
 
-use crate::f2_derived_compact_ffi::scope::sift_scope_router_filter_spans;
-use crate::f2_fsm_manifest_ffi::manifest_core::sift_manifest_overlaps;
-use crate::f2_storage::col_delta::{
-    CPlanSnapshotPrefix, McxtGuard, check_interrupts, run_pg, sift_r3_host_alloc_exact_cx,
-};
-use crate::f2d_storage_ffi::abi_structs::{
+use crate::f2::agg::scan::fetch_part::sift_f2_scan_used_cols;
+use crate::f2::agg::scan::verdict::sift_f2_row_verdict;
+use crate::f2::manifest::col_delta_idx::CColView;
+use crate::f2::manifest::core::sift_manifest_overlaps;
+use crate::f2::storage::abi::structs::{
     CSiftColSchema, CSiftF2PartPin, CSiftF2Rel, CSiftPartDesc, CSiftPartTailView,
     CSiftPartitionEntry, CSiftRowBuf,
 };
-use crate::f2d_storage_ffi::err_from_buf;
-use crate::f2d_storage_ffi::f2_root_ffi::sift_f2_staged_index;
-use crate::f2d_storage_ffi::prune_ffi::{
-    CF2TimeWin, sift_f2_entry_meets_time, sift_f2_l0_bounds_wanted, sift_f2_part_meets_time,
-};
-use crate::f2e_f2agg_ffi::scan_verdict::sift_f2_row_verdict;
-use crate::r3_f2_fm_ffi::col_delta_idx::CColView;
-use crate::r3_f2_gp_ffi::del_ops_ffi::pend::stamp::sift_pdel_idx_release;
-use crate::r3_f2_gp_ffi::l0_ffi::stage_exports::sift_r3_stage_dead;
-use crate::r3_f2_gp_ffi::scan_ffi::exec_gran::{part_open_slot_impl, scan_span_impl};
-use crate::r3_f2_gp_ffi::scan_ffi::sparse_part::sparse_part_scan_impl;
-use crate::r3_f2_gp_ffi::scan_ffi::sparse_run::slab_wanted_impl;
-use crate::r3_f2_gp_ffi::scan_ffi::types::{
+use crate::f2::storage::build::scan::exec_gran::{part_open_slot_impl, scan_span_impl};
+use crate::f2::storage::build::scan::sparse_part::sparse_part_scan_impl;
+use crate::f2::storage::build::scan::sparse_run::slab_wanted_impl;
+use crate::f2::storage::build::scan::types::{
     CF2Unit, COLOP_KEY_EXISTS, CPartCx, CScanOp, CScanPgInfo, CSiftF2Batch, CSiftF2Spans,
     CSiftUniqLookup, FLG_COMPILED, FLG_FRONTIER_READY, FLG_HAS_GRAN_SINK, FLG_HAS_PART_SINK,
     FLG_HAS_PINWIN, FLG_HAS_SINK, FLG_POSSIBLE, FLG_SURVEY, FLG_TIDS_UNNEEDED, FLG_WHOLE_PARTS,
@@ -38,13 +28,21 @@ use crate::r3_f2_gp_ffi::scan_ffi::types::{
     sift_scan_pg_gran_stat, sift_scan_pg_misc_cb, sift_scan_pg_pdel_has, sift_scan_pg_set,
     sift_scan_pg_stat,
 };
-use crate::r3_f2_gp_ffi::scan_ffi::{
+use crate::f2::storage::build::scan::{
     cur_mcxt, scan_emit_impl, sift_f2_first_reaching, sift_f2_part_wanted, sift_f2_select_entry,
 };
-use crate::r3_f2_pc_ffi::{pg_alloc_in, pg_mcxt_delete, pg_mcxt_reset};
-use crate::r3_f2as_ffi::scan_fetch_part::sift_f2_scan_used_cols;
+use crate::f2::storage::col_delta::{
+    CPlanSnapshotPrefix, McxtRestoreGuard, check_interrupts, run_pg, sift_r3_host_alloc_exact_cx,
+};
+use crate::f2::storage::common::{err_from_buf, pg_alloc_in, pg_mcxt_delete, pg_mcxt_reset};
+use crate::f2::storage::cube::scope::sift_scope_router_filter_spans;
+use crate::f2::storage::l0::del_ops::pend::stamp::sift_pdel_idx_release;
+use crate::f2::storage::l0::ops::stage_exports::sift_r3_stage_dead;
+use crate::f2::storage::part::prune::{
+    CF2TimeWin, sift_f2_entry_meets_time, sift_f2_l0_bounds_wanted, sift_f2_part_meets_time,
+};
+use crate::f2::storage::root::entry::sift_f2_staged_index;
 
-#[allow(unused_imports)]
 use crate::f2::consts::INVALID_BLK;
 
 #[allow(clippy::too_many_arguments)]
@@ -225,7 +223,7 @@ unsafe fn scan_part(
     let (_reset_guard, part_cx) = unsafe { ensure_part_cx_guard(s, &info)? };
     let _mcxt_guard = if use_part_cx {
         unsafe { pg_mcxt_reset(part_cx) };
-        Some(unsafe { McxtGuard::switch_to(part_cx) })
+        Some(unsafe { McxtRestoreGuard::switch_to(part_cx) })
     } else {
         None
     };
@@ -282,7 +280,7 @@ pub(crate) unsafe fn scan_slab_impl(
     let mut all_used = false;
     unsafe { sift_f2_scan_used_cols(s, schema.cast(), used, &mut all_used) };
     let rb = {
-        let _mg = unsafe { McxtGuard::switch_to(slab_cx) };
+        let _mg = unsafe { McxtRestoreGuard::switch_to(slab_cx) };
         let mut rop = CScanOp {
             rel,
             f: f.cast(),
@@ -360,7 +358,7 @@ pub(crate) unsafe fn scan_slab_impl(
                 ..Default::default()
             };
             pg_op(46, &mut sop)?;
-        } else if verdict != V_NO {
+        } else if verdict != V_NO as i32 {
             unsafe { scan_emit_impl(s, schema, tids[r as usize], verdict, views, r)? };
         }
     }
@@ -703,7 +701,7 @@ pub unsafe extern "C" fn sift_f2_scan_collect(scan: *mut c_void, s: *mut c_void)
                 has_grans: !info.grans.is_null(),
                 prev_cache: push_op.p0,
             };
-            let _mg = McxtGuard::switch_to(info.cx);
+            let _mg = McxtRestoreGuard::switch_to(info.cx);
             if info.pinned_plan.is_null() && !meta.b0 {
                 let mut lu: CSiftUniqLookup = zeroed();
                 let mut sop = CScanOp {
@@ -723,7 +721,7 @@ pub unsafe extern "C" fn sift_f2_scan_collect(scan: *mut c_void, s: *mut c_void)
                             ..Default::default()
                         };
                         sift_scan_pg_misc_cb(12, &mut top);
-                        scan_emit_impl(s, meta.schema, top.u0, V_MAYBE, ptr::null(), 0)?;
+                        scan_emit_impl(s, meta.schema, top.u0, V_MAYBE as i32, ptr::null(), 0)?;
                     }
                 }
             }

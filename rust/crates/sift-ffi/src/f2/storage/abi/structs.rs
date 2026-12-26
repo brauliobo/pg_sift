@@ -1,17 +1,19 @@
 //! Additional C-ABI struct mirrors for `f2d_storage_ffi`, verified by
 //! `scripts/check/rust-abi.py` against the real C headers.
 
+use crate::agg_core::exec::CSiftGranuleDict;
+use crate::f2::storage::abi::granule::CStringInfoData;
+use crate::f2::storage::build::stage_slice::CSliceStageDel;
 use core::ffi::{c_char, c_int, c_void};
 
 use sift_abi::HostMemCtx;
 
-use crate::f2d_storage_ffi::abi::{
+use crate::f2::storage::abi::base::{
     CColDef, CColPromo, CDictEnc, CDv, CExtent, CGranuleDesc, CPartDesc, CPartHeaderData,
     CRangeZone, CRelFileLocator, CSecDirEntry, CVariantExcSummary,
 };
 
 /// Full C-ABI mirror of `SiftPartDesc` (`src/core/f2/manifest/manifest.h`, 312 bytes).
-#[allow(unused_imports)]
 pub use crate::abi::sift_types::CSiftPartDesc;
 
 /// Full C-ABI mirror of `SiftColIn` (`src/col/granule/granule.h`, 120 bytes).
@@ -211,7 +213,6 @@ pub struct CSiftRows {
 }
 
 /// C-ABI mirror of `SiftPartSpec` (`src/col/f2/rowbuf/rowbuf.h`, 176 bytes).
-#[allow(unused_imports)]
 pub use crate::abi::sift_types::CSiftPartSpec;
 
 /// C-ABI mirror of `SiftRowBuf` (`src/col/f2/rowbuf/rowbuf.h`, 272 bytes).
@@ -372,7 +373,7 @@ pub struct CStageSliceCursor {
     pub mem_base: *const c_char,
     pub spill_file: *mut c_void,
     pub owns_file: bool,
-    pub _pad0: [u8; 3],
+    pub _pad41: [u8; 3],
     pub next_fileno: c_int,
     pub next_offset: i64,
     pub mem_off: usize,
@@ -380,19 +381,19 @@ pub struct CStageSliceCursor {
     pub chunk_idx: u32,
     pub chunk_hdrs: *mut c_void,
     pub streaming: bool,
-    pub _pad1: [u8; 7],
+    pub _pad81: [u8; 7],
     pub io_buf: *mut c_char,
     pub io_pos: u32,
     pub io_len: u32,
     pub io_cap: u32,
-    pub _pad2: u32,
+    pub _pad108: [u8; 4],
     pub comp_buf: *mut c_char,
     pub comp_cap: u32,
-    pub _pad3: u32,
-    pub comp_scratch: *mut c_void,
+    pub _pad124: [u8; 4],
+    pub comp_scratch: *mut CStringInfoData,
     pub raw_buf: *mut c_char,
     pub raw_cap: u32,
-    pub _pad4: u32,
+    pub _pad148: [u8; 4],
     pub scratch_buf: *mut c_char,
     pub scratch_used: usize,
     pub scratch_cap: usize,
@@ -407,13 +408,14 @@ pub struct CStageSliceCursor {
     pub cols: *mut CStageColView,
     pub ndels: u32,
     pub del_at: u32,
-    pub dels: *const c_void,
+    pub dels: *const CSliceStageDel,
     pub all_frozen: bool,
     pub done: bool,
-    pub _pad5: [u8; 6],
+    pub _pad258: [u8; 6],
     pub key_hi: u64,
     pub key_lo: u64,
 }
+const _: () = assert!(core::mem::size_of::<CStageSliceCursor>() == 280);
 
 /// C-ABI mirror of `SiftCompactCut` (`src/col/f2/compact/epoch.h`, 40 bytes).
 #[repr(C)]
@@ -457,21 +459,7 @@ pub struct CSiftEpochSink {
     pub _pad0: u32,
 }
 
-/// C-ABI mirror of `SiftCompactIn` (`src/col/f2/compact/dead.h`, 416 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftCompactIn {
-    pub d: CPartDesc,
-    pub part: *mut CSiftPart,
-    pub cx: *mut HostMemCtx,
-    pub dir: *const CGranuleDesc,
-    pub ngranules: u32,
-    pub g_lo: u32,
-    pub g_hi: u32,
-    pub _pad0: u32,
-    pub grows: *mut u16,
-    pub _dead_and_tail: [u64; 7],
-}
+pub use crate::f2::storage::compact::exec_core::pg_try::CSiftCompactIn;
 
 /// C-ABI mirror of `SiftHybridOutGran` (`src/col/f2/compact/hybrid.h`, 344 bytes).
 #[repr(C)]
@@ -555,10 +543,10 @@ pub struct CSiftHybridCtx {
     pub km_spec_ncols: u8,
     pub km_spec_key_bytes: u8,
     pub _km_rest: [u8; 22],
-    pub in_parts: *mut crate::f2d_storage_ffi::hybrid_emit_ffi::CSiftHybridIn,
+    pub in_parts: *mut crate::f2::storage::compact::hybrid_emit::CSiftHybridIn,
     pub ngens: c_int,
     pub _pad1: u32,
-    pub dp: crate::f2d_storage_ffi::hybrid_dict_ffi::CSiftHybridDictPlan,
+    pub dp: crate::f2::storage::compact::hybrid_dict::CSiftHybridDictPlan,
     pub range_types: *const u32,
     pub pa_plan: [u8; 13_472],
     pub has_preagg: bool,
@@ -838,38 +826,7 @@ pub struct CSiftL0Bounds {
     pub key_sig: u32,
 }
 
-/// C-ABI mirror of `SiftPartTailView` (`src/core/f2/manifest/tail.h`, 264 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftPartTailView {
-    pub tail_blk: u32,
-    pub _pad0: u32,
-    pub tail_gen: u64,
-    pub tail_seq: u64,
-    pub tail_ver: u16,
-    pub _pad1: u16,
-    pub l0_head: u32,
-    pub l0_pages: u32,
-    pub _pad2: u32,
-    pub l0_rows: u64,
-    pub pd_head: u32,
-    pub pd_pages: u32,
-    pub pd_recs: u64,
-    pub col_delta: [u64; 4],
-    pub l0_bounds: CSiftL0Bounds,
-    pub tail_backed: bool,
-    pub has_col_delta: bool,
-    pub _pad3: [u8; 6],
-    pub cd_entries: *mut c_void,
-    pub ncd_entries: c_int,
-    pub _pad4: u32,
-    pub cd_cov: *mut c_void,
-    pub ncd_cov: u32,
-    pub cd_cov_complete: bool,
-    pub _pad5: [u8; 3],
-    pub cd_mask: u32,
-    pub _pad6: u32,
-}
+pub use crate::f2::manifest::common::CSiftPartTailView;
 
 const _: () = assert!(core::mem::size_of::<CSiftPartDesc>() == 312);
 const _: () = assert!(core::mem::size_of::<CSiftColIn>() == 120);
@@ -906,3 +863,29 @@ const _: () = assert!(core::mem::size_of::<CSiftMarkRange>() == 83);
 const _: () = assert!(core::mem::size_of::<CSiftKeyPlan>() == 1368);
 const _: () = assert!(core::mem::size_of::<CSiftL0Bounds>() == 120);
 const _: () = assert!(core::mem::size_of::<CSiftPartTailView>() == 264);
+
+/// C-ABI mirror of `ColView` (`src/core/scan_types.h`).
+#[repr(C)]
+#[derive(Copy, Clone, Debug)]
+pub struct CColView {
+    pub kind: u32,
+    pub i: *const i64,
+    pub f: *const f64,
+    pub s: *const *const c_char,
+    pub slen: *const u32,
+    pub isnull: *const bool,
+    pub tag: *const u8,
+    pub keyp: *const bool,
+    pub xpay: *const *const c_char,
+    pub xplen: *const u32,
+    pub dcode: *const u32,
+    pub dict: *const CSiftGranuleDict,
+}
+
+#[repr(C)]
+#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
+pub struct CSiftByteRange {
+    pub off: u64,
+    pub len: u32,
+    pub dst_off: u32,
+}

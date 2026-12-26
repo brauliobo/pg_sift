@@ -77,7 +77,7 @@ pub(crate) unsafe fn sift_preagg_cd_record_current(
     start: u32,
     ng: u32,
 ) -> bool {
-    crate::f2::preagg::f2c_phase_visit(crate::f2::preagg::F2C_PV_CD_RECORD_CURRENT);
+    crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_CD_RECORD_CURRENT);
     // SAFETY: delegates to `cd_check_record_granules`.
     unsafe {
         cd_check_record_granules(
@@ -169,7 +169,7 @@ pub(crate) unsafe fn sift_preagg_cd_source_current(
     ledger: *const SiftDerivedLedger,
     source: *const SiftDerivedSourcePart,
 ) -> bool {
-    crate::f2::preagg::f2c_phase_visit(crate::f2::preagg::F2C_PV_CD_SOURCE_CURRENT);
+    crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_CD_SOURCE_CURRENT);
     if base.is_null() || spec.is_null() || plan.is_null() {
         return false;
     }
@@ -204,7 +204,7 @@ pub(crate) unsafe fn sift_preagg_cd_dirty_granules(
     source: *const SiftDerivedSourcePart,
     dirty_bits: *mut u64,
 ) -> u32 {
-    crate::f2::preagg::f2c_phase_visit(crate::f2::preagg::F2C_PV_CD_DIRTY_GRANULES);
+    crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_CD_DIRTY_GRANULES);
     if base.is_null() || spec.is_null() || plan.is_null() {
         // SAFETY: `source` is valid.
         return unsafe { (*source).part.ngranules.max(1) };
@@ -278,7 +278,7 @@ pub(crate) unsafe fn sift_preagg_rollup_partials(
             ncols,
             nderived: 0,
         };
-        sift_preagg_merge_parts(&mp, 1, SIFT_PREAGG_PART, &dictionaries, out_len)
+        sift_preagg_merge_parts(&mp, 1, SIFT_PREAGG_PART as i32, &dictionaries, out_len)
     }
 }
 
@@ -292,7 +292,7 @@ pub(crate) unsafe extern "C" fn sift_preagg_cd_part_dv(
     dir: *const CSiftGranuleDesc,
     ng: u32,
 ) -> *const c_void {
-    crate::f2::preagg::f2c_phase_visit(crate::f2::preagg::F2C_PV_CD_PART_DV);
+    crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_CD_PART_DV);
     // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         if old.is_null()
@@ -335,7 +335,7 @@ pub(crate) unsafe fn sift_preagg_dicts_match(
     local: *const c_void,
     dicts: *const *const SiftDictEnc,
 ) -> bool {
-    crate::f2::preagg::f2c_phase_visit(crate::f2::preagg::F2C_PV_CD_DICTS_MATCH);
+    crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_CD_DICTS_MATCH);
     // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         if !local.is_null() && ((*old).link.flags & SIFT_DERIVED_BASE_DICT_REF) != 0 {
@@ -355,8 +355,8 @@ pub(crate) unsafe fn sift_preagg_dicts_match(
             if bms_is_member(leaf, local) {
                 continue;
             }
-            let stored = sift_part_dict_load(index, part, leaf, SIFT_DICT_KIND_STR);
-            crate::f2::preagg::f2c_phase_visit(crate::f2::preagg::F2C_PV_CD_SAME_DICT);
+            let stored = sift_part_dict_load(index, part, leaf, SIFT_DICT_KIND_STR as i32);
+            crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_CD_SAME_DICT);
             let mut same = false;
             pg_rs_call(ptr::null_mut(), |eb| {
                 sift_rs_preagg_same_dictionary(stored, *dicts.add(leaf as usize), &mut same, eb)
@@ -390,7 +390,7 @@ pub(crate) unsafe extern "C" fn sift_preagg_image_deletes_preserved(
     start: u32,
     stop: u32,
 ) -> bool {
-    crate::f2::preagg::f2c_phase_visit(crate::f2::preagg::F2C_PV_CD_IMAGE_DELETES);
+    crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_CD_IMAGE_DELETES);
     // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         if !old.is_null() {

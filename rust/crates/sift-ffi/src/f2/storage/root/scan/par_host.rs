@@ -10,46 +10,39 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_manifest::wire::{SiftColDeltaAnchor, SiftPartDesc, SiftPartitionEntry};
 use sift_host::SiftError;
 
-use crate::f2_derived_compact_ffi::scope::sift_scope_router_wants;
-use crate::f2_fsm_manifest_ffi::CSiftPartTailView;
-use crate::f2_fsm_manifest_ffi::mf_io::{
-    CSiftSourceCursor, CSiftSourcePage, CSiftStructRead, free_opt,
-};
-use crate::f2_fsm_manifest_ffi::mf_rt_aux::{
-    sift_source_begin, sift_source_close, source_next_inner,
-};
-use crate::f2_fsm_manifest_ffi::mf_rt_read::{
+use crate::f2::agg::scan::zones::batch::sift_f2_entry_meets_keys;
+use crate::f2::manifest::common::CSiftPartTailView;
+use crate::f2::manifest::mf_io::{CSiftSourceCursor, CSiftSourcePage, CSiftStructRead, free_opt};
+use crate::f2::manifest::mf_rt_aux::{sift_source_begin, sift_source_close, source_next_inner};
+use crate::f2::manifest::mf_rt_read::{
     open_walk_from_read, struct_read_end_inner, struct_read_push_inner, walk_entries_inner,
 };
-use crate::f2_fsm_manifest_ffi::mf_rt_tail::part_tail_read_captured_inner;
-use crate::f2d_storage_ffi::abi::pg_free;
-use crate::f2d_storage_ffi::f2_root_host::F2rCall;
-use crate::f2d_storage_ffi::f2_tail_ffi::prims::{
-    sift_f2s3_chk_mcxt_switch, sift_f2s3_tail_mcxt_bytes, sift_f2s3_tail_mcxt_current,
-};
-use crate::f2d_storage_ffi::part_vis_ffi::sift_vis_part_inserts_settled;
-use crate::f2d_storage_ffi::prune_ffi::ext::{sift_f2_entry_meets_time, sift_f2_part_meets_time};
-use crate::f2d_storage_ffi::pull_prune_ffi::sift_f2_time_window_clean_flags;
-use crate::f2e_f2agg_ffi::f2_root_ffi::sift_f2rs_par_part_flags;
-use crate::f2e_f2agg_ffi::scan_zones::batch::sift_f2_entry_meets_keys;
-use crate::guard::{host_try, run_ffi};
-use crate::r3_f2_gp_ffi::l0_ffi::hot::sift_r3_l0_slab_units;
-use crate::r3_f2_gp_ffi::l0_ffi::stage::stage_exports::{
+use crate::f2::manifest::mf_rt_tail::part_tail_read_captured_inner;
+use crate::f2::storage::abi::base::pg_free;
+use crate::f2::storage::common::{pg_alloc_cur, pg_mcxt_delete, pg_mcxt_reset};
+use crate::f2::storage::cube::scope::sift_scope_router_wants;
+use crate::f2::storage::l0::ops::hot::sift_r3_l0_slab_units;
+use crate::f2::storage::l0::ops::stage::stage_exports::{
     sift_r3_stage_dead, sift_r3_stage_flush, sift_r3_stage_stream_dead,
 };
-use crate::r3_f2_gp_ffi::l0_ffi::stage_exports::sift_stage_has_pending;
-use crate::r3_f2_pc_ffi::{pg_alloc_cur, pg_mcxt_delete, pg_mcxt_reset};
+use crate::f2::storage::l0::ops::stage_exports::sift_stage_has_pending;
+use crate::f2::storage::part::prune::ext::{sift_f2_entry_meets_time, sift_f2_part_meets_time};
+use crate::f2::storage::part::pull_prune::sift_f2_time_window_clean_flags;
+use crate::f2::storage::part::vis::sift_vis_part_inserts_settled;
+use crate::f2::storage::root::host::F2rCall;
+use crate::f2::storage::root::tail::prims::{
+    sift_f2s3_chk_mcxt_switch, sift_f2s3_tail_mcxt_bytes, sift_f2s3_tail_mcxt_current,
+};
+use crate::f2::storage::source_root::sift_f2rs_par_part_flags;
+use crate::guard::{host_try, run_ffi};
 
-#[allow(unused_imports)]
 use crate::abi::consts::SIFT_CDLA_INDEXED_DIR;
-#[allow(unused_imports)]
 use crate::f2::consts::SIFT_PAR_PART_L0_SLAB;
-use crate::f2::storage::abi::consts::SIFT_PAR_VIEW_MAGIC;
-use crate::f2::storage::abi::consts::SIFT_PARTENTRY_HAS_COL_DELTA;
+use crate::f2::storage::abi::consts::{SIFT_PAR_VIEW_MAGIC, SIFT_PARTENTRY_HAS_COL_DELTA};
 
 #[repr(C)]
-#[derive(Copy, Clone, Default)]
-pub(super) struct CSiftParPartHdr {
+#[derive(Copy, Clone, Default, Debug)]
+pub struct CSiftParPartHdr {
     pub ngranules: u32,
     pub flags: u16,
     pub child_idx: u16,
@@ -57,8 +50,8 @@ pub(super) struct CSiftParPartHdr {
 }
 
 #[repr(C)]
-#[derive(Copy, Clone)]
-pub(super) struct CSiftParPartRef {
+#[derive(Copy, Clone, Debug)]
+pub struct CSiftParPartRef {
     pub hdr: CSiftParPartHdr,
     pub desc: SiftPartDesc,
     pub part_id: u64,
@@ -80,7 +73,7 @@ const _: () = assert!(size_of::<CSiftParPartHdr>() == 16);
 const _: () = assert!(size_of::<CSiftParPartRef>() == 456);
 
 #[repr(C)]
-#[derive(Copy, Clone)]
+#[derive(Copy, Clone, Debug)]
 pub struct CSiftParPlan {
     pub refs: *mut c_void,
     pub ref_bytes: usize,
@@ -202,7 +195,6 @@ impl Drop for SourceCurGuard {
 }
 
 struct StagedEmitCtx {
-    #[allow(dead_code)]
     stream: *mut CPlanStream,
     chunks: Vec<(*mut u64, c_int)>,
 }
@@ -610,14 +602,7 @@ struct CollectedUnit {
     ver: u64,
 }
 
-#[repr(C)]
-struct CF2Unit {
-    e: *const SiftPartitionEntry,
-    d: *const SiftPartDesc,
-    _px: *const c_void,
-    tv: *const CSiftPartTailView,
-    ver: u64,
-}
+use crate::f2::storage::build::scan::types::CF2Unit;
 
 unsafe extern "C" fn collect_unit_cb(
     _s: *mut c_void,
@@ -628,10 +613,14 @@ unsafe extern "C" fn collect_unit_cb(
     unsafe {
         let ur = &*u;
         (*arg.cast::<Vec<CollectedUnit>>()).push(CollectedUnit {
-            e: *ur.e,
-            d: if ur.d.is_null() { None } else { Some(*ur.d) },
+            e: *ur.e.cast(),
+            d: if ur.d.is_null() {
+                None
+            } else {
+                Some(*ur.d.cast())
+            },
             tv: *ur.tv,
-            ver: ur.ver,
+            ver: ur.manifest_ver,
         });
     }
 }

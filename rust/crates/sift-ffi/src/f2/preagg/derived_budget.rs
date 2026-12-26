@@ -3,13 +3,12 @@
 //! Backed by `#![forbid(unsafe_code)]` `sift-f2-derived::dir_codec` and
 //! ABI-verified `SiftDerivedBuildPrefix`.
 
-use crate::maint_pg_ffi::pace_crash::sift_f2_step_budget;
-use crate::maint_pg_ffi::runtime::sift_maint_step_active;
-use crate::maint_pg_ffi::runtime::sift_maint_step_bytes;
-use crate::maint_pg_ffi::runtime::sift_maint_step_spent;
-use crate::maint_pg_ffi::vacuum::sift_vacuum_rewrite_cap;
-use crate::r3_core_ffi::progress_ops::sift_progress_build_reused;
-use crate::r3_core_ffi::progress_ops::sift_progress_build_rows;
+use crate::sys::crt::progress_ops::{sift_progress_build_reused, sift_progress_build_rows};
+use crate::sys::maint::pace_crash::sift_f2_step_budget;
+use crate::sys::maint::runtime::{
+    sift_maint_step_active, sift_maint_step_bytes, sift_maint_step_spent,
+};
+use crate::sys::maint::vacuum::sift_vacuum_rewrite_cap;
 use sift_f2_derived::dir_codec::{compute_step_cap, is_budget_hit};
 
 use super::derived_abi::SiftDerivedBuildPrefix;

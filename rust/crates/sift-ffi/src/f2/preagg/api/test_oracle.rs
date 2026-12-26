@@ -1,11 +1,10 @@
 //! Pure-Rust preagg test oracle replacing ~540 LOC of oracle/tally logic
 //! previously in `src/host_pg/f2_preagg_pg_test.c` (`#[cfg(feature = "testing")]`).
 
-use crate::f2::preagg::pdl_pg::test_sql::sift_host_test_nan_add;
-use crate::f2::preagg::pdl_pg::test_sql::sift_pag_date_month_rs;
+use crate::f2::preagg::pdl_pg::test_sql::{sift_host_test_nan_add, sift_pag_date_month_rs};
 #[inline]
 unsafe fn sift_part_open(rel: *mut c_void, blk: u32, gen_val: u64, pid: u32) -> *mut CPart {
-    unsafe { (crate::r3_f2_gp_ffi::f2_part_ffi::sift_part_open(rel, blk, gen_val, pid)).cast() }
+    unsafe { (crate::f2::storage::part::base::sift_part_open(rel, blk, gen_val, pid)).cast() }
 }
 #[inline]
 unsafe fn sift_dv_read(
@@ -15,16 +14,16 @@ unsafe fn sift_dv_read(
     grows: *const u16,
 ) -> *mut CDv {
     unsafe {
-        crate::r3_f2_gp_ffi::delvec_ffi::api::sift_dv_read(rel, desc.cast(), pid, grows).cast()
+        crate::f2::storage::l0::delvec::api::sift_dv_read(rel, desc.cast(), pid, grows).cast()
     }
 }
 #[inline]
 unsafe fn f2t_dir_rows(rel: *mut c_void, p: *const CPart) -> *mut u16 {
-    unsafe { crate::f2d_storage_ffi::test_sql::common_capi::f2t_dir_rows(rel, p.cast()) }
+    unsafe { crate::f2::storage::test_sql::common_capi::f2t_dir_rows(rel, p.cast()) }
 }
 use crate::f2::preagg::inline_compat::excl_union_u16 as sift_excl_union_u16;
-use crate::f2d_storage_ffi::granule_codes_ffi::sift_granule_part_dict;
-use crate::r3_f2_gp_ffi::delvec_ffi::dv_exports::sift_dv_granule;
+use crate::f2::storage::granule::codes::sift_granule_part_dict;
+use crate::f2::storage::l0::delvec::dv_exports::sift_dv_granule;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::{MaybeUninit, size_of};
 use core::ptr;
@@ -36,11 +35,12 @@ use sift_abi::format::{
 };
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 
-use crate::f2_derived_compact_ffi::preagg_types::{
+use crate::f2::storage::abi::{SiftPartBuf, SiftPartDesc};
+use crate::f2::storage::common::host_alloc_bytes;
+use crate::f2::storage::preagg::types::{
     SiftPreaggCubeDesc, SiftPreaggDistRef, SiftPreaggGroupHdr, SiftPreaggMeasure,
 };
-use crate::f2_derived_compact_ffi::{SiftPartBuf, SiftPartDesc, host_alloc_bytes};
-use crate::r3_f2_pc_ffi::preagg_v2_wire::{CPreaggGran, CPreaggPart};
+use crate::f2::storage::preagg::v2_wire::{CPreaggGran, CPreaggPart};
 
 use super::super::delta::SiftPreaggReadsC;
 use super::super::ops::SiftPartDictC;
@@ -57,9 +57,12 @@ use crate::f2::preagg::common::{
     SIFT_DICT_KIND_STR, SIFT_PAG_NBINS, SIFT_PDIM_MONTH, SIFT_PMEAS_F4, SIFT_PREAGG_MAX_DIMS,
     SIFT_PREAGG_MAX_DIST, SIFT_PREAGG_MAX_MEAS,
 };
-const SIFT_PAG_DIST_LIST_MAX: c_int = 64;
-const SIFT_PREAGG_DEAD_MAX: u32 = 1228;
-const SIFT_PREAGG_DEAD_PCT: u32 = 15;
+
+use crate::f2::consts::SIFT_PAG_DIST_LIST_MAX;
+
+use crate::f2::consts::SIFT_PREAGG_DEAD_MAX;
+
+use crate::f2::consts::SIFT_PREAGG_DEAD_PCT;
 const SIFT_PREAGG_SPARSE_PRED_MAX: u16 = 128;
 const ORACLE_MAX_GROUPS: usize = 8192;
 
@@ -68,9 +71,9 @@ const fn sift_preagg_excl_ok(nrows: u32, nexcl: u32, ndead: u32, n_is_null_preds
     let cap = if ndead == 0 && n_is_null_preds == 1 {
         SIFT_PREAGG_SPARSE_PRED_MAX as u32
     } else {
-        SIFT_PREAGG_DEAD_MAX
+        SIFT_PREAGG_DEAD_MAX as u32
     };
-    let pct = nrows * SIFT_PREAGG_DEAD_PCT / 100;
+    let pct = nrows * SIFT_PREAGG_DEAD_PCT as u32 / 100;
     nexcl <= if cap < pct { cap } else { pct }
 }
 
@@ -205,13 +208,7 @@ unsafe fn sift_part_read_nonnull_rows(
     }
 }
 
-#[allow(dead_code)]
-#[inline]
-unsafe fn sift_part_granule_dir(rel: *mut c_void, part: *const c_void) -> *const CSiftGranuleDesc {
-    // SAFETY: delegates to canonical extern "C" declaration in `crate::f2::preagg::common`.
-    unsafe { crate::f2::preagg::common::sift_part_granule_dir(rel, part.cast_mut().cast()) }.cast()
-}
-#[allow(dead_code)]
+use crate::f2::preagg::api::build_cd::sift_part_granule_dir;
 #[inline]
 unsafe fn sift_part_read_granule(
     rel: *mut c_void,
@@ -222,25 +219,21 @@ unsafe fn sift_part_read_granule(
     // SAFETY: delegates to canonical extern "C" declaration in `crate::f2::preagg::common`.
     unsafe { crate::f2::preagg::common::sift_part_read_granule(rel, part.cast(), g, gd.cast()) }
 }
-#[allow(dead_code)]
 #[inline]
 unsafe fn sift_granule_chunk_len(v: *const CGranuleView, leaf: c_int) -> c_int {
     // SAFETY: delegates to canonical extern "C" declaration in `crate::f2::preagg::common`.
     unsafe { crate::f2::preagg::common::sift_granule_chunk_len(v.cast(), leaf) }
 }
-#[allow(dead_code)]
 #[inline]
 unsafe fn sift_granule_ints(v: *const CGranuleView, leaf: c_int, out: *mut i64, isnull: *mut bool) {
     // SAFETY: delegates to canonical extern "C" declaration in `crate::f2::preagg::common`.
     unsafe { crate::f2::preagg::common::sift_granule_ints(v.cast(), leaf, out, isnull) }
 }
-#[allow(dead_code)]
 #[inline]
 unsafe fn sift_granule_f8(v: *const CGranuleView, leaf: c_int, out: *mut f64, isnull: *mut bool) {
     // SAFETY: delegates to canonical extern "C" declaration in `crate::f2::preagg::common`.
     unsafe { crate::f2::preagg::common::sift_granule_f8(v.cast(), leaf, out, isnull) }
 }
-#[allow(dead_code)]
 #[inline]
 unsafe fn sift_granule_strs(v: *const CGranuleView, leaf: c_int, out: *mut CStrCell) {
     // SAFETY: delegates to canonical extern "C" declaration in `crate::f2::preagg::common`.
@@ -365,8 +358,8 @@ unsafe fn oracle_ints(
             sift_granule_ints(v, leaf, *out, *isnull);
         } else {
             let sc = host_alloc_bytes(cn * size_of::<CStrCell>(), true).cast::<CStrCell>();
-            let pd =
-                sift_granule_part_dict(v.cast(), leaf, SIFT_DICT_KIND_STR).cast::<SiftPartDictC>();
+            let pd = sift_granule_part_dict(v.cast(), leaf, SIFT_DICT_KIND_STR as i32)
+                .cast::<SiftPartDictC>();
             sift_granule_strs(v, leaf, sc);
             for r in 0..(n as usize) {
                 let cell = &*sc.add(r);
@@ -423,7 +416,7 @@ unsafe fn oracle_read(cd: &SiftPreaggCubeDesc, v: *const CGranuleView, oc: &mut 
         }
         for d in 0..usize::from(cd.ndistinct) {
             let leaf = c_int::from(cd.dist_leaf[d]);
-            let is_d = !sift_granule_part_dict(v.cast(), leaf, SIFT_DICT_KIND_STR).is_null();
+            let is_d = !sift_granule_part_dict(v.cast(), leaf, SIFT_DICT_KIND_STR as i32).is_null();
             oracle_ints(v, leaf, is_d, nr, &mut oc.dist[d], &mut oc.distnull[d]);
         }
     }

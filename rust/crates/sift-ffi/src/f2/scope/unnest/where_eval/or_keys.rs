@@ -8,12 +8,12 @@ use sift_abi::col::SIFT_COLOP_IN;
 use sift_abi::{SiftErrBuf, SiftStatus};
 
 use crate::f2::scope::unnest::run::abi::*;
-use crate::f2_part_l0_ffi::zone_verdict::{SiftColPred, SiftColValue};
-use crate::f2d_storage_ffi::abi_structs::CSiftColSchema;
+use crate::f2::storage::abi::structs::CSiftColSchema;
+use crate::f2::storage::l0::zone_verdict::{SiftColPred, SiftColValue};
 
-#[allow(unused_imports)]
 pub(super) use crate::abi::consts::INDEX_MAX_KEYS;
-pub(super) const SIFT_POINT_MAX_VALUES: i64 = 4096;
+
+pub(super) use crate::f2::consts::SIFT_POINT_MAX_VALUES;
 
 pub(super) unsafe fn eval_rhs_node(
     es: *mut c_void,

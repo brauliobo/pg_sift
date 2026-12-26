@@ -2,8 +2,7 @@
 
 use core::ffi::c_void;
 use core::mem::size_of;
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 use std::cell::RefCell;
 use std::collections::HashMap;
 
@@ -22,16 +21,16 @@ use super::misc_utils::{sift_scope_xs, xs_on};
 use super::{CRelFileLocator, host_palloc};
 use crate::c_host::sift_host_alloc;
 use crate::ffi_guard;
-use crate::flip7_core_root::cache_slot::{
+use crate::sys::root::cache::slot::{
     PgMemCtxCallback, SiftCacheSlot, SiftPinCache, sift_pin_cache_bytes, sift_pin_cache_claim,
     sift_pin_cache_drop_all, sift_pin_cache_evict_one, sift_pin_cache_fill, sift_pin_cache_oldest,
     sift_pin_cache_touch,
 };
-use crate::flip7_core_root::vis_snapkey::{
+use crate::sys::root::vis_snapkey::{
     SiftSnapVisKey, sift_snap_vis_bytes, sift_snap_vis_copy, sift_snap_vis_equal,
 };
 
-use crate::r3_core_ffi::core_entry_pg_ops::flip7_mcxt_register_cb as sift_flip7_mcxt_register_cb;
+use crate::sys::crt::entry_pg_ops::flip7_mcxt_register_cb;
 
 /* ---- 2. over_cache.c ---- */
 
@@ -373,7 +372,7 @@ pub(crate) unsafe fn sift_rs_f2b_gone_cache_put(
             }
             // SAFETY: registers reset/delete callback on `cx` using `cx` as an opaque tag.
             unsafe {
-                sift_flip7_mcxt_register_cb(cx, drop_cb, gone_mcxt_drop_cubes, cx.cast::<c_void>());
+                flip7_mcxt_register_cb(cx, drop_cb, gone_mcxt_drop_cubes, cx.cast::<c_void>());
             }
             // SAFETY: copies snapshot visibility key.
             let vis = unsafe { sift_snap_vis_copy(pk.snap, xids) };

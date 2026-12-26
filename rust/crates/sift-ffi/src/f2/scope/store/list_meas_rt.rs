@@ -15,8 +15,8 @@ use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 
 use crate::f2::cube::abi::SiftScopeMetaC;
-use crate::f2_storage::cube::{SiftMeasMaskC, sift_dset_filter_pick};
-use crate::r3_f2_pc_ffi::pg_rs_call;
+use crate::f2::storage::common::pg_rs_call;
+use crate::f2::storage::cube::core::{SiftMeasMaskC, sift_dset_filter_pick};
 
 use super::cfg_maps::{sift_f2s_kept, sift_f2s_measure_cuts, sift_f2s_measure_option};
 use super::cfg_structs::{
@@ -35,7 +35,6 @@ use super::over_core::CSiftMeasMask;
 use super::pg_leaf::{sift_host_pg_mcxt_delete, sift_pg_mcxt_switch};
 use super::structs::{CScopeParts, CScopeSlot};
 
-#[allow(unused_imports)]
 use crate::f2::consts::SIFT_PAG_ENUM_SLOTS;
 
 /// Exact C ABI mirror of `SiftScopeRows` (2392 bytes).
@@ -50,15 +49,12 @@ pub(crate) struct CScopeRows {
 }
 
 /// Exact C ABI mirror of `SiftVariantExcSummary` (16 bytes).
-#[allow(unused_imports)]
 pub(crate) use crate::f2::storage::abi::base::CVariantExcSummary;
 
 /// Exact C ABI prefix of `SiftScopeCursor` (216 bytes; 232 under `testing`).
-#[allow(unused_imports)]
 pub(crate) use crate::f2::scope::store::store_structs::CScopeCursor;
 
 /// Exact C ABI prefix of `SiftScopeInput`.
-#[allow(unused_imports)]
 pub(crate) use crate::f2::scope::store::store_structs::CScopeInput;
 
 /// Exact C ABI mirror of `SiftScopeLeafStats` (64 bytes).
@@ -118,7 +114,7 @@ unsafe fn build_col_metas(store: &CF2Store, cfg: *const CScopeCfgFull) -> Vec<Li
             flags: u32::from(d.flags),
             kind: d.kind,
             store: d.store,
-            col_type: d.col_type,
+            col_type: d.r#type,
             is_map_key: unsafe { sift_pg_def_map_key(d_ptr.cast()) },
             kept: if !cfg.is_null() {
                 unsafe {

@@ -4,45 +4,43 @@
 
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::mem::zeroed;
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_abi::SiftErrBuf;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_host::SiftError;
 
-use crate::f2d_storage_ffi::abi::{CPartDesc, SIFT_CELL_F8, SIFT_CELL_INT, pg_free};
-use crate::f2d_storage_ffi::abi_structs::CSiftF2Rel;
-use crate::f2d_storage_ffi::granule_abi::{CExcReader, CStrCell};
-use crate::f2d_storage_ffi::granule_core_ffi::{
+use crate::f2::storage::abi::base::{CPartDesc, SIFT_CELL_F8, SIFT_CELL_INT, pg_free};
+use crate::f2::storage::abi::granule::{CExcReader, CStrCell};
+use crate::f2::storage::abi::granule_gp::CArrayLayout;
+use crate::f2::storage::abi::structs::CSiftF2Rel;
+use crate::f2::storage::common::{pg_mcxt_delete, pg_mcxt_reset};
+use crate::f2::storage::granule::core::{
     sift_exc_reader_close, sift_rs_granule_chunk_len, sift_rs_granule_exc_payload_in,
     sift_rs_granule_f8, sift_rs_granule_ints, sift_rs_granule_strs_range, sift_rs_granule_tags,
     sift_rs_granule_tids_head,
 };
-use crate::f2d_storage_ffi::pg_prims::mf_read_range;
-use crate::f2d_storage_ffi::test_sql::common::{
+use crate::f2::storage::granule::vec::layout::sift_r3_granule_array_layout_valid;
+use crate::f2::storage::l0::delvec::CDv;
+use crate::f2::storage::l0::delvec::dv_exports::{
+    sift_dv_granule, sift_r3_dv_mask64, sift_r3_dv_read_stream,
+};
+use crate::f2::storage::root::pg_prims::mf_read_range;
+use crate::f2::storage::test_sql::common::{
     bound_datum, col_def_has_path, col_def_label, dir_rows_vec, encode_key, find_parts_rs,
     for_each_part_rs, fsm_check_rs, manifest_check, open_idx_share_nolock, open_part_granule_rs,
     part_open_rs, part_tail_read_rs, pending_dead_vec_rs, read_all_partitions, read_parts_vec,
 };
-use crate::f2d_storage_ffi::test_sql::format_vis_zone::CF2tColSchema;
-use crate::f2d_storage_ffi::test_sql::host::{
+use crate::f2::storage::test_sql::format_vis_zone::CF2tColSchema;
+use crate::f2::storage::test_sql::host::{
     F2tCall, LOCK_ACCESS_SHARE, LOCK_NO, RelGuard, SqlRet, arg_opt_i64, check_st, d_bool, d_i32,
     d_i64, datum_itemptr, datum_payload_text, datum_record, datum_text, host_call, pg_xact_ctx,
     srf_begin, srf_put,
 };
-use crate::r3_f2_gp_ffi::delvec_ffi::CDv;
-use crate::r3_f2_gp_ffi::delvec_ffi::dv_exports::{
-    sift_dv_granule, sift_r3_dv_mask64, sift_r3_dv_read_stream,
-};
-use crate::r3_f2_gp_ffi::granule_abi::CArrayLayout;
-use crate::r3_f2_gp_ffi::granule_vec_ffi::layout::sift_r3_granule_array_layout_valid;
-use crate::r3_f2_pc_ffi::{pg_mcxt_delete, pg_mcxt_reset};
 
 const F2T_COLT_NUMERIC: u8 = 7;
 use crate::f2::storage::abi::consts::F2T_DV_MASK_WORDS;
 
-#[allow(unused_imports)]
 pub use crate::f2::storage::test_sql::core::CScopeRef;
 
 unsafe extern "C" {
@@ -167,7 +165,7 @@ fn leaves_of_granule(
     rel: *mut c_void,
     f: &CSiftF2Rel,
     schema: &CF2tColSchema,
-    p: *const crate::f2d_storage_ffi::abi_structs::CSiftPart,
+    p: *const crate::f2::storage::abi::structs::CSiftPart,
     g: u32,
     dv: *const CDv,
     pend: &[u64],
@@ -537,7 +535,7 @@ pub fn sql_f2_array_layout(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
                     // SAFETY: `v.hdr` is valid.
                     let v_nrows = unsafe { u32::from((*v.hdr).nrows) };
                     if !ok || lay.n_parents != v_nrows || lay.n_elems != clen as u32 {
-                        return Err(crate::f2d_storage_ffi::corrupt_err(format!(
+                        return Err(crate::f2::storage::common::corrupt_err(format!(
                             "Granule {g}: the lengths of column {col} do not give the elements of column {c}."
                         )));
                     }
@@ -548,7 +546,7 @@ pub fn sql_f2_array_layout(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
                         let (bo, oo) =
                             unsafe { (*lay.block_elem_off.add(b as usize), *lay.offsets.add(idx)) };
                         if bo != oo {
-                            return Err(crate::f2d_storage_ffi::corrupt_err(format!(
+                            return Err(crate::f2::storage::common::corrupt_err(format!(
                                 "Granule {g}: block {b} of column {col} starts at element {bo}, not {oo}."
                             )));
                         }
@@ -560,7 +558,7 @@ pub fn sql_f2_array_layout(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
                                 != *lay.lengths.add(r)
                         };
                         if bad {
-                            return Err(crate::f2d_storage_ffi::corrupt_err(format!(
+                            return Err(crate::f2::storage::common::corrupt_err(format!(
                                 "Granule {g}: row {r} of column {col} has offsets that are not its length."
                             )));
                         }

@@ -27,24 +27,23 @@ use super::source::{
     derived_granule_span, derived_is_slice, derived_payload_base_granule, derived_payload_slot,
     preagg_dv_current,
 };
-use crate::am_table_ffi::col_api::SiftColSchema;
-use crate::f2_derived_compact_ffi::SiftPartDesc;
-use crate::f2_part_l0_ffi::zone_verdict::SiftColDef;
-use crate::f2c_preagg_derived_ffi::derived_abi::{SiftDerivedLinkHeader, SiftDerivedRecord};
-use crate::f2c_preagg_derived_ffi::derived_demand_ffi::sift_derived_same_base;
-use crate::f2e_f2agg_ffi::abi_readers::gds_nrows;
-use crate::f2e_f2agg_ffi::host_free_ptr;
-use crate::f2e_f2agg_ffi::preagg_elem::preds::sift_agg_preagg_pred_on_dim;
-use crate::f2e_f2agg_ffi::preagg_elem_month::CSiftF2GranOffer;
+use crate::f2::agg::abi_readers::gds_nrows;
+use crate::f2::agg::common::{host_free_ptr, sift_host_pg_mcxt_delete, sift_host_pg_mcxt_reset};
+use crate::f2::agg::preagg::elem::preds::sift_agg_preagg_pred_on_dim;
+use crate::f2::agg::preagg::elem_month::CSiftF2GranOffer;
+use crate::f2::agg::source::qual_dim::sift_r3_rs_preagg_stored_implied_preds;
+use crate::f2::preagg::derived_abi::{SiftDerivedLinkHeader, SiftDerivedRecord};
+use crate::f2::preagg::derived_demand::sift_derived_same_base;
+use crate::f2::storage::abi::SiftPartDesc;
+use crate::f2::storage::granule::part::read_exports::sift_r3_part_granule_dir;
+use crate::f2::storage::l0::delvec::dv_delta_exports::sift_r3_dvd_deserialize;
+use crate::f2::storage::l0::delvec::dv_exports::sift_dv_granule;
+use crate::f2::storage::l0::zone_verdict::SiftColDef;
+use crate::f2::storage::part::base::format_exports::sift_r3_part_open_desc;
+use crate::f2::storage::part::base::read::sift_r3_part_read_section;
 use crate::r3_aex_ffi::agg_abi::CSiftAggSpec;
-use crate::r3_core_ffi::horizon::{sift_horizon_read_unguard, sift_rs_r3_horizon_read_guard};
-use crate::r3_f2_gp_ffi::delvec_ffi::dv_delta_exports::sift_r3_dvd_deserialize;
-use crate::r3_f2_gp_ffi::delvec_ffi::dv_exports::sift_dv_granule;
-use crate::r3_f2_gp_ffi::f2_part_ffi::format_exports::sift_r3_part_open_desc;
-use crate::r3_f2_gp_ffi::f2_part_ffi::read::sift_r3_part_read_section;
-use crate::r3_f2_gp_ffi::granule_part_ffi::read_exports::sift_r3_part_granule_dir;
-use crate::r3_f2as_ffi::agg_qual_dim::sift_r3_rs_preagg_stored_implied_preds;
-use crate::r3_f2as_ffi::{sift_host_pg_mcxt_delete, sift_host_pg_mcxt_reset};
+use crate::sys::crt::horizon::{sift_horizon_read_unguard, sift_rs_r3_horizon_read_guard};
+use crate::table::col::api::SiftColSchema;
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_stored_note_open(stored: *mut CSiftPreaggStored) {
@@ -124,7 +123,7 @@ unsafe extern "C" fn ensure_ledger_cb(arg: *mut c_void) {
                 0,
                 err,
             );
-            if sr.granularity != SIFT_PREAGG_GLOBAL && has_dir {
+            if sr.granularity != SIFT_PREAGG_GLOBAL as u32 && has_dir {
                 let mut cur: *mut c_void = ptr::null_mut();
                 sift_pg_pp_call_c(
                     20,
@@ -237,7 +236,7 @@ pub(crate) unsafe fn stored_ensure_ledger_inner(
             return false;
         }
         sr.binding = full;
-        let mut gr = crate::r3_f2as_ffi::pg_req::SiftF2AsPgReq::sub(19)
+        let mut gr = crate::f2::agg::leaf::pg_req::SiftF2AsPgReq::sub(19)
             .p(0, sr.index)
             .p(1, (ensure_ledger_cb as *const ()).cast_mut().cast())
             .p(2, stored.cast())
@@ -249,7 +248,7 @@ pub(crate) unsafe fn stored_ensure_ledger_inner(
                     .cast(),
             );
         let old_g = pg_mcxt_switch(sr.open_cx);
-        let gst = crate::r3_f2as_ffi::pg_req::f2_ext_err(9, &mut gr, err);
+        let gst = crate::f2::agg::leaf::pg_req::f2_ext_err(9, &mut gr, err);
         pg_mcxt_switch(old_g);
         if gst != sift_abi::SiftStatus::Ok || !gr.b[0] {
             sr.cursor = ptr::null_mut();
@@ -261,7 +260,6 @@ pub(crate) unsafe fn stored_ensure_ledger_inner(
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_stored_ensure_ledger(stored: *mut CSiftPreaggStored) -> bool {
     // SAFETY: runs inside PG FFI frame.
     unsafe {
@@ -500,7 +498,6 @@ pub(crate) unsafe fn stored_residual_inner(
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_stored_residual(
     stored: *const CSiftPreaggStored,
     spec: *const CSiftAggSpec,
@@ -754,10 +751,10 @@ unsafe fn stored_dv(
         let batch_dv = (rr.link.flags & SIFT_DERIVED_BATCH_DV) != 0;
         let mut dv_io: *const c_void = ptr::null();
         if !has_err(err) && !part.is_null() {
-            let ph = &*part.cast::<crate::f2d_storage_ffi::abi::CPartHeaderData>();
+            let ph = &*part.cast::<crate::f2::storage::abi::base::CPartHeaderData>();
             let oh = &*or
                 .part
-                .cast::<crate::f2d_storage_ffi::abi::CPartHeaderData>();
+                .cast::<crate::f2::storage::abi::base::CPartHeaderData>();
             let (ng, nrows) = if batch_dv {
                 (ph.ngranules, ph.nrows)
             } else {
@@ -808,7 +805,7 @@ pub(crate) unsafe fn part_baseline_inner(
         if has_err(err) || part.is_null() {
             return ptr::null();
         }
-        let ph = &*part.cast::<crate::f2d_storage_ffi::abi::CPartHeaderData>();
+        let ph = &*part.cast::<crate::f2::storage::abi::base::CPartHeaderData>();
         if (rr.link.flags & SIFT_DERIVED_BATCH_DV) != 0 {
             if ph.ngranules != ng {
                 return ptr::null();

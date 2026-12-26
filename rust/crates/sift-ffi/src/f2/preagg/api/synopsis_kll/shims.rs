@@ -2,10 +2,7 @@
 
 use super::*;
 
-#[inline]
-pub(super) unsafe fn sift_f2c_current_mem_ctx() -> *mut HostMemCtx {
-    unsafe { (crate::f2::preagg::pdl_pg::preagg_core::sift_f2c_current_mem_ctx()).cast() }
-}
+pub(super) use crate::f2::preagg::api::am_bridge::sift_f2c_current_mem_ctx;
 #[inline]
 pub(super) unsafe fn sift_derived_identity(
     base: *const super::super::abi::CDerivedBase,
@@ -36,46 +33,11 @@ pub(super) unsafe fn sift_host_preagg_kll_open(
     }
 }
 
-#[inline]
-pub(super) unsafe fn sift_part_section_length(
-    rel: *mut c_void,
-    part: *const c_void,
-    sec: *const crate::r3_f2_gp_ffi::f2_part_ffi::CSecDirEntry,
-) -> u64 {
-    unsafe {
-        crate::r3_f2_gp_ffi::f2_part_ffi::api::sift_part_section_length(rel, part, sec.cast())
-    }
-}
+pub(super) use crate::f2::preagg::api::engine_v2::sift_part_section_length;
 
-#[inline]
-pub(super) unsafe fn sift_part_read_section_bytes(
-    rel: *mut c_void,
-    part: *const c_void,
-    sec: *const crate::r3_f2_gp_ffi::f2_part_ffi::CSecDirEntry,
-    off: u64,
-    len: u64,
-    dst: *mut c_void,
-) {
-    unsafe {
-        crate::r3_f2_gp_ffi::f2_part_ffi::api::sift_part_read_section_bytes(
-            rel,
-            part,
-            sec.cast(),
-            off,
-            len,
-            dst,
-        )
-    }
-}
+pub(super) use crate::f2::preagg::api::am_bridge::sift_part_read_section_bytes;
 
-#[inline]
-pub(super) unsafe fn sift_part_open_desc(
-    rel: *mut c_void,
-    desc: *const SiftPartDesc,
-    part_id: u32,
-) -> *mut c_void {
-    unsafe { crate::r3_f2_gp_ffi::f2_part_ffi::api::sift_part_open_desc(rel, desc.cast(), part_id) }
-}
+pub(super) use crate::f2::preagg::api::am_bridge::sift_part_open_desc;
 
 #[inline]
 pub(super) unsafe fn sift_col_meta_read_tail(
@@ -85,8 +47,8 @@ pub(super) unsafe fn sift_col_meta_read_tail(
     tail_len_out: *mut usize,
 ) -> super::super::abi::CColMetaPageData {
     unsafe {
-        crate::f2::preagg::pod_cast(
-            crate::f2d_storage_ffi::f2_meta_plan_ffi::sift_col_meta_read_tail(
+        crate::f2::preagg::common::pod_cast(
+            crate::f2::storage::meta::plan::sift_col_meta_read_tail(
                 rel,
                 tail_buf.cast(),
                 tail_cap,
@@ -98,7 +60,7 @@ pub(super) unsafe fn sift_col_meta_read_tail(
 
 #[inline]
 pub(super) unsafe fn sift_plan_cache_get(rel: *mut c_void, mcxt: *mut c_void) -> *const c_void {
-    unsafe { (crate::f2d_storage_ffi::f2_cache_ffi::sift_plan_cache_get(rel, mcxt)).cast() }
+    unsafe { (crate::f2::storage::root::cache::sift_plan_cache_get(rel, mcxt)).cast() }
 }
 
 #[inline]
@@ -128,8 +90,8 @@ pub(super) unsafe fn sift_agg_preagg_visible_parts(
     att_bloom: u64,
 ) -> CPreaggVisibleParts {
     unsafe {
-        crate::f2::preagg::pod_cast(
-            crate::f2e_f2agg_ffi::preagg_core_ffi::source::sift_agg_preagg_visible_parts(
+        crate::f2::preagg::common::pod_cast(
+            crate::f2::agg::preagg::core::source::sift_agg_preagg_visible_parts(
                 heap,
                 base,
                 snap,

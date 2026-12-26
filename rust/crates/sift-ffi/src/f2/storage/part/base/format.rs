@@ -6,17 +6,17 @@ use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::f2d_storage_ffi::abi::{CExtent, CPartDesc};
-use crate::r3_f2_gp_ffi::f2_part_ffi::dyn_part::dyn_part_build_sec_impl;
-use crate::r3_f2_gp_ffi::f2_part_ffi::format_abi::*;
-use crate::r3_f2_gp_ffi::f2_part_ffi::wide_write::{sift_wide_should_write, wide_write_impl};
-use crate::r3_f2_gp_ffi::f2_part_ffi::{
+use crate::f2::storage::abi::base::{CExtent, CPartDesc};
+use crate::f2::storage::abi::granule_gp::{sift_r3_mcxt_current, sift_r3_mcxt_switch};
+use crate::f2::storage::part::base::dyn_part::dyn_part_build_sec_impl;
+use crate::f2::storage::part::base::format_abi::*;
+use crate::f2::storage::part::base::wide_write::{sift_wide_should_write, wide_write_impl};
+use crate::f2::storage::part::base::{
     CSecDirEntry, CWideMeta, SIFT_PAGE_PAYLOAD, SIFT_PART_FLAG_INLINE_STREAM,
     SIFT_SEC_FLAG_BLOCKED, SIFT_SEC_FLAG_COMPRESSED, SIFT_SEC_FLAG_INLINE, SIFT_SEC_FLAG_NO_CRC,
     part_extents, part_extlist_pages, part_header_blk, part_nextlist_pages, part_part_gen,
     part_part_id, part_total_extents, sift_r3_part_crc32c,
 };
-use crate::r3_f2_gp_ffi::granule_abi::{sift_r3_mcxt_current, sift_r3_mcxt_switch};
 
 pub(crate) unsafe fn bulk_finish_with_point(
     bw: *mut c_void,
@@ -35,17 +35,17 @@ pub(crate) unsafe fn bulk_finish_with_point(
         unsafe { sift_r3_pf_bulk_finish_try(bw, run, eb) }
     })
 }
-use crate::r3_f2_gp_ffi::granule_part_ffi::write_abi::{
+use crate::f2::storage::common::{
+    corrupt_err, err_from_buf, invalid_err, limit_err, maxalign_u64, range_within, scope_alloc,
+    scope_free, unsupported_err,
+};
+use crate::f2::storage::granule::part::write_abi::{
     CPartAdmission, CPartIn, CSecInput, CTidIndexEntry, SEC_AGG_TOTALS, SEC_COL_STATS,
     SEC_DERIVED_LIST, SEC_DICTS, SEC_GRANULE_DIR, SEC_GRANULE_TSTRIDE, SEC_KEY_MARKS, SEC_KLL,
     SEC_MERGEABLE_STATS, SEC_POINT, SEC_PREAGG, SEC_RANGE_ZONES, SEC_SCHEMA, SEC_SCHEMA_DEFAULTS,
     SEC_SKIP_INDEX, SEC_TID_INDEX, SEC_TID_OFFSETS, SEC_UNIQUE_FILTER, SEC_VARIANT_EXC,
 };
-use crate::r3_f2_gp_ffi::rowbuf_ffi::sift_r3_rb_ctx_delete;
-use crate::r3_f2_gp_ffi::{
-    corrupt_err, err_from_buf, invalid_err, limit_err, maxalign_u64, range_within, scope_alloc,
-    scope_free, unsupported_err,
-};
+use crate::f2::storage::l0::rowbuf::sift_r3_rb_ctx_delete;
 
 #[inline]
 fn relname_str(rel: *mut c_void) -> String {
@@ -81,7 +81,7 @@ fn section_inlinable(tag: u16) -> bool {
             | SEC_TID_OFFSETS
             | SEC_GRANULE_TSTRIDE
             | SEC_VARIANT_EXC
-            | crate::r3_f2_gp_ffi::f2_part_ffi::SEC_WIDE_STREAMS
+            | crate::f2::storage::part::base::SEC_WIDE_STREAMS
             | SEC_DYN_JSONB
             | SEC_PREAGG
             | SEC_POINT
@@ -91,7 +91,7 @@ fn section_inlinable(tag: u16) -> bool {
             | SEC_COL_STATS
             | SEC_MERGEABLE_STATS
             | SEC_SCHEMA_DEFAULTS
-            | crate::r3_f2_gp_ffi::granule_part_ffi::write_abi::SEC_ZONES
+            | crate::f2::storage::granule::part::write_abi::SEC_ZONES
             | SEC_RANGE_ZONES
             | SEC_DERIVED_LIST
             | SEC_AGG_TOTALS
@@ -111,7 +111,8 @@ fn extent_reserve(secs: &[CSecInput]) -> u64 {
             stream += maxalign_u64(s.len);
         }
     }
-    SIFT_INLINE_EXTENT_RESERVE.min(payload_pages(stream) * core::mem::size_of::<CExtent>() as u64)
+    u64::from(SIFT_INLINE_EXTENT_RESERVE)
+        .min(payload_pages(stream) * core::mem::size_of::<CExtent>() as u64)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -345,7 +346,7 @@ pub(crate) fn part_write_header_page_impl(
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe {
-        sift_r3_pf_page_init_part(page, SIFT_PT_PARTHDR, pin.part_gen, pin.part_id);
+        sift_r3_pf_page_init_part(page, SIFT_PT_PARTHDR as u16, pin.part_gen, pin.part_id);
         let pdata = sift_r3_pf_page_data(page);
         let h = &mut *pdata.cast::<CPartHeaderData>();
         init_part_hdr(
@@ -707,7 +708,7 @@ fn open_packed_impl(
         || !unsafe { sift_r3_pf_page_sum_ok(page) }
         || pp.version != SIFT_PACKED_VERSION
         || pp.nslots == 0
-        || pp.nslots > SIFT_PACKED_MAX_SLOTS
+        || pp.nslots > SIFT_PACKED_MAX_SLOTS as u16
         || (pp.used_end as u32) > used
     {
         return Err(corrupt_err(format!(
@@ -797,7 +798,7 @@ fn open_at_impl(
             rel,
             page,
             header_blk,
-            SIFT_PT_PARTHDR,
+            SIFT_PT_PARTHDR as u16,
             part_gen,
             SIFT_PART_ID_ANY,
             &mut eb,
@@ -851,5 +852,4 @@ fn add_piece(ext: *mut CExtent, next: &mut c_int, start: u32, nblocks: u32) {
 
 #[path = "format_exports/mod.rs"]
 pub mod format_exports;
-#[allow(unused_imports)]
 pub use format_exports::*;

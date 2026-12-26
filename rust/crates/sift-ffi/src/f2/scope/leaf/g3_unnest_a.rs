@@ -1,38 +1,21 @@
 //! Rust leaf wrappers & migrated orchestration for `r3_f2su_ffi::unnest_*` (part A, replacing `f2_agg_pg_unnest.c`).
-#![allow(unused_imports, dead_code)]
 
-use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 
-use sift_abi::agg::{
-    SAGG_C_F64, SAGG_C_TEXT, SAGG_COUNT_STAR, SIFT_CELL_INT, SIFT_VEC_LEN, SIFT_VEC_WORDS,
-    SVEC_DATUM, SVEC_STRVIEW,
-};
-use sift_abi::col::SIFT_COLS_INT;
-use sift_abi::pg::{
-    BOOLOID, BYTEAOID, FLOAT8OID, INT2OID, INT4OID, INT8OID, INVALID_BUFFER, JSONBOID, TEXTOID,
-};
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{SiftErrBuf, SiftStatus};
 
-use crate::agg_exec_f2_ffi::{CSiftBatchSel, CSiftStrView, CSiftVec};
-use crate::f2_part_l0_ffi::zone_verdict::{SiftColPred, SiftColValue};
-use crate::f2e_f2agg_ffi::leaf_bridge::{
-    A_ARRAY_OP, A_DATUM_OP, A_ENV_GLOBALS, A_ERR_OP, A_FUNC_TZ_OP, A_MCXT_QUERY, A_MEM_ALLOC,
-    A_NODE_UNPACK, A_REL_META, A_STAT_PHASE, A_STORE_META, A_STR_NODE, A_TYPE_OP, F2AggLeafArgs,
-    call_a, call_b, call_c, pg_list_len, pg_list_nth, pg_list_nth_int, pg_mcxt_alloc,
+use crate::agg_core::exec::{CSiftBatchSel, CSiftVec};
+use crate::f2::scope::unnest::run::abi::{
+    CSiftAggCol, CSiftAggInCol, CSiftColPrune, CSiftUnLayout, CUNodeInfo, CUnLeaves, CUnRun,
+};
+use crate::f2::storage::leaf_bridge::{
+    A_DATUM_OP, A_ENV_GLOBALS, A_ERR_OP, A_NODE_UNPACK, A_REL_META, A_STAT_PHASE, A_STORE_META,
+    A_TYPE_OP, F2AggLeafArgs, call_a, call_b, call_c, pg_list_nth_int, pg_mcxt_alloc,
     pg_mcxt_current, pg_mcxt_parent, pg_mcxt_switch, pg_repalloc0,
 };
-use crate::r3_aex_ffi::agg_abi::{
-    CSiftAggExt, CSiftAggPipe, CSiftAggPipeGate, CSiftAggScanStats, CSiftAggSpec, CSiftAggXElem,
-};
+use crate::r3_aex_ffi::agg_abi::{CSiftAggPipe, CSiftAggScanStats, CSiftAggSpec, CSiftAggXElem};
 use crate::r3_aex_ffi::unnest_plan_ffi::CSiftUnEmit;
-use crate::r3_aex_ffi::unnest_test::CSiftAggStreamIn;
-use crate::r3_f2su_ffi::unnest_run::abi::{
-    CSiftAggCol, CSiftAggInCol, CSiftColPrune, CSiftParPlan, CSiftStarPush, CSiftUnLayout,
-    CUHeapIter, CUNodeInfo, CUnLeaves, CUnRun,
-};
-
-use crate::f2::agg::consts::C_COLLATION_OID;
 
 pub(crate) unsafe fn u_pg_node_unpack(n: *const c_void, strip_relabel: bool, o: *mut CUNodeInfo) {
     unsafe { ptr::write_bytes(o, 0, 1) };
@@ -288,18 +271,12 @@ pub(crate) unsafe fn u_pg_map_begin(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        crate::f2e_f2agg_ffi::map_cover_ffi::lifecycle::sift_rs_map_preagg_begin(
-            u.cast(),
-            out.cast(),
-            err,
-        )
+        crate::f2::agg::map::cover::lifecycle::sift_rs_map_preagg_begin(u.cast(), out.cast(), err)
     }
 }
 
 pub(crate) unsafe fn u_pg_map_end(map: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
-    unsafe {
-        crate::f2e_f2agg_ffi::map_cover_ffi::lifecycle::sift_rs_map_preagg_end(map.cast(), err)
-    }
+    unsafe { crate::f2::agg::map::cover::lifecycle::sift_rs_map_preagg_end(map.cast(), err) }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -411,7 +388,7 @@ pub(crate) unsafe fn u_pg_elem_eval(
     ev: *const CSiftVec,
     lo: u32,
     hi: u32,
-    in_p: *const crate::agg2_planner_ffi::unnest_core::CSiftUnnestIn,
+    in_p: *const crate::agg_core::plan::unnest_core::CSiftUnnestIn,
     keep: *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {

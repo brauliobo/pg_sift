@@ -10,11 +10,8 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_agg::scan::table_dict_leaves_mask;
 use sift_vec::{VEC_LEN, VEC_WORDS};
 
-use crate::f2_source::agg_datum_sink::{
-    sift_f2_agg_can_part_dict, sift_f2_agg_flush_grans, sift_f2_agg_scan_leaves,
-};
-use crate::f2_source::agg_qual_dim::sift_r3_rs_agg_dyn_preds;
-use crate::f2_source::pg_leaf::{
+use crate::f2::agg::common::{err_failed, err_status, finish_out, host_alloc_in};
+use crate::f2::agg::leaf::pg_leaf::{
     CSiftStoreScanOpts, rd_off, sift_f2as_pg_agg_dict_leaves, sift_f2as_pg_agg_ext_preds,
     sift_f2as_pg_agg_fold_batch_begin, sift_f2as_pg_agg_fold_slice, sift_f2as_pg_agg_par_attach,
     sift_f2as_pg_agg_preagg_setup, sift_f2as_pg_agg_recheck_row, sift_f2as_pg_agg_rows_bound_leaf,
@@ -25,15 +22,17 @@ use crate::f2_source::pg_leaf::{
     sift_f2as_pg_preagg_try_granule_fn, sift_f2as_pg_store_open, sift_f2as_pg_store_scan_open,
     sift_f2as_pg_store_scan_sink, sift_f2as_pg_vet_begin, sift_f2as_pg_vet_end, wr_off,
 };
-use crate::f2_source::proj_host_store::CSiftStoreQuals;
-use crate::f2_source::{err_failed, err_status, finish_out};
-use crate::f2d_storage_ffi::abi::{CColPred, CColValue};
-use crate::f2d_storage_ffi::abi_structs::CSiftF2Store;
-use crate::f2e_f2agg_ffi::host_alloc_in;
+use crate::f2::agg::proj::host_store::CSiftStoreQuals;
+use crate::f2::agg::source::datum_sink::{
+    sift_f2_agg_can_part_dict, sift_f2_agg_flush_grans, sift_f2_agg_scan_leaves,
+};
+use crate::f2::agg::source::qual_dim::sift_r3_rs_agg_dyn_preds;
+use crate::f2::storage::abi::base::{CColPred, CColValue};
+use crate::f2::storage::abi::structs::CSiftF2Store;
 use crate::r3_aex_ffi::topn_rows::sift_agg_rows_bound;
 
 use crate::agg_core::consts::SIFT_AGG_SCORE_ATTNO;
-use crate::f2_source::consts::{
+use crate::f2::agg::consts::{
     AGG_COL_SIZE, AGG_SCAN_SIZE, OFF_AC_CLS, OFF_AC_LEAF, OFF_AS_BS, OFF_AS_COLS, OFF_AS_EMIT,
     OFF_AS_GRANS, OFF_AS_GROUP, OFF_AS_HOST, OFF_AS_IS_TABLE, OFF_AS_MEMBERS, OFF_AS_NCOLS,
     OFF_AS_PIPE, OFF_AS_ROUTER, OFF_AS_ROWS, OFF_AS_ROWS_REL, OFF_AS_ROWS_SNAP,
@@ -333,6 +332,24 @@ unsafe fn scope_table_unit_quals(
     true
 }
 
+unsafe fn scan_prune_inputs(
+    o: &mut CSiftStoreScanOpts,
+    spec: *const c_void,
+    rel: *mut c_void,
+    star: *mut c_void,
+    stats: *mut c_void,
+    err: *mut SiftErrBuf,
+) -> bool {
+    let zones = unsafe { sift_f2as_pg_agg_zone_tests(spec, rel, star, &mut o.nzones, stats, err) };
+    o.zones = zones.cast();
+    if err_failed(err) {
+        return false;
+    }
+    let preds = (&raw mut o.dyn_preds).cast();
+    let _ = unsafe { sift_r3_rs_agg_dyn_preds(spec, rel, &mut o.ndyn_preds, preds, err) };
+    !err_failed(err)
+}
+
 /// # Safety
 /// `s`, `rel`, `quals`, `snap`, `star`, `err` must be valid per the C-ABI contract.
 pub(crate) unsafe extern "C" fn sift_r3_rs_agg_scan_table_morsels(
@@ -409,15 +426,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_agg_scan_table_morsels(
             return;
         }
         unsafe { table_set_bound(s, o) };
-        o.zones =
-            unsafe { sift_f2as_pg_agg_zone_tests(spec, rel, star, &mut o.nzones, stats, err) };
-        if err_failed(err) {
-            return;
-        }
-        let _ = unsafe {
-            sift_r3_rs_agg_dyn_preds(spec, rel, &mut o.ndyn_preds, &mut o.dyn_preds, err)
-        };
-        if err_failed(err) {
+        if !unsafe { scan_prune_inputs(o, spec, rel, star, stats, err) } {
             return;
         }
         let emit = unsafe { rd_off::<*const c_void>(s, OFF_AS_EMIT) };
@@ -451,9 +460,9 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_agg_scan_table_morsels(
             };
         unsafe { wr_off(s, OFF_AS_PREAGG, preagg) };
         o.gran_sink = if !preagg.is_null() {
-            unsafe { sift_f2as_pg_preagg_try_granule_fn() }
+            unsafe { sift_f2as_pg_preagg_try_granule_fn().cast_mut() }
         } else {
-            ptr::null()
+            ptr::null_mut()
         };
         o.gran_arg = preagg;
         let sc = unsafe { sift_f2as_pg_store_scan_open(o, err) };
@@ -539,15 +548,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_agg_scan_table_run(
         let reads = use_q.possible
             && (pipe.is_null() || !unsafe { sift_f2as_pg_agg_star_joins_none(star) });
         o.leaves = unsafe { sift_f2_agg_scan_leaves(s, &mut o.nleaves) };
-        o.zones =
-            unsafe { sift_f2as_pg_agg_zone_tests(spec, rel, star, &mut o.nzones, stats, err) };
-        if err_failed(err) {
-            return;
-        }
-        let _ = unsafe {
-            sift_r3_rs_agg_dyn_preds(spec, rel, &mut o.ndyn_preds, &mut o.dyn_preds, err)
-        };
-        if err_failed(err) {
+        if !unsafe { scan_prune_inputs(&mut o, spec, rel, star, stats, err) } {
             return;
         }
         unsafe { table_merge_ext(spec, rel, store, &mut o, err) };
@@ -560,7 +561,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_agg_scan_table_run(
             return;
         }
         if next_chunk.is_null() && unsafe { sift_f2_agg_can_part_dict(s) } {
-            o.part_dict_sink = unsafe { sift_f2as_pg_part_dict_offer_fn() };
+            o.part_dict_sink = unsafe { sift_f2as_pg_part_dict_offer_fn().cast_mut() };
         }
         let rows = unsafe { rd_off::<*mut c_void>(s, OFF_AS_ROWS) };
         let group = unsafe { rd_off::<*mut c_void>(s, OFF_AS_GROUP) };
@@ -587,7 +588,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_agg_scan_table_run(
                     o.npreds,
                     &mut o.skip_gens,
                     &mut o.nskip_gens,
-                    &mut o.plan,
+                    (&raw mut o.plan).cast(),
                     err,
                 )
             };
@@ -596,7 +597,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_agg_scan_table_run(
             }
             unsafe { wr_off(s, OFF_AS_PREAGG, pa) };
             if !pa.is_null() {
-                o.gran_sink = unsafe { sift_f2as_pg_preagg_try_granule_fn() };
+                o.gran_sink = unsafe { sift_f2as_pg_preagg_try_granule_fn().cast_mut() };
                 o.gran_arg = pa;
             }
         }
@@ -630,7 +631,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_agg_scan_table_run(
                     *stats.cast::<u8>().add(OFF_STATS_CHUNKS).cast::<u64>() += 1;
                     *stats.cast::<u8>().add(OFF_STATS_BRIDGE_TIDS).cast::<u64>() += ntids;
                 }
-                o.bridge = bridge;
+                o.bridge = bridge.cast();
                 unsafe { sift_f2as_pg_store_scan_sink(&o, sink_fn, s, err) };
                 if err_failed(err) {
                     return;
@@ -717,7 +718,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_agg_fold_begin(
                 return ptr::null_mut();
             }
             let sc = unsafe {
-                rd_off::<*const crate::f2d_storage_ffi::abi_structs::CSiftColSchema>(
+                rd_off::<*const crate::f2::storage::abi::structs::CSiftColSchema>(
                     cr,
                     OFF_COLREL_SCHEMA,
                 )
@@ -877,15 +878,15 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_agg_fold_end(
     err_status(err)
 }
 
-pub(crate) use crate::f2_source::agg_read::{
+pub(crate) use crate::f2::agg::source::read::{
     sift_r3_rs_f2agg_begin, sift_r3_rs_f2agg_end, sift_r3_rs_f2agg_entry_meets_time,
     sift_r3_rs_f2agg_granule, sift_r3_rs_f2agg_granule_begin, sift_r3_rs_f2agg_granule_tids_rows,
     sift_r3_rs_f2agg_granule_views_rows, sift_r3_rs_f2agg_part_close,
     sift_r3_rs_f2agg_part_meets_time, sift_r3_rs_f2agg_part_open, sift_r3_rs_f2agg_pending,
     sift_r3_rs_f2agg_time_window,
 };
-pub(crate) use crate::f2_source::agg_read_ext::{
+pub(crate) use crate::f2::agg::source::read_ext::{
     f2agg_part_why, sift_r3_rs_f2agg_fetch, sift_r3_rs_f2agg_slab, sift_r3_rs_f2agg_vet,
     sift_r3_rs_f2agg_zones,
 };
-pub(crate) use crate::f2_source::agg_scan_arms::sift_r3_rs_agg_scan_set_rows_bound;
+pub(crate) use crate::f2::agg::source::scan_arms::sift_r3_rs_agg_scan_set_rows_bound;

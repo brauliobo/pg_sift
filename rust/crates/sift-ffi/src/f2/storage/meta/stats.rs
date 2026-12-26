@@ -2,12 +2,11 @@
 //! replacing `src/col/f2/stats.c`.
 
 use core::ffi::{c_char, c_void};
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
-use crate::f2_store::common::{host_palloc, host_pfree};
+use crate::f2::storage::common::{host_palloc, host_pfree};
 #[cfg(feature = "host-pg")]
-use crate::f2_store::meta::mstats::{
+use crate::f2::storage::meta::mstats::{
     SiftMStatsC, SiftMStatsNdv, sift_mstats_col_ndv, sift_mstats_ndv_estimate,
     sift_mstats_ndv_merge, sift_mstats_open,
 };
@@ -90,13 +89,7 @@ pub struct SiftColStatsBuilder {
     col: *mut ColAcc,
 }
 
-#[inline]
-const fn mix64(mut x: u64) -> u64 {
-    x = x.wrapping_add(0x9E37_79B9_7F4A_7C15);
-    x = (x ^ (x >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
-    x = (x ^ (x >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
-    x ^ (x >> 31)
-}
+use crate::f2::storage::meta::mstats::mix64;
 
 #[inline]
 fn ndv_add_hash(s: &mut SiftNdvSketch, h: u64) {

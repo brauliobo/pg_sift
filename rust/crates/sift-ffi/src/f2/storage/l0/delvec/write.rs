@@ -6,9 +6,11 @@ use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::f2d_storage_ffi::abi::{CExtent, CGranuleDesc, CPartDesc};
-use crate::f2d_storage_ffi::granule_abi::sift_f2d_gran_part_desc_crc;
-use crate::r3_f2_gp_ffi::delvec_ffi::{
+use crate::f2::storage::abi::base::{CExtent, CGranuleDesc, CPartDesc};
+use crate::f2::storage::abi::granule::sift_f2d_gran_part_desc_crc;
+use crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current;
+use crate::f2::storage::common::{err_from_buf, limit_err, maxalign, status_from_eb};
+use crate::f2::storage::l0::delvec::{
     CDv, CDvCoverage, CDvGran, CDvGranuleEntry, CDvHeaderData, CDvOps, CDvQPage, CDvStream,
     CDvWriteFn, CDvXmaxEntry, DESC_DV_BLK_OFF, DESC_DV_GEN_OFF, DESC_DV_MAX_XID_OFF,
     DESC_DV_NBLOCKS_OFF, DESC_FLAGS_OFF, DESC_NDEAD_OFF, DESC_SEC_FLAGS_OFF,
@@ -24,9 +26,7 @@ use crate::r3_f2_gp_ffi::delvec_ffi::{
     sift_r3_dv_ops_fxid, sift_r3_dv_set_meta_try, sift_r3_dv_test_fail_replace,
     sift_r3_dv_write_fn_try,
 };
-use crate::r3_f2_gp_ffi::granule_abi::sift_r3_mcxt_current;
-use crate::r3_f2_gp_ffi::rowbuf_ffi::sift_r3_rb_alloc;
-use crate::r3_f2_gp_ffi::{err_from_buf, limit_err, maxalign, status_from_eb};
+use crate::f2::storage::l0::rowbuf::sift_r3_rb_alloc;
 
 const PAY_LEAD: usize = 8;
 
@@ -551,7 +551,7 @@ fn dv_write_streams_body_impl(
         gen_id: 0,
         part_id: 0,
         _pad2: 0,
-    }; MAX_GENERIC_XLOG_PAGES];
+    }; MAX_GENERIC_XLOG_PAGES as usize];
     let mut nq = 0usize;
     let flush_q = |q: &[CDvQPage], nq: &mut usize| -> Result<(), SiftError> {
         if *nq > 0 {
@@ -581,7 +581,10 @@ fn dv_write_streams_body_impl(
         let old_dv_blk = unsafe { *desc_u32_mut(desc, DESC_DV_BLK_OFF) };
         // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
         let fail = unsafe { sift_r3_dv_test_fail_replace(old_dv_blk) };
-        if npages > SIFT_FSM_MAX_EXTENT {
+        // SAFETY: every caller keeps `from + chunk <= len` within `bytes`.
+        let page =
+            |blk, from, chunk| unsafe { make_dv_qpage(blk, bytes, from, chunk, s.dv_gen, part_id) };
+        if npages > SIFT_FSM_MAX_EXTENT as u32 {
             let mut exts = vec![
                 CExtent {
                     start: 0,
@@ -658,20 +661,10 @@ fn dv_write_streams_body_impl(
                     } else {
                         0
                     };
-                    if nq == MAX_GENERIC_XLOG_PAGES {
+                    if nq == MAX_GENERIC_XLOG_PAGES as usize {
                         flush_q(&q, &mut nq)?;
                     }
-                    // SAFETY: `from <= len` within `bytes`.
-                    q[nq] = unsafe {
-                        make_dv_qpage(
-                            ext.start + p,
-                            bytes,
-                            from as usize,
-                            chunk,
-                            s.dv_gen,
-                            part_id,
-                        )
-                    };
+                    q[nq] = page(ext.start + p, from as usize, chunk);
                     nq += 1;
                     from += chunk as u64;
                 }
@@ -682,7 +675,7 @@ fn dv_write_streams_body_impl(
                 *desc_u32_mut(desc, DESC_DV_NBLOCKS_OFF) = total_blocks;
             }
         } else {
-            let capacity = npages + u32::from(npages > 1 && npages < SIFT_FSM_MAX_EXTENT);
+            let capacity = npages + u32::from(npages > 1 && npages < SIFT_FSM_MAX_EXTENT as u32);
             let mut ext = CExtent {
                 start: 0,
                 nblocks: 0,
@@ -706,20 +699,10 @@ fn dv_write_streams_body_impl(
             for p in 0..capacity {
                 let from = (len as u64).min(payload_bytes(p as u64)) as u32;
                 let chunk = ((len - from) as u64).min(SIFT_PAGE_PAYLOAD as u64) as u32;
-                if nq == MAX_GENERIC_XLOG_PAGES {
+                if nq == MAX_GENERIC_XLOG_PAGES as usize {
                     flush_q(&q, &mut nq)?;
                 }
-                // SAFETY: `from <= len` within `bytes`.
-                q[nq] = unsafe {
-                    make_dv_qpage(
-                        ext.start + p,
-                        bytes,
-                        from as usize,
-                        chunk,
-                        s.dv_gen,
-                        part_id,
-                    )
-                };
+                q[nq] = page(ext.start + p, from as usize, chunk);
                 nq += 1;
             }
             // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
@@ -741,14 +724,15 @@ fn dv_write_streams_body_impl(
                     0
                 };
             let sfl = desc_u32_mut(desc, DESC_SEC_FLAGS_OFF);
-            *sfl = (*sfl & !SIFT_PART_DESC_HAS_DELTA_TAIL) | SIFT_PART_DESC_DV_TAIL_KNOWN;
+            *sfl = (*sfl & !SIFT_PART_DESC_HAS_DELTA_TAIL as u32)
+                | SIFT_PART_DESC_DV_TAIL_KNOWN as u32;
         }
         crate::guard::host_try(|eb| {
             // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
             unsafe { sift_r3_dv_set_meta_try(rel, part_id, h, desc, eb) }
         })?;
         if fail {
-            use crate::f2d_storage_ffi::stor_pg::sift_r3_raise_disk_full_try;
+            use crate::f2::storage::root::stor_pg::sift_r3_raise_disk_full_try;
             let mut feb = SiftErrBuf::zeroed();
             // SAFETY: captures PG ERRCODE_DISK_FULL inside SIFT_HOST_TRY without longjmp across Rust.
             let fst = unsafe {
@@ -793,7 +777,9 @@ pub extern "C" fn sift_dvb_new(
 pub unsafe extern "C" fn sift_dvb_gran(p_0: *mut CDvBuilder, p_1: *const CDvGran) {
     // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
     unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call(core::ptr::null_mut(), |eb| sift_r3_dvb_gran(p_0, p_1, eb))
+        crate::f2::storage::common::pg_rs_call(core::ptr::null_mut(), |eb| {
+            sift_r3_dvb_gran(p_0, p_1, eb)
+        })
     };
 }
 
@@ -804,24 +790,6 @@ pub unsafe extern "C" fn sift_r3_dvb_gran(
 ) -> SiftStatus {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     crate::ffi_guard!(err, { dvb_gran_impl(unsafe { &mut *b }, unsafe { &*g }) })
-}
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-/// # Safety
-/// Caller upholds C-ABI invariants for `sift_dvb_raw`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_dvb_raw(
-    p_0: *mut CDvBuilder,
-    p_1: *const CDvGranuleEntry,
-    p_2: *const c_char,
-) {
-    // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
-    unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call(core::ptr::null_mut(), |eb| {
-            sift_r3_dvb_raw(p_0, p_1, p_2, eb)
-        })
-    };
 }
 
 pub unsafe extern "C" fn sift_r3_dvb_raw(
@@ -844,7 +812,7 @@ pub unsafe extern "C" fn sift_r3_dvb_raw(
 pub unsafe extern "C" fn sift_dvb_finish(p_0: *mut CDvBuilder, p_1: *mut u32) -> *mut c_char {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call_out(
+        crate::f2::storage::common::pg_rs_call_out(
             core::ptr::null_mut(),
             core::ptr::null_mut(),
             |out, eb| sift_r3_dvb_finish(p_0, p_1, out, eb),
@@ -884,7 +852,7 @@ pub unsafe extern "C" fn sift_dvd_serialize_packed(
 ) -> *mut c_char {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call_out(
+        crate::f2::storage::common::pg_rs_call_out(
             core::ptr::null_mut(),
             core::ptr::null_mut(),
             |out, eb| sift_r3_dvd_serialize(p_0, p_1, p_2, p_3, out, eb),
@@ -928,7 +896,7 @@ pub unsafe extern "C" fn sift_dv_write_streams_body(
 ) {
     // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
     unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call(p_0, |eb| {
+        crate::f2::storage::common::pg_rs_call(p_0, |eb| {
             sift_r3_dv_write_streams_body(p_0, p_1, p_2, p_3, p_4, p_5, p_6, eb)
         })
     };

@@ -1,27 +1,23 @@
 //! Live C-ABI cutover replacing `src/col/granule/enc_str.c`.
 
 pub mod dict;
-#[allow(unused_imports)]
 pub use dict::*;
 
 use core::cmp::Ordering;
 use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::codec_policy::SiftCcPolicy;
-use crate::f2d_storage_ffi::abi::{CColIn, CPartBuf};
-use crate::f2d_storage_ffi::granule_abi::{
+use crate::f2::storage::abi::base::{CColIn, CPartBuf};
+use crate::f2::storage::abi::granule::{
     CChunkOpts, CChunkRef, CGranulePartDict, CStringInfoData, SIFT_FRAME_ROWS,
     SIFT_FSST_CHECKPOINT_MAGIC, SIFT_FSST_CHECKPOINT_ROWS, SIFT_FSST_SIZE,
     sift_f2d_gran_part_buf_zero,
 };
-use crate::f2d_storage_ffi::granule_frame_ffi::sift_rs_frames_put;
-use crate::flip3_f2_storage::codec_blob_ffi::sift_rs_cc_encode_strs;
-use crate::r3_f2_gp_ffi::granule_abi::{
+use crate::f2::storage::abi::granule_gp::{
     CChunkSplice, CChunkSplices, CR3DictEnc, SIFT_CELL_STR, SIFT_CENC_DICT_CODE, SIFT_CENC_FIXED16,
     SIFT_CENC_INTERVAL16, SIFT_CENC_NUM128, SIFT_CENC_STR_BLOCK, SIFT_CENC_STR_FSST,
     SIFT_CENC_STR_INLINE, SIFT_CENC_STR_VIEW, SIFT_CENC_UUID16, SIFT_CHINT_AUTO,
@@ -30,14 +26,16 @@ use crate::r3_f2_gp_ffi::granule_abi::{
     SIFT_TIER_COLD_L2, col_in_xplen, sift_fsst_encode, sift_fsst_train, sift_r3_alloc_aligned,
     sift_r3_fsst_put_table_try, sift_r3_part_buf_append, sift_r3_sb_char, tier_is_cold,
 };
-use crate::r3_f2_gp_ffi::granule_enc_ffi::{
-    cc_blob_put_impl, cc_policy_tier_impl, chunk_put_unwrapped_impl, put_cc_ints_impl, sb_append,
-    sb_append_raw, sb_free, sb_init, sb_pad8,
-};
-use crate::r3_f2_gp_ffi::{
+use crate::f2::storage::codec::blob::sift_rs_cc_encode_strs;
+use crate::f2::storage::common::{
     MAX_ALLOC_SIZE, err_from_buf, invalid_err, limit_err, scope_alloc, scope_alloc_huge,
     scope_alloc_t, scope_free,
 };
+use crate::f2::storage::granule::enc::{
+    cc_blob_put_impl, cc_policy_tier_impl, chunk_put_unwrapped_impl, put_cc_ints_impl, sb_append,
+    sb_append_raw, sb_free, sb_init, sb_pad8,
+};
+use crate::f2::storage::granule::frame::sift_rs_frames_put;
 
 const SIFT_FSST_MIN_BYTES: u64 = 4096;
 const SIFT_FSST_AVG_MAX: u64 = 64;
@@ -102,7 +100,7 @@ fn cc_encode_strs_to_sb(
     };
     // SAFETY: appends encoded string buffer and frees `ptr_out`.
     unsafe {
-        crate::r3_f2_gp_ffi::granule_enc_ffi::finish_cc_encode_buf(
+        crate::f2::storage::granule::enc::finish_cc_encode_buf(
             out, st, ptr_out, len_out, cap_out, &eb,
         )?;
     }
@@ -190,8 +188,8 @@ pub(crate) fn put_dict(
         rank[ord] = d;
     }
     let mut off = vec![0u32; ndu + 1];
-    let mut bytes = crate::r3_f2_gp_ffi::granule_enc_ffi::sb_zeroed();
-    let mut blob = crate::r3_f2_gp_ffi::granule_enc_ffi::sb_zeroed();
+    let mut bytes = crate::f2::storage::granule::enc::sb_zeroed();
+    let mut blob = crate::f2::storage::granule::enc::sb_zeroed();
     let mut c = vec![0i64; nn as usize];
     let res = (|| {
         sb_init(&mut bytes)?;
@@ -620,8 +618,8 @@ pub(crate) fn put_cold_strs(
     nn: c_int,
     opt: &CChunkOpts,
 ) -> Result<u16, SiftError> {
-    let mut block = crate::r3_f2_gp_ffi::granule_enc_ffi::sb_zeroed();
-    let mut fsst = crate::r3_f2_gp_ffi::granule_enc_ffi::sb_zeroed();
+    let mut block = crate::f2::storage::granule::enc::sb_zeroed();
+    let mut fsst = crate::f2::storage::granule::enc::sb_zeroed();
     let r = (|| {
         sb_init(&mut block)?;
         sb_init(&mut fsst)?;
@@ -712,7 +710,7 @@ pub(crate) fn put_view(
     let views = unsafe { sift_r3_alloc_aligned(vbytes.max(16), 16, &mut eb) }.cast::<u8>();
     if views.is_null() {
         return Err(err_from_buf(
-            crate::r3_f2_gp_ffi::status_from_eb(&eb, SiftStatus::ErrOom),
+            crate::f2::storage::common::status_from_eb(&eb, SiftStatus::ErrOom),
             &eb,
         ));
     }

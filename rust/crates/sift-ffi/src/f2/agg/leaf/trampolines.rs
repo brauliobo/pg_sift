@@ -4,33 +4,33 @@
 use core::ffi::{c_char, c_void};
 use core::ptr;
 
-pub(crate) use crate::f2::agg::compat::f2_source::trampolines_ext::*;
+pub(crate) use crate::f2::agg::leaf::trampolines_ext::*;
 
 use sift_abi::HostMemCtx;
 
 use crate::agg_core::exec::CSiftGranuleDict;
 use crate::agg_core::exec::f2_proj::CSiftCell;
-use crate::f2::agg::compat::f2_source::agg_datum_sink::sift_r3_rs_f2_agg_sink;
-use crate::f2::agg::compat::f2_source::agg_plan_injective::{
+use crate::f2::agg::leaf::pg_leaf::CF2Batch;
+use crate::f2::agg::preagg::core::abi::CSiftAggProjHost;
+use crate::f2::agg::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
+use crate::f2::agg::preagg::live_elem::sift_r3_rs_preagg_elem_patch_matches_group;
+use crate::f2::agg::proj::ctx_key::sift_r3_rs_proj_plan_rest_rows;
+use crate::f2::agg::proj::host_store::{
+    sift_r3_rs_f2_store_bind_quals, sift_r3_rs_f2_store_compile_quals,
+    sift_r3_rs_f2_store_par_plan, sift_r3_rs_f2_store_par_stream,
+};
+use crate::f2::agg::proj::sort_exec::sift_r3_rs_sort_part_next;
+use crate::f2::agg::source::datum_sink::sift_r3_rs_f2_agg_sink;
+use crate::f2::agg::source::plan_injective::{
     sift_r3_rs_agg_preagg_map_injective, sift_r3_rs_agg_scan_morsel_begin,
     sift_r3_rs_agg_scan_morsel_set_cdview, sift_r3_rs_agg_scan_morsel_stream,
     sift_r3_rs_agg_scan_plan, sift_r3_rs_agg_scan_plan_stream,
 };
-use crate::f2::agg::compat::f2_source::agg_small::{
+use crate::f2::agg::source::small::{
     sift_r3_rs_agg_price_preagg, sift_r3_rs_derived_list_close_mvcc_cache,
     sift_r3_rs_derived_list_mvcc_cached,
 };
-use crate::f2::agg::compat::f2_source::pg_leaf::CF2Batch;
-use crate::f2::agg::compat::f2_source::preagg_live_elem::sift_r3_rs_preagg_elem_patch_matches_group;
-use crate::f2::agg::compat::f2_source::proj_ctx_key::sift_r3_rs_proj_plan_rest_rows;
-use crate::f2::agg::compat::f2_source::proj_host_store::{
-    sift_r3_rs_f2_store_bind_quals, sift_r3_rs_f2_store_compile_quals,
-    sift_r3_rs_f2_store_par_plan, sift_r3_rs_f2_store_par_stream,
-};
-use crate::f2::agg::compat::f2_source::proj_sort_exec::sift_r3_rs_sort_part_next;
-use crate::f2e_f2agg_ffi::preagg_core_ffi::abi::CSiftAggProjHost;
-use crate::f2e_f2agg_ffi::preagg_elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
-use crate::r3_f2_pc_ffi::pg_rs_call;
+use crate::f2::storage::common::pg_rs_call;
 
 /* ---- agg_small / agg_datum_sink / agg_plan_injective / preagg_live_elem ---- */
 
@@ -267,9 +267,9 @@ pub(crate) unsafe extern "C" fn sift_r3_pg_sort_part_next_cb(
 pub unsafe extern "C" fn sift_r3_rs_f2_card_view(relid: u32, is_table: bool) -> *const c_void {
     let mut ctx = [0u64; 32];
     unsafe {
-        crate::r3_core_ffi::errctx_extlock::sift_errctx_push(ctx.as_mut_ptr().cast(), relid);
-        let r = crate::f2e_f2agg_ffi::card_mstats::card::sift_f2_agg_card_view(relid, is_table);
-        crate::r3_core_ffi::errctx_extlock::sift_errctx_pop(ctx.as_mut_ptr().cast());
+        crate::sys::crt::errctx_extlock::sift_errctx_push(ctx.as_mut_ptr().cast(), relid);
+        let r = crate::f2::agg::stats::card_mstats::card::sift_f2_agg_card_view(relid, is_table);
+        crate::sys::crt::errctx_extlock::sift_errctx_pop(ctx.as_mut_ptr().cast());
         r.cast()
     }
 }

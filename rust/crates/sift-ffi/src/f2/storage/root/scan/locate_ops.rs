@@ -13,21 +13,22 @@ use sift_f2_part::tid_locate::{
 };
 use sift_host::SiftError;
 
-use crate::f2d_storage_ffi::abi::{CGranuleDesc, pg_free};
-use crate::f2d_storage_ffi::abi_structs::{CSiftF2PartPin, CSiftPartDesc, CSiftPartitionEntry};
-use crate::f2d_storage_ffi::f2_cache_ffi::{
+use crate::f2::storage::abi::base::{CGranuleDesc, pg_free};
+use crate::f2::storage::abi::structs::{CSiftF2PartPin, CSiftPartDesc, CSiftPartitionEntry};
+use crate::f2::storage::common::{
+    corrupt_data_err, err_from_buf, pg_mcxt_delete, pg_mcxt_reset, pg_rs_call_out,
+};
+use crate::f2::storage::part::base::read::sift_part_section;
+use crate::f2::storage::root::cache::{
     CSiftPlanSnapshot, sift_f2_manifest_meta, sift_plan_cache_get,
 };
-use crate::f2d_storage_ffi::f2_tail_ffi::prims::{
+use crate::f2::storage::root::pg_prims::sift_f2_pg_check_interrupts_try;
+use crate::f2::storage::root::tail::prims::{
     SIFT_PARTENTRY_TAIL_BACKED, partentry_disk_tail_blk, sift_f2s3_chk_mcxt_create_try,
     sift_f2s3_tail_mcxt_alloc_in_try,
 };
-use crate::f2d_storage_ffi::pg_prims::sift_f2_pg_check_interrupts_try;
-use crate::f2d_storage_ffi::{corrupt_data_err, err_from_buf};
 use crate::guard::{opt_slice, run_ffi};
 use crate::r3_aex_ffi::sift_host_mcxt_register_cb;
-use crate::r3_f2_gp_ffi::f2_part_ffi::read::sift_part_section;
-use crate::r3_f2_pc_ffi::{pg_mcxt_delete, pg_mcxt_reset, pg_rs_call, pg_rs_call_out};
 
 use super::locate::*;
 use super::slab_view::sift_f2_slab_locate_tid;
@@ -69,7 +70,7 @@ unsafe fn try_tid_dir_grans(
     let mut ng: c_int = 0;
     let mut ok = false;
     let mut eb = SiftErrBuf::zeroed();
-    crate::f2d_storage_ffi::check_eb(
+    crate::f2::storage::common::check_eb(
         unsafe {
             sift_f2s3_loc_tid_dir_grans_try(
                 rel, pin, tid, build, &mut gptr, &mut ng, &mut ok, &mut eb,
@@ -401,22 +402,6 @@ pub(crate) unsafe fn tid_scan_open_res(
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2_tid_scan_open(
-    rel: *mut c_void,
-    store: *mut c_void,
-    cx: *mut c_void,
-) -> *mut TidScan {
-    unsafe {
-        pg_rs_call_out(rel, ptr::null_mut(), |out, eb| {
-            run_ffi(eb, || {
-                *out = tid_scan_open_res(rel, store, cx)?;
-                Ok(())
-            })
-        })
-    }
-}
-
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_tid_scan_view(scan: *const c_void) -> *const c_void {
     unsafe { (*scan.cast::<TidScan>()).view.cast() }
 }
@@ -431,7 +416,7 @@ pub(crate) unsafe fn tid_scan_visit_res(
 ) -> Result<(), SiftError> {
     let mut pins = ptr::null_mut();
     let mut ceb = SiftErrBuf::zeroed();
-    crate::f2d_storage_ffi::check_eb(
+    crate::f2::storage::common::check_eb(
         unsafe { sift_f2s3_chk_mcxt_create_try(c"sift f2 visit".as_ptr(), &mut pins, &mut ceb) },
         &ceb,
     )?;
@@ -483,23 +468,6 @@ pub(crate) unsafe fn tid_scan_visit_res(
     vres
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2_tid_scan_visit(
-    scan: *const TidScan,
-    lo: u64,
-    hi: u64,
-    load: *const c_void,
-    cb: *const c_void,
-    arg: *mut c_void,
-) {
-    let sc = unsafe { &*scan };
-    unsafe {
-        pg_rs_call(sc.rel, |eb| {
-            run_ffi(eb, || tid_scan_visit_res(sc, lo, hi, load, cb, arg))
-        })
-    };
-}
-
 pub(crate) unsafe fn visit_granules_res(
     rel: *mut c_void,
     store: *mut c_void,
@@ -510,7 +478,7 @@ pub(crate) unsafe fn visit_granules_res(
 ) -> Result<(), SiftError> {
     let mut cx = ptr::null_mut();
     let mut eb = SiftErrBuf::zeroed();
-    crate::f2d_storage_ffi::check_eb(
+    crate::f2::storage::common::check_eb(
         unsafe { sift_f2s3_chk_mcxt_create_try(c"sift f2 tid scan".as_ptr(), &mut cx, &mut eb) },
         &eb,
     )?;
@@ -527,23 +495,6 @@ pub(crate) unsafe fn visit_granules_res(
     res
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2_visit_granules(
-    rel: *mut c_void,
-    store: *mut c_void,
-    lo: u64,
-    hi: u64,
-    cb: *const c_void,
-    arg: *mut c_void,
-) {
-    unsafe {
-        pg_rs_call(rel, |eb| {
-            run_ffi(eb, || visit_granules_res(rel, store, lo, hi, cb, arg))
-        })
-    };
-}
-
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_locate_ordinal(
     rel: *mut c_void,
     store: *mut c_void,
@@ -571,7 +522,7 @@ pub unsafe extern "C" fn sift_f2_locate_order(
             run_ffi(eb, || {
                 let mut pins = ptr::null_mut();
                 let mut ceb = SiftErrBuf::zeroed();
-                crate::f2d_storage_ffi::check_eb(
+                crate::f2::storage::common::check_eb(
                     sift_f2s3_chk_mcxt_create_try(c"sift f2 visit".as_ptr(), &mut pins, &mut ceb),
                     &ceb,
                 )?;
@@ -840,7 +791,7 @@ unsafe fn with_visit_pins(
             run_ffi(eb, || {
                 let mut pins = ptr::null_mut();
                 let mut ceb = SiftErrBuf::zeroed();
-                crate::f2d_storage_ffi::check_eb(
+                crate::f2::storage::common::check_eb(
                     sift_f2s3_chk_mcxt_create_try(c"sift f2 visit".as_ptr(), &mut pins, &mut ceb),
                     &ceb,
                 )?;
@@ -854,7 +805,6 @@ unsafe fn with_visit_pins(
 }
 
 #[allow(clippy::too_many_arguments)]
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_locate_published_if(
     rel: *mut c_void,
     store: *mut c_void,
@@ -888,40 +838,13 @@ pub unsafe extern "C" fn sift_f2_locate_published_if(
                 &mut found,
                 ceb,
             );
-            crate::f2d_storage_ffi::check_eb(st, ceb)?;
+            crate::f2::storage::common::check_eb(st, ceb)?;
             Ok(found)
         })
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2_locate_published(
-    rel: *mut c_void,
-    store: *mut c_void,
-    tid: u64,
-    loc: *mut CSiftF2Loc,
-) -> bool {
-    let mut id = 0u32;
-    let mut h = 0u32;
-    let mut is_idx = false;
-    unsafe { sift_f2s3_loc_rel_meta(rel, &mut id, &mut h, &mut is_idx) };
-    unsafe {
-        sift_f2_locate_published_if(
-            rel,
-            store,
-            tid,
-            is_idx,
-            ptr::null(),
-            ptr::null(),
-            ptr::null(),
-            ptr::null_mut(),
-            loc,
-        )
-    }
-}
-
 #[allow(clippy::too_many_arguments)]
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_locate_read_in(
     pins: *mut c_void,
     rel: *mut c_void,

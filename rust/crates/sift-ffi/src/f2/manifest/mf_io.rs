@@ -1,8 +1,6 @@
 //! Shared C-ABI mirrors, PG leaf externs, RAII guards, and pure-Rust internal state
 //! (`MfCreated`, `MfChange`, `MfTree`) for Format 2 Manifest runtime (`mf_rt_*`).
 
-#![allow(dead_code)]
-
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -26,31 +24,24 @@ pub const SIFT_SCOPEDIR_MAGIC: u32 = 0x5343_5044;
 pub const SIFT_PT_PARTDIR: u16 = SiftPageType::PartDir as u16;
 pub const SIFT_PT_PARTLIST: u16 = SiftPageType::PartList as u16;
 pub const SIFT_PT_PART_TAIL: u16 = SiftPageType::PartTail as u16;
-#[allow(unused_imports)]
 pub use crate::abi::consts::SIFT_PARTENTRY_HAS_COL_DELTA;
-#[allow(unused_imports)]
 pub use crate::f2::consts::SIFT_PARTENTRY_TAIL_BACKED;
 pub const SIFT_PARTENTRY_PACK_SHIFT: u32 = 6;
 pub const SIFT_PARTENTRY_PACK_MASK: u32 = 3 << SIFT_PARTENTRY_PACK_SHIFT;
-pub const SIFT_PACKED_MIN_BATCH: u32 = 2;
+
+pub use crate::f2::consts::SIFT_PACKED_MIN_BATCH;
 pub use crate::f2::manifest::common::SIFT_COMPAT_PACK_OWNERS;
 pub const SIFT_ROCOMPAT_PACK_COUNTS: u64 = 1 << 7;
 pub const SIFT_META_INLINE_MAX_PARTS: usize = 16;
 pub const SIFT_PART_ID_ANY: u64 = u32::MAX as u64;
-#[allow(unused_imports)]
-pub use crate::abi::consts::SIFT_MC_ENTRY_BYTES;
-#[allow(unused_imports)]
-pub use crate::abi::consts::SIFT_MC_MAX_BATCH;
-#[allow(unused_imports)]
-pub use crate::abi::consts::SIFT_MC_MAX_RELEASE;
-#[allow(unused_imports)]
-pub use crate::abi::consts::SIFT_RETRY_TRIES;
+pub use crate::abi::consts::{
+    SIFT_MC_ENTRY_BYTES, SIFT_MC_MAX_BATCH, SIFT_MC_MAX_RELEASE, SIFT_RETRY_TRIES,
+};
 pub const SIFT_OWNER_HEIGHT: u32 = 4;
 pub const OWNER_LEAVES: u32 = 32;
 pub const OWNER_RUN: i64 = 256;
 pub const SIFT_SCOPE_ORD_MAX: u16 = 65534;
-pub use crate::f2::manifest::common::SIFT_PART_TAIL_VER;
-pub use crate::f2::manifest::common::SIFT_WALK_EAGER;
+pub use crate::f2::manifest::common::{SIFT_PART_TAIL_VER, SIFT_WALK_EAGER};
 pub use sift_abi::format::{SIFT_F2_FMT_2_1, SIFT_F2_FMT_2_3, SIFT_PART_FLAG_PACKED_SLOT};
 pub const ZERO_BOUND: BoundBytes = [0u8; 40];
 
@@ -64,7 +55,6 @@ pub struct CBlkVec {
     pub pending: u32,
 }
 
-#[allow(unused_imports)]
 pub use crate::f2::storage::abi::structs::CSiftManifestRead;
 impl Default for CSiftManifestRead {
     fn default() -> Self {

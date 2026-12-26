@@ -10,31 +10,27 @@ use sift_abi::ffi::CSiftArrayLayout;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_vec::{VEC_LEN, VEC_WORDS};
 
-use crate::agg_exec_f2_ffi::{CSiftBatchSel, CSiftStrView, CSiftVec};
-use crate::f2_part_l0_ffi::zone_verdict::{SiftColDef, SiftZone};
-use crate::f2e_f2agg_ffi::host_alloc_in;
-use crate::f2e_f2agg_ffi::preagg_scope::CSiftKeyDict;
-use crate::f2e_f2agg_ffi::pred::CColView;
-use crate::flip5_agg_exec::filter_eval::CSiftClause;
+use crate::agg_core::exec::filter_eval::CSiftClause;
+use crate::agg_core::exec::{CSiftBatchSel, CSiftStrView, CSiftVec};
+use crate::f2::agg::common::host_alloc_in;
+use crate::f2::agg::preagg::scope::CSiftKeyDict;
+use crate::f2::agg::source::pred::CColView;
+use crate::f2::storage::l0::zone_verdict::{SiftColDef, SiftZone};
 use crate::r3_aex_ffi::agg_abi::{CSiftAggScanStats, CSiftAggSpec};
 use crate::r3_aex_ffi::vet::CSiftAggVet;
 
-#[allow(unused_imports)]
 pub(crate) use crate::abi::consts::SIFT_AGG_SCORE_ATTNO;
 pub(crate) const SIFT_AGG_MAX_MAP_LAYOUTS: usize = 8;
-pub(crate) use crate::f2::storage::abi::consts::SIFT_VEC_ALIGN;
-pub(crate) use crate::f2::storage::abi::consts::SIFT_VEC_PAD;
+pub(crate) use crate::f2::storage::abi::consts::{SIFT_VEC_ALIGN, SIFT_VEC_PAD};
 
 pub(crate) const SIFT_EL_PAYLOAD_GRANULE_DECODES: c_int = 0;
 pub(crate) const SIFT_EL_PAYLOAD_COL_FILLS: c_int = 1;
 pub(crate) const SIFT_EL_REJECTED_GRANULES_SKIPPED: c_int = 2;
 pub(crate) const SIFT_EL_FILTER_GATED_SKIPS: c_int = 3;
 
-pub(crate) use crate::f2::agg::consts::AGG_DCAP_BLOCK;
-pub(crate) use crate::f2::agg::consts::AGG_DCAP_COUNT;
-pub(crate) use crate::f2::agg::consts::AGG_DCAP_DIST;
-pub(crate) use crate::f2::agg::consts::AGG_DCAP_FILTER;
-pub(crate) use crate::f2::agg::consts::AGG_DCAP_GROUP;
+pub(crate) use crate::f2::agg::consts::{
+    AGG_DCAP_BLOCK, AGG_DCAP_COUNT, AGG_DCAP_DIST, AGG_DCAP_FILTER, AGG_DCAP_GROUP,
+};
 
 /// C-ABI mirror of `AggMember` (`src/col/f2/agg/scan_int.h`, 56 bytes).
 #[repr(C)]

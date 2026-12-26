@@ -8,23 +8,22 @@ use core::ptr;
 use sift_abi::format::SIFT_ZONE_NONE;
 use sift_abi::{SiftErrBuf, SiftStatus};
 
-use crate::f2d_storage_ffi::abi::CVariantExcSummary;
-use crate::f2d_storage_ffi::abi_structs::CSiftF2PartPin;
-use crate::f2d_storage_ffi::err_from_buf;
-use crate::f2d_storage_ffi::granule_abi::CGranuleView;
-use crate::f2d_storage_ffi::hybrid_ops_ffi::CSiftZone;
-use crate::f2e_f2agg_ffi::f2_root_ffi::{sift_f2rs_pin_win_note_zone, sift_f2rs_pin_win_slab_cap};
+use crate::f2::storage::abi::base::CVariantExcSummary;
+use crate::f2::storage::abi::granule::CGranuleView;
+use crate::f2::storage::abi::structs::CSiftF2PartPin;
+use crate::f2::storage::common::{err_from_buf, pg_rs_call, pg_rs_call_out};
+use crate::f2::storage::compact::hybrid_ops::CSiftZone;
+use crate::f2::storage::source_root::{sift_f2rs_pin_win_note_zone, sift_f2rs_pin_win_slab_cap};
 use crate::guard::{opt_slice, run_ffi};
-use crate::r3_f2_pc_ffi::{pg_rs_call, pg_rs_call_out};
 
 pub(super) const SIFT_PIN_ACTIVE_WORDS: usize = 130;
 const SIFT_PIN_WIN_SLOTS_MAX: usize = 64;
 pub(super) const SIFT_PIN_RECORD_MAX: usize = 32 << 20;
 const SIFT_PIN_ITEMS_MAX: usize = 1 << 22;
 pub(super) const SIFT_GRANULE_READ_BATCH: usize = 8;
-pub(super) use crate::f2::storage::abi::consts::SIFT_CFILT_ALL_FALSE;
-pub(super) use crate::f2::storage::abi::consts::SIFT_CFILT_BITS;
-pub(super) use crate::f2::storage::abi::consts::SIFT_CFILT_UNSUPPORTED;
+pub(super) use crate::f2::storage::abi::consts::{
+    SIFT_CFILT_ALL_FALSE, SIFT_CFILT_BITS, SIFT_CFILT_UNSUPPORTED,
+};
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

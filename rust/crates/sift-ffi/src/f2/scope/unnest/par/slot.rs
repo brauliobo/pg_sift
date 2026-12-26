@@ -1,20 +1,18 @@
 //! Slot structures, string ownership, dict materialization, and slot allocation for parallel unnest.
 
 use core::ffi::{c_int, c_void};
-use core::fmt;
 use core::mem::size_of;
-use core::ptr;
+use core::{fmt, ptr};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_vec::{VEC_LEN, VEC_WORDS};
 
-use crate::agg_exec_f2_ffi::{CSiftStrView, CSiftVec, SVEC_DICT32, SVEC_STRVIEW};
+use crate::agg_core::exec::gather::sift_gather_width;
+use crate::agg_core::exec::{CSiftGranuleDict, CSiftStrView, CSiftVec, SVEC_DICT32, SVEC_STRVIEW};
 use crate::agg1_exec_ffi::SIFT_AGG_MAX_DERIVE;
+use crate::f2::agg::source::small::CSiftF2ExtBatch;
 use crate::f2::scope::unnest::run::abi::*;
-use crate::flip5_agg_exec::CSiftGranuleDict;
-use crate::flip5_agg_exec::gather::sift_gather_width;
 use crate::r3_aex_ffi::par_pin_ffi::CSiftUnSlot;
-use crate::r3_f2as_ffi::agg_small::CSiftF2ExtBatch;
 
 pub(super) const INLINE_BYTES: usize = 12;
 pub(super) const STRING_BLOCK: usize = 64 << 10;

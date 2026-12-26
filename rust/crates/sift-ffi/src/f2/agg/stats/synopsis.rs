@@ -1,7 +1,7 @@
 //! C-ABI FFI cutover for `src/col/f2/agg/synopsis.c` (`col/f2/agg/synopsis.h`):
 //! Format 2.5 optional Block 0 planner cardinality synopsis (`SIFT_F25_COL_SYNOPSIS`).
 
-pub(crate) use crate::f2e_f2agg_ffi::leaf_f2e::{
+pub(crate) use crate::f2::agg::leaf::ops::{
     sift_f2e_pg_syn_alloc_view, sift_f2e_pg_syn_build_view, sift_f2e_pg_syn_can_refresh,
     sift_f2e_pg_syn_finish_build, sift_f2e_pg_syn_plan_info, sift_f2e_pg_syn_publish_wire,
     sift_f2e_pg_syn_read_inline_only, sift_f2e_pg_syn_read_tail, sift_f2e_pg_syn_read_tail_inline,
@@ -10,12 +10,13 @@ use core::ffi::{c_int, c_void};
 use core::mem::{offset_of, size_of};
 use core::ptr;
 
-use crate::f2e_f2agg_ffi::card_mstats::{CSiftCardJoint, CSiftColCardStats, SIFT_CARD_JOINT_MAX};
+use crate::f2::agg::stats::card_mstats::{CSiftCardJoint, CSiftColCardStats, SIFT_CARD_JOINT_MAX};
 use sift_abi::format::SIFT_F2_FMT_2_4;
 
 pub const SIFT_COL_SYNOPSIS_MAGIC: u32 = 0x4350_5359;
 pub const SIFT_COL_SYNOPSIS_VERSION: u16 = 1;
-pub const SIFT_COL_SYNOPSIS_MAX_COLS: usize = 64;
+
+pub use crate::f2::consts::SIFT_COL_SYNOPSIS_MAX_COLS;
 
 pub use crate::f2::agg::consts::SIFT_CSYN_ALL_PARTS;
 pub const SIFT_CSYN_HAS_PREAGG: u16 = 1 << 1;
@@ -24,9 +25,7 @@ const SIFT_F25_COL_SYNOPSIS: u64 = 1u64 << 60;
 use sift_abi::SiftErrBuf;
 use sift_abi::format::SIFT_PAGE_PAYLOAD;
 
-use crate::f2::agg::consts::SIFT_CSTAT_HAS_HIST;
-use crate::f2::agg::consts::SIFT_CSTAT_HAS_MCV;
-use crate::f2::agg::consts::SIFT_CSTAT_HIST_REST;
+use crate::f2::agg::consts::{SIFT_CSTAT_HAS_HIST, SIFT_CSTAT_HAS_MCV, SIFT_CSTAT_HIST_REST};
 
 /// C-ABI mirror of `SiftColPlanSynopsisHdr` (`src/col/f2/agg/synopsis.h`, 64 bytes).
 #[repr(C)]
@@ -165,7 +164,6 @@ impl Default for CSynBuiltView {
     }
 }
 
-#[allow(unused_imports)]
 use crate::pg::externs::sift_crc32c;
 
 #[inline]
@@ -307,12 +305,12 @@ unsafe fn materialize_synopsis_view(
     unsafe {
         if npartitions > 0 {
             let pents = core::slice::from_raw_parts(
-                parts.cast::<crate::f2d_storage_ffi::abi_structs::CSiftPartitionEntry>(),
+                parts.cast::<crate::f2::storage::abi::structs::CSiftPartitionEntry>(),
                 npartitions as usize,
             );
             for (i, e) in pents.iter().enumerate() {
                 let pt = timed
-                    && crate::f2e_f2agg_ffi::partentry_l0_blk(e) == u32::MAX
+                    && crate::f2::agg::abi_readers::partentry_l0_blk(e) == u32::MAX
                     && (e.flags & 4) != 0;
                 *parts_ptr.add(i) = CSiftCardPartition {
                     rows: e.total_rows.saturating_sub(e.total_dead),
@@ -402,7 +400,7 @@ unsafe fn load_inline_col_synopsis(
     {
         if !ents.is_null() {
             // SAFETY: frees `ents`.
-            unsafe { crate::f2e_f2agg_ffi::host_free_ptr(ents) };
+            unsafe { crate::f2::agg::common::host_free_ptr(ents) };
         }
         return false;
     }
@@ -412,27 +410,27 @@ unsafe fn load_inline_col_synopsis(
         // SAFETY: `ents` holds `nents` valid `CSiftPartitionEntry` items.
         let sl = unsafe {
             core::slice::from_raw_parts(
-                ents.cast::<crate::f2d_storage_ffi::abi_structs::CSiftPartitionEntry>(),
+                ents.cast::<crate::f2::storage::abi::structs::CSiftPartitionEntry>(),
                 nents as usize,
             )
         };
         for e in sl {
             total_parts = total_parts.wrapping_add(e.nparts);
-            if e.l0_count > 0 || crate::f2e_f2agg_ffi::partentry_l0_blk(e) != u32::MAX {
+            if e.l0_count > 0 || crate::f2::agg::abi_readers::partentry_l0_blk(e) != u32::MAX {
                 has_l0 = true;
             }
         }
     }
     if syn.hdr.nfiles != total_parts || syn.hdr.total_live_rows != live {
         // SAFETY: frees `ents`.
-        unsafe { crate::f2e_f2agg_ffi::host_free_ptr(ents) };
+        unsafe { crate::f2::agg::common::host_free_ptr(ents) };
         return false;
     }
     if let Some(dst) = ents_out {
         *dst = ents;
     } else {
         // SAFETY: caller doesn't want `ents`.
-        unsafe { crate::f2e_f2agg_ffi::host_free_ptr(ents) };
+        unsafe { crate::f2::agg::common::host_free_ptr(ents) };
     }
     if let Some(dst) = nents_out {
         *dst = nents;
@@ -497,7 +495,7 @@ pub(crate) unsafe fn synopsis_load_meta_view_impl(
         };
     }
     // SAFETY: frees `ents`.
-    unsafe { crate::f2e_f2agg_ffi::host_free_ptr(ents) };
+    unsafe { crate::f2::agg::common::host_free_ptr(ents) };
     v
 }
 
@@ -624,7 +622,6 @@ pub unsafe extern "C" fn sift_col_plan_synopsis_stats(
 ///
 /// # Safety
 /// `rel` and `known_out` must be valid pointers.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_plan_synopsis_has_preagg_meta(
     rel: *mut c_void,
     known_out: *mut bool,
@@ -649,7 +646,6 @@ pub unsafe extern "C" fn sift_col_plan_synopsis_has_preagg_meta(
 ///
 /// # Safety
 /// `rel`, `plan`, and `known_out` must be valid pointers.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_plan_synopsis_has_preagg(
     rel: *mut c_void,
     plan: *const c_void,
@@ -787,7 +783,7 @@ pub unsafe extern "C" fn sift_col_plan_synopsis_refresh(
     {
         if !ents.is_null() {
             // SAFETY: frees `ents`.
-            unsafe { crate::f2e_f2agg_ffi::host_free_ptr(ents) };
+            unsafe { crate::f2::agg::common::host_free_ptr(ents) };
         }
         return;
     }
@@ -796,7 +792,7 @@ pub unsafe extern "C" fn sift_col_plan_synopsis_refresh(
         // SAFETY: `ents` holds `nents` valid `CSiftPartitionEntry` items.
         let sl = unsafe {
             core::slice::from_raw_parts(
-                ents.cast::<crate::f2d_storage_ffi::abi_structs::CSiftPartitionEntry>(),
+                ents.cast::<crate::f2::storage::abi::structs::CSiftPartitionEntry>(),
                 nents as usize,
             )
         };
@@ -806,7 +802,7 @@ pub unsafe extern "C" fn sift_col_plan_synopsis_refresh(
     }
     if !ents.is_null() {
         // SAFETY: frees `ents`.
-        unsafe { crate::f2e_f2agg_ffi::host_free_ptr(ents) };
+        unsafe { crate::f2::agg::common::host_free_ptr(ents) };
     }
     if nents > 0 && total_parts < 4 {
         return;

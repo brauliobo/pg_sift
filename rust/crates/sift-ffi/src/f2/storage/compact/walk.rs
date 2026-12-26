@@ -1,15 +1,13 @@
 //! Direct C-ABI entrypoints replacing `sift_compact_filter_row`, `sift_compact_rows_stat`,
 //! and `row_bytes_of` from `src/col/f2/compact/walk.c`.
 
-use crate::f2d_storage_ffi::compact_exec_ffi::sift_rs_compact_filter_row_cls;
-use crate::r3_core_ffi::xid_cache::sift_xid_horizon_status;
+use crate::f2::storage::compact::exec::sift_rs_compact_filter_row_cls;
+use crate::sys::crt::xid_cache::sift_xid_horizon_status;
 use core::ffi::{c_int, c_void};
 
-use crate::f2d_storage_ffi::abi_structs::CSiftRowBuf;
+use crate::f2::storage::abi::structs::CSiftRowBuf;
 
-#[allow(unused_imports)]
 use crate::abi::consts::FIRST_NORMAL_TRANSACTION_ID;
-#[allow(unused_imports)]
 use crate::f2::consts::SIFT_LINEAGE_ROW_DEL;
 use crate::f2::storage::abi::consts::FROZEN_TRANSACTION_ID;
 
@@ -56,7 +54,7 @@ unsafe fn sift_compact_drop_row_wide(
     wide: *mut c_void,
 ) {
     unsafe {
-        crate::f2d_storage_ffi::compact_core_ffi::sift_compact_drop_row_wide(
+        crate::f2::storage::compact::exec_core::sift_compact_drop_row_wide(
             rel,
             one.cast(),
             r,
@@ -79,7 +77,6 @@ fn xid_fxid_at(next: u64, xid: u32) -> u64 {
 ///
 /// # Safety
 /// `one` and `arg` (`SiftCompactRowFilter *`) must be valid.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_compact_filter_row(
     one: *mut CSiftRowBuf,
     r: c_int,
@@ -131,7 +128,7 @@ pub unsafe extern "C" fn sift_compact_filter_row(
             res.aborted_dropped += 1;
         }
         if !f.fold_buf.is_null() {
-            crate::f2b_scope_ffi::scope_lineage_api::sift_f2s_lineage_fold_add(
+            crate::f2::scope::store::lineage_api::sift_f2s_lineage_fold_add(
                 f.fold_buf.cast(),
                 f.part_gen,
                 *(*one).tid.add(ru),

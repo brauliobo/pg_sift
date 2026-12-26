@@ -15,11 +15,10 @@ use sift_f2_agg::two_preagg::{
 };
 
 use crate::agg_core::exec::CSiftVec;
-use crate::f2_source::pg_leaf::{rd_off, wr_off};
-use crate::f2_source::{err_failed, err_status, finish_out};
-use crate::f2d_storage_ffi::abi_structs::CSiftPartDesc;
-use crate::f2e_f2agg_ffi::host_alloc_in;
-use crate::f2e_f2agg_ffi::preagg_cost_hdr::CRelFileLocator;
+use crate::f2::agg::common::{err_failed, err_status, finish_out, host_alloc_in};
+use crate::f2::agg::leaf::pg_leaf::{rd_off, wr_off};
+use crate::f2::agg::preagg::cost_hdr::CRelFileLocator;
+use crate::f2::storage::abi::structs::CSiftPartDesc;
 use sift_abi::{SiftErrBuf, SiftStatus};
 
 const OFF_RELOPT_ROWS: usize = 16;
@@ -171,7 +170,7 @@ pub struct CPullSpecHeader {
     pub ngroups: c_int,
 }
 
-use crate::f2::agg::compat::f2_source::pg_leaf_ext::{
+use crate::f2::agg::leaf::pg_leaf_ext::{
     sift_f2as_pg_cpu_operator_cost, sift_f2as_pg_dlp_mvcc_ok, sift_f2as_pg_dlp_unlock,
     sift_f2as_pg_phase, sift_f2as_pg_price_preagg_setup, sift_f2as_pg_two_fanout_arm,
     sift_r3_pg_list_append_in, sift_r3_pg_list_len, sift_r3_pg_list_nth,

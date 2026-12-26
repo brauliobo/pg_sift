@@ -62,7 +62,7 @@ pub(crate) unsafe fn sift_preagg_build_cube_exec(
             None => ptr::null_mut(),
         };
         let has_lookup = !(*spec).lookup.decl.is_null();
-        let by_granule = (*spec).granularity == SIFT_PREAGG_GRANULE;
+        let by_granule = (*spec).granularity == SIFT_PREAGG_GRANULE as i32;
         let granule_links = (*build).ledger.header.link_mode == SIFT_DERIVED_GRANULE_LINKS;
         let batch = by_granule || has_lookup;
         let target = preagg_batch_target((*build).budget);
@@ -126,7 +126,7 @@ pub(crate) unsafe fn sift_preagg_build_cube_exec(
                     && (((*spec).stream_caps.summary_flags & (1u32 << 1)) != 0
                         || sift_preagg_plan_keeps_fact_lists(&(*spec).plan)
                         || !input.cd_map.is_null()
-                        || ((*spec).granularity == SIFT_PREAGG_PART && base_rel == heap)
+                        || ((*spec).granularity == SIFT_PREAGG_PART as i32 && base_rel == heap)
                         || (!old.is_null()
                             && ((*old).link.flags & SIFT_DERIVED_PART_PARTIALS) != 0))));
         if !by_granule && !part_partials {

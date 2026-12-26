@@ -6,14 +6,14 @@ use core::ptr;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_manifest::journal::{SIFT_KJ_MAGIC, SiftKeyJrnlHeader};
-use sift_f2_wire::key_journal::Edit;
 use sift_f2_wire::key_journal::read::{self, NoKeys, Totals};
-use sift_f2_wire::key_journal::write;
+use sift_f2_wire::key_journal::{Edit, write};
 use sift_host::SiftError;
 
-use crate::f2d_storage_ffi::{err_from_buf, unsupported_err};
+use crate::f2::storage::common::{
+    err_from_buf, pg_alloc_cur, pg_rs_call, pg_rs_call_out, unsupported_err,
+};
 use crate::guard::run_ffi;
-use crate::r3_f2_pc_ffi::{pg_alloc_cur, pg_rs_call, pg_rs_call_out};
 
 use super::identity::bind_lock_identity;
 use super::prims::*;
@@ -225,7 +225,6 @@ pub(super) unsafe fn walk_edits_rust<F: FnMut(&Edit) -> Result<(), SiftError>>(
 
 /* ---- Direct C-ABI entrypoints ---- */
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_journal_flush() {
     // SAFETY: `pg_rs_call` drops all Rust locals before any PG error raise.
     unsafe { pg_rs_call(ptr::null_mut(), |eb| run_ffi(eb, || flush_held_impl())) };
@@ -628,24 +627,6 @@ pub(crate) unsafe fn make_journal_impl(
     Ok(h.lineage)
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2_journal_make(
-    heap: *mut c_void,
-    index: *mut c_void,
-    drained: bool,
-    referenced_key: i16,
-) -> u64 {
-    // SAFETY: `pg_rs_call_out` drops all Rust locals before any PG error raise.
-    unsafe {
-        pg_rs_call_out(index, 0u64, |out, eb| {
-            run_ffi(eb, || {
-                *out = make_journal_impl(heap, index, drained, referenced_key)?;
-                Ok(())
-            })
-        })
-    }
-}
-
 pub(crate) unsafe fn journal_ready_inner(
     heap: *mut c_void,
     index: *mut c_void,
@@ -720,15 +701,6 @@ pub unsafe extern "C" fn sift_f2_journal_enable(
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2_journal_raise_trim(index: *mut c_void, trim: u32) {
-    // SAFETY: `pg_rs_call` drops all Rust locals before any PG error raise.
-    unsafe {
-        pg_rs_call(index, |eb| sift_f2s3_jrnl_raise_trim_try(index, trim, eb));
-    }
-}
-
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_journal_trim(index: *mut c_void) -> bool {
     // SAFETY: `pg_rs_call_out` drops all Rust locals before any PG error raise.
     unsafe {

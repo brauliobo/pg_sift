@@ -1,46 +1,27 @@
 //! Rust leaf wrappers & migrated orchestration for `map_*` (replacing `f2_agg_pg_f2e_map.c`).
-#![allow(unused_imports, dead_code)]
 
 use core::ffi::{CStr, c_char, c_int, c_void};
-use core::mem::size_of;
 use core::ptr;
 
-use sift_abi::agg::{
-    SAGG_C_F64, SAGG_C_TEXT, SAGG_COUNT_STAR, SIFT_CELL_INT, SIFT_VEC_LEN, SIFT_VEC_WORDS,
-    SVEC_DATUM, SVEC_STRVIEW,
-};
-use sift_abi::col::SIFT_COLS_INT;
-use sift_abi::pg::{
-    BOOLOID, BYTEAOID, FLOAT8OID, INT2OID, INT4OID, INT8OID, INVALID_BUFFER, JSONBOID, TEXTOID,
-};
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::pg::BOOLOID;
+use sift_abi::{SiftErrBuf, SiftStatus};
 
-use crate::agg_exec_f2_ffi::CSiftVec;
-use crate::am_table_ffi::col_api::SiftColSchema;
-use crate::f2_part_l0_ffi::zone_verdict::{SiftColPred, ZoneVerdict};
-use crate::f2c_preagg_derived_ffi::derived_abi::SiftDerivedRecord;
-use crate::f2e_f2agg_ffi::leaf_bridge::{
-    A_BMS_OP, A_ENV_GLOBALS, A_ERR_OP, A_EXPR_PRED, A_LIST_OP, A_MEM_TRACKER, A_NODE_UNPACK,
-    A_REL_META, A_REL_OPEN_CLOSE, A_STORE_META, A_STR_NODE, A_TYPE_OP, F2AggLeafArgs, call_a,
-    call_b, pg_bms_free, pg_chunk_cx, pg_list_free, pg_list_len, pg_list_nth,
+use crate::f2::agg::map::contract::CMapPartDict;
+use crate::f2::agg::preagg::core::abi::CSiftPreaggIndexSpec;
+use crate::f2::agg::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
+use crate::f2::agg::preagg::source_preds::CSiftPreaggBindLayout;
+use crate::f2::storage::l0::zone_verdict::SiftColPred;
+use crate::f2::storage::leaf_bridge::{
+    A_BMS_OP, A_ENV_GLOBALS, A_ERR_OP, A_EXPR_PRED, A_LIST_OP, A_NODE_UNPACK, A_REL_META,
+    A_REL_OPEN_CLOSE, A_STORE_META, A_STR_NODE, A_TYPE_OP, F2AggLeafArgs, call_a, call_b,
+    pg_bms_free, pg_list_free, pg_list_len, pg_list_nth,
 };
-use crate::f2e_f2agg_ffi::map_contract_ffi::CMapPartDict;
-use crate::f2e_f2agg_ffi::preagg_cells::CSiftPreaggDistRef;
-use crate::f2e_f2agg_ffi::preagg_core_ffi::abi::CSiftPreaggIndexSpec;
-use crate::f2e_f2agg_ffi::preagg_elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
-use crate::f2e_f2agg_ffi::preagg_source_preds::CSiftPreaggBindLayout;
-use crate::f2e_f2agg_ffi::two_preagg_star_read::CSiftPreaggReadSpec;
 use crate::r3_aex_ffi::agg_abi::CSiftAggSpec;
 
-#[allow(unused_imports)]
-use crate::abi::consts::SIFT_BUDGET_WORK_MEM;
-use crate::f2::agg::consts::FIRST_LOW_INVALID_HEAP_ATTNUM;
-use crate::f2::agg::consts::SAGG_SRC_ELEM;
-use crate::f2::agg::consts::SIFT_AGG_ELEM_VATT;
-use crate::f2::agg::consts::SIFT_AM_PREAGG;
-use crate::f2::agg::consts::SIFT_DICT_KIND_STR;
-use crate::f2::agg::consts::SPK_STR;
-use crate::f2::agg::consts::SPO_EQ;
+use crate::f2::agg::consts::{
+    FIRST_LOW_INVALID_HEAP_ATTNUM, SAGG_SRC_ELEM, SIFT_AGG_ELEM_VATT, SIFT_AM_PREAGG,
+    SIFT_DICT_KIND_STR, SPK_STR, SPO_EQ,
+};
 use crate::pg::pg_special_vars;
 
 // ---- Migrated loops & logic from `f2_agg_pg_f2e_map.c` ----
@@ -158,10 +139,9 @@ pub(crate) unsafe fn sift_pg_map_filter_inputs_bms<S>(
     let mut rel = cp.p[0];
     // `SiftF2Store`: read schema/ncols/leaf_attno from `store` via `CSiftF2StoreView` or `store_open`!
     // Look at `CSiftF2Store`: `schema: *const SiftColSchema` (at offset 0? Let's use `preagg_core_ffi::abi::CSiftF2StoreView`!).
-    let st =
-        unsafe { &*store.cast::<crate::f2e_f2agg_ffi::preagg_core_ffi::abi::CSiftF2StoreView>() };
+    let st = unsafe { &*store.cast::<crate::f2::agg::preagg::core::abi::CSiftF2StoreView>() };
     let sc = unsafe { &*st.schema };
-    let cols: *const crate::f2_part_l0_ffi::zone_verdict::SiftColDef = sc.cols.cast();
+    let cols: *const crate::f2::storage::l0::zone_verdict::SiftColDef = sc.cols.cast();
     let mut leaf = -1i32;
     loop {
         let nx = unsafe {
@@ -246,7 +226,7 @@ pub(crate) unsafe fn sift_pg_map_host_schema(
     priv_rel: bool,
     first_out: *mut *const c_int,
     err: *mut SiftErrBuf,
-) -> *const crate::f2d_storage_ffi::abi_structs::CSiftColSchema {
+) -> *const crate::f2::storage::abi::structs::CSiftColSchema {
     let mut a = F2AggLeafArgs::default()
         .ps([host])
         .bs_arr([is_table, priv_rel]);
@@ -258,25 +238,25 @@ pub(crate) unsafe fn sift_pg_map_host_schema(
 }
 
 pub(crate) unsafe fn sift_pg_map_close_owned_pgexpr(pg_v: *mut c_void) {
-    let pg = unsafe { &*pg_v.cast::<crate::r3_core_ffi::expr_eval_ffi::CSiftAggPgExpr>() };
+    let pg = unsafe { &*pg_v.cast::<crate::sys::crt::expr_eval::CSiftAggPgExpr>() };
     if !pg.econtext.is_null() {
         let mut a = F2AggLeafArgs::ws(2, 15).ps([pg.econtext]);
-        unsafe { crate::f2e_f2agg_ffi::leaf_bridge::call_c(201, &mut a, ptr::null_mut()) };
+        unsafe { crate::f2::storage::leaf_bridge::call_c(201, &mut a, ptr::null_mut()) };
     }
     if !pg.slot.is_null() {
         let mut a = F2AggLeafArgs::ws(9, 16).ps([pg.slot]);
-        unsafe { crate::f2e_f2agg_ffi::leaf_bridge::call_c(200, &mut a, ptr::null_mut()) };
+        unsafe { crate::f2::storage::leaf_bridge::call_c(200, &mut a, ptr::null_mut()) };
     }
     if !pg.result_cx.is_null() {
         unsafe {
-            crate::r3_f2as_ffi::sift_host_pg_mcxt_delete(pg.result_cx.cast(), ptr::null_mut());
+            crate::f2::agg::common::sift_host_pg_mcxt_delete(pg.result_cx.cast(), ptr::null_mut());
         }
     }
     if !pg.val_cache.is_null() {
         let ccx = unsafe { *pg.val_cache.cast::<*mut c_void>() };
         if !ccx.is_null() {
             unsafe {
-                crate::r3_f2as_ffi::sift_host_pg_mcxt_delete(ccx.cast(), ptr::null_mut());
+                crate::f2::agg::common::sift_host_pg_mcxt_delete(ccx.cast(), ptr::null_mut());
             }
         }
     }
@@ -339,11 +319,9 @@ unsafe fn map_cal_align_walk(
                         let dt = i64::from(c.u[0] as i32);
                         let ok = match fid {
                             1090 | 1087 => {
-                                crate::f2e_f2agg_ffi::preagg_elem_month::day_is_month_start(dt)
+                                crate::f2::agg::preagg::elem_month::day_is_month_start(dt)
                             }
-                            1088 | 1089 => {
-                                crate::f2e_f2agg_ffi::preagg_elem_month::day_is_month_end(dt)
-                            }
+                            1088 | 1089 => crate::f2::agg::preagg::elem_month::day_is_month_end(dt),
                             _ => fid != 1086,
                         };
                         if !ok {
@@ -443,13 +421,13 @@ pub(crate) unsafe fn sift_pg_map_load_part_dict(
     let mut oa = F2AggLeafArgs::ws(4, 1).ps([o.cast_mut().cast()]);
     unsafe { call_b(106, &mut oa, err) };
     let mut pd = F2AggLeafArgs::default()
-        .ws_arr([5, SIFT_DICT_KIND_STR])
+        .ws_arr([5, SIFT_DICT_KIND_STR as u32])
         .ss_arr([leaf])
         .ps([oa.p[0], oa.p[1]]);
     if unsafe { call_b(102, &mut pd, err) } != SiftStatus::Ok || pd.p[0].is_null() {
         return false;
     }
-    let d = unsafe { &*pd.p[0].cast::<crate::f2_storage::store::types_scan::CSiftPartDict>() };
+    let d = unsafe { &*pd.p[0].cast::<crate::f2::storage::store::types_scan::CSiftPartDict>() };
     unsafe {
         *out_v = CMapPartDict {
             n: d.n,
@@ -476,7 +454,7 @@ pub(crate) unsafe fn sift_pg_map_filter_eq_str(
     let clause_sz = a9.u[0] as usize;
     let _cl_buf = vec![0u8; clause_sz];
     let Some(pi) =
-        (unsafe { crate::f2e_f2agg_ffi::leaf_bridge::pg_bind_single_pred(spec_v, f, err) })
+        (unsafe { crate::f2::storage::leaf_bridge::pg_bind_single_pred(spec_v, f, err) })
     else {
         return false;
     };
@@ -604,10 +582,9 @@ pub(crate) unsafe fn sift_pg_map_probe_preagg_index<S, L>(
             .ss_arr([25])
             .ps([heap_v]);
         let mut imp = F2AggLeafArgs::default().ps([indpred, fq.cast_mut()]);
-        let dkind =
-            unsafe { crate::f2e_f2agg_ffi::preagg_core_ffi::host::sift_derived_kind(rm.w[1]) };
+        let dkind = unsafe { crate::f2::agg::preagg::core::host::sift_derived_kind(rm.w[1]) };
         let pred_ok = rm.b[2]
-            && dkind == SIFT_AM_PREAGG
+            && dkind == SIFT_AM_PREAGG as u32
             && unsafe { call_b(103, &mut pb, err) } == SiftStatus::Ok
             && pb.w[0] == base_oid
             && unsafe { call_a(A_EXPR_PRED, &mut imp, err) } == SiftStatus::Ok
@@ -630,7 +607,7 @@ pub(crate) unsafe fn sift_pg_map_probe_preagg_index<S, L>(
                         );
                     }
                     if ri.b[0] && !schema.is_null() && npred > 0 {
-                        let mut tmp: crate::f2e_f2agg_ffi::preagg_core_ffi::abi::CSiftPreaggStored =
+                        let mut tmp: crate::f2::agg::preagg::core::abi::CSiftPreaggStored =
                             unsafe { core::mem::zeroed() };
                         tmp.index = derived;
                         let imp_bms = unsafe {
@@ -707,6 +684,6 @@ pub(crate) unsafe fn sift_pg_map_pull_only_granule<U>(
 }
 
 pub(crate) unsafe fn sift_pg_map_inline_ok(o: *const CSiftF2GranOffer) -> bool {
-    let a = unsafe { crate::f2e_f2agg_ffi::leaf_bridge::qb(105, 2, 4, &[o.cast_mut().cast()]) };
+    let a = unsafe { crate::f2::storage::leaf_bridge::qb(105, 2, 4, &[o.cast_mut().cast()]) };
     a.b[0]
 }

@@ -1,7 +1,7 @@
 //! Unified `pub(crate)` PG leaf wrappers for `f2_rt_{walk,bulk,io_meta,inspect}`
 //! and `r3_f2_fm_ffi`, backed by `sift_core_f2_pg_op` / `sift_core_f2_pg_query`.
 
-#![allow(dead_code, clippy::too_many_arguments, clippy::missing_safety_doc)]
+#![allow(clippy::too_many_arguments, clippy::missing_safety_doc)]
 
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
@@ -12,23 +12,22 @@ use sift_abi::pg::{INVALID_BLOCK_NUMBER, INVALID_BUFFER};
 use sift_abi::{HostMemCtx, SIFT_RS_BLCKSZ, SiftErrBuf, SiftStatus};
 use sift_f2_manifest::wire::{SiftColDeltaAnchor, SiftColMetaPageData, SiftPartDesc};
 
-use super::CSiftExtent;
-use super::core_f2_dsm_rt;
 use super::core_f2_leaf::*;
 use super::core_f2_wrap_pg::*;
 use super::pg_io::{CSiftXlog, SiftF2BlockEmitFn};
 use super::rt_bulk::{SiftBlkAllocFn, SiftChainFillFn, SiftChainPageFn, SiftPagesFillFn};
 use super::rt_io_meta::CSiftIoBufMeta;
-use crate::r3_core_ffi::memtrack::sift_mem_maint_kb;
-use crate::r3_core_ffi::progress_ops::{sift_progress_page, sift_progress_requests};
+use super::{CSiftExtent, core_f2_dsm_rt};
+use crate::sys::crt::memtrack::sift_mem_maint_kb;
+use crate::sys::crt::progress_ops::{sift_progress_page, sift_progress_requests};
 
 use crate::f2::manifest::common::SIFT_BLK_SCOPE;
 const SIFT_BLK_PROJ_DIR: u32 = 12;
 const SIFT_BLK_PROJ: u32 = 13;
-#[allow(unused_imports)]
 use crate::abi::consts::SIFT_PT_L0_SLAB;
 use crate::f2::manifest::common::SIFT_L0_SLAB_MAGIC;
-const SIFT_BULK_PAGES: c_int = 32;
+
+use crate::f2::consts::SIFT_BULK_PAGES;
 const XLR_NORMAL_MAX_BLOCK_ID: c_int = 4;
 
 /* ---- `f2_rt_walk`, `f2_rt_bulk`, `f2_rt_io_meta` wrappers (`sift_f2r_pg_*`) ---- */
@@ -199,7 +198,7 @@ pub(crate) unsafe fn sift_f2r_pg_walk_slab_try(
             return SiftStatus::Ok;
         }
         let is_dir =
-            crate::r3_f2_gp_ffi::l0_ffi::shard_dir::scan::sift_l0_page_is_dir(pg.as_ptr().cast());
+            crate::f2::storage::l0::ops::shard_dir::scan::sift_l0_page_is_dir(pg.as_ptr().cast());
         *out_is_dir = is_dir;
         let mut a = SiftCoreF2PgArgs::default();
         a.p[0] = rel;
@@ -216,13 +215,6 @@ pub(crate) unsafe fn sift_f2r_pg_walk_slab_try(
         }
         st2
     }
-}
-
-#[repr(C)]
-#[derive(Copy, Clone)]
-struct DerivedLedgerRec {
-    part: SiftPartDesc,
-    _rest: [u8; 32],
 }
 
 pub(crate) unsafe fn sift_f2r_pg_walk_derived_try(
@@ -333,8 +325,8 @@ pub(crate) unsafe fn sift_f2r_pg_extend_zeroed_release_try(
 }
 #[inline]
 pub(crate) unsafe fn sift_f2r_pg_bulk_limit() -> c_int {
-    if crate::maint_pg_ffi::runtime_loops::sift_maint_step_active()
-        || crate::maint_pg_ffi::pace_crash::sift_f2_pace_active()
+    if crate::sys::maint::runtime_loops::sift_maint_step_active()
+        || crate::sys::maint::pace_crash::sift_f2_pace_active()
         || sift_mem_maint_kb() <= 8192
     {
         XLR_NORMAL_MAX_BLOCK_ID + 1
@@ -381,8 +373,8 @@ pub(crate) unsafe fn sift_f2r_pg_log_pages_try(
 }
 #[inline]
 pub(crate) unsafe fn sift_f2r_pg_bulk_note_written(n: c_int) {
-    crate::maint_pg_ffi::runtime_loops::sift_maint_written((n as u64) * (SIFT_RS_BLCKSZ as u64));
-    crate::maint_pg_ffi::pace_crash::sift_f2_pace_pages(n.max(0) as u64);
+    crate::sys::maint::runtime_loops::sift_maint_written((n as u64) * (SIFT_RS_BLCKSZ as u64));
+    crate::sys::maint::pace_crash::sift_f2_pace_pages(n.max(0) as u64);
 }
 #[inline]
 pub(crate) unsafe fn sift_f2r_pg_bulk_abort_holdoff(rel: *mut c_void, n: c_int, holdoff: u32) {
@@ -455,7 +447,7 @@ pub(crate) unsafe fn sift_f2r_pg_smgr_extend_gap_and_run_try(
                 *out_fresh_n = end - eof;
             }
         }
-        crate::r3_core_ffi::errctx_extlock::sift_extension_release(rel);
+        crate::sys::crt::errctx_extlock::sift_extension_release(rel);
         res
     }
 }
@@ -573,7 +565,7 @@ pub(crate) unsafe fn sift_f2r_pg_ext_lock_zero_try(
 }
 #[inline]
 pub(crate) unsafe fn sift_f2r_pg_ext_release(rel: *mut c_void) {
-    unsafe { crate::r3_core_ffi::errctx_extlock::sift_extension_release(rel) };
+    unsafe { crate::sys::crt::errctx_extlock::sift_extension_release(rel) };
 }
 #[inline]
 pub(crate) unsafe fn sift_f2r_pg_test_bulk_extent_fail_try(err: *mut SiftErrBuf) -> SiftStatus {
@@ -736,7 +728,7 @@ pub(crate) unsafe fn sift_f2r_pg_ios_pace_and_progress(op: c_int, n: u32) {
     if op == 0 {
         sift_progress_requests(u64::from(n));
     } else if op == 1 {
-        crate::maint_pg_ffi::pace_crash::sift_f2_pace_pages(u64::from(n));
+        crate::sys::maint::pace_crash::sift_f2_pace_pages(u64::from(n));
     } else {
         sift_progress_page();
     }
@@ -907,7 +899,7 @@ pub(crate) unsafe fn sift_f2r_pg_rel_meta_ident(
 pub(crate) unsafe fn sift_f2r_pg_xlog_finish_done(x: *mut CSiftXlog, tracked: bool) {
     unsafe {
         if tracked {
-            crate::maint_pg_ffi::runtime_loops::sift_maint_written(
+            crate::sys::maint::runtime_loops::sift_maint_written(
                 ((*x).n as u64) * (SIFT_RS_BLCKSZ as u64),
             );
         }

@@ -1,12 +1,12 @@
 //! Guarded PG host leaf imports and ergonomic Rust helpers for `preagg_core_ffi`.
 
-pub(crate) use crate::f2c_preagg_derived_ffi::pdl_pg::derived_am::sift_derived_part_id;
+pub(crate) use crate::f2::preagg::pdl_pg::derived_am::sift_derived_part_id;
 
 #[inline]
 pub(crate) unsafe fn sift_derived_kind(amoid: u32) -> u32 {
-    unsafe { (crate::f2c_preagg_derived_ffi::pdl_pg::derived_bind::sift_derived_kind(amoid)) as _ }
+    unsafe { (crate::f2::preagg::pdl_pg::derived_bind::sift_derived_kind(amoid)) as _ }
 }
-pub(crate) use crate::f2e_f2agg_ffi::leaf_f2e::{
+pub(crate) use crate::f2::agg::leaf::ops::{
     sift_f2e_pg_bms_is_member, sift_f2e_pg_gran_hdr_chunk_no_overflow, sift_pg_pp_call_c,
     sift_pg_pp_collect_query_rels, sift_pg_pp_env, sift_pg_pp_expr_leaf, sift_pg_pp_list_bms,
     sift_pg_pp_mcxt_op, sift_pg_pp_node_view, sift_pg_pp_note_stat, sift_pg_pp_plan_op,
@@ -15,20 +15,17 @@ pub(crate) use crate::f2e_f2agg_ffi::leaf_f2e::{
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, SiftErrBuf};
 
 use super::abi::{
     CPgEnvState, CPgNodeView, CPgPlanRelInfo, CPgRelInfo, CSiftDerivedBase, CSiftF2StoreView,
     CSiftPreaggCubeStats, CSiftPreaggPart,
 };
-use crate::am_table_ffi::col_api::SiftColSchema;
-use crate::f2c_preagg_derived_ffi::derived_abi::{
-    SiftDerivedLedger, SiftDerivedLinkHeader, SiftDerivedRecord,
-};
-use crate::f2e_f2agg_ffi::host_alloc_in;
-use crate::f2e_f2agg_ffi::preagg_elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
-use crate::r3_f2_pc_ffi::pg_rs_call;
-use crate::r3_f2as_ffi::err_failed;
+use crate::f2::agg::common::{err_failed, host_alloc_in};
+use crate::f2::agg::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
+use crate::f2::preagg::derived_abi::{SiftDerivedLedger, SiftDerivedLinkHeader, SiftDerivedRecord};
+use crate::f2::storage::common::pg_rs_call;
+use crate::table::col::api::SiftColSchema;
 
 pub(crate) const PG_SNAPSHOT_MVCC: u32 = 0;
 
@@ -40,8 +37,10 @@ pub(crate) struct CSiftPreaggCdDigest {
     pub h1: u64,
 }
 
-pub(crate) use crate::f2d_storage_ffi::stor_pg::{sift_derived_proj_orderable, sift_f2_pin_unhold};
-pub(crate) use crate::r3_f2as_ffi::pg_bridge_a::sift_r3_pg_count_index_scan;
+pub(crate) use crate::f2::agg::leaf::pg_bridge_a::sift_r3_pg_count_index_scan;
+pub(crate) use crate::f2::storage::root::stor_pg::{
+    sift_derived_proj_orderable, sift_f2_pin_unhold,
+};
 
 unsafe extern "C" {
     #[link_name = "sift_f2agg_mcxt_create"]
@@ -52,7 +51,6 @@ unsafe extern "C" {
     ) -> *mut HostMemCtx;
 
 }
-#[allow(unused_imports)]
 pub(crate) use crate::c_host::sift_host_check_interrupts;
 
 #[inline]
@@ -168,10 +166,7 @@ pub(crate) unsafe fn sift_agg_spec_cubeable(
     }
 }
 
-#[inline]
-pub(crate) unsafe fn sift_agg_preagg_star_ok(spec: *const c_void) -> bool {
-    unsafe { crate::r3_apv_ffi::core_a::misc::sift_agg_preagg_star_ok(spec.cast()) }
-}
+pub(crate) use crate::f2::agg::leaf::pg_bridge_a2::sift_agg_preagg_star_ok;
 
 #[inline]
 pub(crate) unsafe fn sift_preagg_cd_slot(cd: *const c_void, g: u32) -> CSiftPreaggCdDigest {
@@ -207,7 +202,7 @@ pub(crate) use crate::r3_ajsp_ffi::maint_quar_entry_ffi::sift_index_quarantined;
 #[inline]
 pub(crate) unsafe fn sift_preagg_plan_is_month_only(def: *const c_void) -> bool {
     // SAFETY: forwards to `agg_cohort_kmap_ffi::sift_preagg_plan_is_month_only`.
-    unsafe { crate::r3_f2as_ffi::agg_cohort_kmap_ffi::sift_preagg_plan_is_month_only(def.cast()) }
+    unsafe { crate::f2::agg::map::cohort_kmap::sift_preagg_plan_is_month_only(def.cast()) }
 }
 
 #[inline]
@@ -397,29 +392,7 @@ pub(crate) fn sift_preagg_physical_cost(inp: &super::abi::CSiftPreaggCostInput) 
     empty_pen + base_work + io_work + inp.est_cells + tie
 }
 
-#[inline]
-pub(crate) const fn sift_derived_classify_leaf(inp: &super::abi::CSiftDerivedLeafInput) -> u32 {
-    if inp.pruned {
-        return 4;
-    }
-    if !inp.has_derived {
-        return 3;
-    }
-    if !inp.has_col_delta
-        && !inp.has_dv_delta
-        && !inp.has_rel_edit
-        && (!inp.has_prior_cd || inp.cd_matches)
-    {
-        return super::abi::SIFT_COV_DIRECT;
-    }
-    if !inp.live_enabled || !inp.baseline_valid || !inp.delta_bounded {
-        return super::abi::SIFT_COV_REFOLD;
-    }
-    if inp.has_prior_cd && (!inp.cd_matches || inp.has_dv_delta) && !inp.prior_cd_ready {
-        return super::abi::SIFT_COV_REFOLD;
-    }
-    super::abi::SIFT_COV_CORRECT
-}
+pub use crate::f2::preagg::common::sift_derived_classify_leaf;
 
 #[inline]
 pub(crate) fn sift_preagg_elem_raw_budget(rows: u64, match_frac: f64, row_elems: f64) -> f64 {
@@ -477,7 +450,7 @@ pub(crate) const fn sift_pag_month_first_day(month_id: i32) -> i32 {
 #[inline]
 pub(crate) unsafe fn sift_host_current_mcxt() -> *mut c_void {
     // SAFETY: calls canonical `sift_host_current_mcxt`.
-    unsafe { crate::flip5_agg_exec::sift_host_current_mcxt().cast() }
+    unsafe { crate::agg_core::exec::sift_host_current_mcxt().cast() }
 }
 
 #[inline]
@@ -502,7 +475,7 @@ pub(crate) unsafe fn run_pg_ret<T, F: FnOnce(*mut SiftErrBuf) -> T>(
     unsafe {
         pg_rs_call(rel, |eb| {
             out = f(eb);
-            crate::r3_f2as_ffi::err_status(eb)
+            crate::f2::agg::common::err_status(eb)
         });
     }
     out
@@ -557,7 +530,7 @@ pub(crate) unsafe fn pg_rel_oid(rel: *const c_void) -> u32 {
 #[inline]
 fn pt_list_op(a: u64, b: u64, c: u64, d: c_int) -> u64 {
     let mut o = 0u64;
-    let _ = crate::flip6_planner::pb::rules_cte::pt_list_dispatch_rs(a, b, c, d, &mut o);
+    let _ = crate::agg_core::plan::pb::rules_cte::pt_list_dispatch_rs(a, b, c, d, &mut o);
     o
 }
 

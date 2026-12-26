@@ -3,7 +3,7 @@
 use super::*;
 
 pub(super) fn cursor_bytes(spec: &CPartSpec, s: &CStageSlice) -> usize {
-    let rows = s.nrows.min(SIFT_STAGE_CHUNK_ROWS);
+    let rows = s.nrows.min(SIFT_STAGE_CHUNK_ROWS as u32);
     let raw = s.raw_len.min(SIFT_STAGE_CHUNK_TARGET_RAW);
     (raw as usize) + stage_chunk_scratch_impl(spec, rows, s.ndels.min(rows), raw) + BLCKSZ
 }
@@ -520,7 +520,7 @@ pub unsafe extern "C" fn sift_f2_stage_reduce(
 ) -> c_int {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call_out(core::ptr::null_mut(), 0, |out, eb| {
+        crate::f2::storage::common::pg_rs_call_out(core::ptr::null_mut(), 0, |out, eb| {
             sift_r3_f2_stage_reduce(p_0, p_1, p_2, p_3, p_4, p_5, p_6, out, eb)
         })
     }
@@ -550,25 +550,6 @@ pub unsafe extern "C" fn sift_r3_f2_stage_reduce(
         )?;
         Ok(())
     })
-}
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-/// # Safety
-/// Caller upholds C-ABI invariants for `sift_f2_stage_merge_partition`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2_stage_merge_partition(
-    p_0: *mut CF2Stage,
-    p_1: *mut c_void,
-    p_2: c_int,
-    p_3: *mut c_void,
-) {
-    // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
-    unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call(core::ptr::null_mut(), |eb| {
-            sift_r3_f2_stage_merge_partition(p_0, p_1, p_2, p_3, eb)
-        })
-    };
 }
 
 pub unsafe extern "C" fn sift_r3_f2_stage_merge_partition(

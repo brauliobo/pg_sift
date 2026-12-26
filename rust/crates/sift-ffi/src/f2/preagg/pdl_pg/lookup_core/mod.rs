@@ -19,8 +19,8 @@ use super::lookup_probe::{
 };
 use super::*;
 use crate::f2::preagg::api::abi::{CColSchema, CListLookupSource};
+use crate::f2::preagg::common::f2c_phase_visit;
 use crate::f2::preagg::derived_abi::SiftConnStamp;
-use crate::f2::preagg::f2c_phase_visit;
 use crate::f2::preagg::lookup_cache_rs::{
     sift_derived_cache_close, sift_derived_lookup_cache_init, sift_rs_lookup_cache_reset_cb,
     sift_rs_lookup_entity_cache_erase, sift_rs_lookup_entity_cache_put, sift_rs_lookup_str_intern,
@@ -32,34 +32,44 @@ use crate::f2::preagg::lookup_host_rs::{
     CDerivedListCache, CLookupDirtyView, sift_host_lookup_begin_open,
 };
 use crate::f2::preagg::lookup_rdep::sift_derived_list_refs_current;
-use crate::f2::preagg::lookup_read_api::sift_rs_derived_list_decode_api;
 use crate::f2::preagg::lookup_read_api::{
-    sift_derived_list_load_deps, sift_derived_list_matches_view,
+    sift_derived_list_load_deps, sift_derived_list_matches_view, sift_rs_derived_list_decode_api,
 };
-use crate::r3_f2_pc_ffi::lookup_codecs_ffi::sift_rs_lookup_raw_decode_api;
-use crate::r3_f2_pc_ffi::lookup_route_ffi::CDerivedListBuildView;
+use crate::f2::storage::lookup::codecs::sift_rs_lookup_raw_decode_api;
+use crate::f2::storage::lookup::route::CDerivedListBuildView;
+
+#[repr(C)]
+pub(super) struct PkMeta {
+    pub(super) ty: u32,
+    pub(super) eq: u32,
+    pub(super) typlen: i16,
+    pub(super) byval: bool,
+    pub(super) align: u8,
+}
+
+#[repr(C)]
+pub(in crate::f2::preagg::pdl_pg) struct ExecFields {
+    pub(in crate::f2::preagg::pdl_pg) estate: *mut c_void,
+    pub(in crate::f2::preagg::pdl_pg) qual: *mut c_void,
+    pub(in crate::f2::preagg::pdl_pg) slot: *mut c_void,
+    pub(in crate::f2::preagg::pdl_pg) qual_direct: bool,
+}
 
 mod part1;
-#[allow(unused_imports)]
 pub use self::part1::*;
 mod part2;
-#[allow(unused_imports)]
 pub use self::part2::*;
 mod part3;
-#[allow(unused_imports)]
-pub use self::part3::*;
 
-pub(super) use crate::f2::preagg::common::DERIVED_DICT_BYTES;
-pub(super) use crate::f2::preagg::common::STR_POOL_BYTES;
+pub(super) use crate::f2::preagg::common::{DERIVED_DICT_BYTES, STR_POOL_BYTES};
 pub(super) const ENTITY_CACHE_MAX: u64 = 262_144;
 pub(super) const ENTITY_BATCH_MAX: usize = 512;
-#[allow(unused_imports)]
 pub(super) use crate::f2::consts::SIFT_DERIVED_MAGIC;
-pub(super) use crate::f2::preagg::common::DERIVED_LOOKUP_HEAP_PAGES;
-pub(super) use crate::f2::preagg::common::SIFT_MEM_MAX_BLOCK;
+pub(super) use crate::f2::preagg::common::{DERIVED_LOOKUP_HEAP_PAGES, SIFT_MEM_MAX_BLOCK};
 pub(super) const SIFT_DERIVED_VERSION: u32 = 1;
 pub(super) const SIFT_LDEP_HDR_BYPASS_ONLY: u32 = 1 << 0;
-pub(super) const SIFT_PAG_DERIVED_CARD: i64 = 64;
+
+pub(super) use crate::f2::consts::SIFT_PAG_DERIVED_CARD;
 pub(super) const ENTITY_ATTR_NULL: *const c_void = 1usize as *const c_void;
 
 #[inline]
@@ -79,17 +89,7 @@ pub(super) fn kj_make_spec(lk_attr: i16, k0: i16, k1: i16) -> u64 {
         | u64::from(k1 as u16)
 }
 
-#[repr(C)]
-#[derive(Copy, Clone)]
-pub(super) struct CJournalDirty {
-    ok: bool,
-    unchanged: bool,
-    has_unkeyed_add: bool,
-    map_exact: bool,
-    _pad: u32,
-    keys: [u8; 40],
-    map_hashes: [u8; 40],
-}
+pub(super) use crate::f2::storage::root::journal::prims::CJournalDirty;
 const _: () = assert!(size_of::<CJournalDirty>() == 88);
 
 #[repr(C)]
@@ -108,7 +108,7 @@ pub(super) struct OldLookupDeps {
     standalone: bool,
 }
 
-pub(super) fn cache_ptrs(c: *const c_void) -> [*mut c_void; 11] {
+pub(crate) fn cache_ptrs(c: *const c_void) -> [*mut c_void; 11] {
     let mut out: [*mut c_void; 11] = [ptr::null_mut(); 11];
     qb(1, c, out.as_mut_ptr().cast(), 11);
     out
@@ -444,7 +444,7 @@ pub(super) fn lookup_attrs_mask(
 ) -> Result<u64, SiftError> {
     f2c_phase_visit(159);
     let mut lookup = {
-        crate::r3_f2_pc_ffi::lookup_dict_ffi::sift_rs_lookup_hdr_attrs_mask(
+        crate::f2::storage::lookup::dict::sift_rs_lookup_hdr_attrs_mask(
             h.lk_attr_attnum,
             h.lk_key_attnum[0],
             h.lk_key_attnum[1],

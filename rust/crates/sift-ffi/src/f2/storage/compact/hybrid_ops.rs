@@ -12,12 +12,12 @@ use sift_f2_compact::hybrid_ops::{
     match_interleave_rew_lineage, pack_str_dict_flat, plan_hyb_fill_chunks,
 };
 
-use crate::f2d_storage_ffi::abi::{
+use crate::f2::storage::abi::base::{
     CColIn, CDictEnc, CGranuleDesc, CRowVer, SIFT_CELL_F8, SIFT_CELL_INT, pg_alloc,
 };
-use crate::f2d_storage_ffi::abi_structs::{CSiftHybClassItem, CSiftHybridOutGran, CSiftPartDesc};
-use crate::f2d_storage_ffi::xform_ops_ffi::pg_dup_slice;
-use crate::f2d_storage_ffi::{invalid_err, oom_err};
+use crate::f2::storage::abi::structs::{CSiftHybClassItem, CSiftHybridOutGran, CSiftPartDesc};
+use crate::f2::storage::common::{invalid_err, oom_err};
+use crate::f2::storage::compact::xform_ops::pg_dup_slice;
 use crate::ffi_guard;
 use crate::guard::{opt_slice, opt_slice_mut};
 
@@ -34,7 +34,6 @@ pub struct CSiftZone {
 pub use sift_abi::ffi::CSiftTimeStride;
 
 /// C-ABI mirror of `SiftChunkRef` (16 bytes).
-#[allow(unused_imports)]
 pub use crate::abi::sift_types::SiftChunkRef as CSiftChunkRef;
 
 /// C-ABI output step for `sift_rs_hyb_fill_plan`.
@@ -125,7 +124,6 @@ pub(crate) unsafe extern "C" fn sift_rs_hyb_choose_splits(
 ///
 /// # Safety
 /// `at` holds `ngens` pointers to `SiftPartDesc`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_compact_hybrid_parts_disjoint(
     at: *const *const CSiftPartDesc,
     ngens: c_int,

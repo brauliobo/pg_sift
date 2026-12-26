@@ -1,52 +1,52 @@
 //! Shared C-ABI struct mirrors, constants, and PG leaf declarations for
 //! `r3_f2_gp_ffi::scan_ffi`.
 
-use core::ffi::CStr;
-use core::ffi::{c_int, c_void};
+use core::ffi::{CStr, c_int, c_void};
 use core::mem::{size_of, zeroed};
 use core::ptr;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::f2_part_l0_ffi::zone_verdict::SiftZone;
-use crate::f2_storage::col_delta::CPlanSnapshotPrefix;
-use crate::f2d_storage_ffi::abi::{CColPred, CGranuleDesc, CVariantExcSummary};
-use crate::f2d_storage_ffi::abi_structs::{
+use crate::f2::manifest::col_delta_idx::CColView;
+use crate::f2::storage::abi::base::{CColPred, CGranuleDesc, CVariantExcSummary};
+use crate::f2::storage::abi::structs::{
     CSiftColSchema, CSiftF2PartPin, CSiftPart, CSiftPartDesc, CSiftPartTailView,
     CSiftPartitionEntry,
 };
-use crate::f2d_storage_ffi::err_from_buf;
-use crate::r3_f2_fm_ffi::col_delta_idx::CColView;
-use crate::r3_f2_gp_ffi::proj_scan_ffi::CF2Bound;
+use crate::f2::storage::build::proj_scan::CF2Bound;
+use crate::f2::storage::col_delta::CPlanSnapshotPrefix;
+use crate::f2::storage::common::err_from_buf;
+use crate::f2::storage::l0::zone_verdict::SiftZone;
 
-pub(crate) use crate::f2::storage::abi::consts::SIFT_POINT_ROWS_MAX;
-pub(crate) use crate::f2::storage::abi::consts::SIFT_SEL_SLACK;
+pub(crate) use crate::f2::storage::abi::consts::{SIFT_POINT_ROWS_MAX, SIFT_SEL_SLACK};
 pub(crate) use sift_abi::col::{
-    SIFT_COLOP_EQ as ABI_COLOP_EQ, SIFT_COLOP_IN as ABI_COLOP_IN,
     SIFT_COLOP_KEY_EXISTS as ABI_COLOP_KEY_EXISTS, SIFT_COLOP_NOTNULL as ABI_COLOP_NOTNULL,
     SIFT_COLOP_PREFIX as ABI_COLOP_PREFIX, SIFT_COLS_INT, SIFT_COLS_STR,
 };
 pub(crate) use sift_abi::format::SIFT_DV_MASK_WORDS;
-pub(crate) const SIFT_NULL_SPARSE_MAX_DIV: u16 = 16;
-pub(crate) use crate::f2::storage::abi::consts::SIFT_CFILT_WORDS;
-pub(crate) use crate::f2::storage::abi::consts::SIFT_COL_TID_IDX;
+
+pub(crate) use crate::f2::consts::SIFT_NULL_SPARSE_MAX_DIV;
+pub(crate) use crate::f2::storage::abi::consts::{SIFT_CFILT_WORDS, SIFT_COL_TID_IDX};
 pub(crate) const SIFT_PF_FIRST_GRANULES: u32 = 4;
-#[allow(unused_imports)]
 pub(crate) use crate::abi::consts::SIFT_PF_MAX_GAP_PAGES;
 pub(crate) use crate::f2::storage::abi::consts::SIFT_PF_WINDOW_GRANULES;
 pub(crate) const SIFT_PF_MIN_PAGES: usize = 2;
-pub(crate) const COLOP_EQ: c_int = ABI_COLOP_EQ as c_int;
-pub(crate) const COLOP_IN: c_int = ABI_COLOP_IN as c_int;
+
+pub(crate) use crate::f2::consts::COLOP_EQ;
+
+pub(crate) use crate::f2::consts::COLOP_IN;
 pub(crate) const COLOP_NOTNULL: c_int = ABI_COLOP_NOTNULL as c_int;
 pub(crate) const COLOP_PREFIX: c_int = ABI_COLOP_PREFIX as c_int;
 pub(crate) const COLOP_KEY_EXISTS: c_int = ABI_COLOP_KEY_EXISTS as c_int;
 pub(crate) const SIFT_COLOP_EXT_BASE: c_int = 19;
-pub(crate) const V_NO: c_int = 0;
-pub(crate) const V_YES: c_int = 1;
-pub(crate) const V_MAYBE: c_int = 2;
-pub(crate) use crate::f2::storage::abi::consts::SIFT_SKIP_ALL_MATCH;
-pub(crate) use crate::f2::storage::abi::consts::SIFT_SKIP_PRUNE;
+
+pub(crate) use crate::f2::consts::V_NO;
+
+pub(crate) use crate::f2::consts::V_YES;
+
+pub(crate) use crate::f2::consts::V_MAYBE;
+pub(crate) use crate::f2::storage::abi::consts::{SIFT_SKIP_ALL_MATCH, SIFT_SKIP_PRUNE};
 pub(crate) const SIFT_STORE_PRUNE_ZONE: c_int = 2;
 pub(crate) const SIFT_STORE_PRUNE_SKIP: c_int = 3;
 
@@ -263,25 +263,12 @@ pub struct CPartCx {
     pub pc: CSiftPointCands,
 }
 
-/// C-ABI mirror of `SiftCfiltPred` (`src/col/granule/cfilt/cfilt.h`, 192 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftCfiltPred {
-    pub _head: [u8; 8],
-    pub pred: *const CColPred,
-    pub _mid: [u8; 152],
-    pub str_flag: bool,
-    pub _pad0: [u8; 7],
-    pub part: *mut c_void,
-    pub fsst_part: *mut c_void,
-}
+pub use crate::f2::storage::part::pull_prune::abi::CSiftCfiltPred;
 
 /// C-ABI mirror of `SiftLazyGranule` (`src/col/f2/lazy.h`, 104 bytes).
-#[allow(unused_imports)]
 pub use crate::f2::storage::part::pull_prune::abi::CSiftLazyGranule;
 
 /// C-ABI mirror of `SiftGranuleView` (64 bytes opaque).
-#[allow(unused_imports)]
 pub use crate::f2::storage::abi::granule::CGranuleView;
 
 /// C-ABI mirror of `SiftPinReplayGranule` (`src/col/f2/scan/int.h`, 16 bytes).
@@ -304,7 +291,6 @@ pub struct CGranuleWindow {
 }
 
 /// C-ABI mirror of `SiftF2Spans` (`src/col/f2/f2.h`, 136 bytes).
-#[allow(unused_imports)]
 pub use crate::abi::sift_types::CSiftF2Spans;
 
 /// C-ABI mirror of `SiftF2Batch` (`src/col/f2/sink/sink.h`, 88 bytes).
@@ -471,7 +457,7 @@ impl ExactCxGuard {
         let mut cx = ptr::null_mut();
         let mut eb = SiftErrBuf::zeroed();
         let st = unsafe {
-            crate::f2_storage::col_delta::sift_r3_host_alloc_exact_cx(
+            crate::f2::storage::col_delta::sift_r3_host_alloc_exact_cx(
                 parent,
                 name.as_ptr(),
                 &mut cx,
@@ -487,7 +473,7 @@ impl ExactCxGuard {
 impl Drop for ExactCxGuard {
     fn drop(&mut self) {
         if !self.0.is_null() {
-            unsafe { crate::r3_f2_pc_ffi::pg_mcxt_delete(self.0) };
+            unsafe { crate::f2::storage::common::pg_mcxt_delete(self.0) };
         }
     }
 }
@@ -496,7 +482,7 @@ pub(crate) struct PartCxResetGuard(pub(crate) *mut c_void);
 impl Drop for PartCxResetGuard {
     fn drop(&mut self) {
         if !self.0.is_null() {
-            unsafe { crate::r3_f2_pc_ffi::pg_mcxt_reset(self.0) };
+            unsafe { crate::f2::storage::common::pg_mcxt_reset(self.0) };
         }
     }
 }
@@ -524,9 +510,9 @@ pub(crate) unsafe fn ensure_part_cx_guard(
 }
 
 pub(crate) unsafe fn rel_key_sig(rel: *mut c_void) -> u32 {
-    let mut f_ptr: *const crate::f2d_storage_ffi::abi_structs::CSiftF2Rel = ptr::null();
+    let mut f_ptr: *const crate::f2::storage::abi::structs::CSiftF2Rel = ptr::null();
     unsafe {
-        crate::f2_storage::col_delta::sift_cd_pg_col_info(
+        crate::f2::storage::col_delta::sift_cd_pg_col_info(
             rel,
             ptr::null(),
             0,
@@ -535,8 +521,8 @@ pub(crate) unsafe fn rel_key_sig(rel: *mut c_void) -> u32 {
             &mut f_ptr,
             ptr::null_mut(),
         );
-        crate::f2d_storage_ffi::f2_root_ffi::sift_f2_spec_key_sig(
-            (&(*f_ptr).spec as *const crate::f2d_storage_ffi::abi_structs::CSiftPartSpec).cast(),
+        crate::f2::storage::root::entry::sift_f2_spec_key_sig(
+            (&(*f_ptr).spec as *const crate::f2::storage::abi::structs::CSiftPartSpec).cast(),
         )
     }
 }

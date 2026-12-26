@@ -2,8 +2,7 @@
 
 use core::ffi::c_void;
 use core::mem::{offset_of, size_of};
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_abi::SiftErrBuf;
 use sift_abi::format::SIFT_PAGE_PAYLOAD;
@@ -12,37 +11,35 @@ use sift_f2_wire::tags::part_hdr::{SiftSecBlockDesc, SiftSecBlockHdr};
 use sift_host::SiftError;
 use sift_table_f2::row::pack::{SiftRowPackBlockEntryV2, SiftRowPackCol, SiftRowPackHdr};
 
-use crate::f2d_storage_ffi::abi::{
+use crate::f2::storage::abi::base::{
     CPartDesc, CSecDirEntry, SEC_DERIVED_LIST, SEC_DYN_JSONB, SEC_PREAGG, SEC_PREAGG_ROLLUP,
     SIFT_SEC_FLAG_BLOCKED, SIFT_SEC_FLAG_COMPRESSED, SIFT_SEC_FLAG_INLINE,
 };
-use crate::f2d_storage_ffi::abi_structs::CSiftPart;
-use crate::f2d_storage_ffi::part_pin_scan_ffi::{sift_rs_f2_pin_dyn, sift_rs_f2_scan_pin};
-use crate::f2d_storage_ffi::part_sec_comp_ffi::{
-    sift_blocked_sec_stats, sift_blocked_sec_stats_reset, sift_rs_part_decoded_size,
-};
-use crate::f2d_storage_ffi::test_sql::common::{
-    col_meta_read, for_each_part_rs, part_open_desc_rs, part_read_bytes_rs,
-    part_read_phys_bytes_rs, part_read_sec_bytes_rs, part_section_rs, read_all_partitions,
-    read_parts_vec,
-};
-use crate::f2d_storage_ffi::test_sql::host::{
-    BUF_LOCK_EXCL, BufPin, F2tCall, LOCK_ACCESS_SHARE, RelGuard, SqlRet, arg_bool, arg_bytes,
-    arg_i64, arg_string, check_st, d_bool, d_i32, d_i64, err_msg, host_call, srf_begin, srf_put,
-};
-use crate::flip3_f2_storage::shred_dyn_ffi::{
+use crate::f2::storage::abi::structs::CSiftPart;
+use crate::f2::storage::codec::shred_dyn::{
     sift_dyn_skip_may_match_i64, sift_dyn_skip_may_match_str, sift_dyn_zone_may_match_i64,
     sift_rs_dyn_find_subcol, sift_rs_dyn_part_stats, sift_rs_dyn_reconstruct_jsonb,
     sift_rs_dyn_subcol_zone,
 };
-use crate::r3_f2_gp_ffi::f2_part_ffi::read::sift_part_page_block;
-use crate::r3_f2_gp_ffi::f2_part_ffi::wide::sift_wide_disk_bytes;
+use crate::f2::storage::part::base::read::sift_part_page_block;
+use crate::f2::storage::part::base::wide::sift_wide_disk_bytes;
+use crate::f2::storage::part::pin_scan::{sift_rs_f2_pin_dyn, sift_rs_f2_scan_pin};
+use crate::f2::storage::part::sec_comp::{
+    sift_blocked_sec_stats, sift_blocked_sec_stats_reset, sift_rs_part_decoded_size,
+};
+use crate::f2::storage::test_sql::common::{
+    col_meta_read, for_each_part_rs, part_open_desc_rs, part_read_bytes_rs,
+    part_read_phys_bytes_rs, part_read_sec_bytes_rs, part_section_rs, read_all_partitions,
+    read_parts_vec,
+};
+use crate::f2::storage::test_sql::host::{
+    BUF_LOCK_EXCL, BufPin, F2tCall, LOCK_ACCESS_SHARE, RelGuard, SqlRet, arg_bool, arg_bytes,
+    arg_i64, arg_string, check_st, d_bool, d_i32, d_i64, err_msg, host_call, srf_begin, srf_put,
+};
 
 const F2T_PART_EXT_REMOTE: u8 = 1 << 0;
 const F2T_PART_DESC_F21_WIDE: u32 = 1 << 9;
-#[allow(unused_imports)]
 use crate::abi::consts::SEC_ROW_PACK;
-#[allow(unused_imports)]
 use crate::f2::consts::SEC_WIDE_STREAMS;
 
 #[repr(C)]
@@ -220,7 +217,7 @@ pub fn sql_part_dyn_inspect(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
                     };
                     if !out_ptr.is_null() {
                         // SAFETY: free reconstructed buffer.
-                        unsafe { crate::f2d_storage_ffi::abi::pg_free(out_ptr.cast()) };
+                        unsafe { crate::f2::storage::abi::base::pg_free(out_ptr.cast()) };
                     }
                     check_st(rst, &reb)?;
                     if !found {

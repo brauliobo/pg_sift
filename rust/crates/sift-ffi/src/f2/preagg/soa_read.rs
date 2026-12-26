@@ -5,8 +5,7 @@
 use core::cell::RefCell;
 use core::ffi::c_void;
 use core::mem::{offset_of, size_of};
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_f2_preagg::soa_pack::{
     SIFT_SOA_SLICE_BLOCKS, SIFT_SOA_SLICE_ROW, SIFT_SOA_SLICE_SEEK_BLOCKS,
@@ -21,11 +20,10 @@ thread_local! {
 }
 use sift_f2_preagg::wire::{SIFT_PREAGG_MAX_DIMS, SIFT_PREAGG_MAX_MEAS, Span};
 
-use crate::f2_derived_compact_ffi::preagg_types::{
+use crate::f2::storage::abi::SiftPartBuf;
+use crate::f2::storage::common::{host_alloc_bytes, host_free_ptr, part_buf_reserve};
+use crate::f2::storage::preagg::types::{
     SiftPreaggCubeDesc, SiftPreaggMeasure, SiftPreaggReadSpec, read_spec_to_rust,
-};
-use crate::f2_derived_compact_ffi::{
-    SiftPartBuf, host_alloc_bytes, host_free_ptr, part_buf_reserve,
 };
 
 #[cfg(feature = "testing")]

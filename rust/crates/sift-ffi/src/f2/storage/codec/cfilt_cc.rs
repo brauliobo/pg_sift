@@ -7,20 +7,14 @@ use core::slice;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_granule::cfilt::{CfResult, filter_cc_live, set_i64_keys};
 
-use crate::f2_store::codec::cfilt_types::{SiftCfTest, test_to_rust};
-use crate::f2_store::codec::core::RsCcHandle;
-use crate::f2_store::common::corrupt_data;
+use crate::f2::storage::codec::cfilt_types::{SiftCfTest, test_to_rust};
+use crate::f2::storage::codec::core::RsCcHandle;
+use crate::f2::storage::common::corrupt_data;
 use crate::ffi_guard;
 
-#[inline]
-const fn col_nwords(n: u32) -> usize {
-    ((n as usize).div_ceil(512)) * 8
-}
+use crate::f2::storage::codec::core::col_nwords;
 
-#[inline]
-const fn bit_words(n: u32) -> usize {
-    (n as usize).div_ceil(64)
-}
+use crate::f2::storage::codec::core::bit_words;
 
 #[inline]
 fn fill_ones(dst: &mut [u64], n: u32) {

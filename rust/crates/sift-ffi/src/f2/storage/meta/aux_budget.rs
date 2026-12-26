@@ -6,10 +6,14 @@ pub const SIFT_AUX_COMP_CAP_PERMILLE: u64 = 15;
 pub const SIFT_AUX_STATS_PERMYRIAD: u64 = 15;
 pub use crate::f2::storage::abi::consts::SIFT_AUX_SKIP_COMP_PERMILLE;
 pub const SIFT_AUX_STATS_MIN_ROWS: u32 = 4096;
-pub const SIFT_AUX_SKIP_MIN_ROWS: u32 = 16384;
-pub const SIFT_AUX_KLL_MIN_ROWS: u32 = 32768;
-pub const SIFT_AUX_KLL_FULL_ROWS: u32 = 131_072;
-pub const SIFT_AUX_KLL_SMALL_K: u32 = 100;
+
+pub use crate::f2::consts::SIFT_AUX_SKIP_MIN_ROWS;
+
+pub use crate::f2::consts::SIFT_AUX_KLL_MIN_ROWS;
+
+pub use crate::f2::consts::SIFT_AUX_KLL_FULL_ROWS;
+
+pub use crate::f2::consts::SIFT_AUX_KLL_SMALL_K;
 pub const SIFT_AUX_BLOOM_MIN_NDV: u64 = 65;
 pub const SIFT_AUX_TRIGRAM_MIN_AVG: u64 = 12;
 pub use crate::f2::storage::abi::consts::SIFT_PACKED_SLOT_MAX_BYTES;

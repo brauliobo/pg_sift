@@ -1,14 +1,11 @@
 //! Live C-ABI cutover replacing `src/col/f2/tier/nvmeseg.c`, backed by
 //! `sift-f2-tier::nvmeseg` and `sift-f2-tier::crypto`.
 
-use crate::f2_store::tier::fc_api::sift_fc_dir_get_active_seg;
-use crate::f2_store::tier::fc_api::sift_fc_dir_next_seg_id;
-use crate::f2_store::tier::fc_api::sift_fc_dir_set_active_seg;
-use crate::f2_store::tier::fc_api::sift_fc_directory_ready;
-use crate::f2_store::tier::fc_api::sift_fc_recover_advance;
-use crate::f2_store::tier::fc_api::sift_fc_recover_begin;
-use crate::f2_store::tier::fc_api::sift_fc_recover_end;
-use crate::f2_store::tier::fc_api::sift_fc_shm_remove_seg;
+use crate::f2::storage::tier::fc_api::{
+    sift_fc_dir_get_active_seg, sift_fc_dir_next_seg_id, sift_fc_dir_set_active_seg,
+    sift_fc_directory_ready, sift_fc_recover_advance, sift_fc_recover_begin, sift_fc_recover_end,
+    sift_fc_shm_remove_seg,
+};
 use core::mem::size_of;
 use core::ptr;
 use std::fs::{self, File, OpenOptions};
@@ -24,14 +21,14 @@ use sift_f2_tier::nvmeseg::{
 use sift_host::SiftError;
 
 use crate::c_host::sift_host_check_interrupts;
-use crate::f2_store::tier::core::SiftTierErrC;
+use crate::f2::storage::tier::core::SiftTierErrC;
 
-use crate::f2_store::tier::cache::{
+use crate::f2::storage::tier::cache::{
     CSiftTierCache, c_dir_str, host_mut, lock_cache_dir_ex, next_non_tmp_entry,
     sift_fc_shm_insert_loc,
 };
 
-use crate::f2_store::abi::{AcquireExternalFD, LOCK_EX, ReleaseExternalFD, flock};
+use crate::f2::storage::abi::{AcquireExternalFD, LOCK_EX, ReleaseExternalFD, flock};
 
 /// C-ABI mirror of `SiftFcLoc` (16 bytes).
 #[repr(C)]

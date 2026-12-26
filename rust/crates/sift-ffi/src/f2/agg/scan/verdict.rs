@@ -8,13 +8,15 @@
 //! (`sift_f2_sink_verdict` stays as a 10-line C shell in `f2e_pg_hooks.c` so `ereport(ERROR)`
 //! never unwinds across a Rust stack frame.)
 
-pub(crate) use crate::f2e_f2agg_ffi::leaf_f2e::sift_f2e_pg_f2scan_verdict_view;
+pub(crate) use crate::f2::agg::leaf::ops::sift_f2e_pg_f2scan_verdict_view;
 use core::ffi::{c_int, c_void};
 use core::slice;
 
-use crate::am_table_ffi::col_api::SiftColSchema;
-use crate::f2_part_l0_ffi::zone_verdict::{SiftColDef, SiftColPred};
-use crate::f2e_f2agg_ffi::pred::{CColView, CSiftPredSet, V_MAYBE, V_NO, V_YES, sift_f2_pred_row};
+use crate::f2::agg::source::pred::{
+    CColView, CSiftPredSet, V_MAYBE, V_NO, V_YES, sift_f2_pred_row,
+};
+use crate::f2::storage::l0::zone_verdict::{SiftColDef, SiftColPred};
+use crate::table::col::api::SiftColSchema;
 use sift_abi::col::SIFT_COLOP_IIN;
 
 const SIFT_F2_HEAP_DECIDE_ROWS: u32 = 64;
@@ -47,7 +49,6 @@ pub struct CF2ScanVerdictView {
 ///
 /// # Safety
 /// `schema`, `s`, `views`, and `decided` must be valid pointers for row `r`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_row_verdict(
     schema: *const SiftColSchema,
     s: *const c_void,
@@ -104,7 +105,6 @@ unsafe fn load_verdict_view(s: *const c_void) -> CF2ScanVerdictView {
 ///
 /// # Safety
 /// `s` and `decided` (`s.npreds` entries) must be valid pointers.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_heap_verdict(s: *const c_void, decided: *const bool) -> u32 {
     if s.is_null() {
         return V_MAYBE;
@@ -159,7 +159,6 @@ fn nth_row(words: &[u64], mut k: u32) -> i32 {
 ///
 /// # Safety
 /// `s` must be a valid `F2Scan` pointer; `active` must cover `n.div_ceil(64)` writable `u64` words.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_scan_window(s: *mut c_void, active: *mut u64, n: c_int) -> u32 {
     if s.is_null() || active.is_null() || n <= 0 {
         return 0;

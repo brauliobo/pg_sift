@@ -5,9 +5,9 @@ use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 
+use sift_abi::SiftErrBuf;
 use sift_abi::format::SIFT_PAGE_PAYLOAD;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_manifest::wire::{
     SIFT_COL_MAINT_ERR_LEN, SIFT_FIRST_SLAB_BLKNO, SIFT_FIRST_SLAB_BLOCKS, SIFT_META_INLINE_MAGIC,
     SIFT_META_INLINE_MAX_PARTS, SIFT_META_INLINE_PARTDIR, SIFT_META_INLINE_VERSION,
@@ -25,33 +25,26 @@ use sift_f2_wire::page::SIFT_FSM_BLKNO;
 
 use crate::abi::SIFT_PAGE_DATA_OFFSET;
 
-use crate::f2_fsm_manifest_ffi::core_io_ops::sift_rs_f2_meta_seal;
-use crate::f2d_storage_ffi::abi::CRelFileLocator;
-use crate::f2d_storage_ffi::abi_structs::CSiftPartitionEntry;
-use crate::f2d_storage_ffi::f2_cache_ffi::CShmIndexMeta;
-use crate::f2d_storage_ffi::f2_root_host::F2rCall;
-use crate::r3_f2_pc_ffi::{pg_alloc_cur, sift_pg_raise_status};
+use crate::f2::manifest::core_io_ops::sift_rs_f2_meta_seal;
+use crate::f2::storage::abi::base::CRelFileLocator;
+use crate::f2::storage::abi::structs::CSiftPartitionEntry;
+use crate::f2::storage::common::pg_alloc_cur;
+use crate::f2::storage::root::cache::CShmIndexMeta;
+use crate::f2::storage::root::host::F2rCall;
 use sift_host::SiftError;
 
-#[allow(unused_imports)]
 use crate::f2::consts::SIFT_AM_COL;
 use crate::f2::storage::abi::consts::SIFT_MAGIC;
 const SIFT_AM_TABLE: i32 = 3;
-#[allow(unused_imports)]
 use crate::f2::consts::SIFT_AM_SCOPE;
-use crate::f2::storage::abi::consts::SIFT_META_FLAG_DELETES_HEARD;
-use crate::f2::storage::abi::consts::SIFT_META_FLAG_L0_COUNT;
-use crate::f2::storage::abi::consts::SIFT_META_FLAG_QUARANTINED;
+use crate::f2::storage::abi::consts::{
+    SIFT_META_FLAG_DELETES_HEARD, SIFT_META_FLAG_L0_COUNT, SIFT_META_FLAG_QUARANTINED,
+};
 const SIFT_META_FLAG_QUARANTINE_INFO: u32 = 1 << 6;
 use crate::f2::storage::abi::consts::SIFT_META_FLAG_TRACK_PROBED;
 const SIFT_SHM_SLOT_PRIVATE: u32 = 1 << 3;
 
-#[inline]
-unsafe fn check_pg(st: SiftStatus, eb: &SiftErrBuf) {
-    if st != SiftStatus::Ok {
-        unsafe { sift_pg_raise_status(ptr::null_mut(), st, eb) };
-    }
-}
+use crate::f2::storage::root::api::check_pg_st as check_pg;
 
 #[inline]
 const fn col_meta_size(m: &SiftColMetaPageData) -> usize {
@@ -195,10 +188,8 @@ unsafe fn run_meta_edit(
     skip_rec: bool,
     try_lock: bool,
 ) -> bool {
-    crate::f2_fsm_manifest_ffi::pg_io::pg_call_res(rel, || {
-        crate::f2d_storage_ffi::f2_root_rel_ffi::meta_ops::meta_edit_inner(
-            rel, cb, arg, skip_rec, try_lock,
-        )
+    crate::f2::manifest::pg_io::pg_call_res(rel, || {
+        crate::f2::storage::root::rel::meta_ops::meta_edit_inner(rel, cb, arg, skip_rec, try_lock)
     })
 }
 
@@ -215,7 +206,7 @@ pub(crate) fn set_heard_inner(
         witness,
         xid,
     };
-    crate::f2d_storage_ffi::f2_root_rel_ffi::meta_ops::meta_edit_inner(
+    crate::f2::storage::root::rel::meta_ops::meta_edit_inner(
         rel,
         edit_heard_cb,
         (&raw const a).cast(),
@@ -233,7 +224,7 @@ pub(crate) fn try_heard_inner(rel: *mut c_void, witness: u32, xid: u32) -> Resul
         witness,
         xid,
     };
-    crate::f2d_storage_ffi::f2_root_rel_ffi::meta_ops::meta_edit_inner(
+    crate::f2::storage::root::rel::meta_ops::meta_edit_inner(
         rel,
         edit_heard_cb,
         (&raw const a).cast(),
@@ -243,7 +234,7 @@ pub(crate) fn try_heard_inner(rel: *mut c_void, witness: u32, xid: u32) -> Resul
 }
 
 pub(crate) fn set_copy_trigger_inner(rel: *mut c_void, trigger: u32) -> Result<(), SiftError> {
-    crate::f2d_storage_ffi::f2_root_rel_ffi::meta_ops::meta_edit_inner(
+    crate::f2::storage::root::rel::meta_ops::meta_edit_inner(
         rel,
         edit_copy_trig_cb,
         (&raw const trigger).cast(),
@@ -251,30 +242,6 @@ pub(crate) fn set_copy_trigger_inner(rel: *mut c_void, trigger: u32) -> Result<(
         false,
     )
     .map(|_| ())
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_meta_set_heard(
-    rel: *mut c_void,
-    heard: bool,
-    witness: u32,
-    xid: u32,
-) {
-    crate::f2_fsm_manifest_ffi::pg_io::pg_call_res(rel, || {
-        set_heard_inner(rel, heard, witness, xid)
-    });
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_meta_try_heard(rel: *mut c_void, witness: u32, xid: u32) -> bool {
-    let a = HeardArg {
-        heard: true,
-        probed_only: false,
-        try_only: true,
-        witness,
-        xid,
-    };
-    unsafe { run_meta_edit(rel, edit_heard_cb, (&raw const a).cast(), false, true) }
 }
 
 pub(crate) fn set_probed_inner(rel: *mut c_void, witness: u32, xid: u32) -> Result<(), SiftError> {
@@ -285,7 +252,7 @@ pub(crate) fn set_probed_inner(rel: *mut c_void, witness: u32, xid: u32) -> Resu
         witness,
         xid,
     };
-    crate::f2d_storage_ffi::f2_root_rel_ffi::meta_ops::meta_edit_inner(
+    crate::f2::storage::root::rel::meta_ops::meta_edit_inner(
         rel,
         edit_heard_cb,
         (&raw const a).cast(),
@@ -297,14 +264,7 @@ pub(crate) fn set_probed_inner(rel: *mut c_void, witness: u32, xid: u32) -> Resu
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_meta_set_probed(rel: *mut c_void, witness: u32, xid: u32) {
-    crate::f2_fsm_manifest_ffi::pg_io::pg_call_res(rel, || set_probed_inner(rel, witness, xid));
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_meta_copies_trigger(rel: *mut c_void, trigger: u32) -> bool {
-    crate::f2_fsm_manifest_ffi::pg_io::pg_call_res(rel, || {
-        crate::f2d_storage_ffi::f2_root_rel_ffi::meta_ops::meta_copies_trigger_inner(rel, trigger)
-    })
+    crate::f2::manifest::pg_io::pg_call_res(rel, || set_probed_inner(rel, witness, xid));
 }
 
 unsafe extern "C" fn edit_copy_trig_cb(
@@ -316,19 +276,6 @@ unsafe extern "C" fn edit_copy_trig_cb(
         unsafe { (*m).next_vblock = u64::from(*arg.cast::<u32>()) };
     }
     true
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_meta_set_copy_trigger(rel: *mut c_void, trigger: u32) {
-    unsafe {
-        run_meta_edit(
-            rel,
-            edit_copy_trig_cb,
-            (&raw const trigger).cast(),
-            true,
-            false,
-        )
-    };
 }
 
 struct FailNote {
@@ -378,7 +325,6 @@ pub unsafe extern "C" fn sift_col_meta_note_failure(rel: *mut c_void, err: *cons
     unsafe { run_meta_edit(rel, edit_fail_cb, (&raw const note).cast(), true, false) };
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_meta_inline(page: *const u8) -> *const CSiftPartitionEntry {
     unsafe {
         let h = inline_hdr(page);
@@ -415,12 +361,11 @@ pub unsafe extern "C" fn sift_col_meta_copy_inline(
     inline_entries: *mut *mut CSiftPartitionEntry,
     n: *mut c_int,
 ) {
-    crate::f2_fsm_manifest_ffi::pg_io::pg_call_res(ptr::null_mut(), || unsafe {
+    crate::f2::manifest::pg_io::pg_call_res(ptr::null_mut(), || unsafe {
         copy_inline_inner(page, inline_entries, n)
     });
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_meta_set_inline(
     p0: *mut u8,
     ents: *const CSiftPartitionEntry,
@@ -519,12 +464,7 @@ struct BuildPagesArg {
 unsafe extern "C" fn build_pages_cb(p0: *mut u8, p1: *mut u8, p2: *mut u8, arg: *const c_void) {
     unsafe {
         let a = &*arg.cast::<BuildPagesArg>();
-        crate::f2d_storage_ffi::f2_root_rel_ffi::meta_ops::meta_init_three_pages(
-            p0,
-            p1,
-            p2,
-            a.tail_backed,
-        );
+        crate::f2::storage::root::rel::meta_ops::meta_init_three_pages(p0, p1, p2, a.tail_backed);
         let hw = SIFT_FIRST_SLAB_BLKNO + SIFT_FIRST_SLAB_BLOCKS;
         let m = page_meta(p0);
         let mut compat = a.compat_flags
@@ -607,18 +547,14 @@ unsafe fn prepare_build_arg(
     unsafe { check_pg(st, &eb) };
     let blcksz = c.u[1] as i32;
     if (am == SIFT_AM_COL || am == SIFT_AM_TABLE) && blcksz != 8192 {
-        crate::f2_fsm_manifest_ffi::pg_io::pg_call_res(
-            ptr::null_mut(),
-            || -> Result<(), SiftError> {
-                Err(SiftError::HostSqlState {
-                    sqlstate: sift_col_am::am_orch::make_sqlstate(b'0', b'A', b'0', b'0', b'0')
-                        as u32,
-                    msg: "sift: packed ownership requires 8 KiB database pages".to_owned(),
-                    detail: format!("This server uses {blcksz}-byte pages."),
-                    hint: String::new(),
-                })
-            },
-        );
+        crate::f2::manifest::pg_io::pg_call_res(ptr::null_mut(), || -> Result<(), SiftError> {
+            Err(SiftError::HostSqlState {
+                sqlstate: sift_col_am::am_orch::make_sqlstate(b'0', b'A', b'0', b'0', b'0') as u32,
+                msg: "sift: packed ownership requires 8 KiB database pages".to_owned(),
+                detail: format!("This server uses {blcksz}-byte pages."),
+                hint: String::new(),
+            })
+        });
     }
     BuildPagesArg {
         am,
@@ -639,8 +575,8 @@ pub unsafe extern "C" fn sift_col_meta_init(
     state_flags: u32,
 ) {
     let a = unsafe { prepare_build_arg(am, compat_flags, schema_hash, state_flags) };
-    crate::f2_fsm_manifest_ffi::pg_io::pg_call_res(rel, || {
-        crate::f2d_storage_ffi::f2_root_rel_ffi::meta_ops::meta_init_inner(
+    crate::f2::manifest::pg_io::pg_call_res(rel, || {
+        crate::f2::storage::root::rel::meta_ops::meta_init_inner(
             rel,
             build_pages_cb,
             (&raw const a).cast(),
@@ -691,14 +627,4 @@ pub unsafe extern "C" fn sift_col_meta_init_smgr(
     let mut eb = SiftErrBuf::zeroed();
     let st = unsafe { c.r(27, &mut eb) };
     unsafe { check_pg(st, &eb) };
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_meta_set_schema_hash(rel: *mut c_void, schema_hash: u32) {
-    crate::f2_fsm_manifest_ffi::pg_io::pg_call_res(rel, || {
-        crate::f2d_storage_ffi::f2_root_rel_ffi::meta_ops::meta_set_schema_hash_inner(
-            rel,
-            schema_hash,
-        )
-    });
 }

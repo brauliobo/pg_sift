@@ -6,20 +6,20 @@ use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::f2d_storage_ffi::abi::CGranuleDesc;
-use crate::f2d_storage_ffi::granule_abi::{CChunkRef, CGranuleView};
-use crate::f2d_storage_ffi::granule_core_ffi::sift_rs_granule_tids_head;
-use crate::r3_f2_gp_ffi::del_ops_ffi::delete::sift_r3_del_part_section;
-use crate::r3_f2_gp_ffi::gbuf_ffi::CByteRange;
-use crate::r3_f2_gp_ffi::granule_part_ffi::read::{
+use crate::f2::storage::abi::base::CGranuleDesc;
+use crate::f2::storage::abi::granule::{CChunkRef, CGranuleView};
+use crate::f2::storage::common::{corrupt_err, scope_alloc};
+use crate::f2::storage::granule::core::sift_rs_granule_tids_head;
+use crate::f2::storage::granule::part::read::{
     part_tid_ends_impl, sift_part_granule_fits, sift_part_granule_head_ok,
 };
-use crate::r3_f2_gp_ffi::granule_part_ffi::{
+use crate::f2::storage::granule::part::{
     SEC_GRANULES, SIFT_GRANULE_ROWS, gd_data_len, gd_data_off, gd_nrows, part_granule_hdrlen,
     sec_off, sift_r3_gp_part_read_bytes_try, sift_r3_gp_visit_read_ranges_try,
     sift_r3_gp_visit_tids_cb_try,
 };
-use crate::r3_f2_gp_ffi::{corrupt_err, scope_alloc};
+use crate::f2::storage::l0::del_ops::delete::sift_r3_del_part_section;
+use crate::f2::storage::l0::gbuf::CByteRange;
 
 const TID_VISIT_BATCH_GRANULES: u32 = 1024;
 const TID_VISIT_BATCH_BYTES: usize = 16 << 20;

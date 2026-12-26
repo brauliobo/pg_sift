@@ -1,30 +1,25 @@
 //! Shared RAII PostgreSQL buffer, GenericXLog, and relation primitives backed by
 //! flat leaf wrappers in `src/host_pg/core_f2_prim_pg.c`.
 
-#![allow(dead_code)]
-
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
-use sift_abi::pg::{INVALID_BLOCK_NUMBER, INVALID_BUFFER};
+use sift_abi::pg::INVALID_BUFFER;
 use sift_f2_fsm::wire::{SIFT_FSM_PAGE_CAP, SiftFsmSlab};
 use sift_f2_wire::page::SiftPageType;
 use sift_host::SiftError;
 
 use crate::guard::{host_try, run_ffi};
-use crate::r3_core_ffi::pg_rs_call;
+use crate::sys::crt::pg_rs_call;
 
-#[allow(unused_imports)]
-pub use crate::abi::consts::BUFFER_LOCK_EXCLUSIVE;
-#[allow(unused_imports)]
-pub use crate::abi::consts::BUFFER_LOCK_SHARE;
-#[allow(unused_imports)]
-pub use crate::abi::consts::GENERIC_XLOG_FULL_IMAGE;
-pub const MAX_GENERIC_XLOG_PAGES: i32 = 4;
+pub use crate::abi::consts::{BUFFER_LOCK_EXCLUSIVE, BUFFER_LOCK_SHARE, GENERIC_XLOG_FULL_IMAGE};
+
+pub use crate::f2::consts::MAX_GENERIC_XLOG_PAGES;
 pub use crate::f2::manifest::common::SIFT_FSM_BLKNO;
 pub const SIFT_PT_FSM_META: u16 = SiftPageType::FsmMeta as u16;
 pub const SIFT_PT_FSM_PAGE: u16 = SiftPageType::FsmPage as u16;
-pub const SIFT_PT_FSM_SLABS: u16 = SiftPageType::FsmSlabs as u16;
+
+pub use crate::f2::consts::SIFT_PT_FSM_SLABS;
 
 /// Exact C-ABI mirror of `SiftReleaseBatch` (`core/f2/fsm/retire.h`).
 #[repr(C)]
@@ -83,7 +78,6 @@ pub struct CReclaimArg {
 }
 
 /// Exact C-ABI mirror of `SiftXlog` (`core/xlog.h`, 72 bytes).
-#[allow(unused_imports)]
 pub use crate::f2::storage::l0::ops::pg_href_io::CSiftXlog;
 
 impl Default for CSiftXlog {
@@ -344,10 +338,6 @@ pub fn rel_nblocks(rel: *mut c_void) -> Result<u32, SiftError> {
         unsafe { sift_f2_pg_rel_nblocks_try(rel, &mut n, eb) }
     })?;
     Ok(n)
-}
-
-pub fn block_invalid() -> u32 {
-    INVALID_BLOCK_NUMBER
 }
 
 pub use crate::f2::manifest::common::CSiftFsmPageHdr;

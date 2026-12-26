@@ -3,8 +3,7 @@
 
 use core::ffi::{CStr, c_char, c_int, c_long, c_void};
 use core::mem::size_of;
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 use std::ffi::CString;
 use std::fs::File;
 use std::io::{BufRead, BufReader};
@@ -16,17 +15,17 @@ use sift_f2_tier::sigv4::{SigHeader, SigV4Input, sigv4_sign, uri_encode};
 use sift_f2_tier::wire::key_ok;
 use sift_host::SiftError;
 
-use crate::f2_store::tier::core::{
+use crate::f2::storage::tier::core::{
     SIFT_TIER_E_ARG, SIFT_TIER_E_IO, SIFT_TIER_E_NO_CRED, SIFT_TIER_E_NOT_FOUND,
     SIFT_TIER_E_TOO_LARGE, SIFT_TIER_OK, SiftTierErrC, map_tier_status, write_tier_err,
 };
 use crate::ffi_guard;
 
-use crate::f2_store::common::err_from_buf;
-use crate::f2_store::tier::io::{CTierBackend, CTierObjInfo, CTierRangeGet};
-use crate::f2_store::tier::upload::cstr_str;
+use crate::f2::storage::common::err_from_buf;
+use crate::f2::storage::tier::io::{CTierBackend, CTierObjInfo, CTierRangeGet};
+use crate::f2::storage::tier::upload::cstr_str;
 
-use crate::f2_store::abi::{
+use crate::f2::storage::abi::{
     SIFT_TIER_ETAG_LEN, SIFT_TIER_FETCH_BATCH, sift_r3_tier_single_put_max,
 };
 
@@ -125,9 +124,9 @@ impl PreparedReq {
     }
 }
 
-use crate::f2_store::tier::remote_api::{curl_perform_batch_status, curl_perform_status};
+use crate::f2::storage::tier::remote_api::{curl_perform_batch_status, curl_perform_status};
 
-use crate::f2_store::tier::policy::op_dispatch::sift_r3_tier_src_len;
+use crate::f2::storage::tier::policy::op_dispatch::sift_r3_tier_src_len;
 
 pub(crate) fn env_value(getenv_fn: Option<GetenvFn>, name: &str) -> Option<String> {
     if let Some(f) = getenv_fn {

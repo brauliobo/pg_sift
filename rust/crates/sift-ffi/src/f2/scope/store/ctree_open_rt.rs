@@ -12,7 +12,7 @@ use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use crate::c_host::sift_host_free;
 use crate::f2::cube::abi::{SiftScopeMetaC, SiftScopeSectionC};
 use crate::f2::cube::object::sift_rs_f2a_scope_meta_open_range;
-use crate::f2_derived_compact_ffi::scope::sift_scope_spans_valid;
+use crate::f2::storage::cube::scope::sift_scope_spans_valid;
 
 use super::SEC_SCOPE_HDR;
 use super::chunk_cow::{CScopeCowDir, CScopeCowSpan, sift_rs_f2b_cow_open};
@@ -32,19 +32,10 @@ use super::pg_leaf::{
     sift_pg_part_set_read_page_if_unset, sift_pg_rel_locator_hash,
 };
 
-#[allow(unused_imports)]
-use crate::f2::consts::SEC_SCOPE_COW_DIR;
-#[allow(unused_imports)]
-use crate::f2::consts::SEC_SCOPE_ROOT;
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_SMETA_OPEN_NO_CACHE_PUT;
-use crate::f2::scope::common::SEC_SCOPE_DELTA_JOURNAL;
-use crate::f2::scope::common::SIFT_PART_READ_PAGE_SIZE;
+use crate::f2::consts::{SEC_SCOPE_COW_DIR, SEC_SCOPE_ROOT, SIFT_SMETA_OPEN_NO_CACHE_PUT};
+use crate::f2::scope::common::{SEC_SCOPE_DELTA_JOURNAL, SIFT_PART_READ_PAGE_SIZE};
 
-#[inline]
-const fn maxalign(n: u64) -> u64 {
-    (n + 7) & !7
-}
+use crate::f2::storage::abi::granule::maxalign64 as maxalign;
 
 /* ---- pack & chunk_tree_open ---- */
 

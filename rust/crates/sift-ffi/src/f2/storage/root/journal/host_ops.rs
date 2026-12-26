@@ -10,21 +10,21 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_wire::key_journal::dirty::JournalMapSpec;
 use sift_f2_wire::key_journal::read::Cache as JrnlShmCache;
 
-use crate::f2c_preagg_derived_ffi::lookup_deps::{sift_lookup_spec_sig, sift_map_key_hash};
-use crate::f2d_storage_ffi::abi::{CRelFileLocator, pg_free};
-use crate::f2d_storage_ffi::f2_journal_ffi::prims::{
+use crate::f2::preagg::lookup_deps::{sift_lookup_spec_sig, sift_map_key_hash};
+use crate::f2::storage::abi::base::{CRelFileLocator, pg_free};
+use crate::f2::storage::common::pg_alloc_cur;
+use crate::f2::storage::root::host::F2rCall;
+use crate::f2::storage::root::journal::prims::{
     SIFT_JID_NONE, SIFT_JID_NOT_INTEGER, SIFT_JID_OK, journal_attr_bit, sift_f2s3_jrnl_test_add,
     sift_f2s3_jrnl_visit,
 };
-use crate::f2d_storage_ffi::f2_root_host::F2rCall;
 use crate::guard::run_ffi;
-use crate::r3_f2_pc_ffi::pg_alloc_cur;
 
 const SIFT_KJ_SHM_SLOTS: usize = 256;
-#[allow(unused_imports)]
 use crate::abi::consts::PG_CACHE_LINE_SIZE;
 const DEPENDENCY_NORMAL: c_char = b'n' as c_char;
-const RELKIND_INDEX: c_char = b'i' as c_char;
+
+use crate::f2::consts::RELKIND_INDEX;
 
 #[repr(C, align(128))]
 struct SiftJrnlShmSlot {
@@ -41,7 +41,6 @@ struct SiftJrnlShmTable {
     slots: [SiftJrnlShmSlot; SIFT_KJ_SHM_SLOTS],
 }
 
-#[allow(unused_imports)]
 use crate::abi::pg_types::CDependEdge;
 
 static JL_TEST_HEAP_FETCHES: AtomicU64 = AtomicU64::new(0);
@@ -153,7 +152,7 @@ unsafe fn rel_locator(index: *mut c_void, in_rec_out: *mut bool) -> CRelFileLoca
         unsafe { *in_rec_out = c.b[0] };
     }
     unsafe {
-        let loc = crate::f2_fsm_manifest_ffi::pg_io::sift_f2_pg_rel_locator(index);
+        let loc = crate::f2::manifest::pg_io::sift_f2_pg_rel_locator(index);
         core::ptr::read(loc.cast::<CRelFileLocator>())
     }
 }
@@ -495,7 +494,7 @@ pub unsafe fn sift_f2s3_jrnl_consumer_key_try(
                     return st;
                 }
                 let att = ic.i[2] as i16;
-                if ic.i[1] as c_char != RELKIND_INDEX || !ic.b[0] || att == 0 {
+                if ic.i[1] as c_char != RELKIND_INDEX as i8 || !ic.b[0] || att == 0 {
                     continue;
                 }
                 if found == 0 {

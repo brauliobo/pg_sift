@@ -9,29 +9,25 @@ use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 
 use crate::c_host::sift_host_check_interrupts;
-use crate::f2_part_l0_ffi::cfilt_types::SiftCfTest;
-use crate::f2d_storage_ffi::abi::CDictEnc;
-use crate::f2d_storage_ffi::f2_root_host::F2rCall;
-use crate::f2d_storage_ffi::granule_abi::CChunk;
-use crate::flip3_f2_storage::cfilt_cc_ffi::sift_rs_cf_cc_filter_live;
-use crate::flip3_f2_storage::codec_ffi::sift_rs_cc_buf_free;
-use crate::flip3_f2_storage::granule_float_ffi::{
-    CSiftAlpRd, sift_rs_alp_f8, sift_rs_alp_f8_sel, sift_rs_alp_put_bytes, sift_rs_alp_rd_f8,
-    sift_rs_alp_rd_f8_sel, sift_rs_alp_rd_open,
-};
-use crate::flip3_f2_storage::shred_dyn_ffi::{
+use crate::f2::storage::abi::base::CDictEnc;
+use crate::f2::storage::abi::granule_gp::sift_cc_rs_handle;
+use crate::f2::storage::abi::sift_pg_raise_status;
+use crate::f2::storage::codec::cfilt_cc::sift_rs_cf_cc_filter_live;
+use crate::f2::storage::codec::cfilt_types::SiftCfTest;
+use crate::f2::storage::codec::core::sift_rs_cc_buf_free;
+use crate::f2::storage::codec::granule_float::sift_rs_alp_put_bytes;
+use crate::f2::storage::codec::shred_dyn::{
     CSiftDynConfig, CSiftDynStats, CSiftDynValue, CSiftDynZone,
     sift_rs_dyn_builder_add_jsonb_bytes, sift_rs_dyn_builder_begin_row, sift_rs_dyn_builder_create,
     sift_rs_dyn_builder_drop, sift_rs_dyn_builder_end_row, sift_rs_dyn_builder_finish,
     sift_rs_dyn_builder_put_bool, sift_rs_dyn_builder_put_f64, sift_rs_dyn_builder_put_i64,
     sift_rs_dyn_builder_put_null, sift_rs_dyn_builder_put_raw_json, sift_rs_dyn_builder_put_str,
     sift_rs_dyn_deserialize, sift_rs_dyn_find_subcol, sift_rs_dyn_get_value,
-    sift_rs_dyn_part_attno, sift_rs_dyn_part_drop, sift_rs_dyn_part_stats,
-    sift_rs_dyn_reconstruct_jsonb, sift_rs_dyn_serialize, sift_rs_dyn_subcol_type_mask,
-    sift_rs_dyn_subcol_zone,
+    sift_rs_dyn_part_attno, sift_rs_dyn_part_drop, sift_rs_dyn_part_stats, sift_rs_dyn_serialize,
+    sift_rs_dyn_subcol_type_mask, sift_rs_dyn_subcol_zone,
 };
-use crate::r3_f2_gp_ffi::granule_abi::sift_cc_rs_handle;
-use crate::r3_f2_pc_ffi::{pg_alloc_cur, sift_pg_raise_status};
+use crate::f2::storage::common::pg_alloc_cur;
+use crate::f2::storage::root::host::F2rCall;
 
 #[repr(C)]
 pub(crate) struct RsHandle {
@@ -162,7 +158,6 @@ pub(crate) unsafe fn read_scope_sec_bytes(sec: *const c_void) -> (*mut u8, u64) 
 
 // ---- 1. Compressed-Chunk Filter Pushdown ----
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cf_cc_filter_live(
     cc: *const c_void,
     t: *const SiftCfTest,
@@ -251,7 +246,6 @@ pub unsafe extern "C" fn sift_dyn_builder_end_row(b: *mut c_void) {
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_dyn_builder_put_null(b: *mut c_void, key: *const c_char, klen: u32) {
     if !b.is_null() {
         unsafe { sift_rs_dyn_builder_put_null(handle_rs(b), key, klen) };
@@ -382,7 +376,6 @@ pub unsafe extern "C" fn sift_dyn_part_stats(p: *const c_void) -> CSiftDynStats 
     unsafe { sift_rs_dyn_part_stats(handle_rs(p)) }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_dyn_part_attno(p: *const c_void) -> i16 {
     unsafe { sift_rs_dyn_part_attno(handle_rs(p)) }
 }
@@ -419,42 +412,6 @@ pub unsafe extern "C" fn sift_dyn_get_value(
     out: *mut CSiftDynValue,
 ) -> bool {
     unsafe { sift_rs_dyn_get_value(handle_rs(p), row, key, klen, out) }
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_dyn_reconstruct_jsonb(p: *const c_void, row: u32) -> *mut c_void {
-    let mut found = false;
-    let mut ptr = ptr::null_mut();
-    let mut len = 0usize;
-    let mut cap = 0usize;
-    let mut eb = SiftErrBuf::zeroed();
-    let st = unsafe {
-        sift_rs_dyn_reconstruct_jsonb(
-            handle_rs(p),
-            row,
-            &mut found,
-            &mut ptr,
-            &mut len,
-            &mut cap,
-            &mut eb,
-        )
-    };
-    if st != SiftStatus::Ok {
-        unsafe { sift_rs_cc_buf_free(ptr, len, cap) };
-        unsafe { check_pg_st(st, &eb) };
-    }
-    if !found {
-        unsafe { sift_rs_cc_buf_free(ptr, len, cap) };
-        return ptr::null_mut();
-    }
-    let mut c = F2rCall::new();
-    c.i[0] = 1;
-    c.p[0] = ptr.cast();
-    c.u[0] = len as u64;
-    let st2 = unsafe { c.e(203, &mut eb) };
-    unsafe { sift_rs_cc_buf_free(ptr, len, cap) };
-    unsafe { check_pg_st(st2, &eb) };
-    c.p[1]
 }
 
 unsafe fn dyn_serialize_common(
@@ -534,82 +491,4 @@ pub unsafe extern "C" fn sift_alp_put(
         );
         append_and_free(0, s, ptr, len, cap, true);
     }
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_alp_f8(c: *const CChunk, k0: c_int, n: c_int, out: *mut f64) {
-    let mut eb = SiftErrBuf::zeroed();
-    let st = unsafe {
-        sift_rs_alp_f8(
-            (*c).body.cast(),
-            (*c).body_len,
-            (*c).nnonnull as u32,
-            k0 as u32,
-            n as u32,
-            out,
-            &mut eb,
-        )
-    };
-    unsafe { check_granule_st(st, &eb) };
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_alp_f8_sel(
-    c: *const CChunk,
-    idx: *const u32,
-    m: c_int,
-    out: *mut f64,
-) {
-    let mut eb = SiftErrBuf::zeroed();
-    let st = unsafe {
-        sift_rs_alp_f8_sel(
-            (*c).body.cast(),
-            (*c).body_len,
-            (*c).nnonnull as u32,
-            idx,
-            m as u32,
-            out,
-            &mut eb,
-        )
-    };
-    unsafe { check_granule_st(st, &eb) };
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_alp_rd_open(c: *const CChunk, rd: *mut CSiftAlpRd) {
-    let mut eb = SiftErrBuf::zeroed();
-    let st = unsafe {
-        sift_rs_alp_rd_open(
-            (*c).body.cast(),
-            (*c).body_len,
-            (*c).nnonnull as u32,
-            rd,
-            &mut eb,
-        )
-    };
-    unsafe { check_granule_st(st, &eb) };
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_alp_rd_f8(
-    rd: *const CSiftAlpRd,
-    k0: c_int,
-    k1: c_int,
-    out: *mut f64,
-) {
-    let mut eb = SiftErrBuf::zeroed();
-    let st = unsafe { sift_rs_alp_rd_f8(rd, k0, k1, out, &mut eb) };
-    unsafe { check_granule_st(st, &eb) };
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_alp_rd_f8_sel(
-    rd: *const CSiftAlpRd,
-    idx: *const u32,
-    m: c_int,
-    out: *mut f64,
-) {
-    let mut eb = SiftErrBuf::zeroed();
-    let st = unsafe { sift_rs_alp_rd_f8_sel(rd, idx, m, out, &mut eb) };
-    unsafe { check_granule_st(st, &eb) };
 }

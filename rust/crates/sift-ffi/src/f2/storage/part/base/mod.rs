@@ -9,44 +9,40 @@ pub mod read;
 pub mod wide;
 pub mod wide_write;
 
-#[allow(unused_imports)]
-pub use dyn_part::*;
-#[allow(unused_imports)]
 pub use format::*;
-#[allow(unused_imports)]
 pub use read::*;
-#[allow(unused_imports)]
 pub use wide::*;
-#[allow(unused_imports)]
 pub use wide_write::*;
 
 use core::ffi::{c_char, c_int, c_void};
 
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 
-use crate::f2d_storage_ffi::abi::CExtent;
-use crate::f2d_storage_ffi::build_tier_anchor_ffi::{
-    sift_rs_tier_host_read, sift_rs_tier_host_read_ranges,
-};
-use crate::f2d_storage_ffi::part_sec_comp_ffi::{
+use crate::f2::storage::abi::base::CExtent;
+use crate::f2::storage::l0::gbuf::CByteRange;
+use crate::f2::storage::part::sec_comp::{
     sift_part_blocked_dir_raw_len, sift_rs_part_blocked_decompress_all,
     sift_rs_part_blocked_dir_open, sift_rs_part_blocked_read_slice, sift_rs_part_decompress_prefix,
     sift_rs_part_decompress_section,
 };
+use crate::f2::storage::tier::build_anchor::{
+    sift_rs_tier_host_read, sift_rs_tier_host_read_ranges,
+};
 use crate::guard::opt_slice;
-use crate::r3_f2_gp_ffi::gbuf_ffi::CByteRange;
 
 pub use crate::f2::storage::abi::consts::SIFT_SEC_FLAG_INLINE;
-pub const SIFT_SEC_FLAG_COMPRESSED: u16 = 0x4;
+
+pub use crate::f2::consts::SIFT_SEC_FLAG_COMPRESSED;
 pub use crate::f2::storage::abi::consts::SIFT_SEC_FLAG_NO_CRC;
-pub const SIFT_SEC_FLAG_BLOCKED: u16 = 0x10;
+
+pub use crate::f2::consts::SIFT_SEC_FLAG_BLOCKED;
 pub const SIFT_SEC_DECOMP_MAX: u64 = 135_266_304;
 pub use crate::f2::storage::abi::consts::SIFT_IOS_MAINT_SEQ;
 
-#[allow(unused_imports)]
 pub use crate::f2::consts::SEC_WIDE_STREAMS;
 pub const SIFT_WIDE_STREAM_HDR: u32 = u32::MAX;
-pub const SIFT_WIDE_BLOCK_SIZE: u32 = 65536;
+
+pub use crate::f2::consts::SIFT_WIDE_BLOCK_SIZE;
 pub const SIFT_WIDE_META_MAGIC: u32 = 0x5346_5750;
 pub const SIFT_WIDE_STREAM_MAGIC: u32 = 0x5346_5753;
 pub const SIFT_WIDE_IDX_MAGIC: u32 = 0x5346_5749;
@@ -200,11 +196,7 @@ pub(crate) fn part_nsec(p: *const c_void) -> u16 {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { *p.cast::<u8>().add(6).cast::<u16>() }
 }
-#[inline]
-pub(crate) fn part_flags(p: *const c_void) -> u32 {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *p.cast::<u8>().add(12).cast::<u32>() }
-}
+pub(crate) use crate::f2::storage::granule::part::part_flags;
 #[inline]
 pub(crate) fn part_part_gen(p: *const c_void) -> u64 {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
@@ -215,11 +207,7 @@ pub(crate) fn part_part_id(p: *const c_void) -> u32 {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { *p.cast::<u8>().add(24).cast::<u32>() }
 }
-#[inline]
-pub(crate) fn part_ncols(p: *const c_void) -> u16 {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *p.cast::<u8>().add(30).cast::<u16>() }
-}
+pub(crate) use crate::f2::storage::granule::part::part_ncols;
 #[inline]
 pub(crate) fn part_stream_bytes(p: *const c_void) -> u64 {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
@@ -447,7 +435,7 @@ pub(crate) unsafe fn sift_r3_part_decomp_prefix_try(
     unsafe { sift_rs_part_decompress_prefix(sec.cast(), stored, dst, len, err) }
 }
 
-pub use crate::f2d_storage_ffi::stor_pg::{
+pub use crate::f2::storage::root::stor_pg::{
     sift_r3_part_ios_exec_slices_try, sift_r3_part_read_page_cached_try,
     sift_r3_part_read_single_req_try, sift_r3_part_read_streamed_try,
     sift_r3_wide_colz_require_try, sift_r3_wide_note_disk, sift_r3_wide_note_stream,

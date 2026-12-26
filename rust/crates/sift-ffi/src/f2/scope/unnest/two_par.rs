@@ -10,7 +10,7 @@ use crate::f2::scope::unnest::two_stream_core::sift_rs_two_stream_par_arm_cap as
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_agg::unnest::r3_exec::two_stream_par_budget;
 
-use crate::agg_exec_f2_ffi::{CSiftVec, SVEC_F64};
+use crate::agg_core::exec::{CSiftVec, SVEC_F64};
 use crate::f2::scope::unnest::two_outer::{
     CStreamParResult, STREAM_MAX_AGGS, sift_two_stream_outer_free, sift_two_stream_outer_new,
     sift_two_stream_outer_size,

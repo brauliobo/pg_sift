@@ -1,8 +1,7 @@
 //! Route and optional-directory sub-chunk packing (`src/col/f2/scope/chunk_part_pack.c`).
 
 use core::ffi::c_void;
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_scope_store::chunk_wire::{
@@ -25,11 +24,10 @@ use crate::c_host::{
     sift_host_check_interrupts, sift_host_colz_available, sift_host_colz_bound,
     sift_host_zstd_compress,
 };
+use crate::col::compress::sift_colz_compress;
 use crate::ffi_guard;
-use crate::r3_col_ffi::compress::sift_colz_compress;
 
-use sift_abi::format::SIFT_CC_ALG_LZ4;
-use sift_abi::format::SIFT_CC_ALG_ZSTD;
+use sift_abi::format::{SIFT_CC_ALG_LZ4, SIFT_CC_ALG_ZSTD};
 
 pub(crate) fn push_opt_blocks(
     ents: &mut Vec<CScopeOptSubEntry>,

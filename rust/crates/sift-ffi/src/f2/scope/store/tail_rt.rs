@@ -5,16 +5,15 @@
 
 use core::ffi::c_void;
 use core::mem::size_of;
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 use std::collections::HashSet;
 
 use sift_abi::pg::BLCKSZ;
 use sift_abi::{SiftErrBuf, SiftStatus};
 
 use crate::f2::preagg::derived_abi::{SiftDerivedLedger, SiftDerivedRecord};
-use crate::f2d_storage_ffi::abi_structs::CSiftPartDesc;
-use crate::r3_f2_pc_ffi::pg_rs_call;
+use crate::f2::storage::abi::structs::CSiftPartDesc;
+use crate::f2::storage::common::pg_rs_call;
 
 use super::INVALID_BLOCK_NUMBER;
 use super::cfg_hooks::{sift_rs_f2b_cow_dir_any_moved, sift_rs_f2b_cow_dir_patch_headers};
@@ -26,7 +25,7 @@ use super::pg_leaf::{
 };
 use super::scan_storage::sift_rs_f2b_write_sections;
 use super::store_structs::{
-    CSiftExtent, CSiftPart, CSiftPartMove, CSiftSecInput, sift_pg_col_meta_high_water,
+    CSecInput, CSiftExtent, CSiftPart, CSiftPartMove, sift_pg_col_meta_high_water,
     sift_pg_derived_get, sift_pg_derived_ledger_account_part, sift_pg_derived_ledger_write_below,
     sift_pg_derived_move_idle_tail, sift_pg_derived_part_hi_block,
     sift_pg_derived_part_touches_tail, sift_pg_derived_tail_cut, sift_pg_derived_tail_take_extents,
@@ -36,15 +35,9 @@ use super::store_structs::{
     sift_pg_uncommitted_track_extents, sift_pg_uncommitted_track_part_guard,
 };
 
-#[allow(unused_imports)]
-use crate::f2::consts::SEC_SCOPE_COW_DIR;
-#[allow(unused_imports)]
-use crate::f2::consts::SEC_SCOPE_HDR;
-const SIFT_TAIL_SHRINK_MIN_BLOCKS: u32 = 4;
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_FSM_META_SLAB;
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_TAIL_MAX_PIECES;
+use crate::f2::consts::{SEC_SCOPE_COW_DIR, SEC_SCOPE_HDR};
+
+use crate::f2::consts::{SIFT_FSM_META_SLAB, SIFT_TAIL_MAX_PIECES, SIFT_TAIL_SHRINK_MIN_BLOCKS};
 
 /* ---- 1. Tail relocation (replaces f2_scope_pg_tail.c, preserves 53bbca638c!) ---- */
 
@@ -58,7 +51,7 @@ struct CMove {
 #[repr(C)]
 struct RWrArg {
     ix: *mut c_void,
-    secs: *const CSiftSecInput,
+    secs: *const CSecInput,
     ns: i32,
     gen_id: u64,
     nr: u32,
@@ -251,7 +244,7 @@ unsafe fn relocate_tail_in_cx(
             }
         }
     }
-    if !(ok_cut && cut < hw && hw - cut >= SIFT_TAIL_SHRINK_MIN_BLOCKS) {
+    if !(ok_cut && cut < hw && hw - cut >= SIFT_TAIL_SHRINK_MIN_BLOCKS as u32) {
         return SiftStatus::Ok;
     }
     // Commit 53bbca638c: ALWAYS check prev->blocks[i] >= cut unconditionally (not gated on sg == 0).
@@ -495,8 +488,8 @@ unsafe fn relocate_tail_exec(
                 return st;
             }
             let secs = [
-                CSiftSecInput::from_bytes(SEC_SCOPE_HDR, hdata.cast(), hl),
-                CSiftSecInput::from_bytes(SEC_SCOPE_COW_DIR, enc_data, enc_len),
+                CSecInput::from_bytes(SEC_SCOPE_HDR, hdata.cast(), hl),
+                CSecInput::from_bytes(SEC_SCOPE_COW_DIR, enc_data, enc_len),
             ];
             let st = unsafe { sift_pg_derived_ledger_account_part(nx, r, false, err) };
             if st != SiftStatus::Ok {

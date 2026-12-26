@@ -5,7 +5,6 @@ mod skip_ops;
 use self::skip_ops::{skip_stream_ensure_gcap, stream_skip_add_impl};
 
 pub mod point;
-#[allow(unused_imports)]
 pub use point::*;
 
 use core::ffi::{c_int, c_void};
@@ -15,32 +14,31 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::c_host::{sift_host_limit_get, sift_host_realloc};
-use crate::f2_storage::key_enc::sift_key_tuple_cmp;
-use crate::f2_storage::key_marks::sift_key_marks_add;
-use crate::f2d_storage_ffi::abi::{CColIn, CPartBuf};
-use crate::f2d_storage_ffi::granule_abi::{
+use crate::f2::storage::abi::base::{CColIn, CPartBuf};
+use crate::f2::storage::abi::granule::{
     CStringInfoData, sift_f2d_gran_part_buf_pad8, sift_f2d_gran_part_buf_reset,
     sift_f2d_gran_sb_spaces,
 };
-use crate::f2d_storage_ffi::marks_ffi::{
-    CKeyVal, sift_f2_marks_add_granule_sub, sift_f2_marks_cell_val,
-};
-use crate::r3_f2_gp_ffi::granule_abi::{
+use crate::f2::storage::abi::granule_gp::{
     CR3DictEnc, SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR, SIFT_CHINT_AUTO, SIFT_CHINT_BOOL,
     SIFT_CHINT_NUM64, SIFT_CHINT_UUID, SIFT_CHINT_VIEW, col_in_key_leaf, col_in_promo,
     sift_r3_mcxt_current, sift_r3_mcxt_switch, sift_r3_part_buf_append,
 };
-use crate::r3_f2_gp_ffi::granule_enc_ffi::sb_append_raw;
-use crate::r3_f2_gp_ffi::p1_codecs_ffi::wire::shared_dict_code_impl;
-use crate::r3_f2_gp_ffi::p1_codecs_ffi::{CBuildSharedCodecs, CF2Rel};
-use crate::r3_f2_gp_ffi::rowbuf_ffi::{sift_r3_rb_alloc, sift_r3_rb_repalloc_huge};
-use crate::r3_f2_gp_ffi::{
+use crate::f2::storage::codec::p1::wire::shared_dict_code_impl;
+use crate::f2::storage::codec::p1::{CBuildSharedCodecs, CF2Rel};
+use crate::f2::storage::common::{
     err_from_buf, invalid_err, maxalign_u64, scope_alloc, scope_free, status_from_eb,
+};
+use crate::f2::storage::granule::enc::sb_append_raw;
+use crate::f2::storage::l0::rowbuf::{sift_r3_rb_alloc, sift_r3_rb_repalloc_huge};
+use crate::f2::storage::meta::key_enc::sift_key_tuple_cmp;
+use crate::f2::storage::meta::key_marks::sift_key_marks_add;
+use crate::f2::storage::part::marks::{
+    CKeyVal, sift_f2_marks_add_granule_sub, sift_f2_marks_cell_val,
 };
 use crate::sketches::{sift_sbbf_hash_bytes, sift_sbbf_hash_i64, sift_sbbf_insert};
 
-pub use crate::f2::storage::abi::consts::SIFT_KEY_COLS_MAX;
-pub use crate::f2::storage::abi::consts::SIFT_SKIP_NKINDS;
+pub use crate::f2::storage::abi::consts::{SIFT_KEY_COLS_MAX, SIFT_SKIP_NKINDS};
 pub const SIFT_SKIP_GRAN_NONE: u8 = 2;
 pub const SIFT_SKIP_GRAN_PRESENT: u8 = 0;
 pub const SIFT_SKIP_EXACT_MAX: usize = 16;
@@ -61,24 +59,19 @@ pub const SIFT_SKIP_TRIGRAM_SB: u8 = 5;
 pub const SIFT_SKIP_EXACT_HASHES: u16 = 1;
 pub use crate::f2::storage::abi::consts::SIFT_AUX_SKIP_AGG_CAP;
 pub const SIFT_AUX_EXPLICIT_SKIP_CAP: u64 = 67_108_864;
-pub use crate::f2::storage::abi::consts::SIFT_AUX_SKIP_COMP_PERMILLE;
-pub use crate::f2::storage::abi::consts::SIFT_TRIGRAM_SATURATE;
+pub use crate::f2::storage::abi::consts::{SIFT_AUX_SKIP_COMP_PERMILLE, SIFT_TRIGRAM_SATURATE};
 pub const SIFT_TRIGRAM_MAX_BLOCKS: u32 = 512;
 pub const SIFT_SBBF_BPK: u32 = 10;
 pub const SIFT_SBBF_BPK_LEAN: u32 = 8;
-#[allow(unused_imports)]
 pub use crate::abi::consts::SIFT_SBBF_BLOCK_BYTES;
 pub use crate::f2::storage::abi::consts::SKIP_TAB_N;
 pub const SIFT_POINT_MAX_COLS: usize = 8;
 pub use crate::f2::storage::abi::consts::SIFT_POINT_MAX_COMP;
 pub const SIFT_POINT_NO_LEAF: u16 = 65535;
-pub use crate::f2::storage::abi::consts::SIFT_POINT_MIN_ROWS;
-pub use crate::f2::storage::abi::consts::SIFT_POINT_ROW_BITS;
+pub use crate::f2::storage::abi::consts::{SIFT_POINT_MIN_ROWS, SIFT_POINT_ROW_BITS};
 pub const SIFT_POINT_MAGIC: u32 = 1_146_375_760;
 pub const SIFT_POINT_VERSION: u16 = 2;
-pub use crate::f2::storage::abi::consts::SIFT_PK_INT64;
-pub use crate::f2::storage::abi::consts::SIFT_PK_TEXT;
-pub use crate::f2::storage::abi::consts::SIFT_PK_UUID16;
+pub use crate::f2::storage::abi::consts::{SIFT_PK_INT64, SIFT_PK_TEXT, SIFT_PK_UUID16};
 
 /// C-ABI mirror of `SkipStreamCol` (56 bytes).
 #[repr(C)]
@@ -369,7 +362,7 @@ pub unsafe fn sift_r3_saux_meta_minor(
 ) -> SiftStatus {
     let mut m = 0u16;
     let st = unsafe {
-        crate::r3_f2_gp_ffi::f2_part_ffi::format_abi::sift_r3_pf_meta_minor_try(rel, &mut m, err)
+        crate::f2::storage::part::base::format_abi::sift_r3_pf_meta_minor_try(rel, &mut m, err)
     };
     if st == SiftStatus::Ok {
         unsafe { *out = u32::from(m) };
@@ -394,13 +387,13 @@ pub unsafe fn sift_r3_saux_part_buf_reserve(
             };
             let new_cap = grown.max(need);
             let p = if !buf.data.is_null() {
-                crate::f2d_storage_ffi::abi::sift_f2d_repalloc_huge(
+                crate::f2::storage::abi::base::sift_f2d_repalloc_huge(
                     buf.data.cast(),
                     new_cap as usize,
                     err,
                 )
             } else {
-                crate::f2d_storage_ffi::abi::sift_f2d_alloc_huge(
+                crate::f2::storage::abi::base::sift_f2d_alloc_huge(
                     core::ptr::null_mut(),
                     new_cap as usize,
                     false,
@@ -431,10 +424,7 @@ pub unsafe fn sift_r3_saux_part_buf_free(b: *mut CPartBuf) {
     }
 }
 
-#[inline]
-pub unsafe fn sift_r3_saux_skip_budget(aux: *const c_void) -> u64 {
-    unsafe { crate::f2_storage::aux_budget::sift_aux_skip_budget(aux.cast()) }
-}
+pub use crate::f2::storage::build::hooks::sift_f2d_aux_skip_budget as sift_r3_saux_skip_budget;
 
 #[inline]
 pub unsafe fn sift_r3_saux_skip_caps(
@@ -502,7 +492,7 @@ pub unsafe fn sift_r3_saux_skip_write_section(
 
 #[inline]
 pub unsafe fn sift_r3_saux_point_col_bytes(n: u32) -> u64 {
-    crate::f2d_storage_ffi::point_dir_ffi::sift_point_col_bytes(n)
+    crate::f2::storage::part::point_dir::sift_point_col_bytes(n)
 }
 
 #[inline]
@@ -512,7 +502,7 @@ pub unsafe fn sift_r3_saux_point_dir_fits(
     part_bytes: u64,
     out_len: c_int,
 ) -> bool {
-    crate::f2d_storage_ffi::point_dir_ffi::sift_point_dir_fits(spent, cost, part_bytes, out_len)
+    crate::f2::storage::part::point_dir::sift_point_dir_fits(spent, cost, part_bytes, out_len)
 }
 
 #[inline]
@@ -525,7 +515,7 @@ pub unsafe fn sift_r3_saux_point_col_put(
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        crate::f2d_storage_ffi::point_dir_ffi::sift_point_col_put(
+        crate::f2::storage::part::point_dir::sift_point_col_put(
             hashes,
             refs,
             n,

@@ -1,9 +1,10 @@
 //! Legacy F2.0 derived link chain read/write and atomic ledger publish
 //! orchestration, replacing ~310 LOC previously in `src/host_pg/f2_derived_pg.c`.
 
-use crate::f2::preagg::pdl_pg::derived_ops::sift_host_derived_check_kind;
-use crate::f2::preagg::pdl_pg::derived_ops::sift_host_derived_ledger_crash_and_phase;
-use crate::f2::preagg::pdl_pg::derived_ops::sift_host_derived_read_link_page_raw;
+use crate::f2::preagg::pdl_pg::derived_ops::{
+    sift_host_derived_check_kind, sift_host_derived_ledger_crash_and_phase,
+    sift_host_derived_read_link_page_raw,
+};
 
 #[inline]
 unsafe fn sift_host_derived_run_with_try_post(
@@ -38,7 +39,7 @@ unsafe fn sift_host_derived_meta_xlog_begin(
 use crate::f2::manifest::core_io_ops::sift_page_seal;
 use crate::f2::manifest::fsm_rt_release::sift_fsm_meta_pool_drain;
 use crate::f2::manifest::rt_io_meta::sift_f2_track_metadata;
-use crate::maint_pg_ffi::runtime_loops::sift_maint_step_active;
+use crate::sys::maint::runtime_loops::sift_maint_step_active;
 
 #[inline]
 unsafe fn sift_f2_chain_read(rel: *mut c_void, head: u32, spec: *const CChainReadSpec) {
@@ -88,26 +89,27 @@ unsafe fn sift_scope_plan_synopsis_apply(
 unsafe fn sift_xlog_done(x: *mut CXlogBuf) {
     unsafe { crate::f2::manifest::rt_io_meta::sift_xlog_done(x.cast()) }
 }
-use crate::f2::manifest::fsm_release_guard::sift_uncommitted_guard_disarm;
-use crate::f2::manifest::fsm_release_guard::sift_uncommitted_guard_finish;
-use crate::f2::manifest::fsm_release_guard::sift_uncommitted_guard_init;
-use crate::f2::preagg::inline_compat::preagg_cost_synopsis_may_carry as sift_preagg_cost_synopsis_may_carry;
-use crate::f2::preagg::inline_compat::sift_f2d_f24_ext_write_allowed as sift_f24_ext_write_allowed;
-use crate::f2::preagg::inline_compat::sift_host_f25_write_allowed as sift_f25_write_allowed;
+use crate::agg_core::plan::bsort::sift_bsort_end;
+use crate::f2::manifest::fsm_release_guard::{
+    sift_uncommitted_guard_disarm, sift_uncommitted_guard_finish, sift_uncommitted_guard_init,
+};
+use crate::f2::preagg::inline_compat::{
+    preagg_cost_synopsis_may_carry as sift_preagg_cost_synopsis_may_carry,
+    sift_f2d_f24_ext_write_allowed as sift_f24_ext_write_allowed,
+    sift_host_f25_write_allowed as sift_f25_write_allowed,
+};
 use crate::f2::scope::store::plan_synopsis::sift_scope_plan_synopsis_decode;
-use crate::r3_apc_ffi::bsort::sift_bsort_end;
-use crate::r3_core_ffi::meta_peek::sift_meta_memo_inval;
+use crate::sys::crt::meta_peek::sift_meta_memo_inval;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::{MaybeUninit, offset_of, size_of};
 use core::ptr;
 
-use sift_abi::format::{SIFT_F2_FMT_2_4, SIFT_PAGE_PAYLOAD};
+use sift_abi::format::SIFT_F2_FMT_2_4;
 use sift_abi::pg::{INVALID_BLOCK_NUMBER, PG_MAX_ALLOC_SIZE};
 use sift_f2_derived::record::is_synthetic_gen;
 
 use crate::c_host::sift_host_free;
-use crate::f2_derived_compact_ffi::host_alloc_bytes;
-use crate::r3_f2_pc_ffi::pg_rs_call;
+use crate::f2::storage::common::{host_alloc_bytes, pg_rs_call};
 
 use super::super::api::abi::CColMetaPageData;
 use super::super::api::synopsis_kll::{
@@ -129,28 +131,22 @@ use super::epochs::{
 };
 use super::{CDerivedOutput, sift_derived_record_cmp};
 
-#[allow(unused_imports)]
 use crate::abi::consts::SIFT_PAGE_DATA_OFFSET;
 const SIFT_PT_DERIVED_LINK: u16 = 50;
 const SIFT_DERIVED_LINK_MAGIC: u32 = 0x444c_4e4b;
 const LINK_HEADER_SIZE: usize = 64;
 const LEGACY_RECORD_BYTES: usize = 344;
-const LINK_CAP: usize = (SIFT_PAGE_PAYLOAD - LINK_HEADER_SIZE) / LEGACY_RECORD_BYTES;
+
+use crate::f2::consts::LINK_CAP;
 const SIFT_DERIVED_PART_1TO1: u8 = 1;
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_COMPAT_PACK_OWNERS;
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_DERIVED_CONTRIB_NODE;
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_DERIVED_PAYLOAD_SLICE;
-use crate::f2::preagg::common::SIFT_AM_PREAGG;
-use crate::f2::preagg::common::SIFT_AM_SCOPE;
-use crate::f2::preagg::common::SIFT_DERIVED_LOOKUP_REFS;
-use crate::f2::preagg::common::SIFT_F21_PREAGG_GRANULE_DIR;
-use crate::f2::preagg::common::SIFT_F23_DERIVED_DIR_V3;
-use crate::f2::preagg::common::SIFT_F24_DERIVED_PAYLOAD_SLICES;
-use crate::f2::preagg::common::SIFT_F25_DERIVED_EPOCH_TREE;
-use crate::f2::preagg::common::UNCOMMITTED_GUARD_BYTES;
+use crate::f2::consts::{
+    SIFT_COMPAT_PACK_OWNERS, SIFT_DERIVED_CONTRIB_NODE, SIFT_DERIVED_PAYLOAD_SLICE,
+};
+use crate::f2::preagg::common::{
+    SIFT_AM_PREAGG, SIFT_AM_SCOPE, SIFT_DERIVED_LOOKUP_REFS, SIFT_F21_PREAGG_GRANULE_DIR,
+    SIFT_F23_DERIVED_DIR_V3, SIFT_F24_DERIVED_PAYLOAD_SLICES, SIFT_F25_DERIVED_EPOCH_TREE,
+    UNCOMMITTED_GUARD_BYTES,
+};
 const GUARD_CX_OFF: usize = 8;
 use crate::f2::preagg::common::GUARD_ARMED_OFF;
 
@@ -229,12 +225,7 @@ unsafe fn page_used(page: *const u8) -> u32 {
     u32::from(lower).saturating_sub(SIFT_PAGE_DATA_OFFSET as u32)
 }
 
-#[inline]
-unsafe fn page_set_used(page: *mut u8, used: usize) {
-    // SAFETY: `PageHeaderData.pd_lower` is `u16` at byte offset 12.
-    let lower = (SIFT_PAGE_DATA_OFFSET + used) as u16;
-    unsafe { ptr::write_unaligned(page.add(12).cast::<u16>(), lower) };
-}
+use crate::f2::manifest::fsm_rt_core::page_set_used;
 
 #[inline]
 fn col_meta_base_size(m: &CColMetaPageData) -> usize {

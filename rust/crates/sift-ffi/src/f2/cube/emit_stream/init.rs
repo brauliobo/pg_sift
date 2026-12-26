@@ -350,7 +350,7 @@ unsafe fn stream_put_ring_as(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     for r in 0..nrings {
-        let mut e = [SiftScopeNewestC::default(); SIFT_SCOPE_TOPK_CAP as usize];
+        let mut e = [SiftScopeNewestC::default(); SIFT_SCOPE_TOPK_CAP];
         // SAFETY: reads ring count.
         let mut n = unsafe { sift_ring_count(&rec.root, r) };
         if !rec.from.is_null() {
@@ -373,7 +373,7 @@ unsafe fn stream_put_ring_as(
         }
         let h = SiftTopKHeapC {
             n,
-            cap: SIFT_SCOPE_TOPK_CAP,
+            cap: SIFT_SCOPE_TOPK_CAP as u32,
             depth: 0,
             dropped: false,
             invalid: false,
@@ -424,7 +424,8 @@ pub(super) unsafe fn stream_pack_topk_block(
         });
         let extra = if legacy { 4usize } else { 0usize };
         if clen > 0
-            && (clen + extra) * 100 <= (raw_len as usize) * (100 - SIFT_SCOPE_TOPK_LZ4_MIN_PCT)
+            && (clen + extra) * 100
+                <= (raw_len as usize) * (100 - SIFT_SCOPE_TOPK_LZ4_MIN_PCT as usize)
         {
             or.len = start as i32;
             if legacy {

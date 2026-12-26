@@ -25,11 +25,11 @@ use super::over_dv::{
 use super::status_to_err;
 use crate::ffi_guard;
 
-use super::delta_rt::sift_f2b_hook_delta_dset_cand_ids;
-use super::delta_rt::sift_f2b_hook_delta_em_day_presence;
-use super::delta_rt::sift_f2b_hook_delta_find_root_ord;
-use super::delta_rt::sift_f2b_hook_delta_range_meta_info;
-use super::delta_rt::sift_f2b_hook_delta_read_period_cube;
+use super::delta_rt::{
+    sift_f2b_hook_delta_dset_cand_ids, sift_f2b_hook_delta_em_day_presence,
+    sift_f2b_hook_delta_find_root_ord, sift_f2b_hook_delta_range_meta_info,
+    sift_f2b_hook_delta_read_period_cube,
+};
 use super::query_rt::sift_f2b_hook_scube_dset_append;
 
 fn range_fill_dsets(
@@ -415,7 +415,7 @@ pub(crate) fn range_cube_impl(
                 unsafe { sift_f2b_hook_scube_free(out) };
                 return Err(e);
             }
-            if wg == SIFT_GONE_ABORT || wg == SIFT_GONE_MANY {
+            if wg == SIFT_GONE_ABORT as i32 || wg == SIFT_GONE_MANY {
                 // SAFETY: frees `out`.
                 unsafe { sift_f2b_hook_scube_free(out) };
                 *served = false;

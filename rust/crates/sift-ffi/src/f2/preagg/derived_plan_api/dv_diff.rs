@@ -1,7 +1,7 @@
 //! Per-part dirty-plan evaluation & DV diffing (`dirty_plan.c` inner helpers).
 
 use crate::f2::preagg::derived_host_ops::sift_host_derived_step_budget_spent;
-use crate::maint_pg_ffi::runtime_loops::sift_maint_step_active;
+use crate::sys::maint::runtime_loops::sift_maint_step_active;
 use core::ffi::{c_int, c_void};
 use core::mem::{MaybeUninit, size_of};
 use core::ptr;
@@ -10,12 +10,11 @@ use sift_abi::format::SIFT_PART_FLAG_DV_SETTLED;
 use sift_abi::pg::{BLCKSZ, INVALID_BLOCK_NUMBER};
 
 use crate::c_host::sift_host_free;
-use crate::f2_derived_compact_ffi::host_alloc_bytes;
-use crate::r3_f2_pc_ffi::lookup_impact_ffi::{
+use crate::f2::storage::common::{host_alloc_bytes, pg_rs_call};
+use crate::f2::storage::lookup::impact::{
     CLookupPartImpact, CLookupPlanCtx, sift_lookup_plan_part,
 };
-use crate::r3_f2_pc_ffi::lookup_route_ffi::CDerivedListBuildView;
-use crate::r3_f2_pc_ffi::pg_rs_call;
+use crate::f2::storage::lookup::route::CDerivedListBuildView;
 
 use super::super::api::am_bridge::sift_preagg_validate_lookup;
 use super::super::derived_abi::{
@@ -34,18 +33,18 @@ use super::{
     sift_host_derived_ops_has_merge, sift_mem_allocset_create,
 };
 
-use crate::f2::preagg::common::SIFT_DERIVED_BATCH_CD;
-use crate::f2::preagg::common::SIFT_DERIVED_GRANULE_LINKS;
-use crate::f2::preagg::common::SIFT_DERIVED_PART_PARTIALS;
+use crate::f2::preagg::common::{
+    SIFT_DERIVED_BATCH_CD, SIFT_DERIVED_GRANULE_LINKS, SIFT_DERIVED_PART_PARTIALS,
+};
 const SIFT_DREBUILD_NEW_PART: u16 = 1u16 << 0;
 const SIFT_DREBUILD_FULL_PART: u16 = 128;
-use crate::f2::preagg::common::SIFT_DREBUILD_COL_DELTA;
-use crate::f2::preagg::common::SIFT_DREBUILD_DV;
-use crate::f2::preagg::common::SIFT_DREBUILD_UNSETTLED_DV;
+use crate::f2::preagg::common::{
+    SIFT_DREBUILD_COL_DELTA, SIFT_DREBUILD_DV, SIFT_DREBUILD_UNSETTLED_DV,
+};
 const SIFT_DREBUILD_LOOKUP: u16 = 16;
-use crate::f2::preagg::common::SIFT_DDEFER_BUDGET;
-use crate::f2::preagg::common::SIFT_DREBUILD_DICT_OR_META;
-use crate::f2::preagg::common::SIFT_DREBUILD_LINEAGE;
+use crate::f2::preagg::common::{
+    SIFT_DDEFER_BUDGET, SIFT_DREBUILD_DICT_OR_META, SIFT_DREBUILD_LINEAGE,
+};
 const SIFT_DDEFER_CURSOR: u16 = 4;
 const SIFT_DDEFER_UNSETTLED_CARRY: u16 = 1u16 << 3;
 

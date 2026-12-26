@@ -121,7 +121,7 @@ struct PartSubCtx {
 /// `old`, `p`, `l2`, and `out` must be valid.
 pub unsafe extern "C" fn sift_rs_f2a_psub_begin(
     old: *const SiftScopeMetaC,
-    p: *const SiftKeyPlanC,
+    p: *const SiftCubeKeyPlanC,
     ord: u32,
     l2: *const SiftKeySubStateC,
     out: *mut *mut c_void,
@@ -464,7 +464,7 @@ pub unsafe extern "C" fn sift_rs_f2a_psub_finish(
     ctx_v: *mut c_void,
     gone: *const SiftDsetGoneC,
     l2: *const SiftKeySubStateC,
-    p: *mut SiftKeyPlanC,
+    p: *mut SiftCubeKeyPlanC,
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {

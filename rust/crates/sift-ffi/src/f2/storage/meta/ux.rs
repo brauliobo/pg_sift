@@ -71,7 +71,6 @@ pub struct SiftF2TableFacts {
 }
 
 /// C-ABI mirror of `SiftUxOp` in `src/core/format_ux.h`.
-#[allow(unused_imports)]
 pub use crate::sys::root::format_ux::SiftUxOp;
 
 unsafe fn write_cstr_buf(buf: *mut c_char, len: usize, text: &str) -> *const c_char {

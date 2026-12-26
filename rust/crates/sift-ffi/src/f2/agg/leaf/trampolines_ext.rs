@@ -4,45 +4,43 @@
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
-use crate::f2::agg::compat::f2_source::agg_scan_arms::sift_r3_rs_agg_scan_run_arms;
-use crate::f2::agg::compat::f2_source::agg_table_arms::{
-    sift_r3_rs_agg_fold_batch_scored, sift_r3_rs_agg_fold_begin, sift_r3_rs_agg_fold_end,
-    sift_r3_rs_agg_scan_table,
-};
-use crate::f2::agg::compat::f2_source::pg_req::rd_off;
-use crate::f2::agg::compat::f2_source::scan_fetch_part::{
+use crate::f2::agg::leaf::pg_req::rd_off;
+use crate::f2::agg::scan::fetch_part::{
     sift_r3_rs_ambeginscan, sift_r3_rs_amendscan, sift_r3_rs_amgetbitmap, sift_r3_rs_amrescan,
     sift_r3_rs_pa_deferred_leaf_zone, sift_r3_rs_pa_deferred_load_elems,
     sift_r3_rs_pa_part_dicts_answer, sift_r3_rs_pa_prefetch_window, sift_r3_rs_pa_zones_answer,
     sift_r3_rs_scan_sink_run,
 };
-use crate::f2::agg::compat::f2_source::scan_frontier::{
+use crate::f2::agg::scan::frontier::{
     sift_r3_rs_scan_point, sift_r3_rs_scan_stride_begin, sift_r3_rs_scan_stride_mask,
     sift_r3_rs_scan_survey, sift_r3_rs_walk_units_frontier,
 };
-use crate::f2::agg::compat::f2_source::scan_frontier_pin::sift_r3_rs_scan_pinned_frontier;
-use crate::f2::agg::compat::f2_source::scan_ord_stream::{
+use crate::f2::agg::scan::frontier_pin::sift_r3_rs_scan_pinned_frontier;
+use crate::f2::agg::scan::ord_stream::{
     sift_r3_rs_f2_ord_gettuple, sift_r3_rs_f2_ord_markpos, sift_r3_rs_f2_ord_restrpos,
     sift_r3_rs_f2_scan_sort_put,
 };
-use crate::f2::agg::compat::f2_source::sink_ext_core::{
-    sift_r3_rs_pull_begin, sift_r3_rs_pull_end,
-};
-use crate::f2::agg::compat::f2_source::sink_ext_granule::sift_r3_rs_pull_next;
-use crate::f2::agg::compat::f2_source::store_ops_prefetch::{
+use crate::f2::agg::sink::core::{sift_r3_rs_pull_begin, sift_r3_rs_pull_end};
+use crate::f2::agg::sink::granule::sift_r3_rs_pull_next;
+use crate::f2::agg::source::pred::CColView;
+use crate::f2::agg::source::scan_arms::sift_r3_rs_agg_scan_run_arms;
+use crate::f2::agg::source::store_ops_prefetch::{
     sift_r3_rs_store_prefetch_advance, sift_r3_rs_store_prefetch_close,
     sift_r3_rs_store_prefetch_morsel, sift_r3_rs_store_prefetch_window,
 };
-use crate::f2::agg::compat::f2_source::store_schema_ops::{
+use crate::f2::agg::source::store_schema_ops::{
     sift_r3_rs_ops_leaf_holds, sift_r3_rs_ops_sorted_by,
 };
-use crate::f2_part_l0_ffi::zone_verdict::SiftZone;
-use crate::f2d_storage_ffi::abi::CGranuleDesc;
-use crate::f2d_storage_ffi::abi_structs::{
+use crate::f2::agg::source::table_arms::{
+    sift_r3_rs_agg_fold_batch_scored, sift_r3_rs_agg_fold_begin, sift_r3_rs_agg_fold_end,
+    sift_r3_rs_agg_scan_table,
+};
+use crate::f2::storage::abi::base::CGranuleDesc;
+use crate::f2::storage::abi::structs::{
     CSiftColSchema, CSiftF2PartPin, CSiftPart, CSiftPartDesc, CSiftPartitionEntry,
 };
-use crate::f2e_f2agg_ffi::pred::CColView;
-use crate::r3_f2_pc_ffi::pg_rs_call;
+use crate::f2::storage::common::pg_rs_call;
+use crate::f2::storage::l0::zone_verdict::SiftZone;
 
 /* ---- AM / scan_fetch_part / scan_ord_stream / agg_qual_dim ---- */
 
@@ -89,7 +87,6 @@ pub unsafe extern "C" fn sift_f2_scan_sink(
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_scan_sink_maybe(
     scan: *mut c_void,
     sink: *const c_void,
@@ -120,7 +117,6 @@ pub(crate) unsafe extern "C" fn sift_f2_amendscan(scan: *mut c_void) {
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_deferred_leaf_zone(
     ctx: *mut c_void,
     leaf: c_int,
@@ -136,7 +132,6 @@ pub unsafe extern "C" fn sift_f2_deferred_leaf_zone(
     r
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_deferred_load_elems(
     ctx: *mut c_void,
     leaf: c_int,
@@ -150,7 +145,6 @@ pub unsafe extern "C" fn sift_f2_deferred_load_elems(
     }
 }
 
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_f2_prefetch_window(
     rel: *mut c_void,
@@ -193,7 +187,6 @@ pub unsafe extern "C" fn sift_f2_prefetch_window(
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_part_dicts_answer(
     rel: *mut c_void,
     s: *mut c_void,
@@ -211,7 +204,6 @@ pub unsafe extern "C" fn sift_f2_part_dicts_answer(
     r
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_zones_answer(
     rel: *mut c_void,
     s: *mut c_void,
@@ -367,7 +359,6 @@ pub(crate) unsafe extern "C" fn sift_f2_scan_survey(scan: *mut c_void) -> u64 {
     r
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_scan_stride_begin(
     rel: *mut c_void,
     s: *const c_void,
@@ -381,7 +372,6 @@ pub unsafe extern "C" fn sift_f2_scan_stride_begin(
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_scan_stride_mask(
     rel: *mut c_void,
     part: *const CSiftPart,
@@ -397,7 +387,6 @@ pub unsafe extern "C" fn sift_f2_scan_stride_mask(
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_scan_point(
     rel: *mut c_void,
     s: *const c_void,
@@ -424,7 +413,6 @@ pub unsafe extern "C" fn sift_f2_scan_point(
     r
 }
 
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_f2_walk_units_frontier(
     rel: *mut c_void,
@@ -443,7 +431,6 @@ pub unsafe extern "C" fn sift_f2_walk_units_frontier(
     }
 }
 
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_f2_scan_pinned_frontier(
     rel: *mut c_void,
@@ -474,7 +461,6 @@ pub unsafe extern "C" fn sift_f2_scan_pinned_frontier(
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_store_prefetch_window(p: *mut c_void, cur_g: u32) {
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
@@ -483,7 +469,6 @@ pub unsafe extern "C" fn sift_store_prefetch_window(p: *mut c_void, cur_g: u32) 
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_store_prefetch_morsel(p: *mut c_void, g_lo: u32, g_hi: u32) {
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
@@ -492,7 +477,6 @@ pub unsafe extern "C" fn sift_store_prefetch_morsel(p: *mut c_void, g_lo: u32, g
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_store_prefetch_advance(p: *mut c_void, cur_g: u32) {
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
@@ -501,7 +485,6 @@ pub unsafe extern "C" fn sift_store_prefetch_advance(p: *mut c_void, cur_g: u32)
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_store_prefetch_close(p: *mut c_void) {
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| sift_r3_rs_store_prefetch_close(p, eb));
@@ -534,7 +517,7 @@ pub unsafe extern "C" fn sift_f2_pull_end(p: *mut c_void) {
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_pull_next(p: *mut c_void) -> *const c_void {
-    let mut r: *const crate::f2::agg::compat::f2_source::agg_small::CSiftF2ExtBatch = ptr::null();
+    let mut r: *const crate::f2::agg::source::small::CSiftF2ExtBatch = ptr::null();
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| sift_r3_rs_pull_next(p, &mut r, eb));
     }

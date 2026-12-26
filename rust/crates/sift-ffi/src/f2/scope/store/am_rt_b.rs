@@ -1,6 +1,5 @@
 //! Split continuation of `am_rt.rs`.
 
-#![allow(unused_imports)]
 use super::*;
 
 #[inline]
@@ -535,6 +534,25 @@ pub(crate) unsafe fn sift_scope_am_replay_lineage(
     true
 }
 
+unsafe fn release_old_blocks(
+    index: *mut c_void,
+    vec: &CExtVec,
+    old_cx: *mut c_void,
+    cx: *mut c_void,
+) {
+    if vec.n > 0 {
+        unsafe {
+            pg_rs_call(index, |eb| {
+                sift_pg_w6a_fsm_release(index, vec.ext.cast_const().cast(), vec.n, eb)
+            })
+        };
+    }
+    unsafe {
+        let _ = sift_pg_mcxt_switch(old_cx);
+        delete_mcxt(index, cx);
+    }
+}
+
 /// Replaces `sift_scope_am_release_superseded` (`src/col/f2/scope/am.c`).
 pub(crate) unsafe fn sift_scope_am_release_superseded(
     index: *mut c_void,
@@ -585,17 +603,7 @@ pub(crate) unsafe fn sift_scope_am_release_superseded(
     };
     if old_is_dj {
         if new_is_dj && new_dj.base_header_blk == old_dj.base_header_blk {
-            if vec.n > 0 {
-                unsafe {
-                    pg_rs_call(index, |eb| {
-                        sift_pg_w6a_fsm_release(index, vec.ext, vec.n, eb)
-                    })
-                };
-            }
-            unsafe {
-                let _ = sift_pg_mcxt_switch(old_cx);
-                delete_mcxt(index, cx);
-            }
+            unsafe { release_old_blocks(index, &vec, old_cx, cx) };
             return;
         }
         // SAFETY: records delta-journal base blocks and re-opens base part.
@@ -730,15 +738,5 @@ pub(crate) unsafe fn sift_scope_am_release_superseded(
             }
         }
     }
-    if vec.n > 0 {
-        unsafe {
-            pg_rs_call(index, |eb| {
-                sift_pg_w6a_fsm_release(index, vec.ext, vec.n, eb)
-            })
-        };
-    }
-    unsafe {
-        let _ = sift_pg_mcxt_switch(old_cx);
-        delete_mcxt(index, cx);
-    }
+    unsafe { release_old_blocks(index, &vec, old_cx, cx) };
 }

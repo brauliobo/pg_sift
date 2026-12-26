@@ -17,34 +17,27 @@ use sift_f2_tier::policy::compute_cutoff;
 use sift_host::SiftError;
 
 use crate::c_host::sift_host_free;
-use crate::f2_store::col_delta::{McxtGuard, run_pg, run_pg_out};
-use crate::f2_store::common::pg_alloc_in;
-use crate::f2_store::common::pg_mcxt_reset;
-use crate::f2_store::tier::core::{
+use crate::f2::storage::abi::structs::{
+    CSiftF2Store, CSiftPart, CSiftPartDesc, CSiftPartitionEntry,
+};
+use crate::f2::storage::col_delta::{McxtRestoreGuard, run_pg, run_pg_out};
+use crate::f2::storage::common::{err_from_buf, pg_alloc_in, pg_mcxt_reset};
+use crate::f2::storage::tier::core::{
     SIFT_TIER_E_ARG, SIFT_TIER_E_CORRUPT, SIFT_TIER_E_MISMATCH, SIFT_TIER_E_NO_CRED,
     SIFT_TIER_E_NO_CURL, SIFT_TIER_E_NOT_FOUND, SIFT_TIER_E_TOO_LARGE, SIFT_TIER_E_URI,
     SiftTierErrC,
 };
-use crate::f2_store::tier::io::{CTierBackend, CTierOpen};
-use crate::f2_store::tier::misc::{
+use crate::f2::storage::tier::io::{CTierBackend, CTierOpen};
+use crate::f2::storage::tier::misc::{
     refs_cache_find, refs_cache_forget, refs_cache_get, refs_cache_put,
 };
-use crate::f2_store::tier::obj::SiftTierPartRefC;
-use crate::f2_store::tier::remote_api::sift_tier_close;
-use crate::f2d_storage_ffi::abi_structs::{
-    CSiftF2Store, CSiftPart, CSiftPartDesc, CSiftPartitionEntry,
-};
-use crate::f2d_storage_ffi::err_from_buf;
-use crate::r3_core_ffi::cachebudget_evict::{sift_cache_tick, sift_cache_used_in_xact};
-use crate::r3_core_ffi::cachebudget_ops::sift_cache_delete_context;
+use crate::f2::storage::tier::obj::SiftTierPartRefC;
+use crate::f2::storage::tier::remote_api::sift_tier_close;
+use crate::sys::crt::cachebudget_evict::{sift_cache_tick, sift_cache_used_in_xact};
+use crate::sys::crt::cachebudget_ops::sift_cache_delete_context;
 
 pub(crate) const PG_DEBUG1: c_int = 14;
-#[allow(unused_imports)]
-pub(crate) use crate::abi::consts::PG_ERROR;
-#[allow(unused_imports)]
-pub(crate) use crate::abi::consts::PG_LOG;
-#[allow(unused_imports)]
-pub(crate) use crate::abi::consts::PG_WARNING;
+pub(crate) use crate::abi::consts::{PG_ERROR, PG_LOG, PG_WARNING};
 
 pub(crate) const fn pg_errcode(s: &[u8; 5]) -> c_int {
     let b0 = ((s[0].wrapping_sub(b'0')) & 0x3F) as i32;
@@ -62,7 +55,8 @@ pub(crate) const ERRCODE_DATA_CORRUPTED: c_int = pg_errcode(b"XX001");
 pub(crate) const ERRCODE_UNDEFINED_OBJECT: c_int = pg_errcode(b"42704");
 pub(crate) const ERRCODE_IO_ERROR: c_int = pg_errcode(b"58030");
 pub(crate) const ERRCODE_INSUFFICIENT_PRIV: c_int = pg_errcode(b"42501");
-pub(crate) const ERRCODE_WRONG_OBJECT_TYPE: c_int = pg_errcode(b"42809");
+
+pub(crate) use crate::f2::consts::ERRCODE_WRONG_OBJECT_TYPE;
 pub(crate) const ERRCODE_DATETIME_RANGE: c_int = pg_errcode(b"22008");
 pub(crate) const ERRCODE_PREREQ_STATE: c_int = pg_errcode(b"55000");
 pub(crate) const ERRCODE_LOCK_NOT_AVAIL: c_int = pg_errcode(b"55P03");
@@ -153,7 +147,7 @@ impl Default for CTierPgOp {
     }
 }
 
-pub(crate) use crate::f2_store::abi::sift_tier_phase_visit;
+pub(crate) use crate::f2::storage::abi::sift_tier_phase_visit;
 
 unsafe extern "C" {
     pub(crate) fn sift_tier_pg_op_try(
@@ -492,7 +486,7 @@ pub(crate) unsafe fn tier_policy_by_id_impl(
     let or = unsafe { &mut *o };
     if !or.loaded {
         let found = {
-            let _mg = unsafe { McxtGuard::switch_to(or.cx) };
+            let _mg = unsafe { McxtRestoreGuard::switch_to(or.cx) };
             policy_row_by_id(policy_id, &mut or.policy)?
         };
         if !found {
@@ -533,7 +527,7 @@ pub(crate) unsafe fn tier_backend_try_impl(
         unsafe { keep_policy(o, pr)? };
     }
     if or.backend.is_null() {
-        let _mg = unsafe { McxtGuard::switch_to(or.cx) };
+        let _mg = unsafe { McxtRestoreGuard::switch_to(or.cx) };
         let open = CTierOpen {
             uri: pr.uri,
             endpoint: pr.endpoint,
@@ -542,8 +536,9 @@ pub(crate) unsafe fn tier_backend_try_impl(
         };
         let mut be = ptr::null_mut();
         let mut eb = SiftErrBuf::zeroed();
-        let st =
-            unsafe { crate::f2_store::tier::io::sift_rs_tier_open(&open, err, &mut be, &mut eb) };
+        let st = unsafe {
+            crate::f2::storage::tier::io::sift_rs_tier_open(&open, err, &mut be, &mut eb)
+        };
         if st != SiftStatus::Ok {
             return Err(err_from_buf(st, &eb));
         }
@@ -662,7 +657,7 @@ pub(crate) unsafe fn tier_cache_try_impl(
             d
         };
         let dir_c = CString::new(dir).unwrap_or_default();
-        let _mg = unsafe { McxtGuard::switch_to(or.cx) };
+        let _mg = unsafe { McxtRestoreGuard::switch_to(or.cx) };
         let mut oop = CTierPgOp {
             s0: dir_c.as_ptr(),
             u0: u64::from(pr.cache_mb) << 20,

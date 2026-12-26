@@ -11,18 +11,17 @@ use std::sync::{Condvar, Mutex};
 
 use sift_f2_agg::unnest::r3_exec::{hash_words_key, two_stream_mix64, words_equal_mask};
 
-use crate::agg_exec_f2_ffi::{CSiftVec, SVEC_BOOL, SVEC_F64, SVEC_I32, SVEC_I64};
+use crate::agg_core::exec::{CSiftVec, SVEC_BOOL, SVEC_F64, SVEC_I32, SVEC_I64};
+use crate::f2::agg::source::totals::CAggAcc;
 use crate::f2::scope::unnest::two_outer::{
     CStreamParContResult, CStreamParResult, CStreamParValue, SIFT_AGG_MAX_KEYS, STREAM_MAX_AGGS,
     sift_two_stream_outer_add, sift_two_stream_outer_add_words, sift_two_stream_outer_begin_fact,
     sift_two_stream_outer_reset,
 };
-use crate::f2e_f2agg_ffi::agg_totals::CAggAcc;
 
 use crate::f2::scope::common::STREAM_HASH_MIN;
 pub(crate) use crate::f2::scope::common::STREAM_INIT_CELLS;
-pub(crate) use sift_abi::agg::SIFT_VEC_LEN;
-pub(crate) use sift_abi::agg::SIFT_VEC_WORDS;
+pub(crate) use sift_abi::agg::{SIFT_VEC_LEN, SIFT_VEC_WORDS};
 pub(crate) const STREAM_PAR_OVERFLOW: u32 = u32::MAX;
 pub(crate) const STREAM_PAR_TARGET_ROWS: u16 = 1024;
 pub(crate) const STREAM_PAR_FLUSH_MIN_ROWS: u16 = 128;

@@ -9,10 +9,10 @@ use sift_abi::ffi::CRelFileLocator;
 use sift_f2_part::store_scan::jpath_hash_words;
 use sift_host::SiftError;
 
-use crate::f2_store::col_delta::cd_anchor_of;
-use crate::f2d_storage_ffi::abi_structs::{
+use crate::f2::storage::abi::structs::{
     CSiftColSchema, CSiftF2Store, CSiftPartTailView, CSiftPartitionEntry,
 };
+use crate::f2::storage::col_delta::cd_anchor_of;
 
 use super::types::{
     CPlanSnapshot, CStorePgOp, JPATH_CACHE_SLOTS, JPATH_MAX_LEAF, JpathKey, JpathShm,

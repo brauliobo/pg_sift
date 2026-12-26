@@ -12,12 +12,12 @@ use sift_f2_compact::skip_splice::{
     GenericDraftPartIn, LineageSrcInput, capture_generic_draft_parts,
 };
 
-use crate::f2_store::abi::SiftPartDesc;
+use crate::f2::storage::abi::SiftPartDesc;
 use crate::ffi_guard;
 use crate::guard::opt_slice;
 
-use crate::f2_store::common::pg_alloc_cur;
-use crate::f2_store::compact::lineage::{CSiftTransformPart, CSiftTransformRun, to_xrun_c};
+use crate::f2::storage::common::pg_alloc_cur;
+use crate::f2::storage::compact::lineage::{CSiftTransformPart, CSiftTransformRun, to_xrun_c};
 
 /// C-ABI descriptor for one input part's skip-index blob.
 #[repr(C)]

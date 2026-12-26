@@ -5,17 +5,17 @@ use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 
 use crate::c_host::sift_host_limit_get;
-use crate::f2_store::tier::core::{SIFT_TIER_OK, SiftTierErrC};
+use crate::f2::storage::tier::core::{SIFT_TIER_OK, SiftTierErrC};
 
-use crate::f2_store::abi::S3_PART_MIN;
-use crate::f2_store::common::pg_rs_call;
-pub use crate::f2_store::tier::io::CTierBackendOps;
-use crate::f2_store::tier::io::{CTierBackend, CTierListing, CTierObjInfo, CTierRangeGet};
-use crate::f2_store::tier::s3::{
+use crate::f2::storage::abi::S3_PART_MIN;
+use crate::f2::storage::common::pg_rs_call;
+pub use crate::f2::storage::tier::io::CTierBackendOps;
+use crate::f2::storage::tier::io::{CTierBackend, CTierListing, CTierObjInfo, CTierRangeGet};
+use crate::f2::storage::tier::s3::{
     sift_rs_s3_del, sift_rs_s3_get, sift_rs_s3_get_batch, sift_rs_s3_head, sift_rs_s3_put,
 };
-use crate::f2_store::tier::s3_multi::sift_rs_s3_multipart;
-use crate::f2_store::tier::s3_open::{
+use crate::f2::storage::tier::s3_multi::sift_rs_s3_multipart;
+use crate::f2::storage::tier::s3_open::{
     sift_r3_s3_async_cancel, sift_r3_s3_async_step, sift_r3_s3_async_submit, sift_r3_s3_close,
     sift_rs_s3_async_pop, sift_rs_s3_list,
 };

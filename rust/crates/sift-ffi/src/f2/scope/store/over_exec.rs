@@ -2,11 +2,9 @@
 //! stateful algorithms to `#![forbid(unsafe_code)]` `sift_f2_scope_store::over_exec`.
 
 use core::ffi::c_void;
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_f2_scope_store::delta_plan::SpanBounds;
 use sift_f2_scope_store::over_exec::{
     collect_added_months, compute_live_dv_sig, count_cached_slab_matches,
     filter_added_granule_members, find_member_run, live_granule_rows, overlay_row_cap,
@@ -18,15 +16,7 @@ use super::caches::CSiftScopeSpan;
 use super::state::{alloc_copy_min1, opt_slice};
 use crate::ffi_guard;
 
-#[inline]
-const fn to_span(s: CSiftScopeSpan) -> SpanBounds {
-    SpanBounds {
-        lo: s.lo,
-        hi: s.hi,
-        all: s.all,
-        hi_open: s.hi_open,
-    }
-}
+use crate::f2::scope::store::over_core::to_span_bounds as to_span;
 
 /// Binary-searches member runs for `member`, returning `u32::MAX` when absent.
 ///

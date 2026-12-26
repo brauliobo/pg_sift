@@ -2,8 +2,7 @@
 //! for `src/core/f2/manifest/{log,partlist,part_edit,tail,tree_io,manifest,combine,split,owners}.c`.
 
 use core::ffi::{CStr, c_char};
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_manifest::bounds::BoundBytes;

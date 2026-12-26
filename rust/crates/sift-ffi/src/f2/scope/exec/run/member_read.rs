@@ -18,9 +18,9 @@ use crate::f2::cube::abi::{
     SiftScopeDictMapC, SiftScopeGranRefC, SiftScopeL2RootC, SiftScopeMonthTableC,
     SiftScopeNeedMaskC, SiftScopeRowsC,
 };
-use crate::f2::scope::legacy_r3::check_interrupts;
+use crate::f2::scope::common::check_interrupts;
 use crate::f2::scope::store::delta_serve::CSiftScopeQueryNeeds;
-use crate::f2_storage::cube::{SiftScopeCubeAccC, SiftScopeShapeC};
+use crate::f2::storage::cube::core::{SiftScopeCubeAccC, SiftScopeShapeC};
 
 use super::abi::{SIFT_SCOPE_DELTA_ROOT_MAX, SIFT_SMETA_DUAL_EXCL, SIFT_SMETA_ENTITY_MONTH};
 use super::core_bridge::date_utc_bucket_safe;
@@ -819,9 +819,9 @@ pub unsafe fn read_ent_cube(
             let mut mask_out = 0u32;
             let mut loss: crate::f2::cube::abi::SiftScopeSubLossC = unsafe { core::mem::zeroed() };
             let all_need = SiftScopeNeedMaskC {
-                meas_mask: crate::f2_storage::cube::SiftMeasMaskC { w: [u64::MAX; 2] },
+                meas_mask: crate::f2::storage::cube::core::SiftMeasMaskC { w: [u64::MAX; 2] },
                 dim_mask: u32::MAX,
-                map_mask: crate::f2_storage::cube::SiftMeasMaskC { w: [u64::MAX; 2] },
+                map_mask: crate::f2::storage::cube::core::SiftMeasMaskC { w: [u64::MAX; 2] },
                 rollup_mask: u16::MAX,
                 dset_mask: u8::MAX,
                 distinct: true,

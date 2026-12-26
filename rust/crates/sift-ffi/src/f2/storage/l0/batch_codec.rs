@@ -1,25 +1,23 @@
 //! Live C-ABI cutover for `src/col/f2/l0/batch_codec.c`.
 
 use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 use sift_abi::format::SIFT_BOUND_BYTES;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
-use crate::f2d_storage_ffi::abi::{
+use crate::f2::storage::abi::base::{
     PG_MAX_ALLOC_SIZE, SIFT_CELL_F8, SIFT_CELL_INT, SIFT_GRANULE_ROWS,
 };
-use crate::f2d_storage_ffi::abi_structs::{CSiftPartSpec, CSiftRowBuf};
-use crate::f2d_storage_ffi::corrupt_err;
+use crate::f2::storage::abi::structs::{CSiftPartSpec, CSiftRowBuf};
+use crate::f2::storage::common::corrupt_err;
 use crate::ffi_guard;
 
 const CELL_VALUE: u8 = 0;
 const CELL_NULL: u8 = 1;
 const CELL_TAGGED: u8 = 2;
 const CELL_VALUE_TAGGED: u8 = 3;
-use crate::f2::storage::abi::consts::SIFT_L0_BATCH_HDR_SIZE;
-use crate::f2::storage::abi::consts::SIFT_L0_COMPACT_HDR;
+use crate::f2::storage::abi::consts::{SIFT_L0_BATCH_HDR_SIZE, SIFT_L0_COMPACT_HDR};
 const SIFT_L0_COMPACT_ROWS: c_int = 16;
 use crate::f2::storage::abi::consts::SIFT_L0_BATCH_ROW_COMPACT;
 const CELL_BYTES_MAX: u64 = 22;
@@ -44,9 +42,7 @@ const _: () = assert!(core::mem::size_of::<CCell>() == 56);
 
 #[inline]
 unsafe fn sift_f2d_row_key(spec: *const c_void, cells: *const CCell, tid: u64, key_out: *mut u8) {
-    unsafe {
-        crate::r3_f2_gp_ffi::f2d_rust_hooks::sift_f2d_row_key(spec, cells.cast(), tid, key_out)
-    };
+    unsafe { crate::f2::storage::build::hooks::sift_f2d_row_key(spec, cells.cast(), tid, key_out) };
 }
 #[allow(clippy::too_many_arguments)]
 #[inline]
@@ -61,7 +57,7 @@ unsafe fn sift_f2d_rowbuf_add_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        crate::r3_f2_gp_ffi::f2d_rust_hooks::sift_f2d_rowbuf_add_try(
+        crate::f2::storage::build::hooks::sift_f2d_rowbuf_add_try(
             rb,
             tid,
             xmin,
@@ -74,12 +70,12 @@ unsafe fn sift_f2d_rowbuf_add_try(
     }
 }
 
-use crate::r3_f2_gp_ffi::f2d_rust_hooks_d::{
+use crate::f2::storage::build::hooks_d::{
     sift_f2d_encode_granule_batch_try, sift_f2d_l0_decode_granule_batch_try,
     sift_f2d_l0_granule_batch_tids_try,
 };
 
-use crate::f2d_storage_ffi::stor_pg::{
+use crate::f2::storage::root::stor_pg::{
     sift_f2d_make_strinfo_bytes_try, sift_f2d_phase_stage_decode,
 };
 
@@ -89,12 +85,12 @@ const fn zigzag(v: i64) -> u64 {
 }
 
 #[inline]
-const fn unzigzag(v: u64) -> i64 {
+pub(crate) const fn unzigzag(v: u64) -> i64 {
     ((v >> 1) as i64) ^ (-((v & 1) as i64))
 }
 
 #[inline]
-fn put_varint(buf: &mut Vec<u8>, mut v: u64) {
+pub(crate) fn put_varint(buf: &mut Vec<u8>, mut v: u64) {
     while v >= 0x80 {
         buf.push(((v as u8) & 0x7F) | 0x80);
         v >>= 7;
@@ -450,7 +446,7 @@ pub(crate) unsafe fn sift_l0_encode_batches(
 ) -> bool {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call_out(core::ptr::null_mut(), false, |out, eb| {
+        crate::f2::storage::common::pg_rs_call_out(core::ptr::null_mut(), false, |out, eb| {
             sift_rs_l0_encode_batches(p_0, p_1, p_2, out, eb)
         })
     }
@@ -771,7 +767,9 @@ pub unsafe extern "C" fn sift_l0_batch_tids(
 ) {
     // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
     unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call(p_0, |eb| sift_rs_l0_batch_tids(p_0, p_1, p_2, p_3, eb))
+        crate::f2::storage::common::pg_rs_call(p_0, |eb| {
+            sift_rs_l0_batch_tids(p_0, p_1, p_2, p_3, eb)
+        })
     };
 }
 
@@ -908,7 +906,7 @@ pub unsafe extern "C" fn sift_l0_batch_tid_bounds(
 ) {
     // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
     unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call(p_0, |eb| {
+        crate::f2::storage::common::pg_rs_call(p_0, |eb| {
             sift_rs_l0_batch_tid_bounds(p_0, p_1, p_2, p_3, p_4, eb)
         })
     };

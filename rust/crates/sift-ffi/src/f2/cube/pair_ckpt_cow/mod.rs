@@ -11,6 +11,7 @@ use std::collections::HashSet;
 
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 
+use crate::agg_core::exec::sift_host_current_mcxt;
 use crate::c_host::sift_host_check_interrupts;
 use crate::f2::cube::abi::{
     SIFT_PAIR_CKPT_V2_BLOCK, SIFT_PAIR_CKPT_V2_MAGIC, SIFT_PAIR_CKPT_V2_VER,
@@ -34,7 +35,6 @@ use crate::f2::cube::pairmap::{
 };
 use crate::f2::cube::wire::WireCurC;
 use crate::f2::cube::{palloc, repalloc_or_alloc};
-use crate::flip5_agg_exec::sift_host_current_mcxt;
 
 pub(super) unsafe fn for_each_member_span_in_range(
     pmr: &SiftScopePairMapC,

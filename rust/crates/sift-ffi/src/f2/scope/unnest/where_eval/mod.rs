@@ -3,27 +3,25 @@
 
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_agg::scope::r3_exec::sorted_has_i64;
 
-use crate::agg2_planner_ffi::star_abi::{CSiftStarDim, SSC_INT, SSC_STR};
-use crate::agg2_planner_ffi::star_push::sift_star_push;
-use crate::f2::scope::unnest::run::abi::*;
-use crate::f2::scope::unnest::run::rows::pre_vet_add;
-use crate::f2_part_l0_ffi::zone_verdict::{SiftColPred, SiftColValue};
-use crate::f2d_storage_ffi::abi_structs::CSiftColSchema;
-use crate::r3_f2as_ffi::proj_host_store::{
+use crate::agg_core::plan::star_abi::{CSiftStarDim, SSC_INT, SSC_STR};
+use crate::agg_core::plan::star_push::sift_star_push;
+use crate::f2::agg::proj::host_store::{
     CSiftStoreQuals, sift_r3_rs_f2_store_bind_quals, sift_r3_rs_f2_store_compile_quals,
 };
-use crate::r3_f2as_ffi::sink_ext_slice::CSiftF2PullSpec;
-use crate::r3_tbl2_ffi::col_am_preds::{sift_col_preds_keep, sift_rs_col_key_preds};
+use crate::f2::agg::sink::slice::CSiftF2PullSpec;
+use crate::f2::scope::unnest::run::abi::*;
+use crate::f2::scope::unnest::run::rows::pre_vet_add;
+use crate::f2::storage::abi::structs::CSiftColSchema;
+use crate::f2::storage::l0::zone_verdict::{SiftColPred, SiftColValue};
+use crate::table::col_am::preds::{sift_col_preds_keep, sift_rs_col_key_preds};
 
 use sift_abi::col::{SIFT_COLOP_EQ, SIFT_COLOP_GE, SIFT_COLOP_IN, SIFT_COLOP_LE};
 
-#[allow(unused_imports)]
 use crate::abi::consts::SSP_EXACT;
 
 /// Rust-internal `sift_f2_unnest_in_dim_keys` (called directly by `preagg_dist::verify`).

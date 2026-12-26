@@ -1,83 +1,20 @@
 //! Rust leaf wrappers & migrated orchestration for F2E (`f2e`, `f2e_flt`, `f2e_tot`, `prim`).
 //!
 //! Routes all throwing PG C-API calls through `sift_f2agg_leaf_a` and `sift_f2agg_leaf_b`.
-#![allow(unused_imports, dead_code)]
 
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::size_of;
 use core::ptr;
 
-use sift_abi::agg::{
-    SAGG_C_F64, SAGG_C_TEXT, SAGG_COUNT_STAR, SIFT_CELL_INT, SIFT_VEC_LEN, SIFT_VEC_WORDS,
-    SVEC_DATUM, SVEC_STRVIEW,
-};
-use sift_abi::col::SIFT_COLS_INT;
-use sift_abi::pg::{
-    BOOLOID, BYTEAOID, FLOAT8OID, INT2OID, INT4OID, INT8OID, INVALID_BUFFER, JSONBOID, TEXTOID,
-};
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{SiftErrBuf, SiftStatus};
 
-use crate::agg_exec_f2_ffi::CSiftVec;
-use crate::f2_fsm_manifest_ffi::col_delta_types::CSiftColDeltaPatch;
-use crate::f2_part_l0_ffi::zone_verdict::{SiftColDef, SiftColPred, SiftColValue, SiftZone};
-use crate::f2e_f2agg_ffi::agg_totals::CAggAcc;
-use crate::f2e_f2agg_ffi::card_mstats::CSiftCardJoint;
-use crate::f2e_f2agg_ffi::leaf_bridge::{
-    A_ERR_OP, A_LIST_OP, A_MCXT_CREATE, A_MCXT_QUERY, A_MEM_ALLOC, A_MEM_TRACKER, A_REL_OPEN_CLOSE,
-    A_STAT_PHASE, A_TYPE_OP, F2AggLeafArgs, call_a, call_b, pg_bms_is_member, pg_chunk_cx,
-    pg_list_len, pg_list_nth, pg_mcxt_alloc, pg_mcxt_alloc_huge, pg_mcxt_switch, pg_pfree,
+use crate::f2::agg::scan::chunk_filter::sift_f2_cfilt_apply_res;
+use crate::f2::storage::l0::zone_verdict::SiftColPred;
+use crate::f2::storage::leaf_bridge::{
+    A_LIST_OP, A_REL_OPEN_CLOSE, F2AggLeafArgs, call_a, call_b, pg_list_len, pg_list_nth,
 };
-use crate::f2e_f2agg_ffi::preagg_cells::{
-    CCellsAggInfo, CPreaggCellsView, CSiftPreaggDistRef, CSiftPreaggMeasure,
-};
-use crate::f2e_f2agg_ffi::preagg_cost_hdr::CPreaggCubeStatsCache;
-use crate::f2e_f2agg_ffi::preagg_elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
-use crate::f2e_f2agg_ffi::preagg_filter::{CFilterAggBindInfo, CFilterPredInfo, SiftPreaggFcols};
-use crate::f2e_f2agg_ffi::preagg_scope::CSiftKeyDict;
-use crate::f2e_f2agg_ffi::preagg_soa::CSoaFoldView;
-use crate::f2e_f2agg_ffi::preagg_source_preds::{
-    CSiftPreaggPlanPredQuery, sift_rs_preagg_layout_cube_preds_ok,
-};
-use crate::f2e_f2agg_ffi::preagg_time::{CSiftPreaggQual, CTimeBoundOut};
-use crate::f2e_f2agg_ffi::pred::CColView;
-use crate::f2e_f2agg_ffi::scan_bridge::CF2ScanBridgeView;
-use crate::f2e_f2agg_ffi::scan_chunk_filter::{CF2ScanDecodeView, sift_f2_cfilt_apply_res};
-use crate::f2e_f2agg_ffi::scan_verdict::CF2ScanVerdictView;
-use crate::f2e_f2agg_ffi::scan_zones::CSiftColPrune;
-use crate::f2e_f2agg_ffi::sink_ext_image::{CPullImageView, CSiftStrCell};
-use crate::f2e_f2agg_ffi::two_preagg_star_read::{CSiftPreaggReadSpec, CTwoStarReadView};
-use crate::f2e_f2agg_ffi::unit_zones::{
-    CSiftUnitZone, sift_rs_unit_zone_apply_patch, sift_rs_unit_zone_from_granule,
-};
-use crate::r3_aex_ffi::agg_abi::CSiftAggScanStats;
-use crate::r3_f2_fm_ffi::col_delta_overlay::CSiftColDeltaPatchIter;
-use crate::r3_f2_pc_ffi::preagg_v2_wire::CPreaggPart;
-use crate::r3_f2as_ffi::sift_host_pg_mcxt_delete;
 use sift_abi::format::SIFT_PAGE_PAYLOAD;
 
-use crate::abi::SIFT_CDCOL_IS_NULL;
-use crate::f2::agg::consts::ASRC_DIM;
-use crate::f2::agg::consts::ASRC_DIM_DIST;
-use crate::f2::agg::consts::ASRC_DIST;
-use crate::f2::agg::consts::ASRC_HLL;
-use crate::f2::agg::consts::ASRC_MEAS;
-use crate::f2::agg::consts::SEC_ZONES;
-use crate::f2::agg::consts::SIFT_CARD_MAX_PREDS;
-use crate::f2::agg::consts::SIFT_CSTAT_HAS_NDV;
-use crate::f2::agg::consts::SIFT_DERIVED_READY;
-use crate::f2::agg::consts::SIFT_PAR_PART_L0_SLAB;
-use crate::f2::agg::consts::SIFT_PSYN_HAS_CUBE_STATS;
-use crate::f2::agg::consts::SIFT_PSYN_HAS_FAMILY_META;
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_AGG_MAX_KEYS;
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_DERIVED_GLOBAL_GEN;
-use crate::f2::storage::abi::consts::SIFT_CDCOL_HAS_TAG;
 use crate::f2::storage::abi::consts::SIFT_CFILT_WORDS;
-use crate::f2::storage::abi::consts::SIFT_PARTENTRY_HAS_COL_DELTA;
-use crate::f2::storage::abi::consts::SIFT_PREAGG_MAX_CUBES;
-use crate::f2::storage::abi::consts::SIFT_VEC_ALIGN;
-use crate::f2::storage::abi::consts::SIFT_VEC_PAD;
 
 // ---- Migrated `sift_agg_map_month_day_pair` & `sift_preagg_plan_layout_preds_ok` ----
 
@@ -156,9 +93,8 @@ pub unsafe extern "C" fn sift_rs_map_month_day_pair(
             return st;
         }
         if !def.is_null() {
-            let def_r = unsafe {
-                &*def.cast::<crate::f2e_f2agg_ffi::preagg_core_ffi::abi::CSiftPreaggIndexSpec>()
-            };
+            let def_r =
+                unsafe { &*def.cast::<crate::f2::agg::preagg::core::abi::CSiftPreaggIndexSpec>() };
             if def_r.plan.ncubes > 0
                 && def_r.lookup_decl.is_null()
                 && def_r.group_leaf == group_leaf
@@ -217,35 +153,6 @@ pub unsafe extern "C" fn sift_rs_map_month_day_pair(
     SiftStatus::Ok
 }
 
-pub(crate) unsafe fn sift_rs_preagg_plan_layout_preds_ok(
-    q: *const CSiftPreaggPlanPredQuery,
-) -> bool {
-    if q.is_null() {
-        return false;
-    }
-    let qr = unsafe { &*q };
-    if qr.layout.is_null() {
-        return false;
-    }
-    let lay = unsafe { &*qr.layout };
-    for c in 0..lay.ncubes {
-        if let Some(cb) = qr.cube_ok {
-            let mut ca = F2AggLeafArgs::ws(2, 5).ps([
-                cb as usize as *mut c_void,
-                (&raw const lay.cube[c as usize]).cast_mut().cast(),
-                qr.cube_arg,
-            ]);
-            if unsafe { call_b(105, &mut ca, ptr::null_mut()) } != SiftStatus::Ok || !ca.b[0] {
-                continue;
-            }
-        }
-        if unsafe { sift_rs_preagg_layout_cube_preds_ok(q, c) } {
-            return true;
-        }
-    }
-    false
-}
-
 // ---- GranuleFilter callbacks migrated from `f2_agg_pg_f2e.c` ----
 
 #[unsafe(no_mangle)]
@@ -255,7 +162,7 @@ pub unsafe extern "C" fn sift_rs_f2_gf_load_cols(
     cols: *const c_int,
     ncols: c_int,
 ) -> u64 {
-    let ga = unsafe { crate::f2e_f2agg_ffi::leaf_bridge::qb(105, 1, 0, &[ctx]) };
+    let ga = unsafe { crate::f2::storage::leaf_bridge::qb(105, 1, 0, &[ctx]) };
     let mut stack = [0i32; 64];
     let mut heap_v = Vec::new();
     let chunks_ptr = if (ncols as usize) <= stack.len() {
@@ -296,7 +203,7 @@ pub unsafe extern "C" fn sift_rs_f2_gf_load_whole(
     dense: bool,
     bytes: *mut u64,
 ) -> bool {
-    let ga = unsafe { crate::f2e_f2agg_ffi::leaf_bridge::qb(105, 1, 0, &[ctx]) };
+    let ga = unsafe { crate::f2::storage::leaf_bridge::qb(105, 1, 0, &[ctx]) };
     let rel = ga.p[0];
     let scan = ga.p[1];
     let lg = ga.p[2];
@@ -307,7 +214,7 @@ pub unsafe extern "C" fn sift_rs_f2_gf_load_whole(
     let prefix_len = ga.u[1] as u32;
     let n = ga.s[0].max(0) as usize;
 
-    let sv = unsafe { crate::f2e_f2agg_ffi::leaf_bridge::qb(105, 0, 0, &[scan]) };
+    let sv = unsafe { crate::f2::storage::leaf_bridge::qb(105, 0, 0, &[scan]) };
     let preds: *const SiftColPred = sv.p[5].cast();
     let mut first = u64::MAX;
     let mut last = 0u64;
@@ -343,7 +250,7 @@ pub unsafe extern "C" fn sift_rs_f2_gf_load_whole(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f2_gf_runnable(ctx: *mut c_void, _g: u32, slot: c_int) -> bool {
-    let ga = unsafe { crate::f2e_f2agg_ffi::leaf_bridge::qb(105, 1, 0, &[ctx]) };
+    let ga = unsafe { crate::f2::storage::leaf_bridge::qb(105, 1, 0, &[ctx]) };
     let s = slot as usize;
     unsafe {
         !*ga.p[6].cast::<bool>().add(s)
@@ -361,7 +268,7 @@ pub unsafe extern "C" fn sift_rs_f2_gf_eval(
     active: *mut u64,
     nactive: *mut u32,
 ) -> bool {
-    let ga = unsafe { crate::f2e_f2agg_ffi::leaf_bridge::qb(105, 1, 0, &[ctx]) };
+    let ga = unsafe { crate::f2::storage::leaf_bridge::qb(105, 1, 0, &[ctx]) };
     let decided: *mut bool = ga.p[6].cast();
     let mut mask = [0u64; SIFT_CFILT_WORDS + 2];
     let mut recheck = [0u64; SIFT_CFILT_WORDS + 2];
@@ -391,12 +298,12 @@ pub unsafe extern "C" fn sift_rs_f2_gf_eval(
     } {
         return false;
     }
-    let _st = unsafe { crate::f2e_f2agg_ffi::leaf_bridge::qb(105, 1, 3, &[ctx]) };
+    let _st = unsafe { crate::f2::storage::leaf_bridge::qb(105, 1, 3, &[ctx]) };
     true
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f2_gf_chunk_len(ctx: *mut c_void, _g: u32, col: c_int) -> u32 {
-    let ga = unsafe { crate::f2e_f2agg_ffi::leaf_bridge::qb(105, 1, 0, &[ctx]) };
+    let ga = unsafe { crate::f2::storage::leaf_bridge::qb(105, 1, 0, &[ctx]) };
     unsafe { gran_chunk_ref(ga.p[7].cast::<u8>(), (col + 1) as usize).len }
 }

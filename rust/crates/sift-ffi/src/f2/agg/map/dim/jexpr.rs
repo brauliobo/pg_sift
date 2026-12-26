@@ -14,24 +14,19 @@ use super::init::{
     sift_pg_map_pgexpr_of, sift_pg_map_pgexpr_vars, sift_pg_map_var_attno,
 };
 use super::map_add_req_leaf_rs;
-use crate::agg_exec_f2_ffi::expr_str::CSiftAggCol;
-use crate::f2e_f2agg_ffi::map_abi::{
+use crate::agg_core::exec::expr_str::CSiftAggCol;
+use crate::f2::agg::common::{err_failed, finish_out};
+use crate::f2::agg::map::abi::{
     CMapAggExec, CMapAggPgIn, CMapAttrKey, CMapPreagg, MAP_REQ_CAP, SIFT_AGG_MAX_KEYS,
     SIFT_STAR_MAX_PAY,
 };
-use crate::f2e_f2agg_ffi::map_emit_ffi::part::sift_pg_map_list_len;
-use crate::f2e_f2agg_ffi::map_kmap_ffi::{CSiftAggPgItem, sift_agg_pgexpr_item};
-use crate::r3_f2as_ffi::{err_failed, finish_out};
+use crate::f2::agg::map::emit::part::sift_pg_map_list_len;
+use crate::f2::agg::map::kmap::{CSiftAggPgItem, sift_agg_pgexpr_item};
 
-use crate::f2::agg::consts::MJ_SRC_ATTR;
-use crate::f2::agg::consts::MJ_SRC_ELEM0;
-use crate::f2::agg::consts::MJ_SRC_KDIM;
-use crate::f2::agg::consts::MJ_SRC_LDIM;
-use crate::f2::agg::consts::SAGG_SRC_DIM;
-use crate::f2::agg::consts::SAGG_SRC_ELEM;
-use crate::f2::agg::consts::SIFT_AGG_JOINED_DIM;
-use crate::f2::agg::consts::SIFT_AGG_MAX_COLS;
-use crate::f2::agg::consts::SVD_PG_EXPR;
+use crate::f2::agg::consts::{
+    MJ_SRC_ATTR, MJ_SRC_ELEM0, MJ_SRC_KDIM, MJ_SRC_LDIM, SAGG_SRC_DIM, SAGG_SRC_ELEM,
+    SIFT_AGG_JOINED_DIM, SIFT_AGG_MAX_COLS, SVD_PG_EXPR,
+};
 
 pub(super) unsafe fn add_attr_slot_ex(
     m: *mut CMapPreagg,
@@ -71,7 +66,7 @@ pub(super) unsafe fn add_attr_slot_ex(
         dc.attr[na] = CMapAttrKey { req_idx: req, slot };
         dc.nattr += 1;
         let s = slot as usize;
-        **u.em.out.add(s) = crate::f2e_f2agg_ffi::make_sift_vec(
+        **u.em.out.add(s) = crate::f2::agg::common::make_sift_vec(
             *u.em.out_data.add(s),
             *u.em.out_valid.add(s),
             0,
@@ -193,7 +188,7 @@ pub unsafe extern "C" fn sift_rs_map_dim_open_rcol_expr(
                     *uses_elem0 = true;
                 }
             }
-            let _ = crate::r3_f2as_ffi::agg_qual_dim::sift_r3_rs_map_dim_open_pgexpr(
+            let _ = crate::f2::agg::source::qual_dim::sift_r3_rs_map_dim_open_pgexpr(
                 (*m).spec.cast(),
                 e,
                 vars,
@@ -286,8 +281,8 @@ pub(super) unsafe fn init_jexpr(m: *mut CMapPreagg, err: *mut SiftErrBuf) -> boo
                 return false;
             }
             (*mj).pg = pg;
-            let m_cx = crate::f2e_f2agg_ffi::map_fold_ffi::sift_pg_map_chunk_cx(m.cast());
-            crate::agg_exec_f2_ffi::expr_str::sift_vx_out_init(
+            let m_cx = crate::f2::agg::map::fold::sift_pg_map_chunk_cx(m.cast());
+            crate::agg_core::exec::expr_str::sift_vx_out_init(
                 ptr::addr_of_mut!((*mj).out_vec).cast(),
                 m_cx,
             );
@@ -374,8 +369,8 @@ pub(super) unsafe fn init_jexpr(m: *mut CMapPreagg, err: *mut SiftErrBuf) -> boo
             }
             (*mj).pg = pg;
             (*mj).owned = !(!exec.is_null() && !(*(*exec).item.add(aux)).is_null());
-            let m_cx = crate::f2e_f2agg_ffi::map_fold_ffi::sift_pg_map_chunk_cx(m.cast());
-            crate::agg_exec_f2_ffi::expr_str::sift_vx_out_init(
+            let m_cx = crate::f2::agg::map::fold::sift_pg_map_chunk_cx(m.cast());
+            crate::agg_core::exec::expr_str::sift_vx_out_init(
                 ptr::addr_of_mut!((*mj).out_vec).cast(),
                 m_cx,
             );

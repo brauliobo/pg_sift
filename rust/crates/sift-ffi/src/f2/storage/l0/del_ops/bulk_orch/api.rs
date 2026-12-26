@@ -7,16 +7,16 @@ use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::f2d_storage_ffi::abi::{CExtent, CPartDesc};
-use crate::f2d_storage_ffi::abi_structs::CSiftPartDesc;
-use crate::r3_f2_fm_ffi::col_delta_idx::CSiftCdRemapMap;
-use crate::r3_f2_gp_ffi::del_ops_ffi::CPartTailViewBuf;
-use crate::r3_f2_gp_ffi::del_ops_ffi::pend::sift_r3_pend_release_until_quiet;
-use crate::r3_f2_gp_ffi::delvec_ffi::SIFT_PART_FLAG_DV_SETTLED;
-use crate::r3_f2_gp_ffi::err_from_buf;
-use crate::r3_f2_gp_ffi::granule_abi::{sift_r3_mcxt_current, sift_r3_mcxt_switch};
-use crate::r3_f2_gp_ffi::l0_ffi::sift_r3_l0_part_lock_release;
-use crate::r3_f2_gp_ffi::rowbuf_ffi::{sift_r3_rb_ctx_create, sift_r3_rb_ctx_delete};
+use crate::f2::manifest::col_delta_idx::CSiftCdRemapMap;
+use crate::f2::storage::abi::base::{CExtent, CPartDesc};
+use crate::f2::storage::abi::granule_gp::{sift_r3_mcxt_current, sift_r3_mcxt_switch};
+use crate::f2::storage::abi::structs::CSiftPartDesc;
+use crate::f2::storage::common::err_from_buf;
+use crate::f2::storage::l0::del_ops::CPartTailViewBuf;
+use crate::f2::storage::l0::del_ops::pend::sift_r3_pend_release_until_quiet;
+use crate::f2::storage::l0::delvec::SIFT_PART_FLAG_DV_SETTLED;
+use crate::f2::storage::l0::ops::sift_r3_l0_part_lock_release;
+use crate::f2::storage::l0::rowbuf::{sift_r3_rb_ctx_create, sift_r3_rb_ctx_delete};
 
 #[repr(C)]
 pub(crate) struct CDelCommitEdit {
@@ -32,7 +32,7 @@ pub(crate) struct CDelCommitEdit {
     pub new_pend_del_recs: u64,
 }
 
-pub(super) use crate::r3_f2_gp_ffi::del_ops_ffi::pg_leaf::{
+pub(super) use crate::f2::storage::l0::del_ops::pg_leaf::{
     sift_r3_del_cdi_remap_free, sift_r3_del_cdi_remap_load_try, sift_r3_del_commit_edit_try,
     sift_r3_del_derived_req_try, sift_r3_del_gate_try, sift_r3_del_guard_finish,
     sift_r3_del_guard_new_try, sift_r3_del_l0_lock_range_try, sift_r3_del_lf_snapshot_try,

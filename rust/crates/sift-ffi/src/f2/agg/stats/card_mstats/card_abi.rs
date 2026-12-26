@@ -6,12 +6,10 @@ use core::mem::{offset_of, size_of};
 use sift_abi::ffi::CSiftCardZone;
 
 use super::{CSiftCardJoint, SIFT_CARD_JOINT_MAX};
-use crate::agg_exec_f2_ffi::f2_proj::CSiftPartDesc;
+use crate::agg_core::exec::f2_proj::CSiftPartDesc;
 use crate::agg_plan_ffi::cost::SiftCardStatsView;
 use crate::f2::agg::consts::SIFT_AGG_CARD_PARTS;
-use crate::f2d_storage_ffi::abi_structs::CSiftPartitionEntry;
-use crate::f2e_f2agg_ffi::card_shm::CCardShmKey;
-use crate::f2e_f2agg_ffi::colstat::CRelFileLocator;
+use crate::f2::agg::stats::card_shm::CCardShmKey;
 
 /// C-ABI mirror of `CardRel` (`src/col/f2/agg/card_int.h`, 24 bytes).
 #[repr(C)]
@@ -60,32 +58,11 @@ pub struct CF2CardView {
 }
 
 /// C-ABI mirror of `SiftPlanPartList` (`src/col/f2/cache.h`, 32 bytes).
-#[allow(unused_imports)]
 pub use crate::abi::sift_types::SiftPlanPartList as CSiftPlanPartList;
 
-/// C-ABI mirror of `SiftPlanSnapshot` prefix/fields (`src/col/f2/cache.h`, 608 bytes).
-#[repr(C)]
-#[allow(missing_debug_implementations)]
-pub struct CSiftPlanSnapshot {
-    pub locator: CRelFileLocator,
-    pub manifest_version: u64,
-    pub scope_dir_gen: u64,
-    pub total_rows: u64,
-    pub total_dead: u64,
-    pub total_bytes: u64,
-    pub tail_appends: u64,
-    pub _tail_stats: [u8; 20],
-    pub npartitions: c_int,
-    pub partitions: *mut CSiftPartitionEntry,
-    pub partlists: *mut CSiftPlanPartList,
-    pub tails: *mut c_void,
-    pub _mid: [u8; 392],
-    pub checked_plan: u64,
-    pub _tail: [u8; 96],
-}
+pub use crate::f2::storage::root::cache::CSiftPlanSnapshot;
 
 /// C-ABI mirror of `SiftVariantExcSummary` (`src/col/f2/part/format.h`, 16 bytes).
-#[allow(unused_imports)]
 pub(super) use crate::f2::manifest::col_delta_idx::CSiftVariantExcSummary;
 
 const _: () = {

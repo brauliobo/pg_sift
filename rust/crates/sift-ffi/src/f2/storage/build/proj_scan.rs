@@ -3,8 +3,8 @@
 
 use core::ffi::c_int;
 
+use crate::f2::storage::common::{opt_raw_slice, raw_slice, raw_slice_mut};
 use crate::ffi_guard;
-use crate::r3_f2_gp_ffi::{opt_raw_slice, raw_slice, raw_slice_mut};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_l0::proj_algo::{
     proj_leaves_unique, proj_mark_read_columns, proj_oid_fixed_orderable, window_rows,
@@ -22,7 +22,6 @@ pub struct CF2Bound {
     pub value: i64,
 }
 
-#[allow(unused_imports)]
 pub use crate::abi::sift_types::CTimeStride;
 
 /// # Safety

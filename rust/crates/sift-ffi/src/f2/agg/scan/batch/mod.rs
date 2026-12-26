@@ -23,11 +23,10 @@ use sift_f2_agg::scan::source_batch::{
 };
 use sift_f2_agg::scan::{SIFT_COLTAG_NUMBER, SIFT_COLTAG_UNSURE};
 
-use crate::agg_exec_f2_ffi::CSiftStrView;
-use crate::f2::agg::compat::f2e_f2agg_ffi::map_abi::make_str_view;
-use crate::f2::agg::compat::f2e_f2agg_ffi::pred::CColView;
-use crate::f2_part_l0_ffi::zone_verdict::{SiftColPred, SiftColValUnion, SiftColValue, SiftZone};
-use crate::flip5_agg_exec::CSiftGranuleDict;
+use crate::agg_core::exec::{CSiftGranuleDict, CSiftStrView};
+use crate::f2::agg::map::abi::make_str_view;
+use crate::f2::agg::source::pred::CColView;
+use crate::f2::storage::l0::zone_verdict::{SiftColPred, SiftColValUnion, SiftColValue, SiftZone};
 use crate::r3_apv_ffi::agg_root_ffi::CSiftAggBound;
 use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT, SVEC_BOOL, SVEC_F64, SVEC_I32, SVEC_STRVIEW};
 use sift_abi::col::{SIFT_COLOP_GE, SIFT_COLOP_ISNULL, SIFT_COLOP_LE};

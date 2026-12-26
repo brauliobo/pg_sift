@@ -11,30 +11,28 @@ use sift_f2_agg::col_delta::srv_validate::{move_slot_hash, tid_bit_pos};
 use sift_f2_manifest::col_delta::SiftColDeltaEntryHdr;
 use sift_host::SiftError;
 
-use crate::f2_fsm_manifest_ffi::col_delta_batch_ffi::{
+use crate::f2::manifest::col_delta_batch::{
     sift_col_delta_decode_move, sift_col_delta_recs_init_hdrs, sift_col_delta_recs_next,
 };
-use crate::f2_fsm_manifest_ffi::col_delta_types::{CSiftColDeltaMove, CSiftColDeltaRecs};
-use crate::f2_store::col_delta::{
-    CCdAnchor, CPlanPartList, CPlanSnapshotPrefix, CSiftF2Loc, CXidCache, McxtGuard, cd_anchor_of,
-    cd_corrupt, check_interrupts, run_pg_out, sift_cd_pg_chunk_space, sift_cd_pg_l0_scan_try,
-    sift_cd_pg_mcxt_op, sift_cd_pg_misc_hook, sift_cd_pg_move_deleted_try,
+use crate::f2::manifest::col_delta_types::{CSiftColDeltaMove, CSiftColDeltaRecs};
+use crate::f2::storage::abi::structs::{CSiftPartSpec, CSiftPartTailView, CSiftPartitionEntry};
+use crate::f2::storage::col_delta::{
+    CCdAnchor, CPlanPartList, CPlanSnapshotPrefix, CSiftF2Loc, CXidCache, McxtRestoreGuard,
+    cd_anchor_of, cd_corrupt, check_interrupts, run_pg_out, sift_cd_pg_chunk_space,
+    sift_cd_pg_l0_scan_try, sift_cd_pg_mcxt_op, sift_cd_pg_misc_hook, sift_cd_pg_move_deleted_try,
     sift_cd_pg_part_tail_read_captured_try, sift_cd_pg_slab_page_check, sift_cd_pg_slab_visit_try,
     sift_cd_pg_store_spec_try, sift_cd_pg_tmp_io_try, sift_cd_pg_validate_consts,
     sift_cd_pg_validate_locate_try, sift_cd_pg_vis_inserted, sift_cd_pg_walk_reverse_try,
     sift_cd_pg_xid_cache_init, sift_host_pg_mcxt_create_small, sift_r3_host_alloc_exact_cx,
 };
-use crate::f2_store::common::pg_alloc_in;
-use crate::f2_store::common::pg_mcxt_delete;
-use crate::f2d_storage_ffi::abi_structs::{CSiftPartSpec, CSiftPartTailView, CSiftPartitionEntry};
-use crate::f2d_storage_ffi::err_from_buf;
-use crate::r3_core_ffi::cachebudget::sift_r3_host_mcxt_allocated;
+use crate::f2::storage::common::{err_from_buf, pg_alloc_in, pg_mcxt_delete};
+use crate::sys::crt::cachebudget::sift_r3_host_mcxt_allocated;
 
 use sift_abi::pg::BLCKSZ;
 const LIVE_GENERATION: u64 = u64::MAX;
 const REMAP_RESIDENT_BYTES: usize = 2 * BLCKSZ;
 const REMAP_WALK_BYTES: usize = 2 * BLCKSZ + size_of::<CSiftColDeltaRecs>();
-use crate::f2_store::abi::INVALID_BLOCK_NUMBER as INVALID_BLK;
+use crate::f2::storage::abi::INVALID_BLOCK_NUMBER;
 const PAGE_HDR_SZ: usize = 24;
 const CD_PAGE_DATA_SZ: usize = 64;
 
@@ -473,14 +471,14 @@ unsafe fn collect_slab(
 ) -> Result<(), SiftError> {
     // SAFETY: `reader.validation` is valid.
     let c = unsafe { &mut *reader.validation };
-    if !c.built && tv.l0_head == INVALID_BLK {
+    if !c.built && tv.l0_head == INVALID_BLOCK_NUMBER {
         return Ok(());
     }
     let off = part_id * (size_of::<SlabHead>() as u64);
     // SAFETY: reads prior `SlabHead`.
     let prior = unsafe { *c.heads.at(off, false)?.cast::<SlabHead>() };
     if (prior.head == tv.l0_head && prior.generation == tv.tail_gen)
-        || (prior.head == 0 && tv.l0_head == INVALID_BLK)
+        || (prior.head == 0 && tv.l0_head == INVALID_BLOCK_NUMBER)
     {
         return Ok(());
     }
@@ -498,7 +496,7 @@ unsafe fn collect_slab(
             _pad: 0,
         };
     }
-    if tv.l0_head == INVALID_BLK {
+    if tv.l0_head == INVALID_BLOCK_NUMBER {
         return Ok(());
     }
     let mut eb = SiftErrBuf::zeroed();
@@ -641,7 +639,7 @@ unsafe fn build_membership(
 ) -> Result<(), SiftError> {
     // SAFETY: records phase visit.
     unsafe { sift_cd_pg_misc_hook(0, 5, ptr::null()) };
-    let _g = unsafe { McxtGuard::switch_to(c.cx) };
+    let _g = unsafe { McxtRestoreGuard::switch_to(c.cx) };
     let mut spec: *const CSiftPartSpec = ptr::null();
     let mut seb = SiftErrBuf::zeroed();
     // SAFETY: gets `&sift_f2_store_open(index)->spec` under `SIFT_HOST_TRY`.
@@ -750,7 +748,7 @@ unsafe extern "C" fn locate_member_cb(
             if !c.built || c.version != view.manifest_version {
                 build_membership(c, rel, view)?;
             }
-            let _g = McxtGuard::switch_to(c.cx);
+            let _g = McxtRestoreGuard::switch_to(c.cx);
             c.probes += 1;
             let mut found =
                 c.insertions > 0 && tid_bit(&mut c.slabs, tid, c.max_heap_tuples, false)?;

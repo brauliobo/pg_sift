@@ -10,30 +10,32 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_l0::delvec_algo::dv_dirty_zone_bounds;
 use sift_host::SiftError;
 
-use crate::f2d_storage_ffi::abi::CPartDesc;
-use crate::guard::opt_slice;
-use crate::r3_f2_gp_ffi::delvec_ffi::dv_exports::{
+use crate::f2::storage::abi::base::CPartDesc;
+use crate::f2::storage::abi::granule_gp::{sift_r3_mcxt_current, sift_r3_mcxt_switch};
+use crate::f2::storage::common::err_from_buf;
+use crate::f2::storage::granule::part::write_abi::CZone;
+use crate::f2::storage::granule::part::{SEC_ZONES, part_ncols, part_ngranules};
+use crate::f2::storage::l0::delvec::dv_exports::{
     sift_r3_dv_extents_push, sift_r3_dv_settle, sift_r3_dv_write,
 };
-use crate::r3_f2_gp_ffi::delvec_ffi::{
+use crate::f2::storage::l0::delvec::{
     CDv, CDvGranuleEntry, CDvHeaderData, CExtent, INVALID_BLOCK_NUMBER, SIFT_PART_FLAG_DV_SETTLED,
     dv_entries_off, sift_r3_dv_alloc_scratch_cx, sift_r3_dv_delete_release_cx,
 };
-use crate::r3_f2_gp_ffi::err_from_buf;
-use crate::r3_f2_gp_ffi::f2_part_ffi::format_abi::sift_r3_pf_manifest_new_gen_try;
-use crate::r3_f2_gp_ffi::f2_part_ffi::format_exports::sift_r3_part_open_desc;
-use crate::r3_f2_gp_ffi::f2_part_ffi::read::sift_r3_part_read_section;
-use crate::r3_f2_gp_ffi::gbuf_ffi::dv::sift_r3_pin_dv;
-use crate::r3_f2_gp_ffi::gbuf_ffi::pin_cache::{sift_f2_pin_release, sift_r3_pin_open};
-use crate::r3_f2_gp_ffi::granule_abi::{sift_r3_mcxt_current, sift_r3_mcxt_switch};
-use crate::r3_f2_gp_ffi::granule_part_ffi::write_abi::CZone;
-use crate::r3_f2_gp_ffi::granule_part_ffi::{SEC_ZONES, part_ncols, part_ngranules};
+use crate::f2::storage::l0::gbuf::dv::sift_r3_pin_dv;
+use crate::f2::storage::l0::gbuf::pin_cache::{sift_f2_pin_release, sift_r3_pin_open};
+use crate::f2::storage::part::base::format_abi::sift_r3_pf_manifest_new_gen_try;
+use crate::f2::storage::part::base::format_exports::sift_r3_part_open_desc;
+use crate::f2::storage::part::base::read::sift_r3_part_read_section;
+use crate::guard::opt_slice;
 
-use crate::f2::storage::abi::consts::SIFT_PART_DESC_DV_TAIL_KNOWN;
-use crate::f2::storage::abi::consts::SIFT_PART_DESC_HAS_DELTA_TAIL;
-const SIFT_PART_DESC_DV_META: u16 = 16;
+use crate::f2::storage::abi::consts::{
+    SIFT_PART_DESC_DV_TAIL_KNOWN, SIFT_PART_DESC_HAS_DELTA_TAIL,
+};
 
-use crate::r3_f2_gp_ffi::delvec_ffi::pg_leaf::sift_r3_dv_settle_aux_try;
+use crate::f2::consts::SIFT_PART_DESC_DV_META;
+
+use crate::f2::storage::l0::delvec::pg_leaf::sift_r3_dv_settle_aux_try;
 
 /// Clears all deletion-vector metadata fields on `SiftPartDesc` (`r3_dv_drop`).
 pub(crate) unsafe fn dv_drop_desc(d: *mut CPartDesc) {
@@ -308,7 +310,7 @@ pub(crate) unsafe fn sift_r3_dv_set_meta_try(
                         p_ng,
                         |g| {
                             let z = &tz[g as usize];
-                            (z.lo as i64, z.hi as i64, z.flags)
+                            (z.min, z.max, z.flags)
                         },
                         SIFT_ZONE_NONE,
                     );

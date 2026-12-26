@@ -41,22 +41,14 @@ pub(crate) mod merge_l2;
 
 pub(crate) use merge_l2::sift_rs_f2a_join_merge_l2_sources;
 
-const SIFT_SCOPE_L1_MIN: u32 = 16;
+use crate::f2::consts::SIFT_SCOPE_L1_MIN;
 const SIFT_SCOPE_EXACT_MEMBERS: u32 = 32;
 const L1_JOIN_MEMBERS_CAP: u32 = 4096;
-use crate::f2::cube::common::SIFT_COAL_MEM_BLOOM;
-use crate::f2::cube::common::SIFT_COAL_MEM_EXACT;
-use crate::f2::cube::common::SIFT_COAL_MEM_RANGE;
+use crate::f2::cube::common::{SIFT_COAL_MEM_BLOOM, SIFT_COAL_MEM_EXACT, SIFT_COAL_MEM_RANGE};
 
-#[inline]
-const fn ext_top2_key_min(row_count: u64) -> u32 {
-    if row_count >= 4096 { 128 } else { 0 }
-}
+use crate::f2::cube::build_end::ext_top2_key_min;
 
-#[inline]
-const fn block_fits(base: u32, blk_len: u32, off: u32, len: u32) -> bool {
-    off >= base && (off - base) <= blk_len && len <= blk_len - (off - base)
-}
+use crate::f2::cube::join::block_fits;
 
 #[inline]
 const fn node_mem_mode(nd: &SiftScopeL1NodeC) -> u32 {
@@ -363,14 +355,14 @@ pub unsafe extern "C" fn sift_join_coalescible_state(
     if arefs + u32::from(br.nrefs) > SIFT_SCOPE_L1_CAP as u32 {
         return false;
     }
-    if arefs >= SIFT_SCOPE_L1_MIN && u32::from(br.nrefs) >= SIFT_SCOPE_L1_MIN {
+    if arefs >= SIFT_SCOPE_L1_MIN as u32 && u32::from(br.nrefs) >= SIFT_SCOPE_L1_MIN as u32 {
         return false;
     }
-    if arefs < SIFT_SCOPE_L1_MIN && u32::from(br.nrefs) < SIFT_SCOPE_L1_MIN {
+    if arefs < SIFT_SCOPE_L1_MIN as u32 && u32::from(br.nrefs) < SIFT_SCOPE_L1_MIN as u32 {
         return true;
     }
     if amode == SIFT_COAL_MEM_RANGE {
-        return if arefs >= SIFT_SCOPE_L1_MIN {
+        return if arefs >= SIFT_SCOPE_L1_MIN as u32 {
             true
         } else {
             bmode == SIFT_COAL_MEM_RANGE
@@ -433,7 +425,7 @@ pub unsafe extern "C" fn sift_join_bloom_pair_candidate(
     if arefs + u32::from(br.nrefs) > SIFT_SCOPE_L1_CAP as u32 {
         return false;
     }
-    if arefs >= SIFT_SCOPE_L1_MIN && u32::from(br.nrefs) >= SIFT_SCOPE_L1_MIN {
+    if arefs >= SIFT_SCOPE_L1_MIN as u32 && u32::from(br.nrefs) >= SIFT_SCOPE_L1_MIN as u32 {
         return false;
     }
     amode == SIFT_COAL_MEM_BLOOM

@@ -6,16 +6,16 @@
 
 use core::ffi::c_void;
 use core::mem::size_of;
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_agg::unnest::r3_exec::{
     apply_two_cov_dates, outer_distinct_hash, outer_key_hash_words, words_equal_mask,
 };
 
-use crate::agg_exec_f2_ffi::{CSiftStrView, CSiftVec, SVEC_I32};
-use crate::f2::scope::legacy_r3::Datum;
+use crate::agg_core::exec::{CSiftStrView, CSiftVec, SVEC_I32};
+use crate::f2::agg::source::totals::CAggAcc;
+use crate::f2::scope::common::Datum;
 use crate::f2::scope::unnest::two_plan::helpers::{
     two_cov_batch_view, two_outer_direct_val, two_outer_emit_table, two_outer_fill_outputs,
     two_outer_fsum_add, two_outer_mark_spine, two_outer_plan_meta, two_outer_spine_probe,
@@ -24,17 +24,14 @@ use crate::f2::scope::unnest::two_plan::spine::{
     outer_datum_word, two_stream_outer_plan_build, two_stream_word,
 };
 use crate::f2::scope::unnest::two_plan::{StreamOuterPlan, StreamPlan};
-use crate::f2e_f2agg_ffi::agg_totals::CAggAcc;
 
 pub const STREAM_GROUPS: usize = 2048;
 pub const STREAM_VALUES: usize = 4096;
-pub use crate::f2::scope::common::SIFT_AGG_MAX_KEYS;
-pub use crate::f2::scope::common::STREAM_MAX_AGGS;
-pub use crate::f2::scope::common::STREAM_OUTER_AGGS;
+pub use crate::f2::scope::common::{SIFT_AGG_MAX_KEYS, STREAM_MAX_AGGS, STREAM_OUTER_AGGS};
 
-pub use crate::f2::scope::common::STREAM_OUTER_KEY_CONST;
-pub use crate::f2::scope::common::STREAM_OUTER_KEY_NULL;
-pub use crate::f2::scope::common::STREAM_OUTER_KEY_SPINE;
+pub use crate::f2::scope::common::{
+    STREAM_OUTER_KEY_CONST, STREAM_OUTER_KEY_NULL, STREAM_OUTER_KEY_SPINE,
+};
 
 #[repr(C)]
 #[derive(Copy, Clone)]

@@ -14,21 +14,21 @@ use sift_f2_part::point_dir::{
 use sift_f2_preagg::wire::{SIFT_PCUBE_ELEM_ENUM, SIFT_PREAGG_MAX_SKETCHES};
 use sift_host::SiftError;
 
-use crate::f2_derived_compact_ffi::preagg_types::SiftPreaggCubeDesc;
-use crate::f2c_preagg_derived_ffi::preagg_soa_pack::SiftPreaggSketchSpec;
-use crate::f2d_storage_ffi::abi::{
+use crate::f2::preagg::soa_pack::SiftPreaggSketchSpec;
+use crate::f2::storage::abi::base::{
     CDictEnc, CPartBuf, SIFT_CELL_INT, SIFT_CELL_STR, pg_alloc, sift_f2d_part_buf_append_try,
 };
-use crate::f2d_storage_ffi::abi_structs::{CSiftHybridOutGran, CSiftPartSpec, CSiftRowBuf};
-use crate::f2d_storage_ffi::compact_core_ffi::hybrid_dict_api::hyb_adopt_codecs_try;
-use crate::f2d_storage_ffi::compact_core_ffi::hybrid_point_api::{
+use crate::f2::storage::abi::structs::{CSiftHybridOutGran, CSiftPartSpec, CSiftRowBuf};
+use crate::f2::storage::common::{corrupt_err, err_from_buf, invalid_err, oom_err};
+use crate::f2::storage::compact::dict::CPartDict;
+use crate::f2::storage::compact::exec_core::hybrid_dict_api::hyb_adopt_codecs_try;
+use crate::f2::storage::compact::exec_core::hybrid_point_api::{
     hyb_point_col_collect_try, hyb_point_col_put_try,
 };
-use crate::f2d_storage_ffi::compact_dict_ffi::CPartDict;
-use crate::f2d_storage_ffi::hybrid_emit_ffi::CSiftHybridIn;
-use crate::f2d_storage_ffi::point_dir_ffi::{CPointCol, CPointDir};
-use crate::f2d_storage_ffi::xform_ops_ffi::pg_dup_slice;
-use crate::f2d_storage_ffi::{corrupt_err, err_from_buf, invalid_err, oom_err};
+use crate::f2::storage::compact::hybrid_emit::CSiftHybridIn;
+use crate::f2::storage::compact::xform_ops::pg_dup_slice;
+use crate::f2::storage::part::point_dir::{CPointCol, CPointDir};
+use crate::f2::storage::preagg::types::SiftPreaggCubeDesc;
 use crate::ffi_guard;
 use crate::guard::opt_slice;
 
@@ -80,10 +80,8 @@ const _: () = assert!(core::mem::size_of::<CSiftHybEpochInfo>() == 24);
 const _: () = assert!(core::mem::size_of::<CSiftHybEpochs>() == 32);
 const _: () = assert!(core::mem::size_of::<CSiftHybridDictPlan>() == 88);
 
-use crate::r3_f2_gp_ffi::f2d_rust_hooks_b::sift_f2d_part_dict_max;
-use crate::r3_f2_gp_ffi::f2d_rust_hooks_f::{
-    sift_f2d_part_dict_load_str_try, sift_f2d_rowbuf_values,
-};
+use crate::f2::storage::build::hooks_b::sift_f2d_part_dict_max;
+use crate::f2::storage::build::hooks_f::{sift_f2d_part_dict_load_str_try, sift_f2d_rowbuf_values};
 
 #[allow(clippy::too_many_arguments)]
 fn build_col_dict_inner(

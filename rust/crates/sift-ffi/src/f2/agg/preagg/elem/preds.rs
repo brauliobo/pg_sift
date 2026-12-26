@@ -1,22 +1,21 @@
 use core::ffi::{c_int, c_void};
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_abi::HostMemCtx;
 
-use crate::f2_part_l0_ffi::zone_verdict::{
-    SiftColDef, SiftColPred, ZoneVerdict, sift_f2_zone_verdict,
-};
-use crate::f2e_f2agg_ffi::preagg_elem_month::{
+use crate::f2::agg::common::{host_alloc_in, host_free_ptr};
+use crate::f2::agg::preagg::elem_month::{
     CSiftF2GranOffer, CSiftPreaggCubeDesc, SIFT_DATEBIN_DAY, SIFT_PAG_MONTH_DAY_MAX,
     SIFT_PAG_MONTH_DAY_MIN, SIFT_PDIM_DATE_DAY, SIFT_PDIM_DATE_MONTH, SIFT_PDIM_DICT32,
     SIFT_PDIM_INT64, SIFT_PDIM_MONTH, SIFT_PREAGG_MAX_DIMS, pag_floor_div,
 };
-use crate::f2e_f2agg_ffi::preagg_scope::{CSiftKeyDict, CSiftPreaggGroupHdr};
-use crate::f2e_f2agg_ffi::pred::{
+use crate::f2::agg::preagg::scope::{CSiftKeyDict, CSiftPreaggGroupHdr};
+use crate::f2::agg::source::pred::{
     CSiftPredSet, pred_in_i64_inner, sift_f2_collation_undecided, str_pred_in_inner,
 };
-use crate::f2e_f2agg_ffi::{host_alloc_in, host_free_ptr};
+use crate::f2::storage::l0::zone_verdict::{
+    SiftColDef, SiftColPred, ZoneVerdict, sift_f2_zone_verdict,
+};
 
 use super::*;
 use sift_abi::SiftErrBuf;
@@ -256,7 +255,7 @@ pub(crate) unsafe fn dim_passes_inner(
         let dict = unsafe { &(*dicts.add(dim)).d };
         // SAFETY: `dict` is valid for `dict.n` entries.
         let Some((sptr, slen)) =
-            (unsafe { crate::f2e_f2agg_ffi::dict_lookup_str(dict, gr.keys[dim]) })
+            (unsafe { crate::f2::agg::common::dict_lookup_str(dict, gr.keys[dim]) })
         else {
             return false;
         };
@@ -343,7 +342,7 @@ unsafe fn classify_pred(
             exc = unsafe { sift_f2_exc_has(pb.exc.cast(), pb.nexc, or.g, phys) };
         } else {
             // SAFETY: non-throwing accessor for `or.desc->ngranules`.
-            let ng = unsafe { crate::f2e_f2agg_ffi::desc_ngranules(or.desc.cast()) };
+            let ng = unsafe { crate::f2::agg::abi_readers::desc_ngranules(or.desc.cast()) };
             for g in 0..ng {
                 // SAFETY: `pb.exc` holds `pb.nexc` entries.
                 if unsafe { sift_f2_exc_has(pb.exc.cast(), pb.nexc, g, phys) } {
@@ -405,7 +404,7 @@ unsafe fn classify_pred(
             let z = unsafe { *or.zones.add(k) };
             if !z.is_null() {
                 // SAFETY: non-throwing accessor for `or.gd->nrows`.
-                let nrows = unsafe { crate::f2e_f2agg_ffi::gd_nrows(or.gd.cast()) };
+                let nrows = unsafe { crate::f2::agg::abi_readers::gd_nrows(or.gd.cast()) };
                 // SAFETY: `or.schema.cols[pr.col]` and `z` are valid.
                 let d = unsafe { (*or.schema).cols.cast::<SiftColDef>().add(pr.col as usize) };
                 // SAFETY: calls Rust `sift_f2_zone_verdict`.
@@ -421,8 +420,7 @@ unsafe fn classify_pred(
     // SAFETY: `k` indexes `pb.pred_zones_done`.
     if !unsafe { *pb.pred_zones_done.add(k) } {
         // SAFETY: PG_TRY-guarded C hook reads zones.
-        let zs =
-            unsafe { crate::f2e_f2agg_ffi::preagg_dist::sift_agg_preagg_read_zones(o, pcx, phys) };
+        let zs = unsafe { crate::f2::agg::preagg::dist::sift_agg_preagg_read_zones(o, pcx, phys) };
         // SAFETY: `k` indexes `pb.pred_zones` and `pb.pred_zones_done`.
         unsafe {
             *pb.pred_zones.add(k) = zs;
@@ -433,7 +431,7 @@ unsafe fn classify_pred(
     let zs = unsafe { *pb.pred_zones.add(k) };
     if !zs.is_null() {
         // SAFETY: non-throwing accessor for `or.gd->nrows`.
-        let nrows = unsafe { crate::f2e_f2agg_ffi::gd_nrows(or.gd.cast()) };
+        let nrows = unsafe { crate::f2::agg::abi_readers::gd_nrows(or.gd.cast()) };
         // SAFETY: `or.schema.cols[pr.col]` and `zs[or.g]` are valid.
         let d = unsafe { (*or.schema).cols.cast::<SiftColDef>().add(pr.col as usize) };
         // SAFETY: `or.g` indexes `zs`.
@@ -509,7 +507,7 @@ unsafe fn find_partial_month_dim(
         }
     } else {
         // SAFETY: non-throwing accessor.
-        let ng = unsafe { crate::f2e_f2agg_ffi::desc_ngranules(o.desc.cast()) };
+        let ng = unsafe { crate::f2::agg::abi_readers::desc_ngranules(o.desc.cast()) };
         for g in 0..ng {
             // SAFETY: `pb.exc` holds `pb.nexc` entries.
             if unsafe { sift_f2_exc_has(pb.exc.cast(), pb.nexc, g, phys) } {
@@ -537,7 +535,6 @@ unsafe fn find_partial_month_dim(
 ///
 /// # Safety
 /// All pointers must match `sift_agg_preagg_preds_pass_or_partial`.
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_agg_preagg_preds_pass_or_partial(
     o: *const CSiftF2GranOffer,
@@ -642,7 +639,6 @@ pub unsafe extern "C" fn sift_agg_preagg_preds_pass_or_partial(
 ///
 /// # Safety
 /// Delegates to `sift_agg_preagg_preds_pass_or_partial`.
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_agg_preagg_preds_pass_dims(
     o: *const CSiftF2GranOffer,
@@ -677,7 +673,6 @@ pub unsafe extern "C" fn sift_agg_preagg_preds_pass_dims(
 ///
 /// # Safety
 /// All pointers must match `sift_agg_preagg_preds_unusable_in_part_ex`.
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_agg_preagg_preds_unusable_in_part_ex(
     o: *const CSiftF2GranOffer,
@@ -706,7 +701,7 @@ pub unsafe extern "C" fn sift_agg_preagg_preds_unusable_in_part_ex(
     let mut rec: *mut c_void = ptr::null_mut();
     let mut unusable = false;
     // SAFETY: non-throwing accessor.
-    let ng = unsafe { crate::f2e_f2agg_ffi::desc_ngranules(or.desc.cast()) };
+    let ng = unsafe { crate::f2::agg::abi_readers::desc_ngranules(or.desc.cast()) };
 
     for k in 0..npred.max(0) as usize {
         // SAFETY: `k < npred`.
@@ -757,7 +752,7 @@ pub unsafe extern "C" fn sift_agg_preagg_preds_unusable_in_part_ex(
             if cur_z.is_null() && !cur_done {
                 // SAFETY: PG_TRY-guarded C hook reads zones.
                 let zs = unsafe {
-                    crate::f2e_f2agg_ffi::preagg_dist::sift_agg_preagg_read_zones(o, pcx, phys)
+                    crate::f2::agg::preagg::dist::sift_agg_preagg_read_zones(o, pcx, phys)
                 };
                 // SAFETY: `k < npred`.
                 unsafe {
@@ -826,7 +821,6 @@ pub unsafe extern "C" fn sift_agg_preagg_preds_unusable_in_part_ex(
 ///
 /// # Safety
 /// Delegates to `sift_agg_preagg_preds_unusable_in_part_ex`.
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_agg_preagg_preds_unusable_in_part(
     o: *const CSiftF2GranOffer,

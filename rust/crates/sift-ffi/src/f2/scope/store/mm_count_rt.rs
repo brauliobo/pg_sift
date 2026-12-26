@@ -12,7 +12,7 @@ use crate::c_host::sift_host_free;
 
 use super::cfg_rt::sift_f2b_hook_cfg_map_selected;
 use super::cfg_structs::{
-    CBuildSharedCodecs, CF2Store, CGranuleView, CPartDict, CPreaggPartPrefix, CScopeMapMeasures,
+    CBuildSharedCodecs, CF2Store, CGranuleView, CPartDict, CPreaggCubesPrefix, CScopeMapMeasures,
     sift_pg_granule_ints, sift_pg_granule_read_open, sift_pg_granule_str_codes,
     sift_pg_granule_strs, sift_pg_mm_sort_finish_all, sift_pg_part_dict_load,
     sift_pg_phase_visit_cfg, sift_pg_preagg_part_open, sift_pg_slot_leaf_exact, sift_pg_utf8_valid,
@@ -47,7 +47,7 @@ pub(crate) unsafe fn sift_f2b_hook_mm_count(
     if rs != SiftStatus::Ok {
         return rs;
     }
-    let mut pp_ptr: *const CPreaggPartPrefix = ptr::null();
+    let mut pp_ptr: *const CPreaggCubesPrefix = ptr::null();
     let rs = unsafe { sift_pg_preagg_part_open(p.rel, part_ptr, &mut pp_ptr, err) };
     if rs != SiftStatus::Ok {
         return rs;

@@ -17,7 +17,7 @@ use sift_host::SiftError;
 
 use crate::f2::manifest::CSiftExtent;
 use crate::ffi_guard;
-use crate::r3_csys_ffi::vis::{
+use crate::sys::csys::vis::{
     CSiftVis, sift_rs_vis_blocks_allvisible, sift_rs_vis_filter_page, sift_rs_vis_range_allvisible,
     sift_rs_vis_stream_begin, sift_vis_stream_end,
 };

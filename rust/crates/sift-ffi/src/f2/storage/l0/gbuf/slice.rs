@@ -6,18 +6,18 @@ use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::f2d_storage_ffi::granule_abi::{CChunkRef, CGranuleView};
-use crate::guard::{err_from_uninit, host_try_uninit};
-use crate::r3_f2_gp_ffi::del_ops_ffi::delete::sift_r3_del_part_section;
-use crate::r3_f2_gp_ffi::gbuf_ffi::{
+use crate::f2::storage::abi::granule::{CChunkRef, CGranuleView};
+use crate::f2::storage::common::{corrupt_err, maxalign_u64};
+use crate::f2::storage::granule::part::CLazyGranule;
+use crate::f2::storage::granule::part::read_exports::sift_r3_lazy_granule_load;
+use crate::f2::storage::l0::del_ops::delete::sift_r3_del_part_section;
+use crate::f2::storage::l0::gbuf::{
     CByteRange, CGbufPtr, SEC_GRANULES, SIFT_GBUF_SLICE_BATCH_BYTES, SIFT_IOS_MAINT_SEQ,
     SIFT_IOS_SELECTIVE, SIFT_PAGE_PAYLOAD, sift_r3_gb_granule_open_part_try,
     sift_r3_gb_part_read_bytes_no_page_try, sift_r3_gb_part_read_ranges_no_page_try,
 };
-use crate::r3_f2_gp_ffi::granule_part_ffi::CLazyGranule;
-use crate::r3_f2_gp_ffi::granule_part_ffi::read_exports::sift_r3_lazy_granule_load;
-use crate::r3_f2_gp_ffi::rowbuf_ffi::sift_r3_rb_alloc;
-use crate::r3_f2_gp_ffi::{corrupt_err, maxalign_u64};
+use crate::f2::storage::l0::rowbuf::sift_r3_rb_alloc;
+use crate::guard::{err_from_uninit, host_try_uninit};
 
 #[derive(Copy, Clone)]
 struct SliceReq {
@@ -292,7 +292,6 @@ pub(crate) fn gbuf_ensure_chunks_impl(
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_f2_gbuf_ensure_chunks`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_gbuf_ensure_chunks(
     p_0: *mut c_void,
     p_1: *mut c_void,
@@ -301,7 +300,7 @@ pub unsafe extern "C" fn sift_f2_gbuf_ensure_chunks(
 ) -> u64 {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call_out(p_0, 0, |out, eb| {
+        crate::f2::storage::common::pg_rs_call_out(p_0, 0, |out, eb| {
             sift_r3_gbuf_ensure_chunks(p_0, p_1, p_2, p_3, out, eb)
         })
     }
@@ -333,7 +332,9 @@ pub unsafe extern "C" fn sift_f2_gbuf_load_maint(
     gb_p: *mut c_void,
 ) -> *mut c_void {
     // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
-    unsafe { crate::r3_f2_pc_ffi::pg_rs_call(rel, |eb| sift_r3_gbuf_load_maint(rel, gb_p, eb)) };
+    unsafe {
+        crate::f2::storage::common::pg_rs_call(rel, |eb| sift_r3_gbuf_load_maint(rel, gb_p, eb))
+    };
     gb_p
 }
 
@@ -360,7 +361,6 @@ pub unsafe extern "C" fn sift_r3_gbuf_load_maint(
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_f2_gbuf_init_sliced`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_gbuf_init_sliced(
     p_0: *mut c_void,
     p_1: *mut c_void,
@@ -369,7 +369,9 @@ pub unsafe extern "C" fn sift_f2_gbuf_init_sliced(
 ) {
     // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
     unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call(p_0, |eb| sift_r3_gbuf_init_sliced(p_0, p_1, p_2, p_3, eb))
+        crate::f2::storage::common::pg_rs_call(p_0, |eb| {
+            sift_r3_gbuf_init_sliced(p_0, p_1, p_2, p_3, eb)
+        })
     };
 }
 

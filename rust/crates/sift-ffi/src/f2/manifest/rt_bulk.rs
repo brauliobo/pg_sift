@@ -26,9 +26,8 @@ use crate::f2::manifest::fsm_check::sift_rs_fsm_reusable_blocks;
 use crate::f2::manifest::{r3_alloc, sift_r3_current_mcxt, sift_r3_pfree};
 use crate::guard::host_try;
 
-const SIFT_BULK_PAGES: usize = 32;
-#[allow(unused_imports)]
 use crate::abi::consts::MAX_BLOCK_NUMBER;
+use crate::f2::consts::SIFT_BULK_PAGES;
 use crate::f2::manifest::common::SIFT_WALK_EAGER;
 
 thread_local! {
@@ -41,7 +40,7 @@ pub struct CSiftPartBulkWriter {
     pub rel: *mut c_void,
     pub n: c_int,
     pub limit: c_int,
-    pub buf: [i32; SIFT_BULK_PAGES],
+    pub buf: [i32; SIFT_BULK_PAGES as usize],
     pub page: *mut u8,
 }
 

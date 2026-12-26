@@ -13,7 +13,7 @@ use sift_f2_compact::lineage_codec::{
 };
 use sift_f2_wire::transform_log::SiftTransformRun;
 
-pub use crate::f2d_storage_ffi::abi_structs::{CSiftCompactLineageGran, CSiftCompactLineageSrc};
+pub use crate::f2::storage::abi::structs::{CSiftCompactLineageGran, CSiftCompactLineageSrc};
 use crate::ffi_guard;
 use crate::guard::opt_slice;
 
@@ -81,7 +81,7 @@ pub struct CSiftTransformRun {
 const _: () = assert!(size_of::<CSiftTransformRun>() == 24);
 
 #[inline]
-fn to_src_rs(s: &CSiftCompactLineageSrc) -> CompactLineageSrc {
+pub(crate) fn to_src_rs(s: &CSiftCompactLineageSrc) -> CompactLineageSrc {
     CompactLineageSrc {
         src_gen: s.src_gen,
         dv_gen: s.dv_gen,

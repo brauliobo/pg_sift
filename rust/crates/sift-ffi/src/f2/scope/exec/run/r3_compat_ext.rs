@@ -10,10 +10,10 @@ use sift_f2_cube::shape::SIFT_SCOPE_NO_MONTH;
 
 use crate::agg_plan_ffi::scope_abi::CScopeSpec;
 use crate::f2::cube::abi::SiftScopeL2RootC;
+use crate::f2::scope::common::{Datum, ScopeAggAccC};
 use crate::f2::scope::exec::map_each::R3EntMonthInfo;
-use crate::f2::scope::legacy_r3::{Datum, ScopeAggAccC};
 use crate::f2::scope::store::delta_serve::CSiftScopeQueryNeeds;
-use crate::f2_storage::cube::{SiftMeasMaskC, SiftScopeCubeAccC, SiftScopeShapeC};
+use crate::f2::storage::cube::core::{SiftMeasMaskC, SiftScopeCubeAccC, SiftScopeShapeC};
 
 use super::abi::{CSiftScopeDimExt, SIFT_SMETA_EM_DAY_MASKS, SIFT_SMETA_ENTITY_MONTH, to_f2b_span};
 use super::dim_fetch::{read_cube, window_month_cube};

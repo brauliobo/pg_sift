@@ -1,7 +1,6 @@
 //! Pure-Rust snapshot overlay rowset, unnamed-part/slab ingestion, and
 //! partition pruning runtime (replaces 100% of `src/col/f2/scope/over.c`).
 
-#![allow(unused_imports)]
 #![allow(private_interfaces)]
 
 use super::super::pg_host::sift_pg_w4_xs_fallback;
@@ -9,75 +8,49 @@ use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 
-use sift_abi::format::{SIFT_GRANULE_ROWS, SIFT_PART_EXT_REMOTE, SIFT_ZONE_NONE};
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::SiftStatus;
+use sift_abi::format::{SIFT_GRANULE_ROWS, SIFT_ZONE_NONE};
 
-use crate::c_host::{sift_host_alloc, sift_host_free, sift_host_realloc};
-use crate::f2::cube::abi::{SiftScopeCubeAccC, SiftScopeMetaC, SiftScopeReadMaskC};
-use crate::f2::cube::cube::sift_scube_free;
+use crate::c_host::{sift_host_free, sift_host_realloc};
+use crate::f2::cube::abi::{SiftScopeMetaC, SiftScopeReadMaskC};
 use crate::f2::cube::mask::sift_rmask_want_span;
-use crate::f2d_storage_ffi::abi_structs::CSiftPartDesc;
-use crate::r3_f2_pc_ffi::pg_rs_call;
+use crate::f2::storage::abi::structs::CSiftPartDesc;
+use crate::f2::storage::common::pg_rs_call;
 
 use super::super::caches::CSiftScopeSpan;
-use super::super::cfg_api::{
-    sift_f2s_map_part_exact, sift_f2s_maps_slot_complete, sift_f2s_predicate_slab,
-};
-use super::super::cfg_structs::{CRowBuf, CScopeCfgFull, base_measures_of, sift_pg_store_is_table};
-use super::super::delta_api::{
-    sift_f2s_added_keyset, sift_f2s_keys_mask, sift_f2s_px_may_hit, sift_f2s_rowset_index,
-    sift_f2s_rowset_run_sink, sift_f2s_rowset_sink, sift_f2s_sink_one, sift_f2s_slot_pending,
-};
+use super::super::cfg_structs::{CScopeCfgFull, sift_pg_store_is_table};
+use super::super::delta_api::{sift_f2s_added_keyset, sift_f2s_keys_mask, sift_f2s_slot_pending};
 use super::super::delta_rt::sift_pg_mcxt_of;
-use super::super::dims_decode_rt::sift_f2s_dim_slab;
-use super::super::ent_rt::{sift_f2s_decode_cols, sift_f2s_owns, sift_f2s_owns_any};
-use super::super::list_decode_rt::{
-    sift_f2s_leaf_path_exact, sift_f2s_list_part_exact, sift_f2s_list_slab,
-};
-use super::super::map_rows::sift_f2s_map_slab;
+use super::super::ent_rt::sift_f2s_decode_cols;
 use super::super::mem_repl_rt::sift_f2s_replacements;
-use super::super::ops_api::{sift_f2s_mem_hold, sift_f2s_mem_release, sift_f2s_mem_slab};
 use super::super::over_core::{CSiftMeasMask, sift_f2s_pend_need_mask, span_empty};
 use super::super::over_delta_rt::{
     sift_f2s_added_part_cached, sift_f2s_added_slab_cached, sift_f2s_cache_added_part,
-    sift_f2s_slab_meas_null,
 };
 use super::super::over_exec::{
-    sift_rs_f2b_added_months, sift_rs_f2b_filter_added_granule, sift_rs_f2b_key_runs,
-    sift_rs_f2b_live_granule_rows, sift_rs_f2b_overlay_rows, sift_rs_f2b_rowset_run_of,
-    sift_rs_f2b_slab_bounds_meets_span, sift_rs_f2b_slab_row_in_span,
-    sift_rs_f2b_span_meets_scaled,
+    sift_rs_f2b_filter_added_granule, sift_rs_f2b_live_granule_rows,
+    sift_rs_f2b_slab_bounds_meets_span, sift_rs_f2b_span_meets_scaled,
 };
-use super::super::over_rowset::{
-    sift_rs_f2b_entry_meets_span, sift_rs_f2b_rowset_finish_cols, sift_rs_f2b_rowset_put_rows,
-    sift_rs_f2b_rowset_room,
-};
+use super::super::over_rowset::{sift_rs_f2b_entry_meets_span, sift_rs_f2b_rowset_put_rows};
 use super::super::pg_leaf::sift_pg_mcxt_switch;
 use super::super::query_rt::{sift_pg_vis_part_inserts_settled, sift_pg_vis_snap_xmin};
 use super::super::slot_meta_rt::{
-    sift_f2s_granule_excl, sift_f2s_parts_visibility_begin, sift_f2s_slot_gdir,
-    sift_f2s_slot_gran_map, sift_f2s_slot_phys, sift_f2s_slot_zone,
+    sift_f2s_granule_excl, sift_f2s_parts_visibility_begin, sift_f2s_slot_gdir, sift_f2s_slot_zone,
 };
-use super::super::slot_rt::{
-    sift_f2s_gen_map_find, sift_f2s_gen_map_init, sift_f2s_gen_map_put, sift_f2s_slot_leaf_exact,
-};
+use super::super::slot_rt::{sift_f2s_gen_map_find, sift_f2s_gen_map_init, sift_f2s_gen_map_put};
 use super::super::store_structs::{CGenMap, CManifestRead, CSiftPart, sift_pg_meta_map};
 use super::super::structs::{CScopeParts, CScopeSlot};
 use super::super::w5a_structs::{
     CPlanSnapshot, CScopeRowSetFull, CScopeRowsFull, CScopeSlotFull, OFF_PARTS_LIST_MEAS,
-    OFF_PARTS_LIVE_OVERLAY, OFF_PARTS_NEED_COMPLETE_MAPS, OFF_PARTS_PX_BUILT, OFF_PARTS_PX_PART,
-    OFF_PARTS_READ_SLAB, OFF_PARTS_XC, parts_field, reset_parts_gcx, scale_time_i64,
-    sift_pg_phase_visit_w5a, sift_pg_w5a_bridge_is_replacement, sift_pg_w5a_bridge_unnamed,
-    sift_pg_w5a_cdi_gran_remaps, sift_pg_w5a_cdi_read_tids, sift_pg_w5a_col_map_info,
-    sift_pg_w5a_entry_overlaps, sift_pg_w5a_l0_bounds_wanted, sift_pg_w5a_part_open_desc,
-    sift_pg_w5a_part_overlaps, sift_pg_w5a_part_read_section, sift_pg_w5a_part_read_vers,
-    sift_pg_w5a_pdel_idx_chain, sift_pg_w5a_pdel_idx_has, sift_pg_w5a_pdel_may_hit_part,
-    sift_pg_w5a_pending_dead_head, sift_pg_w5a_seg_corrupt, sift_pg_w5a_store_f2_rel,
-    sift_pg_w5a_store_time_cols, sift_pg_w5a_tier_host_prime,
+    OFF_PARTS_LIVE_OVERLAY, OFF_PARTS_PX_BUILT, OFF_PARTS_PX_PART, OFF_PARTS_READ_SLAB,
+    OFF_PARTS_XC, parts_field, reset_parts_gcx, sift_pg_phase_visit_w5a,
+    sift_pg_w5a_bridge_is_replacement, sift_pg_w5a_bridge_unnamed, sift_pg_w5a_entry_overlaps,
+    sift_pg_w5a_l0_bounds_wanted, sift_pg_w5a_part_open_desc, sift_pg_w5a_part_overlaps,
+    sift_pg_w5a_part_read_vers, sift_pg_w5a_pdel_idx_chain, sift_pg_w5a_pdel_may_hit_part,
+    sift_pg_w5a_pending_dead_head, sift_pg_w5a_store_f2_rel, sift_pg_w5a_store_time_cols,
     sift_pg_w5a_vis_granule_inserts_settled, sift_pg_w5a_vis_inserted_cached, slot_part_open,
 };
 
-#[allow(unused_imports)]
 use super::*;
 
 pub(super) unsafe fn added_part_granule(
@@ -660,7 +633,12 @@ pub(crate) unsafe fn sift_f2s_overlay_open(
                 } else {
                     let z = unsafe { sift_f2s_slot_zone(p_ptr, sl, sc.time_leaf, g) };
                     (z.flags & SIFT_ZONE_NONE) == 0
-                        && sift_rs_f2b_span_meets_scaled(p.added_span, z.min, z.max, sc.time_unit)
+                        && sift_rs_f2b_span_meets_scaled(
+                            p.added_span,
+                            z.lo_bits as i64,
+                            z.hi_bits as i64,
+                            sc.time_unit,
+                        )
                 };
                 if !in_sp {
                     continue;

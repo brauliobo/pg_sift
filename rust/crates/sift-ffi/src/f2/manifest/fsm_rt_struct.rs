@@ -9,17 +9,16 @@ use sift_abi::format::SIFT_F2_FMT_2_4;
 use sift_abi::pg::{INVALID_BLOCK_NUMBER, INVALID_BUFFER};
 use sift_f2_fsm::wire::{
     SIFT_FSM_CLASS_QUEUE, SIFT_FSM_CLASS_STRUCT_Q, SIFT_FSM_PAGE_DEFERRED,
-    SIFT_FSM_PAGE_STRUCT_BATCH, SIFT_FSM_ROOT_SLABS, SIFT_FSM_ROOT_SLABS_V3, SIFT_FSM_SLABS_OFF,
-    SIFT_FSM_STRUCT_FENCE_OFF, SIFT_FSM_STRUCT_OFF, SIFT_FSM_VERSION, SiftFsmExtent,
-    SiftFsmStructFence, SiftFsmStructQueue,
+    SIFT_FSM_PAGE_STRUCT_BATCH, SIFT_FSM_ROOT_SLABS, SIFT_FSM_ROOT_SLABS_V3,
+    SIFT_FSM_STRUCT_FENCE_OFF, SIFT_FSM_VERSION, SiftFsmExtent, SiftFsmStructFence,
 };
 use sift_f2_manifest::meta::meta_seal_buf;
 use sift_f2_manifest::wire::SiftColMetaPageData;
 use sift_f2_wire::page::{BLCKSZ, SIFT_PAGE_DATA_OFFSET};
 use sift_host::SiftError;
 
+use crate::f2::manifest::CSiftExtent;
 use crate::f2::manifest::fsm_alloc::sift_rs_fsm_struct_release_room;
-use crate::f2::manifest::fsm_check::sift_rs_fsm_stats_fast;
 use crate::f2::manifest::fsm_core::sift_fsm_quarantine_note;
 use crate::f2::manifest::fsm_ops::{
     CRsEmptyVictim, CRsHostMovePlan, CRsStructDrainEval, CRsSuffixVictim,
@@ -30,7 +29,7 @@ use crate::f2::manifest::fsm_ops_ext::sift_fsm_root_seal;
 use crate::f2::manifest::fsm_quarantine::{
     CFsmQueueForest, sift_rs_fsm_queue_load, sift_rs_fsm_queue_push,
 };
-use crate::f2::manifest::fsm_release_guard::{CExtVec, sift_rs_fsm_release_guard};
+use crate::f2::manifest::fsm_release_guard::{CFsmExtVec, sift_rs_fsm_release_guard};
 use crate::f2::manifest::fsm_rt_chain::{chain_read_buf_inner, spill_root_slab_inner};
 use crate::f2::manifest::fsm_rt_core::{
     ctx_exclusive_inner, fsm_meta_mut, fsm_v2_mut, list_page_mut, push_free_run_inner,
@@ -58,26 +57,15 @@ use crate::f2::manifest::pg_io::{
     sift_f2_pg_struct_epoch_bump_stat, sift_f2_pg_struct_epoch_floor,
     sift_f2_pg_struct_reuse_log_try, sift_f2_pg_xlog_register_try,
 };
-use crate::f2::manifest::{CSiftExtent, CSiftFsmSlabTableHdr, CSiftFsmStats};
 use crate::guard::host_try;
 
-const SIFT_FSM_STRUCT_RECLAIM_MAX_PAGES: usize = 64;
+use crate::f2::consts::SIFT_FSM_STRUCT_RECLAIM_MAX_PAGES;
 use crate::f2::manifest::common::SIFT_COMPAT_PACK_OWNERS;
 const SIFT_F24_FSM_STRUCT_HEAD: u64 = 1 << 51;
 
-#[inline]
-unsafe fn root_slabs_hdr(root: *mut u8) -> *mut CSiftFsmSlabTableHdr {
-    unsafe { root.add(SIFT_PAGE_DATA_OFFSET + SIFT_FSM_SLABS_OFF).cast() }
-}
+use crate::f2::manifest::fsm_rt_slab::root_slabs_hdr;
 
-#[inline]
-unsafe fn fsm_struct_mut<'a>(root: *mut u8) -> &'a mut SiftFsmStructQueue {
-    unsafe {
-        &mut *root
-            .add(SIFT_PAGE_DATA_OFFSET + SIFT_FSM_STRUCT_OFF)
-            .cast::<SiftFsmStructQueue>()
-    }
-}
+use crate::f2::manifest::fsm_rt_slab::fsm_struct_mut;
 
 #[inline]
 pub(crate) unsafe fn fsm_fence_mut<'a>(root: *mut u8) -> &'a mut SiftFsmStructFence {
@@ -88,12 +76,7 @@ pub(crate) unsafe fn fsm_fence_mut<'a>(root: *mut u8) -> &'a mut SiftFsmStructFe
     }
 }
 
-#[inline]
-pub(crate) unsafe fn page_lsn(page: *const u8) -> u64 {
-    let lo = unsafe { ptr::read_unaligned(page.cast::<u32>()) };
-    let hi = unsafe { ptr::read_unaligned(page.add(4).cast::<u32>()) };
-    (u64::from(lo) << 32) | u64::from(hi)
-}
+pub(crate) use crate::f2::manifest::fsm_rt_reclaim::page_lsn;
 
 #[inline]
 pub(crate) unsafe fn root_has_replay_fence(root: *const u8) -> bool {
@@ -150,8 +133,8 @@ pub(crate) unsafe fn xlog_root_inner(
 pub(crate) unsafe fn walk_struct_queue_inner(
     rel: *mut c_void,
     root: *mut u8,
-    out: *mut CExtVec,
-    pages: *mut CExtVec,
+    out: *mut CFsmExtVec,
+    pages: *mut CFsmExtVec,
 ) -> Result<(), SiftError> {
     if unsafe { fsm_meta_mut(root).version } != SIFT_FSM_VERSION {
         return Ok(());
@@ -196,11 +179,7 @@ pub(crate) fn struct_release_room_inner(
     Ok(room)
 }
 
-fn stats_fast_inner(rel: *mut c_void) -> Result<CSiftFsmStats, SiftError> {
-    let mut st = CSiftFsmStats::default();
-    host_try(|eb| unsafe { sift_rs_fsm_stats_fast(rel.cast::<HostRel>(), &mut st, eb) })?;
-    Ok(st)
-}
+use crate::f2::manifest::fsm_rt_slab::stats_fast_inner;
 
 pub(crate) fn prepare_struct_tail_inner(c: &mut CFsmCtx, n: c_int) -> Result<(), SiftError> {
     if struct_release_room_inner(c.rel, n, false)? {

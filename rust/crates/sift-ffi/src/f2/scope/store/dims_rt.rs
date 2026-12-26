@@ -20,7 +20,7 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use crate::c_host::sift_host_free;
 use crate::f2::cube::abi::{SiftScopeMetaC, SiftScopeRollupDefC, SiftScopeShapeC};
 use crate::f2::cube::sdict::{sift_rs_f2a_scope_dict_count, sift_rs_f2a_scope_dict_get};
-use crate::r3_f2_pc_ffi::pg_rs_call;
+use crate::f2::storage::common::pg_rs_call;
 
 use super::cfg_maps::{sift_f2s_kept, sift_f2s_plain_leaf};
 use super::cfg_structs::{
@@ -53,14 +53,10 @@ use super::query_rt::sift_pg_over_slot_gdir;
 use super::state::sift_rs_f2b_plan_dict_find;
 use super::structs::{CScopeParts, CScopeSlot};
 
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_SCOPE_ROLLUPS_CAP;
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_SMETA_DUAL_EXCL;
-use crate::f2::scope::common::SIFT_DIM_RAW_CAP;
-use crate::f2::scope::common::SIFT_SCOPE_DIM_GROUPS;
-use crate::f2::scope::common::SIFT_SCOPE_DIMS_CAP;
-use crate::f2::scope::common::SIFT_SDIM_DICT;
+use crate::f2::consts::{SIFT_SCOPE_ROLLUPS_CAP, SIFT_SMETA_DUAL_EXCL};
+use crate::f2::scope::common::{
+    SIFT_DIM_RAW_CAP, SIFT_SCOPE_DIM_GROUPS, SIFT_SCOPE_DIMS_CAP, SIFT_SDIM_DICT,
+};
 const F2B_DIM_PART_SKIP: u8 = 0;
 const F2B_DIM_PART_UNREADABLE: u8 = 1;
 const F2B_DIM_PART_DICTIONARY: u8 = 2;
@@ -110,7 +106,7 @@ const _: () = {
 pub(crate) use sift_pg_cdict_intern as sift_pg_w4_cdict_intern;
 #[inline]
 unsafe fn sift_pg_w4_cdict_find(cd: *const c_void, s: *const c_char, len: u32) -> i64 {
-    unsafe { crate::am_table_ffi::f1_dict::sift_cdict_find(cd.cast_mut().cast(), s, len) }
+    unsafe { crate::table::col::dict::sift_cdict_find(cd.cast_mut().cast(), s, len) }
 }
 
 #[inline]
@@ -623,7 +619,7 @@ unsafe fn dim_col_meta_one(
         parent_kind,
         kind: d.kind,
         store: d.store,
-        col_type: d.col_type,
+        col_type: d.r#type,
         is_present: unsafe { col_def_is_present(d) },
         is_map_key: unsafe { sift_pg_def_map_key(d_ptr.cast()) },
         has_path,

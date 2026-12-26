@@ -2,41 +2,32 @@
 //! `src/host_pg/f2_derived_pg_bind.c`: tail reclaim/relocate, meta-slab
 //! rehoming, check/inspect/step/obs helpers, and derived identity/rekey.
 
-use crate::f2::manifest::fsm_entry::sift_fsm_meta_short_below;
-use crate::f2::manifest::fsm_entry::sift_fsm_meta_used_from;
-use crate::f2::manifest::fsm_entry::sift_fsm_rehome_lists;
-use crate::f2::manifest::fsm_entry::sift_fsm_reusable_blocks;
-use crate::f2::manifest::fsm_entry::sift_fsm_shrink_block;
-use crate::f2::manifest::fsm_entry::sift_fsm_slab_room_below;
+use crate::f2::manifest::fsm_entry::{
+    sift_fsm_meta_short_below, sift_fsm_meta_used_from, sift_fsm_rehome_lists,
+    sift_fsm_reusable_blocks, sift_fsm_shrink_block, sift_fsm_slab_room_below,
+};
 use crate::f2::manifest::fsm_rt_reclaim::sift_fsm_reclaim_maintenance;
 use crate::f2::manifest::fsm_rt_release::sift_fsm_reclaim_exclusive;
 use crate::f2::preagg::pdl_pg::derived_am::sift_derived_ops;
-use crate::f2::preagg::pdl_pg::derived_bind::sift_derived_base_close;
-use crate::f2::preagg::pdl_pg::derived_bind::sift_derived_bind;
-use crate::f2::preagg::pdl_pg::derived_bind::sift_derived_identity;
-use crate::f2::preagg::pdl_pg::derived_ops::sift_host_derived_check_kind;
-use crate::f2::preagg::pdl_pg::derived_ops::sift_host_derived_corrupt;
-use crate::f2::preagg::pdl_pg::derived_ops::sift_host_derived_index_has_lookup;
-use crate::f2::preagg::pdl_pg::derived_ops::sift_host_derived_index_heap_oid;
-use crate::f2::preagg::pdl_pg::derived_ops::sift_host_derived_log_io_debug;
-use crate::f2::preagg::pdl_pg::derived_ops::sift_host_derived_my_db_id;
-use crate::f2::preagg::pdl_pg::derived_ops::sift_host_derived_now_and_io;
-use crate::f2::preagg::pdl_pg::derived_ops::sift_host_derived_rel_is_index;
-use crate::f2::preagg::pdl_pg::derived_ops::sift_host_derived_rel_nblocks;
-use crate::f2::preagg::pdl_pg::derived_ops::sift_host_derived_rel_oid;
-use crate::f2::preagg::pdl_pg::derived_ops::sift_host_derived_rel_relnumber;
-use crate::f2::preagg::pdl_pg::derived_ops::sift_host_derived_run_with_try;
-use crate::f2::preagg::pdl_pg::derived_ops::sift_host_derived_wal_bytes;
+use crate::f2::preagg::pdl_pg::derived_bind::{
+    sift_derived_base_close, sift_derived_bind, sift_derived_identity,
+};
+use crate::f2::preagg::pdl_pg::derived_ops::{
+    sift_host_derived_check_kind, sift_host_derived_corrupt, sift_host_derived_index_has_lookup,
+    sift_host_derived_index_heap_oid, sift_host_derived_log_io_debug, sift_host_derived_my_db_id,
+    sift_host_derived_now_and_io, sift_host_derived_rel_is_index, sift_host_derived_rel_nblocks,
+    sift_host_derived_rel_oid, sift_host_derived_rel_relnumber, sift_host_derived_run_with_try,
+    sift_host_derived_wal_bytes,
+};
 use crate::f2::preagg::pdl_pg::preagg_core::sift_f2c_current_mem_ctx;
-use crate::f2::scope::store::bridge_rt::sift_f2s_bridge_build_end;
-use crate::f2::scope::store::bridge_rt::sift_f2s_bridge_prune_shm;
-use crate::f2::scope::store::bridge_rt::sift_f2s_lineage_consumer_begin;
-use crate::f2::scope::store::bridge_rt::sift_f2s_lineage_consumer_set_version;
-use crate::f2::scope::store::cur_rt::sift_derived_lock_inputs;
-use crate::f2::scope::store::cur_rt::sift_f2s_scope_tables_unlock;
+use crate::f2::scope::store::bridge_rt::{
+    sift_f2s_bridge_build_end, sift_f2s_bridge_prune_shm, sift_f2s_lineage_consumer_begin,
+    sift_f2s_lineage_consumer_set_version,
+};
+use crate::f2::scope::store::cur_rt::{sift_derived_lock_inputs, sift_f2s_scope_tables_unlock};
 use crate::f2::scope::store::ops_api::sift_f2s_absorbed_verify;
 use crate::f2::scope::store::storage_api::sift_f2s_snapshot;
-use crate::maint_pg_ffi::runtime_loops::sift_maint_step_active;
+use crate::sys::maint::runtime_loops::sift_maint_step_active;
 
 #[inline]
 unsafe fn sift_f2_scope_open_part(
@@ -56,26 +47,25 @@ unsafe fn sift_f2_scope_open_part(
 }
 #[inline]
 unsafe fn sift_plan_cache_get(rel: *mut c_void, mcxt: *mut c_void) -> *const CPlanSnapshotPrefix {
-    unsafe { (crate::f2d_storage_ffi::f2_cache_ffi::sift_plan_cache_get(rel, mcxt)).cast() }
+    unsafe { (crate::f2::storage::root::cache::sift_plan_cache_get(rel, mcxt)).cast() }
 }
+use crate::f1::store::space_ops::sift_maint_standby_streams;
 use crate::f2::cube::route_api::object::sift_scope_meta_close;
 use crate::f2::manifest::fsm_rehome_coalesce::sift_fsm_meta_move_set;
-use crate::f2::manifest::fsm_release_guard::sift_uncommitted_guard_abort_quiet;
-use crate::f2::manifest::fsm_release_guard::sift_uncommitted_guard_finish;
-use crate::f2::manifest::fsm_release_guard::sift_uncommitted_guard_init;
-use crate::f2::preagg::inline_compat::pg_memctx_switch as MemoryContextSwitchTo;
-use crate::f2::preagg::inline_compat::sift_r3_rb_granule_rows as sift_f2_granule_rows;
-use crate::f2::preagg::inline_compat::sift_r3_trk_index_ready as sift_index_ready;
-use crate::f2::preagg::proj_build::sift_proj_columns_of_store;
-use crate::f2::preagg::proj_build::sift_proj_part_spec;
-use crate::r3_ajsp_ffi::maint_inspect::sift_maint_history_note_step;
-use crate::r3_ajsp_ffi::maint_inspect::sift_maint_rel_obs_note_run;
-use crate::r3_ajsp_ffi::maint_inspect::sift_maint_rel_obs_note_synced;
-use crate::r3_ajsp_ffi::maint_inspect::sift_maint_rel_obs_synced_ver;
-use crate::r3_core_ffi::horizon::sift_horizon_read_unguard;
-use crate::r3_core_ffi::horizon::sift_horizon_vacuum_reading;
-use crate::r3_core_ffi::memtrack::sift_mem_used;
-use crate::r3_f1_ct_ffi::core_space_ops::sift_maint_standby_streams;
+use crate::f2::manifest::fsm_release_guard::{
+    sift_uncommitted_guard_abort_quiet, sift_uncommitted_guard_finish, sift_uncommitted_guard_init,
+};
+use crate::f2::preagg::inline_compat::{
+    pg_memctx_switch as MemoryContextSwitchTo, sift_r3_rb_granule_rows as sift_f2_granule_rows,
+    sift_r3_trk_index_ready as sift_index_ready,
+};
+use crate::f2::preagg::proj_build::{sift_proj_columns_of_store, sift_proj_part_spec};
+use crate::r3_ajsp_ffi::maint_inspect::{
+    sift_maint_history_note_step, sift_maint_rel_obs_note_run, sift_maint_rel_obs_note_synced,
+    sift_maint_rel_obs_synced_ver,
+};
+use crate::sys::crt::horizon::{sift_horizon_read_unguard, sift_horizon_vacuum_reading};
+use crate::sys::crt::memtrack::sift_mem_used;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::{MaybeUninit, size_of};
 use core::ptr;
@@ -83,8 +73,8 @@ use core::ptr;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 
 use crate::c_host::sift_host_free;
-use crate::f2_derived_compact_ffi::host_alloc_bytes;
-use crate::f2d_storage_ffi::abi_structs::CSiftPartitionEntry;
+use crate::f2::storage::abi::structs::CSiftPartitionEntry;
+use crate::f2::storage::common::host_alloc_bytes;
 
 use super::api::abi::{CColMetaPageData, CDerivedBase};
 use super::derived_abi::SiftDerivedLedger;
@@ -96,29 +86,21 @@ use super::derived_maint_api::inspect::CInspectMetaInfo;
 use super::derived_maint_api::step::CStepOpen;
 use super::derived_maint_api::tail::sift_rs_derived_move_tail_attempts;
 
-#[allow(unused_imports)]
-use crate::abi::consts::ACCESS_EXCLUSIVE_LOCK;
-#[allow(unused_imports)]
-use crate::abi::consts::SHARE_UPDATE_EXCLUSIVE_LOCK;
-#[allow(unused_imports)]
-use crate::abi::consts::SIFT_BUDGET_MAINT_MEM;
-#[allow(unused_imports)]
-use crate::abi::consts::SIFT_PARTENTRY_HAS_COL_DELTA;
-use crate::f2::preagg::common::ACCESS_SHARE_LOCK;
-use crate::f2::preagg::common::NO_LOCK;
-use crate::f2::preagg::common::SIFT_AM_SCOPE;
-use crate::f2::preagg::common::SIFT_DERIVED_READY;
-const SIFT_MK_DERIVED_REFRESH: c_int = 10;
-#[allow(unused_imports)]
+use crate::abi::consts::{
+    ACCESS_EXCLUSIVE_LOCK, SHARE_UPDATE_EXCLUSIVE_LOCK, SIFT_BUDGET_MAINT_MEM,
+    SIFT_PARTENTRY_HAS_COL_DELTA,
+};
+use crate::f2::preagg::common::{ACCESS_SHARE_LOCK, NO_LOCK, SIFT_AM_SCOPE, SIFT_DERIVED_READY};
+
 use crate::abi::consts::SIFT_TIER_P2;
+use crate::f2::consts::SIFT_MK_DERIVED_REFRESH;
 use crate::f2::preagg::common::SIFT_DTRIG_MANUAL;
-const SIFT_DTRIG_NONE: c_int = 0;
+
+use crate::f2::consts::SIFT_DTRIG_NONE;
 const SIFT_MHIST_HAS_BLOCKS: u32 = 2;
-use crate::f2::preagg::common::GUARD_ARMED_OFF;
-use crate::f2::preagg::common::UNCOMMITTED_GUARD_BYTES;
+use crate::f2::preagg::common::{GUARD_ARMED_OFF, UNCOMMITTED_GUARD_BYTES};
 const PROJ_SPEC_BYTES: usize = 268;
 const PROJ_PART_SPEC_BYTES: usize = 2536;
-#[allow(unused_imports)]
 use crate::f2::consts::SCOPE_META_BYTES;
 const SCOPE_META_ABSORBED_LEN_OFF: usize = 22224;
 const MEM_TRACKER_BYTES: usize = 112;
@@ -136,36 +118,20 @@ struct CPlanSnapshotPrefix {
 const _: () = assert!(core::mem::offset_of!(CPlanSnapshotPrefix, npartitions) == 84);
 const _: () = assert!(core::mem::offset_of!(CPlanSnapshotPrefix, partitions) == 88);
 
-use crate::f2d_storage_ffi::stor_pg::sift_derived_proj_spec;
+use crate::f2::storage::root::stor_pg::sift_derived_proj_spec;
 unsafe extern "C" {
 
     fn ConditionalLockRelation(rel: *mut c_void, lockmode: c_int) -> bool;
     fn ConditionalLockRelationOid(relid: u32, lockmode: c_int) -> bool;
 }
-#[allow(unused_imports)]
-use crate::pg::externs::UnlockRelation;
-#[allow(unused_imports)]
-use crate::pg::externs::sift_fsm_scanned_here;
+use crate::pg::externs::{UnlockRelation, sift_fsm_scanned_here};
 
-use crate::f2::preagg::common::UnlockRelationOid;
-use crate::f2::preagg::common::index_close;
+use crate::f2::preagg::common::{UnlockRelationOid, index_close};
 use crate::pg::externs::{relation_close, table_close, try_relation_open};
 
-#[inline]
-unsafe fn sift_col_meta_read(rel: *mut c_void) -> CColMetaPageData {
-    // SAFETY: calls `sift-ffi` Rust implementation directly.
-    unsafe {
-        crate::f2::preagg::pod_cast(
-            crate::f2d_storage_ffi::f2_root_rel_ffi::meta_ops::sift_col_meta_read(rel),
-        )
-    }
-}
+use crate::f2::preagg::derived_host_ops::sift_col_meta_read;
 
-#[inline]
-unsafe fn sift_horizon_read_guard(rel: *mut c_void) -> bool {
-    // SAFETY: calls `sift-ffi` Rust implementation directly.
-    unsafe { crate::r3_core_ffi::crt::runtime::sift_horizon_read_guard(rel) }
-}
+use crate::f2::preagg::api::synopsis_kll::sift_horizon_read_guard;
 
 #[inline]
 unsafe fn sift_mem_init(
@@ -179,7 +145,7 @@ unsafe fn sift_mem_init(
 ) {
     // SAFETY: calls `sift-ffi` Rust implementation directly.
     unsafe {
-        crate::r3_core_ffi::crt::runtime_ext::sift_mem_init(
+        crate::sys::crt::host::runtime_ext::sift_mem_init(
             m.cast(),
             name,
             parent,
@@ -197,7 +163,7 @@ unsafe fn sift_f2_progress_parts(index: *mut c_void, total: u64, done: c_int) {
     unsafe { crate::f2::manifest::prog_vm_rt::sift_f2_progress_parts(index, total, done) }
 }
 
-use crate::core_runtime::spool_ffi::sift_spool_close;
+use crate::sys::runtime::spool::sift_spool_close;
 
 /// Reclaims pending FSM blocks on `index` (`sift_host_derived_reclaim_pending`).
 pub unsafe extern "C" fn sift_host_derived_reclaim_pending(index: *mut c_void) -> u64 {

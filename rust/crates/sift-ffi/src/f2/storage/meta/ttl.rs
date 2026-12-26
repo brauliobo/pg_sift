@@ -2,8 +2,7 @@
 //! commit planning, and delete-pending expiry), backed by `sift_f2_tier::policy`
 //! and replacing `src/col/f2/ttl.c`.
 
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 use sift_abi::format::{SIFT_PART_FLAG_HAS_TIME0, SIFT_PART_FLAG_HAS_TIME1};
 
 use sift_f2_tier::policy::{PartMeta, TtlVerdict, classify_ttl, plan_ttl};
@@ -12,12 +11,12 @@ use sift_f2_tier::policy::{ttl_cut_gens, ttl_due_deletes};
 #[cfg(feature = "host-pg")]
 use sift_f2_tier::wire::TierPartRef;
 
-use crate::f2_store::common::{host_palloc, host_pfree};
+use crate::f2::storage::common::{host_palloc, host_pfree};
 #[cfg(feature = "host-pg")]
-use crate::f2_store::tier::obj::SiftTierPartRefC;
+use crate::f2::storage::tier::obj::SiftTierPartRefC;
 
 pub const SIFT_TTL_KEEP: i32 = 0;
-pub use crate::f2_store::abi::{SIFT_TTL_EXPIRED, SIFT_TTL_PARTIAL};
+pub use crate::f2::storage::abi::{SIFT_TTL_EXPIRED, SIFT_TTL_PARTIAL};
 pub const SIFT_TTL_NO_BOUNDS: i32 = 3;
 
 /// C-ABI mirror of `SiftPartDesc` (312 bytes) matching `src/core/f2/manifest/manifest.h`.

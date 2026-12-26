@@ -17,7 +17,7 @@ use crate::f2::cube::pairmap::{
     sift_rs_f2a_spm_member_lower_bound, sift_rs_f2a_spm_ordinal_at, sift_spm_build,
 };
 use crate::f2::cube::route_api::sift_scope_member_keys_exact;
-use crate::r3_f2_pc_ffi::pg_rs_call;
+use crate::f2::storage::common::pg_rs_call;
 
 use super::cfg_structs::CScopeCfgFull;
 use super::mem_replace::sift_rs_f2b_mem_open;
@@ -54,7 +54,6 @@ struct CCkptDiff {
     cx: *mut c_void,
 }
 
-#[allow(unused_imports)]
 use crate::f2::storage::root::journal::prims::CConnKeys;
 
 const _: () = {

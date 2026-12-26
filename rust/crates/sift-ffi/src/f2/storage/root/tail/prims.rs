@@ -9,26 +9,24 @@ use sift_f2_wire::tail_pass::rehome::Stats as RehomeStats;
 use sift_f2_wire::tail_pass::relocate::Cursor as TailCursor;
 use sift_f2_wire::tail_plan::{Extent, Part, Span};
 
-use crate::f2d_storage_ffi::abi::{CExtent, CRelFileLocator};
-use crate::f2d_storage_ffi::abi_structs::{
+use crate::f2::storage::abi::base::{CExtent, CRelFileLocator};
+use crate::f2::storage::abi::structs::{
     CSiftManifestRead, CSiftPart, CSiftPartDesc, CSiftPartitionEntry,
 };
-pub(crate) use crate::f2d_storage_ffi::f2_check_ffi::prims::{
+use crate::f2::storage::part::base::format_abi::CPartMove;
+pub(crate) use crate::f2::storage::root::check::prims::{
     sift_f2s3_chk_mcxt_create_try, sift_f2s3_chk_mcxt_switch,
     sift_f2s3_chk_part_open_try as sift_f2s3_tail_part_open_desc_try,
 };
-use crate::f2d_storage_ffi::f2_root_host::F2rCall;
-pub(crate) use crate::f2d_storage_ffi::f2_tail_ffi::stream_ops::{
+use crate::f2::storage::root::host::F2rCall;
+pub(crate) use crate::f2::storage::root::tail::stream_ops::{
     sift_f2s3_tail_mf_relist_try, sift_f2s3_tail_mf_stream_partlist_try,
 };
 use crate::guard::opt_slice;
-use crate::r3_f2_gp_ffi::f2_part_ffi::format_abi::CPartMove;
 
 pub const SIFT_TAIL_MOVE_HOLDERS: usize = 32;
-#[allow(unused_imports)]
 pub use crate::f2::consts::SIFT_TAIL_MOVE_BLOCKS;
 pub const SIFT_TAIL_LIST_PAGES: c_int = (SIFT_TAIL_MOVE_BLOCKS / 64) as c_int;
-#[allow(unused_imports)]
 pub use crate::f2::consts::SIFT_TAIL_MAX_PIECES;
 pub const HEADER_ONLY: u32 = u32::MAX - 1;
 
@@ -40,20 +38,14 @@ pub const PIECES_MOVED: c_int = 0;
 pub const PIECES_NO_ROOM: c_int = 1;
 pub const PIECES_SKIPPED: c_int = 2;
 
-#[allow(unused_imports)]
-pub use crate::f2::consts::SIFT_SCOPEREF_ACTIVE;
-#[allow(unused_imports)]
-pub use crate::f2::consts::SIFT_SCOPEREF_LIVE;
-#[allow(unused_imports)]
-pub use crate::f2::consts::SIFT_SCOPEREF_PREBUILT;
+pub use crate::f2::consts::{SIFT_SCOPEREF_ACTIVE, SIFT_SCOPEREF_LIVE, SIFT_SCOPEREF_PREBUILT};
 pub use crate::f2::storage::abi::consts::SIFT_SCOPEREF_LINEAGE;
 pub use sift_abi::format::{SIFT_PART_EXT_REMOTE, SIFT_PART_FLAG_PACKED_SLOT};
-pub const SIFT_SCOPEREF_HELD: u8 =
-    SIFT_SCOPEREF_ACTIVE | SIFT_SCOPEREF_PREBUILT | SIFT_SCOPEREF_LINEAGE;
+
+pub use crate::f2::consts::SIFT_SCOPEREF_HELD;
 pub use crate::f2::storage::abi::consts::SIFT_SCOPE_LINEAGE_ORD;
-pub const SIFT_FSM_NCLASSES: u64 = 11;
-#[allow(unused_imports)]
-pub use crate::f2::consts::SIFT_FSM_MAX_EXTENT;
+
+pub use crate::f2::consts::{SIFT_FSM_MAX_EXTENT, SIFT_FSM_NCLASSES};
 pub const SIFT_FSM_REHOME_SLACK: u32 = 4;
 pub use crate::f2::storage::abi::consts::SIFT_PARTENTRY_TAIL_BACKED;
 
@@ -285,7 +277,7 @@ pub unsafe fn sift_f2s3_tail_mcxt_alloc_in_try(
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {
-            let p = crate::r3_f2_fm_ffi::r3_alloc(cx.cast(), bytes, zero, false)?;
+            let p = crate::f2::manifest::common::r3_alloc(cx.cast(), bytes, zero, false)?;
             *out = p.cast();
             Ok(())
         })
@@ -293,11 +285,11 @@ pub unsafe fn sift_f2s3_tail_mcxt_alloc_in_try(
 }
 
 pub unsafe fn sift_f2s3_tail_mcxt_bytes(cx: *mut c_void, recurse: bool) -> usize {
-    unsafe { crate::r3_core_ffi::cachebudget::sift_r3_host_mcxt_allocated(cx, recurse) }
+    unsafe { crate::sys::crt::cachebudget::sift_r3_host_mcxt_allocated(cx, recurse) }
 }
 
 pub unsafe fn sift_f2s3_tail_mcxt_current() -> *mut c_void {
-    unsafe { crate::r3_f2_gp_ffi::f2d_rust_hooks_c::sift_f2d_current_mcxt().cast() }
+    unsafe { crate::f2::storage::build::hooks_c::sift_f2d_current_mcxt().cast() }
 }
 
 pub unsafe fn sift_f2s3_tail_rel_snap_try(
@@ -309,28 +301,22 @@ pub unsafe fn sift_f2s3_tail_rel_snap_try(
 ) -> SiftStatus {
     let mut m = sift_f2_manifest::wire::SiftColMetaPageData::default();
     let st = unsafe {
-        crate::f2d_storage_ffi::f2_root_rel_ffi::prims::sift_f2s3_meta_read_direct_try(
-            rel, &mut m, err,
-        )
+        crate::f2::storage::root::rel::prims::sift_f2s3_meta_read_direct_try(rel, &mut m, err)
     };
     if st != SiftStatus::Ok {
         return st;
     }
     let mut reusable = 0u64;
     let st = unsafe {
-        crate::f2_fsm_manifest_ffi::fsm_check::sift_rs_fsm_reusable_blocks(
-            rel.cast(),
-            &mut reusable,
-            err,
-        )
+        crate::f2::manifest::fsm_check::sift_rs_fsm_reusable_blocks(rel.cast(), &mut reusable, err)
     };
     if st != SiftStatus::Ok {
         return st;
     }
-    let mut fs = crate::f2_fsm_manifest_ffi::CSiftFsmStats::default();
+    let mut fsm_shrink = crate::f2::manifest::common::CSiftFsmStats::default();
     if need_fsm_stats {
         let st = unsafe {
-            crate::f2_fsm_manifest_ffi::fsm_check::sift_rs_fsm_stats_fast(rel.cast(), &mut fs, err)
+            crate::f2::manifest::fsm_check::sift_rs_fsm_stats_fast(rel.cast(), &mut fsm_shrink, err)
         };
         if st != SiftStatus::Ok {
             return st;
@@ -354,9 +340,9 @@ pub unsafe fn sift_f2s3_tail_rel_snap_try(
             next_gen: m.next_gen,
             nblocks: c.u[0] as u32,
             reusable,
-            quarantine: fs.quarantine_blocks,
-            struct_pending: fs.struct_pending_blocks,
-            meta_free: fs.meta_free,
+            quarantine: fsm_shrink.quarantine_blocks,
+            struct_pending: fsm_shrink.struct_pending_blocks,
+            meta_free: fsm_shrink.meta_free,
             relid: c.u[1] as u32,
             locator: c.loc(2),
             relhasindex: c.b[0],
@@ -392,7 +378,7 @@ pub unsafe fn sift_f2s3_tail_owner_counters(out: *mut CTailOwnerCounters) {
     let mut c = F2rCall::new();
     unsafe {
         c.jt_void(87);
-        let os = &raw const crate::f2_fsm_manifest_ffi::mf_io::sift_owner_stats;
+        let os = &raw const crate::f2::manifest::mf_io::sift_owner_stats;
         *out = CTailOwnerCounters {
             list_pages: (*os).list_pages,
             page_writes: c.u[1],
@@ -430,9 +416,7 @@ pub unsafe fn sift_f2s3_tail_fsm_is_meta_try(
     out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        crate::f2_fsm_manifest_ffi::fsm_check::sift_rs_fsm_is_meta_block(rel.cast(), blk, out, err)
-    }
+    unsafe { crate::f2::manifest::fsm_check::sift_rs_fsm_is_meta_block(rel.cast(), blk, out, err) }
 }
 
 pub unsafe fn sift_f2s3_tail_fsm_alloc_below_try(
@@ -447,7 +431,7 @@ pub unsafe fn sift_f2s3_tail_fsm_alloc_below_try(
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {
-            let n = crate::f2_fsm_manifest_ffi::fsm_rt_core::alloc_below_inner(
+            let n = crate::f2::manifest::fsm_rt_core::alloc_below_inner(
                 rel,
                 want,
                 cut,
@@ -474,7 +458,7 @@ pub unsafe fn sift_f2s3_tail_fsm_release_try(
             } else {
                 &[]
             };
-            crate::f2_fsm_manifest_ffi::fsm_rt_release::release_inner(rel, sl, 0)
+            crate::f2::manifest::fsm_rt_release::release_inner(rel, sl, 0)
         })
     }
 }
@@ -487,7 +471,7 @@ pub unsafe fn sift_f2s3_tail_fsm_move_meta_below_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        crate::r3_f2_fm_ffi::fsm_rehome_coalesce::sift_rs_fsm_move_meta_below(
+        crate::f2::manifest::fsm_rehome_coalesce::sift_rs_fsm_move_meta_below(
             rel, below, pages, ok_out, err,
         )
     }
@@ -502,38 +486,49 @@ pub unsafe fn sift_f2s3_tail_fsm_action_try(
     out_lock: *mut CTailLockRes,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    use crate::f2_fsm_manifest_ffi::fsm_check as fc;
-    use crate::f2_fsm_manifest_ffi::fsm_rt_release as fr;
-    use crate::r3_f2_fm_ffi::fsm_rehome_coalesce as frc;
-    use crate::r3_f2_fm_ffi::fsm_shrink as fs;
+    use crate::f2::manifest::{fsm_check, fsm_rehome_coalesce, fsm_rt_release, fsm_shrink};
     let mut v = 0u64;
     let st = unsafe {
         match action {
             1 => {
-                let mut r = crate::r3_f2_fm_ffi::fsm_shrink::CSiftTailShrinkResult::default();
-                fs::sift_rs_fsm_tail_shrink(rel, a != 0, &mut r, err)
+                let mut r = crate::f2::manifest::fsm_shrink::CSiftTailShrinkResult::default();
+                fsm_shrink::sift_rs_fsm_tail_shrink(rel, a != 0, &mut r, err)
             }
-            2 => {
-                crate::guard::run_ffi(err, || fr::reclaim_rel_inner(rel, false, false).map(|_| ()))
-            }
-            3 => crate::guard::run_ffi(err, || fr::reclaim_rel_inner(rel, true, true).map(|_| ())),
+            2 => crate::guard::run_ffi(err, || {
+                fsm_rt_release::reclaim_rel_inner(rel, false, false).map(|_| ())
+            }),
+            3 => crate::guard::run_ffi(err, || {
+                fsm_rt_release::reclaim_rel_inner(rel, true, true).map(|_| ())
+            }),
             4 => crate::guard::run_ffi(err, || {
-                fr::meta_pool_drain_inner(rel)?;
-                fr::reclaim_rel_inner(rel, true, true).map(|_| ())
+                fsm_rt_release::meta_pool_drain_inner(rel)?;
+                fsm_rt_release::reclaim_rel_inner(rel, true, true).map(|_| ())
             }),
             6 | 7 | 8 | 9 | 13 => {
                 let mut u = 0u32;
                 let s = match action {
-                    6 => {
-                        fc::sift_rs_fsm_meta_short_below(rel.cast(), a as u32, b != 0, &mut u, err)
+                    6 => fsm_check::sift_rs_fsm_meta_short_below(
+                        rel.cast(),
+                        a as u32,
+                        b != 0,
+                        &mut u,
+                        err,
+                    ),
+                    7 => fsm_check::sift_rs_fsm_meta_used_from(rel.cast(), a as u32, &mut u, err),
+                    8 => {
+                        fsm_check::sift_rs_fsm_slab_rehome_start(rel.cast(), a as u32, &mut u, err)
                     }
-                    7 => fc::sift_rs_fsm_meta_used_from(rel.cast(), a as u32, &mut u, err),
-                    8 => fc::sift_rs_fsm_slab_rehome_start(rel.cast(), a as u32, &mut u, err),
                     9 => {
                         sift_f2s3_tail_visit(8);
-                        fc::sift_rs_fsm_rehome_cut(rel.cast(), a as u32, b as u32, &mut u, err)
+                        fsm_check::sift_rs_fsm_rehome_cut(
+                            rel.cast(),
+                            a as u32,
+                            b as u32,
+                            &mut u,
+                            err,
+                        )
                     }
-                    _ => frc::sift_rs_fsm_rehome_lists(rel, a as u32, &mut u, err),
+                    _ => fsm_rehome_coalesce::sift_rs_fsm_rehome_lists(rel, a as u32, &mut u, err),
                 };
                 v = u64::from(u);
                 s
@@ -541,20 +536,26 @@ pub unsafe fn sift_f2s3_tail_fsm_action_try(
             10 | 11 => {
                 let mut ok = false;
                 let s = if action == 10 {
-                    fc::sift_rs_fsm_rehome_ready(rel.cast(), a as u32, b as u32, &mut ok, err)
+                    fsm_check::sift_rs_fsm_rehome_ready(
+                        rel.cast(),
+                        a as u32,
+                        b as u32,
+                        &mut ok,
+                        err,
+                    )
                 } else {
-                    frc::sift_rs_fsm_slab_room_below(rel, a as u32, &mut ok, err)
+                    fsm_rehome_coalesce::sift_rs_fsm_slab_room_below(rel, a as u32, &mut ok, err)
                 };
                 v = u64::from(ok);
                 s
             }
             12 => {
                 let mut blk = 0u64;
-                fs::sift_rs_fsm_suffix_blocks(rel, a as u32, &mut v, &mut blk, err)
+                fsm_shrink::sift_rs_fsm_suffix_blocks(rel, a as u32, &mut v, &mut blk, err)
             }
             14 => {
-                let mut r = crate::r3_f2_fm_ffi::fsm_shrink::CSiftTailShrinkResult::default();
-                let s = fs::sift_rs_fsm_tail_lock(rel, false, &mut r, err);
+                let mut r = crate::f2::manifest::fsm_shrink::CSiftTailShrinkResult::default();
+                let s = fsm_shrink::sift_rs_fsm_tail_lock(rel, false, &mut r, err);
                 if !out_lock.is_null() {
                     *out_lock = CTailLockRes {
                         lock_skipped: r.lock_skipped,
@@ -580,8 +581,8 @@ pub unsafe fn sift_f2s3_tail_unlock_rel(rel: *mut c_void) {
 
 pub unsafe fn sift_f2s3_tail_note_orphans(rel: *mut c_void) {
     unsafe {
-        let loc = crate::f2_fsm_manifest_ffi::pg_io::sift_f2_pg_rel_locator(rel);
-        crate::f2_fsm_manifest_ffi::fsm_rt_sweep::sift_fsm_note_orphans(loc);
+        let loc = crate::f2::manifest::pg_io::sift_f2_pg_rel_locator(rel);
+        crate::f2::manifest::fsm_rt_sweep::sift_fsm_note_orphans(loc);
     }
 }
 
@@ -594,7 +595,7 @@ pub unsafe fn sift_f2s3_tail_mf_leaf_from_try(
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {
-            let r = crate::f2_fsm_manifest_ffi::mf_rt_read::read_leaf_from_inner(rel, key)?;
+            let r = crate::f2::manifest::mf_rt_read::read_leaf_from_inner(rel, key)?;
             core::ptr::copy_nonoverlapping((&raw const r).cast::<CSiftManifestRead>(), out, 1);
             *path_hi_out = r.path_hi;
             Ok(())
@@ -613,7 +614,7 @@ pub unsafe fn sift_f2s3_tail_mf_parts_bounded_try(
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {
-            let p = crate::f2_fsm_manifest_ffi::mf_rt_aux::read_parts_bounded_inner(
+            let p = crate::f2::manifest::mf_rt_aux::read_parts_bounded_inner(
                 rel,
                 e.cast(),
                 np_out,
@@ -635,9 +636,7 @@ pub unsafe fn sift_f2s3_tail_mf_scopes_try(
 ) -> SiftStatus {
     let mut m = sift_f2_manifest::wire::SiftColMetaPageData::default();
     let st = unsafe {
-        crate::f2d_storage_ffi::f2_root_rel_ffi::prims::sift_f2s3_meta_read_direct_try(
-            rel, &mut m, err,
-        )
+        crate::f2::storage::root::rel::prims::sift_f2s3_meta_read_direct_try(rel, &mut m, err)
     };
     if st != SiftStatus::Ok {
         return st;
@@ -646,7 +645,7 @@ pub unsafe fn sift_f2s3_tail_mf_scopes_try(
         crate::guard::run_ffi(err, || {
             let mut refs = core::ptr::null_mut();
             let mut n = 0i32;
-            crate::f2_fsm_manifest_ffi::mf_rt_aux::read_scopes_inner(rel, &m, &mut refs, &mut n)?;
+            crate::f2::manifest::mf_rt_aux::read_scopes_inner(rel, &m, &mut refs, &mut n)?;
             *nscopes_out = n;
             *refs_out = refs.cast();
             Ok(())
@@ -664,14 +663,14 @@ pub unsafe fn sift_f2s3_tail_mf_commit_flag_try(
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {
-            let edit = crate::f2_fsm_manifest_ffi::mf_io::CSiftManifestEdit {
+            let edit = crate::f2::manifest::mf_io::CSiftManifestEdit {
                 part_id,
                 key_lo,
                 relist,
                 relist_scopes,
                 ..Default::default()
             };
-            crate::f2_fsm_manifest_ffi::mf_rt_write::manifest_commit_inner(rel, &edit).map(|_| ())
+            crate::f2::manifest::mf_rt_write::manifest_commit_inner(rel, &edit).map(|_| ())
         })
     }
 }
@@ -686,7 +685,7 @@ pub unsafe fn sift_f2s3_tail_mf_rehome_owners_try(
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {
-            let done = crate::f2_fsm_manifest_ffi::mf_rt_owners::rehome_owners_inner(
+            let done = crate::f2::manifest::mf_rt_owners::rehome_owners_inner(
                 rel,
                 cut,
                 cursor_inout,
@@ -704,14 +703,7 @@ pub unsafe fn sift_f2s3_tail_mf_scopedir_from_try(
     has_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        crate::f2_fsm_manifest_ffi::manifest_aux::sift_rs_scopedir_from(
-            rel.cast(),
-            lo,
-            has_out,
-            err,
-        )
-    }
+    unsafe { crate::f2::manifest::aux::sift_rs_scopedir_from(rel.cast(), lo, has_out, err) }
 }
 
 pub unsafe fn sift_f2s3_tail_part_move_try(
@@ -724,7 +716,7 @@ pub unsafe fn sift_f2s3_tail_part_move_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let st = unsafe {
-        crate::r3_f2_gp_ffi::f2_part_ffi::format_exports::sift_r3_part_move_tail_guarded(
+        crate::f2::storage::part::base::format_exports::sift_r3_part_move_tail_guarded(
             rel,
             part.cast(),
             cut,
@@ -758,9 +750,7 @@ pub unsafe fn sift_f2s3_tail_dv_copy_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        crate::f2d_storage_ffi::f2_tail_ffi::stream_ops::tail_dv_copy_rs(
-            rel, from, to, n, dv_gen, err,
-        )
+        crate::f2::storage::root::tail::stream_ops::tail_dv_copy_rs(rel, from, to, n, dv_gen, err)
     }
 }
 

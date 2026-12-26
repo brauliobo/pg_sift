@@ -19,14 +19,11 @@ use super::state::alloc_copy_host;
 use super::{host_out, host_palloc, host_pfree};
 use crate::c_host::sift_host_realloc;
 use crate::f2::cube::abi::{SIFT_SCOPE_DIMS_CAP, SIFT_SCOPE_MEAS_CAP, SiftScopeRowsFullC};
-use crate::f2_storage::cube::{SiftMeasMaskC, SiftScopeNeedMaskC, SiftScopeShapeC};
+use crate::f2::storage::cube::core::{SiftMeasMaskC, SiftScopeNeedMaskC, SiftScopeShapeC};
 use crate::ffi_guard;
 use crate::guard::{err_from_uninit, opt_slice, opt_slice_mut};
 
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_F2S_SRC_CACHED_SLAB;
-#[allow(unused_imports)]
-use crate::f2::consts::SIFT_F2S_SRC_PART;
+use crate::f2::consts::{SIFT_F2S_SRC_CACHED_SLAB, SIFT_F2S_SRC_PART};
 const SIFT_SCOPE_TOPK_EXTRA: usize = 3;
 
 /// Exact C ABI layout of `SiftSlabExact` (40 bytes).

@@ -10,37 +10,37 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::c_host::sift_host_free;
-use crate::f2_fsm_manifest_ffi::CSiftPartTailView;
-use crate::f2_fsm_manifest_ffi::mf_io::CSiftManifestEdit;
-use crate::f2_fsm_manifest_ffi::mf_rt_aux::part_tail_commit_heads_inner;
-use crate::f2_fsm_manifest_ffi::mf_rt_tail::part_tail_read_inner;
-use crate::f2_fsm_manifest_ffi::mf_rt_write::commit_many_inner;
-use crate::f2_part_l0_ffi::delvec_l0_wire::sift_l0_slab_sum_ok;
-use crate::f2d_storage_ffi::abi::{CExtent, CPartDesc};
-use crate::f2d_storage_ffi::l0_batch_codec_ffi::sift_l0_encode_batches;
-use crate::f2d_storage_ffi::stor_pg::stor_rel_info;
-use crate::guard::host_try;
-use crate::r3_f2_gp_ffi::bl_pg::{SiftF2BlReq, bl_op, bl_op_res};
-use crate::r3_f2_gp_ffi::corrupt_err;
-use crate::r3_f2_gp_ffi::du_pg::{SiftF2DuReq, du_fast, unit_to_status};
-use crate::r3_f2_gp_ffi::f2_part_ffi::format_abi::{
-    sift_r3_pf_page_data, sift_r3_pf_page_get_used, sift_r3_pf_page_init_part,
-    sift_r3_pf_page_seal, sift_r3_pf_page_set_used,
-};
-use crate::r3_f2_gp_ffi::l0_ffi::hot::lock_range_impl;
-use crate::r3_f2_gp_ffi::l0_ffi::href::{
+use crate::f2::manifest::common::CSiftPartTailView;
+use crate::f2::manifest::mf_io::CSiftManifestEdit;
+use crate::f2::manifest::mf_rt_aux::part_tail_commit_heads_inner;
+use crate::f2::manifest::mf_rt_tail::part_tail_read_inner;
+use crate::f2::manifest::mf_rt_write::commit_many_inner;
+use crate::f2::storage::abi::base::{CExtent, CPartDesc};
+use crate::f2::storage::build::bl_pg::{SiftF2BlReq, bl_op, bl_op_res};
+use crate::f2::storage::build::du_pg::{SiftF2DuReq, du_fast, unit_to_status};
+use crate::f2::storage::common::corrupt_err;
+use crate::f2::storage::l0::batch_codec::sift_l0_encode_batches;
+use crate::f2::storage::l0::delvec_wire::sift_l0_slab_sum_ok;
+use crate::f2::storage::l0::ops::hot::lock_range_impl;
+use crate::f2::storage::l0::ops::href::{
     SIFT_L0_APPENDED, SIFT_L0_MOVED, SIFT_L0_NO_ROOM, sift_r3_l0h_slab_is_href_try,
 };
-use crate::r3_f2_gp_ffi::l0_ffi::slab::sift_l0_slab_eff_limits;
-use crate::r3_f2_gp_ffi::l0_ffi::{
+use crate::f2::storage::l0::ops::slab::sift_l0_slab_eff_limits;
+use crate::f2::storage::l0::ops::{
     CL0Bounds, SIFT_L0_SLAB_MAGIC, SIFT_L0_SLAB_REV, SIFT_L0_SLAB_SEALED, SIFT_PT_L0_SLAB,
     SIZEOF_L0_SLAB_HDR, sift_r3_l0_hot_is_dir_try,
 };
-use crate::r3_f2_gp_ffi::rowbuf_ffi::CRowBuf;
+use crate::f2::storage::l0::rowbuf::CRowBuf;
+use crate::f2::storage::part::base::format_abi::{
+    sift_r3_pf_page_data, sift_r3_pf_page_get_used, sift_r3_pf_page_init_part,
+    sift_r3_pf_page_seal, sift_r3_pf_page_set_used,
+};
+use crate::f2::storage::root::stor_pg::stor_rel_info;
+use crate::guard::host_try;
 
 use crate::f2::storage::abi::consts::SIFT_L0_SLAB_ROOM;
 
-const RELKIND_INDEX: i32 = b'i' as i32;
+use crate::f2::consts::RELKIND_INDEX;
 
 pub use super::pg_href_append::*;
 pub use super::pg_href_io::*;
@@ -111,7 +111,7 @@ unsafe fn slab_place_batch(pg: *mut c_char, rec: *const c_char, pages: c_int, nr
     let fxid = unsafe { sift_r3_l0h_xid_fxid_at(sift_r3_l0h_next_fxid(), b_xmin) };
     let seal = (pages as u32) >= mp || nrows + b_nrows >= fr;
     unsafe {
-        crate::r3_f2_gp_ffi::bl_pg::l0_write_batch_to_page(
+        crate::f2::storage::build::bl_pg::l0_write_batch_to_page(
             pg,
             rec,
             b_bytes,
@@ -129,7 +129,7 @@ unsafe fn lock_slab_buf(
     excl: bool,
 ) -> Result<(c_int, *mut c_char), SiftError> {
     let (buf, pg) = unsafe {
-        crate::r3_f2_gp_ffi::bl_pg::bl_blk_open(
+        crate::f2::storage::build::bl_pg::bl_blk_open(
             rel,
             blk,
             if excl { 2 } else { 1 },
@@ -177,8 +177,7 @@ unsafe fn slab_add_page(
     rec: *const c_char,
     committed: *mut bool,
 ) -> Result<(), SiftError> {
-    let m =
-        unsafe { crate::r3_f2_gp_ffi::del_ops_ffi::pg_leaf::meta_new_inner(rel, guard.cast())? };
+    let m = unsafe { crate::f2::storage::l0::del_ops::pg_leaf::meta_new_inner(rel, guard.cast())? };
     let blk = m.blk;
     let pgen = m.gen_id;
     let b_nrows = unsafe { *rec.cast::<u32>() };
@@ -189,9 +188,9 @@ unsafe fn slab_add_page(
     let seal = ((c.pages + 1) as u32) >= mp || nr >= fr;
     if c.reverse && unsafe { vm_rmgr_active() } {
         let (buf, _) =
-            unsafe { crate::r3_f2_gp_ffi::bl_pg::bl_blk_open(rel, blk, 0, false, 0, 0)? };
+            unsafe { crate::f2::storage::build::bl_pg::bl_blk_open(rel, blk, 0, false, 0, 0)? };
         let xr = host_try(|eb| unsafe {
-            crate::r3_f2_gp_ffi::l0_ffi::xlog::sift_r3_l0_xlog_append(
+            crate::f2::storage::l0::ops::xlog::sift_r3_l0_xlog_append(
                 rel,
                 buf,
                 pgen,
@@ -212,10 +211,10 @@ unsafe fn slab_add_page(
         c.pages += 1;
         return Ok(());
     }
-    unsafe { crate::r3_f2_gp_ffi::bl_pg::bl_xlog_cmd(rel, x, 0, 0, false)? };
+    unsafe { crate::f2::storage::build::bl_pg::bl_xlog_cmd(rel, x, 0, 0, false)? };
     let (new_buf, _) =
-        unsafe { crate::r3_f2_gp_ffi::bl_pg::bl_blk_open(rel, blk, 0, false, 0, 0)? };
-    let pg = unsafe { crate::r3_f2_gp_ffi::bl_pg::bl_xlog_cmd(rel, x, 1, new_buf, true)? };
+        unsafe { crate::f2::storage::build::bl_pg::bl_blk_open(rel, blk, 0, false, 0, 0)? };
+    let pg = unsafe { crate::f2::storage::build::bl_pg::bl_xlog_cmd(rel, x, 1, new_buf, true)? };
     unsafe {
         slab_init_page(
             pg,
@@ -238,7 +237,7 @@ unsafe fn slab_add_page(
     }
     if !c.reverse {
         let (pb, _) = unsafe { lock_slab_buf(rel, c.tail, pid as u32, true)? };
-        let prev = unsafe { crate::r3_f2_gp_ffi::bl_pg::bl_xlog_cmd(rel, x, 1, pb, false)? };
+        let prev = unsafe { crate::f2::storage::build::bl_pg::bl_xlog_cmd(rel, x, 1, pb, false)? };
         unsafe {
             let sl = sift_r3_pf_page_data(prev).cast::<u8>();
             *sl.add(12).cast::<u32>() = blk;
@@ -246,17 +245,17 @@ unsafe fn slab_add_page(
             sift_r3_pf_page_seal(prev);
         }
     }
-    unsafe { crate::r3_f2_gp_ffi::bl_pg::bl_xlog_cmd(rel, x, 3, 0, false)? };
+    unsafe { crate::f2::storage::build::bl_pg::bl_xlog_cmd(rel, x, 3, 0, false)? };
     if !c.reverse {
         unsafe {
-            crate::r3_f2_gp_ffi::bl_pg::bl_guard_cmd(guard, ptr::null_mut(), 1, false);
-            crate::r3_f2_gp_ffi::bl_pg::bl_guard_cmd(guard, rel, 0, false);
+            crate::f2::storage::build::bl_pg::bl_guard_cmd(guard, ptr::null_mut(), 1, false);
+            crate::f2::storage::build::bl_pg::bl_guard_cmd(guard, rel, 0, false);
             if !committed.is_null() {
                 *committed = true;
             }
         }
     }
-    unsafe { crate::r3_f2_gp_ffi::bl_pg::bl_xlog_cmd(rel, x, 4, 0, false)? };
+    unsafe { crate::f2::storage::build::bl_pg::bl_xlog_cmd(rel, x, 4, 0, false)? };
     c.tail = blk;
     c.pages += 1;
     Ok(())
@@ -277,7 +276,7 @@ unsafe fn slab_place_or_add(
     let mut buf: c_int = 0;
     let mut pg_ptr: *mut c_char = ptr::null_mut();
     if c.tail != INVALID_BLOCK_NUMBER {
-        unsafe { crate::r3_f2_gp_ffi::bl_pg::bl_xlog_cmd(rel, x, 0, 0, false)? };
+        unsafe { crate::f2::storage::build::bl_pg::bl_xlog_cmd(rel, x, 0, 0, false)? };
         let (b, p) = unsafe { lock_slab_buf(rel, c.tail, pid as u32, true)? };
         buf = b;
         pg_ptr = p;
@@ -292,9 +291,9 @@ unsafe fn slab_place_or_add(
         let nr = c.rows + b_nrows;
         let seal = (c.pages as u32) >= mp || nr >= fr;
         if unsafe { vm_rmgr_active() } {
-            unsafe { crate::r3_f2_gp_ffi::bl_pg::bl_xlog_cmd(rel, x, 5, 0, false)? };
+            unsafe { crate::f2::storage::build::bl_pg::bl_xlog_cmd(rel, x, 5, 0, false)? };
             let xr = host_try(|eb| unsafe {
-                crate::r3_f2_gp_ffi::l0_ffi::xlog::sift_r3_l0_xlog_append(
+                crate::f2::storage::l0::ops::xlog::sift_r3_l0_xlog_append(
                     rel,
                     buf,
                     0,
@@ -312,10 +311,11 @@ unsafe fn slab_place_or_add(
             unsafe { bl_unlock_rel_buf(buf) };
             xr?;
         } else {
-            let pg = unsafe { crate::r3_f2_gp_ffi::bl_pg::bl_xlog_cmd(rel, x, 1, buf, false)? };
+            let pg =
+                unsafe { crate::f2::storage::build::bl_pg::bl_xlog_cmd(rel, x, 1, buf, false)? };
             unsafe {
                 slab_place_batch(pg, rec, c.pages, c.rows);
-                crate::r3_f2_gp_ffi::bl_pg::bl_xlog_cmd(rel, x, 2, 0, false)?;
+                crate::f2::storage::build::bl_pg::bl_xlog_cmd(rel, x, 2, 0, false)?;
             }
         }
         if (!c.reverse || c.tail == anchor) && !committed.is_null() {
@@ -326,7 +326,7 @@ unsafe fn slab_place_or_add(
             unsafe { bl_unlock_rel_buf(buf) };
         }
         unsafe {
-            crate::r3_f2_gp_ffi::bl_pg::bl_xlog_cmd(rel, x, 5, 0, false)?;
+            crate::f2::storage::build::bl_pg::bl_xlog_cmd(rel, x, 5, 0, false)?;
             slab_add_page(x, guard, rel, pid, c, rec, committed)?;
         }
     }
@@ -366,7 +366,7 @@ pub unsafe fn sift_r3_l0c_slab_commit_batches_try(
         let anchor = c.tail;
         if !first && !bounds.is_null() {
             host_try(|eb| unsafe {
-                crate::r3_f2_gp_ffi::l0_ffi::pg_l0::sift_r3_l0_part_tail_widen_bounds_try(
+                crate::f2::storage::l0::ops::pg_l0::sift_r3_l0_part_tail_widen_bounds_try(
                     rel, entry_raw, tv_raw, bounds, eb,
                 )
             })?;
@@ -391,7 +391,7 @@ pub unsafe fn sift_r3_l0c_slab_commit_batches_try(
                 ab += u64::from(unsafe { *lens.add(i) });
             }
             if ab > 0 {
-                let mut pr = crate::r3_f2_gp_ffi::bl_pg::bl_req(1, 4, rel, ptr::null_mut());
+                let mut pr = crate::f2::storage::build::bl_pg::bl_req(1, 4, rel, ptr::null_mut());
                 pr.u64s[0] = ab;
                 unsafe { bl_op_res(5, &mut pr)? };
             }
@@ -509,7 +509,7 @@ pub unsafe fn sift_r3_l0c_slab_append_del_try(
     let res = (|| -> Result<(), SiftError> {
         let rb = unsafe { &*rows.cast::<CRowBuf>() };
         let mut nrecs: c_int = 0;
-        let mut recs: Vec<*mut crate::f2d_storage_ffi::granule_abi::CStringInfoData> =
+        let mut recs: Vec<*mut crate::f2::storage::abi::granule::CStringInfoData> =
             vec![ptr::null_mut(); (rb.n as usize) + 1];
         let ok =
             unsafe { sift_l0_encode_batches(rows.cast(), recs.as_mut_ptr().cast(), &mut nrecs) };
@@ -560,12 +560,14 @@ pub unsafe fn sift_r3_l0c_slab_append_del_try(
                             let b_bytes = unsafe { *rec0.cast::<u8>().add(4).cast::<u32>() };
                             if tv.l0_head == INVALID_BLOCK_NUMBER {
                                 let (nb, _) = unsafe {
-                                    crate::r3_f2_gp_ffi::bl_pg::bl_blk_open(
+                                    crate::f2::storage::build::bl_pg::bl_blk_open(
                                         rel, sp.blk, 0, false, 0, 0,
                                     )?
                                 };
                                 let pg = unsafe {
-                                    crate::r3_f2_gp_ffi::bl_pg::bl_xlog_cmd(rel, x, 1, nb, true)?
+                                    crate::f2::storage::build::bl_pg::bl_xlog_cmd(
+                                        rel, x, 1, nb, true,
+                                    )?
                                 };
                                 unsafe {
                                     slab_init_page(
@@ -599,7 +601,7 @@ pub unsafe fn sift_r3_l0c_slab_append_del_try(
                                     <= SIFT_PAGE_PAYLOAD
                                 {
                                     let rpg = unsafe {
-                                        crate::r3_f2_gp_ffi::bl_pg::bl_xlog_cmd(
+                                        crate::f2::storage::build::bl_pg::bl_xlog_cmd(
                                             rel, x, 1, buf, false,
                                         )?
                                     };
@@ -619,7 +621,9 @@ pub unsafe fn sift_r3_l0c_slab_append_del_try(
                             }
                             if fused {
                                 unsafe {
-                                    crate::r3_f2_gp_ffi::bl_pg::bl_xlog_cmd(rel, x, 2, 0, false)?
+                                    crate::f2::storage::build::bl_pg::bl_xlog_cmd(
+                                        rel, x, 2, 0, false,
+                                    )?
                                 };
                                 if !edit.set_l0_slab && !committed.is_null() {
                                     unsafe { *committed = true };
@@ -635,7 +639,7 @@ pub unsafe fn sift_r3_l0c_slab_append_del_try(
                         };
                         inner?;
                         if fused && ndel > 0 {
-                            let mut rr = crate::r3_f2_gp_ffi::bl_pg::bl_req(
+                            let mut rr = crate::f2::storage::build::bl_pg::bl_req(
                                 1,
                                 10,
                                 rel,
