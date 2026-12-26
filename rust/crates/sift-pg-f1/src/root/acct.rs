@@ -15,7 +15,7 @@ use crate::bm25::SiftSegEntry;
 use crate::common::corrupt_err;
 use crate::core::SiftCUnitViewC;
 use crate::core::unit_read::sift_cunit_parse;
-use crate::root::a3_ops::{
+use crate::root::pg_callbacks::{
     ACCESS_SHARE_LOCK, ERRCODE_WRONG_OBJECT_TYPE, call3, call3_infallible, cur_mcxt, dir_read_snap,
     pg_error, rel_meta_info,
 };

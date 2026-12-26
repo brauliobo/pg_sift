@@ -15,7 +15,9 @@ use crate::abi::bm::{
 use crate::bm25::SiftSegEntry;
 use crate::col::pg_prim::{CpgCall, sift_cpg_palloc};
 use crate::core::SiftColBatchC;
-use crate::leaf::leaf_b1::{b1_op, b1_q, maintenance_work_mem, pg_prng_seed, pg_prng_uint64_range};
+use crate::leaf::segment_callbacks::{
+    b1_op, b1_q, maintenance_work_mem, pg_prng_seed, pg_prng_uint64_range,
+};
 use crate::scope::SiftScopeStampsC;
 use crate::scope::fill::{ScopeSrcC, SiftScopeFillHeadC};
 use crate::seg::SiftColSegmentC;
@@ -187,7 +189,7 @@ pub(crate) unsafe fn conn_scan_pairs_rs(
 ) -> SiftStatus {
     for km in [km1, km2] {
         if !km.is_null() {
-            let kc = crate::f1_cpg_try!(b1_op, 64, err, i[0] = 2, p[0] = km);
+            crate::f1_cpg_try!(b1_op, 64, err, i[0] = 2, p[0] = km);
         }
     }
     let mut out_st = SiftStatus::Ok;
@@ -200,7 +202,7 @@ pub(crate) unsafe fn conn_scan_pairs_rs(
             let atts = [key, key2];
             let natts = if key2 == 0 { 1 } else { 2 };
             let mut ix = [0u64; 14];
-            let (st, initc) = crate::f1_cpg_op!(
+            let (st, _) = crate::f1_cpg_op!(
                 b1_op,
                 67,
                 err,
@@ -216,7 +218,7 @@ pub(crate) unsafe fn conn_scan_pairs_rs(
             if st != SiftStatus::Ok {
                 out_st = st;
             } else {
-                let (st, rc) =
+                let (st, _) =
                     crate::f1_cpg_op!(b1_op, 67, err, i[0] = 1, p[0] = ix.as_mut_ptr().cast());
                 if st != SiftStatus::Ok {
                     out_st = st;
@@ -294,8 +296,8 @@ pub(crate) unsafe fn conn_scan_pairs_rs(
                 ec.p[0] = scan;
                 let mut eb2 = SiftErrBuf::zeroed();
                 let _ = unsafe { b1_op(19, &mut ec, &mut eb2) };
-                let (_, sc2) =
-                    crate::f1_cpg_op!(b1_op, 60, &mut eb2, i[0] = 3, p[0] = tmp_snap, p[1] = slot);
+
+                crate::f1_cpg_op!(b1_op, 60, &mut eb2, i[0] = 3, p[0] = tmp_snap, p[1] = slot);
             }
         }
     }
@@ -443,6 +445,30 @@ unsafe fn probe_key_datum(
     Ok(Some((k as u64, 467)))
 }
 
+unsafe fn scan_probe_keys(
+    pr: &SiftConnProbeC,
+    scan: *mut SiftConnProbeScanC,
+    eq: u32,
+    each: SiftConnProbeFn,
+    arg: *mut c_void,
+    err: *mut SiftErrBuf,
+    bind: impl FnOnce(&mut CpgCall),
+) -> SiftStatus {
+    let ix = unsafe { (&raw mut (*scan).ix).cast() };
+    let mut call = CpgCall::default();
+    call.i[0] = 5;
+    call.i[1] = i64::from(pr.pos);
+    call.p[0] = ix;
+    if !pr.km.is_null() {
+        let collation = crate::f1_cpg_try!(b1_op, 64, err, i[0] = 7, p[0] = pr.km);
+        call.u[0] = collation.u[0];
+    }
+    call.u[1] = u64::from(eq);
+    bind(&mut call);
+    crate::try_status!(unsafe { b1_op(67, &mut call, err) });
+    unsafe { conn_ix_each_slot(ix, each, arg, err) }
+}
+
 pub(crate) unsafe fn conn_probe_key_rs(
     p: *mut SiftConnProbeC,
     s: *mut SiftConnProbeScanC,
@@ -459,24 +485,7 @@ pub(crate) unsafe fn conn_probe_key_rs(
     }) else {
         return SiftStatus::Ok;
     };
-    let mut coll = 0u32;
-    if !pr.km.is_null() {
-        let cc = crate::f1_cpg_try!(b1_op, 64, err, i[0] = 7, p[0] = pr.km);
-        coll = cc.u[0] as u32;
-    }
-    let rc = crate::f1_cpg_try!(
-        b1_op,
-        67,
-        err,
-        i[0] = 5,
-        i[1] = i64::from(pr.pos),
-        p[0] = unsafe { (&raw mut (*s).ix).cast() },
-        u[0] = u64::from(coll),
-        u[1] = u64::from(eq),
-        u[2] = d,
-        b[0] = false
-    );
-    unsafe { conn_ix_each_slot((&raw mut (*s).ix).cast(), each, arg, err) }
+    unsafe { scan_probe_keys(pr, s, eq, each, arg, err, |call| call.u[2] = d) }
 }
 
 pub(crate) unsafe fn conn_probe_keys_rs(
@@ -506,40 +515,28 @@ pub(crate) unsafe fn conn_probe_keys_rs(
     if vals.is_empty() {
         return SiftStatus::Ok;
     }
-    let mut coll = 0u32;
-    if !pr.km.is_null() {
-        let cc = crate::f1_cpg_try!(b1_op, 64, err, i[0] = 7, p[0] = pr.km);
-        coll = cc.u[0] as u32;
+    unsafe {
+        scan_probe_keys(pr, s, eq, each, arg, err, |call| {
+            call.i[2] = vals.len() as i64;
+            call.p[1] = vals.as_mut_ptr().cast();
+            call.u[3] = u64::from(pr.keytype);
+            call.b[0] = true;
+        })
     }
-    let rc = crate::f1_cpg_try!(
-        b1_op,
-        67,
-        err,
-        i[0] = 5,
-        i[1] = i64::from(pr.pos),
-        i[2] = vals.len() as i64,
-        p[0] = unsafe { (&raw mut (*s).ix).cast() },
-        p[1] = vals.as_mut_ptr().cast(),
-        u[0] = u64::from(coll),
-        u[1] = u64::from(eq),
-        u[3] = u64::from(pr.keytype),
-        b[0] = true
-    );
-    unsafe { conn_ix_each_slot((&raw mut (*s).ix).cast(), each, arg, err) }
 }
 
 pub(crate) unsafe fn conn_probe_close_rs(
     s: *mut SiftConnProbeScanC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let ec = crate::f1_cpg_try!(
+    crate::f1_cpg_try!(
         b1_op,
         67,
         err,
         i[0] = 3,
         p[0] = unsafe { (&raw mut (*s).ix).cast() }
     );
-    let ic = crate::f1_cpg_try!(b1_op, 62, err, i[0] = 3, p[0] = unsafe { (*s).idx });
+    crate::f1_cpg_try!(b1_op, 62, err, i[0] = 3, p[0] = unsafe { (*s).idx });
     crate::f1_cpg_op!(b1_op, 62, err, i[0] = 1, p[0] = unsafe { (*s).heap }).0
 }
 

@@ -367,7 +367,7 @@ pub fn wbuf_page_misses(h: &SiftColPageHeadC, k: &SiftCWbufKeysC) -> bool {
 
 pub use crate::store::eng_tbl::wbuf_xst_of;
 
-pub(crate) use crate::leaf::b3_wbuf::{
+pub(crate) use crate::leaf::write_buffer_hooks::{
     r3_b_allocset_cache_try, r3_b_arena_cv_broadcast, r3_b_arena_cv_cancel, r3_b_arena_cv_prepare,
     r3_b_arena_cv_sleep_try, r3_b_arena_gc_seal_try, r3_b_arena_get_try, r3_b_arena_register_exit,
     r3_b_arena_seg_map_try, r3_b_arena_seg_unmap, r3_b_arena_slot_alive_try,

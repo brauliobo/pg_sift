@@ -18,7 +18,7 @@ use crate::shared::CSiftVec;
 pub const GROUP_SIGN_BIT: u64 = 1u64 << 63;
 pub const GROUP_NULL_WORD: u64 = u64::MAX;
 pub const SIFT_UNNEST_NONE: u32 = u32::MAX;
-pub const UNNEST_BATCH_ROWS: u32 = sift_pg_agg_plan::plan::abi::unnest::SIFT_UN_BATCH as u32;
+pub use sift_pg_base::abi::consts::UNNEST_BATCH_ROWS;
 pub const UNNEST_PAIR_CAPACITY: usize = sift_pg_agg_exec::abi::par::SIFT_UN_PAIRS_MAX as usize;
 pub use crate::f2::scope::common::{SIFT_STAR_MAX_DIMS, SIFT_STAR_MAX_KEYS};
 pub use sift_pg_agg_exec::consts::SIFT_PAR_GROUP_MAX_KEYS;

@@ -1,21 +1,21 @@
 //! Split companion module for `core_f1_inspect_ops.rs`.
 
 #[allow(unused_imports)]
-use crate::store::space_ops_ext::prelude::*;
+use crate::store::space_relocation::prelude::*;
 #[allow(unused_imports)]
-use crate::store::space_ops_ext::{
-    CMaintainResult, CPartRow, CSiftApiRel, CSiftApiSpace, CSiftF1VerifyOps, CSiftIndexStats,
-    CSiftTblMaintain, CSpaceMove, CSpaceShift, CStatusRow, CUT_LOCK_NAP_MS, CUT_LOCK_WAIT_MS,
-    PC_BYTES, PC_DEAD_ROWS, PC_EXTENTS, PC_GRANULES, PC_HAS_DV, PC_KIND, PC_LEVEL, PC_MAX_XID,
-    PC_MIN_XID, PC_NCOLS, PC_PART_GEN, PC_PREAGG_BYTES, PC_ROWS, PC_UNFROZEN, SIFT_API_BM25,
-    SIFT_API_COL, SIFT_API_TABLE, SIFT_BUDGET_MAINT_MEM, SIFT_CHAIN_BELOW_DEFER,
-    SIFT_CHAIN_BELOW_FALLBACK, SIFT_CHECK_WHOLE, SIFT_JOB_MERGE, SIFT_JOB_PROMOTE,
-    SIFT_JOB_REWRITE, SIFT_META_LONG_WORDS, SIFT_META_QUARANTINED, SIFT_SHRINK_LOCK,
-    SIFT_SHRINK_OPEN, SIFT_SHRINK_SNAPSHOT, SIFT_SHRINK_STANDBY, SIFT_TBL_SEG_TOMB,
-    SIFT_TBL_SEG_WBUF, SIFT_UX_QUANTITY, SKIP_FALLBACK, SKIP_LOCK, SKIP_SNAPSHOT, SKIP_STANDBY,
-    ST_DATA_BYTES, ST_GRANULES, ST_L0_PARTS, ST_L0_SLABS, ST_L1_PARTS, ST_LAST_MAINT_AT,
-    ST_MAINT_DUE, ST_MAINT_FAILURES, ST_META_BYTES, ST_NCOLS, ST_UTIL_PCT, ShrinkNote,
-    SiftMaintSwitch, SpaceChainArg, SpaceShrinkArg, cut_lock_mode, cut_lock_try_rs,
+use crate::store::space_relocation::{
+    CApiSpace, CSiftF1VerifyOps, CSiftIndexStats, CSiftTblMaintain, CSpaceMove, CSpaceShift,
+    CUT_LOCK_NAP_MS, CUT_LOCK_WAIT_MS, InspectRelation, PC_BYTES, PC_DEAD_ROWS, PC_EXTENTS,
+    PC_GRANULES, PC_HAS_DV, PC_KIND, PC_LEVEL, PC_MAX_XID, PC_MIN_XID, PC_NCOLS, PC_PART_GEN,
+    PC_PREAGG_BYTES, PC_ROWS, PC_UNFROZEN, QUANTITY_BUFFER_BYTES, SHRINK_BLOCKED_BY_LOCK,
+    SHRINK_BLOCKED_BY_STANDBY, SIFT_API_BM25, SIFT_API_COL, SIFT_API_TABLE, SIFT_BUDGET_MAINT_MEM,
+    SIFT_CHAIN_BELOW_DEFER, SIFT_CHAIN_BELOW_FALLBACK, SIFT_CHECK_WHOLE, SIFT_JOB_PROMOTE,
+    SIFT_META_LONG_WORDS, SIFT_META_QUARANTINED, SIFT_SHRINK_OPEN, SIFT_SHRINK_SNAPSHOT,
+    SIFT_TBL_SEG_TOMB, SIFT_TBL_SEG_WBUF, SKIP_FALLBACK, SKIP_LOCK, SKIP_SNAPSHOT, SKIP_STANDBY,
+    ST_DATA_BYTES, ST_L0_PARTS, ST_L0_SLABS, ST_L1_PARTS, ST_LAST_MAINT_AT, ST_MAINT_DUE,
+    ST_META_BYTES, ST_NCOLS, ST_UTIL_PCT, STATUS_GRANULES_COLUMN, STATUS_MAINT_FAILURES_COLUMN,
+    STORE_JOB_MERGE, STORE_JOB_REWRITE, SegmentPartRow, ShrinkNote, SiftMaintSwitch, SpaceChainArg,
+    SpaceShrinkArg, StoreMaintenanceResult, StoreStatusRow, cut_lock_mode, cut_lock_try_rs,
     cut_say_relocated_rs, cut_say_skipped_rs, cut_say_truncated_rs, f1s_cut_lock_rs,
     f1s_lock_for_cut_rs, f1s_note_shrink_rs, f1s_online_fallback_possible,
     f1s_read_checked_page_rs, f1s_remap_page_rs, fmt_bytes_str, stamp_shrink_cb,
@@ -35,9 +35,9 @@ use crate::store::inspect_ops::{
 };
 
 pub(crate) unsafe fn insp_fill_f1_rs(
-    row_p: *mut CStatusRow,
-    r: *const CSiftApiRel,
-    sp_p: *const CSiftApiSpace,
+    row_p: *mut StoreStatusRow,
+    r: *const InspectRelation,
+    sp_p: *const CApiSpace,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let row = unsafe { &mut *row_p };
@@ -46,7 +46,7 @@ pub(crate) unsafe fn insp_fill_f1_rs(
     let table = am == SIFT_API_TABLE;
     let mut sum = CF1DirSummary::default();
     let mut granules = 0i64;
-    let mut last_maint = 0i64;
+    let last_maint;
     if !table && sp.has_dir_summary {
         sum.l0_open = sp.l0_open;
         sum.l0_sealed = sp.l0_sealed;
@@ -108,7 +108,7 @@ pub(crate) unsafe fn insp_fill_f1_rs(
     status_put(row, ST_L0_PARTS, sum.l0_sealed as u64);
     status_put(row, ST_L1_PARTS, sum.l1_parts as u64);
     if am == SIFT_API_COL {
-        status_put(row, ST_GRANULES, granules as u64);
+        status_put(row, STATUS_GRANULES_COLUMN, granules as u64);
     }
     if sum.l0_sealed > 0 {
         let mut ta = SiftF1PgArgs::default();
@@ -117,7 +117,11 @@ pub(crate) unsafe fn insp_fill_f1_rs(
         crate::try_status!(pg_op(19, &mut ta, err));
         status_put(row, ST_MAINT_DUE, ta.u[0]);
     }
-    status_put(row, ST_MAINT_FAILURES, u64::from(sum.maint_failures));
+    status_put(
+        row,
+        STATUS_MAINT_FAILURES_COLUMN,
+        u64::from(sum.maint_failures),
+    );
     if !table && last_maint != 0 {
         status_put(row, ST_LAST_MAINT_AT, last_maint as u64);
     }
@@ -125,8 +129,8 @@ pub(crate) unsafe fn insp_fill_f1_rs(
 }
 
 pub(crate) unsafe fn insp_maint_dir_rs(
-    r: *const CSiftApiRel,
-    res_p: *mut CMaintainResult,
+    r: *const InspectRelation,
+    res_p: *mut StoreMaintenanceResult,
     _force: bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -203,7 +207,7 @@ pub(crate) unsafe fn insp_maint_dir_rs(
             unsafe { sift_maint_unlock(index) };
             let rewritten = unsafe { sift_mops_rewrite_ex(ops.cast(), index, &mut res.promoted) };
             res.merged = rewritten.max(0);
-            job = SIFT_JOB_REWRITE as i32;
+            job = STORE_JOB_REWRITE as i32;
         } else {
             res.promoted = unsafe { promote_locked(ops.cast(), index, true, true) };
             loop {
@@ -230,7 +234,7 @@ pub(crate) unsafe fn insp_maint_dir_rs(
             }
             unsafe { sift_maint_unlock(index) };
             if res.merged > 0 {
-                job = SIFT_JOB_MERGE as i32;
+                job = STORE_JOB_MERGE as i32;
             }
         }
         let mut la2 = SiftF1PgArgs::default();
@@ -284,8 +288,8 @@ pub(crate) unsafe fn insp_maint_dir_rs(
 }
 
 pub(crate) unsafe fn insp_maint_tbl_rs(
-    r: *const CSiftApiRel,
-    res_p: *mut CMaintainResult,
+    r: *const InspectRelation,
+    res_p: *mut StoreMaintenanceResult,
     _force: bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {

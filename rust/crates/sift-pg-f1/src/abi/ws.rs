@@ -28,7 +28,7 @@ pub use crate::table::col::runs::SIFT_CRUN_HEAD_MAX;
 pub use crate::abi::consts_shared::{SIFT_VEC_ALIGN, SIFT_VEC_PAD};
 pub use crate::consts::SIFT_AGG_MAX_COLS;
 pub use crate::consts::SIFT_AGG_SCORE_ATTNO;
-pub const SIFT_AGG_JLEAF_VATT: c_int = 16384;
+pub const JSON_LEAF_ATTR_BASE: c_int = 16384;
 pub use crate::consts::SIFT_F1_MAX_ELEM_COLS;
 pub const SIFT_F1_MAX_ELEM_ARRAYS: usize = 4;
 pub const SIFT_F1_MAX_TYPE_TESTS: usize = 8;
@@ -81,14 +81,14 @@ pub use sift_abi::agg::{
     SAGG_C_BOOL, SAGG_C_DATUM, SAGG_C_F64, SAGG_C_I32, SAGG_C_I64, SAGG_C_TEXT,
 };
 
-pub const SAGG_JX_VALUE: c_int = 1;
-pub const SAGG_JX_RAISES: c_int = 2;
-pub const SAGG_JX_INEXACT: c_int = 3;
+pub const JSON_EXTRACT_VALUE: c_int = 1;
+pub const JSON_EXTRACT_RAISES: c_int = 2;
+pub const JSON_EXTRACT_INEXACT: c_int = 3;
 
-pub const SIFT_ARR_END: c_int = 0;
-pub const SIFT_ARR_NULL: c_int = 1;
+pub const ARRAY_ITER_END: c_int = 0;
+pub const ARRAY_ITER_NULL: c_int = 1;
 pub use crate::abi::consts_shared::SIFT_ARR_TEXT;
-pub const SIFT_ELEM_KIND_VALUE: i64 = 1;
+pub const ARRAY_ELEMENT_VALUE: i64 = 1;
 
 pub const SIFT_F1_JSON_VALUE: u8 = 1;
 pub const SIFT_F1_JSON_TYPE: u8 = 2;
@@ -103,7 +103,7 @@ pub use crate::table::common::SK_SEARCHARRAY;
 // Standard PostgreSQL OIDs
 pub(crate) use crate::consts::CASHOID;
 
-pub const TYPTYPE_ENUM: c_char = b'e' as c_char;
+pub const PG_ENUM_TYPE_KIND: c_char = b'e' as c_char;
 
 #[inline]
 pub const fn col_nwords(n: usize) -> usize {
@@ -615,11 +615,11 @@ pub struct SiftF1SrcElemsC {
     pub child: [c_int; SIFT_F1_MAX_ELEM_COLS],
 }
 
-mod hooks_a;
-mod hooks_a_direct;
-mod hooks_b;
-pub use hooks_a::*;
-pub use hooks_b::*;
+mod array_hooks;
+mod column_hooks;
+mod plan_hooks;
+pub use array_hooks::*;
+pub use plan_hooks::*;
 
 impl SiftStrViewC {
     /// Constructs a `SiftStrView` matching C's `sift_vstr_make`.

@@ -6,21 +6,21 @@ use crate::store::inspect_maint::{
     insp_q_mark_rs,
 };
 #[allow(unused_imports)]
-use crate::store::space_ops_ext::prelude::*;
+use crate::store::space_relocation::prelude::*;
 #[allow(unused_imports)]
-use crate::store::space_ops_ext::{
-    CMaintainResult, CPartRow, CSiftApiRel, CSiftApiSpace, CSiftF1VerifyOps, CSiftIndexStats,
-    CSiftTblMaintain, CSpaceMove, CSpaceShift, CStatusRow, CUT_LOCK_NAP_MS, CUT_LOCK_WAIT_MS,
-    PC_BYTES, PC_DEAD_ROWS, PC_EXTENTS, PC_GRANULES, PC_HAS_DV, PC_KIND, PC_LEVEL, PC_MAX_XID,
-    PC_MIN_XID, PC_NCOLS, PC_PART_GEN, PC_PREAGG_BYTES, PC_ROWS, PC_UNFROZEN, SIFT_API_BM25,
-    SIFT_API_COL, SIFT_API_TABLE, SIFT_BUDGET_MAINT_MEM, SIFT_CHAIN_BELOW_DEFER,
-    SIFT_CHAIN_BELOW_FALLBACK, SIFT_CHECK_WHOLE, SIFT_JOB_MERGE, SIFT_JOB_PROMOTE,
-    SIFT_JOB_REWRITE, SIFT_META_LONG_WORDS, SIFT_META_QUARANTINED, SIFT_SHRINK_LOCK,
-    SIFT_SHRINK_OPEN, SIFT_SHRINK_SNAPSHOT, SIFT_SHRINK_STANDBY, SIFT_TBL_SEG_TOMB,
-    SIFT_TBL_SEG_WBUF, SIFT_UX_QUANTITY, SKIP_FALLBACK, SKIP_LOCK, SKIP_SNAPSHOT, SKIP_STANDBY,
-    ST_DATA_BYTES, ST_GRANULES, ST_L0_PARTS, ST_L0_SLABS, ST_L1_PARTS, ST_LAST_MAINT_AT,
-    ST_MAINT_DUE, ST_MAINT_FAILURES, ST_META_BYTES, ST_NCOLS, ST_UTIL_PCT, ShrinkNote,
-    SiftMaintSwitch, SpaceChainArg, SpaceShrinkArg, cut_lock_mode, cut_lock_try_rs,
+use crate::store::space_relocation::{
+    CApiSpace, CSiftF1VerifyOps, CSiftIndexStats, CSiftTblMaintain, CSpaceMove, CSpaceShift,
+    CUT_LOCK_NAP_MS, CUT_LOCK_WAIT_MS, InspectRelation, PC_BYTES, PC_DEAD_ROWS, PC_EXTENTS,
+    PC_GRANULES, PC_HAS_DV, PC_KIND, PC_LEVEL, PC_MAX_XID, PC_MIN_XID, PC_NCOLS, PC_PART_GEN,
+    PC_PREAGG_BYTES, PC_ROWS, PC_UNFROZEN, QUANTITY_BUFFER_BYTES, SHRINK_BLOCKED_BY_LOCK,
+    SHRINK_BLOCKED_BY_STANDBY, SIFT_API_BM25, SIFT_API_COL, SIFT_API_TABLE, SIFT_BUDGET_MAINT_MEM,
+    SIFT_CHAIN_BELOW_DEFER, SIFT_CHAIN_BELOW_FALLBACK, SIFT_CHECK_WHOLE, SIFT_JOB_PROMOTE,
+    SIFT_META_LONG_WORDS, SIFT_META_QUARANTINED, SIFT_SHRINK_OPEN, SIFT_SHRINK_SNAPSHOT,
+    SIFT_TBL_SEG_TOMB, SIFT_TBL_SEG_WBUF, SKIP_FALLBACK, SKIP_LOCK, SKIP_SNAPSHOT, SKIP_STANDBY,
+    ST_DATA_BYTES, ST_L0_PARTS, ST_L0_SLABS, ST_L1_PARTS, ST_LAST_MAINT_AT, ST_MAINT_DUE,
+    ST_META_BYTES, ST_NCOLS, ST_UTIL_PCT, STATUS_GRANULES_COLUMN, STATUS_MAINT_FAILURES_COLUMN,
+    STORE_JOB_MERGE, STORE_JOB_REWRITE, SegmentPartRow, ShrinkNote, SiftMaintSwitch, SpaceChainArg,
+    SpaceShrinkArg, StoreMaintenanceResult, StoreStatusRow, cut_lock_mode, cut_lock_try_rs,
     cut_say_relocated_rs, cut_say_skipped_rs, cut_say_truncated_rs, f1s_cut_lock_rs,
     f1s_lock_for_cut_rs, f1s_note_shrink_rs, f1s_online_fallback_possible,
     f1s_read_checked_page_rs, f1s_remap_page_rs, fmt_bytes_str, stamp_shrink_cb,
@@ -296,12 +296,16 @@ pub(crate) unsafe fn f1i_verify_run_rs(
 
 /* ---- Inspect ops (`sift_directory_inspect_ops`, `sift_f1_table_inspect_ops`) ---- */
 
-pub(crate) fn part_set(row: &mut CPartRow, col: usize, d: u64) {
+pub(crate) fn part_set(row: &mut SegmentPartRow, col: usize, d: u64) {
     row.v[col] = d;
     row.nulls[col] = false;
 }
 
-pub(crate) fn part_begin(row: &mut CPartRow, kind: &CStr, err: *mut SiftErrBuf) -> SiftStatus {
+pub(crate) fn part_begin(
+    row: &mut SegmentPartRow,
+    kind: &CStr,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
     row.v.fill(0);
     row.nulls.fill(true);
     let mut a = SiftF1PgArgs::default();
@@ -314,14 +318,14 @@ pub(crate) fn part_begin(row: &mut CPartRow, kind: &CStr, err: *mut SiftErrBuf) 
     st
 }
 
-pub(crate) fn part_emit(row: &mut CPartRow, err: *mut SiftErrBuf) -> SiftStatus {
+pub(crate) fn part_emit(row: &mut SegmentPartRow, err: *mut SiftErrBuf) -> SiftStatus {
     let mut a = SiftF1PgArgs::default();
     a.n[0] = 1;
     a.p[0] = ptr::from_mut(row).cast();
     pg_op(19, &mut a, err)
 }
 
-pub(crate) fn insp_seg_f1_rs(row: &mut CPartRow, e: &CSiftSegEntry, seg: *mut c_void) {
+pub(crate) fn insp_seg_f1_rs(row: &mut SegmentPartRow, e: &CSiftSegEntry, seg: *mut c_void) {
     let dead = e.ndocs.saturating_sub(unsafe { sift_cseg_live_rows(seg) });
     let mut qa = SiftF1PgArgs::default();
     qa.n[0] = 15;
@@ -338,7 +342,7 @@ pub(crate) fn insp_seg_f1_rs(row: &mut CPartRow, e: &CSiftSegEntry, seg: *mut c_
     part_set(row, PC_PREAGG_BYTES, unsafe { sift_cseg_preagg_bytes(seg) });
 }
 
-pub(crate) fn status_put(row: &mut CStatusRow, col: usize, d: u64) {
+pub(crate) fn status_put(row: &mut StoreStatusRow, col: usize, d: u64) {
     row.v[col] = d;
     row.nulls[col] = false;
 }
@@ -352,9 +356,9 @@ pub(crate) unsafe fn insp_cb_dispatch(
 ) -> i64 {
     let mut ret = 0i64;
     let rel_ctx = match id {
-        4 | 5 | 9 | 10 => unsafe { (*(p0.cast::<CSiftApiRel>())).rel },
+        4 | 5 | 9 | 10 => unsafe { (*(p0.cast::<InspectRelation>())).rel },
         6 | 7 => p1,
-        8 => unsafe { (*(p1.cast::<CSiftApiRel>())).rel },
+        8 => unsafe { (*(p1.cast::<InspectRelation>())).rel },
         11 | 12 | 13 => p0,
         _ => ptr::null_mut(),
     };
@@ -377,8 +381,8 @@ pub(crate) unsafe fn insp_cb_dispatch(
 }
 
 pub(crate) unsafe fn insp_space_dir_rs(
-    r: *const CSiftApiRel,
-    s_ptr: *mut CSiftApiSpace,
+    r: *const InspectRelation,
+    s_ptr: *mut CApiSpace,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let (rel, am) = unsafe { ((*r).rel, (*r).am) };
@@ -445,8 +449,8 @@ pub(crate) unsafe fn insp_space_dir_rs(
 }
 
 pub(crate) unsafe fn insp_space_tbl_rs(
-    r: *const CSiftApiRel,
-    s_ptr: *mut CSiftApiSpace,
+    r: *const InspectRelation,
+    s_ptr: *mut CApiSpace,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let rel = unsafe { (*r).rel };
@@ -500,7 +504,7 @@ pub(crate) unsafe fn insp_space_tbl_rs(
 }
 
 pub(crate) unsafe fn insp_parts_col_rs(
-    row_p: *mut CPartRow,
+    row_p: *mut SegmentPartRow,
     rel: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -550,7 +554,7 @@ pub(crate) unsafe fn insp_parts_col_rs(
 }
 
 pub(crate) unsafe fn insp_parts_tbl_rs(
-    row_p: *mut CPartRow,
+    row_p: *mut SegmentPartRow,
     rel: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {

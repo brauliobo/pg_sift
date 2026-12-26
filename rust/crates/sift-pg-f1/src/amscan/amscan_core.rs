@@ -30,7 +30,7 @@ use crate::scan::source::{
 };
 use crate::scan::{bit_clear, bit_test, check_status, palloc_try, repalloc_try};
 
-use crate::leaf::b3_scan::r3_c_invariant_fail_try;
+use crate::leaf::scan_visibility::r3_c_invariant_fail_try;
 
 unsafe fn col_scan_end_impl(
     so: *mut ColScanOpaqueC,

@@ -2,10 +2,10 @@
 
 pub mod abi;
 pub mod entry;
-pub mod ext_abi;
 pub mod iter;
 pub mod journal;
 pub mod ops;
+pub mod page_access;
 pub mod rewrite;
 pub mod runtime;
 pub mod shims;

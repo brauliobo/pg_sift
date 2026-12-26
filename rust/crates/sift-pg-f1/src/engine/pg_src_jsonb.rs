@@ -30,7 +30,7 @@ use crate::engine::{
     SIFT_COLOP_PREFIX, SIFT_COLOP_SUFFIX, SIFT_LIKE_CONTAINS, SIFT_LIKE_EQUAL, SVEC_STRVIEW,
 };
 use crate::host::sift_agg_bq_text;
-use crate::root::a3_ops::{list_len, list_nth_ptr, mcxt_switch, palloc_cur, pfree};
+use crate::root::pg_callbacks::{list_len, list_nth_ptr, mcxt_switch, palloc_cur, pfree};
 use crate::root::scan_sample_exports::sift_rs_eng_init_batch_mask;
 use crate::shred::sift_like_dict;
 use crate::store_ops::member::sift_rs_f1_member_value_leaf;

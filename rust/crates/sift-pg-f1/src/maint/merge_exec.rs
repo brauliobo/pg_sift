@@ -61,7 +61,7 @@ use crate::consts::{
     SIFT_SEG_XSTAMP,
 };
 pub(crate) use crate::dml::core_orch::SIFT_SB_PAGES;
-pub(crate) const DIR_ENTRY_LIMIT: usize = crate::consts::SIFT_DIR_WIDE_MAX as usize;
+pub(crate) const DIR_ENTRY_LIMIT: usize = crate::consts::SIFT_DIR_WIDE_MAX;
 
 /// C-ABI mirror of `MergeSlice` in `src/col/f1/maint/int.h`.
 #[repr(C)]
@@ -121,7 +121,7 @@ impl Default for MergeRelInfoC {
     }
 }
 
-pub(crate) use super::b2_mrg::{
+pub(crate) use super::merge_hooks::{
     sift_cpg_mrg_exec_op, sift_cpg_mrg_rel_info, sift_cpg_mrg_same_leaves_cb,
 };
 

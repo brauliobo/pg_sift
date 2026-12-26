@@ -67,7 +67,7 @@ use crate::root::rowfile::{
     sift_rs_rowfile_put as sift_r3_rowfile_put,
 };
 
-use crate::leaf::leaf_b1::{
+use crate::leaf::segment_callbacks::{
     sift_r3_sort_pg_begin, sift_r3_sort_pg_drop, sift_r3_sort_pg_next, sift_r3_sort_pg_pack_len,
     sift_r3_sort_pg_perform, sift_r3_sort_pg_put_tuple, sift_r3_sort_pg_ts_begin,
     sift_r3_sort_pg_ts_end, sift_r3_sort_read_keys, sift_r3_sort_row_init,

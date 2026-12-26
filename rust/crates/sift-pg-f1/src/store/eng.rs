@@ -41,13 +41,13 @@ pub(crate) mod prelude {
     pub(crate) use crate::store::dirchain::{sift_dirchain_leaf_cap, sift_rs_f1_dirchain_read};
     pub(crate) use crate::store::host::{
         GetCurrentCommandId, GetCurrentTimestamp, MemoryContextDelete, MemoryContextReset,
-        PG_ACCESS_SHARE_LOCK, PG_BUF_EXCL, PG_BUF_SHARE, PG_ELEVEL_ERROR,
-        PG_ERRCODE_PROGRAM_LIMIT_EXCEEDED, PG_NO_LOCK, RecoveryInProgress, SIFT_PT_WBUFDATA,
-        SiftF1PgArgs, UnlockReleaseBuffer, check_page_rs, current_mcxt, pg_op, pg_query,
-        raise_ereport, rel_info, rel_name_string, relid_is_sift_table_op, sift_cseg_close,
-        sift_stat_add, sift_wt_abort, switch_mcxt,
+        PG_BUF_EXCL, PG_BUF_SHARE, PG_ELEVEL_ERROR, PG_ERRCODE_PROGRAM_LIMIT_EXCEEDED,
+        RecoveryInProgress, SIFT_PT_WBUFDATA, STORE_ACCESS_SHARE_LOCK, STORE_NO_LOCK, SiftF1PgArgs,
+        UnlockReleaseBuffer, check_page_rs, current_mcxt, pg_op, pg_query, raise_ereport, rel_info,
+        rel_name_string, relid_is_sift_table_op, sift_cseg_close, sift_stat_add, sift_wt_abort,
+        switch_mcxt,
     };
-    pub(crate) use crate::store::space_ops_ext::{insp_cb_dispatch, space_step_cb_dispatch};
+    pub(crate) use crate::store::space_relocation::{insp_cb_dispatch, space_step_cb_dispatch};
     pub(crate) use crate::store::store_entry::sift_dirchain_parts;
     pub(crate) use crate::store::store_ops::{CSiftDirSnapshot, sift_dir_copy, sift_dir_free};
     pub(crate) use crate::store::types::{CSiftDirChain, CSiftDirPart, CSiftSegEntry};
@@ -83,12 +83,13 @@ pub(crate) use crate::consts::{
 };
 pub(crate) use sift_abi::format::SIFT_BOUND_COMPS;
 pub(crate) const SIFT_STAT_ROWS_DIRTY: u32 = 6;
-pub(crate) const SIFT_STAT_MAINT_ASKS: u32 = 7;
+pub(crate) const STORE_MAINTENANCE_REQUESTS: u32 = 7;
 pub(crate) use crate::abi::consts::SIFT_WRITE_SHARED;
-pub(crate) use crate::consts::{SIFT_CT_ISNULL, SIFT_CT_RANGE, SIFT_CT_SET};
+pub(crate) use crate::consts::{COL_TEST_IS_NULL, COL_TEST_RANGE, COL_TEST_SET};
 
 /// C-ABI `SiftXWait` (264 bytes, `src/col/f1/xstamp.h`).
 #[repr(C)]
+#[derive(Debug)]
 pub struct CSiftXWait {
     pub top: u32,
     pub n: c_int,
@@ -759,7 +760,7 @@ pub unsafe extern "C" fn sift_f1_tbl_owns(relid: u32) -> bool {
             let mut oa = SiftF1PgArgs::default();
             oa.n[0] = 20;
             oa.n[1] = relid;
-            oa.i[0] = PG_ACCESS_SHARE_LOCK;
+            oa.i[0] = STORE_ACCESS_SHARE_LOCK;
             crate::try_status!(pg_op(18, &mut oa, eb));
             let mut ma = SiftF1PgArgs::default();
             ma.n[0] = 22;
@@ -768,7 +769,7 @@ pub unsafe extern "C" fn sift_f1_tbl_owns(relid: u32) -> bool {
             let mut ca = SiftF1PgArgs::default();
             ca.n[0] = 21;
             ca.p[0] = oa.p[1];
-            ca.i[0] = PG_NO_LOCK;
+            ca.i[0] = STORE_NO_LOCK;
             let _ = pg_op(18, &mut ca, eb);
             if st.is_ok() {
                 owns = ma.n[1] == u32::from(SIFT_FORMAT_MAJOR);
@@ -791,7 +792,7 @@ pub unsafe extern "C" fn sift_f1_rel_open(relid: u32, is_table: bool) -> SiftF1R
             oa.n[0] = if is_table { 20 } else { 12 };
             oa.n[1] = relid;
             oa.n[2] = relid;
-            oa.i[0] = PG_ACCESS_SHARE_LOCK;
+            oa.i[0] = STORE_ACCESS_SHARE_LOCK;
             crate::try_status!(pg_op(18, &mut oa, eb));
             r.rel = oa.p[1];
             if is_table {
@@ -800,7 +801,7 @@ pub unsafe extern "C" fn sift_f1_rel_open(relid: u32, is_table: bool) -> SiftF1R
                 let mut ha = SiftF1PgArgs::default();
                 ha.n[0] = 20;
                 ha.n[1] = rel_info(r.rel).indrelid;
-                ha.i[0] = PG_ACCESS_SHARE_LOCK;
+                ha.i[0] = STORE_ACCESS_SHARE_LOCK;
                 crate::try_status!(pg_op(18, &mut ha, eb));
                 r.heap = ha.p[1];
             }
@@ -819,13 +820,13 @@ pub unsafe extern "C" fn sift_f1_rel_close(r: *const SiftF1RelC) {
                 let mut ca = SiftF1PgArgs::default();
                 ca.n[0] = 21;
                 ca.p[0] = rr.heap;
-                ca.i[0] = PG_NO_LOCK;
+                ca.i[0] = STORE_NO_LOCK;
                 let _ = pg_op(18, &mut ca, eb);
             }
             let mut ca = SiftF1PgArgs::default();
             ca.n[0] = 21;
             ca.p[0] = rr.rel;
-            ca.i[0] = PG_NO_LOCK;
+            ca.i[0] = STORE_NO_LOCK;
             pg_op(18, &mut ca, eb)
         });
     }

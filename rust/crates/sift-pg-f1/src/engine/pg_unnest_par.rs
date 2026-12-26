@@ -16,7 +16,7 @@ use crate::engine::unnest_exec::{
     sift_rs_f1_unnest_read, sift_rs_f1_unnest_run,
 };
 use crate::r3_aex_ffi::agg_abi::CSiftAggPipe;
-use crate::root::a3_ops::{call3, cur_mcxt, mcxt_delete, mcxt_reset, mcxt_switch};
+use crate::root::pg_callbacks::{call3, cur_mcxt, mcxt_delete, mcxt_reset, mcxt_switch};
 
 struct F1UnPar {
     u: UnRun,

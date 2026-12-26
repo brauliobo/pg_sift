@@ -11,9 +11,9 @@ use sift_abi::SiftErrBuf;
 use sift_host::SiftError;
 
 use crate::abi::bm::SiftMemTrackerC;
-use crate::abi::pg_req::{
-    ERRCODE_INTERNAL_ERROR, ERRCODE_PROGRAM_LIMIT_EXCEEDED, SiftF1APgReq, f1a2_try, pg_rs_call,
-};
+#[cfg(feature = "testing")]
+use crate::abi::pg_req::ERRCODE_INTERNAL_ERROR;
+use crate::abi::pg_req::{ERRCODE_PROGRAM_LIMIT_EXCEEDED, SiftF1APgReq, f1a2_try, pg_rs_call};
 use crate::amscan::pg_ops::{call1, call1_infallible, status_from_res};
 use crate::bm25::SiftSegEntry;
 use crate::build::pg_btree_ops::{BtPlan, BtRange, colb_btree_scan};
@@ -31,11 +31,11 @@ use crate::build::run::{sift_rs_colb_budget, sift_rs_colb_segs_bound};
 use crate::common::check_host_st;
 use crate::keycols::point_auto::sift_rs_col_build_gap;
 use crate::maint::ops::sift_rs_col_build_merge;
-use crate::root::a3_ops::{
+use crate::root::c_logic_exports::{sift_rs_col_merge_slice_room, sift_rs_col_par_participants};
+use crate::root::pg_callbacks::{
     ACCESS_SHARE_LOCK, NO_LOCK, call3, f1_limit_get, index_close, index_open, opt_str, palloc_cur,
     pg_error, rel_meta_info,
 };
-use crate::root::c_logic_exports::{sift_rs_col_merge_slice_room, sift_rs_col_par_participants};
 use crate::root::rowkey::sift_col_track_on;
 use crate::store::freelist_ops::sift_rs_f1_alloc_extent;
 use sift_abi::SiftStatus;
@@ -123,7 +123,7 @@ pub(crate) unsafe fn colp_gate_counts(g: *mut c_void) -> (f64, f64) {
     (r.f64s[0], r.f64s[1])
 }
 
-pub(crate) unsafe fn colp_finish_part(
+unsafe fn colp_finish_part(
     b: Box<ColBuild>,
     wt: *mut c_void,
     gate: *mut c_void,
@@ -422,7 +422,7 @@ pub(crate) unsafe fn sift_colp_build_impl(
         return Ok(ptr::null_mut());
     };
     let mut eb = SiftErrBuf::zeroed();
-    let mut gapn = if nlaunched > 0 {
+    let gapn = if nlaunched > 0 {
         let mut g = 0u32;
         check_host_st(
             unsafe { sift_rs_col_build_gap(heap, index, &mut g, &mut eb) },
@@ -433,12 +433,10 @@ pub(crate) unsafe fn sift_colp_build_impl(
         0
     };
     #[cfg(feature = "testing")]
-    {
+    let gapn = {
         let ov = crate::build::sift_test_col_gap_blocks.load(Ordering::Relaxed);
-        if ov >= 0 {
-            gapn = ov as u32;
-        }
-    }
+        if ov >= 0 { ov as u32 } else { gapn }
+    };
     let mut gap = 0u32;
     if gapn > 0 {
         check_host_st(

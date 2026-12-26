@@ -14,13 +14,13 @@ use crate::core::store_card::{SiftSrcLayoutC, SiftSrcLeafC};
 use crate::engine::pg_cal_key::{SiftF1CalTestC, SiftSrcFoldArgsC, leaf_int, leaf_plain};
 use crate::engine::preagg_orch::{AggAccC, SiftF1PredC};
 use crate::engine::{
-    F1P_AND, F1P_ANY, F1P_CAL, F1P_NOTNULL, F1P_NULL, F1P_OR, SAGG_COUNT_STAR, SCV_CODE, SF1O_EQ,
-    SF1O_NE, SF1P_CMP, SIFT_AGG_JLEAF_VATT, sift_agg_vatt_is_held, sift_agg_vatt_is_member,
+    F1P_AND, F1P_ANY, F1P_CAL, F1P_NOTNULL, F1P_NULL, F1P_OR, JSON_LEAF_ATTR_BASE, SAGG_COUNT_STAR,
+    SCV_CODE, SF1O_EQ, SF1O_NE, SF1P_CMP, sift_agg_vatt_is_held, sift_agg_vatt_is_member,
     sift_agg_vatt_is_type, sift_agg_vatt_leaf,
 };
 use crate::host::sift_agg_spec_cubeable;
 use crate::r3_aex_ffi::agg_abi::CSiftAggSpec;
-use crate::root::a3_ops::{list_len, list_nth_ptr, palloc_cur, rel_meta_info};
+use crate::root::pg_callbacks::{list_len, list_nth_ptr, palloc_cur, rel_meta_info};
 use crate::root::scan_sample_exports::sift_rs_eng_pred_cmp_op_name;
 use crate::store_ops::{sift_f1_att_leaf, sift_f1_reader_of};
 use sift_abi::ffi::CSiftI128;
@@ -92,7 +92,7 @@ unsafe fn pred_null_leaf(
     lay: *const SiftSrcLayoutC,
     att: c_int,
 ) -> Result<*const SiftSrcLeafC, SiftError> {
-    if att >= SIFT_AGG_JLEAF_VATT {
+    if att >= JSON_LEAF_ATTR_BASE {
         let is_special = sift_agg_vatt_is_type(att)
             || sift_agg_vatt_is_held(att)
             || sift_agg_vatt_is_member(att);
@@ -100,7 +100,7 @@ unsafe fn pred_null_leaf(
             return Ok(ptr::null());
         }
         let jl = sift_agg_vatt_leaf(att);
-        return Ok(unsafe { sift_f1_att_leaf(lay, SIFT_AGG_JLEAF_VATT + jl) });
+        return Ok(unsafe { sift_f1_att_leaf(lay, JSON_LEAF_ATTR_BASE + jl) });
     }
     unsafe { pred_qual_leaf(host, lay, att) }
 }
@@ -315,7 +315,7 @@ unsafe fn cal_pred_of(
     let mut rop = SiftF1APgReq::sub(1)
         .i(1, 1)
         .i(2, 3)
-        .p(0, unsafe { crate::root::a3_ops::cur_mcxt() }.cast())
+        .p(0, unsafe { crate::root::pg_callbacks::cur_mcxt() }.cast())
         .p(1, e)
         .u(0, typid);
     unsafe { f1a2_try(3, &mut rop)? };

@@ -26,7 +26,7 @@ use crate::core::ctest::SiftColPredC;
 use crate::core::misc_state::SiftKeyRangeC;
 use crate::host::sift_index_known_out;
 use crate::host::{sift_errctx_pop, sift_errctx_push};
-use crate::root::a3_ops::{
+use crate::root::pg_callbacks::{
     ACCESS_SHARE_LOCK, call3, call3_infallible, mcxt_reset, mcxt_switch, palloc_cur, pfree,
     rel_meta_info, repalloc, table_open,
 };

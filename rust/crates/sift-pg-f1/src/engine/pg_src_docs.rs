@@ -17,7 +17,7 @@ use crate::common::check_host_st;
 use crate::core::store_card::SiftSrcLeafC;
 use crate::engine::preagg_orch::SiftStrViewC;
 use crate::engine::{SVEC_F64, SVEC_I64, SVEC_STRVIEW};
-use crate::root::a3_ops::{call3, list_len, mcxt_switch, palloc_cur};
+use crate::root::pg_callbacks::{call3, list_len, mcxt_switch, palloc_cur};
 use crate::root::scan_sample_exports::{
     sift_rs_eng_filter_json_types, sift_rs_eng_scatter_json_tag,
 };
@@ -32,8 +32,8 @@ pub(super) use sift_abi::pg::{
 };
 
 pub(super) use crate::abi::ws::{
-    SAGG_JX_RAISES, SAGG_JX_VALUE, SIFT_F1_JSON_NUM_MATCH, SIFT_F1_JSON_VALUE, SIFT_SRC_DICT_ENTRY,
-    SiftAggJsonValueC,
+    JSON_EXTRACT_RAISES, JSON_EXTRACT_VALUE, SIFT_F1_JSON_NUM_MATCH, SIFT_F1_JSON_VALUE,
+    SIFT_SRC_DICT_ENTRY, SiftAggJsonValueC,
 };
 pub(super) use sift_abi::agg::SIFT_VEC_LEN;
 pub(super) use sift_pg_base::abi::consts::{
@@ -504,10 +504,10 @@ unsafe fn put_exception(
         .b(1, col.jsonb_cast);
     unsafe { f1a2_try(2, &mut rr)? };
     let x = rr.i32s[3];
-    let raises = x == SAGG_JX_RAISES;
+    let raises = x == JSON_EXTRACT_RAISES;
     unsafe { *s.raises[i].add(r >> 6) |= u64::from(raises) << (r & 63) };
     s.has_raises |= raises;
-    if x != SAGG_JX_VALUE {
+    if x != JSON_EXTRACT_VALUE {
         return Ok(());
     }
     unsafe {

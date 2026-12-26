@@ -1,26 +1,26 @@
 //! Split companion module for `core_f1_store_ops.rs`.
 
 #[allow(unused_imports)]
+use crate::store::directory_exports::sift_dir_free;
+#[allow(unused_imports)]
 use crate::store::fl_ops::{
     f1c_apply_free_page, f1c_extend_rs, f1c_lock_meta_rs, f1c_meta_hwm_head, f1c_take_free_rs,
     freelist_walk_rs, store_free_below_rs, store_free_profile_rs, store_free_stats_rs,
     store_removable_rs,
 };
 #[allow(unused_imports)]
-use crate::store::store_abi2::sift_dir_free;
-#[allow(unused_imports)]
 use crate::store::store_ops::prelude::*;
 #[allow(unused_imports)]
 use crate::store::store_ops::{
-    CSiftDirChange, CSiftDirParts, CSiftDirSnapshot, SIFT_ALLOC_MAX_LOCKED, SIFT_BM25_SEGFMT_MAX,
-    SIFT_COL_FORMAT_MAX_READ, SIFT_COL_FORMAT_WBUFKEY, SIFT_COL_FORMAT_WIDE_ROWS, SIFT_DIR_CHAINED,
-    SIFT_DIR_CHAINED_USED, SIFT_FORMAT_MINOR_BASE, SIFT_FORMAT_MINOR_DIRCHAIN,
-    SIFT_FORMAT_MINOR_VERS, SIFT_FORMAT_MINOR_WBUFKEY, SIFT_FREELIST_CAP, SIFT_META_BASE_SIZE,
-    SIFT_META_FORMAT_SIZE, SIFT_META_OFF_ANALYZER_HASH, SIFT_META_OFF_FL_HEAD, SIFT_META_OFF_FLAGS,
-    SIFT_META_OFF_HWM, SIFT_META_OFF_MAGIC, SIFT_META_OFF_MINOR, SIFT_META_OFF_NEXT_GEN,
-    SIFT_META_SIZE, SIFT_SEG_VERS, copy_meta_into, dir_is_chained, dir_ptr, dir_read_rs,
-    dir_reload_rs, dir_used, fl_used, inval_mapping_rs, lock_dir_alone_rs, lock_dir_rs,
-    lock_meta_rs, meta_extended, meta_ptr, meta_update_rs,
+    CSiftDirChange, CSiftDirParts, CSiftDirSnapshot, MAX_LOCKED_ALLOCATION_BLOCKS,
+    SIFT_BM25_SEGFMT_MAX, SIFT_COL_FORMAT_MAX_READ, SIFT_COL_FORMAT_WBUFKEY,
+    SIFT_COL_FORMAT_WIDE_ROWS, SIFT_DIR_CHAINED, SIFT_DIR_CHAINED_USED, SIFT_FORMAT_MINOR_BASE,
+    SIFT_FORMAT_MINOR_DIRCHAIN, SIFT_FORMAT_MINOR_VERS, SIFT_FORMAT_MINOR_WBUFKEY,
+    SIFT_FREELIST_CAP, SIFT_META_BASE_SIZE, SIFT_META_FORMAT_SIZE, SIFT_META_OFF_ANALYZER_HASH,
+    SIFT_META_OFF_FL_HEAD, SIFT_META_OFF_FLAGS, SIFT_META_OFF_HWM, SIFT_META_OFF_MAGIC,
+    SIFT_META_OFF_MINOR, SIFT_META_OFF_NEXT_GEN, SIFT_META_SIZE, SIFT_SEG_VERS, copy_meta_into,
+    dir_is_chained, dir_ptr, dir_read_rs, dir_reload_rs, dir_used, fl_used, inval_mapping_rs,
+    lock_dir_alone_rs, lock_dir_rs, lock_meta_rs, meta_extended, meta_ptr, meta_update_rs,
 };
 #[allow(unused_imports)]
 use crate::store::store_upd_ops::{dir_update_rs, store_update_rs};
@@ -36,7 +36,7 @@ pub(crate) unsafe fn f1c_init_new_pages_rs(
 ) -> SiftStatus {
     let mut tmpl = vec![0u8; SIFT_BLCKSZ];
     page_init_img(tmpl.as_mut_ptr(), ptype, generation);
-    let mut srcs = [tmpl.as_mut_ptr(); SIFT_ALLOC_MAX_LOCKED as usize];
+    let mut srcs = [tmpl.as_mut_ptr(); MAX_LOCKED_ALLOCATION_BLOCKS as usize];
     let cnt = n as usize;
     for i in 0..cnt {
         let (b, _p) = match crate::store::host::read_buf_mode(index, first + i as u32, 2, 0, err) {

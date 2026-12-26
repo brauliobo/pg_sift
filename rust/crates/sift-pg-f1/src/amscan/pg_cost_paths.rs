@@ -16,7 +16,7 @@ use crate::col::scope::make::sift_rs_scope_journal_managed;
 use crate::common::check_host_st;
 use crate::host::sift_rs_col_is_scope_journal;
 use crate::pagg::types::SiftCPaggSpecC;
-use crate::root::a3_ops::{
+use crate::root::pg_callbacks::{
     ACCESS_SHARE_LOCK, call3, index_close, index_open, list_free, list_len, list_nth_ptr,
     mcxt_switch, opt_str, palloc_cur,
 };
@@ -241,7 +241,7 @@ unsafe fn sorted_keys(const_datum: u64, et: u32) -> Result<(*mut i64, c_int), Si
     let alloc_cx = if !cx.is_null() {
         cx
     } else {
-        unsafe { crate::root::a3_ops::cur_mcxt() }
+        unsafe { crate::root::pg_callbacks::cur_mcxt() }
     };
     let old = unsafe { mcxt_switch(alloc_cx) };
     let vals_res = unsafe { palloc_cur(n.max(1) * size_of::<i64>(), false) };

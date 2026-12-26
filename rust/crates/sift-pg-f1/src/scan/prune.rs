@@ -24,11 +24,11 @@ use crate::scan::prune_point::{
 };
 use crate::scan::source::seg_test_impl;
 use crate::scan::{
-    ColCursorC, PruneRangeC, SIFT_COLO_POINT_ROWS, SIFT_COLO_POINT_TIDS, SIFT_COLO_POINTS,
-    SIFT_CT_NONE, SIFT_CT_NONNULL, SIFT_CT_NRANGE, SIFT_CT_NSET, SIFT_CT_RANGE, SIFT_CT_SET,
-    SiftColZoneTestC, bit_set, bit_test, r3_c_cseg_gorder_count_try, r3_c_cseg_gorder_grouped_by,
-    r3_c_cseg_point_count, r3_c_cseg_prune_full_try, r3_c_cseg_prune_sets_try, r3_c_cseg_set_kinds,
-    r3_c_cseg_unit_lower_bound, r3_c_ctest_key,
+    COL_TEST_NON_NULL, COL_TEST_NONE, COL_TEST_NOT_RANGE, COL_TEST_NOT_SET, COL_TEST_RANGE,
+    COL_TEST_SET, ColCursorC, PruneRangeC, SIFT_COLO_POINT_ROWS, SIFT_COLO_POINT_TIDS,
+    SIFT_COLO_POINTS, SiftColZoneTestC, bit_set, bit_test, r3_c_cseg_gorder_count_try,
+    r3_c_cseg_gorder_grouped_by, r3_c_cseg_point_count, r3_c_cseg_prune_full_try,
+    r3_c_cseg_prune_sets_try, r3_c_cseg_set_kinds, r3_c_cseg_unit_lower_bound, r3_c_ctest_key,
 };
 use crate::seg::SiftColSegmentC;
 use crate::store_ops::widescan::{sift_colw_is_wide_pred, sift_rs_colw_prune};
@@ -221,12 +221,12 @@ fn is_key_test(t: &SiftCTestC) -> bool {
     !t.chain
         && matches!(
             t.kind,
-            SIFT_CT_NONE
-                | SIFT_CT_NONNULL
-                | SIFT_CT_RANGE
-                | SIFT_CT_NRANGE
-                | SIFT_CT_SET
-                | SIFT_CT_NSET
+            COL_TEST_NONE
+                | COL_TEST_NON_NULL
+                | COL_TEST_RANGE
+                | COL_TEST_NOT_RANGE
+                | COL_TEST_SET
+                | COL_TEST_NOT_SET
         )
 }
 
@@ -258,7 +258,7 @@ unsafe fn prune_set_meets(
         let mut t: SiftCTestC = unsafe { core::mem::zeroed() };
         // SAFETY: builds numeric test.
         unsafe { num_test(src, def, preds, i, sig, &mut t)? };
-        if t.kind != SIFT_CT_SET || t.chain {
+        if t.kind != COL_TEST_SET || t.chain {
             continue;
         }
         // SAFETY: copies `t.set[0..t.nset]`.
@@ -288,9 +288,9 @@ unsafe fn prune_set_meets(
         }
         if vals.len() < t.nset as usize {
             t.kind = if vals.is_empty() {
-                SIFT_CT_NONE
+                COL_TEST_NONE
             } else {
-                SIFT_CT_SET
+                COL_TEST_SET
             };
             t.set = vals.as_ptr();
             t.nset = vals.len() as u32;
@@ -373,7 +373,7 @@ unsafe fn prune_preds(
                 let mut t: SiftCTestC = unsafe { core::mem::zeroed() };
                 // SAFETY: builds numeric test.
                 unsafe { num_test(src, def, preds, i, sig, &mut t)? };
-                range[i] = t.kind == SIFT_CT_RANGE;
+                range[i] = t.kind == COL_TEST_RANGE;
                 lo[i] = t.lo;
                 hi[i] = t.hi;
             }
@@ -441,10 +441,10 @@ unsafe fn prune_preds(
                     )
                 })?;
             }
-            range[i] = t.kind == SIFT_CT_RANGE;
+            range[i] = t.kind == COL_TEST_RANGE;
             lo[i] = t.lo;
             hi[i] = t.hi;
-            if t.kind == SIFT_CT_SET && pass == 0 {
+            if t.kind == COL_TEST_SET && pass == 0 {
                 set_ptrs[i] = t.set;
                 nset[i] = t.nset;
             }
@@ -506,7 +506,7 @@ unsafe fn prune_preds(
         let icol = unsafe { (*preds.add(i)).col };
         // SAFETY: zero-init `SiftCTestC`.
         let mut t: SiftCTestC = unsafe { core::mem::zeroed() };
-        t.kind = SIFT_CT_RANGE;
+        t.kind = COL_TEST_RANGE;
         t.lo = lo[i];
         t.hi = hi[i];
         let mut n = 1;

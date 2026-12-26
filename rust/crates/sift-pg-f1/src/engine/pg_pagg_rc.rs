@@ -21,7 +21,7 @@ use crate::engine::preagg_orch::AggAccC;
 use crate::engine::{SCL_SCALAR, SCV_CODE, SCV_I32, SCV_I64};
 use crate::host::sift_col_key_numeric;
 use crate::pagg::types::SiftCPaggSpecC;
-use crate::root::a3_ops::{
+use crate::root::pg_callbacks::{
     call3, call3_infallible, cstr_of, list_len, list_nth_ptr, mcxt_switch, palloc_cur, pg_error,
 };
 use crate::table::col::api::{SiftColDef, SiftColSchema};

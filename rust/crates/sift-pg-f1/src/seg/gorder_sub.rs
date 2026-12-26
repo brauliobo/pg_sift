@@ -168,15 +168,7 @@ pub(crate) unsafe fn seg_gord_dir_read_impl(
         unsafe { sift_r3_sr_point(seg) };
         crate::guard::host_try(|eb| {
             // SAFETY: reads `len` directory bytes.
-            unsafe {
-                sift_r3_seg_read(
-                    seg,
-                    gr.at + (SIFT_CGORD_HDR as u64),
-                    len,
-                    hd.ents.cast(),
-                    eb,
-                )
-            }
+            unsafe { sift_r3_seg_read(seg, gr.at + SIFT_CGORD_HDR, len, hd.ents.cast(), eb) }
         })?;
         if head_cached() {
             // SAFETY: updates cache budget accounting.
@@ -216,7 +208,7 @@ pub(crate) unsafe fn seg_gord_dirent_impl(
             unsafe {
                 sift_r3_seg_read(
                     seg,
-                    gr.at + (SIFT_CGORD_HDR as u64) + u64::from(c) * (SIFT_CGORD_DIRENT as u64),
+                    gr.at + SIFT_CGORD_HDR + u64::from(c) * SIFT_CGORD_DIRENT,
                     SIFT_CGORD_DIRENT as usize,
                     one.as_mut_ptr().cast(),
                     eb,

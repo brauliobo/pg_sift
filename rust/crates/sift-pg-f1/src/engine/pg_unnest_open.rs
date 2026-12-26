@@ -39,7 +39,7 @@ use crate::host::sift_agg_star_joins_none;
 use crate::host::{sift_agg_elem_leaf_pred, sift_agg_ext_required_elems};
 use crate::r3_aex_ffi::agg_abi::{CSiftAggScanStats, CSiftAggSpec};
 use crate::r3_aex_ffi::unnest_plan_ffi::{sift_agg_elem_int_bits, sift_agg_elem_read_type};
-use crate::root::a3_ops::{
+use crate::root::pg_callbacks::{
     call3, call3_infallible, cur_mcxt, list_len, list_nth_ptr, mcxt_delete, mcxt_switch, palloc_cur,
 };
 use crate::store_ops::elem::{sift_f1_elem_spec, sift_f1_image_spec};

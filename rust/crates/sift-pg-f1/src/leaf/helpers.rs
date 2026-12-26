@@ -7,14 +7,14 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 
 use crate::bm25::SiftSegEntry;
 use crate::col::pg_prim::{CpgCall, sift_cpg_dir_read};
-use crate::leaf::leaf_b1::{b1_op, b1_q};
-use crate::leaf::leaf_b2::{b2_op, b2_q};
+use crate::leaf::maintenance_callbacks::{b2_op, b2_q};
+use crate::leaf::segment_callbacks::{b1_op, b1_q};
 
 /// Runs a fallible `b1_op`/`b2_op`/`b3_op` `CpgCall`, returning early with the `SiftStatus` error.
 #[macro_export]
 macro_rules! f1_cpg_try {
-    ($op_fn:expr, $op:expr, $err:expr $(, $field:ident [$idx:expr] = $val:expr)* $(,)?) => {{
-        let (status, call) = $crate::f1_cpg_op!($op_fn, $op, $err $(, $field[$idx] = $val)*);
+    ($($args:tt)*) => {{
+        let (status, call) = $crate::f1_cpg_op!($($args)*);
         $crate::try_status!(status);
         call
     }};
@@ -22,13 +22,18 @@ macro_rules! f1_cpg_try {
 
 #[macro_export]
 macro_rules! f1_cpg_q {
-    ($q_fn:expr, $op:expr $(, $field:ident [$idx:expr] = $val:expr)* $(,)?) => {{
+    (@pair $q_fn:expr, $op:expr $(, $field:ident [$idx:expr] = $val:expr)* $(,)?) => {{
         $crate::f1_cpg_op!(@invoke $q_fn, $op, [] $(, $field[$idx] = $val)*)
     }};
+    ($($args:tt)*) => {{ $crate::f1_cpg_q!(@pair $($args)*).1 }};
 }
 
 #[macro_export]
 macro_rules! f1_cpg_op {
+    (@result $($args:tt)*) => {{
+        let (status, call) = $crate::f1_cpg_op!($($args)*);
+        if status == sift_abi::SiftStatus::Ok { Ok(call) } else { Err(status) }
+    }};
     ($op_fn:expr, $op:expr, $err:expr $(, $field:ident [$idx:expr] = $val:expr)* $(,)?) => {{
         $crate::f1_cpg_op!(@invoke $op_fn, $op, [$err] $(, $field[$idx] = $val)*)
     }};
@@ -83,43 +88,6 @@ pub(crate) unsafe fn cpg_dir_read(
     }
 }
 
-/// Unpacks `sift_cpg_dir_read` into `(snap, segs, nsegs, ver, meta, status)` in one call.
-///
-/// # Safety
-/// `index` and `err` must satisfy `sift_cpg_dir_read` preconditions.
-#[inline]
-pub(crate) unsafe fn cpg_dir_read_raw(
-    index: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> (
-    (*mut c_void, *mut SiftSegEntry, c_int, u64, *mut c_void),
-    SiftStatus,
-) {
-    match unsafe { cpg_dir_read(index, err) } {
-        Ok(d) => ((d.snap, d.segs, d.nsegs, d.ver, d.meta), SiftStatus::Ok),
-        Err(st) => (
-            (ptr::null_mut(), ptr::null_mut(), 0, 0, ptr::null_mut()),
-            st,
-        ),
-    }
-}
-
-/// Runs `b1_op(op, &mut c, err)` with a `CpgCall` initializer and returns `Ok(c)` on success.
-///
-/// # Safety
-/// Caller upholds `b1_op` invariants for `op`.
-#[inline]
-pub(crate) unsafe fn b1_call(
-    op: u32,
-    init: impl FnOnce(&mut CpgCall),
-    err: *mut SiftErrBuf,
-) -> Result<CpgCall, SiftStatus> {
-    let mut c = CpgCall::default();
-    init(&mut c);
-    let st = unsafe { b1_op(op, &mut c, err) };
-    if st == SiftStatus::Ok { Ok(c) } else { Err(st) }
-}
-
 /// Writes a leaf call's result through `out` when the call succeeded.
 ///
 /// # Safety
@@ -137,33 +105,13 @@ pub(crate) unsafe fn cpg_out<T>(
     st
 }
 
-/// Runs `b2_op(op, &mut c, err)` with a `CpgCall` initializer and returns `Ok(c)` on success.
-///
-/// # Safety
-/// Caller upholds `b2_op` invariants for `op`.
-#[inline]
-pub(crate) unsafe fn b2_call(
-    op: u32,
-    init: impl FnOnce(&mut CpgCall),
-    err: *mut SiftErrBuf,
-) -> Result<CpgCall, SiftStatus> {
-    let mut c = CpgCall::default();
-    init(&mut c);
-    let st = unsafe { b2_op(op, &mut c, err) };
-    if st == SiftStatus::Ok { Ok(c) } else { Err(st) }
-}
-
 /// Closes a heap relation opened via `b1_op(62, i0=0)` (ignoring error).
 ///
 /// # Safety
 /// `heap` must be a valid open relation handle.
 #[inline]
 pub(crate) unsafe fn b1_close_heap(heap: *mut c_void) {
-    let mut cc = CpgCall::default();
-    cc.i[0] = 1;
-    cc.p[0] = heap;
-    let mut eb = SiftErrBuf::zeroed();
-    let _ = unsafe { b1_op(62, &mut cc, &mut eb) };
+    crate::f1_cpg_op!(b1_op, 62, &mut SiftErrBuf::zeroed(), i[0] = 1, p[0] = heap);
 }
 
 /// Opens a relation via `b1_op(62, i0=0)` with OID `relid`.
@@ -175,16 +123,7 @@ pub(crate) unsafe fn b1_open_rel(
     relid: u32,
     err: *mut SiftErrBuf,
 ) -> Result<*mut c_void, SiftStatus> {
-    let c = unsafe {
-        b1_call(
-            62,
-            |c| {
-                c.i[0] = 0;
-                c.u[0] = u64::from(relid);
-            },
-            err,
-        )
-    }?;
+    let c = crate::f1_cpg_op!(@result b1_op, 62, err, i[0] = 0, u[0] = u64::from(relid))?;
     Ok(c.u[0] as usize as *mut c_void)
 }
 
@@ -296,25 +235,16 @@ pub(crate) unsafe fn b2_start_xact_open_index(
     lockmode: i64,
     err: *mut SiftErrBuf,
 ) -> Result<*mut c_void, SiftStatus> {
-    let _ = unsafe { b2_call(63, |_| {}, err) }?;
-    let oc = unsafe {
-        b2_call(
-            70,
-            |c| {
-                c.u[0] = oid;
-                c.i[1] = lockmode;
-            },
-            err,
-        )
-    }?;
+    crate::f1_cpg_op!(@result b2_op, 63, err)?;
+    let oc = crate::f1_cpg_op!(@result b2_op, 70, err, u[0] = oid, i[1] = lockmode)?;
     Ok(oc.u[0] as usize as *mut c_void)
 }
 
 pub(crate) unsafe fn index_attribute(index: *mut c_void, position: i64) -> (u32, CpgCall) {
-    let (typid, call) = crate::f1_cpg_q!(b1_q, 5, p[0] = index, i[0] = position);
+    let (typid, call) = crate::f1_cpg_q!(@pair b1_q, 5, p[0] = index, i[0] = position);
     (typid as u32, call)
 }
 
 pub(crate) unsafe fn maintenance_index_info(index: *mut c_void) -> CpgCall {
-    crate::f1_cpg_q!(b2_q, 22, p[0] = index).1
+    crate::f1_cpg_q!(b2_q, 22, p[0] = index)
 }

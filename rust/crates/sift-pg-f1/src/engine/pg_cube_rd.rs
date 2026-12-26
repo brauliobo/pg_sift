@@ -314,7 +314,7 @@ pub(crate) unsafe fn sift_cpg_f1_pre_stats_ratio(
     status_from_res(
         (|| -> Result<(), SiftError> {
             let pre_p = unsafe { col_pre_stats_impl(index, false)? };
-            let pre = unsafe { &*pre_p.cast::<crate::root::a3_rel_am::SiftColPreStatsC>() };
+            let pre = unsafe { &*pre_p.cast::<crate::root::relation_access::SiftColPreStatsC>() };
             unsafe { *ratio = (pre.rows / pre.units.max(1.0)).min(1.0) };
             Ok(())
         })(),

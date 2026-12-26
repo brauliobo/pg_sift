@@ -377,7 +377,7 @@ pub(crate) unsafe fn sift_rs_f1_hybrid_scan(
     })
 }
 
-/* ---- Hybrid Fold ---- */
+/* ---- Hybrid TombstoneFold ---- */
 
 struct HybFoldState {
     cx: *mut HostMemCtx,

@@ -38,7 +38,7 @@ unsafe extern "C" {
     static mut sift_test_col_merge_eager: bool;
 }
 
-use crate::leaf::leaf_b1::{
+use crate::leaf::segment_callbacks::{
     sift_r3_ord_batch_add_from, sift_r3_ord_first_unit, sift_r3_ord_slice_bounds,
     sift_r3_ord_unit_head,
 };

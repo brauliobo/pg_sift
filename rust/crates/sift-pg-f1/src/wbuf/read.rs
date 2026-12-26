@@ -9,12 +9,15 @@ use sift_abi::col::{
 };
 use sift_abi::pg::{BLCKSZ, INVALID_BLOCK_NUMBER};
 
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::HostMemCtx;
+#[cfg(feature = "testing")]
+use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::common::pg_alloc_aligned as pg_alloc;
 use crate::common::{pg_free, pg_realloc};
 use crate::core::batch::SiftColRowC;
+#[cfg(feature = "testing")]
 use crate::ffi_guard;
 use crate::table::col::api::{SiftColDef, SiftColSchema};
 use crate::table::col::dict::SiftColValueC;
@@ -114,6 +117,7 @@ pub(crate) unsafe fn wbuf_open_impl(
 ///
 /// # Safety
 /// Caller must pass valid pointers.
+#[cfg(feature = "testing")]
 pub(crate) unsafe fn sift_rs_cwbuf_open(
     index: *mut c_void,
     entry: *const SiftSegEntryC,
@@ -602,6 +606,7 @@ pub(crate) unsafe fn cwbuf_next_impl(
 ///
 /// # Safety
 /// Caller must pass valid pointers.
+#[cfg(feature = "testing")]
 pub(crate) unsafe fn sift_rs_cwbuf_next(
     r: *mut SiftCWbufReaderC,
     row: *mut SiftColRowC,

@@ -30,7 +30,9 @@ use crate::build::run::{
 use crate::core::SiftColBatchC;
 use crate::core::batch::SiftColRowC;
 use crate::pagg::types::SiftCPaggSpecC;
-use crate::root::a3_ops::{call3, call3_infallible, cur_mcxt, mcxt_switch, rel_meta_info, xid_op};
+use crate::root::pg_callbacks::{
+    call3, call3_infallible, cur_mcxt, mcxt_switch, rel_meta_info, xid_op,
+};
 use crate::scope::fill::SiftScopeFillHeadC;
 use crate::seg_write::types::ColSegWriter;
 use crate::table::col::api::SiftColSchema;
@@ -45,7 +47,7 @@ pub(super) use crate::build::{SIFT_COL_PHASE_SCAN, SIFT_COL_PHASE_WRITE};
 pub(super) use crate::maint::merge_exec::{SIFT_SB_PAGES, SIFT_SEG_ROOTS};
 pub(super) use crate::seg::SIFT_SB_SHIFT;
 pub(super) use sift_abi::pg::INVALID_BLOCK_NUMBER;
-pub(super) const SIFT_DIR_WIDE_MAX_I32: i32 = 32768;
+pub(super) const SIFT_DIR_WIDE_MAX_I32: i32 = crate::consts::SIFT_DIR_WIDE_MAX as i32;
 pub(super) const SIFT_COL_BUILD_RUNS: u64 = 121;
 pub(super) const SIFT_COL_SCAN_LEAVES: i32 = 64;
 pub(super) const SIFT_SCAN_KINDS: i32 = 2;
@@ -71,7 +73,6 @@ pub(super) struct BuildEnvInfo {
     pub col_building: u32,
     pub max_alloc_size: usize,
     pub scan_sum_off: usize,
-    pub cb_table: *const *mut c_void,
 }
 
 pub(super) unsafe fn build_env_info() -> BuildEnvInfo {
@@ -94,7 +95,6 @@ pub(super) unsafe fn build_env_info() -> BuildEnvInfo {
         col_building: r.u32s[0],
         max_alloc_size: r.u64s[0] as usize,
         scan_sum_off: r.u64s[1] as usize,
-        cb_table: r.p[0].cast(),
     }
 }
 
@@ -109,7 +109,6 @@ pub(super) struct ColRelInfo {
     pub scope_leaf: *const c_int,
     pub scope_cols: *const bool,
     pub nscope: c_int,
-    pub natts: c_int,
     pub ncols: c_int,
     pub ncut: c_int,
     pub nconn: c_int,
@@ -137,7 +136,6 @@ pub(super) unsafe fn col_rel_info(
         scope_leaf: r.p[9].cast(),
         scope_cols: r.p[10].cast(),
         nscope: r.i32s[3],
-        natts: r.i32s[4],
         ncols: r.i32s[5],
         ncut: r.u32s[0] as c_int,
         nconn: r.u32s[1] as c_int,
@@ -307,7 +305,6 @@ pub(super) struct ColBuild {
     pub entries: u64,
     pub share: u64,
     pub heap_pages: u32,
-    pub nslots: c_int,
     pub aim: u32,
     pub unit_base: u32,
     pub spill_aim: u32,
@@ -570,7 +567,7 @@ pub(super) unsafe fn colb_scan_report(
     let msg = format!(
         "sift_col index \"{inm}\": compression = 'auto' takes lz4 for {nlz4} and keeps zstd for {nkept} of the {tot} text column{pl}: {det}"
     );
-    let cm = crate::root::a3_ops::cstr_of(&msg);
+    let cm = crate::root::pg_callbacks::cstr_of(&msg);
     let mut rl = SiftF1APgReq::sub(1)
         .i(1, 6)
         .p(0, cm.as_ptr().cast_mut().cast())

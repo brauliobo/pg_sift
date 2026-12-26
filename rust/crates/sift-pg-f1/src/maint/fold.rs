@@ -15,7 +15,7 @@ use sift_host::SiftError;
 
 use crate::common::check_host_st;
 
-use super::b2_fold::{
+use super::fold_hooks::{
     sift_r3_dv_fold_marks, sift_r3_fold_begin, sift_r3_fold_clear, sift_r3_fold_committed,
     sift_r3_fold_due_marks, sift_r3_fold_due_probe, sift_r3_fold_due_set, sift_r3_fold_end,
     sift_r3_fold_item_dead, sift_r3_fold_keys, sift_r3_fold_spill, sift_r3_fold_unspill,
@@ -49,26 +49,26 @@ fn committed(xid: u32) -> Result<bool, SiftError> {
     Ok(out)
 }
 
-struct Fold {
+struct TombstoneFold {
     st: Marks,
     keys: *mut u64,
     space: u32,
 }
 
-impl Fold {
+impl TombstoneFold {
     fn load_keys(&mut self, space: u32) -> Result<(), SiftError> {
         // SAFETY: `self.st.0` is the open fold.
         host(|eb| unsafe { sift_r3_fold_keys(self.st.0, space, &mut self.keys, eb) })
     }
 }
 
-impl MarkSource for Fold {
+impl MarkSource for TombstoneFold {
     fn marks(&mut self, out: &mut [LogMark]) -> Result<usize, SiftError> {
         self.st.marks(out)
     }
 }
 
-impl FoldHost for Fold {
+impl FoldHost for TombstoneFold {
     fn item_dead(&mut self, key: u64) -> Result<bool, SiftError> {
         let mut out = false;
         // SAFETY: `self.st.0` is the open fold.
@@ -116,7 +116,7 @@ fn fold_marks(index: *mut c_void) -> Result<u64, SiftError> {
     if st.is_null() {
         return Ok(0);
     }
-    let mut fold = Fold {
+    let mut fold = TombstoneFold {
         st: Marks(st),
         keys: null_mut(),
         space,

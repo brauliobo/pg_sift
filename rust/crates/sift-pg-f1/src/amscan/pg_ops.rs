@@ -12,7 +12,7 @@ use sift_host::SiftError;
 use crate::abi::pg_req::{SiftF1APgReq, f1a1_try};
 use crate::amscan::ordered::sift_col_ordered_type;
 use crate::amscan::{ColScanOpaqueC, INDEX_MAX_KEYS, SiftOrdMergeC, key_to_tid_d};
-use crate::root::a3_ops::{
+use crate::root::pg_callbacks::{
     ACCESS_SHARE_LOCK, NO_LOCK, call3, call3_infallible, mcxt_switch, palloc_cur, rel_meta_info,
     table_close, table_open,
 };
@@ -713,8 +713,8 @@ pub(crate) unsafe fn r3_d_amendscan_finish_pg_try(
             if !(*so).heap.is_null() {
                 table_close((*so).heap, NO_LOCK)?;
             }
-            crate::root::a3_ops::mcxt_delete(scx);
-            crate::root::a3_ops::mcxt_delete(cxt);
+            crate::root::pg_callbacks::mcxt_delete(scx);
+            crate::root::pg_callbacks::mcxt_delete(cxt);
             sift_col_maint_tick(rm.oid, dirty_rows);
         }
         Ok(())

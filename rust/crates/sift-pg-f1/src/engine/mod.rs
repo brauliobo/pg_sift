@@ -49,9 +49,9 @@ pub const SF1O_GT: c_int = 5;
 pub const SF1O_NE: c_int = 6;
 
 pub use crate::consts::{SIFT_CAL_DAY, SIFT_CAL_MONTH};
-pub const SIFT_AGG_CELL_DAY: c_int = 1;
-pub const SIFT_AGG_CELL_MONTH: c_int = 2;
-pub const SIFT_AGG_CELL_YEAR: c_int = 4;
+pub use sift_f1_col::engine_logic::SIFT_AGG_CELL_DAY;
+pub use sift_f1_col::engine_logic::SIFT_AGG_CELL_MONTH;
+pub use sift_f1_col::engine_logic::SIFT_AGG_CELL_YEAR;
 
 pub use crate::consts::BT_EQUAL;
 pub use crate::consts::BT_GREATER;
@@ -231,7 +231,7 @@ pub(crate) unsafe fn sift_rs_eng_walk_rows_est(
 }
 
 pub(crate) use crate::abi::ws::{
-    SCL_OBJECT, SCL_SCALAR, SCV_CODE, SCV_F64, SCV_I32, SCV_I64, SIFT_AGG_JLEAF_VATT,
+    JSON_LEAF_ATTR_BASE, SCL_OBJECT, SCL_SCALAR, SCV_CODE, SCV_F64, SCV_I32, SCV_I64,
 };
 pub(crate) use crate::table::col_am::preds_core::{SIFT_LIKE_CONTAINS, SIFT_LIKE_EQUAL};
 pub(crate) use sift_pg_base::abi::consts::{
@@ -471,7 +471,7 @@ pub(crate) unsafe fn sift_agg_ext_stream_names(
     if s == 0 {
         xr.elem_names
     } else {
-        unsafe { crate::root::a3_ops::list_nth_ptr(xr.stream_names, s - 1) }
+        unsafe { crate::root::pg_callbacks::list_nth_ptr(xr.stream_names, s - 1) }
     }
 }
 
@@ -485,10 +485,10 @@ pub(crate) unsafe fn sift_agg_ext_stream_array(
         if xr.elem_array.is_null() {
             core::ptr::null_mut()
         } else {
-            unsafe { crate::root::a3_ops::list_nth_ptr(xr.elem_array, 0) }
+            unsafe { crate::root::pg_callbacks::list_nth_ptr(xr.elem_array, 0) }
         }
     } else {
-        unsafe { crate::root::a3_ops::list_nth_ptr(xr.stream_arrays, s - 1) }
+        unsafe { crate::root::pg_callbacks::list_nth_ptr(xr.stream_arrays, s - 1) }
     }
 }
 

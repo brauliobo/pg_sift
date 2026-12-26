@@ -57,7 +57,9 @@ const _: () = assert!(size_of::<RowRefC>() == 16);
 
 pub(crate) use crate::build::pg_choices_par::sift_colb_peak_note;
 
-pub(crate) use crate::leaf::leaf_b1::{sift_r3_ord_add_scoped_rows, sift_r3_ord_colw_add};
+pub(crate) use crate::leaf::segment_callbacks::{
+    sift_r3_ord_add_scoped_rows, sift_r3_ord_colw_add,
+};
 
 #[inline]
 pub(crate) fn crun_key(def: &SiftColDef, key: i64) -> i64 {

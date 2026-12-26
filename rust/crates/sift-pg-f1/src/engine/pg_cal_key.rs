@@ -19,7 +19,7 @@ use crate::engine::{
 };
 use crate::pagg::types::sift_cpagg_cal_cell;
 use crate::r3_aex_ffi::agg_abi::CSiftAggSpec;
-use crate::root::a3_ops::{mcxt_switch, palloc_cur};
+use crate::root::pg_callbacks::{mcxt_switch, palloc_cur};
 use crate::root::scan_sample_exports::sift_rs_eng_cal_bin_cells;
 use crate::store_ops::sift_f1_att_leaf;
 use sift_pg_agg_exec::CSiftBatchSel;

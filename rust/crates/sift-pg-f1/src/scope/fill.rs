@@ -17,7 +17,7 @@ use crate::table::host_helpers::host_alloc;
 pub use super::fill_expand::sift_rs_scope_fill_expand;
 
 const PROBE_CACHE_DIVISOR: usize = 4;
-const SEEN_ENTRY_BYTES: usize = 48;
+const SCOPE_SEEN_ENTRY_BYTES: usize = 48;
 use crate::consts::SIFT_CONN_OK;
 
 pub use sift_pg_col::host::types::SiftScopeFillHeadC;
@@ -341,7 +341,7 @@ unsafe fn alloc_fill(
 pub(super) unsafe fn run_trim(p: &mut ScopeProbe) {
     // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_scope_maint_work_mem_kb`.
     let budget = unsafe { sift_r3_scope_maint_work_mem_kb() } * 1024 / PROBE_CACHE_DIVISOR;
-    let used = p.seen.len() * SEEN_ENTRY_BYTES + p.pool.len() * size_of::<SiftScopePairC>();
+    let used = p.seen.len() * SCOPE_SEEN_ENTRY_BYTES + p.pool.len() * size_of::<SiftScopePairC>();
     if used > budget {
         p.seen.clear();
         p.pool.clear();

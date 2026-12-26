@@ -237,10 +237,10 @@
 	X(progress_slots, "PROGRESS_SLOTS", "host_pg/core_rt_pg.c", 256, "jobs", \
 	  "operations that can publish live progress at one time", \
 	  "the job runs and the reporting registry records the lost claim", "-", 1) \
-	X(rollup_queue, "ROLLUP_QUEUE", "rust/crates/sift-pg-f1/src/leaf/leaf_b3.rs", 64, "segments", \
+	X(rollup_queue, "ROLLUP_QUEUE", "rust/crates/sift-pg-f1/src/leaf/rollup_callbacks.rs", 64, "segments", \
 	  "segments waiting for the rollup refresh worker, for all databases (sift.col_rollup_queue)", \
 	  "the request is dropped and counted (sift.col_rollup_counters); the scan reads the units and a later scan asks again", "-", 0) \
-	X(rollup_workers, "ROLLUP_WORKERS", "rust/crates/sift-pg-f1/src/leaf/leaf_b3.rs", 8, "databases", \
+	X(rollup_workers, "ROLLUP_WORKERS", "rust/crates/sift-pg-f1/src/leaf/rollup_callbacks.rs", 8, "databases", \
 	  "databases with a rollup refresh worker running", \
 	  "no worker is started for the database; its requests wait in the queue, and sift.col_rollup_refresh(index) refreshes them in a session", "-", 0) \
 	X(par_build_workers, "PAR_MAX_WORKERS", "rust/crates/sift-pg-f1/src/build/pg_par_build.rs", 15, "workers", \

@@ -29,10 +29,10 @@ pub(crate) mod prelude {
     pub(crate) use crate::store::host::{
         GetTopTransactionIdIfAny, PG_BUF_SHARE, ReleaseBuffer, SIFT_DIRECTORY_BLKNO,
         SIFT_TOMB_LOCK_BLKNO, SiftF1PgArgs, TransactionIdIsCurrentTransactionId, UnlockRelation,
-        UnlockReleaseBuffer, XidInMVCCSnapshot, check_interrupts, hash_destroy, lock_page,
-        page_init_img, page_set_used, pg_op, pg_query, read_buf_op, rel_info, rel_locator,
-        rel_name_into, rel_nblocks, sift_cache_limit_bytes, sift_maint_standby_info,
-        sift_mem_maint_kb, sift_srun_active, unlock_page, visit_phase,
+        UnlockReleaseBuffer, check_interrupts, hash_destroy, lock_page, page_init_img,
+        page_set_used, pg_op, pg_query, read_buf_op, rel_info, rel_locator, rel_name_into,
+        rel_nblocks, sift_cache_limit_bytes, sift_maint_standby_info, sift_mem_maint_kb,
+        sift_srun_active, unlock_page, visit_phase, xid_in_mvcc_snapshot,
     };
     pub(crate) use crate::store::host::{
         sift_f1c_buf_copy_page, sift_f1c_buf_page_info, sift_f1c_dir_memo_cache_register,
@@ -40,7 +40,7 @@ pub(crate) mod prelude {
         sift_f1c_recovery_in_progress, sift_f1c_unlock_buf, sift_f1c_unlock_release_buf,
     };
     pub(crate) use crate::store::space::CFreeStats;
-    pub(crate) use crate::store::space_ops_ext::{
+    pub(crate) use crate::store::space_relocation::{
         cut_say_relocated_rs, cut_say_skipped_rs, cut_say_truncated_rs, f1i_verify_run_rs,
         f1s_cut_lock_rs, f1s_lock_for_cut_rs, f1s_note_shrink_rs, f1s_online_fallback_possible,
         f1s_orphan_sweep_rs, f1s_read_checked_page_rs, f1s_remap_page_rs, f1s_run_chain_step_rs,
@@ -100,7 +100,7 @@ pub(crate) use crate::tomb::shims::{
 };
 
 #[allow(unused_imports)]
-pub(crate) use crate::store::shims_ext::{
+pub(crate) use crate::store::relation_hooks::{
     sift_f1i_verify_run_try, sift_f1lt_check_interrupts_try, sift_f1lt_copy_data_page_try,
     sift_f1lt_flag_chains_try, sift_f1lt_lane_blocks_try, sift_f1lt_lane_bulkdelete_page_try,
     sift_f1lt_lane_iter_copy_try, sift_f1lt_lane_refresh_try, sift_f1lt_lane_verify_cb_try,

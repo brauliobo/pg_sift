@@ -59,7 +59,7 @@ pub struct SiftF2BoundC {
     pub value: i64,
 }
 
-use crate::leaf::b3_scan::{r3_c_invariant_fail_try, r3_c_vis_reset_pages};
+use crate::leaf::scan_visibility::{r3_c_invariant_fail_try, r3_c_vis_reset_pages};
 
 #[inline]
 pub(crate) unsafe fn src_field<T: Copy>(src: *const c_void, off: usize) -> T {

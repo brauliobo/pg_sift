@@ -19,7 +19,7 @@ use crate::amscan::pg_ops::{call1, call1_infallible, status_from_res};
 use crate::common::check_host_st;
 use crate::host::{sift_errctx_pop, sift_errctx_push};
 use crate::keycols::sift_col_list_has;
-use crate::root::a3_ops::{
+use crate::root::pg_callbacks::{
     ACCESS_SHARE_LOCK, NO_LOCK, call3, index_close, index_open, list_len, list_nth_ptr, opt_str,
     pstrdup,
 };

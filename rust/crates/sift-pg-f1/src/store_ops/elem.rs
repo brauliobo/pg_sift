@@ -10,8 +10,8 @@ use sift_host::SiftError;
 
 use crate::abi::src::SiftF1SrcC;
 use crate::abi::ws::{
-    SCL_ARRAY, SCL_OBJECT, SCL_SCALAR, SCV_CODE, SCV_F64, SCV_I32, SCV_I64, SIFT_ARR_END,
-    SIFT_ARR_NULL, SIFT_ARR_TEXT, SIFT_ELEM_KIND_VALUE, SIFT_F1_MAX_ELEM_COLS, SIFT_SRC_DICT_ENTRY,
+    ARRAY_ELEMENT_VALUE, ARRAY_ITER_END, ARRAY_ITER_NULL, SCL_ARRAY, SCL_OBJECT, SCL_SCALAR,
+    SCV_CODE, SCV_F64, SCV_I32, SCV_I64, SIFT_ARR_TEXT, SIFT_F1_MAX_ELEM_COLS, SIFT_SRC_DICT_ENTRY,
     SIFT_SRC_JT_NONE, SIFT_VEC_ALIGN, SIFT_VEC_PAD, SVEC_F64, SVEC_I64, SVEC_STRVIEW,
     SiftAggBatchC, SiftArrayLayoutC, SiftF1ElemBatchC, SiftF1ElemSpecC, SiftSrcDictC, SiftSrcUnitC,
     SiftSrcVecC, SiftStrViewC, col_nwords, r3_a_arr_img_next, r3_a_arr_img_open,
@@ -400,7 +400,7 @@ unsafe fn put_value(
 ) -> Result<(), SiftError> {
     if e.spec.child_kind[c] {
         // SAFETY: `data` holds `i64` entries.
-        unsafe { *(data as *mut i64).add(dst as usize) = SIFT_ELEM_KIND_VALUE };
+        unsafe { *(data as *mut i64).add(dst as usize) = ARRAY_ELEMENT_VALUE };
         return Ok(());
     }
     match e.spec.child_type[c] as u32 {
@@ -473,10 +473,10 @@ unsafe fn put_image(
         let mut v: i64 = 0;
         // SAFETY: `a` is initialized.
         let step = unsafe { r3_a_arr_img_next(a, &mut ep, &mut elen, &mut v) };
-        if step <= SIFT_ARR_END {
-            return Ok(step == SIFT_ARR_END);
+        if step <= ARRAY_ITER_END {
+            return Ok(step == ARRAY_ITER_END);
         }
-        if step != SIFT_ARR_NULL {
+        if step != ARRAY_ITER_NULL {
             // SAFETY: `valid` covers `at`.
             unsafe { bit_set(valid, at) };
             if e.spec.image != SIFT_ARR_TEXT {

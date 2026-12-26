@@ -39,12 +39,12 @@ use crate::core::SiftColBatchC;
 use crate::core::batch::{
     SiftColRowC, SiftColRowRefC, sift_cbatch_create, sift_cbatch_reset, sift_cbatch_trim,
 };
-use crate::root::a3_ops::{
+use crate::root::chunk_spool::{sift_rs_chunkplan_make, sift_rs_chunkplan_row_bytes};
+use crate::root::pg_callbacks::{
     call3, cur_mcxt, dir_read_snap, mcxt_allocated, mcxt_create, mcxt_delete, mcxt_reset,
     mcxt_switch, opt_str, palloc_cur, pfree,
 };
-use crate::root::a3_ops::{pg_error, repalloc};
-use crate::root::chunk_spool::{sift_rs_chunkplan_make, sift_rs_chunkplan_row_bytes};
+use crate::root::pg_callbacks::{pg_error, repalloc};
 use crate::scope::fill::sift_rs_scope_fill_member;
 use crate::scope::fill_expand::sift_rs_scope_fill_expand;
 use crate::seg_write::begin::sift_rs_colw_begin;
@@ -59,15 +59,17 @@ unsafe fn temp_room() -> (f64, i32) {
     let mut r = SiftF1APgReq::sub(2).i(1, 0);
     // SAFETY: queries `statvfs` on temp tablespaces.
     unsafe { call1_infallible(2, &mut r) };
-    let mut room = r.f64s[0];
+    let room = r.f64s[0];
     let n = r.i32s[2].max(1);
     #[cfg(feature = "testing")]
-    {
+    let room = {
         let ov = crate::build::sift_test_col_temp_free_kb.load(Ordering::Relaxed);
         if ov >= 0 {
-            room = f64::from(ov) * 1024.0;
+            f64::from(ov) * 1024.0
+        } else {
+            room
         }
-    }
+    };
     let scaled = if room < 0.0 {
         -1.0
     } else {
@@ -760,7 +762,7 @@ pub(crate) unsafe fn sift_r3_ch_scope_report(
         let path_c = unsafe { CStr::from_ptr((*(*cr.schema).cols.add(sl as usize)).path) };
         let path_s = path_c.to_str().unwrap_or("");
         let stripped = path_s.strip_suffix("#scope").unwrap_or(path_s);
-        let cwhat = crate::root::a3_ops::cstr_of(stripped);
+        let cwhat = crate::root::pg_callbacks::cstr_of(stripped);
         let mut rsp = SiftF1APgReq::sub(0).i(1, 5).p(0, index).i(2, s);
         unsafe { call1(2, &mut rsp)? };
         let limit = rsp.f64s[0];

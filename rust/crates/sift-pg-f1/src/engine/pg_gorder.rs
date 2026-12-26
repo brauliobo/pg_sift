@@ -15,7 +15,7 @@ use crate::amscan::SiftOrdBoundC;
 use crate::amscan::pg_ops::{call1, call1_infallible, status_from_res};
 use crate::core::store_card::SiftSrcLayoutC;
 use crate::engine::gorder::GWalkHostCbs;
-use crate::root::a3_ops::{call3, list_len, list_nth_ptr, rel_meta_info};
+use crate::root::pg_callbacks::{call3, list_len, list_nth_ptr, rel_meta_info};
 use crate::scan::{SIFT_GORD_PIN_MAX, SiftColZoneTestC};
 use crate::store_ops::sift_f1_att_leaf;
 use sift_pg_agg_exec::expr_str::CSiftAggCol;
@@ -107,7 +107,6 @@ pub(super) struct SiftStoreQualsC {
 #[derive(Copy, Clone, Debug)]
 pub(super) struct UCol {
     pub att: i16,
-    pub leaf: c_int,
     pub typid: u32,
 }
 
@@ -117,7 +116,6 @@ pub(super) struct WalkHost {
     pub heap: *mut c_void,
     pub index: *mut c_void,
     pub snapshot: *mut c_void,
-    pub leaf: c_int,
     pub heap_att: i16,
     pub typid: u32,
     pub collid: u32,
@@ -315,7 +313,6 @@ pub(super) unsafe fn ucol_add(p: &mut WalkHost, att: i16) -> Result<bool, SiftEr
     unsafe { call3(4, &mut rtd)? };
     p.ucol.push(UCol {
         att,
-        leaf,
         typid: rtd.u32s[0],
     });
     p.ucol_leaf.push(leaf);

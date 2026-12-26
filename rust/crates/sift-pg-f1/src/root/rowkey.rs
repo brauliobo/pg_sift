@@ -8,12 +8,12 @@ use core::sync::atomic::Ordering;
 use sift_host::SiftError;
 
 use crate::abi::pg_req::{SiftF1APgReq, pg_rs_call};
-use crate::root::a3_ops::{
+use crate::root::am::{sift_col_format_minor, stmt_cid_impl};
+use crate::root::pg_callbacks::{
     NO_LOCK, call3, call3_infallible, list_free, list_len, list_nth_oid, opt_str, pg_notice,
     rel_meta_info, xid_op,
 };
-use crate::root::a3_rk_tl::{DeadKeysReq, rk_add_point_tid_rs, rk_check_column_rs};
-use crate::root::am::{sift_col_format_minor, stmt_cid_impl};
+use crate::root::tombstone_vacuum::{DeadKeysReq, rk_add_point_tid_rs, rk_check_column_rs};
 use crate::track::{INVALID_OID, sift_col_track_ctid};
 
 use crate::abi::bm::SIFT_COL_FORMAT_PRESENCE;

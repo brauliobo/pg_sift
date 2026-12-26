@@ -169,8 +169,7 @@ fn dir_fault_match(after: bool) -> bool {
     if crash_dir == 0 {
         return false;
     }
-    // SAFETY: queries backend process role from PG C helper.
-    if unsafe { sift_f1c_test_is_bgworker() } != sift_test_crash_worker.load(Ordering::Relaxed) {
+    if sift_f1c_test_is_bgworker() != sift_test_crash_worker.load(Ordering::Relaxed) {
         return false;
     }
     let updates = sift_test_dir_updates.load(Ordering::Relaxed);
@@ -197,8 +196,7 @@ fn dir_wait() {
 #[cfg(feature = "testing")]
 pub extern "C" fn sift_store_space_test_point(phase: i32) {
     if sift_test_space_crash.load(Ordering::Relaxed) == phase {
-        // SAFETY: invokes test fault-injection SIGKILL helper.
-        unsafe { sift_f1c_test_sigkill(0, 0, phase, 0) };
+        sift_f1c_test_sigkill(0, 0, phase, 0);
     }
 }
 
@@ -331,8 +329,7 @@ pub extern "C" fn sift_store_clear_test_point() {
     if crash_clear == 0 {
         return;
     }
-    // SAFETY: queries backend process role from PG C helper.
-    let is_bgw = unsafe { sift_f1c_test_is_bgworker() };
+    let is_bgw = sift_f1c_test_is_bgworker();
     if is_bgw != sift_test_crash_worker.load(Ordering::Relaxed) {
         return;
     }
@@ -340,6 +337,5 @@ pub extern "C" fn sift_store_clear_test_point() {
     if clears != crash_clear {
         return;
     }
-    // SAFETY: invokes test fault-injection SIGKILL helper.
-    unsafe { sift_f1c_test_sigkill(0, 4, clears, 0) };
+    sift_f1c_test_sigkill(0, 4, clears, 0);
 }

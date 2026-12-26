@@ -18,13 +18,13 @@ use sift_host::SiftError;
 
 use crate::abi::src::{SiftAggInputC, SiftF1SrcC};
 use crate::abi::ws::{
-    CASHOID, SAGG_C_BOOL, SAGG_C_DATUM, SAGG_C_F64, SAGG_C_I32, SAGG_C_I64, SAGG_C_TEXT, SCL_ARRAY,
-    SCL_SCALAR, SCV_CODE, SCV_F64, SCV_I32, SCV_I64, SIFT_AGG_JLEAF_VATT, SIFT_AGG_SCORE_ATTNO,
-    SIFT_F1_JSON_HELD, SIFT_F1_JSON_NUM_MATCH, SIFT_F1_JSON_PRESENT, SIFT_F1_JSON_TYPE,
-    SIFT_F1_JSON_VALUE, SIFT_SRC_MAX_BOUNDS, SIFT_VEC_ALIGN, SIFT_VEC_PAD, SVEC_BOOL, SVEC_DATUM,
-    SVEC_F64, SVEC_I32, SVEC_I64, SVEC_NUM64, SVEC_STRVIEW, SiftF1ElemSpecC, SiftF1RangeC,
-    SiftF1RelC, SiftF1ScanC, SiftF1SrcElemsC, SiftSrcBoundC, SiftStoreAttC, SiftStoreSchemaC,
-    SiftStoreStatsC, SiftStrViewC, SiftVexprMaskInC, TYPTYPE_ENUM, r3_a_allocset_create,
+    CASHOID, JSON_LEAF_ATTR_BASE, PG_ENUM_TYPE_KIND, SAGG_C_BOOL, SAGG_C_DATUM, SAGG_C_F64,
+    SAGG_C_I32, SAGG_C_I64, SAGG_C_TEXT, SCL_ARRAY, SCL_SCALAR, SCV_CODE, SCV_F64, SCV_I32,
+    SCV_I64, SIFT_AGG_SCORE_ATTNO, SIFT_F1_JSON_HELD, SIFT_F1_JSON_NUM_MATCH, SIFT_F1_JSON_PRESENT,
+    SIFT_F1_JSON_TYPE, SIFT_F1_JSON_VALUE, SIFT_SRC_MAX_BOUNDS, SIFT_VEC_ALIGN, SIFT_VEC_PAD,
+    SVEC_BOOL, SVEC_DATUM, SVEC_F64, SVEC_I32, SVEC_I64, SVEC_NUM64, SVEC_STRVIEW, SiftF1ElemSpecC,
+    SiftF1RangeC, SiftF1RelC, SiftF1ScanC, SiftF1SrcElemsC, SiftSrcBoundC, SiftStoreAttC,
+    SiftStoreSchemaC, SiftStoreStatsC, SiftStrViewC, SiftVexprMaskInC, r3_a_allocset_create,
     r3_a_att_opfamily_try, r3_a_col_type_of_oid, r3_a_delta_close_try, r3_a_delta_open_try,
     r3_a_expr_type_try, r3_a_expr_var_attno, r3_a_f1_close_pg_try, r3_a_f1_found_leaf_try,
     r3_a_f1_idx_reader_ptr, r3_a_f1_init_source_base, r3_a_f1_open_estate, r3_a_f1_owns_rel_try,
@@ -99,10 +99,10 @@ const fn vec_class(vt: c_int) -> c_int {
 
 #[inline]
 unsafe fn doc_leaf(lay: &SiftSrcLayoutC, att: c_int) -> *const SiftSrcLeafC {
-    if att < SIFT_AGG_JLEAF_VATT || vatt_is_json(att) {
+    if att < JSON_LEAF_ATTR_BASE || vatt_is_json(att) {
         return ptr::null();
     }
-    let idx = att - SIFT_AGG_JLEAF_VATT;
+    let idx = att - JSON_LEAF_ATTR_BASE;
     if idx < 0 || idx >= lay.nleaves {
         return ptr::null();
     }
@@ -121,7 +121,7 @@ pub unsafe extern "C" fn sift_f1_att_leaf(
 ) -> *const SiftSrcLeafC {
     // SAFETY: `lay` is valid.
     let lay_ref = unsafe { &*lay };
-    if att >= SIFT_AGG_JLEAF_VATT {
+    if att >= JSON_LEAF_ATTR_BASE {
         // SAFETY: `lay_ref` is valid.
         let found = unsafe { doc_leaf(lay_ref, att) };
         // SAFETY: C-ABI pointer/struct invariants upheld by caller and host bridge.
@@ -293,7 +293,7 @@ unsafe fn datum_by_value(l: &SiftSrcLeafC, typid: u32) -> Result<bool, SiftError
             // SAFETY: queries `get_typtype` via `SIFT_HOST_TRY`.
             unsafe { r3_a_get_typtype_try(base, &mut tt, eb) }
         })?;
-        if tt == TYPTYPE_ENUM {
+        if tt == PG_ENUM_TYPE_KIND {
             return Ok(true);
         }
     }
@@ -684,7 +684,7 @@ pub unsafe fn sift_rs_f1_leaf_holds(
             if !unsafe { leaf_serves(&*l, typid, cls)? } {
                 return Ok(false);
             }
-            if att >= SIFT_AGG_JLEAF_VATT {
+            if att >= JSON_LEAF_ATTR_BASE {
                 return Ok(true);
             }
             // SAFETY: zero-init `SiftSrcStatsC`.

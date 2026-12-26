@@ -13,18 +13,19 @@ use sift_host::SiftError;
 
 use crate::abi::src::SiftF1SrcC;
 use crate::abi::ws::{
-    SCL_SCALAR, SCV_CODE, SCV_F64, SCV_I32, SIFT_F1_JSON_NUM_MATCH, SIFT_F1_JSON_PRESENT,
-    SIFT_F1_JSON_TYPE, SIFT_F1_JSON_VALUE, SIFT_SRC_DICT_ENTRY, SVEC_BOOL, SVEC_DATUM, SVEC_F64,
-    SVEC_I32, SVEC_I64, SVEC_NUM64, SVEC_STRVIEW, SiftAggBatchC, SiftAggGranCountsC, SiftSrcDictC,
-    SiftSrcVecC, SiftStrViewC, TYPTYPE_ENUM, r3_a_agg_in_vec_fill, r3_a_cstring_to_text_datum_try,
-    r3_a_cube_offer_try, r3_a_delta_changes_try, r3_a_delta_next_try, r3_a_f4_datum, r3_a_f8_datum,
-    r3_a_get_attname_try, r3_a_get_base_type_try, r3_a_get_typtype_try, r3_a_numeric_datum_try,
-    r3_a_rd_pruned_try, r3_a_rd_read_try, r3_a_rd_split_try, r3_a_rd_tids_try,
-    r3_a_rd_vet_needed_try, r3_a_src_bridge_unit_try, r3_a_src_fetch_row_try,
-    r3_a_src_fill_docs_try, r3_a_src_filter_key_try, r3_a_src_filter_types_try,
-    r3_a_src_put_f8_int_try, r3_a_src_put_num_match_try, r3_a_src_read_presence_try,
-    r3_a_src_read_types_try, r3_a_src_text_pass_try, r3_a_src_tid_narrow_try, r3_a_srcdict_get_try,
-    r3_a_vexpr_filter_try, sift_r3_mcxt_reset,
+    PG_ENUM_TYPE_KIND, SCL_SCALAR, SCV_CODE, SCV_F64, SCV_I32, SIFT_F1_JSON_NUM_MATCH,
+    SIFT_F1_JSON_PRESENT, SIFT_F1_JSON_TYPE, SIFT_F1_JSON_VALUE, SIFT_SRC_DICT_ENTRY, SVEC_BOOL,
+    SVEC_DATUM, SVEC_F64, SVEC_I32, SVEC_I64, SVEC_NUM64, SVEC_STRVIEW, SiftAggBatchC,
+    SiftAggGranCountsC, SiftSrcDictC, SiftSrcVecC, SiftStrViewC, r3_a_agg_in_vec_fill,
+    r3_a_cstring_to_text_datum_try, r3_a_cube_offer_try, r3_a_delta_changes_try,
+    r3_a_delta_next_try, r3_a_f4_datum, r3_a_f8_datum, r3_a_get_attname_try,
+    r3_a_get_base_type_try, r3_a_get_typtype_try, r3_a_numeric_datum_try, r3_a_rd_pruned_try,
+    r3_a_rd_read_try, r3_a_rd_split_try, r3_a_rd_tids_try, r3_a_rd_vet_needed_try,
+    r3_a_src_bridge_unit_try, r3_a_src_fetch_row_try, r3_a_src_fill_docs_try,
+    r3_a_src_filter_key_try, r3_a_src_filter_types_try, r3_a_src_put_f8_int_try,
+    r3_a_src_put_num_match_try, r3_a_src_read_presence_try, r3_a_src_read_types_try,
+    r3_a_src_text_pass_try, r3_a_src_tid_narrow_try, r3_a_srcdict_get_try, r3_a_vexpr_filter_try,
+    sift_r3_mcxt_reset,
 };
 use crate::common::err_from_buf;
 use crate::common::pg_alloc_aligned as pg_alloc;
@@ -429,7 +430,7 @@ unsafe fn datum_of(
             })?;
             // SAFETY: `v.data` covers `r`.
             let iv = unsafe { src_int(v.data, l.vtype, r) };
-            if tt == TYPTYPE_ENUM {
+            if tt == PG_ENUM_TYPE_KIND {
                 Ok((iv as u32) as usize)
             } else {
                 Ok(iv as usize)

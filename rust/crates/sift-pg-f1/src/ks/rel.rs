@@ -22,7 +22,7 @@ const SIFT_DROP_PAGE_EVENTS: usize = 1024;
 /// C-ABI `SiftDropStats` matching `src/col/keystore/keystore.h` (80 bytes).
 #[repr(C)]
 #[derive(Debug)]
-pub struct CSiftDropStats {
+pub struct KeystoreDropStats {
     pub events: AtomicU64,
     pub owners: AtomicU64,
     pub deferred: AtomicU64,
@@ -35,11 +35,11 @@ pub struct CSiftDropStats {
     pub peak_bytes: AtomicU64,
 }
 
-const _: () = assert!(size_of::<CSiftDropStats>() == 80);
+const _: () = assert!(size_of::<KeystoreDropStats>() == 80);
 
 /// Global backend drop statistics (`extern SiftDropStats sift_drop_stats;` in `keystore.h`).
 #[unsafe(no_mangle)]
-pub static sift_drop_stats: CSiftDropStats = CSiftDropStats {
+pub static sift_drop_stats: KeystoreDropStats = KeystoreDropStats {
     events: AtomicU64::new(0),
     owners: AtomicU64::new(0),
     deferred: AtomicU64::new(0),

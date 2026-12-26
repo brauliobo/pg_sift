@@ -28,7 +28,7 @@ use crate::table::col::gorder_dec::sift_cgord_decode_keys;
 use crate::table::col::gquant::sift_gq_kmax;
 use crate::table::host_helpers::host_alloc;
 
-use crate::leaf::leaf_b1::sift_r3_call_tid_cb;
+use crate::leaf::segment_callbacks::sift_r3_call_tid_cb;
 
 #[inline]
 unsafe fn seg_gord_dir_first(g: &GOrdLeafC, c: u32) -> i64 {

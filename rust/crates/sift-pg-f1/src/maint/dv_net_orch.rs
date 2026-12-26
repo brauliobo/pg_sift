@@ -25,7 +25,7 @@ use crate::bm25::consts::SIFT_SEG_DIRTY;
 use crate::consts::SIFT_MAX_EXTENTS;
 use crate::dml::scan_reader::SIFT_COL_UNIT_MAX_ROWS;
 
-use sift_abi::ffi::CSiftExtent as SiftExtentC;
+use sift_abi::ffi::CSiftExtent;
 
 /// Rust-managed `DvSettle` (replaces `struct DvSettle` in `dvfold.c`).
 #[derive(Debug)]
@@ -276,14 +276,14 @@ pub(crate) unsafe extern "C" fn sift_rs_dv_settle_fold_rec(
 /// `list_out[..nold+nadd]`, `rel_out[..nold+1]`).
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_net_split_extents(
-    old_ext: *const SiftExtentC,
+    old_ext: *const CSiftExtent,
     nold: u32,
     keep_pages: u32,
-    add_ext: *const SiftExtentC,
+    add_ext: *const CSiftExtent,
     nadd: c_int,
-    list_out: *mut SiftExtentC,
+    list_out: *mut CSiftExtent,
     nlist_out: *mut c_int,
-    rel_out: *mut SiftExtentC,
+    rel_out: *mut CSiftExtent,
     nrel_out: *mut c_int,
     blocks_out: *mut u64,
 ) -> bool {
@@ -296,7 +296,7 @@ pub unsafe fn sift_rs_net_split_extents(
         left -= n;
         if n > 0 {
             unsafe {
-                *list_out.add(nlist) = SiftExtentC {
+                *list_out.add(nlist) = CSiftExtent {
                     start: ex.start,
                     nblocks: n,
                 };
@@ -305,7 +305,7 @@ pub unsafe fn sift_rs_net_split_extents(
         }
         if n < ex.nblocks {
             unsafe {
-                *rel_out.add(nrel) = SiftExtentC {
+                *rel_out.add(nrel) = CSiftExtent {
                     start: ex.start + n,
                     nblocks: ex.nblocks - n,
                 };

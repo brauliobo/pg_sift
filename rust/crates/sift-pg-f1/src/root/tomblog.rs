@@ -13,12 +13,12 @@ use sift_host::SiftError;
 use crate::abi::bm::SiftConnStampC;
 use crate::abi::pg_req::{SiftF1APgReq, pg_rs_call};
 use crate::conn::{SIFT_TOMB_KEYADD, SIFT_TOMB_KEYCHG};
-use crate::root::a3_ops::{
+use crate::root::pg_callbacks::{
     ERRCODE_OBJ_NOT_IN_PREREQ, call3, dir_read_snap, dir_version, mcxt_allocated, mcxt_switch,
     pg_error, rel_exists, rel_meta_info, snap_version,
 };
-use crate::root::a3_rk_tl::tl_vacuum_exec_rs;
 use crate::root::supersede::tombs_flush_impl;
+use crate::root::tombstone_vacuum::tl_vacuum_exec_rs;
 use crate::track::{SIFT_TOMB_LOCK, SiftTombC};
 use sift_maint::tomb_ops::{SIFT_TOMB_DVEC, SIFT_TOMB_DVEC_BODY};
 

@@ -28,7 +28,7 @@ pub(super) use crate::abi::consts::SIFT_BUDGET_MAINT_MEM;
 
 pub use crate::seg::vers_live::SiftColVerSumC;
 
-pub(super) use crate::leaf::leaf_b1::{
+pub(super) use crate::leaf::segment_callbacks::{
     sift_r3_bulkdelete_stats_add, sift_r3_call_dead_cb, sift_r3_call_found_cb,
     sift_r3_call_freeze_cb, sift_r3_cunit_row_keys, sift_r3_mark_dirty_clear,
 };

@@ -26,7 +26,7 @@ use crate::engine::{sift_rs_eng_int_bound_narrow, sift_rs_eng_strat_range};
 use crate::r3_aex_ffi::agg_abi::{CSiftAggScanStats, CSiftAggSpec};
 use crate::r3_aex_ffi::group_topk::CSiftAggTopKItem;
 use crate::r3_aex_ffi::topn_rows::sift_agg_rows_bound;
-use crate::root::a3_ops::{
+use crate::root::pg_callbacks::{
     call3, call3_infallible, cur_mcxt, list_len, list_nth_ptr, mcxt_reset, mcxt_switch, palloc_cur,
     rel_meta_info,
 };
@@ -95,7 +95,7 @@ pub(super) unsafe fn rows_shape(spec: &CSiftAggSpec) -> Result<SiftF1GWalkShapeC
 struct RowsFoldCtx {
     rows: *mut c_void,
     totals: *mut c_void,
-    fold: *mut c_void,
+    fold: core::cell::Cell<*mut c_void>,
 }
 
 unsafe extern "C" fn rows_emit_tramp(
@@ -108,7 +108,7 @@ unsafe extern "C" fn rows_emit_tramp(
         pg_rs_call(ptr::null_mut(), |eb| {
             crate::ffi_guard!(eb, {
                 let f = &*arg.cast::<RowsFoldCtx>();
-                let mut rt = SiftF1APgReq::sub(0).i(1, 3).i(2, 4).p(0, f.fold);
+                let mut rt = SiftF1APgReq::sub(0).i(1, 3).i(2, 4).p(0, f.fold.get());
                 f1a2_try(3, &mut rt)?;
                 let mut ru = SiftF1APgReq::sub(0)
                     .i(1, 4)
@@ -255,7 +255,6 @@ pub(crate) unsafe extern "C" fn sift_cpg_gord_op(
                         heap,
                         index,
                         snapshot: snap,
-                        leaf,
                         heap_att,
                         typid: unsafe { (*sh.key.add(sh.lead as usize)).typid },
                         collid,
@@ -604,7 +603,7 @@ pub(crate) unsafe extern "C" fn sift_cpg_gord_op(
                     let mut emit = RowsFoldCtx {
                         rows,
                         totals,
-                        fold: ptr::null_mut(),
+                        fold: core::cell::Cell::default(),
                     };
                     let mut a = SiftSrcFoldArgsC {
                         spec: c.p[1],
@@ -643,7 +642,7 @@ pub(crate) unsafe extern "C" fn sift_cpg_gord_op(
                     let fold = unsafe {
                         super::pg_hyb_scope::create_fold(cx.cast(), c"sift f1 rows fold", &mut a)?
                     };
-                    emit.fold = fold;
+                    emit.fold.set(fold);
 
                     let mut hs_box: Option<Box<HeadSink>> = None;
                     if totals.is_null() && star.is_null() && next_chunk == 0 {

@@ -114,7 +114,7 @@ unsafe fn verify_gorder(
         )));
     }
 
-    let mut next = (SIFT_CGORD_HDR as u64) + u64::from(gr.hdr.chunks) * (SIFT_CGORD_DIRENT as u64);
+    let mut next = SIFT_CGORD_HDR + u64::from(gr.hdr.chunks) * SIFT_CGORD_DIRENT;
     let vchunks = gr.hdr.values.div_ceil(gr.hdr.crows);
     let mut pf = 0i64;
     for c in 0..gr.hdr.chunks {

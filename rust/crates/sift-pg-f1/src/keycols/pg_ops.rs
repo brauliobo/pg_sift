@@ -12,7 +12,7 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use crate::col::pg_prim::CpgCall;
 use crate::keycols::KeycolsRelInfoC;
 use crate::keycols::gorder_point::GORD_AUTO_ROWS;
-use crate::leaf::leaf_b1::{b1_op, b1_q};
+use crate::leaf::segment_callbacks::{b1_op, b1_q};
 use crate::table::col::api::{SiftColDef, SiftColSchema};
 use crate::table::col::gorder_meta::{sift_cgord_leaf_ok, sift_cgord_leaf_time};
 
@@ -381,7 +381,7 @@ pub(crate) unsafe fn sift_r3_kc_opt_flags(
     arrlen_mode: *mut c_int,
     has_scope: *mut bool,
 ) {
-    let (sc, c) = crate::f1_cpg_q!(b1_q, 4, p[0] = index);
+    let (sc, c) = crate::f1_cpg_q!(@pair b1_q, 4, p[0] = index);
     // SAFETY: valid out pointers.
     unsafe {
         *key_order_auto = c.b[0];

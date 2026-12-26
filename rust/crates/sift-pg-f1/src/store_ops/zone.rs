@@ -324,10 +324,10 @@ pub(crate) unsafe fn f1_star_prunes_impl(
     if index.is_null() || star.is_null() {
         return Ok(());
     }
-    const MAX_PUSH: usize = SIFT_STAR_MAX_DIMS * SIFT_STAR_MAX_KEYS;
-    let mut att: [c_int; MAX_PUSH] = [0; MAX_PUSH];
+    const MAX_ZONE_PUSHES: usize = SIFT_STAR_MAX_DIMS * SIFT_STAR_MAX_KEYS;
+    let mut att: [c_int; MAX_ZONE_PUSHES] = [0; MAX_ZONE_PUSHES];
     // SAFETY: zero-init `SiftStarPushC` array.
-    let mut push: [SiftStarPushC; MAX_PUSH] = unsafe { core::mem::zeroed() };
+    let mut push: [SiftStarPushC; MAX_ZONE_PUSHES] = unsafe { core::mem::zeroed() };
     let mut np: c_int = 0;
     // SAFETY: queries star attr pushes via `SIFT_HOST_TRY`.
     // SAFETY: C-ABI pointer/struct invariants upheld by caller and host bridge.

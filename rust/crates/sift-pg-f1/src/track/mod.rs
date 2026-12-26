@@ -1,14 +1,15 @@
 //! Format 1 change tracking (`src/col/f1/track/{dv,rows,track,drop}.c` cutover).
 
-pub mod b2_drop;
-pub mod b2_drop_worker;
-pub mod b2_dv_rows;
-pub mod b2_trk;
+pub mod orphan_queue;
+pub mod orphan_worker;
+pub use orphan_worker as b2_drop_worker;
 pub mod drop;
 pub mod dv;
+pub mod row_changes;
 pub mod rows;
 #[allow(clippy::module_inception)]
 pub mod track;
+pub mod transaction_hooks;
 
 use core::ffi::{c_int, c_void};
 use core::mem::{offset_of, size_of};
@@ -127,7 +128,7 @@ pub const fn tid_to_key(blk: u32, off: u16) -> u64 {
 pub use crate::col::am::tramps_c::sift_col_track_ctid;
 pub use crate::root::rowkey::sift_col_track_on;
 
-pub(crate) use b2_trk::{
+pub(crate) use transaction_hooks::{
     sift_r3_trk_async_maint_ok, sift_r3_trk_baseline, sift_r3_trk_can_reuse_origin,
     sift_r3_trk_catmemo_begin, sift_r3_trk_catmemo_slot, sift_r3_trk_catmemo_valid,
     sift_r3_trk_check_err, sift_r3_trk_check_rowkey_valid, sift_r3_trk_current_xid,

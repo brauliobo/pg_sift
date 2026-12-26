@@ -32,13 +32,13 @@ use crate::track::{
 use crate::abi::consts::{ACCESS_EXCLUSIVE_LOCK, ACCESS_SHARE_LOCK};
 use crate::col::track::hear::SHARE_ROW_EXCLUSIVE_LOCK;
 
-const TRACK_MEMO_N: usize = 8;
+const TRACKED_RELATION_SLOTS: usize = 8;
 
 #[unsafe(no_mangle)]
 pub static sift_catalog_memo_hits: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Copy, Clone)]
-struct TrackMemoEntry {
+struct RelationTrackMemo {
     heap: u32,
     index: u32,
     memo_gen: u64,
@@ -47,7 +47,7 @@ struct TrackMemoEntry {
     witness: [u32; 2],
 }
 
-impl TrackMemoEntry {
+impl RelationTrackMemo {
     const fn empty() -> Self {
         Self {
             heap: 0,
@@ -60,17 +60,17 @@ impl TrackMemoEntry {
     }
 }
 
-struct TrackGlobals {
-    memo: [TrackMemoEntry; TRACK_MEMO_N],
+struct BackendTrackingState {
+    memo: [RelationTrackMemo; TRACKED_RELATION_SLOTS],
     ring_buf: [u64; 4], // opaque backing for SiftCatMemo (16 bytes)
     asked: u32,
     asked_at: i64,
 }
 
-impl TrackGlobals {
+impl BackendTrackingState {
     const fn new() -> Self {
         Self {
-            memo: [TrackMemoEntry::empty(); TRACK_MEMO_N],
+            memo: [RelationTrackMemo::empty(); TRACKED_RELATION_SLOTS],
             ring_buf: [0; 4],
             asked: INVALID_OID,
             asked_at: 0,
@@ -78,11 +78,11 @@ impl TrackGlobals {
     }
 }
 
-struct SyncGlobals(UnsafeCell<TrackGlobals>);
+struct SyncGlobals(UnsafeCell<BackendTrackingState>);
 // SAFETY: Postgres backend is single-threaded.
 unsafe impl Sync for SyncGlobals {}
 
-static TRACK_G: SyncGlobals = SyncGlobals(UnsafeCell::new(TrackGlobals::new()));
+static TRACK_G: SyncGlobals = SyncGlobals(UnsafeCell::new(BackendTrackingState::new()));
 
 fn channel_read(heap: *mut c_void, index: *mut c_void) -> Result<([bool; 2], [u32; 2]), SiftError> {
     let mut h = [HearC::default(); 2];
@@ -186,9 +186,10 @@ fn track_state(
     };
     // SAFETY: `ring` is the same SiftCatMemo passed to `begin`.
     if unsafe { sift_r3_trk_catmemo_valid(ring, memo_gen) } {
-        // SAFETY: returns slot in `0..TRACK_MEMO_N`.
-        let slot = unsafe { sift_r3_trk_catmemo_slot(ring, TRACK_MEMO_N as c_int) } as usize;
-        g.memo[slot % TRACK_MEMO_N] = TrackMemoEntry {
+        // SAFETY: returns slot in `0..TRACKED_RELATION_SLOTS`.
+        let slot =
+            unsafe { sift_r3_trk_catmemo_slot(ring, TRACKED_RELATION_SLOTS as c_int) } as usize;
+        g.memo[slot % TRACKED_RELATION_SLOTS] = RelationTrackMemo {
             heap: heap_oid,
             index: idx_oid,
             memo_gen,

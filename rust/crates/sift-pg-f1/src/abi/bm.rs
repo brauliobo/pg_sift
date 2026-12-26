@@ -135,7 +135,7 @@ pub use crate::core::spool::SIFT_ESET_ROWS;
 pub const SIFT_BLOB_MIN: usize = 8192;
 pub const SIFT_BLOB_MEM: usize = 262_144;
 pub use crate::abi::consts::SIFT_BUDGET_MAINT_MEM;
-pub const SIFT_MEM_SOFT: c_int = 1;
+pub const SOFT_MEMORY_PRESSURE: c_int = 1;
 
 pub const SIFT_HLL_HDR: usize = 8;
 pub const SIFT_HLL_M: usize = 1 << 14;
@@ -259,7 +259,7 @@ pub use crate::pg::externs::{
     sift_host_pg_mcxt_delete as sift_r3_mcxt_delete, sift_host_pg_mcxt_reset as sift_r3_mcxt_reset,
 };
 
-pub(crate) use crate::leaf::leaf_b1::{
+pub(crate) use crate::leaf::segment_callbacks::{
     sift_r3_fill_batch, sift_r3_fill_scope_journals, sift_r3_fill_scope_stamp, sift_r3_fill_stamp,
     sift_r3_first_unit_cb, sift_r3_live_write, sift_r3_mcxt_create, sift_r3_mem_assert_within,
     sift_r3_mem_init_sub, sift_r3_mem_pressure, sift_r3_mem_rebase, sift_r3_own, sift_r3_si_init,

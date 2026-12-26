@@ -36,7 +36,7 @@ use crate::engine::{
 use crate::host::sift_agg_class;
 use crate::pagg::reader_preagg::SiftSrcPreaggC;
 use crate::r3_aex_ffi::agg_abi::{CSiftAggCall, CSiftAggScanStats, CSiftAggSpec};
-use crate::root::a3_ops::{cur_mcxt, list_len, list_nth_ptr, mcxt_switch, palloc_cur};
+use crate::root::pg_callbacks::{cur_mcxt, list_len, list_nth_ptr, mcxt_switch, palloc_cur};
 use crate::root::scan_sample_exports::sift_rs_eng_dc_cmp_op;
 use crate::shred::sift_like_parse;
 use crate::store_ops::{sift_f1_att_leaf, sift_f1_reader_of};

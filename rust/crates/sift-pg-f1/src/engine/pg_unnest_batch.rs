@@ -31,7 +31,7 @@ use crate::host::sift_unnest_count_bits;
 use crate::r3_aex_ffi::unnest_leaf_ffi::sift_agg_unnest_cardinality;
 use crate::r3_aex_ffi::unnest_plan_ffi::sift_un_fn_late;
 use crate::r3_aex_ffi::unnest_test::CSiftAggStreamIn;
-use crate::root::a3_ops::{
+use crate::root::pg_callbacks::{
     call3, cur_mcxt, list_len, list_nth_ptr, mcxt_reset, mcxt_switch, palloc_cur,
 };
 use crate::store_ops::elem::sift_f1_source_units;
@@ -43,7 +43,7 @@ use sift_pg_agg_exec::{
 };
 
 use super::NO_GATHER;
-use super::unnest_exec::SIFT_UN_BATCH;
+use super::unnest_exec::UNNEST_BATCH_ROWS;
 
 #[inline]
 fn to_sift_vec(v: CSiftVec) -> SiftVecC {
@@ -574,7 +574,7 @@ pub(super) unsafe fn un_op_batch(op: c_int, c: *mut CpgCall, eb: *mut SiftErrBuf
                                 &mut cur,
                                 u.pidx,
                                 u.eidx,
-                                SIFT_UN_BATCH,
+                                UNNEST_BATCH_ROWS,
                                 fallback,
                             )
                         };

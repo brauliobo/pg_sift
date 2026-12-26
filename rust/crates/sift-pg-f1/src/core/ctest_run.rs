@@ -10,11 +10,12 @@ use sift_host::SiftError;
 use crate::c_host::CAbiHost;
 use crate::core::chunk::{decode_chunk_i64_inner, decode_strs_inner, istr_split_slice};
 use crate::core::ctest::{
+    COL_TEST_IS_NULL, COL_TEST_LUT, COL_TEST_NON_NULL, COL_TEST_NONE, COL_TEST_NOT_NULL,
+    COL_TEST_NOT_RANGE, COL_TEST_NOT_SET, COL_TEST_RANGE, COL_TEST_SET, COL_TEST_STRS,
     SIFT_COLOP_CONTAINS, SIFT_COLOP_EQ, SIFT_COLOP_GE, SIFT_COLOP_GT, SIFT_COLOP_ICONTAINS,
     SIFT_COLOP_IN, SIFT_COLOP_LE, SIFT_COLOP_LT, SIFT_COLOP_NE, SIFT_COLOP_NOTCONTAINS,
-    SIFT_COLOP_NOTIN, SIFT_COLOP_SUFFIX, SIFT_CT_ISNULL, SIFT_CT_LUT, SIFT_CT_NONE,
-    SIFT_CT_NONNULL, SIFT_CT_NOTNULL, SIFT_CT_NRANGE, SIFT_CT_NSET, SIFT_CT_RANGE, SIFT_CT_SET,
-    SIFT_CT_STRS, SiftCStrSetC, SiftCTestC, SiftColPredC, col_nwords, cstrset_has, key_matches,
+    SIFT_COLOP_NOTIN, SIFT_COLOP_SUFFIX, SiftCStrSetC, SiftCTestC, SiftColPredC, col_nwords,
+    cstrset_has, key_matches,
 };
 use crate::core::{
     SIFT_COLENC_CC, SIFT_COLENC_CONST, SIFT_COLENC_ISTR, SiftCChunkC, bit_test, str_prefix,
@@ -201,7 +202,7 @@ fn istr_candidates(
 
 fn chunk_strs_inner(t: &SiftCTestC, c: &SiftCChunkC, tmp: &mut [u64]) -> Result<(), SiftError> {
     tmp.fill(0);
-    // SAFETY: `t.pred` is non-null for `SIFT_CT_STRS`.
+    // SAFETY: `t.pred` is non-null for `COL_TEST_STRS`.
     let p = unsafe { &*t.pred };
     let op = (match p.op as u32 {
         SIFT_COLOP_NE => SIFT_COLOP_EQ,
@@ -354,9 +355,9 @@ pub unsafe extern "C" fn sift_rs_ctest_run(
             // SAFETY: `cr.nulls` holds `cw` readable words.
             Some(unsafe { slice::from_raw_parts(cr.nulls, cw) })
         };
-        let mut negate = tr.kind == SIFT_CT_NRANGE
-            || tr.kind == SIFT_CT_NSET
-            || (tr.kind == SIFT_CT_STRS && !tr.pred.is_null() && {
+        let mut negate = tr.kind == COL_TEST_NOT_RANGE
+            || tr.kind == COL_TEST_NOT_SET
+            || (tr.kind == COL_TEST_STRS && !tr.pred.is_null() && {
                 // SAFETY: `tr.pred` is valid.
                 let op = unsafe { (*tr.pred).op };
                 (op as u32) == SIFT_COLOP_NE
@@ -365,11 +366,11 @@ pub unsafe extern "C" fn sift_rs_ctest_run(
             });
 
         match tr.kind {
-            SIFT_CT_NONE => {
+            COL_TEST_NONE => {
                 bslice.fill(0);
                 return Ok(());
             }
-            SIFT_CT_ISNULL => {
+            COL_TEST_IS_NULL => {
                 if let Some(ns) = nulls {
                     for w in 0..cw {
                         bslice[w] &= ns[w];
@@ -380,7 +381,7 @@ pub unsafe extern "C" fn sift_rs_ctest_run(
                 }
                 return Ok(());
             }
-            SIFT_CT_NONNULL | SIFT_CT_NOTNULL => {
+            COL_TEST_NON_NULL | COL_TEST_NOT_NULL => {
                 if let Some(ns) = nulls {
                     for w in 0..cw {
                         bslice[w] &= !ns[w];
@@ -391,7 +392,7 @@ pub unsafe extern "C" fn sift_rs_ctest_run(
             _ => {}
         }
 
-        if tr.kind != SIFT_CT_STRS {
+        if tr.kind != COL_TEST_STRS {
             let mut m = 0u64;
             for &word in &bslice[..cw] {
                 m += u64::from(swar_popcount64(word));
@@ -437,13 +438,13 @@ pub unsafe extern "C" fn sift_rs_ctest_run(
         }
 
         let mut tmp = vec![0u64; nw];
-        if tr.kind == SIFT_CT_RANGE || tr.kind == SIFT_CT_NRANGE {
+        if tr.kind == COL_TEST_RANGE || tr.kind == COL_TEST_NOT_RANGE {
             chunk_range_inner(cr, tr.lo, tr.hi, &mut tmp)?;
-        } else if tr.kind == SIFT_CT_LUT {
+        } else if tr.kind == COL_TEST_LUT {
             chunk_lut_inner(tr, cr, &mut tmp)?;
-        } else if tr.kind == SIFT_CT_STRS {
+        } else if tr.kind == COL_TEST_STRS {
             chunk_strs_inner(tr, cr, &mut tmp)?;
-        } else if tr.kind == SIFT_CT_SET && !tr.chain && tr.nset <= SET_RANGES_MAX {
+        } else if tr.kind == COL_TEST_SET && !tr.chain && tr.nset <= SET_RANGES_MAX {
             // SAFETY: `tr.set` holds `tr.nset` sorted `i64`s.
             let set = unsafe { slice::from_raw_parts(tr.set, tr.nset as usize) };
             let mut one = vec![0u64; nw];
@@ -462,7 +463,7 @@ pub unsafe extern "C" fn sift_rs_ctest_run(
         } else {
             let mut keys = vec![0i64; cr.n as usize];
             decode_chunk_i64_inner(cr, &mut keys)?;
-            if tr.kind == SIFT_CT_SET && tr.chain {
+            if tr.kind == COL_TEST_SET && tr.chain {
                 for (i, &k) in keys.iter().enumerate() {
                     let x = (k as u64) ^ tr.chain_flip;
                     let b = x & 0u64.wrapping_sub(x);

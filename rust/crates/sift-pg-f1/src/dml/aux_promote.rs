@@ -43,7 +43,7 @@ use crate::tomb::entry::sift_lane_flag_sealed_pages;
 
 use crate::dml::common::sift_col_format_minor;
 
-use crate::store::space_ops_ext::sift_maint_switch_segments;
+use crate::store::space_relocation::sift_maint_switch_segments;
 
 #[inline]
 fn tbl_col_format_rs(vers: bool) -> c_int {

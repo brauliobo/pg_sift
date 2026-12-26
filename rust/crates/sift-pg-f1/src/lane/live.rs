@@ -513,10 +513,10 @@ impl LiveEmit {
     }
 
     pub(crate) fn emit_zeros(&mut self, mut len: u64, err: *mut SiftErrBuf) -> SiftStatus {
-        const ZERO: [u8; 256] = [0; 256];
+        const EMPTY_LIVE_BITMAP: [u8; 256] = [0; 256];
         while len > 0 {
-            let n = (len as usize).min(ZERO.len());
-            crate::try_status!(self.emit(&ZERO[..n], err));
+            let n = (len as usize).min(EMPTY_LIVE_BITMAP.len());
+            crate::try_status!(self.emit(&EMPTY_LIVE_BITMAP[..n], err));
             len -= n as u64;
         }
         SiftStatus::Ok

@@ -60,9 +60,9 @@ pub(crate) mod prelude {
 use self::prelude::*;
 
 #[allow(unused_imports)]
-pub(crate) use crate::tomb::ext_abi::{set_tomb_fmt_cb, size_of_page_edit};
+pub(crate) use crate::tomb::page_access::{set_tomb_fmt_cb, size_of_page_edit};
 #[allow(unused_imports)]
-pub(crate) use crate::tomb::ext_abi::{
+pub(crate) use crate::tomb::page_access::{
     sift_tomb_append, sift_tomb_append_many, sift_tomb_edit, sift_tomb_entries, sift_tomb_init,
     sift_tomb_new_segment, sift_tomb_peek_keys, sift_tomb_prepare_update, sift_tomb_release_update,
     sift_tomb_set_chan, sift_tomb_set_format, sift_tomb_set_keys, tomb_journal_dir_append,
@@ -78,7 +78,7 @@ pub(crate) use crate::tomb::rewrite::{
     swap_tomb_cb, tomb_append_seg_rs, tomb_jdir_append_rs, tomb_lock_seg_rs, tomb_prep_rs,
 };
 
-pub(crate) const SIFT_TOMB_DIR_LANE: usize = 1;
+pub(crate) use sift_f1_store::tomb::SIFT_TOMB_DIR_LANE;
 pub(crate) const SIFT_TOMB_MAGIC: u32 = 0x544F_4D42;
 pub(crate) const SIFT_TOMB_PAGE_INIT: usize = 8;
 pub(crate) const SIFT_TOMB_HDR_OFF: usize = 104;

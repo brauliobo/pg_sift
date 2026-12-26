@@ -4,11 +4,11 @@
 use crate::store::eng::prelude::*;
 #[allow(unused_imports)]
 use crate::store::eng::{
-    CSiftCZone, CSiftTblSeg, CSiftXWait, F1_SLICE_POINTS, PredKeys, SIFT_BOUND_COMPS,
-    SIFT_COLZ_INLINE, SIFT_COLZ_NAN, SIFT_COLZ_OVERFLOW, SIFT_CT_ISNULL, SIFT_CT_RANGE,
-    SIFT_CT_SET, SIFT_SEG_DIRTY, SIFT_SEG_XPENDING, SIFT_SEG_XSTAMP, SIFT_STAT_MAINT_ASKS,
-    SIFT_STAT_ROWS_DIRTY, SIFT_WRITE_SHARED, SIFT_XID_ABORTED, SIFT_XID_COMMITTED, SIFT_XID_OPEN,
-    SIFT_XSTAMP_OPEN_MAX, XST_ABORTED, XST_COMMITTED, XST_NONE, XST_OPEN, cseg_meta_query,
+    COL_TEST_IS_NULL, COL_TEST_RANGE, COL_TEST_SET, CSiftCZone, CSiftTblSeg, CSiftXWait,
+    F1_SLICE_POINTS, PredKeys, SIFT_BOUND_COMPS, SIFT_COLZ_INLINE, SIFT_COLZ_NAN,
+    SIFT_COLZ_OVERFLOW, SIFT_SEG_DIRTY, SIFT_SEG_XPENDING, SIFT_SEG_XSTAMP, SIFT_STAT_ROWS_DIRTY,
+    SIFT_WRITE_SHARED, SIFT_XID_ABORTED, SIFT_XID_COMMITTED, SIFT_XID_OPEN, SIFT_XSTAMP_OPEN_MAX,
+    STORE_MAINTENANCE_REQUESTS, XST_ABORTED, XST_COMMITTED, XST_NONE, XST_OPEN, cseg_meta_query,
     cseg_zone_rs, dirpart_arrange_rs, seg_xstamp_of, sift_col_unit_net_dead,
     sift_col_unit_net_rows, sift_colk_aim_rows, sift_colk_first_unit, sift_colk_heap_sbs,
     sift_colk_rows_within, sift_colk_run_rows, sift_colk_segment_bound, sift_colk_slice_bounds,
@@ -262,12 +262,13 @@ where
 {
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
-            let idx = match crate::store::host::open_idx_op(relid, true, PG_ACCESS_SHARE_LOCK, eb) {
-                Ok(v) => v,
-                Err(st) => return st,
-            };
+            let idx =
+                match crate::store::host::open_idx_op(relid, true, STORE_ACCESS_SHARE_LOCK, eb) {
+                    Ok(v) => v,
+                    Err(st) => return st,
+                };
             let st = f(idx, eb);
-            crate::store::host::close_idx_op(idx, PG_ACCESS_SHARE_LOCK, eb);
+            crate::store::host::close_idx_op(idx, STORE_ACCESS_SHARE_LOCK, eb);
             st
         });
     }
@@ -348,12 +349,12 @@ pub unsafe extern "C" fn sift_col_maint_tick(indexoid: u32, dirty_rows: i64) {
         pg_rs_call(ptr::null_mut(), |eb| {
             let open_close = |op_code: u32, eb2: *mut SiftErrBuf| -> Result<bool, SiftStatus> {
                 let idx =
-                    crate::store::host::open_idx_op(indexoid, false, PG_ACCESS_SHARE_LOCK, eb2)?;
+                    crate::store::host::open_idx_op(indexoid, false, STORE_ACCESS_SHARE_LOCK, eb2)?;
                 let mut fa = SiftF1PgArgs::default();
                 fa.n[0] = op_code;
                 fa.p[0] = idx;
                 let st = pg_op(18, &mut fa, eb2);
-                crate::store::host::close_idx_op(idx, PG_ACCESS_SHARE_LOCK, eb2);
+                crate::store::host::close_idx_op(idx, STORE_ACCESS_SHARE_LOCK, eb2);
                 if st.is_ok() { Ok(fa.b[0]) } else { Err(st) }
             };
             if sift_reads_pending(indexoid) {
@@ -371,7 +372,8 @@ pub unsafe extern "C" fn sift_col_maint_tick(indexoid: u32, dirty_rows: i64) {
                 return SiftStatus::Ok;
             }
             let idx =
-                match crate::store::host::open_idx_op(indexoid, false, PG_ACCESS_SHARE_LOCK, eb) {
+                match crate::store::host::open_idx_op(indexoid, false, STORE_ACCESS_SHARE_LOCK, eb)
+                {
                     Ok(v) => v,
                     Err(st) => return st,
                 };
@@ -386,18 +388,18 @@ pub unsafe extern "C" fn sift_col_maint_tick(indexoid: u32, dirty_rows: i64) {
                 fa.p[0] = idx;
                 let st2 = pg_op(18, &mut fa, eb);
                 if !st2.is_ok() {
-                    crate::store::host::close_idx_op(idx, PG_ACCESS_SHARE_LOCK, eb);
+                    crate::store::host::close_idx_op(idx, STORE_ACCESS_SHARE_LOCK, eb);
                     return st2;
                 }
                 ask = fa.b[0];
             }
             if ask {
-                sift_stat_add(SIFT_STAT_MAINT_ASKS, 1);
+                sift_stat_add(STORE_MAINTENANCE_REQUESTS, 1);
             }
             let mut ca = SiftF1PgArgs::default();
             ca.n[0] = 13;
             ca.p[0] = idx;
-            ca.i[0] = PG_ACCESS_SHARE_LOCK;
+            ca.i[0] = STORE_ACCESS_SHARE_LOCK;
             let _ = pg_op(18, &mut ca, eb);
             st
         });
@@ -446,11 +448,11 @@ pub(crate) unsafe extern "C" fn pred_keys_cb(
             }
             let mut t: SiftCTestC = core::mem::zeroed();
             sift_ctest_make(def.cast(), ptr::null_mut(), p, &mut t);
-            if t.kind == SIFT_CT_RANGE || t.kind == SIFT_CT_SET {
+            if t.kind == COL_TEST_RANGE || t.kind == COL_TEST_SET {
                 *lo = (*lo).max(t.lo);
                 *hi = (*hi).min(t.hi);
                 found = true;
-            } else if t.kind == SIFT_CT_ISNULL {
+            } else if t.kind == COL_TEST_IS_NULL {
                 *null_out = true;
                 found = true;
             }

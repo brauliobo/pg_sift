@@ -10,8 +10,9 @@ use crate::abi::bm::{
     LstHeaderC, SIFT_COL_FORMAT_MINMAX, SIFT_COL_FORMAT_ROWS, SIFT_COL_MAX_COLS, ZoneArraysC,
 };
 use crate::core::ctest::{
-    SIFT_CT_ISNULL, SIFT_CT_LUT, SIFT_CT_NONE, SIFT_CT_NONNULL, SIFT_CT_NOTNULL, SIFT_CT_NRANGE,
-    SIFT_CT_NSET, SIFT_CT_RANGE, SIFT_CT_SET, SIFT_CT_STRS, SiftCTestC, sift_ctest_zone,
+    COL_TEST_IS_NULL, COL_TEST_LUT, COL_TEST_NON_NULL, COL_TEST_NONE, COL_TEST_NOT_NULL,
+    COL_TEST_NOT_RANGE, COL_TEST_NOT_SET, COL_TEST_RANGE, COL_TEST_SET, COL_TEST_STRS, SiftCTestC,
+    sift_ctest_zone,
 };
 use crate::core::f1_limit;
 use crate::core::store_card::SiftColZonesC;
@@ -448,11 +449,11 @@ unsafe fn prune_words(
     };
 
     match t.kind {
-        SIFT_CT_NONE => {
+        COL_TEST_NONE => {
             // SAFETY: zeroes `nw` words in `kw`.
             unsafe { ptr::write_bytes(kw, 0, nw) };
         }
-        SIFT_CT_SET | SIFT_CT_RANGE => {
+        COL_TEST_SET | COL_TEST_RANGE => {
             // SAFETY: runs zone range kernel.
             unsafe {
                 sift_r3_colk_zone_range(
@@ -467,7 +468,7 @@ unsafe fn prune_words(
                     *kw.add(w) &= tw;
                 }
             }
-            if t.kind == SIFT_CT_SET {
+            if t.kind == COL_TEST_SET {
                 // SAFETY: `t.set` has `t.nset` sorted values.
                 let set_slice = unsafe { core::slice::from_raw_parts(t.set, t.nset as usize) };
                 for u in lo..hi {
@@ -493,13 +494,13 @@ unsafe fn prune_words(
                 prune_notnull_and_sets(seg, col, z, t, keep, lo, hi, n, ulo, uhi, sets, setcut, kw)?
             };
         }
-        SIFT_CT_LUT => {
+        COL_TEST_LUT => {
             // SAFETY: runs notnull, optional fold-set, and small-set summary pruning.
             unsafe {
                 prune_notnull_and_sets(seg, col, z, t, keep, lo, hi, n, ulo, uhi, sets, setcut, kw)?
             };
         }
-        SIFT_CT_NONNULL | SIFT_CT_NOTNULL | SIFT_CT_NSET | SIFT_CT_STRS => {
+        COL_TEST_NON_NULL | COL_TEST_NOT_NULL | COL_TEST_NOT_SET | COL_TEST_STRS => {
             // SAFETY: runs notnull zone kernel.
             unsafe {
                 sift_r3_colk_zone_notnull(
@@ -510,7 +511,7 @@ unsafe fn prune_words(
                 );
             }
         }
-        SIFT_CT_ISNULL => {
+        COL_TEST_IS_NULL => {
             for u in lo..hi {
                 // SAFETY: `u < nsb`.
                 if unsafe { *z.nnull.add(u as usize) } == 0 {
@@ -519,7 +520,7 @@ unsafe fn prune_words(
                 }
             }
         }
-        SIFT_CT_NRANGE => {
+        COL_TEST_NOT_RANGE => {
             for u in lo..hi {
                 // SAFETY: `u < nsb`.
                 unsafe {
@@ -611,7 +612,7 @@ pub(crate) unsafe fn sift_rs_cseg_prune(
         let hi = nsb.min(uhi.div_ceil(64) * 64);
         let w0 = (lo / 64) as usize;
         let w1 = (hi as usize).div_ceil(64);
-        if !z.wmin.is_null() && (tr.kind == SIFT_CT_RANGE || tr.kind == SIFT_CT_SET) {
+        if !z.wmin.is_null() && (tr.kind == COL_TEST_RANGE || tr.kind == COL_TEST_SET) {
             for w in w0..w1 {
                 // SAFETY: `w < nw` in `keep` and `z.wmin/wmax/wbad`.
                 unsafe {
@@ -627,13 +628,13 @@ pub(crate) unsafe fn sift_rs_cseg_prune(
         let mut w = w0;
         while w < w1 {
             // SAFETY: `w < w1`.
-            if unsafe { *keep.add(w) } == 0 && tr.kind != SIFT_CT_NONE {
+            if unsafe { *keep.add(w) } == 0 && tr.kind != COL_TEST_NONE {
                 w += 1;
                 continue;
             }
             let mut e = w + 1;
             // SAFETY: `keep.add` is valid and within bounds per caller contract.
-            while e < w1 && (unsafe { *keep.add(e) } != 0 || tr.kind == SIFT_CT_NONE) {
+            while e < w1 && (unsafe { *keep.add(e) } != 0 || tr.kind == COL_TEST_NONE) {
                 e += 1;
             }
             // SAFETY: prunes run `[w * 64, min(nsb, e * 64))`.

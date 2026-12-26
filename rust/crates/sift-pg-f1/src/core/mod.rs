@@ -13,7 +13,7 @@ pub(crate) fn f1_limit(name: &CStr, def: i64) -> i64 {
     #[cfg(feature = "host-pg")]
     {
         // SAFETY: `name` is a valid NUL-terminated C string.
-        unsafe { crate::root::a3_ops::f1_limit_get(name.as_ptr(), def) }
+        unsafe { crate::root::pg_callbacks::f1_limit_get(name.as_ptr(), def) }
     }
     #[cfg(not(feature = "host-pg"))]
     {
@@ -32,7 +32,7 @@ pub(crate) unsafe fn f1_log_string_overflow(
     #[cfg(feature = "host-pg")]
     {
         // SAFETY: caller guarantees valid NUL-terminated `path` (or null).
-        unsafe { crate::root::a3_ops::f1_log_string_overflow_rs(id, attno, path, budget) };
+        unsafe { crate::root::pg_callbacks::f1_log_string_overflow_rs(id, attno, path, budget) };
     }
     #[cfg(not(feature = "host-pg"))]
     {

@@ -187,7 +187,7 @@ pub(crate) fn value_out_rs(
         SIFT_COLS_STR => {
             let codes: *const u32 = unsafe { rd_at(vec, VEC_CODES_OFF) };
             let code = unsafe { *codes.add(i) } as usize;
-            let dict: *const c_void = unsafe { rd_at(vec, col_off::VEC_DICT) };
+            let dict: *const c_void = unsafe { rd_at(vec, col_off::COLUMN_VECTOR_DICT_OFFSET) };
             let offs: *const u32 = unsafe { rd_at(dict, DICT_OFF_OFF) };
             let bytes: *const u8 = unsafe { rd_at(dict, DICT_BYTES_OFF) };
             let o0 = unsafe { *offs.add(code) } as usize;

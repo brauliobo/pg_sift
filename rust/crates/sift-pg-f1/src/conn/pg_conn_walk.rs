@@ -4,6 +4,7 @@
 
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
+use sift_col_api::ConnWhy;
 
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
@@ -22,15 +23,15 @@ use crate::conn::conn_driver::{
 use crate::conn::fill_found::sift_rs_conn_found_proof;
 use crate::conn::pg_conn_ops::conn_rel_info;
 use crate::conn::{
-    ConnTombRecC, SIFT_CONN_NO_JOURNAL, SIFT_CONN_NOT_COMPLETE, SIFT_CONN_OK, SIFT_CONN_SNAPSHOT,
-    SiftConnGenC, SiftConnKeysC, SiftConnStampC, SiftConnTagsC, sift_rs_conn_changed,
-    sift_rs_conn_gen, sift_rs_conn_tags, sift_rs_conn_take, sift_rs_conn_vouches,
+    ConnTombRecC, SIFT_CONN_NO_JOURNAL, SIFT_CONN_OK, SiftConnGenC, SiftConnKeysC, SiftConnStampC,
+    SiftConnTagsC, sift_rs_conn_changed, sift_rs_conn_gen, sift_rs_conn_tags, sift_rs_conn_take,
+    sift_rs_conn_vouches,
 };
 use crate::core::store_card::{SiftSrcLayoutC, SiftSrcLeafC};
 use crate::host::{sift_errctx_pop, sift_errctx_push};
 use crate::host::{sift_keymap_hold, sift_keymap_member_hash, sift_keymap_release};
 use crate::r3_aex_ffi::sift_host_mcxt_register_cb;
-use crate::root::a3_ops::{
+use crate::root::pg_callbacks::{
     call3_infallible, cur_mcxt, mcxt_create, mcxt_delete, rel_meta_info, xid_op,
 };
 use crate::root::rowkey::sift_col_track_on;
@@ -90,7 +91,7 @@ pub(crate) unsafe fn sift_r3_conn_journal_info(
                 *log_out = ptr::null_mut();
             }
             if !is_mvcc || is_ser || snap_xmin < 3 {
-                unsafe { *why_out = SIFT_CONN_SNAPSHOT };
+                unsafe { *why_out = ConnWhy::Snapshot as c_int };
                 return Ok(());
             }
             let log_p = if unsafe { sift_col_track_on(index) } {
@@ -116,7 +117,7 @@ pub(crate) unsafe fn sift_r3_conn_journal_info(
                 &eb2,
             )?;
             if !ok_log {
-                unsafe { *why_out = SIFT_CONN_NOT_COMPLETE };
+                unsafe { *why_out = ConnWhy::NotComplete as c_int };
             } else {
                 unsafe {
                     *lineage_out = log.keys.lineage;

@@ -22,9 +22,9 @@ use crate::engine::unnest_orch::{
 };
 use crate::guard::host_try;
 
-const SIFT_AGG_XTESTS: usize = 16;
-const SIFT_AGG_XSTREAMS: usize = 4;
-pub(super) const SIFT_UN_BATCH: u32 = 1024;
+use sift_pg_agg_exec::abi::spec::SIFT_AGG_XSTREAMS;
+use sift_pg_agg_exec::abi::spec::SIFT_AGG_XTESTS;
+pub(super) use sift_pg_base::abi::consts::UNNEST_BATCH_ROWS;
 use super::NO_GATHER;
 
 // Thin PG leaf opcodes implemented in `src/host_pg/f1_pg_eng_unnest_a.c`.
@@ -468,7 +468,7 @@ fn unnest_batch_impl(u: *mut c_void, b: *const c_void, eb: *const c_void) -> Res
         unsafe {
             sift_rs_eng_unnest_emit_tested(
                 bi.n as u32,
-                SIFT_UN_BATCH,
+                UNNEST_BATCH_ROWS,
                 NO_GATHER,
                 bi.bs_mask,
                 bi.held,

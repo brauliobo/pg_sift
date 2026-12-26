@@ -162,7 +162,7 @@ unsafe fn test_sets_like_span(
                             ptr::write_bytes(
                                 map.add(dir + dir_bytes + (o as usize)),
                                 2,
-                                SIFT_CSET_HDR as usize,
+                                SIFT_CSET_HDR,
                             );
                         }
                     }

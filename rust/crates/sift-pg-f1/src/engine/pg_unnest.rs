@@ -22,9 +22,9 @@ use crate::engine::pg_unnest_open::un_op_open;
 use crate::engine::preagg_orch::AggAccC;
 use crate::engine::unnest_driver::{sift_rs_f1_un_cnt_offer, sift_rs_f1_un_cube_offer};
 pub(super) use crate::engine::{
-    ELEM_EACH, ELEM_EACH_TEXT, ELEM_MEMBERS, ELEM_PATH, ELEM_UNNEST, SAGG_C_DATUM, SAGG_C_F64,
-    SAGG_C_NONE, SAGG_C_TEXT, SAGG_COUNT_STAR, SAGG_E_ELEMS_TEXT, SAGG_E_RECORDSET, SAGG_SRC_ATTR,
-    SIFT_AGG_JLEAF_VATT, SIFT_AGG_SCALE_DATUM, SIFT_AGG_XFLAG_VATT, SIFT_COLOP_ISNULL,
+    ELEM_EACH, ELEM_EACH_TEXT, ELEM_MEMBERS, ELEM_PATH, ELEM_UNNEST, JSON_LEAF_ATTR_BASE,
+    SAGG_C_DATUM, SAGG_C_F64, SAGG_C_NONE, SAGG_C_TEXT, SAGG_COUNT_STAR, SAGG_E_ELEMS_TEXT,
+    SAGG_E_RECORDSET, SAGG_SRC_ATTR, SIFT_AGG_SCALE_DATUM, SIFT_AGG_XFLAG_VATT, SIFT_COLOP_ISNULL,
     SIFT_COLOP_LT, SVD_PG_EXPR, SVEC_DATUM, SVEC_F64, SVEC_I64, SVEC_NUM64, SVEC_STRVIEW,
     sift_agg_col_input_attno, sift_agg_col_is_flag, sift_agg_unnest_cardinality_input,
     sift_agg_vatt_col, sift_agg_vatt_is_json,
@@ -32,7 +32,7 @@ pub(super) use crate::engine::{
 use crate::host::sift_agg_class;
 use crate::r3_aex_ffi::agg_abi::{CSiftAggExt, CSiftAggScanStats, CSiftAggSpec, CSiftAggXElem};
 use crate::r3_aex_ffi::unnest_plan_ffi::CSiftUnEmit;
-use crate::root::a3_ops::{list_len, list_nth_ptr, mcxt_switch, pg_error, rel_meta_info};
+use crate::root::pg_callbacks::{list_len, list_nth_ptr, mcxt_switch, pg_error, rel_meta_info};
 use sift_pg_agg_exec::CSiftBatchSel;
 use sift_pg_agg_exec::expr_str::CSiftAggCol;
 
@@ -295,12 +295,12 @@ pub(super) unsafe fn un_col_index_impl(
     let attno = if presence {
         sift_agg_col_input_attno(&c)
     } else if c.jleaf > 0 {
-        SIFT_AGG_JLEAF_VATT + c.jleaf - 1
+        JSON_LEAF_ATTR_BASE + c.jleaf - 1
     } else {
         c.attno
     };
     if (c.jtype && !presence)
-        || (c.attno >= SIFT_AGG_JLEAF_VATT && c.jleaf == 0)
+        || (c.attno >= JSON_LEAF_ATTR_BASE && c.jleaf == 0)
         || cls as u32 == SAGG_C_DATUM
         || cls as u32 == SAGG_C_NONE
     {

@@ -23,7 +23,7 @@ use crate::engine::pg_gorder::{
 use crate::engine::pg_gorder_op::rows_shape;
 use crate::engine::sift_rs_eng_walk_rows_est;
 use crate::r3_aex_ffi::agg_abi::CSiftAggSpec;
-use crate::root::a3_ops::{
+use crate::root::pg_callbacks::{
     ACCESS_SHARE_LOCK, NO_LOCK, call3, call3_infallible, index_close, index_open, list_len,
     list_nth_ptr, mcxt_delete, rel_meta_info, table_close, table_open,
 };

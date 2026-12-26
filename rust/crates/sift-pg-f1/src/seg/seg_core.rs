@@ -55,11 +55,11 @@ unsafe extern "C" {
     static mut sift_test_seg_flip_mask: u8;
 }
 
-pub(crate) use crate::leaf::leaf_b1::{
+pub(crate) use crate::leaf::segment_callbacks::{
     sift_r3_dir_copy, sift_r3_dir_read, sift_r3_dir_segs, sift_r3_dir_set_nsegs,
     sift_r3_live_dirty_scan, sift_r3_live_ndead, sift_r3_sr_read_ranges,
 };
-use crate::leaf::leaf_b1::{
+use crate::leaf::segment_callbacks::{
     sift_r3_dv_bits, sift_r3_format_error, sift_r3_live_bits, sift_r3_live_byte_kept,
     sift_r3_live_init_check, sift_r3_release_live_pin, sift_r3_seg_read_header_used,
     sift_r3_set_unit_view_fill, sift_r3_sr_get_copy, sift_r3_sr_init, sift_r3_sr_release,

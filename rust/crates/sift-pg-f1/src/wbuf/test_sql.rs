@@ -37,11 +37,11 @@ use crate::wbuf::{
     SiftCWbufReaderC, SiftSegEntryC, block_sb, key_block,
 };
 
-const NCOLS: usize = 10;
+const TEST_ROW_COLUMNS: usize = 10;
 const ID_BITS: u32 = 24;
 const ID_MASK: u64 = (1u64 << ID_BITS) - 1;
 const ID_MUL: u64 = 0x9E37_79B1;
-const WORDS: [&[u8]; 7] = [
+const TEST_ROW_WORDS: [&[u8]; 7] = [
     b"open",
     b"paid",
     b"shipped",
@@ -53,13 +53,7 @@ const WORDS: [&[u8]; 7] = [
 
 static SMALL_ROWS: AtomicBool = AtomicBool::new(false);
 
-/// C-ABI mirror of `SiftExtent` (`src/core/f1/store/store.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-struct SiftExtentC {
-    first: u32,
-    nblocks: u32,
-}
+use sift_abi::ffi::CSiftExtent;
 
 pub use sift_pg_col::host::types::WbufTestCbs;
 
@@ -137,16 +131,16 @@ fn id_of(tid: &CItemPointerData) -> u64 {
 }
 
 struct OwnedTestRow {
-    val: [SiftColValueC; NCOLS],
-    elems: [Vec<SiftColValueC>; NCOLS],
-    elem_ptrs: [*mut SiftColValueC; NCOLS],
+    val: [SiftColValueC; TEST_ROW_COLUMNS],
+    elems: [Vec<SiftColValueC>; TEST_ROW_COLUMNS],
+    elem_ptrs: [*mut SiftColValueC; TEST_ROW_COLUMNS],
     _strings: Vec<Vec<u8>>,
     tid: CItemPointerData,
 }
 
 impl OwnedTestRow {
     fn as_row(&mut self) -> SiftColRowC {
-        for c in 0..NCOLS {
+        for c in 0..TEST_ROW_COLUMNS {
             self.elem_ptrs[c] = if self.elems[c].is_empty() {
                 ptr::null_mut()
             } else {
@@ -155,7 +149,7 @@ impl OwnedTestRow {
         }
         SiftColRowC {
             tid: self.tid,
-            ncols: NCOLS as c_int,
+            ncols: TEST_ROW_COLUMNS as c_int,
             val: self.val.as_mut_ptr(),
             elem: self.elem_ptrs.as_mut_ptr(),
         }
@@ -165,7 +159,7 @@ impl OwnedTestRow {
 fn gen_str(st: &mut Prng, strings: &mut Vec<Vec<u8>>, v: &mut SiftColValueC, vocab: bool) {
     let r = st.range(0, 99);
     if vocab && r < 80 {
-        let w = WORDS[st.range(0, (WORDS.len() - 1) as u64) as usize];
+        let w = TEST_ROW_WORDS[st.range(0, (TEST_ROW_WORDS.len() - 1) as u64) as usize];
         v.v = w.as_ptr() as usize;
         v.len = w.len() as u32;
         return;
@@ -243,12 +237,12 @@ fn gen_value(st: &mut Prng, def: &SiftColDef, strings: &mut Vec<Vec<u8>>, v: &mu
 fn gen_row(sc: *const SiftColSchema, seed: u64, id: u64) -> OwnedTestRow {
     let mut st = Prng::seed(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15).wrapping_add(id));
     // SAFETY: zero-init fixed arrays.
-    let mut val: [SiftColValueC; NCOLS] = unsafe { MaybeUninit::zeroed().assume_init() };
-    let mut elems: [Vec<SiftColValueC>; NCOLS] = core::array::from_fn(|_| Vec::new());
+    let mut val: [SiftColValueC; TEST_ROW_COLUMNS] = unsafe { MaybeUninit::zeroed().assume_init() };
+    let mut elems: [Vec<SiftColValueC>; TEST_ROW_COLUMNS] = core::array::from_fn(|_| Vec::new());
     let mut strings = Vec::new();
-    // SAFETY: reads `sc->cols[..NCOLS]`.
-    let cols = unsafe { core::slice::from_raw_parts((*sc).cols, NCOLS) };
-    for c in 1..NCOLS {
+    // SAFETY: reads `sc->cols[..TEST_ROW_COLUMNS]`.
+    let cols = unsafe { core::slice::from_raw_parts((*sc).cols, TEST_ROW_COLUMNS) };
+    for c in 1..TEST_ROW_COLUMNS {
         if cols[c].parent < 0 && c != 5 {
             gen_value(&mut st, &cols[c], &mut strings, &mut val[c]);
         }
@@ -271,7 +265,7 @@ fn gen_row(sc: *const SiftColSchema, seed: u64, id: u64) -> OwnedTestRow {
         val[5].v as i64 as usize
     };
     if !val[5].isnull {
-        for c in 6..NCOLS {
+        for c in 6..TEST_ROW_COLUMNS {
             elems[c].resize(nitems, unsafe { MaybeUninit::zeroed().assume_init() });
             for j in 0..nitems {
                 gen_value(&mut st, &cols[c], &mut strings, &mut elems[c][j]);
@@ -281,7 +275,7 @@ fn gen_row(sc: *const SiftColSchema, seed: u64, id: u64) -> OwnedTestRow {
     OwnedTestRow {
         val,
         elems,
-        elem_ptrs: [ptr::null_mut(); NCOLS],
+        elem_ptrs: [ptr::null_mut(); TEST_ROW_COLUMNS],
         _strings: strings,
         tid: tid_of(id),
     }
@@ -347,12 +341,12 @@ fn check_row(
     let tid_eq = got.tid.bi_hi == want.tid.bi_hi
         && got.tid.bi_lo == want.tid.bi_lo
         && got.tid.ip_posid == want.tid.ip_posid;
-    if got.ncols != NCOLS as c_int || !tid_eq {
+    if got.ncols != TEST_ROW_COLUMNS as c_int || !tid_eq {
         return Err(differs("tid", id, 0, 0));
     }
-    // SAFETY: `sc->cols[..NCOLS]` is valid.
-    let cols = unsafe { core::slice::from_raw_parts((*sc).cols, NCOLS) };
-    for c in 0..NCOLS {
+    // SAFETY: `sc->cols[..TEST_ROW_COLUMNS]` is valid.
+    let cols = unsafe { core::slice::from_raw_parts((*sc).cols, TEST_ROW_COLUMNS) };
+    for c in 0..TEST_ROW_COLUMNS {
         let def = &cols[c];
         if def.parent < 0 {
             // SAFETY: `got.val[c]` is valid.
@@ -798,7 +792,7 @@ pub unsafe extern "C" fn sift_rs_test_wbuf_inspect(
                 })?;
                 host_try(|eb| unsafe { sift_rs_cwbuf_pages(index, e, &mut next, &mut ext_p, eb) })?;
                 let mut blocks: i64 = 0;
-                let ext = ext_p.cast::<SiftExtentC>();
+                let ext = ext_p.cast::<CSiftExtent>();
                 for k in 0..(next.max(0) as usize) {
                     blocks += i64::from(unsafe { (*ext.add(k)).nblocks });
                 }

@@ -635,9 +635,7 @@ pub(crate) fn f1lt_flag_chains_rs(
         let mut steps = 0u32;
         while blk != INVALID_BLOCK_NUMBER {
             crate::try_status!(lane_step_rs(index, entry.generation, &mut steps, err));
-            let mut b = INVALID_BUFFER;
-            let mut p = ptr::null_mut();
-            match crate::store::host::read_checked_buf(
+            let (b, p) = match crate::store::host::read_checked_buf(
                 index,
                 blk,
                 PG_BUF_EXCL,
@@ -645,12 +643,9 @@ pub(crate) fn f1lt_flag_chains_rs(
                 entry.generation,
                 err,
             ) {
-                Ok((nb, np)) => {
-                    b = nb;
-                    p = np;
-                }
+                Ok(page) => page,
                 Err(st) => return st,
-            }
+            };
             // SAFETY: `p` is a checked WBUFDATA page.
             let head = unsafe { *lane_head_ptr(p) };
             blk = head.next;

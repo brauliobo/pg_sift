@@ -11,7 +11,7 @@ use crate::col::pg_prim::CpgCall;
 use crate::keycols::KeycolsRelInfoC;
 use crate::keycols::cube::{ArrCandResC, CubeCandC, RowsPairC};
 use crate::keycols::gorder_point::GORD_AUTO_ROWS;
-use crate::leaf::leaf_b1::b1_op;
+use crate::leaf::segment_callbacks::b1_op;
 use crate::table::col::api::{SiftColDef, SiftColSchema};
 use crate::table::col::gorder_meta::{sift_cgord_leaf_ok, sift_cgord_leaf_time};
 use sift_pg_base::pg::frame::pg_rs_call;
@@ -38,7 +38,13 @@ unsafe fn sample_row_mcxt(
     let cur = unsafe { crate::abi::bm::sift_r3_mcxt_current() };
     let mut row_cx = ptr::null_mut();
     let st = unsafe {
-        crate::leaf::leaf_b1::sift_r3_mcxt_create(cur, name.as_ptr(), small, &mut row_cx, err)
+        crate::leaf::segment_callbacks::sift_r3_mcxt_create(
+            cur,
+            name.as_ptr(),
+            small,
+            &mut row_cx,
+            err,
+        )
     };
     if st == SiftStatus::Ok {
         Ok(row_cx)
@@ -79,23 +85,13 @@ unsafe fn sample_hash_hatt(
     hatt: i16,
     err: *mut SiftErrBuf,
 ) -> Result<u64, SiftStatus> {
-    let c = unsafe {
-        crate::leaf::helpers::b1_call(
-            23,
-            |c| {
-                c.p[0] = heap;
-                c.p[1] = slot;
-                c.i[0] = i64::from(hatt);
-            },
-            err,
-        )?
-    };
+    let c = crate::f1_cpg_op!(@result b1_op, 23, err, p[0] = heap, p[1] = slot, i[0] = i64::from(hatt))?;
     Ok(c.u[0])
 }
 
 unsafe fn close_heap_stretch(scan: *mut c_void, slot: *mut c_void) {
     let mut eb2 = SiftErrBuf::zeroed();
-    let _ = crate::f1_cpg_op!(b1_op, 19, &mut eb2, i[0] = 2, p[0] = scan, p[1] = slot);
+    crate::f1_cpg_op!(b1_op, 19, &mut eb2, i[0] = 2, p[0] = scan, p[1] = slot);
 }
 
 pub(crate) unsafe fn sift_r3_kc_cube_sample(
@@ -480,7 +476,7 @@ pub(crate) unsafe fn sift_r3_kc_arr_sample(
                     }
                 }
                 let mut eb2 = SiftErrBuf::zeroed();
-                let _ = crate::f1_cpg_op!(b1_op, 19, &mut eb2, i[0] = 5, p[0] = slot);
+                crate::f1_cpg_op!(b1_op, 19, &mut eb2, i[0] = 5, p[0] = slot);
             }
         }
     } else {

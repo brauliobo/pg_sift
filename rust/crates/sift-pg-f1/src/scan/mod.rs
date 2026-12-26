@@ -17,14 +17,14 @@ pub mod ggroups_gfree;
 pub mod gmem;
 pub mod gorder;
 pub(crate) mod hooks_direct;
-pub(crate) mod hooks_direct_ext;
-pub mod pg_ext_rs;
-pub(crate) mod pg_ext_vet;
+pub mod pg_filter;
 pub mod point_scope;
 pub mod prune;
 pub mod prune_point;
 pub mod read;
+pub(crate) mod segment_access;
 pub mod source;
+pub(crate) mod tid_visibility;
 pub mod unit;
 pub mod view_mem;
 
@@ -42,9 +42,9 @@ pub const INL_ID_FLAG: u64 = 1u64 << 62;
 pub const COL_TEST_CACHE: usize = 16;
 pub const SIFT_GORD_PIN_MAX: usize = 16;
 pub use crate::consts::{SIFT_SUPER_MAX_FAN, SIFT_SUPER_MIN_FAN};
-pub use crate::table::col::gorder_read::SIFT_CGORD_ROWS;
-pub const SIFT_BLK_PAGES: usize = 16;
 pub(crate) use crate::core::unit::SIFT_CKEYED_BATCH;
+pub use crate::table::col::gorder_read::SIFT_CGORD_ROWS;
+pub use sift_f1_store::wire::SIFT_BLK_PAGES;
 
 pub const SIFT_CPOINT_MAX_KEYS: c_int = 65536;
 pub const SIFT_CPOINT_MIN_KEYS: c_int = 64;
@@ -59,8 +59,8 @@ pub const SIFT_CWBUF_LOOKUP_MAX: c_int = 65536;
 pub use crate::consts::SIFT_CUNIT_UNKNOWN;
 
 pub use crate::consts::{
-    SIFT_CT_ISNULL, SIFT_CT_LUT, SIFT_CT_NONE, SIFT_CT_NONNULL, SIFT_CT_NRANGE, SIFT_CT_NSET,
-    SIFT_CT_RANGE, SIFT_CT_SET,
+    COL_TEST_IS_NULL, COL_TEST_LUT, COL_TEST_NON_NULL, COL_TEST_NONE, COL_TEST_NOT_RANGE,
+    COL_TEST_NOT_SET, COL_TEST_RANGE, COL_TEST_SET,
 };
 
 pub use crate::consts::{SIFT_COL_META_FLAG, SIFT_COLENC_CC, SIFT_COLENC_ISTR, SIFT_COLZ_NOSUM};
@@ -651,8 +651,8 @@ pub(crate) unsafe fn pfree_try(p: *mut c_void, _err: *mut SiftErrBuf) -> SiftSta
 
 mod hooks;
 pub use hooks::*;
-pub(crate) use pg_ext_rs::{
+pub(crate) use pg_filter::{
     r3_c_filter_inline_text_pg_try, r3_c_filter_run_window_try, r3_c_load_memory_pg_try,
     r3_c_load_stored_pg_try, r3_c_unit_group_pg_try,
 };
-pub(crate) use pg_ext_vet::{r3_c_filter_tids_pg_try, r3_c_vet_pg_try};
+pub(crate) use tid_visibility::{r3_c_filter_tids_pg_try, r3_c_vet_pg_try};

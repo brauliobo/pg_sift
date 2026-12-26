@@ -20,10 +20,10 @@ use crate::core::ctest::{SiftCTestC, SiftColPredC};
 use crate::flip5_agg_exec::sift_host_realloc_huge;
 use crate::scan::source::seg_test_impl;
 use crate::scan::{
-    ColCursorC, PruneRangeC, SIFT_COLO_POINT_LAZY, SIFT_COLO_POINT_ROWS, SIFT_COLO_POINT_TIDS,
-    SIFT_COLOP_PREFIX, SIFT_CORDER_MAX_KEYS, SIFT_CORDER_MAX_ROWS, SIFT_CPOINT_CHUNK_MIN,
-    SIFT_CPOINT_DENSE_ROWS, SIFT_CPOINT_DENSE_SHARE, SIFT_CPOINT_MAX_KEYS, SIFT_CPOINT_MAX_RANGE,
-    SIFT_CPOINT_MIN_KEYS, SIFT_CPOINT_UNIT_KEYS, SIFT_CT_LUT, SIFT_CT_RANGE, SIFT_CT_SET,
+    COL_TEST_LUT, COL_TEST_RANGE, COL_TEST_SET, ColCursorC, PruneRangeC, SIFT_COLO_POINT_LAZY,
+    SIFT_COLO_POINT_ROWS, SIFT_COLO_POINT_TIDS, SIFT_COLOP_PREFIX, SIFT_CORDER_MAX_KEYS,
+    SIFT_CORDER_MAX_ROWS, SIFT_CPOINT_CHUNK_MIN, SIFT_CPOINT_DENSE_ROWS, SIFT_CPOINT_DENSE_SHARE,
+    SIFT_CPOINT_MAX_KEYS, SIFT_CPOINT_MAX_RANGE, SIFT_CPOINT_MIN_KEYS, SIFT_CPOINT_UNIT_KEYS,
     SIFT_CUNIT_UNKNOWN, bit_test, r3_c_cseg_dict_codes_try, r3_c_cseg_dict_places_try,
     r3_c_cseg_dirty_try, r3_c_cseg_gorder_tids_group_range_try, r3_c_cseg_gorder_tids_group_try,
     r3_c_cseg_gorder_tids_groups_try, r3_c_cseg_gorder_tids_keys_try, r3_c_cseg_gorder_tids_try,
@@ -64,7 +64,7 @@ pub unsafe extern "C" fn scan_window_empty(keep: *const u64, pr: *const PruneRan
 
 unsafe fn scan_point_keys(t: &SiftCTestC) -> Option<Vec<i64>> {
     match t.kind {
-        SIFT_CT_SET => {
+        COL_TEST_SET => {
             if t.nset == 0 || (t.nset as c_int) > SIFT_CPOINT_MAX_KEYS {
                 return None;
             }
@@ -72,7 +72,7 @@ unsafe fn scan_point_keys(t: &SiftCTestC) -> Option<Vec<i64>> {
             let sl = unsafe { core::slice::from_raw_parts(t.set, t.nset as usize) };
             Some(sl.to_vec())
         }
-        SIFT_CT_RANGE => {
+        COL_TEST_RANGE => {
             if t.lo > t.hi || (t.hi as u64).wrapping_sub(t.lo as u64) >= SIFT_CPOINT_MAX_RANGE {
                 return None;
             }
@@ -83,7 +83,7 @@ unsafe fn scan_point_keys(t: &SiftCTestC) -> Option<Vec<i64>> {
             }
             Some(keys)
         }
-        SIFT_CT_LUT => {
+        COL_TEST_LUT => {
             if t.hi < 0 || t.lo >= i64::from(t.lutbits) {
                 return None;
             }

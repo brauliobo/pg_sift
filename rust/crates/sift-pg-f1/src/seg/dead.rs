@@ -51,7 +51,7 @@ unsafe extern "C" {
     static mut sift_col_gdead_stat: [u64; 3];
 }
 
-use crate::leaf::leaf_b1::{
+use crate::leaf::segment_callbacks::{
     sift_r3_cseg_unit_view, sift_r3_cunit_row_keys, sift_r3_dead_cache_init,
     sift_r3_dead_entry_alloc, sift_r3_dv_has_unit, sift_r3_live_ndead, sift_r3_rel_locator,
     sift_r3_work_mem_kb,

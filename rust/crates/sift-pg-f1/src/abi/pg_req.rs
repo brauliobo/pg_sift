@@ -35,7 +35,7 @@ pub const F1A_FIRST_LOW_INVALID_ATTNO: i32 = -7;
 pub(crate) const F1A_ANYELEMENTOID: u32 = 2283;
 
 #[repr(C)]
-#[derive(Copy, Clone)]
+#[derive(Copy, Clone, Debug)]
 pub struct SiftF1APgReq {
     pub p: [*mut c_void; 12],
     pub u64s: [u64; 6],

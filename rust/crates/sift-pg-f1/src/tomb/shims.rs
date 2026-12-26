@@ -28,7 +28,7 @@ use crate::store::shims::{
 use crate::store::shims::{sift_f1c_test_is_bgworker, sift_f1c_test_sigkill};
 
 #[allow(unused_imports)]
-use crate::store::shims_ext::{
+use crate::store::relation_hooks::{
     sift_f1i_verify_run_try, sift_f1lt_check_interrupts_try, sift_f1lt_copy_data_page_try,
     sift_f1lt_flag_chains_try, sift_f1lt_lane_blocks_try, sift_f1lt_lane_bulkdelete_page_try,
     sift_f1lt_lane_iter_copy_try, sift_f1lt_lane_refresh_try, sift_f1lt_lane_verify_cb_try,
@@ -370,7 +370,7 @@ pub(crate) unsafe fn sift_f1lt_snap_info(
 }
 
 pub(crate) fn sift_f1lt_xid_in_mvcc_snap(xid: u32, snap: *const c_void) -> bool {
-    unsafe { XidInMVCCSnapshot(xid, snap) }
+    unsafe { xid_in_mvcc_snapshot(xid, snap) }
 }
 
 pub(crate) unsafe fn sift_f1lt_xid_did_commit_try(

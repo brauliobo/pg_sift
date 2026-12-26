@@ -24,11 +24,12 @@ pub(crate) use sift_abi::col::{
 };
 
 pub(crate) use crate::consts::{
-    SIFT_CT_ISNULL, SIFT_CT_LUT, SIFT_CT_NONE, SIFT_CT_NONNULL, SIFT_CT_NRANGE, SIFT_CT_RANGE,
+    COL_TEST_IS_NULL, COL_TEST_LUT, COL_TEST_NON_NULL, COL_TEST_NONE, COL_TEST_NOT_RANGE,
+    COL_TEST_RANGE,
 };
-pub(crate) const SIFT_CT_NOTNULL: u32 = 6;
-pub(crate) use crate::consts::{SIFT_CT_NSET, SIFT_CT_SET};
-pub(crate) const SIFT_CT_STRS: u32 = 9;
+pub(crate) const COL_TEST_NOT_NULL: u32 = sift_col_api::ColTestKind::NotNull as u32;
+pub(crate) use crate::consts::{COL_TEST_NOT_SET, COL_TEST_SET};
+pub(crate) const COL_TEST_STRS: u32 = sift_col_api::ColTestKind::Strs as u32;
 
 const SIFT_CSTRSET_MIN: usize = 8;
 
@@ -50,7 +51,11 @@ fn set_has(t: &SiftCTestC, k: i64) -> bool {
 }
 
 fn ctest_range(t: &mut SiftCTestC, lo: i64, hi: i64) {
-    t.kind = if lo > hi { SIFT_CT_NONE } else { SIFT_CT_RANGE };
+    t.kind = if lo > hi {
+        COL_TEST_NONE
+    } else {
+        COL_TEST_RANGE
+    };
     t.lo = lo;
     t.hi = hi;
 }
@@ -127,23 +132,27 @@ fn ctest_keys(t: &mut SiftCTestC, keys_ptr: *mut i64, n: usize, negate: bool) {
     };
     if m == 0 {
         t.kind = if negate {
-            SIFT_CT_NONNULL
+            COL_TEST_NON_NULL
         } else {
-            SIFT_CT_NONE
+            COL_TEST_NONE
         };
     } else if m == 1 {
         // SAFETY: `m == 1` implies `keys_ptr` has at least 1 element.
         let k0 = unsafe { *keys_ptr };
         ctest_range(t, k0, k0);
         t.kind = if negate {
-            SIFT_CT_NRANGE
+            COL_TEST_NOT_RANGE
         } else {
-            SIFT_CT_RANGE
+            COL_TEST_RANGE
         };
     } else {
         // SAFETY: `m >= 2` implies `keys_ptr[0..m]` is valid.
         let ks = unsafe { slice::from_raw_parts(keys_ptr, m) };
-        t.kind = if negate { SIFT_CT_NSET } else { SIFT_CT_SET };
+        t.kind = if negate {
+            COL_TEST_NOT_SET
+        } else {
+            COL_TEST_SET
+        };
         t.set = keys_ptr;
         t.nset = m as u32;
         t.lo = ks[0];
@@ -186,7 +195,7 @@ fn ctest_lut_finish(t: &mut SiftCTestC, lut: *mut u64, ncodes: u32) {
     // SAFETY: `lut` has `nw` readable words.
     let s = unsafe { slice::from_raw_parts(lut, nw) };
     let mut count = 0u32;
-    t.kind = SIFT_CT_LUT;
+    t.kind = COL_TEST_LUT;
     t.lo = i64::MAX;
     t.hi = i64::MIN;
     for (w, &word) in s.iter().enumerate() {
@@ -203,9 +212,9 @@ fn ctest_lut_finish(t: &mut SiftCTestC, lut: *mut u64, ncodes: u32) {
     t.lut = lut;
     t.lutbits = (nw as u32) * 64;
     if count == 0 {
-        t.kind = SIFT_CT_NONE;
+        t.kind = COL_TEST_NONE;
     } else if count == ncodes {
-        t.kind = SIFT_CT_NONNULL;
+        t.kind = COL_TEST_NON_NULL;
     }
 }
 
@@ -304,21 +313,21 @@ pub unsafe extern "C" fn sift_ctest_make_strs(p: *const SiftColPredC, t: *mut Si
     let tr = unsafe { &mut *t };
     if (pr.op as u32) == SIFT_COLOP_ISNULL || (pr.op as u32) == SIFT_COLOP_NOTNULL {
         tr.kind = if (pr.op as u32) == SIFT_COLOP_ISNULL {
-            SIFT_CT_ISNULL
+            COL_TEST_IS_NULL
         } else {
-            SIFT_CT_NOTNULL
+            COL_TEST_NOT_NULL
         };
     } else if pr.nvals < 1 {
         tr.kind = if (pr.op as u32) == SIFT_COLOP_IN {
-            SIFT_CT_NONE
+            COL_TEST_NONE
         } else {
-            SIFT_CT_NONNULL
+            COL_TEST_NON_NULL
         };
     } else {
-        tr.kind = SIFT_CT_STRS;
+        tr.kind = COL_TEST_STRS;
     }
     tr.pred = p;
-    if tr.kind == SIFT_CT_STRS
+    if tr.kind == COL_TEST_STRS
         && ((pr.op as u32) == SIFT_COLOP_IN || (pr.op as u32) == SIFT_COLOP_NOTIN)
     {
         tr.strset = cstrset_make(pr.vals, pr.nvals);
@@ -349,9 +358,9 @@ pub unsafe extern "C" fn sift_ctest_make(
     let tr = unsafe { &mut *t };
     if (pr.op as u32) == SIFT_COLOP_ISNULL || (pr.op as u32) == SIFT_COLOP_NOTNULL {
         tr.kind = if (pr.op as u32) == SIFT_COLOP_ISNULL {
-            SIFT_CT_ISNULL
+            COL_TEST_IS_NULL
         } else {
-            SIFT_CT_NOTNULL
+            COL_TEST_NOT_NULL
         };
         return;
     }
@@ -404,12 +413,12 @@ pub unsafe extern "C" fn sift_ctest_make(
                 nfound,
                 (pr.op as u32) == SIFT_COLOP_NE || (pr.op as u32) == SIFT_COLOP_NOTIN,
             );
-            if tr.kind == SIFT_CT_RANGE {
+            if tr.kind == COL_TEST_RANGE {
                 let lo = tr.lo as usize;
                 tr.fold[(lo & 255) >> 6] = 1u64 << (lo & 63);
                 tr.fold_valid = true;
-            } else if tr.kind == SIFT_CT_SET || tr.kind == SIFT_CT_NSET {
-                let negate = tr.kind == SIFT_CT_NSET;
+            } else if tr.kind == COL_TEST_SET || tr.kind == COL_TEST_NOT_SET {
+                let negate = tr.kind == COL_TEST_NOT_SET;
                 // SAFETY: zero-reinitialize `t`.
                 unsafe { ptr::write_bytes(t, 0, 1) };
                 // SAFETY: `lut` holds `col_nwords(dn)` writable words.
@@ -450,14 +459,14 @@ pub unsafe extern "C" fn sift_ctest_make(
         SIFT_COLOP_EQ | SIFT_COLOP_NE => {
             ctest_range(tr, lo, hi);
             tr.kind = if (pr.op as u32) == SIFT_COLOP_EQ {
-                SIFT_CT_RANGE
+                COL_TEST_RANGE
             } else {
-                SIFT_CT_NRANGE
+                COL_TEST_NOT_RANGE
             };
         }
         SIFT_COLOP_LT => {
             if lo == i64::MIN {
-                tr.kind = SIFT_CT_NONE;
+                tr.kind = COL_TEST_NONE;
             } else {
                 ctest_range(tr, i64::MIN, lo - 1);
             }
@@ -465,7 +474,7 @@ pub unsafe extern "C" fn sift_ctest_make(
         SIFT_COLOP_LE => ctest_range(tr, i64::MIN, hi),
         SIFT_COLOP_GT => {
             if hi == i64::MAX {
-                tr.kind = SIFT_CT_NONE;
+                tr.kind = COL_TEST_NONE;
             } else {
                 ctest_range(tr, hi + 1, i64::MAX);
             }
@@ -551,10 +560,10 @@ pub unsafe extern "C" fn sift_ctest_zone(t: *const SiftCTestC, z: *const SiftCZo
     if (zr.flags & SIFT_COLZ_OVERFLOW) != 0 {
         return true;
     }
-    if tr.kind == SIFT_CT_NONE && (zr.flags & SIFT_COLZ_INLINE) == 0 {
+    if tr.kind == COL_TEST_NONE && (zr.flags & SIFT_COLZ_INLINE) == 0 {
         return false;
     }
-    if tr.kind == SIFT_CT_ISNULL {
+    if tr.kind == COL_TEST_IS_NULL {
         return zr.nnull > 0;
     }
     if zr.nnull == zr.nvals {
@@ -568,11 +577,11 @@ pub unsafe extern "C" fn sift_ctest_zone(t: *const SiftCTestC, z: *const SiftCZo
         return zone_inline_matches(unsafe { &*tr.pred }, zr);
     }
     match tr.kind {
-        SIFT_CT_RANGE | SIFT_CT_LUT | SIFT_CT_SET => {
+        COL_TEST_RANGE | COL_TEST_LUT | COL_TEST_SET => {
             if zr.max < tr.lo || zr.min > tr.hi {
                 return false;
             }
-            if tr.kind == SIFT_CT_SET {
+            if tr.kind == COL_TEST_SET {
                 if tr.set.is_null() || tr.nset == 0 {
                     return false;
                 }
@@ -590,26 +599,26 @@ pub unsafe extern "C" fn sift_ctest_zone(t: *const SiftCTestC, z: *const SiftCZo
             }
             true
         }
-        SIFT_CT_NRANGE => zr.min < tr.lo || zr.max > tr.hi,
-        SIFT_CT_NSET => !(zr.min == zr.max && set_has(tr, zr.min)),
+        COL_TEST_NOT_RANGE => zr.min < tr.lo || zr.max > tr.hi,
+        COL_TEST_NOT_SET => !(zr.min == zr.max && set_has(tr, zr.min)),
         _ => true,
     }
 }
 
 pub(crate) fn key_matches(t: &SiftCTestC, k: i64) -> bool {
     match t.kind {
-        SIFT_CT_NONE => false,
-        SIFT_CT_NONNULL => true,
-        SIFT_CT_RANGE => k >= t.lo && k <= t.hi,
-        SIFT_CT_NRANGE => k < t.lo || k > t.hi,
-        SIFT_CT_LUT => {
+        COL_TEST_NONE => false,
+        COL_TEST_NON_NULL => true,
+        COL_TEST_RANGE => k >= t.lo && k <= t.hi,
+        COL_TEST_NOT_RANGE => k < t.lo || k > t.hi,
+        COL_TEST_LUT => {
             if k < 0 || (k as u64) >= u64::from(t.lutbits) {
                 return false;
             }
             // SAFETY: `t.lut` covers `t.lutbits` bits and `k` is in range.
             unsafe { bit_test(t.lut, k as u32) }
         }
-        SIFT_CT_SET => set_has(t, k),
+        COL_TEST_SET => set_has(t, k),
         _ => !set_has(t, k),
     }
 }

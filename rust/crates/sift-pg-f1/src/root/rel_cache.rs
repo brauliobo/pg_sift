@@ -14,15 +14,15 @@ use crate::abi::bm::SIFT_SEG_IMMUTABLE;
 use crate::abi::pg_req::SiftF1APgReq;
 use crate::bm25::SiftSegEntry;
 use crate::pagg::types::{SiftCPaggCensusC, SiftCPaggSpecC};
-use crate::root::a3_ops::{
+use crate::root::am::{am_leaf_plan, sift_col_format_minor};
+use crate::root::pg_callbacks::{
     call3, call3_infallible, dir_read_snap, dir_version, f1_limit_get, mcxt_create, mcxt_delete,
     rel_exists, rel_meta_info, snap_version,
 };
-use crate::root::a3_rel_am::{
+use crate::root::relation_access::{
     rc_create_entry_cx_rs, rc_fold_finish_leaf_rs, rc_fold_init_leaf_rs, rc_fold_pre_add_rs,
     relops_pagg_hash_rs,
 };
-use crate::root::am::{am_leaf_plan, sift_col_format_minor};
 use crate::seg::SiftColLeafStatsC;
 use crate::seg::pagg_super_exports::{sift_rs_cseg_super_rollups, sift_rs_cseg_super_sets_count};
 use crate::seg::prune::{sift_rs_cseg_pre_census, sift_rs_cseg_zone_sample};

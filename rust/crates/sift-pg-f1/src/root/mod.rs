@@ -1,23 +1,22 @@
 //! Format 1 root modules (`src/col/f1/{acct,cluster,rel_ops,supersede,rowkey,am,rel_cache,tomblog,verify}.c` cutover).
 
-pub mod a3_ops;
-pub mod a3_rel_am;
-pub mod a3_rk_ops;
-pub mod a3_rk_tl;
-pub mod a3_vfy_pg;
 pub mod acct;
 pub mod am;
 pub mod c_logic_exports;
 pub mod choices_cube_exports;
 pub mod chunk_spool;
 pub mod cluster;
+pub mod pg_callbacks;
+pub mod pg_verify;
 pub mod rel_cache;
 pub mod rel_cache_api;
 pub mod rel_ops;
+pub mod relation_access;
 pub mod rollup_driver;
 pub mod rollup_orch;
 pub mod rowfile;
 pub mod rowkey;
+pub mod rowkey_checks;
 pub mod scan_sample_exports;
 pub mod supersede;
 #[cfg(feature = "testing")]
@@ -25,6 +24,7 @@ pub mod test_scope_sql;
 #[cfg(feature = "testing")]
 pub mod test_sql;
 pub mod tomblog;
+pub mod tombstone_vacuum;
 pub mod verify;
 pub mod verify_orch;
 

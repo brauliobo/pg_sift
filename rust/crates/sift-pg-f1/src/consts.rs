@@ -14,12 +14,12 @@ pub use crate::abi::consts::{
 pub use sift_abi::format::{SIFT_PAGE_PAYLOAD, SIFT_SEG_IMMUTABLE};
 pub use sift_abi::pg::{BLCKSZ, BLCKSZ as SIFT_BLCKSZ};
 
-pub const SIFT_MAX_EXTENTS: usize = sift_f1_store::wire::SIFT_MAX_EXTENTS;
+pub use sift_f1_store::wire::SIFT_MAX_EXTENTS;
 pub const SIFT_PAGE_SPECIAL_SIZE: usize = 16;
 
 pub const MAX_HEAP_TUPLES_PER_PAGE: u32 = 291;
 pub const SIFT_COL_UNIT_MAX_ROWS: u32 = (SIFT_SB_PAGES as u32) * MAX_HEAP_TUPLES_PER_PAGE;
-pub const SIFT_COL_PAD: usize = 64;
+pub use crate::abi::consts_shared::SIFT_VEC_PAD as SIFT_COL_PAD;
 pub use sift_pg_col::host::types::{
     MAINT_HALF, SIFT_CGORD_CAP, SIFT_COL_CUT_MAX, SIFT_COL_DICT_MAX_ENTRY,
     SIFT_CONN_MAX_CONNECTIONS, SIFT_PAGG_MAX_DIMS, SIFT_PAGG_MAX_MEAS, SIFT_PAGG_MAX_RDIMS,
@@ -56,9 +56,10 @@ pub const SIFT_AGG_VEXPR_BYTES: usize = 41_616;
 pub const BT_EQUAL: c_int = 3;
 pub const BT_GREATER: c_int = 5;
 pub const BT_LESS: c_int = 1;
-pub const CASHOID: u32 = 790;
+pub const MONEY_TYPE_OID: u32 = 790;
 pub use crate::abi::consts_shared::INDEX_MAX_KEYS;
 pub(crate) use crate::table::col::dict_ser::{DICT_BLOCKS, DICT_LOOKUP, DICT_LOOKUP_COUNT};
+pub use MONEY_TYPE_OID as CASHOID;
 pub use sift_pg_table::types::MAX_GENERIC_XLOG_PAGES;
 pub const MIRROR_MAGIC: u32 = 0x3152_524D;
 pub use crate::abi::consts_shared::PG_ERROR;
@@ -92,16 +93,16 @@ pub use crate::abi::consts_shared::SIFT_CONN_OK;
 pub(crate) use crate::table::col::gorder_seek::SIFT_CPOINT_TID_MAXOFF;
 pub(crate) use crate::table::col::point::{SIFT_CPOINT_DENSE, SIFT_CPOINT_EMPTY, SIFT_CPOINT_LIST};
 pub(crate) use crate::table::col::runs::{SIFT_CRUN_HDR, SIFT_CRUN_ORD};
-pub const SIFT_CT_ISNULL: u32 = 5;
-pub const SIFT_CT_LUT: u32 = 4;
-pub const SIFT_CT_NONE: u32 = 0;
-pub const SIFT_CT_NONNULL: u32 = 1;
-pub const SIFT_CT_NRANGE: u32 = 3;
-pub const SIFT_CT_NSET: u32 = 8;
-pub const SIFT_CT_RANGE: u32 = 2;
-pub const SIFT_CT_SET: u32 = 7;
+pub const COL_TEST_IS_NULL: u32 = sift_col_api::ColTestKind::IsNull as u32;
+pub const COL_TEST_LUT: u32 = sift_col_api::ColTestKind::Lut as u32;
+pub const COL_TEST_NONE: u32 = sift_col_api::ColTestKind::None as u32;
+pub const COL_TEST_NON_NULL: u32 = sift_col_api::ColTestKind::NonNull as u32;
+pub const COL_TEST_NOT_RANGE: u32 = sift_col_api::ColTestKind::NRange as u32;
+pub const COL_TEST_NOT_SET: u32 = sift_col_api::ColTestKind::NSet as u32;
+pub const COL_TEST_RANGE: u32 = sift_col_api::ColTestKind::Range as u32;
+pub const COL_TEST_SET: u32 = sift_col_api::ColTestKind::Set as u32;
 pub const SIFT_CUNIT_UNKNOWN: u32 = u32::MAX;
-pub const SIFT_DIR_WIDE_MAX: u64 = 32_768;
+pub use sift_f1_store::wire::SIFT_DIR_WIDE_MAX;
 pub const SIFT_F1_MAX_ELEM_COLS: usize = 16;
 pub const SIFT_GORD_EXACT: c_int = 1;
 pub const SIFT_MERGE_FANIN: c_int = 8;
@@ -123,7 +124,7 @@ pub const SIFT_SEG_UNIT: u16 = 0x8000;
 pub const SIFT_SEG_VERS: u16 = 0x0400;
 pub const SIFT_SEG_XPENDING: u16 = 64;
 pub const SIFT_SEG_XSTAMP: u16 = 0x4000;
-pub const SIFT_SHRINK_LOCK: u16 = 2;
+pub const SHRINK_BLOCKED_BY_LOCK: u16 = 2;
 pub const SIFT_SLICE_SLACK_PCT: u32 = 12;
 pub const SIFT_SRCZONE_MAX: usize = 256;
 pub const SIFT_SRC_CAL: c_int = 128;

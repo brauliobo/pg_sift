@@ -44,7 +44,7 @@ use crate::wbuf::SiftSegEntryC;
 
 use crate::consts::{SIFT_COL_DICT_MAX_ENTRY, SIFT_COL_PAD};
 
-use crate::leaf::b3_scan::r3_c_cgord_str_order_try;
+use crate::leaf::scan_visibility::r3_c_cgord_str_order_try;
 
 #[inline]
 unsafe fn seg_entry(seg: *const c_void) -> *const SiftSegEntryC {

@@ -23,16 +23,16 @@ use crate::host::sift_col_int_datum;
 use crate::host::sift_keymap_type;
 use crate::host::{sift_errctx_pop, sift_errctx_push};
 use crate::host::{sift_keymap_column_refusal, sift_member_hash};
-use crate::root::a3_ops::{
+use crate::root::am::sift_col_stmt_cid;
+use crate::root::pg_callbacks::{
     ACCESS_SHARE_LOCK, NO_LOCK, call3, cstr_of, dir_read_snap, index_close, index_open, list_free,
     list_len, list_nth_oid, pfree, pg_error, pstrdup, rel_meta_info, xid_op,
 };
-use crate::root::am::sift_col_stmt_cid;
 use crate::root::rowkey::sift_col_track_on;
 use crate::root::supersede::tomb_hold_impl;
 use crate::root::tomblog::{col_log_impl, sift_rs_col_log_create};
 use crate::tomb::abi::{CSiftTombKeys, CSiftTombLog};
-use crate::tomb::ext_abi::{tomb_peek_keys_rs, tomb_set_format_rs};
+use crate::tomb::page_access::{tomb_peek_keys_rs, tomb_set_format_rs};
 use crate::track::{SiftTombC, sift_col_track_ctid};
 
 use sift_abi::pg::{INT2OID, INT4OID, INT8OID};
@@ -45,7 +45,7 @@ pub(super) const SIFT_TOMB_KEYS_KEY: u64 = 1u64 << 48;
 pub(super) const SIFT_TOMB_KEYS_TAGATT_SHIFT: u32 = 16;
 
 #[repr(C)]
-#[derive(Copy, Clone, Default)]
+#[derive(Copy, Clone, Default, Debug)]
 pub struct SiftDependEdgeC {
     pub rel: u32,
     pub rel_subid: i32,

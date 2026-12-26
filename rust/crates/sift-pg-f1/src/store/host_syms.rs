@@ -17,33 +17,33 @@ pub use crate::pg::externs::{
 };
 
 #[inline]
-pub unsafe fn XidInMVCCSnapshot(xid: u32, snapshot: *const c_void) -> bool {
+pub unsafe fn xid_in_mvcc_snapshot(xid: u32, snapshot: *const c_void) -> bool {
     // SAFETY: forwarded to PG `XidInMVCCSnapshot`.
     unsafe { crate::pg::externs::XidInMVCCSnapshot(xid, snapshot.cast_mut()) }
 }
 
 #[inline]
 pub unsafe fn sift_cseg_close(seg: *mut c_void) {
-    // SAFETY: forwarded to `f1::leaf::b1_exports::sift_cseg_close`.
-    unsafe { crate::leaf::b1_exports::sift_cseg_close(seg.cast()) };
+    // SAFETY: forwarded to `f1::leaf::segment_exports::sift_cseg_close`.
+    unsafe { crate::leaf::segment_exports::sift_cseg_close(seg.cast()) };
 }
 
 #[inline]
 pub unsafe fn sift_cseg_live_rows(seg: *const c_void) -> u64 {
-    // SAFETY: forwarded to `f1::leaf::b1_exports::sift_cseg_live_rows`.
-    unsafe { crate::leaf::b1_exports::sift_cseg_live_rows(seg.cast_mut().cast()) }
+    // SAFETY: forwarded to `f1::leaf::segment_exports::sift_cseg_live_rows`.
+    unsafe { crate::leaf::segment_exports::sift_cseg_live_rows(seg.cast_mut().cast()) }
 }
 
 #[inline]
 pub unsafe fn sift_cseg_preagg_bytes(seg: *const c_void) -> u64 {
-    // SAFETY: forwarded to `f1::leaf::b1_exports::sift_cseg_preagg_bytes`.
-    unsafe { crate::leaf::b1_exports::sift_cseg_preagg_bytes(seg.cast_mut().cast()) }
+    // SAFETY: forwarded to `f1::leaf::segment_exports::sift_cseg_preagg_bytes`.
+    unsafe { crate::leaf::segment_exports::sift_cseg_preagg_bytes(seg.cast_mut().cast()) }
 }
 
 #[inline]
 pub unsafe fn sift_cseg_ver_range(seg: *const c_void, lo: *mut u32, hi: *mut u32) {
-    // SAFETY: forwarded to `f1::leaf::b1_exports::sift_cseg_ver_range`.
-    unsafe { crate::leaf::b1_exports::sift_cseg_ver_range(seg.cast_mut().cast(), lo, hi) };
+    // SAFETY: forwarded to `f1::leaf::segment_exports::sift_cseg_ver_range`.
+    unsafe { crate::leaf::segment_exports::sift_cseg_ver_range(seg.cast_mut().cast(), lo, hi) };
 }
 
 #[inline]

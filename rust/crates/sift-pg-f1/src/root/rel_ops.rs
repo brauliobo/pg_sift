@@ -14,11 +14,11 @@ use crate::abi::bm::{SIFT_COL_CUT_MAX, SIFT_COL_MAX_COLS, SIFT_SEG_IMMUTABLE, SI
 use crate::abi::pg_req::{SiftF1APgReq, pg_rs_call};
 use crate::bm25::SiftSegEntry;
 use crate::pagg::types::SiftCPaggSpecC;
-use crate::root::a3_ops::{
+use crate::root::pg_callbacks::{
     ERRCODE_FEATURE_NOT_SUPPORTED, call3, cstr_of, cur_mcxt, dir_read_snap, opt_str, pg_error,
     pg_notice, pg_option_err, rel_meta_info,
 };
-use crate::root::a3_rel_am::{
+use crate::root::relation_access::{
     relops_alter_check_rs, relops_check_build_features_rs, relops_init_prepare_rs,
     relops_init_specs_part2_rs, relops_pagg_hash_rs, relops_parse_key_cut_rs,
 };

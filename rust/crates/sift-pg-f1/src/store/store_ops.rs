@@ -32,14 +32,14 @@ pub(crate) mod prelude {
     pub(crate) use crate::store::freelist::{CFreePageView, CFreePlan};
     pub(crate) use crate::store::freelist_ops::{apply_free, sift_rs_f1_prepare_free};
     pub(crate) use crate::store::host::{
-        CSiftXlog, FIRST_DATA_BLKNO, GENERIC_XLOG_FULL_IMAGE, MAX_GENERIC_XLOG_PAGES, PG_BUF_EXCL,
-        PG_BUF_SHARE, PG_ELEVEL_ERROR, PG_ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE,
-        SIFT_DIRECTORY_BLKNO, SIFT_METAPAGE_BLKNO, SIFT_PT_DATA, SIFT_PT_DIRECTORY,
-        SIFT_PT_FREELIST, SIFT_PT_LIVE, SIFT_PT_META, SIFT_PT_SEGHEADER, SiftF1PgArgs,
-        UnlockReleaseBuffer, buf_page_info, check_page_rs, current_mcxt, log_pages, page_init_img,
-        page_set_used, pg_op, pg_query, raise_damage_index, raise_ereport, raise_store_corrupt,
-        read_buf_op, rel_info, rel_name_string, rel_nblocks, switch_mcxt, xlog_abort, xlog_finish,
-        xlog_register, xlog_start,
+        CSiftXlog, FIRST_DATA_BLKNO, GENERIC_XLOG_FULL_IMAGE, MAX_GENERIC_XLOG_PAGES,
+        META_PAGE_TYPE, PG_BUF_EXCL, PG_BUF_SHARE, PG_ELEVEL_ERROR,
+        PG_ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE, SIFT_DIRECTORY_BLKNO, SIFT_METAPAGE_BLKNO,
+        SIFT_PT_DATA, SIFT_PT_DIRECTORY, SIFT_PT_FREELIST, SIFT_PT_LIVE, SIFT_PT_SEGHEADER,
+        SiftF1PgArgs, UnlockReleaseBuffer, buf_page_info, check_page_rs, current_mcxt, log_pages,
+        page_init_img, page_set_used, pg_op, pg_query, raise_damage_index, raise_ereport,
+        raise_store_corrupt, read_buf_op, rel_info, rel_name_string, rel_nblocks, switch_mcxt,
+        xlog_abort, xlog_finish, xlog_register, xlog_start,
     };
     pub(crate) use crate::store::space::CFreeStats;
     pub(crate) use crate::store::store::{
@@ -59,24 +59,24 @@ pub(crate) mod prelude {
 }
 #[allow(unused_imports)]
 use self::prelude::*;
+#[cfg(feature = "testing")]
+#[allow(unused_imports)]
+pub(crate) use crate::store::directory_exports::{f1c_test_fault_error, libc_kill_self};
+#[cfg(feature = "testing")]
+#[allow(unused_imports)]
+pub(crate) use crate::store::directory_exports::{
+    f1c_test_sigkill_rs, sift_store_dir_test_books, sift_store_dir_test_chain_point,
+    sift_store_dir_test_leave, sift_store_dir_test_point,
+};
+pub(crate) use crate::store::directory_exports::{sift_dir_copy, sift_dir_version_peek};
+pub use crate::store::directory_exports::{
+    sift_dir_free, sift_store_space_exclusive, sift_wal_flush_inserted,
+};
 pub(crate) use crate::store::fl_ops::{
     f1c_apply_free_page, f1c_extend_rs, f1c_lock_meta_rs, f1c_meta_hwm_head, f1c_take_free_rs,
     store_free_below_rs, store_free_profile_rs,
 };
 pub use crate::store::fl_ops::{freelist_walk_rs, store_free_stats_rs};
-#[cfg(feature = "testing")]
-#[allow(unused_imports)]
-pub(crate) use crate::store::store_abi2::{f1c_test_fault_error, libc_kill_self};
-#[cfg(feature = "testing")]
-#[allow(unused_imports)]
-pub(crate) use crate::store::store_abi2::{
-    f1c_test_sigkill_rs, sift_store_dir_test_books, sift_store_dir_test_chain_point,
-    sift_store_dir_test_leave, sift_store_dir_test_point,
-};
-pub(crate) use crate::store::store_abi2::{sift_dir_copy, sift_dir_version_peek};
-pub use crate::store::store_abi2::{
-    sift_dir_free, sift_store_space_exclusive, sift_wal_flush_inserted,
-};
 
 #[allow(unused_imports)]
 pub(crate) use crate::store::store_abi::{
@@ -93,8 +93,8 @@ pub(crate) use crate::store::store_abi::{
 };
 pub use crate::store::store_upd_ops::dir_update_rs;
 
+pub(crate) use sift_f1_store::wire::SIFT_META_BASE_SIZE;
 pub(crate) use sift_pg_base::abi::engine::SIFT_META_SIZE;
-pub(crate) const SIFT_META_BASE_SIZE: usize = 64;
 pub(crate) const SIFT_META_FORMAT_SIZE: usize = 8;
 pub(crate) const SIFT_META_OFF_MAGIC: usize = 0;
 pub(crate) const SIFT_META_OFF_MINOR: usize = 6;
@@ -105,7 +105,7 @@ pub(crate) const SIFT_META_OFF_HWM: usize = 52;
 pub(crate) const SIFT_DIR_CHAINED: u16 = 0x0001;
 pub(crate) const SIFT_DIR_CHAINED_USED: u32 = 12;
 pub(crate) const SIFT_FREELIST_CAP: usize = 509;
-pub(crate) use crate::store::freelist_ops::SIFT_ALLOC_MAX_LOCKED;
+pub(crate) use crate::store::freelist_ops::MAX_LOCKED_ALLOCATION_BLOCKS;
 pub(crate) const SIFT_FORMAT_MINOR_DIRCHAIN: u16 = 7;
 pub(crate) use crate::bm25::seg_abi::SIFT_BM25_SEGFMT_MAX;
 pub(crate) const SIFT_COL_FORMAT_WBUFKEY: u8 = 55;
@@ -120,7 +120,7 @@ pub use sift_pg_base::abi::engine::CSiftDirSnapshot;
 
 /// C-ABI `SiftDirChange` (56 bytes, `src/core/f1/store/store.h`).
 #[repr(C)]
-#[derive(Copy, Clone)]
+#[derive(Copy, Clone, Debug)]
 pub struct CSiftDirChange {
     pub fn_cb: Option<unsafe extern "C" fn(*mut c_void, *mut c_void, *mut c_void, *mut c_void)>,
     pub arg: *mut c_void,
@@ -244,7 +244,7 @@ pub fn lock_meta_rs(
     lock_checked_special(
         index,
         SIFT_METAPAGE_BLKNO,
-        SIFT_PT_META,
+        META_PAGE_TYPE,
         mode,
         buf_out,
         err,

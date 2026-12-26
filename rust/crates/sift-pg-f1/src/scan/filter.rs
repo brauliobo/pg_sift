@@ -18,12 +18,12 @@ use crate::core::SiftCChunkC;
 use crate::core::ctest::{SiftCTestC, SiftColPredC};
 use crate::scan::point_scope::sift_rs_col_point_sel;
 use crate::scan::source::{seg_test_status, sel_alloc_impl};
-use crate::scan::unit::{
-    col_nwords, unit_chunk_impl, unit_chunk_raw_impl, unit_dict_impl, unit_inline_impl,
-};
+#[cfg(feature = "testing")]
+use crate::scan::unit::col_nwords;
+use crate::scan::unit::{unit_chunk_impl, unit_chunk_raw_impl, unit_dict_impl, unit_inline_impl};
 use crate::scan::{
-    CS_OFF_ARENA, CS_OFF_CNT, CS_OFF_SCHEMA, CSEG_OFF_ENTRY, ColUnitC, SIFT_CT_ISNULL,
-    SIFT_CT_RANGE, SiftColCountersC, SiftColGroupPredC, alloc_in_try as r3_b_alloc_in_try,
+    COL_TEST_IS_NULL, COL_TEST_RANGE, CS_OFF_ARENA, CS_OFF_CNT, CS_OFF_SCHEMA, CSEG_OFF_ENTRY,
+    ColUnitC, SiftColCountersC, SiftColGroupPredC, alloc_in_try as r3_b_alloc_in_try,
     alloc_zero_in_try as r3_b_alloc_zero_in_try, bit_clear, bit_test, check_status,
     palloc_try as r3_b_palloc_try, palloc0_try as r3_b_palloc0_try, pfree_try as r3_b_pfree_try,
     r3_c_bits_count, r3_c_cchunk_tag_bits, r3_c_ctest_make_strs, r3_c_ctest_run_try,
@@ -40,7 +40,7 @@ use sift_abi::col::{SIFT_COLOP_EQ, SIFT_COLOP_ISNULL, SIFT_COLOP_NOTNULL};
 const TYPES_VALS: u32 =
     (1u32 << SIFT_COLTAG_STRING) | (1u32 << SIFT_COLTAG_NUMBER) | (1u32 << SIFT_COLTAG_BOOLEAN);
 
-use crate::leaf::b3_scan::{r3_c_damage_corrupt_try, r3_c_invariant_fail_try};
+use crate::leaf::scan_visibility::{r3_c_damage_corrupt_try, r3_c_invariant_fail_try};
 
 #[inline]
 unsafe fn src_cnt(src: *mut c_void) -> *mut SiftColCountersC {
@@ -115,7 +115,7 @@ unsafe fn chunk_filter_impl(
                 unit_chunk_impl(cu, (*p).col, &mut c, err)?
             };
             if !has {
-                if t.kind != SIFT_CT_ISNULL {
+                if t.kind != COL_TEST_IS_NULL {
                     ptr::write_bytes((*sel).bits, 0, (*sel).nwords as usize);
                 }
             } else {
@@ -138,12 +138,12 @@ unsafe fn chunk_filter_impl(
                 }
                 let mut m = t;
                 let mut window = false;
-                if t.kind == SIFT_CT_RANGE && !(*cu).seg.is_null() && c.ovf.is_null() {
+                if t.kind == COL_TEST_RANGE && !(*cu).seg.is_null() && c.ovf.is_null() {
                     if !p2.is_null() && !inl {
                         let mut t2 = core::mem::zeroed::<SiftCTestC>();
                         let d2 = unit_dict_impl(cu, (*p2).col, err)?;
                         make_test_impl(src, def, d2, p2, &mut t2, err)?;
-                        if t2.kind == SIFT_CT_RANGE {
+                        if t2.kind == COL_TEST_RANGE {
                             m.lo = t.lo.max(t2.lo);
                             m.hi = t.hi.min(t2.hi);
                             check_status(r3_c_filter_run_window_try(
@@ -522,6 +522,7 @@ pub(crate) unsafe extern "C" fn sift_rs_col_filter_types(
 
 /// # Safety
 /// Pointers must be valid for the call.
+#[cfg(feature = "testing")]
 pub(crate) unsafe extern "C" fn sift_rs_col_ovf_bits(
     unit: *const SiftColUnitC,
     col: c_int,

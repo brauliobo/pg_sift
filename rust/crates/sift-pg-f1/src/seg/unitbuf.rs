@@ -36,7 +36,7 @@ static UNIT_POOL: Mutex<UnitPool> = Mutex::new(UnitPool {
     tick: 0,
 });
 
-use crate::leaf::leaf_b1::sift_r3_unit_cache_init;
+use crate::leaf::segment_callbacks::sift_r3_unit_cache_init;
 
 /// Cache eviction callback: oldest tick of cached spare unit buffers.
 #[unsafe(no_mangle)]

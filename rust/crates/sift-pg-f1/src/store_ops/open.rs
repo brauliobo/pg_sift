@@ -176,7 +176,7 @@ unsafe fn input_leaf(
         // SAFETY: `l` and `lay` are valid.
         let lr = unsafe { &*l };
         let j_f8_i64 =
-            att >= SIFT_AGG_JLEAF_VATT && lr.vtype == SCV_F64 && (cls as u32) == SAGG_C_I64;
+            att >= JSON_LEAF_ATTR_BASE && lr.vtype == SCV_F64 && (cls as u32) == SAGG_C_I64;
         if j_f8_i64 {
             true
         } else {
@@ -243,7 +243,7 @@ unsafe fn bind_columns(sp: *mut SiftF1SrcC) -> Result<(), SiftError> {
         // SAFETY: C-ABI pointer/struct invariants upheld by caller and host bridge.
         if !path.is_null()
             // SAFETY: `lay.leaf.add` is valid and within bounds per caller contract.
-            && unsafe { (*lay.leaf.add((attno - SIFT_AGG_JLEAF_VATT) as usize)).parent } >= 0
+            && unsafe { (*lay.leaf.add((attno - JSON_LEAF_ATTR_BASE) as usize)).parent } >= 0
         {
             // bind_member
             // SAFETY: creates `SiftF1MemberC` and binds its 3 read slots.
@@ -251,7 +251,7 @@ unsafe fn bind_columns(sp: *mut SiftF1SrcC) -> Result<(), SiftError> {
                 let m = f1_member_new_impl(
                     cx,
                     lay,
-                    attno - SIFT_AGG_JLEAF_VATT,
+                    attno - JSON_LEAF_ATTR_BASE,
                     path,
                     typid,
                     num_match,
@@ -359,7 +359,7 @@ unsafe fn bind_columns(sp: *mut SiftF1SrcC) -> Result<(), SiftError> {
             continue;
         }
         let att = if held {
-            SIFT_AGG_JLEAF_VATT + vatt_leaf(attno)
+            JSON_LEAF_ATTR_BASE + vatt_leaf(attno)
         } else {
             attno
         };
@@ -369,12 +369,12 @@ unsafe fn bind_columns(sp: *mut SiftF1SrcC) -> Result<(), SiftError> {
             if !col.numeric_match.is_null() {
                 (*lay)
                     .leaf
-                    .add((c_int::from(col.attno) - SIFT_AGG_JLEAF_VATT) as usize)
-            } else if att >= SIFT_AGG_JLEAF_VATT
+                    .add((c_int::from(col.attno) - JSON_LEAF_ATTR_BASE) as usize)
+            } else if att >= JSON_LEAF_ATTR_BASE
                 && (col.r#type as u32) == SVEC_STRVIEW
-                && (*(*lay).leaf.add((att - SIFT_AGG_JLEAF_VATT) as usize)).typid == BOOLOID
+                && (*(*lay).leaf.add((att - JSON_LEAF_ATTR_BASE) as usize)).typid == BOOLOID
             {
-                (*lay).leaf.add((att - SIFT_AGG_JLEAF_VATT) as usize)
+                (*lay).leaf.add((att - JSON_LEAF_ATTR_BASE) as usize)
             } else {
                 ptr::null()
             }
@@ -433,7 +433,7 @@ unsafe fn bind_columns(sp: *mut SiftF1SrcC) -> Result<(), SiftError> {
                 (*sp).unheld[i] = up;
             } else if held {
                 (*sp).jkind[i] = SIFT_F1_JSON_HELD;
-            } else if att >= SIFT_AGG_JLEAF_VATT {
+            } else if att >= JSON_LEAF_ATTR_BASE {
                 (*sp).jkind[i] = SIFT_F1_JSON_VALUE;
                 let up = pg_alloc(ptr::null_mut(), SIFT_VEC_WORDS * size_of::<u64>(), 8, true)?
                     as *mut u64;

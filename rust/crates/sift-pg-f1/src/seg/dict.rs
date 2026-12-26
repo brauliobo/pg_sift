@@ -90,8 +90,8 @@ pub(crate) fn cdict_hash_slot(h: u64, cb: u32, code: u32) -> u32 {
     (fp << cb) | (code + 1)
 }
 
-pub(crate) use crate::leaf::leaf_b1::sift_r3_set_lazy_view;
-use crate::leaf::leaf_b1::{sift_r3_dict_cached, sift_r3_set_dict_look};
+pub(crate) use crate::leaf::segment_callbacks::sift_r3_set_lazy_view;
+use crate::leaf::segment_callbacks::{sift_r3_dict_cached, sift_r3_set_dict_look};
 
 #[cfg(feature = "testing")]
 pub(crate) use crate::host::sift_stream_dict_count;

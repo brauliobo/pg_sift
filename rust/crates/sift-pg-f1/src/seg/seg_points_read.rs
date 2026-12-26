@@ -274,7 +274,7 @@ pub(crate) unsafe fn seg_points_read_impl(
                 || rec[2] >= seg_rows_lim
                 || rec[3] > rec[2]
                 || (rec[1] != c_std && rec[1] != c_fine)
-                || sz < (SIFT_CGORD_HDR as u64) + u64::from(rec[1]) * (SIFT_CGORD_DIRENT as u64)
+                || sz < SIFT_CGORD_HDR + u64::from(rec[1]) * SIFT_CGORD_DIRENT
                 || at != next
                 || sz > end - next
             {

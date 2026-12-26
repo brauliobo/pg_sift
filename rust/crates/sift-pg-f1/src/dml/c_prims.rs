@@ -262,7 +262,7 @@ pub mod dir_off {
 
 /// Verified offsets of columnar F1 structs (`SiftCol*`).
 pub(crate) mod col_off {
-    pub const VEC_DICT: usize = 32;
+    pub const COLUMN_VECTOR_DICT_OFFSET: usize = 32;
     pub const VEC_VOFF: usize = 40;
     pub const VEC_VBYTES: usize = 48;
     pub const VEC_NULLS: usize = 56;

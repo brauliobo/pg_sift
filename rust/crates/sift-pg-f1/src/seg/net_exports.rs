@@ -21,7 +21,7 @@ use crate::seg::net::{
     net_agg_impl, net_blob_impl, net_has_impl, net_schema_ok, net_unit, put_agg, seg_net,
 };
 use crate::seg::{
-    SIFT_PAGE_PAYLOAD_U64, SiftColSegmentC, payload_bytes, payload_pages, seg_corrupt,
+    SEGMENT_PAGE_PAYLOAD_BYTES, SiftColSegmentC, payload_bytes, payload_pages, seg_corrupt,
     sift_r3_make_stringinfo,
 };
 use crate::table::col::gorder::StringInfoDataC;
@@ -451,7 +451,7 @@ pub unsafe fn sift_rs_cseg_net_pages(
         unsafe {
             let nat = (*n).at;
             *at = nat;
-            *out = npages - ((nat / SIFT_PAGE_PAYLOAD_U64) as u32);
+            *out = npages - ((nat / SEGMENT_PAGE_PAYLOAD_BYTES) as u32);
         }
         Ok(())
     })

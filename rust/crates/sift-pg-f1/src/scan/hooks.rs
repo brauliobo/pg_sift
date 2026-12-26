@@ -1,5 +1,5 @@
 pub use super::hooks_direct::*;
-pub use super::hooks_direct_ext::*;
+pub use super::segment_access::*;
 use super::*;
 
 #[inline]
@@ -8,7 +8,7 @@ pub unsafe fn sift_cache_adopt_in(cx: *mut HostMemCtx, parent: *mut HostMemCtx) 
     unsafe { crate::host::sift_cache_adopt_in(cx.cast(), parent.cast()) };
 }
 
-pub(crate) use crate::leaf::b3_scan::{
+pub(crate) use crate::leaf::scan_visibility::{
     r3_c_bits_count, r3_c_bits_to_flags, r3_c_bits_to_idx, r3_c_bms_add_member_try,
     r3_c_cache_create_in_try, r3_c_cbatch_dead, r3_c_cchunk_decode_lane_try,
     r3_c_cchunk_decode_try, r3_c_cchunk_istr_codes_try, r3_c_cchunk_strs_try,
@@ -27,7 +27,7 @@ pub(crate) use crate::leaf::b3_scan::{
     r3_c_tomb_deleted_in_try, r3_c_tomb_deleted_offsets_try, r3_c_vis_blocks_av_try,
     r3_c_vis_has_heap, r3_c_vis_range_av_try, r3_c_vis_sb_mask_try,
 };
-pub(crate) use crate::leaf::b3_scan_scope::{
+pub(crate) use crate::leaf::scope_pairs::{
     r3_c_scope_columns_try, r3_c_scope_groups_try, r3_c_scope_key_pairs_try, r3_c_scope_members_try,
 };
 

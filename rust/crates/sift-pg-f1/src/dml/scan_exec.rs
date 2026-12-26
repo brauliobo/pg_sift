@@ -59,7 +59,7 @@ const SIFT_TBL_VER_ROWS: c_int = 2;
 const SIFT_TBL_DEL_DELETED: c_int = 3;
 const SIFT_TBL_DEL_UPDATED: c_int = 4;
 const SO_TEMP_SNAPSHOT: u32 = 1 << 9;
-const PG_DEBUG1: i64 = 14;
+use crate::abi::engine::PG_ELEVEL_DEBUG1 as PG_DEBUG1;
 
 unsafe extern "C" {
     static sift_tbl_f1_ops: c_void;

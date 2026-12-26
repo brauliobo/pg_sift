@@ -27,7 +27,7 @@ use crate::engine::pg_gorder::SiftStoreQualsC;
 use crate::engine::{SAGG_C_F64, SAGG_C_NONE, SAGG_C_TEXT, SVEC_F64, SVEC_I64, SVEC_STRVIEW};
 use crate::host::sift_agg_class;
 use crate::host::{sift_scope_key_code, sift_scope_key_datum};
-use crate::root::a3_ops::{call3, palloc_cur, rel_meta_info};
+use crate::root::pg_callbacks::{call3, palloc_cur, rel_meta_info};
 use crate::scan::point_scope::sift_rs_scope_key_pairs;
 use crate::store_ops::{sift_f1_att_leaf, sift_rs_f1_att_typid};
 use sift_pg_core::sys::root::tidbridge_probe::sift_tidbridge_probe_vec;

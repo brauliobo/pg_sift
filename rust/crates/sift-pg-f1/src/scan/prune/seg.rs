@@ -192,7 +192,7 @@ unsafe fn prune_points_once(
                 let mut t: SiftCTestC = unsafe { core::mem::zeroed() };
                 // SAFETY: builds numeric test.
                 unsafe { num_test(src, def, preds, i, true, &mut t)? };
-                range[i] = t.kind == SIFT_CT_RANGE;
+                range[i] = t.kind == COL_TEST_RANGE;
                 lo[i] = t.lo;
                 hi[i] = t.hi;
             }

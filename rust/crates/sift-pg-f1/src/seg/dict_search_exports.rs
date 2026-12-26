@@ -433,7 +433,7 @@ pub unsafe extern "C" fn sift_rs_cseg_dict_search(
                 } else {
                     // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_cseg_dict_asked`.
                     let asked = unsafe { sift_cseg_dict_asked(seg.cast(), col) };
-                    asked <= DICT_PARSE_AFTER
+                    asked <= DICT_PARSE_THRESHOLD
                 };
                 if under_cost || nokeep {
                     // SAFETY: `out` is valid and within bounds per caller contract.
@@ -498,6 +498,7 @@ pub unsafe extern "C" fn sift_rs_cseg_dict_tsig_check(
 ///
 /// # Safety
 /// All pointers must be valid.
+#[cfg(feature = "testing")]
 pub(crate) unsafe fn sift_rs_cseg_dict_tsig(
     seg: *mut SiftColSegmentC,
     col: c_int,

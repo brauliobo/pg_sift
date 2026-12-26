@@ -1,6 +1,14 @@
 //! Split companion module for `core_f1_store_upd_ops.rs`.
 
 #[allow(unused_imports)]
+use crate::store::directory_exports::{
+    invalidate_mapping, sift_dir_alloc, sift_dir_copy, sift_dir_free, sift_dir_pin,
+    sift_dir_version_peek, sift_freelist_walk, sift_meta_update, sift_store_free_below,
+    sift_store_free_profile, sift_store_free_stats, sift_store_meta_flags,
+    sift_store_meta_has_flag, sift_store_removable, sift_store_space_exclusive,
+    sift_wal_flush_inserted,
+};
+#[allow(unused_imports)]
 use crate::store::store_abi::{
     F21Arg, dir_read_segs_rs, f1c_bound_of, f1c_dir_has_page_rs, f1c_err_format_newer_rs,
     f1c_err_live_corrupt_rs, f1c_err_no_free_below_rs, f1c_fl_walk_rs, f1c_init_new_pages_rs,
@@ -11,26 +19,18 @@ use crate::store::store_abi::{
     store_update,
 };
 #[allow(unused_imports)]
-use crate::store::store_abi2::{
-    invalidate_mapping, sift_dir_alloc, sift_dir_copy, sift_dir_free, sift_dir_pin,
-    sift_dir_version_peek, sift_freelist_walk, sift_meta_update, sift_store_free_below,
-    sift_store_free_profile, sift_store_free_stats, sift_store_meta_flags,
-    sift_store_meta_has_flag, sift_store_removable, sift_store_space_exclusive,
-    sift_wal_flush_inserted,
-};
-#[allow(unused_imports)]
 use crate::store::store_ops::prelude::*;
 #[allow(unused_imports)]
 use crate::store::store_ops::{
-    CSiftDirChange, CSiftDirParts, CSiftDirSnapshot, SIFT_ALLOC_MAX_LOCKED, SIFT_BM25_SEGFMT_MAX,
-    SIFT_COL_FORMAT_MAX_READ, SIFT_COL_FORMAT_WBUFKEY, SIFT_COL_FORMAT_WIDE_ROWS, SIFT_DIR_CHAINED,
-    SIFT_DIR_CHAINED_USED, SIFT_FORMAT_MINOR_BASE, SIFT_FORMAT_MINOR_DIRCHAIN,
-    SIFT_FORMAT_MINOR_VERS, SIFT_FORMAT_MINOR_WBUFKEY, SIFT_FREELIST_CAP, SIFT_META_BASE_SIZE,
-    SIFT_META_FORMAT_SIZE, SIFT_META_OFF_ANALYZER_HASH, SIFT_META_OFF_FL_HEAD, SIFT_META_OFF_FLAGS,
-    SIFT_META_OFF_HWM, SIFT_META_OFF_MAGIC, SIFT_META_OFF_MINOR, SIFT_META_OFF_NEXT_GEN,
-    SIFT_META_SIZE, SIFT_SEG_VERS, copy_meta_into, dir_is_chained, dir_ptr, dir_read_rs,
-    dir_reload_rs, dir_used, fl_used, inval_mapping_rs, lock_dir_alone_rs, lock_dir_rs,
-    lock_meta_rs, meta_extended, meta_ptr, meta_update_rs,
+    CSiftDirChange, CSiftDirParts, CSiftDirSnapshot, MAX_LOCKED_ALLOCATION_BLOCKS,
+    SIFT_BM25_SEGFMT_MAX, SIFT_COL_FORMAT_MAX_READ, SIFT_COL_FORMAT_WBUFKEY,
+    SIFT_COL_FORMAT_WIDE_ROWS, SIFT_DIR_CHAINED, SIFT_DIR_CHAINED_USED, SIFT_FORMAT_MINOR_BASE,
+    SIFT_FORMAT_MINOR_DIRCHAIN, SIFT_FORMAT_MINOR_VERS, SIFT_FORMAT_MINOR_WBUFKEY,
+    SIFT_FREELIST_CAP, SIFT_META_BASE_SIZE, SIFT_META_FORMAT_SIZE, SIFT_META_OFF_ANALYZER_HASH,
+    SIFT_META_OFF_FL_HEAD, SIFT_META_OFF_FLAGS, SIFT_META_OFF_HWM, SIFT_META_OFF_MAGIC,
+    SIFT_META_OFF_MINOR, SIFT_META_OFF_NEXT_GEN, SIFT_META_SIZE, SIFT_SEG_VERS, copy_meta_into,
+    dir_is_chained, dir_ptr, dir_read_rs, dir_reload_rs, dir_used, fl_used, inval_mapping_rs,
+    lock_dir_alone_rs, lock_dir_rs, lock_meta_rs, meta_extended, meta_ptr, meta_update_rs,
 };
 
 #[allow(unused_imports)]

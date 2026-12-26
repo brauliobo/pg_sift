@@ -893,6 +893,7 @@ pub(crate) unsafe extern "C" fn sift_rs_chunkspool_seal(
 
 /// # Safety
 /// `s` must be valid.
+#[cfg(feature = "testing")]
 pub(crate) unsafe fn sift_rs_chunkspool_bytes(s: *const c_void) -> u64 {
     // SAFETY: `s` is a valid `SiftChunkSpoolRs`.
     unsafe { (*s.cast::<SiftChunkSpoolRs>()).state.fbytes }

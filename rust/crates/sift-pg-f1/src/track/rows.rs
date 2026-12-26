@@ -35,15 +35,15 @@ impl RowMemoState {
     }
 }
 
-struct SyncCell(UnsafeCell<RowMemoState>);
+struct RowMemoCell(UnsafeCell<RowMemoState>);
 // SAFETY: Postgres backend execution is single-threaded per process.
-unsafe impl Sync for SyncCell {}
+unsafe impl Sync for RowMemoCell {}
 
-static ROW_MEMO: SyncCell = SyncCell(UnsafeCell::new(RowMemoState::new()));
+static ROW_MEMO: RowMemoCell = RowMemoCell(UnsafeCell::new(RowMemoState::new()));
 
 use crate::root::am::sift_col_ends_rows;
 
-use super::b2_trk::{
+use super::transaction_hooks::{
     sift_r3_rows_finish_row_trigger, sift_r3_rows_index_live, sift_r3_rows_orphan_fired,
     sift_r3_rows_quarantine_skips, sift_r3_rows_register_hooks, sift_r3_rows_stmt_superseded,
     sift_r3_rows_table_open, sift_r3_rows_test_no_supersede, sift_r3_rows_test_no_track,

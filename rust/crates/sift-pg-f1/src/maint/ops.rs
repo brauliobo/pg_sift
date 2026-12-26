@@ -60,7 +60,7 @@ const MNT_OP_SCOPE_STAMP_CONC: c_int = 32;
 pub(crate) const MNT_OP_WORKER_STEP_TX: c_int = 33;
 pub(crate) const MNT_OP_WORKER_FAIL_SWEEP: c_int = 34;
 
-pub(crate) use super::b2_mnt::{
+pub(crate) use super::maintenance_hooks::{
     sift_cpg_mnt_dv_or_bits_cb, sift_cpg_mnt_dv_rows_cb, sift_cpg_mnt_is_ov_cb,
     sift_cpg_mnt_leaves_unit_cb, sift_cpg_mnt_net_write_cb, sift_cpg_mnt_op,
     sift_cpg_mnt_pagg_rewrite_cb, sift_cpg_mnt_repair_gate_cb, sift_cpg_mnt_seg_bound_cb,

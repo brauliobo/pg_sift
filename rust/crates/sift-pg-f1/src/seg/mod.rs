@@ -57,7 +57,7 @@ use crate::bm25::SiftSegEntry;
 use crate::table::col::gorder_read::SiftCGOrdHdrC;
 
 pub const SIFT_SEG_NET: u16 = 0x2000;
-pub const SIFT_PAGE_PAYLOAD_U64: u64 = 8152;
+pub const SEGMENT_PAGE_PAYLOAD_BYTES: u64 = sift_abi::format::SIFT_PAGE_PAYLOAD as u64;
 pub const SIFT_COL_ZONE_SAMPLE: u32 = sift_col_api::SIFT_COL_ZONE_SAMPLE as u32;
 pub use crate::consts::{SIFT_COL_DICT_MAX_ENTRY, SIFT_COL_PAD};
 pub(crate) use crate::table::col::dict_ser::{DICT_BLOCK, DICT_BLOCK_HEAD, DICT_BLOCK_RAW_MAX};
@@ -324,7 +324,7 @@ pub(crate) unsafe fn seg_sec_ref(seg: &SiftColSegmentC, s: usize) -> &SiftSectio
 
 #[inline]
 pub(crate) fn payload_bytes(npages: u32) -> u64 {
-    u64::from(npages) * SIFT_PAGE_PAYLOAD_U64
+    u64::from(npages) * SEGMENT_PAGE_PAYLOAD_BYTES
 }
 
 #[inline]
@@ -332,7 +332,7 @@ pub(crate) fn payload_pages(bytes: u64) -> u32 {
     if bytes == 0 {
         0
     } else {
-        bytes.div_ceil(SIFT_PAGE_PAYLOAD_U64) as u32
+        bytes.div_ceil(SEGMENT_PAGE_PAYLOAD_BYTES) as u32
     }
 }
 

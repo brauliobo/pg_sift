@@ -16,7 +16,9 @@ use crate::build::pg_build_ops::{
     build_env_info, pg_rel_nblocks, pg_test_phase_wait,
 };
 use crate::build::pg_build_run::serial_build;
-use crate::build::pg_choices_par::{r3_peak_begin, sift_colp_build_impl};
+#[cfg(feature = "testing")]
+use crate::build::pg_choices_par::r3_peak_begin;
+use crate::build::pg_choices_par::sift_colp_build_impl;
 use crate::col::pg_prim::CpgCall;
 use crate::col::scope::decl::sift_rs_scope_resolve;
 use crate::col::scope::journal::sift_rs_scope_start;
@@ -29,7 +31,7 @@ use crate::keycols::cube::{
 use crate::keycols::point_auto::{sift_rs_col_auto_gorder, sift_rs_col_auto_point};
 use crate::keycols::report::sift_rs_col_auto_keys_report;
 use crate::keycols::sift_rs_col_auto_keys;
-use crate::root::a3_ops::{pg_error, rel_meta_info};
+use crate::root::pg_callbacks::{pg_error, rel_meta_info};
 use crate::root::rowkey::{row_key_prepare_impl, sift_col_track_on};
 use crate::root::tomblog::sift_rs_col_log_create;
 use crate::scope::floor_sample::{sift_rs_scope_floor_after_build, sift_rs_scope_precheck};

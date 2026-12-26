@@ -42,7 +42,7 @@ static DROP_ST: SyncDrop = SyncDrop(UnsafeCell::new(DropState::new()));
 
 use crate::pg::externs::sift_catalog_write_ok;
 
-use super::b2_trk::{
+use super::transaction_hooks::{
     sift_r3_drop_ask_orphans, sift_r3_drop_cci, sift_r3_drop_clean_heap_orphans,
     sift_r3_drop_cond_lock_delete, sift_r3_drop_convert_impl, sift_r3_drop_delete_trigger,
     sift_r3_drop_finish_concurrent, sift_r3_drop_finish_keystore, sift_r3_drop_init_callbacks,

@@ -397,7 +397,8 @@ pub unsafe extern "C" fn sift_f1_tbl_read(
             }
 
             let mut v = srcsel_read_col(&mut t.sel, (&raw mut p.unit).cast(), col)?;
-            let v_dict: *const c_void = rd_at((&raw const v).cast(), col_off::VEC_DICT);
+            let v_dict: *const c_void =
+                rd_at((&raw const v).cast(), col_off::COLUMN_VECTOR_DICT_OFFSET);
             if wide && !(t.raw[lf_i] && !v_dict.is_null()) {
                 return rdr_wide_read_rs(t, lf_i, Some(p), Some(&v), v.n as usize, 0, false, vec);
             }

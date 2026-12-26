@@ -16,8 +16,8 @@ use crate::pagg::build::sift_cpagg_leaf_in;
 use crate::pagg::rollup_read::sift_cpagg_cube_like;
 use crate::pagg::types::{SiftCAggC, SiftCLeafAggC};
 use crate::seg::{
-    SIFT_COL_PAD, SIFT_PAGE_PAYLOAD_U64, SIFT_SEG_NET, SiftColSegmentC, payload_bytes, seg_corrupt,
-    sift_r3_cchunk_decode, sift_r3_cseg_agg, sift_r3_cseg_cube, sift_r3_cseg_ecube,
+    SEGMENT_PAGE_PAYLOAD_BYTES, SIFT_COL_PAD, SIFT_SEG_NET, SiftColSegmentC, payload_bytes,
+    seg_corrupt, sift_r3_cchunk_decode, sift_r3_cseg_agg, sift_r3_cseg_cube, sift_r3_cseg_ecube,
     sift_r3_cseg_live, sift_r3_cseg_unit, sift_r3_cseg_xcube, sift_r3_cunit_chunk,
     sift_r3_seg_read, sift_r3_unit_dirty,
 };
@@ -134,7 +134,7 @@ pub(crate) unsafe fn seg_net(seg: *mut SiftColSegmentC) -> Result<*mut SegNetC, 
             let nr = unsafe { &mut *n };
             nr.at = trailer[1];
             if trailer[0] != u64::from(NET_MAGIC)
-                || !nr.at.is_multiple_of(SIFT_PAGE_PAYLOAD_U64)
+                || !nr.at.is_multiple_of(SEGMENT_PAGE_PAYLOAD_BYTES)
                 || nr.at + (size_of::<NetHeaderC>() as u64) > size - NET_TRAILER
             {
                 return Err(seg_corrupt(format!(

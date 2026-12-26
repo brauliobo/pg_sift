@@ -312,3 +312,6 @@ pub const SIFT_SIP_PRIV_DIM_QUALS: i32 = 2;
 pub const SCV_I32: c_int = 0;
 pub const SCV_I64: c_int = 1;
 pub const SCV_CODE: c_int = 3;
+
+pub const QUANTITY_BUFFER_BYTES: usize = 40;
+pub const UNNEST_BATCH_ROWS: u32 = 1024;

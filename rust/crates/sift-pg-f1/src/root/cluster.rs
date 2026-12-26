@@ -13,7 +13,7 @@ use crate::bm25::SiftSegEntry;
 use crate::common::invalid_err;
 use crate::core::{SIFT_COLZ_OVERFLOW, SiftCZoneC};
 use crate::pagg::types::SiftCPaggSpecC;
-use crate::root::a3_ops::{
+use crate::root::pg_callbacks::{
     ACCESS_SHARE_LOCK, call3, call3_infallible, cur_mcxt, dir_read_snap, mcxt_create, mcxt_delete,
     mcxt_switch, rel_meta_info,
 };

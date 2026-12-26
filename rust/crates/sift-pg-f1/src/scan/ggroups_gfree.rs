@@ -42,7 +42,7 @@ use crate::abi::consts::SIFT_COL_MAX_COLS;
 use crate::consts::SIFT_COL_PAD;
 const GFREE_HASH: usize = 64;
 
-use crate::leaf::b3_scan::r3_c_damage_data_try;
+use crate::leaf::scan_visibility::r3_c_damage_data_try;
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

@@ -15,7 +15,9 @@ use crate::abi::bm::{
 use crate::bm25::SiftSegEntry;
 use crate::col::pg_prim::{CpgCall, sift_cpg_palloc};
 use crate::core::SiftColBatchC;
-use crate::leaf::leaf_b1::{b1_op, b1_q, maintenance_work_mem, pg_prng_seed, pg_prng_uint64_range};
+use crate::leaf::segment_callbacks::{
+    b1_op, b1_q, maintenance_work_mem, pg_prng_seed, pg_prng_uint64_range,
+};
 use crate::scope::SiftScopeStampsC;
 use crate::scope::fill::{ScopeSrcC, SiftScopeFillHeadC};
 use crate::store::store_ops::{CSiftDirSnapshot, dir_read_rs};
@@ -23,6 +25,7 @@ use sift_pg_base::pg::frame::pg_rs_call;
 
 pub(crate) type SiftConnKeyFn = unsafe extern "C" fn(*mut c_void, i64, i64);
 #[repr(C)]
+#[derive(Debug)]
 pub struct SiftConnProbeC {
     pub parent: u32,
     pub index: u32,
@@ -40,6 +43,7 @@ pub struct SiftConnProbeC {
 }
 
 #[repr(C)]
+#[derive(Debug)]
 pub struct SiftConnProbeScanC {
     pub heap: *mut c_void,
     pub idx: *mut c_void,
@@ -69,6 +73,7 @@ pub(super) struct SiftConnFillC {
 }
 
 #[repr(C)]
+#[derive(Debug)]
 pub struct SiftConnStaleC {
     pub(super) n: c_int,
     pub(super) _pad0: u32,
@@ -104,7 +109,7 @@ pub(crate) unsafe fn sift_r3_scope_cut_info(
 }
 
 pub(crate) unsafe fn sift_r3_scope_fill_init_hook(head: *mut SiftScopeFillHeadC) {
-    let (_, c) = crate::f1_cpg_q!(b1_q, 12, p[0] = head.cast());
+    crate::f1_cpg_q!(b1_q, 12, p[0] = head.cast());
 }
 
 pub(crate) unsafe fn sift_r3_scope_register_drop(
@@ -208,7 +213,7 @@ pub(crate) unsafe fn sift_r3_scope_open_all(
         }
         for h in 1..nsrc {
             let srch = unsafe { src0.add(h) };
-            let (st, sh) = crate::f1_cpg_op!(
+            let (st, _) = crate::f1_cpg_op!(
                 b1_op,
                 61,
                 err,
@@ -315,7 +320,7 @@ pub(crate) unsafe fn sift_r3_scope_scan_pairs(
     // SAFETY: valid `ScopeSrcC` pointer.
     let s = unsafe { &*src };
     if collect_km && !s.km.is_null() {
-        let kc = crate::f1_cpg_try!(b1_op, 64, err, i[0] = 0, p[0] = s.km);
+        crate::f1_cpg_try!(b1_op, 64, err, i[0] = 0, p[0] = s.km);
     }
     let st =
         unsafe { conn_scan_pairs_rs(s.rel, s.btree, s.a, s.kma, s.b, s.km, snap, cb, arg, err) };
@@ -379,7 +384,7 @@ pub(crate) unsafe fn sift_r3_scope_probe_open_run(
     let s = raw.cast::<SiftConnProbeScanC>();
     crate::try_status!(unsafe { conn_probe_open_rs(probe.cast(), s, err) });
     if !km.is_null() {
-        let kc = crate::f1_cpg_try!(b1_op, 64, err, i[0] = 2, p[0] = km);
+        crate::f1_cpg_try!(b1_op, 64, err, i[0] = 2, p[0] = km);
     }
     // SAFETY: valid out pointer.
     unsafe { *run_out = s.cast() };
@@ -447,7 +452,7 @@ pub(crate) unsafe fn sift_r3_scope_probe_close_run(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     if !km.is_null() {
-        let kc = crate::f1_cpg_try!(b1_op, 64, err, i[0] = 3, p[0] = km);
+        crate::f1_cpg_try!(b1_op, 64, err, i[0] = 3, p[0] = km);
     }
     let st = unsafe { conn_probe_close_rs(run.cast(), err) };
     if st == SiftStatus::Ok {
@@ -509,7 +514,7 @@ pub(crate) unsafe fn sift_r3_meta_floor_get(
     scope: c_int,
     out: *mut SiftConnStampC,
 ) {
-    let (_, _) = crate::f1_cpg_q!(
+    crate::f1_cpg_q!(
         b1_q,
         15,
         p[0] = meta.cast_mut(),
@@ -523,7 +528,7 @@ pub(crate) unsafe fn sift_r3_meta_floor_put(
     scope: c_int,
     stamp: *const SiftConnStampC,
 ) {
-    let (_, c) = crate::f1_cpg_q!(
+    crate::f1_cpg_q!(
         b1_q,
         16,
         p[0] = meta,

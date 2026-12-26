@@ -18,7 +18,7 @@ use crate::store::freelist::{
 };
 use crate::store::types::CSiftExtent;
 
-pub(crate) const SIFT_ALLOC_MAX_LOCKED: u32 = 32;
+pub(crate) const MAX_LOCKED_ALLOCATION_BLOCKS: u32 = 32;
 
 fn cut_horizon() -> u64 {
     if CUT_ONLINE.with(Cell::get) {
@@ -128,7 +128,7 @@ pub unsafe fn sift_rs_f1_alloc_extent(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
-        if nblocks == 0 || (!bufs.is_null() && nblocks > SIFT_ALLOC_MAX_LOCKED) {
+        if nblocks == 0 || (!bufs.is_null() && nblocks > MAX_LOCKED_ALLOCATION_BLOCKS) {
             return Err(invariant_err(format!(
                 "sift: cannot allocate {nblocks} locked blocks"
             )));

@@ -22,8 +22,8 @@ const SNAPSHOT_SELF: i32 = 1;
 use crate::abi::consts_shared::{SNAPSHOT_ANY, SNAPSHOT_DIRTY};
 const SNAPSHOT_NON_VACUUMABLE: i32 = 6;
 
-const SIFT_XSTAT_ABORTED: i32 = 3;
-const SIFT_XSTAT_RUNNING: i32 = 5;
+const DIRTY_XID_ABORTED: i32 = 3;
+const DIRTY_XID_RUNNING: i32 = 5;
 use crate::table::pg_leaf::SIFT_XSTAT_SELF;
 
 pub use crate::abi::sift_types::CSiftColVerSum;
@@ -106,7 +106,7 @@ unsafe fn sift_t1_tomb_find(st: *const c_void, key: u64, n_out: *mut i32) -> *co
 
 /// Direct C export: `sift_tbl_xid_aborted`.
 pub extern "C" fn sift_tbl_xid_aborted(xid: u32) -> bool {
-    sift_t1_xid_dirty_status(xid) == SIFT_XSTAT_ABORTED
+    sift_t1_xid_dirty_status(xid) == DIRTY_XID_ABORTED
 }
 
 /// Direct C export: `sift_tbl_xid_removable`.
@@ -140,17 +140,17 @@ pub unsafe fn sift_tbl_del_state(st: *const c_void, key: u64, del_out: *mut CSif
             if e.kind == SIFT_TOMB_LOCK {
                 if status == SIFT_XSTAT_SELF {
                     del.self_locked = true;
-                } else if status == SIFT_XSTAT_RUNNING {
+                } else if status == DIRTY_XID_RUNNING {
                     del.lockxid = e.xid;
                 }
                 continue;
             }
-            if status == SIFT_XSTAT_ABORTED {
+            if status == DIRTY_XID_ABORTED {
                 continue;
             }
             del.state = if status == SIFT_XSTAT_SELF {
                 DelState::Self_ as i32
-            } else if status == SIFT_XSTAT_RUNNING {
+            } else if status == DIRTY_XID_RUNNING {
                 DelState::InProgress as i32
             } else if e.kind == SIFT_TOMB_UPDATE {
                 DelState::Updated as i32
@@ -213,7 +213,7 @@ pub unsafe fn sift_tbl_inserted_visible(
         SNAPSHOT_MVCC => {
             let status = sift_t1_xid_mvcc_status(rv.xmin, snapshot, true);
             // SAFETY: `dead_out` is writable.
-            unsafe { *dead_out = status == SIFT_XSTAT_ABORTED };
+            unsafe { *dead_out = status == DIRTY_XID_ABORTED };
             sift_t1_xid_mvcc_visible(status, rv.cmin, snapshot)
         }
         SNAPSHOT_SELF => {
@@ -226,7 +226,7 @@ pub unsafe fn sift_tbl_inserted_visible(
         }
         SNAPSHOT_DIRTY | SNAPSHOT_NON_VACUUMABLE => {
             let status = sift_t1_xid_dirty_status(rv.xmin);
-            if status == SIFT_XSTAT_RUNNING && stype == SNAPSHOT_DIRTY {
+            if status == DIRTY_XID_RUNNING && stype == SNAPSHOT_DIRTY {
                 let tok = if (rv.flags & SIFT_TBL_REC_SPEC) != 0 {
                     rv.token
                 } else {
@@ -234,7 +234,7 @@ pub unsafe fn sift_tbl_inserted_visible(
                 };
                 sift_t1_snap_set_dirty(snapshot, rv.xmin, 0, tok);
             }
-            let aborted = status == SIFT_XSTAT_ABORTED;
+            let aborted = status == DIRTY_XID_ABORTED;
             // SAFETY: `dead_out` is writable.
             unsafe { *dead_out = aborted };
             !aborted

@@ -26,7 +26,7 @@ use crate::engine::unnest_orch::{sift_rs_eng_un_cube_bind, sift_rs_eng_un_cube_r
 use crate::guard::host_try;
 use crate::r3_aex_ffi::agg_abi::CSiftAggPipe;
 
-const SIFT_AGG_XELEM_COLS: usize = 16;
+use sift_pg_agg_exec::abi::spec::SIFT_AGG_XELEM_COLS;
 const SIFT_F1_ZONE_READ: c_int = -2;
 
 #[repr(C)]

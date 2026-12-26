@@ -39,7 +39,9 @@ use sift_abi::col::SIFT_COLOP_EQ;
 
 static EMPTY_CSTR: [u8; 1] = [0];
 
-use crate::leaf::b3_scan::{r3_c_damage_corrupt_try, r3_c_invariant_fail_try, r3_c_sb_append_try};
+use crate::leaf::scan_visibility::{
+    r3_c_damage_corrupt_try, r3_c_invariant_fail_try, r3_c_sb_append_try,
+};
 
 #[inline]
 unsafe fn src_cnt(src: *mut c_void) -> *mut SiftColCountersC {

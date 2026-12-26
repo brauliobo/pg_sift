@@ -9,12 +9,12 @@ use sift_host::SiftError;
 
 use crate::abi::pg_req::{SiftF1APgReq, pg_rs_call};
 use crate::conn::SIFT_TOMB_KEPT;
-use crate::root::a3_ops::{
+use crate::root::am::{batch_hook_impl, stmt_cid_impl};
+use crate::root::pg_callbacks::{
     NO_LOCK, ROW_EXCLUSIVE_LOCK, call3, call3_infallible, rel_meta_info, test_flag, xid_op,
 };
-use crate::root::a3_rk_tl::{sup_prep_rs, sup_probe_rs};
-use crate::root::am::{batch_hook_impl, stmt_cid_impl};
 use crate::root::tomblog::col_log_appender_impl;
+use crate::root::tombstone_vacuum::{sup_prep_rs, sup_probe_rs};
 use crate::track::{INVALID_OID, SIFT_TOMB_DELETE, SIFT_TOMB_UPDATE, SiftTombC, tid_to_key};
 
 const TOMB_HOLD: usize = 2048;

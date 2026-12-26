@@ -29,7 +29,7 @@ enum CutOrder {
 }
 
 #[derive(Copy, Clone, Default)]
-struct ProbeEntry {
+struct StreamProbeEntry {
     file: u32,
     seg_gen: u64,
     nleaf: usize,
@@ -38,12 +38,12 @@ struct ProbeEntry {
 }
 
 struct ProbeCache {
-    entries: [ProbeEntry; PROBE_CACHE],
+    entries: [StreamProbeEntry; PROBE_CACHE],
     next: usize,
 }
 
 static PROBE_CACHE_STATE: Mutex<ProbeCache> = Mutex::new(ProbeCache {
-    entries: [ProbeEntry {
+    entries: [StreamProbeEntry {
         file: 0,
         seg_gen: 0,
         nleaf: 0,
@@ -60,7 +60,7 @@ unsafe extern "C" {
     static mut sift_test_col_loose_inputs: bool;
 }
 
-use crate::leaf::leaf_b1::{sift_r3_ord_index_cut, sift_r3_rel_locator};
+use crate::leaf::segment_callbacks::{sift_r3_ord_index_cut, sift_r3_rel_locator};
 
 #[inline]
 fn seg_keyed(e: &SiftSegEntry) -> bool {
@@ -238,7 +238,7 @@ fn probe_cached(file: u32, seg_gen: u64, leaf: &[c_int]) -> Option<bool> {
 fn probe_remember(file: u32, seg_gen: u64, leaf: &[c_int], ordered: bool) {
     let mut guard = PROBE_CACHE_STATE.lock().unwrap_or_else(|e| e.into_inner());
     let idx = guard.next;
-    let mut entry = ProbeEntry {
+    let mut entry = StreamProbeEntry {
         file,
         seg_gen,
         nleaf: leaf.len(),

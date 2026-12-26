@@ -27,7 +27,7 @@ use crate::table::host_helpers::host_alloc;
 use crate::consts::SIFT_GORD_EXACT;
 const GORD_SKIP_MIN: u64 = 2048;
 const GORD_VALUES_MIN: usize = 64;
-const SIFT_AGG_MAX_KEYS: usize = 32;
+use sift_pg_agg_exec::consts::SIFT_AGG_MAX_KEYS;
 
 /// Input specification for `sift_rs_f1_gwalk_run`.
 #[repr(C)]

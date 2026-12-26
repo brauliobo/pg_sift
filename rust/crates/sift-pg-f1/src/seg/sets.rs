@@ -14,7 +14,7 @@ use crate::abi::bm::{
     SIFT_SEC_DICTIDX, SetsHeaderC, SetsLeafC, sift_r3_mcxt_create,
 };
 use crate::common::{align8_u64, check_host_st};
-use crate::core::ctest::{SIFT_CT_LUT, SIFT_CT_RANGE, SIFT_CT_SET, SiftCTestC};
+use crate::core::ctest::{COL_TEST_LUT, COL_TEST_RANGE, COL_TEST_SET, SiftCTestC};
 use crate::core::{SIFT_COLZ_INLINE, SIFT_COLZ_OVERFLOW, bit_test};
 use crate::host::{sift_cseg_sets_find, sift_cseg_sets_keep};
 use crate::seg::zone_prune::zone_arrays_impl;
@@ -513,11 +513,11 @@ pub(crate) unsafe fn cseg_run_kinds_impl(
 
 unsafe fn set_may_pass(s: &SiftCSetC, t: &SiftCTestC, codes: &[i64], ncodes: i32) -> bool {
     match t.kind {
-        SIFT_CT_RANGE => {
+        COL_TEST_RANGE => {
             // SAFETY: `sift_cset_may_hold` is a Rust FFI helper.
             unsafe { sift_cset_may_hold(s, t.lo, t.hi) }
         }
-        SIFT_CT_SET => {
+        COL_TEST_SET => {
             let mut lo = 0i64;
             let mut hi = 0i64;
             // SAFETY: `sift_cset_span` is a Rust FFI helper.
@@ -687,12 +687,12 @@ pub(crate) unsafe fn cseg_prune_sets_impl(
     uhi: u32,
     setcut: *mut u64,
 ) -> Result<(), SiftError> {
-    if t.kind != SIFT_CT_RANGE && t.kind != SIFT_CT_SET && t.kind != SIFT_CT_LUT {
+    if t.kind != COL_TEST_RANGE && t.kind != COL_TEST_SET && t.kind != COL_TEST_LUT {
         return Ok(());
     }
     let mut codes = [0i64; SET_PROBE_KEYS];
     let mut ncodes = -1i32;
-    if t.kind == SIFT_CT_LUT && t.lo <= t.hi {
+    if t.kind == COL_TEST_LUT && t.lo <= t.hi {
         let mut m = 0usize;
         let mut c = t.lo.max(0);
         let limit = t.hi.min(i64::from(t.lutbits) - 1);
@@ -713,9 +713,9 @@ pub(crate) unsafe fn cseg_prune_sets_impl(
         return Ok(());
     };
     if (sl.flags & (SETS_EXACT | SETS_PRES)) == 0
-        && ((t.kind == SIFT_CT_RANGE
+        && ((t.kind == COL_TEST_RANGE
             && (t.hi as u64).wrapping_sub(t.lo as u64) >= SIFT_CSET_PROBES)
-            || (t.kind == SIFT_CT_LUT && ncodes < 0))
+            || (t.kind == COL_TEST_LUT && ncodes < 0))
     {
         return Ok(());
     }
@@ -724,7 +724,7 @@ pub(crate) unsafe fn cseg_prune_sets_impl(
         // SAFETY: `keep` covers `uhi`.
         todo += (unsafe { *keep.add((u as usize) / 64) } >> (u % 64)) & 1;
     }
-    if t.kind == SIFT_CT_SET && (t.nset as u64) * todo > SET_PROBE_WORK {
+    if t.kind == COL_TEST_SET && (t.nset as u64) * todo > SET_PROBE_WORK {
         return Ok(());
     }
     // SAFETY: loads zone arrays and optional cached summaries.
@@ -734,7 +734,7 @@ pub(crate) unsafe fn cseg_prune_sets_impl(
     // SAFETY: `seg` is valid and non-null per caller contract.
     let nsb = unsafe { (*seg).nsb as usize };
     let mut memo: *mut u8 = ptr::null_mut();
-    if !o.is_null() && t.kind == SIFT_CT_RANGE {
+    if !o.is_null() && t.kind == COL_TEST_RANGE {
         // SAFETY: `o` is valid.
         let or = unsafe { &mut *o };
         for i in 0..SET_MEMO_N {
@@ -766,7 +766,7 @@ pub(crate) unsafe fn cseg_prune_sets_impl(
             (*keep.add(wi) & bit) == 0
                 || (*z.flags.add(u as usize) & (SIFT_COLZ_OVERFLOW | SIFT_COLZ_INLINE)) != 0
                 || *z.nnull.add(u as usize) >= *z.nvals.add(u as usize)
-                || (t.kind == SIFT_CT_RANGE
+                || (t.kind == COL_TEST_RANGE
                     && ((*z.min.add(u as usize) >= t.lo && *z.min.add(u as usize) <= t.hi)
                         || (*z.max.add(u as usize) >= t.lo && *z.max.add(u as usize) <= t.hi)))
         };

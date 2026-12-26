@@ -26,12 +26,12 @@ use crate::conn::pg_conn_ops::{
     journal_lineage, journal_make, opt_connect, quote_ident,
 };
 use crate::host::{sift_errctx_pop, sift_errctx_push};
-use crate::root::a3_ops::{
+use crate::root::am::flush_held_impl;
+use crate::root::pg_callbacks::{
     ACCESS_SHARE_LOCK, NO_LOCK, call3, call3_infallible, cstr_of, cur_mcxt, dir_read_snap,
     index_close, index_open, list_len, list_nth_ptr, palloc_cur, pg_error, pg_notice, pstrdup,
     rel_meta_info, table_close, table_open,
 };
-use crate::root::am::flush_held_impl;
 use crate::root::rowkey::sift_col_track_on;
 use crate::table::col::api::SiftColDef;
 use crate::table::col_am::conn::{
@@ -402,9 +402,10 @@ pub(crate) unsafe extern "C" fn sift_cpg_conn_op(
                         let pm = unsafe { rel_meta_info(parent)? };
                         let s = unsafe { palloc_cur(size_of::<SiftConnSpecC>(), true)? }
                             .cast::<SiftConnSpecC>();
-                        let fk = unsafe { crate::root::a3_ops::attribute_name(hm.oid, fkatt)? };
+                        let fk =
+                            unsafe { crate::root::pg_callbacks::attribute_name(hm.oid, fkatt)? };
                         let parent_key =
-                            unsafe { crate::root::a3_ops::attribute_name(pm.oid, key)? };
+                            unsafe { crate::root::pg_callbacks::attribute_name(pm.oid, key)? };
                         let pschema = if pm.nsp == hm.nsp {
                             ptr::null_mut()
                         } else {

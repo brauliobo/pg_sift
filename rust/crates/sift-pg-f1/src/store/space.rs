@@ -40,7 +40,7 @@ pub(crate) const SHRINK_SHARE: u64 = 4;
 const SPACE_CHAIN_SPARE: u32 = 3;
 pub(crate) use crate::abi::consts_shared::SIFT_SHRINK_OPEN;
 pub(crate) use crate::consts::SKIP_FALLBACK;
-use crate::consts::{SIFT_SHRINK_LOCK, SIFT_TBL_SEG_TOMB};
+use crate::consts::{SHRINK_BLOCKED_BY_LOCK, SIFT_TBL_SEG_TOMB};
 use crate::consts::{SKIP_LOCK, SKIP_SNAPSHOT, SKIP_STANDBY};
 
 thread_local! {
@@ -172,7 +172,7 @@ pub(crate) fn lock_for_cut(
         if sift_f1s_online_fallback_possible(rel) {
             CUT_BUSY.with(|c| c.set(true));
             CUT_BUSY_MS.with(|c| c.set(waited));
-            CUT_WHY.with(|c| c.set(SIFT_SHRINK_LOCK));
+            CUT_WHY.with(|c| c.set(SHRINK_BLOCKED_BY_LOCK));
         } else {
             let fs = free_stats(rel)?;
             cut_skipped(rel, what, elevel, SKIP_LOCK, fs.blocks, waited, 0);

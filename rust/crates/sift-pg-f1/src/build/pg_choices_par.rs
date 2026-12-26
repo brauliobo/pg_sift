@@ -2,6 +2,7 @@
 //! advisory, `sift_col_index_choices`, `sift_help`, and build peak memory tracking
 //! (`src/host_pg/f1_pg_parallel_build.c` op 0 + `f1_pg_root_hooks.c`).
 
+#[cfg(feature = "testing")]
 use core::cell::Cell;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::mem::size_of;
@@ -24,11 +25,11 @@ use crate::common::check_host_st;
 use crate::keycols::point_auto::sift_rs_col_group_reason;
 use crate::keycols::sift_rs_col_scope_key;
 use crate::pagg::opt::sift_cpagg_auto_list;
-use crate::root::a3_ops::{
+use crate::root::cluster::col_key_cut_note_impl;
+use crate::root::pg_callbacks::{
     ACCESS_SHARE_LOCK, call3, call3_infallible, cstr_of, cur_mcxt, index_close, list_len,
     list_nth_oid, opt_str, palloc_cur, pg_notice, pstrdup, rel_meta_info, table_close, table_open,
 };
-use crate::root::cluster::col_key_cut_note_impl;
 use crate::root::rel_cache::leaf_cache_entry;
 use crate::root::rel_cache_api::col_gorder_chunks_impl;
 use crate::root::rowkey::{row_key_on_impl, row_key_why_impl, sift_col_track_on};
@@ -240,8 +241,9 @@ unsafe fn say_same_layout(heap: *mut c_void, index: *mut c_void) -> Result<(), S
                                 }
                             }
                             if has {
-                                let name =
-                                    unsafe { crate::root::a3_ops::attribute_name(hm.oid, a)? };
+                                let name = unsafe {
+                                    crate::root::pg_callbacks::attribute_name(hm.oid, a)?
+                                };
                                 let qn = unsafe { ch_str_op(1, name, ptr::null_mut(), 0)? };
                                 if !cols.is_empty() {
                                     cols.push_str(", ");
@@ -739,36 +741,34 @@ unsafe fn peak_walk(cx: *mut c_void, top: &mut [(*const c_char, usize); 8]) {
     }
 }
 
+#[cfg(feature = "testing")]
 pub(crate) unsafe fn r3_peak_begin() {
-    #[cfg(feature = "testing")]
-    {
-        let mut r = SiftF1APgReq::sub(2).i(1, 2).i(2, 4);
-        unsafe { call1_infallible(2, &mut r) };
-        let stmt = r.i64s[0];
-        let now = r.u64s[0] as usize;
-        let same = PEAK_STMT.with(|s| {
-            if s.get() == stmt {
-                true
-            } else {
-                s.set(stmt);
-                false
-            }
-        });
-        if same {
-            return;
+    let mut r = SiftF1APgReq::sub(2).i(1, 2).i(2, 4);
+    unsafe { call1_infallible(2, &mut r) };
+    let stmt = r.i64s[0];
+    let now = r.u64s[0] as usize;
+    let same = PEAK_STMT.with(|s| {
+        if s.get() == stmt {
+            true
+        } else {
+            s.set(stmt);
+            false
         }
-        PEAK_BASE.with(|c| c.set(now));
-        PEAK_MAX.with(|c| c.set(now));
-        PEAK_LOGGED.with(|c| c.set(now));
-        crate::build::sift_test_col_build_peak_kb.store(0, Ordering::Relaxed);
-        crate::build::sift_test_col_spill_bytes.store(0, Ordering::Relaxed);
-        crate::build::sift_test_col_spill_rows.store(0, Ordering::Relaxed);
-        crate::build::sift_test_col_open_stats[0].store(0, Ordering::Relaxed);
-        unsafe {
-            sift_test_col_spool_used_rows.store(0, Ordering::Relaxed);
-            sift_test_col_spool_est_bytes.store(0, Ordering::Relaxed);
-            sift_test_col_spool_ranges.store(0, Ordering::Relaxed);
-        }
+    });
+    if same {
+        return;
+    }
+    PEAK_BASE.with(|c| c.set(now));
+    PEAK_MAX.with(|c| c.set(now));
+    PEAK_LOGGED.with(|c| c.set(now));
+    crate::build::sift_test_col_build_peak_kb.store(0, Ordering::Relaxed);
+    crate::build::sift_test_col_spill_bytes.store(0, Ordering::Relaxed);
+    crate::build::sift_test_col_spill_rows.store(0, Ordering::Relaxed);
+    crate::build::sift_test_col_open_stats[0].store(0, Ordering::Relaxed);
+    unsafe {
+        sift_test_col_spool_used_rows.store(0, Ordering::Relaxed);
+        sift_test_col_spool_est_bytes.store(0, Ordering::Relaxed);
+        sift_test_col_spool_ranges.store(0, Ordering::Relaxed);
     }
 }
 

@@ -8,10 +8,10 @@ use core::sync::atomic::{AtomicI32, AtomicU64};
 use sift_host::SiftError;
 
 use crate::abi::pg_req::{SiftF1APgReq, pg_rs_call};
-use crate::root::a3_ops::{
+use crate::root::pg_callbacks::{
     NO_LOCK, ROW_EXCLUSIVE_LOCK, call3, call3_infallible, list_free, list_member_oid, xid_op,
 };
-use crate::root::a3_rel_am::{aminsert_exec_rs, load_in_copy_rs, stmt_note_pg_rs};
+use crate::root::relation_access::{aminsert_exec_rs, load_in_copy_rs, stmt_note_pg_rs};
 use crate::root::supersede::{tombs_discard_impl, tombs_end_impl, tombs_flush_impl};
 use crate::track::INVALID_OID;
 

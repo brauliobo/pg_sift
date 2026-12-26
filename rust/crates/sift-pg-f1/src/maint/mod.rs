@@ -1,16 +1,17 @@
 //! Format 1 maintenance (`src/col/f1/maint/*.c` cutover).
 
-pub mod b2_fold;
-pub mod b2_mnt;
-pub mod b2_mnt_ops;
-pub mod b2_mnt_ops2;
-pub mod b2_mrg;
-pub mod b2_mrg_exports;
-pub mod b2_mrg_ops;
+pub mod fold_hooks;
+pub mod maintenance_dispatch;
+pub mod maintenance_exports;
+pub mod maintenance_hooks;
+pub mod merge_hooks;
+pub mod worker_dispatch;
+pub use maintenance_exports as b2_mrg_exports;
 pub mod dv_net_orch;
 pub mod fold;
 pub mod inspect_orch;
 mod merge;
+pub mod merge_dispatch;
 pub mod merge_driver;
 pub mod merge_exec;
 pub mod merge_orch;
@@ -211,7 +212,7 @@ pub(crate) unsafe extern "C" fn sift_rs_maint_merge_parts(
     let by_rows = live_rows
         .saturating_add(SIFT_CPOINT_BUILD_ROWS - 1)
         .wrapping_div(SIFT_CPOINT_BUILD_ROWS)
-        .min(SIFT_DIR_WIDE_MAX) as c_int;
+        .min(SIFT_DIR_WIDE_MAX as u64) as c_int;
     base.max(by_rows)
 }
 

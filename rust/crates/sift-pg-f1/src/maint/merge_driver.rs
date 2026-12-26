@@ -48,7 +48,7 @@ use crate::abi::consts::SIFT_SEG_SCOPE;
 pub(crate) use crate::consts::SIFT_DIR_WIDE_MAX;
 use crate::consts::{SIFT_MERGE_FANIN, SIFT_SEG_UNIT};
 const SIFT_MERGE_ENTRIES_FANIN: c_int = 32;
-pub(crate) const SIFT_GOAL_REWRITE: c_int = 3;
+pub(crate) const MERGE_GOAL_REWRITE: c_int = 3;
 pub(crate) use crate::abi::consts::SIFT_STEP_DONE;
 pub(crate) use crate::consts::SIFT_STEP_IDLE;
 const MERGE_PER_INPUT_BYTES: usize = 196_608;
@@ -74,7 +74,7 @@ pub(crate) const MRG_OP_SCOPE_REFILL_DUE: c_int = 18;
 const MRG_OP_SCOPE_FAM: c_int = 20;
 const MRG_OP_ALLOC_MCXT: c_int = 22;
 
-use super::b2_mrg::{
+use super::merge_hooks::{
     sift_cpg_mrg_mostly_dead_cb, sift_cpg_mrg_op, sift_cpg_mrg_same_tier_cb, sift_cpg_mrg_spans_cb,
     sift_cpg_mrg_wbuf_decoded_cb,
 };
@@ -543,7 +543,7 @@ pub(crate) fn merge_switch_impl(
                 lo0,
                 known,
                 lo.as_mut_ptr(),
-                super::b2_mnt::sift_cpg_mnt_seg_bound_cb,
+                super::maintenance_hooks::sift_cpg_mnt_seg_bound_cb,
                 eb,
             )
         })?;

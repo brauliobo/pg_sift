@@ -13,7 +13,9 @@ use crate::abi::bm::{
 use crate::bm25::SiftSegEntry;
 use crate::col::pg_prim::{CpgCall, sift_cpg_palloc};
 use crate::core::SiftColBatchC;
-use crate::leaf::leaf_b1::{b1_op, b1_q, maintenance_work_mem, pg_prng_seed, pg_prng_uint64_range};
+use crate::leaf::segment_callbacks::{
+    b1_op, b1_q, maintenance_work_mem, pg_prng_seed, pg_prng_uint64_range,
+};
 use crate::scope::SiftScopeStampsC;
 use crate::scope::fill::{ScopeSrcC, SiftScopeFillHeadC};
 use crate::seg::SiftColSegmentC;
@@ -123,7 +125,7 @@ pub(crate) unsafe fn conn_fill_batch_rs(
                 }
                 fc.orphans |= !one;
             }
-            let pc = crate::f1_cpg_try!(
+            crate::f1_cpg_try!(
                 b1_op,
                 69,
                 err,
@@ -168,21 +170,10 @@ unsafe fn conn_fill_step(
     p5: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> Result<CpgCall, SiftStatus> {
-    unsafe {
-        crate::leaf::helpers::b1_call(
-            69,
-            |c| {
-                c.i[0] = mode;
-                c.i[1] = i as i64;
-                c.p[0] = p0;
-                c.p[1] = p1;
-                c.p[2] = p2;
-                c.p[3] = p3;
-                c.p[5] = p5;
-            },
-            err,
-        )
-    }
+    crate::f1_cpg_op!(@result b1_op, 69, err,
+        i[0] = mode, i[1] = i as i64,
+        p[0] = p0, p[1] = p1, p[2] = p2, p[3] = p3, p[5] = p5,
+    )
 }
 
 unsafe fn conn_probe_oid(
@@ -190,17 +181,8 @@ unsafe fn conn_probe_oid(
     parent: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> Result<u32, SiftStatus> {
-    let c = unsafe {
-        crate::leaf::helpers::b1_call(
-            69,
-            |c| {
-                c.i[0] = 2;
-                c.i[1] = i64::from(key);
-                c.p[0] = parent;
-            },
-            err,
-        )?
-    };
+    let c =
+        crate::f1_cpg_op!(@result b1_op, 69, err, i[0] = 2, i[1] = i64::from(key), p[0] = parent)?;
     Ok(c.u[0] as u32)
 }
 
@@ -247,7 +229,7 @@ pub(crate) unsafe fn conn_fill_begin_rs(
         Ok(v) => v,
         Err(st) => return st,
     };
-    let (_, _) = crate::f1_cpg_q!(b1_q, 20, p[0] = f.cast());
+    crate::f1_cpg_q!(b1_q, 20, p[0] = f.cast());
     unsafe {
         (*f).cx = mcxt;
         (*f).nconn = nconn;
@@ -275,16 +257,7 @@ pub(crate) unsafe fn conn_fill_begin_rs(
         if pidx != 0 {
             let key = rc.i[2] as i16;
             let parent_rows = rc.d[0];
-            match unsafe {
-                crate::leaf::helpers::b1_call(
-                    62,
-                    |c| {
-                        c.i[0] = 2;
-                        c.u[0] = u64::from(pidx);
-                    },
-                    err,
-                )
-            } {
+            match crate::f1_cpg_op!(@result b1_op, 62, err, i[0] = 2, u[0] = u64::from(pidx)) {
                 Err(st) => out_st = st,
                 Ok(ic) => {
                     let pindex = ic.u[0] as usize as *mut c_void;
@@ -338,7 +311,7 @@ pub(crate) unsafe fn conn_fill_begin_rs(
                         }
                     }
                     let mut eb2 = SiftErrBuf::zeroed();
-                    let _ = crate::f1_cpg_op!(b1_op, 62, &mut eb2, i[0] = 3, p[0] = pindex);
+                    crate::f1_cpg_op!(b1_op, 62, &mut eb2, i[0] = 3, p[0] = pindex);
                 }
             }
         }
@@ -444,9 +417,9 @@ pub(crate) unsafe fn conn_stale_end_rs(s: *mut SiftConnStaleC, err: *mut SiftErr
     let sr = unsafe { &*s };
     for i in 0..(sr.n.max(0) as usize) {
         if !sr.index[i].is_null() {
-            let ic = crate::f1_cpg_try!(b1_op, 62, err, i[0] = 3, p[0] = sr.index[i]);
+            crate::f1_cpg_try!(b1_op, 62, err, i[0] = 3, p[0] = sr.index[i]);
         }
-        let hc = crate::f1_cpg_try!(b1_op, 62, err, i[0] = 1, p[0] = sr.heap[i]);
+        crate::f1_cpg_try!(b1_op, 62, err, i[0] = 1, p[0] = sr.heap[i]);
     }
     SiftStatus::Ok
 }

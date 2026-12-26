@@ -10,11 +10,12 @@ use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::abi::ws::{
-    SAGG_JX_INEXACT, SAGG_JX_RAISES, SAGG_JX_VALUE, SCL_OBJECT, SCL_SCALAR, SCV_CODE, SCV_F64,
-    SIFT_SRC_DICT_ENTRY, SiftAggJsonValueC, SiftSrcVecC, SiftStrViewC, r3_a_agg_json_exc_raise_try,
-    r3_a_agg_json_exc_read_try, r3_a_agg_json_float_int, r3_a_const_val, r3_a_f8_exact_int,
-    r3_a_list_last_str, r3_a_list_length, r3_a_list_path_prefix_eq_try, r3_a_member_payload_try,
-    sift_r3_mcxt_switch, sift_shred_held_int,
+    JSON_EXTRACT_INEXACT, JSON_EXTRACT_RAISES, JSON_EXTRACT_VALUE, SCL_OBJECT, SCL_SCALAR,
+    SCV_CODE, SCV_F64, SIFT_SRC_DICT_ENTRY, SiftAggJsonValueC, SiftSrcVecC, SiftStrViewC,
+    r3_a_agg_json_exc_raise_try, r3_a_agg_json_exc_read_try, r3_a_agg_json_float_int,
+    r3_a_const_val, r3_a_f8_exact_int, r3_a_list_last_str, r3_a_list_length,
+    r3_a_list_path_prefix_eq_try, r3_a_member_payload_try, sift_r3_mcxt_switch,
+    sift_shred_held_int,
 };
 use crate::common::pg_alloc_aligned as pg_alloc;
 use crate::core::store_card::{SiftSrcLayoutC, SiftSrcLeafC};
@@ -189,14 +190,14 @@ pub unsafe fn sift_f1_put_f8_int(
     let w = (n >> 6) as usize;
     let bit = 1u64 << (n & 63);
     match kind {
-        SAGG_JX_VALUE => {
+        JSON_EXTRACT_VALUE => {
             // SAFETY: `data[n]` and `valid[w]` are valid.
             unsafe {
                 *data.add(n as usize) = sift_f1_datum_int(typid, d);
                 *valid.add(w) |= bit;
             }
         }
-        SAGG_JX_INEXACT => {
+        JSON_EXTRACT_INEXACT => {
             // SAFETY: `unheld[w]` and `has_unheld` are valid.
             unsafe {
                 *unheld.add(w) |= bit;
@@ -569,14 +570,14 @@ pub unsafe extern "C" fn sift_rs_f1_member_doc(
                 )
             }
         })?;
-        if x == SAGG_JX_RAISES {
+        if x == JSON_EXTRACT_RAISES {
             // SAFETY: `raises` and `has_raises` are valid.
             unsafe {
                 *raises.add((n >> 6) as usize) |= 1u64 << (n & 63);
                 *has_raises = true;
             }
         }
-        if x != SAGG_JX_VALUE {
+        if x != JSON_EXTRACT_VALUE {
             // SAFETY: `out` is valid.
             unsafe { *out = false };
             return Ok(());

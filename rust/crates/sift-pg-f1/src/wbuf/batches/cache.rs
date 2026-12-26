@@ -606,6 +606,7 @@ unsafe fn cwbuf_batches_shared_impl(
 /// # Safety
 /// Caller must pass valid pointers.
 #[allow(clippy::too_many_arguments)]
+#[cfg(feature = "testing")]
 pub(crate) unsafe extern "C" fn sift_rs_cwbuf_batches_shared(
     index: *mut c_void,
     entry: *const SiftSegEntryC,

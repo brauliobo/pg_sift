@@ -42,7 +42,7 @@ use crate::core::batch::{SiftColRowC, sift_cbatch_create, sift_cbatch_reset, sif
 use crate::core::order_bound::sift_colk_unit_rows;
 use crate::order::sift_rs_colk_write;
 use crate::pagg::build::sift_cpagg_spec_keep;
-use crate::root::a3_ops::{
+use crate::root::pg_callbacks::{
     ACCESS_SHARE_LOCK, NO_LOCK, cur_mcxt, mcxt_allocated, mcxt_create, mcxt_delete, mcxt_reset,
     mcxt_switch, palloc_cur, rel_meta_info, repalloc, table_close, table_open,
 };
@@ -347,21 +347,23 @@ unsafe fn colb_alloc(
     let pagecxt = unsafe { mcxt_create(cxt, c"sift_col build page", false)? };
     let tmpcxt = unsafe { mcxt_create(cxt, c"sift_col build tuple", false)? };
     let env = unsafe { build_env_info() };
-    let mut budget = if r.key_cut {
+    let budget = if r.key_cut {
         budget_in
     } else {
         unsafe { sift_rs_colb_budget(parts) }
     };
-    let mut run_cap =
+    let run_cap =
         budget_in.max((env.maintenance_work_mem as usize) * 1024 * 11 / 16 / parts as usize);
     #[cfg(feature = "testing")]
-    {
+    let (budget, run_cap) = {
         let skb = crate::build::sift_test_col_segment_kb.load(Ordering::Relaxed);
         if skb > 0 {
-            budget = skb as usize * 1024;
-            run_cap = budget;
+            let bytes = skb as usize * 1024;
+            (bytes, bytes)
+        } else {
+            (budget, run_cap)
         }
-    }
+    };
     let mut maxruns = 0;
     let mut heldcxt = ptr::null_mut();
     let mut lvl = ptr::null_mut();
@@ -464,7 +466,6 @@ unsafe fn colb_alloc(
         entries: total_rows,
         share: total_rows / nslots as u64,
         heap_pages: pages,
-        nslots,
         aim: 0,
         unit_base: 0,
         spill_aim: 0,

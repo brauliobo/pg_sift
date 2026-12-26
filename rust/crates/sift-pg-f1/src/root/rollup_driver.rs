@@ -19,7 +19,7 @@ use crate::root::rollup_orch::{
 };
 use crate::table::col::api::SiftColSchema;
 
-use crate::leaf::leaf_b3::sift_cpg_rollup_op;
+use crate::leaf::rollup_callbacks::sift_cpg_rollup_op;
 
 fn ru_op(op: i32, c: &mut CpgCall) -> Result<(), SiftError> {
     cpg_call(sift_cpg_rollup_op, op, c)

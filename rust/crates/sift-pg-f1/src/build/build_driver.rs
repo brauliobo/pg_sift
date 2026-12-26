@@ -29,7 +29,7 @@ use crate::build::{
 };
 use crate::col::pg_prim::{CpgCall, cpg_call};
 
-use crate::build::pg_btree_old::sift_cpg_bt_op;
+use crate::build::btree_reuse::sift_cpg_bt_op;
 use crate::build::pg_build_run::sift_cpg_bld_op;
 
 fn bld_op(op: i32, c: &mut CpgCall) -> Result<(), SiftError> {

@@ -44,7 +44,7 @@ use sift_host::SiftError;
 
 pub use crate::consts::{SIFT_COLZ_CONST, SIFT_COLZ_INLINE, SIFT_COLZ_NAN, SIFT_COLZ_OVERFLOW};
 
-use crate::leaf::b3_scan::{r3_c_hf_ignore_tombs, r3_c_hf_taken_add};
+use crate::leaf::scan_visibility::{r3_c_hf_ignore_tombs, r3_c_hf_taken_add};
 
 #[inline]
 pub(crate) const fn col_nwords(n: u32) -> usize {

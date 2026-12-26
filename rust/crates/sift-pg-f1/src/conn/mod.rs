@@ -14,6 +14,7 @@ pub mod pg_probe;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::{offset_of, size_of};
 use core::ptr;
+use sift_col_api::ConnWhy;
 use std::collections::HashMap;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
@@ -23,14 +24,8 @@ use crate::abi::bm::{SIFT_SEG_IMMUTABLE, SiftConnStampC, sift_r3_mcxt_current};
 use crate::table::host_helpers::{host_alloc, host_free};
 
 pub use crate::abi::consts_shared::SIFT_CONN_NO_JOURNAL;
-pub use crate::consts::SIFT_CONN_OK;
-pub const SIFT_CONN_NOT_COMPLETE: c_int = 2;
-pub const SIFT_CONN_LINEAGE: c_int = 3;
-pub const SIFT_CONN_TRIMMED: c_int = 4;
-pub const SIFT_CONN_SNAPSHOT: c_int = 5;
-pub const SIFT_CONN_OLDER: c_int = 6;
-pub const SIFT_CONN_AGED: c_int = 7;
 pub use crate::abi::consts_shared::SIFT_CONN_OVERFLOW;
+pub use crate::consts::SIFT_CONN_OK;
 
 pub const SIFT_CONN_STAMP_CLEAN: u32 = 2;
 pub use sift_pg_col::host::types::{
@@ -160,16 +155,16 @@ pub(crate) unsafe fn conn_vouch_impl(
         return Ok((why, ptr::null_mut(), 0));
     }
     if lineage != stamp.lineage {
-        return Ok((SIFT_CONN_LINEAGE, ptr::null_mut(), 0));
+        return Ok((ConnWhy::Lineage as c_int, ptr::null_mut(), 0));
     }
     if !xid_is_normal(stamp.xmin) || xid_precedes(stamp.xmin, next_xid.wrapping_sub(CONN_AGE_MAX)) {
-        return Ok((SIFT_CONN_AGED, ptr::null_mut(), 0));
+        return Ok((ConnWhy::Aged as c_int, ptr::null_mut(), 0));
     }
     if xid_is_normal(trim) && xid_precedes(stamp.xmin, trim) {
-        return Ok((SIFT_CONN_TRIMMED, ptr::null_mut(), 0));
+        return Ok((ConnWhy::Trimmed as c_int, ptr::null_mut(), 0));
     }
     if xid_precedes(snap_xmin, stamp.xmin) {
-        return Ok((SIFT_CONN_OLDER, ptr::null_mut(), 0));
+        return Ok((ConnWhy::Older as c_int, ptr::null_mut(), 0));
     }
     Ok((SIFT_CONN_OK, log, tagatt))
 }
@@ -326,7 +321,7 @@ pub(crate) unsafe fn conn_changed_impl(
 
 /// Pure C-ABI export for `sift_conn_why_name`.
 pub extern "C" fn sift_conn_why_name(why: c_int) -> *const c_char {
-    const NAMES: [&core::ffi::CStr; 9] = [
+    const CONNECTION_REASON_NAMES: [&core::ffi::CStr; 9] = [
         c"ok",
         c"no journal",
         c"log not complete",
@@ -337,7 +332,11 @@ pub extern "C" fn sift_conn_why_name(why: c_int) -> *const c_char {
         c"stamp aged",
         c"too many changed keys",
     ];
-    NAMES.get(why as usize).copied().unwrap_or(c"ok").as_ptr()
+    CONNECTION_REASON_NAMES
+        .get(why as usize)
+        .copied()
+        .unwrap_or(c"ok")
+        .as_ptr()
 }
 
 /// Pure C-ABI export for `sift_conn_has`.
@@ -492,7 +491,7 @@ pub unsafe extern "C" fn sift_rs_conn_take(
         }
         if xid_is_normal(trim) && xid_precedes(snap_xmin, trim) {
             // SAFETY: `out` is valid and within bounds per caller contract.
-            unsafe { *out = SIFT_CONN_TRIMMED };
+            unsafe { *out = ConnWhy::Trimmed as c_int };
             return Ok(());
         }
         // SAFETY: `stamp` is valid and within bounds per caller contract.

@@ -36,7 +36,7 @@ use sift_pg_core::sys::root::format_ux::{
 
 const CENSUS_SAMPLE_PARTS: u64 = 16;
 const SIFT_UX_LINE: usize = 256;
-const QUANTITY_BUFFER_BYTES: usize = 40;
+use sift_pg_base::abi::consts::QUANTITY_BUFFER_BYTES;
 use crate::abi::consts::SIFT_JOB_NONE;
 use crate::f2::consts::{SIFT_F2_PHASE_SAMPLE, SIFT_F2_PHASE_SCAN, SIFT_F2_PHASE_SCOPE};
 

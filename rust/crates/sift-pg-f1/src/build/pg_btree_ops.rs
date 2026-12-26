@@ -14,10 +14,12 @@ use crate::abi::bm::SiftMemTrackerC;
 use crate::abi::pg_req::{ERRCODE_PROGRAM_LIMIT_EXCEEDED, SiftF1APgReq, f1a2_try, pg_rs_call};
 use crate::amscan::pg_ops::{call1, call1_infallible};
 use crate::build::BtCostsC;
+#[cfg(feature = "testing")]
+use crate::build::choose::sift_rs_pick_sim_bytes;
 use crate::build::choose::{
     PickSimResultC, sift_rs_bld_clamp_us, sift_rs_bld_key_type_ordered, sift_rs_bld_price_files,
-    sift_rs_pick_sim_bytes, sift_rs_pick_sim_entries, sift_rs_pick_sim_entry,
-    sift_rs_pick_sim_finish, sift_rs_pick_sim_new,
+    sift_rs_pick_sim_entries, sift_rs_pick_sim_entry, sift_rs_pick_sim_finish,
+    sift_rs_pick_sim_new,
 };
 use crate::build::open_orch::{sift_rs_colb_key_leaf, sift_rs_colb_key_of};
 use crate::build::pg_build_ops::{
@@ -27,7 +29,7 @@ use crate::build::pg_build_ops::{
 use crate::build::pg_build_run::{colb_flush_batch, colb_report_rows, colb_write_run};
 use crate::build::pg_build_spill::colb_spill_price;
 use crate::core::batch::{SiftColRowC, sift_cbatch_create};
-use crate::root::a3_ops::{
+use crate::root::pg_callbacks::{
     ACCESS_SHARE_LOCK, NO_LOCK, call3, call3_infallible, cur_mcxt, f1_limit_get, index_close,
     index_open, list_len, list_nth_oid, mcxt_allocated, mcxt_create, mcxt_delete, mcxt_reset,
     mcxt_switch, pg_error, pstrdup, rel_meta_info,
@@ -247,15 +249,13 @@ pub(crate) unsafe fn colb_btree_best(
                     let cx = unsafe { mcxt_create(pcx, c"sift_col build pick", false)? };
                     unsafe { mcxt_switch(cx) };
                     let pick_res = (|| -> Result<Box<BtPlan>, SiftError> {
-                        let mut cblks = env.nbuffers as u32;
+                        let cblks = env.nbuffers as u32;
                         #[cfg(feature = "testing")]
-                        {
+                        let cblks = {
                             let ov = crate::build::sift_test_col_pick_cache_blocks
                                 .load(Ordering::Relaxed);
-                            if ov >= 0 {
-                                cblks = ov as u32;
-                            }
-                        }
+                            if ov >= 0 { ov as u32 } else { cblks }
+                        };
                         let sim = unsafe { sift_rs_pick_sim_new(cblks) };
                         let mut rproc = SiftF1APgReq::sub(0).i(1, 8).p(0, bt).b(0, true);
                         unsafe { call1(3, &mut rproc)? };
@@ -865,5 +865,5 @@ pub unsafe extern "C" fn sift_rs_f1a2_col_btree_worker(seg: *mut c_void, toc: *m
     }
 }
 
-pub(super) use super::pg_btree_old::btree_old_pgclass_cb;
+pub(super) use super::btree_reuse::btree_old_pgclass_cb;
 pub(crate) use super::pg_par_build::colb_btree_build_par;

@@ -118,7 +118,7 @@ pub unsafe extern "C" fn sift_rs_eng_unnest_apply_tests(
     }
 }
 
-/// Emits all held rows in `SIFT_UN_BATCH` chunks and invokes `heap_cb` for unheld rows.
+/// Emits all held rows in `UNNEST_BATCH_ROWS` chunks and invokes `heap_cb` for unheld rows.
 ///
 /// # Safety
 /// All pointers must be valid.

@@ -26,7 +26,7 @@ struct ProbeDead {
 
 #[repr(C)]
 #[derive(Debug)]
-pub struct HeapProbe {
+pub struct SegmentHeapProbe {
     rel: *mut c_void,
     seg: *mut SiftColSegmentC,
     dead: *mut ProbeDead,
@@ -40,7 +40,7 @@ unsafe extern "C" {
     static mut sift_col_probe_dead: i64;
 }
 
-use crate::leaf::leaf_b1::{
+use crate::leaf::segment_callbacks::{
     sift_r3_probe_check_heap, sift_r3_probe_close_rel, sift_r3_probe_open_rel,
     sift_r3_probe_read_key,
 };
@@ -106,7 +106,7 @@ pub(crate) unsafe fn probe_ok_impl(
     Ok(ok)
 }
 
-unsafe fn probe_dead_for(pr: &HeapProbe, blk: u32) -> Result<*const ProbeDead, SiftError> {
+unsafe fn probe_dead_for(pr: &SegmentHeapProbe, blk: u32) -> Result<*const ProbeDead, SiftError> {
     // SAFETY: `pr.seg` is valid.
     let seg = pr.seg;
     // SAFETY: `seg` is valid and properly aligned per caller contract.
@@ -179,7 +179,7 @@ pub(crate) unsafe fn probe_open_impl(
     let d = unsafe { &*(*s.schema).cols.add((col % ncols) as usize) };
     let two = d.col_type == SIFT_COLT_INT2;
     let wide = !two && d.col_type != SIFT_COLT_INT4 && d.col_type != SIFT_COLT_DATE;
-    let pr = Box::new(HeapProbe {
+    let pr = Box::new(SegmentHeapProbe {
         rel,
         seg,
         dead,
@@ -196,7 +196,7 @@ pub(crate) unsafe fn probe_close_impl(h: *mut c_void) -> Result<(), SiftError> {
         return Ok(());
     }
     // SAFETY: `h` was allocated by `Box::into_raw` in `probe_open_impl`.
-    let pr = unsafe { Box::from_raw(h.cast::<HeapProbe>()) };
+    let pr = unsafe { Box::from_raw(h.cast::<SegmentHeapProbe>()) };
     // SAFETY: closes heap relation.
     crate::guard::host_try(|eb| unsafe { sift_r3_probe_close_rel(pr.rel, eb) })
 }
@@ -206,8 +206,8 @@ pub(crate) unsafe fn probe_key_impl(
     addr: u64,
     key: *mut i64,
 ) -> Result<bool, SiftError> {
-    // SAFETY: `h` is a valid `HeapProbe`.
-    let pr = unsafe { &*h.cast::<HeapProbe>() };
+    // SAFETY: `h` is a valid `SegmentHeapProbe`.
+    let pr = unsafe { &*h.cast::<SegmentHeapProbe>() };
     let blk = (addr >> 16) as u32;
     if blk >= pr.nblocks {
         return Ok(false);

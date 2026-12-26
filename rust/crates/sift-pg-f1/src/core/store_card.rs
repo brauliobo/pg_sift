@@ -12,9 +12,9 @@ use sift_abi::pg::NAMEDATALEN;
 use crate::table::host_helpers::host_alloc;
 
 use crate::consts::SIFT_COLSRC_MAX_LEAVES;
-const SIFT_CARD_SAMPLE_GRANULES: u32 = 64;
-const SIFT_CARD_MCV_MAX: usize = 16;
-const SIFT_CARD_HIST_BUCKETS: usize = 16;
+const CARDINALITY_SAMPLE_GRANULES: u32 = 64;
+const CARDINALITY_MCV_CAPACITY: usize = 16;
+const CARDINALITY_HISTOGRAM_BUCKETS: usize = 16;
 
 use crate::abi::consts::{SCV_CODE, SCV_I32, SCV_I64};
 use crate::consts::{SCL_SCALAR, SCV_F64};
@@ -138,8 +138,8 @@ pub struct SiftColCardStatsC {
     pub skip_cover: f64,
     pub skip_keys: f64,
     pub mean: f64,
-    pub hist_bounds: [i64; SIFT_CARD_HIST_BUCKETS + 1],
-    pub mcvs: [SiftCardMcvC; SIFT_CARD_MCV_MAX],
+    pub hist_bounds: [i64; CARDINALITY_HISTOGRAM_BUCKETS + 1],
+    pub mcvs: [SiftCardMcvC; CARDINALITY_MCV_CAPACITY],
 }
 
 impl Default for SiftColCardStatsC {
@@ -380,7 +380,7 @@ pub unsafe extern "C" fn sift_rs_f1_card_view(
     let nleaves = lr.nleaves.max(0) as usize;
     // SAFETY: `lr.leaf` holds `nleaves` entries.
     let leaves = unsafe { opt_slice(lr.leaf, nleaves) };
-    let nsample = zr.n.min(SIFT_CARD_SAMPLE_GRANULES);
+    let nsample = zr.n.min(CARDINALITY_SAMPLE_GRANULES);
     let rows = sr.nrows.max(1.0);
     let unit_rows = (rows / sr.nunits.max(1.0)).min(f64::from(u16::MAX)) as u32;
 

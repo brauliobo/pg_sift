@@ -232,7 +232,8 @@ pub unsafe fn sift_colw_full(w: *mut ColSegWriter) -> bool {
     let w = unsafe { &mut *w };
     // SAFETY: `w.tracker` is initialized.
     let pressure = unsafe { crate::abi::bm::sift_r3_mem_pressure(&mut w.tracker, true) };
-    pressure >= crate::abi::bm::SIFT_MEM_SOFT || w.rows >= crate::abi::bm::SIFT_CPOINT_BUILD_ROWS
+    pressure >= crate::abi::bm::SOFT_MEMORY_PRESSURE
+        || w.rows >= crate::abi::bm::SIFT_CPOINT_BUILD_ROWS
 }
 
 /// Direct pure C-ABI export for `sift_colw_on_first_unit`.

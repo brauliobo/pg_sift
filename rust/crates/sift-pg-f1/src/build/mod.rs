@@ -1,5 +1,6 @@
 //! Format 1 index build (`src/col/f1/build/*.c` cutover).
 
+pub mod btree_reuse;
 pub mod build_driver;
 pub mod choices;
 pub mod choices_driver;
@@ -7,7 +8,6 @@ pub mod choices_orch;
 pub mod choose;
 pub mod open_orch;
 pub mod orch;
-pub mod pg_btree_old;
 pub mod pg_btree_ops;
 pub mod pg_build_entry;
 pub mod pg_build_ops;
