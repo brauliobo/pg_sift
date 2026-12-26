@@ -107,16 +107,16 @@ pub extern "C" fn sift_rs_pacer_cpu_slots(total_cores: i32) -> u32 {
     effective_cpu_slots(total_cores.max(1) as u32)
 }
 
-pub(crate) fn sift_rs_pacer_db_slot_start(db: u32) -> u32 {
+pub fn sift_rs_pacer_db_slot_start(db: u32) -> u32 {
     fmix32(db) % (PACER_DB_SLOTS as u32)
 }
 
-pub(crate) fn sift_rs_pacer_yield_slot(db: u32, rel: u32) -> u32 {
+pub fn sift_rs_pacer_yield_slot(db: u32, rel: u32) -> u32 {
     let key = (u64::from(db) << 32) | u64::from(rel);
     (fmix64(key) % (LOCK_YIELD_SLOTS as u64)) as u32
 }
 
-pub(crate) fn sift_rs_pacer_wal_rel_slot(db: u32, rel: u32) -> u32 {
+pub fn sift_rs_pacer_wal_rel_slot(db: u32, rel: u32) -> u32 {
     let key = (u64::from(db) << 32) | u64::from(rel);
     (fmix64(key) % (WAL_REL_SLOTS as u64)) as u32
 }
@@ -181,7 +181,7 @@ unsafe fn read_u64_relaxed(p: *const u64) -> u64 {
 /// # Safety
 /// All pointers must point to valid DSM `SiftPacerForeground` / `SiftPacerWorker` atomic fields.
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn sift_rs_pacer_apply_sample(
+pub unsafe fn sift_rs_pacer_apply_sample(
     fg_ewma: *mut u64,
     fg_base: *const u64,
     fg_last_ts: *const u64,
@@ -366,7 +366,7 @@ pub unsafe fn sift_rs_pacer_cold_turn(
 ///
 /// # Safety
 /// `deferred_since` and `defer_logged_at` must be valid aligned DSM `u64` atomics.
-pub(crate) unsafe fn sift_rs_pacer_defer_log_due(
+pub unsafe fn sift_rs_pacer_defer_log_due(
     deferred_since: *const u64,
     defer_logged_at: *mut u64,
     now_us: i64,

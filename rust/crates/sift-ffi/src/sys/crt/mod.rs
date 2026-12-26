@@ -3,21 +3,11 @@
 //! All fallible PostgreSQL host calls go through `SIFT_HOST_TRY`/`SIFT_HOST_CATCH`
 //! C host hooks returning `SiftStatus` so `siglongjmp` never unwinds through Rust frames.
 
-/// Returns a non-`Ok` `SiftStatus` from the enclosing function.
-macro_rules! st_try {
-    ($call:expr) => {
-        match $call {
-            sift_abi::SiftStatus::Ok => {}
-            st => return st,
-        }
-    };
-}
-pub(crate) use st_try;
-
 pub(crate) use crate::f2::storage::common::pg_rs_call;
 pub(crate) use crate::pg::externs::{
     sift_r3_host_check_interrupts, sift_r3_host_now_us, sift_r3_host_rel_name, sift_r3_host_rel_oid,
 };
+pub(crate) use crate::st_try;
 pub use crate::sys::common::{
     BLCKSZ, CFullTransactionId, CLockRelId, CRelFileLocator, FIRST_NORMAL_TXID,
     INVALID_BLOCK_NUMBER, INVALID_OID, INVALID_TXID, MAX_BLOCK_NUMBER, copy_cstr, copy_cstr_u8,
@@ -27,7 +17,7 @@ pub use crate::sys::common::{
 pub mod cachebudget;
 pub mod cachebudget_evict;
 pub mod cachebudget_ops;
-pub mod col_names_orch;
+pub use sift_pg_core::sys::crt::col_names_orch;
 pub mod dispatch;
 pub mod entry_pg_ops;
 pub mod entry_pg_ops_ext;
@@ -39,29 +29,29 @@ pub mod expr_plan;
 pub mod gen_sort;
 pub mod horizon;
 pub mod host;
-pub mod host_cb;
+pub use sift_pg_core::sys::crt::host_cb;
 pub mod manifest_combiner;
 pub mod memcensus_limits;
 pub mod memtrack;
-pub mod memtrack_telemetry;
+pub use sift_pg_core::sys::crt::memtrack_telemetry;
 pub mod meta_peek;
-pub mod misc;
+pub use sift_pg_core::sys::crt::misc;
 pub mod ops_inspect;
-pub mod osa_order;
+pub use sift_pg_core::sys::crt::osa_order;
 pub mod parbuild;
 pub mod part_lock;
 pub mod progress;
 pub mod progress_ops;
 pub mod progress_sql;
-pub mod qual_contains;
-pub mod qual_pipeline;
+pub use sift_pg_core::sys::crt::qual_contains;
+pub use sift_pg_core::sys::crt::qual_pipeline;
 pub mod reader;
 pub mod reads;
-pub mod shred_host_ops;
+pub use sift_pg_core::sys::crt::shred_host_ops;
 pub mod small_pg;
 pub mod sortruns;
 pub mod src_fold;
-pub mod test_harnesses;
+pub use sift_pg_core::sys::crt::test_harnesses;
 #[cfg(feature = "testing")]
 pub mod test_pg;
 pub mod verify;

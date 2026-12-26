@@ -60,7 +60,7 @@ pub struct SiftLikeSimdOps {
 }
 
 #[inline]
-pub(crate) const fn ascii_lower(c: u8) -> u8 {
+pub const fn ascii_lower(c: u8) -> u8 {
     if c >= b'A' && c <= b'Z' { c + 32 } else { c }
 }
 
@@ -69,6 +69,7 @@ const fn fold_or(c: u8) -> u8 {
     if c >= b'a' && c <= b'z' { 0x20 } else { 0x00 }
 }
 
+#[derive(Debug)]
 pub(crate) enum FindPreflight {
     Done(i64),
     Search(SiftLikeNeedle),
@@ -335,7 +336,7 @@ pub extern "C" fn sift_like_simd_for(level: u32) -> *const SiftLikeSimdOps {
 }
 
 /// Refreshes the exported `sift_like_simd` pointer from `sift_simd::cpu_state()`.
-pub(crate) fn rebind_like_simd() {
+pub fn rebind_like_simd() {
     let ops = sift_like_simd_for(sift_simd::cpu_state().active_level());
     sift_like_simd.store(ops.cast_mut(), core::sync::atomic::Ordering::Release);
 }

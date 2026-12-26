@@ -42,12 +42,9 @@ unsafe extern "C" fn state_counts_sc(state: *const u8, n: u32, counts: *mut u32)
     unsafe { slice::from_raw_parts_mut(counts, 4).copy_from_slice(&c) };
 }
 
-pub(crate) unsafe extern "C" fn state_bits_sc(
-    state: *const u8,
-    n: u32,
-    nulls: *mut u64,
-    ovf: *mut u64,
-) {
+/// # Safety
+/// Every pointer must be valid for the element counts that the length arguments imply.
+pub unsafe extern "C" fn state_bits_sc(state: *const u8, n: u32, nulls: *mut u64, ovf: *mut u64) {
     let nw = (n as usize).div_ceil(64);
     if nw == 0 {
         return;
@@ -66,8 +63,10 @@ pub(crate) unsafe extern "C" fn state_bits_sc(
     }
 }
 
+/// # Safety
+/// Every pointer must be valid for the element counts that the length arguments imply.
 #[inline(always)]
-pub(crate) unsafe fn minmax_sc<T: Copy + PartialOrd>(
+pub unsafe fn minmax_sc<T: Copy + PartialOrd>(
     state: *const u8,
     val: *const T,
     n: u32,

@@ -56,7 +56,7 @@ impl ModeHost for CModeHost {
     }
 }
 
-pub(crate) fn osa_mode_countable(
+pub fn osa_mode_countable(
     typid: u32,
     collid: u32,
     coll_deterministic: bool,
@@ -67,17 +67,17 @@ pub(crate) fn osa_mode_countable(
     mode_type_countable(typid, collid, coll_deterministic, sortop, lt_opr, gt_opr)
 }
 
-pub(crate) fn osa_mode_canonical_f8(bits: u64) -> u64 {
+pub fn osa_mode_canonical_f8(bits: u64) -> u64 {
     mode_canonical_f8(bits)
 }
 
-pub(crate) fn osa_mode_new_inner(mem_kb: c_int) -> *mut c_void {
+pub fn osa_mode_new_inner(mem_kb: c_int) -> *mut c_void {
     Box::into_raw(Box::new(ModeTable::new(mem_kb))).cast::<c_void>()
 }
 
 /// # Safety
 /// `ptr` must be null or a pointer returned by [`osa_mode_new_inner`], freed at most once.
-pub(crate) unsafe fn osa_mode_drop_inner(ptr: *mut c_void) {
+pub unsafe fn osa_mode_drop_inner(ptr: *mut c_void) {
     if !ptr.is_null() {
         // SAFETY: `ptr` was allocated by `Box::into_raw` in `osa_mode_new_inner`.
         let _ = unsafe { Box::from_raw(ptr.cast::<ModeTable>()) };
@@ -86,7 +86,7 @@ pub(crate) unsafe fn osa_mode_drop_inner(ptr: *mut c_void) {
 
 /// # Safety
 /// `tbl` must be a valid [`ModeTable`] handle; `cb` and `ctx` valid; `kept_out` writable.
-pub(crate) unsafe fn osa_mode_count_run(
+pub unsafe fn osa_mode_count_run(
     tbl: *mut c_void,
     ctx: *mut c_void,
     cb: PgOpCb,
@@ -114,7 +114,7 @@ pub(crate) unsafe fn osa_mode_count_run(
 
 /// # Safety
 /// `tbl` must be a valid [`ModeTable`] handle; `cb` and `ctx` valid.
-pub(crate) unsafe fn osa_mode_spill_run(
+pub unsafe fn osa_mode_spill_run(
     tbl: *mut c_void,
     ctx: *mut c_void,
     cb: PgOpCb,
@@ -133,7 +133,7 @@ pub(crate) unsafe fn osa_mode_spill_run(
 
 /// # Safety
 /// `tbl` must be a valid [`ModeTable`] handle; `cb` and `ctx` valid.
-pub(crate) unsafe fn osa_mode_finish_run(
+pub unsafe fn osa_mode_finish_run(
     tbl: *mut c_void,
     ctx: *mut c_void,
     cb: PgOpCb,
@@ -155,7 +155,7 @@ pub(crate) unsafe fn osa_mode_finish_run(
 
 /// # Safety
 /// `st` must be valid; `need_tell_out` writable.
-pub(crate) unsafe fn osa_ship_note_pair_inner(st: *mut c_void, sid: u32, need_tell_out: *mut bool) {
+pub unsafe fn osa_ship_note_pair_inner(st: *mut c_void, sid: u32, need_tell_out: *mut bool) {
     // SAFETY: caller passes valid handle and writable out pointer.
     if let Some(s) = unsafe { st.cast::<OsaShipState>().as_mut() } {
         let need = s.note_pair_start(sid);
@@ -168,7 +168,7 @@ pub(crate) unsafe fn osa_ship_note_pair_inner(st: *mut c_void, sid: u32, need_te
 
 /// # Safety
 /// `st` must be valid; out pointers writable.
-pub(crate) unsafe fn osa_ship_pos_get_inner(
+pub unsafe fn osa_ship_pos_get_inner(
     st: *const c_void,
     sid: u32,
     file_out: *mut c_int,
@@ -197,7 +197,7 @@ pub(crate) unsafe fn osa_ship_pos_get_inner(
 
 /// # Safety
 /// `st` must be valid.
-pub(crate) unsafe fn osa_ship_pos_set_inner(
+pub unsafe fn osa_ship_pos_set_inner(
     st: *mut c_void,
     sid: u32,
     file: c_int,
@@ -211,13 +211,13 @@ pub(crate) unsafe fn osa_ship_pos_set_inner(
     }
 }
 
-pub(crate) fn osa_ship_new_inner(nsid: u32) -> *mut c_void {
+pub fn osa_ship_new_inner(nsid: u32) -> *mut c_void {
     Box::into_raw(Box::new(OsaShipState::new(nsid))).cast::<c_void>()
 }
 
 /// # Safety
 /// `ptr` must be null or allocated by [`osa_ship_new_inner`], freed at most once.
-pub(crate) unsafe fn osa_ship_drop_inner(ptr: *mut c_void) {
+pub unsafe fn osa_ship_drop_inner(ptr: *mut c_void) {
     if !ptr.is_null() {
         // SAFETY: `ptr` was allocated by `Box::into_raw` in `osa_ship_new_inner`.
         let _ = unsafe { Box::from_raw(ptr.cast::<OsaShipState>()) };
@@ -226,7 +226,7 @@ pub(crate) unsafe fn osa_ship_drop_inner(ptr: *mut c_void) {
 
 /// # Safety
 /// `tail` must point to at least 4 readable bytes; out pointers writable.
-pub(crate) unsafe fn osa_ship_take_hdr_inner(
+pub unsafe fn osa_ship_take_hdr_inner(
     tail: *const u8,
     dst_v1_io: *mut u64,
     nsid_io: *mut u32,

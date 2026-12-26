@@ -6,7 +6,7 @@ use core::sync::atomic::{AtomicU64, Ordering};
 use sift_shm::budget::{ADMIT_SOFT_PCT, AdmitState};
 
 /// Convert `sift.max_server_memory_usage` (in KiB; `<= 0` means unbounded) to bytes.
-pub(crate) extern "C" fn sift_rs_admit_limit_bytes(max_kb: i32) -> usize {
+pub extern "C" fn sift_rs_admit_limit_bytes(max_kb: i32) -> usize {
     if max_kb > 0 {
         (max_kb as usize).saturating_mul(1024)
     } else {
@@ -16,7 +16,7 @@ pub(crate) extern "C" fn sift_rs_admit_limit_bytes(max_kb: i32) -> usize {
 
 /// Evaluate `SiftMemAdmitState` (`0 = OK`, `1 = SPILL`, `2 = DENY`) against `limit`,
 /// current `used`, and requested `extra` bytes, using `sift-shm::budget::ADMIT_SOFT_PCT`.
-pub(crate) extern "C" fn sift_rs_admit_pressure(limit: u64, used: u64, extra: u64) -> u8 {
+pub extern "C" fn sift_rs_admit_pressure(limit: u64, used: u64, extra: u64) -> u8 {
     if limit == 0 {
         return AdmitState::Ok as u8;
     }
@@ -35,7 +35,7 @@ pub(crate) extern "C" fn sift_rs_admit_pressure(limit: u64, used: u64, extra: u6
 ///
 /// # Safety
 /// `counter` must point to a valid 8-byte aligned `u64` atomic in DSM shared memory.
-pub(crate) unsafe extern "C" fn sift_rs_admit_sub_sat(counter: *mut u64, bytes: u64) {
+pub unsafe extern "C" fn sift_rs_admit_sub_sat(counter: *mut u64, bytes: u64) {
     if counter.is_null() || bytes == 0 {
         return;
     }
@@ -59,7 +59,7 @@ pub(crate) unsafe extern "C" fn sift_rs_admit_sub_sat(counter: *mut u64, bytes: 
 ///
 /// # Safety
 /// `committed`, `spills`, and `denials` must point to valid 8-byte aligned DSM `u64` atomics.
-pub(crate) unsafe extern "C" fn sift_rs_admit_take_bytes(
+pub unsafe extern "C" fn sift_rs_admit_take_bytes(
     committed: *mut u64,
     spills: *mut u64,
     denials: *mut u64,

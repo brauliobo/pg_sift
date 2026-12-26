@@ -42,7 +42,7 @@ pub struct CDeferDbs {
 }
 
 impl CDeferDbs {
-    pub(crate) fn has(&self, db: u32) -> bool {
+    pub fn has(&self, db: u32) -> bool {
         let count = (self.n.max(0) as usize).min(DEFER_DBS_MAX);
         if self.db[..count].contains(&db) {
             return true;
@@ -71,7 +71,7 @@ pub struct CAdmission {
 }
 
 #[inline]
-pub(crate) fn defer_starved(first_due: i64, now: i64) -> bool {
+pub fn defer_starved(first_due: i64, now: i64) -> bool {
     now.saturating_sub(first_due) >= MAINT_DEFER_STARVE_US
 }
 
@@ -188,17 +188,18 @@ pub(crate) unsafe fn db_worker_count_raw(v: &CMaintShmemView, db: u32) -> i32 {
         .count() as i32
 }
 
+#[derive(Debug)]
 pub(crate) struct HeapFrontier<'a> {
     slots: &'a [CMaintSlot],
     h: &'a [u16],
     kind: HeapKind,
     len: usize,
-    pub(crate) overflowed: bool,
+    pub overflowed: bool,
     pos: [usize; PICK_FRONTIER_CAP],
 }
 
 impl<'a> HeapFrontier<'a> {
-    pub(crate) fn new(slots: &'a [CMaintSlot], h: &'a [u16], kind: HeapKind) -> Self {
+    pub fn new(slots: &'a [CMaintSlot], h: &'a [u16], kind: HeapKind) -> Self {
         let mut f = Self {
             slots,
             h,
@@ -234,7 +235,7 @@ impl<'a> HeapFrontier<'a> {
         self.pos[k] = hpos;
     }
 
-    pub(crate) fn pop(&mut self) -> Option<usize> {
+    pub fn pop(&mut self) -> Option<usize> {
         if self.len == 0 {
             return None;
         }
@@ -323,7 +324,7 @@ pub(crate) unsafe fn index_claims(
     }
 }
 
-pub(crate) fn stepped(slots: &[CMaintSlot], claims: &[u32], mask: u32, s: &CMaintSlot) -> bool {
+pub fn stepped(slots: &[CMaintSlot], claims: &[u32], mask: u32, s: &CMaintSlot) -> bool {
     if mask == 0 {
         return false;
     }
@@ -373,7 +374,7 @@ pub(crate) unsafe fn index_databases(v: &CMaintShmemView, dbs: &mut [u32; DB_SLO
 }
 
 #[inline]
-pub(crate) fn older(slots: &[CMaintSlot], i: usize, best: i32) -> bool {
+pub fn older(slots: &[CMaintSlot], i: usize, best: i32) -> bool {
     best < 0
         || slots[i].enqueued_at < slots[best as usize].enqueued_at
         || (slots[i].enqueued_at == slots[best as usize].enqueued_at && (i as i32) < best)

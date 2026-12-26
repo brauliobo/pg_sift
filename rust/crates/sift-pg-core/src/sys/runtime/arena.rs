@@ -11,17 +11,17 @@ use core::ptr;
 
 use sift_abi::{HostBufFile, SiftErrBuf, SiftStatus};
 
-pub(crate) use crate::abi::consts::SIFT_ERR_ARENA_FULL;
+pub use crate::abi::consts::SIFT_ERR_ARENA_FULL;
 use crate::c_host::{sift_host_alloc, sift_host_free};
 use crate::sys::runtime::shm_par::{CShmArena, CShmErr, arena_alloc_raw, arena_alloc0_raw};
 
-pub(crate) use crate::abi::consts::SIFT_ARENA_ALIGN;
+pub use crate::abi::consts::SIFT_ARENA_ALIGN;
 
-pub(crate) const SIFT_ERR_CORRUPT: u32 = 1;
-pub(crate) const SIFT_ERR_UNSUPPORTED: u32 = 2;
-pub(crate) const SIFT_ERR_RANGE: u32 = 3;
-pub(crate) const SIFT_ERR_INVALID_PARAM: u32 = 4;
-pub(crate) const SIFT_ERR_LIMIT: u32 = 5;
+pub const SIFT_ERR_CORRUPT: u32 = 1;
+pub const SIFT_ERR_UNSUPPORTED: u32 = 2;
+pub const SIFT_ERR_RANGE: u32 = 3;
+pub const SIFT_ERR_INVALID_PARAM: u32 = 4;
+pub const SIFT_ERR_LIMIT: u32 = 5;
 
 /// C-ABI mirror of `SiftScope` in `src/core/par/arena.h`.
 #[repr(C)]
@@ -36,16 +36,16 @@ pub struct CSiftScope {
 pub(crate) type McxtResetCb = unsafe extern "C" fn(*mut c_void);
 
 unsafe extern "C" {
-    pub(crate) fn sift_util_scope_get() -> *mut CSiftScope;
-    pub(crate) fn sift_util_scope_longjmp(sc: *mut CSiftScope) -> !;
-    pub(crate) fn sift_util_current_mcxt() -> *mut c_void;
+    pub fn sift_util_scope_get() -> *mut CSiftScope;
+    pub fn sift_util_scope_longjmp(sc: *mut CSiftScope) -> !;
+    pub fn sift_util_current_mcxt() -> *mut c_void;
     pub(crate) fn sift_util_alloc_huge_aligned(
         cx: *mut c_void,
         bytes: usize,
         align: usize,
         err: *mut SiftErrBuf,
     ) -> *mut c_void;
-    pub(crate) fn sift_util_mcxt_register_cb(
+    pub fn sift_util_mcxt_register_cb(
         cx: *mut c_void,
         func: McxtResetCb,
         arg: *mut c_void,
@@ -62,19 +62,26 @@ unsafe extern "C" {
         out: *mut *mut HostBufFile,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
-    pub(crate) fn sift_util_raise(rel: *mut c_void, st: SiftStatus, err: *const SiftErrBuf) -> !;
+    pub fn sift_util_raise(rel: *mut c_void, st: SiftStatus, err: *const SiftErrBuf) -> !;
 }
 
 /// Fixed-capacity stack byte writer so error formatting never allocates on the heap
 /// (guaranteeing zero live `Drop` locals before `sift_util_raise` / `sift_util_scope_longjmp`).
-pub(crate) struct StackFmt<const N: usize> {
+#[derive(Debug)]
+pub struct StackFmt<const N: usize> {
     buf: [u8; N],
     len: usize,
 }
 
+impl<const N: usize> Default for StackFmt<N> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl<const N: usize> StackFmt<N> {
     #[inline]
-    pub(crate) const fn new() -> Self {
+    pub const fn new() -> Self {
         Self {
             buf: [0u8; N],
             len: 0,
@@ -82,7 +89,7 @@ impl<const N: usize> StackFmt<N> {
     }
 
     #[inline]
-    pub(crate) fn as_str(&self) -> &str {
+    pub fn as_str(&self) -> &str {
         core::str::from_utf8(&self.buf[..self.len]).unwrap_or("")
     }
 
@@ -113,7 +120,7 @@ impl<const N: usize> core::fmt::Write for StackFmt<N> {
 }
 
 #[inline]
-pub(crate) fn copy_cbytes(dst: &mut [u8], src: &[u8]) -> u32 {
+pub fn copy_cbytes(dst: &mut [u8], src: &[u8]) -> u32 {
     if dst.is_empty() {
         return 0;
     }
@@ -127,20 +134,26 @@ pub(crate) fn copy_cbytes(dst: &mut [u8], src: &[u8]) -> u32 {
     end as u32
 }
 
+/// # Safety
+/// `a` must point to a live `CShmArena`.
 #[inline]
-pub(crate) unsafe fn arena_bump(a: *mut CShmArena, n: usize, align: usize) -> *mut u8 {
+pub unsafe fn arena_bump(a: *mut CShmArena, n: usize, align: usize) -> *mut u8 {
     // SAFETY: reuses canonical bump allocator in `core_runtime::shm_par`.
     unsafe { arena_alloc_raw(a, n, align) }
 }
 
+/// # Safety
+/// `a` must point to a live `CShmArena`.
 #[inline]
-pub(crate) unsafe fn arena_bump_zero(a: *mut CShmArena, n: usize, align: usize) -> *mut u8 {
+pub unsafe fn arena_bump_zero(a: *mut CShmArena, n: usize, align: usize) -> *mut u8 {
     // SAFETY: reuses canonical zeroing bump allocator in `core_runtime::shm_par`.
     unsafe { arena_alloc0_raw(a, n, align) }
 }
 
+/// # Safety
+/// `err` must be writable and `a` must point to a live `CShmArena`.
 #[inline]
-pub(crate) unsafe fn fill_arena_full(err: *mut CShmErr, a: *const CShmArena, n: usize) {
+pub unsafe fn fill_arena_full(err: *mut CShmErr, a: *const CShmArena, n: usize) {
     // SAFETY: caller passes valid `err` and `a`.
     unsafe {
         let arena = &*a;
@@ -206,13 +219,10 @@ unsafe fn host_alloc_or_raise(n: usize, align: usize, zero: bool) -> *mut c_void
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_arena_create(cx: *mut c_void, cap: usize) -> *mut CShmArena {
     let mut eb = SiftErrBuf::zeroed();
-    let total = match SIFT_ARENA_ALIGN.checked_add(cap) {
-        Some(v) => v,
-        None => {
-            eb.set(SiftStatus::ErrOom, "arena allocation size overflow", "", "");
-            // SAFETY: zero live `Drop` locals; `sift_util_raise` diverges.
-            unsafe { sift_util_raise(ptr::null_mut(), SiftStatus::ErrOom, &eb) };
-        }
+    let Some(total) = SIFT_ARENA_ALIGN.checked_add(cap) else {
+        eb.set(SiftStatus::ErrOom, "arena allocation size overflow", "", "");
+        // SAFETY: zero live `Drop` locals; `sift_util_raise` diverges.
+        unsafe { sift_util_raise(ptr::null_mut(), SiftStatus::ErrOom, &eb) };
     };
     // SAFETY: `sift_util_alloc_huge_aligned` uses `UTIL_TRY` and never longjmps.
     let slab = unsafe { sift_util_alloc_huge_aligned(cx, total, SIFT_ARENA_ALIGN, &mut eb) };

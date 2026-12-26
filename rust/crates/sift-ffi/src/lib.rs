@@ -1,7 +1,14 @@
 //! `sift-ffi`: sole C-ABI `unsafe` boundary compiled to `libsift_rs.a`.
 
-pub use sift_pg_base::{abi, ffi_catch_or, ffi_guard, try_status};
-pub mod pg;
+#[cfg(feature = "host-pg")]
+#[macro_use]
+extern crate sift_pg_core;
+
+pub use sift_pg_base::{abi, ffi_catch_or, ffi_guard, pg, try_status};
+pub use sift_pg_core::{bm25_simd, st_try};
+pub use sift_pg_core::{
+    codec, codec_policy, kll, kll_wire, shred, shred_dec, shred_simd, sketches,
+};
 
 pub mod agg;
 
@@ -16,20 +23,9 @@ pub(crate) use agg::exec::compat::agg_pwt_ffi;
 pub mod alloc;
 pub use table::compat::am_table as am_table_ffi;
 pub mod bm25;
-#[cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
-mod bm25_avx2;
-#[cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
-mod bm25_avx512;
 pub(crate) mod col;
 pub use bm25 as bm25_engine;
-#[cfg(all(not(feature = "simd-none"), target_arch = "aarch64"))]
-mod bm25_neon;
-mod bm25_scalar;
-pub mod bm25_simd;
-mod bm25_tails;
 pub use sift_pg_base::c_host;
-pub mod codec;
-pub mod codec_policy;
 pub use sys::compat::core_runtime;
 pub(crate) mod f1;
 pub(crate) use f1::compat::f1_dml;
@@ -75,8 +71,6 @@ pub use sys::hll as hll_ffi;
 pub(crate) mod ile;
 #[cfg(feature = "host-pg")]
 pub(crate) use ile as ile_ffi;
-pub mod kll;
-pub mod kll_wire;
 #[cfg(feature = "host-pg")]
 pub use sys::compat::maint_pg_ffi;
 #[cfg(feature = "host-pg")]
@@ -99,13 +93,9 @@ pub use f2::storage::compat::r3_f2_gp_ffi;
 pub use sys::compat::r3_core_ffi;
 #[cfg(feature = "host-pg")]
 pub use sys::compat::r3_csys_ffi;
+pub use sys::simd as simd_ffi;
 #[cfg(feature = "host-pg")]
 pub use table::compat::r3_tbl2 as r3_tbl2_ffi;
-pub mod shred;
-pub mod shred_dec;
-pub mod shred_simd;
-pub use sys::simd as simd_ffi;
-pub mod sketches;
 pub(crate) mod sys;
 pub(crate) mod table;
 pub use sys::compat::tbc_rest_ffi;

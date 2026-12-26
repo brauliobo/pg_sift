@@ -18,6 +18,7 @@ pub use crate::abi::consts::MAX_BLOCK_NUMBER;
 
 /// 4 KiB-aligned page-sized scratch buffer (`PGIOAlignedBlock`, `BLCKSZ` bytes).
 #[repr(C, align(4096))]
+#[derive(Debug)]
 pub struct AlignedPage(pub [u8; BLCKSZ]);
 
 impl AlignedPage {
@@ -47,6 +48,7 @@ pub struct CFullTransactionId {
 /// Shared DSA attachment request passed to `sift_crt_leaf_query` (`Q_SHM_*`).
 #[cfg(feature = "host-pg")]
 #[repr(C)]
+#[derive(Debug)]
 pub struct DsaAttachReq {
     pub shared: *mut c_void,
     pub tranche: c_int,

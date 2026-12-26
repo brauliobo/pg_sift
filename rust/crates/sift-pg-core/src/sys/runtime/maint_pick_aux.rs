@@ -215,7 +215,7 @@ pub unsafe fn sift_rs_maint_needs_worker(
 
 /// # Safety
 /// `v` must be valid; `defer` may be null; caller holds `m->lock`.
-pub(crate) unsafe fn sift_rs_maint_pick_derived_incr(
+pub unsafe fn sift_rs_maint_pick_derived_incr(
     v: *const CMaintShmemView,
     now: i64,
     defer: *const CDeferDbs,

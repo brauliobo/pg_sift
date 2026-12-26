@@ -11,16 +11,16 @@ pub(crate) use crate::bm25_tails::{
     bmw_minmax_tail, ef_pack_tail, finish_postw_stats, grp_scan_tail, max_off_tail, om_scan_tail,
     vop_tail_inline,
 };
-pub(crate) use sift_bm25::bitmap::nbits64;
+pub use sift_bm25::bitmap::nbits64;
 
 #[allow(unused_imports)]
-pub(crate) use crate::abi::consts::SIFT_GROUP_SHIFT;
-pub(crate) const SIFT_GROUP_PAGES: u64 = 256;
+pub use crate::abi::consts::SIFT_GROUP_SHIFT;
+pub const SIFT_GROUP_PAGES: u64 = 256;
 #[allow(unused_imports)]
-pub(crate) use crate::abi::consts::SIFT_LIST_BLOCK;
+pub use crate::abi::consts::SIFT_LIST_BLOCK;
 
-pub(crate) const SIFT_VOP_AND: c_int = 0;
-pub(crate) const SIFT_VOP_OR: c_int = 1;
+pub const SIFT_VOP_AND: c_int = 0;
+pub const SIFT_VOP_OR: c_int = 1;
 
 /// C-ABI mirror of `sift_grp` in `src/bm25/bitmap/bitmap.h`.
 #[repr(C)]
@@ -98,6 +98,7 @@ pub struct SiftKernels {
     ),
 }
 
+#[derive(Debug)]
 pub(crate) struct GrpScanOut {
     pub cnt: *mut u32,
     pub npages: *mut u32,
@@ -107,7 +108,7 @@ pub(crate) struct GrpScanOut {
 #[cfg(not(feature = "simd-none"))]
 impl GrpScanOut {
     #[inline(always)]
-    pub(crate) const fn new(cnt: *mut u32, npages: *mut u32, maxoff: *mut u32) -> Self {
+    pub const fn new(cnt: *mut u32, npages: *mut u32, maxoff: *mut u32) -> Self {
         Self {
             cnt,
             npages,
@@ -116,6 +117,7 @@ impl GrpScanOut {
     }
 }
 
+#[derive(Debug)]
 pub(crate) struct EfPackArgs {
     pub t: *const u64,
     pub cnt: u32,
@@ -129,7 +131,7 @@ pub(crate) struct EfPackArgs {
 #[cfg(not(feature = "simd-none"))]
 impl EfPackArgs {
     #[inline(always)]
-    pub(crate) const fn new(
+    pub const fn new(
         t: *const u64,
         cnt: u32,
         ob: u32,
@@ -150,12 +152,14 @@ impl EfPackArgs {
     }
 }
 
+#[derive(Debug)]
 pub(crate) struct PostwOut {
     pub max_bound: *mut u8,
     pub nnib: *mut u32,
     pub nesc: *mut u32,
 }
 
+#[derive(Debug)]
 pub(crate) struct BmwMinMaxOut {
     pub max_tf: *mut u8,
     pub min_dl: *mut u16,

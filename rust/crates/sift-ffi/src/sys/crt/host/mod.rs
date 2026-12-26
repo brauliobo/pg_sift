@@ -25,7 +25,7 @@ pub(crate) mod leaf_q_ext;
 pub(crate) mod leaf_q_rt;
 pub(crate) mod leaf_q_sql;
 pub(crate) mod misc_host;
-pub(crate) mod opcodes;
+pub(crate) use sift_pg_core::sys::crt::host::opcodes;
 pub(crate) mod par_host;
 pub(crate) mod pg_syms;
 pub(crate) mod prog_sql;

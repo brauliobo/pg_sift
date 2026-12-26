@@ -35,7 +35,7 @@ LOC_LIMIT, WINDOW, MIN_LINES, FUNC_MIN = 1000, 55, 10, 45
 MAX_PERIOD, PERIODIC = WINDOW // 2, 0.8
 BASELINE = "scripts/check/rust-clones.baseline"
 BASELINE_VERSION = "# rust clones baseline v1"
-ALLOWED_UNSAFE_CRATES = frozenset({"sift-ffi", "sift-pg-base", "sift-simd", "sift-shm"})
+ALLOWED_UNSAFE_CRATES = frozenset({"sift-ffi", "sift-pg-base", "sift-pg-core", "sift-simd", "sift-shm"})
 FFI_CRATE = "rust/crates/sift-ffi/"
 # In-flight consolidation wave directories owned by concurrent workers; follow-up removes self-FFI imports.
 INFLIGHT_SELF_FFI_PREFIXES = tuple(f"{FFI_CRATE}src/{d}/" for d in ("agg_core", "bm25", "f1"))
@@ -75,7 +75,7 @@ class Source:
         self.local_consts, self.local_repr_c_structs = [], []
         self.ffi_exports, self.extern_c_imports = set(), []
         is_abi = path.startswith("rust/crates/sift-abi/src/")
-        is_ffi = path.startswith(("rust/crates/sift-ffi/src/", "rust/crates/sift-pg-base/src/"))
+        is_ffi = path.startswith(tuple(f"rust/crates/sift-{c}/src/" for c in ("ffi", "pg-base", "pg-core")))
         tok_attrs = {}
         line, pos, n = 1, 0, len(text)
         pending_repr_c, pending_no_mangle, pending_export = False, False, None
@@ -426,8 +426,8 @@ def check_hygiene(tree, paths, sources):
                 print(f"{src.path}:{ln}: no-sift-abi-redecl: local #[repr(C)] struct `{name}` redeclares `sift-abi` export; import from `sift_abi::ffi`", file=sys.stderr)
                 ok = False
         for ln, name in src.extern_c_imports:
-            if name in ffi_exports and src.path.startswith(FFI_CRATE) and not src.path.startswith(INFLIGHT_SELF_FFI_PREFIXES):
-                print(f"{src.path}:{ln}: no-self-ffi: extern \"C\" imports `{name}` which is exported by `sift-ffi`; call it directly via Rust module path", file=sys.stderr)
+            if name in ffi_exports and src.path.startswith((FFI_CRATE, "rust/crates/sift-pg-core/")) and not src.path.startswith(INFLIGHT_SELF_FFI_PREFIXES):
+                print(f"{src.path}:{ln}: no-self-ffi: extern \"C\" imports `{name}` which the workspace exports; call it directly via Rust module path", file=sys.stderr)
                 ok = False
     return ok
 

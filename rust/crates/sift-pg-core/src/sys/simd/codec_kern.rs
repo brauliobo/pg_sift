@@ -304,7 +304,9 @@ pub(crate) unsafe fn call_alprd_f8(
     })
 }
 
-pub(crate) unsafe extern "C" fn cc_unpack32_sc(
+/// # Safety
+/// Every pointer must be valid for the element counts that the length and width arguments imply.
+pub unsafe extern "C" fn cc_unpack32_sc(
     src: *const u32,
     w: u32,
     rows: u32,
@@ -315,12 +317,16 @@ pub(crate) unsafe extern "C" fn cc_unpack32_sc(
     unsafe { call_unpack32(src, w, rows, base, dst, unpack32_scalar) };
 }
 
-pub(crate) unsafe extern "C" fn cc_pack32_sc(src: *const u32, w: u32, rows: u32, dst: *mut u32) {
+/// # Safety
+/// Every pointer must be valid for the element counts that the length and width arguments imply.
+pub unsafe extern "C" fn cc_pack32_sc(src: *const u32, w: u32, rows: u32, dst: *mut u32) {
     // SAFETY: forwards validated arguments.
     unsafe { call_pack32(src, w, rows, dst, pack32_scalar) };
 }
 
-pub(crate) unsafe extern "C" fn cc_i64_stats_delta_sc(
+/// # Safety
+/// Every pointer must be valid for the element counts that the length and width arguments imply.
+pub unsafe extern "C" fn cc_i64_stats_delta_sc(
     v: *const i64,
     n: u32,
     mn: *mut i64,
@@ -333,12 +339,9 @@ pub(crate) unsafe extern "C" fn cc_i64_stats_delta_sc(
     unsafe { call_stats_delta(v, n, mn, mx, dmin, dmax, nruns, i64_stats_delta_scalar) };
 }
 
-pub(crate) unsafe extern "C" fn cc_sub_base_u32_sc(
-    v: *const i64,
-    n: u32,
-    base: i64,
-    dst: *mut u32,
-) {
+/// # Safety
+/// Every pointer must be valid for the element counts that the length and width arguments imply.
+pub unsafe extern "C" fn cc_sub_base_u32_sc(v: *const i64, n: u32, base: i64, dst: *mut u32) {
     if n == 0 {
         return;
     }
@@ -352,7 +355,9 @@ pub(crate) unsafe extern "C" fn cc_sub_base_u32_sc(
     }
 }
 
-pub(crate) unsafe extern "C" fn cc_delta_u32_sc(v: *const i64, n: u32, dmin: i64, dst: *mut u32) {
+/// # Safety
+/// Every pointer must be valid for the element counts that the length and width arguments imply.
+pub unsafe extern "C" fn cc_delta_u32_sc(v: *const i64, n: u32, dmin: i64, dst: *mut u32) {
     if n == 0 {
         return;
     }
@@ -366,7 +371,9 @@ pub(crate) unsafe extern "C" fn cc_delta_u32_sc(v: *const i64, n: u32, dmin: i64
     }
 }
 
-pub(crate) unsafe extern "C" fn cc_unpack_range32_sc(
+/// # Safety
+/// Every pointer must be valid for the element counts that the length and width arguments imply.
+pub unsafe extern "C" fn cc_unpack_range32_sc(
     mut src: *const u32,
     w: u32,
     rows: u32,
@@ -413,7 +420,9 @@ pub(crate) unsafe extern "C" fn cc_unpack_range32_sc(
     }
 }
 
-pub(crate) unsafe extern "C" fn cc_prefix32_sc(
+/// # Safety
+/// Every pointer must be valid for the element counts that the length and width arguments imply.
+pub unsafe extern "C" fn cc_prefix32_sc(
     a: *const u32,
     n: u32,
     dst: *mut u32,
@@ -434,7 +443,9 @@ pub(crate) unsafe extern "C" fn cc_prefix32_sc(
     }
 }
 
-pub(crate) unsafe extern "C" fn cc_prefix64_sc(
+/// # Safety
+/// Every pointer must be valid for the element counts that the length and width arguments imply.
+pub unsafe extern "C" fn cc_prefix64_sc(
     a: *const u32,
     n: u32,
     dst: *mut i64,
@@ -455,7 +466,9 @@ pub(crate) unsafe extern "C" fn cc_prefix64_sc(
     }
 }
 
-pub(crate) unsafe extern "C" fn cc_max32_sc(a: *const u32, n: u32) -> u32 {
+/// # Safety
+/// Every pointer must be valid for the element counts that the length and width arguments imply.
+pub unsafe extern "C" fn cc_max32_sc(a: *const u32, n: u32) -> u32 {
     if n == 0 {
         return 0;
     }
@@ -463,7 +476,9 @@ pub(crate) unsafe extern "C" fn cc_max32_sc(a: *const u32, n: u32) -> u32 {
     max32_scalar(unsafe { slice::from_raw_parts(a, n as usize) })
 }
 
-pub(crate) unsafe extern "C" fn cc_alp_keys_f8_sc(
+/// # Safety
+/// Every pointer must be valid for the element counts that the length and width arguments imply.
+pub unsafe extern "C" fn cc_alp_keys_f8_sc(
     dst: *mut i64,
     u: *const u32,
     n: u32,
@@ -479,7 +494,9 @@ pub(crate) unsafe extern "C" fn cc_alp_keys_f8_sc(
     }
 }
 
-pub(crate) unsafe extern "C" fn cc_alp_keys_f4_sc(
+/// # Safety
+/// Every pointer must be valid for the element counts that the length and width arguments imply.
+pub unsafe extern "C" fn cc_alp_keys_f4_sc(
     dst: *mut i64,
     u: *const u32,
     n: u32,
@@ -495,13 +512,9 @@ pub(crate) unsafe extern "C" fn cc_alp_keys_f4_sc(
     }
 }
 
-pub(crate) unsafe extern "C" fn cc_alp_f8_sc(
-    dst: *mut f64,
-    u: *const u32,
-    n: u32,
-    dbase: i64,
-    div: f64,
-) {
+/// # Safety
+/// Every pointer must be valid for the element counts that the length and width arguments imply.
+pub unsafe extern "C" fn cc_alp_f8_sc(dst: *mut f64, u: *const u32, n: u32, dbase: i64, div: f64) {
     for i in 0..(n as usize) {
         // SAFETY: caller guarantees `u` and `dst` hold `n` elements.
         unsafe {
@@ -510,13 +523,9 @@ pub(crate) unsafe extern "C" fn cc_alp_f8_sc(
     }
 }
 
-pub(crate) unsafe extern "C" fn cc_alp_f4_sc(
-    dst: *mut f64,
-    u: *const u32,
-    n: u32,
-    dbase: i64,
-    div: f32,
-) {
+/// # Safety
+/// Every pointer must be valid for the element counts that the length and width arguments imply.
+pub unsafe extern "C" fn cc_alp_f4_sc(dst: *mut f64, u: *const u32, n: u32, dbase: i64, div: f32) {
     for i in 0..(n as usize) {
         // SAFETY: caller guarantees `u` and `dst` hold `n` elements.
         unsafe {
@@ -526,7 +535,9 @@ pub(crate) unsafe extern "C" fn cc_alp_f4_sc(
     }
 }
 
-pub(crate) unsafe extern "C" fn cc_rle_expand32_sc(
+/// # Safety
+/// Every pointer must be valid for the element counts that the length and width arguments imply.
+pub unsafe extern "C" fn cc_rle_expand32_sc(
     vals: *const u32,
     lens: *const u32,
     nruns: u32,
@@ -543,7 +554,9 @@ pub(crate) unsafe extern "C" fn cc_rle_expand32_sc(
     }
 }
 
-pub(crate) unsafe extern "C" fn cc_scale32_sc(a: *mut u32, n: u32, base: u32, mul: u32) {
+/// # Safety
+/// Every pointer must be valid for the element counts that the length and width arguments imply.
+pub unsafe extern "C" fn cc_scale32_sc(a: *mut u32, n: u32, base: u32, mul: u32) {
     for i in 0..(n as usize) {
         // SAFETY: caller guarantees `a` holds `n` u32s.
         unsafe {
@@ -553,7 +566,9 @@ pub(crate) unsafe extern "C" fn cc_scale32_sc(a: *mut u32, n: u32, base: u32, mu
     }
 }
 
-pub(crate) unsafe extern "C" fn cc_scale64_sc(a: *mut i64, n: u32, base: i64, mul: i64) {
+/// # Safety
+/// Every pointer must be valid for the element counts that the length and width arguments imply.
+pub unsafe extern "C" fn cc_scale64_sc(a: *mut i64, n: u32, base: i64, mul: i64) {
     for i in 0..(n as usize) {
         // SAFETY: caller guarantees `a` holds `n` i64s.
         unsafe {
@@ -563,7 +578,9 @@ pub(crate) unsafe extern "C" fn cc_scale64_sc(a: *mut i64, n: u32, base: i64, mu
     }
 }
 
-pub(crate) unsafe extern "C" fn cc_range_u8_sc(
+/// # Safety
+/// Every pointer must be valid for the element counts that the length and width arguments imply.
+pub unsafe extern "C" fn cc_range_u8_sc(
     a: *const c_void,
     n: u32,
     lo: u64,
@@ -578,7 +595,9 @@ pub(crate) unsafe extern "C" fn cc_range_u8_sc(
     };
 }
 
-pub(crate) unsafe extern "C" fn cc_range_u16_sc(
+/// # Safety
+/// Every pointer must be valid for the element counts that the length and width arguments imply.
+pub unsafe extern "C" fn cc_range_u16_sc(
     a: *const c_void,
     n: u32,
     lo: u64,
@@ -593,7 +612,9 @@ pub(crate) unsafe extern "C" fn cc_range_u16_sc(
     }
 }
 
-pub(crate) unsafe extern "C" fn cc_range_u32_sc(
+/// # Safety
+/// Every pointer must be valid for the element counts that the length and width arguments imply.
+pub unsafe extern "C" fn cc_range_u32_sc(
     a: *const c_void,
     n: u32,
     lo: u64,
@@ -608,7 +629,9 @@ pub(crate) unsafe extern "C" fn cc_range_u32_sc(
     }
 }
 
-pub(crate) unsafe extern "C" fn cc_range_u64_sc(
+/// # Safety
+/// Every pointer must be valid for the element counts that the length and width arguments imply.
+pub unsafe extern "C" fn cc_range_u64_sc(
     a: *const c_void,
     n: u32,
     lo: u64,
@@ -619,42 +642,30 @@ pub(crate) unsafe extern "C" fn cc_range_u64_sc(
     unsafe { call_range_u::<u64>(a, n, bits, |s, b| range_u64_scalar(s, lo, span, b)) };
 }
 
-pub(crate) unsafe extern "C" fn cc_for_i64_u8_sc(
-    a: *const c_void,
-    n: u32,
-    base: i64,
-    dst: *mut i64,
-) {
+/// # Safety
+/// Every pointer must be valid for the element counts that the length and width arguments imply.
+pub unsafe extern "C" fn cc_for_i64_u8_sc(a: *const c_void, n: u32, base: i64, dst: *mut i64) {
     // SAFETY: forwards validated arguments.
     unsafe { call_for_i64_u::<u8>(a, n, base, dst, for_i64_u8_scalar) };
 }
 
-pub(crate) unsafe extern "C" fn cc_for_i64_u16_sc(
-    a: *const c_void,
-    n: u32,
-    base: i64,
-    dst: *mut i64,
-) {
+/// # Safety
+/// Every pointer must be valid for the element counts that the length and width arguments imply.
+pub unsafe extern "C" fn cc_for_i64_u16_sc(a: *const c_void, n: u32, base: i64, dst: *mut i64) {
     // SAFETY: forwards validated arguments.
     unsafe { call_for_i64_u::<u16>(a, n, base, dst, for_i64_u16_scalar) };
 }
 
-pub(crate) unsafe extern "C" fn cc_for_i64_u32_sc(
-    a: *const c_void,
-    n: u32,
-    base: i64,
-    dst: *mut i64,
-) {
+/// # Safety
+/// Every pointer must be valid for the element counts that the length and width arguments imply.
+pub unsafe extern "C" fn cc_for_i64_u32_sc(a: *const c_void, n: u32, base: i64, dst: *mut i64) {
     // SAFETY: forwards validated arguments.
     unsafe { call_for_i64_u::<u32>(a, n, base, dst, for_i64_u32_scalar) };
 }
 
-pub(crate) unsafe extern "C" fn cc_for_i64_u64_sc(
-    a: *const c_void,
-    n: u32,
-    base: i64,
-    dst: *mut i64,
-) {
+/// # Safety
+/// Every pointer must be valid for the element counts that the length and width arguments imply.
+pub unsafe extern "C" fn cc_for_i64_u64_sc(a: *const c_void, n: u32, base: i64, dst: *mut i64) {
     // SAFETY: forwards validated arguments.
     unsafe { call_for_i64_u::<u64>(a, n, base, dst, for_i64_u64_scalar) };
 }
@@ -676,7 +687,9 @@ unsafe fn for_sel_sc<T: Copy + Into<u64>>(
     }
 }
 
-pub(crate) unsafe extern "C" fn cc_for_sel_u8_sc(
+/// # Safety
+/// Every pointer must be valid for the element counts that the length and width arguments imply.
+pub unsafe extern "C" fn cc_for_sel_u8_sc(
     a: *const c_void,
     idx: *const u32,
     n: u32,
@@ -687,7 +700,9 @@ pub(crate) unsafe extern "C" fn cc_for_sel_u8_sc(
     unsafe { for_sel_sc::<u8>(a, idx, n, base, dst) };
 }
 
-pub(crate) unsafe extern "C" fn cc_for_sel_u16_sc(
+/// # Safety
+/// Every pointer must be valid for the element counts that the length and width arguments imply.
+pub unsafe extern "C" fn cc_for_sel_u16_sc(
     a: *const c_void,
     idx: *const u32,
     n: u32,
@@ -698,7 +713,9 @@ pub(crate) unsafe extern "C" fn cc_for_sel_u16_sc(
     unsafe { for_sel_sc::<u16>(a, idx, n, base, dst) };
 }
 
-pub(crate) unsafe extern "C" fn cc_for_sel_u32_sc(
+/// # Safety
+/// Every pointer must be valid for the element counts that the length and width arguments imply.
+pub unsafe extern "C" fn cc_for_sel_u32_sc(
     a: *const c_void,
     idx: *const u32,
     n: u32,
@@ -709,7 +726,9 @@ pub(crate) unsafe extern "C" fn cc_for_sel_u32_sc(
     unsafe { for_sel_sc::<u32>(a, idx, n, base, dst) };
 }
 
-pub(crate) unsafe extern "C" fn cc_for_sel_u64_sc(
+/// # Safety
+/// Every pointer must be valid for the element counts that the length and width arguments imply.
+pub unsafe extern "C" fn cc_for_sel_u64_sc(
     a: *const c_void,
     idx: *const u32,
     n: u32,
@@ -720,19 +739,18 @@ pub(crate) unsafe extern "C" fn cc_for_sel_u64_sc(
     unsafe { for_sel_sc::<u64>(a, idx, n, base, dst) };
 }
 
-pub(crate) unsafe extern "C" fn cc_gather_u32_sc(
-    a: *const u32,
-    idx: *const u32,
-    n: u32,
-    dst: *mut u32,
-) {
+/// # Safety
+/// Every pointer must be valid for the element counts that the length and width arguments imply.
+pub unsafe extern "C" fn cc_gather_u32_sc(a: *const u32, idx: *const u32, n: u32, dst: *mut u32) {
     for i in 0..(n as usize) {
         // SAFETY: caller guarantees `idx[i]` is in bounds of `a` and `dst` holds `n` u32s.
         unsafe { *dst.add(i) = *a.add(*idx.add(i) as usize) };
     }
 }
 
-pub(crate) unsafe extern "C" fn cc_f8_from_keys_sc(a: *mut i64, n: u32) {
+/// # Safety
+/// Every pointer must be valid for the element counts that the length and width arguments imply.
+pub unsafe extern "C" fn cc_f8_from_keys_sc(a: *mut i64, n: u32) {
     if n == 0 {
         return;
     }
@@ -740,7 +758,9 @@ pub(crate) unsafe extern "C" fn cc_f8_from_keys_sc(a: *mut i64, n: u32) {
     alp_f8_from_keys_scalar(unsafe { slice::from_raw_parts_mut(a, n as usize) });
 }
 
-pub(crate) unsafe extern "C" fn cc_bss_decode_f8_sc(
+/// # Safety
+/// Every pointer must be valid for the element counts that the length and width arguments imply.
+pub unsafe extern "C" fn cc_bss_decode_f8_sc(
     planes: *const u8,
     nvals: u32,
     k0: u32,
@@ -761,7 +781,9 @@ pub(crate) unsafe extern "C" fn cc_bss_decode_f8_sc(
     }
 }
 
-pub(crate) unsafe extern "C" fn cc_bss_encode_f8_sc(vals: *const f64, n: u32, planes: *mut u8) {
+/// # Safety
+/// Every pointer must be valid for the element counts that the length and width arguments imply.
+pub unsafe extern "C" fn cc_bss_encode_f8_sc(vals: *const f64, n: u32, planes: *mut u8) {
     if n == 0 {
         return;
     }
@@ -774,12 +796,9 @@ pub(crate) unsafe extern "C" fn cc_bss_encode_f8_sc(vals: *const f64, n: u32, pl
     }
 }
 
-pub(crate) unsafe extern "C" fn cc_bytes_to_bits_sc(
-    flags: *const u8,
-    n: u32,
-    invert: bool,
-    out: *mut u8,
-) {
+/// # Safety
+/// Every pointer must be valid for the element counts that the length and width arguments imply.
+pub unsafe extern "C" fn cc_bytes_to_bits_sc(flags: *const u8, n: u32, invert: bool, out: *mut u8) {
     if n == 0 {
         return;
     }
@@ -793,7 +812,9 @@ pub(crate) unsafe extern "C" fn cc_bytes_to_bits_sc(
     }
 }
 
-pub(crate) unsafe extern "C" fn cc_count_nonzero_u8_sc(a: *const u8, n: u32) -> u32 {
+/// # Safety
+/// Every pointer must be valid for the element counts that the length and width arguments imply.
+pub unsafe extern "C" fn cc_count_nonzero_u8_sc(a: *const u8, n: u32) -> u32 {
     if n == 0 {
         return 0;
     }
@@ -801,7 +822,9 @@ pub(crate) unsafe extern "C" fn cc_count_nonzero_u8_sc(a: *const u8, n: u32) -> 
     count_nonzero_u8_scalar(unsafe { slice::from_raw_parts(a, n as usize) })
 }
 
-pub(crate) unsafe extern "C" fn cc_alprd_decode_f8_sc(
+/// # Safety
+/// Every pointer must be valid for the element counts that the length and width arguments imply.
+pub unsafe extern "C" fn cc_alprd_decode_f8_sc(
     codes: *const u8,
     clen: u64,
     rights: *const u8,

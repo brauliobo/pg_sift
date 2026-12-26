@@ -55,7 +55,7 @@ unsafe fn free_worker_slot(ws: &mut CMaintWorkerSlot, active_workers: *mut u32) 
 ///
 /// # Safety
 /// `workers` holds `MAX_WORKERS` entries; `active_workers` is a valid DSM `u32` atomic.
-pub(crate) unsafe fn sift_rs_maint_worker_free(
+pub unsafe fn sift_rs_maint_worker_free(
     workers: *mut CMaintWorkerSlot,
     active_workers: *mut u32,
     w: i32,
@@ -71,7 +71,7 @@ pub(crate) unsafe fn sift_rs_maint_worker_free(
 ///
 /// # Safety
 /// `workers` holds `MAX_WORKERS` entries; `active_workers` is a valid DSM `u32` atomic.
-pub(crate) unsafe fn sift_rs_maint_worker_clear_starting(
+pub unsafe fn sift_rs_maint_worker_clear_starting(
     workers: *mut CMaintWorkerSlot,
     active_workers: *mut u32,
 ) {
@@ -144,7 +144,7 @@ pub unsafe fn sift_rs_maint_worker_started(
 ///
 /// # Safety
 /// `workers` holds `MAX_WORKERS` entries; caller holds `m->lock`.
-pub(crate) unsafe fn sift_rs_maint_worker_has_earlier(
+pub unsafe fn sift_rs_maint_worker_has_earlier(
     workers: *const CMaintWorkerSlot,
     worker: i32,
     db: u32,
@@ -162,7 +162,7 @@ pub(crate) unsafe fn sift_rs_maint_worker_has_earlier(
 ///
 /// # Safety
 /// `workers` holds `MAX_WORKERS` entries; `active_workers` valid; caller holds `m->lock` exclusively.
-pub(crate) unsafe fn sift_rs_maint_worker_retire_throttled(
+pub unsafe fn sift_rs_maint_worker_retire_throttled(
     workers: *mut CMaintWorkerSlot,
     active_workers: *mut u32,
     worker: i32,
@@ -193,7 +193,7 @@ pub(crate) unsafe fn sift_rs_maint_worker_retire_throttled(
 ///
 /// # Safety
 /// `workers` holds `MAX_WORKERS` entries; `active_workers` valid; caller holds `m->lock` exclusively.
-pub(crate) unsafe fn sift_rs_maint_worker_retire_excess(
+pub unsafe fn sift_rs_maint_worker_retire_excess(
     workers: *mut CMaintWorkerSlot,
     active_workers: *mut u32,
     worker: i32,

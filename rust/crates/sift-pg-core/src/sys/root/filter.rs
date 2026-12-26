@@ -57,7 +57,7 @@ const fn key_block(key: u64) -> u32 {
 ///
 /// # Safety
 /// `mcxt` must be a valid host memory context and `*ptr` must hold `len` initialized elements.
-pub(crate) unsafe fn grow_c_array<T>(
+pub unsafe fn grow_c_array<T>(
     mcxt: *mut sift_abi::HostMemCtx,
     ptr: &mut *mut T,
     len: usize,
@@ -85,7 +85,7 @@ pub(crate) unsafe fn grow_c_array<T>(
 /// # Safety
 /// `mcxt` must be null or a valid host `MemoryContext`.
 #[inline]
-pub(crate) unsafe fn host_alloc_typed<T>(
+pub unsafe fn host_alloc_typed<T>(
     mcxt: *mut sift_abi::HostMemCtx,
     count: usize,
     zero: bool,

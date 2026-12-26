@@ -5,20 +5,20 @@
 //!   4-tier picker (`maint_pick`, `maint_pick_aux`), and worker/dead-PID reaper (`maint_reap`).
 //! - Portable core runtime FFI (`arena`, `spool`, `stream`, `codec_bridge`, `codec_bridge_worker`, `cpu_api`).
 
-pub mod arena;
+pub use sift_pg_core::sys::runtime::arena;
 pub mod codec_bridge;
 pub mod codec_bridge_worker;
-pub mod cpu_api;
-pub mod maint_pick;
-pub mod maint_pick_aux;
-pub mod maint_policy;
-pub mod maint_reap;
-pub mod maint_sched;
-pub mod pacer;
-pub mod qset;
-pub mod quarantine;
-pub mod shm_budget;
-pub mod shm_morsel;
-pub mod shm_par;
-pub mod spool;
+pub use sift_pg_core::sys::runtime::cpu_api;
+pub use sift_pg_core::sys::runtime::maint_pick;
+pub use sift_pg_core::sys::runtime::maint_pick_aux;
+pub use sift_pg_core::sys::runtime::maint_policy;
+pub use sift_pg_core::sys::runtime::maint_reap;
+pub use sift_pg_core::sys::runtime::maint_sched;
+pub use sift_pg_core::sys::runtime::pacer;
+pub use sift_pg_core::sys::runtime::qset;
+pub use sift_pg_core::sys::runtime::quarantine;
+pub use sift_pg_core::sys::runtime::shm_budget;
+pub use sift_pg_core::sys::runtime::shm_morsel;
+pub use sift_pg_core::sys::runtime::shm_par;
+pub use sift_pg_core::sys::runtime::spool;
 pub mod stream;

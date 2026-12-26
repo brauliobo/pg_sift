@@ -790,27 +790,27 @@ pub extern "C" fn sift_rs_quar_unpublished_get() -> bool {
     BACKEND_STATE.with(|s| s.borrow().unpublished)
 }
 
-pub(crate) fn sift_rs_quar_unpublished_set(val: bool) {
+pub fn sift_rs_quar_unpublished_set(val: bool) {
     BACKEND_STATE.with(|s| s.borrow_mut().unpublished = val);
 }
 
-pub(crate) fn sift_rs_quar_persisting_get() -> bool {
+pub fn sift_rs_quar_persisting_get() -> bool {
     BACKEND_STATE.with(|s| s.borrow().persisting)
 }
 
-pub(crate) fn sift_rs_quar_persisting_set(val: bool) {
+pub fn sift_rs_quar_persisting_set(val: bool) {
     BACKEND_STATE.with(|s| s.borrow_mut().persisting = val);
 }
 
-pub(crate) fn sift_rs_quar_note_damage(sqlerrcode: i32) {
+pub fn sift_rs_quar_note_damage(sqlerrcode: i32) {
     BACKEND_STATE.with(|s| s.borrow_mut().note_damage(sqlerrcode));
 }
 
-pub(crate) fn sift_rs_quar_is_damaged(sqlerrcode: i32) -> bool {
+pub fn sift_rs_quar_is_damaged(sqlerrcode: i32) -> bool {
     BACKEND_STATE.with(|s| s.borrow().is_damaged(sqlerrcode))
 }
 
-pub(crate) fn sift_rs_quar_consume_damage(sqlerrcode: i32) -> bool {
+pub fn sift_rs_quar_consume_damage(sqlerrcode: i32) -> bool {
     BACKEND_STATE.with(|s| s.borrow_mut().consume_damage_caught(sqlerrcode))
 }
 
@@ -818,7 +818,7 @@ pub(crate) fn sift_rs_quar_consume_damage(sqlerrcode: i32) -> bool {
 ///
 /// # Safety
 /// `key` must be valid; `subject` must be null or a valid NUL-terminated C string.
-pub(crate) unsafe fn sift_rs_quar_enqueue_ask(
+pub unsafe fn sift_rs_quar_enqueue_ask(
     index_oid: u32,
     key: *const CQuarKey,
     subject: *const c_char,
@@ -842,7 +842,7 @@ pub(crate) unsafe fn sift_rs_quar_enqueue_ask(
 ///
 /// # Safety
 /// `cb` must be a valid C callback that does not re-enter `BACKEND_STATE`.
-pub(crate) unsafe fn sift_rs_quar_drain_asks(
+pub unsafe fn sift_rs_quar_drain_asks(
     cb: Option<unsafe extern "C" fn(u32, *const CQuarKey, *const c_char)>,
 ) {
     let items = BACKEND_STATE.with(|s| s.borrow_mut().drain_asks());

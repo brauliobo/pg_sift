@@ -63,7 +63,7 @@ CHECKS+=(
 	'shlib-magic	scripts/build/magic.sh --selftest'
 	'build-context	scripts/check/build-context.sh --selftest && scripts/check/build-context.sh'
 	'options		scripts/gen/options.sh --check'
-	'options-selftest	scripts/check/lint-cache.sh options-selftest scripts/gen/options scripts/gen/options.sh scripts/release/options.tsv docs/options.tsv src rust/crates/sift-ffi/src rust/crates/sift-table-f2/src/options.rs rust/crates/sift-col-am/src/options/mod.rs bench docs/results -- scripts/gen/options.sh --selftest'
+	'options-selftest	scripts/check/lint-cache.sh options-selftest scripts/gen/options scripts/gen/options.sh scripts/release/options.tsv docs/options.tsv src rust/crates/sift-ffi/src rust/crates/sift-pg-core/src rust/crates/sift-table-f2/src/options.rs rust/crates/sift-col-am/src/options/mod.rs bench docs/results -- scripts/gen/options.sh --selftest'
 	'docs		scripts/check/lint-cache.sh docs . -- python3 scripts/gen/docs.py --check'
 	'docs-steps	scripts/check/docs-steps.sh --selftest && scripts/check/docs-steps.sh'
 	'messages	scripts/gen/messages.sh --check && scripts/gen/messages.sh --selftest'

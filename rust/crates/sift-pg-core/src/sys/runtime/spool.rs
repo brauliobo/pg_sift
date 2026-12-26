@@ -181,10 +181,9 @@ unsafe fn shared_write(sp: &mut CSiftSpool, data: *const u8, len: usize) -> usiz
 }
 
 #[inline]
-fn fail_invariant(msg: &str) -> (SiftStatus, SiftErrBuf) {
-    let mut eb = SiftErrBuf::zeroed();
+fn fail_invariant(eb: &mut SiftErrBuf, msg: &str) -> SiftStatus {
     eb.set(SiftStatus::ErrInvariant, msg, "", "");
-    (SiftStatus::ErrInvariant, eb)
+    SiftStatus::ErrInvariant
 }
 
 #[inline]
@@ -193,27 +192,43 @@ unsafe fn raise_pair(st: SiftStatus, eb: &SiftErrBuf) -> ! {
     unsafe { sift_util_raise(ptr::null_mut(), st, eb) };
 }
 
-pub(crate) unsafe fn spool_rewind_try(sp: *mut c_void) -> Result<(), (SiftStatus, SiftErrBuf)> {
+unsafe fn raise_on_err(f: impl FnOnce(&mut SiftErrBuf) -> Result<(), SiftStatus>) {
+    let mut eb = SiftErrBuf::zeroed();
+    if let Err(st) = f(&mut eb) {
+        // SAFETY: callers hold zero live `Drop` locals.
+        unsafe { raise_pair(st, &eb) };
+    }
+}
+
+/// Rewinds `sp` to offset 0, reporting failure in `eb` without raising.
+///
+/// # Safety
+/// `sp` must point to a valid `SiftSpool`.
+pub unsafe fn spool_rewind_try(sp: *mut c_void, eb: &mut SiftErrBuf) -> Result<(), SiftStatus> {
     // SAFETY: `sp` is valid.
     let sp = unsafe { &mut *sp.cast::<CSiftSpool>() };
     sp.pos = 0;
     sp.block = sp.sref.first;
     if !sp.file.is_null() {
-        let mut eb = SiftErrBuf::zeroed();
         // SAFETY: `sift_host_buffile_seek` runs inside `SIFT_HOST_TRY` / `SQ_TRY`.
-        let st = unsafe { sift_host_buffile_seek(sp.file, 0, 0, SEEK_SET, &mut eb) };
+        let st = unsafe { sift_host_buffile_seek(sp.file, 0, 0, SEEK_SET, eb) };
         if !st.is_ok() {
-            return Err(fail_invariant("sift: could not rewind a spool"));
+            return Err(fail_invariant(eb, "sift: could not rewind a spool"));
         }
     }
     Ok(())
 }
 
-pub(crate) unsafe fn spool_read_try(
+/// Reads `len` bytes (skips them when `dst` is null), reporting failure in `eb` without raising.
+///
+/// # Safety
+/// `sp` must point to a valid `SiftSpool` and `dst` must be null or hold `len` writable bytes.
+pub unsafe fn spool_read_try(
     sp: *mut c_void,
     dst: *mut u8,
     len: usize,
-) -> Result<(), (SiftStatus, SiftErrBuf)> {
+    eb: &mut SiftErrBuf,
+) -> Result<(), SiftStatus> {
     // SAFETY: `sp` is valid.
     let sp = unsafe { &mut *sp.cast::<CSiftSpool>() };
     let plan = plan_spool_read(sp.pos, len, sp.sref.len, sp.sref.mem, !sp.buf.is_null());
@@ -225,7 +240,7 @@ pub(crate) unsafe fn spool_read_try(
             sp.sref.len,
             sp.pos.wrapping_add(len as u64)
         );
-        return Err(fail_invariant(fmt.as_str()));
+        return Err(fail_invariant(eb, fmt.as_str()));
     }
     let mut read = 0usize;
     if plan.buf_len > 0 {
@@ -256,22 +271,19 @@ pub(crate) unsafe fn spool_read_try(
         }
     }
     if plan.file_len > 0 {
-        let mut eb = SiftErrBuf::zeroed();
         if !dst.is_null() {
             // SAFETY: `sift_host_buffile_read_exact` runs inside `SIFT_HOST_TRY` / `SQ_TRY`.
-            let st = unsafe {
-                sift_host_buffile_read_exact(sp.file, dst.add(read), plan.file_len, &mut eb)
-            };
+            let st =
+                unsafe { sift_host_buffile_read_exact(sp.file, dst.add(read), plan.file_len, eb) };
             if !st.is_ok() {
-                return Err((st, eb));
+                return Err(st);
             }
         } else {
             // SAFETY: `sift_host_buffile_seek` runs inside `SIFT_HOST_TRY` / `SQ_TRY`.
-            let st = unsafe {
-                sift_host_buffile_seek(sp.file, 0, plan.file_len as i64, SEEK_CUR, &mut eb)
-            };
+            let st =
+                unsafe { sift_host_buffile_seek(sp.file, 0, plan.file_len as i64, SEEK_CUR, eb) };
             if !st.is_ok() {
-                return Err(fail_invariant("sift: could not skip spool bytes"));
+                return Err(fail_invariant(eb, "sift: could not skip spool bytes"));
             }
         }
         sp.pos += plan.file_len as u64;
@@ -624,10 +636,7 @@ pub unsafe extern "C" fn sift_spool_write(sp: *mut c_void, data: *const c_void, 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_spool_rewind(sp: *mut c_void) {
     // SAFETY: `spool_rewind_try` drops any locals before returning `Err`.
-    if let Err((st, eb)) = unsafe { spool_rewind_try(sp) } {
-        // SAFETY: zero live `Drop` locals.
-        unsafe { raise_pair(st, &eb) };
-    }
+    unsafe { raise_on_err(|eb| spool_rewind_try(sp, eb)) };
 }
 
 /// # Safety
@@ -635,10 +644,7 @@ pub unsafe extern "C" fn sift_spool_rewind(sp: *mut c_void) {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_spool_read(sp: *mut c_void, dst: *mut c_void, len: usize) {
     // SAFETY: `spool_read_try` never longjmps.
-    if let Err((st, eb)) = unsafe { spool_read_try(sp, dst.cast::<u8>(), len) } {
-        // SAFETY: zero live `Drop` locals.
-        unsafe { raise_pair(st, &eb) };
-    }
+    unsafe { raise_on_err(|eb| spool_read_try(sp, dst.cast::<u8>(), len, eb)) };
 }
 
 /// # Safety
@@ -646,10 +652,7 @@ pub unsafe extern "C" fn sift_spool_read(sp: *mut c_void, dst: *mut c_void, len:
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_spool_skip(sp: *mut c_void, len: usize) {
     // SAFETY: `spool_read_try` with null `dst` skips `len` bytes.
-    if let Err((st, eb)) = unsafe { spool_read_try(sp, ptr::null_mut(), len) } {
-        // SAFETY: zero live `Drop` locals.
-        unsafe { raise_pair(st, &eb) };
-    }
+    unsafe { raise_on_err(|eb| spool_read_try(sp, ptr::null_mut(), len, eb)) };
 }
 
 /// # Safety
@@ -662,9 +665,8 @@ pub unsafe extern "C" fn sift_spool_seek(sp: *mut c_void, pos: u64) {
         SeekAction::OutOfBounds => {
             let mut fmt = StackFmt::<256>::new();
             let _ = write!(fmt, "sift: a spool of {} bytes sought to {pos}", s.sref.len);
-            let (st, eb) = fail_invariant(fmt.as_str());
             // SAFETY: zero live `Drop` locals.
-            unsafe { raise_pair(st, &eb) };
+            unsafe { raise_on_err(|eb| Err(fail_invariant(eb, fmt.as_str()))) };
         }
         SeekAction::Noop => {}
         SeekAction::FileSeek(off) => {
@@ -672,30 +674,26 @@ pub unsafe extern "C" fn sift_spool_seek(sp: *mut c_void, pos: u64) {
             // SAFETY: `sift_host_buffile_seek` runs inside `SIFT_HOST_TRY` / `SQ_TRY`.
             let st = unsafe { sift_host_buffile_seek(s.file, 0, off as i64, SEEK_SET, &mut eb) };
             if !st.is_ok() {
-                let (st2, eb2) = fail_invariant("sift: could not seek spool bytes");
                 // SAFETY: zero live `Drop` locals.
-                unsafe { raise_pair(st2, &eb2) };
+                unsafe {
+                    raise_on_err(|eb| Err(fail_invariant(eb, "sift: could not seek spool bytes")))
+                };
             }
             s.block = 0;
             s.pos = pos;
         }
         SeekAction::RewindAndSkip(skip) => {
             // SAFETY: rewinds then skips; any error raises with zero live `Drop` locals.
-            let res = unsafe {
-                spool_rewind_try(sp)
-                    .and_then(|()| spool_read_try(sp, ptr::null_mut(), skip as usize))
+            unsafe {
+                raise_on_err(|eb| {
+                    spool_rewind_try(sp, eb)
+                        .and_then(|()| spool_read_try(sp, ptr::null_mut(), skip as usize, eb))
+                })
             };
-            if let Err((st, eb)) = res {
-                // SAFETY: zero live `Drop` locals.
-                unsafe { raise_pair(st, &eb) };
-            }
         }
         SeekAction::Skip(skip) => {
             // SAFETY: skips forward; any error raises with zero live `Drop` locals.
-            if let Err((st, eb)) = unsafe { spool_read_try(sp, ptr::null_mut(), skip as usize) } {
-                // SAFETY: zero live `Drop` locals.
-                unsafe { raise_pair(st, &eb) };
-            }
+            unsafe { raise_on_err(|eb| spool_read_try(sp, ptr::null_mut(), skip as usize, eb)) };
         }
     }
 }

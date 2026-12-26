@@ -39,7 +39,7 @@ pub unsafe extern "C" fn sift_rs_suggest_begin_doc(tree: *mut SuggestTree, is_ob
 ///
 /// # Safety
 /// `tree` must be a valid `SuggestTree`.
-pub(crate) unsafe extern "C" fn sift_rs_suggest_docs(tree: *const SuggestTree) -> u32 {
+pub unsafe extern "C" fn sift_rs_suggest_docs(tree: *const SuggestTree) -> u32 {
     // SAFETY: caller guarantees `tree` is valid.
     unsafe { &*tree }.docs()
 }

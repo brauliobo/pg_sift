@@ -11,11 +11,13 @@ use crate::abi::pg_types::{
     CBufferUsageHead, CMallinfo2, CRelFileLocator, CRusage, CWalUsageHead, PgExitCb, PgSubXactCb,
     PgSyscacheCb, PgXactCb,
 };
+use crate::abi::sift_types::SiftApArgs;
 
 pub use crate::abi::externs::{MemoryContextDelete, sift_host_alloc_huge, sift_host_current_mcxt};
 
 unsafe extern "C" {
     // ---- Direct PG-exported functions ----
+    pub fn sift_ap_query(op: u32, a: *mut SiftApArgs) -> u64;
     pub fn MemoryContextReset(cx: *mut c_void);
     pub fn MemoryContextSetParent(cx: *mut c_void, new_parent: *mut c_void);
     pub fn MemoryContextRegisterResetCallback(cx: *mut c_void, cb: *mut c_void);

@@ -734,7 +734,7 @@ pub(crate) unsafe extern "C" fn colk_anc_match32_sc(
     }
 }
 
-pub(crate) const COLK_SCALAR_TABLE: SiftColKernels = SiftColKernels {
+pub const COLK_SCALAR_TABLE: SiftColKernels = SiftColKernels {
     range: [
         cc_range_u8_sc,
         cc_range_u16_sc,

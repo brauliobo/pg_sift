@@ -319,6 +319,52 @@ pub struct CAdmitLedger {
     pub admit_denials: AtomicU64,
 }
 
+/// C-ABI argument carrier matching `SiftApArgs` in `src/host_pg/agg_plan_pg.h`
+/// (and layout-identical to `SiftPbLeafArgs`).
+#[repr(C)]
+#[derive(Copy, Clone, Debug)]
+pub struct SiftApArgs {
+    pub p: [*mut c_void; 8],
+    pub u: [u64; 8],
+    pub i: [i64; 4],
+    pub d: [f64; 6],
+}
+
+impl SiftApArgs {
+    #[inline]
+    pub fn with_p(mut self, v: &[*mut c_void]) -> Self {
+        self.p[..v.len()].copy_from_slice(v);
+        self
+    }
+    #[inline]
+    pub fn with_u(mut self, v: &[u64]) -> Self {
+        self.u[..v.len()].copy_from_slice(v);
+        self
+    }
+    #[inline]
+    pub fn with_i(mut self, v: &[i64]) -> Self {
+        self.i[..v.len()].copy_from_slice(v);
+        self
+    }
+    #[inline]
+    pub fn with_d(mut self, v: &[f64]) -> Self {
+        self.d[..v.len()].copy_from_slice(v);
+        self
+    }
+}
+
+impl Default for SiftApArgs {
+    #[inline]
+    fn default() -> Self {
+        Self {
+            p: [core::ptr::null_mut(); 8],
+            u: [0; 8],
+            i: [0; 4],
+            d: [0.0; 6],
+        }
+    }
+}
+
 const _: () = {
     assert!(core::mem::size_of::<SiftGranuleDict>() == 40);
     assert!(core::mem::size_of::<SiftKeyDict>() == 48);

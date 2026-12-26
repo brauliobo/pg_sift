@@ -4,7 +4,7 @@
 use core::ffi::c_void;
 use core::ptr;
 use core::slice;
-pub(crate) use sift_abi::agg::SIFT_VEC_LEN;
+pub use sift_abi::agg::SIFT_VEC_LEN;
 
 use sift_simd::agg::{CmpOp, crc32c_update, hash1};
 use sift_simd::popcount_u64;
@@ -253,7 +253,7 @@ pub(crate) const fn ak_tail(n: u16) -> u64 {
 }
 
 #[inline(always)]
-pub(crate) const fn cmp_op_of(op: u32) -> CmpOp {
+pub const fn cmp_op_of(op: u32) -> CmpOp {
     match op {
         0 => CmpOp::Eq,
         1 => CmpOp::Ne,
@@ -265,7 +265,7 @@ pub(crate) const fn cmp_op_of(op: u32) -> CmpOp {
 }
 
 #[inline(always)]
-pub(crate) const fn op_holds(op: u32, cmp: i32) -> bool {
+pub const fn op_holds(op: u32, cmp: i32) -> bool {
     match op {
         0 => cmp == 0,
         1 => cmp != 0,
@@ -327,7 +327,7 @@ fn word_at(bytes: &[u8]) -> u64 {
 }
 
 /// Exact 3-lane CRC32C byte hash matching `sift_aggk_hash_bytes` in `src/agg/kern/hash.c`.
-pub(crate) fn agg_hash_bytes(bytes: &[u8]) -> u64 {
+pub fn agg_hash_bytes(bytes: &[u8]) -> u64 {
     let total = bytes.len() as u32;
     let w0 = word_at(bytes);
     let r = if bytes.len() > 8 { &bytes[8..] } else { &[] };
@@ -335,7 +335,7 @@ pub(crate) fn agg_hash_bytes(bytes: &[u8]) -> u64 {
 }
 
 #[inline(always)]
-pub(crate) fn agg_hash_core(w0: u64, mut r: &[u8], total: u32) -> u64 {
+pub fn agg_hash_core(w0: u64, mut r: &[u8], total: u32) -> u64 {
     const HASH_S0: u32 = 0x9E37_79B9;
     const HASH_S1: u32 = 0x85EB_CA6B;
     const HASH_S2: u32 = 0xC2B2_AE35;
@@ -688,7 +688,7 @@ pub(crate) unsafe fn sbbf_probe_vec_i64_with(
 
 macro_rules! def_sbbf_slots {
     ($mod_name:ident, $level:expr, $mask_and:path, $cmp_i64:path, $hash_i64:path) => {
-        pub(crate) mod $mod_name {
+        pub mod $mod_name {
             use core::ffi::c_void;
 
             use crate::sketches::{

@@ -281,15 +281,15 @@ unsafe fn sw_write_spool_inner(
 ) -> Result<(), (SiftStatus, SiftErrBuf)> {
     // SAFETY: `sp` is valid.
     let mut len = unsafe { sift_spool_len(sp) };
+    let mut eb = SiftErrBuf::zeroed();
     // SAFETY: rewinds spool without longjmp.
-    unsafe { spool_rewind_try(sp)? };
+    unsafe { spool_rewind_try(sp, &mut eb) }.map_err(|st| (st, eb))?;
     let cap = (len.min(SPOOL_CHUNK as u64) as usize).max(1);
     let mut buf = vec![0u8; cap];
-    let mut eb = SiftErrBuf::zeroed();
     while len > 0 {
         let n = len.min(SPOOL_CHUNK as u64) as usize;
         // SAFETY: reads `n` bytes from `sp` into `buf` without longjmp.
-        unsafe { spool_read_try(sp, buf.as_mut_ptr(), n)? };
+        unsafe { spool_read_try(sp, buf.as_mut_ptr(), n, &mut eb) }.map_err(|st| (st, eb))?;
         // SAFETY: writes `n` bytes to `sw` without longjmp.
         let st = unsafe { sw_write_try(sw, buf.as_ptr().cast(), n, &mut eb) };
         if !st.is_ok() {
@@ -321,15 +321,16 @@ unsafe fn sw_write_spool32_inner(
 ) -> Result<(), (SiftStatus, SiftErrBuf)> {
     let mut wide = [0u64; 256];
     let mut narrow = [0u32; 256];
+    let mut eb = SiftErrBuf::zeroed();
     // SAFETY: rewinds `sp` and computes entry count.
-    unsafe { spool_rewind_try(sp)? };
+    unsafe { spool_rewind_try(sp, &mut eb) }.map_err(|st| (st, eb))?;
     // SAFETY: `sp` is valid.
     let mut left = unsafe { sift_spool_len(sp) } / 8;
-    let mut eb = SiftErrBuf::zeroed();
     while left > 0 {
         let k = left.min(wide.len() as u64) as usize;
         // SAFETY: reads `k * 8` bytes into `wide`.
-        unsafe { spool_read_try(sp, wide.as_mut_ptr().cast::<u8>(), k * 8)? };
+        unsafe { spool_read_try(sp, wide.as_mut_ptr().cast::<u8>(), k * 8, &mut eb) }
+            .map_err(|st| (st, eb))?;
         stream_narrow_u64_to_u32(&wide[..k], &mut narrow[..k]);
         // SAFETY: writes `k * 4` narrowed bytes to `sw`.
         let st = unsafe { sw_write_try(sw, narrow.as_ptr().cast(), k * 4, &mut eb) };
