@@ -33,6 +33,7 @@ pub mod names_host;
 pub mod pg_prim;
 #[cfg(feature = "host-pg")]
 pub mod scope;
+pub mod scope_options;
 pub mod shred;
 #[cfg(feature = "host-pg")]
 pub mod suggest_walk;

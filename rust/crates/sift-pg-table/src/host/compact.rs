@@ -109,8 +109,6 @@ c_unsafe fn sift_maint_window(
     window: *mut CSiftMaintWindow,
 ) -> bool;
 #[cfg(feature = "host-pg")]
-rs_unsafe fn sift_manifest_new_gen(rel: *mut c_void, n: u32) -> u64;
-#[cfg(feature = "host-pg")]
 rs_unsafe fn sift_manifest_read_parts(
     rel: *mut c_void,
     e: *const CSiftPartitionEntry,

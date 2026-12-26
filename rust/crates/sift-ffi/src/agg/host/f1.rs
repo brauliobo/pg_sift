@@ -3,7 +3,6 @@
 use sift_pg_agg_plan::hooks::F1Hooks;
 
 pub const PLAN_F1: F1Hooks = F1Hooks {
-    sift_col_plan_memo: crate::f1::abi::ws::sift_col_plan_memo,
     pg_alloc_u8: crate::f1::common::pg_alloc_u8,
     sift_conn_keys_free: {
         unsafe extern "C" fn sift_conn_keys_free(a0: *mut core::ffi::c_void) {
@@ -39,7 +38,6 @@ pub const PLAN_F1: F1Hooks = F1Hooks {
         sift_conn_probe_begin
     },
     sift_col_w128_to_decimal: crate::f1::core::wide::sift_col_w128_to_decimal,
-    sift_cdict_str: crate::f1::ks::run::sift_cdict_str,
     sift_scope_members: crate::f1::leaf::b3_exports::sift_scope_members,
     check_status: crate::f1::scan::check_status,
 };

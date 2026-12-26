@@ -11,12 +11,12 @@ use sift_host::SiftError;
 
 use crate::c_host::sift_host_free;
 use crate::hooks::sift_cc_policy_default;
-use crate::hooks::sift_cdict_str;
 use crate::hooks::{pg_alloc_cur, pg_alloc_in, pg_mcxt_delete, pg_mcxt_reset};
 use crate::hooks::{sift_cdict_create, sift_cdict_find, sift_rs_cdict_intern};
 use crate::plan::scope::col_keys::{
     sift_keymap_type, sift_member_hash_bytes, sift_rs_keymap_column_refusal,
 };
+use sift_pg_table::col::dict_order::sift_cdict_str;
 
 use crate::plan::bridge::pg_common::{
     SiftPmLeafArgs, cur_mcxt, err_internal, err_sqlstate, leaf_op, leaf_q, sift_agg_class,

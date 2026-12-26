@@ -1,8 +1,7 @@
 //! Calls from the table code into the engine layer.
 
 #[cfg(feature = "host-pg")]
-use core::ffi::c_char;
-use core::ffi::c_void;
+use core::ffi::{c_char, c_void};
 #[cfg(feature = "host-pg")]
 use sift_abi::ffi::CItemPointerData;
 
@@ -51,10 +50,6 @@ rs_unsafe fn ptr_at(base: *mut c_void, off: usize) -> *mut c_void;
 rs_unsafe fn quar_host_view(
     q_raw: *mut c_void,
     view_out: *mut sift_pg_core::sys::runtime::quarantine::CQuarShmView,
-);
-rs_unsafe fn sift_col_delta_fold_apply_group(
-    rb: *mut c_void,
-    p: *const sift_pg_base::abi::sift_types::CSiftColDeltaPatch,
 );
 #[cfg(feature = "host-pg")]
 rs_unsafe fn sift_col_wbuf_lookup_ok(

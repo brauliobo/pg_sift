@@ -21,7 +21,7 @@ use crate::plan::ir::shape_refuse::{
     SiftRsFilterReg, sift_rs_freg_add, sift_rs_freg_count, sift_rs_freg_create, sift_rs_freg_drop,
     sift_rs_freg_truncate,
 };
-use crate::plan::scope::options::{
+use sift_pg_col::scope_options::{
     SiftRsScopeParsed, SiftRsScopeSpecView, sift_rs_scope_parse, sift_rs_scope_parsed_col,
     sift_rs_scope_parsed_drop, sift_rs_scope_parsed_get, sift_rs_scope_parsed_len,
 };

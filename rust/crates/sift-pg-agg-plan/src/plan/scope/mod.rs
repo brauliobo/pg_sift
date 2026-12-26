@@ -11,8 +11,6 @@ pub mod dim_map;
 #[cfg(feature = "host-pg")]
 pub mod dimension_filters;
 #[cfg(feature = "host-pg")]
-pub mod journal_guard;
-#[cfg(feature = "host-pg")]
 pub mod keymap;
 #[cfg(feature = "host-pg")]
 pub mod keys_cube;

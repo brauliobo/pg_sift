@@ -5,7 +5,6 @@ mod csys;
 mod cube;
 mod f1;
 mod maint;
-mod pg_prim;
 mod preagg;
 mod root;
 mod runtime;
@@ -13,7 +12,6 @@ mod scope;
 mod shm;
 static TABLE: F2StorageHost = F2StorageHost {
     agg: agg::AGG_HOST,
-    pg_prim: pg_prim::PG_PRIM_HOST,
     f1: f1::F1_HOST,
     cube: cube::CUBE_HOST,
     preagg: preagg::PREAGG_HOST,

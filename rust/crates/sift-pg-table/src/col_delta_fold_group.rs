@@ -1,10 +1,6 @@
-//! Safe atomic `ElemGroup` column-delta group folding C-ABI cutover.
-//!
-//! Replaces `src/table/f2/col_delta/fold_group.c` (`sift_col_delta_fold_apply_group`)
-//! using `sift_table_f2::col_delta::{ElemGroup, ElemChildCol, ElemRowWrite, LeafStorage, TypedCell}`,
-//! eliminating the `fold_group.c:143` NULL-leaf dereference bug class by construction.
+//! Atomic column-delta group folding.
 
-use core::ffi::c_void;
+use core::ffi::{c_char, c_void};
 use core::mem::{offset_of, size_of};
 use core::{ptr, slice};
 use std::collections::BTreeMap;
@@ -13,8 +9,9 @@ use sift_abi::HostMemCtx;
 use sift_table_f2::col_delta::{ElemChildCol, ElemGroup, ElemRowWrite, LeafStorage, TypedCell};
 
 use crate::c_host::sift_host_free;
-use crate::f1::dml::common::host_alloc_in;
-pub use sift_pg_base::abi::sift_types::CSiftColDeltaPatch;
+use crate::types::CSiftRowBuf;
+use sift_pg_base::abi::sift_types::CSiftColDeltaPatch;
+use sift_pg_core::sys::root::host_alloc_in;
 
 const C_CELL_INT: i32 = 1;
 const C_CELL_F8: i32 = 3;
@@ -48,37 +45,6 @@ fn empty_leaf(kind: CellKind, len: usize) -> LeafStorage {
     }
 }
 
-/// C-ABI `SiftRowBuf` matching `src/col/f2/rowbuf/rowbuf.h` (272 bytes).
-#[repr(C)]
-#[derive(Debug)]
-pub struct CSiftRowBuf {
-    pub ncols: i32,
-    pub _pad0: i32,
-    pub kinds: *mut i32,
-    pub n: i32,
-    pub max: i32,
-    pub _row_ptrs: [*mut c_void; 5], // tid, xmin, cmin, subxid, keys (offsets 24..64)
-    pub i: *mut *mut i64,
-    pub f: *mut *mut f64,
-    pub s: *mut *mut *const u8,
-    pub slen: *mut *mut u32,
-    pub isnull: *mut *mut bool,
-    pub tag: *mut *mut u8,
-    pub xpay: *mut *mut *const u8,
-    pub xplen: *mut *mut u32,
-    pub parent: *mut i16,
-    pub ngroups: i16,
-    pub _pad1: [u8; 6],
-    pub _group_meta: [*mut c_void; 3], // groups, child_off, children (offsets 144..168)
-    pub estart: *mut *mut u32,
-    pub nelem: *mut u32,
-    pub ecap: *mut u32,
-    pub _tail_meta: [u8; 24], // dropped_refs + pad + mem_bytes + row_slot_bytes + pad (192..216)
-    pub cx: *mut HostMemCtx,
-    pub _strs: [u8; 48], // SiftStrArena tail (224..272)
-}
-
-const _: () = assert!(size_of::<CSiftRowBuf>() == 272);
 const _: () = assert!(offset_of!(CSiftRowBuf, ncols) == 0);
 const _: () = assert!(offset_of!(CSiftRowBuf, kinds) == 8);
 const _: () = assert!(offset_of!(CSiftRowBuf, n) == 16);
@@ -285,14 +251,14 @@ unsafe fn elem_parent_of(rb: &CSiftRowBuf, leaf_idx: usize) -> Option<usize> {
 ///
 /// # Safety
 /// `cx` must be null or a valid host `MemoryContext`.
-unsafe fn copy_bytes_in_cx(cx: *mut HostMemCtx, src: &[u8], nul_terminate: bool) -> *const u8 {
+unsafe fn copy_bytes_in_cx(cx: *mut HostMemCtx, src: &[u8], nul_terminate: bool) -> *const c_char {
     let alloc_len = if nul_terminate {
         src.len() + 1
     } else {
         src.len().max(1)
     };
     // SAFETY: `host_alloc_in` wraps host allocation in `SIFT_HOST_TRY`.
-    let dst = unsafe { host_alloc_in(cx, alloc_len, false) }.cast::<u8>();
+    let dst = unsafe { host_alloc_in(cx, alloc_len, 8, false) }.cast::<u8>();
     if dst.is_null() {
         return ptr::null();
     }
@@ -304,7 +270,7 @@ unsafe fn copy_bytes_in_cx(cx: *mut HostMemCtx, src: &[u8], nul_terminate: bool)
         // SAFETY: `dst` has `src.len() + 1` bytes when `nul_terminate` is true.
         unsafe { *dst.add(src.len()) = 0 };
     }
-    dst
+    dst.cast()
 }
 
 /// # Safety
@@ -335,7 +301,7 @@ unsafe fn ensure_elem_buf<T>(
         return old;
     }
     // SAFETY: allocates `new_cap` zeroed `T` elements in `cx`.
-    let dst = unsafe { host_alloc_in(cx, new_cap * size_of::<T>(), true) }.cast::<T>();
+    let dst = unsafe { host_alloc_in(cx, new_cap * size_of::<T>(), 8, true) }.cast::<T>();
     if dst.is_null() {
         return ptr::null_mut();
     }
@@ -444,7 +410,7 @@ unsafe fn read_child_leaf(rb: &CSiftRowBuf, c: usize, total: usize) -> LeafStora
                     v.push(None);
                 } else {
                     // SAFETY: non-null `p` is valid for `l` readable bytes.
-                    let b = unsafe { slice::from_raw_parts(p, l) };
+                    let b = unsafe { slice::from_raw_parts(p.cast::<u8>(), l) };
                     v.push(Some(b.to_vec().into_boxed_slice()));
                 }
             }
@@ -503,7 +469,7 @@ unsafe fn read_child_leaf(rb: &CSiftRowBuf, c: usize, total: usize) -> LeafStora
                         vals.push(Some(Box::<[u8]>::default()));
                     } else {
                         // SAFETY: non-null `ptr_k` is valid for `len_k` bytes.
-                        let bytes = unsafe { slice::from_raw_parts(ptr_k, len_k) };
+                        let bytes = unsafe { slice::from_raw_parts(ptr_k.cast::<u8>(), len_k) };
                         vals.push(Some(bytes.to_vec().into_boxed_slice()));
                     }
                 }
@@ -523,11 +489,11 @@ unsafe fn ensure_xpay_root(rb: &mut CSiftRowBuf) -> bool {
     }
     let ncols = rb.ncols.max(1) as usize;
     // SAFETY: allocates zeroed pointer tables in `rb.cx`.
-    let xp = unsafe { host_alloc_in(rb.cx, ncols * size_of::<*mut *const u8>(), true) }
-        .cast::<*mut *const u8>();
+    let xp = unsafe { host_alloc_in(rb.cx, ncols * size_of::<*mut *const c_char>(), 8, true) }
+        .cast::<*mut *const c_char>();
     // SAFETY: allocates zeroed pointer tables in `rb.cx`.
     let xl =
-        unsafe { host_alloc_in(rb.cx, ncols * size_of::<*mut u32>(), true) }.cast::<*mut u32>();
+        unsafe { host_alloc_in(rb.cx, ncols * size_of::<*mut u32>(), 8, true) }.cast::<*mut u32>();
     if xp.is_null() || xl.is_null() {
         return false;
     }
@@ -544,7 +510,7 @@ unsafe fn ensure_xpay_root(rb: &mut CSiftRowBuf) -> bool {
 #[allow(clippy::too_many_arguments)]
 unsafe fn write_bytes_col(
     cx: *mut HostMemCtx,
-    ptr_col: *mut *mut *const u8,
+    ptr_col: *mut *mut *const c_char,
     len_col: *mut *mut u32,
     old_total: usize,
     old_cap: usize,
@@ -554,7 +520,7 @@ unsafe fn write_bytes_col(
     reuse_old_idx: &impl Fn(usize) -> Option<usize>,
 ) {
     // SAFETY: caller guarantees `ptr_col` and `len_col` point to valid column slots.
-    let old_ptrs: Vec<*const u8> = unsafe {
+    let old_ptrs: Vec<*const c_char> = unsafe {
         let sp = *ptr_col;
         if !sp.is_null() && old_total > 0 {
             slice::from_raw_parts(sp, old_total).to_vec()
@@ -832,11 +798,12 @@ unsafe fn apply_non_elem_cell(rb: &mut CSiftRowBuf, leaf: usize, r: usize, cell:
             // SAFETY: `leaf < rb.ncols`.
             if unsafe { (*rb.xpay.add(leaf)).is_null() } {
                 // SAFETY: allocates per-row xpay arrays in `rb.cx`.
-                let xp_col = unsafe { host_alloc_in(rb.cx, nrows * size_of::<*const u8>(), true) }
-                    .cast::<*const u8>();
+                let xp_col =
+                    unsafe { host_alloc_in(rb.cx, nrows * size_of::<*const c_char>(), 8, true) }
+                        .cast::<*const c_char>();
                 // SAFETY: allocates per-row xplen arrays in `rb.cx`.
-                let xl_col =
-                    unsafe { host_alloc_in(rb.cx, nrows * size_of::<u32>(), true) }.cast::<u32>();
+                let xl_col = unsafe { host_alloc_in(rb.cx, nrows * size_of::<u32>(), 8, true) }
+                    .cast::<u32>();
                 if !xp_col.is_null() && !xl_col.is_null() {
                     // SAFETY: `leaf < rb.ncols`.
                     unsafe {
@@ -880,11 +847,7 @@ unsafe fn apply_non_elem_cell(rb: &mut CSiftRowBuf, leaf: usize, r: usize, cell:
 /// # Safety
 /// `rb` must be a valid writable `CSiftRowBuf`; `p` must be a valid readable `CSiftColDeltaPatch`
 /// whose `val_bits` points to `p.vlen` readable bytes when `p.vlen > 0`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_delta_fold_apply_group(
-    rb: *mut CSiftRowBuf,
-    p: *const CSiftColDeltaPatch,
-) {
+pub unsafe fn sift_col_delta_fold_apply_group(rb: *mut CSiftRowBuf, p: *const CSiftColDeltaPatch) {
     if rb.is_null() || p.is_null() {
         return;
     }

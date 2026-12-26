@@ -62,7 +62,6 @@ fold_store_free(void *s)
 	sift_rs_fold_store_free(s);
 }
 
-extern void sift_col_delta_fold_apply_group(SiftRowBuf *rb, const SiftColDeltaPatch *p);
 extern bool sift_col_delta_fold_place_hashed(Relation rel, const SiftPartDesc *d, const SiftPart *part, const SiftGranuleDesc *dir, const uint64 *want, int nwant, Placement *pl);
 
 #endif

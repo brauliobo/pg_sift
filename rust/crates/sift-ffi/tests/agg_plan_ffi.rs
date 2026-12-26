@@ -69,7 +69,7 @@ use sift_pg_agg_plan::plan::qual::adaptive::{
     sift_afilt_init, sift_afilt_order, sift_afilt_record, sift_afilt_sample_cpu,
     sift_afilt_skipped, sift_cost_class_ns,
 };
-use sift_pg_agg_plan::plan::scope::options::{
+use sift_pg_col::scope_options::{
     SiftRsScopeSpecView, sift_rs_scope_parse, sift_rs_scope_parsed_col, sift_rs_scope_parsed_drop,
     sift_rs_scope_parsed_get, sift_rs_scope_parsed_len,
 };

@@ -5,6 +5,7 @@ pub use sift_pg_agg_exec::f2::bridge_stream::{
 };
 pub use sift_pg_agg_exec::gpu::sift_gpu_dead_count;
 pub use sift_pg_agg_exec::sift_host_alloc_huge;
+pub use sift_pg_col::host::agg::{sift_keymap_same_kind, sift_keymap_type, sift_scope_word_type};
 pub use sift_pg_table::types::sift_host_mcxt_register_cb;
 fn host() -> &'static AggHost {
     &super::host().agg
@@ -32,9 +33,6 @@ rs_unsafe fn sift_afilt_reset(af: *mut SiftAdaptiveFilter, init: *const SiftConj
 c_unsafe fn sift_afilt_sample_cpu(af: *const SiftAdaptiveFilter) -> bool;
 c_unsafe fn sift_afilt_skipped(af: *mut SiftAdaptiveFilter, slot: c_int);
 c_safe fn sift_cost_class_ns(c: c_int) -> f64;
-c_safe fn sift_keymap_same_kind(a: u32, b: u32) -> bool;
-c_safe fn sift_keymap_type(typid: u32) -> bool;
-c_safe fn sift_scope_word_type(typid: u32) -> bool;
 c_unsafe fn sift_scope_key_code(typid: u32, km: *mut CSiftKeyMap, d: usize) -> i64;
 c_unsafe fn sift_agg_scope_route_member(
     scope: *const c_void,

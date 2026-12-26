@@ -1,9 +1,8 @@
 //! Types the table code shares with the storage layer of `sift-ffi`.
 
-use core::ffi::c_int;
 #[cfg(feature = "host-pg")]
-use core::ffi::{c_char, c_void};
-#[cfg(feature = "host-pg")]
+use core::ffi::c_void;
+use core::ffi::{c_char, c_int};
 use sift_abi::HostMemCtx;
 #[cfg(feature = "host-pg")]
 use sift_abi::ffi::CRelFileLocator;
@@ -414,7 +413,6 @@ pub struct CSiftPartitionEntry {
 #[cfg(feature = "host-pg")]
 const _: () = assert!(core::mem::size_of::<crate::types::CSiftPartitionEntry>() == 192);
 
-#[cfg(feature = "host-pg")]
 /// C-ABI mirror of `SiftRowBuf` (`src/col/f2/rowbuf/rowbuf.h`, 272 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -455,7 +453,6 @@ pub struct CSiftRowBuf {
     pub strs: [u64; 6],
 }
 
-#[cfg(feature = "host-pg")]
 const _: () = assert!(core::mem::size_of::<crate::types::CSiftRowBuf>() == 272);
 
 #[cfg(feature = "host-pg")]

@@ -64,6 +64,7 @@ mod agg;
 mod f1;
 mod f2;
 mod ile;
+#[cfg(feature = "host-pg")]
 mod pg_host;
 mod plan_bridge;
 mod plan_cost;
@@ -90,6 +91,7 @@ pub use agg::*;
 pub use f1::*;
 pub use f2::*;
 pub use ile::*;
+#[cfg(feature = "host-pg")]
 pub use pg_host::*;
 pub use plan_bridge::*;
 pub use plan_cost::*;
@@ -119,7 +121,6 @@ pub struct AggExecHost {
     pub f1: F1Hooks,
     pub f2: F2Hooks,
     pub ile: IleHooks,
-    pub pg_host: PgHostHooks,
     pub plan_bridge: PlanBridgeHooks,
     pub plan_cost: PlanCostHooks,
     pub plan_expr: PlanExprHooks,

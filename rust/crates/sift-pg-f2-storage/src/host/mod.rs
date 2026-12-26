@@ -55,9 +55,7 @@ mod agg;
 #[cfg(feature = "host-pg")]
 pub use agg::*;
 #[cfg(feature = "host-pg")]
-mod pg_prim;
-#[cfg(feature = "host-pg")]
-pub use pg_prim::*;
+pub use sift_pg_col::pg_prim::{sift_cpg_mcxt_current, sift_cpg_mcxt_switch};
 #[cfg(feature = "host-pg")]
 mod f1;
 #[cfg(feature = "host-pg")]
@@ -222,7 +220,6 @@ pub use sift_pg_table::{
 #[cfg(feature = "host-pg")]
 pub struct F2StorageHost {
     pub agg: AggHost,
-    pub pg_prim: PgPrimHost,
     pub f1: F1Host,
     pub cube: CubeHost,
     pub preagg: PreaggHost,

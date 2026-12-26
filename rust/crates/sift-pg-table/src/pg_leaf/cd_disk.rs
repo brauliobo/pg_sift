@@ -57,7 +57,6 @@ use crate::host::sift_fsm_alloc_meta_page;
 use crate::host::sift_fsm_meta_has_spare;
 use crate::host::sift_fsm_note_orphans;
 use crate::host::sift_fsm_release_quiet;
-use crate::host::sift_manifest_new_gen;
 use crate::host::sift_mem_budget_bytes;
 use crate::host::sift_part_lock_mode_held;
 use crate::host::sift_standby_recycled;
@@ -89,6 +88,7 @@ use crate::types::{CSiftPartTailView, CSiftPartitionEntry};
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
 use sift_pg_base::c_host::{sift_host_alloc, sift_host_free};
 use sift_pg_base::guard::host_try;
+use sift_pg_base::pg::externs::sift_manifest_new_gen;
 use sift_pg_base::pg::externs::sift_pg_raise_status;
 use sift_pg_core::sys::common::CFullTransactionId;
 

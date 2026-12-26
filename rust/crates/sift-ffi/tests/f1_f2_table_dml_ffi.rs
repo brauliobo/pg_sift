@@ -15,15 +15,14 @@ use std::alloc::{Layout, alloc, alloc_zeroed, dealloc};
 use sift_abi::{HostMemCtx, HostMemTracker, SIFT_RS_BLCKSZ, SiftErrBuf, SiftStatus};
 use sift_f1_store::tomb::SiftTombKind;
 use sift_f1_store::wire::SiftPageType;
+use sift_pg_base::abi::sift_types::CSiftColDeltaPatch;
 use sift_pg_f1::dml::store_ks::{CSiftChainRef, CSiftDirPart, sift_rs_f1_dirchain_parts};
 use sift_pg_f1::dml::table::{CSiftTblVerPage, sift_rs_f1_tbl_page_rec, sift_rs_f1_vers_rowver};
 use sift_pg_f1::dml::tomb_dv::{
     CSiftDvDesc, CSiftDvRec, CSiftTomb, sift_dv_count, sift_dv_decode, sift_dv_encode,
     sift_dv_head_rows, sift_dv_or_bits, sift_dv_rekey_slots, sift_dv_rows, sift_dv_slots_of,
 };
-use sift_rs::f2::col_delta_fold_group::{
-    CSiftColDeltaPatch, CSiftRowBuf, sift_col_delta_fold_apply_group,
-};
+use sift_pg_table::{col_delta_fold_group::sift_col_delta_fold_apply_group, types::CSiftRowBuf};
 use sift_rs::f2::lock_vm_vac::{CSiftPartDesc, sift_rs_vm_words_mark, sift_vac_order_chunks};
 
 #[unsafe(no_mangle)]
@@ -208,7 +207,7 @@ fn f2_fold_group_atomic_elem_group_eliminates_null_leaf_crash() {
     let mut tag_ptrs: [*mut u8; 3] = [ptr::null_mut(); 3];
     let mut i_ptrs: [*mut i64; 3] = [ptr::null_mut(); 3];
     let mut f_ptrs: [*mut f64; 3] = [ptr::null_mut(); 3];
-    let mut s_ptrs: [*mut *const u8; 3] = [ptr::null_mut(); 3];
+    let mut s_ptrs: [*mut *const core::ffi::c_char; 3] = [ptr::null_mut(); 3];
     let mut slen_ptrs: [*mut u32; 3] = [ptr::null_mut(); 3];
 
     let mut rb = CSiftRowBuf {
@@ -217,7 +216,11 @@ fn f2_fold_group_atomic_elem_group_eliminates_null_leaf_crash() {
         kinds: kinds.as_mut_ptr(),
         n: 2,
         max: 2,
-        _row_ptrs: [ptr::null_mut(); 5],
+        tid: ptr::null_mut(),
+        xmin: ptr::null_mut(),
+        cmin: ptr::null_mut(),
+        subxid: ptr::null_mut(),
+        keys: ptr::null_mut(),
         i: i_ptrs.as_mut_ptr(),
         f: f_ptrs.as_mut_ptr(),
         s: s_ptrs.as_mut_ptr(),
@@ -229,13 +232,19 @@ fn f2_fold_group_atomic_elem_group_eliminates_null_leaf_crash() {
         parent: parent.as_mut_ptr(),
         ngroups: 1,
         _pad1: [0; 6],
-        _group_meta: [ptr::null_mut(); 3],
+        groups: ptr::null_mut(),
+        child_off: ptr::null_mut(),
+        children: ptr::null_mut(),
         estart: estart_ptrs.as_mut_ptr(),
         nelem: nelem.as_mut_ptr(),
         ecap: ecap.as_mut_ptr(),
-        _tail_meta: [0; 24],
+        dropped_refs: false,
+        _pad2: [0; 7],
+        mem_bytes: 0,
+        row_slot_bytes: 0,
+        _pad3: 0,
         cx: ptr::null_mut(),
-        _strs: [0; 48],
+        strs: [0; 6],
     };
 
     // Build group wire payload: 1 leaf (leaf_idx=1, kind=INT=1, is_elem=1, count=1, val=777).

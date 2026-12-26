@@ -6,7 +6,6 @@ mod agg;
 mod f1;
 mod f2;
 mod ile;
-mod pg_host;
 mod plan_bridge;
 mod plan_cost;
 mod plan_expr;
@@ -33,7 +32,6 @@ static HOST: AggExecHost = AggExecHost {
     f1: f1::F1,
     f2: f2::F2,
     ile: ile::ILE,
-    pg_host: pg_host::PG_HOST,
     plan_bridge: plan_bridge::PLAN_BRIDGE,
     plan_cost: plan_cost::PLAN_COST,
     plan_expr: plan_expr::PLAN_EXPR,

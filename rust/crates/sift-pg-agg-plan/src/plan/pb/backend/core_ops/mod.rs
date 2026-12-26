@@ -23,7 +23,7 @@ use crate::plan::host::client::{
     struct_size,
 };
 use crate::plan::host::fields::*;
-use crate::plan::scope::options::{SiftRsScopeRelView, SiftRsScopeSpecView};
+use sift_pg_col::scope_options::{SiftRsScopeRelView, SiftRsScopeSpecView};
 
 use crate::hooks::cachebudget_ops_sift_cache_delete_context as sift_cache_delete_context;
 use crate::hooks::rel_secured;

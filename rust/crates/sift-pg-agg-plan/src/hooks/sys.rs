@@ -1,6 +1,1 @@
-//! Hooks into `sift-ffi`: sys.
-
-crate::agg_plan_hooks! {
-    sys: SysHooks;
-    [] safe fn agg_hash_bytes(bytes: &[u8]) -> u64;
-}
+pub use sift_pg_core::sys::simd::agg_kern::agg_hash_bytes;

@@ -33,7 +33,6 @@ crate::agg_plan_hooks! {
     [extern "C" ] safe fn sift_mem_release_os(freed_bytes: usize);
     [extern "C" ] safe fn sift_mem_trim_os();
     [unsafe extern "C" ] unsafe fn sift_mem_used(t: *mut sift_pg_base::abi::engine::CMemTracker) -> usize;
-    [] safe fn pg_list(items: &[u64]) -> Result<u64, sift_host::SiftError>;
     #[cfg(feature = "testing")] [unsafe extern "C" ] unsafe fn sift_mem_assert_within(t_ptr: *mut core::ffi::c_void);
     [unsafe ] unsafe fn sift_rs_vx_ext_str_concat(bcx: *mut sift_abi::HostMemCtx, d: *mut sift_pg_agg_abi::vector::CSiftVec, a: *const sift_pg_agg_abi::vector::CSiftVec, b: *const sift_pg_agg_abi::vector::CSiftVec, strict: bool, act: *const u64, n: u16, fail_at: *mut core::ffi::c_int);
     [unsafe ] unsafe fn sift_rs_vx_ext_str_unary(bcx: *mut sift_abi::HostMemCtx, d: *mut sift_pg_agg_abi::vector::CSiftVec, a: *const sift_pg_agg_abi::vector::CSiftVec, upper: bool, c_ctype: bool, ascii_ok: bool, act: *const u64, n: u16, fail_at: *mut core::ffi::c_int, slow_ctx: *mut core::ffi::c_void, slow_cb: unsafe extern "C" fn( *mut core::ffi::c_void, *const u8, u32, bool, *mut *const u8, *mut u32, *mut sift_abi::SiftErrBuf, ) -> sift_abi::SiftStatus, err: *mut sift_abi::SiftErrBuf) -> sift_abi::SiftStatus;
@@ -42,3 +41,4 @@ crate::agg_plan_hooks! {
     [unsafe ] unsafe fn core_tranche_register(tranche: core::ffi::c_int, name: *const core::ffi::c_char);
     [unsafe extern "C" ] unsafe fn sift_tranche_shared(name: *const core::ffi::c_char) -> core::ffi::c_int;
 }
+pub use sift_pg_core::sys::crt::qual_pipeline::pg_list;

@@ -1,15 +1,11 @@
 //! Static library entry points and host registration.
 
-#[cfg(feature = "host-pg")]
-use sift_pg_base::pg;
-use sift_pg_base::{c_host, ffi_guard};
+use sift_pg_base::ffi_guard;
 use sift_pg_f1 as f1;
 use sift_pg_runtime as sys;
 use sift_pg_table as table;
 
 mod agg;
-#[cfg(feature = "host-pg")]
-mod agg_core;
 pub mod alloc;
 mod bm25_host_table;
 mod col_host;
@@ -23,19 +19,8 @@ mod f2_scope_host;
 mod f2_storage_host;
 #[cfg(feature = "testing")]
 pub mod selftest;
+#[cfg(feature = "host-pg")]
 mod table_host;
-#[cfg(feature = "host-pg")]
-pub mod tgv_host;
-
-#[cfg(feature = "host-pg")]
-use agg::compat::{
-    agg_plan_ffi, agg_plan_pl_rest_ffi, agg_pwt_ffi, agg2_planner_ffi, r3_ajsp_ffi, r3_apv_ffi,
-    unnest_pg,
-};
-#[cfg(feature = "host-pg")]
-use sift_pg_agg_plan::{ile, ile as ile_ffi, plan as flip6_planner};
-#[cfg(feature = "host-pg")]
-use sift_pg_f2_storage::storage::compat::r3_f2_gp_ffi;
 
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_register_host() {
@@ -47,6 +32,7 @@ pub extern "C" fn sift_rs_register_host() {
     f2_scope_host::register();
     #[cfg(feature = "host-pg")]
     f2_agg_host::register();
+    #[cfg(feature = "host-pg")]
     table_host::register();
     sift_pg_col::host::register(&col_host::COL_HOST);
     #[cfg(feature = "host-pg")]

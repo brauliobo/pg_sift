@@ -22,10 +22,6 @@ pub(super) static TABLE: EngineHost = EngineHost {
     ptr_at: crate::f1::dml::c_prims::ptr_at,
     #[cfg(feature = "host-pg")]
     quar_host_view: crate::agg::plan::quarantine::pg_entry::quar_host_view,
-    sift_col_delta_fold_apply_group: |rb, p| {
-        // SAFETY: the caller upholds the contract of the target.
-        unsafe { crate::f2::col_delta_fold_group::sift_col_delta_fold_apply_group(rb.cast(), p) }
-    },
     #[cfg(feature = "host-pg")]
     sift_col_wbuf_lookup_ok: |def, p| {
         // SAFETY: the caller upholds the contract of the target.

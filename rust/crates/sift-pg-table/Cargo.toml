@@ -14,7 +14,7 @@ default = []
 host-pg = [
     "sift-host/host-pg", "sift-pg-base/host-pg", "sift-pg-core/host-pg", "sift-pg-bm25/host-pg", "sift-pg-col/host-pg",
     "dep:sift-f2-agg", "dep:sift-f2-fsm", "dep:sift-f2-manifest", "dep:sift-f2-part", "dep:sift-f2-preagg",
-    "dep:sift-table-am", "dep:sift-table-f1", "dep:sift-table-f2",
+    "dep:sift-table-am", "dep:sift-table-f1",
 ]
 host-embed = ["sift-host/host-embed", "sift-pg-base/host-embed", "sift-pg-core/host-embed", "sift-pg-bm25/host-embed", "sift-pg-col/host-embed"]
 testing = ["sift-pg-base/testing", "sift-pg-core/testing", "sift-pg-bm25/testing", "sift-pg-col/testing"]
@@ -45,7 +45,7 @@ sift-shm.workspace = true
 sift-col-api.workspace = true
 sift-f2-agg = { workspace = true, optional = true }
 sift-table-f1 = { workspace = true, optional = true }
-sift-table-f2 = { workspace = true, optional = true }
+sift-table-f2.workspace = true
 sift-col-am.workspace = true
 sift-table-am = { workspace = true, optional = true }
 sift-scope-plan.workspace = true

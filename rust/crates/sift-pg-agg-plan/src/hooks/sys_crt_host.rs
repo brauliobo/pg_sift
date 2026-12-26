@@ -43,9 +43,5 @@ crate::agg_plan_hooks! {
     [unsafe extern "C" ] unsafe fn sift_store_table_operand_exact(coltype: u32, scale: core::ffi::c_int, operand: *const core::ffi::c_void, eq: bool) -> bool;
     [unsafe extern "C" ] unsafe fn sift_store_table_qual(t: *const core::ffi::c_void, clause: *mut core::ffi::c_void) -> *mut core::ffi::c_void;
     [unsafe extern "C" ] unsafe fn sift_worker_subject(index: *mut core::ffi::c_void) -> *mut core::ffi::c_char;
-    [] safe fn pg_bool(op: u32, a: u64, b: u64, c: i64) -> Result<bool, sift_host::SiftError>;
-    [] safe fn pg_children(node: u64, kind: i32, flags: i32, skip_const_list: bool) -> Result<Vec<u64>, sift_host::SiftError>;
-    [] safe fn pg_i64(op: u32, a: u64, b: u64, c: i64) -> Result<i64, sift_host::SiftError>;
-    [] safe fn pg_op(op: u32, a: u64, b: u64, c: i64) -> Result<u64, sift_host::SiftError>;
-    [] safe fn pg_slice(op: u32, a: u64, b: u64, c: i64, s1: &[u64], s2: &[u64]) -> Result<u64, sift_host::SiftError>;
 }
+pub use sift_pg_core::sys::crt::host_cb::{pg_bool, pg_children, pg_i64, pg_slice};

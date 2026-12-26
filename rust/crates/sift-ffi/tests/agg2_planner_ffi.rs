@@ -23,8 +23,7 @@ use sift_pg_agg_plan::plan::qual::time_bounds::{
     sift_rs_tb_trunc_unit,
 };
 use sift_pg_agg_plan::plan::scope::col_keys::{
-    sift_keymap_same_kind, sift_keymap_type, sift_member_hash_bytes, sift_rs_keymap_column_refusal,
-    sift_scope_word_type,
+    sift_keymap_type, sift_member_hash_bytes, sift_rs_keymap_column_refusal, sift_scope_word_type,
 };
 use sift_pg_agg_plan::plan::star::push::sift_star_coalesce_ranges;
 use sift_pg_agg_plan::plan::star::row::{sift_rs_star_norm_period, sift_star_int_width};
@@ -328,7 +327,7 @@ fn star_ranges_par_dsm_scope_keys_time_bounds_and_unnest_rules() {
 
     // Scope keys
     assert!(keymap_type(25) && sift_keymap_type(2950));
-    assert!(keymap_same_kind(25, 1043) && sift_keymap_same_kind(21, 20));
+    assert!(keymap_same_kind(25, 1043) && keymap_same_kind(21, 20));
     assert!(scope_word_type(1082) && sift_scope_word_type(1184));
     assert!(keymap_column_refusal(1042, false, false, false).is_some());
     assert!(!sift_rs_keymap_column_refusal(1042, false, false, false).is_null());

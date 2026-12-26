@@ -55,7 +55,6 @@ use crate::ffi_guard;
 use crate::host::partentry_disk_tail_blk;
 use crate::host::sift_col_delta_encode;
 use crate::host::sift_col_delta_page_check;
-use crate::host::sift_manifest_new_gen;
 use crate::host::sift_manifest_read_col_delta;
 use crate::host::sift_r3_del_manifest_find_entry_try;
 use crate::host::sift_r3_mcxt_switch;
@@ -99,6 +98,7 @@ use sift_pg_base::abi::sift_types::CSiftCell;
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
 use sift_pg_base::c_host::sift_host_alloc;
 use sift_pg_base::guard::host_try;
+use sift_pg_base::pg::externs::sift_manifest_new_gen;
 use sift_pg_core::sys::common::CFullTransactionId;
 
 #[allow(unused_imports)]

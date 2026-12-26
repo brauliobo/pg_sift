@@ -133,15 +133,11 @@ pub use vector_exec_vexpr::*;
 pub struct AggPlanHost {
     pub f1: F1Hooks,
     pub f2: F2Hooks,
-    pub pg_host: PgHostHooks,
-    pub sys: SysHooks,
     pub sys_crt: SysCrtHooks,
     pub sys_crt_host: SysCrtHostHooks,
-    pub sys_crt_osa: SysCrtOsaHooks,
     pub sys_csys: SysCsysHooks,
     pub sys_maint: SysMaintHooks,
     pub sys_root: SysRootHooks,
-    pub sys_runtime: SysRuntimeHooks,
     pub sys_shm: SysShmHooks,
     pub sys_shm_agg: SysShmAggHooks,
     pub sys_shm_agg_exports: SysShmAggExportsHooks,
@@ -206,6 +202,6 @@ pub fn pg_op(op: u32, a: u64, b: u64, c: i64) -> Result<u64, sift_host::SiftErro
         (22, 0) => list_ptr(read::query_rtable(a) as *const _, b as i64 - 1),
         (22, 2) => read::rte_relid(a),
         (22, 3) => read::rte_subquery(a),
-        _ => return sys_crt_host::pg_op(op, a, b, c),
+        _ => return sift_pg_core::sys::crt::host_cb::pg_op(op, a, b, c),
     })
 }

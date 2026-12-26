@@ -3,8 +3,6 @@
 use sift_pg_agg_plan::hooks::F2Hooks;
 
 pub const PLAN_F2: F2Hooks = F2Hooks {
-    sift_host_pg_mcxt_delete: crate::f2::agg::common::sift_host_pg_mcxt_delete,
-    sift_host_pg_mcxt_reset: crate::f2::agg::common::sift_host_pg_mcxt_reset,
     sift_agg_price_preagg: crate::f2::agg::leaf::trampolines::sift_agg_price_preagg,
     sift_agg_pgexpr_item: crate::f2::agg::map::kmap::sift_agg_pgexpr_item,
     sift_arr_query_add: {
@@ -118,11 +116,4 @@ pub const PLAN_F2: F2Hooks = F2Hooks {
     sift_agg_budget_release: crate::f2::scope::unnest::run::host::sift_agg_budget_release,
     sift_agg_budget_reserve_force:
         crate::f2::scope::unnest::run::host::sift_agg_budget_reserve_force,
-    sift_f2d_granule_rows: crate::f2::storage::build::hooks::sift_f2d_granule_rows,
-    pg_alloc_cur: crate::f2::storage::common::pg_alloc_cur,
-    pg_alloc_in: crate::f2::storage::common::pg_alloc_in,
-    pg_mcxt_delete: crate::f2::storage::common::pg_mcxt_delete,
-    pg_mcxt_reset: crate::f2::storage::common::pg_mcxt_reset,
-    sift_mstats_hash_bytes: crate::f2::storage::meta::mstats::sift_mstats_hash_bytes,
-    sift_table_scope_option: crate::f2::storage::store::sift_table_scope_option,
 };

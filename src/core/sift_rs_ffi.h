@@ -236,7 +236,6 @@ typedef struct SiftRsDu64G SiftRsDu64G;
 typedef struct SiftRsTieredSet SiftRsTieredSet;
 typedef struct SiftRsTournament SiftRsTournament;
 typedef struct SiftRsFilterReg SiftRsFilterReg;
-typedef struct SiftRsScopeParsed SiftRsScopeParsed;
 typedef struct SiftRsQueryIr SiftRsQueryIr;
 typedef struct SiftRsStoreCatalog SiftRsStoreCatalog;
 typedef struct SiftRsPlanDecision SiftRsPlanDecision;
@@ -281,36 +280,6 @@ uint32_t	sift_rs_range_join_merge_intervals(SiftRsInterval *intervals, uint32_t 
 double		sift_rs_range_join_sample_share(const void *zones, const uint16_t *nrows,
 											uint32_t n_sample, const SiftRsInterval *intervals,
 											uint32_t n_intervals, double granules);
-
-/* Scope option parser & pair utilities (col/scope/{parse,legs}.c) */
-typedef struct SiftRsScopeRelView
-{
-	const char *schema;
-	const char *name;
-	const char *a;
-	const char *b;
-	const char *index_name;
-} SiftRsScopeRelView;
-
-typedef struct SiftRsScopeSpecView
-{
-	const char *key_name;
-	const char *fk;
-	SiftRsScopeRelView rel;
-	bool		has_joined;
-	SiftRsScopeRelView joined;
-	bool		has_via;
-	SiftRsScopeRelView via;
-	uint32_t	ncols;
-	double		max_multiplicity;
-	const char *raw_text;
-} SiftRsScopeSpecView;
-
-SiftStatus	sift_rs_scope_parse(const char *text, SiftRsScopeParsed **out, SiftErrBuf *err);
-void		sift_rs_scope_parsed_drop(void *p);
-int			sift_rs_scope_parsed_len(const SiftRsScopeParsed *p);
-bool		sift_rs_scope_parsed_get(const SiftRsScopeParsed *p, int idx, SiftRsScopeSpecView *out);
-const char *sift_rs_scope_parsed_col(const SiftRsScopeParsed *p, int spec_idx, uint32_t col_idx);
 
 /* FilterReg & refusal labels (agg/plan/shape.c, agg/refuse/emit.c) */
 SiftRsFilterReg *sift_rs_freg_create(uint32_t max_filters);

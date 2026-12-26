@@ -12,58 +12,11 @@ pub(crate) static COL_HOST: sift_pg_col::host::ColHost = sift_pg_col::host::ColH
         #[cfg(feature = "host-pg")]
         sift_gpu_blob_unwrap: crate::agg::exec::gpu::unwrap::sift_gpu_blob_unwrap,
         #[cfg(feature = "host-pg")]
-        sift_rs_col_att_arr_mode: crate::agg::plan::maint::col_am::sift_rs_col_att_arr_mode,
+        sift_index_quarantined: sift_pg_agg_plan::plan::maint::entry::sift_index_quarantined,
         #[cfg(feature = "host-pg")]
-        sift_rs_col_bpchar_pad_spaces: crate::agg::plan::maint::col_am::sift_rs_col_bpchar_pad_spaces,
+        sift_quarantine_skips: sift_pg_agg_plan::plan::maint::entry::sift_quarantine_skips,
         #[cfg(feature = "host-pg")]
-        sift_rs_col_bpchar_trimmed_len: crate::agg::plan::maint::col_am::sift_rs_col_bpchar_trimmed_len,
-        #[cfg(feature = "host-pg")]
-        sift_rs_col_chain_root_hit: crate::agg::plan::maint::col_am::sift_rs_col_chain_root_hit,
-        #[cfg(feature = "host-pg")]
-        sift_rs_col_conn_cand_wants_major: crate::agg::plan::maint::col_am::sift_rs_col_conn_cand_wants_major,
-        #[cfg(feature = "host-pg")]
-        sift_rs_col_conn_parent_err: crate::agg::plan::maint::col_am::sift_rs_col_conn_parent_err,
-        #[cfg(feature = "host-pg")]
-        sift_rs_col_conn_rk_auto_or_off: crate::agg::plan::maint::col_am::sift_rs_col_conn_rk_auto_or_off,
-        #[cfg(feature = "host-pg")]
-        sift_rs_col_eval_att_leaves: crate::agg::plan::maint::col_am::sift_rs_col_eval_att_leaves,
-        #[cfg(feature = "host-pg")]
-        sift_rs_col_is_scope_journal: crate::agg::plan::maint::col_am::sift_rs_col_is_scope_journal,
-        #[cfg(feature = "host-pg")]
-        sift_rs_col_key_cut_auto: crate::agg::plan::maint::col_am::sift_rs_col_key_cut_auto,
-        #[cfg(feature = "host-pg")]
-        sift_rs_col_key_order_auto: crate::agg::plan::maint::col_am::sift_rs_col_key_order_auto,
-        #[cfg(feature = "host-pg")]
-        sift_rs_col_key_order_auto_pending: crate::agg::plan::maint::col_am::sift_rs_col_key_order_auto_pending,
-        #[cfg(feature = "host-pg")]
-        sift_rs_col_paths_unresolved: crate::agg::plan::maint::col_am::sift_rs_col_paths_unresolved,
-        #[cfg(feature = "host-pg")]
-        sift_rs_col_rekey_matches_any: crate::agg::plan::maint::col_am::sift_rs_col_rekey_matches_any,
-        #[cfg(feature = "host-pg")]
-        sift_rs_col_sql_resolve_major: crate::agg::plan::maint::col_am::sift_rs_col_sql_resolve_major,
-        #[cfg(feature = "host-pg")]
-        sift_rs_col_track_ctid: crate::agg::plan::maint::col_am::sift_rs_col_track_ctid,
-        #[cfg(feature = "host-pg")]
-        sift_index_quarantined: crate::agg::plan::maint::entry::sift_index_quarantined,
-        #[cfg(feature = "host-pg")]
-        sift_quarantine_skips: crate::agg::plan::maint::entry::sift_quarantine_skips,
-        #[cfg(feature = "host-pg")]
-        sift_keymap_same_kind: crate::agg::plan::scope::col_keys::sift_keymap_same_kind,
-        #[cfg(feature = "host-pg")]
-        sift_keymap_type: crate::agg::plan::scope::col_keys::sift_keymap_type,
-        #[cfg(feature = "host-pg")]
-        sift_scope_word_type: crate::agg::plan::scope::col_keys::sift_scope_word_type,
-        #[cfg(feature = "host-pg")]
-        sift_rs_scope_hop_attrs: crate::agg::plan::scope::journal_guard::sift_rs_scope_hop_attrs,
-        #[cfg(feature = "host-pg")]
-        sift_rs_scope_journal_rank: crate::agg::plan::scope::journal_guard::sift_rs_scope_journal_rank,
-        #[cfg(feature = "host-pg")]
-        sift_member_hash: crate::agg::plan::scope::keymap::sift_member_hash,
-        sift_rs_scope_parse: crate::agg::plan::scope::options::sift_rs_scope_parse,
-        sift_rs_scope_parsed_col: crate::agg::plan::scope::options::sift_rs_scope_parsed_col,
-        sift_rs_scope_parsed_drop: crate::agg::plan::scope::options::sift_rs_scope_parsed_drop,
-        sift_rs_scope_parsed_get: crate::agg::plan::scope::options::sift_rs_scope_parsed_get,
-        sift_rs_scope_parsed_len: crate::agg::plan::scope::options::sift_rs_scope_parsed_len,
+        sift_member_hash: sift_pg_agg_plan::plan::scope::keymap::sift_member_hash,
     },
     f1: sift_pg_col::host::f1::F1Host {
         #[cfg(feature = "host-pg")]
@@ -441,11 +394,11 @@ pub(crate) static COL_HOST: sift_pg_col::host::ColHost = sift_pg_col::host::ColH
         #[cfg(feature = "host-pg")]
         sift_r3_part_read_granule_into: crate::f2::storage::granule::part::read_exports::sift_r3_part_read_granule_into,
         #[cfg(feature = "host-pg")]
-        sift_r3_part_read_nonnull_rows: crate::r3_f2_gp_ffi::granule_part_ffi::read_exports::sift_r3_part_read_nonnull_rows,
+        sift_r3_part_read_nonnull_rows: sift_pg_f2_storage::storage::granule::part::read_exports::sift_r3_part_read_nonnull_rows,
         #[cfg(feature = "host-pg")]
-        sift_r3_part_read_tstride: crate::r3_f2_gp_ffi::granule_part_ffi::read_exports::sift_r3_part_read_tstride,
+        sift_r3_part_read_tstride: sift_pg_f2_storage::storage::granule::part::read_exports::sift_r3_part_read_tstride,
         #[cfg(feature = "host-pg")]
-        sift_r3_part_read_vers: crate::r3_f2_gp_ffi::granule_part_ffi::read_exports::sift_r3_part_read_vers,
+        sift_r3_part_read_vers: sift_pg_f2_storage::storage::granule::part::read_exports::sift_r3_part_read_vers,
         #[cfg(feature = "host-pg")]
         sift_r3_part_read_tids: crate::f2::storage::granule::part::read_tids::sift_r3_part_read_tids,
         #[cfg(feature = "host-pg")]
@@ -509,7 +462,7 @@ pub(crate) static COL_HOST: sift_pg_col::host::ColHost = sift_pg_col::host::ColH
         #[cfg(feature = "host-pg")]
         sift_r3_part_read_section: crate::f2::storage::part::base::read::sift_r3_part_read_section,
         #[cfg(feature = "host-pg")]
-        sift_r3_wide_prefetch_pages: crate::r3_f2_gp_ffi::f2_part_ffi::sift_r3_wide_prefetch_pages,
+        sift_r3_wide_prefetch_pages: sift_pg_f2_storage::storage::part::base::sift_r3_wide_prefetch_pages,
         #[cfg(feature = "host-pg")]
         sift_rs_point_dir_build: crate::f2::storage::part::point_dir::sift_rs_point_dir_build,
         #[cfg(feature = "host-pg")]

@@ -2,8 +2,6 @@
 
 crate::agg_plan_hooks! {
     f2: F2Hooks;
-    [unsafe ] unsafe fn sift_host_pg_mcxt_delete(cx: *mut sift_abi::HostMemCtx, err: *mut sift_abi::SiftErrBuf) -> sift_abi::SiftStatus;
-    [unsafe ] unsafe fn sift_host_pg_mcxt_reset(cx: *mut sift_abi::HostMemCtx, err: *mut sift_abi::SiftErrBuf) -> sift_abi::SiftStatus;
     [unsafe extern "C" ] unsafe fn sift_agg_price_preagg(root: *mut core::ffi::c_void, rel: *mut core::ffi::c_void, base: u32, spec: *mut core::ffi::c_void, scan: *const core::ffi::c_void, groups: f64, input_rows: f64, path: *mut core::ffi::c_void, scale_out: *mut f64) -> f64;
     [unsafe ] unsafe fn sift_agg_pgexpr_item(s: *const sift_pg_agg_abi::agg::CSiftAggSpec, d: *const sift_pg_agg_abi::core_expr_str::CSiftAggDerive, out: *mut sift_pg_agg_abi::f2_agg_preagg_core::CSiftAggPgItem);
     [unsafe extern "C" ] unsafe fn sift_arr_query_add(q: *mut core::ffi::c_void, p: *const u8, len: u32, v: i64, remaining: *mut usize) -> bool;
@@ -27,11 +25,11 @@ crate::agg_plan_hooks! {
     [unsafe ] unsafe fn caches_sift_cache_tick() -> u64;
     [unsafe ] unsafe fn sift_agg_budget_release(b: *mut core::ffi::c_void, kind: core::ffi::c_int, bytes: u64);
     [unsafe ] unsafe fn sift_agg_budget_reserve_force(b: *mut core::ffi::c_void, kind: core::ffi::c_int, bytes: u64);
-    [unsafe ] unsafe fn sift_f2d_granule_rows() -> u64;
-    [] safe fn pg_alloc_cur(bytes: usize, zero: bool) -> Result<*mut u8, sift_host::SiftError>;
-    [] safe fn pg_alloc_in(cx: *mut core::ffi::c_void, bytes: usize, zero: bool) -> Result<*mut u8, sift_host::SiftError>;
-    [unsafe ] unsafe fn pg_mcxt_delete(cx: *mut core::ffi::c_void);
-    [unsafe ] unsafe fn pg_mcxt_reset(cx: *mut core::ffi::c_void);
-    [unsafe extern "C" ] unsafe fn sift_mstats_hash_bytes(p: *const core::ffi::c_void, len: u32) -> u64;
-    [unsafe extern "C" ] unsafe fn sift_table_scope_option(rel: *mut core::ffi::c_void) -> *const core::ffi::c_char;
 }
+pub use sift_pg_base::pg::externs::{sift_host_pg_mcxt_delete, sift_host_pg_mcxt_reset};
+pub use sift_pg_f2_storage::storage::build::hooks::sift_f2d_granule_rows;
+pub use sift_pg_f2_storage::storage::common::{
+    pg_alloc_cur, pg_alloc_in, pg_mcxt_delete, pg_mcxt_reset,
+};
+pub use sift_pg_f2_storage::storage::meta::mstats::sift_mstats_hash_bytes;
+pub use sift_pg_f2_storage::storage::store::sift_table_scope_option;

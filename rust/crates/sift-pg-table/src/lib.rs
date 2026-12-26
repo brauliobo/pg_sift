@@ -3,6 +3,7 @@
 
 pub use sift_pg_base::{abi, c_host, ffi_catch_or, ffi_guard, guard, pg, try_status};
 
+#[cfg(feature = "host-pg")]
 pub mod host;
 pub mod types;
 
@@ -14,6 +15,7 @@ pub mod col;
 #[cfg(feature = "host-pg")]
 pub mod col_am;
 pub mod col_delta_abi;
+pub mod col_delta_fold_group;
 pub mod common;
 #[cfg(feature = "host-pg")]
 pub mod f2;

@@ -51,13 +51,13 @@ use crate::cd::trail::{
     sift_rs_trail_info,
 };
 use crate::cd::xlog::CSiftColDeltaAnchor;
+use crate::col_delta_fold_group::sift_col_delta_fold_apply_group;
 use crate::common::{INVALID_BLOCK_NUMBER, SNAPSHOT_MVCC};
 use crate::f2::blob::sift_rs_tbl_blob_release_ref;
 use crate::ffi_guard;
 #[cfg(feature = "testing")]
 use crate::host::read_parts_vec;
 use crate::host::sift_cache_commit;
-use crate::host::sift_col_delta_fold_apply_group;
 use crate::host::sift_col_delta_patches_of;
 use crate::host::sift_f2d_read_next_fxid;
 use crate::host::sift_f2s3_chk_mcxt_create_try;

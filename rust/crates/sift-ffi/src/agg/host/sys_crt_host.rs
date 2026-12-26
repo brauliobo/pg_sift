@@ -218,9 +218,4 @@ pub const SYS_CRT_HOST: SysCrtHostHooks = SysCrtHostHooks {
         crate::sys::crt::host::store_host::sift_store_table_operand_exact,
     sift_store_table_qual: crate::sys::crt::host::store_host::sift_store_table_qual,
     sift_worker_subject: crate::sys::crt::host::worker_par::sift_worker_subject,
-    pg_bool: crate::sys::crt::host_cb::pg_bool,
-    pg_children: crate::sys::crt::host_cb::pg_children,
-    pg_i64: crate::sys::crt::host_cb::pg_i64,
-    pg_op: crate::sys::crt::host_cb::pg_op,
-    pg_slice: crate::sys::crt::host_cb::pg_slice,
 };

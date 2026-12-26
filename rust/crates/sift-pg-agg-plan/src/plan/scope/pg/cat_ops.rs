@@ -35,13 +35,13 @@ use crate::plan::rewrites::path_build::sift_agg_spec_collect_params;
 use crate::plan::s1::exports::sift_agg_spec_serial_why;
 use crate::plan::star::run_exports::sift_agg_star_dim_try;
 
-use crate::hooks::sift_col_plan_memo;
 use crate::hooks::sift_col_rel;
 use crate::plan::host::externs::CreateStandaloneExprContext;
 use sift_pg_agg_abi::externs::FreeExprContext;
 use sift_pg_agg_abi::externs::RelationGetNumberOfBlocksInFork;
 use sift_pg_agg_abi::externs::compute_parallel_worker;
 use sift_pg_agg_abi::externs::try_index_open;
+use sift_pg_col::am::connection_api::sift_col_plan_memo;
 
 unsafe extern "C" {
     fn RelationGetFKeyList(rel: *mut c_void) -> *mut c_void;

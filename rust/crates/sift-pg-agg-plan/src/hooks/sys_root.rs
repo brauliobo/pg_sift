@@ -2,7 +2,6 @@
 
 crate::agg_plan_hooks! {
     sys_root: SysRootHooks;
-    [unsafe ] unsafe fn host_alloc_in(cx: *mut sift_abi::HostMemCtx, bytes: usize, align: usize, zero: bool) -> *mut core::ffi::c_void;
     [unsafe extern "C" ] unsafe fn sift_cache_lru_clear(ctx: *mut core::ffi::c_void);
     [unsafe extern "C" ] unsafe fn sift_cache_lru_enter(c: *mut sift_pg_agg_abi::sys_root_cache_lru::SiftCacheLru, key: *const core::ffi::c_void) -> *mut core::ffi::c_void;
     [unsafe extern "C" ] unsafe fn sift_cache_lru_evict(ctx: *mut core::ffi::c_void) -> bool;
@@ -17,3 +16,4 @@ crate::agg_plan_hooks! {
     [unsafe extern "C" ] unsafe fn zone_is_utc(tz: *const core::ffi::c_void) -> bool;
     [unsafe extern "C" ] unsafe fn zone_offset_at(z: *const core::ffi::c_void, t: i64) -> i64;
 }
+pub use sift_pg_core::sys::root::host_alloc_in;

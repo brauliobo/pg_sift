@@ -3,7 +3,6 @@
 use sift_pg_agg_plan::hooks::SysRootHooks;
 
 pub const SYS_ROOT: SysRootHooks = SysRootHooks {
-    host_alloc_in: crate::sys::root::host_alloc_in,
     sift_cache_lru_clear: crate::sys::root::cache::lru::sift_cache_lru_clear,
     sift_cache_lru_enter: crate::sys::root::cache::lru::sift_cache_lru_enter,
     sift_cache_lru_evict: crate::sys::root::cache::lru::sift_cache_lru_evict,

@@ -26,7 +26,7 @@ macro_rules! pg_services {
 
 pg_services! {
     crate::agg::plan::bridge::pg_common => [sift_agg_class],
-    crate::agg::plan::maint::col_am => [sift_rs_col_is_scope_journal],
+    sift_pg_col::am::orchestration => [sift_rs_col_is_scope_journal],
     crate::agg::plan::maint::entry => [
         promote_locked, sift_index_quarantined, sift_maint_inputs, sift_mops_of,
         sift_mops_rewrite_ex,

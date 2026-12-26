@@ -166,7 +166,6 @@ extern void sift_keymap_batch_codes(SiftKeyMap *m, const struct SiftCDict *dict,
  */
 extern bool sift_keymap_type(Oid typid);
 extern const char *sift_keymap_column_refusal(Oid typid, Oid collation);
-extern bool sift_keymap_same_kind(Oid a, Oid b);
 extern uint64 sift_member_hash(Oid typid, Datum d);
 #ifdef SIFT_TESTING
 extern PGDLLIMPORT int sift_test_member_hash_bits;

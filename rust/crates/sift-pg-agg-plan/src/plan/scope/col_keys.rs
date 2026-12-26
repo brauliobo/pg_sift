@@ -7,7 +7,7 @@ use core::slice;
 use core::sync::atomic::{AtomicI32, Ordering};
 
 use sift_scope_plan::agg2_keys::{
-    keymap_column_refusal, keymap_same_kind, keymap_type, member_hash_bytes, scope_word_type,
+    keymap_column_refusal, keymap_type, member_hash_bytes, scope_word_type,
 };
 
 #[cfg(feature = "testing")]
@@ -18,11 +18,6 @@ pub static sift_test_member_hash_bits: AtomicI32 = AtomicI32::new(0);
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_keymap_type(typid: u32) -> bool {
     keymap_type(typid)
-}
-
-/// Checks if two scope key types have the same byte-equality kind (`sift_keymap_same_kind`).
-pub extern "C" fn sift_keymap_same_kind(a: u32, b: u32) -> bool {
-    keymap_same_kind(a, b)
 }
 
 /// Checks if `typid` values are their own 64-bit word codes (`sift_scope_word_type`).

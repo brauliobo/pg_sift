@@ -297,10 +297,7 @@ impl CQuarShmView {
 
 /// # Safety
 /// `v` and `key` must be valid pointers; caller holds `q->lock` (shared or exclusive).
-pub unsafe extern "C" fn sift_rs_quar_spill_has(
-    v: *const CQuarShmView,
-    key: *const CQuarKey,
-) -> bool {
+pub unsafe fn sift_rs_quar_spill_has(v: *const CQuarShmView, key: *const CQuarKey) -> bool {
     // SAFETY: validated non-null pointers under caller's lock.
     let (Some(view), Some(k)) = (unsafe { v.as_ref() }, unsafe { key.as_ref() }) else {
         return false;
@@ -333,7 +330,7 @@ pub unsafe fn sift_rs_quar_find(v: *const CQuarShmView, key: *const CQuarKey) ->
 ///
 /// # Safety
 /// `v` and `local` (`QUAR_LOCAL` entries) must be valid; caller holds `q->lock` exclusively.
-pub unsafe extern "C" fn sift_rs_quar_publish(
+pub unsafe fn sift_rs_quar_publish(
     v: *const CQuarShmView,
     local: *mut CQuarEntry,
     recovery: bool,
@@ -388,7 +385,7 @@ pub unsafe extern "C" fn sift_rs_quar_publish(
 ///
 /// # Safety
 /// `local` has `QUAR_LOCAL` entries; `gone` has `n` entries; if `v` is non-null, caller holds `q->lock` exclusively.
-pub unsafe extern "C" fn sift_rs_quar_reap(
+pub unsafe fn sift_rs_quar_reap(
     v: *const CQuarShmView,
     local: *mut CQuarEntry,
     gone: *const CQuarEntry,
@@ -464,7 +461,7 @@ pub unsafe fn sift_rs_quar_record_local(
 ///
 /// # Safety
 /// `local` (`QUAR_LOCAL` entries), `key`, and `out_slot` must be valid.
-pub unsafe extern "C" fn sift_rs_quar_skip_local(
+pub unsafe fn sift_rs_quar_skip_local(
     local: *mut CQuarEntry,
     key: *const CQuarKey,
     indexoid: u32,
@@ -510,7 +507,7 @@ pub unsafe extern "C" fn sift_rs_quar_skip_local(
 ///
 /// # Safety
 /// `v` and `key` must be valid; `reason` is null or NUL-terminated; caller holds `q->lock` exclusively.
-pub unsafe extern "C" fn sift_rs_quar_mark_persisted(
+pub unsafe fn sift_rs_quar_mark_persisted(
     v: *const CQuarShmView,
     key: *const CQuarKey,
     indexoid: u32,
@@ -564,10 +561,7 @@ pub unsafe extern "C" fn sift_rs_quar_mark_persisted(
 ///
 /// # Safety
 /// `v` and `key` must be valid; caller holds `q->lock` exclusively.
-pub unsafe extern "C" fn sift_rs_quar_mark_unflaggable(
-    v: *const CQuarShmView,
-    key: *const CQuarKey,
-) {
+pub unsafe fn sift_rs_quar_mark_unflaggable(v: *const CQuarShmView, key: *const CQuarKey) {
     // SAFETY: validated non-null pointers under caller's exclusive lock.
     let (Some(view), Some(k)) = (unsafe { v.as_ref() }, unsafe { key.as_ref() }) else {
         return;
@@ -616,7 +610,7 @@ fn eval_mark_due(view: &CQuarShmView, rk: RsQuarKey, now_us: i64, stamp_asked: b
 ///
 /// # Safety
 /// `v` and `key` must be valid; caller holds `q->lock` exclusively.
-pub unsafe extern "C" fn sift_rs_quar_ask_due(
+pub unsafe fn sift_rs_quar_ask_due(
     v: *const CQuarShmView,
     key: *const CQuarKey,
     now_us: i64,
@@ -632,10 +626,7 @@ pub unsafe extern "C" fn sift_rs_quar_ask_due(
 ///
 /// # Safety
 /// `v` and `key` must be valid; caller holds `q->lock` shared.
-pub unsafe extern "C" fn sift_rs_quar_needs_mark(
-    v: *const CQuarShmView,
-    key: *const CQuarKey,
-) -> bool {
+pub unsafe fn sift_rs_quar_needs_mark(v: *const CQuarShmView, key: *const CQuarKey) -> bool {
     // SAFETY: validated non-null pointers under caller's shared lock.
     let (Some(view), Some(k)) = (unsafe { v.as_ref() }, unsafe { key.as_ref() }) else {
         return false;
@@ -675,7 +666,7 @@ thread_local! {
     static BACKEND_STATE: RefCell<QuarBackendState> = const { RefCell::new(QuarBackendState::new()) };
 }
 
-pub extern "C" fn sift_rs_quar_cache_gen() -> u64 {
+pub fn sift_rs_quar_cache_gen() -> u64 {
     CONFIRMED_CACHE.with(|c| c.borrow().generation)
 }
 
@@ -683,7 +674,7 @@ pub extern "C" fn sift_rs_quar_cache_gen() -> u64 {
 ///
 /// # Safety
 /// `v` must be valid and caller must hold `q->lock` shared.
-pub unsafe extern "C" fn sift_rs_quar_cache_refresh(v: *const CQuarShmView) {
+pub unsafe fn sift_rs_quar_cache_refresh(v: *const CQuarShmView) {
     // SAFETY: validated non-null pointer under caller's shared lock.
     let Some(view) = (unsafe { v.as_ref() }) else {
         return;
@@ -715,7 +706,7 @@ pub unsafe extern "C" fn sift_rs_quar_cache_refresh(v: *const CQuarShmView) {
 
 /// # Safety
 /// `key` must be valid.
-pub unsafe extern "C" fn sift_rs_quar_cache_has(key: *const CQuarKey) -> bool {
+pub unsafe fn sift_rs_quar_cache_has(key: *const CQuarKey) -> bool {
     // SAFETY: pointer validated.
     let Some(k) = (unsafe { key.as_ref() }) else {
         return false;
@@ -723,7 +714,7 @@ pub unsafe extern "C" fn sift_rs_quar_cache_has(key: *const CQuarKey) -> bool {
     CONFIRMED_CACHE.with(|c| c.borrow().keys.contains(k))
 }
 
-pub extern "C" fn sift_rs_quar_warn_due(relid: u32, now_us: i64) -> bool {
+pub fn sift_rs_quar_warn_due(relid: u32, now_us: i64) -> bool {
     WARN_SEEN.with(|cell| {
         crate::guard::warn_due_in_slots(&mut *cell.borrow_mut(), relid, now_us, WARN_INTERVAL_US)
     })
@@ -733,10 +724,7 @@ pub extern "C" fn sift_rs_quar_warn_due(relid: u32, now_us: i64) -> bool {
 ///
 /// # Safety
 /// `local` has `QUAR_LOCAL` entries and `key` is valid.
-pub unsafe extern "C" fn sift_rs_quar_local_confirmed(
-    local: *const CQuarEntry,
-    key: *const CQuarKey,
-) -> bool {
+pub unsafe fn sift_rs_quar_local_confirmed(local: *const CQuarEntry, key: *const CQuarKey) -> bool {
     // SAFETY: validated pointers.
     let Some(k) = (unsafe { key.as_ref() }) else {
         return false;
@@ -749,10 +737,7 @@ pub unsafe extern "C" fn sift_rs_quar_local_confirmed(
 ///
 /// # Safety
 /// `local` has `QUAR_LOCAL` entries and `key` is valid.
-pub unsafe extern "C" fn sift_rs_quar_local_persisted(
-    local: *const CQuarEntry,
-    key: *const CQuarKey,
-) -> bool {
+pub unsafe fn sift_rs_quar_local_persisted(local: *const CQuarEntry, key: *const CQuarKey) -> bool {
     // SAFETY: validated pointers.
     let Some(k) = (unsafe { key.as_ref() }) else {
         return false;
@@ -765,7 +750,7 @@ pub unsafe extern "C" fn sift_rs_quar_local_persisted(
 ///
 /// # Safety
 /// `local` has `QUAR_LOCAL` entries; `key` is valid; `out` is writable for `cap` bytes.
-pub unsafe extern "C" fn sift_rs_quar_local_reason(
+pub unsafe fn sift_rs_quar_local_reason(
     local: *const CQuarEntry,
     key: *const CQuarKey,
     out: *mut u8,
@@ -786,7 +771,7 @@ pub unsafe extern "C" fn sift_rs_quar_local_reason(
     end > 0
 }
 
-pub extern "C" fn sift_rs_quar_unpublished_get() -> bool {
+pub fn sift_rs_quar_unpublished_get() -> bool {
     BACKEND_STATE.with(|s| s.borrow().unpublished)
 }
 
@@ -862,7 +847,7 @@ pub unsafe fn sift_rs_quar_drain_asks(
 ///
 /// # Safety
 /// All non-null out pointers must be writable.
-pub unsafe extern "C" fn sift_rs_quar_cost_estimate(
+pub unsafe fn sift_rs_quar_cost_estimate(
     index_pages: f64,
     startup: *mut f64,
     total: *mut f64,

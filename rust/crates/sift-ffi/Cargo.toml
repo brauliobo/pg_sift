@@ -42,10 +42,10 @@ sift-codec.workspace = true
 sift-agg-vexpr.workspace = true
 sift-f1-store.workspace = true
 sift-f1-col.workspace = true
-sift-table-f2.workspace = true
 sift-table-am.workspace = true
 
 [dev-dependencies]
+sift-table-f2.workspace = true
 sift-bm25.workspace = true
 sift-vec.workspace = true
 sift-agg-exec.workspace = true

@@ -36,7 +36,6 @@ pub const SYS_CRT: SysCrtHooks = SysCrtHooks {
     sift_mem_release_os: crate::sys::crt::memtrack::sift_mem_release_os,
     sift_mem_trim_os: crate::sys::crt::memtrack::sift_mem_trim_os,
     sift_mem_used: crate::sys::crt::memtrack::sift_mem_used,
-    pg_list: crate::sys::crt::qual_pipeline::pg_list,
     #[cfg(feature = "testing")]
     sift_mem_assert_within: crate::sys::crt::test_pg::mem_leak::sift_mem_assert_within,
     sift_rs_vx_ext_str_concat: crate::sys::crt::vexpr_ext::sift_rs_vx_ext_str_concat,

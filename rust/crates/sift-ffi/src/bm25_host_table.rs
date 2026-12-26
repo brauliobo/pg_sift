@@ -4,25 +4,23 @@ use sift_pg_bm25::bm25_host::{Bm25Host, register_host};
 
 static TABLE: Bm25Host = Bm25Host {
     #[cfg(feature = "host-pg")]
-    sift_agg_asof_paths: crate::agg2_planner_ffi::join_asof_exec_ffi::sift_agg_asof_paths,
+    sift_agg_asof_paths: sift_pg_agg_plan::plan::join::asof_exec::sift_agg_asof_paths,
     #[cfg(feature = "host-pg")]
-    sift_agg_path_has_sift_op:
-        crate::agg2_planner_ffi::join_batch_agg_ffi::sift_agg_path_has_sift_op,
+    sift_agg_path_has_sift_op: sift_pg_agg_plan::plan::join::batch_agg::sift_agg_path_has_sift_op,
     #[cfg(feature = "host-pg")]
-    sift_agg_adaptive_branch: crate::agg::plan::cte::exports::sift_agg_adaptive_branch,
+    sift_agg_adaptive_branch: sift_pg_agg_plan::plan::cte::exports::sift_agg_adaptive_branch,
     #[cfg(feature = "host-pg")]
-    sift_agg_semi_paths: crate::agg::plan::pb::exports::part2::sift_agg_semi_paths,
+    sift_agg_semi_paths: sift_pg_agg_plan::plan::pb::exports::part2::sift_agg_semi_paths,
     #[cfg(feature = "host-pg")]
-    sift_agg_refuse: crate::agg::plan::pb::exports::sift_agg_refuse,
+    sift_agg_refuse: sift_pg_agg_plan::plan::pb::exports::sift_agg_refuse,
     #[cfg(feature = "host-pg")]
-    sift_agg_rel_paths: crate::agg::plan::pb::exports::sift_agg_rel_paths,
+    sift_agg_rel_paths: sift_pg_agg_plan::plan::pb::exports::sift_agg_rel_paths,
     #[cfg(feature = "host-pg")]
-    sift_agg_subquery_ordered:
-        crate::agg_plan_pl_rest_ffi::pg_hooks_tail::sift_agg_subquery_ordered,
+    sift_agg_subquery_ordered: sift_pg_agg_plan::plan::tail::topk_hooks::sift_agg_subquery_ordered,
     #[cfg(feature = "host-pg")]
-    sift_agg_upper_paths: crate::agg_plan_pl_rest_ffi::plan_core::sift_agg_upper_paths,
+    sift_agg_upper_paths: sift_pg_agg_plan::plan::rewrites::plan_core::sift_agg_upper_paths,
     #[cfg(feature = "host-pg")]
-    sift_strip_relabel: crate::agg_pwt_ffi::inline_helpers::sift_strip_relabel,
+    sift_strip_relabel: sift_pg_agg_exec::abi::inline::sift_strip_relabel,
     #[cfg(feature = "host-pg")]
     sift_lane_init_page: crate::f1::lane::lane::sift_lane_init_page,
     #[cfg(feature = "host-pg")]
@@ -105,35 +103,36 @@ static TABLE: Bm25Host = Bm25Host {
     #[cfg(feature = "host-pg")]
     sift_lane_verify: crate::f1::tomb::entry::sift_lane_verify,
     #[cfg(feature = "host-pg")]
-    sift_agg_fetch_cost: crate::flip6_planner::pb::read::sift_agg_fetch_cost,
+    sift_agg_fetch_cost: sift_pg_agg_plan::plan::pb::read::sift_agg_fetch_cost,
     #[cfg(feature = "host-pg")]
-    sift_agg_refuse_enter_level: crate::flip6_planner::pb::refuse::sift_agg_refuse_enter_level,
+    sift_agg_refuse_enter_level: sift_pg_agg_plan::plan::pb::refuse::sift_agg_refuse_enter_level,
     #[cfg(feature = "host-pg")]
-    sift_agg_refuse_leave_level: crate::flip6_planner::pb::refuse::sift_agg_refuse_leave_level,
+    sift_agg_refuse_leave_level: sift_pg_agg_plan::plan::pb::refuse::sift_agg_refuse_leave_level,
     #[cfg(feature = "host-pg")]
-    sift_agg_live_outer_paths: crate::ile_ffi::util::sift_agg_live_outer_paths,
+    sift_agg_live_outer_paths: sift_pg_agg_plan::ile::util::sift_agg_live_outer_paths,
     #[cfg(feature = "host-pg")]
-    sift_agg_live_upper_paths: crate::ile_ffi::util::sift_agg_live_upper_paths,
+    sift_agg_live_upper_paths: sift_pg_agg_plan::ile::util::sift_agg_live_upper_paths,
     #[cfg(feature = "host-pg")]
-    sift_index_quarantined: crate::r3_ajsp_ffi::maint_quar_entry_ffi::sift_index_quarantined,
+    sift_index_quarantined: sift_pg_agg_plan::plan::maint::entry::sift_index_quarantined,
     #[cfg(feature = "host-pg")]
-    sift_maint_inputs: crate::r3_ajsp_ffi::maint_quar_entry_ffi::sift_maint_inputs,
+    sift_maint_inputs: sift_pg_agg_plan::plan::maint::entry::sift_maint_inputs,
     #[cfg(feature = "host-pg")]
-    sift_quarantine_cost: crate::r3_ajsp_ffi::maint_quar_entry_ffi::sift_quarantine_cost,
+    sift_quarantine_cost: sift_pg_agg_plan::plan::maint::entry::sift_quarantine_cost,
     #[cfg(feature = "host-pg")]
-    sift_quarantine_stopped: crate::r3_ajsp_ffi::maint_quar_entry_ffi::sift_quarantine_stopped,
+    sift_quarantine_stopped: sift_pg_agg_plan::plan::maint::entry::sift_quarantine_stopped,
     #[cfg(feature = "host-pg")]
-    sift_index_known_out: crate::r3_ajsp_ffi::quar_orch::sift_index_known_out,
+    sift_index_known_out: sift_pg_agg_plan::plan::quarantine::orch::sift_index_known_out,
     #[cfg(feature = "host-pg")]
-    sift_damage_caught: crate::r3_ajsp_ffi::quar_pg_ops::sift_damage_caught,
+    sift_damage_caught: sift_pg_agg_plan::plan::quarantine::pg_ops::sift_damage_caught,
     #[cfg(feature = "host-pg")]
-    sift_quarantine_net: crate::r3_ajsp_ffi::quar_pg_ops::sift_quarantine_net,
+    sift_quarantine_net: sift_pg_agg_plan::plan::quarantine::pg_ops::sift_quarantine_net,
     #[cfg(feature = "host-pg")]
-    sift_quarantine_require: crate::r3_ajsp_ffi::quar_pg_ops::sift_quarantine_require,
+    sift_quarantine_require: sift_pg_agg_plan::plan::quarantine::pg_ops::sift_quarantine_require,
     #[cfg(feature = "host-pg")]
-    sift_agg_window_finish_tlist: crate::r3_apv_ffi::core_a::misc::sift_agg_window_finish_tlist,
+    sift_agg_window_finish_tlist: sift_pg_agg_plan::plan::node::misc::sift_agg_window_finish_tlist,
     #[cfg(feature = "host-pg")]
-    sift_uniq_persist_stats: crate::r3_f2_gp_ffi::uniq_ffi::persist::sift_uniq_persist_stats,
+    sift_uniq_persist_stats:
+        sift_pg_f2_storage::storage::l0::uniq::persist::sift_uniq_persist_stats,
     #[cfg(feature = "host-pg")]
     sift_cache_tick: sift_pg_runtime::crt::cachebudget_evict::sift_cache_tick,
     #[cfg(feature = "host-pg")]
@@ -331,7 +330,7 @@ static TABLE: Bm25Host = Bm25Host {
     #[cfg(feature = "host-pg")]
     sift_query_touches_sift: sift_pg_runtime::shm::agg_join::exports::sift_query_touches_sift,
     #[cfg(feature = "host-pg")]
-    sift_agg_unnest_apply_rel: crate::unnest_pg::plan_cost::sift_agg_unnest_apply_rel,
+    sift_agg_unnest_apply_rel: sift_pg_agg_plan::plan::unnest::plan_cost::sift_agg_unnest_apply_rel,
 };
 
 /// The host's half of the contract: binds the table before any BM25 entry point runs.

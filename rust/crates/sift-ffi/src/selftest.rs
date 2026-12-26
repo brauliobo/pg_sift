@@ -8,8 +8,8 @@ use std::panic;
 use sift_abi::{HostRel, SIFT_RS_BLCKSZ, SiftErrBuf, SiftStatus};
 use sift_host::{Host, RelHandle, SiftError};
 
-use crate::c_host::CAbiHost;
 use crate::ffi_guard;
+use sift_pg_base::c_host::CAbiHost;
 
 static HANDLE_LIVE: AtomicU64 = AtomicU64::new(0);
 static HANDLE_DROPPED: AtomicU64 = AtomicU64::new(0);
