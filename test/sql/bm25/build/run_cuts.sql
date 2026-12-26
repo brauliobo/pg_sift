@@ -28,7 +28,7 @@ SELECT count(*) AS differences FROM (
 SET enable_seqscan = off;
 SELECT count(*) AS shared_hits FROM run_docs WHERE body @@> 'middle';
 SELECT array_agg(id ORDER BY id) AS edges FROM run_docs WHERE body @@> 'a00002 OR a02048 OR z00001 OR z02047';
-SELECT count(*) AS errors FROM sift.check('run_idx', true);
+SELECT * FROM sift.check('run_idx', true);
 
 DROP TABLE run_docs;
 DROP EXTENSION pg_sift_test;

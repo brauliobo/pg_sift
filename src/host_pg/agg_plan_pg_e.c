@@ -608,6 +608,8 @@ ap_e_s1_gen(SiftApArgs *a)
 		SIFT_INVARIANT(HeapTupleIsValid(tup) && HeapTupleIsValid(proc), "cache lookup failed for aggregate %u", (Oid) a->u[1]);
 		ag = (Form_pg_aggregate) GETSTRUCT(tup);
 		txt = SysCacheGetAttr(AGGFNOID, tup, Anum_pg_aggregate_agginitval, &inull);
+		if (!inull)
+			txt = PointerGetDatum(DatumGetTextPCopy(txt));
 		*a = (SiftApArgs) {.u = {ag->aggtransfn, ag->aggfinalfn, ag->aggcombinefn, ag->aggserialfn, ag->aggdeserialfn, ag->aggtranstype, ag->aggfinalextra, ((Form_pg_proc) GETSTRUCT(proc))->proowner}, .i = {(int64) txt, inull}};
 		ReleaseSysCache(proc);
 		ReleaseSysCache(tup);

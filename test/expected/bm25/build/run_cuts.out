@@ -39,9 +39,8 @@ SELECT array_agg(id ORDER BY id) AS edges FROM run_docs WHERE body @@> 'a00002 O
 edges
 {1,2,2047,2048}
 (1 row)
-SELECT count(*) AS errors FROM sift.check('run_idx', true);
-errors
-0
-(1 row)
+SELECT * FROM sift.check('run_idx', true);
+index|segment|problem|detail
+(0 rows)
 DROP TABLE run_docs;
 DROP EXTENSION pg_sift_test;
