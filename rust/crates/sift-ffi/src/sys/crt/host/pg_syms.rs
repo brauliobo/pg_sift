@@ -51,14 +51,16 @@ pub(crate) use crate::pg::externs::{
     get_element_type, get_func_name, get_hash_memory_limit, get_namespace_name,
     get_op_opfamily_strategy, get_opclass_family, get_rel_name, get_rel_namespace, get_rel_relkind,
     getrusage, has_privs_of_role, hash_bytes, hash_destroy, index_close, initStringInfo,
-    io_combine_limit, maintenance_work_mem, mallinfo2, malloc_trim, max_parallel_workers,
-    max_parallel_workers_per_gather, max_worker_processes, on_proc_exit,
-    parallel_leader_participation, pfree, pg_global_prng_state, pg_prng_uint64_range, pg_usleep,
-    pgBufferUsage, pgWalUsage, pgstat_get_wait_event, pgstat_report_activity, pthread_atfork,
-    pthread_sigmask, read_stream_end, relation_close, sift_library_build, sift_pg_lock_buffer,
-    sift_pg_tranche_new, sift_pg_tranche_register, sigfillset, smgrGetPendingDeletes,
-    standard_ExecutorFinish, standard_ExecutorStart, table_close, work_mem,
+    io_combine_limit, maintenance_work_mem, max_parallel_workers, max_parallel_workers_per_gather,
+    max_worker_processes, on_proc_exit, parallel_leader_participation, pfree, pg_global_prng_state,
+    pg_prng_uint64_range, pg_usleep, pgBufferUsage, pgWalUsage, pgstat_get_wait_event,
+    pgstat_report_activity, pthread_atfork, pthread_sigmask, read_stream_end, relation_close,
+    sift_library_build, sift_pg_lock_buffer, sift_pg_tranche_new, sift_pg_tranche_register,
+    sigfillset, smgrGetPendingDeletes, standard_ExecutorFinish, standard_ExecutorStart,
+    table_close, work_mem,
 };
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+pub(crate) use crate::pg::externs::{mallinfo2, malloc_trim};
 pub(crate) use sift_abi::ffi::CSiftExtent;
 pub(crate) use sift_abi::pg::INVALID_BUFFER;
 

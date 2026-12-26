@@ -24,7 +24,7 @@ use super::pg_syms::{
     TransactionIdIsInProgress, UnlockPage, UnlockRelationForExtension, WaitEventExtensionNew,
     XidInMVCCSnapshot, appendBinaryStringInfo, autovacuum_work_mem, error_context_stack,
     get_database_name, get_hash_memory_limit, get_opclass_family, get_rel_name, get_rel_relkind,
-    getrusage, initStringInfo, maintenance_work_mem, mallinfo2, malloc_trim, max_worker_processes,
+    getrusage, initStringInfo, maintenance_work_mem, max_worker_processes,
     parallel_leader_participation, pg_global_prng_state, pg_prng_uint64_range, pg_usleep,
     sift_catalog, sift_dsm_try, sift_f2_pace_begin, sift_f2_pace_reset, sift_library_build,
     sift_log_min_duration, sift_maint_ring, sift_maint_standby_info, sift_maintenance_work_mem,
@@ -439,11 +439,30 @@ pub(crate) unsafe fn dispatch_q_part1_rt(
             Q_GUC_MAX_SRV_MEM => i64::from(sift_max_server_memory_usage) as u64,
             Q_HASH_MEM_LIM => get_hash_memory_limit() as u64,
             Q_MALLOC_TRIM => {
-                let _ = malloc_trim(0);
+                #[cfg(all(target_os = "linux", target_env = "gnu"))]
+                let _ = super::pg_syms::malloc_trim(0);
                 0
             }
-            Q_HEAP_FREE_BYTES => mallinfo2().fordblks as u64,
-            Q_HAVE_MALLINFO2 => 1,
+            Q_HEAP_FREE_BYTES => {
+                #[cfg(all(target_os = "linux", target_env = "gnu"))]
+                {
+                    super::pg_syms::mallinfo2().fordblks as u64
+                }
+                #[cfg(not(all(target_os = "linux", target_env = "gnu")))]
+                {
+                    0
+                }
+            }
+            Q_HAVE_MALLINFO2 => {
+                #[cfg(all(target_os = "linux", target_env = "gnu"))]
+                {
+                    1
+                }
+                #[cfg(not(all(target_os = "linux", target_env = "gnu")))]
+                {
+                    0
+                }
+            }
             Q_ERRCTX_GET => error_context_stack as usize as u64,
             Q_ERRCTX_SET => {
                 error_context_stack = p0.cast_mut();

@@ -181,7 +181,9 @@ unsafe extern "C" {
 
     // ---- POSIX / glibc helpers ----
     pub fn getrusage(who: c_int, usage: *mut CRusage) -> c_int;
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
     pub fn malloc_trim(pad: usize) -> c_int;
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
     pub fn mallinfo2() -> CMallinfo2;
     pub fn sigfillset(set: *mut c_void) -> c_int;
     pub fn pthread_sigmask(how: c_int, set: *const c_void, oldset: *mut c_void) -> c_int;
