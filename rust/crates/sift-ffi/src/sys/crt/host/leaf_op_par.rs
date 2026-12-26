@@ -153,6 +153,8 @@ pub(crate) unsafe fn dispatch_op_par(
                 ca.i[1] = i64::from(nworkers);
                 st_try!(leaf(248, &mut ca, err));
                 ldr.pcxt = ca.ret as usize as *mut c_void;
+                let wal_bytes = ca.u[0] as usize;
+                let buffer_bytes = ca.u[1] as usize;
                 let mut snap_sz = 0usize;
                 if !snapshot.is_null() {
                     let mut es = SiftCrtLeafArgs::default();
@@ -183,10 +185,10 @@ pub(crate) unsafe fn dispatch_op_par(
                     nchunks += 1;
                     nkeys += 1;
                 }
-                szs[nchunks] = (nworkers as usize) * 32; // WalUsage
+                szs[nchunks] = wal_bytes;
                 nchunks += 1;
                 nkeys += 1;
-                szs[nchunks] = (nworkers as usize) * 128; // BufferUsage
+                szs[nchunks] = buffer_bytes;
                 nchunks += 1;
                 nkeys += 1;
                 let mut da = SiftCrtLeafArgs::default();
@@ -245,15 +247,14 @@ pub(crate) unsafe fn dispatch_op_par(
                     ss.p[1] = sp;
                     st_try!(leaf(248, &mut ss, err));
                 }
-                ldr.walusage = match alloc_ins(SIFT_PAR_KEY_WALUSAGE, (nworkers as usize) * 32) {
+                ldr.walusage = match alloc_ins(SIFT_PAR_KEY_WALUSAGE, wal_bytes) {
                     Ok(p) => p,
                     Err(st) => return st,
                 };
-                ldr.bufferusage =
-                    match alloc_ins(SIFT_PAR_KEY_BUFFERUSAGE, (nworkers as usize) * 128) {
-                        Ok(p) => p,
-                        Err(st) => return st,
-                    };
+                ldr.bufferusage = match alloc_ins(SIFT_PAR_KEY_BUFFERUSAGE, buffer_bytes) {
+                    Ok(p) => p,
+                    Err(st) => return st,
+                };
                 a.ret = 1;
                 SiftStatus::Ok
             }
@@ -303,8 +304,9 @@ pub(crate) unsafe fn dispatch_op_par(
                     for i in 0..nw {
                         let mut ac = SiftCrtLeafArgs::default();
                         ac.i[1] = 2; // InstrAccumParallelQuery
-                        ac.p[0] = ldr.bufferusage.cast::<u8>().add(i * 128).cast();
-                        ac.p[1] = ldr.walusage.cast::<u8>().add(i * 32).cast();
+                        ac.i[2] = i as i64;
+                        ac.p[0] = ldr.bufferusage;
+                        ac.p[1] = ldr.walusage;
                         let st = leaf_sub(248, 8, &mut ac, err);
                         if st != SiftStatus::Ok {
                             crate::sys::crt::progress_ops::sift_progress_resume();

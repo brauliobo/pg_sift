@@ -151,10 +151,12 @@ pub mod pg_off {
     pub const SC_OPEROID: usize = 31;
     pub const SC_RELOID: usize = 32;
     pub const SC_INDEXRELID: usize = 33;
+    pub const DESC_CONSTR: usize = 34;
+    pub const OBJECT_TABLE: usize = 35;
 
     #[inline]
     pub fn get(idx: usize) -> usize {
-        // SAFETY: `sift_f2_pg_off` returns a static 34-element `size_t` array.
+        // SAFETY: `sift_f2_pg_off` returns a static `size_t` array.
         unsafe { *sift_f2_pg_off().add(idx) }
     }
 }

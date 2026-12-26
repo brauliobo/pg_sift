@@ -433,7 +433,8 @@ pub fn fast_op(op: u32, a: &mut SiftTblLeafArgs) -> Option<Result<(), SiftError>
                     let n = a.p[0];
                     let rel: *mut c_void = rd_at(n, 8);
                     let cmds: *mut c_void = rd_at(n, 16);
-                    let is_tbl = rd_at::<c_int>(n, 24) == 41;
+                    let is_tbl =
+                        rd_at::<c_int>(n, 24) as usize == pg_off::get(pg_off::OBJECT_TABLE);
                     let lock = if is_tbl {
                         match tbl_call(OP_AST, &[n], &[], &[17]) {
                             Ok(r) => r.u[0] as i64,

@@ -46,7 +46,7 @@ typedef struct F2SlotShell {
 	void *rs;
 } F2SlotShell;
 
-static const size_t f2_pg_off[34] = {
+static const size_t f2_pg_off[] = {
 	sizeof(SiftTblScanHeader) + sizeof(void *),
 	offsetof(TableScanDescData, rs_flags),
 	offsetof(TableScanDescData, rs_parallel),
@@ -81,6 +81,8 @@ static const size_t f2_pg_off[34] = {
 	(size_t) OPEROID,
 	(size_t) RELOID,
 	(size_t) INDEXRELID,
+	offsetof(TupleDescData, constr),
+	(size_t) OBJECT_TABLE,
 };
 F2_LEAF(const size_t *, sift_f2_pg_off, (void)) {
 	return f2_pg_off;

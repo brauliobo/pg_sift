@@ -628,7 +628,28 @@ sift_crt_leaf_op_ext(uint32 op, SiftCrtLeafArgs *a)
 				ii->ii_Concurrent = a->u[0] != 0;
 				return (uint64) (uintptr_t) ii;
 			}
-			return a->i[0] == 0 ? (uint64) (uintptr_t) CreateParallelContext("pg_sift", (const char *) a->p[0], (int) a->i[1]) : a->i[0] == 3 ? (uint64) (uintptr_t) shm_toc_lookup((shm_toc *) a->p[0], a->u[0], a->u[1] != 0) : a->i[0] == 4 ? (LaunchParallelWorkers((ParallelContext *) a->p[0]), (uint64) ((ParallelContext *) a->p[0])->nworkers_launched) : a->i[0] == 5 ? (WaitForParallelWorkersToAttach((ParallelContext *) a->p[0]), (uint64) 0) : a->i[0] == 6 ? (DestroyParallelContext((ParallelContext *) a->p[0]), (uint64) 0) : a->i[0] == 7 ? (a->i[1] == 0 ? (EnterParallelMode(), (uint64) 0) : a->i[1] == 1 ? (ExitParallelMode(), (uint64) 0) : a->i[1] == 2 ? (!ActiveSnapshotSet() ? (PushActiveSnapshot(GetTransactionSnapshot()), (uint64) 1) : 0) : a->i[1] == 3 ? (PopActiveSnapshot(), (uint64) 0) : a->i[1] == 4 ? (uint64) (uintptr_t) RegisterSnapshot(a->p[0] ? RestoreSnapshot((char *) a->p[0]) : GetTransactionSnapshot()) : a->i[1] == 5 ? (UnregisterSnapshot((Snapshot) a->p[0]), (uint64) 0) : a->i[1] == 6 ? EstimateSnapshotSpace((Snapshot) a->p[0]) : a->i[1] == 8 ? (uint64) (uintptr_t) (a->u[0] ? RegisterSnapshot(GetTransactionSnapshot()) : SnapshotAny) : a->i[1] == 9 ? (IsMVCCSnapshot((Snapshot) a->p[0]) ? (UnregisterSnapshot((Snapshot) a->p[0]), (uint64) 0) : 0) : (SerializeSnapshot((Snapshot) a->p[0], (char *) a->p[1]), (uint64) 0)) : (a->i[1] == 0 ? (InstrStartParallelQuery(), (uint64) 0) : a->i[1] == 1 ? (InstrEndParallelQuery(&((BufferUsage *) a->p[0])[ParallelWorkerNumber], &((WalUsage *) a->p[1])[ParallelWorkerNumber]), (uint64) 0) : (InstrAccumParallelQuery((BufferUsage *) a->p[0], (WalUsage *) a->p[1]), ((WalUsage *) a->p[1])->wal_bytes));
+			if (a->i[0] == 0)
+			{
+				a->u[0] = sizeof(WalUsage) * a->i[1];
+				a->u[1] = sizeof(BufferUsage) * a->i[1];
+				return (uint64) (uintptr_t) CreateParallelContext("pg_sift", (const char *) a->p[0], (int) a->i[1]);
+			}
+			if (a->i[0] == 8)
+			{
+				BufferUsage *buffers = a->p[0];
+				WalUsage *wal = a->p[1];
+				if (a->i[1] == 0)
+					InstrStartParallelQuery();
+				else if (a->i[1] == 1)
+					InstrEndParallelQuery(&buffers[ParallelWorkerNumber], &wal[ParallelWorkerNumber]);
+				else
+				{
+					InstrAccumParallelQuery(&buffers[a->i[2]], &wal[a->i[2]]);
+					return wal[a->i[2]].wal_bytes;
+				}
+				return 0;
+			}
+			return a->i[0] == 3 ? (uint64) (uintptr_t) shm_toc_lookup((shm_toc *) a->p[0], a->u[0], a->u[1] != 0) : a->i[0] == 4 ? (LaunchParallelWorkers((ParallelContext *) a->p[0]), (uint64) ((ParallelContext *) a->p[0])->nworkers_launched) : a->i[0] == 5 ? (WaitForParallelWorkersToAttach((ParallelContext *) a->p[0]), (uint64) 0) : a->i[0] == 6 ? (DestroyParallelContext((ParallelContext *) a->p[0]), (uint64) 0) : (a->i[1] == 0 ? (EnterParallelMode(), (uint64) 0) : a->i[1] == 1 ? (ExitParallelMode(), (uint64) 0) : a->i[1] == 2 ? (!ActiveSnapshotSet() ? (PushActiveSnapshot(GetTransactionSnapshot()), (uint64) 1) : 0) : a->i[1] == 3 ? (PopActiveSnapshot(), (uint64) 0) : a->i[1] == 4 ? (uint64) (uintptr_t) RegisterSnapshot(a->p[0] ? RestoreSnapshot((char *) a->p[0]) : GetTransactionSnapshot()) : a->i[1] == 5 ? (UnregisterSnapshot((Snapshot) a->p[0]), (uint64) 0) : a->i[1] == 6 ? EstimateSnapshotSpace((Snapshot) a->p[0]) : a->i[1] == 8 ? (uint64) (uintptr_t) (a->u[0] ? RegisterSnapshot(GetTransactionSnapshot()) : SnapshotAny) : a->i[1] == 9 ? (IsMVCCSnapshot((Snapshot) a->p[0]) ? (UnregisterSnapshot((Snapshot) a->p[0]), (uint64) 0) : 0) : (SerializeSnapshot((Snapshot) a->p[0], (char *) a->p[1]), (uint64) 0));
 		case 250:
 			{
 				const SiftApiRel *r = a->p[0];

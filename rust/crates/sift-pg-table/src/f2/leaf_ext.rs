@@ -509,7 +509,7 @@ pub fn fast_op_ext(op: u32, a: &mut SiftTblLeafArgs) -> Option<Result<(), SiftEr
                             }
                         }
                     }
-                    let constr: *const c_void = rd_at(desc, 16);
+                    let constr: *const c_void = rd_at(desc, pg_off::get(pg_off::DESC_CONSTR));
                     if !constr.is_null() {
                         let ndef = rd_at::<u16>(constr, 24) as usize;
                         let defval: *const u8 = rd_at(constr, 0);
