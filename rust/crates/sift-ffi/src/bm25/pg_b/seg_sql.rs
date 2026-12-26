@@ -90,7 +90,7 @@ pub(crate) fn seg_walk_op(
     visit: *mut c_void,
     arg: *mut c_void,
 ) -> Result<(), SiftError> {
-    let _ = pg_op(30, 6, |c| {
+    let _ = pg_op(30, 15, |c| {
         c.p[0] = seg.cast();
         c.p[1] = (score_ref as *const CSiftScoreRef).cast_mut().cast();
         c.p[2] = (st as *mut CSiftSegStats).cast();
