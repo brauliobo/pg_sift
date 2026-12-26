@@ -6,11 +6,11 @@ SELECT id, macro, dflt, effective = dflt AS unchanged, hooked FROM sift._test_li
  agg_case_conds         | SIFT_AGG_MAX_CASE               |                   4 | t         | t
  agg_derived            | SIFT_AGG_MAX_DERIVE             |                  64 | t         | t
  agg_lock_k             | SIFT_LOCK_MAX_K                 |                4096 | t         | t
- agg_pattern_bytes      | PATTERN_MAX                     |                4096 | t         | t
+ agg_pattern_bytes      | -                               |                4096 | t         | t
  agg_text_arms          | SIFT_AGG_TEXT_MAX_ARMS          |                  16 | t         | t
  agg_topk_items         | SIFT_AGG_MAX_TOPK_ITEMS         |                  12 | t         | t
  agg_topk_k             | SIFT_TOPK_MAX_K                 |               65536 | t         | t
- any_list_rows          | ANY_LIST_MAX_ROWS               |              100000 | t         | t
+ any_list_rows          | -                               |              100000 | t         | t
  arena_slots            | ARENA_SLOTS                     |                 256 | t         | t
  arith_stack            | SIFT_ARITH_MAX_STACK            |                   8 | t         | t
  arith_tokens           | SIFT_ARITH_MAX_TOKENS           |                  32 | t         | t
@@ -24,7 +24,7 @@ SELECT id, macro, dflt, effective = dflt AS unchanged, hooked FROM sift._test_li
  calendar_groups        | SIFT_PAGG_CAL_GROUPS            |                1024 | t         | t
  chain_tries            | -                               |             1048576 | t         | t
  check_heap_tids        | -                               |            33554432 | t         | t
- check_key_units        | SIFT_CHECK_KEY_MAX_UNITS        |               32768 | t         | t
+ check_key_units        | -                               |               32768 | t         | t
  col_delta_fold_budget  | SIFT_COL_DELTA_HIGH_FOLD_BUDGET |            16777216 | t         | t
  col_delta_max_pages    | SIFT_COL_DELTA_MAX_PAGES        |               60000 | t         | t
  col_leaves             | SIFT_COL_MAX_COLS               |                 128 | t         | t
@@ -86,7 +86,7 @@ SELECT id, macro, dflt, effective = dflt AS unchanged, hooked FROM sift._test_li
  lookup_dense_max       | -                               |              524288 | t         | t
  lst_min_units          | LST_MIN_UNITS                   |                  64 | t         | t
  lst_share_div          | LST_SHARE_DIV                   |                  33 | t         | t
- maint_backoff_ms       | BACKOFF_MAX_MS                  |             3600000 | t         | t
+ maint_backoff_ms       | -                               |             3600000 | t         | t
  maint_history_slots    | SIFT_MAINT_HISTORY_SLOTS        |                 256 | t         | f
  maint_workers          | SIFT_MAINT_MAX_WORKERS          |                 256 | t         | t
  max_segments           | SIFT_DIR_POLICY_MAX             |                1024 | t         | t
@@ -98,7 +98,7 @@ SELECT id, macro, dflt, effective = dflt AS unchanged, hooked FROM sift._test_li
  num_factors            | SIFT_VN_MAX_FACTORS             |                   3 | t         | t
  owner_run              | OWNER_RUN                       |                 256 | t         | t
  par_build_rows         | PAR_BUILD_ROWS                  |              150000 | t         | t
- par_build_workers      | MAX_WORKERS                     |                  15 | t         | t
+ par_build_workers      | PAR_MAX_WORKERS                 |                  15 | t         | t
  par_dist               | SIFT_PAR_MAX_DIST               |               65535 | t         | t
  par_group_keys         | SIFT_PAR_GROUP_MAX_KEYS         |                  32 | t         | t
  par_group_sums         | SIFT_PAR_GROUP_MAX_SUM          |                  64 | t         | t
@@ -128,7 +128,7 @@ SELECT id, macro, dflt, effective = dflt AS unchanged, hooked FROM sift._test_li
  progress_pages         | PROGRESS_PAGES                  |                  64 | t         | f
  progress_participants  | PROGRESS_PARTICIPANTS           |                   5 | t         | f
  progress_slots         | PROGRESS_SLOTS                  |                 256 | t         | t
- progress_summary       | PROGRESS_SUMMARY                |               65536 | t         | f
+ progress_summary       | -                               |               65536 | t         | f
  progress_total         | PROGRESS_TOTAL                  |              528384 | t         | f
  proj_cols              | SIFT_PROJ_MAX_COLS              |                  32 | t         | t
  quarantine_entries     | QUAR_ENTRIES                    |                1024 | t         | t
@@ -168,7 +168,7 @@ SELECT id, macro, dflt, effective = dflt AS unchanged, hooked FROM sift._test_li
  semi_set               | SIFT_SEMI_MAX_SET               |               65536 | t         | t
  set_keys               | SIFT_CSET_LIMIT                 |                  32 | t         | t
  set_keys_max           | SIFT_CSET_LIMIT_MAX             |                1024 | t         | t
- shared_tables          | DIR_ENTRIES                     |                1024 | t         | t
+ shared_tables          | -                               |                1024 | t         | t
  shred_elems            | SIFT_SHRED_DEFAULT_ELEMS        |             1048576 | t         | t
  shred_groups           | SIFT_SHRED_MAX_GROUPS           |                 256 | t         | t
  shred_key_bytes        | SIFT_SHRED_MAX_KEY_BYTES        |                 255 | t         | t
@@ -195,8 +195,8 @@ SELECT id, macro, dflt, effective = dflt AS unchanged, hooked FROM sift._test_li
  tourn_k                | SIFT_TOURN_MAX_K                |              100000 | t         | t
  unit_bytes             | SIFT_COL_UNIT_MAX_BYTES         |          1073741823 | t         | t
  unit_rows              | SIFT_COL_UNIT_MAX_ROWS          |               74496 | t         | t
- validation_tid_kb      | VALIDATE_TID_KB                 |                  32 | t         | t
- validation_words       | VALIDATE_WORDS                  |                1024 | t         | t
+ validation_tid_kb      | -                               |                  32 | t         | t
+ validation_words       | -                               |                1024 | t         | t
  vexpr_args             | SIFT_VEXPR_MAX_ARGS             |                 255 | t         | t
  vexpr_in_elems         | SIFT_VEXPR_MAX_IN_ELEMS         |                4096 | t         | t
  vexpr_masks            | SIFT_VEXPR_MAX_MASKS            |                  16 | t         | t

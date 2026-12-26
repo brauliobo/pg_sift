@@ -239,7 +239,7 @@ pub(super) unsafe fn sift_granule_open_part(
             len,
             gd.cast(),
         );
-        core::mem::transmute(v)
+        core::ptr::read((&raw const v).cast::<CGranuleView>())
     }
 }
 
