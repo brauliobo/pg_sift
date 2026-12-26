@@ -18,6 +18,7 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 | hash slots before filtered distinct counts share radix buckets | `65,536 entries` | pairs move to buckets or spill | `work_mem` | `agg/distinct/fused.h` `FUSED_RADIX_CAP` |
 | hash slots before grouped distinct counts use radix buckets | `131,072 entries` | pairs move to buckets or spill | `work_mem` | `rust/crates/sift-ffi/src/agg/exec/pipe/pg_exec.rs` `DU64G_RADIX_CAP` |
 | scratch table for the final reduction of one distinct bucket | `4,294,967,295 entries` | larger buckets reduce in place | `work_mem` | `rust/crates/sift-ffi/src/agg/exec/pipe/pg_exec.rs` |
+| share of hash memory for grouped distinct counts at the default settings | `4,194,304 (4 MiB) bytes` | larger sets spill | `work_mem` | `rust/crates/sift-ffi/src/agg/exec/group/dist_tiered.rs` |
 | equalities ANDed in the WHEN of the CASE of a computed text key or argument of a SiftAgg scan (the columns of an arithmetic expression of an unnest are one more) | `4 conditions` | normal plan | — | `agg/engine.h` `SIFT_AGG_MAX_CASE` |
 | columns, constant and operators of an arithmetic expression of float8 columns in the scan of an unnest (postfix) | `32 tokens` | normal plan | — | `agg/plan/rewrite.h` `SIFT_ARITH_MAX_TOKENS` |
 | operands an arithmetic expression of the scan of an unnest holds at once while it is computed | `8 values` | normal plan | — | `agg/plan/rewrite.h` `SIFT_ARITH_MAX_STACK` |
@@ -192,7 +193,6 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 | blocks of segment pages one wave of the read-ahead of a ranked query asks for | `512 blocks` | the next wave starts after the blocks of this one | — | `core/f1/store/store.h` `SIFT_PREFETCH_MAX_BLKS` |
 | rows a window of a SiftAgg scan holds while it puts them together by PARTITION BY (no array of them passes 1 GB; work_mem bounds them sooner at its default) | `67,108,863 rows` | ERROR 54000 naming work_mem | `work_mem` | `rust/crates/sift-agg-exec/src/win/regroup.rs` `RG_MAX_ROWS` |
 | partitions a window of a SiftAgg scan holds while it puts its rows together by PARTITION BY (no array of their keys passes 1 GB; work_mem bounds them sooner at its default) | `33,554,431 partitions` | ERROR 54000 naming work_mem | `work_mem` | `rust/crates/sift-agg-exec/src/win/regroup.rs` `RG_MAX_GROUPS` |
-| share of hash memory for grouped distinct counts at the default settings | `4,194,304 (4 MiB) bytes` | larger sets spill | `work_mem` | `rust/crates/sift-ffi/src/agg/exec/group/dist_tiered.rs` |
 | background maintenance workers the scheduler runs at one time | `256 workers` | a larger sift.max_maint_workers runs this many | `sift.max_maint_workers` | `core/maint/sched.h` `SIFT_MAINT_MAX_WORKERS` |
 | completed manual and background maintenance runs kept in the shared-memory audit ring (sift.maint_history) | `256 runs` | the oldest run is overwritten | — | `core/maint/history.h` `SIFT_MAINT_HISTORY_SLOTS` |
 | retired extents per manifest release batch | `508 extents` | stage detached queue pages before publication | — | `core/f2/fsm/fsm.h` `SIFT_FSM_PAGE_CAP` |

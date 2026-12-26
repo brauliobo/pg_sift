@@ -78,8 +78,9 @@ def run_selftest(run_check, scratch_dir):
         assert got == {("const", "SIFT_PIECE_ROWS"), ("unprobed", "SIFT_PIECE_GONE")}, f"fragment drift failed: {got}"
 
         rs.unlink()
-        (root / "src/host_pg").mkdir()
-        (root / "src/host_pg/demo_try.c").write_text(
+        host_dir = root / "src" / "host_pg"
+        host_dir.mkdir()
+        (host_dir / "demo_try.c").write_text(
             "static uint64\ndemo_try_fn_body(uint32 sig, void *fn, const uint64 *a)\n{\n\tswitch (sig)\n\t{\n"
             "\t\tcase 1: return ((bool (*) (void *, int)) fn)((void *) a[0], (int) a[1]);\n"
             "\t\tcase 2: return ((double (*) (double)) fn)(ap_u64_f64(a[0]));\n\t\tdefault: return 0;\n\t}\n}\n", encoding="utf-8",
