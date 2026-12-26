@@ -1,0 +1,360 @@
+//! Split companion module for `store_ops.rs`.
+
+#[allow(unused_imports)]
+use super::store_ops::prelude::*;
+#[allow(unused_imports)]
+use super::store_ops::{
+    ERRCODE_DISK_FULL, ERRCODE_INVALID_PARAMETER_VALUE, PG_ELEVEL_NOTICE, SIFT_EDIT_HEAD,
+    SIFT_META_BASE_SIZE, SIFT_META_FAILURES_MASK, SIFT_META_LONG_WORDS, SIFT_META_SIZE,
+    SIFT_WRITE_SHARED, dispatch, put_floor_xmin_cb, run_meta_note, run_raise_extending,
+    truncate_tail_rs, xlog_abort_safe,
+};
+
+pub(super) fn run_live_clear(fc: *mut c_void, is_v2: bool, err: *mut SiftErrBuf) -> CtResult<u64> {
+    let idx = open_index(fc_oid(fc, 0, err)?, PG_ROW_EXCLUSIVE_LOCK, None, err)?;
+    let nsb = fc_i32(fc, 1, err)? as u32;
+    let sbidx = fc_i32(fc, 2, err)? as u32;
+    if is_v2 && (nsb == 0 || nsb > 1_000_000 || sbidx >= nsb) {
+        let _ = close_rel(idx, PG_ROW_EXCLUSIVE_LOCK, err);
+        return Err(ct_err_code(
+            ERRCODE_INVALID_PARAMETER_VALUE,
+            "sift._test_live2_clear: nsb must be 1 to 1000000 and sbidx below it",
+            None,
+            err,
+        ));
+    }
+    let mut dirty = vec![0u8; (nsb as usize).div_ceil(8)];
+    let mut l = CSiftLiveBridge {
+        index: idx,
+        generation: 0,
+        first: 0,
+        npages: 0,
+        nsb,
+        _pad: 0,
+        nbits: 64,
+    };
+    maint_lock(idx, false, err)?;
+    let st = unsafe { sift_rs_f1_store_new_gen(idx, &mut l.generation, err) };
+    if !st.is_ok() {
+        maint_unlock(idx, false);
+        let _ = close_rel(idx, PG_ROW_EXCLUSIVE_LOCK, err);
+        return Err(st);
+    }
+    let wt = match crate::r3_f1_ct_ffi::f1_host::wt_open_op(idx, SIFT_WRITE_SHARED as u32, err) {
+        Ok(v) => v,
+        Err(st) => {
+            maint_unlock(idx, false);
+            let _ = close_rel(idx, PG_ROW_EXCLUSIVE_LOCK, err);
+            return Err(st);
+        }
+    };
+    let mut h = SiftLive2HeaderDataC::default();
+    if is_v2 {
+        let mut s1 = SiftCoreTestArgs::default();
+        s1.n[0] = 24;
+        ct_op(2, &mut s1, err)?;
+        let mut s2 = SiftCoreTestArgs::default();
+        s2.n[0] = 24;
+        ct_op(2, &mut s2, err)?;
+        unsafe {
+            sift_live2_write(
+                wt,
+                l.generation,
+                nsb,
+                4200,
+                s1.p[0],
+                s2.p[0],
+                false,
+                &mut l.first,
+                &mut l.npages,
+            )
+        };
+    } else {
+        unsafe { sift_live_write(wt, l.generation, nsb, l.nbits, &mut l.first, &mut l.npages) };
+    }
+    let mut fa = SiftF1PgArgs::default();
+    fa.n[0] = 9;
+    fa.p[0] = wt;
+    let _ = pg_op(5, &mut fa, err);
+    if is_v2 {
+        unsafe {
+            sift_live_copy(
+                &l,
+                0,
+                size_of::<SiftLive2HeaderDataC>() as u64,
+                ptr::from_mut(&mut h).cast(),
+            );
+            let bit = (h.tbl_off + 4200 * 4) * 8 - 1;
+            let mut d = CSiftLive2Dead {
+                dl: 7,
+                fdl: [0; sift_bm25::SIFT_MAX_FIELDS],
+            };
+            sift_live2_clear(&l, &h, sbidx, &bit, 1, &mut d);
+        }
+    } else {
+        let dead = 5u64;
+        unsafe { sift_live_clear(&l, sbidx, &dead, 1) };
+    }
+    let mut damaged = 0i32;
+    for i in 0..l.npages {
+        let (buf, p) = match crate::r3_f1_ct_ffi::f1_host::read_buf_mode(
+            idx,
+            l.first + i,
+            0,
+            PG_BUF_SHARE,
+            err,
+        ) {
+            Ok(v) => v,
+            Err(st) => {
+                maint_unlock(idx, false);
+                let _ = close_rel(idx, PG_ROW_EXCLUSIVE_LOCK, err);
+                return Err(st);
+            }
+        };
+        unsafe {
+            let op = p.add(SIFT_BLCKSZ - 16);
+            let bad = u32::from(ptr::read_unaligned(op.cast::<u16>())) != SIFT_PT_LIVE
+                || ptr::read_unaligned(op.add(2).cast::<u16>()) != 0
+                || ptr::read_unaligned(op.add(4).cast::<u32>()) != 0
+                || ptr::read_unaligned(op.add(8).cast::<u64>()) != l.generation;
+            damaged += i32::from(bad);
+            UnlockReleaseBuffer(buf);
+        }
+    }
+    if is_v2 {
+        unsafe {
+            sift_live2_dirty(&l, &h, dirty.as_mut_ptr());
+            sift_live_copy(
+                &l,
+                0,
+                size_of::<SiftLive2HeaderDataC>() as u64,
+                ptr::from_mut(&mut h).cast(),
+            );
+        }
+    } else {
+        unsafe { sift_live_dirty(&l, dirty.as_mut_ptr()) };
+    }
+    maint_unlock(idx, false);
+    close_rel(idx, PG_ROW_EXCLUSIVE_LOCK, err)?;
+    let dbit = ((dirty[sbidx as usize / 8] >> (sbidx % 8)) & 1) != 0;
+    if is_v2 {
+        res_row(
+            fc,
+            &[
+                damaged as u64,
+                u64::from(dbit),
+                u64::from(h.ndead),
+                h.dead_dl,
+            ],
+            &[false; 4],
+            err,
+        )
+    } else {
+        res_row(fc, &[damaged as u64, u64::from(dbit)], &[false; 2], err)
+    }
+}
+
+pub(super) fn run_test_write(fc: *mut c_void, err: *mut SiftErrBuf) -> CtResult<()> {
+    let idx = open_store(fc_oid(fc, 0, err)?, PG_ROW_EXCLUSIVE_LOCK, err)?;
+    let blk = fc_i64(fc, 1, err)? as u32;
+    let off = fc_i32(fc, 2, err)?;
+    let len = fc_i32(fc, 3, err)?;
+    let edit = fc_bool(fc, 4, err)?;
+    if off < 0 || len < 1 || off + len > SIFT_BLCKSZ as i32 {
+        let _ = close_rel(idx, PG_ROW_EXCLUSIVE_LOCK, err);
+        return Err(ct_err("invalid write", err));
+    }
+    let (buf, _) = match crate::r3_f1_ct_ffi::f1_host::read_buf_mode(idx, blk, 0, PG_BUF_EXCL, err)
+    {
+        Ok(v) => v,
+        Err(st) => {
+            let _ = close_rel(idx, PG_ROW_EXCLUSIVE_LOCK, err);
+            return Err(st);
+        }
+    };
+    let r = if edit {
+        let mut ed = vec![0u8; 8448];
+        unsafe {
+            sift_page_edit_begin(ed.as_mut_ptr().cast(), buf, SIFT_EDIT_HEAD);
+            let pg = ptr::read_unaligned(ed.as_ptr().add(8).cast::<*mut u8>());
+            ptr::write_bytes(pg.add(off as usize), 0xFF, len as usize);
+            sift_page_edit_end(idx, ed.as_mut_ptr().cast(), 1);
+        }
+        Ok(())
+    } else {
+        let mut xs = CSiftXlog::default();
+        let mut wp = ptr::null_mut();
+        let mut st = xlog_start(idx, &mut xs, err);
+        if st.is_ok() {
+            st = xlog_register(&mut xs, buf, 0, &mut wp, err);
+        }
+        if st.is_ok() {
+            unsafe { ptr::write_bytes(wp.add(off as usize), 0xFF, len as usize) };
+            st = xlog_finish(&mut xs, err);
+        }
+        if st.is_ok() { Ok(()) } else { Err(st) }
+    };
+    unsafe { UnlockReleaseBuffer(buf) };
+    close_rel(idx, PG_ROW_EXCLUSIVE_LOCK, err)?;
+    r
+}
+
+pub(super) fn run_test_seghdr(fc: *mut c_void, err: *mut SiftErrBuf) -> CtResult<u64> {
+    let idx = open_index(fc_oid(fc, 0, err)?, PG_ROW_EXCLUSIVE_LOCK, None, err)?;
+    let n = (SIFT_MAX_EXTENTS as i32 + fc_i32(fc, 1, err)?).max(0) as u32;
+    let extralen = fc_i32(fc, 2, err)?.max(0) as u32;
+    let ext = vec![
+        CSiftExtent {
+            start: 0,
+            nblocks: 0
+        };
+        n.max(1) as usize
+    ];
+    let extra = vec![0u8; extralen.max(1) as usize];
+    let mut h = [0u8; 136];
+    maint_lock(idx, false, err)?;
+    let mut g = 0u64;
+    let st = unsafe { sift_rs_f1_store_new_gen(idx, &mut g, err) };
+    if !st.is_ok() {
+        maint_unlock(idx, false);
+        let _ = close_rel(idx, PG_ROW_EXCLUSIVE_LOCK, err);
+        return Err(st);
+    }
+    h[0..8].copy_from_slice(&g.to_ne_bytes());
+    let wt = match crate::r3_f1_ct_ffi::f1_host::wt_open_op(idx, SIFT_WRITE_SHARED as u32, err) {
+        Ok(v) => v,
+        Err(st) => {
+            maint_unlock(idx, false);
+            let _ = close_rel(idx, PG_ROW_EXCLUSIVE_LOCK, err);
+            return Err(st);
+        }
+    };
+    let mut sa = SiftCoreTestArgs::default();
+    sa.n[0] = 10;
+    sa.p[0] = wt;
+    sa.p[1] = h.as_mut_ptr().cast();
+    sa.p[2] = ext.as_ptr().cast_mut().cast();
+    sa.n[2] = n;
+    sa.p[3] = extra.as_ptr().cast_mut().cast();
+    sa.n[3] = extralen;
+    let r = ct_op(2, &mut sa, err);
+    if let Err(st) = r {
+        maint_unlock(idx, false);
+        let _ = close_rel(idx, PG_ROW_EXCLUSIVE_LOCK, err);
+        return Err(st);
+    }
+    let hdr_blk = sa.n[1];
+    let mut fa = SiftF1PgArgs::default();
+    fa.n[0] = 9;
+    fa.p[0] = wt;
+    let _ = pg_op(5, &mut fa, err);
+    let mut buf = INVALID_BUFFER;
+    let mut _p = ptr::null_mut();
+    let mut cond = false;
+    let st = read_buf_op(
+        idx,
+        hdr_blk,
+        0,
+        INVALID_BUFFER,
+        PG_BUF_SHARE,
+        &mut buf,
+        &mut _p,
+        &mut cond,
+        err,
+    );
+    if !st.is_ok() {
+        maint_unlock(idx, false);
+        let _ = close_rel(idx, PG_ROW_EXCLUSIVE_LOCK, err);
+        return Err(st);
+    }
+    let used = buf_page_info(buf).used;
+    unsafe { UnlockReleaseBuffer(buf) };
+    maint_unlock(idx, false);
+    close_rel(idx, PG_ROW_EXCLUSIVE_LOCK, err)?;
+    res_row(
+        fc,
+        &[u64::from(used), SIFT_MAX_EXTENTS as u64],
+        &[false; 2],
+        err,
+    )
+}
+
+pub(super) fn run_test_churn(fc: *mut c_void, err: *mut SiftErrBuf) -> CtResult<u64> {
+    const ALIGNS: [u32; 4] = [0, 0, 8, 64];
+    let idx = open_index(fc_oid(fc, 0, err)?, PG_ROW_EXCLUSIVE_LOCK, None, err)?;
+    let mut rng = fc_i64(fc, 1, err)? as u64;
+    let maxbytes = fc_i64(fc, 2, err)?.max(1) as u64;
+    let op = sift_mix64(rng) % 100;
+    rng = rng.wrapping_add(1);
+    let mut snap = ptr::null_mut();
+    let st = dir_read_rs(idx, true, ptr::null(), &mut snap, err);
+    if !st.is_ok() {
+        let _ = close_rel(idx, PG_ROW_EXCLUSIVE_LOCK, err);
+        return Err(st);
+    }
+    let (nsegs, pick) = unsafe {
+        let sl = (*snap).segs_slice();
+        let p = if !sl.is_empty() {
+            let i = (sift_mix64(rng) as usize) % sl.len();
+            rng = rng.wrapping_add(1);
+            sl[i].generation
+        } else {
+            0
+        };
+        (sl.len(), p)
+    };
+    unsafe { sift_dir_free(snap) };
+    let what = if op < 35 && nsegs < 96 {
+        let r = sift_mix64(rng);
+        let piece = if (r >> 40) % 3 == 0 {
+            0
+        } else {
+            (1 + (r >> 20) % 70000) as u32
+        };
+        seg_write_rs(
+            idx,
+            r % maxbytes,
+            r | 1,
+            piece,
+            ALIGNS[((r >> 50) & 3) as usize],
+            err,
+        )?;
+        "write"
+    } else if op < 60 && nsegs > 4 {
+        seg_drop_rs(idx, pick, err)?;
+        "drop"
+    } else if op < 92 && pick != 0 {
+        if let Some(seg) = find_segment_rs(idx, pick, err)? {
+            let ms = (sift_mix64(rng) % 20) as i32;
+            rng = rng.wrapping_add(1);
+            sleep_ms_rs(ms, err)?;
+            let mode = if seg.align != 0 {
+                0
+            } else {
+                (sift_mix64(rng) % 2) as i32
+            };
+            read_segment_rs(idx, &seg, mode, err)?;
+        }
+        "read"
+    } else if op < 94 {
+        let mut n = 0;
+        let st = unsafe { sift_rs_f1_recycle(idx, &mut n, err) };
+        if !st.is_ok() {
+            let _ = close_rel(idx, PG_ROW_EXCLUSIVE_LOCK, err);
+            return Err(st);
+        }
+        "recycle"
+    } else if op < 95 {
+        truncate_tail_rs(idx, err)?;
+        "truncate"
+    } else if op < 99 {
+        let r = sift_mix64(rng);
+        alloc_many_rs(idx, (1 + r % 40) as u32, (1 + (r >> 32) % 8) as i32, 1, err)?;
+        "alloc"
+    } else {
+        sweep_rs(idx, err)?;
+        "sweep"
+    };
+    close_rel(idx, PG_ROW_EXCLUSIVE_LOCK, err)?;
+    text_datum(what, err)
+}

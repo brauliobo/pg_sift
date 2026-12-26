@@ -32,7 +32,7 @@ mod bm25_tails;
 pub mod c_host;
 pub mod codec;
 pub mod codec_policy;
-pub mod core_runtime;
+pub use sys::compat::core_runtime;
 pub(crate) mod f1_dml;
 pub use f1_dml::compat as f1_tbl_dml_ffi;
 #[cfg(feature = "host-pg")]
@@ -82,7 +82,7 @@ pub(crate) use ile as ile_ffi;
 pub mod kll;
 pub mod kll_wire;
 #[cfg(feature = "host-pg")]
-pub mod maint_pg_ffi;
+pub use sys::compat::maint_pg_ffi;
 pub mod plan_cache_ffi;
 #[cfg(feature = "host-pg")]
 pub use agg_core::plan as plan_pg_ffi;
@@ -99,9 +99,9 @@ pub mod r3_apv_ffi;
 pub mod r3_bm25_ffi;
 pub mod r3_col_ffi;
 #[cfg(feature = "host-pg")]
-pub mod r3_core_ffi;
+pub use sys::compat::r3_core_ffi;
 #[cfg(feature = "host-pg")]
-pub mod r3_csys_ffi;
+pub use sys::compat::r3_csys_ffi;
 #[cfg(feature = "host-pg")]
 pub mod r3_f1_bm_ffi;
 #[cfg(feature = "host-pg")]
@@ -119,10 +119,11 @@ pub mod r3_tbl2_ffi;
 pub mod shred;
 pub mod shred_dec;
 pub mod shred_simd;
-pub mod simd_ffi;
+pub use sys::simd as simd_ffi;
 pub mod sketches;
+pub(crate) mod sys;
 pub(crate) mod table_core;
-pub mod tbc_rest_ffi;
+pub use sys::compat::tbc_rest_ffi;
 #[cfg(feature = "host-pg")]
 pub mod tgv_host;
 #[cfg(feature = "host-pg")]

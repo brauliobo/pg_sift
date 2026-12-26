@@ -1,0 +1,17 @@
+//! Consolidated core runtime, CRT, core subsystems, maintenance, SHM, and SIMD FFI (`sys`).
+
+pub mod common;
+pub mod compat;
+#[cfg(feature = "host-pg")]
+#[cfg_attr(not(feature = "testing"), allow(dead_code, unused_imports))]
+pub mod crt;
+#[cfg(feature = "host-pg")]
+#[cfg_attr(not(feature = "testing"), allow(dead_code, unused_imports))]
+pub mod csys;
+#[cfg(feature = "host-pg")]
+#[cfg_attr(not(feature = "testing"), allow(dead_code, unused_imports))]
+pub mod maint;
+#[cfg_attr(not(feature = "host-pg"), allow(dead_code))]
+pub mod runtime;
+pub mod shm;
+pub mod simd;
