@@ -73,12 +73,11 @@ fn fact_key_list(fact: *const c_void, attno: i16) -> Result<*const c_void, SiftE
         let vv = pg_op(10, ptr_u64(v), 0, 0)?;
         let vt = pg_op(10, ptr_u64(v), 0, 1)? as u32;
         let vc = pg_op(10, ptr_u64(v), 0, 2)? as u32;
-        let eq_opr = ile_op_raw(112, &[u64::from(vt)])?[5] as u32;
         if (vv & 0xffff) as u32 == fact_id
             && ((vv >> 16) & 0xffff) as i16 == attno
             && ((vv >> 32) & 0xffff) == 0
-            && sa_opno == eq_opr
             && ic == vc
+            && sa_opno == ile_op_raw(112, &[u64::from(vt)])?[5] as u32
         {
             return Ok(cl.cast_const());
         }
@@ -700,15 +699,14 @@ fn push_key_to_leaves(
                     let vc = pg_op(10, ptr_u64(v), 0, 2)? as u32;
                     let opno = pg_op(12, ptr_u64(cl), 0, 0)? as u32;
                     let ic = pg_op(12, ptr_u64(cl), 0, 2)? as u32;
-                    let eq_opr = ile_op_raw(112, &[u64::from(vt)])?[5] as u32;
                     if (pg_op(11, ptr_u64(k), 0, 0)? >> 32) != 0
                         || (vv & 0xffff) as u32 != fid
                         || ((vv >> 16) & 0xffff) as i16 != fatt
                         || ((vv >> 32) & 0xffff) != 0
-                        || opno != eq_opr
                         || ic != vc
                         || dt != vt
                         || dc != vc
+                        || opno != ile_op_raw(112, &[u64::from(vt)])?[5] as u32
                     {
                         continue;
                     }

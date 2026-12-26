@@ -481,7 +481,7 @@ fn json_float_int_rs(typid: u32, f: f64, out: *mut u64) -> Result<u32, SiftError
             _ => (v as i16) as i64 as u64,
         };
     }
-    Ok(0) // SAGG_JX_VALUE
+    Ok(crate::plan::consts::SAGG_JX_VALUE_ID)
 }
 
 pub fn dispatch(op: u32, a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {

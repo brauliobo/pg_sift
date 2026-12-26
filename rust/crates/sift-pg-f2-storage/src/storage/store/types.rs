@@ -9,7 +9,7 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::f2::storage::abi::base::CGranuleDesc;
-use crate::f2::storage::abi::structs::{CSiftF2PartPin, CSiftPartitionEntry};
+use crate::f2::storage::abi::structs::CSiftF2PartPin;
 use crate::f2::storage::build::scan::types::{CScanBatchView, CSiftF2GranOffer};
 use crate::f2::storage::col_delta::run_pg_out;
 use crate::f2::storage::common::err_from_buf;
@@ -462,15 +462,7 @@ pub(crate) fn path_tag_exact(tag: u8) -> bool {
     tag == 0 || tag == 1 || tag == 2
 }
 
-/// Pure helper matching `sift_partentry_disk_tail_blk`.
-#[inline]
-pub fn partentry_disk_tail_blk(e: &CSiftPartitionEntry) -> u32 {
-    if (e.flags & SIFT_PARTENTRY_TAIL_BACKED) != 0 {
-        e.l0_slab_blk
-    } else {
-        PG_INVALID_BLOCK
-    }
-}
+pub use crate::f2::storage::root::tail::prims::partentry_disk_tail_blk;
 
 /// Pure helper matching `sift_scan_mask_empty`.
 #[inline]
