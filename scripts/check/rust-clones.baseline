@@ -81,7 +81,6 @@ rust/crates/sift-ffi/src/f1/build/pg_par_build.rs	92
 rust/crates/sift-ffi/src/f1/conn/pg_conn_cpg.rs	26
 rust/crates/sift-ffi/src/f1/conn/pg_conn_ops.rs	33
 rust/crates/sift-ffi/src/f1/conn/pg_conn_walk.rs	12
-rust/crates/sift-ffi/src/f1/engine/gorder_exec.rs	11
 rust/crates/sift-ffi/src/f1/engine/pg_cal_key.rs	22
 rust/crates/sift-ffi/src/f1/engine/pg_cube_ops.rs	21
 rust/crates/sift-ffi/src/f1/engine/pg_gorder.rs	36
@@ -105,8 +104,3 @@ rust/crates/sift-ffi/src/f1/root/rel_cache_api.rs	44
 rust/crates/sift-ffi/src/f1/store/host.rs	11
 rust/crates/sift-ffi/src/f2/agg/proj/ord_ops_ext.rs	22
 rust/crates/sift-ffi/src/f2/storage/root/plan/prims.rs	10
-rust/crates/sift-ffi/src/r3_aex_ffi/leaf/first_cells.rs	10
-rust/crates/sift-ffi/src/r3_aex_ffi/leaf/spill_stream.rs	20
-rust/crates/sift-ffi/src/r3_aex_ffi/leaf/win_topk.rs	12
-rust/crates/sift-ffi/src/r3_aex_ffi/two_join_api.rs	11
-rust/crates/sift-ffi/src/r3_aex_ffi/two_plan_api.rs	25

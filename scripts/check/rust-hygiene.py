@@ -38,10 +38,7 @@ BASELINE_VERSION = "# rust clones baseline v1"
 ALLOWED_UNSAFE_CRATES = frozenset({"sift-ffi", "sift-pg-base", "sift-simd", "sift-shm"})
 FFI_CRATE = "rust/crates/sift-ffi/"
 # In-flight consolidation wave directories owned by concurrent workers; follow-up removes self-FFI imports.
-INFLIGHT_SELF_FFI_PREFIXES = tuple(
-    f"{FFI_CRATE}src/{d}/"
-    for d in ("agg_core", "agg_core_b_ffi", "agg_pwt_ffi", "bm25", "f1", "r3_aex_ffi")
-)
+INFLIGHT_SELF_FFI_PREFIXES = tuple(f"{FFI_CRATE}src/{d}/" for d in ("agg_core", "bm25", "f1"))
 
 KEYWORDS = """as async await break const continue crate dyn else enum extern false fn for if impl
 in let loop match mod move mut pub ref return self Self static struct super trait true type unsafe

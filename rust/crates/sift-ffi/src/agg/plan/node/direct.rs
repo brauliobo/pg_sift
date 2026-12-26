@@ -28,11 +28,6 @@ use crate::agg_pwt_ffi::pg_sys::{
     MemoryContextAllocAligned, MemoryContextAllocExtended, cstring_to_text_with_len, datumCopy,
     datumGetSize, estimate_num_groups, float_overflow_error,
 };
-use crate::agg_pwt_ffi::sift_externs::{
-    sift_agg_star_close, sift_agg_star_one_pass, sift_agg_star_open, sift_ht_presize,
-    sift_ht_upsert_batch, sift_mem_allocset_create, sift_mem_allocset_exact_create,
-    sift_rec_flush_ht,
-};
 use crate::bm25::pg_b::pg_syms::{
     ExplainPropertyFloat, tuplestore_begin_heap, tuplestore_end, tuplestore_putvalues,
 };
@@ -44,6 +39,13 @@ use crate::r3_aex_ffi::c_api::{
     sift_wide_batch_init, sift_wide_batch_upsert, sift_wide_dict_upsert,
 };
 use crate::r3_aex_ffi::group_abi::{CAggSet, CSiftAggGroup, CSiftRadixShape};
+use crate::{
+    agg::exec::vexpr::host::{sift_ht_presize, sift_ht_upsert_batch, sift_rec_flush_ht},
+    agg_core::plan::star_run_exports::{
+        sift_agg_star_close, sift_agg_star_one_pass, sift_agg_star_open,
+    },
+    sys::crt::host::runtime_ext::{sift_mem_allocset_create, sift_mem_allocset_exact_create},
+};
 
 unsafe extern "C" {
     fn ExplainOpenGroup(
@@ -524,7 +526,7 @@ pub(crate) fn try_ca_direct(op: u32, a: &mut CoreAArgs) -> Option<Result<(), Sif
                             sift_ht_upsert_batch(
                                 &raw mut (*set).ht,
                                 (*g).hash.as_ptr(),
-                                (*g).ikey.as_ptr(),
+                                ((*g).ikey.as_ptr()).cast(),
                                 u32::from(a.w[1] as u16),
                                 (*g).slots.as_mut_ptr(),
                             );
@@ -607,11 +609,11 @@ pub(crate) fn try_ca_direct(op: u32, a: &mut CoreAArgs) -> Option<Result<(), Sif
                                 a.p[1],
                             );
                         })?;
-                        a.b[0] = c_try(|| sift_agg_star_one_pass(st.star))?;
+                        a.b[0] = c_try(|| sift_agg_star_one_pass(st.star.cast()))?;
                     }
                     4 => {
                         if a.b[0] {
-                            c_try(|| sift_agg_star_close(st.star))?;
+                            c_try(|| sift_agg_star_close(st.star.cast()))?;
                         } else {
                             let _ = c_try(|| {
                                 crate::agg::plan::star::host::ext::sift_agg_star_cache(

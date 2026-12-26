@@ -7,26 +7,26 @@ use core::ptr;
 pub extern "C" fn sift_host_mem_note_rust_delta(_delta_bytes: i64) {}
 
 use sift_agg_exec::numavg_exact_pg;
-use sift_rs::agg_exec_f2_ffi::tseries_win::CSiftDateBin;
-use sift_rs::agg_exec_f2_ffi::{CSiftI128, CSiftInterval16};
-use sift_rs::agg1_exec_ffi::gpu_dict::{
+use sift_rs::agg::exec::abi::vec::{CSiftI128, CSiftInterval16};
+use sift_rs::agg::exec::consts::{BOOLOID, FLOAT8OID, INT4OID, SAGG_BOOL_OR, SAGG_STDDEV_SAMP};
+use sift_rs::agg::exec::gpu::dict::{
     CSiftGpuDictView, CSiftVkTopk, sift_gpu_units_rank, sift_rs_gpu_dict_code_in,
 };
-use sift_rs::agg1_exec_ffi::group_ext::sift_agg_ext_kind;
-use sift_rs::agg1_exec_ffi::group_fast::{
+use sift_rs::agg::exec::group::cmp::CSiftPackSpec;
+use sift_rs::agg::exec::group::ext::sift_agg_ext_kind;
+use sift_rs::agg::exec::group::fast::{
     CSiftInlineKey16, sift_pack_get, sift_pack_key, sift_pack_plan,
 };
-use sift_rs::agg1_exec_ffi::par_distinct_emit::sift_par_distinct_bits_or;
-use sift_rs::agg1_exec_ffi::spill_set::sift_spill_nparts;
-use sift_rs::agg1_exec_ffi::win_carry::{
+use sift_rs::agg::exec::par::distinct_emit::sift_par_distinct_bits_or;
+use sift_rs::agg::exec::spill::set::sift_spill_nparts;
+use sift_rs::agg::exec::win::carry::{
     CSiftWinCarrySpec, sift_rs_win_carry_create, sift_rs_win_carry_drop, sift_rs_win_carry_take,
     sift_rs_win_carry_type_ok,
 };
-use sift_rs::agg1_exec_ffi::win_datebin::{
+use sift_rs::agg::exec::win::datebin::{
     CSiftNumAvg, sift_datebin_init, sift_datebin_message, sift_datebin_one, sift_numavg_exact,
 };
-use sift_rs::agg1_exec_ffi::{BOOLOID, FLOAT8OID, INT4OID, SAGG_BOOL_OR, SAGG_STDDEV_SAMP};
-use sift_rs::flip5_agg_exec::group_cmp::CSiftPackSpec;
+use sift_rs::agg::exec::win::tseries::CSiftDateBin;
 
 #[test]
 fn pack_plan_roundtrip_signed_and_null() {

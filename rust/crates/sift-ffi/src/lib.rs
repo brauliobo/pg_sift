@@ -6,13 +6,13 @@ pub mod pg;
 pub mod agg;
 
 #[cfg(feature = "host-pg")]
-pub mod agg1_exec_ffi;
+pub(crate) use agg::exec::compat::agg1_exec_ffi;
 pub mod agg_core;
 #[cfg(feature = "host-pg")]
-pub mod agg_core_b_ffi;
-pub use agg_core::exec as agg_exec_f2_ffi;
+pub(crate) use agg::exec::compat::agg_core_b_ffi;
+pub use agg::exec as agg_exec_f2_ffi;
 #[cfg(feature = "host-pg")]
-pub mod agg_pwt_ffi;
+pub(crate) use agg::exec::compat::agg_pwt_ffi;
 pub mod alloc;
 pub use table::compat::am_table as am_table_ffi;
 pub mod bm25;
@@ -36,7 +36,7 @@ pub(crate) use f1::compat::f1_dml;
 pub use f1::compat::f1_tbl_dml_ffi;
 pub(crate) mod f2;
 #[cfg(feature = "host-pg")]
-pub use agg_core::exec as flip5_agg_exec;
+pub use agg::exec as flip5_agg_exec;
 pub use bm25 as flip1_bm25;
 pub use f1::compat::flip2_f1;
 #[cfg(feature = "host-pg")]
@@ -80,8 +80,8 @@ pub mod kll_wire;
 #[cfg(feature = "host-pg")]
 pub use sys::compat::maint_pg_ffi;
 #[cfg(feature = "host-pg")]
-pub mod r3_aex_ffi;
-pub use agg_core::exec as r3_agv_ffi;
+pub(crate) use agg::exec::compat::r3_aex_ffi;
+pub use agg::exec as r3_agv_ffi;
 pub use col::compat as r3_col_ffi;
 #[cfg(feature = "host-pg")]
 pub(crate) use f1::compat::r3_f1_bm_ffi;

@@ -1,0 +1,44 @@
+//! Vectorized aggregate execution: one module per domain.
+
+pub mod abi;
+#[cfg(feature = "host-pg")]
+pub mod batch;
+#[cfg(feature = "host-pg")]
+pub mod common;
+pub mod compat;
+pub mod consts;
+#[cfg(feature = "host-pg")]
+pub mod distinct;
+pub mod f2;
+pub mod filter;
+#[cfg(feature = "host-pg")]
+pub mod first;
+#[cfg(feature = "host-pg")]
+pub mod generic;
+pub mod gpu;
+pub mod group;
+pub mod hash;
+#[cfg(feature = "host-pg")]
+pub mod leaf;
+#[cfg(feature = "host-pg")]
+pub mod par;
+#[cfg(feature = "host-pg")]
+pub mod pipe;
+#[cfg(feature = "host-pg")]
+pub mod scan;
+#[cfg(feature = "host-pg")]
+pub mod spill;
+#[cfg(feature = "host-pg")]
+pub mod sweep;
+#[cfg(feature = "host-pg")]
+pub mod test;
+#[cfg(feature = "host-pg")]
+pub mod topn;
+pub mod two;
+#[cfg(feature = "host-pg")]
+pub mod unnest;
+pub mod vexpr;
+pub mod win;
+
+pub use abi::vec::*;
+pub use compat::core::*;
