@@ -807,22 +807,17 @@ sift_core_f2_pg_query(uint32 op, SiftCoreF2PgArgs *a)
 	}
 	else if (op == 5)
 	{
-		if (a->n[0] == 0)
-			HOLD_INTERRUPTS();
-		else if (a->n[0] == 1)
-			RESUME_INTERRUPTS();
-		else if (a->n[0] == 2)
-			SIFT_NOTE_BLOCK0_X((int) a->i[0]);
-		else if (a->n[0] == 3)
-			sift_struct_epoch_stats.reader_blocked++;
-		else if (a->n[0] == 4)
-			sift_struct_epoch_stats.replay_blocked++;
-		else if (a->n[0] == 5)
-			sift_struct_epoch_stats.meta_locks++;
-		else if (a->n[0] == 6)
-			sift_lru_hold(a->p[0]);
-		else if (a->n[0] == 7)
-			sift_lru_release(a->p[0]);
+		switch (a->n[0])
+		{
+			case 0: HOLD_INTERRUPTS(); break;
+			case 1: RESUME_INTERRUPTS(); break;
+			case 2: SIFT_NOTE_BLOCK0_X((int) a->i[0]); break;
+			case 3: sift_struct_epoch_stats.reader_blocked++; break;
+			case 4: sift_struct_epoch_stats.replay_blocked++; break;
+			case 5: sift_struct_epoch_stats.meta_locks++; break;
+			case 6: sift_lru_hold(a->p[0]); break;
+			case 7: sift_lru_release(a->p[0]); break;
+		}
 	}
 	else if (op == 7)
 	{

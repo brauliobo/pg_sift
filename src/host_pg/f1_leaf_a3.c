@@ -56,16 +56,6 @@ sift_col_rel_poison(SiftColRel *r)
 #endif
 static SiftRing made_ring;
 uint32_t sift_r3_f1_made_ring_slot(void) { return SIFT_RING_SLOT(made_ring, 8); }
-typedef struct SiftF1APgReq
-{
-	void	   *p[12];
-	uint64		u64[6];
-	int64		i64[4];
-	double		f64[4];
-	uint32		u32[6];
-	int32		i32[6];
-	bool		b[6];
-} SiftF1APgReq;
 typedef struct VfyShell
 {
 	SiftErrCtx	errctx;

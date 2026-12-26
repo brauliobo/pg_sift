@@ -254,8 +254,6 @@ typedef struct StageSliceIter
 extern bool sift_stage_spilled(const SiftF2Stage *st, int part);
 extern const SiftF2StageSlice *sift_stage_next(const SiftF2Stage *st, StageSliceIter *it);
 extern int sift_f2_stage_collect_slices(const SiftF2Stage *st, int part_idx, SiftF2StageSlice **out, uint64 *total_rows_out, uint64 *est_bytes_out);
-struct SiftF2UniqueOrdered;
-extern void sift_f2_stage_merge_partition(SiftF2Stage *st, SiftF2Build *bs, int part_idx, struct SiftF2UniqueOrdered *unique);
 extern int	sift_f2_stage_merge_fanin(const SiftF2Stage *st, const SiftF2StageSlice *slices, int k, bool any_spilled);
 extern int	sift_f2_stage_own_fds(Size budget, int k);
 extern int	sift_f2_stage_reduce(SiftF2Stage *st, MemoryContext merge_cx, SiftF2StageSlice *slices, int k, int fanin, const bool *is_group_parent,

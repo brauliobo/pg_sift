@@ -34,7 +34,6 @@ typedef enum SiftCcKind
 	SIFT_CC_F8 = 2				/* keys of float8 values */
 } SiftCcKind;
 
-
 /* Node tags (one byte). 12..31 are reserved for new encodings, 32..255 for experiments; an unknown tag is ERRCODE_FEATURE_NOT_SUPPORTED. */
 #define SIFT_CCN_CONST		1
 #define SIFT_CCN_FORBIT		2
@@ -85,7 +84,6 @@ typedef struct SiftCcScanSum
 				l;
 } SiftCcScanSum;
 
-
 typedef enum SiftCcMode
 {
 	SIFT_CCM_AUTO = 0,			/* cascade + cost rule */
@@ -102,7 +100,6 @@ typedef struct SiftCcPolicy
 	uint16		encs;			/* bit (1 << tag) per allowed lightweight encoding when explicit_encs */
 	uint8		fast_decode;	/* a rule that picks: LZ4 (which decodes five times faster) unless zstd is a quarter smaller on a stream of at least SIFT_CC_ZSTD_MIN_RAW bytes, or half the size of a shorter one */
 } SiftCcPolicy;
-
 
 /*
  * Parses one policy: auto | none | lz4[:N] | zstd[:N] | ENC[+ENC...][+lz4|zstd[:N]] with ENC in for, delta, rle, dict, alp, scale. Returns NULL
@@ -200,8 +197,6 @@ typedef struct SiftCcScanTerms
 				benefit,
 				cost;
 } SiftCcScanTerms;
-extern void sift_cc_scan_terms(double z, double l, double raw, SiftCcScanTerms *t);
-extern bool sift_cc_scan_lz4(Size zlen, Size llen, Size rawlen);
 extern void sift_cc_encode_strs(StringInfo out, const uint32 *off, const char *bytes, uint32 n, const SiftCcPolicy *pol, SiftCcScan *scan);
 /* The same list, its bytes compressed with a dictionary of zstd (cdict: a handle of sift_colz_zstd_create_cdict) when that makes them at least a twentieth smaller; whether it did, out untouched when not */
 extern bool sift_cc_encode_strs_dict(StringInfo out, const uint32 *off, const char *bytes, uint32 n, const SiftCcPolicy *pol, const void *cdict);

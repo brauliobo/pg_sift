@@ -50,9 +50,6 @@ typedef struct SiftHrefHeap
 	void		(*hit) (void *ctx, const SiftL0HeapRef *ref, TransactionId xmin, uint32 cmin);	/* called with the tuple current, before the next fetch */
 } SiftHrefHeap;
 
-/* Fetches each reference (sorted, one for each address) and calls hit for those with a tuple: its inserter as a row keeps it (frozen, or the inserter of the reference), its command (0 unless the inserter is this transaction); returns the hits */
-extern uint32 sift_href_resolve(const SiftL0HeapRef *refs, uint32 n, const SiftHrefHeap *heap);
-
 #ifndef SIFT_HREF_STANDALONE
 
 #include "access/genam.h"
@@ -83,25 +80,12 @@ extern void sift_href_io_init(SiftHrefIo *h, Relation rel, uint32 part_id);
 extern void sift_href_io_spare_fill(SiftHrefIo *h);
 /* The spare and bare pages h did not use go back to the allocator */
 extern void sift_href_io_spare_release(SiftHrefIo *h);
-extern void sift_href_io_spare_abort(SiftHrefIo *h, uint32 holdoff);
 
 /*
  * The rows of the references: dropped as above, sorted by heap block, fetched through a read stream of the blocks, the columns of each tuple formed as the index's and added to rb
  * with the inserter and the command. snap NULL: a flush's resolution (every tuple a vacuum would keep). px: the pending deletes the snapshot sees (NULL: none). refs is consumed.
  */
 extern void sift_href_rows(Relation index, Snapshot snap, const SiftPendDelIndex *px, SiftL0HeapRef *refs, uint32 n, SiftRowBuf *rb, const bool *want_cols);
-
-extern void sift_href_stage_values(Relation index, SiftRowBuf *rb, const SiftRowBuf *staged, int *next, uint64 budget);
-
-/* Is the page the head of a slab of references */
-extern bool sift_l0_slab_is_href(Relation rel, uint64 part_id, BlockNumber blk);
-
-/* A slab was started in the partition: asks a worker to write it out as a part (nothing when no worker is there: a later write or a flush of the caller's does) */
-extern void sift_l0_slab_request_flush(Relation rel, uint64 part_id, const uint8 *key_lo);
-extern void sift_l0_slab_request_flush_ex(Relation rel, uint64 part_id, const uint8 *key_lo, bool wake_backoff);
-
-/* The references of the chain, oldest first, to offer to the VACUUM callback without a heap read (palloc'd) */
-extern SiftL0HeapRef *sift_l0_href_refs(Relation rel, uint64 part_id, BlockNumber tail, uint32 *n);
 
 #endif							/* !SIFT_HREF_STANDALONE */
 

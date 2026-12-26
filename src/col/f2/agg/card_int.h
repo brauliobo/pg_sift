@@ -103,7 +103,4 @@ sift_f2_card_view_alloc(uint32 ncols, uint32 nparts, uint32 nsample, MemoryConte
 	return fv;
 }
 
-extern bool sift_f2_card_shm_make_key(Relation rel, const CardRel *cr, bool is_table,
-									  const SiftPlanSnapshot *plan, bool has_l0, CardShmKey *out);
-
 #endif							/* SIFT_F2_AGG_CARD_INT_H */

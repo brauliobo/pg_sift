@@ -77,16 +77,6 @@ typedef enum SiftL0Append
 	SIFT_L0_MOVED
 } SiftL0Append;
 
-/* Appends the rows of the buffer as one batch of the partition; a chain that is full is flushed to an L0 part first (the micro-slab turns over); SIFT_L0_NO_ROOM when they do not fit one page */
-extern SiftL0Append sift_l0_slab_append(Relation rel, uint64 part_id, const uint8 *key_lo, const uint8 *key_hi, const SiftRowBuf *rows, const SiftPartSpec *spec, const SiftL0Bounds *bounds, volatile bool *committed);
-
-/*
- * The rows of an UPDATE that stay in a partition and the deletes of the rows they replace, under one partition lock and in one record: the tail of the slab and the tail of the pending deletes take them.
- * A partition that has no slab or no pending deletes yet gets the first page of each in that record and the one commit of the manifest that names them. Nothing is written when a tail has no
- * room, or the chain of pending deletes is long enough to be folded (SIFT_L0_NO_ROOM): the caller appends and deletes apart.
- */
-extern SiftL0Append sift_l0_slab_append_deleting(Relation rel, uint64 part_id, const uint8 *key_lo, const uint8 *key_hi, const SiftRowBuf *rows, const SiftL0Bounds *bounds, const SiftPendDelRec *dels, int ndel, volatile bool *committed);
-
 extern void sift_l0_bounds_set_keys(SiftL0Bounds *b, uint32 key_sig, const uint8 *lo, const uint8 *hi);
 extern SiftL0Bounds sift_l0_bounds_from_cells(const SiftPartSpec *spec, const uint8 *key, const SiftCell *cells);
 extern SiftL0Bounds sift_l0_bounds_empty_known(const SiftPartSpec *spec);
@@ -100,27 +90,13 @@ extern uint64 sift_l0_slab_rows(Relation rel, uint64 part_id, BlockNumber head);
 /* The stamp of the chain at head: one page header read for each page, no batch decoded */
 extern SiftChainStamp sift_l0_slab_stamp(Relation rel, uint64 part_id, BlockNumber head);
 
-/* The stamp and address envelope [tid_min, tid_max] of the rows in the slab at head (tid_max 0 when empty) */
-extern void sift_l0_slab_tid_bounds(Relation rel, uint64 part_id, BlockNumber head, const SiftPartSpec *spec, SiftChainStamp *stamp, uint64 *tid_min, uint64 *tid_max);
-
 /* Reads the rows of the chain at head into rb (its kinds are those of the columns): a chain of batches as they are, a chain of heap references as the rows of the tuples snap sees; returns true when the chain holds heap references; the pages of the chain are returned when asked */
 extern bool sift_l0_slab_read(Relation rel, uint64 part_id, BlockNumber head, SiftRowBuf *rb, const SiftPartSpec *spec, Snapshot snap, BlockNumber **pages, int *npages);
 extern bool sift_l0_slab_read_cols(Relation rel, uint64 part_id, BlockNumber head, SiftRowBuf *rb, const SiftPartSpec *spec, Snapshot snap, const bool *want_cols);
-extern bool sift_l0_slab_read_tid(Relation rel, uint64 part_id, BlockNumber head, SiftRowBuf *rb, const SiftPartSpec *spec, Snapshot snap, uint64 tid);
-
-/* Writes rb (the rows of the slab, in any order) as a sorted L0 part and commits it with the release of the pages of the chain, under the lock of the partition the caller holds; no part when rb is empty */
-
-/* Flushes a cold chain under the caller's partition lock, without routing any writers to shared shards. */
-extern bool sift_l0_slab_flush_cold(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPartSpec *spec, BlockNumber head, const uint64 *started);
-
-/* An invalid header denotes an empty slab on success. False means the write was deferred. */
-extern bool sift_l0_slab_write_part(Relation rel, uint64 part_id, const SiftPartSpec *spec, SiftRowBuf *rb, SiftPartDesc *d, const SiftPartAdmission *admission);
 
 /* Sorts the slab of the partition into an L0 part and commits it, the chain released; false when the partition has no slab (or, for _at, when its anchor is no longer expect_head) */
 extern bool sift_l0_slab_flush(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPartSpec *spec);
 extern bool sift_l0_slab_flush_at(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPartSpec *spec, BlockNumber expect_head);
 extern void sift_l0_slab_eff_limits(uint32 *max_pages, uint32 *flush_rows);
-extern void sift_l0_xlog_append(Relation rel, Buffer buf, uint64 gen, uint32 part_id, BlockNumber prev_blk,
-								uint16 chain_pages, uint32 chain_rows, uint16 page_flags, bool is_new, bool seal, const char *batch);
 
 #endif							/* SIFT_L0_SLAB_H */

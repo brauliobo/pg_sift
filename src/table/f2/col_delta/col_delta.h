@@ -22,12 +22,6 @@ typedef struct SiftColDeltaPlan
 	SiftColDeltaCol cols[SIFT_COL_DELTA_MAX_COLS_PER_REC];
 } SiftColDeltaPlan;
 
-/* loc: the row as sift_f2_locate_cached found it; old and new: the row now and as the UPDATE leaves it */
-extern void sift_col_delta_plan(Relation rel, SiftF2Store *store, const SiftF2Loc *loc, TupleTableSlot *old, TupleTableSlot *new, SiftColDeltaPlan *plan);
-
-/* Encodes the planned record and stages it for the (sub)transaction; the row lock's mark is the caller's. A stage the record would fill is written first, so a fallback never moves the row being updated */
-extern void sift_col_delta_stage_plan(Relation rel, const SiftColDeltaPlan *plan, CommandId cid);
-
 /* The stage's host hook (SiftTxnStage.host_event): rolls back, hands over, normalizes and writes the records */
 extern void sift_col_delta_stage_event(Relation rel, SiftTxnStage *st, SiftStageEvent ev, SubTransactionId sub, SubTransactionId parent);
 
@@ -40,9 +34,6 @@ extern void sift_col_delta_chain_out_free(SiftColDeltaChainOut *o);
 extern SiftColDeltaChainOut *sift_col_delta_chain_out_begin(Relation rel, const SiftPartitionEntry *entry, SiftColDeltaAnchor *anchor);
 extern void sift_col_delta_chain_out_feed(SiftColDeltaChainOut *o, const SiftColDeltaCompactPlan *plan, const SiftColDeltaPageSource *src, FullTransactionId next,
 										  const SiftColDeltaRemap *remap);
-
-/* The entry of a partition as the manifest has it now */
-extern SiftPartitionEntry sift_col_delta_fresh_entry(Relation rel, uint64 part_id, const uint8 *key_lo);
 
 /* The parts of the entry that hold a record a compaction at the horizon would fold, added to gens (no duplicate); the new count. VACUUM names them to the compaction */
 extern int	sift_col_delta_fold_gens(Relation rel, const SiftPartitionEntry *entry, const SiftPartDesc *parts, int nparts, FullTransactionId horizon, bool fold_short, uint64 *gens, int ngens);
@@ -84,8 +75,6 @@ extern void sift_col_delta_scan_attach(SiftColDeltaScan *ds, const SiftPartition
 
 /* The patches of the granule the scan's snapshot sees, NULL for none: the map of the part is read once for the scan and stays while its granules change; the granule is not touched */
 extern const SiftColDeltaGranMap *sift_col_delta_scan_granule(SiftColDeltaScan *ds, const SiftPartitionEntry *entry, const SiftF2PartPin *pin, uint32 granule_id);
-extern bool sift_col_delta_scan_point(SiftColDeltaScan *ds, const SiftPartitionEntry *entry, const SiftF2GranuleBuf *gb, uint64 manifest_ver, const SiftColDeltaGranMap **map);
-extern const SiftColDeltaGranMap *sift_col_delta_scan_map(SiftColDeltaScan *ds, const SiftPartitionEntry *entry, const SiftF2GranuleBuf *gb);
 
 /* The map the last sift_col_delta_scan_map read from, which owns the granule map it returned: a holder that outlives the next call takes a reference of it */
 extern SiftColDeltaPartMap *sift_col_delta_scan_part_map(const SiftColDeltaScan *ds);
@@ -152,12 +141,8 @@ extern void sift_col_delta_watch_release(SiftColDeltaWatchRead *r);
 extern SiftColDeltaWriters sift_col_delta_writers_of(Relation rel, const SiftF2Loc *loc, uint64 tid, const SiftColDeltaOps *ops);
 /* The writer and the command of the latest patch of the row that its writer did not abort */
 
-/* A modify of the row: what its latest patch makes of it for the statement cid and the snapshot, and the acknowledgement of EvalPlanQual */
-extern SiftColDeltaVerdict sift_col_delta_modify_verdict(Relation rel, const SiftF2Loc *loc, uint64 tid, CommandId cid, Snapshot snap);
 extern SiftColDeltaLast sift_col_delta_latest_of(Relation rel, const SiftF2Loc *loc, uint64 tid);
 
-/* VACUUM: the oldest writer of the chain of the entry (invalid with none), the removal of a chain that holds nothing a snapshot could need (a chain that holds some is rewritten onto fewer pages), and the check of the manifest */
-extern FullTransactionId sift_col_delta_min_xid(Relation rel, const SiftPartitionEntry *entry);
 typedef struct SiftColDeltaGc
 {
 	bool		gone;

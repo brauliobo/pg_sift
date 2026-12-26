@@ -71,15 +71,6 @@ typedef struct SiftScopeListCubeCell
 
 struct SiftScopeMeta;
 struct SiftScopeSection;
-typedef struct SiftScopeListCubeBuilder SiftScopeListCubeBuilder;
-
-extern SiftScopeListCubeBuilder *sift_slc_builder_new(const SiftScopeListCubeGroup *groups, uint16 ngroups);
-extern void sift_slc_builder_free(SiftScopeListCubeBuilder *b);
-extern void sift_slc_builder_invalidate(SiftScopeListCubeBuilder *b, uint8 group_idx);
-extern void sift_slc_builder_add(SiftScopeListCubeBuilder *b, uint8 group_idx, int64 scope_key, int32 month,
-								 const char *const *strs, const uint32 *str_lens, const bool *str_nulls,
-								 const double *vals, const bool *val_nulls);
-extern bool sift_slc_builder_finish(SiftScopeListCubeBuilder *b, StringInfo out);
 
 extern bool sift_slc_merge(const struct SiftScopeMeta *const *src, uint32 nsrc, StringInfo out);
 extern bool sift_slc_read_header(const struct SiftScopeSection *sec, SiftScopeListCubeHdr *hdr,

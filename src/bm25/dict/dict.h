@@ -98,17 +98,8 @@ typedef struct SiftDictIdx64
  */
 typedef struct SiftDictWriter SiftDictWriter;
 
-extern SiftDictWriter *sift_dict_writer_begin_fmt(SiftStreamWriter *sw, bool packed, bool pos2, bool fmt64, SiftSpoolPool *pool, SiftSpoolArena *arena);
-extern void sift_dict_add(SiftDictWriter *w, const char *term, int len, const SiftTermInfo *info);
-
-/* Writes DICT then DICTIDX then the root array (and FST in Format 2.1) into sw; fills the header fields */
-extern void sift_dict_writer_finish(SiftDictWriter *w, SiftSegHeaderData *hdr);
-
 /* Reader, opened per segment by sift_seg_open() (allocates in mcxt) */
 typedef struct SiftDict SiftDict;
-
-extern SiftDict *sift_dict_open_fmt(SiftStreamReader *sr, const SiftSegHeaderData *hdr, bool fmt64, MemoryContext mcxt);
-extern bool sift_dict_lookup(SiftDict *d, const char *term, int len, SiftTermInfo *info);
 
 /*
  * Visits terms in [lo, hi) (lo NULL = from the start, hi NULL = unbounded)

@@ -9,12 +9,7 @@
 
 #include "col/shred/shred.h"
 
-/* A native array of an element type sift_shred_array_elem_ok as the next value, a list */
-extern void sift_shred_array(SiftShred *sh, ArrayType *arr);
 extern bool sift_shred_array_elem_ok(Oid elem);
-
-/* A whole document: sift_shred_begin, the value, sift_shred_finish */
-extern void sift_shred_jsonb(SiftShred *sh, Jsonb *jb);
 
 /*
  * The recheck of a row: a row whose document holds a value a typed leaf cannot store is shredded again as the SQL
@@ -44,9 +39,6 @@ typedef struct SiftShredRecheck
 	int			poison_grp;		/* the value just read raised in a group read as a whole (SRG_RECORDSET): its list is OVERFLOW; -1: none */
 	MemoryContext err_cx;
 } SiftShredRecheck;
-
-/* sift_shred_value with the recheck: rc->err is reset by the caller (sift_shred_recheck_begin) */
-extern void sift_shred_value_rc(SiftShred *sh, Jsonb *jb, SiftShredRecheck *rc);
 
 /* SiftShred.pay_fn of a jsonb walk: the value (a JsonbValue) as a palloc'd jsonb datum */
 extern const char *sift_shred_pay_jsonb(const void *ev, uint32 *len);

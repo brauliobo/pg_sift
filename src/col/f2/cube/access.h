@@ -85,9 +85,6 @@ sift_scope_write_pad(SiftScopeWrite *out)
 	sift_scope_write(out, &zero, (8 - (out->len & 7)) & 7);
 }
 
-/* 64-bit Layer B offset helpers (object.c / inline) */
-extern uint64 sift_scope_l0_cube_off(const SiftScopeMeta *m, uint32 slice_id, const SiftScopeL0SliceEntry *slice);
-
 static inline uint64
 sift_scope_l2_base(const SiftScopeL2Root *r)
 {

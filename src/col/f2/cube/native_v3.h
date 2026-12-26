@@ -38,7 +38,6 @@ sift_v3_key_is_part_local(const SiftScopeMeta *m, uint32 key_ord)
 	return sift_scope_is_native_v3(m) && key_ord < m->hdr.nkeys &&
 		(sift_scope_root_at(m, key_ord, &(SiftScopeL2Root) {0})->flags & SIFT_L2_PART_LOCAL) != 0;
 }
-extern bool sift_v3_route_read_hdr(const SiftScopeMeta *m, ScopeKeyPartRouteHdr *hdr);
 extern void sift_v3_route_key_range(const SiftScopeMeta *m, const ScopeKeyPartRouteHdr *hdr,
 									uint32 key_ord, uint32 *lo_out, uint32 *hi_out);
 extern bool sift_v3_key_cube_needs(const SiftScopeMeta *m, uint32 key_ord, int32 month,

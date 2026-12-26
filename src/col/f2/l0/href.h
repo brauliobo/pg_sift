@@ -75,44 +75,4 @@ extern void sift_l0_href_seal(char *pg);
 /* The full id of an inserter of a page written now */
 extern FullTransactionId sift_l0_href_fxid(TransactionId xid);
 
-struct SiftL0PageIO;
-
-/* A chain of one page holding refs[0..n) (n <= 676), a full image in the record the caller opened: the block; nothing is sealed */
-extern BlockNumber sift_l0_href_first(const struct SiftL0PageIO *io, const SiftL0HeapRef *refs, uint32 n);
-
-/*
- * Appends refs[0..n) to the chain whose open tail is tail: the references the tail has room for, then new pages (a full image each, the full tail sealed in the same record), at most
- * SIFT_L0_REC_PAGES pages to a record and as many records as it takes. Returns the new tail: the caller commits it where the chain is anchored when it is not tail.
- */
-extern BlockNumber sift_l0_href_chain_append(const struct SiftL0PageIO *io, BlockNumber tail, const SiftL0HeapRef *refs, uint32 n);
-
-/* Every reference of the chain from tail, oldest first (palloc); NULL result with *why set when a page is not one of the chain, *bad_blk the page */
-extern SiftL0HeapRef *sift_l0_href_chain_read(const struct SiftL0PageIO *io, BlockNumber tail, uint32 *n, BlockNumber **pages, uint32 *npages, const char **why, BlockNumber *bad_blk);
-
-struct SiftL0ShardCtx;
-struct SiftL0GroupCommit;
-
-/*
- * Submits refs[0..n) to shard `shard` of the partition through the group commit: the writers of one shard that arrive together are one lock of the tail and one record
- *. SIFT_L0_GC_STALE (a flush changed the anchor under the writer: read the manifest entry again) is returned with *applied the references placed before it: the caller
- * resubmits refs + *applied; so is SIFT_L0_GC_NO_PAGES (the apply had no pages for the successors of a full tail: the caller fills its spare pages first).
- */
-extern uint32 sift_l0_href_submit(struct SiftL0GroupCommit *gc, const struct SiftL0ShardCtx *ctx, const RelFileLocator *loc, uint64 part_id, uint32 shard,
-								  BlockNumber anchor, const SiftL0HeapRef *refs, uint32 n, uint32 *applied);
-
-#ifndef SIFT_HREF_STANDALONE
-
-/*
- * Appends the references to the chain of the partition (a first page and the manifest entry that names it when there is none) under the lock of the partition, the tail anchored in the
- * entry; when flush_cold is true and n < SIFT_L0_MICRO_MIN, a full cold chain of references is flushed first. SIFT_L0_NO_ROOM, with nothing written, when the partition's slab is a
- * directory, a chain of batches, or the cold chain has no room without flushing: the caller writes a part or a batch.
- */
-extern SiftL0Append sift_l0_href_append(Relation rel, uint64 part_id, const uint8 *key_lo, const uint8 *key_hi, const SiftL0HeapRef *refs, uint32 n, const SiftPartSpec *spec, const SiftL0Bounds *bounds, bool flush_cold);
-
-/* The references of an UPDATE that stay in a partition and the deletes of the rows they replace, in one record of the tail of the chain and the tail of the pending deletes; SIFT_L0_NO_ROOM, with nothing written, when a tail has no room */
-extern SiftL0Append sift_l0_href_append_deleting(Relation rel, uint64 part_id, const uint8 *key_lo, const uint8 *key_hi, const SiftL0HeapRef *refs, uint32 n, const SiftL0Bounds *bounds, const SiftPendDelRec *dels,
-												 int ndel);
-
-#endif							/* !SIFT_HREF_STANDALONE */
-
 #endif							/* SIFT_L0_HREF_H */

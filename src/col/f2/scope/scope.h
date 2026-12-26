@@ -122,20 +122,19 @@ extern SiftF2Scope *sift_f2_scope_open_storage(const SiftScopeStorage *storage, 
 											uint32 nkeys, SiftKeyMap *km, SiftMeasMask measures, uint32 dim_mask, const List *maps, SiftScopeSpan span,
 											bool distinct, bool complete_maps, bool dim_bins);
 extern SiftScopeNeedMask sift_f2_scope_need(const SiftF2Scope *sc);
-/* The cube of key for the rows whose time is in [lo, hi), a part of one UTC month, under the pairs as they are now: exact for every aggregate whatever was deleted, moved or added (a minimum or maximum that the rows left out may have held is read from the rows of the window). false: the key has no row in it */
+
+/* The ring (0: the time leaf) of an opened summary whose order leaf is the column col, -1 when it has none */
+extern int	sift_f2_scope_ring_of(const SiftF2Scope *sc, int col);
+/* Can the column be the order of a ring (a timestamp, a date or an integer), and can its NULLs be told from its values for a query that keeps the NULL rows of scope ord */
+extern bool sift_f2_scope_ring_eligible(Relation rel, int col);
+extern bool sift_f2_scope_excl_ok(Relation rel, int ord, int col);
+
 /* The query reads no dim and no distinct set: the day blocks serve its windows, as cubes of measures only (sift_scube_flatten_leaves) */
 static inline bool
 sift_f2_scope_flat_need(const SiftScopeQueryNeeds *q)
 {
 	return q->has_need && q->need.dim_mask == 0 && !q->distinct;
 }
-
-extern bool sift_f2_scope_window_cube(SiftF2Scope *sc, int64 key, const SiftScopeQueryNeeds *q, int64 lo, int64 hi, SiftScopeCubeAcc *out);
-/* The ring (0: the time leaf) of an opened summary whose order leaf is the column col, -1 when it has none */
-extern int	sift_f2_scope_ring_of(const SiftF2Scope *sc, int col);
-/* Can the column be the order of a ring (a timestamp, a date or an integer), and can its NULLs be told from its values for a query that keeps the NULL rows of scope ord */
-extern bool sift_f2_scope_ring_eligible(Relation rel, int col);
-extern bool sift_f2_scope_excl_ok(Relation rel, int ord, int col);
 
 /* One value of a leaf of a row: what the leaf holds (INT: i, F4 and F8: f, STR: s and len), isnull, and the tag of a value it could not hold (a NULL cell with a tag is not NULL, the heap has the value) */
 typedef struct SiftF2ScopeCell

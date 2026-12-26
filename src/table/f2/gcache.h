@@ -14,7 +14,6 @@
 
 /* The lazy granule of the part pin, from the cache or read now; a reference the caller gives back with sift_f2_gbuf_unref */
 extern SiftF2GranuleBuf *sift_f2_gcache_get(Relation rel, SiftF2Store *store, SiftF2PartPin *pin, uint32 g);
-extern bool sift_f2_gcache_has(Relation rel, SiftF2Store *store, SiftF2PartPin *pin, uint32 g);
 
 /* A frame a reader keeps of one column (sift_f2_gcache_frame_new, palloc'd in cx, given back with sift_f2_gcache_frame_free) */
 typedef struct SiftF2Frame SiftF2Frame;
@@ -45,8 +44,5 @@ typedef struct SiftF2PackedTry
 	uint64		manifest_ver;
 	bool		found;
 } SiftF2PackedTry;
-
-/* The cached granule, row and partition for a TID, including rows still in a micro-slab. */
-extern bool sift_f2_locate_cached_read(Relation rel, SiftF2Store *store, uint64 tid, SiftF2Loc *loc);
 
 #endif							/* SIFT_TBL_F2_GCACHE_H */

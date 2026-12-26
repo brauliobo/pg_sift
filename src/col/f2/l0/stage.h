@@ -162,14 +162,6 @@ extern void sift_stage_host_staged(SiftTxnStage *st, uint64 bytes);
 /* The host holds bytes now after a subtransaction rolled back what it staged: no stage is written for it (the stages of the transaction are walked, and the write that failed may be what is rolled back) */
 extern void sift_stage_host_dropped(SiftTxnStage *st, uint64 bytes);
 
-/* Stages a row: routed to its partition by key (the 40 bytes of core/range.h); flushes the stage when it is over work_mem (a bulk stage: see above) */
-extern bool sift_stage_take_update(SiftTxnStage *st, uint64 tid, SiftStageBy *by);
-extern void sift_stage_add(Relation rel, SiftTxnStage *st, const uint8 *key, uint64 tid, SiftStageBy by, const SiftCell *cells, const SiftCell *const *elem);
-
-/* n rows staged as sift_stage_add does each: keys[i] and tids[i] of the row whose spec.ncols cells are the i-th group of cells (no elements) */
-extern void sift_stage_add_batch(Relation rel, SiftTxnStage *st, int n, const uint8 (*keys)[SIFT_BOUND_BYTES], const uint64 *tids, SiftStageBy by, const SiftCell *cells,
-								const SiftCell *const *elem);
-
 /*
  * Stages the delete of a row of the index (track_changes): held in memory until the transaction is about to commit, when the deletes are written for the partitions after the rows
  * (col/delete.h) under the (sub)transaction and the command that deleted (by): a delete the transaction rolls back, or one of an aborted subtransaction, was never written. A transaction that stages more than
@@ -177,36 +169,13 @@ extern void sift_stage_add_batch(Relation rel, SiftTxnStage *st, int n, const ui
  */
 extern void sift_stage_delete(SiftTxnStage *st, const uint8 *key, uint64 tid, SiftStageBy by);
 
-/* The delete of a row whose speculative insertion was undone after the stage wrote it: dead to every snapshot at once, even a dirty one (xmax FrozenTransactionId) */
-extern void sift_stage_delete_spec_abort(SiftTxnStage *st, const uint8 *key, uint64 tid);
-
-/* Takes a row that is still in memory out of the stage, with nothing written; false when it is not there (a flush wrote it) */
-extern bool sift_stage_cancel_insert(SiftTxnStage *st, uint64 tid);
-
-/* The delete of the version an UPDATE replaced: written as the pair of SIFT_PD_TID_UPDATED and SIFT_PD_TID_SUCC (col/pend_del.h) that tells a transaction waiting for the row where it went */
-extern void sift_stage_delete_update(SiftTxnStage *st, const uint8 *key, uint64 old_tid, uint64 new_tid, SiftStageBy by);
-
 /* The delete of the address the transaction still holds in memory (not one it has written): true with who deleted it, when, and the version that replaced it */
 extern bool sift_stage_find_delete(Relation rel, uint64 tid, TransactionId *xmax, CommandId *cmax, bool *has_succ, uint64 *succ);
 
 /* The open subtransaction whose staged delete deletes tid, InvalidSubTransactionId where none is staged */
 extern SubTransactionId sift_stage_delete_sub(const SiftTxnStage *st, uint64 tid);
 
-/* The row the transaction staged at the address and did not write yet: true with its inserter and command */
-extern bool sift_stage_find_insert(Relation rel, uint64 tid, TransactionId *xmin, CommandId *cmin);
-
-/* The row staged at the address is dropped, as if it had never been staged: false when it is not in memory (the stage was written since). Only a row nothing has read yet may go: the new version of an UPDATE the same statement made */
-extern bool sift_stage_cancel_tid(SiftTxnStage *st, uint64 tid);
-
-/* The addresses the snapshot sees deleted by what the transaction staged for the relation, ascending (NULL: none) */
-extern void sift_stage_stream_dead(Relation rel, Snapshot snap, void (*emit) (void *, uint64 *, int), void *arg);
 extern uint64 *sift_stage_dead(Relation rel, Snapshot snap, int *n);
-
-/* The records the host staged (column deltas) are written, when there are any: a read of the relation starting again sees them in place */
-extern void sift_stage_flush_host_pending(Relation rel);
-
-/* Does the transaction hold in memory, not yet written, a row at an address of lo to hi */
-extern bool sift_stage_holds_in(Relation rel, uint64 lo, uint64 hi);
 
 /* held[i] is set for each tids[i] that is a row the transaction staged: its insert is not in the relation yet */
 extern void sift_stage_rows_among(Relation rel, const uint64 *tids, int n, bool *held);
@@ -216,21 +185,13 @@ extern const SiftTxnStage *sift_stage_peek(Relation rel);
 
 /* Writes everything the transaction staged for the relation; the rows staged afterwards start a new stage */
 extern void sift_stage_flush(Relation rel);
-/* Records that the relation changed its leaf layout in the current (sub)transaction: staged rows flush as self-describing parts instead of L0 slabs until commit or abort */
-extern void sift_stage_note_uncommitted_layout(Relation rel);
 #ifdef SIFT_TESTING
 extern uint64 sift_stage_flushes;
 extern uint64 sift_stage_sub_scans;		/* the stages whose rows and deletes the end of a subtransaction read */
 #endif
 
-/* The same with the deletes too: the workers of a parallel scan have no stage, so what the leader deleted must be on disk for them */
-extern void sift_stage_flush_with_deletes(Relation rel);
-
 /* Writes everything the transaction staged, for every relation: before a worker, which has no stage of its own, reads the indexes */
 extern void sift_stage_flush_all(void);
-
-/* The stage of the file of the relation goes with what it holds (the index was built again: what was staged is in the heap the build read); nothing when there is none */
-extern void sift_stage_discard(Relation rel);
 
 /* A number that changes when a stage is made or goes: what keeps a pointer to a stage knows it is still the one of the transaction */
 extern uint64 sift_stage_epoch(void);

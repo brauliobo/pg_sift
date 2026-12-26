@@ -407,35 +407,15 @@ extern uint64 sift_agg_par_share(const SiftAggParDsmHdr *hdr);
 extern SiftAggParRun *sift_agg_par_run_new(SiftAggParDsmHdr *hdr, const SiftAggParEngine *eng, SiftAggTopKRun *topk);
 /* The next finished group of this participant, false when it has no more; the first call runs the scan */
 extern bool sift_agg_par_next(SiftAggParRun *r, Datum *values, bool *isnull);
-/* The next group of a final state, or with a heap every group of it offered there (false at once) */
-extern bool sift_agg_par_local_next(SiftAggParRun *r, void *local, Datum *values, bool *isnull);
 extern uint64 sift_agg_par_local_cap(const void *env, uint64 budget);
-/* Leaves the barrier if this participant is still at it, publishes its counters, frees it */
-extern void sift_agg_par_run_publish(const SiftAggParRun *r);
 extern void sift_agg_par_run_end(SiftAggParRun *r);
-/* Runs body, so that an error in it or the exit of the process leaves the barrier of the others at once, not waiting for this participant */
-extern void sift_agg_par_guarded(SiftAggParRun *r, void (*body) (SiftAggParRun *r));
 
-/* the pieces the strategies share (agg/par/scan.c) */
-extern int	sift_agg_par_attach(SiftAggParRun *r);
-extern void sift_agg_par_leave(SiftAggParRun *r);
 extern void sift_agg_par_scan(SiftAggParRun *r, void (*relief) (void *r));
 #ifdef SIFT_TESTING
 extern void sift_agg_test_checkpoint(const SiftAggParRun *r, bool handoff);
 #endif
 extern void sift_agg_par_export(SiftAggParRun *r);
-extern void sift_agg_par_export_plain(SiftAggParRun *r);
 extern void sift_agg_par_finish_stages(SiftAggParRun *r);
-extern void sift_agg_par_merge_part(SiftAggParRun *r, void *into, uint32 part);
 extern void sift_agg_par_merge_part_keep(SiftAggParRun *r, void *into, uint32 part, bool keep);
-extern void sift_agg_par_check_overflow(SiftAggParRun *r);
-extern bool sift_agg_par_claim_part(SiftAggParRun *r, uint32 *part);
-extern uint32 sift_agg_par_barrier_event(void);
-
-/* the strategies (agg/par/twostage.c, agg/par/radix_run.c) */
-extern bool sift_agg_par_two_stage_next(SiftAggParRun *r, Datum *values, bool *isnull);
-extern bool sift_agg_par_radix_next(SiftAggParRun *r, Datum *values, bool *isnull);
-extern bool sift_agg_par_dist_next(SiftAggParRun *r, Datum *values, bool *isnull);
-extern bool sift_agg_par_emit_parts(SiftAggParRun *r, Datum *values, bool *isnull);
 
 #endif							/* SIFT_AGG_PAR_PAR_H */

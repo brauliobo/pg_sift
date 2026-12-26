@@ -161,32 +161,27 @@ f2s_lock_heap_nowait(Relation index, Oid *heap_oid_out, Relation *heap_out, bool
 }
 
 static List *
+f2s_add_nonnull(List *pred, Relation rel, AttrNumber att)
+{
+	Form_pg_attribute f;
+	NullTest   *nt;
+
+	if (att <= 0)
+		return pred;
+	f = TupleDescAttr(rel->rd_att, att - 1);
+	nt = makeNode(NullTest);
+	nt->arg = (Expr *) makeVar(1, att, f->atttypid, f->atttypmod, f->attcollation, 0);
+	nt->nulltesttype = IS_NOT_NULL;
+	nt->location = -1;
+	return lappend(pred, nt);
+}
+
+static List *
 f2s_pred_with_nonnull(Relation rel, Relation ix, AttrNumber key, AttrNumber cover)
 {
-	List	   *pred = RelationGetIndexPredicate(ix);
-	AttrNumber	atts[2] = {key, cover};
+	List	   *pred = f2s_add_nonnull(RelationGetIndexPredicate(ix), rel, key);
 
-	if (atts[0] > 0)
-	{
-		Form_pg_attribute f = TupleDescAttr(rel->rd_att, atts[0] - 1);
-		NullTest   *nt = makeNode(NullTest);
-
-		nt->arg = (Expr *) makeVar(1, atts[0], f->atttypid, f->atttypmod, f->attcollation, 0);
-		nt->nulltesttype = IS_NOT_NULL;
-		nt->location = -1;
-		pred = lappend(pred, nt);
-	}
-	if (atts[1] > 0)
-	{
-		Form_pg_attribute f = TupleDescAttr(rel->rd_att, atts[1] - 1);
-		NullTest   *nt = makeNode(NullTest);
-
-		nt->arg = (Expr *) makeVar(1, atts[1], f->atttypid, f->atttypmod, f->attcollation, 0);
-		nt->nulltesttype = IS_NOT_NULL;
-		nt->location = -1;
-		pred = lappend(pred, nt);
-	}
-	return pred;
+	return f2s_add_nonnull(pred, rel, cover);
 }
 
 static void
@@ -783,57 +778,59 @@ f2s_op_b_exec(uint32 op, uint64 s, F2ScopeArgs *a)
 	}
 	else if (op == 40)
 	{
-		if (s == 0)
-			*(SiftXlog *) a->p[1] = sift_xlog_start((Relation) a->p[0]);
-		else if (s == 1)
+		switch (s)
 		{
-			SiftXlog   *x = (SiftXlog *) a->p[0];
+			case 0: *(SiftXlog *) a->p[1] = sift_xlog_start((Relation) a->p[0]); break;
+			case 1:
+			{
+				SiftXlog   *x = (SiftXlog *) a->p[0];
 
-			a->p[2] = sift_xlog_register(x, sift_blk_read((Relation) a->p[1], (BlockNumber) a->u[1], SIFT_BUF_LOCK_EXCLUSIVE), 0);
-			a->p[3] = BufferGetPage(x->buf[x->n - 1]);
-		}
-		else if (s == 2)
-		{
-			const SiftPart *pt = (const SiftPart *) a->p[2];
+				a->p[2] = sift_xlog_register(x, sift_blk_read((Relation) a->p[1], (BlockNumber) a->u[1], SIFT_BUF_LOCK_EXCLUSIVE), 0);
+				a->p[3] = BufferGetPage(x->buf[x->n - 1]);
+				break;
+			}
+			case 2:
+			{
+				const SiftPart *pt = (const SiftPart *) a->p[2];
 
-			sift_page_expect((Relation) a->p[0], (Page) a->p[1], (BlockNumber) a->u[1], (uint16) a->u[2], pt->hdr.part_gen, pt->hdr.part_id);
-		}
-		else if (s == 3)
-			a->u[1] = sift_page_sum_ok((Page) a->p[0]);
-		else if (s == 4)
-			sift_page_seal((Page) a->p[0]);
-		else if (s == 5)
-			sift_xlog_done((SiftXlog *) a->p[0]);
-		else if (s == 6)
-			sift_xlog_catch_release((SiftXlog *) a->p[0], (uint32) a->u[1], InvalidBuffer);
-		else if (s == 7)
-			a->u[2] = sift_part_page_block((const SiftPart *) a->p[0], (uint32) a->u[1]);
-		else if (s == 8)
-		{
-			a->p[1] = SiftPageGetData((Page) a->p[0]);
-			a->u[1] = SiftPageGetUsed((Page) a->p[0]);
-		}
-		else if (s == 9)
-		{
-			SiftXlog   *x = (SiftXlog *) a->p[0];
-			int			idx = (int) a->i[0];
+				sift_page_expect((Relation) a->p[0], (Page) a->p[1], (BlockNumber) a->u[1], (uint16) a->u[2], pt->hdr.part_gen, pt->hdr.part_id);
+				break;
+			}
+			case 3: a->u[1] = sift_page_sum_ok((Page) a->p[0]); break;
+			case 4: sift_page_seal((Page) a->p[0]); break;
+			case 5: sift_xlog_done(a->p[0]); break;
+			case 6: sift_xlog_catch_release(a->p[0], (uint32) a->u[1], InvalidBuffer); break;
+			case 7: a->u[2] = sift_part_page_block((const SiftPart *) a->p[0], (uint32) a->u[1]); break;
+			case 8:
+			{
+				a->p[1] = SiftPageGetData((Page) a->p[0]);
+				a->u[1] = SiftPageGetUsed((Page) a->p[0]);
+				break;
+			}
+			case 9:
+			{
+				SiftXlog   *x = (SiftXlog *) a->p[0];
+				int			idx = (int) a->i[0];
 
-			a->u[1] = BufferGetBlockNumber(x->buf[idx]);
-			a->p[1] = x->page[idx];
-			a->p[2] = BufferGetPage(x->buf[idx]);
-		}
-		else if (s == 10)
-		{
+				a->u[1] = BufferGetBlockNumber(x->buf[idx]);
+				a->p[1] = x->page[idx];
+				a->p[2] = BufferGetPage(x->buf[idx]);
+				break;
+			}
+			case 10:
+			{
 #ifdef SIFT_TESTING
-			MemoryContext vcx = sift_mem_allocset_create(CurrentMemoryContext, "sift fast_flip crc verify");
-			MemoryContext ocx = MemoryContextSwitchTo(vcx);
-			uint64		vl = 0;
-			void	   *vb = sift_part_read_section((Relation) a->p[0], sift_part_open((Relation) a->p[0], (BlockNumber) a->u[1], a->u[2], 0), SEC_SCOPE_HDR, &vl);
+				MemoryContext vcx = sift_mem_allocset_create(CurrentMemoryContext, "sift fast_flip crc verify");
+				MemoryContext ocx = MemoryContextSwitchTo(vcx);
+				uint64		vl = 0;
+				void	   *vb = sift_part_read_section((Relation) a->p[0], sift_part_open((Relation) a->p[0], (BlockNumber) a->u[1], a->u[2], 0), SEC_SCOPE_HDR, &vl);
 
-			SIFT_INVARIANT(vb != NULL && vl == a->u[3], "in-place fast_flip: full-section CRC32C verification failed");
-			MemoryContextSwitchTo(ocx);
-			MemoryContextDelete(vcx);
+				SIFT_INVARIANT(vb != NULL && vl == a->u[3], "in-place fast_flip: full-section CRC32C verification failed");
+				MemoryContextSwitchTo(ocx);
+				MemoryContextDelete(vcx);
 #endif
+				break;
+			}
 		}
 	}
 }

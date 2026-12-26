@@ -14,19 +14,6 @@ typedef struct SiftScanWork
 	Size		peak;
 } SiftScanWork;
 
-struct SiftPlanSnapshot;
 typedef struct SiftTblF2Page SiftTblF2Page;
-struct SiftColDeltaScan;
-
-extern SiftTblF2Page *sift_tbl_f2_scan_page(TableScanDesc scan, bool create);
-extern SiftTblF2Page *sift_tbl_f2_page_open(TableScanDesc scan, SiftF2Store *store, SiftTblVis *vis, struct SiftColDeltaScan *delta,
-										   MemoryContext parent, MemoryContext rowcx);
-extern void sift_tbl_f2_page_end(SiftTblF2Page *pg);
-
-extern BlockNumber sift_tbl_f2_nvblocks_clamped(Relation rel);
-extern const struct SiftPlanSnapshot *sift_tbl_f2_scan_page_view(TableScanDesc scan, MemoryContext *owner);
-extern SiftF2Store *sift_tbl_f2_scan_page_store(TableScanDesc scan);
-extern void sift_tbl_f2_scan_page_load(TableScanDesc scan, BlockNumber vblock, const OffsetNumber *offsets, int noffsets);
-extern bool sift_tbl_f2_scan_page_emit(TableScanDesc scan, TupleTableSlot *slot);
 
 #endif

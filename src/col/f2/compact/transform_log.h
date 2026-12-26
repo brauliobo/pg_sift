@@ -328,8 +328,6 @@ extern void sift_transform_preagg_caps(Relation rel, bool *need_str_dicts, bool 
 extern bool sift_transform_inline_ok(Relation rel, bool need_bridge, const char *inputs, Size stride, int nold);
 extern void *sift_transform_encode_inline(SiftTransformDraft *d, uint32 ngranules, uint64 *len_out);
 extern bool sift_transform_read_part_event(Relation rel, const SiftPart *part, SiftTransformEventView *out);
-extern bool sift_transform_read_cached_part_event(Relation rel, uint64 part_gen, BlockNumber header_blk,
-												  SiftTransformEventView *out);
 extern int	sift_transform_collect_inline_inputs(Relation rel, const char *inputs, Size stride, int nold, SiftTransformDraft **out_drafts);
 struct SiftColMetaPageData;
 extern bool sift_transform_find_lineage_ref(Relation rel, const struct SiftColMetaPageData *meta, SiftManifestScopeRef *out);
@@ -366,12 +364,6 @@ extern void sift_transform_abort(Relation rel, SiftTransformPrepared *prep);
 
 extern bool sift_transform_read_root(Relation rel, SiftTransformRootView *out);
 extern void sift_transform_root_free(SiftTransformRootView *v);
-extern bool sift_transform_parse_root_bytes(Relation rel, uint64 gen, void *raw, uint64 len, SiftTransformRootView *out);
-extern bool sift_transform_root_cache_lookup(Relation rel, const struct SiftColMetaPageData *meta,
-											 SiftManifestScopeRef *ref_out, SiftTransformRootView *out,
-											 SiftExtent **ext_out, int *next_out, bool *found_ref_out);
-extern bool sift_transform_root_cache_lookup_part(Relation rel, BlockNumber header_blk, uint64 meta_gen,
-												  SiftTransformRootView *out);
 extern bool sift_transform_root_cache_install(Relation rel, uint64 scope_dir_gen, BlockNumber scope_dir_blk,
 											  const SiftManifestScopeRef *ref, const void *raw, uint64 raw_len,
 											  const SiftExtent *root_ext, int nroot_ext, SiftTransformRootView *pin_out);
@@ -379,8 +371,6 @@ extern void sift_transform_root_cache_invalidate(const RelFileLocator *locator);
 extern void sift_transform_root_cache_repoint(Relation rel, const SiftManifestScopeRef *old_ref,
 											  const SiftManifestScopeRef *new_ref);
 extern void sift_transform_root_pin_release(void *cache_pin);
-extern bool sift_transform_read_event(Relation rel, const SiftTransformDirEntry *e, bool load_corrs,
-									  SiftTransformEventView *out);
 extern void sift_transform_event_free(SiftTransformEventView *v);
 extern int	sift_transform_find_output(const SiftTransformRootView *rv, uint64 out_gen, uint32 *dst_idx_out);
 

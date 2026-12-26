@@ -33,10 +33,5 @@ typedef struct SiftDistSet
 extern SiftDistSet *sift_dist_new(void);
 /* True when v was not in the set. v must be the value itself, never the hash of a wider value: use sift_dist_add_bytes for those */
 extern bool sift_dist_add(SiftDistSet *s, uint64 v);
-/* True when the len bytes were not in the set */
-extern bool sift_dist_add_bytes(SiftDistSet *s, const void *bytes, uint32 len);
-/* The same with the hash of the bytes given (sift_hash_bytes of them, or whatever the caller keeps equal for equal bytes: the set compares the bytes) */
-extern bool sift_dist_add_hashed(SiftDistSet *s, uint64 hash, const void *bytes, uint32 len);
-extern void sift_dist_merge(SiftDistSet *dst, const SiftDistSet *src);
 
 #endif							/* SIFT_AGG_GROUP_DIST_H */

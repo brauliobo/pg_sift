@@ -80,6 +80,4 @@ typedef struct ScopeState
 
 static inline Datum key_datum(const ScopeState *st, int64 key) { return sift_scope_key_datum(st->spec->key_type, st->km, key); }
 
-extern void sift_f2_scope_dim_push_row(void *arg, Datum *v, bool *n);
-
 #endif							/* SIFT_COL_F2_AGG_SCOPE_RUN_H */

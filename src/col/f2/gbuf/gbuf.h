@@ -201,10 +201,6 @@ extern SiftF2GranuleBuf *sift_f2_gbuf_hold(SiftF2GranuleBuf *gb);
 extern SiftF2GranuleBuf *sift_f2_gbuf_hold_ref(SiftF2GranuleBuf *gb);
 extern void sift_f2_gbuf_unhold(SiftF2GranuleBuf *gb);
 
-/* The addresses of the rows of granule g of the pin's part, ascending as the granule keeps them, in out (at most SIFT_GRANULE_ROWS of them); reads the address chunk only, in the current memory context */
-extern void sift_f2_pin_granule_tids(Relation rel, SiftF2PartPin *pin, uint32 g, uint64 *out);
-
-
 extern SiftF2GranuleBuf *sift_f2_gbuf_load(Relation rel, SiftF2Store *store, SiftF2PartPin *pin, uint32 g);
 extern SiftF2GranuleBuf *sift_f2_gbuf_load_cols(Relation rel, SiftF2Store *store, SiftF2PartPin *pin, uint32 g, const bool *want);
 /* Header + SEC_VERS only; caller loads individual chunks on demand with sift_f2_gbuf_ensure_chunks. */
@@ -213,8 +209,6 @@ extern SiftF2GranuleBuf *sift_f2_gbuf_open_sliced(Relation rel, SiftF2Store *sto
 extern uint64 sift_f2_gbuf_ensure_chunks(Relation rel, SiftF2GranuleBuf *gb, const int *chunks, int nchunks);
 /* Every chunk of a sliced gb read as maintenance I/O (an ANALYZE sample): gb */
 extern SiftF2GranuleBuf *sift_f2_gbuf_load_maint(Relation rel, SiftF2GranuleBuf *gb);
-struct SiftRowBuf;
-extern SiftF2GranuleBuf *sift_f2_gbuf_single_row(Relation rel, const SiftPartitionEntry *e, BlockNumber l0_head, const struct SiftRowBuf *rb, int r);
 extern SiftF2GranuleBuf *sift_f2_gbuf_ref(SiftF2GranuleBuf *gb);
 extern void sift_f2_gbuf_unref(SiftF2GranuleBuf *gb);
 
@@ -250,7 +244,6 @@ typedef struct SiftF2Cell
  * row at a time, until SIFT_F2_POINT_READS cells have been read this way, and decodes the column whole after that, as a granule that is not lazy does at once. True when it decoded the column whole.
  */
 #define SIFT_F2_POINT_READS	64
-extern bool sift_f2_gbuf_cell(Relation rel, SiftF2GranuleBuf *gb, int phys, SiftCellKind kind, uint16 row, SiftF2Cell *cell);
 
 /* The bytes of the buffer and what it holds, for the budget of the cache */
 extern Size sift_f2_gbuf_bytes(const SiftF2GranuleBuf *gb);
@@ -268,9 +261,6 @@ typedef void (*SiftF2RowCheck) (Relation rel, uint64 tid, const SiftF2Loc *loc, 
 struct SiftF2PackedTry;
 extern bool sift_f2_locate_checked(Relation rel, SiftF2Store *store, uint64 tid, SiftF2RowCheck check, void *arg, SiftF2Loc *loc, uint64 *version);
 extern bool sift_f2_locate_checked_packed(Relation rel, SiftF2Store *store, uint64 tid, SiftF2RowCheck check, void *arg, struct SiftF2PackedTry *packed, SiftF2Loc *loc, uint64 *version);
-
-/* The row as the parts the manifest lists have it, without writing the stage or the slabs: a row they hold is not found */
-extern bool sift_f2_locate_published(Relation rel, SiftF2Store *store, uint64 tid, SiftF2Loc *loc);
 
 /*
  * A row that has the address (with live_only, one whose deletion the snapshot of xc does not see; xc NULL: one that is not dead), for the caller to take or leave: of the rows of one address the heap gave to rows in turn, the first that accept takes.
@@ -292,13 +282,10 @@ extern bool sift_f2_locate_ordinal(Relation rel, SiftF2Store *store, const SiftP
  * is O(log parts). Of an opened part the granules are told by the TID index of the part and its bloom.
  */
 typedef bool (*SiftF2GranuleVisit) (SiftF2GranuleBuf *gb, const SiftPartitionEntry *entry, const SiftPartTailView *tail, void *arg);
-extern void sift_f2_visit_granules(Relation rel, SiftF2Store *store, uint64 tid_lo, uint64 tid_hi, SiftF2GranuleVisit cb, void *arg);
 
 typedef SiftF2GranuleBuf *(*SiftF2GranuleLoader) (Relation rel, SiftF2Store *store, SiftF2PartPin *pin, uint32 g);
 typedef struct SiftF2TidScan SiftF2TidScan;
-extern SiftF2TidScan *sift_f2_tid_scan_open(Relation rel, SiftF2Store *store, MemoryContext cx);
 extern const struct SiftPlanSnapshot *sift_f2_tid_scan_view(const SiftF2TidScan *scan);
-extern void sift_f2_tid_scan_visit(const SiftF2TidScan *scan, uint64 tid_lo, uint64 tid_hi, SiftF2GranuleLoader load, SiftF2GranuleVisit cb, void *arg);
 
 /* Look up a live address in parts, slabs and remaps of one view. Reset visit after the lookup. */
 extern bool sift_f2_locate_read_in(MemoryContext visit, Relation rel, SiftF2Store *store, uint64 tid, struct SiftXidCache *live,

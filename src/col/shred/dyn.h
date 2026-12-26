@@ -144,9 +144,6 @@ extern bool sift_dyn_skip_may_match_str(const SiftDynZone *z, const char *s, uin
 /* Read a single key for a row (checks dynamic subcolumn first, falls back to residual) */
 extern bool sift_dyn_get_value(const SiftDynPart *p, uint32 row, const char *key, uint32 klen, SiftDynValue *out);
 
-/* Reconstruct full PostgreSQL Jsonb for row by merging dynamic subcolumns + residual */
-extern Jsonb *sift_dyn_reconstruct_jsonb(const SiftDynPart *p, uint32 row);
-
 /* Self-contained SEC_DYN_JSONB binary serialization / deserialization */
 extern void *sift_dyn_serialize(const SiftDynPart *p, uint64 *len_out);
 extern void *sift_dyn_serialize_zones(const SiftDynPart *p, uint64 *len_out);

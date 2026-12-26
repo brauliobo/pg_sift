@@ -587,11 +587,11 @@ f1_pg_col_op(uint32 op, SiftF1PgArgs *a)
 		else if (a->n[0] == 13)
 			index_close((Relation) a->p[0], (LOCKMODE) a->i[0]);
 		else if (a->n[0] == 14)
-			sift_col_reads_flush((Relation) a->p[0]);
+			sift_col_reads_flush(a->p[0]);
 		else if (a->n[0] == 15)
-			a->b[0] = sift_col_promote_tick((Relation) a->p[0]);
+			a->b[0] = sift_col_promote_tick(a->p[0]);
 		else if (a->n[0] == 16)
-			a->b[0] = sift_col_fold_tick((Relation) a->p[0]);
+			a->b[0] = sift_col_fold_tick(a->p[0]);
 		else if (a->n[0] == 17)
 		{
 			const SiftColIndexMeta *meta = sift_col_index_defs((Relation) a->p[0]);

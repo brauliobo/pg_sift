@@ -49,19 +49,26 @@ parse_atom(Parser *p, const char *a)
 	SiftVexprNode *n;
 	char	   *num;
 
-	if (!strcmp(a, "i") || !strcmp(a, "j"))
-		n = new_node(p, SVX_COL, SVEC_I64), n->aux = a[0] == 'i' ? 0 : 1;
-	else if (!strcmp(a, "k"))
-		n = new_node(p, SVX_COL, SVEC_I32), n->aux = 2;
-	else if (!strcmp(a, "x") || !strcmp(a, "y"))
-		n = new_node(p, SVX_COL, SVEC_F64), n->aux = a[0] == 'x' ? 3 : 4;
-	else if (!strcmp(a, "n"))
-		n = new_node(p, SVX_COL, SVEC_NUM64), n->aux = 5, n->scale = 2, n->prec = 15;
-	else if (!strcmp(a, "w"))
-		n = new_node(p, SVX_COL, SVEC_NUM128), n->aux = 6, n->scale = 3, n->prec = 30;
-	else if (!strcmp(a, "t"))
-		n = new_node(p, SVX_COL, SVEC_I64), n->aux = 7;
-	else if (!strcmp(a, "dt"))
+	static const char columns[] = "ijkxynwt";
+	static const SiftVecType types[] = {
+		SVEC_I64, SVEC_I64, SVEC_I32, SVEC_F64, SVEC_F64, SVEC_NUM64, SVEC_NUM128, SVEC_I64
+	};
+	const char *col = a[0] && !a[1] ? strchr(columns, a[0]) : NULL;
+
+	if (col)
+	{
+		int			index = col - columns;
+
+		n = new_node(p, SVX_COL, types[index]);
+		n->aux = index;
+		if (n->type == SVEC_NUM64 || n->type == SVEC_NUM128)
+		{
+			n->scale = n->type == SVEC_NUM64 ? 2 : 3;
+			n->prec = n->type == SVEC_NUM64 ? 15 : 30;
+		}
+		return n;
+	}
+	if (!strcmp(a, "dt"))
 		n = new_node(p, SVX_COL, SVEC_I32), n->aux = 8;
 	else if (!strcmp(a, "m"))
 		n = new_node(p, SVX_MASK_IN, SVEC_BOOL), n->aux = 0;

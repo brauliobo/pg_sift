@@ -142,13 +142,6 @@ extern bool sift_wide_should_write(Relation rel, const SiftPartIn *in, const Sif
 /* Column-major reads through core/f2/io_stream.h over WAL-logged extents */
 extern void sift_wide_read_bytes(Relation rel, const SiftPart *part, uint64 off, uint64 len, void *dst);
 
-/* Collect up to max_pages sorted logical part pages covering the wanted streams across granule spans */
-extern uint32 sift_wide_prefetch_pages(Relation rel, const SiftPart *part, const uint32 spans[][2], int nspans,
-									   const bool *want, bool want_tids, uint64 *pages_out, uint32 max_pages);
-
 extern uint64 sift_wide_disk_bytes(const SiftWidePart *wp);
-
-/* sift.check() of a wide part: every stream's header, block bounds, checksums and decoding, and every chunk inside its stream */
-extern void sift_wide_check(Relation rel, const SiftPart *part);
 
 #endif							/* SIFT_F2_PART_WIDE_H */

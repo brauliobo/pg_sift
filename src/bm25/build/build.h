@@ -10,13 +10,6 @@
 #include "bm25/runs.h"
 #include "core/test_phase.h"
 
-/*
- * Merges the segments in[0..n) (at most MAX_MERGE_FANIN) by the process and max_parallel_maintenance_workers workers (merge_ranges.c), or by the
- * process alone when no worker can start, into neu: 1 written, 0 no live doc.
- */
-extern int sift_merge_range_workers(void);
-extern int	sift_merge_ranges(Relation index, SiftWriteTarget *wt, const SiftSegEntry *in, int n, const SiftScoreRef *ref, SiftSegEntry *neu);
-
 #ifdef SIFT_TESTING
 /* kB: the most memory a CREATE INDEX of this backend allocated since the variable was last set (to 0) */
 extern PGDLLIMPORT int sift_test_build_peak;

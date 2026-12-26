@@ -117,13 +117,7 @@ extern SiftF2Stage *sift_f2_stage_begin(Relation index, const SiftF2Rel *f, cons
 );
 extern void sift_f2_stage_flush_work(SiftF2Stage *st, SiftRowBuf *rb, const SiftPendDelRec *ended, int nended);
 extern void sift_f2_stage_scan_done(SiftF2Stage *st);
-extern void sift_f2_stage_set_shared_codecs(SiftF2Stage *st, SiftBuildSharedCodecs *sc);
-extern dsa_area *sift_f2_stage_dsa(const SiftF2Stage *st);
-extern SiftP1WorkerSummary *sift_f2_stage_p1_summary(const SiftF2Stage *st);
 extern bool sift_f2_stage_check_unique(SiftF2Stage *st, SiftF2Build *bs, pg_atomic_uint32 *next);
-extern void sift_f2_stage_end(SiftF2Stage *st);
-/* sift_f2_stage_end in a PG_CATCH after sift_error_take (core/tempfile.h): the spill files are closed quietly */
-extern void sift_f2_stage_abort(SiftF2Stage *st);
 
 /* Record finished partition part descriptor + pending deletes (batched at leader commit). */
 /*

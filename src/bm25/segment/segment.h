@@ -155,15 +155,8 @@ typedef struct SiftDocChunk
 	bool		dirty;			/* some doc in this SB was vacuumed */
 } SiftDocChunk;
 
-/* The fields whose length each doc of the segment has (0 for a segment of an older format: it has the doc's length only), and their sums over all its docs, vacuumed ones included */
-extern int	sift_seg_nfields(SiftSegment *seg);
-extern void sift_seg_field_sums(SiftSegment *seg, uint64 *sum_dl);
-
 /* The fields of the index the segment is of (what a merge writes for its docs: those of the segment's own trailer when it has one) */
 extern int	sift_seg_index_nfields(SiftSegment *seg);
-
-/* The rows of field f (0-based) of the pages of a block (SIFT_BLK_PAGES pages) set in want that have docs, as sift_seg_block_dl has the docs' lengths; valid until the next docmap call on seg */
-extern void sift_seg_block_field_dl(SiftSegment *seg, const SiftDocChunk *dc, int block, uint32 want, int f, const uint16 **rows);
 
 /* The columns of INCLUDE a segment holds values of (0 for a segment of an older format) */
 extern int	sift_seg_attr_ncols(SiftSegment *seg);
@@ -252,12 +245,6 @@ extern bool sift_seg_docs_next(SiftSegment *seg, uint32 sb, SiftDocChunk *dc);
 extern bool sift_seg_page(SiftSegment *seg, const SiftDocChunk *dc, int page,
 						  uint64 *present, const uint16 **dl);
 
-/*
- * The dl rows of the pages of block (SIFT_BLK_PAGES pages) of the SB in dc whose bit is set in want, NULL for the pages that have no docs
- * or are not wanted; valid until the next docmap call on seg
- */
-extern void sift_seg_block_dl(SiftSegment *seg, const SiftDocChunk *dc, int block, uint32 want, const uint16 **rows);
-
 /* Live offsets of a page (== present unless dc->dirty) */
 extern void sift_seg_page_live(SiftSegment *seg, const SiftDocChunk *dc, int page,
 							   uint64 *live);
@@ -266,19 +253,10 @@ extern void sift_seg_page_live(SiftSegment *seg, const SiftDocChunk *dc, int pag
 extern bool sift_seg_sb_dirty(SiftSegment *seg, uint32 sb);
 
 /*
- * The docs and tokens of the segment that are live. The header's count of a segment of format 1 holds its vacuumed docs too; in
- * format 2 the liveness header keeps the dead ones, so the totals are exact.
- */
-extern void sift_seg_live_totals(SiftSegment *seg, uint64 *ndocs, uint64 *sum_dl);
-
-/*
  * For a dirty SB (sift_seg_sb_dirty): the live postings of the pages of group g that pages, a subset of g's, selects, and the live offsets
  * of one page among a mask's. They read the SB's docs only in format 1; format 2 keeps the live offsets of the SB's pages in its liveness run
  */
 extern int	sift_seg_live_mask(SiftSegment *seg, uint32 sb, int page, uint64 *mask);
-
-/* Keeps in mask, a subset of the present offsets of a page of a dirty SB (dc->dirty), the live ones; returns how many are left */
-extern int	sift_seg_page_mask_live(SiftSegment *seg, const SiftDocChunk *dc, int page, uint64 *mask);
 
 /* The live docs of an SB as a group of bitmaps, a row per page with live docs (legacy is its storage for old segments); NULL for an SB without */
 extern const sift_grp *sift_seg_live_rows(SiftSegment *seg, uint32 sb, sift_grp *legacy);
@@ -299,15 +277,6 @@ extern uint64 sift_seg_live_docs(SiftSegment *seg);
  */
 extern int64 sift_seg_live_rank(SiftSegment *seg, SiftKey key);
 extern bool sift_seg_delete_key(SiftSegment *seg, SiftKey key);
-/*
- * Counts the vacuumed postings of each term again, when docs were cleared since they were counted. VACUUM does it after the merges,
- * so a segment it rewrites does not pay for a table that is dropped; until then the old table stands (see sift_seg_live_stable).
- * Also refreshes the persisted dirty-block bound override sidecar in live2 whenever h.ndead advanced.
- */
-extern void sift_seg_refresh_dead(SiftSegment *seg, const SiftScoreRef *ref);
-
-extern int64 sift_seg_bulkdelete(SiftSegment *seg, IndexBulkDeleteCallback cb, void *cbstate,
-								 IndexBulkDeleteResult *stats);
 
 #define SIFT_DF_CLASSES 9
 
@@ -419,12 +388,6 @@ extern SiftSegCursor *sift_seg_cursor(SiftSegment *seg, SiftSegReaders *readers,
 /* fdl: the lengths of the fields of the doc (sift_seg_cursor_nfields of them), valid until the next call; NULL for none */
 extern bool sift_seg_cursor_doc(SiftSegCursor *c, SiftKey *key, uint16 *dl, const uint16 **fdl);
 extern int	sift_seg_cursor_nfields(const SiftSegCursor *c);
-extern bool sift_seg_cursor_term(SiftSegCursor *c, const char **term, int *len, SiftTermInfo *info);
-/* The next live posting of the term; rec / len: its position record (NULL when the term has none). Read until false, which gives back what reading the term holds. */
-extern bool sift_seg_cursor_posting(SiftSegCursor *c, SiftKey *key, uint8 *tf, uint16 *dl, const uint8 **rec, uint32 *len);
 extern void sift_seg_cursor_close(SiftSegCursor *c);
-
-/* The live docs of the segment and their dl, as sift_seg_stream would deliver them (a dirty segment counts them) */
-extern void sift_seg_live_stats(SiftSegment *seg, uint64 *ndocs, uint64 *sum_dl);
 
 #endif							/* SIFT_SEGMENT_H */

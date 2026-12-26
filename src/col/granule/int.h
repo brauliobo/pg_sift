@@ -109,20 +109,9 @@ extern uint16 sift_chunk_nonnull_rows(const SiftChunkRef *ref, const char *p, ui
 /* The mask of the exception rows of a chunk: the stored one, or one made from its entries (a palloc'd 1024 bytes) */
 extern const uint64 *sift_chunk_exc_mask(const SiftChunk *c);
 
-/* The values of the body of an integer-class chunk, nonnull indexes [k0, k1) */
-extern void sift_chunk_ints(const SiftChunk *c, int k0, int k1, int64 *out);
 extern void sift_chunk_f8(const SiftChunk *c, int k0, int k1, double *out);
 /* The values at the nonnull indexes idx[0..m) (ascending), decoded together */
 extern void sift_chunk_f8_sel(const SiftChunk *c, const uint32 *idx, int m, double *out);
-/* The bytes of the patches an ALP chunk of n patched values holds after its blob (the positions padded to 8, then the bits) */
-
-/* The doubles [k0, k0 + n) and the rows idx[0..m) (ascending) of an ALP chunk (col/granule/dec_alp.c) */
-extern void sift_alp_f8(const SiftChunk *c, int k0, int n, double *out);
-extern void sift_alp_f8_sel(const SiftChunk *c, const uint32 *idx, int m, double *out);
-extern void sift_alp_rd_open(const SiftChunk *c, SiftAlpRd *rd);
-extern void sift_alp_rd_f8(const SiftAlpRd *rd, int k0, int k1, double *out);
-/* The rows idx[0..m): an ascending selection walks the exceptions once */
-extern void sift_alp_rd_f8_sel(const SiftAlpRd *rd, const uint32 *idx, int m, double *out);
 
 /* The strings of a string-class chunk: the nonnull indexes [k0, k1) as pointers into the chunk and lengths */
 extern void sift_fsst_chunk_range(const SiftChunk *c, int k0, int k1, const char **out, uint32 *len, void **own);

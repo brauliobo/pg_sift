@@ -303,8 +303,6 @@ extern SiftGranuleDesc sift_granule_encode(StringInfo out, const SiftGranuleIn *
 extern SiftGranuleDesc sift_granule_encode_buf(SiftPartBuf *out, const SiftGranuleIn *in);
 /* Chunk c into body (reset here): a chunk whose strings and payloads are too wide for a StringInfo is laid straight from its values */
 extern void sift_granule_chunk_put_buf(SiftPartBuf *body, SiftChunkRef *ref, const SiftGranuleIn *in, int c);
-/* off as the 32-bit offset of a chunk of len bytes in a granule record; a record past 4 GiB fails the statement */
-extern uint32 sift_granule_chunk_off(uint64 off, uint64 len);
 extern SiftGranuleDesc sift_granule_assemble_buf(SiftPartBuf *out, const SiftGranuleIn *in, const SiftPartBuf *bodies, const SiftChunkRef *refs);
 
 /* What SEC_DICTS holds for a column of a part: its distinct strings (the codes of its chunks), the table of symbols all its chunks are coded by, or a dictionary of zstd for the bytes of its chunks */
@@ -361,9 +359,6 @@ typedef struct SiftFrameRef
 	uint16		within;
 } SiftFrameRef;
 
-extern bool sift_granule_frame_ref(const SiftGranuleView *v, int col, uint16 row, SiftFrameRef *ref);
-extern int	sift_granule_frame_str(const SiftGranuleView *v, int col, uint32 frame, uint32 **off, char **bytes);
-extern void sift_granule_frame_f8(const SiftGranuleView *v, int col, uint32 frame, double *out);
 extern uint8 sift_granule_point_tag(const SiftGranuleView *v, int col, uint16 row);
 
 /* The SIFT_COLTAG_* of the values whose value the column could not hold (0 for the others): one for each value of the chunk (sift_granule_chunk_len), their count */
@@ -661,9 +656,6 @@ extern SiftPartDesc sift_part_write_rows(Relation rel, uint32 part_id, uint64 pa
 
 /* Streaming batch writer for a single format major 2 part. */
 typedef struct SiftPartRowsWriter SiftPartRowsWriter;
-extern SiftPartRowsWriter *sift_part_rows_writer_open(Relation rel, uint32 part_id, uint64 part_gen, uint16 level, SiftCompressTier tier);
-extern void sift_part_rows_writer_append(SiftPartRowsWriter *w, const SiftRows *rows);
-extern SiftPartDesc sift_part_rows_writer_close(SiftPartRowsWriter *w);
 
 /* The same part of level 0 and generation 0 made in memory and written nowhere: what a standby reads the rows of a micro-slab from (col/f2/slab_view.c) */
 extern SiftPart *sift_part_rows_in_memory(Relation rel, uint32 part_id, SiftCompressTier tier, const SiftRows *rows, SiftPartDesc *d);

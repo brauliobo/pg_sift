@@ -16,8 +16,6 @@ extern void sift_col_parse_compression(Relation index, char **names, int n, Sift
 extern void sift_col_alter_reconcile(Relation index);
 extern void sift_list_lookup_format1(Relation index);
 
-extern const char *	am_return_walk(const char *opt, SiftColRel *r, TupleDesc desc);
-
 extern bytea *	am_col_amoptions(Datum reloptions, bool validate);
 
 #ifdef SIFT_TESTING

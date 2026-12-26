@@ -145,9 +145,6 @@ extern void sift_mf_walk_owners(Relation rel, void (*visit) (void *, BlockNumber
 extern void sift_mf_retire_init(Change *ch);
 extern void sift_mf_prepare_retire(Relation rel, Change *ch, BlkVec *created);
 
-extern BlockNumber sift_mf_new_page_blk(Relation rel, BlkVec *created);
-/* sift_mf_new_page_blk as the SiftBlkAlloc of a chain (core/f2/chain_io.h), created its BlkVec */
-extern BlockNumber sift_mf_chain_blk(Relation rel, void *created);
 extern void sift_mf_write_image(Relation rel, BlockNumber blk, const char *image);
 
 #endif							/* SIFT_MANIFEST_INT_H */

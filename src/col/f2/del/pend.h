@@ -105,16 +105,6 @@ typedef struct SiftMetaNew
 	uint64		gen;
 } SiftMetaNew;
 
-struct SiftUncommittedGuard;
-extern void sift_pd_write_new_pages(Relation rel, uint32 part_id, BlockNumber *head, int *pages, bool count_pages, uint16 flags,
-								   const SiftPendDelRec *recs, int n, struct SiftUncommittedGuard *guard);
-
-/*
- * The records as plain deletes, in place: the successors go and the flags of the others (the number left). The pairs whose deleter some snapshot may still wait for are copied to keep
- * (nkeep records, room for spare more), to be appended again to the chain the fold leaves.
- */
-extern int	sift_pend_del_unpair(SiftPendDelRec *recs, int n, int spare, SiftPendDelRec **keep, int *nkeep);
-
 typedef enum SiftPendDelScope
 {
 	SIFT_PD_CHAIN_ALL,
@@ -129,10 +119,6 @@ extern SiftPendDelRec *sift_pend_del_read(Relation rel, uint64 part_id, BlockNum
 /* The unsettled records above the settled pages: what a SELECT scan needs (settled update pairs are already in the deletion vectors) */
 extern SiftPendDelRec *sift_pend_del_read_live(Relation rel, uint64 part_id, BlockNumber head, int *n);
 
-/* The records and pages above the settled chain, its head after trimming, and any settled blocks the fold must release. */
-extern SiftPendDelRec *sift_pend_del_read_unsettled(Relation rel, uint64 part_id, BlockNumber head, BlockNumber *settled, int *n, BlockNumber **pages, int *npages,
-														BlockNumber **released, int *nreleased);
-
 /* Snapshot of the newest unsettled page read lock-free, used under SIFT_PART_CHANGE to detect or preserve in-place appends. */
 typedef struct SiftPendDelSnap
 {
@@ -146,26 +132,13 @@ typedef struct SiftPendDelSnap
 	bool		rev;
 } SiftPendDelSnap;
 
-extern SiftPendDelRec *sift_pend_del_read_unsettled_ro(Relation rel, uint64 part_id, BlockNumber head, BlockNumber *settled,
-													   int *n, BlockNumber **pages, int *npages, SiftPendDelSnap *snap);
-extern BlockNumber sift_pend_del_trim_settled(Relation rel, uint32 part_id, BlockNumber head, BlockNumber **released, int *nreleased);
-extern bool sift_pend_del_tail_suffix(Relation rel, uint64 part_id, const SiftPendDelSnap *snap,
-									  const SiftPendDelRec *prefix, int nprefix, SiftPendDelRec **suffix, int *nsuffix);
-
 /* Whether a fold of the chain of the partition would resolve a plain delete or drop a pair: false while every record is a pair whose deleter some snapshot may still wait for */
 extern uint16 sift_pend_del_wait_reason(Relation rel, bool slab_busy);
 extern bool sift_pend_del_chain_ready_at(Relation rel, const SiftPartitionEntry *e, const SiftPartTailView *tv, Page head_page, int min_normal, int growing, bool may_flush_slab, bool urgent, BlockNumber *blocked_slab);
-extern bool sift_pend_del_chain_ready(Relation rel, const SiftPartitionEntry *e, int min_normal, int growing, bool may_flush_slab);
 extern bool sift_pend_del_foldable(Relation rel, uint64 part_id, const uint8 *key_lo, int growing, bool may_flush_slab, BlockNumber *blocked_slab);
 extern bool sift_pend_del_worker_ready(Relation rel, const SiftPartitionEntry *e, bool urgent);
 extern void sift_pend_del_request_ready(Relation rel, uint64 part_id, const uint8 *key_lo);
 extern void sift_pend_del_request_ready_at(Relation rel, const SiftPartitionEntry *e, const SiftPartTailView *tv, bool head_ready);
-
-/*
- * How many of the pages, oldest first, hold nothing but pairs a fold keeps (nrecs: their records, of the nsettle it keeps); they stay as they are below a settled page the fold writes
- * before its commit, which ends every walk of the unsettled ones there, so they leave at least one kept pair to make that page
- */
-extern int	sift_pend_del_settleable(Relation rel, uint64 part_id, const BlockNumber *pages, int npages, int nsettle, int *nrecs);
 
 /* Unsettled records chained above below before committing the manifest, avoiding a crash window between clearing old pending deletes and re-appending waiting ones */
 extern void sift_pend_del_release_until(Relation rel, uint64 part_id, BlockNumber head, BlockNumber stop);

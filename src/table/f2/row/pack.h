@@ -87,9 +87,6 @@ typedef struct SiftRowPackCol
 
 StaticAssertDecl(sizeof(SiftRowPackCol) == 16, "SiftRowPackCol must be 16 bytes");
 
-/* The bytes of the section of a part written from rows (SiftRows), or false when the part gets none: a column of arrays of objects or an exception in an integer or float column, or the pack would be over SIFT_ROW_PACK_SHARE_PERCENT of the granules_len bytes of SEC_GRANULES */
-extern bool sift_row_pack_build(const SiftRows *rows, uint64 granules_len, StringInfo out);
-
 /* A block of the part, decompressed: one allocation in the current memory context, `len` bytes of rows behind its columns */
 typedef struct SiftRowPackBlk
 {
@@ -100,9 +97,6 @@ typedef struct SiftRowPackBlk
 } SiftRowPackBlk;
 
 extern SiftRowPackBlk *sift_row_pack_read_block(Relation rel, const SiftPart *part, uint32 blk);
-
-/* Every block of the pack of the part (nrows rows) decodes, and its rows are the rows of the part: SIFT_DAMAGE_DATA otherwise */
-extern void sift_row_pack_check(Relation rel, const SiftPart *part, uint64 nrows);
 
 /* Whether the row of the block holds the address (the tag of the hash is no proof of it) */
 extern bool sift_row_pack_holds(const SiftRowPackBlk *b, uint32 row, uint64 tid);

@@ -44,16 +44,6 @@ int64		sift_col_key_sorts;
 bool		sift_test_no_log_hide = false;
 uint64		sift_test_col_log_hidden_count = 0;
 #endif
-typedef struct SiftF1APgReq
-{
-	void	   *p[12];
-	uint64		u64[6];
-	int64		i64[4];
-	double		f64[4];
-	uint32		u32[6];
-	int32		i32[6];
-	bool		b[6];
-} SiftF1APgReq;
 typedef struct F1A1Publish
 {
 	SiftSegEntry *segs;
@@ -145,14 +135,49 @@ f1a1_exec_param_of_parent(Node *n, PlannerInfo *root)
 }
 SIFT_REL_INFO_HOOK(col_scan, f1a1_adjust_indexes)
 static const SiftCacheKind f1a1_gbuf_kind = {"agg_cursors", f1a1_gbuf_oldest, f1a1_gbuf_evict, NULL};
+static void
+f1a1_clause_info(SiftF1APgReq *r)
+{
+	const void *node = r->p[0];
+
+	switch (r->i32[2])
+	{
+		case 0:
+			r->i32[3] = ((const IndexClause *) node)->indexcol;
+			r->p[1] = ((const IndexClause *) node)->indexquals;
+			break;
+		case 1:
+		{
+			const RestrictInfo *ri = node;
+
+			r->p[1] = ri->clause;
+			r->p[2] = ri->required_relids;
+			r->b[0] = ri->pseudoconstant;
+			break;
+		}
+		case 2:
+			r->p[1] = ((const TargetEntry *) node)->expr;
+			r->p[2] = ((const TargetEntry *) node)->resname;
+			break;
+		default:
+		{
+			RangeTblEntry *rte = planner_rt_fetch(r->u32[0], (PlannerInfo *) r->p[0]);
+
+			r->u32[1] = rte->relid;
+			r->b[0] = rte->inh;
+			break;
+		}
+	}
+}
+
 SiftStatus
 sift_f1a1_op(uint32 op, SiftF1APgReq *r, SiftErrBuf *err)
 {
+	const int32 k = r->i32[0], m = r->i32[1];
 	SiftStatus	st;
+
 	SIFT_HOST_TRY(err, st)
 	{
-		int32		k = r->i32[0];
-		int32		m = r->i32[1];
 		if (op == 0)
 		{
 			if (k == 0)
@@ -405,16 +430,18 @@ sift_f1a1_op(uint32 op, SiftF1APgReq *r, SiftErrBuf *err)
 				else if (m == 1)
 				{
 					IndexPath  *ip = r->p[0];
+					Path	   *path = &ip->path;
+
 					r->p[1] = ip->indexinfo;
 					r->p[2] = ip->indexclauses;
 					r->p[3] = ip->indexorderbys;
 					r->p[4] = ip->indexorderbycols;
-					r->p[5] = ip->path.pathkeys;
-					r->p[6] = PATH_REQ_OUTER(&ip->path);
-					r->b[0] = ip->path.pathtype == T_IndexScan;
-					r->b[1] = ip->path.pathtype == T_IndexOnlyScan;
+					r->p[5] = path->pathkeys;
+					r->p[6] = PATH_REQ_OUTER(path);
+					r->b[0] = path->pathtype == T_IndexScan;
+					r->b[1] = path->pathtype == T_IndexOnlyScan;
 					r->i32[3] = (int32) ip->indexscandir;
-					r->f64[0] = ip->path.total_cost;
+					r->f64[0] = path->total_cost;
 				}
 				else if (m == 2)
 				{
@@ -472,28 +499,8 @@ sift_f1a1_op(uint32 op, SiftF1APgReq *r, SiftErrBuf *err)
 					r->b[3] = q->sortClause != NIL && (q->limitCount != NULL || q->limitOffset != NULL);
 					r->b[4] = q->hasSubLinks || q->hasRowSecurity;
 				}
-				else if (r->i32[2] == 0)
-				{
-					r->i32[3] = ((IndexClause *) r->p[0])->indexcol;
-					r->p[1] = ((IndexClause *) r->p[0])->indexquals;
-				}
-				else if (r->i32[2] == 1)
-				{
-					r->p[1] = ((RestrictInfo *) r->p[0])->clause;
-					r->p[2] = ((RestrictInfo *) r->p[0])->required_relids;
-					r->b[0] = ((RestrictInfo *) r->p[0])->pseudoconstant;
-				}
-				else if (r->i32[2] == 2)
-				{
-					r->p[1] = ((TargetEntry *) r->p[0])->expr;
-					r->p[2] = ((TargetEntry *) r->p[0])->resname;
-				}
 				else
-				{
-					RangeTblEntry *rte = planner_rt_fetch(r->u32[0], (PlannerInfo *) r->p[0]);
-					r->u32[1] = rte->relid;
-					r->b[0] = rte->inh;
-				}
+					f1a1_clause_info(r);
 			}
 			else if (k == 2)
 			{

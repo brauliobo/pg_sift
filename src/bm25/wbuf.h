@@ -27,7 +27,6 @@ extern void sift_wbuf_stage_init(void);
  * a fresh one; returns the sealed gen or 0.
  */
 extern uint64 sift_wbuf_seal(Relation index, bool force);
-extern uint64 sift_wbuf_rotate(Relation index);
 
 /* Seals the active segment once it holds a quarter of write_buffer_limit (VACUUM); returns the sealed gen or 0 */
 extern uint64 sift_wbuf_seal_vacuum(Relation index);
@@ -77,12 +76,5 @@ extern void sift_wbuf_close(SiftWbufReader *r);
 extern int64 sift_wbuf_bulkdelete(Relation index, const SiftSegEntry *entry,
 								 IndexBulkDeleteCallback cb, void *cbstate,
 								 IndexBulkDeleteResult *stats);
-
-/* Docs (deleted ones included), tokens and pages of a write buffer; scans every page */
-extern void sift_wbuf_summary(Relation index, const SiftSegEntry *entry, uint64 *ndocs, uint64 *sum_dl,
-							 uint64 *npages);
-
-/* Structural check of every page and record; ERRCODE_INDEX_CORRUPTED. Returns live docs */
-extern uint64 sift_wbuf_verify(Relation index, const SiftSegEntry *entry);
 
 #endif							/* SIFT_WBUF_H */

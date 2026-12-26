@@ -75,9 +75,6 @@ typedef struct SiftCdRemapMap
 
 #define SIFT_CD_REMAP_HASH_MIN	16
 
-/* NULL when the chain has none; ops->visible says which writers count (a vacuum and a delete: the committed ones and the transaction itself) */
-extern SiftCdRemapMap *sift_cd_remap_build(const SiftColDeltaChain *chain, const SiftColDeltaOps *ops);
-
 /* The live published row of an index that still holds tid (skipping rows whose address already moved in a column delta chain) */
 struct SiftF2Loc;
 struct SiftF2Store;

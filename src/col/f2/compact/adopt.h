@@ -18,8 +18,6 @@ typedef struct SiftCompactDeletes
 
 #define SIFT_COMPACT_ADOPT_MAX	(INT_MAX / 2)
 
-/* del grown to hold more deletes, at their size */
-extern void sift_compact_deletes_reserve(SiftCompactDeletes *del, int64 more);
 extern void sift_compact_collect_settled_dead(Relation rel, uint64 part_id, const SiftPartDesc *d, uint32 ngranules, const uint16 *grows,
 											  uint64 *const *settled, void (*row_tids) (void *fold, uint64 part_gen, uint32 granule_id, uint64 *tids, uint32 n),
 											  void *fold, SiftCompactDeletes *del);

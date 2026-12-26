@@ -75,7 +75,6 @@ typedef struct SiftTopNSchedTok
 	uint8		pad;
 } SiftTopNSchedTok;
 
-
 StaticAssertDecl(sizeof(SiftTopNSchedTok) == 32, "SiftTopNSchedTok is 32 bytes");
 
 typedef struct SiftTopNWinRow
@@ -115,12 +114,7 @@ extern bool sift_tourn_offer(SiftTournament *t, const SiftTopNWinRow *row);
 /* Whether n + m rows are held, and then the leading key of the worst: a row whose leading key is worse than it (in the order of the key, NULLs by NULLS FIRST or LAST) cannot win */
 extern bool sift_tourn_theta(const SiftTournament *t, int64 *key0, bool *null0);
 
-/* One unit popped and handled; false when the queue is empty or no unit left can beat theta */
-extern bool sift_tourn_step(SiftTournament *t, const SiftTournOps *ops, void *src);
 extern void sift_tourn_run(SiftTournament *t, const SiftTournOps *ops, void *src);
-
-/* The winners of src are offered to dst (the participants of a parallel scan, in any order) */
-extern void sift_tourn_merge(SiftTournament *dst, const SiftTournament *src);
 
 /* The rows to output, in ORDER BY order, past the offset: at most limit of them, and with WITH TIES every row that ties the last (valid until the next call) */
 extern void sift_tourn_finish(SiftTournament *t);

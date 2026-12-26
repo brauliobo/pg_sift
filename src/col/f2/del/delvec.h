@@ -187,7 +187,6 @@ extern void sift_dv_walk_begin(SiftDvWalk *w, Relation rel, const SiftPartDesc *
 extern bool sift_dv_walk_next(SiftDvWalk *w, SiftDvGran *g);
 extern void sift_dv_walk_end(SiftDvWalk *w);
 extern void sift_dv_gran_free(SiftDvGran *g);
-extern uint64 *sift_dv_gran_bits(const SiftDvGran *g);
 
 /*
  * The vector of a part as the stream it was read from, a granule decoded when asked: what a delete merges its marks into, so that what it holds is the stream (a few bytes for a granule that
@@ -202,9 +201,6 @@ extern bool sift_dv_image_dead(const SiftDvImage *img, uint32 granule, uint16 ro
 /* The stream of the vector on the image (may be NULL), the granules no mark names copied as they are; *len its bytes */
 extern char *sift_dv_image_merge(const SiftDvImage *img, const SiftDvMark *marks, int n, uint64 part_gen, uint64 dv_gen, uint32 ngranules, const uint16 *granule_rows, uint32 *len);
 
-/* Writes the vector into an extent (class size in the returned extent) and fills in the dv fields of the descriptor of its part */
-extern SiftExtent sift_dv_write(Relation rel, const SiftDv *dv, uint32 part_id, SiftPartDesc *desc);
-
 extern SiftDv *sift_dv_read(Relation rel, const SiftPartDesc *desc, uint32 part_id, const uint16 *granule_rows);
 
 typedef struct SiftDvMask
@@ -212,9 +208,6 @@ typedef struct SiftDvMask
 	const uint64 *bits;
 	int			ndead;
 } SiftDvMask;
-
-extern SiftDvMask *sift_dv_read_masks(Relation rel, const SiftPartDesc *desc,
-									 const SiftGranuleDesc *dir, uint32 ngranules);
 
 /* The same, with the length of the stream it read: the one a later sift_dv_stream_len is compared with */
 extern SiftDv *sift_dv_read_stream(Relation rel, const SiftPartDesc *desc, uint32 part_id, const uint16 *granule_rows, uint32 *stream_len);

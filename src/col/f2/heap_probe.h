@@ -29,35 +29,6 @@ typedef struct SiftProbeDeadHit
 
 typedef void (*SiftHeapProbeDeadBatch) (void *arg, const SiftProbeDeadHit *hits, int nhits);
 
-typedef struct SiftHeapProbe
-{
-	Relation	heap;
-	bool		sift_table;		/* sift_table: the address is a virtual block */
-	TransactionId oldest;
-	MemoryContext cx;
-	BlockNumber vm_heap_blocks;
-	SiftVmDirtySet vm;
-	SiftProbeEntry *entries;
-	struct Tuplesortstate *ordered;
-	uint64	   *packed;
-	int			npacked;
-	int			max_packed;
-	SiftHeapProbeDeadBatch apply;
-	void	   *apply_arg;
-	bool		ordered_pending;
-	int			max_entries;
-#ifdef SIFT_TESTING
-	uint64		vm_pages_start;
-	uint64		heap_pages;
-	uint64		batches;
-	uint64		tids_offered;
-	uint64		tids_vm_skipped;
-	uint64		tids_probed;
-	uint64		dead_found;
-	uint64		vm_overflow_skips;
-#endif
-} SiftHeapProbe;
-
 /*
  * The versions of a HOT chain from its root (an index entry's address) on a page the caller holds locked, first to last: a redirect is followed, and the chain ends at a version that no HOT
  * update followed or whose inserter is not the deleter of the one before (its slot was reused). off: the offset of the version last returned.
@@ -75,9 +46,5 @@ extern void sift_hot_walk_begin(SiftHotWalk *w, Page page, OffsetNumber root);
 extern HeapTupleHeader sift_hot_walk_next(SiftHotWalk *w);
 
 extern bool sift_heap_probe_ended(Relation heap, uint64 tid, TransactionId *xmin, CommandId *cmin, SiftPendDelRec *del);
-extern void sift_heap_probe_begin(SiftHeapProbe *pr, Relation heap, bool skip_visible, SiftHeapProbeDeadBatch apply, void *arg);
-extern void sift_heap_probe_end(SiftHeapProbe *pr);
-extern void sift_heap_probe_add(SiftHeapProbe *pr, uint64 tid, uint16 part_slot);
-extern void sift_heap_probe_flush(SiftHeapProbe *pr);
 
 #endif							/* SIFT_COL_F2_HEAP_PROBE_H */

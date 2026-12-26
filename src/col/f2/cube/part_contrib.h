@@ -36,7 +36,6 @@ sift_shape_needs_pcontrib(SiftScopeShape shape)
 
 #define SIFT_SCOPE_PART_ALIGN_GRANS	6
 
-extern uint64 sift_scope_part_owner_at(const SiftScopeMeta *m, uint32 i);
 /* The partition of granule gidx; order: the parts by base (sift_scope_parts_base_order), NULL when they already ascend */
 extern uint64 sift_scope_part_id_in(const SiftScopePartMapEntry *parts, const uint32 *order, const uint64 *owners, uint32 nparts, uint32 gidx);
 extern uint64 sift_scope_granule_part_id(const SiftScopeMeta *m, uint32 gidx);

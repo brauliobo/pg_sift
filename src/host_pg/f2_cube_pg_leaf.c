@@ -180,26 +180,29 @@ f2a_pg_op_a(uint32 op, SiftF2aPgArgs *a)
 	else if (op == 7)
 	{
 		SiftScopePairProbe *pr = a->p[0];
-		if (a->n[0] == 0)
-			*(SiftScopeMemberSpan *) a->p[1] = pr->member_at(pr->arg, a->n[1]);
-		else if (a->n[0] == 1)
-			a->n[2] = pr->ordinal_at(pr->arg, a->u[0]);
-		else if (a->n[0] == 2)
-			a->i[0] = pr->key_at(pr->arg, a->n[1]);
-		else if (a->n[0] == 3)
-			a->n[2] = pr->lower_bound(pr->arg, a->i[0]);
-		else if (a->n[0] == 4)
-			a->b[0] = pr->lookup_member(pr->arg, a->i[0], &a->u[0], &a->u[1]);
-		else if (a->n[0] == 5)
-			a->b[0] = pr->range_hits(pr->arg, a->i[0], a->i[1]);
-		else if (a->n[0] == 6)
-			pr->close(pr->arg);
-		else if (a->n[0] == 7 && (a->b[0] = (pr != NULL && pr->write_pck2 != NULL)))
-			pr->write_pck2(pr->arg, a->p[1]);
-		else if (a->n[0] == 8)
-			a->p[1] = (pr != NULL && pr->materialize != NULL) ? pr->materialize(pr->arg) : NULL;
-		else if (a->n[0] == 9 && (a->b[0] = (pr != NULL && pr->lazy_keys && pr->scan_range != NULL)))
-			pr->scan_range(pr->arg, a->i[0], a->i[1], sift_f2a_cow_node_ent_cb, a->p[1]);
+		switch (a->n[0])
+		{
+			case 0: *(SiftScopeMemberSpan *) a->p[1] = pr->member_at(pr->arg, a->n[1]); break;
+			case 1: a->n[2] = pr->ordinal_at(pr->arg, a->u[0]); break;
+			case 2: a->i[0] = pr->key_at(pr->arg, a->n[1]); break;
+			case 3: a->n[2] = pr->lower_bound(pr->arg, a->i[0]); break;
+			case 4: a->b[0] = pr->lookup_member(pr->arg, a->i[0], &a->u[0], &a->u[1]); break;
+			case 5: a->b[0] = pr->range_hits(pr->arg, a->i[0], a->i[1]); break;
+			case 6: pr->close(pr->arg); break;
+			case 7:
+			{
+				if ((a->b[0] = (pr != NULL && pr->write_pck2 != NULL)))
+					pr->write_pck2(pr->arg, a->p[1]);
+				break;
+			}
+			case 8: a->p[1] = (pr != NULL && pr->materialize != NULL) ? pr->materialize(pr->arg) : NULL; break;
+			case 9:
+			{
+				if ((a->b[0] = (pr != NULL && pr->lazy_keys && pr->scan_range != NULL)))
+					pr->scan_range(pr->arg, a->i[0], a->i[1], sift_f2a_cow_node_ent_cb, a->p[1]);
+				break;
+			}
+		}
 	}
 	else if (op == 8)
 		sift_scope_index_check(a->n[0], a->n[1]);
@@ -368,37 +371,39 @@ f2a_pg_op_b(uint32 op, SiftF2aPgArgs *a)
 	}
 	else if (op == 16)
 	{
-		if (a->n[0] == 0)
+		const uint32 action = a->n[0];
+
+		if (action == 0)
 			a->b[0] = sift_scope_map_meas_read(a->p[0], a->p[1]);
-		else if (a->n[0] == 1)
+		else if (action == 1)
 			a->b[0] = sift_scope_base_bins_read(a->p[0], a->p[1], a->p[2]);
-		else if (a->n[0] == 2)
+		else if (action == 2)
 			a->b[0] = sift_scope_list_meas_read(a->p[0], a->p[1]);
-		else if (a->n[0] == 3 && (a->b[0] = (((const SiftScopeMapMeasures *) a->p[1])->n > 0)))
+		else if (action == 3 && (a->b[0] = (((const SiftScopeMapMeasures *) a->p[1])->n > 0)))
 			sift_scope_map_meas_write(a->p[0], a->p[1]);
-		else if (a->n[0] == 4 && (a->b[0] = sift_mm_any(((const SiftScopeBaseBins *) a->p[1])->bin_meas)))
+		else if (action == 4 && (a->b[0] = sift_mm_any(((const SiftScopeBaseBins *) a->p[1])->bin_meas)))
 			sift_scope_base_bins_write(a->p[0], a->p[1]);
-		else if (a->n[0] == 5 && (a->b[0] = (((const SiftScopeListMeasures *) a->p[1])->n > 0)))
+		else if (action == 5 && (a->b[0] = (((const SiftScopeListMeasures *) a->p[1])->n > 0)))
 			sift_scope_list_meas_write(a->p[0], a->p[1]);
-		else if (a->n[0] == 6)
+		else if (action == 6)
 			sift_opt_writers_emit_v2(a->p[0], a->p[1], a->p[2], a->p[3]);
-		else if (a->n[0] == 7)
+		else if (action == 7)
 			a->b[0] = sift_slc_merge(a->p[0], a->n[1], a->p[1]);
-		else if (a->n[0] == 8)
+		else if (action == 8)
 			a->b[0] = sift_pair_iter_next(a->p[0], a->p[1]);
-		else if (a->n[0] == 9)
+		else if (action == 9)
 			sift_pair_iter_close(a->p[0]);
-		else if (a->n[0] == 10)
+		else if (action == 10)
 			sift_pck2_walk_touched(a->p[0], a->p[1], a->n[1], a->n[2],
 								   a->b[0] ? sift_rs_f2a_refresh_touched_member : sift_f2a_cow_touched_member_cb,
 								   a->b[0] ? sift_rs_f2a_refresh_touched_fallback : f2a_cow_touched_fallback_cb, a->p[2]);
-		else if (a->n[0] == 12)
+		else if (action == 12)
 			*(SiftHandoffLen *) a->p[1] = sift_handoff_finish(a->p[0]);
-		else if (a->n[0] == 13)
+		else if (action == 13)
 			sift_handoff_reader_open(a->p[0], a->p[1], *(const SiftHandoffLen *) a->p[4], a->p[2], a->p[3]);
-		else if (a->n[0] == 14)
+		else if (action == 14)
 			sift_handoff_read(a->p[0], a->u[0], a->u[1], a->p[1]);
-		else if (a->n[0] == 15)
+		else if (action == 15)
 			BufFileDeleteFileSet(&((SharedFileSet *) a->p[0])->fs, a->p[1], true);
 	}
 	else if (op == 17)

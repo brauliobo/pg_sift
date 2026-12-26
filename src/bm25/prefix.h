@@ -17,10 +17,6 @@
  */
 #define SIFT_PREFIX_KEY_MAX	(SIFT_MAX_TERM_BYTES + 2)
 
-extern const uint8 *sift_prefix_union_build(SiftSegment *seg, SiftTermMatcher *m, const SiftScoreRef *ref,
-											bool scoring, int min_bound, uint32 sb_lo, uint32 sb_hi,
-											MemoryContext mcxt, SiftTermInfo *info, uint8 *left_out,
-											uint64 *nterms_out);
 /* The index file is built again in place: the unions kept of its segments name the contents before */
 extern void sift_prefix_drop_file(const RelFileLocator *loc);
 

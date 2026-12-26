@@ -110,18 +110,21 @@ SiftStatus
 sift_util_mcxt_register_cb(void *cx, MemoryContextCallbackFunction func, void *arg, SiftErrBuf *err)
 {
 	MemoryContext const mcx = cx != NULL ? (MemoryContext) cx : CurrentMemoryContext;
+#if defined(SIFT_HOST_SQLITE) || defined(SIFT_HOST_MARIADB) || defined(SIFT_RS_SHIM_HOST_PG)
 	SiftStatus	st;
 
 	UTIL_TRY(err, st)
 	{
-		MemoryContextCallback *cb = MemoryContextAllocZero(mcx, sizeof(*cb));
+		MemoryContextCallback *cb = MemoryContextAlloc(mcx, sizeof(*cb));
 
-		cb->func = func;
-		cb->arg = arg;
+		*cb = (MemoryContextCallback) {.func = func, .arg = arg};
 		MemoryContextRegisterResetCallback(mcx, cb);
 	}
 	UTIL_CATCH();
 	return st;
+#else
+	return sift_host_mcxt_register_cb(mcx, func, arg, err);
+#endif
 }
 
 size_t

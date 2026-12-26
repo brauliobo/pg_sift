@@ -146,9 +146,6 @@ extern SiftParHit *sift_par_collect(SiftPar *par, int64 *n);
 /* Streaming spilled hits between workers and emitter without reloading all ties into RAM/DSA */
 typedef int (*SiftParNextFn) (void *arg, SiftParHit *buf, int max);
 typedef bool (*SiftParEmitFn) (void *arg, const SiftParHit *hit);
-extern bool sift_par_stream_finish(SiftPar *par, SiftParNextFn next, void *arg);
 extern bool sift_par_needs_stream(const SiftPar *par, int64 max_hits);
-extern void sift_par_merge_stream(SiftPar *par, SiftParNextFn self_next, void *self_arg,
-								  SiftParEmitFn emit, void *emit_arg);
 
 #endif							/* SIFT_PARALLEL_H */

@@ -78,9 +78,7 @@ extern void sift_fsm_ctx_horizon(FsmCtx *c);
 extern void sift_fsm_ctx_close(FsmCtx *c);
 extern void sift_fsm_ctx_try(FsmCtx *c, void (*fn)(FsmCtx *, void *), void *arg, uint32 holdoff);
 typedef struct ReclaimArg { BlockNumber *new_hw; uint64 freed; } ReclaimArg;
-extern bool sift_fsm_alloc_reused_locked(FsmCtx *c, uint32 want_blocks, SiftExtent *out);
 extern BlockNumber sift_fsm_high_water(FsmCtx *c);
-extern void sift_fsm_set_high_water(FsmCtx *c, SiftXlog *x, BlockNumber high_water);
 /* The PG_CATCH of a record x under the ctx (x where a longjmp keeps it): its pages but block 0 go, holdoff the count before the first of them was locked */
 extern void sift_fsm_reclaim_batch(FsmCtx *c);
 extern void sift_fsm_queue_summarize(SiftFsmPageData *page);

@@ -442,12 +442,6 @@ typedef struct SiftTblKeyState
 /* NOTICE: the key_order just set, the table's present order and what the rewrite that sorts it writes; and the one VACUUM raises when the order has drifted */
 extern void sift_tbl_key_order_notice(Relation rel, const char *spec);
 
-extern bool sift_tbl_opt_bool(const SiftTblRel *st, SiftTblOptId id);
-extern int	sift_tbl_opt_int(const SiftTblRel *st, SiftTblOptId id);
-extern const char *sift_tbl_opt_str(const SiftTblRel *st, SiftTblOptId id);
-/* Reads the options of the table into its new cache entry (from sift_tbl_rel) */
-extern void sift_tbl_opts_load(SiftTblRel *st);
-
 /* The callbacks of the table access method, behind the dispatch of table/am.c (table/f1/ops.c) */
 extern const TableAmRoutine sift_tbl_f1_methods;
 

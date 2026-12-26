@@ -641,9 +641,6 @@ extern void sift_col_delta_compact_stream(const SiftColDeltaPageSource *src, con
 /* Settle the writers of the records that stay in an index's chain. */
 extern void sift_col_delta_freeze_plan(const SiftColDeltaPageSource *src, const uint64 *live, int nlive, const SiftColDeltaHorizon *hz, SiftColDeltaCompactPlan *plan);
 
-/* The same for a chain that is in memory */
-extern void sift_col_delta_compact_plan(const SiftColDeltaChain *chain, const uint64 *gens, int ngens, const uint64 *live, int nlive, const SiftColDeltaHorizon *hz, uint32 fold_limit,
-										SiftColDeltaCompactPlan *plan);
 extern void sift_col_delta_compact_plan_free(SiftColDeltaCompactPlan *plan);
 
 /* The patches a compaction folds, by part (gen: its place in the parts rewritten, ascending) and granule, loaded a bounded granule window at a time */

@@ -76,9 +76,7 @@ StaticAssertDecl(offsetof(SiftTblF2Parallel, lock) == 24, "parallel scan lock of
 StaticAssertDecl(sizeof(SiftTblF2Parallel) <= 256 * 1024, "parallel scan scheduling exceeds 256 KiB");
 StaticAssertDecl(sizeof(UnitCursor) + sizeof(ScanWindow) + 2 * BLCKSZ <= 64 * 1024, "scan scheduling exceeds 64 KiB");
 
-extern bool sift_scan_freeze_required(Relation rel, SiftF2Store *store);
 extern void sift_scan_freeze_parts(SiftTblF2Parallel *par, const SiftPlanSnapshot *view, Size end);
 extern bool sift_scan_next_partition(Relation rel, ScanRoot root, UnitCursor *c, SiftScanWork *work);
-extern ScanRoot sift_tbl_f2_read_root(Relation rel);
 
 #endif

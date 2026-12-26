@@ -72,7 +72,4 @@ typedef struct SiftVisStats
 	uint64		rows_checked;	/* rows whose inserter or deleter was asked of the clog */
 } SiftVisStats;
 
-/* The rows of the part the snapshot sees: the reference reader of the rules above; pend: the pending deletes of the partition */
-extern uint64 sift_part_count_visible(Relation rel, const SiftPartDesc *d, uint32 part_id, const SiftPendDelRec *pend, int npend, Snapshot snap, SiftVisStats *st);
-
 #endif							/* SIFT_PART_VIS_H */

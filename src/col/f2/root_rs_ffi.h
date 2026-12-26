@@ -102,20 +102,6 @@ typedef struct F2RsPackSwapMatchC
 	uint32_t	release_blk;
 } F2RsPackSwapMatchC;
 
-extern int32_t sift_f2rs_filter_pack_cands(const uint32_t *from_blks, const uint16_t *lens, int32_t n,
-										  uint32_t page_payload, int32_t *keep_out);
-extern int32_t sift_f2rs_group_pack_slots(const uint64_t *part_ids, int32_t n, F2RsPackGroupC *groups_out);
-extern void sift_f2rs_summarize_pack_bins(const uint16_t *lens, const int32_t *assigned, int32_t n,
-										 int32_t nbins, uint32_t *used_out, int32_t *counts_out);
-extern int32_t sift_f2rs_plan_next_pack_batch(const uint32_t *from_blks, int32_t total_cands,
-											 const int32_t *bin_counts, int32_t nbins,
-											 int32_t start_bin, int32_t start_at, int32_t *bins_used_out);
-extern int32_t sift_f2rs_match_swap_cands(const uint64_t *cand_gens, const uint32_t *cand_blks,
-										 const uint32_t *cand_from, int32_t ncands,
-										 const int32_t *slots, int32_t nslots,
-										 const uint64_t *live_gens, const uint32_t *live_blks, int32_t nlive,
-										 F2RsPackSwapMatchC *matched_out);
-
 /* ---- order.c / choices.c ---- */
 
 typedef struct F2RsAutoCandSummaryC
@@ -184,22 +170,6 @@ typedef struct F2RsAuxSchemaOutC
 	bool		has_ids;
 	uint64_t	ids_off;
 } F2RsAuxSchemaOutC;
-
-extern uint8_t sift_f2rs_chunk_val_class(uint16_t enc);
-extern uint8_t sift_f2rs_check_fsst(int32_t nnonnull, int32_t checkpoint_rows,
-								   const uint32_t *checkpoints, const uint32_t *offs,
-								   const uint32_t *lens, uint32_t raw_bytes, uint64_t *detail_out);
-extern uint8_t sift_f2rs_check_list_len(uint32_t nrows, const uint8_t *body, uint32_t body_len,
-									   uint32_t layout_nelems, uint32_t max_gran_rows,
-									   const uint32_t *block_elem_off);
-extern uint8_t sift_f2rs_check_key_rows(uint32_t nrows, uint16_t mode, uint16_t count,
-									   uint32_t npresent, const uint8_t *bitmap, uint32_t *counted_out);
-extern bool sift_f2rs_check_int_zone(uint32_t z_flags, int64_t z_min, int64_t z_max,
-									const int64_t *vals, int32_t nn);
-extern bool sift_f2rs_check_f8_zone(uint32_t z_flags, double z_fmin, double z_fmax,
-								   const double *vals, int32_t nn);
-extern uint8_t sift_f2rs_check_zone_meta(uint32_t z_nnull, uint32_t z_flags, uint16_t enc,
-										uint32_t nrows, uint32_t nnonnull);
 
 /* ---- cost.c ---- */
 

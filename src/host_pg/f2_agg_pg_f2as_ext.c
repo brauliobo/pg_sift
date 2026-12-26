@@ -70,16 +70,6 @@
 
 #pragma GCC diagnostic ignored "-Wmissing-prototypes"
 
-typedef struct SiftF2AsPgReq
-{
-	void	   *p[12];
-	uint64		u64[6];
-	int64		i64[4];
-	double		f64[4];
-	uint32		u32[6];
-	int32		i32[6];
-	bool		b[6];
-} SiftF2AsPgReq;
 
 typedef struct F2AsDpredCtx
 {
@@ -128,6 +118,67 @@ f2as_dpred_mut(Node *n, void *c)
 	return expression_tree_mutator(n, f2as_dpred_mut, c);
 }
 
+static void
+f2as_limits(const Query *query, void **out)
+{
+	out[0] = query->limitCount;
+	out[1] = query->limitOffset;
+}
+
+static void
+f2as_index_info(SiftF2AsPgReq *r)
+{
+	const IndexOptInfo *ix = r->p[0];
+
+	r->u32[0] = ix->indexoid;
+	r->u32[1] = ix->relam;
+	r->b[0] = ix->hypothetical;
+	r->b[2] = ix->indpred == NIL;
+	r->b[1] = r->b[2] || ix->predOK;
+	r->i32[1] = ix->ncolumns;
+	r->p[1] = ix->indexkeys;
+}
+
+static void
+f2as_planner_info(SiftF2AsPgReq *r)
+{
+	switch (r->i32[0])
+	{
+		case 1:
+		{
+			const RelOptInfo *rel = r->p[0];
+			r->p[1] = rel->indexlist;
+			r->p[2] = rel->pathlist;
+			r->p[3] = rel->baserestrictinfo;
+			r->u32[0] = rel->relid;
+			r->f64[0] = rel->rows;
+			break;
+		}
+		case 2: f2as_index_info(r); break;
+		case 3:
+		{
+			const PlannerInfo *rt = r->p[0];
+			r->p[1] = rt->query_pathkeys;
+			f2as_limits(rt->parse, &r->p[2]);
+			break;
+		}
+		case 4:
+		{
+			const PathKey *pk = r->p[0];
+			r->p[1] = pk->pk_eclass->ec_members;
+			r->u32[0] = pk->pk_eclass->ec_collation;
+			r->u32[1] = pk->pk_opfamily;
+			r->b[0] = sift_pathkey_descending(pk);
+			r->b[1] = pk->pk_nulls_first;
+			r->p[2] = list_length(pk->pk_eclass->ec_members) > 0 ? ((const EquivalenceMember *) linitial(pk->pk_eclass->ec_members))->em_expr : NULL;
+			break;
+		}
+		case 5: r->p[1] = ((const RestrictInfo *) r->p[0])->clause; break;
+		case 6: r->p[1] = (void *) strVal(r->p[0]); break;
+		case 7: f2as_limits(r->p[0], &r->p[1]); break;
+	}
+}
+
 /* ---- Secondary SIFT_HOST_TRY PG leaf dispatcher (AST/Expr/Sort/Datum/Store/Proj) ---- */
 SiftStatus
 sift_f2as_pg_ext_op(uint32 op, SiftF2AsPgReq *r, SiftErrBuf *err)
@@ -137,46 +188,41 @@ sift_f2as_pg_ext_op(uint32 op, SiftF2AsPgReq *r, SiftErrBuf *err)
 	{
 		if (op == 0)
 		{
-			if (r->i32[0] == 0)
-				r->p[0] = CreateTemplateTupleDesc(r->i32[1]);
-			else if (r->i32[0] == 1)
-				TupleDescInitEntry(r->p[0], (AttrNumber) r->i32[1], r->p[1], r->u32[0], r->i32[2], r->i32[3]);
-			else if (r->i32[0] == 2)
-				sift_tupdesc_finalize(r->p[0]);
-			else if (r->i32[0] == 3)
-				r->p[1] = MakeSingleTupleTableSlot(r->p[0], r->b[0] ? &TTSOpsMinimalTuple : &TTSOpsVirtual);
-			else if (r->i32[0] == 4)
-				ExecDropSingleTupleTableSlot(r->p[0]);
-			else if (r->i32[0] == 5)
-				(r->i32[1] == 0 ? ExecClearTuple(r->p[0]) : r->i32[1] == 1 ? (void) ExecStoreVirtualTuple(r->p[0]) : r->i32[1] == 2 ? (void) ExecStoreMinimalTuple(r->p[1], r->p[0], false) : r->i32[1] == 3 ? (void) ExecCopySlot(r->p[0], r->p[1]) : slot_getallattrs(r->p[0]));
-			else if (r->i32[0] == 6)
-				r->p[1] = ExecCopySlotMinimalTuple(r->p[0]);
-			else if (r->i32[0] == 7)
-				r->u64[0] = (uint64) slot_getattr(r->p[0], (AttrNumber) r->i32[1], &r->b[0]);
-			else if (r->i32[0] == 8)
-				r->p[3] = r->b[0] ? (void *) index_form_tuple(r->p[0], r->p[1], r->p[2]) : (void *) heap_form_tuple(r->p[0], r->p[1], r->p[2]);
-			else if (r->i32[0] == 9)
-				heap_freetuple(r->p[0]);
-			else if (r->i32[0] == 10)
+			switch (r->i32[0])
 			{
-				TupleTableSlot *s = r->p[0];
-				r->p[1] = s->tts_tupleDescriptor;
-				r->p[2] = s->tts_values;
-				r->p[3] = s->tts_isnull;
-				r->i32[1] = s->tts_tupleDescriptor->natts;
-			}
-			else if (r->i32[0] == 11)
-			{
-				Form_pg_attribute a = TupleDescAttr((TupleDesc) r->p[0], r->i32[1]);
-				r->u32[0] = a->atttypid;
-				r->i32[2] = a->atttypmod;
-				r->i32[3] = a->attndims;
-				r->i32[4] = a->attlen;
-				r->b[0] = a->attbyval;
-				r->b[1] = a->attisdropped;
-				r->p[1] = NameStr(a->attname);
-				r->p[2] = a;
-				r->i32[5] = ((TupleDesc) r->p[0])->natts;
+				case 0: r->p[0] = CreateTemplateTupleDesc(r->i32[1]); break;
+				case 1: TupleDescInitEntry(r->p[0], (AttrNumber) r->i32[1], r->p[1], r->u32[0], r->i32[2], r->i32[3]); break;
+				case 2: sift_tupdesc_finalize(r->p[0]); break;
+				case 3: r->p[1] = MakeSingleTupleTableSlot(r->p[0], r->b[0] ? &TTSOpsMinimalTuple : &TTSOpsVirtual); break;
+				case 4: ExecDropSingleTupleTableSlot(r->p[0]); break;
+				case 5: (r->i32[1] == 0 ? ExecClearTuple(r->p[0]) : r->i32[1] == 1 ? (void) ExecStoreVirtualTuple(r->p[0]) : r->i32[1] == 2 ? (void) ExecStoreMinimalTuple(r->p[1], r->p[0], false) : r->i32[1] == 3 ? (void) ExecCopySlot(r->p[0], r->p[1]) : slot_getallattrs(r->p[0])); break;
+				case 6: r->p[1] = ExecCopySlotMinimalTuple(r->p[0]); break;
+				case 7: r->u64[0] = (uint64) slot_getattr(r->p[0], (AttrNumber) r->i32[1], &r->b[0]); break;
+				case 8: r->p[3] = r->b[0] ? (void *) index_form_tuple(r->p[0], r->p[1], r->p[2]) : (void *) heap_form_tuple(r->p[0], r->p[1], r->p[2]); break;
+				case 9: heap_freetuple(r->p[0]); break;
+				case 10:
+				{
+					TupleTableSlot *s = r->p[0];
+					r->p[1] = s->tts_tupleDescriptor;
+					r->p[2] = s->tts_values;
+					r->p[3] = s->tts_isnull;
+					r->i32[1] = s->tts_tupleDescriptor->natts;
+					break;
+				}
+				case 11:
+				{
+					Form_pg_attribute a = TupleDescAttr((TupleDesc) r->p[0], r->i32[1]);
+					r->u32[0] = a->atttypid;
+					r->i32[2] = a->atttypmod;
+					r->i32[3] = a->attndims;
+					r->i32[4] = a->attlen;
+					r->b[0] = a->attbyval;
+					r->b[1] = a->attisdropped;
+					r->p[1] = NameStr(a->attname);
+					r->p[2] = a;
+					r->i32[5] = ((TupleDesc) r->p[0])->natts;
+					break;
+				}
 			}
 		}
 		else if (op == 1)
@@ -252,68 +298,44 @@ sift_f2as_pg_ext_op(uint32 op, SiftF2AsPgReq *r, SiftErrBuf *err)
 		}
 		else if (op == 3)
 		{
-			if (r->i32[0] == 0)
-				sift_f2_scan_count(r->p[0]);
-			else if (r->i32[0] == 1)
-				sift_f2_scan_collect(r->p[0], r->p[1]);
-			else if (r->i32[0] == 2)
-				sift_f2_scan_emit_tid(r->p[0], r->p[1], r->u64[0]);
-			else if (r->i32[0] == 3)
-				r->i32[2] = sift_f2_scan_append_ext(r->p[0], r->i32[1]);
-			else if (r->i32[0] == 4)
-				r->p[2] = (void *) sift_f2_scan_plan_get(r->p[0], r->p[1]);
-			else if (r->i32[0] == 5)
-				r->i32[1] = r->b[0] ? sift_f2_first_reaching(r->p[0], r->p[1]) : sift_f2_last_overlapping(r->p[0], r->i32[2], r->p[1]);
-			else if (r->i32[0] == 6)
-				r->b[0] = sift_f2_select_entry(r->p[0], r->p[1], r->p[2], r->p[3], r->p[4]);
-			else if (r->i32[0] == 7)
-				r->b[0] = sift_f2_entry_meets_time(r->p[0], r->p[1]);
-			else if (r->i32[0] == 8)
-				r->b[0] = sift_f2_part_meets_time(r->p[0], r->p[1]);
-			else if (r->i32[0] == 9)
-				r->b[0] = sift_f2_part_overlaps(r->p[0], r->p[1]);
-			else if (r->i32[0] == 10)
-				r->b[0] = sift_f2_part_wanted(r->p[0], r->p[1], r->p[2]);
-			else if (r->i32[0] == 11)
-				r->b[0] = sift_f2_slab_wanted(r->p[0], r->p[1], r->p[2], r->p[3]);
-			else if (r->i32[0] == 12)
-				r->b[0] = sift_f2_l0_bounds_wanted(r->p[0], r->p[1], r->p[2], sift_f2_spec_key_sig(r->p[3]));
-			else if (r->i32[0] == 13)
-				r->b[0] = sift_f2_key_set(r->p[0], r->p[1], r->p[2], r->i32[1], r->p[3]);
-			else if (r->i32[0] == 14)
-				sift_f2_key_set_union(r->p[0], r->p[1], r->p[2], r->p[3]);
-			else if (r->i32[0] == 15)
-				r->b[0] = sift_f2_time_window(r->p[0], r->p[1], r->i32[1], r->p[2]);
-			else if (r->i32[0] == 16)
-				sift_f2_key_plan(r->p[0], r->p[1], r->p[2], r->i32[1], r->p[3], r->p[4]);
-			else if (r->i32[0] == 17)
-				r->b[0] = sift_f2_rel_key_spec(r->p[0], r->p[1]);
-			else if (r->i32[0] == 18)
-				sift_key_plan_row_bound(r->p[0], r->p[1], (SiftKeyOp) r->u32[0], r->p[2], r->i32[1]);
-			else if (r->i32[0] == 19)
-				sift_key_plan_build(r->p[0], r->p[1], r->i32[1], r->p[2]);
-			else if (r->i32[0] == 20)
-				r->b[0] = sift_f2_native_order_matches(r->p[0]);
-			else if (r->i32[0] == 21)
-				sift_f2_stream_drain(r->p[0], (void (*) (F2Scan *, uint64)) r->p[1]);
-			else if (r->i32[0] == 22)
-				compile_preds(r->p[0], r->p[1]);
-			else if (r->i32[0] == 23)
-				scan_slab(r->p[0], r->p[1], r->p[2], r->p[3], r->p[4], r->u32[0], r->p[5], r->p[6]);
-			else if (r->i32[0] == 24)
-				scan_span(r->p[0], r->p[1], r->p[2], r->p[3], r->p[4], r->u32[0], r->u32[1], r->p[5], r->p[6]);
-			else if (r->i32[0] == 25)
-				r->b[0] = part_open_slot(r->p[0], r->p[1], r->p[2], r->p[3], r->p[4], r->p[5], r->u64[0], r->p[6], r->p[7], PG_UINT32_MAX, r->p[8]);
-			else if (r->i32[0] == 26)
-				sift_f2_maint_note_parts(r->p[0], r->p[1], r->i32[1], r->b[0]);
-			else if (r->i32[0] == 27)
+			switch (r->i32[0])
 			{
+				case 0: sift_f2_scan_count(r->p[0]); break;
+				case 1: sift_f2_scan_collect(r->p[0], r->p[1]); break;
+				case 2: sift_f2_scan_emit_tid(r->p[0], r->p[1], r->u64[0]); break;
+				case 3: r->i32[2] = sift_f2_scan_append_ext(r->p[0], r->i32[1]); break;
+				case 4: r->p[2] = (void *) sift_f2_scan_plan_get(r->p[0], r->p[1]); break;
+				case 5: r->i32[1] = r->b[0] ? sift_f2_first_reaching(r->p[0], r->p[1]) : sift_f2_last_overlapping(r->p[0], r->i32[2], r->p[1]); break;
+				case 6: r->b[0] = sift_f2_select_entry(r->p[0], r->p[1], r->p[2], r->p[3], r->p[4]); break;
+				case 7: r->b[0] = sift_f2_entry_meets_time(r->p[0], r->p[1]); break;
+				case 8: r->b[0] = sift_f2_part_meets_time(r->p[0], r->p[1]); break;
+				case 9: r->b[0] = sift_f2_part_overlaps(r->p[0], r->p[1]); break;
+				case 10: r->b[0] = sift_f2_part_wanted(r->p[0], r->p[1], r->p[2]); break;
+				case 11: r->b[0] = sift_f2_slab_wanted(r->p[0], r->p[1], r->p[2], r->p[3]); break;
+				case 12: r->b[0] = sift_f2_l0_bounds_wanted(r->p[0], r->p[1], r->p[2], sift_f2_spec_key_sig(r->p[3])); break;
+				case 13: r->b[0] = sift_f2_key_set(r->p[0], r->p[1], r->p[2], r->i32[1], r->p[3]); break;
+				case 14: sift_f2_key_set_union(r->p[0], r->p[1], r->p[2], r->p[3]); break;
+				case 15: r->b[0] = sift_f2_time_window(r->p[0], r->p[1], r->i32[1], r->p[2]); break;
+				case 16: sift_f2_key_plan(r->p[0], r->p[1], r->p[2], r->i32[1], r->p[3], r->p[4]); break;
+				case 17: r->b[0] = sift_f2_rel_key_spec(r->p[0], r->p[1]); break;
+				case 18: sift_key_plan_row_bound(r->p[0], r->p[1], (SiftKeyOp) r->u32[0], r->p[2], r->i32[1]); break;
+				case 19: sift_key_plan_build(r->p[0], r->p[1], r->i32[1], r->p[2]); break;
+				case 20: r->b[0] = sift_f2_native_order_matches(r->p[0]); break;
+				case 21: sift_f2_stream_drain(r->p[0], (void (*) (F2Scan *, uint64)) r->p[1]); break;
+				case 22: compile_preds(r->p[0], r->p[1]); break;
+				case 23: scan_slab(r->p[0], r->p[1], r->p[2], r->p[3], r->p[4], r->u32[0], r->p[5], r->p[6]); break;
+				case 24: scan_span(r->p[0], r->p[1], r->p[2], r->p[3], r->p[4], r->u32[0], r->u32[1], r->p[5], r->p[6]); break;
+				case 25: r->b[0] = part_open_slot(r->p[0], r->p[1], r->p[2], r->p[3], r->p[4], r->p[5], r->u64[0], r->p[6], r->p[7], PG_UINT32_MAX, r->p[8]); break;
+				case 26: sift_f2_maint_note_parts(r->p[0], r->p[1], r->i32[1], r->b[0]); break;
+				case 27:
+				{
 #ifdef SIFT_TESTING
-				sift_col_test_inval(r->p[0]);
+					sift_col_test_inval(r->p[0]);
 #endif
+					break;
+				}
+				case 28: r->b[0] = scan_preds(r->p[0], r->p[1], r->p[2]); break;
 			}
-			else if (r->i32[0] == 28)
-				r->b[0] = scan_preds(r->p[0], r->p[1], r->p[2]);
 		}
 		else if (op == 4)
 		{
@@ -459,49 +481,8 @@ sift_f2as_pg_ext_op(uint32 op, SiftF2AsPgReq *r, SiftErrBuf *err)
 				else if (r->i32[1] == 11)
 					r->p[1] = (void *) ((const CustomPath *) n)->methods;
 			}
-			else if (r->i32[0] == 1)
-			{
-				const RelOptInfo *rel = r->p[0];
-				r->p[1] = rel->indexlist;
-				r->p[2] = rel->pathlist;
-				r->p[3] = rel->baserestrictinfo;
-				r->u32[0] = rel->relid;
-				r->f64[0] = rel->rows;
-			}
-			else if (r->i32[0] == 2)
-			{
-				const IndexOptInfo *ix = r->p[0];
-				r->u32[0] = ix->indexoid;
-				r->u32[1] = ix->relam;
-				r->b[0] = ix->hypothetical;
-				r->b[1] = ix->indpred == NIL || ix->predOK;
-				r->b[2] = ix->indpred == NIL;
-				r->i32[1] = ix->ncolumns;
-				r->p[1] = ix->indexkeys;
-			}
-			else if (r->i32[0] == 3)
-			{
-				const PlannerInfo *rt = r->p[0];
-				r->p[1] = rt->query_pathkeys;
-				r->p[2] = rt->parse->limitCount;
-				r->p[3] = rt->parse->limitOffset;
-			}
-			else if (r->i32[0] == 4)
-			{
-				const PathKey *pk = r->p[0];
-				r->p[1] = pk->pk_eclass->ec_members;
-				r->u32[0] = pk->pk_eclass->ec_collation;
-				r->u32[1] = pk->pk_opfamily;
-				r->b[0] = sift_pathkey_descending(pk);
-				r->b[1] = pk->pk_nulls_first;
-				r->p[2] = list_length(pk->pk_eclass->ec_members) > 0 ? ((const EquivalenceMember *) linitial(pk->pk_eclass->ec_members))->em_expr : NULL;
-			}
-			else if (r->i32[0] == 5)
-				r->p[1] = ((const RestrictInfo *) r->p[0])->clause;
-			else if (r->i32[0] == 6)
-				r->p[1] = (void *) strVal(r->p[0]);
-			else if (r->i32[0] == 7)
-				(r->p[1] = ((const Query *) r->p[0])->limitCount, r->p[2] = ((const Query *) r->p[0])->limitOffset);
+			else
+				f2as_planner_info(r);
 		}
 		else if (op == 7)
 		{
@@ -610,81 +591,59 @@ sift_f2as_pg_ext_op(uint32 op, SiftF2AsPgReq *r, SiftErrBuf *err)
 		}
 		else if (op == 9)
 		{
-			if (r->i32[0] == 0)
-				r->p[2] = sift_scope_parse(r->p[0], (const char **) &r->p[1]);
-			else if (r->i32[0] == 1)
-				r->p[2] = sift_cschema_create(r->p[0], r->p[1], r->i32[1]);
-			else if (r->i32[0] == 2)
-				r->p[4] = (void *) sift_cc_policy_for_columns(r->p[0], r->p[1], r->i32[1], r->p[2], r->p[3]);
-			else if (r->i32[0] == 3)
+			switch (r->i32[0])
 			{
-				SiftColRel	ba = {.first = r->p[1]};
-				sift_f2_kll_validate(r->p[2]);
-				sift_f2_kll_columns(r->p[0], &ba, r->p[2], r->p[3]);
-			}
-			else if (r->i32[0] == 4)
-				r->u32[0] = sift_skip_decl_take((const char **) r->p[0]);
-			else if (r->i32[0] == 5)
-				*(SiftProjColumns *) r->p[2] = sift_proj_columns_of_store(r->p[0], r->p[1]);
-			else if (r->i32[0] == 6)
-				sift_proj_part_spec(r->p[0], r->p[1], r->p[2], r->p[3]);
-			else if (r->i32[0] == 7)
-				r->b[0] = sift_proj_sort_row_dead(r->p[0], r->p[1], r->u64[0]);
-			else if (r->i32[0] == 8)
-				r->p[2] = sift_proj_read_open(r->p[0], r->p[1], SIFT_PROJ_PART_ID);
-			else if (r->i32[0] == 9)
-				r->p[2] = sift_proj_cursor_on(r->p[0], r->p[1], false);
-			else if (r->i32[0] == 10)
-				r->b[0] = sift_proj_cursor_next(r->p[0], (const SiftRowBuf **) &r->p[1], &r->i32[1]);
-			else if (r->i32[0] == 11)
-				r->b[0] = sift_proj_cursor_seek(r->p[0], r->p[1], r->p[2]);
-			else if (r->i32[0] == 12)
-				sift_proj_cursor_close(r->p[0]);
-			else if (r->i32[0] == 13)
-				r->i32[2] = sift_agg_proj_seek_prepare(r->p[0], r->p[1], r->p[2], r->i32[1], r->p[3], (SiftKeyPred **) &r->p[4]);
-			else if (r->i32[0] == 14)
-				*(SiftAggProjChoice *) r->p[2] = sift_agg_proj_ctx_choose(r->p[0], r->p[1]);
-			else if (r->i32[0] == 15)
-				r->p[2] = sift_agg_proj_served_gens(r->p[0], r->p[1], &r->i32[1]);
-			else if (r->i32[0] == 16)
-				r->b[0] = sift_derived_proj_spec(r->p[0], r->p[1], r->p[2], r->p[3], false);
-			else if (r->i32[0] == 17)
-			{
-				SiftColMetaPageData m = sift_col_meta_read(r->p[0]);
-				r->b[0] = m.nderived_links != 0;
-				if (r->b[0] || r->b[2])
+				case 0: r->p[2] = sift_scope_parse(r->p[0], (const char **) &r->p[1]); break;
+				case 1: r->p[2] = sift_cschema_create(r->p[0], r->p[1], r->i32[1]); break;
+				case 2: r->p[4] = (void *) sift_cc_policy_for_columns(r->p[0], r->p[1], r->i32[1], r->p[2], r->p[3]); break;
+				case 3:
 				{
-					sift_derived_ledger_read(r->p[0], &m, r->p[2], r->b[1]);
-					if (r->p[1] != NULL)
-					{
-						SiftDerivedLinkHeader id = sift_derived_identity(r->p[1], r->p[0]);
-						SiftDerivedLedger *l = r->p[2];
-						r->b[0] = l->header.derived_state == SIFT_DERIVED_READY && sift_derived_same_base(&id, &l->header);
-					}
+					SiftColRel	ba = {.first = r->p[1]};
+					sift_f2_kll_validate(r->p[2]);
+					sift_f2_kll_columns(r->p[0], &ba, r->p[2], r->p[3]);
+					break;
 				}
+				case 4: r->u32[0] = sift_skip_decl_take((const char **) r->p[0]); break;
+				case 5: *(SiftProjColumns *) r->p[2] = sift_proj_columns_of_store(r->p[0], r->p[1]); break;
+				case 6: sift_proj_part_spec(r->p[0], r->p[1], r->p[2], r->p[3]); break;
+				case 7: r->b[0] = sift_proj_sort_row_dead(r->p[0], r->p[1], r->u64[0]); break;
+				case 8: r->p[2] = sift_proj_read_open(r->p[0], r->p[1], SIFT_PROJ_PART_ID); break;
+				case 9: r->p[2] = sift_proj_cursor_on(r->p[0], r->p[1], false); break;
+				case 10: r->b[0] = sift_proj_cursor_next(r->p[0], (const SiftRowBuf **) &r->p[1], &r->i32[1]); break;
+				case 11: r->b[0] = sift_proj_cursor_seek(r->p[0], r->p[1], r->p[2]); break;
+				case 12: sift_proj_cursor_close(r->p[0]); break;
+				case 13: r->i32[2] = sift_agg_proj_seek_prepare(r->p[0], r->p[1], r->p[2], r->i32[1], r->p[3], (SiftKeyPred **) &r->p[4]); break;
+				case 14: *(SiftAggProjChoice *) r->p[2] = sift_agg_proj_ctx_choose(r->p[0], r->p[1]); break;
+				case 15: r->p[2] = sift_agg_proj_served_gens(r->p[0], r->p[1], &r->i32[1]); break;
+				case 16: r->b[0] = sift_derived_proj_spec(r->p[0], r->p[1], r->p[2], r->p[3], false); break;
+				case 17:
+				{
+					SiftColMetaPageData m = sift_col_meta_read(r->p[0]);
+					r->b[0] = m.nderived_links != 0;
+					if (r->b[0] || r->b[2])
+					{
+						sift_derived_ledger_read(r->p[0], &m, r->p[2], r->b[1]);
+						if (r->p[1] != NULL)
+						{
+							SiftDerivedLinkHeader id = sift_derived_identity(r->p[1], r->p[0]);
+							SiftDerivedLedger *l = r->p[2];
+							r->b[0] = l->header.derived_state == SIFT_DERIVED_READY && sift_derived_same_base(&id, &l->header);
+						}
+					}
+					break;
+				}
+				case 18: sift_derived_note_unusable(r->p[0], r->p[1], r->p[2], "sift_proj"); break;
+				case 19: r->b[0] = sift_derived_quarantine_guard(r->p[0], (void (*) (void *)) r->p[1], r->p[2], CurrentMemoryContext, r->p[3]); break;
+				case 20: *(SiftDerivedBase *) r->p[4] = sift_derived_base_of(r->p[0], r->p[1], r->p[2], r->p[3]); break;
+				case 21: (r->b[1] ? sift_horizon_read_unguard(r->p[0], r->b[0]) : (void) (r->b[0] = sift_horizon_read_guard(r->p[0]))); break;
+				case 22: sift_agg_arm_candidate_refused("sift_proj", r->p[0], AGG_REFUSE_PREDICATE, r->p[1], false); break;
+				case 23: sift_quarantine_planned(r->p[0]); break;
+				case 24: r->b[0] = sift_index_quarantined(r->p[0]); break;
+				case 25: (ExplainPropertyText("Derived Index", r->p[0], r->p[1]), ExplainPropertyInteger("Projection Parts Used", NULL, r->i32[1], r->p[1])); break;
+				case 26: sift_stats_index_advice(r->u32[0], "sorted_projection_missing", r->i64[0], r->p[0]); break;
+				case 27: r->i32[1] = (int32) sift_store_granule_prune(r->p[0], r->u32[0], false, r->p[1], r->p[2]); break;
+				case 28: r->b[0] = sift_store_granule_answered(r->p[0], r->u32[0]); break;
 			}
-			else if (r->i32[0] == 18)
-				sift_derived_note_unusable(r->p[0], r->p[1], r->p[2], "sift_proj");
-			else if (r->i32[0] == 19)
-				r->b[0] = sift_derived_quarantine_guard(r->p[0], (void (*) (void *)) r->p[1], r->p[2], CurrentMemoryContext, r->p[3]);
-			else if (r->i32[0] == 20)
-				*(SiftDerivedBase *) r->p[4] = sift_derived_base_of(r->p[0], r->p[1], r->p[2], r->p[3]);
-			else if (r->i32[0] == 21)
-				(r->b[1] ? sift_horizon_read_unguard(r->p[0], r->b[0]) : (void) (r->b[0] = sift_horizon_read_guard(r->p[0])));
-			else if (r->i32[0] == 22)
-				sift_agg_arm_candidate_refused("sift_proj", r->p[0], AGG_REFUSE_PREDICATE, r->p[1], false);
-			else if (r->i32[0] == 23)
-				sift_quarantine_planned(r->p[0]);
-			else if (r->i32[0] == 24)
-				r->b[0] = sift_index_quarantined(r->p[0]);
-			else if (r->i32[0] == 25)
-				(ExplainPropertyText("Derived Index", r->p[0], r->p[1]), ExplainPropertyInteger("Projection Parts Used", NULL, r->i32[1], r->p[1]));
-			else if (r->i32[0] == 26)
-				sift_stats_index_advice(r->u32[0], "sorted_projection_missing", r->i64[0], r->p[0]);
-			else if (r->i32[0] == 27)
-				r->i32[1] = (int32) sift_store_granule_prune(r->p[0], r->u32[0], false, r->p[1], r->p[2]);
-			else if (r->i32[0] == 28)
-				r->b[0] = sift_store_granule_answered(r->p[0], r->u32[0]);
 		}
 		else if (op == 10)
 		{

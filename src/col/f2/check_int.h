@@ -16,13 +16,4 @@
 /* Part d of partition e checked whole against spec (the shape it was written with), *granules and *rows counted */
 extern void sift_f2_check_part(Relation rel, const SiftPartSpec *spec, const SiftPartitionEntry *e, const SiftPartDesc *d, uint64 *granules, uint64 *rows);
 
-/* Every section of the part that keeps a checksum read against it, a window at a time */
-extern void sift_f2_check_section_sums(Relation rel, const SiftPart *part);
-
-/* The micro-slab and the pending deletes of partition e decoded whole: every page against its checksum, every batch and record */
-extern void sift_f2_check_l0(Relation rel, const SiftPartSpec *spec, const SiftPartitionEntry *e);
-
-/* The summaries of the scopes and the parts of the projections: their sections, their streams and, for a projection whose definition is known, every granule */
-extern void sift_f2_check_objects(Relation rel);
-
 #endif							/* SIFT_F2_CHECK_INT_H */

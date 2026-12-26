@@ -171,22 +171,9 @@ extern bool sift_col_meta_plan_get_inline(const RelFileLocator *locator, SiftCol
 /* The parts of the relation may count the rows at the extremes of their pre-aggregate measures (SIFT_ROCOMPAT_PREAGG_EXTREMA) */
 extern bool sift_col_meta_preagg_extrema(Relation rel);
 
-/* Records (heard) or ends (!heard) the word of the build that every delete is told to the index: the identity of its trigger and its transaction; one generic WAL record */
-extern void sift_col_meta_set_heard(Relation rel, bool heard, uint32 witness, TransactionId xid);
-extern bool sift_col_meta_copies_trigger(Relation rel, Oid trigger);
-extern void sift_col_meta_set_copy_trigger(Relation rel, Oid trigger);
 extern void sift_f2_track_defer_seal(Relation index, uint32 witness, bool reindex);
 /* Records that every pre-trigger dead row of the index has been probed against the heap for the given trigger witness */
 extern void sift_col_meta_set_probed(Relation rel, uint32 witness, TransactionId xid);
-extern bool sift_col_meta_try_heard(Relation rel, uint32 witness, TransactionId xid);
-/* Current whole track_changes trigger witness on heap for index; false when trigger is missing or disabled */
-typedef struct SiftTrackWitness
-{
-	uint32		id;
-	TransactionId xmin;
-} SiftTrackWitness;
-
-extern bool sift_f2_track_trigger_witness(Relation heap, Relation index, SiftTrackWitness *witness);
 
 /*
  * The note of a step of the maintenance or a VACUUM that ended well (when, the job, its time; the failures in a row cleared), and of one that failed (the failures, when, the SQLSTATE and the
@@ -218,9 +205,6 @@ extern void sift_col_meta_init(Relation rel, SiftAmKind am, uint64 compat_flags,
 extern void sift_col_meta_init_fork(Relation rel, SiftAmKind am, uint64 compat_flags, uint32 schema_hash, uint32 state_flags);
 /* The same pages written to a fork of a file the bulk writer reaches without a relation: a temporary table, which has no buffers of its own yet when its file is made */
 extern void sift_col_meta_init_smgr(SMgrRelation srel, ForkNumber fork, bool use_wal, SiftAmKind am, uint64 compat_flags, uint32 schema_hash, uint32 state_flags);
-
-/* The hash of the leaves the parts were written for, as the leaves are named now (a renamed column): the parts are the same */
-extern void sift_col_meta_set_schema_hash(Relation rel, uint32 schema_hash);
 
 /* Raises format_minor monotonically (e.g. 2.0 -> 2.1) and optionally sets Format 2.1 compat_flags in one WAL record without rewriting existing 2.0 parts */
 extern void sift_col_meta_upgrade_minor(Relation rel, uint16 target_minor, uint64 add_compat_flags);

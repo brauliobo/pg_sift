@@ -125,14 +125,13 @@ struct SiftDerivedListCache
 	uint32		next_part_id;
 };
 
+extern SiftDerivedListCache *sift_derived_cache_open(const SiftListLookupSource *source, int ncols, const SiftDerivedListBuildView *view, Snapshot snap, MemoryContext parent_cx, SiftMemTracker *validation);
+extern void sift_derived_cache_close(SiftDerivedListCache *c, LOCKMODE lock);
+
 static inline bool
 sift_validation_room(SiftDerivedListCache *c, Size reserve)
 {
 	return !c->validation || !sift_mem_would_exceed(c->validation, reserve);
 }
-
-extern const SiftDerivedStr *sift_derived_str_intern_datum(SiftDerivedListCache *c, Datum value, MemoryContext fallback_cx, Size budget);
-extern SiftDerivedListCache *sift_derived_cache_open(const SiftListLookupSource *source, int ncols, const SiftDerivedListBuildView *view, Snapshot snap, MemoryContext parent_cx, SiftMemTracker *validation);
-extern void sift_derived_cache_close(SiftDerivedListCache *c, LOCKMODE lock);
 
 #endif

@@ -22,9 +22,6 @@
 struct SiftPartCodecs;
 struct SiftAuxBudget;
 struct SiftTransformColDigest;
-struct SiftTransformEventView;
-struct SiftCompactLineageSrc;
-struct SiftGranuleStateSec;
 
 typedef struct SiftHybridIn
 {
@@ -210,12 +207,5 @@ extern struct SiftTransformColDigest *sift_col_digest_cols(Relation rel, const S
 extern struct SiftTransformColDigest *sift_col_digest_rowbuf(Relation rel, SiftRowBuf *rb, const SiftPartSpec *spec);
 extern void sift_hybrid_match_col_lineage(const SiftHybridCtx *hx, const SiftHybClassItem *items, uint32 total,
 										  int64 epoch_id, SiftHybridOutGran *out, uint32 ng);
-extern struct SiftGranuleStateSec *sift_xform_build_folded_gs(const struct SiftTransformEventView *ev,
-															  uint32 nsrcs, const struct SiftCompactLineageSrc *srcs);
-struct SiftCompactLineageGran;
-extern uint64 sift_xform_event_gran_bloom(const struct SiftTransformEventView *ev, uint32 src_idx,
-										  uint32 src_granule, bool *found_out);
-extern uint64 *sift_xform_init_gran_blooms(const struct SiftTransformEventView *ev,
-										   struct SiftCompactLineageGran *gmap, uint32 ng);
 
 #endif							/* SIFT_COMPACT_HYBRID_H */

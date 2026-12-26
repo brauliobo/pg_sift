@@ -89,7 +89,6 @@ typedef struct SiftFsstChunk
 } SiftFsstChunk;
 
 extern bool sift_fsst_chunk_open(const SiftChunk *c, SiftFsstChunk *f);
-extern void sift_fsst_chunk_offsets(SiftFsstChunk *f, uint32 nn);
 extern void sift_fsst_chunk_close(SiftFsstChunk *f);
 
 typedef struct SiftCfiltPred

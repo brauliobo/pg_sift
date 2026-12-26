@@ -124,7 +124,6 @@ typedef enum SiftColPresent
 
 extern uint32 sift_col_present_attrs(Relation index, SiftColPresent which);
 extern bool sift_col_shred_drop_present(SiftColShredAdapter *a, int attno);
-extern SiftColShredAdapter *sift_col_shred_create(MemoryContext mcxt, Relation index, uint32 present);
 /* The same for a paths specification over the first natts attributes of a tuple descriptor (a sift_table's declared paths) */
 extern SiftColShredAdapter *sift_col_shred_create_for(MemoryContext mcxt, TupleDesc desc, int natts, const char *paths);
 /* Leaves the specification declares for index attribute attno, in the order sift_col_shred_row fills them (0: not shredded); parent is relative to the first */

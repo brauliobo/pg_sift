@@ -600,22 +600,17 @@ bm25_exec_b(int32 op, Bm25HostCall *c)
 			};
 		else if (sub == 1)
 		{
-			if (c->i[1] == 0)
-				SpinLockInit((slock_t *) c->p[0]);
-			else if (c->i[1] == 1)
-				SpinLockAcquire((slock_t *) c->p[0]);
-			else if (c->i[1] == 2)
-				SpinLockRelease((slock_t *) c->p[0]);
-			else if (c->i[1] == 3)
-				ConditionVariableInit((ConditionVariable *) c->p[0]);
-			else if (c->i[1] == 4)
-				ConditionVariablePrepareToSleep((ConditionVariable *) c->p[0]);
-			else if (c->i[1] == 5)
-				ConditionVariableSleep((ConditionVariable *) c->p[0], WAIT_EVENT_PARALLEL_FINISH);
-			else if (c->i[1] == 6)
-				ConditionVariableCancelSleep();
-			else if (c->i[1] == 7)
-				ConditionVariableBroadcast((ConditionVariable *) c->p[0]);
+			switch (c->i[1])
+			{
+				case 0: SpinLockInit((slock_t *) c->p[0]); break;
+				case 1: SpinLockAcquire((slock_t *) c->p[0]); break;
+				case 2: SpinLockRelease((slock_t *) c->p[0]); break;
+				case 3: ConditionVariableInit((ConditionVariable *) c->p[0]); break;
+				case 4: ConditionVariablePrepareToSleep((ConditionVariable *) c->p[0]); break;
+				case 5: ConditionVariableSleep((ConditionVariable *) c->p[0], WAIT_EVENT_PARALLEL_FINISH); break;
+				case 6: ConditionVariableCancelSleep(); break;
+				case 7: ConditionVariableBroadcast((ConditionVariable *) c->p[0]); break;
+			}
 		}
 		else if (sub == 2)
 		{

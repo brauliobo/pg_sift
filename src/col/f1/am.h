@@ -68,7 +68,6 @@ sift_col_int_cut_leaf(const SiftColRel *r)
 	return def->parent < 0 && def->kind == SIFT_COLK_SCALAR && def->store == SIFT_COLS_INT ? r->f1->cut[0] : -1;
 }
 
-extern bool sift_col_auto_keys_merge(Relation index, const SiftSegEntry *in, int n);
 extern uint32 sift_colk_unit_rows(uint32 aim);
 extern uint32 sift_colk_run_rows(Relation index, SiftColBatch *const *in, int n);
 /* the rows of a unit of a key that fills at least two such units and is sorted by a second leaf (below ~2,000 the per-unit bytes outgrow what a narrower zone saves) */

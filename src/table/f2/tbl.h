@@ -100,39 +100,16 @@ typedef struct SiftTblF2Extra
 	SiftSchemaDefaults *defaults;	/* the fast defaults and the dropped attributes of the tuple descriptor (f2_defaults_tbl.c); NULL: none */
 } SiftTblF2Extra;
 
-static inline SiftTblF2Extra *
-sift_tbl_extra(const SiftF2Store *store)
-{
-	return (SiftTblF2Extra *) store->host_data;
-}
-
-/* ---- the store of a table (f2_ddl.c, f2_options.c) ---- */
-
-/* Builds the leaves, the key, the time columns and the part spec of a table from its tuple descriptor and its options (the host of sift_f2_store_open) */
-extern void sift_tbl_f2_define_leaves(Relation rel, SiftF2Store *store);
-
 /* ---- the declared paths of the jsonb columns (f2_paths.c) ---- */
 
-/* The paths declared in sift.table_paths for table paths_relid that rel has jsonb columns of the name of, as one specification of the grammar of sift_col's paths option; NULL when it has none */
-extern char *sift_tbl_f2_declared_paths(Relation rel, Oid paths_relid, AttrNumber attno, const char *spec, MemoryContext cx);
-extern void sift_tbl_f2_check_ncols(Relation rel, int ncols);
 extern void sift_tbl_f2_paths_check(Relation rel, AttrNumber attno, const char *spec);
 extern void sift_tbl_f2_paths_check_opt(Relation rel, const char *value);
-
-/* The leaves the paths make: the shredder of the specification is made and kept in store->paths; the number of leaves it adds to those of the columns (0, and no shredder, for NULL) */
-extern int	sift_tbl_f2_path_leaf_count(Relation rel, SiftF2Store *store, const char *paths);
-
-/* Lays out the leaves of the paths of column a at leaf n, after the leaf of the column; returns the first leaf after them */
-extern int	sift_tbl_f2_add_path_leaves(Relation rel, SiftF2Store *store, int a, int n);
 
 /* The declaration of paths of the table changes (table/dispatch.h): the slabs and the stage, written under the old layout, become parts, and the stores are replaced */
 extern void sift_tbl_f2_paths_changed(Relation rel);
 
 /* Whether every part of the table has every leaf of its declared paths: until a rewrite has taken the parts written before the declaration out, a scan of the paths would read leaves they lack */
 extern bool sift_tbl_f2_paths_ready(Relation rel, SiftF2Store *store);
-
-/* The two fields of the identity of a leaf in a part that tell a path from the other leaves of its column (0, 0 for a column) */
-extern void sift_tbl_f2_path_identity(const SiftF2Store *store, int leaf, uint8 *flags, uint16 *hash16);
 
 /* ---- schema evolution (f2_ddl.c) ---- */
 
@@ -173,9 +150,6 @@ extern const SiftColRemap *sift_tbl_f2_build_col_remap(const SiftF2Store *store,
 
 /* ---- fast defaults and dropped columns of a part (f2_defaults_tbl.c, col/f2/defaults.h) ---- */
 
-/* The defaults and the dropped attributes of the tuple descriptor, for the parts written from now on (SiftPartSpec.defaults); nothing when it has neither */
-extern void sift_tbl_f2_defaults_attach(Relation rel, SiftF2Store *store);
-
 /* SEC_SCHEMA_DEFAULTS of a part decoded (ERROR, data corrupted, when it is damaged); NULL when the part has none */
 
 /* The identities of the columns a part is written with, for its SEC_SCHEMA (SiftPartSpec.col_ids, written by col/granule/part/write.c when the host is a table); made in the context of the store */
@@ -190,9 +164,6 @@ extern const SiftPartColIdentity *sift_tbl_f2_schema_identities(const char *sche
 extern void sift_tbl_f2_ddl_before(Relation rel, AlterTableStmt *stmt);
 extern void sift_tbl_f2_ddl_after(Relation rel, Node *parsetree);
 
-/* EXT-04: ERROR 0A000 when the table is in a logical publication and pg_sift is not preloaded */
-extern void sift_tbl_f2_guard_publication(Relation rel);
-
 /* This backend wrote rows of the table in the transaction (table/f2/dml.c) */
 extern bool sift_tbl_tid_written(Oid relid);
 
@@ -204,7 +175,6 @@ extern bool sift_tbl_tid_written(Oid relid);
 extern const char *const sift_tbl_f2_hidden_option_names[];
 extern void sift_tbl_f2_load_options(Relation rel, SiftF2Store *store, MemoryContext cx);
 extern void sift_tbl_f2_apply_key_order(Relation rel, SiftF2Store *store);
-extern void sift_tbl_f2_adopt_layout(Relation to_rel, SiftF2Store *to, const SiftF2Store *from);
 
 #ifdef SIFT_TESTING
 extern PGDLLIMPORT bool sift_test_headered_strings;
@@ -222,19 +192,12 @@ extern char *sift_tbl_f2_option_default(const char *name, const char **setting);
 
 /* ---- addresses and vblocks (f2_dml.c) ---- */
 
-extern void sift_tbl_f2_tid_next(Relation rel, SiftF2Store *store, ItemPointer tid);
 extern void sift_tbl_f2_tid_reset(SiftF2Store *store);
 
 /* Room for nrows addresses in the reserved range, taking twice the vblocks of the rows, at most SIFT_TBL_VBLOCK_BULK_RESERVE, from the metapage when it has not (once for a bulk insert call, not for a row) */
 extern void sift_tbl_f2_tid_ensure(Relation rel, SiftF2Store *store, uint64 nrows);
 
 /* ---- bulk insert (f2_bulk_ins.c) ---- */
-
-/* The rows of a multi_insert call (the direct route of col/f2/batch.h: no publication, no row trigger, SIFT_BATCH_MIN_SLOTS rows or more) staged for the cold tier */
-extern void sift_tbl_f2_bulk_insert(Relation rel, SiftF2Store *store, TupleTableSlot **slots, int nslots, CommandId cid, bool frozen);
-
-/* The stage of the relation from here on writes its buffers as bounded parts of the cold tier (a bulk insert, or an UPDATE that holds a partition); the stage */
-extern SiftTxnStage *sift_tbl_f2_stage_bulk(Relation rel, SiftF2Store *store);
 
 /* The rows of a rewrite as one staged batch, each with the inserter it keeps (FrozenTransactionId: a row every snapshot sees); add returns the address and the routing key of the row */
 typedef struct SiftTblF2Bulk
@@ -245,18 +208,9 @@ typedef struct SiftTblF2Bulk
 	uint64		nrows;
 } SiftTblF2Bulk;
 
-extern void sift_tbl_f2_bulk_begin(SiftTblF2Bulk *b, Relation rel);
-extern void sift_tbl_f2_bulk_add(SiftTblF2Bulk *b, TupleTableSlot *slot, TransactionId xmin, CommandId cmin, ItemPointer tid, uint8 *key);
-extern void sift_tbl_f2_bulk_end(SiftTblF2Bulk *b);
-
 /* ---- granules and parts (col/f2/gbuf/gbuf.h, f2_scan.c) ---- */
 
 typedef struct SiftTblVis SiftTblVis;
-struct SiftF2PackedTry;
-
-/* Locates tid and checks visibility under vis (retrying on manifest skew for SNAPSHOT_DIRTY); returns true if visible or waiting on a staged insert (*waiting). */
-extern bool sift_tbl_f2_locate_visible(Relation rel, SiftF2Store **store, uint64 tid, SiftTblVis *vis,
-									   bool hold_gb, SiftF2Loc *loc, uint64 *manifest_ver, bool *waiting, struct SiftF2PackedTry *packed);
 
 /* The cursor of a scan, for ANALYZE: the granules a block of the sample stands for (false when it has none), then the next visible row of them, with the rows they hold that are dead added to *deadrows */
 
@@ -278,35 +232,19 @@ extern void sift_tbl_f2_vis_begin(SiftTblVis *v, Relation rel, Snapshot snap);
 /* The rows of the granule the snapshot sees, as a bitmap of the granule's rows in sel; returns how many. pdel: the pending deletes of the partition the snapshot sees (or NULL) */
 extern uint16 sift_tbl_f2_vis_granule(SiftTblVis *v, SiftF2GranuleBuf *gb, const SiftPendDelIndex *pdel, uint64 *sel);
 
-/* The two steps of it: the rows whose insert the snapshot sees (sel set from scratch), then those of sel whose delete it does not see */
-extern uint16 sift_tbl_f2_vis_inserts(SiftTblVis *v, SiftF2GranuleBuf *gb, uint64 *sel);
-/* Of the rows sift_tbl_f2_vis_inserts left out of sel, those whose insert ended without a commit: the dead rows an ANALYZE counts of a rolled back COPY */
-extern uint16 sift_tbl_f2_vis_failed_inserts(const SiftF2GranuleBuf *gb, const uint64 *sel);
-extern uint16 sift_tbl_f2_vis_deletes(SiftTblVis *v, SiftF2GranuleBuf *gb, const SiftPendDelIndex *pdel, uint64 *sel);
 extern bool sift_tbl_f2_vis_row(SiftTblVis *v, SiftF2GranuleBuf *gb, uint16 row, const SiftPendDelIndex *pdel);
-
-/* The same for one row fetched by address: its pending deletes are those of the entry of its partition and of the stage */
-extern bool sift_tbl_f2_vis_point(SiftTblVis *v, SiftF2GranuleBuf *gb, uint16 row, const SiftPartitionEntry *entry);
-/* Dirty-snapshot visibility for one row of a scan (retrying via locate_visible on manifest skew); populates snap->xmin/xmax/speculativeToken for that row only */
-extern bool sift_tbl_f2_vis_scan_dirty_row(SiftTblVis *v, SiftF2Store **store, SiftF2GranuleBuf *gb, uint16 row,
-										   const SiftPartitionEntry *entry, uint64 manifest_ver, SiftF2Loc *relocated, bool *use_relocated);
-extern bool sift_tbl_f2_pending_dead(SiftTblVis *v, const SiftPartitionEntry *entry, uint64 tid);
 
 /* The pending deletes of the partition the snapshot sees, as an index (NULL: none) */
 extern SiftPendDelIndex *sift_tbl_f2_pending_index_head(Relation rel, uint64 part_id, BlockNumber pd_head, Snapshot snap);
 
 /* SERIALIZABLE */
 extern void sift_tbl_f2_predicate_scan(Relation rel, Snapshot snap);
-extern void sift_tbl_f2_predicate_point(Relation rel, uint64 tid, Snapshot snap);
-extern void sift_tbl_f2_conflict_in(Relation rel, uint64 tid);
 
 /* The column delta (xmin, cid) is there for the snapshot of the visibility (f2_col_delta.h); the same rule as for the insert of a row, a snapshot of any kind */
 extern bool sift_tbl_f2_delta_visible(SiftTblVis *v, TransactionId xmin, CommandId cid);
 
 /* The rows of the virtual block whose offsets are set in offmask that the snapshot does not see are cleared from it (a BM25 index asks before it scores a row) */
-typedef struct SiftTblPagePdel SiftTblPagePdel;
 
-extern void sift_tbl_f2_filter_page(SiftTblVis *vis, BlockNumber vblock, uint64 *offmask, SiftTblPagePdel **pdel, MemoryContext cx);
 extern int sift_tbl_f2_fetch_filter_page(IndexFetchTableData *fetch, Snapshot snap, BlockNumber vblock, uint64 *offmask);
 extern uint64 sift_tbl_f2_nvblocks(Relation rel);
 
@@ -341,11 +279,9 @@ extern void sift_tbl_f2_scan_end(TableScanDesc scan);
 extern void sift_tbl_f2_scan_rescan(TableScanDesc scan, struct ScanKeyData *key, bool set_params, bool allow_strat, bool allow_sync, bool allow_pagemode);
 extern SiftF2Loc sift_tbl_f2_scan_location(TableScanDesc scan);
 extern bool sift_tbl_f2_scan_getnextslot(TableScanDesc scan, ScanDirection direction, TupleTableSlot *slot);
-extern void sift_tbl_f2_scan_set_snapshot(TableScanDesc scan, Snapshot snapshot);
 /* The rows a scan that has not read a row yet returns are judged by snapshot too: sift_tbl_f2_scan_row_alive says whether it sees the row the last getnextslot returned */
 extern void sift_tbl_f2_scan_judge_alive(TableScanDesc scan, Snapshot snapshot);
 extern bool sift_tbl_f2_scan_row_alive(TableScanDesc scan);
-extern void sift_tbl_f2_validate_window(TableScanDesc scan, ItemPointer lo, ItemPointer hi);
 extern void sift_tbl_f2_scan_set_tidrange(TableScanDesc scan, ItemPointer mintid, ItemPointer maxtid);
 extern bool sift_tbl_f2_scan_getnextslot_tidrange(TableScanDesc scan, ScanDirection direction, TupleTableSlot *slot);
 extern Size sift_tbl_f2_parallelscan_estimate(Relation rel);
@@ -357,7 +293,6 @@ extern void sift_tbl_f2_index_fetch_end(struct IndexFetchTableData *data);
 extern bool sift_tbl_f2_index_fetch_tuple(struct IndexFetchTableData *scan, ItemPointer tid, Snapshot snapshot, TupleTableSlot *slot, bool *call_again, bool *all_dead);
 extern uint64 sift_tbl_f2_fetch_order(struct IndexFetchTableData *scan, const ItemPointerData *tid);
 extern bool sift_tbl_f2_store_locked_row(Relation rel, SiftF2Store *store, SiftF2Loc *loc, TupleTableSlot *slot);
-extern bool sift_tbl_f2_tuple_fetch_row_version(Relation rel, ItemPointer tid, Snapshot snapshot, TupleTableSlot *slot);
 
 extern bool sift_tbl_f2_fetch_row_scoped(Relation rel, ItemPointer tid, Snapshot snapshot, TupleTableSlot *slot);
 extern bool sift_tbl_f2_tuple_tid_valid(TableScanDesc scan, ItemPointer tid);
@@ -370,8 +305,6 @@ extern bool sift_tbl_f2_scan_bitmap_next_tuple(TableScanDesc scan, TupleTableSlo
 extern bool sift_tbl_f2_scan_sample_next_block(TableScanDesc scan, struct SampleScanState *scanstate);
 extern bool sift_tbl_f2_scan_sample_next_tuple(TableScanDesc scan, struct SampleScanState *scanstate, TupleTableSlot *slot);
 
-/* Writes the column deltas the stage holds for the host; true when it did, and the patches a reader read before are old */
-extern bool sift_tbl_f2_flush_host_pending(Relation rel);
 /* The scan read a part of a partition that has column deltas */
 extern bool sift_tbl_f2_scan_saw_col_delta(TableScanDesc scan);
 /* A row the (sub)transaction of by staged at tid is made findable by the checks of the unique indexes and exclusion constraints of other transactions (token: of a speculative insert) */
@@ -402,5 +335,11 @@ extern double sift_tbl_f2_rewrite_rows(Relation OldTable, Relation NewTable, Tra
 /* ---- sift.upgrade_table (f2_upgrade.c) ---- */
 
 extern Datum sift_upgrade_table(PG_FUNCTION_ARGS);
+
+static inline SiftTblF2Extra *
+sift_tbl_extra(const SiftF2Store *store)
+{
+	return (SiftTblF2Extra *) store->host_data;
+}
 
 #endif							/* SIFT_TBL_F2_H */

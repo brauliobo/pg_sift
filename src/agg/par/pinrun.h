@@ -46,8 +46,6 @@ typedef struct SiftAggPinDesc
 	SiftAggGroup *bulk;			/* the groups of the statement when fold adds each group to them once and no two groups have a key alike: they are kept as they come (sift_agg_group_bulk_begin); NULL: folded */
 } SiftAggPinDesc;
 
-/* The window of the statement's index with the run of d over it (d is copied): the scan offers its granules to sift_agg_pinrun_window */
-extern SiftAggPinRun *sift_agg_pinrun_new(const SiftAggPinDesc *d, const SiftAggSpec *spec, SiftAggScanStats *stats, Relation index, Snapshot snap, SiftPinPartOk part_ok, void *part_arg);
 extern SiftPinWin *sift_agg_pinrun_window(SiftAggPinRun *r);
 /* The scan has read every part: the threads fold the granules handed over (or the scan does), and every group is in the groups of the statement. Before the scan ends */
 extern void sift_agg_pinrun_end(SiftAggPinRun *r);

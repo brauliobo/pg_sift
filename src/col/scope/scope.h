@@ -54,11 +54,6 @@ extern const char *sift_scope_am_pairs(Relation index);
 extern SiftScopeSpecs *sift_scope_specs(Relation index);
 /* The table the scopes are over: the heap of a sift_col index, a sift_table itself. A sift_table records no btree of its pairs: sift_scope_relation_index answers the plain unique one of the rule, InvalidOid with nothing open when there is none */
 extern Oid	sift_scope_fact_oid(Relation owner);
-/*
- * The leaves a scope index adds after its own and the connection leaves: one "<key_name>#scope" per scope. Appended to defs from n; returns the new count, leaf[] the leaf of each scope,
- * kept[s][leaf]: the leaves the scope segments of scope s store values of (the others are empty in them: no chunk, no directory, no summary)
- */
-extern int	sift_scope_leaves(Relation index, SiftColDef *defs, int n, int max, int *leaf, int *nscope, bool (*kept)[SIFT_COL_MAX_COLS]);
 /* The leaf the units of a scope are cut by after its key: the first date, timestamp or timestamptz column of the index, -1 when there is none */
 extern int	sift_scope_time_leaf(const SiftColDef *defs, int n);
 /* The checks of a declared scope's relation (ERROR with a hint when it does not qualify); left open in *rel, AccessShare */
@@ -83,8 +78,6 @@ extern void sift_scope_resolve(Relation heap, Relation index, bool sticky, SiftJ
 extern List *sift_scope_keystore_needs(List *keys, Relation rel, AttrNumber member, AttrNumber key);
 /* Ensures the scope key stores of the text and uuid members and scope keys of the scopes of the index, in the order of sift_keystore_ensure_all */
 extern void sift_scope_keystores(Relation heap, Relation index);
-/* After ALTER INDEX of any option of a sift_col index: resolves again, so that scope = 'off' or RESET (scope) of an index with no segment removes the dependency */
-extern void sift_scope_alter(Relation heap, Relation index);
 /* col/scope/guard.c: what the declaration needs of its relations and journals, said when the index is made or altered */
 /* The sift_col indexes with a scope that depend on the index (they took it for the journal or the btree of a relation of their scopes) */
 extern List *sift_scope_users(Oid index);
@@ -96,11 +89,9 @@ extern bool sift_col_journal_empty;
 extern bool sift_col_journal_validating;
 /* The validation pass of a concurrent build: the journals the build made empty are filled from the heap under ShareUpdateExclusiveLock, then made valid, as validate_index does for a CREATE INDEX CONCURRENTLY */
 extern void sift_scope_journals_validate(void);
-extern bool sift_scope_journal_pending(Oid index);
 /* Did CREATE INDEX of a scope index make this journal index: a key log that is no column source of an aggregate */
 extern bool sift_scope_journal_managed(Oid index);
 extern void sift_scope_journal_drop_unused(void);
-extern void sift_scope_journal_alter(Relation index);
 
 /*
  * What the planner needs to prove that a query asks for the pairs of a scope (docs/COL-SCOPE.md): the paths that give pairs. A leg is the rows of rel that satisfy pred, the btree
@@ -148,13 +139,7 @@ extern List *sift_scope_index_predicate(Oid indexoid);
 extern Oid	sift_scope_journal_index(Relation rel, AttrNumber member, AttrNumber scope_key, Oid pair_btree);
 /* ... of relation hop of the declaration (0 the pairs relation, 1 the joined one, 2 the via one) with the columns (a, b) it names and the btree that defines its rows: the journaled column is a, and b for the via relation (its member) */
 extern Oid	sift_scope_hop_journal(Relation rel, int hop, AttrNumber a, AttrNumber b, Oid btree);
-/* The column the first scope of owner that journals heap by the first column of the journal index tags its records by (0: none): a journal made anew keeps it. Catalogs only, no lock */
-extern AttrNumber sift_scope_journal_tagatt(Oid owner, Relation heap, Relation index);
 extern bool sift_scope_has_journal(Relation index, int scope);
-/* Does the index declare a scope of two paths (column format minor 49) */
-extern bool sift_scope_two_paths(Relation index);
-/* Does the index declare a scope whose key or member is a text, varchar or uuid column (column format minor 50) */
-extern bool sift_scope_coded(Relation index);
 /* Does the index declare a scope keyed by a date, timestamp or timestamptz column: only format major 2 holds it */
 extern bool sift_scope_stamp_key(Relation index);
 extern bool sift_scope_stamp_key_of(Relation index, int ord);

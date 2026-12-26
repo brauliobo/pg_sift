@@ -158,7 +158,6 @@ typedef struct SiftSecInput
 	void	   *fill_arg;
 } SiftSecInput;
 
-extern MemoryContext sift_part_compress_sections(SiftSecInput *secs, int nsec, bool allow_blocked);
 extern MemoryContext sift_part_prepare_sections(SiftSecInput *secs, int nsec, uint16 hdr_ver,
 												uint32 *fmt21_flags, uint64 *req_compat_out);
 extern void sift_part_publish_caps(Relation rel, uint16 hdr_ver, uint32 fmt21_flags, uint64 req_compat);
@@ -382,7 +381,6 @@ extern SiftPart *sift_part_open_desc(Relation rel, const SiftPartDesc *d, uint32
 struct SiftByteRange;
 extern void sift_tier_host_open(Relation rel, const SiftPartDesc *d, char **image, uint32 *image_len, struct SiftTierRemote **remote);
 extern void sift_tier_host_read(Relation rel, struct SiftTierRemote *remote, uint64 off, uint64 len, void *dst);
-extern void sift_tier_host_read_ranges(Relation rel, struct SiftTierRemote *remote, const struct SiftByteRange *ranges, int n, char *dst_base);
 
 /* A batch of parts whose bytes are written as one packed page: the slot of item i is i */
 typedef struct SiftPackItem
@@ -393,10 +391,7 @@ typedef struct SiftPackItem
 	uint16		len;
 } SiftPackItem;
 
-/* The block of the sealed page that holds the items (at most SIFT_PACKED_MAX_SLOTS of at most SIFT_PACKED_SLOT_MAX_BYTES, all together within a page) */
-extern SiftPackItem sift_pack_item(Relation rel, const SiftPartDesc *d, uint32 part_id);
 extern char *sift_pack_read(Relation rel, const SiftPackedSlot *slot, const char *bytes, uint32 *len);
-extern BlockNumber sift_pack_write(Relation rel, const SiftPackItem *items, int n);
 
 /* sift_section_known() lives in col/f2/part/tags.h */
 extern void sift_part_secdir_init(SiftSecDirEntry *dir, const SiftSecInput *sec);
@@ -407,7 +402,6 @@ extern void sift_part_inline_sections(SiftSecInput *secs, int nsec, uint64 exten
 
 /* The block of page p of the stream of an opened part */
 extern BlockNumber sift_part_page_block(const SiftPart *part, uint64 page);
-extern void sift_part_read_phys_bytes(Relation rel, const SiftPart *part, uint64 phys_off, uint64 len, void *dst);
 extern const SiftSecDirEntry *sift_part_section(const SiftPart *part, uint16 tag);
 
 /* The payload of a section (a copy; its checksum is verified unless NO_CRC); NULL when the part has none */
@@ -421,17 +415,12 @@ extern uint64 sift_part_section_length(Relation rel, const SiftPart *part, const
 extern uint64 sift_part_decoded_size(Relation rel, const SiftPart *part, const SiftSecDirEntry *sec);
 extern char *sift_part_decompress_section(Relation rel, const SiftPart *part, const SiftSecDirEntry *sec,
 										const char *stored, MemoryContext cx, uint64 *len);
-extern void sift_part_decompress_prefix(Relation rel, const SiftPart *part, const SiftSecDirEntry *sec,
-										const char *stored, void *dst, uint64 len);
 typedef struct SiftSecBlockDir SiftSecBlockDir;
 
 extern SiftSecBlockDir *sift_part_blocked_dir_open(Relation rel, const SiftPart *part, const SiftSecDirEntry *sec, MemoryContext cx);
 extern uint64 sift_part_blocked_dir_raw_len(const SiftSecBlockDir *dir);
-extern void sift_part_blocked_read_slice(Relation rel, const SiftPart *part, const SiftSecDirEntry *sec,
-										 SiftSecBlockDir *dir, uint64 off, uint64 len, void *dst);
 extern char *sift_part_blocked_decompress_all(Relation rel, const SiftPart *part, const SiftSecDirEntry *sec,
 											  SiftSecBlockDir *dir, MemoryContext cx, uint64 *len);
-extern void sift_part_check_blocked_section(Relation rel, const SiftPart *part, const SiftSecDirEntry *sec);
 #ifdef SIFT_TESTING
 typedef struct SiftBlockedSecStats
 {
@@ -449,8 +438,6 @@ extern void sift_part_read_section_prefix(Relation rel, const SiftPart *part, co
 extern const void *sift_part_view_section(Relation rel, const SiftPart *part, const SiftSecDirEntry *sec);
 /* A slice in logical section coordinates. Uncompressed slices do not checksum the rest of the section. */
 extern void sift_part_read_section_bytes(Relation rel, const SiftPart *part, const SiftSecDirEntry *sec, uint64 off, uint64 len, void *dst);
-/* The same bytes copied into cx once read: a read cut by an error or a cancel leaves nothing in cx a cache would keep */
-extern void *sift_part_read_section_kept(Relation rel, const SiftPart *part, const SiftSecDirEntry *sec, uint64 off, uint64 len, MemoryContext cx);
 
 /* Bytes of the stream and where they go in the buffer the caller gives */
 typedef struct SiftByteRange

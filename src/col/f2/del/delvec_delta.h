@@ -83,7 +83,6 @@ typedef struct SiftDvBuilder SiftDvBuilder;
 
 extern SiftDvBuilder *sift_dvb_new(const SiftDvOps *ops, uint32 ngranules, uint64 part_gen, uint64 dv_gen);
 extern void sift_dvb_gran(SiftDvBuilder *b, const SiftDvGran *g);
-extern void sift_dvb_raw(SiftDvBuilder *b, const SiftDvGranuleEntry *src, const char *bytes);
 
 /* The stream (palloc'd, *len its bytes); the builder is gone */
 extern char *sift_dvb_finish(SiftDvBuilder *b, uint32 *len);
@@ -95,12 +94,6 @@ extern SiftDv *sift_dvd_deserialize(const char *bytes, uint32 len, uint64 part_g
 
 /* The header against the part and the generation, and the checksum; *base_len is the stream without its delta tail */
 extern const char *sift_dvd_check_stream(const char *bytes, uint32 len, uint64 part_gen, uint64 dv_gen, uint32 *base_len);
-
-/* The granules the delta tail (bytes from..len) names, as the granules of dv alone (dv starts empty) */
-extern const char *sift_dvd_read_tail(SiftDv *dv, const char *bytes, uint32 from, uint32 len, const uint16 *granule_rows, uint32 ngranules, const SiftDvOps *ops);
-
-/* The rows of t added to g (both ascending); a row g has keeps its deleter */
-extern void sift_dvd_gran_union(SiftDvGran *g, const SiftDvGran *t);
 
 /* The checksum a stream with a delta tail keeps: the base, the words that appends change read as zero */
 extern uint32 sift_dvd_base_crc(const char *bytes, uint32 base_len);
@@ -125,7 +118,6 @@ sift_dvd_part_takes(const SiftPartDesc *d)
 typedef struct SiftDvAppend SiftDvAppend;
 extern SiftDvAppend *sift_dv_prepare_delta(Relation rel, const SiftPartDesc *d, const SiftDvImage *img,
 									  const SiftDvMark *marks, int n, MemoryContext cx);
-extern void sift_dv_write_delta(Relation rel, const SiftPartDesc *d, const SiftDvAppend *append);
 #ifdef SIFT_TESTING
 extern uint64 sift_test_dv_appended;
 #endif
@@ -154,7 +146,6 @@ extern void sift_dv_write_streams(Relation rel, uint32 part_id, const SiftDvStre
 
 /* Extents occupied by a deletion vector (1 extent for single-extent vectors, 1 + nextents for multi-extent vectors); palloc'd in *out */
 extern int	sift_dv_extents(Relation rel, const SiftPartDesc *d, SiftExtent **out);
-extern void sift_dv_release(Relation rel, const SiftPartDesc *d);
 extern void sift_dv_extents_push(Relation rel, const SiftPartDesc *d, SiftExtent **v, int *n);
 
 /* The vector of the part has a delete to settle before the horizon (an unknown greatest deleter is one) */

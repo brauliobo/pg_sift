@@ -188,11 +188,6 @@ typedef struct DocCache
 	SBDocs	   *spare;			/* the SB read last that the set had no room for */
 } DocCache;
 
-/* livestream.c: the dl cache, for what looks the docs of the postings of a term up */
-extern SIFT_INTERNAL void doccache_init(DocCache *dc, SiftSegment *seg, MemoryContext mcxt, Size budget, DocSet *shared);
-extern SIFT_INTERNAL SBDocs *sbdocs_get(DocCache *dc, uint32 sb);
-extern SIFT_INTERNAL uint16 sbdocs_raw(DocCache *dc, const SBDocs *e, SiftKey key, uint32 *slot);
-
 /* The header of the LIVE run, and the region of one SB (its live offsets as a group of bitmaps) read last */
 typedef struct Live2
 {
@@ -210,12 +205,9 @@ typedef struct Live2
 
 /* segment.c: the docmap of the reader */
 extern SIFT_INTERNAL DocMap *docmap(SiftSegment *seg);
-extern SIFT_INTERNAL void index_sb(SiftSegment *seg, DocMap *dm);
 extern SIFT_INTERNAL void load_sb(SiftSegment *seg, DocMap *dm, int64 i);
-extern SIFT_INTERNAL SiftDocSBRef docref(SiftSegment *seg, DocMap *dm, uint32 i);
 extern SIFT_INTERNAL DocMap *loaded(SiftSegment *seg, const SiftDocChunk *dc);
 extern SIFT_INTERNAL DocMap *indexed(SiftSegment *seg, const SiftDocChunk *dc);
-extern SIFT_INTERNAL void expand_row(DocMap *dm, int page);
 
 /* liveness.c: the format 2 liveness rows and the dead postings */
 extern SIFT_INTERNAL Live2 *live2(SiftSegment *seg);

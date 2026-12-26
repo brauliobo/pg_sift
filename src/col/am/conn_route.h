@@ -36,11 +36,6 @@ extern SiftConnStamp sift_scope_journal_read_stamp(Relation rel, const SiftConnS
 /* A NULL stamp means the caller has no dependency on the journal contents. */
 extern bool sift_jrnl_unchanged(Relation heap, Relation index, const SiftConnStamp *stamp, Snapshot snap);
 
-/*
- * The sift_col index in service of the parent table that serves the key (the lowest oid of those that track it; an index of a format that keeps a journal and has not chosen its key, track_changes
- * auto, serves the primary key of its table): of format want_major, or with want_major 0 of format major 2 when one serves and else of any. InvalidOid when none does.
- */
-extern Oid	sift_conn_serving_index(Relation parent, AttrNumber key, uint16 want_major);
 typedef struct SiftConnParent
 {
 	Oid			table;
@@ -53,11 +48,7 @@ extern int sift_conn_parents(Relation heap, Relation index, const SiftConnSpecs 
 extern Oid	sift_conn_route_serving(Relation heap, Relation index, const SiftConnSpec *s, Relation *parent);
 
 extern Oid sift_col_repack_index_oid(const char *name);
-/* Does a connection keep the index in format major 1: a child index connected to it is of format major 1 (it reads the journal of its parent in format major 1), or a parent it names is */
-extern bool sift_conn_route_format1(Relation heap, Relation index);
 /* ERROR unless every parent index the connections of the index name is of the format major of the index */
 extern void sift_conn_route_check_parents(Relation heap, Relation index, uint16 major);
-/* ALTER INDEX of a sift_col index: the connections follow the option, in the format of the index */
-extern void sift_conn_route_alter(Relation heap, Relation index);
 
 #endif							/* SIFT_COL_CONN_ROUTE_H */

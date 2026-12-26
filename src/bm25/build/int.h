@@ -234,11 +234,7 @@ sift_test_merge_participant(void)
 
 /* build_ranges.c */
 extern SiftSpoolArena *sift_build_spool_arena(SiftBuildShared *shared);
-extern void sift_ranges_worker(SiftBuildShared *shared, Relation heap, Relation index, dsm_segment *seg);
-extern void sift_ranges_publish(SiftBuildShared *shared, int ncuts, int writers, bool stream);
-extern void sift_ranges_stitch(SiftBuildShared *shared, Relation index, SiftSegmentWriter *sw, SiftSegEntry *entry);
 extern bool sift_ranges_write(BuildState *bs, SiftRun **runs, int nruns, bool spool, uint64 gen, SiftSegEntry *entry);
-extern void sift_ranges_close(SiftBuildShared *shared);
 
 extern void spill(BuildState *bs);
 extern void check_order(BuildState *bs, ItemPointer tid);
@@ -260,7 +256,6 @@ build_group_docs(const BuildState *bs)
 
 	return scan <= BUILD_SMALL_SCAN ? scan / 64 : PG_UINT64_MAX;
 }
-extern uint16 sift_build_attr_layout(Relation index, Oid *types);
 
 typedef struct SegLimits
 {

@@ -377,8 +377,10 @@ static void leaf_c_body(uint32 op, SiftPdlArgs *a) {
 				a->p[1] = psprintf("Format %u.%u derived index (unreadable ledger: %s: %s)", (unsigned) a->u[0], (unsigned) a->u[1], unpack_sql_state(e->sqlerrcode), e->detail && e->detail[0] ? e->detail : e->message);
 			}
 		} else if (s == 5) {
+			SharedFileSet *files = a->p[0];
+
 			if (m == 0) {
-				BufFile    *f = BufFileCreateFileSet(&((SharedFileSet *) a->p[0])->fs, a->p[1]);
+				BufFile    *f = BufFileCreateFileSet(&files->fs, a->p[1]);
 
 				BufFileWrite(f, a->p[2], (size_t) a->u[0]);
 				if (a->p[3])
@@ -388,14 +390,14 @@ static void leaf_c_body(uint32 op, SiftPdlArgs *a) {
 				BufFileExportFileSet(f);
 				BufFileClose(f);
 			} else if (m == 1) {
-				BufFile    *f = BufFileOpenFileSet(&((SharedFileSet *) a->p[0])->fs, a->p[1], O_RDONLY, false);
+				BufFile    *f = BufFileOpenFileSet(&files->fs, a->p[1], O_RDONLY, false);
 				void	   *buf = palloc((size_t) a->u[0]);
 
 				BufFileReadExact(f, buf, (size_t) a->u[0]);
 				BufFileClose(f);
 				a->p[2] = buf;
 			} else if (m == 2) {
-				BufFile    *f = BufFileOpenFileSet(&((SharedFileSet *) a->p[0])->fs, a->p[1], O_RDONLY, false);
+				BufFile    *f = BufFileOpenFileSet(&files->fs, a->p[1], O_RDONLY, false);
 				uint64		rows = 0;
 				int			n = 0;
 				void	   *recs = NULL;
@@ -414,9 +416,9 @@ static void leaf_c_body(uint32 op, SiftPdlArgs *a) {
 				a->i[2] = n;
 				a->p[2] = recs;
 			} else if (m == 3)
-				SharedFileSetInit(a->p[0], a->p[1]);
+				SharedFileSetInit(files, a->p[1]);
 			else if (m == 4)
-				SharedFileSetAttach(a->p[0], a->p[1]);
+				SharedFileSetAttach(files, a->p[1]);
 			else if (m == 8)
 				sift_par_wait(a->p[0]);
 			else if (m == 9)
@@ -460,28 +462,20 @@ static void leaf_c_body(uint32 op, SiftPdlArgs *a) {
 			else
 				a->u[0] = m == 5 ? (uintptr_t) sift_par_enter(a->u[0] != 0) : m == 6 ? sift_par_setup(a->p[0], a->p[1], (int) a->i[2], (Size) a->u[0], (Size) a->u[1], a->p[2]) : m == 7 ? sift_par_launch(a->p[0], a->p[1], a->p[2], (int) a->i[2], a->p[3]) : m == 15 ? sift_par_barrier_arrive(a->p[0], PG_WAIT_EXTENSION) : m == 20 ? (uintptr_t) sift_spool_shared(a->p[0], &((SharedFileSet *) a->p[1])->fs, a->p[3]) : m == 21 ? (uintptr_t) sift_spool_open(a->p[0], &((SharedFileSet *) a->p[1])->fs, a->p[3], *(const SiftSpoolRef *) a->p[4]) : m == 33 ? sift_spool_arena_size((Size) a->u[0]) : BufferIsValid(sift_struct_read_meta(a->p[0]));
 		} else if (s == 6) {
-			if (m == 5)
-				list_free(a->p[0]);
-			else if (m == 8)
-				bms_free(a->p[0]);
-			else if (m == 11)
-				pfree(a->p[0]);
-			else if (m == 16)
-				MemoryContextReset(a->p[0]);
-			else if (m == 17)
-				MemoryContextDelete(a->p[0]);
-			else if (m == 18)
-				MemoryContextRegisterResetCallback(a->p[0], a->p[1]);
-			else if (m == 20)
-				sift_uncommitted_guard_init(a->p[0], a->p[1]);
-			else if (m == 21)
-				sift_uncommitted_guard_disarm(a->p[0]);
-			else if (m == 22)
-				sift_uncommitted_guard_rethrow(a->p[0], a->u[0] != 0);
-			else if (m == 23)
-				sift_uncommitted_guard_finish(a->p[0], a->u[0] != 0);
-			else
-				a->u[0] = m == 0 ? (uintptr_t) list_make1_oid((Oid) a->u[0]) : m == 1 ? (uintptr_t) list_make2_oid((Oid) a->u[0], (Oid) a->u[1]) : m == 2 ? (uintptr_t) lappend(a->p[0], a->p[1]) : m == 3 ? (uintptr_t) lappend_oid(a->p[0], (Oid) a->u[0]) : m == 4 ? (uintptr_t) list_concat(a->p[0], a->p[1]) : m == 6 ? list_member_oid(a->p[0], (Oid) a->u[0]) : m == 7 ? (uintptr_t) bms_add_member(a->p[0], (int) a->i[2]) : m == 9 ? (uintptr_t) (a->u[1] ? palloc0((Size) a->u[0]) : palloc((Size) a->u[0])) : m == 10 ? (uintptr_t) (a->p[0] ? repalloc(a->p[0], (Size) a->u[0]) : palloc((Size) a->u[0])) : m == 12 ? (uintptr_t) pstrdup(a->p[0]) : m == 13 ? (uintptr_t) MemoryContextAllocZero(a->p[0], (Size) a->u[0]) : m == 14 ? (uintptr_t) (a->u[0] ? sift_mem_allocset_exact_create(a->p[0], a->p[1]) : sift_mem_allocset_create(a->p[0], a->p[1])) : m == 15 ? (uintptr_t) MemoryContextSwitchTo(a->p[0]) : (uintptr_t) list_append_unique_oid(a->p[0], (Oid) a->u[0]);
+			switch (m)
+			{
+				case 5: list_free(a->p[0]); break;
+				case 8: bms_free(a->p[0]); break;
+				case 11: pfree(a->p[0]); break;
+				case 16: MemoryContextReset(a->p[0]); break;
+				case 17: MemoryContextDelete(a->p[0]); break;
+				case 18: MemoryContextRegisterResetCallback(a->p[0], a->p[1]); break;
+				case 20: sift_uncommitted_guard_init(a->p[0], a->p[1]); break;
+				case 21: sift_uncommitted_guard_disarm(a->p[0]); break;
+				case 22: sift_uncommitted_guard_rethrow(a->p[0], a->u[0] != 0); break;
+				case 23: sift_uncommitted_guard_finish(a->p[0], a->u[0] != 0); break;
+				default: a->u[0] = m == 0 ? (uintptr_t) list_make1_oid((Oid) a->u[0]) : m == 1 ? (uintptr_t) list_make2_oid((Oid) a->u[0], (Oid) a->u[1]) : m == 2 ? (uintptr_t) lappend(a->p[0], a->p[1]) : m == 3 ? (uintptr_t) lappend_oid(a->p[0], (Oid) a->u[0]) : m == 4 ? (uintptr_t) list_concat(a->p[0], a->p[1]) : m == 6 ? list_member_oid(a->p[0], (Oid) a->u[0]) : m == 7 ? (uintptr_t) bms_add_member(a->p[0], (int) a->i[2]) : m == 9 ? (uintptr_t) (a->u[1] ? palloc0((Size) a->u[0]) : palloc((Size) a->u[0])) : m == 10 ? (uintptr_t) (a->p[0] ? repalloc(a->p[0], (Size) a->u[0]) : palloc((Size) a->u[0])) : m == 12 ? (uintptr_t) pstrdup(a->p[0]) : m == 13 ? (uintptr_t) MemoryContextAllocZero(a->p[0], (Size) a->u[0]) : m == 14 ? (uintptr_t) (a->u[0] ? sift_mem_allocset_exact_create(a->p[0], a->p[1]) : sift_mem_allocset_create(a->p[0], a->p[1])) : m == 15 ? (uintptr_t) MemoryContextSwitchTo(a->p[0]) : (uintptr_t) list_append_unique_oid(a->p[0], (Oid) a->u[0]); break;
+			}
 		}
 	}
 #ifdef SIFT_TESTING

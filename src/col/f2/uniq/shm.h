@@ -79,9 +79,6 @@ typedef struct SiftUniqHits
 extern void sift_uniq_key_begin(SiftUniqKey *k, const RelFileLocator *locator, uint32 hash, int ncols);
 extern void sift_uniq_key_add(SiftUniqKey *k, Datum value, bool isnull, int16 typlen, bool typbyval, uint64 hash64);
 
-/* Every entry of a key that names a transaction in progress, without those of a transaction that ended (they are let go); an ERROR where the registry cannot be mapped */
-extern void sift_uniq_shm_probe(const SiftUniqKey *k, SiftUniqHits *hits);
-
 /* An entry for the key and the row; false where its stripe and the spares have no free entry: the caller flushes the stage and releases its entries of the index (sift_uniq_shm_release) */
 extern bool sift_uniq_shm_reserve(const SiftUniqKey *k, TransactionId xid, ItemPointer tid);
 

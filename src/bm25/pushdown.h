@@ -28,19 +28,6 @@ typedef struct SiftFilterEst
 	double		span;			/* fraction of the heap from that tuple to the last one the bitmap can keep */
 } SiftFilterEst;
 
-/*
- * The bitmap path over the indexes other than sift's that serves the relation's restrictions best,
- * as the planner would build it for a bitmap heap scan; NULL when pushdown is off or no index
- * serves them. Leaves the relation's path list as it was.
- */
-extern BitmapHeapPath *sift_filter_bitmap_path(PlannerInfo *root, RelOptInfo *rel);
-
-/* The cost, selectivity and heap span of the tuples a bitmap path keeps, for the ranked scan that takes them */
-extern void sift_filter_estimate(PlannerInfo *root, RelOptInfo *rel, BitmapHeapPath *bp, SiftFilterEst *est);
-
-/* Records the indexes of the bitmap plan as dependencies of the plan */
-extern void sift_filter_plan_deps(PlannerInfo *root, Plan *bitmap);
-
 extern void sift_pushdown_init(void);
 
 #endif							/* SIFT_PUSHDOWN_H */

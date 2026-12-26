@@ -156,7 +156,6 @@ sift_em_test_note_slot_cache_hit(void)
 #endif
 }
 
-extern char *sift_em_get(SiftEntityMonthAcc *a, EmKey k, bool part_ok);
 extern void sift_em_spill(SiftEntityMonthAcc *a);
 
 /* Streaming output builder for SEC_SCOPE_ENTITY_MONTH: cubes, pooled fences/entries, footer */

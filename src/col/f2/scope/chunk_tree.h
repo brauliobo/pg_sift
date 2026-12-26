@@ -409,7 +409,6 @@ sift_scope_chunk_raw_read(const SiftScopeSection *s, uint64 off, uint64 len, voi
 		s->read(s->arg, s->off + off, len, dst);
 }
 
-extern int	sift_scope_plane_spans(const SiftScopeSection *obj, ScopePlaneSpan *spans);
 /*
  * [start, start + raw_len) of the raw object as a blob of ZSTD sub-chunks of SIFT_SCOPE_CHUNK_BYTES (each transposed by spans when they cover it): the count, the index, the bytes. The
  * sub-chunks are compressed at the zstd level on the compute threads of the backend (pack_par.c), a window of them at a time within the maintenance memory; *raw_crc_out: the checksum of the whole range

@@ -355,16 +355,18 @@ static uint64 leaf_f1_pg_xact(SiftTblLeafArgs *a) {
 	else if (s == 19)
 		UnregisterSnapshot((Snapshot) a->p[0]);
 	else if (s == 21) {
+		ConditionVariable *cv = a->p[0];
+
 		if (a->i[1] == 0)
-			ConditionVariableInit((ConditionVariable *) a->p[0]);
+			ConditionVariableInit(cv);
 		else if (a->i[1] == 1)
-			ConditionVariablePrepareToSleep((ConditionVariable *) a->p[0]);
+			ConditionVariablePrepareToSleep(cv);
 		else if (a->i[1] == 2)
-			ConditionVariableSleep((ConditionVariable *) a->p[0], (uint32) a->u[0]);
+			ConditionVariableSleep(cv, (uint32) a->u[0]);
 		else if (a->i[1] == 3)
 			ConditionVariableCancelSleep();
 		else
-			ConditionVariableBroadcast((ConditionVariable *) a->p[0]);
+			ConditionVariableBroadcast(cv);
 	} else if (s == 22)
 		return (uint64) (uintptr_t) (a->i[1] != 0 ? AllocSetContextCreate((MemoryContext) a->p[0], "sift_table f1", ALLOCSET_DEFAULT_SIZES) : AllocSetContextCreate((MemoryContext) a->p[0], "sift_table f1", ALLOCSET_SMALL_SIZES));
 	else if (s == 23)

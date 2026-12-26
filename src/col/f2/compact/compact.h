@@ -167,8 +167,6 @@ extern uint64 sift_compact_preagg_slack(const SiftPartDesc *parts, int nparts, c
 extern bool sift_compact_part_follows(const SiftPartDesc *a, const SiftPartDesc *b);
 extern bool sift_compact_join_parts_at_level(Relation rel, uint64 part_id, const SiftPartDesc **at, int n, const SiftPartSpec *spec, const SiftCompactCut *cut, bool bounds_hold, FullTransactionId horizon,
 											 bool keep_level, SiftExtent **rel_ext, int *nrel, SiftCompactResult *res, SiftPartDesc *out);
-extern bool sift_compact_join_parts(Relation rel, uint64 part_id, const SiftPartDesc **at, int n, const SiftPartSpec *spec, const SiftCompactCut *cut, bool bounds_hold, FullTransactionId horizon,
-									SiftExtent **rel_ext, int *nrel, SiftCompactResult *res, SiftPartDesc *out);
 
 struct SiftMemTracker;
 extern int sift_compact_output_row_cap(const struct SiftMemTracker *mem);
@@ -204,7 +202,6 @@ typedef struct SiftCompactRanges SiftCompactRanges;
 
 extern SiftCompactRanges *sift_compact_ranges_begin(Relation rel, uint32 part_id, const SiftPartSpec *spec, const SiftPartDesc *parts, int n);
 extern void sift_compact_ranges_end(SiftCompactRanges *ranges);
-extern bool sift_compact_pruning_gain(SiftCompactRanges *ranges, const SiftPartDesc *a, const SiftPartDesc *b);
 
 typedef struct SiftCompactPolicy
 {
@@ -328,8 +325,6 @@ extern bool sift_compact_neighbours_due(const SiftManifestRead *mr);
 
 /* Packs the tiny parts of the index into shared pages (col/f2/pack.c); the parts moved */
 extern int	sift_compact_pack_tails(Relation rel);
-struct Tail;
-extern void sift_compact_rehome_packed(Relation rel, BlockNumber from, const struct Tail *t);
 
 /* Test-only totals of the compactions and packs this backend made (compact/stats_test.c); nothing in a release build */
 #ifdef SIFT_TESTING

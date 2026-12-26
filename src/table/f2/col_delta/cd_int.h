@@ -152,10 +152,6 @@ extern bool sift_rs_replace_segment_release_valid(int nstruct_release, int t_ndi
 												  BlockNumber replace_blk0, BlockNumber dir_blk_at_ndir);
 extern bool sift_rs_all_gens_present_sorted(const uint64 *pre_live, int npre, const uint64 *live, int nlive);
 extern uint8 sift_rs_stage_plan_record_flags(uint8 plan_flags, int nest_level, int nchanged);
-extern void *sift_rs_tid_remap_new(void);
-extern void sift_rs_tid_remap_free(void *ptr);
-extern uint64 sift_rs_tid_remap_resolve(const void *ptr, uint64 orig_tid);
-extern void sift_rs_tid_remap_record(void *ptr, uint64 orig_tid, uint64 new_tid);
 extern void *sift_rs_mc_gens_new(void);
 extern void *sift_rs_mc_gens_find(void *ptr, uint64 part_gen, uint32 granule_id);
 extern void sift_rs_mc_gens_insert(void *ptr, uint64 part_gen, void *collector, uint32 granule_id);

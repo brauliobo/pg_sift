@@ -38,17 +38,13 @@
 
 extern Relation f2t_open_index(FunctionCallInfo fcinfo, int lockmode);
 extern Relation f2t_open_col_index(FunctionCallInfo fcinfo, int lockmode);
-/* The allocator as sift.check() judges it: the metadata pages of the pool are given back first, so what it reports does not depend on whether the shared lease registry had a slot for the file */
-extern SiftFsmStats f2t_fsm_check(Relation rel);
 extern Datum f2t_record_result(FunctionCallInfo fcinfo, Datum *values, bool *nulls);
 extern ReturnSetInfo *f2t_srf_begin(FunctionCallInfo fcinfo);
 extern void f2t_srf_put(ReturnSetInfo *rsi, Datum *values, bool *nulls);
 extern SiftPartDesc *f2t_find_parts(Relation rel, FunctionCallInfo fcinfo, int idarg, int loarg, int *n, SiftPartitionEntry *entry);
 extern SiftPartDesc *f2t_find_gen(SiftPartDesc *parts, int n, uint64 gen);
-extern void f2t_gen_row(int mode, int64 k, int64 *m, bool *mnull, int64 *d, bool *dnull, char *s, bool *snull);
 extern uint64 f2t_tid(int64 base, int i);
 extern SiftPartSpec f2t_spec(bool preagg);
-extern uint32 f2t_xmin_of(int64 arg);
 extern void f2t_key(int64 v, uint8 *out);
 extern void f2t_check_compact_locks(Relation rel, uint64 part_id);
 extern const uint8 *f2t_arg_bound(FunctionCallInfo fcinfo, int n, uint8 *buf);

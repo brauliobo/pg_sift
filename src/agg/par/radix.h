@@ -160,8 +160,6 @@ extern SiftRadixLocal *sift_radix_local_new(SiftParCoord *c, const SiftRadixShap
 /* The stages of a participant with no table of its own: the caller keeps its groups and puts their records */
 extern SiftRadixLocal *sift_radix_local_new_raw(SiftParCoord *c);
 extern void sift_radix_put(SiftRadixLocal *l, uint64 hash, const void *rec, uint32 len);
-/* The room for a record of len bytes in the stage of the partition of hash, counted as a record put: the caller fills it at once, before its next call here. NULL when a stage is smaller than len (sift_radix_put takes the record) */
-extern uint8 *sift_radix_stage_slot(SiftRadixLocal *l, uint64 hash, uint32 len);
 /* The slot of an inline key (found = false: a new group, in its init state): valid until the next call, which may empty the table into the partitions */
 extern SiftAggSlot64 *sift_radix_local_upsert(SiftRadixLocal *l, uint64 hash, const SiftInlineKey16 *key, bool *found);
 extern SiftAggSlot64 *sift_radix_local_upsert_wide(SiftRadixLocal *l, uint64 hash, const void *key, uint32 len, uint64 nulls,

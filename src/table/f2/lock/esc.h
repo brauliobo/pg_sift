@@ -120,21 +120,8 @@ extern SiftRowLockShmLayout *sift_lock_shm_attach(void);
 /* Attaches to the shared row lock table only if it already exists, without creating it */
 extern SiftRowLockShmLayout *sift_lock_shm_find(void);
 
-/*
- * Before an entry is taken: *covered when a lock held already holds the row (take no entry). Otherwise the intention locks of the relation and partition. *reread: a lock was waited for or
- * is new, so the row on disk must be read again before it is judged. TM_BeingModified (tmfd->xmax: the holder in the way, when the directory knows it) where the policy does not wait.
- */
-extern TM_Result sift_esc_before_row_lock(Relation rel, uint64 part_id, LockTupleMode mode, LockWaitPolicy wait_policy, bool *covered, bool *reread, TM_FailureData *tmfd);
-
 /* Whether the request holds the partition or the relation now: a threshold, a mode over the one held, a full stripe, or the lock manager alone */
 extern bool sift_esc_should_escalate(const RelFileLocator *loc, uint64 part_id, LockTupleMode mode, bool stripe_full);
-
-/*
- * Holds the partition (or the relation) for the transaction, waiting for every row locker in it unless the policy forbids; once it is held the entries of the current subtransaction go
- * back to tier 1 through release_cb. *escalated false and TM_Ok: a NOWAIT or SKIP LOCKED request that was refused the partition and can go on row by row.
- */
-extern TM_Result sift_esc_promote(Relation rel, uint64 part_id, uint32 nparts, LockTupleMode mode, LockWaitPolicy wait_policy, bool stripe_full,
-								  SiftTier1ReleaseCb release_cb, bool *escalated, bool *reread, TM_FailureData *tmfd);
 
 /* An entry was taken for a row of the partition (new_row: the (sub)transaction did not hold it before) or released: the counts the thresholds are tested by */
 extern void sift_esc_note_tier1_acquire(const RelFileLocator *loc, uint64 part_id, LockTupleMode mode, bool new_row);
@@ -171,8 +158,5 @@ extern SiftPartEscEntry *sift_esc_entries(SiftRowLockShmLayout *s, uint32 si);
 #ifdef SIFT_TESTING
 extern int	sift_test_esc_buckets;
 #endif
-
-/* Adaptive tier-1 row-lock caps & partition-local escalation policy (table/f2/lock/spill.c) */
-extern void sift_esc_eff_caps(uint32 base_rel_cap, LockTupleMode mode, uint32 *part_cap, uint32 *rel_cap);
 
 #endif							/* SIFT_TBL_F2_LOCK_ESC_H */

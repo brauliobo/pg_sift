@@ -6,6 +6,17 @@
 
 #include "host_pg/ffi_pg.h"
 
+typedef struct SiftF2AsPgReq
+{
+	void	   *p[12];
+	uint64		u64[6];
+	int64		i64[4];
+	double		f64[4];
+	uint32		u32[6];
+	int32		i32[6];
+	bool		b[6];
+} SiftF2AsPgReq;
+
 #define F2AGG_TRY(err, stmt) \
 	do { \
 		SiftStatus _st = SIFT_STATUS_OK; \

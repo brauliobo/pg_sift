@@ -453,8 +453,6 @@ cursor_buf(MemoryContext cx)
 	return MemoryContextAllocAligned(cx, SIFT_CUR_BUF, SIFT_SIMD_ALIGN, 0);
 }
 
-/* eval_fields.c: the averages of the lengths of the fields, and the norms a block's leaves of a field are scored with */
-extern SIFT_INTERNAL void bind_field_totals(SiftPlan *p, const void *shared);
 extern SIFT_INTERNAL void bind_field_params(SiftPlan *p, float4 k1, float4 b);
 
 /* The most terms a wide leaf reads one by one: the ones its weighing keeps, and the ones a search widens it to before it reads them as one union */

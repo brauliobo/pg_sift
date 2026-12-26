@@ -69,10 +69,4 @@ extern bool sift_f2_kll_load(Relation rel, const SiftPart *part, SiftF2KllSec *o
 /* The sketch of col of the part into dst; false when the section has no entry for it */
 extern bool sift_f2_kll_merge_col(const SiftF2KllSec *sec, uint16 col, SiftKll *dst);
 
-/*
- * The compaction of a part into a new one: true when the sketches of the source were added to the build, false when its rows must be fed to sift_f2_kll_add_rows instead (it has dead rows, whose
- * values a sketch cannot give back, or no sketch of one of the columns). Nothing is added when false.
- */
-extern bool sift_f2_kll_merge_part(SiftF2KllBuild *b, Relation rel, const SiftPart *part, const SiftPartDesc *desc);
-
 #endif							/* SIFT_F2_KLL_H */

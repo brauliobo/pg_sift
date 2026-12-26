@@ -1,19 +1,1 @@
 # clones baseline v1
-src/agg/vexpr/test_parse.h	17
-src/host_pg/bm25_pg_b.c	22
-src/host_pg/core_f1_leaf_pg.c	16
-src/host_pg/core_f1_pg.c	8
-src/host_pg/core_f2_pg_leaf.c	8
-src/host_pg/core_test_leaf_pg.c	8
-src/host_pg/core_util_pg.c	11
-src/host_pg/f1_leaf_a1.c	42
-src/host_pg/f1_leaf_a2.c	10
-src/host_pg/f2_agg_pg_f2as.c	150
-src/host_pg/f2_agg_pg_f2as_ext.c	80
-src/host_pg/f2_cube_pg_leaf.c	27
-src/host_pg/f2_pdl_pg_c.c	28
-src/host_pg/f2_scope_pg_b.c	24
-src/host_pg/ffi_pg.c	11
-src/host_pg/plan_maint_pg.c	25
-src/host_pg/table_f1_pg_ext.c	18
-src/host_pg/table_f2_pg.c	9

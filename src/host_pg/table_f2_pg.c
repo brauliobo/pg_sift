@@ -186,7 +186,6 @@ void sift_tbl_f2_relation_vacuum(Relation r, SIFT_TAM_VACUUM_PARAMS, BufferAcces
 void sift_tbl_f2_vacuum(Relation r, SIFT_TAM_VACUUM_PARAMS, BufferAccessStrategy bs, bool em) { sift_rs_f2_vacuum_entry(r, params, bs, em); }
 
 static TupleTableSlotOps f2_slot_ops;
-static bool f2_slot_ops_ready = false;
 
 static void f2_sl_copy(TupleTableSlot *d, TupleTableSlot *s) {
 	sift_rs_f2_sl_clear(d);
@@ -207,20 +206,21 @@ static MinimalTuple f2_sl_copy_min(TupleTableSlot *s SIFT_SLOT_COPY_EXTRA_PARAM)
 	return TTSOpsVirtual.copy_minimal_tuple(s SIFT_SLOT_COPY_EXTRA_ARG);
 }
 const TupleTableSlotOps *sift_f2_slot_ops(void) {
-	if (!f2_slot_ops_ready) {
-		f2_slot_ops = TTSOpsVirtual;
-		f2_slot_ops.base_slot_size = sizeof(F2SlotShell);
-		f2_slot_ops.init = sift_rs_f2_sl_init;
-		f2_slot_ops.release = sift_rs_f2_sl_release;
-		f2_slot_ops.clear = sift_rs_f2_sl_clear;
-		f2_slot_ops.getsomeattrs = sift_rs_f2_sl_getsome;
-		f2_slot_ops.getsysattr = sift_rs_f2_sl_getsys;
-		f2_slot_ops.is_current_xact_tuple = sift_rs_f2_sl_is_cur;
-		f2_slot_ops.materialize = sift_rs_f2_sl_mat;
-		f2_slot_ops.copyslot = f2_sl_copy;
-		f2_slot_ops.copy_heap_tuple = f2_sl_copy_heap;
-		f2_slot_ops.copy_minimal_tuple = f2_sl_copy_min;
-		f2_slot_ops_ready = true;
+	if (f2_slot_ops.init == NULL) {
+		TupleTableSlotOps *ops = &f2_slot_ops;
+
+		*ops = TTSOpsVirtual;
+		ops->base_slot_size = sizeof(F2SlotShell);
+		ops->init = sift_rs_f2_sl_init;
+		ops->release = sift_rs_f2_sl_release;
+		ops->clear = sift_rs_f2_sl_clear;
+		ops->getsomeattrs = sift_rs_f2_sl_getsome;
+		ops->getsysattr = sift_rs_f2_sl_getsys;
+		ops->is_current_xact_tuple = sift_rs_f2_sl_is_cur;
+		ops->materialize = sift_rs_f2_sl_mat;
+		ops->copyslot = f2_sl_copy;
+		ops->copy_heap_tuple = f2_sl_copy_heap;
+		ops->copy_minimal_tuple = f2_sl_copy_min;
 	}
 	return &f2_slot_ops;
 }

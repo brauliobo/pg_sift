@@ -93,14 +93,8 @@ typedef struct SiftRowLockResult
 	int			prev_mode;		/* the mode its holder had before the request, -1 for none: below the mode asked for, the request raised it */
 } SiftRowLockResult;
 
-/* Takes the lock of the mode on the row of the partition for the current (sub)transaction unless it conflicts: the caller waits for the xid of a TM_BeingModified result and asks again */
-extern SiftRowLockResult sift_tbl_rowlock_acquire(Relation rel, uint64 tid, uint64 part_id, LockTupleMode mode);
-
 /* The holder of the current (sub)transaction of the row goes back to the mode it had before a request that raised it (-1: it goes) */
 extern void sift_tbl_rowlock_lower(Relation rel, uint64 tid, int prev_mode);
-
-/* The row is updated to new_tid (or deleted, or moved to another partition) by the current transaction: the entry keeps it until the transaction ends */
-extern void sift_tbl_rowlock_mark_updated(Relation rel, uint64 old_tid, uint64 new_tid, TransactionId xid, CommandId cid, bool deleted, bool moved_partition);
 
 /* The row is changed in place by a column delta of the current transaction: the entry keeps its address, the writer and the delta count */
 extern void sift_tbl_rowlock_mark_col_delta(Relation rel, uint64 tid, CommandId cid);

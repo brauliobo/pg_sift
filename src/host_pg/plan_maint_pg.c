@@ -227,32 +227,26 @@ leaf_agg2_op(uint32 op, SiftPmLeafArgs *a) {
 			s == 8 ? ((SiftJoinMatchFn) a->p[0]) (a->p[1], a->p[2]) :
 			(uint64) (uintptr_t) (s == 9 ? (void *) sift_spill_create(a->p[0], (uint32) a->u[0]) : s == 10 ? (void *) sift_gj_bits_open(a->p[0]) : s == 11 ? (void *) sift_rs_own(a->p[0], a->p[1], (void (*) (void *)) a->p[3]) : s == 12 ? (void *) sift_mem_allocset_create(a->p[0], a->p[2]) : s == 13 ? (void *) MemoryContextSwitchTo(a->p[0]) : s == 14 ? (void *) list_make1(makeString(pstrdup(a->p[0]))) : s == 15 ? (void *) expression_tree_mutator(a->p[0], plan_length_vars_cb, a->p[2]) : s == 16 ? (void *) lappend(a->p[0], makeString(pstrdup(a->p[1]))) : (void *) makeVar((Index) a->u[0], (AttrNumber) a->i[1], (Oid) a->u[1], -1, InvalidOid, 0));
 	else if (op == 2) {
-		if (s == 0)
-			sift_hybrid_b_emit(a->p[0], (SiftHybridSink) a->p[1], a->p[2]);
-		else if (s == 1)
-			((SiftAsofRetain) a->p[0]) (a->p[1], a->u[0]);
-		else if (s == 2)
-			sift_star_lazy_close(a->p[0]);
-		else if (s == 3)
-			sift_spill_put(a->p[0], (uint32) a->u[0], a->u[1], a->p[1], (uint32) a->u[2]);
-		else if (s == 4)
-			sift_spill_rewind(a->p[0], (uint32) a->u[0]);
-		else if (s == 5)
-			sift_spill_drop(a->p[0], (uint32) a->u[0]);
-		else if (s == 6)
-			sift_spill_free(a->p[0]);
-		else if (s == 7)
-			sift_gj_bits_set(a->p[0], a->u[0]);
-		else if (s == 8)
-			sift_gj_bits_close(a->p[0]);
-		else if (s == 9)
-			((SiftStarUnmatchedFn) a->p[0]) (a->p[1], (int) a->i[1], a->p[2]);
-		else if (s == 10)
-			list_free(a->p[0]);
-		else {
-			sift_agg_unnest_array_rte(a->p[0], a->p[1]);
-			a->u[0] = exprType(a->p[0]);
-			a->i[1] = ((const RangeTblFunction *) a->p[2])->funccolcount;
+		switch (s)
+		{
+			case 0: sift_hybrid_b_emit(a->p[0], (SiftHybridSink) a->p[1], a->p[2]); break;
+			case 1: ((SiftAsofRetain) a->p[0]) (a->p[1], a->u[0]); break;
+			case 2: sift_star_lazy_close(a->p[0]); break;
+			case 3: sift_spill_put(a->p[0], (uint32) a->u[0], a->u[1], a->p[1], (uint32) a->u[2]); break;
+			case 4: sift_spill_rewind(a->p[0], (uint32) a->u[0]); break;
+			case 5: sift_spill_drop(a->p[0], (uint32) a->u[0]); break;
+			case 6: sift_spill_free(a->p[0]); break;
+			case 7: sift_gj_bits_set(a->p[0], a->u[0]); break;
+			case 8: sift_gj_bits_close(a->p[0]); break;
+			case 9: ((SiftStarUnmatchedFn) a->p[0]) (a->p[1], (int) a->i[1], a->p[2]); break;
+			case 10: list_free(a->p[0]); break;
+			default:
+			{
+				sift_agg_unnest_array_rte(a->p[0], a->p[1]);
+				a->u[0] = exprType(a->p[0]);
+				a->i[1] = ((const RangeTblFunction *) a->p[2])->funccolcount;
+				break;
+			}
 		}
 	} else if (op == 3) {
 		const SiftVec *v = a->p[0];
@@ -419,22 +413,18 @@ leaf_emit_fuse_op(uint32 op, SiftPmLeafArgs *a) {
 				s == 8 ? (uintptr_t) sift_cte_mark_join_origins(a->p[0]) :
 				s == 9 ? (uintptr_t) copyObject(a->p[0]) :
 				sift_agg_prune_grouping_sets(a->p[0]);
-		else if (s == 11)
-			sift_agg_normalize_or_membership(a->p[0]);
-		else if (s == 12)
-			sift_json_build_object_swap(a->p[0]);
-		else if (s == 13)
-			sift_cte_discover_scans(a->p[0], a->p[1]);
-		else if (s == 14)
-			hash_destroy(a->p[0]);
-		else if (s == 15)
-			sift_agg_drop_unused_laterals(a->p[0]);
-		else if (s == 16)
-			sift_agg_plain_grouping_sets(a->p[0]);
-		else if (s == 17)
-			sift_cte_restore_join_origins(a->p[0], a->p[1]);
 		else
-			SIFT_PLAN_COUNT(lateral_copies);
+			switch (s)
+			{
+				case 11: sift_agg_normalize_or_membership(a->p[0]); break;
+				case 12: sift_json_build_object_swap(a->p[0]); break;
+				case 13: sift_cte_discover_scans(a->p[0], a->p[1]); break;
+				case 14: hash_destroy(a->p[0]); break;
+				case 15: sift_agg_drop_unused_laterals(a->p[0]); break;
+				case 16: sift_agg_plain_grouping_sets(a->p[0]); break;
+				case 17: sift_cte_restore_join_origins(a->p[0], a->p[1]); break;
+				default: SIFT_PLAN_COUNT(lateral_copies); break;
+			}
 	} else if (op == 21) {
 		const AggPlan *p = a->p[0];
 		if (s == 0)

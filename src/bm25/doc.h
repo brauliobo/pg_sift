@@ -31,9 +31,6 @@ extern void sift_bm25_doc_keys(Relation index, SiftDocKeys *keys, MemoryContext 
 extern text *sift_bm25_keys_doc(SiftDocKeys *keys, const Datum *values, const bool *isnull, MemoryContext cx);
 extern bool sift_bm25_keys_unique(SiftDocKeys *keys, const Datum *values, const bool *isnull, uint64 *key);
 
-/* The key of a UNIQUE index for the row: false when the row has none (no UNIQUE index, or a NULL key column of NULLS DISTINCT) */
-extern bool sift_bm25_unique_key(Relation index, const Datum *values, const bool *isnull, uint64 *key);
-
 #define SIFT_UNIQUE_TERM_BYTES 9
 extern void sift_bm25_unique_term(uint64 key, char term[SIFT_UNIQUE_TERM_BYTES]);
 
@@ -43,10 +40,6 @@ extern void sift_bm25_unique_term(uint64 key, char term[SIFT_UNIQUE_TERM_BYTES])
  * The result is valid until the next call.
  */
 extern int	sift_bm25_unique_terms(SiftAnalyzer *an, const SiftTermFreq *terms, int nterms, uint64 key, uint32 *dl, SiftTermFreq **out);
-
-/* The terms of the document of one row (with its unique key's term); false for a row that has no document. *len is the bytes of the text, which is in CurrentMemoryContext */
-extern bool sift_bm25_row_terms(SiftAnalyzer *an, SiftDocKeys *keys, const Datum *values, const bool *isnull,
-								SiftTermFreq **terms, int *nterms, uint32 *dl, int *len);
 
 /*
  * The insert of a row with a unique key (bm25/unique.c): looks for a live row with the same key, an error (ERRCODE_UNIQUE_VIOLATION) when there is
@@ -59,9 +52,6 @@ extern SiftUniqueProbe *sift_bm25_unique_probe(Relation heap, Relation index, Me
 extern bool sift_bm25_unique_check(SiftUniqueProbe *p, const Datum *values, const bool *isnull,
 								   ItemPointer tid, IndexUniqueCheck check, uint64 key, uint32 layout);
 extern void sift_bm25_unique_release(Relation index, uint64 key);
-
-/* The pre-check of INSERT ... ON CONFLICT: the rows with the key the scan keys (one per key column, as the executor builds them) hold; they are rows of the key's term whose columns are equal */
-extern List *sift_bm25_unique_twins(Relation index, Relation heap, const ScanKeyData *keys, int nkeys);
 
 /* The keys of the rows a UNIQUE index build has seen, to refuse a duplicate before anything is written */
 typedef struct SiftUniqueBuild SiftUniqueBuild;

@@ -58,29 +58,11 @@ typedef struct SiftF2PullPrune
 	int64		dm_hi;
 } SiftF2PullPrune;
 
-extern void sift_f2_pull_prune_begin(SiftF2PullPrune *pr, Relation index, const SiftF2PullSpec *spec);
-
 /* The window without the time columns a column delta of the partition patches: the time bounds of its parts do not hold for them (SIFT_CDLA_DIRTY_TIME0/1) */
 extern SiftF2TimeWin sift_f2_time_window_clean_flags(uint16 anchor_flags, const SiftF2TimeWin *w);
-extern SiftF2TimeWin sift_f2_time_window_clean(Relation index, const SiftPartitionEntry *e, const SiftF2TimeWin *w);
 
-/* Whether the partition (its slab and its parts) or a part of it cannot hold a row the predicates leave, or (a part) the router wants none of it */
-extern bool sift_f2_pull_prune_entry(const SiftF2PullPrune *pr, const SiftPartitionEntry *e);
-extern bool sift_f2_pull_prune_part(const SiftF2PullPrune *pr, const SiftPartitionEntry *e, const SiftPartDesc *d, SiftF2PullStats *st);
-
-/*
- * The part to read next: the granules its key marks and the router leave, and the zones of the leaves of the predicates, kept in the current memory context until the next part is opened. Counts the granules outside
- * the key marks in st. cd: the overlay of the part's column deltas for the snapshot, NULL when it sees none: the zones of a leaf say nothing of the granules that overlay patches in it.
- */
-extern void sift_f2_pull_prune_open(SiftF2PullPrune *pr, Relation index, SiftF2PartPin *pin, const SiftColDeltaPartMap *cd, SiftF2PullStats *st);
-/* The next granule of the open part that the key marks, the router and the zones of the rows leave; false after the last. Counts the ones the zones ruled out in st */
-extern bool sift_f2_pull_prune_next(SiftF2PullPrune *pr, uint32 *g, SiftF2PullStats *st);
 /* The granules of the open part to read from here on are those of the key marks inside [lo, hi) */
 extern void sift_f2_pull_prune_range(SiftF2PullPrune *pr, uint32 lo, uint32 hi);
-/* Whether the zone of predicate k says every row of granule g of the open part passes it (respecting exceptions and column deltas) */
-extern bool sift_f2_pull_prune_pred_all(const SiftF2PullPrune *pr, uint32 g, int k);
-/* Whether the zones of the leaves of the predicates of the rows say that every row of granule g of the open part passes them all */
-extern bool sift_f2_pull_prune_all(const SiftF2PullPrune *pr, uint32 g);
 /*
  * The rows of granule g of the open part (rows: SIFT_CFILT_WORDS words) that pass the predicates of the rows, less those a predicate rules out on its chunk as stored (col/granule/filter.h):
  * loads eligible predicate chunks into lg on demand; a predicate with a value of the granule its leaf could not hold or a column delta patches rules out none.
@@ -95,8 +77,5 @@ typedef enum SiftF2ElemVerdict
 	SIFT_F2_ELEMS_NONE_DICT		/* the dictionary of a string leaf of the part holds no string that passes, its chunk in the granule (v), coded by it, holds no value it could not code (a JSON null is
 								 * none), and no column delta patches it */
 } SiftF2ElemVerdict;
-
-/* What the zones of the element leaves and the dictionaries of the part say of the elements of granule g (opened as v), which has n_elems of them, and the predicates of the elements */
-extern SiftF2ElemVerdict sift_f2_pull_prune_elems(const SiftF2PullPrune *pr, const SiftGranuleView *v, uint32 g, uint32 n_elems);
 
 #endif							/* SIFT_COL_F2_PULL_PRUNE_H */

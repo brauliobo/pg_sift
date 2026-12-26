@@ -124,7 +124,6 @@ extern bool sift_rowlock_has_spare(void);
 
 /* The spare and the chunks emptied given back to the area, with no stripe lock held */
 extern void sift_rowlock_chunks_release(void);
-extern uint32 sift_rowlock_chunks_out(SiftRowLockTable *t);
 
 /* A zeroed entry of the key; where sift_rowlock_has_room says no, it takes the spare; an entry of the stripe may move */
 extern SiftRowLockEntry *sift_rowlock_add(SiftRowLockTable *t, int si, const SiftRowLockKey *k);
@@ -138,9 +137,6 @@ extern FullTransactionId sift_rowlock_kept_at_end(SiftRowLockTable *t, int si, b
 /* The entry e of the stripe, zeroed, takes the key k: the slot of an entry that no snapshot can wait for any more */
 extern void sift_rowlock_reset(SiftRowLockTable *t, int si, SiftRowLockEntry *e, const SiftRowLockKey *k);
 
-/* Removes entry e of the stripe: the last one takes its place, of the head chunk where it has one and the area is mapped (a loop that removes goes on with the same position); a chunk it empties
- * waits for sift_rowlock_free_emptied, and it takes none */
-extern void sift_rowlock_remove(SiftRowLockTable *t, int si, SiftRowLockEntry *e);
 extern void sift_rowlock_remove_tagged(SiftRowLockTable *t, int si, SiftRowLockEntry *e, uint8 *tag);
 
 /* Calls drop on every entry of the stripe, and removes the ones it says true for; the oldest committed update left is what the stripe keeps */

@@ -241,8 +241,6 @@ extern void sift_fsm_release_blocks_quiet(Relation rel, const BlockNumber *blks,
  * it may grow the metadata slabs, extend the relation and reclaim) before the commit takes block 0; under it, sift_fsm_release_room tells whether the room is still there (no other release took it
  * meanwhile) and sift_fsm_release_in adds the extents to x, where the commit registered block 0 (the root and the tail page, no other).
  */
-/* ERROR (54000) when a high-water mark at start moved n blocks on would reach the virtual lock blocks of the relation (SIFT_F2_LOCK_FLOOR) */
-extern void sift_fsm_high_water_check(Relation rel, BlockNumber start, uint32 n);
 extern bool sift_fsm_prepare_struct_release(Relation rel, int n);
 
 /* Moves the extents whose safexid has passed the horizon to the free lists, coalesced and cut into classes again; returns the blocks that became free */

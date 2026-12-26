@@ -46,7 +46,6 @@ extern SiftSpool *sift_spool_open(SiftSpoolArena *arena, FileSet *fs, const char
 extern SiftSpoolRef sift_spool_export(SiftSpool *sp);
 extern void sift_spool_delete(SiftSpoolArena *arena, FileSet *fs, const char *name, SiftSpoolRef ref);
 extern void sift_spool_seek(SiftSpool *sp, uint64 pos);
-extern void sift_spool_skip(SiftSpool *sp, Size len);
 
 /* An empty spool in the current memory context */
 extern SiftSpool *sift_spool_begin(void);

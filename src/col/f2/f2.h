@@ -99,7 +99,6 @@ extern bool sift_f2_track_swap_witness(Relation heap, Relation index, uint32 wit
 /* The build, which holds the writers out and left the trigger in place, tells the index that every delete from now on reaches it; a concurrent build never does */
 extern void sift_f2_track_seal(Relation heap, Relation index);
 extern SiftMaintStep sift_f2_track_seal_step(Relation index, bool allow_rearm, bool allow_probe, TimestampTz enqueued_at);
-extern void sift_f2_track_probe_heap(Relation rel, Relation heap);
 extern void sift_f2_track_state(Relation index, bool *triggers, bool *heard);
 
 /* Is every delete the snapshot sees committed in the deletion vectors and pending deletes of the index (SiftColFormatOps.deletes_heard) */
@@ -172,7 +171,6 @@ extern bool sift_tail_write_below_cut(Relation rel, uint64 want_blocks, BlockNum
 
 /* May a part hold a key of one of the ranges (by the exact bounds of its keys) */
 extern bool sift_f2_entry_overlaps(const SiftPartitionEntry *e, const SiftF2KeySet *ks);
-extern bool sift_f2_row_key_range(const SiftPartSpec *spec, const SiftCell *cells, SiftF2KeyRange *range);
 extern int sift_f2_key_partitions(const SiftPartitionEntry *entries, int n, const SiftF2KeyRange *range, int *end);
 extern bool sift_f2_key_range_meets(const SiftPartDesc *d, const SiftF2KeyRange *k);
 struct SiftKeyPlan;
@@ -199,7 +197,6 @@ extern int	sift_f2_granule_spans(Relation rel, const SiftPart *part, const SiftF
 
 /* The addresses a snapshot sees deleted by the pending deletes of a partition, ascending (NULL: none) */
 extern uint64 *sift_f2_pending_dead_head(Relation rel, uint64 part_id, BlockNumber pd_head, Snapshot snap, int *n);
-extern uint64 *sift_f2_pending_dead(Relation index, const SiftPartitionEntry *e, Snapshot snap, int *n);
 struct SiftPendDelIndex;
 extern struct SiftPendDelIndex *sift_f2_staged_index(const uint64 *staged, int nstaged);
 extern struct SiftPendDelIndex *sift_f2_pending_index_head(Relation index, uint64 part_id, BlockNumber pd_head, Snapshot snap, const struct SiftPendDelIndex *staged_px);

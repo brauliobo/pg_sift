@@ -70,13 +70,11 @@ extern AttrNumber sift_col_unique_key_att(Oid index, bool *primary);
 extern AttrNumber sift_col_row_key_attno(Relation index, Relation rel);
 extern AttrNumber sift_col_index_attno_in(Relation index, int att, Relation rel);
 extern void sift_list_lookup_check_type(Oid heap, const char *col);
-extern void sift_col_prepare_connect(Node *parse);
 /* The option track_changes (col/f1/track/track.c): why the table is one a statement trigger cannot hear, the triggers and the baseline, their removal, the reconcile after ALTER INDEX, and whether the log may be taken for complete */
 extern const char *sift_col_track_deaf(Relation heap);
 extern bool sift_col_track_awaits_update(void);
 extern void sift_col_track_init(void);
 extern void sift_col_track_dropping(Oid indexoid, Oid heapoid, bool concurrent);
-extern Oid sift_col_track_function(bool missing_ok);
 typedef struct SiftColTrackEntry
 {
 	Oid			trigger;
@@ -241,8 +239,6 @@ typedef struct SiftKeyOrderItem
 	uint8		flags;
 } SiftKeyOrderItem;
 
-/* Parses into items (room for SIFT_KEY_ORDER_MAX) and *n. Table keys default to NULLS LAST for either direction. Returns a syntax error or NULL. */
-extern const char *sift_key_order_parse(const char *text, SiftKeyOrderItem *items, int *n, bool table);
 extern const char *sift_skip_index_syntax(const char *value);
 /* Whether attribute a (leaves of it, a shredded jsonb or not) is a text, varchar or uuid column a tuple scan can return */
 extern bool sift_col_returns_str(TupleDesc desc, int a, int nleaves, bool json);
@@ -270,7 +266,6 @@ extern SiftColRel *sift_col_rel(Relation index);
 extern const SiftColRel *sift_col_rel_built(Relation index);
 /* The format major of a sift_col index (the table of its relcache entry), and of the index of an oid: 0 for one that is not a sift_col index */
 extern uint16 sift_col_format_major(Relation index);
-extern uint16 sift_col_index_oid_format(Oid indexoid);
 /* The format major of the engine that serves the index to a plan: 0 for an index that is out of service (no engine reads it, and its block 0 may be the damage) */
 extern uint16 sift_col_index_oid_engine(Oid indexoid);
 extern Relation sift_col_rel_file_view(Relation index, const RelFileLocator *loc);

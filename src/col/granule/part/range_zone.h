@@ -26,6 +26,5 @@ StaticAssertDecl(sizeof(SiftRangeZone) == 48, "range zone must be 48 bytes");
 extern Oid *sift_range_zone_types(Relation rel, const struct SiftRows *rows);
 extern void sift_range_zone_build(SiftPartBuf *out, uint32 g, int nrows, const struct SiftColIn *cols, int ncols, const Oid *types);
 extern const SiftRangeZone *sift_range_zone_read(Relation rel, const struct SiftPart *part, int *n);
-extern void sift_range_zone_join(SiftPartBuf *out, Relation rel, const struct SiftPart *part, uint32 goff);
 
 #endif
