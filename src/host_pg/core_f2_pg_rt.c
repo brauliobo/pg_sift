@@ -5,6 +5,9 @@
  * `OrphanHints`, `WideIoShm`) are orchestrated in Rust (`core_f2_dsm_rt.rs`).
  */
 #include "core/host.h"
+#include "executor/instrument.h"
+#include "storage/lock.h"
+#include "storage/proc.h"
 #include "access/bufmask.h"
 #include "access/xlog_internal.h"
 #include "access/xlogutils.h"

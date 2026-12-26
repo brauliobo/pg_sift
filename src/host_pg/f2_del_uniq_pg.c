@@ -7,6 +7,8 @@
  */
 /* check-memory: allow-allocs leaf allocations mirror PG runtime contexts */
 #include "postgres.h"
+#include "utils/tuplesort.h"
+#include "utils/typcache.h"
 #include "access/xlogutils.h"
 #include "catalog/index.h"
 #include "executor/executor.h"

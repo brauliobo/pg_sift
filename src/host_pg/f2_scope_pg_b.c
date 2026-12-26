@@ -860,7 +860,10 @@ f2s_op_b_par(uint64 s, F2ScopeArgs *a)
 		ErrorData  *e = sift_run_in_subxact(a->u[1] != 0 ? sift_rs_f2b_preagg_floor_cb : sift_rs_f2b_lin_visit_cb, a->p[0], NULL, NULL, 0);
 
 		if (e != NULL)
-			sift_subxact_warn_free(e, (const char *) a->p[2], sift_rel_label((Oid) a->u[2]), RelationGetRelationName((Relation) a->p[1]));
+			sift_subxact_warn_free(e, a->u[1] != 0
+				? "derived index %s failed to report synced version during lineage prune of \"%s\"; holding retention floor"
+				: "derived scope index %s failed to report references during cleanup of \"%s\"; retaining bridge and lineage",
+				sift_rel_label((Oid) a->u[2]), RelationGetRelationName((Relation) a->p[1]));
 		a->u[3] = e != NULL;
 	}
 	else if (s == 4)

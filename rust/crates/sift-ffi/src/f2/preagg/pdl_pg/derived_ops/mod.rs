@@ -416,15 +416,10 @@ pub(crate) unsafe fn sift_host_derived_corrupt_fmt(
     fmt: *const c_char,
     arg: *const c_char,
 ) -> ! {
-    pg_call(|| {
-        let mut a = SiftPdlArgs::default();
-        a.i[0] = 2;
-        a.p[0] = index;
-        a.p[1] = fmt.cast_mut().cast();
-        a.p[2] = arg.cast_mut().cast();
-        leaf_a(2, &mut a)
-    });
-    unreachable!()
+    let f = unsafe { core::ffi::CStr::from_ptr(fmt) }.to_string_lossy();
+    let s = unsafe { core::ffi::CStr::from_ptr(arg) }.to_string_lossy();
+    let msg = format!("{}\0", f.replacen("%s", &s, 1));
+    unsafe { sift_host_derived_corrupt(index, msg.as_ptr().cast()) }
 }
 
 pub(crate) unsafe fn sift_host_derived_corrupt_blk(
@@ -432,15 +427,9 @@ pub(crate) unsafe fn sift_host_derived_corrupt_blk(
     blk: u32,
     msg: *const c_char,
 ) -> ! {
-    pg_call(|| {
-        let mut a = SiftPdlArgs::default();
-        a.i[0] = 3;
-        a.p[0] = index;
-        a.u[0] = u64::from(blk);
-        a.p[1] = msg.cast_mut().cast();
-        leaf_a(2, &mut a)
-    });
-    unreachable!()
+    let f = unsafe { core::ffi::CStr::from_ptr(msg) }.to_string_lossy();
+    let out = format!("{}\0", f.replacen("%u", &blk.to_string(), 1));
+    unsafe { sift_host_derived_corrupt(index, out.as_ptr().cast()) }
 }
 
 pub(crate) unsafe fn sift_host_derived_seg_corrupt(

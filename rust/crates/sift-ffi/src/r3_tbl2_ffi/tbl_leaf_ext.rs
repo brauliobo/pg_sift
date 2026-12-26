@@ -357,7 +357,7 @@ pub(crate) fn fast_op_ext(op: u32, a: &mut SiftTblLeafArgs) -> Option<Result<(),
                         tbl_call(OP_F1_PG_TUP, &[a.p[0], sl], &[], &[53, 22]).map(|r| {
                             a.u[0] = r.u[0];
                             a.u[1] = if r.u[0] != 0 {
-                                sift_key_from_tid(sl.cast::<u8>().add(scan_off::SLOT_TID).cast())
+                                sift_key_from_tid(sl.cast::<u8>().add(scan_off::slot_tid()).cast())
                             } else {
                                 0
                             };

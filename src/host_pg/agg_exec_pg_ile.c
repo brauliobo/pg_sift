@@ -3,6 +3,8 @@
  * for inset/SIP, lateral, exists-plan, call-raises, safety, and jsonb-exact.
  */
 #include "postgres.h"
+#include "datatype/timestamp.h"
+#include "utils/typcache.h"
 #include "access/nbtree.h"
 #include "access/relation.h"
 #include "access/table.h"

@@ -62,6 +62,7 @@ fn plan_adaptive_alt(
     a.p[5] = caller;
     a.p[6] = plain.cast_mut();
     a.p[7] = rewritten.cast_mut();
+    a.u[7] = pp.explain_state as usize as u64;
     a.i[0] = pp.cursor_options as i64;
     let res = pb_op(PBO_CTE_PG, &mut a);
     let _ = pg_mcxt_delete(acx);
@@ -566,6 +567,7 @@ fn plan_union_buckets_alt_rs(
         hb.p[0] = alt;
         hb.p[1] = pp.query_string.cast_mut();
         hb.p[2] = pp.bound_params;
+        hb.u[7] = pp.explain_state as usize as u64;
         hb.i[0] = pp.cursor_options as i64;
         let r = pb_op(PBO_CTE_PG, &mut hb);
         let _ = pg_mcxt_switch(caller);

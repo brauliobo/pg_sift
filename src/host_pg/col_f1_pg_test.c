@@ -5,6 +5,7 @@
 #pragma GCC diagnostic ignored "-Wmissing-prototypes"
 /* check-memory: allow-allocs the arrays follow the keys of one call and the pairs of those keys, not the rows of a table */
 #include "host_pg/col_f1_rs.h"
+#include "storage/proc.h"
 #ifdef SIFT_TESTING
 #include "col/f1/maint/int.h"
 #include "col/f1/pagg.h"

@@ -4,6 +4,7 @@
  * (`filter`, `expr`, `gen`, `qual`, `jsonb`, `star`). Zero C loops, zero C entrypoints.
  */
 #include "postgres.h"
+#include "utils/typcache.h"
 
 #include "catalog/namespace.h"
 #include "catalog/pg_aggregate.h"

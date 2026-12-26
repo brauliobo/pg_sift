@@ -5,6 +5,11 @@
  */
 /* check-memory: allow-allocs leaf primitives allocate per-statement/column PG AST/plan scratch */
 #include "postgres.h"
+#include "datatype/timestamp.h"
+#include "executor/instrument.h"
+#include "utils/timestamp.h"
+#include "utils/tuplesort.h"
+#include "utils/typcache.h"
 #include "access/nbtree.h"
 #include "access/relation.h"
 #include "access/table.h"
@@ -986,7 +991,6 @@ sift_jpg_op(uint32 op, uint64 a, uint64 b, uint64 c, const uint64 *in, int32 nin
 	SIFT_HOST_TRY(err, st)
 	{
 		bool		hit = false;
-
 		out[0] = jpg_flat(op, a, b, c, in, out, &hit);
 		if (!hit)
 			jpg_complex(op, a, b, c, in, nin, out);

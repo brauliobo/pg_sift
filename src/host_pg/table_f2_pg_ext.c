@@ -19,6 +19,7 @@
 #include "commands/cluster.h"
 #endif
 #include "commands/progress.h"
+#include "executor/instrument.h"
 #include "funcapi.h"
 #include "nodes/makefuncs.h"
 #include "nodes/nodeFuncs.h"
@@ -29,9 +30,13 @@
 #include "parser/parse_relation.h"
 #include "parser/parse_type.h"
 #include "pgstat.h"
+#include "storage/lock.h"
 #include "utils/datum.h"
 #include "utils/fmgroids.h"
 #include "utils/inval.h"
+#include "utils/timestamp.h"
+#include "utils/tuplesort.h"
+#include "utils/typcache.h"
 #include "col/f2/derived/derived.h"
 #include "col/f2/plan_stream.h"
 #include "col/f2/scope/int.h"
@@ -696,8 +701,8 @@ F2_LEAF(SiftStatus, sift_f2_pg_c_op_try, (int op, SiftF2PgIo *io, SiftErrBuf *er
 		else if (op == 217) {
 			Form_pg_class fm = rel->rd_rel;
 			bool fz = false, mz = false, mp = MultiXactIdIsValid(io->c) && MultiXactIdPrecedes(fm->relminmxid, io->c);
-			if (!io->b0 || sift_rs_f2_vac_relstats_dirty(fm->relpages, fm->reltuples, fm->relallvisible, PG_VERSION_NUM >= 180000 ? fm->relallfrozen : 0, fm->relfrozenxid, io->a, (double) io->u0, (uint32) io->u1, (uint32) (io->u1 >> 32), PG_VERSION_NUM >= 180000, io->b, io->c, mp))
-				sift_vac_update_relstats(rel, io->b0 ? io->a : fm->relpages, io->b0 ? (double) io->u0 : fm->reltuples, io->b0 ? (uint32) io->u1 : fm->relallvisible, io->b0 ? (uint32) (io->u1 >> 32) : fm->relallfrozen, fm->relhasindex, io->b, io->c, &fz, &mz, false);
+			if (!io->b0 || sift_rs_f2_vac_relstats_dirty(fm->relpages, fm->reltuples, fm->relallvisible, sift_class_relallfrozen(fm), fm->relfrozenxid, io->a, (double) io->u0, (uint32) io->u1, (uint32) (io->u1 >> 32), PG_VERSION_NUM >= 180000, io->b, io->c, mp))
+				sift_vac_update_relstats(rel, io->b0 ? io->a : fm->relpages, io->b0 ? (double) io->u0 : fm->reltuples, io->b0 ? (uint32) io->u1 : fm->relallvisible, io->b0 ? (uint32) (io->u1 >> 32) : sift_class_relallfrozen(fm), fm->relhasindex, io->b, io->c, &fz, &mz, false);
 			if (io->b0)
 				sift_pgstat_report_vacuum(rel, (PgStat_Counter) io->u0, (PgStat_Counter) io->u2, GetCurrentTimestamp());
 		} else if (op == 218 && io->a == 1)

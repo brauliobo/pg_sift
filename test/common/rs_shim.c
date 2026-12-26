@@ -49,6 +49,7 @@ sift_quar_table(void)
 
 #ifdef SIFT_TESTING
 __attribute__((weak)) int64_t sift_limit_eff[SIFT_LIM_COUNT];
+__attribute__((weak)) const int64_t sift_limit_default[SIFT_LIM_COUNT];
 __attribute__((weak)) SiftExecDictStats sift_exec_dict_stats;
 #endif
 

@@ -619,6 +619,10 @@ bool sift_shred_enter(SiftShred *sh, bool is_array) {
 	SIFT_RS_CALL(NULL, sift_rs_shred_enter(sh, is_array, &out, &_sift_eb));
 	return out;
 }
+void sift_shred_null(SiftShred *sh) { SIFT_RS_CALL(NULL, sift_rs_shred_null(sh, &_sift_eb)); }
+void sift_shred_bool(SiftShred *sh, bool b) { SIFT_RS_CALL(NULL, sift_rs_shred_bool(sh, b, &_sift_eb)); }
+void sift_shred_string(SiftShred *sh, const char *s, int len) { SIFT_RS_CALL(NULL, sift_rs_shred_string(sh, s, len, &_sift_eb)); }
+void sift_shred_number(SiftShred *sh, const char *text, int len) { SIFT_RS_CALL(NULL, sift_rs_shred_number(sh, text, len, &_sift_eb)); }
 void sift_shred_finish(SiftShred *sh) { SIFT_RS_CALL(NULL, sift_rs_shred_finish(sh, &_sift_eb)); }
 void sift_shred_value_rc(SiftShred *sh, Jsonb *jb, SiftShredRecheck *rc) { SIFT_RS_CALL(NULL, sift_rs_shred_value_rc(sh, jb, rc, &_sift_eb)); }
 void sift_shred_jsonb(SiftShred *sh, Jsonb *jb) { SIFT_RS_CALL(NULL, sift_rs_shred_jsonb(sh, jb, &_sift_eb)); }

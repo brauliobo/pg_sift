@@ -5,6 +5,8 @@
  * inside `sift_f1_pg_op()` under `SIFT_HOST_TRY` (zero longjmp across Rust).
  */
 #include "postgres.h"
+#include "storage/lock.h"
+#include "storage/proc.h"
 
 #include "access/genam.h"
 #include "access/generic_xlog.h"

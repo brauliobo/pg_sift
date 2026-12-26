@@ -4,6 +4,8 @@
  */
 /* check-memory: allow-allocs statement-scoped leaf primitives only */
 #include "host_pg/agg_exec_core_b.h"
+#include "storage/proc.h"
+#include "utils/typcache.h"
 
 int64		sift_stat_v[SIFT_STAT_COUNT];
 static SharedStats *shared_stats;

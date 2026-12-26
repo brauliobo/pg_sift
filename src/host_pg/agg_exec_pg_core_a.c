@@ -10,6 +10,8 @@
 #include "catalog/pg_aggregate_d.h"
 #include "catalog/pg_inherits.h"
 #include "catalog/pg_proc.h"
+#include "datatype/timestamp.h"
+#include "executor/instrument.h"
 #include "executor/nodeIndexscan.h"
 #include "libpq/pqformat.h"
 #include "optimizer/optimizer.h"
@@ -22,7 +24,10 @@
 #include "utils/fmgroids.h"
 #include "utils/ruleutils.h"
 #include "utils/selfuncs.h"
+#include "utils/sortsupport.h"
 #include "utils/syscache.h"
+#include "utils/timestamp.h"
+#include "utils/typcache.h"
 #include "agg/call_raises.h"
 #include "agg/cscan.h"
 #include "agg/dim_cache.h"
@@ -671,7 +676,7 @@ ca_op_c1(uint32 op, CoreAArgs *a)
 			a->s[0] == 0 ? (ExecReScan(ps), (void) (a->p[1] = ExecProcNode(ps))) : a->s[0] == 1 ? (void) (*a = (CoreAArgs) {.p = {NULL, ps->ps_ExprContext->ecxt_outertuple = ExecProcNode(outerPlanState(ps)), ((NestLoopState *) ps)->nl_NullInnerTupleSlot}}) : a->s[0] == 2 ? (void) (*(a->b[0] ? &ps->ps_ExprContext->ecxt_innertuple : &ps->ps_ExprContext->ecxt_scantuple) = (TupleTableSlot *) a->p[1], a->p[2] = ps->ps_ProjInfo ? ExecProject(ps->ps_ProjInfo) : a->p[1]) : (void) (*a = (CoreAArgs) {.p = {NULL, ps->instrument, ps->ps_ExprContext}, .b = {a->p[3] && !TupIsNull((TupleTableSlot *) a->p[3])}});
 		}
 		else
-			a->s[0] == 0 ? (void) ExecClearTuple((TupleTableSlot *) a->p[0]) : a->s[0] == 1 ? (void) (a->p[1] = ExecStoreVirtualTuple((TupleTableSlot *) a->p[0])) : a->s[0] == 2 ? ResetExprContext((ExprContext *) a->p[0]) : a->s[0] == 3 ? InstrStartNode((Instrumentation *) a->p[0]) : a->s[0] == 4 ? InstrStopNode((Instrumentation *) a->p[0], a->f[0]) : ExecDropSingleTupleTableSlot((TupleTableSlot *) a->p[0]);
+			a->s[0] == 0 ? (void) ExecClearTuple((TupleTableSlot *) a->p[0]) : a->s[0] == 1 ? (void) (a->p[1] = ExecStoreVirtualTuple((TupleTableSlot *) a->p[0])) : a->s[0] == 2 ? ResetExprContext((ExprContext *) a->p[0]) : a->s[0] == 3 ? InstrStartNode((SiftNodeInstr *) a->p[0]) : a->s[0] == 4 ? InstrStopNode((SiftNodeInstr *) a->p[0], a->f[0]) : ExecDropSingleTupleTableSlot((TupleTableSlot *) a->p[0]);
 	}
 	else if (op == 31)
 	{

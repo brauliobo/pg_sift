@@ -90,7 +90,7 @@ pub unsafe extern "C" fn sift_tbl_tuple_satisfies_snapshot(
             refresh_rs(rel, st)?;
             let tomb_ptr = ptr_at(st, rel_off::TOMB);
             sift_tomb_sync(rel, tomb_ptr.cast());
-            let tid_p = ptr_at(slot, scan_off::SLOT_TID).cast::<CItemPointerData>();
+            let tid_p = ptr_at(slot, scan_off::slot_tid()).cast::<CItemPointerData>();
             let tid_u64 = sift_key_from_tid(tid_p);
             let mut rv = zero_row_ver();
             if !fetch_lazy_rs(rel, st, key_tid(tid_u64), &mut rv)? {
@@ -113,7 +113,7 @@ pub unsafe extern "C" fn sift_tbl_scan_bitmap_next_tuple(
 ) -> bool {
     unsafe {
         let rel: *mut c_void = rd_at(scan, scan_off::BASE_RS_RD);
-        let rs: *mut c_void = rd_at(scan, scan_off::SCAN_RS);
+        let rs: *mut c_void = rd_at(scan, scan_off::scan(scan_off::SCAN_RS));
         let relid = tbl_q(Q_REL_OID, rel, ptr::null(), 0) as u32;
         tbl_pg_val(rel, || {
             loop {
@@ -250,7 +250,7 @@ pub unsafe extern "C" fn sift_tbl_scan_analyze_next_block(
 ) -> bool {
     unsafe {
         let rel: *mut c_void = rd_at(scan, scan_off::BASE_RS_RD);
-        let rs: *mut c_void = rd_at(scan, scan_off::SCAN_RS);
+        let rs: *mut c_void = rd_at(scan, scan_off::scan(scan_off::SCAN_RS));
         tbl_pg_val(rel, || {
             if f1_buf(23, &[stream], &[], 0)?.u[0] == 0 {
                 return Ok(false);
@@ -304,13 +304,13 @@ pub unsafe extern "C" fn sift_tbl_index_build_range_scan(
             } else {
                 scan_in
             };
-            wr_at(scan, scan_off::SCAN_WANT, index_attrs);
-            let cur_g: *mut c_void = rd_at(scan, scan_off::SCAN_G);
+            wr_at(scan, scan_off::scan(scan_off::SCAN_WANT), index_attrs);
+            let cur_g: *mut c_void = rd_at(scan, scan_off::scan(scan_off::SCAN_G));
             if !cur_g.is_null() {
                 gscan_want_rs(cur_g, index_attrs);
             }
-            let rs: *mut c_void = rd_at(scan, scan_off::SCAN_RS);
-            let st: *mut c_void = rd_at(scan, scan_off::SCAN_ST);
+            let rs: *mut c_void = rd_at(scan, scan_off::scan(scan_off::SCAN_RS));
+            let st: *mut c_void = rd_at(scan, scan_off::scan(scan_off::SCAN_ST));
             let mut reltuples = 0.0f64;
             let loop_res: Result<(), SiftError> = (|| -> Result<(), SiftError> {
                 loop {

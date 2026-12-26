@@ -4,6 +4,8 @@
  * Compact, and Vacuum.
  */
 #include "postgres.h"
+#include "executor/instrument.h"
+#include "utils/timestamp.h"
 #include "core/bounds.h"
 #include "access/relation.h"
 #include "access/table.h"

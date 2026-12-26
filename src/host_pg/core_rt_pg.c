@@ -3,6 +3,11 @@
  * wrappers, and SQL trampolines (Part 1).
  */
 #include "host_pg/ffi_pg.h"
+#include "executor/instrument.h"
+#include "optimizer/pathnode.h"
+#include "storage/lock.h"
+#include "storage/proc.h"
+#include "utils/timestamp.h"
 #include <stdarg.h>
 
 #include "access/nbtxlog.h"

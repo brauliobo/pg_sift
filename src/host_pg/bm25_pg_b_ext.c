@@ -3,6 +3,7 @@
  * seg_sql/seg_test, statement staging hooks, and SQL trampolines.
  */
 #include "host_pg/bm25_pg_b_int.h"
+#include "datatype/timestamp.h"
 #include "access/genam.h"
 #include "access/htup_details.h"
 #include "access/relation.h"

@@ -418,14 +418,8 @@ static void leaf_a_cat_rel(uint32 op, SiftPdlArgs *a) {
 			ereport((int) a->i[1], (errcode((int) a->u[0]), errmsg("%s", (const char *) a->p[0]), a->p[1] ? errdetail("%s", (const char *) a->p[1]) : 0, a->p[2] ? errhint("%s", (const char *) a->p[2]) : 0));
 		else if (s == 1)
 			SIFT_CORRUPT((Relation) a->p[0], "%s", (const char *) a->p[1]);
-		else if (s == 2)
-			SIFT_CORRUPT((Relation) a->p[0], (const char *) a->p[1], (const char *) a->p[2]);
-		else if (s == 3)
-			SIFT_CORRUPT((Relation) a->p[0], (const char *) a->p[1], (BlockNumber) a->u[0]);
 		else if (s == 4)
 			SIFT_SEG_CORRUPT((Relation) a->p[0], a->u[0], "%s", (const char *) a->p[1]);
-		else if (s == 5)
-			SIFT_SEG_CORRUPT((Relation) a->p[0], a->u[0], (const char *) a->p[1], (const char *) a->p[2]);
 		else if (s == 6)
 			SIFT_FAIL_CORRUPT("%s", (const char *) a->p[0]);
 		else if (s == 7)

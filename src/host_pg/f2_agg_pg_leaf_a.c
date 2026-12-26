@@ -4,6 +4,7 @@
  */
 /* check-memory: allow-allocs leaf primitives follow caller MemoryContext */
 #include "host_pg/f2_agg_pg.h"
+#include "utils/typcache.h"
 #include "access/relation.h"
 #include "access/table.h"
 #include "catalog/namespace.h"

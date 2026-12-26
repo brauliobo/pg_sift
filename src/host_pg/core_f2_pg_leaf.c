@@ -4,6 +4,10 @@
  * directly from Rust; only throwing PG calls and PG macros live here.
  */
 #include "core/host.h"
+#include "datatype/timestamp.h"
+#include "executor/instrument.h"
+#include "storage/proc.h"
+#include "utils/wait_event.h"
 #include "access/relation.h"
 #include "catalog/storage.h"
 #include "catalog/storage_xlog.h"

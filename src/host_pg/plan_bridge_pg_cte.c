@@ -130,6 +130,12 @@ pb_is_par_app(const Plan *p, const void *arg pg_attribute_unused())
 	return (IsA(p, Append) || IsA(p, MergeAppend)) && p->parallel_aware;
 }
 
+#if PG_VERSION_NUM >= 190000
+#define CTE_PLAN_ARGS(a) (a)->p[0], (a)->p[1], (int) (a)->i[0], (a)->p[2], (ExplainState *) (uintptr_t) (a)->u[7]
+#else
+#define CTE_PLAN_ARGS(a) (a)->p[0], (a)->p[1], (int) (a)->i[0], (a)->p[2]
+#endif
+
 static void
 op_cte(SiftPbLeafArgs *a)
 {
@@ -144,7 +150,7 @@ op_cte(SiftPbLeafArgs *a)
 			a->u[0] = (uint64) sift_agg_stmt_has_node(a->p[0], pb_is_agg_node, NULL) | ((uint64) sift_agg_stmt_has_node(a->p[0], pb_is_agg_node, (void *) 1) << 1) | ((uint64) sift_agg_scope_planned(a->p[0]) << 2) | ((uint64) sift_agg_stmt_has_node(a->p[0], pb_is_par_app, NULL) << 3);
 			return;
 		case 2:
-			a->p[0] = cte_prev_planner_hook ? cte_prev_planner_hook(a->p[0], a->p[1], (int) a->i[0], a->p[2]) : standard_planner(a->p[0], a->p[1], (int) a->i[0], a->p[2]);
+			a->p[0] = cte_prev_planner_hook ? cte_prev_planner_hook(CTE_PLAN_ARGS(a)) : standard_planner(CTE_PLAN_ARGS(a));
 			return;
 		case 3:
 			sift_cte_move_readers(a->p[0]);
@@ -300,7 +306,7 @@ op_cte(SiftPbLeafArgs *a)
 			if (((CteWalk *) a->p[3])->full_join_order_needed)
 				sift_cte_tag_join_inputs(a->p[0], ((CteWalk *) a->p[3])->join_origins);
 			sift_cte_move_readers(a->p[0]);
-			a->p[0] = sift_hybrid_plan_base(a->p[0], a->p[1], (int) a->i[0], a->p[2]);
+			a->p[0] = sift_hybrid_plan_base(CTE_PLAN_ARGS(a));
 			return;
 		case 11:
 			{
@@ -375,7 +381,7 @@ op_cte(SiftPbLeafArgs *a)
 				return;
 			}
 		case 21:
-			a->p[0] = sift_agg_try_adaptive_key_plan(a->p[0], a->p[1], (int) a->i[0], a->p[2], a->p[3], a->p[4], a->p[5], a->p[6], a->p[7], cte_runs_agg_scan);
+			a->p[0] = sift_agg_try_adaptive_key_plan(CTE_PLAN_ARGS(a), a->p[3], a->p[4], a->p[5], a->p[6], a->p[7], cte_runs_agg_scan);
 			return;
 		case 22:
 			a->u[0] = sift_cte_swapped_join_order(a->p[0], a->p[1], ((CteWalk *) a->p[2])->join_origins);
@@ -406,7 +412,7 @@ op_cte(SiftPbLeafArgs *a)
 				return;
 			}
 		case 27:
-			a->p[0] = sift_hybrid_plan_base(a->p[0], a->p[1], (int) a->i[0], a->p[2]);
+			a->p[0] = sift_hybrid_plan_base(CTE_PLAN_ARGS(a));
 			return;
 		case 28:
 			a->u[0] = ((const Query *) a->p[0])->rowMarks != NIL;

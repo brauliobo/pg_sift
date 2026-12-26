@@ -4,6 +4,7 @@
  */
 /* check-memory: allow-allocs planner/explain/sort allocations follow statement metadata */
 #include "postgres.h"
+#include "utils/timestamp.h"
 #include <math.h>
 #include <signal.h>
 #include <sys/mman.h>

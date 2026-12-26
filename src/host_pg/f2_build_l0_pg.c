@@ -7,6 +7,12 @@
  */
 /* check-memory: allow-allocs leaf allocations mirror PG runtime contexts */
 #include "postgres.h"
+#include "datatype/timestamp.h"
+#include "executor/instrument.h"
+#include "storage/proc.h"
+#include "utils/timestamp.h"
+#include "utils/tuplesort.h"
+#include "utils/wait_event.h"
 #include "access/heapam.h"
 #include "access/xlogutils.h"
 #include "catalog/pg_am_d.h"

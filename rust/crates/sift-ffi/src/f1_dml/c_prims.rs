@@ -29,6 +29,12 @@ pub(crate) use crate::r3_f1_ct_ffi::core_f1_store_abi::sift_dir_version;
 
 unsafe extern "C" {
     static XactIsoLevel: c_int;
+    pub(crate) fn sift_f1_pg_off() -> *const usize;
+}
+
+#[inline]
+pub(crate) unsafe fn pg_off(idx: usize) -> usize {
+    unsafe { *sift_f1_pg_off().add(idx) }
 }
 
 #[inline]
@@ -47,7 +53,9 @@ pub(crate) unsafe fn IsolationUsesXactSnapshot() -> bool {
 pub(crate) unsafe fn tupdesc_attr(d: *const c_void, idx: usize) -> *mut u8 {
     unsafe {
         let natts = rd_at::<c_int>(d, 0).max(0) as usize;
-        d.cast::<u8>().add(24 + natts * 16 + idx * 100).cast_mut()
+        d.cast::<u8>()
+            .add(pg_off(9) + natts * pg_off(10) + idx * pg_off(11))
+            .cast_mut()
     }
 }
 
@@ -369,9 +377,6 @@ pub(crate) mod scan_off {
     pub const BASE_RS_SNAPSHOT: usize = 8;
     pub const BASE_RS_NKEYS: usize = 16;
     pub const BASE_RS_KEY: usize = 24;
-    pub const BASE_RS_FLAGS: usize = 48;
-    pub const BASE_RS_PARALLEL: usize = 56;
-    pub const SCAN_SIZE: usize = 4464;
     pub const SCAN_OPS: usize = 64;
     pub const SCAN_ST: usize = 72;
     pub const SCAN_RS: usize = 80;
@@ -412,11 +417,27 @@ pub(crate) mod scan_off {
     pub const SLOT_DESC: usize = 16;
     pub const SLOT_VALUES: usize = 24;
     pub const SLOT_ISNULL: usize = 32;
-    pub const SLOT_MCXT: usize = 40;
-    pub const SLOT_TID: usize = 48;
-    pub const SLOT_TABLE_OID: usize = 56;
     pub const HTUP_SELF: usize = 4;
     pub const HTUP_TABLE_OID: usize = 12;
+
+    #[inline]
+    pub fn base_rs_flags() -> usize { unsafe { super::pg_off(0) } }
+    #[inline]
+    pub fn base_rs_parallel() -> usize { unsafe { super::pg_off(1) } }
+    #[inline]
+    pub fn scan(o: usize) -> usize { o - 64 + unsafe { super::pg_off(2) } }
+    #[inline]
+    pub fn scan_size() -> usize { unsafe { super::pg_off(3) } }
+    #[inline]
+    pub fn par(o: usize) -> usize { o - 24 + unsafe { super::pg_off(4) } }
+    #[inline]
+    pub fn slot_mcxt() -> usize { unsafe { super::pg_off(5) } }
+    #[inline]
+    pub fn slot_tid() -> usize { unsafe { super::pg_off(6) } }
+    #[inline]
+    pub fn slot_table_oid() -> usize { unsafe { super::pg_off(7) } }
+    #[inline]
+    pub fn slot_tail() -> usize { unsafe { super::pg_off(8) } }
 }
 
 #[repr(C)]

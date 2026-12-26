@@ -3,6 +3,10 @@
  * and SQL trampolines (Part 2: SHM, SQL/inspect, jsonbuild, argext, tokenize, store/qual, par/hybrid, bounds/limits).
  */
 #include "host_pg/ffi_pg.h"
+#include "executor/instrument.h"
+#include "storage/lock.h"
+#include "storage/proc.h"
+#include "utils/typcache.h"
 
 #include "access/heapam.h"
 #include "access/xlogutils.h"

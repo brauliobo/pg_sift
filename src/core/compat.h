@@ -325,12 +325,14 @@ typedef UpperUniquePath SiftSortedUniquePath;
 #if PG_VERSION_NUM >= 190000
 #define SIFT_PLANNER_PARAMS		Query *parse, const char *query_string, int cursorOptions, ParamListInfo boundParams, ExplainState *es
 #define SIFT_PLANNER_ARGS(q)	(q), query_string, cursorOptions, boundParams, es
+#define SIFT_PLANNER_ES			((void *) es)
 #define SIFT_PLANNER_SAVED		const char *query_string; int cursorOptions; ParamListInfo boundParams; ExplainState *es
 #define SIFT_PLANNER_SAVE		.query_string = query_string, .cursorOptions = cursorOptions, .boundParams = boundParams, .es = es
 #define SIFT_PLANNER_REPLAY(s, q)	(q), (s)->query_string, (s)->cursorOptions, (s)->boundParams, (s)->es
 #else
 #define SIFT_PLANNER_PARAMS		Query *parse, const char *query_string, int cursorOptions, ParamListInfo boundParams
 #define SIFT_PLANNER_ARGS(q)	(q), query_string, cursorOptions, boundParams
+#define SIFT_PLANNER_ES			((void *) NULL)
 #define SIFT_PLANNER_SAVED		const char *query_string; int cursorOptions; ParamListInfo boundParams
 #define SIFT_PLANNER_SAVE		.query_string = query_string, .cursorOptions = cursorOptions, .boundParams = boundParams
 #define SIFT_PLANNER_REPLAY(s, q)	(q), (s)->query_string, (s)->cursorOptions, (s)->boundParams
@@ -784,9 +786,11 @@ sift_end_bitmap_scan(TableScanDesc scan)
 
 /* relallfrozen is stored in pg_class from 18 on */
 #if PG_VERSION_NUM >= 180000
+#define sift_class_relallfrozen(fm)	((fm)->relallfrozen)
 #define sift_vac_update_relstats(rel, num_pages, num_tuples, num_all_visible, num_all_frozen, hasindex, frozenxid, minmulti, frozenxid_updated, minmulti_updated, in_outer_xact) \
 	vac_update_relstats((rel), (num_pages), (num_tuples), (num_all_visible), (num_all_frozen), (hasindex), (frozenxid), (minmulti), (frozenxid_updated), (minmulti_updated), (in_outer_xact))
 #else
+#define sift_class_relallfrozen(fm)	0
 #define sift_vac_update_relstats(rel, num_pages, num_tuples, num_all_visible, num_all_frozen, hasindex, frozenxid, minmulti, frozenxid_updated, minmulti_updated, in_outer_xact) \
 	vac_update_relstats((rel), (num_pages), (num_tuples), (num_all_visible), (hasindex), (frozenxid), (minmulti), (frozenxid_updated), (minmulti_updated), (in_outer_xact))
 #endif

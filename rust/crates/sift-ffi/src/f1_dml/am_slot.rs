@@ -68,8 +68,8 @@ struct SiftTblSlotTail {
 
 #[inline]
 unsafe fn slot_tail<'a>(sl: *mut c_void) -> &'a mut SiftTblSlotTail {
-    // SAFETY: `VirtualTupleTableSlot` is 72 bytes, followed by `SiftTblSlotTail`.
-    unsafe { &mut *sl.cast::<u8>().add(72).cast::<SiftTblSlotTail>() }
+    // SAFETY: `SiftTblSlotTail` starts at `offsetof(SiftTblSlot, owned)` for any PG major.
+    unsafe { &mut *sl.cast::<u8>().add(scan_off::slot_tail()).cast::<SiftTblSlotTail>() }
 }
 
 #[inline]
@@ -85,7 +85,7 @@ fn slot_own_rs(sl: *mut c_void, p: *mut c_void) -> Result<(), SiftError> {
     let ss = unsafe { slot_tail(sl) };
     if ss.nowned == ss.capowned {
         let new_cap = (ss.capowned * 2).max(8);
-        let mcxt: *mut c_void = unsafe { rd_at(sl, scan_off::SLOT_MCXT) };
+        let mcxt: *mut c_void = unsafe { rd_at(sl, scan_off::slot_mcxt()) };
         let new_arr = pg_alloc_in(
             mcxt.cast(),
             (new_cap as usize) * size_of::<*mut c_void>(),
@@ -150,7 +150,7 @@ pub unsafe extern "C" fn sift_rs_f1_slot_clear(sl: *mut c_void) {
 
 fn slot_getsomeattrs_impl(sl: *mut c_void, natts_req: c_int) -> Result<(), SiftError> {
     let ss = unsafe { slot_tail(sl) };
-    let mcxt: *mut c_void = unsafe { rd_at(sl, scan_off::SLOT_MCXT) };
+    let mcxt: *mut c_void = unsafe { rd_at(sl, scan_off::slot_mcxt()) };
     let old_mcxt = unsafe { MemoryContextSwitchTo(mcxt) };
     let desc: *mut c_void = unsafe { rd_at(sl, scan_off::SLOT_DESC) };
     let desc_natts: c_int = unsafe { rd_at(desc, 0) };
@@ -158,7 +158,7 @@ fn slot_getsomeattrs_impl(sl: *mut c_void, natts_req: c_int) -> Result<(), SiftE
     let natts = natts_req.min(desc_natts);
     let vals: *mut usize = unsafe { rd_at(sl, scan_off::SLOT_VALUES) };
     let isn: *mut bool = unsafe { rd_at(sl, scan_off::SLOT_ISNULL) };
-    let tid_p = unsafe { ptr_at(sl, scan_off::SLOT_TID).cast::<CItemPointerData>() };
+    let tid_p = unsafe { ptr_at(sl, scan_off::slot_tid()).cast::<CItemPointerData>() };
     let tid = key_tid(unsafe { sift_key_from_tid(tid_p) });
 
     let res: Result<(), SiftError> = (|| {
@@ -236,12 +236,12 @@ fn slot_getsysattr_impl(
         return Ok(f1_tup(45, &[sl, isnull.cast()], &[], 0, i64::from(attnum))?.u[0] as usize);
     }
     unsafe { *isnull = false };
-    let tid_p = unsafe { ptr_at(sl, scan_off::SLOT_TID).cast::<CItemPointerData>() };
+    let tid_p = unsafe { ptr_at(sl, scan_off::slot_tid()).cast::<CItemPointerData>() };
     let ip = unsafe { *tid_p };
     if ip.ip_posid == 0 {
         return Ok(0);
     }
-    let table_oid: u32 = unsafe { rd_at(sl, scan_off::SLOT_TABLE_OID) };
+    let table_oid: u32 = unsafe { rd_at(sl, scan_off::slot_table_oid()) };
     let rel = f1_tup(46, &[], &[u64::from(table_oid)], 0, 0)?.u[0] as usize as *mut c_void;
     let res: Result<usize, SiftError> = (|| {
         let st = tbl_rel_impl(rel)?;
@@ -341,10 +341,10 @@ pub unsafe extern "C" fn sift_rs_f1_slot_cpy(dst: *mut c_void, src: *mut c_void)
         sift_rs_f1_slot_clear(dst);
         tbl_pg_void(ptr::null_mut(), || {
             let _ = f1_tup(45, &[dst, src], &[], 2, 0)?;
-            let tid: CItemPointerData = rd_at(src, scan_off::SLOT_TID);
-            let oid: u32 = rd_at(src, scan_off::SLOT_TABLE_OID);
-            wr_at(dst, scan_off::SLOT_TID, tid);
-            wr_at(dst, scan_off::SLOT_TABLE_OID, oid);
+            let tid: CItemPointerData = rd_at(src, scan_off::slot_tid());
+            let oid: u32 = rd_at(src, scan_off::slot_table_oid());
+            wr_at(dst, scan_off::slot_tid(), tid);
+            wr_at(dst, scan_off::slot_table_oid(), oid);
             Ok(())
         });
     }
@@ -356,8 +356,8 @@ pub unsafe extern "C" fn sift_rs_f1_slot_htup(sl: *mut c_void) -> *mut c_void {
         tbl_pg_ptr(ptr::null_mut(), || {
             slot_realize_impl(sl)?;
             let t = f1_tup(45, &[sl], &[], 3, 0)?.u[0] as usize as *mut c_void;
-            let tid: CItemPointerData = rd_at(sl, scan_off::SLOT_TID);
-            let oid: u32 = rd_at(sl, scan_off::SLOT_TABLE_OID);
+            let tid: CItemPointerData = rd_at(sl, scan_off::slot_tid());
+            let oid: u32 = rd_at(sl, scan_off::slot_table_oid());
             wr_at(t, scan_off::HTUP_SELF, tid);
             wr_at(t, scan_off::HTUP_TABLE_OID, oid);
             Ok(t)
@@ -393,8 +393,8 @@ pub(crate) fn slot_store_group_rs(
     unsafe {
         let mut ip = CItemPointerData::default();
         sift_key_to_tid(tid_key(tid), &mut ip);
-        wr_at(sl, scan_off::SLOT_TID, ip);
-        wr_at(sl, scan_off::SLOT_TABLE_OID, relid);
+        wr_at(sl, scan_off::slot_tid(), ip);
+        wr_at(sl, scan_off::slot_table_oid(), relid);
         let fl: u16 = rd_at(sl, scan_off::SLOT_FLAGS);
         wr_at(sl, scan_off::SLOT_FLAGS, fl & !TTS_FLAG_EMPTY);
         wr_at::<i16>(sl, scan_off::SLOT_NVALID, 0);
@@ -405,7 +405,7 @@ pub(crate) fn slot_store_group_rs(
 
 pub(crate) fn slot_store_tuple_rs(sl: *mut c_void, tup: *mut c_void) -> Result<(), SiftError> {
     let _ = f1_tup(0, &[sl], &[], 0, 0)?;
-    let mcxt: *mut c_void = unsafe { rd_at(sl, scan_off::SLOT_MCXT) };
+    let mcxt: *mut c_void = unsafe { rd_at(sl, scan_off::slot_mcxt()) };
     let old = unsafe { MemoryContextSwitchTo(mcxt) };
     let copy_res = f1_tup(6, &[tup], &[], 0, 0);
     unsafe { MemoryContextSwitchTo(old) };
@@ -419,8 +419,8 @@ pub(crate) fn slot_store_tuple_rs(sl: *mut c_void, tup: *mut c_void) -> Result<(
     unsafe {
         let t_self: CItemPointerData = rd_at(tup, scan_off::HTUP_SELF);
         let t_oid: u32 = rd_at(tup, scan_off::HTUP_TABLE_OID);
-        wr_at(sl, scan_off::SLOT_TID, t_self);
-        wr_at(sl, scan_off::SLOT_TABLE_OID, t_oid);
+        wr_at(sl, scan_off::slot_tid(), t_self);
+        wr_at(sl, scan_off::slot_table_oid(), t_oid);
     }
     Ok(())
 }
@@ -455,8 +455,8 @@ fn insert_one_rs(
     }
     let relid = tbl_q(Q_REL_OID, rel, ptr::null(), 0) as u32;
     unsafe {
-        wr_at(sl, scan_off::SLOT_TID, tid);
-        wr_at(sl, scan_off::SLOT_TABLE_OID, relid);
+        wr_at(sl, scan_off::slot_tid(), tid);
+        wr_at(sl, scan_off::slot_table_oid(), relid);
     }
     if logical && tok == 0 {
         unsafe { sift_tbl_log_change(rel, SIFT_TBL_OP_INSERT, mt, ptr::null_mut()) };
@@ -499,8 +499,8 @@ fn insert_bulk_rs(
     res?;
     let relid = tbl_q(Q_REL_OID, rel, ptr::null(), 0) as u32;
     unsafe {
-        wr_at(sl, scan_off::SLOT_TID, tid);
-        wr_at(sl, scan_off::SLOT_TABLE_OID, relid);
+        wr_at(sl, scan_off::slot_tid(), tid);
+        wr_at(sl, scan_off::slot_table_oid(), relid);
     }
     let _ = f1_xact(16, &[rel], &[1], 0)?;
     Ok(true)

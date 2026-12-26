@@ -344,8 +344,8 @@ pub(crate) fn core_op_impl(op: c_int, io: &mut CF1CoreOp) -> Result<(), SiftErro
             }
             let relid = tbl_q(Q_REL_OID, io.p0, ptr::null(), 0) as u32;
             unsafe {
-                wr_at(io.p2, scan_off::SLOT_TID, new_tid);
-                wr_at(io.p2, scan_off::SLOT_TABLE_OID, relid);
+                wr_at(io.p2, scan_off::slot_tid(), new_tid);
+                wr_at(io.p2, scan_off::slot_table_oid(), relid);
             }
             if io.b0 {
                 fetch_tuple_rs(io.p0, io.p1, old, rv)?;
@@ -392,7 +392,7 @@ pub(crate) fn core_op_impl(op: c_int, io: &mut CF1CoreOp) -> Result<(), SiftErro
             rv.tuple = ptr::null_mut();
         }
         28 => {
-            let tid_p = unsafe { ptr_at(io.p2, scan_off::SLOT_TID).cast::<CItemPointerData>() };
+            let tid_p = unsafe { ptr_at(io.p2, scan_off::slot_tid()).cast::<CItemPointerData>() };
             let tid_u64 = unsafe { sift_key_from_tid(tid_p) };
             rec_flag_rs(
                 io.p0,

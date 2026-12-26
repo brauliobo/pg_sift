@@ -7,6 +7,7 @@
  */
 /* check-memory: allow-allocs leaf allocations mirror PG runtime contexts */
 #include "postgres.h"
+#include "utils/typcache.h"
 #include "core/steps.h"
 #include "access/detoast.h"
 #include "access/relation.h"

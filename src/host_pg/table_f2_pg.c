@@ -4,6 +4,9 @@
  * and Col-Delta WAL/redo leaves for Format 2 tables.
  */
 #include "postgres.h"
+#include "optimizer/pathnode.h"
+#include "storage/lock.h"
+#include "storage/proc.h"
 #include "access/table.h"
 #include "access/twophase.h"
 #include "access/xlogutils.h"

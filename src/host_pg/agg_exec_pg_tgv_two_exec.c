@@ -4,6 +4,7 @@
  */
 /* check-memory: allow-allocs planner/explain/sort allocations follow statement metadata */
 #include "postgres.h"
+#include "utils/tuplesort.h"
 #include "catalog/pg_aggregate_d.h"
 #include "catalog/pg_namespace_d.h"
 #include "catalog/pg_proc.h"

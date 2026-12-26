@@ -363,6 +363,7 @@ extern bool sift_tbl_xid_removable(Relation rel, TransactionId xid);
  */
 extern void sift_tbl_slot_init(void);
 extern const TupleTableSlotOps *sift_tbl_slot_ops(void);
+extern const size_t *sift_f1_pg_off(void);
 extern void sift_tbl_slot_store_group(TupleTableSlot *slot, Relation rel, ItemPointer tid, SiftTblGroupScan *g, uint32 token, uint32 pos);
 extern void sift_tbl_slot_store_tuple(TupleTableSlot *slot, HeapTuple tup);
 /* Stores the live row tid of a column group lazily; false when no group holds it */

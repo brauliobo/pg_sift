@@ -11,6 +11,7 @@
 #include "catalog/pg_depend.h"
 #include "catalog/pg_inherits.h"
 #include "catalog/pg_statistic.h"
+#include "datatype/timestamp.h"
 #include "executor/nodeIndexscan.h"
 #include "optimizer/clauses.h"
 #include "optimizer/pathnode.h"
@@ -25,6 +26,7 @@
 #include "utils/rangetypes.h"
 #include "utils/ruleutils.h"
 #include "utils/selfuncs.h"
+#include "utils/typcache.h"
 #include "agg/cost/card.h"
 #include "agg/cost/cost.h"
 #include "agg/cscan.h"
@@ -249,7 +251,7 @@ scope_pg_node(uint64 a, uint64 b, int c, uint64 *out)
 	else if (c == 29)
 		((TargetEntry *) U2P(a))->resno = (AttrNumber) b;
 	else
-		out[0] = c == 8 ? P2U(((const BooleanTest *) n)->arg) : c == 9 ? P2U(((const CoalesceExpr *) n)->args) : c == 10 ? P2U(((const RelabelType *) n)->arg) : c == 14 ? (uint64) ((const RangeTblRef *) n)->rtindex : c == 30 ? (b == 0 ? P2U(strVal((const String *) n)) : b == 1 ? (uint64) (int64) intVal((const Integer *) n) : b == 2 ? F2U(floatVal((const Float *) n)) : (uint64) boolVal((const Boolean *) n)) : c == 31 ? (b == 0 ? P2U(((const SubPlan *) n)->paramIds) : b == 1 ? P2U(((const AlternativeSubPlan *) n)->subplans) : b == 2 ? P2U(((const PlaceHolderVar *) n)->phrels) : b == 3 ? (uint64) ((const CaseTestExpr *) n)->collation : b == 4 ? ((uint64) ((const MinMaxExpr *) n)->minmaxcollid | ((uint64) ((const MinMaxExpr *) n)->inputcollid << 32)) : P2U(((const RowCompareExpr *) n)->inputcollids)) : P2U(((const ArrayExpr *) n)->elements);
+		out[0] = c == 8 ? P2U(((const BooleanTest *) n)->arg) : c == 9 ? P2U(((const CoalesceExpr *) n)->args) : c == 10 ? P2U(((const RelabelType *) n)->arg) : c == 14 ? (uint64) ((const RangeTblRef *) n)->rtindex : c == 30 ? (b == 0 ? P2U(strVal(unconstify(void *, n))) : b == 1 ? (uint64) (int64) intVal(unconstify(void *, n)) : b == 2 ? F2U(floatVal(unconstify(void *, n))) : (uint64) boolVal(unconstify(void *, n))) : c == 31 ? (b == 0 ? P2U(((const SubPlan *) n)->paramIds) : b == 1 ? P2U(((const AlternativeSubPlan *) n)->subplans) : b == 2 ? P2U(((const PlaceHolderVar *) n)->phrels) : b == 3 ? (uint64) ((const CaseTestExpr *) n)->collation : b == 4 ? ((uint64) ((const MinMaxExpr *) n)->minmaxcollid | ((uint64) ((const MinMaxExpr *) n)->inputcollid << 32)) : P2U(((const RowCompareExpr *) n)->inputcollids)) : P2U(((const ArrayExpr *) n)->elements);
 }
 
 static void

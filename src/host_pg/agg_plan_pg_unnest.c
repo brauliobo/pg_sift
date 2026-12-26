@@ -20,6 +20,7 @@
 #include "utils/datum.h"
 #include "utils/selfuncs.h"
 #include "utils/spccache.h"
+#include "utils/typcache.h"
 #include "agg/cost/card.h"
 #include "agg/datum.h"
 #include "agg/exists_plan.h"
@@ -209,7 +210,7 @@ sift_pg_un_node_inspect(const void *node_ptr, uint32 hint, SiftUnPgNode *out, Si
 		else if (IsA(n, List))
 			*out = (SiftUnPgNode) {.tag = 30, .i32s = {list_length(UN_C(List, n))}};
 		else if (IsA(n, String))
-			*out = (SiftUnPgNode) {.tag = 31, .cstr = strVal(n)};
+			*out = (SiftUnPgNode) {.tag = 31, .cstr = strVal(unconstify(Node *, n))};
 		else if (IsA(n, CoalesceExpr))
 			*out = (SiftUnPgNode) {.tag = 32, .ptrs = {UN_C(CoalesceExpr, n)->args}};
 		else if (IsA(n, MinMaxExpr))

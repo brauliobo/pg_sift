@@ -433,13 +433,21 @@ pub(crate) unsafe fn sift_host_lookup_seg_corrupt(
     fmt: *const c_char,
     detail: *const c_char,
 ) -> ! {
+    let formatted;
+    let msg = if !detail.is_null() {
+        let f = unsafe { core::ffi::CStr::from_ptr(fmt) }.to_string_lossy();
+        let d = unsafe { core::ffi::CStr::from_ptr(detail) }.to_string_lossy();
+        formatted = format!("{}\0", f.replacen("%s", &d, 1));
+        formatted.as_ptr().cast()
+    } else {
+        fmt
+    };
     pg_call(|| {
         let mut a = SiftPdlArgs::default();
-        a.i[0] = if !detail.is_null() { 5 } else { 4 };
+        a.i[0] = 4;
         a.p[0] = rel;
         a.u[0] = gen_v;
-        a.p[1] = fmt.cast_mut().cast();
-        a.p[2] = detail.cast_mut().cast();
+        a.p[1] = msg.cast_mut().cast();
         leaf_a(2, &mut a)
     });
     unreachable!()

@@ -9,6 +9,8 @@
  * under `#[cfg(feature = "testing")]`).
  */
 #include "postgres.h"
+#include "datatype/timestamp.h"
+#include "utils/timestamp.h"
 
 #ifdef SIFT_TESTING
 

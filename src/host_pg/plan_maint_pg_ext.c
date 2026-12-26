@@ -6,6 +6,11 @@
 #define _GNU_SOURCE
 #endif
 #include "postgres.h"
+#include "datatype/timestamp.h"
+#include "executor/instrument.h"
+#include "storage/lock.h"
+#include "storage/proc.h"
+#include "utils/timestamp.h"
 #ifdef __linux__
 #include <sched.h>
 #endif

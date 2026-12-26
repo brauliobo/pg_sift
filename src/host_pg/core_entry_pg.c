@@ -4,6 +4,8 @@
  * for core handler, restrict, flip7, visibility, quarantine/qset, and DSM registry.
  */
 #include "postgres.h"
+#include "optimizer/pathnode.h"
+#include "storage/lock.h"
 #ifdef __GLIBC__
 #include <malloc.h>
 #endif

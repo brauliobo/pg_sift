@@ -603,7 +603,7 @@ sift_f2a_pg_query(uint32 op, SiftF2aPgArgs *a)
 		else
 		{
 			SiftScopePool *p = a->p[0];
-			void		(*fn) (BufFile *volatile *) = a->p[1] != NULL ? a->p[1] : sift_buffile_close_unwind;
+			void		(*fn) (BufFile *volatile *) = a->p[1] != NULL ? (void (*)(BufFile *volatile *)) a->p[1] : sift_buffile_close_unwind;
 			fn(&p->spill.file);
 			fn(&p->spill.offsets);
 			fn(&p->spill.flags);

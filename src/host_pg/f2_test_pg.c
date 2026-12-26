@@ -1,5 +1,6 @@
 /* host_pg/f2_test_pg.c - PG SQL trampolines + SIFT_HOST_TRY leaf adapters for test_sql. */
 #include "postgres.h"
+#include "storage/lock.h"
 #ifdef SIFT_TESTING
 #include "access/table.h"
 #include "catalog/index.h"

@@ -18,6 +18,7 @@
 #include "catalog/storage.h"
 #include "catalog/storage_xlog.h"
 #include "commands/vacuum.h"
+#include "datatype/timestamp.h"
 #include "executor/executor.h"
 #include "funcapi.h"
 #include "nodes/makefuncs.h"
@@ -41,6 +42,7 @@
 #include "utils/numeric.h"
 #include "utils/snapmgr.h"
 #include "utils/syscache.h"
+#include "utils/tuplesort.h"
 #include "utils/typcache.h"
 #include "utils/varlena.h"
 #include "col/api/rel.h"
@@ -83,7 +85,20 @@ typedef struct SiftTblSlot {
 	uint32 token;
 	uint32 pos;
 } SiftTblSlot;
-StaticAssertDecl(sizeof(SiftTblSlot) == 112, "SiftTblSlot layout must match Rust");
+StaticAssertDecl(sizeof(SiftTblSlot) - offsetof(SiftTblSlot, owned) == 40, "SiftTblSlot tail layout must match Rust");
+StaticAssertDecl(sizeof(SiftTblScan) - offsetof(SiftTblScan, ops) == 4400, "SiftTblScan tail layout must match Rust");
+static const size_t f1_pg_off[12] = {
+	offsetof(TableScanDescData, rs_flags), offsetof(TableScanDescData, rs_parallel), offsetof(SiftTblScan, ops), sizeof(SiftTblScan),
+	offsetof(SiftTblParallel, next), offsetof(TupleTableSlot, tts_mcxt), offsetof(TupleTableSlot, tts_tid), offsetof(TupleTableSlot, tts_tableOid),
+	offsetof(SiftTblSlot, owned),
+#if PG_VERSION_NUM >= 180000
+	offsetof(TupleDescData, compact_attrs), sizeof(CompactAttribute),
+#else
+	offsetof(TupleDescData, attrs), 0,
+#endif
+	sizeof(FormData_pg_attribute),
+};
+const size_t *sift_f1_pg_off(void) { return f1_pg_off; }
 char *sift_tbl_compression_spec = "";
 extern void sift_rs_f1_slot_release(TupleTableSlot *sl);
 extern void sift_rs_f1_slot_clear(TupleTableSlot *sl);
@@ -355,7 +370,7 @@ static uint64 leaf_f1_pg_xact(SiftTblLeafArgs *a) {
 	else if (s == 23)
 		return (uint64) (uintptr_t) sift_mem_allocset_create((MemoryContext) a->p[0], "sift_table f1 window");
 	else if (s == 25)
-		vacuum_delay_point(false);
+		sift_vacuum_delay_point();
 	else if (s == 27) {
 		bool fz = false, mz = false;
 		sift_vac_update_relstats((Relation) a->p[0], (BlockNumber) a->u[0], (double) a->u[1], 0, 0, a->i[1] != 0, (TransactionId) a->u[2], (MultiXactId) a->u[3], &fz, &mz, false);

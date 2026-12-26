@@ -3,6 +3,7 @@
  * maintenance, promotion, merge steps, and parallel merge worker entry.
  */
 #include "host_pg/bm25_pg_b_int.h"
+#include "datatype/timestamp.h"
 #include "access/relation.h"
 #include "access/xact.h"
 #include "catalog/pg_operator_d.h"

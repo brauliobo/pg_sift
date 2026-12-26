@@ -1,6 +1,8 @@
 /* host_pg/f2_root_pg.c - Thin SIFT_HOST_TRY PG leaf dispatcher for cache/meta/plan/cost/rel/track. */
 #pragma GCC diagnostic ignored "-Wmissing-prototypes"
 #include "postgres.h"
+#include "storage/lock.h"
+#include "utils/timestamp.h"
 #include "access/heapam.h"
 #include "common/percentrepl.h"
 #include "nodes/nodeFuncs.h"
@@ -34,6 +36,7 @@
 #include "col/track_hear.h"
 #include "core/catmemo.h"
 #include "core/catname.h"
+#include "core/extlock.h"
 #include "core/f2/gate.h"
 #include "core/f2/inspect.h"
 #include "core/inspect.h"

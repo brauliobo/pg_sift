@@ -722,7 +722,7 @@ uint64 sift_pdl_leaf_b_query(uint32 op, const void *p0, const void *p1, int64 i0
 		else if (i0 == 15)
 			memcpy(o, (uint64[2]) {(uintptr_t) ((const ResTarget *) n)->name, (uintptr_t) ((const ResTarget *) n)->val}, 16);
 		else
-			return i0 == 3 ? (uintptr_t) ((const RelabelType *) n)->arg : i0 == 11 ? (uintptr_t) ((const ColumnRef *) n)->fields : (uintptr_t) strVal(n);
+			return i0 == 3 ? (uintptr_t) ((const RelabelType *) n)->arg : i0 == 11 ? (uintptr_t) ((const ColumnRef *) n)->fields : (uintptr_t) strVal(unconstify(Node *, n));
 		return 1;
 	}
 	if (op == 1) {

@@ -3,6 +3,8 @@
  * `r3_pg_*` shims for Wave-32 BM25 Slice A (Rust `r3_bm25_ffi::pg_a`).
  */
 #include "host_pg/bm25_pg_a.h"
+#include "storage/lock.h"
+#include "utils/tuplesort.h"
 #include "access/htup_details.h"
 #include "access/relscan.h"
 #include "access/transam.h"

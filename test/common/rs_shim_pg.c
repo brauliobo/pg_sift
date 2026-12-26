@@ -627,7 +627,13 @@ sift_r3_f1_log_string_overflow(int id, int attno, const char *path, int64_t budg
 	(void) budget;
 }
 
-typedef struct S1IoShim { uint64_t a[6]; int64_t i[4]; double f[4]; uint64_t out[4]; } S1IoShim;
+typedef struct S1IoShim
+{
+	uint64_t	a[6];
+	int64_t		i[4];
+	double		f[4];
+	uint64_t	out[4];
+} S1IoShim;
 extern uint64_t sift_s1_star_lazy_leaf(S1IoShim *io) __attribute__((weak));
 
 __attribute__((weak)) SiftStatus
@@ -850,6 +856,142 @@ sift_pdl_leaf_c_op(uint32_t op, SiftPdlArgsShim *a, SiftErrBuf *err)
 				MemoryContextReset((MemoryContext) a->p[0]);
 			else if (m == 17)
 				MemoryContextDelete((MemoryContext) a->p[0]);
+		}
+	}
+	RS_SHIM_CATCH();
+	return st;
+}
+
+__attribute__((weak)) int sift_grouped_min_df = 4;
+
+__attribute__((weak)) void __attribute__((noreturn))
+sift_codec_corrupt(const char *what) { ereport(ERROR, (errcode(ERRCODE_DATA_CORRUPTED), errmsg("sift: corrupt posting data: %s", what))); }
+
+__attribute__((weak)) void
+bm25_raise(SiftStatus st, const SiftErrBuf *err)
+{
+	const char *msg = (err != NULL && err->msg[0] != '\0') ? err->msg : "sift bm25 engine error";
+	int			ec = st == SIFT_STATUS_ERR_SYNTAX ? ERRCODE_SYNTAX_ERROR
+		: st == SIFT_STATUS_ERR_LIMIT ? ERRCODE_PROGRAM_LIMIT_EXCEEDED
+		: st == SIFT_STATUS_ERR_INVALID_PARAM ? ERRCODE_INVALID_PARAMETER_VALUE
+		: st == SIFT_STATUS_ERR_REGEX ? ERRCODE_INVALID_REGULAR_EXPRESSION
+		: st == SIFT_STATUS_ERR_UNSUPPORTED ? ERRCODE_FEATURE_NOT_SUPPORTED
+		: st == SIFT_STATUS_ERR_OOM ? ERRCODE_OUT_OF_MEMORY
+		: st == SIFT_STATUS_ERR_CANCELED ? ERRCODE_QUERY_CANCELED
+		: (st == SIFT_STATUS_ERR_CORRUPT_INDEX || st == SIFT_STATUS_ERR_CORRUPT_DATA) ? ERRCODE_DATA_CORRUPTED
+		: ERRCODE_INTERNAL_ERROR;
+
+	ereport(ERROR, (errcode(ec), errmsg("%s", msg)));
+}
+
+__attribute__((weak)) void
+r3_raise_err(SiftStatus st, const SiftErrBuf *err)
+{
+	bm25_raise(st, err);
+}
+
+__attribute__((weak)) SiftStatus
+r3_host_check_interrupts(SiftErrBuf *err pg_attribute_unused())
+{
+	return SIFT_STATUS_OK;
+}
+
+typedef struct RsShimDropCb
+{
+	MemoryContextCallback cb;
+	void	   *ptr;
+	void		(*drop_fn) (void *);
+} RsShimDropCb;
+
+static void
+rs_shim_drop_cb(void *arg)
+{
+	RsShimDropCb *slot = (RsShimDropCb *) arg;
+	void	   *p = slot->ptr;
+
+	if (p != NULL)
+	{
+		slot->ptr = NULL;
+		slot->drop_fn(p);
+	}
+}
+
+__attribute__((weak)) void *
+rs_register_drop_handle(MemoryContext mcxt, void *ptr, void (*drop_fn) (void *))
+{
+	RsShimDropCb *slot = MemoryContextAlloc(mcxt, sizeof(RsShimDropCb));
+
+	*slot = (RsShimDropCb) {.cb = {.func = rs_shim_drop_cb, .arg = slot}, .ptr = ptr, .drop_fn = drop_fn};
+	MemoryContextRegisterResetCallback(mcxt, &slot->cb);
+	return slot;
+}
+
+__attribute__((weak)) void
+rs_register_drop(MemoryContext mcxt, void *ptr, void (*drop_fn) (void *))
+{
+	(void) rs_register_drop_handle(mcxt, ptr, drop_fn);
+}
+
+__attribute__((weak)) void
+rs_drop_handle_now(void *handle)
+{
+	if (handle != NULL)
+		rs_shim_drop_cb(handle);
+}
+
+__attribute__((weak)) void
+rs_disarm_drop_handle(void *handle)
+{
+	if (handle != NULL)
+		((RsShimDropCb *) handle)->ptr = NULL;
+}
+
+typedef struct Bm25ShimCall
+{
+	void	   *p[8];
+	int64_t		i[8];
+	uint64_t	u[8];
+	double		f[4];
+	bool		b[4];
+} Bm25ShimCall;
+
+__attribute__((weak)) SiftStatus
+sift_bm25_host_op(int32_t op, Bm25ShimCall *c, SiftErrBuf *err)
+{
+	SiftStatus	st;
+	int			sub = (int) c->i[0];
+
+	RS_SHIM_TRY(err, st)
+	{
+		if (op == 0)
+		{
+			if (sub == 0)
+				c->p[0] = CurrentMemoryContext;
+			else if (sub == 1)
+				c->p[0] = MemoryContextSwitchTo((MemoryContext) c->p[0]);
+			else if (sub == 2)
+				c->p[0] = AllocSetContextCreateInternal((MemoryContext) c->p[0], (const char *) c->p[1], c->b[0] ? ALLOCSET_SMALL_SIZES : ALLOCSET_DEFAULT_SIZES);
+			else if (sub == 3)
+				MemoryContextReset((MemoryContext) c->p[0]);
+			else if (sub == 4)
+				MemoryContextDelete((MemoryContext) c->p[0]);
+			else if (sub == 5)
+				c->p[0] = GetMemoryChunkContext(c->p[0]);
+			else if (sub == 6 || sub == 7)
+				c->u[0] = 0;
+		}
+		else if (op == 1)
+		{
+			MemoryContext mcxt = c->p[0] != NULL ? (MemoryContext) c->p[0] : CurrentMemoryContext;
+
+			if (sub == 0)
+				c->p[0] = c->b[1] ? MemoryContextAllocExtended(mcxt, (Size) c->u[0], MCXT_ALLOC_HUGE | (c->b[0] ? MCXT_ALLOC_ZERO : 0)) : (c->b[0] ? MemoryContextAllocZero(mcxt, (Size) c->u[0]) : MemoryContextAlloc(mcxt, (Size) c->u[0]));
+			else if (sub == 1)
+				c->p[0] = MemoryContextAllocAligned(mcxt, (Size) c->u[0], (Size) c->u[1], c->b[0] ? MCXT_ALLOC_ZERO : 0);
+			else if (sub == 2)
+				c->p[0] = c->b[0] ? repalloc_huge(c->p[0], (Size) c->u[0]) : repalloc(c->p[0], (Size) c->u[0]);
+			else if (sub == 3 && c->p[0] != NULL)
+				pfree(c->p[0]);
 		}
 	}
 	RS_SHIM_CATCH();

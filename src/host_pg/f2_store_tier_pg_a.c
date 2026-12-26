@@ -3,6 +3,8 @@
  * primitives, vtables, and callbacks for Format 2 Store, ColDelta, and Scan.
  */
 #include "postgres.h"
+#include "utils/tuplesort.h"
+#include "utils/wait_event.h"
 #include "core/bounds.h"
 #include "access/subtrans.h"
 #include "access/twophase.h"

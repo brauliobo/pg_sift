@@ -167,6 +167,8 @@ rt fn sig { SiftPbLeafArgs _a = __VA_ARGS__; SIFT_RS_CALL(NULL, sift_rs_pb_call(
 void fn sig { SiftPbLeafArgs _a = __VA_ARGS__; SIFT_RS_CALL(NULL, sift_rs_pb_call(op, &_a, &_sift_eb)); *(o0) = _a.d[0]; *(o1) = _a.d[1]; }
 #define PB_EX(rt, fld, fn, sig, op, p0, p1, p2, p3, u0, i0, ...) \
 rt fn sig { void *ex[] = __VA_ARGS__; SiftPbLeafArgs _a = {.p = {p0, p1, p2, p3, NULL, NULL, NULL, ex}, .u = {u0}, .i = {i0}}; SIFT_RS_CALL(NULL, sift_rs_pb_call(op, &_a, &_sift_eb)); return (rt) _a.fld; }
+#define PB_EX_ES(rt, fld, fn, sig, op, p0, p1, p2, p3, u0, i0, ...) \
+rt fn sig { void *ex[] = __VA_ARGS__; SiftPbLeafArgs _a = {.p = {p0, p1, p2, p3, NULL, NULL, NULL, ex}, .u = {[0] = u0, [7] = (uintptr_t) SIFT_PLANNER_ES}, .i = {i0}}; SIFT_RS_CALL(NULL, sift_rs_pb_call(op, &_a, &_sift_eb)); return (rt) _a.fld; }
 #define PB_PT_CB(fn, cb) \
 SIFT_PT_EXT_CB(fn) { SiftPbLeafArgs _a = {.p = {ctx, (void *) in_u64, (void *) in_i32, NULL, out}, .u = {op, a, b, c}, .i = {d, n_u64, n_i32}}; SIFT_RS_CALL(NULL, sift_rs_pb_cb(cb, &_a, &_sift_eb)); }
 #define PB_SC_CB(fn, cb) \
@@ -321,13 +323,13 @@ PB_R(Cost, d[0], sift_agg_dim_cost, (const PlannerInfo *r, const Path *c, const 
 PB_R(Cost, d[0], sift_agg_read_cost, (const PlannerInfo *r, const Path *c, const RelOptInfo *f), 804, {.p = {(void *) r, (void *) c, (void *) f}})
 PB_R(Cost, d[0], sift_agg_scope_join_cost, (const Path *c, Index f), 805, {.p = {(void *) c}, .u = {f}})
 PB_R(bool, u[0], cte_runs_agg_scan, (const PlannedStmt *s), 900, {.p = {(void *) s}})
-PB_R(PlannedStmt *, p[0], cte_plan_query, (SIFT_PLANNER_PARAMS), 901, {.p = {parse, (void *) query_string, boundParams}, .i = {cursorOptions}})
-PB_R(PlannedStmt *, p[0], cte_plan_plain_in, (SIFT_PLANNER_PARAMS, MemoryContext ca, MemoryContext *pcx, CteWalk *w, Query *pg, bool si, bool iso), 902, {.p = {parse, (void *) query_string, boundParams, ca, pcx, w, pg}, .u = {(uint64) si | ((uint64) iso << 1)}, .i = {cursorOptions}})
+PB_R(PlannedStmt *, p[0], cte_plan_query, (SIFT_PLANNER_PARAMS), 901, {.p = {parse, (void *) query_string, boundParams}, .u = {[7] = (uintptr_t) SIFT_PLANNER_ES}, .i = {cursorOptions}})
+PB_R(PlannedStmt *, p[0], cte_plan_plain_in, (SIFT_PLANNER_PARAMS, MemoryContext ca, MemoryContext *pcx, CteWalk *w, Query *pg, bool si, bool iso), 902, {.p = {parse, (void *) query_string, boundParams, ca, pcx, w, pg}, .u = {[0] = (uint64) si | ((uint64) iso << 1), [7] = (uintptr_t) SIFT_PLANNER_ES}, .i = {cursorOptions}})
 PB_R(Query *, p[0], cte_prepare_cte_variant, (const Query *ps, MemoryContext ca, const char *nm, bool hc, bool md, CteWalk *w, MemoryContext *cxo), 903, {.p = {(void *) ps, ca, (void *) nm, w, cxo}, .u = {(uint64) hc | ((uint64) md << 1)}})
-PB_EX(PlannedStmt *, p[0], cte_plan_cte_alternative, (SIFT_PLANNER_PARAMS, Query *ao, CteWalk *w, MemoryContext ca, MemoryContext cx, PlannedStmt **po, MemoryContext *pcx, MemoryContext *bcx, Query *pg), 904, parse, (void *) query_string, boundParams, pg, 0, cursorOptions, {ao, w, ca, cx, po, pcx, bcx})
-PB_EX(PlannedStmt *, p[0], cte_plan_dimension_alternative, (SIFT_PLANNER_PARAMS, const Query *op, CteWalk *w, bool md, MemoryContext cx, PlannedStmt *pl, PlannedStmt **po, MemoryContext *pcx), 905, parse, (void *) query_string, boundParams, NULL, md, cursorOptions, {(void *) op, w, cx, pl, po, pcx})
-PB_EX(PlannedStmt *, p[0], cte_plan_lateral_share_alternative, (SIFT_PLANNER_PARAMS, Query *lt, MemoryContext lcx, ScanMemo *mm, const SiftJoinOrigins *jo, MemoryContext ca, PlannedStmt *bt, MemoryContext bcx, const PlannedStmt *pl), 906, parse, (void *) query_string, boundParams, NULL, 0, cursorOptions, {lt, lcx, mm, (void *) jo, ca, bt, bcx, (void *) pl})
-PB_R(PlannedStmt *, p[0], cte_plan_union_buckets_alternative, (SIFT_PLANNER_PARAMS, MemoryContext ca), 907, {.p = {parse, (void *) query_string, boundParams, ca}, .i = {cursorOptions}})
+PB_EX_ES(PlannedStmt *, p[0], cte_plan_cte_alternative, (SIFT_PLANNER_PARAMS, Query *ao, CteWalk *w, MemoryContext ca, MemoryContext cx, PlannedStmt **po, MemoryContext *pcx, MemoryContext *bcx, Query *pg), 904, parse, (void *) query_string, boundParams, pg, 0, cursorOptions, {ao, w, ca, cx, po, pcx, bcx})
+PB_EX_ES(PlannedStmt *, p[0], cte_plan_dimension_alternative, (SIFT_PLANNER_PARAMS, const Query *op, CteWalk *w, bool md, MemoryContext cx, PlannedStmt *pl, PlannedStmt **po, MemoryContext *pcx), 905, parse, (void *) query_string, boundParams, NULL, md, cursorOptions, {(void *) op, w, cx, pl, po, pcx})
+PB_EX_ES(PlannedStmt *, p[0], cte_plan_lateral_share_alternative, (SIFT_PLANNER_PARAMS, Query *lt, MemoryContext lcx, ScanMemo *mm, const SiftJoinOrigins *jo, MemoryContext ca, PlannedStmt *bt, MemoryContext bcx, const PlannedStmt *pl), 906, parse, (void *) query_string, boundParams, NULL, 0, cursorOptions, {lt, lcx, mm, (void *) jo, ca, bt, bcx, (void *) pl})
+PB_R(PlannedStmt *, p[0], cte_plan_union_buckets_alternative, (SIFT_PLANNER_PARAMS, MemoryContext ca), 907, {.p = {parse, (void *) query_string, boundParams, ca}, .u = {[7] = (uintptr_t) SIFT_PLANNER_ES}, .i = {cursorOptions}})
 PB_R(Query *, p[0], sift_cte_resolve_values_rtes, (Query *q, const List *oq), 908, {.p = {q, (void *) oq}})
 PB_R(bool, u[0], sift_gset_having_safe, (const Query *q), 1000, {.p = {(void *) q}})
 PB_R(Node *, p[0], sift_gset_strip_bounded_arith, (Query *q, Node *n), 1001, {.p = {q, n}})

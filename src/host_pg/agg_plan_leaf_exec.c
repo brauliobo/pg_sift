@@ -4,6 +4,8 @@
  * Slice 1 Rust-driven executor subsystems (`gen`, `star`). Zero C loops, zero C entrypoints.
  */
 #include "postgres.h"
+#include "utils/sortsupport.h"
+#include "utils/typcache.h"
 
 #include "access/table.h"
 #include "catalog/pg_aggregate.h"

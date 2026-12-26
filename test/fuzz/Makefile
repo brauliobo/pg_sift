@@ -52,13 +52,13 @@ FZ_GC_LDFLAGS += -fuse-ld=lld -Wl,--error-limit=0
 endif
 SIFT_RS_SHIM_CFLAGS += $(FZ_CLANG_WARN)
 CFLAGS += -std=gnu11 -O1 -g $(SAN) $(GC_CFLAGS) $(SIFT_BASE_ISA) $(SIFT_PREFIX_MAP) -ffp-contract=off -Wall -Werror -Wno-unused-function -Wno-unused-parameter \
- -Wno-sign-compare $(FZ_CLANG_WARN) $(SIFT_INC) $(SIFT_TEST_INC) -I$(KT) -I. -isystem $(PGINC) $(SIFT_PGCPP) $(DEFS) -D_GNU_SOURCE
+ -Wno-sign-compare $(FZ_CLANG_WARN) -I$(OUT) $(SIFT_INC) $(SIFT_TEST_INC) -I$(KT) -I. -isystem $(PGINC) $(SIFT_PGCPP) $(DEFS) -D_GNU_SOURCE
 LDLIBS = -lm -lpthread $(COLZ) $(PGLIB) -lpgport -lpgcommon $(SIFT_PGLIBS) $(SIFT_RS_LINK_FLAGS)
 
-BRIDGE   = host_pg/bm25_pg_b
+BRIDGE   =
 BM25BR   =
 BM25OBJ  = $(addprefix $(OUT)/obj/,$(addsuffix .o,$(BM25BR)))
-SHREDOBJ = $(OUT)/obj/col/shred/pg_host.o
+SHREDOBJ = $(OUT)/obj/host_pg/col_shred_pg.o
 # every source the three targets decode with, and the stand-ins (arena/spool/codec bridge live in libsift_rs.a + core_util_pg.o)
 CORE =
 OBJ = $(addprefix $(OUT)/obj/,$(addsuffix .o,$(CORE) $(BRIDGE))) $(OUT)/cpushim.o $(OUT)/pgshim.o $(OUT)/mcxtshim.o $(OUT)/c/shim.o
@@ -69,7 +69,16 @@ endif
 
 all: $(addprefix $(OUT)/,colchunk bm25 shred f2granule)
 
-$(OUT)/obj/%.o: $(SRC)/%.c $(HDR)
+$(OUT)/core/code_id.h:
+	@mkdir -p $(@D)
+	@printf '#define SIFT_CODE_ID "fuzz"\n' > $@.new && (cmp -s $@.new $@ || mv $@.new $@) && rm -f $@.new
+	@printf '#define SIFT_BUILD_ID "fuzz"\n' > $(@D)/build_id.h.new && (cmp -s $(@D)/build_id.h.new $(@D)/build_id.h || mv $(@D)/build_id.h.new $(@D)/build_id.h) && rm -f $(@D)/build_id.h.new
+
+$(OUT)/obj/host_pg/%.o: $(SRC)/host_pg/%.c $(HDR) | $(OUT)/core/code_id.h
+	@mkdir -p $(@D)
+	$(CCACHE) $(CC) $(CFLAGS) -DSIFT_TESTING -c -o $@ $<
+
+$(OUT)/obj/%.o: $(SRC)/%.c $(HDR) | $(OUT)/core/code_id.h
 	@mkdir -p $(@D)
 	$(CCACHE) $(CC) $(CFLAGS) $(COV) -c -o $@ $<
 
@@ -107,17 +116,7 @@ $(OUT)/shred: $(OUT)/c/shred.o $(SHREDOBJ) $(OBJ) $(DRIVER) $(RS_LINK)
 
 # the Format 2 decoders, which include the server's headers: the symbols of the server they do not reach link as stubs (test/common/autostub.sh: functions trap, variables are zeroed),
 # with the granule fixture and its storage stand-ins of test/unit/col/granule
-F2SRC    = col/codec/a $(basename $(GRANULE_WRITE) $(GRANULE_READ) $(F2_CUBE_READ) $(PREAGG_SOA)) col/f2/del/delvec col/f2/del/delvec_delta col/f2/del/delvec_v2 col/f2/del/delvec_write \
-           col/f2/del/delvec_append core/f2/col_delta/col_delta core/f2/col_delta/batch_enc col/f2/cube/tstride \
-           col/f2/part/format col/f2/part/read col/f2/part/sec_comp col/f2/preagg/v2_read col/f2/preagg/distinct_read col/skip/probe col/skip/build col/f2/aux_budget \
-           col/granule/filter col/granule/filter_a col/granule/cfilt/cc \
-           col/f2/pred/pred col/f2/pred/ext col/arr_img \
-           col/f2/cube/build_run col/f2/cube/part_contrib core/collation \
-           col/f2/preagg/v2 col/f2/preagg/pg_engine_bridge col/f2/preagg/pg_bridge col/f2/preagg/delta \
-           host_pg/f2_del_uniq_pg host_pg/f2_storage_leaf_pg \
-           host_pg/core_f2_pg_leaf host_pg/core_f2_pg_rt host_pg/core_rt_pg host_pg/core_rt_pg_ext \
-           host_pg/col_granule_ext host_pg/f2_build_l0_pg_stage \
-           host_pg/core_rt_pg host_pg/core_rt_pg_ext host_pg/core_entry_pg host_pg/primitives
+F2SRC    = $(patsubst $(SRC)/%.c,%,$(wildcard $(SRC)/host_pg/*.c))
 F2LIVE   = $(patsubst $(SRC)/%.c,%,$(wildcard $(addsuffix .c,$(addprefix $(SRC)/,$(sort $(F2SRC))))))
 F2OBJ    = $(OUT)/fx/fixture.o $(OUT)/fx/stubs.o $(OUT)/fx/crc.o $(OUT)/c/f2sec.o $(addprefix $(OUT)/obj/,$(addsuffix .o,$(F2LIVE)))
 
@@ -197,11 +196,11 @@ $(OUT)/tools/gquant-test: $(OUT)/tool/gquant-test.o $(TOOL_SHIM)
 	@mkdir -p $(@D)
 	$(TOOL_LINK)
 
-$(OUT)/tools/analyze: $(OUT)/tool/analyze.o $(OUT)/tool/bm25-pg_b.o $(OUT)/tool/cpushim.o $(TOOL_SHIM)
+$(OUT)/tools/analyze: $(OUT)/tool/analyze.o $(OUT)/tool/cpushim.o $(TOOL_SHIM)
 	@mkdir -p $(@D)
 	$(TOOL_LINK)
 
-$(OUT)/tools/query: $(OUT)/tool/query.o $(OUT)/tool/bm25-pg_b.o $(OUT)/tool/cpushim.o $(TOOL_SHIM)
+$(OUT)/tools/query: $(OUT)/tool/query.o $(OUT)/tool/cpushim.o $(TOOL_SHIM)
 	@mkdir -p $(@D)
 	$(TOOL_LINK)
 

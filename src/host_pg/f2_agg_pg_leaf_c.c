@@ -5,6 +5,8 @@
  */
 /* check-memory: allow-allocs leaf primitives follow caller MemoryContext */
 #include "host_pg/f2_agg_pg.h"
+#include "access/attmap.h"
+#include "utils/tuplesort.h"
 #include "executor/nodeSubplan.h"
 #include "nodes/makefuncs.h"
 #include "optimizer/appendinfo.h"

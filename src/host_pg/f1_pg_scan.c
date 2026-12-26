@@ -492,20 +492,6 @@ SiftStatus r3_c_scope_key_pairs_try(void *hp, void *ip, const char *kn, void *km
 		*out = pairs.p;
 	);
 }
-typedef struct ColDvOv {
-	SiftColDv	base;
-	SiftColSource *src;
-	SiftMemTracker mt;
-	MemoryContext cx;
-	MemoryContext walk_cx;
-	SiftDvRec  *rec;
-	uint64	   *scratch;
-	uint64		cur_gen;
-	uint32		cur_unit;
-	SiftColDvUnit cur_val;
-	TransactionId memo_xid;
-	bool		memo_deletes;
-} ColDvOv;
 static bool dv_deletes(ColDvOv *o, const SiftDvRec *r) {
 	SiftTomb	head = {.xid = r->xid, .cid = r->cid, .kind = SIFT_TOMB_DELETE};
 	SiftTombVerdict verdict;

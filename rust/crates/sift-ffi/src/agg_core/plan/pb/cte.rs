@@ -40,6 +40,7 @@ pub(crate) struct PlannerParams {
     pub query_string: *const c_void,
     pub cursor_options: i32,
     pub bound_params: *mut c_void,
+    pub explain_state: *mut c_void,
 }
 
 impl PlannerParams {
@@ -50,6 +51,7 @@ impl PlannerParams {
             query_string: a.p[1],
             cursor_options: a.i[0] as i32,
             bound_params: a.p[2],
+            explain_state: a.u[7] as usize as *mut c_void,
         }
     }
 }
@@ -123,6 +125,7 @@ pub(crate) fn cte_plan_query_rs(pp: PlannerParams) -> Result<*mut c_void, SiftEr
     a.p[0] = pp.parse;
     a.p[1] = pp.query_string.cast_mut();
     a.p[2] = pp.bound_params;
+    a.u[7] = pp.explain_state as usize as u64;
     a.i[0] = pp.cursor_options as i64;
     pb_op(PBO_CTE_PG, &mut a)?;
     Ok(a.p[0])
@@ -229,6 +232,7 @@ pub(crate) fn plan_with_fences(
         run.p[1] = pp.query_string.cast_mut();
         run.p[2] = pp.bound_params;
         run.p[3] = w;
+        run.u[7] = pp.explain_state as usize as u64;
         run.i[0] = pp.cursor_options as i64;
         pb_op(PBO_CTE_PG, &mut run)?;
         let mut rewritten = run.p[0];
@@ -267,6 +271,7 @@ pub(crate) fn plan_with_fences(
             run2.p[1] = pp.query_string.cast_mut();
             run2.p[2] = pp.bound_params;
             run2.p[3] = w;
+            run2.u[7] = pp.explain_state as usize as u64;
             run2.i[0] = pp.cursor_options as i64;
             pb_op(PBO_CTE_PG, &mut run2)?;
             rewritten = run2.p[0];

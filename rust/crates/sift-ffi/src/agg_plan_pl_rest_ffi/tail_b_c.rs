@@ -197,8 +197,7 @@ fn rows_out_ext(
             let fnoid = w0[0] & 0xFFFF_FFFF;
             if ((w0[1] >> 32) & 1) == 0 {
                 let fnm = pg_try(69, &[fnoid])?[0];
-                let fmt = b"%s() OVER is not an aggregate: only aggregates over the whole set are computed with the top-N\0";
-                let msg = pg_try(126, &[p2u(fmt.as_ptr()), fnm, 0, 10])?[0];
+                let msg = pg_try(126, &[0, fnm, 0, 10])?[0];
                 let _ = try_fn(
                     72,
                     sift_agg_arm_refused_by as *mut c_void,
@@ -213,8 +212,7 @@ fn rows_out_ext(
             let ag = window_aggref(a)?;
             if !compile_agg_native_impl(p, ag)? {
                 let fnm = pg_try(69, &[fnoid])?[0];
-                let fmt = b"%s OVER () is not an aggregate the scan computes over its arguments and filter\0";
-                let msg = pg_try(126, &[p2u(fmt.as_ptr()), fnm, 0, 10])?[0];
+                let msg = pg_try(126, &[0, fnm, 0, 11])?[0];
                 let _ = try_fn(
                     72,
                     sift_agg_arm_refused_by as *mut c_void,

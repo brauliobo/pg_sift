@@ -1,6 +1,7 @@
 /* host_pg/f2_journal_tail_pg.c - Thin SIFT_HOST_TRY PG leaf dispatcher for check/journal/tail. */
 #pragma GCC diagnostic ignored "-Wmissing-prototypes"
 #include "postgres.h"
+#include "executor/instrument.h"
 #include "access/heapam.h"
 #include "pgstat.h"
 #include "utils/datum.h"

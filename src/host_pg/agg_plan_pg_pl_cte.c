@@ -8,6 +8,8 @@
  */
 /* check-memory: allow-allocs planner helpers follow query AST nodes, not table rows */
 #include "postgres.h"
+#include "access/attmap.h"
+#include "datatype/timestamp.h"
 
 #include "access/table.h"
 #include "catalog/index.h"
