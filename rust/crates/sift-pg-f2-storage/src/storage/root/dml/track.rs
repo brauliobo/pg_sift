@@ -25,7 +25,7 @@ use crate::f2::consts::SIFT_MSTEP_MORE;
 
 use crate::f2::consts::SIFT_MSTEP_BUSY;
 
-use crate::f2::consts::SIFT_MSTEP_GONE;
+use crate::f2::consts::MAINT_STEP_GONE;
 
 use crate::f2::storage::abi::consts::{
     SIFT_META_FLAG_DELETES_HEARD, SIFT_META_FLAG_QUARANTINED, SIFT_META_FLAG_TRACK_PROBED,
@@ -63,7 +63,7 @@ struct TriggerMemo {
     witness: CTrackWitness,
 }
 
-struct TrackGlobals {
+struct DmlTrackState {
     unchanged: HashMap<UnchangedKey, UnchangedNote>,
     unchanged_reg: bool,
     memo: [TriggerMemo; TRIGGER_MEMO_N],
@@ -72,7 +72,7 @@ struct TrackGlobals {
     asked_at: i64,
 }
 
-impl TrackGlobals {
+impl DmlTrackState {
     fn new() -> Self {
         Self {
             unchanged: HashMap::new(),
@@ -86,7 +86,7 @@ impl TrackGlobals {
 }
 
 thread_local! {
-    static TRACK: RefCell<TrackGlobals> = RefCell::new(TrackGlobals::new());
+    static TRACK: RefCell<DmlTrackState> = RefCell::new(DmlTrackState::new());
 }
 
 #[repr(C)]
@@ -255,7 +255,7 @@ pub unsafe extern "C" fn sift_f2_track_seal_step(
         SIFT_MSTEP_DONE,
         SIFT_MSTEP_MORE,
         SIFT_MSTEP_BUSY,
-        SIFT_MSTEP_GONE,
+        MAINT_STEP_GONE,
     );
     unsafe {
         pg_rs_call_out(index, SIFT_MSTEP_DONE, |out, eb| {

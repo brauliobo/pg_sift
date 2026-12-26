@@ -47,7 +47,7 @@ pub(crate) use crate::f2::consts::SIFT_PEND_DEL_FOLD_PAGES;
 pub(crate) const SIFT_PARTENTRY_SPLITTING: u32 = 1 << 1;
 pub use crate::abi::consts::{SIFT_MSTEP_BUSY, SIFT_MSTEP_DONE};
 pub use crate::f2::consts::SIFT_SCOPEREF_ACTIVE;
-const MAX_BLOCK_NUMBER: u64 = 0xFFFF_FFFE;
+const INSPECT_MAX_BLOCK: u64 = sift_pg_base::abi::consts::MAX_BLOCK_NUMBER as u64;
 
 pub use sift_pg_table::types::CSiftF2Counts;
 
@@ -64,20 +64,11 @@ pub struct CSiftF2Free {
     pub largest_extent: u64,
 }
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftMetaPeek {
-    pub status: u32,
-    pub major: u16,
-    pub minor: u16,
-    pub flags: u32,
-    pub magic: u32,
-    pub used: u32,
-}
+pub use sift_pg_base::abi::engine::CMetaPeek as CSiftMetaPeek;
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
-pub struct CSiftApiRel {
+pub struct CInspectRelation {
     pub rel: *mut c_void,
     pub am: u32,
     pub peek: CSiftMetaPeek,
@@ -86,7 +77,7 @@ pub struct CSiftApiRel {
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
-pub struct CSiftApiSpace {
+pub struct CInspectSpace {
     pub relation_blocks: i64,
     pub high_water: i64,
     pub used_blocks: i64,
@@ -121,7 +112,7 @@ pub struct CSiftApiSpace {
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
-pub struct CMaintainResult {
+pub struct CManifestMaintainResult {
     pub busy: bool,
     pub dead_rows: i64,
     pub promoted: i32,
@@ -367,7 +358,7 @@ pub unsafe extern "C" fn sift_rs_f2_preagg_bytes(secs: *const CSecDirEntry, nsec
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_f2_space(r: *const CSiftApiRel, s: *mut CSiftApiSpace) {
+pub unsafe extern "C" fn sift_rs_f2_space(r: *const CInspectRelation, s: *mut CInspectSpace) {
     let rel_info = unsafe { &*r };
     let rel = rel_info.rel;
     pg_call_res(rel, || {
@@ -456,7 +447,7 @@ pub unsafe extern "C" fn sift_rs_f2_space(r: *const CSiftApiRel, s: *mut CSiftAp
         if rel_info.am == SIFT_API_TABLE {
             let used = meta.next_vblock.min(cursor);
             sp.has_vblocks = true;
-            sp.vblocks_left = MAX_BLOCK_NUMBER as i64 - used.min(MAX_BLOCK_NUMBER) as i64;
+            sp.vblocks_left = INSPECT_MAX_BLOCK as i64 - used.min(INSPECT_MAX_BLOCK) as i64;
         }
         let busy = unsafe { sift_f2_maintenance_busy(rel) };
         unsafe { sift_f2i_pg_set_busy(s, busy) };
@@ -487,3 +478,5 @@ pub unsafe extern "C" fn sift_rs_f2_parts(row: *mut c_void, rel: *mut c_void) {
         Ok(())
     });
 }
+
+pub use CManifestMaintainResult as CMaintainResult;

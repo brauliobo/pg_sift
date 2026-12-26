@@ -8,7 +8,7 @@ use sift_granule::granule_algo::{bitmap_rank_set, fsst_live_decode_cap, invert_b
 use sift_host::SiftError;
 
 use crate::f2::storage::abi::granule::{
-    CChunk, CFsstChunk, CGranuleView, CStrCell, SIFT_FRAME_ROWS, SIFT_FSST_SLACK,
+    CChunk, CFsstChunk, CGranuleView, CStrCell, GRANULE_FRAME_ROWS, SIFT_FSST_SLACK,
     sift_fsst_decode_strs,
 };
 use crate::f2::storage::abi::granule_gp::{
@@ -560,7 +560,7 @@ fn framed_live(
     let mut k = 0u32;
     while k < nn {
         let word = (k >> 6) as usize;
-        let next = ((k + SIFT_FRAME_ROWS).min(nn) as usize).div_ceil(64);
+        let next = ((k + GRANULE_FRAME_ROWS).min(nn) as usize).div_ceil(64);
         let mut any = 0u64;
         for w in word..next {
             // SAFETY: `dense` and `live` have `ceil(nn / 64)` words.
@@ -576,7 +576,14 @@ fn framed_live(
             crate::guard::host_try(|eb| {
                 // SAFETY: `sift_rs_frame_strs` is a pure Rust FFI function.
                 unsafe {
-                    sift_rs_frame_strs(c, k / SIFT_FRAME_ROWS, &mut offs, &mut bytes, &mut cnt, eb)
+                    sift_rs_frame_strs(
+                        c,
+                        k / GRANULE_FRAME_ROWS,
+                        &mut offs,
+                        &mut bytes,
+                        &mut cnt,
+                        eb,
+                    )
                 }
             })?;
             let src = StrSrc {
@@ -585,7 +592,7 @@ fn framed_live(
                 views: ptr::null(),
                 heap: ptr::null(),
             };
-            // SAFETY: `live + word` and `dense + word` cover frame `k / SIFT_FRAME_ROWS`.
+            // SAFETY: `live + word` and `dense + word` cover frame `k / GRANULE_FRAME_ROWS`.
             let r = src_bits(o, &src, cnt as u32, unsafe { live.add(word) }, unsafe {
                 dense.add(word)
             });
@@ -596,7 +603,7 @@ fn framed_live(
             }
             r?;
         }
-        k += SIFT_FRAME_ROWS;
+        k += GRANULE_FRAME_ROWS;
     }
     Ok(())
 }

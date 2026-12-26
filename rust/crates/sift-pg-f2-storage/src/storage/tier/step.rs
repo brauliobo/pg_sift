@@ -130,13 +130,13 @@ pub(crate) fn unlock_op(rel: *mut c_void, kind: c_int, part_id: u64) {
     unsafe { crate::f2::storage::tier::policy::sift_tier_pg_info(5, &mut op) };
 }
 
-pub(crate) struct Walk {
+pub(crate) struct TierManifestWalk {
     pub(crate) all: CSiftManifestRead,
     cx: *mut c_void,
     old: *mut c_void,
 }
 
-impl Walk {
+impl TierManifestWalk {
     pub(crate) fn begin(rel: *mut c_void) -> Result<Self, SiftError> {
         let all = unsafe { mf_read_range(rel, ptr::null(), ptr::null())? };
         let old = unsafe { sift_cd_pg_mcxt_op(0, ptr::null_mut()) };
@@ -170,7 +170,7 @@ impl Walk {
     }
 }
 
-impl Drop for Walk {
+impl Drop for TierManifestWalk {
     fn drop(&mut self) {
         unsafe {
             sift_cd_pg_mcxt_op(2, self.old);
@@ -403,7 +403,7 @@ pub(crate) struct TtlRunner {
     pub(crate) s: Step,
     pub(crate) slot: c_int,
     pub(crate) cutoff: i64,
-    pub(crate) walk: Walk,
+    pub(crate) walk: TierManifestWalk,
 }
 
 impl TtlPartitions for TtlRunner {
@@ -462,7 +462,7 @@ pub(crate) fn ttl_unmark_all_impl(rel: *mut c_void) -> Result<(), SiftError> {
         s,
         slot: 0,
         cutoff: i64::MIN,
-        walk: Walk::begin(rel)?,
+        walk: TierManifestWalk::begin(rel)?,
     };
     ttl_step(&mut runner)
 }
@@ -703,7 +703,7 @@ fn move_part(
 pub(crate) struct TierOutRunner<'a> {
     pub(crate) s: Step,
     pub(crate) t: &'a TierRun,
-    pub(crate) walk: Walk,
+    pub(crate) walk: TierManifestWalk,
     pub(crate) e: CSiftPartitionEntry,
     pub(crate) parts: Vec<CSiftPartDesc>,
     pub(crate) uploaded: Vec<CSiftPartDesc>,

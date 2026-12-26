@@ -66,16 +66,7 @@ struct CRelColValue {
     xplen: u32,
 }
 
-#[repr(C)]
-#[derive(Copy, Clone, Default, Debug)]
-pub struct CSiftStageBy {
-    pub xid: u32,
-    pub cid: u32,
-    pub subxid: u32,
-    pub provisional: bool,
-    pub unchanged: bool,
-    pub row_bounds: *const c_void,
-}
+use sift_pg_table::types::CStageBy;
 
 #[repr(C)]
 #[derive(Copy, Clone, Default, Debug)]
@@ -662,7 +653,7 @@ pub unsafe extern "C" fn sift_f2_stage_row(
     values: *const c_void,
     isnull: *const bool,
     heap_tid: *const c_void,
-    mut by: CSiftStageBy,
+    mut by: CStageBy,
 ) {
     let f = unsafe { sift_f2_rel(index) };
     unsafe {

@@ -11,7 +11,7 @@ mod shims;
 use self::shims::*;
 use crate::host::sift_part_read_section;
 
-use crate::f2::preagg::inline_compat::{
+use crate::f2::preagg::part_helpers::{
     derived_part_share as sift_derived_part_share, part_gen_of as sift_part_gen_of,
     pg_memctx_switch as MemoryContextSwitchTo,
     preagg_part_cube_stats as sift_preagg_part_cube_stats,

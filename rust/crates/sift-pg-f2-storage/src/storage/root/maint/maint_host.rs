@@ -352,7 +352,7 @@ unsafe fn load_col_stats(
     };
     let mut has = false;
     host_try(|eb| unsafe {
-        crate::f2::storage::part::marks::ext::sift_rs_part_col_stats(
+        crate::f2::storage::part::marks::column_stats::sift_rs_part_col_stats(
             rel,
             part.cast(),
             (&raw mut cs).cast(),

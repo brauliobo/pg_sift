@@ -9,8 +9,8 @@ pub mod op_dispatch;
 pub(crate) mod op_dispatch_meta;
 pub mod op_dispatch_scan;
 pub(crate) mod op_spec;
-pub(crate) mod ops_ext;
 pub(crate) mod ops_scope;
+pub(crate) mod order_preagg_ops;
 pub(crate) mod pg_ops;
 pub mod scan;
 pub(crate) mod scan_filter;
@@ -929,11 +929,12 @@ pub(crate) unsafe fn sift_f2_unnamed_path_ids(
                 unsafe {
                     let cur = *dst.add(c);
                     dst.add(c).write(CSiftPartColIdentity {
-                        attno: 0,
+                        attnum: 0,
                         phys_kind: cur.phys_kind,
                         phys_hint: cur.phys_hint,
                         phys_scale: cur.phys_scale,
-                        _pad: [0; 3],
+                        flags: 0,
+                        path_hash16: 0,
                     });
                 }
             }

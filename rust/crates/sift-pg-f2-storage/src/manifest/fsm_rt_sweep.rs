@@ -19,7 +19,7 @@ use sift_host::SiftError;
 
 use crate::f2::manifest::CSiftExtent;
 use crate::f2::manifest::core_io_ops::sift_f2_block_label;
-use crate::f2::manifest::fsm_ops_ext::sift_fsm_root_seal;
+use crate::f2::manifest::fsm_page_ops::sift_fsm_root_seal;
 use crate::f2::manifest::fsm_rt_chain::sift_fsm_dir_free;
 use crate::f2::manifest::fsm_rt_release::{
     meta_pool_drain_inner, reclaim_rel_inner, release_inner,

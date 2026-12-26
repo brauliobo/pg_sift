@@ -188,7 +188,7 @@ pub(crate) unsafe fn sift_host_derived_reclaim_pacer_defer(
     unsafe {
         let tier = claim.cast::<u8>().add(20).cast::<c_int>().read();
         if sift_worker_paced() && sift_pacer_defer(tier, sift_host_derived_rel_oid(index)) {
-            sift_maint_skip(SIFT_SKIP_PACER_OLTP);
+            sift_maint_skip(SKIP_OLTP_PRESSURE);
             return true;
         }
         false

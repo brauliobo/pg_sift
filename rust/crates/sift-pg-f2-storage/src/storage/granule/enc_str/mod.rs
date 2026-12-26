@@ -13,7 +13,7 @@ use sift_host::SiftError;
 use crate::codec_policy::SiftCcPolicy;
 use crate::f2::storage::abi::base::{CColIn, CPartBuf};
 use crate::f2::storage::abi::granule::{
-    CChunkOpts, CChunkRef, CGranulePartDict, CStringInfoData, SIFT_FRAME_ROWS,
+    CChunkOpts, CChunkRef, CGranulePartDict, CStringInfoData, GRANULE_FRAME_ROWS,
     SIFT_FSST_CHECKPOINT_MAGIC, SIFT_FSST_CHECKPOINT_ROWS, SIFT_FSST_SIZE,
     sift_f2d_gran_part_buf_zero,
 };
@@ -445,7 +445,7 @@ pub(crate) fn put_block(
                     }
                 }
             }
-            if opt.framed_large && nn >= (SIFT_FRAME_ROWS * 2) as c_int && total >= 16384 {
+            if opt.framed_large && nn >= (GRANULE_FRAME_ROWS * 2) as c_int && total >= 16384 {
                 let mut framed = CStringInfoData {
                     data: ptr::null_mut(),
                     len: 0,

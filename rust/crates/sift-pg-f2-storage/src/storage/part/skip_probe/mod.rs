@@ -651,5 +651,5 @@ pub unsafe fn sift_rs_skip_check(
     })
 }
 
-mod ext;
-pub use ext::*;
+mod query;
+pub use query::*;

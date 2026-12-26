@@ -22,7 +22,7 @@ use crate::host::{sift_lookup_spec_sig, sift_map_key_hash};
 
 const SIFT_KJ_SHM_SLOTS: usize = 256;
 use crate::abi::consts::PG_CACHE_LINE_SIZE;
-const DEPENDENCY_NORMAL: c_char = b'n' as c_char;
+use sift_pg_base::abi::consts::DEPENDENCY_NORMAL;
 
 use crate::f2::consts::RELKIND_INDEX;
 

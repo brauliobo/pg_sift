@@ -16,7 +16,7 @@ use sift_host::SiftError;
 
 use crate::f2::manifest::CSiftTailCoarse;
 use crate::f2::manifest::fsm_check::sift_rs_fsm_tail_coarse;
-use crate::f2::manifest::fsm_rt_r3::{
+use crate::f2::manifest::fsm_tree::{
     drain_meta_pool, high_water_locked, note_shrink_rel, pending_meta_info, sweep_if_due, tail_cut,
 };
 use crate::f2::manifest::pg_io::{
@@ -28,7 +28,7 @@ use crate::ffi_guard;
 
 use super::err_from_buf;
 use super::fsm_quarantine::{
-    SIFT_SHRINK_LOCK, SIFT_SHRINK_OPEN, SIFT_SHRINK_STANDBY, quarantine_peek_inner,
+    SHRINK_LOCK_BUSY, SHRINK_ON_STANDBY, SHRINK_STILL_OPEN, quarantine_peek_inner,
 };
 
 const SIFT_TAIL_SHRINK_FOREGROUND_TRIES: c_int = 50;
@@ -349,7 +349,7 @@ pub unsafe fn sift_rs_fsm_tail_shrink(
                 // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
                 unsafe { sift_r3_fsm_note_tail_deferred() };
             }
-            note_shrink_rel(rel, SIFT_SHRINK_STANDBY as u16, false)?;
+            note_shrink_rel(rel, SHRINK_ON_STANDBY as u16, false)?;
             // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
             unsafe {
                 *out = CSiftTailShrinkResult {
@@ -378,9 +378,9 @@ pub unsafe fn sift_rs_fsm_tail_shrink(
             return Ok(());
         }
         let blocked = if res.lock_skipped {
-            SIFT_SHRINK_LOCK
+            SHRINK_LOCK_BUSY
         } else {
-            SIFT_SHRINK_OPEN
+            SHRINK_STILL_OPEN
         };
         note_shrink_rel(rel, blocked as u16, res.pages_freed > 0)?;
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.

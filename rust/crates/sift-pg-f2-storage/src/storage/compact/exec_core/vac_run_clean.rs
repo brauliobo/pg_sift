@@ -581,7 +581,7 @@ pub(crate) unsafe fn sift_f2_vac_shrink_tail(
 ) -> CSiftTailShrinkResult {
     // SAFETY: zero live `Drop` locals across throwing PG/FSM calls.
     unsafe {
-        sift_maint_stage(SIFT_PHASE_TRUNCATE as u32, 0, 2);
+        sift_maint_stage(TRUNCATE_PHASE as u32, 0, 2);
         let shrink = sift_fsm_tail_shrink(rel, false);
         if shrink.standby_skipped {
             return shrink;
@@ -598,7 +598,7 @@ pub(crate) unsafe fn sift_f2_vac_shrink_tail(
             0,
             &mut reloc_busy,
         );
-        sift_maint_stage(SIFT_PHASE_TRUNCATE as u32, 1, 2);
+        sift_maint_stage(TRUNCATE_PHASE as u32, 1, 2);
         let mut end = sift_fsm_tail_shrink(rel, false);
         if end.standby_skipped {
             return end;

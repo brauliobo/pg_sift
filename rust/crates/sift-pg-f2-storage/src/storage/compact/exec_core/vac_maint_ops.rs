@@ -11,7 +11,7 @@ use sift_host::SiftError;
 use crate::f2::storage::abi::base::{pg_free, sift_f2d_mcxt_reset, sift_f2d_mcxt_switch};
 use crate::f2::storage::abi::structs::CSiftPartitionEntry;
 use crate::f2::storage::compact::core::sift_compact_light_maybe;
-use crate::f2::storage::compact::exec_core::ext::{
+use crate::f2::storage::compact::exec_core::part_io::{
     sift_compact_merge_due, sift_compact_merge_neighbours,
 };
 use crate::f2::storage::compact::vac_orch::{CSiftMaintCursor, CW14VacOp};

@@ -39,6 +39,13 @@ use super::over_core::CSiftMeasMask;
 #[cfg(feature = "testing")]
 use super::pair_pages_rt::CPairProbe;
 use super::pg_leaf::{sift_pg_invariant_fail, sift_pg_mcxt_switch};
+use super::slot_abi::{
+    CGranViewWrap, CScopeExcl, CScopeRowsFull, CScopeSlotFull, OFF_PARTS_BATCH_SLOT,
+    OFF_PARTS_DEC_SLOT, OFF_PARTS_HAS_MEM_GIDX, OFF_PARTS_MEM_GIDX, OFF_PARTS_MEM_NULLS,
+    OFF_PARTS_MEM_VALS, OFF_PARTS_XCACHE, parts_field, sift_pg_phase_visit_w5a,
+    sift_pg_w5a_col_map_info, sift_pg_w5a_granule_point_f8, sift_pg_w5a_granule_point_ints,
+    sift_pg_w5a_latest_snap, sift_pg_w5a_note_decoded, sift_pg_w5a_proj_em_inc, slot_part_open,
+};
 use super::slot_meta_rt::{sift_f2s_slot_gdir, sift_f2s_slot_phys, sift_f2s_slot_zone};
 use super::slot_rt::{
     sift_f2s_em_needed, sift_f2s_members_any_owned, sift_f2s_slot_leaf_exact, sift_f2s_view_open,
@@ -48,13 +55,6 @@ use super::storage_api::sift_f2s_object_pairs;
 use super::store_structs::CSiftPart;
 use super::structs::{CScopeParts, CScopeSlot};
 use super::v3_rt::sift_pg_v3_load_pairs;
-use super::w5a_structs::{
-    CGranViewWrap, CScopeExcl, CScopeRowsFull, CScopeSlotFull, OFF_PARTS_BATCH_SLOT,
-    OFF_PARTS_DEC_SLOT, OFF_PARTS_HAS_MEM_GIDX, OFF_PARTS_MEM_GIDX, OFF_PARTS_MEM_NULLS,
-    OFF_PARTS_MEM_VALS, OFF_PARTS_XCACHE, parts_field, sift_pg_phase_visit_w5a,
-    sift_pg_w5a_col_map_info, sift_pg_w5a_granule_point_f8, sift_pg_w5a_granule_point_ints,
-    sift_pg_w5a_latest_snap, sift_pg_w5a_note_decoded, sift_pg_w5a_proj_em_inc, slot_part_open,
-};
 
 pub(crate) use crate::f2::consts::SIFT_F2S_NEED_TIME;
 use crate::f2::scope::common::SIFT_F2S_EXCL_SLOTS;

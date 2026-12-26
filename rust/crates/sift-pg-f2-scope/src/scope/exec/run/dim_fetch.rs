@@ -26,7 +26,7 @@ use crate::f2::cube::abi::SiftScopeL2RootC;
 use crate::f2::scope::common::{
     Datum, Oid, ScopeAggAccC, check_interrupts, ci128_to_i128, scope_rec_size,
 };
-use crate::f2::scope::exec::ext::sift_f2_scope_select_dim;
+use crate::f2::scope::exec::dimensions::sift_f2_scope_select_dim;
 use crate::f2::scope::store::delta_serve::CSiftScopeQueryNeeds;
 use crate::host::agg_class_of_oid;
 use crate::shared::CScopeSpec;

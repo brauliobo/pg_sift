@@ -58,7 +58,7 @@ pub(crate) use crate::f2::scope::store::store_structs::CScopeCursor;
 /// Exact C ABI prefix of `SiftScopeInput`.
 pub(crate) use crate::f2::scope::store::store_structs::CScopeInput;
 
-pub(crate) use super::w6_structs::CScopeLeafStats;
+pub(crate) use super::store_abi::CScopeLeafStats;
 
 const _: () = {
     assert!(size_of::<CScopeRows>() == 2392);

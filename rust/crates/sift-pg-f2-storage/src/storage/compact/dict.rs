@@ -50,9 +50,11 @@ const _: () = assert!(core::mem::size_of::<CCodeMap>() == 16);
 const _: () = assert!(core::mem::size_of::<CDictMerge>() == 32);
 const _: () = assert!(core::mem::size_of::<CDictEnc>() == 40);
 
-use crate::f2::storage::build::hooks_b::sift_f2d_part_dict_max;
-use crate::f2::storage::build::hooks_e::sift_f2d_compact_open_input_try;
-use crate::f2::storage::build::hooks_f::{sift_f2d_part_dict_load_str_try, sift_f2d_rowbuf_values};
+use crate::f2::storage::build::compact_hooks::sift_f2d_compact_open_input_try;
+use crate::f2::storage::build::delta_hooks::{
+    sift_f2d_part_dict_load_str_try, sift_f2d_rowbuf_values,
+};
+use crate::f2::storage::build::pruning_hooks::sift_f2d_part_dict_max;
 
 struct OwnedDict {
     off: Vec<u32>,

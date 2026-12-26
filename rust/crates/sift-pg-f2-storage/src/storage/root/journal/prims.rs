@@ -26,11 +26,11 @@ pub const SIFT_KJ_VERSION_LEGACY: u16 = 1;
 pub const SIFT_KJ_VERSION_V2: u16 = 2;
 
 pub use crate::abi::consts::{SIFT_CONN_NO_JOURNAL, SIFT_CONN_OK};
-pub const SIFT_CONN_NOT_COMPLETE: c_int = 2;
-pub const SIFT_CONN_LINEAGE: c_int = 3;
-pub const SIFT_CONN_TRIMMED: c_int = 4;
-pub const SIFT_CONN_SNAPSHOT: c_int = 5;
-pub const SIFT_CONN_AGED: c_int = 7;
+pub const JOURNAL_INCOMPLETE: c_int = 2;
+pub const JOURNAL_LINEAGE: c_int = 3;
+pub const JOURNAL_TRIMMED: c_int = 4;
+pub const JOURNAL_SNAPSHOT: c_int = 5;
+pub const JOURNAL_AGED: c_int = 7;
 pub use crate::abi::consts::SIFT_CONN_OVERFLOW;
 
 pub const SIFT_JID_OK: c_int = 0;

@@ -13,6 +13,9 @@ use crate::f2::scope::common::{
     Datum, R3ScopeAggDesc, R3ScopeSpecInfo, ScopeAggAccC, check_interrupts, r3_pg_scope_agg_desc,
     r3_pg_scope_spec_info, scope_rec_size, scope_rec_view,
 };
+use crate::f2::scope::exec::dimension_filter::{
+    sift_f2_scope_ext_cell_matches, sift_rs_scope_resolve_dim_out,
+};
 use crate::f2::scope::exec::lookup_dist::{
     accumulate_cube_slot, accumulate_dim_member_dist, find_or_add_bucket, lookup_dim_slots_ok,
     resolve_all_lookups,
@@ -25,9 +28,6 @@ use crate::f2::scope::exec::lookup_prep::{
 };
 use crate::f2::scope::exec::map_each::{
     sift_f2_scope_build_slot_groups, sift_f2_scope_map_dim_acc,
-};
-use crate::f2::scope::exec::run_ext::{
-    sift_f2_scope_ext_cell_matches, sift_rs_scope_resolve_dim_out,
 };
 use crate::shared::SiftMeasMaskC;
 use crate::shared::SiftScopeCubeAccC;

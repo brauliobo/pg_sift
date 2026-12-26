@@ -26,10 +26,10 @@ use crate::f2::storage::test_sql::common::{
     part_read_tids_rs, part_section_rs,
 };
 use crate::f2::storage::test_sql::host::{
-    BUF_LOCK_EXCL, BufPin, F2tCall, LOCK_ACCESS_SHARE, LOCK_NO, LOCK_ROW_EXCL, LOCK_SHARE_UPD_EXCL,
-    REL_CLOSE_TABLE, REL_OPEN_PG_TABLE, RelGuard, SqlRet, arg_bool, arg_i32, arg_i64, arg_oid,
-    check_st, d_bool, d_i32, d_i64, datum_record, err_msg, err_param, host_call, pg_xact_ctx,
-    srf_begin, srf_put,
+    BUF_LOCK_EXCL, BufPin, F2tCall, LOCK_ACCESS_SHARE, LOCK_NO, LOCK_ROW_EXCL, REL_CLOSE_TABLE,
+    REL_OPEN_PG_TABLE, RelGuard, SqlRet, TEST_SHARE_UPDATE_EXCLUSIVE_LOCK, arg_bool, arg_i32,
+    arg_i64, arg_oid, check_st, d_bool, d_i32, d_i64, datum_record, err_msg, err_param, host_call,
+    pg_xact_ctx, srf_begin, srf_put,
 };
 use crate::host::sift_meta_memo_inval;
 use crate::host::{sift_rs_vis_begin, sift_vis_end};
@@ -152,7 +152,11 @@ pub fn sql_source_pages(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
 }
 
 pub fn sql_upgrade_format(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
-    let rel = RelGuard::open_index(fcinfo, LOCK_SHARE_UPD_EXCL, LOCK_SHARE_UPD_EXCL)?;
+    let rel = RelGuard::open_index(
+        fcinfo,
+        TEST_SHARE_UPDATE_EXCLUSIVE_LOCK,
+        TEST_SHARE_UPDATE_EXCLUSIVE_LOCK,
+    )?;
     let target_minor = arg_i32(fcinfo, 1)?;
     let add_flags = arg_i64(fcinfo, 2)? as u64;
     if !(0..=i32::from(u16::MAX)).contains(&target_minor) {
@@ -287,7 +291,11 @@ fn meta_flags_edit(
 }
 
 pub fn sql_set_meta_flags(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
-    let rel = RelGuard::open_index(fcinfo, LOCK_SHARE_UPD_EXCL, LOCK_SHARE_UPD_EXCL)?;
+    let rel = RelGuard::open_index(
+        fcinfo,
+        TEST_SHARE_UPDATE_EXCLUSIVE_LOCK,
+        TEST_SHARE_UPDATE_EXCLUSIVE_LOCK,
+    )?;
     meta_flags_edit(
         rel.raw(),
         arg_i64(fcinfo, 1)? as u64,
@@ -299,7 +307,11 @@ pub fn sql_set_meta_flags(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
 }
 
 pub fn sql_clear_meta_flags(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
-    let rel = RelGuard::open_index(fcinfo, LOCK_SHARE_UPD_EXCL, LOCK_SHARE_UPD_EXCL)?;
+    let rel = RelGuard::open_index(
+        fcinfo,
+        TEST_SHARE_UPDATE_EXCLUSIVE_LOCK,
+        TEST_SHARE_UPDATE_EXCLUSIVE_LOCK,
+    )?;
     meta_flags_edit(
         rel.raw(),
         0,
@@ -311,7 +323,11 @@ pub fn sql_clear_meta_flags(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
 }
 
 pub fn sql_corrupt_cost_synopsis(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
-    let rel = RelGuard::open_index(fcinfo, LOCK_SHARE_UPD_EXCL, LOCK_SHARE_UPD_EXCL)?;
+    let rel = RelGuard::open_index(
+        fcinfo,
+        TEST_SHARE_UPDATE_EXCLUSIVE_LOCK,
+        TEST_SHARE_UPDATE_EXCLUSIVE_LOCK,
+    )?;
     let off = arg_i32(fcinfo, 1)?;
     let pin = BufPin::read(rel.raw(), 2, 0, BUF_LOCK_EXCL)?;
     let mut xc = F2tCall::default();

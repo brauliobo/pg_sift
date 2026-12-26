@@ -16,11 +16,11 @@ use sift_f2_l0::pend_del::{SIFT_PD_TID_SUCC, SIFT_PD_TID_UPDATED};
 use crate::f2::storage::abi::base::{CColIn, CPartDesc, CPendDelRec};
 use crate::f2::storage::abi::granule_gp::{sift_r3_mcxt_current, sift_r3_mcxt_switch};
 use crate::f2::storage::abi::structs::{CSiftPartitionEntry, CSiftRowBuf};
-use crate::f2::storage::build::core::build::sift_r3_bld_manifest_new_gen_try;
-use crate::f2::storage::build::hooks::sift_f2d_granule_rows;
-use crate::f2::storage::build::hooks_e::{
+use crate::f2::storage::build::compact_hooks::{
     sift_f2d_compact_release_outputs_quiet, sift_f2d_compact_release_outputs_try,
 };
+use crate::f2::storage::build::core::build::sift_r3_bld_manifest_new_gen_try;
+use crate::f2::storage::build::hooks::sift_f2d_granule_rows;
 use crate::f2::storage::common::{raw_slice, raw_slice_mut, scope_free};
 use crate::f2::storage::granule::part::write_abi::xid_is_normal;
 use crate::f2::storage::l0::del_ops::sift_r3_del_manifest_find_entry_try;

@@ -28,7 +28,7 @@ use crate::host::sift_host_current_mcxt;
 const KEPT_TIME: u8 = 1;
 const KEPT_EXCL: u8 = 2;
 
-use crate::f2::consts::SIFT_BUDGET_MAINT_MEM;
+use crate::abi::consts::SIFT_BUDGET_MAINT_MEM;
 
 /// C-ABI export for `sift_refresh_pool_inline`.
 ///
@@ -43,7 +43,7 @@ pub unsafe fn sift_refresh_pool_inline(spec: *const c_void) -> u64 {
         pool_limit
     } else {
         // SAFETY: queries host budget bytes and inline pool cap.
-        let bytes = unsafe { sift_host_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 8, 1) } as u64;
+        let bytes = unsafe { sift_host_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM as u8, 8, 1) } as u64;
         // SAFETY: pure math helper.
         unsafe { sift_f2a_scope_inline_pool_cap(bytes) }
     }

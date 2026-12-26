@@ -3,9 +3,8 @@
 
 #![allow(private_interfaces)]
 
-#[path = "refresh_main_rt_b.rs"]
-mod b;
-pub use self::b::*;
+mod incremental_refresh;
+pub use self::incremental_refresh::*;
 
 pub(super) use core::ffi::{CStr, c_char, c_void};
 pub(super) use core::mem::size_of;
@@ -87,11 +86,11 @@ pub(super) use super::storage_api::{
     sift_f2s_obj_append, sift_f2s_obj_close, sift_f2s_obj_read, sift_f2s_publish_borrowed_object,
     sift_f2s_reserve_publication, sift_f2s_write_object,
 };
+pub(super) use super::store_abi::*;
+pub(super) use super::store_host::*;
 pub(super) use super::store_structs::CManifestRead;
 pub(super) use super::structs::CScopeParts;
 pub(super) use super::twohop_rt::{CConnKeysFull, sift_f2s_merge_pairs};
-pub(super) use super::w6_externs::*;
-pub(super) use super::w6_structs::*;
 pub(super) use super::{SIFT_SCOPE_CHUNK_BYTES, SIFT_SCOPE_SECTIONS_CAP};
 
 pub(super) const SIFT_F2S_VIEW_OLD: i32 = 1;

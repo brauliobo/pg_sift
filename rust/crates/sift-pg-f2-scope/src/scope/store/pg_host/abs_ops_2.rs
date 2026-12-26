@@ -24,12 +24,12 @@ use super::super::misc_utils::{sift_scope_xs, xs_on};
 use super::super::over_core::CSiftF2ScopeCell;
 use super::super::store_structs::CSiftPart;
 use super::super::structs::{CScopeParts, CScopeSlot};
-use super::leaves_a::{
-    sift_pg_f2_delta_attnum, sift_pg_mcxt_switch, sift_pg_rowbuf_is_group, sift_pg_store_is_table,
-};
-use super::leaves_b::{
+use super::part_manifest::{
     sift_pg_granule_f8, sift_pg_granule_ints, sift_pg_granule_strs, sift_pg_w4_granule_open_part,
     sift_pg_w4_granule_tags, sift_pg_w4_preagg_gran_read, sift_pg_w5a_rowbuf_new,
+};
+use super::phase_stats::{
+    sift_pg_f2_delta_attnum, sift_pg_mcxt_switch, sift_pg_rowbuf_is_group, sift_pg_store_is_table,
 };
 use super::{F2ScopeArgs, host_try_copy, pg_b, pg_q};
 
@@ -86,7 +86,7 @@ pub(crate) unsafe fn sift_pg_replace_patch_rb(
         return st3;
     }
     let cols = unsafe { (*store.schema).cols };
-    let point_rows = if n < SIFT_POINT_ROWS_MAX {
+    let point_rows = if n < MAX_POINT_ROWS {
         rows
     } else {
         ptr::null()
@@ -648,7 +648,7 @@ pub(crate) unsafe fn sift_pg_mc_key_plan(
 ) -> SiftStatus {
     unsafe {
         *ok_out = false;
-        super::leaves_a::sift_pg_w5a_store_f2_rel(store, f_out);
+        super::phase_stats::sift_pg_w5a_store_f2_rel(store, f_out);
     }
     let st = unsafe { sift_pg_f2_key_set_in(rel, f_out, col, vals, n, keys_out, ok_out, err) };
     if st != SiftStatus::Ok || !unsafe { *ok_out } {

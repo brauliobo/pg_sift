@@ -47,17 +47,17 @@ use super::ops_api::sift_f2s_parts_meta;
 use super::over_rt::sift_f2s_overlay_open;
 use super::pg_leaf::sift_pg_stringinfo_init;
 use super::scope_open_rt::sift_f2s_cfg_rings_of;
+use super::slot_abi::{CPlanSnapshot, CScopeSlotFull};
 use super::storage_api::{
     sift_scope_storage_open, sift_scope_storage_publish, sift_scope_storage_ref,
 };
-use super::store_structs::CManifestRead;
-use super::structs::{CScopeHandle, CScopeParts};
-use super::w5a_structs::{CPlanSnapshot, CScopeSlotFull};
-use super::w6_externs::{
+use super::store_abi::{CScopeOptions, CScopeStorageFull, with_refreshes};
+use super::store_host::{
     scope_bytes_read as sift_scope_bytes_read,
     scope_l2_month_dir_off as sift_scope_l2_month_dir_off, scope_root_at as sift_scope_root_at,
 };
-use super::w6_structs::{CScopeOptions, CScopeStorageFull, with_refreshes};
+use super::store_structs::CManifestRead;
+use super::structs::{CScopeHandle, CScopeParts};
 
 use crate::f2::consts::{
     SIFT_L2_CELL_REL, SIFT_L2_HAS_MONTHS, SIFT_L2_PART_LOCAL, SIFT_L2_SINGLE_L1,
@@ -667,7 +667,7 @@ pub(crate) unsafe fn sift_rs_f2b_test_v3_info(
         let mut pe: crate::f2::cube::abi::SiftScopePartMapEntryC = unsafe { core::mem::zeroed() };
         let (mut pgen, mut pgran) = (0u64, 0u32);
         unsafe {
-            let _ = super::w6_externs::scope_part_at(m_ptr, 0, &mut pe);
+            let _ = super::store_host::scope_part_at(m_ptr, 0, &mut pe);
             let owner = sift_v3_part_owner_at(m_ptr, 0);
             let _ = sift_v3_resolve_local(
                 m_ptr,

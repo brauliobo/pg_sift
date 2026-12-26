@@ -29,19 +29,19 @@ use super::over_exec::sift_rs_f2b_span_meets_scaled;
 use super::pg_leaf::{
     sift_host_current_mcxt, sift_host_pg_mcxt_delete, sift_pg_mcxt_create, sift_pg_mcxt_switch,
 };
+use super::slot_abi::{
+    CScopeRowsFull, CScopeSlotFull, reset_parts_gcx, sift_pg_w5a_part_overlaps,
+    sift_pg_w5a_store_time_cols, slot_part_open,
+};
 use super::slot_meta_rt::{
     sift_f2s_granule_excl, sift_f2s_slot_gdir, sift_f2s_slot_phys, sift_f2s_slot_zone,
 };
 use super::structs::CScopeParts;
-use super::w5a_structs::{
-    CScopeRowsFull, CScopeSlotFull, reset_parts_gcx, sift_pg_w5a_part_overlaps,
-    sift_pg_w5a_store_time_cols, slot_part_open,
-};
 
 use crate::f2::scope::common::{SIFT_F2S_NEED_ALL, SIFT_F2S_NEED_MEMBER, SIFT_SCOPE_MEMBERS_BATCH};
 
 #[repr(C)]
-#[derive(Copy, Clone)]
+#[derive(Copy, Clone, Debug)]
 pub struct CColVal {
     pub v: u64,
     pub len: u32,

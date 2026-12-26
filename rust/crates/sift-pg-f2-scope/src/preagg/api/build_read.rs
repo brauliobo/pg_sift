@@ -1,6 +1,6 @@
 //! Direct Rust orchestration replacing `src/col/f2/preagg/build_read.c`.
 
-use crate::f2::preagg::inline_compat::pg_memctx_switch as MemoryContextSwitchTo;
+use crate::f2::preagg::part_helpers::pg_memctx_switch as MemoryContextSwitchTo;
 use crate::host::sift_dv_granule;
 use crate::host::sift_f2_store_attr_leaves;
 use core::ffi::{c_char, c_int, c_void};

@@ -12,20 +12,9 @@ use crate::f2::storage::build::scan::types::{CSiftCfiltPred, CSiftF2Spans, CSift
 use crate::f2::storage::meta::lazy::SiftLazyFilter;
 use crate::f2::storage::part::prune::CF2TimeWin;
 
-use super::types::{CPlanSnapshot, CSiftCell, SIFT_DV_MASK_WORDS};
+use super::types::{CPlanSnapshot, SIFT_DV_MASK_WORDS};
 
-/// Mirror of `SiftF2ColMap` (72 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftF2ColMap {
-    pub _hdr: [u8; 16],
-    pub phys_col: *mut i16,
-    pub mode: *const c_int,
-    pub old_scale: *mut u8,
-    pub phys_kind: *mut u8,
-    pub _pad1: [u8; 16],
-    pub missing_cell: *mut CSiftCell,
-}
+pub use sift_pg_table::common::CSiftF2ColMap;
 const _: () = assert!(size_of::<CSiftF2ColMap>() == 72);
 const _: () = assert!(offset_of!(CSiftF2ColMap, phys_col) == 16);
 const _: () = assert!(offset_of!(CSiftF2ColMap, old_scale) == 32);

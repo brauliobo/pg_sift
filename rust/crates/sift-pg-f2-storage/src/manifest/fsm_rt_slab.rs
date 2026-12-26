@@ -22,7 +22,7 @@ use crate::f2::manifest::fsm_core::sift_fsm_slab_insert;
 use crate::f2::manifest::fsm_ops::{
     sift_rs_fsm_meta_below_reserve, sift_rs_fsm_slab_free_class, sift_rs_fsm_slab_take_window,
 };
-use crate::f2::manifest::fsm_ops_ext::{sift_fsm_root_seal, sift_fsm_slab_page_seal};
+use crate::f2::manifest::fsm_page_ops::{sift_fsm_root_seal, sift_fsm_slab_page_seal};
 use crate::f2::manifest::fsm_rt_chain::{
     dir_add_inner, dir_put_inner, dir_read_inner, sift_fsm_dir_fits, sift_fsm_dir_free,
 };
@@ -39,8 +39,8 @@ use crate::f2::manifest::fsm_slab_sweep::{
     sift_rs_fsm_eval_meta_batch_take, sift_rs_fsm_expand_pool_window,
 };
 use crate::f2::manifest::pg_io::{
-    BUFFER_LOCK_EXCLUSIVE, BUFFER_LOCK_SHARE, CFsmCtx, CSiftXlog, MAX_GENERIC_XLOG_PAGES, PgBuf,
-    PgXlog, pg_call_res, pg_check_interrupts, sift_f2_pg_point_try, sift_f2_pg_rel_locator,
+    BUFFER_LOCK_EXCLUSIVE, BUFFER_LOCK_SHARE, CFsmCtx, CSiftXlog, PgBuf, PgXlog, XLOG_PAGE_LIMIT,
+    pg_call_res, pg_check_interrupts, sift_f2_pg_point_try, sift_f2_pg_rel_locator,
 };
 use crate::f2::manifest::{CSiftExtent, CSiftFsmSlabTableHdr, CSiftFsmStats};
 use crate::guard::host_try;
@@ -151,7 +151,7 @@ fn claim_slab_record(c: &mut CFsmCtx, split: bool) -> Result<u32, SiftError> {
                 start: e.start + nblocks,
                 nblocks: e.nblocks - nblocks,
             };
-            if x.raw.n == MAX_GENERIC_XLOG_PAGES {
+            if x.raw.n == XLOG_PAGE_LIMIT {
                 return Ok(None);
             }
             release_mvcc_in_inner(c.rel, &mut x.raw, root, &[rest], 0)?;

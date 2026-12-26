@@ -18,7 +18,7 @@ use crate::f2::storage::compact::xform_root_cache::{
     CSiftManifestScopeRef, CSiftTransformRootView,
 };
 
-use super::pg_try::{CSiftCompactFold, pg_try_into_err};
+use super::pg_try::{CCompactFoldCallbacks, pg_try_into_err};
 
 use crate::f2::storage::abi::consts::{
     SIFT_IOS_MAINT_SEQ, SIFT_SCOPE_LINEAGE_ORD, SIFT_SCOPEREF_LINEAGE,
@@ -35,7 +35,7 @@ struct TransformRootPin {
 }
 
 unsafe extern "C" {
-    static sift_compact_fold: *const CSiftCompactFold;
+    static sift_compact_fold: *const CCompactFoldCallbacks;
 
 }
 
@@ -100,7 +100,7 @@ pub(crate) unsafe fn sift_r3_compact_group_joinable_try<T>(
                         part_id as u32,
                     );
                 }
-                *out_ok = super::ext::sift_compact_parts_joinable(
+                *out_ok = super::part_io::sift_compact_parts_joinable(
                     rel,
                     src.cast_const(),
                     at_d.cast(),
@@ -115,7 +115,7 @@ pub(crate) unsafe fn sift_r3_compact_group_joinable_try<T>(
 }
 
 #[inline]
-pub(crate) unsafe fn sift_f2c_fold_vtable() -> *const CSiftCompactFold {
+pub(crate) unsafe fn sift_f2c_fold_vtable() -> *const CCompactFoldCallbacks {
     // SAFETY: reads global `sift_compact_fold` pointer.
     unsafe { sift_compact_fold }
 }

@@ -431,16 +431,15 @@ pub(super) unsafe fn write_new_pages_inner(
     n: c_int,
     guard: *mut c_void,
 ) -> Result<(), SiftError> {
-    let mut pool =
-        vec![CPendDelRec::default(); MAX_GENERIC_XLOG_PAGES as usize * SIFT_PEND_DEL_CAP];
+    let mut pool = vec![CPendDelRec::default(); MAX_GENERIC_XLOG_PAGES * SIFT_PEND_DEL_CAP];
     let mut done: c_int = 0;
     while done < n {
-        let mut batch = [CXlPdAppend::default(); MAX_GENERIC_XLOG_PAGES as usize];
-        let mut meta = [CMetaNew::default(); MAX_GENERIC_XLOG_PAGES as usize];
-        let mut enc_ptrs: [*const CPendDelRec; MAX_GENERIC_XLOG_PAGES as usize] =
-            [ptr::null(); MAX_GENERIC_XLOG_PAGES as usize];
+        let mut batch = [CXlPdAppend::default(); MAX_GENERIC_XLOG_PAGES];
+        let mut meta = [CMetaNew::default(); MAX_GENERIC_XLOG_PAGES];
+        let mut enc_ptrs: [*const CPendDelRec; MAX_GENERIC_XLOG_PAGES] =
+            [ptr::null(); MAX_GENERIC_XLOG_PAGES];
         let mut nb: usize = 0;
-        while nb < MAX_GENERIC_XLOG_PAGES as usize && done < n {
+        while nb < MAX_GENERIC_XLOG_PAGES && done < n {
             let out = unsafe { pool.as_mut_ptr().add(nb * SIFT_PEND_DEL_CAP) };
             let mut held: c_int = 0;
             let cur_recs = unsafe { recs.add(done as usize) };

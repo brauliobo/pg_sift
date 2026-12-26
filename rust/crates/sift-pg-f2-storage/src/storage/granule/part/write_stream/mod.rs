@@ -444,7 +444,7 @@ pub(crate) fn part_rows_writer_append_impl(
                     && !w.rel.is_null()
                     && w.single_memory.is_null()
                     && minor >= SIFT_F2_FMT_2_4
-                    && cnt >= SIFT_FRAME_ROWS as i32 * 2,
+                    && cnt >= GRANULE_FRAME_ROWS as i32 * 2,
                 _pad2: [0; 6],
             };
             // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.

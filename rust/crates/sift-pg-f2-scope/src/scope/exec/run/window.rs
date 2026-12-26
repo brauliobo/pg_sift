@@ -32,11 +32,11 @@ const MONTH_WINDOW_MAX: i64 = 600;
 const BOUND_OK: i32 = 0;
 const BOUND_EMPTY: i32 = 1;
 const BOUND_FALLBACK: i32 = 2;
-const SCOPE_BOUND_UTC_ONLY: i32 = 1 << 8;
+const UTC_ONLY_BOUND: i32 = 1 << 8;
 const PG_DATE_MIN: i32 = -2_451_545;
 const PG_DATE_MAX: i32 = 2_147_483_494;
 const BT_LESS_EQUAL_STRAT: i32 = 2;
-const BT_GREATER_STRAT: i32 = 5;
+use crate::abi::consts::BT_GREATER_STRATEGY;
 
 #[inline]
 const fn is_valid_date(d: i32) -> bool {
@@ -323,11 +323,11 @@ unsafe fn eval_bound(
     hi_max: Option<&mut bool>,
     err: *mut SiftErrBuf,
 ) -> Result<i32, SiftStatus> {
-    if (strat & SCOPE_BOUND_UTC_ONLY) != 0 {
+    if (strat & UTC_ONLY_BOUND) != 0 {
         if !unsafe { tz_is_utc() } {
             return Ok(BOUND_FALLBACK);
         }
-        strat &= !SCOPE_BOUND_UTC_ONLY;
+        strat &= !UTC_ONLY_BOUND;
     }
     let (d, isnull) = unsafe { eval_expr(e, ec, err)? };
     if isnull {
@@ -380,7 +380,7 @@ unsafe fn eval_bound(
         {
             day += 1;
         }
-        let day_bound = if strat == BT_GREATER_STRAT || strat == BT_LESS_EQUAL_STRAT {
+        let day_bound = if strat == BT_GREATER_STRATEGY || strat == BT_LESS_EQUAL_STRAT {
             i64::from(day) + 1
         } else if unsafe { tz_op_call(0, i64::from(day), 0, 0, 0, err)?.0 } == t {
             i64::from(day)

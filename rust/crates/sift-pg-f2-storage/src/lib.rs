@@ -8,8 +8,6 @@ use sift_pg_bm25 as bm25;
 use sift_pg_core::codec_policy;
 #[cfg(feature = "host-pg")]
 use sift_pg_core::{codec, kll, kll_wire, shred, sketches};
-#[cfg(feature = "host-pg")]
-use storage::compat::r3_f2_gp_ffi;
 pub mod consts;
 mod guard;
 pub mod host;

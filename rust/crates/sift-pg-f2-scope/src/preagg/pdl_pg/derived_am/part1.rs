@@ -451,7 +451,7 @@ pub unsafe extern "C" fn sift_rs_pdl_ambuild(
                 crate::host::sift_maint_table().cast(),
                 db,
                 idx_oid,
-                10, // SIFT_MK_DERIVED_REFRESH
+                10, // DERIVED_REFRESH_KIND
             );
         }
         let _tr = call_a(6, &[], &[u64::from(idx_oid), u64::from(conc)], &[9, 1])?;

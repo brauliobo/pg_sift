@@ -17,11 +17,11 @@ use crate::shared::CSiftPartitionEntry;
 
 use super::super::cfg_structs::{CScopeCfgFull, CScopeKeyDecl};
 use super::super::spool::ScopeSpool;
-use super::leaves_a::{
+use super::part_manifest::{sift_pg_w5b_rel_index, sift_pg_w6b_index_open_share};
+use super::phase_stats::{
     sift_pg_f2_gate, sift_pg_rel_oid, sift_pg_w4_index_close_nolock, sift_pg_w4_rel_close_nolock,
     sift_pg_w4_table_close_nolock, sift_pg_w5b_rel_is_scope_am, sift_pg_w6b_index_close_share,
 };
-use super::leaves_b::{sift_pg_w5b_rel_index, sift_pg_w6b_index_open_share};
 use super::{F2ScopeArgs, host_try_copy, pg_a, pg_b, pg_err_a, pg_q, pg_q_p};
 
 #[repr(C)]
@@ -466,7 +466,7 @@ pub(crate) unsafe fn sift_pg_w5b_check_pair_types(
 ) -> SiftStatus {
     let tm = unsafe { rel_attr_meta(rel, member) }.typid;
     let tk = unsafe { rel_attr_meta(rel, key) }.typid;
-    if !unsafe { super::leaves_a::sift_pg_w4_pair_types(tm, tk) } {
+    if !unsafe { super::phase_stats::sift_pg_w4_pair_types(tm, tk) } {
         return unsafe { pg_err_a(10, what.cast(), ptr::null(), 0, 0, 0, err) };
     }
     SiftStatus::Ok

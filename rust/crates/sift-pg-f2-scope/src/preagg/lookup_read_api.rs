@@ -65,11 +65,11 @@ unsafe fn sift_part_read_section_bytes(
 ) {
     unsafe { crate::host::sift_part_read_section_bytes(rel, part.cast(), sec, off, len, dst) }
 }
-use crate::f2::preagg::inline_compat::pg_memctx_switch as MemoryContextSwitchTo;
 use crate::f2::preagg::lookup_cache_rs::sift_derived_cache_entity;
 use crate::f2::preagg::lookup_host_rs::{
     sift_derived_list_dirty_view, sift_host_lookup_cache_has_entity_idx, sift_host_lookup_conn_has,
 };
+use crate::f2::preagg::part_helpers::pg_memctx_switch as MemoryContextSwitchTo;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::mem::{MaybeUninit, size_of};
 use core::ptr;

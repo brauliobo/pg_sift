@@ -110,7 +110,7 @@ pub struct CSiftCompactChunk {
 /// C-ABI mirror of `SiftCompactFold` (`src/col/f2/compact/compact.h`, 96 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
-pub struct CSiftCompactFold {
+pub struct CCompactFoldCallbacks {
     pub open: Option<
         unsafe extern "C" fn(
             *mut c_void,
@@ -170,7 +170,7 @@ pub struct CSiftCompactFold {
     pub finish: Option<unsafe extern "C" fn(*mut c_void, bool, u32)>,
 }
 
-const _: () = assert!(core::mem::size_of::<CSiftCompactFold>() == 96);
+const _: () = assert!(core::mem::size_of::<CCompactFoldCallbacks>() == 96);
 
 /// Opaque 280-byte ABI value buffer for `SiftDerivedListBuildView`.
 #[repr(C)]

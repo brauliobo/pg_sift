@@ -14,7 +14,7 @@ pub(crate) unsafe fn sift_dv_read(
 ) -> *mut c_void {
     unsafe { (crate::host::sift_dv_read(rel, desc.cast(), part_id, grows)).cast() }
 }
-use crate::f2::preagg::inline_compat::{
+use crate::f2::preagg::part_helpers::{
     pg_memctx_switch as MemoryContextSwitchTo, preagg_part_delta_ok as sift_preagg_part_delta_ok,
 };
 use core::ffi::{c_int, c_void};

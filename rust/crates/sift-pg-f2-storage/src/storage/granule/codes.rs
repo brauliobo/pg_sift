@@ -6,8 +6,8 @@ use core::{ptr, slice};
 use sift_abi::{SiftErrBuf, SiftStatus};
 
 use crate::f2::storage::abi::granule::{
-    CChunk, CFrameRef, CGranuleDict, CGranulePartDict, CGranuleView, CStrCell, SIFT_CENC_DICT_CODE,
-    SIFT_CENC_FIXED16, SIFT_CENC_STR_BLOCK, SIFT_CENC_STR_FSST, SIFT_FRAME_ROWS, cc_cap32,
+    CChunk, CFrameRef, CGranuleDict, CGranulePartDict, CGranuleView, CStrCell, GRANULE_FRAME_ROWS,
+    SIFT_CENC_DICT_CODE, SIFT_CENC_FIXED16, SIFT_CENC_STR_BLOCK, SIFT_CENC_STR_FSST, cc_cap32,
     chunk_row_valid, sift_cc_close, sift_chunk_close, sift_chunk_rank, sift_chunk_rank_advance,
     sift_chunk_release_strs, sift_f2d_gran_cc_blob_open_try, sift_f2d_gran_cc_decode_range_try,
     sift_f2d_gran_cc_decode_sel_try, sift_f2d_gran_cc_decode_u32_try, sift_f2d_gran_cc_min_max,
@@ -791,8 +791,8 @@ pub unsafe fn sift_rs_granule_frame_ref(
             // SAFETY: `ref_out` is writable.
             unsafe {
                 *ref_out = CFrameRef {
-                    frame: k / SIFT_FRAME_ROWS,
-                    row: (k % SIFT_FRAME_ROWS) as u16,
+                    frame: k / GRANULE_FRAME_ROWS,
+                    row: (k % GRANULE_FRAME_ROWS) as u16,
                     _pad: 0,
                 };
             }
@@ -855,8 +855,8 @@ pub unsafe fn sift_rs_granule_frame_f8(
         })?;
         // SAFETY: `c` is initialized.
         let cr = unsafe { c.assume_init_mut() };
-        let k0 = (frame * SIFT_FRAME_ROWS) as c_int;
-        let k1 = (((frame + 1) * SIFT_FRAME_ROWS) as c_int).min(cr.nnonnull);
+        let k0 = (frame * GRANULE_FRAME_ROWS) as c_int;
+        let k1 = (((frame + 1) * GRANULE_FRAME_ROWS) as c_int).min(cr.nnonnull);
         let mut feb = SiftErrBuf::zeroed();
         // SAFETY: decodes double frame `frame`.
         let fst = unsafe { sift_rs_frames_f8(cr, k0, k1, out, &mut feb) };

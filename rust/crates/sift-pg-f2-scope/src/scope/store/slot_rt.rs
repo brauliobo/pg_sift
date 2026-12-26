@@ -27,14 +27,7 @@ use super::lineage_api::sift_f2s_lazy_slot_load;
 use super::list_meas_rt::CVariantExcSummary;
 use super::pair_pages_rt::CPairProbe;
 use super::pg_leaf::sift_pg_mcxt_switch;
-use super::slot_meta_rt::sift_f2s_slot_gdesc;
-use super::state::{
-    sift_rs_f2b_exact_mask, sift_rs_f2b_gen_map_cap, sift_rs_f2b_gen_map_find,
-    sift_rs_f2b_gen_map_put,
-};
-use super::store_structs::{CGenMap, CSiftPart, sift_pg_rel_locator_copy};
-use super::structs::{CScopeParts, CScopeSlot};
-use super::w5a_structs::{
+use super::slot_abi::{
     CGranViewWrap, CScopeRowsFull, CScopeSlotFull, OFF_PARTS_BATCH_CX, OFF_PARTS_BATCH_G0,
     OFF_PARTS_BATCH_G1, OFF_PARTS_BATCH_HEADERS, OFF_PARTS_BATCH_SLOT, OFF_PARTS_GEN_MAP,
     OFF_PARTS_GEN_MAP_N, ensure_parts_cx, parts_field, sift_pg_phase_visit_w5a,
@@ -44,6 +37,13 @@ use super::w5a_structs::{
     sift_pg_w5a_part_read_ranges, sift_pg_w5a_part_read_section, sift_pg_w5a_part_section,
     sift_pg_w5a_scope_build_em_live, slot_part_open,
 };
+use super::slot_meta_rt::sift_f2s_slot_gdesc;
+use super::state::{
+    sift_rs_f2b_exact_mask, sift_rs_f2b_gen_map_cap, sift_rs_f2b_gen_map_find,
+    sift_rs_f2b_gen_map_put,
+};
+use super::store_structs::{CGenMap, CSiftPart, sift_pg_rel_locator_copy};
+use super::structs::{CScopeParts, CScopeSlot};
 
 use crate::f2::consts::{SIFT_PART_DESC_KNOWN_SECTIONS, SIFT_PART_DESC_VARIANT_EXC};
 const SIFT_PART_DESC_EXACT_MASK: u32 = 4;

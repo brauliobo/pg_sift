@@ -88,7 +88,7 @@ pub use crate::f2::storage::abi::consts::SIFT_TIER_COLD_L2;
 pub const SIFT_STREAM_EXTENT_BLKS: u32 = 1024;
 pub const SIFT_STREAM_STAGE_BYTES: usize = 512 * 1024;
 pub const STREAM_KEEP_BUF_BYTES: u64 = 8 << 20;
-pub use crate::f2::storage::abi::consts::{SIFT_FRAME_ROWS, SIFT_PARTHDR_VERSION_2_3};
+pub use crate::f2::storage::abi::consts::{GRANULE_FRAME_ROWS, SIFT_PARTHDR_VERSION_2_3};
 
 pub use crate::f2::consts::SIFT_AUX_SKIP_MIN_ROWS;
 pub use crate::f2::storage::abi::consts::SIFT_POINT_MIN_ROWS;

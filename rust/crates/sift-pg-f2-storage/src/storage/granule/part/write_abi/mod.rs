@@ -68,13 +68,13 @@ use crate::f2::storage::granule::part::CPartDicts;
 
 pub use crate::f2::consts::{SIFT_DICT_KIND_FSST, SIFT_DICT_KIND_STR};
 pub use crate::f2::storage::abi::consts::{
-    SIFT_CHINT_UUID, SIFT_DICT_KIND_ZSTD, SIFT_DICTS_CHUNK, SIFT_FRAME_ROWS, SIFT_TSTRIDE_ROWS,
+    GRANULE_FRAME_ROWS, SIFT_CHINT_UUID, SIFT_DICT_KIND_ZSTD, SIFT_DICTS_CHUNK, SIFT_TSTRIDE_ROWS,
 };
 
 pub use crate::f2::storage::abi::consts::{
     SIFT_EXC_CLS_SHORT_STR, SIFT_EXC_CLS_VALID, SIFT_EXC_CLS_WIDE_BLOB,
 };
-pub const SIFT_MAX_TERM_BYTES: u32 = 255;
+pub const MAX_INDEX_TERM_BYTES: u32 = 255;
 
 pub use crate::f2::storage::abi::consts::{
     SIFT_CENC_STR_PROMO, SIFT_ENC_KEY_ALL_ABSENT, SIFT_ENC_KEY_ALL_PRESENT, SIFT_ENC_KEY_ANY,

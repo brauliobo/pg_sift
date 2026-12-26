@@ -8,7 +8,7 @@ use core::{ptr, slice};
 use sift_abi::{SiftErrBuf, SiftStatus};
 
 use crate::f2::storage::abi::granule::{
-    CChunk, CFsstChunk, SIFT_COL_PAD, SIFT_DICT_KIND_FSST, SIFT_ENC_PART_DICT,
+    CChunk, CFsstChunk, COLUMN_PADDING_BYTES, SIFT_DICT_KIND_FSST, SIFT_ENC_PART_DICT,
     SIFT_FSST_CHECKPOINT_MAGIC, SIFT_FSST_CHECKPOINT_ROWS, SIFT_FSST_SIZE, SIFT_FSST_SLACK,
     maxalign64, sift_cc_close, sift_f2d_gran_cc_blob_open_try, sift_f2d_gran_cc_decode_range_try,
     sift_f2d_gran_cc_decode_try, sift_f2d_scope_alloc, sift_f2d_scope_free, sift_fsst_decode_strs,
@@ -246,7 +246,7 @@ unsafe fn ensure_fsst_clen_off(fr: &mut CFsstChunk, n: usize) -> Result<(), sift
     if fr.clen.is_null() {
         let mut eb = SiftErrBuf::zeroed();
         // SAFETY: allocates `clen` in current scope.
-        let p = unsafe { sift_f2d_scope_alloc((n + SIFT_COL_PAD / 8) * 8, false, &mut eb) };
+        let p = unsafe { sift_f2d_scope_alloc((n + COLUMN_PADDING_BYTES / 8) * 8, false, &mut eb) };
         if p.is_null() {
             return Err(err_from_buf(SiftStatus::ErrOom, &eb));
         }

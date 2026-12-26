@@ -16,13 +16,13 @@ use crate::f2::scope::common::{
     Datum, R3ScopeAggDesc, R3ScopeSpecInfo, ScopeAggAccC, check_interrupts, r3_pg_scope_agg_desc,
     r3_pg_scope_phase_visit_map_dim, r3_pg_scope_spec_info, scope_rec_size, scope_rec_view,
 };
-use crate::f2::scope::exec::ext::sift_f2_scope_ext_bin_cnt;
+use crate::f2::scope::exec::dimension_filter::{
+    sift_f2_scope_ext_cell_matches, sift_f2_scope_ext_filter_matches, sift_rs_scope_resolve_dim_out,
+};
+use crate::f2::scope::exec::dimensions::sift_f2_scope_ext_bin_cnt;
 use crate::f2::scope::exec::map_each::{
     sift_f2_scope_build_slot_groups, sift_f2_scope_dim_setup, sift_f2_scope_ent_dim_view,
     sift_f2_scope_map_dim_acc, sift_rs_scope_can_ent_month_dist,
-};
-use crate::f2::scope::exec::run_ext::{
-    sift_f2_scope_ext_cell_matches, sift_f2_scope_ext_filter_matches, sift_rs_scope_resolve_dim_out,
 };
 use crate::shared::SiftScopeCubeAccC;
 use crate::shared::SiftScopeDimC;
@@ -33,7 +33,7 @@ use crate::shared::SiftScopeShapeC;
 
 use crate::f2::scope::common::SIFT_SCOPE_LAYOUT_MEAS;
 
-pub(crate) use crate::f2::scope::exec::run::r3_compat::*;
+pub(crate) use crate::f2::scope::exec::run::execution_host::*;
 
 struct MapDimBucket {
     grp_idx: i32,

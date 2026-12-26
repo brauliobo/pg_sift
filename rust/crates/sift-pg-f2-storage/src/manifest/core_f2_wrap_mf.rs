@@ -53,7 +53,7 @@ pub(crate) unsafe fn sift_mf_pg_part_lock_release(rel: *mut c_void, part_id: u64
         crate::host::sift_part_lock_release(
             rel,
             part_id as u32,
-            SIFT_PART_CHANGE as i32,
+            SIFT_PART_CHANGE,
             if excl { EXCLUSIVE_LOCK } else { SHARE_LOCK },
         );
     }
@@ -61,17 +61,13 @@ pub(crate) unsafe fn sift_mf_pg_part_lock_release(rel: *mut c_void, part_id: u64
 #[inline]
 pub(crate) unsafe fn sift_mf_pg_part_lock_held(rel: *mut c_void, part_id: u64) -> bool {
     unsafe {
-        crate::host::sift_part_lock_mode_held(
-            rel,
-            part_id as u32,
-            SIFT_PART_CHANGE as i32,
-            EXCLUSIVE_LOCK,
-        ) || crate::host::sift_part_lock_mode_held(
-            rel,
-            part_id as u32,
-            SIFT_PART_CHANGE as i32,
-            SHARE_LOCK,
-        )
+        crate::host::sift_part_lock_mode_held(rel, part_id as u32, SIFT_PART_CHANGE, EXCLUSIVE_LOCK)
+            || crate::host::sift_part_lock_mode_held(
+                rel,
+                part_id as u32,
+                SIFT_PART_CHANGE,
+                SHARE_LOCK,
+            )
     }
 }
 #[inline]

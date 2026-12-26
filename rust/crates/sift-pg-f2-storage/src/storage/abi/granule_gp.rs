@@ -165,7 +165,7 @@ pub const SIFT_CENC_INTERVAL16: u16 = 14;
 pub const SIFT_CENC_RLE: u16 = 15;
 pub const SIFT_CENC_ALP: u16 = 16;
 pub const SIFT_CENC_STR_VIEW: u16 = 18;
-pub const SIFT_CENC_FLOAT_BSS: u16 = 20;
+pub const FLOAT_BYTE_STREAM_SPLIT: u16 = 20;
 pub use crate::f2::storage::abi::consts::{
     SIFT_CENC_FIXED16, SIFT_CENC_KEY_PRESENT, SIFT_CENC_STR_BLOCK, SIFT_CENC_STR_FSST,
 };
@@ -220,12 +220,12 @@ pub const SIFT_CF_TRUE: c_int = 1;
 pub const SIFT_CFT_SET: c_int = 4;
 pub const SIFT_CFT_MEMBER: c_int = 6;
 
-pub const SIFT_CT_NONE: c_int = 0;
-pub const SIFT_CT_NONNULL: c_int = 1;
-pub const SIFT_CT_RANGE: c_int = 2;
-pub const SIFT_CT_NRANGE: c_int = 3;
-pub const SIFT_CT_SET: c_int = 7;
-pub const SIFT_CT_NSET: c_int = 8;
+pub const FILTER_NONE: c_int = 0;
+pub const FILTER_NONNULL: c_int = 1;
+pub const FILTER_RANGE: c_int = 2;
+pub const FILTER_NOT_RANGE: c_int = 3;
+pub const FILTER_SET: c_int = 7;
+pub const FILTER_NOT_SET: c_int = 8;
 
 pub const SIFT_LIKE_YES: c_int = 1;
 pub const SIFT_LIKE_MAYBE: c_int = 2;

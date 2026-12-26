@@ -81,9 +81,9 @@ unsafe extern "C" fn contrib_tree_try_body(arg: *mut c_void) {
         let c = &mut *arg.cast::<TreeTryCtx>();
         let cx = sift_mem_allocset_create(c.outer, c"sift contrib tree".as_ptr());
         MemoryContextSwitchTo(cx);
-        let mut prev_lvl = [ptr::null_mut::<SiftDerivedRecord>(); SIFT_CONTRIB_MAX_LEVELS + 1];
-        let mut prev_cnt = [0; SIFT_CONTRIB_MAX_LEVELS + 1];
-        let mut prev_cap = [0; SIFT_CONTRIB_MAX_LEVELS + 1];
+        let mut prev_lvl = [ptr::null_mut::<SiftDerivedRecord>(); CONTRIB_TREE_LEVELS + 1];
+        let mut prev_cnt = [0; CONTRIB_TREE_LEVELS + 1];
+        let mut prev_cap = [0; CONTRIB_TREE_LEVELS + 1];
         let mut prev_root = MaybeUninit::<SiftDerivedRecord>::zeroed().assume_init();
         let mut has_prev_root = false;
 
@@ -99,11 +99,11 @@ unsafe extern "C" fn contrib_tree_try_body(arg: *mut c_void) {
                 if (*r).link.src_gen == SIFT_DERIVED_GLOBAL_GEN {
                     prev_root = *r;
                     has_prev_root = true;
-                    if lvl < 1 || lvl > SIFT_CONTRIB_MAX_LEVELS || prev_cnt[lvl] != 0 {
+                    if lvl < 1 || lvl > CONTRIB_TREE_LEVELS || prev_cnt[lvl] != 0 {
                         continue;
                     }
                 }
-                if (1..=SIFT_CONTRIB_MAX_LEVELS).contains(&lvl) {
+                if (1..=CONTRIB_TREE_LEVELS).contains(&lvl) {
                     if prev_cnt[lvl] == prev_cap[lvl] {
                         prev_cap[lvl] = (prev_cap[lvl] * 2).max(16);
                         prev_lvl[lvl] = sift_host_preagg_repalloc(
@@ -129,7 +129,7 @@ unsafe extern "C" fn contrib_tree_try_body(arg: *mut c_void) {
         }
         let mut ncur = c.nleaves;
 
-        'levels: for lvl in 1..=SIFT_CONTRIB_MAX_LEVELS {
+        'levels: for lvl in 1..=CONTRIB_TREE_LEVELS {
             let max_buckets = (ncur + (SIFT_CONTRIB_FANOUT as c_int) - 1)
                 / (SIFT_CONTRIB_FANOUT as c_int)
                 + prev_cnt[lvl]

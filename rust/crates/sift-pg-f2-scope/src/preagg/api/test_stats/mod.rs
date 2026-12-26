@@ -82,7 +82,7 @@ use crate::f2::consts::{SEC_DICTS, SEC_PREAGG, SEC_PREAGG_ROLLUP, SIFT_TSTRIDE_R
 use crate::f2::preagg::common::{SIFT_SEC_FLAG_BLOCKED, SIFT_SEC_FLAG_COMPRESSED};
 
 #[repr(C)]
-#[derive(Copy, Clone, Default)]
+#[derive(Copy, Clone, Default, Debug)]
 pub struct CPreaggBreakdownAgg {
     pub parts: i32,
     pub _pad0: u32,
@@ -98,7 +98,7 @@ pub struct CPreaggBreakdownAgg {
 }
 
 #[repr(C)]
-#[derive(Copy, Clone, Default)]
+#[derive(Copy, Clone, Default, Debug)]
 pub struct CPreaggSoaInfoAgg {
     pub parts: i32,
     pub version: i32,
@@ -111,7 +111,7 @@ pub struct CPreaggSoaInfoAgg {
 pub use crate::abi::sift_types::CTimeStride;
 
 #[repr(C)]
-#[derive(Copy, Clone, Default)]
+#[derive(Copy, Clone, Default, Debug)]
 pub struct COrderScanOut {
     pub rows: i64,
     pub nulls: i64,
@@ -124,7 +124,7 @@ pub struct COrderScanOut {
 }
 
 #[repr(C)]
-#[derive(Copy, Clone, Default)]
+#[derive(Copy, Clone, Default, Debug)]
 pub struct CTestPreaggRunOut {
     pub fallback: bool,
     pub ok: bool,

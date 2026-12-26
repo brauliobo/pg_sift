@@ -25,7 +25,7 @@ use crate::f2::consts::SIFT_MSTEP_MORE;
 
 use crate::f2::consts::SIFT_MSTEP_BUSY;
 
-use crate::f2::consts::SIFT_MSTEP_GONE;
+use crate::f2::consts::MAINT_STEP_GONE;
 use crate::f2::storage::abi::consts::{SIFT_META_FLAG_DELETES_HEARD, SIFT_META_FLAG_TRACK_PROBED};
 
 #[inline]
@@ -348,7 +348,7 @@ pub(super) unsafe fn sift_f2s3_trk_seal_step_try(
     }
     let heap = env.p[2];
     if heap.is_null() {
-        unsafe { *step_out = SIFT_MSTEP_GONE };
+        unsafe { *step_out = MAINT_STEP_GONE };
         return SiftStatus::Ok;
     }
     let res = (|| -> Result<c_int, SiftStatus> {

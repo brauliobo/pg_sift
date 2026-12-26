@@ -3,9 +3,8 @@
 
 #![allow(private_interfaces)]
 
-#[path = "build_par_rt_b.rs"]
-mod b;
-pub use self::b::*;
+mod parallel_build_worker;
+pub use self::parallel_build_worker::*;
 
 pub(super) use core::cell::Cell;
 pub(super) use core::ffi::c_void;
@@ -60,12 +59,12 @@ pub(super) use super::scan_storage::sift_f2s_cursor_source;
 pub(super) use super::scope_open_rt::sift_f2s_storage_cfg;
 pub(super) use super::spill_handoff::{sift_handoff_writer_init, sift_handoff_writer_set_budget};
 pub(super) use super::storage_api::{sift_f2s_cursor_close, sift_f2s_cursor_part, sift_f2s_scan};
-pub(super) use super::store_structs::CScopeCursor;
-pub(super) use super::w6_externs::*;
-pub(super) use super::w6_structs::{
+pub(super) use super::store_abi::{
     CF2ScopeRun, CHandoffLen, CHandoffReader, CHandoffWriter, CMemTracker, CScopeBuildSpec,
     CScopeDimPlan, CScopeInput, CScopeStorageFull, SIFT_F2_PHASE_SCOPE, with_refreshes,
 };
+pub(super) use super::store_host::*;
+pub(super) use super::store_structs::CScopeCursor;
 
 pub(super) const MODE_MAPS: i32 = 1;
 pub(super) const MODE_BUILD: i32 = 2;
@@ -145,6 +144,7 @@ pub(super) struct ParPool {
 }
 
 #[repr(C)]
+#[derive(Debug)]
 pub struct CF2ScopePar {
     heap: *mut c_void,
     storage: CScopeStorageFull,

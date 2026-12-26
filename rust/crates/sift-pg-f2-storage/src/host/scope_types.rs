@@ -3,7 +3,7 @@ use super::*;
 /// C-ABI mirror of `SiftScopeMembers` (`src/core/store/ops.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
-pub struct CSiftScopeMembers {
+pub struct CScopeMemberArrays {
     pub n: u32,
     pub member: *mut usize,
     pub nkeys: *mut u32,
@@ -119,12 +119,7 @@ pub struct CSiftScopeMapMeasure {
     pub bin_cut: [f64; 2],
 }
 
-/// Exact C ABI layout of `SiftMeasMask` (16 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct CSiftMeasMask {
-    pub w: [u64; 2],
-}
+pub use sift_f2_wire::meas_mask::SiftMeasMask as CSiftMeasMask;
 
 /// Exact C ABI layout of `SiftScopePlanSynopsis` (2032 bytes).
 #[repr(C)]

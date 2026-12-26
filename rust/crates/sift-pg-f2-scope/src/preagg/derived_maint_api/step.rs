@@ -31,11 +31,6 @@ pub(super) use crate::f2::preagg::derived_host_ops::{
     sift_host_derived_ops_call_build, sift_host_derived_ops_has_build,
     sift_host_derived_ops_refresh_needed,
 };
-pub(super) use crate::f2::preagg::derived_host_ops_ext::{
-    sift_host_derived_refresh_finish_obs, sift_host_derived_scope_snapshot_begin,
-    sift_host_derived_step_close, sift_host_derived_wants_restart_close,
-    sift_host_derived_wants_restart_open,
-};
 pub(super) use crate::f2::preagg::derived_host_plan::{
     sift_derived_track_col_delta, sift_host_derived_backpressure,
     sift_host_derived_index_quarantined, sift_host_derived_is_preagg_global,
@@ -50,6 +45,11 @@ pub(super) use crate::f2::preagg::derived_host_plan::{
     sift_host_derived_scope_snapshot_end, sift_host_derived_skip_dep_quarantined,
     sift_host_derived_stat_add_rescanned, sift_host_derived_step_watch_rel,
     sift_host_derived_tail_shrink_standby,
+};
+pub(super) use crate::f2::preagg::derived_maintenance::{
+    sift_host_derived_refresh_finish_obs, sift_host_derived_scope_snapshot_begin,
+    sift_host_derived_step_close, sift_host_derived_wants_restart_close,
+    sift_host_derived_wants_restart_open,
 };
 pub(crate) use crate::f2::preagg::pdl_pg::derived_ops::{
     sift_host_derived_maintain_close, sift_host_derived_maintain_open,
@@ -90,18 +90,17 @@ use super::super::derived_refresh::{
 };
 pub(crate) use super::maint_step::sift_derived_needs_refresh;
 use super::refresh::{
-    LAST_REFRESH_PAYLOAD_UNCHANGED, SIFT_AM_PREAGG, SIFT_AM_PROJ, SIFT_AM_SCOPE,
-    SIFT_DERIVED_BUILDING, SIFT_DERIVED_DETACHED, SIFT_DERIVED_DIAG_HAS_DIRTY,
+    LAST_REFRESH_PAYLOAD_UNCHANGED, SCOPE_REFRESH_PHASE, SIFT_AM_PREAGG, SIFT_AM_PROJ,
+    SIFT_AM_SCOPE, SIFT_DERIVED_BUILDING, SIFT_DERIVED_DETACHED, SIFT_DERIVED_DIAG_HAS_DIRTY,
     SIFT_DERIVED_GRANULE_LINKS, SIFT_DERIVED_READY, SIFT_MSTEP_BUSY, SIFT_MSTEP_DEFERRED,
-    SIFT_MSTEP_DONE, SIFT_MSTEP_MORE, SIFT_PHASE_PUBLISH, SIFT_PHASE_SCOPE_REFRESH, build_parts_cb,
-    checked_epochs_cb, l1_parts_current_cb, sift_derived_list_view_end, sift_derived_ops,
-    sift_derived_schedule, sift_fsm_reclaim_maintenance, sift_host_derived_base_rel,
-    sift_host_derived_capture_epochs_pg, sift_host_derived_maint_skip_snapshot,
-    sift_host_derived_ops_kind, sift_maint_set_phase, sift_maint_stage, sift_maint_step_active,
-    sift_spool_close, unchanged_sources_cb,
+    SIFT_MSTEP_DONE, SIFT_MSTEP_MORE, SIFT_PHASE_PUBLISH, build_parts_cb, checked_epochs_cb,
+    l1_parts_current_cb, sift_derived_list_view_end, sift_derived_ops, sift_derived_schedule,
+    sift_fsm_reclaim_maintenance, sift_host_derived_base_rel, sift_host_derived_capture_epochs_pg,
+    sift_host_derived_maint_skip_snapshot, sift_host_derived_ops_kind, sift_maint_set_phase,
+    sift_maint_stage, sift_maint_step_active, sift_spool_close, unchanged_sources_cb,
 };
 
-pub(super) use crate::f2::consts::SIFT_MSTEP_GONE;
+pub(super) use crate::f2::consts::MAINT_STEP_GONE;
 const SIFT_F21_LOOKUP_REFS: u64 = 4_194_304;
 use crate::f2::preagg::common::SIFT_F24_DERIVED_PAYLOAD_SLICES;
 const SIFT_F24_CONTRIB_TREE: u64 = 35_184_372_088_832;
@@ -109,7 +108,7 @@ use crate::abi::consts::SIFT_DTRIG_NONE;
 const SIFT_DTRIG_BASE_L0: u32 = 2;
 pub(super) use crate::f2::preagg::common::SIFT_DTRIG_MANUAL;
 
-pub use crate::shared::CMaintainResult;
+pub use crate::shared::CManifestMaintainResult;
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -357,7 +356,7 @@ unsafe extern "C" fn refresh_try_body(arg: *mut c_void) {
         }
         if parts == SIFT_MSTEP_DONE && (!c.plan.is_null() || c.scope_snapshot) && has_build_op {
             if c.info.is_null() {
-                sift_maint_stage(SIFT_PHASE_SCOPE_REFRESH, 0, 1);
+                sift_maint_stage(SCOPE_REFRESH_PHASE, 0, 1);
             }
             scope = sift_host_derived_ops_call_build(
                 c.ops,
@@ -377,7 +376,7 @@ unsafe extern "C" fn refresh_try_body(arg: *mut c_void) {
                     build.trigger = SIFT_DTRIG_BASE_L0;
                 }
                 if c.info.is_null() && scope == SIFT_MSTEP_DONE {
-                    sift_maint_stage(SIFT_PHASE_SCOPE_REFRESH, 1, 1);
+                    sift_maint_stage(SCOPE_REFRESH_PHASE, 1, 1);
                 }
             }
         }

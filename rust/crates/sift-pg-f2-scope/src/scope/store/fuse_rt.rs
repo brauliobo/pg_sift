@@ -39,16 +39,16 @@ use crate::abi::consts::INVALID_DSA_POINTER;
 
 use crate::f2::consts::SIFT_SCOPE_PAR_MERGE_MAX_SRC;
 
-use super::w6_structs::CFuseScope;
+use super::store_abi::CFuseScope;
 
 /// Exact C ABI mirror of `FuseHdr` (104 bytes, flexible `scope[]` follows).
-use crate::f2::scope::store::w6_structs::CFuseHdr;
+use crate::f2::scope::store::store_abi::CFuseHdr;
 
 /// Exact C ABI mirror of `FuseParSrcs` (56 bytes).
-use crate::f2::scope::store::w6_structs::CFuseParSrcs;
+use crate::f2::scope::store::store_abi::CFuseParSrcs;
 
 /// Exact C ABI mirror of `SiftF2ScopeFuse` (280 bytes).
-use crate::f2::scope::store::w6_structs::CF2ScopeFuse;
+use crate::f2::scope::store::store_abi::CF2ScopeFuse;
 
 /// Exact C ABI mirror of `SiftScopeMergeJob` (88 bytes).
 #[repr(C)]
@@ -84,7 +84,7 @@ const _: () = {
     assert!(offset_of!(CF2ScopeFuse, phase3) == 248);
 };
 
-use super::w6_externs::sift_pg_w6b_buffile_open_fs as sift_pg_fuse_open_file;
+use super::store_host::sift_pg_w6b_buffile_open_fs as sift_pg_fuse_open_file;
 
 #[inline]
 unsafe fn sift_pg_atomic_max_u64(atom: *mut u64, val: u64) {

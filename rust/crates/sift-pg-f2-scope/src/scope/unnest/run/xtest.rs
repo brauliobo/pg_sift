@@ -47,8 +47,8 @@ unsafe fn unpack_elem_var_const(
 
 const F_BOOLEQ: u32 = 60;
 use crate::abi::consts::{F_INT2EQ, F_INT4EQ};
-const F_INT2LT: u32 = 64;
-const F_INT4LT: u32 = 66;
+const INT2_LT_OID: u32 = 64;
+const INT4_LT_OID: u32 = 66;
 use crate::abi::consts::F_TEXTEQ;
 const F_BOOLNE: u32 = 84;
 const F_INT2NE: u32 = 145;
@@ -62,11 +62,11 @@ const F_INT4GE: u32 = 150;
 const F_TEXTNE: u32 = 157;
 use crate::abi::consts::F_INT8EQ;
 const F_INT8NE: u32 = 468;
-const F_INT8LT: u32 = 469;
+const INT8_LT_OID: u32 = 469;
 const F_INT8GT: u32 = 470;
 const F_INT8LE: u32 = 471;
 const F_INT8GE: u32 = 472;
-const SIFT_ELEM_KIND_JNULL: i64 = 7;
+use sift_pg_agg_plan::plan::abi::unnest::SIFT_ELEM_KIND_JNULL;
 
 /// Rust-owned `UnXTest` stored in `CUnRun.xtest`.
 pub(crate) struct UnXTestState {
@@ -101,7 +101,7 @@ fn map_int_cmp_op(fid: u32) -> Option<u32> {
     match fid {
         F_INT2EQ | F_INT4EQ | F_INT8EQ | F_BOOLEQ => Some(SCMP_EQ as u32),
         F_INT2NE | F_INT4NE | F_INT8NE | F_BOOLNE => Some(SCMP_NE as u32),
-        F_INT2LT | F_INT4LT | F_INT8LT => Some(SCMP_LT as u32),
+        INT2_LT_OID | INT4_LT_OID | INT8_LT_OID => Some(SCMP_LT as u32),
         F_INT2LE | F_INT4LE | F_INT8LE => Some(SCMP_LE as u32),
         F_INT2GT | F_INT4GT | F_INT8GT => Some(SCMP_GT as u32),
         F_INT2GE | F_INT4GE | F_INT8GE => Some(SCMP_GE as u32),

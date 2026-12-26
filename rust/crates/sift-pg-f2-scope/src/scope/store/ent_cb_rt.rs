@@ -3,9 +3,8 @@
 
 #![allow(private_interfaces)]
 
-#[path = "ent_cb_rt_b.rs"]
-mod b;
-pub(crate) use self::b::*;
+mod entity_strides;
+pub(crate) use self::entity_strides::*;
 
 pub(super) use core::ffi::c_void;
 pub(super) use core::mem::{offset_of, size_of};
@@ -50,13 +49,7 @@ pub(super) use super::over_rt::{sift_f2s_added_cube, sift_f2s_added_months};
 pub(super) use super::pg_leaf::{sift_pg_mcxt_create, sift_pg_mcxt_switch};
 pub(super) use super::route_reader::sift_rs_f2b_i64_in_sorted;
 pub(super) use super::sibling_preagg_rt::sift_f2s_part_preagg;
-pub(super) use super::slot_meta_rt::{
-    sift_f2s_granule_excl, sift_f2s_granule_gone, sift_f2s_preagg_single_day, sift_f2s_slot_gdesc,
-    sift_f2s_slot_zone,
-};
-pub(super) use super::slot_rt::{sift_f2s_slot_of, sift_f2s_slot_of_gen};
-pub(super) use super::structs::{CScopeParts, CScopeSlot};
-pub(super) use super::w5a_structs::{
+pub(super) use super::slot_abi::{
     CScopeEntityFull, CScopeGranCube, CScopeGranHead, CScopeGranSourceFull, CScopeRowsFull,
     CScopeZone, CSiftZone, CTimeStride, OFF_PARTS_ALL, OFF_PARTS_CUBE_LIVE, OFF_PARTS_DAYS,
     OFF_PARTS_DCX, OFF_PARTS_DCX2, OFF_PARTS_DEAD_ROWS, OFF_PARTS_DEC_G, OFF_PARTS_DEC_ROWS,
@@ -67,6 +60,12 @@ pub(super) use super::w5a_structs::{
     sift_pg_w5a_part_read_tstride, sift_pg_w5a_store_time_cols, sift_pg_w5a_tstride_build,
     slot_part_open,
 };
+pub(super) use super::slot_meta_rt::{
+    sift_f2s_granule_excl, sift_f2s_granule_gone, sift_f2s_preagg_single_day, sift_f2s_slot_gdesc,
+    sift_f2s_slot_zone,
+};
+pub(super) use super::slot_rt::{sift_f2s_slot_of, sift_f2s_slot_of_gen};
+pub(super) use super::structs::{CScopeParts, CScopeSlot};
 
 pub(super) use crate::f2::consts::SIFT_GRANULE_STRIDES;
 
@@ -238,7 +237,7 @@ unsafe extern "C" fn src_cube(arg: *mut c_void, gidx: u32, c: *mut CScopeGranCub
     #[cfg(feature = "testing")]
     if !p.build.is_null()
         && !p.pm.is_null()
-        && !unsafe { super::w5a_structs::sift_pg_w5a_scope_build_em_live(p.build) }
+        && !unsafe { super::slot_abi::sift_pg_w5a_scope_build_em_live(p.build) }
     {
         let mz = unsafe { sift_f2s_slot_zone(p_ptr, s, sc.member_leaf, g) };
         if (mz.flags & SIFT_ZONE_NONE) == 0
@@ -250,7 +249,7 @@ unsafe extern "C" fn src_cube(arg: *mut c_void, gidx: u32, c: *mut CScopeGranCub
                 })
             }
         {
-            unsafe { super::w5a_structs::sift_pg_w5a_proj_em_inc(3) };
+            unsafe { super::slot_abi::sift_pg_w5a_proj_em_inc(3) };
         }
     }
     let all_p = unsafe { parts_field::<SiftScopeCubeAccC>(p_ptr, OFF_PARTS_ALL) };

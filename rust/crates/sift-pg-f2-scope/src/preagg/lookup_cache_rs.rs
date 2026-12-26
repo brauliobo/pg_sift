@@ -36,7 +36,7 @@ unsafe fn sift_list_lookup_resolved_close(r: *mut c_void, lockmode: c_int) {
         crate::f2::preagg::pdl_pg::lookup_ddl::sift_list_lookup_resolved_close(r.cast(), lockmode)
     }
 }
-use crate::f2::preagg::inline_compat::pg_memctx_switch as MemoryContextSwitchTo;
+use crate::f2::preagg::part_helpers::pg_memctx_switch as MemoryContextSwitchTo;
 use crate::host::sift_mem_would_exceed;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
@@ -60,7 +60,7 @@ use super::lookup_read_api::{CDerivedLookupEntry, CDerivedLookupKey};
 
 use crate::f2::consts::SIFT_MEM_INIT_BLOCK;
 use crate::f2::preagg::common::SIFT_MEM_MAX_BLOCK;
-const MAXIMUM_ALIGNOF: usize = 8;
+const CACHE_ALIGNMENT: usize = sift_pg_base::abi::consts_shared::MAXIMUM_ALIGNOF as usize;
 use crate::f2::preagg::common::{DERIVED_DICT_BYTES, STR_POOL_BYTES};
 const LOOKUP_CACHE_MAX_ENTRIES: usize = 262_144;
 const LOOKUP_CACHE_BYTES: usize = DERIVED_DICT_BYTES + (2 << 20);
@@ -96,7 +96,7 @@ const COLIN_OFF_TAG: usize = 48;
 
 #[inline]
 const fn maxalign(n: usize) -> usize {
-    (n + (MAXIMUM_ALIGNOF - 1)) & !(MAXIMUM_ALIGNOF - 1)
+    (n + (CACHE_ALIGNMENT - 1)) & !(CACHE_ALIGNMENT - 1)
 }
 
 #[inline]
@@ -468,7 +468,7 @@ pub unsafe fn sift_rs_lookup_cache_key_insert(
             return ptr::null_mut();
         }
 
-        let charge = maxalign(need) + MAXIMUM_ALIGNOF;
+        let charge = maxalign(need) + CACHE_ALIGNMENT;
         let mut members = 0usize;
         let mut lbytes = 0usize;
         pg_rs_call(ptr::null_mut(), |eb| {

@@ -26,7 +26,7 @@ use crate::ffi_guard;
 use crate::guard::{opt_slice, opt_slice_mut};
 
 use super::fsm_ops::{CRsEmptyVictim, CRsHostMovePlan, CRsSuffixVictim};
-use super::fsm_rt_r3::{read_list_page_copy, rehome_list_page, root_snapshot_copy};
+use super::fsm_tree::{read_list_page_copy, rehome_list_page, root_snapshot_copy};
 use super::pg_io::CFsmCtx;
 use super::{
     opt_page_mut, page_mut, page_ref_and_out, req_mut, req_ref, require_rel, write_out_slice,

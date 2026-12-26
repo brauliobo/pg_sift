@@ -19,7 +19,7 @@ use crate::f2::storage::compact::exec_core::adopt_api::{
     sift_compact_adopt_deletes, sift_compact_collect_meanwhile, sift_compact_collect_settled_dead,
     sift_compact_collect_unsettled_dead,
 };
-use crate::f2::storage::compact::exec_core::ext::{
+use crate::f2::storage::compact::exec_core::part_io::{
     sift_compact_preagg_slack, sift_compact_release_outputs,
 };
 use crate::f2::storage::compact::exec_core::pg_try::{

@@ -446,7 +446,7 @@ pub unsafe fn sift_exc_classify_col(c: *const CColIn, nv: c_int, n_entries: *mut
             if t == SIFT_COLTAG_STRING && !xplen.is_null() {
                 // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
                 let xl = unsafe { *xplen.add(r) };
-                if xl > 0 && xl <= SIFT_MAX_TERM_BYTES {
+                if xl > 0 && xl <= MAX_INDEX_TERM_BYTES {
                     cf |= SIFT_EXC_CLS_SHORT_STR;
                 }
             }

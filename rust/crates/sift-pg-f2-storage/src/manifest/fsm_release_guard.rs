@@ -16,12 +16,12 @@ use sift_host::{BlockNo, ExtentRange, SiftError};
 
 use crate::f2::manifest::CSiftExtent;
 use crate::f2::manifest::fsm_core::sift_rs_fsm_release_guard_check_batch;
-use crate::f2::manifest::fsm_rt_r3::{collect_held, release_quiet};
 use crate::f2::manifest::fsm_rt_release::{
     alloc_meta_page_top_inner, sift_fsm_release_unpublished_blocks_quiet,
     sift_fsm_release_unpublished_quiet,
 };
 use crate::f2::manifest::fsm_rt_sweep::sift_fsm_note_orphans;
+use crate::f2::manifest::fsm_tree::{collect_held, release_quiet};
 use crate::f2::manifest::pg_io::sift_f2_pg_rel_locator;
 use crate::ffi_guard;
 

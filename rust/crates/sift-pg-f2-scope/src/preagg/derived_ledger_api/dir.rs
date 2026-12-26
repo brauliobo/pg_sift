@@ -52,7 +52,7 @@ pub(super) use crate::f2::preagg::host_try::{
     sift_derived_bsort_next_try, sift_derived_rec_get_try, sift_host_derived_dir_spool_put_try,
     sift_host_derived_retire_put_try,
 };
-pub(super) use crate::f2::preagg::inline_compat::pg_memctx_switch as MemoryContextSwitchTo;
+pub(super) use crate::f2::preagg::part_helpers::pg_memctx_switch as MemoryContextSwitchTo;
 use core::ffi::{c_int, c_void};
 use core::mem::{MaybeUninit, offset_of, size_of};
 use core::ptr;

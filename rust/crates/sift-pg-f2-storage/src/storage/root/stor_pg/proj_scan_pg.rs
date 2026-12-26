@@ -21,7 +21,7 @@ use crate::f2::storage::abi::granule_gp::{
 use crate::f2::storage::build::du_pg::{
     SiftF2DuReq, du_op_res, res_to_status, reset_mcxt, unit_to_status,
 };
-use crate::f2::storage::build::hooks_c::{sift_f2d_dv_cursor_find, sift_f2d_dv_cursor_init};
+use crate::f2::storage::build::metadata_hooks::{sift_f2d_dv_cursor_find, sift_f2d_dv_cursor_init};
 use crate::f2::storage::build::proj::{
     R3ProjCursor, sift_proj_cursor_columns, sift_proj_cursor_remap, sift_rs_proj_cursor_open,
 };
@@ -84,7 +84,7 @@ pub struct SiftProjRead {
     pub marks: SiftKeyMarksC,
 }
 
-use crate::f2::storage::build::hooks_c::CDvCursor;
+use crate::f2::storage::build::metadata_hooks::CDvCursor;
 
 #[repr(C)]
 struct R3ProjIo {

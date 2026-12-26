@@ -18,12 +18,11 @@ use crate::f2::storage::tier::core::{
 use crate::f2::storage::tier::io::{CTierOpen, sift_rs_tier_open, sift_tier_uri_check};
 use crate::f2::storage::tier::obj::{SiftTierPartRefC, sift_tier_ref_key};
 use crate::f2::storage::tier::policy::{
-    CSiftTierPolicy, CSiftTierPolicyRow, CSiftTtlPolicy, CTierPgOp, ERRCODE_DATETIME_RANGE,
-    ERRCODE_FEATURE_NOT_SUPPORTED, ERRCODE_INSUFFICIENT_PRIV, ERRCODE_INVALID_PARAM,
-    ERRCODE_LOCK_NOT_AVAIL, ERRCODE_NOT_NULL, ERRCODE_PREREQ_STATE, ERRCODE_SYSTEM_ERROR,
-    ERRCODE_WRONG_OBJECT_TYPE, PG_ERROR, pg_ereport, policy_row_by_relid, sift_tier_backend,
-    sift_tier_cache, sift_tier_time_slot, tier_op, tier_policy_by_id_impl, tier_raise_err,
-    tier_refs_impl,
+    CSiftTierPolicy, CSiftTierPolicyRow, CSiftTtlPolicy, CTierPgOp, ERRCODE_LOCK_NOT_AVAIL,
+    ERRCODE_NOT_NULL, ERRCODE_PREREQ_STATE, ERRCODE_SYSTEM_ERROR, PG_ERROR, POLICY_DATETIME_RANGE,
+    POLICY_INSUFFICIENT_PRIVILEGE, POLICY_INVALID_PARAMETER, POLICY_UNSUPPORTED,
+    WRONG_OBJECT_SQLSTATE, pg_ereport, policy_row_by_relid, sift_tier_backend, sift_tier_cache,
+    sift_tier_time_slot, tier_op, tier_policy_by_id_impl, tier_raise_err, tier_refs_impl,
 };
 use crate::f2::storage::tier::prefetch::CTierVia;
 use crate::f2::storage::tier::remote::sift_tier_remote_close;
@@ -37,9 +36,9 @@ use sift_abi::ffi::CByteRange;
 
 use crate::abi::consts::ACL_MAINTAIN;
 const SIFT_RETENTION_ACL: u64 = 24;
-const PG_NO_LOCK: c_int = 0;
-const PG_ACCESS_SHARE_LOCK: c_int = 1;
+const POLICY_NO_LOCK: c_int = 0;
 use crate::f2::storage::abi::consts::SIFT_FORMAT2_MAJOR;
+use sift_table_f2::lock::mxid::PG_ACCESS_SHARE_LOCK;
 const SIFT_ROCOMPAT_TTL: u64 = 16;
 const SIFT_F24_REMOTE_OBJECT_V2: u64 = 1 << 49;
 const SIFT_TIER_OBJ_V2: u32 = 8;
@@ -95,7 +94,7 @@ fn open_f2_rel(relid: u32, any_of: u64, fn_name: &str) -> Result<TierRelCloseGua
     tier_op(22, &mut op)?;
     let guard = TierRelCloseGuard {
         rel: op.rel,
-        lockmode: PG_NO_LOCK,
+        lockmode: POLICY_NO_LOCK,
     };
     let mut ri = CTierPgOp {
         rel: op.rel,
@@ -112,7 +111,7 @@ fn open_f2_rel(relid: u32, any_of: u64, fn_name: &str) -> Result<TierRelCloseGua
     if !ri.b1 && !ri.b2 {
         pg_ereport(
             PG_ERROR,
-            ERRCODE_WRONG_OBJECT_TYPE,
+            WRONG_OBJECT_SQLSTATE,
             &format!("\"{rname}\" is not a sift_table or a sift_col index"),
             None,
         )?;
@@ -125,7 +124,7 @@ fn open_f2_rel(relid: u32, any_of: u64, fn_name: &str) -> Result<TierRelCloseGua
         };
         pg_ereport(
             PG_ERROR,
-            ERRCODE_FEATURE_NOT_SUPPORTED,
+            POLICY_UNSUPPORTED,
             &format!(
                 "\"{rname}\" is a Format 1 relation: object storage tiering and TTL need Format 2.0"
             ),
@@ -141,7 +140,7 @@ fn require_superuser(what: &str) -> Result<(), SiftError> {
     if !gi.b0 {
         pg_ereport(
             PG_ERROR,
-            ERRCODE_INSUFFICIENT_PRIV,
+            POLICY_INSUFFICIENT_PRIVILEGE,
             &format!("must be superuser to {what}"),
             Some(
                 "A tier policy names a directory of the server or an object store that the server reaches with its own credentials.",
@@ -172,7 +171,7 @@ fn interval_us(iv: *const c_void) -> Result<i64, SiftError> {
         None => {
             pg_ereport(
                 PG_ERROR,
-                ERRCODE_DATETIME_RANGE,
+                POLICY_DATETIME_RANGE,
                 "interval out of range",
                 None,
             )?;
@@ -186,7 +185,7 @@ fn require_positive_interval(iv: *const c_void, name: &str) -> Result<i64, SiftE
     if us <= 0 {
         pg_ereport(
             PG_ERROR,
-            ERRCODE_INVALID_PARAM,
+            POLICY_INVALID_PARAMETER,
             &format!("{name} must be longer than zero"),
             None,
         )?;
@@ -316,7 +315,7 @@ pub unsafe extern "C" fn sift_rs_tier_sql_set_policy(
             let rname = rel_name(rel);
             pg_ereport(
                 PG_ERROR,
-                ERRCODE_FEATURE_NOT_SUPPORTED,
+                POLICY_UNSUPPORTED,
                 &format!("\"{rname}\" has no date or timestamp column to age its parts by"),
                 Some(
                     "Tiering moves a part by the age of a date or timestamp column of the index: add one.",
@@ -476,7 +475,7 @@ pub unsafe extern "C" fn sift_rs_tier_sql_set_ttl(
         if ri.b1 {
             pg_ereport(
                 PG_ERROR,
-                ERRCODE_FEATURE_NOT_SUPPORTED,
+                POLICY_UNSUPPORTED,
                 &format!(
                     "\"{rname}\" is a sift_col index: a TTL would drop index entries of rows its table keeps"
                 ),
@@ -514,7 +513,7 @@ pub unsafe extern "C" fn sift_rs_tier_sql_set_ttl(
             if pub_op.b0 {
                 pg_ereport(
                     PG_ERROR,
-                    ERRCODE_FEATURE_NOT_SUPPORTED,
+                    POLICY_UNSUPPORTED,
                     &format!(
                         "\"{rname}\" is in a logical publication: its subscribers would keep the rows of the dropped parts"
                     ),
@@ -539,7 +538,7 @@ pub unsafe extern "C" fn sift_rs_tier_sql_set_ttl(
             if aop.n0 == 0 || unsafe { sift_tier_time_slot(rel, store, col) } < 0 {
                 pg_ereport(
                     PG_ERROR,
-                    ERRCODE_INVALID_PARAM,
+                    POLICY_INVALID_PARAMETER,
                     &format!("\"{col_s}\" is not a time column of \"{rname}\""),
                     Some(
                         "The TTL runs on one of the first date or timestamp columns of the table (those of key_order first).",

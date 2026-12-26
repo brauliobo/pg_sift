@@ -17,7 +17,7 @@ use crate::c_host::sift_host_limit_get;
 use crate::f2::manifest::CSiftExtent;
 use crate::f2::manifest::fsm_alloc::sift_rs_fsm_release_room;
 use crate::f2::manifest::fsm_core::sift_fsm_class_floor;
-use crate::f2::manifest::fsm_ops_ext::{
+use crate::f2::manifest::fsm_page_ops::{
     sift_fsm_root_seal, sift_rs_fsm_apply_promoted, sift_rs_fsm_compact_queue,
     sift_rs_fsm_fits_repack, sift_rs_fsm_release_mvcc_in, sift_rs_fsm_xid_matured,
 };

@@ -45,11 +45,7 @@ use super::over_rowset::{
 };
 use super::pg_leaf::sift_pg_mcxt_switch;
 use super::query_rt::sift_pg_vis_snap_xmin;
-use super::slot_meta_rt::{sift_f2s_slot_gdir, sift_f2s_slot_gran_map, sift_f2s_slot_phys};
-use super::slot_rt::sift_f2s_slot_leaf_exact;
-use super::store_structs::CSiftPart;
-use super::structs::{CScopeParts, CScopeSlot};
-use super::w5a_structs::{
+use super::slot_abi::{
     CScopeRowSetFull, CScopeRowsFull, CScopeSlotFull, OFF_PARTS_LIST_MEAS,
     OFF_PARTS_NEED_COMPLETE_MAPS, OFF_PARTS_PX_BUILT, OFF_PARTS_PX_PART, OFF_PARTS_XC, parts_field,
     scale_time_i64, sift_pg_phase_visit_w5a, sift_pg_w5a_cdi_gran_remaps,
@@ -58,10 +54,13 @@ use super::w5a_structs::{
     sift_pg_w5a_pending_dead_head, sift_pg_w5a_seg_corrupt, sift_pg_w5a_tier_host_prime,
     sift_pg_w5a_vis_granule_inserts_settled, sift_pg_w5a_vis_inserted_cached, slot_part_open,
 };
+use super::slot_meta_rt::{sift_f2s_slot_gdir, sift_f2s_slot_gran_map, sift_f2s_slot_phys};
+use super::slot_rt::sift_f2s_slot_leaf_exact;
+use super::store_structs::CSiftPart;
+use super::structs::{CScopeParts, CScopeSlot};
 
-#[path = "over_rt_b.rs"]
-mod b;
-pub(crate) use self::b::*;
+mod overlay_ingest;
+pub(crate) use self::overlay_ingest::*;
 
 pub(super) const ROWSET_FIRST_CAP: u32 = 256;
 pub(super) use crate::abi::consts::SEC_TID_INDEX;
@@ -70,8 +69,10 @@ pub(super) use crate::f2::scope::common::{
     SIFT_CMAP_DIRECT, SIFT_F2S_NEED_ALL, SIFT_F2S_NEED_MEMBER, SIFT_PARTENTRY_HAS_TIME0,
     SIFT_PARTENTRY_HAS_TIME1,
 };
-pub(super) const SIFT_CDLA_DIRTY_TIME0: u32 = 1;
-pub(super) const SIFT_CDLA_DIRTY_TIME1: u32 = 2;
+pub(super) const OVERLAY_DIRTY_TIME0: u32 =
+    sift_pg_base::abi::consts_shared::SIFT_CDLA_DIRTY_TIME0 as u32;
+pub(super) const OVERLAY_DIRTY_TIME1: u32 =
+    sift_pg_base::abi::consts_shared::SIFT_CDLA_DIRTY_TIME1 as u32;
 
 use super::build_rt::sift_f2s_parts_rows;
 

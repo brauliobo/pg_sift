@@ -25,9 +25,9 @@ use crate::f2::storage::test_sql::common::{
     part_read_sec_rs, part_section_rs, part_write_rows_rs, part_write_rs, xmin_of_rs,
 };
 use crate::f2::storage::test_sql::host::{
-    BUF_LOCK_EXCL, BufPin, F2tCall, LOCK_ACCESS_EXCL, LOCK_NO, LOCK_ROW_EXCL, REL_CLOSE_INDEX,
-    REL_OPEN_STORE_TEST, RelGuard, SqlRet, arg_bool, arg_i32, arg_i64, arg_oid, check_st, d_i32,
-    d_i64, datum_i64_array, datum_record, host_call, pg_xact_ctx, srf_begin, srf_put,
+    BUF_LOCK_EXCL, BufPin, F2tCall, LOCK_NO, LOCK_ROW_EXCL, REL_CLOSE_INDEX, REL_OPEN_STORE_TEST,
+    RelGuard, SqlRet, TEST_ACCESS_EXCLUSIVE_LOCK, arg_bool, arg_i32, arg_i64, arg_oid, check_st,
+    d_i32, d_i64, datum_i64_array, datum_record, host_call, pg_xact_ctx, srf_begin, srf_put,
 };
 use crate::f2::storage::tier::build_anchor::sift_rs_tier_release_extents;
 
@@ -238,7 +238,7 @@ pub fn sql_plan_snapshot(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
 pub fn sql_f2_init(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
     let rel = RelGuard::open(
         arg_oid(fcinfo, 0)?,
-        LOCK_ACCESS_EXCL,
+        TEST_ACCESS_EXCLUSIVE_LOCK,
         REL_OPEN_STORE_TEST,
         REL_CLOSE_INDEX,
         LOCK_NO,
@@ -254,7 +254,7 @@ pub fn sql_f2_init(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
 }
 
 pub fn sql_meta_resize(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
-    let rel = RelGuard::open_raw(fcinfo, LOCK_ACCESS_EXCL, LOCK_NO)?;
+    let rel = RelGuard::open_raw(fcinfo, TEST_ACCESS_EXCLUSIVE_LOCK, LOCK_NO)?;
     let new_sz = arg_i32(fcinfo, 1)? as u64;
     let pin = BufPin::read(rel.raw(), 0, 0, BUF_LOCK_EXCL)?;
     // SAFETY: `SiftColMetaPageData.common.struct_size` is at offset 10 of page data.

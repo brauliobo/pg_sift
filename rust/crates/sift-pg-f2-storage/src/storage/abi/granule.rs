@@ -7,12 +7,12 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 
 use crate::f2::storage::abi::base::{CColIn, CDictEnc, CPartBuf};
 
-pub use crate::f2::consts::SIFT_FRAME_ROWS;
+pub use crate::f2::consts::GRANULE_FRAME_ROWS;
 pub use crate::f2::storage::abi::consts::{SIFT_COL_TID_IDX, SIFT_GRANULE_MAGIC};
 pub const SIFT_FSST_CHECKPOINT_ROWS: u32 = 256;
 pub const SIFT_FSST_CHECKPOINT_MAGIC: u32 = 1_179_861_840;
 pub const SIFT_FSST_SLACK: u64 = 8;
-pub const SIFT_COL_PAD: usize = 64;
+pub const COLUMN_PADDING_BYTES: usize = 64;
 pub use crate::f2::storage::abi::consts::{SIFT_ENC_FRAMED, SIFT_ENC_MASK, SIFT_ENC_PART_DICT};
 
 pub use crate::f2::storage::abi::consts::{

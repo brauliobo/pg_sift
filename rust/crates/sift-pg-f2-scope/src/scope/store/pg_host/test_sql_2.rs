@@ -18,10 +18,10 @@ use crate::f2::cube::route_api::object::{
 };
 use sift_pg_base::pg::frame::pg_rs_call;
 
+use super::super::store_abi::{CScopeOptions, CScopeStorageFull};
+use super::super::store_host::scope_root_at;
 use super::super::test_rt::{sift_rs_f2b_test_info_fmt, sift_rs_f2b_test_storage};
-use super::super::w6_externs::scope_root_at;
-use super::super::w6_structs::{CScopeOptions, CScopeStorageFull};
-use super::leaves_a::{
+use super::phase_stats::{
     sift_pg_mcxt_allocated, sift_pg_mcxt_create, sift_pg_mcxt_switch, sift_pg_rel_oid,
     sift_pg_stringinfo_init, sift_pg_w4_index_close_nolock, sift_pg_w4_rel_close_nolock,
     sift_pg_w4_table_close_nolock, sift_pg_w6b_index_close_share,
@@ -40,7 +40,7 @@ pub(super) unsafe fn test_scope_totals(fcinfo: *mut c_void) -> usize {
     let mut summary: *mut c_void = ptr::null_mut();
     unsafe {
         pg_rs_call(base, |eb| {
-            super::leaves_b::sift_pg_w6b_index_open_share(soid, &mut summary, eb)
+            super::part_manifest::sift_pg_w6b_index_open_share(soid, &mut summary, eb)
         })
     };
     let mut sa = F2ScopeArgs::default();
@@ -54,7 +54,7 @@ pub(super) unsafe fn test_scope_totals(fcinfo: *mut c_void) -> usize {
     unsafe { pg_rs_call(base, |eb| pg_t(2, &mut ia, eb)) };
     unsafe {
         pg_rs_call(base, |eb| {
-            super::leaves_a::sift_pg_horizon_vac_begin(base, eb)
+            super::phase_stats::sift_pg_horizon_vac_begin(base, eb)
         })
     };
     let stg = CScopeStorageFull {
@@ -121,20 +121,20 @@ pub(super) unsafe fn test_stale_chunk_move(fcinfo: *mut c_void) -> usize {
     let mut index: *mut c_void = ptr::null_mut();
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
-            super::leaves_b::sift_pg_w6b_index_open_share(oid, &mut index, eb)
+            super::part_manifest::sift_pg_w6b_index_open_share(oid, &mut index, eb)
         })
     };
     let mut plan: *const c_void = ptr::null();
     unsafe {
         pg_rs_call(index, |eb| {
-            super::leaves_b::sift_pg_plan_cache_get(index, &mut plan, eb)
+            super::part_manifest::sift_pg_plan_cache_get(index, &mut plan, eb)
         })
     };
     let sref = unsafe { super::super::pack_open::sift_f2_scope_ref(plan.cast(), 0) };
     if sref.is_null() {
         unsafe {
             pg_rs_call(index, |eb| {
-                super::leaves_a::sift_pg_invariant_fail(
+                super::phase_stats::sift_pg_invariant_fail(
                     c"the stale chunk move test needs a published scope".as_ptr(),
                     eb,
                 )
@@ -197,7 +197,7 @@ pub(super) unsafe fn test_scope_storage(fcinfo: *mut c_void) -> usize {
     boa.u[1] = u64::from(base_oid);
     unsafe { pg_rs_call(ptr::null_mut(), |eb| pg_b(0, &mut boa, eb)) };
     let base = boa.p[0];
-    let fact = if unsafe { super::leaves_a::sift_pg_rel_is_index(base) } {
+    let fact = if unsafe { super::phase_stats::sift_pg_rel_is_index(base) } {
         let mut ha = F2ScopeArgs::default();
         ha.u[0] = 4;
         ha.u[1] = u64::from(base_oid);
@@ -216,10 +216,10 @@ pub(super) unsafe fn test_scope_storage(fcinfo: *mut c_void) -> usize {
     let foid = unsafe { rel_must_exist(arg_u64(fcinfo, 5, 2) as u32) };
     unsafe {
         pg_rs_call(base, |eb| {
-            super::leaves_b::sift_pg_w6b_index_open_share(doid, &mut dest, eb)
+            super::part_manifest::sift_pg_w6b_index_open_share(doid, &mut dest, eb)
         });
         pg_rs_call(base, |eb| {
-            super::leaves_b::sift_pg_w6b_index_open_share(foid, &mut filter, eb)
+            super::part_manifest::sift_pg_w6b_index_open_share(foid, &mut filter, eb)
         });
     }
     let mut pa = F2ScopeArgs::default();
@@ -253,7 +253,7 @@ pub(super) unsafe fn test_scope_storage(fcinfo: *mut c_void) -> usize {
             sift_pg_stringinfo_init((&raw mut out).cast(), eb)
         });
         pg_rs_call(base, |eb| {
-            super::leaves_a::sift_pg_horizon_vac_begin(base, eb)
+            super::phase_stats::sift_pg_horizon_vac_begin(base, eb)
         });
     }
     let ok = unsafe {
@@ -284,7 +284,7 @@ pub(super) unsafe fn test_scope_storage(fcinfo: *mut c_void) -> usize {
         } else {
             err_msg
         };
-        unsafe { raise_err(ERRCODE_INTERNAL_ERROR, msg) };
+        unsafe { raise_err(TEST_INTERNAL_ERROR, msg) };
     }
     unsafe { datum_op(fcinfo, 2, out.data.cast(), ptr::null(), 0, 0) }
 }

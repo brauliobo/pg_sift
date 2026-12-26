@@ -17,7 +17,7 @@ use sift_f2_agg::two_scope::{
 
 use crate::f2::scope::common::{Datum, Oid};
 use crate::f2::scope::exec::core::SiftScopeDimSetC;
-use crate::f2::scope::exec::run::abi::{CSiftF2ScopeCfg, CSiftScopeMembers};
+use crate::f2::scope::exec::run::abi::{CScopeMemberArrays, CSiftF2ScopeCfg};
 use crate::f2::scope::exec::run::core_bridge::int_key_of;
 use crate::f2::scope::exec::run::pg_leaf::{
     deconstruct_array_raw, f2s_pg_two_op, list_len, list_nth, sift_f2e_pg_collation_deterministic,
@@ -708,7 +708,7 @@ pub(super) unsafe fn scope_members_match(
             }
         }
     }
-    let mut members = CSiftScopeMembers {
+    let mut members = CScopeMemberArrays {
         n: 0,
         member: ptr::null_mut(),
         nkeys: ptr::null_mut(),

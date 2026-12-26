@@ -238,10 +238,7 @@ pub(super) fn build_par_plan(
     let (mut wm, mut hm, mut exact_f) = (0, 0, false);
     unsafe { u_pg_globals(&mut wm, &mut hm, &mut exact_f) };
     let max_sums = unsafe {
-        crate::c_host::sift_host_limit_get(
-            c"par_group_sums".as_ptr(),
-            SIFT_PAR_GROUP_MAX_SUM as i64,
-        )
+        crate::c_host::sift_host_limit_get(c"par_group_sums".as_ptr(), GROUP_SUM_SLOTS as i64)
     } as i32;
     for j in 0..(sp.naggs as usize) {
         let a = unsafe { &*sp.agg.add(j) };
@@ -707,7 +704,7 @@ pub(super) fn par_gen_fill(
                 &mut cur,
                 w.pidx.as_mut_ptr(),
                 w.eidx.as_mut_ptr(),
-                SIFT_UN_BATCH,
+                UNNEST_BATCH_ROWS,
                 none.as_mut_ptr(),
             )
         } as usize;
@@ -788,7 +785,7 @@ pub(super) fn par_gen_fill(
             while bits != 0 {
                 let i = ww * 64 + bits.trailing_zeros() as usize;
                 bits &= bits - 1;
-                if out_n >= SIFT_UN_PAIRS_MAX {
+                if out_n >= UNNEST_PAIR_CAPACITY {
                     unsafe {
                         set_worker_err(
                             err,
@@ -819,11 +816,11 @@ pub(super) fn par_gen_fill(
                         };
                     } else {
                         let kw = if ok {
-                            (iv as u64) ^ SIGN_FLIP
+                            (iv as u64) ^ GROUP_SIGN_BIT
                         } else {
-                            NULL_WORD
+                            GROUP_NULL_WORD
                         };
-                        if ok && kw == NULL_WORD {
+                        if ok && kw == GROUP_NULL_WORD {
                             unsafe {
                                 set_worker_err(
                                     err,

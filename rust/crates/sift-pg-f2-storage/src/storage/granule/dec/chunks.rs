@@ -552,7 +552,7 @@ pub(crate) fn chunk_f8_impl(
                 }
             })
         }
-        SIFT_CENC_FLOAT_BSS => {
+        FLOAT_BYTE_STREAM_SPLIT => {
             if chunk_framed(c) {
                 crate::guard::host_try(|eb| {
                     // SAFETY: `sift_rs_frames_f8` is a pure Rust FFI function.
@@ -644,7 +644,7 @@ pub(crate) fn chunk_f8_sel_impl(
                 )
             }
         }),
-        SIFT_CENC_FLOAT_BSS if chunk_framed(c) => crate::guard::host_try(|eb| {
+        FLOAT_BYTE_STREAM_SPLIT if chunk_framed(c) => crate::guard::host_try(|eb| {
             // SAFETY: `sift_rs_frames_f8_sel` is a pure Rust FFI function.
             unsafe { sift_rs_frames_f8_sel(c, idx, m, out, eb) }
         }),

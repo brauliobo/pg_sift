@@ -1,6 +1,12 @@
 //! C-ABI `extern "C"` leaf imports for `r3_f2su_ffi::unnest_*` (thin `host_pg` & non-throwing C leaves).
 
-pub(crate) use crate::f2::scope::leaf::g3_unnest_a::{
+pub(crate) use crate::f2::scope::leaf::unnest_expr::{
+    u_pg_doc_payload, u_pg_estate_open, u_pg_free_exec, u_pg_json_arr_len, u_pg_json_exc,
+    u_pg_kexpr_open, u_pg_kexpr_var, u_pg_member_meta, u_pg_pgexpr_derive, u_pg_prep_in_estate,
+    u_pg_row_tests_eval, u_pg_row_tests_open, u_pg_scope_row_wanted,
+};
+pub(crate) use crate::f2::scope::leaf::unnest_pairs::t_pg_node_pred;
+pub(crate) use crate::f2::scope::leaf::unnest_plan::{
     u_pg_alloc, u_pg_bq_filter, u_pg_bq_open, u_pg_clause_bind, u_pg_const_extract,
     u_pg_datum_copy, u_pg_elem_col_vec, u_pg_elem_eval, u_pg_elem_eval_open, u_pg_float_overflow,
     u_pg_globals, u_pg_heap_attno, u_pg_host_leaves, u_pg_list_nth_int, u_pg_map_begin,
@@ -9,19 +15,13 @@ pub(crate) use crate::f2::scope::leaf::g3_unnest_a::{
     u_pg_type_meta, u_pg_un_emit_op, u_pg_un_month_col, u_pg_un_pairs_new, u_pg_un_setup,
     u_pg_vet_begin, u_pg_zone_tests,
 };
-pub(crate) use crate::f2::scope::leaf::g3_unnest_b1::{
-    u_pg_doc_payload, u_pg_estate_open, u_pg_free_exec, u_pg_json_arr_len, u_pg_json_exc,
-    u_pg_kexpr_open, u_pg_kexpr_var, u_pg_member_meta, u_pg_pgexpr_derive, u_pg_prep_in_estate,
-    u_pg_row_tests_eval, u_pg_row_tests_open, u_pg_scope_row_wanted,
-};
-pub(crate) use crate::f2::scope::leaf::g3_unnest_b2::{
+pub(crate) use crate::f2::scope::leaf::unnest_scan::{
     u_pg_att_map, u_pg_elem_leaf_pred, u_pg_elem_pushes, u_pg_emit_late, u_pg_err_rethrow,
     u_pg_eval_param, u_pg_get_opcode, u_pg_gsink_finish, u_pg_heap_fetch_qual, u_pg_heap_late_keep,
     u_pg_heap_next, u_pg_heap_open, u_pg_heap_val, u_pg_key_value_text, u_pg_op_strategy,
     u_pg_par_plan_scan, u_pg_par_setup, u_pg_pipe_gated, u_pg_recfn_values, u_pg_rel_meta,
     u_pg_row_test_one, u_pg_try_col_read, u_pg_where_array_ops, u_pg_where_estate,
 };
-pub(crate) use crate::f2::scope::leaf::g3_unnest_two::t_pg_node_pred;
 use core::ffi::{c_char, c_int, c_void};
 
 use sift_abi::{HostMemCtx, SiftErrBuf};

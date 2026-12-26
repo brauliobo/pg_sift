@@ -2,6 +2,13 @@
 
 use super::*;
 
+const EMPTY_MEMBER: CParMember = CParMember {
+    b: ptr::null_mut(),
+    pcxt: ptr::null_mut(),
+    joined: false,
+    next: ptr::null_mut(),
+};
+
 pub(super) unsafe fn check_unique(
     leader: *mut c_void,
     sort: &mut CSortCoordinateData,
@@ -124,7 +131,7 @@ pub unsafe fn sift_r3_f2_build_par(
             n_participants: -1,
             sharedsort: ptr::null_mut(),
         };
-        let mut phase = CParMember::default();
+        let mut phase = EMPTY_MEMBER;
         let mut dsa: *mut c_void = ptr::null_mut();
         let mut live = false;
         let mut entered = true;
@@ -461,7 +468,7 @@ pub unsafe fn sift_r3_f2_build_worker(
             sharedsort: ptr::null_mut(),
         };
         let mut dsa: *mut c_void = ptr::null_mut();
-        let mut phase = CParMember::default();
+        let mut phase = EMPTY_MEMBER;
 
         let body = (|| -> Result<(), SiftError> {
             if ranged {

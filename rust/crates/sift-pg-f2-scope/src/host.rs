@@ -66,7 +66,9 @@ pub use sift_pg_f2_storage::{
     },
     storage::{
         abi::granule::maxalign64,
-        build::{hooks_c::sift_f2d_col_def_is_wide, hooks_f::sift_f2d_f24_ext_write_allowed},
+        build::{
+            delta_hooks::sift_f2d_f24_ext_write_allowed, metadata_hooks::sift_f2d_col_def_is_wide,
+        },
         codec::blob::pad8,
         col_delta::srv_scan::sift_cdi_read_tids,
         common::{
@@ -373,7 +375,7 @@ pub use sift_pg_agg_plan::plan::maint::inspect::{
     sift_maint_history_note_step, sift_maint_rel_obs_note_run, sift_maint_rel_obs_note_synced,
     sift_maint_rel_obs_note_trigger, sift_maint_rel_obs_synced_ver,
 };
-pub use sift_pg_agg_plan::plan::maint::orch_ext::sift_maint_workers_disabled;
+pub use sift_pg_agg_plan::plan::maint::scheduler::sift_maint_workers_disabled;
 pub use sift_pg_agg_plan::plan::node::datum::{
     sift_agg_key_generic, sift_agg_native_datum, sift_agg_result_vec_type, sift_agg_type_native,
 };
@@ -403,7 +405,7 @@ pub use sift_pg_agg_plan::plan::scope::union_probe::{
     sift_agg_scope_union_probe_has_via_key, sift_agg_scope_union_probe_open,
 };
 pub use sift_pg_agg_plan::plan::star::dense::sift_star_dense_next;
-pub use sift_pg_agg_plan::plan::star::host::ext::sift_agg_star_add_key_filters;
+pub use sift_pg_agg_plan::plan::star::host::key_filters::sift_agg_star_add_key_filters;
 pub use sift_pg_agg_plan::plan::star::lazy::exec::{sift_star_lazy_same, sift_star_lazy_same_pay};
 pub use sift_pg_agg_plan::plan::star::probe::{
     sift_star_apply, sift_star_gather_bits, sift_star_gather_str, sift_star_probe_key,

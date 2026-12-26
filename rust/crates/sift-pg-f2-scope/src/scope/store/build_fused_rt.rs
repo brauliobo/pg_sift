@@ -36,17 +36,16 @@ use super::pg_leaf::{
     sift_host_current_mcxt, sift_host_pg_mcxt_delete, sift_pg_mcxt_create, sift_pg_mcxt_switch,
 };
 use super::storage_api::{sift_f2s_build_pairs, sift_f2s_key_map};
-use super::structs::CScopeParts;
-use super::w6_externs::*;
-use super::w6_structs::{
+use super::store_abi::{
     CBuildSharedCodecs, CF2ScopeFuse, CF2sShapes, CFuseBuilder, CFuseHdr, CFuseScope,
     CScopeBuildSpec, CScopeDimPlan, CScopeLeafShape, SIFT_SMETA_L1_MEAS_ONLY, SIFT_SMETA_L2_ONLY,
     with_refreshes,
 };
+use super::store_host::*;
+use super::structs::CScopeParts;
 
-#[path = "build_fused_rt_b.rs"]
-mod b;
-pub use self::b::*;
+mod fused_build_finish;
+pub use self::fused_build_finish::*;
 
 pub(super) use crate::abi::consts::SIFT_SCOPE_MAX;
 pub(super) const MAX_ALLOC_HUGE: usize = (usize::MAX >> 1) - 1;

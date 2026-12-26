@@ -506,7 +506,7 @@ pub(crate) unsafe fn sift_f2b_hook_diff_deltas_run(
     SiftStatus::Ok
 }
 
-use super::w5a_structs::CPlanPartList;
+use super::slot_abi::CPlanPartList;
 
 #[repr(C)]
 struct PlanSnapAbsPrefix {

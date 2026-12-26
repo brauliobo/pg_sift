@@ -20,12 +20,12 @@ use crate::host::sift_tbl_f2_vis_begin;
 use crate::host::sift_transform_max_seq_at_version;
 use crate::host::sift_vacuum_maint_snap;
 
-use crate::f2::preagg::inline_compat::{
-    sift_host_stat_add as sift_stat_add, u64set_has as sift_u64set_has,
-};
 use crate::f2::preagg::lookup_host_rs::{
     sift_derived_list_mvcc_ok, sift_derived_list_prepare_on, sift_derived_list_unlock,
     sift_derived_list_view_end, sift_lookup_planner_close, sift_lookup_planner_open,
+};
+use crate::f2::preagg::part_helpers::{
+    sift_host_stat_add as sift_stat_add, u64set_has as sift_u64set_has,
 };
 use crate::host::sift_horizon_read_unguard;
 use crate::host::sift_mem_budget_bytes;
@@ -65,8 +65,8 @@ use crate::f2::consts::{SIFT_MK_TAIL_SHRINK, SIFT_PREAGG_GLOBAL};
 use crate::f2::preagg::common::{
     SIFT_AM_PREAGG, SIFT_AM_SCOPE, SIFT_DERIVED_BUILDING, SIFT_DERIVED_READY, SIFT_LOOKUP_OK,
 };
-const SIFT_SKIP_STORAGE_BACKPRESSURE: c_int = 10;
-const SIFT_SKIP_DEP_QUARANTINED: c_int = 13;
+const SKIP_STORAGE_PRESSURE: c_int = 10;
+const SKIP_QUARANTINED_DEPENDENCY: c_int = 13;
 const SIFT_STAT_BASE_ROWS_RESCANNED: c_int = 31;
 use crate::f2::consts::SIFT_F2_PHASE_WRITE;
 
@@ -810,5 +810,5 @@ pub(super) unsafe fn open_cd_vis(base_rel: *mut c_void, bloom: u64, vis: *mut c_
     }
 }
 
-mod ext;
-pub(crate) use ext::*;
+mod publication;
+pub(crate) use publication::*;

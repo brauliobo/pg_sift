@@ -23,7 +23,7 @@ use crate::f2::storage::compact::corr_row::{
 use crate::f2::storage::compact::epoch::{
     sift_epoch_of_row, sift_epoch_part_flag, sift_epoch_sink_ensure, sift_epoch_sink_preagg,
 };
-use crate::f2::storage::compact::exec_core::ext::{
+use crate::f2::storage::compact::exec_core::part_io::{
     sift_compact_adopt_part_dicts, sift_compact_drop_dead_outputs, sift_compact_release_part,
 };
 use crate::f2::storage::compact::exec_core::pg_try::{

@@ -521,7 +521,7 @@ unsafe fn stable_spine_keys(plan: &StreamPlan, spine_keys: *const c_void, coded:
 }
 
 unsafe extern "C" fn stream_cov_gran_skip(arg: *mut c_void, offer: *const c_void) -> bool {
-    let cov = arg.cast::<CSiftTwoCoverage>();
+    let cov = arg.cast::<CUnnestCoverage>();
     let o = unsafe { &*offer.cast::<CSiftF2GranOffer>() };
     let pgen = unsafe { crate::host::desc_part_gen(o.desc.cast()) };
     let e = unsafe { two_cov_find(cov, pgen, o.g) };
@@ -655,7 +655,7 @@ pub(crate) unsafe fn ts_scan_driver(
         }
         return st;
     }
-    let cov = cov_raw.cast::<CSiftTwoCoverage>();
+    let cov = cov_raw.cast::<CUnnestCoverage>();
     if !cov.is_null() {
         let cr = unsafe { &*cov };
         u.two_cov = cov;

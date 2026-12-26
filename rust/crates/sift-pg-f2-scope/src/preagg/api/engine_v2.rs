@@ -15,7 +15,7 @@ pub(crate) unsafe fn sift_part_section_length(
 ) -> u64 {
     unsafe { crate::host::sift_part_section_length(rel, part, sec.cast()) }
 }
-pub(super) use crate::f2::preagg::inline_compat::{
+pub(super) use crate::f2::preagg::part_helpers::{
     part_buf_reserve as sift_part_buf_reserve, pg_memctx_switch as MemoryContextSwitchTo,
     preagg_budget_add_granule as sift_preagg_budget_add_granule,
     sift_host_stat_add as sift_stat_add,

@@ -105,7 +105,7 @@ use crate::f2::storage::build::hooks::{
     sift_f2d_ndv_add_i64, sift_f2d_part_add_section, sift_f2d_spec_int_keys,
 };
 
-use crate::f2::storage::build::hooks_d::{
+use crate::f2::storage::build::granule_hooks::{
     sift_f2d_col_stats_granule, sift_f2d_part_key_marks_load_try, sift_f2d_seed_filter_apply_try,
 };
 
@@ -802,5 +802,5 @@ pub unsafe extern "C" fn sift_f2_key_plan(
     }
 }
 
-pub mod ext;
-pub use ext::*;
+pub mod column_stats;
+pub use column_stats::*;

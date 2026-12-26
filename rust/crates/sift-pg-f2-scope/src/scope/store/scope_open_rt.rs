@@ -39,13 +39,12 @@ use super::list_meas_exec::CSiftScopeListMeasures;
 use super::over_core::CSiftMeasMask;
 use super::scan_storage::CSiftScopeStorage;
 use super::storage_api::sift_f2s_key_map;
+use super::store_host::scope_root_at as sift_scope_root_at;
 use super::store_structs::sift_pg_rel_locator_copy;
 use super::structs::CScopeHandle;
-use super::w6_externs::scope_root_at as sift_scope_root_at;
 
-#[path = "scope_open_rt_b.rs"]
-mod b;
-pub use self::b::*;
+mod scope_handle;
+pub use self::scope_handle::*;
 
 pub(super) use crate::f2::consts::{SIFT_SMETA_EM_DAY_MASKS, SIFT_SMETA_ENTITY_MONTH};
 pub(super) use crate::f2::scope::common::{

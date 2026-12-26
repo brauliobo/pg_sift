@@ -21,21 +21,12 @@ use crate::f2::storage::abi::consts::PART_ENTRY_SIZE;
 const INLINE_MAX_PARTS: usize = 16;
 use crate::f2::storage::abi::consts::PAGE_DATA_OFF;
 
-const SIFT_FMT_KNOWN: i32 = 1;
 use crate::abi::SIFT_META_QUARANTINED;
 use crate::abi::consts::SIFT_F2_META_PREFIX_QUARANTINED;
+use crate::abi::consts::SIFT_FMT_KNOWN;
 use crate::f2::consts::SIFT_F24_PLANNER_COST_SYNOPSIS;
 
-/// C-ABI mirror of `SiftMetaPeek` (20 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CMetaPeek {
-    pub status: i32,
-    pub major: u16,
-    pub minor: u16,
-    pub flags: u32,
-    pub _tail: [u8; 8],
-}
+pub use sift_pg_base::abi::engine::CMetaPeek;
 
 const _: () = assert!(core::mem::size_of::<CMetaPeek>() == 20);
 
@@ -227,7 +218,8 @@ pub unsafe fn sift_col_meta_plan_put_page(locator: *const CRelFileLocator, page:
             } else {
                 0
             },
-            _tail: [0; 8],
+            magic: 0,
+            used: 0,
         };
         slot.has_tail = false;
         slot.tail_len = 0;

@@ -27,7 +27,7 @@ use super::refresh::{
     sift_host_derived_step_budget_spent, sift_maint_step_active, sift_spool_close,
 };
 use super::step::{
-    CMaintainResult, CRefreshMetaSnap, CStepOpen, SIFT_DTRIG_MANUAL, SIFT_MSTEP_GONE,
+    CManifestMaintainResult, CRefreshMetaSnap, CStepOpen, MAINT_STEP_GONE, SIFT_DTRIG_MANUAL,
     sift_derived_async_build, sift_derived_base_quarantined, sift_derived_refresh,
     sift_derived_refresh_mode, sift_derived_track_col_delta, sift_fsm_meta_pool_drain,
     sift_horizon_read_guard, sift_host_derived_bind_cleanup, sift_host_derived_bind_open,
@@ -197,7 +197,7 @@ pub(crate) unsafe fn sift_derived_needs_refresh(heap: *mut c_void, index: *mut c
     unsafe { derived_needs_refresh_impl(index, heap, false) }
 }
 
-unsafe fn derived_step_impl(indexoid: u32, res: *mut CMaintainResult) -> c_int {
+unsafe fn derived_step_impl(indexoid: u32, res: *mut CManifestMaintainResult) -> c_int {
     // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         let start = sift_host_derived_now_and_io(ptr::null_mut());
@@ -352,7 +352,7 @@ unsafe fn derived_step_impl(indexoid: u32, res: *mut CMaintainResult) -> c_int {
         if !res.is_null() {
             (*res).blocks_after = i64::from(blocks_after);
         }
-        let _ = (SIFT_MSTEP_GONE, SIFT_DTRIG_MANUAL);
+        let _ = (MAINT_STEP_GONE, SIFT_DTRIG_MANUAL);
         step
     }
 }
@@ -369,7 +369,7 @@ pub extern "C" fn sift_derived_step(indexoid: u32) -> c_int {
 /// # Safety
 /// `res` must be valid.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_derived_maintain(indexoid: u32, res: *mut CMaintainResult) {
+pub unsafe extern "C" fn sift_derived_maintain(indexoid: u32, res: *mut CManifestMaintainResult) {
     // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         let heap = sift_host_derived_maintain_open(indexoid);

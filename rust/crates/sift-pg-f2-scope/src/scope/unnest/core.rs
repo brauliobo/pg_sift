@@ -17,17 +17,7 @@ use crate::shared::CSiftVec;
 use sift_abi::agg::SVEC_DICT32;
 use sift_pg_base::abi::sift_types::SiftGranuleDict as CSiftGranuleDict;
 
-/// C-ABI mirror of `SiftTwoBinPred` (`src/agg/unnest/cells.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftTwoBinPredC {
-    pub ecol: i32,
-    pub nclauses: i32,
-    pub is_or: bool,
-    pub want_nonnull: bool,
-    pub op: [u8; 4],
-    pub val: [f64; 4],
-}
+pub use sift_pg_agg_plan::plan::abi::unnest::CSiftTwoBinPred as SiftTwoBinPredC;
 
 /// Direct live C-ABI export of `sift_f2_unnest_bin_mask` (`unnest/where.c`).
 ///

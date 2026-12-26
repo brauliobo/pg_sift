@@ -33,7 +33,9 @@ use crate::f2::storage::cube::scope::sift_scope_router_wants;
 use crate::f2::storage::l0::zone_verdict::{SiftZone, ZoneVerdict, sift_f2_zone_verdict};
 use crate::f2::storage::meta::daymask::sift_daymask_overlaps;
 use crate::f2::storage::part::pin_scan::sift_f2_exc_has;
-use crate::f2::storage::part::point_dir::ext::{sift_point_cands_next, sift_point_cands_rows};
+use crate::f2::storage::part::point_dir::candidates::{
+    sift_point_cands_next, sift_point_cands_rows,
+};
 use crate::host::sift_f2_pending_granule;
 use crate::host::{sift_f2_scan_bridge_granule_miss, sift_f2_scan_tid_granule_miss};
 

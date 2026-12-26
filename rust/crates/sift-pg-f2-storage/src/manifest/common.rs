@@ -420,9 +420,9 @@ pub use crate::abi::consts::SIFT_F2_SPLIT_LOCK_BLKNO;
 pub use crate::f2::consts::SIFT_COMPAT_PACK_OWNERS;
 pub const SIFT_FSM_BLKNO: u32 = 1;
 pub const SIFT_FSM_PAGE_HDR_SIZE: usize = 24;
-pub use crate::f2::consts::SIFT_L0_SLAB_MAGIC;
-pub const SIFT_PART_CHANGE: u32 = 0x51FA;
+pub use crate::abi::consts::SIFT_PART_CHANGE;
 pub use crate::abi::consts::SIFT_PART_TAIL_VER;
+pub use crate::f2::consts::SIFT_L0_SLAB_MAGIC;
 pub use crate::f2::consts::SIFT_WALK_EAGER;
 
 // Deduplicated domain structs.

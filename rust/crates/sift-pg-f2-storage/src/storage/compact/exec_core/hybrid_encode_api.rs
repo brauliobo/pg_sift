@@ -30,7 +30,7 @@ use super::hybrid_dict_api::{CSiftPartCodecs, sift_hybrid_encode_col_dcodes};
 use super::plan_api::sift_hybrid_lookup_encode;
 
 use crate::f2::storage::abi::consts::{
-    PG_FROZEN_XID, SIFT_AUX_SKIP_AGG_CAP, SIFT_FRAME_ROWS, SIFT_GDESC_HAS_PREAGG,
+    GRANULE_FRAME_ROWS, PG_FROZEN_XID, SIFT_AUX_SKIP_AGG_CAP, SIFT_GDESC_HAS_PREAGG,
     SIFT_GDESC_PREAGG_SKIP, SIFT_KEY_COLS_MAX, SIFT_TIER_COLD_L2,
 };
 
@@ -316,7 +316,7 @@ pub unsafe fn sift_hybrid_encode_slice(
             framed_large: rows.ncol_ids == 0
                 && meta_ok
                 && fmt_minor >= SIFT_F2_FMT_2_4
-                && cnt >= SIFT_FRAME_ROWS as i32 * 2,
+                && cnt >= GRANULE_FRAME_ROWS as i32 * 2,
             _pad2: [0; 6],
         };
         if !h.draft.is_null() && sift_col_lineage_write_allowed(h.rel) {

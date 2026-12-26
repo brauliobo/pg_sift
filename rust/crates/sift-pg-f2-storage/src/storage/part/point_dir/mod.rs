@@ -78,7 +78,7 @@ struct PointKey {
 use crate::f2::storage::build::hooks::{
     sift_f2d_str_cmp, sift_f2d_strinfo_append_try, sift_f2d_strinfo_data, sift_f2d_strinfo_len,
 };
-use crate::f2::storage::build::hooks_c::{
+use crate::f2::storage::build::metadata_hooks::{
     sift_f2d_col_def_is_wide, sift_f2d_col_def_net_lane, sift_f2d_granule_point_ints_try,
     sift_f2d_granule_point_strs_try, sift_f2d_limit_point_cols, sift_f2d_limit_point_comp,
     sift_f2d_strinfo_append_zeros_try,
@@ -515,5 +515,5 @@ pub unsafe extern "C" fn sift_rs_point_dir_build(
     })
 }
 
-pub mod ext;
-pub use ext::*;
+pub mod candidates;
+pub use candidates::*;

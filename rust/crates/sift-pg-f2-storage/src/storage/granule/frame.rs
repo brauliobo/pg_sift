@@ -10,8 +10,8 @@ use crate::f2::storage::abi::base::{
     sift_f2d_colz_available, sift_f2d_colz_bound, sift_f2d_colz_compress, sift_f2d_colz_decompress,
 };
 use crate::f2::storage::abi::granule::{
-    CChunk, CStringInfoData, SIFT_CFILT_ALL_TRUE, SIFT_CFILT_BITS, SIFT_CFILT_DENSE_WORDS,
-    SIFT_CFILT_UNSUPPORTED, SIFT_ENC_FRAMED, SIFT_FRAME_ROWS, maxalign64, sift_cc_close,
+    CChunk, CStringInfoData, GRANULE_FRAME_ROWS, SIFT_CFILT_ALL_TRUE, SIFT_CFILT_BITS,
+    SIFT_CFILT_DENSE_WORDS, SIFT_CFILT_UNSUPPORTED, SIFT_ENC_FRAMED, maxalign64, sift_cc_close,
     sift_f2d_gran_bss_decode_f8, sift_f2d_gran_bss_encode_f8, sift_f2d_gran_cc_blob_ints_try,
     sift_f2d_gran_cc_blob_open_try, sift_f2d_gran_cc_decode_strs_dict_try,
     sift_f2d_gran_cc_decode_strs_into_try, sift_f2d_gran_cc_strs_bytes_try,
@@ -67,8 +67,8 @@ unsafe fn frame_at(c: &CChunk, f: u32) -> Result<(*const u8, u32, c_int), sift_h
             ptr::read_unaligned(body.add(4).cast::<u32>()),
         )
     };
-    let expect_nf = (c.nnonnull as u32).div_ceil(SIFT_FRAME_ROWS);
-    if frame_rows != SIFT_FRAME_ROWS || nframes != expect_nf || f >= nframes {
+    let expect_nf = (c.nnonnull as u32).div_ceil(GRANULE_FRAME_ROWS);
+    if frame_rows != GRANULE_FRAME_ROWS || nframes != expect_nf || f >= nframes {
         return Err(corrupt_err(format!(
             "sift: a framed chunk of {} values has {nframes} frames of {frame_rows}",
             c.nnonnull
@@ -93,7 +93,7 @@ unsafe fn frame_at(c: &CChunk, f: u32) -> Result<(*const u8, u32, c_int), sift_h
             "sift: a frame of a framed chunk is past its end",
         ));
     }
-    let cnt = (SIFT_FRAME_ROWS as c_int).min(c.nnonnull - ((f * SIFT_FRAME_ROWS) as c_int));
+    let cnt = (GRANULE_FRAME_ROWS as c_int).min(c.nnonnull - ((f * GRANULE_FRAME_ROWS) as c_int));
     // SAFETY: `table + hi <= c.body_len`.
     Ok((unsafe { body.add((table + lo) as usize) }, hi - lo, cnt))
 }
@@ -130,7 +130,7 @@ pub(crate) unsafe fn sift_rs_frames_put(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
-        let nframes = (nn.max(0) as u32).div_ceil(SIFT_FRAME_ROWS);
+        let nframes = (nn.max(0) as u32).div_ceil(GRANULE_FRAME_ROWS);
         let mut off = vec![0u32; (nframes as usize) + 1];
         let mut frames = CStringInfoData {
             data: ptr::null_mut(),
@@ -145,8 +145,8 @@ pub(crate) unsafe fn sift_rs_frames_put(
         })?;
         let res = (|| -> Result<(), sift_host::SiftError> {
             for f in 0..nframes {
-                let start = (f * SIFT_FRAME_ROWS) as c_int;
-                let cnt = (SIFT_FRAME_ROWS as c_int).min(nn - start);
+                let start = (f * GRANULE_FRAME_ROWS) as c_int;
+                let cnt = (GRANULE_FRAME_ROWS as c_int).min(nn - start);
                 // SAFETY: invokes caller frame encoder callback.
                 unsafe { put_fn(&mut frames, start, cnt, arg) };
                 let mut peb = SiftErrBuf::zeroed();
@@ -157,7 +157,7 @@ pub(crate) unsafe fn sift_rs_frames_put(
                 }
                 off[(f as usize) + 1] = frames.len as u32;
             }
-            let hdr = [nframes, SIFT_FRAME_ROWS];
+            let hdr = [nframes, GRANULE_FRAME_ROWS];
             let table = maxalign64(u64::from(nframes + 1) * 4) as usize;
             let raw_tbl = ((nframes as usize) + 1) * 4;
             let mut aeb = SiftErrBuf::zeroed();
@@ -240,8 +240,8 @@ pub(crate) unsafe fn sift_rs_frames_strs(
         }
         // SAFETY: `c` is valid.
         let cr = unsafe { &*c };
-        let f0 = (k0 as u32) / SIFT_FRAME_ROWS;
-        let f1 = ((k1 - 1) as u32) / SIFT_FRAME_ROWS;
+        let f0 = (k0 as u32) / GRANULE_FRAME_ROWS;
+        let f1 = ((k1 - 1) as u32) / GRANULE_FRAME_ROWS;
         let mut total = 0u64;
         for f in f0..=f1 {
             // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
@@ -267,9 +267,9 @@ pub(crate) unsafe fn sift_rs_frames_strs(
             return Err(oom_err());
         }
         let mut at = 0u64;
-        let mut off = [0u32; (SIFT_FRAME_ROWS as usize) + 1];
+        let mut off = [0u32; (GRANULE_FRAME_ROWS as usize) + 1];
         for f in f0..=f1 {
-            let base = (f * SIFT_FRAME_ROWS) as c_int;
+            let base = (f * GRANULE_FRAME_ROWS) as c_int;
             // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
             let (blob, blen, cnt) = unsafe { frame_str_blob(cr, f)? };
             let mut deb = SiftErrBuf::zeroed();
@@ -329,8 +329,8 @@ pub(crate) unsafe fn sift_rs_frames_strs_sel(
         let islice = unsafe { slice::from_raw_parts(idx, cnt_n) };
         let mut i = 0usize;
         while i < cnt_n {
-            let frame = islice[i] / SIFT_FRAME_ROWS;
-            let base = frame * SIFT_FRAME_ROWS;
+            let frame = islice[i] / GRANULE_FRAME_ROWS;
+            let base = frame * GRANULE_FRAME_ROWS;
             let mut off: *mut u32 = ptr::null_mut();
             let mut bytes: *mut c_char = ptr::null_mut();
             let mut fcnt: c_int = 0;
@@ -342,7 +342,7 @@ pub(crate) unsafe fn sift_rs_frames_strs_sel(
                 return Err(err_from_buf(st, &eb));
             }
             let res = (|| -> Result<(), sift_host::SiftError> {
-                while i < cnt_n && islice[i] / SIFT_FRAME_ROWS == frame {
+                while i < cnt_n && islice[i] / GRANULE_FRAME_ROWS == frame {
                     let k = islice[i] - base;
                     if k >= fcnt as u32 {
                         return Err(corrupt_err("sift: a string rank is past its frame"));
@@ -497,12 +497,12 @@ unsafe fn for_each_frame_slice(
     if k1 <= k0 {
         return Ok(());
     }
-    let f0 = (k0 as u32) / SIFT_FRAME_ROWS;
-    let f1 = ((k1 - 1) as u32) / SIFT_FRAME_ROWS;
+    let f0 = (k0 as u32) / GRANULE_FRAME_ROWS;
+    let f1 = ((k1 - 1) as u32) / GRANULE_FRAME_ROWS;
     for fr in f0..=f1 {
         // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
         let (p, len, cnt) = unsafe { frame_at(cr, fr)? };
-        let base = (fr * SIFT_FRAME_ROWS) as c_int;
+        let base = (fr * GRANULE_FRAME_ROWS) as c_int;
         let lo = (k0 - base).max(0);
         let hi = (k1 - base).min(cnt);
         f(p, len, cnt, base, lo, hi)?;
@@ -606,17 +606,17 @@ pub(crate) unsafe fn sift_rs_frames_f8_sel(
         let nn = unsafe { (*c).nnonnull };
         // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
         let islice = unsafe { slice::from_raw_parts(idx, cnt_m) };
-        let mut fbuf = [0.0f64; SIFT_FRAME_ROWS as usize];
+        let mut fbuf = [0.0f64; GRANULE_FRAME_ROWS as usize];
         let mut i = 0usize;
         while i < cnt_m {
-            let frame = islice[i] / SIFT_FRAME_ROWS;
-            let base = (frame * SIFT_FRAME_ROWS) as c_int;
-            let cnt = (SIFT_FRAME_ROWS as c_int).min(nn - base);
+            let frame = islice[i] / GRANULE_FRAME_ROWS;
+            let base = (frame * GRANULE_FRAME_ROWS) as c_int;
+            let cnt = (GRANULE_FRAME_ROWS as c_int).min(nn - base);
             crate::guard::host_try(|eb| {
                 // SAFETY: decodes full frame `frame` into `fbuf`.
                 unsafe { sift_rs_frames_f8(c, base, base + cnt, fbuf.as_mut_ptr(), eb) }
             })?;
-            while i < cnt_m && islice[i] / SIFT_FRAME_ROWS == frame {
+            while i < cnt_m && islice[i] / GRANULE_FRAME_ROWS == frame {
                 let k = islice[i] - (base as u32);
                 if k >= cnt as u32 {
                     return Err(corrupt_err("sift: a double rank is past its frame"));
@@ -680,11 +680,11 @@ pub(crate) unsafe fn sift_rs_frames_ints_sel(
         let cr = unsafe { &*c };
         // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
         let islice = unsafe { slice::from_raw_parts(idx, cnt_m) };
-        let mut fbuf = [0i64; SIFT_FRAME_ROWS as usize];
+        let mut fbuf = [0i64; GRANULE_FRAME_ROWS as usize];
         let mut i = 0usize;
         while i < cnt_m {
-            let frame = islice[i] / SIFT_FRAME_ROWS;
-            let base = frame * SIFT_FRAME_ROWS;
+            let frame = islice[i] / GRANULE_FRAME_ROWS;
+            let base = frame * GRANULE_FRAME_ROWS;
             // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
             let (p, len, cnt) = unsafe { frame_at(cr, frame)? };
             crate::guard::host_try(|eb| {
@@ -701,7 +701,7 @@ pub(crate) unsafe fn sift_rs_frames_ints_sel(
                     )
                 }
             })?;
-            while i < cnt_m && islice[i] / SIFT_FRAME_ROWS == frame {
+            while i < cnt_m && islice[i] / GRANULE_FRAME_ROWS == frame {
                 let k = islice[i] - base;
                 if k >= cnt as u32 {
                     return Err(corrupt_err("sift: an integer rank is past its frame"));
@@ -731,7 +731,7 @@ pub(crate) unsafe fn sift_rs_frames_int_filter(
         // SAFETY: `c` is valid.
         let cr = unsafe { &*c };
         let nn = cr.nnonnull as u32;
-        let nframes = nn.div_ceil(SIFT_FRAME_ROWS);
+        let nframes = nn.div_ceil(GRANULE_FRAME_ROWS);
         let total_words = nn.div_ceil(64) as usize;
         // SAFETY: zeroes `dense` output bitmap.
         unsafe { ptr::write_bytes(dense, 0, total_words) };
@@ -741,7 +741,7 @@ pub(crate) unsafe fn sift_rs_frames_int_filter(
         unsafe { sift_f2d_gran_cfilt_framed_begin() };
         let res = (|| -> Result<(), sift_host::SiftError> {
             for f in 0..nframes {
-                let base = f * SIFT_FRAME_ROWS;
+                let base = f * GRANULE_FRAME_ROWS;
                 let w0 = (base >> 6) as usize;
                 // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
                 let (p, len, cnt) = unsafe { frame_at(cr, f)? };

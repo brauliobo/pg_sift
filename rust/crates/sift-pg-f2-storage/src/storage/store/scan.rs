@@ -10,7 +10,7 @@ use crate::f2::storage::abi::base::CColPred;
 use crate::f2::storage::abi::structs::{
     CSiftF2PartPin, CSiftF2Store, CSiftPartDesc, CSiftPartTailView, CSiftPartitionEntry,
 };
-use crate::f2::storage::build::scan::types::CSiftF2Batch;
+use crate::f2::storage::build::scan::types::CScanBatchView;
 use crate::f2::storage::l0::zone_verdict::{ZoneVerdict, sift_f2_zone_verdict};
 use crate::f2::storage::part::prune::{sift_f2_entry_overlaps, sift_f2_part_overlaps};
 use crate::host::{CSiftStoreTimeWindow, sift_store_gen_skipped, sift_store_time_may_hold};
@@ -589,7 +589,7 @@ pub unsafe fn sift_f2_store_zones_exclude(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_store_part_next(
     p: *mut CSiftStorePart,
-    b: *mut CSiftF2Batch,
+    b: *mut CScanBatchView,
 ) -> bool {
     run_store(ptr::null_mut(), false, || store_part_next_impl(p, b))
 }
@@ -718,7 +718,7 @@ pub unsafe extern "C" fn sift_f2_store_scan_sink(
                     store_op(31, &mut sr)?;
                 }
                 let parts_buf = pg_list_ptrs::<CSiftStorePart>(run)?;
-                let mut b = MaybeUninit::<CSiftF2Batch>::zeroed();
+                let mut b = MaybeUninit::<CScanBatchView>::zeroed();
                 for p in parts_buf {
                     while store_part_next_impl(p, b.as_mut_ptr())? {
                         pg_invoke_sink(sink, sink_arg, b.as_ptr())?;
@@ -842,7 +842,7 @@ pub unsafe extern "C" fn sift_f2_store_scan_morsel(
             let g0 = rref.g_base + first;
             let g1 = g0 + n;
             let _ = pg_prefetch_op(1, p.cast(), u64::from(g0), u64::from(g1))?;
-            let mut b = MaybeUninit::<CSiftF2Batch>::zeroed();
+            let mut b = MaybeUninit::<CScanBatchView>::zeroed();
             for g in g0..g1 {
                 pg_check_interrupts()?;
                 if !unsafe { (*p).remote_pf.is_null() } {

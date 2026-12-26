@@ -1,7 +1,7 @@
 //! Pure-Rust preagg index spec builder replacing non-PG-AST logic previously
 //! in `src/host_pg/f2_preagg_pg_spec.c`.
 
-use crate::f2::preagg::inline_compat::preagg_inputs_att_bloom as sift_preagg_inputs_att_bloom;
+use crate::f2::preagg::part_helpers::preagg_inputs_att_bloom as sift_preagg_inputs_att_bloom;
 use crate::f2::preagg::path::sift_preagg_dimension_kind;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::{offset_of, size_of};
@@ -36,7 +36,7 @@ use crate::f2::preagg::common::{
 };
 
 #[repr(C)]
-#[derive(Copy, Clone)]
+#[derive(Copy, Clone, Debug)]
 pub struct CPreaggPathMeasure {
     pub name: *const c_char,
     pub fn_kind: c_int,
@@ -46,7 +46,7 @@ pub struct CPreaggPathMeasure {
 const _: () = assert!(size_of::<CPreaggPathMeasure>() == 16);
 
 #[repr(C)]
-#[derive(Copy, Clone)]
+#[derive(Copy, Clone, Debug)]
 pub struct CPreaggPathSpec {
     pub unnest: *const c_char,
     pub dims: *const *const c_char,
@@ -66,7 +66,7 @@ const _: () = assert!(size_of::<CPreaggPathSpec>() == 88);
 const _: () = assert!(offset_of!(CPreaggPathSpec, list_lookup) == 80);
 
 #[repr(C)]
-#[derive(Copy, Clone)]
+#[derive(Copy, Clone, Debug)]
 pub struct CPreaggPaths {
     pub group: c_int,
     pub dim: [c_int; SIFT_PREAGG_MAX_DIMS],

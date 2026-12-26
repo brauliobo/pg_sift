@@ -37,9 +37,10 @@ pub use crate::f2::consts::{SIFT_DICT_KIND_FSST, SIFT_DICT_KIND_STR};
 pub use crate::f2::storage::abi::consts::{
     SIFT_DICT_KIND_ZSTD, SIFT_DICTS_CHUNK, SIFT_GRANULE_MAGIC,
 };
-pub const SIFT_ZSTD_DICT_MIN_BYTES: u64 = 1024;
+pub const MIN_ZSTD_DICTIONARY_BYTES: u64 =
+    sift_pg_base::abi::consts_shared::SIFT_ZSTD_DICT_MIN_BYTES as u64;
 #[allow(unused_imports)]
-pub use crate::f2::consts::SIFT_FRAME_ROWS;
+pub use crate::f2::consts::GRANULE_FRAME_ROWS;
 pub use crate::f2::consts::SIFT_ZSTD_DICT_MAX_BYTES;
 pub use crate::f2::storage::abi::consts::SIFT_ENC_FRAMED;
 pub use crate::f2::storage::abi::consts::SIFT_GDESC_ALL_FROZEN;

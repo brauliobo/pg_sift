@@ -29,7 +29,7 @@ use crate::f2::storage::abi::structs::{
 };
 use crate::f2::storage::common::pg_rs_call;
 use crate::f2::storage::compact::core::{sift_compact_dead_l0, sift_compact_l0_crowded_count};
-use crate::f2::storage::compact::exec_core::ext::sift_compact_neighbours_due;
+use crate::f2::storage::compact::exec_core::part_io::sift_compact_neighbours_due;
 use crate::f2::storage::compact::vac_orch::{
     CSiftMaintCursor, CW14MaintStepIn, sift_rs_vac_maint_step, sift_rs_vac_note_flushes,
     sift_rs_vac_policy_and_job,
@@ -51,11 +51,11 @@ use super::vac_req_plan_api::{
 use super::vac_run_api::{CSiftColMeta, sift_f2_fold_due_raw};
 
 pub(crate) use crate::f2::consts::SIFT_MK_SLAB_FLUSH;
-pub(crate) const SIFT_MK_PEND_DEL_FOLD: c_int = 2;
+pub(crate) use sift_f2_compact::vac_orch::SIFT_MK_PEND_DEL_FOLD;
 
 pub(crate) use crate::f2::consts::SIFT_MK_COMPACT_PART;
-pub(crate) const SIFT_MK_MERGE_PART: c_int = 7;
 pub use crate::f2::storage::abi::consts::SIFT_MK_TAIL_SHRINK;
+pub(crate) use sift_f2_compact::vac_orch::SIFT_MK_MERGE_PART;
 pub(crate) const SIFT_MK_TRACK_SEAL: c_int = 9;
 pub(crate) use crate::abi::consts::{SIFT_TIER_P0, SIFT_TIER_P1, SIFT_TIER_P2};
 #[cfg(feature = "testing")]
@@ -70,7 +70,7 @@ pub use crate::f2::storage::abi::consts::{
 };
 
 pub use crate::f2::consts::SIFT_MSTEP_DONE;
-pub(crate) const SIFT_JOB_MERGE: c_int = 2;
+pub(crate) use sift_f2_compact::vac_orch::SIFT_JOB_MERGE;
 
 /// C-ABI mirror of `SiftMaintClaim` (`src/core/maint/sched.h`, 192 bytes).
 #[repr(C)]

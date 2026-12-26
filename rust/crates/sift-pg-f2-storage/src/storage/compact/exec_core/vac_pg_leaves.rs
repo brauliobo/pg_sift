@@ -23,8 +23,8 @@ use crate::f2::storage::compact::exec_core::vac_maint_api::{
     CSiftMaintClaim, SIFT_MK_COMPACT_L2, SIFT_MK_COMPACT_PART, SIFT_TIER_P2,
 };
 use crate::f2::storage::tier::policy::{
-    CSiftTierPolicy, CSiftTtlPolicy, ERRCODE_FEATURE_NOT_SUPPORTED, ERRCODE_INVALID_PARAM,
-    ERRCODE_NOT_NULL, ERRCODE_WRONG_OBJECT_TYPE, PG_ERROR, pg_ereport,
+    CSiftTierPolicy, CSiftTtlPolicy, ERRCODE_NOT_NULL, PG_ERROR, POLICY_INVALID_PARAMETER,
+    POLICY_UNSUPPORTED, WRONG_OBJECT_SQLSTATE, pg_ereport,
 };
 
 use crate::f2::storage::abi::consts::SIFT_FORMAT2_MAJOR;
@@ -216,7 +216,7 @@ pub unsafe extern "C" fn sift_rs_drop_parts_before(
         if cutoff == i64::MIN || cutoff == i64::MAX {
             return pg_ereport(
                 PG_ERROR,
-                ERRCODE_INVALID_PARAM,
+                POLICY_INVALID_PARAMETER,
                 "cutoff must be a finite timestamp",
                 None,
             );
@@ -251,7 +251,7 @@ pub unsafe extern "C" fn sift_rs_drop_parts_before(
         if is_idx {
             return pg_ereport(
                 PG_ERROR,
-                ERRCODE_FEATURE_NOT_SUPPORTED,
+                POLICY_UNSUPPORTED,
                 &format!(
                     "\"{rname}\" is an index: dropping its parts would leave it without rows its table keeps"
                 ),
@@ -263,7 +263,7 @@ pub unsafe extern "C" fn sift_rs_drop_parts_before(
         if !is_tbl {
             return pg_ereport(
                 PG_ERROR,
-                ERRCODE_WRONG_OBJECT_TYPE,
+                WRONG_OBJECT_SQLSTATE,
                 &format!("\"{rname}\" is not a sift_table"),
                 None,
             );
@@ -271,7 +271,7 @@ pub unsafe extern "C" fn sift_rs_drop_parts_before(
         if major != SIFT_FORMAT2_MAJOR {
             return pg_ereport(
                 PG_ERROR,
-                ERRCODE_FEATURE_NOT_SUPPORTED,
+                POLICY_UNSUPPORTED,
                 &format!(
                     "\"{rname}\" is a Format 1 sift_table: dropping its parts needs Format 2.0"
                 ),
@@ -282,7 +282,7 @@ pub unsafe extern "C" fn sift_rs_drop_parts_before(
         if in_pub {
             return pg_ereport(
                 PG_ERROR,
-                ERRCODE_FEATURE_NOT_SUPPORTED,
+                POLICY_UNSUPPORTED,
                 &format!(
                     "\"{rname}\" is in a logical publication: its subscribers would keep the rows of the dropped parts"
                 ),
@@ -307,7 +307,7 @@ pub unsafe extern "C" fn sift_rs_drop_parts_before(
         if name_ptr.is_null() && leaf0 < 0 {
             return pg_ereport(
                 PG_ERROR,
-                ERRCODE_FEATURE_NOT_SUPPORTED,
+                POLICY_UNSUPPORTED,
                 &format!("\"{rname}\" has no date or timestamp column to age its parts by"),
                 Some(
                     "Declare a NOT NULL date or timestamp column, or name one of the time columns of the table.",
@@ -355,7 +355,7 @@ pub unsafe extern "C" fn sift_rs_drop_parts_before(
         if attno == 0 || slot < 0 {
             return pg_ereport(
                 PG_ERROR,
-                ERRCODE_INVALID_PARAM,
+                POLICY_INVALID_PARAMETER,
                 &format!("\"{cname}\" is not a time column of \"{rname}\""),
                 Some(
                     "The retention runs on one of the first date or timestamp columns of the table (those of key_order first).",
@@ -579,7 +579,7 @@ pub unsafe extern "C" fn sift_rs_test_f2_maint_enqueue_part(
         if part_id == 0 || !matches!(kind, 1 | 2 | 3 | 11 | 13) {
             pg_ereport(
                 PG_ERROR,
-                ERRCODE_INVALID_PARAM,
+                POLICY_INVALID_PARAMETER,
                 &format!("kind {kind} does not run on one partition"),
                 None,
             )?;
@@ -610,7 +610,7 @@ pub unsafe extern "C" fn sift_rs_test_f2_maint_enqueue_part(
             };
             pg_ereport(
                 PG_ERROR,
-                ERRCODE_INVALID_PARAM,
+                POLICY_INVALID_PARAMETER,
                 &format!(
                     "the key leads to partition {} of \"{rname}\", not {part_id}",
                     e.part_id

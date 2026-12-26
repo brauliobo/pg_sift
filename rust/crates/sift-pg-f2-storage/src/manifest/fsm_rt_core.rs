@@ -24,7 +24,7 @@ use crate::f2::manifest::fsm_alloc::{
     sift_rs_fsm_alloc_stream_locked, sift_rs_fsm_push_free_run,
 };
 use crate::f2::manifest::fsm_core::{sift_fsm_list_page_ok, sift_fsm_queue_summarize};
-use crate::f2::manifest::fsm_ops_ext::{
+use crate::f2::manifest::fsm_page_ops::{
     sift_fsm_root_seal, sift_rs_fsm_check_root, sift_rs_fsm_high_water_check,
     sift_rs_fsm_init_list_page, sift_rs_fsm_pop_list_head,
 };

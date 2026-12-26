@@ -76,7 +76,7 @@ pub(crate) struct CDimReader {
     pub pphys: i32,
 }
 
-pub(crate) use super::w6_structs::CScopeBuildSpec;
+pub(crate) use super::store_abi::CScopeBuildSpec;
 
 const _: () = {
     assert!(size_of::<CDimReader>() == 64);

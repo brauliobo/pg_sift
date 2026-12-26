@@ -19,7 +19,7 @@ use crate::f2::storage::abi::base::{
 };
 use crate::f2::storage::abi::structs::{CSiftPartDesc, CSiftPartitionEntry};
 use crate::f2::storage::compact::exec::CSiftCompactResult;
-use crate::f2::storage::compact::exec_core::ext::{
+use crate::f2::storage::compact::exec_core::part_io::{
     sift_compact_release_outputs_dv, sift_compact_release_outputs_quiet,
 };
 use crate::f2::storage::compact::xform_batch::sift_transform_draft_free;

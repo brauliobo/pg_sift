@@ -13,7 +13,7 @@ use super::spill_handoff::CSiftScopePoolBudget;
 use crate::ffi_guard;
 
 use sift_abi::pg::BLCKSZ;
-const SIFT_MEM_SOFT_PCT: u64 = 80;
+use sift_pg_agg_plan::plan::maint::inspect::SIFT_MEM_SOFT_PCT;
 const SIFT_SCOPE_DUE_MAX_ROWS: u64 = 2_000_000;
 use crate::f2::consts::SIFT_SCOPE_DUE_PAIR_EDITS;
 use crate::f2::scope::common::{SIFT_SCOPE_FRESH, SIFT_SCOPE_OVERLAY_MAX_PAIR_EDITS};

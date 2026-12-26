@@ -14,9 +14,9 @@ use sift_pg_base::pg::frame::pg_rs_call;
 
 pub use crate::abi::consts::{BUFFER_LOCK_EXCLUSIVE, BUFFER_LOCK_SHARE, GENERIC_XLOG_FULL_IMAGE};
 
-pub use crate::f2::consts::MAX_GENERIC_XLOG_PAGES;
+pub const XLOG_PAGE_LIMIT: i32 = sift_f2_wire::page::MAX_GENERIC_XLOG_PAGES as i32;
 pub use crate::f2::manifest::common::SIFT_FSM_BLKNO;
-pub const SIFT_PT_FSM_META: u16 = SiftPageType::FsmMeta as u16;
+pub use sift_host::page_guard::SIFT_PT_FSM_META;
 pub const SIFT_PT_FSM_PAGE: u16 = SiftPageType::FsmPage as u16;
 
 pub use crate::f2::consts::SIFT_PT_FSM_SLABS;

@@ -40,7 +40,7 @@ use crate::f2::storage::build::hooks::{
     sift_f2d_epoch_of, sift_f2d_mf_read_parts_try, sift_f2d_part_lock_release,
     sift_f2d_stage_cursor_advance_try, sift_f2d_stage_cursor_cmp_tail, sift_f2d_tier_refs_find,
 };
-use crate::f2::storage::build::hooks_c::sift_f2d_mf_read_all_entries_try;
+use crate::f2::storage::build::metadata_hooks::sift_f2d_mf_read_all_entries_try;
 
 use crate::f2::storage::root::stor_pg::{
     sift_f2d_anchor_lru_evict, sift_f2d_anchor_lru_get, sift_f2d_anchor_lru_put,

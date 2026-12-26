@@ -19,7 +19,7 @@ unsafe fn sift_dv_read(
 unsafe fn f2t_dir_rows(rel: *mut c_void, p: *const CPart) -> *mut u16 {
     unsafe { crate::host::f2t_dir_rows(rel, p.cast()) }
 }
-use crate::f2::preagg::inline_compat::excl_union_u16 as sift_excl_union_u16;
+use crate::f2::preagg::part_helpers::excl_union_u16 as sift_excl_union_u16;
 use crate::host::sift_dv_granule;
 use crate::host::sift_granule_part_dict;
 use core::ffi::{c_char, c_int, c_void};
@@ -84,7 +84,7 @@ const fn sift_preagg_delta_ok(nrows: u32, ndead: u32) -> bool {
 }
 
 #[repr(C)]
-#[derive(Copy, Clone, Default)]
+#[derive(Copy, Clone, Default, Debug)]
 pub struct CCheckTally {
     pub parts: c_int,
     pub with_preagg: c_int,
@@ -98,7 +98,7 @@ pub struct CCheckTally {
 }
 
 #[repr(C)]
-#[derive(Copy, Clone, Default)]
+#[derive(Copy, Clone, Default, Debug)]
 pub struct CPreaggTally {
     pub granules: c_int,
     pub with_dead: c_int,
@@ -110,7 +110,7 @@ pub struct CPreaggTally {
 }
 
 #[repr(C)]
-#[derive(Copy, Clone, Default)]
+#[derive(Copy, Clone, Default, Debug)]
 pub struct CPreaggIndexArg {
     pub tally: CPreaggTally,
     pub nparts: c_int,
@@ -118,7 +118,7 @@ pub struct CPreaggIndexArg {
 }
 
 #[repr(C)]
-#[derive(Copy, Clone, Default)]
+#[derive(Copy, Clone, Default, Debug)]
 pub struct CExclTally {
     pub granules: c_int,
     pub with_excl: c_int,
@@ -132,7 +132,7 @@ pub struct CExclTally {
 }
 
 #[repr(C)]
-#[derive(Copy, Clone, Default)]
+#[derive(Copy, Clone, Default, Debug)]
 pub struct CPreaggExclArg {
     pub tally: CExclTally,
     pub dim: c_int,

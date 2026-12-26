@@ -551,7 +551,7 @@ fn dv_write_streams_body_impl(
         gen_id: 0,
         part_id: 0,
         _pad2: 0,
-    }; MAX_GENERIC_XLOG_PAGES as usize];
+    }; MAX_GENERIC_XLOG_PAGES];
     let mut nq = 0usize;
     let flush_q = |q: &[CDvQPage], nq: &mut usize| -> Result<(), SiftError> {
         if *nq > 0 {
@@ -661,7 +661,7 @@ fn dv_write_streams_body_impl(
                     } else {
                         0
                     };
-                    if nq == MAX_GENERIC_XLOG_PAGES as usize {
+                    if nq == MAX_GENERIC_XLOG_PAGES {
                         flush_q(&q, &mut nq)?;
                     }
                     q[nq] = page(ext.start + p, from as usize, chunk);
@@ -699,7 +699,7 @@ fn dv_write_streams_body_impl(
             for p in 0..capacity {
                 let from = (len as u64).min(payload_bytes(p as u64)) as u32;
                 let chunk = ((len - from) as u64).min(SIFT_PAGE_PAYLOAD as u64) as u32;
-                if nq == MAX_GENERIC_XLOG_PAGES as usize {
+                if nq == MAX_GENERIC_XLOG_PAGES {
                     flush_q(&q, &mut nq)?;
                 }
                 q[nq] = page(ext.start + p, from as usize, chunk);

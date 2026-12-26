@@ -9,7 +9,8 @@ pub mod col_delta;
 pub mod common;
 #[cfg(feature = "host-pg")]
 pub mod compact;
-pub mod compat;
+pub mod storage_exports;
+pub use storage_exports as compat;
 pub mod cube;
 #[cfg(feature = "host-pg")]
 pub mod derived;

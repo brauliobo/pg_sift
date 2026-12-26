@@ -61,7 +61,7 @@ pub struct ScopeMergeState {
     spilled: bool,
 }
 
-pub(crate) use crate::f2::scope::exec::run::r3_compat::*;
+pub(crate) use crate::f2::scope::exec::run::execution_host::*;
 
 fn encode_payload(
     nmeas: usize,

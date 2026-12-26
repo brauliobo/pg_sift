@@ -64,7 +64,7 @@ unsafe fn sift_manifest_walk_partitions(
 ) -> bool {
     unsafe { crate::host::sift_manifest_walk_partitions(walk.cast(), cb as *const c_void, arg) }
 }
-use crate::f2::preagg::inline_compat::pg_memctx_switch as MemoryContextSwitchTo;
+use crate::f2::preagg::part_helpers::pg_memctx_switch as MemoryContextSwitchTo;
 use crate::host::sift_bsort_end;
 #[cfg(feature = "testing")]
 use crate::host::sift_bsort_spilled;
@@ -107,7 +107,7 @@ const LEDGER_BYTES: usize = 104 * 1024;
 const SIFT_MEM_MIN_SORT_BYTES: usize = 64 * 1024;
 
 #[repr(C)]
-#[derive(Copy, Clone, Default)]
+#[derive(Copy, Clone, Default, Debug)]
 pub struct CSpoolRef {
     pub len: u64,
     pub mem: u64,
@@ -117,7 +117,7 @@ pub struct CSpoolRef {
 const _: () = assert!(size_of::<CSpoolRef>() == 24);
 
 #[repr(C)]
-#[derive(Copy, Clone)]
+#[derive(Copy, Clone, Debug)]
 pub struct CClaim {
     pub source: SiftDerivedSourcePart,
     pub first: u32,
@@ -130,6 +130,7 @@ pub struct CClaim {
 }
 
 #[repr(C)]
+#[derive(Debug)]
 pub struct CClaimWindow {
     pub common: [u8; 44],
     pub base: u32,
@@ -153,6 +154,7 @@ const _: () = assert!(offset_of!(CClaimWindow, n) == 172);
 const _: () = assert!(offset_of!(CClaimWindow, claims) == 176);
 
 #[repr(C)]
+#[derive(Debug)]
 pub struct CParticipant {
     pub heap: *mut c_void,
     pub index: *mut c_void,
@@ -169,6 +171,7 @@ pub struct CParticipant {
 }
 
 #[repr(C)]
+#[derive(Debug)]
 pub struct CSchedule {
     pub leader: CParticipant,
     pub build: *mut SiftDerivedBuildPrefix,

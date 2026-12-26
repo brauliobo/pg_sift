@@ -3,7 +3,7 @@
 
 use core::cell::RefCell;
 use core::ffi::{c_int, c_void};
-use core::mem::{size_of, zeroed};
+use core::mem::size_of;
 use core::ptr;
 use std::collections::HashMap;
 
@@ -510,8 +510,7 @@ pub unsafe extern "C" fn sift_test_tid_index_new(ends: *const u64, n: u32) -> *m
     let mut tree_max = vec![0u64; tree_leaves as usize * 2];
     fill_tid_slots_tree(&slots, tree_leaves, &mut tree_max);
     let ix = TidIndex {
-        // SAFETY: POD.
-        locator: unsafe { zeroed() },
+        locator: CRelFileLocator::default(),
         relid: 0,
         relhash: 0,
         manifest_version: 0,

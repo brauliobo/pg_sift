@@ -16,7 +16,7 @@ pub(crate) unsafe fn sift_part_in_memory(
 }
 pub(crate) use crate::f2::preagg::api::build_idx::sift_part_write;
 use crate::f2::preagg::api::engine_v2::{sift_preagg_dist_span_read, sift_preagg_gran_dist_read};
-pub(super) use crate::f2::preagg::inline_compat::{
+pub(super) use crate::f2::preagg::part_helpers::{
     part_buf_append as sift_part_buf_append, pg_memctx_switch as MemoryContextSwitchTo,
     preagg_patch_points as sift_preagg_patch_points, sift_host_stat_add as sift_stat_add,
 };

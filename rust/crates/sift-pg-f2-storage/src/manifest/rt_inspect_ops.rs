@@ -232,8 +232,8 @@ fn tally_one_partition(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f2_fill(
     row: *mut c_void,
-    r: *const CSiftApiRel,
-    sp: *const CSiftApiSpace,
+    r: *const CInspectRelation,
+    sp: *const CInspectSpace,
 ) {
     let rel = unsafe { (*r).rel };
     let space = unsafe { &*sp };
@@ -341,8 +341,8 @@ fn read_shape(rel: *mut c_void) -> Result<(u64, CSiftF2Counts, i64), SiftError> 
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f2_maintain(
-    r: *const CSiftApiRel,
-    res: *mut CMaintainResult,
+    r: *const CInspectRelation,
+    res: *mut CManifestMaintainResult,
     force: bool,
 ) {
     let rel_info = unsafe { &*r };

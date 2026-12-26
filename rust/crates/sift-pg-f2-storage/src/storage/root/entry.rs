@@ -68,7 +68,7 @@ use crate::f2::storage::build::hooks::{
     sift_f2d_part_sec_len_try, sift_f2d_part_secdir_of, sift_f2d_pdel_idx_chain,
     sift_f2d_pend_del_read_live_try,
 };
-use crate::f2::storage::build::hooks_b::{
+use crate::f2::storage::build::pruning_hooks::{
     sift_f2d_check_l0_try, sift_f2d_check_objects_try, sift_f2d_key_trusted_gen_read,
     sift_f2d_part_pd_head_try,
 };

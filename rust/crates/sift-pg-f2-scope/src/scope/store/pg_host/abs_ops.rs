@@ -18,14 +18,14 @@ use sift_pg_base::abi::sift_types::CSiftPartDesc;
 use super::super::INVALID_BLOCK_NUMBER;
 use super::super::store_structs::CSiftPart;
 use super::super::structs::{CScopeDv, CScopeDvGran};
-use super::leaves_a::{
+use super::part_manifest::sift_pg_w5a_part_granule_dir;
+use super::phase_stats::{
     sift_pg_manifest_read_parts, sift_pg_scope_njournals, sift_pg_scope_spec_at,
 };
-use super::leaves_b::sift_pg_w5a_part_granule_dir;
 use super::{F2ScopeArgs, host_try_copy, pg_a, pg_b, sift_f2s_phase_visit};
 
 pub(super) use crate::abi::consts::SIFT_CD_ATT_TID_REMAP;
-pub(super) const SIFT_POINT_ROWS_MAX: u32 = 2048;
+pub(super) const MAX_POINT_ROWS: u32 = sift_pg_base::abi::consts_shared::SIFT_POINT_ROWS_MAX as u32;
 
 pub(super) use crate::f2::consts::COLOP_IN;
 

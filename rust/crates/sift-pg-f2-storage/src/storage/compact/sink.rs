@@ -23,7 +23,7 @@ use crate::f2::storage::compact::core::SiftCompactMerge;
 use crate::f2::storage::compact::corr_row::{CCorrRowBuf, sift_corr_row_attach_draft};
 use crate::f2::storage::compact::dict::{CDictMerge, sift_dict_merge_finish};
 use crate::f2::storage::compact::exec::{CSiftCompactDeletes, CSiftCompactResult};
-use crate::f2::storage::compact::exec_core::ext::sift_compact_open_input;
+use crate::f2::storage::compact::exec_core::part_io::sift_compact_open_input;
 use crate::f2::storage::compact::exec_core::pg_try::{
     CSiftCompactIn, SIFT_MAX_PART_LEVEL, pg_try, pg_try_void, sift_f2c_compact_visit,
 };
@@ -152,7 +152,6 @@ pub(crate) struct CompactOnlineState {
     pub nout: c_int,
     pub parts: *mut CSiftPartDesc,
     pub nparts: c_int,
-    pub by_gen: [u8; 32],
     pub rel_ext: *mut CExtent,
     pub nrel: c_int,
     pub unsettled: CSiftCompactDeletes,

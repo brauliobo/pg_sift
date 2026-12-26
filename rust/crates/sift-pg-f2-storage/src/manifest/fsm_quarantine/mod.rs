@@ -30,7 +30,7 @@ use crate::f2::manifest::fsm_check::{
     sift_rs_fsm_effective_high_water, sift_rs_fsm_stats_fast, sift_rs_fsm_tail_blocks_and_slab,
 };
 use crate::f2::manifest::fsm_core::{sift_fsm_quarantine_note, sift_fsm_queue_summarize};
-use crate::f2::manifest::fsm_rt_r3::{
+use crate::f2::manifest::fsm_tree::{
     peek_root, peek_struct_head, read_list_page_copy, read_meta_hw, write_tree,
 };
 use crate::f2::manifest::pg_io::{
@@ -46,11 +46,12 @@ const SIFT_FSM_CLASS_QUEUE: c_int = sift_f2_fsm::wire::SIFT_FSM_CLASS_QUEUE as c
 use crate::f2::manifest::common::SIFT_FSM_PAGE_HDR_SIZE;
 
 // SiftShrinkBlock enum values
-pub(crate) const SIFT_SHRINK_OPEN: c_int = 0;
+pub(crate) const SHRINK_STILL_OPEN: c_int =
+    sift_pg_base::abi::consts_shared::SIFT_SHRINK_OPEN as c_int;
 
-pub(crate) use crate::f2::consts::SIFT_SHRINK_STANDBY;
+pub(crate) use crate::f2::consts::SHRINK_ON_STANDBY;
 
-pub(crate) use crate::f2::consts::SIFT_SHRINK_LOCK;
+pub(crate) use crate::f2::consts::SHRINK_LOCK_BUSY;
 
 pub use crate::f2::manifest::common::CSiftFsmPageHdr;
 

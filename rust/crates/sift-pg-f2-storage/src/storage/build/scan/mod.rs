@@ -30,11 +30,11 @@ use crate::f2::storage::abi::structs::{
 };
 use crate::f2::storage::build::proj_scan::CF2Bound;
 use crate::f2::storage::build::scan::types::{
-    COLOP_EQ, COLOP_IN, COLOP_PREFIX, CPartPreds, CScanOp, CScanPgInfo, CSiftCfiltPred,
-    CSiftF2Batch, CSiftLazyGranule, FLG_HAS_SINK, FLG_RECHECK_ALL, FLG_TIDS_UNNEEDED, GSTAT_DIRTY,
-    SIFT_CFILT_WORDS, SIFT_COLOP_EXT_BASE, SIFT_DV_MASK_WORDS, SIFT_POINT_ROWS_MAX, STAT_EXACT,
-    STAT_RECHECK, V_MAYBE, load_chunks_and_stat, load_dead_mask, pg_op, sift_scan_pg_gran_stat,
-    sift_scan_pg_misc_cb, sift_scan_pg_set, sift_scan_pg_stat,
+    COLOP_EQ, COLOP_IN, COLOP_PREFIX, CPartPreds, CScanBatchView, CScanOp, CScanPgInfo,
+    CSiftCfiltPred, CSiftLazyGranule, FLG_HAS_SINK, FLG_RECHECK_ALL, FLG_TIDS_UNNEEDED,
+    GSTAT_DIRTY, SIFT_CFILT_WORDS, SIFT_COLOP_EXT_BASE, SIFT_DV_MASK_WORDS, SIFT_POINT_ROWS_MAX,
+    STAT_EXACT, STAT_RECHECK, V_MAYBE, load_chunks_and_stat, load_dead_mask, pg_op,
+    sift_scan_pg_gran_stat, sift_scan_pg_misc_cb, sift_scan_pg_set, sift_scan_pg_stat,
 };
 use crate::f2::storage::col_delta::{CPlanSnapshotPrefix, run_pg, run_pg_out, sift_cd_pg_mcxt_op};
 use crate::f2::storage::common::pg_alloc_cur;
@@ -171,7 +171,7 @@ pub(crate) unsafe fn scan_sink_bitmap_impl(
     let nc = unsafe { (*schema).ncols }.max(0) as usize;
     let views = pg_alloc_cur(nc.max(1) * size_of::<CColView>(), true)?.cast::<CColView>();
     let info = unsafe { CScanPgInfo::load(s) };
-    let mut batch = CSiftF2Batch {
+    let mut batch = CScanBatchView {
         views,
         tid: ptr::null(),
         live: live.as_ptr(),

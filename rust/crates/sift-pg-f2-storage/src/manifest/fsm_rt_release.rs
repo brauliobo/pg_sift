@@ -13,7 +13,7 @@ use crate::f2::manifest::fsm_check::{
     sift_rs_fsm_check, sift_rs_fsm_quarantine_backpressure_eval, sift_rs_fsm_rehome_cut,
 };
 use crate::f2::manifest::fsm_core::sift_fsm_class_floor;
-use crate::f2::manifest::fsm_ops_ext::sift_fsm_root_seal;
+use crate::f2::manifest::fsm_page_ops::sift_fsm_root_seal;
 use crate::f2::manifest::fsm_rehome_coalesce::sift_fsm_meta_move_active;
 use crate::f2::manifest::fsm_release_guard::sift_rs_fsm_release_guard;
 use crate::f2::manifest::fsm_rt_core::{
@@ -58,9 +58,9 @@ use crate::f2::manifest::fsm_rt_slab::grow_meta_inner;
 use crate::f2::manifest::fsm_rt_sweep::{sift_fsm_note_orphans, sift_fsm_swept_clean_forget};
 use crate::f2::manifest::fsm_slab_sweep::{CRsRelLocator, sift_fsm_chain_memo_forget};
 use crate::f2::manifest::pg_io::{
-    BUFFER_LOCK_EXCLUSIVE, CFsmCtx, MAX_GENERIC_XLOG_PAGES, PgXlog, pg_call_res,
-    pg_check_interrupts, rel_nblocks, sift_f2_pg_horizon_try, sift_f2_pg_next_fxid,
-    sift_f2_pg_phase_visit, sift_f2_pg_point_try, sift_f2_pg_rel_is_index, sift_f2_pg_rel_locator,
+    BUFFER_LOCK_EXCLUSIVE, CFsmCtx, PgXlog, XLOG_PAGE_LIMIT, pg_call_res, pg_check_interrupts,
+    rel_nblocks, sift_f2_pg_horizon_try, sift_f2_pg_next_fxid, sift_f2_pg_phase_visit,
+    sift_f2_pg_point_try, sift_f2_pg_rel_is_index, sift_f2_pg_rel_locator,
     sift_f2_pg_standby_streams, sift_f2_pg_top_fxid,
 };
 use crate::f2::storage::part::preferred::sift_part_discard_preferred;
@@ -241,7 +241,7 @@ fn release_unpublished_batch(
     let mut x = PgXlog::start(rel, c.buf0)?;
     let root_buf = read_root_inner(rel, BUFFER_LOCK_EXCLUSIVE)?;
     let root = x.register_owned(root_buf, 0)?;
-    while i >= 0 && x.raw.n < MAX_GENERIC_XLOG_PAGES {
+    while i >= 0 && x.raw.n < XLOG_PAGE_LIMIT {
         let ext = if single_blocks {
             CSiftExtent {
                 start: unsafe { *blocks.add(i as usize) },
@@ -258,7 +258,7 @@ fn release_unpublished_batch(
                 off += 1;
             }
         } else {
-            while off < ext.nblocks && x.raw.n < MAX_GENERIC_XLOG_PAGES {
+            while off < ext.nblocks && x.raw.n < XLOG_PAGE_LIMIT {
                 let cls = sift_fsm_class_floor(u64::from(ext.nblocks - off));
                 let part = SiftFsmExtent {
                     start: ext.start + off,
@@ -498,7 +498,7 @@ pub(crate) fn prepare_struct_release_inner(rel: *mut c_void, n: c_int) -> Result
         ..CFsmCtx::default()
     });
     unsafe { ctx_lock_inner(&mut cg.0)? };
-    if super::fsm_rt_r3::peek_root(rel)?.struct_blocks + n as u64 > u64::from(SIFT_FSM_POOL_SPAN) {
+    if super::fsm_tree::peek_root(rel)?.struct_blocks + n as u64 > u64::from(SIFT_FSM_POOL_SPAN) {
         reclaim_struct_batch_inner(&mut cg.0, SIFT_FSM_STRUCT_RECLAIM_MAX_PAGES)?;
     }
     if n as usize <= SIFT_FSM_PAGE_CAP {

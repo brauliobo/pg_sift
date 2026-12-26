@@ -28,7 +28,7 @@ use crate::f2::storage::compact::epoch::{
     sift_hyb_epochs_init,
 };
 use crate::f2::storage::compact::exec::CSiftCompactResult;
-use crate::f2::storage::compact::exec_core::ext::{
+use crate::f2::storage::compact::exec_core::part_io::{
     sift_compact_release_outputs_quiet, sift_compact_release_part,
 };
 use crate::f2::storage::compact::hybrid_exec::{

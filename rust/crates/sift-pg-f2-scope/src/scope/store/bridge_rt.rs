@@ -33,12 +33,11 @@ use super::pg_leaf::{
     sift_host_current_mcxt, sift_host_pg_mcxt_delete, sift_pg_mcxt_create, sift_pg_mcxt_switch,
 };
 use super::slot_rt::sift_f2s_gen_map_find;
+use super::store_abi::{CExtVec, SIFT_BRIDGE_MAX_HOPS};
 use super::store_structs::CGenMap;
-use super::w6_structs::{CExtVec, SIFT_BRIDGE_MAX_HOPS};
 
-#[path = "bridge_rt_b.rs"]
-mod b;
-pub use self::b::*;
+mod bridge_lifecycle;
+pub use self::bridge_lifecycle::*;
 
 pub(super) const SIFT_BRIDGE_MAX_EXTENTS: usize = 1024;
 pub(super) const SIFT_BRIDGE_MAX_OLD: usize = 32;

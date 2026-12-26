@@ -341,7 +341,7 @@ pub unsafe extern "C" fn sift_col_delta_page_check(page: *const u8) -> *const c_
     if h.magic != SIFT_COL_DELTA_MAGIC
         || h.version != SIFT_COL_DELTA_VERSION
         || ((h.flags & SIFT_CDPG_CHAIN_MASK) == 0 && h.chain_mask != 0)
-        || (h.flags & !SIFT_CDPG_KNOWN) != 0
+        || (h.flags & !DELTA_PAGE_FLAGS) != 0
         || h.chain_pages < 1
     {
         return c"a page of the chain has a header this format does not have".as_ptr();
@@ -373,7 +373,7 @@ pub(crate) unsafe fn sift_col_delta_batch_pages(b: *const CSiftColDeltaBatch) ->
         let rec_b = u32::from(h.rec_bytes);
         if pages == 0 || room < rec_b {
             pages += 1;
-            room = SIFT_COL_DELTA_PAGE_ROOM as u32;
+            room = DELTA_PAGE_CAPACITY as u32;
         }
         room -= rec_b;
         off += rec_b as usize;
@@ -482,8 +482,7 @@ pub unsafe fn sift_rs_col_delta_chain_append(
         let mut off = 0u32;
         while off < batch.nbytes && u32::from(anchor.npages) < max_pages {
             // SAFETY: `batch` is valid.
-            let mut part =
-                unsafe { batch_slice(batch, off, SIFT_COL_DELTA_PAGE_ROOM as u32, next)? };
+            let mut part = unsafe { batch_slice(batch, off, DELTA_PAGE_CAPACITY as u32, next)? };
             off += part.nbytes;
             remaining -= u32::from(part.nentries);
             if !indexed && anchor.npages >= SIFT_CDDIR_FLAT_PAGES {

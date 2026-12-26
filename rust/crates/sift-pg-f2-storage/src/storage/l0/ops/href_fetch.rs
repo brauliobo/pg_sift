@@ -16,7 +16,7 @@ use crate::f2::storage::l0::ops::{
 use crate::f2::storage::l0::uniq::CL0HeapRef;
 
 const SIFT_XSTAT_NOT_SEEN: c_int = 2;
-use crate::f2::storage::abi::consts::SIFT_XSTAT_ABORTED;
+use crate::f2::storage::abi::consts::XACT_ABORTED;
 
 /// C-ABI mirror of `SiftHrefVis` (24 bytes).
 #[repr(C)]
@@ -202,7 +202,7 @@ pub unsafe fn sift_r3_href_prefilter(
                 if rc != SiftStatus::Ok {
                     return Err(err_from_buf(rc, &eb));
                 }
-                keep = st != SIFT_XSTAT_ABORTED && !(drop_unseen && st == SIFT_XSTAT_NOT_SEEN);
+                keep = st != XACT_ABORTED && !(drop_unseen && st == SIFT_XSTAT_NOT_SEEN);
             }
             if keep && v.pend_deleted.is_some() {
                 let mut del = false;

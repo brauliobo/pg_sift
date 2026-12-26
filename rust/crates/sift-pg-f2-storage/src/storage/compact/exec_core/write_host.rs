@@ -18,9 +18,9 @@ use crate::f2::storage::compact::core::{sift_compact_key_order, sift_compact_mer
 use crate::f2::storage::compact::corr_row::sift_corr_row_init;
 use crate::f2::storage::compact::dict::sift_dict_merge_plan_from;
 use crate::f2::storage::compact::epoch::{sift_epoch_cut_splits, sift_epoch_sink_init};
-use crate::f2::storage::compact::exec_core::ext::sift_compact_output_row_cap;
 use crate::f2::storage::compact::exec_core::hybrid_api::sift_compact_hybrid_write;
 use crate::f2::storage::compact::exec_core::par_api::sift_compact_par_run;
+use crate::f2::storage::compact::exec_core::part_io::sift_compact_output_row_cap;
 use crate::f2::storage::compact::exec_core::pg_try::{pg_try, pg_try_void, sift_f2c_compact_visit};
 use crate::f2::storage::compact::hybrid_ops::sift_compact_hybrid_parts_disjoint;
 use crate::f2::storage::compact::sink::*;

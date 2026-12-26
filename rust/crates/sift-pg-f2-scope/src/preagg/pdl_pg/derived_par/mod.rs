@@ -49,7 +49,7 @@ pub(crate) use self::part2::*;
 
 pub(super) const CLAIM_BYTES: usize = 256 * 1024;
 
-pub(super) use crate::f2::consts::SIFT_BUDGET_MAINT_MEM;
+pub(super) use crate::abi::consts::SIFT_BUDGET_MAINT_MEM;
 
 #[repr(C)]
 #[derive(Copy, Clone, Default)]
@@ -489,8 +489,7 @@ pub(crate) unsafe fn sift_derived_parallel_build(
             let sn = call_b(2, &[], &[], &[2, 2])?;
             snapshot = sn.u[0] as *mut c_void;
         }
-        let share =
-            { crate::host::sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM as c_int, nworkers + 1, 1) };
+        let share = { crate::host::sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, nworkers + 1, 1) };
         let mut range_bytes = 0u64;
         let shared_bytes = unsafe {
             sift_derived_par_build_bytes(

@@ -47,7 +47,7 @@ pub(super) const TOP_SUBTRANSACTION_ID: u32 = 1;
 pub(super) const SIFT_CDPG_SEALED: u16 = 1 << 0;
 pub(super) use crate::abi::consts::SIFT_CDPG_CHAIN_MASK;
 use crate::abi::consts::{SIFT_CDPG_DIRTY_SCOPE, SIFT_CDPG_DIRTY_TIME0, SIFT_CDPG_DIRTY_TIME1};
-pub(super) const SIFT_CDPG_KNOWN: u16 = SIFT_CDPG_SEALED
+pub(super) const DELTA_PAGE_FLAGS: u16 = SIFT_CDPG_SEALED
     | SIFT_CDPG_DIRTY_TIME0
     | SIFT_CDPG_DIRTY_TIME1
     | SIFT_CDPG_LEAVES
@@ -69,14 +69,10 @@ const SIFT_CDCOL_FLAGS_KNOWN: u8 = SIFT_CDCOL_IS_NULL
     | SIFT_CDCOL_KEY_ABSENT
     | SIFT_CDCOL_GROUP_REPLACE;
 
+use crate::abi::consts::SIFT_CDLA_KNOWN;
 pub(super) use crate::abi::consts::SIFT_CDLA_TID_ONLY;
 use crate::abi::consts::{SIFT_CDLA_DIRTY_SCOPE, SIFT_CDLA_DIRTY_TIME0, SIFT_CDLA_DIRTY_TIME1};
 pub(super) use crate::f2::manifest::common::SIFT_CDLA_INDEXED_DIR;
-const SIFT_CDLA_KNOWN: u16 = SIFT_CDLA_DIRTY_TIME0
-    | SIFT_CDLA_DIRTY_TIME1
-    | SIFT_CDLA_TID_ONLY
-    | SIFT_CDLA_DIRTY_SCOPE
-    | SIFT_CDLA_INDEXED_DIR;
 
 use crate::f2::manifest::common::SIFT_CD_ATT_TID_REMAP;
 
@@ -90,14 +86,14 @@ const SIFT_CD_INDEXED_COLUMN: c_int = 5;
 const SIFT_CD_PROTECTED_COLUMN: c_int = 6;
 const SIFT_CD_TOO_MANY_COLUMNS: c_int = 7;
 const SIFT_CD_PAYLOAD_TOO_LARGE: c_int = 8;
-const SIFT_CD_CHAIN_FULL: c_int = 9;
+const DELTA_CHAIN_FULL: c_int = 9;
 
 // PG TM_Result enum values
 pub(super) use crate::abi::consts::{TM_BEING_MODIFIED, TM_OK, TM_SELF_MODIFIED, TM_UPDATED};
 
 pub use sift_pg_table::types::CSiftColDeltaPageData;
 
-pub(super) const SIFT_COL_DELTA_PAGE_ROOM: usize =
+pub(super) const DELTA_PAGE_CAPACITY: usize =
     SIFT_PAGE_PAYLOAD - size_of::<CSiftColDeltaPageData>();
 
 #[repr(C)]
@@ -308,7 +304,7 @@ pub unsafe extern "C" fn sift_col_delta_admit(in_: *const CSiftColDeltaPolicyIn)
         return SIFT_CD_PAYLOAD_TOO_LARGE;
     }
     if p.chain_pages.wrapping_add(p.staged_pages) >= SIFT_COL_DELTA_MAX_PAGES {
-        return SIFT_CD_CHAIN_FULL;
+        return DELTA_CHAIN_FULL;
     }
     SIFT_CD_OK
 }

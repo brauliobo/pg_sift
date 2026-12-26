@@ -85,7 +85,7 @@ const STATUS_TEXT: [&[u8]; 16] = [
     b"the defaults of the part and of the catalog differ\0",
 ];
 
-use crate::f2::storage::build::hooks_b::{
+use crate::f2::storage::build::pruning_hooks::{
     sift_f2d_limit_defaults_attnum, sift_f2d_limit_defaults_bytes,
     sift_f2d_limit_defaults_total_bytes,
 };

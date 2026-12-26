@@ -78,21 +78,21 @@ pub struct CCompactDead {
 
 const _: () = assert!(core::mem::size_of::<CCompactDead>() == 40);
 
-use crate::f2::storage::build::hooks::sift_f2d_granule_rows;
-use crate::f2::storage::build::hooks_b::{
-    sift_f2d_compact_release_part_try, sift_f2d_dv_release_try, sift_f2d_mf_find_key_try,
-};
-use crate::f2::storage::build::hooks_c::sift_f2d_xid_horizon_next;
-use crate::f2::storage::build::hooks_e::{
+use crate::f2::storage::build::compact_hooks::{
     sift_f2d_compact_adopt_dicts_try, sift_f2d_compact_dv_walk_bits_try,
     sift_f2d_compact_open_input_raw_try, sift_f2d_compact_output_row_cap,
     sift_f2d_compact_ranges_begin_try, sift_f2d_compact_ranges_end,
     sift_f2d_compact_ranges_overlap_try, sift_f2d_compact_release_outputs_quiet,
     sift_f2d_compact_release_outputs_try,
 };
-use crate::f2::storage::build::hooks_f::{
+use crate::f2::storage::build::delta_hooks::{
     sift_f2d_compact_join_outputs_try, sift_f2d_compact_join_scratch_try, sift_f2d_partentry_idle,
     sift_f2d_parts_joinable_try,
+};
+use crate::f2::storage::build::hooks::sift_f2d_granule_rows;
+use crate::f2::storage::build::metadata_hooks::sift_f2d_xid_horizon_next;
+use crate::f2::storage::build::pruning_hooks::{
+    sift_f2d_compact_release_part_try, sift_f2d_dv_release_try, sift_f2d_mf_find_key_try,
 };
 
 use crate::f2::storage::root::stor_pg::{
@@ -447,5 +447,5 @@ pub unsafe fn sift_compact_any_packed_slot(ins: *const u8, ngens: c_int) -> bool
     false
 }
 
-pub mod ext;
-pub use ext::*;
+pub mod part_io;
+pub use part_io::*;

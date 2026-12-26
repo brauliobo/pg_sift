@@ -17,15 +17,16 @@ use crate::f2::storage::common::{
     unsupported_err,
 };
 use crate::f2::storage::granule::part::{
-    CDictsEntry, CLazyGranule, CPartAux, CPartDict, CPartDicts, SEC_DICTS, SEC_GRANULE_DIR,
-    SEC_GRANULES, SEC_TID_OFFSETS, SIFT_DICT_KIND_FSST, SIFT_DICT_KIND_STR, SIFT_DICT_KIND_ZSTD,
-    SIFT_DICTS_CHUNK, SIFT_GRANULE_MAGIC, SIFT_GRANULE_ROWS, SIFT_IOS_SELECTIVE, SIFT_PAGE_PAYLOAD,
-    SIFT_ZSTD_DICT_MAX_BYTES, SIFT_ZSTD_DICT_MIN_BYTES, gd_data_len, gd_data_off, gd_nrows,
-    part_aux_slot, part_dicts_slot, part_granule_hdrlen, part_ncols, part_ngranules, part_pin,
-    part_remote, part_wide, sec_len, sec_off, sift_r3_gp_cache_stats_dict,
-    sift_r3_gp_cc_decode_strs_into_try, sift_r3_gp_cc_strs_bytes_try, sift_r3_gp_chunk_context,
-    sift_r3_gp_fsst_read_table, sift_r3_gp_part_read_bytes_try, sift_r3_gp_part_read_ranges_try,
-    sift_r3_gp_part_read_sec_kept_try, sift_r3_gp_phase_visit, sift_r3_gp_zstd_create_ddict_try,
+    CDictsEntry, CLazyGranule, CPartAux, CPartDict, CPartDicts, MIN_ZSTD_DICTIONARY_BYTES,
+    SEC_DICTS, SEC_GRANULE_DIR, SEC_GRANULES, SEC_TID_OFFSETS, SIFT_DICT_KIND_FSST,
+    SIFT_DICT_KIND_STR, SIFT_DICT_KIND_ZSTD, SIFT_DICTS_CHUNK, SIFT_GRANULE_MAGIC,
+    SIFT_GRANULE_ROWS, SIFT_IOS_SELECTIVE, SIFT_PAGE_PAYLOAD, SIFT_ZSTD_DICT_MAX_BYTES,
+    gd_data_len, gd_data_off, gd_nrows, part_aux_slot, part_dicts_slot, part_granule_hdrlen,
+    part_ncols, part_ngranules, part_pin, part_remote, part_wide, sec_len, sec_off,
+    sift_r3_gp_cache_stats_dict, sift_r3_gp_cc_decode_strs_into_try, sift_r3_gp_cc_strs_bytes_try,
+    sift_r3_gp_chunk_context, sift_r3_gp_fsst_read_table, sift_r3_gp_part_read_bytes_try,
+    sift_r3_gp_part_read_ranges_try, sift_r3_gp_part_read_sec_kept_try, sift_r3_gp_phase_visit,
+    sift_r3_gp_zstd_create_ddict_try,
 };
 use crate::f2::storage::l0::del_ops::delete::{
     sift_r3_del_part_read_sec_bytes_try, sift_r3_del_part_section,
@@ -233,7 +234,7 @@ pub(super) fn read_zstd_dict(
     d: &mut CPartDict,
 ) -> Result<(), SiftError> {
     if e.len != e.n as u64
-        || e.len < SIFT_ZSTD_DICT_MIN_BYTES
+        || e.len < MIN_ZSTD_DICTIONARY_BYTES
         || e.len > SIFT_ZSTD_DICT_MAX_BYTES as u64
     {
         return Err(corrupt_err(format!(
@@ -674,10 +675,9 @@ pub(super) fn read_granule_into_impl(
     let hdrlen = part_granule_hdrlen(part);
     let data_len = gd_data_len(d);
     let base = sec_off(gs) + gd_data_off(d);
-    let is_sec_inline =
-        (unsafe { (*gs.cast::<crate::r3_f2_gp_ffi::f2_part_ffi::CSecDirEntry>()).flags }
-            & crate::r3_f2_gp_ffi::f2_part_ffi::SIFT_SEC_FLAG_INLINE)
-            != 0;
+    let is_sec_inline = (unsafe { (*gs.cast::<crate::storage::part::base::CSecDirEntry>()).flags }
+        & crate::storage::part::base::SIFT_SEC_FLAG_INLINE)
+        != 0;
     let prefix = if want.is_null() || is_sec_inline {
         data_len
     } else if part_remote(part).is_null() && part_wide(part).is_null() {

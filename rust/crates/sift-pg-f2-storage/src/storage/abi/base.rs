@@ -209,7 +209,7 @@ pub use crate::f2::storage::build::hooks::{
     sift_f2d_undecided, sift_f2d_xid_cache_init, sift_f2d_xid_fxid_at, sift_f2d_xid_horizon_status,
 };
 
-pub use crate::f2::storage::build::hooks_c::{
+pub use crate::f2::storage::build::metadata_hooks::{
     sift_f2d_cache_adopt_and_commit, sift_f2d_col_def_is_net_or_usable, sift_f2d_col_def_store,
     sift_f2d_col_def_type, sift_f2d_current_mcxt, sift_f2d_daymask_open_into, sift_f2d_dict_code,
     sift_f2d_dv_cursor_find, sift_f2d_dv_cursor_init, sift_f2d_ensure_gstate_compat_try,

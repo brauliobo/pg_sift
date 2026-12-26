@@ -10,17 +10,17 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::f2::storage::abi::granule::{
-    CChunk, CExcHeader, CGranuleDict, CGranuleView, SIFT_COL_PAD, SIFT_EXC_MASKED,
+    CChunk, CExcHeader, CGranuleDict, CGranuleView, COLUMN_PADDING_BYTES, SIFT_EXC_MASKED,
 };
 use crate::f2::storage::abi::granule_gp::{
     CArrayLayout, CGranVecCursor, CKeyPresentHdr, CSiftVec, CStrOwn, CVariantExcEntry,
-    CVariantExcStream, SIFT_CENC_ALL_NULL, SIFT_CENC_ALP, SIFT_CENC_ALP_RD, SIFT_CENC_BOOL_BITS,
-    SIFT_CENC_DICT_CODE, SIFT_CENC_FIXED16, SIFT_CENC_FLOAT_BSS, SIFT_CENC_FLOAT_RAW,
-    SIFT_CENC_INT_CONST, SIFT_CENC_INT_DELTA, SIFT_CENC_INT_FOR, SIFT_CENC_INTERVAL16,
-    SIFT_CENC_KEY_PRESENT, SIFT_CENC_LIST_LEN, SIFT_CENC_NUM64, SIFT_CENC_NUM128, SIFT_CENC_RLE,
-    SIFT_CENC_STR_BLOCK, SIFT_CENC_STR_FSST, SIFT_CENC_STR_INLINE, SIFT_CENC_STR_PROMO,
-    SIFT_CENC_STR_VIEW, SIFT_CENC_UUID16, SIFT_CHUNK_ALL_NULL, SIFT_CHUNK_ELEMS,
-    SIFT_CHUNK_HAS_OVERFLOW, SIFT_CHUNK_OWN_VALID, SIFT_ENC_KEY_ALL_ABSENT,
+    CVariantExcStream, FLOAT_BYTE_STREAM_SPLIT, SIFT_CENC_ALL_NULL, SIFT_CENC_ALP,
+    SIFT_CENC_ALP_RD, SIFT_CENC_BOOL_BITS, SIFT_CENC_DICT_CODE, SIFT_CENC_FIXED16,
+    SIFT_CENC_FLOAT_RAW, SIFT_CENC_INT_CONST, SIFT_CENC_INT_DELTA, SIFT_CENC_INT_FOR,
+    SIFT_CENC_INTERVAL16, SIFT_CENC_KEY_PRESENT, SIFT_CENC_LIST_LEN, SIFT_CENC_NUM64,
+    SIFT_CENC_NUM128, SIFT_CENC_RLE, SIFT_CENC_STR_BLOCK, SIFT_CENC_STR_FSST, SIFT_CENC_STR_INLINE,
+    SIFT_CENC_STR_PROMO, SIFT_CENC_STR_VIEW, SIFT_CENC_UUID16, SIFT_CHUNK_ALL_NULL,
+    SIFT_CHUNK_ELEMS, SIFT_CHUNK_HAS_OVERFLOW, SIFT_CHUNK_OWN_VALID, SIFT_ENC_KEY_ALL_ABSENT,
     SIFT_ENC_KEY_ALL_PRESENT, SIFT_ENC_KEY_ANY, SIFT_ENC_KEY_EQ_VALID, SIFT_KP_ARRAY16,
     SIFT_KP_BITMAP, SIFT_KP_NEG_ARRAY16, SIFT_MASK_ALL_ONE, SIFT_MASK_ALL_ZERO, SIFT_MASK_BITS,
     SIFT_VEC_ALIGN, SIFT_VEC_LEN, SIFT_VEC_PAD, SIFT_VEC_WORDS, SVEC_BOOL, SVEC_DICT32, SVEC_F64,
@@ -143,7 +143,7 @@ fn is_f8_enc(enc: u16) -> bool {
         enc,
         SIFT_CENC_FLOAT_RAW
             | SIFT_CENC_ALP
-            | SIFT_CENC_FLOAT_BSS
+            | FLOAT_BYTE_STREAM_SPLIT
             | SIFT_CENC_ALP_RD
             | SIFT_CENC_ALL_NULL
     )
@@ -270,7 +270,7 @@ fn cursor_exc(cur: &mut CGranVecCursor) -> Result<*const CVariantExcStream, Sift
 
 fn cursor_num(cur: &mut CGranVecCursor) -> Result<*mut c_void, SiftError> {
     if cur.num.is_null() {
-        cur.num = scope_alloc((SIFT_VEC_LEN + SIFT_COL_PAD / 8 + 8) * 8, false)?;
+        cur.num = scope_alloc((SIFT_VEC_LEN + COLUMN_PADDING_BYTES / 8 + 8) * 8, false)?;
     }
     Ok(cur.num)
 }
@@ -346,7 +346,7 @@ fn cursor_f8(cur: &mut CGranVecCursor, k0: c_int, k1: c_int) -> Result<*const f6
         return Ok(vals.cast_const());
     }
     if cur.alp_all.is_null() {
-        let cap = cur.chunk.nnonnull as usize + SIFT_COL_PAD / 8 + 8;
+        let cap = cur.chunk.nnonnull as usize + COLUMN_PADDING_BYTES / 8 + 8;
         cur.alp_all = scope_alloc_t::<f64>(cap, false)?;
         chunk_f8_impl(&cur.chunk, 0, cur.chunk.nnonnull, cur.alp_all)?;
     }

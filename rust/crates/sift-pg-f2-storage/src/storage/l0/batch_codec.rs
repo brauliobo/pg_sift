@@ -70,7 +70,7 @@ unsafe fn sift_f2d_rowbuf_add_try(
     }
 }
 
-use crate::f2::storage::build::hooks_d::{
+use crate::f2::storage::build::granule_hooks::{
     sift_f2d_encode_granule_batch_try, sift_f2d_l0_decode_granule_batch_try,
     sift_f2d_l0_granule_batch_tids_try,
 };

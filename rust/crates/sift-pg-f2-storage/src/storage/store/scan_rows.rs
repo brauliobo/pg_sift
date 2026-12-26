@@ -18,7 +18,7 @@ use crate::f2::storage::abi::structs::{
     CSiftColSchema, CSiftF2PartPin, CSiftPartTailView, CSiftPartitionEntry,
 };
 use crate::f2::storage::build::scan::sift_f2_scan_active_rows;
-use crate::f2::storage::build::scan::types::CSiftF2Batch;
+use crate::f2::storage::build::scan::types::CScanBatchView;
 use crate::f2::storage::meta::lazy::sift_lf_count;
 
 use super::pg_ops::{pg_gbuf_ensure_chunks, pg_gbuf_tids, pg_pin_tidx, pg_pin_zones_for_phys};
@@ -440,7 +440,7 @@ pub unsafe fn sift_store_pred_likely_selective(p: *const CSiftStorePart) -> bool
 }
 
 fn write_batch(
-    b: *mut CSiftF2Batch,
+    b: *mut CScanBatchView,
     p: *mut CSiftStorePart,
     r: &super::types::CSiftPartRead,
     bscores: *mut f32,
@@ -459,7 +459,7 @@ fn write_batch(
     };
     // SAFETY: `b` is writable.
     unsafe {
-        b.write(CSiftF2Batch {
+        b.write(CScanBatchView {
             views: r.views.cast(),
             tid: r.tids,
             live: r.live.as_ptr(),
@@ -475,7 +475,7 @@ fn write_batch(
 
 pub(crate) fn granule_batch(
     p: *mut CSiftStorePart,
-    b: *mut CSiftF2Batch,
+    b: *mut CScanBatchView,
 ) -> Result<bool, SiftError> {
     // SAFETY: `p`, `p.s`, `p.r`, `p.r.gb` are valid.
     let (s, o, r) = unsafe { (&*(*p).s, &*(*(*p).s).o, &mut *(*p).r) };

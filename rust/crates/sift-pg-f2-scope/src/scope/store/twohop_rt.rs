@@ -27,6 +27,7 @@ use super::cow_api::{sift_scope_spool_new, sift_scope_spool_next, sift_scope_spo
 use super::mem_replace::sift_f2s_mem_map;
 #[cfg(feature = "testing")]
 use super::pg_leaf::sift_pg_debug1;
+use super::slot_abi::sift_pg_w5a_mcxt_alloc_huge;
 use super::spool::{
     ScopeSpool, sift_rs_f2b_spool_join_via, sift_rs_f2b_spool_remap_codes, sift_scope_spool_free,
     sift_scope_spool_rows, sift_scope_spool_spilled,
@@ -34,11 +35,9 @@ use super::spool::{
 use super::storage_api::sift_f2s_pair_pages;
 use super::structs::CScopeParts;
 use super::v3_rt::sift_pg_pairs_multiset;
-use super::w5a_structs::sift_pg_w5a_mcxt_alloc_huge;
 
-#[path = "twohop_rt_b.rs"]
-mod b;
-pub use self::b::*;
+mod pair_merge;
+pub use self::pair_merge::*;
 
 pub(super) const SIFT_RUN_READ: i32 = 0;
 pub(super) const SIFT_RUN_READ_INDEXED: i32 = 1;

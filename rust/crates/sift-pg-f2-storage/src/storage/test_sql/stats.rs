@@ -31,7 +31,7 @@ use crate::host::sift_rs_r3_cache_discard_all;
 use crate::host::sift_rs_r3_part_lock_acquire;
 
 const L0_NEVENTS: usize = 5;
-const PG_BLCKSZ: i32 = 8192;
+const STATS_BLOCK_BYTES: i32 = sift_abi::pg::BLCKSZ as i32;
 
 #[repr(C)]
 struct CStageStats {
@@ -642,7 +642,7 @@ pub fn sql_poke_sealed(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
     let off = arg_i32(fcinfo, 2)?;
     let value = arg_i64(fcinfo, 3)?;
     let width = arg_i32(fcinfo, 4)?;
-    if off < 0 || !(1..=8).contains(&width) || off + width > PG_BLCKSZ {
+    if off < 0 || !(1..=8).contains(&width) || off + width > STATS_BLOCK_BYTES {
         return Err(err_msg("invalid poke"));
     }
     let pin = BufPin::read(rel.raw(), 1, blk, BUF_LOCK_EXCL)?;

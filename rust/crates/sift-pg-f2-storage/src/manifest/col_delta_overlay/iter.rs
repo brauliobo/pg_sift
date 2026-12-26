@@ -305,7 +305,7 @@ pub unsafe extern "C" fn sift_col_delta_find_row(
 }
 
 unsafe fn apply_cell(
-    cells: &mut CSiftColDeltaCells,
+    cells: &mut COverlayCells,
     p: &CSiftColDeltaPatch,
     attnum: i16,
 ) -> Result<(), SiftError> {
@@ -375,7 +375,7 @@ unsafe fn apply_cell(
 /// # Safety
 /// `cells` must be valid; `gm` and `err` valid or null.
 pub unsafe fn sift_rs_col_delta_apply_cells(
-    cells: *mut CSiftColDeltaCells,
+    cells: *mut COverlayCells,
     gm: *const CSiftColDeltaGranMap,
     attnum: i16,
     err: *mut SiftErrBuf,

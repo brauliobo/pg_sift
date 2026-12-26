@@ -11,8 +11,8 @@ use crate::shared::CColPred;
 
 use super::super::cfg_structs::CPartDict;
 use super::super::members_scan_rt::CColVal;
-use super::super::w5a_structs::CSiftZone;
-use super::leaves_b::sift_pg_part_dict_load;
+use super::super::slot_abi::CSiftZone;
+use super::part_manifest::sift_pg_part_dict_load;
 use super::{F2ScopeArgs, host_try_copy, pg_b, pg_q};
 
 use super::abs_ops::*;

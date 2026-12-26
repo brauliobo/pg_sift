@@ -446,6 +446,7 @@ pub(crate) fn orphan_hints_get() -> *mut c_void {
     cur.cast()
 }
 
+#[cfg(feature = "testing")]
 pub(crate) fn orphan_hints_life() -> u32 {
     let p = orphan_hints_get().cast::<OrphanHints>();
     if p.is_null() {

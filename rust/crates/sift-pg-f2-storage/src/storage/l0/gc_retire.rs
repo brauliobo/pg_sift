@@ -42,7 +42,7 @@ unsafe fn sift_f2d_l0_dir_read_try(
     }
 }
 
-use crate::f2::storage::build::hooks_d::{
+use crate::f2::storage::build::granule_hooks::{
     sift_f2d_l0_dir_release_try, sift_f2d_uniq_filter_add_cols_try, sift_f2d_uniq_filter_begin_try,
     sift_f2d_uniq_filter_finish,
 };

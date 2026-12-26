@@ -23,7 +23,7 @@ use crate::c_host::CAbiHost;
 use crate::ffi_guard;
 use crate::guard::{opt_slice, opt_slice_mut};
 
-use super::fsm_rt_r3::read_list_page_copy;
+use super::fsm_tree::read_list_page_copy;
 use super::rt_walk::bw_emit_blk_inner;
 use super::{CSiftPartTailView, check_c_interrupts, page_mut, page_ref, req_mut};
 

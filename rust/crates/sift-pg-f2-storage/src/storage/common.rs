@@ -408,7 +408,7 @@ pub(crate) unsafe fn part_read_section<T>(
     tag: u16,
     len_out: *mut u64,
 ) -> *mut T {
-    // SAFETY: forwards to `r3_f2_gp_ffi::f2_part_ffi::api::sift_part_read_section`.
+    // SAFETY: forwards to `crate::storage::part::base::api::sift_part_read_section`.
     unsafe {
         crate::f2::storage::part::base::api::sift_part_read_section(rel, part, tag, len_out).cast()
     }
@@ -422,7 +422,7 @@ pub(crate) unsafe fn part_section_length(
     part: *const c_void,
     sec: *const crate::f2::storage::part::base::CSecDirEntry,
 ) -> u64 {
-    // SAFETY: forwards to `r3_f2_gp_ffi::f2_part_ffi::api::sift_part_section_length`.
+    // SAFETY: forwards to `crate::storage::part::base::api::sift_part_section_length`.
     unsafe { crate::f2::storage::part::base::api::sift_part_section_length(rel, part, sec) }
 }
 
@@ -434,7 +434,7 @@ pub(crate) unsafe fn part_view_section(
     part: *const c_void,
     sec: *const crate::f2::storage::part::base::CSecDirEntry,
 ) -> *const c_void {
-    // SAFETY: forwards to `r3_f2_gp_ffi::f2_part_ffi::api::sift_part_view_section`.
+    // SAFETY: forwards to `crate::storage::part::base::api::sift_part_view_section`.
     unsafe { crate::f2::storage::part::base::api::sift_part_view_section(rel, part, sec) }
 }
 
@@ -449,7 +449,7 @@ pub(crate) unsafe fn part_read_section_bytes(
     len: u64,
     dst: *mut c_void,
 ) {
-    // SAFETY: forwards to `r3_f2_gp_ffi::f2_part_ffi::api::sift_part_read_section_bytes`.
+    // SAFETY: forwards to `crate::storage::part::base::api::sift_part_read_section_bytes`.
     unsafe {
         crate::f2::storage::part::base::api::sift_part_read_section_bytes(
             rel, part, sec, off, len, dst,

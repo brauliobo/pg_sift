@@ -25,7 +25,7 @@ use crate::f2::storage::compact::epoch::{sift_epoch_cut_splits, sift_epoch_of_pa
 use crate::f2::storage::compact::exec::{
     CSiftCompactResult, sift_rs_par_collect_slot_outputs, sift_rs_par_res_add,
 };
-use crate::f2::storage::compact::exec_core::ext::{
+use crate::f2::storage::compact::exec_core::part_io::{
     sift_compact_drop_dead_outputs, sift_compact_open_input, sift_compact_release_outputs,
     sift_compact_release_part,
 };

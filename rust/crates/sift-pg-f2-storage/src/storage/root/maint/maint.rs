@@ -20,7 +20,7 @@ use crate::f2::storage::root::tail::prims::sift_f2s3_tail_part_open_desc_try;
 use crate::guard::{opt_slice, run_ffi};
 
 const SIFT_GRANULE_HEADER_BASE: u32 = 16;
-const SIFT_CHUNK_REF_SIZE: u32 = 16;
+const CHUNK_REF_BYTES: u32 = 16;
 
 const SIFT_SQL_LEAVES: c_int = 5;
 const SIFT_SQL_SECTIONS: c_int = 6;
@@ -66,7 +66,7 @@ unsafe fn read_granule_hdr_buf(
     };
     check_eb(st, &eb)?;
     let nchunks = ncols + 1;
-    let hdrlen = SIFT_GRANULE_HEADER_BASE + nchunks * SIFT_CHUNK_REF_SIZE;
+    let hdrlen = SIFT_GRANULE_HEADER_BASE + nchunks * CHUNK_REF_BYTES;
     if ng == 0 {
         if !gdir.is_null() {
             unsafe { sift_host_free(gdir.cast()) };
@@ -138,7 +138,7 @@ pub unsafe fn sift_f2_part_chunk_refs(
                     for c in 0..(usize::from(nc).saturating_sub(1)) {
                         let ref_ptr = buf
                             .as_ptr()
-                            .add(chunks_off + (c + 1) * (SIFT_CHUNK_REF_SIZE as usize));
+                            .add(chunks_off + (c + 1) * (CHUNK_REF_BYTES as usize));
                         cb(c as c_int, ref_ptr.cast(), arg);
                     }
                 }

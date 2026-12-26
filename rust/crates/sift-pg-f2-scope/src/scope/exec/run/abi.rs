@@ -33,8 +33,8 @@ pub use crate::f2::scope::common::SCOPE_FCLAUSE_DIST_NOTNULL;
 pub const SCOPE_FCLAUSE_DIM_TAG_MASK: i32 = 0xE000;
 pub const SCOPE_FCLAUSE_DIM_EQ_INT: i32 = 0x4000;
 pub const SCOPE_FCLAUSE_DIM_EQ_STR: i32 = 0x2000;
-pub const SCOPE_TOPK_MAX: i64 = 1000;
-pub const SCOPE_TOPK_MAX_KEYS: u32 = 64;
+pub use sift_scope_plan::plan_core::SCOPE_TOPK_MAX;
+pub const TOPK_KEY_LIMIT: u32 = sift_pg_agg_plan::plan::consts::SCOPE_TOPK_MAX_KEYS as u32;
 pub const SDFLT_EQ_STR: u8 = 1;
 pub const SDFLT_IN_SET: u8 = 7;
 pub use crate::f2::consts::{
@@ -43,9 +43,9 @@ pub use crate::f2::consts::{
     SIFT_SMETA_ENTITY_MONTH, SIFT_SMETA_NULL_FILTERED,
 };
 pub use crate::f2::scope::common::{SIFT_GONE_ABORT, SIFT_L2_HAS_TOPK, SIFT_SCOPE_MEMBERS_BATCH};
-pub const SCOPE_COL_KEY: i32 = -1;
-pub const SCOPE_COL_MONTH: i32 = -2;
-pub const SCOPE_COL_KEYS: i32 = -3;
+pub use sift_scope_plan::spec::SCOPE_COL_KEY;
+pub use sift_scope_plan::spec::SCOPE_COL_KEYS;
+pub use sift_scope_plan::spec::SCOPE_COL_MONTH;
 pub const SCOPE_COL_HEAP: i32 = -4;
 pub const SIFT_SCOPE_DIM_JOIN_MAX_KEYS: usize = 4096;
 pub const SIFT_SCOPE_KEY_REL_MAX_KEYS: usize = 65536;
@@ -147,26 +147,9 @@ pub struct CSiftScopeDimExt {
     pub lookup: *mut c_void,
 }
 
-/// C-ABI mirror of `ScopeTopkDim` (`src/agg/scope/scope.h`).
-#[repr(C)]
-#[derive(Copy, Clone)]
-pub struct CScopeTopkDim {
-    pub left: bool,
-    pub pk_index: Oid,
-    pub fk_col: c_int,
-    pub fk_att: i16,
-    pub fk_type: Oid,
-    pub quals: *mut c_void,
-}
+pub use sift_pg_agg_plan::plan::scope::dim_compose::dimension_groups::CScopeTopkDim;
 
-/// C-ABI mirror of PostgreSQL `Interval` (`src/include/datatype/timestamp.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Default)]
-pub struct CPgInterval {
-    pub time: i64,
-    pub day: i32,
-    pub month: i32,
-}
+pub use sift_pg_agg_exec::unnest::leaf::CPgInterval;
 
 /// Tail of the PG scope custom-scan state starting at the `spec` pointer.
 /// Offset from the enclosing `CustomScanState` is resolved dynamically in C via `f2s_pg_state_tail`.
@@ -327,7 +310,7 @@ pub struct CSiftScopeListCubeKeyEntry {
 
 pub use sift_pg_f2_storage::host::CSiftScopeStorage;
 
-pub use sift_pg_f2_storage::host::CSiftScopeMembers;
+pub use sift_pg_f2_storage::host::CScopeMemberArrays;
 
 /// C-ABI mirror of `SiftF2ScopeCfg` (`src/col/f2/scope/int.h`).
 #[repr(C)]

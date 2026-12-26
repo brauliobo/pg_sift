@@ -44,18 +44,17 @@ use super::scan_storage::CSiftScopeStorage;
 use super::scope_open_rt::{
     CScopeLayoutFull, sift_f2_scope_layout, sift_f2s_reads_leaf, sift_f2s_storage_cfg,
 };
+use super::slot_abi::CPlanSnapshot;
 use super::slot_rt::{sift_f2s_gen_map_find, sift_f2s_gen_map_init, sift_f2s_gen_map_put};
 use super::storage_api::sift_f2s_key_map;
+use super::store_host::scope_part_at as sift_scope_part_at;
 use super::store_structs::{CGenMap, CSiftPart, sift_pg_rel_locator_copy};
 use super::structs::CScopeParts;
 use super::twohop_rt::{CConnKeysFull, sift_f2s_probe_edited};
 use super::v3_rt::sift_pg_pairs_multiset;
-use super::w5a_structs::CPlanSnapshot;
-use super::w6_externs::scope_part_at as sift_scope_part_at;
 
-#[path = "cur_rt_b.rs"]
-mod b;
-pub use self::b::*;
+mod pair_currency;
+pub use self::pair_currency::*;
 
 pub(super) use crate::abi::consts::SIFT_CONN_OVERFLOW;
 pub(super) use crate::f2::consts::{
@@ -75,7 +74,7 @@ pub(crate) struct CCkptDiffWire {
 
 const _: () = assert!(size_of::<CCkptDiffWire>() == 72);
 
-use super::w6_externs::{
+use super::store_host::{
     sift_pg_horizon_vac_begin as sift_pg_w4_horizon_begin,
     sift_pg_horizon_vac_end as sift_pg_w4_horizon_end,
     sift_pg_snap_unregister as sift_pg_w5b_unreg_snap, sift_pg_w6a_scope_take,
@@ -477,7 +476,7 @@ pub(super) unsafe fn journal_stamps(
             loc,
             meta_part_gen(m),
             (*m).hdr.stamps.as_ptr().cast(),
-            super::w6_externs::sift_pg_scope_njournals(
+            super::store_host::sift_pg_scope_njournals(
                 super::cfg_structs::sift_pg_scope_spec_at(rel, ord).cast(),
             ) as u32,
             stamp.as_mut_ptr(),
@@ -657,7 +656,7 @@ pub unsafe fn sift_f2s_pairs_unchanged_stamps(
             loc,
             summary_gen,
             stamps,
-            super::w6_externs::sift_pg_scope_njournals(
+            super::store_host::sift_pg_scope_njournals(
                 super::cfg_structs::sift_pg_scope_spec_at(rel, ord).cast(),
             ) as u32,
             stamp.as_mut_ptr(),

@@ -41,12 +41,12 @@ use crate::f2::preagg::derived_host_ops::{
     sift_host_derived_base_has_rel, sift_host_derived_bound, sift_host_derived_identity,
     sift_host_derived_pstrdup,
 };
-use crate::f2::preagg::derived_host_ops_ext::sift_host_derived_inspect_meta_info;
 use crate::f2::preagg::derived_host_plan::{
     sift_host_derived_inspect_check_dirty, sift_host_derived_inspect_close_lplanner,
     sift_host_derived_inspect_dirty_exact, sift_host_derived_scope_pairs_changed,
 };
-use crate::f2::preagg::inline_compat::pg_memctx_switch as MemoryContextSwitchTo;
+use crate::f2::preagg::derived_maintenance::sift_host_derived_inspect_meta_info;
+use crate::f2::preagg::part_helpers::pg_memctx_switch as MemoryContextSwitchTo;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::{MaybeUninit, size_of};
 use core::ptr;

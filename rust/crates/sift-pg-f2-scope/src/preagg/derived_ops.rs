@@ -24,13 +24,7 @@ use crate::guard::{opt_slice, opt_slice_mut};
 use super::derived_abi::{DerivedBranchEntry, SiftDerivedRecord};
 use super::derived_epochs::SiftDerivedEpoch;
 
-/// C-ABI mirror of `SiftExtent` in `src/core/f2/extent.h` (8 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct SiftExtentC {
-    pub start: u32,
-    pub nblocks: u32,
-}
+pub use sift_f2_part::extlist::SiftExtent as SiftExtentC;
 
 const _: () = assert!(size_of::<SiftExtentC>() == 8);
 

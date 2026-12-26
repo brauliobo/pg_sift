@@ -31,9 +31,8 @@ use super::store_structs::{
 };
 use super::structs::{CScopeParts, CScopeSlot};
 
-#[path = "v3_rt_b.rs"]
-mod b;
-pub(crate) use self::b::*;
+mod lazy_run_index;
+pub(crate) use self::lazy_run_index::*;
 
 pub(crate) use crate::f2::consts::SIFT_SMETA_CODED_MEM;
 pub(super) use crate::f2::consts::SIFT_SMETA_L2_ONLY;

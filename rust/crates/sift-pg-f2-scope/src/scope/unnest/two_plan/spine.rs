@@ -37,12 +37,12 @@ use sift_abi::agg::SVEC_I64;
 use sift_pg_base::abi::sift_types::CAggAcc;
 
 use crate::abi::consts::{FSUM_COUNT_MASK, FSUM_FLAG_SHIFT, FSUM_TOP_SHIFT};
-const FSUM_NAN: u32 = 1;
+const SPINE_SUM_NAN: u32 = 1;
 const FSUM_PINF: u32 = 2;
 const FSUM_NINF: u32 = 4;
-const FSUM_POS_ZERO: u32 = 8;
+const SPINE_SUM_POS_ZERO: u32 = 8;
 const FSUM_F8_SAFE_TOP: i32 = 79;
-const FSUM_BITS: i32 = 26;
+const SPINE_SUM_BITS: i32 = 26;
 const SIFT_NAN_ACC8_MASK: u8 = 0; // SIFT_NAN_ACC8: quiet NaN fold mask
 
 #[inline]
@@ -130,7 +130,7 @@ pub(crate) fn two_stream_combine_acc(
 #[inline]
 pub(crate) fn fsum_value_unchecked_acc(a: &CAggAcc) -> f64 {
     let flags = fsum_flags_acc(a);
-    if (flags & FSUM_NAN) != 0 {
+    if (flags & SPINE_SUM_NAN) != 0 {
         let nan = f64::from_bits(a.v0);
         return if fsum_count_acc(a) == 1 {
             nan
@@ -150,16 +150,16 @@ pub(crate) fn fsum_value_unchecked_acc(a: &CAggAcc) -> f64 {
     }
     let top = fsum_top_acc(a);
     if top < 0 {
-        return if (flags & FSUM_POS_ZERO) != 0 {
+        return if (flags & SPINE_SUM_POS_ZERO) != 0 {
             0.0
         } else {
             -0.0
         };
     }
-    let t = (i128::from(a.v0 as i64) << (2 * FSUM_BITS))
-        + (i128::from(a.v1) << FSUM_BITS)
+    let t = (i128::from(a.v0 as i64) << (2 * SPINE_SUM_BITS))
+        + (i128::from(a.v1) << SPINE_SUM_BITS)
         + i128::from(a.aux);
-    let exp = FSUM_BITS * (top - 2) - 1074;
+    let exp = SPINE_SUM_BITS * (top - 2) - 1074;
     // ldexp(t as f64, exp)
     scale_pow2(t as f64, exp)
 }
@@ -822,7 +822,7 @@ fn two_cov_hash(part_gen: u64, granule: u32) -> u32 {
 }
 
 unsafe fn two_cov_find_exact(
-    cov: *const CSiftTwoCoverage,
+    cov: *const CUnnestCoverage,
     part_gen: u64,
     granule: u32,
 ) -> *const CSiftTwoGranCov {
@@ -848,7 +848,7 @@ unsafe fn two_cov_find_exact(
 }
 
 pub(crate) unsafe fn two_cov_find(
-    cov: *const CSiftTwoCoverage,
+    cov: *const CUnnestCoverage,
     part_gen: u64,
     granule: u32,
 ) -> *const CSiftTwoGranCov {

@@ -55,12 +55,12 @@ struct UnParState {
     eused: u32,
     left: bool,
     estr: u64,
-    types: [u32; SIFT_UN_COLS_MAX + SIFT_UN_ELEMS_MAX],
-    widths: [usize; SIFT_UN_COLS_MAX + SIFT_UN_ELEMS_MAX],
+    types: [u32; MAX_UNNEST_COLUMNS + MAX_UNNEST_ELEMENTS],
+    widths: [usize; MAX_UNNEST_COLUMNS + MAX_UNNEST_ELEMENTS],
     nslots: usize,
     slots: Vec<Box<UnParSlotFull>>,
-    slot_snaps: Vec<[Option<Arc<DictSnap>>; SIFT_UN_ELEMS_MAX]>,
-    cur_snap: [Option<Arc<DictSnap>>; SIFT_UN_ELEMS_MAX],
+    slot_snaps: Vec<[Option<Arc<DictSnap>>; MAX_UNNEST_ELEMENTS]>,
+    cur_snap: [Option<Arc<DictSnap>>; MAX_UNNEST_ELEMENTS],
     seq: Vec<u32>,
     nbatch: u32,
     cursor: UnCursor,
@@ -228,7 +228,7 @@ impl UnParState {
         let first = chunk.first;
         let nelems = chunk.end - first;
         let words = (n as usize).div_ceil(64);
-        let mut new_snaps: [Option<Arc<DictSnap>>; SIFT_UN_ELEMS_MAX] =
+        let mut new_snaps: [Option<Arc<DictSnap>>; MAX_UNNEST_ELEMENTS] =
             core::array::from_fn(|_| None);
         for c in 0..self.nel {
             if ((self.eused >> c) & 1) == 0 {
@@ -576,7 +576,7 @@ pub(crate) unsafe fn agg_unnest_par_inner(
             has_lazy = true;
         }
     }
-    if avail < 2 || ncols > SIFT_UN_COLS_MAX || nel > SIFT_UN_ELEMS_MAX || has_lazy {
+    if avail < 2 || ncols > MAX_UNNEST_COLUMNS || nel > MAX_UNNEST_ELEMENTS || has_lazy {
         return SiftStatus::Ok;
     }
     let mut sh: CSiftParWordShape = unsafe { core::mem::zeroed() };
@@ -596,8 +596,8 @@ pub(crate) unsafe fn agg_unnest_par_inner(
     };
     let (mut wm_kb, mut hm_b, mut ef) = (0, 0, false);
     unsafe { u_pg_globals(&mut wm_kb, &mut hm_b, &mut ef) };
-    let mut types = [0u32; SIFT_UN_COLS_MAX + SIFT_UN_ELEMS_MAX];
-    let mut widths = [0usize; SIFT_UN_COLS_MAX + SIFT_UN_ELEMS_MAX];
+    let mut types = [0u32; MAX_UNNEST_COLUMNS + MAX_UNNEST_ELEMENTS];
+    let mut widths = [0usize; MAX_UNNEST_COLUMNS + MAX_UNNEST_ELEMENTS];
     for i in 0..(ncols + nel) {
         types[i] = unsafe { *pipe.r#type.add(i) };
         widths[i] = sift_gather_width(types[i]);

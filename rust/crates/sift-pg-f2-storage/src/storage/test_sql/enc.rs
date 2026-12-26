@@ -54,7 +54,7 @@ pub(crate) struct CStrViewRaw {
     pub tail_or_ptr: u64,
 }
 
-const WORDS: [&str; 16] = [
+const ENCODING_TEST_WORDS: [&str; 16] = [
     "alpha", "bravo", "charlie", "delta", "echo", "foxtrot", "golf", "harbor", "india", "juliet",
     "kilo", "lima", "mike", "november", "oscar", "papa",
 ];
@@ -99,7 +99,7 @@ pub(super) fn fsst_gen(pat: &str, r: usize, rs: &mut u64) -> Result<Vec<u8>, Sif
             out.extend_from_slice(format!("tag-{:05}", (lcg_rnd(rs) % 50_000) as u32).as_bytes())
         }
         "url" => {
-            let word = WORDS[(lcg_rnd(rs) % 16) as usize];
+            let word = ENCODING_TEST_WORDS[(lcg_rnd(rs) % 16) as usize];
             let dir = (lcg_rnd(rs) % 500) as u32;
             let id = (lcg_rnd(rs) % 100_000) as u32;
             out.extend_from_slice(format!("https://example.com/{word}/{dir}?id={id}").as_bytes());
@@ -121,7 +121,7 @@ pub(super) fn fsst_gen(pat: &str, r: usize, rs: &mut u64) -> Result<Vec<u8>, Sif
         "multikb" => {
             let n = 2000 + (lcg_rnd(rs) % 4000) as usize;
             while out.len() + 24 < n {
-                let word = WORDS[(lcg_rnd(rs) % 16) as usize];
+                let word = ENCODING_TEST_WORDS[(lcg_rnd(rs) % 16) as usize];
                 let num = (lcg_rnd(rs) % 1000) as u32;
                 out.extend_from_slice(format!("{word}{num} ").as_bytes());
             }
@@ -129,7 +129,7 @@ pub(super) fn fsst_gen(pat: &str, r: usize, rs: &mut u64) -> Result<Vec<u8>, Sif
         "mixed" => {
             if r % 7 != 0 {
                 let id = (lcg_rnd(rs) % 100_000) as u32;
-                let word = WORDS[(lcg_rnd(rs) % 16) as usize];
+                let word = ENCODING_TEST_WORDS[(lcg_rnd(rs) % 16) as usize];
                 out.extend_from_slice(format!("k{id}/{word}").as_bytes());
             }
         }

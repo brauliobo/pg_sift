@@ -24,7 +24,7 @@ unsafe fn sift_uncommitted_guard_transfer(dst: *mut c_void, src: *mut c_void) {
 }
 use crate::f2::preagg::api::build_idx::sift_dicts_section;
 mod build;
-use crate::f2::preagg::inline_compat::{
+use crate::f2::preagg::part_helpers::{
     pg_memctx_switch as MemoryContextSwitchTo, sift_host_stat_add as sift_stat_add,
 };
 pub(crate) use build::*;
@@ -71,7 +71,7 @@ use super::engine_v2::{sift_preagg_gran_read, sift_preagg_part_open};
 use super::{CContribTreeOut, CPreaggMergePart, try_append_copied_sec};
 
 const SIFT_CONTRIB_FANOUT: usize = 16;
-const SIFT_CONTRIB_MAX_LEVELS: usize = 5;
+const CONTRIB_TREE_LEVELS: usize = 5;
 use crate::f2::consts::{SIFT_DERIVED_CONTRIB_NODE, SIFT_PSTREAM_ADDITIVE};
 use crate::f2::preagg::common::{
     SIFT_DERIVED_GLOBAL_MEMBER, SIFT_DERIVED_PART_ID, SIFT_PREAGG_PART,

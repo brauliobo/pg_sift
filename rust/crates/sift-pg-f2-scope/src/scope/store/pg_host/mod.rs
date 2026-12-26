@@ -9,22 +9,22 @@ pub mod abs_ops_3;
 pub mod bridge_ops;
 pub mod bridge_ops_2;
 pub mod bridge_ops_3;
+pub mod delta_keys;
+pub mod derived_relations;
 pub mod flip_ops;
-pub mod leaves_a;
-pub mod leaves_a_2;
-pub mod leaves_a_3;
-pub mod leaves_a_4;
-pub mod leaves_b;
-pub mod leaves_b_2;
-pub mod leaves_b_3;
-pub mod leaves_b_4;
+pub mod granule_reads;
 pub mod lin_ops;
 pub mod lin_ops_2;
 pub mod lin_ops_3;
+pub mod memory_context;
+pub mod part_manifest;
+pub mod phase_stats;
 pub mod pred_ops;
 pub mod probe_ops;
 pub mod probe_ops_2;
 pub mod probe_ops_3;
+pub mod reference_header;
+pub mod store_metadata;
 #[cfg(feature = "testing")]
 pub mod test_sql;
 #[cfg(feature = "testing")]
@@ -38,9 +38,9 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 pub(crate) use abs_ops::*;
 pub(crate) use bridge_ops::*;
 pub(crate) use flip_ops::*;
-pub(crate) use leaves_a::*;
-pub(crate) use leaves_b::*;
 pub(crate) use lin_ops::*;
+pub(crate) use part_manifest::*;
+pub(crate) use phase_stats::*;
 pub(crate) use pred_ops::*;
 pub(crate) use probe_ops::*;
 #[cfg(feature = "testing")]
@@ -319,7 +319,7 @@ pub(crate) unsafe fn pg_open_keymap_rel(
             unsafe { *oid_out = ks.u[1] as u32 };
         }
     }
-    unsafe { leaves_a::sift_pg_w4_table_close_nolock(rel) };
+    unsafe { phase_stats::sift_pg_w4_table_close_nolock(rel) };
     st2
 }
 
@@ -381,11 +381,11 @@ pub(crate) unsafe fn pg_mcxt_enter(
     err: *mut SiftErrBuf,
 ) -> Result<(*mut c_void, *mut c_void), SiftStatus> {
     let mut scx: *mut c_void = ptr::null_mut();
-    let st = unsafe { leaves_a::sift_pg_mcxt_create(parent, name, false, &mut scx, err) };
+    let st = unsafe { phase_stats::sift_pg_mcxt_create(parent, name, false, &mut scx, err) };
     if st != SiftStatus::Ok {
         return Err(st);
     }
-    let prev = unsafe { leaves_a::sift_pg_mcxt_switch(scx) };
+    let prev = unsafe { phase_stats::sift_pg_mcxt_switch(scx) };
     Ok((scx, prev))
 }
 

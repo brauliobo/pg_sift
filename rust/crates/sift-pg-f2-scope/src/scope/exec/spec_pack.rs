@@ -1,7 +1,7 @@
 //! Full `ScopeSpec` <-> `Vec<i32>` codec FFI replacing `src/agg/scope/spec.c`,
 //! backed by `#![forbid(unsafe_code)]` `sift_vec::scope_plan_ops::spec_codec`.
 
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_char, c_int};
 use core::ptr;
 
 use sift_vec::scope_plan_ops::spec_codec::{
@@ -19,179 +19,11 @@ use crate::abi::consts::SCOPE_MAX_BIN_BANDS;
 const SCOPE_MAX_LC_FILTERS: usize = 16;
 use crate::f2::scope::common::SCOPE_LOOKUP_MAX_KEYS;
 
-/// C-ABI mirror of PostgreSQL `Interval` (`datatype/timestamp.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CScopeInterval {
-    pub time: i64,
-    pub day: i32,
-    pub month: i32,
-}
-
-/// C-ABI mirror of `ScopeKeyGroup` (`src/agg/scope/scope.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CScopeKeyGroup {
-    pub r#type: u32,
-    pub coll: u32,
-}
-
-pub use crate::f2::scope::exec::run::abi::CScopeTopkDim;
-
-/// C-ABI mirror of `ScopeListCubeFilter` (`src/agg/scope/scope.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CScopeListCubeFilter {
-    pub str_idx: u8,
-    pub op: u8,
-    pub is_where: u8,
-    pub val_idx: i16,
-}
-
-/// C-ABI mirror of `ScopeLookupKey` (`src/agg/scope/lookup.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CScopeLookupKey {
-    pub kind: u8,
-    pub dim: c_int,
-    pub r#type: u32,
-    pub coll: u32,
-    pub pk_att: i16,
-    pub fk_att: i16,
-    pub opno: u32,
-    pub ec: *const c_void,
-}
-
-/// C-ABI mirror of `ScopeLookupJoin` (`src/agg/scope/lookup.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CScopeLookupJoin {
-    pub left: bool,
-    pub nkeys: c_int,
-    pub keys: [CScopeLookupKey; SCOPE_LOOKUP_MAX_KEYS],
-    pub nout: c_int,
-    pub out_exprs: *mut c_void,
-}
-
-/// C-ABI mirror of `ScopeLookupGroup` (`src/agg/scope/lookup.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CScopeLookupGroup {
-    pub expr: *mut c_void,
-    pub r#type: u32,
-    pub coll: u32,
-    pub lookup: c_int,
-    pub attr: c_int,
-    pub is_key: bool,
-    pub has_map_key: bool,
-}
-
-/// C-ABI mirror of `ScopeSpec` (`src/agg/scope/scope.h`).
-#[repr(C)]
-#[derive(Debug)]
-pub struct CScopeSpec {
-    pub relid: u32,
-    pub summary_oid: u32,
-    pub summary_gen: u64,
-    pub is_table: bool,
-    pub ord: c_int,
-    pub by_key: bool,
-    pub key_type: u32,
-    pub key_given: bool,
-    pub key_array: bool,
-    pub key_rel: bool,
-    pub grouped_const: bool,
-    pub once: bool,
-    pub by_member: bool,
-    pub member_rollup: bool,
-    pub by_month: bool,
-    pub month_utc: bool,
-    pub month_zoned: bool,
-    pub month_shifted: bool,
-    pub shift_months: i32,
-    pub shift_days: i32,
-    pub shift_time: i64,
-    pub has_period_shift: bool,
-    pub period_shift: *mut CScopeInterval,
-    pub month_type: u32,
-    pub ranged: bool,
-    pub nlo: c_int,
-    pub nhi: c_int,
-    pub bound_strat: *mut c_int,
-    pub time_type: u32,
-    pub excl_col: c_int,
-    pub scan: bool,
-    pub member_col: c_int,
-    pub topk: bool,
-    pub ring_col: c_int,
-    pub nulls_first: bool,
-    pub leaf_not_null: bool,
-    pub limit: c_int,
-    pub offset: c_int,
-    pub tie_col: c_int,
-    pub tie_desc: bool,
-    pub ncols: c_int,
-    pub col: *mut c_int,
-    pub map_meas: *mut c_void,
-    pub naggs: c_int,
-    pub agg: *mut CSiftAggCall,
-    pub group_dim: c_int,
-    pub group_dim_type: u32,
-    pub ngroup_dims: c_int,
-    pub ngroup_key_dims: c_int,
-    pub dim_groups: *mut c_void,
-    pub use_rollup: c_int,
-    pub ndim_filters: c_int,
-    pub dim_filters: *mut c_void,
-    pub ndim_joins: c_int,
-    pub dim_joins: *mut c_void,
-    pub join_filter_refs: *mut c_void,
-    pub dim_mask: u32,
-    pub has_dim_usage: bool,
-    pub dim_strs: *mut c_void,
-    pub nkey_rel_groups: c_int,
-    pub nkey_rel_key_groups: c_int,
-    pub key_rel_groups: *mut CScopeKeyGroup,
-    pub ntopk_dims: c_int,
-    pub topk_dims: *mut CScopeTopkDim,
-    pub topk_dim_exprs: *mut c_void,
-    pub nperiods: c_int,
-    pub nlabels: c_int,
-    pub period_labels: *mut c_void,
-    pub fetch_index: u32,
-    pub fetch_col: c_int,
-    pub map_each: bool,
-    pub map_distinct_id: bool,
-    pub nmap_groups: c_int,
-    pub nmap_active: c_int,
-    pub map_slots: [u8; SIFT_SCOPE_LAYOUT_MEAS],
-    pub map_agg_mask: u32,
-    pub map_slot_vals: *mut c_void,
-    pub has_member_cover: bool,
-    pub has_member_rel: bool,
-    pub has_member_subset: bool,
-    pub has_cover_probe: bool,
-    pub cover_scope_ix: u32,
-    pub cover_scope_ord: i32,
-    pub cover_key: i64,
-    pub fallback_final: bool,
-    pub nlookups: c_int,
-    pub lookups: *mut CScopeLookupJoin,
-    pub nlookup_groups: c_int,
-    pub nlookup_key_groups: c_int,
-    pub lookup_groups: *mut CScopeLookupGroup,
-    pub nbin_bands: c_int,
-    pub bin_band_meas: c_int,
-    pub bin_band_masks: [u8; SCOPE_MAX_BIN_BANDS],
-    pub bin_band_vals: *mut c_void,
-    pub list_cube: bool,
-    pub lc_group_idx: u8,
-    pub lc_ngroup_strs: u8,
-    pub lc_group_str: [u8; SIFT_SCOPE_LAYOUT_LC_STR],
-    pub lc_nfilters: u8,
-    pub lc_filters: [CScopeListCubeFilter; SCOPE_MAX_LC_FILTERS],
-    pub lc_filter_vals: *mut c_void,
-}
+pub use crate::f2::scope::exec::run::abi::{CPgInterval as CScopeInterval, CScopeTopkDim};
+pub use crate::shared::{
+    CScopeKeyGroup, CScopeListCubeFilter, CScopeLookupGroup, CScopeLookupJoin, CScopeLookupKey,
+    CScopeSpec,
+};
 
 fn codec_err_cstr(e: SpecCodecError) -> *const c_char {
     match e {
@@ -367,10 +199,16 @@ unsafe fn build_extra_vec(s: &CScopeSpec) -> Vec<i32> {
     // SAFETY: slice pointers match their counts on `s`.
     let (kr, td, ps, lk, lg) = unsafe {
         (
-            opt_slice(s.key_rel_groups, s.nkey_rel_groups.max(0) as usize),
-            opt_slice(s.topk_dims, s.ntopk_dims.max(0) as usize),
             opt_slice(
-                s.period_shift,
+                s.key_rel_groups.cast::<CScopeKeyGroup>(),
+                s.nkey_rel_groups.max(0) as usize,
+            ),
+            opt_slice(
+                s.topk_dims.cast::<CScopeTopkDim>(),
+                s.ntopk_dims.max(0) as usize,
+            ),
+            opt_slice(
+                s.period_shift.cast::<CScopeInterval>(),
                 if s.has_period_shift {
                     s.nperiods.max(0) as usize
                 } else {

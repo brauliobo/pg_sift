@@ -30,8 +30,7 @@ pub(crate) unsafe fn sift_host_derived_launch_dirty_ranges(
         } {
             return Ok(false);
         }
-        let share =
-            { crate::host::sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM as c_int, nworkers + 1, 1) };
+        let share = { crate::host::sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, nworkers + 1, 1) };
         let at = unsafe {
             sift_derived_par_dirty_layout(
                 n as u32,

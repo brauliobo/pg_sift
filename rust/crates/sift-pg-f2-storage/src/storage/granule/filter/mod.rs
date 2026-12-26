@@ -15,13 +15,14 @@ use sift_host::SiftError;
 
 use crate::f2::storage::abi::base::CColPred;
 use crate::f2::storage::abi::granule::{
-    CChunk, CFsstChunk, CGranuleView, SIFT_COL_PAD, SIFT_ENC_PART_DICT, SIFT_FRAME_ROWS,
+    CChunk, CFsstChunk, CGranuleView, COLUMN_PADDING_BYTES, GRANULE_FRAME_ROWS, SIFT_ENC_PART_DICT,
     SIFT_FSST_SLACK,
 };
 use crate::f2::storage::abi::granule_gp::{
     CAlpRd, CArena, CArenaErr, CCTest, CCfTest, CCfiltPred, CFsstHashSlot, CFsstNeedle,
-    CFsstPredCache, CR3ColDef, CR3DictPredCache, CStrMemo, SIFT_CENC_ALP, SIFT_CENC_ALP_RD,
-    SIFT_CENC_BOOL_BITS, SIFT_CENC_DICT_CODE, SIFT_CENC_FLOAT_BSS, SIFT_CENC_FLOAT_RAW,
+    CFsstPredCache, CR3ColDef, CR3DictPredCache, CStrMemo, FILTER_NONE, FILTER_NONNULL,
+    FILTER_NOT_RANGE, FILTER_NOT_SET, FILTER_RANGE, FILTER_SET, FLOAT_BYTE_STREAM_SPLIT,
+    SIFT_CENC_ALP, SIFT_CENC_ALP_RD, SIFT_CENC_BOOL_BITS, SIFT_CENC_DICT_CODE, SIFT_CENC_FLOAT_RAW,
     SIFT_CENC_INT_CONST, SIFT_CENC_INT_DELTA, SIFT_CENC_INT_FOR, SIFT_CENC_NUM64, SIFT_CENC_RLE,
     SIFT_CENC_STR_FSST, SIFT_CFILT_ALL_FALSE, SIFT_CFILT_ALL_TRUE, SIFT_CFILT_BITS,
     SIFT_CFILT_DENSE_WORDS, SIFT_CFILT_UNSUPPORTED, SIFT_CFILT_WORDS, SIFT_CFSTAT_BLOCKS_DECODED,
@@ -33,8 +34,7 @@ use crate::f2::storage::abi::granule_gp::{
     SIFT_COLOP_IIN, SIFT_COLOP_IN, SIFT_COLOP_IPREFIX, SIFT_COLOP_ISNULL, SIFT_COLOP_JSON_TYPE,
     SIFT_COLOP_KEY_EXISTS, SIFT_COLOP_LE, SIFT_COLOP_LT, SIFT_COLOP_NE, SIFT_COLOP_NOTCONTAINS,
     SIFT_COLOP_NOTIN, SIFT_COLOP_NOTNULL, SIFT_COLOP_PREFIX, SIFT_COLOP_SHAPE, SIFT_COLS_F4,
-    SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLS_STR, SIFT_CT_NONE, SIFT_CT_NONNULL, SIFT_CT_NRANGE,
-    SIFT_CT_NSET, SIFT_CT_RANGE, SIFT_CT_SET, SIFT_ENC_KEY_ALL_ABSENT, SIFT_ENC_KEY_ALL_PRESENT,
+    SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLS_STR, SIFT_ENC_KEY_ALL_ABSENT, SIFT_ENC_KEY_ALL_PRESENT,
     SIFT_ENC_KEY_ANY, SIFT_ENC_KEY_EQ_VALID, SIFT_KP_ARRAY16, SIFT_KP_BITMAP, SIFT_LIKE_MAYBE,
     SIFT_LIKE_YES, chunk_keyp, chunk_zeroed, fsst_chunk_zeroed, granule_dict_zeroed,
     like_needle_zeroed, sift_cc_close, sift_cc_rs_handle, sift_cfstr_memo_active,
@@ -661,11 +661,11 @@ fn cascade_set(
         unsafe { ptr::write_bytes(dense.add(nw), 0, SIFT_CFILT_DENSE_WORDS - nw) };
         return Ok(());
     }
-    let keys = scope_alloc_t::<i64>(nn as usize + SIFT_COL_PAD / 8, false)?;
+    let keys = scope_alloc_t::<i64>(nn as usize + COLUMN_PADDING_BYTES / 8, false)?;
     // SAFETY: stats hook never longjmps.
     unsafe { sift_r3_cfilt_stat_add(SIFT_CFSTAT_FULL_DECODED_ARRAYS, 1) };
     let dec_res = crate::guard::host_try(|eb| {
-        // SAFETY: `cc_rs` is valid and `keys` is sized for `nn + SIFT_COL_PAD / 8`.
+        // SAFETY: `cc_rs` is valid and `keys` is sized for `nn + COLUMN_PADDING_BYTES / 8`.
         unsafe { sift_rs_cc_decode(cc_rs, keys, eb) }
     });
     if let Err(e) = dec_res {
@@ -717,18 +717,18 @@ fn cascade_test_stack(
     dense: *mut u64,
 ) -> Result<c_int, SiftError> {
     match t.kind {
-        SIFT_CT_NONE => Ok(SIFT_CFILT_ALL_FALSE),
-        SIFT_CT_NONNULL => Ok(SIFT_CFILT_ALL_TRUE),
-        SIFT_CT_RANGE => {
+        FILTER_NONE => Ok(SIFT_CFILT_ALL_FALSE),
+        FILTER_NONNULL => Ok(SIFT_CFILT_ALL_TRUE),
+        FILTER_RANGE => {
             cascade_filter_chunk(chunk, t.lo, t.hi, live, dense)?;
             Ok(dense_result_live(dense, live, nn, live_nn))
         }
-        SIFT_CT_NRANGE => {
+        FILTER_NOT_RANGE => {
             cascade_filter_chunk(chunk, t.lo, t.hi, live, dense)?;
             dense_invert(dense, nn);
             Ok(dense_result_live(dense, live, nn, live_nn))
         }
-        SIFT_CT_SET | SIFT_CT_NSET => {
+        FILTER_SET | FILTER_NOT_SET => {
             let nset = t.nset as usize;
             if nset == 0 {
                 // SAFETY: `dense` has `SIFT_CFILT_DENSE_WORDS` words.
@@ -738,7 +738,7 @@ fn cascade_test_stack(
                 let sv = unsafe { *t.set };
                 cascade_filter_chunk(chunk, sv, sv, live, dense)?;
             }
-            if t.kind == SIFT_CT_NSET {
+            if t.kind == FILTER_NOT_SET {
                 dense_invert(dense, nn);
             }
             Ok(dense_result_live(dense, live, nn, live_nn))
@@ -756,9 +756,9 @@ fn cascade_test(
     dense: *mut u64,
 ) -> Result<c_int, SiftError> {
     match t.kind {
-        SIFT_CT_NONE => Ok(SIFT_CFILT_ALL_FALSE),
-        SIFT_CT_NONNULL => Ok(SIFT_CFILT_ALL_TRUE),
-        SIFT_CT_RANGE => {
+        FILTER_NONE => Ok(SIFT_CFILT_ALL_FALSE),
+        FILTER_NONNULL => Ok(SIFT_CFILT_ALL_TRUE),
+        FILTER_RANGE => {
             // SAFETY: `cc_rs`, `live`, `dense` match `cc_filter_live_direct`.
             unsafe {
                 crate::f2::storage::codec::core::cc_filter_live_direct(
@@ -767,7 +767,7 @@ fn cascade_test(
             }?;
             Ok(dense_result_live(dense, live, nn, live_nn))
         }
-        SIFT_CT_NRANGE => {
+        FILTER_NOT_RANGE => {
             // SAFETY: `cc_rs`, `live`, `dense` match `cc_filter_live_direct`.
             unsafe {
                 crate::f2::storage::codec::core::cc_filter_live_direct(
@@ -777,11 +777,11 @@ fn cascade_test(
             dense_invert(dense, nn);
             Ok(dense_result_live(dense, live, nn, live_nn))
         }
-        SIFT_CT_SET => {
+        FILTER_SET => {
             cascade_set(cc_rs, t, nn, live, dense)?;
             Ok(dense_result_live(dense, live, nn, live_nn))
         }
-        SIFT_CT_NSET => {
+        FILTER_NOT_SET => {
             cascade_set(cc_rs, t, nn, live, dense)?;
             dense_invert(dense, nn);
             Ok(dense_result_live(dense, live, nn, live_nn))
@@ -805,7 +805,7 @@ fn frame_is_live(live: *const u64, base: u32, nn: u32) -> bool {
         return true;
     }
     let w0 = (base >> 6) as usize;
-    let w1 = (w0 + (SIFT_FRAME_ROWS as usize >> 6)).min(((nn as usize) + 63) >> 6);
+    let w1 = (w0 + (GRANULE_FRAME_ROWS as usize >> 6)).min(((nn as usize) + 63) >> 6);
     let mut acc = 0u64;
     for w in w0..w1 {
         // SAFETY: `w < ceil(nn / 64)`.
@@ -842,11 +842,11 @@ fn float_dense(
     }
     let mut base = 0u32;
     while base < nn {
-        let n = (nn - base).min(SIFT_FRAME_ROWS);
+        let n = (nn - base).min(GRANULE_FRAME_ROWS);
         if !frame_is_live(live, base, nn) {
             // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
             unsafe { sift_r3_cfilt_stat_add(SIFT_CFSTAT_BLOCKS_SKIPPED, 1) };
-            base += SIFT_FRAME_ROWS;
+            base += GRANULE_FRAME_ROWS;
             continue;
         }
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
@@ -854,7 +854,7 @@ fn float_dense(
             sift_r3_cfilt_stat_add(SIFT_CFSTAT_BLOCKS_TOUCHED, 1);
             sift_r3_cfilt_stat_add(SIFT_CFSTAT_BLOCKS_DECODED, 1);
         }
-        let mut f = [0.0f64; SIFT_FRAME_ROWS as usize];
+        let mut f = [0.0f64; GRANULE_FRAME_ROWS as usize];
         if alp_rd {
             crate::guard::host_try(|eb| {
                 // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
@@ -880,7 +880,7 @@ fn float_dense(
                 unsafe { *dense.add(idx >> 6) |= 1u64 << (idx & 63) };
             }
         }
-        base += SIFT_FRAME_ROWS;
+        base += GRANULE_FRAME_ROWS;
     }
     Ok(dense_result_live(dense, live, nn, live_nn))
 }

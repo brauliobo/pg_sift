@@ -73,7 +73,7 @@ unsafe fn journal_for(
         || !xid_is_normal(sinfo.xmin)
         || (xinfo.is_par_worker && xinfo.top_xid != 0)
     {
-        return Ok((SIFT_CONN_SNAPSHOT, None, sinfo.xmin, xinfo.next_xid));
+        return Ok((JOURNAL_SNAPSHOT, None, sinfo.xmin, xinfo.next_xid));
     }
     unsafe { flush_held_impl()? };
     let mut rmeta = CJrnlRelMeta::default();
@@ -104,7 +104,7 @@ unsafe fn journal_for(
         } else {
             sinfo2.baseline_in_snap
         } {
-            return Ok((SIFT_CONN_TRIMMED, Some(h), sinfo.xmin, xinfo.next_xid));
+            return Ok((JOURNAL_TRIMMED, Some(h), sinfo.xmin, xinfo.next_xid));
         }
     }
     let complete = unsafe { triggers_match(heap, index, &h)? }
@@ -113,7 +113,7 @@ unsafe fn journal_for(
         if complete {
             SIFT_CONN_OK
         } else {
-            SIFT_CONN_NOT_COMPLETE
+            JOURNAL_INCOMPLETE
         },
         Some(h),
         sinfo.xmin,
@@ -135,7 +135,7 @@ unsafe fn vouch(
         return Ok((SIFT_CONN_NO_JOURNAL, None, 0));
     };
     if h.lineage != stamp.lineage {
-        return Ok((SIFT_CONN_LINEAGE, None, 0));
+        return Ok((JOURNAL_LINEAGE, None, 0));
     }
     let from = if xid_precedes(snap_xmin, stamp.xmin) {
         snap_xmin
@@ -144,10 +144,10 @@ unsafe fn vouch(
     };
     let horizon = age_horizon_from(next_xid);
     if !xid_is_normal(from) || xid_precedes(from, horizon) {
-        return Ok((SIFT_CONN_AGED, None, from));
+        return Ok((JOURNAL_AGED, None, from));
     }
     if is_trimmed(h.trim, from) {
-        return Ok((SIFT_CONN_TRIMMED, None, from));
+        return Ok((JOURNAL_TRIMMED, None, from));
     }
     Ok((SIFT_CONN_OK, Some(h), from))
 }
@@ -217,7 +217,7 @@ pub(super) unsafe fn walk_edits_rust<F: FnMut(&Edit) -> Result<(), SiftError>>(
     })?;
     err_res?;
     Ok(if done.is_none() {
-        SIFT_CONN_TRIMMED
+        JOURNAL_TRIMMED
     } else {
         SIFT_CONN_OK
     })
@@ -265,7 +265,7 @@ pub unsafe extern "C" fn sift_f2_journal_take(
                     return Ok(());
                 };
                 if is_trimmed(journal_trim_xid(index, &h)?, snap_xmin) {
-                    *out = SIFT_CONN_TRIMMED;
+                    *out = JOURNAL_TRIMMED;
                     return Ok(());
                 }
                 *stamp = CConnStamp {
@@ -331,7 +331,7 @@ pub unsafe extern "C" fn sift_f2s3_jrnl_ops_vouches(
                     return Ok(());
                 };
                 *out = if is_trimmed(journal_trim_xid(index, &h)?, from) {
-                    SIFT_CONN_TRIMMED
+                    JOURNAL_TRIMMED
                 } else {
                     SIFT_CONN_OK
                 };
@@ -412,7 +412,7 @@ pub unsafe extern "C" fn sift_f2s3_jrnl_ops_changed(
                         }
                         *why_out = SIFT_CONN_OK;
                     }
-                    Err(NoKeys::Trimmed) => *why_out = SIFT_CONN_TRIMMED,
+                    Err(NoKeys::Trimmed) => *why_out = JOURNAL_TRIMMED,
                     Err(NoKeys::Overflow) => *why_out = SIFT_CONN_OVERFLOW,
                 }
                 Ok(())

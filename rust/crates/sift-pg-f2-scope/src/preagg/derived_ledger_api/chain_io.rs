@@ -89,7 +89,7 @@ unsafe fn sift_scope_plan_synopsis_apply(
 unsafe fn sift_xlog_done(x: *mut CXlogBuf) {
     unsafe { crate::host::sift_xlog_done(x.cast()) }
 }
-use crate::f2::preagg::inline_compat::{
+use crate::f2::preagg::part_helpers::{
     preagg_cost_synopsis_may_carry as sift_preagg_cost_synopsis_may_carry,
     sift_f2d_f24_ext_write_allowed as sift_f24_ext_write_allowed,
     sift_host_f25_write_allowed as sift_f25_write_allowed,

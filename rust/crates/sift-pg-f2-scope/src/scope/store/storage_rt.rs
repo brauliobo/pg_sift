@@ -477,7 +477,7 @@ pub(crate) unsafe fn sift_f2b_hook_base_readiness(
     unsafe { sift_rs_f2b_readiness_memo(base, snap, st_out, err) }
 }
 
-use super::w5a_structs::CPlanSnapshot;
+use super::slot_abi::CPlanSnapshot;
 
 pub(crate) unsafe fn sift_f2b_hook_readiness_eval_uncached(
     base: *mut c_void,

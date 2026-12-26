@@ -46,8 +46,8 @@ use crate::f2::consts::SEC_TRANSFORM_EVENT;
 use crate::f2::storage::abi::consts::SIFT_F24_LOGICAL_LINEAGE;
 
 use super::rust_deps::{sift_f2_store_open, sift_part_open_desc};
+use crate::f2::storage::build::delta_hooks::sift_f2d_cd_att_bit;
 use crate::f2::storage::build::hooks::sift_f2d_granule_rows;
-use crate::f2::storage::build::hooks_f::sift_f2d_cd_att_bit;
 
 use crate::f2::storage::root::stor_pg::sift_f2d_store_delta_attnum;
 unsafe extern "C" {

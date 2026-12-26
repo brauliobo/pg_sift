@@ -26,7 +26,7 @@ use crate::host::{
 use sift_pg_base::abi::sift_types::SiftGranuleDict as CSiftGranuleDict;
 
 const TP_MAX: usize = 8;
-const VEC_LEN: usize = 2048;
+use sift_abi::agg::SIFT_VEC_LEN as VEC_LEN;
 const VEC_WORDS: usize = VEC_LEN / 64;
 
 use crate::f2::consts::COLOP_EQ;

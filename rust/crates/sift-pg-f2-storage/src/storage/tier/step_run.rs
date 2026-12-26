@@ -26,8 +26,9 @@ use crate::f2::storage::tier::policy::{
 };
 use crate::f2::storage::tier::remote_api::{sift_tier_mark_exists, sift_tier_sweep_key};
 use crate::f2::storage::tier::step::{
-    SIFT_PARTENTRY_HAS_TIME0, SIFT_PARTENTRY_HAS_TIME1, Step, TierOutRunner, TierPartLockGuard,
-    TierRun, TtlRunner, Walk, crash_or_gate, current_ts, my_db_oid, unlock_op, warn_store,
+    SIFT_PARTENTRY_HAS_TIME0, SIFT_PARTENTRY_HAS_TIME1, Step, TierManifestWalk, TierOutRunner,
+    TierPartLockGuard, TierRun, TtlRunner, crash_or_gate, current_ts, my_db_oid, unlock_op,
+    warn_store,
 };
 use crate::f2::storage::tier::sweep::{CTierSweepGate, CTierSweepTally, sift_tier_named};
 
@@ -301,7 +302,7 @@ fn tier_step(s: &Step, t: &mut TierRun) -> Result<bool, SiftError> {
     let store = sop.p0.cast::<CSiftF2Store>();
     t.cutoff = unsafe { sift_tier_cutoff(store, t.slot, s.now, t.pol.move_after_us) };
     delete_due(s)?;
-    let walk = Walk::begin(s.rel)?;
+    let walk = TierManifestWalk::begin(s.rel)?;
     let mut mo = CTierPgOp {
         rel: s.rel,
         n0: 0,
@@ -411,7 +412,7 @@ pub unsafe fn sift_f2_tier_maintain(
                     s,
                     slot: ttl_slot,
                     cutoff: cut,
-                    walk: Walk::begin(rel)?,
+                    walk: TierManifestWalk::begin(rel)?,
                 };
                 ttl_step(&mut runner)?;
             }

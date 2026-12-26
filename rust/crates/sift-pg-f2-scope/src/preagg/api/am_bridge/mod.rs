@@ -146,14 +146,14 @@ pub(crate) unsafe fn sift_part_read_section_bytes(
 ) {
     unsafe { crate::host::sift_part_read_section_bytes(rel, part, sec.cast(), off, len, dst) }
 }
-use crate::f2::preagg::inline_compat::{
+use crate::f2::preagg::lookup_host_rs::{
+    sift_derived_list_mvcc_bypass, sift_derived_list_mvcc_ok, sift_derived_list_unlock,
+};
+use crate::f2::preagg::part_helpers::{
     pg_memctx_switch as MemoryContextSwitchTo,
     preagg_cube_desc_unpack as sift_preagg_cube_desc_unpack,
     preagg_wire_layout_buf as sift_preagg_wire_layout_buf,
     sift_f2d_f24_ext_write_allowed as f24_cell_counts_write_allowed,
-};
-use crate::f2::preagg::lookup_host_rs::{
-    sift_derived_list_mvcc_bypass, sift_derived_list_mvcc_ok, sift_derived_list_unlock,
 };
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::{MaybeUninit, size_of};

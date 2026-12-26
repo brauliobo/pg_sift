@@ -599,4 +599,4 @@ pub fn sql_f2_dump(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
     SqlRet::text(&format!("granules={ng} rows={rows} bad={bad} enc0={encs}"))
 }
 
-pub use super::alloc_ext::*;
+pub use super::reclaim_tests::*;

@@ -233,7 +233,7 @@ pub unsafe fn tail_dv_copy_rs(
                             sblk,
                             SiftPageType::Delvec as u16,
                             dv_gen,
-                            SIFT_PART_ID_ANY as u32,
+                            SIFT_PART_ID_ANY,
                             eb,
                         )
                     })?;

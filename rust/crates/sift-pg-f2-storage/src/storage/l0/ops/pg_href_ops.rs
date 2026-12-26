@@ -12,7 +12,7 @@ use crate::f2::storage::abi::granule_gp::{sift_r3_mcxt_current, sift_r3_mcxt_swi
 use crate::f2::storage::abi::structs::CSiftColSchema;
 use crate::f2::storage::build::bl_pg::{SiftF2BlReq, bl_fast, bl_op_res};
 use crate::f2::storage::build::du_pg::unit_to_status;
-use crate::f2::storage::build::hooks_c::sift_f2d_pdel_idx_has;
+use crate::f2::storage::build::metadata_hooks::sift_f2d_pdel_idx_has;
 use crate::f2::storage::common::err_from_buf;
 use crate::f2::storage::l0::ops::href_fetch::{
     CHrefHeap, CHrefTuple, CHrefVis, sift_href_prefilter, sift_href_sort_dedup,
@@ -27,7 +27,7 @@ use crate::host::{CXidCache, sift_xid_cache_init, sift_xid_cache_status};
 use sift_pg_core::sys::common::CFullTransactionId;
 
 use crate::f2::storage::abi::consts::{
-    SIFT_H_ABORTED, SIFT_XSTAT_ABORTED, SIFT_XSTAT_COMMITTED, SNAPSHOT_MVCC,
+    SIFT_H_ABORTED, SIFT_XSTAT_COMMITTED, SNAPSHOT_MVCC, XACT_ABORTED,
 };
 
 /* ---- `l0_ffi/href_fetch.rs` hooks ---- */
@@ -276,7 +276,7 @@ unsafe extern "C" fn rs_vis_status_cb(ctx: *mut c_void, xid: u32) -> c_int {
     if v.snapshot {
         unsafe { sift_xid_cache_status(&mut v.xc, xid) }
     } else if unsafe { crate::host::sift_xid_horizon_status(&mut v.hc, xid) } == SIFT_H_ABORTED {
-        SIFT_XSTAT_ABORTED
+        XACT_ABORTED
     } else {
         SIFT_XSTAT_COMMITTED
     }

@@ -25,7 +25,9 @@ use crate::f2::storage::l0::ops::stage::stage_exports::{
     sift_r3_stage_dead, sift_r3_stage_flush, sift_r3_stage_stream_dead,
 };
 use crate::f2::storage::l0::ops::stage_exports::sift_stage_has_pending;
-use crate::f2::storage::part::prune::ext::{sift_f2_entry_meets_time, sift_f2_part_meets_time};
+use crate::f2::storage::part::prune::time_bounds::{
+    sift_f2_entry_meets_time, sift_f2_part_meets_time,
+};
 use crate::f2::storage::part::pull_prune::sift_f2_time_window_clean_flags;
 use crate::f2::storage::part::vis::sift_vis_part_inserts_settled;
 use crate::f2::storage::root::host::F2rCall;
@@ -40,14 +42,7 @@ use crate::abi::consts::SIFT_CDLA_INDEXED_DIR;
 use crate::f2::consts::SIFT_PAR_PART_L0_SLAB;
 use crate::f2::storage::abi::consts::{SIFT_PAR_VIEW_MAGIC, SIFT_PARTENTRY_HAS_COL_DELTA};
 
-#[repr(C)]
-#[derive(Copy, Clone, Default, Debug)]
-pub struct CSiftParPartHdr {
-    pub ngranules: u32,
-    pub flags: u16,
-    pub child_idx: u16,
-    pub est_work: u64,
-}
+pub use sift_pg_agg_exec::abi::par::CSiftParPartHdr;
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -72,17 +67,7 @@ pub struct CSiftParPartRef {
 const _: () = assert!(size_of::<CSiftParPartHdr>() == 16);
 const _: () = assert!(size_of::<CSiftParPartRef>() == 456);
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftParPlan {
-    pub refs: *mut c_void,
-    pub ref_bytes: usize,
-    pub nrefs: u32,
-    pub staged_dead: *mut u64,
-    pub nstaged: u32,
-    pub cdview: *const c_void,
-    pub cdview_bytes: u32,
-}
+pub use sift_pg_agg_exec::abi::par::CSiftParPlan;
 
 #[repr(C)]
 struct CPlanStream {
@@ -145,9 +130,11 @@ pub(super) unsafe fn par_stream_ref_rs(
                 refs: r.cast_mut(),
                 ref_bytes: size_of::<CSiftParPartRef>(),
                 nrefs: 1,
+                _pad0: 0,
                 staged_dead: ptr::null_mut(),
                 nstaged: 0,
-                cdview: ptr::null(),
+                _pad1: 0,
+                cdview: ptr::null_mut(),
                 cdview_bytes: 0,
             };
             par_emit_rs(&mut *stream.cast::<CPlanStream>(), &page)
@@ -194,14 +181,11 @@ impl Drop for SourceCurGuard {
     }
 }
 
-struct StagedEmitCtx {
-    stream: *mut CPlanStream,
-    chunks: Vec<(*mut u64, c_int)>,
-}
+type StagedChunks = Vec<(*mut u64, c_int)>;
 
 unsafe extern "C" fn par_staged_collect_cb(arg: *mut c_void, ids: *mut u64, n: c_int) {
-    let ctx = unsafe { &mut *arg.cast::<StagedEmitCtx>() };
-    ctx.chunks.push((ids, n));
+    let chunks = unsafe { &mut *arg.cast::<StagedChunks>() };
+    chunks.push((ids, n));
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -257,21 +241,26 @@ where
     if !in_rec && unsafe { sift_stage_has_pending(rel) } {
         host_try(|eb| unsafe { sift_r3_stage_flush(rel, eb) })?;
     }
-    let mut sctx = StagedEmitCtx {
-        stream: &raw mut stream,
-        chunks: Vec::new(),
-    };
+    let mut chunks = StagedChunks::new();
     host_try(|eb| unsafe {
-        sift_r3_stage_stream_dead(rel, snap, par_staged_collect_cb, (&raw mut sctx).cast(), eb)
+        sift_r3_stage_stream_dead(
+            rel,
+            snap,
+            par_staged_collect_cb,
+            (&raw mut chunks).cast(),
+            eb,
+        )
     })?;
-    for (ids, n) in sctx.chunks {
+    for (ids, n) in chunks {
         let page = CSiftParPlan {
             refs: ptr::null_mut(),
             ref_bytes: size_of::<CSiftParPartRef>(),
             nrefs: 0,
+            _pad0: 0,
             staged_dead: ids,
             nstaged: n.max(0) as u32,
-            cdview: ptr::null(),
+            _pad1: 0,
+            cdview: ptr::null_mut(),
             cdview_bytes: 0,
         };
         unsafe { par_emit_rs(&mut stream, &page)? };
@@ -313,8 +302,10 @@ where
                     refs: ptr::null_mut(),
                     ref_bytes: size_of::<CSiftParPartRef>(),
                     nrefs: 0,
+                    _pad0: 0,
                     staged_dead: ptr::null_mut(),
                     nstaged: 0,
+                    _pad1: 0,
                     cdview: cdata,
                     cdview_bytes: clen,
                 };
@@ -471,9 +462,11 @@ impl ParPlanAcc {
                 refs: ptr::from_ref(r).cast_mut().cast(),
                 ref_bytes: size_of::<CSiftParPartRef>(),
                 nrefs: 1,
+                _pad0: 0,
                 staged_dead: ptr::null_mut(),
                 nstaged: 0,
-                cdview: ptr::null(),
+                _pad1: 0,
+                cdview: ptr::null_mut(),
                 cdview_bytes: 0,
             };
             return unsafe { par_emit_rs(&mut *self.stream, &page) };
@@ -637,9 +630,11 @@ pub(super) unsafe fn par_plan_build_rs(
                 refs: pg_alloc_cur(16 * size_of::<CSiftParPartRef>(), false)?.cast(),
                 ref_bytes: size_of::<CSiftParPartRef>(),
                 nrefs: 0,
+                _pad0: 0,
                 staged_dead: ptr::null_mut(),
                 nstaged: 0,
-                cdview: ptr::null(),
+                _pad1: 0,
+                cdview: ptr::null_mut(),
                 cdview_bytes: 0,
             };
             let mut pc = F2rCall::new();

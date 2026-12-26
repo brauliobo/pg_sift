@@ -28,12 +28,7 @@ use super::over_rt::sift_f2s_unseen_rows;
 use super::pg_leaf::{sift_pg_invariant_fail, sift_pg_mcxt_switch, sift_pg_part_read_sec_bytes};
 use super::query_rt::{sift_pg_vis_part_inserts_settled, sift_pg_vis_snap_xmin};
 use super::sibling_preagg_rt::CPreaggPart;
-use super::slot_rt::{
-    sift_f2s_gen_map_find, sift_f2s_gen_map_init, sift_f2s_gen_map_put, sift_f2s_slot_leaf_exact,
-};
-use super::store_structs::{CGenMap, CManifestRead, CSiftPart};
-use super::structs::{CScopeDv, CScopeDvGran, CScopeParts, CScopeSlot};
-use super::w5a_structs::{
+use super::slot_abi::{
     CPlanSnapshot, CScopeExcl, CScopeSlotFull, CSiftZone, OFF_PARTS_CD, OFF_PARTS_CD_SLOT,
     OFF_PARTS_LIVE_OVERLAY, OFF_PARTS_PX_BUILT, OFF_PARTS_PX_PART, OFF_PARTS_XC, OFF_PARTS_XCACHE,
     OFF_PARTS_XCX, OFF_PARTS_XSCRATCH, ensure_parts_cx, parts_field, sift_pg_phase_visit_w5a,
@@ -44,6 +39,11 @@ use super::w5a_structs::{
     sift_pg_w5a_part_open_desc, sift_pg_w5a_part_read_nonnull_rows, sift_pg_w5a_part_section,
     sift_pg_w5a_seg_corrupt, sift_pg_w5a_xid_cache_init, slot_part_open,
 };
+use super::slot_rt::{
+    sift_f2s_gen_map_find, sift_f2s_gen_map_init, sift_f2s_gen_map_put, sift_f2s_slot_leaf_exact,
+};
+use super::store_structs::{CGenMap, CManifestRead, CSiftPart};
+use super::structs::{CScopeDv, CScopeDvGran, CScopeParts, CScopeSlot};
 
 use crate::f2::consts::{SIFT_GDESC_PREAGG_SKIP, SIFT_SMETA_L2_ONLY};
 use crate::f2::scope::common::SIFT_F2S_EXCL_SLOTS;

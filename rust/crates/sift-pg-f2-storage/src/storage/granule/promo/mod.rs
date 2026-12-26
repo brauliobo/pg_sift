@@ -708,5 +708,7 @@ pub unsafe extern "C" fn sift_rs_promo_literal(
     }
 }
 
-pub mod ext;
-pub use ext::*;
+pub mod strings;
+pub use strings::*;
+
+pub use strings as ext;

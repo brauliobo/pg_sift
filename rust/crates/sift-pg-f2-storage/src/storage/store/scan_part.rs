@@ -12,7 +12,7 @@ use crate::f2::storage::abi::structs::{
     CColView, CSiftF2PartPin, CSiftF2Store, CSiftPartDesc, CSiftPartTailView, CSiftPartitionEntry,
 };
 use crate::f2::storage::build::scan::sift_f2_bound_excludes;
-use crate::f2::storage::build::scan::types::{CSiftF2Batch, CSiftF2GranOffer};
+use crate::f2::storage::build::scan::types::{CScanBatchView, CSiftF2GranOffer};
 use crate::f2::storage::l0::delvec::api::sift_dv_mask64;
 use crate::f2::storage::part::pin_scan::sift_f2_exc_has;
 use crate::f2::storage::part::vis::{
@@ -594,7 +594,7 @@ unsafe extern "C" fn part_replay_cb(
             (*p).started = true;
             (*s).replaying = true;
         }
-        let mut b = MaybeUninit::<CSiftF2Batch>::zeroed();
+        let mut b = MaybeUninit::<CScanBatchView>::zeroed();
         while store_part_next_impl(p, b.as_mut_ptr())? {
             pg_invoke_sink(unsafe { (*s).sink }, unsafe { (*s).sink_arg }, b.as_ptr())?;
         }
@@ -627,7 +627,7 @@ fn part_handed_over(p: *mut CSiftStorePart, g: u32) -> Result<bool, SiftError> {
     }
     if eligible {
         // SAFETY: `pin` and `pin.gdir` are valid.
-        let frozen = unsafe { (u32::from((*pin_gdir(pin, g)).flags) & SIFT_GDESC_ALL_FROZEN) != 0 };
+        let frozen = unsafe { ((*pin_gdir(pin, g)).flags & SIFT_GDESC_ALL_FROZEN) != 0 };
         let settled = s.tvis.snap_xmin != 0
             && unsafe {
                 sift_vis_part_inserts_settled((&raw const (*pin).desc).cast(), s.tvis.snap_xmin)
@@ -812,7 +812,7 @@ fn part_load_granule(p: *mut CSiftStorePart) -> Result<bool, SiftError> {
 
 pub(crate) fn store_part_next_impl(
     p: *mut CSiftStorePart,
-    b: *mut CSiftF2Batch,
+    b: *mut CScanBatchView,
 ) -> Result<bool, SiftError> {
     part_release_granule(p);
     while part_load_granule(p)? {

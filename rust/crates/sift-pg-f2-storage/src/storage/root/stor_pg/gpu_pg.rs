@@ -20,7 +20,7 @@ use crate::f2::storage::abi::granule::{CGranuleView, CZone};
 use crate::f2::storage::abi::granule_gp::{sift_r3_mcxt_current, sift_r3_mcxt_switch};
 use crate::f2::storage::abi::structs::{CSiftColSchema, CSiftF2Rel};
 use crate::f2::storage::build::du_pg::unit_to_status;
-use crate::f2::storage::build::hooks_c::{sift_f2d_pdel_idx_has, sift_f2d_pdel_idx_may_hit};
+use crate::f2::storage::build::metadata_hooks::{sift_f2d_pdel_idx_has, sift_f2d_pdel_idx_may_hit};
 use crate::f2::storage::granule::core::sift_rs_granule_open_part;
 use crate::f2::storage::granule::part::read_exports::{
     sift_r3_lazy_granule_load, sift_r3_lazy_granule_open_desc, sift_r3_part_dict_load,
@@ -56,8 +56,8 @@ use crate::host::{
     CR3AdmittedPart, CR3GpuQueryView, CSiftGpuDictView, CSiftGpuIn, CSiftGpuZoneCmp,
 };
 
-const SIFT_GPU_ZONE_TESTS: usize = 8;
 use crate::f2::consts::SIFT_KEY_PLAN_EMPTY;
+use sift_pg_agg_exec::gpu::scan_api::SIFT_GPU_ZONE_TESTS;
 
 use crate::f2::consts::{SIFT_CMAP_DIRECT, SIFT_DICT_KIND_STR};
 use crate::f2::storage::abi::consts::SIFT_CHINT_AUTO;
@@ -66,11 +66,11 @@ use crate::f2::storage::abi::consts::SIFT_CHINT_AUTO;
 fn sift_gpu_dict_leaf_ok(kind: c_int, hint: u8) -> bool {
     kind == SIFT_CELL_STR as c_int && hint == SIFT_CHINT_AUTO
 }
-const SIFT_CD_ATT_TID_REMAP: i32 = 0;
+use crate::abi::consts::SIFT_CD_ATT_TID_REMAP;
 use crate::f2::storage::abi::consts::VISIBILITYMAP_ALL_VISIBLE;
-const VM_MAPSIZE: usize = BLCKSZ - 24;
+const VISIBILITY_MAP_BYTES: usize = BLCKSZ - 24;
 const VM_BLOCKS_PER_BYTE: u32 = 4;
-const VM_BLOCKS_PER_PAGE: u32 = (VM_MAPSIZE as u32) * VM_BLOCKS_PER_BYTE;
+const VM_BLOCKS_PER_PAGE: u32 = (VISIBILITY_MAP_BYTES as u32) * VM_BLOCKS_PER_BYTE;
 const VM_WORD_BLOCKS: u32 = 32;
 const VM_VISIBLE_BITS: u64 = 0x5555_5555_5555_5555;
 
@@ -686,7 +686,7 @@ pub unsafe fn sift_r3_gpu_admit_part_pg(
                 let mut br = SiftF2StorReq::default();
                 br.i32s[0] = 8;
                 br.i32s[1] = 10;
-                br.i32s[2] = SIFT_CD_ATT_TID_REMAP;
+                br.i32s[2] = i32::from(SIFT_CD_ATT_TID_REMAP);
                 unsafe { st_fast(2, &mut br) };
                 bloom |= br.u64s[0];
             }

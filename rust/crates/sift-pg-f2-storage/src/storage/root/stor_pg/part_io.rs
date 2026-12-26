@@ -33,7 +33,7 @@ use crate::f2::storage::root::stor_pg::{
 };
 use crate::host::sift_rs_r3_meta_resolve_minor;
 
-const RELPERSISTENCE_TEMP: i32 = b't' as i32;
+const TEMP_RELATION_KIND: i32 = b't' as i32;
 use crate::f2::storage::abi::consts::SIFT_EXTLIST_CAP;
 
 /* ---- SiftPartReadPage cache helpers (f2_storage_pg_part_read.c) ---- */
@@ -305,7 +305,7 @@ pub unsafe fn sift_r3_wide_read_block_try(
     let ri = unsafe { stor_rel_info(rel, ptr::null_mut()) };
     let hblk = part_header_blk(part);
     let pgen = part_part_gen(part);
-    let cacheable = ri.i32s[1] != RELPERSISTENCE_TEMP && hblk != INVALID_BLOCK_NUMBER && pgen != 0;
+    let cacheable = ri.i32s[1] != TEMP_RELATION_KIND && hblk != INVALID_BLOCK_NUMBER && pgen != 0;
     let mut r = SiftF2StorReq::default();
     r.i32s[0] = 11;
     r.i32s[1] = i32::from(cacheable);

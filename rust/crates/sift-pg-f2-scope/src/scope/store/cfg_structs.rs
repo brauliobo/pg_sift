@@ -39,7 +39,7 @@ pub(crate) use sift_pg_f2_storage::host::CF2Store;
 pub(crate) use crate::f2::scope::store::structs::CScopeKeyDecl;
 
 /// Exact C ABI mirror of `SiftScopeOptions` (56 bytes).
-pub(crate) use crate::f2::scope::store::w6_structs::CScopeOptions;
+pub(crate) use crate::f2::scope::store::store_abi::CScopeOptions;
 
 /// Exact C ABI mirror of `SiftScopeMeasureOption` (24 bytes).
 #[repr(C)]

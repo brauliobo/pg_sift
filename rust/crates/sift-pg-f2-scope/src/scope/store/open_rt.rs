@@ -41,15 +41,14 @@ use super::over_core::CSiftMeasMask;
 use super::pack_open::CSiftManifestScopeRef;
 use super::scan_storage::CSiftScopeStorage;
 use super::scope_open_rt::{sift_f2s_cfg_rings_of, sift_f2s_storage_cfg, sift_f2s_stored_measures};
-use super::structs::{CScopeHandle, CScopeParts};
-use super::w5a_structs::{
+use super::slot_abi::{
     CPlanSnapshot, OFF_PARTS_LIST_MEAS, OFF_PARTS_NEED_COMPLETE_MAPS, parts_field,
 };
-use super::w6_externs::scope_root_at as sift_scope_root_at;
+use super::store_host::scope_root_at as sift_scope_root_at;
+use super::structs::{CScopeHandle, CScopeParts};
 
-#[path = "open_rt_b.rs"]
-mod b;
-pub(crate) use self::b::*;
+mod part_open_callbacks;
+pub(crate) use self::part_open_callbacks::*;
 
 pub(super) use crate::abi::consts::{SIFT_CDLA_DIRTY_TIME0, SIFT_CDLA_DIRTY_TIME1};
 pub(super) use crate::f2::consts::{SIFT_SMETA_DUAL_EXCL, SIFT_SMETA_NULL_FILTERED};

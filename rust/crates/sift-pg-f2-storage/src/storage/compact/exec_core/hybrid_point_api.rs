@@ -19,7 +19,7 @@ use crate::f2::storage::compact::hybrid_dict::sift_rs_hyb_rebuild_point_dir_full
 use crate::f2::storage::compact::hybrid_ops::sift_rs_hyb_pack_str_dict_flat;
 use crate::f2::storage::compact::sink::CSiftGranuleView;
 use crate::f2::storage::granule::dec::exports::{sift_chunk_close, sift_str_own_free};
-use crate::f2::storage::part::point_dir::ext::sift_point_dir_open;
+use crate::f2::storage::part::point_dir::candidates::sift_point_dir_open;
 use crate::f2::storage::part::point_dir::{
     CPointCol, CPointDir, sift_point_col_bytes, sift_point_col_put, sift_point_dir_fits,
 };

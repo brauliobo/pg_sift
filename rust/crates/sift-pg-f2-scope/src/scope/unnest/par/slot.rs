@@ -18,12 +18,12 @@ use sift_abi::agg::SVEC_DICT32;
 use sift_abi::agg::SVEC_STRVIEW;
 use sift_pg_base::abi::sift_types::SiftGranuleDict as CSiftGranuleDict;
 
-pub(super) const INLINE_BYTES: usize = 12;
+pub(super) const SLOT_INLINE_BYTES: usize = 12;
 pub(super) const STRING_BLOCK: usize = 64 << 10;
 pub(super) const CHUNK_STR_BYTES: usize = 1 << 20;
 pub(super) const SIFT_UN_CHUNK_ELEMS: u32 = 8192;
-pub(super) const SIFT_UN_COLS_MAX: usize = 16;
-pub(super) const SIFT_UN_ELEMS_MAX: usize = 16;
+pub(super) const MAX_UNNEST_COLUMNS: usize = 16;
+pub(super) const MAX_UNNEST_ELEMENTS: usize = 16;
 
 #[derive(Copy, Clone, Debug)]
 pub struct UnParSlotKexpr {
@@ -176,7 +176,7 @@ pub(super) fn string_bytes(v: &CSiftVec, row: u32) -> usize {
         return 0;
     }
     let len = unsafe { (*v.data.cast::<CSiftStrView>().add(row as usize)).len } as usize;
-    if len > INLINE_BYTES { len } else { 0 }
+    if len > SLOT_INLINE_BYTES { len } else { 0 }
 }
 
 pub(super) unsafe fn own_strings(
@@ -199,7 +199,7 @@ pub(super) unsafe fn own_strings(
             continue;
         }
         let sv = unsafe { &mut *v.data.cast::<CSiftStrView>().add(i) };
-        if (sv.len as usize) <= INLINE_BYTES {
+        if (sv.len as usize) <= SLOT_INLINE_BYTES {
             continue;
         }
         let len = sv.len as usize;
@@ -253,7 +253,7 @@ pub(super) unsafe fn alloc_slot(
     ncols: usize,
     nel: usize,
     eused: u32,
-    types: &[u32; SIFT_UN_COLS_MAX + SIFT_UN_ELEMS_MAX],
+    types: &[u32; MAX_UNNEST_COLUMNS + MAX_UNNEST_ELEMENTS],
     err: *mut SiftErrBuf,
 ) -> Result<Box<UnParSlotFull>, SiftStatus> {
     let mut sl: Box<UnParSlotFull> = Box::new(unsafe { core::mem::zeroed() });

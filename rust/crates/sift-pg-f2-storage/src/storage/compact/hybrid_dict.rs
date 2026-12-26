@@ -80,8 +80,10 @@ const _: () = assert!(core::mem::size_of::<CSiftHybEpochInfo>() == 24);
 const _: () = assert!(core::mem::size_of::<CSiftHybEpochs>() == 32);
 const _: () = assert!(core::mem::size_of::<CSiftHybridDictPlan>() == 88);
 
-use crate::f2::storage::build::hooks_b::sift_f2d_part_dict_max;
-use crate::f2::storage::build::hooks_f::{sift_f2d_part_dict_load_str_try, sift_f2d_rowbuf_values};
+use crate::f2::storage::build::delta_hooks::{
+    sift_f2d_part_dict_load_str_try, sift_f2d_rowbuf_values,
+};
+use crate::f2::storage::build::pruning_hooks::sift_f2d_part_dict_max;
 
 #[allow(clippy::too_many_arguments)]
 fn build_col_dict_inner(

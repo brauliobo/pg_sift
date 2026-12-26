@@ -21,11 +21,11 @@ pub(crate) unsafe fn sift_compact_lineage_dict_map(
 use crate::f2::preagg::api::build_cube::sift_part_view_section;
 use crate::f2::preagg::api::build_idx::{sift_dicts_section, sift_part_write};
 use crate::f2::preagg::derived_v4_api::sift_derived_predicate_end;
-use crate::f2::preagg::inline_compat::{
+use crate::f2::preagg::lookup_host_rs::sift_lookup_deps_note_written;
+use crate::f2::preagg::part_helpers::{
     derived_list_link_flags as sift_derived_list_link_flags,
     pg_memctx_switch as MemoryContextSwitchTo,
 };
-use crate::f2::preagg::lookup_host_rs::sift_lookup_deps_note_written;
 use crate::host::sift_derived_list_abort;
 use crate::host::sift_derived_list_add;
 use crate::host::sift_derived_list_begin_on_view;

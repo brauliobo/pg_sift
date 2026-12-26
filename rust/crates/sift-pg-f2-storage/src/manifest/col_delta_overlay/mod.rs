@@ -53,7 +53,7 @@ pub use crate::abi::sift_types::CSiftStrCell;
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
-pub struct CSiftColDeltaCells {
+pub struct COverlayCells {
     pub kind: u32,
     pub i: *mut i64,
     pub f: *mut f64,

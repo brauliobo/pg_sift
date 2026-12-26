@@ -35,7 +35,7 @@ pub(super) const PREAGG_HOST: PreaggHost = PreaggHost {
     sift_preagg_distinct_unpack: crate::f2::preagg::distinct::sift_preagg_distinct_unpack,
     sift_preagg_distinct_remap: crate::f2::preagg::distinct_write::sift_preagg_distinct_remap,
     sift_pag_plan_derived: crate::f2::preagg::elem_map::sift_pag_plan_derived,
-    pg_memctx_switch: crate::f2::preagg::inline_compat::pg_memctx_switch,
+    pg_memctx_switch: crate::f2::preagg::part_helpers::pg_memctx_switch,
     sift_derived_cache_close: crate::f2::preagg::lookup_cache_rs::sift_derived_cache_close,
     sift_derived_cache_entity: crate::f2::preagg::lookup_cache_rs::sift_derived_cache_entity,
     sift_derived_cache_prefetch_entities:

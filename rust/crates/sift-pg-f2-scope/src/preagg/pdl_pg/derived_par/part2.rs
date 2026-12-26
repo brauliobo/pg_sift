@@ -149,7 +149,7 @@ pub(super) fn run_schedule(
             (*win).n = 0;
             (*win).link_mode = (*(*s).build).ledger.header.link_mode;
             (*win).budget =
-                crate::host::sift_mem_par_budget(SIFT_BUDGET_MAINT_MEM as c_int, participants, 1);
+                crate::host::sift_mem_par_budget(SIFT_BUDGET_MAINT_MEM, participants, 1);
         }
         if !ldr.is_null() {
             unsafe { (*p).arena = lf[1] as *mut c_void };

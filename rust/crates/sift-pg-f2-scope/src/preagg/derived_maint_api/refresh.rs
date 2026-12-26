@@ -81,8 +81,8 @@ pub(super) use crate::f2::preagg::derived_host_plan::{
     sift_host_derived_progress_build_parts_begin, sift_host_derived_progress_phase_finish,
     sift_host_derived_spec_prepare_lookup,
 };
-pub(super) use crate::f2::preagg::inline_compat::pg_memctx_switch as MemoryContextSwitchTo;
 pub(super) use crate::f2::preagg::lookup_host_rs::sift_derived_list_view_end;
+pub(super) use crate::f2::preagg::part_helpers::pg_memctx_switch as MemoryContextSwitchTo;
 use core::ffi::{c_int, c_void};
 use core::mem::{MaybeUninit, size_of};
 use core::ptr;
@@ -134,7 +134,7 @@ pub(super) use crate::f2::preagg::common::{
 pub(super) const SIFT_PHASE_PLAN: c_int = 13;
 pub(super) use crate::f2::consts::SIFT_PHASE_PREAGG;
 pub(super) const SIFT_PHASE_PROJ_REFRESH: c_int = 9;
-pub(super) use crate::f2::consts::SIFT_PHASE_SCOPE_REFRESH;
+pub(super) use crate::f2::consts::SCOPE_REFRESH_PHASE;
 pub(super) const SIFT_PHASE_FINISH: c_int = 14;
 pub(super) const SIFT_PHASE_PUBLISH: c_int = 15;
 pub(super) use crate::f2::preagg::common::{SIFT_LOOKUP_BUSY, SIFT_LOOKUP_SNAPSHOT};
@@ -639,7 +639,7 @@ pub(super) unsafe extern "C" fn build_parts_cb(
         let _ = (
             SIFT_PREAGG_GLOBAL,
             SIFT_DERIVED_DIAG_HAS_DIRTY,
-            SIFT_PHASE_SCOPE_REFRESH,
+            SCOPE_REFRESH_PHASE,
             SIFT_PHASE_PUBLISH,
             SiftDerivedLinkHeader::default,
         );

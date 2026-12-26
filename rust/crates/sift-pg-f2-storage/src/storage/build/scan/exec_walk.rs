@@ -18,7 +18,7 @@ use crate::f2::storage::build::scan::exec_gran::{part_open_slot_impl, scan_span_
 use crate::f2::storage::build::scan::sparse_part::sparse_part_scan_impl;
 use crate::f2::storage::build::scan::sparse_run::slab_wanted_impl;
 use crate::f2::storage::build::scan::types::{
-    CF2Unit, COLOP_KEY_EXISTS, CPartCx, CScanOp, CScanPgInfo, CSiftF2Batch, CSiftF2Spans,
+    CF2Unit, COLOP_KEY_EXISTS, CPartCx, CScanBatchView, CScanOp, CScanPgInfo, CSiftF2Spans,
     CSiftUniqLookup, FLG_COMPILED, FLG_FRONTIER_READY, FLG_HAS_GRAN_SINK, FLG_HAS_PART_SINK,
     FLG_HAS_PINWIN, FLG_HAS_SINK, FLG_POSSIBLE, FLG_SURVEY, FLG_TIDS_UNNEEDED, FLG_WHOLE_PARTS,
     GSTAT_L0_SLABS, GSTAT_PRUNED_DICT, STAT_PARTITIONS_TIME_SKIPPED, STAT_PARTS_READ,
@@ -364,7 +364,7 @@ pub(crate) unsafe fn scan_slab_impl(
     }
     if has_sink && rbn > 0 {
         unsafe { sift_scan_pg_gran_stat(s, GSTAT_L0_SLABS, 1) };
-        let mut batch = CSiftF2Batch {
+        let mut batch = CScanBatchView {
             views,
             tid: unsafe { (*rb).tid },
             live,

@@ -600,5 +600,7 @@ pub unsafe fn sift_rs_granule_f8(
     })
 }
 
-pub mod ext;
-pub use ext::*;
+pub mod chunk_read;
+pub use chunk_read::*;
+
+pub use chunk_read as ext;

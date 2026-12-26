@@ -2,7 +2,6 @@
 //! (`src/host_pg/f2_test_pg.c` trampolines).
 
 pub mod alloc;
-pub mod alloc_ext;
 pub mod check;
 pub mod check_preagg;
 pub mod check_rewrite;
@@ -17,6 +16,7 @@ pub mod format_vis_zone;
 pub mod host;
 pub mod l0_pack;
 pub mod pull_prune;
+pub mod reclaim_tests;
 pub mod stats;
 pub mod wide;
 pub mod zone_point;

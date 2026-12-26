@@ -87,8 +87,8 @@ unsafe fn sift_part_read_section_bytes(
     unsafe { crate::host::sift_part_read_section_bytes(rel, part, sec.cast(), off, len, out) }
 }
 use crate::f2::preagg::decl::sift_preagg_decl_disabled;
-use crate::f2::preagg::inline_compat::pg_memctx_switch as MemoryContextSwitchTo;
 use crate::f2::preagg::lookup_cache_rs::sift_derived_cache_close;
+use crate::f2::preagg::part_helpers::pg_memctx_switch as MemoryContextSwitchTo;
 use crate::host::sift_conn_has;
 use crate::host::sift_mem_budget_bytes;
 use core::ffi::{c_int, c_void};
@@ -143,7 +143,7 @@ const _: () = assert!(size_of::<CConnKeys>() == 40);
 const _: () = assert!(offset_of!(CConnKeys, n) == 24);
 
 #[repr(C)]
-#[derive(Copy, Clone)]
+#[derive(Copy, Clone, Debug)]
 pub struct CLookupDirtyView {
     pub key: [SiftConnStamp; 2],
     pub entity_exact: bool,
@@ -179,6 +179,7 @@ const _: () = assert!(offset_of!(CDerivedListCache, published) == 1177);
 const _: () = assert!(offset_of!(CDerivedListCache, next_part_id) == 1180);
 
 #[repr(C)]
+#[derive(Debug)]
 pub struct CLookupPlannerFull {
     pub view: CDerivedListBuildView,
     pub verdict: *mut c_void,

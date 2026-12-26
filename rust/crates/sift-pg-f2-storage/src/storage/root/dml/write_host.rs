@@ -20,7 +20,7 @@ use crate::f2::storage::part::base::format_exports::sift_r3_part_open_desc;
 use crate::f2::storage::part::base::read::sift_r3_part_read_section;
 use crate::f2::storage::part::base::sift_part_section;
 use crate::f2::storage::root::dml::dml_prims::sift_f2s3_wr_apply_del_bulk_try;
-use crate::f2::storage::root::dml::heap_probe::HeapProbe;
+use crate::f2::storage::root::dml::heap_probe::HeapVisibilityProbe;
 use crate::f2::storage::root::dml::write::{
     sift_f2s3_vac_stat_bump_rs, sift_f2s3_write_apply_probe_hits_rs,
     sift_f2s3_write_plan_gran_runs_rs, sift_f2s3_write_should_probe_part_rs,
@@ -75,7 +75,10 @@ struct WrDeadBuf {
 }
 
 impl WrDeadBuf {
-    unsafe fn drain_pending(&mut self, probe: Option<&mut HeapProbe>) -> Result<(), SiftError> {
+    unsafe fn drain_pending(
+        &mut self,
+        probe: Option<&mut HeapVisibilityProbe>,
+    ) -> Result<(), SiftError> {
         if let Some(pr) = probe {
             for tid in self.probe_tids.drain(..) {
                 unsafe { pr.add(tid, self.part_slot)? };
@@ -186,7 +189,7 @@ struct ProbeEnvGuard {
     vm_ptr: *mut c_void,
     sparse_tids: *mut u64,
     dead_max: usize,
-    probe: Option<HeapProbe>,
+    probe: Option<HeapVisibilityProbe>,
     old_cx: *mut c_void,
 }
 
@@ -254,7 +257,7 @@ pub(super) unsafe fn wr_probe_index_parts_rs(
                 slots: Vec::new(),
             });
             if use_probe {
-                env.probe = Some(HeapProbe::new(
+                env.probe = Some(HeapVisibilityProbe::new(
                     heap,
                     !probe_all,
                     wr_apply_probe_cb,
@@ -509,7 +512,7 @@ unsafe fn wr_offer_part_rs(
     cb: *const c_void,
     cb_state: *mut c_void,
     dead: &mut WrDeadBuf,
-    mut probe: Option<&mut HeapProbe>,
+    mut probe: Option<&mut HeapVisibilityProbe>,
     dirty_vm: *const c_void,
     rm: *mut c_void,
     sparse_tids: *const u64,

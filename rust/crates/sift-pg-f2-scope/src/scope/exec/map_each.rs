@@ -20,8 +20,8 @@ use crate::f2::scope::common::{
     Datum, R3ScopeAggDesc, R3ScopeSpecInfo, ScopeAggAccC, apply_merge_view, check_interrupts,
     leaf_to_merge_view, r3_pg_scope_agg_desc, r3_pg_scope_spec_info,
 };
-use crate::f2::scope::exec::ext::{sift_f2_scope_ext_bin_ok, sift_f2_scope_select_dim};
-use crate::f2::scope::exec::run_ext::sift_f2_scope_ext_filter_matches;
+use crate::f2::scope::exec::dimension_filter::sift_f2_scope_ext_filter_matches;
+use crate::f2::scope::exec::dimensions::{sift_f2_scope_ext_bin_ok, sift_f2_scope_select_dim};
 use crate::shared::SiftMeasMaskC;
 use crate::shared::SiftScopeCubeAccC;
 use crate::shared::SiftScopeDimC;
@@ -43,7 +43,7 @@ pub struct R3EntMonthInfo {
     pub has_live_changes: bool,
 }
 
-pub(crate) use crate::f2::scope::exec::run::r3_compat::*;
+pub(crate) use crate::f2::scope::exec::run::execution_host::*;
 
 /// Direct live export of `sift_f2_scope_build_slot_groups`.
 ///

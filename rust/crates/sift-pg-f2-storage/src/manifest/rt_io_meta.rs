@@ -22,10 +22,9 @@ use super::fsm_rt_struct::page_lsn;
 use super::mf_io::rel_name_str;
 use super::mf_rt_read::sift_struct_read_meta;
 use super::pg_io::{
-    BUFFER_LOCK_SHARE, CSiftXlog, GENERIC_XLOG_FULL_IMAGE, MAX_GENERIC_XLOG_PAGES, PgBuf,
-    pg_call_res, rel_nblocks, sift_f2_pg_buf_page, sift_f2_pg_buf_unlock_release,
-    sift_f2_pg_recovery, sift_f2_pg_xlog_finish_try, sift_f2_pg_xlog_register_try,
-    sift_f2_pg_xlog_start_try,
+    BUFFER_LOCK_SHARE, CSiftXlog, GENERIC_XLOG_FULL_IMAGE, PgBuf, XLOG_PAGE_LIMIT, pg_call_res,
+    rel_nblocks, sift_f2_pg_buf_page, sift_f2_pg_buf_unlock_release, sift_f2_pg_recovery,
+    sift_f2_pg_xlog_finish_try, sift_f2_pg_xlog_register_try, sift_f2_pg_xlog_start_try,
 };
 use crate::guard::host_try;
 
@@ -626,7 +625,7 @@ pub fn newlog_end_inner(nl: &mut CSiftNewPageLog) -> Result<(), SiftError> {
 }
 
 pub fn newlog_page_inner(nl: &mut CSiftNewPageLog, blk: u32) -> Result<*mut u8, SiftError> {
-    if nl.x.n == MAX_GENERIC_XLOG_PAGES {
+    if nl.x.n == XLOG_PAGE_LIMIT {
         xlog_done_inner(&mut nl.x)?;
         nl.x.n = 0;
     }
@@ -689,7 +688,7 @@ pub(crate) unsafe fn newlog_write_inner(
     }
     let guard = NewLogGuard(&mut nl);
     for i in 0..n.max(0) as usize {
-        if guard.0.x.n == MAX_GENERIC_XLOG_PAGES {
+        if guard.0.x.n == XLOG_PAGE_LIMIT {
             xlog_done_inner(&mut guard.0.x)?;
             guard.0.x.n = 0;
         }

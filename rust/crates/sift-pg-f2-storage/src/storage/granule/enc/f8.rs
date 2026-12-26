@@ -365,7 +365,7 @@ fn put_f8_pick(
                         )
                     }
                 })?;
-                rf.enc |= SIFT_CENC_FLOAT_BSS | SIFT_ENC_FRAMED;
+                rf.enc |= FLOAT_BYTE_STREAM_SPLIT | SIFT_ENC_FRAMED;
                 return Ok(true);
             }
             let planes = scope_alloc((nn as usize) * 8, false)?.cast::<u8>();
@@ -375,7 +375,7 @@ fn put_f8_pick(
             // SAFETY: `planes` was allocated by `scope_alloc`.
             unsafe { scope_free(planes.cast()) };
             r?;
-            rf.enc |= SIFT_CENC_FLOAT_BSS;
+            rf.enc |= FLOAT_BYTE_STREAM_SPLIT;
             Ok(true)
         }
         F8Pick::Raw => {
@@ -583,7 +583,7 @@ pub(super) fn wrappable(enc: u16) -> bool {
         enc & SIFT_ENC_MASK,
         SIFT_CENC_STR_INLINE
             | SIFT_CENC_STR_VIEW
-            | SIFT_CENC_FLOAT_BSS
+            | FLOAT_BYTE_STREAM_SPLIT
             | SIFT_CENC_FLOAT_RAW
             | SIFT_CENC_UUID16
             | SIFT_CENC_NUM128

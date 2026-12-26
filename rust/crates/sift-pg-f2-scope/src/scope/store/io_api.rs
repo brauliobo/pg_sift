@@ -12,7 +12,7 @@ use sift_pg_base::pg::frame::pg_rs_call;
 use super::bridge_skip::{sift_rs_f2b_bridge_mark_replacements, sift_rs_f2b_bridge_mark_unnamed};
 use super::delta_journal::{sift_rs_f2b_dj_read_hdr, sift_rs_f2b_dj_write};
 use super::impact_members::{
-    CSiftF2MemberRead, CSiftScopeImpactPlan, CSiftScopeMembers, sift_rs_f2b_am_plan_impact,
+    CScopeMemberArrays, CSiftF2MemberRead, CSiftScopeImpactPlan, sift_rs_f2b_am_plan_impact,
     sift_rs_f2b_key_members, sift_rs_f2b_member_add,
 };
 use super::misc_utils::{CSiftScopeExecStats, sift_rs_f2b_unnamed_written, sift_rs_f2b_xs_explain};
@@ -393,7 +393,7 @@ pub unsafe extern "C" fn sift_f2s_key_members(
     nkeys: u32,
     member_type: u32,
     by_key: bool,
-    out: *mut CSiftScopeMembers,
+    out: *mut CScopeMemberArrays,
 ) {
     // SAFETY: invokes Rust implementation under `pg_rs_call`.
     unsafe {

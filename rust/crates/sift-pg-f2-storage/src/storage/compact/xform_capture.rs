@@ -69,7 +69,7 @@ struct CGranuleStateRec {
 
 const _: () = assert!(core::mem::size_of::<CGranuleStateRec>() == 56);
 
-use crate::f2::storage::build::hooks_f::sift_f2d_cd_att_bit;
+use crate::f2::storage::build::delta_hooks::sift_f2d_cd_att_bit;
 
 use crate::f2::storage::compact::digest::sift_f2d_granule_state_serialize_cols_try;
 

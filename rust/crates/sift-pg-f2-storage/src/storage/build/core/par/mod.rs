@@ -78,12 +78,7 @@ pub struct CParWorker {
     pub _pad: [u8; 7],
 }
 
-/// C-ABI mirror of `SiftParMember` (32 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Default, Debug)]
-pub struct CParMember {
-    pub raw: [u64; 4],
-}
+pub use sift_pg_base::abi::engine::CParMember;
 
 /// Internal DSM layout for parallel F2 build (`SiftParCommon` at offset 0).
 #[repr(C)]
@@ -177,16 +172,16 @@ unsafe fn range_out_of(sh: *mut CF2BuildShared) -> *mut CBuildRangeOut {
 #[inline]
 pub unsafe fn sift_r3_par_barrier_join(member: *mut CParMember, bar: *mut u8, pcxt: *mut c_void) {
     unsafe {
-        crate::host::sift_par_barrier_join(member.cast(), bar.cast(), pcxt);
+        crate::host::sift_par_barrier_join(member, bar.cast(), pcxt);
     }
 }
 #[inline]
 pub unsafe fn sift_r3_par_barrier_finish(member: *mut CParMember) {
-    unsafe { crate::host::sift_par_barrier_finish(member.cast()) };
+    unsafe { crate::host::sift_par_barrier_finish(member) };
 }
 #[inline]
 pub unsafe fn sift_r3_par_barrier_leave(member: *mut CParMember) {
-    unsafe { crate::host::sift_par_barrier_leave(member.cast()) };
+    unsafe { crate::host::sift_par_barrier_leave(member) };
 }
 #[inline]
 pub unsafe fn sift_r3_par_lwlock_init(lock: *mut u8, tranche: c_int) {

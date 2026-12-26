@@ -15,17 +15,17 @@ use crate::shared::CSiftStrRef;
 use crate::shared::CSiftStrView;
 use crate::shared::CSiftVec;
 
-pub const SIGN_FLIP: u64 = 1u64 << 63;
-pub const NULL_WORD: u64 = u64::MAX;
+pub const GROUP_SIGN_BIT: u64 = 1u64 << 63;
+pub const GROUP_NULL_WORD: u64 = u64::MAX;
 pub const SIFT_UNNEST_NONE: u32 = u32::MAX;
-pub const SIFT_UN_BATCH: u32 = 1024;
-pub const SIFT_UN_PAIRS_MAX: usize = 10240;
+pub const UNNEST_BATCH_ROWS: u32 = sift_pg_agg_plan::plan::abi::unnest::SIFT_UN_BATCH as u32;
+pub const UNNEST_PAIR_CAPACITY: usize = sift_pg_agg_exec::abi::par::SIFT_UN_PAIRS_MAX as usize;
 pub use crate::f2::scope::common::{SIFT_STAR_MAX_DIMS, SIFT_STAR_MAX_KEYS};
-pub const SIFT_PAR_GROUP_MAX_KEYS: usize = 32;
-pub const SIFT_PAR_GROUP_MAX_SUM: usize = 64;
-pub const SIFT_PAR_WORD_AGGS: usize = 16;
+pub use sift_pg_agg_exec::consts::SIFT_PAR_GROUP_MAX_KEYS;
+pub const GROUP_SUM_SLOTS: usize = sift_pg_agg_exec::consts::SIFT_PAR_GROUP_MAX_SUM as usize;
 pub use crate::abi::consts::{SIFT_ERR_ARENA_FULL, SIFT_ERR_SERIAL};
 pub use crate::f2::scope::common::SIFT_AGG_MAX_KEYS;
+pub use sift_pg_agg_exec::consts::SIFT_PAR_WORD_AGGS;
 
 pub const UPS_ATTR: u8 = 1;
 pub const UPS_ELEM: u8 = 2;
@@ -100,20 +100,20 @@ impl UnParWorker {
                         p: ptr::null(),
                         len: 0
                     };
-                    SIFT_UN_PAIRS_MAX
+                    UNNEST_PAIR_CAPACITY
                 ]);
             } else if j < nk.max(1) {
-                key.push(vec![0u64; SIFT_UN_PAIRS_MAX]);
+                key.push(vec![0u64; UNNEST_PAIR_CAPACITY]);
                 str_buf.push(Vec::new());
             } else {
                 key.push(Vec::new());
                 str_buf.push(Vec::new());
             }
         }
-        let mut arg = Vec::with_capacity(SIFT_PAR_GROUP_MAX_SUM);
-        for m in 0..SIFT_PAR_GROUP_MAX_SUM {
+        let mut arg = Vec::with_capacity(GROUP_SUM_SLOTS);
+        for m in 0..GROUP_SUM_SLOTS {
             arg.push(if m < nsum {
-                vec![0u64; SIFT_UN_PAIRS_MAX]
+                vec![0u64; UNNEST_PAIR_CAPACITY]
             } else {
                 Vec::new()
             });
@@ -168,7 +168,7 @@ pub(crate) fn par_gen_fold(
         let is_null = if text {
             row.str_vals[i].len == SIFT_STR_NULL
         } else {
-            row.key[i] == NULL_WORD
+            row.key[i] == GROUP_NULL_WORD
         };
         nulls |= u64::from(is_null) << i;
         if text {
@@ -180,7 +180,7 @@ pub(crate) fn par_gen_fold(
             key[i] = if is_null {
                 0
             } else {
-                (row.key[i] ^ SIGN_FLIP) as i64
+                (row.key[i] ^ GROUP_SIGN_BIT) as i64
             };
         }
     }
@@ -211,3 +211,5 @@ pub(crate) fn par_gen_fold(
     // SAFETY: non-throwing `sift_agg_group_fold_rec`.
     unsafe { sift_agg_group_fold_rec(g, key.as_ptr(), str_in.as_ptr(), nulls, acc.as_ptr()) };
 }
+
+pub use self::UNNEST_BATCH_ROWS as SIFT_UN_BATCH;

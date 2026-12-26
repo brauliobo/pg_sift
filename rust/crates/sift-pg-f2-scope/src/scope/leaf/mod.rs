@@ -1,9 +1,9 @@
 //! C leaf dispatchers for scope aggregation and unnest.
 
-pub(crate) mod g3_scope_a;
-pub(crate) mod g3_scope_ext_a;
-pub(crate) mod g3_scope_ext_b;
-pub(crate) mod g3_unnest_a;
-pub(crate) mod g3_unnest_b1;
-pub(crate) mod g3_unnest_b2;
-pub(crate) mod g3_unnest_two;
+pub(crate) mod custom_scan;
+pub(crate) mod entity_probe;
+pub(crate) mod plan_ops;
+pub(crate) mod unnest_expr;
+pub(crate) mod unnest_pairs;
+pub(crate) mod unnest_plan;
+pub(crate) mod unnest_scan;

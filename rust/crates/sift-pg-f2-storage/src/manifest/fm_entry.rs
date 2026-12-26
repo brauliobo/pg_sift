@@ -38,7 +38,7 @@ use crate::f2::manifest::col_delta_overlay::map::{
     sift_rs_col_delta_part_map_merge,
 };
 use crate::f2::manifest::col_delta_overlay::{
-    CSiftColDeltaCells, CSiftColDeltaCollector, CSiftColDeltaGranMap, CSiftColDeltaPartMap,
+    COverlayCells, CSiftColDeltaCollector, CSiftColDeltaGranMap, CSiftColDeltaPartMap,
     sift_rs_col_delta_collect_record, sift_rs_col_delta_collector_new,
 };
 use crate::f2::manifest::col_delta_types::{
@@ -399,7 +399,7 @@ pub unsafe extern "C" fn sift_col_delta_part_map_hold_in(
 /// # Safety
 /// `cells` and `gm` must be valid.
 pub unsafe extern "C" fn sift_col_delta_apply_cells(
-    cells: *mut CSiftColDeltaCells,
+    cells: *mut COverlayCells,
     gm: *const CSiftColDeltaGranMap,
     attnum: i16,
 ) {

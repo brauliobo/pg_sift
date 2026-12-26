@@ -27,10 +27,10 @@ pub use crate::f2::consts::SIFT_PACKED_MIN_BATCH;
 pub use crate::f2::manifest::common::SIFT_COMPAT_PACK_OWNERS;
 pub const SIFT_ROCOMPAT_PACK_COUNTS: u64 = 1 << 7;
 pub const SIFT_META_INLINE_MAX_PARTS: usize = 16;
-pub const SIFT_PART_ID_ANY: u64 = u32::MAX as u64;
 pub use crate::abi::consts::{
     SIFT_MC_ENTRY_BYTES, SIFT_MC_MAX_BATCH, SIFT_MC_MAX_RELEASE, SIFT_RETRY_TRIES,
 };
+pub use sift_f2_wire::page::SIFT_PART_ID_ANY;
 pub const SIFT_OWNER_HEIGHT: u32 = 4;
 pub const OWNER_LEAVES: u32 = 32;
 pub const OWNER_RUN: i64 = 256;

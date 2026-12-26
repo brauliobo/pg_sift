@@ -196,8 +196,8 @@ pub(super) fn numeric_dense(
             }
             if matches!(
                 cp.ct.kind,
-                SIFT_CT_NONE | SIFT_CT_NONNULL | SIFT_CT_RANGE | SIFT_CT_NRANGE
-            ) || (matches!(cp.ct.kind, SIFT_CT_SET | SIFT_CT_NSET) && cp.ct.nset <= 1)
+                FILTER_NONE | FILTER_NONNULL | FILTER_RANGE | FILTER_NOT_RANGE
+            ) || (matches!(cp.ct.kind, FILTER_SET | FILTER_NOT_SET) && cp.ct.nset <= 1)
             {
                 let chunk = crate::f2::storage::granule::dec::chunks::cc_blob_open_stack(
                     c.body, c.body_len, nn,
@@ -212,8 +212,8 @@ pub(super) fn numeric_dense(
             }
             if matches!(
                 cp.ct.kind,
-                SIFT_CT_NONE | SIFT_CT_NONNULL | SIFT_CT_RANGE | SIFT_CT_NRANGE
-            ) || (matches!(cp.ct.kind, SIFT_CT_SET | SIFT_CT_NSET) && cp.ct.nset <= 1)
+                FILTER_NONE | FILTER_NONNULL | FILTER_RANGE | FILTER_NOT_RANGE
+            ) || (matches!(cp.ct.kind, FILTER_SET | FILTER_NOT_SET) && cp.ct.nset <= 1)
             {
                 // SAFETY: `c.body_len >= 8`.
                 let chunk = crate::f2::storage::granule::dec::chunks::cc_blob_open_stack(
@@ -226,7 +226,7 @@ pub(super) fn numeric_dense(
             // SAFETY: `c.body_len >= 8`.
             cc_blob_open_impl(unsafe { c.body.add(8) }, c.body_len - 8, nn, None)?
         }
-        SIFT_CENC_ALP_RD | SIFT_CENC_FLOAT_RAW | SIFT_CENC_FLOAT_BSS => {
+        SIFT_CENC_ALP_RD | SIFT_CENC_FLOAT_RAW | FLOAT_BYTE_STREAM_SPLIT => {
             return float_dense(c, &cp.ct, live, live_nn, dense);
         }
         SIFT_CENC_ALP => {

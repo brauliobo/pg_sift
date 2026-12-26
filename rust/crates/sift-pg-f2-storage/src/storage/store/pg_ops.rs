@@ -12,7 +12,7 @@ use crate::f2::storage::abi::base::CColPred;
 use crate::f2::storage::abi::structs::{
     CColView, CSiftF2PartPin, CSiftF2Store, CSiftPart, CSiftPartDesc, CSiftPartitionEntry,
 };
-use crate::f2::storage::build::scan::types::CSiftF2Batch;
+use crate::f2::storage::build::scan::types::CScanBatchView;
 use crate::f2::storage::l0::zone_verdict::SiftZone;
 
 use super::types::{
@@ -338,7 +338,7 @@ pub(crate) fn pg_prefetch_op(
 pub(crate) fn pg_invoke_sink(
     sink: *mut c_void,
     arg: *mut c_void,
-    b: *const CSiftF2Batch,
+    b: *const CScanBatchView,
 ) -> Result<(), SiftError> {
     let mut op = CStorePgOp {
         n0: 23,

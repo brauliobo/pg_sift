@@ -343,7 +343,7 @@ pub unsafe extern "C" fn sift_col_delta_recs_next(
 }
 
 const ERR_BATCH_FLAGS: &[u8] = b"a batch has flags or a column count the format does not allow\0";
-const ERR_SHORT: &[u8] = b"a batch is shorter than its header and its columns\0";
+const ERR_BATCH_TOO_SHORT: &[u8] = b"a batch is shorter than its header and its columns\0";
 const ERR_FEW_ROWS: &[u8] = b"a batch has fewer rows than the format makes a batch of\0";
 const ERR_BAD_COL: &[u8] = b"a column of a batch is not one of the format\0";
 const ERR_BATCH_ROW: &[u8] = b"the row of a batch is not one of the format\0";
@@ -365,7 +365,7 @@ pub unsafe extern "C" fn sift_col_delta_batch_check(
     summary: *mut CSiftColDeltaBatch,
 ) -> *const c_char {
     if rec.is_null() || (avail as usize) < size_of::<SiftColDeltaEntryHdr>() {
-        return cstr_ptr(ERR_SHORT);
+        return cstr_ptr(ERR_BATCH_TOO_SHORT);
     }
     // SAFETY: `avail >= sizeof(SiftColDeltaEntryHdr)`.
     let h = unsafe { ptr::read_unaligned(rec.cast::<SiftColDeltaEntryHdr>()) };
@@ -385,7 +385,7 @@ pub unsafe extern "C" fn sift_col_delta_batch_check(
     if (avail as usize) < rec_bytes
         || rec_bytes < BATCH_FIXED_BYTES + usize::from(h.ncols) * size_of::<SiftColDeltaColHdr>()
     {
-        return cstr_ptr(ERR_SHORT);
+        return cstr_ptr(ERR_BATCH_TOO_SHORT);
     }
     // SAFETY: `rec_bytes >= BATCH_FIXED_BYTES`.
     let nrows = unsafe {

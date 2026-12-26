@@ -223,7 +223,7 @@ unsafe fn replace_rows_rust(
     owner: *mut c_void,
 ) -> bool {
     let p = unsafe { &mut *p_ptr };
-    let s = unsafe { &mut *s_ptr.cast::<super::w5a_structs::CScopeSlotFull>() };
+    let s = unsafe { &mut *s_ptr.cast::<super::slot_abi::CScopeSlotFull>() };
     let g = unsafe { *gm.cast::<u32>() };
     let dv = unsafe { super::slot_meta_rt::sift_f2s_slot_dv(p_ptr, s_ptr, g) };
     let mut dead = [0u16; sift_abi::format::SIFT_GRANULE_ROWS];
@@ -231,7 +231,7 @@ unsafe fn replace_rows_rust(
     if !dv.is_null() {
         unsafe {
             sift_pg_base::pg::frame::pg_rs_call(p.rel, |eb| {
-                super::w5a_structs::sift_pg_w5a_dv_visible_rows(
+                super::slot_abi::sift_pg_w5a_dv_visible_rows(
                     dv,
                     p.snap,
                     dead.as_mut_ptr(),
@@ -248,12 +248,10 @@ unsafe fn replace_rows_rust(
     let xmin = unsafe { super::query_rt::sift_pg_vis_snap_xmin(p.snap) };
     let mut vers: *mut [u32; 2] = ptr::null_mut();
     unsafe {
-        if !super::w5a_structs::sift_pg_w5a_vis_granule_inserts_settled(&s.d, &gd, xmin) {
+        if !super::slot_abi::sift_pg_w5a_vis_granule_inserts_settled(&s.d, &gd, xmin) {
             let gdir = super::slot_meta_rt::sift_f2s_slot_gdir(p_ptr, s_ptr);
             sift_pg_base::pg::frame::pg_rs_call(p.rel, |eb| {
-                super::w5a_structs::sift_pg_w5a_part_read_vers(
-                    p.rel, s.part, gdir, g, &mut vers, eb,
-                )
+                super::slot_abi::sift_pg_w5a_part_read_vers(p.rel, s.part, gdir, g, &mut vers, eb)
             });
         }
         super::absorb_rt::sift_pg_phase_visit_abs(22);
@@ -278,14 +276,13 @@ unsafe fn replace_rows_rust(
         Vec::new()
     };
     if !vers.is_null() {
-        let xc = unsafe {
-            super::w5a_structs::parts_field::<c_void>(p_ptr, super::w5a_structs::OFF_PARTS_XC)
-        };
+        let xc =
+            unsafe { super::slot_abi::parts_field::<c_void>(p_ptr, super::slot_abi::OFF_PARTS_XC) };
         for i in 0..n as usize {
             let r = usize::from(unsafe { *rows.add(i) });
             let rv = unsafe { *vers.add(r) };
             ins_vec[i] =
-                unsafe { super::w5a_structs::sift_pg_w5a_vis_inserted_cached(xc, rv[0], rv[1]) };
+                unsafe { super::slot_abi::sift_pg_w5a_vis_inserted_cached(xc, rv[0], rv[1]) };
         }
     }
     let ins_ptr = if vers.is_null() {
@@ -362,7 +359,7 @@ pub(crate) unsafe fn sift_f2s_replacements(
             break;
         }
         let s_ptr = unsafe { p.s.add(i) };
-        let s = unsafe { &mut *s_ptr.cast::<super::w5a_structs::CScopeSlotFull>() };
+        let s = unsafe { &mut *s_ptr.cast::<super::slot_abi::CScopeSlotFull>() };
         let k = s.partition;
         if k < 0
             || s.pruned
@@ -372,7 +369,7 @@ pub(crate) unsafe fn sift_f2s_replacements(
             continue;
         }
         let patched_slot =
-            unsafe { super::w5a_structs::parts_field::<*mut bool>(p_ptr, OFF_PARTS_PATCHED) };
+            unsafe { super::slot_abi::parts_field::<*mut bool>(p_ptr, OFF_PARTS_PATCHED) };
         if unsafe { *patched_slot }.is_null() {
             let ncols = unsafe { (*p.store.cast::<CF2Store>()).ncols }.max(1) as usize;
             let mut pl: *mut c_void = ptr::null_mut();
@@ -401,8 +398,9 @@ pub(crate) unsafe fn sift_f2s_replacements(
         }
         let mut cd_cx: *mut c_void = ptr::null_mut();
         unsafe {
-            sift_pg_base::pg::frame::pg_rs_call(p.rel, |eb| {
-                match super::w5a_structs::ensure_parts_cx(
+            sift_pg_base::pg::frame::pg_rs_call(
+                p.rel,
+                |eb| match super::slot_abi::ensure_parts_cx(
                     p_ptr,
                     OFF_PARTS_CD_CX,
                     c"sift scope column delta",
@@ -413,13 +411,13 @@ pub(crate) unsafe fn sift_f2s_replacements(
                         SiftStatus::Ok
                     }
                     Err(st) => st,
-                }
-            });
+                },
+            );
         }
         let old = unsafe { super::pg_leaf::sift_pg_mcxt_switch(cd_cx) };
         unsafe { super::absorb_rt::sift_pg_phase_visit_abs(24) };
         let sc = unsafe { &*p.sc.cast::<CScopeCfgFull>() };
-        let part = unsafe { super::w5a_structs::slot_part_open(p_ptr, s_ptr) };
+        let part = unsafe { super::slot_abi::slot_part_open(p_ptr, s_ptr) };
         let wex = if sc.nrings > 1 {
             ((1u32 << (sc.nrings - 1)) - 1) as u8
         } else {
@@ -432,7 +430,7 @@ pub(crate) unsafe fn sift_f2s_replacements(
             } else {
                 let (mut tc0, mut tc1, mut _tc) = (0i32, 0i32, 0i32);
                 unsafe {
-                    super::w5a_structs::sift_pg_w5a_store_time_cols(
+                    super::slot_abi::sift_pg_w5a_store_time_cols(
                         p.store.cast(),
                         &mut tc0,
                         &mut tc1,
@@ -549,7 +547,7 @@ pub(crate) unsafe fn sift_f2s_replacements(
                     let mut gcx: *mut c_void = ptr::null_mut();
                     unsafe {
                         sift_pg_base::pg::frame::pg_rs_call(p.rel, |eb| {
-                            match super::w5a_structs::reset_parts_gcx(p_ptr, eb) {
+                            match super::slot_abi::reset_parts_gcx(p_ptr, eb) {
                                 Ok(c) => {
                                     gcx = c;
                                     SiftStatus::Ok
@@ -657,9 +655,8 @@ pub(crate) unsafe fn sift_f2s_replacements(
                 }
                 if ok {
                     s.unseen |= s.nreplaced != 0;
-                    let hr = unsafe {
-                        super::w5a_structs::parts_field::<bool>(p_ptr, OFF_PARTS_HAS_REPL)
-                    };
+                    let hr =
+                        unsafe { super::slot_abi::parts_field::<bool>(p_ptr, OFF_PARTS_HAS_REPL) };
                     unsafe { *hr |= s.nreplaced != 0 };
                 }
             }

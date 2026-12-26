@@ -36,23 +36,24 @@ use crate::f2::storage::tier::remote_api::sift_tier_close;
 use crate::host::sift_cache_delete_context;
 use crate::host::{sift_cache_tick, sift_cache_used_in_xact};
 
-pub(crate) const PG_DEBUG1: c_int = 14;
 pub(crate) use crate::abi::consts::{PG_ERROR, PG_LOG, PG_WARNING};
+pub(crate) use sift_pg_agg_exec::abi::par::PG_DEBUG1;
 
 pub(crate) const fn pg_errcode(s: &[u8; 5]) -> c_int {
     crate::abi::consts::pg_sqlstate(s) as c_int
 }
 
-pub(crate) const ERRCODE_FEATURE_NOT_SUPPORTED: c_int = pg_errcode(b"0A000");
+pub(crate) const POLICY_UNSUPPORTED: c_int =
+    sift_pg_base::abi::consts::ERRCODE_FEATURE_NOT_SUPPORTED as c_int;
 pub(crate) const ERRCODE_INVALID_AUTH: c_int = pg_errcode(b"28000");
-pub(crate) const ERRCODE_INVALID_PARAM: c_int = pg_errcode(b"22023");
+pub(crate) const POLICY_INVALID_PARAMETER: c_int = pg_errcode(b"22023");
 pub(crate) const ERRCODE_DATA_CORRUPTED: c_int = pg_errcode(b"XX001");
 pub use sift_pg_base::abi::consts_shared::ERRCODE_UNDEFINED_OBJECT;
 pub(crate) const ERRCODE_IO_ERROR: c_int = pg_errcode(b"58030");
-pub(crate) const ERRCODE_INSUFFICIENT_PRIV: c_int = pg_errcode(b"42501");
+pub(crate) const POLICY_INSUFFICIENT_PRIVILEGE: c_int = pg_errcode(b"42501");
 
-pub use crate::f2::consts::ERRCODE_WRONG_OBJECT_TYPE;
-pub(crate) const ERRCODE_DATETIME_RANGE: c_int = pg_errcode(b"22008");
+pub use crate::f2::consts::WRONG_OBJECT_SQLSTATE;
+pub(crate) const POLICY_DATETIME_RANGE: c_int = pg_errcode(b"22008");
 pub(crate) const ERRCODE_PREREQ_STATE: c_int = pg_errcode(b"55000");
 pub(crate) const ERRCODE_LOCK_NOT_AVAIL: c_int = pg_errcode(b"55P03");
 pub(crate) const ERRCODE_SYSTEM_ERROR: c_int = pg_errcode(b"58000");
@@ -531,11 +532,11 @@ pub(crate) unsafe fn tier_backend_try_impl(
 
 pub(crate) fn tier_raise_err(st: c_int, err: &SiftTierErrC, what: &str) -> Result<(), SiftError> {
     let code = if st == SIFT_TIER_E_NO_CURL {
-        ERRCODE_FEATURE_NOT_SUPPORTED
+        POLICY_UNSUPPORTED
     } else if st == SIFT_TIER_E_NO_CRED {
         ERRCODE_INVALID_AUTH
     } else if st == SIFT_TIER_E_ARG || st == SIFT_TIER_E_URI || st == SIFT_TIER_E_TOO_LARGE {
-        ERRCODE_INVALID_PARAM
+        POLICY_INVALID_PARAMETER
     } else if st == SIFT_TIER_E_CORRUPT || st == SIFT_TIER_E_MISMATCH {
         ERRCODE_DATA_CORRUPTED
     } else if st == SIFT_TIER_E_NOT_FOUND {

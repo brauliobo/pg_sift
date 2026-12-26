@@ -2,7 +2,7 @@
 
 use core::ffi::c_int;
 
-pub const BTEQUAL_STRATEGY: i32 = 3;
+pub use crate::abi::consts::BTEQUAL_STRAT as BTEQUAL_STRATEGY;
 pub const COL_IN_SIZE: usize = 120;
 pub const F2T_AM_PREAGG: u16 = 6;
 
@@ -35,7 +35,7 @@ pub const OFF_PART_REMOTE: usize = 176;
 pub use crate::abi::consts::PAGE_DATA_OFF;
 pub const PART_ENTRY_SIZE: usize = 192;
 pub use crate::f2::consts::PART_LOCK_CHANGE;
-pub const PG_EXCLUSIVE_LOCK: c_int = 7;
+pub use sift_table_f2::lock::mxid::PG_EXCLUSIVE_LOCK;
 pub const PG_FROZEN_XID: u32 = 2;
 pub use crate::abi::consts::SEC_GRANULES;
 pub use crate::f2::consts::{
@@ -64,7 +64,7 @@ pub use crate::f2::consts::SIFT_CENC_DICT_CODE;
 pub const SIFT_CENC_FIXED16: u16 = 23;
 pub const SIFT_CENC_KEY_PRESENT: u16 = 24;
 pub const SIFT_CENC_LIST_LEN: u16 = 8;
-pub const SIFT_CENC_STR_BLOCK: u16 = 22;
+pub use sift_f2_compact::hybrid_codecs::SIFT_CENC_STR_BLOCK;
 pub const SIFT_CENC_STR_FSST: u16 = 21;
 pub const SIFT_CENC_STR_PROMO: u16 = 26;
 
@@ -89,7 +89,7 @@ pub use crate::abi::consts::{SIFT_CHUNK_HAS_KINDS, SIFT_CHUNK_HAS_OVERFLOW};
 pub use crate::f2::consts::SIFT_CHUNK_GROUP_SHIFT;
 pub const SIFT_CHUNK_OWN_RAW: u8 = 1;
 pub const SIFT_CHUNK_WIDE_STR_MIN: u64 = 1_069_481_729;
-pub const SIFT_COL_DELTA_FOLD_MAX_PAGES: u32 = 16;
+pub use sift_f2_compact::vac_orch::SIFT_COL_DELTA_FOLD_MAX_PAGES;
 pub const SIFT_COL_TID_IDX: c_int = 0;
 pub const SIFT_COMPACT_FOREGROUND: c_int = 0;
 pub const SIFT_COMPACT_JOIN_ONLY: c_int = 1;
@@ -130,7 +130,7 @@ pub use crate::f2::consts::{SIFT_F2_MAX_RANGES, SIFT_F2_PHASE_SAMPLE};
 
 pub use crate::f2::consts::SIFT_FORMAT2_MAJOR;
 
-pub use crate::f2::consts::SIFT_FRAME_ROWS;
+pub use crate::f2::consts::GRANULE_FRAME_ROWS;
 
 pub use crate::f2::consts::SIFT_FSM_MAX_EXTENT;
 pub const SIFT_FSST_SIZE: usize = 7176;
@@ -185,8 +185,8 @@ pub const SIFT_META_FLAG_QUARANTINED: u32 = 1u32 << 0;
 pub const SIFT_META_FLAG_TRACK_PROBED: u32 = 1u32 << 5;
 pub const SIFT_META_FLAG_UNKEYED: u32 = 2;
 pub use crate::abi::consts::SIFT_MK_COMPACT_L2;
-pub const SIFT_MK_L0_SETTLE: c_int = 13;
 pub use crate::f2::consts::SIFT_MK_TAIL_SHRINK;
+pub use sift_f2_compact::vac_orch::SIFT_MK_L0_SETTLE;
 pub use sift_pg_col::host::types::SIFT_MSTATS_JOINT_MAX;
 
 pub use crate::f2::consts::SIFT_OPT_STREAM_RESTART;
@@ -252,7 +252,8 @@ pub use crate::f2::consts::SIFT_SEC_FLAG_INLINE;
 pub use crate::f2::consts::SIFT_SEC_FLAG_NO_CRC;
 
 pub use crate::f2::consts::SIFT_SEC_FLAG_REQUIRED;
-pub const SIFT_SEL_SLACK: usize = 8;
+#[cfg(feature = "host-pg")]
+pub use sift_pg_agg_exec::group::abi::SIFT_SEL_SLACK;
 pub const SIFT_SHRED_DEFAULT_TEXT: u32 = 255;
 pub const SIFT_SKIP_ALL_MATCH: c_int = 2;
 pub const SIFT_SKIP_DECL_TRIGRAM: u8 = 2;
@@ -274,11 +275,11 @@ pub const SIFT_UNIQ_FILTER_MAGIC: u32 = 0x5546_4C54;
 pub const SIFT_UNIQ_FILTER_VERSION: u16 = 1;
 pub use crate::abi::consts::{SIFT_VEC_ALIGN, SIFT_VEC_PAD};
 pub const SIFT_VIS_PART_CLEAN: c_int = 1;
-pub const SIFT_XSTAT_ABORTED: c_int = 3;
+pub const XACT_ABORTED: c_int = 3;
 pub use crate::abi::consts::SIFT_XSTAT_COMMITTED;
 pub const SKIP_TAB_N: usize = 16384;
-pub const SK_ISNULL: i32 = 0x0001;
-pub const SK_SEARCHNULL: i32 = 0x0040;
+pub const SCAN_NULL_FLAG: i32 = sift_col_am::preds::SK_ISNULL as i32;
+pub const SCAN_SEARCH_NULL_FLAG: i32 = sift_col_am::preds::SK_SEARCHNULL as i32;
 pub use crate::abi::consts::{SNAPSHOT_ANY, SNAPSHOT_MVCC};
 pub const VALIDATE_BLOCKS_PER_WORD: u32 = 64;
 
@@ -288,3 +289,5 @@ pub use crate::f2::consts::VALIDATE_STORE_KB;
 
 pub use crate::f2::consts::VISIBILITYMAP_ALL_VISIBLE;
 pub const WALK_MAX: u32 = 1_048_576;
+
+pub use self::{SCAN_NULL_FLAG as SK_ISNULL, SCAN_SEARCH_NULL_FLAG as SK_SEARCHNULL};

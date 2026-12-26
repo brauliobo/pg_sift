@@ -25,7 +25,7 @@ use crate::f2::manifest::fsm_ops::{
     sift_rs_fsm_append_queue_entries, sift_rs_fsm_eval_struct_head_drain,
     sift_rs_fsm_validate_struct_entries,
 };
-use crate::f2::manifest::fsm_ops_ext::sift_fsm_root_seal;
+use crate::f2::manifest::fsm_page_ops::sift_fsm_root_seal;
 use crate::f2::manifest::fsm_quarantine::{
     CFsmQueueForest, sift_rs_fsm_queue_load, sift_rs_fsm_queue_push,
 };

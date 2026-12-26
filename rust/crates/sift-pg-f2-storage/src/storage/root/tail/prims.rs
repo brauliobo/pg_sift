@@ -289,7 +289,7 @@ pub unsafe fn sift_f2s3_tail_mcxt_bytes(cx: *mut c_void, recurse: bool) -> usize
 }
 
 pub unsafe fn sift_f2s3_tail_mcxt_current() -> *mut c_void {
-    unsafe { crate::f2::storage::build::hooks_c::sift_f2d_current_mcxt().cast() }
+    unsafe { crate::f2::storage::build::metadata_hooks::sift_f2d_current_mcxt().cast() }
 }
 
 pub unsafe fn sift_f2s3_tail_rel_snap_try(

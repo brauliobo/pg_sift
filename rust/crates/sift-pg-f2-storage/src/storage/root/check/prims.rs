@@ -34,7 +34,7 @@ pub unsafe fn sift_f2s3_chk_mcxt_create_try(
 }
 
 pub(crate) unsafe fn sift_f2s3_chk_mcxt_switch(cx: *mut c_void) -> *mut c_void {
-    unsafe { crate::f2::storage::build::hooks_c::sift_f2d_mcxt_switch(cx.cast()).cast() }
+    unsafe { crate::f2::storage::build::metadata_hooks::sift_f2d_mcxt_switch(cx.cast()).cast() }
 }
 
 pub(crate) unsafe fn sift_f2s3_chk_part_open_try(

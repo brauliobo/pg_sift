@@ -13,8 +13,8 @@ use crate::shared::SiftCachePin;
 
 use super::super::spool::ScopeSpool;
 use super::super::twohop_rt::CMemberRead;
-use super::leaves_a::{sift_pg_w4_index_close_nolock, sift_pg_w5a_snap_is_mvcc};
-use super::leaves_b::sift_pg_w6b_index_open_share;
+use super::part_manifest::sift_pg_w6b_index_open_share;
+use super::phase_stats::{sift_pg_w4_index_close_nolock, sift_pg_w5a_snap_is_mvcc};
 use super::{F2ScopeArgs, host_try_copy, pg_a, pg_b, pg_q, pg_q_p};
 
 use super::probe_ops::*;
@@ -105,7 +105,7 @@ impl ProberState {
         let mut cid = 0u32;
         let mut scid = 0u32;
         unsafe {
-            super::leaves_a::sift_pg_readiness_env(
+            super::phase_stats::sift_pg_readiness_env(
                 rel,
                 ptr::null_mut(),
                 snap,

@@ -260,7 +260,7 @@ pub(crate) fn check_interrupts(err: *mut SiftErrBuf) -> Result<(), SiftStatus> {
 }
 
 // C host helpers shared across `scope_*` modules (all PG-throwing calls wrapped in `SIFT_HOST_TRY`).
-pub(crate) use crate::f2::scope::exec::run::r3_compat::{
+pub(crate) use crate::f2::scope::exec::run::execution_host::{
     r3_pg_scope_agg_desc, r3_pg_scope_col_at, r3_pg_scope_dim_filter_desc,
     r3_pg_scope_fclause_info, r3_pg_scope_join_filter_match, r3_pg_scope_phase_visit_map_dim,
     r3_pg_scope_phase_visit_merge_sort, r3_pg_scope_spec_info,

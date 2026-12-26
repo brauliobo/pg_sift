@@ -49,7 +49,7 @@ unsafe fn sift_transform_read_preagg_corrs(
 unsafe fn sift_transform_preagg_corrs_free(corrs: *mut CTransformPreaggCorrs) {
     unsafe { crate::host::sift_transform_preagg_corrs_free(corrs.cast()) }
 }
-use crate::f2::preagg::inline_compat::pg_memctx_switch as MemoryContextSwitchTo;
+use crate::f2::preagg::part_helpers::pg_memctx_switch as MemoryContextSwitchTo;
 use core::ffi::{c_int, c_void};
 use core::mem::{MaybeUninit, size_of};
 use core::ptr;

@@ -88,9 +88,9 @@ const _: () = assert!(core::mem::size_of::<CCorrRowHdr>() == 8);
 const _: () = assert!(core::mem::size_of::<CCorrVal>() == 16);
 const _: () = assert!(core::mem::size_of::<CCorrRowBuf>() == 48);
 
-use crate::f2::storage::build::hooks_b::sift_f2d_current_memctx;
+use crate::f2::storage::build::pruning_hooks::sift_f2d_current_memctx;
 
-use crate::f2::storage::build::hooks_f::sift_f2d_corr_row_enabled_try;
+use crate::f2::storage::build::delta_hooks::sift_f2d_corr_row_enabled_try;
 
 use crate::f2::storage::root::stor_pg::sift_f2d_fold_folds_granule;
 

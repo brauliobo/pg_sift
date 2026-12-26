@@ -1,15 +1,15 @@
 //! Thin Rust FFI bindings and base helpers over `src/host_pg/f2_agg_pg_scope*.c`.
 
-pub(crate) use crate::f2::scope::leaf::g3_scope_a::{
+pub(crate) use crate::f2::scope::leaf::custom_scan::{
     f2s_pg_datum_op, f2s_pg_merge_op, f2s_pg_merge_sort_io, f2s_pg_phase_visit, f2s_pg_scope_view,
     f2s_pg_state_op, f2s_pg_state_tail, f2s_pg_tz_op,
 };
-pub(crate) use crate::f2::scope::leaf::g3_scope_ext_a::{
+pub(crate) use crate::f2::scope::leaf::entity_probe::{
+    f2s_pg_btree_op, f2s_pg_entity_op, f2s_pg_two_op,
+};
+pub(crate) use crate::f2::scope::leaf::plan_ops::{
     f2s_pg_css_meta, f2s_pg_derived_init, f2s_pg_list_op, f2s_pg_live_key_members,
     f2s_pg_mcxt_switch, f2s_pg_plan_op, f2s_pg_rel_op,
-};
-pub(crate) use crate::f2::scope::leaf::g3_scope_ext_b::{
-    f2s_pg_btree_op, f2s_pg_entity_op, f2s_pg_two_op,
 };
 use core::ffi::{c_char, c_void};
 use core::ptr;

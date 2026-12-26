@@ -8,8 +8,8 @@ use crate::host::sift_derived_list_stamps_current;
 
 use crate::f2::preagg::api::am_bridge::sift_part_open_desc;
 use crate::f2::preagg::api::delta_merge::sift_part_in_memory;
-use crate::f2::preagg::inline_compat::pg_memctx_switch as MemoryContextSwitchTo;
 use crate::f2::preagg::lookup_host_rs::sift_derived_list_view_cache;
+use crate::f2::preagg::part_helpers::pg_memctx_switch as MemoryContextSwitchTo;
 use core::ffi::{c_int, c_void};
 use core::mem::{MaybeUninit, size_of};
 use core::ptr;

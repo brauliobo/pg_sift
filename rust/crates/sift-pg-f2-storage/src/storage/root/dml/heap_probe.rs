@@ -70,7 +70,7 @@ pub(crate) unsafe fn sift_f2s3_probe_stats_rs(reset: bool, out: *mut CProbeStats
 }
 
 #[derive(Debug)]
-pub struct HeapProbe {
+pub struct HeapVisibilityProbe {
     pub heap: *mut c_void,
     pub sift_table: bool,
     pub oldest: u32,
@@ -162,7 +162,7 @@ unsafe fn flush_hits(
     Ok(())
 }
 
-impl HeapProbe {
+impl HeapVisibilityProbe {
     pub(crate) fn vm_ptr_const(&self) -> *const c_void {
         self.vm_ptr
     }

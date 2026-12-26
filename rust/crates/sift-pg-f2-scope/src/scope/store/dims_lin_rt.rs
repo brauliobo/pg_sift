@@ -56,7 +56,7 @@ pub(crate) struct CHandoffAffPart {
     pub _pad2: [u8; 12],
 }
 
-pub(crate) use super::w6_structs::CScopeBuildSpec;
+pub(crate) use super::store_abi::CScopeBuildSpec;
 
 const _: () = {
     assert!(size_of::<CScopeBuildSpec>() == 2688);

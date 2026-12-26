@@ -31,7 +31,8 @@ pub use crate::f2::storage::abi::consts::{SIFT_CFILT_WORDS, SIFT_COL_TID_IDX};
 pub(crate) const SIFT_PF_FIRST_GRANULES: u32 = 4;
 pub(crate) use crate::abi::consts::SIFT_PF_MAX_GAP_PAGES;
 pub use crate::f2::storage::abi::consts::SIFT_PF_WINDOW_GRANULES;
-pub(crate) const SIFT_PF_MIN_PAGES: usize = 2;
+pub(crate) const MIN_PREFETCH_PAGES: usize =
+    sift_pg_base::abi::consts_shared::SIFT_PF_MIN_PAGES as usize;
 
 pub(crate) use crate::f2::consts::COLOP_EQ;
 
@@ -296,7 +297,7 @@ pub use crate::abi::sift_types::CSiftF2Spans;
 /// C-ABI mirror of `SiftF2Batch` (`src/col/f2/sink/sink.h`, 88 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
-pub struct CSiftF2Batch {
+pub struct CScanBatchView {
     pub views: *mut CColView,
     pub tid: *const u64,
     pub live: *const u64,
@@ -366,7 +367,7 @@ const _: () = assert!(size_of::<CSiftPointCands>() == 48);
 const _: () = assert!(size_of::<CSiftCfiltPred>() == 192);
 const _: () = assert!(size_of::<CSiftF2Spans>() == 136);
 const _: () = assert!(size_of::<CGranuleView>() == 64);
-const _: () = assert!(size_of::<CSiftF2Batch>() == 88);
+const _: () = assert!(size_of::<CScanBatchView>() == 88);
 const _: () = assert!(size_of::<CSiftF2GranOffer>() == 168);
 const _: () = assert!(size_of::<CGranuleWindow>() == 32);
 const _: () = assert!(size_of::<CConjunctInit>() == 32);

@@ -19,7 +19,7 @@ use super::pg_ops::{
 };
 use super::store_open_impl;
 use super::types::{
-    CSiftScopeMembers, CSiftScopePlanSynopsis, CSiftScopeRouter, CSiftScopeSpan, CStorePgOp,
+    CScopeMemberArrays, CSiftScopePlanSynopsis, CSiftScopeRouter, CSiftScopeSpan, CStorePgOp,
     PG_USECS_PER_DAY, SIFT_COLT_DATE, SIFT_DERIVED_READY, SIFT_SSYN_CLUSTERED,
     SIFT_SSYN_HAS_SUMMARY, run_store, store_op,
 };
@@ -315,7 +315,7 @@ pub unsafe extern "C" fn sift_rs_scope_key_members(
     nquals: c_int,
     cx: *mut c_void,
     by_key: bool,
-    out: *mut CSiftScopeMembers,
+    out: *mut CScopeMemberArrays,
     router: *mut *const c_void,
 ) {
     run_store(rel, (), || {

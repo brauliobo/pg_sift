@@ -555,7 +555,7 @@ pub unsafe fn sift_r3_lazy_granule_load_framed(
                 let mut nf_need = 0u32;
                 for j in 0..nrows as usize {
                     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                    let f = (unsafe { *rows.add(j) } as u32) / SIFT_FRAME_ROWS;
+                    let f = (unsafe { *rows.add(j) } as u32) / GRANULE_FRAME_ROWS;
                     if f < nframes && ((need[(f >> 6) as usize] >> (f & 63)) & 1) == 0 {
                         need[(f >> 6) as usize] |= 1u64 << (f & 63);
                         nf_need += 1;
@@ -582,7 +582,7 @@ pub unsafe fn sift_r3_lazy_granule_load_framed(
                             8,
                         );
                     }
-                    if fhdr.frame_rows == SIFT_FRAME_ROWS && fhdr.nframes == nframes {
+                    if fhdr.frame_rows == GRANULE_FRAME_ROWS && fhdr.nframes == nframes {
                         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
                         let foff = unsafe { lg.rec.add(r.off as usize + 8).cast::<u32>() };
                         let mut run_start = nframes;

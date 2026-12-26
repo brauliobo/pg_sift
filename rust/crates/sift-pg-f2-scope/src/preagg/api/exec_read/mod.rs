@@ -100,7 +100,7 @@ unsafe fn sift_corr_row_init(corr: *mut CCorrRowBuf, rel: *mut c_void, cx: *mut 
 }
 use crate::f2::preagg::api::delta_merge::sift_preagg_v2_subtract;
 use crate::f2::preagg::derived_v4_api::sift_derived_predicate_end;
-use crate::f2::preagg::inline_compat::{
+use crate::f2::preagg::part_helpers::{
     col_delta_patch_next as sift_col_delta_patch_next, pg_memctx_switch as MemoryContextSwitchTo,
 };
 use crate::host::sift_col_delta_gran_map;

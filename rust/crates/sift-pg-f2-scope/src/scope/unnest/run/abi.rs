@@ -7,6 +7,7 @@ use core::mem::{offset_of, size_of};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_vec::VEC_WORDS;
 
+use crate::shared::CPreaggKeyDict;
 use crate::shared::CSiftAggExt;
 use crate::shared::CSiftAggPipe;
 use crate::shared::CSiftAggScanStats;
@@ -16,7 +17,6 @@ use crate::shared::CSiftBatchSel;
 use crate::shared::CSiftClause;
 use crate::shared::CSiftColSchema;
 use crate::shared::CSiftF2PullSpec;
-use crate::shared::CSiftKeyDict;
 use crate::shared::CSiftStrView;
 use crate::shared::CSiftTwoGranCov;
 use crate::shared::CSiftUnEmit;
@@ -378,7 +378,7 @@ pub struct CUnRun {
     pub rmt: [u8; 112],
     pub ccx: *mut c_void,
     pub hb: [u8; 56],
-    pub elem_kdict: [[CSiftKeyDict; UN_XELEM_COLS]; UN_XSTREAMS],
+    pub elem_kdict: [[CPreaggKeyDict; UN_XELEM_COLS]; UN_XSTREAMS],
     pub mat_cx: *mut c_void,
     pub mat_gen: u64,
     pub mat_reserved: u64,
@@ -398,7 +398,7 @@ pub struct CUnRun {
     pub doc_cache_last_tid: u64,
     pub doc_cache_has_tid: bool,
     pub _pad8: [u8; 7],
-    pub two_cov: *const CSiftTwoCoverage,
+    pub two_cov: *const CUnnestCoverage,
     pub cov_date_col: c_int,
     pub _pad9: [u8; 4],
     pub cov_cache_gen: u64,
@@ -476,61 +476,24 @@ const _: () = {
     assert!(size_of::<CSiftAggFuseCohort>() == 720);
 };
 
-pub use crate::shared::CSiftTwoCoverage;
+pub use crate::shared::CUnnestCoverage;
 const _: () = {
-    assert!(size_of::<CSiftTwoCoverage>() == 56);
-    assert!(offset_of!(CSiftTwoCoverage, entries) == 24);
+    assert!(size_of::<CUnnestCoverage>() == 56);
+    assert!(offset_of!(CUnnestCoverage, entries) == 24);
 };
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftAggPathBound {
-    pub stream: c_int,
-    pub slot: c_int,
-    pub value: f64,
-}
+pub use sift_pg_agg_plan::plan::abi::unnest::CSiftAggPathBound;
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftUnColumn {
-    pub r#type: u32,
-    pub month: bool,
-    pub nan_refused: bool,
-    pub _pad: [u8; 2],
-}
+pub use sift_pg_agg_plan::plan::abi::unnest::CSiftUnColumn;
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftUnLayout {
-    pub cols: *const CSiftUnColumn,
-    pub etype: *const u32,
-    pub nmain: c_int,
-    pub _pad: [u8; 4],
-    pub fact: unsafe extern "C" fn(*mut c_void, *const CSiftAggCol, bool) -> c_int,
-    pub arg: *mut c_void,
-}
+pub use sift_pg_agg_plan::plan::abi::unnest::CSiftUnLayout;
 
-#[repr(C, align(8))]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftAggInCol {
-    pub attno: i16,
-    pub _pad0: [u8; 2],
-    pub typid: u32,
-    pub _pad1: [u8; 4],
-    pub scale: i16,
-    pub _pad2: [u8; 26],
-}
+pub use sift_pg_agg_exec::shared::plan_abi_unnest::CSiftAggInCol;
 const _: () = {
     assert!(size_of::<CSiftAggInCol>() == 40);
 };
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftUnArith {
-    pub nin: c_int,
-    pub r#in: [c_int; 5],
-    pub _pad: [u8; 8],
-}
+pub use sift_pg_agg_plan::plan::abi::unnest::CSiftUnArith;
 const _: () = {
     assert!(size_of::<CSiftUnArith>() == 32);
 };
@@ -550,21 +513,7 @@ const _: () = {
     assert!(offset_of!(CSiftStarPush, empty) == 64);
 };
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftAggScanSrc {
-    pub spec: *const CSiftAggSpec,
-    pub heap: *mut c_void,
-    pub index: *mut c_void,
-    pub router: *const c_void,
-    pub keys: *mut c_void,
-    pub nkeys: c_int,
-    pub _pad0: [u8; 12],
-    pub nrt: c_int,
-    pub _pad1: [u8; 4],
-    pub ops: *const c_void,
-    pub _pad2: [u8; 40],
-}
+pub use sift_pg_agg_exec::abi::win_topn::CSiftAggScanSrc;
 const _: () = {
     assert!(size_of::<CSiftAggScanSrc>() == 112);
     assert!(offset_of!(CSiftAggScanSrc, ops) == 64);

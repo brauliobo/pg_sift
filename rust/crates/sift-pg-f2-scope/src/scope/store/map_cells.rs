@@ -153,17 +153,13 @@ pub unsafe fn sift_f2s_map_local_codes(
     local: *mut CMapDispatch,
     d: *const CSiftGranuleDict,
     proj: *mut CSiftMapProjection,
-    mut slots: CSiftMeasMask,
+    slots: CSiftMeasMask,
 ) {
     // SAFETY: `local` and `d` are valid pointers.
     let md = unsafe { &mut *local };
     // SAFETY: `d` is valid.
     let gd = unsafe { &*d };
-    loop {
-        let j = slots.pop_next();
-        if j < 0 {
-            break;
-        }
+    for j in slots.iter() {
         // SAFETY: `j` is a valid projection index.
         let pr = unsafe { &mut *proj.add(j as usize) };
         // SAFETY: `pr.m` is valid.
@@ -173,7 +169,7 @@ pub unsafe fn sift_f2s_map_local_codes(
         pr.code = code;
         if code >= 0 {
             let bucket = (code as u32) % (2 * SIFT_SCOPE_MEAS_CAP as u32);
-            md.bucket[bucket as usize].set(j as u32);
+            md.bucket[bucket as usize].set(j);
         }
     }
 }

@@ -277,9 +277,8 @@ pub(crate) unsafe fn sift_rs_f2b_maps_decode(
                 &local_md as *const CMapDispatch
             };
             let mut rem = slots;
-            while rem.any() {
-                let mut tmp = rem;
-                let slot = tmp.pop_next() as usize;
+            while let Some(slot) = rem.iter().next() {
+                let slot = slot as usize;
                 let val_col = proj[slot].val;
                 let values = host_palloc((ne as usize) * size_of::<i64>(), false)? as *mut i64;
                 let nulls = host_palloc((ne as usize) * size_of::<bool>(), false)? as *mut bool;
@@ -296,21 +295,12 @@ pub(crate) unsafe fn sift_rs_f2b_maps_decode(
                         )
                     }
                 })?;
-                let mut rest = rem;
-                loop {
-                    let j = rest.pop_next();
-                    if j < 0 {
-                        break;
-                    }
+                for j in rem.iter() {
                     let ju = j as usize;
                     if proj[ju].val == val_col {
                         proj[ju].values = values;
                         proj[ju].nulls = nulls;
-                        if ju < 64 {
-                            rem.w[0] &= !(1u64 << ju);
-                        } else {
-                            rem.w[1] &= !(1u64 << (ju - 64));
-                        }
+                        rem.clear(j);
                     }
                 }
             }
@@ -353,13 +343,9 @@ pub(crate) unsafe fn sift_rs_f2b_maps_decode(
                             sift_f2b_hook_string_bucket(kc.p as *const c_char, kc.len) as usize
                         }
                     };
-                    let mut cand = disp.bucket[bucket].and(slots);
+                    let cand = disp.bucket[bucket].and(slots);
                     probes += 1;
-                    loop {
-                        let ci = cand.pop_next();
-                        if ci < 0 {
-                            break;
-                        }
+                    for ci in cand.iter() {
                         let m = &proj[ci as usize];
                         probes += 1;
                         let matched = if has_codes {
@@ -393,7 +379,7 @@ pub(crate) unsafe fn sift_rs_f2b_maps_decode(
                     }
                 }
             }
-            let nslots = slots.w[0].count_ones() + slots.w[1].count_ones();
+            let nslots = slots.popcount();
             // SAFETY: optional debug log under `SIFT_TESTING`.
             unsafe { sift_f2b_hook_map_log_probes(has_codes, nslots, elements, probes) };
         }

@@ -1,11 +1,11 @@
 //! Live C-ABI FFI exports replacing pure RDEP dirty-granule evaluation and build-view
 //! packing in `src/col/f2/lookup/read_rdep.c`.
 
-use crate::f2::preagg::inline_compat::pg_memctx_switch as MemoryContextSwitchTo;
 use crate::f2::preagg::lookup_host_rs::{
     sift_derived_list_dirty_view, sift_derived_list_view_cache,
     sift_host_lookup_cache_reset_scratch,
 };
+use crate::f2::preagg::part_helpers::pg_memctx_switch as MemoryContextSwitchTo;
 use crate::host::sift_derived_list_stamps_current;
 use core::ffi::c_void;
 use core::mem::size_of;

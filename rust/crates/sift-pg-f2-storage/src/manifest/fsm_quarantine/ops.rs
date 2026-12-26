@@ -337,7 +337,7 @@ pub(super) unsafe fn tail_blocker_inner(rel: *mut c_void) -> Result<c_int, SiftE
     let nblocks = rel_nblocks(rel)?;
     let mut eb = SiftErrBuf::default();
     if nblocks <= 2 {
-        return Ok(SIFT_SHRINK_OPEN);
+        return Ok(SHRINK_STILL_OPEN);
     }
     let hw = read_meta_hw(rel)?;
     let hrel = rel.cast::<HostRel>();
@@ -357,7 +357,7 @@ pub(super) unsafe fn tail_blocker_inner(rel: *mut c_void) -> Result<c_int, SiftE
     })?;
     let reusable: u64 = stats.class_blocks.iter().sum();
     if reusable == 0 || !tail_enough(reusable, eff_hw, false) {
-        return Ok(SIFT_SHRINK_OPEN);
+        return Ok(SHRINK_STILL_OPEN);
     }
     let mut end_slab = false;
     let mut tail = 0u64;
@@ -425,7 +425,7 @@ pub unsafe fn sift_rs_fsm_shrink_block(
             recorded,
             SiftShrinkBlock::Open,
         ) as c_int;
-        if res == SIFT_SHRINK_OPEN {
+        if res == SHRINK_STILL_OPEN {
             // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
             res = unsafe { tail_blocker_inner(rel)? };
         }

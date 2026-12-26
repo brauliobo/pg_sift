@@ -400,7 +400,8 @@ pub fn bump_counter_inner(rel: *mut c_void, part_id: bool, n: u64) -> Result<u64
     } else {
         before.next_gen
     };
-    if part_id && (first >= SIFT_PART_ID_ANY || n > SIFT_PART_ID_ANY - first) {
+    let limit = u64::from(SIFT_PART_ID_ANY);
+    if part_id && (first >= limit || n > limit - first) {
         return Err(SiftError::limit(
             format!(
                 "sift relation \"{}\": partition IDs exhausted",

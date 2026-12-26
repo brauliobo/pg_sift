@@ -41,7 +41,7 @@ use crate::f2::storage::abi::consts::{SIFT_CHUNK_HAS_OVERFLOW, SIFT_ENC_PART_DIC
 const SIFT_PRED_SET_SIZE: usize = 88;
 use crate::f2::consts::SEC_ZONES;
 
-use crate::f2::storage::build::hooks_b::{
+use crate::f2::storage::build::pruning_hooks::{
     sift_f2d_daymask_overlaps, sift_f2d_key_plan_try, sift_f2d_lazy_granule_load_try,
     sift_f2d_part_tail_read_try, sift_f2d_pin_daymask_try, sift_f2d_pin_exc_try,
     sift_f2d_pin_zones_try, sift_f2d_pred_sets_new, sift_f2d_prune_leaves,
@@ -50,7 +50,7 @@ use crate::f2::storage::build::hooks_b::{
     sift_f2d_skip_query_try,
 };
 
-use crate::f2::storage::build::hooks_c::{
+use crate::f2::storage::build::metadata_hooks::{
     sift_f2d_cdi_exceptions_try, sift_f2d_cfilt_compile, sift_f2d_elem_dict_none_try,
     sift_f2d_granule_filter_live_try, sift_f2d_skip_kind_is_bloom, sift_f2d_zone_verdict_try,
 };

@@ -18,7 +18,7 @@ use crate::f2::storage::abi::base::{
 };
 use crate::f2::storage::abi::structs::{CSiftCompactCut, CSiftPartDesc, CSiftPartSpec};
 use crate::f2::storage::compact::exec::CSiftCompactResult;
-use crate::f2::storage::compact::exec_core::ext::{
+use crate::f2::storage::compact::exec_core::part_io::{
     sift_compact_release_outputs, sift_compact_release_outputs_quiet,
 };
 use crate::f2::storage::compact::exec_core::{sift_compact_read_inputs, sift_rs_compact_bits_of};
@@ -502,7 +502,6 @@ pub unsafe extern "C" fn sift_partition_compact_opts(
                 nout: 0,
                 parts: ptr::null_mut(),
                 nparts: 0,
-                by_gen: [0u8; 32],
                 rel_ext: ptr::null_mut(),
                 nrel: 0,
                 unsettled: zeroed(),

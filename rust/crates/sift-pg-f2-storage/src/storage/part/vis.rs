@@ -31,8 +31,8 @@ use crate::f2::storage::abi::consts::SIFT_VIS_PART_CLEAN;
 
 use crate::f2::storage::abi::consts::{SIFT_H_COMMITTED_NEW, SIFT_H_COMMITTED_OLD};
 
+use crate::abi::consts::SIFT_DV_FLAG_ALL_SETTLED;
 use crate::f2::storage::abi::consts::{SIFT_PD_TID_MASK, SIFT_PD_TID_SUCC};
-const SIFT_DV_FLAG_ALL_SETTLED: u32 = 1u32 << 1;
 const TID_INDEX_ENTRY_SIZE: usize = 24;
 
 #[inline]
@@ -494,7 +494,7 @@ pub unsafe fn sift_rs_part_count_visible(
             let dvr = unsafe { &*dv };
             d.dv_max_xid = dvr.stream_xid_max;
             d.flags = (d.flags & !(SIFT_PART_FLAG_DV_SETTLED as u16))
-                | if (u32::from(dvr.stream_flags) & SIFT_DV_FLAG_ALL_SETTLED) != 0 {
+                | if (dvr.stream_flags & SIFT_DV_FLAG_ALL_SETTLED) != 0 {
                     SIFT_PART_FLAG_DV_SETTLED as u16
                 } else {
                     0

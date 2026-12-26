@@ -9,12 +9,12 @@ pub const COLOP_LE: i32 = sift_abi::col::SIFT_COLOP_LE as i32;
 pub const DERIVED_DICT_BYTES: usize = 32 << 20;
 pub const EM_CHECK_STRIDE: u64 = 256;
 pub const EM_PART_MEM: usize = 2 * sift_abi::pg::BLCKSZ;
-pub const ERRCODE_WRONG_OBJECT_TYPE: i32 = 0x0900_8084;
-pub const EXCLUSIVE_LOCK: i32 = 7;
+pub const WRONG_OBJECT_SQLSTATE: i32 = sift_pg_base::abi::consts::ERRCODE_WRONG_OBJECT_TYPE as i32;
+pub use sift_pg_base::abi::consts::EXCLUSIVE_LOCK;
 pub const F2T_CC_ALG_LZ4: u32 = 1;
 pub const LINK_CAP: usize = 23;
 pub const LZ4R_BYTES: usize = 1376;
-pub const MAX_GENERIC_XLOG_PAGES: i32 = 4;
+pub use sift_f2_wire::page::MAX_GENERIC_XLOG_PAGES;
 pub const OPS: [u32; 7] = [
     0,
     sift_abi::col::SIFT_COLOP_LT,
@@ -24,9 +24,9 @@ pub const OPS: [u32; 7] = [
     sift_abi::col::SIFT_COLOP_GT,
     sift_abi::col::SIFT_COLOP_NE,
 ];
-pub const RELKIND_INDEX: i32 = b'i' as i32;
-pub const RELKIND_RELATION: i32 = b'r' as i32;
-pub const SAGG_J_RANGE_SMALL: i32 = 5;
+pub const INDEX_RELKIND: i32 = sift_pg_base::abi::consts::RELKIND_INDEX as i32;
+pub const TABLE_RELKIND: i32 = sift_pg_base::abi::consts::RELKIND_RELATION as i32;
+pub const SMALL_RANGE_JOIN: i32 = sift_pg_base::abi::consts_shared::SAGG_J_RANGE_SMALL as i32;
 pub const SC_DICT_COLS: usize = 32 + 16;
 pub const SEC_COMPACT_SOURCE_GENS: u16 =
     sift_f2_wire::tags::SiftSectionTag::SecCompactSourceGens as u16;
@@ -34,19 +34,18 @@ pub const SEC_GRANULE_SOURCE_GENS: u16 =
     sift_f2_wire::tags::SiftSectionTag::SecGranuleSourceGens as u16;
 pub const SEC_PREAGG_CELL_COUNTS: u16 =
     sift_f2_wire::tags::SiftSectionTag::SecPreaggCellCounts as u16;
-pub const SIFT_AGG_JOINED_DIM: i32 = 16;
+pub const JOINED_DIMENSION: i32 = crate::abi::consts::SIFT_STAR_MAX_DIMS as i32;
 pub const SIFT_AGG_MAX_SETS: usize = 4;
 pub const SIFT_AUX_KLL_FULL_ROWS: u32 = 131_072;
 pub const SIFT_AUX_KLL_MIN_ROWS: u32 = 32768;
 pub const SIFT_AUX_KLL_SMALL_K: u32 = 100;
 pub const SIFT_AUX_SKIP_MIN_ROWS: u32 = 16384;
 pub const SIFT_BLCKSZ: u64 = 8192;
-pub const SIFT_BUDGET_MAINT_MEM: u8 = 2;
 pub const SIFT_BUILD_MAX_PARTS: u64 = 65536;
 pub const SIFT_BUILD_PART_FLOOR_BYTES: f64 = 1048576.0;
 pub const SIFT_BUILD_TARGET_PART_BYTES: f64 = 134217728.0;
 pub const SIFT_BULK_PAGES: i32 = 32;
-pub const SIFT_CARD_SAMPLE_GRANULES: usize = 64;
+pub const CARDINALITY_SAMPLE_CAPACITY: usize = 64;
 pub const SIFT_CFILT_ALL_FALSE: i32 = 0;
 pub const SIFT_CFILT_BITS: i32 = 2;
 pub const SIFT_CFILT_DENSE_WORDS: usize = 136;
@@ -59,13 +58,13 @@ pub const SIFT_CMAP_DIRECT: u8 = 0;
 pub const SIFT_COL_SYNOPSIS_MAX_COLS: usize = 64;
 pub const SIFT_DICT_KIND_ZSTD: u16 = 2;
 pub const SIFT_DICT_PART_MAX: u32 = 1 << 20;
-pub const SIFT_DTRIG_NONE: i32 = 0;
+pub const NO_DERIVED_TRIGGER: i32 = sift_pg_base::abi::consts_shared::SIFT_DTRIG_NONE as i32;
 pub const SIFT_EXTLIST_CAP: u32 = 1016;
 pub const SIFT_EXT_TOP2_CNT_SAT: u8 = u8::MAX;
 pub const SIFT_F2_ELEMS_MAYBE: u32 = 0;
 pub const SIFT_F2_ELEMS_NONE_DICT: u32 = 2;
 pub use sift_pg_table::types::SIFT_F2_MAX_RANGES;
-pub const SIFT_FORMAT2_MAJOR: i32 = 2;
+pub const FORMAT_MAJOR: i32 = sift_f2_wire::caps::SIFT_FORMAT2_MAJOR as i32;
 pub const SIFT_FSM_NCLASSES: i32 = 11;
 pub const SIFT_FSM_SLAB_FIRST: u32 = 8;
 pub const SIFT_FSM_STRUCT_RECLAIM_MAX_PAGES: usize = 64;
@@ -78,11 +77,11 @@ pub const SIFT_GSTATE_HAS_DV: u32 = 1 << 0;
 pub const SIFT_INLINE_EXTENT_RESERVE: u32 = 256;
 pub use sift_pg_col::host::types::SIFT_IOS_SELECTIVE;
 pub const SIFT_KEYCOL_DESC: u8 = 1;
-pub const SIFT_KEY_BYTES_MAX: usize = 40;
+pub use sift_f2_compact::hybrid::SIFT_KEY_BYTES_MAX;
 pub const SIFT_KEY_SUBGRAN_ROWS: u32 = 256;
-pub const SIFT_KOP_GE: u32 = 5;
-pub const SIFT_KOP_GT: u32 = 4;
-pub const SIFT_KOP_LT: u32 = 2;
+pub const KEY_GREATER_OR_EQUAL: u32 = sift_pg_base::abi::consts_shared::SIFT_KOP_GE as u32;
+pub const KEY_GREATER: u32 = sift_pg_base::abi::consts_shared::SIFT_KOP_GT as u32;
+pub const KEY_LESS: u32 = sift_pg_base::abi::consts_shared::SIFT_KOP_LT as u32;
 pub const SIFT_L0_COMPACT_HDR: usize = 16;
 pub const SIFT_L0_GC_SHARD_MASK: u16 = 0x00FF;
 pub const SIFT_L0_MICRO_MIN: usize = 256;
@@ -91,15 +90,15 @@ pub const SIFT_MASK_ALL_ONE: u32 = 1;
 pub const SIFT_MASK_BITS: u32 = 2;
 pub const SIFT_MEM_MAX_BLOCK: u64 = 262144;
 pub const SIFT_MEM_POOL_MAX_INLINE: u64 = (sift_abi::pg::PG_MAX_ALLOC_SIZE as u64 / 2) - 1;
-pub const SIFT_MK_COMPACT_PART: i32 = 3;
-pub const SIFT_MK_DERIVED_REFRESH: i32 = 10;
-pub const SIFT_MK_SLAB_FLUSH: i32 = 1;
-pub const SIFT_MSTEP_BUSY: i32 = 2;
-pub const SIFT_MSTEP_DEFERRED: i32 = 3;
-pub const SIFT_MSTEP_DONE: i32 = 0;
-pub const SIFT_MSTEP_GONE: i32 = 5;
-pub const SIFT_MSTEP_MORE: i32 = 1;
-pub const SIFT_MUNIT_MONTH: i32 = 0;
+pub use sift_f2_compact::vac_orch::SIFT_MK_COMPACT_PART;
+pub const DERIVED_REFRESH_KIND: i32 = sift_pg_base::abi::consts::SIFT_MK_DERIVED_REFRESH as i32;
+pub use sift_f2_compact::vac_orch::SIFT_MK_SLAB_FLUSH;
+pub use sift_f2_compact::vac_orch::SIFT_MSTEP_BUSY;
+pub use sift_f2_compact::vac_orch::SIFT_MSTEP_DEFERRED;
+pub use sift_f2_compact::vac_orch::SIFT_MSTEP_DONE;
+pub const MAINT_STEP_GONE: i32 = sift_pg_base::abi::consts::SIFT_MSTEP_GONE as i32;
+pub use sift_f2_compact::vac_orch::SIFT_MSTEP_MORE;
+pub const MONTH_UNIT: i32 = 0;
 pub const SIFT_NULL_SPARSE_MAX_DIV: i32 = 16;
 pub const SIFT_PACKED_MAX_SLOTS: usize = 16;
 pub const SIFT_PACKED_MIN_BATCH: usize = 2;
@@ -140,8 +139,8 @@ pub const SIFT_SEC_FLAG_INLINE: u16 = sift_f2_wire::tags::SIFT_SEC_FLAG_INLINE;
 pub const SIFT_SEC_FLAG_NO_CRC: u16 = sift_f2_wire::tags::SIFT_SEC_FLAG_NO_CRC;
 pub const SIFT_SEC_FLAG_REQUIRED: u16 = sift_f2_wire::tags::SIFT_SEC_FLAG_REQUIRED;
 pub const SIFT_SEC_TOPK_BLOCKS: u32 = 1 << 1;
-pub const SIFT_SHRINK_LOCK: i32 = 2;
-pub const SIFT_SHRINK_STANDBY: i32 = 1;
+pub const SHRINK_LOCK_BUSY: i32 = 2;
+pub const SHRINK_ON_STANDBY: i32 = 1;
 pub const SIFT_STAGE_CHUNK_ROWS: i32 = 8192;
 pub const SIFT_STAGE_FLUSH: u64 = 1;
 pub const SIFT_TAIL_SHRINK_MIN_BLOCKS: u64 = 4;
@@ -152,10 +151,10 @@ pub const SIFT_UNIQ_BLOOM_PROBES: usize = 5;
 pub const SIFT_WIDE_BLOCK_SIZE: usize = 64 * 1024;
 pub const SIFT_ZSTD_DICT_MAX_BYTES: usize = 16384;
 pub const SLOT_BATCH_MAX_GRANS: usize = 64;
-pub const SPO_EQ: u32 = 0;
-pub const SPO_GE: u32 = 5;
-pub const SPO_LE: u32 = 3;
-pub const SPO_LT: u32 = 2;
+pub use sift_f2_agg::map_preagg::contract_emit::SPO_EQ;
+pub use sift_f2_agg::map_preagg::contract_emit::SPO_GE;
+pub use sift_f2_agg::map_preagg::contract_emit::SPO_LE;
+pub use sift_f2_agg::map_preagg::contract_emit::SPO_LT;
 pub const STRIDES: [i64; 7] = [86_400_000_000, -1, 60_000_000, 3_600_000_000, -2, -3, -4];
 pub const V4_BRANCH_CAP: usize = 332;
 pub const VALIDATE_QUEUE_BYTES: usize = 16 * 1024;
@@ -273,3 +272,11 @@ pub const F2C_PV_CD_SERIALIZE: c_int = 137;
 pub const F2C_PV_CD_SLOT: c_int = 138;
 pub const F2C_PV_CD_SOURCE_CURRENT: c_int = 139;
 pub const SIFT_COV_CORRECT: u32 = 1;
+
+pub use self::{
+    CARDINALITY_SAMPLE_CAPACITY as SIFT_CARD_SAMPLE_GRANULES, FORMAT_MAJOR as SIFT_FORMAT2_MAJOR,
+    INDEX_RELKIND as RELKIND_INDEX, JOINED_DIMENSION as SIFT_AGG_JOINED_DIM,
+    KEY_GREATER as SIFT_KOP_GT, KEY_GREATER_OR_EQUAL as SIFT_KOP_GE, KEY_LESS as SIFT_KOP_LT,
+    MONTH_UNIT as SIFT_MUNIT_MONTH, SMALL_RANGE_JOIN as SAGG_J_RANGE_SMALL,
+    TABLE_RELKIND as RELKIND_RELATION,
+};

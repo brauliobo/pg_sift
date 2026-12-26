@@ -98,7 +98,7 @@ unsafe fn sift_granule_state_serialize(
 }
 mod check;
 use crate::f2::preagg::derived_host_ops::sift_host_derived_dv_gran_ndead;
-use crate::f2::preagg::inline_compat::pg_memctx_switch as MemoryContextSwitchTo;
+use crate::f2::preagg::part_helpers::pg_memctx_switch as MemoryContextSwitchTo;
 use crate::host::sift_dv_cov_check_stream;
 use crate::host::sift_dv_granule;
 use crate::host::sift_dvd_check_stream;

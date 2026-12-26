@@ -36,7 +36,7 @@ use sift_pg_core::sys::root::format_ux::{
 
 const CENSUS_SAMPLE_PARTS: u64 = 16;
 const SIFT_UX_LINE: usize = 256;
-const SIFT_UX_QUANTITY: usize = 40;
+const QUANTITY_BUFFER_BYTES: usize = 40;
 use crate::abi::consts::SIFT_JOB_NONE;
 use crate::f2::consts::{SIFT_F2_PHASE_SAMPLE, SIFT_F2_PHASE_SCAN, SIFT_F2_PHASE_SCOPE};
 
@@ -318,7 +318,7 @@ pub unsafe extern "C" fn sift_f2_say_build(
         let census = f2_census(index, true)?;
         let mut extra = [0; SIFT_UX_LINE];
         let mut line = [0; SIFT_UX_LINE];
-        let mut chosen = [0; SIFT_UX_QUANTITY];
+        let mut chosen = [0; QUANTITY_BUFFER_BYTES];
         let extra_p = sift_f2_ux_build_extra(extra.as_mut_ptr(), extra.len(), &census);
         let mut op: SiftUxOp = core::mem::zeroed();
         op.am = c"sift_col".as_ptr();

@@ -194,7 +194,7 @@ pub unsafe fn sift_r3_l0c_slab_publish_try(
         if st != SiftStatus::Ok {
             if has_part && !committed {
                 unsafe {
-                    crate::f2::storage::build::hooks_e::sift_f2d_compact_release_outputs_quiet(
+                    crate::f2::storage::build::compact_hooks::sift_f2d_compact_release_outputs_quiet(
                         rel,
                         part_id,
                         (&mut d as *mut CPartDesc).cast(),

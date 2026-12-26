@@ -40,7 +40,7 @@ pub(super) use crate::f2::preagg::derived_host_ops::{
     sift_host_derived_tail_coarse, sift_host_derived_tail_shrink,
     sift_host_derived_u64set_build_from_parts, sift_host_derived_u64set_free,
 };
-pub(super) use crate::f2::preagg::derived_host_ops_ext::{
+pub(super) use crate::f2::preagg::derived_maintenance::{
     sift_host_derived_move_ready_tail, sift_host_derived_reclaim_pending,
     sift_host_derived_rehome_meta_slabs_pg, sift_host_derived_try_move_tail_loop,
 };

@@ -13,7 +13,7 @@ use crate::f2::cube::abi::{SiftScopeMemberKeyC, SiftScopePairMapC};
 use super::super::cfg_structs::CScopeCfgFull;
 use super::super::spool::ScopeSpool;
 use super::super::structs::CScopeParts;
-use super::leaves_a::{
+use super::phase_stats::{
     sift_pg_phase_visit_w5b, sift_pg_w4_index_close_nolock, sift_pg_w4_table_close_nolock,
 };
 use super::{F2ScopeArgs, host_try_copy, pg_b, pg_q};
@@ -133,7 +133,7 @@ pub(crate) unsafe fn sift_pg_w5b_probe_via(
                             return st_n;
                         }
                         if !ok {
-                            return super::leaves_a::sift_pg_invariant_fail(
+                            return super::phase_stats::sift_pg_invariant_fail(
                                 c"short scope group run".as_ptr(),
                                 eb,
                             );
@@ -328,7 +328,7 @@ pub(crate) unsafe fn sift_pg_ed_one_hop_scan(
             sift_pg_w4_table_close_nolock(prel);
         }
         return unsafe {
-            super::leaves_a::sift_pg_invariant_fail(c"sift: btree missing col".as_ptr(), err)
+            super::phase_stats::sift_pg_invariant_fail(c"sift: btree missing col".as_ptr(), err)
         };
     }
     let bm = mp == 1;

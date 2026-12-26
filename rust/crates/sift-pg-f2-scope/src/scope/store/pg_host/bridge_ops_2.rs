@@ -18,10 +18,10 @@ use super::super::map_cells::CSiftStrCell;
 use super::super::over_core::{CSiftF2ScopeCell, CSiftMeasMask};
 use super::super::refresh_budget::CSiftF2PartDiff;
 use super::super::scan_storage::CSiftScopeStorage;
+use super::super::store_abi::CScopeStorageFull;
 use super::super::store_structs::{CGenMap, CScopeGranSource};
 use super::super::structs::{CScopeHandle, CScopeParts, CScopeSlot};
-use super::super::w6_structs::CScopeStorageFull;
-use super::leaves_a::{sift_pg_mcxt_create, sift_pg_mcxt_of};
+use super::phase_stats::{sift_pg_mcxt_create, sift_pg_mcxt_of};
 use super::{F2ScopeArgs, host_try_copy, pg_a};
 
 pub(crate) unsafe fn sift_pg_over_cached_slab_cells(
@@ -41,7 +41,7 @@ pub(crate) unsafe fn sift_pg_over_cached_slab_cells(
             || {
                 let added = (*p.cast::<CScopeParts>())
                     .added
-                    .cast::<super::super::w5a_structs::CScopeRowSetFull>();
+                    .cast::<super::super::slot_abi::CScopeRowSetFull>();
                 let cslab = (*added).cslabs.add(cslab_idx as usize);
                 super::super::over_delta_rt::sift_f2s_cached_slab_cells(
                     p.cast(),

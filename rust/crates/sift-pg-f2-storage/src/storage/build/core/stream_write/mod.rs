@@ -37,9 +37,9 @@ use crate::f2::storage::build::core::stream_finish::{
     ensure_gran_arrays_impl, stream_write_bytes_impl,
 };
 use crate::f2::storage::build::core::{
-    CBuildPtr, CStageSliceCursor, CStreamPtr, INVALID_BLOCK_NUMBER, SIFT_AUX_KLL_FULL_ROWS,
-    SIFT_AUX_KLL_MIN_ROWS, SIFT_AUX_KLL_SMALL_K, SIFT_AUX_SKIP_MIN_ROWS, SIFT_F2_FMT_2_4,
-    SIFT_FRAME_ROWS, SIFT_KLL_COLS_SIZE, SIFT_MAX_PART_LEVEL, SIFT_PARTHDR_VERSION_2_3,
+    CBuildPtr, CStageSliceCursor, CStreamPtr, GRANULE_FRAME_ROWS, INVALID_BLOCK_NUMBER,
+    SIFT_AUX_KLL_FULL_ROWS, SIFT_AUX_KLL_MIN_ROWS, SIFT_AUX_KLL_SMALL_K, SIFT_AUX_SKIP_MIN_ROWS,
+    SIFT_F2_FMT_2_4, SIFT_KLL_COLS_SIZE, SIFT_MAX_PART_LEVEL, SIFT_PARTHDR_VERSION_2_3,
     SIFT_POINT_MIN_ROWS, SIFT_PREAGG_PLAN_SIZE, SIFT_SKIP_DECL_TRIGRAM, SIFT_SKIP_NKINDS,
     SIFT_TIER_COLD_L2, SIFT_TRIGRAM_SATURATE, SKIP_TAB_N, STREAM_KEEP_BUF_BYTES, col_in_set_promo,
     f2rel_spec, f2rel_time_unit0, shared_codecs_cdict, shared_codecs_fsst, shared_dict_count,
@@ -348,7 +348,7 @@ pub(crate) unsafe fn stream_flush_granule_impl(w: CStreamPtr) -> Result<(), Sift
             if (*spec).ncol_ids == 0
                 && is_cold
                 && !(*w.rel()).is_null()
-                && cnt >= SIFT_FRAME_ROWS as i32 * 2
+                && cnt >= GRANULE_FRAME_ROWS as i32 * 2
             {
                 let mut minor = 0u32;
                 crate::guard::host_try(|eb| sift_r3_saux_meta_minor(*w.rel(), &mut minor, eb))?;

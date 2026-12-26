@@ -345,9 +345,9 @@ pub(crate) unsafe fn sift_compact_join_outputs(
     horizon: u64,
     res: *mut crate::f2::storage::compact::exec::CSiftCompactResult,
 ) {
-    // SAFETY: forwards to canonical `compact_core_ffi::ext::sift_compact_join_outputs`.
+    // SAFETY: forwards to canonical `exec_core::part_io::sift_compact_join_outputs`.
     unsafe {
-        crate::f2::storage::compact::exec_core::ext::sift_compact_join_outputs(
+        crate::f2::storage::compact::exec_core::part_io::sift_compact_join_outputs(
             rel,
             part_id,
             out.cast(),
@@ -379,9 +379,9 @@ pub(crate) unsafe fn sift_compact_join_parts_at_level(
     res: *mut crate::f2::storage::compact::exec::CSiftCompactResult,
     out: *mut CSiftPartDesc,
 ) -> bool {
-    // SAFETY: forwards to canonical `compact_core_ffi::ext::sift_compact_join_parts_at_level`.
+    // SAFETY: forwards to canonical `exec_core::part_io::sift_compact_join_parts_at_level`.
     unsafe {
-        crate::f2::storage::compact::exec_core::ext::sift_compact_join_parts_at_level(
+        crate::f2::storage::compact::exec_core::part_io::sift_compact_join_parts_at_level(
             rel,
             part_id,
             at.cast(),

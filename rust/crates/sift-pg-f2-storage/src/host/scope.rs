@@ -65,7 +65,7 @@ c_unsafe fn sift_f2s_key_members(
     nkeys: u32,
     member_type: u32,
     by_key: bool,
-    out: *mut CSiftScopeMembers,
+    out: *mut CScopeMemberArrays,
 );
 rs_unsafe fn sift_scope_plan_synopsis_read_meta(
     index: *mut c_void,

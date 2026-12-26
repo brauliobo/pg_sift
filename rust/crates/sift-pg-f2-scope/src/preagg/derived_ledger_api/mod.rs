@@ -12,7 +12,7 @@ pub(super) use crate::f2::preagg::derived_host_ops::{
 };
 pub(crate) use crate::f2::preagg::derived_ledger_api::dir::sift_fsm_release;
 pub(super) use crate::f2::preagg::host_try::sift_derived_rec_get_try;
-pub(super) use crate::f2::preagg::inline_compat::pg_memctx_switch as MemoryContextSwitchTo;
+pub(super) use crate::f2::preagg::part_helpers::pg_memctx_switch as MemoryContextSwitchTo;
 pub mod chain_io;
 pub mod dir;
 pub mod epochs;

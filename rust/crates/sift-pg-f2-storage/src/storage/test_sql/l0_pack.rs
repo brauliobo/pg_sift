@@ -29,9 +29,9 @@ use crate::f2::storage::test_sql::common::{
     part_tail_read_rs, partentry_is_tail_backed, read_all_partitions,
 };
 use crate::f2::storage::test_sql::host::{
-    F2T_FROZEN_XID, F2tCall, LOCK_ACCESS_EXCL, LOCK_ACCESS_SHARE, LOCK_NO, LOCK_ROW_EXCL, PgUsage,
-    RelGuard, SqlRet, arg_bool, arg_i32, arg_i64, check_st, datum_record_i64s, err_msg, host_call,
-    pg_usage,
+    F2T_FROZEN_XID, F2tCall, LOCK_ACCESS_SHARE, LOCK_NO, LOCK_ROW_EXCL, PgUsage, RelGuard, SqlRet,
+    TEST_ACCESS_EXCLUSIVE_LOCK, arg_bool, arg_i32, arg_i64, check_st, datum_record_i64s, err_msg,
+    host_call, pg_usage,
 };
 use crate::f2::storage::tier::build_anchor::sift_rs_tier_release_extents;
 
@@ -378,7 +378,7 @@ pub fn sql_stage_sub_scans(_fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
 /* ---- pack ---- */
 
 pub fn sql_pack_rehome(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
-    let rel = RelGuard::open_index(fcinfo, LOCK_ACCESS_EXCL, LOCK_NO)?;
+    let rel = RelGuard::open_index(fcinfo, TEST_ACCESS_EXCLUSIVE_LOCK, LOCK_NO)?;
     let mut cursor = 0u64;
     let mut total = 0i64;
     loop {

@@ -14,29 +14,29 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::f2::storage::abi::granule::{
-    CChunk, CChunkRef, CExcHeader, CGranuleDict, CGranulePartDict, CGranuleView, CStrCell,
-    SIFT_COL_PAD, SIFT_DICT_KIND_STR, SIFT_DICT_KIND_ZSTD, SIFT_EXC_KINDS_PACKED, SIFT_EXC_MASKED,
-    sift_f2d_gran_bss_decode_f8,
+    CChunk, CChunkRef, CExcHeader, CGranuleDict, CGranulePartDict, CGranuleView,
+    COLUMN_PADDING_BYTES, CStrCell, SIFT_DICT_KIND_STR, SIFT_DICT_KIND_ZSTD, SIFT_EXC_KINDS_PACKED,
+    SIFT_EXC_MASKED, sift_f2d_gran_bss_decode_f8,
 };
 use crate::f2::storage::abi::granule_gp::{
     CAlpRd, CArena, CArenaErr, CArenaScope, CKeyPresentHdr, CStrOwn, CVariantExcEntry,
-    SIFT_CENC_ALL_NULL, SIFT_CENC_ALP, SIFT_CENC_ALP_RD, SIFT_CENC_BOOL_BITS, SIFT_CENC_DICT_CODE,
-    SIFT_CENC_FIXED16, SIFT_CENC_FLOAT_BSS, SIFT_CENC_FLOAT_RAW, SIFT_CENC_INT_CONST,
-    SIFT_CENC_INT_DELTA, SIFT_CENC_INT_FOR, SIFT_CENC_INTERVAL16, SIFT_CENC_KEY_PRESENT,
-    SIFT_CENC_LIST_LEN, SIFT_CENC_NUM64, SIFT_CENC_NUM128, SIFT_CENC_RLE, SIFT_CENC_STR_BLOCK,
-    SIFT_CENC_STR_FSST, SIFT_CENC_STR_INLINE, SIFT_CENC_STR_PROMO, SIFT_CENC_STR_VIEW,
-    SIFT_CENC_UUID16, SIFT_CHUNK_ALL_NULL, SIFT_CHUNK_ALL_VALID, SIFT_CHUNK_COMPRESSED,
-    SIFT_CHUNK_ELEMS, SIFT_CHUNK_GROUP_SHIFT, SIFT_CHUNK_HAS_KINDS, SIFT_CHUNK_HAS_OVERFLOW,
-    SIFT_CHUNK_OWN_EXC, SIFT_CHUNK_OWN_RAW, SIFT_CHUNK_OWN_VALID, SIFT_CHUNK_RAW_MAX,
-    SIFT_DICT_GRANULE_MAX, SIFT_ENC_FRAMED, SIFT_ENC_KEY_HAS_MASK, SIFT_ENC_MASK,
-    SIFT_ENC_NONNULL_SPARSE, SIFT_ENC_NULL_SPARSE, SIFT_ENC_PART_DICT, SIFT_EXC_MASK_WORDS,
-    SIFT_EXC_SPARSE_MAX, SIFT_GRANULE_ROWS, SIFT_KP_ARRAY16, SIFT_KP_BITMAP, SIFT_KP_NEG_ARRAY16,
-    SIFT_SEL_SLACK, SIFT_VEC_LEN, SIFT_VEC_WORDS, cc_cap32, chunk_exc_len, chunk_raw,
-    chunk_set_exc_len, chunk_set_keyp, chunk_set_raw, chunk_zeroed, exc_block_len, exc_kind,
-    exc_mask_bytes, granule_dict_zeroed, part_dict_zstd, sift_cc_close, sift_cc_rs_handle,
-    sift_colz_decompress, sift_r3_arena_enter, sift_r3_arena_fill_err, sift_r3_arena_leave,
-    sift_r3_cc_decode_strs_dict_try, sift_r3_cc_open_rows_try, sift_r3_granule_part_dict_try,
-    sift_r3_mask_to_sel16, view_hdr_chunks,
+    FLOAT_BYTE_STREAM_SPLIT, SIFT_CENC_ALL_NULL, SIFT_CENC_ALP, SIFT_CENC_ALP_RD,
+    SIFT_CENC_BOOL_BITS, SIFT_CENC_DICT_CODE, SIFT_CENC_FIXED16, SIFT_CENC_FLOAT_RAW,
+    SIFT_CENC_INT_CONST, SIFT_CENC_INT_DELTA, SIFT_CENC_INT_FOR, SIFT_CENC_INTERVAL16,
+    SIFT_CENC_KEY_PRESENT, SIFT_CENC_LIST_LEN, SIFT_CENC_NUM64, SIFT_CENC_NUM128, SIFT_CENC_RLE,
+    SIFT_CENC_STR_BLOCK, SIFT_CENC_STR_FSST, SIFT_CENC_STR_INLINE, SIFT_CENC_STR_PROMO,
+    SIFT_CENC_STR_VIEW, SIFT_CENC_UUID16, SIFT_CHUNK_ALL_NULL, SIFT_CHUNK_ALL_VALID,
+    SIFT_CHUNK_COMPRESSED, SIFT_CHUNK_ELEMS, SIFT_CHUNK_GROUP_SHIFT, SIFT_CHUNK_HAS_KINDS,
+    SIFT_CHUNK_HAS_OVERFLOW, SIFT_CHUNK_OWN_EXC, SIFT_CHUNK_OWN_RAW, SIFT_CHUNK_OWN_VALID,
+    SIFT_CHUNK_RAW_MAX, SIFT_DICT_GRANULE_MAX, SIFT_ENC_FRAMED, SIFT_ENC_KEY_HAS_MASK,
+    SIFT_ENC_MASK, SIFT_ENC_NONNULL_SPARSE, SIFT_ENC_NULL_SPARSE, SIFT_ENC_PART_DICT,
+    SIFT_EXC_MASK_WORDS, SIFT_EXC_SPARSE_MAX, SIFT_GRANULE_ROWS, SIFT_KP_ARRAY16, SIFT_KP_BITMAP,
+    SIFT_KP_NEG_ARRAY16, SIFT_SEL_SLACK, SIFT_VEC_LEN, SIFT_VEC_WORDS, cc_cap32, chunk_exc_len,
+    chunk_raw, chunk_set_exc_len, chunk_set_keyp, chunk_set_raw, chunk_zeroed, exc_block_len,
+    exc_kind, exc_mask_bytes, granule_dict_zeroed, part_dict_zstd, sift_cc_close,
+    sift_cc_rs_handle, sift_colz_decompress, sift_r3_arena_enter, sift_r3_arena_fill_err,
+    sift_r3_arena_leave, sift_r3_cc_decode_strs_dict_try, sift_r3_cc_open_rows_try,
+    sift_r3_granule_part_dict_try, sift_r3_mask_to_sel16, view_hdr_chunks,
 };
 use crate::f2::storage::codec::core::{
     sift_rs_cc_decode, sift_rs_cc_decode_range, sift_rs_cc_decode_sel, sift_rs_cc_drop,
@@ -307,7 +307,7 @@ pub(crate) fn cc_blob_ints_impl(
     })?;
     let m = k1 - k0;
     let res = if m == nvals as c_int {
-        let cap = (nvals as usize) + SIFT_COL_PAD / 8 + 8;
+        let cap = (nvals as usize) + COLUMN_PADDING_BYTES / 8 + 8;
         match scope_alloc_t::<i64>(cap, false) {
             Ok(all) => {
                 // SAFETY: `rs` is a valid opened `SiftCc` handle and `all` has `cap` slots.
@@ -341,7 +341,7 @@ pub(crate) fn cc_blob_ints_impl(
 }
 
 fn exc_unpack(stored: &CExcHeader, nrows: c_int) -> Result<*const CExcHeader, SiftError> {
-    let cap = nrows as usize + SIFT_COL_PAD / 8 + 8;
+    let cap = nrows as usize + COLUMN_PADDING_BYTES / 8 + 8;
     let tags = scope_alloc_t::<i64>(cap, false)?;
     // SAFETY: `stored + 1` points to the packed kinds blob of `payload_bytes`.
     let blob = unsafe { (stored as *const CExcHeader).add(1).cast::<c_char>() };

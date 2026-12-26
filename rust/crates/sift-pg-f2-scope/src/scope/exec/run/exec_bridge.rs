@@ -831,7 +831,7 @@ pub unsafe fn add_row(
                 sift_f2_agg::scope::exec::GRAIN_MONTH
             };
             let status = unsafe {
-                crate::f2::scope::exec::run_ext::sift_rs_scope_dim_emit_common(
+                crate::f2::scope::exec::dimension_filter::sift_rs_scope_dim_emit_common(
                     st.spec.cast(),
                     st.sc,
                     (&raw const st.dx).cast(),

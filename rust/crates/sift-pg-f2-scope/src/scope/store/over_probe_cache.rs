@@ -580,7 +580,7 @@ struct ProbeKey {
     key: i64,
 }
 
-struct ProbeEntry {
+struct OverlayProbeEntry {
     rel_loc: CRelFileLocator,
     ix_loc: CRelFileLocator,
     rel_hash: u32,
@@ -599,7 +599,7 @@ struct ProbeEntry {
 struct ProbeState {
     registered: bool,
     clock: u64,
-    map: HashMap<ProbeKey, ProbeEntry>,
+    map: HashMap<ProbeKey, OverlayProbeEntry>,
 }
 
 thread_local! {
@@ -768,7 +768,7 @@ pub(crate) unsafe fn sift_f2s_probe_cache_put(
     let membytes = (n as usize).max(1) * size_of::<i64>();
     // SAFETY: `snap` is valid.
     let xidbytes = unsafe { sift_snap_vis_bytes(snap) };
-    let bytes = size_of::<ProbeEntry>() + membytes + xidbytes;
+    let bytes = size_of::<OverlayProbeEntry>() + membytes + xidbytes;
     // SAFETY: checks cache budget room.
     if !env.is_mvcc || limit == 0 || bytes > limit / 8 || !unsafe { sift_cache_room(bytes) } {
         return;
@@ -832,7 +832,7 @@ pub(crate) unsafe fn sift_f2s_probe_cache_put(
         let clk = st.clock;
         st.map.insert(
             pk,
-            ProbeEntry {
+            OverlayProbeEntry {
                 rel_loc: env.rel_loc,
                 ix_loc: env.ix_loc,
                 rel_hash: env.rel_hash,

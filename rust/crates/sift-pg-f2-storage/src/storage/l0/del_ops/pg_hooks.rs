@@ -83,7 +83,7 @@ unsafe fn pd_xlog_redo_inner(r_ptr: *mut c_void) -> Result<(), SiftError> {
     let recs = data.cast::<CXlPdAppend>();
     let first_is_new = unsafe { (*recs).is_new };
     let npages = if first_is_new > 1 { first_is_new } else { 1 } as usize;
-    if npages > MAX_GENERIC_XLOG_PAGES as usize {
+    if npages > MAX_GENERIC_XLOG_PAGES {
         return unsafe { pd_xlog_damage(&format!("sift pend_del append batch of {npages} pages")) };
     }
     let hdr_bytes = npages * size_of::<CXlPdAppend>();

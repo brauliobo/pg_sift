@@ -24,7 +24,7 @@ use crate::f2::manifest::fsm_core::sift_fsm_slab_insert;
 use crate::f2::manifest::fsm_ops::{
     sift_rs_fsm_check_chain_page, sift_rs_fsm_dir_choose_take, sift_rs_fsm_slab_first_free,
 };
-use crate::f2::manifest::fsm_ops_ext::{
+use crate::f2::manifest::fsm_page_ops::{
     sift_fsm_slab_page_seal, sift_rs_fsm_dir_find, sift_rs_fsm_index_slabs,
     sift_rs_fsm_init_chain_page,
 };
@@ -33,7 +33,7 @@ use crate::f2::manifest::fsm_rt_core::set_chain_flag_inner;
 use crate::f2::manifest::fsm_rt_slab::sift_fsm_slab_add;
 use crate::f2::manifest::pg_io::{
     BUFFER_LOCK_EXCLUSIVE, BUFFER_LOCK_SHARE, CFsmCtx, CSiftFsmSlabDir, CSiftXlog,
-    GENERIC_XLOG_FULL_IMAGE, MAX_GENERIC_XLOG_PAGES, PgBuf, SIFT_FSM_BLKNO, rel_nblocks,
+    GENERIC_XLOG_FULL_IMAGE, PgBuf, SIFT_FSM_BLKNO, XLOG_PAGE_LIMIT, rel_nblocks,
     sift_f2_pg_buf_blkno, sift_f2_pg_xlog_register_try,
 };
 use crate::guard::host_try;
@@ -440,7 +440,7 @@ pub(crate) unsafe extern "C" fn sift_fsm_dir_fits(d: *const CSiftFsmSlabDir, blk
     // SAFETY: checks page ownership and GenericXLog slot capacity.
     unsafe {
         let p = *dir.on.add(k as usize);
-        p == 0 || !*dir.own.add(p as usize) || (*dir.x).n < MAX_GENERIC_XLOG_PAGES
+        p == 0 || !*dir.own.add(p as usize) || (*dir.x).n < XLOG_PAGE_LIMIT
     }
 }
 

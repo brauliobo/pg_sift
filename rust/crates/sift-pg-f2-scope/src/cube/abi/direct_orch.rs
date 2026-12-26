@@ -26,7 +26,7 @@ use crate::f2::cube::{palloc, pfree, set_err};
 
 /// Minimal C-ABI descriptor for remapped granule sources.
 #[repr(C)]
-#[derive(Copy, Clone)]
+#[derive(Copy, Clone, Debug)]
 pub struct F2aRemapRunC {
     pub new_base: u32,
     pub old_base: u32,

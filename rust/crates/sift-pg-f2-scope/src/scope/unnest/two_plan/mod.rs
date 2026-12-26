@@ -8,7 +8,7 @@ pub mod driver;
 pub mod helpers;
 pub mod spine;
 
-pub(crate) use crate::f2::scope::leaf::g3_unnest_two::{
+pub(crate) use crate::f2::scope::leaf::unnest_pairs::{
     t_pg_arm_unwrap, t_pg_ast_meta, t_pg_date_in_range, t_pg_detoast_str, t_pg_explain,
     t_pg_fold_direct_inputs, t_pg_fold_new, t_pg_genkeys_intern, t_pg_genkeys_new,
     t_pg_genkeys_slice_apply, t_pg_node_natts, t_pg_same_expr, t_pg_same_resid,
@@ -39,15 +39,17 @@ pub use crate::f2::scope::common::{
     STREAM_OUTER_KEY_SPINE,
 };
 
-const SIFT_DATEBIN_MONTH_DAY_MIN: i64 = -2_451_000;
-const SIFT_DATEBIN_MONTH_DAY_MAX: i64 = 106_751_000;
+const MONTH_BIN_FIRST_DAY: i64 =
+    sift_pg_agg_plan::plan::abi::unnest::SIFT_DATEBIN_MONTH_DAY_MIN as i64;
+const MONTH_BIN_LAST_DAY: i64 =
+    sift_pg_agg_plan::plan::abi::unnest::SIFT_DATEBIN_MONTH_DAY_MAX as i64;
 use crate::abi::consts::{F_DATE_TIMESTAMP, F_DATE_TIMESTAMPTZ};
-const F_DATE_PL_INTERVAL: u32 = 2071;
-const F_INTERVAL_PL_DATE: u32 = 2546;
 use crate::abi::consts::{
     F_DATE_TRUNC_TEXT_TIMESTAMP, F_DATE_TRUNC_TEXT_TIMESTAMPTZ, F_TIMESTAMP_DATE,
     F_TIMESTAMPTZ_DATE,
 };
+use sift_col_am::expr_plan::F_DATE_PL_INTERVAL;
+use sift_pg_agg_plan::plan::consts::F_INTERVAL_PL_DATE;
 
 #[derive(Copy, Clone, Debug)]
 pub struct StreamOutput {
@@ -312,8 +314,8 @@ unsafe fn date_range_safe(
     let (mut lo, mut hi) = (0i64, 0i64);
     unsafe {
         sift_rs_two_stream_date_bounds(
-            SIFT_DATEBIN_MONTH_DAY_MIN,
-            SIFT_DATEBIN_MONTH_DAY_MAX,
+            MONTH_BIN_FIRST_DAY,
+            MONTH_BIN_LAST_DAY,
             iv_m,
             iv_d,
             iv_t,

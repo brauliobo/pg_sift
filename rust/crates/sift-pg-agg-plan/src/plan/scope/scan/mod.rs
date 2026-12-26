@@ -41,7 +41,7 @@ use crate::plan::consts::C_COLLATION_OID_WORD as C_COLLATION_OID;
 use crate::plan::consts::SCOPE_TOPK_MAX_KEYS;
 const SIFT_AGG_FSUM_COUNT_MASK: u64 = (1u64 << 48) - 1;
 
-pub use sift_pg_f2_storage::host::CSiftScopeMembers;
+pub use sift_pg_f2_storage::host::CScopeMemberArrays as CSiftScopeMembers;
 const EMPTY_MEMBERS: CSiftScopeMembers = CSiftScopeMembers {
     n: 0,
     member: ptr::null_mut(),

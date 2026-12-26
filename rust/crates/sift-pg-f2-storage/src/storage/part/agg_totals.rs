@@ -55,7 +55,7 @@ pub struct CAggTotalsBuilder {
     cols: *mut TotalsBuildCol,
 }
 
-const ERR_HDR: &[u8] = b"SEC_AGG_TOTALS header or column directory is invalid\0";
+const ERR_TOTALS_HEADER: &[u8] = b"SEC_AGG_TOTALS header or column directory is invalid\0";
 const ERR_LEAF: &[u8] = b"SEC_AGG_TOTALS column leaf out of range\0";
 const ERR_CRC: &[u8] = b"SEC_AGG_TOTALS column sums CRC mismatch\0";
 const ERR_SUM: &[u8] = b"SEC_AGG_TOTALS part sum does not match granule sums\0";
@@ -467,7 +467,7 @@ pub unsafe extern "C" fn sift_agg_totals_check(
     let mut cols: *const AggTotalsCol = ptr::null();
     // SAFETY: validates `sec` and populates `hdr` and `cols`.
     if !unsafe { sift_agg_totals_validate(sec, len, ngranules, &mut hdr, &mut cols) } {
-        return ERR_HDR.as_ptr().cast::<c_char>();
+        return ERR_TOTALS_HEADER.as_ptr().cast::<c_char>();
     }
     // SAFETY: validated above.
     let h = unsafe { &*hdr };

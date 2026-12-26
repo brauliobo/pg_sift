@@ -9,8 +9,8 @@ use crate::f2::preagg::pdl_pg::derived_par::{
 use crate::f2::preagg::pdl_pg::preagg_core::sift_host_preagg_is_parallel_worker;
 
 use crate::f2::preagg::api::am_bridge::sift_f2c_current_mem_ctx;
-use crate::f2::preagg::inline_compat::pg_memctx_switch as MemoryContextSwitchTo;
 use crate::f2::preagg::lookup_rdep::sift_derived_list_view_pack;
+use crate::f2::preagg::part_helpers::pg_memctx_switch as MemoryContextSwitchTo;
 #[cfg(feature = "testing")]
 use crate::host::sift_f2_build_add_derived_temp;
 use crate::host::sift_maint_step_lock_waiter;
@@ -51,6 +51,7 @@ use crate::f2::preagg::common::SIFT_PREAGG_GRANULE;
 /// Prefix (`common`, `files`, `base`, `refresh_heap`, `lookup_view_bytes`,
 /// `has_patched`, `link_mode`) matches `DerivedParallelHdr` in `f2_derived_pg_par.c`.
 #[repr(C)]
+#[derive(Debug)]
 pub struct DerivedParallelC {
     pub common: [u8; 44],
     pub files: [u8; 52],

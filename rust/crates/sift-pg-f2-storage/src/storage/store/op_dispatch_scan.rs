@@ -24,13 +24,7 @@ use super::types::{
 };
 use super::types_scan::{CSiftDynStats, CSiftPartDict, CSiftStoreScan, CSiftStoreScanOpts};
 
-/// Mirror of `SiftScanRowMask` (`src/core/scan_types.h`, 16 bytes).
-#[repr(C)]
-#[derive(Copy, Clone)]
-struct CSiftScanRowMask {
-    rows: unsafe extern "C" fn(*const c_void, u64, u32) -> *const u64,
-    arg: *const c_void,
-}
+use sift_pg_agg_exec::gpu::scan_api::CSiftScanRowMask;
 
 /// Full mirror of `SiftParPartRef` (`src/core/f2/par_part.h`, 456 bytes).
 #[repr(C)]
@@ -633,9 +627,7 @@ fn dispatch_op32(a: &mut CStorePgOp) -> Result<(), SiftError> {
     match a.n0 {
         31 | 32 => store_op_c(32, a),
         33 => {
-            use crate::f2::storage::tier::policy::{
-                ERRCODE_FEATURE_NOT_SUPPORTED, PG_ERROR, pg_ereport,
-            };
+            use crate::f2::storage::tier::policy::{PG_ERROR, POLICY_UNSUPPORTED, pg_ereport};
             if a.n1 == 0 {
                 let col = if a.p0.is_null() {
                     ""
@@ -646,7 +638,7 @@ fn dispatch_op32(a: &mut CStorePgOp) -> Result<(), SiftError> {
                 };
                 pg_ereport(
                     PG_ERROR,
-                    ERRCODE_FEATURE_NOT_SUPPORTED,
+                    POLICY_UNSUPPORTED,
                     &format!(
                         "a part of the table holds column \"{col}\" in a form the aggregate does not read"
                     ),
@@ -657,14 +649,14 @@ fn dispatch_op32(a: &mut CStorePgOp) -> Result<(), SiftError> {
             } else if a.n1 == 1 {
                 pg_ereport(
                     PG_ERROR,
-                    ERRCODE_FEATURE_NOT_SUPPORTED,
+                    POLICY_UNSUPPORTED,
                     "a numeric NaN cannot be aggregated on the stored values",
                     Some("Run the statement with sift.enable_agg = off."),
                 )
             } else {
                 pg_ereport(
                     PG_ERROR,
-                    ERRCODE_FEATURE_NOT_SUPPORTED,
+                    POLICY_UNSUPPORTED,
                     "a qual of the aggregate cannot be decided on the stored values",
                     Some(
                         "Run the statement with sift.enable_agg = off: the heap decides such a qual.",
@@ -765,7 +757,7 @@ fn dispatch_op32(a: &mut CStorePgOp) -> Result<(), SiftError> {
                             .cast_mut();
                         }
                         12 => {
-                            a.b0 = crate::f2::storage::part::point_dir::ext::sift_point_dir_cands(
+                            a.b0 = crate::f2::storage::part::point_dir::candidates::sift_point_dir_cands(
                                 a.p0,
                                 a.p1,
                                 a.p2.cast(),
@@ -778,14 +770,14 @@ fn dispatch_op32(a: &mut CStorePgOp) -> Result<(), SiftError> {
                         }
                         13 => {
                             a.u1 = u64::from(
-                                crate::f2::storage::part::point_dir::ext::sift_point_cands_next(
+                                crate::f2::storage::part::point_dir::candidates::sift_point_cands_next(
                                     a.p0.cast(),
                                     a.u0 as u32,
                                 ),
                             );
                         }
                         14 => {
-                            a.n2 = crate::f2::storage::part::point_dir::ext::sift_point_cands_rows(
+                            a.n2 = crate::f2::storage::part::point_dir::candidates::sift_point_cands_rows(
                                 a.p0.cast(),
                                 a.u0 as u32,
                                 a.p1.cast(),
@@ -794,7 +786,7 @@ fn dispatch_op32(a: &mut CStorePgOp) -> Result<(), SiftError> {
                         }
                         15 => {
                             a.n2 =
-                                crate::f2::storage::part::point_dir::ext::sift_point_cands_verify(
+                                crate::f2::storage::part::point_dir::candidates::sift_point_cands_verify(
                                     a.p0.cast(),
                                     a.p1,
                                     a.p2.cast(),

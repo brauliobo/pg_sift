@@ -676,5 +676,5 @@ pub unsafe extern "C" fn sift_rs_part_compress_sections(
     })
 }
 
-mod ext;
-pub use ext::*;
+mod blocked_sections;
+pub use blocked_sections::*;

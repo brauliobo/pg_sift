@@ -55,21 +55,20 @@ use super::route_reader::{
     sift_rs_f2b_route_reader_read,
 };
 use super::scan_storage::CSiftScopeStorage;
+use super::slot_abi::{
+    CPlanSnapshot, CScopeGranHead, CScopeGranSourceFull, CScopeZone, scale_time_i64,
+    sift_pg_w5a_corrupt, sift_pg_w5a_f2_rel_hash, sift_pg_w5a_part_section,
+};
 use super::slot_meta_rt::sift_f2s_slot_zone;
 use super::slot_rt::sift_f2s_slot_of;
 use super::storage_api::sift_scope_storage_ref;
 use super::store_structs::sift_pg_rel_locator_copy;
 use super::structs::CScopeParts;
-use super::w5a_structs::{
-    CPlanSnapshot, CScopeGranHead, CScopeGranSourceFull, CScopeZone, scale_time_i64,
-    sift_pg_w5a_corrupt, sift_pg_w5a_f2_rel_hash, sift_pg_w5a_part_section,
-};
 
 use super::caches::sift_cache_limit_bytes;
 
-#[path = "route_rt_b.rs"]
-mod b;
-pub use self::b::*;
+mod member_router;
+pub use self::member_router::*;
 
 pub(super) const ROUTE_META_CACHE_SLOTS: usize = 8;
 pub(super) use crate::f2::consts::{SIFT_SMETA_CODED_MEM, SIFT_SMETA_NULL_FILTERED};
@@ -104,7 +103,7 @@ const _: () = {
     assert!(size_of::<CColPred>() == 32);
 };
 
-use super::w6_externs::{
+use super::store_host::{
     sift_pg_horizon_vac_end as sift_pg_w4_horizon_end, sift_pg_w5b_part_l0_head,
     sift_pg_w5b_part_open,
 };

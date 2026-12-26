@@ -304,7 +304,7 @@ pub unsafe fn sift_r3_l0_rowbuf_drop_if_try(
     out: *mut c_int,
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    struct Ctx {
+    struct RowDropPredicate {
         pred: unsafe extern "C" fn(*mut c_void, c_int, *mut c_void) -> bool,
         arg: *mut c_void,
     }
@@ -313,10 +313,10 @@ pub unsafe fn sift_r3_l0_rowbuf_drop_if_try(
         i: c_int,
         ctx: *mut c_void,
     ) -> bool {
-        let c = unsafe { &*ctx.cast::<Ctx>() };
+        let c = unsafe { &*ctx.cast::<RowDropPredicate>() };
         unsafe { (c.pred)(rb.cast(), i, c.arg) }
     }
-    let mut ctx = Ctx { pred, arg };
+    let mut ctx = RowDropPredicate { pred, arg };
     unsafe {
         *out = crate::f2::storage::l0::rowbuf_reorder::sift_rowbuf_drop_if(
             rb.cast(),

@@ -12,14 +12,14 @@ use sift_f2_manifest::wire::SiftColMetaPageData;
 use crate::c_host::sift_host_mem_budget_bytes;
 use crate::f2::cube::abi::{SiftScopeMetaC, SiftScopePairMapC};
 
-use super::super::impact_members::{CSiftScopeMembers, sift_rs_f2b_member_finish};
+use super::super::impact_members::{CScopeMemberArrays, sift_rs_f2b_member_finish};
 use super::super::refresh_budget::CSiftF2PartDiff;
-use super::super::w6_structs::CScopeStorageFull;
-use super::leaves_a::{
+use super::super::store_abi::CScopeStorageFull;
+use super::part_manifest::sift_pg_f2_store_open;
+use super::phase_stats::{
     sift_pg_mcxt_create_exact, sift_pg_mcxt_switch, sift_pg_snap_unregister,
     sift_pg_w4_table_close_nolock,
 };
-use super::leaves_b::sift_pg_f2_store_open;
 use super::{F2ScopeArgs, host_try_copy, pg_a, pg_b, pg_q, pg_q_p, sift_col_meta_read};
 
 use super::lin_ops::*;
@@ -80,19 +80,19 @@ pub unsafe extern "C" fn sift_rs_f2b_lin_visit_cb(arg: *mut c_void) {
     let mut ix: *mut c_void = ptr::null_mut();
     unsafe {
         sift_pg_base::pg::frame::pg_rs_call(c.base, |eb| {
-            super::leaves_b::sift_pg_w4_try_index_open(c.oid, &mut ix, eb)
+            super::part_manifest::sift_pg_w4_try_index_open(c.oid, &mut ix, eb)
         });
     }
     if ix.is_null() {
         return;
     }
-    if !unsafe { super::leaves_a::sift_pg_index_ready_ok(ix) } {
-        unsafe { super::leaves_a::sift_pg_w6b_index_close_share(ix) };
+    if !unsafe { super::phase_stats::sift_pg_index_ready_ok(ix) } {
+        unsafe { super::phase_stats::sift_pg_w6b_index_close_share(ix) };
         return;
     }
     unsafe {
         sift_pg_base::pg::frame::pg_rs_call(ix, |eb| {
-            super::leaves_a::sift_pg_horizon_vac_begin(ix, eb)
+            super::phase_stats::sift_pg_horizon_vac_begin(ix, eb)
         });
     }
     let mut eb = SiftErrBuf::zeroed();
@@ -125,7 +125,7 @@ pub unsafe extern "C" fn sift_rs_f2b_lin_visit_cb(arg: *mut c_void) {
     };
     unsafe {
         let _ = pg_q_p(25, 12, ix);
-        super::leaves_a::sift_pg_w6b_index_close_share(ix);
+        super::phase_stats::sift_pg_w6b_index_close_share(ix);
     }
     if st != SiftStatus::Ok {
         unsafe {
@@ -173,7 +173,7 @@ pub unsafe extern "C" fn sift_rs_f2b_preagg_floor_cb(arg: *mut c_void) {
     let mut ix: *mut c_void = ptr::null_mut();
     unsafe {
         sift_pg_base::pg::frame::pg_rs_call(ptr::null_mut(), |eb| {
-            super::leaves_b::sift_pg_w4_try_index_open(c.oid, &mut ix, eb)
+            super::part_manifest::sift_pg_w4_try_index_open(c.oid, &mut ix, eb)
         });
     }
     if ix.is_null() {
@@ -217,7 +217,7 @@ pub unsafe extern "C" fn sift_rs_f2b_preagg_floor_cb(arg: *mut c_void) {
         c.hl = (im.common.compat_flags & sift_f2_wire::caps::SIFT_F24_LOGICAL_LINEAGE) != 0;
         c.ok = true;
     }
-    unsafe { super::leaves_a::sift_pg_w6b_index_close_share(ix) };
+    unsafe { super::phase_stats::sift_pg_w6b_index_close_share(ix) };
 }
 
 pub(crate) unsafe fn sift_pg_probe_preagg_floor(
@@ -284,7 +284,7 @@ pub(crate) unsafe fn sift_pg_key_members_run(
     nkeys: u32,
     member_type: u32,
     by_key: bool,
-    out: *mut CSiftScopeMembers,
+    out: *mut CScopeMemberArrays,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut store: *mut c_void = ptr::null_mut();
@@ -638,13 +638,13 @@ pub(crate) unsafe fn sift_pg_w4_scope_ready_check(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let spec = unsafe { super::leaves_a::sift_pg_scope_spec_at(rel, ord) };
+    let spec = unsafe { super::phase_stats::sift_pg_scope_spec_at(rel, ord) };
     let mut pairs: *mut c_void = ptr::null_mut();
     let mut a = 0i16;
     let mut b = 0i16;
     let mut btree = 0u32;
     let st = unsafe {
-        super::leaves_b::sift_pg_w5b_rel_index(
+        super::part_manifest::sift_pg_w5b_rel_index(
             rel, rel, spec, &mut pairs, &mut a, &mut b, &mut btree, err,
         )
     };

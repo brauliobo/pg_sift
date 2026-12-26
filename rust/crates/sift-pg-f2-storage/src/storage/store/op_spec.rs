@@ -14,8 +14,8 @@ use crate::host::CSiftAggCol;
 use crate::host::{CSiftAggBin, CSiftAggSpec};
 
 use super::types::{
-    CSpecColInfo, CSpecPreaggInfo, CStorePgOp, SAGG_SRC_ATTR, SIFT_PREAGG_MAX_DIMS,
-    SIFT_PREAGG_MAX_MEAS, store_op_c,
+    CSpecColInfo, CSpecPreaggInfo, CStorePgOp, SIFT_PREAGG_MAX_DIMS, SIFT_PREAGG_MAX_MEAS,
+    SOURCE_ATTRIBUTE, store_op_c,
 };
 
 #[repr(C)]
@@ -164,7 +164,7 @@ pub(crate) fn extract_spec_info_rs(a: &mut CStorePgOp) -> Result<(), SiftError> 
                 let xd = &ext.dim[d];
                 o.dim_mode[d] = xd.mode as u8;
                 let ok0 = if ext.on[d].is_null() { 1 } else { 0 };
-                let ok1 = if xd.nkeys == 1 && xd.fsrc[0] == u32::from(SAGG_SRC_ATTR) {
+                let ok1 = if xd.nkeys == 1 && xd.fsrc[0] == u32::from(SOURCE_ATTRIBUTE) {
                     2
                 } else {
                     0

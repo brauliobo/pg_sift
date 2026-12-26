@@ -13,10 +13,10 @@ use crate::shared::CColView;
 
 use super::super::cfg_structs::{CChunkRef, CF2Store, CGranuleView, CScopeCfgFull};
 use super::super::map_cells::CSiftScopeMapMeasure;
+use super::super::slot_abi::{CScopeRowsFull, CScopeSlotFull};
 use super::super::structs::{CScopeParts, CScopeSlot};
-use super::super::w5a_structs::{CScopeRowsFull, CScopeSlotFull};
-use super::leaves_a::{sift_pg_col_value_lanes, sift_pg_list_has_int, sift_pg_store_is_table};
-use super::leaves_b::sift_pg_list_append_int;
+use super::part_manifest::sift_pg_list_append_int;
+use super::phase_stats::{sift_pg_col_value_lanes, sift_pg_list_has_int, sift_pg_store_is_table};
 use super::{F2ScopeArgs, host_try_copy, pg_b, pg_err_a, pg_q};
 
 #[repr(C)]
@@ -186,7 +186,7 @@ unsafe fn pred_lf(
     let mut mode = 0i32;
     if !map.is_null() {
         unsafe {
-            super::leaves_a::sift_pg_w5a_col_map_info(
+            super::phase_stats::sift_pg_w5a_col_map_info(
                 map,
                 lf,
                 ptr::null_mut(),
@@ -287,14 +287,14 @@ unsafe fn pred_match(
                 )
             };
             if st_v != SiftStatus::Ok {
-                let _ = unsafe { super::leaves_a::sift_pg_mcxt_switch(old_cx) };
+                let _ = unsafe { super::phase_stats::sift_pg_mcxt_switch(old_cx) };
                 return st_v;
             }
             sb.as_ptr()
         } else {
             let st_lf = unsafe { pred_lf(p, s, lf, &mut ph, err) };
             if st_lf != SiftStatus::Ok {
-                let _ = unsafe { super::leaves_a::sift_pg_mcxt_switch(old_cx) };
+                let _ = unsafe { super::phase_stats::sift_pg_mcxt_switch(old_cx) };
                 return st_lf;
             }
             unsafe { vws.add(lf as usize) }
@@ -320,7 +320,7 @@ unsafe fn pred_match(
         };
         let st_d = SiftStatus::Ok;
         if st_d != SiftStatus::Ok {
-            let _ = unsafe { super::leaves_a::sift_pg_mcxt_switch(old_cx) };
+            let _ = unsafe { super::phase_stats::sift_pg_mcxt_switch(old_cx) };
             return st_d;
         }
     }
@@ -334,7 +334,7 @@ unsafe fn pred_match(
     if st_q == SiftStatus::Ok {
         *mt_out = qa.u[1] != 0;
     } else {
-        let _ = unsafe { super::leaves_a::sift_pg_mcxt_switch(old_cx) };
+        let _ = unsafe { super::phase_stats::sift_pg_mcxt_switch(old_cx) };
     }
     st_q
 }

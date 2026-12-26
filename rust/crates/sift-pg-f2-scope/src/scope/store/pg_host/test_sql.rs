@@ -19,13 +19,13 @@ use super::super::stats_test::{
     CScopeBuildStatsIn, sift_rs_f2b_telemetry_build_read, sift_rs_f2b_telemetry_map_puts,
     sift_rs_f2b_telemetry_note, sift_rs_f2b_telemetry_refresh_read,
 };
+use super::super::store_abi::{
+    CScopeStorageFull, sift_f2_scope_refreshes, sift_test_f2_scope_cas_misses,
+};
 use super::super::test_rt::{
     sift_rs_f2b_test_digest, sift_rs_f2b_test_meta_linear, sift_rs_f2b_test_v3_info,
 };
-use super::super::w6_structs::{
-    CScopeStorageFull, sift_f2_scope_refreshes, sift_test_f2_scope_cas_misses,
-};
-use super::leaves_a::{
+use super::phase_stats::{
     sift_pg_mcxt_create, sift_pg_mcxt_switch, sift_pg_rel_name, sift_pg_rel_nblocks,
     sift_pg_rel_oid, sift_pg_w4_index_close_nolock, sift_pg_w4_rel_close_nolock,
     sift_pg_w4_table_close_nolock, sift_pg_w5b_rel_is_scope_am,
@@ -35,14 +35,15 @@ use super::{F2ScopeArgs, host_try_copy, pg_a, pg_b, pg_q, pg_q_p, pg_t};
 pub(super) use crate::f2::scope::common::SIFT_SCOPE_NO_MONTH;
 pub(super) use sift_abi::pg::{INT8OID, TEXTOID};
 
-pub(super) use crate::f2::consts::ERRCODE_WRONG_OBJECT_TYPE;
+pub(super) use crate::f2::consts::WRONG_OBJECT_SQLSTATE;
 pub(super) const ERRCODE_NO_DATA_FOUND: i32 = 0x0200_0020;
 pub(super) const ERRCODE_DATATYPE_MISMATCH: i32 = 0x0400_8084;
-pub(super) const ERRCODE_INTERNAL_ERROR: i32 = 0x0000_0a28;
+pub(super) const TEST_INTERNAL_ERROR: i32 =
+    sift_pg_base::abi::consts::ERRCODE_INTERNAL_ERROR as i32;
 
 /// Exact C ABI mirror of `SiftScopeProjEmTestStats` (40 bytes).
 #[repr(C)]
-#[derive(Copy, Clone)]
+#[derive(Copy, Clone, Debug)]
 pub struct CScopeProjEmTestStats {
     pub non_member_payload_decodes: i64,
     pub member_first_skips: i64,
@@ -251,7 +252,7 @@ pub(super) unsafe fn test_scoped_relid(relid: u32) -> u32 {
         let n = s.len().min(buf.len() - 1);
         buf[..n].copy_from_slice(&s.as_bytes()[..n]);
         drop(s);
-        unsafe { raise_err(ERRCODE_WRONG_OBJECT_TYPE, buf.as_ptr().cast()) };
+        unsafe { raise_err(WRONG_OBJECT_SQLSTATE, buf.as_ptr().cast()) };
     }
     relid
 }
@@ -601,7 +602,7 @@ pub unsafe extern "C" fn sift_rs_f2b_test_sql(fcinfo: *mut c_void, which: i32) -
         27 => {
             let nparts = unsafe { arg_i64(fcinfo, 3, 0) as i32 };
             if nparts <= 0 || nparts > 65536 {
-                unsafe { raise_err(ERRCODE_INTERNAL_ERROR, c"nparts out of range".as_ptr()) };
+                unsafe { raise_err(TEST_INTERNAL_ERROR, c"nparts out of range".as_ptr()) };
             }
             let mut cur = F2ScopeArgs::default();
             cur.u[0] = 18;
@@ -712,7 +713,7 @@ pub(super) unsafe fn test_v3_info(fcinfo: *mut c_void) -> usize {
     let compat_v3 = unsafe {
         sift_pg_rel_nblocks(rel) > 0
             && pg_q_p(20, 26, rel) != 0
-            && (super::leaves_a::sift_pg_col_meta_compat_flags(rel)
+            && (super::phase_stats::sift_pg_col_meta_compat_flags(rel)
                 & sift_f2_wire::caps::SIFT_F23_SCOPE_NATIVE)
                 != 0
     };

@@ -31,12 +31,12 @@ use super::maint::sift_f2_part_chunk_refs;
 
 const CAT_COUNT: usize = NAMES.len();
 use crate::f2::storage::abi::consts::SIFT_SEC_FLAG_INLINE;
-const SIFT_PAGE_PAYLOAD_U64: u64 = sift_f2_wire::page::SIFT_PAGE_PAYLOAD as u64;
+const PAGE_PAYLOAD_BYTES: u64 = sift_f2_wire::page::SIFT_PAGE_PAYLOAD as u64;
 use crate::f2::storage::abi::consts::SIFT_PARTENTRY_HAS_COL_DELTA;
 
-use crate::f2::consts::SIFT_SHRINK_STANDBY;
+use crate::f2::consts::SHRINK_ON_STANDBY;
 
-use crate::f2::consts::SIFT_SHRINK_LOCK;
+use crate::f2::consts::SHRINK_LOCK_BUSY;
 
 use crate::abi::consts::SEC_GRANULES;
 use crate::f2::consts::{SEC_SCOPE_HDR, SEC_SCOPE_ROOT};
@@ -46,7 +46,7 @@ const fn payload_pages(bytes: u64) -> u64 {
     if bytes == 0 {
         0
     } else {
-        bytes.div_ceil(SIFT_PAGE_PAYLOAD_U64)
+        bytes.div_ceil(PAGE_PAYLOAD_BYTES)
     }
 }
 
@@ -175,10 +175,10 @@ pub(crate) unsafe fn sift_f2s3_insp_block_cause_rs(
     if b == "snapshot" {
         return c"snapshot".as_ptr();
     }
-    if standby_blocks_tail || shrink_blocked == SIFT_SHRINK_STANDBY as u16 {
+    if standby_blocks_tail || shrink_blocked == SHRINK_ON_STANDBY as u16 {
         return c"standby".as_ptr();
     }
-    if shrink_blocked == SIFT_SHRINK_LOCK as u16 {
+    if shrink_blocked == SHRINK_LOCK_BUSY as u16 {
         return c"lock".as_ptr();
     }
     tail_blocker_name

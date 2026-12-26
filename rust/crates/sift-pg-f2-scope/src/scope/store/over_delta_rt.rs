@@ -41,9 +41,7 @@ use super::over_rowset::{
 };
 use super::over_rt::{sift_f2s_added_slab_rows, sift_f2s_rowset_new};
 use super::query_rt::{sift_pg_vis_part_inserts_settled, sift_pg_vis_snap_xmin};
-use super::store_structs::sift_pg_rel_locator_copy;
-use super::structs::{CScopeParts, CScopeSlabCacheEntry, CScopeSlot};
-use super::w5a_structs::{
+use super::slot_abi::{
     CCachedSlabRef, CChainStamp, CScopeRowSetFull, CScopeSlotFull, OFF_PARTS_LIST_MEAS,
     OFF_PARTS_NEED_COMPLETE_MAPS, OFF_PARTS_XC, parts_field, scale_time_i64, sift_pg_w5a_dv_stamp,
     sift_pg_w5a_f2_rel_hash, sift_pg_w5a_in_xact_xid, sift_pg_w5a_l0_slab_read,
@@ -51,10 +49,11 @@ use super::w5a_structs::{
     sift_pg_w5a_rowbuf_free, sift_pg_w5a_rowbuf_new, sift_pg_w5a_rowbuf_reparent,
     sift_pg_w5a_snap_is_mvcc, sift_pg_w5a_vis_inserted_cached, sift_pg_w5a_xs_bypass,
 };
+use super::store_structs::sift_pg_rel_locator_copy;
+use super::structs::{CScopeParts, CScopeSlabCacheEntry, CScopeSlot};
 
-#[path = "over_delta_rt_b.rs"]
-mod b;
-pub(crate) use self::b::*;
+mod slab_delta_cache;
+pub(crate) use self::slab_delta_cache::*;
 
 pub(super) const SIFT_DV_PART_CACHE_MAX_ROWS: u32 = 16_384;
 pub(super) const SIFT_SLAB_CACHE_MAX_ROWS: u32 = 16_384;

@@ -234,8 +234,8 @@ pub struct CMapBind {
     pub enum_dict: *const c_void,
     pub enum_where_hash: u64,
     pub enum_hash: *mut u64,
-    pub dict: [CSiftKeyDict; crate::consts::SIFT_PREAGG_MAX_DIMS],
-    pub ddict: [CSiftKeyDict; crate::consts::SIFT_PREAGG_MAX_DIST],
+    pub dict: [CPreaggKeyDict; crate::consts::SIFT_PREAGG_MAX_DIMS],
+    pub ddict: [CPreaggKeyDict; crate::consts::SIFT_PREAGG_MAX_DIST],
     pub cd_att_bloom: u64,
     pub cd_inputs: *const c_void,
 }
@@ -652,12 +652,12 @@ pub use sift_pg_f2_storage::host::CSiftF2GranOffer;
 /// C-ABI mirror of `SiftKeyDict` (`src/agg/group/fast.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
-pub struct CSiftKeyDict {
+pub struct CPreaggKeyDict {
     pub d: sift_pg_base::abi::sift_types::SiftGranuleDict,
     pub gen_id: u64,
 }
 
-impl CSiftKeyDict {
+impl CPreaggKeyDict {
     #[inline]
     pub const fn zeroed() -> Self {
         Self {
@@ -700,3 +700,5 @@ pub struct CUnDictPairSlot {
     pub multi: u8,
     pub used: u8,
 }
+
+pub use self::CPreaggKeyDict as CSiftKeyDict;

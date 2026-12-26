@@ -76,14 +76,14 @@ pub struct CSiftF2MemberRow {
 }
 
 /// Exact C ABI layout of `SiftScopeMembers` (24 bytes).
-pub use crate::f2::scope::exec::run::abi::CSiftScopeMembers;
+pub use crate::f2::scope::exec::run::abi::CScopeMemberArrays;
 
 /// Exact C ABI layout of `SiftF2MemberRead` (192 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftF2MemberRead {
     pub mem: crate::shared::CSiftMemTracker,
-    pub out: *mut CSiftScopeMembers,
+    pub out: *mut CScopeMemberArrays,
     pub keys: *const i64,
     pub nkeys: u32,
     pub _pad132: [u8; 4],
@@ -512,7 +512,7 @@ pub(crate) unsafe fn sift_rs_f2b_key_members(
     nkeys: u32,
     member_type: u32,
     by_key: bool,
-    out: *mut CSiftScopeMembers,
+    out: *mut CScopeMemberArrays,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     super::run_eb(err, |eb| {

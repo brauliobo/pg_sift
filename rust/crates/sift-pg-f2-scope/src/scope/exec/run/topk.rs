@@ -23,8 +23,8 @@ use crate::shared::CScopeSpec;
 use crate::shared::SiftScopeCubeAccC;
 
 use super::abi::{
-    SCOPE_TOPK_MAX_KEYS, SIFT_L2_HAS_NULL_TIME, SIFT_L2_NULL_TIME_KNOWN, SIFT_SCOPE_MEMBERS_BATCH,
-    SIFT_SMETA_DUAL_EXCL, SIFT_SMETA_NULL_FILTERED,
+    SIFT_L2_HAS_NULL_TIME, SIFT_L2_NULL_TIME_KNOWN, SIFT_SCOPE_MEMBERS_BATCH, SIFT_SMETA_DUAL_EXCL,
+    SIFT_SMETA_NULL_FILTERED, TOPK_KEY_LIMIT,
 };
 use super::core_bridge::meta_topk_in_reach_impl;
 use super::pg_leaf::{
@@ -810,7 +810,7 @@ pub(super) unsafe fn topn_multi(
         return Err(st);
     }
     let ring = ring_u as i32;
-    if !rings_ok || ring < 0 || (keys.len() as u32) > SCOPE_TOPK_MAX_KEYS {
+    if !rings_ok || ring < 0 || (keys.len() as u32) > TOPK_KEY_LIMIT {
         unsafe {
             *why = if ring < 0 {
                 c"the summary keeps no ring of the order column".as_ptr()

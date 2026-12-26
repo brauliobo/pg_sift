@@ -9,7 +9,7 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 
 use crate::f2::cube::abi::SiftScopePairMapC;
 
-use super::super::w6_structs::CFuseScope;
+use super::super::store_abi::CFuseScope;
 use super::host_try_copy;
 
 pub(crate) unsafe fn sift_pg_v3_probe_pairs(

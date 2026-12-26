@@ -13,7 +13,7 @@ use crate::shared::SiftScopeCubeAccC;
 use crate::f2::scope::common::SIFT_SCOPE_NO_MONTH;
 use sift_abi::pg::DATEOID;
 
-pub(crate) use crate::f2::scope::exec::run::r3_compat::*;
+pub(crate) use crate::f2::scope::exec::run::execution_host::*;
 
 /// Live C-ABI cutover of `sift_f2_scope_read_months`.
 ///

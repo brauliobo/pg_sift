@@ -218,7 +218,7 @@ pub struct CUniqLookup {
     pub hits: CUniqHits,
 }
 
-pub use crate::f2::storage::build::hooks_d::CUniqFilterHdr;
+pub use crate::f2::storage::build::granule_hooks::CUniqFilterHdr;
 
 /// C-ABI mirror of `SiftL0HeapRef` (12 bytes).
 #[repr(C)]

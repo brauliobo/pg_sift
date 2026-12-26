@@ -21,9 +21,9 @@ use crate::f2::manifest::{r3_alloc, r3_realloc, sift_r3_current_mcxt};
 use crate::ffi_guard;
 use crate::guard::opt_slice_mut;
 
-use super::fsm_rt_r3::{read_list_page_copy, root_snapshot_copy};
 use super::fsm_rt_reclaim::{repack_commit_rs, repack_op_rs};
 use super::fsm_rt_slab::claim_slab_inner;
+use super::fsm_tree::{read_list_page_copy, root_snapshot_copy};
 use super::page_ref_and_out;
 use super::pg_io::{CFsmCtx, rel_nblocks};
 

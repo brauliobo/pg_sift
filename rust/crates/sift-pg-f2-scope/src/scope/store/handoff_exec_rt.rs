@@ -56,6 +56,7 @@ use crate::f2::scope::common::SIFT_SMETA_NATIVE_V3;
 
 /// Exact C ABI mirror of `SiftScopeHandoffPlan` (4584 bytes).
 #[repr(C)]
+#[derive(Debug)]
 pub struct CScopeHandoffPlan {
     pub is_v3: bool,
     pub any_remapped: bool,
@@ -109,7 +110,7 @@ const _: () = {
     assert!(size_of::<CScopeObjectOutput>() == 1480);
 };
 
-use super::w6_externs::sift_pg_w4_maint_step_bytes;
+use super::store_host::sift_pg_w4_maint_step_bytes;
 
 #[inline]
 fn sift_pg_w4_maint_mem_budget() -> u64 {

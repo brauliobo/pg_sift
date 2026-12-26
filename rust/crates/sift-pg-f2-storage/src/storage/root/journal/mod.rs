@@ -36,7 +36,7 @@ use self::prims::{
 };
 
 const KJ_HOLD_MAX: usize = 65_536;
-const TRACK_MEMO_N: usize = 8;
+const TRACK_MEMO_SLOTS: usize = 8;
 
 use crate::abi::{
     XACT_EVENT_ABORT, XACT_EVENT_COMMIT, XACT_EVENT_PRE_COMMIT, XACT_EVENT_PRE_PREPARE,
@@ -46,7 +46,7 @@ use crate::abi::{
 use crate::abi::{SUBXACT_EVENT_ABORT_SUB, SUBXACT_EVENT_COMMIT_SUB};
 
 #[derive(Copy, Clone, Default)]
-struct TrackMemoEntry {
+struct JournalTrackEntry {
     heap: u32,
     index: u32,
     key_att: i16,
@@ -74,10 +74,10 @@ impl HeldState {
 
 thread_local! {
     static HELD: RefCell<HeldState> = const { RefCell::new(HeldState::new()) };
-    static TRACK_MEMO: RefCell<([TrackMemoEntry; TRACK_MEMO_N], usize)> =
-        const { RefCell::new(([TrackMemoEntry {
+    static TRACK_MEMO: RefCell<([JournalTrackEntry; TRACK_MEMO_SLOTS], usize)> =
+        const { RefCell::new(([JournalTrackEntry {
             heap: 0, index: 0, key_att: 0, gen_val: 0, trackable: false, ok: [false; 2], witness: [0; 2]
-        }; TRACK_MEMO_N], 0)) };
+        }; TRACK_MEMO_SLOTS], 0)) };
 }
 
 pub(crate) struct PgJournal<'a> {
@@ -336,7 +336,7 @@ pub(crate) unsafe fn track_state(
         return Err(err_from_buf(st, &eb));
     }
     if valid {
-        let entry = TrackMemoEntry {
+        let entry = JournalTrackEntry {
             heap: hm.relid,
             index: im.relid,
             key_att,
@@ -347,7 +347,7 @@ pub(crate) unsafe fn track_state(
         };
         TRACK_MEMO.with(|cell| {
             let (arr, pos) = &mut *cell.borrow_mut();
-            arr[*pos % TRACK_MEMO_N] = entry;
+            arr[*pos % TRACK_MEMO_SLOTS] = entry;
             *pos = pos.wrapping_add(1);
         });
     }

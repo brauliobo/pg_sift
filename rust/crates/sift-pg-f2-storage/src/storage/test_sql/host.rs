@@ -10,10 +10,11 @@ use crate::f2::storage::common::err_from_buf;
 
 pub use crate::abi::consts::{LOCK_ACCESS_SHARE, LOCK_NO};
 pub const LOCK_ROW_EXCL: i64 = 3;
-pub const LOCK_SHARE_UPD_EXCL: i64 = 4;
+pub const TEST_SHARE_UPDATE_EXCLUSIVE_LOCK: i64 = 4;
 pub const LOCK_SHARE: i64 = 5;
 pub const LOCK_EXCL: i64 = 7;
-pub const LOCK_ACCESS_EXCL: i64 = 8;
+pub const TEST_ACCESS_EXCLUSIVE_LOCK: i64 =
+    sift_pg_base::abi::consts_shared::LOCK_ACCESS_EXCL as i64;
 
 pub const BUF_LOCK_SHARE: i64 = 1;
 pub const BUF_LOCK_EXCL: i64 = 2;
@@ -399,7 +400,7 @@ pub fn pg_xact_ctx(flags: i64) -> Result<PgXactCtx, SiftError> {
 
 /// Relation metadata queried from PG `Relation`.
 #[derive(Clone, Debug)]
-pub struct RelInfo {
+pub struct TestRelationInfo {
     pub relid: u32,
     pub indrelid: u32,
     pub relkind: i64,
@@ -414,7 +415,7 @@ pub struct RelInfo {
     pub resolved_major: i64,
 }
 
-pub fn rel_info(rel: *mut c_void, resolve_major: bool) -> Result<RelInfo, SiftError> {
+pub fn rel_info(rel: *mut c_void, resolve_major: bool) -> Result<TestRelationInfo, SiftError> {
     let mut c = F2tCall::default();
     c.p[0] = rel;
     c.b[2] = resolve_major;
@@ -427,7 +428,7 @@ pub fn rel_info(rel: *mut c_void, resolve_major: bool) -> Result<RelInfo, SiftEr
             .to_string_lossy()
             .into_owned()
     };
-    Ok(RelInfo {
+    Ok(TestRelationInfo {
         relid: c.u[0] as u32,
         indrelid: c.u[1] as u32,
         relkind: c.i[0],

@@ -17,17 +17,17 @@ use super::super::cfg_structs::CScopeCfgFull;
 use super::super::chunk_tree_types::{CScopeChunkReader, CScopeChunkTreeHdr};
 use super::super::pairs_probe::CSiftScopePartMapEntry;
 use super::super::prebuilt_lineage::sift_rs_f2b_crc32c_shift_zeros;
+use super::super::store_abi::{CF2ScopeFuse, CFuseScope};
 use super::super::store_structs::CSiftPart;
 use super::super::structs::{CScopeParts, CScopeSlot};
-use super::super::w6_structs::{CF2ScopeFuse, CFuseScope};
-use super::leaves_a::{sift_pg_dsa_get_addr, sift_pg_mcxt_switch, sift_pg_seg_corrupt};
-use super::leaves_b::sift_pg_part_open_desc;
+use super::part_manifest::sift_pg_part_open_desc;
+use super::phase_stats::{sift_pg_dsa_get_addr, sift_pg_mcxt_switch, sift_pg_seg_corrupt};
 use super::{F2ScopeArgs, host_try_copy, pg_a, pg_b, pg_err_a, pg_q, pg_q0};
 
 const PAGE_PAYLOAD_U64: u64 = sift_abi::format::SIFT_PAGE_PAYLOAD as u64;
 
 use crate::f2::consts::SIFT_PT_PARTHDR;
-const SIFT_PT_DATA: u64 = 4;
+const DATA_PAGE_TYPE: u64 = sift_pg_base::abi::consts_shared::SIFT_PT_DATA as u64;
 use crate::f2::consts::SEC_SCOPE_HDR;
 
 use crate::f2::consts::SIFT_SEC_FLAG_NO_CRC;
@@ -196,7 +196,7 @@ unsafe fn flip_patch_rng(
         };
         let blk = ba.u[2] as u32;
         let (orig, wk) =
-            match unsafe { flip_expect_page(x, x_n, rel, part, blk, SIFT_PT_DATA, err) } {
+            match unsafe { flip_expect_page(x, x_n, rel, part, blk, DATA_PAGE_TYPE, err) } {
                 Ok(v) => v,
                 Err(st) => return st,
             };

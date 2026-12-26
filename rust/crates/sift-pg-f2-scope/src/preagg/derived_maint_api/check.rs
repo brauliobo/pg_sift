@@ -32,10 +32,10 @@ use crate::f2::preagg::derived_host_ops::{
     sift_host_derived_check_route_sec, sift_host_derived_check_scope_cow_part,
     sift_host_derived_dir_offset,
 };
-use crate::f2::preagg::derived_host_ops_ext::{
+use crate::f2::preagg::derived_maintenance::{
     sift_host_derived_check_proj_begin, sift_host_derived_check_scope_part,
 };
-use crate::f2::preagg::inline_compat::pg_memctx_switch as MemoryContextSwitchTo;
+use crate::f2::preagg::part_helpers::pg_memctx_switch as MemoryContextSwitchTo;
 use core::ffi::{c_int, c_void};
 use core::mem::{MaybeUninit, size_of};
 use core::ptr;

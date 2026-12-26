@@ -6,9 +6,7 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_manifest::wire::SiftColMetaPageData;
 
 use crate::f2::storage::root::host::F2rCall;
-use crate::f2::storage::root::rel::rel::{
-    CColDefInfo, CRelBuildCtx, CSiftCell, CSiftF2Rel, CSiftStageBy,
-};
+use crate::f2::storage::root::rel::rel::{CColDefInfo, CRelBuildCtx, CSiftCell, CSiftF2Rel};
 
 // ---- meta ops (20..25) ----
 
@@ -732,27 +730,18 @@ pub(super) unsafe fn sift_f2s3_rel_stage_add_try(
     st_ptr: *mut c_void,
     key: *const u8,
     tid: u64,
-    by: CSiftStageBy,
+    by: sift_pg_table::types::CStageBy,
     cells: *const CSiftCell,
     elem: *const *const CSiftCell,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let cby = crate::f2::storage::l0::ops::CStageBy {
-        xid: by.xid,
-        cid: by.cid,
-        sub: by.subxid,
-        provisional: by.provisional,
-        unchanged: by.unchanged,
-        _pad: [0; 2],
-        row_bounds: by.row_bounds.cast(),
-    };
     unsafe {
         crate::f2::storage::l0::ops::stage::stage_exports::sift_r3_stage_add(
             index,
             st_ptr,
             key,
             tid,
-            cby,
+            by,
             cells.cast(),
             elem.cast(),
             err,

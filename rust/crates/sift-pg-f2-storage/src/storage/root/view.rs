@@ -15,8 +15,8 @@ use sift_abi::col::{
 use sift_abi::format::SIFT_GRANULE_ROWS;
 
 use crate::f2::storage::abi::granule::{
-    CChunkRef, CExcReader, CGranuleDict, CGranuleView, SIFT_CHUNK_ALL_VALID, SIFT_CHUNK_HAS_KINDS,
-    SIFT_CHUNK_HAS_OVERFLOW, SIFT_COL_PAD,
+    CChunkRef, CExcReader, CGranuleDict, CGranuleView, COLUMN_PADDING_BYTES, SIFT_CHUNK_ALL_VALID,
+    SIFT_CHUNK_HAS_KINDS, SIFT_CHUNK_HAS_OVERFLOW,
 };
 use crate::f2::storage::abi::granule_gp::{
     CGranVecCursor, SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR,
@@ -54,15 +54,7 @@ pub struct CSiftColDefView {
 }
 
 #[cfg(feature = "testing")]
-#[repr(C)]
-struct CSiftExecDictStats {
-    code_u32_decodes: u64,
-    code_i64_temps: u64,
-    str_view_allocs: u64,
-    group_batches: u64,
-    dist_batches: u64,
-    shared_batches: u64,
-}
+use sift_pg_agg_exec::abi::par::CSiftExecDictStats;
 
 unsafe extern "C" {
     #[cfg(feature = "testing")]
@@ -207,7 +199,7 @@ use sift_pg_core::sys::runtime::arena::{sift_alloc, sift_alloc0, sift_free};
 #[inline]
 fn cc_cap32(n: c_int) -> usize {
     let u = n.max(0) as usize;
-    u.div_ceil(32) * 32 + SIFT_COL_PAD / 4
+    u.div_ceil(32) * 32 + COLUMN_PADDING_BYTES / 4
 }
 
 #[inline]

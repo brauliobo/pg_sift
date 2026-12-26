@@ -1,9 +1,8 @@
 //! Pure-Rust `sift_scope` access method orchestration
 //! (replaces 100% of domain logic in `src/col/f2/scope/am.c`).
 
-#[path = "am_rt_b.rs"]
-mod b;
-pub use self::b::*;
+mod summary_maintenance;
+pub use self::summary_maintenance::*;
 
 pub(super) use super::absorb_rt::sift_pg_f2_store_open;
 pub(super) use super::build_cur_bridge::{
@@ -36,12 +35,12 @@ pub(super) use super::pg_leaf::{
 };
 pub(super) use super::refresh_main_rt::sift_scope_storage_refresh;
 pub(super) use super::scope_open_rt::sift_f2s_storage_cfg;
+pub(super) use super::slot_abi::{CPlanSnapshot, sift_pg_w5a_part_section};
 pub(super) use super::slot_meta_rt::sift_f2s_parts_in_manifest;
 pub(super) use super::storage_api::sift_scope_storage_open;
+pub(super) use super::store_abi::*;
+pub(super) use super::store_host::*;
 pub(super) use super::store_structs::CManifestRead;
-pub(super) use super::w5a_structs::{CPlanSnapshot, sift_pg_w5a_part_section};
-pub(super) use super::w6_externs::*;
-pub(super) use super::w6_structs::*;
 pub(super) use super::{CScopeDeltaJournalHdr, INVALID_BLOCK_NUMBER, SEC_SCOPE_HDR};
 pub(super) use crate::c_host::{sift_host_alloc, sift_host_free};
 pub(super) use crate::f2::cube::abi::SiftScopeMetaC;

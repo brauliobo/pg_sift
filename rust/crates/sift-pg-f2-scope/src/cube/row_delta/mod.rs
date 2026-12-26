@@ -356,7 +356,7 @@ unsafe extern "C" fn delta_gone_cb(
     false
 }
 
-struct Fold {
+struct GranuleFold {
     into: [*mut SiftKeySubStateC; 3],
     ninto: usize,
     slice: *mut SiftScopeCubeAccC,
@@ -369,7 +369,7 @@ unsafe fn fold_granule(
     dl: &mut Delta,
     src: *const c_void,
     gref: SiftScopeGranRefC,
-    f: &Fold,
+    f: &GranuleFold,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: records phase visit.
@@ -623,7 +623,7 @@ unsafe fn take_node(
             let p_taken = part_idx.map_or(ptr::null_mut(), |idx| {
                 ptr::from_mut(&mut dl.parts[idx].taken)
             });
-            let f = Fold {
+            let f = GranuleFold {
                 into: [g_ptr, p0_taken, p_taken],
                 ninto: if part_idx.is_some() { 3 } else { 2 },
                 slice: ptr::null_mut(),
@@ -652,7 +652,7 @@ unsafe fn take_node(
             let p_live = part_idx.map_or(ptr::null_mut(), |idx| {
                 ptr::from_mut(&mut dl.parts[idx].live)
             });
-            let f = Fold {
+            let f = GranuleFold {
                 into: [p0_live, p_live, ptr::null_mut()],
                 ninto: if !reads_live {
                     0

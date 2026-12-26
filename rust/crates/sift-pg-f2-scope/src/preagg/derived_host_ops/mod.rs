@@ -22,7 +22,7 @@ use crate::host::sift_maint_step_spent;
 pub(crate) mod shims;
 use self::shims::*;
 use crate::f2::preagg::derived_v4_api::sift_derived_predicate_end;
-use crate::f2::preagg::inline_compat::{
+use crate::f2::preagg::part_helpers::{
     pg_memctx_switch as MemoryContextSwitchTo, tail_blocks_from as sift_tail_blocks_from,
     tail_stream_hi as sift_tail_stream_hi, u64set_add as sift_u64set_add,
     u64set_free as sift_u64set_free, u64set_has as sift_u64set_has,
@@ -79,8 +79,8 @@ use super::lookup_read_api::{sift_derived_list_close, sift_derived_list_open};
 use crate::abi::consts::SIFT_BUDGET_MAINT_MEM;
 use crate::f2::consts::SIFT_PREAGG_GLOBAL;
 use crate::f2::preagg::common::{SIFT_AM_PREAGG, SIFT_DERIVED_BASE_DICT_REF, SIFT_F2_HOST_TABLE};
-const SIFT_SKIP_SNAPSHOT_HELD: c_int = 12;
-const SIFT_SKIP_PACER_OLTP: c_int = 2;
+const SKIP_HELD_SNAPSHOT: c_int = 12;
+const SKIP_OLTP_PRESSURE: c_int = sift_pg_base::abi::consts::SIFT_SKIP_PACER_OLTP as c_int;
 
 #[repr(C)]
 #[derive(Copy, Clone)]
@@ -661,7 +661,7 @@ pub(crate) unsafe fn sift_host_derived_spec_is_global(
 #[inline]
 pub(crate) unsafe fn sift_host_derived_maint_skip_snapshot() {
     // SAFETY: direct call.
-    unsafe { sift_maint_skip(SIFT_SKIP_SNAPSHOT_HELD) }
+    unsafe { sift_maint_skip(SKIP_HELD_SNAPSHOT) }
 }
 
 #[inline]

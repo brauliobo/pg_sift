@@ -16,7 +16,7 @@ use crate::f2::storage::compact::hybrid_ops::CSiftZone;
 use crate::f2::storage::source_root::{sift_f2rs_pin_win_note_zone, sift_f2rs_pin_win_slab_cap};
 use crate::guard::{opt_slice, run_ffi};
 
-pub(super) const SIFT_PIN_ACTIVE_WORDS: usize = 130;
+pub(super) use sift_pg_agg_exec::par::pin_workers::SIFT_PIN_ACTIVE_WORDS;
 const SIFT_PIN_WIN_SLOTS_MAX: usize = 64;
 pub(super) const SIFT_PIN_RECORD_MAX: usize = 32 << 20;
 const SIFT_PIN_ITEMS_MAX: usize = 1 << 22;

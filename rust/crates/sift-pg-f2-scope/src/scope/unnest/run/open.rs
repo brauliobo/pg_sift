@@ -352,7 +352,6 @@ pub(crate) unsafe fn unnest_open_run_inner(
                 },
                 month: c.month,
                 nan_refused: c.nan_refused,
-                _pad: [0; 2],
             });
         }
         let mut fcb = FactCbArg {
@@ -364,9 +363,8 @@ pub(crate) unsafe fn unnest_open_run_inner(
         let lay = CSiftUnLayout {
             cols: un_cols.as_ptr(),
             etype: u.st[0].etype.as_ptr(),
-            nmain: if x.elem.semi { x.ndims } else { x.nmain },
-            _pad: [0; 4],
-            fact: fact_index_cb,
+            ndims: if x.elem.semi { x.ndims } else { x.nmain },
+            index: Some(fact_index_cb),
             arg: (&raw mut fcb).cast(),
         };
         // SAFETY: zero-init `u.em` and set input fields.

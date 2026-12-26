@@ -100,7 +100,7 @@ pub(crate) struct PlanMetaEntry {
     meta: CShmIndexMeta,
 }
 
-pub(crate) struct CacheState {
+pub(crate) struct RootCacheState {
     pub(crate) cache_cx: *mut c_void,
     pub(crate) by_loc: HashMap<LocKey, *mut CSiftPlanSnapshot>,
     /// Live snapshots in LRU order (oldest first).
@@ -109,7 +109,7 @@ pub(crate) struct CacheState {
     pub(crate) meta_memo: HashMap<LocKey, PlanMetaEntry>,
 }
 
-impl CacheState {
+impl RootCacheState {
     fn new() -> Self {
         Self {
             cache_cx: ptr::null_mut(),
@@ -140,7 +140,7 @@ impl CacheState {
 }
 
 thread_local! {
-    pub(crate) static CACHE: RefCell<CacheState> = RefCell::new(CacheState::new());
+    pub(crate) static CACHE: RefCell<RootCacheState> = RefCell::new(RootCacheState::new());
 }
 
 use self::prims::{

@@ -15,9 +15,9 @@ use crate::host::p_list_len;
 use crate::host::p_list_nth_oid;
 
 use super::super::dims_p1::CSiftScopeDimPlan;
-use super::super::impact_members::CSiftScopeMembers;
+use super::super::impact_members::CScopeMemberArrays;
 use super::super::prebuilt_lineage::{CSiftLineageFoldBuf, CSiftLineageLog};
-use super::leaves_a::{
+use super::phase_stats::{
     sift_pg_buffile_close, sift_pg_buffile_read_exact, sift_pg_buffile_write, sift_pg_rel_is_index,
     sift_pg_w6b_buffile_create_fs, sift_pg_w6b_buffile_open_fs,
 };
@@ -34,8 +34,8 @@ pub(super) use crate::f2::scope::store::pg_host::probe_ops::ScopeSpecsPrefix;
 
 #[repr(C)]
 pub(super) struct MemberReadFull {
-    pub(super) mem: super::super::w6_structs::CMemTracker,
-    pub(super) out: *mut CSiftScopeMembers,
+    pub(super) mem: super::super::store_abi::CMemTracker,
+    pub(super) out: *mut CScopeMemberArrays,
     pub(super) keys: *const i64,
     pub(super) nkeys: u32,
     pub(super) _pad0: u32,
@@ -623,7 +623,7 @@ pub(super) unsafe fn collect_derived_vec(
     } else {
         ca.u[1] as u32
     };
-    let base = unsafe { super::leaves_a::sift_pg_rel_oid(rel) };
+    let base = unsafe { super::phase_stats::sift_pg_rel_oid(rel) };
     let is_ix = unsafe { sift_pg_rel_is_index(rel) };
     let h = if is_ix {
         let indrelid = unsafe { pg_q_p(20, 17, rel) as u32 };

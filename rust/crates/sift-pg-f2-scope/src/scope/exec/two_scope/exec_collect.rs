@@ -4,7 +4,7 @@
 
 #![allow(missing_debug_implementations)]
 
-use core::ffi::{c_int, c_void};
+use core::ffi::c_void;
 use core::mem::{offset_of, size_of};
 use core::{ptr, slice};
 
@@ -22,7 +22,7 @@ use sift_f2_cube::shape::{SIFT_SCOPE_DIMS_CAP, SIFT_SLA_BINS, scope_month_first}
 
 use crate::f2::cube::abi::SiftScopeL2RootC;
 use crate::f2::scope::exec::core::SiftScopeDimSetC;
-use crate::f2::scope::exec::ext::sift_f2_scope_select_dim;
+use crate::f2::scope::exec::dimensions::sift_f2_scope_select_dim;
 use crate::f2::scope::store::delta_serve::CSiftScopeQueryNeeds;
 use crate::f2::scope::store::list_meas_exec::CSiftScopeListMeasures;
 use crate::f2::scope::store::state::CSiftScopeListMeasure;
@@ -52,14 +52,15 @@ use super::{
 };
 
 pub use crate::f2::consts::STWO_KEY_RDIM_PAY;
-pub const STWO_KEY_MONTH: u8 = 3;
-pub const STWO_KEY_ATTR: u8 = 5;
 pub use crate::f2::consts::{STWO_KEY_CONST, STWO_KEY_SPINE};
+pub(super) use sift_pg_agg_plan::plan::abi::unnest::{
+    SIFT_TWO_CELLS_MAX_AGGS, SIFT_TWO_EXT_MAGIC, STWO_AGG_BIN_COUNT, STWO_AGG_DIST_ATTR,
+    STWO_AGG_ELEM_CNT_STAR, STWO_AGG_FACT_COUNT, STWO_AGG_FACT_NONNULL, STWO_AGG_GROUPING,
+};
+pub use sift_pg_agg_plan::plan::abi::unnest::{STWO_KEY_ATTR, STWO_KEY_MONTH};
 
-pub(super) const SIFT_TWO_EXT_MAGIC: u32 = 0x5457_4F32;
-pub(super) use crate::f2::scope::common::{SIFT_AGG_MAX_KEYS, SIFT_STAR_MAX_KEYS};
-pub(super) const SIFT_TWO_CELLS_MAX_AGGS: usize = 64;
 pub(super) use crate::f2::consts::SIFT_PREAGG_VQUAL_MAX_SPANS;
+pub(super) use crate::f2::scope::common::{SIFT_AGG_MAX_KEYS, SIFT_STAR_MAX_KEYS};
 pub(super) const TWO_SCOPE_MAX_DIM_FILTERS: usize = 16;
 
 pub(super) use crate::abi::consts::{SAGG_J_INNER_EQUI, SAGG_J_RANGE_SMALL, SAGG_J_SEMI_EQUI};
@@ -72,36 +73,11 @@ pub(super) use crate::f2::consts::{
     SIFT_PAG_MONTH_DAY_MAX, SIFT_PAG_MONTH_DAY_MIN, SIFT_SCOPE_READY,
 };
 pub(super) use crate::f2::scope::common::SIFT_SERVE_DELTA_CUBE;
-pub(super) const STWO_AGG_FACT_COUNT: u32 = 1;
-pub(super) const STWO_AGG_FACT_NONNULL: u32 = 3;
 pub(super) const STWO_AGG_FACT_AVG: u32 = 4;
-pub(super) const STWO_AGG_ELEM_CNT_STAR: u32 = 8;
-pub(super) const STWO_AGG_BIN_COUNT: u32 = 10;
-pub(super) const STWO_AGG_DIST_ATTR: u32 = 11;
-pub(super) const STWO_AGG_GROUPING: u32 = 12;
 
-#[repr(C)]
-#[derive(Copy, Clone)]
-pub struct CSiftTwoAggMap {
-    pub src: u32,
-    pub ecol: c_int,
-    pub inner_key: c_int,
-    pub has_bin: bool,
-    pub map_only_bin: bool,
-    pub bin: crate::f2::scope::unnest::core::SiftTwoBinPredC,
-}
+pub use sift_pg_agg_plan::plan::abi::unnest::CSiftTwoAggMap;
 
-#[repr(C)]
-#[derive(Copy, Clone)]
-pub struct CSiftTwoCellsPlan {
-    pub inner_elem_dims: u64,
-    pub outer_dims: u64,
-    pub key_ecol: [c_int; SIFT_AGG_MAX_KEYS],
-    pub month_key_idx: c_int,
-    pub rewrite_dist_id: u64,
-    pub naggs: c_int,
-    pub agg: [CSiftTwoAggMap; SIFT_TWO_CELLS_MAX_AGGS],
-}
+pub use sift_pg_agg_plan::plan::abi::unnest::CSiftTwoCellsPlan;
 
 pub use crate::shared::CSiftTwoKeyPlan;
 

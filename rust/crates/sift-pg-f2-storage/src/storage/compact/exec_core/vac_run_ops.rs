@@ -15,7 +15,7 @@ use crate::f2::storage::abi::base::{
 };
 use crate::f2::storage::abi::structs::CSiftPartitionEntry;
 use crate::f2::storage::compact::exec::CSiftCompactResult;
-use crate::f2::storage::compact::exec_core::ext::sift_compact_merge_neighbours;
+use crate::f2::storage::compact::exec_core::part_io::sift_compact_merge_neighbours;
 use crate::f2::storage::compact::vac_orch::CW14VacOp;
 use crate::f2::storage::compact::vac_req_seal::{
     sift_f2_vac_clear_asked_rel, sift_f2_vac_seal_parts,

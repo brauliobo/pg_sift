@@ -463,7 +463,7 @@ pub(super) fn dispatch_scan_pg_op_rs(op: c_int, a: &mut CScanOp) -> Result<(), S
                 43 => {
                     let info = CScanPgInfo::load(a.s);
                     let def = info.flag(super::types::FLG_SINK_DEFERRED);
-                    let batch = super::types::CSiftF2Batch {
+                    let batch = super::types::CScanBatchView {
                         views: a.p0.cast(),
                         tid: a.p1.cast(),
                         live: a.p2.cast(),
@@ -684,7 +684,7 @@ pub(super) fn dispatch_scan_pg_op_rs(op: c_int, a: &mut CScanOp) -> Result<(), S
                 }
                 59 => {
                     let info = CScanPgInfo::load(a.s);
-                    a.n = crate::f2::storage::part::point_dir::ext::sift_point_cands_verify(
+                    a.n = crate::f2::storage::part::point_dir::candidates::sift_point_cands_verify(
                         info.cands.cast(),
                         a.gv.cast(),
                         a.p0.cast(),

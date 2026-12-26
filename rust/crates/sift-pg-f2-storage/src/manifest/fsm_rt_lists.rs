@@ -13,7 +13,7 @@ use sift_host::SiftError;
 use crate::f2::manifest::fsm_alloc::sift_rs_fsm_slab_pick;
 use crate::f2::manifest::fsm_core::sift_fsm_class_floor;
 use crate::f2::manifest::fsm_ops::{sift_rs_fsm_list_insert_sorted, sift_rs_fsm_table_find};
-use crate::f2::manifest::fsm_ops_ext::{sift_fsm_root_seal, sift_rs_fsm_init_list_page};
+use crate::f2::manifest::fsm_page_ops::{sift_fsm_root_seal, sift_rs_fsm_init_list_page};
 use crate::f2::manifest::fsm_rehome_coalesce::sift_fsm_meta_move_active;
 use crate::f2::manifest::fsm_repack::sift_rs_fsm_walk_list;
 use crate::f2::manifest::fsm_rt_chain::{
@@ -34,8 +34,8 @@ use sift_f2_fsm::wire::SiftFsmSlab;
 use crate::f2::manifest::fsm_release_guard::CFsmExtVec;
 use crate::f2::manifest::fsm_rt_core::{read_list_page_inner, read_root_inner};
 use crate::f2::manifest::pg_io::{
-    BUFFER_LOCK_EXCLUSIVE, CFsmCtx, CSiftFsmPageHdr, CSiftXlog, GENERIC_XLOG_FULL_IMAGE,
-    MAX_GENERIC_XLOG_PAGES, PgBuf, PgXlog, pg_call_res, rel_nblocks, sift_f2_pg_buf_unlock_release,
+    BUFFER_LOCK_EXCLUSIVE, CFsmCtx, CSiftFsmPageHdr, CSiftXlog, GENERIC_XLOG_FULL_IMAGE, PgBuf,
+    PgXlog, XLOG_PAGE_LIMIT, pg_call_res, rel_nblocks, sift_f2_pg_buf_unlock_release,
     sift_f2_pg_now_us, sift_f2_pg_run_cb_try, sift_f2_pg_xlog_register_try,
 };
 use crate::guard::host_try;
@@ -85,8 +85,7 @@ pub(crate) unsafe fn push_class_in_inner(
         }
     }
     if page.is_null() {
-        if unsafe { (*x).n } == MAX_GENERIC_XLOG_PAGES - 1
-            && unsafe { (*root_slabs_hdr(root)).chain } != 0
+        if unsafe { (*x).n } == XLOG_PAGE_LIMIT - 1 && unsafe { (*root_slabs_hdr(root)).chain } != 0
         {
             return Ok(0);
         }
@@ -124,7 +123,7 @@ pub(crate) fn push_free_run_step_inner(
     let mut x = PgXlog::start(c.rel, c.buf0)?;
     let root_buf = read_root_inner(c.rel, BUFFER_LOCK_EXCLUSIVE)?;
     let root = x.register_owned(root_buf, 0)?;
-    while n > 0 && x.raw.n < MAX_GENERIC_XLOG_PAGES {
+    while n > 0 && x.raw.n < XLOG_PAGE_LIMIT {
         let cls = sift_fsm_class_floor(u64::from(n));
         let extent = SiftFsmExtent {
             start,
@@ -418,7 +417,7 @@ pub(crate) unsafe fn slab_can_put_inner(
     let owner = unsafe { slab_owner_inner(rel, root, x, blk)? };
     Ok(owner == SIFT_FSM_BLKNO
         || !unsafe { xlog_registered(x, owner) }.is_null()
-        || unsafe { (*x).n } < MAX_GENERIC_XLOG_PAGES)
+        || unsafe { (*x).n } < XLOG_PAGE_LIMIT)
 }
 
 pub(crate) unsafe fn slab_put_inner(
@@ -450,7 +449,7 @@ pub(crate) unsafe fn slab_mark_inner(
             let b = unsafe { *blk.add(idx) };
             let owner = unsafe { slab_owner_inner(rel, root, &mut x.raw, b)? };
             if owner != SIFT_FSM_BLKNO
-                && x.raw.n == MAX_GENERIC_XLOG_PAGES
+                && x.raw.n == XLOG_PAGE_LIMIT
                 && unsafe { xlog_registered(&x.raw, owner) }.is_null()
             {
                 break;

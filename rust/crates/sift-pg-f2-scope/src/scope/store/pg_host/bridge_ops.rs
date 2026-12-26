@@ -16,11 +16,11 @@ use super::super::cfg_structs::CF2sGranView;
 use super::super::dims_p1::{CSiftDimCand, CSiftScopeDimPlan};
 use super::super::over_core::CSiftF2sSink;
 use super::super::scan_storage::CSiftScopeStorage;
+use super::super::slot_abi::{CScopeRowsFull, CScopeSlotFull};
 use super::super::structs::{CScopeDvGran, CScopeParts, CScopeSlot};
-use super::super::w5a_structs::{CScopeRowsFull, CScopeSlotFull};
 use super::host_try_copy;
-use super::leaves_a::{sift_pg_mcxt_of, sift_pg_mcxt_switch, sift_pg_w5a_store_time_cols};
-use super::leaves_b::sift_pg_part_open_desc;
+use super::part_manifest::sift_pg_part_open_desc;
+use super::phase_stats::{sift_pg_mcxt_of, sift_pg_mcxt_switch, sift_pg_w5a_store_time_cols};
 
 /* ---- Slot / Decode / Storage-Cfg / Object / View / Dims Bridges ---- */
 
@@ -178,7 +178,7 @@ pub(crate) unsafe fn sift_pg_slot_phys_direct(
             let map = (*(s.cast::<CScopeSlotFull>())).map;
             let mut mode = 0i32;
             if direct_only && !map.is_null() {
-                super::leaves_a::sift_pg_w5a_col_map_info(
+                super::phase_stats::sift_pg_w5a_col_map_info(
                     map,
                     leaf,
                     ptr::null_mut(),

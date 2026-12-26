@@ -59,7 +59,7 @@ const _: () = assert!(core::mem::size_of::<CTransformColDigest>() == 24);
 const _: () = assert!(core::mem::size_of::<CGranuleState>() == 56);
 
 use crate::f2::storage::build::hooks::sift_f2d_hash_bytes_ext;
-use crate::f2::storage::build::hooks_b::{
+use crate::f2::storage::build::pruning_hooks::{
     sift_f2d_meta_resolve_minor_try, sift_f2d_rowbuf_to_col_in,
 };
 
@@ -74,7 +74,7 @@ pub(crate) unsafe fn sift_f2d_granule_state_serialize_cols_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        crate::f2::storage::build::hooks_b::sift_f2d_granule_state_serialize_cols_try(
+        crate::f2::storage::build::pruning_hooks::sift_f2d_granule_state_serialize_cols_try(
             entries,
             nentries,
             cols.cast(),
@@ -86,7 +86,7 @@ pub(crate) unsafe fn sift_f2d_granule_state_serialize_cols_try(
     }
 }
 
-use crate::f2::storage::build::hooks_f::{sift_f2d_cd_att_bit, sift_f2d_f24_ext_write_allowed};
+use crate::f2::storage::build::delta_hooks::{sift_f2d_cd_att_bit, sift_f2d_f24_ext_write_allowed};
 
 use crate::f2::storage::root::stor_pg::{sift_f2d_store_delta_attnum, sift_f2d_store_open_try};
 

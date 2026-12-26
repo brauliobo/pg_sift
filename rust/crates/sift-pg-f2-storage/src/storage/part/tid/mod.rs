@@ -552,5 +552,5 @@ pub unsafe fn sift_rs_tid_hash_check(
     })
 }
 
-mod ext;
-pub use ext::*;
+mod hash_probe;
+pub use hash_probe::*;

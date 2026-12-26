@@ -20,9 +20,9 @@ use super::super::lineage_handoff::CSiftHandoffAffPart;
 use super::super::lineage_remap::{CScopeGenerationRunV3, CSiftHandoffRemap};
 use super::super::prebuilt_lineage::CSiftLineageLog;
 use super::super::refresh_budget::CSiftF2PartDiff;
+use super::super::store_abi::CExtVec;
 use super::super::store_structs::{CGenMap, CSiftPart};
-use super::super::w6_structs::CExtVec;
-use super::leaves_b::{sift_pg_part_blocks, sift_pg_part_open};
+use super::part_manifest::{sift_pg_part_blocks, sift_pg_part_open};
 use super::{F2ScopeArgs, host_try_copy, pg_b, pg_err_a, pg_q_p, sift_scope_am_pairs};
 
 use super::lin_ops::*;
@@ -325,7 +325,8 @@ pub(crate) unsafe fn sift_pg_w6a_part_blocks_add(
     }
     for k in 0..cb.max(0) as usize {
         let e = unsafe { *cext.add(k) };
-        let st3 = unsafe { super::leaves_b::sift_pg_w6a_ext_vec_add(vec, e.start, e.nblocks, err) };
+        let st3 =
+            unsafe { super::part_manifest::sift_pg_w6a_ext_vec_add(vec, e.start, e.nblocks, err) };
         if st3 != SiftStatus::Ok {
             return st3;
         }
@@ -420,7 +421,7 @@ pub(crate) unsafe fn sift_pg_w6a_bridge_part_extents<D>(
     if (d.ext_flags & 1) == 0 {
         let mut part: *mut c_void = ptr::null_mut();
         let st2 = unsafe {
-            super::leaves_b::sift_pg_part_open_desc(
+            super::part_manifest::sift_pg_part_open_desc(
                 rel,
                 (d as *const CSiftPartDesc).cast(),
                 part_id as u32,

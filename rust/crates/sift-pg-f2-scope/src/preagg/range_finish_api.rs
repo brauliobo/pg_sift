@@ -4,8 +4,8 @@
 //! - `src/col/f2/preagg/spec_inputs.c` (`sift_preagg_spec_mark_inputs`)
 //! - `src/col/f2/preagg/merge_index_finish.c` (`sift_preagg_index_finish`)
 
-use crate::f2::preagg::inline_compat::sift_host_stat_add as sift_stat_add;
 use crate::f2::preagg::overlay::sift_preagg_global_keep_root;
+use crate::f2::preagg::part_helpers::sift_host_stat_add as sift_stat_add;
 use crate::host::sift_f2_store_attr_leaves;
 pub(crate) use crate::host::sift_meta_resolve_minor;
 use core::ffi::{c_char, c_int, c_void};

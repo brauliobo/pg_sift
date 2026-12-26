@@ -21,11 +21,11 @@ use crate::f2::manifest::fsm_check::{
 };
 use crate::f2::manifest::fsm_core::{sift_fsm_class_floor, sift_rs_fsm_coalesce_and_cut};
 use crate::f2::manifest::fsm_rt_core::alloc_below_inner;
-use crate::f2::manifest::fsm_rt_r3::{
+use crate::f2::manifest::fsm_rt_slab::claim_slab_inner;
+use crate::f2::manifest::fsm_tree::{
     adopt_below, close_ctx_box, coalesce_commit, dir_take_n, format_list_page, list_head,
     list_next, read_list_page_copy, rehome_list_page, reopen_ctx_box, root_snapshot_copy,
 };
-use crate::f2::manifest::fsm_rt_slab::claim_slab_inner;
 use crate::f2::manifest::pg_io::{CFsmCtx, sift_f2_pg_phase_visit};
 use crate::ffi_guard;
 

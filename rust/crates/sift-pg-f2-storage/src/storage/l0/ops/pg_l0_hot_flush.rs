@@ -16,7 +16,7 @@ use crate::f2::storage::abi::base::{CPartDesc, CRelFileLocator};
 use crate::f2::storage::abi::granule_gp::{sift_r3_mcxt_current, sift_r3_mcxt_switch};
 use crate::f2::storage::build::bl_pg::{SiftF2BlReq, bl_dsm_fail, bl_fast, bl_op};
 use crate::f2::storage::build::du_pg::unit_to_status;
-use crate::f2::storage::compact::exec_core::ext::sift_compact_release_outputs_quiet;
+use crate::f2::storage::compact::exec_core::part_io::sift_compact_release_outputs_quiet;
 use crate::f2::storage::l0::gc_retire::{sift_l0_dir_release, sift_l0_flush_retire};
 use crate::f2::storage::l0::ops::href_fetch::sift_r3_l0h_href_io_init;
 use crate::f2::storage::l0::ops::pg_slab::CHrefIo;

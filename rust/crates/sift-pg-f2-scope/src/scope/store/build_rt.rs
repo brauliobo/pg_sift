@@ -3,9 +3,8 @@
 
 #![allow(private_interfaces)]
 
-#[path = "build_rt_b.rs"]
-mod b;
-pub use self::b::*;
+mod summary_build;
+pub use self::summary_build::*;
 
 pub(super) use core::ffi::{c_char, c_void};
 pub(super) use core::mem::size_of;
@@ -76,6 +75,7 @@ pub(super) use super::pg_leaf::{
 pub(super) use super::refresh_budget::sift_f2s_refresh_budget_init;
 pub(super) use super::scan_storage::{sift_f2s_cursor_source, sift_f2s_release_made_quiet};
 pub(super) use super::scope_open_rt::sift_f2s_storage_cfg;
+pub(super) use super::slot_abi::{CScopeSlotFull, sift_pg_w5a_corrupt, sift_pg_w5a_part_section};
 pub(super) use super::slot_meta_rt::{sift_f2s_slot_gdesc, sift_f2s_slot_zone};
 pub(super) use super::storage_api::{
     sift_f2s_build_pairs, sift_f2s_capture, sift_f2s_commit_scopes, sift_f2s_commit_scopes_cas,
@@ -83,13 +83,10 @@ pub(super) use super::storage_api::{
     sift_f2s_key_map, sift_f2s_obj_append, sift_f2s_obj_close, sift_f2s_reserve_publication,
     sift_f2s_scan, sift_f2s_write_object, sift_f2s_write_summary,
 };
+pub(super) use super::store_abi::*;
+pub(super) use super::store_host::*;
 pub(super) use super::store_structs::{CManifestRead, CScopeCursor};
 pub(super) use super::structs::CScopeParts;
-pub(super) use super::w5a_structs::{
-    CScopeSlotFull, sift_pg_w5a_corrupt, sift_pg_w5a_part_section,
-};
-pub(super) use super::w6_externs::*;
-pub(super) use super::w6_structs::*;
 pub(super) use super::{INVALID_BLOCK_NUMBER, SEC_SCOPE_HDR};
 
 pub(super) use crate::f2::scope::common::{SIFT_SEC_FLAG_INLINE, SIFT_SEC_FLAG_REQUIRED};
@@ -128,7 +125,7 @@ pub(super) struct CScopeCopy {
 }
 
 #[repr(C)]
-#[derive(Copy, Clone)]
+#[derive(Copy, Clone, Debug)]
 pub struct CEntHome {
     pub entity_id: i64,
     pub home: i64,

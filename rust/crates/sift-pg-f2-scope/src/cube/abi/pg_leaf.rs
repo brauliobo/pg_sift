@@ -135,7 +135,7 @@ pub(crate) fn f2a_lower_bound(len: u32, key: u32, end_at: impl Fn(u32) -> u32) -
 
 /// C-ABI mirror of `SiftScopePartSource` (64 bytes, `col/f2/cube/int.h`).
 #[repr(C)]
-#[derive(Copy, Clone)]
+#[derive(Copy, Clone, Debug)]
 pub struct SiftScopePartSourceC {
     pub nparts: u32,
     pub granules: u32,
@@ -151,7 +151,7 @@ pub struct SiftScopePartSourceC {
 
 /// C-ABI mirror of `SiftScopeGranSource` (64 bytes, `col/f2/cube/meta.h`).
 #[repr(C)]
-#[derive(Copy, Clone)]
+#[derive(Copy, Clone, Debug)]
 pub struct SiftScopeGranSourceC {
     pub arg: *mut c_void,
     pub head: *const c_void,
@@ -165,7 +165,7 @@ pub struct SiftScopeGranSourceC {
 
 /// C-ABI mirror of `SiftPartGidxMap` (12 bytes, `col/f2/cube/int.h`).
 #[repr(C)]
-#[derive(Copy, Clone)]
+#[derive(Copy, Clone, Debug)]
 pub struct SiftPartGidxMapC {
     pub local_base: u32,
     pub ngranules: u32,
@@ -174,7 +174,7 @@ pub struct SiftPartGidxMapC {
 
 /// Prefix C-ABI mirror of `SiftScopeListMeasures` (`n` + `entry[0].avg_slot`).
 #[repr(C)]
-#[derive(Copy, Clone)]
+#[derive(Copy, Clone, Debug)]
 pub struct SiftScopeListMeasuresPrefixC {
     pub n: u16,
     pub _pad: [u16; 3],
@@ -186,7 +186,7 @@ pub struct SiftScopeListMeasuresPrefixC {
 
 /// C-ABI mirror of `SiftScopeBuildSpec` (2688 bytes, `col/f2/cube/meta.h`).
 #[repr(C)]
-#[derive(Copy, Clone)]
+#[derive(Copy, Clone, Debug)]
 pub struct SiftScopeBuildSpecC {
     pub shape: SiftScopeShapeC,
     pub bin_cut: [[f64; 2]; SIFT_SCOPE_MEAS_CAP as usize],
@@ -278,20 +278,20 @@ const _: () = {
 
 /// Base 16 `u64` fields of `SiftScopeBuildStats` (`col/f2/cube/meta.h`).
 #[repr(C)]
-#[derive(Copy, Clone, Default)]
+#[derive(Copy, Clone, Default, Debug)]
 pub struct SiftScopeBuildStatsBaseC {
     pub core: [u64; 16],
 }
 
 /// Open-addressed key-ordinal index allocated in PG `acc_cx` (freed on context reset).
-#[derive(Copy, Clone)]
+#[derive(Copy, Clone, Debug)]
 pub struct KeyIdxSlot {
     pub ord: u32,
     pub idx: u32,
     pub used: bool,
 }
 
-#[derive(Copy, Clone)]
+#[derive(Copy, Clone, Debug)]
 pub struct KeyIdxTab {
     pub slots: *mut KeyIdxSlot,
     pub cap: u32,
@@ -392,6 +392,7 @@ impl KeyIdxTab {
 
 /// Rust-owned `EndWork` (opaque to C).
 #[repr(C)]
+#[derive(Debug)]
 pub struct RustEndWork {
     pub nodes: SiftScopePoolC,
     pub ordered: SiftScopeSortC,
@@ -403,6 +404,7 @@ pub struct RustEndWork {
 }
 
 /// Rust-owned `SiftScopeBuild` (100% opaque outside `f2a_cube_ffi`).
+#[derive(Debug)]
 pub struct RustScopeBuild {
     pub mcxt: *mut HostMemCtx,
     pub out_cx: *mut HostMemCtx,
@@ -485,6 +487,7 @@ pub struct RustScopeBuild {
 }
 
 /// Rust-owned `SiftRefreshJob` (100% opaque outside `f2a_cube_ffi`).
+#[derive(Debug)]
 pub struct RustRefreshJob {
     pub old: *const super::SiftScopeMetaC,
     pub spec: SiftScopeBuildSpecC,
@@ -519,6 +522,7 @@ pub struct RustRefreshJob {
 }
 
 /// Rust-owned `SiftPcwPools` (100% opaque outside `f2a_cube_ffi`).
+#[derive(Debug)]
 pub struct RustPcwPools {
     pub blob_pool: SiftScopePoolC,
     pub dir_pool: SiftScopePoolC,

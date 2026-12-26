@@ -76,12 +76,12 @@ pub(super) unsafe fn pin_slot_detach(s: *mut CSiftF2PinSlot) {
     }
 }
 
-const PG_BOOLOID: u32 = 16;
+use sift_abi::pg::BOOLOID as PG_BOOLOID;
 const PG_INT8OID: u32 = 20;
 const PG_INT2OID: u32 = 21;
-const PG_INT4OID: u32 = 23;
-const PG_TEXTOID: u32 = 25;
-const PG_VARCHAROID: u32 = 1043;
+use sift_abi::pg::INT4OID as PG_INT4OID;
+use sift_abi::pg::TEXTOID as PG_TEXTOID;
+use sift_abi::pg::VARCHAROID as PG_VARCHAROID;
 const PG_DATEOID: u32 = 1082;
 const PG_TIMESTAMPOID: u32 = 1114;
 const PG_TIMESTAMPTZOID: u32 = 1184;

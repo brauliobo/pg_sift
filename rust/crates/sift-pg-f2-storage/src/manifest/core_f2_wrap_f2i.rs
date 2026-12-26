@@ -15,7 +15,7 @@ use sift_f2_manifest::wire::{
 use super::CSiftPartTailView;
 use super::core_f2_leaf::*;
 use super::core_f2_wrap_pg::*;
-use super::rt_inspect::{CF2StatusFill, CSiftApiSpace, SiftF2PartitionFn};
+use super::rt_inspect::{CF2StatusFill, CInspectSpace, SiftF2PartitionFn};
 use sift_f2_manifest::inspect_ops::CSecDirEntry;
 
 /* ---- `f2_rt_inspect` wrappers (`sift_f2i_pg_*`) ---- */
@@ -98,7 +98,7 @@ pub(crate) unsafe fn sift_f2i_pg_space_extras(
     }
 }
 #[inline]
-pub(crate) unsafe fn sift_f2i_pg_set_busy(s: *mut CSiftApiSpace, busy: bool) {
+pub(crate) unsafe fn sift_f2i_pg_set_busy(s: *mut CInspectSpace, busy: bool) {
     unsafe { crate::host::sift_inspect_set_busy(s.cast(), busy) };
 }
 #[inline]

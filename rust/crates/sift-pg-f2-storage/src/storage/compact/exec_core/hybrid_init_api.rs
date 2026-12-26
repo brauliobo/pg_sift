@@ -14,7 +14,7 @@ use crate::f2::storage::abi::base::{
 use crate::f2::storage::abi::structs::{CSiftHybridCtx, CSiftPart, CSiftPartDesc, CSiftRows};
 use crate::f2::storage::common::corrupt_err;
 use crate::f2::storage::compact::epoch::sift_epoch_of_granule;
-use crate::f2::storage::compact::exec_core::ext::sift_compact_open_input;
+use crate::f2::storage::compact::exec_core::part_io::sift_compact_open_input;
 use crate::f2::storage::compact::hybrid_emit::CSiftHybridIn;
 use crate::f2::storage::compact::hybrid_splice::sift_hybrid_same_cubes;
 use crate::f2::storage::meta::key_marks::sift_key_marks_open;

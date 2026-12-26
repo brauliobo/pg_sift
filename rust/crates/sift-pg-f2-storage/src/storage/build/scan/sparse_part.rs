@@ -23,11 +23,11 @@ use crate::f2::storage::build::scan::types::{
     FLG_AF_SEEN_ANY, FLG_BOUND_ACTIVE, FLG_HAS_GRAN_SINK, FLG_HAS_PART_DICT_SINK,
     FLG_HAS_PART_SINK, FLG_HAS_ZONE_SINK, FLG_SURVEY, FLG_TID_RANGE, FLG_TIDS_UNNEEDED,
     GSTAT_AIO_BATCHES, GSTAT_AIO_BLOCKS, GSTAT_PRUNED_DICT, GSTAT_PRUNED_SEARCH, GSTAT_PRUNED_TID,
-    GSTAT_PRUNED_ZONE, GSTAT_SURVEY, SIFT_COLS_STR, SIFT_NULL_SPARSE_MAX_DIV,
-    SIFT_PF_MAX_GAP_PAGES, SIFT_PF_MIN_PAGES, SIFT_SKIP_ALL_MATCH, SIFT_SKIP_PRUNE,
-    STAT_PART_PRUNED, STAT_PARTS_READ, STAT_PREFETCHED, STAT_READ, STAT_SKIP_PROBED, STAT_SPARSE,
-    STAT_ZONE_SKIPPED, exc_blocks_pred_op, pg_op, row_mask_for_granule, sift_scan_pg_gran_stat,
-    sift_scan_pg_misc_cb, sift_scan_pg_set, sift_scan_pg_stat, skip_probe_one,
+    GSTAT_PRUNED_ZONE, GSTAT_SURVEY, MIN_PREFETCH_PAGES, SIFT_COLS_STR, SIFT_NULL_SPARSE_MAX_DIV,
+    SIFT_PF_MAX_GAP_PAGES, SIFT_SKIP_ALL_MATCH, SIFT_SKIP_PRUNE, STAT_PART_PRUNED, STAT_PARTS_READ,
+    STAT_PREFETCHED, STAT_READ, STAT_SKIP_PROBED, STAT_SPARSE, STAT_ZONE_SKIPPED,
+    exc_blocks_pred_op, pg_op, row_mask_for_granule, sift_scan_pg_gran_stat, sift_scan_pg_misc_cb,
+    sift_scan_pg_set, sift_scan_pg_stat, skip_probe_one,
 };
 use crate::f2::storage::build::scan::{cur_mcxt, scan_part_preds_impl, sift_f2_bound_excludes};
 use crate::f2::storage::col_delta::srv_scan::{
@@ -165,7 +165,7 @@ unsafe fn sparse_prefetch_granules(
     }
     let mut pages = [0u64; SPARSE_PART_MAX_GRANULES * 16];
     let np = coalesce_prefetch_pages(&ranges[..nr], SIFT_PF_MAX_GAP_PAGES, &mut pages);
-    if np < SIFT_PF_MIN_PAGES {
+    if np < MIN_PREFETCH_PAGES {
         return Ok(());
     }
     let mut op = CScanOp {

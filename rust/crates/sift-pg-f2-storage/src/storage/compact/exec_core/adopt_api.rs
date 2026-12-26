@@ -23,7 +23,7 @@ use crate::f2::storage::abi::structs::CSiftPartSpec;
 use crate::f2::storage::abi::structs::{CSiftPart, CSiftPartDesc};
 use crate::f2::storage::common::{err_from_buf, invalid_err};
 use crate::f2::storage::compact::exec::{CSiftCompactDeletes, CSiftDv, CSiftDvGran};
-use crate::f2::storage::compact::exec_core::ext::{
+use crate::f2::storage::compact::exec_core::part_io::{
     sift_compact_open_input, sift_compact_release_outputs_dv,
 };
 use crate::f2::storage::l0::del_ops::delete::sift_del_locate;

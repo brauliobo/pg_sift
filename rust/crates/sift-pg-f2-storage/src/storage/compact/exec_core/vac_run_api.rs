@@ -80,7 +80,7 @@ pub(crate) const SIFT_F2_VACUUM_MERGE_ALL: c_int = 3;
 pub(crate) use crate::abi::consts::SIFT_JOB_VACUUM;
 pub(crate) const SIFT_PHASE_WRITE: c_int = 2;
 pub(crate) const SIFT_PHASE_RELOCATE: c_int = 3;
-pub(crate) const SIFT_PHASE_TRUNCATE: c_int = 4;
+pub(crate) const TRUNCATE_PHASE: c_int = 4;
 pub(crate) use crate::f2::storage::abi::consts::SIFT_SLAB_DUE;
 pub(crate) const SIFT_COL_DELTA_FOLD_MIN_PAGES: u32 = 4;
 pub(crate) use crate::f2::storage::abi::consts::SIFT_COL_DELTA_FOLD_MAX_PAGES;

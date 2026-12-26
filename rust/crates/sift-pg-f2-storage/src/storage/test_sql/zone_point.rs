@@ -505,9 +505,9 @@ pub fn sql_s55_point_dir(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
     const UUIDKEY: usize = 7;
     const PAIR_A: usize = 8;
     const PAIR_B: usize = 9;
-    const NCOLS: usize = 10;
+    const ZONE_TEST_COLUMNS: usize = 10;
 
-    let mut vals: Vec<Vec<i64>> = (0..NCOLS).map(|_| vec![0i64; nu]).collect();
+    let mut vals: Vec<Vec<i64>> = (0..ZONE_TEST_COLUMNS).map(|_| vec![0i64; nu]).collect();
     let mut nulls = vec![false; nu];
     let none = vec![false; nu];
     let mut tags = vec![0u8; nu];
@@ -541,8 +541,8 @@ pub fn sql_s55_point_dir(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
     let uuidp: Vec<*const c_char> = uuid_buf.iter().map(|b| b.as_ptr().cast()).collect();
 
     // SAFETY: `CSiftColIn` is a C POD struct.
-    let mut cols: [CSiftColIn; NCOLS] = unsafe { zeroed() };
-    for c in 0..NCOLS {
+    let mut cols: [CSiftColIn; ZONE_TEST_COLUMNS] = unsafe { zeroed() };
+    for c in 0..ZONE_TEST_COLUMNS {
         cols[c].kind = SIFT_CELL_INT as i32;
         cols[c].i = vals[c].as_ptr();
         cols[c].isnull = if c == NULLY {
@@ -578,7 +578,7 @@ pub fn sql_s55_point_dir(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
     // SAFETY: `CF2tRows` is a C POD struct.
     let mut rows: CF2tRows = unsafe { zeroed() };
     rows.nrows = n;
-    rows.ncols = NCOLS as c_int;
+    rows.ncols = ZONE_TEST_COLUMNS as c_int;
     rows.cols = cols.as_ptr();
     rows.time_col = (1 + TIMELIKE) as c_int;
     rows.sort_cols = sort_cols.as_ptr();

@@ -40,11 +40,11 @@ use super::plan_api::sift_compact_plan_chained_cut;
 use super::vac_maint_api::{sift_f2_compact_policy, sift_f2_l0_crowded};
 use super::vac_run_api::{sift_f2_fold_due_raw, sift_f2_vac_output_budget};
 
-const SIFT_MK_BUILD: c_int = 14;
+const BUILD_REQUEST_KIND: c_int = 14;
 use crate::f2::storage::abi::consts::{SIFT_MK_L0_SETTLE, SIFT_MK_TAIL_SHRINK};
 
 use crate::abi::consts::SIFT_MAINT_TIER_DEFAULT;
-use crate::f2::consts::SIFT_MK_DERIVED_REFRESH;
+use crate::f2::consts::DERIVED_REFRESH_KIND;
 use crate::f2::storage::abi::consts::{SIFT_COMPACT_FOREGROUND, SIFT_COMPACT_LIGHT};
 const SIFT_COMPACT_FOLD_DELTA: u8 = 1 << 0;
 const SIFT_COMPACT_REWRITE_DEAD: u8 = 1 << 1;
@@ -52,10 +52,10 @@ const SIFT_COMPACT_SETTLE_L0: u8 = 1 << 2;
 use crate::f2::storage::abi::consts::{
     SIFT_CDLA_DIRTY_TIME0, SIFT_CDLA_DIRTY_TIME1, SIFT_PARTENTRY_HAS_COL_DELTA,
 };
-const SIFT_STAT_MAINT_ASKS: c_int = 12;
-const SIFT_ENQ_QUEUED: c_int = 0;
-const SIFT_ENQ_UPGRADED: c_int = 2;
-const SIFT_ENQ_EVICTED: c_int = 3;
+const MAINT_REQUEST_STAT: c_int = 12;
+const REQUEST_QUEUED: c_int = 0;
+const REQUEST_UPGRADED: c_int = 2;
+const REQUEST_EVICTED: c_int = 3;
 
 /// C-ABI mirror of `SiftRefreshPolicy` (`src/core/maint/refresh.h`, 32 bytes).
 #[repr(C)]
@@ -72,7 +72,7 @@ pub struct CSiftRefreshPolicy {
 /// C-ABI mirror of `SiftMaintReq` (`src/core/maint/maint.h`, 104 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
-pub struct CSiftMaintReq {
+pub struct CVacuumMaintRequest {
     pub db: u32,
     pub rel: u32,
     pub kind: c_int,
@@ -90,7 +90,7 @@ pub struct CSiftMaintReq {
 }
 
 const _: () = assert!(size_of::<CSiftRefreshPolicy>() == 32);
-const _: () = assert!(size_of::<CSiftMaintReq>() == 104);
+const _: () = assert!(size_of::<CVacuumMaintRequest>() == 104);
 
 #[derive(Default)]
 struct PressureCache {
@@ -119,7 +119,7 @@ use super::rust_deps::sift_plan_cache_directory;
 /// Replaces `sift_w14_maint_enq_one_try` directly in Rust.
 ///
 /// # Safety
-/// `req_p` points to a mutable `CSiftMaintReq`.
+/// `req_p` points to a mutable `CVacuumMaintRequest`.
 pub(crate) unsafe fn vac_maint_enq_one_try(
     req_p: *mut c_void,
     kind: c_int,
@@ -129,7 +129,7 @@ pub(crate) unsafe fn vac_maint_enq_one_try(
     // SAFETY: enqueues one maintenance request under `pg_try`.
     unsafe {
         pg_try_void(move || {
-            let req = req_p.cast::<CSiftMaintReq>();
+            let req = req_p.cast::<CVacuumMaintRequest>();
             if kind == SIFT_MK_TAIL_SHRINK && sift_maint_standby_blocks_tail() {
                 sift_maint_note_tail_deferred(db);
             } else {
@@ -137,8 +137,8 @@ pub(crate) unsafe fn vac_maint_enq_one_try(
                     (*req).prepared_xid = sift_f2v_top_xid();
                 }
                 let res = sift_maint_enqueue_here(req.cast()) as c_int;
-                if res == SIFT_ENQ_QUEUED || res == SIFT_ENQ_UPGRADED || res == SIFT_ENQ_EVICTED {
-                    sift_f2v_stat_add(SIFT_STAT_MAINT_ASKS, 1);
+                if res == REQUEST_QUEUED || res == REQUEST_UPGRADED || res == REQUEST_EVICTED {
+                    sift_f2v_stat_add(MAINT_REQUEST_STAT, 1);
                 }
             }
         })
@@ -177,7 +177,7 @@ unsafe extern "C" fn ask_queue_cb(event: c_int, _arg: *mut c_void) {
     }
 }
 
-unsafe fn maint_request_opts(rel: *mut c_void, req: CSiftMaintReq) -> bool {
+unsafe fn maint_request_opts(rel: *mut c_void, req: CVacuumMaintRequest) -> bool {
     // SAFETY: zero live `Drop` locals across `pg_rs_call_out`.
     unsafe {
         let chk = sift_f2v_req_check(rel, req.kind);
@@ -211,17 +211,17 @@ unsafe fn maint_request_opts(rel: *mut c_void, req: CSiftMaintReq) -> bool {
                 req.kind,
                 req.part_id,
                 (&raw const req).cast(),
-                size_of::<CSiftMaintReq>(),
+                size_of::<CVacuumMaintRequest>(),
                 ins,
                 eb,
             )
         });
         if inserted {
-            let dst = pg_alloc(cx, size_of::<CSiftMaintReq>(), false);
+            let dst = pg_alloc(cx, size_of::<CVacuumMaintRequest>(), false);
             ptr::copy_nonoverlapping(
                 (&raw const req).cast::<u8>(),
                 dst,
-                size_of::<CSiftMaintReq>(),
+                size_of::<CVacuumMaintRequest>(),
             );
         }
         true
@@ -234,12 +234,12 @@ unsafe fn init_maint_req(
     tier: c_int,
     part_id: u64,
     key_lo: *const u8,
-) -> CSiftMaintReq {
-    // SAFETY: initializes `CSiftMaintReq` with `(MyDatabaseId, relid)` and optional `key_lo`.
+) -> CVacuumMaintRequest {
+    // SAFETY: initializes `CVacuumMaintRequest` with `(MyDatabaseId, relid)` and optional `key_lo`.
     unsafe {
         let (mut db, mut relid) = (0u32, 0u32);
         sift_f2v_my_db_rel(rel, &mut db, &mut relid);
-        let mut req: CSiftMaintReq = zeroed();
+        let mut req: CVacuumMaintRequest = zeroed();
         req.db = db;
         req.rel = relid;
         req.kind = kind;
@@ -265,7 +265,7 @@ pub(crate) unsafe fn sift_f2_vac_request_parts(
     wake_backoff: bool,
     horizon: u64,
 ) -> bool {
-    // SAFETY: populates `CSiftMaintReq` and pushes onto per-xact queue.
+    // SAFETY: populates `CVacuumMaintRequest` and pushes onto per-xact queue.
     unsafe {
         let mut req = init_maint_req(
             rel,
@@ -288,15 +288,15 @@ unsafe fn queue_refresh_inner(
     urgency: u32,
     wake: bool,
 ) {
-    // SAFETY: populates `SIFT_MK_DERIVED_REFRESH` request.
+    // SAFETY: populates `DERIVED_REFRESH_KIND` request.
     unsafe {
         policy.base = base;
         let (mut db, mut relid) = (0u32, 0u32);
         sift_f2v_my_db_rel(index, &mut db, &mut relid);
-        let mut req: CSiftMaintReq = zeroed();
+        let mut req: CVacuumMaintRequest = zeroed();
         req.db = db;
         req.rel = relid;
-        req.kind = SIFT_MK_DERIVED_REFRESH;
+        req.kind = DERIVED_REFRESH_KIND;
         req.tier = SIFT_MAINT_TIER_DEFAULT;
         req.urgency = urgency;
         req.wake_backoff = wake;
@@ -543,7 +543,7 @@ pub unsafe fn sift_f2_vac_plan_partition(
             let (mut db, mut relid) = (0u32, 0u32);
             sift_f2v_my_db_rel(rel, &mut db, &mut relid);
             let now = sift_f2v_now_us();
-            let built = sift_maint_last_run(relid, SIFT_MK_BUILD as u32);
+            let built = sift_maint_last_run(relid, BUILD_REQUEST_KIND as u32);
             let defer = pg_rs_call_out(rel, false, |d_out, eb| {
                 sift_rs_vac_defer_l2_tiered(
                     (*e).total_bytes,

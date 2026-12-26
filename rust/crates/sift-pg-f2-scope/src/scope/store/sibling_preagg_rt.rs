@@ -35,9 +35,8 @@ use super::state_extra::{
 };
 use super::structs::{CScopeParts, CScopeSlot};
 
-#[path = "sibling_preagg_rt_b.rs"]
-mod b;
-pub(crate) use self::b::*;
+mod sibling_cube_fold;
+pub(crate) use self::sibling_cube_fold::*;
 
 pub(super) use crate::f2::scope::common::{
     SIFT_F2S_VIEW_NEW, SIFT_SCOPE_DIM_DICT_UNSEEN, SIFT_SCOPE_DIMS_CAP, SIFT_SCOPE_L1_CAP,
@@ -80,7 +79,7 @@ pub(crate) use sift_pg_f2_storage::storage::preagg::v2_wire::CPreaggPart;
 /// Exact C ABI mirror of `SiftPreaggGran` (96 bytes).
 pub(super) use crate::shared::CPreaggGran;
 
-pub(crate) use super::w6_structs::CDerivedRecord;
+pub(crate) use super::store_abi::CDerivedRecord;
 
 const _: () = {
     assert!(size_of::<CPreaggCubeFull>() == 152);

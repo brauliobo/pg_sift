@@ -91,7 +91,7 @@ use crate::f2::storage::build::hooks::{
     sift_f2d_key_span_capacity, sift_f2d_manifest_overlaps, sift_f2d_part_key_marks_try,
     sift_f2d_spec_int_keys,
 };
-use crate::f2::storage::build::hooks_c::{
+use crate::f2::storage::build::metadata_hooks::{
     sift_f2d_key_bound_image, sift_f2d_key_trusted_gen_try, sift_f2d_mf_leaf_search,
     sift_f2d_pack_prefix, sift_f2d_row_key_prefix_next,
 };
@@ -673,5 +673,7 @@ pub unsafe extern "C" fn sift_f2_part_overlaps(d: *const c_void, ks: *const CF2K
     false
 }
 
-pub mod ext;
-pub use ext::*;
+pub mod time_bounds;
+pub use time_bounds::*;
+
+pub use time_bounds as ext;
