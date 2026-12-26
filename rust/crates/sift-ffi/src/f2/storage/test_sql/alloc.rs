@@ -14,8 +14,9 @@ use sift_f2_wire::caps::SIFT_ROCOMPAT_META_INLINE;
 use sift_host::SiftError;
 
 use crate::f2::manifest::fsm_release_guard::{
-    CSiftUncommittedGuard, sift_rs_uncommitted_guard_track_extents, sift_uncommitted_guard_disarm,
-    sift_uncommitted_guard_init,
+    CSiftUncommittedGuard, sift_rs_uncommitted_guard_alloc_meta,
+    sift_rs_uncommitted_guard_track_extents, sift_uncommitted_guard_abort_quiet,
+    sift_uncommitted_guard_disarm, sift_uncommitted_guard_init,
 };
 use crate::f2::manifest::fsm_shrink::{CSiftTailShrinkResult, sift_rs_fsm_tail_shrink};
 use crate::f2::manifest::slab_reclaim_api::CAtomicFsmRecycleCounters;
@@ -203,6 +204,27 @@ pub fn sql_f2_release_retry(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
     // SAFETY: always disarm guard on exit.
     unsafe { sift_uncommitted_guard_disarm(&mut *guard) };
     res?;
+    Ok(SqlRet::Void)
+}
+
+pub fn sql_f2_release_uncommitted(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
+    let rel = RelGuard::open_index(fcinfo, LOCK_ROW_EXCL, LOCK_NO)?;
+    // SAFETY: `CSiftUncommittedGuard` is POD.
+    let mut guard: Box<CSiftUncommittedGuard> = Box::new(unsafe { zeroed() });
+    // SAFETY: `sift_uncommitted_guard_init` initializes `guard`.
+    unsafe { sift_uncommitted_guard_init(&mut *guard, rel.raw()) };
+    let mut eb = SiftErrBuf::zeroed();
+    let mut blk = INVALID_BLOCK_NUMBER;
+    let st = (0..arg_i32(fcinfo, 1)?).fold(sift_abi::SiftStatus::Ok, |st, _| match st {
+        // SAFETY: `guard` is armed and `blk` is writable.
+        sift_abi::SiftStatus::Ok => unsafe {
+            sift_rs_uncommitted_guard_alloc_meta(&mut *guard, rel.raw(), &mut blk, &mut eb)
+        },
+        failed => failed,
+    });
+    // SAFETY: releases every tracked page and frees the guard's array.
+    unsafe { sift_uncommitted_guard_abort_quiet(&mut *guard) };
+    check_st(st, &eb)?;
     Ok(SqlRet::Void)
 }
 

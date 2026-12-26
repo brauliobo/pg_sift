@@ -241,7 +241,6 @@ fn release_unpublished_batch(
     let root_buf = read_root_inner(rel, BUFFER_LOCK_EXCLUSIVE)?;
     let root = x.register_owned(root_buf, 0)?;
     while i >= 0 && x.raw.n < MAX_GENERIC_XLOG_PAGES {
-        off = 0;
         let ext = if single_blocks {
             CSiftExtent {
                 start: unsafe { *blocks.add(i as usize) },
@@ -274,6 +273,7 @@ fn release_unpublished_batch(
         if off < ext.nblocks {
             break;
         }
+        off = 0;
         i -= 1;
     }
     if i + 1 == unsafe { *count } && off == 0 {

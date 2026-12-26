@@ -66,6 +66,11 @@ SELECT (sift._test_f2_alloc('r4_idx', 5)).start IS NOT NULL AS leaked_ok;
 SELECT sift._test_f2_sweep('r4_idx') = 5 AS sweep_freed_5;
 SELECT count(*) = 0 AS clean_after_sweep FROM sift.check('r4_idx', true);
 
+-- 5. Unwinding a guard whose extents outgrew its inline array releases every page and nothing next to the array
+SELECT sift._test_f2_release_uncommitted('r4_idx', 40);
+SELECT sift._test_f2_sweep('r4_idx') = 0 AS unwound_leaves_no_orphan;
+SELECT count(*) = 0 AS clean_after_unwind FROM sift.check('r4_idx', true);
+
 DROP TABLE r4_t, r4_tbl;
 RESET sift.async_maintenance;
 DROP EXTENSION pg_sift_test;

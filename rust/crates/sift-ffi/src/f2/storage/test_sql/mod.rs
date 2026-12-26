@@ -177,6 +177,7 @@ fn dispatch_sql(id: i32, fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
         143 => format_vis_zone::sql_zone_verdict_i8(fcinfo),
         144 => format_vis_zone::sql_zone_dump(fcinfo),
         145 => format_vis_zone::sql_zone_census(fcinfo),
+        146 => alloc::sql_f2_release_uncommitted(fcinfo),
         _ => Err(err_msg(format!("unknown f2 test SQL id {id}"))),
     }
 }

@@ -698,4 +698,5 @@ F2T_D(sift_test_zone_verdict_f8, 142)
 F2T_D(sift_test_zone_verdict_i8, 143)
 F2T_D(sift_test_f2_zone_dump, 144)
 F2T_D(sift_test_f2_zone_census, 145)
+F2T_D(sift_test_f2_release_uncommitted, 146)
 #endif							/* SIFT_TESTING */
