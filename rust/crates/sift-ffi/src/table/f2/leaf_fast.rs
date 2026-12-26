@@ -89,7 +89,7 @@ unsafe extern "C" {
     static sift_test_vacuum_batch_bytes: c_int;
 
     fn RecoveryInProgress() -> bool;
-    fn ActiveSnapshotSet() -> bool;
+    pub(crate) fn ActiveSnapshotSet() -> bool;
     fn GetOldestMultiXactId() -> u32;
     fn CheckForSerializableConflictOut(rel: *mut c_void, xid: u32, snap: *mut c_void);
     fn SetCurrentStatementStartTimestamp();

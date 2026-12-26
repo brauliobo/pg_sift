@@ -6,8 +6,10 @@ use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::guard::host_try;
 use crate::unnest_pg::abi::{CLit, CSiftAggCol, CSiftAggSpec};
+pub(crate) use crate::unnest_pg::host_ap::{
+    ast_op, cat_op, exec_op, list_op, node_inspect_hint, plan_op,
+};
 pub(crate) use crate::unnest_pg::host_plan::*;
 
 /* Normalized node tags returned by `sift_pg_un_node_inspect`. */
@@ -100,66 +102,9 @@ impl Default for SiftUnPgReq {
     }
 }
 
-unsafe extern "C" {
-    fn sift_pg_un_node_inspect(
-        node_ptr: *const c_void,
-        hint: u32,
-        out: *mut SiftUnPgNode,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_pg_un_list_op(op: u32, r: *mut SiftUnPgReq, err: *mut SiftErrBuf) -> SiftStatus;
-    fn sift_pg_un_ast_op(op: u32, r: *mut SiftUnPgReq, err: *mut SiftErrBuf) -> SiftStatus;
-    fn sift_pg_un_cat_op(op: u32, r: *mut SiftUnPgReq, err: *mut SiftErrBuf) -> SiftStatus;
-    fn sift_pg_un_plan_op(op: u32, r: *mut SiftUnPgReq, err: *mut SiftErrBuf) -> SiftStatus;
-    fn sift_pg_un_exec_op(op: u32, r: *mut SiftUnPgReq, err: *mut SiftErrBuf) -> SiftStatus;
-}
-
 #[inline]
 pub(crate) fn node_inspect(n: *const c_void) -> Result<SiftUnPgNode, SiftError> {
     node_inspect_hint(n, 0)
-}
-
-#[inline]
-pub(crate) fn node_inspect_hint(n: *const c_void, hint: u32) -> Result<SiftUnPgNode, SiftError> {
-    let mut out = SiftUnPgNode::default();
-    // SAFETY: `sift_pg_un_node_inspect` runs under `SIFT_HOST_TRY`.
-    host_try(|eb| unsafe { sift_pg_un_node_inspect(n, hint, &mut out, eb) })?;
-    Ok(out)
-}
-
-#[inline]
-pub(crate) fn list_op(op: u32, mut r: SiftUnPgReq) -> Result<SiftUnPgReq, SiftError> {
-    // SAFETY: `sift_pg_un_list_op` runs under `SIFT_HOST_TRY`.
-    host_try(|eb| unsafe { sift_pg_un_list_op(op, &mut r, eb) })?;
-    Ok(r)
-}
-
-#[inline]
-pub(crate) fn ast_op(op: u32, mut r: SiftUnPgReq) -> Result<SiftUnPgReq, SiftError> {
-    // SAFETY: `sift_pg_un_ast_op` runs under `SIFT_HOST_TRY`.
-    host_try(|eb| unsafe { sift_pg_un_ast_op(op, &mut r, eb) })?;
-    Ok(r)
-}
-
-#[inline]
-pub(crate) fn cat_op(op: u32, mut r: SiftUnPgReq) -> Result<SiftUnPgReq, SiftError> {
-    // SAFETY: `sift_pg_un_cat_op` runs under `SIFT_HOST_TRY`.
-    host_try(|eb| unsafe { sift_pg_un_cat_op(op, &mut r, eb) })?;
-    Ok(r)
-}
-
-#[inline]
-pub(crate) fn plan_op(op: u32, mut r: SiftUnPgReq) -> Result<SiftUnPgReq, SiftError> {
-    // SAFETY: `sift_pg_un_plan_op` runs under `SIFT_HOST_TRY`.
-    host_try(|eb| unsafe { sift_pg_un_plan_op(op, &mut r, eb) })?;
-    Ok(r)
-}
-
-#[inline]
-pub(crate) fn exec_op(op: u32, mut r: SiftUnPgReq) -> Result<SiftUnPgReq, SiftError> {
-    // SAFETY: `sift_pg_un_exec_op` runs under `SIFT_HOST_TRY`.
-    host_try(|eb| unsafe { sift_pg_un_exec_op(op, &mut r, eb) })?;
-    Ok(r)
 }
 
 /* ---- List & Bitmapset convenience wrappers ---- */

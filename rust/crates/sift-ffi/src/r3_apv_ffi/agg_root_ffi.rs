@@ -102,11 +102,7 @@ pub(crate) fn builtin_cache_store(slot_idx: usize, entry: BuiltinProcEntry) {
 ///
 /// # Safety
 /// `nan` and `mask` must cover `ceil(n_raw / 64)` readable `u64` words when non-null.
-pub(crate) unsafe fn sift_rs_mask_has_nan(
-    nan: *const u64,
-    mask: *const u64,
-    n_raw: u16,
-) -> bool {
+pub(crate) unsafe fn sift_rs_mask_has_nan(nan: *const u64, mask: *const u64, n_raw: u16) -> bool {
     if nan.is_null() || mask.is_null() {
         return false;
     }

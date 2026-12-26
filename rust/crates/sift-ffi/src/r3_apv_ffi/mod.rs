@@ -58,6 +58,8 @@ pub mod par_win;
 #[cfg(feature = "host-pg")]
 pub mod pipe_ffi;
 #[cfg(feature = "host-pg")]
+mod s1_ap;
+#[cfg(feature = "host-pg")]
 pub mod s1_exports;
 pub mod s1_expr;
 pub mod s1_filter;

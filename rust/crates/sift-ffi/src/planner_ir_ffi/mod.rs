@@ -49,9 +49,13 @@ pub mod pl_cte_dispatch;
 #[cfg(feature = "host-pg")]
 pub mod pl_cte_engines;
 #[cfg(feature = "host-pg")]
+pub mod pl_cte_exports;
+#[cfg(feature = "host-pg")]
 pub mod pl_cte_lateral;
 #[cfg(feature = "host-pg")]
 pub mod pl_cte_leaf;
+#[cfg(feature = "host-pg")]
+pub mod pl_cte_leaf_ap;
 #[cfg(feature = "host-pg")]
 pub mod pl_cte_left;
 #[cfg(feature = "host-pg")]

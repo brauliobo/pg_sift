@@ -15,7 +15,9 @@ use sift_host::SiftError;
 use crate::agg_exec_f2_ffi::expr_str::{CSiftAggCol, CSiftAggDerive, CSiftVxOut};
 use crate::agg_exec_f2_ffi::{CSiftBatchSel, CSiftVec, SVEC_DATUM, SVEC_I64, SVEC_STRVIEW};
 use crate::r3_aex_ffi::agg_abi::{CSiftAggExt, CSiftAggSpec};
-use crate::r3_core_ffi::expr_eval_ffi::{CSiftAggPgExpr, CSiftAggPgIn, MAX_COLS, expr_eval_dispatch};
+use crate::r3_core_ffi::expr_eval_ffi::{
+    CSiftAggPgExpr, CSiftAggPgIn, MAX_COLS, expr_eval_dispatch,
+};
 use crate::r3_core_ffi::expr_num_ffi::{expr_num_derive, expr_num_rewrite};
 use crate::r3_core_ffi::expr_plan_ffi::expr_plan_run;
 use crate::r3_core_ffi::host_cb::{pg_bool, pg_op, pg_slice};
@@ -190,14 +192,27 @@ fn pgexpr_open_pg(cx: u64, ps: u64, e: u64, xr: &mut CSiftAggPgExpr) -> Result<(
     xr.eval_typlen = (tb & 0xffff) as u16 as i16;
     xr.eval_byval = ((tb >> 16) & 1) != 0;
     if !xr.eval_byval {
-        let rcx = s1_exec_q(1, cx, c"sift expression results".as_ptr() as usize as u64, 0, 0, 4)?[0];
+        let rcx = s1_exec_q(
+            1,
+            cx,
+            c"sift expression results".as_ptr() as usize as u64,
+            0,
+            0,
+            4,
+        )?[0];
         xr.result_cx = rcx as usize as *mut core::ffi::c_void;
     }
     let _ = s1_exec_q(1, old, 0, 0, 0, 7)?;
     Ok(())
 }
 
-fn pgexpr_open(cx: u64, ps: u64, e: u64, nin: c_int, pin: *const CSiftAggPgIn) -> Result<u64, SiftError> {
+fn pgexpr_open(
+    cx: u64,
+    ps: u64,
+    e: u64,
+    nin: c_int,
+    pin: *const CSiftAggPgIn,
+) -> Result<u64, SiftError> {
     let xp = s1_exec_q(1, cx, size_of::<CSiftAggPgExpr>() as u64, 0, 0, 1)?[0];
     let x = xp as usize as *mut CSiftAggPgExpr;
     // SAFETY: freshly zero-allocated `CSiftAggPgExpr`.
@@ -231,8 +246,8 @@ fn pgexpr_open(cx: u64, ps: u64, e: u64, nin: c_int, pin: *const CSiftAggPgIn) -
         // SAFETY: `pgx` unused for mode 8 (`cache_ok`).
         && unsafe { expr_plan_run(8, ps, e, 0, false, ptr::null_mut()) }?.2
     {
-        let vc_ptr = s1_exec_q(1, cx, size_of::<CSiftValCache>() as u64, 0, 0, 1)?[0]
-            as usize as *mut CSiftValCache;
+        let vc_ptr = s1_exec_q(1, cx, size_of::<CSiftValCache>() as u64, 0, 0, 1)?[0] as usize
+            as *mut CSiftValCache;
         let ccx = s1_exec_q(1, cx, c"sift expr cache".as_ptr() as usize as u64, 0, 0, 4)?[0];
         let slots_bytes = (VAL_CACHE_INIT_CAP * size_of::<CSiftValSlot>()) as u64;
         let slots = s1_exec_q(1, ccx, slots_bytes, 0, 0, 1)?[0] as usize as *mut CSiftValSlot;
@@ -367,7 +382,12 @@ struct RenumCtx {
     vars: u64,
 }
 
-pub(crate) fn pgexpr_renumber(e: u64, relid: u64, elem_relid: u64, vars: u64) -> Result<u64, SiftError> {
+pub(crate) fn pgexpr_renumber(
+    e: u64,
+    relid: u64,
+    elem_relid: u64,
+    vars: u64,
+) -> Result<u64, SiftError> {
     if e == 0 {
         return Ok(0);
     }
@@ -397,7 +417,8 @@ fn renum_step(n: u64, ctx: &RenumCtx) -> Result<u64, SiftError> {
                 }
             }
             return Err(SiftError::InvalidParam {
-                msg: "a column of an expression of the aggregate scan is not among its inputs".into(),
+                msg: "a column of an expression of the aggregate scan is not among its inputs"
+                    .into(),
             });
         }
     }
@@ -426,7 +447,10 @@ fn vn_rewrite_aggs(expr: u64, rewrite: bool) -> Result<u64, SiftError> {
         return Ok(expr);
     }
     let tag = pg_op(9, expr, 0, 0)?;
-    if tag == TAG_VAR || tag == TAG_CONST || (tag == TAG_AGGREF && aggref_is_plain_var_or_star(expr)?) {
+    if tag == TAG_VAR
+        || tag == TAG_CONST
+        || (tag == TAG_AGGREF && aggref_is_plain_var_or_star(expr)?)
+    {
         return Ok(expr);
     }
     let m3 = num_mut_step(expr, 3)?;
@@ -443,7 +467,8 @@ pub(crate) fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
         // 21: sift_agg_case_count_pred(e, sum, res_out)
         21 => {
             // SAFETY: `pgx` unused for mode 2.
-            let (pred, res, _) = unsafe { expr_plan_run(2, r.a[0], 0, 0, r.i[0] != 0, ptr::null_mut()) }?;
+            let (pred, res, _) =
+                unsafe { expr_plan_run(2, r.a[0], 0, 0, r.i[0] != 0, ptr::null_mut()) }?;
             r.out[0] = pred;
             r.out[1] = res;
         }
@@ -455,12 +480,15 @@ pub(crate) fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
         // 23: sift_agg_pgexpr_plan_ok[_bound](root, e, bound)
         23 => {
             // SAFETY: `pgx` unused for mode 4.
-            r.out[0] = u64::from(unsafe { expr_plan_run(4, r.a[0], r.a[1], 0, r.i[0] != 0, ptr::null_mut()) }?.2);
+            r.out[0] = u64::from(
+                unsafe { expr_plan_run(4, r.a[0], r.a[1], 0, r.i[0] != 0, ptr::null_mut()) }?.2,
+            );
         }
         // 24: sift_agg_pgexpr_vars(e, relid, elem_relid) -> out[0]=ok, out[1]=vars
         24 => {
             // SAFETY: `pgx` unused for mode 5.
-            let (vl, _, ok) = unsafe { expr_plan_run(5, r.a[0], r.a[1], r.a[2], false, ptr::null_mut()) }?;
+            let (vl, _, ok) =
+                unsafe { expr_plan_run(5, r.a[0], r.a[1], r.a[2], false, ptr::null_mut()) }?;
             r.out[0] = u64::from(ok);
             r.out[1] = vl;
         }
@@ -482,7 +510,8 @@ pub(crate) fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                 return Ok(());
             }
             // SAFETY: `pgx` unused for mode 5.
-            let (vars, _, vok) = unsafe { expr_plan_run(5, e, relid, elem_relid, false, ptr::null_mut()) }?;
+            let (vars, _, vok) =
+                unsafe { expr_plan_run(5, e, relid, elem_relid, false, ptr::null_mut()) }?;
             if !vok || (vars == 0 && needs_col) {
                 r.out[0] = 0;
                 return Ok(());
@@ -497,7 +526,14 @@ pub(crate) fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                 let v = pg_op(2, vars, 0, i)?;
                 // SAFETY: zero-init `CSiftAggCol`.
                 let mut col: CSiftAggCol = unsafe { core::mem::zeroed() };
-                let res = s1_ast_q(20, rs, v, (&mut col as *mut CSiftAggCol) as usize as u64, 0, 1)?;
+                let res = s1_ast_q(
+                    20,
+                    rs,
+                    v,
+                    (&mut col as *mut CSiftAggCol) as usize as u64,
+                    0,
+                    1,
+                )?;
                 if res[0] == 0 {
                     r.out[0] = 0;
                     return Ok(());
@@ -770,7 +806,9 @@ pub(crate) fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
         // 43: sift_agg_has_float_sum_avg(spec)
         43 => {
             // SAFETY: valid `spec`.
-            if unsafe { sift_rs_has_float_sum_avg_native(r.a[0] as usize as *const core::ffi::c_void) } {
+            if unsafe {
+                sift_rs_has_float_sum_avg_native(r.a[0] as usize as *const core::ffi::c_void)
+            } {
                 r.out[0] = 1;
                 return Ok(());
             }
@@ -785,7 +823,10 @@ pub(crate) fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
             for i in 0..n {
                 let a = pg_op(2, list, 0, i)?;
                 let fnoid = pg_op(16, a, 0, 0)? as u32;
-                if matches!(fnoid, F_SUM_FLOAT4 | F_SUM_FLOAT8 | F_AVG_FLOAT4 | F_AVG_FLOAT8) {
+                if matches!(
+                    fnoid,
+                    F_SUM_FLOAT4 | F_SUM_FLOAT8 | F_AVG_FLOAT4 | F_AVG_FLOAT8
+                ) {
                     r.out[0] = 1;
                     return Ok(());
                 }
@@ -902,7 +943,11 @@ pub(crate) fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
             for i in 0..n {
                 let e = pg_op(2, exprs, 0, i)?;
                 let sgref = s1_ast_6(21, [target, 0, 0, 0, 0, 0], 6, i)?[0];
-                out_nodes.push(if sgref != 0 { e } else { vn_rewrite_aggs(e, rewrite)? });
+                out_nodes.push(if sgref != 0 {
+                    e
+                } else {
+                    vn_rewrite_aggs(e, rewrite)?
+                });
             }
             r.out[0] = pg_slice(1, 0, 0, 0, &out_nodes, &[])?;
         }

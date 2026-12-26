@@ -8,6 +8,7 @@ pub mod abi;
 pub mod ast_helpers;
 pub mod flat_rewrite;
 pub mod host;
+pub mod host_ap;
 pub mod ir_host;
 pub mod part;
 pub mod part_sig;

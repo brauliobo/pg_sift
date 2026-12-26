@@ -38,11 +38,11 @@ use crate::unnest_pg::abi::{
 };
 
 unsafe extern "C" {
-    fn ExecStoreAllNullTuple(slot: *mut c_void) -> *mut c_void;
-    fn get_collation_isdeterministic(collid: u32) -> bool;
+    pub(crate) fn ExecStoreAllNullTuple(slot: *mut c_void) -> *mut c_void;
+    pub(crate) fn get_collation_isdeterministic(collid: u32) -> bool;
     fn sift_agg_two_shared_savings(dims: *mut c_void) -> f64;
     fn sift_agg_two_dim_cost(dims: *mut c_void) -> f64;
-    fn func_parallel(funcid: u32) -> core::ffi::c_char;
+    pub(crate) fn func_parallel(funcid: u32) -> core::ffi::c_char;
     fn get_op_hash_functions(opno: u32, lhs: *mut u32, rhs: *mut u32) -> bool;
     fn get_compatible_hash_operators(opno: u32, lhs: *mut u32, rhs: *mut u32) -> bool;
     fn lookup_type_cache(typid: u32, flags: c_int) -> *mut c_void;

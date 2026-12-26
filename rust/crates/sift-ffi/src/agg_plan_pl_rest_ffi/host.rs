@@ -16,24 +16,9 @@ use crate::agg_exec_f2_ffi::expr_str::{CSiftAggCol, CSiftAggDerive};
 pub(crate) use crate::f2e_f2agg_ffi::map_kmap_ffi::sift_agg_pgexpr_item;
 use crate::r3_aex_ffi::agg_abi::{CSiftAggCall, CSiftAggExt, CSiftAggSpec};
 
+pub(crate) use crate::agg_plan_ffi::ap_host::sift_ap_try_fn;
+
 unsafe extern "C" {
-    pub fn sift_pl_node_get(op: u32, a: u64, b: u64, out: *mut u64);
-    pub fn sift_pl_node_set(op: u32, a: u64, b: u64, c: u64, d: u64);
-    pub fn sift_pl_pg_try(
-        op: u32,
-        a: *const u64,
-        na: c_int,
-        out: *mut u64,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_pl_try_fn(
-        sig: u32,
-        fn_ptr: *mut c_void,
-        a: *const u64,
-        na: c_int,
-        out: *mut u64,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
 
     // External C planner functions — NEVER called directly from Rust; ONLY passed
     // as function pointers into `sift_pl_try_fn` (which runs inside `SIFT_HOST_TRY`)!
@@ -594,37 +579,15 @@ pub fn u2p<T>(u: u64) -> *mut T {
     u as usize as *mut T
 }
 
-#[inline]
-pub fn node_get(op: u32, a: u64, b: u64) -> [u64; 4] {
-    let mut out = [0u64; 4];
-    // SAFETY: `sift_pl_node_get` is pure non-throwing struct read.
-    unsafe { sift_pl_node_get(op, a, b, out.as_mut_ptr()) };
-    out
-}
-
-#[inline]
-pub fn node_set(op: u32, a: u64, b: u64, c: u64, d: u64) {
-    // SAFETY: `sift_pl_node_set` is pure non-throwing struct write.
-    unsafe { sift_pl_node_set(op, a, b, c, d) };
-}
-
-#[inline]
-pub fn pg_try(op: u32, args: &[u64]) -> Result<[u64; 4], SiftError> {
-    let mut out = [0u64; 4];
-    host_try(|eb| {
-        // SAFETY: `sift_pl_pg_try` runs inside `SIFT_HOST_TRY`.
-        unsafe { sift_pl_pg_try(op, args.as_ptr(), args.len() as c_int, out.as_mut_ptr(), eb) }
-    })?;
-    Ok(out)
-}
+pub(crate) use super::host_ap::{node_get, node_set, pg_try};
 
 #[inline]
 pub fn try_fn(sig: u32, fn_ptr: *mut c_void, args: &[u64]) -> Result<[u64; 4], SiftError> {
     let mut out = [0u64; 4];
     host_try(|eb| {
-        // SAFETY: `sift_pl_try_fn` runs inside `SIFT_HOST_TRY`.
+        // SAFETY: `sift_ap_try_fn` runs inside `SIFT_HOST_TRY`.
         unsafe {
-            sift_pl_try_fn(
+            sift_ap_try_fn(
                 sig,
                 fn_ptr,
                 args.as_ptr(),

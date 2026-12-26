@@ -18,6 +18,7 @@ pub mod exists_inits;
 pub mod exists_lookup;
 pub mod exists_plan;
 pub mod host;
+pub mod host_ap;
 pub mod host_plan;
 pub mod jsonb;
 pub mod jsonb_seed;

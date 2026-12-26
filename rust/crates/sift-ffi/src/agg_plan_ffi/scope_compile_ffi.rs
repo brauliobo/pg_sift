@@ -273,12 +273,20 @@ pub(crate) unsafe fn compile_fact_quals_rs(p: *mut CScopePlan) -> bool {
                 }
                 sd_ok
                     || unsafe { sift_agg_scope_compile_dim_qual(p, u2p(clause)) }
-                    || crate::flip6_planner::pb::scope::scope_compile_bin_qual_rs(p.cast(), u2p(clause)).unwrap_or(false)
+                    || crate::flip6_planner::pb::scope::scope_compile_bin_qual_rs(
+                        p.cast(),
+                        u2p(clause),
+                    )
+                    .unwrap_or(false)
             } else {
                 (is_op && compile_window_qual(p, u2p(clause))?)
                     || unsafe { sift_agg_scope_compile_dim_qual(p, u2p(clause)) }
                     || compile_member_cover(p, u2p(clause))?
-                    || crate::flip6_planner::pb::scope::scope_compile_bin_qual_rs(p.cast(), u2p(clause)).unwrap_or(false)
+                    || crate::flip6_planner::pb::scope::scope_compile_bin_qual_rs(
+                        p.cast(),
+                        u2p(clause),
+                    )
+                    .unwrap_or(false)
             };
             if !q_ok {
                 return Ok(());
@@ -391,7 +399,12 @@ unsafe fn compile_groups_rs(p: *mut CScopePlan) -> bool {
                             scope_col_slot(KIND_LOOKUP, slot_idx),
                         );
                     }
-                } else if crate::flip6_planner::pb::scope::scope_compile_bin_band_rs(p.cast(), u2p(g)).unwrap_or(false) {
+                } else if crate::flip6_planner::pb::scope::scope_compile_bin_band_rs(
+                    p.cast(),
+                    u2p(g),
+                )
+                .unwrap_or(false)
+                {
                     unsafe {
                         sift_rs_scope_plan_add_col(p, u2p(g), scope_col_slot(KIND_BIN_BAND, 0));
                     }
@@ -456,7 +469,8 @@ pub(crate) unsafe fn compile_target_rs(
             && (!plan.spec.map_each || unsafe { sift_agg_scope_map_each_finalize(p) })
             && (!plan.spec.list_cube || list_cube_finalize(p)?)
             && unsafe { sift_agg_scope_finalize_lookups(p) }
-            && crate::flip6_planner::pb::scope::scope_finalize_bin_bands_rs(p.cast()).unwrap_or(false)
+            && crate::flip6_planner::pb::scope::scope_finalize_bin_bands_rs(p.cast())
+                .unwrap_or(false)
             && key_count_ok(p, 1)?
             && unsafe { sift_rs_scope_plan_validate_target_plan(p) };
         if !step_ok {

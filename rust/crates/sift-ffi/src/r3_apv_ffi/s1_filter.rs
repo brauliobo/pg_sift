@@ -114,7 +114,14 @@ impl FBuild {
         for i in 0..nf {
             // SAFETY: `i < nf <= SIFT_AGG_MAX_FCOLS`.
             let existing = unsafe { self.fcol.add(i) } as usize as u64;
-            let same = s1_ast_q(21, existing, (&col as *const CSiftAggCol) as usize as u64, 0, 0, 10)?[0];
+            let same = s1_ast_q(
+                21,
+                existing,
+                (&col as *const CSiftAggCol) as usize as u64,
+                0,
+                0,
+                10,
+            )?[0];
             if same != 0 {
                 return Ok(i as c_int);
             }
@@ -330,7 +337,8 @@ impl FBuild {
         let elemtype = (arr_out[2] >> 32) as u32;
         let arr_ptr = arr_out[3];
         let vals_bytes = (n.max(1) * size_of::<CSiftPredValue>()) as u64;
-        let vals_ptr = s1_exec_q(1, self.cx, vals_bytes, 0, 0, 0)?[0] as usize as *mut CSiftPredValue;
+        let vals_ptr =
+            s1_exec_q(1, self.cx, vals_bytes, 0, 0, 0)?[0] as usize as *mut CSiftPredValue;
         p.set.values = vals_ptr;
         p.empty_array = n == 0;
         // SAFETY: `p.vec < *self.nfcols` was validated above.
@@ -403,7 +411,12 @@ impl FBuild {
         Ok(true)
     }
 
-    fn add_pred(&mut self, q: u64, mut grp: c_int, out: &mut CSiftClause) -> Result<bool, SiftError> {
+    fn add_pred(
+        &mut self,
+        q: u64,
+        mut grp: c_int,
+        out: &mut CSiftClause,
+    ) -> Result<bool, SiftError> {
         let tag = pg_op(9, q, 0, 0)?;
         if tag == TAG_BOOLEXPR {
             if (pg_op(14, q, 0, 0)? as u32) != OR_EXPR {
@@ -451,7 +464,9 @@ impl FBuild {
                             let lit = s1_exec_q(1, self.cx, u64::from(pat.len.max(1)), 0, 0, 0)?[0]
                                 as usize as *mut u8;
                             // SAFETY: `pat.bytes` covers `pat.len` and `lit` covers `pat.len.max(1)`.
-                            pred.like = unsafe { sift_like_parse(pat.bytes, pat.len, lit, &mut pred.s.len) };
+                            pred.like = unsafe {
+                                sift_like_parse(pat.bytes, pat.len, lit, &mut pred.s.len)
+                            };
                             let lk = pred.like as u32;
                             if lk == SIFT_LIKE_PREFIX
                                 || lk == SIFT_LIKE_EQUAL
@@ -462,7 +477,12 @@ impl FBuild {
                                 pred.s.bytes = lit;
                                 // SAFETY: `lit` covers `pred.s.len` bytes.
                                 unsafe {
-                                    sift_like_needle_borrow(&mut pred.needle, lit, pred.s.len, false);
+                                    sift_like_needle_borrow(
+                                        &mut pred.needle,
+                                        lit,
+                                        pred.s.len,
+                                        false,
+                                    );
                                 }
                                 pred.vec = self.fcol_idx(a0)?;
                                 ok = pred.vec >= 0;
@@ -674,7 +694,11 @@ pub(crate) fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
             let cw = pg_make_node(1, [aggfilter, arg, 0, 0, 0, 0], -1)?;
             let cw_list = pg_list_op(5, [cw, 0, 0, 0, 0, 0])?;
             let def = pg_make_null_const(ctype, cmod, ccoll)?;
-            let ce = pg_make_node(2, [u64::from(ctype), u64::from(ccoll), cw_list, def, 0, 0], -1)?;
+            let ce = pg_make_node(
+                2,
+                [u64::from(ctype), u64::from(ccoll), cw_list, def, 0, 0],
+                -1,
+            )?;
             // `i1`: bit1=set aggfilter(0), bit5=star->COUNT_ANY+TE(ce), bit4=replace first TE expr with ce
             let flags = if is_star { 2 | 32 } else { 2 | 16 };
             let fnoid = if is_star { 2147u64 } else { 0 };

@@ -128,7 +128,7 @@ unsafe fn write_ptr(base: *mut c_void, off: usize, val: *mut c_void) {
 }
 
 unsafe extern "C" {
-    fn index_endscan(scan: *mut c_void);
+    pub(crate) fn index_endscan(scan: *mut c_void);
 }
 
 use crate::col::am::tramps_c::sift_ixscan_end;

@@ -168,7 +168,12 @@ impl ScopeTopkHost for DirectTopkHost {
 
     fn refuse_why(&mut self) {
         if !self.why.is_null() {
-            crate::flip6_planner::pb::refuse::arm_refused_cstr_rs("scope", AGG_REFUSE_SCOPE, self.why, false);
+            crate::flip6_planner::pb::refuse::arm_refused_cstr_rs(
+                "scope",
+                AGG_REFUSE_SCOPE,
+                self.why,
+                false,
+            );
         }
     }
 }

@@ -60,7 +60,11 @@ pub(crate) fn s1_special_vars() -> Result<(u32, u32, u32), SiftError> {
         return Ok(v);
     }
     let out = s1_ast_6(11, [0; 6], 0, 0)?;
-    let v = ((out[1] & 0xffff_ffff) as u32, (out[1] >> 32) as u32, out[2] as u32);
+    let v = (
+        (out[1] & 0xffff_ffff) as u32,
+        (out[1] >> 32) as u32,
+        out[2] as u32,
+    );
     let _ = VARS.set(v);
     Ok(v)
 }
@@ -75,19 +79,18 @@ pub struct S1Io {
     pub out: [u64; 4],
 }
 
-unsafe extern "C" {
-    fn sift_s1_ast_leaf(op: u32, io: *mut S1Io, err: *mut SiftErrBuf) -> SiftStatus;
-    fn sift_s1_exec_leaf(op: u32, io: *mut S1Io, err: *mut SiftErrBuf) -> SiftStatus;
-}
-
-/// Calls a flat PG AST/Catalog/Planner leaf primitive in `agg_plan_leaf_ast.c`.
+/// Calls a flat PG AST/Catalog/Planner leaf primitive through unified `ap_host`.
 #[inline]
 pub(crate) fn s1_ast(op: u32, io: &mut S1Io) -> Result<u64, SiftError> {
-    host_try(|eb| {
-        // SAFETY: `io` and `eb` are valid writable pointers; leaf wraps PG in `SIFT_HOST_TRY`.
-        unsafe { sift_s1_ast_leaf(op, io as *mut S1Io, eb) }
-    })?;
-    Ok(io.out[0])
+    #[cfg(feature = "host-pg")]
+    {
+        super::s1_ap::s1_ast_ap(op, io)
+    }
+    #[cfg(not(feature = "host-pg"))]
+    {
+        let _ = (op, io);
+        Ok(0)
+    }
 }
 
 /// Convenience helper invoking `s1_ast` with 6 `u64` args and 2 `i64` args.
@@ -116,14 +119,18 @@ pub(crate) fn s1_ast_q(
     s1_ast_6(op, [a0, a1, a2, a3, 0, 0], i0, 0)
 }
 
-/// Calls a flat PG Executor/Slot/Relation/DSM leaf primitive in `agg_plan_leaf_exec.c`.
+/// Calls a flat PG Executor/Slot/Relation/DSM leaf primitive through unified `ap_host`.
 #[inline]
 pub(crate) fn s1_exec(op: u32, io: &mut S1Io) -> Result<u64, SiftError> {
-    host_try(|eb| {
-        // SAFETY: `io` and `eb` are valid writable pointers; leaf wraps PG in `SIFT_HOST_TRY`.
-        unsafe { sift_s1_exec_leaf(op, io as *mut S1Io, eb) }
-    })?;
-    Ok(io.out[0])
+    #[cfg(feature = "host-pg")]
+    {
+        super::s1_ap::s1_exec_ap(op, io)
+    }
+    #[cfg(not(feature = "host-pg"))]
+    {
+        let _ = (op, io);
+        Ok(0)
+    }
 }
 
 /// Convenience helper invoking `s1_exec` with 6 `u64` args and 2 `i64` args.
@@ -211,7 +218,14 @@ pub(crate) fn pg_make_op(
     let nptr = name.map_or(0, |s| s.as_ptr() as usize as u64);
     Ok(s1_ast_6(
         102,
-        [u64::from(opno), u64::from(restype), l, r, u64::from(collid), nptr],
+        [
+            u64::from(opno),
+            u64::from(restype),
+            l,
+            r,
+            u64::from(collid),
+            nptr,
+        ],
         i64::from(lt),
         i64::from(rt),
     )?[0])
@@ -242,29 +256,25 @@ fn run_s1(
     }
 }
 
-macro_rules! s1_ep {
-    ($name:ident, $target:expr) => {
-        /// Per-subsystem Slice 1 C->Rust dispatcher (`SIFT_RS_CALL`-guarded on the C side).
-        ///
-        /// # Safety
-        /// `io` must be a valid writable `S1Io` pointer; `err` null or valid writable `SiftErrBuf`.
-        #[unsafe(no_mangle)]
-        pub unsafe extern "C" fn $name(
-            entry: u32,
-            io: *mut S1Io,
-            err: *mut SiftErrBuf,
-        ) -> SiftStatus {
-            run_s1(entry, io, err, $target)
-        }
-    };
+/// Single unified Slice 1 C->Rust dispatcher (`SIFT_RS_CALL`-guarded on the C side).
+///
+/// # Safety
+/// `io` must be a valid writable `S1Io` pointer; `err` null or valid writable `SiftErrBuf`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_rs_s1_call(
+    entry: u32,
+    io: *mut S1Io,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
+    run_s1(entry, io, err, |e, r| match e {
+        0..=59 => super::s1_expr::dispatch(e, r),
+        60..=89 => crate::r3_agv_ffi::s1_gen::dispatch(e, r),
+        90..=119 => crate::r3_apc_ffi::s1_qual::dispatch(e, r),
+        120..=149 => crate::r3_apc_ffi::s1_qual_jsonb::dispatch(e, r),
+        150..=154 => crate::flip6_planner::star_leaves_ffi::dispatch(e, r),
+        155..=179 => crate::flip6_planner::s1_star_plan::dispatch(e, r),
+        180..=229 => crate::r3_apc_ffi::s1_hybrid_plan::dispatch(e, r),
+        230..=249 => crate::r3_apc_ffi::s1_hybrid_store::dispatch(e, r),
+        _ => crate::r3_apc_ffi::s1_hybrid_exec::dispatch(e, r),
+    })
 }
-
-s1_ep!(sift_rs_s1_expr, super::s1_expr::dispatch);
-s1_ep!(sift_rs_s1_gen, crate::r3_agv_ffi::s1_gen::dispatch);
-s1_ep!(sift_rs_s1_qual, crate::r3_apc_ffi::s1_qual::dispatch);
-s1_ep!(sift_rs_s1_qual_jsonb, crate::r3_apc_ffi::s1_qual_jsonb::dispatch);
-s1_ep!(sift_rs_s1_star_leaves, crate::flip6_planner::star_leaves_ffi::dispatch);
-s1_ep!(sift_rs_s1_star_plan, crate::flip6_planner::s1_star_plan::dispatch);
-s1_ep!(sift_rs_s1_hybrid_plan, crate::r3_apc_ffi::s1_hybrid_plan::dispatch);
-s1_ep!(sift_rs_s1_hybrid_store, crate::r3_apc_ffi::s1_hybrid_store::dispatch);
-s1_ep!(sift_rs_s1_hybrid_exec, crate::r3_apc_ffi::s1_hybrid_exec::dispatch);

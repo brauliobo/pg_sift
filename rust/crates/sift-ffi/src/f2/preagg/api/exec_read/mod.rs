@@ -220,7 +220,7 @@ struct RowBufGroupPatchCtx {
 }
 
 unsafe extern "C" {
-    fn pnstrdup(in_str: *const c_char, len: usize) -> *mut c_char;
+    pub(crate) fn pnstrdup(in_str: *const c_char, len: usize) -> *mut c_char;
 }
 
 #[inline]

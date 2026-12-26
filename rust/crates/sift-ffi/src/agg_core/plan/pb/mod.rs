@@ -17,12 +17,16 @@ pub(crate) mod cost_share;
 pub(crate) mod cte;
 pub(crate) mod cte_alt;
 pub(crate) mod cte_inline;
+#[cfg(feature = "host-pg")]
+pub mod exports;
 pub(crate) mod fuse;
 pub(crate) mod gsets;
 pub(crate) mod join_star;
 pub(crate) mod join_star_ext;
 pub(crate) mod leaf_helpers;
 pub(crate) mod misc;
+#[cfg(feature = "host-pg")]
+mod pb_ap;
 pub(crate) use leaf_helpers::{
     is_widening_int_cast, pb_list_append_int, pb_list_append_oid, pb_list_append_unique_oid,
     pb_op_run, pb_op1, pb_op2, pb_op3, pb_q_i0, pb_q_sub, pb_q0, pb_q1, pb_slice_mut, pb_slice_ro,
@@ -73,15 +77,6 @@ impl Default for SiftPbLeafArgs {
             d: [0.0; 6],
         }
     }
-}
-
-unsafe extern "C" {
-    pub(crate) fn sift_pb_leaf_op(
-        op: u32,
-        a: *mut SiftPbLeafArgs,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub(crate) fn sift_pb_leaf_query(op: u32, a: *mut SiftPbLeafArgs) -> u64;
 }
 
 // ============================================================================
@@ -499,12 +494,28 @@ pub(crate) const TAG_SEQ_SCAN: u64 = 79;
 
 #[inline]
 pub(crate) fn pb_op(op: u32, a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
-    host_try(|eb| unsafe { sift_pb_leaf_op(op, a, eb) })
+    #[cfg(feature = "host-pg")]
+    {
+        pb_ap::pb_op_ap(op, a)
+    }
+    #[cfg(not(feature = "host-pg"))]
+    {
+        let _ = (op, a);
+        Ok(())
+    }
 }
 
 #[inline]
 pub(crate) fn pb_q(op: u32, a: &mut SiftPbLeafArgs) -> u64 {
-    unsafe { sift_pb_leaf_query(op, a) }
+    #[cfg(feature = "host-pg")]
+    {
+        pb_ap::pb_query_ap(op, a)
+    }
+    #[cfg(not(feature = "host-pg"))]
+    {
+        let _ = (op, a);
+        0
+    }
 }
 
 #[inline]

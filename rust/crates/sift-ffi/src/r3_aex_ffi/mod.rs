@@ -74,7 +74,7 @@ pub mod two_join_api;
 #[cfg(feature = "host-pg")]
 pub mod two_ops;
 #[cfg(feature = "host-pg")]
-mod two_ops_exec;
+pub(crate) mod two_ops_exec;
 pub mod two_plan_api;
 pub mod two_plan_ffi;
 pub mod two_preagg_api;

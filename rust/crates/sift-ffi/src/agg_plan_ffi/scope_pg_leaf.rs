@@ -12,43 +12,13 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_vec::cte_plan_ops::pg_host::PgAstHost;
 
-use crate::guard::{host_try_uninit, run_ffi};
+use crate::guard::run_ffi;
 use crate::r3_f2_pc_ffi::pg_rs_call;
 
 pub const PG_LOCK_NO_LOCK: u64 = 0;
 pub const PG_LOCK_ACCESS_SHARE: u64 = 1;
 
 unsafe extern "C" {
-    pub(crate) fn sift_scope_pg_cb(
-        ctx: *mut c_void,
-        op: u32,
-        a: u64,
-        b: u64,
-        c: c_int,
-        out: *mut u64,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-
-    pub(crate) fn sift_pg_scope_cat(
-        op: u32,
-        a: u64,
-        b: u64,
-        c: c_int,
-        in_u64: *const u64,
-        out: *mut u64,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-
-    pub(crate) fn sift_pg_scope_exec(
-        op: u32,
-        a: u64,
-        b: u64,
-        c: c_int,
-        in_u64: *const u64,
-        out: *mut u64,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-
     pub(crate) static sift_agg_scope_path_methods: c_void;
     pub(crate) static sift_agg_scope_scan_methods: c_void;
     pub(crate) static sift_agg_scope_union_path_methods: c_void;
@@ -85,12 +55,7 @@ pub(crate) fn pg_raw(
     b: u64,
     c: i32,
 ) -> Result<[u64; 4], SiftError> {
-    let mut out = [0u64; 4];
-    host_try_uninit(|eb| {
-        // SAFETY: `sift_scope_pg_cb` wraps all PG calls in `SIFT_HOST_TRY`.
-        unsafe { sift_scope_pg_cb(ctx, op, a, b, c, out.as_mut_ptr(), eb) }
-    })?;
-    Ok(out)
+    super::scope_pg_ap::pg_raw_ap(ctx, op, a, b, c)
 }
 
 #[inline]
@@ -103,12 +68,7 @@ pub(crate) fn cat(op: u32, a: u64, b: u64, c: i32, args: &[u64]) -> Result<[u64;
     let mut buf = [0u64; 9];
     let n = args.len().min(buf.len());
     buf[..n].copy_from_slice(&args[..n]);
-    let mut out = [0u64; 4];
-    host_try_uninit(|eb| {
-        // SAFETY: `sift_pg_scope_cat` wraps all PG calls in `SIFT_HOST_TRY`.
-        unsafe { sift_pg_scope_cat(op, a, b, c, buf.as_ptr(), out.as_mut_ptr(), eb) }
-    })?;
-    Ok(out)
+    super::scope_pg_ap::cat_ap(op, a, b, c, &buf)
 }
 
 #[inline]
@@ -116,12 +76,7 @@ pub(crate) fn exec(op: u32, a: u64, b: u64, c: i32, args: &[u64]) -> Result<[u64
     let mut buf = [0u64; 16];
     let n = args.len().min(buf.len());
     buf[..n].copy_from_slice(&args[..n]);
-    let mut out = [0u64; 4];
-    host_try_uninit(|eb| {
-        // SAFETY: `sift_pg_scope_exec` wraps all PG calls in `SIFT_HOST_TRY`.
-        unsafe { sift_pg_scope_exec(op, a, b, c, buf.as_ptr(), out.as_mut_ptr(), eb) }
-    })?;
-    Ok(out)
+    super::scope_pg_ap::exec_ap(op, a, b, c, &buf)
 }
 
 /// Rust-native [`PgAstHost`] bridging directly to `sift_scope_pg_cb` and an

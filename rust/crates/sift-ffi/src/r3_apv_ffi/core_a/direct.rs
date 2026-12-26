@@ -59,7 +59,12 @@ unsafe extern "C" {
     );
     fn ExplainPropertyListNested(qlabel: *const c_char, data: *mut c_void, es: *mut c_void);
     fn sift_agg_marker_explain(m: *const c_void, relid: u32, es: *mut c_void);
-    fn tuplestore_gettupleslot(ts: *mut c_void, fwd: bool, copy: bool, slot: *mut c_void) -> bool;
+    pub(crate) fn tuplestore_gettupleslot(
+        ts: *mut c_void,
+        fwd: bool,
+        copy: bool,
+        slot: *mut c_void,
+    ) -> bool;
     fn tuplestore_clear(ts: *mut c_void);
 }
 

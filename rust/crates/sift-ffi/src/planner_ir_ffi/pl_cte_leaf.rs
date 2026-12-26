@@ -10,33 +10,18 @@ use core::sync::atomic::{AtomicBool, Ordering};
 use std::collections::{HashMap, HashSet};
 use std::ffi::CString;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_plan_ir::pg_ast::PgPtr;
 
-use crate::guard::host_try;
-
 use super::pg_host::{from_ptr, to_ptr};
 
-unsafe extern "C" {
-    pub fn sift_pg_pl_cte_leaf(
-        op: u16,
-        a: *const u64,
-        o: *mut u64,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-}
-
-/// Calls `sift_pg_pl_cte_leaf(op, a, o, err)` safely inside `host_try`.
+/// Calls unified `agg_plan_pg_{a,b,c,d}.c` leaves safely inside `SIFT_HOST_TRY`.
 #[inline]
 pub fn leaf(op: u16, a: &[u64]) -> Result<[u64; 8], SiftError> {
     let mut args = [0u64; 8];
     let n = a.len().min(8);
     args[..n].copy_from_slice(&a[..n]);
-    let mut out = [0u64; 8];
-    // SAFETY: `sift_pg_pl_cte_leaf` wraps all throwing PG calls in `SIFT_HOST_TRY`.
-    host_try(|eb| unsafe { sift_pg_pl_cte_leaf(op, args.as_ptr(), out.as_mut_ptr(), eb) })?;
-    Ok(out)
+    super::pl_cte_leaf_ap::leaf_ap(op, &args)
 }
 
 #[inline]

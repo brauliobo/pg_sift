@@ -57,13 +57,13 @@ LIB_col/f2/build_stage_perf = host_pg/f1_leaf_b1.c host_pg/f2_build_l0_pg.c host
 
 TESTS += col/f2/sip_cost
 AUTOSTUB += col/f2/sip_cost
-LIB_col/f2/sip_cost = $(SIMD_CPU) $(AGG_KERNELS) agg/inset/host.c agg/inset/util_host.c host_pg/core_rt_pg.c host_pg/core_rt_pg_ext.c host_pg/plan_bridge_pg.c host_pg/plan_bridge_pg_ext.c host_pg/plan_bridge_pg_sift.c host_pg/plan_bridge_pg_cte.c host_pg/plan_bridge_pg_jstar.c host_pg/plan_bridge_pg_scope.c host_pg/plan_maint_pg.c
+LIB_col/f2/sip_cost = $(SIMD_CPU) $(AGG_KERNELS) agg/inset/host.c agg/inset/util_host.c host_pg/core_rt_pg.c host_pg/core_rt_pg_ext.c host_pg/agg_plan_pg_a.c host_pg/agg_plan_pg_b.c host_pg/agg_plan_pg_c.c host_pg/agg_plan_pg_d.c host_pg/agg_plan_pg_e.c host_pg/plan_maint_pg.c
 FX_col/f2/sip_cost = $(SIMD_FX) $(B)/agg/sip_host.o
 
 
 TESTS += agg/cost/card_int_range
 AUTOSTUB += agg/cost/card_int_range
-LIB_agg/cost/card_int_range = host_pg/core_rt_pg.c host_pg/core_rt_pg_ext.c host_pg/plan_bridge_pg.c host_pg/plan_bridge_pg_ext.c host_pg/plan_bridge_pg_sift.c host_pg/plan_bridge_pg_cte.c host_pg/plan_bridge_pg_jstar.c host_pg/plan_bridge_pg_scope.c
+LIB_agg/cost/card_int_range = host_pg/core_rt_pg.c host_pg/core_rt_pg_ext.c host_pg/agg_plan_pg_a.c host_pg/agg_plan_pg_b.c host_pg/agg_plan_pg_c.c host_pg/agg_plan_pg_d.c host_pg/agg_plan_pg_e.c
 
 LIB_col/f2/compact/hybrid_dict = $(CODEC_SRC) $(AGG_KERNELS) host_pg/col_misc_gran_pg.c host_pg/col_granule_ext.c host_pg/col_granule_core.c host_pg/f2_store_tier_pg_b.c host_pg/f2_storage_leaf_pg.c host_pg/f2_root_pg_ext.c host_pg/core_rt_pg.c host_pg/core_rt_pg_ext.c
 FX_col/f2/compact/hybrid_dict = $(CPU)

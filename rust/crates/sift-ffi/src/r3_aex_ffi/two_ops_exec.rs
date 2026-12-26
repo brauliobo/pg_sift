@@ -28,9 +28,14 @@ use crate::bm25::pg_b::pg_syms::{
 use crate::tgv_host::CTgvIo;
 
 unsafe extern "C" {
-    fn ExecIndexEvalRuntimeKeys(econtext: *mut c_void, rtkeys: *mut c_void, nrt: c_int);
-    fn ExecGetResultType(ps: *mut c_void) -> *mut c_void;
-    fn TupleDescCopyEntry(dst: *mut c_void, dst_att: i16, src: *mut c_void, src_att: i16);
+    pub(crate) fn ExecIndexEvalRuntimeKeys(econtext: *mut c_void, rtkeys: *mut c_void, nrt: c_int);
+    pub(crate) fn ExecGetResultType(ps: *mut c_void) -> *mut c_void;
+    pub(crate) fn TupleDescCopyEntry(
+        dst: *mut c_void,
+        dst_att: i16,
+        src: *mut c_void,
+        src_att: i16,
+    );
     fn ExecInitExtraTupleSlot(es: *mut c_void, td: *mut c_void, ops: *const c_void) -> *mut c_void;
     fn sift_two_stream(
         spec: *const CSiftAggSpec,

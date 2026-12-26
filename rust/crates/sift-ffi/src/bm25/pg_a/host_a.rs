@@ -209,7 +209,7 @@ unsafe extern "C" {
     static work_mem: c_int;
     static sift_format_version: c_int;
     fn GetDatabaseEncoding() -> c_int;
-    fn sift_vis_nblocks(heap: *mut c_void) -> u32;
+    pub(crate) fn sift_vis_nblocks(heap: *mut c_void) -> u32;
     fn tbm_add_page(tbm: *mut c_void, pageno: u32);
 }
 

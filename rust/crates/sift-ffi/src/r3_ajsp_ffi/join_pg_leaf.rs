@@ -133,16 +133,6 @@ impl Default for CSiftAggKey {
 }
 
 unsafe extern "C" {
-    fn sift_jpg_op(
-        op: u32,
-        a: u64,
-        b: u64,
-        c: u64,
-        inp: *const u64,
-        nin: c_int,
-        out: *mut u64,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
     fn sift_host_pg_mcxt_create_small(
         parent: *mut c_void,
         name: *const c_char,
@@ -242,26 +232,10 @@ pub(crate) fn pg_call_ret<T: Copy>(default: T, f: impl FnOnce() -> Result<T, Sif
     ret
 }
 
-/// Invokes a `SIFT_HOST_TRY`-guarded PG leaf op in `src/host_pg/agg_plan_pg_join.c`.
+/// Invokes a `SIFT_HOST_TRY`-guarded PG leaf op via unified `agg_plan_pg_{a..e}.c`.
 #[inline]
 pub(crate) fn jpg4(op: u32, a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64; 4], SiftError> {
-    let mut out = [0u64; 4];
-    host_try(|eb| {
-        // SAFETY: `sift_jpg_op` is `SIFT_HOST_TRY`-wrapped; `inp` and `out` match lengths.
-        unsafe {
-            sift_jpg_op(
-                op,
-                a,
-                b,
-                c,
-                inp.as_ptr(),
-                inp.len() as c_int,
-                out.as_mut_ptr(),
-                eb,
-            )
-        }
-    })?;
-    Ok(out)
+    super::join_pg_ap::jpg4_ap(op, a, b, c, inp)
 }
 
 #[inline]

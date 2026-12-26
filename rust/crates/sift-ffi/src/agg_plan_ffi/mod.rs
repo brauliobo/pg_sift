@@ -4,6 +4,18 @@
 //! bridge (`QueryIr` / `PlanDecision` / `CteTrialDriver`).
 
 pub mod acc_wide;
+#[cfg(feature = "host-pg")]
+pub mod ap_fds;
+#[cfg(feature = "host-pg")]
+pub mod ap_host;
+#[cfg(feature = "host-pg")]
+mod ap_host_d;
+#[cfg(feature = "host-pg")]
+mod ap_host_e;
+#[cfg(feature = "host-pg")]
+pub(crate) mod ap_inlines;
+#[cfg(feature = "host-pg")]
+pub(crate) mod ap_pg_externs;
 pub mod cal;
 pub mod cost;
 #[cfg(feature = "testing")]
@@ -40,6 +52,8 @@ pub mod scope_match_rt;
 pub mod scope_multi_driver;
 #[cfg(feature = "host-pg")]
 pub mod scope_periods_cover;
+#[cfg(feature = "host-pg")]
+pub mod scope_pg_ap;
 #[cfg(feature = "host-pg")]
 pub mod scope_pg_leaf;
 #[cfg(feature = "host-pg")]

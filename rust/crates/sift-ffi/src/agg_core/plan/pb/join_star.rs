@@ -724,7 +724,7 @@ pub(crate) fn dispatch(op: u32, a: &mut SiftPbLeafArgs) -> Result<(), SiftError>
                     a.p[3].cast(),
                     a.p[4].cast(),
                     a.p[5].cast(),
-                    Some(sift_pb_lazy_resolve_eq_cb),
+                    Some(pb_lazy_resolve_eq_cb),
                     a.p[0],
                 )
             };
@@ -760,6 +760,54 @@ pub(crate) fn dispatch(op: u32, a: &mut SiftPbLeafArgs) -> Result<(), SiftError>
     }
 }
 
-unsafe extern "C" {
-    fn sift_pb_lazy_resolve_eq_cb(ctx: *mut c_void, ic: c_int, key_typid: u32) -> u32;
+unsafe extern "C" fn pb_lazy_resolve_eq_cb(ctx: *mut c_void, ic: c_int, key_typid: u32) -> u32 {
+    use crate::agg_plan_ffi::ap_fds::{FD_RELATIONDATA_RD_OPCINTYPE, FD_RELATIONDATA_RD_OPFAMILY};
+    use crate::agg_plan_ffi::ap_host::{SiftApArgs, ap_op, arr_rw, fd_get};
+    let opf = arr_rw(
+        fd_get(ctx, FD_RELATIONDATA_RD_OPFAMILY) as usize as *mut c_void,
+        4,
+        ic as u64,
+        false,
+        0,
+    );
+    let opc = arr_rw(
+        fd_get(ctx, FD_RELATIONDATA_RD_OPCINTYPE) as usize as *mut c_void,
+        4,
+        ic as u64,
+        false,
+        0,
+    );
+    let mut oa = SiftApArgs::default();
+    oa.u[0] = 10;
+    oa.u[1] = opf;
+    oa.u[2] = opc;
+    oa.u[3] = u64::from(key_typid);
+    oa.i[0] = 3;
+    let Ok(()) = ap_op(102, &mut oa) else {
+        return 0;
+    };
+    let mut eq = oa.u[0];
+    if eq == 0 {
+        let mut o2 = SiftApArgs::default();
+        o2.u[0] = 10;
+        o2.u[1] = opf;
+        o2.u[2] = u64::from(key_typid);
+        o2.u[3] = u64::from(key_typid);
+        o2.i[0] = 3;
+        let Ok(()) = ap_op(102, &mut o2) else {
+            return 0;
+        };
+        eq = o2.u[0];
+    }
+    if eq == 0 {
+        return 0;
+    }
+    let mut oc = SiftApArgs::default();
+    oc.u[0] = 4;
+    oc.u[1] = eq;
+    if ap_op(102, &mut oc).is_ok() {
+        oc.u[0] as u32
+    } else {
+        0
+    }
 }

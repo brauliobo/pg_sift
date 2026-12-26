@@ -14,7 +14,7 @@ pub mod dim_keyed;
 pub mod dim_keyed_open;
 pub mod dim_plan;
 #[cfg(feature = "host-pg")]
-mod direct;
+pub(crate) mod direct;
 pub mod explain;
 pub mod explain_stats;
 pub mod first_exec;

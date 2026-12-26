@@ -9,6 +9,8 @@ pub mod col_scope_guard;
 pub mod join_batch_pipe;
 pub mod join_hash_exec;
 pub mod join_lookup_found;
+#[cfg(feature = "host-pg")]
+pub mod join_pg_ap;
 pub mod join_pg_leaf;
 pub mod maint_inspect;
 pub mod maint_orch;
