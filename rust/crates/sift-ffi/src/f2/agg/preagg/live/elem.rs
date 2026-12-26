@@ -1,0 +1,816 @@
+//! Element cube live subtraction FFI cutover (`preagg_live.c:sift_preagg_elem_live_subtract`).
+
+use core::ffi::{c_int, c_void};
+use core::ptr;
+
+use sift_abi::HostMemCtx;
+use sift_abi::SiftErrBuf;
+use sift_f2_agg::preagg::live_engine::{
+    SIFT_CDCOL_IS_NULL, SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR, SIFT_PDIM_DICT32,
+    SIFT_PDIM_INT64, SIFT_PDIM_MONTH, SIFT_PDIM_NULLFLAG, live_dim_transform, pag_bin_f8,
+    pag_bin_i64,
+};
+use sift_f2_agg::preagg::plan_live::{collect_live_delta_masks, find_dict_str_code};
+use sift_f2_preagg::{DimKind, trunc_stride};
+
+use super::{
+    ASRC_DIST, CLiveDistRef, CLiveGran, CLiveGranMap, CLivePatch, CLivePreagg, CLiveReads,
+    CLiveStored, CLiveStrCell, CellDicts, SIFT_CD_ATT_TID_REMAP, SIFT_DERIVED_LEAF_BASE,
+    SIFT_DV_MASK_WORDS, SIFT_PAG_NBINS, SIFT_PDIST_I64_LIST, SIFT_PDIST_PATCHED,
+    SIFT_PDIST_U32_LIST, SIFT_PM_IS_NUM64, SIFT_PMEAS_F4, SIFT_PMEAS_F8, SIFT_PMEAS_INT64,
+    SIFT_PMEAS_NUM64, SIFT_PREAGG_DEAD_MAX, live_dv_masks, live_filter_pred_dead, live_open_view,
+    pag_cell_size, pag_dist_off, patch_kind, sift_col_delta_find_row, sift_col_delta_patch_next,
+    sift_col_delta_patches_all,
+};
+use crate::f2_part_l0_ffi::zone_verdict::SiftColDef;
+use crate::f2c_preagg_derived_ffi::derived_abi::SiftDerivedRecord;
+use crate::f2d_storage_ffi::granule_codes_ffi::sift_rs_granule_point_strs;
+use crate::f2d_storage_ffi::granule_core_ffi::{
+    sift_rs_granule_point_f8, sift_rs_granule_point_ints,
+};
+use crate::f2e_f2agg_ffi::host_alloc_in;
+use crate::f2e_f2agg_ffi::preagg_cells::CSiftPreaggMeasure;
+use crate::f2e_f2agg_ffi::preagg_core_ffi::abi::{
+    CSiftDerivedLeafInput, CSiftPreaggStored, SIFT_COV_CORRECT, SIFT_DERIVED_BATCH_CD,
+    SIFT_DERIVED_GRANULE_PAYLOAD, SIFT_DERIVED_UNSETTLED_DV, SIFT_PREAGG_GRANULE,
+};
+use crate::f2e_f2agg_ffi::preagg_core_ffi::host::{
+    has_err, run_pg_ret, sift_derived_classify_leaf, sift_f2e_pg_bms_is_member,
+    sift_host_current_mcxt, sift_pg_pp_call_c, sift_pg_pp_note_stat, sift_preagg_delta_ok,
+};
+use crate::f2e_f2agg_ffi::preagg_core_ffi::source::{
+    cd_matches_offer_inner, gran_baseline_inner, stored_granule_why_inner,
+};
+use crate::f2e_f2agg_ffi::preagg_elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
+use crate::f2e_f2agg_ffi::preagg_scope::{CSiftKeyDict, CSiftPreaggGroupHdr};
+use crate::guard::opt_slice;
+use crate::r3_f2_gp_ffi::delvec_ffi::dv_exports::sift_r3_dv_mask64;
+use crate::r3_f2_gp_ffi::granule_abi::sift_r3_part_buf_append;
+use crate::r3_f2as_ffi::preagg_live_elem::{
+    sift_r3_rs_preagg_elem_live_replay_row, sift_r3_rs_preagg_elem_patch_matches_group,
+};
+
+use crate::f2::agg::consts::SIFT_CDCOL_GROUP_REPLACE;
+const SIFT_PM_HAS_NAN: u32 = 1 << 0;
+const SIFT_PM_HAS_PINF: u32 = 1 << 1;
+const SIFT_PM_HAS_NINF: u32 = 1 << 2;
+const SIFT_PM_IS_FLOAT: u32 = 1 << 4;
+const SIFT_PM_HAS_NONNAN: u32 = 1 << 6;
+const SIFT_PM_SUM_NEG_ZERO: u32 = 1 << 7;
+
+#[allow(clippy::too_many_arguments)]
+unsafe fn elem_cd_check(
+    stored: *mut CSiftPreaggStored,
+    record: *const SiftDerivedRecord,
+    o: *const CSiftF2GranOffer,
+    cd: *const CSiftPreaggCubeDesc,
+    rel_att_bloom: u64,
+    rel_inputs: *const c_void,
+    patched: &mut [u64; SIFT_DV_MASK_WORDS],
+    prior: &mut [u64; SIFT_DV_MASK_WORDS],
+    has_applied_cd: &mut bool,
+    gran_fb_ok: &mut bool,
+    early_return: &mut bool,
+    err: *mut SiftErrBuf,
+) -> bool {
+    // SAFETY: pointers valid per contract.
+    unsafe {
+        let sr = &*stored;
+        let or = &*o;
+        let cdr = &*cd;
+        let eff_bloom = if !rel_inputs.is_null() {
+            rel_att_bloom
+        } else {
+            sr.att_bloom
+        };
+        let eff_inputs = if !rel_inputs.is_null() {
+            rel_inputs
+        } else {
+            sr.inputs
+        };
+        let mut ok = true;
+        if !cd_matches_offer_inner(
+            stored,
+            record,
+            o,
+            eff_bloom,
+            eff_inputs,
+            has_applied_cd,
+            err,
+        ) {
+            if has_err(err) {
+                return false;
+            }
+            let has_batch_cd =
+                !record.is_null() && ((*record).link.flags & SIFT_DERIVED_BATCH_CD) != 0;
+            let rel_patch = !or.patch.is_null()
+                && ((*or.patch.cast::<CLiveGranMap>()).attnum_bloom & eff_bloom) != 0;
+            if has_batch_cd || !rel_patch || !sr.live || cdr.ndistinct > 0 || cdr.nsketches > 0 {
+                ok = false;
+            } else {
+                let mut it = core::mem::zeroed();
+                let mut has_live_patch = false;
+                sift_col_delta_patches_all(&mut it, or.patch.cast());
+                loop {
+                    let p = sift_col_delta_patch_next(&mut it).cast::<CLivePatch>();
+                    if p.is_null() {
+                        break;
+                    }
+                    let pr = &*p;
+                    if pr.attnum == SIFT_CD_ATT_TID_REMAP {
+                        continue;
+                    }
+                    if (pr.flags & SIFT_CDCOL_GROUP_REPLACE) != 0 {
+                        let mut mg = false;
+                        sift_r3_rs_preagg_elem_patch_matches_group(o, cd, p.cast(), &mut mg, err);
+                        if has_err(err) || !mg {
+                            continue;
+                        }
+                        patched[(pr.row_ordinal >> 6) as usize] |= 1u64 << (pr.row_ordinal & 63);
+                        has_live_patch = true;
+                        continue;
+                    }
+                    if !sift_f2e_pg_bms_is_member(c_int::from(pr.attnum) - 1, eff_inputs) {
+                        continue;
+                    }
+                    ok = false;
+                    break;
+                }
+                if ok && !has_live_patch {
+                    ok = false;
+                }
+            }
+        }
+        if ok && !has_err(err) && !record.is_null() && (*record).link.src_ndead > 0 {
+            if sr.granularity != SIFT_PREAGG_GRANULE
+                || ((*record).link.flags
+                    & (SIFT_DERIVED_GRANULE_PAYLOAD | SIFT_DERIVED_UNSETTLED_DV))
+                    != 0
+            {
+                *early_return = true;
+                let r = stored_granule_why_inner(stored, o, ptr::null_mut(), err);
+                *gran_fb_ok = !has_err(err) && !r.is_null();
+            } else {
+                let bg = gran_baseline_inner(stored, record, o, err);
+                if !has_err(err) && !bg.is_null() {
+                    let mut dummy = 0u16;
+                    sift_r3_dv_mask64(
+                        bg.cast(),
+                        ptr::null_mut(),
+                        prior.as_mut_ptr(),
+                        &mut dummy,
+                        err,
+                    );
+                }
+            }
+        }
+        ok && !has_err(err)
+    }
+}
+
+/// Non-throwing inner implementation of `sift_preagg_elem_live_subtract`.
+///
+/// # Safety
+/// All pointers match `sift_preagg_elem_live_subtract`; `err` must be valid.
+#[allow(clippy::too_many_arguments)]
+pub(crate) unsafe fn elem_live_subtract_inner(
+    stored: *mut CLiveStored,
+    record: *const SiftDerivedRecord,
+    o: *const CSiftF2GranOffer,
+    cd: *const CSiftPreaggCubeDesc,
+    dicts: *const CSiftKeyDict,
+    reads_in: *const CLiveReads,
+    rel_att_bloom: u64,
+    rel_inputs: *const c_void,
+    gran: *mut CLiveGran,
+    err: *mut SiftErrBuf,
+) -> bool {
+    if o.is_null() || cd.is_null() || reads_in.is_null() || gran.is_null() {
+        return false;
+    }
+    // SAFETY: pointers validated above.
+    unsafe {
+        let or = &*o;
+        let cdr = &*cd;
+        let gr = &mut *gran;
+        let mut prior = [0u64; SIFT_DV_MASK_WORDS];
+        let mut dead = [0u64; SIFT_DV_MASK_WORDS];
+        let mut patched = [0u64; SIFT_DV_MASK_WORDS];
+        let mut has_applied_cd = false;
+        if !stored.is_null() {
+            let mut gran_fb_ok = false;
+            let mut early = false;
+            let cont = elem_cd_check(
+                stored.cast(),
+                record,
+                o,
+                cd,
+                rel_att_bloom,
+                rel_inputs,
+                &mut patched,
+                &mut prior,
+                &mut has_applied_cd,
+                &mut gran_fb_ok,
+                &mut early,
+                err,
+            );
+            if has_err(err) {
+                return false;
+            }
+            if early {
+                return gran_fb_ok;
+            }
+            if !cont {
+                return false;
+            }
+        }
+        if !live_dv_masks(ptr::null(), o, prior.as_mut_ptr(), dead.as_mut_ptr(), err)
+            || has_err(err)
+        {
+            return false;
+        }
+        let gd_nrows = u32::from((*or.gd).nrows);
+        let mut rows = [0u16; SIFT_PREAGG_DEAD_MAX];
+        let mut append_rows = [0u16; SIFT_PREAGG_DEAD_MAX];
+        let Ok((n0, nappend0, _)) = collect_live_delta_masks(
+            &prior,
+            &dead,
+            &patched,
+            None,
+            gd_nrows as usize,
+            &mut rows,
+            Some(&mut append_rows),
+        ) else {
+            return false;
+        };
+        let mut n = n0 as u16;
+        let mut nappend = nappend0 as u16;
+        if n == 0 {
+            return true;
+        }
+        if has_applied_cd {
+            return false;
+        }
+        let mut derived_dim = false;
+        for d in 0..(cdr.ndims as usize) {
+            if cdr.dim_leaf[d] >= SIFT_DERIVED_LEAF_BASE {
+                derived_dim = true;
+            }
+        }
+        let mut pred_ok = false;
+        if !live_filter_pred_dead(
+            stored.cast(),
+            o,
+            rows.as_mut_ptr(),
+            &mut n,
+            &mut pred_ok,
+            err,
+        ) || has_err(err)
+            || !live_filter_pred_dead(
+                stored.cast(),
+                o,
+                append_rows.as_mut_ptr(),
+                &mut nappend,
+                &mut pred_ok,
+                err,
+            )
+            || has_err(err)
+        {
+            return false;
+        }
+        if n == 0 && nappend == 0 {
+            return true;
+        }
+        let cov = sift_derived_classify_leaf(&CSiftDerivedLeafInput {
+            pruned: false,
+            has_derived: true,
+            live_enabled: stored.is_null() || ((*stored).live && pred_ok),
+            has_prior_cd: false,
+            cd_matches: false,
+            prior_cd_ready: false,
+            has_col_delta: false,
+            has_dv_delta: true,
+            baseline_valid: true,
+            has_rel_edit: false,
+            delta_bounded: !derived_dim
+                && sift_preagg_delta_ok(gd_nrows, n.max(nappend))
+                && or.phys.is_null(),
+        });
+        if cov != SIFT_COV_CORRECT {
+            return false;
+        }
+        let mut reads = *reads_in;
+        let mut cell_dicts = CellDicts::new();
+        if !dicts.is_null() {
+            cell_dicts.bind(cdr, dicts, &mut reads);
+        }
+        let mut view_buf = [0u64; 32];
+        live_open_view(
+            o,
+            cd,
+            &reads,
+            ptr::null(),
+            view_buf.as_mut_ptr().cast(),
+            err,
+        );
+        if has_err(err) {
+            return false;
+        }
+        let mut cell_cap = gr.ncells + u32::from(nappend);
+        let csize = pag_cell_size(cdr);
+        let cells = host_alloc_in(
+            ptr::null_mut::<HostMemCtx>(),
+            (cell_cap as usize) * csize,
+            8,
+            false,
+        )
+        .cast::<u8>();
+        if cells.is_null() {
+            return false;
+        }
+        ptr::copy_nonoverlapping(gr.cells, cells, (gr.ncells as usize) * csize);
+        gr.cells = cells;
+        gr.cx = sift_host_current_mcxt();
+        gr.borrowed = false;
+        gr.span = ptr::null_mut();
+        if n > 0 {
+            let ok_sub = sift_pg_pp_call_c(
+                43,
+                cd.cast_mut().cast(),
+                ptr::from_mut(gr).cast(),
+                view_buf.as_mut_ptr().cast(),
+                rows.as_mut_ptr().cast(),
+                u64::from(n),
+                ptr::from_ref(&reads) as usize as u64,
+                err,
+            );
+            if !ok_sub || has_err(err) {
+                return false;
+            }
+        }
+        for &arow in &append_rows[..usize::from(nappend)] {
+            let mut ok_rep = false;
+            sift_r3_rs_preagg_elem_live_replay_row(
+                o.cast(),
+                view_buf.as_ptr().cast(),
+                cd.cast(),
+                dicts.cast(),
+                ptr::from_mut(gr).cast(),
+                &mut cell_cap,
+                arow,
+                &mut ok_rep,
+                err,
+            );
+            if !ok_rep || has_err(err) {
+                return false;
+            }
+        }
+        true
+    }
+}
+
+/// Direct C-ABI export of `sift_preagg_elem_live_subtract` (`src/col/f2/agg/preagg_live.c`).
+///
+/// # Safety
+/// All pointers match `sift_preagg_elem_live_subtract`.
+#[allow(clippy::too_many_arguments)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_preagg_elem_live_subtract(
+    stored: *mut CLiveStored,
+    record: *const SiftDerivedRecord,
+    o: *const CSiftF2GranOffer,
+    cd: *const CSiftPreaggCubeDesc,
+    dicts: *const CSiftKeyDict,
+    reads_in: *const CLiveReads,
+    rel_att_bloom: u64,
+    rel_inputs: *const c_void,
+    gran: *mut CLiveGran,
+) -> bool {
+    // SAFETY: runs inside PG FFI frame with zero live `Drop` locals.
+    unsafe {
+        run_pg_ret(ptr::null_mut(), false, |err| {
+            elem_live_subtract_inner(
+                stored,
+                record,
+                o,
+                cd,
+                dicts,
+                reads_in,
+                rel_att_bloom,
+                rel_inputs,
+                gran,
+                err,
+            )
+        })
+    }
+}
+
+#[inline]
+unsafe fn decode_patch_val<T: Copy>(
+    p: *const CLivePatch,
+    want_kind: u8,
+    zero: T,
+    val: &mut T,
+    is_null: &mut bool,
+    read_val: unsafe fn(&CLivePatch) -> T,
+) -> bool {
+    // SAFETY: `p` checked non-null by caller.
+    let pr = unsafe { &*p };
+    *is_null = (pr.flags & SIFT_CDCOL_IS_NULL) != 0;
+    if !*is_null && patch_kind(pr.flags) != want_kind {
+        return false;
+    }
+    *val = if *is_null {
+        zero
+    } else {
+        // SAFETY: union arm matches `want_kind` when `!is_null`.
+        unsafe { read_val(pr) }
+    };
+    true
+}
+
+#[inline]
+unsafe fn live_value_scalar<T: Copy>(
+    o: &CSiftF2GranOffer,
+    v: *const c_void,
+    leaf: c_int,
+    row: u16,
+    cell_kind: u8,
+    zero: T,
+    val: &mut T,
+    is_null: &mut bool,
+    err: *mut SiftErrBuf,
+    read_point: unsafe fn(
+        *const c_void,
+        c_int,
+        *const u16,
+        u16,
+        *mut T,
+        *mut bool,
+        *mut SiftErrBuf,
+    ),
+    extract: unsafe fn(&CLivePatch) -> T,
+) -> bool {
+    // SAFETY: guarded point read or col-delta patch decode.
+    unsafe {
+        let p =
+            sift_col_delta_find_row(o.patch.cast(), (leaf + 1) as i16, row).cast::<CLivePatch>();
+        if p.is_null() {
+            let r = row;
+            read_point(v, leaf, &r, 1, val, is_null, err);
+            return !has_err(err);
+        }
+        decode_patch_val(p, cell_kind, zero, val, is_null, extract)
+    }
+}
+
+#[inline]
+unsafe fn live_value_i64(
+    o: &CSiftF2GranOffer,
+    v: *const c_void,
+    leaf: c_int,
+    row: u16,
+    val: &mut i64,
+    is_null: &mut bool,
+    err: *mut SiftErrBuf,
+) -> bool {
+    unsafe {
+        live_value_scalar(
+            o,
+            v,
+            leaf,
+            row,
+            SIFT_CELL_INT as u8,
+            0,
+            val,
+            is_null,
+            err,
+            |vp, l, rp, n, vo, no, eb| {
+                sift_rs_granule_point_ints(vp.cast(), l, rp, n, vo, no, eb);
+            },
+            |pr| pr.val.i,
+        )
+    }
+}
+
+unsafe fn live_dict_code(
+    o: &CSiftF2GranOffer,
+    v: *const c_void,
+    leaf: c_int,
+    row: u16,
+    kd: &CSiftKeyDict,
+    code: &mut i64,
+    is_null: &mut bool,
+    err: *mut SiftErrBuf,
+) -> bool {
+    if kd.d.off.is_null() || kd.d.bytes.is_null() {
+        return false;
+    }
+    // SAFETY: reads string value from col_delta patch or granule view.
+    let p = unsafe {
+        sift_col_delta_find_row(o.patch.cast(), (leaf + 1) as i16, row).cast::<CLivePatch>()
+    };
+    let (bytes, len) = if p.is_null() {
+        let mut sc = CLiveStrCell {
+            p: ptr::null(),
+            len: 0,
+            isnull: false,
+        };
+        let r = row;
+        // SAFETY: guarded point str read.
+        unsafe {
+            sift_rs_granule_point_strs(v.cast(), leaf, &r, 1, ptr::addr_of_mut!(sc).cast(), err)
+        };
+        if has_err(err) {
+            return false;
+        }
+        *is_null = sc.isnull;
+        if *is_null {
+            return true;
+        }
+        (sc.p, sc.len)
+    } else {
+        // SAFETY: `p` checked non-null.
+        let pr = unsafe { &*p };
+        *is_null = (pr.flags & SIFT_CDCOL_IS_NULL) != 0;
+        if *is_null {
+            return true;
+        }
+        if patch_kind(pr.flags) != (SIFT_CELL_STR as u8) {
+            return false;
+        }
+        // SAFETY: union arm is `s`.
+        (unsafe { pr.val.s }, u32::from(pr.vlen))
+    };
+    let nd = kd.d.n as usize;
+    // SAFETY: dictionary slices cover `nd + 1` offsets and `off[nd]` bytes.
+    let (offs, dbytes, val) = unsafe {
+        let os = opt_slice(kd.d.off, nd + 1);
+        let blen = os.get(nd).copied().unwrap_or(0) as usize;
+        (
+            os,
+            opt_slice(kd.d.bytes.cast::<u8>(), blen),
+            opt_slice(bytes, len as usize),
+        )
+    };
+    let hit = find_dict_str_code(offs, dbytes, val);
+    if hit >= 0 {
+        *code = i64::from(hit);
+        true
+    } else {
+        false
+    }
+}
+
+#[inline]
+unsafe fn add_single_i64(pm: *mut CSiftPreaggMeasure, x: i64) {
+    // SAFETY: `pm` is zero-initialized fresh cell measure.
+    unsafe {
+        let a = &mut *pm;
+        a.count_nonnull = 1;
+        a.flags = (1u32 << 8) | (1u32 << 20);
+        a.u.i.sum_lo = x;
+        a.u.i.sum_hi = if x < 0 { -1 } else { 0 };
+        a.u.i.min_i = x;
+        a.u.i.max_i = x;
+    }
+}
+
+#[inline]
+unsafe fn add_single_f8(pm: *mut CSiftPreaggMeasure, v: f64) {
+    // SAFETY: `pm` is zero-initialized fresh cell measure.
+    unsafe {
+        let a = &mut *pm;
+        let neg_zero = v == 0.0 && v.is_sign_negative();
+        a.count_nonnull = 1;
+        a.flags = SIFT_PM_IS_FLOAT | if neg_zero { SIFT_PM_SUM_NEG_ZERO } else { 0 };
+        if !v.is_finite() || neg_zero {
+            a.scale_or_special = 1;
+        }
+        if v.is_nan() {
+            a.u.f.sum_lo = v;
+            a.u.f.max_f = v;
+            a.u.f.sum_hi = v;
+            a.flags |= SIFT_PM_HAS_NAN;
+            return;
+        }
+        if v.is_infinite() {
+            a.flags |= if v > 0.0 {
+                SIFT_PM_HAS_PINF
+            } else {
+                SIFT_PM_HAS_NINF
+            };
+        } else {
+            a.u.f.sum_hi = v;
+            a.u.f.sum_lo = 0.0;
+        }
+        a.u.f.min_f = v;
+        a.u.f.max_f = v;
+        a.flags |= SIFT_PM_HAS_NONNAN | (1u32 << 8) | (1u32 << 20);
+    }
+}
+
+pub(super) unsafe fn append_live_row(
+    pa: &CLivePreagg,
+    o: &CSiftF2GranOffer,
+    v: *const c_void,
+    cd: &CSiftPreaggCubeDesc,
+    reads: &CLiveReads,
+    gran: &mut CLiveGran,
+    row: u16,
+    err: *mut SiftErrBuf,
+) -> bool {
+    // SAFETY: `gran.cells` has capacity for `gran.ncells + 1` cells of size `pag_cell_size(cd)`.
+    unsafe {
+        sift_pg_pp_note_stat(101);
+        let csize = pag_cell_size(cd);
+        let base = gran.cells.add((gran.ncells as usize) * csize);
+        gran.ncells += 1;
+        ptr::write_bytes(base, 0, csize);
+        let grp = &mut *base.cast::<CSiftPreaggGroupHdr>();
+        grp.row_count = 1;
+        let mut bin = SIFT_PAG_NBINS;
+
+        for d in 0..(cd.ndims as usize) {
+            let dk = cd.dim_kind[d];
+            let mut x = 0i64;
+            let mut is_null = false;
+            if dk == SIFT_PDIM_DICT32 {
+                if !live_dict_code(
+                    o,
+                    v,
+                    c_int::from(cd.dim_leaf[d]),
+                    row,
+                    &pa.pb.dict[d],
+                    &mut x,
+                    &mut is_null,
+                    err,
+                ) {
+                    return false;
+                }
+            } else if dk == SIFT_PDIM_INT64
+                || dk == SIFT_PDIM_NULLFLAG
+                || dk == SIFT_PDIM_MONTH
+                || DimKind::from_u8(dk).is_some_and(|k| trunc_stride(k) != 0)
+            {
+                if !live_value_i64(
+                    o,
+                    v,
+                    c_int::from(cd.dim_leaf[d]),
+                    row,
+                    &mut x,
+                    &mut is_null,
+                    err,
+                ) || !live_dim_transform(dk, &mut x, &mut is_null)
+                {
+                    return false;
+                }
+            } else {
+                return false;
+            }
+            if is_null {
+                grp.dim_null_mask |= 1u16 << (d as u32);
+            } else {
+                grp.keys[d] = x;
+            }
+        }
+        for m in 0..(cd.nmeasures as usize) {
+            if ((reads.meas >> (m as u32)) & 1) == 0 && usize::from(cd.bin_meas) != m + 1 {
+                continue;
+            }
+            let pm = base.add(144 + m * 48).cast::<CSiftPreaggMeasure>();
+            let mk = cd.meas_kind[m];
+            let mleaf = c_int::from(cd.meas_leaf[m]);
+            let mut is_null = false;
+            if mk == SIFT_PMEAS_F4 || mk == SIFT_PMEAS_F8 {
+                let mut f = 0.0f64;
+                if !live_value_scalar(
+                    o,
+                    v,
+                    mleaf,
+                    row,
+                    SIFT_CELL_F8 as u8,
+                    0.0,
+                    &mut f,
+                    &mut is_null,
+                    err,
+                    |vp, l, rp, n, vo, no, eb| {
+                        sift_rs_granule_point_f8(vp.cast(), l, rp, n, vo, no, eb);
+                    },
+                    |pr| pr.val.f,
+                ) {
+                    return false;
+                }
+                if is_null {
+                    continue;
+                }
+                add_single_f8(pm, f);
+                if usize::from(cd.bin_meas) == m + 1 {
+                    bin = pag_bin_f8(cd.bin_cut, f);
+                    let bins = &mut *base
+                        .add(144 + (cd.nmeasures as usize) * 48)
+                        .cast::<[u32; 5]>();
+                    bins[bin] += 1;
+                }
+            } else if mk == SIFT_PMEAS_INT64 || mk == SIFT_PMEAS_NUM64 {
+                let mut x = 0i64;
+                if !live_value_i64(o, v, mleaf, row, &mut x, &mut is_null, err) {
+                    return false;
+                }
+                if is_null {
+                    continue;
+                }
+                add_single_i64(pm, x);
+                if mk == SIFT_PMEAS_NUM64 {
+                    (*pm).flags |= SIFT_PM_IS_NUM64;
+                    let col_def = &*(*o.schema).cols.cast::<SiftColDef>().add(mleaf as usize);
+                    (*pm).scale_or_special = col_def.scale as u32;
+                }
+                if usize::from(cd.bin_meas) == m + 1 {
+                    bin = pag_bin_i64(cd.bin_cut, x);
+                    let bins = &mut *base
+                        .add(144 + (cd.nmeasures as usize) * 48)
+                        .cast::<[u32; 5]>();
+                    bins[bin] += 1;
+                }
+            } else {
+                return false;
+            }
+        }
+        let naggs = (*pa.spec).naggs.max(0) as usize;
+        for d in 0..(cd.ndistinct as usize) {
+            if ((reads.dist >> (d as u32)) & 1) == 0 {
+                continue;
+            }
+            let slot = if cd.bin_meas != 0 {
+                d * (SIFT_PAG_NBINS + 1) + bin
+            } else {
+                d
+            };
+            let rref = &mut *base.add(pag_dist_off(cd, slot)).cast::<CLiveDistRef>();
+            let mut agg_j = -1i32;
+            for j in 0..naggs {
+                let ab = &*pa.pb.agg.add(j);
+                if ab.src == ASRC_DIST && ab.idx == d as c_int {
+                    agg_j = j as i32;
+                    break;
+                }
+            }
+            let dleaf = c_int::from(cd.dist_leaf[d]);
+            let mut x = 0i64;
+            let mut is_null = false;
+            let is_dict_dist = agg_j >= 0 && {
+                let dk = (*pa.pb.agg.add(agg_j as usize)).dist_kind;
+                dk == SIFT_PDIM_DICT32 || dk == 19
+            };
+            if is_dict_dist {
+                let kd = &*pa.pb.dist_dict.add(agg_j as usize);
+                if !live_dict_code(o, v, dleaf, row, kd, &mut x, &mut is_null, err) {
+                    return false;
+                }
+                if is_null {
+                    continue;
+                }
+                let code32 = x as u32;
+                *rref = CLiveDistRef {
+                    off: gran.dist.len as u32,
+                    len: 4,
+                    mode: SIFT_PDIST_U32_LIST | SIFT_PDIST_PATCHED,
+                    count: 1,
+                };
+                sift_r3_part_buf_append(
+                    ptr::addr_of_mut!(gran.dist).cast(),
+                    ptr::addr_of!(code32).cast(),
+                    4,
+                    err,
+                );
+            } else {
+                if !live_value_i64(o, v, dleaf, row, &mut x, &mut is_null, err) {
+                    return false;
+                }
+                if is_null {
+                    continue;
+                }
+                let mut buf = [0u8; 9];
+                buf[..8].copy_from_slice(&x.to_ne_bytes());
+                buf[8] = 1;
+                *rref = CLiveDistRef {
+                    off: gran.dist.len as u32,
+                    len: 9,
+                    mode: SIFT_PDIST_I64_LIST | SIFT_PDIST_PATCHED,
+                    count: 1,
+                };
+                sift_r3_part_buf_append(
+                    ptr::addr_of_mut!(gran.dist).cast(),
+                    buf.as_ptr().cast(),
+                    9,
+                    err,
+                );
+            }
+            if has_err(err) {
+                return false;
+            }
+        }
+        true
+    }
+}
