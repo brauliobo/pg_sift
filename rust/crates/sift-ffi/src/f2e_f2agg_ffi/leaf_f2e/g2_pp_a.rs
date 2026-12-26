@@ -28,15 +28,7 @@ use crate::plan_pg_ffi::sift_agg_class;
 
 const NOT_EXPR: i32 = 2;
 
-unsafe extern "C" {
-    fn sift_r3_pred_key_value_try(
-        argtype: u32,
-        typmod: i32,
-        d: usize,
-        out_v: *mut SiftColValue,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-}
+use crate::r3_col_ffi::am_host_b::sift_r3_pred_key_value_try;
 
 pub(crate) unsafe fn sift_pg_pp_note_stat(which: c_int) {
     let mut a = F2AggLeafArgs::default();
@@ -462,7 +454,7 @@ pub(crate) unsafe fn sift_pg_pp_expr_leaf(
             for i in 0..n as usize {
                 if unsafe { !*nls.add(i) } {
                     let dst = unsafe { vs.add(nv as usize) };
-                    if unsafe { sift_r3_pred_key_value_try(a0, -1, *els.add(i), dst, err) }
+                    if unsafe { sift_r3_pred_key_value_try(a0, -1, *els.add(i), dst.cast(), err) }
                         != SiftStatus::Ok
                     {
                         unsafe {

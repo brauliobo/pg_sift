@@ -26,8 +26,7 @@ use crate::r3_col_ffi::track_hear::{
 
 /// # Safety
 /// `heap`, `index`, `plan` valid; `out` and `err` writable.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_hear_apply(
+pub(crate) unsafe extern "C" fn sift_rs_col_hear_apply(
     heap: *mut c_void,
     index: *mut c_void,
     plan: *const CHearPlan,
@@ -432,8 +431,7 @@ pub unsafe extern "C" fn sift_col_ric_origin(index: *mut c_void) -> u32 {
 
 /// # Safety
 /// `heap`, `index`, `out`, `ok_out`, `err` valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_swap_origin_evidence(
+pub(crate) unsafe extern "C" fn sift_rs_col_swap_origin_evidence(
     heap: *mut c_void,
     index: *mut c_void,
     row: bool,

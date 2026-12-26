@@ -617,5 +617,5 @@ pub unsafe extern "C" fn sift_rs_granule_f8(
     })
 }
 
-mod ext;
+pub(crate) mod ext;
 pub use ext::*;

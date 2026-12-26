@@ -17,14 +17,14 @@ use crate::r3_col_ffi::shred_pg::{
     sift_r3_jb_iter_init, sift_r3_jb_iter_next, sift_r3_jb_root_info, sift_r3_numeric_out,
 };
 
-const WJB_DONE: c_int = 0;
-const WJB_KEY: c_int = 1;
-const WJB_VALUE: c_int = 2;
-const WJB_ELEM: c_int = 3;
-const WJB_BEGIN_ARRAY: c_int = 4;
-const WJB_END_ARRAY: c_int = 5;
-const WJB_BEGIN_OBJECT: c_int = 6;
-const WJB_END_OBJECT: c_int = 7;
+pub(super) const WJB_DONE: c_int = 0;
+pub(super) const WJB_KEY: c_int = 1;
+pub(super) const WJB_VALUE: c_int = 2;
+pub(super) const WJB_ELEM: c_int = 3;
+pub(super) const WJB_BEGIN_ARRAY: c_int = 4;
+pub(super) const WJB_END_ARRAY: c_int = 5;
+pub(super) const WJB_BEGIN_OBJECT: c_int = 6;
+pub(super) const WJB_END_OBJECT: c_int = 7;
 const SIFT_SHRED_MAX_STEPS: c_int = 16;
 
 fn walk_container(
@@ -153,8 +153,7 @@ fn walk_value(
 ///
 /// # Safety
 /// `tree`, `jb`, `cont_out`, and `err` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_suggest_walk_doc(
+pub(crate) unsafe extern "C" fn sift_rs_suggest_walk_doc(
     tree: *mut SuggestTree,
     jb: *const c_void,
     over_mem: bool,

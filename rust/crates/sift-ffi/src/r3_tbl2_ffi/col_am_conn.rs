@@ -84,115 +84,16 @@ unsafe fn sift_conn_specs_free(specs: *mut CSiftConnSpecs) {
     unsafe { crate::r3_f1_bm_ffi::conn::decl::sift_conn_specs_free(specs.cast()) }
 }
 
-unsafe extern "C" {
-    fn sift_r3_conn_jrnl_on_try(
-        index: *mut c_void,
-        out: *mut bool,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_conn_jrnl_covers_info_try(
-        heap: *mut c_void,
-        index: *mut c_void,
-        out: *mut CJrnlCoversInfo,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_conn_jrnl_take_try(
-        heap: *mut c_void,
-        index: *mut c_void,
-        snap: *mut c_void,
-        stamp: *mut CSiftConnStamp,
-        out_why: *mut c_int,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_conn_jrnl_vouches_try(
-        heap: *mut c_void,
-        index: *mut c_void,
-        stamp: *const CSiftConnStamp,
-        snap: *mut c_void,
-        out_why: *mut c_int,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_conn_snap_xmin(snap: *mut c_void) -> u32;
-    fn sift_r3_conn_rel_is_f1_index_try(
-        rel: *mut c_void,
-        out_is_f1_index: *mut bool,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_conn_jrnl_inserted_rows_try(
-        heap: *mut c_void,
-        index: *mut c_void,
-        from: *const CSiftConnStamp,
-        out_rows: *mut u64,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_conn_jrnl_changed_try(
-        heap: *mut c_void,
-        index: *mut c_void,
-        stamp: *const CSiftConnStamp,
-        snap: *mut c_void,
-        cap: u32,
-        heap_rows: bool,
-        out_keys: *mut c_void,
-        out_why: *mut c_int,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_conn_jrnl_unchanged_try(
-        heap: *mut c_void,
-        index: *mut c_void,
-        stamp: *const CSiftConnStamp,
-        snap: *mut c_void,
-        out_ok: *mut bool,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_conn_collect_serving_cands_try(
-        parent: *mut c_void,
-        key: i16,
-        out_cands: *mut *mut CServingCandInfo,
-        out_n: *mut c_int,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_conn_resolve_parent_rel_try(
-        heap: *mut c_void,
-        index: *mut c_void,
-        spec: *const CSiftConnSpec,
-        parent_out: *mut *mut c_void,
-        key_out: *mut i16,
-        err_kind: *mut c_int,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_conn_table_close_nolock_try(rel: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus;
-    fn sift_r3_conn_major_of_try(
-        indexoid: u32,
-        out_major: *mut u16,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_conn_rel_name_try(
-        oid: u32,
-        out: *mut *mut c_char,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_conn_format_major_try(
-        index: *mut c_void,
-        out_major: *mut u16,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_conn_specs_try(
-        index: *mut c_void,
-        out_specs: *mut *mut CSiftConnSpecs,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_conn_route_format1_precheck_try(
-        heap: *mut c_void,
-        index: *mut c_void,
-        out_f1: *mut bool,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_conn_journal_alter_try(
-        heap: *mut c_void,
-        index: *mut c_void,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-}
+use crate::r3_col_ffi::am_host_a::{
+    sift_r3_conn_collect_serving_cands_try, sift_r3_conn_format_major_try,
+    sift_r3_conn_journal_alter_try, sift_r3_conn_jrnl_changed_try,
+    sift_r3_conn_jrnl_covers_info_try, sift_r3_conn_jrnl_inserted_rows_try,
+    sift_r3_conn_jrnl_on_try, sift_r3_conn_jrnl_take_try, sift_r3_conn_jrnl_unchanged_try,
+    sift_r3_conn_jrnl_vouches_try, sift_r3_conn_major_of_try, sift_r3_conn_rel_is_f1_index_try,
+    sift_r3_conn_rel_name_try, sift_r3_conn_resolve_parent_rel_try,
+    sift_r3_conn_route_format1_precheck_try, sift_r3_conn_snap_xmin, sift_r3_conn_specs_try,
+    sift_r3_conn_table_close_nolock_try,
+};
 
 /// Pure-Rust `sift_col_repack_index_oid` (`pg_repack --only-indexes`).
 ///
@@ -294,7 +195,7 @@ pub unsafe extern "C" fn sift_rs_jrnl_take(
         let mut why = SIFT_CONN_OK;
         crate::guard::host_try(|eb| {
             // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-            unsafe { sift_r3_conn_jrnl_take_try(heap, index, snap, stamp, &mut why, eb) }
+            unsafe { sift_r3_conn_jrnl_take_try(heap, index, snap, stamp.cast(), &mut why, eb) }
         })?;
         // SAFETY: caller provides writable `out_why`.
         unsafe { *out_why = why };
@@ -319,7 +220,7 @@ pub unsafe extern "C" fn sift_rs_jrnl_vouches(
         let mut why = SIFT_CONN_OK;
         // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
         host_try(|eb| unsafe {
-            sift_r3_conn_jrnl_vouches_try(heap, index, stamp, snap, &mut why, eb)
+            sift_r3_conn_jrnl_vouches_try(heap, index, stamp.cast(), snap, &mut why, eb)
         })?;
         // SAFETY: caller provides writable `out_why`.
         unsafe { *out_why = why };
@@ -394,7 +295,13 @@ pub unsafe extern "C" fn sift_rs_jrnl_inserted_rows(
         let mut rows = 0u64;
         // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
         host_try(|eb| unsafe {
-            sift_r3_conn_jrnl_inserted_rows_try(heap, index, &from, &mut rows, eb)
+            sift_r3_conn_jrnl_inserted_rows_try(
+                heap,
+                index,
+                core::ptr::from_ref(&from).cast(),
+                &mut rows,
+                eb,
+            )
         })?;
         // SAFETY: caller provides writable `out_rows`.
         unsafe { *out_rows = rows };
@@ -425,7 +332,15 @@ pub unsafe extern "C" fn sift_rs_jrnl_changed(
             // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
             unsafe {
                 sift_r3_conn_jrnl_changed_try(
-                    heap, index, stamp, snap, cap, heap_rows, out_keys, &mut why, eb,
+                    heap,
+                    index,
+                    stamp.cast(),
+                    snap,
+                    cap,
+                    heap_rows,
+                    out_keys,
+                    &mut why,
+                    eb,
                 )
             }
         })?;
@@ -457,7 +372,7 @@ pub unsafe extern "C" fn sift_rs_jrnl_unchanged(
         let mut ok = false;
         // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
         host_try(|eb| unsafe {
-            sift_r3_conn_jrnl_unchanged_try(heap, index, stamp, snap, &mut ok, eb)
+            sift_r3_conn_jrnl_unchanged_try(heap, index, stamp.cast(), snap, &mut ok, eb)
         })?;
         // SAFETY: caller provides writable `out_ok`.
         unsafe { *out_ok = ok };

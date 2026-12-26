@@ -22,9 +22,7 @@ use super::col_dictcache::{
 #[cfg(feature = "testing")]
 use super::col_dictcache::{sift_cdict_cache_stats, sift_stream_dict_stats};
 
-unsafe extern "C" {
-    fn sift_flip7_dc_retire_ring_slot() -> u32;
-}
+use crate::r3_col_ffi::types_host::sift_flip7_dc_retire_ring_slot;
 
 const CDICT_SLOT_BYTES: usize = 20;
 const CDICT_DEFAULT_BUDGET_BYTES: usize = 32 * 1024 * 1024;

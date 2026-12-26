@@ -686,102 +686,17 @@ pub struct CArenaScope {
 }
 
 pub use crate::f2d_storage_ffi::stor_pg::sift_r3_cf_cc_note;
-unsafe extern "C" {
+pub use crate::r3_col_ffi::gran_host::{
+    sift_r3_alloc_aligned, sift_r3_alp_put_try, sift_r3_arena_enter, sift_r3_arena_fill_err,
+    sift_r3_arena_leave, sift_r3_arena_scoped, sift_r3_bytes_to_bits,
+    sift_r3_cc_decode_strs_dict_try, sift_r3_cc_open_rows_try, sift_r3_cfilt_shm_ensure,
+    sift_r3_cfilt_stat_add, sift_r3_count_nonzero_u8, sift_r3_ctest_make_try, sift_r3_ctype_is_c,
+    sift_r3_f2_icontains_utf8_try, sift_r3_f2_iin_dict_try, sift_r3_f2_str_pred_try,
+    sift_r3_f2_str_verdict_try, sift_r3_fsst_put_table_try, sift_r3_granule_part_dict_try,
+    sift_r3_mask_to_sel16, sift_r3_memo_owns, sift_r3_part_buf_append, sift_r3_sb_char,
+};
 
-    pub fn sift_r3_arena_scoped() -> bool;
-    pub fn sift_r3_arena_enter(sc: *mut CArenaScope, a: *mut CArena, err: *mut CArenaErr);
-    pub fn sift_r3_arena_leave(sc: *mut CArenaScope);
-    pub fn sift_r3_arena_fill_err(err: *mut CArenaErr, st: SiftStatus, eb: *const SiftErrBuf);
-    pub fn sift_r3_sb_char(s: *mut CStringInfoData, ch: c_char, err: *mut SiftErrBuf)
-    -> SiftStatus;
-    pub fn sift_r3_part_buf_append(
-        b: *mut CPartBuf,
-        data: *const c_void,
-        len: u64,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_r3_alloc_aligned(bytes: usize, align: usize, err: *mut SiftErrBuf) -> *mut c_void;
-    pub fn sift_r3_memo_owns(m: *const CStrMemo, p: *const c_void) -> bool;
-    pub fn sift_r3_mask_to_sel16(out: *mut u16, words: *const u64, n: u16) -> u16;
-    pub fn sift_r3_bytes_to_bits(flags: *const u8, n: u32, invert: bool, out: *mut u8);
-    pub fn sift_r3_count_nonzero_u8(flags: *const u8, n: u32) -> u32;
-    pub fn sift_r3_cc_open_rows_try(
-        blob: *const u8,
-        len: usize,
-        nrows: u32,
-        out_cc: *mut *mut c_void,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_r3_cc_decode_strs_dict_try(
-        blob: *const u8,
-        len: usize,
-        n: u32,
-        ddict: *const c_void,
-        off: *mut *mut u32,
-        bytes: *mut *mut c_char,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_r3_granule_part_dict_try(
-        v: *const CGranuleView,
-        col: c_int,
-        kind: c_int,
-        out_pd: *mut *const CGranulePartDict,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_r3_ctype_is_c(collid: u32, out: *mut bool, err: *mut SiftErrBuf) -> SiftStatus;
-    pub fn sift_r3_f2_icontains_utf8_try(
-        collid: u32,
-        nd: *const SiftLikeNeedle,
-        s: *const c_char,
-        len: u32,
-        out: *mut bool,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_r3_f2_str_verdict_try(
-        p: *const CColPred,
-        s: *const c_char,
-        len: u32,
-        out: *mut c_int,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_r3_f2_str_pred_try(
-        p: *const CColPred,
-        s: *const c_char,
-        len: u32,
-        out: *mut bool,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_r3_f2_iin_dict_try(
-        p: *const CColPred,
-        n: u32,
-        off: *const u32,
-        bytes: *const u8,
-        bits: *mut u64,
-        maybe_bits: *mut u64,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_r3_ctest_make_try(
-        def: *const CR3ColDef,
-        p: *const CColPred,
-        out: *mut CCTest,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_r3_cfilt_stat_add(id: c_int, delta: u64);
-    pub fn sift_r3_cfilt_shm_ensure();
-    pub fn sift_r3_alp_put_try(
-        s: *mut CStringInfoData,
-        blob: *const CStringInfoData,
-        vals: *const f64,
-        keys: *const i64,
-        nn: c_int,
-        npatch: u32,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_r3_fsst_put_table_try(
-        s: *mut CStringInfoData,
-        t: *const c_void,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
+unsafe extern "C" {
     #[link_name = "sift_cfstr_memo_active"]
     fn sift_cfstr_memo_active_raw() -> *const c_void;
     pub fn sift_r3_col_put_unwrapped_inline_hook(

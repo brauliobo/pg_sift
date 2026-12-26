@@ -58,9 +58,7 @@ impl Default for SiftConnKeysC {
     }
 }
 
-unsafe extern "C" {
-    pub(super) fn sift_cpg_sj_op(op: i32, c: *mut CpgCall, eb: *mut SiftErrBuf) -> SiftStatus;
-}
+pub(super) use crate::r3_col_ffi::scope_host_b::sift_cpg_sj_op;
 
 // Op codes handled by `sift_cpg_sj_op` in `src/host_pg/col_scope_journal.c`.
 const OP_SPECS_INFO: i32 = 1;

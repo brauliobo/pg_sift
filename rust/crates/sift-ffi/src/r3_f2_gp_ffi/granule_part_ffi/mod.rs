@@ -389,41 +389,8 @@ pub(crate) unsafe fn sift_r3_gp_vers_v2_decode_slice(
     }
 }
 
-unsafe extern "C" {
-    pub fn sift_r3_gp_chunk_context(ptr: *const c_void) -> *mut c_void;
-    pub fn sift_r3_gp_phase_visit(which: c_int);
-    pub fn sift_r3_gp_count_gdir_load();
-    pub fn sift_r3_gp_cache_stats_dict(hit: bool);
-    pub fn sift_r3_gp_fsst_read_table(
-        cx: *mut c_void,
-        src: *const u8,
-        len: u32,
-        out_fsst: *mut *mut c_void,
-        out_nsym: *mut u32,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_r3_gp_zstd_create_ddict_try(
-        cx: *mut c_void,
-        bytes: *const c_char,
-        len: u64,
-        out: *mut *mut c_void,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_r3_gp_visit_read_ranges_try(
-        rel: *mut c_void,
-        part: *const c_void,
-        ranges: *const CByteRange,
-        n: c_int,
-        dst: *mut c_char,
-        mode: c_int,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_r3_gp_visit_tids_cb_try(
-        visit: unsafe extern "C" fn(*mut c_void, u32, *const u64, u16),
-        arg: *mut c_void,
-        g: u32,
-        tids: *const u64,
-        nrows: u16,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-}
+pub use crate::r3_col_ffi::gran_host_ops::{
+    sift_r3_gp_cache_stats_dict, sift_r3_gp_chunk_context, sift_r3_gp_count_gdir_load,
+    sift_r3_gp_fsst_read_table, sift_r3_gp_phase_visit, sift_r3_gp_visit_read_ranges_try,
+    sift_r3_gp_visit_tids_cb_try, sift_r3_gp_zstd_create_ddict_try,
+};

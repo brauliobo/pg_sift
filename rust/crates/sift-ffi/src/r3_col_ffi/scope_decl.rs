@@ -23,7 +23,7 @@ use crate::r3_col_ffi::scope_make::{
 };
 
 const BTREE_MEMO_N: u32 = 8;
-const SIFT_COL_MAX_COLS: usize = 128;
+pub(super) const SIFT_COL_MAX_COLS: usize = 128;
 const SIFT_JOURNAL_PLAIN: c_int = 0;
 const SIFT_JOURNAL_DEFER: c_int = 1;
 
@@ -45,9 +45,7 @@ pub struct SiftScopeLegC {
     pub via_pred: *mut c_void,
 }
 
-unsafe extern "C" {
-    fn sift_cpg_sd_op(op: i32, c: *mut CpgCall, eb: *mut SiftErrBuf) -> SiftStatus;
-}
+use crate::r3_col_ffi::scope_host_a::sift_cpg_sd_op;
 
 const OP_SPECS_META: i32 = 1;
 const OP_CHECK_SCOPE_REL: i32 = 2;

@@ -93,77 +93,18 @@ enum NumericForm {
     Image,
 }
 
-unsafe extern "C" {
-    fn sift_flip7_types_classify_extra(typid: u32) -> u8;
-    fn sift_flip7_types_desc_att_base_oid(desc: *const c_void, attno: c_int) -> u32;
-    fn sift_flip7_types_desc_att_name(desc: *const c_void, attno: c_int) -> *const c_char;
-    fn sift_flip7_types_format_type(typid: u32) -> *mut c_char;
-    fn sift_flip7_types_att_info(
-        att: *const c_void,
-        base_oid: *mut u32,
-        typmod: *mut i32,
-    ) -> *const c_char;
-    fn sift_flip7_types_is_array(typid: u32) -> bool;
-    fn sift_flip7_types_varlena_payload(d: usize, len_out: *mut u32) -> *const u8;
-    fn sift_flip7_types_numeric_fits(scale: c_int, value: usize) -> bool;
-    fn sift_flip7_types_numeric_is_nan(value: usize) -> bool;
-    fn sift_flip7_types_numeric_is_special_or_scale(value: usize, expected_scale: c_int) -> bool;
-    fn sift_flip7_types_numeric_key_slow(scale: c_int, value: usize, round: c_int) -> i64;
-    fn sift_flip7_types_key_numeric(scale: c_int, key: i64) -> usize;
-    fn sift_flip7_types_numeric_wide_key(
-        scale: c_int,
-        value: usize,
-        round: c_int,
-        hi: *mut i64,
-        lo: *mut i64,
-    ) -> c_int;
-    fn sift_flip7_types_w128_numeric(hi: i64, lo: i64, scale: c_int) -> usize;
-    fn sift_flip7_types_numeric_image(value: usize, len: *mut u32, dscale: *mut i32) -> *mut u8;
-    fn sift_flip7_types_nan_numeric() -> usize;
-    fn sift_flip7_types_numeric_datum_detoast(
-        d: usize,
-        out_ptr: *mut *const c_char,
-        out_len: *mut u32,
-    ) -> usize;
-    fn sift_flip7_types_numeric_wide_datum(
-        d: usize,
-        scale: c_int,
-        hi: *mut i64,
-        lo: *mut i64,
-    ) -> bool;
-    fn sift_flip7_types_datum_to_values(
-        def: *const SiftColDef,
-        attlen: i16,
-        attbyval: bool,
-        d: usize,
-        name: bool,
-        v: *mut SiftColValue,
-    );
-    fn sift_flip7_types_values_to_datum(
-        def: *const SiftColDef,
-        typid: u32,
-        typlen: i16,
-        typbyval: bool,
-        v: *const SiftColValue,
-        cx: *mut HostMemCtx,
-    ) -> usize;
-    fn sift_flip7_types_interval_to_lanes(
-        time: i64,
-        day: i32,
-        month: i32,
-        hi: *mut i64,
-        lo: *mut i64,
-        md: *mut i64,
-    );
-    fn sift_flip7_types_lanes_to_interval(
-        hi: i64,
-        lo: i64,
-        md: i64,
-        time: *mut i64,
-        day: *mut i32,
-        month: *mut i32,
-    );
-}
+use crate::r3_col_ffi::types_host::{
+    sift_flip7_types_att_info, sift_flip7_types_classify_extra, sift_flip7_types_datum_to_values,
+    sift_flip7_types_desc_att_base_oid, sift_flip7_types_desc_att_name,
+    sift_flip7_types_format_type, sift_flip7_types_interval_to_lanes, sift_flip7_types_is_array,
+    sift_flip7_types_key_numeric, sift_flip7_types_lanes_to_interval, sift_flip7_types_nan_numeric,
+    sift_flip7_types_numeric_datum_detoast, sift_flip7_types_numeric_fits,
+    sift_flip7_types_numeric_image, sift_flip7_types_numeric_is_nan,
+    sift_flip7_types_numeric_is_special_or_scale, sift_flip7_types_numeric_key_slow,
+    sift_flip7_types_numeric_wide_datum, sift_flip7_types_numeric_wide_key,
+    sift_flip7_types_values_to_datum, sift_flip7_types_varlena_payload,
+    sift_flip7_types_w128_numeric,
+};
 
 fn type_of_tag(tag: u8) -> u32 {
     for &(oid, t) in TAG_TYPES {

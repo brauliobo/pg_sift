@@ -44,9 +44,7 @@ thread_local! {
     };
 }
 
-unsafe extern "C" {
-    fn sift_cpg_sm_op(op: i32, c: *mut CpgCall, eb: *mut SiftErrBuf) -> SiftStatus;
-}
+use crate::r3_col_ffi::scope_host_b::sift_cpg_sm_op;
 
 const OP_MANAGED_PRECHECK: i32 = 1;
 const OP_CATMEMO_BEGIN: i32 = 2;

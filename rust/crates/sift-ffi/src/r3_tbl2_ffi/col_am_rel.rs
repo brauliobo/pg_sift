@@ -87,67 +87,15 @@ thread_local! {
     static PLAN_STATE: RefCell<PlanCacheState> = RefCell::new(PlanCacheState::default());
 }
 
+use crate::r3_col_ffi::am_host_b::{
+    sift_r3_rel_build_with_try, sift_r3_rel_cache_snap_state, sift_r3_rel_create_cache_memo_try,
+    sift_r3_rel_create_plan_memo_try, sift_r3_rel_desc_attname, sift_r3_rel_oid_format_try,
+    sift_r3_rel_present_layouts_try, sift_r3_rel_private_try, sift_r3_rel_rekey_run_try,
+    sift_r3_rel_set_status_flags, sift_r3_rel_stored_layout_try,
+};
+
 unsafe extern "C" {
     static mut am_leaf_plan: u64;
-
-    fn sift_r3_rel_desc_attname(desc: *mut c_void, attno: c_int) -> *const c_char;
-    fn sift_r3_rel_present_layouts_try(
-        index: *mut c_void,
-        layouts_out: *mut u32,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_rel_build_with_try(
-        index: *mut c_void,
-        mcxt: *mut HostMemCtx,
-        present: u32,
-        out_rel: *mut *mut c_void,
-        out_hash: *mut u32,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_rel_stored_layout_try(
-        index: *mut c_void,
-        rel: *mut c_void,
-        out_stored: *mut bool,
-        out_hash: *mut u32,
-        out_flags: *mut u32,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_rel_set_status_flags(rel: *mut c_void, stale: bool, out_flag: bool);
-    fn sift_r3_rel_rekey_run_try(
-        index: *mut c_void,
-        attno: c_int,
-        from: *const c_char,
-        to: *const c_char,
-        out_rekeyed: *mut bool,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_rel_oid_format_try(
-        indexoid: u32,
-        serving: bool,
-        out_major: *mut u16,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_rel_create_plan_memo_try(
-        out_cx: *mut *mut HostMemCtx,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_rel_create_cache_memo_try(
-        out_cx: *mut *mut HostMemCtx,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_rel_cache_snap_state(
-        inval_out: *mut u64,
-        cid_out: *mut u32,
-        xmin_out: *mut u32,
-        xmax_out: *mut u32,
-        xcnt_out: *mut u32,
-    );
-    fn sift_r3_rel_private_try(
-        index: *mut c_void,
-        mcxt: *mut HostMemCtx,
-        out_rel: *mut *mut c_void,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
 }
 
 /// Pure-Rust implementation of `sift_cschema_same_leaves`.

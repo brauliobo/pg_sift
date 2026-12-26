@@ -691,7 +691,7 @@ pub(crate) fn part_rows_writer_finish_impl(
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         let tb_flags = unsafe {
             sift_r3_gpw_part_zones_time_bounds(
-                zones,
+                zones.cast(),
                 w.ng,
                 w.ng,
                 1,

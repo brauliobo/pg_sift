@@ -11,15 +11,14 @@ use sift_scope_plan::legs::scope_preagg_kept;
 use crate::flip1_bm25::SiftSegEntry;
 use crate::guard::host_try;
 use crate::r3_col_ffi::pg_prim::{
-    CpgCall, cpg_call, sift_cpg_arg_bool, sift_cpg_arg_i32, sift_cpg_arg_i64,
-    sift_cpg_arg_i64_array, sift_cpg_arg_oid, sift_cpg_arg_tid, sift_cpg_arg_xid,
-    sift_cpg_cstr_to_text, sift_cpg_cur_cid, sift_cpg_cur_xid, sift_cpg_dir_read,
-    sift_cpg_ereport_msg, sift_cpg_f8_datum, sift_cpg_get_attnum, sift_cpg_index_close,
-    sift_cpg_lock_page, sift_cpg_mcxt_current, sift_cpg_nargs, sift_cpg_rel_close,
-    sift_cpg_rel_indrelid, sift_cpg_rel_must_exist, sift_cpg_rel_name, sift_cpg_result_row,
-    sift_cpg_srf_init, sift_cpg_srf_put, sift_cpg_table_close, sift_cpg_table_open,
-    sift_cpg_tomb_append, sift_cpg_tomb_find_seg, sift_cpg_unlock_page, sift_cpg_xact_snap,
-    sift_cpg_xid_state,
+    CpgCall, sift_cpg_arg_bool, sift_cpg_arg_i32, sift_cpg_arg_i64, sift_cpg_arg_i64_array,
+    sift_cpg_arg_oid, sift_cpg_arg_tid, sift_cpg_arg_xid, sift_cpg_cstr_to_text, sift_cpg_cur_cid,
+    sift_cpg_cur_xid, sift_cpg_dir_read, sift_cpg_ereport_msg, sift_cpg_f8_datum,
+    sift_cpg_get_attnum, sift_cpg_index_close, sift_cpg_lock_page, sift_cpg_mcxt_current,
+    sift_cpg_nargs, sift_cpg_rel_close, sift_cpg_rel_indrelid, sift_cpg_rel_must_exist,
+    sift_cpg_rel_name, sift_cpg_result_row, sift_cpg_srf_init, sift_cpg_srf_put,
+    sift_cpg_table_close, sift_cpg_table_open, sift_cpg_tomb_append, sift_cpg_tomb_find_seg,
+    sift_cpg_unlock_page, sift_cpg_xact_snap, sift_cpg_xid_state,
 };
 use crate::r3_col_ffi::scope_decl::sift_rs_scope_legs_find;
 use crate::r3_col_ffi::scope_journal::{
@@ -31,6 +30,7 @@ use crate::r3_col_ffi::scope_stale::{
 use crate::r3_col_ffi::test_f1_sql_a::{
     ACCESS_SHARE, ROW_EXCL, f1t_cstr, f1t_open_col, f1t_text_datum,
 };
+use crate::r3_col_ffi::test_misc_pg_b::f1t_b_leaf_rs;
 use crate::r3_core_ffi::reads::{sift_col_marks_paid, sift_cwbuf_decoded};
 use crate::r3_f1_bm_ffi::conn::conn_driver::{sift_rs_conn_enable, sift_rs_conn_inserted_rows};
 use crate::r3_f1_bm_ffi::conn::{
@@ -69,7 +69,6 @@ const SIFT_SEG_WBUF_OPEN: u8 = 2;
 const PG_ERROR: c_int = 21;
 
 unsafe extern "C" {
-    fn sift_cpg_f1t_b_leaf(op: i32, c: *mut CpgCall, eb: *mut SiftErrBuf) -> SiftStatus;
     fn sift_cpg_f1t_pred_text_cb(
         rel: u32,
         pred_p: *mut c_void,
@@ -77,8 +76,6 @@ unsafe extern "C" {
         out: *mut usize,
         eb: *mut SiftErrBuf,
     ) -> SiftStatus;
-    fn sift_scope_paid(index: *mut c_void, meta: *const c_void, ord: c_int) -> u64;
-    fn sift_scope_paid_flush(index: *mut c_void);
 }
 
 fn cstr_ptr_datum(s: *const c_char) -> Result<usize, SiftError> {
@@ -139,7 +136,7 @@ pub(super) fn dispatch_scope_test(
         0 => {
             let mut c = CpgCall::default();
             c.p[0] = fcinfo;
-            cpg_call(sift_cpg_f1t_b_leaf, 1, &mut c)?;
+            f1t_b_leaf_rs(1, &mut c)?;
             Ok(c.u[0] as usize)
         }
         1 => {
@@ -198,24 +195,20 @@ pub(super) fn dispatch_scope_test(
             Ok(0)
         }
         2 => {
-            let mut c = CpgCall::default();
-            c.p[0] = fcinfo;
-            c.b[0] = unsafe { sift_cpg_nargs(fcinfo) == 2 && sift_cpg_arg_bool(fcinfo, 1) };
-            cpg_call(sift_cpg_f1t_b_leaf, 2, &mut c)?;
+            let mut c = CpgCall::default().p(0, fcinfo).b(0, unsafe {
+                sift_cpg_nargs(fcinfo) == 2 && sift_cpg_arg_bool(fcinfo, 1)
+            });
+            f1t_b_leaf_rs(2, &mut c)?;
             Ok(0)
         }
         3..=5 => {
-            let mut c = CpgCall::default();
-            c.p[0] = fcinfo;
-            c.i[0] = i64::from(w);
-            cpg_call(sift_cpg_f1t_b_leaf, 3, &mut c)?;
+            let mut c = CpgCall::default().p(0, fcinfo).i(0, i64::from(w));
+            f1t_b_leaf_rs(3, &mut c)?;
             Ok(c.u[0] as usize)
         }
         6 | 7 => {
-            let mut c = CpgCall::default();
-            c.p[0] = fcinfo;
-            c.i[0] = i64::from(w);
-            cpg_call(sift_cpg_f1t_b_leaf, 4, &mut c)?;
+            let mut c = CpgCall::default().p(0, fcinfo).i(0, i64::from(w));
+            f1t_b_leaf_rs(4, &mut c)?;
             *isnull = c.b[0];
             Ok(c.u[0] as usize)
         }
@@ -299,10 +292,8 @@ pub(super) fn dispatch_scope_test(
                     Ok(out)
                 } else {
                     let nj = if why == SIFT_CONN_OK {
-                        let mut nc = CpgCall::default();
-                        nc.p[0] = idx;
-                        nc.i[0] = i64::from(ord);
-                        cpg_call(sift_cpg_f1t_b_leaf, 6, &mut nc)?;
+                        let mut nc = CpgCall::default().p(0, idx).i(0, i64::from(ord));
+                        f1t_b_leaf_rs(6, &mut nc)?;
                         nc.i[1] as c_int
                     } else {
                         1
@@ -379,7 +370,7 @@ pub(super) fn dispatch_scope_test(
         15 => {
             let mut c = CpgCall::default();
             c.p[0] = fcinfo;
-            cpg_call(sift_cpg_f1t_b_leaf, 7, &mut c)?;
+            f1t_b_leaf_rs(7, &mut c)?;
             let tag = if c.b[0] { "error" } else { "ok" };
             let s = format!("{tag}, {} counted", c.i[0]);
             f1t_text_datum(&s)
@@ -388,7 +379,13 @@ pub(super) fn dispatch_scope_test(
             let idx = f1t_open_col(unsafe { sift_cpg_arg_oid(fcinfo, 0) }, ACCESS_SHARE, 1)?;
             let res = (|| -> Result<usize, SiftError> {
                 let (_, _, _, _, meta) = dir_read_all(idx)?;
-                let p = unsafe { sift_scope_paid(idx, meta, sift_cpg_arg_i32(fcinfo, 1)) };
+                let p = unsafe {
+                    crate::r3_f1_ct_ffi::core_f1_eng::sift_scope_paid(
+                        idx,
+                        meta.cast(),
+                        sift_cpg_arg_i32(fcinfo, 1),
+                    )
+                };
                 Ok(p as usize)
             })();
             unsafe { sift_cpg_index_close(idx, ACCESS_SHARE_I) };
@@ -440,7 +437,7 @@ pub(super) fn dispatch_scope_test(
         19 => {
             let idx = f1t_open_col(unsafe { sift_cpg_arg_oid(fcinfo, 0) }, ACCESS_SHARE, 1)?;
             unsafe {
-                sift_scope_paid_flush(idx);
+                crate::r3_f1_ct_ffi::core_f1_eng::sift_scope_paid_flush(idx);
                 sift_cpg_index_close(idx, ACCESS_SHARE_I);
             }
             Ok(0)
@@ -477,10 +474,8 @@ pub(super) fn dispatch_tomb_conn_test(w: i32, fcinfo: *mut c_void) -> Result<usi
                 i64::from(ACCESS_EXCL_I),
                 0,
             )?;
-            let mut c = CpgCall::default();
-            c.p[0] = fcinfo;
-            c.p[1] = idx;
-            let r = cpg_call(sift_cpg_f1t_b_leaf, 8, &mut c);
+            let mut c = CpgCall::default().p(0, fcinfo).p(1, idx);
+            let r = f1t_b_leaf_rs(8, &mut c);
             unsafe { sift_cpg_index_close(idx, ACCESS_EXCL_I) };
             r?;
             Ok(usize::from(c.b[0]))
@@ -541,10 +536,8 @@ pub(super) fn dispatch_tomb_conn_test(w: i32, fcinfo: *mut c_void) -> Result<usi
             Ok(0)
         }
         6 | 7 | 10 | 11 | 13 => {
-            let mut c = CpgCall::default();
-            c.p[0] = fcinfo;
-            c.i[0] = i64::from(w);
-            cpg_call(sift_cpg_f1t_b_leaf, 9, &mut c)?;
+            let mut c = CpgCall::default().p(0, fcinfo).i(0, i64::from(w));
+            f1t_b_leaf_rs(9, &mut c)?;
             Ok(c.u[0] as usize)
         }
         8 => {
@@ -592,7 +585,7 @@ pub(super) fn dispatch_tomb_conn_test(w: i32, fcinfo: *mut c_void) -> Result<usi
         15 => {
             let mut c = CpgCall::default();
             c.p[0] = fcinfo;
-            cpg_call(sift_cpg_f1t_b_leaf, 10, &mut c)?;
+            f1t_b_leaf_rs(10, &mut c)?;
             Ok(0)
         }
         16 => {
@@ -727,10 +720,8 @@ pub(super) fn dispatch_wbuf_misc_test(k: i32, fcinfo: *mut c_void) -> Result<usi
             r
         }
         1 | 3 | 6 => {
-            let mut c = CpgCall::default();
-            c.p[0] = fcinfo;
-            c.i[0] = i64::from(k);
-            cpg_call(sift_cpg_f1t_b_leaf, 11, &mut c)?;
+            let mut c = CpgCall::default().p(0, fcinfo).i(0, i64::from(k));
+            f1t_b_leaf_rs(11, &mut c)?;
             Ok(c.u[0] as usize)
         }
         2 => {
@@ -822,7 +813,7 @@ pub(super) fn dispatch_wbuf_misc_test(k: i32, fcinfo: *mut c_void) -> Result<usi
 pub(super) fn dispatch_wbuf_prepare(fcinfo: *mut c_void) -> Result<usize, SiftError> {
     let mut c = CpgCall::default();
     c.p[0] = fcinfo;
-    cpg_call(sift_cpg_f1t_b_leaf, 12, &mut c)?;
+    f1t_b_leaf_rs(12, &mut c)?;
     Ok(c.u[0] as usize)
 }
 
@@ -838,7 +829,7 @@ pub(super) fn unlock_maint_after_wbuf_del(
     if removed > 0 {
         let mut c = CpgCall::default();
         c.p[0] = index;
-        cpg_call(sift_cpg_f1t_b_leaf, 13, &mut c)?;
+        f1t_b_leaf_rs(13, &mut c)?;
     }
     unsafe { sift_cpg_unlock_page(index, SIFT_MAINT_LOCK_BLKNO, EXCL_LOCK_I) };
     Ok(())

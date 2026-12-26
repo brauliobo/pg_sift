@@ -37,7 +37,7 @@ SRC=$(cd "$(dirname "$0")/../../src" && pwd)
 exec python3 -I - "$SRC" "${1:-}" <<'PY'
 import collections, os, re, sys, tempfile
 
-AMCACHE_FILES = {"col/am/rel.c", "host_pg/col_am_meta.c", "host_pg/bm25_wbuf.c", "agg/stub_src.c", "table/f1/store.c", "host_pg/table_f1_core_pg.c", "host_pg/table_am_pg.c"}
+AMCACHE_FILES = {"col/am/rel.c", "host_pg/col_misc_pg_a.c", "host_pg/bm25_wbuf.c", "agg/stub_src.c", "table/f1/store.c", "host_pg/table_f1_core_pg.c", "host_pg/table_am_pg.c"}
 loop = re.compile(r"\bfor\s*\(\s*(?:const\s+)?(?:int64|uint64|int64_t|uint64_t)\s+(\w+)\s*=[^;]*;\s*\1\s*<=([^;]*);")
 amcache = re.compile(r"\brd_amcache\b")
 alloc = re.compile(r"\b(palloc0?|repalloc|MemoryContextAlloc(?:Zero)?|palloc_array|palloc0_array|repalloc_array)\s*\(")

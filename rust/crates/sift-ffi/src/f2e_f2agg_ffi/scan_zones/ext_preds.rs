@@ -629,7 +629,7 @@ unsafe fn json_leaf_value(
                 || (vartype == FLOAT4OID && d.store == SIFT_COLS_F4))
             && (ctype == FLOAT8OID || ctype == FLOAT4OID)
         {
-            let _ = sift_r3_pred_key_value_try(ctype, -1, c_datum as usize, out, err);
+            let _ = sift_r3_pred_key_value_try(ctype, -1, c_datum as usize, out.cast(), err);
             if err_failed(err) {
                 return false;
             }
@@ -641,7 +641,7 @@ unsafe fn json_leaf_value(
             && d.store == SIFT_COLS_INT
             && d.col_type == SIFT_COLT_BOOL
         {
-            let _ = sift_r3_pred_key_value_try(ctype, -1, c_datum as usize, out, err);
+            let _ = sift_r3_pred_key_value_try(ctype, -1, c_datum as usize, out.cast(), err);
             return !err_failed(err);
         }
         if (base == SIFT_AGG_JINT_VATT || base == SIFT_AGG_JHELD_VATT)
@@ -649,7 +649,7 @@ unsafe fn json_leaf_value(
             && is_int_type(vartype)
             && is_int_type(ctype)
         {
-            let _ = sift_r3_pred_key_value_try(ctype, -1, c_datum as usize, out, err);
+            let _ = sift_r3_pred_key_value_try(ctype, -1, c_datum as usize, out.cast(), err);
             return !err_failed(err);
         }
         false

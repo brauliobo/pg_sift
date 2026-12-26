@@ -55,53 +55,12 @@ pub struct CSiftShredRecheck {
 
 const _: () = assert!(core::mem::size_of::<CSiftShredRecheck>() == 56);
 
-unsafe extern "C" {
-    fn sift_r3_recheck_init_fmgr(
-        mcxt: *mut HostMemCtx,
-        spec: *const CSiftShredSpec,
-        err_cx_out: *mut *mut HostMemCtx,
-        in_fns_out: *mut *mut c_void,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_memctx_reset(cx: *mut HostMemCtx);
-    fn sift_r3_recheck_save_error(
-        err_cx: *mut HostMemCtx,
-        code_tag: c_int,
-        msg: *const c_char,
-        edata_out: *mut *mut c_void,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_recheck_input_call_safe(
-        in_fns: *mut c_void,
-        col: c_int,
-        shred_ty: c_int,
-        err_cx: *mut HostMemCtx,
-        text: *mut c_char,
-        ok_out: *mut bool,
-        ival_out: *mut i64,
-        fval_out: *mut f64,
-        edata_out: *mut *mut c_void,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_recheck_value_text(
-        v: *const CR3JsonbVal,
-        out: *mut *mut c_char,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_recheck_numeric_int8(num: *const c_void, err_flag: *mut bool) -> i64;
-    fn sift_r3_numeric_out(
-        num: *const c_void,
-        out: *mut *mut c_char,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_recheck_format_type(
-        typid: u32,
-        out: *mut *mut c_char,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_recheck_json_null_cast_raises() -> bool;
-    fn sift_r3_jb_container_is_array(c: *const c_void) -> bool;
-}
+use crate::r3_col_ffi::shred_host::{
+    sift_r3_jb_container_is_array, sift_r3_memctx_reset, sift_r3_numeric_out,
+    sift_r3_recheck_format_type, sift_r3_recheck_init_fmgr, sift_r3_recheck_input_call_safe,
+    sift_r3_recheck_json_null_cast_raises, sift_r3_recheck_numeric_int8,
+    sift_r3_recheck_save_error, sift_r3_recheck_value_text,
+};
 
 fn leaf_type(t: c_int) -> u32 {
     match t {
@@ -385,8 +344,7 @@ pub(crate) unsafe fn recheck_settle_impl(sh: *mut CSiftShred, rc: *mut CSiftShre
 
 /// # Safety
 /// `mcxt` valid `MemoryContext`; `spec` valid; `out` and `err` writable.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_shred_recheck_create(
+pub(crate) unsafe extern "C" fn sift_rs_shred_recheck_create(
     mcxt: *mut HostMemCtx,
     spec: *const CSiftShredSpec,
     out: *mut *mut CSiftShredRecheck,

@@ -23,107 +23,22 @@ use crate::r3_core_ffi::meta_peek::{
     sift_new_relation_format_major, sift_tbl_pop_new_format, sift_tbl_push_new_format,
 };
 
+use crate::r3_col_ffi::am_host_a::{
+    sift_r3_col_ambeginscan_run_try, sift_r3_col_ambuild_run_try, sift_r3_col_ambuildempty_run_try,
+    sift_r3_col_ambulkdelete_run_try, sift_r3_col_amcanreturn_run_try,
+    sift_r3_col_amcostestimate_run_try, sift_r3_col_aminsert_run_try,
+    sift_r3_col_amvacuumcleanup_run_try, sift_r3_col_default_opclass_present_try,
+    sift_r3_col_format1_only_try, sift_r3_col_ops_buildphasename_try,
+    sift_r3_col_ops_check_build_try, sift_r3_col_ops_first_build_phase,
+    sift_r3_col_ops_flush_held_try, sift_r3_col_quarantine_skips_try,
+    sift_r3_col_reset_test_workers, sift_r3_col_vacuum_stats_try,
+};
+
 unsafe extern "C" {
     static sift_col_f1_ops: c_void;
     static sift_col_v2_ops: c_void;
 
     fn sift_r3_module_version() -> *const c_char;
-    fn sift_r3_col_ops_flush_held_try(ops: *const c_void, err: *mut SiftErrBuf) -> SiftStatus;
-    fn sift_r3_col_format1_only_try(
-        index: *mut c_void,
-        out_only: *mut bool,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_col_ops_check_build_try(
-        ops: *const c_void,
-        heap: *mut c_void,
-        index: *mut c_void,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_col_reset_test_workers();
-    fn sift_r3_col_ambuild_run_try(
-        ops: *const c_void,
-        heap: *mut c_void,
-        index: *mut c_void,
-        info: *mut c_void,
-        out_res: *mut *mut c_void,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_col_ambuildempty_run_try(
-        ops: *const c_void,
-        index: *mut c_void,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_col_quarantine_skips_try(
-        index: *mut c_void,
-        skip_kind: c_int,
-        out_skip: *mut bool,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_col_aminsert_run_try(
-        index: *mut c_void,
-        values: *mut c_void,
-        isnull: *mut bool,
-        heap_tid: *mut c_void,
-        heap: *mut c_void,
-        check_unique: c_int,
-        index_unchanged: bool,
-        index_info: *mut c_void,
-        out_inserted: *mut bool,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_col_vacuum_stats_try(
-        stats: *mut c_void,
-        out: *mut *mut c_void,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_col_ambulkdelete_run_try(
-        info: *mut c_void,
-        stats: *mut c_void,
-        cb: *mut c_void,
-        cb_state: *mut c_void,
-        out: *mut *mut c_void,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_col_amvacuumcleanup_run_try(
-        info: *mut c_void,
-        stats: *mut c_void,
-        out: *mut *mut c_void,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_col_amcostestimate_run_try(
-        root: *mut c_void,
-        path: *mut c_void,
-        loop_count: f64,
-        startup: *mut f64,
-        total: *mut f64,
-        selectivity: *mut f64,
-        correlation: *mut f64,
-        pages: *mut f64,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_col_ops_first_build_phase(ops: *const c_void) -> i64;
-    fn sift_r3_col_ops_buildphasename_try(
-        ops: *const c_void,
-        phase: i64,
-        out: *mut *mut c_char,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_col_ambeginscan_run_try(
-        index: *mut c_void,
-        nkeys: c_int,
-        norderbys: c_int,
-        quar_flag: u32,
-        out: *mut *mut c_void,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_col_amcanreturn_run_try(
-        index: *mut c_void,
-        attno: c_int,
-        out: *mut bool,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_col_default_opclass_present_try(out: *mut bool, err: *mut SiftErrBuf) -> SiftStatus;
 }
 
 struct FormatPushGuard {

@@ -23,7 +23,7 @@ pub(crate) const HEAR_EVENT_1: c_int = 2;
 const HEAR_BOTH: c_int = HEAR_EVENT_0 | HEAR_EVENT_1;
 const PARENT_LOCK_TRIES: c_int = 20;
 const PARENT_LOCK_NAP_US: i64 = 10_000;
-const SHARE_ROW_EXCLUSIVE_LOCK: c_int = 6;
+pub(super) const SHARE_ROW_EXCLUSIVE_LOCK: c_int = 6;
 pub(crate) const ACCESS_EXCLUSIVE_LOCK: c_int = 8;
 
 /// C-ABI mirror of `HearTrig` in `src/col/track_hear.h`.
@@ -124,169 +124,21 @@ fn hear_event(e: c_int) -> c_int {
     1 << e
 }
 
-unsafe extern "C" {
-    fn sift_r3_th_direct_parents(
-        relid: u32,
-        out_oids: *mut *mut u32,
-        out_n: *mut c_int,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_th_oid_list_make(
-        oids: *const u32,
-        n: c_int,
-        out_list: *mut *mut c_void,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_th_list_to_trigs(
-        list: *const c_void,
-        out_ptrs: *mut *mut *mut CHearTrig,
-        out_n: *mut c_int,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_th_list_to_wants(
-        list: *const c_void,
-        out_ptrs: *mut *mut *mut CHearWant,
-        out_n: *mut c_int,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_th_list_append_ptr(
-        list: *mut c_void,
-        ptr: *mut c_void,
-        unique: bool,
-        out_list: *mut *mut c_void,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_th_alloc_want(
-        relid: u32,
-        events: c_int,
-        out_want: *mut *mut CHearWant,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_th_find_trigs(
-        index: *mut c_void,
-        row: bool,
-        out_list: *mut *mut c_void,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub(crate) fn sift_r3_th_list_free_deep(list: *mut c_void);
-    fn sift_r3_th_tracks_addresses(
-        index: *mut c_void,
-        out: *mut bool,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_th_track_ctid(
-        index: *mut c_void,
-        out: *mut bool,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_th_cond_lock_rel(
-        relid: u32,
-        mode: c_int,
-        got_out: *mut bool,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_th_usleep(usec: i64);
-    fn sift_r3_th_table_open_nolock(
-        relid: u32,
-        out_rel: *mut *mut c_void,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub(crate) fn sift_r3_th_create_trigger(
-        relid: u32,
-        index: *mut c_void,
-        events: c_int,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub(crate) fn sift_r3_th_drop_trigger(
-        index: *mut c_void,
-        trig_oid: u32,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub(crate) fn sift_r3_th_cci(err: *mut SiftErrBuf) -> SiftStatus;
-    fn sift_r3_th_lock_to_arm_heap(
-        heap: *mut c_void,
-        relid: u32,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub(crate) fn sift_r3_th_enable_trigger(
-        heap: *mut c_void,
-        relid: u32,
-        name: *const c_char,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub(crate) fn sift_r3_th_may_make_heap_check(
-        heap: *mut c_void,
-        index: *mut c_void,
-        concurrent: bool,
-        ok_out: *mut bool,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub(crate) fn sift_r3_th_get_rel_name(
-        relid: u32,
-        out: *mut *mut c_char,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub(crate) fn sift_r3_th_register_swap_xact();
-    pub(crate) fn sift_r3_th_unregister_swap_xact();
-    pub(crate) fn sift_r3_th_swap_pre_commit_one(
-        origin: u32,
-        copy: u32,
-        triggers: *const u32,
-        ntriggers: c_int,
-        done_out: *mut bool,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub(crate) fn sift_r3_th_track_function(
-        missing_ok: bool,
-        out: *mut u32,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub(crate) fn sift_r3_th_subscribed(
-        relid: u32,
-        out: *mut bool,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub(crate) fn sift_r3_th_is_binary_upgrade() -> bool;
-    pub(crate) fn sift_r3_th_depend_index(
-        trigger: u32,
-        legacy: bool,
-        out: *mut u32,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub(crate) fn sift_r3_th_ric_find_origin(
-        copy: u32,
-        am: u32,
-        seen: *const u32,
-        nseen: c_int,
-        origin_out: *mut u32,
-        register_cleanup: bool,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub(crate) fn sift_r3_th_repack_origin_oid(
-        index: *mut c_void,
-        out: *mut u32,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub(crate) fn sift_r3_th_open_copy_origin(
-        heap: *mut c_void,
-        index: *mut c_void,
-        origin: u32,
-        orig_out: *mut *mut c_void,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub(crate) fn sift_r3_th_close_rel_share(rel: *mut c_void);
-    fn sift_r3_th_out_of_service(
-        rel: *mut c_void,
-        out: *mut bool,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub(crate) fn sift_r3_th_lock_not_avail(
-        msg: *const c_char,
-        detail: *const c_char,
-        hint: *const c_char,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-}
+use crate::r3_col_ffi::track_host::{
+    sift_r3_th_alloc_want, sift_r3_th_cond_lock_rel, sift_r3_th_direct_parents,
+    sift_r3_th_find_trigs, sift_r3_th_list_append_ptr, sift_r3_th_list_to_trigs,
+    sift_r3_th_list_to_wants, sift_r3_th_lock_to_arm_heap, sift_r3_th_oid_list_make,
+    sift_r3_th_out_of_service, sift_r3_th_table_open_nolock, sift_r3_th_track_ctid,
+    sift_r3_th_tracks_addresses, sift_r3_th_usleep,
+};
+pub(crate) use crate::r3_col_ffi::track_host::{
+    sift_r3_th_cci, sift_r3_th_close_rel_share, sift_r3_th_create_trigger, sift_r3_th_depend_index,
+    sift_r3_th_drop_trigger, sift_r3_th_enable_trigger, sift_r3_th_get_rel_name,
+    sift_r3_th_is_binary_upgrade, sift_r3_th_list_free_deep, sift_r3_th_lock_not_avail,
+    sift_r3_th_may_make_heap_check, sift_r3_th_open_copy_origin, sift_r3_th_register_swap_xact,
+    sift_r3_th_repack_origin_oid, sift_r3_th_ric_find_origin, sift_r3_th_subscribed,
+    sift_r3_th_swap_pre_commit_one, sift_r3_th_track_function, sift_r3_th_unregister_swap_xact,
+};
 
 pub(crate) fn collect_hear_tables(heapoid: u32, row: bool) -> Result<Vec<u32>, SiftError> {
     let mut tables = vec![heapoid];
@@ -662,8 +514,7 @@ pub unsafe extern "C" fn sift_rs_col_hear_all_ok(
 
 /// # Safety
 /// `index` valid; `trigs` valid PG `List *`; `h_out` holds 2 writable `CHear`s.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_hear_read(
+pub(crate) unsafe extern "C" fn sift_rs_col_hear_read(
     heapoid: u32,
     index: *mut c_void,
     trigs: *const c_void,
@@ -779,8 +630,7 @@ pub unsafe extern "C" fn sift_rs_col_hear_drop_all(
 
 /// # Safety
 /// `heap`, `index`, `trigs` valid; `out_plan` and `err` writable.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_hear_plan(
+pub(crate) unsafe extern "C" fn sift_rs_col_hear_plan(
     heap: *mut c_void,
     index: *mut c_void,
     trigs: *const c_void,

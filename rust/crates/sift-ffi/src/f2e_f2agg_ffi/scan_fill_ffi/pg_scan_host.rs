@@ -125,6 +125,8 @@ mod raw_mcxt {
     }
 }
 
+pub(crate) use crate::r3_col_ffi::am_host_b::sift_r3_pred_key_value_try;
+
 unsafe extern "C" {
     // Already in `host_pg/f2_agg_pg_prim.c`, `host_pg/primitives.c`, `host_pg/core_runtime.c`, `col/am/meta_pg_ext.c`
     pub(crate) fn sift_f2e_pg_varlena_bytes(p: *const c_char, len_out: *mut u32) -> *const c_char;
@@ -147,13 +149,6 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub(crate) fn sift_r3_host_check_interrupts(err: *mut SiftErrBuf) -> SiftStatus;
-    pub(crate) fn sift_r3_pred_key_value_try(
-        argtype: u32,
-        typmod: i32,
-        d: usize,
-        out_v: *mut SiftColValue,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
 
     // Irreducible PG primitives in `src/host_pg/f2_agg_pg_scan.c`
 }

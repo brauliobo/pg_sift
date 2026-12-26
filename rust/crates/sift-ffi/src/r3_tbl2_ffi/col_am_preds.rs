@@ -39,68 +39,11 @@ const SIFT_COLW_R_CONTAINS: c_int = 16;
 const SIFT_COLW_N_EQ: c_int = 31;
 const SIFT_COLW_N_SUB: c_int = 25;
 
-unsafe extern "C" {
-    fn sift_r3_pred_key_value_try(
-        argtype: u32,
-        typmod: i32,
-        d: usize,
-        out_v: *mut SiftColValue,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_pred_shape_test_try(
-        def: *const SiftColDef,
-        coltype: u32,
-        op: c_int,
-        arg: usize,
-        out_test: *mut *const c_char,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_pred_text_datum_bytes_try(
-        d: usize,
-        out_ptr: *mut *const c_char,
-        out_len: *mut c_int,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_pred_extract_scankey_try(
-        keys: *const c_void,
-        idx: c_int,
-        idesc: *mut c_void,
-        out: *mut CScanKeyView,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_pred_handed_sel_try(
-        root: *mut c_void,
-        path: *const c_void,
-        infix: bool,
-        out_sel: *mut f64,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_pred_or_consts_try(
-        q: *const c_void,
-        opno: *mut u32,
-        vals: *mut *mut usize,
-        nvals: *mut c_int,
-        out_var: *mut *const c_void,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_pred_eq_info_try(
-        eq: *const c_void,
-        out_collid: *mut u32,
-        out_basetype: *mut u32,
-        out_typmod: *mut i32,
-        out_val: *mut usize,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_pred_key_leaf_try(
-        func: unsafe extern "C" fn(*const c_void, c_int, *const c_char, c_int) -> c_int,
-        arg: *const c_void,
-        attno: c_int,
-        key: *const c_char,
-        len: c_int,
-        out_leaf: *mut c_int,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-}
+use crate::r3_col_ffi::am_host_b::{
+    sift_r3_pred_eq_info_try, sift_r3_pred_extract_scankey_try, sift_r3_pred_handed_sel_try,
+    sift_r3_pred_key_leaf_try, sift_r3_pred_key_value_try, sift_r3_pred_or_consts_try,
+    sift_r3_pred_shape_test_try, sift_r3_pred_text_datum_bytes_try,
+};
 
 /// Pure-Rust `xtime_pair`.
 #[unsafe(no_mangle)]
@@ -224,7 +167,7 @@ pub unsafe extern "C" fn sift_rs_col_key_value(
     // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
     unsafe {
         crate::guard::run_host_try(err, |eb| {
-            sift_r3_pred_key_value_try(argtype, typmod, d, v, eb)
+            sift_r3_pred_key_value_try(argtype, typmod, d, v.cast(), eb)
         })
     }
 }
@@ -389,7 +332,7 @@ pub unsafe extern "C" fn sift_rs_col_eq_pred(
         }
         crate::guard::host_try(|eb| {
             // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-            unsafe { sift_r3_pred_key_value_try(basetype, typmod, val, v, eb) }
+            unsafe { sift_r3_pred_key_value_try(basetype, typmod, val, v.cast(), eb) }
         })?;
         // SAFETY: caller provides writable `p` and `out_ok`.
         unsafe {
@@ -611,7 +554,7 @@ pub unsafe extern "C" fn sift_rs_col_key_preds(
                     // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
                     unsafe {
                         sift_r3_pred_shape_test_try(
-                            def,
+                            core::ptr::from_ref(def).cast(),
                             kv.coltype,
                             op,
                             kv.sk_argument,
@@ -668,7 +611,13 @@ pub unsafe extern "C" fn sift_rs_col_key_preds(
                     crate::guard::host_try(|eb| {
                         // SAFETY: `vals.add(m)` is within allocation.
                         unsafe {
-                            sift_r3_pred_key_value_try(elemtype, kv.typmod, el, vals.add(m), eb)
+                            sift_r3_pred_key_value_try(
+                                elemtype,
+                                kv.typmod,
+                                el,
+                                vals.add(m).cast(),
+                                eb,
+                            )
                         }
                     })?;
                     if key_is_float(elemtype) {
@@ -750,7 +699,13 @@ pub unsafe extern "C" fn sift_rs_col_key_preds(
                 crate::guard::host_try(|eb| {
                     // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
                     unsafe {
-                        sift_r3_pred_key_value_try(kv.argtype, kv.typmod, kv.sk_argument, v, eb)
+                        sift_r3_pred_key_value_try(
+                            kv.argtype,
+                            kv.typmod,
+                            kv.sk_argument,
+                            v.cast(),
+                            eb,
+                        )
                     }
                 })?;
                 if kv.sk_strategy == COL_STRAT_LIKE || kv.sk_strategy == COL_STRAT_STARTS_WITH {

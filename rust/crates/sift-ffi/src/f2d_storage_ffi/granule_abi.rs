@@ -378,100 +378,25 @@ pub(crate) unsafe fn exc_entries(h: *const CExcHeader) -> *const CVariantExcEntr
     unsafe { h.cast::<u8>().add(off).cast::<CVariantExcEntry>() }
 }
 
+pub use crate::r3_col_ffi::gran_host::{
+    sift_f2d_gran_bss_decode_f8, sift_f2d_gran_bss_encode_f8, sift_f2d_gran_cc_decode_range_try,
+    sift_f2d_gran_cc_decode_sel_try, sift_f2d_gran_cc_decode_strs_dict_try,
+    sift_f2d_gran_cc_decode_strs_into_try, sift_f2d_gran_cc_decode_try,
+    sift_f2d_gran_cc_decode_u32_try, sift_f2d_gran_cc_min_max, sift_f2d_gran_cc_strs_bytes_try,
+    sift_f2d_gran_cfilt_blocks_skipped, sift_f2d_gran_cfilt_framed_begin,
+    sift_f2d_gran_cfilt_framed_end, sift_f2d_gran_chunk_put_tids_try,
+    sift_f2d_gran_chunk_tids_head_try, sift_f2d_gran_col_range_span,
+    sift_f2d_gran_dict_stat_code_u32, sift_f2d_gran_double_shortest, sift_f2d_gran_part_buf_pad8,
+    sift_f2d_gran_part_buf_reset, sift_f2d_gran_part_buf_zero, sift_f2d_gran_part_desc_crc,
+    sift_f2d_gran_part_dict_load_fn, sift_f2d_gran_part_dicts_of,
+    sift_f2d_gran_prefix_get_head_try, sift_f2d_gran_prefix_put_head_try,
+    sift_f2d_gran_range_zone_types, sift_f2d_gran_sb_append, sift_f2d_gran_sb_init,
+    sift_f2d_gran_sb_pad8, sift_f2d_gran_sb_spaces, sift_f2d_gran_xid_to_fxid,
+    sift_f2d_scope_alloc, sift_f2d_scope_alloc_huge, sift_f2d_scope_free,
+};
+
 unsafe extern "C" {
-    pub fn sift_f2d_scope_alloc(bytes: usize, zero: bool, err: *mut SiftErrBuf) -> *mut c_void;
-    pub fn sift_f2d_scope_alloc_huge(bytes: usize, err: *mut SiftErrBuf) -> *mut c_void;
-    pub fn sift_f2d_scope_free(ptr: *mut c_void);
-    pub fn sift_f2d_gran_sb_init(s: *mut CStringInfoData, err: *mut SiftErrBuf) -> SiftStatus;
-    pub fn sift_f2d_gran_sb_append(
-        s: *mut CStringInfoData,
-        data: *const u8,
-        len: usize,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_f2d_gran_sb_spaces(
-        s: *mut CStringInfoData,
-        n: c_int,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_f2d_gran_sb_pad8(s: *mut CStringInfoData, err: *mut SiftErrBuf) -> SiftStatus;
-    pub fn sift_f2d_gran_part_buf_reset(b: *mut CPartBuf);
-    pub fn sift_f2d_gran_part_buf_zero(
-        b: *mut CPartBuf,
-        n: u64,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_f2d_gran_part_buf_pad8(b: *mut CPartBuf, err: *mut SiftErrBuf) -> SiftStatus;
-
     pub fn sift_chunk_validity_len(ref_: *const CChunkRef, nrows: c_int) -> u32;
-    pub fn sift_f2d_gran_chunk_tids_head_try(
-        c: *const CChunk,
-        nrows: c_int,
-        w: c_int,
-        out: *mut u64,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_f2d_gran_chunk_put_tids_try(
-        body: *mut CStringInfoData,
-        tids: *const u64,
-        n: c_int,
-        ref_: *mut CChunkRef,
-        opt: *const CChunkOpts,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-
-    pub fn sift_f2d_gran_cc_min_max(cc: *const c_void, min_out: *mut i64, max_out: *mut i64);
-    pub fn sift_f2d_gran_cc_decode_try(
-        cc: *const c_void,
-        out: *mut i64,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_f2d_gran_cc_decode_u32_try(
-        cc: *const c_void,
-        out: *mut u32,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_f2d_gran_cc_decode_range_try(
-        cc: *const c_void,
-        from: u32,
-        cnt: u32,
-        out: *mut i64,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_f2d_gran_cc_decode_sel_try(
-        cc: *const c_void,
-        idx: *const u32,
-        m: u32,
-        out: *mut i64,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_f2d_gran_cc_decode_strs_dict_try(
-        blob: *const u8,
-        len: u32,
-        cnt: c_int,
-        off: *mut *mut u32,
-        bytes: *mut *mut c_char,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_f2d_gran_cc_strs_bytes_try(
-        blob: *const u8,
-        len: u32,
-        cnt: c_int,
-        out_bytes: *mut u64,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_f2d_gran_cc_decode_strs_into_try(
-        blob: *const u8,
-        len: u32,
-        cnt: c_int,
-        off: *mut u32,
-        dst: *mut c_char,
-        cap: u64,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_f2d_gran_bss_encode_f8(vals: *const f64, cnt: u32, planes: *mut u8);
-    pub fn sift_f2d_gran_bss_decode_f8(planes: *const u8, cnt: u32, lo: u32, n: u32, out: *mut f64);
-    pub fn sift_f2d_gran_double_shortest(v: f64, out: *mut c_char) -> c_int;
     pub fn sift_prefix_derive(col: *const CColIn, n: c_int, px: *mut CPromoPrefix) -> bool;
     pub fn sift_promo_prefix_infer(
         col: *const CColIn,
@@ -479,28 +404,6 @@ unsafe extern "C" {
         dict: *const CDictEnc,
         out: *mut CPromoSpec,
     ) -> bool;
-    pub fn sift_f2d_gran_prefix_put_head_try(
-        s: *mut CStringInfoData,
-        px: *const CPromoPrefix,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_f2d_gran_prefix_get_head_try(
-        b: *const c_char,
-        end: *const c_char,
-        px: *mut CPromoPrefix,
-        consumed: *mut usize,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_f2d_gran_part_dict_load_fn() -> CLoadDictFn;
-    pub fn sift_f2d_gran_part_dicts_of(part: *const c_void) -> *const CPartDicts;
-    pub fn sift_f2d_gran_xid_to_fxid(xid: u32) -> u64;
-    pub fn sift_f2d_gran_range_zone_types(rel: *mut c_void, rows: *const c_void) -> *mut u32;
-    pub fn sift_f2d_gran_col_range_span(image: *const u64, lo: *mut i64, hi: *mut i64) -> bool;
-    pub fn sift_f2d_gran_dict_stat_code_u32();
-    pub fn sift_f2d_gran_cfilt_framed_begin();
-    pub fn sift_f2d_gran_cfilt_framed_end();
-    pub fn sift_f2d_gran_cfilt_blocks_skipped();
-    pub fn sift_f2d_gran_part_desc_crc(rec: *const u8, hdrlen: usize) -> u32;
 }
 
 pub use crate::core_runtime::codec_bridge_ffi::sift_cc_close;

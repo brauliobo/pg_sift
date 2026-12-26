@@ -37,6 +37,9 @@ pub const fn sqlstate_for_tag(tag: i32) -> i32 {
         14 => make_sqlstate(b'4', b'2', b'8', b'0', b'4'), // DATATYPE_MISMATCH
         15 => make_sqlstate(b'X', b'X', b'0', b'0', b'1'), // DATA_CORRUPTED
         16 => make_sqlstate(b'4', b'2', b'P', b'0', b'1'), // UNDEFINED_TABLE
+        17 => make_sqlstate(b'4', b'2', b'5', b'0', b'1'), // INSUFFICIENT_PRIVILEGE
+        18 => make_sqlstate(b'4', b'2', b'P', b'0', b'8'), // AMBIGUOUS_PARAMETER
+        19 => make_sqlstate(b'4', b'2', b'6', b'0', b'1'), // SYNTAX_ERROR
         _ => make_sqlstate(b'X', b'X', b'0', b'0', b'0'), // INTERNAL_ERROR
     }
 }

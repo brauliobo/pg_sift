@@ -69,67 +69,16 @@ pub struct CKeystoreNeed {
     pub _pad: i16,
 }
 
-unsafe extern "C" {
-    fn sift_ks_visit(which: i32);
-    fn sift_ks_drop_page_events() -> i32;
-    fn sift_ks_drop_file_open_try(fd_out: *mut i32, err: *mut SiftErrBuf) -> SiftStatus;
-    fn sift_ks_drop_file_write_try(
-        fd: i32,
-        data: *const u64,
-        n: usize,
-        offset_elems: u64,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_ks_drop_file_read_try(
-        fd: i32,
-        data: *mut u64,
-        n: usize,
-        offset_elems: u64,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_ks_drop_file_close(fd: i32);
-    fn sift_ks_check_interrupts_try(err: *mut SiftErrBuf) -> SiftStatus;
-    fn sift_ks_is_subxact_xid_current(xid: u32) -> bool;
-    fn sift_ks_current_subxid() -> u32;
-    fn sift_ks_note_drop_xid_try(xid_out: *mut u32, err: *mut SiftErrBuf) -> SiftStatus;
-    fn sift_ks_drop_unused_for_heap_try(
-        heapoid: u32,
-        cleaned_out: *mut bool,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_ks_finish_drops_begin_try(err: *mut SiftErrBuf) -> SiftStatus;
-    fn sift_ks_finish_drops_end_try(err: *mut SiftErrBuf) -> SiftStatus;
-    fn sift_ks_collect_all_drop_heaps_try(
-        heaps_out: *mut *mut u32,
-        n_out: *mut usize,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_ks_ensure_one_try(
-        heap: *mut c_void,
-        index: *mut c_void,
-        attno: i16,
-        pending_store_out: *mut u32,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_ks_init_store_if_exists_try(store: u32, err: *mut SiftErrBuf) -> SiftStatus;
-    fn sift_ks_rel_finish_layout_try(
-        rel: *mut c_void,
-        meta_flag: u32,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_ks_recovery_in_progress() -> bool;
-    fn sift_ks_xact_is_end(event: i32) -> bool;
-    fn sift_ks_xact_is_pre_end(event: i32) -> bool;
-    fn sift_ks_register_callbacks();
-    fn sift_ks_follow_owner_try(heapoid: u32, err: *mut SiftErrBuf) -> SiftStatus;
-    fn sift_ks_follow_names_try(heapoid: u32, err: *mut SiftErrBuf) -> SiftStatus;
-    fn sift_ks_find_try(
-        heapoid: u32,
-        attno: i16,
-        out_oid: *mut u32,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-}
+use crate::r3_col_ffi::ks_host::{
+    sift_ks_check_interrupts_try, sift_ks_collect_all_drop_heaps_try, sift_ks_current_subxid,
+    sift_ks_drop_file_close, sift_ks_drop_file_open_try, sift_ks_drop_file_read_try,
+    sift_ks_drop_file_write_try, sift_ks_drop_page_events, sift_ks_drop_unused_for_heap_try,
+    sift_ks_ensure_one_try, sift_ks_find_try, sift_ks_finish_drops_begin_try,
+    sift_ks_finish_drops_end_try, sift_ks_follow_names_try, sift_ks_follow_owner_try,
+    sift_ks_init_store_if_exists_try, sift_ks_is_subxact_xid_current, sift_ks_note_drop_xid_try,
+    sift_ks_recovery_in_progress, sift_ks_register_callbacks, sift_ks_rel_finish_layout_try,
+    sift_ks_visit, sift_ks_xact_is_end, sift_ks_xact_is_pre_end,
+};
 
 struct DropSet {
     keys: Vec<u64>,

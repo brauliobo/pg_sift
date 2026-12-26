@@ -110,7 +110,7 @@ unsafe fn ident_op(
     )
 }
 
-pub(super) unsafe fn resolve_identity(
+pub(crate) unsafe fn resolve_identity(
     heap: *mut c_void,
     index: *mut c_void,
     referenced_key: i16,

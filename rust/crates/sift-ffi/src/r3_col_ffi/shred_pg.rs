@@ -68,69 +68,15 @@ pub struct CR3ArrElem {
     pub str_free_ptr: *mut c_void,
 }
 
-unsafe extern "C" {
-    pub(crate) fn sift_r3_check_stack_depth(err: *mut SiftErrBuf) -> SiftStatus;
-    pub(crate) fn sift_r3_jb_root_info(
-        jb: *const c_void,
-        is_scalar: *mut bool,
-        cont_out: *mut *const c_void,
-        cont_len_out: *mut c_int,
-    );
-    pub(crate) fn sift_r3_jb_container_size(c: *const c_void) -> u32;
-    pub(crate) fn sift_r3_jb_container_is_array(c: *const c_void) -> bool;
-    fn sift_r3_jb_get_key(
-        c: *const c_void,
-        key: *const c_char,
-        len: c_int,
-        jbv_buf: *mut c_void,
-        out: *mut CR3JsonbVal,
-        found_out: *mut bool,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub(crate) fn sift_r3_jb_iter_init(
-        c: *const c_void,
-        it_out: *mut *mut c_void,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub(crate) fn sift_r3_jb_iter_next(
-        it_io: *mut *mut c_void,
-        jbv_buf: *mut c_void,
-        out: *mut CR3JsonbVal,
-        tok_out: *mut c_int,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub(crate) fn sift_r3_jb_iter_free(it: *mut c_void);
-    fn sift_r3_numeric_scale(
-        num: *const c_void,
-        out: *mut c_int,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_numeric_float8(
-        num: *const c_void,
-        out: *mut f64,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub(crate) fn sift_r3_numeric_out(
-        num: *const c_void,
-        out: *mut *mut c_char,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_int8_out(v: i64, out: *mut *mut c_char, err: *mut SiftErrBuf) -> SiftStatus;
-    fn sift_r3_arr_iter_begin(
-        arr: *const c_void,
-        elem_oid_out: *mut u32,
-        it_out: *mut *mut c_void,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_arr_iter_next(
-        it: *mut c_void,
-        elem_oid: u32,
-        out: *mut CR3ArrElem,
-        has_next_out: *mut bool,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_arr_iter_end(it: *mut c_void);
-}
+use crate::r3_col_ffi::shred_host::{
+    sift_r3_arr_iter_begin, sift_r3_arr_iter_end, sift_r3_arr_iter_next, sift_r3_int8_out,
+    sift_r3_jb_get_key, sift_r3_jb_init_binary_val, sift_r3_numeric_float8, sift_r3_numeric_scale,
+};
+pub(crate) use crate::r3_col_ffi::shred_host::{
+    sift_r3_check_stack_depth, sift_r3_jb_container_is_array, sift_r3_jb_container_size,
+    sift_r3_jb_iter_free, sift_r3_jb_iter_init, sift_r3_jb_iter_next, sift_r3_jb_root_info,
+    sift_r3_numeric_out,
+};
 
 const WJB_KEY: c_int = 1;
 const WJB_ELEM: c_int = 3;
@@ -512,9 +458,7 @@ unsafe fn shred_value_rc_impl(
         ptr: cont,
         len: cont_len,
     };
-    unsafe extern "C" {
-        fn sift_r3_jb_init_binary_val(jbv_buf: *mut c_void, c: *const c_void, len: c_int);
-    }
+
     // SAFETY: `jbv_buf` has 64 bytes of aligned scratch for `JsonbValue`.
     unsafe {
         sift_r3_jb_init_binary_val(jbv_buf.as_mut_ptr().cast(), cont, cont_len);

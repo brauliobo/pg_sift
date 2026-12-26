@@ -67,54 +67,12 @@ pub struct CScanKeyView {
     pub is_range_type: bool,
 }
 
-unsafe extern "C" {
-    pub(crate) fn sift_r3_pred_date_midnight_try(
-        totype: u32,
-        day: i32,
-        out_ts: *mut i64,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub(crate) fn sift_r3_pred_tz_to_date_try(
-        d: usize,
-        out_day: *mut i32,
-        out_valid_neighbors: *mut bool,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub(crate) fn sift_r3_pred_ts_to_tz_try(
-        d: usize,
-        out_tz: *mut i64,
-        out_overflow: *mut c_int,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub(crate) fn sift_r3_pred_db_encoding_allows_like() -> bool;
-    pub(crate) fn sift_r3_pred_hash_bytes(data: *const u8, len: c_int) -> u32;
-    pub(crate) fn sift_r3_pred_coll_deterministic_try(
-        collid: u32,
-        out_det: *mut bool,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub(crate) fn sift_r3_pred_deconstruct_array_try(
-        arr_datum: usize,
-        out_elemtype: *mut u32,
-        out_elems: *mut *mut usize,
-        out_nulls: *mut *mut bool,
-        out_n: *mut c_int,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub(crate) fn sift_r3_pred_numeric_fits_try(
-        scale: c_int,
-        val: usize,
-        out_fits: *mut bool,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub(crate) fn sift_r3_pred_numeric_key_try(
-        scale: c_int,
-        val: usize,
-        round: c_int,
-        out_key: *mut i64,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-}
+pub(crate) use crate::r3_col_ffi::am_host_b::{
+    sift_r3_pred_coll_deterministic_try, sift_r3_pred_date_midnight_try,
+    sift_r3_pred_db_encoding_allows_like, sift_r3_pred_deconstruct_array_try,
+    sift_r3_pred_hash_bytes, sift_r3_pred_numeric_fits_try, sift_r3_pred_numeric_key_try,
+    sift_r3_pred_ts_to_tz_try, sift_r3_pred_tz_to_date_try,
+};
 
 #[inline]
 pub(crate) const fn oid_to_col_type(oid: u32) -> ColType {

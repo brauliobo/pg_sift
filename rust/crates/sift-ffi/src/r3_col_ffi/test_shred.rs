@@ -28,6 +28,7 @@ use crate::r3_col_ffi::shred_exports::{
     sift_rs_shred_key, sift_shred_expand_parents, sift_shred_free, sift_shred_in_row,
     sift_shred_leave, sift_shred_pay,
 };
+use crate::r3_col_ffi::shred_host::sift_shred_pay_jsonb;
 use crate::r3_col_ffi::shred_pg::{sift_rs_shred_jsonb, sift_rs_shred_value_rc};
 use crate::r3_col_ffi::shred_recheck::{
     CSiftShredRecheck, sift_rs_shred_recheck_create, sift_shred_recheck_begin,
@@ -38,7 +39,6 @@ const SRC_JSONCAST: u8 = 1;
 const SRC_TEXTIO: u8 = 2;
 
 unsafe extern "C" {
-    fn sift_shred_pay_jsonb(ev: *const c_void, len: *mut u32) -> *const c_char;
     fn sift_cpg_shred_kern_run(
         which: c_int,
         state: *const u8,
@@ -670,9 +670,8 @@ fn _unused_mcxt(_: *mut HostMemCtx) {}
 ///
 /// # Safety
 /// All pointers must be valid.
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_test_dyn_jsonb_roundtrip(
+pub(crate) unsafe extern "C" fn sift_rs_test_dyn_jsonb_roundtrip(
     rsi: *mut c_void,
     max_subcols: i32,
     gran_rows: i32,

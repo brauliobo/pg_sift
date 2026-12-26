@@ -26,17 +26,7 @@ pub struct SiftLeafClust {
     pub verdict: *const c_char,
 }
 
-unsafe extern "C" {
-    fn sift_flip7_col_emit_cluster_row(
-        rsi: *mut c_void,
-        index: *mut c_void,
-        c: c_int,
-        def: *const SiftColDef,
-        units: i64,
-        lc: *const SiftLeafClust,
-        scored: bool,
-    );
-}
+use crate::r3_col_ffi::types_host::sift_flip7_col_emit_cluster_row;
 
 /// Computes zone clustering metrics over `za[0..n]` plus `nbad` unzoned units.
 /// Sorts `za` in place by `.order`.

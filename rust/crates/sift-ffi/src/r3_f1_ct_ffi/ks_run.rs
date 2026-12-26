@@ -71,66 +71,15 @@ fn sift_cache_room(bytes: usize) -> bool {
     st == SiftStatus::Ok && ok
 }
 
+use crate::r3_col_ffi::ks_host::{
+    sift_ks_cache_resync_commit, sift_ks_close_rel_try, sift_ks_dir_read_try,
+    sift_ks_member_hash_bits, sift_ks_open_rel_try, sift_ks_own_view, sift_ks_read_run_try,
+    sift_ks_rel_info, sift_ks_rel_uninitialized_try, sift_ks_repalloc_try,
+};
+pub(crate) use crate::r3_col_ffi::ks_host::{sift_ks_cdict_info, sift_ks_dir_free, sift_ks_visit};
+
 unsafe extern "C" {
-    pub(crate) fn sift_ks_visit(which: i32);
-    fn sift_ks_open_rel_try(
-        store: u32,
-        lock: i32,
-        rel_out: *mut *mut c_void,
-        view_cx_out: *mut *mut HostMemCtx,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_ks_own_view(
-        cx: *mut HostMemCtx,
-        ptr: *mut c_void,
-        drop_fn: unsafe extern "C" fn(*mut c_void),
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_ks_close_rel_try(
-        rel: *mut c_void,
-        view_cx: *mut HostMemCtx,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_ks_rel_info(
-        rel: *mut c_void,
-        oid_out: *mut u32,
-        file_out: *mut u32,
-        name_buf: *mut u8,
-        name_cap: usize,
-    );
-    fn sift_ks_rel_uninitialized_try(
-        rel: *mut c_void,
-        out_uninit: *mut bool,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_ks_dir_read_try(
-        rel: *mut c_void,
-        empty: bool,
-        out: *mut CDirSnapView,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub(crate) fn sift_ks_dir_free(snap: *mut c_void);
-    fn sift_ks_read_run_try(
-        rel: *mut c_void,
-        entry: *const CSiftSegEntry,
-        view_cx: *mut HostMemCtx,
-        vhead_out: *mut [u8; VRUN_HEAD_SIZE],
-        cdict_hdr_out: *mut [u32; CDICT_HEADER_U32S],
-        dict_out: *mut *mut c_void,
-        dict_info_out: *mut CDictInfo,
-        admitted_out: *mut bool,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub(crate) fn sift_ks_cdict_info(dict: *const c_void, out: *mut CDictInfo);
     fn sift_host_pg_mcxt_delete(cx: *mut HostMemCtx, err: *mut SiftErrBuf) -> SiftStatus;
-    fn sift_ks_member_hash_bits() -> i32;
-    fn sift_ks_cache_resync_commit(mcxt: *mut HostMemCtx) -> bool;
-    fn sift_ks_repalloc_try(
-        ptr: *mut c_void,
-        bytes: usize,
-        out: *mut *mut c_void,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
 }
 
 pub(crate) unsafe fn sift_ks_mcxt_delete(cx: *mut HostMemCtx) {

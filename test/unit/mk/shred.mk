@@ -11,7 +11,7 @@ LIB_col/shred/dec = col/shred/dec.c
 
 TESTS += col/shred/held_int
 AUTOSTUB += col/shred/held_int
-LIB_col/shred/held_int = host_pg/col_shred_pg.c host_pg/col_types.c
+LIB_col/shred/held_int = host_pg/col_misc_gran_pg.c
 
 TESTS += col/shred/dyn_jsonb
 AUTOSTUB += col/shred/dyn_jsonb

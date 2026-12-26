@@ -9,12 +9,13 @@ use sift_host::SiftError;
 
 use crate::guard::host_try;
 use crate::r3_col_ffi::pg_prim::{
-    CpgCall, cpg_call, sift_cpg_arg_bool, sift_cpg_arg_cstr, sift_cpg_arg_i32, sift_cpg_arg_i64,
+    CpgCall, sift_cpg_arg_bool, sift_cpg_arg_cstr, sift_cpg_arg_i32, sift_cpg_arg_i64,
     sift_cpg_arg_oid, sift_cpg_arg_text, sift_cpg_cstr_to_text, sift_cpg_f8_datum,
     sift_cpg_mcxt_current, sift_cpg_srf_init,
 };
 use crate::r3_col_ffi::test_f1_sql_b::dispatch_part_b;
 use crate::r3_col_ffi::test_granule::{sift_rs_test_f2_framed_chunks, sift_rs_test_granule_point};
+use crate::r3_col_ffi::test_misc_pg::{dispatch_extra_test, f1t_op_rs};
 use crate::r3_col_ffi::test_shred::{
     sift_rs_test_shred, sift_rs_test_shred_kern_rate, sift_rs_test_shred_payloads,
     sift_rs_test_shred_recheck, sift_rs_test_shred_summary,
@@ -36,7 +37,6 @@ pub(super) const ACCESS_SHARE: i64 = 1;
 pub(super) const ROW_EXCL: i64 = 3;
 
 unsafe extern "C" {
-    pub(super) fn sift_cpg_f1t_op(op: i32, c: *mut CpgCall, eb: *mut SiftErrBuf) -> SiftStatus;
     fn sift_cpg_f1t_rows_within(
         seg: *mut crate::r3_f1_bm_ffi::seg::SiftColSegmentC,
         lo: *const sift_col_am::range::SiftBound,
@@ -44,6 +44,10 @@ unsafe extern "C" {
         ok: *mut bool,
         eb: *mut SiftErrBuf,
     ) -> SiftStatus;
+}
+
+pub(super) fn f1t_op(op: i32, c: &mut CpgCall) -> Result<(), SiftError> {
+    f1t_op_rs(op, c)
 }
 
 pub(super) const OP_COUNTER: i32 = 1;
@@ -71,7 +75,7 @@ pub(super) fn f1t_open_col(oid: u32, lock: i64, am_check: i64) -> Result<*mut c_
     c.u[0] = u64::from(oid);
     c.i[0] = lock;
     c.i[1] = am_check;
-    cpg_call(sift_cpg_f1t_op, OP_OPEN_COL_F1, &mut c)?;
+    f1t_op(OP_OPEN_COL_F1, &mut c)?;
     Ok(c.p[0])
 }
 
@@ -79,7 +83,7 @@ pub(super) fn f1t_close_idx(index: *mut c_void, lock: i64) -> Result<(), SiftErr
     let mut c = CpgCall::default();
     c.p[0] = index;
     c.i[0] = lock;
-    cpg_call(sift_cpg_f1t_op, OP_CLOSE_IDX, &mut c)
+    f1t_op(OP_CLOSE_IDX, &mut c)
 }
 
 pub(super) fn f1t_dir_read(
@@ -87,7 +91,7 @@ pub(super) fn f1t_dir_read(
 ) -> Result<(*mut c_void, *const c_void, c_int, u32), SiftError> {
     let mut c = CpgCall::default();
     c.p[0] = index;
-    cpg_call(sift_cpg_f1t_op, OP_DIR_READ, &mut c)?;
+    f1t_op(OP_DIR_READ, &mut c)?;
     Ok((c.p[1], c.p[2], c.i[0] as c_int, c.u[0] as u32))
 }
 
@@ -100,7 +104,7 @@ pub(super) fn f1t_result_row(
     c.p[0] = fcinfo;
     c.p[1] = vals.as_ptr().cast_mut().cast();
     c.p[2] = nulls.as_ptr().cast_mut().cast();
-    cpg_call(sift_cpg_f1t_op, OP_RESULT_ROW, &mut c)?;
+    f1t_op(OP_RESULT_ROW, &mut c)?;
     Ok(c.u[0] as usize)
 }
 
@@ -137,7 +141,7 @@ pub(super) fn run_seg_srf(
             let mut mc = CpgCall::default();
             mc.p[0] = index;
             mc.i[0] = 1;
-            cpg_call(sift_cpg_f1t_op, OP_MISC_CALL, &mut mc)?;
+            f1t_op(OP_MISC_CALL, &mut mc)?;
             if !mc.b[0] {
                 return Ok(());
             }
@@ -174,7 +178,7 @@ pub(super) fn f1t_fc_op(
     let mut c = CpgCall::default();
     c.p[0] = fcinfo;
     c.i[0] = sub;
-    cpg_call(sift_cpg_f1t_op, op, &mut c)?;
+    f1t_op(op, &mut c)?;
     if let Some(nul) = isnull {
         *nul = c.b[0];
     }
@@ -196,12 +200,12 @@ where
     sc.p[0] = preds.cast();
     sc.i[0] = flags;
     sc.b[0] = want_cx;
-    cpg_call(sift_cpg_f1t_op, OP_TEST_SCAN_OPEN, &mut sc)?;
+    f1t_op(OP_TEST_SCAN_OPEN, &mut sc)?;
     let ts = sc.p[0];
     let work = f(&sc);
     let mut cc = CpgCall::default();
     cc.p[0] = ts;
-    let cr = cpg_call(sift_cpg_f1t_op, OP_TEST_SCAN_CLOSE, &mut cc);
+    let cr = f1t_op(OP_TEST_SCAN_CLOSE, &mut cc);
     work.and(cr)
 }
 
@@ -209,7 +213,7 @@ fn next_stored_unit(ts: *mut c_void) -> Result<Option<(*mut c_void, u32)>, SiftE
     loop {
         let mut nc = CpgCall::default();
         nc.p[0] = ts;
-        cpg_call(sift_cpg_f1t_op, OP_TEST_SCAN_NEXT, &mut nc)?;
+        f1t_op(OP_TEST_SCAN_NEXT, &mut nc)?;
         if !nc.b[0] {
             return Ok(None);
         }
@@ -273,7 +277,7 @@ fn run_section_damage(fcinfo: *mut c_void, which: c_int) -> Result<usize, SiftEr
             oc.p[1] = segs.cast_mut();
             oc.i[0] = i64::from(i);
             oc.b[0] = true;
-            cpg_call(sift_cpg_f1t_op, OP_CSEG_OPEN_CLOSE, &mut oc)?;
+            f1t_op(OP_CSEG_OPEN_CLOSE, &mut oc)?;
             if !oc.b[1] {
                 continue;
             }
@@ -294,7 +298,7 @@ fn run_section_damage(fcinfo: *mut c_void, which: c_int) -> Result<usize, SiftEr
             let mut cl = CpgCall::default();
             cl.p[2] = seg;
             cl.b[0] = false;
-            let cr = cpg_call(sift_cpg_f1t_op, OP_CSEG_OPEN_CLOSE, &mut cl);
+            let cr = f1t_op(OP_CSEG_OPEN_CLOSE, &mut cl);
             sr.and(cr)?;
             if !has {
                 continue;
@@ -317,7 +321,7 @@ fn run_section_damage(fcinfo: *mut c_void, which: c_int) -> Result<usize, SiftEr
                     fc.u[0] = off + b;
                     fc.u[1] = u64::from(m);
                     fc.b[0] = which == 0;
-                    cpg_call(sift_cpg_f1t_op, OP_FLIP_REFUSED, &mut fc)?;
+                    f1t_op(OP_FLIP_REFUSED, &mut fc)?;
                     if fc.b[1] {
                         refused += 1;
                     } else if which == 0 || ub != 0 {
@@ -356,7 +360,9 @@ pub unsafe extern "C" fn sift_rs_f1_test_sql(
             *out_d = 0;
             *out_isnull = false;
         }
-        let d = if id >= 80 {
+        let d = if id >= 141 {
+            dispatch_extra_test(id, fcinfo, unsafe { &mut *out_isnull })?
+        } else if id >= 80 {
             dispatch_part_b(id, fcinfo, unsafe { &mut *out_isnull })?
         } else {
             dispatch_part_a(id, fcinfo, unsafe { &mut *out_isnull })?
@@ -371,7 +377,7 @@ fn dispatch_part_a(id: i32, fcinfo: *mut c_void, isnull: &mut bool) -> Result<us
         let mut c = CpgCall::default();
         c.i[0] = i64::from(id);
         c.b[0] = id <= 11 && unsafe { sift_cpg_arg_bool(fcinfo, 0) };
-        cpg_call(sift_cpg_f1t_op, OP_COUNTER, &mut c)?;
+        f1t_op(OP_COUNTER, &mut c)?;
         return Ok(c.i[1] as usize);
     }
     match id {
@@ -462,7 +468,7 @@ fn dispatch_part_a(id: i32, fcinfo: *mut c_void, isnull: &mut bool) -> Result<us
                     let mut ec = CpgCall::default();
                     ec.p[0] = sp.cast();
                     ec.i[0] = 2;
-                    cpg_call(sift_cpg_f1t_op, OP_MISC_CALL, &mut ec)?;
+                    f1t_op(OP_MISC_CALL, &mut ec)?;
                     -1
                 }
             };
@@ -548,7 +554,7 @@ fn dispatch_part_a(id: i32, fcinfo: *mut c_void, isnull: &mut bool) -> Result<us
                         let mut qc = CpgCall::default();
                         qc.p[0] = ts;
                         qc.i[0] = 3;
-                        cpg_call(sift_cpg_f1t_op, OP_MISC_CALL, &mut qc)?;
+                        f1t_op(OP_MISC_CALL, &mut qc)?;
                         host_try(|eb| unsafe {
                             sift_rs_test_col_tids(
                                 rsi,
@@ -616,7 +622,7 @@ fn dispatch_part_a(id: i32, fcinfo: *mut c_void, isnull: &mut bool) -> Result<us
                         fc.i[2] = i64::from(ng);
                         fc.i[3] = r;
                         fc.i[4] = tot;
-                        cpg_call(sift_cpg_f1t_op, OP_PAGG_FOLD_FINISH, &mut fc)?;
+                        f1t_op(OP_PAGG_FOLD_FINISH, &mut fc)?;
                         out_d = fc.u[0] as usize;
                         Ok(())
                     }
@@ -645,27 +651,27 @@ fn dispatch_part_a(id: i32, fcinfo: *mut c_void, isnull: &mut bool) -> Result<us
             let mut ac = CpgCall::default();
             ac.p[0] = fcinfo;
             ac.i[0] = 0;
-            cpg_call(sift_cpg_f1t_op, OP_SHRED_ARGS, &mut ac)?;
+            f1t_op(OP_SHRED_ARGS, &mut ac)?;
             let mut pk = ptr::null();
             let mut pk_len = 0u32;
             let mut ps = ptr::null();
             let mut ps_len = 0u32;
             host_try(|eb| unsafe { sift_cpg_arg_text(fcinfo, 3, &mut pk, &mut pk_len, eb) })?;
             host_try(|eb| unsafe { sift_cpg_arg_text(fcinfo, 7, &mut ps, &mut ps_len, eb) })?;
-            let eq_cb = ac.p[4];
             let mut sc = CpgCall::default();
             sc.p[0] = fcinfo;
             sc.p[1] = ac.p[1];
             sc.p[2] = ac.p[2];
             sc.p[3] = ac.p[3];
-            sc.p[4] = eq_cb;
+            sc.p[4] = ac.p[4];
+            sc.p[5] = ac.p[5];
             sc.i[0] = 1;
             sc.i[1] = ac.i[1];
             sc.u[0] = pk as usize as u64;
             sc.u[1] = u64::from(pk_len);
             sc.u[2] = ps as usize as u64;
             sc.u[3] = u64::from(ps_len);
-            cpg_call(sift_cpg_f1t_op, OP_SHRED_ARGS, &mut sc)?;
+            f1t_op(OP_SHRED_ARGS, &mut sc)?;
             Ok(0)
         }
         52..=57 => {
@@ -673,7 +679,7 @@ fn dispatch_part_a(id: i32, fcinfo: *mut c_void, isnull: &mut bool) -> Result<us
                 let mut ac = CpgCall::default();
                 ac.p[0] = fcinfo;
                 ac.i[0] = 2;
-                cpg_call(sift_cpg_f1t_op, OP_SHRED_ARGS, &mut ac)?;
+                f1t_op(OP_SHRED_ARGS, &mut ac)?;
                 return Ok(ac.i[1] as usize);
             }
             if id == 57 {
@@ -689,7 +695,7 @@ fn dispatch_part_a(id: i32, fcinfo: *mut c_void, isnull: &mut bool) -> Result<us
             let mut ac = CpgCall::default();
             ac.p[0] = fcinfo;
             ac.i[0] = 3;
-            cpg_call(sift_cpg_f1t_op, OP_SHRED_ARGS, &mut ac)?;
+            f1t_op(OP_SHRED_ARGS, &mut ac)?;
             let jb = ac.p[1];
             let spec = f1t_cstr(fcinfo, 1)?;
             match id {
@@ -756,7 +762,7 @@ fn dispatch_part_a(id: i32, fcinfo: *mut c_void, isnull: &mut bool) -> Result<us
                 let mut pc = CpgCall::default();
                 pc.p[0] = fcinfo;
                 pc.p[1] = index;
-                cpg_call(sift_cpg_f1t_op, OP_DIR_PARTS_SRF, &mut pc)?;
+                f1t_op(OP_DIR_PARTS_SRF, &mut pc)?;
                 let mcxt = unsafe { sift_cpg_mcxt_current() };
                 host_try(|eb| unsafe {
                     sift_rs_test_part_bounds(

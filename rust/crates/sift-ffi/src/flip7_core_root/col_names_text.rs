@@ -30,33 +30,11 @@ pub struct SiftNameChange {
     pub to: *const c_char,
 }
 
-unsafe extern "C" {
-    fn sift_flip7_quote_identifier(ident: *const c_char) -> *const c_char;
-    fn sift_flip7_names_connect_text(
-        text: *const c_char,
-        host: u32,
-        c: *const SiftNameChange,
-    ) -> *mut c_char;
-    fn sift_flip7_names_scope_text(
-        text: *const c_char,
-        host: u32,
-        c: *const SiftNameChange,
-    ) -> *mut c_char;
-    fn sift_flip7_names_pairs_text(
-        text: *const c_char,
-        host: u32,
-        c: *const SiftNameChange,
-    ) -> *mut c_char;
-    fn sift_flip7_names_list_lookup_text(
-        text: *const c_char,
-        host: u32,
-        c: *const SiftNameChange,
-    ) -> *mut c_char;
-    fn sift_flip7_names_renamed_options_walk(
-        index: *mut c_void,
-        c: *const SiftNameChange,
-    ) -> *mut c_void;
-}
+use crate::r3_col_ffi::names_host::{
+    sift_flip7_names_connect_text, sift_flip7_names_list_lookup_text, sift_flip7_names_pairs_text,
+    sift_flip7_names_renamed_options_walk, sift_flip7_names_scope_text,
+    sift_flip7_quote_identifier,
+};
 
 fn pg_quote_ident(name: &[u8]) -> Vec<u8> {
     let mut nul = Vec::with_capacity(name.len() + 1);

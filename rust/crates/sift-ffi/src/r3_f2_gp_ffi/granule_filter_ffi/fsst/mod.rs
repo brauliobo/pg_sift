@@ -1,6 +1,6 @@
 //! Submodule `fsst` of `granule_filter_ffi`.
 
-mod eval;
+pub(crate) mod eval;
 pub use self::eval::{
     sift_cf_cc_filter_a, sift_cfstr_bits_live_a, sift_granule_filter_compressed_live_a,
     sift_r3_cfilt_compile, sift_r3_dict_pred_prepare, sift_r3_fsst_pred_prepare,

@@ -710,5 +710,5 @@ pub unsafe extern "C" fn sift_rs_promo_literal(
     }
 }
 
-mod ext;
+pub(crate) mod ext;
 pub use ext::*;

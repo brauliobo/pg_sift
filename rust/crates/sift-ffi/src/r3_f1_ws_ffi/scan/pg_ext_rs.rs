@@ -51,9 +51,9 @@ const SIFT_COLZ_INLINE: u32 = 16;
 const SIFT_CRUN_ORD: u8 = 1;
 
 #[repr(C)]
-struct SiftCLensC {
-    nelems: u32,
-    counts: *const u16,
+pub(crate) struct SiftCLensC {
+    pub(crate) nelems: u32,
+    pub(crate) counts: *const u16,
 }
 
 #[cfg(feature = "testing")]

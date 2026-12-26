@@ -8,11 +8,11 @@ use sift_host::SiftError;
 
 use crate::guard::host_try;
 use crate::r3_col_ffi::pg_prim::{
-    CpgCall, cpg_call, sift_cpg_arg_bool, sift_cpg_arg_i32, sift_cpg_arg_i64, sift_cpg_arg_isnull,
+    CpgCall, sift_cpg_arg_bool, sift_cpg_arg_i32, sift_cpg_arg_i64, sift_cpg_arg_isnull,
     sift_cpg_arg_oid, sift_cpg_mcxt_current, sift_cpg_palloc, sift_cpg_srf_init,
 };
 use crate::r3_col_ffi::test_f1_sql_a::{
-    ACCESS_SHARE, ROW_EXCL, f1t_close_idx, f1t_dir_read, f1t_open_col, sift_cpg_f1t_op,
+    ACCESS_SHARE, ROW_EXCL, f1t_close_idx, f1t_dir_read, f1t_op, f1t_open_col,
 };
 use crate::r3_col_ffi::test_f1_sql_b_exec::{
     dispatch_scope_test, dispatch_tomb_conn_test, dispatch_wbuf_misc_test, dispatch_wbuf_prepare,
@@ -59,7 +59,7 @@ pub(super) fn dispatch_part_b(
             let index = f1t_open_col(oid, lock, 0)?;
             let mut ec = CpgCall::default();
             ec.p[0] = index;
-            cpg_call(sift_cpg_f1t_op, OP_WBUF_TEST_ENV, &mut ec)?;
+            f1t_op(OP_WBUF_TEST_ENV, &mut ec)?;
             let (schema, cbs, key_leaf) = (ec.p[1], ec.p[2], ec.i[0] as c_int);
             let mut out = 0usize;
             let work = (|| -> Result<(), SiftError> {
@@ -232,7 +232,7 @@ pub(super) fn dispatch_part_b(
                     let mut ec = CpgCall::default();
                     ec.p[0] = index;
                     ec.p[1] = cmsg.as_ptr().cast_mut().cast();
-                    cpg_call(sift_cpg_f1t_op, 23, &mut ec)
+                    f1t_op(23, &mut ec)
                 }
                 other => other,
             };

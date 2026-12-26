@@ -1,6 +1,6 @@
 //! Live C-ABI cutover replacing `src/col/granule/part/join.c`.
 
-mod exports;
+pub(crate) mod exports;
 pub use self::exports::sift_r3_part_write_joined;
 
 use core::ffi::{CStr, c_char, c_int, c_void};

@@ -49,30 +49,13 @@ unsafe fn sift_col_sel_count(sel: *mut SiftColSel) -> u32 {
     unsafe { crate::r3_f1_ws_ffi::scan::source::ops::sift_col_sel_count(sel.cast()) }
 }
 
+use crate::r3_col_ffi::types_host::{
+    sift_flip7_col_unit_def_shape, sift_flip7_shape_decide, sift_flip7_shape_elem_key,
+    sift_flip7_shape_fmgr_init, sift_flip7_shape_inet_info, sift_flip7_shape_range_deser,
+    sift_flip7_shape_range_elem_oid,
+};
+
 unsafe extern "C" {
-    fn sift_flip7_shape_range_elem_oid(typid: u32) -> u32;
-    fn sift_flip7_shape_range_deser(
-        d: usize,
-        empty: *mut bool,
-        lo_inf: *mut bool,
-        lo_inc: *mut bool,
-        lo_val: *mut i64,
-        hi_inf: *mut bool,
-        hi_inc: *mut bool,
-        hi_val: *mut i64,
-    ) -> bool;
-    fn sift_flip7_shape_inet_info(d: usize, is_v4: *mut bool, bits: *mut c_int, prefix: *mut u64);
-    fn sift_flip7_shape_elem_key(typid: u32, operand: usize) -> i64;
-    fn sift_flip7_shape_fmgr_init(op: c_int, mcxt: *mut HostMemCtx) -> *mut c_void;
-    fn sift_flip7_shape_decide(
-        unit: *const c_void,
-        col: c_int,
-        fn_info: *mut c_void,
-        operand: usize,
-        unary: bool,
-        negate: bool,
-        rows: *mut SiftColSel,
-    );
     fn sift_col_filter(
         unit: *const c_void,
         preds: *const SiftColPred,
@@ -82,7 +65,6 @@ unsafe extern "C" {
     fn sift_col_read(unit: *const c_void, col: c_int, sel: *const SiftColSel, vec: *mut SiftColVec);
     fn sift_colw_sel_copy(unit: *const c_void, base: *const SiftColSel) -> *mut SiftColSel;
     fn sift_colw_ovf_rows(unit: *const c_void, col: c_int, sel: *const SiftColSel, out: *mut u64);
-    fn sift_flip7_col_unit_def_shape(unit: *const c_void, col: c_int) -> c_int;
 }
 
 fn materialize_plan(sh: &mut SiftColShape, wt: &mut SiftColWTest, plan: &ShapePlan) {

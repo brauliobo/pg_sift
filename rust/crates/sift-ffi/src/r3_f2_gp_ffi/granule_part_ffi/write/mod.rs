@@ -1,6 +1,6 @@
 //! Live C-ABI cutover replacing `src/col/granule/part/write.c`.
 
-mod schema;
+pub(crate) mod schema;
 pub(crate) use self::schema::{part_add_tstride_section_impl, part_encode_schema_impl};
 pub use self::schema::{
     sift_exc_classify_col, sift_granule_xid_bounds, sift_part_add_section,
@@ -543,7 +543,15 @@ pub(crate) fn granule_summarize_impl(
             let pkind = unsafe { (*promo).kind };
             if pkind != SIFT_PROMO_PREFIX_INT && (enc & SIFT_ENC_MASK) == SIFT_CENC_STR_PROMO {
                 // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-                let rc = unsafe { sift_r3_gpw_promo_zone_try(promo, col, cnt, z, &mut eb) };
+                let rc = unsafe {
+                    sift_r3_gpw_promo_zone_try(
+                        promo,
+                        col,
+                        cnt,
+                        core::ptr::from_mut(z).cast(),
+                        &mut eb,
+                    )
+                };
                 if rc != SiftStatus::Ok {
                     return Err(err_from_buf(rc, &eb));
                 }

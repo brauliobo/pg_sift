@@ -1,6 +1,6 @@
 //! Live C-ABI cutover replacing `src/col/granule/part/write_stream.c`.
 
-mod finish;
+pub(crate) mod finish;
 pub(crate) use self::finish::{add_nonnull_sec, part_rows_writer_finish_impl};
 pub use self::finish::{
     sift_r3_part_rows_writer_append, sift_r3_part_rows_writer_finish, sift_r3_part_rows_writer_open,

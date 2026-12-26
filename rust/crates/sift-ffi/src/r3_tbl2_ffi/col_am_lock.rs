@@ -36,91 +36,16 @@ const LOCKMODE_SHARE: c_int = 5;
 const LOCKMODE_SHARE_ROW_EXCLUSIVE: c_int = 6;
 const LOCKMODE_ROW_EXCLUSIVE: c_int = 3;
 
-unsafe extern "C" {
-    fn sift_r3_lock_ordinary_col_index(parse: *mut c_void) -> *mut c_void;
-    fn sift_r3_lock_db_has_extension_try(out: *mut bool, err: *mut SiftErrBuf) -> SiftStatus;
-    fn sift_r3_lock_build_option_try(
-        stmt: *const c_void,
-        name: *const c_char,
-        out: *mut *const c_char,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_lock_build_ops_info_try(
-        has_journal_ready: *mut bool,
-        tracks_addresses: *mut bool,
-        ops_out: *mut *const c_void,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_lock_stmt_idxname(stmt: *const c_void) -> *const c_char;
-    fn sift_r3_lock_child_relid_try(
-        stmt: *mut c_void,
-        mode: c_int,
-        out_oid: *mut u32,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_lock_is_plain_heap_am_try(
-        oid: u32,
-        out_is_heap: *mut bool,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_lock_is_plain_heap_try(
-        oid: u32,
-        out_plain: *mut bool,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_lock_held_by_me(oid: u32, mode: c_int) -> bool;
-    fn sift_r3_lock_conditional_oid_try(
-        oid: u32,
-        mode: c_int,
-        out_ok: *mut bool,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_lock_unlock_oid_try(oid: u32, mode: c_int, err: *mut SiftErrBuf) -> SiftStatus;
-    fn sift_r3_lock_rel_name_try(
-        oid: u32,
-        out: *mut *mut c_char,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_lock_collect_auto_parents_try(
-        child: u32,
-        stmt: *mut c_void,
-        out_keys: *mut *mut CParentKey,
-        out_n: *mut c_int,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_lock_collect_named_parents_try(
-        child: u32,
-        text: *const c_char,
-        out_keys: *mut *mut CParentKey,
-        out_n: *mut c_int,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_lock_prelock_parent_try(
-        table: u32,
-        att: i16,
-        ops: *const c_void,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_lock_get_conflicts_try(
-        relid: u32,
-        mode: c_int,
-        out_items: *mut *mut CVxidConflict,
-        out_count: *mut c_int,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_lock_log_waiting_try(
-        relid: u32,
-        count: c_int,
-        detail: *const c_char,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_lock_wait_for_lockers_try(
-        relid: u32,
-        mode: c_int,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_lock_evtrig_parsetree(fcinfo: *mut c_void, out_ok: *mut bool) -> *mut c_void;
-}
+use crate::r3_col_ffi::am_host_a::{
+    sift_r3_lock_build_ops_info_try, sift_r3_lock_build_option_try, sift_r3_lock_child_relid_try,
+    sift_r3_lock_collect_auto_parents_try, sift_r3_lock_collect_named_parents_try,
+    sift_r3_lock_conditional_oid_try, sift_r3_lock_db_has_extension_try,
+    sift_r3_lock_evtrig_parsetree, sift_r3_lock_get_conflicts_try, sift_r3_lock_held_by_me,
+    sift_r3_lock_is_plain_heap_am_try, sift_r3_lock_is_plain_heap_try,
+    sift_r3_lock_log_waiting_try, sift_r3_lock_ordinary_col_index, sift_r3_lock_prelock_parent_try,
+    sift_r3_lock_rel_name_try, sift_r3_lock_stmt_idxname, sift_r3_lock_unlock_oid_try,
+    sift_r3_lock_wait_for_lockers_try,
+};
 
 fn build_option<'a>(
     stmt: *const c_void,

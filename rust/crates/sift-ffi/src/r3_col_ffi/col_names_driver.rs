@@ -35,9 +35,7 @@ const SQL_COL_TABLE_OPTS: &CStr = c"UPDATE sift.table_option_values SET value = 
 const SQL_COL_TTL: &CStr =
     c"UPDATE sift.ttl_policies SET col = $3 WHERE relid::pg_catalog.oid = $1 AND col = $2";
 
-unsafe extern "C" {
-    fn sift_cpg_names_op(op: i32, c: *mut CpgCall, eb: *mut SiftErrBuf) -> SiftStatus;
-}
+use crate::r3_col_ffi::names_host::sift_cpg_names_op;
 
 fn nm_op(op: i32, c: &mut CpgCall) -> Result<(), SiftError> {
     cpg_call(sift_cpg_names_op, op, c)

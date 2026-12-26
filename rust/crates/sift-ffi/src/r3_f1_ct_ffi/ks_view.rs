@@ -42,10 +42,7 @@ unsafe fn sift_cache_delete_context(mcxt: *mut HostMemCtx) {
     unsafe { crate::r3_core_ffi::cachebudget_ops::sift_cache_delete_context(mcxt.cast()) }
 }
 
-unsafe extern "C" {
-    fn sift_ks_cache_register();
-    fn sift_ks_visit(which: i32);
-}
+use crate::r3_col_ffi::ks_host::{sift_ks_cache_register, sift_ks_visit};
 
 pub(crate) const KS_VISIT_KVIEW_PUT: i32 = 0;
 pub(crate) const KS_VISIT_REFRESH_RUNS: i32 = 1;

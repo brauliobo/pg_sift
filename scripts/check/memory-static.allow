@@ -57,8 +57,8 @@ huge	core/alloc_simd.h	1
 huge	core/f2/fm_pg.c	1
 huge	core/host.h	1
 huge	host_pg/agg_exec_shells.c	1
-huge	host_pg/col_granule.c	1
-huge	host_pg/col_ks.c	1
+huge	host_pg/col_misc_gran_pg.c	1
+huge	host_pg/col_misc_pg_b.c	1
 huge	host_pg/f1_pg_maint_fold.c	2
 huge	table/f1/seg_load_pg.c	1
 huge	table/f2/cache_pg.c	1
@@ -81,12 +81,11 @@ toplevel	col/f1/wbuf_test.c	2
 toplevel	col/flip7_col_types_hooks.c	1
 toplevel	core/leak_test.c	4
 toplevel	core/shm/dsmreg.c	2
-toplevel	host_pg/col_am_meta.c	1
-toplevel	host_pg/col_types.c	1
+toplevel	host_pg/col_misc_gran_pg.c	1
 toplevel	host_pg/core_misc.c	2
 toplevel	host_pg/f1_leaf_a1.c	2
 toplevel	table/f1/core_pg.c	1
 toplevel	table/f1/seg_load_pg.c	1
-toplevel	host_pg/col_f1_pg_test.c	1
+toplevel	host_pg/col_misc_pg_test.c	2
 toplevel	host_pg/table_f1_core_pg.c	1
 toplevel	host_pg/table_f1_seg_load_pg.c	1

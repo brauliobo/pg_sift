@@ -34,53 +34,12 @@ struct CDirEditArg {
 
 use crate::r3_core_ffi::errctx_extlock::sift_extension_unlock;
 
-unsafe extern "C" {
-    fn sift_ks_finish_layout_try(rel: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus;
-    fn sift_ks_cdict_create_try(
-        name: *const c_char,
-        cx_out: *mut *mut HostMemCtx,
-        dict_out: *mut *mut c_void,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_ks_cdict_intern_try(
-        dict: *mut c_void,
-        s: *const c_char,
-        len: u32,
-        code_out: *mut u32,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_ks_write_run_try(
-        rel: *mut c_void,
-        dict: *mut c_void,
-        pol: *const c_void,
-        vhead_bytes: *const u8,
-        bulk: bool,
-        lo: u32,
-        n: u32,
-        old: *const CSiftSegEntry,
-        nold: i32,
-        format_minor: u8,
-        meta_flag: u32,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_ks_lock_extend_try(rel: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus;
-    fn sift_ks_try_merge_lock_try(
-        rel: *mut c_void,
-        got_out: *mut bool,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_ks_unlock_merge_lock(rel: *mut c_void);
-    fn sift_ks_test_intern_gate_try(err: *mut SiftErrBuf) -> SiftStatus;
-    fn sift_ks_limit_dict_entry(def: i64) -> i64;
-    fn sift_ks_limit_codes(def: i64) -> i64;
-    fn sift_ks_seg_extents_try(
-        rel: *mut c_void,
-        e: *const CSiftSegEntry,
-        ext_out: *mut CSiftExtent,
-        n_out: *mut i32,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-}
+use crate::r3_col_ffi::ks_host::{
+    sift_ks_cdict_create_try, sift_ks_cdict_intern_try, sift_ks_finish_layout_try,
+    sift_ks_limit_codes, sift_ks_limit_dict_entry, sift_ks_lock_extend_try,
+    sift_ks_seg_extents_try, sift_ks_test_intern_gate_try, sift_ks_try_merge_lock_try,
+    sift_ks_unlock_merge_lock, sift_ks_write_run_try,
+};
 
 #[inline]
 const fn vrun_est_bytes(n: u64, str_bytes: u64) -> u64 {
@@ -565,7 +524,7 @@ pub unsafe extern "C" fn sift_rs_ks_collect_old_extents(
                 let mut k = 0i32;
                 // SAFETY: reads extents of `e` under SIFT_HOST_TRY.
                 host_try(|eb| unsafe {
-                    sift_ks_seg_extents_try(rel, e, tmp.as_mut_ptr(), &mut k, eb)
+                    sift_ks_seg_extents_try(rel, e, tmp.as_mut_ptr().cast(), &mut k, eb)
                 })?;
                 for item in tmp.iter().take(k as usize) {
                     // SAFETY: `ext_out` has room for `nold * (SIFT_MAX_EXTENTS + 1)`.

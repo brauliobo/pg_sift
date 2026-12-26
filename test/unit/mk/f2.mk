@@ -27,16 +27,16 @@ $(foreach t,$(F2_TESTS),$(eval XFLAGS_$(t) = $(XFLAGS_BASE)))
 XFLAGS_col/f2/tier_cache += -Wno-format-truncation
 XFLAGS_col/f2/tier_coalesce += -Wno-format-truncation
 XFLAGS_col/f2/tier_policy += -Wno-format-truncation
-LIB_col/f2/del/delvec_big = host_pg/f1_pg_order_write.c host_pg/f2_del_uniq_pg.c host_pg/f2_storage_leaf_pg.c host_pg/f2_build_l0_pg.c host_pg/col_granule.c host_pg/col_granule_ext.c host_pg/core_f2_pg_leaf.c host_pg/core_f2_pg_rt.c host_pg/core_entry_pg.c host_pg/core_rt_pg.c host_pg/core_rt_pg_ext.c host_pg/primitives.c
+LIB_col/f2/del/delvec_big = host_pg/f1_pg_order_write.c host_pg/f2_del_uniq_pg.c host_pg/f2_storage_leaf_pg.c host_pg/f2_build_l0_pg.c host_pg/col_misc_gran_pg.c host_pg/col_granule_ext.c host_pg/core_f2_pg_leaf.c host_pg/core_f2_pg_rt.c host_pg/core_entry_pg.c host_pg/core_rt_pg.c host_pg/core_rt_pg_ext.c host_pg/primitives.c
 LIB_col/f2/compact/adopt = host_pg/f2_storage_leaf_pg.c host_pg/core_rt_pg.c host_pg/core_rt_pg_ext.c host_pg/primitives.c
 LIB_col/f2/tid_point_ceilings = host_pg/f2_storage_leaf_pg.c host_pg/core_entry_pg.c host_pg/core_rt_pg.c host_pg/core_rt_pg_ext.c
 SCOPE_CUBE_BASE = $(F2_CUBE_READ)
 
-LIB_col/f2/delvec_preagg_keystore = $(PREAGG_BUILD) host_pg/f1_pg_order_write.c host_pg/f2_del_uniq_pg.c host_pg/f2_storage_leaf_pg.c host_pg/f2_build_l0_pg.c host_pg/col_granule.c host_pg/col_granule_ext.c host_pg/col_keystore.c host_pg/core_f2_pg_leaf.c host_pg/core_f2_pg_rt.c host_pg/core_entry_pg.c host_pg/core_rt_pg.c host_pg/core_rt_pg_ext.c host_pg/primitives.c
+LIB_col/f2/delvec_preagg_keystore = $(PREAGG_BUILD) host_pg/f1_pg_order_write.c host_pg/f2_del_uniq_pg.c host_pg/f2_storage_leaf_pg.c host_pg/f2_build_l0_pg.c host_pg/col_misc_gran_pg.c host_pg/col_granule_ext.c host_pg/col_keystore.c host_pg/core_f2_pg_leaf.c host_pg/core_f2_pg_rt.c host_pg/core_entry_pg.c host_pg/core_rt_pg.c host_pg/core_rt_pg_ext.c host_pg/primitives.c
 
-LIB_col/f2/build/stream_row_elems = host_pg/f1_pg_order_write.c host_pg/f2_build_l0_pg.c host_pg/f2_storage_leaf_pg.c host_pg/col_types.c host_pg/col_granule.c host_pg/f2_root_pg_ext.c host_pg/primitives.c
+LIB_col/f2/build/stream_row_elems = host_pg/f1_pg_order_write.c host_pg/f2_build_l0_pg.c host_pg/f2_storage_leaf_pg.c host_pg/col_misc_gran_pg.c host_pg/f2_root_pg_ext.c host_pg/primitives.c
 
-LIB_col/f2/build/stage_claims = host_pg/f1_pg_order_write.c host_pg/f2_build_l0_pg.c host_pg/f2_storage_leaf_pg.c host_pg/f2_root_pg.c $(PDL_BRIDGE) host_pg/f2_del_uniq_pg.c host_pg/col_types.c host_pg/col_granule.c host_pg/col_granule_ext.c host_pg/col_granule_core.c host_pg/core_f2_pg_leaf.c host_pg/core_f2_pg_rt.c host_pg/core_entry_pg.c host_pg/core_rt_pg.c host_pg/core_rt_pg_ext.c host_pg/f2_root_pg_ext.c host_pg/primitives.c
+LIB_col/f2/build/stage_claims = host_pg/f1_pg_order_write.c host_pg/f2_build_l0_pg.c host_pg/f2_storage_leaf_pg.c host_pg/f2_root_pg.c $(PDL_BRIDGE) host_pg/f2_del_uniq_pg.c host_pg/col_misc_gran_pg.c host_pg/col_granule_ext.c host_pg/col_granule_core.c host_pg/core_f2_pg_leaf.c host_pg/core_f2_pg_rt.c host_pg/core_entry_pg.c host_pg/core_rt_pg.c host_pg/core_rt_pg_ext.c host_pg/f2_root_pg_ext.c host_pg/primitives.c
 
 LIB_col/f2/preagg/delta_fact = $(PREAGG_BUILD)
 LIB_col/f2/preagg/wire_compat = $(PREAGG_BUILD)
@@ -46,13 +46,13 @@ LIB_col/f2/build_regress = $(PREAGG_BUILD) host_pg/f2_build_l0_pg.c host_pg/core
 $(B)/col/f2/stream_tranche.o: $(B)/gen/core/code_id.h
 
 
-LIB_col/f2/hybrid_join = $(CODEC_SRC) $(AGG_KERNELS) host_pg/f1_pg_order_write.c host_pg/f2_build_l0_pg.c host_pg/f2_store_tier_pg_b.c host_pg/f2_root_pg.c $(PDL_BRIDGE) host_pg/col_granule.c host_pg/col_granule_ext.c host_pg/col_granule_core.c host_pg/f2_storage_leaf_pg.c host_pg/core_f2_pg_leaf.c host_pg/core_f2_pg_rt.c host_pg/core_entry_pg.c host_pg/core_rt_pg.c host_pg/core_rt_pg_ext.c host_pg/f2_root_pg_ext.c host_pg/primitives.c
+LIB_col/f2/hybrid_join = $(CODEC_SRC) $(AGG_KERNELS) host_pg/f1_pg_order_write.c host_pg/f2_build_l0_pg.c host_pg/f2_store_tier_pg_b.c host_pg/f2_root_pg.c $(PDL_BRIDGE) host_pg/col_misc_gran_pg.c host_pg/col_granule_ext.c host_pg/col_granule_core.c host_pg/f2_storage_leaf_pg.c host_pg/core_f2_pg_leaf.c host_pg/core_f2_pg_rt.c host_pg/core_entry_pg.c host_pg/core_rt_pg.c host_pg/core_rt_pg_ext.c host_pg/f2_root_pg_ext.c host_pg/primitives.c
 FX_col/f2/hybrid_join = $(CPU)
 $(B)/col/f2/hybrid_join: LDFLAGS += -Wl,--wrap=sift_r3_part_write
 
 
-LIB_col/f2/build_summary = host_pg/f1_pg_order_write.c host_pg/f2_build_l0_pg.c host_pg/col_granule.c host_pg/primitives.c
-LIB_col/f2/build_stage_perf = host_pg/f1_pg_order_write.c host_pg/f2_build_l0_pg.c host_pg/col_granule.c host_pg/primitives.c
+LIB_col/f2/build_summary = host_pg/f1_pg_order_write.c host_pg/f2_build_l0_pg.c host_pg/col_misc_gran_pg.c host_pg/primitives.c
+LIB_col/f2/build_stage_perf = host_pg/f1_pg_order_write.c host_pg/f2_build_l0_pg.c host_pg/col_misc_gran_pg.c host_pg/primitives.c
 
 
 TESTS += col/f2/sip_cost
@@ -65,10 +65,10 @@ TESTS += agg/cost/card_int_range
 AUTOSTUB += agg/cost/card_int_range
 LIB_agg/cost/card_int_range = host_pg/core_rt_pg.c host_pg/core_rt_pg_ext.c host_pg/plan_bridge_pg.c host_pg/plan_bridge_pg_ext.c host_pg/plan_bridge_pg_sift.c host_pg/plan_bridge_pg_cte.c host_pg/plan_bridge_pg_jstar.c host_pg/plan_bridge_pg_scope.c
 
-LIB_col/f2/compact/hybrid_dict = $(CODEC_SRC) $(AGG_KERNELS) host_pg/col_granule.c host_pg/col_granule_ext.c host_pg/col_granule_core.c host_pg/f2_store_tier_pg_b.c host_pg/f2_storage_leaf_pg.c host_pg/f2_root_pg_ext.c host_pg/core_rt_pg.c host_pg/core_rt_pg_ext.c
+LIB_col/f2/compact/hybrid_dict = $(CODEC_SRC) $(AGG_KERNELS) host_pg/col_misc_gran_pg.c host_pg/col_granule_ext.c host_pg/col_granule_core.c host_pg/f2_store_tier_pg_b.c host_pg/f2_storage_leaf_pg.c host_pg/f2_root_pg_ext.c host_pg/core_rt_pg.c host_pg/core_rt_pg_ext.c
 FX_col/f2/compact/hybrid_dict = $(CPU)
 
-LIB_col/f2/compact/hybrid_inputs = host_pg/f1_pg_order_write.c host_pg/f2_store_tier_pg_b.c host_pg/f2_root_pg.c host_pg/f2_storage_leaf_pg.c host_pg/col_granule.c host_pg/core_f2_pg_leaf.c host_pg/core_f2_pg_rt.c host_pg/core_entry_pg.c host_pg/core_rt_pg.c host_pg/core_rt_pg_ext.c
+LIB_col/f2/compact/hybrid_inputs = host_pg/f1_pg_order_write.c host_pg/f2_store_tier_pg_b.c host_pg/f2_root_pg.c host_pg/f2_storage_leaf_pg.c host_pg/col_misc_gran_pg.c host_pg/core_f2_pg_leaf.c host_pg/core_f2_pg_rt.c host_pg/core_entry_pg.c host_pg/core_rt_pg.c host_pg/core_rt_pg_ext.c
 $(B)/lib/col/f2/compact/plan_due.o: CFLAGS += -DSIFT_TESTING
 LIB_col/f2/tier_cache = col/f2/tier/cache.c col/f2/tier/cache_io.c host_pg/f2_store_tier_pg_b.c col/f2/tier/filecache.c host_pg/core_rt_pg.c host_pg/core_rt_pg_ext.c $(CACHEBUDGET_LIB)
 LIB_col/f2/tier_coalesce = $(LIB_col/f2/tier_cache)

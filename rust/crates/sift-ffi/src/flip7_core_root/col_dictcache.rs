@@ -86,81 +86,21 @@ pub(super) unsafe fn sift_cache_delete_context(cx: *mut HostMemCtx) {
     unsafe { crate::r3_core_ffi::cachebudget_ops::sift_cache_delete_context(cx.cast()) }
 }
 
+pub(super) use crate::r3_col_ffi::types_host::{
+    sift_flip7_dc_alloc_bisect, sift_flip7_dc_alloc_bisect_slots, sift_flip7_dc_alloc_lens,
+    sift_flip7_dc_backend_cache_kb, sift_flip7_dc_dict_meta, sift_flip7_dc_dict_set_built,
+    sift_flip7_dc_entry_key, sift_flip7_dc_head_matches, sift_flip7_dc_index_loc,
+    sift_flip7_dc_mem_allocated, sift_flip7_dc_note_hit, sift_flip7_dc_pin_register,
+    sift_flip7_dc_register, sift_flip7_dc_rel_exists, sift_flip7_dc_seg_key,
+    sift_flip7_dc_snap_gen, sift_flip7_dc_snap_info,
+};
+
 unsafe extern "C" {
-    pub(super) fn sift_flip7_dc_register(
-        oldest: unsafe extern "C" fn(*mut c_void) -> u64,
-        evict_one: unsafe extern "C" fn(*mut c_void) -> bool,
-        evict_all: unsafe extern "C" fn(*mut c_void),
-        bytes: unsafe extern "C" fn(*mut c_void) -> usize,
-        relcache_cb: unsafe extern "C" fn(),
-    ) -> *mut HostMemCtx;
-    pub(super) fn sift_flip7_dc_backend_cache_kb() -> c_int;
     pub(super) fn sift_cache_room(need: usize) -> bool;
     pub(super) fn sift_cache_commit() -> bool;
-    pub(super) fn sift_flip7_dc_mem_allocated(cx: *mut HostMemCtx) -> usize;
     pub(super) fn sift_cache_adopt_in(cx: *mut HostMemCtx, parent: *mut HostMemCtx);
     pub(super) fn sift_cache_resync_context(cx: *mut c_void);
     pub(super) fn sift_cache_retire_context(cx: *mut c_void);
-    pub(super) fn sift_flip7_dc_note_hit(hit: bool);
-    pub(super) fn sift_flip7_dc_pin_register(
-        mcxt: *mut HostMemCtx,
-        ent_id: u64,
-        unpin_cb: unsafe extern "C" fn(u64),
-    );
-    pub(super) fn sift_flip7_dc_rel_exists(spc_oid: u32, rel_number: u32) -> bool;
-    pub(super) fn sift_flip7_dc_index_loc(
-        index: *const c_void,
-        spc: *mut u32,
-        db: *mut u32,
-        rel: *mut u32,
-    );
-    pub(super) fn sift_flip7_dc_entry_key(
-        index: *const c_void,
-        entry: *const c_void,
-        col: c_int,
-        unit: u32,
-        out: *mut DictKey,
-    );
-    pub(super) fn sift_flip7_dc_seg_key(
-        seg: *const c_void,
-        col: c_int,
-        unit: u32,
-        out: *mut DictKey,
-        seg_mcxt_out: *mut *mut HostMemCtx,
-    );
-    pub(super) fn sift_flip7_dc_head_matches(hd: *const c_void, h: *const c_void) -> bool;
-    pub(super) fn sift_flip7_dc_snap_info(
-        snap: *const c_void,
-        version_out: *mut u32,
-        nsegs_out: *mut c_int,
-    );
-    pub(super) fn sift_flip7_dc_snap_gen(snap: *const c_void, idx: c_int) -> u64;
-    pub(super) fn sift_flip7_dc_dict_meta(
-        d: *mut c_void,
-        n_out: *mut u32,
-        needs_built_cb: *mut bool,
-    );
-    pub(super) fn sift_flip7_dc_dict_set_built(
-        d: *mut c_void,
-        cb: unsafe extern "C" fn(*mut c_void, *mut c_void),
-        arg: *mut c_void,
-    );
-    pub(super) fn sift_flip7_dc_alloc_bisect(
-        seg_mcxt: *mut HostMemCtx,
-        cx_out: *mut *mut HostMemCtx,
-    ) -> *mut c_void;
-    pub(super) fn sift_flip7_dc_alloc_bisect_slots(
-        seg_mcxt: *mut HostMemCtx,
-        slots: u32,
-        cx_out: *mut *mut HostMemCtx,
-    ) -> *mut c_void;
-    pub(super) fn sift_flip7_dc_alloc_lens(
-        n: u32,
-        counts: *const u32,
-        nelems: u32,
-        cx_out: *mut *mut HostMemCtx,
-        size_out: *mut usize,
-    ) -> *mut c_void;
 }
 use crate::r3_f2_fm_ffi::fm_leaf::sift_r3_cache_create_context_in_try;
 

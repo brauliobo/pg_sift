@@ -6,9 +6,7 @@ use std::sync::Mutex;
 
 use super::host_alloc_in;
 
-unsafe extern "C" {
-    fn sift_flip7_quote_identifier(ident: *const c_char) -> *const c_char;
-}
+use crate::r3_col_ffi::names_host::sift_flip7_quote_identifier;
 
 struct BeforeState {
     relid: u32,

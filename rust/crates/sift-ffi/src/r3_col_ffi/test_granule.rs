@@ -289,8 +289,7 @@ fn framed_case_failures(
 ///
 /// # Safety
 /// Output pointers and `err` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_test_f2_framed_chunks(
+pub(crate) unsafe extern "C" fn sift_rs_test_f2_framed_chunks(
     is_str: bool,
     n_in: c_int,
     seed: c_int,
@@ -596,8 +595,7 @@ fn point_case_failures(
 ///
 /// # Safety
 /// `failures_out` and `err` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_test_granule_point(
+pub(crate) unsafe extern "C" fn sift_rs_test_granule_point(
     n_in: c_int,
     seed: c_int,
     failures_out: *mut c_int,

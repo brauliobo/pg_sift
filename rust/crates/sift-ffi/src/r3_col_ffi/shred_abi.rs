@@ -208,25 +208,10 @@ const _: () = assert!(core::mem::size_of::<CSiftShredFrame>() == 48);
 const _: () = assert!(core::mem::size_of::<CSiftShred>() == 192);
 
 #[cfg(feature = "host-pg")]
-unsafe extern "C" {
-    fn sift_r3_shred_ctx_create(
-        parent: *mut HostMemCtx,
-        name: *const c_char,
-        cached: bool,
-        small: bool,
-        out: *mut *mut HostMemCtx,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_shred_ctx_delete(cx: *mut HostMemCtx);
-    fn sift_r3_shred_limit(which: c_int, def: u32) -> u32;
-    fn sift_r3_shred_call_pay_fn(
-        pay_fn: PayFn,
-        ev: *const c_void,
-        len_out: *mut u32,
-        bytes_out: *mut *const c_char,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-}
+use crate::r3_col_ffi::shred_host::{
+    sift_r3_shred_call_pay_fn, sift_r3_shred_ctx_create, sift_r3_shred_ctx_delete,
+    sift_r3_shred_limit,
+};
 
 #[cfg(not(feature = "host-pg"))]
 unsafe extern "C" {

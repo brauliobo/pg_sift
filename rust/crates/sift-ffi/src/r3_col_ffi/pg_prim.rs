@@ -27,6 +27,49 @@ impl Default for CpgCall {
     }
 }
 
+impl CpgCall {
+    #[inline]
+    pub(crate) fn with_i0(w: i64) -> Self {
+        let mut c = Self::default();
+        c.i[0] = w;
+        c
+    }
+    #[inline]
+    pub(crate) fn p(mut self, idx: usize, v: *mut c_void) -> Self {
+        self.p[idx] = v;
+        self
+    }
+    #[inline]
+    pub(crate) fn i(mut self, idx: usize, v: i64) -> Self {
+        self.i[idx] = v;
+        self
+    }
+    #[inline]
+    pub(crate) fn u(mut self, idx: usize, v: u64) -> Self {
+        self.u[idx] = v;
+        self
+    }
+    #[inline]
+    pub(crate) fn b(mut self, idx: usize, v: bool) -> Self {
+        self.b[idx] = v;
+        self
+    }
+    #[inline]
+    pub(crate) unsafe fn call(
+        mut self,
+        f: unsafe extern "C" fn(i32, *mut CpgCall, *mut SiftErrBuf) -> SiftStatus,
+        op: i32,
+        err: *mut SiftErrBuf,
+    ) -> Result<Self, SiftStatus> {
+        let st = unsafe { f(op, &mut self, err) };
+        if st == SiftStatus::Ok {
+            Ok(self)
+        } else {
+            Err(st)
+        }
+    }
+}
+
 /// Invokes a C `SIFT_HOST_TRY` op-code dispatcher and propagates any PG error.
 #[inline]
 pub(crate) fn cpg_call(
@@ -35,6 +78,98 @@ pub(crate) fn cpg_call(
     c: &mut CpgCall,
 ) -> Result<(), sift_host::SiftError> {
     crate::guard::host_try(|eb| unsafe { f(op, c, eb) })
+}
+
+/// Allocates `n` elements of `T` in `CurrentMemoryContext` via `sift_cpg_palloc`.
+#[inline]
+pub(crate) unsafe fn palloc_cur<T>(
+    n: usize,
+    zero: bool,
+    err: *mut SiftErrBuf,
+) -> Result<*mut T, SiftStatus> {
+    let mut ptr = core::ptr::null_mut();
+    let st = unsafe {
+        sift_cpg_palloc(
+            sift_cpg_mcxt_current(),
+            n * core::mem::size_of::<T>(),
+            zero,
+            &mut ptr,
+            err,
+        )
+    };
+    if st != SiftStatus::Ok {
+        Err(st)
+    } else {
+        Ok(ptr.cast())
+    }
+}
+
+/// Allocates `bytes` in `CurrentMemoryContext` via `sift_cpg_palloc`.
+#[inline]
+pub(crate) unsafe fn palloc_bytes_cur(
+    bytes: usize,
+    zero: bool,
+    err: *mut SiftErrBuf,
+) -> Result<*mut c_void, SiftStatus> {
+    let mut ptr = core::ptr::null_mut();
+    let st = unsafe { sift_cpg_palloc(sift_cpg_mcxt_current(), bytes, zero, &mut ptr, err) };
+    if st != SiftStatus::Ok {
+        Err(st)
+    } else {
+        Ok(ptr)
+    }
+}
+
+/// Opens a relation via `sift_cpg_table_open`, returning `Result<*mut c_void, SiftStatus>`.
+#[inline]
+pub(crate) unsafe fn table_open_st(
+    oid: u32,
+    mode: c_int,
+    err: *mut SiftErrBuf,
+) -> Result<*mut c_void, SiftStatus> {
+    let mut rel = core::ptr::null_mut();
+    let st = unsafe { sift_cpg_table_open(oid, mode, &mut rel, err) };
+    if st != SiftStatus::Ok {
+        Err(st)
+    } else {
+        Ok(rel)
+    }
+}
+
+/// Converts a NUL-terminated C string into a PostgreSQL `text` Datum via `sift_cpg_cstr_to_text`.
+#[inline]
+pub(crate) unsafe fn cstr_to_text_z(
+    s: *const c_char,
+    out: *mut usize,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
+    let len = if s.is_null() {
+        0
+    } else {
+        unsafe { core::ffi::CStr::from_ptr(s) }.to_bytes().len() as c_int
+    };
+    unsafe { sift_cpg_cstr_to_text(if s.is_null() { c"".as_ptr() } else { s }, len, out, err) }
+}
+
+/// Opens an index via `sift_cpg_index_open`, returning `Result<*mut c_void, SiftStatus>`.
+#[inline]
+pub(crate) unsafe fn index_open_st(
+    oid: u32,
+    mode: c_int,
+    err: *mut SiftErrBuf,
+) -> Result<*mut c_void, SiftStatus> {
+    let mut rel = core::ptr::null_mut();
+    let st = unsafe { sift_cpg_index_open(oid, mode, &mut rel, err) };
+    if st != SiftStatus::Ok {
+        Err(st)
+    } else {
+        Ok(rel)
+    }
+}
+
+#[cfg(feature = "testing")]
+unsafe extern "C" {
+    pub(crate) fn sift_col_test_inval(idx: *mut c_void);
 }
 
 #[allow(dead_code)]

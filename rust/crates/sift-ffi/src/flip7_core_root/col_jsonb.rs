@@ -80,93 +80,46 @@ pub struct SiftColShredAdapter {
 
 #[repr(C)]
 #[derive(Default)]
-struct SpecColInfo {
-    name: *const c_char,
-    shred_type: c_int,
-    group: c_int,
+pub(crate) struct SpecColInfo {
+    pub(crate) name: *const c_char,
+    pub(crate) shred_type: c_int,
+    pub(crate) group: c_int,
 }
 
 #[repr(C)]
 #[derive(Default)]
-struct SpecGroupInfo {
-    name: *const c_char,
-    kind: c_int,
-    ncols: c_int,
-    cols: *const c_int,
+pub(crate) struct SpecGroupInfo {
+    pub(crate) name: *const c_char,
+    pub(crate) kind: c_int,
+    pub(crate) ncols: c_int,
+    pub(crate) cols: *const c_int,
 }
 
 #[repr(C)]
 #[derive(Default)]
-struct SlotData {
-    state: u8,
-    tag: u8,
-    val_i: i64,
-    val_f: f64,
-    str_off: u32,
-    str_len: u32,
+pub(crate) struct SlotData {
+    pub(crate) state: u8,
+    pub(crate) tag: u8,
+    pub(crate) val_i: i64,
+    pub(crate) val_f: f64,
+    pub(crate) str_off: u32,
+    pub(crate) str_len: u32,
 }
 
 unsafe fn sift_shred_reset_keys(sh: *mut c_void) {
     unsafe { crate::r3_col_ffi::shred_exports::sift_shred_reset_keys(sh.cast()) }
 }
 
+use crate::r3_col_ffi::shred_host::{
+    sift_flip7_jsonb_desc_attr_info, sift_flip7_jsonb_doc_group_info,
+    sift_flip7_jsonb_doc_group_key, sift_flip7_jsonb_doc_pay, sift_flip7_jsonb_doc_slot,
+    sift_flip7_jsonb_index_desc, sift_flip7_jsonb_present_mask, sift_flip7_jsonb_shred_ensure,
+    sift_flip7_jsonb_shred_row_fill, sift_flip7_jsonb_shred_set_pay_fn, sift_flip7_jsonb_spec_col,
+    sift_flip7_jsonb_spec_group, sift_flip7_jsonb_spec_parse,
+};
+
 unsafe extern "C" {
-    fn sift_flip7_jsonb_desc_attr_info(
-        desc: *const c_void,
-        attno: c_int,
-        is_jsonb: *mut bool,
-        is_array: *mut bool,
-    ) -> *const c_char;
-    fn sift_flip7_jsonb_spec_parse(
-        mcxt: *mut HostMemCtx,
-        cleaned: *const c_char,
-        ncols_out: *mut c_int,
-        ngroups_out: *mut c_int,
-    ) -> *mut c_void;
-    fn sift_flip7_jsonb_spec_col(spec: *const c_void, c: c_int, out: *mut SpecColInfo);
-    fn sift_flip7_jsonb_spec_group(spec: *const c_void, g: c_int, out: *mut SpecGroupInfo);
     fn sift_col_options_paths(index: *const c_void) -> *const c_char;
-    fn sift_flip7_jsonb_index_desc(index: *const c_void, natts_out: *mut c_int) -> *const c_void;
-    fn sift_flip7_jsonb_present_mask(index: *const c_void, which: c_int, no_present: bool) -> u32;
-    fn sift_flip7_jsonb_shred_ensure(
-        mcxt: *mut HostMemCtx,
-        spec: *mut c_void,
-        keep_payloads: bool,
-    ) -> *mut c_void;
-    fn sift_flip7_jsonb_shred_set_pay_fn(sh: *mut c_void);
-    fn sift_flip7_jsonb_shred_row_fill(
-        sh: *mut c_void,
-        mcxt: *mut HostMemCtx,
-        natts: c_int,
-        names: *const *const c_char,
-        has_leaves: *const bool,
-        is_array: *const bool,
-        values: *const usize,
-        isnull: *const bool,
-        rc: *mut c_void,
-        text_out: *mut *const c_char,
-    ) -> bool;
-    fn sift_flip7_jsonb_doc_slot(sh: *const c_void, col: c_int, idx: u32, out: *mut SlotData);
-    fn sift_flip7_jsonb_doc_group_info(
-        sh: *const c_void,
-        grp: c_int,
-        n_out: *mut u32,
-        lstate_out: *mut u8,
-        ltag_out: *mut u8,
-    );
-    fn sift_flip7_jsonb_doc_group_key(
-        sh: *const c_void,
-        grp: c_int,
-        idx: u32,
-        len_out: *mut u32,
-    ) -> *const c_char;
-    fn sift_flip7_jsonb_doc_pay(
-        sh: *const c_void,
-        key: i32,
-        slot: u32,
-        len_out: *mut u32,
-        tag_out: *mut u8,
-    ) -> *const c_char;
 }
 
 unsafe fn alloc_cstr(cx: *mut HostMemCtx, bytes: &[u8]) -> *mut c_char {

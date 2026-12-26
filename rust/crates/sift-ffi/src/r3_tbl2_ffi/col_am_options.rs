@@ -22,81 +22,14 @@ pub struct CDefPair {
     pub val: *const c_char,
 }
 
-unsafe extern "C" {
-    fn sift_r3_opt_register_one_try(
-        kind: u32,
-        desc: *const CReloptDesc,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_opt_check_syntax_try(
-        validator_id: c_int,
-        value: *const c_char,
-        out_err: *mut *const c_char,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_opt_return_col_check_try(
-        r: *mut c_void,
-        desc: *mut c_void,
-        name: *const c_char,
-        out_status: *mut c_int,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_opt_key_order_parse_try(
-        text: *const c_char,
-        items: *mut CSiftKeyOrderItem,
-        n_out: *mut c_int,
-        out_err: *mut *const c_char,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_opt_super_fan_max() -> i64;
-    fn sift_r3_opt_check_alter_gate_try(validate: bool, err: *mut SiftErrBuf) -> SiftStatus;
-    fn sift_r3_opt_build_reloptions_try(
-        reloptions: usize,
-        validate: bool,
-        out: *mut *mut c_void,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_opt_read_fields(
-        o: *mut c_void,
-        compact_l0: *mut c_int,
-        dead_sf: *mut f64,
-        superunit: *mut c_int,
-        key_order_str: *mut *const c_char,
-        track_str: *mut *mut c_char,
-    );
-    fn sift_r3_opt_apply_aliases(o: *mut c_void);
-    fn sift_r3_opt_expand_key_order_try(
-        op: *mut *mut c_void,
-        items: *const CSiftKeyOrderItem,
-        n: c_int,
-        autochosen: bool,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_opt_untransform_try(
-        datum: usize,
-        out_pairs: *mut *mut CDefPair,
-        out_n: *mut c_int,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_opt_rel_stored_relopts_try(
-        index: *mut c_void,
-        out_datum: *mut usize,
-        out_isnull: *mut bool,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_opt_is_build_fresh_try(
-        heap: *mut c_void,
-        index: *mut c_void,
-        out_fresh: *mut bool,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_opt_alias_notice_try(
-        old_name: *const c_char,
-        new_name: *const c_char,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_opt_removed_notice_try(name: *const c_char, err: *mut SiftErrBuf) -> SiftStatus;
-}
+use crate::r3_col_ffi::am_host_b::{
+    sift_r3_opt_alias_notice_try, sift_r3_opt_apply_aliases, sift_r3_opt_build_reloptions_try,
+    sift_r3_opt_check_alter_gate_try, sift_r3_opt_check_syntax_try,
+    sift_r3_opt_expand_key_order_try, sift_r3_opt_is_build_fresh_try,
+    sift_r3_opt_key_order_parse_try, sift_r3_opt_read_fields, sift_r3_opt_register_one_try,
+    sift_r3_opt_rel_stored_relopts_try, sift_r3_opt_removed_notice_try,
+    sift_r3_opt_return_col_check_try, sift_r3_opt_super_fan_max, sift_r3_opt_untransform_try,
+};
 
 fn projection_syntax_check(value: &str) -> Option<&'static str> {
     let bytes = value.as_bytes();

@@ -66,114 +66,15 @@ pub struct CSiftIxScan {
 
 const _: () = assert!(core::mem::size_of::<CSiftIxScan>() == 80);
 
-unsafe extern "C" {
-    // ---- cache_stats hooks ----
-    fn sift_r3_require_stats_reader(what: *const c_char, err: *mut SiftErrBuf) -> SiftStatus;
-    fn sift_r3_cache_stats_init(fcinfo: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus;
-    fn sift_r3_cache_kind_next(
-        idx: c_int,
-        row_out: *mut CR3CacheRow,
-        found_out: *mut bool,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_cache_stats_put(
-        fcinfo: *mut c_void,
-        row: *const CR3CacheRow,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-
-    // ---- shmstatus hooks ----
-    fn sift_r3_shm_init_srf(fcinfo: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus;
-    fn sift_r3_shm_notes_copy(copy: *mut CR3ShmNote) -> c_int;
-    fn sift_r3_shm_put_row(
-        fcinfo: *mut c_void,
-        name: *const c_char,
-        has_size: bool,
-        size: u64,
-        shared: bool,
-        reason: *const c_char,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-
-    // ---- proj hooks ----
-    fn sift_r3_proj_filter_served_pg(
-        heap_oid: u32,
-        filter: *const c_char,
-        index_oid: u32,
-        out: *mut bool,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_proj_validate_stmt(
-        sql: *const c_char,
-        nleaves: c_int,
-        with: bool,
-        filtered: bool,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_proj_quote_ident(
-        ident: *const c_char,
-        out: *mut *const c_char,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_proj_source_qualname(
-        source: u32,
-        out: *mut *mut c_char,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-
-    // ---- ixscan hooks ----
-    fn sift_r3_ix_att_pos_pg(
-        ix: *mut c_void,
-        att: i16,
-        out: *mut c_int,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_ix_rel_can_ios(rel: *mut c_void, snap: *mut c_void) -> bool;
-    fn sift_r3_ixscan_open_and_rescan(
-        s: *mut CSiftIxScan,
-        keys: *mut c_void,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_ixscan_next_non_ios(
-        s: *mut CSiftIxScan,
-        slot_out: *mut *mut c_void,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_ixscan_next_tid(
-        s: *mut CSiftIxScan,
-        has_tid_out: *mut bool,
-        blk_out: *mut u32,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_ixscan_vm_all_visible(
-        s: *mut CSiftIxScan,
-        blk: u32,
-        vis_out: *mut bool,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_ixscan_index_row(
-        s: *mut CSiftIxScan,
-        blk: u32,
-        slot_out: *mut *mut c_void,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_ixscan_fetch_heap(
-        s: *mut CSiftIxScan,
-        found_out: *mut bool,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_ixscan_slot_pair(
-        slot: *mut c_void,
-        att0: i16,
-        att1: i16,
-        a: *mut usize,
-        na: *mut bool,
-        b: *mut usize,
-        nb: *mut bool,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_ixscan_end_pg(s: *mut CSiftIxScan, err: *mut SiftErrBuf) -> SiftStatus;
-}
+use crate::r3_col_ffi::am_host_a::{
+    sift_r3_cache_kind_next, sift_r3_cache_stats_init, sift_r3_cache_stats_put,
+    sift_r3_ix_att_pos_pg, sift_r3_ix_rel_can_ios, sift_r3_ixscan_end_pg,
+    sift_r3_ixscan_fetch_heap, sift_r3_ixscan_index_row, sift_r3_ixscan_next_non_ios,
+    sift_r3_ixscan_next_tid, sift_r3_ixscan_open_and_rescan, sift_r3_ixscan_slot_pair,
+    sift_r3_ixscan_vm_all_visible, sift_r3_proj_filter_served_pg, sift_r3_proj_quote_ident,
+    sift_r3_proj_source_qualname, sift_r3_proj_validate_stmt, sift_r3_require_stats_reader,
+    sift_r3_shm_init_srf, sift_r3_shm_notes_copy, sift_r3_shm_put_row,
+};
 
 // =========================================================================
 // cache_stats

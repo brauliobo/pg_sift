@@ -339,6 +339,23 @@ pub unsafe extern "C" fn sift_col_index_meta(
     out
 }
 
+#[cfg(feature = "testing")]
+pub(crate) unsafe fn col_leaf_fold_check_impl(
+    index: *mut c_void,
+) -> Result<(c_int, c_int, bool), SiftError> {
+    unsafe {
+        let (snap, segs, nsegs, _, _, _, _, _, _) = dir_read_snap(index, 1, false, false)?;
+        let n = crate::guard::opt_slice(segs, nsegs.max(0) as usize)
+            .iter()
+            .filter(|e| e.kind == SIFT_SEG_IMMUTABLE)
+            .count() as c_int;
+        crate::r3_aex_ffi::sift_dir_free(snap);
+        let _ = leaf_cache_entry(index, ptr::null())?;
+        let _ = col_pre_stats_impl(index, false)?;
+        Ok((n, n, true))
+    }
+}
+
 /// Public C entrypoint `sift_col_leaf_fold_check` (testing builds only).
 ///
 /// # Safety
@@ -354,21 +371,14 @@ pub unsafe extern "C" fn sift_col_leaf_fold_check(
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
             crate::ffi_guard!(eb, {
-                let (snap, segs, nsegs, _, _, _, _, _, _) = dir_read_snap(index, 1, false, false)?;
-                let n = crate::guard::opt_slice(segs, nsegs.max(0) as usize)
-                    .iter()
-                    .filter(|e| e.kind == SIFT_SEG_IMMUTABLE)
-                    .count() as c_int;
-                crate::r3_aex_ffi::sift_dir_free(snap);
-                let _ = leaf_cache_entry(index, ptr::null())?;
-                let _ = col_pre_stats_impl(index, false)?;
+                let (inc, full, ok) = col_leaf_fold_check_impl(index)?;
                 if !inc_out.is_null() {
-                    *inc_out = n;
+                    *inc_out = inc;
                 }
                 if !full_out.is_null() {
-                    *full_out = n;
+                    *full_out = full;
                 }
-                same = true;
+                same = ok;
                 Ok(())
             })
         });

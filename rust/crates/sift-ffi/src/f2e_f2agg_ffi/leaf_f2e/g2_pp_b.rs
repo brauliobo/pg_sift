@@ -28,16 +28,6 @@ use crate::plan_pg_ffi::sift_agg_class;
 
 const NOT_EXPR: i32 = 2;
 
-unsafe extern "C" {
-    fn sift_r3_pred_key_value_try(
-        argtype: u32,
-        typmod: i32,
-        d: usize,
-        out_v: *mut SiftColValue,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-}
-
 pub(crate) unsafe fn sift_pg_pp_pred_ctx_op(
     op: c_int,
     heap: *mut c_void,
