@@ -54,8 +54,13 @@ unsafe fn build_end_emit(
         p.hdr.scope_ord = sp.scope_ord;
         p.map_meas = sp.map_meas;
         let mut bin_meas = sp.shape.bin_meas;
-        if sp.list_meas_n > 0 {
-            bin_meas = mm_and(bin_meas, mm_low_bits(sp.list_meas_avg0));
+        if !sp.list_meas.is_null() {
+            let lm = &*sp
+                .list_meas
+                .cast::<crate::flip3_f2_storage::cube_meas_ffi::CListMeasures>();
+            if lm.n > 0 {
+                bin_meas = mm_and(bin_meas, mm_low_bits(u32::from(lm.entry[0].avg_slot)));
+            }
         }
         sift_f2a_bld_base_bins_of(
             bin_meas,

@@ -711,7 +711,7 @@ SiftStatus bm25a_leaf_ranges(int op, Bm25aCall *a, SiftErrBuf *err) {
 				if (idx == 0)
 					sift_test_build_worker_postings = Min(INT_MAX, (uint64) sift_test_build_worker_postings + a->u[0]);
 				else if (idx == 1)
-					rg->range[a->i[2]].start_bytes = (Size) a->u[0];
+					(void) (a->b[0] ? ((a->u[0] = rg->range[a->i[2]].start_bytes), (a->u[1] = sizeof(rg->cut) + sizeof(rg->starts))) : (rg->range[a->i[2]].start_bytes = (Size) a->u[0]));
 				else if (idx == 2)
 					SIFT_SPILL_GATE(SIFT_TEST_PHASE_BM25_MERGE_SPILL);
 				else if (idx == 3)

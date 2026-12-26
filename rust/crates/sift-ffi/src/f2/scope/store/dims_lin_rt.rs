@@ -50,9 +50,9 @@ use crate::f2::scope::common::SIFT_SDIM_KEY_EXISTS;
 #[repr(C)]
 pub(crate) struct CHandoffAffPart {
     pub _pad0: [u8; 16],
-    pub pdir_pad: [u8; 16],
+    pub pdir_pad: [u8; 8],
     pub generation_runs_off: u64,
-    pub pdir_tail: [u8; 16],
+    pub pdir_tail: [u8; 24],
     pub _pad1: u32,
     pub rcnt: u32,
     pub local_off: u32,
@@ -72,6 +72,7 @@ const _: () = {
     assert!(size_of::<CScopeBuildSpec>() == 2688);
     assert!(offset_of!(CScopeBuildSpec, dim_desc) == 2300);
     assert!(size_of::<CHandoffAffPart>() == 80);
+    assert!(offset_of!(CHandoffAffPart, generation_runs_off) == 24);
     assert!(offset_of!(CHandoffAffPart, rcnt) == 60);
     assert!(offset_of!(CHandoffAffPart, local_off) == 64);
 };

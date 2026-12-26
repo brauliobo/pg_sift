@@ -121,7 +121,7 @@ pub unsafe fn sift_f2as_pg_stride_read_tstride(
     }
     let n = r.i32s[1];
     unsafe { *n_out = n };
-    if n != (nrows + 63) / 64 {
+    if n != (nrows + 255) / 256 {
         let pgen: u64 = unsafe { rd_off(part.cast(), 16) };
         let msg =
             std::ffi::CString::new(format!("The time stride count does not match granule {g}."))

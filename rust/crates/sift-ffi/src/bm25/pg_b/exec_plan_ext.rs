@@ -15,13 +15,12 @@ use crate::bm25::host_ops::r3_pos_text_slice;
 use crate::bm25::pg_a::ranges_exec::check_st;
 use crate::bm25::pg_b::pg_syms::{
     add_column_to_pathtarget, bms_overlap, clause_selectivity, construct_array, copyObjectImpl,
-    create_empty_pathtarget, create_gather_path, exprCollation, get_atttypetypmodcoll,
-    get_func_name, get_func_namespace, get_namespace_oid, get_opfamily_member,
-    get_tablespace_page_costs, get_typlenbyval, index_close, index_open, lappend,
-    list_append_unique, list_concat, list_concat_copy, list_copy, make_opclause, makeConst,
-    makeTargetEntry, makeVar, mark_partial_aggref, palloc0, pg_detoast_datum_packed, pg_try,
-    pull_var_clause, set_opfuncid, set_pathtarget_cost_width, sift_agg_semi_paths,
-    sift_relid_is_sift_table,
+    create_empty_pathtarget, exprCollation, get_atttypetypmodcoll, get_func_name,
+    get_func_namespace, get_namespace_oid, get_opfamily_member, get_tablespace_page_costs,
+    get_typlenbyval, index_close, index_open, lappend, list_append_unique, list_concat,
+    list_concat_copy, list_copy, make_opclause, makeConst, makeTargetEntry, makeVar,
+    mark_partial_aggref, palloc0, pg_detoast_datum_packed, pg_try, pull_var_clause, set_opfuncid,
+    set_pathtarget_cost_width, sift_agg_semi_paths, sift_relid_is_sift_table,
 };
 use crate::bm25::pg_b::plan_ast::{
     BOOLOID, NT_ARRAYEXPR, NT_CONST, NT_VAR, TEXTARRAYOID, TEXTOID, list_len, list_nth,
@@ -389,7 +388,7 @@ fn exec_build_text_array(c: &mut Bm25PgCall) -> Result<(), SiftError> {
 }
 
 fn exec_gather_agg_path(c: &mut Bm25PgCall) -> Result<(), SiftError> {
-    const AGGSPLIT_INITIAL_SERIAL: c_int = 1 | 2;
+    const AGGSPLIT_INITIAL_SERIAL: c_int = 2 | 4;
     let (rt, out, cp, nworkers) = (c.p[0], c.p[1], c.p[2], c.i[1]);
     let exprs = pg_try(|| unsafe { c_plan(24, 3, |x| x.p[0] = out).p[1] })?;
     let ne = list_len(exprs)?;
@@ -404,14 +403,13 @@ fn exec_gather_agg_path(c: &mut Bm25PgCall) -> Result<(), SiftError> {
     }
     pg_try(|| unsafe {
         set_pathtarget_cost_width(rt, pt);
-        let mut rows = (nworkers as f64) + 1.0;
-        let gp = create_gather_path(rt, out, cp, pt, ptr::null_mut(), &mut rows);
+        let rows = (nworkers as f64) + 1.0;
         let _ = c_plan(23, 21, |x| {
             x.p[0] = rt;
             x.p[1] = out;
             x.p[2] = cp;
             x.p[3] = pt;
-            x.p[4] = gp;
+            x.f[0] = rows;
         });
     })
 }

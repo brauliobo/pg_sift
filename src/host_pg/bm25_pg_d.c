@@ -108,7 +108,7 @@ int sift_test_build_peak = 0, sift_test_page_text = 0, sift_test_fail_merge = 0,
 static MemoryContextCallback mem_watch_cb;
 #endif
 static _Thread_local SiftPageEdit pg_b_ed;
-static _Thread_local SiftMemTracker pg_b_mt, pg_b_mt_inner;
+static _Thread_local SiftMemTracker pg_b_mt, pg_b_mt_promote, pg_b_mt_merge, pg_b_mt_inner;
 static _Thread_local SiftMaintInputs pg_b_mi;
 static int pg_b_speculating = 0;
 static ExecutorRun_hook_type prev_run;
@@ -407,8 +407,8 @@ static void exec_maint_d(int32 op, Bm25PgCall *c) {
 			tuplesort_get_stats(c->p[1], &tst);
 			*c = (Bm25PgCall) {.u = {(uint64) tst.spaceUsed}, .f = {(double) (float4) opts->k1, (double) (float4) opts->b}, .b = {tst.sortMethod == SORT_TYPE_QUICKSORT}};
 		} else if (sub == 11) {
-			sift_mem_init_sub(&pg_b_mt, "bm25_promote", c->p[0], false, (Size) c->u[0]);
-			*c = (Bm25PgCall) {.p = {0, &pg_b_mt}, .i = {0, temp_file_limit}, .b = {!TEST_KNOB(sift_test_no_heap_positions, 0)}};
+			sift_mem_init_sub(&pg_b_mt_promote, "bm25_promote", c->p[0], false, (Size) c->u[0]);
+			*c = (Bm25PgCall) {.p = {0, &pg_b_mt_promote}, .i = {0, temp_file_limit}, .b = {!TEST_KNOB(sift_test_no_heap_positions, 0)}};
 		}
 	} else if (op == 15) {
 		if (sub == 1)
@@ -427,9 +427,9 @@ static void exec_maint_d(int32 op, Bm25PgCall *c) {
 			sift_phase_visit(c->i[1] == 0 ? sift_resource_id(bm25_merge_choose, claim_all_visits, count) : sift_resource_id(bm25_merge_choose, merge_locked_visits, count));
 		else if (sub == 13) {
 			const SiftOptions *o = sift_index_options(c->p[0]);
-			sift_mem_init_sub(&pg_b_mt, "bm25_merge", c->p[1], false, (Size) c->u[0]);
+			sift_mem_init_sub(&pg_b_mt_merge, "bm25_merge", c->p[1], false, (Size) c->u[0]);
 			SIFT_TEST_GATE(sift_test_merge_gate && MyBackendType == B_BG_WORKER, 4);
-			*c = (Bm25PgCall) {.p = {0, &pg_b_mt, &pg_b_mi}, .f = {(double) (float4) o->k1, (double) (float4) o->b}};
+			*c = (Bm25PgCall) {.p = {0, &pg_b_mt_merge, &pg_b_mi}, .f = {(double) (float4) o->k1, (double) (float4) o->b}};
 		}
 	} else if (op == 16) {
 		if (sub == 0 || sub == 2)
@@ -623,9 +623,10 @@ static void exec_plan_d(int32 op, Bm25PgCall *c) {
 			*c = (Bm25PgCall) {.u = {((RelOptInfo *) c->p[1])->pages, planner_rt_fetch(((RelOptInfo *) c->p[1])->relid, (PlannerInfo *) c->p[0])->relid, ((RelOptInfo *) c->p[1])->reltablespace, ((IndexOptInfo *) c->p[2])->pages}, .f = {((RelOptInfo *) c->p[1])->rows, ((RelOptInfo *) c->p[1])->tuples, ((PlannerInfo *) c->p[0])->total_table_pages}};
 		else if (sub == 21) {
 			AggClauseCosts fc = {0};
+			double rows = c->f[0];
 			((CustomPath *) c->p[2])->path.pathtarget = c->p[3];
 			get_agg_clause_costs(c->p[0], AGGSPLIT_FINAL_DESERIAL, &fc);
-			add_path(c->p[1], (Path *) create_agg_path(c->p[0], c->p[1], c->p[4], ((RelOptInfo *) c->p[1])->reltarget, AGG_PLAIN, AGGSPLIT_FINAL_DESERIAL, NIL, NIL, &fc, 1));
+			add_path(c->p[1], (Path *) create_agg_path(c->p[0], c->p[1], (Path *) create_gather_path(c->p[0], c->p[1], c->p[2], c->p[3], NULL, &rows), ((RelOptInfo *) c->p[1])->reltarget, AGG_PLAIN, AGGSPLIT_FINAL_DESERIAL, NIL, NIL, &fc, 1));
 		}
 	} else if (op == 24) {
 		if (sub == 2) {

@@ -78,7 +78,15 @@ pub(crate) unsafe fn dispatch_op_sql(
             }
             OP_SQL_FG_PACE_PAY => leaf_sub(250, 9, a, err),
             OP_SQL_TBL_OPTS_UNAPP => {
+                if !super::pg_syms::sift_tbl_is_table(a.p[0]) {
+                    a.ret = 0;
+                    return SiftStatus::Ok;
+                }
                 let peek = super::io_meta::sift_meta_peek_format(a.p[0]);
+                if peek.status != crate::abi::consts::SIFT_FMT_KNOWN {
+                    a.ret = 0;
+                    return SiftStatus::Ok;
+                }
                 a.i[0] = 10;
                 a.u[0] = u64::from(peek.major);
                 leaf(250, a, err)

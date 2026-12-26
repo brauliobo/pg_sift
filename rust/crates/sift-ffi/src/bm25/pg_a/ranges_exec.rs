@@ -73,6 +73,12 @@ const WAIT_FST_FIN: c_int = 4;
 const WAIT_STREAM_DONE: c_int = 5;
 const VISIT_WRITE_TERMS: c_int = 16;
 
+#[cfg(feature = "testing")]
+thread_local! {
+    static LAST_RUN_PLAN: core::cell::RefCell<Option<CSiftRunPlan>> =
+        const { core::cell::RefCell::new(None) };
+}
+
 #[inline]
 fn fmt_rfile(buf: &mut [u8; 48], g: c_int, r: c_int, k: char) -> *const c_char {
     fmt_cstr_buf(buf, format_args!("sift-range-{g}-{r}-{k}"))
@@ -774,6 +780,8 @@ pub(crate) unsafe fn ranges_prepare_write_rs(
                     fmt_rfile(&mut nm, rinfo.seg_gen + 1, 0, 's'),
                 );
                 *ncuts_out = nc;
+                #[cfg(feature = "testing")]
+                LAST_RUN_PLAN.with(|c| *c.borrow_mut() = Some(pl));
                 if nc > 0 {
                     for i in 0..(nruns as usize) {
                         let r = &*(*rs.add(i));
@@ -933,6 +941,42 @@ pub(crate) unsafe fn ranges_exec_write_rs(
                 a.p[1] = (&raw mut starts_ref).cast();
                 a.b[0] = false;
             });
+            #[cfg(feature = "testing")]
+            if let Some(mut pl) = LAST_RUN_PLAN.with(|c| c.borrow_mut().take()) {
+                let mut cut_starts_sz = 0u64;
+                for i in 0..rinfo.nranges {
+                    let q = rng_field(sh, 9, |a| {
+                        a.i[1] = 1;
+                        a.i[2] = i64::from(i);
+                        a.b[0] = true;
+                    });
+                    pl.reads += q.u[0];
+                    cut_starts_sz = q.u[1];
+                }
+                let msg = format!(
+                    "sift run cuts: {} {} {} {} {} {} {} {} {} {} {} {}",
+                    rinfo.writers,
+                    nruns,
+                    pl.disk,
+                    ncuts,
+                    pl.samples,
+                    pl.live,
+                    pl.decodes,
+                    pl.comparisons,
+                    pl.trailer,
+                    pl.reads + pl.copied,
+                    pl.copied + starts_ref.len,
+                    pl.peak + cut_starts_sz as usize,
+                );
+                let _ = crate::r3_f1_ct_ffi::f1_host::raise_ereport(
+                    crate::r3_f1_ct_ffi::f1_host::PG_ELEVEL_DEBUG1,
+                    0,
+                    &msg,
+                    None,
+                    None,
+                    &mut eb,
+                );
+            }
             let mut nm = [0u8; 48];
             r3_host_spool_delete(
                 arena,
