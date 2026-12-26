@@ -17,7 +17,7 @@ use crate::f2::scope::unnest::run::{
     unnest_batch_inner, unnest_open_run_inner, unnest_pull_begin_inner, unnest_pull_end_inner,
 };
 use crate::f2_part_l0_ffi::zone_verdict::{SiftColPred, SiftColValue};
-use crate::f2d_storage_ffi::abi_structs::{CSiftColSchema, CSiftPart};
+use crate::f2d_storage_ffi::abi_structs::CSiftColSchema;
 use crate::f2e_f2agg_ffi::abi_readers::desc_part_gen;
 use crate::f2e_f2agg_ffi::map_cover_ffi::{sift_rs_mc_cover, sift_rs_mc_try_granule};
 use crate::f2e_f2agg_ffi::preagg_elem_month::CSiftF2GranOffer;
@@ -564,7 +564,7 @@ pub unsafe extern "C" fn sift_rs_agg_unnest_run_arms(
             let b = unsafe { &*b_ptr };
             let has_part = !b.part.is_null();
             let pgen = if has_part {
-                unsafe { (*b.part.cast::<CSiftPart>()).hdr.part_gen }
+                unsafe { (*b.part).part_gen }
             } else {
                 0
             };

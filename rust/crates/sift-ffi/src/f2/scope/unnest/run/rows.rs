@@ -50,15 +50,10 @@ pub(crate) unsafe fn vet_rows(
 ) -> SiftStatus {
     let mut visible = b.visible;
     // SAFETY: updates visibility map part cache directly in Rust.
-    unsafe { sift_agg_vis_part(u.vis.as_mut_ptr().cast(), b.part) };
+    unsafe { sift_agg_vis_part(u.vis.as_mut_ptr().cast(), b.part.cast()) };
     if !visible && !b.part.is_null() {
-        // SAFETY: `SiftPart.part_gen` is at offset 0 of `SiftPart`? Wait: read via `part_gen`!
-        let pgen = unsafe {
-            (*b.part
-                .cast::<crate::f2d_storage_ffi::abi_structs::CSiftPart>())
-            .hdr
-            .part_gen
-        };
+        // SAFETY: a non-null `b.part` is the descriptor of the batch's part.
+        let pgen = unsafe { (*b.part).part_gen };
         if !u.vis_part_set || pgen != u.vis_part_gen {
             u.vis_part_set = true;
             u.vis_part_gen = pgen;
@@ -67,7 +62,7 @@ pub(crate) unsafe fn vet_rows(
                 sift_agg_vis_part_visible(
                     u.vis.as_mut_ptr().cast(),
                     u.vet.as_mut_ptr().cast(),
-                    b.part,
+                    b.part.cast(),
                 )
             };
         }

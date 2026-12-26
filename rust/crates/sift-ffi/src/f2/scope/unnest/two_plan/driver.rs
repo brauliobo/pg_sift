@@ -718,12 +718,7 @@ pub(crate) unsafe fn ts_scan_driver(
                         let cr = unsafe { &*cov };
                         let mut mask = cr.all_arms_mask;
                         if !b.part.is_null() {
-                            let pgen = unsafe {
-                                (*b.part
-                                    .cast::<crate::f2d_storage_ffi::abi_structs::CSiftPart>())
-                                .hdr
-                                .part_gen
-                            };
+                            let pgen = unsafe { (*b.part).part_gen };
                             let e = unsafe { two_cov_find(cov, pgen, b.granule) };
                             if !e.is_null() && unsafe { (*e).whole_granule } {
                                 mask &= !unsafe { (*e).arm_mask };

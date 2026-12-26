@@ -450,12 +450,7 @@ pub(crate) unsafe fn two_cov_batch_view(
     if u.two_cov.is_null() || b.part.is_null() || u.cov_date_col < 0 {
         return;
     }
-    let pgen = unsafe {
-        (*b.part
-            .cast::<crate::f2d_storage_ffi::abi_structs::CSiftPart>())
-        .hdr
-        .part_gen
-    };
+    let pgen = unsafe { (*b.part).part_gen };
     if !u.cov_cache_valid || u.cov_cache_gen != pgen || u.cov_cache_g != b.granule {
         u.cov_cache_gen = pgen;
         u.cov_cache_g = b.granule;

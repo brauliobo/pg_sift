@@ -846,7 +846,11 @@ pub(crate) unsafe fn sift_r3_rs_pull_next(
                 live: pull_field::<*const u64>(p, OFF_LIVE).add(usize::from(off) / 64),
                 elem: ptr::null(),
                 visible: host.visible || (is_slab && slab_vis),
-                part: if !part.is_null() { pd } else { ptr::null() },
+                part: if !part.is_null() {
+                    pd.cast()
+                } else {
+                    ptr::null()
+                },
                 granule: g,
             };
             if spec.ngroups > 0 {

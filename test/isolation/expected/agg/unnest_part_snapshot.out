@@ -1,0 +1,46 @@
+Parsed test spec with 2 sessions
+
+starting permutation: s1begin s1plan s1read s2add s2part s1read s1end s1read
+step s1begin: BEGIN ISOLATION LEVEL REPEATABLE READ;
+step s1plan: EXPLAIN (COSTS OFF) SELECT e ->> 'k' AS k, count(*) AS n FROM iso_up, jsonb_array_elements(doc -> 'items') e GROUP BY 1 ORDER BY 1;
+QUERY PLAN                          
+------------------------------------
+Custom Scan (Sift Aggregate)        
+  Index: iso_up_col                 
+  Strategy: Hashed                  
+  Aggregates: count(*)              
+  Expansion: Lateral jsonb_each_text
+(5 rows)
+
+step s1read: SELECT e ->> 'k' AS k, count(*) AS n FROM iso_up, jsonb_array_elements(doc -> 'items') e GROUP BY 1 ORDER BY 1;
+k |   n
+--+----
+k0|1000
+k1|1000
+k2|1000
+(3 rows)
+
+step s2add: INSERT INTO iso_up SELECT i, jsonb_build_object('items', jsonb_build_array(jsonb_build_object('k', 'k' || i % 3, 'v', 1))) FROM generate_series(3001, 6000) i;
+step s2part: SELECT count(*) > 0 AS maintained FROM sift.maintain('iso_up_col');
+maintained
+----------
+t         
+(1 row)
+
+step s1read: SELECT e ->> 'k' AS k, count(*) AS n FROM iso_up, jsonb_array_elements(doc -> 'items') e GROUP BY 1 ORDER BY 1;
+k |   n
+--+----
+k0|1000
+k1|1000
+k2|1000
+(3 rows)
+
+step s1end: COMMIT;
+step s1read: SELECT e ->> 'k' AS k, count(*) AS n FROM iso_up, jsonb_array_elements(doc -> 'items') e GROUP BY 1 ORDER BY 1;
+k |   n
+--+----
+k0|2000
+k1|2000
+k2|2000
+(3 rows)
+

@@ -17,6 +17,7 @@ use sift_f2_agg::two_preagg::{
 use crate::agg_core::exec::CSiftVec;
 use crate::f2_source::pg_leaf::{rd_off, wr_off};
 use crate::f2_source::{err_failed, err_status, finish_out};
+use crate::f2d_storage_ffi::abi_structs::CSiftPartDesc;
 use crate::f2e_f2agg_ffi::host_alloc_in;
 use crate::f2e_f2agg_ffi::preagg_cost_hdr::CRelFileLocator;
 use sift_abi::{SiftErrBuf, SiftStatus};
@@ -100,7 +101,7 @@ pub struct CSiftF2ExtBatch {
     pub live: *const u64,
     pub elem: *const c_void,
     pub visible: bool,
-    pub part: *const c_void,
+    pub part: *const CSiftPartDesc,
     pub granule: u32,
 }
 
