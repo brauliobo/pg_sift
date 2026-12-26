@@ -554,10 +554,11 @@ pub unsafe extern "C" fn sift_agg_scope_route_explain(
     }
 }
 
-/// Direct C-ABI export of `sift_plan_extra_children` (called from `plan_bridge_refuse.c`).
+/// Direct C-ABI export of `sift_plan_extra_children` (called from `compat_plan.h` on PG 17).
 ///
 /// # Safety
 /// `p` must be a valid PG `Plan*`.
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_plan_extra_children(p: *const c_void) -> *mut c_void {
     unsafe { scope_pg_call(ptr::null_mut(), || Ok(u2p(pg(12, p2u(p), 0, 5)?[2]))) }
 }

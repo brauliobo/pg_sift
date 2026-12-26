@@ -153,12 +153,6 @@ sift_partentry_is_tail_backed(const SiftPartitionEntry *e)
 }
 
 static inline BlockNumber
-sift_partentry_disk_tail_blk(const SiftPartitionEntry *e)
-{
-	return sift_partentry_is_tail_backed(e) ? e->pend_del_blk : InvalidBlockNumber;
-}
-
-static inline BlockNumber
 sift_part_l0_head(Relation rel, const SiftPartitionEntry *e)
 {
 	SiftPartTailView tv;

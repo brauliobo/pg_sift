@@ -86,19 +86,7 @@ extern void sift_cdict_view(const SiftCDict *d, uint64 id, SiftColDict *view);
  * Tests: a predicate of a leaf made executable against one segment's dictionary (a STR constant becomes a code or a LUT; a constant
  * absent from the dictionary makes EQ / IN / PREFIX match nothing and NE / NOTIN everything non-NULL).
  */
-typedef enum SiftCTestKind
-{
-	SIFT_CT_NONE,				/* no row matches */
-	SIFT_CT_NONNULL,			/* every non-NULL row */
-	SIFT_CT_RANGE,				/* lo <= key <= hi (signed, key domain) */
-	SIFT_CT_NRANGE,				/* non-NULL and not in [lo, hi] */
-	SIFT_CT_LUT,				/* STR: lut bit of the code (lutbits >= the dictionary size) */
-	SIFT_CT_ISNULL,
-	SIFT_CT_NOTNULL,
-	SIFT_CT_SET,				/* INT/F4/F8 IN with two or more distinct constants: key is one of set[] (ascending) */
-	SIFT_CT_NSET,				/* non-NULL and none of set[] */
-	SIFT_CT_STRS				/* STRS and ISTR chunks: pred holds, string by string; an inline chunk first filters on its prefix blob */
-} SiftCTestKind;
+typedef uint32 SiftCTestKind;
 
 typedef struct SiftCTest
 {

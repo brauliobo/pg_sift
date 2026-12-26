@@ -12,7 +12,6 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define SIFT_UX_QUANTITY	40		/* room for any one quantity ("1,844,674,407,370,955,161 rows" is the longest) */
 #define SIFT_UX_LINE		256		/* room for a summary line */
 
 #define SIFT_UX_QUICK_US	(1000 * INT64_C(1000))	/* an operation under this long and under SIFT_UX_SMALL_ROWS rows says nothing unless it chose something */
