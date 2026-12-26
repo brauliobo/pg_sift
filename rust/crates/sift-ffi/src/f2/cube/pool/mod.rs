@@ -390,36 +390,38 @@ pub unsafe extern "C" fn sift_rs_f2a_scpool_append(
                 // SAFETY: optional SIFT_TESTING debug1 log.
                 unsafe { sift_f2a_pool_dir_transition_log(pr) };
             }
-            if pr.spill.blk != 0 {
+            let keep_prefix = pr.spill.blk != 0 && {
                 // SAFETY: tunes spill block size & slots.
                 unsafe { pool_fit_spill(pr) };
-                let keep_prefix = !over_shared
+                !over_shared
                     && (pr.shared.is_null() || {
                         // SAFETY: `pr.shared` is non-null.
                         let shared = unsafe { &*pr.shared };
                         // SAFETY: checks prefix budget fit.
                         let live = unsafe { pool_budget_live(shared) };
                         live + u64::from(pr.spill.blk) + BLCKSZ as u64 <= shared.limit
-                    });
-                if keep_prefix {
-                    pr.spill.prefix = pr.bytes.data;
-                    pr.spill.prefix_cap = pr.limit.min(pr.bytes.maxlen as u64);
-                    pr.spill.owns_prefix = true;
-                }
+                    })
+            };
+            // The write below may never return, and teardown must then find one owner of the buffer.
+            let inline = core::mem::take(&mut pr.bytes);
+            if keep_prefix {
+                pr.spill.prefix = inline.data;
+                pr.spill.prefix_cap = pr.limit.min(inline.maxlen as u64);
+                pr.spill.owns_prefix = true;
             }
             let mut st_w = SiftStatus::Ok;
-            if pr.bytes.len > 0 {
+            if inline.len > 0 {
                 // SAFETY: flushes inline bytes to spill.
-                st_w = unsafe { pool_write(pr, pr.bytes.data, pr.bytes.len as u64, err) };
+                st_w = unsafe { pool_write(pr, inline.data, inline.len as u64, err) };
+            }
+            if !keep_prefix {
+                // SAFETY: frees the inline buffer, which the spill never owned.
+                unsafe { pfree(inline.data.cast::<c_void>()) };
             }
             if !pr.spill.owns_prefix {
-                // SAFETY: frees inline buffer and releases shared budget.
-                unsafe {
-                    pfree(pr.bytes.data.cast::<c_void>());
-                    pool_budget_release(pr);
-                }
+                // SAFETY: releases the shared budget of the freed buffer.
+                unsafe { pool_budget_release(pr) };
             }
-            pr.bytes = StringInfoDataC::default();
             // SAFETY: restores context.
             unsafe { sift_f2a_mcxt_switch(old) };
             crate::try_status!(st_w);
