@@ -501,8 +501,6 @@ c_unsafe fn sift_memtrack_note(t_ptr: *mut c_void, used: usize);
 #[cfg(feature = "host-pg")]
 c_safe fn sift_job_name(job: i32) -> *const c_char;
 #[cfg(feature = "host-pg")]
-c_unsafe fn sift_sw_tell(sw: *const CStreamWriter) -> u64;
-#[cfg(feature = "host-pg")]
 c_safe fn sift_store_ops_any() -> bool;
 #[cfg(feature = "host-pg")]
 c_unsafe fn sift_vis_end(v: *mut CSiftVis);

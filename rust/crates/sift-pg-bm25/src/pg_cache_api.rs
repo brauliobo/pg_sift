@@ -103,7 +103,7 @@ pub(crate) unsafe fn r3_pg_cache_register_extra(
     evict_all: Option<unsafe extern "C" fn(*mut c_void)>,
     bytes: Option<unsafe extern "C" fn(*mut c_void) -> usize>,
 ) {
-    let mut a = crate::pg_a::host_a::Bm25aCall::default();
+    let mut a = crate::index_access::host_system::Bm25aCall::default();
     a.i[0] = 0;
     a.i[1] = i64::from(slot);
     a.p[0] = name.cast_mut().cast();
@@ -111,7 +111,8 @@ pub(crate) unsafe fn r3_pg_cache_register_extra(
     a.p[2] = evict_one as *mut c_void;
     a.p[3] = evict_all.map_or(ptr::null_mut(), |f| f as *mut c_void);
     a.p[4] = bytes.map_or(ptr::null_mut(), |f| f as *mut c_void);
-    let _ = unsafe { crate::pg_a::host_a::bm25a_leaf_sys(70, &mut a, ptr::null_mut()) };
+    let _ =
+        unsafe { crate::index_access::host_system::bm25a_leaf_sys(70, &mut a, ptr::null_mut()) };
 }
 #[inline]
 unsafe fn r3_pg_cache_alloc_aligned_no_oom(
@@ -128,7 +129,12 @@ unsafe fn r3_pg_tsort_begin_bytea(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        crate::pg_a::host_ranges::bm25a_extract_tsort_bytea_begin_try(work_mem_kb, false, out, err)
+        crate::index_access::host_ranges::bm25a_extract_tsort_bytea_begin_try(
+            work_mem_kb,
+            false,
+            out,
+            err,
+        )
     }
 }
 #[inline]
@@ -138,11 +144,15 @@ unsafe fn r3_pg_tsort_put_bytes(
     len: usize,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { crate::pg_a::host_ranges::bm25a_extract_tsort_bytea_put_try(sort, data, len, err) }
+    unsafe {
+        crate::index_access::host_ranges::bm25a_extract_tsort_bytea_put_try(sort, data, len, err)
+    }
 }
 #[inline]
 unsafe fn r3_pg_tsort_perform(sort: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
-    unsafe { crate::pg_a::host_ranges::bm25a_extract_tsort_bytea_perform_try(sort, false, err) }
+    unsafe {
+        crate::index_access::host_ranges::bm25a_extract_tsort_bytea_perform_try(sort, false, err)
+    }
 }
 #[inline]
 unsafe fn r3_pg_tsort_get_bytes(
@@ -155,7 +165,7 @@ unsafe fn r3_pg_tsort_get_bytes(
     let mut ptr_out = ptr::null();
     let mut len_out = 0usize;
     let st = unsafe {
-        crate::pg_a::host_ranges::bm25a_extract_tsort_bytea_get_try(
+        crate::index_access::host_ranges::bm25a_extract_tsort_bytea_get_try(
             sort,
             &mut ptr_out,
             &mut len_out,
@@ -170,14 +180,15 @@ unsafe fn r3_pg_tsort_get_bytes(
 }
 #[inline]
 unsafe fn r3_pg_tsort_end(sort: *mut c_void) {
-    unsafe { crate::pg_a::host_ranges::bm25a_extract_tsort_end(sort) };
+    unsafe { crate::index_access::host_ranges::bm25a_extract_tsort_end(sort) };
 }
 #[inline]
 unsafe fn r3_pg_semi_snapshot_ok(snap: *mut c_void, xmax_out: *mut u64) -> bool {
-    let mut a = crate::pg_a::host_a::Bm25aCall::default();
+    let mut a = crate::index_access::host_system::Bm25aCall::default();
     a.i[0] = 1;
     a.p[0] = snap;
-    let _ = unsafe { crate::pg_a::host_a::bm25a_leaf_sys(70, &mut a, ptr::null_mut()) };
+    let _ =
+        unsafe { crate::index_access::host_system::bm25a_leaf_sys(70, &mut a, ptr::null_mut()) };
     unsafe { *xmax_out = a.u[0] };
     a.b[0]
 }
@@ -208,10 +219,11 @@ unsafe fn r3_pg_mcxt_strdup(cx: *mut c_void, s: *const c_char) -> *mut c_char {
 }
 #[inline]
 unsafe fn r3_pg_misc_stat_inc(kind: c_int) {
-    let mut a = crate::pg_a::host_a::Bm25aCall::default();
+    let mut a = crate::index_access::host_system::Bm25aCall::default();
     a.i[0] = 2;
     a.i[1] = i64::from(kind);
-    let _ = unsafe { crate::pg_a::host_a::bm25a_leaf_sys(70, &mut a, ptr::null_mut()) };
+    let _ =
+        unsafe { crate::index_access::host_system::bm25a_leaf_sys(70, &mut a, ptr::null_mut()) };
 }
 
 /* =========================================================================

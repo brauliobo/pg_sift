@@ -50,7 +50,7 @@ pub(crate) struct Bm25ReadStats {
 }
 
 /// Snapshot of BM25 merge-work testing counters (`bm25_step.c:sift_merge_work`).
-#[cfg(feature = "testing")]
+#[cfg(all(feature = "testing", feature = "host-pg"))]
 #[derive(Copy, Clone, Debug, Default)]
 pub(crate) struct Bm25MergeWorkStats {
     pub loads: i64,
@@ -71,6 +71,7 @@ pub(crate) struct Bm25MergeWorkStats {
 struct StatsStore {
     cur: Bm25ReadStats,
     saved_post: Bm25ReadStats,
+    #[cfg(feature = "host-pg")]
     merge: Bm25MergeWorkStats,
 }
 
@@ -79,8 +80,7 @@ thread_local! {
     static STATS: RefCell<StatsStore> = RefCell::new(StatsStore::default());
 }
 
-#[cfg(feature = "testing")]
-#[allow(dead_code)]
+#[cfg(all(feature = "testing", feature = "host-pg"))]
 pub(crate) fn snapshot_read_stats(reset: bool) -> Bm25ReadStats {
     STATS.with(|s| {
         let mut st = s.borrow_mut();
@@ -92,8 +92,7 @@ pub(crate) fn snapshot_read_stats(reset: bool) -> Bm25ReadStats {
     })
 }
 
-#[cfg(feature = "testing")]
-#[allow(dead_code)]
+#[cfg(all(feature = "testing", feature = "host-pg"))]
 pub(crate) fn snapshot_merge_work(reset: bool) -> Bm25MergeWorkStats {
     STATS.with(|s| {
         let mut st = s.borrow_mut();
@@ -105,8 +104,7 @@ pub(crate) fn snapshot_merge_work(reset: bool) -> Bm25MergeWorkStats {
     })
 }
 
-#[cfg(feature = "testing")]
-#[allow(dead_code)]
+#[cfg(all(feature = "testing", feature = "host-pg"))]
 pub(crate) fn update_merge_work(f: impl FnOnce(&mut Bm25MergeWorkStats)) {
     STATS.with(|s| f(&mut s.borrow_mut().merge));
 }
@@ -271,19 +269,4 @@ pub(crate) unsafe fn r3_rank_stat_inc(kind: c_int, delta: u64) {
 pub(crate) unsafe fn r3_rank_note_stream() {
     #[cfg(feature = "testing")]
     STATS.with(|s| s.borrow_mut().cur.rank_streams += 1);
-}
-
-#[inline]
-pub(crate) unsafe fn r3_host_merge_work(kind: c_int, delta: i64) {
-    #[cfg(feature = "testing")]
-    update_merge_work(|m| match kind {
-        0 => m.visits += delta,
-        1 => m.additions += delta,
-        2 => m.orderings += delta,
-        3 => m.comparisons += delta,
-        4 => m.removals += delta,
-        _ => {}
-    });
-    #[cfg(not(feature = "testing"))]
-    let _ = (kind, delta);
 }

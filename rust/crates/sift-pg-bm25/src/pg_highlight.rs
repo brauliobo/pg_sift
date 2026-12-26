@@ -1,4 +1,4 @@
-//! `SiftTokenC` layout shared with `pg_a::host_funcs`.
+//! `SiftTokenC` layout shared with `index_access::host_funcs`.
 
 use core::ffi::c_char;
 

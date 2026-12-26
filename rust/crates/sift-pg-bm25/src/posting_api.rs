@@ -634,12 +634,7 @@ pub(crate) unsafe extern "C" fn sift_post_window_max_bound(
 ///
 /// # Safety
 /// `c` must be valid and streaming.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_post_window_seek(
-    c: *mut CSiftPostingCursor,
-    start: u32,
-    gid: u32,
-) -> u32 {
+pub unsafe fn sift_post_window_seek(c: *mut CSiftPostingCursor, start: u32, gid: u32) -> u32 {
     let mut out: u32 = 0;
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: delegates to Rust stream driver.
@@ -719,8 +714,7 @@ pub(super) unsafe extern "C" fn post_group_read(
 ///
 /// # Safety
 /// `sr`, `info`, and `mcxt` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_post_open_stream(
+pub unsafe fn sift_post_open_stream(
     sr: *mut CSiftStreamReader,
     info: *const SiftTermInfo,
     mcxt: *mut c_void,

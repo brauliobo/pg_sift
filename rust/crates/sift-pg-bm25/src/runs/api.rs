@@ -7,10 +7,7 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 
 use crate::host::r3_raise_err;
 
-use super::{
-    CBatch, CRunIO, CRunReader, CSiftRun, sift_rs_r3_batch_flush, sift_rs_r3_run_finish,
-    sift_rs_r3_runs_post_read,
-};
+use super::{CBatch, CRunReader, sift_rs_r3_batch_flush, sift_rs_r3_runs_post_read};
 
 #[inline]
 unsafe fn raise_if_err(st: SiftStatus, eb: &SiftErrBuf) {
@@ -18,19 +15,6 @@ unsafe fn raise_if_err(st: SiftStatus, eb: &SiftErrBuf) {
         // SAFETY: no Rust `Drop` values are live on this stack frame; `r3_raise_err` diverges.
         unsafe { r3_raise_err(st, eb) };
     }
-}
-
-/// Finishes writing `run` and its trailer (`run_finish`).
-///
-/// # Safety
-/// `run` and `io` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn run_finish(run: *mut CSiftRun, io: *mut CRunIO) {
-    let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: caller provides valid pointers.
-    let st = unsafe { sift_rs_r3_run_finish(run, io, &mut eb) };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { raise_if_err(st, &eb) };
 }
 
 /// Streams position bytes from `RunReader` (`runs_post_read`).

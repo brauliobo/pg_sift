@@ -79,8 +79,7 @@ unsafe fn open_samples(
 
 /// # Safety
 /// Caller must pass valid C-ABI pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_runs_cuts(
+pub unsafe fn sift_runs_cuts(
     runs: *mut *mut CSiftRun,
     nruns: c_int,
     min_bytes: u64,

@@ -44,6 +44,8 @@ pub mod fst;
 pub mod fst_api;
 pub mod host;
 pub mod host_ops;
+#[cfg(feature = "host-pg")]
+pub mod index_access;
 pub mod inv;
 pub mod inv_api;
 pub mod inv_driver;
@@ -56,9 +58,9 @@ pub mod livestream;
 pub mod merge;
 pub mod par_api;
 #[cfg(feature = "host-pg")]
-pub mod pg_a;
+pub mod planner_maintenance;
 #[cfg(feature = "host-pg")]
-pub mod pg_b;
+pub use {index_access as pg_a, planner_maintenance as pg_b};
 #[cfg(feature = "host-pg")]
 pub mod pg_build_plan;
 #[cfg(feature = "host-pg")]

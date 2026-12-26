@@ -78,8 +78,8 @@ unsafe fn r3_pg_eval_estimate_with_errctx(
     nqueries: c_int,
     est: *mut CSiftEstimate,
 ) {
-    let mut info = crate::pg_a::host_a::Bm25aIndexInfo::default();
-    unsafe { crate::pg_a::host_a::bm25a_index_info(index, &mut info) };
+    let mut info = crate::index_access::host_system::Bm25aIndexInfo::default();
+    unsafe { crate::index_access::host_system::bm25a_index_info(index, &mut info) };
     let mut ctx = [0u64; 25];
     unsafe {
         crate::bm25_host::sift_errctx_push(ctx.as_mut_ptr().cast(), info.relid);
@@ -96,13 +96,13 @@ unsafe fn r3_pg_index_key_info(
     attnames_out: *mut *const c_char,
     attnames_cap: c_int,
 ) -> c_int {
-    let mut a = crate::pg_a::host_a::Bm25aCall::default();
+    let mut a = crate::index_access::host_system::Bm25aCall::default();
     let mut eb = SiftErrBuf::zeroed();
     a.i[0] = 4;
     a.i[1] = i64::from(attnames_cap);
     a.p[0] = index;
     a.p[1] = attnames_out.cast();
-    let st = unsafe { crate::pg_a::host_a::bm25a_leaf_sys(70, &mut a, &mut eb) };
+    let st = unsafe { crate::index_access::host_system::bm25a_leaf_sys(70, &mut a, &mut eb) };
     unsafe { check_r3(st, &eb) };
     unsafe {
         *opts_out = a.p[2];

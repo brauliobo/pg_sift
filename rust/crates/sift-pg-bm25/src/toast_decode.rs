@@ -194,7 +194,7 @@ where
     }
 }
 
-/// Direct Rust streaming TOAST decoder (PGLZ / LZ4) for `pg_a::build_extract`.
+/// Direct Rust streaming TOAST decoder (PGLZ / LZ4) for `index_access::build_extract`.
 #[cfg(feature = "host-pg")]
 pub(crate) fn decode_toast_stream(
     codec: c_int,

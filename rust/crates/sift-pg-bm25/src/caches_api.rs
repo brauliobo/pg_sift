@@ -43,7 +43,8 @@ pub(super) use crate::host_ops::io_ops::{
 use crate::host_ops::io_ops::{
     r3_host_cache_register, r3_host_call_mostly_dead_try, r3_host_dir_segs, r3_host_merge_phase,
 };
-use crate::host_ops::stats::r3_host_merge_work;
+#[cfg(all(feature = "testing", feature = "host-pg"))]
+use crate::host_ops::stats::update_merge_work;
 
 /* =========================================================================
  * 1. bm25/merge/merge.h
@@ -125,10 +126,13 @@ unsafe fn merge_immutables(
         ));
         (*q).order = raw.cast::<*const SiftSegEntry>();
         sift_rs_merge_immutables(segs, nsegs, (*pol).max_merge_bytes, q, &mut comps);
-        r3_host_merge_work(0, i64::from(nsegs));
-        r3_host_merge_work(1, i64::from((*q).n));
-        r3_host_merge_work(2, 1);
-        r3_host_merge_work(3, comps);
+        #[cfg(all(feature = "testing", feature = "host-pg"))]
+        update_merge_work(|m| {
+            m.visits += i64::from(nsegs);
+            m.additions += i64::from((*q).n);
+            m.orderings += 1;
+            m.comparisons += comps;
+        });
     }
     SiftStatus::Ok
 }
@@ -137,8 +141,7 @@ unsafe fn merge_immutables(
 ///
 /// # Safety
 /// `q` and `snap` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_merge_replace(
+pub unsafe fn sift_merge_replace(
     q: *mut SiftMergeQueue,
     snap: *mut c_void,
     n: c_int,
@@ -151,11 +154,12 @@ pub unsafe extern "C" fn sift_merge_replace(
         let segs = r3_host_dir_segs(snap, &mut nsegs).cast_mut();
         r3_host_merge_phase(1);
         sift_rs_merge_replace(q, segs, n, out, &mut comps);
-        r3_host_merge_work(4, i64::from(n));
-        r3_host_merge_work(3, comps);
-        if !out.is_null() {
-            r3_host_merge_work(1, 1);
-        }
+        #[cfg(all(feature = "testing", feature = "host-pg"))]
+        update_merge_work(|m| {
+            m.removals += i64::from(n);
+            m.comparisons += comps;
+            m.additions += i64::from(!out.is_null());
+        });
     }
 }
 

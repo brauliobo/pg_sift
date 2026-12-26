@@ -285,8 +285,6 @@ static TABLE: Bm25Host = Bm25Host {
     #[cfg(feature = "host-pg")]
     sift_job_name: sift_pg_runtime::crt::worker::sift_job_name,
     #[cfg(feature = "host-pg")]
-    sift_sw_tell: sift_pg_runtime::crt::writer::sift_sw_tell,
-    #[cfg(feature = "host-pg")]
     sift_store_ops_any: sift_pg_runtime::csys::store_ops::sift_store_ops_any,
     #[cfg(feature = "host-pg")]
     sift_vis_end: sift_pg_runtime::csys::vis::sift_vis_end,

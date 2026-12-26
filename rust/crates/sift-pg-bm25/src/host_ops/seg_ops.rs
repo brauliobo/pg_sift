@@ -168,7 +168,7 @@ pub(crate) unsafe fn r3_seg_sw_begin(
 pub(crate) unsafe fn r3_seg_sw_tell(sw: *const c_void) -> u64 {
     #[cfg(feature = "host-pg")]
     {
-        unsafe { crate::bm25_host::sift_sw_tell(sw.cast()) }
+        unsafe { (*sw.cast::<sift_pg_base::abi::engine::CStreamWriter>()).pos }
     }
     #[cfg(not(feature = "host-pg"))]
     {
@@ -249,7 +249,7 @@ pub(crate) unsafe fn r3_host_attr_src_try(
         host_try_out(out, err, || {
             #[cfg(feature = "host-pg")]
             {
-                crate::pg_a::doc::sift_attr_src(wt, mcxt).cast()
+                crate::index_access::doc::sift_attr_src(wt, mcxt).cast()
             }
             #[cfg(not(feature = "host-pg"))]
             {

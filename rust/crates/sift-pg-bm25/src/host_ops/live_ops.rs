@@ -779,6 +779,7 @@ pub(crate) unsafe fn r3_host_budget_check_label(
     }
 }
 
+#[cfg(feature = "host-pg")]
 #[inline]
 pub(crate) unsafe fn r3_host_bulkdelete_stats_add(stats: *mut c_void, kept: i64, removed: i64) {
     let _ = unsafe {

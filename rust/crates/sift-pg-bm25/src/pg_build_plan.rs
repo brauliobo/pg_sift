@@ -1,5 +1,5 @@
 //! Thin PG-only C-ABI shims for merge range sizing and index field-name derivation
-//! (`src/host_pg/bm25_maint.c`, `pg_misc_api.rs`, `pg_a::build`).
+//! (`src/host_pg/bm25_maint.c`, `pg_misc_api.rs`, `index_access::build`).
 
 use core::ffi::{CStr, c_char, c_int};
 
@@ -7,7 +7,7 @@ use sift_bm25::build_plan::{ParallelBuildLayout, count_explicit_fields, derive_k
 
 use crate::guard::{opt_slice, opt_slice_mut};
 
-/// C-ABI layout struct passed from `pg_a::build` to `bm25a_build_par_enter_setup_try`.
+/// C-ABI layout struct passed from `index_access::build` to `bm25a_build_par_enter_setup_try`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct SiftBuildParLayoutC {

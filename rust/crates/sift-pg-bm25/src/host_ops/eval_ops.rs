@@ -512,7 +512,11 @@ pub(crate) unsafe fn r3_eval_wbuf_open(
 ) -> SiftStatus {
     #[cfg(feature = "host-pg")]
     {
-        unsafe { crate::pg_b::wread::wbuf_open_st(index, entry, mcxt, filter, arg, out, err) }
+        unsafe {
+            crate::planner_maintenance::wread::wbuf_open_st(
+                index, entry, mcxt, filter, arg, out, err,
+            )
+        }
     }
     #[cfg(not(feature = "host-pg"))]
     {
@@ -531,7 +535,7 @@ pub(crate) unsafe fn r3_eval_wbuf_next(
 ) -> SiftStatus {
     #[cfg(feature = "host-pg")]
     {
-        unsafe { crate::pg_b::wread::wbuf_next_st(r, doc, out, err) }
+        unsafe { crate::planner_maintenance::wread::wbuf_next_st(r, doc, out, err) }
     }
     #[cfg(not(feature = "host-pg"))]
     {
@@ -556,7 +560,7 @@ pub(crate) unsafe fn r3_eval_wbuf_finish(
     #[cfg(feature = "host-pg")]
     {
         unsafe {
-            crate::pg_b::wread::wbuf_finish_st(
+            crate::planner_maintenance::wread::wbuf_finish_st(
                 r,
                 note_walked,
                 fields,
