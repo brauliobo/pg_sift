@@ -4,7 +4,7 @@
 //! and `sift_simd::hll` (AVX2/AVX-512/NEON/scalar register merge, zero count,
 //! and 6-bit packing).
 
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_int, c_void};
 use core::ptr;
 use core::slice;
 use sift_abi::col::SIFT_COLD_DERIVED;
@@ -45,7 +45,6 @@ pub struct SiftHll {
 }
 
 /// C-ABI mirror of `SiftColDef` in `src/col/api/leaf.h`.
-#[allow(unused_imports)]
 pub use crate::abi::sift_types::SiftColDef;
 
 /// C-ABI mirror of `SiftCPaggCol` in `src/col/api/leaf.h`.

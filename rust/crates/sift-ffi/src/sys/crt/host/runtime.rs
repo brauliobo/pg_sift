@@ -16,7 +16,7 @@ use super::{
     Q_VAC_UNLOCK_LR, Q_VAC_UNLOCK_SHARE, Q_XACT_TOUCH, Q_XID_FOREIGN_STAT, Q_XID_MVCC_STAT, crt_q,
     crt_q_bool, crt_ret_bool, crt_ret_ptr, crt_ret_u64, crt_void, sift_shm_host_lwlock_rel,
 };
-use crate::r3_f2_pc_ffi::pg_rs_call_out;
+use crate::f2::storage::common::pg_rs_call_out;
 use crate::sys::crt::horizon::{
     sift_rs_r3_horizon, sift_rs_r3_horizon_read_guard, sift_rs_r3_horizon_removable,
     sift_rs_r3_horizon_subxact, sift_rs_r3_horizon_vac_acquire, sift_rs_r3_horizon_xact_end,

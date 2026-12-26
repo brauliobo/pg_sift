@@ -395,7 +395,7 @@ pub(crate) unsafe fn dispatch_op_part1(
                     };
                     return SiftStatus::Ok;
                 }
-                let held = crate::f2_fsm_manifest_ffi::mf_rt_read::sift_struct_read_meta(rel);
+                let held = crate::f2::manifest::legacy_fsm::mf_rt_read::sift_struct_read_meta(rel);
                 let mut page_buf = [0u8; SIFT_PAGE_PAYLOAD];
                 let mut ra = SiftCrtLeafArgs::default();
                 ra.p[0] = rel;
@@ -420,9 +420,9 @@ pub(crate) unsafe fn dispatch_op_part1(
                         db_oid: o[2],
                         rel_number: o[3],
                     };
-                    let plan_peek: crate::f2d_storage_ffi::f2_meta_plan_ffi::CMetaPeek =
+                    let plan_peek: crate::f2::storage::meta::plan::CMetaPeek =
                         ptr::read((&raw const peek).cast());
-                    crate::f2d_storage_ffi::f2_meta_plan_ffi::sift_col_meta_plan_cache_put_peek(
+                    crate::f2::storage::meta::plan::sift_col_meta_plan_cache_put_peek(
                         (&raw const loc).cast(),
                         plan_peek,
                     );

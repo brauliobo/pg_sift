@@ -11,7 +11,7 @@ use super::{
     crt_ret_u32, set_invariant, set_pg_err,
 };
 use crate::abi::pg_types::CStripVarOut;
-use crate::r3_f2_pc_ffi::pg_rs_call_out;
+use crate::f2::storage::common::pg_rs_call_out;
 use crate::sys::crt::{cstr_or_empty, pg_rs_call};
 use crate::sys::csys::store_ops::{
     COrderOps, CStoreOps, OwnsRelFn, sift_rs_store_caps_intersect, sift_rs_store_ops_for_oid,

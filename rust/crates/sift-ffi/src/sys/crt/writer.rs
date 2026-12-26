@@ -21,14 +21,13 @@ use super::{
 pub use crate::abi::consts::{
     SIFT_WRITE_BULK, SIFT_WRITE_INIT, SIFT_WRITE_LAYOUT, SIFT_WRITE_SHARED,
 };
-use crate::r3_f1_ws_ffi::scan::check_status;
+use crate::f1::scan::check_status;
 
 const RUN_MIN: u32 = 16;
 const RUN_MAX: u32 = 1024;
 const RUN_BIG: u32 = 8192;
 const EXTENT_TARGET: u64 = 256;
 pub const SW_BATCH_PAGES: usize = 8;
-#[allow(unused_imports)]
 use crate::abi::consts::SIFT_PT_DATA;
 
 #[repr(C)]

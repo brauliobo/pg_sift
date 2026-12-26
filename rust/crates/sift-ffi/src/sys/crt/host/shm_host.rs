@@ -17,7 +17,7 @@ use super::{
     set_invariant, sift_r3_host_now_us, sift_r3_host_recovery_in_progress,
     sift_shm_host_backoff_no_cfi,
 };
-use crate::r3_f2_pc_ffi::pg_rs_call_out;
+use crate::f2::storage::common::pg_rs_call_out;
 use crate::sys::crt::pg_rs_call;
 use crate::sys::shm::shm_combiner::{
     CCombArena, CCombHdr, CCombOps, CCombQueueView, sift_rs_comb_lead_exit, sift_rs_comb_submit,

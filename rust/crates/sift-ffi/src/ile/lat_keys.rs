@@ -13,7 +13,7 @@ use sift_host::SiftError;
 
 use crate::abi::consts::{RTE_RELATION, RTE_SUBQUERY};
 use crate::r3_apv_ffi::ast_bridge::PgAstBridge;
-use crate::r3_core_ffi::host_cb::pg_op;
+use crate::sys::crt::host_cb::pg_op;
 
 use super::keys_src::{CSiftAggKey, rel_unique_on_impl};
 use super::pg_leaf::{
@@ -68,7 +68,7 @@ fn walk_outer_cols(n: *mut c_void, cols: &mut *mut c_void, ok: &mut bool) -> Res
         }
         _ => {}
     }
-    for ch in crate::r3_core_ffi::host_cb::pg_children(ptr_u64(n), 0, 0, false)? {
+    for ch in crate::sys::crt::host_cb::pg_children(ptr_u64(n), 0, 0, false)? {
         walk_outer_cols(u64_ptr(ch), cols, ok)?;
     }
     Ok(())
@@ -77,7 +77,7 @@ fn walk_outer_cols(n: *mut c_void, cols: &mut *mut c_void, ok: &mut bool) -> Res
 pub(crate) fn outer_cols_impl(sub: *mut c_void) -> Result<*mut c_void, SiftError> {
     let mut cols: *mut c_void = ptr::null_mut();
     let mut ok = true;
-    for ch in crate::r3_core_ffi::host_cb::pg_children(ptr_u64(sub), 1, 0, false)? {
+    for ch in crate::sys::crt::host_cb::pg_children(ptr_u64(sub), 1, 0, false)? {
         walk_outer_cols(u64_ptr(ch), &mut cols, &mut ok)?;
     }
     Ok(if ok { cols } else { ptr::null_mut() })

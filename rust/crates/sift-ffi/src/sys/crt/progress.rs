@@ -33,16 +33,13 @@ pub const IO_WAL_RECORDS: usize = 10;
 pub const IO_WAL_BYTES: usize = 12;
 pub const IO_REQUESTS: usize = 13;
 pub const IO_PAGES: usize = 14;
-pub const IO_CACHE: usize = 15;
 
-pub const PROGRESS_STARTING: i32 = 0;
 pub const PROGRESS_RUNNING: i32 = 1;
 pub const PROGRESS_WAITING: i32 = 2;
 pub const PROGRESS_SPILLING: i32 = 3;
 pub const PROGRESS_COMPLETE: i32 = 4;
 pub const PROGRESS_FAILED: i32 = 5;
 
-pub const PROGRESS_OK: i32 = 0;
 pub const PROGRESS_SATURATED: i32 = 1;
 pub const PROGRESS_UNAVAILABLE: i32 = 2;
 pub const PROGRESS_TRUNCATED: i32 = 3;

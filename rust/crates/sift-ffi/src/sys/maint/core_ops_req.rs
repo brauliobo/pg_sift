@@ -8,7 +8,8 @@ use core::sync::atomic::{AtomicU32, Ordering};
 
 use sift_host::SiftError;
 
-use crate::plan_pg_ffi::err_limit;
+use crate::agg_core::plan::err_limit;
+use crate::f1::store::types::{CSiftExtent, CSiftSegEntry};
 use crate::r3_ajsp_ffi::maint_orch::sift_rs_maint_add_written;
 use crate::r3_ajsp_ffi::maint_orch_ext::{sift_maint_async_enabled, sift_rs_maint_count_sealed};
 use crate::r3_ajsp_ffi::maint_quar_entry_ffi::sift_mops_of;
@@ -16,7 +17,6 @@ use crate::r3_ajsp_ffi::maint_step::{
     sift_rs_maint_eval_request_worker, sift_rs_maint_f1_backoff_ms, sift_rs_maint_f1_in_backoff,
     sift_rs_maint_f1_retry_at, sift_rs_maint_stay_next_nap, sift_rs_maint_switch_segments,
 };
-use crate::r3_f1_ct_ffi::{CSiftExtent, CSiftSegEntry};
 use crate::sys::crt::progress_ops::sift_progress_step;
 use crate::sys::crt::worker::{sift_worker_in_queue, sift_worker_stays};
 use crate::sys::shm::maint_kick::sift_maint_dispatch;

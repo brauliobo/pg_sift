@@ -18,8 +18,8 @@ use sift_ht::exists_plan::{
     ExMainDimIr, ExProbeVarIr, ExRelIr, ExSjIr, ExTestDimIr, ExTestKeyIr, ex_star_preserves_dim,
 };
 
-use crate::r3_apc_ffi::join_abi::{CSiftAggElemRte, CSiftAggExistsTestDim, CSiftAggJoinShape};
-use crate::r3_core_ffi::host_cb::pg_op;
+use crate::agg_core::plan::join_abi::{CSiftAggElemRte, CSiftAggExistsTestDim, CSiftAggJoinShape};
+use crate::sys::crt::host_cb::pg_op;
 
 use super::keys_src::{CSiftAggKey, unique_index_on};
 use super::lat_memo::exists_plain_rel_dim_impl;
@@ -37,7 +37,6 @@ use crate::abi::consts::{
 use crate::abi::consts::{RTE_FUNCTION, RTE_VALUES};
 
 const EXISTS_SUBLINK: u32 = 0;
-#[allow(unused_imports)]
 use crate::abi::consts::DATERANGEOID;
 
 pub use crate::unnest_pg::abi::CSiftAggExistsSplit;

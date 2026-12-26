@@ -10,7 +10,7 @@ use super::{
     crt_q, crt_q_bool, crt_q_ptr, crt_ret_bool, crt_ret_ptr, crt_void, set_pg_err,
     sift_r3_host_check_interrupts,
 };
-use crate::r3_f2_pc_ffi::pg_rs_call_out;
+use crate::f2::storage::common::pg_rs_call_out;
 use crate::sys::crt::pg_rs_call;
 use crate::sys::csys::par_morsel::{
     CParArenas, CParCfg, CParOps, CParRange, FallbackItemFn, FeedSlotFn, FinishFn, MayFeedFn,

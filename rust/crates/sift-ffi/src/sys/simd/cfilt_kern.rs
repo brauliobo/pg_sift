@@ -4,7 +4,6 @@
 use core::ptr;
 use core::slice;
 
-#[allow(dead_code)]
 #[inline(always)]
 unsafe fn vblock_row_store(out: *mut u64, r: u32, rmask: u32) {
     // SAFETY: caller guarantees `out` holds `(rows + 1) / 2` u64s.
@@ -18,7 +17,6 @@ unsafe fn vblock_row_store(out: *mut u64, r: u32, rmask: u32) {
     }
 }
 
-#[allow(dead_code)]
 unsafe fn range_w8_sc(p: *const u8, n: u32, a: u8, span: u8, out: *mut u64) {
     let nw = (n as usize).div_ceil(64);
     for w in 0..nw {
@@ -34,7 +32,6 @@ unsafe fn range_w8_sc(p: *const u8, n: u32, a: u8, span: u8, out: *mut u64) {
     }
 }
 
-#[allow(dead_code)]
 unsafe fn vblock_scan_sc(
     src: *const u8,
     w: u32,

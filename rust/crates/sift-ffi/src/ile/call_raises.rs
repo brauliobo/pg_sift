@@ -22,7 +22,7 @@ use sift_host::SiftError;
 
 use crate::guard::cstr_or_empty;
 use crate::ile_pg_entry;
-use crate::r3_core_ffi::host_cb::pg_op;
+use crate::sys::crt::host_cb::pg_op;
 
 use super::bounds::{
     date_op_safe_impl, extract_date_range_impl, int_const_in_impl, int_op_overflows_impl,
@@ -36,10 +36,8 @@ use super::pg_leaf::{
 use super::safety::cast_raises_impl;
 
 const INT2ARRAYOID: u32 = 1005;
-#[allow(unused_imports)]
 use crate::abi::consts::INT4ARRAYOID;
 const FLOAT8ARRAYOID: u32 = 1022;
-#[allow(unused_imports)]
 use crate::abi::consts::RECORDOID;
 const TYPTYPE_COMPOSITE: u64 = b'c' as u64;
 const TYPTYPE_ENUM: u64 = b'e' as u64;
@@ -48,7 +46,6 @@ const COMPARED_DEPTH: i32 = 8;
 
 const F_GENERATE_SERIES_TS: u32 = 938;
 const F_GENERATE_SERIES_TSTZ: u32 = 939;
-#[allow(unused_imports)]
 use crate::abi::consts::F_TIMESTAMPTZ_DATE;
 const F_JSONB_BUILD_ARRAY_: u32 = 3272;
 const F_JSONB_BUILD_OBJECT_: u32 = 3274;

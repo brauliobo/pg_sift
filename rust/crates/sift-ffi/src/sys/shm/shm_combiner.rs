@@ -24,9 +24,7 @@ const SIFT_COMB_POOL_SLOTS: usize = 64;
 const SIFT_COMB_SHARDS: usize = 16;
 const SIFT_COMB_MAX_SLOTS: usize = SIFT_COMB_POOL_SLOTS * SIFT_COMB_SHARDS;
 const SIFT_COMB_BATCH_MAX: usize = 32;
-#[allow(unused_imports)]
 use crate::abi::consts::SIFT_COMB_HOT_EPOCHS;
-#[allow(unused_imports)]
 use crate::abi::consts::SIFT_COMB_HOT_STREAK;
 
 const SIFT_COMB_WAITING: u32 = 1;
@@ -35,7 +33,6 @@ const SIFT_COMB_RETRY: u32 = 3;
 const SIFT_COMB_LEAD: u32 = 4;
 const SIFT_COMB_APPLYING: u32 = 5;
 const SIFT_COMB_CANCELLED: u32 = 6;
-#[allow(unused_imports)]
 use crate::abi::consts::SIFT_COMB_APPLIED;
 const SIFT_COMB_MAX_RETRIES: i32 = 64;
 

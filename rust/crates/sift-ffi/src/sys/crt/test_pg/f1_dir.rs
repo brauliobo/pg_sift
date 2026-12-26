@@ -2,9 +2,7 @@
 //! (`#[cfg(feature = "testing")]`), replacing `src/host_pg/core_test_f1_pg.c`.
 
 pub(super) mod prelude {
-    #![allow(unused_imports)]
     pub(crate) use core::ffi::{c_int, c_void};
-    pub(crate) use core::mem::size_of;
     pub(crate) use core::ptr;
     pub(crate) use std::collections::HashSet;
 
@@ -14,37 +12,29 @@ pub(super) mod prelude {
     pub(crate) use sift_f1_store::dir_substrate::wire::{SIFT_DIR_WIDE_MAX, SiftSegKind};
 
     pub(crate) use crate::c_host::sift_host_alloc;
-    pub(crate) use crate::flip2_f1::dirpart::{sift_dir_part_inherit, sift_dir_part_replace};
-    pub(crate) use crate::flip2_f1::order_bound::{
+    pub(crate) use crate::f1::consts::{SIFT_BLCKSZ, SIFT_PAGE_DATA_OFFSET, SIFT_PAGE_PAYLOAD};
+    pub(crate) use crate::f1::core::dirpart::{sift_dir_part_inherit, sift_dir_part_replace};
+    pub(crate) use crate::f1::core::order_bound::{
         BoundKeyC, OrderCtxC, sift_colk_bound_pack, sift_colk_bound_unpack,
     };
-    pub(crate) use crate::flip7_core_root::range::{
-        SiftBound, SiftComp, SiftRange, sift_bound_clear, sift_bound_comp, sift_bound_pack,
-        sift_bound_push_i64, sift_bound_push_tid, sift_bound_tid, sift_bound_unpack,
-        sift_prefix_range,
-    };
-    pub(crate) use crate::r3_f1_ct_ffi::core_dirchain::sift_rs_f1_dirchain_read;
-    pub(crate) use crate::r3_f1_ct_ffi::core_f1_eng::sift_dir_parts_read;
-    pub(crate) use crate::r3_f1_ct_ffi::core_f1_live::{
+    pub(crate) use crate::f1::lane::live::{
         CSiftLiveBridge, sift_live_clear, sift_live_dirty, sift_live_write,
     };
-    pub(crate) use crate::r3_f1_ct_ffi::core_f1_store_ops::{
-        CSiftDirChange, CSiftDirSnapshot, dir_read_rs, dir_update_rs, freelist_walk_rs,
-        lock_meta_rs, sift_dir_free,
-    };
-    pub(crate) use crate::r3_f1_ct_ffi::core_live_repair::{
+    pub(crate) use crate::f1::lane::live_repair::{
         CSiftLiveAudit, CSiftLiveUnit, sift_rs_f1_live_audit, sift_rs_f1_live_repair,
     };
-    pub(crate) use crate::r3_f1_ct_ffi::core_store::sift_rs_f1_store_new_gen;
-    pub(crate) use crate::r3_f1_ct_ffi::f1_host::{
+    pub(crate) use crate::f1::store::dirchain::sift_rs_f1_dirchain_read;
+    pub(crate) use crate::f1::store::eng::sift_dir_parts_read;
+    pub(crate) use crate::f1::store::host::{
         FIRST_DATA_BLKNO, MarkBufferDirty, PG_ACCESS_SHARE_LOCK, PG_BUF_EXCL, PG_BUF_SHARE,
         PG_ROW_EXCLUSIVE_LOCK, ReleaseBuffer, SiftF1PgArgs, UnlockReleaseBuffer, pg_op,
         read_buf_op, rel_name_string,
     };
-    pub(crate) use crate::r3_f1_ct_ffi::{
-        CSiftDirChain, CSiftDirPart, CSiftSegEntry, SIFT_BLCKSZ, SIFT_PAGE_DATA_OFFSET,
-        SIFT_PAGE_PAYLOAD,
+    pub(crate) use crate::f1::store::store::sift_rs_f1_store_new_gen;
+    pub(crate) use crate::f1::store::store_ops::{
+        CSiftDirChange, dir_read_rs, dir_update_rs, freelist_walk_rs, lock_meta_rs, sift_dir_free,
     };
+    pub(crate) use crate::f1::store::types::{CSiftDirChain, CSiftDirPart, CSiftSegEntry};
     pub(crate) use crate::sys::crt::pg_rs_call;
     pub(crate) use crate::sys::crt::test_pg::f1_store::{
         close_rel, maint_lock, maint_unlock, open_index, write_test_segment_rs,
@@ -53,15 +43,15 @@ pub(super) mod prelude {
         CtResult, SiftCoreTestArgs, ct_err, ct_op, fc_array_raw, fc_i32, fc_i64, fc_oid, fc_text,
         srf_init, srf_put, text_datum, tuple_row,
     };
+    pub(crate) use crate::sys::root::range::{
+        SiftBound, SiftComp, SiftRange, sift_bound_clear, sift_bound_comp, sift_bound_pack,
+        sift_bound_push_i64, sift_bound_push_tid, sift_bound_tid, sift_bound_unpack,
+        sift_prefix_range,
+    };
 }
-#[allow(unused_imports)]
 use self::prelude::*;
-#[allow(unused_imports)]
+pub(super) use super::f1_dir_live::run_live_repair;
 pub(crate) use super::f1_dir_live::{build_cb_push, run_test_ambuild, run_test_ambuildempty};
-#[allow(unused_imports)]
-pub(super) use super::f1_dir_live::{
-    legacy_dirty_bit_rs, publish_all_cb, run_live_repair, wt_begin_meta_finish,
-};
 
 pub(super) const ORD_BITS: usize = 6;
 pub(super) const ORD_DIGITS: usize = 4;

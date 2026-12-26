@@ -8,18 +8,18 @@ use core::sync::atomic::Ordering;
 
 use sift_host::SiftError;
 
-use crate::guard::host_try;
-use crate::ile_pg_entry;
-use crate::r3_agv_ffi::gj_bits::{
+use crate::agg_core::exec::gj_bits::{
     sift_rs_gj_bits_close, sift_rs_gj_bits_drop_mem, sift_rs_gj_bits_get, sift_rs_gj_bits_open,
     sift_rs_gj_bits_set,
 };
-use crate::r3_agv_ffi::misc::{
+use crate::agg_core::exec::misc::{
     sift_agg_force, sift_agg_forced, sift_rs_hash_combine64, sift_rs_live_outer_flags,
     sift_rs_store_attno,
 };
-use crate::r3_core_ffi::host_cb::pg_op;
-use crate::r3_f1_ws_ffi::abi_src::SiftAggInputC;
+use crate::f1::abi::src::SiftAggInputC;
+use crate::guard::host_try;
+use crate::ile_pg_entry;
+use crate::sys::crt::host_cb::pg_op;
 
 use super::pg_leaf::{
     TAG_BITMAPSET, TAG_BITSTRING, TAG_BOOLEAN, TAG_BOOLEXPR, TAG_COERCE_VIA_IO, TAG_CONST,

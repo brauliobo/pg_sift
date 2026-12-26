@@ -6,15 +6,15 @@ use core::ptr;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
-use crate::flip3_f2_storage::codec_blob_ffi::{
+use crate::f2::storage::codec::blob::{
     sift_rs_cc_decode_bits, sift_rs_cc_decode_strs_into, sift_rs_cc_strs_bytes,
 };
-use crate::flip3_f2_storage::codec_ffi::{
+use crate::f2::storage::codec::core::{
     sift_rs_cc_decode, sift_rs_cc_decode_f8, sift_rs_cc_decode_head, sift_rs_cc_decode_off32,
     sift_rs_cc_decode_sel, sift_rs_cc_decode_u32, sift_rs_cc_drop, sift_rs_cc_filter_live,
     sift_rs_cc_filter_member_live, sift_rs_cc_get, sift_rs_cc_open, sift_rs_cc_sum,
 };
-use crate::flip3_f2_storage::shred_spec_ffi::{CSiftShredSpec, sift_rs_shred_spec_parse};
+use crate::f2::storage::codec::shred_spec::{CSiftShredSpec, sift_rs_shred_spec_parse};
 use crate::sys::runtime::arena::{
     SIFT_ARENA_ALIGN, arena_bump, arena_bump_zero, copy_cbytes, fill_arena_full, sift_util_raise,
 };

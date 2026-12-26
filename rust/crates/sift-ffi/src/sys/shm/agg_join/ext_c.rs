@@ -9,7 +9,8 @@ use sift_planner::join_empty_reads::{
 };
 use sift_planner::join_shape_plan::RelSet;
 
-use crate::agg_exec_f2_ffi::expr_str::CSiftAggCol;
+use crate::agg_core::exec::expr_str::CSiftAggCol;
+use crate::agg_core::plan::join_abi::{CSiftAggExistsTestDim, CSiftAggJoinShape};
 use crate::r3_aex_ffi::agg_abi::{CSiftAggExt, CSiftAggSpec};
 use crate::r3_aex_ffi::unnest_leaf_ffi::{sift_agg_late_col, sift_agg_late_key};
 use crate::r3_ajsp_ffi::join_pg_leaf::{
@@ -18,7 +19,6 @@ use crate::r3_ajsp_ffi::join_pg_leaf::{
     pg_cfi, pg_copy_object, pg_cost_gucs, pg_expr_type_mod_coll, pg_node_tag, pg_pull_var_clause,
     pg_var_info, u64_p, u64_pm,
 };
-use crate::r3_apc_ffi::join_abi::{CSiftAggExistsTestDim, CSiftAggJoinShape};
 
 use super::{call_join, exports, ext_b};
 
@@ -913,7 +913,7 @@ pub(crate) fn handle_seed_ext(
         211 => {
             // SAFETY: `b` is a valid `CSiftAggJoinShape*`.
             let dim = unsafe { &(&*pc_u64::<CSiftAggJoinShape>(b)).dim[c as usize] };
-            out[0] = u64::from(crate::flip6_planner::join_plan_ffi::unique_on_keys(
+            out[0] = u64::from(crate::agg_core::plan::join_plan_ffi::unique_on_keys(
                 a,
                 u64_p(dim),
             )?);

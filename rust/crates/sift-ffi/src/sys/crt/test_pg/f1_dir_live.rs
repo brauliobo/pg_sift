@@ -1,15 +1,7 @@
 //! Split companion module for `f1_dir.rs`.
 
-#[allow(unused_imports)]
 use super::f1_dir::prelude::*;
-#[allow(unused_imports)]
-use super::f1_dir::{
-    BuildState, DirEditArg, ONE_LEAF, ORD_BITS, ORD_DIGITS, PublishArg, SIFT_WRITE_BULK,
-    SIFT_WRITE_INIT, SIFT_WRITE_SHARED, TWO_LEAVES, bound_ordinal, dir_parts_srf_rs, dispatch,
-    edit_entries_cb, ordinal_bound, part_key, repartition, run_dir_blocks, run_dir_check,
-    run_dir_edit, run_dir_info, run_dir_list, run_dir_nest, run_dir_nested, run_dir_part_bounds,
-    run_dir_parts, run_dir_prefix, run_dir_read_stale, sift_test_dir_parts_srf,
-};
+use super::f1_dir::{BuildState, PublishArg, SIFT_WRITE_BULK, SIFT_WRITE_INIT, SIFT_WRITE_SHARED};
 
 pub(super) fn legacy_dirty_bit_rs(
     l: &CSiftLiveBridge,
@@ -42,7 +34,7 @@ pub(super) fn legacy_dirty_bit_rs(
     }
     let rblk = l.first + (b / SIFT_PAGE_PAYLOAD as u64) as u32;
     let (right, rp) =
-        match crate::r3_f1_ct_ffi::f1_host::read_buf_mode(l.index, rblk, 0, PG_BUF_EXCL, err) {
+        match crate::f1::store::host::read_buf_mode(l.index, rblk, 0, PG_BUF_EXCL, err) {
             Ok(v) => v,
             Err(st) => {
                 unsafe { ReleaseBuffer(first) };
@@ -56,7 +48,7 @@ pub(super) fn legacy_dirty_bit_rs(
         UnlockReleaseBuffer(right);
     }
     let (hit, hp) = if image < SIFT_BLCKSZ as u64 {
-        let st = crate::r3_f1_ct_ffi::f1_host::lock_buf_op(first, PG_BUF_EXCL, &mut cond, err);
+        let st = crate::f1::store::host::lock_buf_op(first, PG_BUF_EXCL, &mut cond, err);
         if !st.is_ok() {
             unsafe { ReleaseBuffer(first) };
             return Err(st);
@@ -64,7 +56,7 @@ pub(super) fn legacy_dirty_bit_rs(
         (first, fp)
     } else {
         let hblk = l.first + (row / SIFT_PAGE_PAYLOAD as u64) as u32;
-        match crate::r3_f1_ct_ffi::f1_host::read_buf_mode(l.index, hblk, 0, PG_BUF_EXCL, err) {
+        match crate::f1::store::host::read_buf_mode(l.index, hblk, 0, PG_BUF_EXCL, err) {
             Ok(v) => v,
             Err(st) => {
                 unsafe { ReleaseBuffer(first) };
@@ -112,7 +104,7 @@ pub(super) fn run_live_repair(fc: *mut c_void, err: *mut SiftErrBuf) -> CtResult
         let _ = close_rel(idx, PG_ROW_EXCLUSIVE_LOCK, err);
         return Err(st);
     }
-    let wt = match crate::r3_f1_ct_ffi::f1_host::wt_open_op(idx, SIFT_WRITE_SHARED as u32, err) {
+    let wt = match crate::f1::store::host::wt_open_op(idx, SIFT_WRITE_SHARED as u32, err) {
         Ok(v) => v,
         Err(st) => {
             maint_unlock(idx, true);
@@ -121,7 +113,7 @@ pub(super) fn run_live_repair(fc: *mut c_void, err: *mut SiftErrBuf) -> CtResult
         }
     };
     unsafe { sift_live_write(wt, l.generation, nsb, l.nbits, &mut l.first, &mut l.npages) };
-    let st = crate::r3_f1_ct_ffi::f1_host::wt_finish_op(wt, err);
+    let st = crate::f1::store::host::wt_finish_op(wt, err);
     if !st.is_ok() {
         maint_unlock(idx, true);
         let _ = close_rel(idx, PG_ROW_EXCLUSIVE_LOCK, err);

@@ -21,7 +21,6 @@ agg/cube.h
 agg/datum.h
 agg/dictseen.h
 agg/dim_cache.h
-agg/dim_keys.h
 agg/distinct/
 agg/engine.h
 agg/exec/
@@ -48,7 +47,6 @@ agg/gpu/slot.h
 agg/group/
 agg/ht/
 agg/hybrid/arrays.bounds.def
-agg/hybrid/core.h
 agg/hybrid/hybrid.h
 agg/hybrid/int.h
 agg/hybrid/quals.h
@@ -62,7 +60,6 @@ agg/jsonpath.h
 agg/lateral_memo.h
 agg/lateral_plan.h
 agg/live.h
-agg/node_hash.h
 agg/order/
 agg/osa/
 agg/par/
@@ -70,7 +67,6 @@ agg/part_prune.h
 agg/pct.h
 agg/pg_exec.h
 agg/pipe.h
-agg/pipe_int.h
 agg/plan/
 agg/plan/index_advice.h
 agg/plan/preagg_am.h
@@ -112,7 +108,6 @@ agg/unnest/
 agg/vclass.h
 agg/vet.h
 agg/vexpr.h
-agg/vexpr/cal.h
 agg/vexpr/ext.h
 agg/vexpr/test_parse.h
 agg/vk/
@@ -152,9 +147,7 @@ col/f1/am.h
 col/f1/amscan/
 col/f1/build.h
 col/f1/build/
-col/f1/colspool.h
 col/f1/conn/conn.h
-col/f1/keycols/
 col/f1/maint/
 col/f1/order/bound.h
 col/f1/order/sort.h
@@ -162,8 +155,6 @@ col/f1/pagg.h
 col/f1/reader.h
 col/f1/reader_int.h
 col/f1/rel_ops.h
-col/f1/rowfile.h
-col/f1/rowpack.h
 col/f1/scan/
 col/f1/scan/int.h
 col/f1/src_exec.h
@@ -173,7 +164,6 @@ col/f1/src_wide.h
 col/f1/src_zone.h
 col/f1/store_ops.h
 col/f1/store_src.h
-col/f1/test/
 col/f1/track/index_retire.bounds.def
 col/f1/wbuf.h
 col/f1/wbuf/
@@ -183,7 +173,6 @@ col/f1_engine/gorder_walk.h
 col/f1_engine/store_ops_cal.h
 col/f1_engine/store_ops_preagg_ext.h
 col/f1_engine/store_ops_preagg_pred.h
-col/f1_engine/store_ops_rollup.h
 col/f1_engine/store_ops_unnest.h
 col/f2/agg/bridge.h
 col/f2/agg/card_int.h
@@ -523,7 +512,6 @@ col/granule/part/int.h
 col/granule/part/range_zone.h
 col/granule/part/read.bounds.def
 col/granule/part/vers_codec.h
-col/granule/part/write_stream.h
 col/granule/tstride.h
 col/ixscan.h
 col/keystore/
@@ -686,7 +674,6 @@ core/subxact.h
 core/tempfile.h
 core/test_guc.h
 core/u64set.h
-core/visibility/snapkey.h
 core/waits.h
 core/wal_conflict.h
 core/worker.h

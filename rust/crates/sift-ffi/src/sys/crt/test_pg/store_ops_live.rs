@@ -1,13 +1,8 @@
 //! Split companion module for `store_ops.rs`.
 
-#[allow(unused_imports)]
 use super::store_ops::prelude::*;
-#[allow(unused_imports)]
 use super::store_ops::{
-    ERRCODE_DISK_FULL, ERRCODE_INVALID_PARAMETER_VALUE, PG_ELEVEL_NOTICE, SIFT_EDIT_HEAD,
-    SIFT_META_BASE_SIZE, SIFT_META_FAILURES_MASK, SIFT_META_LONG_WORDS, SIFT_META_SIZE,
-    SIFT_WRITE_SHARED, dispatch, put_floor_xmin_cb, run_meta_note, run_raise_extending,
-    truncate_tail_rs, xlog_abort_safe,
+    ERRCODE_INVALID_PARAMETER_VALUE, SIFT_EDIT_HEAD, SIFT_WRITE_SHARED, truncate_tail_rs,
 };
 
 pub(super) fn run_live_clear(fc: *mut c_void, is_v2: bool, err: *mut SiftErrBuf) -> CtResult<u64> {
@@ -40,7 +35,7 @@ pub(super) fn run_live_clear(fc: *mut c_void, is_v2: bool, err: *mut SiftErrBuf)
         let _ = close_rel(idx, PG_ROW_EXCLUSIVE_LOCK, err);
         return Err(st);
     }
-    let wt = match crate::r3_f1_ct_ffi::f1_host::wt_open_op(idx, SIFT_WRITE_SHARED as u32, err) {
+    let wt = match crate::f1::store::host::wt_open_op(idx, SIFT_WRITE_SHARED as u32, err) {
         Ok(v) => v,
         Err(st) => {
             maint_unlock(idx, false);
@@ -97,20 +92,15 @@ pub(super) fn run_live_clear(fc: *mut c_void, is_v2: bool, err: *mut SiftErrBuf)
     }
     let mut damaged = 0i32;
     for i in 0..l.npages {
-        let (buf, p) = match crate::r3_f1_ct_ffi::f1_host::read_buf_mode(
-            idx,
-            l.first + i,
-            0,
-            PG_BUF_SHARE,
-            err,
-        ) {
-            Ok(v) => v,
-            Err(st) => {
-                maint_unlock(idx, false);
-                let _ = close_rel(idx, PG_ROW_EXCLUSIVE_LOCK, err);
-                return Err(st);
-            }
-        };
+        let (buf, p) =
+            match crate::f1::store::host::read_buf_mode(idx, l.first + i, 0, PG_BUF_SHARE, err) {
+                Ok(v) => v,
+                Err(st) => {
+                    maint_unlock(idx, false);
+                    let _ = close_rel(idx, PG_ROW_EXCLUSIVE_LOCK, err);
+                    return Err(st);
+                }
+            };
         unsafe {
             let op = p.add(SIFT_BLCKSZ - 16);
             let bad = u32::from(ptr::read_unaligned(op.cast::<u16>())) != SIFT_PT_LIVE
@@ -164,8 +154,7 @@ pub(super) fn run_test_write(fc: *mut c_void, err: *mut SiftErrBuf) -> CtResult<
         let _ = close_rel(idx, PG_ROW_EXCLUSIVE_LOCK, err);
         return Err(ct_err("invalid write", err));
     }
-    let (buf, _) = match crate::r3_f1_ct_ffi::f1_host::read_buf_mode(idx, blk, 0, PG_BUF_EXCL, err)
-    {
+    let (buf, _) = match crate::f1::store::host::read_buf_mode(idx, blk, 0, PG_BUF_EXCL, err) {
         Ok(v) => v,
         Err(st) => {
             let _ = close_rel(idx, PG_ROW_EXCLUSIVE_LOCK, err);
@@ -221,7 +210,7 @@ pub(super) fn run_test_seghdr(fc: *mut c_void, err: *mut SiftErrBuf) -> CtResult
         return Err(st);
     }
     h[0..8].copy_from_slice(&g.to_ne_bytes());
-    let wt = match crate::r3_f1_ct_ffi::f1_host::wt_open_op(idx, SIFT_WRITE_SHARED as u32, err) {
+    let wt = match crate::f1::store::host::wt_open_op(idx, SIFT_WRITE_SHARED as u32, err) {
         Ok(v) => v,
         Err(st) => {
             maint_unlock(idx, false);

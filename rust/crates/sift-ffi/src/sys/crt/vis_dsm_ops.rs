@@ -16,14 +16,14 @@ use sift_shm::dsmreg::{
 use super::entry_pg_ops::{
     ERRCODE_CONFIG_LIMIT_EXCEEDED, ERRCODE_DISK_FULL_CODE, ERRCODE_INSUFFICIENT_RES,
     ERRCODE_OUT_OF_MEM, PG_ERROR, PG_LOG, SiftCorePgReq, core_clear_saved_err, core_ereport,
-    core_limits, core_op, core_op_err,
+    core_limits, core_op, core_op_err, sift_vis_page_cache,
 };
+use crate::pg::externs::MyBackendType;
 use crate::sys::csys::shm_dsmreg::SiftDsmInitFn;
 use crate::sys::csys::vis::{CSiftVis, SiftTidTestFn, SiftVisNextFn};
 
 use sift_abi::ffi::CItemPointerData;
 
-#[allow(unused_imports)]
 use crate::abi::consts::PG_CACHE_LINE_SIZE;
 
 #[repr(C)]
@@ -43,8 +43,6 @@ use crate::pg::externs::{
 use crate::sys::crt::host::shm_host::sift_shm_host_dsa_detach;
 
 unsafe extern "C" {
-    static sift_vis_page_cache: bool;
-    static MyBackendType: i32;
     #[cfg(feature = "testing")]
     static sift_test_dsm_fail: *const c_char;
     #[cfg(feature = "testing")]
@@ -58,10 +56,9 @@ unsafe extern "C" {
     fn dsm_detach(seg: *mut c_void);
     fn dsm_unpin_segment(handle: u32);
 }
-#[allow(unused_imports)]
 use crate::pg::externs::sift_shm_first;
 
-use crate::r3_f1_bm_ffi::root::am::sift_col_writing;
+use crate::f1::root::am::sift_col_writing;
 
 /* ---- Visibility host helpers (replaces src/host_pg/core_vis_pg.c) ---- */
 

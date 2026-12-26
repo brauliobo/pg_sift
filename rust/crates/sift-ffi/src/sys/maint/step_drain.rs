@@ -51,7 +51,6 @@ use super::{
     sift_am_oid_is_derived, sift_damage_caught, wal_bytes_now,
 };
 
-#[allow(unused_imports)]
 pub(super) use crate::abi::consts::SIFT_GOAL_ANY;
 
 thread_local! {

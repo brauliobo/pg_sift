@@ -128,8 +128,6 @@ std::thread_local! {
     static ADMIT_LEDGER: Cell<*mut CAdmitLedger> = const { Cell::new(ptr::null_mut()) };
     static ADMIT_TRIED: Cell<bool> = const { Cell::new(false) };
 
-    static PAR_LEASE: Cell<*mut c_void> = const { Cell::new(ptr::null_mut()) };
-    static PAR_LEASE_TRIED: Cell<bool> = const { Cell::new(false) };
     static PAR_EXIT_REG: Cell<bool> = const { Cell::new(false) };
 
     static COMB_EXIT_REG: Cell<bool> = const { Cell::new(false) };

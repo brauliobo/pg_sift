@@ -2,6 +2,29 @@
 //! catalog cache, restrict writers, and flip7 leaf adapters) backed by
 //! `sift_pg_core_op` in `src/host_pg/core_entry_pg.c`.
 
+use crate::agg_core::exec::expr_str::sift_vx_str_init;
+use crate::agg_core::exec::kern::sift_aggk_hash_init;
+use crate::bm25::analyze::sift_analyze_init;
+use crate::bm25::bitmap_api::sift_init;
+use crate::bm25::bmw128::sift_post_init;
+use crate::bm25::kernels::sift_kernels_init;
+use crate::bm25::segment::sift_seg_init;
+use crate::f1::core::col_kern_scalar::sift_col_kernels_init;
+use crate::f1::store_ops::sift_f1_store_ops_init;
+use crate::f2::storage::codec::cfilt_simd::sift_cf_simd_init;
+use crate::f2::storage::codec::kern::sift_cc_kernels_init;
+use crate::f2::storage::codec::shred_kern::sift_shred_init;
+use crate::shred::sift_like_simd_init;
+use crate::sketches::sift_sbbf_init;
+use crate::sys::crt::host::pg_syms::{
+    sift_async_maintenance, sift_catalog_state, sift_format_version, sift_format_write_ceiling,
+    sift_maintenance_work_mem, sift_parallel_scan,
+};
+use crate::sys::csys::vis::sift_vis_init;
+use crate::sys::hll::sift_hll_simd_init;
+use crate::sys::root::nan_fold::sift_nan_init;
+use crate::sys::runtime::shm_par::sift_radix_simd_init;
+use crate::table::am::vm_recycle::sift_tbl_vm_recycle_init;
 use core::cell::{RefCell, UnsafeCell};
 use core::ffi::{CStr, c_char, c_int, c_long, c_void};
 use core::ptr;
@@ -238,11 +261,8 @@ thread_local! {
     pub(super) static RELOPT_SAID: RefCell<(i64, Vec<String>)> = const { RefCell::new((0, Vec::new())) };
 }
 
-#[allow(unused_imports)]
 pub(crate) use crate::abi::consts::PG_ERROR;
-#[allow(unused_imports)]
 pub(crate) use crate::abi::consts::PG_LOG;
-#[allow(unused_imports)]
 pub(crate) use crate::abi::consts::PG_WARNING;
 pub(crate) use crate::sys::common::ERRCODE_OBJECT_NOT_IN_PREREQ;
 pub(crate) const ERRCODE_INVALID_PARAM_VAL: i32 = 50856066;
@@ -261,27 +281,21 @@ unsafe extern "C" {
         r: *mut SiftCorePgReq,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
-    pub(super) static mut sift_catalog_state: i32;
     static mut sift_max_expansions: c_int;
     static mut sift_progress_notices: bool;
     static mut sift_enable_scan: bool;
-    static mut sift_parallel_scan: bool;
     static mut sift_rls_scores: bool;
     static mut sift_prefetch: bool;
-    static mut sift_vis_page_cache: bool;
+    pub(super) static mut sift_vis_page_cache: bool;
     static mut sift_standby_conflicts: bool;
-    static mut sift_async_maintenance: bool;
     static mut sift_derived_refresh_delay: c_int;
     static mut sift_derived_refresh_threshold: c_int;
     static mut sift_derived_refresh_scale_factor: f64;
     static mut sift_max_derived_workers: c_int;
-    static mut sift_maintenance_work_mem: c_int;
     static mut sift_maintenance_naptime: c_int;
     static mut sift_maintenance_cost_delay: c_int;
     static mut sift_maintenance_wal_rate: c_int;
     static mut sift_vacuum_rewrite_limit: c_int;
-    static mut sift_format_version: c_int;
-    static mut sift_format_write_ceiling: c_int;
     static mut sift_format_24_compat: c_int;
     static sift_cpu: CSiftCpu;
 
@@ -347,10 +361,10 @@ pub(super) use crate::bm25::pg_a::ts::sift_analyze_validate_stemmer;
 use crate::bm25::pg_b::exports::{
     sift_maint_worker_main, sift_read_promote_worker_main, sift_wbuf_init,
 };
-use crate::f1_tbl_dml_ffi::f1_vac_exec::{sift_tbl_maint_worker_main, sift_tbl_settle_worker_main};
+use crate::f1::dml::vac_exec::{sift_tbl_maint_worker_main, sift_tbl_settle_worker_main};
+pub(super) use crate::f2::agg::common::get_rel_relam;
 use crate::f2::manifest::core_f2_dsm_rt::sift_mf_combine_init;
 pub(super) use crate::f2::preagg::pdl_pg::derived_bind::sift_am_oid_is_derived;
-pub(super) use crate::f2_source::common::get_rel_relam;
 use crate::sys::crt::host::cache_prog::sift_cache_budget_define_gucs;
 use crate::sys::crt::host::misc_host::{sift_build_guard_init, sift_explain_init};
 #[cfg(feature = "testing")]
@@ -530,7 +544,7 @@ unsafe fn define_gucs() {
     unsafe {
         crate::r3_ajsp_ffi::quar_pg_entry::sift_quarantine_define_gucs();
         sift_cache_budget_define_gucs();
-        crate::r3_f2_gp_ffi::l0_ffi::stage_exports::sift_stage_define_gucs();
+        crate::f2::storage::l0::ops::stage_exports::sift_stage_define_gucs();
         sift_shm_budget_define_gucs();
         sift_tier_define_gucs();
         guc_int(
@@ -803,29 +817,29 @@ pub(super) unsafe fn pg_init_core() {
         pg_rs_call(ptr::null_mut(), |eb| crate::sift_rs_init(&rs_cpu, eb));
         sift_cpu_register(rs_cpu_rebind_cb);
 
-        crate::flip7_core_root::nan_fold::sift_nan_init();
-        crate::flip1_bm25::bitmap_api::sift_init();
-        crate::flip3_f2_storage::cfilt_simd_ffi::sift_cf_simd_init();
-        crate::shred::sift_like_simd_init();
-        crate::agg_exec_f2_ffi::expr_str::sift_vx_str_init();
-        crate::r3_agv_ffi::kern::sift_aggk_hash_init();
+        sift_nan_init();
+        sift_init();
+        sift_cf_simd_init();
+        sift_like_simd_init();
+        sift_vx_str_init();
+        sift_aggk_hash_init();
         sift_ht_simd_init();
-        crate::sys::hll::sift_hll_simd_init();
-        crate::sys::runtime::shm_par::sift_radix_simd_init();
-        crate::sys::csys::vis::sift_vis_init();
+        sift_hll_simd_init();
+        sift_radix_simd_init();
+        sift_vis_init();
         sift_quarantine_plan_init();
-        crate::bm25::kernels::sift_kernels_init();
-        crate::flip2_f1::col_kern_scalar::sift_col_kernels_init();
-        crate::sketches::sift_sbbf_init();
-        crate::bm25_engine::analyze::sift_analyze_init();
-        crate::bm25::segment::sift_seg_init();
+        sift_kernels_init();
+        sift_col_kernels_init();
+        sift_sbbf_init();
+        sift_analyze_init();
+        sift_seg_init();
         sift_wbuf_init();
-        crate::bm25_engine::bmw128::sift_post_init();
+        sift_post_init();
         sift_col_init();
         sift_bm25_maint_init();
         sift_col_maint_init();
-        crate::flip3_f2_storage::shred_kern_ffi::sift_shred_init();
-        crate::flip3_f2_storage::codec_kern_ffi::sift_cc_kernels_init();
+        sift_shred_init();
+        sift_cc_kernels_init();
 
         define_gucs();
         sift_worker_init();
@@ -858,13 +872,13 @@ pub(super) unsafe fn pg_init_core() {
         sift_f2_ord_plan_init();
         sift_agg_define_gucs();
         sift_f2_agg_format_init();
-        crate::r3_f1_ws_ffi::store_ops::sift_f1_store_ops_init();
+        sift_f1_store_ops_init();
         sift_gpu_agg_init_gucs();
         sift_explain_init();
         sift_agg_refuse_init();
         sift_tbl_init();
         sift_mf_combine_init();
-        crate::flip4_table_f2::vm_recycle::sift_tbl_vm_recycle_init();
+        sift_tbl_vm_recycle_init();
         sift_vm_xlog_init();
         sift_dispatch_end();
         #[cfg(feature = "testing")]

@@ -13,15 +13,15 @@ use sift_abi::pg::{
 use sift_col_am::bounds_eval::{BoundsHost, IRange};
 use sift_host::SiftError;
 
-use crate::guard::opt_slice;
-use crate::ile_pg_entry;
-use crate::r3_agv_ffi::bounds::{
+use crate::agg_core::exec::bounds::{
     sift_rs_date_apply_strat, sift_rs_date_or_ts_safe, sift_rs_date_pli_window,
     sift_rs_extract_date_field, sift_rs_int_narrow_by, sift_rs_int_op_parse, sift_rs_int_op_range,
     sift_rs_int_type_range, sift_rs_interval_day_bounds, sift_rs_parse_iso_date,
     sift_rs_trunc_unit_back_days, sift_rs_ts_apply_strat,
 };
-use crate::r3_core_ffi::host_cb::{pg_bool, pg_i64, pg_op};
+use crate::guard::opt_slice;
+use crate::ile_pg_entry;
+use crate::sys::crt::host_cb::{pg_bool, pg_i64, pg_op};
 
 use super::pg_leaf::{
     TAG_COERCE_VIA_IO, TAG_CONST, TAG_FUNCEXPR, TAG_LIST, TAG_OPEXPR, TAG_SQL_VALUE_FUNC, TAG_VAR,

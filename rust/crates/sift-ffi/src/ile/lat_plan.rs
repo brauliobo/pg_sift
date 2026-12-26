@@ -9,9 +9,9 @@ use core::ptr;
 use sift_abi::pg::{BTGREATER_STRATEGY_NUMBER, BTLESSEQUAL_STRATEGY_NUMBER, INT8OID};
 use sift_host::SiftError;
 
+use crate::agg_core::plan::join_abi::CSiftAggLateralDim;
 use crate::ile_pg_entry;
-use crate::r3_apc_ffi::join_abi::CSiftAggLateralDim;
-use crate::r3_core_ffi::host_cb::pg_op;
+use crate::sys::crt::host_cb::pg_op;
 
 use super::lat_keys::{
     key_cols_impl, key_cols_query_impl, lift_outer_cols_impl, remap_columns_impl, subquery_rte_impl,
@@ -659,7 +659,7 @@ pub unsafe extern "C" fn sift_agg_lateral_join_dim(
     map: *const u32,
     lateral: *mut c_void,
     relid: u32,
-    sh: *mut crate::r3_apc_ffi::join_abi::CSiftAggJoinShape,
+    sh: *mut crate::agg_core::plan::join_abi::CSiftAggJoinShape,
     at: core::ffi::c_int,
 ) -> bool {
     ile_pg_entry!(false, {
@@ -688,7 +688,7 @@ pub unsafe extern "C" fn sift_agg_lateral_join_exists_dim(
     map: *const u32,
     lateral: *mut c_void,
     relid: u32,
-    sh: *mut crate::r3_apc_ffi::join_abi::CSiftAggJoinShape,
+    sh: *mut crate::agg_core::plan::join_abi::CSiftAggJoinShape,
     at: core::ffi::c_int,
     sp: *const c_void,
     outer_resid_len: core::ffi::c_int,

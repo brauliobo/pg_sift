@@ -5,18 +5,19 @@ use sift_host::SiftError;
 use sift_planner::join_order_plan::{td_classify_above_join, td_schedule_dims};
 use sift_planner::join_pair_period::plan_bounds_range;
 
+use crate::agg_core::plan::join_abi::{
+    CSiftAggExistsTestDim, CSiftAggJoinShape, SIFT_STAR_MAX_DIMS,
+};
 use crate::r3_aex_ffi::agg_abi::CSiftAggExt;
 use crate::r3_ajsp_ffi::join_pg_leaf::{
     OID_BOOL, OID_DATE, OID_TEXT, jpg, jpg_in, jpg4, list_append, list_free, list_len,
     list_make_ptrs, list_nth, p_u64, pc_u64, pg_copy_object, pg_equal, pg_expr_type, pg_node_tag,
     u64_p, u64_pm,
 };
-use crate::r3_apc_ffi::join_abi::{CSiftAggExistsTestDim, CSiftAggJoinShape, SIFT_STAR_MAX_DIMS};
 use crate::sys::csys::store_ops::sift_store_ops_any;
 
 use super::{JoinExtCtx, call_join};
 
-#[allow(unused_imports)]
 use crate::abi::consts::DATEVAL_NOEND;
 const BT_EQ: i64 = 3;
 

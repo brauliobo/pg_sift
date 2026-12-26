@@ -7,7 +7,6 @@ use core::ptr;
 use core::slice;
 
 const SIFT_MAX_TERM_BYTES: usize = 255;
-#[allow(unused_imports)]
 use crate::abi::consts::MAX_MERGE_FANIN;
 const BLOB_POSTING_BYTES: u64 = 8;
 const DICT_ENTRY_BYTES: u64 = 32;

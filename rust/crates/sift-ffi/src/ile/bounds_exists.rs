@@ -16,13 +16,13 @@ use sift_col_am::bounds_eval::{
 };
 use sift_host::SiftError;
 
+use crate::agg_core::plan::join_abi::{CSiftAggElemRte, CSiftAggExistsTestDim, CSiftAggJoinShape};
 use crate::guard::cstr_or_empty;
 use crate::ile_pg_entry;
-use crate::r3_apc_ffi::join_abi::{CSiftAggElemRte, CSiftAggExistsTestDim, CSiftAggJoinShape};
 use crate::r3_apv_ffi::ast_bridge::{
     PgAstBridge, impl_lateral_keys_host_forward, impl_pg_ast_host_forward,
 };
-use crate::r3_core_ffi::host_cb::pg_op;
+use crate::sys::crt::host_cb::pg_op;
 
 use super::pg_leaf::{TAG_CUSTOM_PATH, TAG_NEST_PATH};
 use super::pg_leaf::{

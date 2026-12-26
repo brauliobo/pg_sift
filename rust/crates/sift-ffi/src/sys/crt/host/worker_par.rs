@@ -20,7 +20,7 @@ use super::{
     Q_WRK_REG_HELD_EXIT, Q_WRK_SLOTS, crt_q, crt_q_bool, crt_q_ptr, crt_ret_bool, crt_ret_i32,
     crt_ret_ptr, crt_void, set_invariant,
 };
-use crate::r3_f2_pc_ffi::pg_rs_call_out;
+use crate::f2::storage::common::pg_rs_call_out;
 use crate::sys::crt::dispatch::{
     sift_rs_r3_dispatch_count, sift_rs_r3_dispatch_rel_is_plain, sift_rs_r3_dispatch_subxact,
     sift_rs_r3_dispatch_syscache, sift_rs_r3_dispatch_xact,

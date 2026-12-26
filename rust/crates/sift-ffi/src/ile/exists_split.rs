@@ -8,9 +8,9 @@ use sift_host::SiftError;
 use sift_ht::exists_driver::{ex_run_extend, ex_run_main_unique};
 use sift_ht::exists_plan::ex_star_preserves_dim;
 
+use crate::agg_core::plan::join_abi::{CSiftAggExistsTestDim, CSiftAggJoinShape};
 use crate::ile_pg_entry;
-use crate::r3_apc_ffi::join_abi::{CSiftAggExistsTestDim, CSiftAggJoinShape};
-use crate::r3_core_ffi::host_cb::{pg_children, pg_op};
+use crate::sys::crt::host_cb::{pg_children, pg_op};
 
 use super::pg_leaf::{
     MutAction, TAG_BOOLEXPR, TAG_CONST, TAG_PARAM, ile_op, ile_op_bool, ile_op_ptr, ile_op_raw,

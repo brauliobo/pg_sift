@@ -20,10 +20,8 @@ use std::ffi::CString;
 use sift_abi::pg::{BOOLOID, INT4OID, INT8OID};
 use sift_abi::{SiftErrBuf, SiftStatus};
 
-pub(crate) use crate::r3_f1_ct_ffi::f1_host::make_sqlstate;
-use crate::r3_f1_ct_ffi::f1_host::{
-    PG_ELEVEL_ERROR, SiftF1PgArgs, pg_op as f1_pg_op, raise_ereport,
-};
+pub(crate) use crate::f1::store::host::make_sqlstate;
+use crate::f1::store::host::{PG_ELEVEL_ERROR, SiftF1PgArgs, pg_op as f1_pg_op, raise_ereport};
 
 pub(crate) type CtResult<T> = Result<T, SiftStatus>;
 

@@ -1,15 +1,12 @@
 //! Thin C-ABI FFI shim for `src/agg/vexpr/ext_pg.c`, backed by `#![forbid(unsafe_code)]`
 //! `sift_col_am::vexpr_ext_ops`.
 
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_int, c_void};
 
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
-use sift_col_am::vexpr_ext_ops::{
-    ExtOpKind, classify_ext_func, classify_ext_op, cmp_op_holds, fold_ascii_case, has_high_byte,
-};
+use sift_col_am::vexpr_ext_ops::{fold_ascii_case, has_high_byte};
 
-use super::cstr_or_empty;
-use crate::agg_exec_f2_ffi::{CSiftStrView, CSiftVec};
+use crate::agg_core::exec::{CSiftStrView, CSiftVec};
 use crate::c_host::sift_host_alloc;
 use crate::ffi_guard;
 use crate::guard::{host_try, opt_slice, opt_slice_mut};
@@ -32,7 +29,7 @@ fn make_strview(bytes: &[u8], ptr: *const u8) -> CSiftStrView {
     CSiftStrView {
         len: bytes.len() as u32,
         prefix,
-        u: crate::agg_exec_f2_ffi::CSiftStrViewTail { tail },
+        u: crate::agg_core::exec::CSiftStrViewTail { tail },
     }
 }
 
@@ -48,60 +45,6 @@ unsafe fn strview_bytes(sv: &CSiftStrView) -> &[u8] {
         // SAFETY: caller guarantees external string pointer is valid for `len` bytes.
         unsafe { core::slice::from_raw_parts(p, len) }
     }
-}
-
-/// Classifies operator name for `vx_ext_op_node`.
-/// Returns `0=none, 1=concat, 2=jsonb_text, 3=match` (writing `rx/ic/neg` when `3`).
-///
-/// # Safety
-/// `name` must be a valid NUL-terminated C string; out pointers writable when non-null.
-#[allow(dead_code)]
-pub(crate) unsafe fn sift_rs_vx_ext_classify_op(
-    name: *const c_char,
-    rx_out: *mut bool,
-    ic_out: *mut bool,
-    neg_out: *mut bool,
-) -> c_int {
-    // SAFETY: caller passes valid C string.
-    match classify_ext_op(unsafe { cstr_or_empty(name) }) {
-        ExtOpKind::None => 0,
-        ExtOpKind::Concat => 1,
-        ExtOpKind::JsonbText => 2,
-        ExtOpKind::Match { rx, ic, neg } => {
-            // SAFETY: caller provides writable stack pointers.
-            unsafe {
-                if let Some(p) = rx_out.as_mut() {
-                    *p = rx;
-                }
-                if let Some(p) = ic_out.as_mut() {
-                    *p = ic;
-                }
-                if let Some(p) = neg_out.as_mut() {
-                    *p = neg;
-                }
-            }
-            3
-        }
-    }
-}
-
-/// Classifies function name for `vx_ext_func_node`.
-///
-/// # Safety
-/// `name` must be a valid NUL-terminated C string.
-#[allow(dead_code)]
-pub(crate) unsafe fn sift_rs_vx_ext_classify_func(
-    name: *const c_char,
-    nargs: c_int,
-    variadic: bool,
-) -> c_int {
-    // SAFETY: caller passes valid C string.
-    classify_ext_func(unsafe { cstr_or_empty(name) }, nargs, variadic) as c_int
-}
-
-#[allow(dead_code)]
-pub(crate) fn sift_rs_vx_ext_cmp_holds(cmp: u32, c: c_int) -> bool {
-    cmp_op_holds(cmp, c)
 }
 
 /// Executes `VOP_STR_CONCAT` over `a`, `b` into `d` (allocating >12-byte results in `bcx`).

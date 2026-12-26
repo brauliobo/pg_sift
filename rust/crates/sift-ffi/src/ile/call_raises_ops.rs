@@ -11,7 +11,7 @@ use sift_host::SiftError;
 
 use crate::guard::cstr_or_empty;
 use crate::ile_pg_entry;
-use crate::r3_core_ffi::host_cb::pg_op;
+use crate::sys::crt::host_cb::pg_op;
 
 use super::bounds::append_and_quals_impl;
 use super::pg_leaf::{
@@ -20,7 +20,6 @@ use super::pg_leaf::{
 };
 use super::safety::planned_support_call_may_raise_impl;
 
-#[allow(unused_imports)]
 use crate::abi::consts::BTEQUAL_STRATEGY;
 
 const F_FLOAT8_FLOAT4: u32 = 311;

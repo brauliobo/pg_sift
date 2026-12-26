@@ -28,7 +28,7 @@ pub struct ZoneOff {
     pub reach: i64,
 }
 
-use crate::r3_core_ffi::core_entry_pg_ops::{
+use crate::sys::crt::entry_pg_ops::{
     flip7_tz_is_utc as sift_flip7_tz_is_utc, flip7_tz_local_offset as sift_flip7_tz_local_offset,
     flip7_tz_next_dst as sift_flip7_tz_next_dst,
 };

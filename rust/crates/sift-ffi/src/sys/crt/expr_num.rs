@@ -11,7 +11,7 @@ use sift_col_am::expr_num::{
 use sift_host::SiftError;
 
 use super::host_cb::{pg_bool, pg_i64, pg_op, pg_slice};
-use crate::agg_exec_f2_ffi::expr_str::CSiftAggCol;
+use crate::agg_core::exec::expr_str::CSiftAggCol;
 use crate::r3_apv_ffi::expr_num::sift_rs_vn_parse_scaled;
 use crate::r3_apv_ffi::s1_host::{
     pg_list_op, pg_make_i64_const, pg_make_node, pg_make_null_const, pg_make_op,

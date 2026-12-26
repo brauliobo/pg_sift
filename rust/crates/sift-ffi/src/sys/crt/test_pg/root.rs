@@ -9,13 +9,9 @@ use sift_abi::SiftErrBuf;
 use sift_abi::ffi::CItemPointerData;
 
 use crate::abi::consts::ERRCODE_INVALID_PARAMETER_VALUE;
-use crate::flip7_core_root::filter::{sift_filter_block, sift_filter_has, sift_filter_sb};
-use crate::flip7_core_root::{SIFT_BLK_PAGES, SIFT_OFFMASK_WORDS, SIFT_SB_PAGES, SIFT_SB_SHIFT};
+use crate::f1::store::host::{PG_ACCESS_SHARE_LOCK, PG_ELEVEL_LOG, raise_ereport, switch_mcxt};
+use crate::f1::store::store_ops::sift_wal_flush_inserted;
 use crate::pg::externs::kill;
-use crate::r3_f1_ct_ffi::core_f1_store_ops::sift_wal_flush_inserted;
-use crate::r3_f1_ct_ffi::f1_host::{
-    PG_ACCESS_SHARE_LOCK, PG_ELEVEL_LOG, raise_ereport, switch_mcxt,
-};
 use crate::sys::crt::pg_rs_call;
 use crate::sys::crt::test_harnesses::{
     sift_rs_ring_test_clear, sift_rs_ring_test_count, sift_rs_ring_test_get,
@@ -29,6 +25,8 @@ use crate::sys::crt::test_pg::{
     sift_core_test_guc_var, sift_ring_test_start, srf_init, srf_per_query_mcxt, srf_put,
     text_datum,
 };
+use crate::sys::root::filter::{sift_filter_block, sift_filter_has, sift_filter_sb};
+use crate::sys::root::{SIFT_BLK_PAGES, SIFT_OFFMASK_WORDS, SIFT_SB_PAGES, SIFT_SB_SHIFT};
 
 const PHASE_TABLE: &[(&str, i32)] = &[
     ("SIFT_TEST_PHASE_COL_BUILD_SCAN", 2),
@@ -146,7 +144,6 @@ pub extern "C" fn sift_crash_point(cp: i32) {
         &mut eb,
     );
     unsafe { sift_wal_flush_inserted() };
-    #[allow(unused_imports)]
     use crate::abi::externs::getpid;
 
     unsafe { kill(getpid(), 9) };

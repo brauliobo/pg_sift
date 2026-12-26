@@ -34,7 +34,7 @@ use super::{
     OP_PAR_WRK_BEGIN, OP_PAR_WRK_END, OP_WRK_REG_BGW, OP_WRK_STAMP_OK, OP_WRK_SUBJECT,
     OP_WRK_SUBJECT_DB, SiftCrtLeafArgs, leaf_sub, sift_crt_leaf_op, sift_crt_leaf_query,
 };
-use crate::r3_f1_ct_ffi::ks_rel::sift_keystore_init;
+use crate::f1::ks::rel::sift_keystore_init;
 use crate::sys::crt::dispatch::{sift_subxact_callback, sift_xact_callback};
 
 #[inline]

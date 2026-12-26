@@ -14,7 +14,7 @@ use sift_col_am::agg_heavy::tree::{CteRef, QueryWalk, RteSecurity, TreeHost};
 use sift_host::SiftError;
 
 use crate::ile_pg_entry;
-use crate::r3_core_ffi::host_cb::{pg_children, pg_op, pg_slice};
+use crate::sys::crt::host_cb::{pg_children, pg_op, pg_slice};
 
 use super::call_raises::{
     ext_call_raises_impl, hashed_test_raises_with, inner_quals_impl, node_raises_itself_impl,

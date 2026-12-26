@@ -12,7 +12,6 @@ use core::sync::atomic::{AtomicU64, Ordering};
 use sift_abi::pg::{BOOLOID, INT4OID, INT8OID, OIDOID, TEXTOID, TIMESTAMPTZOID};
 use sift_host::SiftError;
 
-use crate::flip4_table_f2::tbl_wal::sift_tbl_rmgr_active;
 use crate::r3_ajsp_ffi::maint_inspect::{
     CMaintDiag, CMaintHistoryEntry, CMaintObsView, CMaintRelObs, SIFT_MAINT_HISTORY_SLOTS,
     sift_maint_obs_read, sift_rs_maint_capacity_blocker, sift_rs_maint_derived_trigger_name,
@@ -31,6 +30,7 @@ use crate::sys::shm::maint_snapshot::{
     sift_maint_outcome_name, sift_maint_skip_name, sift_maint_snapshot,
 };
 use crate::sys::shm::maint_types::{CMaintRow, CMaintStatus};
+use crate::table::am::wal::sift_tbl_rmgr_active;
 
 use super::pace_crash::sift_maint_standby_blocks_tail;
 use super::pacer::{CPacerSnapshot, sift_pacer_snapshot};

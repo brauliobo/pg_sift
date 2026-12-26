@@ -12,7 +12,7 @@ use super::{
     crt_q_ptr, crt_ret_i32, crt_ret_ptr, crt_ret_u32, crt_void, sift_r3_host_alloc_exact_cx,
     sift_r3_host_check_interrupts,
 };
-use crate::r3_f2_pc_ffi::pg_rs_call_out;
+use crate::f2::storage::common::pg_rs_call_out;
 use crate::sys::crt::errctx_extlock::{
     CCheck, CCheckStepFn, CErrorContextCallback, sift_rs_r3_check_relation, sift_rs_r3_check_step,
     sift_rs_r3_check_validate_max, sift_rs_r3_errctx_name, sift_rs_r3_extend_zeroed_locked_to,

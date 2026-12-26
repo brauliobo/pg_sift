@@ -25,7 +25,6 @@ col/api/meta.h
 col/api/predicate.h
 col/api/schema.h
 col/api/source.h
-col/arr_img.h
 col/codec/codec.h
 col/codec/int.h
 col/col.h

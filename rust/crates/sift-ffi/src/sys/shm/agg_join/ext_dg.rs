@@ -11,13 +11,13 @@ use sift_cost::dim_guard::{
 };
 use sift_host::SiftError;
 
+use crate::agg_core::plan::join_abi::CSiftAggJoinDim;
 use crate::r3_ajsp_ffi::join_pg_leaf::{
     CSiftAggGuardDim, ExprCbHeader, OID_BOOL, OID_DATERANGE, OID_INT4, OID_INT4RANGE,
     OID_INT8RANGE, OID_TSRANGE, OID_TSTZRANGE, jpg, jpg_in, jpg4, list_append, list_len,
     list_make_ptrs, list_nth, pc_u64, pg_copy_object, pg_cost_gucs, pg_expr_type, pg_node_tag,
     pg_strip_relabel, pg_var_info, u64_p, u64_pm,
 };
-use crate::r3_apc_ffi::join_abi::CSiftAggJoinDim;
 
 use super::call_join;
 

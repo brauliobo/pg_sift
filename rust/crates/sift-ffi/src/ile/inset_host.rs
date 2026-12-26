@@ -5,14 +5,14 @@ use core::ptr;
 
 use sift_host::SiftError;
 
-use crate::guard::{host_try, opt_slice};
-use crate::ile_pg_entry;
-use crate::r3_agv_ffi::inset::{
+use crate::agg_core::exec::inset::{
     CSiftAggInSet, sift_rs_agg_inset_index, sift_rs_agg_inset_sort_dedup,
     sift_rs_agg_inset_types_ok,
 };
-use crate::r3_core_ffi::host_cb::pg_op;
-use crate::r3_f1_ws_ffi::abi_src::SiftAggInputC;
+use crate::f1::abi::src::SiftAggInputC;
+use crate::guard::{host_try, opt_slice};
+use crate::ile_pg_entry;
+use crate::sys::crt::host_cb::pg_op;
 
 use super::pg_leaf::{
     TAG_CONST, TAG_PARAM, TAG_RESTRICTINFO, TAG_SCALAR_ARRAY_OP, TAG_VAR, cstr_ref, expr_type,
@@ -248,7 +248,7 @@ pub unsafe extern "C" fn sift_agg_text_cost(
         let dc = super::pg_leaf::ile_op_f64(209, &[ptr_u64(text), ptr_u64(queries)])?;
         // SAFETY: `touch` is nullable or valid writable `f64`.
         Ok(unsafe {
-            crate::r3_agv_ffi::text::sift_rs_agg_text_cost_calc(
+            crate::agg_core::exec::text::sift_rs_agg_text_cost_calc(
                 tuples,
                 g.granule_rows,
                 sel,

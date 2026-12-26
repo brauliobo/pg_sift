@@ -13,7 +13,7 @@ use core::ffi::c_void;
 use sift_abi::{SiftErrBuf, SiftStatus};
 
 use super::{BLCKSZ, sift_r3_host_check_interrupts};
-use crate::r3_f1_ws_ffi::scan::check_status;
+use crate::f1::scan::check_status;
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]

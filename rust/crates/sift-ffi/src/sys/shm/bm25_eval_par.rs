@@ -6,17 +6,8 @@ use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
 const MORSEL_MAX: i64 = 16;
 const MORSELS_PER_PARTICIPANT: i64 = 4;
-#[allow(unused_imports)]
 use crate::abi::consts::SIFT_PAR_FILTER_NONE;
 const SIFT_PAR_FILTER_BUILDING: u32 = 1;
-
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CParHit {
-    pub key: u64,
-    pub root: u64,
-    pub score: f32,
-}
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]

@@ -1,15 +1,9 @@
 //! Split companion module for `f1_store.rs`.
 
-#[allow(unused_imports)]
 use super::f1_store::prelude::*;
-#[allow(unused_imports)]
 use super::f1_store::{
-    AHEAD_PIECES, AheadPieces, ERRCODE_WRONG_OBJECT_TYPE, MAX_RANDOM_PIECE, RELKIND_INDEX,
-    RELKIND_RELATION, SIFT_ALLOC_MAX_LOCKED, SIFT_MAINT_LOCK_BLKNO, SIFT_TOMB_DIR_LANE,
-    SIFT_WRITE_SHARED, TestSegRs, ahead_next_cb, aligned_pos, close_rel, fill_pattern,
-    find_segment_rs, maint_lock, maint_unlock, mismatch_err, next_piece, open_index, open_store,
-    read_segment_rs, sift_test_open_index, sift_test_open_index_am, sift_test_open_store,
-    sleep_ms_rs, write_test_segment_rs,
+    SIFT_ALLOC_MAX_LOCKED, SIFT_TOMB_DIR_LANE, SIFT_WRITE_SHARED, close_rel, find_segment_rs,
+    maint_lock, maint_unlock, open_index, read_segment_rs, sleep_ms_rs, write_test_segment_rs,
 };
 
 pub(super) unsafe extern "C" fn add_seg_cb(
@@ -64,7 +58,7 @@ pub(crate) fn seg_write_rs(
         maint_unlock(index, false);
         return Err(st);
     }
-    let wt = match crate::r3_f1_ct_ffi::f1_host::wt_open_op(index, SIFT_WRITE_SHARED as u32, err) {
+    let wt = match crate::f1::store::host::wt_open_op(index, SIFT_WRITE_SHARED as u32, err) {
         Ok(v) => v,
         Err(st) => {
             maint_unlock(index, false);

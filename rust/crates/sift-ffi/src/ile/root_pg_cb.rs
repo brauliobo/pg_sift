@@ -7,9 +7,9 @@ use core::ffi::{c_char, c_void};
 use sift_abi::pg::{JSONBOID, TEXTOID};
 use sift_host::SiftError;
 
+use crate::agg_core::plan::join_abi::{CSiftAggExistsTestDim, CSiftAggJoinShape};
 use crate::guard::cstr_or_empty;
-use crate::r3_apc_ffi::join_abi::{CSiftAggExistsTestDim, CSiftAggJoinShape};
-use crate::r3_core_ffi::host_cb::pg_op;
+use crate::sys::crt::host_cb::pg_op;
 
 use super::pg_leaf::TAG_QUERY;
 use super::pg_leaf::{

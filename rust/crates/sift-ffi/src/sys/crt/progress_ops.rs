@@ -19,7 +19,6 @@ use super::progress::{
 };
 use super::{R3PhaseVisit, copy_cstr, cstr_or_empty, sift_r3_host_phase_visit};
 
-#[allow(unused_imports)]
 pub use crate::f2::preagg::derived_plan_api::CRefreshTelemetry;
 
 /// Replaces `sift_progress_resume` from `src/core/progress.c`.

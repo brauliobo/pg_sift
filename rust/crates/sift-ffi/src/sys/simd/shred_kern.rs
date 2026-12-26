@@ -4,9 +4,7 @@
 
 use core::slice;
 
-#[allow(unused_imports)]
 use crate::abi::consts::SIFT_SHRED_OVERFLOW;
-#[allow(unused_imports)]
 use crate::abi::consts::SIFT_SHRED_VALUE;
 
 /// C-ABI mirror of `SiftShredKernels` in `src/col/shred/shred.h`.
@@ -31,7 +29,6 @@ pub struct SiftShredKernels {
     ) -> bool,
 }
 
-#[allow(dead_code)]
 unsafe extern "C" fn state_counts_sc(state: *const u8, n: u32, counts: *mut u32) {
     let mut c = [0u32; 4];
     if n > 0 {
@@ -45,7 +42,6 @@ unsafe extern "C" fn state_counts_sc(state: *const u8, n: u32, counts: *mut u32)
     unsafe { slice::from_raw_parts_mut(counts, 4).copy_from_slice(&c) };
 }
 
-#[allow(dead_code)]
 pub(crate) unsafe extern "C" fn state_bits_sc(
     state: *const u8,
     n: u32,
@@ -70,7 +66,6 @@ pub(crate) unsafe extern "C" fn state_bits_sc(
     }
 }
 
-#[allow(dead_code)]
 #[inline(always)]
 pub(crate) unsafe fn minmax_sc<T: Copy + PartialOrd>(
     state: *const u8,
@@ -113,7 +108,6 @@ pub(crate) unsafe fn minmax_sc<T: Copy + PartialOrd>(
     found
 }
 
-#[allow(dead_code)]
 unsafe extern "C" fn minmax_i64_sc(
     state: *const u8,
     val: *const i64,
@@ -125,7 +119,6 @@ unsafe extern "C" fn minmax_i64_sc(
     unsafe { minmax_sc(state, val, n, 0i64, min, max) }
 }
 
-#[allow(dead_code)]
 unsafe extern "C" fn minmax_f64_sc(
     state: *const u8,
     val: *const f64,
@@ -478,7 +471,6 @@ mod x86 {
     };
 }
 
-#[allow(dead_code)]
 const SHRED_SCALAR_TABLE: SiftShredKernels = SiftShredKernels {
     state_counts: state_counts_sc,
     state_bits: state_bits_sc,

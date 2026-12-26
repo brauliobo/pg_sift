@@ -13,7 +13,6 @@ use crate::sys::runtime::qset::{
 };
 
 const QSET_INLINE: usize = 256;
-#[allow(unused_imports)]
 pub(crate) use crate::abi::consts::INVALID_DSA_POINTER;
 
 #[repr(C)]

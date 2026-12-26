@@ -8,7 +8,7 @@ use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use core::sync::atomic::{AtomicU32, Ordering};
 
-use crate::plan_pg_ffi::err_sqlstate;
+use crate::agg_core::plan::err_sqlstate;
 use crate::r3_ajsp_ffi::maint_quar_entry_ffi::{promote_locked, sift_mops_of};
 use crate::r3_ajsp_ffi::maint_step::{
     CBackendRelHold, sift_rs_drain_stack_full, sift_rs_drain_stack_pop, sift_rs_drain_stack_push,
@@ -276,7 +276,7 @@ pub unsafe extern "C" fn sift_rs_maint_drain_utility_cb(uargs: *mut c_void) {
             return Ok(());
         }
         if sift_rs_drain_stack_full() {
-            return Err(crate::plan_pg_ffi::err_limit(
+            return Err(crate::agg_core::plan::err_limit(
                 "more than 8 nested statements drop, copy or move a database",
                 "Run the statement outside the event trigger or function that runs it.",
             ));

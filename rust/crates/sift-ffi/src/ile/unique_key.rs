@@ -1,7 +1,7 @@
 //! Rust implementation of `source_rel` and `unique_key` migrated from
 //! `src/host_pg/agg_exec_inset_keys.c`.
 
-use crate::abi::consts::ACCESS_SHARE_LOCK;
+use crate::abi::consts::{ACCESS_SHARE_LOCK, INDEX_MAX_KEYS};
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
@@ -10,7 +10,7 @@ use sift_host::SiftError;
 
 use crate::guard::opt_slice;
 use crate::ile_pg_entry;
-use crate::r3_core_ffi::host_cb::pg_op;
+use crate::sys::crt::host_cb::pg_op;
 
 use super::pg_leaf::{
     TAG_CONST, TAG_PARAM, TAG_SCALAR_ARRAY_OP, TAG_VAR, expr_type, ile_op, ile_op_bool, ile_op_ptr,
@@ -19,7 +19,6 @@ use super::pg_leaf::{
 };
 
 const SIFT_AGG_UNIQUE_KEYS: usize = 32;
-const INDEX_MAX_KEYS: i32 = 32;
 
 use super::keys_src::*;
 use crate::abi::consts::{
@@ -217,7 +216,7 @@ pub unsafe extern "C" fn sift_agg_unique_key(
             nord.max(0) as usize,
             ks,
             ptr::null(),
-            INDEX_MAX_KEYS,
+            INDEX_MAX_KEYS as i32,
         )
     })
 }
@@ -279,7 +278,15 @@ pub unsafe extern "C" fn sift_agg_unique_key_under(
                 });
             }
         }
-        unique_index_on(relid, varno, all.len(), 0, &all, quals, INDEX_MAX_KEYS)
+        unique_index_on(
+            relid,
+            varno,
+            all.len(),
+            0,
+            &all,
+            quals,
+            INDEX_MAX_KEYS as i32,
+        )
     })
 }
 
@@ -482,7 +489,15 @@ pub(crate) fn query_one_row_at_most_impl(q: *const c_void) -> Result<bool, SiftE
         });
     }
     Ok(!keys.is_empty()
-        && unique_index_on(relid, 1, keys.len(), 0, &keys, ptr::null(), INDEX_MAX_KEYS)?)
+        && unique_index_on(
+            relid,
+            1,
+            keys.len(),
+            0,
+            &keys,
+            ptr::null(),
+            INDEX_MAX_KEYS as i32,
+        )?)
 }
 
 #[unsafe(no_mangle)]

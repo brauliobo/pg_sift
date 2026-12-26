@@ -1,13 +1,13 @@
 //! Rust cutover of `src/core/ops.c` and `src/core/inspect.c` (warn rate-limiter, xact file stack, maint logging, inspect expect/trigger checks).
 
-use crate::flip7_core_root::format_ux::sift_fmt_bytes;
-use crate::flip7_core_root::format_ux::sift_fmt_count;
-use crate::flip7_core_root::format_ux::sift_fmt_duration;
 pub(crate) use crate::sys::crt::host::runtime::sift_r3_host_current_subxid;
 pub(crate) use crate::sys::crt::host::worker_par::{
     sift_r3_host_ops_can_track_file, sift_r3_host_ops_emit_log,
     sift_r3_host_ops_file_in_pending_deletes, sift_r3_host_ops_log_min_duration,
 };
+use crate::sys::root::format_ux::sift_fmt_bytes;
+use crate::sys::root::format_ux::sift_fmt_count;
+use crate::sys::root::format_ux::sift_fmt_duration;
 use crate::sys::shm::shm_manifest_epoch::sift_shm_manifest_invalidate;
 use core::cell::RefCell;
 use core::ffi::{c_char, c_void};

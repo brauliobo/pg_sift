@@ -12,7 +12,7 @@ use super::{
     Q_SR_TEST_AHEAD_COLD, Q_SR_UNLOCK_BUF, crt_call, crt_q, crt_q_bool, crt_ret_ptr, crt_ret_u64,
     crt_void,
 };
-use crate::r3_f2_pc_ffi::pg_rs_call_out;
+use crate::f2::storage::common::pg_rs_call_out;
 use crate::sys::crt::pg_rs_call;
 use crate::sys::crt::reader::{
     CMultiRange, CSrRange, CStreamReader, sift_rs_r3_sr_get, sift_rs_r3_sr_init,

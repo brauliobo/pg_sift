@@ -14,10 +14,10 @@ use std::collections::{HashMap, HashSet};
 
 pub(crate) use super::memtrack::CMemContextCallback;
 use super::{R3PhaseVisit, sift_r3_host_phase_visit};
+use crate::f1::scan::check_status;
 pub(crate) use crate::pg::externs::{
     sift_r3_host_cache_create_child, sift_r3_host_mcxt_allocated, sift_r3_host_mcxt_chunk_ctx,
 };
-use crate::r3_f1_ws_ffi::scan::check_status;
 
 pub const SIFT_CACHE_MAX_KINDS: usize = 128;
 pub const CACHE_MAX_CONTAINERS: usize = SIFT_CACHE_MAX_KINDS + 16;

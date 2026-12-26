@@ -4,14 +4,14 @@ use core::ffi::c_void;
 
 use sift_host::SiftError;
 
-use crate::f2e_f2agg_ffi::map_kmap_ffi::CSiftAggPgItem;
+use crate::agg_core::plan::join_abi::CSiftAggJoinShape;
+use crate::f2::agg::map::kmap::CSiftAggPgItem;
 use crate::r3_aex_ffi::agg_abi::{CSiftAggExt, CSiftAggSpec};
 use crate::r3_ajsp_ffi::join_pg_leaf::{
     ExprCbHeader, OID_JSONB, SIFT_AGG_ARM_SINGLE, SIFT_AGG_PGX_RELID, SIFT_AGG_REFUSE_JOIN,
     SVD_ARITH, SVD_NUM_EXPR, SVD_PG_EXPR, bms_singleton, jpg, jpg_in, jpg4, list_len, list_nth,
     p_u64, pc_u64, pg_copy_object, pg_cost_gucs, pg_node_tag, pg_var_info, u64_p, u64_pm,
 };
-use crate::r3_apc_ffi::join_abi::CSiftAggJoinShape;
 
 use super::{call_join, exports, run_join};
 

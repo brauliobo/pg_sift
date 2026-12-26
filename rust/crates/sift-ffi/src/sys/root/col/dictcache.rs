@@ -70,25 +70,25 @@ pub(super) fn state() -> &'static Mutex<DictCacheState> {
 }
 
 pub(super) unsafe fn sift_cache_limit_bytes() -> usize {
-    crate::r3_core_ffi::cachebudget_evict::sift_cache_limit_bytes()
+    crate::sys::crt::cachebudget_evict::sift_cache_limit_bytes()
 }
 
 pub(super) unsafe fn sift_cache_budget_explicit() -> bool {
-    crate::r3_core_ffi::cachebudget_evict::sift_cache_budget_explicit()
+    crate::sys::crt::cachebudget_evict::sift_cache_budget_explicit()
 }
 
 pub(super) unsafe fn sift_cache_tick() -> u64 {
-    crate::r3_core_ffi::cachebudget_evict::sift_cache_tick()
+    crate::sys::crt::cachebudget_evict::sift_cache_tick()
 }
 
 #[inline]
 pub(super) unsafe fn sift_cache_cx_bytes(cx: *mut HostMemCtx) -> usize {
-    unsafe { crate::r3_core_ffi::cachebudget_evict::sift_cache_cx_bytes(cx.cast()) }
+    unsafe { crate::sys::crt::cachebudget_evict::sift_cache_cx_bytes(cx.cast()) }
 }
 
 #[inline]
 pub(super) unsafe fn sift_cache_delete_context(cx: *mut HostMemCtx) {
-    unsafe { crate::r3_core_ffi::cachebudget_ops::sift_cache_delete_context(cx.cast()) }
+    unsafe { crate::sys::crt::cachebudget_ops::sift_cache_delete_context(cx.cast()) }
 }
 
 pub(super) use crate::col::types_host::{
@@ -100,7 +100,7 @@ pub(super) use crate::col::types_host::{
     sift_flip7_dc_snap_gen, sift_flip7_dc_snap_info,
 };
 
-use crate::r3_f2_fm_ffi::fm_leaf::sift_r3_cache_create_context_in_try;
+use crate::f2::manifest::legacy_r3::fm_leaf::sift_r3_cache_create_context_in_try;
 
 unsafe extern "C" fn on_relcache_changed() {
     RELATIONS_CHANGED.store(true, Ordering::Release);

@@ -13,7 +13,7 @@ use sift_col_am::agg_heavy::tree::{OuterRefs, Seek, contains};
 use sift_host::SiftError;
 
 use crate::ile_pg_entry;
-use crate::r3_core_ffi::host_cb::{pg_children, pg_op};
+use crate::sys::crt::host_cb::{pg_children, pg_op};
 
 use super::bounds::int_const_in_impl;
 use super::call_raises::{

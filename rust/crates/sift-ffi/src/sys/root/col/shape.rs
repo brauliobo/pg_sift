@@ -41,12 +41,12 @@ struct SiftColShape {
 
 #[inline]
 unsafe fn sift_col_sel_idx(sel: *const SiftColSel, idx: *mut u32) {
-    let _ = unsafe { crate::r3_f1_ws_ffi::scan::source::ops::sift_col_sel_idx(sel.cast(), idx) };
+    let _ = unsafe { crate::f1::scan::source::ops::sift_col_sel_idx(sel.cast(), idx) };
 }
 
 #[inline]
 unsafe fn sift_col_sel_count(sel: *mut SiftColSel) -> u32 {
-    unsafe { crate::r3_f1_ws_ffi::scan::source::ops::sift_col_sel_count(sel.cast()) }
+    unsafe { crate::f1::scan::source::ops::sift_col_sel_count(sel.cast()) }
 }
 
 use crate::col::types_host::{

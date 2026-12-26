@@ -12,7 +12,7 @@ use crate::abi::consts::{
     ERRCODE_INVALID_PARAMETER_VALUE, SIFT_MAINT_COALESCED_SHARDS, SIFT_MAINT_MAX_WORKERS,
     SIFT_MAINT_TIER_DEFAULT, SIFT_TIER_P0, SIFT_TIER_P1,
 };
-use crate::r3_f1_ct_ffi::f1_host::GetCurrentTimestamp;
+use crate::f1::store::host::GetCurrentTimestamp;
 use crate::sys::crt::pg_rs_call;
 use crate::sys::crt::test_pg::{
     CtResult, SiftCoreTestArgs, ct_err, ct_err_code, ct_op, fc_arg, fc_bool, fc_i32, fc_i64,

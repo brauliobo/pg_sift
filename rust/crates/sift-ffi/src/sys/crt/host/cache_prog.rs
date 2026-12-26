@@ -18,8 +18,8 @@ use super::{
     crt_ret_bool, crt_ret_ptr, crt_ret_u64, crt_void, sift_fc_host_my_pid, sift_par_host_pfree,
     sift_shm_host_spin_lock, sift_shm_host_spin_unlock,
 };
+use crate::f2::storage::common::pg_rs_call_out;
 use crate::pg::externs::sift_host_pg_mcxt_create_small;
-use crate::r3_f2_pc_ffi::pg_rs_call_out;
 use crate::sys::crt::cachebudget::{CCacheKind, CMemContextCallback};
 use crate::sys::crt::cachebudget_evict::{
     sift_rs_r3_cache_assign, sift_rs_r3_cache_commit, sift_rs_r3_cache_discard_all,

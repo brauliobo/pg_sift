@@ -19,7 +19,7 @@ use crate::r3_apv_ffi::ast_bridge::{PgAstBridge, impl_pg_ast_host_forward};
 use crate::r3_apv_ffi::lateral_memo_ffi::{
     CLatDimPlan, CLatKeyedPlan, lat_memo_with_reg, sift_rs_lat_memo_gone,
 };
-use crate::r3_core_ffi::host_cb::{pg_children, pg_op};
+use crate::sys::crt::host_cb::{pg_children, pg_op};
 
 use super::lat_keys::subquery_rte_impl;
 use super::pg_leaf::{

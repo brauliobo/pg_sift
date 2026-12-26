@@ -144,7 +144,7 @@ pub unsafe extern "C" fn sift_crt_cb(
             // SAFETY: opens relation and invokes rescan; re-raise on failure so subxact rolls back cleanly.
             let st = unsafe { super::leaf_op::rescan_one_body(relid, &mut eb) };
             if st != SiftStatus::Ok {
-                unsafe { crate::r3_f2_pc_ffi::sift_pg_raise_status(ptr::null_mut(), st, &eb) };
+                unsafe { crate::f2::storage::abi::sift_pg_raise_status(ptr::null_mut(), st, &eb) };
             }
             0
         }
@@ -164,7 +164,7 @@ pub unsafe extern "C" fn sift_crt_cb(
             let st = unsafe { sift_crt_leaf_op(21, &mut a, &mut eb) };
             if st != SiftStatus::Ok {
                 // SAFETY: re-raises the error inside the PG subtransaction so `sift_run_in_subxact` catches it.
-                unsafe { crate::r3_f2_pc_ffi::sift_pg_raise_status(ptr::null_mut(), st, &eb) };
+                unsafe { crate::f2::storage::abi::sift_pg_raise_status(ptr::null_mut(), st, &eb) };
             }
             0
         }
@@ -187,7 +187,7 @@ pub unsafe extern "C" fn sift_crt_cb(
                 unsafe { sql_host::sift_crt_status_one(p0.cast(), p1.cast(), &mut emit, &mut eb) };
             if st != SiftStatus::Ok {
                 // SAFETY: re-raises inside PG subxact so `sift_run_in_subxact` catches it.
-                unsafe { crate::r3_f2_pc_ffi::sift_pg_raise_status(ptr::null_mut(), st, &eb) };
+                unsafe { crate::f2::storage::abi::sift_pg_raise_status(ptr::null_mut(), st, &eb) };
             }
             u64::from(emit)
         }

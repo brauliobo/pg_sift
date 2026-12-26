@@ -15,9 +15,9 @@ use sift_planner::exists_rel_plan::{
     exists_rel_subquery_cost,
 };
 
+use crate::agg_core::plan::join_abi::CSiftAggJoinShape;
 use crate::ile_pg_entry;
-use crate::r3_apc_ffi::join_abi::CSiftAggJoinShape;
-use crate::r3_core_ffi::host_cb::pg_op;
+use crate::sys::crt::host_cb::pg_op;
 
 use super::pg_leaf::{
     MutAction, TAG_OPEXPR, TAG_PARAM, TAG_PLACEHOLDER_VAR, TAG_VAR, copy_object, expr_type, ile_op,

@@ -1,20 +1,17 @@
 //! Thin C-ABI FFI shims for `src/agg/osa/{mode,ship,round}.c` and `src/agg/group/order.c`,
 //! backed by `#![forbid(unsafe_code)]` `sift_col_am::osa`.
 
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_int, c_void};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_col_am::osa::{
-    ModeHost, ModeTable, OsaShipState, group_order_column_spread_ok, group_order_explain_text,
-    group_order_sort_attnos, group_order_sweep_eligible, mode_canonical_f8, mode_type_countable,
+    ModeHost, ModeTable, OsaShipState, mode_canonical_f8, mode_type_countable,
     osa_accum_fused_cached, osa_lerp as osa_lerp_impl, osa_prop as osa_prop_impl, osa_round_cached,
 };
 use sift_host::SiftError;
 
-use super::copy_cstr;
 use super::host_cb::{PgHost, PgOpCb};
 use crate::ffi_guard;
-use crate::guard::{opt_slice, opt_slice_mut};
 
 /* ---- 1. agg/osa/mode.c ---- */
 
@@ -324,76 +321,3 @@ pub unsafe extern "C" fn sift_rs_osa_accum_fused_probe(
 }
 
 /* ---- 4. agg/group/order.c ---- */
-
-#[allow(dead_code)]
-pub(crate) fn sift_rs_group_order_spread_ok(stadistinct: f32, rows: f64) -> bool {
-    group_order_column_spread_ok(stadistinct, rows)
-}
-
-#[allow(dead_code, clippy::too_many_arguments)]
-pub(crate) fn sift_rs_group_order_sweep_ok(
-    nord: c_int,
-    nsources: c_int,
-    has_index: bool,
-    has_ext: bool,
-    has_text_index: bool,
-    nsets: c_int,
-    first_pos: c_int,
-    nkeys: c_int,
-    has_first_expr: bool,
-    groups_est: f64,
-    sweep_group_bytes: f64,
-    hash_mem_limit: f64,
-) -> bool {
-    group_order_sweep_eligible(
-        nord,
-        nsources,
-        has_index,
-        has_ext,
-        has_text_index,
-        nsets,
-        first_pos,
-        nkeys,
-        has_first_expr,
-        groups_est,
-        sweep_group_bytes,
-        hash_mem_limit,
-    )
-}
-
-/// # Safety
-/// Slice pointers must cover `nord` elements.
-#[allow(dead_code)]
-pub(crate) unsafe fn sift_rs_group_order_attnos(
-    natts: c_int,
-    nord: c_int,
-    has_expr: *const bool,
-    ord_pos: *const c_int,
-    att_out: *mut i16,
-) {
-    let n = nord.max(0) as usize;
-    // SAFETY: caller provides slices of length `nord`.
-    let he = unsafe { opt_slice(has_expr, n) };
-    // SAFETY: caller provides slices of length `nord`.
-    let op = unsafe { opt_slice(ord_pos, n) };
-    // SAFETY: caller provides output buffer of length `nord`.
-    let out = unsafe { opt_slice_mut(att_out, n) };
-    group_order_sort_attnos(natts, he, op, out);
-}
-
-/// # Safety
-/// `buf` must be writable for `cap` bytes.
-#[allow(dead_code)]
-pub(crate) unsafe fn sift_rs_group_order_explain_line(
-    groups: u64,
-    nord: c_int,
-    batches: u32,
-    spills: u64,
-    buf: *mut c_char,
-    cap: usize,
-) {
-    let s = group_order_explain_text(groups, nord, batches, spills);
-    // SAFETY: caller provides writable `buf` of `cap` bytes.
-    let dst = unsafe { opt_slice_mut(buf, cap) };
-    let _ = copy_cstr(dst, &s);
-}

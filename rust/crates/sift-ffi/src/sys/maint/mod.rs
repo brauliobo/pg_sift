@@ -3,7 +3,7 @@
 //! `maint_sched_host_pg.c`, `maint_sched_pg.c`, `maint_sched_runtime_pg.c`,
 //! `maint_step_host.c`, and `maint_vacuum_pg.c`.
 
-pub(crate) use crate::f2c_preagg_derived_ffi::pdl_pg::derived_bind::sift_am_oid_is_derived;
+pub(crate) use crate::f2::preagg::pdl_pg::derived_bind::sift_am_oid_is_derived;
 pub mod core_ops;
 pub mod core_ops_req;
 pub mod inspect_sql;
@@ -29,8 +29,8 @@ pub(crate) use crate::abi::consts::{
     SIFT_SKIP_PACER_OLTP, SIFT_SKIP_PAUSED, SIFT_SKIP_PREPARED_XACT, SIFT_SKIP_QUARANTINED,
     SIFT_SKIP_STANDBY_LAG, SIFT_SKIP_STANDBY_STREAM, SIFT_WK_TBL_SETTLE,
 };
+pub(crate) use crate::agg_core::plan::SiftPmLeafArgs;
 use crate::guard::host_try;
-pub(crate) use crate::plan_pg_ffi::SiftPmLeafArgs;
 
 pub(crate) const ACCESS_SHARE_LOCK: i64 = 1;
 pub(crate) const ROW_EXCLUSIVE_LOCK: i64 = 3;
@@ -121,13 +121,13 @@ pub(crate) use crate::sys::crt::vis_dsm_ops::sift_dsm_code_id;
 #[inline]
 pub(crate) unsafe fn sift_dir_clear_order(snap: *const c_void, order: *mut c_int) -> c_int {
     // SAFETY: caller passes a valid `SiftDirSnapshot *` and writable `order` buffer.
-    unsafe { crate::r3_f1_ct_ffi::core_f1_live::sift_dir_clear_order(snap.cast(), order) }
+    unsafe { crate::f1::lane::live::sift_dir_clear_order(snap.cast(), order) }
 }
 
 #[inline]
 pub(crate) unsafe fn sift_dir_free(snap: *mut c_void) {
     // SAFETY: caller passes a valid `SiftDirSnapshot *` from `sift_dir_read`.
-    unsafe { crate::r3_f1_ct_ffi::core_f1_store_abi2::sift_dir_free(snap.cast()) }
+    unsafe { crate::f1::store::store_abi2::sift_dir_free(snap.cast()) }
 }
 
 pub(crate) type ShmemPtrs = [*mut c_void; 95];
@@ -145,7 +145,7 @@ pub(crate) fn pg_call(f: impl FnOnce() -> Result<(), SiftError>) {
     let body = |eb| crate::ffi_guard!(eb, { f() });
     // SAFETY: runs `f` under `ffi_guard!`, dropping all locals before any PG raise.
     unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call(ptr::null_mut(), body);
+        crate::f2::storage::common::pg_rs_call(ptr::null_mut(), body);
     }
 }
 
@@ -215,7 +215,7 @@ pub(crate) fn err_wrong_index(rel: *const c_void, suffix: &str) -> SiftError {
     let rn = leaf_q(2, rel, ptr::null(), 17) as usize as *const c_char;
     // SAFETY: PG relation name is a valid NUL-terminated C string.
     let rns = unsafe { core::ffi::CStr::from_ptr(rn) }.to_string_lossy();
-    crate::plan_pg_ffi::err_sqlstate(b"42809", format!("\"{rns}\" {suffix}"), "", "")
+    crate::agg_core::plan::err_sqlstate(b"42809", format!("\"{rns}\" {suffix}"), "", "")
 }
 
 pub(crate) fn init_bgw_signals_and_table(sig_die: i64) -> *mut c_void {

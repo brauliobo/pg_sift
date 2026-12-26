@@ -8,13 +8,13 @@ use std::collections::{HashMap, VecDeque};
 use sift_shm::RelFileLocator;
 
 use crate::guard::host_try;
-use crate::r3_tbl2_ffi::{XACT_EVENT_ABORT, XACT_EVENT_COMMIT, XACT_EVENT_PREPARE, tbl_pg_void};
 use crate::sys::crt::dispatch::sift_xact_touch;
 use crate::sys::shm::shm_tid::{
     SIFT_SHM_TID_LEASES, sift_shm_tid_lease_acquire, sift_shm_tid_lease_idle,
     sift_shm_tid_lease_release, sift_shm_tid_lease_set, sift_shm_tid_lease_wake,
     sift_shm_tid_unleased,
 };
+use crate::table::common::{XACT_EVENT_ABORT, XACT_EVENT_COMMIT, XACT_EVENT_PREPARE, tbl_pg_void};
 
 #[unsafe(no_mangle)]
 pub static sift_tbl_vm_idle_leases: AtomicI32 = AtomicI32::new(0);
@@ -118,7 +118,7 @@ thread_local! {
     static VM_LEASES: RefCell<VmLeaseState> = RefCell::new(VmLeaseState::new());
 }
 
-use crate::r3_tbl2_ffi::pg_leaf::vm::{
+use crate::table::pg_leaf::vm::{
     vml_cx_drop as sift_pg_vml_cx_drop, vml_ensure_hooks_try as sift_pg_vml_ensure_hooks_try,
     vml_inval_hits as sift_pg_vml_inval_hits, vml_is_active as sift_pg_vml_is_active,
     vml_is_temp_or_recovery as sift_pg_vml_is_temp_or_recovery,

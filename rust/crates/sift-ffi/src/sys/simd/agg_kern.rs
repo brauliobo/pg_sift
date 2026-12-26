@@ -412,7 +412,6 @@ pub(crate) unsafe fn upd_minmax_f64(mn: *mut f64, mx: *mut f64, g: usize, v: f64
     }
 }
 
-#[allow(dead_code)]
 #[allow(clippy::too_many_arguments)]
 #[inline(always)]
 pub(crate) unsafe fn mask_op_vec<V: Copy, A, const STEP: usize>(
@@ -454,7 +453,6 @@ pub(crate) unsafe fn mask_op_vec<V: Copy, A, const STEP: usize>(
     unsafe { mask_tail_finish(dst, a, b, c, w, n, andn, finish_pc(acc)) }
 }
 
-#[allow(dead_code)]
 #[allow(clippy::too_many_arguments)]
 #[inline(always)]
 pub(crate) unsafe fn mask_tail_finish(
@@ -516,7 +514,6 @@ pub(crate) unsafe fn call_in_set(
     }
 }
 
-#[allow(dead_code)]
 #[inline(always)]
 pub(crate) unsafe fn call_hash_i64_sel(
     h: *mut u64,
@@ -786,7 +783,6 @@ macro_rules! def_sbbf_slots {
         }
     };
 }
-#[allow(unused_imports)]
 pub(crate) use def_sbbf_slots;
 
 def_sbbf_slots!(
@@ -797,7 +793,6 @@ def_sbbf_slots!(
     crate::sys::simd::agg_kern_scalar::ak_hash_i64_sc
 );
 
-#[allow(dead_code)]
 const AGG_SCALAR_TABLE: SiftAggKernels = SiftAggKernels {
     mask_andn_del: ak_mask_andn_del_sc,
     mask_and: ak_mask_and_sc,

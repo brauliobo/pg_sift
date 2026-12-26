@@ -16,7 +16,7 @@ use super::{
     Q_WT_PACE_WORKER, Q_WT_SET_BULK_PAGES, Q_WT_SET_EXPECT, Q_WT_SPARE_TAKE, crt_call, crt_q,
     crt_q_bool, crt_q_ptr, crt_ret_ptr, crt_void,
 };
-use crate::r3_f2_pc_ffi::pg_rs_call_out;
+use crate::f2::storage::common::pg_rs_call_out;
 use crate::sys::crt::verify::CExtent;
 use crate::sys::crt::writer::{
     CExtentList, CStreamWriter, CWriteBytesFn, sift_rs_r3_bulk_trim_spare,

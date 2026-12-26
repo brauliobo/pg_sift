@@ -14,10 +14,10 @@ use sift_ht::lateral_driver::{
 };
 use sift_ht::lateral_plan::{LatQualIr, LatShapeIn, LatSideIr};
 
+use crate::agg_core::plan::join_abi::{CSiftAggJoinShape, CSiftAggLateralDim};
 use crate::guard::opt_slice;
-use crate::r3_apc_ffi::join_abi::{CSiftAggJoinShape, CSiftAggLateralDim};
 use crate::r3_apv_ffi::lateral_memo_ffi::{CLatDimPlan, CLatKeyedPlan};
-use crate::r3_core_ffi::host_cb::pg_op;
+use crate::sys::crt::host_cb::pg_op;
 
 use super::bounds::sift_agg_keyed_dim_may_raise;
 use super::keys_src::{CSiftAggKey, unique_index_on};

@@ -48,7 +48,7 @@ macro_rules! ile_pg_entry {
         // SAFETY: `_ile_out` is `Copy` (no `Drop`); all Rust `Drop` locals live
         // inside `_ile_cb` and drop before `pg_rs_call` can diverge into PG.
         unsafe {
-            $crate::r3_f2_pc_ffi::pg_rs_call(::core::ptr::null_mut(), _ile_cb);
+            $crate::f2::storage::common::pg_rs_call(::core::ptr::null_mut(), _ile_cb);
         }
         _ile_out
     }};

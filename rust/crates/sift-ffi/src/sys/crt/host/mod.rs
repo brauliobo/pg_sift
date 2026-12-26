@@ -70,21 +70,15 @@ impl Default for SiftCrtLeafArgs {
     }
 }
 
-#[allow(unused_imports)]
 pub(crate) use crate::abi::consts::{
-    ERRCODE_FEATURE_NOT_SUPPORTED, ERRCODE_INSUFFICIENT_PRIVILEGE, ERRCODE_NULL_NOT_ALLOWED,
-    ERRCODE_PROGRAM_LIMIT_EXCEEDED, ERRCODE_TRIGGER_VIOLATED, ERRCODE_UNDEFINED_FUNCTION,
-    ERRCODE_UNDEFINED_TABLE, ERRCODE_WRONG_OBJECT_TYPE, pg_sqlstate,
+    ERRCODE_INSUFFICIENT_PRIVILEGE, ERRCODE_NULL_NOT_ALLOWED, ERRCODE_PROGRAM_LIMIT_EXCEEDED,
+    ERRCODE_TRIGGER_VIOLATED, ERRCODE_UNDEFINED_TABLE, ERRCODE_WRONG_OBJECT_TYPE, pg_sqlstate,
 };
-#[allow(unused_imports)]
 pub(crate) use crate::pg::externs::{
-    sift_par_host_pfree, sift_r3_host_alloc_exact_cx, sift_r3_host_cache_create_child,
-    sift_r3_host_check_interrupts, sift_r3_host_mcxt_allocated, sift_r3_host_mcxt_chunk_ctx,
-    sift_r3_host_now_us, sift_r3_host_read_next_fxid, sift_r3_host_recovery_in_progress,
-    sift_r3_host_rel_name, sift_r3_host_rel_oid, sift_shm_host_backoff_no_cfi,
-    sift_shm_host_dsa_addr, sift_shm_host_dsa_alloc_nooom, sift_shm_host_dsa_alloc_zero_nooom,
-    sift_shm_host_dsa_free, sift_shm_host_lwlock_acq, sift_shm_host_lwlock_rel,
-    sift_shm_host_spin_lock, sift_shm_host_spin_unlock,
+    sift_par_host_pfree, sift_r3_host_alloc_exact_cx, sift_r3_host_check_interrupts,
+    sift_r3_host_now_us, sift_r3_host_recovery_in_progress, sift_r3_host_rel_name,
+    sift_r3_host_rel_oid, sift_shm_host_backoff_no_cfi, sift_shm_host_lwlock_acq,
+    sift_shm_host_lwlock_rel, sift_shm_host_spin_lock, sift_shm_host_spin_unlock,
 };
 
 unsafe extern "C" {
@@ -100,7 +94,6 @@ unsafe extern "C" {
         i0: i64,
     ) -> u64;
 }
-#[allow(unused_imports)]
 pub(crate) use crate::pg::externs::sift_fc_host_my_pid;
 
 pub(crate) use crate::sys::common::ERRCODE_OBJECT_NOT_IN_PREREQ;
@@ -199,7 +192,7 @@ pub(crate) unsafe fn crt_create_mcxt(
 ) -> *mut c_void {
     // SAFETY: creates PG MemoryContext under `pg_rs_call_out`.
     unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call_out(ptr::null_mut(), ptr::null_mut(), |out, eb| {
+        crate::f2::storage::common::pg_rs_call_out(ptr::null_mut(), ptr::null_mut(), |out, eb| {
             crt_ret_ptr(op, &[parent, name.cast_mut().cast()], &[], &[], out, eb)
         })
     }

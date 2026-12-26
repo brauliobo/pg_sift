@@ -11,7 +11,7 @@ const SIFT_NAN_ACC4: usize = 3;
 #[unsafe(no_mangle)]
 pub static sift_nan_next: [AtomicU8; SIFT_NAN_NOPS] = [const { AtomicU8::new(0) }; SIFT_NAN_NOPS];
 
-use crate::r3_core_ffi::core_entry_pg_ops::flip7_nan_probe_add as sift_flip7_nan_probe_add;
+use crate::sys::crt::entry_pg_ops::flip7_nan_probe_add as sift_flip7_nan_probe_add;
 
 /// Probes PostgreSQL's `float8pl`, `float4pl`, `float8_accum`, and `float4_accum`
 /// NaN propagation rules and populates `sift_nan_next`.

@@ -5,7 +5,7 @@ use super::{
     OP_HYB_SCAN_QUALS, OP_HYB_SINK_CALL, OP_MCXT_ALLOC_ZERO, OP_MCXT_CREATE_ALLOCSET, OP_PALLOC,
     Q_MCXT_DELETE, crt_q, crt_ret_bool, crt_ret_ptr, crt_void, set_invariant, sift_par_host_pfree,
 };
-use crate::flip6_planner::hybrid_sel_ffi::{
+use crate::agg_core::plan::hybrid_sel_ffi::{
     SiftGranuleSelC as CSiftGranuleSel, sift_granule_sel_compose,
 };
 use core::ffi::{c_int, c_void};
@@ -16,19 +16,19 @@ const SIFT_GSEL_ALL: u32 = 1;
 const SIFT_GSEL_SPARSE_SELECTED: u32 = 2;
 const SIFT_GSEL_SPARSE_EXCLUDED: u32 = 3;
 const SIFT_GSEL_DENSE_MIXED: u32 = 4;
-use crate::flip7_core_root::SIFT_OFFMASK_WORDS;
-use crate::flip7_core_root::tidbridge::{
+use crate::f2::storage::common::pg_rs_call_out;
+use crate::sys::crt::pg_rs_call;
+use crate::sys::root::SIFT_OFFMASK_WORDS;
+use crate::sys::root::tidbridge::{
     SIFT_TBR_COMPACT, SIFT_TBR_EXACT_QUALS, SIFT_TBR_EXACT_VIS, SIFT_TBR_HAS_HOT_CHAINS,
     SIFT_TBR_HAS_LOSSY, SIFT_TBR_HAS_ROWLOC, SIFT_TBR_HAS_SCORES, SiftTidBridge, SiftTidProbe,
     SiftTidRowLoc, sift_tidbridge_add_page_mask, sift_tidbridge_add_rowloc,
     sift_tidbridge_add_score, sift_tidbridge_add_tid, sift_tidbridge_bytes, sift_tidbridge_create,
     sift_tidbridge_reset,
 };
-use crate::flip7_core_root::tidbridge_probe::{
+use crate::sys::root::tidbridge_probe::{
     sift_tidbridge_finalize, sift_tidbridge_probe_tid, sift_tidbridge_probe_vec,
 };
-use crate::r3_f2_pc_ffi::pg_rs_call_out;
-use crate::sys::crt::pg_rs_call;
 
 // =========================================================================
 // Hybrid Scan Driver (replaces `src/host_pg/hybrid_driver.c` 100% in Rust)

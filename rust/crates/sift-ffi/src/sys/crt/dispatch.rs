@@ -1,6 +1,6 @@
 //! Rust cutover of `src/core/dispatch.c` (xact/subxact 128-bit listener registry, syscache multiplexer, plain-relation 256-slot cache).
 
-use crate::f2c_preagg_derived_ffi::pdl_pg::derived_am::sift_derived_flush_requests;
+use crate::f2::preagg::pdl_pg::derived_am::sift_derived_flush_requests;
 pub(crate) use crate::sys::crt::host::worker_par::{
     sift_r3_host_is_xact_state, sift_r3_host_register_syscache_cb, sift_r3_host_rel_is_plain_slow,
     sift_r3_host_stmt_start_ts,

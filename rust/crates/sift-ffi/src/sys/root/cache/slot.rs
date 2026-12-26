@@ -92,7 +92,7 @@ pub struct SiftRegistryLink {
     pub value: *mut c_void,
 }
 
-use crate::r3_core_ffi::core_entry_pg_ops::{
+use crate::sys::crt::entry_pg_ops::{
     flip7_cache_cx_bytes as sift_flip7_cache_cx_bytes,
     flip7_cache_delete_context as sift_flip7_cache_delete_context,
     flip7_cache_root_context as sift_flip7_cache_root_context,

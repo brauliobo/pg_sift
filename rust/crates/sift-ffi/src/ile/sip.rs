@@ -8,16 +8,16 @@ use core::ptr;
 use sift_abi::pg::{INT2OID, INT8OID, TEXTOID, TIMESTAMPOID, TIMESTAMPTZOID, UUIDOID, VARCHAROID};
 use sift_host::SiftError;
 
-use crate::agg_exec_f2_ffi::sip::sift_sip_insert_hash;
-use crate::guard::{host_try, opt_slice};
-use crate::ile_pg_entry;
-use crate::r3_agv_ffi::sip::{
+use crate::agg_core::exec::sip::sift_sip_insert_hash;
+use crate::agg_core::exec::sip::{
     CSiftAggBatch, CSiftAggSource, CSiftSipStats, sift_agg_sip_add_key, sift_agg_sip_finish,
     sift_agg_sip_start, sift_rs_agg_sip_wrap, sift_rs_sip_dsm_layout, sift_rs_sip_flush_stats,
     sift_rs_sip_load_totals, sift_rs_sip_next_active_row,
 };
-use crate::r3_f1_ws_ffi::abi::SiftParPlanC;
-use crate::r3_f1_ws_ffi::abi_src::{SiftAggInColC, SiftAggInputC};
+use crate::f1::abi::src::{SiftAggInColC, SiftAggInputC};
+use crate::f1::abi::ws::SiftParPlanC;
+use crate::guard::{host_try, opt_slice};
+use crate::ile_pg_entry;
 
 use super::pg_leaf::{
     get_base_type, ile_op, ile_op_bool, ile_op_ptr, ile_op_raw, list_nth, list_nth_int,
@@ -27,9 +27,7 @@ use super::sip_plan::{sift_agg_sip_begin_attrs, sip_add_key_col_impl, sip_covere
 use super::util::{rel_par_plan_impl, sift_agg_rel_open};
 use crate::abi::consts::{SIFT_SIP_PRIV_DIM_QUALS, SIFT_SIP_PRIV_FACT_QUALS, UUID_LEN};
 
-#[allow(unused_imports)]
 use crate::abi::consts::SIFT_SBBF_BLOCK_BYTES;
-#[allow(unused_imports)]
 use crate::abi::consts::SIFT_SIP_HDR_BYTES;
 
 #[repr(C)]
@@ -45,7 +43,7 @@ struct CSipParDsm {
     counters: [u64; 4],
 }
 
-use crate::f2e_f2agg_ffi::agg_source_batch::bridge::CSiftSourceParState;
+use crate::f2::agg::scan::batch::bridge::CSiftSourceParState;
 
 #[inline]
 fn empty_par_state() -> CSiftSourceParState {

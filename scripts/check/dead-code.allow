@@ -151,10 +151,8 @@ SIFT_XI_OPT	post-Rust-cutover C ABI / in-flight symbol (src/core/explain.h)
 SIFT_XS_ADD	post-Rust-cutover C ABI / in-flight symbol (src/col/f2/scope/xstats.h)
 SIFT_XS_MASK	post-Rust-cutover C ABI / in-flight symbol (src/col/f2/scope/xstats.h)
 SIFT_XS_WHY	post-Rust-cutover C ABI / in-flight symbol (src/col/f2/scope/xstats.h)
-SR_DIST_UNIQUE	post-Rust-cutover C ABI / in-flight symbol (src/agg/plan/shared_reduce_int.h)
 SiftAggProjSeek	post-Rust-cutover C ABI / in-flight symbol (src/col/f2/agg/proj/seek.h)
 SiftAggStreamRun	post-Rust-cutover C ABI / in-flight symbol (src/agg/stream.h)
-SiftAggTestStreams	post-Rust-cutover C ABI / in-flight symbol (src/agg/unnest/exists.h)
 SiftBuildRun	post-Rust-cutover C ABI / in-flight symbol (src/bm25/build/int.h)
 SiftDeferredFence	post-Rust-cutover C ABI / in-flight symbol (src/agg/plan/cte_read_int.h)
 SiftF2rsBelow	post-Rust-cutover C ABI / in-flight symbol (src/col/f2/tail_relocate.h)
@@ -514,14 +512,8 @@ sift_winx_is_var	post-Rust-cutover C ABI / in-flight symbol (src/agg/win/datebin
 sift_winx_var_kind	post-Rust-cutover C ABI / in-flight symbol (src/agg/win/datebin.h)
 sift_zone_has_int_range	post-Rust-cutover C ABI / in-flight symbol (src/col/granule/granule.h)
 src/agg/unnest/array_len.h	C-ABI mirror reference header retained after Rust cutover
-src/bm25/deadkeys.h	C-ABI mirror reference header retained after Rust cutover
 src/bm25/runs/int.h	C-ABI mirror reference header retained after Rust cutover
 src/bm25/wbuf_int.h	C-ABI mirror reference header retained after Rust cutover
-src/bm25/wmemo.h	C-ABI mirror reference header retained after Rust cutover
-src/col/f1/test/int.h	C-ABI mirror reference header retained after Rust cutover
-src/col/f1_engine/store_ops_rollup.h	C-ABI mirror reference header retained after Rust cutover
-src/col/granule/part/write_stream.h	C-ABI mirror reference header retained after Rust cutover
-src/core/visibility/snapkey.h	C-ABI mirror reference header retained after Rust cutover
 string_bucket	post-Rust-cutover C ABI / in-flight symbol (src/col/f2/scope/map_dispatch.h)
 tbl_col_format	post-Rust-cutover C ABI / in-flight symbol (src/table/f1/seg_int.h)
 two_preagg_can_bail	post-Rust-cutover C ABI / in-flight symbol (src/col/f2/agg/two_preagg_int.h)

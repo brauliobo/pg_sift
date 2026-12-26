@@ -3,28 +3,20 @@
 
 use core::ffi::{c_char, c_int, c_long, c_void};
 
-#[allow(unused_imports)]
 pub(crate) use crate::abi::consts::{
     ACCESS_EXCLUSIVE_LOCK, ACCESS_SHARE_LOCK, B_AUTOVAC_WORKER, B_BACKEND, BTREE_AM_OID,
-    BUFFER_LOCK_EXCLUSIVE, BUFFER_LOCK_SHARE, BUFFER_LOCK_UNLOCK, DEPENDENCY_NORMAL,
-    EXCLUSIVE_LOCK, GUC_DISALLOW_IN_AUTO_FILE, GUC_DISALLOW_IN_FILE, GUC_NO_RESET,
-    GUC_NO_RESET_ALL, GUC_NO_SHOW_ALL, GUC_NOT_IN_SAMPLE, GUC_UNIT_KB, GUC_UNIT_MS,
-    INDEX_RELATION_ID, INT8ARRAYOID, MAX_KILOBYTES, NO_LOCK, OAT_DROP, OAT_POST_ALTER,
-    OAT_POST_CREATE, PERFORM_DELETION_CONCURRENTLY, PGC_S_OVERRIDE, PGC_SIGHUP, PGC_SUSET,
-    PGC_USERSET, RELATION_RELATION_ID, ROW_EXCLUSIVE_LOCK, SHARE_LOCK, SHARE_UPDATE_EXCLUSIVE_LOCK,
-    SIFT_BGW_BUILD_OFFSET, SIFT_CHECK_WHOLE, SIFT_DSM_CODE_ID_BYTES, SPI_OK_SELECT,
-    SUBXACT_EVENT_ABORT_SUB, SUBXACT_EVENT_COMMIT_SUB, XACT_EVENT_ABORT, XACT_EVENT_COMMIT,
-    XACT_EVENT_PARALLEL_ABORT, XACT_EVENT_PARALLEL_COMMIT, XACT_EVENT_PRE_COMMIT,
-    XACT_EVENT_PRE_PREPARE, XACT_EVENT_PREPARE,
+    BUFFER_LOCK_UNLOCK, DEPENDENCY_NORMAL, EXCLUSIVE_LOCK, GUC_DISALLOW_IN_AUTO_FILE,
+    GUC_DISALLOW_IN_FILE, GUC_NO_RESET, GUC_NO_RESET_ALL, GUC_NO_SHOW_ALL, GUC_NOT_IN_SAMPLE,
+    GUC_UNIT_KB, GUC_UNIT_MS, INDEX_RELATION_ID, INT8ARRAYOID, MAX_KILOBYTES, NO_LOCK, OAT_DROP,
+    OAT_POST_ALTER, OAT_POST_CREATE, PERFORM_DELETION_CONCURRENTLY, PGC_S_OVERRIDE, PGC_SIGHUP,
+    PGC_SUSET, PGC_USERSET, RELATION_RELATION_ID, ROW_EXCLUSIVE_LOCK, SHARE_LOCK,
+    SHARE_UPDATE_EXCLUSIVE_LOCK, SIFT_BGW_BUILD_OFFSET, SIFT_CHECK_WHOLE, SIFT_DSM_CODE_ID_BYTES,
+    SPI_OK_SELECT, SUBXACT_EVENT_ABORT_SUB, SUBXACT_EVENT_COMMIT_SUB, XACT_EVENT_ABORT,
+    XACT_EVENT_COMMIT, XACT_EVENT_PARALLEL_ABORT, XACT_EVENT_PARALLEL_COMMIT,
+    XACT_EVENT_PRE_COMMIT, XACT_EVENT_PRE_PREPARE, XACT_EVENT_PREPARE,
 };
-#[allow(unused_imports)]
-pub(crate) use crate::abi::pg_types::{
-    CBufferUsageHead, CErrorDataHead, CMallinfo2, CRelFileLocator, CRusage, CWalUsageHead,
-    PgExitCb, PgSubXactCb, PgSyscacheCb, PgXactCb,
-};
-#[allow(unused_imports)]
-pub(crate) use crate::abi::sift_types::{CSiftCatalog, CSiftMaintOptions};
-#[allow(unused_imports)]
+pub(crate) use crate::abi::pg_types::{CErrorDataHead, CRusage};
+pub(crate) use crate::abi::sift_types::CSiftMaintOptions;
 pub(crate) use crate::pg::externs::{
     BarrierAttach, BarrierDetach, BarrierInit, BufFileClose, CacheMemoryContext,
     CacheRegisterSyscacheCallback, CommandCounterIncrement, ConditionVariableBroadcast,
@@ -42,13 +34,12 @@ pub(crate) use crate::pg::externs::{
     QueryCancelHoldoffCount, QueryCancelPending, RegisterSubXactCallback, RegisterXactCallback,
     RelationClose, ReleaseBuffer, ResourceOwnerDelete, ResourceOwnerRelease, SetConfigOption,
     SharedInvalidMessageCounter, TerminateBackgroundWorker, TopMemoryContext,
-    TopTransactionContext, TransactionIdDidAbort, TransactionIdDidCommit,
-    TransactionIdIsCurrentTransactionId, TransactionIdIsInProgress, UnlockPage,
-    UnlockRelationForExtension, UnlockReleaseBuffer, WaitEventExtensionNew,
-    WaitForBackgroundWorkerShutdown, XidInMVCCSnapshot, appendBinaryStringInfo,
-    autovacuum_work_mem, before_shmem_exit, bms_next_member, dsa_detach, dsa_get_total_size,
-    effective_io_concurrency, error_context_stack, get_am_name, get_database_name,
-    get_element_type, get_func_name, get_hash_memory_limit, get_namespace_name,
+    TopTransactionContext, TransactionIdDidCommit, TransactionIdIsCurrentTransactionId,
+    TransactionIdIsInProgress, UnlockPage, UnlockRelationForExtension, UnlockReleaseBuffer,
+    WaitEventExtensionNew, WaitForBackgroundWorkerShutdown, XidInMVCCSnapshot,
+    appendBinaryStringInfo, autovacuum_work_mem, before_shmem_exit, bms_next_member, dsa_detach,
+    dsa_get_total_size, effective_io_concurrency, error_context_stack, get_am_name,
+    get_database_name, get_element_type, get_func_name, get_hash_memory_limit, get_namespace_name,
     get_op_opfamily_strategy, get_opclass_family, get_rel_name, get_rel_namespace, get_rel_relkind,
     getrusage, has_privs_of_role, hash_bytes, hash_destroy, index_close, initStringInfo,
     io_combine_limit, maintenance_work_mem, max_parallel_workers, max_parallel_workers_per_gather,
@@ -352,7 +343,6 @@ unsafe extern "C" {
     pub(crate) static mut sift_r3_session_build_val: *mut c_char;
     pub(crate) static mut sift_r3_before_hooks: CR3Hooks;
     pub(crate) static mut sift_r3_sift_hooks: CR3Hooks;
-    pub(crate) static mut sift_r3_plan_bypass: bool;
     pub(crate) static mut sift_shared_cache_kb: c_int;
     pub(crate) static mut sift_max_server_memory_usage: c_int;
     #[cfg(feature = "testing")]
@@ -405,18 +395,17 @@ unsafe extern "C" {
     #[cfg(feature = "testing")]
     pub(crate) static mut sift_test_segfmt: c_int;
 }
-#[allow(unused_imports)]
 pub(crate) use crate::pg::externs::sift_tbl_is_table;
 
 pub(crate) use crate::f1::track::b2_drop_worker::{sift_col_track_dropping, sift_col_track_init};
 
+pub(crate) use crate::f1::lane::write::sift_lane_alter_refuse;
 pub(crate) use crate::f2::preagg::derived_maint_api::maint_step::sift_derived_wants_restart;
 pub(crate) use crate::f2::preagg::pdl_pg::derived_am::{
     sift_derived_allows_async_refresh, sift_derived_options_async_refresh,
 };
 pub(crate) use crate::f2::preagg::pdl_pg::derived_bind::sift_am_oid_is_derived;
 pub(crate) use crate::f2::preagg::pdl_pg::lookup_core::sift_list_lookup_reset;
-pub(crate) use crate::r3_f1_ct_ffi::core_f1_lane_write::sift_lane_alter_refuse;
 pub(crate) use crate::sys::crt::entry_pg_ops_ext::{sift_catalog, sift_catalog_absent};
 pub(crate) use crate::sys::crt::vis_dsm_ops::{sift_dsm_code_id, sift_tranche_shared};
 pub(crate) use crate::sys::csys::dsmreg_entry::sift_dsm_try;

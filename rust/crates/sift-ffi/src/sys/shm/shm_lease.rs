@@ -911,7 +911,7 @@ pub unsafe extern "C" fn sift_lease_retired_drain(
 unsafe fn sift_fsm_note_orphans(loc: *const RelFileLocator) {
     // SAFETY: `RelFileLocator` and `CRelFileLocator` have identical 12-byte C layout.
     unsafe {
-        crate::f2_fsm_manifest_ffi::fsm_rt_sweep::sift_fsm_note_orphans(
+        crate::f2::manifest::legacy_fsm::fsm_rt_sweep::sift_fsm_note_orphans(
             loc.cast::<crate::sys::crt::CRelFileLocator>(),
         );
     }

@@ -4,6 +4,7 @@
 //! bare boolean Vars/NOT) the columnar store evaluates exactly without heap
 //! recheck.
 
+use crate::abi::consts::BT_EQUAL_STRATEGY;
 use crate::st_try;
 pub(crate) use crate::sys::crt::host::store_host::{
     sift_qual_host_bool_qual, sift_qual_host_clause_kind, sift_qual_host_col_info,
@@ -31,11 +32,8 @@ use sift_abi::pg::TIMESTAMPTZOID;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
-#[allow(unused_imports)]
-use crate::abi::consts::BT_LESS_STRATEGY;
-const BT_EQUAL_STRATEGY: c_int = 3;
-#[allow(unused_imports)]
 use crate::abi::consts::BT_GREATER_STRATEGY;
+use crate::abi::consts::BT_LESS_STRATEGY;
 
 const QUAL_KIND_VAR_OR_BOOL: u32 = 1;
 const QUAL_KIND_OPEXPR: u32 = 2;
@@ -253,7 +251,7 @@ fn table_compare(
             ltype,
             info.scale,
             r,
-            strat == BT_EQUAL_STRATEGY,
+            strat == BT_EQUAL_STRATEGY as c_int,
             &mut exact,
             err,
         )
@@ -307,7 +305,7 @@ fn table_in_list(
     // SAFETY: reads scale and opfamily for `att`.
     unsafe { sift_qual_host_col_info(schema, att, &mut info) };
     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    if unsafe { sift_qual_host_op_strategy(opno, info.opfamily) } != BT_EQUAL_STRATEGY {
+    if unsafe { sift_qual_host_op_strategy(opno, info.opfamily) } != BT_EQUAL_STRATEGY as c_int {
         return SiftStatus::Ok;
     }
 

@@ -27,15 +27,10 @@ pub use crate::abi::consts::{
 use sift_abi::{SiftErrBuf, SiftStatus};
 
 pub const SIFT_API_BM25: u32 = 0;
-#[allow(unused_imports)]
 pub use crate::abi::consts::SIFT_API_COL;
-#[allow(unused_imports)]
 pub use crate::abi::consts::SIFT_API_PROJ;
-#[allow(unused_imports)]
-pub use crate::abi::consts::SIFT_API_TABLE;
-pub const SIFT_API_PREAGG: u32 = 4;
-#[allow(unused_imports)]
 pub use crate::abi::consts::SIFT_API_SCOPE;
+pub use crate::abi::consts::SIFT_API_TABLE;
 
 pub const SIFT_SHRINK_OPEN: u16 = 0;
 pub const SIFT_COL_FORMAT_MIN_READ: i32 = 3;

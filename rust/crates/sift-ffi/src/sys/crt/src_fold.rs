@@ -8,7 +8,7 @@ use sift_col_am::src_fold::{FoldRaiseKind, SrcFoldState, VEC_WORDS};
 use sift_host::SiftError;
 
 use super::host_cb::{PgHost, PgOpCb};
-use crate::agg_exec_f2_ffi::{CSiftBatchSel, CSiftVec};
+use crate::agg_core::exec::{CSiftBatchSel, CSiftVec};
 use crate::ffi_guard;
 use crate::guard::opt_slice;
 

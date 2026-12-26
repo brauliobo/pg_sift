@@ -39,10 +39,8 @@ use crate::sys::runtime::shm_par::{
 
 pub const SIFT_PAR_RING_MAX: usize = 512;
 const _: () = assert!(SIFT_PAR_RING_MAX == 2 * SIFT_PAR_MAX_THREADS);
-pub const SIFT_PAR_MODE_RANGE: u32 = 0;
 pub const SIFT_PAR_MODE_RING: u32 = 1;
 
-#[allow(unused_imports)]
 use crate::abi::consts::SIFT_ERR_SERIAL;
 const SIFT_ERR_WORK_MEM: u32 = 8;
 

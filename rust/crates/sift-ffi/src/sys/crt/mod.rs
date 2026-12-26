@@ -14,11 +14,10 @@ macro_rules! st_try {
 }
 pub(crate) use st_try;
 
+pub(crate) use crate::f2::storage::common::pg_rs_call;
 pub(crate) use crate::pg::externs::{
     sift_r3_host_check_interrupts, sift_r3_host_now_us, sift_r3_host_rel_name, sift_r3_host_rel_oid,
 };
-pub(crate) use crate::r3_f2_pc_ffi::pg_rs_call;
-#[allow(unused_imports)]
 pub use crate::sys::common::{
     BLCKSZ, CFullTransactionId, CLockRelId, CRelFileLocator, FIRST_NORMAL_TXID,
     INVALID_BLOCK_NUMBER, INVALID_OID, INVALID_TXID, MAX_BLOCK_NUMBER, copy_cstr, copy_cstr_u8,
@@ -47,7 +46,6 @@ pub mod memtrack;
 pub mod memtrack_telemetry;
 pub mod meta_peek;
 pub mod misc;
-pub mod morsel_test;
 pub mod ops_inspect;
 pub mod osa_order;
 pub mod parbuild;

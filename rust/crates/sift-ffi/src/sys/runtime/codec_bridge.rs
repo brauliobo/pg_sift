@@ -9,11 +9,11 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 
 use crate::c_host::{sift_host_alloc, sift_host_free, sift_host_stringinfo_append};
 use crate::codec_policy::SiftCcPolicy;
-use crate::flip3_f2_storage::codec_blob_ffi::{
+use crate::f2::storage::codec::blob::{
     CSiftCcScan, sift_rs_cc_decode_bits, sift_rs_cc_decode_strs_into, sift_rs_cc_encode_bits,
     sift_rs_cc_encode_strs, sift_rs_cc_strs_bytes,
 };
-use crate::flip3_f2_storage::codec_ffi::{
+use crate::f2::storage::codec::core::{
     CSiftCcInfo, sift_rs_cc_buf_free, sift_rs_cc_decode, sift_rs_cc_decode_f8,
     sift_rs_cc_decode_head, sift_rs_cc_decode_off32, sift_rs_cc_decode_range,
     sift_rs_cc_decode_sel, sift_rs_cc_decode_u32, sift_rs_cc_drop, sift_rs_cc_encode,

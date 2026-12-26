@@ -13,13 +13,13 @@ use core::ptr;
 use sift_abi::pg::BTEQUAL_STRATEGY_NUMBER;
 use sift_host::SiftError;
 
-use crate::ile_pg_entry;
-use crate::r3_aex_ffi::agg_abi::CSiftAggExt;
-use crate::r3_agv_ffi::keys_src::{
+use crate::agg_core::exec::keys_src::{
     sift_rs_dim_key_path_cost, sift_rs_dim_sample_cutoff, sift_rs_dim_sample_params,
 };
-use crate::r3_apc_ffi::join_abi::{CSiftAggJoinDim, CSiftAggJoinShape};
-use crate::r3_core_ffi::host_cb::pg_op;
+use crate::agg_core::plan::join_abi::{CSiftAggJoinDim, CSiftAggJoinShape};
+use crate::ile_pg_entry;
+use crate::r3_aex_ffi::agg_abi::CSiftAggExt;
+use crate::sys::crt::host_cb::pg_op;
 
 use super::pg_leaf::{
     TAG_ALT_SUBPLAN, TAG_BITMAP_HEAP_PATH, TAG_INDEX_ONLY_SCAN, TAG_INDEX_PATH, TAG_INDEX_SCAN,

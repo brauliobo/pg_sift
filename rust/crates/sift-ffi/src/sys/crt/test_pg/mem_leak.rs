@@ -9,7 +9,7 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_col_am::memtrack_telemetry::{assert_limit_bytes, classify_leak_kind};
 
 use crate::abi::consts::ERRCODE_INTERNAL_ERROR;
-use crate::r3_f1_ct_ffi::f1_host::{PG_ELEVEL_ERROR, PG_ELEVEL_LOG, raise_ereport, switch_mcxt};
+use crate::f1::store::host::{PG_ELEVEL_ERROR, PG_ELEVEL_LOG, raise_ereport, switch_mcxt};
 use crate::sys::crt::memtrack::sift_mem_end;
 use crate::sys::crt::memtrack_telemetry::{
     sift_rs_memt_begin, sift_rs_memt_dump_kinds, sift_rs_memt_dump_trace, sift_rs_memt_kinds_add,

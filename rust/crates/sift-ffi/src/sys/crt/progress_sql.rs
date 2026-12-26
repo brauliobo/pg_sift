@@ -1,13 +1,13 @@
 //! Rust cutover of `src/core/progress_sql.c` (aggregation, reason-mask formatting, notice formatting, reading classification).
 
-use crate::flip7_core_root::format_ux::sift_fmt_bytes;
-use crate::flip7_core_root::format_ux::sift_fmt_count;
-use crate::flip7_core_root::format_ux::sift_fmt_duration;
 pub(crate) use crate::sys::crt::host::cache_prog::{
     sift_r3_host_prog_am_op, sift_r3_host_prog_emit_notice, sift_r3_host_prog_notices_enabled,
     sift_r3_host_prog_phase_op,
 };
 use crate::sys::crt::worker::sift_job_name;
+use crate::sys::root::format_ux::sift_fmt_bytes;
+use crate::sys::root::format_ux::sift_fmt_count;
+use crate::sys::root::format_ux::sift_fmt_duration;
 use core::ffi::c_char;
 
 use super::progress::{

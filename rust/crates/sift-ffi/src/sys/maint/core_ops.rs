@@ -9,13 +9,11 @@ use core::sync::atomic::{AtomicI64, Ordering};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
-use crate::f1_tbl_dml_ffi::f1_maint_orch::{
-    sift_tbl_bulk_load_pending, sift_tbl_bulk_load_publish,
-};
+use crate::f1::dml::maint_orch::{sift_tbl_bulk_load_pending, sift_tbl_bulk_load_publish};
+use crate::f1::store::types::{CSiftExtent, CSiftSegEntry};
 use crate::r3_ajsp_ffi::maint_orch::DirSnapInfo;
 use crate::r3_ajsp_ffi::maint_orch_ext::{sift_rs_maint_count_sealed, sift_rs_maint_room_segments};
 use crate::r3_ajsp_ffi::maint_step::{sift_rs_maint_f1_in_backoff, sift_rs_maint_f1_retry_at};
-use crate::r3_f1_ct_ffi::{CSiftExtent, CSiftSegEntry};
 use crate::sys::crt::errctx_extlock::{sift_errctx_pop, sift_errctx_push};
 use crate::sys::crt::progress_ops::sift_progress_end;
 

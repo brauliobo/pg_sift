@@ -32,7 +32,7 @@ pub(crate) struct PgSnapFields {
     pub(crate) subxip: *const u32,
 }
 
-use crate::r3_core_ffi::core_entry_pg_ops::flip7_pg_snap_read as sift_flip7_pg_snap_read;
+use crate::sys::crt::entry_pg_ops::flip7_pg_snap_read as sift_flip7_pg_snap_read;
 
 #[inline]
 fn snap_nsub(f: &PgSnapFields) -> u32 {

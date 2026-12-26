@@ -99,7 +99,6 @@ pub struct SiftBm25Kernels {
 }
 
 /// Row `m`: for each bit `j` in `0..8`, its rank among set bits of `m` (`0x80` if clear).
-#[allow(dead_code)]
 pub(crate) const LUT_EXPAND: [[u8; 8]; 256] = {
     let mut table = [[0x80u8; 8]; 256];
     let mut m = 0usize;
@@ -119,7 +118,6 @@ pub(crate) const LUT_EXPAND: [[u8; 8]; 256] = {
 };
 
 /// Row `m`: `table[m][j]` is the bit index of the `j`-th set bit of `m` (`0` past last).
-#[allow(dead_code)]
 pub(crate) const LUT_COMPRESS: [[u8; 8]; 256] = {
     let mut table = [[0u8; 8]; 256];
     let mut m = 0usize;
@@ -139,7 +137,6 @@ pub(crate) const LUT_COMPRESS: [[u8; 8]; 256] = {
 };
 
 /// PSHUFB control shifting u16 lanes down by row index.
-#[allow(dead_code)]
 pub(crate) const LUT_SHIFT16: [[u8; 16]; 8] = {
     let mut table = [[0x80u8; 16]; 8];
     let mut sh = 0usize;
@@ -167,7 +164,6 @@ pub(crate) unsafe fn ld64(p: *const u8) -> u64 {
     unsafe { ptr::read_unaligned(p.cast::<u64>()) }
 }
 
-#[allow(dead_code)]
 #[inline(always)]
 pub(crate) unsafe fn bits64(p: *const u8, pos: u64) -> u64 {
     // SAFETY: caller guarantees 9 readable bytes starting at `p + (pos >> 3)`.
@@ -548,7 +544,6 @@ pub(crate) unsafe extern "C" fn attr_mask_scalar_rs(
     }
 }
 
-#[allow(dead_code)]
 const BM25_TABLE_SCALAR: SiftBm25Kernels = SiftBm25Kernels {
     expand: expand_scalar_rs,
     tf_decode: tf_decode_scalar_rs,

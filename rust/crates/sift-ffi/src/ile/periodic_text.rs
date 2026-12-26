@@ -16,19 +16,19 @@ use sift_abi::pg::{TEXTOID, TIMESTAMPOID, TIMESTAMPTZOID};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::guard::host_try;
-use crate::ile_pg_entry;
-use crate::r3_aex_ffi::agg_abi::CSiftAggSpec;
-use crate::r3_agv_ffi::periodic::{
+use crate::agg_core::exec::periodic::{
     CSiftAggRange, CSiftAggRangeSet, PeriodicHostOps, sift_rs_periodic_field_window,
     sift_rs_periodic_span_ok, sift_rs_periodic_to_char_window, sift_rs_periodic_windows_ranges,
 };
-use crate::r3_agv_ffi::text::{
+use crate::agg_core::exec::text::{
     CSiftPageMatch, sift_rs_agg_search_key_first_cmp, sift_rs_text_recheck_page,
     sift_rs_text_union_pick,
 };
-use crate::r3_core_ffi::host_cb::pg_op;
-use crate::r3_f1_ws_ffi::abi_src::SiftAggInputC;
+use crate::f1::abi::src::SiftAggInputC;
+use crate::guard::host_try;
+use crate::ile_pg_entry;
+use crate::r3_aex_ffi::agg_abi::CSiftAggSpec;
+use crate::sys::crt::host_cb::pg_op;
 
 use super::pg_leaf::{
     TAG_BOOLEXPR, TAG_CONST, TAG_FUNCEXPR, TAG_NULLTEST, TAG_OPEXPR, TAG_PARAM, TAG_VAR,
@@ -39,7 +39,6 @@ use super::util::{sift_agg_rel_card_leaf, sift_agg_rel_card_view};
 
 const F_TO_CHAR_TIMESTAMPTZ_TEXT: u32 = 1770;
 const F_TO_CHAR_TIMESTAMP_TEXT: u32 = 2049;
-#[allow(unused_imports)]
 use crate::abi::consts::BT_EQUAL_STRATEGY;
 const SIFT_BIND_SCORE: u64 = 0x01;
 
@@ -493,7 +492,7 @@ pub unsafe extern "C" fn sift_agg_search_key_first(
     postings: f64,
 ) -> bool {
     ile_pg_entry!(false, {
-        if crate::r3_agv_ffi::misc::sift_agg_force.load(core::sync::atomic::Ordering::Relaxed) {
+        if crate::agg_core::exec::misc::sift_agg_force.load(core::sync::atomic::Ordering::Relaxed) {
             return Ok(false);
         }
         let rw = ile_op_raw(204, &[ptr_u64(rel)])?;

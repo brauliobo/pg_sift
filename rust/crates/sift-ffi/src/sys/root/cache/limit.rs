@@ -5,7 +5,7 @@ use std::sync::OnceLock;
 
 const CACHE_AUTO_MIN_KB: u64 = 256;
 
-use crate::r3_core_ffi::core_entry_pg_ops::flip7_sysconf_ram_bytes as sift_flip7_sysconf_ram_bytes;
+use crate::sys::crt::entry_pg_ops::flip7_sysconf_ram_bytes as sift_flip7_sysconf_ram_bytes;
 
 #[cfg(target_os = "linux")]
 fn read_cgroup_mem_limit(path: &str) -> u64 {

@@ -13,7 +13,6 @@ bm25/bitmap/kern.h
 bm25/bridge/host_try.h
 bm25/bridge/int.h
 bm25/bridge/postw_int.h
-bm25/deadkeys.h
 bm25/dict/dict.h
 bm25/dict/fst.h
 bm25/dict/fst_int.h
@@ -34,7 +33,6 @@ bm25/runs_int.h
 bm25/segment/int.h
 bm25/segment/segment.h
 bm25/wbuf.h
-bm25/wmemo.h
 core/alloc_simd.h
 core/bounds.h
 core/bounds_gen.h

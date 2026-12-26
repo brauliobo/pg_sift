@@ -208,7 +208,6 @@ pub(crate) unsafe fn colk_lut_sc<T: Copy>(
     unsafe { zero_pad_bits(bits, n) };
 }
 
-#[allow(dead_code)]
 #[allow(clippy::too_many_arguments)]
 #[inline(always)]
 pub(crate) unsafe fn str_contains_finish(
@@ -260,7 +259,6 @@ pub(crate) unsafe fn call_zone_notnull(
     }
 }
 
-#[allow(dead_code)]
 #[inline(always)]
 pub(crate) unsafe fn expand_parents_vec<V: Copy, const STEP: usize>(
     end: *const u32,
@@ -283,7 +281,6 @@ pub(crate) unsafe fn expand_parents_vec<V: Copy, const STEP: usize>(
     }
 }
 
-#[allow(dead_code)]
 #[allow(clippy::too_many_arguments)]
 #[inline(always)]
 pub(crate) unsafe fn str_contains_vec<const W: usize>(
@@ -339,7 +336,6 @@ pub(crate) unsafe fn str_contains_vec<const W: usize>(
     }
 }
 
-#[allow(dead_code)]
 #[inline(always)]
 pub(crate) unsafe fn anc_match_vec<T: Copy, const STEP: usize>(
     a: *const T,

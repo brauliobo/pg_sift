@@ -9,11 +9,8 @@ use sift_shm::RelFileLocator;
 
 const FAST_PER_PROC: usize = 128;
 const FAST_WORDS: usize = FAST_PER_PROC / 64;
-#[allow(unused_imports)]
 use crate::abi::consts::SIFT_ESC_STRIPES;
-#[allow(unused_imports)]
 use crate::abi::consts::SIFT_FAST_SHARDS;
-#[allow(unused_imports)]
 use crate::abi::consts::SIFT_LOCK_PART_ESC_SLOTS;
 
 #[repr(C)]
@@ -628,7 +625,7 @@ use crate::abi::consts::SIFT_ESC_PART_ALL;
 use crate::pg::externs::{
     sift_shm_host_backoff_no_cfi, sift_shm_host_lwlock_acq, sift_shm_host_lwlock_rel,
 };
-use crate::r3_tbl2_ffi::pg_leaf::lock::{
+use crate::table::pg_leaf::lock::{
     fi_coarse_conflicts as sift_fi_host_coarse_conflicts,
     fi_esc_buckets_default as sift_fi_host_esc_buckets_default,
     fi_get_top_xid as sift_fi_host_get_top_xid,

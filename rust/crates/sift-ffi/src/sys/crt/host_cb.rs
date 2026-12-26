@@ -18,21 +18,6 @@ pub type PgOpCb = unsafe extern "C" fn(
     err: *mut SiftErrBuf,
 ) -> SiftStatus;
 
-/// `SIFT_HOST_TRY`-guarded host callback taking two node slices.
-pub type PgSliceCb = unsafe extern "C" fn(
-    ctx: *mut c_void,
-    op: u32,
-    a: u64,
-    b: u64,
-    c: i64,
-    s1: *const u64,
-    n1: c_int,
-    s2: *const u64,
-    n2: c_int,
-    out: *mut u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus;
-
 /// Reusable thin host handle forwarding opcodes to a C `SIFT_HOST_TRY` dispatcher.
 #[derive(Copy, Clone, Debug)]
 pub struct PgHost {
@@ -52,39 +37,6 @@ impl PgHost {
         host_try_uninit(|eb| {
             // SAFETY: caller ensures `self.ctx` and `self.cb` stay valid for this FFI call.
             unsafe { (self.cb)(self.ctx, op, a, b, c, &mut out, eb) }
-        })?;
-        Ok(out)
-    }
-
-    #[inline]
-    pub fn call_slice(
-        &self,
-        cb: PgSliceCb,
-        op: u32,
-        a: u64,
-        b: u64,
-        c: i64,
-        s: [&[u64]; 2],
-    ) -> Result<u64, SiftError> {
-        let [s1, s2] = s;
-        let mut out = 0u64;
-        host_try_uninit(|eb| {
-            // SAFETY: the slices outlive the call and the caller keeps `self.ctx` and `cb` valid.
-            unsafe {
-                cb(
-                    self.ctx,
-                    op,
-                    a,
-                    b,
-                    c,
-                    s1.as_ptr(),
-                    s1.len() as c_int,
-                    s2.as_ptr(),
-                    s2.len() as c_int,
-                    &mut out,
-                    eb,
-                )
-            }
         })?;
         Ok(out)
     }

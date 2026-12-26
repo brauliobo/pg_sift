@@ -14,8 +14,7 @@ use super::entry_pg_ops::{
     core_ereport, core_limits, core_op, get_rel_name, get_rel_relam, get_rel_relkind,
     hash_get_num_entries, j2date, pg_get_timezone_offset, pg_init_core, pg_next_dst_boundary,
     relopt_bool, relopt_int, relopt_real, relopt_str, sift_am_oid_is_derived,
-    sift_analyze_validate_stemmer, sift_catalog_state, sift_catalog_write_ok, sift_pg_core_op,
-    sysconf,
+    sift_analyze_validate_stemmer, sift_catalog_write_ok, sift_pg_core_op, sysconf,
 };
 #[cfg(feature = "testing")]
 use super::entry_pg_ops::{
@@ -29,6 +28,7 @@ use crate::sys::crt::cachebudget_ops::{
     sift_cache_delete_context, sift_rs_r3_cache_create_context, sift_rs_r3_cache_destroy_hash,
     sift_rs_r3_cache_root_context,
 };
+use crate::sys::crt::host::pg_syms::sift_catalog_state;
 
 /* ---- Catalog cache, reloptions, and notices ---- */
 
@@ -581,7 +581,7 @@ pub(crate) unsafe fn flip7_nan_probe_add(
 
 pub(crate) unsafe fn flip7_pg_snap_read(
     snap: *const c_void,
-    out: *mut crate::flip7_core_root::vis_snapkey::PgSnapFields,
+    out: *mut crate::sys::root::vis_snapkey::PgSnapFields,
 ) {
     let mut r = SiftCorePgReq::default();
     let mut eb = SiftErrBuf::zeroed();
@@ -742,7 +742,7 @@ pub(crate) unsafe fn flip7_hash_num_entries(htab: *mut c_void) -> c_long {
 
 pub(crate) unsafe fn flip7_mcxt_register_cb(
     cx: *mut HostMemCtx,
-    cb: *mut crate::flip7_core_root::cache_slot::PgMemCtxCallback,
+    cb: *mut crate::sys::root::cache::slot::PgMemCtxCallback,
     func: unsafe extern "C" fn(*mut c_void),
     arg: *mut c_void,
 ) {
@@ -769,7 +769,6 @@ pub(crate) unsafe fn flip7_phase_visit_registry_add() {
 /* ---- Reloption registration ---- */
 
 const LOCK_SHARE_UPD_EXCL: i32 = 4;
-#[allow(unused_imports)]
 use crate::abi::consts::LOCK_ACCESS_EXCL;
 
 static ANALYZER_NAMES: [PgReloptEnumEltDef; 3] = [
@@ -881,7 +880,7 @@ pub(super) unsafe fn define_reloptions() {
             LOCK_ACCESS_EXCL,
         );
         relopt_bool(k, c"positions", c"Store word positions, so phrase queries are decided by the index instead of rechecked in the heap (REINDEX to apply)", true, LOCK_ACCESS_EXCL);
-        relopt_str(k, c"fields", c"Names of the first sections of the indexed text (split at chr(29)) that queries can search apart: lowercase names separated by commas, as in 'title,body'", (crate::bm25_engine::analyze_api::sift_analyze_validate_fields as *const ()).cast_mut().cast(), LOCK_ACCESS_EXCL);
+        relopt_str(k, c"fields", c"Names of the first sections of the indexed text (split at chr(29)) that queries can search apart: lowercase names separated by commas, as in 'title,body'", (crate::bm25::analyze_api::sift_analyze_validate_fields as *const ()).cast_mut().cast(), LOCK_ACCESS_EXCL);
         relopt_int(k, c"prefix_index", c"Index the first 1..n characters of every word, so prefix queries of up to n characters need no expansion (0 = off, REINDEX to apply)", 0, 0, 15, LOCK_ACCESS_EXCL);
         let mut er = SiftCorePgReq::default();
         er.u32s[0] = k;

@@ -19,7 +19,6 @@ use crate::sys::runtime::spool::{
 };
 
 const SPOOL_CHUNK: usize = 65536;
-#[allow(unused_imports)]
 use crate::abi::consts::SIFT_SIMD_ALIGN;
 const SIFT_EXTENT_SIZE: usize = 8;
 const SIFT_SEGHDR_EXTENTS_OFF: usize = 132;

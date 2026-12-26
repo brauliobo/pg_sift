@@ -9,10 +9,11 @@ use sift_planner::join_pair_period::{
     pair_flag_attno_valid, pair_need_block, pair_resid_slot_plan,
 };
 
-use crate::agg_exec_f2_ffi::expr_str::CSiftAggCol;
+use crate::agg_core::exec::distinct_key::sift_distinct_type_ok;
+use crate::agg_core::exec::expr_str::CSiftAggCol;
+use crate::agg_core::plan::join_abi::CSiftAggJoinShape;
 use crate::agg_plan_ffi::shape_refuse::{SiftJoinShape, sift_shape_build_bytes, sift_shape_join};
 use crate::agg1_exec_ffi::spill_set::sift_spill_nparts;
-use crate::flip5_agg_exec::distinct_key::sift_distinct_type_ok;
 use crate::r3_aex_ffi::agg_abi::CSiftAggExt;
 use crate::r3_ajsp_ffi::join_pg_leaf::{
     CSiftAggExistsSplit, ExprCbHeader, INDEX_VAR, OID_BOOL, SIFT_AGG_XFLAG_VATT, bms_equal, jpg,
@@ -20,7 +21,6 @@ use crate::r3_ajsp_ffi::join_pg_leaf::{
     pg_copy_object, pg_cost_gucs, pg_equal, pg_expr_type_mod_coll, pg_node_tag, pg_pull_varnos,
     pg_var_info, u64_p, u64_pm,
 };
-use crate::r3_apc_ffi::join_abi::CSiftAggJoinShape;
 
 use super::{call_join, run_join};
 
@@ -589,8 +589,8 @@ pub(crate) fn handle_jp_ext(
                 return Ok(out);
             }
             if call_join(23, &[a, jr_relids])? == 0
-                && !crate::agg2_planner_ffi::join_batch_agg_ffi::path_has_sift(a, op_p, true)?
-                && !crate::agg2_planner_ffi::join_batch_agg_ffi::path_has_sift(a, ip_p, true)?
+                && !crate::agg_core::plan::join_batch_agg_ffi::path_has_sift(a, op_p, true)?
+                && !crate::agg_core::plan::join_batch_agg_ffi::path_has_sift(a, ip_p, true)?
             {
                 return Ok(out);
             }

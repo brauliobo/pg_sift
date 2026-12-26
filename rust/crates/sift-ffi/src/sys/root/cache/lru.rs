@@ -49,7 +49,7 @@ pub(super) const HASH_FIND: c_int = 0;
 pub(super) const HASH_ENTER: c_int = 1;
 pub(super) const HASH_REMOVE: c_int = 2;
 
-pub(super) use crate::r3_core_ffi::core_entry_pg_ops::{
+pub(super) use crate::sys::crt::entry_pg_ops::{
     flip7_cache_create_context as sift_flip7_cache_create_context,
     flip7_cache_destroy_hash as sift_flip7_cache_destroy_hash,
     flip7_cache_register as sift_flip7_cache_register, flip7_cache_tick as sift_flip7_cache_tick,

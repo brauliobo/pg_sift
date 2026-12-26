@@ -15,7 +15,6 @@ pub(crate) use crate::abi::consts::SIFT_ERR_ARENA_FULL;
 use crate::c_host::{sift_host_alloc, sift_host_free};
 use crate::sys::runtime::shm_par::{CShmArena, CShmErr, arena_alloc_raw, arena_alloc0_raw};
 
-#[allow(unused_imports)]
 pub(crate) use crate::abi::consts::SIFT_ARENA_ALIGN;
 
 pub(crate) const SIFT_ERR_CORRUPT: u32 = 1;

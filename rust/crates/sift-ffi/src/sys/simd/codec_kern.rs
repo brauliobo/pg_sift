@@ -191,7 +191,6 @@ pub(crate) unsafe fn call_range_u<T>(
     unsafe { zero_pad_bits(bits, n) };
 }
 
-#[allow(dead_code)]
 #[inline(always)]
 pub(crate) unsafe fn unpack_range32_rows(
     mut src: *const u32,
@@ -232,7 +231,6 @@ pub(crate) unsafe fn unpack_range32_rows(
     }
 }
 
-#[allow(dead_code)]
 #[inline(always)]
 pub(crate) unsafe fn scale_vec<T, const STEP: usize>(
     a: *mut T,
@@ -835,7 +833,6 @@ pub(crate) unsafe extern "C" fn cc_alprd_decode_f8_sc(
     }
 }
 
-#[allow(dead_code)]
 const CC_SCALAR_TABLE: SiftCcKernels = SiftCcKernels {
     unpack32: cc_unpack32_sc,
     pack32: cc_pack32_sc,

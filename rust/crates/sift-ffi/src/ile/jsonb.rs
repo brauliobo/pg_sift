@@ -15,12 +15,12 @@ use sift_agg_vexpr::jsonb_check_ops::{
 };
 use sift_host::SiftError;
 
-use crate::agg_exec_f2_ffi::expr_str::CSiftAggCol;
+use crate::agg_core::exec::expr_str::CSiftAggCol;
 use crate::guard::cstr_or_empty;
 use crate::ile_pg_entry;
 use crate::r3_aex_ffi::agg_abi::CSiftAggSpec;
 use crate::r3_apv_ffi::ast_bridge::PgAstBridge;
-use crate::r3_core_ffi::host_cb::{pg_children, pg_op};
+use crate::sys::crt::host_cb::{pg_children, pg_op};
 
 use super::pg_leaf::{
     MutAction, TAG_COERCE_VIA_IO, TAG_FUNCEXPR, TAG_VAR, copy_object, cstr_ref, ile_op,
@@ -30,15 +30,10 @@ use super::pg_leaf::{
 use super::safety::planned_expr_may_raise_after_impl;
 use crate::abi::consts::RTE_RELATION;
 
-#[allow(unused_imports)]
 use crate::abi::consts::SIFT_AGG_JB_VATT;
-#[allow(unused_imports)]
 use crate::abi::consts::SIFT_AGG_JF8_VATT;
-#[allow(unused_imports)]
 use crate::abi::consts::SIFT_AGG_JINT_VATT;
-#[allow(unused_imports)]
 use crate::abi::consts::SIFT_AGG_JMEMBER_VATT;
-#[allow(unused_imports)]
 use crate::abi::consts::SIFT_AGG_JPRES_VATT;
 
 /// Internal walker state for exact JSONB path qualification (formerly `ExactQueryCx`).

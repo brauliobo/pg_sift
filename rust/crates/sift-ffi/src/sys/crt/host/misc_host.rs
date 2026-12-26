@@ -21,7 +21,7 @@ use super::{
     Q_WAIT_EVENT_NEW, crt_q, crt_q_bool, crt_q_ptr, crt_ret_bool, crt_ret_ptr, crt_ret_u32,
     crt_ret_u64, crt_void, sift_par_host_pfree,
 };
-use crate::r3_f2_pc_ffi::pg_rs_call_out;
+use crate::f2::storage::common::pg_rs_call_out;
 use crate::sys::crt::explain_json::{
     CExplainLine, CStringInfoData, sift_explain_begin, sift_explain_end, sift_explain_int,
     sift_explain_pct, sift_rs_r3_explain_format_refusal,

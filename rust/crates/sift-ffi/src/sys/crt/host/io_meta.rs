@@ -22,7 +22,7 @@ use super::{
     sift_par_host_pfree, sift_r3_host_check_interrupts,
 };
 use crate::abi::pg_types::CMetaRelInfoOut;
-use crate::r3_f2_pc_ffi::pg_rs_call_out;
+use crate::f2::storage::common::pg_rs_call_out;
 use crate::sys::crt::meta_peek::{
     CMetaPeek, SIFT_FMT_EMPTY, SIFT_FORMAT2_MAJOR, sift_rs_r3_maint_storage_failed,
     sift_rs_r3_maint_storage_step, sift_rs_r3_meta_peek_page, sift_rs_r3_meta_resolve_major,
@@ -39,11 +39,8 @@ use crate::sys::crt::verify::{
 };
 use crate::sys::crt::{CRelFileLocator, pg_rs_call};
 
-#[allow(unused_imports)]
 use crate::pg::externs::sift_host_pg_blk_read_copy;
-#[allow(unused_imports)]
 use crate::pg::externs::sift_host_pg_buffile_read;
-#[allow(unused_imports)]
 use crate::pg::externs::sift_host_pg_buffile_write;
 
 // ---- Verify host adapters ----

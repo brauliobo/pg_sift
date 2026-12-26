@@ -12,12 +12,12 @@ use sift_agg_vexpr::agg_root::agg_json_value_type_safe as json_value_type_safe;
 use sift_col_am::agg_heavy::tree::query_has_rls;
 use sift_host::SiftError;
 
-use crate::ile_pg_entry;
-use crate::r3_agv_ffi::safety::{
+use crate::agg_core::exec::safety::{
     agg_fn_raises, sift_rs_agg_float8_widened_fn, sift_rs_agg_winfunc_always_safe,
     sift_rs_rls_memo_evict, sift_rs_rls_memo_get, sift_rs_rls_memo_put,
 };
-use crate::r3_core_ffi::host_cb::pg_op;
+use crate::ile_pg_entry;
+use crate::sys::crt::host_cb::pg_op;
 
 use super::bounds::{int_const_in_impl, iso_date_cast_bounds_impl};
 use super::pg_leaf::TAG_RANGETBLREF;

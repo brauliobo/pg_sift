@@ -30,16 +30,13 @@ use crate::abi::consts::{
 };
 use crate::pg::externs::{sift_r3_host_alloc_exact_cx, sift_r3_host_mcxt_allocated};
 
-#[allow(unused_imports)]
 use crate::abi::consts::SIFT_BUDGET_HASH_MEM;
 
 const SIFT_MEM_OK: i32 = 0;
 const SIFT_MEM_SOFT: i32 = 1;
-#[allow(unused_imports)]
 use crate::abi::consts::SIFT_MEM_HARD;
 
 const SIFT_MEM_MIN_SORT_KB: i32 = 64;
-#[allow(unused_imports)]
 use crate::abi::consts::SIFT_MEM_EXACT_BLOCK;
 const SIFT_MEM_SOFT_PCT: usize = 80;
 const SIFT_MEM_HARD_PCT: usize = 95;

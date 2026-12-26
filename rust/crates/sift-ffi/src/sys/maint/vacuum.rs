@@ -10,12 +10,12 @@ use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
+use crate::f1::store::space_ops::{sift_maint_cut_lock_busy, sift_maint_online_fallback};
+use crate::f1::store::types::CSiftSegEntry;
+use crate::f2::storage::common::{pg_alloc_cur, pg_mcxt_delete};
 use crate::r3_ajsp_ffi::maint_orch_ext::sift_rs_maint_vacuum_merge;
 use crate::r3_ajsp_ffi::maint_quar_entry_ffi::promote_locked;
 use crate::r3_ajsp_ffi::maint_step::sift_maint_step_cold_admitted;
-use crate::r3_f1_ct_ffi::CSiftSegEntry;
-use crate::r3_f1_ct_ffi::core_space_ops::{sift_maint_cut_lock_busy, sift_maint_online_fallback};
-use crate::r3_f2_pc_ffi::{pg_alloc_cur, pg_mcxt_delete};
 use crate::sys::crt::dispatch::sift_xact_touch;
 use crate::sys::crt::errctx_extlock::{sift_errctx_pop, sift_errctx_push};
 use crate::sys::crt::progress_ops::sift_progress_end;

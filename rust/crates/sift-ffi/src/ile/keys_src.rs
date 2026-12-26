@@ -7,11 +7,11 @@ use core::ptr;
 
 use sift_host::SiftError;
 
+use crate::agg_core::exec::keys_src::sift_rs_table_spec_prune_adjust;
+use crate::f1::abi::src::SiftAggInputC;
 use crate::ile_pg_entry;
 use crate::r3_aex_ffi::agg_abi::CSiftAggSpec;
-use crate::r3_agv_ffi::keys_src::sift_rs_table_spec_prune_adjust;
-use crate::r3_core_ffi::host_cb::pg_op;
-use crate::r3_f1_ws_ffi::abi_src::SiftAggInputC;
+use crate::sys::crt::host_cb::pg_op;
 
 use super::pg_leaf::{TAG_INDEX_ONLY_SCAN, TAG_INDEX_SCAN, TAG_SEQ_SCAN};
 use super::pg_leaf::{

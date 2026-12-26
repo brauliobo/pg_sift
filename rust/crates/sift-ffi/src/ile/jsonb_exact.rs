@@ -17,7 +17,7 @@ use crate::guard::opt_slice;
 use crate::ile_pg_entry;
 use crate::r3_aex_ffi::agg_abi::{CSiftAggExt, CSiftAggXElem};
 use crate::r3_apv_ffi::ast_bridge::{PgAstBridge, impl_pg_ast_host_forward};
-use crate::r3_core_ffi::host_cb::{pg_children, pg_op};
+use crate::sys::crt::host_cb::{pg_children, pg_op};
 
 use super::call_raises::node_raises_itself_impl;
 use super::pg_leaf::{
@@ -334,7 +334,7 @@ fn body_raising_walk(n: u64, w: &mut BodyWalk) -> Result<(), SiftError> {
         }
         w.seen.push(n);
         w.stack.insert(0, n);
-        let stk_l = crate::r3_core_ffi::host_cb::pg_slice(1, 0, 0, 0, &w.stack, &[])?;
+        let stk_l = crate::sys::crt::host_cb::pg_slice(1, 0, 0, 0, &w.stack, &[])?;
         let mut h = IleExactBridge(PgAstBridge);
         let res = check_cte_body_query(&mut h, n, ptr_u64(w.top), stk_l)?;
         ile_op(38, &[stk_l, 11])?;

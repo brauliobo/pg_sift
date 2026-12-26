@@ -12,7 +12,7 @@ use sift_col_am::spec_pack::{
 };
 use sift_host::SiftError;
 
-use crate::agg_exec_f2_ffi::expr_str::CSiftAggCol;
+use crate::agg_core::exec::expr_str::CSiftAggCol;
 use crate::guard::{opt_slice, opt_slice_mut};
 use crate::ile_pg_entry;
 use crate::r3_aex_ffi::agg_abi::{
@@ -21,7 +21,7 @@ use crate::r3_aex_ffi::agg_abi::{
     SIFT_AGG_XTESTS, SIFT_STAR_MAX_DIMS,
 };
 use crate::r3_aex_ffi::group_topk::CSiftAggTopKItem;
-use crate::r3_core_ffi::host_cb::pg_op;
+use crate::sys::crt::host_cb::pg_op;
 
 use super::pg_leaf::{
     MutAction, TAG_VAR, copy_object, ile_op, ile_op_bool, ile_op_ptr, ile_op_raw, list_append,

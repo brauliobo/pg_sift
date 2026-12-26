@@ -2,31 +2,21 @@
 //! replacing `src/host_pg/core_test_store_ops_pg.c`.
 
 pub(super) mod prelude {
-    #![allow(unused_imports)]
-    pub(crate) use core::ffi::{c_char, c_void};
+    pub(crate) use core::ffi::c_void;
     pub(crate) use core::mem::size_of;
     pub(crate) use core::ptr;
 
     pub(crate) use sift_abi::pg::{INVALID_BLOCK_NUMBER, INVALID_BUFFER};
     pub(crate) use sift_abi::{SiftErrBuf, SiftStatus};
 
-    pub(crate) use crate::am_table_ffi::f1_live::SiftLive2HeaderDataC;
-    pub(crate) use crate::flip2_f1::freelist_profile::sift_store_space_written;
-    pub(crate) use crate::r3_f1_ct_ffi::core_f1_live::{
+    pub(crate) use crate::f1::consts::{SIFT_BLCKSZ, SIFT_MAX_EXTENTS, SIFT_PAGE_DATA_OFFSET};
+    pub(crate) use crate::f1::core::freelist_profile::sift_store_space_written;
+    pub(crate) use crate::f1::lane::live::{
         CSiftLive2Dead, CSiftLiveBridge, sift_live_clear, sift_live_copy, sift_live_dirty,
         sift_live_write, sift_live2_clear, sift_live2_dirty, sift_live2_write,
     };
-    pub(crate) use crate::r3_f1_ct_ffi::core_f1_store_ops::{
-        dir_read_rs, freelist_walk_rs, meta_update_rs, sift_dir_free, sift_wal_flush_inserted,
-        store_free_stats_rs,
-    };
-    pub(crate) use crate::r3_f1_ct_ffi::core_freelist_ops::sift_rs_f1_recycle;
-    pub(crate) use crate::r3_f1_ct_ffi::core_space::CFreeStats;
-    pub(crate) use crate::r3_f1_ct_ffi::core_space_ops::{
-        sift_rs_f1_maint_truncate, sift_rs_f1_space_budget,
-    };
-    pub(crate) use crate::r3_f1_ct_ffi::core_store::sift_rs_f1_store_new_gen;
-    pub(crate) use crate::r3_f1_ct_ffi::f1_host::{
+    pub(crate) use crate::f1::store::freelist_ops::sift_rs_f1_recycle;
+    pub(crate) use crate::f1::store::host::{
         CSiftXlog, GetCurrentTimestamp, MarkBufferDirty, PG_ACCESS_EXCLUSIVE_LOCK,
         PG_ACCESS_SHARE_LOCK, PG_BUF_EXCL, PG_BUF_SHARE, PG_ELEVEL_DEBUG2, PG_ELEVEL_ERROR,
         PG_ELEVEL_LOG, PG_ELEVEL_WARNING, PG_ERRCODE_PROGRAM_LIMIT_EXCEEDED, PG_ROW_EXCLUSIVE_LOCK,
@@ -34,9 +24,16 @@ pub(super) mod prelude {
         bms_free, buf_page_info, page_set_used, pg_op, raise_ereport, read_buf_op, rel_nblocks,
         sift_page_edit_begin, sift_page_edit_end, xlog_finish, xlog_register, xlog_start,
     };
-    pub(crate) use crate::r3_f1_ct_ffi::{
-        CSiftExtent, SIFT_BLCKSZ, SIFT_MAX_EXTENTS, SIFT_PAGE_DATA_OFFSET,
+    pub(crate) use crate::f1::store::space::CFreeStats;
+    pub(crate) use crate::f1::store::space_ops::{
+        sift_rs_f1_maint_truncate, sift_rs_f1_space_budget,
     };
+    pub(crate) use crate::f1::store::store::sift_rs_f1_store_new_gen;
+    pub(crate) use crate::f1::store::store_ops::{
+        dir_read_rs, freelist_walk_rs, meta_update_rs, sift_dir_free, sift_wal_flush_inserted,
+        store_free_stats_rs,
+    };
+    pub(crate) use crate::f1::store::types::CSiftExtent;
     pub(crate) use crate::sys::crt::test_pg::f1_store::{
         alloc_many_rs, close_rel, find_segment_rs, maint_lock, maint_unlock, open_index,
         open_store, read_segment_rs, seg_drop_rs, seg_write_rs, sleep_ms_rs, sweep_rs,
@@ -47,10 +44,9 @@ pub(super) mod prelude {
         text_datum,
     };
     pub(crate) use crate::sys::crt::verify::sift_rs_r3_store_orphans;
+    pub(crate) use crate::table::col::live::SiftLive2HeaderDataC;
 }
-#[allow(unused_imports)]
 use self::prelude::*;
-#[allow(unused_imports)]
 pub(super) use super::store_ops_live::{
     run_live_clear, run_test_churn, run_test_seghdr, run_test_write,
 };
@@ -518,7 +514,7 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
 pub(super) fn run_meta_note(fc: *mut c_void, err: *mut SiftErrBuf) -> CtResult<()> {
     let idx = open_index(fc_oid(fc, 0, err)?, PG_ROW_EXCLUSIVE_LOCK, None, err)?;
     let mode = fc_text(fc, 1, err)?;
-    let (buf, _) = match crate::r3_f1_ct_ffi::f1_host::read_buf_mode(
+    let (buf, _) = match crate::f1::store::host::read_buf_mode(
         idx,
         SIFT_METAPAGE_BLKNO,
         0,
@@ -603,7 +599,7 @@ pub(super) fn run_meta_note(fc: *mut c_void, err: *mut SiftErrBuf) -> CtResult<(
 }
 
 pub(super) fn xlog_abort_safe(xs: &mut CSiftXlog, err: *mut SiftErrBuf) -> SiftStatus {
-    crate::r3_f1_ct_ffi::f1_host::xlog_abort(xs, err)
+    crate::f1::store::host::xlog_abort(xs, err)
 }
 
 pub(super) fn run_raise_extending(fc: *mut c_void, err: *mut SiftErrBuf) -> CtResult<()> {

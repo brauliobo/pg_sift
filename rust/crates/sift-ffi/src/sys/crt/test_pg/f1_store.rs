@@ -3,7 +3,6 @@
 //! `src/host_pg/core_test_f1_store_pg.c` and F1 test hooks.
 
 pub(super) mod prelude {
-    #![allow(unused_imports)]
     pub(crate) use core::ffi::{CStr, c_char, c_int, c_void};
     pub(crate) use core::mem::size_of;
     pub(crate) use core::ptr;
@@ -17,48 +16,39 @@ pub(super) mod prelude {
     };
 
     pub(crate) use crate::c_host::{sift_host_alloc, sift_host_free};
-    pub(crate) use crate::r3_f1_ct_ffi::core_f1_lane_ops::{lane_hdr_ptr, lane_read_locked_rs};
-    pub(crate) use crate::r3_f1_ct_ffi::core_f1_space_ops::{CSpaceMove, f1s_run_move_step_rs};
-    pub(crate) use crate::r3_f1_ct_ffi::core_f1_store_ops::{
-        CSiftDirChange, dir_read_rs, dir_update_rs, sift_dir_free, sift_store_space_exclusive,
+    pub(crate) use crate::f1::consts::{
+        SIFT_BLCKSZ, SIFT_MAX_EXTENTS, SIFT_PAGE_DATA_OFFSET, SIFT_PAGE_PAYLOAD,
     };
-    pub(crate) use crate::r3_f1_ct_ffi::core_f1_tomb_ops::{
-        J_PAGES_READ, J_PAGES_SKIPPED, J_RECORDS_READ,
-    };
-    pub(crate) use crate::r3_f1_ct_ffi::core_freelist_ops::{
-        sift_rs_f1_alloc_extent, sift_rs_f1_recycle,
-    };
-    pub(crate) use crate::r3_f1_ct_ffi::core_store::sift_rs_f1_store_new_gen;
-    pub(crate) use crate::r3_f1_ct_ffi::core_tomb_runtime::sift_tomb_find_seg;
-    pub(crate) use crate::r3_f1_ct_ffi::f1_host::{
+    pub(crate) use crate::f1::lane::ops::{lane_hdr_ptr, lane_read_locked_rs};
+    pub(crate) use crate::f1::store::freelist_ops::{sift_rs_f1_alloc_extent, sift_rs_f1_recycle};
+    pub(crate) use crate::f1::store::host::{
         CSiftXlog, PG_ACCESS_EXCLUSIVE_LOCK, PG_ACCESS_SHARE_LOCK, PG_BUF_EXCL, PG_BUF_SHARE,
         PG_ROW_EXCLUSIVE_LOCK, SIFT_DIRECTORY_BLKNO, SIFT_METAPAGE_BLKNO, SIFT_PT_DATA,
         SIFT_PT_SEGHEADER, SiftF1PgArgs, UnlockReleaseBuffer, bms_free, check_page_rs, lock_page,
         page_init_img, page_set_used, pg_op, pg_query, raise_damage_index, read_buf_op,
         rel_name_string, rel_nblocks, unlock_page, xlog_finish, xlog_register, xlog_start,
     };
-    pub(crate) use crate::r3_f1_ct_ffi::f1_shims::sift_f1s_imm_extents_try;
-    pub(crate) use crate::r3_f1_ct_ffi::{
-        CSiftExtent, CSiftSegEntry, SIFT_BLCKSZ, SIFT_MAX_EXTENTS, SIFT_PAGE_DATA_OFFSET,
-        SIFT_PAGE_PAYLOAD,
+    pub(crate) use crate::f1::store::shims::sift_f1s_imm_extents_try;
+    pub(crate) use crate::f1::store::space_ops_ext::{CSpaceMove, f1s_run_move_step_rs};
+    pub(crate) use crate::f1::store::store::sift_rs_f1_store_new_gen;
+    pub(crate) use crate::f1::store::store_ops::{
+        CSiftDirChange, dir_read_rs, dir_update_rs, sift_dir_free, sift_store_space_exclusive,
     };
+    pub(crate) use crate::f1::store::types::{CSiftExtent, CSiftSegEntry};
+    pub(crate) use crate::f1::tomb::ops::{J_PAGES_READ, J_PAGES_SKIPPED, J_RECORDS_READ};
+    pub(crate) use crate::f1::tomb::runtime::sift_tomb_find_seg;
     pub(crate) use crate::sys::crt::pg_rs_call;
     pub(crate) use crate::sys::crt::test_pg::{
         CtResult, SiftCoreTestArgs, ct_err, ct_err_code, ct_op, fc_bool, fc_i32, fc_i64, fc_oid,
-        make_sqlstate, pg_f1_check_int, res_row, sift_core_test_guc_var, sift_mix64, srf_init,
-        srf_put, tuple_row,
+        pg_f1_check_int, res_row, sift_core_test_guc_var, sift_mix64, srf_init, srf_put, tuple_row,
     };
     pub(crate) use crate::sys::crt::verify::{
         sift_rs_r3_store_block_extents, sift_rs_r3_store_orphans,
     };
 }
-#[allow(unused_imports)]
 use self::prelude::*;
-#[allow(unused_imports)]
-pub(super) use super::f1_store_ops::{add_seg_cb, drop_seg_cb, tomb_pjdir_head};
-#[allow(unused_imports)]
 pub(crate) use super::f1_store_ops::{
-    alloc_many_rs, dispatch, seg_drop_rs, seg_write_rs, sift_maint_relocate_test, sweep_rs,
+    alloc_many_rs, dispatch, seg_drop_rs, seg_write_rs, sweep_rs,
 };
 pub(super) use crate::abi::consts::{
     ERRCODE_WRONG_OBJECT_TYPE, RELKIND_INDEX, RELKIND_RELATION, SIFT_MAINT_LOCK_BLKNO,
@@ -375,7 +365,7 @@ pub(crate) fn find_segment_rs(
         return Ok(None);
     };
     let (buf, p) =
-        crate::r3_f1_ct_ffi::f1_host::read_buf_mode(index, s.header_blk, 0, PG_BUF_SHARE, err)?;
+        crate::f1::store::host::read_buf_mode(index, s.header_blk, 0, PG_BUF_SHARE, err)?;
     let st = check_page_rs(index, buf, SIFT_PT_SEGHEADER, generation, err);
     if !st.is_ok() {
         unsafe { UnlockReleaseBuffer(buf) };

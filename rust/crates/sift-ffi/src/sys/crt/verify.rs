@@ -20,15 +20,13 @@ use super::{
     sift_r3_host_check_interrupts,
 };
 use crate::abi::consts::{FIRST_DATA_BLKNO, SIFT_LANES, SIFT_PT_SEGHEADER, SIFT_PT_WBUFDATA};
-use crate::r3_f1_ws_ffi::scan::check_status;
+use crate::f1::scan::check_status;
 
 const SIFT_METAPAGE_BLKNO: u32 = 0;
-#[allow(unused_imports)]
 use crate::abi::consts::SIFT_SEG_VALRUN;
 const SIFT_PT_DIRROOT: u16 = 10;
 const SIFT_PT_DIRLEAF: u16 = 11;
 
-#[allow(unused_imports)]
 pub use sift_abi::ffi::CSiftExtent as CExtent;
 
 #[repr(C)]

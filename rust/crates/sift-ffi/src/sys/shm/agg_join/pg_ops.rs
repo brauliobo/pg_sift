@@ -3,11 +3,11 @@
 use sift_host::SiftError;
 use sift_planner::join_order_plan::join_side_whole;
 
+use crate::agg_core::plan::join_abi::CSiftAggJoinShape;
 use crate::r3_ajsp_ffi::join_pg_leaf::{
     bms_from_u32s, bms_num_members, jpg, jpg_in, jpg4, list_len, list_make_ptrs, list_nth, p_u64,
     pc_u64, u64_p, u64_pm,
 };
-use crate::r3_apc_ffi::join_abi::CSiftAggJoinShape;
 
 use super::{JoinExtCtx, call_join, exports};
 
@@ -183,7 +183,7 @@ pub(crate) fn handle_pg(op: u32, a: u64, b: u64, c: i32) -> Result<[u64; 4], Sif
             }
         }
         33 => {
-            out[0] = crate::flip6_planner::join_plan_ffi::join_role(a, b)? as i64 as u64;
+            out[0] = crate::agg_core::plan::join_plan_ffi::join_role(a, b)? as i64 as u64;
         }
         34 => {
             out[0] = if a != 0 {
@@ -408,7 +408,7 @@ pub(crate) fn handle_shared_ext(
             let relid = (jpg4(58, in_u64[0], 0, 0, &[])?[0] >> 32) as usize;
             // SAFETY: `in_u64[3]` is the caller's `charge` array indexed by `relid`.
             let charged = unsafe { &mut *p_u64::<f64>(in_u64[3]).add(relid) };
-            crate::flip6_planner::join_push_ffi::charge_probes(
+            crate::agg_core::plan::join_push_ffi::charge_probes(
                 in_u64[0],
                 f64::from_bits(in_u64[2]),
                 charged,

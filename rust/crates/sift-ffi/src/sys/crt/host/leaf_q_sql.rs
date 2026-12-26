@@ -28,7 +28,7 @@ use super::{
     Q_SQL_NOW_AND_WAL, Q_SQL_REL_AM, Q_SQL_REL_CLOSE_SHARE, Q_SQL_REL_HAS_STORAGE, Q_STORE_CAT_AM,
     Q_STORE_MEMO_ENV, Q_STORE_NOTE_FOREIGN, Q_STORE_RELID_RELAM, sift_crt_leaf_query,
 };
-use crate::r3_col_ffi::compress::{sift_colz_thread_fini, sift_colz_thread_init};
+use crate::col::compress::{sift_colz_thread_fini, sift_colz_thread_init};
 
 use super::leaf_q_ext::{relid_relam, type_align};
 use crate::abi::consts::{SIG_BLOCK, SIG_SETMASK};

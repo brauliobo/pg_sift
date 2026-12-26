@@ -12,17 +12,12 @@ use crate::pg::externs::sift_r3_host_read_next_fxid;
 pub const SIFT_XID_CACHE_SIZE: usize = 64;
 const SIFT_XID_CACHE_PROBES: usize = 4;
 
-#[allow(unused_imports)]
 use crate::abi::consts::SIFT_XSTAT_COMMITTED;
 const SIFT_XSTAT_RUNNING: i32 = 5;
 
-#[allow(unused_imports)]
 use crate::abi::consts::SIFT_H_ABORTED;
-#[allow(unused_imports)]
 use crate::abi::consts::SIFT_H_COMMITTED_NEW;
-#[allow(unused_imports)]
 use crate::abi::consts::SIFT_H_COMMITTED_OLD;
-#[allow(unused_imports)]
 use crate::abi::consts::SIFT_H_RUNNING;
 
 #[repr(C)]

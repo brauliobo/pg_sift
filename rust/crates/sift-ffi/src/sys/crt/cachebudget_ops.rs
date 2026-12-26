@@ -13,7 +13,7 @@ use super::cachebudget::{
     sift_r3_host_mcxt_set_parent, sift_r3_host_pfree, track_entry,
 };
 use super::memtrack::CMemContextCallback;
-use crate::r3_f1_ws_ffi::scan::check_status;
+use crate::f1::scan::check_status;
 
 /// Returns the reserved slot and, once no slot is live, the tracking slab with the empty blocks it keeps.
 pub(crate) fn compact_tracking() {

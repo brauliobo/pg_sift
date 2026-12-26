@@ -16,10 +16,10 @@ use crate::abi::consts::{
     SIFT_PAR_MAX_THREADS, SIFT_SHM_TID_LEASES, SIFT_TID_LEASE_CLAIMING,
 };
 use crate::c_host::sift_host_alloc;
-use crate::pg::externs::kill;
-use crate::r3_f1_ct_ffi::f1_host::{
+use crate::f1::store::host::{
     GetCurrentTimestamp, PG_ELEVEL_NOTICE, SiftF1PgArgs, pg_query, raise_ereport,
 };
+use crate::pg::externs::kill;
 use crate::sys::crt::sift_fmix64;
 use crate::sys::crt::test_pg::{
     CtResult, SiftCoreTestArgs, ct_err, ct_err_code, ct_op, deconstruct_i32_arr,
@@ -83,8 +83,6 @@ struct TallySlot {
 }
 
 struct ParTestState {
-    #[allow(dead_code)]
-    rows: u32,
     key: Vec<u64>,
     arg: Vec<u64>,
     cancel_at: u32,
@@ -844,7 +842,6 @@ fn run_par_group(fc: *mut c_void, err: *mut SiftErrBuf) -> CtResult<u64> {
         );
     }
     let mut st = ParTestState {
-        rows,
         key,
         arg: vec![1u64; rows as usize],
         cancel_at,

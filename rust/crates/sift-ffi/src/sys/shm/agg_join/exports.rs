@@ -8,12 +8,12 @@ use core::ptr;
 use sift_col_api::agg_join::rels_ops::{note_try_fact_call, test_try_fact_calls};
 use sift_host::SiftError;
 
+use crate::agg_core::plan::join_abi::CSiftAggJoinShape;
 use crate::r3_ajsp_ffi::join_pg_leaf::{
     OID_DATE, OID_TIMESTAMP, SAGG_RCAT_EVAL_ORDER, SIFT_AGG_ARM_SINGLE, SIFT_AGG_REFUSE_JSON_ORDER,
     jpg, jpg_in, jpg4, list_append, list_len, list_make_ptrs, list_nth, p_u64, pc_u64, pg_call,
     pg_call_ret, pg_cost_gucs, pg_var_info, u64_p, u64_pm,
 };
-use crate::r3_apc_ffi::join_abi::CSiftAggJoinShape;
 
 use super::{JoinExtCtx, call_join, ext_b, run_join, run_join_ctx};
 

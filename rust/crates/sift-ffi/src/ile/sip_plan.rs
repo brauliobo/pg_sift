@@ -11,13 +11,13 @@ use sift_abi::agg::{SVEC_DATUM, SVEC_I32, SVEC_I64, SVEC_STRVIEW};
 use sift_abi::pg::{FIRST_NORMAL_OID, JSONBOID, TEXTOID, UUIDOID, VARCHAROID};
 use sift_host::SiftError;
 
-use crate::ile_pg_entry;
-use crate::r3_agv_ffi::misc::sift_enable_agg;
-use crate::r3_agv_ffi::sip::{
+use crate::agg_core::exec::misc::sift_enable_agg;
+use crate::agg_core::exec::sip::{
     sift_rs_sip_kept_share, sift_rs_sip_par_div, sift_rs_sip_same_domain,
 };
-use crate::r3_core_ffi::host_cb::pg_op;
-use crate::r3_f1_ws_ffi::abi_src::SiftAggInputC;
+use crate::f1::abi::src::SiftAggInputC;
+use crate::ile_pg_entry;
+use crate::sys::crt::host_cb::pg_op;
 
 use super::pg_leaf::{
     MutAction, TAG_OPEXPR, TAG_PLACEHOLDER_VAR, copy_object, get_base_type, ile_op, ile_op_bool,
@@ -35,9 +35,7 @@ const SIFT_AGG_SIP_DIM_ROWS: f64 = (1u32 << 20) as f64;
 const SIFT_AGG_SIP_DIM_KEEP: f64 = 0.5;
 const SIFT_HEAP_VISIT_OPS: f64 = 7.0;
 const SIFT_INDEX_DESCENT_OPS: f64 = 27.0;
-#[allow(unused_imports)]
 use crate::abi::consts::BMS_MULTIPLE;
-#[allow(unused_imports)]
 use crate::abi::consts::JOIN_FULL;
 
 /* ---- SIP planner path generation ---- */

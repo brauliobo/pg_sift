@@ -43,15 +43,13 @@ use super::{
 };
 use crate::abi::consts::{ROLE_PG_READ_ALL_STATS, SIFT_MAINT_LOCK_BLKNO};
 use crate::abi::pg_types::CMetaRelInfoOut;
-use crate::f2_fsm_manifest_ffi::mf_rt_read::sift_struct_read_active;
+use crate::f2::manifest::legacy_fsm::mf_rt_read::sift_struct_read_active;
 use crate::sys::crt::dispatch::{sift_subxact_callback, sift_xact_callback};
 use crate::sys::csys::dsmreg_entry::sift_dsm_find;
 
 const PROGRESS_TOTAL: usize = 4096 + 256 * 2048;
 
 std::thread_local! {
-    static WORKER_SLOTS_PTR: Cell<*mut c_void> = const { Cell::new(ptr::null_mut()) };
-    static WORKER_REFUSED_PTR: Cell<*mut c_void> = const { Cell::new(ptr::null_mut()) };
     static PROG_HOOKS_DONE: Cell<bool> = const { Cell::new(false) };
     static HOR_CBS_DONE: Cell<bool> = const { Cell::new(false) };
 }
@@ -458,7 +456,7 @@ pub(crate) unsafe fn dispatch_q_part1(
             Q_TBL_IS_TABLE => u64::from(sift_tbl_is_table(p0.cast_mut())),
             Q_COL_IS_INDEX => u64::from(sift_col_is_index(p0.cast_mut())),
             Q_PLAN_CACHE_PEEK => u64::from(
-                crate::f2d_storage_ffi::f2_meta_plan_ffi::sift_col_meta_plan_cache_peek(
+                crate::f2::storage::meta::plan::sift_col_meta_plan_cache_peek(
                     p0.cast(),
                     p1.cast_mut().cast(),
                 ),
@@ -530,9 +528,8 @@ pub(crate) unsafe fn dispatch_q_part1(
                 }
                 let (mut h, mut fl) = (0u32, 0u32);
                 u64::from(
-                    crate::r3_f1_ct_ffi::f1_store_entry_ffi::sift_store_meta_peek(
-                        wt.index, &mut h, &mut fl,
-                    ) && (fl & 2048) != 0,
+                    crate::f1::store::store_entry::sift_store_meta_peek(wt.index, &mut h, &mut fl)
+                        && (fl & 2048) != 0,
                 )
             }
             Q_WT_SET_BULK_PAGES => {

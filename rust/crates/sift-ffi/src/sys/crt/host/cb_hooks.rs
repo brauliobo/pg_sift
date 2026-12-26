@@ -22,13 +22,13 @@ use super::pg_syms::{
     sift_maint_rel_vacuum_end, sift_maint_table, smgrGetPendingDeletes, table_close,
 };
 use super::{SiftCrtLeafArgs, io_meta, misc_host, sift_crt_leaf_op, worker_par};
-use crate::r3_f1_ct_ffi::f1_store_entry_ffi::sift_store_meta_peek;
-use crate::r3_tbl2_ffi::table_am_router::sift_tbl_dropping;
+use crate::f1::store::store_entry::sift_store_meta_peek;
 use crate::sys::crt::dispatch::{sift_xact_keep_for_statement, sift_xact_touch};
 use crate::sys::shm::maint_claim::sift_maint_rel_purge;
 use crate::sys::shm::shm_manifest_epoch::{
     sift_shm_manifest_drop_rel, sift_shm_manifest_invalidate,
 };
+use crate::table::am::router::sift_tbl_dropping;
 
 use super::cb_sql::PREV_OA_HOOK;
 use crate::abi::pg_types::CDependEdge;

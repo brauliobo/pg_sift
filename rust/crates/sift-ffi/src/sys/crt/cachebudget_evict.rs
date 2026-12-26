@@ -1,9 +1,7 @@
 //! Rust cutover of `src/core/cachebudget.c` (eviction, budget limits, xact hooks, DISCARD ALL, GUC assign).
 
-use crate::flip7_core_root::cachelimit::sift_cache_auto_cap_kb;
-use crate::flip7_core_root::cachelimit::sift_cache_host_ram_bytes;
-use crate::r3_col_ffi::compress::sift_colz_cctx_release;
-use crate::r3_col_ffi::compress::sift_colz_thread_fini;
+use crate::col::compress::sift_colz_cctx_release;
+use crate::col::compress::sift_colz_thread_fini;
 pub(crate) use crate::sys::crt::host::cache_prog::{
     sift_r3_host_cache_call_evict_all, sift_r3_host_cache_call_evict_one,
     sift_r3_host_cache_call_oldest, sift_r3_host_cache_guc_kb, sift_r3_host_cache_max_conns,
@@ -12,6 +10,8 @@ pub(crate) use crate::sys::crt::host::cache_prog::{
 pub(crate) use crate::sys::crt::host::shm_budget_host::{
     sift_shm_backend_cache_reserve, sift_shm_mem_pressure,
 };
+use crate::sys::root::cache::limit::sift_cache_auto_cap_kb;
+use crate::sys::root::cache::limit::sift_cache_host_ram_bytes;
 use core::ffi::c_void;
 use sift_abi::{SiftErrBuf, SiftStatus};
 
@@ -28,8 +28,8 @@ use super::sift_r3_host_xact_touch;
 use crate::abi::consts::{
     SIFT_ADMIT_DENY, SIFT_ADMIT_SPILL, SIFT_BUDGET_WORK_MEM, SIFT_MEM_MIN_QUERY_BYTES,
 };
+use crate::f1::scan::check_status;
 use crate::pg::externs::sift_r3_host_mcxt_allocated;
-use crate::r3_f1_ws_ffi::scan::check_status;
 
 fn effective_limit_bytes(configured_kb: i32) -> usize {
     let explicit = CACHE.with(|c| c.borrow().backend_cache_explicit);

@@ -21,15 +21,15 @@ use super::{
     crt_ret_i32, crt_ret_ptr, crt_ret_u32, crt_ret_u64, crt_void, set_pg_err, sift_par_host_pfree,
     sift_r3_host_rel_name,
 };
-use crate::flip7_core_root::filter::{sift_filter_create, sift_rs_filter_add_tbm_page};
-use crate::flip7_core_root::span::sift_rs_span_fail_msg;
+use crate::f2::storage::common::pg_rs_call_out;
 use crate::r3_aex_ffi::argext_ffi::{
     sift_rs_argext_aggref_dir, sift_rs_argext_is_better, sift_rs_argext_wire_decode,
     sift_rs_argext_wire_encode,
 };
-use crate::r3_f2_pc_ffi::pg_rs_call_out;
 use crate::sys::crt::ops_inspect::sift_rs_r3_inspect_expect_check;
 use crate::sys::crt::{cstr_or_empty, pg_rs_call};
+use crate::sys::root::filter::{sift_filter_create, sift_rs_filter_add_tbm_page};
+use crate::sys::root::span::sift_rs_span_fail_msg;
 
 // ---- Inspect / ACL helpers ----
 

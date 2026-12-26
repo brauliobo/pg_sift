@@ -6,9 +6,7 @@ use core::ffi::{c_char, c_int, c_void};
 use core::iter;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_col_am::memtrack_telemetry::{
-    MemKinds, MemMark, MemTelemetry, assert_limit_bytes, classify_leak_kind, parse_rss_anon_kb,
-};
+use sift_col_am::memtrack_telemetry::{MemKinds, MemMark, MemTelemetry, parse_rss_anon_kb};
 use sift_host::SiftError;
 
 use super::{copy_cstr, cstr_or_empty};
@@ -54,17 +52,6 @@ pub unsafe extern "C" fn sift_rs_memt_kinds_top(k: *const c_void, buf: *mut c_ch
     } else if !dst.is_empty() {
         dst[0] = 0;
     }
-}
-
-/// # Safety
-/// `name` must be a valid C string.
-pub unsafe extern "C" fn sift_rs_memt_assert_limit(
-    name: *const c_char,
-    budget: u64,
-    scale: f64,
-) -> u64 {
-    // SAFETY: caller passes valid C string.
-    assert_limit_bytes(unsafe { cstr_or_empty(name) }, budget, scale)
 }
 
 /// # Safety
@@ -271,13 +258,4 @@ pub unsafe extern "C" fn sift_rs_memt_dump_kinds(
 pub unsafe extern "C" fn sift_rs_parse_rss_anon_kb(buf: *const u8, len: usize) -> i64 {
     // SAFETY: caller provides `buf` valid for `len` bytes.
     parse_rss_anon_kb(unsafe { opt_slice(buf, len) })
-}
-
-/// Classifies `sift._test_leak` kind name.
-///
-/// # Safety
-/// `kind` must be a valid NUL-terminated C string.
-pub unsafe extern "C" fn sift_rs_classify_leak_kind(kind: *const c_char) -> c_int {
-    // SAFETY: caller passes a valid C string.
-    classify_leak_kind(unsafe { cstr_or_empty(kind) })
 }

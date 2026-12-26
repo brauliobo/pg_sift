@@ -10,8 +10,8 @@ use sift_col_am::expr_eval::{
 };
 use sift_host::SiftError;
 
-use crate::agg_exec_f2_ffi::expr_str::CSiftVxOut;
-use crate::agg_exec_f2_ffi::{
+use crate::agg_core::exec::expr_str::CSiftVxOut;
+use crate::agg_core::exec::{
     CSiftBatchSel, CSiftVec, SVEC_DATUM, SVEC_DICT32, SVEC_I32, SVEC_I64, SVEC_STRVIEW,
 };
 use crate::guard::host_try_uninit;
@@ -58,7 +58,7 @@ fn put_const_row(
 
 pub(crate) const MAX_COLS: usize = 256;
 
-pub(crate) use crate::f2_source::two_core::abi::CSiftAggPgIn;
+pub(crate) use crate::f2::agg::two::core::abi::CSiftAggPgIn;
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

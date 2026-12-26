@@ -16,9 +16,8 @@ use super::progress_ops::sift_progress_requests;
 use super::verify::CExtent;
 use super::{INVALID_BLOCK_NUMBER, MAX_BLOCK_NUMBER, set_err, sift_r3_host_check_interrupts};
 use crate::abi::consts::FIRST_DATA_BLKNO;
-use crate::r3_f1_ws_ffi::scan::check_status;
+use crate::f1::scan::check_status;
 
-#[allow(unused_imports)]
 pub use crate::abi::consts::SIFT_SR_PINS;
 pub const SIFT_PREFETCH_MAX_BLKS: usize = 512;
 const SR_SLOW_US: u64 = 25;

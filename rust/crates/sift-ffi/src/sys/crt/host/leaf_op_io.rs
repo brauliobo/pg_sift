@@ -206,8 +206,8 @@ pub(crate) unsafe fn dispatch_op_io(
             }
             OP_WT_INIT_META_EX => {
                 let wt = &mut *a.p[0].cast::<CSiftWriteTarget>();
-                crate::r3_f1_ct_ffi::core_store::sift_dir_memo_drop(wt.index);
-                crate::r3_f1_ct_ffi::core_dirchain_memo::sift_dirchain_memo_drop(wt.index);
+                crate::f1::store::store::sift_dir_memo_drop(wt.index);
+                crate::f1::store::dirchain_memo::sift_dirchain_memo_drop(wt.index);
                 ptr::write_bytes(wt.meta.as_mut_ptr(), 0, wt.meta.len());
                 let (k1_bits, b_bits) = if a.i[0] == 1 && !a.p[1].is_null() {
                     let opts = a.p[1].cast::<u8>();
