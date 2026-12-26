@@ -14,16 +14,16 @@ use crate::col::ks_host::{
     vs_refuse_4, vs_refuse_5, vs_refuse_6, vs_refuse_6i, vs_refuse_ibld,
 };
 use crate::col::pg_prim::{CpgCall, sift_cpg_get_attname};
-use crate::r3_f1_ct_ffi::ks_rel::{
+use crate::f1::ks::rel::{
     CKeystoreNeed, sift_rs_ks_ensure_all, sift_rs_ks_find, sift_rs_ks_finish_drops,
     sift_rs_ks_finish_layout, sift_rs_ks_follow_names, sift_rs_ks_follow_owner,
     sift_rs_ks_note_drop,
 };
-use crate::r3_f1_ct_ffi::ks_run::{
+use crate::f1::ks::run::{
     sift_rs_ks_close, sift_rs_ks_find_code, sift_rs_ks_open_epoch, sift_rs_ks_refresh,
     sift_rs_ks_string, sift_rs_ks_word_codes,
 };
-use crate::r3_f1_ct_ffi::ks_run_write::sift_rs_ks_intern;
+use crate::f1::ks::run_write::sift_rs_ks_intern;
 use crate::r3_f2_pc_ffi::{pg_rs_call, pg_rs_call_out};
 
 const KS_TAM_FNS: [*const c_void; 14] = [
@@ -132,10 +132,7 @@ pub(super) unsafe fn ks_store_of_col(
 
 pub(crate) unsafe fn ks_init_store(store: u32, err: *mut SiftErrBuf) -> SiftStatus {
     let mut rel = ptr::null_mut();
-    let st = unsafe { sift_cpg_table_open(store, 8, &mut rel, err) };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    crate::try_status!(unsafe { sift_cpg_table_open(store, 8, &mut rel, err) });
     let st = unsafe { sift_rs_ks_finish_layout(rel, err) };
     unsafe { sift_cpg_table_close(rel, NO_LOCK) };
     st
@@ -209,19 +206,10 @@ pub(crate) unsafe fn sift_ks_ensure_one_try(
     unsafe { *pending_store_out = 0 };
     let hoid = unsafe { sift_cpg_rel_oid(heap) };
     let mut col = ptr::null_mut();
-    let st = unsafe { sift_cpg_get_attname(hoid, attno, &mut col, err) };
-    if st != SiftStatus::Ok {
-        return st;
-    }
-    let st = unsafe { ks_cat_act(4, hoid, 0, 0, ptr::null(), err) };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    crate::try_status!(unsafe { sift_cpg_get_attname(hoid, attno, &mut col, err) });
+    crate::try_status!(unsafe { ks_cat_act(4, hoid, 0, 0, ptr::null(), err) });
     let mut store = 0u32;
-    let st = unsafe { sift_ks_find_try(hoid, attno, &mut store, err) };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    crate::try_status!(unsafe { sift_ks_find_try(hoid, attno, &mut store, err) });
     let mut cq = CpgCall::default();
     cq.u[0] = hoid as u64;
     unsafe { ks_q(11, &mut cq) };
@@ -235,10 +223,7 @@ pub(crate) unsafe fn sift_ks_ensure_one_try(
                 .p(1, col.cast())
                 .i(1, pass)
                 .u(1, hnsp as u64);
-            let st = unsafe { ks_op(16, &mut nc, err) };
-            if st != SiftStatus::Ok {
-                return st;
-            }
+            crate::try_status!(unsafe { ks_op(16, &mut nc, err) });
             let cand = nc.u[0] as u32;
             if cand == 0 {
                 break;
@@ -253,43 +238,22 @@ pub(crate) unsafe fn sift_ks_ensure_one_try(
             }
         }
         if store != 0 {
-            let st = unsafe { ks_cat_act(1, store, hoid, b'a', ptr::null(), err) };
-            if st != SiftStatus::Ok {
-                return st;
-            }
-            let st = unsafe { ks_cat_act(5, 0, 0, 0, ptr::null(), err) };
-            if st != SiftStatus::Ok {
-                return st;
-            }
-            let st = unsafe { ks_init_store(store, err) };
-            if st != SiftStatus::Ok {
-                return st;
-            }
+            crate::try_status!(unsafe { ks_cat_act(1, store, hoid, b'a', ptr::null(), err) });
+            crate::try_status!(unsafe { ks_cat_act(5, 0, 0, 0, ptr::null(), err) });
+            crate::try_status!(unsafe { ks_init_store(store, err) });
         }
     }
     if store == 0 {
         let mut mc = CpgCall::default().p(0, heap).p(1, col.cast()).p(2, index);
-        let st = unsafe { ks_op(18, &mut mc, err) };
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        crate::try_status!(unsafe { ks_op(18, &mut mc, err) });
         store = mc.u[0] as u32;
-        let st = unsafe { ks_cat_act(1, store, hoid, b'a', ptr::null(), err) };
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        crate::try_status!(unsafe { ks_cat_act(1, store, hoid, b'a', ptr::null(), err) });
         let comm = ks_comment_cstr(col, unsafe { sift_cpg_rel_name(heap) });
-        let st = unsafe { ks_cat_act(6, store, 0, 0, comm.as_ptr(), err) };
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        crate::try_status!(unsafe { ks_cat_act(6, store, 0, 0, comm.as_ptr(), err) });
         if mc.b[0] {
             unsafe { *pending_store_out = store };
         } else {
-            let st = unsafe { ks_init_store(store, err) };
-            if st != SiftStatus::Ok {
-                return st;
-            }
+            crate::try_status!(unsafe { ks_init_store(store, err) });
         }
     }
     let ioid = unsafe { sift_cpg_rel_oid(index) };
@@ -308,22 +272,13 @@ pub(crate) unsafe fn sift_ks_ensure_one_try(
         unsafe { sift_cpg_pfree(deps.cast()) };
     }
     if !has_dep {
-        let st = unsafe { ks_cat_act(1, ioid, store, b'n', ptr::null(), err) };
-        if st != SiftStatus::Ok {
-            return st;
-        }
-        let st = unsafe { ks_cat_act(5, 0, 0, 0, ptr::null(), err) };
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        crate::try_status!(unsafe { ks_cat_act(1, ioid, store, b'n', ptr::null(), err) });
+        crate::try_status!(unsafe { ks_cat_act(5, 0, 0, 0, ptr::null(), err) });
     }
     #[cfg(feature = "testing")]
     {
         let mut wc = CpgCall::default();
-        let st = unsafe { ks_op(22, &mut wc, err) };
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        crate::try_status!(unsafe { ks_op(22, &mut wc, err) });
     }
     SiftStatus::Ok
 }
@@ -359,10 +314,7 @@ pub(crate) unsafe fn sift_ks_follow_owner_try(heapoid: u32, err: *mut SiftErrBuf
         sq.u[0] = store as u64;
         unsafe { ks_q(11, &mut sq) };
         if sq.b[0] && sq.u[1] as u32 != owner {
-            let st = unsafe { ks_cat_act(3, store, owner, 0, ptr::null(), err) };
-            if st != SiftStatus::Ok {
-                return st;
-            }
+            crate::try_status!(unsafe { ks_cat_act(3, store, owner, 0, ptr::null(), err) });
         }
     }
     SiftStatus::Ok
@@ -417,9 +369,7 @@ pub(crate) unsafe fn sift_ks_follow_names_try(heapoid: u32, err: *mut SiftErrBuf
                     }
                     let cand: *mut c_char = nc.p[2].cast();
                     if unsafe {
-                        crate::r3_f1_ct_ffi::ks_run::sift_rs_ks_name_matches(
-                            was, nsp, cand, cur_name,
-                        )
+                        crate::f1::ks::run::sift_rs_ks_name_matches(was, nsp, cand, cur_name)
                     } {
                         break;
                     }
@@ -473,10 +423,7 @@ pub(crate) unsafe fn sift_ks_find_try(
 ) -> SiftStatus {
     unsafe { *out_oid = 0 };
     let mut col = ptr::null_mut();
-    let st = unsafe { sift_cpg_get_attname(heapoid, attno, &mut col, err) };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    crate::try_status!(unsafe { sift_cpg_get_attname(heapoid, attno, &mut col, err) });
     let stores = match unsafe { ks_heap_stores(heapoid, err) } {
         Ok(v) => v,
         Err(s) => return s,
@@ -545,7 +492,7 @@ pub(crate) unsafe fn sift_ks_collect_all_drop_heaps_try(
         return SiftStatus::Ok;
     }
     let mut arr = ptr::null_mut();
-    let st = unsafe {
+    crate::try_status!(unsafe {
         sift_cpg_palloc(
             sift_cpg_mcxt_current(),
             heaps.len() * core::mem::size_of::<u32>(),
@@ -553,10 +500,7 @@ pub(crate) unsafe fn sift_ks_collect_all_drop_heaps_try(
             &mut arr,
             err,
         )
-    };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    });
     unsafe {
         ptr::copy_nonoverlapping(heaps.as_ptr(), arr.cast::<u32>(), heaps.len());
         *heaps_out = arr.cast();
@@ -687,16 +631,13 @@ pub unsafe extern "C" fn sift_keystore_need(
     unsafe {
         pg_rs_call_out(heap, ptr::null_mut(), |out, eb| {
             let mut p = ptr::null_mut();
-            let st = sift_cpg_palloc(
+            crate::try_status!(sift_cpg_palloc(
                 sift_cpg_mcxt_current(),
                 core::mem::size_of::<CKeystoreNeed>(),
                 false,
                 &mut p,
                 eb,
-            );
-            if st != SiftStatus::Ok {
-                return st;
-            }
+            ));
             *p.cast::<CKeystoreNeed>() = CKeystoreNeed {
                 heap,
                 relid: sift_cpg_rel_oid(heap),
@@ -718,10 +659,7 @@ pub unsafe extern "C" fn sift_keystore_ensure_all(needs: *mut c_void, index: *mu
     unsafe {
         pg_rs_call(index, |eb| {
             let mut c = CpgCall::default().i(0, 7).p(0, needs);
-            let st = ks_op(16, &mut c, eb);
-            if st != SiftStatus::Ok {
-                return st;
-            }
+            crate::try_status!(ks_op(16, &mut c, eb));
             let len = c.i[1] as usize;
             let arr = c.p[1].cast::<CKeystoreNeed>();
             if len == 0 {

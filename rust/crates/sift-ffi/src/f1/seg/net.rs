@@ -7,19 +7,11 @@ use core::ptr;
 use sift_abi::SiftErrBuf;
 use sift_host::SiftError;
 
-use crate::am_table_ffi::col_api::SIFT_COLS_VAR;
-use crate::am_table_ffi::f1_gorder::StringInfoDataC;
-use crate::am_table_ffi::f1_runs::SiftCPaggColC;
-use crate::am_table_ffi::host_helpers::{host_alloc, host_realloc};
 use crate::f1::common::check_host_st;
-use crate::f1::core::SIFT_COLENC_ISTR;
-use crate::f1::core::SIFT_COLZ_JNULL;
-use crate::f1::core::SiftCChunkC;
-use crate::f1::core::SiftCUnitViewC;
-use crate::f1::core::SiftCZoneC;
 use crate::f1::core::enc::sift_cchunk_zone_keys;
 use crate::f1::core::unit_read::sift_cunit_parse;
 use crate::f1::core::wide::SiftW128C;
+use crate::f1::core::{SIFT_COLENC_ISTR, SIFT_COLZ_JNULL, SiftCChunkC, SiftCUnitViewC, SiftCZoneC};
 use crate::f1::pagg::build::sift_cpagg_leaf_in;
 use crate::f1::pagg::rollup_read::sift_cpagg_cube_like;
 use crate::f1::pagg::types::{SiftCAggC, SiftCLeafAggC};
@@ -29,6 +21,10 @@ use crate::f1::seg::{
     sift_r3_cseg_live, sift_r3_cseg_unit, sift_r3_cseg_xcube, sift_r3_cunit_chunk,
     sift_r3_seg_read, sift_r3_unit_dirty,
 };
+use crate::table::col::api::SIFT_COLS_VAR;
+use crate::table::col::gorder::StringInfoDataC;
+use crate::table::col::runs::SiftCPaggColC;
+use crate::table::host_helpers::{host_alloc, host_realloc};
 
 pub(crate) const NET_MAGIC: u32 = 0x5445_474E;
 pub(crate) const NET_TRAILER: u64 = 16;

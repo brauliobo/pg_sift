@@ -2,8 +2,7 @@
 
 use crate::bm25::status::status_ok;
 use core::ffi::{c_int, c_void};
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
@@ -27,7 +26,7 @@ const TAIL_STAT_TRIMMED: c_int = 2;
 
 fn wide_key_prefix(n: &CSiftQNode, key: &mut [u8]) -> usize {
     let mut len = 0usize;
-    if n.kind == SQ_PREFIX {
+    if n.kind == SQ_PREFIX as i32 {
         if n.field != 0 {
             key[len] = SIFT_FIELD_BASE + n.field - 1;
             len += 1;
@@ -80,7 +79,7 @@ pub(super) unsafe fn tail_wide_names_rs(
         let len = wide_key_prefix(n, kslice);
         ptr::copy_nonoverlapping(n.text.cast::<u8>(), raw_k.cast::<u8>().add(len), tlen);
         l.wide_keylen = (len + tlen) as c_int;
-        if n.kind == SQ_PREFIX {
+        if n.kind == SQ_PREFIX as i32 {
             l.wide = raw_k.cast();
             l.widelen = l.wide_keylen;
         } else {

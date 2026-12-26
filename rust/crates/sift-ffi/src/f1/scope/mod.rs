@@ -5,7 +5,7 @@ pub mod fill;
 pub mod fill_expand;
 pub mod floor_sample;
 
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::mem::{offset_of, size_of};
 
 use crate::f1::abi::bm::{SIFT_SCOPE_JOURNALS, SIFT_SCOPE_MAX, SiftConnStampC};
@@ -28,19 +28,9 @@ pub struct SiftScopeStampsC {
     pub stamp: [[SiftConnStampC; SIFT_SCOPE_JOURNALS]; SIFT_SCOPE_MAX],
 }
 
-/// C-ABI mirror of `SiftColFill` (40 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftColFillC {
-    pub batch: *const c_void,
-    pub stamp: *const c_void,
-    pub scope_journals: *const c_void,
-    pub scope_stamp: *const c_void,
-    pub end: *const c_void,
-}
+pub use crate::f1::abi::bm::SiftColFillC;
 
 const _: () = assert!(size_of::<SiftScopePairC>() == 16);
 const _: () = assert!(size_of::<SiftScopeStampsC>() == 216);
 const _: () = assert!(offset_of!(SiftScopeStampsC, nj) == 4);
 const _: () = assert!(offset_of!(SiftScopeStampsC, stamp) == 24);
-const _: () = assert!(size_of::<SiftColFillC>() == 40);

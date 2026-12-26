@@ -34,5 +34,5 @@ pub(crate) use crate::f1::leaf::b3_hooks_a::{
 
 #[inline]
 pub unsafe fn r3_a_rel_oid(rel: *const c_void) -> u32 {
-    unsafe { crate::r3_col_ffi::pg_prim::sift_cpg_rel_oid(rel.cast_mut()) }
+    unsafe { crate::col::pg_prim::sift_cpg_rel_oid(rel.cast_mut()) }
 }

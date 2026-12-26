@@ -1,6 +1,7 @@
 //! `SIFT_HOST_TRY`-guarded Format 1 cube/dict-count AST extraction, public C
 //! pre-aggregate sink constructors, and `f1_preagg_ops` callbacks.
 
+use crate::f1::engine::cube_abi::with_f1_rel;
 use core::ffi::{c_int, c_void};
 use core::mem::{MaybeUninit, size_of};
 use core::ptr;
@@ -23,7 +24,6 @@ use crate::f1::engine::cube_sinks::{
     sift_rs_f1_rollup_coverage,
 };
 use crate::f1::engine::pg_cal_key::{SiftSrcFoldArgsC, leaf_int, leaf_plain, sift_f1_cal_key_open};
-use crate::f1::engine::pg_gorder::SiftF1RelC;
 use crate::f1::engine::pg_preagg_pred::{count_only_reader_impl, heap_att_leaf_impl, pred_of_impl};
 use crate::f1::engine::preagg::sift_rs_f1_range_count_begin;
 use crate::f1::engine::preagg_eval::sift_rs_eng_dc_implies;
@@ -36,7 +36,7 @@ use crate::f1::engine::{
 };
 use crate::f1::pagg::reader_preagg::SiftSrcPreaggC;
 use crate::f1::root::a3_ops::{cur_mcxt, list_len, list_nth_ptr, mcxt_switch, palloc_cur};
-use crate::f1::root::scan_sample_ffi::sift_rs_eng_dc_cmp_op;
+use crate::f1::root::scan_sample_exports::sift_rs_eng_dc_cmp_op;
 use crate::f1::store_ops::{sift_f1_att_leaf, sift_f1_reader_of};
 use crate::plan_pg_ffi::sift_agg_class;
 use crate::r3_aex_ffi::agg_abi::{CSiftAggCall, CSiftAggScanStats, CSiftAggSpec};
@@ -617,31 +617,17 @@ pub unsafe extern "C" fn sift_rs_f1_pa_keeps_cubes(relid: u32, is_table: bool) -
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
             crate::ffi_guard!(eb, {
-                let mut rel = SiftF1RelC {
-                    rel: ptr::null_mut(),
-                    heap: ptr::null_mut(),
-                };
-                let mut rop = SiftF1APgReq::sub(1)
-                    .i(1, 2)
-                    .p(0, ptr::from_mut(&mut rel).cast())
-                    .u(0, relid)
-                    .b(0, true)
-                    .b(1, is_table);
-                f1a2_try(2, &mut rop)?;
-                let mut pa: SiftSrcPreaggC = MaybeUninit::zeroed().assume_init();
-                let mut rpa = SiftF1APgReq::sub(1)
-                    .i(1, 0)
-                    .i(2, 3)
-                    .p(0, rel.rel)
-                    .p(3, ptr::from_mut(&mut pa).cast())
-                    .b(0, is_table);
-                let res = f1a2_try(2, &mut rpa);
-                let mut rcl = SiftF1APgReq::sub(1)
-                    .i(1, 2)
-                    .p(0, ptr::from_mut(&mut rel).cast())
-                    .b(0, false);
-                let _ = f1a2_try(2, &mut rcl);
-                res?;
+                let pa = with_f1_rel(relid, is_table, |rel| {
+                    let mut pa: SiftSrcPreaggC = MaybeUninit::zeroed().assume_init();
+                    let mut rpa = SiftF1APgReq::sub(1)
+                        .i(1, 0)
+                        .i(2, 3)
+                        .p(0, rel.rel)
+                        .p(3, ptr::from_mut(&mut pa).cast())
+                        .b(0, is_table);
+                    f1a2_try(2, &mut rpa)?;
+                    Ok(pa)
+                })?;
                 out = pa.aggs && pa.ndims > 0;
                 Ok(())
             })
@@ -664,18 +650,7 @@ pub unsafe extern "C" fn sift_rs_f1_pa_answered(
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
             crate::ffi_guard!(eb, {
-                let mut rel = SiftF1RelC {
-                    rel: ptr::null_mut(),
-                    heap: ptr::null_mut(),
-                };
-                let mut rop = SiftF1APgReq::sub(1)
-                    .i(1, 2)
-                    .p(0, ptr::from_mut(&mut rel).cast())
-                    .u(0, relid)
-                    .b(0, true)
-                    .b(1, is_table);
-                f1a2_try(2, &mut rop)?;
-                let res = (|| -> Result<f64, SiftError> {
+                let res = with_f1_rel(relid, is_table, |rel| -> Result<f64, SiftError> {
                     let mut stats: CSiftAggScanStats = MaybeUninit::zeroed().assume_init();
                     let a = SiftSrcFoldArgsC {
                         spec,
@@ -735,12 +710,7 @@ pub unsafe extern "C" fn sift_rs_f1_pa_answered(
                         f1a2_try(2, &mut rst)?;
                     }
                     Ok((st.exact_frac + cov - 1.0).max(0.0))
-                })();
-                let mut rcl = SiftF1APgReq::sub(1)
-                    .i(1, 2)
-                    .p(0, ptr::from_mut(&mut rel).cast())
-                    .b(0, false);
-                let _ = f1a2_try(2, &mut rcl);
+                });
                 out = res?;
                 Ok(())
             })

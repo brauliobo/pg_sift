@@ -12,6 +12,7 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::agg_exec_f2_ffi::expr_str::CSiftAggCol;
+use crate::col::pg_prim::sift_cpg_active_snap;
 use crate::f1::abi::pg_req::{
     ERRCODE_INTERNAL_ERROR, ERRCODE_WRONG_OBJECT_TYPE, SiftF1APgReq, f1a2_try, pg_rs_call,
 };
@@ -36,7 +37,6 @@ use crate::f1::root::a3_ops::{
 };
 use crate::r3_aex_ffi::agg_abi::{CSiftAggCall, CSiftAggExt, CSiftAggScanStats, CSiftAggSpec};
 use crate::r3_aex_ffi::group_topk::CSiftAggTopKItem;
-use crate::r3_col_ffi::pg_prim::sift_cpg_active_snap;
 
 use crate::agg_core::consts::SAGG_SRC_ELEM;
 use crate::r3_apv_ffi::core_a::DEFAULT_COLLATION_OID;
@@ -378,7 +378,7 @@ pub(crate) unsafe fn sift_cpg_test_f1_topn_exec(
                         }
                         let mut eb2 = SiftErrBuf::zeroed();
                         let st = unsafe {
-                            crate::r3_col_ffi::pg_prim::sift_cpg_srf_put(
+                            crate::col::pg_prim::sift_cpg_srf_put(
                                 rsi,
                                 vals.as_ptr(),
                                 nulls.as_ptr(),
@@ -586,7 +586,7 @@ pub(crate) unsafe fn sift_cpg_test_f1_unnest_exec(
                     out_v[3] = vals[nkeys as usize];
                     let mut eb2 = SiftErrBuf::zeroed();
                     let st = unsafe {
-                        crate::r3_col_ffi::pg_prim::sift_cpg_srf_put(
+                        crate::col::pg_prim::sift_cpg_srf_put(
                             rsi,
                             out_v.as_ptr(),
                             out_n.as_ptr(),
@@ -765,7 +765,7 @@ pub(crate) unsafe fn sift_cpg_test_f1_match_scan(
                             let nulls = [false, isnull];
                             let mut eb2 = SiftErrBuf::zeroed();
                             let st = unsafe {
-                                crate::r3_col_ffi::pg_prim::sift_cpg_srf_put(
+                                crate::col::pg_prim::sift_cpg_srf_put(
                                     rsi,
                                     vals.as_ptr(),
                                     nulls.as_ptr(),

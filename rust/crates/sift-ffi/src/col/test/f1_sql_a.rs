@@ -19,18 +19,18 @@ use crate::col::test::shred::{
     sift_rs_test_shred, sift_rs_test_shred_kern_rate, sift_rs_test_shred_payloads,
     sift_rs_test_shred_recheck, sift_rs_test_shred_summary,
 };
-use crate::guard::host_try;
-use crate::r3_f1_bm_ffi::root::test_sql::{sift_rs_test_part_bounds, sift_rs_test_seg_inspect};
-use crate::r3_f1_bm_ffi::seg::test_set_damage::{
+use crate::f1::root::test_sql::{sift_rs_test_part_bounds, sift_rs_test_seg_inspect};
+use crate::f1::seg::test_set_damage::{
     CBlobDamage, sift_rs_test_seg_span, sift_rs_test_unit_run_damage, sift_rs_test_unit_set_damage,
 };
-use crate::r3_f1_bm_ffi::seg::test_unit_cube_damage::{
+use crate::f1::seg::test_unit_cube_damage::{
     SiftTestDamageC, sift_rs_test_col_damage_step, sift_rs_test_unit_cube_damage,
 };
-use crate::r3_f1_ws_ffi::test_query::{
+use crate::f1::store_ops::test_query::{
     sift_rs_test_col_pagg_fold, sift_rs_test_col_tids, sift_rs_test_col_types,
     sift_rs_test_col_zone_flags, sift_rs_test_col_zones,
 };
+use crate::guard::host_try;
 
 pub(super) const TEST_NOWBUF: i64 = 1;
 #[allow(unused_imports)]
@@ -39,7 +39,7 @@ pub(super) const ROW_EXCL: i64 = 3;
 
 unsafe extern "C" {
     fn sift_cpg_f1t_rows_within(
-        seg: *mut crate::r3_f1_bm_ffi::seg::SiftColSegmentC,
+        seg: *mut crate::f1::seg::SiftColSegmentC,
         lo: *const sift_col_am::range::SiftBound,
         hi: *const sift_col_am::range::SiftBound,
         ok: *mut bool,

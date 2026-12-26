@@ -2,15 +2,12 @@
 //! host ops (`fast_op`), eliminating hundreds of lines of C switch boilerplate in
 //! `src/host_pg/table_f1_pg.c` and `src/host_pg/table_f1_pg_ext.c`.
 
-use crate::pg::externs::GetCurrentSubTransactionId;
-use crate::pg::externs::GetOuterUserId;
-use crate::pg::externs::IsInParallelMode;
-use crate::pg::externs::bms_free;
-use crate::pg::externs::bms_is_member;
+use crate::pg::externs::{
+    GetCurrentSubTransactionId, GetOuterUserId, IsInParallelMode, bms_free, bms_is_member,
+};
 use crate::sys::crt::entry_pg_ops_ext::sift_rel_label;
 use crate::sys::maint::core_ops_req::sift_maint_busy;
-use crate::sys::maint::vacuum::sift_vacuum_rewrite_budget;
-use crate::sys::maint::vacuum::sift_vacuum_rewrite_cap;
+use crate::sys::maint::vacuum::{sift_vacuum_rewrite_budget, sift_vacuum_rewrite_cap};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 
@@ -19,15 +16,14 @@ use sift_abi::format::SIFT_PAGE_PAYLOAD;
 use sift_host::SiftError;
 
 use crate::c_host::sift_host_check_interrupts;
-use crate::f1_tbl_dml_ffi::f1_aux_bulk::{key_order_check_rs, key_order_notice_rs};
-use crate::f1_tbl_dml_ffi::f1_c_prims::{
+use crate::f1::dml::aux_bulk::{key_order_check_rs, key_order_notice_rs};
+use crate::f1::dml::c_prims::{
     IsolationUsesXactSnapshot, OP_F1_PG_BUF, OP_F1_PG_TUP, OP_F1_PG_XACT, UnlockReleaseBuffer,
     dir_off, emit_pg_msg, ptr_at, rd_at, rel_off, sift_key_from_tid, tupdesc_attr, wr_at,
 };
-use crate::f1_tbl_dml_ffi::f1_leaf::BLCKSZ;
 use crate::guard::host_try;
-use crate::r3_core_ffi::dispatch::{sift_subxact_callback, sift_xact_callback, sift_xact_touch};
-use crate::r3_core_ffi::memtrack::sift_mem_budget_bytes;
+use crate::sys::crt::dispatch::{sift_subxact_callback, sift_xact_callback, sift_xact_touch};
+use crate::sys::crt::memtrack::sift_mem_budget_bytes;
 use crate::table::common::{
     R3_ERR_EVENT_TRIGGER_PROTOCOL, R3_ERR_UNDEFINED_TABLE, cstr_str, pg_alloc_in, raise_pg_err,
     sift_pg_xid_follows, sift_pg_xid_precedes,
@@ -39,18 +35,17 @@ use crate::table::f2::leaf::{
     tbl_call,
 };
 use crate::table::pg_leaf::dispatch::pg_off;
+use sift_abi::pg::BLCKSZ;
 
 const MOVED_PARTITIONS_BLK: u32 = 0xFFFF_FFFF;
 const MOVED_PARTITIONS_OFF: u16 = 0xFFFD;
 const MOVED_PARTITIONS_KEY: u64 =
     ((MOVED_PARTITIONS_BLK as u64) << 16) | (MOVED_PARTITIONS_OFF as u64);
-const RELPERSISTENCE_TEMP: u8 = b't';
-use crate::abi::consts::BTREE_AM_OID;
-use crate::abi::consts::SIFT_BUDGET_MAINT_MEM;
-use crate::abi::consts::SIFT_PAGE_DATA_OFFSET;
-use crate::abi::consts::TBL_WBUF_HDR_PAGE_OFF;
-const PG_LOG: i64 = 15;
-const PG_NOTICE: i64 = 18;
+use crate::abi::consts::{
+    BTREE_AM_OID, PG_NOTICE, SIFT_BUDGET_MAINT_MEM, SIFT_PAGE_DATA_OFFSET, TBL_WBUF_HDR_PAGE_OFF,
+};
+use crate::abi::consts_shared::PG_LOG;
+use crate::sys::maint::RELPERSISTENCE_TEMP;
 
 unsafe extern "C" {
     static IsBinaryUpgrade: bool;
@@ -350,7 +345,7 @@ fn parse_bool_pg(s: &str) -> Option<bool> {
 }
 
 pub(crate) fn fast_op(op: u32, a: &mut SiftTblLeafArgs) -> Option<Result<(), SiftError>> {
-    if let Some(res) = crate::f1_tbl_dml_ffi::f1_stor_direct::direct_stor_op(op, a) {
+    if let Some(res) = crate::f1::dml::stor_direct::direct_stor_op(op, a) {
         return Some(res);
     }
     if let Some(res) = crate::table::f2::leaf_ext::fast_op_ext(op, a) {
@@ -555,7 +550,7 @@ pub(crate) fn fast_op(op: u32, a: &mut SiftTblLeafArgs) -> Option<Result<(), Sif
                     let opt = cstr_str(a.p[1].cast());
                     let rname = cstr_str(rd_at::<*const u8>(a.p[0], 56).add(4).cast());
                     Some(emit_pg_msg(
-                        PG_NOTICE,
+                        PG_NOTICE as i64,
                         &format!(
                             "option \"{opt}\" of sift_table \"{rname}\" is an option of Format 1 that Format 2.0 ignores"
                         ),
@@ -570,7 +565,7 @@ pub(crate) fn fast_op(op: u32, a: &mut SiftTblLeafArgs) -> Option<Result<(), Sif
                     let v = cstr_str(a.p[1].cast());
                     let lbl = cstr_str(sift_rel_label(a.u[0] as u32));
                     Some(emit_pg_msg(
-                        PG_LOG,
+                        PG_LOG as i64,
                         &format!(
                             "ignoring the option \"{k}\" = \"{v}\" of table {lbl} in sift.table_option_values"
                         ),

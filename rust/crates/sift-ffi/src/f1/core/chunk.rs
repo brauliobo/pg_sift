@@ -3,15 +3,11 @@
 
 use core::ffi::c_char;
 use core::mem::size_of;
-use core::ptr;
-use core::slice;
-use sift_abi::col::SIFT_COLTAG_BOOLEAN;
-use sift_abi::col::SIFT_COLTAG_JNULL;
-use sift_abi::col::SIFT_COLTAG_MAX;
-use sift_abi::col::SIFT_COLTAG_NUMBER;
-use sift_abi::col::SIFT_COLTAG_OVF_MAX;
-use sift_abi::col::SIFT_COLTAG_STRING;
-use sift_abi::col::SIFT_COLTAG_UNKNOWN;
+use core::{ptr, slice};
+use sift_abi::col::{
+    SIFT_COLTAG_BOOLEAN, SIFT_COLTAG_JNULL, SIFT_COLTAG_MAX, SIFT_COLTAG_NUMBER,
+    SIFT_COLTAG_OVF_MAX, SIFT_COLTAG_STRING, SIFT_COLTAG_UNKNOWN,
+};
 
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_codec::{CcChunk, decode_strs};
@@ -20,15 +16,15 @@ pub(crate) use sift_f1_store::chunk_codec::{
 };
 use sift_host::SiftError;
 
-use crate::am_table_ffi::f1_dict::{SiftCDictC, sift_cdict_create, sift_rs_cdict_intern};
-use crate::am_table_ffi::host_helpers::host_alloc;
 use crate::c_host::CAbiHost;
-use crate::ffi_guard;
 use crate::f1::core::{
     SIFT_COL_PAD, SIFT_COLC_KINDS, SIFT_COLC_NULLS, SIFT_COLC_OVF, SIFT_COLC_TAGS, SIFT_COLENC_CC,
     SIFT_COLENC_CONST, SIFT_COLENC_FOR, SIFT_COLENC_ISTR, SIFT_COLENC_STRS, SiftCChunkC, bit_test,
     codec_paylen, codec_valid, swar_popcount64, tags_bytes, words_of,
 };
+use crate::ffi_guard;
+use crate::table::col::dict::{SiftCDictC, sift_cdict_create, sift_rs_cdict_intern};
+use crate::table::host_helpers::host_alloc;
 
 const CHUNK_HEAD: usize = 16;
 const CHUNK_MAX_N: u32 = 1u32 << 28;

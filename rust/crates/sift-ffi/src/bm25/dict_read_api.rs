@@ -7,8 +7,6 @@ use core::ptr;
 use sift_abi::format::SIFT_PAGE_PAYLOAD;
 use sift_abi::{SiftErrBuf, SiftStatus};
 
-use crate::bm25::SiftQNode;
-use crate::bm25::SiftTermInfo;
 use crate::bm25::dict_api::{
     CSiftDict, CSiftDictIter, CSiftTermMatcher, DR_OPS, SIFT_SEC_DICT, SIFT_SEC_DICTIDX, SQ_FUZZY,
     SQ_REGEX, SiftDictSampleFn, SiftDictSkipFn, SiftDictVisitFn, di_drop_void, dr_drop_void,
@@ -26,6 +24,7 @@ use crate::bm25::fst_api::{CSiftFstHeader, sift_fst_open_stream, sift_fst_scan_b
 use crate::bm25::host::{host_alloc_typed, r3_host_mcxt_current, r3_host_pfree, rs_register_drop};
 use crate::bm25::query_api::{check_r3, sift_query_leaf_dead_prefix, sift_query_leaf_match};
 use crate::bm25::seg_abi::{CSiftSegHeaderData, CSiftStreamReader};
+use crate::bm25::{SiftQNode, SiftTermInfo};
 
 pub(crate) unsafe fn dict_open_status(
     sr: *mut CSiftStreamReader,
@@ -47,7 +46,7 @@ pub(crate) unsafe fn dict_open_status(
         let dict = &(*hdr).sections[SIFT_SEC_DICT];
         let idx = &(*hdr).sections[SIFT_SEC_DICTIDX];
         let stream_end = u64::from((*sr).npages) * (SIFT_PAGE_PAYLOAD as u64);
-        let st2 = sift_rs_dr_open(
+        crate::try_status!(sift_rs_dr_open(
             sr.cast(),
             &DR_OPS,
             dict.off,
@@ -61,10 +60,7 @@ pub(crate) unsafe fn dict_open_status(
             stream_end,
             &mut (*d).rs,
             eb,
-        );
-        if st2 != SiftStatus::Ok {
-            return st2;
-        }
+        ));
         rs_register_drop(mcxt, (*d).rs.cast(), dr_drop_void);
         *out = d;
     }
@@ -167,7 +163,7 @@ pub(crate) unsafe fn dict_iter_open_status(
     };
     // SAFETY: opens Rust dict iter and registers drop callback.
     unsafe {
-        let st2 = sift_rs_di_open(
+        crate::try_status!(sift_rs_di_open(
             (*d).rs,
             (*d).sr.cast(),
             &DR_OPS,
@@ -175,10 +171,7 @@ pub(crate) unsafe fn dict_iter_open_status(
             lolen,
             &mut (*it).rs,
             eb,
-        );
-        if st2 != SiftStatus::Ok {
-            return st2;
-        }
+        ));
         (*it).d = d;
         (*it).drop_handle = rs_register_drop_handle(mcxt, (*it).rs.cast(), di_drop_void);
         *out = it;
@@ -472,7 +465,7 @@ pub(crate) unsafe fn matcher_create_status(
         (*m).leaf = leaf;
         let kind = (*leaf).kind;
         if kind == SQ_FUZZY || kind == SQ_REGEX {
-            let pst = sift_bm25_host_matcher_raw_pfx(
+            crate::try_status!(sift_bm25_host_matcher_raw_pfx(
                 kind,
                 (*leaf).text,
                 (*leaf).textlen,
@@ -481,10 +474,7 @@ pub(crate) unsafe fn matcher_create_status(
                 &mut owned_pfx,
                 &mut raw_len,
                 eb,
-            );
-            if pst != SiftStatus::Ok {
-                return pst;
-            }
+            ));
         }
         let st2 = sift_rs_tm_new(
             kind as c_int,

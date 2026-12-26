@@ -11,6 +11,7 @@ use sift_host::SiftError;
 use crate::agg_core::plan::star_run_exports::sift_agg_star_joins_none;
 use crate::agg_core_b_ffi::pipe_exec::sift_agg_key_takes_nan;
 use crate::agg_exec_f2_ffi::expr_str::CSiftAggCol;
+use crate::col::pg_prim::CpgCall;
 use crate::f1::abi::pg_req::{SiftF1APgReq, f1a2_try};
 use crate::f1::abi::src::SiftAggInputC;
 use crate::f1::abi::ws::SiftF1ElemSpecC;
@@ -45,7 +46,6 @@ use crate::plan_pg_ffi::sift_agg_class;
 use crate::r3_aex_ffi::agg_abi::{CSiftAggScanStats, CSiftAggSpec};
 use crate::r3_aex_ffi::unnest_plan_ffi::{sift_agg_elem_int_bits, sift_agg_elem_read_type};
 use crate::r3_apv_ffi::pipe_ffi::exports::sift_agg_vec_col;
-use crate::r3_col_ffi::pg_prim::CpgCall;
 use crate::unnest_pg::abi::{CSiftUnColumn, CSiftUnLayout};
 use crate::unnest_pg::test_eval::{sift_agg_elem_leaf_pred, sift_agg_ext_required_elems};
 use crate::unnest_pg::unnest_a::sift_agg_elem_null_cast_raises;
@@ -105,7 +105,7 @@ pub(super) unsafe fn un_op_open(op: c_int, c: *mut CpgCall, eb: *mut SiftErrBuf)
                     let mut drop_slot = ptr::null_mut();
                     check_host_st(
                         unsafe {
-                            crate::r3_col_ffi::pg_prim::sift_cpg_mcxt_register_drop(
+                            crate::col::pg_prim::sift_cpg_mcxt_register_drop(
                                 cx,
                                 raw_runs.cast(),
                                 drop_unrun_vec,
@@ -127,7 +127,7 @@ pub(super) unsafe fn un_op_open(op: c_int, c: *mut CpgCall, eb: *mut SiftErrBuf)
                         let mut map_slot = ptr::null_mut();
                         check_host_st(
                             unsafe {
-                                crate::r3_col_ffi::pg_prim::sift_cpg_mcxt_register_drop(
+                                crate::col::pg_prim::sift_cpg_mcxt_register_drop(
                                     cx,
                                     raw_maps.cast(),
                                     drop_armmap_vec,
@@ -554,12 +554,11 @@ pub(super) unsafe fn un_op_open(op: c_int, c: *mut CpgCall, eb: *mut SiftErrBuf)
                                 .cast::<SiftColPredC>();
                         let vals = unsafe {
                             palloc_cur(
-                                (neqs + 1)
-                                    * size_of::<crate::am_table_ffi::f1_dict::SiftColValueC>(),
+                                (neqs + 1) * size_of::<crate::table::col::dict::SiftColValueC>(),
                                 true,
                             )?
                         }
-                        .cast::<crate::am_table_ffi::f1_dict::SiftColValueC>();
+                        .cast::<crate::table::col::dict::SiftColValueC>();
                         let mut n = 0usize;
                         for i in 0..neqs {
                             let o = unsafe { list_nth_ptr(eqs, i as i32) };
@@ -751,10 +750,7 @@ pub(super) unsafe fn un_op_open(op: c_int, c: *mut CpgCall, eb: *mut SiftErrBuf)
                         let pred = unsafe { palloc_cur(size_of::<SiftColPredC>(), true)? }
                             .cast::<SiftColPredC>();
                         let val = unsafe {
-                            palloc_cur(
-                                size_of::<crate::am_table_ffi::f1_dict::SiftColValueC>(),
-                                true,
-                            )?
+                            palloc_cur(size_of::<crate::table::col::dict::SiftColValueC>(), true)?
                         };
                         if unsafe { list_len(parts) } == 1
                             && unsafe { list_len(list_nth_ptr(parts, 0)) } == 1

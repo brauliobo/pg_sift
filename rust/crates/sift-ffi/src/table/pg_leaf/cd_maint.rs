@@ -2,10 +2,8 @@
 //! mapcache host hooks, flush/relocate/fallback, and delta writer ops).
 
 use crate::f2d_storage_ffi::stor_pg::gbuf_pg::sift_f2_gbuf_unhold;
-use crate::sys::crt::host::runtime::sift_horizon;
-use crate::sys::crt::host::runtime::sift_part_appends;
-use crate::table::common::SyncCacheKind;
-use crate::table::common::sift_f2_invalidator_register;
+use crate::sys::crt::host::runtime::{sift_horizon, sift_part_appends};
+use crate::table::common::{SyncCacheKind, sift_f2_invalidator_register};
 #[path = "cd_maint_flush.rs"]
 mod flush;
 pub(crate) use flush::*;
@@ -29,10 +27,9 @@ use crate::f2_fsm_manifest_ffi::mf_rt_read::StructReadGuard;
 use crate::f2_fsm_manifest_ffi::mf_rt_tail::part_tail_read_inner;
 use crate::f2_storage::col_delta::host_fb::sift_cdi_fallback;
 use crate::f2_storage::col_delta::srv_stage::sift_cdi_locate_published;
-use crate::f2_storage::store::sift_f2_store_pack_row;
-use crate::f2_storage::store::store_open_impl;
 use crate::f2_storage::store::types::CSiftCell;
 use crate::f2_storage::store::types_scan::{CSiftF2GranuleBuf, CSiftTblVis};
+use crate::f2_storage::store::{sift_f2_store_pack_row, store_open_impl};
 use crate::f2d_storage_ffi::abi_structs::{
     CSiftF2Store, CSiftPartDesc, CSiftPartTailView, CSiftPartitionEntry,
 };
@@ -48,15 +45,6 @@ use crate::f2d_storage_ffi::pg_prims::{
 };
 use crate::ffi_guard;
 use crate::guard::host_try;
-use crate::r3_core_ffi::CFullTransactionId;
-use crate::r3_core_ffi::cachebudget::CCacheKind;
-use crate::r3_core_ffi::cachebudget_evict::{
-    sift_cache_limit_bytes, sift_cache_register, sift_cache_scan_bytes,
-};
-use crate::r3_core_ffi::dispatch::{sift_subxact_callback, sift_xact_callback};
-use crate::r3_core_ffi::memtrack::{sift_mem_release_os, sift_mem_trim_if_free};
-use crate::r3_core_ffi::part_lock::sift_part_lock_release;
-use crate::r3_core_ffi::xid_cache::sift_xid_cache_status;
 use crate::r3_f2_fm_ffi::col_delta_core::chain::sift_col_delta_batch_free;
 use crate::r3_f2_fm_ffi::col_delta_core::sift_col_delta_decode_col;
 use crate::r3_f2_fm_ffi::col_delta_core::stage::{
@@ -83,6 +71,15 @@ use crate::r3_f2_gp_ffi::l0_ffi::stage_api::{sift_stage_conflict_in, sift_stage_
 use crate::r3_f2_gp_ffi::l0_ffi::stage_del::sift_stage_delete_sub;
 use crate::r3_f2_gp_ffi::rowbuf_ffi::buf_granule::sift_r3_row_key;
 use crate::r3_f2_pc_ffi::{pg_mcxt_delete, pg_mcxt_reset};
+use crate::sys::crt::CFullTransactionId;
+use crate::sys::crt::cachebudget::CCacheKind;
+use crate::sys::crt::cachebudget_evict::{
+    sift_cache_limit_bytes, sift_cache_register, sift_cache_scan_bytes,
+};
+use crate::sys::crt::dispatch::{sift_subxact_callback, sift_xact_callback};
+use crate::sys::crt::memtrack::{sift_mem_release_os, sift_mem_trim_if_free};
+use crate::sys::crt::part_lock::sift_part_lock_release;
+use crate::sys::crt::xid_cache::sift_xid_cache_status;
 use crate::table::cd::api::{sift_col_delta_disk_append_in_place, sift_col_delta_sorted_gens};
 use crate::table::cd::api_ext::sift_col_delta_watch_read;
 use crate::table::cd::api_io::sift_col_delta_stage_event;
@@ -122,23 +119,18 @@ use crate::table::row::orch::row_state_at_inner;
 
 #[allow(unused_imports)]
 use crate::abi::consts::SIFT_COL_DELTA_MAX_PAGES;
-use crate::table::common::SIFT_PAGE_HDR_SIZE;
-use crate::table::common::SIFT_XSTAT_COMMITTED;
+use crate::table::common::{SIFT_PAGE_HDR_SIZE, SIFT_XSTAT_COMMITTED};
 const SIFT_COL_DELTA_FOLD_MAX_PAGES: u16 = 16;
 const SIFT_F2_GATE_COL_DELTA: c_int = 14;
 const SIFT_F2_GATE_COL_DELTA_RUN: c_int = 16;
-use crate::abi::consts::EXCLUSIVE_LOCK;
-use crate::abi::consts::SHARE_LOCK;
-use crate::abi::consts::SIFT_CDCOL_IS_NULL;
-#[allow(unused_imports)]
-use crate::abi::consts::SIFT_RETRY_TRIES;
-use crate::table::common::SIFT_CDCOL_KIND_MASK;
-use crate::table::common::SIFT_PART_CHANGE;
-const SIFT_MK_COMPACT_PART: c_int = 3;
 #[allow(unused_imports)]
 use crate::abi::consts::SIFT_MK_COMPACT_L2;
-use crate::abi::consts::SIFT_TIER_P1;
-use crate::abi::consts::SIFT_TIER_P2;
+use crate::abi::consts::SIFT_MK_COMPACT_PART;
+#[allow(unused_imports)]
+use crate::abi::consts::SIFT_RETRY_TRIES;
+use crate::abi::consts::{EXCLUSIVE_LOCK, SHARE_LOCK, SIFT_CDCOL_IS_NULL};
+use crate::abi::consts::{SIFT_TIER_P1, SIFT_TIER_P2};
+use crate::table::common::{SIFT_CDCOL_KIND_MASK, SIFT_PART_CHANGE};
 
 #[repr(C)]
 struct McNewsPrefix {

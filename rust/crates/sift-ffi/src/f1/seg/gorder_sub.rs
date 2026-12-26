@@ -7,19 +7,8 @@ use core::ptr;
 
 use sift_host::SiftError;
 
-use crate::am_table_ffi::f1_dict_order::sift_cdict_str;
-use crate::am_table_ffi::f1_gorder_dec::sift_cgord_decode;
-use crate::am_table_ffi::f1_gorder_read::{
-    SiftCGOrdHdrC, SiftCGOrdSeekC, sift_cgord_dirent, sift_cgord_grp_bytes, sift_cgord_head,
-    sift_cgord_perm_head, sift_cgord_pos_decode, sift_cgord_pos_open, sift_cgord_seek_decode,
-    sift_cgord_seek_fence, sift_cgord_seek_get, sift_cgord_seek_open, sift_cgord_str_get,
-    sift_cgord_str_head,
-};
-use crate::am_table_ffi::f1_gorder_seek::SiftCGOrdDirC;
-use crate::am_table_ffi::host_helpers::{host_alloc, host_free};
 use crate::f1::abi::bm::{SIFT_CGORD_HDR, sift_r3_mcxt_create};
-use crate::f1::common::align8;
-use crate::f1::common::align8_u64;
+use crate::f1::common::{align8, align8_u64};
 use crate::f1::seg::{
     DICT_PARSE_COST, DICT_READ_COST, DICT_ZSTD_COST, GOrdLeafC, GOrdPlainCacheC, SIFT_CGORD_CAP,
     SIFT_CGORD_COMPACT, SIFT_CGORD_DIR_EAGER, SIFT_CGORD_DIRENT, SIFT_CGORD_POS, SIFT_CGORD_SEEK,
@@ -29,10 +18,20 @@ use crate::f1::seg::{
     sift_r3_cseg_dict_get, sift_r3_cseg_gorder_slot, sift_r3_seg_gord_probe_ok,
     sift_r3_seg_points_read, sift_r3_seg_read, sift_r3_sr_point,
 };
-use crate::flip7_core_root::col_dictcache_api::{
+use crate::sys::root::col::dictcache_api::{
     sift_cseg_dict_nokeep, sift_cseg_dict_peek, sift_cseg_dict_spent, sift_cseg_gordh_find,
     sift_cseg_gordh_grew, sift_cseg_gordh_keep,
 };
+use crate::table::col::dict_order::sift_cdict_str;
+use crate::table::col::gorder_dec::sift_cgord_decode;
+use crate::table::col::gorder_read::{
+    SiftCGOrdHdrC, SiftCGOrdSeekC, sift_cgord_dirent, sift_cgord_grp_bytes, sift_cgord_head,
+    sift_cgord_perm_head, sift_cgord_pos_decode, sift_cgord_pos_open, sift_cgord_seek_decode,
+    sift_cgord_seek_fence, sift_cgord_seek_get, sift_cgord_seek_open, sift_cgord_str_get,
+    sift_cgord_str_head,
+};
+use crate::table::col::gorder_seek::SiftCGOrdDirC;
+use crate::table::host_helpers::{host_alloc, host_free};
 
 #[inline]
 fn gord_decoded(n: u32) {
@@ -107,12 +106,12 @@ pub(crate) unsafe fn seg_gord_leaf_impl(
         }
     })?;
     // SAFETY: allocates 32-byte header buffer in `cx`.
-    let raw: *mut u8 = unsafe { host_alloc(cx, SIFT_CGORD_HDR, 8, false) }.cast();
+    let raw: *mut u8 = unsafe { host_alloc(cx, SIFT_CGORD_HDR as usize, 8, false) }.cast();
     // SAFETY: marks point read and reads 32-byte header.
     unsafe { sift_r3_sr_point(seg) };
     crate::guard::host_try(|eb| {
         // SAFETY: reads `SIFT_CGORD_HDR` bytes into `raw`.
-        unsafe { sift_r3_seg_read(seg, gr.at, SIFT_CGORD_HDR, raw.cast(), eb) }
+        unsafe { sift_r3_seg_read(seg, gr.at, SIFT_CGORD_HDR as usize, raw.cast(), eb) }
     })?;
     // SAFETY: zero-init `SiftCGOrdHdrC` and parse header.
     let mut h: SiftCGOrdHdrC = unsafe { core::mem::zeroed() };
@@ -159,7 +158,7 @@ pub(crate) unsafe fn seg_gord_dir_read_impl(
     if !gr.ents.is_null() {
         return Ok(());
     }
-    let len = (gr.hdr.chunks as usize) * SIFT_CGORD_DIRENT;
+    let len = (gr.hdr.chunks as usize) * SIFT_CGORD_DIRENT as usize;
     // SAFETY: `gr.head` is valid.
     let hd = unsafe { &mut *gr.head };
     if hd.ents.is_null() {
@@ -201,14 +200,14 @@ pub(crate) unsafe fn seg_gord_dirent_impl(
             "The global order of leaf {col} has a malformed directory entry {c}."
         )));
     }
-    let mut one = [0u8; SIFT_CGORD_DIRENT];
+    let mut one = [0u8; SIFT_CGORD_DIRENT as usize];
     let ent_ptr = if !gr.ents.is_null()
-        || (gr.hdr.chunks as usize) * SIFT_CGORD_DIRENT <= SIFT_CGORD_DIR_EAGER
+        || (gr.hdr.chunks as usize) * (SIFT_CGORD_DIRENT as usize) <= SIFT_CGORD_DIR_EAGER
     {
         // SAFETY: loads directory eagerly.
         unsafe { seg_gord_dir_read_impl(seg, g, col)? };
         // SAFETY: `c < gr.hdr.chunks`.
-        unsafe { gr.ents.add((c as usize) * SIFT_CGORD_DIRENT) as *const u8 }
+        unsafe { gr.ents.add((c as usize) * SIFT_CGORD_DIRENT as usize) as *const u8 }
     } else {
         // SAFETY: reads single directory entry.
         unsafe { sift_r3_sr_point(seg) };
@@ -218,7 +217,7 @@ pub(crate) unsafe fn seg_gord_dirent_impl(
                 sift_r3_seg_read(
                     seg,
                     gr.at + (SIFT_CGORD_HDR as u64) + u64::from(c) * (SIFT_CGORD_DIRENT as u64),
-                    SIFT_CGORD_DIRENT,
+                    SIFT_CGORD_DIRENT as usize,
                     one.as_mut_ptr().cast(),
                     eb,
                 )
@@ -245,7 +244,7 @@ pub(crate) unsafe fn seg_gord_gat_impl(
     // SAFETY: `g` is valid.
     let gr = unsafe { &mut *g };
     if gr.gat == 0 {
-        let mut gat = SIFT_CGORD_HDR as u64;
+        let mut gat = SIFT_CGORD_HDR;
         if gr.hdr.chunks > 0 {
             // SAFETY: reads last chunk directory entry.
             let last = unsafe { seg_gord_dirent_impl(seg, g, col, gr.hdr.chunks - 1)? };
@@ -722,8 +721,8 @@ pub(crate) unsafe fn pos_resolve(
     // SAFETY: `seg.schema` is valid.
     let pcol = col - unsafe { (*(*seg).schema).ncols };
     let mut pos = [0i64; SIFT_CGORD_CAP];
-    let mut b = e0 / SIFT_CGORD_SUB;
-    while b * SIFT_CGORD_SUB < e1 {
+    let mut b = e0 / SIFT_CGORD_SUB as u32;
+    while b * (SIFT_CGORD_SUB as u32) < e1 {
         // SAFETY: decodes sub-block `b` of positions.
         unsafe { sift_cgord_pos_decode(s, b, pos.as_mut_ptr()) };
         b += 1;
@@ -793,7 +792,7 @@ pub(crate) unsafe fn seek_window(
     b1: u32,
     buf: &mut SiftCGOrdBufC,
 ) -> Result<(), SiftError> {
-    let e1 = (b1 * SIFT_CGORD_SUB).min(s.m);
+    let e1 = (b1 * SIFT_CGORD_SUB as u32).min(s.m);
     for b in b0..b1 {
         // SAFETY: `sift_cgord_seek_decode` is a Rust FFI helper.
         if !unsafe { sift_cgord_seek_decode(s, b, buf.key.as_mut_ptr(), buf.addr.as_mut_ptr()) } {
@@ -802,7 +801,7 @@ pub(crate) unsafe fn seek_window(
             )));
         }
     }
-    gord_decoded(e1 - b0 * SIFT_CGORD_SUB);
-    window_set(g, c, s.m, b0 * SIFT_CGORD_SUB, e1, buf);
+    gord_decoded(e1 - b0 * SIFT_CGORD_SUB as u32);
+    window_set(g, c, s.m, b0 * SIFT_CGORD_SUB as u32, e1, buf);
     Ok(())
 }

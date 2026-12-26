@@ -4,34 +4,30 @@
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::slice;
-use sift_abi::col::SIFT_COLS_INT;
-use sift_abi::col::SIFT_COLT_DATE;
-use sift_abi::col::SIFT_COLT_INT2;
-use sift_abi::col::SIFT_COLT_INT4;
-use sift_abi::col::SIFT_COLT_TIMESTAMP;
-use sift_abi::col::SIFT_COLT_TIMESTAMPTZ;
+use sift_abi::col::{
+    SIFT_COLS_INT, SIFT_COLT_DATE, SIFT_COLT_INT2, SIFT_COLT_INT4, SIFT_COLT_TIMESTAMP,
+    SIFT_COLT_TIMESTAMPTZ,
+};
 use sift_abi::varint::put_varint;
 
-use crate::am_table_ffi::col_api::{SiftColDef, SiftColSchema};
-use crate::am_table_ffi::f1_runs::SiftCPaggColC;
-use crate::am_table_ffi::host_helpers::{si_append, si_reset};
 use crate::f1::core::bit_test;
 use crate::f1::core::wide::SiftW128C;
+use crate::table::col::api::{SiftColDef, SiftColSchema};
+use crate::table::col::runs::SiftCPaggColC;
+use crate::table::host_helpers::{si_append, si_reset};
 
 pub(crate) use crate::abi::consts::SIFT_COL_MAX_COLS;
 pub(crate) use crate::f1::consts::SIFT_PAGG_MAX_DIMS;
 pub(crate) const SIFT_PAGG_SPEC_DIMS: usize = 32;
-pub(crate) use crate::f1::consts::SIFT_PAGG_MAX_RDIMS;
-pub(crate) use crate::f1::consts::SIFT_PAGG_MAX_ROLLUPS;
+pub(crate) use crate::f1::consts::{SIFT_PAGG_MAX_RDIMS, SIFT_PAGG_MAX_ROLLUPS};
 pub(crate) const SIFT_PAGG_ROLLUP_TUPLES: u32 = 4096;
 pub(crate) const SIFT_PAGG_ROLLUP_MIN: u32 = 64;
 pub(crate) const SIFT_PAGG_ROWS_CELLS: u32 = 4096;
 pub(crate) const SIFT_PAGG_ROWS_RATIO: u32 = 10;
-pub(crate) use crate::f1::consts::SIFT_PAGG_MAX_MEAS;
-pub(crate) const SIFT_KTAB_MEAS: usize = 2;
-pub(crate) use crate::f1::consts::SIFT_CAL_DAY;
-pub(crate) use crate::f1::consts::SIFT_CAL_MONTH;
-pub(crate) use crate::f1::consts::SIFT_PAGG_CAL;
+pub(crate) use crate::f1::consts::{
+    SIFT_CAL_DAY, SIFT_CAL_MONTH, SIFT_PAGG_CAL, SIFT_PAGG_MAX_MEAS,
+};
+pub(crate) use crate::table::col::ktab::SIFT_KTAB_MEAS;
 pub(crate) const SIFT_CAL_YEAR: i32 = 3;
 pub(crate) const SIFT_PAGG_DEF_MEAS: usize = 8;
 pub(crate) const SIFT_PAGG_DEF_GROUPS: u32 = 256;
@@ -178,24 +174,7 @@ pub struct SiftCSuperLeafC {
 
 const _: () = assert!(size_of::<SiftCSuperLeafC>() == 64);
 
-/// C-ABI mirror of `SiftCHistDim` in `src/col/f1/preagg/preagg.h`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftCHistDimC {
-    pub leaf: c_int,
-    pub ngroups: u32,
-    pub has_null: bool,
-    pub minmax: bool,
-    pub nmeas: c_int,
-    pub meas: [i16; SIFT_PAGG_MAX_MEAS],
-    pub key: *mut i64,
-    pub count: *mut u32,
-    pub nn: [*mut u32; SIFT_PAGG_MAX_MEAS],
-    pub sum: [*mut SiftW128C; SIFT_PAGG_MAX_MEAS],
-    pub sumf: [*mut f64; SIFT_PAGG_MAX_MEAS],
-    pub min: [*mut i64; SIFT_PAGG_MAX_MEAS],
-    pub max: [*mut i64; SIFT_PAGG_MAX_MEAS],
-}
+pub use crate::table::col::ktab::SiftCHistDimC;
 
 /// C-ABI mirror of `SiftCHist` in `src/col/f1/preagg/preagg.h`.
 #[repr(C)]
@@ -359,12 +338,7 @@ impl<'a> Rd<'a> {
     ) -> Option<(*mut u32, u32)> {
         // SAFETY: allocates `n` u32s in `mcxt`.
         let ptr = unsafe {
-            crate::am_table_ffi::host_helpers::host_alloc(
-                mcxt,
-                n * core::mem::size_of::<u32>(),
-                4,
-                false,
-            )
+            crate::table::host_helpers::host_alloc(mcxt, n * core::mem::size_of::<u32>(), 4, false)
         }
         .cast::<u32>();
         if ptr.is_null() {

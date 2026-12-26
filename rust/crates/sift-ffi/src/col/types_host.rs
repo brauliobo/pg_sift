@@ -8,7 +8,7 @@ use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 
 use crate::col::am::host_a::{cm_op, cm_q, sift_cpg_mcxt_current, sift_cpg_palloc};
 use crate::col::pg_prim::{CpgCall, sift_cpg_mcxt_create, sift_cpg_pfree};
-use crate::flip2_f1::wide::{
+use crate::f1::core::wide::{
     SiftW128C, sift_col_decimal_to_w128, sift_col_numimg_from_text, sift_col_numimg_to_text,
     sift_col_w128_to_decimal,
 };
@@ -46,7 +46,7 @@ unsafe extern "C" {
     pub(super) fn sift_cm_types_op(op: i32, c: *mut CpgCall, err: *mut SiftErrBuf) -> SiftStatus;
 }
 
-pub(super) use crate::r3_f1_ws_ffi::scan::pg_ext_rs::SiftCLensC;
+pub(super) use crate::f1::scan::pg_ext_rs::SiftCLensC;
 
 #[inline]
 pub(crate) unsafe fn sift_cm_types_op_pub(

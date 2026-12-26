@@ -1,26 +1,19 @@
 //! `src/col/f1/scan/unit.c` live Rust implementation.
 
-use crate::f1::scan::source::src_field;
-use crate::f1::scan::source::src_field_mut;
+use crate::f1::scan::source::{src_field, src_field_mut};
 use crate::guard::host_try;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::col::SIFT_COLS_STR;
-use sift_abi::format::SIFT_OFFMASK_WORDS;
-use sift_abi::format::SIFT_SEG_IMMUTABLE;
+use sift_abi::format::{SIFT_OFFMASK_WORDS, SIFT_SEG_IMMUTABLE};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
-use crate::am_table_ffi::col_api::SiftColSchema;
-use crate::am_table_ffi::f1_dict::{SiftCDictC, SiftColValueC};
 use crate::f1::abi::ws::r3_a_cseg_zone_try;
 use crate::f1::abi::ws::{SiftColUnitC, SiftColZoneC};
-use crate::f1::core::SIFT_PAGEMASK_WORDS;
-use crate::f1::core::SiftCChunkC;
-use crate::f1::core::SiftCZoneC;
-use crate::f1::core::SiftColBatchC;
 use crate::f1::core::ctest::SiftColPredC;
+use crate::f1::core::{SIFT_PAGEMASK_WORDS, SiftCChunkC, SiftCZoneC, SiftColBatchC};
 use crate::f1::pagg::types::SiftCHistDimC;
 use crate::f1::scan::prune_point::scan_point_count_impl;
 use crate::f1::scan::view_mem::{col_hf_block_any_impl, col_hf_block_gone_impl};
@@ -45,12 +38,11 @@ use crate::f1::scan::{
     sb_pages,
 };
 use crate::f1::wbuf::SiftSegEntryC;
+use crate::table::col::api::SiftColSchema;
+use crate::table::col::dict::{SiftCDictC, SiftColValueC};
 use sift_host::SiftError;
 
-pub use crate::f1::consts::SIFT_COLZ_CONST;
-pub use crate::f1::consts::SIFT_COLZ_INLINE;
-pub use crate::f1::consts::SIFT_COLZ_NAN;
-pub use crate::f1::consts::SIFT_COLZ_OVERFLOW;
+pub use crate::f1::consts::{SIFT_COLZ_CONST, SIFT_COLZ_INLINE, SIFT_COLZ_NAN, SIFT_COLZ_OVERFLOW};
 
 use crate::f1::leaf::b3_scan::{r3_c_hf_ignore_tombs, r3_c_hf_taken_add};
 
@@ -84,7 +76,7 @@ pub(crate) unsafe fn dict_id_impl(cu: *const ColUnitC, col: c_int) -> u64 {
             return (*(*cu).istr.add(col as usize)).id;
         }
         if !(*cu).seg.is_null() {
-            ((*seg_entry((*cu).seg)).seg_gen << 8) | (col as u64)
+            ((*seg_entry((*cu).seg)).r#gen << 8) | (col as u64)
         } else {
             (1u64 << 63) | (((*cu).memid as u64) << 8) | (col as u64)
         }
@@ -292,7 +284,7 @@ pub(crate) unsafe fn segments_current_impl(
                 let mut found = s.kind != SIFT_SEG_IMMUTABLE;
                 let mut j = 0;
                 while j < now_nsegs && !found {
-                    found = (*now_segs.add(j as usize)).seg_gen == s.seg_gen;
+                    found = (*now_segs.add(j as usize)).r#gen == s.r#gen;
                     j += 1;
                 }
                 cur = found;

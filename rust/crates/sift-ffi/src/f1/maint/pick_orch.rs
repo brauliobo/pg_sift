@@ -9,6 +9,7 @@ use core::sync::atomic::{AtomicBool, Ordering};
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
+use crate::bm25::SiftSegEntry;
 use crate::f1::core::SiftCZoneC;
 use crate::f1::maint::pick::{
     KeySpanC, SbSpansC, sift_rs_maint_merge_settled, sift_rs_maint_share_superblock,
@@ -20,17 +21,16 @@ use crate::f1::maint::{
 };
 use crate::f1::root::verify_orch::SiftDirPartC;
 use crate::f1::seg::SiftColSegmentC;
-use crate::f1::seg::maint_ffi::sift_rs_cseg_stale_ovf;
-use crate::f1::seg::net_ffi::{sift_rs_cseg_net_has, sift_rs_cseg_net_uncovered};
-use crate::f1::seg::seg_core_ffi::{
+use crate::f1::seg::maint_exports::sift_rs_cseg_stale_ovf;
+use crate::f1::seg::net_exports::{sift_rs_cseg_net_has, sift_rs_cseg_net_uncovered};
+use crate::f1::seg::seg_core_exports::{
     sift_rs_cseg_close, sift_rs_cseg_dirty_any, sift_rs_cseg_live, sift_rs_cseg_live_rows,
     sift_rs_cseg_open,
 };
 use crate::f1::seg::zone_prune::sift_rs_cseg_zone;
 use crate::ffi_guard;
-use crate::flip1_bm25::SiftSegEntry;
-use crate::flip7_core_root::range::{SiftBound, sift_bound_comp};
 use crate::guard::host_try;
+use crate::sys::root::range::{SiftBound, sift_bound_comp};
 
 use crate::bm25::consts::SIFT_SEG_DIRTY;
 use crate::f1::consts::SIFT_SEG_UNIT;
@@ -39,8 +39,8 @@ const SIFT_COL_DEAD_SCAN_ROW: u64 = 58;
 const SIFT_COL_DEAD_SCANS: u64 = 100;
 const SIFT_COL_REWRITE_ROW: u64 = 800;
 const SIFT_COL_REWRITE_BYTE: u64 = 230;
-const SIFT_COL_UNIT_MAX_ROWS: usize = 74_496;
 use crate::f1::consts::ROLL_PIECES;
+use crate::f1::dml::scan_reader::SIFT_COL_UNIT_MAX_ROWS;
 
 static PASS_ALL: AtomicBool = AtomicBool::new(false);
 
@@ -514,7 +514,7 @@ pub(crate) unsafe extern "C" fn sift_rs_maint_mostly_dead(
                 if live.saturating_mul(2) <= ent.ndocs {
                     true
                 } else {
-                    let mut bits = vec![0u64; (SIFT_COL_UNIT_MAX_ROWS + 63) / 64];
+                    let mut bits = vec![0u64; (SIFT_COL_UNIT_MAX_ROWS as usize + 63) / 64];
                     let mut scan = 0u64;
                     let nsb = unsafe { (*seg).nsb };
                     for u in 0..nsb {

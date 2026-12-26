@@ -16,7 +16,7 @@ use crate::f1::dml::core_gscan::sift_rs_f1_load_reg_find;
 use crate::f1::dml::mvcc::CSiftTblDel;
 use crate::f1::dml::promote_gscan::{CF1DirSegMeta, sift_rs_f1_promote_sealed};
 use crate::guard::host_try;
-use crate::r3_tbl2_ffi::{R3_ERR_SERIALIZATION_FAILURE, raise_pg_err, tbl_pg_val, tbl_pg_void};
+use crate::table::common::{R3_ERR_SERIALIZATION_FAILURE, raise_pg_err, tbl_pg_val, tbl_pg_void};
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -293,7 +293,7 @@ pub unsafe extern "C" fn sift_tbl_f1_tuple_lock_rs(
                     p2: tid.cast(),
                     p3: slot,
                     u32_0: cid,
-                    i0: SIFT_TOMB_LOCK,
+                    i0: SIFT_TOMB_LOCK as i32,
                     b0: !del.self_locked,
                     u64_0: (&raw mut rv) as usize as u64,
                     ..Default::default()
@@ -326,7 +326,7 @@ pub unsafe extern "C" fn sift_tbl_f1_complete_spec_rs(
                 p2: slot,
                 u32_0: if ok { 0 } else { u32::from(SIFT_TBL_REC_DEAD) },
                 u32_1: if ok { u32::from(SIFT_TBL_REC_SPEC) } else { 0 },
-                i0: SIFT_TBL_OP_INSERT,
+                i0: SIFT_TBL_OP_INSERT as i32,
                 b0: ok,
                 ..Default::default()
             };

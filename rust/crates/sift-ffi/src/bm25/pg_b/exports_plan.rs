@@ -5,15 +5,10 @@ use core::ptr;
 
 use super::Bm25PgCall;
 use super::exports::{call_val, call_void};
-use super::plan;
-use super::plan_attr;
-use super::plan_build;
-use super::plan_match;
-use super::plan_path;
-use super::seg_sql;
 #[cfg(feature = "testing")]
 use super::seg_test;
-use crate::flip1_bm25::SiftSegEntry;
+use super::{plan, plan_attr, plan_build, plan_match, plan_path, seg_sql};
+use crate::bm25::SiftSegEntry;
 use crate::guard::opt_slice;
 
 /// C-ABI mirror of `SiftFilterEst` (`src/bm25/pushdown.h`).
@@ -36,7 +31,7 @@ pub struct CScoreRefs {
 
 /// C-ABI mirror of `SiftIndexStats` (`src/core/explain.h`).
 #[repr(C)]
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub struct CSiftIndexStats {
     pub segments: i64,
     pub buffered_rows: i64,

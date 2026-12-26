@@ -11,7 +11,7 @@ use sift_table_f2::lock::{
 };
 
 use crate::c_host::{sift_host_check_interrupts, sift_host_free, sift_host_limit_get};
-use crate::flip4_table_f2::{CSiftHoldOutside, CSiftMxMembers, CSiftTouched, CSiftXidAsk};
+use crate::table::common::{CSiftHoldOutside, CSiftMxMembers, CSiftTouched, CSiftXidAsk};
 use crate::table::common::{
     TM_BEING_MODIFIED, TM_DELETED, TM_OK, TM_SELF_MODIFIED, TM_UPDATED, tbl_pg_val, tbl_pg_void,
 };

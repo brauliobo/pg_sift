@@ -4,15 +4,10 @@ use crate::guard::opt_slice;
 use core::cmp::Ordering;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
-use sift_abi::col::SIFT_COLOP_CONTAINS;
-use sift_abi::col::SIFT_COLOP_GE;
-use sift_abi::col::SIFT_COLOP_GT;
-use sift_abi::col::SIFT_COLOP_ICONTAINS;
-use sift_abi::col::SIFT_COLOP_LE;
-use sift_abi::col::SIFT_COLOP_LT;
-use sift_abi::col::SIFT_COLOP_NOTCONTAINS;
-use sift_abi::col::SIFT_COLOP_PREFIX;
-use sift_abi::col::SIFT_COLOP_SUFFIX;
+use sift_abi::col::{
+    SIFT_COLOP_CONTAINS, SIFT_COLOP_GE, SIFT_COLOP_GT, SIFT_COLOP_ICONTAINS, SIFT_COLOP_LE,
+    SIFT_COLOP_LT, SIFT_COLOP_NOTCONTAINS, SIFT_COLOP_PREFIX, SIFT_COLOP_SUFFIX,
+};
 
 use crate::shred::{sift_like_find, sift_like_needle_borrow};
 use crate::table::col::dict::{SiftCDictC, SiftCSortedC, SiftColValueC, cdict_len, cdict_slice};

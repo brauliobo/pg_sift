@@ -3,12 +3,11 @@
 use crate::bm25::status::status_ok;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
-use crate::flip1_bm25::SiftTermInfo;
+use crate::bm25::SiftTermInfo;
 
 use crate::bm25::eval_abi::{
     CEvalLeaf, CEvalNode, CLeafTerm, CPhraseCheck, CSiftIndexState, CSiftPlan, CSiftQNode, EN_ALL,
@@ -161,7 +160,7 @@ unsafe fn term_leaf(
     unsafe {
         let t =
             &mut *crate::bm25::host::host_alloc_typed::<CSiftQNode>(p.mcxt, 1, true, false, err)?;
-        t.kind = SQ_TERM;
+        t.kind = SQ_TERM as i32;
         t.boost = n.boost;
         t.text = text;
         t.textlen = len;
@@ -181,7 +180,7 @@ unsafe fn indexed_leaf(
     unsafe {
         status_ok(r3_host_alloc(p.mcxt, cap, false, false, &raw mut raw, err))?;
         let term = raw.cast::<u8>();
-        if n.kind == SQ_TERM {
+        if n.kind == SQ_TERM as i32 {
             let len = r3_eval_term_encode_field(term, n.field, n.text.cast(), n.textlen);
             return term_leaf(p, n, term.cast(), len, at, ptr::null(), err);
         }
@@ -316,7 +315,7 @@ pub(super) unsafe fn relax(
     unsafe {
         status_ok(r3_host_check_stack(err))?;
         let n = &*n_ptr;
-        match n.kind {
+        match n.kind as u32 {
             SQ_NOTHING => Ok((&raw const NOTHING_NODE.0).cast_mut()),
             SQ_ALL => Ok((&raw const ALL_NODE.0).cast_mut()),
             SQ_NOT => {
@@ -356,7 +355,7 @@ pub(super) unsafe fn relax(
                 }
             }
             SQ_AND | SQ_OR => {
-                let is_and = n.kind == SQ_AND;
+                let is_and = n.kind == SQ_AND as i32;
                 let nch = n.nchild.max(0) as usize;
                 let kids = crate::bm25::host::host_alloc_typed::<*mut CEvalNode>(
                     p.mcxt,
@@ -404,7 +403,7 @@ pub(super) unsafe fn relax(
                 )
             }
             SQ_TERM | SQ_PREFIX => {
-                let is_idx = if n.kind == SQ_TERM {
+                let is_idx = if n.kind == SQ_TERM as i32 {
                     n.field != 0
                 } else {
                     n.gram
@@ -572,7 +571,7 @@ unsafe extern "C" fn expand_visit_cb(
         }
         if e.n == e.limit {
             e.over = true;
-            if !(*e.plan).capped || e.kind != SQ_PREFIX {
+            if !(*e.plan).capped || e.kind != SQ_PREFIX as i32 {
                 return false;
             }
             let ndocs = (*e.plan).stats.ndocs.max(1.0);

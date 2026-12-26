@@ -6,9 +6,6 @@ use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::am_table_ffi::col_api::{SIFT_COLS_INT, SIFT_COLS_STR, SiftColDef};
-use crate::am_table_ffi::f1_gorder::StringInfoDataC;
-use crate::am_table_ffi::f1_runs::SiftCPaggColC;
 use crate::c_host::sift_host_check_interrupts;
 use crate::f1::abi::bm::{
     SIFT_COL_MAX_COLS, SIFT_COLD_SCOPE, SIFT_SUPER_KEY_ROWS, SIFT_SUPER_MAX_FAN,
@@ -16,11 +13,8 @@ use crate::f1::abi::bm::{
     sift_r3_mcxt_switch, sift_r3_si_init,
 };
 use crate::f1::common::zero_si;
-use crate::f1::core::SIFT_COLENC_ISTR;
-use crate::f1::core::SIFT_PAGEMASK_WORDS;
-use crate::f1::core::SiftCChunkC;
-use crate::f1::core::SiftCUnitViewC;
 use crate::f1::core::unit_read::sift_cunit_parse;
+use crate::f1::core::{SIFT_COLENC_ISTR, SIFT_PAGEMASK_WORDS, SiftCChunkC, SiftCUnitViewC};
 use crate::f1::pagg::rollup_read::{sift_cpagg_check, sift_cpagg_leaves};
 use crate::f1::pagg::super_leaf::{sift_cpagg_super_cube, sift_cpagg_super_leaf};
 use crate::f1::pagg::types::{
@@ -34,6 +28,9 @@ use crate::f1::seg::{
     sift_r3_cseg_super_meta, sift_r3_cseg_super_range, sift_r3_cseg_unit,
     sift_r3_cseg_unit_pagemasks, sift_r3_cunit_chunk,
 };
+use crate::table::col::api::{SIFT_COLS_INT, SIFT_COLS_STR, SiftColDef};
+use crate::table::col::gorder::StringInfoDataC;
+use crate::table::col::runs::SiftCPaggColC;
 
 #[inline]
 fn super_leaf_ok(def: &SiftColDef) -> bool {
@@ -347,7 +344,7 @@ unsafe fn verify_key_cube(
             // SAFETY: `c < ncols`.
             let store = unsafe { (*sc.cols.add(c)).store };
             ready[c] = ready[c]
-                && store != crate::am_table_ffi::col_api::SIFT_COLS_VAR
+                && store != crate::table::col::api::SIFT_COLS_VAR
                 && ch.enc != SIFT_COLENC_ISTR;
         }
         at += nrows;

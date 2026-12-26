@@ -14,8 +14,8 @@ use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_bm25::SIFT_MAX_TERM_BYTES;
 
+use crate::bm25::SiftTermInfo;
 use crate::bm25::host::set_err;
-use crate::flip1_bm25::SiftTermInfo;
 
 /// C-ABI call frame matching `Bm25HostCall` in `src/host_pg/bm25_pg_b.c`.
 #[repr(C)]
@@ -503,8 +503,7 @@ pub(crate) unsafe fn sift_bm25_host_matcher_raw_pfx(
     out_len: *mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    const SQ_FUZZY: u32 = 4;
-    const SQ_REGEX: u32 = 3;
+    use crate::abi::consts_shared::{SQ_FUZZY, SQ_REGEX};
     unsafe {
         *out_ptr = ptr::null();
         *out_owned = ptr::null_mut();

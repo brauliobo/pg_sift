@@ -2,12 +2,9 @@
 //! (`src/table/f2/row/pack.h`), replacing `src/table/f2/row/pack.c`.
 //! Backed by `sift-table-f2::row` constants and `sift-shred::hash::crc32c`.
 
-use crate::st_try;
 use core::ffi::{c_char, c_int, c_void};
 use core::sync::atomic::{AtomicI32, AtomicU64, Ordering};
-use sift_abi::agg::SIFT_CELL_F8;
-use sift_abi::agg::SIFT_CELL_INT;
-use sift_abi::agg::SIFT_CELL_STR;
+use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR};
 use sift_abi::align::align8;
 use sift_abi::format::SIFT_CC_ALG_LZ4;
 
@@ -349,7 +346,7 @@ pub(crate) unsafe fn sift_rs_row_pack_build(
             break;
         }
         // SAFETY: `err` is valid writable; checks PG interrupts without longjmp.
-        st_try!(unsafe { sift_host_check_interrupts(err) });
+        crate::try_status!(unsafe { sift_host_check_interrupts(err) });
         let from = b * SIFT_ROW_PACK_ROWS;
         let n = SIFT_ROW_PACK_ROWS.min(nrows - from);
         raw.clear();

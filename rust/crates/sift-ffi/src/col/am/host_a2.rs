@@ -9,8 +9,8 @@ use crate::col::am::host_a::{
     sift_cpg_palloc, sift_cpg_pfree, sift_cpg_rel_close,
 };
 use crate::col::pg_prim::CpgCall;
-use crate::r3_f1_bm_ffi::conn::SiftConnSpecsC;
-use crate::r3_f1_bm_ffi::conn::decl::{sift_conn_parse, sift_conn_specs_free};
+use crate::f1::conn::SiftConnSpecsC;
+use crate::f1::conn::decl::{sift_conn_parse, sift_conn_specs_free};
 use crate::table::col_am::lock::{CParentKey, CVxidConflict};
 use crate::table::col_am::router::sift_rs_col_ops_for_build;
 use sift_abi::{SiftErrBuf, SiftStatus};
@@ -229,10 +229,7 @@ pub(crate) unsafe fn sift_r3_lock_build_ops_info_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut ops = ptr::null();
-    let st = unsafe { sift_rs_col_ops_for_build(&mut ops, err) };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    crate::try_status!(unsafe { sift_rs_col_ops_for_build(&mut ops, err) });
     let mut c = CpgCall::default();
     c.p[0] = ops as *mut c_void;
     unsafe { cm_q(4, &mut c) };

@@ -380,7 +380,7 @@ pub unsafe extern "C" fn sift_col_tomb_hold_tid(index: *mut c_void, tid: *const 
                     xid: xid_op(1)?,
                     cid: stmt_cid_impl()?,
                     succ: 0,
-                    kind: SIFT_TOMB_DELETE,
+                    kind: SIFT_TOMB_DELETE as u16,
                     flags: 0,
                     seq: 0,
                 };

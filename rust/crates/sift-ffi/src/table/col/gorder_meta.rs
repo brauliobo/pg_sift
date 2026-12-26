@@ -5,16 +5,10 @@ use crate::guard::opt_slice;
 use core::cmp::Ordering;
 use core::ffi::{c_char, c_int};
 use core::ptr;
-use sift_abi::col::SIFT_COLK_SCALAR;
-use sift_abi::col::SIFT_COLS_STR;
-use sift_abi::col::SIFT_COLT_DATE;
-use sift_abi::col::SIFT_COLT_INT2;
-use sift_abi::col::SIFT_COLT_INT4;
-use sift_abi::col::SIFT_COLT_INT8;
-use sift_abi::col::SIFT_COLT_NUMERIC;
-use sift_abi::col::SIFT_COLT_TEXT;
-use sift_abi::col::SIFT_COLT_TIMESTAMP;
-use sift_abi::col::SIFT_COLT_TIMESTAMPTZ;
+use sift_abi::col::{
+    SIFT_COLK_SCALAR, SIFT_COLS_STR, SIFT_COLT_DATE, SIFT_COLT_INT2, SIFT_COLT_INT4,
+    SIFT_COLT_INT8, SIFT_COLT_NUMERIC, SIFT_COLT_TEXT, SIFT_COLT_TIMESTAMP, SIFT_COLT_TIMESTAMPTZ,
+};
 
 use sift_col_api::schema::SIFT_COLD_LOSSY;
 
@@ -31,8 +25,8 @@ use crate::table::host_helpers::{cstr_bytes, host_alloc, host_strdup_bytes};
 pub(crate) const SIFT_CGORD_L_WHOLE: c_int = 0;
 pub(crate) const SIFT_CGORD_L_COMPACT: c_int = 1;
 const SIFT_CGORD_L_AUTO: c_int = 2;
-const SIFT_CGORD_OL_AUTO: u8 = 0;
-const SIFT_CGORD_OL_WHOLE: u8 = 1;
+pub(crate) const SIFT_CGORD_OL_AUTO: u8 = 0;
+pub(crate) const SIFT_CGORD_OL_WHOLE: u8 = 1;
 const SIFT_CGORD_OL_COMPACT: u8 = 2;
 const SIFT_CGORD_PAY_PROBES: usize = 16;
 const SIFT_CGORD_PAY_UNIT_BLOCKS: f64 = 1.0;

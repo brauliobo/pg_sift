@@ -2,8 +2,6 @@
 //! public C preagg entrypoints, and `f1_preagg_ops` callbacks (`f1_leaf_a2.c` op 2/3).
 
 use core::ffi::{c_int, c_void};
-use core::mem::{MaybeUninit, size_of};
-use core::ptr;
 
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
@@ -19,7 +17,7 @@ use crate::f1::engine::pg_cal_key::SiftSrcFoldArgsC;
 use crate::f1::engine::preagg_orch::{AggAccC, SiftSrcHistC, SiftSrcRollupC, SiftSrcUnitAggC};
 use crate::f1::pagg::reader_preagg::SiftSrcPreaggC;
 use crate::f1::root::rel_cache_api::col_pre_stats_impl;
-use crate::f1::root::scan_sample_ffi::SiftRollupCoverDescC;
+use crate::f1::root::scan_sample_exports::SiftRollupCoverDescC;
 use crate::r3_aex_ffi::agg_abi::CSiftAggScanStats;
 
 pub(crate) unsafe fn sift_cpg_f1_agg_takes_cells(g: *mut c_void) -> bool {
@@ -95,6 +93,38 @@ pub(crate) unsafe fn sift_cpg_f1_stats_add(
     s.grans_except_read += er;
 }
 
+fn unit_req(
+    op: c_int,
+    rd: *const c_void,
+    src: *mut c_void,
+    u: *const SiftSrcUnitC,
+) -> SiftF1APgReq {
+    let unit = u.cast_mut().cast();
+    SiftF1APgReq::sub(1)
+        .i(1, 1)
+        .i(2, op)
+        .p(0, rd.cast_mut())
+        .p(1, src)
+        .p(2, unit)
+}
+
+/// Runs a shard-2 reader request and hands its results to `read` when it succeeded.
+///
+/// # Safety
+/// The request's pointers must be valid for its operation.
+unsafe fn run_rd(
+    mut r: SiftF1APgReq,
+    eb: *mut SiftErrBuf,
+    read: impl FnOnce(&SiftF1APgReq),
+) -> SiftStatus {
+    // SAFETY: forwarded from the caller.
+    let res = unsafe { f1a2_try(2, &mut r) };
+    if res.is_ok() {
+        read(&r);
+    }
+    status_from_res(res, eb)
+}
+
 pub(crate) unsafe fn sift_cpg_f1rd_unit_rows(
     rd: *const c_void,
     src: *mut c_void,
@@ -102,17 +132,8 @@ pub(crate) unsafe fn sift_cpg_f1rd_unit_rows(
     out: *mut c_int,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut r = SiftF1APgReq::sub(1)
-        .i(1, 1)
-        .i(2, 0)
-        .p(0, rd.cast_mut())
-        .p(1, src)
-        .p(2, u.cast_mut().cast());
-    let res = unsafe { f1a2_try(2, &mut r) };
-    if res.is_ok() {
-        unsafe { *out = r.i32s[3] };
-    }
-    status_from_res(res, eb)
+    let r = unit_req(0, rd, src, u);
+    unsafe { run_rd(r, eb, |r| *out = r.i32s[3]) }
 }
 
 pub(crate) unsafe fn sift_cpg_f1rd_unit_agg(
@@ -124,19 +145,8 @@ pub(crate) unsafe fn sift_cpg_f1rd_unit_agg(
     out: *mut bool,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut r = SiftF1APgReq::sub(1)
-        .i(1, 1)
-        .i(2, 1)
-        .p(0, rd.cast_mut())
-        .p(1, src)
-        .p(2, u.cast_mut().cast())
-        .i(3, leaf)
-        .p(3, z.cast());
-    let res = unsafe { f1a2_try(2, &mut r) };
-    if res.is_ok() {
-        unsafe { *out = r.b[0] };
-    }
-    status_from_res(res, eb)
+    let r = unit_req(1, rd, src, u).i(3, leaf).p(3, z.cast());
+    unsafe { run_rd(r, eb, |r| *out = r.b[0]) }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -150,20 +160,11 @@ pub(crate) unsafe fn sift_cpg_f1rd_unit_hist(
     out: *mut bool,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut r = SiftF1APgReq::sub(1)
-        .i(1, 1)
-        .i(2, 2)
-        .p(0, rd.cast_mut())
-        .p(1, src)
-        .p(2, u.cast_mut().cast())
+    let r = unit_req(2, rd, src, u)
         .i(3, dim)
         .p(3, need.cast_mut().cast())
         .p(4, h.cast());
-    let res = unsafe { f1a2_try(2, &mut r) };
-    if res.is_ok() {
-        unsafe { *out = r.b[0] };
-    }
-    status_from_res(res, eb)
+    unsafe { run_rd(r, eb, |r| *out = r.b[0]) }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -177,20 +178,11 @@ pub(crate) unsafe fn sift_cpg_f1rd_unit_rollup(
     out: *mut bool,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut r = SiftF1APgReq::sub(1)
-        .i(1, 1)
-        .i(2, 3)
-        .p(0, rd.cast_mut())
-        .p(1, src)
-        .p(2, u.cast_mut().cast())
+    let r = unit_req(3, rd, src, u)
         .i(3, list)
         .p(3, need.cast_mut().cast())
         .p(4, ru.cast());
-    let res = unsafe { f1a2_try(2, &mut r) };
-    if res.is_ok() {
-        unsafe { *out = r.b[0] };
-    }
-    status_from_res(res, eb)
+    unsafe { run_rd(r, eb, |r| *out = r.b[0]) }
 }
 
 pub(crate) unsafe fn sift_cpg_f1rd_unit_presence(
@@ -202,19 +194,8 @@ pub(crate) unsafe fn sift_cpg_f1rd_unit_presence(
     out: *mut bool,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut r = SiftF1APgReq::sub(1)
-        .i(1, 1)
-        .i(2, 4)
-        .p(0, rd.cast_mut())
-        .p(1, src)
-        .p(2, u.cast_mut().cast())
-        .i(3, leaf)
-        .p(3, p.cast());
-    let res = unsafe { f1a2_try(2, &mut r) };
-    if res.is_ok() {
-        unsafe { *out = r.b[0] };
-    }
-    status_from_res(res, eb)
+    let r = unit_req(4, rd, src, u).i(3, leaf).p(3, p.cast());
+    unsafe { run_rd(r, eb, |r| *out = r.b[0]) }
 }
 
 pub(crate) unsafe fn sift_cpg_f1rd_unit_hll(
@@ -226,21 +207,13 @@ pub(crate) unsafe fn sift_cpg_f1rd_unit_hll(
     out: *mut bool,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut r = SiftF1APgReq::sub(1)
-        .i(1, 1)
-        .i(2, 5)
-        .p(0, rd.cast_mut())
-        .p(1, src)
-        .p(2, u.cast_mut().cast())
-        .i(3, leaf);
-    let res = unsafe { f1a2_try(2, &mut r) };
-    if res.is_ok() {
-        unsafe {
+    let r = unit_req(5, rd, src, u).i(3, leaf);
+    unsafe {
+        run_rd(r, eb, |r| {
             *blob = r.p[3].cast();
             *out = r.b[0];
-        }
+        })
     }
-    status_from_res(res, eb)
 }
 
 pub(crate) unsafe fn sift_cpg_f1rd_unit_except(
@@ -251,18 +224,8 @@ pub(crate) unsafe fn sift_cpg_f1rd_unit_except(
     out: *mut bool,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut r = SiftF1APgReq::sub(1)
-        .i(1, 1)
-        .i(2, 6)
-        .p(0, rd.cast_mut())
-        .p(1, src)
-        .p(2, u.cast_mut().cast())
-        .i(3, leaf);
-    let res = unsafe { f1a2_try(2, &mut r) };
-    if res.is_ok() {
-        unsafe { *out = r.b[0] };
-    }
-    status_from_res(res, eb)
+    let r = unit_req(6, rd, src, u).i(3, leaf);
+    unsafe { run_rd(r, eb, |r| *out = r.b[0]) }
 }
 
 pub(crate) unsafe fn sift_cpg_f1rd_unit_keeps_except(
@@ -273,18 +236,8 @@ pub(crate) unsafe fn sift_cpg_f1rd_unit_keeps_except(
     out: *mut bool,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut r = SiftF1APgReq::sub(1)
-        .i(1, 1)
-        .i(2, 7)
-        .p(0, rd.cast_mut())
-        .p(1, src)
-        .p(2, u.cast_mut().cast())
-        .i(3, leaf);
-    let res = unsafe { f1a2_try(2, &mut r) };
-    if res.is_ok() {
-        unsafe { *out = r.b[0] };
-    }
-    status_from_res(res, eb)
+    let r = unit_req(7, rd, src, u).i(3, leaf);
+    unsafe { run_rd(r, eb, |r| *out = r.b[0]) }
 }
 
 pub(crate) unsafe fn sift_cpg_f1rd_unit_seg(
@@ -292,12 +245,7 @@ pub(crate) unsafe fn sift_cpg_f1rd_unit_seg(
     src: *mut c_void,
     u: *const SiftSrcUnitC,
 ) -> *const c_void {
-    let mut r = SiftF1APgReq::sub(1)
-        .i(1, 1)
-        .i(2, 8)
-        .p(0, rd.cast_mut())
-        .p(1, src)
-        .p(2, u.cast_mut().cast());
+    let mut r = unit_req(8, rd, src, u);
     let _ = unsafe { f1a2_try(2, &mut r) };
     r.p[3]
 }
@@ -311,19 +259,8 @@ pub(crate) unsafe fn sift_cpg_f1rd_seg_hist(
     out: *mut bool,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut r = SiftF1APgReq::sub(1)
-        .i(1, 1)
-        .i(2, 9)
-        .p(0, rd.cast_mut())
-        .p(1, src)
-        .p(2, u.cast_mut().cast())
-        .i(3, leaf)
-        .p(3, h.cast());
-    let res = unsafe { f1a2_try(2, &mut r) };
-    if res.is_ok() {
-        unsafe { *out = r.b[0] };
-    }
-    status_from_res(res, eb)
+    let r = unit_req(9, rd, src, u).i(3, leaf).p(3, h.cast());
+    unsafe { run_rd(r, eb, |r| *out = r.b[0]) }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -339,24 +276,17 @@ pub(crate) unsafe fn sift_cpg_f1rd_seg_count(
     out: *mut bool,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut r = SiftF1APgReq::sub(1)
-        .i(1, 1)
-        .i(2, 10)
-        .p(0, rd.cast_mut())
-        .p(1, src)
-        .p(2, u.cast_mut().cast())
+    let r = unit_req(10, rd, src, u)
         .i(3, leaf)
         .i(4, op)
         .p(3, vp.cast_mut().cast())
         .u(0, vl);
-    let res = unsafe { f1a2_try(2, &mut r) };
-    if res.is_ok() {
-        unsafe {
+    unsafe {
+        run_rd(r, eb, |r| {
             *rows = r.u64s[0];
             *out = r.b[0];
-        }
+        })
     }
-    status_from_res(res, eb)
 }
 
 pub(crate) unsafe fn sift_cpg_f1_sink_offer(
@@ -367,17 +297,13 @@ pub(crate) unsafe fn sift_cpg_f1_sink_offer(
     out: *mut bool,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut r = SiftF1APgReq::sub(1)
+    let r = SiftF1APgReq::sub(1)
         .i(1, 3)
         .p(0, s.cast_mut().cast())
         .p(1, rd.cast_mut())
         .p(2, src)
         .p(3, u.cast_mut().cast());
-    let res = unsafe { f1a2_try(2, &mut r) };
-    if res.is_ok() {
-        unsafe { *out = r.b[0] };
-    }
-    status_from_res(res, eb)
+    unsafe { run_rd(r, eb, |r| *out = r.b[0]) }
 }
 
 pub(crate) unsafe fn sift_cpg_f1_pre_stats_ratio(

@@ -7,8 +7,7 @@ use core::ptr;
 #[cfg(feature = "testing")]
 use core::sync::atomic::Ordering;
 use sift_abi::format::SIFT_OFFMASK_WORDS;
-use sift_abi::pg::INVALID_BLOCK_NUMBER;
-use sift_abi::pg::INVALID_XID;
+use sift_abi::pg::{INVALID_BLOCK_NUMBER, INVALID_XID};
 
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
@@ -21,10 +20,9 @@ use sift_maint::tomb_ops::{
     plan_tomb_merge, scan_tomb_batch, tomb_followed_dup,
 };
 
-use crate::f1::common::corrupt_other_err;
-use crate::f1::common::invariant_err;
 use crate::f1::common::pg_alloc_u8 as pg_alloc;
 use crate::f1::common::pg_free;
+use crate::f1::common::{corrupt_other_err, invariant_err};
 use crate::f1::store::types::CSiftSegEntry;
 pub use crate::f1::tomb::abi::*;
 use crate::f1::tomb::tomb::sift_tomb_is_seg;
@@ -39,17 +37,13 @@ pub(crate) fn tomb_corrupt(rel: *mut c_void, detail: &str) -> SiftError {
     let mut cbuf = Vec::with_capacity(detail.len() + 1);
     cbuf.extend_from_slice(detail.as_bytes());
     cbuf.push(0);
-    if let Err(e) = host_try(|eb| {
-        // SAFETY: `cbuf` is NUL-terminated; C helper raises SIFT_DAMAGE_DATA caught into `eb`.
-        unsafe { sift_f1lt_tomb_corrupt_try(rel, cbuf.as_ptr().cast(), eb) }
-    }) {
+    if let Err(e) = host_try(|eb| sift_f1lt_tomb_corrupt_try(rel, cbuf.as_ptr().cast(), eb)) {
         return e;
     }
     let mut name_buf = [0u8; 128];
     // SAFETY: reads relation name when non-null.
     if !rel.is_null() {
-        // SAFETY: caller upholds C-ABI pointer and lifetime contracts.
-        unsafe { sift_f1c_rel_name(rel, name_buf.as_mut_ptr(), name_buf.len()) };
+        sift_f1c_rel_name(rel, name_buf.as_mut_ptr(), name_buf.len());
     }
     corrupt_other_err(detail)
 }
@@ -173,8 +167,7 @@ pub unsafe extern "C" fn sift_tomb_xact_end(t: *mut CSiftTombLog) {
     };
     log.written = 0;
     // SAFETY: checks whether sort run sets have active temp files.
-    let active =
-        unsafe { sift_f1lt_srun_active(&log.spilled) || sift_f1lt_srun_active(&log.hotspilled) };
+    let active = sift_f1lt_srun_active(&log.spilled) || sift_f1lt_srun_active(&log.hotspilled);
     if active {
         let (g, h) = (log.generation, log.hdr);
         // SAFETY: resets spilled state.
@@ -576,8 +569,7 @@ pub(crate) unsafe fn sift_rs_f1_tomb_sync(
         struct SyncBatchGuard(*mut c_void);
         impl Drop for SyncBatchGuard {
             fn drop(&mut self) {
-                // SAFETY: deletes the child AllocSetContext and tracker allocated by `begin_try`.
-                unsafe { sift_f1lt_sync_batch_end(self.0) };
+                sift_f1lt_sync_batch_end(self.0);
             }
         }
         let mut cap = ((n - log.synced).min(budget.chunk) as u32 + SIFT_TOMB_CAP as u32).max(64);
@@ -666,10 +658,7 @@ pub(crate) unsafe fn sift_rs_f1_tomb_sync(
             lc = rd.nent;
             blk = rd.next;
             if u64::from(nb) >= budget.chunk {
-                host_try(|eb| {
-                    // SAFETY: records and asserts `tomb_sync_batch` memory highwater.
-                    unsafe { sift_f1lt_sync_batch_assert_try(scope_ptr, eb) }
-                })?;
+                host_try(|eb| sift_f1lt_sync_batch_assert_try(scope_ptr, eb))?;
                 // SAFETY: `batch_ptr` holds `nb` initialized entries.
                 let batch_slice = unsafe { opt_slice_mut(batch_ptr, nb as usize) };
                 // SAFETY: merges chunk into `log`.
@@ -681,10 +670,7 @@ pub(crate) unsafe fn sift_rs_f1_tomb_sync(
             }
         }
         if nb > 0 {
-            host_try(|eb| {
-                // SAFETY: records and asserts `tomb_sync_batch` memory highwater.
-                unsafe { sift_f1lt_sync_batch_assert_try(scope_ptr, eb) }
-            })?;
+            host_try(|eb| sift_f1lt_sync_batch_assert_try(scope_ptr, eb))?;
             // SAFETY: `batch_ptr` holds `nb` initialized entries.
             let batch_slice = unsafe { opt_slice_mut(batch_ptr, nb as usize) };
             // SAFETY: merges remaining batch into `log`.

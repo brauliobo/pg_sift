@@ -6,8 +6,7 @@ use core::cell::RefCell;
 #[cfg(feature = "host-pg")]
 use core::ffi::c_void;
 use core::mem::{offset_of, size_of};
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_abi::{SIFT_RS_BLCKSZ, SiftErrBuf, SiftStatus};
 use sift_f1_store::wire::SIFT_OFFMASK_WORDS;

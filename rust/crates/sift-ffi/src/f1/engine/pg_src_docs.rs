@@ -1,8 +1,8 @@
 //! `SIFT_HOST_TRY`-guarded Format 1 source document/JSON/text/TID helpers and
 //! `f1_jsonb_ops` vtable callbacks (`src/host_pg/f1_leaf_a2.c` op 2/3).
 
-use core::ffi::{c_char, c_int, c_void};
-use core::mem::{MaybeUninit, size_of};
+use core::ffi::{c_int, c_void};
+use core::mem::size_of;
 use core::ptr;
 
 use sift_abi::ffi::CItemPointerData;
@@ -11,26 +11,21 @@ use sift_host::SiftError;
 
 use crate::f1::abi::pg_req::{SiftF1APgReq, f1a2_try, pg_rs_call};
 use crate::f1::abi::src::SiftF1SrcC;
-use crate::f1::abi::ws::{SIFT_AGG_MAX_COLS, SiftAggBatchC, SiftSrcVecC};
+use crate::f1::abi::ws::{SIFT_AGG_MAX_COLS, SiftAggBatchC};
 use crate::f1::amscan::pg_ops::{call1, call1_infallible, status_from_res};
 use crate::f1::common::check_host_st;
-use crate::f1::core::store_card::{SiftSrcLayoutC, SiftSrcLeafC, SiftSrcStatsC};
+use crate::f1::core::store_card::SiftSrcLeafC;
 use crate::f1::engine::preagg_orch::SiftStrViewC;
-use crate::f1::engine::{
-    SCL_OBJECT, SCL_SCALAR, SCV_CODE, SIFT_COLOP_CONTAINS, SIFT_COLOP_EQ, SIFT_COLOP_PREFIX,
-    SIFT_COLOP_SUFFIX, SIFT_LIKE_CONTAINS, SIFT_LIKE_EQUAL, SIFT_LIKE_SUFFIX, SVEC_F64, SVEC_I64,
-    SVEC_STRVIEW,
-};
-use crate::f1::root::a3_ops::{call3, list_len, list_nth_ptr, mcxt_switch, palloc_cur, pfree};
-use crate::f1::root::scan_sample_ffi::{
+use crate::f1::engine::{SVEC_F64, SVEC_I64, SVEC_STRVIEW};
+use crate::f1::root::a3_ops::{call3, list_len, mcxt_switch, palloc_cur};
+use crate::f1::root::scan_sample_exports::{
     sift_rs_eng_filter_json_types, sift_rs_eng_scatter_json_tag,
 };
 use crate::f1::store_ops::member::{
     sift_f1_datum_int, sift_f1_member_poison, sift_f1_num_match, sift_f1_num_match_payload,
     sift_f1_put_f8_int, sift_rs_f1_member_doc, sift_rs_f1_member_raise,
-    sift_rs_f1_member_value_leaf,
 };
-use crate::f1::store_ops::{sift_f1_att_expr, sift_f1_att_heap_column, sift_f1_att_leaf};
+use crate::f1::store_ops::{sift_f1_att_expr, sift_f1_att_heap_column};
 
 pub(super) use sift_abi::pg::{
     BOOLOID, FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID, NUMERICOID, TEXTOID,
@@ -516,9 +511,8 @@ unsafe fn put_exception(
     let col = &s.r#in.col[i];
     if col.r#type == SVEC_I64 as c_int && !col.jint && !col.jsonb_cast && typid == INT8OID {
         let mut out_v = 0i64;
-        if unsafe {
-            crate::r3_col_ffi::shred_exports::sift_rs_shred_held_int(m.cast(), mlen, &mut out_v)
-        } > 0
+        if unsafe { crate::col::shred::exports::sift_rs_shred_held_int(m.cast(), mlen, &mut out_v) }
+            > 0
         {
             unsafe {
                 *s.data[i].cast::<i64>().add(r) = out_v;

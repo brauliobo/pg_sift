@@ -1,15 +1,9 @@
 //! Split companion module for `core_f1_tomb_ops.rs`.
 
 #[allow(unused_imports)]
-use crate::f1::tomb::ext_abi::{
-    set_tomb_fmt_cb, sift_tomb_append, sift_tomb_append_many, sift_tomb_edit, sift_tomb_entries,
-    sift_tomb_init, sift_tomb_new_segment, sift_tomb_peek_keys, sift_tomb_prepare_update,
-    sift_tomb_release_update, sift_tomb_set_chan, sift_tomb_set_format, sift_tomb_set_keys,
-    size_of_page_edit, tomb_journal_dir_append, tomb_journal_dir_init_page, tomb_read_page,
-    tomb_table_count,
-};
-#[allow(unused_imports)]
 use crate::f1::tomb::ops::prelude::*;
+#[allow(unused_imports)]
+use crate::f1::tomb::ops::read_tomb_head;
 #[allow(unused_imports)]
 use crate::f1::tomb::ops::{
     CSiftPairJrnlDirPage, CSiftTombAppend, CSiftTombHdr, CSiftTombPage, JournalPageSlot, MinorArg,
@@ -39,7 +33,7 @@ fn read_jdir_locked(
         rel,
         blk,
         PG_BUF_EXCL,
-        SIFT_PT_WBUFDATA,
+        SIFT_PT_WBUFDATA as u32,
         generation,
         err,
     )?;
@@ -77,14 +71,7 @@ pub(crate) fn tomb_jdir_append_rs(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     visit_phase(5);
-    let (mut hb, mut hp) = match crate::f1::store::host::read_checked_buf(
-        rel,
-        header_blk,
-        PG_BUF_EXCL,
-        SIFT_PT_WBUFHEADER,
-        generation,
-        err,
-    ) {
+    let (mut hb, mut hp) = match read_tomb_head(rel, header_blk, PG_BUF_EXCL, generation, err) {
         Ok(v) => v,
         Err(st) => return st,
     };
@@ -126,19 +113,10 @@ pub(crate) fn tomb_jdir_append_rs(
         Err(st) => return st,
     };
     let mut ndb = INVALID_BUFFER;
-    let st =
-        unsafe { sift_rs_f1_alloc_page(rel, SIFT_PT_WBUFDATA as u16, generation, &mut ndb, err) };
-    if !st.is_ok() {
-        return st;
-    }
-    let st = match crate::f1::store::host::read_checked_buf(
-        rel,
-        header_blk,
-        PG_BUF_EXCL,
-        SIFT_PT_WBUFHEADER,
-        generation,
-        err,
-    ) {
+    crate::try_status!(unsafe {
+        sift_rs_f1_alloc_page(rel, SIFT_PT_WBUFDATA, generation, &mut ndb, err)
+    });
+    let st = match read_tomb_head(rel, header_blk, PG_BUF_EXCL, generation, err) {
         Ok((b, p)) => {
             hb = b;
             hp = p;
@@ -212,7 +190,7 @@ pub(crate) fn tomb_lock_seg_rs(
     seg_out: &mut CSiftSegEntry,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    crate::r3_core_ffi::st_try!(lock_page(rel, SIFT_TOMB_LOCK_BLKNO, false, err));
+    crate::try_status!(lock_page(rel, SIFT_TOMB_LOCK_BLKNO, false, err));
     // SAFETY: `t` is valid.
     let (dir, cxt) = unsafe { ((*t).dir, (*t).cxt) };
     let st = dir_reload_rs(rel, dir, cxt, err);
@@ -243,7 +221,7 @@ pub(crate) unsafe fn tomb_prep_rs(
 ) -> SiftStatus {
     if tail == INVALID_BLOCK_NUMBER {
         let mut h = CSiftWbufHeaderData::default();
-        crate::r3_core_ffi::st_try!(lane_read_header_rs(rel, e, &mut h, err));
+        crate::try_status!(lane_read_header_rs(rel, e, &mut h, err));
         tail = h.lanes[0].tail;
     }
     let mut lane = 0i32;
@@ -292,7 +270,7 @@ pub(crate) unsafe fn tomb_prep_rs(
         }
         let mut cr = false;
         let mut new_buf = INVALID_BUFFER;
-        crate::r3_core_ffi::st_try!(unsafe {
+        crate::try_status!(unsafe {
             lane_grow_rs(
                 rel,
                 e.generation,
@@ -366,9 +344,7 @@ pub(crate) unsafe fn tomb_append_seg_rs(
             tail: INVALID_BUFFER,
             count: 0,
         };
-        crate::r3_core_ffi::st_try!(unsafe {
-            tomb_prep_rs(rel, log, e, tail, ents, n, &mut ap, err)
-        });
+        crate::try_status!(unsafe { tomb_prep_rs(rel, log, e, tail, ents, n, &mut ap, err) });
         let mut a = SiftF1PgArgs::default();
         a.p[0] = rel;
         a.p[1] = ptr::from_mut(&mut ap).cast();
@@ -411,7 +387,7 @@ pub(crate) unsafe fn f1tw_prepare_dv2_rs(
         let mut ta = SiftF1PgArgs::default();
         ta.n[0] = 2;
         ta.n[1] = 0;
-        crate::r3_core_ffi::st_try!(pg_op(16, &mut ta, err));
+        crate::try_status!(pg_op(16, &mut ta, err));
     }
     SiftStatus::Ok
 }
@@ -423,15 +399,7 @@ pub(crate) unsafe fn f1tw_rewrite_alloc_hdr_rs(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: calls Rust `sift_rs_f1_alloc_page` directly.
-    unsafe {
-        sift_rs_f1_alloc_page(
-            rel,
-            SIFT_PT_WBUFHEADER as u16,
-            generation,
-            &raw mut (*s).hb,
-            err,
-        )
-    }
+    unsafe { sift_rs_f1_alloc_page(rel, SIFT_PT_WBUFHEADER, generation, &raw mut (*s).hb, err) }
 }
 
 pub(crate) unsafe fn f1tw_rewrite_keep_rs(
@@ -470,11 +438,9 @@ pub(crate) unsafe fn f1tw_rewrite_flush_page_rs(
 ) -> SiftStatus {
     let s = unsafe { &mut *s_ptr };
     let mut nb = INVALID_BUFFER;
-    let st =
-        unsafe { sift_rs_f1_alloc_page(rel, SIFT_PT_WBUFDATA as u16, generation, &mut nb, err) };
-    if !st.is_ok() {
-        return st;
-    }
+    crate::try_status!(unsafe {
+        sift_rs_f1_alloc_page(rel, SIFT_PT_WBUFDATA, generation, &mut nb, err)
+    });
     let nb_blk = buf_page_info(nb).blk;
     let mut xs = CSiftXlog::default();
     let mut pp = ptr::null_mut();
@@ -548,7 +514,7 @@ pub(crate) unsafe fn f1tw_rewrite_flush_page_rs(
             } else {
                 let mut ndb = INVALID_BUFFER;
                 let st = unsafe {
-                    sift_rs_f1_alloc_page(rel, SIFT_PT_WBUFDATA as u16, generation, &mut ndb, err)
+                    sift_rs_f1_alloc_page(rel, SIFT_PT_WBUFDATA, generation, &mut ndb, err)
                 };
                 if !st.is_ok() {
                     unsafe { UnlockReleaseBuffer(nb) };
@@ -602,8 +568,8 @@ pub(crate) unsafe fn f1tw_rewrite_finish_hdr_rs(
     let s = unsafe { &mut *s_ptr };
     if s.prev == INVALID_BUFFER {
         let mut pbuf = INVALID_BUFFER;
-        crate::r3_core_ffi::st_try!(unsafe {
-            sift_rs_f1_alloc_page(rel, SIFT_PT_WBUFDATA as u16, generation, &mut pbuf, err)
+        crate::try_status!(unsafe {
+            sift_rs_f1_alloc_page(rel, SIFT_PT_WBUFDATA, generation, &mut pbuf, err)
         });
         s.prev = pbuf;
         s.head = buf_page_info(pbuf).blk;
@@ -717,7 +683,7 @@ pub(crate) unsafe fn f1tw_rewrite_drain_and_publish_rs(
     let mut from = init_from;
     if tb == INVALID_BLOCK_NUMBER {
         let mut hdr2 = CSiftWbufHeaderData::default();
-        crate::r3_core_ffi::st_try!(lane_read_header_rs(rel, &old_seg, &mut hdr2, err));
+        crate::try_status!(lane_read_header_rs(rel, &old_seg, &mut hdr2, err));
         tb = hdr2.lanes[0].head;
         from = 0;
     }
@@ -731,7 +697,7 @@ pub(crate) unsafe fn f1tw_rewrite_drain_and_publish_rs(
             rel,
             blk,
             PG_BUF_SHARE,
-            SIFT_PT_WBUFDATA,
+            SIFT_PT_WBUFDATA as u32,
             old_seg.generation,
             err,
         )
@@ -751,7 +717,7 @@ pub(crate) unsafe fn f1tw_rewrite_drain_and_publish_rs(
             return tomb_corrupt_rs(rel, &msg, err);
         }
         vis += 1;
-        crate::r3_core_ffi::st_try!(crate::f1::store::host::check_page_loop_bound(
+        crate::try_status!(crate::f1::store::host::check_page_loop_bound(
             rel,
             vis,
             b,
@@ -776,7 +742,7 @@ pub(crate) unsafe fn f1tw_rewrite_drain_and_publish_rs(
         }
         tb = tp.next;
         unsafe { UnlockReleaseBuffer(b) };
-        crate::r3_core_ffi::st_try!(unsafe {
+        crate::try_status!(unsafe {
             tomb_append_seg_rs(
                 rel,
                 ptr::null_mut(),
@@ -793,7 +759,7 @@ pub(crate) unsafe fn f1tw_rewrite_drain_and_publish_rs(
     }
     visit_phase(7);
     let mut hdr2 = CSiftWbufHeaderData::default();
-    crate::r3_core_ffi::st_try!(lane_read_header_rs(rel, &old_seg, &mut hdr2, err));
+    crate::try_status!(lane_read_header_rs(rel, &old_seg, &mut hdr2, err));
     let mut db2 = hdr2.lanes[SIFT_TOMB_DIR_LANE].head;
     if db2 != INVALID_BLOCK_NUMBER {
         let cap2 = text.len() + hdr2.lanes[SIFT_TOMB_DIR_LANE].npages as usize;
@@ -804,7 +770,7 @@ pub(crate) unsafe fn f1tw_rewrite_drain_and_publish_rs(
                 Err(st) => return st,
             };
             dv += 1;
-            crate::r3_core_ffi::st_try!(crate::f1::store::host::check_page_loop_bound(
+            crate::try_status!(crate::f1::store::host::check_page_loop_bound(
                 rel,
                 dv,
                 b,
@@ -842,7 +808,7 @@ pub(crate) unsafe fn f1tw_rewrite_drain_and_publish_rs(
         extra: INVALID_BUFFER,
         ..CSiftDirChange::default()
     };
-    crate::r3_core_ffi::st_try!(dir_update_rs(rel, &chg, err));
+    crate::try_status!(dir_update_rs(rel, &chg, err));
     unlock_page(rel, SIFT_TOMB_LOCK_BLKNO, true);
     #[cfg(feature = "testing")]
     {
@@ -856,7 +822,7 @@ pub(crate) unsafe fn f1tw_rewrite_drain_and_publish_rs(
         let mut wa = SiftF1PgArgs::default();
         wa.n[0] = 2;
         wa.n[1] = 1;
-        crate::r3_core_ffi::st_try!(pg_op(16, &mut wa, err));
+        crate::try_status!(pg_op(16, &mut wa, err));
     }
     SiftStatus::Ok
 }

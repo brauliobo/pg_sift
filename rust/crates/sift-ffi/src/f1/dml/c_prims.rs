@@ -8,14 +8,13 @@ use sift_abi::HostMemCtx;
 use sift_abi::ffi::CItemPointerData;
 use sift_host::SiftError;
 
-pub(crate) use crate::abi::sift_types::CSiftColVerSum;
-pub(crate) use crate::abi::sift_types::CSiftTblScanState;
+pub(crate) use crate::abi::sift_types::{CSiftColVerSum, CSiftTblScanState};
 use crate::guard::host_try;
 pub(crate) use crate::pg::externs::{
     MemoryContextMemAllocated, UnlockReleaseBuffer, sift_host_pg_mcxt_create_small,
     sift_host_pg_mcxt_delete, sift_host_pg_mcxt_reset,
 };
-use crate::r3_tbl2_ffi::tbl_leaf::{SiftTblLeafArgs, tbl_call};
+use crate::table::f2::leaf::{SiftTblLeafArgs, tbl_call};
 
 pub(crate) const OP_F1_PG_BUF: u32 = 300;
 pub(crate) const OP_F1_PG_XACT: u32 = 301;

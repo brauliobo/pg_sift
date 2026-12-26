@@ -6,8 +6,8 @@ use std::sync::Mutex;
 
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 
-use crate::am_table_ffi::host_helpers::host_free;
 use crate::f1::seg::{SIFT_COL_PAD, SegPrivC, SiftColSegmentC};
+use crate::table::host_helpers::host_free;
 
 const UNIT_KEEP: usize = 4;
 const UNIT_KEEP_BYTES: usize = 4usize << 20;
@@ -80,13 +80,13 @@ pub(crate) unsafe fn unit_give_back(pv: *mut SegPrivC) {
     pvr.unitbuf = ptr::null_mut();
     pvr.unitcap = 0;
 
-    let limit = UNIT_KEEP_BYTES.min(crate::r3_core_ffi::cachebudget_evict::sift_cache_scan_bytes());
+    let limit = UNIT_KEEP_BYTES.min(crate::sys::crt::cachebudget_evict::sift_cache_scan_bytes());
     let mut keep = false;
     {
         let mut pool = UNIT_POOL.lock().unwrap_or_else(|e| e.into_inner());
         if pool.spares.len() < UNIT_KEEP && cap <= limit {
             pool.spares.push(SpareBuf { buf, cap });
-            pool.tick = crate::r3_core_ffi::cachebudget_evict::sift_cache_tick();
+            pool.tick = crate::sys::crt::cachebudget_evict::sift_cache_tick();
             keep = true;
         }
     }

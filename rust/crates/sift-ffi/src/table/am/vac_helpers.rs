@@ -8,7 +8,7 @@ use sift_table_am::cost::SIFT_TBL_COST_UNIT_US;
 use sift_table_f2::scan::tbl_f2_fetch_cost;
 use sift_table_f2::vacuum::tbl_vacuum_tid_limit;
 
-use crate::f1_dml::lock_vm_vac::CItemPointerData;
+use crate::f1::dml::lock_vm_vac::CItemPointerData;
 use crate::guard::host_try;
 use crate::table::common::{R3_ERR_OBJ_NOT_PREREQ, cstr_str, raise_pg_err, tbl_pg_void};
 use crate::table::f2::cache_util::{

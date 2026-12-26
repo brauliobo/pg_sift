@@ -4,9 +4,9 @@ use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 
+use crate::bm25::SiftQuery;
 use crate::bm25::pg_a::host_a::{Bm25aCall, Bm25aFuncArgs, Bm25aSupportInfo, leaf_try};
 use crate::bm25::pg_highlight::SiftTokenC;
-use crate::bm25_engine::SiftQuery;
 
 unsafe extern "C" {
     pub(crate) fn bm25a_leaf_funcs(
@@ -43,8 +43,8 @@ pub(crate) unsafe fn bm25a_query_parse_analyze_try(
 ) -> SiftStatus {
     unsafe {
         crate::bm25::pg_a::guarded_status(err, || {
-            let raw = crate::bm25_engine::query_api::sift_query_parse(text.cast(), len);
-            *out_q = crate::bm25_engine::query_api::sift_query_analyze(raw, analyzer.cast());
+            let raw = crate::bm25::query_api::sift_query_parse(text.cast(), len);
+            *out_q = crate::bm25::query_api::sift_query_analyze(raw, analyzer.cast());
         })
     }
 }
@@ -55,7 +55,7 @@ pub(crate) unsafe fn bm25a_query_deparse_try(
 ) -> SiftStatus {
     unsafe {
         crate::bm25::pg_a::guarded_status(err, || {
-            *out_cstr = crate::bm25_engine::query_api::sift_query_deparse(q);
+            *out_cstr = crate::bm25::query_api::sift_query_deparse(q);
         })
     }
 }
@@ -70,9 +70,9 @@ pub(crate) unsafe fn bm25a_query_weigh_try(
 ) -> SiftStatus {
     unsafe {
         crate::bm25::pg_a::guarded_status(err, || {
-            let raw = crate::bm25_engine::query_api::sift_query_parse(text.cast(), len);
-            let w = crate::bm25_engine::query_api::sift_query_weigh(raw, n, names, weights);
-            *out_cstr = crate::bm25_engine::query_api::sift_query_deparse(w);
+            let raw = crate::bm25::query_api::sift_query_parse(text.cast(), len);
+            let w = crate::bm25::query_api::sift_query_weigh(raw, n, names, weights);
+            *out_cstr = crate::bm25::query_api::sift_query_deparse(w);
         })
     }
 }
@@ -82,7 +82,7 @@ pub(crate) unsafe fn bm25a_validate_fields_try(
 ) -> SiftStatus {
     unsafe {
         crate::bm25::pg_a::guarded_status(err, || {
-            crate::bm25_engine::analyze_api::sift_analyze_validate_fields(joined);
+            crate::bm25::analyze_api::sift_analyze_validate_fields(joined);
         })
     }
 }
@@ -96,8 +96,7 @@ pub(crate) unsafe fn bm25a_query_match_doc_try(
 ) -> SiftStatus {
     unsafe {
         crate::bm25::pg_a::guarded_status(err, || {
-            *hit_out =
-                crate::bm25_engine::query_api::sift_query_match_doc(q, an.cast(), doc.cast(), len);
+            *hit_out = crate::bm25::query_api::sift_query_match_doc(q, an.cast(), doc.cast(), len);
         })
     }
 }
@@ -112,7 +111,7 @@ pub(crate) unsafe fn bm25a_analyze_tokens_try(
     unsafe {
         crate::bm25::pg_a::guarded_status(err, || {
             let mut toks = ptr::null_mut();
-            *ntok_out = crate::bm25_engine::analyze_api::sift_analyze_tokens(
+            *ntok_out = crate::bm25::analyze_api::sift_analyze_tokens(
                 an.cast(),
                 doc.cast(),
                 len,

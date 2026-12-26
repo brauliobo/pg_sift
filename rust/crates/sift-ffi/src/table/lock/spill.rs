@@ -20,9 +20,7 @@ use crate::ffi_guard;
 use crate::table::host_helpers::host_limit;
 
 use crate::guard::opt_slice;
-use crate::table::common::CSiftTouched;
-use crate::table::common::host_call;
-use crate::table::common::host_err;
+use crate::table::common::{CSiftTouched, host_call, host_err};
 
 impl From<CSiftTouched> for TouchedSpillRec {
     #[inline]

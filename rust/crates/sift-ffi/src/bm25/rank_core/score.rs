@@ -9,7 +9,7 @@ use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_abi::{SiftErrBuf, SiftStatus};
 
 use crate::bm25_simd::SiftGrp;
-use crate::simd_ffi::bm25_kern::SiftAttrCodes;
+use crate::sys::simd::bm25_kern::SiftAttrCodes;
 
 use crate::bm25::eval_abi::{CSiftFilterSB, CSiftPlan, CSiftTidBridgeSB};
 use crate::bm25::host::{check_interrupts, r3_host_mcxt_delete};

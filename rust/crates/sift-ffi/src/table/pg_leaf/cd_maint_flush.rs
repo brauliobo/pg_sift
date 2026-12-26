@@ -839,7 +839,7 @@ pub(crate) unsafe fn cdf_flush_part_try(
                     sift_f2_maint_request_tier(
                         rel,
                         if hi_p {
-                            SIFT_MK_COMPACT_PART
+                            SIFT_MK_COMPACT_PART as i32
                         } else {
                             SIFT_MK_COMPACT_L2
                         },

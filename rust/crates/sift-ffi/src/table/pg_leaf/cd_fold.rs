@@ -23,7 +23,7 @@ use sift_f2_manifest::wire::SiftPartitionEntry;
 use sift_shm::RelFileLocator;
 
 use crate::c_host::{sift_host_alloc, sift_host_free};
-use crate::f1_tbl_dml_ffi::f2_fold_group::sift_col_delta_fold_apply_group;
+use crate::f1::dml::fold_group::sift_col_delta_fold_apply_group;
 #[cfg(feature = "testing")]
 use crate::f2_fsm_manifest_ffi::col_delta_batch_ffi::{
     CSiftColDeltaRecs, sift_col_delta_recs_init, sift_col_delta_recs_next,
@@ -49,13 +49,6 @@ use crate::f2d_storage_ffi::pg_prims::{
 use crate::f2d_storage_ffi::trampolines_api::sift_tid_hash_probe;
 use crate::ffi_guard;
 use crate::guard::host_try;
-use crate::r3_core_ffi::CFullTransactionId;
-use crate::r3_core_ffi::cachebudget::CCacheKind;
-use crate::r3_core_ffi::cachebudget_evict::{
-    sift_cache_register, sift_cache_tick, sift_cache_used_in_xact,
-};
-use crate::r3_core_ffi::part_lock::sift_part_lock_release;
-use crate::r3_core_ffi::xid_cache::{CXidHorizonCache, sift_xid_horizon_init};
 use crate::r3_f2_fm_ffi::col_delta_overlay::iter::sift_col_delta_patches_of;
 use crate::r3_f2_fm_ffi::col_delta_overlay::{CSiftColDeltaCollector, CSiftColDeltaPatchIter};
 use crate::r3_f2_fm_ffi::fm_entry_ffi::{sift_cdi_walk_group, sift_col_delta_collect_record};
@@ -68,6 +61,13 @@ use crate::r3_f2_gp_ffi::granule_abi::{sift_r3_mcxt_current, sift_r3_mcxt_switch
 use crate::r3_f2_gp_ffi::rowbuf_ffi::CRowBuf;
 use crate::r3_f2_gp_ffi::rowbuf_ffi::buf_granule::sift_rowbuf_set_tid;
 use crate::r3_f2_pc_ffi::{pg_mcxt_delete, pg_mcxt_reset, sift_pg_raise_status};
+use crate::sys::crt::CFullTransactionId;
+use crate::sys::crt::cachebudget::CCacheKind;
+use crate::sys::crt::cachebudget_evict::{
+    sift_cache_register, sift_cache_tick, sift_cache_used_in_xact,
+};
+use crate::sys::crt::part_lock::sift_part_lock_release;
+use crate::sys::crt::xid_cache::{CXidHorizonCache, sift_xid_horizon_init};
 #[cfg(feature = "testing")]
 use crate::table::cd::api::sift_col_delta_sorted_gens;
 use crate::table::cd::api::{sift_cddir_cov_page_append, sift_cddir_cov_page_init};
@@ -121,13 +121,10 @@ use crate::abi::consts::SIFT_CDCOL_GROUP_REPLACE;
 use crate::abi::consts::SIFT_CDCOL_IS_NULL;
 #[allow(unused_imports)]
 use crate::abi::consts::SIFT_F2_HOST_INDEX;
-use crate::table::common::SEC_TID_HASH;
-use crate::table::common::SIFT_CD_ATT_TID_REMAP;
-use crate::table::common::SIFT_CDCOL_KIND_MASK;
-use crate::table::common::SIFT_PAGE_HDR_SIZE;
-use crate::table::common::SIFT_PART_CHANGE;
-use crate::table::common::SIFT_PART_COMPACT;
-use crate::table::common::SIFT_PT_COL_DELTA_DIR;
+use crate::table::common::{
+    SEC_TID_HASH, SIFT_CD_ATT_TID_REMAP, SIFT_CDCOL_KIND_MASK, SIFT_PAGE_HDR_SIZE,
+    SIFT_PART_CHANGE, SIFT_PART_COMPACT, SIFT_PT_COL_DELTA_DIR,
+};
 
 #[repr(C)]
 pub struct CPlacement {

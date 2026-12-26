@@ -2,21 +2,13 @@
 //! replacing `src/col/f1/batch/unit.c`.
 
 use core::ffi::c_char;
-use core::ptr;
-use core::slice;
-use sift_abi::col::SIFT_COLK_GROUP;
-use sift_abi::col::SIFT_COLK_SCALAR;
-use sift_abi::col::SIFT_COLS_VAR;
-use sift_abi::col::SIFT_COLTAG_UNKNOWN;
+use core::{ptr, slice};
+use sift_abi::col::{SIFT_COLK_GROUP, SIFT_COLK_SCALAR, SIFT_COLS_VAR, SIFT_COLTAG_UNKNOWN};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_col_api::format::SIFT_COL_DICT_MAX_BYTES;
 use sift_host::SiftError;
 
-use crate::am_table_ffi::f1_dict::{SiftCDictC, cdict_len, sift_rs_cdict_intern};
-use crate::am_table_ffi::f1_dict_order::sift_cdict_get;
-use crate::am_table_ffi::host_helpers::host_alloc;
-use crate::ffi_guard;
 use crate::f1::core::batch::{
     batch_check_keys_inner, batch_group_end_inner, batch_reserve_rows_inner,
     batch_resize_rows_inner, batch_row_begin_inner, bitmap_set_inner, leaf_fits_inner, leaf_is_str,
@@ -27,6 +19,10 @@ use crate::f1::core::chunk_dec::sift_rs_cchunk_decode_sel;
 use crate::f1::core::f1_limit;
 use crate::f1::core::unit_read::{sift_rs_cunit_chunk, sift_rs_cunit_keys, sift_rs_cunit_row_keys};
 use crate::f1::core::{SIFT_COLENC_ISTR, SiftCChunkC, SiftCUnitViewC, SiftColBatchC, bit_test};
+use crate::ffi_guard;
+use crate::table::col::dict::{SiftCDictC, cdict_len, sift_rs_cdict_intern};
+use crate::table::col::dict_order::sift_cdict_get;
+use crate::table::host_helpers::host_alloc;
 
 struct UnitLeaf {
     present: bool,

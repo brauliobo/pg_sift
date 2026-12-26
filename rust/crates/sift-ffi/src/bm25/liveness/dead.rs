@@ -1,7 +1,6 @@
 //! Dead-posting table scan/refresh, single-doc deletion, bulkdelete, and live-doc export.
 
 use crate::bm25::status::status_ok;
-use crate::st_try;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -10,8 +9,8 @@ use sift_abi::pg::BLCKSZ;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
+use crate::bm25::SiftTermInfo;
 use crate::bm25_simd::SiftGrp;
-use crate::flip1_bm25::SiftTermInfo;
 
 use crate::bm25::host::{
     check_interrupts, r3_host_mcxt_current, r3_host_mcxt_delete, r3_host_mcxt_reset,
@@ -371,14 +370,14 @@ pub unsafe extern "C" fn sift_rs_r3_seg_delete_key(
                 fdl: [0; 14],
             };
             let mut nfields = 0;
-            st_try!(crate::bm25::segment::sift_rs_r3_seg_nfields(
+            crate::try_status!(crate::bm25::segment::sift_rs_r3_seg_nfields(
                 s,
                 &raw mut nfields,
                 err
             ));
             for f in 0..(nfields as usize) {
                 let mut fdl_v = 0u16;
-                st_try!(r3_seg_doc_field_dl(
+                crate::try_status!(r3_seg_doc_field_dl(
                     s,
                     &raw const dc,
                     page as c_int,
@@ -491,7 +490,7 @@ pub unsafe extern "C" fn sift_rs_r3_seg_refresh_dead(
         if s.fmt < SIFT_SEGFMT_LIVEROWS {
             return SiftStatus::Ok;
         }
-        st_try!(r3_seg_refresh_bounds(s, rf, err));
+        crate::try_status!(r3_seg_refresh_bounds(s, rf, err));
         let l = seg_live_of(s);
         let mut h = CSiftLive2HeaderData::default();
         let st = r3_seg_live2_header(&raw const l, &raw mut h, err);
@@ -511,7 +510,7 @@ pub unsafe extern "C" fn sift_rs_r3_seg_refresh_dead(
             return st;
         }
         if h.nslots == 0 {
-            st_try!(r3_seg_live2_set_dead(
+            crate::try_status!(r3_seg_live2_set_dead(
                 &raw const l,
                 &raw const h,
                 0,
@@ -704,7 +703,7 @@ pub unsafe extern "C" fn sift_rs_r3_seg_live_docs(
         }
         let l = seg_live_of(s);
         let mut ndead = 0u64;
-        st_try!(r3_seg_live_ndead(&raw const l, &raw mut ndead, err));
+        crate::try_status!(r3_seg_live_ndead(&raw const l, &raw mut ndead, err));
         *out = (*s.hdr).ndocs - ndead;
     }
     SiftStatus::Ok

@@ -10,6 +10,7 @@ use core::sync::atomic::Ordering;
 use sift_abi::SiftErrBuf;
 use sift_host::SiftError;
 
+use crate::bm25::SiftSegEntry;
 use crate::f1::abi::bm::SiftMemTrackerC;
 use crate::f1::abi::pg_req::{
     ERRCODE_INTERNAL_ERROR, ERRCODE_PROGRAM_LIMIT_EXCEEDED, SiftF1APgReq, f1a2_try, pg_rs_call,
@@ -34,10 +35,11 @@ use crate::f1::root::a3_ops::{
     ACCESS_SHARE_LOCK, NO_LOCK, call3, f1_limit_get, index_close, index_open, opt_str, palloc_cur,
     pg_error, rel_meta_info,
 };
-use crate::f1::root::c_logic_ffi::{sift_rs_col_merge_slice_room, sift_rs_col_par_participants};
+use crate::f1::root::c_logic_exports::{
+    sift_rs_col_merge_slice_room, sift_rs_col_par_participants,
+};
 use crate::f1::root::rowkey::sift_col_track_on;
 use crate::f1::store::freelist_ops::sift_rs_f1_alloc_extent;
-use crate::flip1_bm25::SiftSegEntry;
 use sift_abi::SiftStatus;
 
 const PAR_MAX_WORKERS: i64 = 15;
@@ -370,9 +372,8 @@ pub(crate) unsafe fn sift_colp_build_impl(
             let im = unsafe { rel_meta_info(index)? };
             let pt = unsafe { opt_str(index, 1) };
             let has_pt = !pt.is_null() && unsafe { *pt != 0 };
-            nworkers = unsafe {
-                sift_rs_col_par_participants(tuples, im.natts, has_pt, nworkers.min(max_w) + 1)
-            } - 1;
+            nworkers =
+                sift_rs_col_par_participants(tuples, im.natts, has_pt, nworkers.min(max_w) + 1) - 1;
         }
     }
     if nworkers < 1 {

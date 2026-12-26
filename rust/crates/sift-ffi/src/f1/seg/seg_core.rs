@@ -5,11 +5,10 @@ use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::HostMemCtx;
 use sift_host::SiftError;
 
-use crate::am_table_ffi::f1_dict::SiftCDictC;
-use crate::am_table_ffi::host_helpers::host_alloc;
+use crate::bm25::SiftSegEntry;
 use crate::f1::abi::bm::{
     SIFT_COL_CUT_MAX, SIFT_COL_FORMAT_CONTAIN, SIFT_COL_FORMAT_KEYED, SIFT_COL_FORMAT_SCOPE,
     SIFT_COL_FORMAT_SCOPEKEY, SIFT_COL_FORMAT_TWOHOP, SIFT_COL_FORMAT_VERS, SIFT_COL_FORMAT_WIDE,
@@ -18,12 +17,10 @@ use crate::f1::abi::bm::{
     SIFT_SEG_SCOPE, SIFT_SEG_VERS, SiftColSBRefC, SiftConnStampC, SiftSegHeaderDataC, VersHeaderC,
     VersUnitC, ZoneArraysC, sift_r3_mcxt_create, sift_r3_mcxt_switch,
 };
-use crate::f1::common::align8;
-use crate::f1::common::align8_u64;
-use crate::f1::core::SIFT_COL_UNIT_MAX_ROWS;
-use crate::f1::core::SiftCUnitViewC;
+use crate::f1::common::{align8, align8_u64};
 use crate::f1::core::unit::sift_cunit_head_need;
 use crate::f1::core::unit_read::sift_cunit_parse_head;
+use crate::f1::core::{SIFT_COL_UNIT_MAX_ROWS, SiftCUnitViewC};
 use crate::f1::seg::dict::cseg_dict_release_impl;
 use crate::f1::seg::unitbuf::cseg_unit_room_impl;
 use crate::f1::seg::verify::{sift_rs_seg_mirror_attach, sift_rs_seg_mirror_copy};
@@ -31,17 +28,15 @@ use crate::f1::seg::{
     DictLookC, SIFT_COL_PAD, SegHeadC, SegPrivC, SiftColSegmentC, head_cached, payload_bytes,
     seg_corrupt, seg_hdrlen, seg_sec_ref,
 };
-use crate::flip1_bm25::SiftSegEntry;
-use crate::flip7_core_root::col_dictcache_api::{sift_cseg_head_find, sift_cseg_head_keep};
+use crate::sys::root::col::dictcache_api::{sift_cseg_head_find, sift_cseg_head_keep};
+use crate::table::col::dict::SiftCDictC;
+use crate::table::host_helpers::host_alloc;
 
-pub use crate::sys::csys::sql_api::SIFT_COL_FORMAT_MAX_READ;
-pub use crate::sys::csys::sql_api::SIFT_COL_FORMAT_MIN_READ;
-pub const SIFT_COL_FORMAT_CONN: i32 = 44;
+pub use crate::f1::abi::bm::SIFT_COL_FORMAT_CONN;
+pub use crate::sys::csys::sql_api::{SIFT_COL_FORMAT_MAX_READ, SIFT_COL_FORMAT_MIN_READ};
 pub const SIFT_COL_UNIT_HEAD: u64 = 2048;
-use crate::f1::consts::SEG_CUT_MAGIC;
-use crate::f1::consts::SEG_STAMPS_JOURNALS_MAGIC;
-use crate::f1::consts::SEG_STAMPS_MAGIC;
 pub use crate::f1::consts::SIFT_CUNIT_UNKNOWN;
+use crate::f1::consts::{SEG_CUT_MAGIC, SEG_STAMPS_JOURNALS_MAGIC, SEG_STAMPS_MAGIC};
 
 /// C-ABI mirror of `SiftSrRange` (16 bytes).
 #[repr(C)]
@@ -51,7 +46,7 @@ pub struct SiftSrRangeC {
     pub len: u64,
 }
 
-use crate::am_table_ffi::col_api::{sift_cschema_nconn, sift_cschema_nscope, sift_cschema_parse};
+use crate::table::col::api::{sift_cschema_nconn, sift_cschema_nscope, sift_cschema_parse};
 
 unsafe extern "C" {
     #[cfg(feature = "testing")]
@@ -291,7 +286,11 @@ unsafe fn head_read(
     let scr = unsafe { &*sc };
     for (flag, min_fmt, what) in [
         (scr.wide, i32::from(SIFT_COL_FORMAT_WIDE), "wide leaves"),
-        (scr.connected, SIFT_COL_FORMAT_CONN, "connection flags"),
+        (
+            scr.connected,
+            SIFT_COL_FORMAT_CONN as i32,
+            "connection flags",
+        ),
         (
             scr.scoped,
             i32::from(SIFT_COL_FORMAT_SCOPE),

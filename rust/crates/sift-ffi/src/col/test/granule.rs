@@ -33,8 +33,7 @@ use crate::abi::consts::SIFT_POINT_ROWS_MAX;
 use crate::abi::consts::SIFT_TIER_COLD_L2;
 #[allow(unused_imports)]
 use crate::abi::consts::SIFT_TIER_WARM_L1;
-use crate::col::common::SIFT_ENC_FRAMED;
-use crate::col::common::SIFT_ENC_MASK;
+use crate::col::common::{SIFT_ENC_FRAMED, SIFT_ENC_MASK};
 const SIFT_CENC_STR_BLOCK: u8 = 22;
 const SIFT_CENC_FLOAT_BSS: u8 = 20;
 const FROZEN_FXID: u64 = 2;

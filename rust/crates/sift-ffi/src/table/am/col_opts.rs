@@ -4,9 +4,7 @@
 
 use core::ffi::{c_char, c_int};
 use core::ptr;
-use sift_abi::format::SIFT_KEY_DESC;
-use sift_abi::format::SIFT_KEY_NULLS_FIRST;
-use sift_abi::format::SIFT_KEY_ORDER_MAX;
+use sift_abi::format::{SIFT_KEY_DESC, SIFT_KEY_NULLS_FIRST, SIFT_KEY_ORDER_MAX};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_col_am::dispatch::{SiftColSqlFn, SqlAcl};

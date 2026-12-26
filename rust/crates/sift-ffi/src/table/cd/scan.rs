@@ -1,6 +1,6 @@
 //! Live C-ABI cutover for `src/table/f2/col_delta/scan.c`.
 
-use crate::r3_core_ffi::cachebudget_evict::sift_cache_scan_bytes;
+use crate::sys::crt::cachebudget_evict::sift_cache_scan_bytes;
 use crate::table::common::sift_col_delta_part_map_unref;
 use core::ffi::c_void;
 use core::ptr;

@@ -6,7 +6,6 @@ use core::ffi::{c_char, c_int, c_void};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::am_table_ffi::col_api::{SIFT_COLS_INT, SiftColDef, SiftColSchema};
 use crate::f1::keycols::{
     KeycolsRelInfoC, SIFT_SHRED_MAX_SPEC_BYTES, append_name, auto_list_body, cstr_to_str,
     get_opt_string, key_shaped_impl, point_key_impl, set_opt, sift_r3_kc_auto_paths_jsonb,
@@ -14,6 +13,7 @@ use crate::f1::keycols::{
     sift_r3_kc_leaf_name, sift_r3_kc_opt_flags, sift_r3_kc_rel_info,
 };
 use crate::f1::pagg::opt::{sift_cpagg_cal_count, sift_cpagg_dim_ok, sift_cpagg_meas_ok};
+use crate::table::col::api::{SIFT_COLS_INT, SiftColDef, SiftColSchema};
 
 const CUBE_STRETCHES: usize = 8;
 const CUBE_STRETCH_BLOCKS: u32 = 256;
@@ -27,8 +27,7 @@ const ARR_TEXT_BYTES: f64 = 1.0;
 const ARR_IMAGE_ROW_INSTR: f64 = 150.0;
 const ARR_ELEM_ROW_INSTR: f64 = 5.0;
 const ROWS_AGREE_PCT: u32 = 90;
-use crate::f1::consts::SIFT_PAGG_MAX_MEAS;
-use crate::f1::consts::SIFT_PAGG_MAX_RDIMS;
+use crate::f1::consts::{SIFT_PAGG_MAX_MEAS, SIFT_PAGG_MAX_RDIMS};
 use sift_abi::col::SIFT_COLD_DERIVED; // SIFT_COLD_FOUND (0x0020) | SIFT_COLD_SCOPE (0x0040)
 const SIFT_COL_ARRLEN_AUTO: c_int = 0;
 const SIFT_COL_ARRLEN_ON: c_int = 1;

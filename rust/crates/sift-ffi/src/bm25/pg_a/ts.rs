@@ -9,13 +9,13 @@ use std::sync::{LazyLock, Mutex};
 use sift_bm25::SIFT_MAX_TERM_BYTES;
 use sift_host::SiftError;
 
+use crate::bm25::analyze::sift_analyze_stemmer;
 use crate::bm25::pg_a::host_a::{
     Bm25aLexRes, bm25a_palloc_try, bm25a_ts_cache_room, bm25a_ts_cache_tick,
     bm25a_ts_config_lenmap_try, bm25a_ts_dict_count_try, bm25a_ts_dict_lexize_try,
     bm25a_ts_regconfig_oid_try, bm25a_ts_register_hooks,
 };
 use crate::bm25::pg_a::{pg_call, pg_ereport};
-use crate::bm25_engine::analyze::sift_analyze_stemmer;
 use crate::guard::{host_try, opt_slice, opt_slice_mut};
 
 use crate::bm25::consts::{ERR_INVALID_PARAM, SIFT_STEM_TS};

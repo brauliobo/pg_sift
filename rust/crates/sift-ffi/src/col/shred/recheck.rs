@@ -8,11 +8,7 @@
 use crate::guard::host_try;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
-use sift_abi::pg::FLOAT4OID;
-use sift_abi::pg::FLOAT8OID;
-use sift_abi::pg::INT2OID;
-use sift_abi::pg::INT4OID;
-use sift_abi::pg::INT8OID;
+use sift_abi::pg::{FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID};
 
 use sift_abi::HostMemCtx;
 #[cfg(feature = "testing")]
@@ -36,8 +32,7 @@ use crate::col::shred::pg::{CR3JsonbVal, JBV_BINARY, JBV_BOOL, JBV_NULL, JBV_NUM
 use crate::ffi_guard;
 use crate::flip3_f2_storage::shred_spec_ffi::CSiftShredSpec;
 
-use crate::col::common::SRC_JSONCAST;
-use crate::col::common::SRC_TEXTIO;
+use crate::col::common::{SRC_JSONCAST, SRC_TEXTIO};
 const SRG_RECORDSET: u8 = 1;
 
 const ERRCODE_INVALID_PARAM_TAG: c_int = 1;

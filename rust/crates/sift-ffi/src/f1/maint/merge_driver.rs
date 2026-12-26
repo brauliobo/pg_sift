@@ -10,6 +10,10 @@ use sift_abi::format::SIFT_BOUND_BYTES;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
+use crate::bm25::SiftSegEntry;
+use crate::col::pg_prim::{
+    CpgCall, sift_cpg_mcxt_current, sift_cpg_mcxt_switch, sift_host_pg_mcxt_delete,
+};
 use crate::f1::abi::bm::SIFT_SEG_IMMUTABLE;
 use crate::f1::maint::inspect_orch::sift_rs_maint_buf_rows;
 use crate::f1::maint::merge_exec::merge_segments_simple;
@@ -22,7 +26,7 @@ use crate::f1::maint::orch::{
     sift_rs_maint_scope_chained, sift_rs_maint_wbuf_read_due,
 };
 use crate::f1::maint::pick::{
-    SbSpansC, sift_rs_maint_cheapest_window, sift_rs_maint_merge_settled, sift_rs_maint_segs_settle,
+    sift_rs_maint_cheapest_window, sift_rs_maint_merge_settled, sift_rs_maint_segs_settle,
 };
 use crate::f1::maint::pick_orch::{
     OverlayEvC, RewriteViewC, RollStepC, sift_rs_maint_all_part, sift_rs_maint_mostly_dead,
@@ -36,19 +40,13 @@ use crate::f1::maint::{
     sift_rs_maint_merge_parts, sift_rs_maint_overlay_worth,
 };
 use crate::f1::root::verify_orch::SiftDirPartC;
-use crate::f1::seg::SiftColSegmentC;
-use crate::f1::seg::seg_core_ffi::sift_rs_cseg_close;
-use crate::flip1_bm25::SiftSegEntry;
-use crate::flip7_core_root::range::SiftBound;
+use crate::f1::seg::seg_core_exports::sift_rs_cseg_close;
 use crate::guard::host_try;
-use crate::r3_col_ffi::pg_prim::{
-    CpgCall, sift_cpg_mcxt_current, sift_cpg_mcxt_switch, sift_host_pg_mcxt_delete,
-};
+use crate::sys::root::range::SiftBound;
 
 use crate::abi::consts::SIFT_SEG_SCOPE;
 pub(crate) use crate::f1::consts::SIFT_DIR_WIDE_MAX;
-use crate::f1::consts::SIFT_MERGE_FANIN;
-use crate::f1::consts::SIFT_SEG_UNIT;
+use crate::f1::consts::{SIFT_MERGE_FANIN, SIFT_SEG_UNIT};
 const SIFT_MERGE_ENTRIES_FANIN: c_int = 32;
 pub(crate) const SIFT_GOAL_REWRITE: c_int = 3;
 pub(crate) use crate::abi::consts::SIFT_STEP_DONE;

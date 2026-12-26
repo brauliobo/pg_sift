@@ -4,9 +4,7 @@ use crate::guard::opt_slice;
 use core::ffi::{c_char, c_int};
 use core::ptr;
 use core::sync::atomic::Ordering;
-use sift_abi::agg::SIFT_CELL_F8;
-use sift_abi::agg::SIFT_CELL_INT;
-use sift_abi::agg::SIFT_CELL_STR;
+use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR};
 use sift_abi::align::align8;
 use sift_abi::format::SIFT_CC_ALG_LZ4;
 

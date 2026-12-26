@@ -12,8 +12,7 @@ use crate::table::common::{R3_ERR_FEATURE_NOT_SUPPORTED, cstr_str, err_from_buf,
 
 #[allow(unused_imports)]
 use crate::abi::consts::SIFT_FORMAT2_MAJOR;
-const SIFT_FMT_OTHER: c_int = 2;
-const SIFT_FMT_BAD: c_int = 3;
+use crate::abi::consts::{SIFT_FMT_BAD, SIFT_FMT_OTHER};
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -174,7 +173,7 @@ pub(crate) unsafe fn sift_rs_tbl_f2_key_leaf(
 
 /// Entrypoint for `sift_tbl_v2_init`.
 pub(crate) fn sift_rs_tbl_v2_init() {
-    crate::tbc_rest_ffi::shm_manifest_epoch::sift_shm_manifest_register_drop(
+    crate::sys::shm::shm_manifest_epoch::sift_shm_manifest_register_drop(
         Some(crate::table::lock::tier1::sift_tbl_rowlock_drop_rel),
         Some(crate::table::lock::tier1::sift_tbl_rowlock_drop_db),
     );
@@ -209,7 +208,7 @@ pub(crate) unsafe fn sift_rs_upgrade_table(
             // SAFETY: peeks format metapage inside `SIFT_HOST_TRY`.
             unsafe { sift_r3_upg_peek_try(rel, &mut peek, eb) }
         })?;
-        if peek.status == SIFT_FMT_OTHER {
+        if peek.status == SIFT_FMT_OTHER as i32 {
             // SAFETY: returns valid NUL-terminated relation name and module version.
             let rname = unsafe { cstr_str(sift_r3_host_rel_name(rel)) };
             // SAFETY: returns static NUL-terminated version string.
@@ -224,7 +223,7 @@ pub(crate) unsafe fn sift_rs_upgrade_table(
                 Some("Dump and restore the table with the pg_sift release that wrote it."),
             ));
         }
-        if peek.status == SIFT_FMT_BAD {
+        if peek.status == SIFT_FMT_BAD as i32 {
             let msg = CString::new("Block 0 is not a metapage.").unwrap_or_default();
             // SAFETY: raises `SIFT_CORRUPT` inside `SIFT_HOST_TRY`.
             let st = unsafe { sift_r3_upg_corrupt_try(rel, msg.as_ptr(), &mut eb) };

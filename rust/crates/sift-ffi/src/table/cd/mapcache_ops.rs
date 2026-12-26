@@ -26,8 +26,8 @@ fn watch_ahead(from: &CSiftColDeltaWatch, s: &CSiftColDeltaWatch) -> bool {
     from.npages > s.npages
         || (from.npages == s.npages
             && from.blk == s.blk
-            && from.head_gen == s.head_gen
-            && from.head_used > s.head_used)
+            && from.head.generation == s.head.generation
+            && from.head.used > s.head.used)
 }
 
 #[allow(clippy::too_many_arguments)]

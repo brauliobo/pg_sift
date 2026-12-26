@@ -2,12 +2,15 @@
 //! `sift_conn_probe_*`, `sift_conn_fill_*`, `sift_conn_stale_*`, `sift_r3_scope_*`)
 //! moved out of `f1_pg_scope.c`.
 
+use crate::f1::leaf::helpers::cpg_out;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 
+use crate::bm25::SiftSegEntry;
+use crate::col::pg_prim::{CpgCall, sift_cpg_palloc};
 use crate::f1::abi::bm::{
     SIFT_CONN_MAX_CONNECTIONS, SIFT_SCOPE_JOURNALS, SiftColFillC, SiftConnStampC,
 };
@@ -17,18 +20,10 @@ use crate::f1::leaf::leaf_b1::{
 };
 use crate::f1::scope::SiftScopeStampsC;
 use crate::f1::scope::fill::{ScopeSrcC, SiftScopeFillHeadC};
-use crate::f1::seg::SiftColSegmentC;
 use crate::f1::store::store_ops::{CSiftDirSnapshot, dir_read_rs};
-use crate::flip1_bm25::SiftSegEntry;
-use crate::r3_col_ffi::pg_prim::CpgCall;
-use crate::r3_col_ffi::pg_prim::sift_cpg_palloc;
-use crate::r3_core_ffi::pg_rs_call;
-
-use sift_abi::pg::{INT2OID, INT4OID, TEXTOID, UUIDOID};
+use crate::sys::crt::pg_rs_call;
 
 pub(crate) type SiftConnKeyFn = unsafe extern "C" fn(*mut c_void, i64, i64);
-pub(crate) type SiftConnProbeFn = unsafe extern "C" fn(*mut c_void, *mut c_void) -> bool;
-
 #[repr(C)]
 pub struct SiftConnProbeC {
     pub parent: u32,
@@ -111,7 +106,7 @@ pub(crate) unsafe fn sift_r3_scope_cut_info(
 }
 
 pub(crate) unsafe fn sift_r3_scope_fill_init_hook(head: *mut SiftScopeFillHeadC) {
-    let (_, mut c) = crate::f1_cpg_q!(b1_q, 12, p[0] = head.cast());
+    let (_, c) = crate::f1_cpg_q!(b1_q, 12, p[0] = head.cast());
 }
 
 pub(crate) unsafe fn sift_r3_scope_register_drop(
@@ -129,7 +124,7 @@ pub(crate) unsafe fn sift_r3_scope_snap_begin(
     is_par_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let (st, mut c) = crate::f1_cpg_op!(b1_op, 60, err, i[0] = 0);
+    let (st, c) = crate::f1_cpg_op!(b1_op, 60, err, i[0] = 0);
     if st == SiftStatus::Ok {
         // SAFETY: valid out pointers.
         unsafe {
@@ -166,7 +161,7 @@ pub(crate) unsafe fn sift_r3_scope_open_all(
 ) -> SiftStatus {
     // SAFETY: initialize count.
     unsafe { *n_out = 0 };
-    let (st, mut c) = crate::f1_cpg_op!(b1_op, 61, err, i[0] = 0, p[0] = index, p[1] = mcxt.cast());
+    let (st, c) = crate::f1_cpg_op!(b1_op, 61, err, i[0] = 0, p[0] = index, p[1] = mcxt.cast());
     if st != SiftStatus::Ok || c.u[0] == 0 {
         return st;
     }
@@ -280,8 +275,7 @@ pub(crate) unsafe fn sift_r3_scope_carry_info(
     nj_out: *mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let (st, mut c) =
-        crate::f1_cpg_op!(b1_op, 61, err, i[0] = 3, p[0] = index, p[1] = nj_out.cast());
+    let (st, c) = crate::f1_cpg_op!(b1_op, 61, err, i[0] = 3, p[0] = index, p[1] = nj_out.cast());
     if st == SiftStatus::Ok {
         // SAFETY: valid out pointer.
         unsafe { *n_out = c.u[0] as c_int };
@@ -294,12 +288,9 @@ pub(crate) unsafe fn sift_r3_scope_parent_rows(
     out: *mut f64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let (st, mut c) = crate::f1_cpg_op!(b1_op, 6, err, p[0] = rel, b[1] = true);
-    if st == SiftStatus::Ok {
-        // SAFETY: valid out pointer.
-        unsafe { *out = c.d[0] };
-    }
-    st
+    let call = crate::f1_cpg_op!(b1_op, 6, err, p[0] = rel, b[1] = true);
+    // SAFETY: valid out pointer.
+    unsafe { cpg_out(call, out, |c| c.d[0]) }
 }
 
 #[inline]
@@ -326,7 +317,7 @@ pub(crate) unsafe fn sift_r3_scope_scan_pairs(
     // SAFETY: valid `ScopeSrcC` pointer.
     let s = unsafe { &*src };
     if collect_km && !s.km.is_null() {
-        let mut kc = crate::f1_cpg_try!(b1_op, 64, err, i[0] = 0, p[0] = s.km);
+        let kc = crate::f1_cpg_try!(b1_op, 64, err, i[0] = 0, p[0] = s.km);
     }
     let st =
         unsafe { conn_scan_pairs_rs(s.rel, s.btree, s.a, s.kma, s.b, s.km, snap, cb, arg, err) };
@@ -354,23 +345,16 @@ pub(crate) unsafe fn sift_r3_scope_probe_begin(
     // SAFETY: valid `ScopeSrcC` pointer.
     let s = unsafe { &*src };
     let mut p: *mut SiftConnProbeC = ptr::null_mut();
-    let st = unsafe { conn_probe_begin_on_rs(cx, s.rel, s.btree, by, snap, &mut p, err) };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    crate::try_status!(unsafe {
+        conn_probe_begin_on_rs(cx, s.rel, s.btree, by, snap, &mut p, err)
+    });
     // SAFETY: `p` freshly allocated.
     unsafe { conn_probe_reads_rs(p, out_att, 0) };
     if by == s.b && !s.km.is_null() {
-        let st = unsafe { conn_probe_codec_rs(p, s.km, err) };
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        crate::try_status!(unsafe { conn_probe_codec_rs(p, s.km, err) });
     }
     if by == s.a && !s.kma.is_null() {
-        let st = unsafe { conn_probe_codec_rs(p, s.kma, err) };
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        crate::try_status!(unsafe { conn_probe_codec_rs(p, s.kma, err) });
     }
     // SAFETY: valid out pointer.
     unsafe { *probe_out = p.cast() };
@@ -385,7 +369,7 @@ pub(crate) unsafe fn sift_r3_scope_probe_open_run(
 ) -> SiftStatus {
     // SAFETY: allocates `SiftConnProbeScanC` in CurrentMemoryContext.
     let mut raw = ptr::null_mut();
-    let st = unsafe {
+    crate::try_status!(unsafe {
         sift_cpg_palloc(
             ptr::null_mut(),
             size_of::<SiftConnProbeScanC>(),
@@ -393,15 +377,9 @@ pub(crate) unsafe fn sift_r3_scope_probe_open_run(
             &mut raw,
             err,
         )
-    };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    });
     let s = raw.cast::<SiftConnProbeScanC>();
-    let st = unsafe { conn_probe_open_rs(probe.cast(), s, err) };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    crate::try_status!(unsafe { conn_probe_open_rs(probe.cast(), s, err) });
     if !km.is_null() {
         let kc = crate::f1_cpg_try!(b1_op, 64, err, i[0] = 2, p[0] = km);
     }
@@ -471,12 +449,12 @@ pub(crate) unsafe fn sift_r3_scope_probe_close_run(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     if !km.is_null() {
-        let mut kc = crate::f1_cpg_try!(b1_op, 64, err, i[0] = 3, p[0] = km);
+        let kc = crate::f1_cpg_try!(b1_op, 64, err, i[0] = 3, p[0] = km);
     }
     let st = unsafe { conn_probe_close_rs(run.cast(), err) };
     if st == SiftStatus::Ok {
         // SAFETY: `run` was palloc'd in `sift_r3_scope_probe_open_run`.
-        unsafe { crate::am_table_ffi::host_helpers::host_free(run) };
+        unsafe { crate::table::host_helpers::host_free(run) };
     }
     st
 }
@@ -496,7 +474,7 @@ pub(crate) unsafe fn sift_r3_scope_fill_member_pg(
         }
         return st;
     }
-    let (st, dc) = crate::f1_cpg_op!(
+    let call = crate::f1_cpg_op!(
         b1_op,
         66,
         err,
@@ -504,11 +482,8 @@ pub(crate) unsafe fn sift_r3_scope_fill_member_pg(
         u[0] = u64::from(ty),
         u[1] = datum as u64
     );
-    if st == SiftStatus::Ok {
-        // SAFETY: valid out pointer.
-        unsafe { *out = dc.u[0] as i64 };
-    }
-    st
+    // SAFETY: valid out pointer.
+    unsafe { cpg_out(call, out, |c| c.u[0] as i64) }
 }
 
 pub(crate) unsafe fn sift_r3_scope_keymap_batch_codes(
@@ -550,7 +525,7 @@ pub(crate) unsafe fn sift_r3_meta_floor_put(
     scope: c_int,
     stamp: *const SiftConnStampC,
 ) {
-    let (_, mut c) = crate::f1_cpg_q!(
+    let (_, c) = crate::f1_cpg_q!(
         b1_q,
         16,
         p[0] = meta,
@@ -629,7 +604,7 @@ pub(crate) unsafe fn sift_r3_scope_precheck_info(
     nblocks_out: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let (st, mut c) = crate::f1_cpg_op!(b1_op, 61, err, i[0] = 4, p[0] = index, p[1] = heap);
+    let (st, c) = crate::f1_cpg_op!(b1_op, 61, err, i[0] = 4, p[0] = index, p[1] = heap);
     if st == SiftStatus::Ok {
         // SAFETY: valid out pointers.
         unsafe {
@@ -653,7 +628,7 @@ pub(crate) unsafe fn sift_r3_scope_sample_open(
     slot_out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let (st, mut c) = crate::f1_cpg_op!(b1_op, 60, err, i[0] = 2, p[1] = heap);
+    let (st, c) = crate::f1_cpg_op!(b1_op, 60, err, i[0] = 2, p[1] = heap);
     if st == SiftStatus::Ok {
         // SAFETY: valid out pointers.
         unsafe {
@@ -714,7 +689,7 @@ pub(crate) unsafe fn sift_r3_scope_sample_run(
     let mut n = 0u32;
     let mut out_st = SiftStatus::Ok;
     loop {
-        let (st, mut nc) = crate::f1_cpg_op!(b1_op, 19, err, i[0] = 1, p[0] = scan, p[1] = slot);
+        let (st, nc) = crate::f1_cpg_op!(b1_op, 19, err, i[0] = 1, p[0] = scan, p[1] = slot);
         if st != SiftStatus::Ok {
             out_st = st;
             break;

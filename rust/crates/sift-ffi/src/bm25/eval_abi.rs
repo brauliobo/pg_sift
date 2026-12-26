@@ -4,23 +4,19 @@
 use core::ffi::{c_char, c_int, c_void};
 use sift_abi::format::SIFT_OFFMASK_WORDS;
 
+use crate::bm25::SiftTermInfo;
 use crate::bm25_simd::SiftGrp;
-use crate::flip1_bm25::SiftTermInfo;
-use crate::simd_ffi::bm25_kern::SiftBm25;
+use crate::sys::simd::bm25_kern::SiftBm25;
 
 use super::seg_abi::{
     CItemPointerData, CSiftAttrTest, CSiftSegment, SIFT_MAX_FIELDS, SIFT_MAX_TERM_BYTES,
     SIFT_PAGEMASK_WORDS,
 };
 
-pub(crate) const SQ_TERM: c_int = 0;
-pub(crate) const SQ_PREFIX: c_int = 1;
-pub(crate) const SQ_PHRASE: c_int = 5;
-pub(crate) const SQ_ALL: c_int = 6;
-pub(crate) const SQ_AND: c_int = 7;
-pub(crate) const SQ_OR: c_int = 8;
-pub(crate) const SQ_NOT: c_int = 9;
-pub(crate) const SQ_NOTHING: c_int = 10;
+pub(crate) use crate::abi::consts_shared::{SQ_PHRASE, SQ_PREFIX, SQ_TERM};
+pub(crate) const SQ_ALL: u32 = 6;
+pub(crate) use crate::abi::consts_shared::{SQ_AND, SQ_NOT, SQ_OR};
+pub(crate) const SQ_NOTHING: u32 = 10;
 
 pub(crate) const EN_NOTHING: c_int = 0;
 pub(crate) const EN_LEAF: c_int = 1;
@@ -516,7 +512,7 @@ pub(crate) use crate::bm25::host_ops::stats::{r3_eval_prefix_stat, r3_eval_tail_
 #[inline]
 pub unsafe fn r3_eval_term_hash(term: *const u8, len: c_int) -> u32 {
     // SAFETY: caller upholds `sift_term_hash` contract.
-    unsafe { crate::bm25_engine::analyze::sift_term_hash(term.cast(), len) }
+    unsafe { crate::bm25::analyze::sift_term_hash(term.cast(), len) }
 }
 
 /// Direct Rust call replacing the former `r3_eval_tidbridge_block_mask` C bounce.
@@ -532,7 +528,7 @@ pub unsafe fn r3_eval_tidbridge_block_mask(
 ) {
     // SAFETY: caller upholds `sift_tidbridge_block_mask` contract.
     let _ = unsafe {
-        crate::flip7_core_root::tidbridge_probe::sift_tidbridge_block_mask(
+        crate::sys::root::tidbridge_probe::sift_tidbridge_block_mask(
             br.cast(),
             sb.cast(),
             block,
@@ -550,7 +546,7 @@ pub unsafe fn r3_eval_tidbridge_block_mask(
 pub unsafe fn r3_eval_tidbridge_probe_tid(br: *const CSiftTidBridge, key: u64) -> c_int {
     // SAFETY: caller upholds `sift_tidbridge_probe_tid` contract.
     unsafe {
-        crate::flip7_core_root::tidbridge_probe::sift_tidbridge_probe_tid(
+        crate::sys::root::tidbridge_probe::sift_tidbridge_probe_tid(
             br.cast(),
             key,
             core::ptr::null_mut(),

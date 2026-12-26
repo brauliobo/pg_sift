@@ -9,13 +9,12 @@ use std::collections::HashMap;
 
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 
-use crate::core_runtime::quarantine::CQuarShmView;
 use crate::f2c_preagg_derived_ffi::preagg_decl::{SiftColDef, SiftColSchema};
 use crate::ffi_guard;
 use crate::guard::host_try;
 use crate::r3_ajsp_ffi::quar_orch::{sift_quar_host_view, sift_quar_local, sift_quar_table};
-use crate::table::common::SIFT_META_QUARANTINED;
-use crate::table::common::cstr_bytes;
+use crate::sys::runtime::quarantine::CQuarShmView;
+use crate::table::common::{SIFT_META_QUARANTINED, cstr_bytes};
 
 #[derive(Copy, Clone, Debug)]
 struct PlanRelEntry {

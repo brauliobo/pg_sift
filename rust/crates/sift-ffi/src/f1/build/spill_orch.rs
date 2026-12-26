@@ -10,8 +10,13 @@ use std::ffi::CString;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::am_table_ffi::col_api::SiftColSchema;
-use crate::am_table_ffi::f1_gorder::StringInfoDataC;
+use crate::bm25::SiftSegEntry;
+use crate::col::pg_prim::{
+    sift_cpg_check_interrupts, sift_cpg_ereport_msg, sift_cpg_mcxt_create,
+    sift_cpg_mcxt_mem_alloc_rec, sift_cpg_mcxt_switch, sift_cpg_mem_assert, sift_cpg_palloc,
+    sift_cpg_pfree, sift_cpg_store_imm_extents, sift_cpg_store_new_gen, sift_cpg_strinfo_init,
+    sift_host_pg_mcxt_delete, sift_host_pg_mcxt_reset,
+};
 use crate::f1::build::ColRangesC;
 use crate::f1::build::open_orch::{
     BuildWriterEnvC, ColOpenRs, open_take_inner, sift_rs_colb_open_forced, sift_rs_colb_open_plan,
@@ -31,11 +36,11 @@ use crate::f1::core::order_bound::sift_colk_unit_rows;
 use crate::f1::order::sift_rs_colk_write;
 use crate::f1::pagg::types::SiftCPaggSpecC;
 use crate::f1::root::am::sift_col_format_minor;
-use crate::f1::root::rowfile_driver_ffi::sift_rs_rowfile_create;
-use crate::f1::root::spool_driver_ffi::{
+use crate::f1::root::chunk_spool::{
     sift_rs_chunkplan_layer, sift_rs_chunkplan_make, sift_rs_chunkplan_row_bytes,
     sift_rs_chunkplan_rows,
 };
+use crate::f1::root::rowfile::sift_rs_rowfile_create;
 use crate::f1::seg_write::begin::sift_rs_colw_begin;
 use crate::f1::seg_write::finish::sift_rs_colw_finish;
 use crate::f1::seg_write::types::sift_colw_set_index_rows;
@@ -44,21 +49,15 @@ use crate::f1::seg_write::{
 };
 use crate::f1::wbuf::batches::sift_rs_cwbuf_batches;
 use crate::ffi_guard;
-use crate::flip1_bm25::SiftSegEntry;
-use crate::flip7_core_root::extent::SiftExtent;
 use crate::guard::host_try;
-use crate::r3_col_ffi::pg_prim::{
-    sift_cpg_check_interrupts, sift_cpg_ereport_msg, sift_cpg_mcxt_create,
-    sift_cpg_mcxt_mem_alloc_rec, sift_cpg_mcxt_switch, sift_cpg_mem_assert, sift_cpg_palloc,
-    sift_cpg_pfree, sift_cpg_store_imm_extents, sift_cpg_store_new_gen, sift_cpg_strinfo_init,
-    sift_host_pg_mcxt_delete, sift_host_pg_mcxt_reset,
-};
+use crate::sys::root::extent::SiftExtent;
+use crate::table::col::api::SiftColSchema;
+use crate::table::col::gorder::StringInfoDataC;
 
-use crate::f1::consts::SIFT_COL_FORMAT_TAGS;
-use crate::f1::consts::SIFT_ROWFILE_BLOCK_MAX;
-use crate::f1::consts::SIFT_ROWFILE_BLOCK_MIN;
-use crate::f1::consts::SIFT_ROWS_FILE;
-use crate::f1::consts::SIFT_SEG_ROOTS;
+use crate::f1::consts::{
+    SIFT_COL_FORMAT_TAGS, SIFT_ROWFILE_BLOCK_MAX, SIFT_ROWFILE_BLOCK_MIN, SIFT_ROWS_FILE,
+    SIFT_SEG_ROOTS,
+};
 const SIFT_CHUNKPLAN_ROWS: usize = 65536;
 use crate::abi::consts::PG_NOTICE;
 

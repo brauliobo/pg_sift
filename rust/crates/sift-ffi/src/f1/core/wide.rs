@@ -10,31 +10,7 @@ use sift_f1_col::wide_codec::{
     numimg_to_text, numimg_valid, w128_to_decimal,
 };
 
-/// C-ABI mirror of `typedef __int128 sift_w128 __attribute__((aligned(8)))`.
-///
-/// Two 64-bit integer eightbytes match SysV x86_64/AArch64 register passing and
-/// 8-byte alignment in structs/pointers without triggering `improper_ctypes`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct SiftW128C {
-    pub lo: u64,
-    pub hi: i64,
-}
-
-impl SiftW128C {
-    #[inline]
-    pub(crate) fn from_i128(v: i128) -> Self {
-        Self {
-            lo: v as u64,
-            hi: (v >> 64) as i64,
-        }
-    }
-
-    #[inline]
-    pub(crate) fn to_i128(self) -> i128 {
-        ((self.hi as i128) << 64) | i128::from(self.lo)
-    }
-}
+pub use crate::table::col::ktab::SiftW128C;
 
 /// Parses decimal text `txt` scaled by `10^scale` into `*out` (`sift_col_decimal_to_w128`).
 ///

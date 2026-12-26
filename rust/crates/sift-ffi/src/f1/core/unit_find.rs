@@ -2,8 +2,7 @@
 //! replacing `src/col/f1/unit_find.c`.
 
 use core::mem::size_of;
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f1_store::unit_find::{
@@ -11,10 +10,10 @@ use sift_f1_store::unit_find::{
 };
 use sift_host::SiftError;
 
-use crate::am_table_ffi::host_helpers::host_alloc;
-use crate::ffi_guard;
 use crate::f1::core::unit::{keyed_load_inner, keyed_page_offsets_inner, page_offsets_all_inner};
 use crate::f1::core::{SiftAddrIdxC, SiftCUnitViewC};
+use crate::ffi_guard;
+use crate::table::host_helpers::host_alloc;
 
 const FIND_DENSE_KEYS: u64 = 3;
 const FIND_PAGES_ONE_BY_ONE: u32 = 3;

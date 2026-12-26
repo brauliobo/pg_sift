@@ -56,13 +56,13 @@ use crate::f1::tomb::entry::{
 use crate::f1::tomb::iter::sift_tomb_walk_end;
 use crate::f1::tomb::tomb::{sift_tomb_over, sift_tomb_pressure};
 use crate::pg::externs::IsInParallelMode;
-use crate::r3_core_ffi::memtrack::sift_mem_trim_os;
-use crate::r3_core_ffi::reads::sift_scans_paid;
-use crate::r3_tbl2_ffi::tbl_leaf::{
+use crate::sys::crt::memtrack::sift_mem_trim_os;
+use crate::sys::crt::reads::sift_scans_paid;
+use crate::table::am::opts_leaf::{f1_opt_bool_rs, f1_opt_int_rs};
+use crate::table::common::{cstr_str, tbl_pg_void};
+use crate::table::f2::leaf::{
     Q_REL_NAME, sift_tbl_is_table, syscat, syscat_ptr, tbl_q, tbl_q_cstr,
 };
-use crate::r3_tbl2_ffi::tbl_opts_leaf::{f1_opt_bool_rs, f1_opt_int_rs};
-use crate::r3_tbl2_ffi::{cstr_str, tbl_pg_void};
 
 const SIFT_WORKER_LOCK_BLKNO: u64 = 3;
 const SIFT_WK_TBL_MAINT: i64 = 7;
@@ -109,7 +109,7 @@ unsafe extern "C" fn relocate_page_cb(page: *mut c_void, map: *const c_void) {
 }
 
 #[inline]
-fn st_opts(st: *const c_void) -> *const crate::r3_tbl2_ffi::tbl_opts_leaf::SiftTblOptsRs {
+fn st_opts(st: *const c_void) -> *const crate::table::am::opts_leaf::SiftTblOptsRs {
     unsafe { rd_at(st, rel_off::OPTS) }
 }
 
@@ -730,8 +730,8 @@ pub(crate) fn auto_defrag_tick_rs(rel: *mut c_void, st: *mut c_void) -> Result<(
         let mut due = false;
         for i in 0..nsegs {
             let s = unsafe { &*segs.add(i) };
-            if u32::from(s.kind) == SIFT_SEG_WBUF_SEALED
-                && (u32::from(s.flags) & SIFT_TBL_SEG_WBUF) != 0
+            if u32::from(s.kind) == SIFT_SEG_WBUF_SEALED as u32
+                && (u32::from(s.flags) & SIFT_TBL_SEG_WBUF as u32) != 0
             {
                 let sh: u32 = unsafe { rd_at(st, rel_off::SETTLE_HORIZON) };
                 let cur_h = f1_xact(10, &[rel], &[], 0)?.u[0] as u32;

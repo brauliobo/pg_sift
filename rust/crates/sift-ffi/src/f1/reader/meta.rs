@@ -4,31 +4,18 @@ use crate::guard::host_try;
 use core::cell::RefCell;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
-use sift_abi::col::SIFT_COLD_ASTEXT;
-use sift_abi::col::SIFT_COLD_DERIVED;
-use sift_abi::col::SIFT_COLD_FOUND;
-use sift_abi::col::SIFT_COLD_LOSSY;
-use sift_abi::col::SIFT_COLD_NOIMAGE;
-use sift_abi::col::SIFT_COLD_SCOPE;
-use sift_abi::col::SIFT_COLK_GROUP;
-use sift_abi::col::SIFT_COLS_F4;
-use sift_abi::col::SIFT_COLS_F8;
-use sift_abi::col::SIFT_COLS_INT;
-use sift_abi::col::SIFT_COLS_STR;
-use sift_abi::col::SIFT_COLS_VAR;
-use sift_abi::col::SIFT_COLT_INT8;
-use sift_abi::col::SIFT_COLT_MONEY;
-use sift_abi::col::SIFT_COLT_NUMERIC;
-use sift_abi::col::SIFT_COLT_TIME;
-use sift_abi::col::SIFT_COLT_TIMESTAMP;
-use sift_abi::col::SIFT_COLT_TIMESTAMPTZ;
+use sift_abi::col::{
+    SIFT_COLD_ASTEXT, SIFT_COLD_DERIVED, SIFT_COLD_FOUND, SIFT_COLD_LOSSY, SIFT_COLD_NOIMAGE,
+    SIFT_COLD_SCOPE, SIFT_COLK_GROUP, SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLS_STR,
+    SIFT_COLS_VAR, SIFT_COLT_INT8, SIFT_COLT_MONEY, SIFT_COLT_NUMERIC, SIFT_COLT_TIME,
+    SIFT_COLT_TIMESTAMP, SIFT_COLT_TIMESTAMPTZ,
+};
 use sift_abi::pg::NAMEDATALEN;
 use std::collections::HashMap;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::am_table_ffi::col_api::SiftColDef;
 use crate::f1::abi::src::SiftColIndexStatsC;
 use crate::f1::abi::ws::{
     SCL_ARRAY, SCL_OBJECT, SCL_SCALAR, SCV_CODE, SCV_F64, SCV_I32, SCV_I64, SIFT_COLSRC_MAX_LEAVES,
@@ -44,6 +31,7 @@ use crate::f1::core::f1_limit;
 use crate::f1::core::store_card::{SiftSrcLayoutC, SiftSrcLeafC, SiftSrcStatsC};
 use crate::f1::seg::SiftColLeafStatsC;
 use crate::ffi_guard;
+use crate::table::col::api::SiftColDef;
 
 #[derive(Default)]
 struct LayoutMemoCache {

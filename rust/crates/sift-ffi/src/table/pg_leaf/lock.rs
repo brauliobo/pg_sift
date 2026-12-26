@@ -1,19 +1,17 @@
 //! Direct Rust replacement for `src/host_pg/table_f2_pg.c` (F2 row locks,
 //! spill runs, MultiXact/2PC helpers, overflow stripes, fast-intent & escalation).
 
-use crate::pg::externs::sift_r3_host_read_next_fxid;
-use crate::pg::externs::sift_shm_host_backoff_no_cfi;
-use crate::pg::externs::sift_shm_host_dsa_alloc_nooom;
-use crate::pg::externs::sift_shm_host_lwlock_acq;
-use crate::pg::externs::sift_shm_host_lwlock_rel;
-use crate::table::common::sift_f2_pg_tranche;
-use crate::table::common::sift_tbl_f2_pg_log;
+use crate::pg::externs::{
+    sift_r3_host_read_next_fxid, sift_shm_host_backoff_no_cfi, sift_shm_host_dsa_alloc_nooom,
+    sift_shm_host_lwlock_acq, sift_shm_host_lwlock_rel,
+};
+use crate::table::common::{sift_f2_pg_tranche, sift_tbl_f2_pg_log};
 #[path = "lock_tier1.rs"]
 mod tier1;
 pub(crate) use tier1::*;
 
 use core::cell::Cell;
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_int, c_void};
 use core::mem::{offset_of, size_of};
 use core::ptr;
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering, fence};
@@ -27,15 +25,19 @@ use crate::c_host::{sift_host_alloc, sift_host_free, sift_host_hash_bytes};
 use crate::f2d_storage_ffi::abi_structs::CSiftPartitionEntry;
 use crate::f2d_storage_ffi::pg_prims::sift_f2_pg_check_interrupts_try;
 use crate::ffi_guard;
-use crate::flip4_table_f2::{CSiftHoldOutside, CSiftMxMembers, CSiftTouched, CSiftXidAsk};
 use crate::guard::host_try;
-use crate::r3_core_ffi::cachebudget_ops::sift_cache_charge;
-use crate::r3_core_ffi::dispatch::{sift_subxact_callback, sift_xact_callback};
-use crate::r3_csys_ffi::shm_dsmreg::{sift_dsm_why, sift_rs_dsm_find_build, sift_rs_dsm_try};
 use crate::r3_f2_gp_ffi::l0_ffi::stage::stage_exports::sift_r3_stage_flush;
 use crate::r3_f2_gp_ffi::l0_ffi::stage_exports::tail::sift_r3_stage_rows_among;
+use crate::sys::crt::cachebudget_ops::sift_cache_charge;
+use crate::sys::crt::dispatch::{sift_subxact_callback, sift_xact_callback};
+use crate::sys::csys::shm_dsmreg::{sift_dsm_why, sift_rs_dsm_find_build, sift_rs_dsm_try};
+use crate::sys::shm::tbl_fast_intent::{
+    CEscModes, CFastBitmap, CFastLayoutView, CFastProc, CPartEscEntry, sift_esc_buckets,
+    sift_esc_entries, sift_fast_intent_bytes, sift_fast_intent_init,
+};
 use crate::table::cd::epq::sift_epq_ack_scope_id;
 use crate::table::common::SIFT_PD_TID_MASK;
+use crate::table::common::{CSiftHoldOutside, CSiftMxMembers, CSiftTouched, CSiftXidAsk};
 use crate::table::f2::slot_fetch::sift_rs_tbl_f2_tuple_fetch_row_version;
 use crate::table::lock::api::sift_tbl_rowlock_probe_staged;
 use crate::table::lock::esc::{sift_esc_prepared_locks_possible, sift_esc_stripe_of};
@@ -57,30 +59,21 @@ use crate::table::row::orch::{
     row_delta_ack_inner, row_locked_result_inner, row_part_count_inner, row_state_at_inner,
     sift_row_state_result,
 };
-use crate::tbc_rest_ffi::tbl_fast_intent::{
-    CEscModes, CFastBitmap, CFastLayoutView, CFastProc, CPartEscEntry, sift_esc_buckets,
-    sift_esc_entries, sift_fast_intent_bytes, sift_fast_intent_init,
-};
 
 use crate::abi::consts::SIFT_ESC_PART_ALL;
-use crate::table::common::SIFT_SPEC_ACTIVE;
-const SIFT_ASK_MAX: c_int = 32;
-use crate::table::common::LW_EXCLUSIVE;
-use crate::table::common::LW_SHARED;
-use crate::table::common::SIFT_ROWLOCK_BUCKETS;
-use crate::table::common::SIFT_ROWLOCK_PARTITIONS;
-use crate::table::common::TM_BEING_MODIFIED;
-use crate::table::common::TM_OK;
-use crate::table::common::TUPLE_LOCK_FLAG_LOCK_UPDATE_IN_PROGRESS;
+use crate::table::common::{
+    LW_EXCLUSIVE, LW_SHARED, SIFT_ASK_MAX, SIFT_ROWLOCK_BUCKETS, SIFT_ROWLOCK_PARTITIONS,
+    SIFT_SPEC_ACTIVE, TM_BEING_MODIFIED, TM_OK, TUPLE_LOCK_FLAG_LOCK_UPDATE_IN_PROGRESS,
+};
 const SIFT_ROWLOCK_CHUNK_BYTES: usize = 8192;
 #[allow(unused_imports)]
 use crate::abi::consts::SIFT_ESC_STRIPES;
 #[allow(unused_imports)]
 use crate::abi::consts::SIFT_FAST_SHARDS;
 
-use crate::r3_core_ffi::core_vis_dsm_ops::dsm_host_code_id as sift_dsm_host_code_id;
-use crate::r3_core_ffi::crt::runtime::{sift_r3_host_horizon_removable, sift_r3_host_rel_lock_id};
-use crate::r3_core_ffi::crt::shm_host::{sift_shm_host_lwlock_try, sift_shm_host_mcxt_delete};
+use crate::sys::crt::host::runtime::{sift_r3_host_horizon_removable, sift_r3_host_rel_lock_id};
+use crate::sys::crt::host::shm_host::{sift_shm_host_lwlock_try, sift_shm_host_mcxt_delete};
+use crate::sys::crt::vis_dsm_ops::dsm_host_code_id as sift_dsm_host_code_id;
 
 #[repr(C)]
 struct CTmFailureData {
@@ -627,7 +620,7 @@ pub(crate) unsafe fn ask_answer_try(a: *mut CSiftXidAsk, err: *mut SiftErrBuf) -
     ffi_guard!(err, {
         host_try(|eb| unsafe { sift_f2_pg_check_interrupts_try(eb) })?;
         let ask = unsafe { &mut *a };
-        if ask.n + ask.nq > SIFT_ASK_MAX {
+        if ask.n + ask.nq > SIFT_ASK_MAX as i32 {
             ask.n = 0;
         }
         for i in 0..ask.nq.max(0) as usize {

@@ -8,10 +8,10 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::guard::err_from_buf;
-pub(crate) use crate::r3_core_ffi::pg_rs_call;
+pub(crate) use crate::sys::crt::pg_rs_call;
 
 pub(crate) use crate::abi::consts::{
-    ERRCODE_FEATURE_NOT_SUPPORTED, ERRCODE_INSUFFICIENT_PRIVILEGE, ERRCODE_INTERNAL_ERROR,
+    ERRCODE_FEATURE_NOT_SUPPORTED, ERRCODE_INTERNAL_ERROR,
     ERRCODE_INVALID_PARAMETER_VALUE as ERRCODE_INVALID_PARAM, ERRCODE_PROGRAM_LIMIT_EXCEEDED,
     ERRCODE_WRONG_OBJECT_TYPE, pg_sqlstate,
 };
@@ -155,14 +155,4 @@ pub(crate) unsafe fn f1a2_try(op: u32, r: &mut SiftF1APgReq) -> Result<(), SiftE
 pub(crate) unsafe fn f1a3_try(op: u32, r: &mut SiftF1APgReq) -> Result<(), SiftError> {
     // SAFETY: delegates to `f1a_try` for shard A3.
     unsafe { f1a_try(3, op, r) }
-}
-
-/// Calls `sift_f1a{which}_op` from a zero-Drop `extern "C"` boundary via `pg_rs_call`.
-///
-/// # Safety
-/// Must be called on a PG thread with zero live Rust `Drop` locals on the stack.
-#[inline]
-pub(crate) unsafe fn f1a_pg(which: u8, rel: *mut c_void, op: u32, r: &mut SiftF1APgReq) {
-    // SAFETY: `pg_rs_call` pushes/pops `SiftFfiFrame` and raises only after return.
-    unsafe { pg_rs_call(rel, |eb| dispatch_raw(which, op, r, eb)) };
 }

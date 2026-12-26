@@ -3,19 +3,15 @@
 use crate::guard::host_try;
 use core::ffi::{c_int, c_void};
 use core::ptr;
-use sift_abi::col::SIFT_COLS_INT;
-use sift_abi::col::SIFT_COLS_STR;
-use sift_abi::col::SIFT_COLT_INTERVAL;
-use sift_abi::col::SIFT_COLT_MONEY;
-use sift_abi::col::SIFT_COLT_NUMERIC;
+use sift_abi::col::{
+    SIFT_COLS_INT, SIFT_COLS_STR, SIFT_COLT_INTERVAL, SIFT_COLT_MONEY, SIFT_COLT_NUMERIC,
+};
 use sift_col_api::format::SIFT_COL_MAX_LANES;
 
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_f1_col::wide_num::wide_zone_keeps;
 use sift_host::SiftError;
 
-use crate::am_table_ffi::col_api::{SiftColDef, SiftColSchema};
-use crate::am_table_ffi::f1_dict::SiftColValueC;
 use crate::f1::abi::ws::{
     SIFT_COL_ROUND_DOWN, SIFT_COL_ROUND_UP, SIFT_COLOP_EQ, SIFT_COLOP_GE, SIFT_COLOP_GT,
     SIFT_COLOP_IN, SIFT_COLOP_ISNULL, SIFT_COLOP_LE, SIFT_COLOP_LT, SIFT_COLOP_NE,
@@ -34,6 +30,8 @@ use crate::f1::common::pg_alloc_aligned as pg_alloc;
 use crate::f1::core::SiftCZoneC;
 use crate::f1::core::ctest::{SiftCTestC, SiftColPredC};
 use crate::ffi_guard;
+use crate::table::col::api::{SiftColDef, SiftColSchema};
+use crate::table::col::dict::SiftColValueC;
 
 const NC_FINITE: c_int = 0;
 const NC_NAN: c_int = 1;

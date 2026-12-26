@@ -17,11 +17,11 @@ use crate::bm25::host::{
 use crate::bm25::host_ops::io_ops::{
     r3_host_cache_limit_bytes, r3_host_cache_tick, r3_host_rel_locator,
 };
+use crate::bm25::query_api::check_r3;
 use crate::bm25::seg_abi::{CSiftDocSBRef, CSiftSegment, CSiftStreamReader};
-use crate::bm25_engine::query_api::check_r3;
 #[cfg(feature = "testing")]
-use crate::tbc_rest_ffi::bm25_pg_rest::sift_rs_segcache_bytes;
-use crate::tbc_rest_ffi::bm25_pg_rest::{
+use crate::sys::shm::bm25_pg_rest::sift_rs_segcache_bytes;
+use crate::sys::shm::bm25_pg_rest::{
     CSemiSlot, sift_rs_hitspill_decode, sift_rs_hitspill_encode, sift_rs_segcache_abort_new,
     sift_rs_segcache_drop_file, sift_rs_segcache_evict_one, sift_rs_segcache_has,
     sift_rs_segcache_insert_pin, sift_rs_segcache_lookup_pin, sift_rs_segcache_oldest,
@@ -72,31 +72,31 @@ const MCXT_ALLOC_NO_OOM: c_int = 0x02;
 
 #[inline]
 unsafe fn r3_pg_cache_room(bytes: usize) -> bool {
-    unsafe { crate::r3_core_ffi::crt::cache_prog::sift_cache_room(bytes) }
+    unsafe { crate::sys::crt::host::cache_prog::sift_cache_room(bytes) }
 }
 #[inline]
 unsafe fn r3_pg_cache_commit() -> bool {
-    unsafe { crate::r3_core_ffi::crt::cache_prog::sift_cache_commit() }
+    unsafe { crate::sys::crt::host::cache_prog::sift_cache_commit() }
 }
 #[inline]
 unsafe extern "C" fn r3_pg_cache_free(ptr: *mut c_void) {
-    unsafe { crate::r3_core_ffi::crt::cache_prog::sift_cache_free(ptr) };
+    unsafe { crate::sys::crt::host::cache_prog::sift_cache_free(ptr) };
 }
 #[inline]
 unsafe fn r3_pg_cache_delete_context(cx: *mut c_void) {
-    unsafe { crate::r3_core_ffi::cachebudget_ops::sift_cache_delete_context(cx) };
+    unsafe { crate::sys::crt::cachebudget_ops::sift_cache_delete_context(cx) };
 }
 #[inline]
 unsafe fn r3_pg_cache_create_context(name: *const c_char) -> *mut c_void {
-    unsafe { crate::r3_core_ffi::crt::cache_prog::sift_cache_create_context(name) }
+    unsafe { crate::sys::crt::host::cache_prog::sift_cache_create_context(name) }
 }
 #[inline]
 unsafe fn r3_pg_cache_create_context_in(parent: *mut c_void, name: *const c_char) -> *mut c_void {
-    unsafe { crate::r3_core_ffi::crt::cache_prog::sift_cache_create_context_in(parent, name) }
+    unsafe { crate::sys::crt::host::cache_prog::sift_cache_create_context_in(parent, name) }
 }
 #[inline]
 unsafe fn r3_pg_cache_adopt(cx: *mut c_void) {
-    unsafe { crate::r3_core_ffi::crt::cache_prog::sift_cache_adopt(cx) };
+    unsafe { crate::sys::crt::host::cache_prog::sift_cache_adopt(cx) };
 }
 #[inline]
 pub(crate) unsafe fn r3_pg_cache_register_extra(
@@ -195,26 +195,26 @@ unsafe fn r3_pg_semi_snapshot_ok(snap: *mut c_void, xmax_out: *mut u64) -> bool 
     a.b[0]
 }
 unsafe extern "C" fn r3_pg_semi_vis_eq(vis: *const c_void, snap: *mut c_void) -> bool {
-    unsafe { crate::flip7_core_root::vis_snapkey::sift_snap_vis_equal(vis.cast(), snap) }
+    unsafe { crate::sys::root::vis_snapkey::sift_snap_vis_equal(vis.cast(), snap) }
 }
 #[inline]
 unsafe fn r3_pg_semi_vis_bytes(snap: *mut c_void) -> usize {
-    unsafe { crate::flip7_core_root::vis_snapkey::sift_snap_vis_bytes(snap) }
+    unsafe { crate::sys::root::vis_snapkey::sift_snap_vis_bytes(snap) }
 }
 #[inline]
 unsafe fn r3_pg_semi_vis_copy(snap: *mut c_void, cx: *mut c_void, xbytes: usize) -> *mut c_void {
     unsafe {
         let vis = MemoryContextAlloc(
             cx,
-            size_of::<crate::flip7_core_root::vis_snapkey::SiftSnapVisKey>(),
+            size_of::<crate::sys::root::vis_snapkey::SiftSnapVisKey>(),
         )
-        .cast::<crate::flip7_core_root::vis_snapkey::SiftSnapVisKey>();
+        .cast::<crate::sys::root::vis_snapkey::SiftSnapVisKey>();
         let xids = if xbytes > 0 {
             MemoryContextAlloc(cx, xbytes).cast::<u32>()
         } else {
             ptr::null_mut()
         };
-        *vis = crate::flip7_core_root::vis_snapkey::sift_snap_vis_copy(snap, xids);
+        *vis = crate::sys::root::vis_snapkey::sift_snap_vis_copy(snap, xids);
         vis.cast()
     }
 }
@@ -314,17 +314,22 @@ pub(crate) unsafe fn hitspill_next_pair_st(
                 *out_ok = false;
                 return SiftStatus::Ok;
             }
-            let st = r3_host_spool_read((*s).ordered, raw.as_mut_ptr().cast(), HIT_BYTES, eb);
-            if st != SiftStatus::Ok {
-                return st;
-            }
+            crate::try_status!(r3_host_spool_read(
+                (*s).ordered,
+                raw.as_mut_ptr().cast(),
+                HIT_BYTES,
+                eb
+            ));
             (*s).remaining -= 1;
         } else {
             let mut ok = false;
-            let st = r3_pg_tsort_get_bytes((*s).sort, raw.as_mut_ptr(), HIT_BYTES, &mut ok, eb);
-            if st != SiftStatus::Ok {
-                return st;
-            }
+            crate::try_status!(r3_pg_tsort_get_bytes(
+                (*s).sort,
+                raw.as_mut_ptr(),
+                HIT_BYTES,
+                &mut ok,
+                eb
+            ));
             if !ok {
                 *out_ok = false;
                 return SiftStatus::Ok;

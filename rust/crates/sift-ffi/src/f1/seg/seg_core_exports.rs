@@ -5,15 +5,14 @@ use core::ptr;
 
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 
-use crate::am_table_ffi::host_helpers::host_free;
+use crate::bm25::SiftSegEntry;
 use crate::f1::abi::bm::{
     SIFT_PAGE_PAYLOAD, SIFT_SEC_POSTINGS, SIFT_SEG_DIRTY, SIFT_SEG_IMMUTABLE,
 };
-use crate::f1::core::SIFT_SB_PAGES;
-use crate::f1::core::SiftCUnitViewC;
 use crate::f1::core::unit_read::{
     sift_cunit_parse, sift_rs_cunit_keys, sift_rs_cunit_page_offmask,
 };
+use crate::f1::core::{SIFT_SB_PAGES, SiftCUnitViewC};
 use crate::f1::seg::seg_core::{
     SiftSrRangeC, cseg_close_impl, cseg_live_impl, cseg_open_impl, cseg_unit_fill_impl,
     cseg_unit_head_impl, cseg_unit_impl, cseg_unit_view_impl, seg_is_scope, seg_read_impl,
@@ -22,8 +21,8 @@ use crate::f1::seg::seg_core::{
     sift_r3_sr_read_ranges, unit_dirty_impl,
 };
 use crate::f1::seg::{SiftColSegmentC, seg_corrupt, seg_sec_ref};
-use crate::flip1_bm25::SiftSegEntry;
-use crate::flip7_core_root::col_dictcache_api::sift_cdict_retire;
+use crate::sys::root::col::dictcache_api::sift_cdict_retire;
+use crate::table::host_helpers::host_free;
 
 /* ---------- FFI entrypoints ---------- */
 

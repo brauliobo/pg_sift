@@ -5,8 +5,15 @@ use core::ptr;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
+use crate::bm25::SiftCur;
+use crate::bm25::bitmap_api::{sift_cur_peek_gid, sift_cur_peek_pages, sift_seek_eq};
+use crate::bm25::caches_api::{
+    deadkeys_live_block_status, deadkeys_tighten_bound_status, sift_deadkeys_apply_bounds,
+    sift_deadkeys_clear, sift_deadkeys_has_bounds, sift_deadkeys_note,
+};
 use crate::bm25::eval_abi::CSiftPlan;
 use crate::bm25::host::{r3_host_alloc, r3_host_mcxt_current, r3_host_pfree, set_err};
+use crate::bm25::livebounds_api::{sift_seg_apply_live_bounds, sift_seg_has_live_bounds};
 use crate::bm25::par_api::{
     CSiftPar, par_collect_status, par_merge_stream_status, par_stream_finish_status,
     sift_par_attach, sift_par_claim_wbuf, sift_par_finish, sift_par_needs_stream,
@@ -14,26 +21,19 @@ use crate::bm25::par_api::{
     sift_par_theta, sift_par_units_attach, sift_par_units_claim, sift_par_units_claimed,
     sift_par_units_grow, sift_par_units_publish,
 };
-use crate::bm25::rank_abi::{BlockMask, CSiftGroupBounds, CSiftParHit, CUnit};
-use crate::bm25::seg_abi::{CSiftDocChunk, CSiftSegment};
-use crate::bm25_simd::SiftGrp;
-use crate::flip1_bm25::SiftCur;
-use crate::flip1_bm25::bitmap_api::{sift_cur_peek_gid, sift_cur_peek_pages, sift_seek_eq};
-use crate::flip1_bm25::caches_api::{
-    deadkeys_live_block_status, deadkeys_tighten_bound_status, sift_deadkeys_apply_bounds,
-    sift_deadkeys_clear, sift_deadkeys_has_bounds, sift_deadkeys_note,
-};
-use crate::flip1_bm25::livebounds_api::{sift_seg_apply_live_bounds, sift_seg_has_live_bounds};
-use crate::flip1_bm25::phrase_api::{doc_pass, posctx_group};
-use crate::flip1_bm25::posting_api::{
+use crate::bm25::phrase_api::{doc_pass, posctx_group};
+use crate::bm25::posting_api::{
     CSiftPostingCursor, sift_post_clone, sift_post_cursor, sift_post_has_bmw128,
     sift_post_max_bound, sift_post_window_bound, sift_post_window_count,
     sift_post_window_max_bound, sift_post_window_seek,
 };
-use crate::flip1_bm25::posting_tf_api::{
+use crate::bm25::posting_tf_api::{
     sift_post_block_tf, sift_post_bmw128_ub, sift_post_bounds, sift_post_group_all_tf1,
     sift_post_group_tf,
 };
+use crate::bm25::rank_abi::{BlockMask, CSiftGroupBounds, CSiftParHit, CUnit};
+use crate::bm25::seg_abi::{CSiftDocChunk, CSiftSegment};
+use crate::bm25_simd::SiftGrp;
 
 use crate::bm25::consts::SIFT_KERN_PAD;
 
@@ -135,17 +135,14 @@ pub(crate) unsafe fn r3_rank_post_block_tf(
         sift_post_block_tf(pc.cast(), rank, cnt, dst);
         if r3_host_block_tf_check_on() {
             let mut raw: *mut c_void = ptr::null_mut();
-            let st = r3_host_alloc(
+            crate::try_status!(r3_host_alloc(
                 r3_host_mcxt_current(),
                 (total_n as usize) + SIFT_KERN_PAD,
                 false,
                 false,
                 &mut raw,
                 err,
-            );
-            if st != SiftStatus::Ok {
-                return st;
-            }
+            ));
             let all = raw.cast::<u8>();
             r3_host_post_stats_push();
             sift_post_group_tf(pc.cast(), all);

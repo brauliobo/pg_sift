@@ -9,15 +9,15 @@ use core::ptr;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
+use crate::col::pg_prim::{
+    CpgCall, cpg_call, sift_cpg_mcxt_create, sift_cpg_mcxt_current, sift_cpg_mcxt_switch,
+    sift_host_pg_mcxt_delete,
+};
 use crate::f1::engine::gorder::{
     GWalkHostCbs, GWalkRunSpec, GWalkWinnersOut, sift_rs_f1_gwalk_run,
 };
 use crate::ffi_guard;
 use crate::guard::host_try;
-use crate::r3_col_ffi::pg_prim::{
-    CpgCall, cpg_call, sift_cpg_mcxt_create, sift_cpg_mcxt_current, sift_cpg_mcxt_switch,
-    sift_host_pg_mcxt_delete,
-};
 
 use crate::f1::engine::pg_gorder_op::sift_cpg_gord_op;
 

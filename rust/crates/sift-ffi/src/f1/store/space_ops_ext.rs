@@ -12,12 +12,10 @@ pub(crate) mod prelude {
     pub(crate) use sift_f1_store::dir_substrate::wire::SiftSegKind;
 
     pub(crate) use crate::c_host::sift_host_free;
-    pub(crate) use crate::f1::consts::SIFT_BLCKSZ;
-    pub(crate) use crate::f1::consts::SIFT_LANES;
-    pub(crate) use crate::f1::consts::SIFT_PAGE_DATA_OFFSET;
+    pub(crate) use crate::f1::consts::{SIFT_BLCKSZ, SIFT_LANES, SIFT_PAGE_DATA_OFFSET};
     pub(crate) use crate::f1::dml::core_orch::sift_tbl_rel;
     pub(crate) use crate::f1::lane::ops::{lane_hdr_ptr, lane_head_ptr};
-    pub(crate) use crate::f1::seg::seg_core_ffi::sift_cseg_dir_units;
+    pub(crate) use crate::f1::seg::seg_core_exports::sift_cseg_dir_units;
     pub(crate) use crate::f1::store::eng::tbl_seg_load_rs;
     pub(crate) use crate::f1::store::host::{
         GetCurrentTimestamp, MemoryContextDelete, PG_ACCESS_EXCLUSIVE_LOCK, PG_BUF_SHARE,
@@ -45,28 +43,25 @@ pub(crate) mod prelude {
         CSiftDirChange, CSiftDirSnapshot, dir_read_rs, dir_update_rs, meta_update_rs,
         sift_dir_free, store_free_stats_rs,
     };
-    pub(crate) use crate::f1::store::types::CSiftExtent;
-    pub(crate) use crate::f1::store::types::CSiftSegEntry;
+    pub(crate) use crate::f1::store::types::{CSiftExtent, CSiftSegEntry};
     pub(crate) use crate::f1::tomb::ops::sift_tomb_entries;
     pub(crate) use crate::f1::tomb::write::CPairJournalPageSummaryV1;
     pub(crate) use crate::f2d_storage_ffi::compact_core_ffi::vac_maint_api::sift_pacer_note_lock_yield;
-    pub(crate) use crate::flip7_core_root::format_ux::sift_fmt_bytes;
     pub(crate) use crate::r3_ajsp_ffi::maint_quar_entry_ffi::{
         promote_locked, sift_mops_of, sift_mops_rewrite_ex,
     };
-    pub(crate) use crate::r3_core_ffi::errctx_extlock::{
+    pub(crate) use crate::sys::crt::errctx_extlock::{
         sift_errctx_pop, sift_errctx_push_diagnostic,
     };
-    pub(crate) use crate::r3_core_ffi::memtrack::{sift_mem_budget_bytes, sift_mem_init_sub};
-    pub(crate) use crate::r3_core_ffi::ops_inspect::sift_log_maint;
-    pub(crate) use crate::r3_core_ffi::pg_rs_call;
-    pub(crate) use crate::r3_core_ffi::verify::{
+    pub(crate) use crate::sys::crt::memtrack::{sift_mem_budget_bytes, sift_mem_init_sub};
+    pub(crate) use crate::sys::crt::ops_inspect::sift_log_maint;
+    pub(crate) use crate::sys::crt::pg_rs_call;
+    pub(crate) use crate::sys::crt::verify::{
         sift_rs_r3_store_block_extents, sift_rs_r3_store_orphans,
         sift_rs_r3_store_segment_blocks_since,
     };
-    pub(crate) use crate::r3_csys_ffi::sql_api::{
-        sift_api_shrink_blocked_by, sift_inspect_set_busy,
-    };
+    pub(crate) use crate::sys::csys::sql_api::{sift_api_shrink_blocked_by, sift_inspect_set_busy};
+    pub(crate) use crate::sys::root::format_ux::sift_fmt_bytes;
 }
 #[allow(unused_imports)]
 use self::prelude::*;
@@ -107,24 +102,16 @@ pub(crate) use crate::sys::csys::sql_api::SIFT_SHRINK_OPEN;
 pub(crate) const SIFT_SHRINK_STANDBY: u16 = 1;
 pub(crate) use crate::f1::consts::SIFT_SHRINK_LOCK;
 pub(crate) const SIFT_SHRINK_SNAPSHOT: u16 = 3;
-pub(crate) use crate::f1::consts::SKIP_FALLBACK;
-pub(crate) use crate::f1::consts::SKIP_LOCK;
-pub(crate) use crate::f1::consts::SKIP_SNAPSHOT;
-pub(crate) use crate::f1::consts::SKIP_STANDBY;
-pub(crate) use crate::sys::csys::sql_api::SIFT_API_BM25;
-pub(crate) use crate::sys::csys::sql_api::SIFT_API_COL;
-pub(crate) use crate::sys::csys::sql_api::SIFT_API_TABLE;
-pub(crate) const SIFT_JOB_PROMOTE: u32 = 1;
+pub(crate) use crate::bm25::pg_b::maint::SIFT_JOB_PROMOTE;
+pub(crate) use crate::f1::consts::{SKIP_FALLBACK, SKIP_LOCK, SKIP_SNAPSHOT, SKIP_STANDBY};
+pub(crate) use crate::sys::csys::sql_api::{SIFT_API_BM25, SIFT_API_COL, SIFT_API_TABLE};
 pub(crate) const SIFT_JOB_MERGE: u32 = 2;
 pub(crate) const SIFT_JOB_REWRITE: u32 = 3;
-pub(crate) use crate::abi::consts::SIFT_META_LONG_WORDS;
-pub(crate) use crate::abi::consts::SIFT_META_QUARANTINED;
-pub(crate) use crate::f1::consts::SIFT_TBL_SEG_TOMB;
-pub(crate) use crate::f1::consts::SIFT_TBL_SEG_WBUF;
+pub(crate) use crate::abi::consts::{SIFT_META_LONG_WORDS, SIFT_META_QUARANTINED};
+pub(crate) use crate::f1::consts::{SIFT_TBL_SEG_TOMB, SIFT_TBL_SEG_WBUF};
 pub(crate) const SIFT_CHAIN_BELOW_FALLBACK: u32 = 1;
 pub(crate) const SIFT_CHAIN_BELOW_DEFER: u32 = 2;
-pub(crate) use crate::abi::consts::SIFT_CHECK_WHOLE;
-pub(crate) const SIFT_BUDGET_MAINT_MEM: u32 = 2;
+pub(crate) use crate::abi::consts::{SIFT_BUDGET_MAINT_MEM, SIFT_CHECK_WHOLE};
 
 /* PartRow column indices (`src/core/sql/inspect_ops.h`) */
 pub(crate) const PC_PART_GEN: usize = 1;
@@ -295,17 +282,10 @@ pub(crate) struct CSiftApiSpace {
     pub(crate) _p5: u32,
     pub(crate) last_maint_at: i64,
 }
-pub(crate) const _: () = assert!(size_of::<CSiftApiSpace>() == 208);
+const _: () = assert!(size_of::<CSiftApiSpace>() == 208);
 
-#[repr(C)]
-#[derive(Default)]
-pub(crate) struct CSiftIndexStats {
-    pub(crate) _pad0: u64,
-    pub(crate) buffered_rows: i64,
-    pub(crate) rows: i64,
-    pub(crate) dead_rows: i64,
-}
-pub(crate) const _: () = assert!(size_of::<CSiftIndexStats>() == 32);
+pub(crate) use crate::bm25::pg_b::exports_plan::CSiftIndexStats;
+const _: () = assert!(size_of::<CSiftIndexStats>() == 32);
 
 #[repr(C)]
 pub(crate) struct CMaintainResult {
@@ -320,10 +300,10 @@ pub(crate) struct CMaintainResult {
     pub(crate) shrink_blocked: u16,
     pub(crate) _p1: u16,
 }
-pub(crate) const _: () = assert!(size_of::<CMaintainResult>() == 48);
+const _: () = assert!(size_of::<CMaintainResult>() == 48);
 
 pub use crate::f1::dml::leaf::CSiftTblMaintain;
-pub(crate) const _: () = assert!(size_of::<CSiftTblMaintain>() == 32);
+const _: () = assert!(size_of::<CSiftTblMaintain>() == 32);
 
 #[repr(C)]
 pub(crate) struct CPartRow {
@@ -352,7 +332,7 @@ pub(crate) struct CSiftF1VerifyOps {
     pub(crate) seg_test_gate: c_int,
     pub(crate) _pad: u32,
 }
-pub(crate) const _: () = assert!(size_of::<CSiftF1VerifyOps>() == 80);
+const _: () = assert!(size_of::<CSiftF1VerifyOps>() == 80);
 
 #[inline]
 pub(crate) fn fmt_bytes_str(bytes: u64) -> String {
@@ -375,7 +355,7 @@ pub(crate) unsafe fn f1s_read_checked_page_rs(
         Ok(v) => v,
         Err(st) => return st,
     };
-    let st = check_page_rs(rel, b, u32::from(ptype), generation, err);
+    let st = check_page_rs(rel, b, ptype, generation, err);
     if st.is_ok() {
         unsafe { ptr::copy_nonoverlapping(p, page_out, SIFT_BLCKSZ) };
     }
@@ -398,7 +378,7 @@ pub(crate) unsafe fn f1s_remap_page_rs(
     unsafe {
         // SiftPageGetOpaque(page)->gen = gen (at offset 8176 + 8)
         ptr::write_unaligned(raw_page.add(SIFT_BLCKSZ - 8).cast::<u64>(), generation);
-        if u32::from(ptype) == SIFT_PT_SEGHEADER {
+        if u32::from(ptype) == SIFT_PT_SEGHEADER as u32 {
             let h = raw_page.add(SIFT_PAGE_DATA_OFFSET);
             ptr::write_unaligned(h.cast::<u64>(), generation);
             ptr::write_unaligned(h.add(128).cast::<u32>(), ndata as u32);
@@ -419,14 +399,14 @@ pub(crate) unsafe fn f1s_remap_page_rs(
                 let nlf = sift_store_relocated_block(lf, map.cast());
                 ptr::write_unaligned(h.add(44).cast::<u32>(), nlf);
             }
-        } else if u32::from(ptype) == SIFT_PT_WBUFHEADER {
+        } else if u32::from(ptype) == SIFT_PT_WBUFHEADER as u32 {
             let h = &mut *lane_hdr_ptr(raw_page);
             h.generation = generation;
             for k in 0..SIFT_LANES {
                 h.lanes[k].head = sift_store_relocated_block(h.lanes[k].head, map.cast());
                 h.lanes[k].tail = sift_store_relocated_block(h.lanes[k].tail, map.cast());
             }
-        } else if u32::from(ptype) == SIFT_PT_WBUFDATA {
+        } else if u32::from(ptype) == SIFT_PT_WBUFDATA as u32 {
             let hd = &mut *lane_head_ptr(raw_page);
             hd.next = sift_store_relocated_block(hd.next, map.cast());
             if (hd.flags & SIFT_WBUFPAGE_PJDIR) != 0 {
@@ -600,9 +580,9 @@ pub(crate) fn f1s_note_shrink_rs(
     };
     if n.why == SIFT_SHRINK_OPEN {
         let mut fs = CFreeStats::default();
-        crate::r3_core_ffi::st_try!(store_free_stats_rs(rel, &mut fs, err));
+        crate::try_status!(store_free_stats_rs(rel, &mut fs, err));
         let mut nblks = 0u32;
-        crate::r3_core_ffi::st_try!(rel_nblocks(rel, &mut nblks, err));
+        crate::try_status!(rel_nblocks(rel, &mut nblks, err));
         if sift_maint_space_worth(fs.blocks - fs.reusable, nblks) {
             n.why = SIFT_SHRINK_SNAPSHOT;
         }
@@ -635,24 +615,24 @@ pub(crate) fn cut_lock_try_rs(
         la.n[0] = 2;
         la.p[0] = rel;
         la.i[0] = mode;
-        crate::r3_core_ffi::st_try!(pg_op(5, &mut la, err));
+        crate::try_status!(pg_op(5, &mut la, err));
         if la.b[1] {
             *got_out = true;
             return SiftStatus::Ok;
         }
         if waited >= wait_ms {
             if is_bgw {
-                unsafe { sift_pacer_note_lock_yield(rel_info(rel).oid) };
+                sift_pacer_note_lock_yield(rel_info(rel).oid);
             }
             *waited_out = waited;
             *got_out = false;
             return SiftStatus::Ok;
         }
-        crate::r3_core_ffi::st_try!(check_interrupts(err));
+        crate::try_status!(check_interrupts(err));
         let mut wa = SiftF1PgArgs::default();
         wa.n[0] = 4;
         wa.i[0] = i64::from(CUT_LOCK_NAP_MS);
-        crate::r3_core_ffi::st_try!(pg_op(5, &mut wa, err));
+        crate::try_status!(pg_op(5, &mut wa, err));
         waited += CUT_LOCK_NAP_MS;
     }
 }

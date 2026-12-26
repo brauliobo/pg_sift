@@ -9,6 +9,7 @@ use sift_abi::agg::{SIFT_VEC_LEN, SIFT_VEC_WORDS};
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
+use crate::col::pg_prim::{sift_cpg_mcxt_create, sift_host_pg_mcxt_reset};
 use crate::f1::abi::src::SiftVecC;
 use crate::f1::abi::ws::SiftSrcUnitC;
 use crate::f1::engine::cube_abi::{
@@ -22,7 +23,6 @@ use crate::f1::engine::cube_sinks::{
 use crate::f1::engine::preagg_orch::{AggAccC, SiftF1PredC, SiftStrViewC};
 use crate::f1::engine::unnest_orch::{sift_rs_eng_un_cube_bind, sift_rs_eng_un_cube_run_tuples};
 use crate::guard::host_try;
-use crate::r3_col_ffi::pg_prim::{sift_cpg_mcxt_create, sift_host_pg_mcxt_reset};
 
 const SIFT_AGG_XELEM_COLS: usize = 16;
 const SIFT_F1_ZONE_READ: c_int = -2;

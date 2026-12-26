@@ -6,8 +6,7 @@
 //! unavailable / no-op.
 
 use core::ffi::{c_int, c_uint, c_void};
-use sift_abi::format::SIFT_CC_ALG_LZ4;
-use sift_abi::format::SIFT_CC_ALG_ZSTD;
+use sift_abi::format::{SIFT_CC_ALG_LZ4, SIFT_CC_ALG_ZSTD};
 
 #[cfg(feature = "host-pg")]
 use core::cell::RefCell;

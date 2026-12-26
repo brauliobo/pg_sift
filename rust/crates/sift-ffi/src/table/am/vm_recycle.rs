@@ -14,10 +14,10 @@ pub use sift_table_f2::vm::recycle::{
 pub use sift_table_f2::vm::state::VmClearRange as CSiftVmClearRange;
 
 use crate::guard::opt_slice;
+use crate::sys::shm::shm_tid::sift_rs_shm_tid_lease_floor;
+use crate::sys::shm::tbl_vm_lease::sift_tbl_vm_active;
 use crate::table::am::vm_clear_orphan::sift_tbl_vm_clear_ranges;
 use crate::table::common::INVALID_BLOCK_NUMBER;
-use crate::tbc_rest_ffi::shm_tid::sift_rs_shm_tid_lease_floor;
-use crate::tbc_rest_ffi::tbl_vm_lease::sift_tbl_vm_active;
 
 thread_local! {
     static ACTIVE_RESV: RefCell<ActiveResvTracker> = RefCell::new(ActiveResvTracker::default());

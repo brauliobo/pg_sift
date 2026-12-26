@@ -9,19 +9,19 @@ use crate::col::am::host_a::{
 };
 use crate::col::pg_prim::CpgCall;
 use crate::col::track::swap::sift_rs_col_swap_origin;
+use crate::f1::amscan::amscan_core::sift_col_returns_str;
+use crate::f1::conn::decl::sift_conn_parse;
+use crate::f1::pagg::opt::{sift_cpagg_auto_list, sift_cpagg_leaf_list};
+use crate::f1::pagg::opt_parse::{
+    sift_cpagg_calendar_syntax, sift_cpagg_rollup_syntax, sift_cpagg_rows_syntax, sift_cpagg_syntax,
+};
 use crate::f2_derived_compact_ffi::compact_epoch::sift_epoch_parse;
 use crate::f2c_preagg_derived_ffi::preagg_decl::{
     SiftPreaggDecl, sift_preagg_buckets_parse, sift_preagg_decl_parse,
 };
-use crate::flip2_f1::pagg_opt::{sift_cpagg_auto_list, sift_cpagg_leaf_list};
-use crate::flip2_f1::pagg_opt_parse::{
-    sift_cpagg_calendar_syntax, sift_cpagg_rollup_syntax, sift_cpagg_rows_syntax, sift_cpagg_syntax,
-};
 use crate::flip3_f2_storage::shred_spec_ffi::sift_rs_shred_spec_parse;
 use crate::kll::SiftKllSpecCol as CSiftKllSpecCol;
 use crate::kll_wire::sift_kll_spec_parse;
-use crate::r3_f1_bm_ffi::conn::decl::sift_conn_parse;
-use crate::r3_f1_ws_ffi::amscan::amscan_core::sift_col_returns_str;
 use crate::sys::root::col::abi::SiftColDef;
 use crate::sys::root::col::jsonb::sift_col_shred_strip_image_marks;
 use crate::sys::root::col::types::sift_col_type_of_oid;
@@ -54,7 +54,7 @@ pub(crate) use crate::col::am::host_b3::{
 };
 
 pub(super) use crate::col::scope::decl::SIFT_COL_MAX_COLS;
-pub(super) use crate::r3_f1_bm_ffi::abi::SIFT_SCOPE_MAX;
+pub(super) use crate::f1::abi::bm::SIFT_SCOPE_MAX;
 pub(super) use crate::sys::root::col::abi::SIFT_COL_MAX_LANES;
 
 pub(super) const SIFT_KLL_COLUMNS_PER_PART: usize = 256;
@@ -243,10 +243,9 @@ pub(crate) unsafe fn sift_r3_opt_check_syntax_try(
                 flags[i] = cols[i].kll;
                 ks[i] = cols[i].k;
             }
-            let st = unsafe { sift_rs_col_sketch_validate(n, flags.as_ptr(), ks.as_ptr(), err) };
-            if st != SiftStatus::Ok {
-                return st;
-            }
+            crate::try_status!(unsafe {
+                sift_rs_col_sketch_validate(n, flags.as_ptr(), ks.as_ptr(), err)
+            });
         }
         15 => {
             let vb = unsafe { core::ffi::CStr::from_ptr(v) }.to_bytes();
@@ -281,7 +280,7 @@ pub(crate) unsafe fn sift_r3_opt_check_syntax_try(
             if sp.is_null() {
                 e = ce;
             } else {
-                unsafe { crate::r3_f1_bm_ffi::conn::decl::sift_conn_specs_free(sp) };
+                unsafe { crate::f1::conn::decl::sift_conn_specs_free(sp) };
             }
         }
         23 => {
@@ -351,10 +350,7 @@ pub(crate) unsafe fn sift_r3_opt_return_col_check_try(
         let mut aq = CpgCall::default().p(0, desc).i(0, a as i64);
         unsafe { cm_q(20, &mut aq) };
         let mut bc = CpgCall::default().i(0, 11).u(0, aq.u[0]);
-        let st = unsafe { cm_op(14, &mut bc, err) };
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        crate::try_status!(unsafe { cm_op(14, &mut bc, err) });
         if sift_col_type_of_oid(bc.u[1] as u32) == SIFT_COLT_OTHER {
             unsafe {
                 *rel.ret.add(a as usize) = true;
@@ -493,10 +489,7 @@ pub(crate) unsafe fn sift_r3_opt_is_build_fresh_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut c = CpgCall::default().i(0, 6).p(0, index);
-    let st = unsafe { cm_op(15, &mut c, err) };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    crate::try_status!(unsafe { cm_op(15, &mut c, err) });
     if c.b[0] {
         unsafe { *out_fresh = false };
         return SiftStatus::Ok;

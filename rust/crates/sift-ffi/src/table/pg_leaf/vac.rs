@@ -3,13 +3,10 @@
 use crate::col::gran::tramps_b::sift_part_read_vers;
 use crate::f2::scope::store::bridge_rt::sift_f2s_lineage_has_consumers;
 use crate::f2d_storage_ffi::stor_pg::gbuf_pg::sift_f2_pin_unhold;
-use crate::sys::runtime::spool::CSiftSpoolPool;
-use crate::sys::runtime::spool::sift_spool_close;
-use crate::sys::runtime::spool::sift_spool_len;
-use crate::sys::runtime::spool::sift_spool_pool;
-use crate::sys::runtime::spool::sift_spool_read;
-use crate::sys::runtime::spool::sift_spool_rewind;
-use crate::sys::runtime::spool::sift_spool_write;
+use crate::sys::runtime::spool::{
+    CSiftSpoolPool, sift_spool_close, sift_spool_len, sift_spool_pool, sift_spool_read,
+    sift_spool_rewind, sift_spool_write,
+};
 use crate::table::common::CSiftVacItem;
 use crate::table::f2::engines::CVacPartInput;
 #[path = "vac_io.rs"]
@@ -31,6 +28,7 @@ use sift_host::SiftError;
 use sift_shm::RelFileLocator;
 
 use crate::col::compress::sift_colz_thread_fini;
+use crate::f1::store::space_ops::sift_maint_standby_streams;
 use crate::f2_fsm_manifest_ffi::fsm_rt_release::{sift_fsm_reclaim, sift_fsm_reclaim_exclusive};
 use crate::f2_fsm_manifest_ffi::manifest_batch_ffi::{
     sift_manifest_batch_expect, sift_manifest_batch_retire,
@@ -78,19 +76,11 @@ use crate::f2d_storage_ffi::pg_prims::{
 };
 use crate::f2d_storage_ffi::prune_ffi::sift_f2_store_cut;
 use crate::f2d_storage_ffi::trampolines_api::sift_part_try_seal;
-use crate::f2d_storage_ffi::vac_req_seal_ffi::CSiftCompactGroup;
-use crate::f2d_storage_ffi::vac_req_seal_ffi::sift_f2_vac_settle_or_seal_parts;
+use crate::f2d_storage_ffi::vac_req_seal_ffi::{
+    CSiftCompactGroup, sift_f2_vac_settle_or_seal_parts,
+};
 use crate::ffi_guard;
 use crate::guard::host_try;
-use crate::r3_core_ffi::CFullTransactionId;
-use crate::r3_core_ffi::horizon::sift_horizon_vacuum_read_end;
-use crate::r3_core_ffi::memtrack::{sift_mem_budget_bytes, sift_mem_trim_os};
-use crate::r3_core_ffi::part_lock::sift_part_lock_release;
-use crate::r3_core_ffi::worker::sift_worker_paced;
-use crate::r3_core_ffi::xid_cache::{
-    CXidHorizonCache, sift_xid_horizon_init, sift_xid_horizon_status,
-};
-use crate::r3_f1_ct_ffi::core_space_ops::sift_maint_standby_streams;
 use crate::r3_f2_fm_ffi::fsm_entry_ffi::{sift_fsm_stats_fast, sift_fsm_tail_shrink};
 use crate::r3_f2_gp_ffi::del_ops_ffi::sift_del_bulk;
 use crate::r3_f2_gp_ffi::delvec_ffi::api::{sift_dv_consolidate, sift_dv_settle_part};
@@ -108,6 +98,16 @@ use crate::r3_f2_gp_ffi::l0_ffi::slab::sift_l0_slab_rows;
 use crate::r3_f2_gp_ffi::l0_ffi::stage::stage_exports::sift_r3_stage_flush;
 use crate::r3_f2_pc_ffi::tier_step_run::sift_f2_tier_maintain;
 use crate::r3_f2_pc_ffi::{pg_mcxt_delete, pg_mcxt_reset};
+use crate::sys::crt::CFullTransactionId;
+use crate::sys::crt::horizon::sift_horizon_vacuum_read_end;
+use crate::sys::crt::memtrack::{sift_mem_budget_bytes, sift_mem_trim_os};
+use crate::sys::crt::part_lock::sift_part_lock_release;
+use crate::sys::crt::worker::sift_worker_paced;
+use crate::sys::crt::xid_cache::{
+    CXidHorizonCache, sift_xid_horizon_init, sift_xid_horizon_status,
+};
+use crate::sys::shm::shm_lease::sift_lease_gen_cursor;
+use crate::sys::shm::tbl_vm_lease::sift_tbl_vm_fractions;
 use crate::table::am::vac_helpers::{
     CSiftVacOrphanBatch, sift_tbl_vacuum_orphan_batch_free, sift_tbl_vacuum_orphan_batch_init,
     sift_tbl_vacuum_tid_limit,
@@ -139,8 +139,6 @@ use crate::table::pg_leaf::am::{CSiftVacRuns, sift_vac_runs_add, sift_vac_runs_f
 use crate::table::pg_leaf::{
     CSiftF2PgIo, c_op, d_op, d2_op, hold_pin_try, sift_f2_pg_rel_info, sift_f2_pg_xid_flags,
 };
-use crate::tbc_rest_ffi::shm_lease::sift_lease_gen_cursor;
-use crate::tbc_rest_ffi::tbl_vm_lease::sift_tbl_vm_fractions;
 
 const SIFT_VAC_L0_FLUSH_ROWS: u64 = 2048;
 const VAC_PROGRESS_STEPS: i32 = 1024;
@@ -152,18 +150,16 @@ use crate::abi::consts::SIFT_PT_L0_SLAB;
 use crate::abi::consts::SIFT_PT_PEND_DEL;
 use crate::table::common::SIFT_PART_COMPACT;
 const SIFT_PT_DELVEC: u16 = 36;
-use crate::abi::consts::BUFFER_LOCK_SHARE;
-use crate::abi::consts::MAX_ALLOC_SIZE;
 #[allow(unused_imports)]
 use crate::abi::consts::SIFT_DV_FLAG_ALL_SETTLED;
 #[allow(unused_imports)]
 use crate::abi::consts::SIFT_DV_MAGIC;
 #[allow(unused_imports)]
 use crate::abi::consts::SIFT_PART_ID_ANY;
-use crate::table::common::SIFT_GDESC_ALL_FROZEN;
-use crate::table::common::SIFT_GDESC_SINGLE_XACT;
-use crate::table::common::SIFT_H_ABORTED;
-use crate::table::common::SIFT_PAGE_HDR_SIZE;
+use crate::abi::consts::{BUFFER_LOCK_SHARE, MAX_ALLOC_SIZE};
+use crate::table::common::{
+    SIFT_GDESC_ALL_FROZEN, SIFT_GDESC_SINGLE_XACT, SIFT_H_ABORTED, SIFT_PAGE_HDR_SIZE,
+};
 const FIRST_NORMAL_FXID: u64 = 3;
 const PROGRESS_VACUUM_PHASE_VACUUM_HEAP: u32 = 3;
 const PROGRESS_VACUUM_PHASE_FINAL_CLEANUP: u32 = 6;

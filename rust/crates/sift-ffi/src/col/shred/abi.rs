@@ -7,8 +7,7 @@
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use core::sync::atomic::AtomicBool;
-use sift_abi::col::SIFT_COLTAG_NONE;
-use sift_abi::col::SIFT_COLTAG_UNKNOWN;
+use sift_abi::col::{SIFT_COLTAG_NONE, SIFT_COLTAG_UNKNOWN};
 use sift_abi::pg::PG_MAX_ALLOC_SIZE;
 
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};

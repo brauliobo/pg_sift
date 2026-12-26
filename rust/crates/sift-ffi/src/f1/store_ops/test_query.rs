@@ -10,9 +10,7 @@ use sift_abi::ffi::CItemPointerData;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::am_table_ffi::col_api::{SiftColDef, SiftColSchema};
-use crate::am_table_ffi::f1_dict::{SiftColDictC, SiftColValueC};
-use crate::am_table_ffi::host_helpers::host_alloc;
+use crate::col::pg_prim::{sift_cpg_srf_put, sift_cpg_tid_datum, sift_host_pg_mcxt_reset};
 use crate::f1::abi::ws::{SiftColSelC, SiftColUnitC, SiftColZoneC};
 use crate::f1::core::SiftCZoneC;
 use crate::f1::core::ctest::SiftColPredC;
@@ -34,7 +32,9 @@ use crate::f1::seg::SiftColSegmentC;
 use crate::f1::seg::zone_prune::sift_rs_cseg_zone;
 use crate::ffi_guard;
 use crate::guard::host_try;
-use crate::r3_col_ffi::pg_prim::{sift_cpg_srf_put, sift_cpg_tid_datum, sift_host_pg_mcxt_reset};
+use crate::table::col::api::{SiftColDef, SiftColSchema};
+use crate::table::col::dict::{SiftColDictC, SiftColValueC};
+use crate::table::host_helpers::host_alloc;
 
 const TEST_NOVET: c_int = 2;
 const TEST_POINT_LAZY: c_int = 32;

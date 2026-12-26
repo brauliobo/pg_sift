@@ -1,13 +1,11 @@
 //! C-ABI FFI exports for Format 1 chunk decoding (`sift_cchunk_decode*`).
 
-use crate::st_try;
 use core::slice;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_codec::{CcChunk, f8_from_key};
 
 use crate::c_host::CAbiHost;
-use crate::ffi_guard;
 use crate::f1::core::chunk::{
     corrupt_data, decode_chunk_i64_inner, decode_for_sel_i64, decode_strs_inner, unpack_lsb_at,
 };
@@ -15,6 +13,7 @@ use crate::f1::core::{
     SIFT_COLENC_CC, SIFT_COLENC_CONST, SIFT_COLENC_FOR, SIFT_COLENC_ISTR, SIFT_COLENC_STRS,
     SiftCChunkC, bit_test,
 };
+use crate::ffi_guard;
 
 /// Rust backend for `sift_cchunk_decode` (zero `longjmp` through Rust frames).
 ///
@@ -87,7 +86,7 @@ pub unsafe extern "C" fn sift_rs_cchunk_decode_codes(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: forwards caller contract to `sift_rs_cchunk_decode_u32`.
-    st_try!(unsafe { sift_rs_cchunk_decode_u32(c, dst, err) });
+    crate::try_status!(unsafe { sift_rs_cchunk_decode_u32(c, dst, err) });
     ffi_guard!(err, {
         if c.is_null() || dst.is_null() {
             return Ok(());

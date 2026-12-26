@@ -5,13 +5,6 @@ use core::ptr;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
-use crate::am_table_ffi::f1_gorder_dec::sift_cgord_decode_addrs;
-use crate::am_table_ffi::f1_gorder_meta::sift_cgord_str_order;
-use crate::am_table_ffi::f1_gorder_read::{
-    SiftCGOrdSeekC, sift_cgord_pos_decode, sift_cgord_seek_fence,
-};
-use crate::am_table_ffi::f1_gorder_seek::SiftCGOrdDirC;
-use crate::am_table_ffi::host_helpers::host_alloc;
 use crate::f1::common::align8;
 use crate::f1::seg::gorder_sub::{
     cseg_gorder_has_impl, cseg_gorder_str_impl, gorder_group_view, plain_get, plain_leaf,
@@ -24,6 +17,13 @@ use crate::f1::seg::{
     sift_r3_cseg_gorder_group_at, sift_r3_cseg_gorder_ngroups, sift_r3_cseg_gorder_range,
     sift_r3_seg_gord_addrs, sift_r3_seg_gord_seek, sift_r3_seg_read,
 };
+use crate::table::col::gorder_dec::sift_cgord_decode_addrs;
+use crate::table::col::gorder_meta::sift_cgord_str_order;
+use crate::table::col::gorder_read::{
+    SiftCGOrdSeekC, sift_cgord_pos_decode, sift_cgord_seek_fence,
+};
+use crate::table::col::gorder_seek::SiftCGOrdDirC;
+use crate::table::host_helpers::host_alloc;
 
 /* ---------- FFI entrypoints ---------- */
 
@@ -484,7 +484,7 @@ pub unsafe fn sift_rs_seg_gord_seek_fill(
         if s.ab.is_null() {
             let more = br.at == c * gr.hdr.crows && !br.compact;
             let n = w.min(if more {
-                (2 * br.an).min(SIFT_CGORD_SUB)
+                (2 * br.an).min(SIFT_CGORD_SUB as u32)
             } else {
                 SIFT_CGORD_POS_FIRST
             });
@@ -514,13 +514,13 @@ pub unsafe fn sift_rs_seg_gord_seek_fill(
             (0, s.nb)
         } else if br.desc {
             (
-                (pe + 1).saturating_sub(w) / SIFT_CGORD_SUB,
-                pe / SIFT_CGORD_SUB + 1,
+                (pe + 1).saturating_sub(w) / SIFT_CGORD_SUB as u32,
+                pe / SIFT_CGORD_SUB as u32 + 1,
             )
         } else {
             (
-                pe / SIFT_CGORD_SUB,
-                s.nb.min((pe + w.max(1) - 1) / SIFT_CGORD_SUB + 1),
+                pe / SIFT_CGORD_SUB as u32,
+                s.nb.min((pe + w.max(1) - 1) / SIFT_CGORD_SUB as u32 + 1),
             )
         };
         // SAFETY: decodes sub-blocks `[b0, b1)` into `br`.
@@ -565,15 +565,15 @@ pub unsafe fn sift_rs_seg_gord_seek_seek(
                 seg,
                 col,
                 &s,
-                (from - base) / SIFT_CGORD_SUB + 1,
-                (to - 1 - base) / SIFT_CGORD_SUB + 1,
+                (from - base) / SIFT_CGORD_SUB as u32 + 1,
+                (to - 1 - base) / SIFT_CGORD_SUB as u32 + 1,
                 key,
                 after,
             )?
         } - 1;
-        let end = to.min(base + (b + 1) * SIFT_CGORD_SUB);
+        let end = to.min(base + (b + 1) * SIFT_CGORD_SUB as u32);
         if s.ab.is_null() {
-            let mut lo = from.max(base + b * SIFT_CGORD_SUB) - base;
+            let mut lo = from.max(base + b * SIFT_CGORD_SUB as u32) - base;
             let mut hi = end - base;
             let mut pos = [0i64; SIFT_CGORD_CAP];
             // SAFETY: opens backing plain leaf and decodes sub-block `b`.
@@ -598,7 +598,7 @@ pub unsafe fn sift_rs_seg_gord_seek_seek(
         }
         // SAFETY: decodes sub-block `b` into `mr`.
         unsafe { seek_window(gr, col, c, &s, b, b + 1, mr)? };
-        let start = from.max(base + b * SIFT_CGORD_SUB);
+        let start = from.max(base + b * SIFT_CGORD_SUB as u32);
         let mut ans = end;
         for i in start..end {
             let kv = mr.key[(i - base) as usize];
@@ -641,11 +641,13 @@ pub unsafe extern "C" fn sift_rs_seg_gord_seek_before(
         // SAFETY: loads chunk.
         let _raw = unsafe { seek_load(seg, gr, col, c, &d, &mut s, true)? };
         // SAFETY: `sift_cgord_seek_fence` is a Rust FFI helper.
-        let b = unsafe { sift_cgord_seek_fence(&s, 1, mv.div_ceil(SIFT_CGORD_SUB), v, desc) } - 1;
-        let end = mv.min((b + 1) * SIFT_CGORD_SUB);
+        let b =
+            unsafe { sift_cgord_seek_fence(&s, 1, mv.div_ceil(SIFT_CGORD_SUB as u32), v, desc) }
+                - 1;
+        let end = mv.min((b + 1) * SIFT_CGORD_SUB as u32);
         // SAFETY: decodes sub-block `b` into `mr`.
         unsafe { seek_window(gr, col, c, &s, b, b + 1, mr)? };
-        let mut i = b * SIFT_CGORD_SUB;
+        let mut i = b * SIFT_CGORD_SUB as u32;
         while i < end {
             let kv = mr.key[i as usize];
             if if desc { kv > v } else { kv >= v } {

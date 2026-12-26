@@ -7,15 +7,10 @@ use core::ptr;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
-use crate::am_table_ffi::col_api::SIFT_COLS_INT;
-use crate::am_table_ffi::col_api::SIFT_COLS_STR;
-use crate::am_table_ffi::host_helpers::host_alloc;
 use crate::f1::abi::bm::{SIFT_SEC_DICTIDX, SUPER_KMAGIC};
 use crate::f1::common::align8_u64;
-use crate::f1::core::SIFT_COLZ_CONST;
-use crate::f1::core::SIFT_PAGEMASK_WORDS;
-use crate::f1::core::SIFT_SB_PAGES;
 use crate::f1::core::wide::SiftW128C;
+use crate::f1::core::{SIFT_COLZ_CONST, SIFT_PAGEMASK_WORDS, SIFT_SB_PAGES};
 use crate::f1::pagg::types::{SIFT_CAGG_SUMSQ_OVF, SIFT_SUPER_LEAF_OK, SiftCAggC, SiftCSuperLeafC};
 use crate::f1::seg::pagg_super::{
     SiftCSbSpanC, SuperPart, cseg_super_count_impl, seg_keyed, super_at_impl, super_blob,
@@ -23,6 +18,8 @@ use crate::f1::seg::pagg_super::{
     super_range_impl, super_sets_part, unit_pagemasks_impl,
 };
 use crate::f1::seg::{SiftColSegmentC, seg_corrupt, seg_sec_ref, sift_r3_seg_read};
+use crate::table::col::api::{SIFT_COLS_INT, SIFT_COLS_STR};
+use crate::table::host_helpers::host_alloc;
 
 /// FFI entrypoint for `sift_cseg_super_fan`.
 ///

@@ -6,6 +6,11 @@ use core::ptr;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
+use crate::bm25::SiftSegEntry;
+use crate::col::pg_prim::{
+    CpgCall, sift_cpg_arg_oid, sift_cpg_dir_free, sift_cpg_index_close, sift_cpg_srf_init,
+    sift_cpg_srf_put,
+};
 use crate::f1::abi::bm::SIFT_SEG_IMMUTABLE;
 use crate::f1::core::xstamp::SiftXStampC;
 use crate::f1::maint::b2_fold::fold_dead_cb_rs;
@@ -17,14 +22,9 @@ use crate::f1::maint::b2_mrg::{
     maint_buffer_request_rs, maint_wbuf_read_due_rs, mrg_mostly_dead_rs,
 };
 use crate::f1::maint::inspect_orch::R3ExtRowC;
-use crate::f1::seg::seg_core_ffi::{sift_rs_cseg_close, sift_rs_cseg_open};
+use crate::f1::seg::seg_core_exports::{sift_rs_cseg_close, sift_rs_cseg_open};
 use crate::f1::track::b2_drop::still_orphan_rs;
-use crate::flip1_bm25::SiftSegEntry;
-use crate::r3_col_ffi::pg_prim::{
-    CpgCall, sift_cpg_arg_oid, sift_cpg_dir_free, sift_cpg_dir_read, sift_cpg_index_close,
-    sift_cpg_srf_init, sift_cpg_srf_put,
-};
-use crate::r3_core_ffi::pg_rs_call;
+use crate::sys::crt::pg_rs_call;
 
 use crate::f1::store::eng::{SIFT_SEG_XPENDING, SIFT_SEG_XSTAMP};
 
@@ -87,12 +87,9 @@ pub unsafe extern "C" fn sift_rs_b2_cb_void(
             unsafe {
                 pg_rs_call(a, |eb| {
                     let st = &mut *c.cast::<R3NetStepC>();
-                    let cur = crate::r3_col_ffi::pg_prim::sift_cpg_mcxt_current();
+                    let cur = crate::col::pg_prim::sift_cpg_mcxt_current();
                     let mut seg = ptr::null_mut();
-                    let s = sift_rs_cseg_open(a, st.entry, cur, &mut seg, eb);
-                    if s != SiftStatus::Ok {
-                        return s;
-                    }
+                    crate::try_status!(sift_rs_cseg_open(a, st.entry, cur, &mut seg, eb));
                     let mut ne: c_int = 0;
                     let mut written: u64 = 0;
                     let s = col_net_write_rs(b, seg, st.entry, st.net, &mut ne, &mut written, eb);
@@ -311,20 +308,17 @@ pub unsafe extern "C" fn sift_rs_b2_mops_bd_imm(
                 return s;
             }
             let mut cxc = CpgCall::default();
-            let s = b2_op(108, &mut cxc, eb);
-            if s != SiftStatus::Ok {
-                return s;
-            }
+            crate::try_status!(b2_op(108, &mut cxc, eb));
             let scx = cxc.u[0] as usize as *mut sift_abi::HostMemCtx;
             let mut seg = ptr::null_mut();
             let s = sift_rs_cseg_open(index, e, scx, &mut seg, eb);
             if s != SiftStatus::Ok {
                 let mut eb2 = SiftErrBuf::zeroed();
-                let _ = crate::r3_col_ffi::pg_prim::sift_host_pg_mcxt_delete(scx, &mut eb2);
+                let _ = crate::col::pg_prim::sift_host_pg_mcxt_delete(scx, &mut eb2);
                 return s;
             }
             let mut out = 0i64;
-            let s = crate::f1::seg::maint_ffi::sift_rs_cseg_bulkdelete(
+            let s = crate::f1::seg::maint_exports::sift_rs_cseg_bulkdelete(
                 seg,
                 cb as *const c_void,
                 st,
@@ -334,7 +328,7 @@ pub unsafe extern "C" fn sift_rs_b2_mops_bd_imm(
             );
             let mut eb2 = SiftErrBuf::zeroed();
             let _ = sift_rs_cseg_close(seg, &mut eb2);
-            let _ = crate::r3_col_ffi::pg_prim::sift_host_pg_mcxt_delete(scx, &mut eb2);
+            let _ = crate::col::pg_prim::sift_host_pg_mcxt_delete(scx, &mut eb2);
             s
         });
     }
@@ -346,7 +340,7 @@ pub unsafe extern "C" fn sift_rs_b2_mops_promote_next(
     _prop: bool,
     _busy: *mut u64,
 ) -> c_int {
-    let mut o = 0 as c_int;
+    let mut o = 0;
     // SAFETY: zero live Drops across `pg_rs_call`.
     unsafe {
         pg_rs_call(index, |eb| {
@@ -364,7 +358,7 @@ pub unsafe extern "C" fn sift_rs_b2_mops_merge_next(
     _prop: bool,
     _busy: *mut u64,
 ) -> c_int {
-    let mut o = 0 as c_int;
+    let mut o = 0;
     // SAFETY: zero live Drops across `pg_rs_call`.
     unsafe {
         pg_rs_call(index, |eb| {
@@ -496,10 +490,7 @@ pub unsafe extern "C" fn sift_rs_col_stamps_sql(
 ) -> SiftStatus {
     let mut rsi = ptr::null_mut();
     // SAFETY: initializes materialized SRF.
-    let st = unsafe { sift_cpg_srf_init(fcinfo, &mut rsi, err) };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    crate::try_status!(unsafe { sift_cpg_srf_init(fcinfo, &mut rsi, err) });
     let relid = unsafe { sift_cpg_arg_oid(fcinfo, 0) };
     let mut oc = CpgCall::default();
     oc.u[0] = u64::from(relid);

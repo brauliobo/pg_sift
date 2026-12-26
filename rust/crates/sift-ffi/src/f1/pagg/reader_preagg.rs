@@ -6,10 +6,9 @@ use core::ffi::c_int;
 use crate::f1::pagg::types::{SIFT_COL_MAX_COLS, SiftCPaggSpecC};
 
 const SIFT_SRC_MAX_DIMS: usize = 32;
-use crate::f1::consts::SIFT_SRC_MAX_MEAS;
-use crate::f1::consts::SIFT_SRC_MAX_RDIMS;
+use crate::f1::consts::{SIFT_SRC_MAX_MEAS, SIFT_SRC_MAX_RDIMS};
 const SIFT_SRC_MAX_ROLLUPS: usize = 8;
-const SIFT_SRC_CAL: usize = 128;
+use crate::f1::consts::SIFT_SRC_CAL;
 
 /// C-ABI mirror of anonymous dim struct in `SiftSrcPreagg` (`src/col/f1/src_exec.h`).
 #[repr(C)]
@@ -41,8 +40,8 @@ pub struct SiftSrcPreaggC {
     pub aggs: bool,
     pub npres: c_int,
     pub pres: [c_int; SIFT_SRC_MAX_DIMS],
-    pub dsets: [bool; SIFT_SRC_CAL],
-    pub hll: [bool; SIFT_SRC_CAL],
+    pub dsets: [bool; SIFT_SRC_CAL as usize],
+    pub hll: [bool; SIFT_SRC_CAL as usize],
     pub ndims: c_int,
     pub dim: [SiftSrcPreaggDimC; SIFT_SRC_MAX_DIMS],
     pub nrollups: c_int,
@@ -68,7 +67,8 @@ pub unsafe extern "C" fn sift_src_preagg_spec(
     if sp.off {
         return;
     }
-    out.dsets.copy_from_slice(&sp.dsets[..SIFT_SRC_CAL]);
+    out.dsets
+        .copy_from_slice(&sp.dsets[..SIFT_SRC_CAL as usize]);
     for c in 0..SIFT_COL_MAX_COLS {
         if (out.npres as usize) >= SIFT_SRC_MAX_DIMS {
             break;
@@ -78,7 +78,7 @@ pub unsafe extern "C" fn sift_src_preagg_spec(
             out.npres += 1;
         }
     }
-    out.hll.copy_from_slice(&sp.hll[..SIFT_SRC_CAL]);
+    out.hll.copy_from_slice(&sp.hll[..SIFT_SRC_CAL as usize]);
     let copy_idx = |dst: &mut [c_int], src: &[i16], n: usize| {
         for (d, &s) in dst.iter_mut().zip(src.iter()).take(n) {
             *d = c_int::from(s);

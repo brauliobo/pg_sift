@@ -63,7 +63,7 @@ pub(crate) unsafe fn insp_fill_f1_rs(
             da.p[1].cast::<CSiftDirSnapshot>()
         } else {
             let mut s = ptr::null_mut();
-            crate::r3_core_ffi::st_try!(dir_read_rs(rel, true, ptr::null(), &mut s, err));
+            crate::try_status!(dir_read_rs(rel, true, ptr::null(), &mut s, err));
             s
         };
         let d = unsafe { &*dir };
@@ -103,7 +103,7 @@ pub(crate) unsafe fn insp_fill_f1_rs(
     pa.i[0] = ST_UTIL_PCT as i64;
     pa.i[1] = used_b;
     pa.i[2] = size;
-    crate::r3_core_ffi::st_try!(pg_op(19, &mut pa, err));
+    crate::try_status!(pg_op(19, &mut pa, err));
     status_put(row, ST_L0_SLABS, sum.l0_open as u64);
     status_put(row, ST_L0_PARTS, sum.l0_sealed as u64);
     status_put(row, ST_L1_PARTS, sum.l1_parts as u64);
@@ -114,7 +114,7 @@ pub(crate) unsafe fn insp_fill_f1_rs(
         let mut ta = SiftF1PgArgs::default();
         ta.n[0] = 0;
         ta.p[0] = c"slab_flush".as_ptr().cast_mut().cast();
-        crate::r3_core_ffi::st_try!(pg_op(19, &mut ta, err));
+        crate::try_status!(pg_op(19, &mut ta, err));
         status_put(row, ST_MAINT_DUE, ta.u[0]);
     }
     status_put(row, ST_MAINT_FAILURES, u64::from(sum.maint_failures));
@@ -136,7 +136,7 @@ pub(crate) unsafe fn insp_maint_dir_rs(
     oa.n[0] = 3;
     oa.p[0] = ops.cast_mut();
     oa.n[2] = rel_info(rel).oid;
-    crate::r3_core_ffi::st_try!(pg_op(19, &mut oa, err));
+    crate::try_status!(pg_op(19, &mut oa, err));
     let index = oa.p[2];
     let start = unsafe { GetCurrentTimestamp() };
     let mut job = SIFT_JOB_PROMOTE;
@@ -203,7 +203,7 @@ pub(crate) unsafe fn insp_maint_dir_rs(
             unsafe { sift_maint_unlock(index) };
             let rewritten = unsafe { sift_mops_rewrite_ex(ops.cast(), index, &mut res.promoted) };
             res.merged = rewritten.max(0);
-            job = SIFT_JOB_REWRITE;
+            job = SIFT_JOB_REWRITE as i32;
         } else {
             res.promoted = unsafe { promote_locked(ops.cast(), index, true, true) };
             loop {
@@ -230,7 +230,7 @@ pub(crate) unsafe fn insp_maint_dir_rs(
             }
             unsafe { sift_maint_unlock(index) };
             if res.merged > 0 {
-                job = SIFT_JOB_MERGE;
+                job = SIFT_JOB_MERGE as i32;
             }
         }
         let mut la2 = SiftF1PgArgs::default();
@@ -266,7 +266,7 @@ pub(crate) unsafe fn insp_maint_dir_rs(
         let mut wa = SiftF1PgArgs::default();
         wa.n[0] = 8;
         wa.p[1] = index;
-        wa.n[2] = job;
+        wa.n[2] = job as u32;
         wa.i[0] = start;
         let st = pg_op(19, &mut wa, err);
         if !st.is_ok() {
@@ -303,13 +303,13 @@ pub(crate) unsafe fn insp_maint_tbl_rs(
         ],
         ..Default::default()
     };
-    crate::r3_core_ffi::st_try!(pg_op(19, &mut aa, err));
+    crate::try_status!(pg_op(19, &mut aa, err));
     let mut la = SiftF1PgArgs {
         n: [3, relid, 0, 0],
         i: [PG_SHARE_UPDATE_EXCLUSIVE_LOCK, 0, 0, 0],
         ..Default::default()
     };
-    crate::r3_core_ffi::st_try!(pg_op(5, &mut la, err));
+    crate::try_status!(pg_op(5, &mut la, err));
     let mut t = CSiftTblMaintain::default();
     if la.b[1] {
         let mut ma = SiftF1PgArgs::default();
@@ -343,7 +343,7 @@ pub(crate) unsafe fn insp_prog_rs(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut s = ptr::null_mut();
-    crate::r3_core_ffi::st_try!(dir_read_rs(idx, true, ptr::null(), &mut s, err));
+    crate::try_status!(dir_read_rs(idx, true, ptr::null(), &mut s, err));
     unsafe {
         *out = sift_rs_f1_inspect_progress_total((*s).segs_ptr(), (*s).nsegs, promote);
         sift_dir_free(s);
@@ -385,7 +385,7 @@ pub(crate) unsafe fn insp_long_words_rs(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut s = ptr::null_mut();
-    crate::r3_core_ffi::st_try!(dir_read_rs(rel, true, ptr::null(), &mut s, err));
+    crate::try_status!(dir_read_rs(rel, true, ptr::null(), &mut s, err));
     unsafe {
         *out = i64::from(((*s).meta_u32(20) & SIFT_META_LONG_WORDS) != 0);
         sift_dir_free(s);

@@ -12,6 +12,8 @@ use sift_host::SiftError;
 use super::seg_sql::{kind_name_cstr, meta_ref_from_snap, open_seg_rs, seg_walk_op, with_srf_segs};
 use super::wbuf::wbuf_rotate;
 use super::{COL_CSTR, COL_I32, COL_I64, COL_RAW, pg_emit_row, pg_op, pg_result_row};
+use crate::bm25::SiftTermInfo;
+use crate::bm25::blob::sift_blob_check;
 use crate::bm25::consts::{PG_BLCKSZ_U64, SIFT_MAX_OFFSET, SIFT_TERM_INLINE, SIFT_TERM_POS};
 use crate::bm25::host_ops::io_ops::r3_host_dir_segs;
 use crate::bm25::host_ops::seg_ops::r3_seg_sr_read;
@@ -22,9 +24,7 @@ use crate::bm25::segment::{
     attr_block_get, sift_rs_r3_seg_attr_ncols, sift_rs_r3_seg_block_attr, sift_rs_r3_seg_docs_next,
     sift_rs_r3_seg_page, sift_seg_close,
 };
-use crate::flip1_bm25::SiftTermInfo;
-use crate::flip1_bm25::blob::sift_blob_check;
-use crate::flip1_bm25::walk_api::CSiftSegStats;
+use crate::bm25::walk_api::CSiftSegStats;
 use crate::guard::{host_try, opt_slice};
 const SIFT_TERM_POS2: u8 = 0x10;
 

@@ -4,8 +4,7 @@
 
 use crate::guard::opt_slice;
 use core::ffi::{c_char, c_int};
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 use std::collections::HashMap;
 
 use sift_abi::{SiftErrBuf, SiftStatus};

@@ -34,25 +34,23 @@ use crate::f1::dml::table::{
 };
 use crate::f1::dml::wbuf::sift_rs_f1_tbl_ovf_piece;
 use crate::pg::externs::{sift_r3_host_rel_name, sift_r3_host_rel_oid};
-use crate::r3_core_ffi::cachebudget_evict::{sift_cache_tick, sift_cache_used_in_xact};
-use crate::r3_core_ffi::cachebudget_ops::sift_cache_delete_context;
-use crate::r3_tbl2_ffi::tbl_f2_api_dml_scan::item_ptr_bound_pack;
-use crate::r3_tbl2_ffi::{
+use crate::sys::crt::cachebudget_evict::{sift_cache_tick, sift_cache_used_in_xact};
+use crate::sys::crt::cachebudget_ops::sift_cache_delete_context;
+use crate::table::common::{
     R3_ERR_FEATURE_NOT_SUPPORTED, R3_ERR_LOCK_NOT_AVAILABLE, cstr_str, raise_pg_err, rs_out,
     tbl_pg_val, tbl_pg_void,
 };
+use crate::table::f2::api_dml_scan::item_ptr_bound_pack;
 
-const SIFT_SB_PAGES: u32 = 256;
-pub(super) const SIFT_TBL_OP_INSERT: c_int = 0;
-const SIFT_TBL_OP_UPDATE: c_int = 1;
-const SIFT_TBL_OP_DELETE: c_int = 2;
-const SIFT_TOMB_DELETE: c_int = 1;
-pub(super) const SIFT_TOMB_LOCK: c_int = 3;
-const LOCK_TUPLE_EXCLUSIVE: c_int = 3;
-const LOCK_WAIT_BLOCK: c_int = 0;
-const TU_NONE: c_int = 0;
-const TU_ALL: c_int = 1;
-pub(super) const TUPLE_LOCK_FLAG_FIND_LAST_VERSION: u8 = 1 << 1;
+pub(crate) const SIFT_SB_PAGES: u32 = 256;
+use crate::table::pg_leaf::dml::SIFT_TBL_OP_DELETE;
+pub(super) use crate::table::pg_leaf::dml::SIFT_TBL_OP_INSERT;
+use crate::table::pg_leaf::dml::SIFT_TBL_OP_UPDATE;
+pub(crate) const SIFT_TOMB_DELETE: c_int = 1;
+pub(super) use crate::f1::consts::SIFT_TOMB_LOCK;
+use crate::table::common::{LOCK_TUPLE_EXCLUSIVE, LOCK_WAIT_BLOCK};
+pub(super) use crate::table::lock::row::TUPLE_LOCK_FLAG_FIND_LAST_VERSION;
+use crate::table::pg_leaf::dml::{TU_ALL, TU_NONE};
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -508,7 +506,7 @@ pub unsafe extern "C" fn sift_tbl_vers_build(
             );
             if reg_st != SiftStatus::Ok {
                 drop(Box::from_raw(boxed.cast::<F1TblVersRs>()));
-                return Err(crate::r3_tbl2_ffi::err_from_buf(reg_st, &eb));
+                return Err(crate::table::common::err_from_buf(reg_st, &eb));
             }
             Ok(boxed)
         })
@@ -850,7 +848,7 @@ pub unsafe extern "C" fn sift_tbl_f1_tuple_delete_rs(
                 } else {
                     SIFT_TOMB_DELETE
                 },
-                i1: SIFT_TBL_OP_DELETE,
+                i1: SIFT_TBL_OP_DELETE as i32,
                 b0: cp,
                 b1: log,
                 ..Default::default()
@@ -904,7 +902,7 @@ pub unsafe extern "C" fn sift_tbl_f1_tuple_update_rs(
                 u64_0: item_ptr_bound_pack(old),
                 u32_0: cid,
                 i0: (SIFT_TOMB_UPDATE as c_int),
-                i1: SIFT_TBL_OP_UPDATE,
+                i1: SIFT_TBL_OP_UPDATE as i32,
                 b0: log,
                 b1: SIFT_TOMB_HOT != 0,
                 ..Default::default()

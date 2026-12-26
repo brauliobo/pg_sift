@@ -10,6 +10,8 @@ use core::ptr;
 use sift_abi::format::SIFT_SEG_IMMUTABLE;
 use sift_abi::{SiftErrBuf, SiftStatus};
 
+use crate::bm25::SiftTermInfo;
+use crate::bm25::dict_read_api::{sift_dict_iter, sift_dict_iter_next};
 use crate::bm25::eval::sift_state_close;
 use crate::bm25::eval_abi::{CSiftIndexState, CSiftPlan, CSiftWbufDoc};
 use crate::bm25::eval_api::{
@@ -30,21 +32,19 @@ use crate::bm25::pg_a::host_ext_a::bm25a_leaf_facet;
 use crate::bm25::pg_a::host_facet::bm25a_facet_stat_inc;
 use crate::bm25::pg_a::ranges_exec::check_st;
 use crate::bm25::pg_b::exports::{sift_wbuf_close, sift_wbuf_next, sift_wbuf_open};
+use crate::bm25::posting_api::{sift_post_cursor, sift_post_open};
 use crate::bm25::seg_abi::{
     CItemPointerData, CSiftDocChunk, CSiftSegment, SIFT_SEG_DIRTY, SIFT_TERM_INLINE,
 };
 use crate::bm25::seg_api::{sift_seg_docs, sift_seg_open};
 use crate::bm25::seg_live_api::sift_seg_page_live;
 use crate::bm25::segment::sift_seg_close;
-use crate::flip1_bm25::SiftTermInfo;
-use crate::flip1_bm25::dict_read_api::{sift_dict_iter, sift_dict_iter_next};
-use crate::flip1_bm25::posting_api::{sift_post_cursor, sift_post_open};
-use crate::flip7_core_root::tidbridge::{
+use crate::sys::crt::host::sql_misc::sift_facet_recheck_verify;
+use crate::sys::root::tidbridge::{
     SIFT_TBR_COMPACT, SiftTidBridge, sift_tidbridge_add_page_mask, sift_tidbridge_bytes,
     sift_tidbridge_create,
 };
-use crate::flip7_core_root::tidbridge_probe::{sift_tidbridge_finalize, sift_tidbridge_probe_vec};
-use crate::r3_core_ffi::crt::sql_misc::sift_facet_recheck_verify;
+use crate::sys::root::tidbridge_probe::{sift_tidbridge_finalize, sift_tidbridge_probe_vec};
 
 #[repr(C)]
 struct FctSeg {
@@ -547,24 +547,18 @@ pub(crate) unsafe fn facet_reduce_spool_op_rs(
             return r3_host_spool_budget(kb as usize, state_slot, err);
         }
         if op == 7 {
-            let st1 = r3_host_spool_write(
+            crate::try_status!(r3_host_spool_write(
                 *state_slot,
                 (&raw const count).cast(),
                 size_of::<i64>(),
                 err,
-            );
-            if st1 != SiftStatus::Ok {
-                return st1;
-            }
-            let st2 = r3_host_spool_write(
+            ));
+            crate::try_status!(r3_host_spool_write(
                 *state_slot,
                 (&raw const term_len).cast(),
                 size_of::<c_int>(),
                 err,
-            );
-            if st2 != SiftStatus::Ok {
-                return st2;
-            }
+            ));
             return r3_host_spool_write(*state_slot, term.cast(), term_len as usize, err);
         }
         if op == 8 {
@@ -576,10 +570,12 @@ pub(crate) unsafe fn facet_reduce_spool_op_rs(
         if op == 9 {
             let mut cnt = 0i64;
             let mut ln: c_int = 0;
-            let st1 = r3_host_spool_read(*state_slot, (&raw mut cnt).cast(), size_of::<i64>(), err);
-            if st1 != SiftStatus::Ok {
-                return st1;
-            }
+            crate::try_status!(r3_host_spool_read(
+                *state_slot,
+                (&raw mut cnt).cast(),
+                size_of::<i64>(),
+                err
+            ));
             let st2 =
                 r3_host_spool_read(*state_slot, (&raw mut ln).cast(), size_of::<c_int>(), err);
             if st2 != SiftStatus::Ok {

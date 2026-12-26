@@ -14,13 +14,11 @@ pub(crate) use crate::f1::store::shims::{
     sift_f1lt_xid_in_mvcc_snap, sift_f1lt_xid_in_progress_try, sift_f1lt_xid_is_current,
 };
 use crate::f1::tomb::tomb::CSiftTomb;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_void;
 use core::mem::{offset_of, size_of};
 
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_maint::tomb_ops::{SIFT_TOMB_CAP, SIFT_TOMB_MEMO};
 
-use crate::f1::store::types::CSiftSegEntry;
 use crate::f1::tomb::write::CSiftTombChan;
 
 /// C-ABI `SiftTombKeys` matching `src/core/f1/tomb/tomb.h` (16 bytes).
@@ -219,7 +217,7 @@ pub struct CHotLink {
 #[inline]
 pub(crate) unsafe fn sift_srun_reset(s: *mut CTombSortRunSet) {
     // SAFETY: caller upholds `sift_srun_reset` pointer contract.
-    unsafe { crate::r3_core_ffi::sortruns::sift_srun_reset(s.cast()) }
+    unsafe { crate::sys::crt::sortruns::sift_srun_reset(s.cast()) }
 }
 
 #[inline]

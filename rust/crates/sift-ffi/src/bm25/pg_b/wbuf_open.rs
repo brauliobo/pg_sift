@@ -12,7 +12,7 @@ use sift_host::SiftError;
 
 use super::pg_op;
 use super::wread::wbuf_walk_totals;
-use crate::flip1_bm25::SiftSegEntry;
+use crate::bm25::SiftSegEntry;
 
 use crate::abi::consts::{BUFFER_LOCK_EXCLUSIVE, BUFFER_LOCK_SHARE};
 use crate::bm25::consts::{

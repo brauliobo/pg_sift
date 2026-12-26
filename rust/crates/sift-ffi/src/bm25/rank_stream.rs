@@ -346,7 +346,7 @@ unsafe fn lbcur_skip_windows(
                 let g = (*rank_group_bound(t, pos, err)?).gid;
                 if g == c.cur_gid {
                     while pos < t.ngb {
-                        let wi = (pos as u32) / SIFT_POST_WINDOW;
+                        let wi = (pos as u32) / SIFT_POST_WINDOW as u32;
                         let wm = term_win_max_bound(t, wi);
                         if wm < 0 {
                             break;
@@ -354,7 +354,7 @@ unsafe fn lbcur_skip_windows(
                         if (other_max + f64::from(t.ubw * (wm as f32))) * slack > f64::from(theta) {
                             break;
                         }
-                        pos = (((wi + 1) * SIFT_POST_WINDOW) as c_int).min(t.ngb);
+                        pos = (((wi + 1) * SIFT_POST_WINDOW as u32) as c_int).min(t.ngb);
                         skipped += 1;
                     }
                     c.tpos[i] = pos;
@@ -670,8 +670,8 @@ pub(crate) unsafe fn rank_seed_units_rs(
             let seg = *p.seg.add(s);
             let hlb = r.seg[s].has_live_bounds;
             let t = &r.seg[s].term[ti];
-            let lo = wi * SIFT_POST_WINDOW;
-            let hi = (lo + SIFT_POST_WINDOW).min(t.ngb as u32);
+            let lo = wi * SIFT_POST_WINDOW as u32;
+            let hi = (lo + SIFT_POST_WINDOW as u32).min(t.ngb as u32);
             for g in lo..hi {
                 let b = &*rank_group_bound(t, g as c_int, err)?;
                 push_seed(

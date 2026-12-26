@@ -6,12 +6,10 @@
 //! via `sift_tbl_leaf_op`, guaranteeing zero `siglongjmp` across Rust stack frames.
 
 pub(crate) use crate::f2::preagg::pdl_pg::derived_bind::sift_am_oid_is_derived;
-pub(crate) use crate::pg::externs::GetTopTransactionIdIfAny;
-pub(crate) use crate::pg::externs::TransactionIdDidAbort;
-pub(crate) use crate::pg::externs::TransactionIdDidCommit;
-pub(crate) use crate::pg::externs::TransactionIdIsCurrentTransactionId;
-pub(crate) use crate::pg::externs::TransactionIdIsInProgress;
-pub(crate) use crate::pg::externs::pfree;
+pub(crate) use crate::pg::externs::{
+    GetTopTransactionIdIfAny, TransactionIdDidAbort, TransactionIdDidCommit,
+    TransactionIdIsCurrentTransactionId, TransactionIdIsInProgress, pfree,
+};
 pub(crate) use crate::sys::crt::host::cache_prog::sift_cache_discard_all;
 pub(crate) use crate::sys::crt::host::worker_par::sift_index_retirement_begin;
 pub(crate) use crate::sys::maint::runtime::sift_maint_here_available;

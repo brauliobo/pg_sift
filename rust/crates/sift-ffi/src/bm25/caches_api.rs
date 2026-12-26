@@ -63,16 +63,13 @@ unsafe fn merge_mostly_dead(
             return SiftStatus::Ok;
         }
         let mut segcx: *mut c_void = ptr::null_mut();
-        let st1 = r3_host_mcxt_create(
+        crate::try_status!(r3_host_mcxt_create(
             r3_host_mcxt_current(),
             c"sift merge dead check".as_ptr(),
             true,
             &mut segcx,
             eb,
-        );
-        if st1 != SiftStatus::Ok {
-            return st1;
-        }
+        ));
         let mut seg: *mut CSiftSegment = ptr::null_mut();
         let st2 = sift_rs_r3_seg_open(index, e, segcx, false, &mut seg, eb);
         let st3 = if st2 == SiftStatus::Ok {
@@ -122,10 +119,14 @@ unsafe fn merge_immutables(
         r3_host_merge_phase(0);
         let bytes = (nsegs.max(1) as usize) * size_of::<*const SiftSegEntry>();
         let mut raw: *mut c_void = ptr::null_mut();
-        let st = r3_host_alloc(r3_host_mcxt_current(), bytes, false, false, &mut raw, eb);
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        crate::try_status!(r3_host_alloc(
+            r3_host_mcxt_current(),
+            bytes,
+            false,
+            false,
+            &mut raw,
+            eb
+        ));
         (*q).order = raw.cast::<*const SiftSegEntry>();
         sift_rs_merge_immutables(segs, nsegs, (*pol).max_merge_bytes, q, &mut comps);
         r3_host_merge_work(0, i64::from(nsegs));
@@ -447,17 +448,14 @@ pub(crate) unsafe fn deadkeys_live_block_status(
             }
             if has != 0 && (*dc).dirty {
                 let mut live_cnt: c_int = 0;
-                let st = sift_rs_r3_seg_page_mask_live(
+                crate::try_status!(sift_rs_r3_seg_page_mask_live(
                     seg,
                     dc,
                     b * (SIFT_BLK_PAGES as c_int) + (pg as c_int),
                     row.as_mut_ptr(),
                     &mut live_cnt,
                     eb,
-                );
-                if st != SiftStatus::Ok {
-                    return st;
-                }
+                ));
                 has = live_cnt as u64;
             }
             if has != 0 {
@@ -509,14 +507,11 @@ pub(crate) unsafe fn deadkeys_tighten_bound_status(
         let mut dl: [*const u16; SIFT_BLK_PAGES] = [ptr::null(); SIFT_BLK_PAGES];
         let mut nf: c_int = 0;
         if field != 0 {
-            let st_nf = sift_rs_r3_seg_nfields(seg, &mut nf, eb);
-            if st_nf != SiftStatus::Ok {
-                return st_nf;
-            }
+            crate::try_status!(sift_rs_r3_seg_nfields(seg, &mut nf, eb));
         }
         if field != 0 && nf >= c_int::from(field) {
             r.avgdl = sift_seg_field_avgdl_ref(seg, c_int::from(field) - 1);
-            let st = sift_rs_r3_seg_block_field_dl(
+            crate::try_status!(sift_rs_r3_seg_block_field_dl(
                 seg,
                 dc,
                 b,
@@ -524,15 +519,16 @@ pub(crate) unsafe fn deadkeys_tighten_bound_status(
                 c_int::from(field) - 1,
                 dl.as_mut_ptr(),
                 eb,
-            );
-            if st != SiftStatus::Ok {
-                return st;
-            }
+            ));
         } else {
-            let st = sift_rs_r3_seg_block_dl(seg, dc, b, live_pages, dl.as_mut_ptr(), eb);
-            if st != SiftStatus::Ok {
-                return st;
-            }
+            crate::try_status!(sift_rs_r3_seg_block_dl(
+                seg,
+                dc,
+                b,
+                live_pages,
+                dl.as_mut_ptr(),
+                eb
+            ));
         }
         if r.avgdl <= 0.0 {
             r.avgdl = 1.0;

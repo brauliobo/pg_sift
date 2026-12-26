@@ -10,6 +10,10 @@ use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_bm25::SIFT_MAX_TERM_BYTES;
 
+use crate::bm25::fst_api::{
+    sift_fst_builder_add, sift_fst_builder_bytes, sift_fst_builder_finish_stream,
+    sift_fst_builder_stream,
+};
 use crate::bm25::host::{
     check_interrupts, r3_host_alloc, r3_host_mcxt_current, r3_host_mcxt_delete,
     r3_host_mcxt_switch, r3_host_mem_sample, r3_host_spool_close, r3_host_spool_read,
@@ -46,13 +50,9 @@ use crate::bm25::segment::sift_seg_close;
 use crate::bm25::writer::{
     CSiftSegmentWriter, sift_segw_range_postings, sift_segw_range_terms, sift_segw_spool,
 };
-use crate::bm25_engine::fst_api::{
-    sift_fst_builder_add, sift_fst_builder_bytes, sift_fst_builder_finish_stream,
-    sift_fst_builder_stream,
-};
-use crate::flip1_bm25::{SiftSegEntry, SiftTermInfo};
-use crate::r3_core_ffi::crt::io_stream::{sift_sw_begin_emit, sift_sw_begin_spool};
-use crate::tbc_rest_ffi::bm25_runs::CSegReadPlan;
+use crate::bm25::{SiftSegEntry, SiftTermInfo};
+use crate::sys::crt::host::io_stream::{sift_sw_begin_emit, sift_sw_begin_spool};
+use crate::sys::shm::bm25_runs::CSegReadPlan;
 
 pub(crate) use crate::bm25::pg_a::build_io::{
     build_forget_file_rs, build_home_merge_progress_rs, build_par_adopt_runs_rs,
@@ -968,8 +968,8 @@ pub(crate) unsafe fn ranges_exec_write_rs(
                     pl.copied + starts_ref.len,
                     pl.peak + cut_starts_sz as usize,
                 );
-                let _ = crate::r3_f1_ct_ffi::f1_host::raise_ereport(
-                    crate::r3_f1_ct_ffi::f1_host::PG_ELEVEL_DEBUG1,
+                let _ = crate::f1::store::host::raise_ereport(
+                    crate::f1::store::host::PG_ELEVEL_DEBUG1,
                     0,
                     &msg,
                     None,

@@ -1,17 +1,16 @@
 #![allow(unused_imports, dead_code)]
-use crate::am_table_ffi::col_api::SiftColSchema;
-use crate::am_table_ffi::f1_dict::{SiftCDictC, SiftColValueC};
-use crate::am_table_ffi::f1_gorder::StringInfoDataC;
+use crate::bm25::SiftSegEntry;
+use crate::col::compress::{sift_colz_available, sift_colz_decompress};
+use crate::col::pg_prim::CpgCall;
 use crate::f1::abi::bm::{
     SIFT_COL_CUT_MAX, SIFT_COLK_GROUP, SIFT_PAGE_PAYLOAD, SiftColFillC, SiftColFirstUnitFn,
     SiftConnStampC, SiftMemTrackerC, SiftSegHeaderDataC,
 };
-use crate::f1::core::SiftCUnitViewC;
-use crate::f1::core::SiftColBatchC;
 use crate::f1::core::batch::SiftColRowC;
 use crate::f1::core::batch_copy::{sift_rs_cbatch_add_scoped_rows, sift_rs_cbatch_add_ver};
 use crate::f1::core::rowpack::{sift_colrow_pack, sift_colrow_unpack};
 use crate::f1::core::unit_read::sift_rs_cunit_row_keys;
+use crate::f1::core::{SiftCUnitViewC, SiftColBatchC};
 use crate::f1::lane::live::{
     CSiftLiveBridge, live_byte_kept_rs, live_byte_rs, live_clear_rs, live_start,
     seg_read_header_used_rs,
@@ -23,17 +22,17 @@ use crate::f1::seg::seg_core::SiftSrRangeC;
 use crate::f1::seg::{DictLookC, SiftColSegmentC, SiftLiveAuditC, SiftLiveUnitC};
 use crate::f1::store::store_abi::dir_read_segs_rs;
 use crate::f1::store::store_ops::{CSiftDirSnapshot, dir_read_rs};
-use crate::flip1_bm25::SiftSegEntry;
-use crate::flip7_core_root::extent::SiftExtent;
-use crate::r3_col_ffi::compress::{sift_colz_available, sift_colz_decompress};
-use crate::r3_col_ffi::pg_prim::CpgCall;
-use crate::r3_core_ffi::pg_rs_call;
-use crate::r3_core_ffi::reader::{
+use crate::r3_f2_pc_ffi::{CSiftFfiFrame, sift_ffi_frame_pop, sift_ffi_frame_push};
+use crate::sys::crt::pg_rs_call;
+use crate::sys::crt::reader::{
     sift_rs_r3_sr_get, sift_rs_r3_sr_init, sift_rs_r3_sr_read_ranges, sift_sr_point,
     sift_sr_release, sift_sr_unlock,
 };
-use crate::r3_core_ffi::writer::{sift_rs_r3_sw_finish, sift_rs_r3_sw_write};
-use crate::r3_f2_pc_ffi::{CSiftFfiFrame, sift_ffi_frame_pop, sift_ffi_frame_push};
+use crate::sys::crt::writer::{sift_rs_r3_sw_finish, sift_rs_r3_sw_write};
+use crate::sys::root::extent::SiftExtent;
+use crate::table::col::api::SiftColSchema;
+use crate::table::col::dict::{SiftCDictC, SiftColValueC};
+use crate::table::col::gorder::StringInfoDataC;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::col::{SIFT_COLS_VAR, SIFT_COLTAG_UNKNOWN};
@@ -189,10 +188,7 @@ pub(crate) unsafe fn sift_r3_sort_pg_next(
     c.i[0] = 6;
     c.p[0] = pg_ts;
     // SAFETY: guarded in `sift_f1b1_op`.
-    let st = unsafe { b1_op(33, &mut c, err) };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    crate::try_status!(unsafe { b1_op(33, &mut c, err) });
     let q = c.u[0] as usize as *const u8;
     if q.is_null() {
         // SAFETY: valid out pointer.
@@ -205,14 +201,8 @@ pub(crate) unsafe fn sift_r3_sort_pg_next(
         let old = crate::f1::abi::bm::sift_r3_mcxt_switch(rcx);
         let _ = sift_colrow_unpack(q.add(8).cast(), schema, in_row);
         crate::f1::abi::bm::sift_r3_mcxt_switch(old);
-        let st = sift_rs_cbatch_add_ver(b, in_row, ver[0], ver[1], err);
-        if st != SiftStatus::Ok {
-            return st;
-        }
-        let st = crate::f1::abi::bm::sift_r3_mcxt_reset(rcx, err);
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        crate::try_status!(sift_rs_cbatch_add_ver(b, in_row, ver[0], ver[1], err));
+        crate::try_status!(crate::f1::abi::bm::sift_r3_mcxt_reset(rcx, err));
         *got_out = true;
     }
     SiftStatus::Ok
@@ -275,15 +265,13 @@ pub(crate) unsafe fn sift_r3_sort_row_init(
     // SAFETY: allocates zeroed buffers in `cx` via `sift_cpg_palloc`.
     unsafe {
         let mut v = ptr::null_mut();
-        let st = crate::r3_col_ffi::pg_prim::sift_cpg_palloc(cx, val_sz, true, &mut v, err);
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        crate::try_status!(crate::col::pg_prim::sift_cpg_palloc(
+            cx, val_sz, true, &mut v, err
+        ));
         let mut e = ptr::null_mut();
-        let st = crate::r3_col_ffi::pg_prim::sift_cpg_palloc(cx, elem_sz, true, &mut e, err);
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        crate::try_status!(crate::col::pg_prim::sift_cpg_palloc(
+            cx, elem_sz, true, &mut e, err
+        ));
         (*row).val = v.cast();
         (*row).elem = e.cast();
     }

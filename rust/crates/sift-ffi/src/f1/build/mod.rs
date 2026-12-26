@@ -24,10 +24,6 @@ use core::sync::atomic::AtomicI32;
 #[cfg(feature = "testing")]
 use core::sync::atomic::{AtomicBool, AtomicU8, AtomicU64};
 
-use sift_abi::{SiftErrBuf, SiftStatus};
-
-use crate::flip1_bm25::SiftSegEntry;
-
 pub const SIFT_BUILD_SOURCE_AUTO: c_int = 0;
 pub const SIFT_BUILD_SOURCE_HEAP: c_int = 1;
 
@@ -46,7 +42,6 @@ pub const PROGRESS_CREATEIDX_SUBPHASE_INITIALIZE: i64 = 1;
 pub const SIFT_CHOICE_AUTO: c_int = 1;
 pub const SIFT_CHOICE_ADVICE: c_int = 2;
 pub const SIFT_CHOICE_CAP: c_int = 4;
-pub const SIFT_CHOICE_ACTION: c_int = 8;
 pub const SIFT_CHOICE_ALL: c_int = 15;
 
 #[unsafe(no_mangle)]

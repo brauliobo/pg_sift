@@ -215,10 +215,7 @@ unsafe fn pos_file_leb(file: *mut HostBufFile, out_v: &mut u32, eb: *mut SiftErr
     loop {
         let mut byte: u8 = 0;
         // SAFETY: reads 1 byte from `BufFile`.
-        let st = unsafe { sift_host_buffile_read_exact(file, &mut byte, 1, eb) };
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        crate::try_status!(unsafe { sift_host_buffile_read_exact(file, &mut byte, 1, eb) });
         if bits >= 35 {
             return set_err(
                 eb,
@@ -243,17 +240,11 @@ unsafe fn pos_file_first_and_gaps(
 ) -> SiftStatus {
     let mut f = 0u32;
     // SAFETY: reads LEB128 header from `file`.
-    let st = unsafe { pos_file_leb(file, &mut f, eb) };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    crate::try_status!(unsafe { pos_file_leb(file, &mut f, eb) });
     let g = if (f & 1) != 0 {
         let mut gv = 0u32;
         // SAFETY: reads gap count LEB128 from `file`.
-        let gst = unsafe { pos_file_leb(file, &mut gv, eb) };
-        if gst != SiftStatus::Ok {
-            return gst;
-        }
+        crate::try_status!(unsafe { pos_file_leb(file, &mut gv, eb) });
         gv + 1
     } else {
         0
@@ -278,25 +269,16 @@ unsafe fn pos_stream_gaps(
         let mut first = 0u32;
         let mut gaps = 0u32;
         // SAFETY: reads `(first, gaps)` header from `src`.
-        let st = unsafe { pos_file_first_and_gaps(src, &mut first, &mut gaps, eb) };
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        crate::try_status!(unsafe { pos_file_first_and_gaps(src, &mut first, &mut gaps, eb) });
         for j in 0..gaps {
             let mut gap = 0u32;
             // SAFETY: reads LEB128 gap from `src`.
-            let gst = unsafe { pos_file_leb(src, &mut gap, eb) };
-            if gst != SiftStatus::Ok {
-                return gst;
-            }
+            crate::try_status!(unsafe { pos_file_leb(src, &mut gap, eb) });
             // SAFETY: appends gap bits to bitwriter `w`.
             if unsafe { sift_rs_posblk_bits_gap(w, gap, kr, upper) } >= BLCKSZ {
                 let mut f = 0u64;
                 // SAFETY: flushes buffered bits to `dst`.
-                let fst = unsafe { pos_bits_flush(w, dst, false, &mut f, eb) };
-                if fst != SiftStatus::Ok {
-                    return fst;
-                }
+                crate::try_status!(unsafe { pos_bits_flush(w, dst, false, &mut f, eb) });
                 flushed += f;
             }
             if (j & 8191) == 0
@@ -320,14 +302,11 @@ pub(crate) unsafe fn posblk_stream_status(
 ) -> SiftStatus {
     let file = src.cast::<HostBufFile>();
     // SAFETY: seeks `src` to start.
-    let st = unsafe { sift_host_buffile_seek(file, 0, 0, SEEK_SET, eb) };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    crate::try_status!(unsafe { sift_host_buffile_seek(file, 0, 0, SEEK_SET, eb) });
     if len <= 1024 * 1024 {
         let mut raw_ptr: *mut c_void = ptr::null_mut();
         // SAFETY: allocates temporary buffer in `CurrentMemoryContext`.
-        let ast = unsafe {
+        crate::try_status!(unsafe {
             r3_host_alloc(
                 r3_host_mcxt_current(),
                 len.max(1),
@@ -336,10 +315,7 @@ pub(crate) unsafe fn posblk_stream_status(
                 &mut raw_ptr,
                 eb,
             )
-        };
-        if ast != SiftStatus::Ok {
-            return ast;
-        }
+        });
         let raw = raw_ptr.cast::<u8>();
         if len > 0 {
             // SAFETY: reads raw block from `BufFile`.
@@ -381,20 +357,14 @@ pub(crate) unsafe fn posblk_stream_status(
         let mut f = 0u32;
         let mut g = 0u32;
         // SAFETY: reads `(first, gaps)` header from `file`.
-        let fst = unsafe { pos_file_first_and_gaps(file, &mut f, &mut g, eb) };
-        if fst != SiftStatus::Ok {
-            return fst;
-        }
+        crate::try_status!(unsafe { pos_file_first_and_gaps(file, &mut f, &mut g, eb) });
         first[i] = f;
         count[i] = g;
         ngaps += g;
         for j in 0..g {
             let mut gap = 0u32;
             // SAFETY: reads gap LEB128.
-            let gst = unsafe { pos_file_leb(file, &mut gap, eb) };
-            if gst != SiftStatus::Ok {
-                return gst;
-            }
+            crate::try_status!(unsafe { pos_file_leb(file, &mut gap, eb) });
             sum += u64::from(gap);
             if (j & 8191) == 0
                 && let Err(ist) = check_interrupts(eb)
@@ -425,16 +395,10 @@ pub(crate) unsafe fn posblk_stream_status(
     };
     if !pack {
         // SAFETY: rewinds `file` and copies raw bytes to `dst`.
-        let rst = unsafe { sift_host_buffile_seek(file, 0, 0, SEEK_SET, eb) };
-        if rst != SiftStatus::Ok {
-            return rst;
-        }
+        crate::try_status!(unsafe { sift_host_buffile_seek(file, 0, 0, SEEK_SET, eb) });
         let raw_hdr = BLK_RAW;
         // SAFETY: writes raw header byte.
-        let hst = unsafe { r3_host_spool_write(dst, (&raw const raw_hdr).cast(), 1, eb) };
-        if hst != SiftStatus::Ok {
-            return hst;
-        }
+        crate::try_status!(unsafe { r3_host_spool_write(dst, (&raw const raw_hdr).cast(), 1, eb) });
         let mut buf = [0u8; BLCKSZ];
         let mut left = len;
         while left > 0 {
@@ -443,17 +407,14 @@ pub(crate) unsafe fn posblk_stream_status(
             }
             let take = left.min(BLCKSZ);
             // SAFETY: copies chunk from `file` to `dst`.
-            let cst = unsafe {
+            crate::try_status!(unsafe {
                 let st1 = sift_host_buffile_read_exact(file, buf.as_mut_ptr(), take, eb);
                 if st1 != SiftStatus::Ok {
                     st1
                 } else {
                     r3_host_spool_write(dst, buf.as_ptr().cast(), take, eb)
                 }
-            };
-            if cst != SiftStatus::Ok {
-                return cst;
-            }
+            });
             left -= take;
         }
         // SAFETY: writes output length.
@@ -462,10 +423,7 @@ pub(crate) unsafe fn posblk_stream_status(
     }
 
     // SAFETY: writes packed header byte to `dst`.
-    let hst = unsafe { r3_host_spool_write(dst, (&raw const header).cast(), 1, eb) };
-    if hst != SiftStatus::Ok {
-        return hst;
-    }
+    crate::try_status!(unsafe { r3_host_spool_write(dst, (&raw const header).cast(), 1, eb) });
     let w = sift_rs_posblk_bits_new();
     // SAFETY: writes preamble into bitwriter `w`.
     unsafe {
@@ -519,14 +477,11 @@ pub(crate) unsafe fn posblk_stream_status(
     }
     let mut f = 0u64;
     // SAFETY: flushes final padded bytes and frees bitwriter.
-    let fst = unsafe {
+    crate::try_status!(unsafe {
         let fst = pos_bits_flush(w, dst, true, &mut f, eb);
         sift_rs_posblk_bits_free(w);
         fst
-    };
-    if fst != SiftStatus::Ok {
-        return fst;
-    }
+    });
     written += f;
     // SAFETY: writes total output byte length.
     unsafe { *written_out = (1 + written) as usize };

@@ -33,7 +33,7 @@ pub(crate) unsafe fn am_copy_for_cluster_try(
             ..Default::default()
         };
         c_op(9, &mut info)?;
-        let r = rw_run(o, n, ox, info.c == SIFT_FORMAT2_MAJOR)?;
+        let r = rw_run(o, n, ox, info.c == SIFT_FORMAT2_MAJOR as u32)?;
         c_op(9, &mut info)?;
         unsafe {
             *xc = ox;

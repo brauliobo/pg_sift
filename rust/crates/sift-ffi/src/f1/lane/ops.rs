@@ -12,9 +12,7 @@ pub(crate) mod prelude {
     pub(crate) use sift_abi::{SiftErrBuf, SiftStatus};
     pub(crate) use sift_f1_store::dir_substrate::wire::SiftSegKind;
 
-    pub(crate) use crate::f1::consts::SIFT_BLCKSZ;
-    pub(crate) use crate::f1::consts::SIFT_LANES;
-    pub(crate) use crate::f1::consts::SIFT_PAGE_DATA_OFFSET;
+    pub(crate) use crate::f1::consts::{SIFT_BLCKSZ, SIFT_LANES, SIFT_PAGE_DATA_OFFSET};
     pub(crate) use crate::f1::lane::lane::{
         CSiftWbufHeaderData, sift_lane_init_header, sift_lane_init_page, sift_lane_npages,
         sift_lane_swap_active, sift_rs_f1_lane_blocks, sift_rs_f1_lane_flag_chains,
@@ -38,8 +36,8 @@ pub(crate) mod prelude {
         CSiftDirChange, CSiftDirSnapshot, dir_read_rs, dir_update_rs, sift_dir_free,
     };
     pub(crate) use crate::f1::store::types::CSiftSegEntry;
-    pub(crate) use crate::r3_core_ffi::ops_inspect::sift_warn_due;
-    pub(crate) use crate::r3_core_ffi::pg_rs_call;
+    pub(crate) use crate::sys::crt::ops_inspect::sift_warn_due;
+    pub(crate) use crate::sys::crt::pg_rs_call;
 }
 #[allow(unused_imports)]
 use self::prelude::*;
@@ -57,8 +55,7 @@ pub(crate) use crate::f1::lane::write::{
 pub(crate) const SIFT_WARN_BUFFER_OPEN: u32 = 1;
 pub(crate) use crate::abi::consts::SIFT_META_FAILURES_MASK;
 pub(crate) const SIFT_MAINT_ERRMSG_LEN: usize = 192;
-pub(crate) use crate::f1::consts::SIFT_META_OFF_ANALYZER_HASH;
-pub(crate) use crate::f1::consts::SIFT_META_OFF_FLAGS;
+pub(crate) use crate::f1::consts::{SIFT_META_OFF_ANALYZER_HASH, SIFT_META_OFF_FLAGS};
 pub(crate) const SIFT_META_OFF_MAINT_FAILED_AT: usize = 64;
 pub(crate) const SIFT_META_OFF_MAINT_ERRMSG: usize = 76;
 
@@ -137,7 +134,7 @@ pub(crate) fn lane_read_header_rs(
 ) -> SiftStatus {
     let mut buf = INVALID_BUFFER;
     let mut page = ptr::null_mut();
-    crate::r3_core_ffi::st_try!(lane_read_locked_rs(
+    crate::try_status!(lane_read_locked_rs(
         index,
         e.header_blk,
         PG_BUF_SHARE as i32,
@@ -170,7 +167,7 @@ pub(crate) fn lane_copy_page_rs(
         index,
         blk,
         PG_BUF_SHARE,
-        SIFT_PT_WBUFDATA,
+        SIFT_PT_WBUFDATA as u32,
         generation,
         err,
     ) {
@@ -200,7 +197,7 @@ pub(crate) fn f1lt_read_next_blk_rs(
         index,
         blk,
         PG_BUF_SHARE,
-        SIFT_PT_WBUFDATA,
+        SIFT_PT_WBUFDATA as u32,
         generation,
         err,
     ) {
@@ -232,7 +229,7 @@ pub(crate) unsafe fn f1lt_lane_iter_copy_rs(
             index,
             blk,
             PG_BUF_SHARE,
-            SIFT_PT_WBUFDATA,
+            SIFT_PT_WBUFDATA as u32,
             seg.generation,
             err,
         ) {
@@ -273,7 +270,7 @@ pub(crate) unsafe fn f1lt_lane_iter_copy_rs(
             return raise_store_corrupt(index, &msg, err);
         }
     } else {
-        crate::r3_core_ffi::st_try!(lane_copy_page_rs(
+        crate::try_status!(lane_copy_page_rs(
             index,
             seg.generation,
             blk,
@@ -317,7 +314,7 @@ pub(crate) unsafe fn f1lt_lane_bulkdelete_page_rs(
     a.p[2] = scratch.cast();
     a.p[3] = offs.cast();
     a.p[4] = tids.cast();
-    crate::r3_core_ffi::st_try!(pg_op(12, &mut a, err));
+    crate::try_status!(pg_op(12, &mut a, err));
     let n = a.i[0] as usize;
     let mut ndead = 0usize;
     let mut live = 0i64;
@@ -328,7 +325,7 @@ pub(crate) unsafe fn f1lt_lane_bulkdelete_page_rs(
         // SAFETY: `k < n`, within caller's `tids` buffer.
         cba.p[1] = unsafe { tids.add(k) }.cast();
         cba.p[2] = cbstate;
-        crate::r3_core_ffi::st_try!(pg_op(12, &mut cba, err));
+        crate::try_status!(pg_op(12, &mut cba, err));
         if cba.b[0] {
             // SAFETY: `ndead <= k < n`, within caller's `offs` buffer.
             unsafe { *offs.add(ndead) = *offs.add(k) };
@@ -340,7 +337,7 @@ pub(crate) unsafe fn f1lt_lane_bulkdelete_page_rs(
     if ndead > 0 {
         let mut buf = INVALID_BUFFER;
         let mut _pg = ptr::null_mut();
-        crate::r3_core_ffi::st_try!(lane_read_locked_rs(
+        crate::try_status!(lane_read_locked_rs(
             index,
             blk,
             PG_BUF_EXCL as i32,
@@ -393,11 +390,11 @@ pub(crate) fn lane_step_rs(
     steps: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    crate::r3_core_ffi::st_try!(check_interrupts(err));
+    crate::try_status!(check_interrupts(err));
     *steps = steps.wrapping_add(1);
     if *steps > 1024 {
         let mut nblks = 0u32;
-        crate::r3_core_ffi::st_try!(rel_nblocks(index, &mut nblks, err));
+        crate::try_status!(rel_nblocks(index, &mut nblks, err));
         if *steps > nblks {
             let msg = format!("A lane of write buffer {generation} is a cycle.");
             return raise_store_corrupt(index, &msg, err);
@@ -419,9 +416,9 @@ pub(crate) fn links_to_rs(
     let mut steps = 0u32;
     *last = blk;
     while blk != stop {
-        crate::r3_core_ffi::st_try!(lane_step_rs(index, generation, &mut steps, err));
+        crate::try_status!(lane_step_rs(index, generation, &mut steps, err));
         let mut next = INVALID_BLOCK_NUMBER;
-        crate::r3_core_ffi::st_try!(f1lt_read_next_blk_rs(
+        crate::try_status!(f1lt_read_next_blk_rs(
             index, blk, generation, &mut next, err
         ));
         blk = next;
@@ -525,17 +522,11 @@ pub(crate) fn new_wbuf_seg_rs(
 ) -> SiftStatus {
     let mut generation = 0u64;
     // SAFETY: calls Rust `sift_rs_f1_store_new_gen` directly.
-    crate::r3_core_ffi::st_try!(unsafe { sift_rs_f1_store_new_gen(index, &mut generation, err) });
+    crate::try_status!(unsafe { sift_rs_f1_store_new_gen(index, &mut generation, err) });
     let mut bufs = [INVALID_BUFFER; SIFT_LANES + 1];
     // SAFETY: calls Rust `sift_rs_f1_alloc_page` directly.
-    crate::r3_core_ffi::st_try!(unsafe {
-        sift_rs_f1_alloc_page(
-            index,
-            SIFT_PT_WBUFHEADER as u16,
-            generation,
-            &mut bufs[0],
-            err,
-        )
+    crate::try_status!(unsafe {
+        sift_rs_f1_alloc_page(index, SIFT_PT_WBUFHEADER, generation, &mut bufs[0], err)
     });
     let mut first = INVALID_BLOCK_NUMBER;
     // SAFETY: `bufs[1..]` holds `SIFT_LANES` buffer slots.
@@ -543,7 +534,7 @@ pub(crate) fn new_wbuf_seg_rs(
         sift_rs_f1_alloc_extent(
             index,
             SIFT_LANES as u32,
-            SIFT_PT_WBUFDATA as u16,
+            SIFT_PT_WBUFDATA,
             generation,
             bufs.as_mut_ptr().add(1),
             &mut first,
@@ -636,7 +627,7 @@ pub(crate) fn f1lt_flag_chains_rs(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut hdr = CSiftWbufHeaderData::default();
-    crate::r3_core_ffi::st_try!(lane_read_header_rs(index, entry, &mut hdr, err));
+    crate::try_status!(lane_read_header_rs(index, entry, &mut hdr, err));
     for l in 0..SIFT_LANES {
         let mut blk = if whole {
             hdr.lanes[l].head
@@ -645,14 +636,14 @@ pub(crate) fn f1lt_flag_chains_rs(
         };
         let mut steps = 0u32;
         while blk != INVALID_BLOCK_NUMBER {
-            crate::r3_core_ffi::st_try!(lane_step_rs(index, entry.generation, &mut steps, err));
+            crate::try_status!(lane_step_rs(index, entry.generation, &mut steps, err));
             let mut b = INVALID_BUFFER;
             let mut p = ptr::null_mut();
             match crate::f1::store::host::read_checked_buf(
                 index,
                 blk,
                 PG_BUF_EXCL,
-                SIFT_PT_WBUFDATA,
+                SIFT_PT_WBUFDATA as u32,
                 entry.generation,
                 err,
             ) {
@@ -679,13 +670,13 @@ pub(crate) fn f1lt_flag_chains_rs(
             unsafe { UnlockReleaseBuffer(b) };
         }
     }
-    crate::r3_core_ffi::st_try!(lane_read_header_rs(index, entry, &mut hdr, err));
+    crate::try_status!(lane_read_header_rs(index, entry, &mut hdr, err));
     let mut last = [INVALID_BLOCK_NUMBER; SIFT_LANES];
     let mut more = [0u32; SIFT_LANES];
     let mut lag = 0u32;
     for l in 0..SIFT_LANES {
         if hdr.lanes[l].tail != INVALID_BLOCK_NUMBER {
-            crate::r3_core_ffi::st_try!(links_to_rs(
+            crate::try_status!(links_to_rs(
                 index,
                 entry.generation,
                 hdr.lanes[l].tail,
@@ -700,7 +691,7 @@ pub(crate) fn f1lt_flag_chains_rs(
     if lag > 0 {
         let mut hb = INVALID_BUFFER;
         let mut _hp = ptr::null_mut();
-        crate::r3_core_ffi::st_try!(lane_read_locked_rs(
+        crate::try_status!(lane_read_locked_rs(
             index,
             entry.header_blk,
             PG_BUF_EXCL as i32,

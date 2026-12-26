@@ -2,7 +2,7 @@
 //! (`sift_f1_pred_of`), `sift_f1_zone_tests`, linear/sum accumulators, and
 //! count-only checks (`src/host_pg/f1_leaf_a2.c` op 2/3).
 
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_int, c_void};
 use core::mem::{MaybeUninit, size_of};
 use core::ptr;
 
@@ -22,7 +22,7 @@ use crate::f1::engine::{
 };
 use crate::f1::pagg::types::sift_cpagg_cal_cell;
 use crate::f1::root::a3_ops::{mcxt_switch, palloc_cur};
-use crate::f1::root::scan_sample_ffi::sift_rs_eng_cal_bin_cells;
+use crate::f1::root::scan_sample_exports::sift_rs_eng_cal_bin_cells;
 use crate::f1::store_ops::sift_f1_att_leaf;
 use crate::r3_aex_ffi::agg_abi::CSiftAggSpec;
 

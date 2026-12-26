@@ -18,15 +18,15 @@ pub(crate) use sift_abi::pg::BLCKSZ;
 use sift_abi::{SiftErrBuf, SiftStatus};
 
 use crate::c_host::sift_host_check_interrupts;
-pub use crate::f1_tbl_dml_ffi::f2_col_delta::CSiftCdCoverage;
 use crate::ffi_guard;
 use crate::table::cd::compact::{CSiftColDeltaBatch, CSiftColDeltaChain};
+pub use crate::table::col_delta_abi::CSiftCdCoverage;
 use crate::table::common::pg_alloc_in;
 use crate::table::common::{
     INVALID_BLOCK_NUMBER, SIFT_CDDIR_CHAIN_MASK, SIFT_CDDIR_MAGIC, SIFT_CDDIR_VER, SIFT_CDPG_LEAVES,
 };
 
-const SIFT_PT_COL_DELTA_DIR: u8 = 47;
+use crate::table::common::SIFT_PT_COL_DELTA_DIR;
 const SIFT_CDDIR_VER_V2: u16 = 2;
 const SIFT_CDDIR_HAS_COV: u16 = 1 << 1;
 pub(crate) const SIFT_CDDIR_MAX_ENTRIES: u32 = 250;
@@ -413,7 +413,7 @@ pub unsafe extern "C" fn sift_cddir_page_check(page: *const c_char) -> *const c_
     if !layout_ok {
         return ERR_LAYOUT.as_ptr();
     }
-    if ptype != SIFT_PT_COL_DELTA_DIR || pflags != 0 {
+    if ptype != SIFT_PT_COL_DELTA_DIR as u8 || pflags != 0 {
         return ERR_TYPE.as_ptr();
     }
     if (used as usize) < size_of::<CSiftColDeltaDirHdr>() || !sum_ok {

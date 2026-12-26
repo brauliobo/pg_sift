@@ -8,11 +8,6 @@ use core::ptr;
 use sift_abi::SiftErrBuf;
 use sift_host::SiftError;
 
-use crate::am_table_ffi::col_api::{
-    SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLS_STR, SiftColDef,
-};
-use crate::am_table_ffi::f1_gorder::StringInfoDataC;
-use crate::am_table_ffi::host_helpers::{host_alloc, host_free};
 use crate::f1::abi::bm::{
     HLL_MAGIC, LST_MAGIC, LstHeaderC, LstLeafC, PAGG_MAGIC, RUNS_MAGIC, SETS_MAGIC,
     SIFT_COL_FORMAT_KEYGROUPS, SIFT_COL_FORMAT_KINDS, SIFT_SUPER_MAX_FAN, SUPER_KMAGIC,
@@ -21,21 +16,22 @@ use crate::f1::abi::bm::{
     sift_r3_mcxt_create, sift_r3_mcxt_current, sift_r3_mcxt_delete, sift_r3_mcxt_reset,
     sift_r3_mcxt_switch, sift_r3_si_init, sift_r3_sw_write, sift_sw_tell,
 };
-use crate::f1::common::align8;
-use crate::f1::common::check_host_st;
-use crate::f1::common::zero_si;
-use crate::f1::core::SIFT_COLZ_INLINE;
-use crate::f1::core::SIFT_COLZ_JNULL;
-use crate::f1::core::SIFT_COLZ_OVERFLOW;
-use crate::f1::core::SIFT_PAGEMASK_WORDS;
-use crate::f1::core::SiftCZoneC;
-use crate::f1::core::f1_limit;
+use crate::f1::common::{align8, check_host_st, zero_si};
+use crate::f1::core::{
+    SIFT_COLZ_INLINE, SIFT_COLZ_JNULL, SIFT_COLZ_OVERFLOW, SIFT_PAGEMASK_WORDS, SiftCZoneC,
+    f1_limit,
+};
 use crate::f1::pagg::super_leaf::{sift_cpagg_super_cube, sift_cpagg_super_leaf};
 use crate::f1::pagg::types::{SiftCAggC, SiftCLeafAggC, SiftCSuperLeafC};
 use crate::f1::seg_write::groups::segw_kg_close;
 use crate::f1::seg_write::{
     ColSegWriter, LST_MIN_UNITS, MirrorPrio, SetAcc, segw_sw_pad8, segw_write_mirrored,
 };
+use crate::table::col::api::{
+    SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLS_STR, SiftColDef,
+};
+use crate::table::col::gorder::StringInfoDataC;
+use crate::table::host_helpers::{host_alloc, host_free};
 
 #[inline]
 fn super_leaf_ok(def: &SiftColDef) -> bool {
@@ -725,7 +721,7 @@ pub(crate) unsafe fn segw_write_zones(
                 };
                 *nnull.add(u) = z.nnull;
                 *nvals.add(u) = z.nvals;
-                *flags.add(u) = if w.format >= SIFT_COL_FORMAT_KINDS {
+                *flags.add(u) = if w.format >= SIFT_COL_FORMAT_KINDS as u8 {
                     z.flags
                 } else {
                     z.flags & !SIFT_COLZ_JNULL

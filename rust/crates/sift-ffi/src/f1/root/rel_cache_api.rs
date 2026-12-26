@@ -8,6 +8,7 @@ use sift_abi::SiftErrBuf;
 use sift_host::SiftError;
 
 use super::rel_cache::*;
+use crate::bm25::SiftSegEntry;
 use crate::f1::abi::bm::SIFT_SEG_IMMUTABLE;
 use crate::f1::abi::pg_req::pg_rs_call;
 use crate::f1::common::check_host_st;
@@ -16,7 +17,6 @@ use crate::f1::root::a3_rel_am::{SiftColPreStatsC, rc_index_meta_read_rs};
 use crate::f1::seg::SiftColLeafStatsC;
 use crate::f1::seg::prune::sift_rs_cseg_gorder_chunks;
 use crate::f1::seg::seg_core::{cseg_close_impl, cseg_open_impl};
-use crate::flip1_bm25::SiftSegEntry;
 
 use crate::f1::abi::ws::SiftColLeafMemoC;
 

@@ -2,7 +2,6 @@
 //! C-ABI build entrypoints, and `sift_rs_f1a1_cb` router (`f1_leaf_a1.c` op 2).
 
 use core::ffi::{CStr, c_char, c_int, c_void};
-use core::mem::size_of;
 use core::ptr;
 #[cfg(feature = "testing")]
 use core::sync::atomic::Ordering;
@@ -11,100 +10,40 @@ use sift_abi::ffi::CItemPointerData;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::am_table_ffi::col_api::{SiftColDef, SiftColSchema};
-use crate::am_table_ffi::f1_dict::SiftColValueC;
+use crate::bm25::SiftSegEntry;
 use crate::f1::abi::bm::SiftMemTrackerC;
-use crate::f1::abi::pg_req::{
-    ERRCODE_FEATURE_NOT_SUPPORTED, ERRCODE_PROGRAM_LIMIT_EXCEEDED, SiftF1APgReq, f1a1_try,
-    f1a2_try, pg_rs_call,
-};
+use crate::f1::abi::pg_req::{SiftF1APgReq, f1a2_try, pg_rs_call};
 use crate::f1::amscan::ord_merge::{sift_rs_gbuf_evict_pick, sift_rs_gbuf_oldest};
 use crate::f1::amscan::pg_ops::{call1, call1_infallible, status_from_res};
 use crate::f1::amscan::pg_ord_hooks::{adjust_indexes_impl, set_rel_pathlist_impl};
-use crate::f1::build::choices::{
-    sift_rs_col_choices_say, sift_rs_scope_refuse, sift_rs_scope_report,
-};
+use crate::f1::build::choices::{sift_rs_scope_refuse, sift_rs_scope_report};
 use crate::f1::build::choices_orch::sift_rs_colb_scan_report_fmt;
-use crate::f1::build::open_orch::{
-    BuildWriterEnvC, sift_rs_colb_key_leaf, sift_rs_colb_key_of, sift_rs_colb_make_room,
-    sift_rs_colb_open_allowed, sift_rs_colb_open_finish, sift_rs_colb_open_take_held,
-    sift_rs_colb_spill_leaf_of,
-};
-use crate::f1::build::orch::{
-    sift_rs_colb_copy_row, sift_rs_colb_spill_batch, sift_rs_colb_spill_finish_drain,
-    sift_rs_colb_spill_row_bytes,
-};
+use crate::f1::build::open_orch::BuildWriterEnvC;
 use crate::f1::build::pg_btree_ops::{
-    BtPlan, btree_feed_next_cb, btree_old_pgclass_cb, btree_probe_next_cb, colb_btree_scan,
+    btree_feed_next_cb, btree_old_pgclass_cb, btree_probe_next_cb,
 };
 use crate::f1::build::pg_build_run::{build_cb_impl, colb_flush_batch};
 use crate::f1::build::pg_build_spill::{
     colb_segs_room, price_cb_impl, r3_spill_run, sample_cb_impl, spill_fits_raw,
 };
-use crate::f1::build::pg_choices_par::{
-    col_final_name_impl, r3_peak_begin, sift_colb_peak_note, sift_colp_build_impl,
-};
+use crate::f1::build::pg_choices_par::sift_colb_peak_note;
 use crate::f1::build::ranges::{sift_rs_colb_init_meta, sift_rs_colb_publish};
 use crate::f1::build::run::{
     sift_rs_col_ambuild, sift_rs_col_ambuildphasename, sift_rs_colb_budget, sift_rs_colb_segs_bound,
 };
-use crate::f1::build::spill_orch::{
-    sift_rs_colb_flush_page, sift_rs_colb_scope_report_msg, sift_rs_colb_scope_say_rollup,
-    sift_rs_colb_spill_start_run,
-};
-use crate::f1::common::check_host_st;
-use crate::f1::conn::conn_driver::{sift_rs_conn_auto, sift_rs_conn_lifecycle};
 use crate::f1::core::SiftColBatchC;
-use crate::f1::core::batch::{
-    SiftColRowC, SiftColRowRefC, sift_cbatch_create, sift_cbatch_reset, sift_cbatch_trim,
-};
-use crate::f1::core::order_bound::sift_colk_unit_rows;
-use crate::f1::keycols::cube::{
-    sift_rs_col_auto_arrlen, sift_rs_col_auto_cube, sift_rs_col_auto_paths, sift_rs_col_auto_rows,
-};
-use crate::f1::keycols::point_auto::{sift_rs_col_auto_gorder, sift_rs_col_auto_point};
-use crate::f1::keycols::report::sift_rs_col_auto_keys_report;
-use crate::f1::keycols::sift_rs_col_auto_keys;
-use crate::f1::order::sift_rs_colk_write;
-use crate::f1::pagg::build::sift_cpagg_spec_keep;
+use crate::f1::core::batch::SiftColRowC;
 use crate::f1::pagg::types::SiftCPaggSpecC;
 use crate::f1::root::a3_ops::{
-    ACCESS_SHARE_LOCK, NO_LOCK, call3, call3_infallible, cur_mcxt, dir_read_snap, mcxt_allocated,
-    mcxt_create, mcxt_delete, mcxt_reset, mcxt_switch, opt_str, palloc_cur, pfree, pg_error,
-    rel_meta_info, repalloc, table_close, table_open, xid_op,
+    call3, call3_infallible, cur_mcxt, mcxt_switch, rel_meta_info, xid_op,
 };
-use crate::f1::root::rowkey::{row_key_prepare_impl, sift_col_track_on};
-use crate::f1::root::spool_driver_ffi::{sift_rs_chunkplan_make, sift_rs_chunkplan_row_bytes};
-use crate::f1::root::tomblog::sift_rs_col_log_create;
-use crate::f1::scope::fill::{
-    SiftScopeFillHeadC, sift_rs_scope_fill_begin, sift_rs_scope_fill_member,
-    sift_rs_scope_fill_members, sift_scope_cut, sift_scope_fill_fk_leaf, sift_scope_fill_hook,
-};
-use crate::f1::scope::fill_expand::sift_rs_scope_fill_expand;
-use crate::f1::scope::floor_sample::{sift_rs_scope_floor_after_build, sift_rs_scope_precheck};
-use crate::f1::seg_write::begin::sift_rs_colw_begin;
-use crate::f1::seg_write::finish::sift_rs_colw_finish;
-use crate::f1::seg_write::types::{ColSegWriter, sift_colw_full, sift_colw_set_index_rows};
-use crate::f1::seg_write::{
-    sift_rs_colw_add, sift_rs_colw_set_fill, sift_rs_colw_set_keyed, sift_rs_colw_set_preagg,
-};
-use crate::f1::store::eng::sift_colk_run_rows;
-use crate::f1::store::store::sift_rs_f1_store_new_gen;
-use crate::f1::track::track::{sift_rs_col_track_check, sift_rs_col_track_install};
-use crate::f1::wbuf::arena::ops::sift_rs_cwbuf_arena_forget;
-use crate::f1::wbuf::batches::cache::sift_cwbuf_batches_forget;
-use crate::f1::wbuf::lookup::sift_cwbuf_lookup_forget;
-use crate::f1::wbuf::pending::{sift_cwbuf_discard, sift_rs_cwbuf_pending};
-use crate::flip1_bm25::SiftSegEntry;
-use crate::r3_col_ffi::pg_prim::CpgCall;
-use crate::r3_col_ffi::scope_decl::sift_rs_scope_resolve;
-use crate::r3_col_ffi::scope_journal::sift_rs_scope_start;
-use crate::r3_tbl2_ffi::col_am_conn::sift_rs_conn_route_check_parents;
+use crate::f1::scope::fill::SiftScopeFillHeadC;
+use crate::f1::seg_write::types::ColSegWriter;
+use crate::table::col::api::SiftColSchema;
 
 pub(super) use crate::abi::consts::{
     SIFT_MEM_MIN_MAINT_BYTES, SIFT_SEG_SCOPE, SIFT_WRITE_BULK, SIFT_WRITE_INIT, SIFT_WRITE_SHARED,
 };
-pub(super) use crate::f1::abi::bm::SIFT_SCOPE_MAX;
 pub(super) use crate::f1::build::{SIFT_COL_PHASE_SCAN, SIFT_COL_PHASE_WRITE};
 pub(super) use crate::f1::maint::merge_exec::{SIFT_SB_PAGES, SIFT_SEG_ROOTS};
 pub(super) use crate::f1::seg::SIFT_SB_SHIFT;
@@ -478,7 +417,7 @@ pub(crate) unsafe fn sift_r3_bld_publish_dir(
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     let res = (|| -> Result<(), SiftError> {
-        let no_roots = unsafe { crate::r3_col_ffi::shred_abi::sift_test_no_roots };
+        let no_roots = unsafe { crate::col::shred::abi::sift_test_no_roots };
         let roots_flag = if no_roots { 0 } else { SIFT_SEG_ROOTS };
         for i in 0..nsegs as usize {
             // SAFETY: `i < nsegs`.

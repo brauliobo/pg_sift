@@ -7,9 +7,8 @@ use crate::guard::host_try;
 use core::cell::RefCell;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
-use core::ptr;
-use core::slice;
 use core::sync::atomic::{AtomicU64, Ordering};
+use core::{ptr, slice};
 use sift_abi::pg::INVALID_OID;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
@@ -69,7 +68,7 @@ pub struct CKeystoreNeed {
     pub _pad: i16,
 }
 
-use crate::r3_col_ffi::ks_host::{
+use crate::col::ks_host::{
     sift_ks_check_interrupts_try, sift_ks_collect_all_drop_heaps_try, sift_ks_current_subxid,
     sift_ks_drop_file_close, sift_ks_drop_file_open_try, sift_ks_drop_file_read_try,
     sift_ks_drop_file_write_try, sift_ks_drop_page_events, sift_ks_drop_unused_for_heap_try,
@@ -359,8 +358,7 @@ thread_local! {
     static REL_STATE: RefCell<RelBackendState> = RefCell::new(RelBackendState::default());
 }
 
-use crate::abi::consts::SUBXACT_EVENT_ABORT_SUB;
-use crate::abi::consts::SUBXACT_EVENT_COMMIT_SUB;
+use crate::abi::consts::{SUBXACT_EVENT_ABORT_SUB, SUBXACT_EVENT_COMMIT_SUB};
 
 /// Subtransaction callback for `sift_keystore_init` (`drop_subxact`).
 #[unsafe(no_mangle)]

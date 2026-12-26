@@ -8,11 +8,9 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_shm::RelFileLocator;
 use sift_table_f2::lock::{RowLockEntry, RowLockKey};
 
-use crate::table::common::CSiftHoldOutside;
-use crate::table::common::CSiftMxMembers;
-use crate::table::common::CSiftRowLockPeek;
-use crate::table::common::CSiftTouched;
-use crate::table::common::CSiftXidAsk;
+use crate::table::common::{
+    CSiftHoldOutside, CSiftMxMembers, CSiftRowLockPeek, CSiftTouched, CSiftXidAsk,
+};
 use crate::table::common::{rs_out, rs_void};
 use crate::table::lock::mxid::{
     sift_rs_ask_running, sift_rs_hold_add, sift_rs_hold_ask, sift_rs_hold_conflict,
@@ -331,8 +329,7 @@ use crate::table::lock::touched::{
     sift_touched_count, sift_touched_key, sift_touched_staged_count, sift_touched_trim,
 };
 
-use crate::table::common::LW_EXCLUSIVE;
-use crate::table::common::LW_SHARED;
+use crate::table::common::{LW_EXCLUSIVE, LW_SHARED};
 
 /// Direct C-ABI entrypoint `sift_tbl_rowlock_spec_done`.
 ///

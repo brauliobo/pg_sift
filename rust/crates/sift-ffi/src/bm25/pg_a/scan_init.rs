@@ -31,8 +31,8 @@ use crate::bm25::seg_abi::{
 };
 use crate::bm25::seg_api::{sift_seg_attr_ncols, sift_seg_block_attr, sift_seg_docs};
 use crate::bm25::seg_live_api::sift_seg_page_live;
-use crate::r3_core_ffi::crt::runtime_ext::sift_mem_allocset_create;
-use crate::r3_core_ffi::reader::sift_sr_release;
+use crate::sys::crt::host::runtime_ext::sift_mem_allocset_create;
+use crate::sys::crt::reader::sift_sr_release;
 
 unsafe extern "C" {
     pub(crate) fn bm25a_csc_ranked_vis(h: *mut c_void, tid: *mut CItemPointerData) -> bool;

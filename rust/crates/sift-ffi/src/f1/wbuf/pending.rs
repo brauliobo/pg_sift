@@ -4,14 +4,12 @@ use crate::guard::host_try;
 use core::cell::RefCell;
 use core::ffi::{c_int, c_void};
 use core::ptr;
-use sift_abi::ffi::CItemPointerData;
-use sift_abi::ffi::CRelFileLocator;
+use sift_abi::ffi::{CItemPointerData, CRelFileLocator};
 use sift_abi::pg::BLCKSZ;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::am_table_ffi::col_api::SiftColSchema;
 use crate::f1::abi::ws::r3_a_rel_oid;
 use crate::f1::core::batch::SiftColRowC;
 use crate::f1::wbuf::core_wbuf::{
@@ -29,6 +27,7 @@ use crate::f1::wbuf::{
     r3_b_seal_limit_try, recsize, wbuf_hs, wbuf_rec_flags, wbuf_room,
 };
 use crate::ffi_guard;
+use crate::table::col::api::SiftColSchema;
 
 const PEND_SLOTS: usize = 8;
 const PEND_HEAD: usize = size_of::<CItemPointerData>() + size_of::<u32>();
@@ -321,7 +320,7 @@ unsafe fn pend_flush_slot(index: *mut c_void, slot_idx: usize) -> Result<bool, S
         };
         // SAFETY: queries remaining bytes on locked `tailbuf`.
         let mut room = unsafe { r3_b_pend_page_room(tailbuf) } & !3usize;
-        let has_keys = h.format >= SIFT_COL_FORMAT_WBUFKEY;
+        let has_keys = h.format >= SIFT_COL_FORMAT_WBUFKEY as u16;
         if recsize(first.len) > room {
             let mut key = WbufKeyC {
                 leaf: -1,

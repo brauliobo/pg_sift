@@ -9,6 +9,13 @@ use core::sync::atomic::Ordering;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
+use crate::bm25::SiftSegEntry;
+use crate::col::pg_prim::{
+    CpgCall, cpg_call, sift_cpg_dir_free, sift_cpg_dir_read, sift_cpg_log_maint,
+    sift_cpg_mcxt_create, sift_cpg_mcxt_current, sift_cpg_mcxt_switch, sift_cpg_mem_budget,
+    sift_cpg_now_ts, sift_cpg_rel_oid, sift_cpg_wt_begin, sift_cpg_wt_expect, sift_cpg_wt_finish,
+    sift_host_pg_mcxt_delete,
+};
 use crate::f1::abi::bm::SIFT_SEG_IMMUTABLE;
 use crate::f1::core::SiftColBatchC;
 use crate::f1::core::batch::{SiftColRowRefC, sift_cbatch_create};
@@ -38,14 +45,7 @@ use crate::f1::scope::fill_expand::sift_rs_scope_fill_expand;
 use crate::f1::seg_write::finish::sift_rs_colw_finish;
 use crate::f1::seg_write::types::{ColSegWriter, sift_colw_rows, sift_colw_set_index_rows};
 use crate::f1::seg_write::{sift_rs_colw_set_keyed, sift_rs_colw_set_preagg};
-use crate::flip1_bm25::SiftSegEntry;
 use crate::guard::host_try;
-use crate::r3_col_ffi::pg_prim::{
-    CpgCall, cpg_call, sift_cpg_dir_free, sift_cpg_dir_read, sift_cpg_log_maint,
-    sift_cpg_mcxt_create, sift_cpg_mcxt_current, sift_cpg_mcxt_switch, sift_cpg_mem_budget,
-    sift_cpg_now_ts, sift_cpg_rel_oid, sift_cpg_wt_begin, sift_cpg_wt_expect, sift_cpg_wt_finish,
-    sift_host_pg_mcxt_delete,
-};
 
 use crate::f1::build::pg_choices_par::sift_colb_peak_note;
 

@@ -14,12 +14,12 @@ use crate::f2d_storage_ffi::f2_root_scan_ffi::locate::CSiftF2Loc;
 use crate::f2d_storage_ffi::pg_prims::sift_r3_del_manifest_find_entry_try;
 use crate::guard::host_try;
 use crate::r3_aex_ffi::sift_host_mcxt_register_cb;
-use crate::r3_csys_ffi::shm_dsmreg::{sift_rs_dsm_find_build, sift_rs_dsm_try};
+use crate::sys::csys::shm_dsmreg::{sift_rs_dsm_find_build, sift_rs_dsm_try};
 use crate::table::common::INVALID_BLOCK_NUMBER;
 use crate::table::f2::dml::sift_rs_tbl_f2_tid_next;
 use crate::table::f2::gcache_fb::sift_rs_f2_locate_cached_read;
 
-use crate::r3_core_ffi::core_vis_dsm_ops::dsm_host_code_id as sift_dsm_host_code_id;
+use crate::sys::crt::vis_dsm_ops::dsm_host_code_id as sift_dsm_host_code_id;
 
 use super::{
     CSiftF2PgIo, cd_op, d_op, sift_f2_pg_gc_op_try, sift_f2_pg_rel_info, sift_f2_pg_ser_op_try,

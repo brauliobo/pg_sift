@@ -8,9 +8,9 @@ use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 
 use crate::bm25::host::{r3_host_alloc, r3_host_mcxt_current, r3_host_pfree, set_err};
+use crate::bm25::query_api::check_r3;
 use crate::bm25::rank_abi::CSiftParHit;
-use crate::bm25_engine::query_api::check_r3;
-use crate::tbc_rest_ffi::bm25_eval_par::{
+use crate::sys::shm::bm25_eval_par::{
     sift_rs_par_cas_claim, sift_rs_par_estimate, sift_rs_par_morsel_size, sift_rs_par_next_range,
     sift_rs_par_next_task, sift_rs_par_next_units, sift_rs_par_units_claimed,
 };
@@ -423,17 +423,14 @@ pub(crate) unsafe fn par_collect_status(
             total += nh;
         }
         let mut raw: *mut c_void = ptr::null_mut();
-        let st = r3_host_alloc(
+        crate::try_status!(r3_host_alloc(
             r3_host_mcxt_current(),
             (total.max(1) as usize) * size_of::<CSiftParHit>(),
             false,
             true,
             &mut raw,
             eb,
-        );
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        ));
         let all = raw.cast::<CSiftParHit>();
         let mut off: i64 = 0;
         for i in 0..natt {
@@ -484,15 +481,12 @@ pub(crate) unsafe fn par_stream_finish_status(
             return SiftStatus::Ok;
         }
         let mut buf: *mut CSiftParHit = ptr::null_mut();
-        let st = r3_par_stream_alloc_slot_try(
+        crate::try_status!(r3_par_stream_alloc_slot_try(
             par,
             SIFT_PAR_STREAM_CHUNK * size_of::<CSiftParHit>(),
             &mut buf,
             eb,
-        );
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        ));
         let sh = (*par).sh;
         let slot = (*par).slot;
         loop {
@@ -666,17 +660,14 @@ pub(crate) unsafe fn par_merge_stream_status(
         let natt = r3_par_nattached((*par).sh).max(0) as usize;
         let mut self_buf_raw: *mut c_void = ptr::null_mut();
         if self_next.is_some() {
-            let st = r3_host_alloc(
+            crate::try_status!(r3_host_alloc(
                 r3_host_mcxt_current(),
                 SIFT_PAR_STREAM_CHUNK * size_of::<CSiftParHit>(),
                 false,
                 false,
                 &mut self_buf_raw,
                 eb,
-            );
-            if st != SiftStatus::Ok {
-                return st;
-            }
+            ));
         }
         let self_buf = self_buf_raw.cast::<CSiftParHit>();
         let mut srcs: Vec<ParMergeSrc> = Vec::with_capacity(natt);

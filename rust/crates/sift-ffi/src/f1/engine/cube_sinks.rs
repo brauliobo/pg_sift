@@ -21,7 +21,7 @@ use crate::f1::engine::preagg_orch::{
     AggAccC, SiftF1PredC, SiftSrcHistC, SiftSrcRollupC, SiftStrViewC, sift_rs_eng_rollup_put,
     sift_rs_f1_hist_merge_dist, sift_rs_f1_pred_verdict, sift_rs_f1_rollup_kept,
 };
-use crate::f1::root::scan_sample_ffi::{SiftRollupCoverDescC, sift_rs_eng_rollup_covers};
+use crate::f1::root::scan_sample_exports::{SiftRollupCoverDescC, sift_rs_eng_rollup_covers};
 use crate::guard::host_try;
 
 pub(super) struct SegCountState {

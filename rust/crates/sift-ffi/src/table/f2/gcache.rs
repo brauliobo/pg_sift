@@ -1,11 +1,11 @@
 //! Live C-ABI cutover for `src/table/f2/gcache.c`,
 //! backed by `#![forbid(unsafe_code)]` `sift_table_am::gcache`.
 
-use crate::r3_core_ffi::cachebudget_evict::{sift_cache_limit_bytes, sift_cache_scan_bytes};
-pub(crate) use crate::r3_core_ffi::crt::cache_prog::{
+use crate::r3_f2_gp_ffi::gbuf_ffi::gbuf::sift_f2_gbuf_ref;
+use crate::sys::crt::cachebudget_evict::{sift_cache_limit_bytes, sift_cache_scan_bytes};
+pub(crate) use crate::sys::crt::host::cache_prog::{
     sift_cache_commit, sift_cache_free, sift_cache_room,
 };
-use crate::r3_f2_gp_ffi::gbuf_ffi::gbuf::sift_f2_gbuf_ref;
 use crate::table::common::sift_f2_inval_hits;
 use core::cell::RefCell;
 use core::ffi::{c_char, c_void};

@@ -9,7 +9,6 @@ use sift_abi::ffi::CItemPointerData;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::am_table_ffi::col_api::SiftColDef;
 use crate::f1::abi::pg_req::{SiftF1APgReq, pg_rs_call};
 use crate::f1::abi::ws::{SiftColSelC, SiftColUnitC, SiftColVecC};
 use crate::f1::amscan::amscan_core::{
@@ -40,10 +39,11 @@ use crate::f1::store::eng_tbl::sift_col_key_range;
 use crate::f1::tomb::entry::sift_tomb_find;
 use crate::f1::tomb::runtime::sift_tomb_empty;
 use crate::f1::track::track::sift_rs_col_track_own;
-use crate::flip7_core_root::col_types::{sift_col_key_numeric, sift_col_nan_numeric};
 use crate::r3_ajsp_ffi::quar_orch::sift_index_known_out;
-use crate::r3_core_ffi::errctx_extlock::{CErrCtx, sift_errctx_pop, sift_errctx_push};
-use crate::r3_tbl2_ffi::col_am_preds::sift_col_preds_keep;
+use crate::sys::crt::errctx_extlock::{CErrCtx, sift_errctx_pop, sift_errctx_push};
+use crate::sys::root::col::types::{sift_col_key_numeric, sift_col_nan_numeric};
+use crate::table::col::api::SiftColDef;
+use crate::table::col_am::preds::sift_col_preds_keep;
 
 use sift_abi::col::{
     SIFT_COLD_LOSSY, SIFT_COLS_INT, SIFT_COLS_STR, SIFT_COLT_BOOL, SIFT_COLT_DATE,
@@ -545,7 +545,7 @@ unsafe fn am_fast_init(scan: *mut c_void) -> Result<(), SiftError> {
     let (so, idx, _, desc, _, _, _, _) = unsafe { scan_fields(scan) };
     let old = unsafe { mcxt_switch((*so).cxt) };
     let body = (|| -> Result<(), SiftError> {
-        let mut vals = [0usize; INDEX_MAX_KEYS];
+        let vals = [0usize; INDEX_MAX_KEYS];
         let mut chk = [0usize; INDEX_MAX_KEYS];
         let mut nulls = [true; INDEX_MAX_KEYS];
         // SAFETY: `so` is valid; initializes fast-path IndexTuple template in `so->cxt`.

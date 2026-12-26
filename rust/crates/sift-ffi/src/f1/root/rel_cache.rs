@@ -10,7 +10,7 @@ use std::collections::HashMap;
 use sift_abi::HostMemCtx;
 use sift_host::SiftError;
 
-use crate::am_table_ffi::col_api::SiftColSchema;
+use crate::bm25::SiftSegEntry;
 use crate::f1::abi::bm::SIFT_SEG_IMMUTABLE;
 use crate::f1::abi::pg_req::SiftF1APgReq;
 use crate::f1::pagg::types::{SiftCPaggCensusC, SiftCPaggSpecC};
@@ -24,11 +24,13 @@ use crate::f1::root::a3_rel_am::{
 };
 use crate::f1::root::am::{am_leaf_plan, sift_col_format_minor};
 use crate::f1::seg::SiftColLeafStatsC;
-use crate::f1::seg::pagg_super_ffi::{sift_rs_cseg_super_rollups, sift_rs_cseg_super_sets_count};
+use crate::f1::seg::pagg_super_exports::{
+    sift_rs_cseg_super_rollups, sift_rs_cseg_super_sets_count,
+};
 use crate::f1::seg::prune::{sift_rs_cseg_pre_census, sift_rs_cseg_zone_sample};
 use crate::f1::seg::seg_core::{cseg_close_impl, cseg_open_impl};
 use crate::f1::seg::zone_prune::sift_rs_cseg_leaf_stats;
-use crate::flip1_bm25::SiftSegEntry;
+use crate::table::col::api::SiftColSchema;
 
 use crate::abi::consts::SIFT_SEG_SCOPE;
 use crate::f1::maint::merge_exec::SIFT_SEG_ROOTS;
@@ -404,7 +406,7 @@ pub(crate) fn leaf_cache_entry(
             unsafe { dir_version(index)? }
         };
         if e_dirver == dirver {
-            let tick = crate::r3_core_ffi::cachebudget_evict::sift_cache_tick();
+            let tick = crate::sys::crt::cachebudget_evict::sift_cache_tick();
             if let Some(ptrs) = with_cache_state(|st| {
                 st.entries
                     .get_mut(&key)
@@ -474,7 +476,7 @@ pub(crate) fn leaf_cache_entry(
                 .is_some_and(|e| e.stamp == stamp && e.ncols == ncols)
         });
         if stamp_hit {
-            let tick = crate::r3_core_ffi::cachebudget_evict::sift_cache_tick();
+            let tick = crate::sys::crt::cachebudget_evict::sift_cache_tick();
             if let Some(ptrs) = with_cache_state(|st| {
                 st.entries
                     .get_mut(&key)
@@ -518,16 +520,16 @@ pub(crate) fn leaf_cache_entry(
                 + SIFT_COL_ZONE_SAMPLE as usize * 2 * size_of::<i64>());
         let mut _ok = false;
         crate::guard::host_try(|eb_r| unsafe {
-            crate::r3_core_ffi::cachebudget_evict::sift_rs_r3_cache_room(est_bytes, &mut _ok, eb_r)
+            crate::sys::crt::cachebudget_evict::sift_rs_r3_cache_room(est_bytes, &mut _ok, eb_r)
         })?;
         crate::guard::host_try(|eb_a| unsafe {
-            crate::r3_core_ffi::cachebudget_ops::sift_rs_r3_cache_adopt_in(
+            crate::sys::crt::cachebudget_ops::sift_rs_r3_cache_adopt_in(
                 cx.cast(),
                 ptr::null_mut(),
                 eb_a,
             )
         })?;
-        let tick = crate::r3_core_ffi::cachebudget_evict::sift_cache_tick();
+        let tick = crate::sys::crt::cachebudget_evict::sift_cache_tick();
         let entry = LeafEntry {
             _index: key,
             stamp,

@@ -6,18 +6,18 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 
 use crate::abi::consts::ACCESS_SHARE_LOCK;
 
-use crate::f1::seg::{SiftColSegmentC, SiftLiveAuditC, SiftLiveUnitC};
+use crate::f1::seg::SiftColSegmentC;
 
 pub(crate) use crate::f1::core::chunk_dec::sift_rs_cchunk_decode as sift_r3_cchunk_decode;
 pub(crate) use crate::f1::core::unit_read::sift_rs_cunit_chunk as sift_r3_cunit_chunk;
 pub(crate) use crate::f1::ks::run::{
     sift_rs_ks_close as sift_r3_keystore_close, sift_rs_ks_string as sift_r3_keystore_string,
 };
-pub(crate) use crate::f1::seg::dict_ffi::{
+pub(crate) use crate::f1::seg::dict_exports::{
     sift_rs_cseg_dict as sift_r3_cseg_dict, sift_rs_cseg_dict_get as sift_r3_cseg_dict_get,
     sift_rs_seg_dict_look as sift_r3_seg_dict_look,
 };
-pub(crate) use crate::f1::seg::gorder_core_ffi::{
+pub(crate) use crate::f1::seg::gorder_core_exports::{
     sift_rs_cseg_gorder_chunk as sift_r3_cseg_gorder_chunk,
     sift_rs_cseg_gorder_group_at as sift_r3_cseg_gorder_group_at,
     sift_rs_cseg_gorder_ngroups as sift_r3_cseg_gorder_ngroups,
@@ -36,7 +36,7 @@ pub(crate) use crate::f1::seg::pagg::{
     sift_rs_seg_pagg_header as sift_r3_seg_pagg_header,
     sift_rs_seg_unit_blob as sift_r3_seg_unit_blob,
 };
-pub(crate) use crate::f1::seg::pagg_super_ffi::{
+pub(crate) use crate::f1::seg::pagg_super_exports::{
     sift_rs_cseg_super_agg as sift_r3_cseg_super_agg,
     sift_rs_cseg_super_range as sift_r3_cseg_super_range,
     sift_rs_cseg_unit_pagemasks as sift_r3_cseg_unit_pagemasks,
@@ -46,7 +46,7 @@ pub(crate) use crate::f1::seg::points::{
     sift_rs_seg_point_list_read as sift_r3_seg_point_list_read,
     sift_rs_seg_tid_slot_read as sift_r3_seg_tid_slot_read,
 };
-pub(crate) use crate::f1::seg::seg_core_ffi::{
+pub(crate) use crate::f1::seg::seg_core_exports::{
     sift_rs_cseg_live as sift_r3_cseg_live, sift_rs_cseg_unit as sift_r3_cseg_unit,
     sift_rs_cseg_unit_fill as sift_r3_cseg_unit_fill,
     sift_rs_cseg_unit_head as sift_r3_cseg_unit_head, sift_rs_seg_read as sift_r3_seg_read,
@@ -145,24 +145,18 @@ pub unsafe fn sift_r3_cseg_super_meta(
     keyed: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    use super::pagg_super_ffi::{
+    use super::pagg_super_exports::{
         sift_rs_cseg_super_count, sift_rs_cseg_super_fan, sift_rs_cseg_super_keyed,
     };
     // SAFETY: caller guarantees valid `seg` and non-null output pointers.
     unsafe {
-        let st = sift_rs_cseg_super_fan(seg, fan, err);
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        crate::try_status!(sift_rs_cseg_super_fan(seg, fan, err));
         if *fan == 0 {
             *count = 0;
             *keyed = false;
             return SiftStatus::Ok;
         }
-        let st = sift_rs_cseg_super_count(seg, count, err);
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        crate::try_status!(sift_rs_cseg_super_count(seg, count, err));
         sift_rs_cseg_super_keyed(seg, keyed, err)
     }
 }
@@ -178,7 +172,7 @@ pub unsafe fn sift_r3_cseg_super_blob(
     out: *mut *const u8,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    use super::pagg_super_ffi::{
+    use super::pagg_super_exports::{
         sift_rs_cseg_super_cube, sift_rs_cseg_super_days, sift_rs_cseg_super_extra,
         sift_rs_cseg_super_rollup, sift_rs_cseg_super_sets,
     };
@@ -205,19 +199,13 @@ pub unsafe fn sift_r3_cseg_super_flags(
     dset_mask: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    use super::pagg_super_ffi::{
+    use super::pagg_super_exports::{
         sift_rs_cseg_super_dset_mask, sift_rs_cseg_super_has_rollup, sift_rs_cseg_super_has_sets,
     };
     // SAFETY: caller guarantees valid `seg` and non-null output pointers.
     unsafe {
-        let st = sift_rs_cseg_super_has_rollup(seg, k, has_rollup, err);
-        if st != SiftStatus::Ok {
-            return st;
-        }
-        let st = sift_rs_cseg_super_has_sets(seg, k, has_sets, err);
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        crate::try_status!(sift_rs_cseg_super_has_rollup(seg, k, has_rollup, err));
+        crate::try_status!(sift_rs_cseg_super_has_sets(seg, k, has_sets, err));
         sift_rs_cseg_super_dset_mask(seg, k, dset_mask, err)
     }
 }

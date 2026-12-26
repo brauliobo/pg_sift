@@ -34,9 +34,9 @@ use crate::f1::scan::read::ops::sift_col_unit_ref;
 use crate::f1::scan::source::ops::sift_col_sel_idx;
 use crate::f1::store::types::CSiftSegEntry;
 use crate::f1::tomb::entry::sift_tomb_any;
-use crate::r3_core_ffi::memtrack::sift_mem_budget_bytes;
-use crate::r3_tbl2_ffi::tbl_leaf::{Q_REL_OID, tbl_q};
-use crate::r3_tbl2_ffi::{R3_ERR_SERIALIZATION_FAILURE, raise_pg_err};
+use crate::sys::crt::memtrack::sift_mem_budget_bytes;
+use crate::table::common::{R3_ERR_SERIALIZATION_FAILURE, raise_pg_err};
+use crate::table::f2::leaf::{Q_REL_OID, tbl_q};
 
 const SB_KEYS: u64 = (SIFT_SB_PAGES as u64) << 16;
 

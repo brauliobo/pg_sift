@@ -3,8 +3,7 @@
 //! backed by `#![forbid(unsafe_code)]` `sift_bm25::bitmap`.
 
 use core::ffi::{c_char, c_int};
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_bm25::bitmap::{
     BlobKind, EncodeOpts, check_blob_cstr, encode_blob, encode_blob_size, tf_quant, w_for,

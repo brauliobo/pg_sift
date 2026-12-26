@@ -14,11 +14,10 @@ pub(crate) use crate::f1::store::shims::{
     sift_f1s_store_truncate_try, sift_f1s_test_space_error_try, sift_f1s_unlock_rel,
     sift_store_space_exclusive,
 };
-pub(crate) use crate::maint_pg_ffi::vacuum::sift_vacuum_rewrite_cap;
+pub(crate) use crate::sys::maint::vacuum::sift_vacuum_rewrite_cap;
 use core::cell::Cell;
 use core::ffi::{c_char, c_void};
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f1_store::dir_substrate::space::{TRUNCATE_FRACTION, TRUNCATE_MIN_BLOCKS, space_worth};
@@ -31,8 +30,7 @@ use crate::f1::store::relocate::RsShrinkLayout;
 use crate::f1::store::shrink_layout::{
     sift_rs_f1_shrink_layout, sift_store_shrink_fits, sift_store_shrink_layout_free,
 };
-use crate::f1::store::types::CSiftExtent;
-use crate::f1::store::types::CSiftSegEntry;
+use crate::f1::store::types::{CSiftExtent, CSiftSegEntry};
 
 const SPACE_MIN_RUN: u32 = 16;
 const SPACE_SMALL_RUN_FRACTION: i64 = 5;
@@ -40,12 +38,9 @@ pub(crate) const SPACE_ROUNDS: usize = 64;
 pub(crate) const SPACE_QUANTUM: u64 = 16 << 20;
 pub(crate) const SHRINK_SHARE: u64 = 4;
 const SPACE_CHAIN_SPARE: u32 = 3;
-use crate::f1::consts::SIFT_SHRINK_LOCK;
-use crate::f1::consts::SIFT_TBL_SEG_TOMB;
 pub(crate) use crate::f1::consts::SKIP_FALLBACK;
-use crate::f1::consts::SKIP_LOCK;
-use crate::f1::consts::SKIP_SNAPSHOT;
-use crate::f1::consts::SKIP_STANDBY;
+use crate::f1::consts::{SIFT_SHRINK_LOCK, SIFT_TBL_SEG_TOMB};
+use crate::f1::consts::{SKIP_LOCK, SKIP_SNAPSHOT, SKIP_STANDBY};
 pub(crate) use crate::sys::csys::sql_api::SIFT_SHRINK_OPEN;
 
 thread_local! {
@@ -91,10 +86,7 @@ unsafe fn sift_free_profile_free(fp: *mut c_void) {
     unsafe { crate::f1::core::freelist_profile::sift_free_profile_free(fp.cast()) }
 }
 
-unsafe extern "C" {
-
-    pub(crate) fn sift_xid_unassignable() -> bool;
-}
+use crate::pg::externs::sift_xid_unassignable;
 
 use crate::abi::consts::EXCLUSIVE_LOCK;
 
@@ -109,8 +101,7 @@ pub(crate) fn worth(blocks: i64, nblocks: u32) -> bool {
 
 #[inline]
 fn cut_what(rel: *mut c_void) -> *const c_char {
-    // SAFETY: inspects relation kind.
-    if unsafe { sift_f1s_rel_is_index(rel) } {
+    if sift_f1s_rel_is_index(rel) {
         c"index".as_ptr()
     } else {
         c"table".as_ptr()
@@ -118,8 +109,7 @@ fn cut_what(rel: *mut c_void) -> *const c_char {
 }
 
 pub(crate) fn online_cut_wanted(rel: *mut c_void) -> bool {
-    // SAFETY: checks online fallback eligibility and standby streaming.
-    unsafe {
+    {
         sift_f1s_online_fallback_possible(rel)
             && (CUT_FALLBACK.with(Cell::get) || sift_f1s_standby_streams())
     }
@@ -134,10 +124,8 @@ pub(crate) fn cut_skipped(
     waited: i32,
     more: i64,
 ) {
-    // SAFETY: formats and logs INFO/LOG message via PG `ereport`.
-    let lvl = unsafe { sift_f1s_skip_level(elevel) };
-    // SAFETY: reports skipped cut.
-    let res = unsafe { sift_f1s_say_skipped(rel, what, lvl, why, blocks, waited, more) };
+    let lvl = sift_f1s_skip_level(elevel);
+    let res = sift_f1s_say_skipped(rel, what, lvl, why, blocks, waited, more);
     CUT_WHY.with(|c| c.set(res));
 }
 
@@ -160,10 +148,7 @@ pub(crate) fn free_stats(rel: *mut c_void) -> Result<CFreeStats, SiftError> {
 }
 
 pub(crate) fn note_shrink(rel: *mut c_void, why: u16, shrunk: bool) -> Result<(), SiftError> {
-    crate::guard::host_try(|eb| {
-        // SAFETY: updates metapage shrink status under SIFT_HOST_TRY.
-        unsafe { sift_f1s_note_shrink_try(rel, why, shrunk, eb) }
-    })?;
+    crate::guard::host_try(|eb| sift_f1s_note_shrink_try(rel, why, shrunk, eb))?;
     Ok(())
 }
 
@@ -194,8 +179,7 @@ pub(crate) fn lock_for_cut(
         return Ok(0);
     }
     if mode == 0 {
-        // SAFETY: checks online fallback eligibility.
-        if unsafe { sift_f1s_online_fallback_possible(rel) } {
+        if sift_f1s_online_fallback_possible(rel) {
             CUT_BUSY.with(|c| c.set(true));
             CUT_BUSY_MS.with(|c| c.set(waited));
             CUT_WHY.with(|c| c.set(SIFT_SHRINK_LOCK));
@@ -238,8 +222,7 @@ pub(crate) fn online_cut(index: *mut c_void, elevel: i32) -> Result<u32, SiftErr
                 let mut eb3 = SiftErrBuf::zeroed();
                 // SAFETY: truncates file under `ExclusiveLock`.
                 let st3 = unsafe { sift_f1s_store_truncate_try(index, &mut freed, &mut eb3) };
-                // SAFETY: always releases `ExclusiveLock`.
-                unsafe { sift_f1s_unlock_rel(index, EXCLUSIVE_LOCK) };
+                sift_f1s_unlock_rel(index, EXCLUSIVE_LOCK);
                 if st3 != SiftStatus::Ok {
                     return Err(err_from_buf(st3, &eb3));
                 }
@@ -276,8 +259,7 @@ pub(crate) fn online_cut(index: *mut c_void, elevel: i32) -> Result<u32, SiftErr
     let freed = res?;
     note_shrink(index, CUT_WHY.with(Cell::get), freed > 0)?;
     if freed > 0 {
-        // SAFETY: logs truncation line.
-        unsafe { sift_cut_say_truncated(index, c"index".as_ptr(), elevel, freed, true) };
+        sift_cut_say_truncated(index, c"index".as_ptr(), elevel, freed, true);
     }
     Ok(freed)
 }
@@ -563,8 +545,7 @@ fn space_relocate(
             }
             budget = budget.saturating_sub(written);
             SPACE_COPIED.with(|c| c.set(c.get() + written));
-            // SAFETY: test crash point 4.
-            unsafe { sift_f1s_space_test_point(4) };
+            sift_f1s_space_test_point(4);
             continue;
         }
         for target in ssegs.iter().take(n) {
@@ -607,18 +588,13 @@ fn space_relocate(
             }
             if e.kind == SiftSegKind::WbufOpen as u8 && (e.flags & SIFT_TBL_SEG_TOMB) == 0 {
                 crate::guard::host_try(|eb4| {
-                    // SAFETY: checks `sift_test_space_error` fault injection under SIFT_HOST_TRY.
-                    unsafe { sift_f1s_test_space_error_try(e.header_blk, new_hdr, eb4) }
+                    sift_f1s_test_space_error_try(e.header_blk, new_hdr, eb4)
                 })?;
             }
-            // SAFETY: test crash point 2.
-            unsafe { sift_f1s_space_test_point(2) };
+            sift_f1s_space_test_point(2);
             budget = budget.saturating_sub(written);
             SPACE_COPIED.with(|c| c.set(c.get() + written));
-            crate::guard::host_try(|eb5| {
-                // SAFETY: checks interrupts under SIFT_HOST_TRY.
-                unsafe { sift_f1s_check_interrupts_try(eb5) }
-            })?;
+            crate::guard::host_try(|eb5| sift_f1s_check_interrupts_try(eb5))?;
         }
     }
     Ok(())
@@ -673,16 +649,14 @@ pub(crate) fn cut_locked(
         note_shrink(rel, CUT_WHY.with(Cell::get), false)?;
         return Ok(0);
     }
-    // SAFETY: enables space_exclusive under exclusive relation lock.
-    unsafe { sift_store_space_exclusive(rel, true) };
+    sift_store_space_exclusive(rel, true);
     let res = (|| -> Result<u32, SiftError> {
         if budget > 0 {
             crate::guard::host_try(|eb| {
                 // SAFETY: recycles freelist under SIFT_HOST_TRY.
                 unsafe { sift_f1s_recycle_try(rel, eb) }
             })?;
-            // SAFETY: test crash point 1.
-            unsafe { sift_f1s_space_test_point(1) };
+            sift_f1s_space_test_point(1);
             space_relocate(rel, budget, relocate_page)?;
             let cmoved = space_chain(rel)?;
             SPACE_COPIED.with(|c| c.set(c.get() + cmoved));
@@ -694,16 +668,14 @@ pub(crate) fn cut_locked(
         })?;
         Ok(freed)
     })();
-    // SAFETY: always clears space_exclusive and unlocks relation.
-    unsafe {
+    {
         sift_store_space_exclusive(rel, false);
         sift_f1s_unlock_rel(rel, held);
     }
     let freed = res?;
     note_shrink(rel, SIFT_SHRINK_OPEN, freed > 0)?;
     if freed > 0 {
-        // SAFETY: logs truncation line.
-        unsafe { sift_cut_say_truncated(rel, what, elevel, freed, false) };
+        sift_cut_say_truncated(rel, what, elevel, freed, false);
     }
     Ok(freed)
 }

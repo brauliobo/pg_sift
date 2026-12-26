@@ -8,19 +8,11 @@ use crate::guard::opt_slice;
 use core::cell::RefCell;
 use core::ffi::{c_int, c_void};
 use sift_abi::format::SIFT_BOUND_COMPS;
-use sift_abi::format::SIFT_BOUND_PAYLOAD;
 use std::sync::Mutex;
 
 use sift_f1_store::wire::SiftBound;
 
-/// C-ABI mirror of `SiftBound` (`src/core/range.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftBoundC {
-    pub len: u8,
-    pub ncomp: u8,
-    pub bytes: [u8; SIFT_BOUND_PAYLOAD],
-}
+pub use crate::f1::core::order_bound::SiftBoundC;
 
 impl From<SiftBound> for SiftBoundC {
     #[inline]

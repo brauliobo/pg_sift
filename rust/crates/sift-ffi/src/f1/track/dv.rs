@@ -8,14 +8,14 @@ use core::sync::atomic::{AtomicI64, Ordering};
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::am_table_ffi::host_helpers::{host_alloc, host_realloc};
+use crate::bm25::SiftSegEntry;
 use crate::f1::abi::bm::{SIFT_SEG_IMMUTABLE, SIFT_SEG_SCOPE, SiftMemTrackerC};
 use crate::f1::common::check_host_st;
 use crate::f1::seg::SiftColSegmentC;
 use crate::f1::seg::maint::sift_rs_cseg_find_live;
 use crate::f1::seg::seg_core::{cseg_close_impl, cseg_open_impl};
 use crate::f1::track::{SIFT_COL_FORMAT_TOMBDV, SIFT_TOMB_DELETE, SiftTombC, TrackSegInfoC};
-use crate::flip1_bm25::SiftSegEntry;
+use crate::table::host_helpers::{host_alloc, host_realloc};
 
 const DV_ROW_INSTR: u64 = 31;
 const DV_GAIN_INSTR: u64 = 6200;
@@ -196,7 +196,7 @@ impl SiftColDeadRs {
                     xid: self.xid,
                     cid: self.cid,
                     succ: 0,
-                    kind: SIFT_TOMB_DELETE,
+                    kind: SIFT_TOMB_DELETE as u16,
                     flags: 0,
                     seq: 0,
                 };

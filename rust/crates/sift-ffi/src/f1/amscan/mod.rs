@@ -3,13 +3,13 @@
 use core::ffi::{c_char, c_int, c_void};
 use sift_abi::ffi::CItemPointerData;
 
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::HostMemCtx;
 
-use crate::am_table_ffi::col_api::SiftColDef;
-use crate::f1::abi::ws::{SiftColSelC, SiftColUnitC, SiftColVecC};
+use crate::f1::abi::ws::SiftColVecC;
 use crate::f1::core::ctest::SiftColPredC;
 use crate::f1::core::misc_state::SiftKeyRangeC;
 use crate::f1::scan::{SIFT_GORD_PIN_MAX, SiftCGOrdCutsC};
+use crate::table::col::api::SiftColDef;
 
 pub mod amscan_core;
 pub mod cost_ranges;
@@ -23,7 +23,6 @@ pub mod pg_scan_itup;
 
 pub use crate::f1::consts::SIFT_CGORD_STR_MAX;
 pub const GORD_TREE_MIN: c_int = 4;
-pub const GORD_PEND_MAX: u32 = 1 << 20;
 pub use crate::f1::consts::INDEX_MAX_KEYS;
 pub const COL_LAZY_FIRST: u32 = 16;
 pub const COL_LAZY_MAX: u32 = 512;
@@ -206,16 +205,6 @@ pub struct ColScanOpaqueC {
     pub funit: bool,
     pub ord: *mut c_void,
     pub log: *mut c_void,
-}
-
-/// C-ABI mirror of `ColEstimate` (152 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct ColEstimateC {
-    pub ls: *const c_void,
-    pub z: *const c_void,
-    pub first: [c_int; INDEX_MAX_KEYS + 1],
-    pub nleaves: c_int,
 }
 
 #[inline]

@@ -7,10 +7,9 @@
 use core::cell::RefCell;
 use core::ffi::{c_int, c_void};
 use core::mem::{offset_of, size_of};
-use core::ptr;
-use core::slice;
-
+use core::{ptr, slice};
 use sift_f1_store::dir_substrate::wire::SIFT_BOUND_BYTES;
+
 use sift_table_am::vac_order::{VacPartMeta, order_vac_chunks};
 use sift_table_am::vm_plan::{
     SIFT_TBL_OFFMASK_WORDS, SIFT_VM_WORDS_PER_PAGE, VmGapRange, vm_compute_orphan_gaps,

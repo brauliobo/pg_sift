@@ -4,16 +4,10 @@
 
 use crate::col::gran::tramps_b::sift_chunk_validity_len;
 use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
-use core::slice;
-pub use sift_abi::agg::SIFT_CELL_F8;
-pub use sift_abi::agg::SIFT_CELL_INT;
-pub use sift_abi::agg::SIFT_CELL_STR;
+use core::{ptr, slice};
+pub use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR};
 use sift_abi::ffi::CRelFileLocator;
-use sift_abi::format::SIFT_CC_ALG_LZ4;
-use sift_abi::format::SIFT_PART_EXT_REMOTE;
-use sift_abi::format::SIFT_ZONE_HAS_NAN;
-use sift_abi::format::SIFT_ZONE_NONE;
+use sift_abi::format::{SIFT_CC_ALG_LZ4, SIFT_PART_EXT_REMOTE, SIFT_ZONE_HAS_NAN, SIFT_ZONE_NONE};
 
 use sift_abi::SiftErrBuf;
 use sift_gpu::{
@@ -48,8 +42,7 @@ use crate::abi::consts::SIFT_ENC_NONNULL_SPARSE;
 use crate::abi::consts::SIFT_ENC_NULL_SPARSE;
 #[allow(unused_imports)]
 use crate::abi::consts::SIFT_ENC_PART_DICT;
-use crate::col::common::SIFT_ENC_FRAMED;
-use crate::col::common::SIFT_ENC_MASK;
+use crate::col::common::{SIFT_ENC_FRAMED, SIFT_ENC_MASK};
 
 #[allow(unused_imports)]
 use crate::abi::consts::SIFT_CHUNK_ALL_NULL;

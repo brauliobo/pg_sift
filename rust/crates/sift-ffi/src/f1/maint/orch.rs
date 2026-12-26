@@ -10,8 +10,8 @@ use sift_abi::format::SIFT_SEG_IMMUTABLE;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::am_table_ffi::col_api::SiftColSchema;
-use crate::am_table_ffi::host_helpers::host_alloc;
+use crate::bm25::SiftSegEntry;
+use crate::col::pg_prim::sift_host_pg_mcxt_reset;
 use crate::f1::core::SiftColBatchC;
 use crate::f1::core::batch::{
     sift_cbatch_bytes, sift_cbatch_create, sift_cbatch_release, sift_cbatch_reset,
@@ -23,22 +23,18 @@ use crate::f1::maint::pick_orch::{RewriteViewC, sift_rs_maint_seg_key_range};
 use crate::f1::maint::{maint_part_kb, sift_rs_maint_is_partition};
 use crate::f1::root::verify_orch::SiftDirPartC;
 use crate::f1::seg::SiftColSegmentC;
-use crate::f1::seg::net_ffi::sift_rs_cseg_net_uncovered;
-use crate::f1::seg::seg_core_ffi::{sift_rs_cseg_close, sift_rs_cseg_open};
+use crate::f1::seg::net_exports::sift_rs_cseg_net_uncovered;
+use crate::f1::seg::seg_core_exports::{sift_rs_cseg_close, sift_rs_cseg_open};
 use crate::f1::wbuf::lookup::sift_rs_cwbuf_summary;
 use crate::ffi_guard;
-use crate::flip1_bm25::SiftSegEntry;
-use crate::flip7_core_root::range::{SiftBound, SiftRange, sift_range_apart};
 use crate::guard::host_try;
-use crate::r3_col_ffi::pg_prim::sift_host_pg_mcxt_reset;
+use crate::sys::root::range::{SiftBound, SiftRange, sift_range_apart};
+use crate::table::col::api::SiftColSchema;
+use crate::table::host_helpers::host_alloc;
 
 use crate::abi::consts::SIFT_SEG_SCOPE;
-use crate::bm25::consts::SIFT_SEG_DIRTY;
-use crate::bm25::consts::SIFT_SEG_WBUF_OPEN;
-use crate::f1::consts::MAINT_HALF;
-use crate::f1::consts::SIFT_SEG_BYKEY;
-use crate::f1::consts::SIFT_SEG_UNIT;
-use crate::f1::consts::SIFT_SEG_VERS;
+use crate::bm25::consts::{SIFT_SEG_DIRTY, SIFT_SEG_WBUF_OPEN};
+use crate::f1::consts::{MAINT_HALF, SIFT_SEG_BYKEY, SIFT_SEG_UNIT, SIFT_SEG_VERS};
 
 /// Rust-managed `MergeWindow` (replaces `merge_window.c`).
 #[derive(Debug)]
@@ -516,7 +512,7 @@ pub(crate) unsafe fn sift_rs_maint_view_match_parts(
             continue;
         }
         let dst = unsafe { vr.lo.add(vr.np as usize) };
-        if !unsafe { crate::flip7_core_root::range::sift_bound_unpack(pk.lo.as_ptr(), dst) } {
+        if !unsafe { crate::sys::root::range::sift_bound_unpack(pk.lo.as_ptr(), dst) } {
             if !bad_lineage_out.is_null() {
                 unsafe { *bad_lineage_out = pk.lineage };
             }

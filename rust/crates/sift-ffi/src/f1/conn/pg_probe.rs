@@ -9,6 +9,8 @@ use core::ptr;
 
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 
+use crate::bm25::SiftSegEntry;
+use crate::col::pg_prim::{CpgCall, sift_cpg_palloc};
 use crate::f1::abi::bm::{
     SIFT_CONN_MAX_CONNECTIONS, SIFT_SCOPE_JOURNALS, SiftColFillC, SiftConnStampC,
 };
@@ -20,10 +22,7 @@ use crate::f1::scope::SiftScopeStampsC;
 use crate::f1::scope::fill::{ScopeSrcC, SiftScopeFillHeadC};
 use crate::f1::seg::SiftColSegmentC;
 use crate::f1::store::store_ops::{CSiftDirSnapshot, dir_read_rs};
-use crate::flip1_bm25::SiftSegEntry;
-use crate::r3_col_ffi::pg_prim::CpgCall;
-use crate::r3_col_ffi::pg_prim::sift_cpg_palloc;
-use crate::r3_core_ffi::pg_rs_call;
+use crate::sys::crt::pg_rs_call;
 
 use sift_abi::pg::{INT2OID, INT4OID, TEXTOID, UUIDOID};
 const PROBE_IXSCAN_ROW: c_int = -1;
@@ -167,10 +166,7 @@ unsafe fn emit_slot_pair(
     }
     let (mut k2, mut ok2) = (0i64, key2 == 0);
     if key2 != 0 {
-        let st = unsafe { conn_slot_code_rs(slot, key2, km2, &mut k2, &mut ok2, err) };
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        crate::try_status!(unsafe { conn_slot_code_rs(slot, key2, km2, &mut k2, &mut ok2, err) });
     }
     if ok2 {
         unsafe { f(arg, k1, k2) };
@@ -280,7 +276,7 @@ pub(crate) unsafe fn conn_scan_pairs_rs(
                 let tmp_snap = slc.u[0] as usize as *mut c_void;
                 let slot = slc.p[1];
                 loop {
-                    let (st, mut nc) =
+                    let (st, nc) =
                         crate::f1_cpg_op!(b1_op, 19, err, i[0] = 1, p[0] = scan, p[1] = slot);
                     if st != SiftStatus::Ok {
                         out_st = st;
@@ -328,10 +324,9 @@ pub(crate) unsafe fn conn_probe_begin_on_rs(
 ) -> SiftStatus {
     // SAFETY: allocates zeroed `SiftConnProbeC` in `cx`.
     let mut raw = ptr::null_mut();
-    let st = unsafe { sift_cpg_palloc(cx, size_of::<SiftConnProbeC>(), true, &mut raw, err) };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    crate::try_status!(unsafe {
+        sift_cpg_palloc(cx, size_of::<SiftConnProbeC>(), true, &mut raw, err)
+    });
     let p = raw.cast::<SiftConnProbeC>();
     let c = crate::f1_cpg_try!(
         b1_op,
@@ -343,10 +338,9 @@ pub(crate) unsafe fn conn_probe_begin_on_rs(
         u[0] = u64::from(btree)
     );
     let mut seen = ptr::null_mut();
-    let st = unsafe { crate::f1::conn::keys_probe::sift_rs_probe_seen_new(cx, &mut seen, err) };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    crate::try_status!(unsafe {
+        crate::f1::conn::keys_probe::sift_rs_probe_seen_new(cx, &mut seen, err)
+    });
     // SAFETY: initializes freshly allocated probe struct.
     unsafe {
         (*p).parent = c.u[1] as u32;

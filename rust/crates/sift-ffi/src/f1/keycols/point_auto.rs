@@ -1,13 +1,13 @@
 //! Format 1 build-time point-directory auto choices and keycols FFI entrypoints.
 
 use super::gorder_point::*;
-use crate::am_table_ffi::host_helpers::host_alloc;
 use crate::f1::abi::bm::{SIFT_COL_FORMAT_PRESENCE, sift_r3_mcxt_current};
 use crate::f1::keycols::{
     KeycolsRelInfoC, append_name, auto_list_body, cstr_to_str, get_opt_string, is_entity_impl,
     list_has_str, point_key_impl, set_opt, sift_col_format_minor, sift_r3_kc_heap_attno,
     sift_r3_kc_heap_rows, sift_r3_kc_leaf_name, sift_r3_kc_rel_info,
 };
+use crate::table::host_helpers::host_alloc;
 use core::ffi::{c_char, c_void};
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};

@@ -3,20 +3,16 @@
 
 use core::ffi::{c_char, c_void};
 use core::mem::size_of;
-use core::ptr;
-use core::slice;
-use sift_abi::col::SIFT_COLS_INT;
-use sift_abi::col::SIFT_COLS_STR;
-use sift_abi::col::SIFT_COLS_VAR;
+use core::{ptr, slice};
+use sift_abi::col::{SIFT_COLS_INT, SIFT_COLS_STR, SIFT_COLS_VAR};
 use sift_abi::ffi::CItemPointerData;
-use sift_abi::varint::put_varint;
-use sift_abi::varint::unzigzag;
+use sift_abi::varint::{put_varint, unzigzag};
 
-use crate::am_table_ffi::col_api::{SiftColDef, SiftColSchema};
-use crate::am_table_ffi::f1_dict::SiftColValueC;
-use crate::am_table_ffi::host_helpers::{host_alloc, si_append};
 use crate::f1::core::batch::SiftColRowC;
 use crate::f1::pagg::types::put_zz;
+use crate::table::col::api::{SiftColDef, SiftColSchema};
+use crate::table::col::dict::SiftColValueC;
+use crate::table::host_helpers::{host_alloc, si_append};
 
 const PK_NULL: u8 = 1;
 const PK_OVERFLOW: u8 = 2;

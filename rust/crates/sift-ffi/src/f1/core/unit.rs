@@ -3,26 +3,23 @@
 
 use core::ffi::c_int;
 use core::mem::size_of;
-use core::ptr;
-use core::slice;
-use sift_abi::col::SIFT_COLK_SCALAR;
-use sift_abi::col::SIFT_COLS_STR;
-use sift_abi::col::SIFT_COLS_VAR;
+use core::{ptr, slice};
+use sift_abi::col::{SIFT_COLK_SCALAR, SIFT_COLS_STR, SIFT_COLS_VAR};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::am_table_ffi::col_api::SiftColDef;
-use crate::am_table_ffi::host_helpers::host_alloc;
-use crate::ffi_guard;
 use crate::f1::core::{
     COLK_MAGIC, COLK_TABFIRST, COLU_MAGIC, MAX_BLOCK_NUMBER, MAX_HEAP_TUPLES_PER_PAGE,
     SIFT_COL_UNIT_MAX_ROWS, SIFT_COLENC_ISTR, SIFT_COLENC_STRS, SIFT_PAGEMASK_WORDS, SIFT_SB_PAGES,
     SiftCChunkC, SiftCKeyedWalkC, SiftCUnitViewC,
 };
+use crate::ffi_guard;
+use crate::table::col::api::SiftColDef;
+use crate::table::host_helpers::host_alloc;
 
-const UNIT_HEAD: usize = 16 + SIFT_PAGEMASK_WORDS * 8;
-const SIFT_CKEYED_BATCH: u32 = 64;
+pub(crate) const UNIT_HEAD: usize = 16 + SIFT_PAGEMASK_WORDS * 8;
+pub(crate) const SIFT_CKEYED_BATCH: u32 = 64;
 
 #[inline]
 pub(crate) fn keyed_corrupt_err() -> SiftError {

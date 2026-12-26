@@ -18,7 +18,6 @@ use sift_table_f2::col_delta::{
     WatchHeadSeenRaw, watch_compute_head_seen, watch_matches_fields, watch_page_used,
 };
 
-use crate::f1_dml::col_delta::{CSiftColDeltaHeadSeen, CSiftColDeltaWatch};
 use crate::ffi_guard;
 use crate::table::cd::dir_cov_pg::{
     CSiftColDeltaDirEntry as R3DirEntry, CSiftColDeltaPageReader, CSiftColDeltaPrune,
@@ -26,14 +25,14 @@ use crate::table::cd::dir_cov_pg::{
 };
 use crate::table::cd::dir_io::sift_rs_cddir_read_dir_chain;
 use crate::table::cd::xlog::CSiftColDeltaAnchor as R3Anchor;
+use crate::table::col_delta_abi::{CSiftColDeltaHeadSeen, CSiftColDeltaWatch};
 use crate::table::host_helpers::{host_alloc, host_free};
 
 use crate::guard::opt_slice;
 use crate::table::cd::bridge::CSiftColDeltaAnchor;
-use crate::table::common::host_call;
-use crate::table::common::host_err;
-use crate::table::common::sift_col_delta_check_link;
-use crate::table::common::sift_col_delta_page_check;
+use crate::table::common::{
+    host_call, host_err, sift_col_delta_check_link, sift_col_delta_page_check,
+};
 
 /// C-ABI layout matching `SiftColDeltaWatchRead` (`src/table/f2/col_delta/col_delta.h`).
 #[repr(C)]

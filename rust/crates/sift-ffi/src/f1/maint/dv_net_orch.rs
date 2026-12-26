@@ -9,21 +9,21 @@ use sift_abi::format::SIFT_SEG_IMMUTABLE;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::am_table_ffi::f1_gorder::StringInfoDataC;
+use crate::bm25::SiftSegEntry;
+use crate::col::pg_prim::sift_host_pg_mcxt_reset;
 use crate::f1::maint::pick::{SiftDvMoveC, sift_rs_dv_rekey_target};
 use crate::f1::seg::SiftColSegmentC;
-use crate::f1::seg::maint_ffi::{sift_rs_cseg_clear_rows, sift_rs_cseg_row_keys};
-use crate::f1::seg::net_ffi::{sift_rs_cseg_net_build, sift_rs_cseg_net_due};
-use crate::f1::seg::seg_core_ffi::{sift_rs_cseg_close, sift_rs_cseg_live, sift_rs_cseg_open};
+use crate::f1::seg::maint_exports::{sift_rs_cseg_clear_rows, sift_rs_cseg_row_keys};
+use crate::f1::seg::net_exports::{sift_rs_cseg_net_build, sift_rs_cseg_net_due};
+use crate::f1::seg::seg_core_exports::{sift_rs_cseg_close, sift_rs_cseg_live, sift_rs_cseg_open};
 use crate::f1::track::SiftTombC;
 use crate::ffi_guard;
-use crate::flip1_bm25::SiftSegEntry;
 use crate::guard::host_try;
-use crate::r3_col_ffi::pg_prim::sift_host_pg_mcxt_reset;
+use crate::table::col::gorder::StringInfoDataC;
 
 use crate::bm25::consts::SIFT_SEG_DIRTY;
-const SIFT_COL_UNIT_MAX_ROWS: usize = 74_496;
-const SIFT_MAX_EXTENTS: usize = 1002;
+use crate::f1::consts::SIFT_MAX_EXTENTS;
+use crate::f1::dml::scan_reader::SIFT_COL_UNIT_MAX_ROWS;
 
 use sift_abi::ffi::CSiftExtent as SiftExtentC;
 
@@ -88,14 +88,14 @@ pub unsafe extern "C" fn sift_rs_dv_settle_new(
         .filter(|e| e.kind == SIFT_SEG_IMMUTABLE)
         .collect();
     imm.sort_unstable_by_key(|e| e.seg_gen);
-    let nw = (SIFT_COL_UNIT_MAX_ROWS + 63) / 64;
+    let nw = (SIFT_COL_UNIT_MAX_ROWS as usize).div_ceil(64);
     let st = Box::new(DvSettleRs {
         index,
         segcx,
         segs: imm,
         seg: ptr::null_mut(),
         cur_gen: 0,
-        rows: vec![0u32; SIFT_COL_UNIT_MAX_ROWS],
+        rows: vec![0u32; SIFT_COL_UNIT_MAX_ROWS as usize],
         live: vec![0u64; nw],
         mask: vec![0u64; nw],
     });

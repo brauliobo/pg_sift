@@ -7,6 +7,7 @@ use core::ptr;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
+use crate::col::pg_prim::CpgCall;
 use crate::f1::abi::pg_req::{SiftF1APgReq, f1a2_try, pg_rs_call};
 use crate::f1::abi::ws::{SiftCHeadEntC, SiftF1ScanC, SiftSrcUnitC};
 use crate::f1::amscan::pg_ops::{call1, status_from_res};
@@ -32,7 +33,6 @@ use crate::f1::store_ops::zone::{sift_rs_f1_key_scan, sift_rs_f1_star_prunes};
 use crate::r3_aex_ffi::agg_abi::{CSiftAggScanStats, CSiftAggSpec};
 use crate::r3_aex_ffi::group_topk::CSiftAggTopKItem;
 use crate::r3_aex_ffi::topn_rows::sift_agg_rows_bound;
-use crate::r3_col_ffi::pg_prim::CpgCall;
 
 unsafe fn keep_reader(
     k: &mut SiftF1GOrdKeepC,
@@ -669,7 +669,7 @@ pub(crate) unsafe extern "C" fn sift_cpg_gord_op(
                             && spec.nderive == 0
                             && spec.vqual.is_null()
                             && spec.topk > 0
-                            && spec.topk <= SIFT_CRUN_HEAD_MAX as u32
+                            && spec.topk <= SIFT_CRUN_HEAD_MAX
                         {
                             let mut rlay = SiftF1APgReq::sub(1)
                                 .i(1, 0)

@@ -19,7 +19,7 @@ use super::seg_abi::{
     CSiftAttrTest, CSiftSegment, SIFT_BLK_PAGES, SIFT_BLKS_PER_SB, SIFT_KERN_PAD, SIFT_MAX_FIELDS,
 };
 
-pub(crate) const SIFT_POST_WINDOW: u32 = 8;
+pub(crate) use crate::bm25::posting::SIFT_POST_WINDOW;
 pub(crate) const SIFT_KERN_SLOTS: usize = SIFT_OFFMASK_WORDS * 64;
 pub(crate) const BLK_SLOTS: usize = SIFT_BLK_PAGES * SIFT_KERN_SLOTS;
 pub(crate) const SIFT_ATTR_TABLE: usize = 16384;
@@ -453,7 +453,7 @@ pub(crate) fn rank_theta_rs(r: &Ranker, tk: &SiftTopK) -> f32 {
 #[inline]
 pub unsafe fn r3_rank_cur_or_kids(c: *mut c_void, nk: *mut c_int) -> *mut *mut c_void {
     // SAFETY: caller upholds `sift_cur_or_kids` contract.
-    unsafe { crate::flip1_bm25::bitmap_api::sift_cur_or_kids(c.cast(), nk).cast() }
+    unsafe { crate::bm25::bitmap_api::sift_cur_or_kids(c.cast(), nk).cast() }
 }
 
 /// # Safety
@@ -461,7 +461,7 @@ pub unsafe fn r3_rank_cur_or_kids(c: *mut c_void, nk: *mut c_int) -> *mut *mut c
 #[inline]
 pub unsafe fn r3_rank_popcount_bytes(buf: *const u8, len: usize) -> u32 {
     // SAFETY: caller upholds `sift_popcount` contract.
-    unsafe { crate::flip1_bm25::chunk::sift_popcount(buf, len) as u32 }
+    unsafe { crate::bm25::chunk::sift_popcount(buf, len) as u32 }
 }
 
 /// # Safety
@@ -469,7 +469,7 @@ pub unsafe fn r3_rank_popcount_bytes(buf: *const u8, len: usize) -> u32 {
 #[inline]
 pub unsafe fn r3_rank_offmask_and(dst: *mut u64, a: *const u64, b: *const u64, npages: c_int) {
     // SAFETY: caller upholds `sift_offmask_and` contract.
-    unsafe { crate::flip1_bm25::chunk::sift_offmask_and(dst, a, b, npages as usize) }
+    unsafe { crate::bm25::chunk::sift_offmask_and(dst, a, b, npages as usize) }
 }
 
 /// # Safety
@@ -477,7 +477,7 @@ pub unsafe fn r3_rank_offmask_and(dst: *mut u64, a: *const u64, b: *const u64, n
 #[inline]
 pub unsafe fn r3_rank_offmask_or(dst: *mut u64, a: *const u64, b: *const u64, npages: c_int) {
     // SAFETY: caller upholds `sift_offmask_or` contract.
-    unsafe { crate::flip1_bm25::chunk::sift_offmask_or(dst, a, b, npages as usize) }
+    unsafe { crate::bm25::chunk::sift_offmask_or(dst, a, b, npages as usize) }
 }
 
 /// # Safety
@@ -485,7 +485,7 @@ pub unsafe fn r3_rank_offmask_or(dst: *mut u64, a: *const u64, b: *const u64, np
 #[inline]
 pub unsafe fn r3_rank_filter_sb(f: *const CSiftFilter, gid: u32) -> *const CSiftFilterSB {
     // SAFETY: caller upholds `sift_filter_sb` contract.
-    unsafe { crate::flip7_core_root::filter::sift_filter_sb(f.cast(), gid).cast() }
+    unsafe { crate::sys::root::filter::sift_filter_sb(f.cast(), gid).cast() }
 }
 
 /// # Safety
@@ -493,7 +493,7 @@ pub unsafe fn r3_rank_filter_sb(f: *const CSiftFilter, gid: u32) -> *const CSift
 #[inline]
 pub unsafe fn r3_rank_filter_has(f: *const CSiftFilter, key: u64) -> bool {
     // SAFETY: caller upholds `sift_filter_has` contract.
-    unsafe { crate::flip7_core_root::filter::sift_filter_has(f.cast(), key) }
+    unsafe { crate::sys::root::filter::sift_filter_has(f.cast(), key) }
 }
 
 /// # Safety
@@ -506,7 +506,7 @@ pub unsafe fn r3_rank_filter_block(
     out: *mut BlockMask,
 ) {
     // SAFETY: caller upholds `sift_filter_block` contract.
-    unsafe { crate::flip7_core_root::filter::sift_filter_block(f.cast(), fs.cast(), b, out.cast()) }
+    unsafe { crate::sys::root::filter::sift_filter_block(f.cast(), fs.cast(), b, out.cast()) }
 }
 
 /// # Safety
@@ -517,9 +517,7 @@ pub unsafe fn r3_rank_bridge_probe_sb(
     gid: u32,
 ) -> *const CSiftTidBridgeSB {
     // SAFETY: caller upholds `sift_tidbridge_probe_sb` contract.
-    unsafe {
-        crate::flip7_core_root::tidbridge_probe::sift_tidbridge_probe_sb(br.cast(), gid).cast()
-    }
+    unsafe { crate::sys::root::tidbridge_probe::sift_tidbridge_probe_sb(br.cast(), gid).cast() }
 }
 
 /// # Safety
@@ -533,7 +531,7 @@ pub unsafe fn r3_rank_bridge_block_mask(
 ) -> u64 {
     // SAFETY: caller upholds `sift_tidbridge_block_mask` contract.
     unsafe {
-        crate::flip7_core_root::tidbridge_probe::sift_tidbridge_block_mask(
+        crate::sys::root::tidbridge_probe::sift_tidbridge_block_mask(
             br.cast(),
             bsb.cast(),
             b,

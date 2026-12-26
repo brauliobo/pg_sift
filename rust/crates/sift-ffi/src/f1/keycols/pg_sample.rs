@@ -7,14 +7,14 @@ use std::ffi::CString;
 
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 
-use crate::am_table_ffi::col_api::{SiftColDef, SiftColSchema};
-use crate::am_table_ffi::f1_gorder_meta::{sift_cgord_leaf_ok, sift_cgord_leaf_time};
+use crate::col::pg_prim::CpgCall;
 use crate::f1::keycols::KeycolsRelInfoC;
 use crate::f1::keycols::cube::{ArrCandResC, CubeCandC, RowsPairC};
 use crate::f1::keycols::gorder_point::GORD_AUTO_ROWS;
 use crate::f1::leaf::leaf_b1::{b1_op, b1_q};
-use crate::r3_col_ffi::pg_prim::CpgCall;
-use crate::r3_core_ffi::pg_rs_call;
+use crate::sys::crt::pg_rs_call;
+use crate::table::col::api::{SiftColDef, SiftColSchema};
+use crate::table::col::gorder_meta::{sift_cgord_leaf_ok, sift_cgord_leaf_time};
 
 const R3_CUBE_STRETCHES: usize = 8;
 const R3_CUBE_STRETCH_BLOCKS: u32 = 256;
@@ -159,7 +159,7 @@ pub(crate) unsafe fn sift_r3_kc_cube_sample(
                     }
                 };
                 unsafe {
-                    crate::f1::root::scan_sample_ffi::sift_rs_kc_cube_set_insert(
+                    crate::f1::root::scan_sample_exports::sift_rs_kc_cube_set_insert(
                         sets.as_mut_ptr().add(i * R3_CUBE_SET_SLOTS),
                         R3_CUBE_SET_SLOTS as u32,
                         &mut seen[i],
@@ -273,7 +273,7 @@ pub(crate) unsafe fn sift_r3_kc_rows_sample(
                 let mut cells = 0u32;
                 // SAFETY: counts pair cells in Rust.
                 if unsafe {
-                    crate::f1::root::scan_sample_ffi::sift_rs_kc_rows_pair_count(
+                    crate::f1::root::scan_sample_exports::sift_rs_kc_rows_pair_count(
                         keys[x].as_ptr(),
                         keys[y].as_ptr(),
                         rows as u32,
@@ -306,7 +306,7 @@ unsafe extern "C" fn arr_el_add_cb(arg: *mut c_void, h: u64) {
     // SAFETY: `arg` points to stack `ArrSetCtx` in `sample_arr_row`.
     unsafe {
         let ctx = &*arg.cast::<ArrSetCtx>();
-        let _ = crate::f1::root::scan_sample_ffi::sift_rs_kc_arr_set_add(
+        let _ = crate::f1::root::scan_sample_exports::sift_rs_kc_arr_set_add(
             ctx.slot,
             1u64 << R3_ARR_SET_BITS,
             ctx.n,
@@ -358,7 +358,7 @@ unsafe fn sample_arr_row(
             cr.elems += c.u[2];
             // SAFETY: updates distinct array hash set.
             unsafe {
-                let _ = crate::f1::root::scan_sample_ffi::sift_rs_kc_arr_set_add(
+                let _ = crate::f1::root::scan_sample_exports::sift_rs_kc_arr_set_add(
                     arrs[k].as_mut_ptr(),
                     1u64 << R3_ARR_SET_BITS,
                     &mut cr.distinct_arrs,
@@ -384,7 +384,7 @@ pub(crate) unsafe fn sift_r3_kc_arr_sample(
     n_out: *mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let (_, mut q0) = crate::f1_cpg_q!(b1_q, 5, p[0] = index, i[0] = 0);
+    let (_, q0) = crate::f1_cpg_q!(b1_q, 5, p[0] = index, i[0] = 0);
     let indnkeyatts = q0.i[3] as c_int;
     let mut nblocks = 0u32;
     let st = unsafe { sift_r3_kc_heap_nblocks(heap, &mut nblocks, err) };
@@ -461,7 +461,7 @@ pub(crate) unsafe fn sift_r3_kc_arr_sample(
                 let slot = slc.u[0] as usize as *mut c_void;
                 let rows = sample_nrows.min(R3_ARR_SAMPLE_ROWS);
                 for r in 0..rows {
-                    let idx = (r as u64 * sample_nrows as u64 / rows as u64) as u64;
+                    let idx = r as u64 * sample_nrows as u64 / rows as u64;
                     let (st, _) = crate::f1_cpg_op!(
                         b1_op,
                         19,

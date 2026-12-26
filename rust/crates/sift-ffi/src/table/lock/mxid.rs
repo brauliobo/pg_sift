@@ -10,10 +10,7 @@ use sift_table_f2::lock::RowLockEntry;
 use sift_table_f2::lock::mxid::{self, HoldAddOutcome, PgMxMember, XidAskBuf};
 
 use crate::guard::{opt_slice, opt_slice_mut};
-use crate::table::common::CMultiXactMember;
-use crate::table::common::CSiftHoldOutside;
-use crate::table::common::CSiftMxMembers;
-use crate::table::common::CSiftXidAsk;
+use crate::table::common::{CMultiXactMember, CSiftHoldOutside, CSiftMxMembers, CSiftXidAsk};
 
 /// Non-throwing PG XID membership predicate (`TransactionIdIsCurrentTransactionId`).
 pub type IsCurXidFn = unsafe extern "C" fn(xid: u32) -> bool;

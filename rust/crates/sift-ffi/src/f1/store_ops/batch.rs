@@ -3,17 +3,10 @@
 use crate::guard::host_try;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
-use sift_abi::agg::SIFT_VEC_LEN;
-use sift_abi::agg::SIFT_VEC_WORDS;
-use sift_abi::pg::BOOLOID;
-use sift_abi::pg::DATEOID;
-use sift_abi::pg::FLOAT4OID;
-use sift_abi::pg::FLOAT8OID;
-use sift_abi::pg::INT2OID;
-use sift_abi::pg::INT4OID;
-use sift_abi::pg::NAMEDATALEN;
-use sift_abi::pg::NAMEOID;
-use sift_abi::pg::NUMERICOID;
+use sift_abi::agg::{SIFT_VEC_LEN, SIFT_VEC_WORDS};
+use sift_abi::pg::{
+    BOOLOID, DATEOID, FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, NAMEDATALEN, NAMEOID, NUMERICOID,
+};
 
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;

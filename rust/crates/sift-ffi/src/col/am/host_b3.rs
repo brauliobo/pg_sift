@@ -15,11 +15,11 @@ use crate::col::am::host_b::{
 use crate::col::am::host_b2::{alloc_arr, build_rel_with_rs, sift_r3_rel_desc_attname};
 use crate::col::pg_prim::CpgCall;
 use crate::col::scope::decl::sift_rs_scope_leaves;
+use crate::f1::root::rowkey::sift_col_row_key_on;
 use crate::r3_ajsp_ffi::col_am_orch::{
     sift_rs_col_att_arr_mode, sift_rs_col_eval_att_leaves, sift_rs_col_paths_unresolved,
     sift_rs_col_rekey_matches_any, sift_rs_col_track_ctid,
 };
-use crate::r3_f1_bm_ffi::root::rowkey::sift_col_row_key_on;
 use crate::sys::root::col::abi::SiftColDef;
 use crate::sys::root::col::jsonb::{
     sift_col_present_attrs, sift_col_shred_drop_present, sift_col_shred_keeps_image,
@@ -536,28 +536,19 @@ pub(crate) unsafe fn sift_r3_rel_oid_format_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut amc = CpgCall::default().i(0, 11).u(0, indexoid as u64);
-    let st = unsafe { cm_op(17, &mut amc, err) };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    crate::try_status!(unsafe { cm_op(17, &mut amc, err) });
     let col_am = unsafe { crate::col::am::tramps::sift_col_am_oid() };
     let mut maj = 0u16;
     if amc.u[1] as u32 != col_am {
         let mut fc = CpgCall::default();
         fc.i[0] = 13;
-        let st = unsafe { cm_op(15, &mut fc, err) };
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        crate::try_status!(unsafe { cm_op(15, &mut fc, err) });
     } else {
         let mut oc = CpgCall::default()
             .i(0, 15)
             .u(0, indexoid as u64)
             .i(1, ACCESS_SHARE_LOCK as i64);
-        let st = unsafe { cm_op(12, &mut oc, err) };
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        crate::try_status!(unsafe { cm_op(12, &mut oc, err) });
         if !oc.p[1].is_null() {
             let idx = oc.p[1];
             let info = unsafe { cm_rel_info(idx) };

@@ -31,12 +31,12 @@ use crate::f1::dml::load_ring::CDirChange;
 use crate::f1::dml::mvcc::CSiftTblRowVer;
 use crate::f1::dml::table::sift_rs_f1_plan_overflow;
 use crate::f1::store::store_entry::sift_store_check_page;
-use crate::r3_tbl2_ffi::tbl_leaf::{Q_REL_NAME, Q_REL_OID, heap_freetuple, tbl_q, tbl_q_cstr};
-use crate::r3_tbl2_ffi::tbl_opts_leaf::{f1_opt_bool_rs, f1_opt_int_rs};
-use crate::r3_tbl2_ffi::{
+use crate::table::am::opts_leaf::{f1_opt_bool_rs, f1_opt_int_rs};
+use crate::table::common::{
     R3_ERR_DATA_CORRUPTED, R3_ERR_PROGRAM_LIMIT_EXCEEDED, R3_ERR_SERIALIZATION_FAILURE, cstr_str,
     raise_pg_err, tbl_pg_val, tbl_pg_void,
 };
+use crate::table::f2::leaf::{Q_REL_NAME, Q_REL_OID, heap_freetuple, tbl_q, tbl_q_cstr};
 
 pub(crate) fn write_overflow_rs(
     rel: *mut c_void,
@@ -44,12 +44,7 @@ pub(crate) fn write_overflow_rs(
     gen_id: u64,
     mtup: *mut c_void,
 ) -> Result<u32, SiftError> {
-    let t_len = tbl_q(
-        crate::r3_tbl2_ffi::tbl_leaf::Q_WAL_NEWLEN,
-        mtup,
-        ptr::null(),
-        0,
-    ) as u32;
+    let t_len = tbl_q(crate::table::f2::leaf::Q_WAL_NEWLEN, mtup, ptr::null(), 0) as u32;
     let (mut npg, mut wide) = (0u32, false);
     unsafe { sift_rs_f1_plan_overflow(t_len, OVF_PAYLOAD, wbuf_vcap_rs(st), &mut npg, &mut wide) };
     if wide && !f1_opt_bool_rs(st_opts(st), SIFT_TBL_OPT_WIDE_ROWS) {

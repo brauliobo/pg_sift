@@ -2,15 +2,11 @@
 //! `rollup_columns`, `calendar_columns`), replacing parser section of `src/col/f1/preagg/opt.c`.
 
 use core::ffi::{c_char, c_int};
-use core::ptr;
-use core::slice;
-use sift_abi::col::SIFT_COLK_SCALAR;
-use sift_abi::col::SIFT_COLT_NUMERIC;
+use core::{ptr, slice};
+use sift_abi::col::{SIFT_COLK_SCALAR, SIFT_COLT_NUMERIC};
 
 use sift_col_api::ident::ident_take;
 
-use crate::am_table_ffi::col_api::{SiftColSchema, def_needs_wide};
-use crate::am_table_ffi::host_helpers::{cstr_bytes, host_strdup_bytes};
 use crate::f1::core::f1_limit;
 use crate::f1::pagg::opt::{
     add_dim, depth1, dim_ok_inner, make_room, max_dims_limit, max_meas_limit, max_rdims_limit,
@@ -21,6 +17,8 @@ use crate::f1::pagg::types::{
     SIFT_PAGG_CUBE_GROUPS, SIFT_PAGG_MAX_MEAS, SiftCPaggDimC, SiftCPaggRollupC, SiftCPaggSpecC,
     cal_type_inner,
 };
+use crate::table::col::api::{SiftColSchema, def_needs_wide};
+use crate::table::host_helpers::{cstr_bytes, host_strdup_bytes};
 
 const SKIP_ROWS_TWO: &str = "a rollup of the rows needs two columns, the cube answers one";
 const SKIP_NOT_DIM: &str =
@@ -245,7 +243,7 @@ fn parse_rollup(
     Ok(())
 }
 
-type ColRefFound<'a> = (usize, &'a crate::am_table_ffi::col_api::SiftColDef);
+type ColRefFound<'a> = (usize, &'a crate::table::col::api::SiftColDef);
 
 fn parse_col_ref<'a>(
     p: &mut &str,
@@ -575,7 +573,7 @@ where
         &'a SiftColSchema,
         &mut SiftCPaggSpecC,
         usize,
-        &'a crate::am_table_ffi::col_api::SiftColDef,
+        &'a crate::table::col::api::SiftColDef,
         &str,
     ) -> Result<(), String>,
 {

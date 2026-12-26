@@ -6,11 +6,11 @@ use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use std::ffi::CString;
 
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::HostMemCtx;
 use sift_host::SiftError;
 
 use crate::agg_plan_ffi::shape_refuse::sift_agg_refusal_row;
-use crate::am_table_ffi::col_api::SiftColDef;
+use crate::col::pg_prim::{CpgCall, cpg_call};
 use crate::f1::abi::bm::{
     SIFT_COL_FORMAT_EXACTSLOT, SIFT_COL_FORMAT_SCOPE, SIFT_COL_FORMAT_SCOPEKEY,
     SIFT_COL_FORMAT_TWOHOP,
@@ -23,13 +23,13 @@ use crate::f1::build::choices_orch::{
 use crate::f1::build::ranges::sift_rs_col_volatile_name;
 use crate::f1::build::{SIFT_CHOICE_ALL, SIFT_CHOICE_AUTO, SIFT_CHOICE_CAP};
 use crate::f1::root::am::SIFT_COL_FORMAT_MINOR;
-use crate::f1::root::choices_cube_ffi::{
+use crate::f1::root::choices_cube_exports::{
     sift_rs_ch_after_auto_off, sift_rs_ch_filter_point_tid, sift_rs_ch_format_notice,
     sift_rs_ch_kind_bit, sift_rs_ch_split_paths,
 };
 use crate::f1::seg::SiftColLeafStatsC;
 use crate::guard::host_try;
-use crate::r3_col_ffi::pg_prim::{CpgCall, cpg_call};
+use crate::table::col::api::SiftColDef;
 
 use crate::f1::build::pg_choices_par::{
     sift_cpg_ch_chunks, sift_cpg_ch_grp_reason, sift_cpg_ch_help_row, sift_cpg_ch_leaf_name,

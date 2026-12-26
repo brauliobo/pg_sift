@@ -7,19 +7,6 @@ use core::ptr;
 use sift_abi::SiftErrBuf;
 use sift_host::SiftError;
 
-use crate::am_table_ffi::col_api::SIFT_COLT_NUMERIC;
-use crate::am_table_ffi::f1_dict_ser::sift_cdict_blocks_extra;
-use crate::am_table_ffi::f1_gorder::{
-    SiftBlobC, SiftCGOrdPlainC, StringInfoDataC, sift_cgord_build_grouped, sift_rs_cgord_build,
-    sift_rs_cgord_build_text,
-};
-use crate::am_table_ffi::f1_gorder_meta::{
-    SiftCGOrdPayC, SiftCGOrdZonesC, sift_cgord_ends, sift_cgord_layout_pick, sift_cgord_leaf_text,
-    sift_cgord_pay, sift_cgord_rows, sift_cgord_text_order, sift_cgord_text_ranks,
-};
-use crate::am_table_ffi::f1_gorder_read::{SiftCGOrdHdrC, sift_cgord_has_seek, sift_cgord_head};
-use crate::am_table_ffi::f1_point::{SiftCPackParC, sift_cpoint_build, sift_cpoint_build_tids};
-use crate::am_table_ffi::host_helpers::host_free;
 use crate::c_host::{
     sift_host_buffile_close, sift_host_buffile_read_exact, sift_host_buffile_seek,
 };
@@ -32,8 +19,7 @@ use crate::f1::abi::bm::{
     sift_r3_mcxt_current, sift_r3_mcxt_switch, sift_r3_mem_assert_within, sift_r3_si_init,
     sift_r3_sw_write, sift_sw_tell,
 };
-use crate::f1::common::check_host_st;
-use crate::f1::common::corrupt_err;
+use crate::f1::common::{check_host_st, corrupt_err};
 use crate::f1::core::f1_limit;
 use crate::f1::core::spool::{
     SiftEntSetC, SiftEntSrcC, sift_eset_free, sift_eset_init, sift_esrc_close, sift_esrc_open,
@@ -45,6 +31,19 @@ use crate::f1::seg_write::{
     segw_blob_mem, segw_elem_point, segw_gorder_grouped, segw_gorder_plain, segw_mirror,
     segw_set_rows, segw_sw_pad8, segw_write_mirrored, tid_code,
 };
+use crate::table::col::api::SIFT_COLT_NUMERIC;
+use crate::table::col::dict_ser::sift_cdict_blocks_extra;
+use crate::table::col::gorder::{
+    SiftBlobC, SiftCGOrdPlainC, StringInfoDataC, sift_cgord_build_grouped, sift_rs_cgord_build,
+    sift_rs_cgord_build_text,
+};
+use crate::table::col::gorder_meta::{
+    SiftCGOrdPayC, SiftCGOrdZonesC, sift_cgord_ends, sift_cgord_layout_pick, sift_cgord_leaf_text,
+    sift_cgord_pay, sift_cgord_rows, sift_cgord_text_order, sift_cgord_text_ranks,
+};
+use crate::table::col::gorder_read::{SiftCGOrdHdrC, sift_cgord_has_seek, sift_cgord_head};
+use crate::table::col::point::{SiftCPackParC, sift_cpoint_build, sift_cpoint_build_tids};
+use crate::table::host_helpers::host_free;
 
 #[cfg(feature = "testing")]
 use core::sync::atomic::{AtomicBool, Ordering};
@@ -131,7 +130,7 @@ pub(crate) fn segw_rooted_ok(w: &ColSegWriter) -> bool {
     if sift_test_col_point_unrooted.load(Ordering::Relaxed) {
         return false;
     }
-    (w.anypoints || w.wantends || w.wantord) && w.setting >= SIFT_COL_FORMAT_PRESENCE
+    (w.anypoints || w.wantends || w.wantord) && w.setting >= SIFT_COL_FORMAT_PRESENCE as u8
 }
 
 fn gord_dense_ok(w: &ColSegWriter) -> bool {
@@ -139,7 +138,7 @@ fn gord_dense_ok(w: &ColSegWriter) -> bool {
     if sift_test_col_gorder_unpacked.load(Ordering::Relaxed) {
         return false;
     }
-    w.setting >= SIFT_COL_FORMAT_PRESENCE
+    w.setting >= SIFT_COL_FORMAT_PRESENCE as u8
         && sift_cgord_rows() == SIFT_CGORD_ROWS_FINE
         && segw_rooted_ok(w)
 }
@@ -159,7 +158,7 @@ unsafe fn gord_ends_ok(w: &ColSegWriter, a: &PointAcc, c: usize) -> bool {
     // SAFETY: `w.schema` is valid and `c < ncols`.
     let def = unsafe { &*(*w.schema).cols.add(c) };
     if !w.pagg.gorderauto
-        || w.setting < SIFT_COL_FORMAT_PRESENCE
+        || w.setting < SIFT_COL_FORMAT_PRESENCE as u8
         || a.n <= 2 * sift_cgord_ends()
         // SAFETY: `def` is valid.
         || unsafe { sift_cgord_leaf_text(def) }
@@ -168,8 +167,8 @@ unsafe fn gord_ends_ok(w: &ColSegWriter, a: &PointAcc, c: usize) -> bool {
     }
     #[cfg(feature = "testing")]
     {
-        let choice = crate::am_table_ffi::f1_gorder_meta::sift_test_col_gorder_choice
-            .load(Ordering::Relaxed);
+        let choice =
+            crate::table::col::gorder_meta::sift_test_col_gorder_choice.load(Ordering::Relaxed);
         if choice != 0 {
             return choice == 1;
         }
@@ -349,7 +348,7 @@ unsafe fn build_order(
             // SAFETY: `order` and `dict.n` are valid.
             let rank = unsafe { sift_cgord_text_ranks(order, (*dict).n) };
             w.anytextord = true;
-            let tperm_base = w.setting >= SIFT_COL_FORMAT_PRESENCE && !w.inexact;
+            let tperm_base = w.setting >= SIFT_COL_FORMAT_PRESENCE as u8 && !w.inexact;
             #[cfg(feature = "testing")]
             let tperm = tperm_base && !sift_test_col_gorder_strings.load(Ordering::Relaxed);
             #[cfg(not(feature = "testing"))]
@@ -376,7 +375,7 @@ unsafe fn build_order(
                 sift_esrc_close(&mut src);
             }
             // SAFETY: `w` and `c` are valid.
-            if a.tperm && unsafe { segw_dict_uncached(w, c, CDICT_CODES_PCT) } {
+            if a.tperm && unsafe { segw_dict_uncached(w, c, CDICT_CODES_PCT as i32) } {
                 a.tperm = false;
             }
             if a.tperm {
@@ -496,7 +495,7 @@ unsafe fn build_order(
 
 unsafe extern "C" fn sift_esrc_read_trampoline(
     src: *mut c_void,
-    out: *mut crate::am_table_ffi::f1_gorder::SiftEntC,
+    out: *mut crate::table::col::gorder::SiftEntC,
     m: u32,
 ) -> u32 {
     // SAFETY: `src` is a valid `*mut SiftEntSrcC` and both `SiftEntC` mirrors are identical `(i64, u64)`.
@@ -593,7 +592,7 @@ pub(crate) unsafe fn segw_build_points(w: &mut ColSegWriter) -> Result<(), SiftE
                 // SAFETY: initializes `a.tab` in `w.pcxt`.
                 unsafe { sift_r3_si_init(w.pcxt, &mut a.tab, eb) }
             })?;
-            a.exact = w.setting >= SIFT_COL_FORMAT_PRESENCE;
+            a.exact = w.setting >= SIFT_COL_FORMAT_PRESENCE as u8;
             let use_packed = a.exact && packed_ok();
             if a.tids {
                 // SAFETY: `sift_cpoint_build_tids` is a Rust FFI helper.
@@ -848,7 +847,7 @@ pub(crate) unsafe fn segw_write_points(
             let off = unsafe { sift_sw_tell(w.sw) };
             let head_hdr =
                 // SAFETY: pointers and bounds validated by segment writer invariants.
-                unsafe { core::slice::from_raw_parts(o.tab.head.data.cast::<u8>(), SIFT_CGORD_HDR) };
+                unsafe { core::slice::from_raw_parts(o.tab.head.data.cast::<u8>(), SIFT_CGORD_HDR as usize) };
             // SAFETY: pointers and bounds validated by segment writer invariants.
             unsafe {
                 segw_mirror(w, MirrorPrio::Order, off, head_hdr);

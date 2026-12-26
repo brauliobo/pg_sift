@@ -4,20 +4,13 @@ use crate::f1::scan::source::src_field;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::col::SIFT_COLS_F4;
-use sift_abi::col::SIFT_COLS_F8;
-use sift_abi::col::SIFT_COLS_INT;
-use sift_abi::col::SIFT_COLS_STR;
-use sift_abi::col::SIFT_COLS_VAR;
+use sift_abi::col::{SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLS_STR, SIFT_COLS_VAR};
 use sift_abi::ffi::CItemPointerData;
 
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 
-use crate::am_table_ffi::col_api::SiftColSchema;
-use crate::am_table_ffi::f1_dict::{SiftColDictC, SiftColValueC};
 use crate::f1::abi::ws::{SiftColLaneInfoC, SiftColSelC, SiftColUnitC, SiftColVecC};
-use crate::f1::core::SiftCChunkC;
-use crate::f1::core::SiftCUnitViewC;
+use crate::f1::core::{SiftCChunkC, SiftCUnitViewC};
 use crate::f1::reader::unit::col_f8_from_key;
 use crate::f1::scan::unit::{
     col_nwords, dict_id_impl, unit_chunk_impl, unit_chunk_raw_impl, unit_chunk_sel_impl,
@@ -35,15 +28,14 @@ use crate::f1::scan::{
     r3_c_cunit_page_sparse_len, r3_c_cunit_row_keys_try, r3_c_filter_inline_text_pg_try,
     r3_c_read_fail_hook_try, r3_c_unit_group_pg_try, set_ones,
 };
+use crate::table::col::api::SiftColSchema;
+use crate::table::col::dict::{SiftColDictC, SiftColValueC};
 
-use crate::f1::consts::SIFT_COL_IDXPAD;
-use crate::f1::consts::SIFT_COL_PAD;
-use crate::f1::consts::SIFT_COLL_CODE;
-use crate::f1::consts::SIFT_COLL_F64;
-use crate::f1::consts::SIFT_COLL_I32;
-use crate::f1::consts::SIFT_COLL_I64;
+use crate::f1::consts::{
+    SIFT_COL_DICT_MAX_ENTRY, SIFT_COL_IDXPAD, SIFT_COL_PAD, SIFT_COLL_CODE, SIFT_COLL_F64,
+    SIFT_COLL_I32, SIFT_COLL_I64,
+};
 use sift_abi::col::SIFT_COLOP_EQ;
-const SIFT_COL_DICT_MAX_ENTRY: usize = 255;
 
 static EMPTY_CSTR: [u8; 1] = [0];
 
@@ -527,7 +519,7 @@ unsafe fn read_strs_inplace(
             let mut sb_len = 0usize;
             let mut sb_cap = 0usize;
             let mut d = 0u32;
-            let mut buf = [0u8; SIFT_COL_DICT_MAX_ENTRY];
+            let mut buf = [0u8; SIFT_COL_DICT_MAX_ENTRY as usize];
             for i in 0..n {
                 let cur = *order.add(i);
                 if i == 0 || (cur >> 32) != (*order.add(i - 1) >> 32) {

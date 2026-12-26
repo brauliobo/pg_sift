@@ -8,13 +8,9 @@ use core::ptr;
 use sift_abi::HostMemCtx;
 use sift_abi::ffi::CItemPointerData;
 
-use crate::am_table_ffi::col_api::SiftColSchema;
 use crate::f1::core::SiftColBatchC;
 use crate::f1::core::batch::SiftColRowC;
 use crate::f1::core::xstamp::SiftXWaitC;
-use crate::f1::wbuf::SiftCWbufHintC;
-use crate::f1::wbuf::SiftSegEntryC;
-use crate::f1::wbuf::StringInfoDataC;
 use crate::f1::wbuf::arena::{
     sift_rs_cwbuf_arena_asked_back, sift_rs_cwbuf_arena_drop, sift_rs_cwbuf_arena_forget,
     sift_rs_cwbuf_arena_gc, sift_rs_wbuf_arena_full, sift_rs_wbuf_arena_put,
@@ -34,7 +30,9 @@ use crate::f1::wbuf::stream::{
     sift_rs_cwbuf_stream_close, sift_rs_cwbuf_stream_next, sift_rs_cwbuf_stream_open,
     sift_rs_cwbuf_stream_rewind,
 };
-use crate::r3_core_ffi::pg_rs_call;
+use crate::f1::wbuf::{SiftCWbufHintC, SiftSegEntryC, StringInfoDataC};
+use crate::sys::crt::pg_rs_call;
+use crate::table::col::api::SiftColSchema;
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cwbuf_invalidate_plans(heapoid: u32) {
@@ -273,7 +271,7 @@ pub unsafe extern "C" fn wbuf_arena_put(
     len: usize,
     limit: usize,
 ) -> c_int {
-    let mut o = 0 as c_int;
+    let mut o = 0;
     unsafe {
         pg_rs_call(index, |eb| {
             sift_rs_wbuf_arena_put(index, seg_gen, tid, xmin, vals, len, limit, &mut o, eb)

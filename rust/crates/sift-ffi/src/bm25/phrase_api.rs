@@ -18,7 +18,7 @@ use crate::bm25::query_api::{
 use crate::bm25::query_match::{RsDoc, sift_doc_field_dl, sift_doc_ntokens};
 use crate::bm25::{SiftPosBuf, SiftQNode, SiftQuery};
 use crate::bm25_simd::SiftGrp;
-use crate::simd_ffi::bm25_kern::SiftBm25;
+use crate::sys::simd::bm25_kern::SiftBm25;
 
 use super::SiftCur;
 use super::pos_api::{post_positions_rs, raise_r3_if_err};

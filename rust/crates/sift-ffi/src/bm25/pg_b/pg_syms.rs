@@ -15,16 +15,18 @@ pub(crate) use crate::agg_pwt_ffi::pg_sys::{
     ExecDropSingleTupleTableSlot, ExplainPropertyBool, ExplainPropertyInteger, ExplainPropertyList,
     ExplainPropertyText, FileSetDeleteAll, FileSetInit, FreeExprContext, MakeSingleTupleTableSlot,
     TupleDescInitEntry, add_path, bms_add_member, bms_is_member, contain_subplans,
-    contain_volatile_functions, copyObjectImpl, create_gather_path, cstring_to_text_with_len,
-    equal, estimate_num_groups, exprCollation, exprType, fmgr_info, get_commutator,
-    get_func_namespace, get_sortgroupclause_expr, get_typlenbyval, index_open, lappend,
-    lappend_int, list_concat, list_concat_copy, list_copy, list_copy_head, list_member,
-    pull_var_clause, relation_open, shm_mq_attach, shm_mq_create, shm_mq_set_receiver,
-    shm_mq_set_sender, table_open, table_slot_create,
+    contain_volatile_functions, copyObjectImpl, cstring_to_text_with_len, equal,
+    estimate_num_groups, exprCollation, exprType, fmgr_info, get_commutator, get_func_namespace,
+    get_sortgroupclause_expr, get_typlenbyval, index_open, lappend, lappend_int, list_concat,
+    list_concat_copy, list_copy, list_copy_head, list_member, pull_var_clause, relation_open,
+    shm_mq_attach, shm_mq_create, shm_mq_set_receiver, shm_mq_set_sender, table_open,
+    table_slot_create,
 };
 pub(crate) use crate::agg_pwt_ffi::sift_externs::sift_agg_refuse;
 pub(crate) use crate::bm25::consts::SIFT_SEG_WBUF_SEALED;
 use crate::bm25::pg_a::guarded_call;
+pub(crate) use crate::f1::store::host::pg_verifymbstr;
+pub(crate) use crate::pg::externs::GetCurrentTransactionId;
 #[cfg(feature = "testing")]
 pub(crate) use crate::pg::externs::MemoryContextMemAllocated;
 pub(crate) use crate::pg::externs::{
@@ -36,8 +38,6 @@ pub(crate) use crate::pg::externs::{
     pgstat_progress_update_multi_param, pgstat_progress_update_param, relation_close, table_close,
     try_relation_open,
 };
-pub(crate) use crate::r3_f1_ct_ffi::f1_host::pg_verifymbstr;
-pub(crate) use crate::r3_tbl2_ffi::lock_esc::GetCurrentTransactionId;
 pub(crate) use crate::sys::runtime::spool::sift_spool_arena_init;
 
 pub(crate) const ACL_SELECT: u64 = 1 << 1;

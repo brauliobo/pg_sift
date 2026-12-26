@@ -9,7 +9,7 @@ use sift_abi::col::SIFT_COLS_STR;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::am_table_ffi::f1_dict::{SiftColDictC, sift_cdict_view};
+use crate::col::pg_prim::{sift_cpg_mcxt_switch, sift_cpg_rel_name};
 use crate::f1::abi::ws::{SIFT_PAGG_CAL, SiftColUnitC, SiftSrcPresenceC};
 use crate::f1::core::SIFT_COLZ_OVERFLOW;
 use crate::f1::pagg::read::{sift_cpagg_decode_dim, sift_cpagg_elem_cube};
@@ -17,29 +17,29 @@ use crate::f1::pagg::rollup_read::{
     sift_cpagg_rollup_decode, sift_cpagg_rollup_decode_need, sift_cpagg_rollup_dim,
 };
 use crate::f1::pagg::types::{SiftCAggC, SiftCHistDimC, SiftCRollupC, SiftCRollupNeedC};
-use crate::f1::root::c_logic_ffi::{sift_rs_col_hist_subtract, sift_rs_col_rollup_subtract};
+use crate::f1::root::c_logic_exports::{sift_rs_col_hist_subtract, sift_rs_col_rollup_subtract};
 use crate::f1::scan::unit::seg::{
     sift_col_unit_stored, sift_col_unit_super, sift_rs_col_unit_allvisible,
 };
-use crate::f1::seg::dict_ffi::sift_rs_cseg_dict;
+use crate::f1::seg::dict_exports::sift_rs_cseg_dict;
 use crate::f1::seg::hooks::seg_direct_status;
-use crate::f1::seg::net_ffi::{
+use crate::f1::seg::net_exports::{
     sift_rs_cseg_net_agg, sift_rs_cseg_net_blob, sift_rs_cseg_net_rollup,
 };
 use crate::f1::seg::pagg::{
     sift_rs_cseg_agg, sift_rs_cseg_cube, sift_rs_cseg_dim_cube, sift_rs_cseg_rollup,
     sift_rs_cseg_xcube, sift_rs_cseg_xecube,
 };
-use crate::f1::seg::pagg_super_ffi::{
+use crate::f1::seg::pagg_super_exports::{
     sift_rs_cseg_super_agg, sift_rs_cseg_super_cube, sift_rs_cseg_super_extra,
 };
-use crate::f1::seg::sets_ffi::{sift_rs_cseg_hll, sift_rs_cseg_presence};
+use crate::f1::seg::sets_exports::{sift_rs_cseg_hll, sift_rs_cseg_presence};
 use crate::f1::seg::{SiftCPresenceC, SiftColSegmentC};
 use crate::ffi_guard;
 use crate::guard::host_try;
-use crate::r3_col_ffi::pg_prim::{sift_cpg_mcxt_switch, sift_cpg_rel_name};
+use crate::table::col::dict::{SiftColDictC, sift_cdict_view};
 
-const SIFT_COL_FORMAT_EXCEPT: u16 = 19;
+use crate::f1::abi::bm::SIFT_COL_FORMAT_EXCEPT;
 
 #[inline]
 unsafe fn sift_col_unit_net_dead(unit: *const SiftColUnitC) -> u32 {
@@ -113,7 +113,7 @@ unsafe fn x_cube(
     u: u32,
 ) -> Result<Option<(c_int, *const u8, u32)>, SiftError> {
     // SAFETY: reads segment format minor.
-    if u16::from(unsafe { (*seg).entry.format }) < SIFT_COL_FORMAT_EXCEPT {
+    if u16::from(unsafe { (*seg).entry.format }) < SIFT_COL_FORMAT_EXCEPT as u16 {
         return Ok(None);
     }
     let mut n = 0u32;

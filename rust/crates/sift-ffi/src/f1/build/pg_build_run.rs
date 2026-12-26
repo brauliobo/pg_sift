@@ -7,82 +7,57 @@ use core::ptr;
 #[cfg(feature = "testing")]
 use core::sync::atomic::Ordering;
 
+use sift_abi::SiftErrBuf;
 use sift_abi::ffi::CItemPointerData;
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
+use crate::bm25::SiftSegEntry;
 use crate::f1::abi::bm::SiftMemTrackerC;
-use crate::f1::abi::pg_req::{
-    ERRCODE_FEATURE_NOT_SUPPORTED, ERRCODE_PROGRAM_LIMIT_EXCEEDED, SiftF1APgReq, f1a2_try,
-};
-use crate::f1::amscan::pg_ops::{call1, call1_infallible, status_from_res};
-use crate::f1::build::choices::{sift_rs_col_choices_say, sift_rs_scope_report};
+use crate::f1::abi::pg_req::{SiftF1APgReq, f1a2_try};
+use crate::f1::amscan::pg_ops::{call1, call1_infallible};
+use crate::f1::build::choices::sift_rs_scope_report;
 use crate::f1::build::orch::sift_rs_colb_copy_row;
 use crate::f1::build::pg_btree_ops::{BtPlan, colb_btree_scan};
 use crate::f1::build::pg_build_ops::{
     ColBuild, F1_PROGRESS_SUBPHASE, F1_PROGRESS_TUPLES_DONE, INVALID_BLOCK_NUMBER,
     PROGRESS_SCAN_BLOCKS_DONE, SCOPE_ROWS_FACTOR, SIFT_COL_BUILD_RUNS, SIFT_COL_PHASE_SCAN,
-    SIFT_COL_PHASE_WRITE, SIFT_DIR_WIDE_MAX_I32, SIFT_JOURNAL_DEFER, SIFT_JOURNAL_EMPTY,
-    SIFT_JOURNAL_PLAIN, SIFT_SB_PAGES, SIFT_SB_SHIFT, SIFT_SEG_SCOPE,
-    SIFT_TEST_PHASE_COL_BUILD_SCAN, SIFT_TEST_PHASE_COL_BUILD_WRITE, SIFT_TEST_PHASE_COL_TAIL,
-    SIFT_WRITE_BULK, SIFT_WRITE_SHARED, build_env_info, col_rel_info, colb_flush_batch_cb,
-    colb_scan_report, colb_scan_watch, pg_build_heap_total, pg_make_row, pg_mem_assert_within,
-    pg_mem_budget, pg_mem_init_sub, pg_progress_incr, pg_progress_update, pg_rel_nblocks,
-    pg_test_phase_wait, pg_wt_begin, pg_wt_finish,
+    SIFT_COL_PHASE_WRITE, SIFT_SB_PAGES, SIFT_SB_SHIFT, SIFT_SEG_SCOPE,
+    SIFT_TEST_PHASE_COL_BUILD_SCAN, SIFT_TEST_PHASE_COL_BUILD_WRITE, SIFT_WRITE_BULK,
+    SIFT_WRITE_SHARED, build_env_info, col_rel_info, colb_flush_batch_cb, colb_scan_report,
+    colb_scan_watch, pg_build_heap_total, pg_make_row, pg_mem_assert_within, pg_mem_budget,
+    pg_mem_init_sub, pg_progress_incr, pg_progress_update, pg_rel_nblocks, pg_test_phase_wait,
+    pg_wt_begin, pg_wt_finish,
 };
 use crate::f1::build::pg_build_spill::{
     colb_make_room, colb_open_finish, colb_segs_room, colb_spill_batch, colb_spill_finish,
     colb_spill_sample, colb_spill_start, colb_writer_begin, end_segment, next_gen, segs_sum,
 };
-use crate::f1::build::pg_choices_par::{r3_peak_begin, sift_colb_peak_note, sift_colp_build_impl};
+use crate::f1::build::pg_choices_par::sift_colb_peak_note;
 use crate::f1::build::ranges::{sift_rs_colb_init_meta, sift_rs_colb_publish};
 use crate::f1::build::run::sift_rs_colb_budget;
 use crate::f1::build::spill_orch::sift_rs_colb_flush_page;
 use crate::f1::common::check_host_st;
-use crate::f1::conn::conn_driver::{sift_rs_conn_auto, sift_rs_conn_lifecycle};
 use crate::f1::core::SiftColBatchC;
 use crate::f1::core::batch::{
     SiftColRowC, sift_cbatch_create, sift_cbatch_reset, sift_cbatch_trim,
 };
 use crate::f1::core::order_bound::sift_colk_unit_rows;
-use crate::f1::keycols::cube::{
-    sift_rs_col_auto_arrlen, sift_rs_col_auto_cube, sift_rs_col_auto_paths, sift_rs_col_auto_rows,
-};
-use crate::f1::keycols::point_auto::{sift_rs_col_auto_gorder, sift_rs_col_auto_point};
-use crate::f1::keycols::report::sift_rs_col_auto_keys_report;
-use crate::f1::keycols::sift_rs_col_auto_keys;
 use crate::f1::order::sift_rs_colk_write;
 use crate::f1::pagg::build::sift_cpagg_spec_keep;
 use crate::f1::root::a3_ops::{
     ACCESS_SHARE_LOCK, NO_LOCK, cur_mcxt, mcxt_allocated, mcxt_create, mcxt_delete, mcxt_reset,
-    mcxt_switch, palloc_cur, pg_error, rel_meta_info, repalloc, table_close, table_open,
+    mcxt_switch, palloc_cur, rel_meta_info, repalloc, table_close, table_open,
 };
-use crate::f1::root::rowkey::{row_key_prepare_impl, sift_col_track_on};
-use crate::f1::root::tomblog::sift_rs_col_log_create;
+use crate::f1::root::rowkey::sift_col_track_on;
 use crate::f1::scope::fill::{
     sift_rs_scope_fill_begin, sift_rs_scope_fill_members, sift_scope_cut, sift_scope_fill_fk_leaf,
     sift_scope_fill_hook,
 };
 use crate::f1::scope::fill_expand::sift_rs_scope_fill_expand;
-use crate::f1::scope::floor_sample::{sift_rs_scope_floor_after_build, sift_rs_scope_precheck};
 use crate::f1::seg_write::begin::sift_rs_colw_begin;
-use crate::f1::seg_write::finish::sift_rs_colw_finish;
-use crate::f1::seg_write::types::{ColSegWriter, sift_colw_full, sift_colw_set_index_rows};
-use crate::f1::seg_write::{
-    sift_rs_colw_add, sift_rs_colw_set_fill, sift_rs_colw_set_keyed, sift_rs_colw_set_preagg,
-};
+use crate::f1::seg_write::types::{sift_colw_full, sift_colw_set_index_rows};
+use crate::f1::seg_write::{sift_rs_colw_add, sift_rs_colw_set_fill, sift_rs_colw_set_preagg};
 use crate::f1::store::eng::sift_colk_run_rows;
-use crate::f1::store::store::sift_rs_f1_store_new_gen;
-use crate::f1::track::track::{sift_rs_col_track_check, sift_rs_col_track_install};
-use crate::f1::wbuf::arena::ops::sift_rs_cwbuf_arena_forget;
-use crate::f1::wbuf::batches::cache::sift_cwbuf_batches_forget;
-use crate::f1::wbuf::lookup::sift_cwbuf_lookup_forget;
-use crate::f1::wbuf::pending::{sift_cwbuf_discard, sift_rs_cwbuf_pending};
-use crate::flip1_bm25::SiftSegEntry;
-use crate::r3_col_ffi::pg_prim::CpgCall;
-use crate::r3_col_ffi::scope_decl::sift_rs_scope_resolve;
-use crate::r3_col_ffi::scope_journal::sift_rs_scope_start;
-use crate::r3_tbl2_ffi::col_am_conn::sift_rs_conn_route_check_parents;
 
 pub(super) unsafe fn colb_write_run(b: &mut ColBuild, last: bool) -> Result<(), SiftError> {
     let arr: Vec<*mut SiftColBatchC> = core::mem::take(&mut b.held);

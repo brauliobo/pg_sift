@@ -1,12 +1,9 @@
 //! Direct Rust replacement for `src/host_pg/table_f2_am_pg.c`.
 
-use crate::sys::runtime::spool::sift_spool_close;
-use crate::sys::runtime::spool::sift_spool_len;
-use crate::sys::runtime::spool::sift_spool_pool;
-use crate::sys::runtime::spool::sift_spool_read;
-use crate::sys::runtime::spool::sift_spool_rewind;
-use crate::sys::runtime::spool::sift_spool_seek;
-use crate::sys::runtime::spool::sift_spool_write;
+use crate::sys::runtime::spool::{
+    sift_spool_close, sift_spool_len, sift_spool_pool, sift_spool_read, sift_spool_rewind,
+    sift_spool_seek, sift_spool_write,
+};
 use crate::table::common::CSiftTblF2Bulk;
 #[path = "am_ops.rs"]
 mod ops;
@@ -34,16 +31,19 @@ use crate::f2d_storage_ffi::abi_structs::{CSiftPartDesc, CSiftPartitionEntry};
 use crate::f2d_storage_ffi::pg_prims::sift_f2_pg_check_interrupts_try;
 use crate::ffi_guard;
 use crate::guard::host_try;
-use crate::r3_core_ffi::dispatch::sift_xact_touch;
-use crate::r3_core_ffi::memtrack::{sift_mem_budget_bytes, sift_mem_maint_kb};
-use crate::r3_core_ffi::ops_inspect::sift_xact_track_file;
-use crate::r3_core_ffi::part_lock::sift_part_lock_release;
 use crate::r3_f2_gp_ffi::build_ffi::build::sift_f2_forget_file;
 use crate::r3_f2_gp_ffi::del_ops_ffi::route_slab::{sift_del_route, sift_del_route_finish};
 use crate::r3_f2_gp_ffi::l0_ffi::l0_api::sift_l0_lock_range;
 use crate::r3_f2_gp_ffi::l0_ffi::stage::stage_exports::{
     sift_r3_stage_discard, sift_r3_stage_flush, sift_r3_stage_flush_with_deletes,
 };
+use crate::sys::crt::dispatch::sift_xact_touch;
+use crate::sys::crt::memtrack::{sift_mem_budget_bytes, sift_mem_maint_kb};
+use crate::sys::crt::ops_inspect::sift_xact_track_file;
+use crate::sys::crt::part_lock::sift_part_lock_release;
+use crate::sys::shm::shm_manifest_epoch::sift_shm_manifest_invalidate;
+use crate::sys::shm::tbl_vac_runs::sift_rs_vac_key_cmp;
+use crate::sys::shm::tbl_vm_lease::{sift_tbl_vm_fractions, sift_tbl_vm_lease_release};
 use crate::table::am::vm_recycle::sift_tbl_vm_recycle_drop_rel;
 use crate::table::am::wal::check_publication_res;
 use crate::table::cd::foreign::sift_col_delta_foreign_forget;
@@ -71,16 +71,13 @@ use crate::table::pg_leaf::{
     sift_f2_pg_slot_tid, sift_f2_pg_xid_flags,
 };
 use crate::table::row::orch::{sift_row_state_at, sift_row_version_at};
-use crate::tbc_rest_ffi::shm_manifest_epoch::sift_shm_manifest_invalidate;
-use crate::tbc_rest_ffi::tbl_vac_runs::sift_rs_vac_key_cmp;
-use crate::tbc_rest_ffi::tbl_vm_lease::{sift_tbl_vm_fractions, sift_tbl_vm_lease_release};
 
 const SIFT_TBL_PROGRESS_ROWS: i64 = 4096;
 use crate::abi::consts::EXCLUSIVE_LOCK as PG_EXCLUSIVE_LOCK;
 use crate::abi::consts::SIFT_BUDGET_MAINT_MEM;
+use crate::abi::consts_shared::SIFT_FORMAT2_MAJOR;
+use crate::sys::maint::RELPERSISTENCE_TEMP;
 use crate::table::common::SIFT_PART_CHANGE;
-const SIFT_FORMAT2_MAJOR: u32 = 2;
-const RELPERSISTENCE_TEMP: c_char = b't' as c_char;
 const SIFT_COMPACT_STRAY_BYTES: u64 = 16384;
 use crate::abi::consts::MAX_ALLOC_SIZE;
 
@@ -164,7 +161,7 @@ pub(crate) unsafe fn am_set_new_filelocator_try(
         let sloc = crate::table::pg_leaf::rel_locator(rel);
         unsafe { sift_shm_manifest_invalidate(&sloc) };
         unsafe { sift_xact_track_file(nl.cast()) };
-        if pers != RELPERSISTENCE_TEMP {
+        if pers != RELPERSISTENCE_TEMP as i8 {
             let mut init_io = CSiftF2PgIo {
                 cp0: nl,
                 a: pers as u8 as u32,

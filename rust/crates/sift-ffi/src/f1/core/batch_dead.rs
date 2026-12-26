@@ -3,17 +3,16 @@
 
 use core::ffi::c_int;
 use core::mem::size_of;
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
-use crate::am_table_ffi::host_helpers::{host_alloc, host_free};
+use crate::table::host_helpers::{host_alloc, host_free};
 use sift_abi::HostMemCtx;
 use sift_col_api::schema::SIFT_COLD_FOUND;
 
-use crate::am_table_ffi::col_api::SiftColSchema;
-use crate::am_table_ffi::f1_dict::{SiftCDictC, cdict_reset};
 use crate::f1::core::batch::sift_cbatch_create;
 use crate::f1::core::{SiftCValsC, SiftColBatchC, words_of};
+use crate::table::col::api::SiftColSchema;
+use crate::table::col::dict::{SiftCDictC, cdict_reset};
 
 /// Marks rows in `b` matching ascending `keys[0..n]` as dead in `b->dead`.
 ///

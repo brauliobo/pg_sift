@@ -5,8 +5,7 @@
 use crate::guard::opt_slice;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
-use sift_abi::format::SIFT_CC_ALG_LZ4;
-use sift_abi::format::SIFT_CC_ALG_ZSTD;
+use sift_abi::format::{SIFT_CC_ALG_LZ4, SIFT_CC_ALG_ZSTD};
 
 use sift_abi::SiftErrBuf;
 use sift_codec::{CcAlg, CcMode, CcPolicy, CcScan, encode_strs, scan_lz4};

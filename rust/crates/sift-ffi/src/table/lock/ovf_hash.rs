@@ -5,8 +5,7 @@ pub(crate) use crate::pg::externs::IsTransactionState;
 use core::cell::Cell;
 use core::ffi::{c_int, c_void};
 use core::mem::{offset_of, size_of};
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_table_am::lock_ovf::{
     OVF_DIR_CAP, OVF_HPAGE_CAP, OVF_HPAGE_MASK, OVF_HPAGE_SHIFT, OVF_ROOT_DIR_PAGES,

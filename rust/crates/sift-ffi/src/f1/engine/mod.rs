@@ -47,8 +47,7 @@ pub const SF1O_GE: c_int = 4;
 pub const SF1O_GT: c_int = 5;
 pub const SF1O_NE: c_int = 6;
 
-pub use crate::f1::consts::SIFT_CAL_DAY;
-pub use crate::f1::consts::SIFT_CAL_MONTH;
+pub use crate::f1::consts::{SIFT_CAL_DAY, SIFT_CAL_MONTH};
 pub const SIFT_AGG_CELL_DAY: c_int = 1;
 pub const SIFT_AGG_CELL_MONTH: c_int = 2;
 pub const SIFT_AGG_CELL_YEAR: c_int = 4;
@@ -242,7 +241,7 @@ pub(crate) use crate::f2e_f2agg_ffi::preagg_core_ffi::abi::{
     SIFT_AGG_JB_VATT, SIFT_AGG_JINT_VATT, SIFT_AGG_JMEMBER_VATT, SIFT_AGG_JTEXT_VATT,
     SIFT_AGG_JVIRT_SPAN, SIFT_AGG_JVIRT_VATT,
 };
-pub(crate) use crate::r3_tbl2_ffi::col_am_preds_core::{SIFT_LIKE_CONTAINS, SIFT_LIKE_EQUAL};
+pub(crate) use crate::table::col_am::preds_core::{SIFT_LIKE_CONTAINS, SIFT_LIKE_EQUAL};
 pub(crate) use crate::unnest_pg::abi::{
     SAGG_E_EACH, SAGG_E_EACH_TEXT, SAGG_E_ELEMS_INT, SAGG_E_ELEMS_TEXT, SAGG_E_MEMBERS,
     SAGG_E_PATH, SAGG_E_RECORDSET, SAGG_E_UNNEST, SIFT_AGG_JHELD_VATT, SIFT_AGG_JPRES_VATT,
@@ -262,7 +261,6 @@ pub(crate) use sift_abi::col::{
 pub(crate) const F1_AGG_JTYPE_VATT: c_int = SIFT_AGG_JVIRT_VATT;
 pub(crate) const F1_AGG_JF8_VATT: c_int = SIFT_AGG_JVIRT_VATT + 2 * SIFT_AGG_JVIRT_SPAN;
 pub(crate) const F1_LIKE_PREFIX: u32 = 2;
-pub(crate) const SIFT_LIKE_SUFFIX: u32 = 3;
 
 pub(crate) const F1P_NULL: c_int = 0;
 pub(crate) const F1P_NOTNULL: c_int = 1;

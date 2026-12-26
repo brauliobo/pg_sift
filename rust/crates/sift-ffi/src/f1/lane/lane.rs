@@ -9,8 +9,7 @@ use crate::f1::store::shims::{
 use crate::f1::store::store::rel_name;
 use core::ffi::{c_char, c_void};
 use core::mem::size_of;
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
@@ -20,11 +19,8 @@ use sift_host::SiftError;
 use crate::f1::common::corrupt_index_err;
 use crate::f1::common::pg_alloc_u8 as pg_alloc;
 use crate::f1::common::pg_free;
-use crate::f1::consts::SIFT_BLCKSZ;
-use crate::f1::consts::SIFT_LANES;
-use crate::f1::consts::SIFT_PAGE_DATA_OFFSET;
-use crate::f1::store::types::CSiftExtent;
-use crate::f1::store::types::CSiftSegEntry;
+use crate::f1::consts::{SIFT_BLCKSZ, SIFT_LANES, SIFT_PAGE_DATA_OFFSET};
+use crate::f1::store::types::{CSiftExtent, CSiftSegEntry};
 use crate::ffi_guard;
 
 const EDIT_HEAD_FRAGS: usize = 6;
@@ -286,10 +282,7 @@ pub(crate) unsafe fn sift_rs_f1_blocks_to_extents(
 }
 
 fn lane_step(index: *mut c_void, generation: u64, steps: &mut u32) -> Result<(), SiftError> {
-    crate::guard::host_try(|eb| {
-        // SAFETY: checks interrupts under SIFT_HOST_TRY.
-        unsafe { sift_f1lt_check_interrupts_try(eb) }
-    })?;
+    crate::guard::host_try(|eb| sift_f1lt_check_interrupts_try(eb))?;
     *steps += 1;
     if *steps > 1024 {
         let mut nb = 0u32;
@@ -406,8 +399,7 @@ pub(crate) unsafe fn sift_rs_f1_lane_verify(
                     ));
                 }
                 crate::guard::host_try(|eb2| {
-                    // SAFETY: copies and validates lane data page under SIFT_HOST_TRY.
-                    unsafe {
+                    {
                         sift_f1lt_copy_data_page_try(
                             index,
                             blk,

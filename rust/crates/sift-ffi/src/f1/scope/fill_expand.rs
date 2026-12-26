@@ -7,8 +7,7 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::c_host::sift_host_limit_get;
-use crate::f1::common::check_host_st;
-use crate::f1::common::regrow_huge_in;
+use crate::f1::common::{check_host_st, regrow_huge_in};
 use crate::f1::scope::SiftScopePairC;
 use crate::f1::scope::fill::{
     ScopeFillState, SiftScopeFillHeadC, pairs_distinct, run_answer, run_trim,

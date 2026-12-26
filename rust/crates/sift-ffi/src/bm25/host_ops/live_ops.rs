@@ -1,5 +1,7 @@
 //! Liveness, cache, and dir host op wrappers under `r3_host_try`.
 
+#[cfg(feature = "host-pg")]
+use crate::f1::lane::live2;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 
@@ -7,13 +9,12 @@ use sift_abi::ffi::CRelFileLocator;
 use sift_abi::{SiftErrBuf, SiftStatus};
 
 use super::{call_op_ok, host_try_out, host_try_void};
+use crate::bm25::bmw128::SiftLive2BoundEntryC;
+use crate::bm25::livebounds_api::CSiftLive2BoundsHdr;
 use crate::bm25::seg_abi::{
     CSiftDocSBRef, CSiftLive, CSiftLive2Dead, CSiftLive2HeaderData, CSiftSegment, CSiftStreamReader,
 };
-use crate::bm25_engine::SiftAnalyzerConfig;
-use crate::bm25_engine::bmw128::SiftLive2BoundEntryC;
-use crate::flip1_bm25::SiftSegEntry;
-use crate::flip1_bm25::livebounds_api::CSiftLive2BoundsHdr;
+use crate::bm25::{SiftAnalyzerConfig, SiftSegEntry};
 
 unsafe extern "C" {
     pub(crate) fn bm25_budget_check(
@@ -165,9 +166,7 @@ pub(crate) unsafe fn r3_seg_live_write(
     unsafe {
         host_try_void(err, || {
             #[cfg(feature = "host-pg")]
-            crate::r3_f1_ct_ffi::core_f1_live::sift_live_write(
-                wt, seg_gen, nsb, nbits, first, npages,
-            );
+            crate::f1::lane::live::sift_live_write(wt, seg_gen, nsb, nbits, first, npages);
             #[cfg(not(feature = "host-pg"))]
             embed_live_write(wt, seg_gen, nsb, nbits, first, npages);
         })
@@ -191,9 +190,7 @@ pub(crate) unsafe fn r3_seg_live2_write(
     unsafe {
         host_try_void(err, || {
             #[cfg(feature = "host-pg")]
-            crate::r3_f1_ct_ffi::core_f1_live2::sift_live2_write(
-                wt, seg_gen, nsb, nslots, reg, rows, fields, first, npages,
-            );
+            live2::sift_live2_write(wt, seg_gen, nsb, nslots, reg, rows, fields, first, npages);
             #[cfg(not(feature = "host-pg"))]
             embed_live2_write(wt, seg_gen, nsb, nslots, reg, rows, fields, first, npages);
         })
@@ -209,7 +206,7 @@ pub(crate) unsafe fn r3_seg_live_dirty(
     unsafe {
         host_try_void(err, || {
             #[cfg(feature = "host-pg")]
-            crate::r3_f1_ct_ffi::core_f1_live2::sift_live_dirty(l.cast(), out);
+            live2::sift_live_dirty(l.cast(), out);
             #[cfg(not(feature = "host-pg"))]
             embed_live_dirty(l, out);
         })
@@ -227,7 +224,7 @@ pub(crate) unsafe fn r3_seg_live_copy(
     unsafe {
         host_try_void(err, || {
             #[cfg(feature = "host-pg")]
-            crate::r3_f1_ct_ffi::core_f1_live2::sift_live_copy(l.cast(), off, len as u64, out);
+            live2::sift_live_copy(l.cast(), off, len as u64, out);
             #[cfg(not(feature = "host-pg"))]
             embed_live_copy(l, off, len, out);
         })
@@ -244,9 +241,7 @@ pub(crate) unsafe fn r3_seg_live_ndead(
         host_try_out(out, err, || {
             #[cfg(feature = "host-pg")]
             {
-                u64::from(crate::r3_f1_ct_ffi::core_f1_live2::sift_live_ndead(
-                    l.cast(),
-                ))
+                u64::from(live2::sift_live_ndead(l.cast()))
             }
             #[cfg(not(feature = "host-pg"))]
             {
@@ -267,7 +262,7 @@ pub(crate) unsafe fn r3_seg_live_clear(
     unsafe {
         host_try_void(err, || {
             #[cfg(feature = "host-pg")]
-            crate::r3_f1_ct_ffi::core_f1_live2::sift_live_clear(l.cast(), sbidx, dead, nd);
+            live2::sift_live_clear(l.cast(), sbidx, dead, nd);
             #[cfg(not(feature = "host-pg"))]
             embed_live_clear(l, sbidx, dead, nd);
         })
@@ -283,7 +278,7 @@ pub(crate) unsafe fn r3_seg_live2_header(
     unsafe {
         host_try_void(err, || {
             #[cfg(feature = "host-pg")]
-            crate::r3_f1_ct_ffi::core_f1_live2::sift_live2_header(l.cast(), h.cast());
+            live2::sift_live2_header(l.cast(), h.cast());
             #[cfg(not(feature = "host-pg"))]
             embed_live2_header(l, h);
         })
@@ -300,7 +295,7 @@ pub(crate) unsafe fn r3_seg_live2_dirty(
     unsafe {
         host_try_void(err, || {
             #[cfg(feature = "host-pg")]
-            crate::r3_f1_ct_ffi::core_f1_live2::sift_live2_dirty(l.cast(), h.cast(), out);
+            live2::sift_live2_dirty(l.cast(), h.cast(), out);
             #[cfg(not(feature = "host-pg"))]
             embed_live2_dirty(l, h, out);
         })
@@ -320,12 +315,7 @@ pub(crate) unsafe fn r3_seg_live2_region(
         host_try_out(out_start, err, || {
             #[cfg(feature = "host-pg")]
             {
-                crate::r3_f1_ct_ffi::core_f1_live2::sift_live2_region(
-                    l.cast(),
-                    h.cast(),
-                    sbidx,
-                    len,
-                )
+                live2::sift_live2_region(l.cast(), h.cast(), sbidx, len)
             }
             #[cfg(not(feature = "host-pg"))]
             {
@@ -349,14 +339,7 @@ pub(crate) unsafe fn r3_seg_live2_clear(
     unsafe {
         host_try_void(err, || {
             #[cfg(feature = "host-pg")]
-            crate::r3_f1_ct_ffi::core_f1_live2::sift_live2_clear(
-                l.cast(),
-                h.cast(),
-                sbidx,
-                bits,
-                nd,
-                dead.cast(),
-            );
+            live2::sift_live2_clear(l.cast(), h.cast(), sbidx, bits, nd, dead.cast());
             #[cfg(not(feature = "host-pg"))]
             embed_live2_clear(l, h, sbidx, bits, nd, dead);
         })
@@ -375,7 +358,7 @@ pub(crate) unsafe fn r3_seg_live2_dead(
         host_try_out(out, err, || {
             #[cfg(feature = "host-pg")]
             {
-                crate::r3_f1_ct_ffi::core_f1_live2::sift_live2_dead(l.cast(), h.cast(), slot)
+                live2::sift_live2_dead(l.cast(), h.cast(), slot)
             }
             #[cfg(not(feature = "host-pg"))]
             {
@@ -397,13 +380,7 @@ pub(crate) unsafe fn r3_seg_live2_set_dead(
     unsafe {
         host_try_void(err, || {
             #[cfg(feature = "host-pg")]
-            crate::r3_f1_ct_ffi::core_f1_live2::sift_live2_set_dead(
-                l.cast(),
-                h.cast(),
-                slot,
-                nslots,
-                dead,
-            );
+            live2::sift_live2_set_dead(l.cast(), h.cast(), slot, nslots, dead);
             #[cfg(not(feature = "host-pg"))]
             embed_live2_set_dead(l, h, slot, nslots, dead);
         })
@@ -419,7 +396,7 @@ pub(crate) unsafe fn r3_seg_mark_dirty(
     unsafe {
         host_try_void(err, || {
             #[cfg(feature = "host-pg")]
-            crate::r3_f1_ct_ffi::core_f1_live::sift_seg_mark_dirty(index, entry.cast());
+            crate::f1::lane::live::sift_seg_mark_dirty(index, entry.cast());
             #[cfg(not(feature = "host-pg"))]
             embed_seg_mark_dirty(index, entry);
         })
@@ -439,12 +416,7 @@ pub(crate) unsafe fn r3_host_live2_bounds_read(
         host_try_out(n_out, err, || {
             #[cfg(feature = "host-pg")]
             {
-                crate::r3_f1_ct_ffi::core_f1_live2::sift_live2_bounds_read(
-                    l.cast(),
-                    h.cast(),
-                    bounds_out,
-                    mcxt,
-                )
+                live2::sift_live2_bounds_read(l.cast(), h.cast(), bounds_out, mcxt)
             }
             #[cfg(not(feature = "host-pg"))]
             {
@@ -466,11 +438,7 @@ pub(crate) unsafe fn r3_host_live2_bounds_header(
         host_try_out(ok_out, err, || {
             #[cfg(feature = "host-pg")]
             {
-                crate::r3_f1_ct_ffi::core_f1_live2::sift_live2_bounds_header(
-                    l.cast(),
-                    h.cast(),
-                    bh.cast(),
-                )
+                live2::sift_live2_bounds_header(l.cast(), h.cast(), bh.cast())
             }
             #[cfg(not(feature = "host-pg"))]
             {
@@ -492,13 +460,7 @@ pub(crate) unsafe fn r3_host_live2_set_bounds(
     unsafe {
         host_try_void(err, || {
             #[cfg(feature = "host-pg")]
-            crate::r3_f1_ct_ffi::core_f1_live2::sift_live2_set_bounds(
-                l.cast(),
-                h.cast(),
-                entries.cast(),
-                nout,
-                ndead,
-            );
+            live2::sift_live2_set_bounds(l.cast(), h.cast(), entries.cast(), nout, ndead);
             #[cfg(not(feature = "host-pg"))]
             embed_live2_set_bounds(l, h, entries, nout, ndead);
         })
@@ -517,7 +479,7 @@ pub(crate) unsafe fn r3_host_live2_dead_fields(
         host_try_out(ok_out, err, || {
             #[cfg(feature = "host-pg")]
             {
-                crate::r3_f1_ct_ffi::core_f1_live2::sift_live2_dead_fields(l.cast(), h.cast(), out)
+                live2::sift_live2_dead_fields(l.cast(), h.cast(), out)
             }
             #[cfg(not(feature = "host-pg"))]
             {
@@ -537,7 +499,7 @@ pub(crate) unsafe fn r3_host_live2_dead_all(
     unsafe {
         host_try_void(err, || {
             #[cfg(feature = "host-pg")]
-            crate::r3_f1_ct_ffi::core_f1_live2::sift_live2_dead_all(l.cast(), h.cast(), out);
+            live2::sift_live2_dead_all(l.cast(), h.cast(), out);
             #[cfg(not(feature = "host-pg"))]
             embed_live2_dead_all(l, h, out);
         })

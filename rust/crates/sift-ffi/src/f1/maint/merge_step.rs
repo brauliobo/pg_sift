@@ -10,6 +10,8 @@ use sift_abi::format::SIFT_BOUND_BYTES;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
+use crate::bm25::SiftSegEntry;
+use crate::col::pg_prim::{CpgCall, sift_cpg_mcxt_switch, sift_host_pg_mcxt_delete};
 use crate::f1::abi::bm::{SIFT_CPOINT_BUILD_ROWS, SIFT_SEG_IMMUTABLE};
 use crate::f1::maint::merge_driver::{
     MRG_OP_AUTO_KEYS, MRG_OP_DIR_FREE, MRG_OP_REDECIDE, MRG_OP_SCOPE_REFILL_DUE, MRG_OP_STEP_BEGIN,
@@ -27,10 +29,8 @@ use crate::f1::maint::{
     maint_after_build, maint_force_bounded, maint_merge_workers, maint_part_kb, maint_pass_bytes,
     maint_redecided,
 };
-use crate::flip1_bm25::SiftSegEntry;
-use crate::flip7_core_root::range::SiftBound;
 use crate::guard::host_try;
-use crate::r3_col_ffi::pg_prim::{CpgCall, sift_cpg_mcxt_switch, sift_host_pg_mcxt_delete};
+use crate::sys::root::range::SiftBound;
 
 /// Rust driver for `sift_col_merge_switch`.
 ///

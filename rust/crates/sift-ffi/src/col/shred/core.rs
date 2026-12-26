@@ -1,16 +1,11 @@
 //! Core shredder state machine for `src/col/shred/shred.c`.
 
 use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
-use core::slice;
-use sift_abi::col::SIFT_COLTAG_ARRAY;
-use sift_abi::col::SIFT_COLTAG_BOOLEAN;
-use sift_abi::col::SIFT_COLTAG_JNULL;
-use sift_abi::col::SIFT_COLTAG_NONE;
-use sift_abi::col::SIFT_COLTAG_NUMBER;
-use sift_abi::col::SIFT_COLTAG_OBJECT;
-use sift_abi::col::SIFT_COLTAG_STRING;
-use sift_abi::col::SIFT_COLTAG_UNKNOWN;
+use core::{ptr, slice};
+use sift_abi::col::{
+    SIFT_COLTAG_ARRAY, SIFT_COLTAG_BOOLEAN, SIFT_COLTAG_JNULL, SIFT_COLTAG_NONE,
+    SIFT_COLTAG_NUMBER, SIFT_COLTAG_OBJECT, SIFT_COLTAG_STRING, SIFT_COLTAG_UNKNOWN,
+};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;

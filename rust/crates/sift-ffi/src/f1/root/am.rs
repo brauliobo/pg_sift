@@ -23,11 +23,10 @@ pub static sift_col_format_minor: AtomicI32 = AtomicI32::new(SIFT_COL_FORMAT_MIN
 #[unsafe(no_mangle)]
 pub static am_leaf_plan: AtomicU64 = AtomicU64::new(0);
 
-use crate::abi::consts::XACT_EVENT_ABORT;
-use crate::abi::consts::XACT_EVENT_COMMIT;
-use crate::abi::consts::XACT_EVENT_PRE_COMMIT;
-use crate::abi::consts::XACT_EVENT_PRE_PREPARE;
-use crate::abi::consts::XACT_EVENT_PREPARE;
+use crate::abi::consts::{
+    XACT_EVENT_ABORT, XACT_EVENT_COMMIT, XACT_EVENT_PRE_COMMIT, XACT_EVENT_PRE_PREPARE,
+    XACT_EVENT_PREPARE,
+};
 
 const SUBXACT_EVENT_START_SUB: c_int = 0;
 use crate::abi::consts::SUBXACT_EVENT_ABORT_SUB;
@@ -90,7 +89,7 @@ unsafe impl Sync for SyncBatch {}
 static BATCH: SyncBatch = SyncBatch(UnsafeCell::new(BatchState::new()));
 
 pub fn batch_hook_impl() -> Result<(), SiftError> {
-    crate::r3_core_ffi::dispatch::sift_xact_touch();
+    crate::sys::crt::dispatch::sift_xact_touch();
     // SAFETY: single-threaded backend state.
     let b = unsafe { &mut *BATCH.0.get() };
     if !b.hooked {

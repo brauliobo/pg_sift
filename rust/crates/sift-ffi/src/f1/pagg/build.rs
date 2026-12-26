@@ -3,23 +3,15 @@
 
 use crate::guard::opt_slice;
 use core::ffi::{c_int, c_void};
-use core::ptr;
-use core::slice;
-use sift_abi::col::SIFT_COLS_F4;
-use sift_abi::col::SIFT_COLS_F8;
-use sift_abi::col::SIFT_COLS_INT;
-use sift_abi::col::SIFT_COLT_DATE;
+use core::{ptr, slice};
+use sift_abi::col::{SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLT_DATE};
 use sift_abi::hash::SIFT_FIB64;
 use sift_abi::varint::put_varint;
 
 use sift_codec::f8_from_key;
 
-use crate::am_table_ffi::col_api::SiftColSchema;
-use crate::am_table_ffi::f1_runs::SiftCPaggColC;
-use crate::am_table_ffi::host_helpers::si_append;
-use crate::f1::core::bit_test;
-use crate::f1::core::f1_limit;
 use crate::f1::core::wide::SiftW128C;
+use crate::f1::core::{bit_test, f1_limit};
 use crate::f1::pagg::read::mirror_inner;
 use crate::f1::pagg::rollup_build::build_rollup_vec;
 use crate::f1::pagg::rollup_read::leaves_inner;
@@ -30,6 +22,9 @@ use crate::f1::pagg::types::{
     SIFT_PAGG_MIN_BUDGET, SIFT_PAGG_ROLLUP_PERMILLE, SiftCLeafAggC, SiftCPaggDimC, SiftCPaggSpecC,
     cal_cells_inner, cal_days_inner, col_usable, has_ovf, put_zz, put_zz128,
 };
+use crate::table::col::api::SiftColSchema;
+use crate::table::col::runs::SiftCPaggColC;
+use crate::table::host_helpers::si_append;
 
 /// Computes exact 128-bit sum & sum-of-squares for one INT leaf (`sift_cpagg_leaf_in`).
 ///
@@ -444,7 +439,7 @@ pub(crate) fn build_cube_vecs(
         let calg = if spec.cal_groups != 0 {
             spec.cal_groups
         } else {
-            f1_limit(c"calendar_groups", i64::from(SIFT_PAGG_CAL_GROUPS)).max(0) as u32
+            f1_limit(c"calendar_groups", SIFT_PAGG_CAL_GROUPS as i64).max(0) as u32
         };
         let mut left = cal_budget;
         let nd = spec.ndims as usize;

@@ -45,9 +45,7 @@ use crate::f2d_storage_ffi::abi_structs::CSiftF2Store;
 use crate::guard::host_try;
 
 pub const SIFT_TBL_ROWS_PER_VBLOCK: u32 = 291;
-pub use crate::table::common::SIFT_PD_TID_SUCC;
-pub use crate::table::common::SIFT_TBL_OFFMASK_WORDS;
-pub use crate::table::common::SIFT_XSTAT_COMMITTED;
+pub use crate::table::common::{SIFT_PD_TID_SUCC, SIFT_TBL_OFFMASK_WORDS, SIFT_XSTAT_COMMITTED};
 pub const SIFT_XSTAT_SELF: i32 = 4;
 
 /// Mirror of `SiftTblTidPool` (`src/table/f2/tbl.h`).
@@ -595,12 +593,9 @@ pub(crate) unsafe fn sift_f2_pg_col_meta_shm_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut meta = sift_f2_manifest::wire::SiftColMetaPageData::default();
-    let st = unsafe {
+    crate::try_status!(unsafe {
         crate::f2_fsm_manifest_ffi::pg_io::sift_f2_pg_col_meta_read_try(rel, &mut meta, err)
-    };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    });
     let mut io = CSiftF2PgIo {
         p0: rel,
         cp0: core::ptr::from_ref(&meta).cast(),

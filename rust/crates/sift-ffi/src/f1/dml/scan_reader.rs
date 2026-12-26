@@ -4,11 +4,9 @@
 //! All loops use pure scalar operations (no hardware POPCNT / AVX, no `mul_add`) so baseline
 //! x86-64 ISA checks pass cleanly.
 
-use crate::st_try;
 use core::ffi::{c_char, c_void};
 use core::mem::size_of;
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_abi::hash::SIFT_FIB64;
 use sift_abi::pg::FIRST_NORMAL_XID;
@@ -28,7 +26,7 @@ const ANALYZE_ROWS_PER_TARGET: f64 = 4.0;
 const WIN_MIN_ROWS: u32 = 256;
 const WIN_SHARE: u64 = 2;
 const WIN_ROW_BYTES: u64 = 24;
-const SIFT_COL_UNIT_MAX_ROWS: u32 = 74_496;
+pub(crate) const SIFT_COL_UNIT_MAX_ROWS: u32 = 74_496;
 
 pub const BUILD_SKIP: i32 = 0;
 pub const BUILD_LIVE: i32 = 1;
@@ -63,21 +61,12 @@ pub struct CSiftTblCursor {
 
 const _: () = assert!(size_of::<CSiftTblCursor>() == 48);
 
-/// C-ABI PG `ItemPointerData` (6 bytes: `bi_hi`, `bi_lo`, `ip_posid`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CItemPointer {
-    pub bi_hi: u16,
-    pub bi_lo: u16,
-    pub posid: u16,
-}
-
-const _: () = assert!(size_of::<CItemPointer>() == 6);
+pub use crate::table::lock::row::CItemPointer;
 
 impl CItemPointer {
     #[inline]
     fn block(self) -> u32 {
-        ((self.bi_hi as u32) << 16) | (self.bi_lo as u32)
+        ((self.blkid_hi as u32) << 16) | (self.blkid_lo as u32)
     }
 }
 
@@ -379,8 +368,7 @@ pub(crate) unsafe fn sift_rs_f1_fetch_chain_dead(
             unsafe { *xid_out = latest };
             return false;
         }
-        // SAFETY: compares PG transaction IDs.
-        if latest == 0 || unsafe { sift_t1_xid_follows(del.xid, latest) } {
+        if latest == 0 || sift_t1_xid_follows(del.xid, latest) {
             latest = del.xid;
         }
         if !del.hot {
@@ -424,22 +412,17 @@ pub(crate) unsafe fn sift_rs_f1_build_verdict(
             if (r.flags & SIFT_TBL_REC_DEAD) != 0 {
                 skip = true;
             } else {
-                // SAFETY: checks transaction commit/current status.
-                let is_cur = unsafe { sift_t1_xid_is_current(r.xmin) };
-                // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_t1_xid_did_commit`.
-                let committed = is_cur || unsafe { sift_t1_xid_did_commit(r.xmin) };
+                let is_cur = sift_t1_xid_is_current(r.xmin);
+                let committed = is_cur || sift_t1_xid_did_commit(r.xmin);
                 if !committed {
-                    // SAFETY: checks whether xid is still running.
-                    if unsafe { sift_t1_xid_in_progress(r.xmin) } {
+                    if sift_t1_xid_in_progress(r.xmin) {
                         if anyvisible {
                             // SAFETY: `verdict_out` is writable.
                             unsafe { *verdict_out = BUILD_LIVE };
                             return SiftStatus::Ok;
                         }
-                        // SAFETY: guarded `XactLockTableWait` hook catches PG errors.
-                        st_try!(unsafe { sift_t1_xact_wait_try(rel, r.xmin, err) });
-                        // SAFETY: re-checks commit after wait.
-                        if !unsafe { sift_t1_xid_did_commit(r.xmin) } {
+                        crate::try_status!(sift_t1_xact_wait_try(rel, r.xmin, err));
+                        if !sift_t1_xid_did_commit(r.xmin) {
                             skip = true;
                         }
                     } else {
@@ -458,8 +441,7 @@ pub(crate) unsafe fn sift_rs_f1_build_verdict(
                 BUILD_LIVE
             } else if del.state == DelState::Self_ as i32 {
                 BUILD_RECENTLY_DEAD
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_t1_xid_precedes`.
-            } else if unsafe { sift_t1_xid_precedes(del.xid, oldest) } {
+            } else if sift_t1_xid_precedes(del.xid, oldest) {
                 BUILD_SKIP
             } else {
                 BUILD_RECENTLY_DEAD

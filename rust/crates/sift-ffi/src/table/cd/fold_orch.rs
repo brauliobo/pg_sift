@@ -9,10 +9,10 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 
 use crate::c_host::sift_host_free;
 use crate::f2_fsm_manifest_ffi::col_delta_types::CSiftColDeltaPatch as FmPatch;
-use crate::r3_core_ffi::CFullTransactionId;
 use crate::r3_f2_fm_ffi::col_delta_idx::patch_next;
 use crate::r3_f2_fm_ffi::col_delta_overlay::CSiftColDeltaPatchIter;
 use crate::r3_f2_fm_ffi::col_delta_overlay::iter::sift_col_delta_patches_all;
+use crate::sys::crt::CFullTransactionId;
 use crate::table::cd::api::sift_col_delta_sorted_gens;
 use crate::table::cd::api_ext::{
     sift_col_delta_fold_idx_gran, sift_col_delta_fold_idx_gran_state, sift_col_delta_fold_idx_new,

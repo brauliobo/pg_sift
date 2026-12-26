@@ -2,11 +2,11 @@
 //! backed by `#![forbid(unsafe_code)]` `sift_table_am::chain_cache`.
 
 use crate::pg::externs::sift_r3_host_mcxt_allocated;
-use crate::r3_core_ffi::cachebudget_evict::{
+use crate::sys::crt::cachebudget_evict::{
     sift_cache_limit_bytes, sift_cache_tick, sift_cache_used_in_xact,
 };
-use crate::r3_core_ffi::cachebudget_ops::sift_cache_delete_context;
-pub(crate) use crate::r3_core_ffi::crt::cache_prog::{sift_cache_commit, sift_cache_room};
+use crate::sys::crt::cachebudget_ops::sift_cache_delete_context;
+pub(crate) use crate::sys::crt::host::cache_prog::{sift_cache_commit, sift_cache_room};
 use crate::table::common::sift_f2_inval_hits;
 use core::cell::RefCell;
 use core::ffi::c_void;

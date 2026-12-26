@@ -29,10 +29,10 @@ use crate::table::host_helpers::{host_alloc, host_free};
 
 use crate::guard::opt_slice;
 use crate::r3_f2_fm_ffi::col_delta_core::chain::sift_rs_col_delta_batch_add;
-use crate::r3_f2_fm_ffi::col_delta_core::stage::sift_rs_col_delta_stage_by_part;
-use crate::r3_f2_fm_ffi::col_delta_core::stage::sift_rs_col_delta_stage_release;
-use crate::table::common::host_call;
-use crate::table::common::host_err;
+use crate::r3_f2_fm_ffi::col_delta_core::stage::{
+    sift_rs_col_delta_stage_by_part, sift_rs_col_delta_stage_release,
+};
+use crate::table::common::{host_call, host_err};
 
 use crate::table::common::SIFT_COL_DELTA_RUN_OUT_BYTES;
 

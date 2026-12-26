@@ -1,18 +1,16 @@
 //! C-ABI FFI exports for Format 1 directory partition lineage & layout
 //! (`src/core/f1/dirpart.h`), replacing the core logic of `src/core/f1/dirpart.c`.
 
-use crate::guard::opt_slice;
-use crate::guard::opt_slice_mut;
+use crate::guard::{opt_slice, opt_slice_mut};
 use core::cell::Cell;
 use core::ffi::c_int;
 use core::mem::size_of;
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 use sift_abi::format::SIFT_BOUND_BYTES;
 
-use crate::am_table_ffi::f1_live::SiftSegEntryC;
-use crate::am_table_ffi::host_helpers::{host_alloc, host_free, host_realloc};
-use crate::f1_tbl_dml_ffi::f1_store_ks::{CSiftChainRef, CSiftDirPart};
+use crate::f1::dml::store_ks::{CSiftChainRef, CSiftDirPart};
+use crate::table::col::live::SiftSegEntryC;
+use crate::table::host_helpers::{host_alloc, host_free, host_realloc};
 
 /// C-ABI mirror of `SiftPartOf` in `src/core/f1/dirpart.h`.
 #[repr(C)]

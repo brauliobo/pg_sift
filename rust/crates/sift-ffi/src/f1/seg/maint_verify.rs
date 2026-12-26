@@ -7,33 +7,27 @@ use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::am_table_ffi::col_api::{SIFT_COLK_GROUP, SIFT_COLS_INT, SIFT_COLS_STR, SIFT_COLS_VAR};
-use crate::am_table_ffi::f1_dict_order::{sift_cdict_str, sift_cstr_cmp};
-use crate::am_table_ffi::f1_ktab::{SiftCKtab, sift_ktab_add, sift_ktab_begin, sift_ktab_check};
-use crate::am_table_ffi::f1_runs::{SiftCPaggColC, SiftCRunC};
 use crate::c_host::sift_host_check_interrupts;
 use crate::f1::abi::bm::{
     RUNS_IDENT, RUNS_ORD, SETS_BLOOM, SETS_EXACT, SETS_PRES, SIFT_COL_FORMAT_COUNT,
     SIFT_COL_FORMAT_DICTIDX, SIFT_COL_FORMAT_EXCEPT, SIFT_COL_FORMAT_HASH, SIFT_COL_FORMAT_TAGS,
     SIFT_COL_MAX_COLS, SIFT_CRUN_ORD, SIFT_SEG_DIRTY, sift_r3_mcxt_current,
 };
-use crate::f1::core::SIFT_COL_UNIT_MAX_ROWS;
-use crate::f1::core::SIFT_COLENC_ISTR;
-use crate::f1::core::SiftCChunkC;
-use crate::f1::core::SiftCUnitViewC;
-use crate::f1::core::SiftCZoneC;
 use crate::f1::core::enc::sift_rs_cchunk_zone;
 use crate::f1::core::unit_read::{sift_cunit_parse, sift_rs_cunit_keys};
+use crate::f1::core::{
+    SIFT_COL_UNIT_MAX_ROWS, SIFT_COLENC_ISTR, SiftCChunkC, SiftCUnitViewC, SiftCZoneC,
+};
 use crate::f1::pagg::build::sift_cpagg_leaf;
 use crate::f1::pagg::rollup_read::{sift_cpagg_check, sift_cpagg_check_excepts, sift_cpagg_leaves};
 use crate::f1::pagg::types::{SiftCAggC, SiftCLeafAggC};
 use crate::f1::seg::dict::cseg_dict_impl;
-use crate::f1::seg::dict_ffi::{sift_rs_cseg_dict_counted, sift_rs_cseg_dict_hashed};
+use crate::f1::seg::dict_exports::{sift_rs_cseg_dict_counted, sift_rs_cseg_dict_hashed};
 use crate::f1::seg::dict_search::{
     sift_rs_cseg_dict_count_check, sift_rs_cseg_dict_tsig_check, sift_rs_cseg_dict_verify_hash,
 };
 use crate::f1::seg::maint::verify_vers;
-use crate::f1::seg::net_ffi::sift_rs_cseg_net_verify;
+use crate::f1::seg::net_exports::sift_rs_cseg_net_verify;
 use crate::f1::seg::pagg::{
     cseg_cube_impl, cseg_ecube_impl, sift_rs_cseg_agg, sift_rs_cseg_xcube, sift_rs_cseg_xecube,
 };
@@ -41,7 +35,7 @@ use crate::f1::seg::points::sift_rs_cseg_point_ndense;
 use crate::f1::seg::points_stream::sift_rs_cseg_point_count;
 use crate::f1::seg::seg_core::{cseg_close_impl, cseg_unit_impl, sift_r3_live_ndead};
 use crate::f1::seg::sets::{cseg_run_impl, cseg_run_kinds_impl, cseg_set_impl};
-use crate::f1::seg::sets_ffi::{
+use crate::f1::seg::sets_exports::{
     sift_rs_cseg_hll, sift_rs_cseg_hll_kinds, sift_rs_cseg_ktab, sift_rs_cseg_set_kinds,
 };
 use crate::f1::seg::verify::{sift_rs_cseg_verify_mirror, sift_rs_cseg_verify_points};
@@ -52,6 +46,10 @@ use crate::f1::seg::{
     SIFT_COL_PAD, SIFT_CSET_EXACT_K, SIFT_SB_SHIFT, SiftColSegmentC, seg_corrupt,
     sift_r3_cchunk_decode, sift_r3_cunit_chunk,
 };
+use crate::table::col::api::{SIFT_COLK_GROUP, SIFT_COLS_INT, SIFT_COLS_STR, SIFT_COLS_VAR};
+use crate::table::col::dict_order::{sift_cdict_str, sift_cstr_cmp};
+use crate::table::col::ktab::{SiftCKtab, sift_ktab_add, sift_ktab_begin, sift_ktab_check};
+use crate::table::col::runs::{SiftCPaggColC, SiftCRunC};
 
 use super::maint_verify_parts::*;
 
@@ -164,7 +162,8 @@ unsafe fn verify_unit(
             };
             continue;
         }
-        if ((ch.flags & SIFT_COLC_TAGS) != 0) != (fmt >= SIFT_COL_FORMAT_TAGS && !ch.ovf.is_null())
+        if ((ch.flags & SIFT_COLC_TAGS) != 0)
+            != (fmt >= SIFT_COL_FORMAT_TAGS as u8 && !ch.ovf.is_null())
         {
             let verb = if (ch.flags & SIFT_COLC_TAGS) != 0 {
                 "has"
@@ -176,7 +175,7 @@ unsafe fn verify_unit(
                 r.id
             )));
         }
-        if (ch.flags & SIFT_COLC_KINDS) != 0 && fmt < SIFT_COL_FORMAT_TAGS {
+        if (ch.flags & SIFT_COLC_KINDS) != 0 && fmt < SIFT_COL_FORMAT_TAGS as u8 {
             return Err(seg_corrupt(format!(
                 "The chunk of leaf {c} in the unit of SB {} has kinds in a segment of column format 1.{fmt}.",
                 r.id

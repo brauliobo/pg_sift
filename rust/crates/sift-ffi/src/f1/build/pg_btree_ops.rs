@@ -2,18 +2,17 @@
 //! btree-ordered scan, and parallel btree build (`f1_leaf_a1.c` op 3 + `f1_leaf_a2.c` op 0).
 
 use core::ffi::{CStr, c_char, c_int, c_void};
-use core::mem::size_of;
 use core::ptr;
 #[cfg(feature = "testing")]
 use core::sync::atomic::Ordering;
 
+use sift_abi::HostMemCtx;
 use sift_abi::ffi::CItemPointerData;
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::f1::abi::bm::SiftMemTrackerC;
 use crate::f1::abi::pg_req::{ERRCODE_PROGRAM_LIMIT_EXCEEDED, SiftF1APgReq, f1a2_try, pg_rs_call};
-use crate::f1::amscan::pg_ops::{call1, call1_infallible, status_from_res};
+use crate::f1::amscan::pg_ops::{call1, call1_infallible};
 use crate::f1::build::BtCostsC;
 use crate::f1::build::choose::{
     PickSimResultC, sift_rs_bld_clamp_us, sift_rs_bld_key_type_ordered, sift_rs_bld_price_files,
@@ -22,32 +21,18 @@ use crate::f1::build::choose::{
 };
 use crate::f1::build::open_orch::{sift_rs_colb_key_leaf, sift_rs_colb_key_of};
 use crate::f1::build::pg_build_ops::{
-    ColBuild, F1_PROGRESS_SUBPHASE, INVALID_BLOCK_NUMBER, SIFT_COL_PHASE_SCAN,
-    SIFT_COL_PHASE_WRITE, SIFT_SB_PAGES, SIFT_SB_SHIFT, SIFT_WRITE_SHARED, build_env_info,
-    col_rel_info, colb_scan_report, colb_scan_watch, pg_build_heap_total, pg_cbatch_add,
-    pg_make_row, pg_mem_assert_within, pg_mem_budget, pg_mem_init_sub, pg_progress_update,
-    pg_rel_nblocks, pg_wt_begin,
+    ColBuild, INVALID_BLOCK_NUMBER, SIFT_SB_PAGES, build_env_info, col_rel_info, pg_cbatch_add,
+    pg_make_row, pg_mem_assert_within, pg_mem_budget, pg_mem_init_sub, pg_rel_nblocks,
 };
-use crate::f1::build::pg_build_run::{
-    colb_begin, colb_end, colb_flush_batch, colb_report_rows, colb_write_run,
-};
+use crate::f1::build::pg_build_run::{colb_flush_batch, colb_report_rows, colb_write_run};
 use crate::f1::build::pg_build_spill::colb_spill_price;
-use crate::f1::build::pg_par_build::{
-    colp_collect, colp_finish_part, colp_gate_await, colp_gate_counts, colp_gate_init,
-    colp_gate_open, colp_part, colp_part_size,
-};
-use crate::f1::build::ranges::{sift_rs_colb_init_meta, sift_rs_colb_publish};
-use crate::f1::build::run::{sift_rs_colb_budget, sift_rs_colb_segs_bound};
-use crate::f1::common::check_host_st;
 use crate::f1::core::batch::{SiftColRowC, sift_cbatch_create};
 use crate::f1::root::a3_ops::{
     ACCESS_SHARE_LOCK, NO_LOCK, call3, call3_infallible, cur_mcxt, f1_limit_get, index_close,
     index_open, list_len, list_nth_oid, mcxt_allocated, mcxt_create, mcxt_delete, mcxt_reset,
-    mcxt_switch, palloc_cur, pg_error, pstrdup, rel_meta_info,
+    mcxt_switch, pg_error, pstrdup, rel_meta_info,
 };
-use crate::f1::root::rowkey::sift_col_track_on;
 use crate::f1::store::eng::sift_colk_aim_rows;
-use crate::flip1_bm25::SiftSegEntry;
 
 use crate::f1::abi::src::INDEX_MAX_KEYS;
 use crate::f1::wbuf::SIFT_COL_UNIT_MAX_ROWS;
@@ -883,5 +868,5 @@ pub unsafe extern "C" fn sift_rs_f1a2_col_btree_worker(seg: *mut c_void, toc: *m
     }
 }
 
-pub(super) use super::pg_btree_old::{btree_old_pgclass_cb, sift_cpg_bt_op};
-pub(crate) use super::pg_par_build::{colb_btree_build_par, sift_r3_bld_btree_worker_exec};
+pub(super) use super::pg_btree_old::btree_old_pgclass_cb;
+pub(crate) use super::pg_par_build::colb_btree_build_par;

@@ -20,30 +20,28 @@ use crate::col::pg_prim::{
     sift_cpg_table_open, sift_cpg_tid_datum, sift_cpg_tomb_find_seg, sift_cpg_unlock_page,
 };
 use crate::col::test::misc_pg::{sift_cm_test_op, wbuf_test_schema_ptr};
-use crate::guard::host_try;
-use crate::plan_pg_ffi::agg2_scope_keymap::sift_member_hash;
-use crate::r3_f1_bm_ffi::root::test_scope_sql::{
+use crate::f1::abi::ws::SiftColUnitC;
+use crate::f1::root::test_scope_sql::{
     SiftConnStampC, sift_rs_test_i64_contains, sift_rs_test_scope_floor_emit,
 };
-use crate::r3_f1_bm_ffi::root::test_sql::{
-    sift_rs_test_page_tombs, sift_rs_test_sort_tombs_by_seq,
-};
-use crate::r3_f1_bm_ffi::root::tomblog::sift_rs_col_log;
-use crate::r3_f1_bm_ffi::seg::SiftColSegmentC;
-use crate::r3_f1_bm_ffi::seg::seg_core_ffi::sift_rs_cseg_unit_view;
-use crate::r3_f1_bm_ffi::track::SiftTombC;
-use crate::r3_f1_ws_ffi::abi::SiftColUnitC;
-use crate::r3_f1_ws_ffi::scan::source::ops::{
+use crate::f1::root::test_sql::{sift_rs_test_page_tombs, sift_rs_test_sort_tombs_by_seq};
+use crate::f1::root::tomblog::sift_rs_col_log;
+use crate::f1::scan::source::ops::{
     sift_rs_col_begin_zones, sift_rs_col_close, sift_rs_col_next, sift_rs_col_open,
 };
-use crate::r3_f1_ws_ffi::scan::unit::seg::sift_col_unit_stored;
+use crate::f1::scan::unit::seg::sift_col_unit_stored;
+use crate::f1::seg::SiftColSegmentC;
+use crate::f1::seg::seg_core_exports::sift_rs_cseg_unit_view;
+use crate::f1::track::SiftTombC;
+use crate::guard::host_try;
+use crate::plan_pg_ffi::agg2_scope_keymap::sift_member_hash;
 use crate::sys::root::SIFT_OFFMASK_WORDS;
 use crate::table::col::api::SiftColSchema;
 
 use crate::abi::consts::SHARE_UPDATE_EXCLUSIVE_LOCK as SHARE_UPDATE_EXCL;
 use crate::col::am::host_a::{ACCESS_SHARE_LOCK as ACCESS_SHARE, NO_LOCK, SHARE_LOCK};
 use crate::col::test::misc_pg::TEST_ROW_EXCL as ROW_EXCL;
-use crate::r3_f1_bm_ffi::track::SIFT_TOMB_DELETE;
+use crate::f1::track::SIFT_TOMB_DELETE;
 
 const EXCL_LOCK: c_int = 7;
 const SIFT_TOMB_CAP: usize = 254;
@@ -78,7 +76,7 @@ struct SiftDvRecC {
     _tail: [u8; 1040],
 }
 
-use crate::flip2_f1::SiftCUnitViewC;
+use crate::f1::core::SiftCUnitViewC;
 
 unsafe extern "C" {
     static mut sift_col_gkept_stat: [i64; 4];
@@ -252,7 +250,7 @@ fn run_tomb_ops(fcinfo: *mut c_void, w: i64, c: &mut CpgCall) -> Result<(), Sift
                         let t = all[i];
                         if u16::from(t.kind) == 6 {
                             let slots = unsafe {
-                                crate::f1_tbl_dml_ffi::f1_tomb_dv::sift_dv_slots_of(
+                                crate::f1::dml::tomb_dv::sift_dv_slots_of(
                                     (&all[i] as *const SiftTombC).cast(),
                                     (n - i) as u32,
                                 )

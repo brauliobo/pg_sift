@@ -596,7 +596,7 @@ pub unsafe fn sift_r3_gpw_uniq_filter_sec_try(
     if st != SiftStatus::Ok || uf.is_null() {
         return st;
     }
-    let st = unsafe {
+    crate::try_status!(unsafe {
         crate::f2d_storage_ffi::l0_gc_retire_ffi::sift_rs_uniq_filter_add_cols(
             uf,
             rh.cols.cast(),
@@ -604,10 +604,7 @@ pub unsafe fn sift_r3_gpw_uniq_filter_sec_try(
             rh.nrows as u32,
             err,
         )
-    };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    });
     let mut uf_len = 0u64;
     let uf_sec = unsafe {
         crate::f2d_storage_ffi::l0_gc_retire_ffi::sift_uniq_filter_finish(uf, &mut uf_len)

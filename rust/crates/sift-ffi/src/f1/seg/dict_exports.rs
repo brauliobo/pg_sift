@@ -5,9 +5,6 @@ use core::ptr;
 
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 
-use crate::am_table_ffi::col_api::SIFT_COLS_STR;
-use crate::am_table_ffi::f1_dict::{SiftCDictC, SiftColDictC, sift_cdict_view};
-use crate::am_table_ffi::f1_dict_order::sift_cdict_str;
 use crate::f1::abi::bm::sift_r3_mcxt_create;
 #[cfg(feature = "testing")]
 use crate::f1::seg::dict::sift_stream_dict_count;
@@ -16,7 +13,10 @@ use crate::f1::seg::dict::{
     look_code_str_impl, look_lazy_left, seg_dict_look_impl, seg_dict_region, sift_r3_set_lazy_view,
 };
 use crate::f1::seg::{DictLookC, SiftColSegmentC};
-use crate::flip7_core_root::col_dictcache_api::sift_cseg_dict_peek;
+use crate::sys::root::col::dictcache_api::sift_cseg_dict_peek;
+use crate::table::col::api::SIFT_COLS_STR;
+use crate::table::col::dict::{SiftCDictC, SiftColDictC, sift_cdict_view};
+use crate::table::col::dict_order::sift_cdict_str;
 
 /* ---------- FFI entrypoints ---------- */
 

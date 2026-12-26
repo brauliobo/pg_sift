@@ -6,11 +6,17 @@ use core::mem::size_of;
 use core::ptr;
 use core::sync::atomic::Ordering;
 
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f1_col::merge_plan::merge_by_superblock;
 use sift_host::SiftError;
 
-use crate::am_table_ffi::col_api::{SiftColSchema, sift_cschema_nconn, sift_cschema_nscope};
+use crate::bm25::SiftSegEntry;
+use crate::col::pg_prim::{
+    CpgCall, cpg_call, sift_cpg_dir_free, sift_cpg_ereport_msg, sift_cpg_mcxt_create,
+    sift_cpg_mcxt_current, sift_cpg_mcxt_mem_alloc_rec, sift_cpg_mcxt_register_drop,
+    sift_cpg_mcxt_switch, sift_cpg_mem_budget, sift_cpg_now_ts, sift_cpg_palloc,
+    sift_host_pg_mcxt_delete,
+};
 use crate::f1::abi::bm::{
     SIFT_CPOINT_BUILD_ROWS, SIFT_SCOPE_JOURNALS, SIFT_SEG_IMMUTABLE, SiftConnStampC,
 };
@@ -38,35 +44,24 @@ use crate::f1::pagg::types::SiftCPaggSpecC;
 use crate::f1::root::am::sift_col_format_minor;
 use crate::f1::scope::fill::sift_scope_stamp_older;
 use crate::f1::seg::SiftColSegmentC;
-use crate::f1::seg::maint_ffi::sift_rs_cseg_decode_unit;
-use crate::f1::seg::seg_core_ffi::{
+use crate::f1::seg::maint_exports::sift_rs_cseg_decode_unit;
+use crate::f1::seg::seg_core_exports::{
     sift_rs_col_dir_read, sift_rs_cseg_close, sift_rs_cseg_live_rows,
 };
-use crate::flip1_bm25::SiftSegEntry;
 use crate::guard::host_try;
-use crate::r3_col_ffi::pg_prim::{
-    CpgCall, cpg_call, sift_cpg_dir_free, sift_cpg_ereport_msg, sift_cpg_mcxt_create,
-    sift_cpg_mcxt_current, sift_cpg_mcxt_mem_alloc_rec, sift_cpg_mcxt_register_drop,
-    sift_cpg_mcxt_switch, sift_cpg_mem_budget, sift_cpg_now_ts, sift_cpg_palloc,
-    sift_host_pg_mcxt_delete,
-};
+use crate::table::col::api::{SiftColSchema, sift_cschema_nconn, sift_cschema_nscope};
 
-pub(crate) use crate::abi::consts::SIFT_BUDGET_MAINT_MEM;
-pub(crate) use crate::abi::consts::SIFT_SEG_SCOPE;
-pub(crate) use crate::abi::consts::SIFT_WRITE_SHARED;
-pub(crate) use crate::f1::consts::SIFT_COL_CUT_MAX;
-pub(crate) use crate::f1::consts::SIFT_SCOPE_MAX;
-pub(crate) use crate::f1::consts::SIFT_SEG_ROOTS;
+pub(crate) use crate::abi::consts::{SIFT_BUDGET_MAINT_MEM, SIFT_SEG_SCOPE, SIFT_WRITE_SHARED};
+pub(crate) use crate::f1::consts::{SIFT_COL_CUT_MAX, SIFT_SCOPE_MAX, SIFT_SEG_ROOTS};
 
-pub(crate) const SIFT_DIR_WIDE_MAX: usize = 32_768;
-use crate::f1::consts::SIFT_COL_FORMAT_PRESENCE;
-use crate::f1::consts::SIFT_COL_FORMAT_TAGS;
-use crate::f1::consts::SIFT_SEG_KEYED;
-use crate::f1::consts::SIFT_SEG_XPENDING;
-use crate::f1::consts::SIFT_SEG_XSTAMP;
-pub(crate) use crate::f1::consts::SIFT_SLICE_SLACK_PCT;
-pub(crate) const SIFT_SB_PAGES: u32 = 256;
 pub(crate) use crate::f1::consts::PG_ERROR;
+pub(crate) use crate::f1::consts::SIFT_SLICE_SLACK_PCT;
+use crate::f1::consts::{
+    SIFT_COL_FORMAT_PRESENCE, SIFT_COL_FORMAT_TAGS, SIFT_SEG_KEYED, SIFT_SEG_XPENDING,
+    SIFT_SEG_XSTAMP,
+};
+pub(crate) use crate::f1::dml::core_orch::SIFT_SB_PAGES;
+pub(crate) const SIFT_DIR_WIDE_MAX: usize = 32_768;
 
 /// C-ABI mirror of `MergeSlice` in `src/col/f1/maint/int.h`.
 #[repr(C)]

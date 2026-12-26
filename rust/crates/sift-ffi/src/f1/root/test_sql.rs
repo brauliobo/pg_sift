@@ -11,33 +11,30 @@ use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_col_am::range::SiftComp;
 use sift_host::SiftError;
 
-use crate::am_table_ffi::f1_dict::SiftColValueC;
+use crate::bm25::SiftSegEntry;
+use crate::col::pg_prim::{
+    sift_cpg_cstr_to_text, sift_cpg_int4_array_datum, sift_cpg_srf_put, sift_cpg_tid_datum,
+};
 use crate::f1::core::SiftCZoneC;
 use crate::f1::root::verify_orch::SiftDirPartC;
 use crate::f1::scan::r3_c_cseg_unit_of_block;
 use crate::f1::seg::SiftColSegmentC;
-use crate::f1::seg::dict_search_ffi::{sift_rs_cseg_dict_count, sift_rs_cseg_dict_tsig};
-use crate::f1::seg::gorder_core_ffi::{sift_rs_cseg_gorder, sift_rs_cseg_gorder_chunk};
-use crate::f1::seg::seg_core_ffi::{sift_rs_cseg_close, sift_rs_cseg_open};
+use crate::f1::seg::dict_search_exports::{sift_rs_cseg_dict_count, sift_rs_cseg_dict_tsig};
+use crate::f1::seg::gorder_core_exports::{sift_rs_cseg_gorder, sift_rs_cseg_gorder_chunk};
+use crate::f1::seg::seg_core_exports::{sift_rs_cseg_close, sift_rs_cseg_open};
 use crate::f1::seg::verify::sift_cseg_mirror_range;
 use crate::f1::seg::zone_prune::sift_rs_cseg_zone;
 use crate::f1::track::SiftTombC;
 use crate::ffi_guard;
-use crate::flip1_bm25::SiftSegEntry;
-use crate::flip7_core_root::range::{SiftBound, sift_bound_comp, sift_bound_unpack};
 use crate::guard::host_try;
-use crate::r3_col_ffi::pg_prim::{
-    sift_cpg_cstr_to_text, sift_cpg_int4_array_datum, sift_cpg_srf_put, sift_cpg_tid_datum,
-};
+use crate::sys::root::range::{SiftBound, sift_bound_comp, sift_bound_unpack};
+use crate::table::col::dict::SiftColValueC;
 
 use crate::abi::consts::SIFT_SEG_SCOPE;
-use crate::f1::consts::SIFT_CGORD_CAP;
-use crate::f1::consts::SIFT_COL_FORMAT_KEYED;
-use crate::f1::consts::SIFT_SEG_BYKEY;
-use crate::f1::consts::SIFT_SEG_BYTID;
-use crate::f1::consts::SIFT_SEG_KEYED;
-use crate::f1::consts::SIFT_SEG_LSTATS;
-use crate::f1::consts::SIFT_SEG_ROOTS;
+use crate::f1::consts::{
+    SIFT_CGORD_CAP, SIFT_COL_FORMAT_KEYED, SIFT_SEG_BYKEY, SIFT_SEG_BYTID, SIFT_SEG_KEYED,
+    SIFT_SEG_LSTATS, SIFT_SEG_ROOTS,
+};
 
 fn cstr_datum(s: &str) -> Result<usize, SiftError> {
     let mut d = 0usize;

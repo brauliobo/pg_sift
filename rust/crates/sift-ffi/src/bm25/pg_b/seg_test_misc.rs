@@ -25,15 +25,15 @@ use crate::bm25::host_ops::{
     r3_host_check_interrupts, r3_host_mcxt_create, r3_host_mcxt_current, r3_host_mcxt_delete,
     r3_host_mcxt_switch, r3_host_pfree,
 };
+use crate::bm25::posblk::{sift_posblk_get, sift_posblk_open};
+use crate::bm25::posblk_api::{sift_posblk_leb, sift_posblk_put};
 use crate::bm25::rank_bounds::sift_rs_r3_rank_begin;
 use crate::bm25::rank_core::sift_rs_r3_rank_end;
 use crate::bm25::rank_search::sift_rs_r3_rank_next;
-use crate::bm25_engine::posblk::{sift_posblk_get, sift_posblk_open};
-use crate::bm25_engine::posblk_api::{sift_posblk_leb, sift_posblk_put};
-use crate::bm25_engine::{SIFT_POS_EVERY, SiftPosBlk, SiftPosBytes};
-use crate::flip7_core_root::tidbridge::{sift_tidbridge_add_tid, sift_tidbridge_create};
-use crate::flip7_core_root::tidbridge_probe::sift_tidbridge_finalize;
+use crate::bm25::{SIFT_POS_EVERY, SiftPosBlk, SiftPosBytes};
 use crate::guard::{host_try, opt_slice};
+use crate::sys::root::tidbridge::{sift_tidbridge_add_tid, sift_tidbridge_create};
+use crate::sys::root::tidbridge_probe::sift_tidbridge_finalize;
 
 use crate::bm25::consts::{SIFT_BIND_SCORE, SIFT_SEG_WBUF_OPEN, SIFT_TBR_EXACT};
 

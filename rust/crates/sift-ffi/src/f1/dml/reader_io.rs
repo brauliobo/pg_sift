@@ -33,9 +33,9 @@ use crate::f1::scan::unit::seg::sift_col_unit_stored;
 use crate::f1::store_ops::sel::{sift_src_vtype_size, sift_srcsel_rows_left};
 use crate::f1::tomb::entry::sift_tomb_any;
 use crate::guard::host_try;
-use crate::r3_tbl2_ffi::tbl_leaf::{Q_REL_OID, tbl_q};
-use crate::r3_tbl2_ffi::{cstr_str, pg_alloc_in, tbl_pg_val, tbl_pg_void};
-use crate::table_core::col::ktab::sift_ktab_spec;
+use crate::table::col::ktab::sift_ktab_spec;
+use crate::table::common::{cstr_str, pg_alloc_in, tbl_pg_val, tbl_pg_void};
+use crate::table::f2::leaf::{Q_REL_OID, tbl_q};
 
 #[repr(C)]
 struct CSiftSrcBuf {

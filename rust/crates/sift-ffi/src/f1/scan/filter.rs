@@ -1,23 +1,16 @@
 //! `src/col/f1/scan/filter.c` live Rust implementation.
 
 use crate::f1::scan::source::src_field;
-use crate::st_try;
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::col::SIFT_COLS_STR;
-use sift_abi::col::SIFT_COLTAG_BOOLEAN;
-use sift_abi::col::SIFT_COLTAG_JNULL;
-use sift_abi::col::SIFT_COLTAG_MAX;
-use sift_abi::col::SIFT_COLTAG_NONE;
-use sift_abi::col::SIFT_COLTAG_NUMBER;
-use sift_abi::col::SIFT_COLTAG_STRING;
-use sift_abi::col::SIFT_COLTAG_UNKNOWN;
+use sift_abi::col::{
+    SIFT_COLS_STR, SIFT_COLTAG_BOOLEAN, SIFT_COLTAG_JNULL, SIFT_COLTAG_MAX, SIFT_COLTAG_NONE,
+    SIFT_COLTAG_NUMBER, SIFT_COLTAG_STRING, SIFT_COLTAG_UNKNOWN,
+};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
-use crate::am_table_ffi::col_api::{SiftColDef, SiftColSchema};
-use crate::am_table_ffi::f1_dict::SiftCDictC;
 use crate::f1::abi::ws::{
     SiftColSelC, SiftColUnitC, r3_a_ctest_make_try, sift_r3_mcxt_switch as r3_b_mcxt_switch,
 };
@@ -39,11 +32,11 @@ use crate::f1::scan::{
 };
 use crate::f1::store_ops::widescan::{sift_colw_is_wide_pred, sift_rs_colw_filter};
 use crate::f1::wbuf::{SiftSegEntryC, r3_b_cbatch_kinds_exact as r3_a_cbatch_kinds_exact};
+use crate::table::col::api::{SiftColDef, SiftColSchema};
+use crate::table::col::dict::SiftCDictC;
 
 use crate::f1::consts::SIFT_COL_FORMAT_KINDS;
-use sift_abi::col::SIFT_COLOP_EQ;
-use sift_abi::col::SIFT_COLOP_ISNULL;
-use sift_abi::col::SIFT_COLOP_NOTNULL;
+use sift_abi::col::{SIFT_COLOP_EQ, SIFT_COLOP_ISNULL, SIFT_COLOP_NOTNULL};
 const TYPES_VALS: u32 =
     (1u32 << SIFT_COLTAG_STRING) | (1u32 << SIFT_COLTAG_NUMBER) | (1u32 << SIFT_COLTAG_BOOLEAN);
 
@@ -367,13 +360,13 @@ pub unsafe extern "C" fn sift_rs_col_filter_points(
     // SAFETY: Caller supplies valid pointers.
     unsafe {
         let mut skip = -1;
-        st_try!(sift_rs_col_point_sel(unit, sel, &mut skip, err));
+        crate::try_status!(sift_rs_col_point_sel(unit, sel, &mut skip, err));
         *used = skip >= 0;
         if skip < 0 {
             return sift_rs_col_filter(unit, preds, npreds, sel, out, err);
         }
         let mut rp = ptr::null_mut();
-        st_try!(r3_b_alloc_in_try(
+        crate::try_status!(r3_b_alloc_in_try(
             src_field((*unit).src, CS_OFF_ARENA),
             npreds.max(1) as usize * size_of::<SiftColPredC>(),
             &mut rp,
@@ -448,7 +441,7 @@ pub(crate) unsafe extern "C" fn sift_rs_col_filter_types(
         let bytes = ((*sel).nwords as usize).max(1) * size_of::<u64>();
         let mut kp = ptr::null_mut();
         let mut tp = ptr::null_mut();
-        st_try!(r3_b_palloc0_try(bytes, &mut kp, err));
+        crate::try_status!(r3_b_palloc0_try(bytes, &mut kp, err));
         let st2 = r3_b_palloc_try(bytes, &mut tp, err);
         if st2 != SiftStatus::Ok {
             let _ = r3_b_pfree_try(kp, err);

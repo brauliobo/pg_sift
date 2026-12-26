@@ -8,16 +8,14 @@ use core::ptr;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::am_table_ffi::col_api::SiftColDef;
-use crate::am_table_ffi::host_helpers::host_alloc;
-use crate::f1::root::choices_cube_ffi::{sift_rs_ch_kind_bit, sift_rs_ch_order_minor};
+use crate::f1::root::choices_cube_exports::{sift_rs_ch_kind_bit, sift_rs_ch_order_minor};
 use crate::f1::seg::SiftColLeafStatsC;
 use crate::ffi_guard;
+use crate::table::col::api::SiftColDef;
+use crate::table::host_helpers::host_alloc;
 
-use crate::f1::consts::SIFT_CGORD_COMPACT;
-use crate::f1::consts::SIFT_CGORD_POS;
-use crate::f1::consts::SIFT_CGORD_SEEK;
-const SIFT_COL_FORMAT_ORDLAYOUT: c_int = 41;
+use crate::f1::abi::bm::SIFT_COL_FORMAT_ORDLAYOUT;
+use crate::f1::consts::{SIFT_CGORD_COMPACT, SIFT_CGORD_POS, SIFT_CGORD_SEEK};
 
 /// C-ABI mirror of `SiftMsgRow` (`src/col/f1/build/choices_gen.h`).
 #[repr(C)]
@@ -239,7 +237,11 @@ pub(crate) unsafe extern "C" fn sift_rs_ch_derive_order_layout(
     unsafe {
         *out_val = alloc_cstr(mcxt, &out);
         *out_cost = alloc_cstr(mcxt, &cost);
-        *out_minor = if any { SIFT_COL_FORMAT_ORDLAYOUT } else { 0 };
+        *out_minor = if any {
+            SIFT_COL_FORMAT_ORDLAYOUT as i32
+        } else {
+            0
+        };
     }
     true
 }

@@ -8,12 +8,8 @@
 
 use crate::guard::host_try;
 use core::ffi::{CStr, c_char, c_int};
-use core::ptr;
-use core::slice;
-use sift_abi::pg::DATEOID;
-use sift_abi::pg::INVALID_OID;
-use sift_abi::pg::TIMESTAMPOID;
-use sift_abi::pg::TIMESTAMPTZOID;
+use core::{ptr, slice};
+use sift_abi::pg::{DATEOID, INVALID_OID, TIMESTAMPOID, TIMESTAMPTZOID};
 
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;

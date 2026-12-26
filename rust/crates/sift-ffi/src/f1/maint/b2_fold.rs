@@ -2,16 +2,24 @@
 //! (`sift_r3_marks_*`, `sift_r3_fold_*`, `sift_r3_dv_fold_marks`) and `sift_col_dv_settle_*`
 //! C-ABI exports moved out of `f1_pg_maint_fold.c`.
 
-use crate::am_table_ffi::f1_gorder::StringInfoDataC;
 use crate::f1::seg::SiftColSegmentC;
+use crate::table::col::gorder::StringInfoDataC;
 use core::ffi::{c_int, c_void};
-use core::mem::size_of;
 use core::ptr;
 
 use sift_abi::ffi::CItemPointerData;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_f1_col::fold_marks::LogMark;
 
+use crate::bm25::SiftSegEntry;
+use crate::col::pg_prim::{
+    CpgCall, sift_cpg_buffile_close, sift_cpg_buffile_create, sift_cpg_buffile_read_exact,
+    sift_cpg_buffile_seek, sift_cpg_dir_free, sift_cpg_dir_read, sift_cpg_maint_lock,
+    sift_cpg_maint_unlock, sift_cpg_mcxt_create, sift_cpg_mcxt_current, sift_cpg_mcxt_switch,
+    sift_cpg_mem_budget, sift_cpg_palloc, sift_cpg_rel_indrelid, sift_cpg_rel_nblocks,
+    sift_cpg_table_close, sift_cpg_table_open, sift_cpg_xid_state, sift_host_pg_buffile_write,
+    sift_host_pg_mcxt_delete, sift_host_pg_mcxt_reset,
+};
 use crate::f1::abi::bm::{SIFT_SEG_IMMUTABLE, SiftMemTrackerC};
 use crate::f1::dml::tomb_dv::{sift_dv_decode, sift_dv_head_rows};
 use crate::f1::leaf::leaf_b1::{sift_r3_dir_segs, sift_r3_mem_assert_within, sift_r3_mem_init_sub};
@@ -21,20 +29,13 @@ use crate::f1::maint::b2_mnt::{
     sift_cpg_mnt_dv_rows_cb,
 };
 use crate::f1::maint::dv_net_orch::{sift_rs_dv_settle_rec_keys, sift_rs_dv_settle_rec_live};
-use crate::f1::seg::maint_ffi::sift_rs_cseg_clear_keys;
-use crate::f1::seg::seg_core_ffi::{sift_rs_col_dir_read, sift_rs_cseg_close, sift_rs_cseg_open};
+use crate::f1::seg::maint_exports::sift_rs_cseg_clear_keys;
+use crate::f1::seg::seg_core_exports::{
+    sift_rs_col_dir_read, sift_rs_cseg_close, sift_rs_cseg_open,
+};
 use crate::f1::track::SiftTombC;
 use crate::f1::wbuf::lookup::sift_rs_cwbuf_bulkdelete;
-use crate::flip1_bm25::SiftSegEntry;
-use crate::r3_col_ffi::pg_prim::{
-    CpgCall, sift_cpg_buffile_close, sift_cpg_buffile_create, sift_cpg_buffile_read_exact,
-    sift_cpg_buffile_seek, sift_cpg_dir_free, sift_cpg_dir_read, sift_cpg_maint_lock,
-    sift_cpg_maint_unlock, sift_cpg_mcxt_create, sift_cpg_mcxt_current, sift_cpg_mcxt_switch,
-    sift_cpg_mem_budget, sift_cpg_palloc, sift_cpg_rel_indrelid, sift_cpg_rel_nblocks,
-    sift_cpg_table_close, sift_cpg_table_open, sift_cpg_xid_state, sift_host_pg_buffile_write,
-    sift_host_pg_mcxt_delete, sift_host_pg_mcxt_reset,
-};
-use crate::r3_core_ffi::pg_rs_call;
+use crate::sys::crt::pg_rs_call;
 
 use crate::abi::consts::ACCESS_SHARE_LOCK;
 use crate::f1::track::{SIFT_XID_ABORTED, SIFT_XID_COMMITTED};
@@ -87,7 +88,7 @@ pub(crate) unsafe fn sift_r3_fold_committed(
     out: *mut bool,
     _eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { *out = sift_cpg_xid_state(xid) == SIFT_XID_COMMITTED };
+    unsafe { *out = sift_cpg_xid_state(xid) == SIFT_XID_COMMITTED as i32 };
     SiftStatus::Ok
 }
 
@@ -102,7 +103,7 @@ pub(crate) unsafe fn sift_r3_marks_next(
     let mut n = 0u32;
     while n < max {
         let t: *const SiftTombC = if m.ordered {
-            let mut c = crate::f1_cpg_try!(b2_op, 14, eb, p[0] = (&raw mut m.walk).cast());
+            let c = crate::f1_cpg_try!(b2_op, 14, eb, p[0] = (&raw mut m.walk).cast());
             let p = c.u[0] as usize as *const SiftTombC;
             if p.is_null() {
                 break;
@@ -226,10 +227,9 @@ pub(crate) unsafe fn sift_r3_fold_begin(
     }
     let cur = unsafe { sift_cpg_mcxt_current() };
     let mut cxt = ptr::null_mut();
-    let st = unsafe { sift_cpg_mcxt_create(cur, c"sift fold keys".as_ptr(), false, &mut cxt, eb) };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    crate::try_status!(unsafe {
+        sift_cpg_mcxt_create(cur, c"sift fold keys".as_ptr(), false, &mut cxt, eb)
+    });
     let sc = crate::f1_cpg_try!(b2_op, 12, eb, p[0] = index, p[1] = log);
     let hzc = crate::f1_cpg_try!(b2_op, 30, eb);
     let budget = unsafe { sift_cpg_mem_budget(2, 1, 1) };
@@ -243,15 +243,9 @@ pub(crate) unsafe fn sift_r3_fold_begin(
     }
     let heapoid = unsafe { sift_cpg_rel_indrelid(index) };
     let mut heap = ptr::null_mut();
-    let st = unsafe { sift_cpg_table_open(heapoid, ACCESS_SHARE_LOCK, &mut heap, eb) };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    crate::try_status!(unsafe { sift_cpg_table_open(heapoid, ACCESS_SHARE_LOCK, &mut heap, eb) });
     let mut nblocks = 0u32;
-    let st = unsafe { sift_cpg_rel_nblocks(heap, &mut nblocks, eb) };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    crate::try_status!(unsafe { sift_cpg_rel_nblocks(heap, &mut nblocks, eb) });
     let f = Box::into_raw(Box::new(R3Fold {
         marks: R3Marks {
             ordered: true,
@@ -274,12 +268,9 @@ pub(crate) unsafe fn sift_r3_fold_begin(
         removed: 0,
         mt: SiftMemTrackerC::default(),
     }));
-    let st = unsafe {
+    crate::try_status!(unsafe {
         sift_r3_mem_init_sub(&raw mut (*f).mt, c"col_fold_keys".as_ptr(), cxt, budget, eb)
-    };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    });
     let wc = crate::f1_cpg_try!(
         b2_op,
         13,
@@ -369,7 +360,7 @@ pub(crate) unsafe fn sift_r3_fold_unspill(
 ) -> SiftStatus {
     let f = unsafe { &mut *st_p.cast::<R3Fold>() };
     if n == 0 {
-        let mut rc = 0 as c_int;
+        let mut rc = 0;
         return unsafe { sift_cpg_buffile_seek(f.spill, 0, 0, 0, &mut rc, eb) };
     }
     unsafe { sift_cpg_buffile_read_exact(f.spill, f.keys.cast(), (n as usize) * 8, eb) }
@@ -414,9 +405,9 @@ pub(crate) unsafe fn sift_r3_fold_clear(
     if st != SiftStatus::Ok {
         return st;
     }
-    let mut ord = vec![0 as c_int; nsegs.max(1) as usize];
+    let mut ord = vec![0; nsegs.max(1) as usize];
     let nn = unsafe {
-        crate::am_table_ffi::f1_live::sift_rs_dir_clear_order(segs.cast(), nsegs, ord.as_mut_ptr())
+        crate::table::col::live::sift_rs_dir_clear_order(segs.cast(), nsegs, ord.as_mut_ptr())
     };
     let mut cxc = CpgCall::default();
     let st = unsafe { b2_op(108, &mut cxc, eb) };
@@ -511,13 +502,8 @@ pub(crate) unsafe fn sift_r3_fold_end(
     q.p[1] = (&raw mut ch).cast();
     let dvecs = unsafe { b2_q(23, &mut q) };
     if !dropped && dvecs > 0 {
-        let (mut snap, mut segs, mut nsegs, mut ver, mut meta) = (
-            ptr::null_mut(),
-            ptr::null_mut(),
-            0 as c_int,
-            0u64,
-            ptr::null_mut(),
-        );
+        let (mut snap, mut segs, mut nsegs, mut ver, mut meta) =
+            (ptr::null_mut(), ptr::null_mut(), 0, 0u64, ptr::null_mut());
         if unsafe {
             sift_cpg_dir_read(
                 index, &mut snap, &mut segs, &mut nsegs, &mut ver, &mut meta, eb,
@@ -589,11 +575,10 @@ pub(crate) unsafe fn sift_r3_fold_due_probe(
     }
     unsafe { *state = 2 };
     let mut snap = ptr::null_mut();
-    let st = unsafe { sift_rs_col_dir_read(index, 0, false, ptr::null(), &mut snap, eb) };
-    if st != SiftStatus::Ok {
-        return st;
-    }
-    let mut nsegs = 0 as c_int;
+    crate::try_status!(unsafe {
+        sift_rs_col_dir_read(index, 0, false, ptr::null(), &mut snap, eb)
+    });
+    let mut nsegs = 0;
     let segs = unsafe { sift_r3_dir_segs(snap, &mut nsegs) };
     let mut rsum = 0u64;
     for i in 0..(nsegs.max(0) as usize) {
@@ -681,7 +666,7 @@ pub unsafe extern "C" fn sift_col_dv_settled(
     let r = unsafe { &*rec.cast::<crate::f1::dml::tomb_dv::CSiftDvRec>() };
     let (gen_v, rxid, part, rlo, span) =
         (r.generation, r.xid, r.desc.part, r.desc.row_lo, r.desc.span);
-    if rxid >= 3 && unsafe { sift_cpg_xid_state(rxid) } == SIFT_XID_ABORTED {
+    if rxid >= 3 && unsafe { sift_cpg_xid_state(rxid) } == SIFT_XID_ABORTED as i32 {
         return true;
     }
     let mut live = false;
@@ -725,16 +710,13 @@ pub unsafe extern "C" fn sift_col_dv_record_keys(
     unsafe {
         pg_rs_call(idx, |eb| {
             let mut raw = ptr::null_mut();
-            let s = sift_cpg_palloc(
+            crate::try_status!(sift_cpg_palloc(
                 ptr::null_mut(),
                 (cnt.max(1) as usize) * 8,
                 false,
                 &mut raw,
                 eb,
-            );
-            if s != SiftStatus::Ok {
-                return s;
-            }
+            ));
             *keys = raw.cast();
             sift_rs_dv_settle_rec_keys(
                 rs,

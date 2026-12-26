@@ -3,16 +3,11 @@
 use crate::guard::host_try;
 use core::ffi::{c_int, c_void};
 use core::ptr;
-use sift_abi::col::SIFT_COLS_F4;
-use sift_abi::col::SIFT_COLS_F8;
-use sift_abi::col::SIFT_COLS_INT;
-use sift_abi::col::SIFT_COLS_STR;
+use sift_abi::col::{SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLS_STR};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::am_table_ffi::col_api::SiftColDef;
-use crate::am_table_ffi::f1_dict::SiftColValueC;
 use crate::f1::abi::src::SiftColSourceC;
 use crate::f1::abi::ws::{
     col_nwords, r3_a_allocset_create, r3_a_cseg_zone_try, r3_a_ctest_make_try, sift_r3_mcxt_reset,
@@ -37,6 +32,8 @@ use crate::f1::scan::{
 use crate::f1::seg::SiftColSegmentC;
 use crate::f1::store_ops::widescan::{sift_colw_is_wide_pred, sift_rs_colw_prune};
 use crate::ffi_guard;
+use crate::table::col::api::SiftColDef;
+use crate::table::col::dict::SiftColValueC;
 
 const SIG_TEST_NVALS: c_int = 64;
 

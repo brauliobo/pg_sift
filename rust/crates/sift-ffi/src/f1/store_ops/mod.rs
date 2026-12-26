@@ -3,37 +3,19 @@
 use crate::guard::host_try;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
-use sift_abi::agg::SIFT_VEC_LEN;
-use sift_abi::agg::SIFT_VEC_WORDS;
-use sift_abi::col::SIFT_COLD_ASTEXT;
-use sift_abi::col::SIFT_COLD_LOSSY;
-use sift_abi::col::SIFT_COLK_GROUP;
-use sift_abi::col::SIFT_COLK_SCALAR;
-use sift_abi::col::SIFT_COLS_F8;
-use sift_abi::col::SIFT_COLS_INT;
-use sift_abi::col::SIFT_COLS_STR;
-use sift_abi::col::SIFT_COLT_OTHER;
-use sift_abi::pg::BOOLOID;
-use sift_abi::pg::BPCHAROID;
-use sift_abi::pg::DATEOID;
-use sift_abi::pg::FLOAT4OID;
-use sift_abi::pg::FLOAT8OID;
-use sift_abi::pg::INT2OID;
-use sift_abi::pg::INT4OID;
-use sift_abi::pg::INT8OID;
-use sift_abi::pg::JSONBOID;
-use sift_abi::pg::NAMEOID;
-use sift_abi::pg::NUMERICOID;
-use sift_abi::pg::TEXTOID;
-use sift_abi::pg::TIMEOID;
-use sift_abi::pg::TIMESTAMPOID;
-use sift_abi::pg::TIMESTAMPTZOID;
-use sift_abi::pg::VARCHAROID;
+use sift_abi::agg::{SIFT_VEC_LEN, SIFT_VEC_WORDS};
+use sift_abi::col::{
+    SIFT_COLD_ASTEXT, SIFT_COLD_LOSSY, SIFT_COLK_GROUP, SIFT_COLK_SCALAR, SIFT_COLS_F8,
+    SIFT_COLS_INT, SIFT_COLS_STR, SIFT_COLT_OTHER,
+};
+use sift_abi::pg::{
+    BOOLOID, BPCHAROID, DATEOID, FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID, JSONBOID,
+    NAMEOID, NUMERICOID, TEXTOID, TIMEOID, TIMESTAMPOID, TIMESTAMPTZOID, VARCHAROID,
+};
 
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::am_table_ffi::col_api::{SiftColDef, SiftColSchema};
 use crate::f1::abi::src::{SiftAggInputC, SiftF1SrcC};
 use crate::f1::abi::ws::{
     CASHOID, SAGG_C_BOOL, SAGG_C_DATUM, SAGG_C_F64, SAGG_C_I32, SAGG_C_I64, SAGG_C_TEXT, SCL_ARRAY,
@@ -53,9 +35,8 @@ use crate::f1::abi::ws::{
     r3_a_src_open_mid_try, r3_a_src_open_post_try, r3_a_src_open_pre_try, r3_a_srcfold_bounds_try,
     r3_a_store_ops_register, r3_a_table_relation_size_try, sift_r3_mcxt_switch,
 };
-use crate::f1::common::err_from_buf;
-use crate::f1::common::invariant_err;
 use crate::f1::common::pg_alloc_aligned as pg_alloc;
+use crate::f1::common::{err_from_buf, invariant_err};
 use crate::f1::core::misc_state::SiftKeyRangeC;
 use crate::f1::core::store_card::{SiftSrcLayoutC, SiftSrcLeafC, SiftSrcStatsC};
 use crate::f1::reader::f1_idx_open_keys_impl;
@@ -65,17 +46,13 @@ use crate::f1::store_ops::member::{
 };
 use crate::f1::store_ops::prune::f1_src_prune_begin_impl;
 use crate::ffi_guard;
+use crate::table::col::api::{SiftColDef, SiftColSchema};
 
-const SIFT_AGG_JVIRT_VATT: c_int = 3 << 13;
-const SIFT_AGG_JVIRT_SPAN: c_int = 1024;
+use crate::abi::consts_shared::{SIFT_AGG_JVIRT_SPAN, SIFT_AGG_JVIRT_VATT};
 const SIFT_AGG_JTYPE_VATT: c_int = SIFT_AGG_JVIRT_VATT;
-const SIFT_AGG_JTEXT_VATT: c_int = SIFT_AGG_JVIRT_VATT + SIFT_AGG_JVIRT_SPAN;
-const SIFT_AGG_JPRES_VATT: c_int = SIFT_AGG_JVIRT_VATT + 4 * SIFT_AGG_JVIRT_SPAN;
-const SIFT_AGG_JHELD_VATT: c_int = SIFT_AGG_JVIRT_VATT + 5 * SIFT_AGG_JVIRT_SPAN;
+use crate::abi::consts_shared::{SIFT_AGG_JHELD_VATT, SIFT_AGG_JPRES_VATT, SIFT_AGG_JTEXT_VATT};
 
-use sift_abi::agg::SIFT_CELL_F8;
-use sift_abi::agg::SIFT_CELL_INT;
-use sift_abi::agg::SIFT_CELL_STR;
+use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR};
 
 #[inline]
 const fn vatt_is_json(att: c_int) -> bool {
@@ -729,7 +706,6 @@ pub unsafe extern "C" fn sift_rs_f1_leaf_holds(
 }
 
 pub(crate) mod open;
-pub use open::*;
 
 pub mod batch;
 pub mod elem;

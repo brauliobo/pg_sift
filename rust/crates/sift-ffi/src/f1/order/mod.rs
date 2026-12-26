@@ -13,16 +13,14 @@ use core::ptr;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::am_table_ffi::col_api::{SIFT_COLS_F4, SIFT_COLS_F8, SiftColDef, SiftColSchema};
 use crate::c_host::sift_host_check_interrupts;
 use crate::f1::abi::bm::SIFT_COLD_SCOPE;
-use crate::f1::core::SIFT_SB_PAGES;
-use crate::f1::core::SiftColBatchC;
 use crate::f1::core::batch::{sift_cbatch_create, sift_cbatch_reset};
 use crate::f1::core::batch_unit::sift_cbatch_reserve;
+use crate::f1::core::{SIFT_SB_PAGES, SiftColBatchC};
 use crate::f1::seg_write::ColSegWriter as SiftColSegWriterC;
+use crate::table::col::api::{SIFT_COLS_F4, SIFT_COLS_F8, SiftColDef, SiftColSchema};
 
-pub use sift_abi::format::SIFT_BOUND_COMPS;
 pub const SIFT_COLK_SECOND_ROWS: u64 = 4096;
 pub const SIFT_COLK_SCOPE_FLOOR: u64 = 2048;
 pub use crate::f1::consts::SIFT_SLICE_SLACK_PCT;

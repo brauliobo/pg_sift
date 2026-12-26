@@ -3,12 +3,11 @@
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 
-use crate::am_table_ffi::col_api::{SIFT_COLS_INT, SIFT_COLS_STR, SiftColDef, SiftColSchema};
 use crate::f1::abi::bm::{SIFT_COLD_DERIVED, SIFT_COLD_SCOPE, SIFT_SCOPE_MAX};
 use crate::f1::core::batch::SiftColRowC;
+use crate::table::col::api::{SIFT_COLS_INT, SIFT_COLS_STR, SiftColDef, SiftColSchema};
 
-use sift_abi::col::SIFT_COLS_VAR;
-use sift_abi::col::SIFT_COLTAG_UNKNOWN;
+use sift_abi::col::{SIFT_COLS_VAR, SIFT_COLTAG_UNKNOWN};
 
 /// C-ABI mirror of `RowHash` in `src/col/f1/verify.c`.
 #[repr(C)]

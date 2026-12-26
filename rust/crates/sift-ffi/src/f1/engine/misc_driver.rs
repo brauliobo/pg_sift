@@ -12,6 +12,9 @@ use sift_abi::agg::{
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
+use crate::col::pg_prim::{
+    sift_cpg_mcxt_create, sift_cpg_mcxt_switch, sift_host_pg_mcxt_delete, sift_host_pg_mcxt_reset,
+};
 use crate::f1::abi::src::SiftVecC;
 use crate::f1::engine::cube_abi::zero_vec;
 use crate::f1::engine::misc_orch::{
@@ -19,12 +22,8 @@ use crate::f1::engine::misc_orch::{
 };
 use crate::f1::engine::preagg_orch::SiftStrViewC;
 use crate::guard::host_try;
-use crate::r3_col_ffi::pg_prim::{
-    sift_cpg_mcxt_create, sift_cpg_mcxt_switch, sift_host_pg_mcxt_delete, sift_host_pg_mcxt_reset,
-};
 
-use crate::f1::consts::SIFT_AGG_MAX_COLS;
-use crate::f1::consts::SIFT_AGG_SCORE_ATTNO;
+use crate::f1::consts::{SIFT_AGG_MAX_COLS, SIFT_AGG_SCORE_ATTNO};
 
 /// C-ABI mirror of `ColView` (`src/core/scan_types.h`).
 #[repr(C)]

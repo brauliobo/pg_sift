@@ -3,17 +3,12 @@
 use crate::guard::host_try;
 use core::ffi::{c_int, c_void};
 use core::ptr;
-use sift_abi::col::SIFT_COLTAG_BOOLEAN;
-use sift_abi::col::SIFT_COLTAG_NUMBER;
-use sift_abi::col::SIFT_COLTAG_STRING;
-use sift_abi::pg::BOOLOID;
-use sift_abi::pg::NUMERICOID;
-use sift_abi::pg::TEXTOID;
+use sift_abi::col::{SIFT_COLTAG_BOOLEAN, SIFT_COLTAG_NUMBER, SIFT_COLTAG_STRING};
+use sift_abi::pg::{BOOLOID, NUMERICOID, TEXTOID};
 
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::am_table_ffi::f1_dict::SiftColDictC;
 use crate::f1::abi::ws::{
     SCL_SCALAR, SCV_CODE, SCV_F64, SCV_I32, SCV_I64, SIFT_COL_IDXPAD, SIFT_COLL_CODE,
     SIFT_COLL_F64, SIFT_COLL_I32, SIFT_COLL_I64, SIFT_SRC_JT_ALL, SIFT_SRC_PAD, SiftColLaneInfoC,
@@ -26,10 +21,10 @@ use crate::f1::abi::ws::{
 };
 use crate::f1::common::err_from_buf;
 use crate::f1::common::pg_alloc_aligned as pg_alloc;
-use crate::f1::common::pg_free;
-use crate::f1::common::unsupported_err;
+use crate::f1::common::{pg_free, unsupported_err};
 use crate::f1::core::store_card::SiftSrcLeafC;
 use crate::ffi_guard;
+use crate::table::col::dict::SiftColDictC;
 
 const SEL_SPARSE: u64 = 8;
 

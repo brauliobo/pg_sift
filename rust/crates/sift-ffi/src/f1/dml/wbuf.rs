@@ -4,8 +4,7 @@
 use core::ffi::c_char;
 use core::slice;
 use core::sync::atomic::{AtomicBool, AtomicI32};
-use sift_abi::bytes::u16_at;
-use sift_abi::bytes::u64_at;
+use sift_abi::bytes::{u16_at, u64_at};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f1_store::enc::SIFT_TBL_PAGE_OVFDATA;
@@ -13,9 +12,7 @@ use sift_f1_store::wire::SiftPageType;
 use sift_table_f1::wbuf::TBL_PAGE_INIT;
 
 use crate::f1::common::corrupt_other_err;
-use crate::f1::consts::SIFT_BLCKSZ;
-use crate::f1::consts::SIFT_PAGE_DATA_OFFSET;
-use crate::f1::consts::SIFT_PAGE_PAYLOAD;
+use crate::f1::consts::{SIFT_BLCKSZ, SIFT_PAGE_DATA_OFFSET, SIFT_PAGE_PAYLOAD};
 use crate::ffi_guard;
 
 const SIFT_TBL_MAX_WBUF_PAGES: u32 = 1024;

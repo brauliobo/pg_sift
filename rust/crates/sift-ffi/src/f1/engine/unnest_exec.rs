@@ -9,6 +9,7 @@ use sift_abi::agg::SIFT_VEC_WORDS;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
+use crate::col::pg_prim::CpgCall;
 use crate::f1::engine::cube_abi::SiftF1UnitSinkC;
 use crate::f1::engine::unnest::sift_rs_eng_unnest_need_met;
 use crate::f1::engine::unnest_driver::{
@@ -20,7 +21,6 @@ use crate::f1::engine::unnest_orch::{
     sift_rs_eng_unnest_walk_bits,
 };
 use crate::guard::host_try;
-use crate::r3_col_ffi::pg_prim::CpgCall;
 
 const SIFT_AGG_XTESTS: usize = 16;
 const SIFT_AGG_XSTREAMS: usize = 4;

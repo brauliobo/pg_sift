@@ -11,7 +11,8 @@ use sift_abi::format::SIFT_SEG_IMMUTABLE;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::am_table_ffi::col_api::SiftColDef;
+use crate::bm25::SiftSegEntry;
+use crate::col::pg_prim::{CpgCall, cpg_call};
 use crate::f1::abi::bm::SiftConnStampC;
 use crate::f1::conn::decl::sift_conn_specs_free;
 use crate::f1::conn::fill_found::{
@@ -25,13 +26,11 @@ use crate::f1::conn::{
 use crate::f1::seg::SiftColSegmentC;
 use crate::f1::seg::seg_core::{cseg_close_impl, cseg_open_impl};
 use crate::ffi_guard;
-use crate::flip1_bm25::SiftSegEntry;
 use crate::guard::host_try;
-use crate::r3_col_ffi::pg_prim::{CpgCall, cpg_call};
+use crate::table::col::api::SiftColDef;
 
-use crate::f1::consts::SIFT_CONN_MAX_CONNECTIONS;
-const SIFT_COL_MAX_COLS: c_int = 128;
-use crate::f1::consts::SIFT_SEG_UNIT;
+use crate::abi::consts::SIFT_COL_MAX_COLS;
+use crate::f1::consts::{SIFT_CONN_MAX_CONNECTIONS, SIFT_SEG_UNIT};
 const SQLSTATE_UNDEFINED_COLUMN: u32 = ((b'4' as u32 - 48) & 0x3F)
     | (((b'2' as u32 - 48) & 0x3F) << 6)
     | (((b'7' as u32 - 48) & 0x3F) << 12)
@@ -177,7 +176,7 @@ pub unsafe extern "C" fn sift_rs_conn_leaves(
             return Ok(());
         }
         let sn = unsafe { (*specs).n };
-        let lim = max.min(SIFT_COL_MAX_COLS);
+        let lim = max.min(SIFT_COL_MAX_COLS as i32);
         if n + sn > lim {
             return Err(SiftError::Limit {
                 msg: format!("an index with connections holds at most {lim} columns"),

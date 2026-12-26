@@ -23,12 +23,12 @@ use crate::f2c_preagg_derived_ffi::preagg_decl::{sift_preagg_decl_any, sift_prea
 use crate::f2d_storage_ffi::abi_structs::{CSiftF2Store, CSiftPartTailView};
 use crate::ffi_guard;
 use crate::guard::host_try;
-use crate::r3_core_ffi::sift_r3_host_rel_name;
 use crate::r3_f2_gp_ffi::f2_part_ffi::read::sift_r3_part_read_section;
 use crate::r3_f2_gp_ffi::l0_ffi::l0_api::sift_l0_slab_flush;
 use crate::r3_f2_gp_ffi::l0_ffi::stage::stage_exports::sift_r3_stage_flush;
 use crate::r3_f2_gp_ffi::l0_ffi::stage_exports::sift_part_spec_stamp;
 use crate::r3_f2_pc_ffi::tier_policy_ffi::{CSiftTtlPolicy, sift_ttl_policy_of};
+use crate::sys::crt::sift_r3_host_rel_name;
 use crate::sys::root::col::names_text::sift_names_option_names_column;
 use crate::table::am::ops_upgrade::CR3MetaPeek;
 use crate::table::am::router::sift_tbl_forget_catalogs;
@@ -52,8 +52,7 @@ use crate::table::pg_leaf::{
     CSiftF2PgIo, CSiftTblF2ExtraPrefix, c_op, sift_f2_pg_rel_info, tbl_extra,
 };
 
-const SIFT_FMT_EMPTY: c_int = 0;
-use crate::abi::consts::SIFT_FORMAT_MAJOR;
+use crate::abi::consts::{SIFT_FMT_EMPTY, SIFT_FORMAT_MAJOR};
 const SIFT_COMPAT_NATIVE_STRINGS: u64 = 64;
 #[allow(unused_imports)]
 use crate::abi::consts::SIFT_CHINT_F4;
@@ -158,7 +157,7 @@ fn ddl_define_from(rel: *mut c_void, st_p: *mut c_void, prid: u32) -> Result<(),
     unsafe { *st.att_first = -1 };
     let mut pk = CR3MetaPeek::default();
     host_try(|eb| unsafe { upg_peek_try(rel, &mut pk, eb) })?;
-    st.headerless = if pk.status == SIFT_FMT_EMPTY {
+    st.headerless = if pk.status == SIFT_FMT_EMPTY as i32 {
         true
     } else if pk.major != SIFT_FORMAT_MAJOR {
         let mut meta = SiftColMetaPageData::default();
@@ -565,7 +564,7 @@ pub(crate) unsafe fn ddl_flush_all_slabs_try(rel: *mut c_void, err: *mut SiftErr
         host_try(|eb| unsafe { sift_r3_stage_flush(rel, eb) })?;
         let mut pk = CR3MetaPeek::default();
         host_try(|eb| unsafe { upg_peek_try(rel, &mut pk, eb) })?;
-        if pk.status == SIFT_FMT_EMPTY {
+        if pk.status == SIFT_FMT_EMPTY as i32 {
             return Ok(());
         }
         let mut meta = SiftColMetaPageData::default();

@@ -10,15 +10,11 @@ use sift_abi::ffi::{CItemPointerData, CRelFileLocator};
 use sift_f2_wire::page::{PgPageHeader, SIFT_PAGE_DATA_OFFSET};
 use sift_host::SiftError;
 
-use super::Bm25PgCall;
-use super::maint;
-use super::step;
-use super::wbuf;
-use super::wbuf_open;
 use super::wread::{self, RsPgWbufReader, SiftWbufPageFilter};
+use super::{Bm25PgCall, maint, step, wbuf, wbuf_open};
+use crate::bm25::SiftSegEntry;
 use crate::bm25::eval_abi::CSiftWbufDoc;
 use crate::bm25::seg_abi::CSiftScoreRef;
-use crate::flip1_bm25::SiftSegEntry;
 use crate::guard::{opt_slice, run_ffi};
 use crate::r3_f2_pc_ffi::{pg_rs_call, pg_rs_call_out};
 

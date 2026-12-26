@@ -100,7 +100,7 @@ impl Default for CF1ScanIo {
 
 #[inline]
 fn sift_f1_scan_tup_key(tup: *const c_void) -> u64 {
-    crate::r3_tbl2_ffi::tbl_leaf::tbl_q(crate::f1::dml::leaf::Q_F1_TUP_FIELDS, tup, ptr::null(), 0)
+    crate::table::f2::leaf::tbl_q(crate::f1::dml::leaf::Q_F1_TUP_FIELDS, tup, ptr::null(), 0)
 }
 
 const OP_VISIT_NEXT_UNIT: c_int = 1;

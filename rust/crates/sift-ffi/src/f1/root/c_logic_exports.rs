@@ -2,17 +2,16 @@
 //! and rollup queue helpers, backed by `#![forbid(unsafe_code)]` `sift_f1_col::f1_c_logic`.
 
 use core::ffi::c_int;
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_f1_col::f1_c_logic::{
     MeasColsMut, MeasColsRef, RollupDimRef, hist_subtract_groups, merge_slice_room,
     par_participants, rollup_find_finish, rollup_find_pop, rollup_is_done, rollup_subtract_tuples,
 };
 
+use crate::bm25::SiftSegEntry;
 use crate::f1::core::wide::SiftW128C;
 use crate::f1::pagg::types::{SiftCHistDimC, SiftCRollupC};
-use crate::flip1_bm25::SiftSegEntry;
 
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_col_par_participants(
@@ -40,13 +39,13 @@ pub unsafe extern "C" fn sift_rs_col_merge_slice_room(
     merge_slice_room(&bytes, writer_budget, nslices, max_segs)
 }
 
-struct OwnedMeas {
+struct OwnedMergeMeas {
     nn: Vec<u32>,
     sum: Option<Vec<i128>>,
     sumf: Option<Vec<f64>>,
 }
 
-fn meas_views_mut(owned: &mut [OwnedMeas]) -> Vec<MeasColsMut<'_>> {
+fn meas_views_mut(owned: &mut [OwnedMergeMeas]) -> Vec<MeasColsMut<'_>> {
     owned
         .iter_mut()
         .map(|o| MeasColsMut {
@@ -57,7 +56,7 @@ fn meas_views_mut(owned: &mut [OwnedMeas]) -> Vec<MeasColsMut<'_>> {
         .collect()
 }
 
-fn meas_views_ref(owned: &[OwnedMeas]) -> Vec<MeasColsRef<'_>> {
+fn meas_views_ref(owned: &[OwnedMergeMeas]) -> Vec<MeasColsRef<'_>> {
     owned
         .iter()
         .map(|o| MeasColsRef {
@@ -74,7 +73,7 @@ unsafe fn copy_meas_from_c(
     nn: &[*mut u32],
     sum: &[*mut SiftW128C],
     sumf: &[*mut f64],
-) -> Vec<OwnedMeas> {
+) -> Vec<OwnedMergeMeas> {
     let mut out = Vec::with_capacity(nmeas);
     for m in 0..nmeas {
         // SAFETY: `nn[m]` covers `len` elements when non-null.
@@ -92,7 +91,7 @@ unsafe fn copy_meas_from_c(
             // SAFETY: `sumf[m]` covers `len` elements.
             Some(unsafe { slice::from_raw_parts(sumf[m], len) }.to_vec())
         };
-        out.push(OwnedMeas {
+        out.push(OwnedMergeMeas {
             nn: nn_v,
             sum: sum_v,
             sumf: sumf_v,
@@ -116,7 +115,7 @@ struct MeasTargets<'a> {
 unsafe fn write_back_and_drop(
     mut t: MeasTargets<'_>,
     bad: &[bool],
-    owned: &[OwnedMeas],
+    owned: &[OwnedMergeMeas],
     len: usize,
 ) {
     let n = (*t.nmeas).max(0) as usize;

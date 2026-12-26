@@ -91,7 +91,7 @@ pub(crate) unsafe fn space_move_rs(
     let ops = unsafe { sift_mops_of(rel) };
     let mut fresh = CSiftSegEntry::default();
     let mut written = 0u64;
-    crate::r3_core_ffi::st_try!(unsafe {
+    crate::try_status!(unsafe {
         sift_rs_f1_store_relocate(
             rel,
             wt,
@@ -120,10 +120,10 @@ pub(crate) unsafe fn space_move_rs(
         ra.u[0] = unsafe { (*mv.entry).generation };
         ra.u[1] = fresh.generation;
         ra.u[2] = mv.recut;
-        crate::r3_core_ffi::st_try!(pg_op(19, &mut ra, err));
+        crate::try_status!(pg_op(19, &mut ra, err));
     }
     let old_gen = unsafe { (*mv.entry).generation };
-    crate::r3_core_ffi::st_try!(wt_publish_switch(
+    crate::try_status!(wt_publish_switch(
         wt,
         old_gen,
         &fresh,
@@ -140,7 +140,7 @@ pub(crate) unsafe fn space_move_rs(
         sa.n[1] = 1;
         sa.p[0] = ops.cast_mut();
         sa.p[1] = rel;
-        crate::r3_core_ffi::st_try!(pg_op(19, &mut sa, err));
+        crate::try_status!(pg_op(19, &mut sa, err));
     }
     let ndocs = unsafe { (*mv.entry).ndocs };
     unsafe {
@@ -155,6 +155,37 @@ pub(crate) unsafe fn space_move_rs(
     SiftStatus::Ok
 }
 
+/// Clears the step's written count and returns its start time with an empty target entry.
+fn begin_space_step(written: &mut u64) -> (i64, CSiftSegEntry) {
+    *written = 0;
+    // SAFETY: reads the server clock.
+    (unsafe { GetCurrentTimestamp() }, CSiftSegEntry::default())
+}
+
+/// Logs a published space step of `entry` and succeeds.
+///
+/// # Safety
+/// `rel` and `entry` must be live.
+unsafe fn log_space_step(
+    rel: *mut c_void,
+    what: &CStr,
+    start: i64,
+    entry: *const CSiftSegEntry,
+    fresh: &CSiftSegEntry,
+) -> SiftStatus {
+    // SAFETY: forwarded from the caller.
+    unsafe {
+        sift_log_maint(
+            rel,
+            what.as_ptr(),
+            start,
+            (*entry).ndocs as i64,
+            fresh.bytes as i64,
+        )
+    };
+    SiftStatus::Ok
+}
+
 pub(crate) unsafe fn space_shift_rs(
     rel: *mut c_void,
     wt: *mut c_void,
@@ -162,10 +193,8 @@ pub(crate) unsafe fn space_shift_rs(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let sh = unsafe { &mut *shift_p };
-    let start = unsafe { GetCurrentTimestamp() };
-    let mut fresh = CSiftSegEntry::default();
-    let mut written = 0u64;
-    crate::r3_core_ffi::st_try!(unsafe {
+    let (start, mut fresh) = begin_space_step(&mut sh.written);
+    crate::try_status!(unsafe {
         sift_rs_f1_store_shift(
             rel,
             wt,
@@ -174,16 +203,15 @@ pub(crate) unsafe fn space_shift_rs(
             &mut fresh,
             &mut sh.release,
             &mut sh.nrelease,
-            &mut written,
+            &mut sh.written,
             err,
         )
     });
-    sh.written = written;
-    if written == 0 {
+    if sh.written == 0 {
         return SiftStatus::Ok;
     }
     let old_gen = unsafe { (*sh.entry).generation };
-    crate::r3_core_ffi::st_try!(wt_publish_switch(
+    crate::try_status!(wt_publish_switch(
         wt,
         old_gen,
         &fresh,
@@ -194,17 +222,7 @@ pub(crate) unsafe fn space_shift_rs(
         0,
         err
     ));
-    let ndocs = unsafe { (*sh.entry).ndocs };
-    unsafe {
-        sift_log_maint(
-            rel,
-            c"shifted".as_ptr(),
-            start,
-            ndocs as i64,
-            fresh.bytes as i64,
-        )
-    };
-    SiftStatus::Ok
+    unsafe { log_space_step(rel, c"shifted", start, sh.entry, &fresh) }
 }
 
 pub(crate) unsafe fn space_shrink_rs(
@@ -214,10 +232,8 @@ pub(crate) unsafe fn space_shrink_rs(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let sh = unsafe { &mut *sh_p };
-    let start = unsafe { GetCurrentTimestamp() };
-    let mut fresh = CSiftSegEntry::default();
-    let mut written = 0u64;
-    crate::r3_core_ffi::st_try!(unsafe {
+    let (start, mut fresh) = begin_space_step(&mut sh.written);
+    crate::try_status!(unsafe {
         sift_rs_f1_store_shrink(
             rel,
             wt,
@@ -227,12 +243,11 @@ pub(crate) unsafe fn space_shrink_rs(
             &mut fresh,
             &mut sh.release,
             &mut sh.nrelease,
-            &mut written,
+            &mut sh.written,
             err,
         )
     });
-    sh.written = written;
-    if written == 0 {
+    if sh.written == 0 {
         return SiftStatus::Ok;
     }
     let mut tp = SiftF1PgArgs::default();
@@ -240,7 +255,7 @@ pub(crate) unsafe fn space_shrink_rs(
     tp.i[0] = 5;
     pg_query(7, &mut tp);
     let old_gen = unsafe { (*sh.entry).generation };
-    crate::r3_core_ffi::st_try!(wt_publish_switch(
+    crate::try_status!(wt_publish_switch(
         wt,
         old_gen,
         &fresh,
@@ -253,17 +268,7 @@ pub(crate) unsafe fn space_shrink_rs(
     ));
     tp.i[0] = 6;
     pg_query(7, &mut tp);
-    let ndocs = unsafe { (*sh.entry).ndocs };
-    unsafe {
-        sift_log_maint(
-            rel,
-            c"shrunk".as_ptr(),
-            start,
-            ndocs as i64,
-            fresh.bytes as i64,
-        )
-    };
-    SiftStatus::Ok
+    unsafe { log_space_step(rel, c"shrunk", start, sh.entry, &fresh) }
 }
 
 pub(crate) unsafe fn space_chain_rs(
@@ -358,7 +363,7 @@ fn run_step_with_written(
     written_out: *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    crate::r3_core_ffi::st_try!(run_step_pg_op(rel, step_id, arg, done_out, err));
+    crate::try_status!(run_step_pg_op(rel, step_id, arg, done_out, err));
     unsafe { *written_out = *written };
     SiftStatus::Ok
 }

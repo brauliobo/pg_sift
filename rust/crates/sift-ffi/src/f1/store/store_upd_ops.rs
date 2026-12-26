@@ -27,10 +27,10 @@ use crate::f1::store::store_ops::{
     SIFT_DIR_CHAINED_USED, SIFT_FORMAT_MINOR_BASE, SIFT_FORMAT_MINOR_DIRCHAIN,
     SIFT_FORMAT_MINOR_VERS, SIFT_FORMAT_MINOR_WBUFKEY, SIFT_FREELIST_CAP, SIFT_META_BASE_SIZE,
     SIFT_META_FORMAT_SIZE, SIFT_META_OFF_ANALYZER_HASH, SIFT_META_OFF_FL_HEAD, SIFT_META_OFF_FLAGS,
-    SIFT_META_OFF_HWM, SIFT_META_OFF_MAGIC, SIFT_META_OFF_MINOR, SIFT_META_OFF_NDOCS,
-    SIFT_META_OFF_NEXT_GEN, SIFT_META_OFF_SUM_DL, SIFT_META_SIZE, SIFT_SEG_VERS, copy_meta_into,
-    dir_is_chained, dir_ptr, dir_read_rs, dir_reload_rs, dir_used, fl_used, inval_mapping_rs,
-    lock_dir_alone_rs, lock_dir_rs, lock_meta_rs, meta_extended, meta_ptr, meta_update_rs,
+    SIFT_META_OFF_HWM, SIFT_META_OFF_MAGIC, SIFT_META_OFF_MINOR, SIFT_META_OFF_NEXT_GEN,
+    SIFT_META_SIZE, SIFT_SEG_VERS, copy_meta_into, dir_is_chained, dir_ptr, dir_read_rs,
+    dir_reload_rs, dir_used, fl_used, inval_mapping_rs, lock_dir_alone_rs, lock_dir_rs,
+    lock_meta_rs, meta_extended, meta_ptr, meta_update_rs,
 };
 
 fn meta_check_fields(m: &[u8; SIFT_META_SIZE]) -> (u32, u32, u32, u64) {
@@ -75,22 +75,22 @@ pub(crate) fn store_update_rs(
     if pending && xid_ok {
         let mut xa = SiftF1PgArgs::default();
         xa.n[0] = 14;
-        crate::r3_core_ffi::st_try!(pg_op(5, &mut xa, err));
+        crate::try_status!(pg_op(5, &mut xa, err));
         safexid = xa.u[0];
     }
     let mut ga = SiftF1PgArgs::default();
     ga.n[0] = 1;
     ga.b[0] = pending;
-    crate::r3_core_ffi::st_try!(pg_op(16, &mut ga, err));
+    crate::try_status!(pg_op(16, &mut ga, err));
     #[cfg(feature = "testing")]
     {
         let mut da = SiftF1PgArgs::default();
         da.n[0] = 4;
-        crate::r3_core_ffi::st_try!(pg_op(16, &mut da, err));
+        crate::try_status!(pg_op(16, &mut da, err));
     }
     let mut mb = INVALID_BUFFER;
     let mut db = INVALID_BUFFER;
-    crate::r3_core_ffi::st_try!(lock_meta_rs(index, PG_BUF_EXCL as i32, &mut mb, err));
+    crate::try_status!(lock_meta_rs(index, PG_BUF_EXCL as i32, &mut mb, err));
     if publish {
         let st = lock_dir_rs(index, PG_BUF_EXCL as i32, &mut db, err);
         if !st.is_ok() {
@@ -358,8 +358,8 @@ pub(crate) fn store_update_rs(
             0
         };
         let max_fmt = SIFT_FORMAT_MINOR
-            .max(SIFT_COL_FORMAT_MAX_READ)
-            .max(SIFT_COL_FORMAT_WIDE_ROWS) as u8;
+            .max(SIFT_COL_FORMAT_MAX_READ as u16)
+            .max(SIFT_COL_FORMAT_WIDE_ROWS as u16) as u8;
         let a_meta = unsafe { &*(meta_ptr(mp).cast::<[u8; SIFT_META_SIZE]>()) };
         let (a_magic, a_fl, a_hwm, a_ng) = meta_check_fields(a_meta);
         let abort_pub = |dparts: *mut CSiftDirPart,
@@ -608,7 +608,7 @@ pub(crate) fn store_update_rs(
                 seg.kind,
                 seg.format,
                 seg.flags,
-                SIFT_BM25_SEGFMT_MAX,
+                SIFT_BM25_SEGFMT_MAX as u16,
                 SIFT_COL_FORMAT_WBUFKEY,
                 SIFT_FORMAT_MINOR_WBUFKEY,
                 SIFT_SEG_VERS,
@@ -680,7 +680,7 @@ pub(crate) fn store_update_rs(
         let mut da = SiftF1PgArgs::default();
         da.n[0] = 7;
         da.b[0] = publish;
-        crate::r3_core_ffi::st_try!(pg_op(16, &mut da, err));
+        crate::try_status!(pg_op(16, &mut da, err));
     }
     SiftStatus::Ok
 }

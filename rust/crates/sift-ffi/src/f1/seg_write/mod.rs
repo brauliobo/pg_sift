@@ -22,14 +22,6 @@ use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::am_table_ffi::col_api::{
-    SIFT_COLS_STR, SIFT_COLT_INT2, SIFT_COLT_INT4, SIFT_COLT_INT8, SiftColSchema,
-};
-use crate::am_table_ffi::f1_dict::sift_rs_cdict_intern;
-use crate::am_table_ffi::f1_gorder::StringInfoDataC;
-use crate::am_table_ffi::f1_gorder_meta::{sift_cgord_leaf_ok, sift_cgord_leaf_text};
-use crate::am_table_ffi::f1_ktab::sift_ktab_begin;
-use crate::am_table_ffi::host_helpers::{cstr_bytes, host_alloc, host_realloc, si_reset};
 use crate::f1::abi::bm::{
     SIFT_BLOB_MIN, SIFT_COL_DICT_MAX_BYTES, SIFT_COL_FORMAT_CALENDAR, SIFT_COL_FORMAT_CONN,
     SIFT_COL_FORMAT_CONTAIN, SIFT_COL_FORMAT_DICTIDX, SIFT_COL_FORMAT_KINDS,
@@ -40,26 +32,29 @@ use crate::f1::abi::bm::{
     SiftColSBRefC, VersUnitC, sift_r3_fill_batch, sift_r3_first_unit_cb, sift_r3_mcxt_switch,
     sift_r3_si_init, sift_r3_sw_write, sift_sw_tell,
 };
-use crate::f1::common::align8_u64;
-use crate::f1::common::corrupt_err;
-use crate::f1::common::err_from_buf;
-use crate::f1::common::status_from_u32;
-use crate::f1::core::SIFT_PAGEMASK_WORDS;
-use crate::f1::core::SiftCZoneC;
-use crate::f1::core::SiftColBatchC;
+use crate::f1::common::{align8_u64, corrupt_err, err_from_buf, status_from_u32};
 use crate::f1::core::batch_copy::sift_cbatch_kinds_exact;
 use crate::f1::core::batch_dead::{sift_cfound_done, sift_cfound_view};
 use crate::f1::core::bit_test;
 use crate::f1::core::enc::{sift_cbatch_str_inline, sift_rs_cunit_encode};
 use crate::f1::core::f1_limit;
 use crate::f1::core::spool::{SiftEntC, SiftEntSetC, sift_rs_eset_grow};
+use crate::f1::core::{SIFT_PAGEMASK_WORDS, SiftCZoneC, SiftColBatchC};
 use crate::f1::pagg::types::{SiftCLeafAggC, SiftCPaggSpecC};
 use crate::f1::seg_write::add::{segw_add_preagg, segw_add_vers};
 pub(crate) use crate::f1::seg_write::finish::{segw_mirror, segw_write_mirrored};
+use crate::table::col::api::{
+    SIFT_COLS_STR, SIFT_COLT_INT2, SIFT_COLT_INT4, SIFT_COLT_INT8, SiftColSchema,
+};
+use crate::table::col::dict::sift_rs_cdict_intern;
+use crate::table::col::gorder::StringInfoDataC;
+use crate::table::col::gorder_meta::{sift_cgord_leaf_ok, sift_cgord_leaf_text};
+use crate::table::col::ktab::sift_ktab_begin;
+use crate::table::host_helpers::{cstr_bytes, host_alloc, host_realloc, si_reset};
 
-pub(crate) const PAGG_ECUBE_MINOR: u8 = 4;
+pub(crate) use crate::f1::seg::prune::PAGG_ECUBE_MINOR;
 pub(crate) const CDICT_LOOKUP_MIN: i64 = 1024;
-pub(crate) const CDICT_CODES_PCT: i32 = 75;
+pub(crate) use crate::f1::keycols::gorder_point::CDICT_CODES_PCT;
 pub(crate) const LST_MIN_UNITS: i64 = 64;
 
 #[unsafe(no_mangle)]
@@ -110,7 +105,7 @@ pub(crate) unsafe fn segw_set_rows(w: &ColSegWriter) -> u32 {
     // SAFETY: `w.schema` is valid.
     let ncols = unsafe { (*w.schema).ncols }.max(1) as usize;
     let denom = ncols * 2 * size_of::<SiftEntC>();
-    (w.tracker.budget / 4 / denom).clamp(128, SIFT_ESET_ROWS) as u32
+    (w.tracker.budget / 4 / denom).clamp(128, SIFT_ESET_ROWS as usize) as u32
 }
 
 pub(crate) unsafe fn segw_blob_mem(w: &ColSegWriter) -> usize {
@@ -121,11 +116,11 @@ pub(crate) unsafe fn segw_blob_mem(w: &ColSegWriter) -> usize {
 
 pub(crate) fn col_write_minor(s: &SiftColSchema, setting: u8, kinds_exact: bool) -> u8 {
     let mut minor = setting;
-    if minor >= SIFT_COL_FORMAT_KINDS {
+    if minor >= SIFT_COL_FORMAT_KINDS as u8 {
         minor = if s.kinds && kinds_exact {
-            SIFT_COL_FORMAT_KINDS
+            SIFT_COL_FORMAT_KINDS as u8
         } else {
-            SIFT_COL_FORMAT_TAGS
+            SIFT_COL_FORMAT_TAGS as u8
         };
     }
     if s.wide {
@@ -151,7 +146,7 @@ pub(crate) unsafe fn segw_elem_point(w: &ColSegWriter, c: usize) -> bool {
     let s = unsafe { &*w.schema };
     // SAFETY: pointers and bounds validated by segment writer invariants.
     let d = unsafe { &*s.cols.add(c) };
-    if w.setting < SIFT_COL_FORMAT_PRESENCE
+    if w.setting < SIFT_COL_FORMAT_PRESENCE as u8
         || w.pagg.absent[c]
         || d.parent < 0
         || d.kind != SIFT_COLK_SCALAR
@@ -181,7 +176,7 @@ pub(crate) unsafe fn segw_gorder_grouped(w: &ColSegWriter, c: usize) -> bool {
         // SAFETY: pointers and bounds validated by segment writer invariants.
         && !unsafe { sift_cgord_leaf_text(def) }
         && (!w.pagg.gorder_group_auto
-            || (w.setting >= SIFT_COL_FORMAT_PRESENCE
+            || (w.setting >= SIFT_COL_FORMAT_PRESENCE as u8
                 // SAFETY: pointers and bounds validated by segment writer invariants.
                 && unsafe { sift_cgord_leaf_ok(w.schema, def) }
                 && (!w.pagg.gorder_listed || w.pagg.gorder_only[c] || w.pagg.gorder_with[c])))
@@ -357,7 +352,7 @@ unsafe fn colw_add_inner(w: &mut ColSegWriter, b: &SiftColBatchC) -> Result<(), 
         }
         w.inexact = true;
         if w.format != SIFT_COL_FORMAT_CALENDAR || s.kinds {
-            w.format = col_write_minor(s, w.format.min(SIFT_COL_FORMAT_TAGS), false);
+            w.format = col_write_minor(s, w.format.min(SIFT_COL_FORMAT_TAGS as u8), false);
         }
     }
     if w.first_fn.is_some() && w.nsb == 0 {
@@ -424,8 +419,8 @@ unsafe fn colw_add_inner(w: &mut ColSegWriter, b: &SiftColBatchC) -> Result<(), 
                 w.dictmap,
                 w.inl,
                 w.pol,
-                w.format >= SIFT_COL_FORMAT_TAGS,
-                w.keyed && w.setting >= SIFT_COL_FORMAT_PRESENCE,
+                w.format >= SIFT_COL_FORMAT_TAGS as u8,
+                w.keyed && w.setting >= SIFT_COL_FORMAT_PRESENCE as u8,
                 w.pagg.absent.as_ptr(),
                 (&mut w.buf as *mut StringInfoDataC).cast(),
                 &mut start,
@@ -509,7 +504,7 @@ pub unsafe extern "C" fn sift_rs_colw_set_preagg(
         let ncols = s.ncols as usize;
 
         w.pagg = *spec;
-        w.excepts = w.setting >= SIFT_COL_FORMAT_PRESENCE && !spec.table;
+        w.excepts = w.setting >= SIFT_COL_FORMAT_PRESENCE as u8 && !spec.table;
         w.pagg.minmax = spec.minmax && spec.ndims > 0 && w.setting >= SIFT_COL_FORMAT_MINMAX;
         if w.pagg.minmax {
             w.format = SIFT_COL_FORMAT_MINMAX;
@@ -537,8 +532,8 @@ pub unsafe extern "C" fn sift_rs_colw_set_preagg(
                 }
             }
         }
-        w.pagg.measlen = w.setting >= SIFT_COL_FORMAT_PRESENCE;
-        if w.setting < SIFT_COL_FORMAT_PRESENCE {
+        w.pagg.measlen = w.setting >= SIFT_COL_FORMAT_PRESENCE as u8;
+        if w.setting < SIFT_COL_FORMAT_PRESENCE as u8 {
             w.pagg.pres = [false; 128];
         }
         if w.setting >= SIFT_COL_FORMAT_SETS && w.set.is_null() {
@@ -564,15 +559,15 @@ pub unsafe extern "C" fn sift_rs_colw_set_preagg(
             // SAFETY: allocates `SetAcc` array in `w.mcxt`.
             w.run = unsafe { acc_new(w, &spec.run) }?;
         }
-        if w.setting >= SIFT_COL_FORMAT_PRESENCE && w.hll.is_null() {
+        if w.setting >= SIFT_COL_FORMAT_PRESENCE as u8 && w.hll.is_null() {
             // SAFETY: allocates `SetAcc` array in `w.mcxt`.
             w.hll = unsafe { acc_new(w, &spec.hll) }?;
         }
-        if w.setting >= SIFT_COL_FORMAT_PRESENCE && w.kt.is_null() && spec.key_table {
+        if w.setting >= SIFT_COL_FORMAT_PRESENCE as u8 && w.kt.is_null() && spec.key_table {
             // SAFETY: `sift_ktab_begin` is a Rust FFI helper.
             w.kt = unsafe { sift_ktab_begin(w.schema, spec.set.as_ptr(), w.mcxt) };
         }
-        if w.setting >= SIFT_COL_FORMAT_PRESENCE && w.cnt.is_null() {
+        if w.setting >= SIFT_COL_FORMAT_PRESENCE as u8 && w.cnt.is_null() {
             for c in 0..ncols {
                 if spec.count[c] {
                     if w.cnt.is_null() {
@@ -612,10 +607,10 @@ pub unsafe extern "C" fn sift_rs_colw_set_preagg(
                     // SAFETY: `c < ncols`.
                     let pa = unsafe { &mut *w.pt.add(c) };
                     pa.want = want;
-                    pa.ord = ord && w.setting >= SIFT_COL_FORMAT_PRESENCE;
+                    pa.ord = ord && w.setting >= SIFT_COL_FORMAT_PRESENCE as u8;
                     pa.tids = want
                         && spec.point_tid[c]
-                        && w.setting >= SIFT_COL_FORMAT_PRESENCE
+                        && w.setting >= SIFT_COL_FORMAT_PRESENCE as u8
                         && !w.keyed;
                 }
             }

@@ -3,20 +3,16 @@
 
 use crate::col::gran::tramps::sift_granule_visit_wide;
 use crate::col::gran::tramps_b::sift_granule_tags;
-use crate::f2::manifest::prog_vm_rt::sift_f2_vacuum_progress_begin;
-use crate::f2::manifest::prog_vm_rt::sift_f2_vacuum_progress_dead;
-use crate::f2::manifest::prog_vm_rt::sift_f2_vacuum_progress_end;
-use crate::f2::manifest::prog_vm_rt::sift_f2_vacuum_progress_indexes;
-use crate::f2::manifest::prog_vm_rt::sift_f2_vacuum_progress_phase;
-use crate::f2::manifest::prog_vm_rt::sift_f2_vacuum_progress_scanned;
-use crate::pg::externs::sift_r3_host_alloc_exact_cx;
-use crate::pg::externs::sift_r3_host_mcxt_allocated;
-use crate::pg::externs::sift_r3_host_now_us;
-use crate::pg::externs::sift_r3_host_read_next_fxid;
-use crate::pg::externs::sift_shm_host_lwlock_acq;
-use crate::pg::externs::sift_shm_host_lwlock_rel;
-use crate::sys::crt::host::runtime::sift_part_append_counter;
-use crate::sys::crt::host::runtime::sift_part_cd_append_counter;
+use crate::f2::manifest::prog_vm_rt::{
+    sift_f2_vacuum_progress_begin, sift_f2_vacuum_progress_dead, sift_f2_vacuum_progress_end,
+    sift_f2_vacuum_progress_indexes, sift_f2_vacuum_progress_phase,
+    sift_f2_vacuum_progress_scanned,
+};
+use crate::pg::externs::{
+    sift_r3_host_alloc_exact_cx, sift_r3_host_mcxt_allocated, sift_r3_host_now_us,
+    sift_r3_host_read_next_fxid, sift_shm_host_lwlock_acq, sift_shm_host_lwlock_rel,
+};
+use crate::sys::crt::host::runtime::{sift_part_append_counter, sift_part_cd_append_counter};
 use crate::sys::crt::host::shm_host::sift_struct_epoch_hold;
 use crate::sys::maint::pacer::sift_pacer_record_foreground;
 use crate::table::common::sift_tbl_f2_pg_log;
@@ -59,7 +55,6 @@ use crate::f2d_storage_ffi::abi_structs::CSiftF2Store;
 use crate::f2d_storage_ffi::f2_root_rel_ffi::rel::sift_f2_def_map_key;
 use crate::f2d_storage_ffi::granule_core_ffi::sift_rs_granule_exc_payload_in;
 use crate::guard::host_try;
-use crate::r3_core_ffi::memtrack::sift_mem_delete_release;
 use crate::r3_f2_fm_ffi::col_delta_overlay::iter::sift_col_delta_find_row;
 use crate::r3_f2_gp_ffi::granule_abi::sift_r3_mcxt_switch;
 use crate::r3_f2_gp_ffi::l0_ffi::stage::stage_exports::{
@@ -69,6 +64,7 @@ use crate::r3_f2as_ffi::store_schema_ops::{
     sift_r3_rs_num64_datum, sift_r3_rs_num64_exc_datum, sift_r3_rs_store_hydrate,
     sift_r3_rs_store_scopes,
 };
+use crate::sys::crt::memtrack::sift_mem_delete_release;
 use crate::table::common::INVALID_BLOCK_NUMBER;
 use crate::table::f2::api_slot_vac::sift_f2_slot_getattr_single;
 use crate::table::f2::slot_fetch::sift_rs_f2_slot_patch_datum;
@@ -82,18 +78,18 @@ use crate::table::pg_leaf::{
 use crate::abi::consts::BUFFER_LOCK_EXCLUSIVE;
 #[allow(unused_imports)]
 use crate::abi::consts::GENERIC_XLOG_FULL_IMAGE;
-const SIFT_PAGE_DATA_OFFSET: u16 = 24;
+use crate::abi::consts::SIFT_PAGE_DATA_OFFSET;
 const SIFT_PAGE_SPECIAL: u16 = (BLCKSZ - 16) as u16;
 const SIFT_PT_FSM_META: u16 = 39;
 use crate::table::common::SIFT_ROCOMPAT_TABLE_VM;
 const PROGRESS_VACUUM_PHASE_VACUUM_INDEX: c_int = 2;
 const PROGRESS_VACUUM_PHASE_INDEX_CLEANUP: c_int = 4;
 
-use crate::r3_core_ffi::crt::runtime::{
+use crate::sys::crt::host::runtime::{
     sift_r3_host_current_subxid, sift_r3_host_has_own_xid, sift_r3_host_in_parallel_mode,
     sift_r3_host_snap_is_mvcc,
 };
-use crate::r3_core_ffi::crt::runtime_ext::{
+use crate::sys::crt::host::runtime_ext::{
     sift_r3_host_guc_work_mem, sift_r3_host_maint_is_autovacuum,
 };
 
@@ -189,7 +185,7 @@ unsafe fn page_layout_ok(pg: *const u8) -> bool {
     let special = unsafe { *pg.add(16).cast::<u16>() };
     let ptype = unsafe { *pg.add(usize::from(SIFT_PAGE_SPECIAL)).cast::<u16>() };
     special == SIFT_PAGE_SPECIAL
-        && lower >= SIFT_PAGE_DATA_OFFSET
+        && lower >= SIFT_PAGE_DATA_OFFSET as u16
         && lower <= upper
         && upper <= special
         && (upper == special || ptype == SIFT_PT_FSM_META)

@@ -3,10 +3,10 @@
 
 use crate::f2d_storage_ffi::stor_pg::gbuf_pg::sift_f2_gbuf_hold;
 use crate::sys::crt::host::runtime::sift_horizon_read_guard;
-use crate::table::pg_leaf::cache::sift_pend_del_log_count;
-use crate::table::pg_leaf::cache::sift_pend_del_log_newest;
-use crate::table::pg_leaf::cache::sift_pend_del_log_prev;
-use crate::table::pg_leaf::cache::sift_pend_del_log_rec;
+use crate::table::pg_leaf::cache::{
+    sift_pend_del_log_count, sift_pend_del_log_newest, sift_pend_del_log_prev,
+    sift_pend_del_log_rec,
+};
 use crate::table::pg_leaf::cd_exec::{
     CSiftColDeltaOps as CColDeltaOps, CSiftColDeltaWriters as CColDeltaWriters,
     sift_col_delta_ops_init, sift_col_delta_writers_of,
@@ -26,7 +26,7 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 #[cfg(feature = "testing")]
-use crate::f1_tbl_dml_ffi::f1_c_prims::sift_host_pg_mcxt_delete;
+use crate::f1::dml::c_prims::sift_host_pg_mcxt_delete;
 use crate::f2_storage::store::store_open_impl;
 use crate::f2_storage::store::types_scan::CSiftTblVis;
 use crate::f2d_storage_ffi::abi_structs::{CSiftF2PartPin, CSiftPart};
@@ -35,7 +35,6 @@ use crate::f2d_storage_ffi::f2_cache_ffi::sift_f2_manifest_meta;
 use crate::f2d_storage_ffi::f2_cache_ffi::sift_plan_cache_get;
 use crate::f2d_storage_ffi::f2_root_scan_ffi::locate::{CSiftF2Loc, sift_f2_locate_checked};
 use crate::f2d_storage_ffi::part_vis_ffi::sift_vis_deleted;
-use crate::r3_core_ffi::horizon::sift_horizon_read_unguard;
 use crate::r3_f2_gp_ffi::delvec_ffi::dv_exports::sift_dv_find;
 #[cfg(feature = "testing")]
 use crate::r3_f2_gp_ffi::f2_part_ffi::format_exports::sift_r3_part_open;
@@ -47,6 +46,7 @@ use crate::r3_f2_gp_ffi::l0_ffi::stage_del::sift_stage_find_delete;
 use crate::r3_f2_gp_ffi::l0_ffi::stage_exports::{
     sift_r3_stage_find_insert, sift_r3_stage_flush, sift_r3_stage_holds_in,
 };
+use crate::sys::crt::horizon::sift_horizon_read_unguard;
 use crate::table::cd::api_ext::sift_epq_ack_record;
 use crate::table::cd::epq::{CSiftColDeltaLast, sift_epq_ack_drop};
 use crate::table::cd::orch::{sift_col_delta_latest_of, sift_tbl_cd_modify_verdict_into};

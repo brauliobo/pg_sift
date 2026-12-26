@@ -7,7 +7,10 @@ use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::am_table_ffi::col_api::SiftColDef;
+use crate::bm25::SiftSegEntry;
+use crate::col::pg_prim::CpgCall;
+use crate::col::scope::journal::sift_rs_scope_journal_tagatt;
+use crate::col::track::swap::sift_rs_col_swap_origin;
 use crate::f1::abi::bm::SIFT_SEG_IMMUTABLE;
 use crate::f1::abi::pg_req::{ERRCODE_FEATURE_NOT_SUPPORTED, SiftF1APgReq, f1a2_try, pg_rs_call};
 use crate::f1::amscan::pg_ops::{call1, call1_infallible, status_from_res};
@@ -30,15 +33,12 @@ use crate::f1::root::am::flush_held_impl;
 use crate::f1::root::rowkey::sift_col_track_on;
 use crate::f1::tomb::tomb::sift_tomb_is_seg;
 use crate::f1::wbuf::batches::sift_rs_cwbuf_inserted_since;
-use crate::flip1_bm25::SiftSegEntry;
-use crate::r3_col_ffi::pg_prim::CpgCall;
-use crate::r3_col_ffi::scope_journal::sift_rs_scope_journal_tagatt;
-use crate::r3_col_ffi::track_swap::sift_rs_col_swap_origin;
-use crate::r3_core_ffi::errctx_extlock::{CErrCtx, sift_errctx_pop, sift_errctx_push};
-use crate::r3_tbl2_ffi::col_am_conn::{
+use crate::sys::crt::errctx_extlock::{CErrCtx, sift_errctx_pop, sift_errctx_push};
+use crate::table::col::api::SiftColDef;
+use crate::table::col_am::conn::{
     CSiftConnParent, sift_rs_conn_parents, sift_rs_conn_route_serving, sift_rs_conn_serving_index,
 };
-use crate::r3_tbl2_ffi::col_am_lock::sift_rs_col_drain_writers;
+use crate::table::col_am::lock::sift_rs_col_drain_writers;
 
 use crate::abi::consts::{
     DEPENDENCY_NORMAL, RELKIND_RELATION, SHARE_LOCK, SHARE_UPDATE_EXCLUSIVE_LOCK,

@@ -9,7 +9,7 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use crate::c_host::sift_host_free;
 use crate::ffi_guard;
 use crate::guard::host_try;
-use crate::r3_core_ffi::CFullTransactionId;
+use crate::sys::crt::CFullTransactionId;
 use crate::table::cd::api::{
     sift_col_delta_compact_carry, sift_col_delta_compact_stream, sift_col_delta_freeze_plan,
     sift_col_delta_sorted_gens,
@@ -21,8 +21,7 @@ use crate::table::cd::compact::{
     CSiftColDeltaBatch, CSiftColDeltaCompactPlan, CSiftColDeltaHorizon, CSiftColDeltaPageSource,
     sift_col_delta_compact_plan_free,
 };
-use crate::table::cd::dir_cov_pg::CSiftExtent;
-use crate::table::cd::dir_cov_pg::sift_cddir_page_span;
+use crate::table::cd::dir_cov_pg::{CSiftExtent, sift_cddir_page_span};
 use crate::table::cd::fold::{CFoldDensity, CSiftColDeltaGc};
 use crate::table::cd::fold_engine::{
     CGcOpArg, CPartDensityIn, sift_rs_cdfo_fold_gens_collect, sift_rs_cdfo_gc_run,

@@ -3,8 +3,7 @@
 
 use core::cmp::Ordering;
 use core::ffi::{c_int, c_void};
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 use sift_abi::format::SIFT_SEG_IMMUTABLE;
 
 use sift_bm25::merge_policy::{

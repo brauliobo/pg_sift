@@ -6,6 +6,7 @@ use core::ptr;
 
 use sift_abi::SiftErrBuf;
 
+use crate::bm25::query_api::check_r3;
 use crate::bm25::seg_abi::{
     CDocMap, CSiftAttrBlock, CSiftAttrSrc, CSiftDocChunk, CSiftDocSBRef, CSiftScoreRef,
     CSiftSegment,
@@ -24,8 +25,7 @@ use crate::bm25::writer::{
     sift_rs_r3_segw_end_term, sift_rs_r3_segw_fields, sift_rs_r3_segw_finish,
     sift_rs_r3_segw_finish_docs, sift_rs_r3_segw_range_entry, sift_rs_r3_segw_receive_term,
 };
-use crate::bm25_engine::query_api::check_r3;
-use crate::flip1_bm25::{SiftSegEntry, SiftTermInfo};
+use crate::bm25::{SiftSegEntry, SiftTermInfo};
 
 /* ---- Segment Writer C-ABI entrypoints ---- */
 

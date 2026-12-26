@@ -1,7 +1,6 @@
 //! `src/col/f1/scan/gorder.c` live Rust implementation.
 
-use crate::f1::scan::source::src_field;
-use crate::f1::scan::source::src_field_mut;
+use crate::f1::scan::source::{src_field, src_field_mut};
 use core::cmp::Ordering;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
@@ -10,11 +9,8 @@ use sift_abi::col::SIFT_COLK_SCALAR;
 
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 
-use crate::am_table_ffi::col_api::SiftColSchema;
 use crate::f1::abi::ws::r3_a_allocset_create as r3_b_allocset_create_try;
-use crate::f1::core::SIFT_PAGEMASK_WORDS;
-use crate::f1::core::SiftCChunkC;
-use crate::f1::core::SiftCUnitViewC;
+use crate::f1::core::{SIFT_PAGEMASK_WORDS, SiftCChunkC, SiftCUnitViewC};
 use crate::f1::scan::ggroups_gfree::gord_mem_load_impl;
 use crate::f1::scan::gmem::{gord_mem_batch, gord_mem_impl, gord_mem_rows_impl};
 use crate::f1::scan::unit::{
@@ -44,9 +40,9 @@ use crate::f1::scan::{
     r3_c_vis_has_heap, r3_c_vis_sb_mask_try, sb_pages,
 };
 use crate::f1::wbuf::SiftSegEntryC;
+use crate::table::col::api::SiftColSchema;
 
-use crate::f1::consts::SIFT_COL_DICT_MAX_ENTRY;
-use crate::f1::consts::SIFT_COL_PAD;
+use crate::f1::consts::{SIFT_COL_DICT_MAX_ENTRY, SIFT_COL_PAD};
 
 use crate::f1::leaf::b3_scan::r3_c_cgord_str_order_try;
 

@@ -1,9 +1,8 @@
 //! C-ABI exports for `src/col/shred/shred.c` (`sift_shred_*`, `sift_rs_shred_*`).
 
 use core::ffi::{c_char, c_int};
-use core::ptr;
-use core::slice;
 use core::sync::atomic::Ordering;
+use core::{ptr, slice};
 #[cfg(feature = "host-pg")]
 use sift_abi::col::SIFT_COLTAG_UNKNOWN;
 use sift_abi::pg::PG_MAX_ALLOC_SIZE;
@@ -27,8 +26,8 @@ use crate::col::shred::core::{
     peek_target, shred_begin_impl, shred_bool_impl, shred_create_impl, shred_enter_impl,
     shred_finish_impl, shred_key_impl, shred_null_impl, shred_number_impl, shred_string_impl,
 };
+use crate::f1::core::col_kern_scalar::SIFT_COLK_STORAGE;
 use crate::ffi_guard;
-use crate::flip2_f1::col_kern_scalar::SIFT_COLK_STORAGE;
 use crate::flip3_f2_storage::shred_spec_ffi::CSiftShredSpec;
 
 // ---- Direct infallible C-ABI exports (both host-pg and host-embed) ----

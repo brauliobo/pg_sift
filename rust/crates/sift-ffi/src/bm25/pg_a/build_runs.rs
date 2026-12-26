@@ -1,9 +1,9 @@
 //! BM25 build run compaction, segment writing, page buffering/sorting, and
 //! document analysis (`bm25_build_runs.c` cutover).
 
+const SIFT_DIR_WIDE_MAX: usize = 32768;
 use core::ffi::{CStr, c_int, c_void};
 use core::ptr;
-const SIFT_DIR_WIDE_MAX: usize = 32768;
 use sift_bm25::merge_policy::{RunLimits, RunMetric, build_group_end, build_relax_df_limit};
 use sift_bm25::mig_heavy::build_runs::{RunHost, compact_runs};
 use sift_host::SiftError;
@@ -28,8 +28,7 @@ use crate::bm25::pg_a::host_b::{
     bm25a_build_runs_write_tracked_try, bm25a_build_shrink_runs_try, bm25a_build_shrink_work,
 };
 use crate::bm25::pg_a::{check_interrupts, pg_ereport, with_mcxt};
-use crate::bm25_engine::SiftTermFreq;
-use crate::flip1_bm25::SiftSegEntry;
+use crate::bm25::{SiftSegEntry, SiftTermFreq};
 use crate::guard::host_try;
 
 use crate::abi::consts::SIFT_DIR_POLICY_MAX;

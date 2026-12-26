@@ -1,7 +1,7 @@
 //! `SIFT_HOST_TRY`-guarded PG leaf adapters and public C AM-scan entrypoints for
 //! Format 1 (`src/host_pg/f1_leaf_a1.c` op 0 + `f1_leaf_a3.c`).
 
-use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 
@@ -9,43 +9,18 @@ use sift_abi::ffi::CItemPointerData;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::am_table_ffi::col_api::SiftColDef;
-use crate::am_table_ffi::f1_gorder_meta::sift_cgord_str_order;
-use crate::f1::abi::pg_req::{SiftF1APgReq, f1a1_try, f1a3_try, pg_rs_call};
-use crate::f1::abi::ws::{SiftColSelC, SiftColUnitC, SiftColVecC};
-use crate::f1::amscan::amscan_core::{
-    sift_rs_col_ambeginscan, sift_rs_col_amcanreturn, sift_rs_col_amendscan, sift_rs_col_ammarkpos,
-    sift_rs_col_amrescan, sift_rs_col_amrestrpos, sift_rs_col_getbitmap_inner,
-    sift_rs_col_gettuple_inner,
-};
+use crate::f1::abi::pg_req::{SiftF1APgReq, f1a1_try};
 use crate::f1::amscan::ordered::sift_col_ordered_type;
-use crate::f1::amscan::{
-    COL_LAZY_MAX, ColScanOpaqueC, INDEX_MAX_KEYS, SiftOrdMergeC, key_to_tid_d, tid_to_key_d,
-};
-use crate::f1::core::ctest::SiftColPredC;
-use crate::f1::core::misc_state::SiftKeyRangeC;
+use crate::f1::amscan::{ColScanOpaqueC, INDEX_MAX_KEYS, SiftOrdMergeC, key_to_tid_d};
 use crate::f1::root::a3_ops::{
-    ACCESS_SHARE_LOCK, NO_LOCK, call3, call3_infallible, mcxt_reset, mcxt_switch, palloc_cur,
-    pfree, rel_meta_info, repalloc, table_close, table_open,
+    ACCESS_SHARE_LOCK, NO_LOCK, call3, call3_infallible, mcxt_switch, palloc_cur, rel_meta_info,
+    table_close, table_open,
 };
-use crate::f1::root::tomblog::sift_rs_col_log;
-use crate::f1::scan::point_scope::{
-    sift_col_point_lazy, sift_col_point_tids, sift_col_wbuf_lookup_ok, sift_rs_col_wbuf_lookup,
-};
-use crate::f1::scan::read::ops::{sift_rs_col_read, sift_rs_col_read_text};
-use crate::f1::scan::source::ops::{
-    sift_col_covers, sift_rs_col_close, sift_rs_col_current, sift_rs_col_open,
-};
-use crate::f1::store::eng_tbl::{sift_col_key_range, sift_col_maint_tick};
-use crate::f1::tomb::entry::sift_tomb_find;
-use crate::f1::tomb::runtime::sift_tomb_empty;
-use crate::f1::track::track::sift_rs_col_track_own;
-use crate::flip7_core_root::col_types::{sift_col_key_numeric, sift_col_nan_numeric};
-use crate::r3_ajsp_ffi::quar_orch::sift_index_known_out;
-use crate::r3_core_ffi::errctx_extlock::{CErrCtx, sift_errctx_pop, sift_errctx_push};
-use crate::r3_tbl2_ffi::col_am_preds::sift_col_preds_keep;
+use crate::f1::store::eng_tbl::sift_col_maint_tick;
+use crate::table::col::api::SiftColDef;
+use crate::table::col::gorder_meta::sift_cgord_str_order;
 
-use sift_abi::pg::{DATEOID, INT2OID, INT4OID, TEXTOID, UUIDOID, VARCHAROID};
+use sift_abi::pg::{DATEOID, INT2OID, INT4OID};
 
 pub(super) use crate::abi::consts::UUID_LEN;
 pub(super) use crate::f1::abi::ws::{BT_EQUAL_STRATEGY, SK_ISNULL};
@@ -393,19 +368,6 @@ pub(super) unsafe fn ensure_fetch_impl(so: *mut ColScanOpaqueC) -> Result<(), Si
     Ok(())
 }
 
-/// Public C entrypoint `sift_f1_amscan_ensure_fetch`.
-///
-/// # Safety
-/// Must be called from PostgreSQL with zero live Rust `Drop` locals on the stack.
-pub unsafe extern "C" fn sift_f1_amscan_ensure_fetch(so: *mut ColScanOpaqueC) {
-    // SAFETY: `pg_rs_call` catches/raises errors after dropping Rust locals.
-    unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            crate::ffi_guard!(eb, { ensure_fetch_impl(so) })
-        });
-    }
-}
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn r3_d_ord_heap_key_pg_try(
     scan: *mut c_void,
@@ -607,14 +569,14 @@ pub(crate) unsafe fn r3_d_ord_pair_key_pg_try(
             let (attno, strat, flags, arg) = (r.i32s[3], r.i32s[4], r.i32s[5], r.u64s[0] as usize);
             if nkeys != 1
                 || attno != 1
-                || strat != i32::from(BT_EQUAL_STRATEGY)
-                || (flags & !SK_ISNULL) != 0
+                || strat != BT_EQUAL_STRATEGY as i32
+                || (flags & !SK_ISNULL as i32) != 0
             {
                 return Err(inv_err(
                     "an ordered pair scan with a condition that is not g = value",
                 ));
             }
-            if (flags & SK_ISNULL) != 0 {
+            if (flags & SK_ISNULL as i32) != 0 {
                 // SAFETY: `is_null` is writable.
                 unsafe { *is_null = true };
             } else {

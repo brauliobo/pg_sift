@@ -4,9 +4,9 @@ use core::ffi::c_int;
 
 use sift_f1_col::merge_plan::{ViewSegs, key_chain, mark_key_overlap, mark_overlays};
 
+use crate::bm25::SiftSegEntry;
 use crate::f1::maint::pick::SbSpansC;
 use crate::f1::maint::sift_rs_maint_is_partition;
-use crate::flip1_bm25::SiftSegEntry;
 
 /// # Safety
 /// `imm`, `units`, `spans`, `over` must each hold `n` entries.

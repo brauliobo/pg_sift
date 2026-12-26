@@ -15,10 +15,10 @@ use crate::f1::store::store_ops::{
     SIFT_DIR_CHAINED_USED, SIFT_FORMAT_MINOR_BASE, SIFT_FORMAT_MINOR_DIRCHAIN,
     SIFT_FORMAT_MINOR_VERS, SIFT_FORMAT_MINOR_WBUFKEY, SIFT_FREELIST_CAP, SIFT_META_BASE_SIZE,
     SIFT_META_FORMAT_SIZE, SIFT_META_OFF_ANALYZER_HASH, SIFT_META_OFF_FL_HEAD, SIFT_META_OFF_FLAGS,
-    SIFT_META_OFF_HWM, SIFT_META_OFF_MAGIC, SIFT_META_OFF_MINOR, SIFT_META_OFF_NDOCS,
-    SIFT_META_OFF_NEXT_GEN, SIFT_META_OFF_SUM_DL, SIFT_META_SIZE, SIFT_SEG_VERS, copy_meta_into,
-    dir_is_chained, dir_ptr, dir_read_rs, dir_reload_rs, dir_used, fl_used, inval_mapping_rs,
-    lock_dir_alone_rs, lock_dir_rs, lock_meta_rs, meta_extended, meta_ptr, meta_update_rs,
+    SIFT_META_OFF_HWM, SIFT_META_OFF_MAGIC, SIFT_META_OFF_MINOR, SIFT_META_OFF_NEXT_GEN,
+    SIFT_META_SIZE, SIFT_SEG_VERS, copy_meta_into, dir_is_chained, dir_ptr, dir_read_rs,
+    dir_reload_rs, dir_used, fl_used, inval_mapping_rs, lock_dir_alone_rs, lock_dir_rs,
+    lock_meta_rs, meta_extended, meta_ptr, meta_update_rs,
 };
 #[allow(unused_imports)]
 use crate::f1::store::store_upd_ops::{dir_update_rs, store_update_rs};
@@ -76,7 +76,7 @@ pub(crate) unsafe fn dir_pin_rs(
     let mut b = INVALID_BUFFER;
     let mut _p = ptr::null_mut();
     let mut cond = false;
-    let st = unsafe {
+    let st = {
         read_buf_op(
             index,
             SIFT_DIRECTORY_BLKNO,

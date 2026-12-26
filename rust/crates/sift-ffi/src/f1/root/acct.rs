@@ -6,6 +6,7 @@ use core::ptr;
 use sift_abi::HostMemCtx;
 use sift_host::SiftError;
 
+use crate::bm25::SiftSegEntry;
 use crate::f1::abi::bm::{
     BLCKSZ, SIFT_SEC_DICT, SIFT_SEC_DICTIDX, SIFT_SEC_DOCMAP, SIFT_SEC_POSTINGS,
     SIFT_SEG_IMMUTABLE, SiftSegHeaderDataC,
@@ -19,15 +20,14 @@ use crate::f1::root::a3_ops::{
     pg_error, rel_meta_info,
 };
 use crate::f1::seg::SiftColSegmentC;
-use crate::f1::seg::dict_ffi::sift_rs_cseg_dict_stored;
-use crate::f1::seg::net_ffi::sift_rs_cseg_net_pages;
+use crate::f1::seg::dict_exports::sift_rs_cseg_dict_stored;
+use crate::f1::seg::net_exports::sift_rs_cseg_net_pages;
 use crate::f1::seg::pagg::{
     sift_rs_cseg_hll_bytes, sift_rs_cseg_preagg_bytes, sift_rs_cseg_run_bytes,
     sift_rs_cseg_set_bytes,
 };
 use crate::f1::seg::seg_core::{cseg_close_impl, cseg_open_impl, cseg_unit_impl};
 use crate::f1::seg::seg_points_read::{sift_rs_cseg_gorder_bytes, sift_rs_cseg_point_bytes};
-use crate::flip1_bm25::SiftSegEntry;
 
 #[derive(Default)]
 struct SegSums {
@@ -192,7 +192,7 @@ unsafe fn col_f1_sections_impl(
     let res: Result<(), SiftError> = (|| {
         // SAFETY: caller guarantees `segs` holds `nsegs as usize` readable elements when non-null.
         let entries = unsafe { crate::guard::opt_slice(segs, nsegs as usize) };
-        let mut schema_ptr: *const crate::am_table_ffi::col_api::SiftColSchema = ptr::null();
+        let mut schema_ptr: *const crate::table::col::api::SiftColSchema = ptr::null();
         let mut chunks: Vec<i64> = Vec::new();
         let mut dicts: Vec<i64> = Vec::new();
         let mut sums = SegSums::default();

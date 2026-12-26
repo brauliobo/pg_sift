@@ -4,8 +4,8 @@
 use core::ffi::c_void;
 use core::ptr;
 
-use crate::r3_core_ffi::CFullTransactionId;
 use crate::r3_f2_fm_ffi::col_delta_core::chain::sift_col_delta_batch_free;
+use crate::sys::crt::CFullTransactionId;
 use crate::table::cd::api::{sift_col_delta_carry_end, sift_col_delta_carry_feed};
 use crate::table::cd::compact::{
     CSiftColDeltaBatch, CSiftColDeltaCompactPlan, CSiftColDeltaPageSource, CSiftColDeltaRemap,

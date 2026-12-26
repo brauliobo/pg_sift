@@ -7,16 +7,8 @@ use core::ptr;
 
 use sift_host::SiftError;
 
-use crate::am_table_ffi::f1_gorder_dec::{
-    sift_cgord_decode, sift_cgord_decode_addrs, sift_cgord_decode_compact, sift_cgord_decode_keys,
-    sift_cgord_group_bounds,
-};
-use crate::am_table_ffi::f1_gorder_read::{sift_cgord_grp_span, sift_cgord_grp_unpack};
-use crate::am_table_ffi::f1_gorder_seek::{SiftCGOrdDirC, SiftCGOrdGrpC};
-use crate::am_table_ffi::f1_gquant::sift_gq_kmax;
-use crate::am_table_ffi::host_helpers::host_alloc;
 use crate::f1::common::align8;
-use crate::f1::seg::gorder_ffi::{sift_rs_seg_gord_pos_head, sift_rs_seg_gord_seek_fill};
+use crate::f1::seg::gorder_exports::{sift_rs_seg_gord_pos_head, sift_rs_seg_gord_seek_fill};
 use crate::f1::seg::gorder_sub::{seg_gord_dirent_impl, seg_gord_gat_impl, seg_gord_leaf_impl};
 use crate::f1::seg::probe::{probe_close_impl, probe_key_impl, probe_ok_impl, probe_open_impl};
 use crate::f1::seg::seg_core::seg_read_impl;
@@ -24,6 +16,14 @@ use crate::f1::seg::{
     GOrdLeafC, SIFT_CGORD_COMPACT, SIFT_CGORD_POS, SIFT_CGORD_SEEK, SIFT_COL_PAD, SiftCGOrdBufC,
     SiftColSegmentC, cgord_anchor_bytes, cgord_anchors, cgord_chunk_rows, seg_corrupt,
 };
+use crate::table::col::gorder_dec::{
+    sift_cgord_decode, sift_cgord_decode_addrs, sift_cgord_decode_compact, sift_cgord_decode_keys,
+    sift_cgord_group_bounds,
+};
+use crate::table::col::gorder_read::{sift_cgord_grp_span, sift_cgord_grp_unpack};
+use crate::table::col::gorder_seek::{SiftCGOrdDirC, SiftCGOrdGrpC};
+use crate::table::col::gquant::sift_gq_kmax;
+use crate::table::host_helpers::host_alloc;
 
 #[inline]
 pub(crate) unsafe fn gord_leaf(
@@ -745,5 +745,3 @@ pub(crate) unsafe fn cseg_gorder_group_at_impl(
     }
     Ok(())
 }
-
-pub use super::gorder_core_ffi::*;

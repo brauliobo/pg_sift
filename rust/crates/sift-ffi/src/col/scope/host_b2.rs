@@ -22,7 +22,7 @@ use crate::col::scope::decl::sift_rs_scope_path_index;
 use crate::col::scope::host_a::{read_spec, sc_op};
 use crate::col::scope::make::sift_rs_scope_hop_journal;
 use crate::col::scope::tramps::sift_scope_fact_oid;
-use crate::r3_f1_bm_ffi::conn::{SiftConnTagsC, sift_conn_keys_free, sift_conn_tags_add};
+use crate::f1::conn::{SiftConnTagsC, sift_conn_keys_free, sift_conn_tags_add};
 use crate::table::col_am::lock::sift_rs_col_drain_writers;
 use crate::table::col_am::rel::sift_rs_col_build_rel;
 
@@ -31,6 +31,14 @@ use crate::col::scope::host_b::{
     jstmt_str, resolve_tagatt_rs, sc_attnames2, sc_fwd_8, sc_memo_op,
 };
 use sift_abi::format::SIFT_SEG_IMMUTABLE;
+
+/// Runs `then` when `st` is `Ok` and returns `st`.
+fn on_ok(st: SiftStatus, then: impl FnOnce()) -> SiftStatus {
+    if st == SiftStatus::Ok {
+        then();
+    }
+    st
+}
 
 pub(crate) unsafe extern "C" fn sift_cpg_sj_op(
     op: i32,
@@ -43,10 +51,7 @@ pub(crate) unsafe extern "C" fn sift_cpg_sj_op(
             let idx = c.p[0];
             let sc_i = c.i[0];
             let mut sc = CpgCall::default().p(0, idx).i(0, -1);
-            let st = unsafe { sc_op(1, &mut sc, eb) };
-            if st != SiftStatus::Ok {
-                return st;
-            }
+            crate::try_status!(unsafe { sc_op(1, &mut sc, eb) });
             let n = sc.i[1];
             c.i[0] = n;
             c.i[1] = 0;
@@ -54,10 +59,7 @@ pub(crate) unsafe extern "C" fn sift_cpg_sj_op(
             c.b[0] = false;
             for i in 0..n {
                 sc.i[0] = i;
-                let st = unsafe { sc_op(1, &mut sc, eb) };
-                if st != SiftStatus::Ok {
-                    return st;
-                }
+                crate::try_status!(unsafe { sc_op(1, &mut sc, eb) });
                 let sv = match unsafe { read_spec(sc.p[3], 0, eb) } {
                     Ok(v) => v,
                     Err(s) => return s,
@@ -96,26 +98,19 @@ pub(crate) unsafe extern "C" fn sift_cpg_sj_op(
         8 => {
             let (heap, idx) = (c.p[0], c.p[1]);
             let mut sc = CpgCall::default().p(0, idx).i(0, c.i[0]);
-            let st = unsafe { sc_op(1, &mut sc, eb) };
-            if st != SiftStatus::Ok {
-                return st;
-            }
+            crate::try_status!(unsafe { sc_op(1, &mut sc, eb) });
             let j = c.i[1] as c_int;
             let (mut rel, mut a, mut b, mut bt) = (ptr::null_mut(), 0i16, 0i16, 0u32);
-            let st = unsafe {
+            crate::try_status!(unsafe {
                 sift_rs_scope_path_index(
                     heap, idx, sc.p[3], j, &mut rel, &mut a, &mut b, &mut bt, eb,
                 )
-            };
-            if st != SiftStatus::Ok {
-                return st;
-            }
+            });
             let mut jrnl = 0u32;
             if bt != 0 {
-                let st = unsafe { sift_rs_scope_hop_journal(rel, j, a, b, bt, &mut jrnl, eb) };
-                if st != SiftStatus::Ok {
-                    return st;
-                }
+                crate::try_status!(unsafe {
+                    sift_rs_scope_hop_journal(rel, j, a, b, bt, &mut jrnl, eb)
+                });
             }
             c.p[2] = rel;
             c.u[0] = bt as u64;
@@ -128,20 +123,14 @@ pub(crate) unsafe extern "C" fn sift_cpg_sj_op(
             let mut sc = *c;
             sc.i[0] = 2;
             let st = unsafe { sc_op(8, &mut sc, eb) };
-            if st == SiftStatus::Ok {
-                c.i[0] = sc.i[1];
-            }
-            st
+            on_ok(st, || c.i[0] = sc.i[1])
         }
         10 | 11 => {
             let mut sc = *c;
             sc.i[0] = 3;
             sc.b[0] = op == 11;
             let st = unsafe { sc_op(8, &mut sc, eb) };
-            if st == SiftStatus::Ok {
-                c.i[0] = sc.i[1];
-            }
-            st
+            on_ok(st, || c.i[0] = sc.i[1])
         }
         12 => {
             unsafe { sift_conn_keys_free(c.p[0].cast()) };
@@ -195,10 +184,9 @@ pub(crate) unsafe extern "C" fn sift_cpg_sj_op(
             let info = unsafe { cm_rel_info(idx) };
             let mut rel_p = info.p[3];
             if rel_p.is_null() {
-                let st = unsafe { sift_rs_col_build_rel(idx, info.p[5].cast(), &mut rel_p, eb) };
-                if st != SiftStatus::Ok {
-                    return st;
-                }
+                crate::try_status!(unsafe {
+                    sift_rs_col_build_rel(idx, info.p[5].cast(), &mut rel_p, eb)
+                });
                 let mut q = CpgCall::default().p(0, idx).p(2, rel_p);
                 unsafe { crate::col::am::host_a::cm_q(21, &mut q) };
             }
@@ -234,15 +222,12 @@ pub(crate) unsafe extern "C" fn sift_cpg_sj_op(
             let mask = c.u[0];
             let (mut snap, mut segs, mut nsegs, mut ver, mut meta) =
                 (ptr::null_mut(), ptr::null_mut(), 0, 0, ptr::null_mut());
-            let st = unsafe {
+            crate::try_status!(unsafe {
                 sift_cpg_dir_read(
                     idx, &mut snap, &mut segs, &mut nsegs, &mut ver, &mut meta, eb,
                 )
-            };
-            if st != SiftStatus::Ok {
-                return st;
-            }
-            let seg_arr = segs.cast::<crate::flip1_bm25::SiftSegEntry>();
+            });
+            let seg_arr = segs.cast::<crate::bm25::SiftSegEntry>();
             let (mut paid, mut rows, mut entries, mut ecol, mut stored) =
                 (0u64, 0u64, 0u64, 0.0f64, false);
             for i in 0..nsegs as usize {
@@ -294,14 +279,11 @@ pub(crate) unsafe extern "C" fn sift_cpg_sj_op(
         22 => {
             let (mut snap, mut segs, mut nsegs, mut ver, mut meta) =
                 (ptr::null_mut(), ptr::null_mut(), 0, 0, ptr::null_mut());
-            let st = unsafe {
+            crate::try_status!(unsafe {
                 sift_cpg_dir_read(
                     c.p[0], &mut snap, &mut segs, &mut nsegs, &mut ver, &mut meta, eb,
                 )
-            };
-            if st != SiftStatus::Ok {
-                return st;
-            }
+            });
             let mut fc = CpgCall::default()
                 .i(0, 9)
                 .i(1, c.i[0])
@@ -337,7 +319,7 @@ pub(crate) unsafe extern "C" fn sift_cpg_sj_op(
             unsafe { sc_op(8, &mut sc, eb) }
         }
         27 => {
-            c.u[0] = crate::r3_core_ffi::cachebudget_evict::sift_cache_tick();
+            c.u[0] = crate::sys::crt::cachebudget_evict::sift_cache_tick();
             SiftStatus::Ok
         }
         28 => {
@@ -352,10 +334,7 @@ pub(crate) unsafe extern "C" fn sift_cpg_sj_op(
         30 => {
             let mut sc = CpgCall::default().i(0, 10).i(1, 2).p(0, c.p[0]);
             let st = unsafe { sc_op(8, &mut sc, eb) };
-            if st == SiftStatus::Ok {
-                c.d[0] = sc.d[0];
-            }
-            st
+            on_ok(st, || c.d[0] = sc.d[0])
         }
         31 => {
             let rows = c.u[0] as f64;
@@ -384,10 +363,7 @@ pub(crate) unsafe extern "C" fn sift_cpg_sm_op(
     match op {
         1 => {
             let mut sc = CpgCall::default().i(0, 16).u(0, c.u[0]);
-            let st = unsafe { cm_op(12, &mut sc, eb) };
-            if st != SiftStatus::Ok {
-                return st;
-            }
+            crate::try_status!(unsafe { cm_op(12, &mut sc, eb) });
             c.b[0] = sc.b[0] && sc.b[3]; // indnatts==2 && indnkeyatts==2 && !unique && !pred && has relopts -> checked cleanly!
             SiftStatus::Ok
         }
@@ -396,10 +372,7 @@ pub(crate) unsafe extern "C" fn sift_cpg_sm_op(
         4 => {
             let mut sc = CpgCall::default().i(0, 0).u(0, c.u[0]);
             let st = unsafe { sc_op(9, &mut sc, eb) };
-            if st == SiftStatus::Ok {
-                c.p[0] = sc.p[0];
-            }
-            st
+            on_ok(st, || c.p[0] = sc.p[0])
         }
         5 => {
             let rel = c.p[1];
@@ -409,10 +382,7 @@ pub(crate) unsafe extern "C" fn sift_cpg_sm_op(
                 Err(st) => return st,
             };
             let mut oc = CpgCall::default().i(0, 1).u(0, relid as u64);
-            let st = unsafe { sc_op(9, &mut oc, eb) };
-            if st != SiftStatus::Ok {
-                return st;
-            }
+            crate::try_status!(unsafe { sc_op(9, &mut oc, eb) });
             if !oc.b[0] {
                 let sv = match unsafe { read_spec(c.p[0], 0, eb) } {
                     Ok(v) => v,
@@ -433,27 +403,20 @@ pub(crate) unsafe extern "C" fn sift_cpg_sm_op(
                     sift_r3_raise_err_try(17, msg.as_ptr(), ptr::null(), hint.as_ptr(), eb)
                 };
             }
-            let st = unsafe { sift_rs_col_drain_writers(relid, SHARE_ROW_EXCLUSIVE_LOCK, eb) };
-            if st != SiftStatus::Ok {
-                return st;
-            }
+            crate::try_status!(unsafe {
+                sift_rs_col_drain_writers(relid, SHARE_ROW_EXCLUSIVE_LOCK, eb)
+            });
             let mut lc = CpgCall::default()
                 .i(0, 5)
                 .i(2, 1)
                 .u(0, relid as u64)
                 .i(1, SHARE_ROW_EXCLUSIVE_LOCK as i64);
-            let st = unsafe { cm_op(12, &mut lc, eb) };
-            if st != SiftStatus::Ok {
-                return st;
-            }
+            crate::try_status!(unsafe { cm_op(12, &mut lc, eb) });
             #[cfg(feature = "testing")]
             {
                 let mut wc = CpgCall::default();
                 wc.i[0] = 9;
-                let st = unsafe { sc_op(9, &mut wc, eb) };
-                if st != SiftStatus::Ok {
-                    return st;
-                }
+                crate::try_status!(unsafe { sc_op(9, &mut wc, eb) });
             }
             SiftStatus::Ok
         }
@@ -478,10 +441,7 @@ pub(crate) unsafe extern "C" fn sift_cpg_sm_op(
                 .p(1, rel)
                 .p(2, m.cast())
                 .p(3, k.cast());
-            let st = unsafe { sc_op(9, &mut nc, eb) };
-            if st != SiftStatus::Ok {
-                return st;
-            }
+            crate::try_status!(unsafe { sc_op(9, &mut nc, eb) });
             let sv = match unsafe { read_spec(c.p[0], 0, eb) } {
                 Ok(v) => v,
                 Err(s) => return s,
@@ -519,12 +479,9 @@ pub(crate) unsafe extern "C" fn sift_cpg_sm_op(
                 CString::new(det).unwrap(),
                 CString::new(hint).unwrap(),
             );
-            let st = unsafe {
+            crate::try_status!(unsafe {
                 sift_cpg_ereport_msg(NOTICE_ELEVEL, mc.as_ptr(), dc.as_ptr(), hc.as_ptr(), eb)
-            };
-            if st != SiftStatus::Ok {
-                return st;
-            }
+            });
             let mut sc = CpgCall::default()
                 .i(0, 2)
                 .p(1, rel)
@@ -534,20 +491,16 @@ pub(crate) unsafe extern "C" fn sift_cpg_sm_op(
                 .p(5, nc.p[5])
                 .b(0, c.b[0]);
             let st = unsafe { sc_op(9, &mut sc, eb) };
-            if st == SiftStatus::Ok {
-                c.u[0] = sc.u[0];
-            }
-            st
+            on_ok(st, || c.u[0] = sc.u[0])
         }
         7 => {
             let mut sc = CpgCall::default();
             sc.i[0] = 3;
             let st = unsafe { sc_op(9, &mut sc, eb) };
-            if st == SiftStatus::Ok {
+            on_ok(st, || {
                 c.p[0] = sc.p[0];
                 c.u[0] = sc.u[0];
-            }
-            st
+            })
         }
         8 => {
             let idx = c.u[0] as u32;
@@ -569,11 +522,10 @@ pub(crate) unsafe extern "C" fn sift_cpg_sm_op(
             if st != SiftStatus::Ok || !got {
                 return st;
             }
-            let st = unsafe { sc_op(7, &mut gc, eb) };
-            if st != SiftStatus::Ok {
-                return st;
+            let mut st = unsafe { sc_op(7, &mut gc, eb) };
+            if st == SiftStatus::Ok {
+                st = unsafe { sc_op(9, &mut uc, eb) };
             }
-            let st = unsafe { sc_op(9, &mut uc, eb) };
             if st != SiftStatus::Ok {
                 return st;
             }
@@ -585,10 +537,7 @@ pub(crate) unsafe extern "C" fn sift_cpg_sm_op(
         9 => {
             let mut gc = CpgCall::default().i(0, 7).u(0, c.u[0]);
             let st = unsafe { sc_op(7, &mut gc, eb) };
-            if st == SiftStatus::Ok {
-                c.u[1] = gc.u[1];
-            }
-            st
+            on_ok(st, || c.u[1] = gc.u[1])
         }
         10 | 11 => {
             let mut sc = *c;
@@ -602,18 +551,16 @@ pub(crate) unsafe extern "C" fn sift_cpg_sm_op(
         12 => {
             let mut lc = CpgCall::default().i(0, 7).p(0, c.p[0]);
             let st = unsafe { cm_op(13, &mut lc, eb) };
-            if st == SiftStatus::Ok {
+            on_ok(st, || {
                 c.p[1] = lc.p[1];
                 c.u[0] = lc.i[1] as u64;
-            }
-            st
+            })
         }
         13 => {
             let mut idx = ptr::null_mut();
-            let st = unsafe { sift_cpg_index_open(c.u[0] as u32, ACCESS_SHARE_LOCK, &mut idx, eb) };
-            if st != SiftStatus::Ok {
-                return st;
-            }
+            crate::try_status!(unsafe {
+                sift_cpg_index_open(c.u[0] as u32, ACCESS_SHARE_LOCK, &mut idx, eb)
+            });
             let info = unsafe { cm_rel_info(idx) };
             let mut ok = unsafe { sift_col_is_index(idx) }
                 && info.b[2]

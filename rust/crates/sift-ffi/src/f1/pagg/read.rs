@@ -3,15 +3,11 @@
 
 use core::ffi::c_int;
 use core::mem::size_of;
-use core::ptr;
-use core::slice;
-use sift_abi::col::SIFT_COLS_F4;
-use sift_abi::col::SIFT_COLS_F8;
+use core::{ptr, slice};
+use sift_abi::col::{SIFT_COLS_F4, SIFT_COLS_F8};
 
 use sift_abi::HostMemCtx;
 
-use crate::am_table_ffi::col_api::SiftColSchema;
-use crate::am_table_ffi::host_helpers::host_alloc;
 use crate::f1::core::wide::SiftW128C;
 use crate::f1::pagg::types::{
     PAGG_MAX_TUPLES, PAGG_MEASLEN, PAGG_MINMAX, PAGG_NULLGROUP, Rd, SIFT_CAL_YEAR, SIFT_PAGG_CAL,
@@ -19,6 +15,8 @@ use crate::f1::pagg::types::{
     SIFT_PAGG_SPEC_DIMS, SiftCHistC, SiftCHistDimC, SiftCPaggCensusC, SiftCPaggSpecC,
     SiftCRollupNeedC, cal_type_inner, sift_cpagg_cal_key_ok,
 };
+use crate::table::col::api::SiftColSchema;
+use crate::table::host_helpers::host_alloc;
 
 /// Owned decoded measure for Rust-internal consumers (`pagg_super.rs`, `pagg_rollup_read.rs`).
 pub(crate) struct OwnedMeas {

@@ -15,8 +15,8 @@ use crate::col::scope::host_a::{
 };
 use crate::col::scope::tramps::sift_scope_is_journal;
 use crate::col::track::swap::sift_rs_col_swap_origin;
-use crate::r3_f1_bm_ffi::conn::decl::sift_conn_integer_type;
-use crate::r3_f1_bm_ffi::root::rowkey::sift_col_row_key_on;
+use crate::f1::conn::decl::sift_conn_integer_type;
+use crate::f1::root::rowkey::sift_col_row_key_on;
 use crate::sys::root::col::abi::SiftColDef;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
@@ -33,17 +33,13 @@ pub(super) unsafe fn sd_op_hi(op: i32, c: *mut CpgCall, eb: *mut SiftErrBuf) -> 
         13 => {
             let (heap, idx) = (c.p[0], c.p[1]);
             let mut sc = CpgCall::default().p(0, idx).i(0, -1);
-            let st = unsafe { sc_op(1, &mut sc, eb) };
-            if st != SiftStatus::Ok {
-                return st;
-            }
+            crate::try_status!(unsafe { sc_op(1, &mut sc, eb) });
             let sp_n = sc.i[1];
             let mut origin = 0u32;
             if sp_n > 0 {
-                let st = unsafe { sift_rs_col_swap_origin(heap, idx, false, &mut origin, eb) };
-                if st != SiftStatus::Ok {
-                    return st;
-                }
+                crate::try_status!(unsafe {
+                    sift_rs_col_swap_origin(heap, idx, false, &mut origin, eb)
+                });
                 let mut sac = CpgCall::default();
                 sac.i[0] = 9;
                 let _ = unsafe { sc_op(7, &mut sac, eb) };
@@ -63,13 +59,10 @@ pub(super) unsafe fn sd_op_hi(op: i32, c: *mut CpgCall, eb: *mut SiftErrBuf) -> 
                 }
                 let mut hc = CpgCall::default();
                 hc.p[0] = heap;
-                let st = unsafe { sc_op(3, &mut hc, eb) };
-                if st != SiftStatus::Ok {
-                    return st;
-                }
+                crate::try_status!(unsafe { sc_op(3, &mut hc, eb) });
                 if !c.b[0] && hc.i[1] != 0 {
                     let hname = unsafe { cstr_lossy(sift_cpg_rel_name(heap)) };
-                    let st = unsafe {
+                    crate::try_status!(unsafe {
                         notice(
                             &format!(
                                 "scope: \"{hname}\" is a partition: a statement over the partitioned table reads no scope"
@@ -80,10 +73,7 @@ pub(super) unsafe fn sd_op_hi(op: i32, c: *mut CpgCall, eb: *mut SiftErrBuf) -> 
                             None,
                             eb,
                         )
-                    };
-                    if st != SiftStatus::Ok {
-                        return st;
-                    }
+                    });
                 }
             }
             c.i[0] = sp_n;
@@ -119,10 +109,7 @@ pub(super) unsafe fn sd_op_hi(op: i32, c: *mut CpgCall, eb: *mut SiftErrBuf) -> 
                     keep.push(v);
                 }
             }
-            let st = unsafe { ks_cat_act(5, 0, 0, 0, ptr::null(), eb) };
-            if st != SiftStatus::Ok {
-                return st;
-            }
+            crate::try_status!(unsafe { ks_cat_act(5, 0, 0, 0, ptr::null(), eb) });
             let (edges, ne) = match unsafe { ks_dep_scan(idx_oid, false, b'n', true, true, eb) } {
                 Ok(v) => v,
                 Err(s) => return s,
@@ -186,10 +173,9 @@ pub(super) unsafe fn sd_op_hi(op: i32, c: *mut CpgCall, eb: *mut SiftErrBuf) -> 
             for (op, src, skip) in [(2, &present, &keep), (1, &keep, &present)] {
                 for &oid in src {
                     if !skip.contains(&oid) {
-                        let st = unsafe { ks_cat_act(op, idx_oid, oid, b'n', ptr::null(), eb) };
-                        if st != SiftStatus::Ok {
-                            return st;
-                        }
+                        crate::try_status!(unsafe {
+                            ks_cat_act(op, idx_oid, oid, b'n', ptr::null(), eb)
+                        });
                     }
                 }
             }
@@ -198,19 +184,13 @@ pub(super) unsafe fn sd_op_hi(op: i32, c: *mut CpgCall, eb: *mut SiftErrBuf) -> 
         16 => {
             let idx = c.p[0];
             let mut sc = CpgCall::default().p(0, idx).i(0, -1);
-            let st = unsafe { sc_op(1, &mut sc, eb) };
-            if st != SiftStatus::Ok {
-                return st;
-            }
+            crate::try_status!(unsafe { sc_op(1, &mut sc, eb) });
             let n = sc.i[1];
             let mut txt = std::string::String::new();
             let mut missing = false;
             for i in 0..n {
                 sc.i[0] = i;
-                let st = unsafe { sc_op(1, &mut sc, eb) };
-                if st != SiftStatus::Ok {
-                    return st;
-                }
+                crate::try_status!(unsafe { sc_op(1, &mut sc, eb) });
                 let sv = match unsafe { read_spec(sc.p[3], 0, eb) } {
                     Ok(v) => v,
                     Err(s) => return s,
@@ -237,10 +217,7 @@ pub(super) unsafe fn sd_op_hi(op: i32, c: *mut CpgCall, eb: *mut SiftErrBuf) -> 
         }
         17 => {
             let mut mc = CpgCall::default().i(0, 1).p(0, c.p[0]);
-            let st = unsafe { cm_op(17, &mut mc, eb) };
-            if st != SiftStatus::Ok {
-                return st;
-            }
+            crate::try_status!(unsafe { cm_op(17, &mut mc, eb) });
             if mc.u[0] as u16 != COL_FORMAT2_MAJOR {
                 return unsafe {
                     raise(
@@ -310,10 +287,7 @@ pub(super) unsafe fn sd_op_hi(op: i32, c: *mut CpgCall, eb: *mut SiftErrBuf) -> 
             let idx = c.p[0];
             let defs = c.p[1].cast::<SiftColDef>();
             let mut sc = CpgCall::default().p(0, idx).i(0, c.i[0]);
-            let st = unsafe { sc_op(1, &mut sc, eb) };
-            if st != SiftStatus::Ok {
-                return st;
-            }
+            crate::try_status!(unsafe { sc_op(1, &mut sc, eb) });
             let s_ptr = sc.p[3];
             let sv = match unsafe { read_spec(s_ptr, 0, eb) } {
                 Ok(v) => v,
@@ -322,10 +296,7 @@ pub(super) unsafe fn sd_op_hi(op: i32, c: *mut CpgCall, eb: *mut SiftErrBuf) -> 
             let hoid = unsafe { cm_rel_info(idx) }.u[1] as u32;
             let hat = unsafe { sift_cpg_get_attnum(hoid, sv.fk) };
             let mut ic = CpgCall::default().i(0, 4).p(0, idx).i(1, hat as i64);
-            let st = unsafe { cm_op(17, &mut ic, eb) };
-            if st != SiftStatus::Ok {
-                return st;
-            }
+            crate::try_status!(unsafe { cm_op(17, &mut ic, eb) });
             let fk = ic.i[1] as i16;
             if fk == 0 {
                 let kn = unsafe { cstr_lossy(sv.key_name) };
@@ -349,7 +320,7 @@ pub(super) unsafe fn sd_op_hi(op: i32, c: *mut CpgCall, eb: *mut SiftErrBuf) -> 
             let kn = unsafe { cstr_lossy(sv.key_name) };
             let pstr = format!("{kn}#scope");
             let mut pbuf = ptr::null_mut();
-            let st = unsafe {
+            crate::try_status!(unsafe {
                 sift_cpg_palloc(
                     sift_cpg_mcxt_current(),
                     pstr.len() + 1,
@@ -357,10 +328,7 @@ pub(super) unsafe fn sd_op_hi(op: i32, c: *mut CpgCall, eb: *mut SiftErrBuf) -> 
                     &mut pbuf,
                     eb,
                 )
-            };
-            if st != SiftStatus::Ok {
-                return st;
-            }
+            });
             unsafe {
                 ptr::copy_nonoverlapping(pstr.as_ptr(), pbuf.cast::<u8>(), pstr.len());
                 *pbuf.cast::<u8>().add(pstr.len()) = 0;
@@ -381,10 +349,7 @@ pub(super) unsafe fn sd_op_hi(op: i32, c: *mut CpgCall, eb: *mut SiftErrBuf) -> 
         21 => {
             let idx = c.p[0];
             let mut sc = CpgCall::default().p(0, idx).i(0, c.i[0]);
-            let st = unsafe { sc_op(1, &mut sc, eb) };
-            if st != SiftStatus::Ok {
-                return st;
-            }
+            crate::try_status!(unsafe { sc_op(1, &mut sc, eb) });
             let sv = match unsafe { read_spec(sc.p[3], 0, eb) } {
                 Ok(v) => v,
                 Err(s) => return s,
@@ -392,10 +357,7 @@ pub(super) unsafe fn sd_op_hi(op: i32, c: *mut CpgCall, eb: *mut SiftErrBuf) -> 
             c.b[0] = sv.has_cols;
             if sv.has_cols {
                 let mut lc = CpgCall::default().i(0, 8).p(0, sv.cols_list);
-                let st = unsafe { sc_op(7, &mut lc, eb) };
-                if st != SiftStatus::Ok {
-                    return st;
-                }
+                crate::try_status!(unsafe { sc_op(7, &mut lc, eb) });
                 let nc = lc.i[1] as usize;
                 let names = lc.p[1].cast::<*const c_char>();
                 let mut arr_p = ptr::null_mut();
@@ -412,10 +374,7 @@ pub(super) unsafe fn sd_op_hi(op: i32, c: *mut CpgCall, eb: *mut SiftErrBuf) -> 
                 let iinfo = unsafe { cm_rel_info(idx) };
                 let hat = unsafe { sift_cpg_get_attnum(iinfo.u[1] as u32, sv.fk) };
                 let mut ic = CpgCall::default().i(0, 4).p(0, idx).i(1, hat as i64);
-                let st = unsafe { cm_op(17, &mut ic, eb) };
-                if st != SiftStatus::Ok {
-                    return st;
-                }
+                crate::try_status!(unsafe { cm_op(17, &mut ic, eb) });
                 let mut natt = 0usize;
                 unsafe { *atts.add(natt) = ic.i[1] as i16 };
                 natt += 1;
@@ -540,10 +499,9 @@ pub(super) unsafe fn sd_op_hi(op: i32, c: *mut CpgCall, eb: *mut SiftErrBuf) -> 
         },
         29 => {
             let mut idx = ptr::null_mut();
-            let st = unsafe { sift_cpg_index_open(c.u[0] as u32, ACCESS_SHARE_LOCK, &mut idx, eb) };
-            if st != SiftStatus::Ok {
-                return st;
-            }
+            crate::try_status!(unsafe {
+                sift_cpg_index_open(c.u[0] as u32, ACCESS_SHARE_LOCK, &mut idx, eb)
+            });
             let mut bc = CpgCall::default().i(0, 3).p(0, idx);
             let st = unsafe { sc_op(7, &mut bc, eb) };
             unsafe { sift_cpg_index_close(idx, ACCESS_SHARE_LOCK) };

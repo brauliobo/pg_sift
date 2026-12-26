@@ -10,8 +10,16 @@ use std::ffi::{CStr, CString, c_char, c_int, c_void};
 
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 
-use crate::am_table_ffi::col_api::SiftColSchema;
-use crate::am_table_ffi::f1_gorder::StringInfoDataC;
+use crate::bm25::SiftSegEntry;
+use crate::col::pg_prim::{
+    CpgCall, sift_cpg_dir_free, sift_cpg_dir_read, sift_cpg_index_close, sift_cpg_lock_page,
+    sift_cpg_log_maint, sift_cpg_maint_lock, sift_cpg_maint_unlock, sift_cpg_mcxt_create,
+    sift_cpg_mcxt_current, sift_cpg_mcxt_switch, sift_cpg_mem_budget, sift_cpg_now_ts,
+    sift_cpg_palloc, sift_cpg_pfree, sift_cpg_rel_close, sift_cpg_rel_indrelid,
+    sift_cpg_rel_nblocks, sift_cpg_rel_oid, sift_cpg_rel_open, sift_cpg_table_close,
+    sift_cpg_table_open, sift_cpg_wt_begin, sift_cpg_wt_finish, sift_cpg_xid_state,
+    sift_host_pg_mcxt_delete,
+};
 use crate::f1::abi::bm::{SIFT_SCOPE_MAX, SIFT_SEG_IMMUTABLE};
 use crate::f1::core::SiftColBatchC;
 use crate::f1::core::batch::sift_cbatch_create;
@@ -47,8 +55,8 @@ use crate::f1::scope::SiftScopeStampsC;
 use crate::f1::scope::fill::sift_scope_fill_stamps;
 use crate::f1::scope::floor_sample::sift_rs_scope_floor_lower;
 use crate::f1::seg::SiftColSegmentC;
-use crate::f1::seg::net_ffi::{sift_rs_cseg_net_finish, sift_rs_cseg_net_pages};
-use crate::f1::seg::seg_core_ffi::sift_rs_col_dir_read;
+use crate::f1::seg::net_exports::{sift_rs_cseg_net_finish, sift_rs_cseg_net_pages};
+use crate::f1::seg::seg_core_exports::sift_rs_col_dir_read;
 use crate::f1::store::eng::{sift_xstamp_make, sift_xstamp_settle};
 use crate::f1::track::SiftTombC;
 use crate::f1::track::drop::sift_rs_col_track_clean_orphans;
@@ -63,19 +71,11 @@ use crate::f1::wbuf::stream::{
     sift_rs_cwbuf_stream_close, sift_rs_cwbuf_stream_next, sift_rs_cwbuf_stream_open,
     sift_rs_cwbuf_stream_rewind,
 };
-use crate::flip1_bm25::SiftSegEntry;
-use crate::flip7_core_root::extent::SiftExtent;
-use crate::flip7_core_root::range::{SiftBound, sift_bound_clear, sift_bound_pack};
-use crate::r3_col_ffi::pg_prim::{
-    CpgCall, sift_cpg_dir_free, sift_cpg_dir_read, sift_cpg_index_close, sift_cpg_lock_page,
-    sift_cpg_log_maint, sift_cpg_maint_lock, sift_cpg_maint_unlock, sift_cpg_mcxt_create,
-    sift_cpg_mcxt_current, sift_cpg_mcxt_switch, sift_cpg_mem_budget, sift_cpg_now_ts,
-    sift_cpg_palloc, sift_cpg_pfree, sift_cpg_rel_close, sift_cpg_rel_indrelid,
-    sift_cpg_rel_nblocks, sift_cpg_rel_oid, sift_cpg_rel_open, sift_cpg_table_close,
-    sift_cpg_table_open, sift_cpg_wt_begin, sift_cpg_wt_finish, sift_cpg_xid_state,
-    sift_host_pg_mcxt_delete,
-};
-use crate::r3_core_ffi::pg_rs_call;
+use crate::sys::crt::pg_rs_call;
+use crate::sys::root::extent::SiftExtent;
+use crate::sys::root::range::{SiftBound, sift_bound_clear, sift_bound_pack};
+use crate::table::col::api::SiftColSchema;
+use crate::table::col::gorder::StringInfoDataC;
 
 use super::b2_mnt::*;
 
@@ -122,7 +122,7 @@ pub(super) unsafe fn mnt_op_promote_prep(cr: &mut CpgCall, eb: *mut SiftErrBuf) 
     let snap = cr.p[1];
     let xpend = cr.p[2].cast::<usize>();
     let pp = cr.p[3].cast::<PromotePrepC>();
-    let mut nsegs = 0 as c_int;
+    let mut nsegs = 0;
     let segs = unsafe { sift_r3_dir_segs(snap, &mut nsegs) };
     for k in 0..(cr.i[0] as usize) {
         let e = unsafe { &*segs.add(*xpend.add(k)) };
@@ -144,10 +144,9 @@ pub(super) unsafe fn mnt_op_promote_prep(cr: &mut CpgCall, eb: *mut SiftErrBuf) 
     let s = unsafe { segs.add(cr.i[1] as usize) };
     let cur = unsafe { sift_cpg_mcxt_current() };
     let mut cx = ptr::null_mut();
-    let st = unsafe { sift_cpg_mcxt_create(cur, c"sift_col promote".as_ptr(), false, &mut cx, eb) };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    crate::try_status!(unsafe {
+        sift_cpg_mcxt_create(cur, c"sift_col promote".as_ptr(), false, &mut cx, eb)
+    });
     let old = unsafe { sift_cpg_mcxt_switch(cx) };
     let rc = crate::f1_cpg_try!(b2_op, 117, eb, p[0] = index, p[1] = cx.cast(), b[0] = true);
     let schema = rc.p[1].cast::<SiftColSchema>();
@@ -176,15 +175,11 @@ pub(super) unsafe fn mnt_op_promote_prep(cr: &mut CpgCall, eb: *mut SiftErrBuf) 
         fill: ptr::null_mut(),
         sf: ptr::null_mut(),
     });
-    let st = unsafe { sift_rs_cwbuf_flag_sealed(index, s.cast(), eb) };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    crate::try_status!(unsafe { sift_rs_cwbuf_flag_sealed(index, s.cast(), eb) });
     let mut bpages = 0u64;
-    let st = unsafe { sift_rs_cwbuf_summary(index, s.cast(), &mut ps.records, &mut bpages, eb) };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    crate::try_status!(unsafe {
+        sift_rs_cwbuf_summary(index, s.cast(), &mut ps.records, &mut bpages, eb)
+    });
     let st =
         unsafe { sift_rs_cwbuf_stream_open(index, s.cast(), schema, &mut ps.xw, &mut ps.st, eb) };
     if st != SiftStatus::Ok {
@@ -193,12 +188,9 @@ pub(super) unsafe fn mnt_op_promote_prep(cr: &mut CpgCall, eb: *mut SiftErrBuf) 
     ps.nb = unsafe { sift_cwbuf_stream_batches(ps.st) };
     ps.ba = unsafe { sift_cbatch_create(cx, schema) };
     if ps.nb > 0 {
-        let st = unsafe { sift_cpg_wt_begin(index, 1, &mut ps.wt, eb) };
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        crate::try_status!(unsafe { sift_cpg_wt_begin(index, 1, &mut ps.wt, eb) });
         let rows = unsafe { sift_cwbuf_stream_rows(ps.st) };
-        let st = unsafe {
+        crate::try_status!(unsafe {
             crate::f1::maint::b2_mrg::maint_scope_fill_begin_rs(
                 index,
                 cx,
@@ -207,15 +199,12 @@ pub(super) unsafe fn mnt_op_promote_prep(cr: &mut CpgCall, eb: *mut SiftErrBuf) 
                 &mut ps.fill,
                 eb,
             )
-        };
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        });
     }
     let mut ufloor = 0u32;
     let _ = unsafe { maint_floor_rows_rs(index, &mut ufloor, eb) };
     let (_, ac) = crate::f1_cpg_op!(b2_op, 78, eb, p[0] = index);
-    let (_, mut qc) = crate::f1_cpg_q!(b2_q, 22, p[0] = index);
+    let (_, qc) = crate::f1_cpg_q!(b2_q, 22, p[0] = index);
     let ps_ptr = Box::into_raw(ps);
     unsafe {
         *pp = PromotePrepC {
@@ -249,35 +238,22 @@ pub(super) unsafe fn mnt_op_promote_post(cr: &mut CpgCall, eb: *mut SiftErrBuf) 
     let ps = unsafe { &mut *cr.p[0].cast::<PromoteState>() };
     if !ps.sf.is_null() {
         let mut run = ptr::null_mut();
-        let st = unsafe { sift_rs_maint_scope_run_begin(ps.index, ps.sf, ps.cx, &mut run, eb) };
-        if st != SiftStatus::Ok {
-            return st;
-        }
-        let st = unsafe { sift_rs_cwbuf_stream_rewind(ps.st, eb) };
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        crate::try_status!(unsafe {
+            sift_rs_maint_scope_run_begin(ps.index, ps.sf, ps.cx, &mut run, eb)
+        });
+        crate::try_status!(unsafe { sift_rs_cwbuf_stream_rewind(ps.st, eb) });
         loop {
             let mut got = false;
-            let st = unsafe { sift_rs_cwbuf_stream_next(ps.st, ps.ba, &mut got, eb) };
-            if st != SiftStatus::Ok {
-                return st;
-            }
+            crate::try_status!(unsafe { sift_rs_cwbuf_stream_next(ps.st, ps.ba, &mut got, eb) });
             if !got {
                 break;
             }
-            let st = unsafe { sift_rs_maint_scope_run_batch(run, ps.ba, eb) };
-            if st != SiftStatus::Ok {
-                return st;
-            }
+            crate::try_status!(unsafe { sift_rs_maint_scope_run_batch(run, ps.ba, eb) });
             let nr = unsafe { (*ps.ba).nrows };
-            let st = unsafe { sift_rs_maint_scope_run_add(run, ps.ba, 0, nr, eb) };
-            if st != SiftStatus::Ok {
-                return st;
-            }
+            crate::try_status!(unsafe { sift_rs_maint_scope_run_add(run, ps.ba, 0, nr, eb) });
         }
-        let mut nw = 0 as c_int;
-        let st = unsafe {
+        let mut nw = 0;
+        crate::try_status!(unsafe {
             sift_rs_maint_scope_run_write_wrap(
                 run,
                 ps.wt,
@@ -288,15 +264,9 @@ pub(super) unsafe fn mnt_op_promote_post(cr: &mut CpgCall, eb: *mut SiftErrBuf) 
                 &mut nw,
                 eb,
             )
-        };
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        });
         ps.nneu += nw;
-        let st = unsafe { sift_rs_maint_scope_run_end(run, eb) };
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        crate::try_status!(unsafe { sift_rs_maint_scope_run_end(run, eb) });
         for i in 1..(ps.nneu as usize) {
             ps.neu[i].flags |= ps.neu[0].flags & B2_SEG_ROOTS;
         }
@@ -313,21 +283,14 @@ pub(super) unsafe fn mnt_op_promote_post(cr: &mut CpgCall, eb: *mut SiftErrBuf) 
 
 pub(super) unsafe fn mnt_op_promote_commit(cr: &mut CpgCall, eb: *mut SiftErrBuf) -> SiftStatus {
     let ps = unsafe { Box::from_raw(cr.p[0].cast::<PromoteState>()) };
-    let st = unsafe { sift_rs_cwbuf_stream_close(ps.st, eb) };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    crate::try_status!(unsafe { sift_rs_cwbuf_stream_close(ps.st, eb) });
     if cr.b[0] {
-        let (mut npages, mut pages) = (0 as c_int, ptr::null_mut());
-        let st = unsafe { sift_rs_cwbuf_pages(ps.index, ps.s.cast(), &mut npages, &mut pages, eb) };
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        let (mut npages, mut pages) = (0, ptr::null_mut());
+        crate::try_status!(unsafe {
+            sift_rs_cwbuf_pages(ps.index, ps.s.cast(), &mut npages, &mut pages, eb)
+        });
         if ps.stamps.n > 0 {
-            let st = unsafe { sift_rs_scope_floor_lower(ps.index, &ps.stamps, eb) };
-            if st != SiftStatus::Ok {
-                return st;
-            }
+            crate::try_status!(unsafe { sift_rs_scope_floor_lower(ps.index, &ps.stamps, eb) });
         }
         let pc = crate::f1_cpg_try!(
             b2_op,
@@ -368,10 +331,7 @@ pub(super) unsafe fn mnt_op_build_merge(cr: &mut CpgCall, eb: *mut SiftErrBuf) -
     }
     let mc = crate::f1_cpg_try!(b2_op, 62, eb, p[0] = index, i[1] = i64::from(workers));
     if mc.u[0] != 0 || gapn > 0 {
-        let st = unsafe { sift_cpg_maint_lock(index, true, eb) };
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        crate::try_status!(unsafe { sift_cpg_maint_lock(index, true, eb) });
         let (_, mut rc) = crate::f1_cpg_op!(b2_op, 47, eb, p[0] = index);
         let _ = unsafe { b2_op(43, &mut rc, eb) };
         let _ = unsafe { b2_op(44, &mut rc, eb) };
@@ -392,10 +352,9 @@ pub(super) unsafe fn mnt_op_track_step(cr: &mut CpgCall, eb: *mut SiftErrBuf) ->
     let heapoid = unsafe { sift_cpg_rel_indrelid(index) };
     if !in_rec && ready && heapoid != 0 {
         let mut heap = ptr::null_mut();
-        let st = unsafe { sift_cpg_table_open(heapoid, ACCESS_SHARE_LOCK, &mut heap, eb) };
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        crate::try_status!(unsafe {
+            sift_cpg_table_open(heapoid, ACCESS_SHARE_LOCK, &mut heap, eb)
+        });
         if !unsafe { crate::f1::track::sift_col_track_on(index) } {
             let mut cl = false;
             let _ = unsafe { sift_rs_col_track_clean_orphans(heapoid, &mut cl, eb) };
@@ -482,7 +441,7 @@ pub(super) unsafe fn mnt_op_worker_run(cr: &mut CpgCall, eb: *mut SiftErrBuf) ->
     if st != SiftStatus::Ok || sc.u[0] == 0 {
         return st;
     }
-    let mut wc = crate::f1_cpg_try!(
+    let wc = crate::f1_cpg_try!(
         b2_op,
         69,
         eb,
@@ -502,23 +461,19 @@ pub(super) unsafe fn mnt_op_worker_run(cr: &mut CpgCall, eb: *mut SiftErrBuf) ->
 
 pub(super) unsafe fn mnt_op_dir_read(cr: &mut CpgCall, eb: *mut SiftErrBuf) -> SiftStatus {
     let index = cr.p[0];
-    let (mut snap, mut segs, mut nsegs) = (ptr::null_mut(), ptr::null_mut(), 0 as c_int);
+    let (mut snap, mut segs, mut nsegs) = (ptr::null_mut(), ptr::null_mut(), 0);
     if cr.b[0] {
-        let st = unsafe { sift_rs_col_dir_read(index, 0, false, ptr::null(), &mut snap, eb) };
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        crate::try_status!(unsafe {
+            sift_rs_col_dir_read(index, 0, false, ptr::null(), &mut snap, eb)
+        });
         segs = unsafe { sift_r3_dir_segs(snap, &mut nsegs) };
     } else {
         let (mut ver, mut meta) = (0u64, ptr::null_mut());
-        let st = unsafe {
+        crate::try_status!(unsafe {
             sift_cpg_dir_read(
                 index, &mut snap, &mut segs, &mut nsegs, &mut ver, &mut meta, eb,
             )
-        };
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        });
     }
     let (_, mut q) = crate::f1_cpg_q!(b2_q, 22, p[0] = index);
     let mut sc_ptr = ptr::null_mut();
@@ -533,7 +488,7 @@ pub(super) unsafe fn mnt_op_dir_read(cr: &mut CpgCall, eb: *mut SiftErrBuf) -> S
     let mut nblocks = 0u32;
     let _ = unsafe { sift_cpg_rel_nblocks(index, &mut nblocks, eb) };
     let (_, tc) = crate::f1_cpg_op!(b2_op, 21, eb, p[0] = index, p[1] = snap);
-    let (_, mut mq) = crate::f1_cpg_q!(b2_q, 30, p[0] = snap);
+    let (_, mq) = crate::f1_cpg_q!(b2_q, 30, p[0] = snap);
     let (hw, sb_blk, last_sh) = (mq.u[1] as u32, mq.u[2] as u32, mq.i[1]);
     let (_, sbc) = crate::f1_cpg_op!(b2_op, 89, eb, i[1] = i64::from(sb_blk));
     cr.p[0] = snap;
@@ -560,18 +515,14 @@ pub(super) unsafe fn mnt_op_sql_worker(
         25 => {
             let index = cr.p[0];
             let mut why = ptr::null();
-            let st = unsafe { sift_rs_maint_rewrite_due_idx(index, &mut why, eb) };
-            if st != SiftStatus::Ok {
-                return st;
-            }
+            crate::try_status!(unsafe { sift_rs_maint_rewrite_due_idx(index, &mut why, eb) });
             cr.p[0] = why.cast_mut().cast();
             if !cr.b[0] {
                 let heapoid = unsafe { sift_cpg_rel_indrelid(index) };
                 let mut heap = ptr::null_mut();
-                let st = unsafe { sift_cpg_rel_open(heapoid, ACCESS_SHARE_LOCK, &mut heap, eb) };
-                if st != SiftStatus::Ok {
-                    return st;
-                }
+                crate::try_status!(unsafe {
+                    sift_cpg_rel_open(heapoid, ACCESS_SHARE_LOCK, &mut heap, eb)
+                });
                 let ((snap, segs, nsegs, ver, meta), _) =
                     unsafe { crate::f1::leaf::helpers::cpg_dir_read_raw(index, eb) };
                 let (_, rc) = crate::f1_cpg_op!(b2_op, 93, eb, p[0] = index);
@@ -601,7 +552,7 @@ pub(super) unsafe fn mnt_op_sql_worker(
         }
         26 => {
             if cr.i[0] == 1 {
-                let (_, mut q) = crate::f1_cpg_q!(b2_q, 25, i[0] = 0, p[0] = cr.p[0]);
+                let (_, q) = crate::f1_cpg_q!(b2_q, 25, i[0] = 0, p[0] = cr.p[0]);
                 return SiftStatus::Ok;
             }
             if cr.i[1] == 2 {
@@ -655,7 +606,7 @@ pub(super) unsafe fn mnt_op_sql_worker(
                 let ac = crate::f1_cpg_try!(b2_op, 5, eb, i[1] = cr.i[0]);
                 let plain = ac.u[0] as usize as *mut c_void;
                 let fc = crate::f1_cpg_try!(b2_op, 87, eb, p[0] = index);
-                let mut nsegs = 0 as c_int;
+                let mut nsegs = 0;
                 let segs = unsafe { sift_r3_dir_segs(plain, &mut nsegs) };
                 let mut q = CpgCall::default();
                 let in_rec = unsafe { b2_q(1, &mut q) != 0 };

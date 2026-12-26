@@ -9,21 +9,17 @@ use sift_abi::align::align8;
 use sift_abi::ffi::CSiftCardZone;
 use sift_abi::pg::NAMEDATALEN;
 
-use crate::am_table_ffi::host_helpers::host_alloc;
+use crate::table::host_helpers::host_alloc;
 
-const SIFT_COLSRC_MAX_LEAVES: usize = 128;
+use crate::f1::consts::SIFT_COLSRC_MAX_LEAVES;
 const SIFT_CARD_SAMPLE_GRANULES: u32 = 64;
 const SIFT_CARD_MCV_MAX: usize = 16;
 const SIFT_CARD_HIST_BUCKETS: usize = 16;
 
-const SCL_SCALAR: c_int = 0;
-const SCV_I32: c_int = 0;
-const SCV_I64: c_int = 1;
-const SCV_F64: c_int = 2;
-const SCV_CODE: c_int = 3;
+use crate::abi::consts::{SCV_CODE, SCV_I32, SCV_I64};
+use crate::f1::consts::{SCL_SCALAR, SCV_F64};
 
-const SIFT_CSTAT_HAS_RANGE: u16 = 1 << 0;
-const SIFT_CSTAT_HAS_NDV: u16 = 1 << 1;
+use crate::abi::consts_shared::{SIFT_CSTAT_HAS_NDV, SIFT_CSTAT_HAS_RANGE};
 const SIFT_CSTAT_HAS_MEAN: u16 = 1 << 5;
 const SIFT_CSTAT_HAS_SKIP: u16 = 1 << 7;
 

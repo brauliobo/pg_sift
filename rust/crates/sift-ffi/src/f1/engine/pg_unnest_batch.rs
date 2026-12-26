@@ -12,6 +12,7 @@ use crate::agg_exec_f2_ffi::CSiftVec;
 use crate::agg2_planner_ffi::unnest_core::{
     CSiftUnnestCursor, CSiftUnnestIn, sift_unnest_count_bits, sift_unnest_done, sift_unnest_expand,
 };
+use crate::col::pg_prim::CpgCall;
 use crate::f1::abi::pg_req::{SiftF1APgReq, f1a2_try};
 use crate::f1::abi::src::{SiftAggInputC, SiftVecC};
 use crate::f1::abi::ws::{SiftAggBatchC, SiftF1ElemBatchC, SiftF1ScanC};
@@ -33,7 +34,6 @@ use crate::flip5_agg_exec::gather::sift_gather_width;
 use crate::r3_aex_ffi::unnest_leaf_ffi::sift_agg_unnest_cardinality;
 use crate::r3_aex_ffi::unnest_plan_ffi::sift_un_fn_late;
 use crate::r3_aex_ffi::unnest_test::CSiftAggStreamIn;
-use crate::r3_col_ffi::pg_prim::CpgCall;
 use crate::unnest_pg::abi::CSiftAggPathBound;
 use crate::unnest_pg::pairs::sift_un_month_column;
 use crate::unnest_pg::path_filter::sift_agg_unnest_path_recheck_rows;
@@ -181,7 +181,7 @@ unsafe fn un_heap_elems(
                 continue;
             }
             *valid.add(k >> 6) |= 1u64 << (k & 63);
-            if et0 == SVEC_STRVIEW as u32 {
+            if et0 == SVEC_STRVIEW {
                 let mut rt = SiftF1APgReq::sub(2).i(1, 1).u64v(0, *elems.add(k));
                 call1(1, &mut rt)?;
                 *data.cast::<SiftStrViewC>().add(k) =
@@ -314,7 +314,7 @@ pub(super) unsafe fn un_op_batch(op: c_int, c: *mut CpgCall, eb: *mut SiftErrBuf
                         unsafe { f1a2_try(3, &mut r)? };
                     }
                     u.bs.mask.fill(0);
-                    u.bs.n_raw = b.n as u16;
+                    u.bs.n_raw = b.n;
                     *bi = UnBatchInfoC {
                         n: c_int::from(b.n),
                         words: (u32::from(b.n) + 63) / 64,
@@ -489,7 +489,7 @@ pub(super) unsafe fn un_op_batch(op: c_int, c: *mut CpgCall, eb: *mut SiftErrBuf
                     }
                     if !u.bq.is_null() && !eb_arr.is_null() {
                         let mut card = [0i64; SIFT_VEC_LEN + 8];
-                        u.bs.n_raw = b.n as u16;
+                        u.bs.n_raw = b.n;
                         u.bs.n_active = c.u[0] as u16;
                         u.bs.all_active = u.bs.n_active == u.bs.n_raw;
                         u.bs.has_sel = false;

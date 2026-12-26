@@ -11,9 +11,9 @@ use sift_table_am::vm_sweep::{
 };
 
 use crate::c_host::sift_host_check_interrupts;
-use crate::f1_tbl_dml_ffi::f2_lock_vm_vac::CItemPointerData;
+use crate::f1::dml::lock_vm_vac::CItemPointerData;
 use crate::guard::{host_try, opt_slice};
-use crate::r3_core_ffi::CFullTransactionId;
+use crate::sys::crt::CFullTransactionId;
 use crate::table::am::vm_clear_orphan::{
     CSiftVmOrphanSeen, sift_tbl_vm_orphan_clear, sift_tbl_vm_orphan_read,
 };

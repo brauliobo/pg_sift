@@ -1,11 +1,11 @@
 //! Live C-ABI cutover for `src/table/f2/lock/esc.c`, backed by `sift-table-f2::lock`.
 
-pub(crate) use crate::pg::externs::GetCurrentSubTransactionId;
-pub(crate) use crate::pg::externs::GetCurrentTransactionId;
-pub(crate) use crate::pg::externs::GetTopTransactionIdIfAny;
-pub(crate) use crate::r3_core_ffi::cachebudget_evict::sift_cache_limit_bytes;
-pub(crate) use crate::r3_core_ffi::dispatch::sift_xact_touch;
-pub(crate) use crate::tbc_rest_ffi::tbl_fast_intent::{
+pub(crate) use crate::pg::externs::{
+    GetCurrentSubTransactionId, GetCurrentTransactionId, GetTopTransactionIdIfAny,
+};
+pub(crate) use crate::sys::crt::cachebudget_evict::sift_cache_limit_bytes;
+pub(crate) use crate::sys::crt::dispatch::sift_xact_touch;
+pub(crate) use crate::sys::shm::tbl_fast_intent::{
     sift_esc_coarse_enter, sift_esc_coarse_leave, sift_esc_dir_cap, sift_esc_dir_drop,
     sift_esc_dir_reap, sift_esc_entries, sift_esc_in_the_way, sift_fast_intent_conflict,
     sift_fast_intent_release_all, sift_fast_intent_restore, sift_fast_intent_set,
@@ -21,7 +21,7 @@ use crate::c_host::sift_host_hash_bytes;
 use crate::table::common::pg_hash_combine;
 use crate::table::common::{SUBXACT_EVENT_ABORT_SUB, SUBXACT_EVENT_COMMIT_SUB};
 
-const SIFT_ESC_STRIPES: u32 = 16;
+use crate::abi::consts_shared::SIFT_ESC_STRIPES;
 
 pub(crate) use crate::abi::consts::SIFT_ESC_PART_ALL;
 pub(crate) const SIFT_ROWLOCK_PART_TO_REL_AT: u32 = 16;
@@ -46,12 +46,10 @@ pub(crate) const SIFT_F2_ROW_2PC_LOCK_BLKNO: u32 = 0xFFFF_F810;
 use crate::abi::consts::ACCESS_SHARE_LOCK;
 pub(crate) use crate::abi::consts::NO_LOCK;
 pub(crate) const ROW_SHARE_LOCK: c_int = 2;
-use crate::abi::consts::ACCESS_EXCLUSIVE_LOCK;
-use crate::abi::consts::EXCLUSIVE_LOCK;
-use crate::abi::consts::ROW_EXCLUSIVE_LOCK;
 pub(crate) use crate::abi::consts::SHARE_LOCK;
+use crate::abi::consts::{ACCESS_EXCLUSIVE_LOCK, EXCLUSIVE_LOCK, ROW_EXCLUSIVE_LOCK};
 
-pub use crate::tbc_rest_ffi::tbl_fast_intent::CEscModes as CSiftEscModes;
+pub use crate::sys::shm::tbl_fast_intent::CEscModes as CSiftEscModes;
 
 use sift_abi::ffi::CSiftPartEscEntry;
 
@@ -253,7 +251,7 @@ pub extern "C" fn sift_lock_shm_find() -> *mut c_void {
 pub unsafe extern "C" fn sift_esc_stripe_of(loc: *const RelFileLocator, part_id: u64) -> u32 {
     // SAFETY: `loc` is a valid `RelFileLocator` (`sizeof == 12`).
     let h = unsafe { sift_host_hash_bytes(loc.cast(), core::mem::size_of::<RelFileLocator>()) };
-    pg_hash_combine(h, (part_id ^ (part_id >> 32)) as u32) % SIFT_ESC_STRIPES
+    pg_hash_combine(h, (part_id ^ (part_id >> 32)) as u32) % SIFT_ESC_STRIPES as u32
 }
 
 pub(crate) fn dir_apply(op: DirOp, a: &DirArg) -> bool {

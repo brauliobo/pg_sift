@@ -17,7 +17,7 @@ use super::wbuf::{
 use super::wbuf_open::wbuf_open_add;
 use super::wread::hdr_size;
 use super::{Bm25PgCall, pg_op};
-use crate::bm25_engine::SiftTermFreq;
+use crate::bm25::SiftTermFreq;
 use crate::guard::opt_slice;
 
 /* ---- Statement-level page staging ---- */

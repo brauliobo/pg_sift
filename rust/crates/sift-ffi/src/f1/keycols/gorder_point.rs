@@ -4,12 +4,8 @@
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::am_table_ffi::f1_gorder_meta::{
-    sift_cgord_leaf_numeric, sift_cgord_leaf_ok, sift_cgord_leaf_text, sift_cgord_leaf_time,
-};
 use crate::f1::abi::bm::SIFT_COL_FORMAT_PRESENCE;
 use crate::f1::keycols::{
     KeycolsRelInfoC, auto_list_body, cstr_to_str, get_opt_string, is_entity_impl, point_key_impl,
@@ -18,7 +14,10 @@ use crate::f1::keycols::{
     sift_r3_kc_heap_rows, sift_r3_kc_leaf_name, sift_r3_kc_opt_flags, sift_r3_kc_rel_info,
 };
 use crate::f1::seg::dict::cdict_perm_bits;
-use crate::flip7_core_root::col_dictcache_api::{sift_cdict_cache_budget, sift_cdict_parsed_bytes};
+use crate::sys::root::col::dictcache_api::{sift_cdict_cache_budget, sift_cdict_parsed_bytes};
+use crate::table::col::gorder_meta::{
+    sift_cgord_leaf_numeric, sift_cgord_leaf_ok, sift_cgord_leaf_text, sift_cgord_leaf_time,
+};
 
 pub const GORD_AUTO_ROWS: f64 = 100_000.0;
 pub const GORD_AUTO_DISTINCT: f64 = 1000.0;
@@ -46,10 +45,10 @@ pub(super) const GORD_GROUP_BYTES: f64 = 5.6;
 pub(super) const GORD_GROUP_SPEEDUP: f64 = 3.5;
 pub(super) const GORD_ENDS_BYTES: f64 = 2.4;
 pub(super) const GORD_GROUP_WRITE: f64 = 6.0;
-pub(super) const CDICT_CODES_PCT: f64 = 75.0;
-pub(super) const SIFT_CPOINT_BUILD_ROWS: f64 = (1u32 << 25) as f64;
-pub(super) const SIFT_CGORD_GRP_PACK_MIN: f64 = 1024.0;
-pub(super) const SIFT_CGORD_GRPENT: f64 = 24.0;
+pub(crate) const CDICT_CODES_PCT: f64 = 75.0;
+pub(super) use crate::f1::abi::bm::SIFT_CPOINT_BUILD_ROWS;
+pub(super) use crate::table::col::gorder_read::SIFT_CGORD_GRPENT;
+pub(super) use crate::table::col::gorder_seek::SIFT_CGORD_GRP_PACK_MIN;
 
 pub(super) const POINT_AUTO_FIXED: f64 = 170_000.0;
 pub(super) const POINT_AUTO_ROW: f64 = 5.0;
@@ -61,8 +60,7 @@ pub(super) const POINT_AUTO_BTREE_FILL: f64 = 0.9;
 pub(super) const POINT_AUTO_UNIT_ROWS: f64 = 47_000.0;
 pub(super) const POINT_AUTO_ORDER_ROW: f64 = 13.0;
 pub(super) const POINT_AUTO_MIN_SAVED_ORDERED: f64 = 500_000.0;
-pub(super) const SIFT_CPOINT_PK_BUCKET: f64 = 64.0;
-pub(super) const SIFT_CPOINT_PK_RBITS: f64 = 16.0;
+pub(super) use crate::table::col::point::{SIFT_CPOINT_PK_BUCKET, SIFT_CPOINT_PK_RBITS};
 pub(super) use sift_abi::pg::BLCKSZ;
 
 #[derive(Copy, Clone, Default)]
@@ -87,13 +85,13 @@ pub(super) use super::pg_ops::{
 };
 
 pub(super) fn gord_table_row_bytes(rows: f64, ndist: f64, nullfrac: f64) -> f64 {
-    let seg = rows.clamp(1.0, SIFT_CPOINT_BUILD_ROWS);
+    let seg = rows.clamp(1.0, SIFT_CPOINT_BUILD_ROWS as f64);
     let groups = ndist * (1.0 - (-seg / ndist.max(1.0)).exp());
-    let packed = groups >= SIFT_CGORD_GRP_PACK_MIN && nullfrac * seg < 1.0;
+    let packed = groups >= SIFT_CGORD_GRP_PACK_MIN as f64 && nullfrac * seg < 1.0;
     let per = if packed {
         (ndist.max(2.0).log2().ceil() + (seg + 1.0).log2().ceil()) / 8.0
     } else {
-        SIFT_CGORD_GRPENT
+        SIFT_CGORD_GRPENT as f64
     };
     groups * per / seg
 }
@@ -109,11 +107,13 @@ pub(super) fn group_named(gopt: &str, name: &str) -> bool {
 
 pub(super) fn point_dir_bytes(rows: f64, range_bits: f64) -> f64 {
     let payload = rows.max(2.0).log2().ceil() + 1.0;
-    let mut rem = SIFT_CPOINT_PK_RBITS;
+    let mut rem = f64::from(SIFT_CPOINT_PK_RBITS);
     if range_bits >= 0.0 {
-        rem = rem.min((range_bits - rows.max(2.0).log2() + SIFT_CPOINT_PK_BUCKET.log2()).max(0.0));
+        rem = rem.min(
+            (range_bits - rows.max(2.0).log2() + (SIFT_CPOINT_PK_BUCKET as f64).log2()).max(0.0),
+        );
     }
-    (rem + payload) / 8.0 + 4.0 / SIFT_CPOINT_PK_BUCKET
+    (rem + payload) / 8.0 + 4.0 / SIFT_CPOINT_PK_BUCKET as f64
 }
 
 pub(super) fn list_len(list: Option<&str>) -> usize {

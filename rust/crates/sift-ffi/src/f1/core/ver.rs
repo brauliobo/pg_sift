@@ -6,7 +6,7 @@ use core::slice;
 
 use sift_f1_store::ver_xstamp::{cver_decode, cver_encode};
 
-use crate::am_table_ffi::host_helpers::si_append;
+use crate::table::host_helpers::si_append;
 
 /// Encodes `v[0..n]` (`n >= 1`) as a Format 1 version vector into `out` (`StringInfo`).
 ///

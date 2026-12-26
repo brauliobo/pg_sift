@@ -8,12 +8,12 @@ use std::sync::Mutex;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::am_table_ffi::host_helpers::host_alloc;
 use crate::f1::core::SiftCUnitViewC;
 use crate::f1::seg::{SiftColSegmentC, sift_r3_cseg_live, sift_r3_unit_dirty};
+use crate::table::host_helpers::host_alloc;
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
-struct DeadKey {
+struct DeadUnitKey {
     db: u32,
     rel: u32,
     seg_gen: u64,
@@ -33,8 +33,8 @@ unsafe impl Send for DeadEnt {}
 
 struct DeadCache {
     cxt: *mut HostMemCtx,
-    map: HashMap<DeadKey, DeadEnt>,
-    lru: BTreeMap<(u64, DeadKey), ()>,
+    map: HashMap<DeadUnitKey, DeadEnt>,
+    lru: BTreeMap<(u64, DeadUnitKey), ()>,
 }
 
 // SAFETY: PostgreSQL backend is single-threaded.
@@ -115,7 +115,7 @@ pub extern "C" fn sift_rs_dead_evict_all() {
     }
 }
 
-unsafe fn dead_put(key: DeadKey, stamp: u32, dead: &[u64]) -> Result<(), SiftError> {
+unsafe fn dead_put(key: DeadUnitKey, stamp: u32, dead: &[u64]) -> Result<(), SiftError> {
     let (parent_cx, old_cx) = {
         let mut guard = DEAD_CACHE.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(c) = guard.as_mut() {
@@ -161,7 +161,7 @@ unsafe fn dead_put(key: DeadKey, stamp: u32, dead: &[u64]) -> Result<(), SiftErr
         // SAFETY: `dst` has room for `dead.len()` u64s.
         unsafe { ptr::copy_nonoverlapping(dead.as_ptr(), dst, dead.len()) };
     }
-    let tick = crate::r3_core_ffi::cachebudget_evict::sift_cache_tick();
+    let tick = crate::sys::crt::cachebudget_evict::sift_cache_tick();
     let mut guard = DEAD_CACHE.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(c) = guard.as_mut() {
         c.lru.insert((tick, key), ());
@@ -219,7 +219,7 @@ pub(crate) unsafe fn cseg_unit_dead_impl(
     // SAFETY: reads relation locator from `seg->index`.
     unsafe { sift_r3_rel_locator(seg, &mut db, &mut rel) };
     // SAFETY: `seg` is valid.
-    let key = DeadKey {
+    let key = DeadUnitKey {
         db,
         rel,
         // SAFETY: `seg` is valid and non-null per caller contract.
@@ -237,7 +237,7 @@ pub(crate) unsafe fn cseg_unit_dead_impl(
                 return None;
             }
             c.lru.remove(&(e.tick, key));
-            e.tick = crate::r3_core_ffi::cachebudget_evict::sift_cache_tick();
+            e.tick = crate::sys::crt::cachebudget_evict::sift_cache_tick();
             c.lru.insert((e.tick, key), ());
             Some((e.dead as *const u64, e.n))
         })

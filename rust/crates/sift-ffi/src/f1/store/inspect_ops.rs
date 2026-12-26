@@ -39,19 +39,17 @@ pub(crate) unsafe fn f1s_orphan_sweep_rs(
 ) -> SiftStatus {
     let mut seen: *mut c_void = ptr::null_mut();
     let mut cand: *mut c_void = ptr::null_mut();
-    crate::r3_core_ffi::st_try!(unsafe {
-        sift_rs_r3_store_orphans(index, &mut seen, &mut cand, err)
-    });
+    crate::try_status!(unsafe { sift_rs_r3_store_orphans(index, &mut seen, &mut cand, err) });
     let mut ea = SiftF1PgArgs::default();
     ea.n[0] = 0;
     ea.p[0] = cand;
-    crate::r3_core_ffi::st_try!(pg_op(17, &mut ea, err));
+    crate::try_status!(pg_op(17, &mut ea, err));
     if ea.b[0] {
         unsafe { *freed_out = 0 };
         return SiftStatus::Ok;
     }
     let mut got_load = false;
-    let st = cond_lock_page(index, SIFT_LOAD_LOCK_BLKNO, true, &mut got_load, err);
+    let st = cond_lock_page(index, SIFT_LOAD_LOCK_BLKNO as u32, true, &mut got_load, err);
     if !st.is_ok() || !got_load {
         unsafe {
             sift_dir_free(seen.cast());
@@ -60,9 +58,9 @@ pub(crate) unsafe fn f1s_orphan_sweep_rs(
         }
         return st;
     }
-    let st = lock_page(index, SIFT_ACTIVE_LOCK_BLKNO, true, err);
+    let st = lock_page(index, SIFT_ACTIVE_LOCK_BLKNO as u32, true, err);
     if !st.is_ok() {
-        unlock_page(index, SIFT_LOAD_LOCK_BLKNO, true);
+        unlock_page(index, SIFT_LOAD_LOCK_BLKNO as u32, true);
         unsafe {
             sift_dir_free(seen.cast());
             bms_free(cand);
@@ -72,8 +70,8 @@ pub(crate) unsafe fn f1s_orphan_sweep_rs(
     let mut snap = ptr::null_mut();
     let st = dir_read_rs(index, true, ptr::null(), &mut snap, err);
     if !st.is_ok() {
-        unlock_page(index, SIFT_ACTIVE_LOCK_BLKNO, true);
-        unlock_page(index, SIFT_LOAD_LOCK_BLKNO, true);
+        unlock_page(index, SIFT_ACTIVE_LOCK_BLKNO as u32, true);
+        unlock_page(index, SIFT_LOAD_LOCK_BLKNO as u32, true);
         unsafe {
             sift_dir_free(seen.cast());
             bms_free(cand);
@@ -85,8 +83,8 @@ pub(crate) unsafe fn f1s_orphan_sweep_rs(
         sift_rs_r3_store_segment_blocks_since(index, snap.cast(), seen, &mut ref_bms, err)
     };
     if !st.is_ok() {
-        unlock_page(index, SIFT_ACTIVE_LOCK_BLKNO, true);
-        unlock_page(index, SIFT_LOAD_LOCK_BLKNO, true);
+        unlock_page(index, SIFT_ACTIVE_LOCK_BLKNO as u32, true);
+        unlock_page(index, SIFT_LOAD_LOCK_BLKNO as u32, true);
         unsafe {
             sift_dir_free(snap);
             sift_dir_free(seen.cast());
@@ -100,8 +98,8 @@ pub(crate) unsafe fn f1s_orphan_sweep_rs(
     da.p[1] = ref_bms;
     let st = pg_op(17, &mut da, err);
     if !st.is_ok() {
-        unlock_page(index, SIFT_ACTIVE_LOCK_BLKNO, true);
-        unlock_page(index, SIFT_LOAD_LOCK_BLKNO, true);
+        unlock_page(index, SIFT_ACTIVE_LOCK_BLKNO as u32, true);
+        unlock_page(index, SIFT_LOAD_LOCK_BLKNO as u32, true);
         unsafe {
             sift_dir_free(snap);
             sift_dir_free(seen.cast());
@@ -113,7 +111,7 @@ pub(crate) unsafe fn f1s_orphan_sweep_rs(
     let cand2 = da.p[2];
     let nmem = da.i[0];
     let mut n = 0i32;
-    let mut ext: *mut crate::r3_core_ffi::verify::CExtent = ptr::null_mut();
+    let mut ext: *mut crate::sys::crt::verify::CExtent = ptr::null_mut();
     let st = unsafe { sift_rs_r3_store_block_extents(cand2, &mut n, &mut ext, err) };
     let st = if st.is_ok() && n > 0 {
         let mut chg = CSiftDirChange::default();
@@ -124,8 +122,8 @@ pub(crate) unsafe fn f1s_orphan_sweep_rs(
     } else {
         st
     };
-    unlock_page(index, SIFT_ACTIVE_LOCK_BLKNO, true);
-    unlock_page(index, SIFT_LOAD_LOCK_BLKNO, true);
+    unlock_page(index, SIFT_ACTIVE_LOCK_BLKNO as u32, true);
+    unlock_page(index, SIFT_LOAD_LOCK_BLKNO as u32, true);
     unsafe {
         sift_dir_free(snap);
         sift_dir_free(seen.cast());
@@ -160,7 +158,7 @@ pub(crate) unsafe fn f1i_verify_run_rs(
     let mut sa = SiftF1PgArgs::default();
     sa.n[0] = 2;
     sa.p[0] = ops.cxt_name.cast_mut().cast();
-    crate::r3_core_ffi::st_try!(pg_op(17, &mut sa, err));
+    crate::try_status!(pg_op(17, &mut sa, err));
     let snapshot = sa.p[2];
     let cxt = sa.p[3];
     unsafe {
@@ -169,7 +167,7 @@ pub(crate) unsafe fn f1i_verify_run_rs(
     }
     switch_mcxt(cxt);
     let mut mt_buf = [0u8; 256];
-    let budget = unsafe { sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM as i32, 1, 1) };
+    let budget = sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 1);
     unsafe {
         sift_mem_init_sub(
             mt_buf.as_mut_ptr().cast(),
@@ -385,7 +383,7 @@ pub(crate) unsafe fn insp_space_dir_rs(
 ) -> SiftStatus {
     let (rel, am) = unsafe { ((*r).rel, (*r).am) };
     let mut snap = ptr::null_mut();
-    crate::r3_core_ffi::st_try!(dir_read_rs(rel, true, ptr::null(), &mut snap, err));
+    crate::try_status!(dir_read_rs(rel, true, ptr::null(), &mut snap, err));
     let mut fs = CFreeStats::default();
     let st = store_free_stats_rs(rel, &mut fs, err);
     if !st.is_ok() {
@@ -458,10 +456,10 @@ pub(crate) unsafe fn insp_space_tbl_rs(
         Err(st) => return st,
     };
     let mut nblks = 0u32;
-    crate::r3_core_ffi::st_try!(rel_nblocks(rel, &mut nblks, err));
+    crate::try_status!(rel_nblocks(rel, &mut nblks, err));
     let mut fs = CFreeStats::default();
     if nblks > 0 {
-        crate::r3_core_ffi::st_try!(store_free_stats_rs(rel, &mut fs, err));
+        crate::try_status!(store_free_stats_rs(rel, &mut fs, err));
     }
     let dir = unsafe { &*(dir_p.cast::<CSiftDirSnapshot>()) };
     let s = unsafe { &mut *s_ptr };
@@ -509,7 +507,7 @@ pub(crate) unsafe fn insp_parts_col_rs(
 ) -> SiftStatus {
     let row = unsafe { &mut *row_p };
     let mut snap = ptr::null_mut();
-    crate::r3_core_ffi::st_try!(dir_read_rs(rel, true, ptr::null(), &mut snap, err));
+    crate::try_status!(dir_read_rs(rel, true, ptr::null(), &mut snap, err));
     let mcxt = current_mcxt();
     let segs = unsafe { (*snap).segs_slice() };
     for e in segs {
@@ -528,7 +526,7 @@ pub(crate) unsafe fn insp_parts_col_rs(
             insp_seg_f1_rs(row, e, seg);
             unsafe { sift_cseg_close(seg) };
         } else if e.kind == SiftSegKind::Tomb as u8 {
-            crate::r3_core_ffi::st_try!(part_begin(row, c"tombstones", err));
+            crate::try_status!(part_begin(row, c"tombstones", err));
             part_set(row, PC_PART_GEN, e.generation);
             part_set(row, PC_ROWS, unsafe { sift_tomb_entries(rel, snap) });
         } else {
@@ -536,19 +534,19 @@ pub(crate) unsafe fn insp_parts_col_rs(
             wa.n[0] = 5;
             wa.p[0] = rel;
             wa.p[1] = ptr::from_ref(e).cast_mut().cast();
-            crate::r3_core_ffi::st_try!(pg_op(18, &mut wa, err));
+            crate::try_status!(pg_op(18, &mut wa, err));
             let kind = if e.kind == SiftSegKind::WbufOpen as u8 {
                 c"buffer"
             } else {
                 c"sealed buffer"
             };
-            crate::r3_core_ffi::st_try!(part_begin(row, kind, err));
+            crate::try_status!(part_begin(row, kind, err));
             part_set(row, PC_PART_GEN, e.generation);
             part_set(row, PC_LEVEL, 0);
             part_set(row, PC_ROWS, wa.u[0]);
             part_set(row, PC_BYTES, wa.u[1] * SIFT_BLCKSZ as u64);
         }
-        crate::r3_core_ffi::st_try!(part_emit(row, err));
+        crate::try_status!(part_emit(row, err));
     }
     SiftStatus::Ok
 }
@@ -598,22 +596,22 @@ pub(crate) unsafe fn insp_parts_tbl_rs(
             } else {
                 c"sealed buffer"
             };
-            crate::r3_core_ffi::st_try!(part_begin(row, kind, err));
+            crate::try_status!(part_begin(row, kind, err));
             part_set(row, PC_PART_GEN, e.generation);
             if (e.flags & SIFT_TBL_SEG_TOMB) == 0 {
                 part_set(row, PC_LEVEL, 0);
             }
             if (e.flags & SIFT_TBL_SEG_WBUF) != 0 {
                 let mut tseg = crate::f1::store::eng::CSiftTblSeg {
-                    generation: e.generation,
+                    gen_id: e.generation,
                     hdr: e.header_blk,
                     ..Default::default()
                 };
-                crate::r3_core_ffi::st_try!(tbl_seg_load_rs(rel, &mut tseg, err));
+                crate::try_status!(tbl_seg_load_rs(rel, &mut tseg, err));
                 part_set(row, PC_BYTES, u64::from(tseg.npages) * SIFT_BLCKSZ as u64);
             }
         }
-        crate::r3_core_ffi::st_try!(part_emit(row, err));
+        crate::try_status!(part_emit(row, err));
     }
     SiftStatus::Ok
 }

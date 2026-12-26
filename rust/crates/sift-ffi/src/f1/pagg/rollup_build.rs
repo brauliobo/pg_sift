@@ -1,23 +1,21 @@
 //! Format 1 unit rollup builder (`src/col/f1/preagg/rollup.c`).
 
 use core::slice;
-use sift_abi::col::SIFT_COLS_F4;
-use sift_abi::col::SIFT_COLS_F8;
+use sift_abi::col::{SIFT_COLS_F4, SIFT_COLS_F8};
 use sift_abi::hash::SIFT_FIB64;
 use sift_abi::varint::put_varint;
 
 use sift_codec::f8_from_key;
 
-use crate::am_table_ffi::col_api::SiftColSchema;
-use crate::am_table_ffi::f1_runs::SiftCPaggColC;
-use crate::f1::core::bit_test;
-use crate::f1::core::f1_limit;
+use crate::f1::core::{bit_test, f1_limit};
 use crate::f1::pagg::build::{group_rows, measure_int_groups};
 use crate::f1::pagg::types::{
     PAGG_MEASLEN, SIFT_PAGG_MAX_MEAS, SIFT_PAGG_MAX_RDIMS, SIFT_PAGG_ROLLUP_MIN,
     SIFT_PAGG_ROLLUP_TUPLES, SIFT_PAGG_ROWS_CELLS, SIFT_PAGG_ROWS_RATIO, SiftCPaggRollupC,
     col_usable, has_ovf, put_zz, put_zz128,
 };
+use crate::table::col::api::SiftColSchema;
+use crate::table::col::runs::SiftCPaggColC;
 
 fn ru_distinct(c: &SiftCPaggColC, n: usize, limit: u32) -> u32 {
     let mut hsize = 16usize;

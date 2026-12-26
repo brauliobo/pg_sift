@@ -32,9 +32,9 @@ use crate::f1::dml::scan_exec::{
 use crate::f1::dml::scan_reader::sift_rs_f1_build_verdict;
 use crate::f1::tomb::entry::sift_tomb_sync;
 use crate::guard::host_try;
-use crate::r3_core_ffi::errctx_extlock::{sift_errctx_pop, sift_errctx_push};
-use crate::r3_tbl2_ffi::tbl_leaf::{Q_REL_OID, tbl_q};
-use crate::r3_tbl2_ffi::tbl_pg_val;
+use crate::sys::crt::errctx_extlock::{sift_errctx_pop, sift_errctx_push};
+use crate::table::common::tbl_pg_val;
+use crate::table::f2::leaf::{Q_REL_OID, tbl_q};
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_tuple_fetch_row_version(

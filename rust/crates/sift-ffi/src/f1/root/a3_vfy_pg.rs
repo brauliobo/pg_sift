@@ -9,8 +9,7 @@ use sift_abi::ffi::CItemPointerData;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::am_table_ffi::col_api::{SiftColDef, SiftColSchema};
-use crate::am_table_ffi::f1_dict::SiftColValueC;
+use crate::bm25::SiftSegEntry;
 use crate::f1::abi::bm::{SIFT_COL_MAX_COLS, SIFT_SCOPE_MAX};
 use crate::f1::abi::pg_req::{SiftF1APgReq, pg_rs_call};
 use crate::f1::core::SiftColBatchC;
@@ -25,13 +24,13 @@ use crate::f1::root::verify_orch::{
 };
 use crate::f1::seg::SiftColSegmentC;
 use crate::f1::track::tid_to_key;
-use crate::flip1_bm25::SiftSegEntry;
-use crate::flip7_core_root::range::SiftBound;
+use crate::sys::root::range::SiftBound;
+use crate::table::col::api::{SiftColDef, SiftColSchema};
+use crate::table::col::dict::SiftColValueC;
 
 use crate::abi::consts::SIFT_SEG_SCOPE;
 use crate::f1::scan::SIFT_COL_META_FLAG;
-use crate::flip7_core_root::col_abi::SIFT_COL_MAX_LANES;
-use sift_abi::col::SIFT_COLK_SCALAR;
+use crate::sys::root::col::abi::SIFT_COL_MAX_LANES;
 
 struct ColVerifyRs {
     owner: *mut c_void,

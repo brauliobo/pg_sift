@@ -7,7 +7,7 @@ use core::ptr;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::am_table_ffi::col_api::SiftColSchema;
+use crate::bm25::SiftSegEntry;
 use crate::f1::abi::bm::{
     SiftMemTrackerC, sift_r3_mcxt_delete, sift_r3_mcxt_reset, sift_r3_mcxt_switch,
     sift_r3_mem_assert_within,
@@ -25,9 +25,9 @@ use crate::f1::order::{
 use crate::f1::seg::SiftColSegmentC;
 use crate::f1::seg::dict::cseg_dict_release_impl;
 use crate::f1::seg::maint::decode_unit_impl;
-use crate::f1::seg::seg_core_ffi::sift_rs_cseg_live_rows;
+use crate::f1::seg::seg_core_exports::sift_rs_cseg_live_rows;
 use crate::f1::seg_write::ColSegWriter as SiftColSegWriterC;
-use crate::flip1_bm25::SiftSegEntry;
+use crate::table::col::api::SiftColSchema;
 
 const SORT_CHUNK_ROWS: u32 = 4096;
 
@@ -224,7 +224,7 @@ impl MergeSrc {
                         })?;
                     }
                     // SAFETY: Caller guarantees valid pointers and ABI preconditions for `host_free`.
-                    unsafe { crate::am_table_ffi::host_helpers::host_free(one.cast()) };
+                    unsafe { crate::table::host_helpers::host_free(one.cast()) };
                 }
                 Ok(())
             })();
@@ -386,7 +386,7 @@ impl MergeSrc {
             }
             self.inputs_vec[idx].done = true;
             // SAFETY: Caller guarantees valid pointers and ABI preconditions for `host_free`.
-            unsafe { crate::am_table_ffi::host_helpers::host_free(one.cast()) };
+            unsafe { crate::table::host_helpers::host_free(one.cast()) };
         }
         // SAFETY: Caller guarantees valid pointers and ABI preconditions for `colsort_done_impl`.
         unsafe { colsort_done_impl(self.sorter) }

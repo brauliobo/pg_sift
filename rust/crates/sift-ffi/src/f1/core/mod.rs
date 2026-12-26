@@ -10,15 +10,15 @@ use core::ffi::{CStr, c_char, c_int, c_void};
 
 use sift_abi::HostMemCtx;
 
-use crate::am_table_ffi::col_api::SiftColSchema;
-use crate::am_table_ffi::f1_dict::SiftCDictC;
+use crate::table::col::api::SiftColSchema;
+use crate::table::col::dict::SiftCDictC;
 
 #[inline]
 pub(crate) fn f1_limit(name: &CStr, def: i64) -> i64 {
     #[cfg(feature = "host-pg")]
     {
         // SAFETY: `name` is a valid NUL-terminated C string.
-        unsafe { crate::r3_f1_bm_ffi::root::a3_ops::f1_limit_get(name.as_ptr(), def) }
+        unsafe { crate::f1::root::a3_ops::f1_limit_get(name.as_ptr(), def) }
     }
     #[cfg(not(feature = "host-pg"))]
     {
@@ -37,9 +37,7 @@ pub(crate) unsafe fn f1_log_string_overflow(
     #[cfg(feature = "host-pg")]
     {
         // SAFETY: caller guarantees valid NUL-terminated `path` (or null).
-        unsafe {
-            crate::r3_f1_bm_ffi::root::a3_ops::f1_log_string_overflow_rs(id, attno, path, budget)
-        };
+        unsafe { crate::f1::root::a3_ops::f1_log_string_overflow_rs(id, attno, path, budget) };
     }
     #[cfg(not(feature = "host-pg"))]
     {
@@ -74,45 +72,31 @@ pub mod ver;
 pub mod wide;
 pub mod xstamp;
 
-#[cfg(feature = "sb-shift-3")]
-pub(crate) const SIFT_SB_PAGES: usize = 8;
-#[cfg(not(feature = "sb-shift-3"))]
-pub(crate) const SIFT_SB_PAGES: usize = 256;
+pub(crate) use crate::abi::consts::SIFT_SB_PAGES;
 
-#[cfg(feature = "sb-shift-3")]
-pub(crate) const SIFT_PAGEMASK_WORDS: usize = 1;
-#[cfg(not(feature = "sb-shift-3"))]
-pub(crate) const SIFT_PAGEMASK_WORDS: usize = 4;
+pub(crate) use crate::abi::consts::SIFT_PAGEMASK_WORDS;
 
-pub(crate) const MAX_HEAP_TUPLES_PER_PAGE: u32 = 291;
-pub(crate) const MAX_BLOCK_NUMBER: u32 = 0xFFFF_FFFE;
-pub(crate) const SIFT_COL_UNIT_MAX_ROWS: u32 = (SIFT_SB_PAGES as u32) * MAX_HEAP_TUPLES_PER_PAGE;
-pub(crate) const SIFT_COL_PAD: usize = 64;
-pub(crate) const SIFT_COL_DICT_MAX_ENTRY: u32 = 255;
-pub(crate) const SIFT_SCAN_INLINE: i32 = 0;
+pub(crate) use crate::abi::consts::MAX_BLOCK_NUMBER;
+pub(crate) use crate::f1::consts::{
+    MAX_HEAP_TUPLES_PER_PAGE, SIFT_COL_DICT_MAX_ENTRY, SIFT_COL_PAD, SIFT_COL_UNIT_MAX_ROWS,
+    SIFT_SCAN_INLINE,
+};
 
-pub(crate) const COLU_MAGIC: u32 = 0x554C_4F43;
-pub(crate) const COLK_MAGIC: u32 = 0x4B4C_4F43;
-pub(crate) const COLK_TABFIRST: u32 = 1u32 << 24;
+pub(crate) use crate::f1::consts::{COLK_MAGIC, COLK_TABFIRST, COLU_MAGIC};
 
-pub(crate) const SIFT_COLENC_CONST: u8 = 0;
-pub(crate) const SIFT_COLENC_FOR: u8 = 1;
-pub(crate) const SIFT_COLENC_PACK: u8 = 2;
-pub(crate) const SIFT_COLENC_CC: u8 = 4;
-pub(crate) const SIFT_COLENC_STRS: u8 = 5;
-pub(crate) const SIFT_COLENC_ISTR: u8 = 6;
+pub(crate) use crate::f1::consts::{
+    SIFT_COLENC_CC, SIFT_COLENC_CONST, SIFT_COLENC_FOR, SIFT_COLENC_ISTR, SIFT_COLENC_PACK,
+    SIFT_COLENC_STRS,
+};
 
-pub(crate) const SIFT_COLC_NULLS: u8 = 0x01;
-pub(crate) const SIFT_COLC_OVF: u8 = 0x02;
-pub(crate) const SIFT_COLC_TAGS: u8 = 0x04;
-pub(crate) const SIFT_COLC_KINDS: u8 = 0x08;
+pub(crate) use crate::f1::consts::{
+    SIFT_COLC_KINDS, SIFT_COLC_NULLS, SIFT_COLC_OVF, SIFT_COLC_TAGS,
+};
 
-pub(crate) const SIFT_COLZ_NOSUM: u32 = 0x01;
-pub(crate) const SIFT_COLZ_NAN: u32 = 0x02;
-pub(crate) const SIFT_COLZ_CONST: u32 = 0x04;
-pub(crate) const SIFT_COLZ_OVERFLOW: u32 = 0x08;
-pub(crate) const SIFT_COLZ_INLINE: u32 = 0x10;
-pub(crate) const SIFT_COLZ_JNULL: u32 = 0x20;
+pub(crate) use crate::f1::consts::{
+    SIFT_COLZ_CONST, SIFT_COLZ_INLINE, SIFT_COLZ_JNULL, SIFT_COLZ_NAN, SIFT_COLZ_NOSUM,
+    SIFT_COLZ_OVERFLOW,
+};
 
 /// C-ABI mirror of `SiftCVals` in `src/col/f1/enc/enc.h`.
 #[repr(C)]

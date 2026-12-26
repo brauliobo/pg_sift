@@ -3,22 +3,16 @@
 use crate::guard::host_try;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
-use sift_abi::col::SIFT_COLK_GROUP;
-use sift_abi::col::SIFT_COLS_F4;
-use sift_abi::col::SIFT_COLS_F8;
-use sift_abi::col::SIFT_COLS_INT;
-use sift_abi::col::SIFT_COLS_STR;
-use sift_abi::col::SIFT_COLTAG_JNULL;
+use sift_abi::col::{
+    SIFT_COLK_GROUP, SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLS_STR, SIFT_COLTAG_JNULL,
+};
 use sift_abi::ffi::CItemPointerData;
 use sift_abi::pg::BLCKSZ;
-use sift_abi::varint::put_varint;
-use sift_abi::varint::zigzag;
+use sift_abi::varint::{put_varint, zigzag};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::am_table_ffi::col_api::{SiftColDef, SiftColSchema};
-use crate::am_table_ffi::f1_dict::SiftColValueC;
 use crate::c_host::sift_host_stringinfo_append;
 use crate::f1::abi::src::SiftDirSnapshotC;
 use crate::f1::abi::ws::col_ovf_bit;
@@ -37,6 +31,8 @@ use crate::f1::wbuf::{
     wbuf_hs, wbuf_rec_flags,
 };
 use crate::ffi_guard;
+use crate::table::col::api::{SiftColDef, SiftColSchema};
+use crate::table::col::dict::SiftColValueC;
 
 #[inline]
 pub(crate) fn corrupt_index(msg: impl Into<String>) -> SiftError {
@@ -447,7 +443,7 @@ pub unsafe extern "C" fn sift_cwbuf_key_leaf(index: *mut c_void) -> c_int {
 pub unsafe extern "C" fn wbuf_new_format(index: *mut c_void) -> u16 {
     // SAFETY: `index` is valid.
     if unsafe { sift_cwbuf_key_leaf(index) } >= 0 {
-        SIFT_COL_FORMAT_WBUFKEY
+        SIFT_COL_FORMAT_WBUFKEY as u16
     } else {
         SIFT_COL_FORMAT_KINDS
     }
@@ -682,7 +678,7 @@ pub unsafe extern "C" fn sift_rs_cwbuf_append(
                 &mut flags,
             )?
         };
-        let key_ptr = if href.format >= SIFT_COL_FORMAT_WBUFKEY {
+        let key_ptr = if href.format >= SIFT_COL_FORMAT_WBUFKEY as u16 {
             &key as *const WbufKeyC
         } else {
             ptr::null()

@@ -1,15 +1,14 @@
 //! Liveness query C-ABI entrypoints (`live2`, `seg_live_*`, `seg_lookup`, `seg_term_*`).
 
 use crate::bm25::status::status_ok;
-use crate::st_try;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::format::SIFT_OFFMASK_WORDS;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
+use crate::bm25::SiftTermInfo;
 use crate::bm25_simd::SiftGrp;
-use crate::flip1_bm25::SiftTermInfo;
 
 use crate::bm25::host::{r3_host_mcxt_create, r3_host_mcxt_current, r3_host_mcxt_delete};
 use crate::bm25::seg_abi::{
@@ -376,7 +375,7 @@ pub unsafe extern "C" fn sift_rs_r3_seg_term_live(
             return SiftStatus::Ok;
         }
         let mut cx: *mut c_void = ptr::null_mut();
-        st_try!(r3_host_mcxt_create(
+        crate::try_status!(r3_host_mcxt_create(
             r3_host_mcxt_current(),
             c"sift term live".as_ptr(),
             true,

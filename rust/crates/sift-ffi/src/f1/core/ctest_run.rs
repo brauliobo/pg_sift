@@ -7,9 +7,7 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_codec::CcChunk;
 use sift_host::SiftError;
 
-use crate::am_table_ffi::f1_dict_order::{sift_cstr_matches, sift_cstrs_contains};
 use crate::c_host::CAbiHost;
-use crate::ffi_guard;
 use crate::f1::core::chunk::{decode_chunk_i64_inner, decode_strs_inner, istr_split_slice};
 use crate::f1::core::ctest::{
     SIFT_COLOP_CONTAINS, SIFT_COLOP_EQ, SIFT_COLOP_GE, SIFT_COLOP_GT, SIFT_COLOP_ICONTAINS,
@@ -22,6 +20,8 @@ use crate::f1::core::{
     SIFT_COLENC_CC, SIFT_COLENC_CONST, SIFT_COLENC_ISTR, SiftCChunkC, bit_test, str_prefix,
     swar_popcount64, words_of,
 };
+use crate::ffi_guard;
+use crate::table::col::dict_order::{sift_cstr_matches, sift_cstrs_contains};
 
 const STRS_PREFIX_MAXIN: c_int = 16;
 const SET_RANGES_MAX: u32 = 8;

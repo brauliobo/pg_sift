@@ -25,8 +25,6 @@ use crate::f2d_storage_ffi::f2_root_scan_ffi::locate_ops::{
 use crate::f2d_storage_ffi::part_vis_ffi::{sift_vis_part_inserts_settled, sift_vis_snap_xmin};
 use crate::ffi_guard;
 use crate::guard::host_try;
-use crate::r3_core_ffi::horizon::{sift_horizon_read_unguard, sift_rs_r3_horizon_read_guard};
-use crate::r3_core_ffi::xid_cache::{sift_xid_cache_init, sift_xid_cache_status};
 use crate::r3_f2_gp_ffi::del_ops_ffi::pend::stamp::{
     sift_r3_pdel_idx_build, sift_r3_pend_del_read_chain,
 };
@@ -40,6 +38,8 @@ use crate::r3_f2_gp_ffi::granule_abi::sift_r3_mcxt_switch;
 use crate::r3_f2_gp_ffi::l0_ffi::stage::stage_exports::{sift_r3_stage_flush, sift_stage_peek};
 use crate::r3_f2_gp_ffi::l0_ffi::stage_del::sift_stage_find_delete;
 use crate::r3_f2_gp_ffi::l0_ffi::{st_dels, st_ndels_mut};
+use crate::sys::crt::horizon::{sift_horizon_read_unguard, sift_rs_r3_horizon_read_guard};
+use crate::sys::crt::xid_cache::{sift_xid_cache_init, sift_xid_cache_status};
 use crate::table::common::{
     INVALID_BLOCK_NUMBER, SIFT_PD_TID_MASK, SNAPSHOT_ANY, SNAPSHOT_DIRTY, SNAPSHOT_MVCC,
 };

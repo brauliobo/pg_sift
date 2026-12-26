@@ -33,16 +33,16 @@ use crate::f1::dml::seg_layout::bulk_refusal_rs;
 use crate::f1::dml::seg_layout::{layout_check_rs, layout_ready_rs};
 use crate::f1::tomb::entry::{sift_tomb_find, sift_tomb_sync};
 use crate::pg::externs::heap_free_minimal_tuple;
-use crate::r3_tbl2_ffi::tbl_am_leaf::{detoast_slot_tuple_rs, slot_values_free_rs, slot_values_rs};
-#[cfg(feature = "testing")]
-use crate::r3_tbl2_ffi::tbl_leaf::{OP_CHECK_REQ, syscat, syscat_ptr, tbl_call};
-use crate::r3_tbl2_ffi::tbl_leaf::{Q_REL_NAME, Q_REL_OID, pfree, tbl_q, tbl_q_cstr};
-use crate::r3_tbl2_ffi::tbl_opts_leaf::f1_opt_bool_rs;
-use crate::r3_tbl2_ffi::{
+use crate::table::am::am_leaf::{detoast_slot_tuple_rs, slot_values_free_rs, slot_values_rs};
+use crate::table::am::opts_leaf::f1_opt_bool_rs;
+use crate::table::am::wal::{sift_tbl_check_publication, sift_tbl_log_change};
+use crate::table::common::{
     R3_ERR_FEATURE_NOT_SUPPORTED, R3_ERR_SERIALIZATION_FAILURE, cstr_str, pg_alloc_in,
     raise_pg_err, tbl_pg_ptr, tbl_pg_val, tbl_pg_void,
 };
-use crate::table_core::am::wal::{sift_tbl_check_publication, sift_tbl_log_change};
+#[cfg(feature = "testing")]
+use crate::table::f2::leaf::{OP_CHECK_REQ, syscat, syscat_ptr, tbl_call};
+use crate::table::f2::leaf::{Q_REL_NAME, Q_REL_OID, pfree, tbl_q, tbl_q_cstr};
 
 use crate::abi::consts::TABLE_INSERT_FROZEN;
 const MIN_XID_ATTNUM: c_int = -2;
@@ -464,7 +464,7 @@ fn insert_one_rs(
         wr_at(sl, scan_off::slot_table_oid(), relid);
     }
     if logical && tok == 0 {
-        unsafe { sift_tbl_log_change(rel, SIFT_TBL_OP_INSERT, mt, ptr::null_mut()) };
+        unsafe { sift_tbl_log_change(rel, SIFT_TBL_OP_INSERT as i32, mt, ptr::null_mut()) };
     }
     if free_mt {
         unsafe { heap_free_minimal_tuple(mt) };
@@ -484,7 +484,7 @@ fn insert_bulk_rs(
         return Ok(false);
     }
     let st = tbl_rel_impl(rel)?;
-    let opts: *const crate::r3_tbl2_ffi::tbl_opts_leaf::SiftTblOptsRs =
+    let opts: *const crate::table::am::opts_leaf::SiftTblOptsRs =
         unsafe { rd_at(st, rel_off::OPTS) };
     if !f1_opt_bool_rs(opts, SIFT_TBL_OPT_BULK_GROUPS) {
         return Ok(false);

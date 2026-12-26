@@ -38,16 +38,16 @@ use crate::f1::dml::vac_exec::maintain_rs;
 use crate::f1::dml::wbuf::sift_rs_f1_tbl_path_zones_key;
 use crate::f1::seg::zone_prune::sift_col_leaf_stats_init;
 use crate::f1::store::types::CSiftSegEntry;
-use crate::r3_core_ffi::errctx_extlock::{sift_errctx_pop, sift_errctx_push_diagnostic};
-use crate::r3_tbl2_ffi::tbl_leaf::{
-    OP_CHECK_REQ, Q_REL_NAME, Q_REL_OID, Q_UTIL_LIST_LEN, Q_UTIL_LIST_NTH_PTR, list_free, syscat,
-    syscat_ptr, tbl_call, tbl_q, tbl_q_cstr,
-};
-use crate::r3_tbl2_ffi::tbl_opts_leaf::f1_opt_str_rs;
-use crate::r3_tbl2_ffi::{
+use crate::sys::crt::errctx_extlock::{sift_errctx_pop, sift_errctx_push_diagnostic};
+use crate::table::am::opts_leaf::f1_opt_str_rs;
+use crate::table::common::{
     R3_ERR_DATATYPE_MISMATCH, R3_ERR_DUPLICATE_COLUMN, R3_ERR_INVALID_PARAM,
     R3_ERR_PROGRAM_LIMIT_EXCEEDED, R3_ERR_UNDEFINED_COLUMN, cstr_str, pg_alloc_in, raise_pg_err,
     tbl_pg_val, tbl_pg_void,
+};
+use crate::table::f2::leaf::{
+    OP_CHECK_REQ, Q_REL_NAME, Q_REL_OID, Q_UTIL_LIST_LEN, Q_UTIL_LIST_NTH_PTR, list_free, syscat,
+    syscat_ptr, tbl_call, tbl_q, tbl_q_cstr,
 };
 
 use crate::abi::consts::{SIFT_CHECK_WHOLE, SIFT_PAGE_DATA_OFFSET};
@@ -56,7 +56,7 @@ pub(crate) use crate::f1::dml::aux_promote::{
     scan_wbuf_page_rows, wbuf_batch_rs,
 };
 
-const ACL_MAINTAIN: u64 = 1 << 14;
+use crate::abi::consts_shared::ACL_MAINTAIN;
 const ACLCHECK_OK: u64 = 0;
 
 thread_local! {
@@ -70,7 +70,7 @@ pub(crate) fn pls_cache_drop(st: *mut c_void) {
 }
 
 #[inline]
-fn st_opts(st: *const c_void) -> *const crate::r3_tbl2_ffi::tbl_opts_leaf::SiftTblOptsRs {
+fn st_opts(st: *const c_void) -> *const crate::table::am::opts_leaf::SiftTblOptsRs {
     unsafe { rd_at(st, rel_off::OPTS) }
 }
 
@@ -238,7 +238,7 @@ pub(crate) fn key_order_check_rs(
         ));
     }
     let key_max =
-        crate::table_core::am::col_opts::opt_limit(c"tbl_key_order_cols", SIFT_TBL_KEY_MAX as i64)
+        crate::table::am::col_opts::opt_limit(c"tbl_key_order_cols", SIFT_TBL_KEY_MAX as i64)
             as usize;
     if n > key_max {
         return Err(raise_pg_err(
@@ -543,16 +543,16 @@ pub unsafe extern "C" fn sift_table_segments_rs(fcinfo: *mut c_void, relid: u32)
                             let _ = f1_stor_b(11, &[s], &[], 0);
                             step?;
                         } else {
-                            let kind_str = if (u32::from(e.flags) & SIFT_TBL_SEG_TOMB) != 0 {
+                            let kind_str = if (u32::from(e.flags) & SIFT_TBL_SEG_TOMB as u32) != 0 {
                                 "tombstones"
-                            } else if u32::from(e.kind) == SIFT_SEG_WBUF_OPEN {
+                            } else if u32::from(e.kind) == SIFT_SEG_WBUF_OPEN as u32 {
                                 "buffer"
                             } else {
                                 "sealed buffer"
                             };
                             v[1] = text_datum(kind_str)?;
                             nl[2..12].fill(true);
-                            if (u32::from(e.flags) & SIFT_TBL_SEG_WBUF) != 0 {
+                            if (u32::from(e.flags) & SIFT_TBL_SEG_WBUF as u32) != 0 {
                                 let mut seg = CSiftTblSeg {
                                     gen_id: e.generation,
                                     hdr: e.header_blk,

@@ -13,10 +13,10 @@ use sift_bm25::posting::postw_logic::{
 };
 
 const SIFT_BLKS_PER_SB: u64 = 16;
-const SIFT_POST_WINDOW: u64 = 8;
-const SIFT_POS_EVERY: u64 = 32;
+pub(crate) const SIFT_POST_WINDOW: u64 = 8;
+use crate::bm25::abi::SIFT_POS_EVERY;
 const SIFT_BMW128_SIZE: u64 = 128;
-const SIFT_LIST_RESTART_STEP: u64 = (SIFT_LIST_BLOCK as u64) * 8;
+pub(crate) const SIFT_LIST_RESTART_STEP: u64 = (SIFT_LIST_BLOCK as u64) * 8;
 
 use crate::bm25::consts::{SIFT_TERM_ALL_TF1, SIFT_TERM_FMT11, SIFT_TERM_POS, SIFT_TERM_SPARSE};
 const SIFT_TERM_BMW128: u8 = 0x20;
@@ -113,7 +113,7 @@ pub unsafe extern "C" fn sift_rs_post_attach_parse(
             } else {
                 4
             };
-            let nck = u64::from(inf.df).div_ceil(SIFT_POS_EVERY);
+            let nck = u64::from(inf.df).div_ceil(SIFT_POS_EVERY as u64);
             if nck * ckpt_sz > inf.pos_len {
                 return 1;
             }

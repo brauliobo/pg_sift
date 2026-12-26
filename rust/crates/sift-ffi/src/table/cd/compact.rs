@@ -34,9 +34,9 @@ use crate::abi::consts::FROZEN_TRANSACTION_ID;
 use crate::abi::consts::SIFT_CDENT_FLAG_LEAF_ADDR;
 #[allow(unused_imports)]
 use crate::abi::consts::SIFT_CDENT_FLAG_SUBXID;
-use crate::table::common::SIFT_COL_DELTA_MAX_REC_BYTES;
-use crate::table::common::SIFT_COL_DELTA_PAGE_ROOM;
-use crate::table::common::SIFT_COL_DELTA_RUN_OUT_BYTES;
+use crate::table::common::{
+    SIFT_COL_DELTA_MAX_REC_BYTES, SIFT_COL_DELTA_PAGE_ROOM, SIFT_COL_DELTA_RUN_OUT_BYTES,
+};
 const FIRST_COMMAND_ID: u32 = 0;
 
 /// C-ABI mirror of `SiftColDeltaEntryHdr` (32 bytes).

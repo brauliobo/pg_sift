@@ -1,8 +1,7 @@
 //! Direct Rust replacement for `src/host_pg/table_f2_aux_pg.c`.
 
 use crate::pg::externs::sift_r3_host_now_us;
-use crate::table::common::CSiftF2ColMap;
-use crate::table::common::sift_tbl_f2_pg_log;
+use crate::table::common::{CSiftF2ColMap, sift_tbl_f2_pg_log};
 #[path = "aux_paths.rs"]
 mod paths;
 pub(crate) use paths::*;
@@ -40,13 +39,13 @@ use crate::f2d_storage_ffi::f2_root_rel_ffi::rel::{sift_f2_def_hint, sift_f2_def
 use crate::ffi_guard;
 use crate::guard::host_try;
 use crate::r3_aex_ffi::sift_host_mcxt_register_cb;
-use crate::r3_core_ffi::sift_r3_host_rel_name;
 use crate::r3_f2_gp_ffi::f2_part_ffi::read::sift_r3_part_read_section;
 use crate::r3_f2_gp_ffi::f2_part_ffi::sift_r3_part_open_desc;
 use crate::r3_f2_gp_ffi::granule_abi::{sift_r3_mcxt_current, sift_r3_mcxt_switch};
 use crate::r3_f2_gp_ffi::l0_ffi::stage_flush::sift_r3_stage_note_uncommitted_layout;
 use crate::r3_f2_pc_ffi::pg_mcxt_delete;
 use crate::r3_f2as_ffi::store_schema_ops::{sift_r3_rs_num64_datum, sift_r3_rs_num64_exc_datum};
+use crate::sys::crt::sift_r3_host_rel_name;
 use crate::sys::root::col::jsonb::{sift_col_shred_leaf, sift_col_shred_nleaves};
 use crate::sys::root::extent::sift_ext_vec_add;
 use crate::table::am::ops_upgrade::{CR3MetaPeek, CR3RowState};
@@ -65,6 +64,7 @@ use crate::table::pg_leaf::{
 };
 use crate::table::row::orch::read_row_state_inner;
 
+use crate::abi::consts::BUFFER_LOCK_SHARE;
 #[allow(unused_imports)]
 use crate::abi::consts::SEC_SCHEMA_DEFAULTS;
 #[allow(unused_imports)]
@@ -73,10 +73,8 @@ use crate::abi::consts::SIFT_DEFAULT_F8;
 use crate::abi::consts::SIFT_DEFAULT_INT;
 #[allow(unused_imports)]
 use crate::abi::consts::SIFT_DEFAULT_STR;
-use crate::table::common::SIFT_DEFAULTS_OK;
-const SIFT_PT_DATA: u8 = 4;
-use crate::abi::consts::BUFFER_LOCK_SHARE;
-use crate::table::common::SIFT_PAGE_HDR_SIZE;
+use crate::abi::consts_shared::SIFT_PT_DATA;
+use crate::table::common::{SIFT_DEFAULTS_OK, SIFT_PAGE_HDR_SIZE};
 
 #[allow(unused_imports)]
 use crate::f2::storage::abi::structs::CSiftColRemap;
@@ -295,7 +293,7 @@ fn fmt_size_pretty(bytes: u64) -> String {
     format!("{} TB", (gb + 512) / 1024)
 }
 
-use crate::r3_core_ffi::crt::runtime_ext::sift_r3_host_pstrdup_in_cur;
+use crate::sys::crt::host::runtime_ext::sift_r3_host_pstrdup_in_cur;
 
 pub(crate) unsafe fn upg_left_as_is_try(
     rel: *mut c_void,

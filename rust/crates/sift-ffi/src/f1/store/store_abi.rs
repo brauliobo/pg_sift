@@ -17,10 +17,10 @@ use crate::f1::store::store_ops::{
     SIFT_DIR_CHAINED_USED, SIFT_FORMAT_MINOR_BASE, SIFT_FORMAT_MINOR_DIRCHAIN,
     SIFT_FORMAT_MINOR_VERS, SIFT_FORMAT_MINOR_WBUFKEY, SIFT_FREELIST_CAP, SIFT_META_BASE_SIZE,
     SIFT_META_FORMAT_SIZE, SIFT_META_OFF_ANALYZER_HASH, SIFT_META_OFF_FL_HEAD, SIFT_META_OFF_FLAGS,
-    SIFT_META_OFF_HWM, SIFT_META_OFF_MAGIC, SIFT_META_OFF_MINOR, SIFT_META_OFF_NDOCS,
-    SIFT_META_OFF_NEXT_GEN, SIFT_META_OFF_SUM_DL, SIFT_META_SIZE, SIFT_SEG_VERS, copy_meta_into,
-    dir_is_chained, dir_ptr, dir_read_rs, dir_reload_rs, dir_used, fl_used, inval_mapping_rs,
-    lock_dir_alone_rs, lock_dir_rs, lock_meta_rs, meta_extended, meta_ptr, meta_update_rs,
+    SIFT_META_OFF_HWM, SIFT_META_OFF_MAGIC, SIFT_META_OFF_MINOR, SIFT_META_OFF_NEXT_GEN,
+    SIFT_META_SIZE, SIFT_SEG_VERS, copy_meta_into, dir_is_chained, dir_ptr, dir_read_rs,
+    dir_reload_rs, dir_used, fl_used, inval_mapping_rs, lock_dir_alone_rs, lock_dir_rs,
+    lock_meta_rs, meta_extended, meta_ptr, meta_update_rs,
 };
 #[allow(unused_imports)]
 use crate::f1::store::store_upd_ops::{dir_update_rs, store_update_rs};
@@ -36,7 +36,7 @@ pub(crate) unsafe fn f1c_init_new_pages_rs(
 ) -> SiftStatus {
     let mut tmpl = vec![0u8; SIFT_BLCKSZ];
     page_init_img(tmpl.as_mut_ptr(), ptype, generation);
-    let mut srcs = [tmpl.as_mut_ptr(); SIFT_ALLOC_MAX_LOCKED];
+    let mut srcs = [tmpl.as_mut_ptr(); SIFT_ALLOC_MAX_LOCKED as usize];
     let cnt = n as usize;
     for i in 0..cnt {
         let (b, _p) =
@@ -210,7 +210,7 @@ pub(crate) unsafe fn f1c_live_rewrite_page_rs(
     let mut wp = ptr::null_mut();
     let mut st = xlog_start(index, &mut xs, err);
     if st.is_ok() {
-        st = xlog_register(&mut xs, buf, GENERIC_XLOG_FULL_IMAGE, &mut wp, err);
+        st = xlog_register(&mut xs, buf, GENERIC_XLOG_FULL_IMAGE as i64, &mut wp, err);
     }
     if st.is_ok() {
         page_init_img(wp, SIFT_PT_LIVE as u16, generation);
@@ -228,11 +228,11 @@ pub(crate) unsafe fn f1c_live_rewrite_page_rs(
 pub(crate) unsafe extern "C" fn f1c_bound_of(
     bounds: *const c_void,
     i: u32,
-) -> *const crate::flip7_core_root::range::SiftBound {
+) -> *const crate::sys::root::range::SiftBound {
     // SAFETY: `bounds` is a contiguous array of `SiftBound`.
     unsafe {
         bounds
-            .cast::<crate::flip7_core_root::range::SiftBound>()
+            .cast::<crate::sys::root::range::SiftBound>()
             .add(i as usize)
     }
 }
@@ -247,7 +247,7 @@ pub(crate) unsafe fn f1c_ref_span_rs(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut bounds = vec![
-        unsafe { core::mem::zeroed::<crate::flip7_core_root::range::SiftBound>() };
+        unsafe { core::mem::zeroed::<crate::sys::root::range::SiftBound>() };
         n.max(1) as usize
     ];
     for i in 0..n as usize {
@@ -371,17 +371,17 @@ pub(crate) unsafe fn f1c_dir_has_page_rs(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut snap = ptr::null_mut();
-    crate::r3_core_ffi::st_try!(dir_read_segs_rs(index, &mut snap, err));
+    crate::try_status!(dir_read_segs_rs(index, &mut snap, err));
     let mut found = false;
     let segs = unsafe { (*snap).segs_slice() };
     for s in segs {
         if s.generation != generation {
             continue;
         }
-        if u32::from(ptype) == SIFT_PT_SEGHEADER {
+        if u32::from(ptype) == SIFT_PT_SEGHEADER as u32 {
             found = s.header_blk == blk;
         } else if s.kind != sift_f1_store::dir_substrate::wire::SiftSegKind::Immutable as u8
-            || (u32::from(ptype) != SIFT_PT_DATA && u32::from(ptype) != SIFT_PT_LIVE)
+            || (u32::from(ptype) != SIFT_PT_DATA as u32 && u32::from(ptype) != SIFT_PT_LIVE)
         {
             found = true;
         } else {
@@ -425,7 +425,7 @@ pub(crate) fn dir_read_segs_rs(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut b = INVALID_BUFFER;
-    crate::r3_core_ffi::st_try!(lock_dir_alone_rs(index, PG_BUF_SHARE as i32, &mut b, err));
+    crate::try_status!(lock_dir_alone_rs(index, PG_BUF_SHARE as i32, &mut b, err));
     let d = unsafe { dir_ptr(buf_page_info(b).page) };
     if unsafe { dir_is_chained(d) } {
         unsafe { UnlockReleaseBuffer(b) };
@@ -464,13 +464,13 @@ pub(crate) unsafe fn f1c_meta_peek_rs(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut nblks = 0u32;
-    crate::r3_core_ffi::st_try!(rel_nblocks(index, &mut nblks, err));
+    crate::try_status!(rel_nblocks(index, &mut nblks, err));
     if rel_info(index).is_partitioned_index || nblks <= SIFT_DIRECTORY_BLKNO {
         unsafe { *written = false };
         return SiftStatus::Ok;
     }
     let mut snap = ptr::null_mut();
-    crate::r3_core_ffi::st_try!(dir_read_rs(index, true, ptr::null(), &mut snap, err));
+    crate::try_status!(dir_read_rs(index, true, ptr::null(), &mut snap, err));
     unsafe {
         *hash = (*snap).meta_u32(SIFT_META_OFF_ANALYZER_HASH);
         *flags = (*snap).meta_u32(SIFT_META_OFF_FLAGS);
@@ -562,7 +562,7 @@ pub(crate) unsafe fn f1c_new_gen_rs(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut mb = INVALID_BUFFER;
-    crate::r3_core_ffi::st_try!(lock_meta_rs(index, PG_BUF_EXCL as i32, &mut mb, err));
+    crate::try_status!(lock_meta_rs(index, PG_BUF_EXCL as i32, &mut mb, err));
     let st = crate::f1::store::host::xlog_edit_one(index, mb, 0, err, |mp| unsafe {
         let p = meta_ptr(mp).add(SIFT_META_OFF_NEXT_GEN).cast::<u64>();
         let cur = ptr::read_unaligned(p);

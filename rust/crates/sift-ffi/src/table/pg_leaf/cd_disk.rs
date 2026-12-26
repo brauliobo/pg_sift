@@ -50,10 +50,6 @@ use crate::f2d_storage_ffi::f2_tail_ffi::prims::{
 };
 use crate::ffi_guard;
 use crate::guard::host_try;
-use crate::r3_core_ffi::CFullTransactionId;
-use crate::r3_core_ffi::memtrack::sift_mem_budget_bytes;
-use crate::r3_core_ffi::part_lock::sift_part_lock_mode_held;
-use crate::r3_core_ffi::xid_cache::{CXidHorizonCache, sift_xid_horizon_status};
 use crate::r3_f2_fm_ffi::col_delta_core::chain::{
     sift_col_delta_batch_free, sift_col_delta_chain_free, sift_col_delta_page_append,
     sift_col_delta_page_init,
@@ -65,6 +61,10 @@ use crate::r3_f2_fm_ffi::fsm_release_guard::sift_fsm_release_quiet;
 use crate::r3_f2_gp_ffi::f2d_rust_hooks::sift_f2d_read_next_fxid;
 use crate::r3_f2_gp_ffi::rowbuf_ffi::CRowBuf;
 use crate::r3_f2_pc_ffi::sift_pg_raise_status;
+use crate::sys::crt::CFullTransactionId;
+use crate::sys::crt::memtrack::sift_mem_budget_bytes;
+use crate::sys::crt::part_lock::sift_part_lock_mode_held;
+use crate::sys::crt::xid_cache::{CXidHorizonCache, sift_xid_horizon_status};
 use crate::table::cd::api::{
     sift_cddir_chain_entries, sift_cddir_cov_format_page_gen, sift_cddir_cov_page_append,
     sift_cddir_cov_promote_entries, sift_cddir_read_entries, sift_cddir_read_entries_cov,
@@ -98,23 +98,18 @@ use crate::table::common::{
 use crate::table::pg_leaf::cd_exec::sift_col_delta_disk_reader;
 use crate::table::pg_leaf::{CSiftF2PgIo, cd_op, sift_f2_pg_rel_info};
 
-use crate::abi::consts::MAX_ALLOC_SIZE;
-use crate::abi::consts::SIFT_BUDGET_MAINT_MEM;
-use crate::table::common::SIFT_CDDIR_CHAIN_MASK;
-use crate::table::common::SIFT_CDPG_CHAIN_MASK;
-use crate::table::common::SIFT_COL_DELTA_PAGE_ROOM;
-use crate::table::common::SIFT_PAGE_HDR_SIZE;
-use crate::table::common::SIFT_PT_COL_DELTA;
-use crate::table::common::SIFT_PT_COL_DELTA_DIR;
-const SIFT_CDDIR_FLAT_PAGES: usize = 4;
-use crate::abi::consts::BUFFER_LOCK_EXCLUSIVE;
-use crate::abi::consts::BUFFER_LOCK_SHARE;
-use crate::abi::consts::EXCLUSIVE_LOCK;
-use crate::abi::consts::SHARE_LOCK;
 #[allow(unused_imports)]
 use crate::abi::consts::SIFT_CDCOL_HAS_TAG;
 use crate::abi::consts::SIFT_CDCOL_IS_NULL;
-use crate::table::common::SIFT_PART_CHANGE;
+use crate::abi::consts::{
+    BUFFER_LOCK_EXCLUSIVE, BUFFER_LOCK_SHARE, EXCLUSIVE_LOCK, MAX_ALLOC_SIZE, SHARE_LOCK,
+    SIFT_BUDGET_MAINT_MEM,
+};
+use crate::abi::consts_shared::SIFT_CDDIR_FLAT_PAGES;
+use crate::table::common::{
+    SIFT_CDDIR_CHAIN_MASK, SIFT_CDPG_CHAIN_MASK, SIFT_COL_DELTA_PAGE_ROOM, SIFT_PAGE_HDR_SIZE,
+    SIFT_PART_CHANGE, SIFT_PT_COL_DELTA, SIFT_PT_COL_DELTA_DIR,
+};
 
 #[repr(C)]
 #[derive(Copy, Clone)]
@@ -360,10 +355,7 @@ pub(crate) unsafe fn cdc_page_recs_begin_try(
         i0: i64::from(idx),
         ..Default::default()
     };
-    let st = unsafe { crate::table::pg_leaf::sift_f2_pg_cd_op_try(3, &mut io, err) };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    crate::try_status!(unsafe { crate::table::pg_leaf::sift_f2_pg_cd_op_try(3, &mut io, err) });
     unsafe {
         sift_rs_cdc_page_recs_extract(
             io.cp1.cast(),

@@ -150,16 +150,14 @@ pub(crate) unsafe fn sift_rs_f1_journal_begin(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
-        // SAFETY: updates visit counter.
-        unsafe { sift_f1lt_visit_journal_phase(0) };
+        sift_f1lt_visit_journal_phase(0);
         // SAFETY: `log` is valid.
         let t = unsafe { log.as_mut() }.ok_or_else(|| invariant_err("null tomb log"))?;
         // SAFETY: allocates walk state in `cx`.
         let w_ptr =
             unsafe { pg_alloc(cx.cast::<HostMemCtx>(), size_of::<CSiftJournalWalk>(), true)? }
                 .cast::<CSiftJournalWalk>();
-        // SAFETY: updates visit counter for `jpages`.
-        unsafe { sift_f1lt_visit_journal_phase(1) };
+        sift_f1lt_visit_journal_phase(1);
         if t.journal_pages.is_null() {
             // SAFETY: allocates 512-slot page cache in `t.cxt`.
             let jp = unsafe {
@@ -176,8 +174,7 @@ pub(crate) unsafe fn sift_rs_f1_journal_begin(
         }
         // SAFETY: `t.journal_pages` is valid.
         let pg = unsafe { &mut *t.journal_pages.cast::<CSiftJournalPages>() };
-        // SAFETY: updates visit counter for dir sync.
-        unsafe { sift_f1lt_visit_journal_phase(2) };
+        sift_f1lt_visit_journal_phase(2);
         if pg.generation != t.generation {
             pg.generation = t.generation;
             pg.dir_blk = t.dir_head;
@@ -194,8 +191,7 @@ pub(crate) unsafe fn sift_rs_f1_journal_begin(
             let mut vis = 0u32;
             let mut tmp_ents = [CPairJournalPageSummaryV1::default(); 150];
             while blk != INVALID_BLOCK_NUMBER {
-                // SAFETY: caller upholds C-ABI pointer and lifetime contracts.
-                host_try(|eb| unsafe { sift_f1lt_check_interrupts_try(eb) })?;
+                host_try(|eb| sift_f1lt_check_interrupts_try(eb))?;
                 vis = vis.saturating_add(1);
                 if vis > 4096 {
                     let mut nblks = 0u32;
@@ -273,8 +269,7 @@ pub(crate) unsafe fn sift_rs_f1_journal_next(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
-        // SAFETY: updates visit counter.
-        unsafe { sift_f1lt_visit_journal_phase(3) };
+        sift_f1lt_visit_journal_phase(3);
         // SAFETY: `walk` and `walk.pages` are valid.
         let w = unsafe { walk.as_mut() }.ok_or_else(|| invariant_err("null journal walk"))?;
         // SAFETY: caller upholds C-ABI pointer and lifetime contracts.
@@ -288,8 +283,7 @@ pub(crate) unsafe fn sift_rs_f1_journal_next(
                 }
                 return Ok(());
             }
-            // SAFETY: caller upholds C-ABI pointer and lifetime contracts.
-            host_try(|eb| unsafe { sift_f1lt_check_interrupts_try(eb) })?;
+            host_try(|eb| sift_f1lt_check_interrupts_try(eb))?;
             w.ordinal = w.ordinal.saturating_add(1);
             let bad_ord = if w.block == INVALID_BLOCK_NUMBER {
                 true
@@ -351,8 +345,7 @@ pub(crate) unsafe fn sift_rs_f1_journal_next(
             {
                 w.remaining -= u64::from(sum.nent);
                 w.block = sum.next;
-                // SAFETY: updates SIFT_TESTING counters.
-                unsafe { sift_f1lt_journal_test_note(0, 0, 1) };
+                sift_f1lt_journal_test_note(0, 0, 1);
                 continue;
             }
             host_try(|eb| {
@@ -381,8 +374,7 @@ pub(crate) unsafe fn sift_rs_f1_journal_next(
             w.remaining -= u64::from(w.read.nent);
             w.block = w.read.next;
             w.pos = 0;
-            // SAFETY: updates SIFT_TESTING counters.
-            unsafe { sift_f1lt_journal_test_note(1, u64::from(w.read.nent), 0) };
+            sift_f1lt_journal_test_note(1, u64::from(w.read.nent), 0);
         }
         let idx = w.pos as usize;
         w.pos += 1;
@@ -529,8 +521,7 @@ pub(crate) unsafe fn sift_rs_f1_lane_bulkdelete(
         // SAFETY: frees `blks_ptr`.
         unsafe { pg_free(blks_ptr.cast()) };
         for blk in blks {
-            // SAFETY: caller upholds C-ABI pointer and lifetime contracts.
-            host_try(|eb| unsafe {
+            host_try(|eb| {
                 sift_f1lt_copy_data_page_try(index, blk, seg.generation, hdrsize, scratch, eb)
             })?;
             let (mut live_page, mut rem_page) = (0i64, 0i64);
@@ -554,8 +545,7 @@ pub(crate) unsafe fn sift_rs_f1_lane_bulkdelete(
             })?;
             total_live += live_page;
             total_removed += rem_page;
-            // SAFETY: caller upholds C-ABI pointer and lifetime contracts.
-            host_try(|eb| unsafe { sift_f1lt_check_interrupts_try(eb) })?;
+            host_try(|eb| sift_f1lt_check_interrupts_try(eb))?;
         }
         // SAFETY: writes outputs.
         unsafe {

@@ -14,9 +14,13 @@ use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_codec::f8_key;
 use sift_host::SiftError;
 
-use crate::am_table_ffi::col_api::{SiftColDef, SiftColSchema};
-use crate::am_table_ffi::f1_dict::SiftColValueC;
-use crate::am_table_ffi::f1_gorder::StringInfoDataC;
+use crate::bm25::SiftSegEntry;
+use crate::col::pg_prim::{
+    sift_cpg_mcxt_create, sift_cpg_mcxt_mem_alloc, sift_cpg_mcxt_mem_alloc_rec,
+    sift_cpg_mcxt_switch, sift_cpg_mem_assert, sift_cpg_palloc, sift_cpg_store_imm_extents,
+    sift_cpg_store_new_gen, sift_cpg_strinfo_init, sift_cpg_wt_release, sift_host_pg_mcxt_delete,
+    sift_host_pg_mcxt_reset,
+};
 use crate::f1::build::ranges::{sift_rs_colb_range_of_key, sift_rs_colb_ranges_isolate};
 use crate::f1::build::run::{
     sift_rs_colb_budget, sift_rs_colb_compact_pick, sift_rs_colb_open_victim,
@@ -32,30 +36,24 @@ use crate::f1::order::sift_rs_colk_write;
 use crate::f1::order::streams::sift_rs_colk_streams;
 use crate::f1::pagg::types::SiftCPaggSpecC;
 use crate::f1::root::am::sift_col_format_minor;
-use crate::f1::root::rowfile_driver_ffi::{
+use crate::f1::root::rowfile::{
     sift_rs_rowfile_create, sift_rs_rowfile_get, sift_rs_rowfile_put, sift_rs_rowfile_seal,
 };
 use crate::f1::seg::SiftColSegmentC;
-use crate::f1::seg::seg_core_ffi::{sift_rs_cseg_close, sift_rs_cseg_open};
+use crate::f1::seg::seg_core_exports::{sift_rs_cseg_close, sift_rs_cseg_open};
 use crate::f1::seg_write::finish::sift_rs_colw_finish;
 use crate::f1::seg_write::types::{ColSegWriter, sift_colw_full, sift_colw_set_index_rows};
 use crate::f1::seg_write::{
     sift_rs_colw_set_arrival, sift_rs_colw_set_keyed, sift_rs_colw_set_preagg,
 };
 use crate::ffi_guard;
-use crate::flip1_bm25::SiftSegEntry;
-use crate::flip7_core_root::extent::SiftExtent;
 use crate::guard::host_try;
-use crate::r3_col_ffi::pg_prim::{
-    sift_cpg_mcxt_create, sift_cpg_mcxt_mem_alloc, sift_cpg_mcxt_mem_alloc_rec,
-    sift_cpg_mcxt_switch, sift_cpg_mem_assert, sift_cpg_palloc, sift_cpg_store_imm_extents,
-    sift_cpg_store_new_gen, sift_cpg_strinfo_init, sift_cpg_wt_release, sift_host_pg_mcxt_delete,
-    sift_host_pg_mcxt_reset,
-};
+use crate::sys::root::extent::SiftExtent;
+use crate::table::col::api::{SiftColDef, SiftColSchema};
+use crate::table::col::dict::SiftColValueC;
+use crate::table::col::gorder::StringInfoDataC;
 
-use crate::f1::consts::SIFT_ROWFILE_BLOCK_MAX;
-use crate::f1::consts::SIFT_ROWFILE_BLOCK_MIN;
-use crate::f1::consts::SIFT_ROWS_MEMORY;
+use crate::f1::consts::{SIFT_ROWFILE_BLOCK_MAX, SIFT_ROWFILE_BLOCK_MIN, SIFT_ROWS_MEMORY};
 const SIFT_BLKSZ: u64 = 8192;
 
 #[cfg(feature = "testing")]
@@ -857,19 +855,6 @@ pub(crate) unsafe fn open_take_inner(
     }
     host_try(|eb| unsafe { sift_cpg_mem_assert(c"col_build_open".as_ptr(), o.pcx, b1, eb) })?;
     Ok(())
-}
-
-/// Rust implementation of `colb_open_take`.
-///
-/// # Safety
-/// All pointers must be valid.
-pub(crate) unsafe fn sift_rs_colb_open_take(
-    env: *const BuildWriterEnvC,
-    o: *mut ColOpenRs,
-    row: *const SiftColRowC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, { unsafe { open_take_inner(&*env, &mut *o, row) } })
 }
 
 /// Rust implementation of `colb_open_take_held`.

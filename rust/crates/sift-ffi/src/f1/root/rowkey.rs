@@ -410,8 +410,8 @@ pub(crate) unsafe fn sift_rs_col_repack_origin(
         } else {
             b"table_"
         };
-        let nspname = unsafe { cstr_bytes(meta.nspname) };
-        let name = unsafe { cstr_bytes(meta.name) };
+        let nspname = cstr_bytes(meta.nspname);
+        let name = cstr_bytes(meta.name);
         let oid = if nspname == b"repack" {
             name.strip_prefix(prefix)
                 .and_then(parse_u32_decimal)

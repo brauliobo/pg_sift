@@ -2,12 +2,9 @@
 
 use crate::guard::host_try;
 use core::ffi::{c_char, c_int};
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 use sift_abi::align::align8;
-use sift_abi::col::SIFT_COLS_STR;
-use sift_abi::col::SIFT_COLT_INTERVAL;
-use sift_abi::col::SIFT_COLT_NUMERIC;
+use sift_abi::col::{SIFT_COLS_STR, SIFT_COLT_INTERVAL, SIFT_COLT_NUMERIC};
 
 use sift_f1_col::wide_num::{
     IMG_DIGITS_MAX, encode_image_numeric_digits, encode_nan_numeric, encode_w128_numeric,
@@ -15,7 +12,6 @@ use sift_f1_col::wide_num::{
 };
 use sift_host::SiftError;
 
-use crate::am_table_ffi::col_api::SiftColDef;
 use crate::f1::abi::ws::{
     SIFT_COL_W128_TEXT, SIFT_NIMG_TEXT_MAX, SiftColVecC, SiftSrcWideC, r3_a_lanes_interval_try,
     r3_a_numimg_digits, r3_a_numimg_to_text, r3_a_text_numeric_try, r3_a_w128_to_decimal,
@@ -23,8 +19,8 @@ use crate::f1::abi::ws::{
 };
 use crate::f1::common::corrupt_data_err;
 use crate::f1::common::pg_alloc_aligned as pg_alloc;
-use crate::f1::common::pg_free;
-use crate::f1::common::pg_realloc;
+use crate::f1::common::{pg_free, pg_realloc};
+use crate::table::col::api::SiftColDef;
 
 const INTERVAL_BYTES: usize = 16;
 

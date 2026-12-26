@@ -4,6 +4,7 @@ use core::ffi::{c_int, c_void};
 use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_host::SiftError;
 
+use crate::bm25::SiftQuery;
 use crate::bm25::eval_abi::CSiftPageMatch;
 use crate::bm25::pg_a::host_a::{
     Bm25aIndexInfo, Bm25aScanKey, bm25a_am_bitmap_setup_try, bm25a_am_bitmap_teardown,
@@ -15,7 +16,6 @@ use crate::bm25::pg_a::host_a::{
     bm25a_rs_owned_drop, bm25a_table_close, bm25a_table_open_try, bm25a_vis_nblocks_try,
 };
 use crate::bm25::pg_a::{pg_call, pg_ereport, unpack_tid, with_mcxt};
-use crate::bm25_engine::SiftQuery;
 use crate::guard::host_try;
 
 use crate::bm25::consts::ERR_FEATURE_NOT_SUPPORTED;

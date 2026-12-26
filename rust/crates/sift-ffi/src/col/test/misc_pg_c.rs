@@ -6,6 +6,7 @@ use core::ptr;
 
 use sift_host::SiftError;
 
+use crate::bm25::SiftSegEntry;
 use crate::col::gran::host::gran_q;
 use crate::col::pg_prim::{
     CpgCall, cpg_call, sift_cpg_arg_bool, sift_cpg_arg_i32, sift_cpg_arg_i64, sift_cpg_arg_isnull,
@@ -27,16 +28,15 @@ use crate::col::test::misc_pg::{
     wbuf_test_schema_ptr,
 };
 use crate::col::test::shred::{sift_rs_test_dyn_jsonb_roundtrip, sift_rs_test_shred_count_vals};
+use crate::f1::abi::ws::SiftColUnitC;
+use crate::f1::core::order_bound::sift_colk_cut_near;
+use crate::f1::maint::ops::sift_rs_col_adopt_partitions;
+use crate::f1::root::rel_cache_api::{col_leaf_fold_check_impl, col_pre_stats_impl};
+use crate::f1::scan::unit::seg::sift_col_unit_stored;
+use crate::f1::seg::seg_core_exports::{sift_rs_cseg_close, sift_rs_cseg_open};
+use crate::f1::wbuf::core_wbuf::sift_cwbuf_key_leaf;
 use crate::f2_part_l0_ffi::cfilt_types::SIFT_CFSTAT_COUNT;
-use crate::flip1_bm25::SiftSegEntry;
-use crate::flip2_f1::order_bound::sift_colk_cut_near;
 use crate::guard::host_try;
-use crate::r3_f1_bm_ffi::maint::ops::sift_rs_col_adopt_partitions;
-use crate::r3_f1_bm_ffi::root::rel_cache_ffi::{col_leaf_fold_check_impl, col_pre_stats_impl};
-use crate::r3_f1_bm_ffi::seg::seg_core_ffi::{sift_rs_cseg_close, sift_rs_cseg_open};
-use crate::r3_f1_ws_ffi::abi::SiftColUnitC;
-use crate::r3_f1_ws_ffi::scan::unit::seg::sift_col_unit_stored;
-use crate::r3_f1_ws_ffi::wbuf::core_wbuf::sift_cwbuf_key_leaf;
 use crate::sys::runtime::cpu_api::{sift_cpu, sift_simd_level_name};
 
 pub(super) fn run_store_alloc_cache(
@@ -115,8 +115,7 @@ pub(super) fn run_store_alloc_cache(
                     host_try(|eb| unsafe { sift_cpg_rel_open(oid, ACCESS_SHARE, &mut idx, eb) })?;
                     let n = unsafe { sift_cpg_arg_i32(fcinfo, 1) };
                     for _ in 0..n {
-                        let _ =
-                            unsafe { crate::r3_f1_bm_ffi::root::rowkey::sift_col_track_on(idx) };
+                        let _ = unsafe { crate::f1::root::rowkey::sift_col_track_on(idx) };
                     }
                     unsafe { sift_cpg_rel_close(idx, ACCESS_SHARE) };
                 } else {
@@ -125,12 +124,10 @@ pub(super) fn run_store_alloc_cache(
                     let n = unsafe { sift_cpg_arg_i32(fcinfo, 2) };
                     let opt = unsafe { CStr::from_ptr(opt_p) }.to_str().unwrap_or("");
                     let f: unsafe extern "C" fn(*const c_char) -> *const c_char = match opt {
-                        "preagg" => crate::flip2_f1::pagg_opt_parse::sift_cpagg_syntax,
-                        "rollup_leaves" => {
-                            crate::flip2_f1::pagg_opt_parse::sift_cpagg_rollup_syntax
-                        }
+                        "preagg" => crate::f1::pagg::opt_parse::sift_cpagg_syntax,
+                        "rollup_leaves" => crate::f1::pagg::opt_parse::sift_cpagg_rollup_syntax,
                         "calendar_columns" => {
-                            crate::flip2_f1::pagg_opt_parse::sift_cpagg_calendar_syntax
+                            crate::f1::pagg::opt_parse::sift_cpagg_calendar_syntax
                         }
                         _ => {
                             crate::col::common::raise_col_err(
@@ -164,7 +161,7 @@ pub(super) fn run_store_alloc_cache(
             let db = crate::sys::root::col::dictcache_api::sift_cdict_cache_bytes();
             let mut tb: usize = 0;
             host_try(|eb| unsafe {
-                crate::r3_core_ffi::cachebudget_evict::sift_rs_r3_cache_total_bytes(&mut tb, eb)
+                crate::sys::crt::cachebudget_evict::sift_rs_r3_cache_total_bytes(&mut tb, eb)
             })?;
             let st = unsafe { sift_cdict_cache_stats };
             if unsafe { sift_cpg_arg_bool(fcinfo, 0) } {
@@ -811,7 +808,7 @@ pub(crate) fn dispatch_extra_test(
             })?;
             Ok(out)
         }
-        143 => Ok(crate::tbc_rest_ffi::col_am_rest::sift_rs_ioss_pending_len() as u32 as usize),
+        143 => Ok(crate::sys::shm::col_am_rest::sift_rs_ioss_pending_len() as u32 as usize),
         _ => Ok(0),
     }
 }

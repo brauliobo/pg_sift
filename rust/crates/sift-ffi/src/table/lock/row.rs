@@ -30,7 +30,7 @@ const LOCK_TUPLE_KEY_SHARE: c_int = 0;
 const LOCK_WAIT_ERROR: c_int = 2;
 
 use crate::table::common::TUPLE_LOCK_FLAG_LOCK_UPDATE_IN_PROGRESS;
-const TUPLE_LOCK_FLAG_FIND_LAST_VERSION: u8 = 1 << 1;
+pub(crate) const TUPLE_LOCK_FLAG_FIND_LAST_VERSION: u8 = 1 << 1;
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]

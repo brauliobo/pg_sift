@@ -638,10 +638,7 @@ pub(crate) unsafe fn col_shred_create_try(
         Err(s) => return s,
     };
     let mut a = ptr::null_mut();
-    let st = unsafe { col_shred_create_for_try(mcxt, desc, natts, dup, &mut a, eb) };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    crate::try_status!(unsafe { col_shred_create_for_try(mcxt, desc, natts, dup, &mut a, eb) });
     unsafe {
         sift_rs_col_shred_add_present(a, present);
         *out = a;

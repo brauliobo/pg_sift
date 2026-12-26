@@ -6,19 +6,16 @@ use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::am_table_ffi::col_api::{SIFT_COLS_INT, SIFT_COLS_STR};
 use crate::f1::abi::bm::{
     LstHeaderC, SIFT_COL_FORMAT_MINMAX, SIFT_COL_FORMAT_ROWS, SIFT_COL_MAX_COLS, ZoneArraysC,
 };
-use crate::f1::core::SIFT_COLZ_INLINE;
-use crate::f1::core::SIFT_COLZ_OVERFLOW;
-use crate::f1::core::SiftCZoneC;
 use crate::f1::core::ctest::{
     SIFT_CT_ISNULL, SIFT_CT_LUT, SIFT_CT_NONE, SIFT_CT_NONNULL, SIFT_CT_NOTNULL, SIFT_CT_NRANGE,
     SIFT_CT_NSET, SIFT_CT_RANGE, SIFT_CT_SET, SIFT_CT_STRS, SiftCTestC, sift_ctest_zone,
 };
 use crate::f1::core::f1_limit;
 use crate::f1::core::store_card::SiftColZonesC;
+use crate::f1::core::{SIFT_COLZ_INLINE, SIFT_COLZ_OVERFLOW, SiftCZoneC};
 use crate::f1::pagg::read::sift_cpagg_census;
 use crate::f1::pagg::types::{SIFT_PAGG_ROLLUP_TUPLES, SiftCPaggCensusC, SiftCPaggSpecC};
 use crate::f1::seg::gorder_sub::{seg_gord_dirent_impl, seg_gord_leaf_impl};
@@ -31,8 +28,9 @@ use crate::f1::seg::{
     SIFT_COL_ZONE_SAMPLE, SiftColLeafStatsC, SiftColSegmentC, sift_r3_colk_zone_notnull,
     sift_r3_colk_zone_range, sift_r3_colk_zone_set, sift_r3_cseg_cube, sift_r3_cseg_ecube,
 };
+use crate::table::col::api::{SIFT_COLS_INT, SIFT_COLS_STR};
 
-const PAGG_ECUBE_MINOR: i32 = 4;
+pub(crate) const PAGG_ECUBE_MINOR: i32 = 4;
 
 /// FFI entrypoint for `sift_cseg_gorder_chunks`.
 ///

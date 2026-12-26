@@ -4,8 +4,7 @@
 
 use crate::guard::opt_slice;
 use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_bm25::analyze::{Analyzer, Token, utf8_decode};

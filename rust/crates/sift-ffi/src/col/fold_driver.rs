@@ -12,14 +12,14 @@ use crate::agg_exec_f2_ffi::{CSiftBatchSel, CSiftVec};
 use crate::col::pg_prim::{CpgCall, cpg_call};
 use crate::ffi_guard;
 use crate::guard::host_try;
-use crate::r3_core_ffi::host_cb::PgOpCb;
-use crate::r3_core_ffi::src_fold_ffi::{
+use crate::r3_f2_pc_ffi::{pg_rs_call, pg_rs_call_out};
+use crate::sys::crt::host_cb::PgOpCb;
+use crate::sys::crt::src_fold::{
     sift_rs_srcfold_any_gated, sift_rs_srcfold_begin_batch, sift_rs_srcfold_get_raise,
     sift_rs_srcfold_load_vecs, sift_rs_srcfold_merge_gran, sift_rs_srcfold_reset_seen,
     sift_rs_srcfold_set_flags, sift_rs_srcfold_state_drop, sift_rs_srcfold_state_new,
     sift_rs_srcfold_take_raises,
 };
-use crate::r3_f2_pc_ffi::{pg_rs_call, pg_rs_call_out};
 use crate::sys::root::col::source_fold::sift_rs_srcfold_and_gate;
 
 unsafe extern "C" {
@@ -367,10 +367,7 @@ pub unsafe extern "C" fn sift_srcfold_drain(f: *mut c_void, src: *mut c_void) {
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
             let mut c = CpgCall::default().p(0, f).p(1, src);
-            let st = sift_cpg_fold_op(19, &mut c, eb);
-            if st != SiftStatus::Ok {
-                return st;
-            }
+            crate::try_status!(sift_cpg_fold_op(19, &mut c, eb));
             srcfold_drain_driver(f, src, eb)
         })
     }

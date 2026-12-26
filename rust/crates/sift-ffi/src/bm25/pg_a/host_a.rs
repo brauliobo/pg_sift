@@ -11,7 +11,7 @@ use crate::bm25::host::{
     r3_host_mcxt_delete, r3_host_mcxt_reset, r3_host_mcxt_switch, r3_host_mem_sample,
     r3_host_pfree, r3_host_repalloc,
 };
-use crate::bm25_engine::{SiftAnalyzerConfig, SiftQuery, SiftTermFreq};
+use crate::bm25::{SiftAnalyzerConfig, SiftQuery, SiftTermFreq};
 
 pub(crate) use crate::bm25::pg_a::host_doc::*;
 pub(crate) use crate::bm25::pg_a::host_funcs::*;
@@ -341,7 +341,7 @@ pub(crate) unsafe fn bm25a_work_mem_kb() -> c_int {
     unsafe { work_mem }
 }
 pub(crate) unsafe fn bm25a_budget_bytes(cls: c_int, npart: c_int, nops: c_int) -> usize {
-    crate::r3_core_ffi::memtrack::sift_mem_budget_bytes(cls, npart, nops)
+    crate::sys::crt::memtrack::sift_mem_budget_bytes(cls, npart, nops)
 }
 pub(crate) unsafe fn bm25a_budget_check_try(
     bytes: usize,
@@ -555,7 +555,7 @@ pub(crate) unsafe fn bm25a_analyzer_cfg_lookup_try(
 ) -> SiftStatus {
     unsafe {
         crate::bm25::pg_a::guarded_status(err, || {
-            crate::r3_core_ffi::crt::sql_misc::sift_analyzer_config_lookup_index(
+            crate::sys::crt::host::sql_misc::sift_analyzer_config_lookup_index(
                 indexoid,
                 cfg.cast(),
             );
@@ -570,7 +570,7 @@ pub(crate) unsafe fn bm25a_analyzer_create_try(
 ) -> SiftStatus {
     unsafe {
         crate::bm25::pg_a::guarded_status(err, || {
-            *out = crate::bm25_engine::analyze_api::sift_analyzer_create(cfg, cx).cast();
+            *out = crate::bm25::analyze_api::sift_analyzer_create(cfg, cx).cast();
         })
     }
 }
@@ -585,7 +585,7 @@ pub(crate) unsafe fn bm25a_analyze_doc_try(
 ) -> SiftStatus {
     unsafe {
         crate::bm25::pg_a::guarded_status(err, || {
-            *nterms_out = crate::bm25_engine::analyze_api::sift_analyze_doc(
+            *nterms_out = crate::bm25::analyze_api::sift_analyze_doc(
                 an.cast(),
                 text.cast(),
                 len,
@@ -846,8 +846,8 @@ pub(crate) unsafe fn bm25a_ts_dict_lexize_try(
     unsafe { bm25a_leaf_sys(67, &mut a, err) }
 }
 pub(crate) unsafe fn bm25a_ts_cache_room(bytes: usize) -> bool {
-    unsafe { crate::r3_core_ffi::crt::cache_prog::sift_cache_room(bytes) }
+    unsafe { crate::sys::crt::host::cache_prog::sift_cache_room(bytes) }
 }
 pub(crate) unsafe fn bm25a_ts_cache_tick() -> u64 {
-    crate::r3_core_ffi::cachebudget_evict::sift_cache_tick()
+    crate::sys::crt::cachebudget_evict::sift_cache_tick()
 }

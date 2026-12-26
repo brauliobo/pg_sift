@@ -38,16 +38,13 @@ use crate::f1::scan::source::ops::sift_col_heap_sbs;
 use crate::f1::store::types::CSiftSegEntry;
 use crate::f1::store_ops::sel::sift_srcsel_rows_left;
 use crate::f1::tomb::entry::{sift_tomb_sync, sift_tomb_sync_at};
-use crate::flip7_core_root::col_types::sift_col_def_typid;
-use crate::r3_tbl2_ffi::tbl_leaf::{Q_REL_OID, pfree, syscat_ptr, tbl_q};
-use crate::r3_tbl2_ffi::{
+use crate::sys::root::col::types::sift_col_def_typid;
+use crate::table::common::{
     R3_ERR_INTERNAL, cstr_str, pg_alloc_in, raise_pg_err, tbl_pg_ptr, tbl_pg_val, tbl_pg_void,
 };
+use crate::table::f2::leaf::{Q_REL_OID, pfree, syscat_ptr, tbl_q};
 
-use crate::f1::consts::CASHOID;
-use crate::f1::consts::SCL_SCALAR;
-use crate::f1::consts::SCV_F64;
-use crate::f1::consts::SIFT_SRCZONE_MAX;
+use crate::f1::consts::{CASHOID, SCL_SCALAR, SCV_F64, SIFT_SRCZONE_MAX};
 const SIFT_COL_PRED_SIZE: usize = 32;
 
 #[repr(C)]

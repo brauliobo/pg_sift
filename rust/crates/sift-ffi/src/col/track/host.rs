@@ -403,10 +403,7 @@ pub(crate) unsafe fn sift_r3_th_depend_index(
     c.i[1] = if legacy { b'a' as i64 } else { b'n' as i64 };
     c.b[1] = !legacy;
     c.b[2] = legacy;
-    let st = unsafe { crate::col::ks_host::sift_cm_ks_op_pub(16, &mut c, err) };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    crate::try_status!(unsafe { crate::col::ks_host::sift_cm_ks_op_pub(16, &mut c, err) });
     let arr = c.p[0].cast::<u32>();
     let n = c.i[2] as usize;
     for i in 0..n {
@@ -520,10 +517,7 @@ pub(crate) unsafe fn sift_r3_th_ric_find_origin(
     if register_cleanup {
         let mut rc = CpgCall::default();
         rc.i[0] = 2;
-        let st = unsafe { th_op(16, &mut rc, err) };
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        crate::try_status!(unsafe { th_op(16, &mut rc, err) });
     }
     unsafe { *origin_out = origin };
     SiftStatus::Ok

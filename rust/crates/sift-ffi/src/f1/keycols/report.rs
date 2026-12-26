@@ -6,7 +6,7 @@ use core::ptr;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::am_table_ffi::f1_setsum::sift_cset_pres_leaf_ok;
+use crate::bm25::SiftSegEntry;
 use crate::f1::abi::bm::{
     SIFT_COL_FORMAT_PRESENCE, SIFT_COL_MAX_COLS, SIFT_SEG_IMMUTABLE, SIFT_SEG_SCOPE,
     sift_r3_mcxt_create, sift_r3_mcxt_current, sift_r3_mcxt_delete, sift_r3_mcxt_reset,
@@ -21,10 +21,10 @@ use crate::f1::keycols::{
 use crate::f1::pagg::types::{SiftCPaggCensusC, SiftCPaggSpecC};
 use crate::f1::seg::prune::sift_rs_cseg_pre_census;
 use crate::f1::seg::seg_core::{cseg_close_impl, cseg_open_impl, sift_r3_dir_segs};
-use crate::f1::seg::seg_core_ffi::sift_rs_col_dir_read;
+use crate::f1::seg::seg_core_exports::sift_rs_col_dir_read;
 use crate::f1::seg::sets::cseg_set_impl;
-use crate::f1::seg::sets_ffi::sift_rs_cseg_set_kinds;
-use crate::flip1_bm25::SiftSegEntry;
+use crate::f1::seg::sets_exports::sift_rs_cseg_set_kinds;
+use crate::table::col::setsum::sift_cset_pres_leaf_ok;
 
 unsafe fn try_lock_for_report(index: *mut c_void) -> Result<bool, SiftError> {
     if sift_col_format_minor.load(core::sync::atomic::Ordering::Relaxed)

@@ -13,10 +13,6 @@ use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::am_table_ffi::col_api::{SIFT_COLS_INT, SiftColDef, SiftColSchema};
-use crate::am_table_ffi::f1_gorder_meta::sift_cgord_leaf_time;
-use crate::am_table_ffi::f1_setsum::{sift_cset_leaf_ok, sift_cset_pres_leaf_ok};
-use crate::am_table_ffi::host_helpers::host_alloc;
 use crate::f1::abi::bm::{SIFT_COL_FORMAT_PRESENCE, sift_r3_mcxt_current};
 use crate::f1::common::check_host_st;
 use crate::f1::keycols::gorder_point::{
@@ -24,14 +20,17 @@ use crate::f1::keycols::gorder_point::{
     SCOPE_KEY_RATIO, arrays_open, auto_gorder_impl, auto_point_impl,
 };
 use crate::f1::pagg::types::SiftCPaggSpecC;
+use crate::table::col::api::{SIFT_COLS_INT, SiftColDef, SiftColSchema};
+use crate::table::col::gorder_meta::sift_cgord_leaf_time;
+use crate::table::col::setsum::{sift_cset_leaf_ok, sift_cset_pres_leaf_ok};
+use crate::table::host_helpers::host_alloc;
 
 pub(crate) const SIFT_COL_AUTO_ADD_PCT: u64 = 40;
 pub(crate) const SIFT_COL_AUTO_KEEP_PCT: u64 = 50;
 pub(crate) const SIFT_SHRED_MAX_SPEC_BYTES: usize = 64 * 1024;
-pub(crate) use crate::table::col::setsum::SIFT_CSET_BLOOM;
-pub(crate) use crate::table::col::setsum::SIFT_CSET_PLIST;
-pub(crate) use crate::table::col::setsum::SIFT_CSET_PRES;
-pub(crate) use crate::table::col::setsum::SIFT_CSET_RUNS;
+pub(crate) use crate::table::col::setsum::{
+    SIFT_CSET_BLOOM, SIFT_CSET_PLIST, SIFT_CSET_PRES, SIFT_CSET_RUNS,
+};
 
 /// Snapshot of index column metadata queried from PG relcache.
 #[repr(C)]
@@ -163,8 +162,7 @@ pub(crate) unsafe fn point_key_impl(
     }
     // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_kc_attr_type`.
     let ty = unsafe { sift_r3_kc_attr_type(index, d.attno) };
-    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_kc_is_time_oid`.
-    if unsafe { sift_r3_kc_is_time_oid(ty) } || !unsafe { sift_cset_leaf_ok(schema, d) } {
+    if sift_r3_kc_is_time_oid(ty) || !unsafe { sift_cset_leaf_ok(schema, d) } {
         return Ok(None);
     }
     // SAFETY: Caller guarantees valid pointers and ABI preconditions for `cstr_to_str`, `sift_r3_kc_leaf_name`.
@@ -453,33 +451,6 @@ pub unsafe extern "C" fn sift_col_list_has(list: *const c_char, name: *const c_c
     list_has_str(unsafe { cstr_to_str(list) }, unsafe { cstr_to_str(name) })
 }
 
-/// FFI entrypoint for `sift_col_leaf_unique`.
-///
-/// # Safety
-/// All pointers must be valid.
-pub unsafe extern "C" fn sift_rs_col_leaf_unique(
-    heap: *mut c_void,
-    index: *mut c_void,
-    d: *const SiftColDef,
-    out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_kc_heap_attno`.
-        let hatt = unsafe { sift_r3_kc_heap_attno(index, d) };
-        let mut uniq = false;
-        if hatt != 0 {
-            crate::guard::host_try(|eb| {
-                // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_kc_is_unique`.
-                unsafe { sift_r3_kc_is_unique(heap, hatt, &mut uniq, eb) }
-            })?;
-        }
-        // SAFETY: `out` is valid and within bounds per caller contract.
-        unsafe { *out = uniq };
-        Ok(())
-    })
-}
-
 /// FFI entrypoint for `sift_col_key_attr`.
 ///
 /// # Safety
@@ -496,27 +467,6 @@ pub unsafe extern "C" fn sift_rs_col_key_attr(
     crate::ffi_guard!(err, {
         // SAFETY: Caller guarantees valid pointers and ABI preconditions for `key_attr_impl`.
         let ok = unsafe { key_attr_impl(heap, hatt, schema, &*d)? };
-        // SAFETY: `out` is valid and within bounds per caller contract.
-        unsafe { *out = ok };
-        Ok(())
-    })
-}
-
-/// FFI entrypoint for `sift_col_key_shaped`.
-///
-/// # Safety
-/// All pointers must be valid.
-pub unsafe extern "C" fn sift_rs_col_key_shaped(
-    heap: *mut c_void,
-    index: *mut c_void,
-    schema: *const SiftColSchema,
-    d: *const SiftColDef,
-    out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `key_shaped_impl`.
-        let ok = unsafe { key_shaped_impl(heap, index, schema, &*d)? };
         // SAFETY: `out` is valid and within bounds per caller contract.
         unsafe { *out = ok };
         Ok(())

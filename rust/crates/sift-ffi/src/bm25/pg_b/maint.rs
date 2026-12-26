@@ -16,6 +16,7 @@ use super::step::{claim, merge_next, promote_next, unclaim};
 use super::wbuf::wbuf_seal;
 use super::wbuf_open::wbuf_summary;
 use super::{Bm25PgCall, pg_op};
+use crate::bm25::SiftSegEntry;
 use crate::bm25::host_ops::io_ops::{
     r3_host_bulkdelete_stats_add, r3_host_dir_segs, r3_seg_maint_budget,
 };
@@ -26,11 +27,10 @@ use crate::bm25::liveness::{sift_rs_r3_seg_bulkdelete, sift_rs_r3_seg_refresh_de
 use crate::bm25::livestream::sift_rs_r3_seg_live_stats;
 use crate::bm25::seg_abi::{CSiftScoreRef, CSiftSegment};
 use crate::bm25::segment::sift_seg_close;
-use crate::flip1_bm25::SiftSegEntry;
 use crate::guard::{host_try, opt_slice};
 
 pub(crate) use crate::abi::consts::SIFT_STEP_DONE;
-pub(crate) const SIFT_STEP_IDLE: i32 = 0;
+pub(crate) use crate::bm25::consts::SIFT_STEP_IDLE;
 pub(crate) const SIFT_STEP_FAILED: i32 = 2;
 pub(crate) const SIFT_STEP_BUSY: i32 = 3;
 
@@ -42,9 +42,9 @@ pub(crate) const SIFT_GOAL_VACUUM: i32 = 2;
 use crate::bm25::consts::{
     MAX_MERGE_FANIN, MAX_RANGES, RANGES_PER_PARTICIPANT, SIFT_SEG_DIRTY, SIFT_SEG_WBUF_OPEN,
 };
-const SIFT_JOB_PROMOTE: i32 = 1;
+pub(crate) const SIFT_JOB_PROMOTE: i32 = 1;
 const SIFT_WK_BM25_MAINT: i32 = 0;
-const SIFT_WK_BM25_READ_PROMOTE: i32 = 1;
+use crate::sys::maint::SIFT_WK_BM25_READ_PROMOTE;
 const WBUF_WALK_PRICE: f64 = 250.0;
 const WBUF_PROMOTE_PRICE: f64 = 55000.0;
 const WBUF_PROMOTE_HALF: f64 = 0.5;
@@ -295,7 +295,7 @@ pub(crate) fn worker_main(main_arg: u64, promote: bool) -> Result<(), SiftError>
         c.i[1] = i64::from(if promote {
             SIFT_WK_BM25_READ_PROMOTE
         } else {
-            SIFT_WK_BM25_MAINT
+            SIFT_WK_BM25_MAINT as u32
         });
     })?;
     if !conn.b[0] {

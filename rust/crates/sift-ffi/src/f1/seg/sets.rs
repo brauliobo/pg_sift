@@ -8,32 +8,29 @@ use core::ptr;
 use sift_abi::SiftErrBuf;
 use sift_host::SiftError;
 
-use crate::am_table_ffi::col_api::{SiftColDef, SiftColSchema};
-use crate::am_table_ffi::f1_runs::{SiftCRunC, sift_crun_head, sift_crun_leaf_ok};
-use crate::am_table_ffi::f1_setsum::{SiftCSetC, sift_cset_leaf_ok};
-use crate::am_table_ffi::f1_setsum_query::{
-    sift_cset_may_hold, sift_cset_members, sift_cset_open, sift_cset_span,
-};
-use crate::am_table_ffi::host_helpers::host_alloc;
 use crate::f1::abi::bm::{
     HLL_MAGIC, RUNS_IDENT, RUNS_MAGIC, RUNS_ORD, SETS_BLOOM, SETS_EXACT, SETS_MAGIC, SETS_PRES,
     SIFT_COL_FORMAT_HLL, SIFT_COL_FORMAT_KTAB, SIFT_COL_FORMAT_RUNS, SIFT_COL_FORMAT_SETS,
     SIFT_SEC_DICTIDX, SetsHeaderC, SetsLeafC, sift_r3_mcxt_create,
 };
-use crate::f1::common::align8_u64;
-use crate::f1::common::check_host_st;
-use crate::f1::core::SIFT_COLZ_INLINE;
-use crate::f1::core::SIFT_COLZ_OVERFLOW;
-use crate::f1::core::bit_test;
+use crate::f1::common::{align8_u64, check_host_st};
 use crate::f1::core::ctest::{SIFT_CT_LUT, SIFT_CT_RANGE, SIFT_CT_SET, SiftCTestC};
+use crate::f1::core::{SIFT_COLZ_INLINE, SIFT_COLZ_OVERFLOW, bit_test};
 use crate::f1::seg::zone_prune::zone_arrays_impl;
 use crate::f1::seg::{
     HLL_DENSE, HLL_LIST, SIFT_CRUN_HDR, SIFT_CSET_EXACT_K, SIFT_CSET_LIMIT_MAX, SIFT_CSET_PROBES,
     SiftColSegmentC, head_cached, seg_corrupt, seg_sec_ref, sift_r3_seg_pagg_header,
     sift_r3_seg_read, sift_r3_seg_unit_blob,
 };
-use crate::flip7_core_root::col_dictcache_api::{sift_cseg_sets_find, sift_cseg_sets_keep};
-use crate::hll_ffi::sift_hll_leaf_ok;
+use crate::sys::hll::sift_hll_leaf_ok;
+use crate::sys::root::col::dictcache_api::{sift_cseg_sets_find, sift_cseg_sets_keep};
+use crate::table::col::api::{SiftColDef, SiftColSchema};
+use crate::table::col::runs::{SiftCRunC, sift_crun_head, sift_crun_leaf_ok};
+use crate::table::col::setsum::{SiftCSetC, sift_cset_leaf_ok};
+use crate::table::col::setsum_query::{
+    sift_cset_may_hold, sift_cset_members, sift_cset_open, sift_cset_span,
+};
+use crate::table::host_helpers::host_alloc;
 
 const SET_PROBE_KEYS: usize = 64;
 const SET_PROBE_WORK: u64 = 4 * 1024 * 1024;
@@ -489,7 +486,7 @@ pub(crate) unsafe fn cseg_run_impl(
             "The sorted run of leaf {col} in unit {u} is {blen} bytes."
         )));
     }
-    let mut hdr = [0u8; SIFT_CRUN_HDR];
+    let mut hdr = [0u8; SIFT_CRUN_HDR as usize];
     let to_read = (SIFT_CRUN_HDR as u64).min(blen) as usize;
     crate::guard::host_try(|eb| {
         // SAFETY: reads run header.
@@ -554,7 +551,7 @@ unsafe fn set_may_pass(s: &SiftCSetC, t: &SiftCTestC, codes: &[i64], ncodes: i32
                 return false;
             }
             if s.kind == SIFT_CSET_EXACT_K {
-                let mut member = [0i64; SIFT_CSET_LIMIT_MAX];
+                let mut member = [0i64; SIFT_CSET_LIMIT_MAX as usize];
                 // SAFETY: `s.n <= SIFT_CSET_LIMIT_MAX` for exact summary.
                 unsafe { sift_cset_members(s, member.as_mut_ptr()) };
                 for &m in member.iter().take(s.n as usize) {

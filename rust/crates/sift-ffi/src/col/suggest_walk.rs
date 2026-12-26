@@ -25,7 +25,7 @@ pub(super) const WJB_BEGIN_ARRAY: c_int = 4;
 pub(super) const WJB_END_ARRAY: c_int = 5;
 pub(super) const WJB_BEGIN_OBJECT: c_int = 6;
 pub(super) const WJB_END_OBJECT: c_int = 7;
-const SIFT_SHRED_MAX_STEPS: c_int = 16;
+use crate::col::shred::abi::SIFT_SHRED_MAX_STEPS;
 
 fn walk_container(
     tree: &mut SuggestTree,
@@ -140,7 +140,7 @@ fn walk_value(
             // SAFETY: inspects nested `JsonbContainer` header.
             let is_arr = unsafe { sift_r3_jb_container_is_array(v.ptr) };
             tree.record_hit(node, if is_arr { 5 } else { 4 }, 0, "");
-            if depth < SIFT_SHRED_MAX_STEPS {
+            if depth < SIFT_SHRED_MAX_STEPS as i32 {
                 walk_container(tree, over_mem, node, v.ptr, !is_arr, depth)?;
             }
         }

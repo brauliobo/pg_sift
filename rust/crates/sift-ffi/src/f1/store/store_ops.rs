@@ -16,9 +16,7 @@ pub(crate) mod prelude {
     };
 
     pub(crate) use crate::c_host::{sift_host_alloc, sift_host_free};
-    pub(crate) use crate::f1::consts::SIFT_BLCKSZ;
-    pub(crate) use crate::f1::consts::SIFT_PAGE_DATA_OFFSET;
-    pub(crate) use crate::f1::consts::SIFT_PAGE_PAYLOAD;
+    pub(crate) use crate::f1::consts::{SIFT_BLCKSZ, SIFT_PAGE_DATA_OFFSET, SIFT_PAGE_PAYLOAD};
     pub(crate) use crate::f1::core::dirpart::{sift_dirpart_leave, sift_dirpart_open};
     pub(crate) use crate::f1::core::freelist_profile::{
         sift_rs_free_profile_build, space_exclusive, space_limit,
@@ -55,14 +53,11 @@ pub(crate) mod prelude {
         sift_rs_f1_dir_test_books, sift_rs_f1_dir_test_chain_point, sift_rs_f1_dir_test_leave,
         sift_rs_f1_dir_test_point,
     };
-    pub(crate) use crate::f1::store::types::CSiftChainRef;
-    pub(crate) use crate::f1::store::types::CSiftDirChain;
-    pub(crate) use crate::f1::store::types::CSiftDirPart;
-    pub(crate) use crate::f1::store::types::CSiftExtent;
-    pub(crate) use crate::f1::store::types::CSiftFreeExtent;
-    pub(crate) use crate::f1::store::types::CSiftSegEntry;
-    pub(crate) use crate::flip7_core_root::range::{sift_bound_unpack, sift_range_span};
-    pub(crate) use crate::r3_core_ffi::pg_rs_call;
+    pub(crate) use crate::f1::store::types::{
+        CSiftChainRef, CSiftDirChain, CSiftDirPart, CSiftExtent, CSiftFreeExtent, CSiftSegEntry,
+    };
+    pub(crate) use crate::sys::crt::pg_rs_call;
+    pub(crate) use crate::sys::root::range::{sift_bound_unpack, sift_range_span};
 }
 #[allow(unused_imports)]
 use self::prelude::*;
@@ -111,26 +106,23 @@ pub(crate) const SIFT_META_BASE_SIZE: usize = 64;
 pub(crate) const SIFT_META_FORMAT_SIZE: usize = 8;
 pub(crate) const SIFT_META_OFF_MAGIC: usize = 0;
 pub(crate) const SIFT_META_OFF_MINOR: usize = 6;
-pub(crate) use crate::f1::consts::SIFT_META_OFF_ANALYZER_HASH;
-pub(crate) use crate::f1::consts::SIFT_META_OFF_FLAGS;
+pub(crate) use crate::f1::consts::{SIFT_META_OFF_ANALYZER_HASH, SIFT_META_OFF_FLAGS};
 pub(crate) const SIFT_META_OFF_NEXT_GEN: usize = 24;
-pub(crate) const SIFT_META_OFF_NDOCS: usize = 32;
-pub(crate) const SIFT_META_OFF_SUM_DL: usize = 40;
 pub(crate) const SIFT_META_OFF_FL_HEAD: usize = 48;
 pub(crate) const SIFT_META_OFF_HWM: usize = 52;
 pub(crate) const SIFT_DIR_CHAINED: u16 = 0x0001;
 pub(crate) const SIFT_DIR_CHAINED_USED: u32 = 12;
 pub(crate) const SIFT_FREELIST_CAP: usize = 509;
-pub(crate) const SIFT_ALLOC_MAX_LOCKED: usize = 32;
+pub(crate) use crate::f1::store::freelist_ops::SIFT_ALLOC_MAX_LOCKED;
 pub(crate) const SIFT_FORMAT_MINOR_DIRCHAIN: u16 = 7;
-pub(crate) const SIFT_BM25_SEGFMT_MAX: u16 = 11;
+pub(crate) use crate::bm25::seg_abi::SIFT_BM25_SEGFMT_MAX;
 pub(crate) const SIFT_COL_FORMAT_WBUFKEY: u8 = 55;
 pub(crate) const SIFT_FORMAT_MINOR_WBUFKEY: u16 = 7;
 pub(crate) use crate::f1::consts::SIFT_SEG_VERS;
 pub(crate) const SIFT_FORMAT_MINOR_VERS: u16 = 3;
 pub(crate) const SIFT_FORMAT_MINOR_BASE: u16 = 2;
-pub(crate) const SIFT_COL_FORMAT_MAX_READ: u16 = 55;
-pub(crate) const SIFT_COL_FORMAT_WIDE_ROWS: u16 = 11;
+pub(crate) use crate::f1::dml::leaf::SIFT_COL_FORMAT_WIDE_ROWS;
+pub(crate) use crate::sys::csys::sql_api::SIFT_COL_FORMAT_MAX_READ;
 
 /// C-ABI `SiftDirSnapshot` prefix (736 bytes, `src/core/f1/store/store.h`).
 #[repr(C)]
@@ -144,11 +136,11 @@ pub struct CSiftDirSnapshot {
     pub nchain: c_int,
     pub _pad1: u32,
 }
-pub(crate) const _: () = assert!(size_of::<CSiftDirSnapshot>() == 736);
-pub(crate) const _: () = assert!(offset_of!(CSiftDirSnapshot, version) == 704);
-pub(crate) const _: () = assert!(offset_of!(CSiftDirSnapshot, nsegs) == 708);
-pub(crate) const _: () = assert!(offset_of!(CSiftDirSnapshot, chain) == 720);
-pub(crate) const _: () = assert!(offset_of!(CSiftDirSnapshot, nchain) == 728);
+const _: () = assert!(size_of::<CSiftDirSnapshot>() == 736);
+const _: () = assert!(offset_of!(CSiftDirSnapshot, version) == 704);
+const _: () = assert!(offset_of!(CSiftDirSnapshot, nsegs) == 708);
+const _: () = assert!(offset_of!(CSiftDirSnapshot, chain) == 720);
+const _: () = assert!(offset_of!(CSiftDirSnapshot, nchain) == 728);
 
 impl CSiftDirSnapshot {
     #[inline]
@@ -216,7 +208,7 @@ pub struct CSiftDirChange {
     pub chain_below_mode: u32,
     pub chain_deferred: *mut bool,
 }
-pub(crate) const _: () = assert!(size_of::<CSiftDirChange>() == 56);
+const _: () = assert!(size_of::<CSiftDirChange>() == 56);
 
 impl Default for CSiftDirChange {
     fn default() -> Self {
@@ -305,7 +297,7 @@ where
 {
     let mut b = INVALID_BUFFER;
     let mut p = ptr::null_mut();
-    crate::r3_core_ffi::st_try!(crate::f1::store::host::read_checked_meta_or_dir(
+    crate::try_status!(crate::f1::store::host::read_checked_meta_or_dir(
         index, blk, ptype, mode, &mut b, &mut p, err
     ));
     let st = check(p, buf_page_info(b).used);
@@ -369,10 +361,10 @@ pub(crate) fn lock_dir_alone_rs(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut nblks = 0u32;
-    crate::r3_core_ffi::st_try!(rel_nblocks(index, &mut nblks, err));
+    crate::try_status!(rel_nblocks(index, &mut nblks, err));
     if nblks <= SIFT_DIRECTORY_BLKNO {
         let mut mb = INVALID_BUFFER;
-        crate::r3_core_ffi::st_try!(lock_meta_rs(index, PG_BUF_SHARE as i32, &mut mb, err));
+        crate::try_status!(lock_meta_rs(index, PG_BUF_SHARE as i32, &mut mb, err));
         unsafe { UnlockReleaseBuffer(mb) };
     }
     let (b, p) = match crate::f1::store::host::read_buf_mode(
@@ -403,7 +395,7 @@ pub(crate) fn lock_dir_alone_rs(
     }
     unsafe { UnlockReleaseBuffer(b) };
     let mut mb = INVALID_BUFFER;
-    crate::r3_core_ffi::st_try!(lock_meta_rs(index, PG_BUF_SHARE as i32, &mut mb, err));
+    crate::try_status!(lock_meta_rs(index, PG_BUF_SHARE as i32, &mut mb, err));
     unsafe { UnlockReleaseBuffer(mb) };
     lock_dir_rs(index, mode, buf_out, err)
 }
@@ -439,7 +431,7 @@ pub(crate) fn dir_read_rs(
 ) -> SiftStatus {
     let mut mb = INVALID_BUFFER;
     let mut db = INVALID_BUFFER;
-    crate::r3_core_ffi::st_try!(lock_meta_rs(index, PG_BUF_SHARE as i32, &mut mb, err));
+    crate::try_status!(lock_meta_rs(index, PG_BUF_SHARE as i32, &mut mb, err));
     let st = lock_dir_rs(index, PG_BUF_SHARE as i32, &mut db, err);
     if !st.is_ok() {
         unsafe { UnlockReleaseBuffer(mb) };
@@ -573,7 +565,7 @@ pub(crate) fn dir_reload_rs(
     if !cur.is_null() {
         let mut mb = INVALID_BUFFER;
         let mut db = INVALID_BUFFER;
-        crate::r3_core_ffi::st_try!(lock_meta_rs(index, PG_BUF_SHARE as i32, &mut mb, err));
+        crate::try_status!(lock_meta_rs(index, PG_BUF_SHARE as i32, &mut mb, err));
         let st = lock_dir_rs(index, PG_BUF_SHARE as i32, &mut db, err);
         if !st.is_ok() {
             unsafe { UnlockReleaseBuffer(mb) };
@@ -621,7 +613,7 @@ pub(crate) fn meta_update_rs(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut mb = INVALID_BUFFER;
-    crate::r3_core_ffi::st_try!(lock_meta_rs(index, PG_BUF_EXCL as i32, &mut mb, err));
+    crate::try_status!(lock_meta_rs(index, PG_BUF_EXCL as i32, &mut mb, err));
     let mut xs = CSiftXlog::default();
     let mut mp = ptr::null_mut();
     let mut st = xlog_start(index, &mut xs, err);

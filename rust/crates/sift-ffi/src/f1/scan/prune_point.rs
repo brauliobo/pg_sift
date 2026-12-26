@@ -13,10 +13,9 @@ use crate::f1::abi::ws::{
     SIFT_COLOP_GE, SIFT_COLOP_GT, SIFT_COLOP_LE, SIFT_COLOP_LT, col_nwords, r3_a_ctest_make_try,
     sift_r3_mcxt_switch,
 };
-use crate::f1::common::err_from_buf;
-use crate::f1::common::invariant_err;
 use crate::f1::common::pg_alloc_aligned as pg_alloc;
 use crate::f1::common::pg_free;
+use crate::f1::common::{err_from_buf, invariant_err};
 use crate::f1::core::ctest::{SiftCTestC, SiftColPredC};
 use crate::f1::scan::source::seg_test_impl;
 use crate::f1::scan::{

@@ -13,12 +13,12 @@ use super::{
     call_op, call_op_ok, host_try_out, host_try_void, r3_host_alloc, r3_host_mcxt_switch,
     rs_register_drop,
 };
+use crate::bm25::SiftAnalyzerConfig;
+use crate::bm25::analyze_api::sift_analyzer_create;
 use crate::bm25::eval_abi::{CSiftIndexState, CSiftWbufDoc, CWbufTermEnt};
+use crate::bm25::posting_tf_api::sift_post_rewind;
 use crate::bm25::seg_abi::{CItemPointerData, CSiftSegment, SIFT_MAX_TERM_BYTES};
-use crate::bm25_engine::SiftAnalyzerConfig;
-use crate::bm25_engine::analyze_api::sift_analyzer_create;
-use crate::flip1_bm25::posting_tf_api::sift_post_rewind;
-use crate::flip1_bm25::{SiftCur, SiftSegEntry};
+use crate::bm25::{SiftCur, SiftSegEntry};
 
 #[repr(C)]
 #[derive(Copy, Clone)]
@@ -178,7 +178,7 @@ pub(crate) unsafe fn r3_eval_dir_read(
         host_try_out(out, err, || {
             #[cfg(feature = "host-pg")]
             {
-                crate::r3_f1_ct_ffi::core_f1_store_abi::sift_dir_read(index).cast()
+                crate::f1::store::store_abi::sift_dir_read(index).cast()
             }
             #[cfg(not(feature = "host-pg"))]
             {
@@ -223,17 +223,14 @@ pub(crate) unsafe fn r3_eval_state_open_dir_raw(
 ) -> SiftStatus {
     unsafe {
         let mut raw_s: *mut c_void = ptr::null_mut();
-        let st = r3_host_alloc(
+        crate::try_status!(r3_host_alloc(
             mcxt,
             size_of::<CSiftIndexState>(),
             true,
             false,
             &mut raw_s,
             err,
-        );
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        ));
         let old = r3_host_mcxt_switch(mcxt);
         let s = raw_s.cast::<CSiftIndexState>();
         (*s).index = index;
@@ -242,9 +239,9 @@ pub(crate) unsafe fn r3_eval_state_open_dir_raw(
         let st = host_try_out(&raw mut dir_ptr, err, || {
             #[cfg(feature = "host-pg")]
             if !dir.is_null() {
-                crate::r3_f1_ct_ffi::core_f1_store_abi2::sift_dir_copy(dir.cast()).cast()
+                crate::f1::store::store_abi2::sift_dir_copy(dir.cast()).cast()
             } else {
-                crate::r3_f1_ct_ffi::f1_store_entry_ffi::sift_dir_read_memo(index)
+                crate::f1::store::store_entry::sift_dir_read_memo(index)
             }
             #[cfg(not(feature = "host-pg"))]
             if !dir.is_null() {
@@ -324,24 +321,19 @@ pub(crate) unsafe fn r3_eval_sr_prefetch_multi(
     while off < n {
         let take = (n - off).min(i32::MAX as usize) as c_int;
         let ptr = unsafe { ranges.as_ptr().add(off) };
-        let st = unsafe {
+        crate::try_status!(unsafe {
             host_try_void(err, || {
                 #[cfg(feature = "host-pg")]
                 {
-                    let _ = crate::r3_core_ffi::crt::io_reader::sift_sr_prefetch_multi(
-                        ptr.cast(),
-                        take,
-                    );
+                    let _ =
+                        crate::sys::crt::host::io_reader::sift_sr_prefetch_multi(ptr.cast(), take);
                 }
                 #[cfg(not(feature = "host-pg"))]
                 {
                     let _ = embed_sr_prefetch_multi(ptr, take);
                 }
             })
-        };
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        });
         off += take as usize;
     }
     SiftStatus::Ok
@@ -391,7 +383,7 @@ pub(crate) unsafe fn r3_eval_vis_sb_mask(
     unsafe {
         host_try_void(err, || {
             #[cfg(feature = "host-pg")]
-            crate::r3_csys_ffi::vis_entry::sift_vis_sb_mask(vis.cast(), sb, allvis);
+            crate::sys::csys::vis_entry::sift_vis_sb_mask(vis.cast(), sb, allvis);
             #[cfg(not(feature = "host-pg"))]
             embed_vis_sb_mask(vis, sb, allvis);
         })
@@ -410,7 +402,7 @@ pub(crate) unsafe fn r3_eval_vis_filter_page(
         host_try_out(out, err, || {
             #[cfg(feature = "host-pg")]
             {
-                crate::r3_csys_ffi::vis_entry::sift_vis_filter_page(vis.cast(), blk, offmask)
+                crate::sys::csys::vis_entry::sift_vis_filter_page(vis.cast(), blk, offmask)
             }
             #[cfg(not(feature = "host-pg"))]
             {

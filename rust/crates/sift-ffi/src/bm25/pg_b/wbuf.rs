@@ -24,10 +24,10 @@ use super::wread::{
     wbuf_totals, wbuf_verify,
 };
 use super::{Bm25PgCall, pg_op};
+use crate::bm25::SiftSegEntry;
 use crate::bm25::eval_abi::CSiftWbufDoc;
 use crate::bm25::host_ops::r3_host_check_interrupts;
-use crate::bm25_engine::{SiftAnalyzerConfig, SiftTermFreq};
-use crate::flip1_bm25::SiftSegEntry;
+use crate::bm25::{SiftAnalyzerConfig, SiftTermFreq};
 use crate::guard::{opt_slice, opt_slice_mut};
 
 use crate::abi::consts::SIFT_LANES;

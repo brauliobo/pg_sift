@@ -10,7 +10,7 @@ pub const SIFT_CGORD_SUB: usize = 32;
 pub const SIFT_CGORD_SUBS: usize = 512 / SIFT_CGORD_SUB;
 pub const SIFT_CGORD_GRP_PACKED: u32 = 1u32 << 16;
 pub const SIFT_CGORD_GRP_PACK_MIN: u32 = 1024;
-const SIFT_CPOINT_TID_MAXOFF: u64 = 512;
+pub(crate) const SIFT_CPOINT_TID_MAXOFF: u64 = 512;
 
 /// C-ABI mirror of `SiftCGOrdDir` in `src/col/f1/gorder/gorder.h` (24 bytes).
 #[repr(C)]

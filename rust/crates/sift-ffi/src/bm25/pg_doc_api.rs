@@ -4,9 +4,9 @@
 use core::ffi::{c_char, c_int};
 use core::ptr;
 
-use crate::bm25_engine::SiftTermFreq;
-use crate::bm25_engine::analyze::{RsAnalyzer, sift_term_hash};
-use crate::bm25_engine::analyze_doc::sift_analyzer_spare_terms;
+use crate::bm25::SiftTermFreq;
+use crate::bm25::analyze::{RsAnalyzer, sift_term_hash};
+use crate::bm25::analyze_doc::sift_analyzer_spare_terms;
 
 use crate::bm25::consts::SIFT_UNIQUE_TERM_BYTES;
 

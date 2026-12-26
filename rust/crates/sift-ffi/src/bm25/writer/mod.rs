@@ -8,7 +8,7 @@ use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use sift_abi::format::SIFT_OFFMASK_WORDS;
 
-use crate::flip1_bm25::SiftTermInfo;
+use crate::bm25::SiftTermInfo;
 
 use super::seg_abi::{
     CSiftAttrSrc, CSiftFieldDlTrailer, CSiftScoreRef, CSiftSegHeaderData, CSiftSpoolPool,

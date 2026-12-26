@@ -42,7 +42,7 @@ unsafe fn ref_collect(r: &mut SiftCWbufReaderC, from: usize) -> Result<(), SiftE
             if (h.flags & SIFT_COLR_XMIN) == 0 || (h.len as usize) != size_of::<u32>() {
                 return Err(corrupt_index(format!(
                     "A reference record of segment {} has flags {:x} and {} payload bytes.",
-                    r.entry.seg_gen, h.flags, h.len
+                    r.entry.r#gen, h.flags, h.len
                 )));
             }
             if r.nref == r.refcap {
@@ -116,13 +116,13 @@ unsafe fn ref_page(r: &mut SiftCWbufReaderC, from: usize) -> Result<(), SiftErro
     unsafe { ref_collect(r, from)? };
     let index = r.cur.index;
     // SAFETY: reads cached payloads from shared arena.
-    unsafe { wbuf_arena_read_impl(index, r.entry.seg_gen, r.ref_rows, r.nref, &mut r.refpay)? };
+    unsafe { wbuf_arena_read_impl(index, r.entry.r#gen, r.ref_rows, r.nref, &mut r.refpay)? };
     // SAFETY: gathers missing rows sorted by TID.
     let mut ord = unsafe { ref_missing(r) };
     if !ord.is_empty() {
         let mut slot: c_int = -1;
         // SAFETY: enters rebuild serialization on shared arena slot.
-        let state = unsafe { wbuf_arena_rebuild_enter_impl(index, r.entry.seg_gen, &mut slot)? };
+        let state = unsafe { wbuf_arena_rebuild_enter_impl(index, r.entry.r#gen, &mut slot)? };
         let mut rebuilt: u64 = ord.len() as u64;
         let res = (|| -> Result<(), SiftError> {
             // SAFETY: optional test gate via `SIFT_HOST_TRY`.
@@ -130,13 +130,7 @@ unsafe fn ref_page(r: &mut SiftCWbufReaderC, from: usize) -> Result<(), SiftErro
             if state != ARENA_REBUILD_NO_SLOT {
                 // SAFETY: re-reads arena in case another backend rebuilt while we waited.
                 unsafe {
-                    wbuf_arena_read_impl(
-                        index,
-                        r.entry.seg_gen,
-                        r.ref_rows,
-                        r.nref,
-                        &mut r.refpay,
-                    )?;
+                    wbuf_arena_read_impl(index, r.entry.r#gen, r.ref_rows, r.nref, &mut r.refpay)?;
                 }
                 // SAFETY: recomputes missing rows.
                 ord = unsafe { ref_missing(r) };

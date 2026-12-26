@@ -8,16 +8,16 @@ use sift_abi::format::SIFT_SEG_IMMUTABLE;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::am_table_ffi::col_api::SiftColSchema;
+use crate::bm25::SiftSegEntry;
+use crate::col::pg_prim::{CpgCall, cpg_call};
 use crate::f1::pagg::types::SiftCPaggSpecC;
-use crate::f1::root::c_logic_ffi::RollupReqC;
+use crate::f1::root::c_logic_exports::RollupReqC;
 use crate::f1::root::rollup_orch::{
     ChoiceFn, IsDoneFn, LeafLabelFn, sift_rs_col_caps_run, sift_rs_col_rollup_stale_segs,
 };
 use crate::ffi_guard;
-use crate::flip1_bm25::SiftSegEntry;
 use crate::guard::host_try;
-use crate::r3_col_ffi::pg_prim::{CpgCall, cpg_call};
+use crate::table::col::api::SiftColSchema;
 
 use crate::f1::leaf::leaf_b3::sift_cpg_rollup_op;
 

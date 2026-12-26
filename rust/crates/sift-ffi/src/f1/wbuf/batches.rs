@@ -4,20 +4,16 @@ use crate::f1::wbuf::core_wbuf::corrupt_index;
 use core::cell::RefCell;
 use core::ffi::{c_int, c_void};
 use core::ptr;
-use sift_abi::ffi::CItemPointerData;
-use sift_abi::ffi::CRelFileLocator;
-use sift_abi::pg::BLCKSZ;
-use sift_abi::pg::INVALID_BLOCK_NUMBER;
+use sift_abi::ffi::{CItemPointerData, CRelFileLocator};
+use sift_abi::pg::{BLCKSZ, INVALID_BLOCK_NUMBER};
 
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::am_table_ffi::col_api::SiftColSchema;
 use crate::f1::abi::ws::{sift_r3_mcxt_delete, sift_r3_mcxt_switch};
 use crate::f1::common::err_from_buf;
 use crate::f1::common::pg_alloc_aligned as pg_alloc;
-use crate::f1::common::pg_free;
-use crate::f1::common::pg_realloc;
+use crate::f1::common::{pg_free, pg_realloc};
 use crate::f1::core::SiftColBatchC;
 use crate::f1::core::batch::SiftColRowC;
 use crate::f1::core::xstamp::SiftXWaitC;
@@ -38,6 +34,7 @@ use crate::f1::wbuf::{
 };
 use crate::ffi_guard;
 use crate::r3_aex_ffi::{sift_cache_delete_context, sift_host_mcxt_register_cb};
+use crate::table::col::api::SiftColSchema;
 
 const SET_XOPEN: usize = 16;
 const BATCH_SETS: usize = 4;
@@ -710,7 +707,7 @@ unsafe fn batches_read(
         if !unsafe { set_fill(&mut s, &mut *r, &f)? } {
             return Err(corrupt_index(format!(
                 "A write buffer record of segment {} repeats an address.",
-                entry.seg_gen
+                entry.r#gen
             )));
         }
         if !stamp.is_null() {

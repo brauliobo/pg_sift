@@ -3,28 +3,19 @@
 use crate::guard::host_try;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
-use sift_abi::col::SIFT_COLD_ASTEXT;
-use sift_abi::col::SIFT_COLD_LOSSY;
-use sift_abi::col::SIFT_COLK_SCALAR;
-use sift_abi::col::SIFT_COLT_DATE;
-use sift_abi::col::SIFT_COLT_INT2;
-use sift_abi::col::SIFT_COLT_INT4;
-use sift_abi::col::SIFT_COLT_INT8;
-use sift_abi::col::SIFT_COLT_TEXT;
-use sift_abi::col::SIFT_COLT_TIMESTAMP;
-use sift_abi::col::SIFT_COLT_TIMESTAMPTZ;
-use sift_abi::col::SIFT_COLT_UUID;
-use sift_abi::ffi::CItemPointerData;
-use sift_abi::ffi::CSiftScopePair;
+use sift_abi::col::{
+    SIFT_COLD_ASTEXT, SIFT_COLD_LOSSY, SIFT_COLK_SCALAR, SIFT_COLT_DATE, SIFT_COLT_INT2,
+    SIFT_COLT_INT4, SIFT_COLT_INT8, SIFT_COLT_TEXT, SIFT_COLT_TIMESTAMP, SIFT_COLT_TIMESTAMPTZ,
+    SIFT_COLT_UUID,
+};
+use sift_abi::ffi::{CItemPointerData, CSiftScopePair};
 
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 
-use crate::am_table_ffi::col_api::SiftColDef;
 use crate::f1::abi::src::SiftColSourceC;
 use crate::f1::abi::ws::{SIFT_COLOP_EQ, SIFT_COLOP_IN, SiftColSelC, SiftColUnitC, col_nwords};
-use crate::f1::common::err_from_buf;
-use crate::f1::common::invariant_err;
 use crate::f1::common::pg_alloc_aligned as pg_alloc;
+use crate::f1::common::{err_from_buf, invariant_err};
 use crate::f1::core::ctest::SiftColPredC;
 use crate::f1::scan::source::sift_col_sel_count;
 use crate::f1::scan::{
@@ -39,6 +30,7 @@ use crate::f1::wbuf::{
     SIFT_SEG_WBUF_OPEN, SIFT_SEG_WBUF_SEALED, block_sb, key_block, r3_b_def_has_kinds,
 };
 use crate::ffi_guard;
+use crate::table::col::api::SiftColDef;
 
 // ---- point.c ----
 

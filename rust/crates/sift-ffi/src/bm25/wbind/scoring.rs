@@ -1,11 +1,9 @@
 //! Blended IDF term weighing, write-buffer scoring, and C-ABI exports.
 
 use crate::bm25::status::status_ok;
-use crate::st_try;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
@@ -358,7 +356,7 @@ pub unsafe extern "C" fn sift_rs_r3_plan_export(
             total += size_of::<i32>() + n * size_of::<CWbufTermEnt>();
         }
         let mut raw: *mut c_void = ptr::null_mut();
-        st_try!(r3_host_alloc(
+        crate::try_status!(r3_host_alloc(
             ptr::null_mut(),
             total,
             false,
@@ -418,7 +416,7 @@ pub unsafe extern "C" fn sift_rs_r3_dir_export(
         h.dir_len = dir_len;
         let total = size_of::<CSharedBind>() + dir_len;
         let mut raw: *mut c_void = ptr::null_mut();
-        st_try!(r3_host_alloc(
+        crate::try_status!(r3_host_alloc(
             ptr::null_mut(),
             total,
             false,
@@ -446,7 +444,7 @@ pub unsafe extern "C" fn sift_rs_r3_index_dir_export(
     // SAFETY: reads directory, exports it, frees temp dir.
     unsafe {
         let mut dir: *mut c_void = ptr::null_mut();
-        st_try!(r3_eval_dir_read(index, &raw mut dir, err));
+        crate::try_status!(r3_eval_dir_read(index, &raw mut dir, err));
         let st = sift_rs_r3_dir_export(dir, len_out, out, err);
         r3_host_pfree(dir);
         st

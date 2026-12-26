@@ -6,11 +6,7 @@ use crate::guard::opt_slice;
 use core::cell::RefCell;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
-use sift_abi::hash::SIFT_FMIX64_A;
-use sift_abi::hash::SIFT_FMIX64_B;
-use sift_abi::hash::SIFT_XXP64_2;
-use sift_abi::hash::SIFT_XXP64_3;
-use sift_abi::hash::SIFT_XXP64_5;
+use sift_abi::hash::{SIFT_FMIX64_A, SIFT_FMIX64_B, SIFT_XXP64_2, SIFT_XXP64_3, SIFT_XXP64_5};
 
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_col_api::format::{SIFT_COL_DICT_MAX_ENTRY, SIFT_COL_MAX_VALUE};

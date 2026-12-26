@@ -11,7 +11,8 @@ use sift_abi::format::{SIFT_BOUND_COMPS, SIFT_SEG_IMMUTABLE};
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::am_table_ffi::col_api::{SiftColDef, SiftColSchema};
+use crate::bm25::SiftSegEntry;
+use crate::col::pg_prim::{sift_cpg_lock_page, sift_cpg_unlock_page, sift_host_pg_mcxt_reset};
 use crate::f1::abi::bm::SIFT_SCOPE_MAX;
 use crate::f1::core::SiftColBatchC;
 use crate::f1::core::batch::SiftColRowC;
@@ -21,23 +22,19 @@ use crate::f1::root::verify::{
     RowHashC, vfy_row_hash_impl, vfy_scope_leaf_of_impl, vfy_scope_same_impl,
 };
 use crate::f1::seg::SiftColSegmentC;
-use crate::f1::seg::maint_ffi::sift_rs_cseg_decode_unit;
+use crate::f1::seg::maint_exports::sift_rs_cseg_decode_unit;
 use crate::f1::seg::maint_verify::sift_rs_cseg_verify;
-use crate::f1::seg::seg_core_ffi::{sift_rs_cseg_close, sift_rs_cseg_live_rows, sift_rs_cseg_open};
+use crate::f1::seg::seg_core_exports::{
+    sift_rs_cseg_close, sift_rs_cseg_live_rows, sift_rs_cseg_open,
+};
 use crate::f1::wbuf::batches::sift_rs_cwbuf_batches;
 use crate::f1::wbuf::lookup::sift_rs_cwbuf_verify;
-use crate::flip1_bm25::SiftSegEntry;
-use crate::flip7_core_root::range::{SiftBound, sift_bound_cmp, sift_bound_unpack};
 use crate::guard::host_try;
-use crate::r3_col_ffi::pg_prim::{
-    sift_cpg_lock_page, sift_cpg_unlock_page, sift_host_pg_mcxt_reset,
-};
+use crate::sys::root::range::{SiftBound, sift_bound_cmp, sift_bound_unpack};
+use crate::table::col::api::{SiftColDef, SiftColSchema};
 
-use crate::abi::consts::SIFT_COL_MAX_COLS;
-use crate::abi::consts::SIFT_SEG_SCOPE;
-use crate::f1::consts::SIFT_COL_FORMAT_KEYED;
-use crate::f1::consts::SIFT_SEG_KEYED;
-use crate::f1::consts::SIFT_SEG_TOMB;
+use crate::abi::consts::{SIFT_COL_MAX_COLS, SIFT_SEG_SCOPE};
+use crate::f1::consts::{SIFT_COL_FORMAT_KEYED, SIFT_SEG_KEYED, SIFT_SEG_TOMB};
 use crate::sys::root::col::abi::SIFT_COL_MAX_LANES;
 const SIFT_NIMG_DSCALE_MAX: i64 = 16383;
 
@@ -50,8 +47,7 @@ unsafe fn decode_unit_full(
         sift_rs_cseg_decode_unit(seg, u, batch, ptr::null(), ptr::null(), ptr::null_mut(), eb)
     })
 }
-use crate::abi::consts::SHARE_LOCK;
-use crate::abi::consts::SIFT_MAINT_LOCK_BLKNO;
+use crate::abi::consts::{SHARE_LOCK, SIFT_MAINT_LOCK_BLKNO};
 
 /// C-ABI mirror of `SiftDirPart` (`src/core/f1/dirchain/dirchain.h`).
 #[repr(C)]

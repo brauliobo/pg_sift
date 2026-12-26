@@ -3,14 +3,11 @@
 //! and range-count sink (`sift_r3_eng_range_count_begin`) (`f1_leaf_a2.c` op 2/3).
 
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::size_of;
 use core::ptr;
 
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::am_table_ffi::col_api::{SiftColDef, SiftColSchema};
-use crate::am_table_ffi::f1_ktab::sift_ktab_spec;
 use crate::f1::abi::pg_req::{ERRCODE_INVALID_PARAM, SiftF1APgReq, f1a2_try, pg_rs_call};
 use crate::f1::abi::ws::SiftSrcUnitC;
 use crate::f1::amscan::pg_ops::{call1, call1_infallible, status_from_res};
@@ -26,7 +23,9 @@ use crate::f1::pagg::types::SiftCPaggSpecC;
 use crate::f1::root::a3_ops::{
     call3, call3_infallible, cstr_of, list_len, list_nth_ptr, mcxt_switch, palloc_cur, pg_error,
 };
-use crate::flip7_core_root::col_types::{sift_col_def_typid, sift_col_key_numeric};
+use crate::sys::root::col::types::{sift_col_def_typid, sift_col_key_numeric};
+use crate::table::col::api::{SiftColDef, SiftColSchema};
+use crate::table::col::ktab::sift_ktab_spec;
 
 use sift_abi::col::{
     SIFT_COLS_F4, SIFT_COLS_INT, SIFT_COLT_BOOL, SIFT_COLT_DATE, SIFT_COLT_FLOAT4,
@@ -209,7 +208,7 @@ unsafe fn check_arg_required(
     func: &str,
     name: &str,
 ) -> Result<(), SiftError> {
-    if unsafe { crate::r3_col_ffi::pg_prim::sift_cpg_arg_isnull(fcinfo, argno) } {
+    if unsafe { crate::col::pg_prim::sift_cpg_arg_isnull(fcinfo, argno) } {
         return unsafe {
             pg_error(
                 ERRCODE_INVALID_PARAM,
@@ -627,7 +626,7 @@ pub(crate) unsafe fn sift_r3_eng_range_count_begin(
             unsafe {
                 let mut eb2 = SiftErrBuf::zeroed();
                 let mut slot = ptr::null_mut();
-                let st = crate::r3_col_ffi::pg_prim::sift_cpg_mcxt_register_drop(
+                let st = crate::col::pg_prim::sift_cpg_mcxt_register_drop(
                     cx,
                     raw.cast(),
                     drop_range_count,

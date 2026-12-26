@@ -1,6 +1,7 @@
 //! `SIFT_HOST_TRY`-guarded Format 1 TID/key/text filtering and `f1_jsonb_ops`
 //! vtable callbacks (`src/host_pg/f1_leaf_a2.c` op 2/3).
 
+use crate::f1::engine::cube_abi::with_f1_rel;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::{MaybeUninit, size_of};
 use core::ptr;
@@ -12,7 +13,6 @@ use sift_host::SiftError;
 use crate::agg_core::plan::qual_exports::sift_agg_bq_text;
 use crate::f1::abi::pg_req::{SiftF1APgReq, f1a2_try, pg_rs_call};
 use crate::f1::abi::src::{SIFT_F1_MAX_TEXT_TESTS, SiftF1SrcC, SiftF1TextTestC};
-use crate::f1::abi::ws::SiftF1RelC;
 use crate::f1::abi::ws::{SiftAggBatchC, SiftF1ScanC, SiftF1TypeTestC, SiftSrcDictC, SiftSrcVecC};
 use crate::f1::amscan::pg_ops::call1;
 use crate::f1::common::check_host_st;
@@ -29,11 +29,10 @@ use crate::f1::engine::pg_src_docs::{
 };
 use crate::f1::engine::{
     F1_LIKE_PREFIX, SCL_OBJECT, SCL_SCALAR, SCV_CODE, SIFT_COLOP_CONTAINS, SIFT_COLOP_EQ,
-    SIFT_COLOP_PREFIX, SIFT_COLOP_SUFFIX, SIFT_LIKE_CONTAINS, SIFT_LIKE_EQUAL, SIFT_LIKE_SUFFIX,
-    SVEC_STRVIEW,
+    SIFT_COLOP_PREFIX, SIFT_COLOP_SUFFIX, SIFT_LIKE_CONTAINS, SIFT_LIKE_EQUAL, SVEC_STRVIEW,
 };
-use crate::f1::root::a3_ops::{call3, list_len, list_nth_ptr, mcxt_switch, palloc_cur, pfree};
-use crate::f1::root::scan_sample_ffi::sift_rs_eng_init_batch_mask;
+use crate::f1::root::a3_ops::{list_len, list_nth_ptr, mcxt_switch, palloc_cur, pfree};
+use crate::f1::root::scan_sample_exports::sift_rs_eng_init_batch_mask;
 use crate::f1::store_ops::member::sift_rs_f1_member_value_leaf;
 use crate::shred::sift_like_dict;
 
@@ -508,18 +507,7 @@ unsafe fn jsonb_key_leaf_impl(
             return Ok(-1);
         }
     }
-    let mut rel = SiftF1RelC {
-        rel: ptr::null_mut(),
-        heap: ptr::null_mut(),
-    };
-    let mut rop = SiftF1APgReq::sub(1)
-        .i(1, 2)
-        .p(0, ptr::from_mut(&mut rel).cast())
-        .u(0, relid)
-        .b(0, true)
-        .b(1, is_table);
-    unsafe { f1a2_try(2, &mut rop)? };
-    let res = (|| -> Result<c_int, SiftError> {
+    let res = with_f1_rel(relid, is_table, |rel| -> Result<c_int, SiftError> {
         let mut rlay = SiftF1APgReq::sub(1)
             .i(1, 0)
             .i(2, 1)
@@ -552,12 +540,7 @@ unsafe fn jsonb_key_leaf_impl(
             }
         }
         Ok(-1)
-    })();
-    let mut rcl = SiftF1APgReq::sub(1)
-        .i(1, 2)
-        .p(0, ptr::from_mut(&mut rel).cast())
-        .b(0, false);
-    let _ = unsafe { f1a2_try(2, &mut rcl) };
+    });
     res
 }
 
@@ -596,18 +579,7 @@ pub unsafe extern "C" fn sift_rs_f1_jb_member_leaf(
                 if !is_t && rk.u32s[1] != RELKIND_INDEX {
                     return Ok(());
                 }
-                let mut rel = SiftF1RelC {
-                    rel: ptr::null_mut(),
-                    heap: ptr::null_mut(),
-                };
-                let mut rop = SiftF1APgReq::sub(1)
-                    .i(1, 2)
-                    .p(0, ptr::from_mut(&mut rel).cast())
-                    .u(0, relid)
-                    .b(0, true)
-                    .b(1, is_t);
-                f1a2_try(2, &mut rop)?;
-                let leaf_res = (|| -> Result<c_int, SiftError> {
+                let leaf_res = with_f1_rel(relid, is_t, |rel| -> Result<c_int, SiftError> {
                     let mut rlay = SiftF1APgReq::sub(1)
                         .i(1, 0)
                         .i(2, 1)
@@ -627,12 +599,7 @@ pub unsafe extern "C" fn sift_rs_f1_jb_member_leaf(
                         &eb2,
                     )?;
                     Ok(leaf)
-                })();
-                let mut rcl = SiftF1APgReq::sub(1)
-                    .i(1, 2)
-                    .p(0, ptr::from_mut(&mut rel).cast())
-                    .b(0, false);
-                let _ = f1a2_try(2, &mut rcl);
+                });
                 let leaf = leaf_res?;
                 out = if leaf >= 0 {
                     leaf
@@ -657,18 +624,7 @@ pub unsafe extern "C" fn sift_rs_f1_jb_path_declared(
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
             crate::ffi_guard!(eb, {
-                let mut rel = SiftF1RelC {
-                    rel: ptr::null_mut(),
-                    heap: ptr::null_mut(),
-                };
-                let mut rop = SiftF1APgReq::sub(1)
-                    .i(1, 2)
-                    .p(0, ptr::from_mut(&mut rel).cast())
-                    .u(0, relid)
-                    .b(0, true)
-                    .b(1, is_t);
-                f1a2_try(2, &mut rop)?;
-                let res = (|| -> Result<bool, SiftError> {
+                let res = with_f1_rel(relid, is_t, |rel| -> Result<bool, SiftError> {
                     let mut rlay = SiftF1APgReq::sub(1)
                         .i(1, 0)
                         .i(2, 1)
@@ -714,12 +670,7 @@ pub unsafe extern "C" fn sift_rs_f1_jb_path_declared(
                         }
                     }
                     Ok(false)
-                })();
-                let mut rcl = SiftF1APgReq::sub(1)
-                    .i(1, 2)
-                    .p(0, ptr::from_mut(&mut rel).cast())
-                    .b(0, false);
-                let _ = f1a2_try(2, &mut rcl);
+                });
                 out = res?;
                 Ok(())
             })

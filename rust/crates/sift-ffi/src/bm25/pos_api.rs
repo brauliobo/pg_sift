@@ -25,7 +25,7 @@ use super::pos_driver::{
 };
 use super::pos_phrase::sift_rs_pos_next;
 
-const SIFT_GRP_MAXTIDS: u32 = 256 * 512;
+use crate::bm25::consts::SIFT_GRP_MAXTIDS;
 
 /// C-ABI mirror of `SiftKeySpool` in `src/bm25/posting/int.h`.
 #[repr(C)]
@@ -287,21 +287,18 @@ pub(crate) unsafe fn keyspool_group_status(
         return SiftStatus::Ok;
     }
     let mut k = 0u32;
-    let st = unsafe {
+    crate::try_status!(unsafe {
         let mut ctx = KsCtx::spool_only((*r).sp);
         sift_rs_ks_read_group(
             rs,
             (&raw mut ctx).cast::<c_void>(),
             &KS_OPS,
             keys,
-            SIFT_GRP_MAXTIDS,
+            SIFT_GRP_MAXTIDS as u32,
             &mut k,
             eb,
         )
-    };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    });
     if k == 0 {
         unsafe {
             rs_drop_handle_now((*r).drop_handle);

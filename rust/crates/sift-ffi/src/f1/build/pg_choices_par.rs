@@ -12,7 +12,10 @@ use core::sync::atomic::Ordering;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::am_table_ffi::col_api::SiftColDef;
+use crate::col::pg_prim::CpgCall;
+use crate::col::scope::decl::sift_rs_scope_coded;
+use crate::col::scope::journal::sift_rs_scope_two_paths;
+use crate::col::track::swap::sift_col_ric_origin;
 use crate::f1::abi::pg_req::{SiftF1APgReq, f1a2_try, pg_rs_call};
 use crate::f1::build::choices::{sift_rs_col_choices_say, sift_rs_col_index_choices, sift_rs_help};
 use crate::f1::build::choices_orch::SiftMsgRowC;
@@ -31,12 +34,9 @@ use crate::f1::root::rel_cache_api::col_gorder_chunks_impl;
 use crate::f1::root::rowkey::{row_key_on_impl, row_key_why_impl, sift_col_track_on};
 use crate::f1::track::sift_col_track_ctid;
 use crate::f1::track::track::sift_rs_col_track_incomplete;
-use crate::flip4_table_f2::col_am_opts::sift_col_paths_auto;
-use crate::flip7_core_root::col_types::sift_col_is_array_type;
-use crate::r3_col_ffi::pg_prim::CpgCall;
-use crate::r3_col_ffi::scope_decl::sift_rs_scope_coded;
-use crate::r3_col_ffi::scope_journal::sift_rs_scope_two_paths;
-use crate::r3_col_ffi::track_swap::sift_col_ric_origin;
+use crate::sys::root::col::types::sift_col_is_array_type;
+use crate::table::am::col_opts::sift_col_paths_auto;
+use crate::table::col::api::SiftColDef;
 
 #[cfg(feature = "testing")]
 unsafe extern "C" {

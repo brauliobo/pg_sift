@@ -2,7 +2,6 @@
 //! Top-N source, and `f1_order_ops` callbacks (`src/host_pg/f1_leaf_a2.c` op 2/3).
 
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::{MaybeUninit, size_of};
 use core::ptr;
 #[cfg(feature = "testing")]
 use core::sync::atomic::{AtomicI64, Ordering};
@@ -12,34 +11,14 @@ use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::agg_exec_f2_ffi::expr_str::CSiftAggCol;
-use crate::agg_pwt_ffi::abi_wt::{
-    CSiftAggTopNSource, CSiftAggTopNSpec, CSiftTopNWinRow, CSiftTournOps,
-};
-use crate::f1::abi::pg_req::{SiftF1APgReq, f1a2_try, pg_rs_call};
-use crate::f1::abi::ws::{SiftCHeadEntC, SiftF1ScanC, SiftSrcUnitC};
+use crate::f1::abi::pg_req::{SiftF1APgReq, f1a2_try};
+use crate::f1::amscan::SiftOrdBoundC;
 use crate::f1::amscan::pg_ops::{call1, call1_infallible, status_from_res};
-use crate::f1::amscan::{SiftOrdBoundC, key_to_tid_d};
-use crate::f1::common::check_host_st;
-use crate::f1::core::store_card::{SiftSrcLayoutC, SiftSrcStatsC};
-use crate::f1::engine::cube_abi::SiftF1UnitSinkC;
-use crate::f1::engine::gorder::{GWalkHostCbs, GWalkRunSpec, GWalkWinnersOut};
-use crate::f1::engine::gorder_exec::{sift_rs_f1_gwalk_exec, sift_rs_f1_order_scan_rows};
-use crate::f1::engine::pg_cal_key::SiftSrcFoldArgsC;
-use crate::f1::engine::{
-    sift_rs_eng_int_bound_narrow, sift_rs_eng_strat_range, sift_rs_eng_walk_rows_est,
-};
-use crate::f1::root::a3_ops::{
-    ACCESS_SHARE_LOCK, NO_LOCK, call3, call3_infallible, cur_mcxt, index_close, index_open,
-    list_len, list_nth_ptr, mcxt_delete, mcxt_reset, mcxt_switch, palloc_cur, rel_meta_info,
-    table_close, table_open,
-};
+use crate::f1::core::store_card::SiftSrcLayoutC;
+use crate::f1::engine::gorder::GWalkHostCbs;
+use crate::f1::root::a3_ops::{call3, list_len, list_nth_ptr, rel_meta_info};
 use crate::f1::scan::{SIFT_GORD_PIN_MAX, SiftColZoneTestC};
 use crate::f1::store_ops::sift_f1_att_leaf;
-use crate::f1::store_ops::zone::{sift_rs_f1_key_scan, sift_rs_f1_star_prunes};
-use crate::r3_aex_ffi::agg_abi::{CSiftAggScanStats, CSiftAggSpec};
-use crate::r3_aex_ffi::group_topk::CSiftAggTopKItem;
-use crate::r3_aex_ffi::topn_rows::sift_agg_rows_bound;
-use crate::r3_col_ffi::pg_prim::CpgCall;
 
 pub(super) use sift_abi::pg::{
     DATEOID, INT2OID, INT4OID, INT8OID, TEXTOID, TIMESTAMPOID, TIMESTAMPTZOID,

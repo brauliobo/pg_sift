@@ -7,6 +7,8 @@ use core::ptr;
 
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 
+use crate::bm25::SiftSegEntry;
+use crate::col::pg_prim::{CpgCall, sift_cpg_palloc};
 use crate::f1::abi::bm::{
     SIFT_CONN_MAX_CONNECTIONS, SIFT_SCOPE_JOURNALS, SiftColFillC, SiftConnStampC,
 };
@@ -18,15 +20,12 @@ use crate::f1::scope::SiftScopeStampsC;
 use crate::f1::scope::fill::{ScopeSrcC, SiftScopeFillHeadC};
 use crate::f1::seg::SiftColSegmentC;
 use crate::f1::store::store_ops::{CSiftDirSnapshot, dir_read_rs};
-use crate::flip1_bm25::SiftSegEntry;
-use crate::r3_col_ffi::pg_prim::CpgCall;
-use crate::r3_col_ffi::pg_prim::sift_cpg_palloc;
-use crate::r3_core_ffi::pg_rs_call;
+use crate::sys::crt::pg_rs_call;
 
 use sift_abi::pg::{INT2OID, INT4OID, TEXTOID, UUIDOID};
 
 pub(crate) type SiftConnKeyFn = unsafe extern "C" fn(*mut c_void, i64, i64);
-pub(crate) type SiftConnProbeFn = unsafe extern "C" fn(*mut c_void, *mut c_void) -> bool;
+use crate::f1::conn::pg_probe::SiftConnProbeFn;
 
 use super::pg_probe::*;
 
@@ -58,10 +57,9 @@ pub(crate) unsafe fn conn_fill_batch_rs(
         if nrows > fc.one_cap {
             let new_one = if fc.one.is_null() {
                 let mut raw = ptr::null_mut();
-                let st = unsafe { sift_cpg_palloc(f.cx, nrows as usize, false, &mut raw, err) };
-                if st != SiftStatus::Ok {
-                    return st;
-                }
+                crate::try_status!(unsafe {
+                    sift_cpg_palloc(f.cx, nrows as usize, false, &mut raw, err)
+                });
                 raw
             } else {
                 let raw = unsafe {
@@ -85,10 +83,7 @@ pub(crate) unsafe fn conn_fill_batch_rs(
             ix: [0; 14],
         };
         unsafe { conn_probe_reads_rs(fc.probe, 0, 0) };
-        let st = unsafe { conn_probe_open_rs(fc.probe, &mut s, err) };
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        crate::try_status!(unsafe { conn_probe_open_rs(fc.probe, &mut s, err) });
         let st = unsafe {
             crate::f1::conn::keys_probe::sift_rs_conn_probe_batch_loop(
                 fc.probe.cast(),
@@ -511,10 +506,7 @@ pub unsafe extern "C" fn sift_conn_probe_begin(
             uc.i[0] = 2;
             uc.i[1] = i64::from(key);
             uc.p[0] = parent;
-            let st = b1_op(69, &mut uc, eb);
-            if st != SiftStatus::Ok {
-                return st;
-            }
+            crate::try_status!(b1_op(69, &mut uc, eb));
             conn_probe_begin_on_rs(cx, parent, uc.u[0] as u32, key, snap, &mut out, eb)
         });
     }
@@ -596,10 +588,7 @@ pub unsafe extern "C" fn sift_conn_probe_batch(
                 ix: [0; 14],
             };
             conn_probe_reads_rs(p, 0, 0);
-            let st = conn_probe_open_rs(p, &mut s, eb);
-            if st != SiftStatus::Ok {
-                return st;
-            }
+            crate::try_status!(conn_probe_open_rs(p, &mut s, eb));
             let st = crate::f1::conn::keys_probe::sift_rs_conn_probe_batch_loop(
                 p.cast(),
                 (&raw mut s).cast(),

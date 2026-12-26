@@ -6,46 +6,44 @@ use core::ptr;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
+use crate::bm25::analyze_api::sift_term_encode_field;
+use crate::bm25::bitmap_api::{
+    sift_cur_and, sift_cur_andnot, sift_cur_or, sift_cur_or_heap, sift_seek_eq,
+};
+use crate::bm25::dict_api::CSiftTermMatcher;
+use crate::bm25::dict_read_api::{
+    dict_iter_next_skipping_status, matcher_create_status, sift_dict_iter_close,
+    sift_dict_scan_matcher, sift_matcher_bounds, sift_matcher_match, sift_matcher_skip,
+    sift_matcher_skips,
+};
 use crate::bm25::eval_abi::{
     CEvalLeaf, CIterCurs, CSegCurs, CSiftIndexState, CSiftPlan, CSiftQNode, CSiftQuery, EN_AND,
     r3_eval_cs_append,
 };
 use crate::bm25::eval_api::{bind_field_params, bind_field_totals_rs, sift_leaf_ub_weight};
+use crate::bm25::fielddl_api::sift_seg_field_avgdl_ref;
 use crate::bm25::host::{
     DictVisitU8Wrap, dict_visit_u8_tramp, host_alloc_cur_pair, r3_host_alloc, r3_host_mcxt_create,
     r3_host_mcxt_current, r3_host_mcxt_delete, set_err,
 };
-use crate::bm25::seg_abi::{CSiftScoreRef, CSiftSegment, r3_seg_sr_release};
-use crate::bm25_engine::analyze_api::sift_term_encode_field;
-use crate::bm25_engine::query_api::{sift_query_analyze, sift_query_parse, sift_query_parse_any};
-use crate::bm25_simd::SiftGrp;
-use crate::flip1_bm25::bitmap_api::{
-    sift_cur_and, sift_cur_andnot, sift_cur_or, sift_cur_or_heap, sift_seek_eq,
-};
-use crate::flip1_bm25::dict_api::CSiftTermMatcher;
-use crate::flip1_bm25::dict_read_api::{
-    dict_iter_next_skipping_status, matcher_create_status, sift_dict_iter_close,
-    sift_dict_scan_matcher, sift_matcher_bounds, sift_matcher_match, sift_matcher_skip,
-    sift_matcher_skips,
-};
-use crate::flip1_bm25::fielddl_api::sift_seg_field_avgdl_ref;
-use crate::flip1_bm25::livebounds_api::seg_post_open_local;
-use crate::flip1_bm25::phrase_api::{
-    doc_pass, phrase_cursor, phrases_hold, posctx_create, posctx_group,
-};
-use crate::flip1_bm25::posting_api::{
+use crate::bm25::livebounds_api::seg_post_open_local;
+use crate::bm25::phrase_api::{doc_pass, phrase_cursor, phrases_hold, posctx_create, posctx_group};
+use crate::bm25::posting_api::{
     CSiftPostingCursor, sift_post_blob_cached, sift_post_blob_range, sift_post_cursor,
     sift_post_open, sift_post_open_blob,
 };
-use crate::flip1_bm25::posting_tf_api::sift_post_bounds;
-use crate::flip1_bm25::postw_api::{
+use crate::bm25::posting_tf_api::sift_post_bounds;
+use crate::bm25::postw_api::{
     postw_add_status, postw_end_term_mem_status, sift_postw_begin, sift_postw_field,
 };
-use crate::flip1_bm25::wmemo_prefix_api::{
+use crate::bm25::query_api::{sift_query_analyze, sift_query_parse, sift_query_parse_any};
+use crate::bm25::seg_abi::{CSiftScoreRef, CSiftSegment, r3_seg_sr_release};
+use crate::bm25::wmemo_prefix_api::{
     prefix_union_status, sift_prefix_cache_has, sift_wide_memo_check, sift_wide_memo_hint,
     sift_wide_memo_store, sift_wide_memo_warm,
 };
-use crate::flip1_bm25::{SIFT_OR_HEAP_MIN, SiftCur, SiftTermInfo};
+use crate::bm25::{SIFT_OR_HEAP_MIN, SiftCur, SiftTermInfo};
+use crate::bm25_simd::SiftGrp;
 
 use crate::bm25::consts::{SIFT_CUR_BUF, SIFT_SIMD_ALIGN};
 
@@ -93,17 +91,14 @@ pub(crate) unsafe fn r3_eval_state_query_any(
         let cnt = n.max(0) as usize;
         let mut s_raw: *mut c_void = ptr::null_mut();
         let mut l_raw: *mut c_void = ptr::null_mut();
-        let st1 = r3_host_alloc(
+        crate::try_status!(r3_host_alloc(
             r3_host_mcxt_current(),
             cnt.max(1) * size_of::<*const c_char>(),
             false,
             false,
             &mut s_raw,
             err,
-        );
-        if st1 != SiftStatus::Ok {
-            return st1;
-        }
+        ));
         let st2 = r3_host_alloc(
             r3_host_mcxt_current(),
             cnt.max(1) * size_of::<c_int>(),
@@ -336,16 +331,13 @@ pub(crate) unsafe fn r3_eval_post_bounds_span(
     let mut tcxt: *mut c_void = ptr::null_mut();
     // SAFETY: creates temporary context, opens posting cursor, reads first/last SB gid.
     unsafe {
-        let st = r3_host_mcxt_create(
+        crate::try_status!(r3_host_mcxt_create(
             r3_host_mcxt_current(),
             c"sift conj sb".as_ptr(),
             false,
             &mut tcxt,
             err,
-        );
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        ));
         let pc = if !blob.is_null() {
             sift_post_open_blob(info, blob, tcxt)
         } else {
@@ -552,25 +544,19 @@ pub(crate) unsafe fn r3_eval_op_cursor(
             sift_cur_or(c, kids.cast(), k, buf.cast());
             if k > SIFT_OR_HEAP_MIN {
                 let mut hraw: *mut c_void = ptr::null_mut();
-                let st3 = r3_host_alloc(
+                crate::try_status!(r3_host_alloc(
                     cx,
                     (k as usize) * size_of::<*mut SiftCur>(),
                     false,
                     false,
                     &mut hraw,
                     err,
-                );
-                if st3 != SiftStatus::Ok {
-                    return st3;
-                }
+                ));
                 sift_cur_or_heap(c, hraw.cast());
             }
         }
         if !cs.is_null() {
-            let st4 = r3_eval_cs_append(&raw mut (*cs).ops, c.cast(), cx, err);
-            if st4 != SiftStatus::Ok {
-                return st4;
-            }
+            crate::try_status!(r3_eval_cs_append(&raw mut (*cs).ops, c.cast(), cx, err));
         }
         *out = c.cast();
     }
@@ -589,17 +575,14 @@ pub(crate) unsafe fn r3_eval_andnot_cursor(
     // SAFETY: constructs AND-NOT cursor in `cx` and appends to `cs->ops`.
     unsafe {
         let mut kraw: *mut c_void = ptr::null_mut();
-        let st1 = r3_host_alloc(
+        crate::try_status!(r3_host_alloc(
             cx,
             2 * size_of::<*mut SiftCur>(),
             false,
             false,
             &mut kraw,
             err,
-        );
-        if st1 != SiftStatus::Ok {
-            return st1;
-        }
+        ));
         let (an, buf) = match host_alloc_cur_pair::<SiftCur>(cx, SIFT_CUR_BUF, SIFT_SIMD_ALIGN, err)
         {
             Ok(v) => v,
@@ -610,10 +593,7 @@ pub(crate) unsafe fn r3_eval_andnot_cursor(
         *kid.add(1) = drop_c.cast();
         sift_cur_andnot(an, kid, buf.cast());
         if !cs.is_null() {
-            let st4 = r3_eval_cs_append(&raw mut (*cs).ops, an.cast(), cx, err);
-            if st4 != SiftStatus::Ok {
-                return st4;
-            }
+            crate::try_status!(r3_eval_cs_append(&raw mut (*cs).ops, an.cast(), cx, err));
         }
         *out = an.cast();
     }

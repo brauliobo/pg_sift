@@ -136,10 +136,7 @@ pub(crate) unsafe fn fst_builder_add_status(
 ) -> SiftStatus {
     // SAFETY: adds term and flushes chunk if threshold reached.
     unsafe {
-        let st = sift_rs_fst_builder_add((*b).rs, term, len, val, eb);
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        crate::try_status!(sift_rs_fst_builder_add((*b).rs, term, len, val, eb));
         if sift_rs_fst_builder_buffered((*b).rs) >= FST_FLUSH_CHUNK {
             return fst_flush_chunk_status(b, eb);
         }

@@ -3,7 +3,7 @@
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
-use crate::r3_core_ffi::CFullTransactionId;
+use crate::sys::crt::CFullTransactionId;
 use crate::table::cd::compact::CSiftColDeltaChain;
 use crate::table::cd::dir_cov_pg::CSiftColDeltaPrune;
 use crate::table::cd::flush::sift_rs_col_delta_stage_event;

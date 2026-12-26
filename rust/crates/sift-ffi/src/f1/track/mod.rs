@@ -10,23 +10,18 @@ pub mod rows;
 #[allow(clippy::module_inception)]
 pub mod track;
 
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_int, c_void};
 use core::mem::{offset_of, size_of};
 
-use sift_abi::{SiftErrBuf, SiftStatus};
-
-pub const SIFT_TOMB_DELETE: u16 = 1;
 pub use crate::abi::consts::SIFT_TOMB_UPDATE;
 pub use crate::f1::consts::SIFT_TOMB_LOCK;
+pub(crate) use crate::f1::dml::core_orch::SIFT_TOMB_DELETE;
 pub const SIFT_TOMB_COMPLETE: u32 = 0x0001;
 pub const SIFT_TOMB_FIXED: u32 = 0x0002;
 pub const SIFT_TOMB_CURRENT: u32 = SIFT_TOMB_COMPLETE | SIFT_TOMB_FIXED;
 pub const SIFT_COL_FORMAT_TOMBDV: u8 = 52;
-pub const SIFT_XID_COMMITTED: c_int = 1;
-pub const SIFT_XID_ABORTED: c_int = 3;
-pub use sift_abi::pg::FIRST_NORMAL_XID;
-pub use sift_abi::pg::INVALID_OID;
-pub use sift_abi::pg::INVALID_XID;
+pub(crate) use crate::f1::store::eng::{SIFT_XID_ABORTED, SIFT_XID_COMMITTED};
+pub use sift_abi::pg::{FIRST_NORMAL_XID, INVALID_OID, INVALID_XID};
 
 /// C-ABI mirror of `SiftTomb` (32 bytes).
 #[repr(C)]
@@ -141,7 +136,7 @@ pub const fn tid_to_key(blk: u32, off: u16) -> u64 {
 }
 
 pub use crate::col::am::tramps_c::sift_col_track_ctid;
-pub use crate::f1::root::rowkey::{sift_col_row_key_on, sift_col_track_on};
+pub use crate::f1::root::rowkey::sift_col_track_on;
 
 pub(crate) use b2_trk::{
     sift_r3_trk_async_maint_ok, sift_r3_trk_baseline, sift_r3_trk_can_reuse_origin,
@@ -155,12 +150,11 @@ pub(crate) use b2_trk::{
     sift_r3_trk_notice_ctid_queue, sift_r3_trk_now_us, sift_r3_trk_open_heap_briefly,
     sift_r3_trk_rearm_apply, sift_r3_trk_rearm_if_missing, sift_r3_trk_rearmable,
     sift_r3_trk_rechain_rel, sift_r3_trk_reconcile_remove, sift_r3_trk_recovery_in_progress,
-    sift_r3_trk_rel_is_temp, sift_r3_trk_rel_nblocks, sift_r3_trk_repack_witness,
-    sift_r3_trk_request_rearm, sift_r3_trk_snap_check, sift_r3_trk_stmt_cid,
-    sift_r3_trk_table_close, sift_r3_trk_test_hold_gate, sift_r3_trk_track_deaf,
-    sift_r3_trk_xid_is_current, sift_r3_trk_xid_state,
+    sift_r3_trk_rel_nblocks, sift_r3_trk_repack_witness, sift_r3_trk_request_rearm,
+    sift_r3_trk_snap_check, sift_r3_trk_table_close, sift_r3_trk_test_hold_gate,
+    sift_r3_trk_track_deaf, sift_r3_trk_xid_is_current, sift_r3_trk_xid_state,
 };
 
-pub use crate::r3_col_ffi::pg_prim::{
+pub use crate::col::pg_prim::{
     sift_cpg_rel_indrelid as sift_r3_trk_index_heapoid, sift_cpg_rel_oid as sift_r3_trk_relid,
 };

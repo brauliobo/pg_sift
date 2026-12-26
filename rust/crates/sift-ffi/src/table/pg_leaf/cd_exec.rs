@@ -48,7 +48,6 @@ use crate::f2d_storage_ffi::pg_prims::sift_r3_del_manifest_find_entry_try;
 use crate::ffi_guard;
 use crate::guard::host_try;
 use crate::r3_aex_ffi::sift_host_mcxt_register_cb;
-use crate::r3_core_ffi::CFullTransactionId;
 use crate::r3_f2_fm_ffi::col_delta_core::chain::sift_col_delta_page_check;
 use crate::r3_f2_fm_ffi::col_delta_core::sift_col_delta_encode;
 use crate::r3_f2_fm_ffi::fm_entry_ffi::{
@@ -58,6 +57,7 @@ use crate::r3_f2_fm_ffi::fm_entry_ffi::{
 };
 use crate::r3_f2_gp_ffi::granule_abi::sift_r3_mcxt_switch;
 use crate::r3_f2_gp_ffi::l0_ffi::stage::stage_exports::sift_r3_stage_get;
+use crate::sys::crt::CFullTransactionId;
 use crate::table::cd::api::sift_cddir_chain_entries_cov;
 use crate::table::cd::api_io::{
     CSiftColDeltaDiskReader, sift_col_delta_head_mask, sift_col_delta_load_map_pruned,
@@ -140,15 +140,13 @@ pub(crate) unsafe fn cd_writers_add(
 
 #[allow(unused_imports)]
 use crate::abi::consts::SIFT_COL_DELTA_MAX_COLS_PER_REC;
-use crate::table::common::SIFT_COL_DELTA_MAX_REC_BYTES;
-use crate::table::common::SIFT_COL_DELTA_PAGE_ROOM;
-use crate::table::common::SIFT_PAGE_HDR_SIZE;
+use crate::table::common::{
+    SIFT_COL_DELTA_MAX_REC_BYTES, SIFT_COL_DELTA_PAGE_ROOM, SIFT_PAGE_HDR_SIZE,
+};
 const SIFT_COL_DELTA_TBL_STAGE_BYTES: u64 = 81920;
 #[allow(unused_imports)]
 use crate::abi::consts::SIFT_F2_GATE_SCAN_VIEW;
-use crate::table::common::SIFT_CDDIR_CHAIN_MASK;
-use crate::table::common::SIFT_PT_COL_DELTA;
-use crate::table::common::SIFT_PT_COL_DELTA_DIR;
+use crate::table::common::{SIFT_CDDIR_CHAIN_MASK, SIFT_PT_COL_DELTA, SIFT_PT_COL_DELTA_DIR};
 const SIFT_F2_GATE_CD_FETCH: c_int = 31;
 const SIFT_F2_GATE_CD_WRITERS: c_int = 36;
 use crate::abi::consts::BUFFER_LOCK_SHARE;

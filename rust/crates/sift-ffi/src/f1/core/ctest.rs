@@ -3,47 +3,31 @@
 
 use core::ffi::{c_char, c_int};
 use core::mem::size_of;
-use core::ptr;
-use core::slice;
-use sift_abi::col::SIFT_COLS_INT;
-use sift_abi::col::SIFT_COLS_STR;
-use sift_abi::col::SIFT_COLS_VAR;
+use core::{ptr, slice};
+use sift_abi::col::{SIFT_COLS_INT, SIFT_COLS_STR, SIFT_COLS_VAR};
 
 use sift_codec::f8_key;
 
-use crate::am_table_ffi::col_api::SiftColDef;
-use crate::am_table_ffi::f1_dict::{SiftCDictC, SiftColValueC, sift_cdict_find};
-use crate::am_table_ffi::f1_dict_order::sift_cdict_match;
-use crate::am_table_ffi::host_helpers::host_alloc;
 use crate::f1::core::{
     SIFT_COLZ_INLINE, SIFT_COLZ_OVERFLOW, SiftCZoneC, bit_test, str_prefix, swar_popcount64,
 };
+use crate::table::col::api::SiftColDef;
+use crate::table::col::dict::{SiftCDictC, SiftColValueC, sift_cdict_find};
+use crate::table::col::dict_order::sift_cdict_match;
+use crate::table::host_helpers::host_alloc;
 
-pub(crate) use sift_abi::col::SIFT_COLOP_CONTAINS;
-pub(crate) use sift_abi::col::SIFT_COLOP_EQ;
-pub(crate) use sift_abi::col::SIFT_COLOP_GE;
-pub(crate) use sift_abi::col::SIFT_COLOP_GT;
-pub(crate) use sift_abi::col::SIFT_COLOP_ICONTAINS;
-pub(crate) use sift_abi::col::SIFT_COLOP_IN;
-pub(crate) use sift_abi::col::SIFT_COLOP_ISNULL;
-pub(crate) use sift_abi::col::SIFT_COLOP_LE;
-pub(crate) use sift_abi::col::SIFT_COLOP_LT;
-pub(crate) use sift_abi::col::SIFT_COLOP_NE;
-pub(crate) use sift_abi::col::SIFT_COLOP_NOTCONTAINS;
-pub(crate) use sift_abi::col::SIFT_COLOP_NOTIN;
-pub(crate) use sift_abi::col::SIFT_COLOP_NOTNULL;
-pub(crate) use sift_abi::col::SIFT_COLOP_PREFIX;
-pub(crate) use sift_abi::col::SIFT_COLOP_SUFFIX;
+pub(crate) use sift_abi::col::{
+    SIFT_COLOP_CONTAINS, SIFT_COLOP_EQ, SIFT_COLOP_GE, SIFT_COLOP_GT, SIFT_COLOP_ICONTAINS,
+    SIFT_COLOP_IN, SIFT_COLOP_ISNULL, SIFT_COLOP_LE, SIFT_COLOP_LT, SIFT_COLOP_NE,
+    SIFT_COLOP_NOTCONTAINS, SIFT_COLOP_NOTIN, SIFT_COLOP_NOTNULL, SIFT_COLOP_PREFIX,
+    SIFT_COLOP_SUFFIX,
+};
 
-pub(crate) const SIFT_CT_NONE: u32 = 0;
-pub(crate) const SIFT_CT_NONNULL: u32 = 1;
-pub(crate) const SIFT_CT_RANGE: u32 = 2;
-pub(crate) const SIFT_CT_NRANGE: u32 = 3;
-pub(crate) const SIFT_CT_LUT: u32 = 4;
-pub(crate) const SIFT_CT_ISNULL: u32 = 5;
+pub(crate) use crate::f1::consts::{
+    SIFT_CT_ISNULL, SIFT_CT_LUT, SIFT_CT_NONE, SIFT_CT_NONNULL, SIFT_CT_NRANGE, SIFT_CT_RANGE,
+};
 pub(crate) const SIFT_CT_NOTNULL: u32 = 6;
-pub(crate) const SIFT_CT_SET: u32 = 7;
-pub(crate) const SIFT_CT_NSET: u32 = 8;
+pub(crate) use crate::f1::consts::{SIFT_CT_NSET, SIFT_CT_SET};
 pub(crate) const SIFT_CT_STRS: u32 = 9;
 
 const SIFT_CSTRSET_MIN: usize = 8;

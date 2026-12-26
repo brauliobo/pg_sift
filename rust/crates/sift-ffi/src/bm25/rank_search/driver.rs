@@ -1,7 +1,6 @@
 //! Ranked search driver, parallel merge callbacks, adaptive `k` growth, and C-ABI exports.
 
 use crate::bm25::status::status_ok;
-use crate::st_try;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -554,7 +553,7 @@ pub unsafe extern "C" fn sift_rs_r3_rank_dead_tid(
         if rk.verify_seg >= 0 {
             let seg = *p.seg.add(rk.verify_seg as usize);
             let mut rank = -1i64;
-            st_try!(sift_rs_r3_seg_live_rank(seg, key, &raw mut rank, err));
+            crate::try_status!(sift_rs_r3_seg_live_rank(seg, key, &raw mut rank, err));
             if rank >= 0 {
                 r3_rank_deadkeys_note(seg, key);
                 return SiftStatus::Ok;
@@ -563,7 +562,7 @@ pub unsafe extern "C" fn sift_rs_r3_rank_dead_tid(
         for s in 0..(p.nsegs as usize) {
             let seg = *p.seg.add(s);
             let mut rank = -1i64;
-            st_try!(sift_rs_r3_seg_live_rank(seg, key, &raw mut rank, err));
+            crate::try_status!(sift_rs_r3_seg_live_rank(seg, key, &raw mut rank, err));
             if rank >= 0 {
                 r3_rank_deadkeys_note(seg, key);
             }

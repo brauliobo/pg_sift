@@ -1,7 +1,6 @@
 //! Direct Rust replacement for `src/host_pg/table_f2_scan_pg.c`.
 
-use crate::f2d_storage_ffi::stor_pg::gbuf_pg::sift_f2_gbuf_unhold;
-use crate::f2d_storage_ffi::stor_pg::gbuf_pg::sift_f2_pin_unhold;
+use crate::f2d_storage_ffi::stor_pg::gbuf_pg::{sift_f2_gbuf_unhold, sift_f2_pin_unhold};
 use crate::table::common::CSiftF2Spans;
 #[path = "scan_ops.rs"]
 mod ops;
@@ -39,7 +38,6 @@ use crate::f2d_storage_ffi::f2_tail_ffi::prims::sift_f2s3_chk_mcxt_create_try;
 use crate::f2d_storage_ffi::pg_prims::sift_f2_pg_check_interrupts_try;
 use crate::ffi_guard;
 use crate::guard::host_try;
-use crate::r3_core_ffi::dispatch::{sift_subxact_callback, sift_xact_callback, sift_xact_touch};
 use crate::r3_f2_gp_ffi::del_ops_ffi::pend::stamp::sift_pdel_idx_free;
 use crate::r3_f2_gp_ffi::gbuf_ffi::gbuf::{sift_f2_gbuf_unref, sift_r3_gbuf_tids};
 use crate::r3_f2_gp_ffi::gbuf_ffi::pin_cache::sift_r3_pin_open;
@@ -51,6 +49,7 @@ use crate::r3_f2_gp_ffi::l0_ffi::stage::stage_exports::{
 use crate::r3_f2_pc_ffi::tier_prefetch::sift_tier_pf_close;
 use crate::r3_f2_pc_ffi::tier_remote_api::sift_tier_pf_table_step;
 use crate::r3_f2_pc_ffi::{pg_mcxt_delete, pg_mcxt_reset};
+use crate::sys::crt::dispatch::{sift_subxact_callback, sift_xact_callback, sift_xact_touch};
 use crate::table::cd::api_ext::sift_epq_ack_on_mvcc_fetch;
 use crate::table::cd::dir_cov_pg::CSiftColDeltaDirEntry;
 use crate::table::cd::scan::{
@@ -91,7 +90,7 @@ const SO_TYPE_ANALYZE: u32 = 1 << 5;
 const SO_TYPE_TIDRANGESCAN: u32 = 1 << 4;
 const SIFT_TBL_SCAN_UNIT_GRANULES: u32 = 16;
 
-use crate::r3_core_ffi::crt::runtime::sift_r3_host_current_subxid;
+use crate::sys::crt::host::runtime::sift_r3_host_current_subxid;
 
 #[repr(C)]
 #[derive(Copy, Clone, Default)]

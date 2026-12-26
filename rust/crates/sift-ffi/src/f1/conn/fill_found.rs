@@ -12,7 +12,7 @@ use crate::f1::conn::{
 };
 use crate::f1::seg::SiftColSegmentC;
 use crate::f1::seg::seg_core::{cseg_close_impl, cseg_open_impl, sift_r3_dir_segs};
-use crate::f1::seg::seg_core_ffi::sift_rs_col_dir_read;
+use crate::f1::seg::seg_core_exports::sift_rs_col_dir_read;
 
 const FILL_SCAN_NS_PER_PARENT_ROW: f64 = 130.0;
 const FILL_PROBE_NS_PER_KEY: f64 = 3500.0;

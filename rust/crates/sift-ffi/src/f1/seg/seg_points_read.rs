@@ -7,9 +7,6 @@ use core::ptr;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::am_table_ffi::f1_gorder_read::SiftCGOrdHdrC;
-use crate::am_table_ffi::f1_point::{SiftCPackParC, sift_cpoint_pk_bytes};
-use crate::am_table_ffi::host_helpers::host_alloc;
 use crate::f1::abi::bm::{
     SIFT_CGORD_HDR, SIFT_CGORD_ROWS_FINE, SIFT_COL_FORMAT_DICTIDX, SIFT_COL_FORMAT_KEYED,
     SIFT_COL_FORMAT_PACKED, SIFT_COL_FORMAT_ROOT, SIFT_CPOINT_EXACT, SIFT_CPOINT_MAGIC,
@@ -24,7 +21,10 @@ use crate::f1::seg::{
     GOrdLeafC, PointLeafC, SIFT_CGORD_DIRENT, SIFT_CGORD_ROWS, SegPtsC, SiftColSegmentC,
     head_cached, seg_corrupt, seg_sec_ref,
 };
-use crate::flip7_core_root::col_dictcache_api::{sift_cseg_pts_find, sift_cseg_pts_keep};
+use crate::sys::root::col::dictcache_api::{sift_cseg_pts_find, sift_cseg_pts_keep};
+use crate::table::col::gorder_read::SiftCGOrdHdrC;
+use crate::table::col::point::{SiftCPackParC, sift_cpoint_pk_bytes};
+use crate::table::host_helpers::host_alloc;
 
 #[inline]
 fn point_version_ok(v: u32) -> bool {
@@ -238,7 +238,7 @@ pub(crate) unsafe fn seg_points_read_impl(
     let mut next = first;
     let mut prev: i64 = -1;
     let mut ipk = 0usize;
-    let crows_std = SIFT_CGORD_ROWS as u32;
+    let crows_std = SIFT_CGORD_ROWS;
     let crows_fine = SIFT_CGORD_ROWS_FINE;
     let seg_rows_lim = SIFT_CPOINT_SEG_ROWS as u32;
     let tid_maxoff = SIFT_CPOINT_TID_MAXOFF as u32;

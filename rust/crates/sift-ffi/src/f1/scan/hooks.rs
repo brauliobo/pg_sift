@@ -38,14 +38,14 @@ pub(crate) use crate::f1::leaf::b3_scan_scope::{
 #[inline]
 pub unsafe fn r3_c_col_marks_note(index: *mut c_void, hfgen: u64, cost: u64) {
     // SAFETY: caller upholds `sift_col_marks_note` contract.
-    unsafe { crate::r3_core_ffi::reads::sift_col_marks_note(index, hfgen, cost) }
+    unsafe { crate::sys::crt::reads::sift_col_marks_note(index, hfgen, cost) }
 }
 /// # Safety
 /// Caller upholds `sift_key_range_equal` pointer contracts.
 #[inline]
 pub unsafe fn r3_c_key_range_equal(a: *const SiftKeyRangeC, b: *const SiftKeyRangeC) -> bool {
     // SAFETY: caller upholds `sift_key_range_equal` contract.
-    unsafe { crate::flip7_core_root::range::sift_key_range_equal(a.cast(), b.cast()) }
+    unsafe { crate::sys::root::range::sift_key_range_equal(a.cast(), b.cast()) }
 }
 /// # Safety
 /// Caller upholds `sift_ctest_make_strs` pointer contracts.
@@ -73,7 +73,7 @@ pub unsafe fn r3_c_cchunk_tag_bits(c: *const SiftCChunkC, tag: u8, out: *mut u64
 #[inline]
 pub unsafe fn r3_c_tidbridge_probe_sb(bridge: *const c_void, sb: u32) -> bool {
     // SAFETY: caller upholds `sift_tidbridge_probe_sb` contract.
-    !unsafe { crate::flip7_core_root::tidbridge_probe::sift_tidbridge_probe_sb(bridge.cast(), sb) }
+    !unsafe { crate::sys::root::tidbridge_probe::sift_tidbridge_probe_sb(bridge.cast(), sb) }
         .is_null()
 }
 /// # Safety
@@ -81,34 +81,21 @@ pub unsafe fn r3_c_tidbridge_probe_sb(bridge: *const c_void, sb: u32) -> bool {
 #[inline]
 pub unsafe fn r3_c_cdict_str(d: *const SiftCDictC, code: u32, len: *mut u32) -> *const c_char {
     // SAFETY: caller upholds `sift_cdict_str` contract.
-    unsafe { crate::am_table_ffi::f1_dict_order::sift_cdict_str(d.cast(), code, len) }
+    unsafe { crate::table::col::dict_order::sift_cdict_str(d.cast(), code, len) }
 }
 /// # Safety
 /// Caller upholds `sift_cdict_find` pointer contracts.
 #[inline]
 pub unsafe fn r3_c_cdict_find(d: *mut SiftCDictC, s: *const c_char, len: u32) -> i64 {
     // SAFETY: caller upholds `sift_cdict_find` contract.
-    unsafe { crate::am_table_ffi::f1_dict::sift_cdict_find(d.cast(), s, len) }
+    unsafe { crate::table::col::dict::sift_cdict_find(d.cast(), s, len) }
 }
 /// # Safety
 /// Caller upholds `sift_cdict_view` pointer contracts.
 #[inline]
 pub unsafe fn r3_c_cdict_view(d: *mut SiftCDictC, id: u64, out: *mut SiftColDictC) {
     // SAFETY: caller upholds `sift_cdict_view` contract.
-    unsafe { crate::am_table_ffi::f1_dict::sift_cdict_view(d.cast(), id, out.cast()) }
-}
-/// # Safety
-/// Caller upholds `sift_cgord_str_order` pointer contracts.
-#[inline]
-pub unsafe fn r3_c_cgord_str_order(
-    a: *const c_char,
-    alen: u32,
-    b: *const c_char,
-    blen: u32,
-    collid: u32,
-) -> c_int {
-    // SAFETY: caller upholds `sift_cgord_str_order` contract.
-    unsafe { crate::am_table_ffi::f1_gorder_meta::sift_cgord_str_order(a, alen, b, blen, collid) }
+    unsafe { crate::table::col::dict::sift_cdict_view(d.cast(), id, out.cast()) }
 }
 /// # Safety
 /// Caller upholds `sift_cunit_page_sparse_len` pointer contracts.
@@ -148,7 +135,7 @@ pub unsafe fn r3_c_cseg_unit_head_span(seg: *const c_void, u: u32, off: *mut u64
 
 #[inline]
 pub unsafe fn r3_c_rel_name(rel: *const c_void) -> *const c_char {
-    unsafe { crate::r3_col_ffi::pg_prim::sift_cpg_rel_name(rel.cast_mut()) }
+    unsafe { crate::col::pg_prim::sift_cpg_rel_name(rel.cast_mut()) }
 }
 
-pub use crate::r3_col_ffi::pg_prim::sift_cpg_rel_nblocks as r3_c_rel_nblocks_try;
+pub use crate::col::pg_prim::sift_cpg_rel_nblocks as r3_c_rel_nblocks_try;

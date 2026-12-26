@@ -11,8 +11,8 @@ use core::ptr;
 use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_abi::pg::BLCKSZ;
 
+use crate::bm25::SiftTermInfo;
 use crate::bm25_simd::SiftGrp;
-use crate::flip1_bm25::SiftTermInfo;
 
 use super::host::{r3_host_mcxt_delete, r3_host_pfree};
 use super::seg_abi::{

@@ -12,26 +12,18 @@ use crate::guard::host_try;
 use core::cell::Cell;
 use core::ffi::c_void;
 use core::mem::size_of;
-use core::ptr;
-use core::slice;
-use sift_abi::pg::INVALID_BLOCK_NUMBER;
-use sift_abi::pg::INVALID_BUFFER;
+use core::{ptr, slice};
+use sift_abi::pg::{INVALID_BLOCK_NUMBER, INVALID_BUFFER};
 
-use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_f1_store::dir_substrate::wire::{SIFT_DIRECTORY_BLKNO, SIFT_FREELIST_CAP, SiftPageType};
+use sift_f1_store::dir_substrate::wire::{SIFT_FREELIST_CAP, SiftPageType};
 
-use crate::f1::common::corrupt_index_err;
-use crate::f1::common::invariant_err;
-use crate::f1::common::limit_err;
 use crate::f1::common::pg_alloc_u8 as pg_alloc;
+use crate::f1::common::{corrupt_index_err, invariant_err, limit_err};
 use crate::f1::core::freelist_profile::{space_exclusive, space_limit, space_written};
-use crate::f1::store::types::CSiftExtent;
-use crate::f1::store::types::CSiftFreeExtent;
+use crate::f1::store::types::{CSiftExtent, CSiftFreeExtent};
 
-const FIRST_DATA_BLKNO: u32 = SIFT_DIRECTORY_BLKNO + 1;
-pub(crate) use crate::abi::consts::BUFFER_LOCK_EXCLUSIVE;
-pub(crate) use crate::abi::consts::BUFFER_LOCK_SHARE;
-use crate::abi::consts::MAX_BLOCK_NUMBER;
+pub(crate) use crate::abi::consts::{BUFFER_LOCK_EXCLUSIVE, BUFFER_LOCK_SHARE};
+use crate::abi::consts::{FIRST_DATA_BLKNO, MAX_BLOCK_NUMBER};
 
 thread_local! {
     pub(crate) static CUT_ONLINE: Cell<bool> = const { Cell::new(false) };
@@ -149,8 +141,7 @@ pub(crate) fn extend_rel(
 
 fn extend_free(index: *mut c_void, metabuf: i32, n: u32) -> Result<u32, sift_host::SiftError> {
     let (first, buf) = extend_rel(index, metabuf, n, SiftPageType::Free as u16, 0)?;
-    // SAFETY: releases extended buffer.
-    unsafe { sift_f1c_unlock_release_buf(buf) };
+    sift_f1c_unlock_release_buf(buf);
     Ok(first)
 }
 
@@ -282,10 +273,7 @@ fn pick_and_take_free(
     };
     *got = want.min(avail);
     if p.safexid != 0 && !is_space_exclusive() {
-        crate::guard::host_try(|eb2| {
-            // SAFETY: logs standby snapshot conflict under SIFT_HOST_TRY.
-            unsafe { sift_f1c_wal_conflict_try(index, p.blk, p.safexid, eb2) }
-        })?;
+        crate::guard::host_try(|eb2| sift_f1c_wal_conflict_try(index, p.blk, p.safexid, eb2))?;
     }
     take_free(index, p.blk, p.idx, *got)
 }
@@ -701,10 +689,7 @@ pub(crate) fn rewrite_chain(
         c.ext.pop();
     }
     if c.cleared > 0 && !is_space_exclusive() {
-        // SAFETY: logs standby snapshot conflict under SIFT_HOST_TRY.
-        host_try(|eb| unsafe {
-            sift_f1c_wal_conflict_try(index, INVALID_BLOCK_NUMBER, c.newest, eb)
-        })?;
+        host_try(|eb| sift_f1c_wal_conflict_try(index, INVALID_BLOCK_NUMBER, c.newest, eb))?;
     }
     crate::guard::host_try(|eb2| {
         // SAFETY: writes rewritten freelist chain under SIFT_HOST_TRY.

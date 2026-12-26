@@ -9,6 +9,8 @@ use sift_abi::format::SIFT_SEG_IMMUTABLE;
 use sift_bm25::mig_heavy::unique::{Probe, UniqueHost, probe_locked};
 use sift_host::SiftError;
 
+use crate::bm25::SiftSegEntry;
+use crate::bm25::analyze::sift_term_hash;
 use crate::bm25::eval_abi::CSiftWbufDoc;
 use crate::bm25::pg_a::host_a::{
     Bm25aDirMeta, Bm25aIndexInfo, Bm25aProbeRowOut, Bm25aScanKey, bm25a_am_scan_get_key,
@@ -30,8 +32,6 @@ use crate::bm25::pg_a::{
 use crate::bm25::pg_b::exports::{sift_wbuf_close, sift_wbuf_next, sift_wbuf_open};
 use crate::bm25::pg_doc_api::sift_bm25_unique_term;
 use crate::bm25::seg_abi::CSiftSegment;
-use crate::bm25_engine::analyze::sift_term_hash;
-use crate::flip1_bm25::SiftSegEntry;
 use crate::guard::{host_try, opt_slice};
 
 unsafe extern "C" fn unique_bloom_cb(arg: *mut c_void, bloom: *const u64, nwords: c_int) -> bool {
@@ -46,7 +46,7 @@ fn scan_seg_candidates(
     cx: *mut c_void,
     found: &mut Vec<u64>,
 ) -> Result<(), SiftError> {
-    let mut info: crate::flip1_bm25::SiftTermInfo = unsafe { core::mem::zeroed() };
+    let mut info: crate::bm25::SiftTermInfo = unsafe { core::mem::zeroed() };
     let hit = guarded_call(|| unsafe {
         crate::bm25::seg_live_api::sift_seg_lookup(
             seg.cast(),
@@ -60,8 +60,8 @@ fn scan_seg_candidates(
     }
     let cur = guarded_call(|| unsafe {
         let sr = (&raw mut (*seg.cast::<CSiftSegment>()).sr).cast();
-        let pc = crate::flip1_bm25::posting_api::sift_post_open(sr, &info, cx);
-        crate::flip1_bm25::posting_api::sift_post_cursor(pc)
+        let pc = crate::bm25::posting_api::sift_post_open(sr, &info, cx);
+        crate::bm25::posting_api::sift_post_cursor(pc)
     })?;
     let mut sb = unsafe { (*(*seg.cast::<CSiftSegment>()).hdr).sb_lo };
     loop {
@@ -108,7 +108,7 @@ fn scan_seg_candidates(
             }
         }
         unsafe {
-            crate::r3_core_ffi::reader::sift_sr_unlock(
+            crate::sys::crt::reader::sift_sr_unlock(
                 (&raw mut (*seg.cast::<CSiftSegment>()).sr).cast(),
             );
         }

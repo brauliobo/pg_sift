@@ -3,7 +3,6 @@
 
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
-use std::ffi::CString;
 
 use sift_host::SiftError;
 
@@ -456,7 +455,7 @@ pub(crate) unsafe fn dead_keys_write_rs(arg: *mut c_void) -> Result<(), SiftErro
                 unsafe { call3(20, &mut r_ma)? };
                 let mut r_sc = SiftF1APgReq::sub(5)
                     .p(0, scan)
-                    .i(2, SK_SEARCHARRAY)
+                    .i(2, SK_SEARCHARRAY as i32)
                     .i(3, 1)
                     .u(0, intype)
                     .u(1, coll0)
@@ -559,8 +558,4 @@ pub(crate) unsafe fn dead_keys_write_rs(arg: *mut c_void) -> Result<(), SiftErro
     let mut r_cl = SiftF1APgReq::sub(6).p(0, uidx).i(2, NO_LOCK);
     unsafe { call3_infallible(8, &mut r_cl) };
     loop_res
-}
-
-pub(crate) unsafe fn ensure_cstr(s: &str) -> CString {
-    cstr_of(s)
 }

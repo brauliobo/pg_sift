@@ -13,40 +13,39 @@ use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_codec::f8_key;
 use sift_host::SiftError;
 
-use crate::am_table_ffi::col_api::{SiftColDef, SiftColSchema};
-use crate::am_table_ffi::f1_dict::SiftColValueC;
-use crate::am_table_ffi::f1_gorder::StringInfoDataC;
-use crate::am_table_ffi::host_helpers::host_alloc;
+use crate::bm25::SiftSegEntry;
+use crate::col::pg_prim::sift_host_pg_mcxt_reset;
 use crate::f1::build::ColRangesC;
 use crate::f1::build::ranges::sift_rs_colb_range_of_key;
 use crate::f1::core::SiftColBatchC;
 use crate::f1::core::batch::{SiftColRowC, SiftColRowRefC};
 use crate::f1::core::batch_copy::{sift_cbatch_row, sift_cbatch_row_free, sift_rs_cbatch_add_ver};
 use crate::f1::order::streams::sift_rs_colk_streams;
-use crate::f1::root::rowfile_driver_ffi::{
-    sift_rs_rowfile_bytes, sift_rs_rowfile_close, sift_rs_rowfile_create, sift_rs_rowfile_get,
-    sift_rs_rowfile_put, sift_rs_rowfile_seal,
-};
 #[cfg(feature = "testing")]
-use crate::f1::root::spool_driver_ffi::sift_rs_chunkspool_bytes;
-use crate::f1::root::spool_driver_ffi::{
+use crate::f1::root::chunk_spool::sift_rs_chunkspool_bytes;
+use crate::f1::root::chunk_spool::{
     sift_rs_chunkspool_add_rows, sift_rs_chunkspool_close, sift_rs_chunkspool_create,
     sift_rs_chunkspool_read_into, sift_rs_chunkspool_seal,
 };
+use crate::f1::root::rowfile::{
+    sift_rs_rowfile_bytes, sift_rs_rowfile_close, sift_rs_rowfile_create, sift_rs_rowfile_get,
+    sift_rs_rowfile_put, sift_rs_rowfile_seal,
+};
 use crate::f1::seg::SiftColSegmentC;
 use crate::f1::seg::pagg::sift_rs_cseg_rollup_bytes;
-use crate::f1::seg::seg_core_ffi::{sift_rs_cseg_close, sift_rs_cseg_open};
+use crate::f1::seg::seg_core_exports::{sift_rs_cseg_close, sift_rs_cseg_open};
 use crate::f1::seg::zone_prune::sift_rs_cseg_kinds_exact;
 use crate::f1::wbuf::batches::sift_rs_cwbuf_inserted_since;
 use crate::f1::wbuf::lookup::sift_rs_cwbuf_summary;
 use crate::ffi_guard;
-use crate::flip1_bm25::SiftSegEntry;
 use crate::guard::host_try;
-use crate::r3_col_ffi::pg_prim::sift_host_pg_mcxt_reset;
+use crate::table::col::api::{SiftColDef, SiftColSchema};
+use crate::table::col::dict::SiftColValueC;
+use crate::table::col::gorder::StringInfoDataC;
+use crate::table::host_helpers::host_alloc;
 
 use crate::abi::consts::SIFT_SEG_SCOPE;
-use crate::bm25::consts::SIFT_SEG_WBUF_OPEN;
-use crate::bm25::consts::SIFT_SEG_WBUF_SEALED;
+use crate::bm25::consts::{SIFT_SEG_WBUF_OPEN, SIFT_SEG_WBUF_SEALED};
 const SIFT_ROWS_COUNT: c_int = 0;
 
 #[inline]

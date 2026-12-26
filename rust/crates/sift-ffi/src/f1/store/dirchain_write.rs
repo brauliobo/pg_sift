@@ -16,18 +16,13 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f1_store::dir_substrate::wire::SiftPageType;
 use sift_host::SiftError;
 
-use crate::f1::common::err_from_buf;
-use crate::f1::common::limit_err;
-use crate::f1::consts::SIFT_BLCKSZ;
-use crate::f1::consts::SIFT_PAGE_DATA_OFFSET;
+use crate::f1::common::{err_from_buf, limit_err};
+use crate::f1::consts::{SIFT_BLCKSZ, SIFT_PAGE_DATA_OFFSET};
 use crate::f1::store::dirchain::{leaf_cap, root_cap};
 use crate::f1::store::freelist::{alloc_blocks_below_rs, alloc_blocks_rs, free_blocks_below_rs};
-use crate::f1::store::types::CSiftChainRef;
-use crate::f1::store::types::CSiftDirChain;
-use crate::f1::store::types::CSiftDirInner;
-use crate::f1::store::types::CSiftDirPart;
-use crate::f1::store::types::CSiftExtent;
-use crate::f1::store::types::CSiftSegEntry;
+use crate::f1::store::types::{
+    CSiftChainRef, CSiftDirChain, CSiftDirInner, CSiftDirPart, CSiftExtent, CSiftSegEntry,
+};
 use crate::ffi_guard;
 use sift_abi::format::SIFT_BOUND_BYTES;
 
@@ -37,8 +32,7 @@ const BELOW_DEFER: i32 = 2;
 
 fn no_free_below_err(index: *mut c_void, below: u32) -> SiftError {
     let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: raises exact ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE via SIFT_HOST_TRY so saved_err preserves SQLSTATE.
-    let st = unsafe { sift_f1c_err_no_free_below_try(index, below, &mut eb) };
+    let st = sift_f1c_err_no_free_below_try(index, below, &mut eb);
     err_from_buf(st, &eb)
 }
 
@@ -118,8 +112,7 @@ impl ChainOut {
         };
         let slot = self.npending;
         self.pending_blks[slot] = blk;
-        // SAFETY: initializes PG page header and opaque special space.
-        unsafe {
+        {
             sift_f1c_init_page_image(
                 self.pending_imgs[slot].as_mut_ptr(),
                 ptype as u16,

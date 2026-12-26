@@ -1,23 +1,18 @@
 //! `src/col/f1/scan/ggroups.c` and `src/col/f1/scan/gfree.c` live Rust implementation.
 
-use crate::f1::scan::source::seg_nsb;
-use crate::f1::scan::source::src_field;
-use crate::f1::scan::source::src_field_mut;
-use core::ffi::{c_char, c_int, c_void};
+use crate::f1::scan::source::{seg_nsb, src_field, src_field_mut};
+use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::col::SIFT_COLS_INT;
 
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 
-use crate::am_table_ffi::col_api::SiftColSchema;
 use crate::f1::abi::ws::{
     r3_a_allocset_create as r3_b_allocset_create_try, sift_host_current_mcxt as r3_c_current_mcxt,
     sift_r3_mcxt_delete,
 };
-use crate::f1::core::SiftCChunkC;
-use crate::f1::core::SiftCUnitViewC;
-use crate::f1::core::SiftColBatchC;
+use crate::f1::core::{SiftCChunkC, SiftCUnitViewC, SiftColBatchC};
 use crate::f1::scan::gmem::{
     gkept_find_free_impl, gkept_store_free_impl, gkept_use_impl, gord_mem_make_impl,
     gord_mem_rows_impl,
@@ -41,6 +36,7 @@ use crate::f1::scan::{
     repalloc_try as r3_b_repalloc_try,
 };
 use crate::f1::wbuf::{SiftSegEntryC, r3_b_cbatch_create_try};
+use crate::table::col::api::SiftColSchema;
 
 use crate::abi::consts::SIFT_COL_MAX_COLS;
 use crate::f1::consts::SIFT_COL_PAD;
@@ -449,7 +445,7 @@ unsafe fn gfree_open(
                 let mut live = 0u64;
                 check_status(r3_c_cseg_live_rows_try((*c).seg, &mut live, err))?;
                 *tok.add(n as usize) = GFreeTokC {
-                    seg_gen: (*seg_entry((*c).seg)).seg_gen,
+                    seg_gen: (*seg_entry((*c).seg)).r#gen,
                     live,
                 };
                 n += 1;

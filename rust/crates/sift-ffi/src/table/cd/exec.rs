@@ -9,7 +9,7 @@ use core::ptr;
 
 use sift_abi::{SIFT_RS_BLCKSZ, SiftErrBuf, SiftStatus};
 use sift_f2_manifest::col_delta::SiftColDeltaEntryHdr;
-use sift_host::{SIFT_PAGE_DATA_OFFSET, SiftError};
+use sift_host::SiftError;
 use sift_table_f2::col_delta::page_ops;
 
 use crate::f2_fsm_manifest_ffi::col_delta_batch_ffi::{
@@ -25,8 +25,7 @@ use crate::r3_f2_fm_ffi::col_delta_overlay::{
 use crate::table::host_helpers::host_alloc;
 
 use crate::guard::{opt_slice, opt_slice_mut};
-use crate::table::common::host_call;
-use crate::table::common::init_page_recs;
+use crate::table::common::{host_call, init_page_recs};
 
 #[allow(unused_imports)]
 use crate::abi::consts::PAGE_DATA_OFF;
@@ -467,14 +466,13 @@ pub unsafe extern "C" fn sift_rs_cdi_admit_plan(
     };
     use crate::table::host_helpers::host_limit;
 
-    const SIFT_CD_OK: c_int = 0;
+    use crate::abi::consts_shared::SIFT_CD_OK;
     const SIFT_CD_CHAIN_FULL: c_int = 9;
-    const SIFT_COL_DELTA_MAX_COLS_PER_REC: c_int = 32;
-    const SIFT_COL_DELTA_MAX_PAGES: i64 = 60_000;
+    use crate::abi::consts_shared::{SIFT_COL_DELTA_MAX_COLS_PER_REC, SIFT_COL_DELTA_MAX_PAGES};
 
     // SAFETY: calls `r3_f2_fm_ffi` admission helpers on validated pointers.
     unsafe {
-        let payload_bytes = if overflow || nchanged > SIFT_COL_DELTA_MAX_COLS_PER_REC {
+        let payload_bytes = if overflow || nchanged > SIFT_COL_DELTA_MAX_COLS_PER_REC as i32 {
             u32::MAX
         } else {
             sift_col_delta_payload_bytes(cols, nchanged)
@@ -499,7 +497,7 @@ pub unsafe extern "C" fn sift_rs_cdi_admit_plan(
         let reason = sift_col_delta_admit(&policy_in);
         if reason == SIFT_CD_OK
             && chain_pages.saturating_add(staged_pages)
-                >= host_limit(c"col_delta_max_pages", SIFT_COL_DELTA_MAX_PAGES) as u32
+                >= host_limit(c"col_delta_max_pages", SIFT_COL_DELTA_MAX_PAGES as i64) as u32
         {
             SIFT_CD_CHAIN_FULL
         } else {

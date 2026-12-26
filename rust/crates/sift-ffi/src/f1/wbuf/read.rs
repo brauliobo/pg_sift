@@ -3,26 +3,17 @@
 use crate::f1::wbuf::core_wbuf::corrupt_index;
 use core::ffi::{c_int, c_void};
 use core::ptr;
-use sift_abi::col::SIFT_COLD_ASTEXT;
-use sift_abi::col::SIFT_COLK_GROUP;
-use sift_abi::col::SIFT_COLS_F4;
-use sift_abi::col::SIFT_COLS_F8;
-use sift_abi::col::SIFT_COLS_INT;
-use sift_abi::col::SIFT_COLS_STR;
-use sift_abi::col::SIFT_COLTAG_MAX;
-use sift_abi::col::SIFT_COLTAG_UNKNOWN;
-use sift_abi::col::SIFT_COLTAG_UNSURE;
-use sift_abi::pg::BLCKSZ;
-use sift_abi::pg::INVALID_BLOCK_NUMBER;
+use sift_abi::col::{
+    SIFT_COLD_ASTEXT, SIFT_COLK_GROUP, SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLS_STR,
+    SIFT_COLTAG_MAX, SIFT_COLTAG_UNKNOWN, SIFT_COLTAG_UNSURE,
+};
+use sift_abi::pg::{BLCKSZ, INVALID_BLOCK_NUMBER};
 
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::am_table_ffi::col_api::{SiftColDef, SiftColSchema};
-use crate::am_table_ffi::f1_dict::SiftColValueC;
 use crate::f1::common::pg_alloc_aligned as pg_alloc;
-use crate::f1::common::pg_free;
-use crate::f1::common::pg_realloc;
+use crate::f1::common::{pg_free, pg_realloc};
 use crate::f1::core::batch::SiftColRowC;
 use crate::f1::wbuf::core_wbuf::{wbuf_cursor_init, wbuf_cursor_set, wbuf_rec_at_impl};
 use crate::f1::wbuf::pending::wbuf_flush_for_read_impl;
@@ -37,6 +28,8 @@ use crate::f1::wbuf::{
     wbuf_page_misses,
 };
 use crate::ffi_guard;
+use crate::table::col::api::{SiftColDef, SiftColSchema};
+use crate::table::col::dict::SiftColValueC;
 
 unsafe extern "C" fn keys_skip_cb(arg: *mut c_void, src: *mut u8) -> bool {
     // SAFETY: `arg` is a valid `SiftCWbufReaderC*`, `src` is a valid 8KB page.
@@ -165,7 +158,7 @@ pub unsafe extern "C" fn sift_cwbuf_close(r: *mut SiftCWbufReaderC) {
 pub unsafe extern "C" fn wbuf_reader_keys(r: *mut SiftCWbufReaderC, keys: *const SiftCWbufKeysC) {
     // SAFETY: `r` is valid.
     let rr = unsafe { &mut *r };
-    if u16::from(rr.entry.format) < SIFT_COL_FORMAT_WBUFKEY {
+    if u16::from(rr.entry.format) < SIFT_COL_FORMAT_WBUFKEY as u16 {
         return;
     }
     rr.keys = keys;
@@ -291,7 +284,7 @@ unsafe fn join_pieces(r: &mut SiftCWbufReaderC) -> Result<bool, SiftError> {
         if r.it.nextblk == INVALID_BLOCK_NUMBER {
             return Err(corrupt_index(format!(
                 "A page of write buffer {} spans past the end of its lane.",
-                r.entry.seg_gen
+                r.entry.r#gen
             )));
         }
         // SAFETY: advances to continuation page.
@@ -330,7 +323,7 @@ unsafe fn next_rec(r: &mut SiftCWbufReaderC, rec: &mut RawRecC) -> Result<bool, 
         if (h.flags & SIFT_COLR_CONT) != 0 {
             return Err(corrupt_index(format!(
                 "A continuation record of segment {} has no first piece.",
-                r.entry.seg_gen
+                r.entry.r#gen
             )));
         }
         r.cur.pos += sz;
@@ -344,7 +337,7 @@ unsafe fn next_rec(r: &mut SiftCWbufReaderC, rec: &mut RawRecC) -> Result<bool, 
             if rec.len < size_of::<u32>() {
                 return Err(corrupt_index(format!(
                     "A record of segment {} has an xmin flag and {} payload bytes.",
-                    r.entry.seg_gen, rec.len
+                    r.entry.r#gen, rec.len
                 )));
             }
             // SAFETY: `rec.len >= 4`.
@@ -387,7 +380,7 @@ pub(crate) unsafe fn wbuf_get_value_impl(
     if p >= end {
         return Err(corrupt_index(format!(
             "A record of write buffer {} ends inside a value.",
-            r.entry.seg_gen
+            r.entry.r#gen
         )));
     }
     // SAFETY: `p < end`.
@@ -403,7 +396,7 @@ pub(crate) unsafe fn wbuf_get_value_impl(
     if v.tag > SIFT_COLTAG_MAX || !unsafe { r3_b_col_tag_valid(v) } {
         return Err(corrupt_index(format!(
             "A record of write buffer {} has the flag byte 0x{flag:02x}.",
-            r.entry.seg_gen
+            r.entry.r#gen
         )));
     }
     // SAFETY: pure leaf check.
@@ -424,7 +417,7 @@ pub(crate) unsafe fn wbuf_get_value_impl(
         let Some((next, x)) = (unsafe { get_varint64_n(cur, end) }) else {
             return Err(corrupt_index(format!(
                 "A record of write buffer {} ends inside a varint.",
-                r.entry.seg_gen
+                r.entry.r#gen
             )));
         };
         v.v = x as usize;
@@ -436,7 +429,7 @@ pub(crate) unsafe fn wbuf_get_value_impl(
             let Some((next, x)) = (unsafe { get_varint64_n(cur, end) }) else {
                 return Err(corrupt_index(format!(
                     "A record of write buffer {} ends inside a varint.",
-                    r.entry.seg_gen
+                    r.entry.r#gen
                 )));
             };
             v.v = unzigzag(x) as usize;
@@ -451,7 +444,7 @@ pub(crate) unsafe fn wbuf_get_value_impl(
             if (end as usize) - (cur as usize) < need {
                 return Err(corrupt_index(format!(
                     "A record of write buffer {} ends inside a value.",
-                    r.entry.seg_gen
+                    r.entry.r#gen
                 )));
             }
             // SAFETY: remaining bytes cover `need`.
@@ -470,13 +463,13 @@ pub(crate) unsafe fn wbuf_get_value_impl(
             let Some((next, x)) = (unsafe { get_varint64_n(cur, end) }) else {
                 return Err(corrupt_index(format!(
                     "A record of write buffer {} ends inside a varint.",
-                    r.entry.seg_gen
+                    r.entry.r#gen
                 )));
             };
             if x > SIFT_COL_MAX_VALUE {
                 return Err(corrupt_index(format!(
                     "A record of write buffer {} holds a string of {x} bytes.",
-                    r.entry.seg_gen
+                    r.entry.r#gen
                 )));
             }
             let slen = x as usize;
@@ -484,7 +477,7 @@ pub(crate) unsafe fn wbuf_get_value_impl(
             if rem < slen {
                 return Err(corrupt_index(format!(
                     "A record of write buffer {} ends inside a value.",
-                    r.entry.seg_gen
+                    r.entry.r#gen
                 )));
             }
             v.len = x as u32;
@@ -531,7 +524,7 @@ pub(crate) unsafe fn wbuf_decode_row_impl(
             if n > rem as u64 {
                 return Err(corrupt_index(format!(
                     "A record of write buffer {} counts {n} elements in {rem} bytes.",
-                    r.entry.seg_gen
+                    r.entry.r#gen
                 )));
             }
             total += n;
@@ -540,7 +533,7 @@ pub(crate) unsafe fn wbuf_decode_row_impl(
     if total > rem as u64 {
         return Err(corrupt_index(format!(
             "A record of write buffer {} counts {total} elements in {rem} bytes.",
-            r.entry.seg_gen
+            r.entry.r#gen
         )));
     }
     let need = (total as usize).max(1);
@@ -578,7 +571,7 @@ pub(crate) unsafe fn wbuf_decode_row_impl(
     if p != end {
         return Err(corrupt_index(format!(
             "A record of write buffer {} has {} bytes past its last value.",
-            r.entry.seg_gen,
+            r.entry.r#gen,
             (end as usize) - (p as usize)
         )));
     }

@@ -3,14 +3,11 @@
 
 use core::ffi::{c_char, c_int};
 use core::mem::{offset_of, size_of};
-use core::ptr;
-use core::slice;
-use sift_abi::col::SIFT_COLK_GROUP;
-use sift_abi::col::SIFT_COLK_SCALAR;
-use sift_abi::col::SIFT_COLS_INT;
-use sift_abi::col::SIFT_COLS_STR;
-use sift_abi::col::SIFT_COLS_VAR;
-use sift_abi::col::SIFT_COLTAG_UNKNOWN;
+use core::{ptr, slice};
+use sift_abi::col::{
+    SIFT_COLK_GROUP, SIFT_COLK_SCALAR, SIFT_COLS_INT, SIFT_COLS_STR, SIFT_COLS_VAR,
+    SIFT_COLTAG_UNKNOWN,
+};
 use sift_abi::ffi::CItemPointerData;
 
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
@@ -18,16 +15,16 @@ use sift_codec::f8_key;
 use sift_col_api::format::{SIFT_COL_DICT_MAX_BYTES, SIFT_COL_MAX_VALUE};
 use sift_host::SiftError;
 
-use crate::am_table_ffi::col_api::{SiftColDef, SiftColSchema};
-use crate::am_table_ffi::f1_dict::{
-    SiftCDictC, SiftColValueC, cdict_release, cdict_reset, sift_cdict_create, sift_cdict_find,
-    sift_cleaf_label, sift_rs_cdict_intern,
-};
-use crate::am_table_ffi::host_helpers::{cstr_bytes, host_alloc, host_realloc};
 use crate::f1::core::{
     MAX_HEAP_TUPLES_PER_PAGE, SIFT_COL_DICT_MAX_ENTRY, SIFT_SB_PAGES, SiftCValsC, SiftColBatchC,
     f1_limit, f1_log_string_overflow, words_of,
 };
+use crate::table::col::api::{SiftColDef, SiftColSchema};
+use crate::table::col::dict::{
+    SiftCDictC, SiftColValueC, cdict_release, cdict_reset, sift_cdict_create, sift_cdict_find,
+    sift_cleaf_label, sift_rs_cdict_intern,
+};
+use crate::table::host_helpers::{cstr_bytes, host_alloc, host_realloc};
 
 /// C-ABI mirror of `SiftColRow` in `src/col/api/leaf.h`.
 #[repr(C)]

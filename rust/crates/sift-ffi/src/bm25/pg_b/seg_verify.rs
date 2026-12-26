@@ -12,6 +12,12 @@ use sift_host::SiftError;
 use super::pg_op;
 use super::seg_sql::{meta_ref_from_snap, open_seg_rs, seg_walk_op};
 use super::wread::{wbuf_close, wbuf_next, wbuf_open, wbuf_verify};
+use crate::bm25::analyze::{
+    RsAnalyzer, sift_analyzer_reset, sift_rs_analyzer_create, sift_rs_analyzer_drop,
+};
+use crate::bm25::analyze_doc::{
+    sift_analyzer_spare_terms, sift_rs_analyze_doc, sift_rs_analyzer_expand_prefixes,
+};
 use crate::bm25::eval_abi::CSiftWbufDoc;
 use crate::bm25::host_ops::io_ops::{r3_host_dir_segs, r3_seg_maint_budget};
 use crate::bm25::host_ops::live_ops::r3_host_analyzer_cfg_from_index;
@@ -21,18 +27,12 @@ use crate::bm25::host_ops::{
 };
 use crate::bm25::liveness::sift_rs_r3_seg_page_live;
 use crate::bm25::livestream::sift_rs_r3_seg_stream;
+use crate::bm25::query_api::read_bm25_limits;
 use crate::bm25::seg_abi::{CSiftDocChunk, CSiftSegSink, CSiftSegment};
 use crate::bm25::segment::{sift_rs_r3_seg_docs_next, sift_seg_close};
-use crate::bm25_engine::analyze::{
-    RsAnalyzer, sift_analyzer_reset, sift_rs_analyzer_create, sift_rs_analyzer_drop,
-};
-use crate::bm25_engine::analyze_doc::{
-    sift_analyzer_spare_terms, sift_rs_analyze_doc, sift_rs_analyzer_expand_prefixes,
-};
-use crate::bm25_engine::query_api::read_bm25_limits;
-use crate::bm25_engine::{SiftAnalyzerConfig, SiftTermFreq};
-use crate::flip1_bm25::walk_api::CSiftSegStats;
-use crate::flip1_bm25::{SiftSegEntry, SiftTermInfo};
+use crate::bm25::walk_api::CSiftSegStats;
+use crate::bm25::{SiftAnalyzerConfig, SiftTermFreq};
+use crate::bm25::{SiftSegEntry, SiftTermInfo};
 use crate::guard::{host_try, opt_slice};
 
 use crate::abi::consts::SIFT_SB_PAGES;

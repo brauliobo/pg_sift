@@ -7,23 +7,20 @@ use core::ptr;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::am_table_ffi::col_api::{SIFT_COLS_STR, SiftColSchema};
-use crate::am_table_ffi::f1_dict::{SiftCDictC, sift_cdict_create};
-use crate::am_table_ffi::f1_dict_ser::SiftCcPolicyC;
-use crate::am_table_ffi::host_helpers::host_alloc;
 use crate::c_host::sift_host_pin_heap;
 use crate::f1::abi::bm::{
     SIFT_COL_CUT_MAX, SiftColSBRefC, SiftMemTrackerC, VersUnitC, sift_r3_mcxt_create,
     sift_r3_mcxt_switch, sift_r3_mem_init_sub, sift_r3_mem_rebase, sift_r3_own, sift_r3_sw_begin,
 };
-use crate::f1::common::err_from_buf;
-use crate::f1::common::invalid_err;
-use crate::f1::common::zero_si;
-use crate::f1::core::SIFT_PAGEMASK_WORDS;
-use crate::f1::core::SiftCZoneC;
+use crate::f1::common::{err_from_buf, invalid_err, zero_si};
 use crate::f1::core::batch_dead::sift_cfound_create;
+use crate::f1::core::{SIFT_PAGEMASK_WORDS, SiftCZoneC};
 use crate::f1::pagg::types::{SiftCLeafAggC, SiftCPaggSpecC};
 use crate::f1::seg_write::{ColSegWriter, col_write_minor};
+use crate::table::col::api::{SIFT_COLS_STR, SiftColSchema};
+use crate::table::col::dict::{SiftCDictC, sift_cdict_create};
+use crate::table::col::dict_ser::SiftCcPolicyC;
+use crate::table::host_helpers::host_alloc;
 
 unsafe extern "C" fn colw_drop_cb(ptr: *mut c_void) {
     if !ptr.is_null() {

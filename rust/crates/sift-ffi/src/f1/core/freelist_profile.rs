@@ -3,12 +3,11 @@
 
 use core::ffi::c_int;
 use core::mem::size_of;
-use core::ptr;
-use core::slice;
 use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+use core::{ptr, slice};
 
-use crate::am_table_ffi::host_helpers::{host_alloc, host_free};
-use crate::f1_tbl_dml_ffi::f1_store_ks::CSiftFreeExtent;
+use crate::f1::dml::store_ks::CSiftFreeExtent;
+use crate::table::host_helpers::{host_alloc, host_free};
 
 /// Global space-mode state shared with `core/f1/freelist/alloc.c` and `core/f1/space/space.c`.
 #[unsafe(no_mangle)]

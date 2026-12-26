@@ -32,7 +32,6 @@ use crate::f2d_storage_ffi::f2_tail_ffi::prims::sift_f2s3_chk_mcxt_create_try;
 use crate::f2d_storage_ffi::pg_prims::sift_f2_pg_check_interrupts_try;
 use crate::ffi_guard;
 use crate::guard::host_try;
-use crate::r3_core_ffi::dispatch::{sift_subxact_callback, sift_xact_callback};
 use crate::r3_f2_gp_ffi::granule_abi::{sift_r3_mcxt_current, sift_r3_mcxt_switch};
 use crate::r3_f2_gp_ffi::l0_ffi::CStageBy;
 use crate::r3_f2_gp_ffi::l0_ffi::l0_api::sift_l0_slab_flush;
@@ -44,6 +43,11 @@ use crate::r3_f2_gp_ffi::l0_ffi::stage::stage_exports::{
 };
 use crate::r3_f2_gp_ffi::rowbuf_ffi::buf_granule::sift_r3_row_key;
 use crate::r3_f2_pc_ffi::{pg_mcxt_delete, pg_mcxt_reset};
+use crate::sys::crt::dispatch::{sift_subxact_callback, sift_xact_callback};
+use crate::sys::shm::tbl_vm_lease::{
+    sift_tbl_vm_active, sift_tbl_vm_idle_leases, sift_tbl_vm_lease_open, sift_tbl_vm_lease_set,
+    sift_tbl_vm_lease_wake,
+};
 use crate::table::am::vm_clear_orphan::{
     sift_tbl_vm_clear, sift_tbl_vm_clear_ranges, sift_tbl_vm_orphan_note,
 };
@@ -77,10 +81,6 @@ use crate::table::pg_leaf::{
     CSiftF2PgIo, CSiftTblTidPool, SIFT_TBL_ROWS_PER_VBLOCK, c_op, d_op, hold_gbuf_try,
     sift_f2_pg_gate, sift_f2_pg_rel_info, sift_f2_pg_ser_op_try, sift_f2_pg_slot_tid, tbl_extra,
 };
-use crate::tbc_rest_ffi::tbl_vm_lease::{
-    sift_tbl_vm_active, sift_tbl_vm_idle_leases, sift_tbl_vm_lease_open, sift_tbl_vm_lease_set,
-    sift_tbl_vm_lease_wake,
-};
 
 const SIFT_BULK_PACK_ROWS: usize = 64;
 const SIFT_TBL_VBLOCK_FIRST_RESERVE: u32 = 1;
@@ -92,16 +92,14 @@ const SIFT_F2_GATE_LOCKED_FETCH: c_int = 33;
 use crate::abi::consts::SIFT_BATCH_DIRECT;
 use crate::abi::consts::TABLE_INSERT_FROZEN;
 use crate::table::common::SIFT_CD_OK;
-const SIFT_TBL_OP_INSERT: u32 = 0;
-const SIFT_TBL_OP_DELETE: u32 = 2;
-const SIFT_TBL_OP_UPDATE: u32 = 1;
-use crate::table::common::TM_DELETED;
-use crate::table::common::TM_OK;
-use crate::table::common::TM_UPDATED;
+pub(crate) const SIFT_TBL_OP_INSERT: u32 = 0;
+pub(crate) const SIFT_TBL_OP_DELETE: u32 = 2;
+pub(crate) const SIFT_TBL_OP_UPDATE: u32 = 1;
+use crate::table::common::{TM_DELETED, TM_OK, TM_UPDATED};
 const LOCK_TUPLE_NO_KEY_EXCLUSIVE: c_int = 2;
 use crate::table::common::LOCK_TUPLE_EXCLUSIVE;
-const TU_NONE: c_int = 0;
-const TU_ALL: c_int = 1;
+pub(crate) const TU_NONE: c_int = 0;
+pub(crate) const TU_ALL: c_int = 1;
 const TU_SUMMARIZING: c_int = 2;
 const FIRST_LOW_INVALID_ATT: c_int = -7;
 const SIFT_MOVED_PARTITIONS_TID: u64 = 0xFFFF_FFFF_FFFD;

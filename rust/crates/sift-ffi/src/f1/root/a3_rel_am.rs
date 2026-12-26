@@ -10,13 +10,7 @@ use std::sync::atomic::Ordering;
 use sift_abi::HostMemCtx;
 use sift_host::SiftError;
 
-use crate::am_table_ffi::col_api::{SIFT_COLS_INT, SiftColDef, SiftColSchema};
-use crate::am_table_ffi::f1_gorder_meta::{
-    sift_cgord_layout_parse, sift_cgord_leaf_array_ok, sift_cgord_leaf_ok, sift_cgord_leaf_text,
-};
-use crate::am_table_ffi::f1_point::sift_cpoint_spec_parse;
-use crate::am_table_ffi::f1_runs::sift_crun_leaf_ok;
-use crate::am_table_ffi::f1_setsum::sift_cset_keys_parse;
+use crate::bm25::SiftSegEntry;
 use crate::f1::abi::bm::{SIFT_COL_MAX_COLS, SIFT_COLK_GROUP, SIFT_SEG_IMMUTABLE};
 use crate::f1::abi::pg_req::SiftF1APgReq;
 use crate::f1::abi::src::SiftColIndexStatsC;
@@ -37,12 +31,18 @@ use crate::f1::root::am::{batch_hook_impl, sift_col_format_minor, stmt_note_impl
 use crate::f1::root::rel_ops::F1RelOptViewC;
 use crate::f1::root::supersede::{is_speculative_impl, supersede_impl};
 use crate::f1::seg::SiftColLeafStatsC;
-use crate::f1::seg::seg_core_ffi::sift_cseg_dir_units;
+use crate::f1::seg::seg_core_exports::sift_cseg_dir_units;
 use crate::f1::seg::zone_prune::sift_col_leaf_stats_init;
 use crate::f1::track::INVALID_OID;
 use crate::f1::wbuf::core_wbuf::{sift_cwbuf_jnull, sift_cwbuf_overflow};
-use crate::flip1_bm25::SiftSegEntry;
 use crate::kll::SiftKllSpecCol;
+use crate::table::col::api::{SIFT_COLS_INT, SiftColDef, SiftColSchema};
+use crate::table::col::gorder_meta::{
+    sift_cgord_layout_parse, sift_cgord_leaf_array_ok, sift_cgord_leaf_ok, sift_cgord_leaf_text,
+};
+use crate::table::col::point::sift_cpoint_spec_parse;
+use crate::table::col::runs::sift_crun_leaf_ok;
+use crate::table::col::setsum::sift_cset_keys_parse;
 
 use crate::abi::consts::SIFT_SEG_SCOPE;
 use crate::f1::abi::bm::SIFT_COL_FORMAT_KINDS;
@@ -625,7 +625,9 @@ pub(crate) unsafe fn rc_fold_finish_leaf_rs(
         }
     }
     for e in entries {
-        if e.kind != SIFT_SEG_IMMUTABLE && e.kind != F1_SEG_TOMB && e.format < SIFT_COL_FORMAT_KINDS
+        if e.kind != SIFT_SEG_IMMUTABLE
+            && e.kind != F1_SEG_TOMB
+            && e.format < SIFT_COL_FORMAT_KINDS as u8
         {
             for c in 0..nc {
                 if has_kinds[c] {

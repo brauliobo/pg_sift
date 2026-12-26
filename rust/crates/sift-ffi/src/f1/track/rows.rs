@@ -1,7 +1,7 @@
 //! Format 1 change-tracking trigger entrypoints (`src/col/f1/track/rows.c` cutover).
 
 use core::cell::UnsafeCell;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_void;
 use core::ptr;
 
 use sift_abi::{SiftErrBuf, SiftStatus};

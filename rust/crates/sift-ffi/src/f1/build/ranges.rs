@@ -6,9 +6,9 @@ use core::ptr;
 
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 
+use crate::bm25::SiftSegEntry;
 use crate::f1::build::{ColRangesC, sift_r3_bld_init_meta, sift_r3_bld_publish_dir};
 use crate::f1::common::alloc_huge_in;
-use crate::flip1_bm25::SiftSegEntry;
 
 #[inline]
 pub fn range_of_key(bounds: &[i64], key: i64) -> usize {

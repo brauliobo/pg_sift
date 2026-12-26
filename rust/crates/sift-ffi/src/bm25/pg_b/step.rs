@@ -19,6 +19,7 @@ use super::maint::{
 };
 use super::wread::{wbuf_close, wbuf_next, wbuf_open};
 use super::{Bm25PgCall, pg_op};
+use crate::bm25::SiftSegEntry;
 use crate::bm25::eval_abi::CSiftWbufDoc;
 use crate::bm25::host_ops::io_ops::{
     r3_host_blob_max, r3_host_dict_max, r3_host_dir_segs, r3_seg_maint_budget,
@@ -28,7 +29,6 @@ use crate::bm25::host_ops::{
     r3_host_pfree,
 };
 use crate::bm25::seg_abi::CSiftScoreRef;
-use crate::flip1_bm25::SiftSegEntry;
 use crate::guard::opt_slice;
 
 use crate::bm25::consts::{
@@ -314,7 +314,7 @@ pub(crate) fn report_exhaustion(index: *mut c_void) -> Result<(), SiftError> {
     let dr = pg_op(10, 1, |c| c.p[0] = index)?;
     let snap = dr.p[1];
     let hard = calc_merge_hard_cap(index)?;
-    let irred = unsafe { crate::flip1_bm25::caches_api::sift_merge_irreducible(snap, hard) };
+    let irred = unsafe { crate::bm25::caches_api::sift_merge_irreducible(snap, hard) };
     let mut nsegs: c_int = 0;
     let _ = unsafe { r3_host_dir_segs(snap, &mut nsegs) };
     let _ = pg_op(10, 2, |c| c.p[0] = snap)?;
@@ -358,7 +358,7 @@ fn pick_merge(
         .count() as i32;
     let mut excess = nimm - vac_segs;
     if counted {
-        excess -= unsafe { crate::flip1_bm25::caches_api::sift_merge_irreducible(snap, hard) };
+        excess -= unsafe { crate::bm25::caches_api::sift_merge_irreducible(snap, hard) };
     }
     sel.seg.clear();
     let mut n = 0usize;
@@ -507,7 +507,7 @@ pub(crate) fn merge_segments_cb(
         });
         if !sel.selection.is_null() {
             unsafe {
-                crate::flip1_bm25::caches_api::sift_merge_replace(
+                crate::bm25::caches_api::sift_merge_replace(
                     sel.queue.cast(),
                     sel.snap,
                     ins.len() as c_int,

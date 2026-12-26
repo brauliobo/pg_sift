@@ -11,11 +11,8 @@ use core::mem::size_of;
 use core::ptr;
 #[cfg(feature = "testing")]
 use core::sync::atomic::{AtomicI32, Ordering};
-use sift_abi::bytes::u16_at;
-use sift_abi::bytes::u32_at;
-use sift_abi::bytes::u64_at;
-use sift_abi::pg::INVALID_BLOCK_NUMBER;
-use sift_abi::pg::INVALID_BUFFER;
+use sift_abi::bytes::{u16_at, u32_at, u64_at};
+use sift_abi::pg::{INVALID_BLOCK_NUMBER, INVALID_BUFFER};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f1_store::dir_substrate::wire::{
@@ -26,14 +23,9 @@ use sift_host::SiftError;
 use crate::f1::common::corrupt_index_err;
 use crate::f1::common::pg_alloc_u8 as pg_alloc;
 use crate::f1::common::pg_free;
-use crate::f1::consts::SIFT_BLCKSZ;
-use crate::f1::consts::SIFT_PAGE_DATA_OFFSET;
-use crate::f1::consts::SIFT_PAGE_SPECIAL_SIZE;
+use crate::f1::consts::{SIFT_BLCKSZ, SIFT_PAGE_DATA_OFFSET, SIFT_PAGE_SPECIAL_SIZE};
 use crate::f1::store::dirchain_memo::{memo_find_clone, memo_find_ptrs, memo_keep};
-use crate::f1::store::types::CSiftChainRef;
-use crate::f1::store::types::CSiftDirChain;
-use crate::f1::store::types::CSiftDirInner;
-use crate::f1::store::types::CSiftSegEntry;
+use crate::f1::store::types::{CSiftChainRef, CSiftDirChain, CSiftDirInner, CSiftSegEntry};
 use crate::ffi_guard;
 use sift_abi::format::SIFT_BOUND_BYTES;
 
@@ -147,8 +139,7 @@ fn check_chain_page(
     if f_type == ptype as u16 && f_gen == generation && f_flags == 0 && f_part == 0 {
         return Ok(());
     }
-    // SAFETY: queries `RecoveryInProgress()`.
-    if unsafe { sift_f1c_recovery_in_progress() } {
+    if sift_f1c_recovery_in_progress() {
         return Err(SiftError::Serialization {
             msg: "sift directory recycled during scan, retry".to_owned(),
         });

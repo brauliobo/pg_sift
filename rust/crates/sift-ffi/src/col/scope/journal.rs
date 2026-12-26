@@ -25,7 +25,7 @@ const JOURNAL_MEMO_N: usize = 4;
 const GROUPS_MEMO_N: usize = 4;
 const GROUPS_MEMO_KEYS: usize = 64;
 const GROUPS_MEMO_GROUPS: usize = 4096;
-pub(super) const ACCESS_SHARE_LOCK: i64 = 1;
+pub(super) use crate::abi::consts::ACCESS_SHARE_LOCK;
 
 /// C-ABI mirror of `SiftConnStamp` (`src/col/api/meta.h`).
 #[repr(C)]
@@ -65,8 +65,7 @@ pub(super) use crate::col::scope::host_b::sift_cpg_sj_op;
 
 // Op codes handled by `sift_cpg_sj_op` in `src/host_pg/col_scope_journal.c`.
 const OP_SPECS_INFO: i32 = 1;
-use crate::col::common::OP_CATMEMO_BEGIN;
-use crate::col::common::OP_CATMEMO_VALID;
+use crate::col::common::{OP_CATMEMO_BEGIN, OP_CATMEMO_VALID};
 const OP_TABLE_OPEN: i32 = 4;
 const OP_TABLE_CLOSE: i32 = 5;
 const OP_INDEX_OPEN: i32 = 6;
@@ -284,7 +283,7 @@ pub(super) fn journals_open(
             j_out.skey[j] = m.skey[j];
             let mut tc = CpgCall::default();
             tc.u[0] = u64::from(m.rel[j]);
-            tc.i[0] = ACCESS_SHARE_LOCK;
+            tc.i[0] = ACCESS_SHARE_LOCK as i64;
             cpg_call(sift_cpg_sj_op, OP_TABLE_OPEN, &mut tc)?;
             j_out.add(tc.p[0], m.jidx[j], lock)?;
         }
@@ -292,7 +291,7 @@ pub(super) fn journals_open(
     }
     let mut hc = CpgCall::default();
     hc.u[0] = u64::from(fact_oid);
-    hc.i[0] = ACCESS_SHARE_LOCK;
+    hc.i[0] = ACCESS_SHARE_LOCK as i64;
     cpg_call(sift_cpg_sj_op, OP_TABLE_OPEN, &mut hc)?;
     let heap = hc.p[0];
     let loop_res = (|| -> Result<bool, SiftError> {
@@ -704,7 +703,7 @@ pub unsafe extern "C" fn sift_rs_scope_has_journal(
 ) -> SiftStatus {
     crate::ffi_guard!(eb, {
         let mut j = ScopeJournals::empty(index, scope);
-        let ok = journals_open(index, scope, ACCESS_SHARE_LOCK, &mut j)?;
+        let ok = journals_open(index, scope, ACCESS_SHARE_LOCK as i64, &mut j)?;
         j.close()?;
         unsafe { *out = ok };
         Ok(())
@@ -757,7 +756,7 @@ pub unsafe extern "C" fn sift_rs_scope_probe_open_close(
 ) -> SiftStatus {
     crate::ffi_guard!(eb, {
         let mut j = ScopeJournals::empty(index, scope);
-        let res = journals_open(index, scope, ACCESS_SHARE_LOCK, &mut j);
+        let res = journals_open(index, scope, ACCESS_SHARE_LOCK as i64, &mut j);
         SJ.with(|s| s.borrow_mut().fail_at = 0);
         unsafe { *counted_out = j.n as c_int };
         let close_res = j.close();
@@ -785,7 +784,7 @@ pub unsafe extern "C" fn sift_rs_scope_take(
         let mut j = ScopeJournals::empty(index, scope);
         let mut why = SIFT_CONN_NO_JOURNAL;
         let res = (|| -> Result<(), SiftError> {
-            if journals_open(index, scope, ACCESS_SHARE_LOCK, &mut j)? {
+            if journals_open(index, scope, ACCESS_SHARE_LOCK as i64, &mut j)? {
                 why = take_journals_loop(&j, snap, stamp)?;
             }
             Ok(())
@@ -814,7 +813,7 @@ pub unsafe extern "C" fn sift_rs_scope_vouch(
         let mut j = ScopeJournals::empty(index, scope);
         let mut why = SIFT_CONN_NO_JOURNAL;
         let res = (|| -> Result<(), SiftError> {
-            if journals_open(index, scope, ACCESS_SHARE_LOCK, &mut j)? {
+            if journals_open(index, scope, ACCESS_SHARE_LOCK as i64, &mut j)? {
                 why = SIFT_CONN_OK;
                 for i in 0..j.n {
                     if why != SIFT_CONN_OK {
@@ -863,7 +862,7 @@ pub unsafe extern "C" fn sift_rs_scope_changed(
         let mut j = ScopeJournals::empty(index, scope);
         let mut why = SIFT_CONN_NO_JOURNAL;
         let res = (|| -> Result<(), SiftError> {
-            if journals_open(index, scope, ACCESS_SHARE_LOCK, &mut j)? {
+            if journals_open(index, scope, ACCESS_SHARE_LOCK as i64, &mut j)? {
                 why =
                     journals_changed(&j, stamp, snap, cap, keys, nkeys, km, unsafe { &mut *out })?;
             }
@@ -928,7 +927,7 @@ pub unsafe extern "C" fn sift_rs_scope_start(
         let mut jidx_oids: Vec<u32> = Vec::new();
         let run_res = (|| -> Result<(), SiftError> {
             for (i, ji) in js.iter_mut().enumerate() {
-                if journals_open(index, i as c_int, ACCESS_SHARE_LOCK, ji)? {
+                if journals_open(index, i as c_int, ACCESS_SHARE_LOCK as i64, ji)? {
                     for k in 0..ji.n {
                         all.push((ji.rel[k], ji.jidx[k], ji.skey[k]));
                         rel_oids.push(unsafe { sift_cpg_rel_oid(ji.rel[k]) });

@@ -26,8 +26,7 @@ use crate::table::host_helpers::host_free;
 
 use crate::guard::{opt_slice, opt_slice_mut};
 use crate::table::cd::dir_cov::CSiftColDeltaDirEntry;
-pub use crate::table::cd::xlog::CSiftXlCddirAppend;
-pub use crate::table::cd::xlog::CSiftXlCddirNewHdr;
+pub use crate::table::cd::xlog::{CSiftXlCddirAppend, CSiftXlCddirNewHdr};
 use crate::table::common::host_err;
 
 /// Unified argument packet for the single `SIFT_HOST_TRY` C dispatcher in `dir_pg_ext.c`.

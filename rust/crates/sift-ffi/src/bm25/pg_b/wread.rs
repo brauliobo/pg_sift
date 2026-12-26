@@ -12,12 +12,12 @@ use sift_bm25::wbuf_read::{SIFT_WBUF_WIDE_WORDS, wbuf_collect_page_docs, wbuf_ve
 use sift_host::SiftError;
 
 use super::{Bm25PgCall, pg_op, pg_op_st};
+use crate::bm25::SiftSegEntry;
 use crate::bm25::eval_abi::CSiftWbufDoc;
 use crate::bm25::host_ops::{
     r3_host_alloc, r3_host_check_interrupts, r3_host_mcxt_current, r3_host_pfree,
     rs_drop_handle_now, rs_register_drop_handle,
 };
-use crate::flip1_bm25::SiftSegEntry;
 use crate::guard::{opt_slice, opt_slice_mut};
 
 use crate::bm25::consts::{

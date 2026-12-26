@@ -8,9 +8,8 @@ use sift_abi::pg::FIRST_NORMAL_XID;
 use crate::f1::dml::mvcc::sift_tbl_xid_aborted;
 use crate::f1::store::types::CSiftSegEntry;
 
-const SIFT_MERGE_FANIN: usize = 8;
-use crate::f1::consts::LOAD_SBS;
-const LOAD_MAX_GROUPS: i32 = 4;
+use crate::f1::consts::{LOAD_SBS, SIFT_MERGE_FANIN};
+use crate::f1::dml::leaf::LOAD_MAX_GROUPS;
 const LOAD_MIN_UNITS: i32 = 2;
 const RING_SLOTS_MAX: i32 = 8;
 const PASS_READS: f64 = 38.0;
@@ -83,7 +82,7 @@ pub(crate) unsafe fn sift_rs_f1_freeze_pick_smallest(
     // SAFETY: `cand` holds `n` entries and `sel` has room for `take`.
     let sl = unsafe { slice::from_raw_parts_mut(cand, n as usize) };
     sl.sort_by_key(|e| (e.bytes, e.generation));
-    let take = sl.len().min(SIFT_MERGE_FANIN);
+    let take = sl.len().min(SIFT_MERGE_FANIN as usize);
     // SAFETY: `sel` is valid and writable for the slice length.
     let out = unsafe { slice::from_raw_parts_mut(sel, take) };
     out.copy_from_slice(&sl[..take]);
@@ -148,7 +147,7 @@ pub(crate) unsafe fn sift_rs_f1_freeze_pick_adjacent(
         room = room.saturating_sub(sl[l].bytes);
     }
     while r + 1 < sl.len()
-        && r - l + 1 < SIFT_MERGE_FANIN
+        && r - l + 1 < SIFT_MERGE_FANIN as usize
         && sl[r + 1].bytes < small
         && sl[r + 1].bytes <= room
     {
@@ -156,7 +155,7 @@ pub(crate) unsafe fn sift_rs_f1_freeze_pick_adjacent(
         room -= sl[r].bytes;
     }
     while l > 0
-        && r - l + 1 < SIFT_MERGE_FANIN
+        && r - l + 1 < SIFT_MERGE_FANIN as usize
         && sl[l - 1].bytes < small
         && sl[l - 1].bytes <= room
     {
@@ -198,10 +197,8 @@ pub(crate) unsafe fn sift_rs_f1_vac_group_final_unit(
         if xms[i] != 0 && ((bm[i / 64] >> (i % 64)) & 1) != 0 {
             if xms[i] != memo_xid || memo_xid == 0 {
                 memo_xid = xms[i];
-                // SAFETY: queries PG commit/order status for xid.
-                memo_final = unsafe {
-                    sift_t1_xid_precedes(memo_xid, oldest) && sift_t1_xid_did_commit(memo_xid)
-                };
+                memo_final =
+                    sift_t1_xid_precedes(memo_xid, oldest) && sift_t1_xid_did_commit(memo_xid);
             }
             if !memo_final {
                 return false;
@@ -341,8 +338,8 @@ pub(crate) unsafe fn sift_rs_f1_vac_unfrozen_live_unit(
             if x != memo_xid {
                 memo_xid = x;
                 // SAFETY: queries PG transaction status.
-                memo_counts = x < FIRST_NORMAL_XID
-                    || unsafe { sift_t1_xid_is_current(x) || sift_t1_xid_did_commit(x) };
+                memo_counts =
+                    x < FIRST_NORMAL_XID || sift_t1_xid_is_current(x) || sift_t1_xid_did_commit(x);
             }
             if memo_counts {
                 total += 1;
@@ -381,7 +378,10 @@ pub(crate) fn sift_rs_f1_load_groups(
     }
     let denom = (LOAD_SBS as u64).saturating_mul(wbuf_limit_kb.max(1) as u64);
     let by_mem = ((maint_mem_bytes / 1024) / denom.max(1)).min(i32::MAX as u64) as i32;
-    (1 + max_workers).min(LOAD_MAX_GROUPS).min(by_mem).max(1)
+    (1 + max_workers)
+        .min(LOAD_MAX_GROUPS as i32)
+        .min(by_mem)
+        .max(1)
 }
 
 /// Computes `per` and `ngroups` for `load_share_units` (`load/write.c`).

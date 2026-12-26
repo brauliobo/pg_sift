@@ -3,8 +3,7 @@
 
 use core::cell::Cell;
 use core::ffi::c_void;
-use sift_abi::pg::INVALID_BLOCK_NUMBER;
-use sift_abi::pg::INVALID_BUFFER;
+use sift_abi::pg::{INVALID_BLOCK_NUMBER, INVALID_BUFFER};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
@@ -19,7 +18,7 @@ use crate::f1::store::freelist::{
 use crate::f1::store::types::CSiftExtent;
 use crate::ffi_guard;
 
-const SIFT_ALLOC_MAX_LOCKED: u32 = 32;
+pub(crate) const SIFT_ALLOC_MAX_LOCKED: u32 = 32;
 
 fn cut_horizon() -> u64 {
     if CUT_ONLINE.with(Cell::get) {
@@ -117,8 +116,7 @@ pub(crate) fn with_locked_meta<T>(
         }
     })?;
     let res = f(metabuf, hwm, fl_head);
-    // SAFETY: always releases metapage lock.
-    unsafe { sift_f1c_unlock_release_buf(metabuf) };
+    sift_f1c_unlock_release_buf(metabuf);
     res
 }
 
@@ -302,10 +300,7 @@ pub(crate) unsafe fn sift_rs_f1_store_truncate(
             return Ok(());
         }
         let test_pt = is_space_exclusive() || CUT_ONLINE.with(Cell::get);
-        crate::guard::host_try(|eb3| {
-            // SAFETY: truncates relation and broadcasts relcache invalidation under SIFT_HOST_TRY.
-            unsafe { sift_f1c_rel_truncate_inval_try(index, newhwm, test_pt, eb3) }
-        })?;
+        crate::guard::host_try(|eb3| sift_f1c_rel_truncate_inval_try(index, newhwm, test_pt, eb3))?;
         // SAFETY: `freed_out` is writable.
         unsafe { *freed_out = nblocks - newhwm };
         Ok(())

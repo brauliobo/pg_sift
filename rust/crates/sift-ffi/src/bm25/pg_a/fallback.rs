@@ -20,7 +20,7 @@ use crate::bm25::pg_a::{check_interrupts, pg_call, status_from_err};
 use crate::bm25::pg_score_fallback::{
     RsFbClause, fb_clause_count_rs, fb_clause_new_rs, fb_clause_score_rs, fb_clause_weigh_rs,
 };
-use crate::bm25_engine::query_match::RsDoc;
+use crate::bm25::query_match::RsDoc;
 use crate::guard::host_try;
 
 const LIMIT_TERM_BYTES: c_int = 8;

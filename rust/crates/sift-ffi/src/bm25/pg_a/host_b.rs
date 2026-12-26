@@ -6,11 +6,11 @@ use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_bm25::SIFT_MAX_FIELDS;
 
+use crate::bm25::SiftSegEntry;
 use crate::bm25::pg_a::host_a::Bm25aCall;
 use crate::bm25::pg_build_plan::SiftBuildParLayoutC;
 use crate::bm25::seg_abi::CSiftScoreRef;
-use crate::bm25_engine::{SiftAnalyzerConfig, SiftTermFreq};
-use crate::flip1_bm25::SiftSegEntry;
+use crate::bm25::{SiftAnalyzerConfig, SiftTermFreq};
 
 pub(crate) use crate::bm25::pg_a::host_ext_a::*;
 pub(crate) use crate::bm25::pg_a::host_ranges::*;
@@ -294,7 +294,7 @@ pub(crate) unsafe fn bm25a_ranges_exec_write_try(
     }
 }
 
-use crate::core_runtime::spool_ffi::sift_spool_arena_size;
+use crate::sys::runtime::spool::sift_spool_arena_size;
 
 #[inline]
 unsafe fn bld_nf(op: c_int, mut a: Bm25aCall) -> Bm25aCall {
@@ -382,7 +382,7 @@ pub(crate) unsafe fn bm25a_build_progress_write_try(
     }
 }
 pub(crate) unsafe fn bm25a_build_progress_mem(scan_bytes: usize, budget: usize, spills: u64) {
-    crate::r3_core_ffi::progress_ops::sift_progress_build_mem(
+    crate::sys::crt::progress_ops::sift_progress_build_mem(
         scan_bytes as u64,
         budget as u64,
         spills,
@@ -411,12 +411,12 @@ pub(crate) unsafe fn bm25a_build_inv_create_try(
 ) -> SiftStatus {
     unsafe {
         crate::bm25::pg_a::guarded_status(err, || {
-            let inv = crate::flip1_bm25::inv_api::sift_inv_create(budget, cxt.cast(), positions);
-            crate::flip1_bm25::inv_api::sift_inv_set_build_limit(inv, scan_budget, fill);
-            crate::flip1_bm25::inv_api::sift_inv_f21(inv, f21);
-            crate::flip1_bm25::inv_api::sift_inv_attrs(inv, attr_layout);
+            let inv = crate::bm25::inv_api::sift_inv_create(budget, cxt.cast(), positions);
+            crate::bm25::inv_api::sift_inv_set_build_limit(inv, scan_budget, fill);
+            crate::bm25::inv_api::sift_inv_f21(inv, f21);
+            crate::bm25::inv_api::sift_inv_attrs(inv, attr_layout);
             if nfields > 0 {
-                crate::flip1_bm25::inv_api::sift_inv_fields(inv, nfields);
+                crate::bm25::inv_api::sift_inv_fields(inv, nfields);
             }
             *out_inv = inv.cast();
         })
@@ -429,17 +429,17 @@ pub(crate) unsafe fn bm25a_build_inv_query(
     spill_space_out: *mut usize,
 ) {
     unsafe {
-        *empty_out = crate::flip1_bm25::inv_api::sift_inv_empty(inv.cast());
-        *mem_bytes_out = crate::flip1_bm25::inv_api::sift_inv_mem_bytes(inv.cast());
-        *spill_space_out = crate::flip1_bm25::inv_api::sift_inv_spill_space(inv.cast());
+        *empty_out = crate::bm25::inv_api::sift_inv_empty(inv.cast());
+        *mem_bytes_out = crate::bm25::inv_api::sift_inv_mem_bytes(inv.cast());
+        *spill_space_out = crate::bm25::inv_api::sift_inv_spill_space(inv.cast());
     }
 }
 pub(crate) unsafe fn bm25a_build_inv_space(nfields: c_int, attrs: u16) -> usize {
-    crate::flip1_bm25::inv_api::sift_inv_build_space(nfields, attrs)
+    crate::bm25::inv_api::sift_inv_build_space(nfields, attrs)
 }
 pub(crate) unsafe fn bm25a_build_inv_after(inv: *mut c_void, blk: u32, off: u16) -> bool {
     let tid: [u16; 3] = [(blk >> 16) as u16, (blk & 0xFFFF) as u16, off];
-    unsafe { crate::flip1_bm25::inv_api::sift_inv_after(inv.cast(), tid.as_ptr().cast()) }
+    unsafe { crate::bm25::inv_api::sift_inv_after(inv.cast(), tid.as_ptr().cast()) }
 }
 pub(crate) unsafe fn bm25a_build_inv_admit_try(
     inv: *mut c_void,
@@ -451,8 +451,7 @@ pub(crate) unsafe fn bm25a_build_inv_admit_try(
 ) -> SiftStatus {
     unsafe {
         crate::bm25::pg_a::guarded_status(err, || {
-            *ok_out =
-                crate::flip1_bm25::inv_api::sift_inv_admit(inv.cast(), terms.cast_mut(), n, avail);
+            *ok_out = crate::bm25::inv_api::sift_inv_admit(inv.cast(), terms.cast_mut(), n, avail);
         })
     }
 }
@@ -472,7 +471,7 @@ pub(crate) unsafe fn bm25a_build_inv_add_attrs_try(
     let tid: [u16; 3] = [(blk >> 16) as u16, (blk & 0xFFFF) as u16, off];
     unsafe {
         crate::bm25::pg_a::guarded_status(err, || {
-            *need_spill_out = crate::flip1_bm25::inv_api::sift_inv_add_attrs(
+            *need_spill_out = crate::bm25::inv_api::sift_inv_add_attrs(
                 inv.cast(),
                 tid.as_ptr().cast(),
                 terms.cast_mut(),
@@ -491,14 +490,14 @@ pub(crate) unsafe fn bm25a_build_inv_park_unpark_free_try(
 ) -> SiftStatus {
     unsafe {
         crate::bm25::pg_a::guarded_status(err, || match op {
-            0 => crate::flip1_bm25::inv_api::sift_inv_park(inv.cast()),
-            1 => crate::flip1_bm25::inv_api::sift_inv_unpark(inv.cast()),
-            _ => crate::flip1_bm25::inv_api::sift_inv_free(inv.cast()),
+            0 => crate::bm25::inv_api::sift_inv_park(inv.cast()),
+            1 => crate::bm25::inv_api::sift_inv_unpark(inv.cast()),
+            _ => crate::bm25::inv_api::sift_inv_free(inv.cast()),
         })
     }
 }
 pub(crate) unsafe fn bm25a_build_inv_write_fits(inv: *mut c_void, left: usize) -> bool {
-    unsafe { crate::flip1_bm25::inv_api::sift_inv_write_fits(inv.cast(), left) }
+    unsafe { crate::bm25::inv_api::sift_inv_write_fits(inv.cast(), left) }
 }
 pub(crate) unsafe fn bm25a_build_inv_spill_try(
     inv: *mut c_void,
@@ -508,8 +507,7 @@ pub(crate) unsafe fn bm25a_build_inv_spill_try(
 ) -> SiftStatus {
     unsafe {
         crate::bm25::pg_a::guarded_status(err, || {
-            *out_run =
-                crate::flip1_bm25::inv_api::sift_inv_spill_fileset(inv.cast(), home.cast()).cast();
+            *out_run = crate::bm25::inv_api::sift_inv_spill_fileset(inv.cast(), home.cast()).cast();
         })
     }
 }
@@ -523,9 +521,9 @@ pub(crate) unsafe fn bm25a_build_analyzer_setup_try(
 ) -> SiftStatus {
     unsafe {
         crate::bm25::pg_a::guarded_status(err, || {
-            let an = crate::bm25_engine::analyze_api::sift_analyzer_create(cfg, anctx);
-            crate::bm25_engine::analyze::sift_analyzer_set_positions(an, positions);
-            crate::bm25_engine::analyze::sift_analyzer_set_build_budget(an, budget);
+            let an = crate::bm25::analyze_api::sift_analyzer_create(cfg, anctx);
+            crate::bm25::analyze::sift_analyzer_set_positions(an, positions);
+            crate::bm25::analyze::sift_analyzer_set_build_budget(an, budget);
             *out_an = an.cast();
         })
     }
@@ -542,7 +540,7 @@ pub(crate) unsafe fn bm25a_build_inv_write_tracked_try(
 ) -> SiftStatus {
     unsafe {
         crate::bm25::pg_a::guarded_status(err, || {
-            crate::flip1_bm25::inv_api::sift_inv_write_tracked(
+            crate::bm25::inv_api::sift_inv_write_tracked(
                 inv.cast(),
                 wt,
                 seg_gen,
@@ -583,7 +581,7 @@ pub(crate) unsafe fn bm25a_build_runs_write_tracked_try(
     }
 }
 pub(crate) unsafe fn bm25a_build_analyzer_set_budget(an: *mut c_void, budget: usize) {
-    unsafe { crate::bm25_engine::analyze::sift_analyzer_set_build_budget(an.cast(), budget) };
+    unsafe { crate::bm25::analyze::sift_analyzer_set_build_budget(an.cast(), budget) };
 }
 pub(crate) unsafe fn bm25a_build_key_space(index: *mut c_void) -> usize {
     let mut a = Bm25aCall::default();
@@ -650,7 +648,7 @@ pub(crate) unsafe fn bm25a_build_wt_finish_try(
 ) -> SiftStatus {
     unsafe {
         crate::bm25::pg_a::guarded_status(err, || {
-            crate::r3_core_ffi::crt::io_stream::sift_wt_finish(wt);
+            crate::sys::crt::host::io_stream::sift_wt_finish(wt);
         })
     }
 }
@@ -860,7 +858,7 @@ pub(crate) unsafe fn bm25a_build_spool_arena_size(budget: usize) -> usize {
     sift_spool_arena_size(budget)
 }
 pub(crate) unsafe fn bm25a_build_par_divisor(nworkers: c_int) -> f64 {
-    crate::r3_core_ffi::parbuild::sift_par_divisor(nworkers)
+    crate::sys::crt::parbuild::sift_par_divisor(nworkers)
 }
 pub(crate) unsafe fn bm25a_build_shared_info(
     shared: *const c_void,
@@ -940,7 +938,7 @@ pub(crate) unsafe fn bm25a_build_worker_end_try(
 ) -> SiftStatus {
     unsafe {
         crate::bm25::pg_a::guarded_status(err, || {
-            crate::r3_core_ffi::crt::worker_par::sift_par_worker_end(w);
+            crate::sys::crt::host::worker_par::sift_par_worker_end(w);
         })
     }
 }

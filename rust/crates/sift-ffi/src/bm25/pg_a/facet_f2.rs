@@ -8,6 +8,7 @@ use sift_abi::SiftStatus;
 use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_host::SiftError;
 
+use crate::bm25::SiftTermFreq;
 use crate::bm25::pg_a::facet::FacetRlsState;
 pub(crate) use crate::bm25::pg_a::facet_reduce::{FacetBufferState, FacetReduceState};
 use crate::bm25::pg_a::host_a::{
@@ -21,7 +22,6 @@ use crate::bm25::pg_a::host_b::{
     bm25a_facet_f2_tidbridge_probe, bm25a_facet_stat_inc,
 };
 use crate::bm25::pg_a::{block_sb, with_mcxt};
-use crate::bm25_engine::SiftTermFreq;
 use crate::guard::{host_try, opt_slice};
 
 use crate::bm25::consts::LIMIT_FACET_CHUNK_SBS;

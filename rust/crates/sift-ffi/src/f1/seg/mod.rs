@@ -6,34 +6,34 @@
 
 pub mod dead;
 pub mod dict;
-pub mod dict_ffi;
+pub mod dict_exports;
 pub mod dict_search;
-pub mod dict_search_ffi;
+pub mod dict_search_exports;
 pub mod gorder_core;
-pub mod gorder_core_ffi;
-pub mod gorder_ffi;
+pub mod gorder_core_exports;
+pub mod gorder_exports;
 pub mod gorder_scan;
 pub mod gorder_sub;
 pub mod hooks;
 pub mod maint;
-pub mod maint_ffi;
+pub mod maint_exports;
 pub mod maint_verify;
 pub mod maint_verify_parts;
 pub mod net;
-pub mod net_ffi;
+pub mod net_exports;
 pub mod pagg;
 pub mod pagg_super;
-pub mod pagg_super_ffi;
+pub mod pagg_super_exports;
 pub mod points;
 pub mod points_stream;
 pub mod probe;
 pub mod prune;
 pub mod seg_core;
-pub mod seg_core_ffi;
+pub mod seg_core_exports;
 pub mod seg_points_read;
 pub mod seg_test;
 pub mod sets;
-pub mod sets_ffi;
+pub mod sets_exports;
 #[cfg(feature = "testing")]
 pub mod test_set_damage;
 #[cfg(feature = "testing")]
@@ -52,42 +52,36 @@ use core::mem::{offset_of, size_of};
 use sift_abi::HostMemCtx;
 use sift_host::SiftError;
 
-use crate::am_table_ffi::col_api::SiftColSchema;
-use crate::am_table_ffi::f1_dict::{SiftCDictC, SiftCDictLookC};
-use crate::am_table_ffi::f1_gorder_read::{SiftCGOrdHdrC, SiftCGOrdSeekC};
-use crate::am_table_ffi::f1_point::SiftCPackParC;
+use crate::bm25::SiftSegEntry;
 use crate::f1::abi::bm::{
     SIFT_COL_CUT_MAX, SIFT_CONN_MAX_CONNECTIONS, SIFT_SCOPE_JOURNALS, SIFT_SCOPE_MAX, SetsLeafC,
     SiftColSBRefC, SiftConnStampC, SiftSectionRefC, SiftSegHeaderDataC, VersUnitC, ZoneArraysC,
 };
 use crate::f1::pagg::types::SiftCHistDimC;
-use crate::flip1_bm25::SiftSegEntry;
+use crate::table::col::api::SiftColSchema;
+use crate::table::col::dict::{SiftCDictC, SiftCDictLookC};
+use crate::table::col::gorder_read::{SiftCGOrdHdrC, SiftCGOrdSeekC};
+use crate::table::col::point::SiftCPackParC;
 
 pub const SIFT_SEG_NET: u16 = 0x2000;
 pub const SIFT_PAGE_PAYLOAD_U64: u64 = 8152;
 pub const SIFT_COL_ZONE_SAMPLE: u32 = sift_col_api::SIFT_COL_ZONE_SAMPLE as u32;
-pub use crate::f1::consts::SIFT_COL_PAD;
-pub const SIFT_COL_DICT_MAX_ENTRY: usize = 255;
-pub const DICT_BLOCK: usize = 64;
-pub const DICT_BLOCK_HEAD: usize = 4;
-pub const DICT_BLOCK_RAW_MAX: usize = DICT_BLOCK * (SIFT_COL_DICT_MAX_ENTRY + 1);
+pub use crate::f1::consts::{SIFT_COL_DICT_MAX_ENTRY, SIFT_COL_PAD};
+pub(crate) use crate::table::col::dict_ser::{DICT_BLOCK, DICT_BLOCK_HEAD, DICT_BLOCK_RAW_MAX};
 pub const LOOK_KEEP: usize = 32;
 pub const DICT_READ_COST: u64 = 1600;
 pub const DICT_ZSTD_COST: u64 = 24000;
 pub const DICT_LZ4_COST: u64 = 6000;
 pub const DICT_PARSE_COST: u64 = 400;
-pub use sift_abi::format::SIFT_CC_ALG_LZ4;
-pub use sift_abi::format::SIFT_CC_ALG_ZSTD;
+pub use sift_abi::format::{SIFT_CC_ALG_LZ4, SIFT_CC_ALG_ZSTD};
 
 pub use crate::f1::consts::SIFT_CGORD_CAP;
-pub const SIFT_CGORD_ROWS: usize = 1024;
-pub const SIFT_CGORD_SUB: u32 = 32;
-pub const SIFT_CGORD_DIRENT: usize = 24;
+pub use crate::table::col::gorder_read::{SIFT_CGORD_DIRENT, SIFT_CGORD_ROWS};
+pub use crate::table::col::gorder_seek::SIFT_CGORD_SUB;
 pub const SIFT_CGORD_DIR_EAGER: usize = 262_144;
-pub use crate::f1::consts::SIFT_CGORD_COMPACT;
-pub use crate::f1::consts::SIFT_CGORD_POS;
-pub use crate::f1::consts::SIFT_CGORD_SEEK;
-pub use crate::f1::consts::SIFT_CGORD_STR_MAX;
+pub use crate::f1::consts::{
+    SIFT_CGORD_COMPACT, SIFT_CGORD_POS, SIFT_CGORD_SEEK, SIFT_CGORD_STR_MAX,
+};
 pub use crate::table::col::gorder_read::SIFT_CGORD_STR_BLK;
 pub const SIFT_CGORD_POS_FIRST: u32 = 4;
 
@@ -103,17 +97,12 @@ pub const SIFT_CSET_EXACT_K: u8 = 1;
 pub const SIFT_CSET_PRES_K: u8 = 3;
 pub const SIFT_CSET_PLIST_K: u8 = 4;
 pub const SIFT_CSET_RUNS_K: u8 = 5;
-pub const SIFT_CSET_HDR: u32 = 16;
-pub const SIFT_CSET_LIMIT_MAX: usize = 1024;
-pub const SIFT_CSET_PROBES: u64 = 8;
-pub use crate::f1::consts::SIFT_CRUN_HDR;
+pub(crate) use crate::f1::consts::SIFT_CRUN_HDR;
+pub(crate) use crate::table::col::setsum::{SIFT_CSET_HDR, SIFT_CSET_LIMIT_MAX, SIFT_CSET_PROBES};
 pub const HLL_LIST: u32 = 0x1;
 pub const HLL_DENSE: u32 = 0x2;
 
-#[cfg(feature = "sb-shift-3")]
-pub const SIFT_SB_SHIFT: u32 = 3;
-#[cfg(not(feature = "sb-shift-3"))]
-pub const SIFT_SB_SHIFT: u32 = 8;
+pub use crate::sys::common::SIFT_SB_SHIFT;
 
 /// C-ABI mirror of `SiftStreamReader` (216 bytes; `npages` at offset 120).
 #[repr(C)]
@@ -258,14 +247,7 @@ pub struct PointLeafC {
     pub pk: SiftCPackParC,
 }
 
-/// C-ABI mirror of `SiftCStrPos` (12 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct SiftCStrPosC {
-    pub idx: u32,
-    pub off: u32,
-    pub len: u32,
-}
+pub use crate::table::col::gorder_read::SiftCStrPosC;
 
 /// C-ABI mirror of `SegGOrdHead` (80 bytes).
 #[repr(C)]
@@ -390,7 +372,7 @@ pub struct DictLookC {
     pub blkoff: [u16; DICT_BLOCK + 1],
     pub blkraw: [u8; DICT_BLOCK_RAW_MAX],
     pub blkz: [u8; DICT_BLOCK_RAW_MAX + DICT_BLOCK_HEAD],
-    pub buf: [c_char; SIFT_COL_DICT_MAX_ENTRY],
+    pub buf: [c_char; SIFT_COL_DICT_MAX_ENTRY as usize],
     pub _tail_pad: [u8; 7],
 }
 
@@ -613,7 +595,7 @@ pub struct SiftCGOrdBufC {
     pub key: [i64; SIFT_CGORD_CAP],
     pub addr: [u64; SIFT_CGORD_CAP],
     pub kmin: [i64; SIFT_CGORD_CAP],
-    pub exact: [u64; SIFT_CGORD_ROWS / 64],
+    pub exact: [u64; SIFT_CGORD_ROWS as usize / 64],
 }
 
 /// C-ABI mirror of `TidAcc` (96 bytes).
@@ -792,10 +774,10 @@ where
 {
     let mut seg: *mut SiftColSegmentC = core::ptr::null_mut();
     crate::guard::host_try(|eb| unsafe {
-        seg_core_ffi::sift_rs_cseg_open(index, e, mcxt, &mut seg, eb)
+        seg_core_exports::sift_rs_cseg_open(index, e, mcxt, &mut seg, eb)
     })?;
     let step = f(seg);
-    let cl = crate::guard::host_try(|eb| unsafe { seg_core_ffi::sift_rs_cseg_close(seg, eb) });
+    let cl = crate::guard::host_try(|eb| unsafe { seg_core_exports::sift_rs_cseg_close(seg, eb) });
     step?;
     cl
 }

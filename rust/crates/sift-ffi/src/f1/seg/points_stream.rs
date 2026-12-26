@@ -9,7 +9,6 @@ use core::ptr;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::am_table_ffi::host_helpers::{host_alloc, host_free};
 use crate::f1::abi::bm::{SIFT_CPOINT_TID_LIST, sift_r3_mcxt_current, sift_r3_mcxt_switch};
 use crate::f1::seg::TidAccC;
 use crate::f1::seg::dict::{cseg_dict_perm_read_impl, seg_dict_look_impl};
@@ -21,6 +20,7 @@ use crate::f1::seg::points::{
 use crate::f1::seg::seg_core::seg_read_impl;
 use crate::f1::seg::seg_points_read::seg_points_read_impl;
 use crate::f1::seg::{SiftColSegmentC, seg_corrupt};
+use crate::table::host_helpers::{host_alloc, host_free};
 
 const TCUR_BUF: usize = 2048;
 const TCUR_MAX: usize = 8;
@@ -227,7 +227,7 @@ pub(crate) unsafe fn sift_rs_cseg_point_stream_open(
         // SAFETY: `seg` is valid and non-null per caller contract.
         let last = unsafe { &*(*seg).sbdir.add(((*seg).nsb - 1) as usize) };
         let seg_rows = last.rank_base + u64::from(last.nrows);
-        if nkeys >= SIFT_CPOINT_CHUNK_MIN && seg_rows <= SIFT_CPOINT_CHUNK_ROWS {
+        if nkeys >= SIFT_CPOINT_CHUNK_MIN as i32 && seg_rows <= SIFT_CPOINT_CHUNK_ROWS {
             // SAFETY: Source and destination buffers are valid, non-overlapping, and sized for the copy.
             unsafe {
                 let kbuf: *mut i64 = host_alloc(mcxt, (nkeys as usize) * 8, 8, false).cast();

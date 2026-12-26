@@ -4,11 +4,11 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 
+use crate::bm25::SiftSegEntry;
 use crate::bm25::pg_a::host_a::{
     Bm25aCall, Bm25aDirMeta, Bm25aDocTextState, Bm25aProbeRowOut, leaf_try,
 };
-use crate::bm25_engine::{SiftAnalyzerConfig, SiftTermFreq};
-use crate::flip1_bm25::SiftSegEntry;
+use crate::bm25::{SiftAnalyzerConfig, SiftTermFreq};
 
 #[repr(C)]
 pub(crate) struct CDocCursor {
@@ -21,7 +21,7 @@ pub(crate) struct CDocCursor {
     pub(crate) any: bool,
 }
 
-use crate::r3_tbl2_ffi::lock_esc::GetTopTransactionIdIfAny;
+use crate::pg::externs::GetTopTransactionIdIfAny;
 
 #[inline]
 unsafe fn sift_attr_datum(typid: u32, d: u64) -> i64 {
@@ -669,7 +669,7 @@ pub(crate) unsafe fn bm25a_unique_seg_open_try(
         parent_cx
     } else {
         let mut c = ptr::null_mut();
-        let st = unsafe {
+        crate::try_status!(unsafe {
             crate::bm25::pg_a::host_a::bm25a_mcxt_create_try(
                 parent_cx,
                 c"sift unique reader".as_ptr(),
@@ -677,10 +677,7 @@ pub(crate) unsafe fn bm25a_unique_seg_open_try(
                 &mut c,
                 err,
             )
-        };
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        });
         c
     };
     unsafe {

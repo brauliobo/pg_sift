@@ -10,12 +10,22 @@ use core::ptr;
 use sift_abi::SiftErrBuf;
 use sift_host::SiftError;
 
+use crate::bm25::SiftSegEntry;
+use crate::bm25::analyze::sift_analyzer_reset;
+use crate::bm25::analyze_api::{sift_analyzer_create, sift_analyzer_expand_prefixes};
+use crate::bm25::caches_api::{sift_merge_pick, sift_merge_pick_dead};
+use crate::bm25::fielddl_api::sift_seg_index_nfields;
 use crate::bm25::host::{
     check_interrupts, r3_host_mcxt_current, r3_host_mcxt_switch, r3_host_mem_sample,
     r3_host_repalloc,
 };
 use crate::bm25::host_ops::eval_ops::r3_eval_dir_k1_b;
 use crate::bm25::host_ops::live_ops::{r3_host_analyzer_cfg_from_index, r3_host_dir_segs};
+use crate::bm25::inv_api::{
+    CSiftInvBuf, sift_inv_add, sift_inv_create, sift_inv_empty, sift_inv_f21, sift_inv_fields,
+    sift_inv_fits, sift_inv_full, sift_inv_small_doc, sift_inv_spill, sift_inv_write,
+};
+use crate::bm25::merge::{SiftMergePolicy, SiftMergeQueue, sift_merge_exclude};
 use crate::bm25::pg_a::build_ranges::{ranges_close_impl, ranges_publish_impl, ranges_stitch_impl};
 use crate::bm25::pg_a::doc::{
     sift_doc_next, sift_doctext_close, sift_doctext_exists, sift_doctext_open, sift_doctext_prime,
@@ -45,35 +55,25 @@ use crate::bm25::seg_api::sift_seg_open_once;
 use crate::bm25::seg_live_api::sift_seg_stream;
 use crate::bm25::segment::sift_seg_close;
 use crate::bm25::writer::sift_segw_score_ref;
-use crate::bm25_engine::analyze::sift_analyzer_reset;
-use crate::bm25_engine::analyze_api::{sift_analyzer_create, sift_analyzer_expand_prefixes};
-use crate::bm25_engine::{SiftAnalyzerConfig, SiftTermFreq};
-use crate::flip1_bm25::SiftSegEntry;
-use crate::flip1_bm25::caches_api::{sift_merge_pick, sift_merge_pick_dead};
-use crate::flip1_bm25::fielddl_api::sift_seg_index_nfields;
-use crate::flip1_bm25::inv_api::{
-    CSiftInvBuf, sift_inv_add, sift_inv_create, sift_inv_empty, sift_inv_f21, sift_inv_fields,
-    sift_inv_fits, sift_inv_full, sift_inv_small_doc, sift_inv_spill, sift_inv_write,
-};
-use crate::flip1_bm25::merge::{SiftMergePolicy, SiftMergeQueue, sift_merge_exclude};
-use crate::maint_pg_ffi::core_ops::maint_unlock_mode;
-use crate::maint_pg_ffi::core_ops_req::{
-    sift_maint_register_worker, sift_maint_replace, sift_maint_request_worker,
-    sift_maint_worker_stay,
-};
+use crate::bm25::{SiftAnalyzerConfig, SiftTermFreq};
+use crate::f1::store::store_abi::{sift_dir_read, sift_dir_version};
+use crate::f1::store::store_abi2::{sift_dir_free, sift_store_meta_has_flag};
+use crate::f1::store::store_entry::{sift_recycle, sift_store_new_gen};
 use crate::r3_ajsp_ffi::maint_orch::CSiftMaintInputs;
 use crate::r3_ajsp_ffi::maint_quar_entry_ffi::sift_quarantine_stopped;
 use crate::r3_ajsp_ffi::quar_orch::sift_index_known_out;
-use crate::r3_core_ffi::crt::io_stream::sift_wt_finish;
-use crate::r3_core_ffi::crt::runtime_ext::{sift_mem_allocset_create, sift_subxact_rethrow};
-use crate::r3_core_ffi::crt::worker_par::{
+use crate::sys::crt::host::io_stream::sift_wt_finish;
+use crate::sys::crt::host::runtime_ext::{sift_mem_allocset_create, sift_subxact_rethrow};
+use crate::sys::crt::host::worker_par::{
     sift_par_end, sift_par_stop, sift_par_wait, sift_worker_ok,
 };
-use crate::r3_core_ffi::memtrack::{sift_mem_budget_bytes, sift_mem_maint_kb, sift_mem_par_budget};
-use crate::r3_core_ffi::ops_inspect::sift_log_maint;
-use crate::r3_f1_ct_ffi::core_f1_store_abi::{sift_dir_read, sift_dir_version};
-use crate::r3_f1_ct_ffi::core_f1_store_abi2::{sift_dir_free, sift_store_meta_has_flag};
-use crate::r3_f1_ct_ffi::f1_store_entry_ffi::{sift_recycle, sift_store_new_gen};
+use crate::sys::crt::memtrack::{sift_mem_budget_bytes, sift_mem_maint_kb, sift_mem_par_budget};
+use crate::sys::crt::ops_inspect::sift_log_maint;
+use crate::sys::maint::core_ops::maint_unlock_mode;
+use crate::sys::maint::core_ops_req::{
+    sift_maint_register_worker, sift_maint_replace, sift_maint_request_worker,
+    sift_maint_worker_stay,
+};
 
 use crate::abi::consts::{SIFT_BUDGET_MAINT_MEM, SIFT_META_BM25_64BIT};
 use crate::bm25::consts::MAX_RANGES;
@@ -85,7 +85,7 @@ unsafe fn mem_assert_within_opt(t: *mut c_void) {
     #[cfg(feature = "testing")]
     // SAFETY: delegates to testing memory tracker check.
     unsafe {
-        crate::r3_core_ffi::core_test::mem_leak::sift_mem_assert_within(t);
+        crate::sys::crt::test_pg::mem_leak::sift_mem_assert_within(t);
     }
     #[cfg(not(feature = "testing"))]
     let _ = t;

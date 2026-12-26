@@ -19,12 +19,11 @@ use crate::f1::engine::{
     sift_agg_vatt_is_type, sift_agg_vatt_leaf,
 };
 use crate::f1::root::a3_ops::{list_len, list_nth_ptr, palloc_cur, rel_meta_info};
-use crate::f1::root::scan_sample_ffi::sift_rs_eng_pred_cmp_op_name;
+use crate::f1::root::scan_sample_exports::sift_rs_eng_pred_cmp_op_name;
 use crate::f1::store_ops::{sift_f1_att_leaf, sift_f1_reader_of};
 use crate::r3_aex_ffi::agg_abi::CSiftAggSpec;
 use crate::r3_agv_ffi::cube_approx::{sift_agg_linear_fits, sift_agg_linear_sum};
 use crate::r3_apv_ffi::core_a::misc::sift_agg_spec_cubeable;
-use crate::simd_ffi::agg_kern::SiftI128;
 use sift_abi::ffi::CSiftI128;
 
 use sift_abi::pg::{
@@ -38,11 +37,7 @@ use crate::f1::abi::pg_req::{
     F1A_TAG_VAR as TAG_VAR,
 };
 
-pub(crate) use super::pg_cal_key::{
-    SiftF1CalKeyC, SiftF1ZoneTestsC, leaf_int as leaf_int_pub, leaf_plain as leaf_plain_pub,
-    sift_cpg_f1_cal_key_fits, sift_cpg_f1_cal_key_put, sift_cpg_f1_cal_key_vec,
-    sift_f1_cal_key_open, sift_f1_pred_cbs_ptr,
-};
+pub(crate) use super::pg_cal_key::SiftF1ZoneTestsC;
 
 #[inline]
 fn pred_int_like(t: u32) -> bool {
@@ -569,13 +564,6 @@ pub unsafe extern "C" fn sift_f1_count_only(
     scan: *const SiftF1ScanC,
 ) -> bool {
     unsafe { count_only_impl(&*a, scan) }
-}
-
-pub unsafe extern "C" fn sift_f1_count_only_reader(
-    a: *const SiftSrcFoldArgsC,
-    scan: *const SiftF1ScanC,
-) -> *const c_void {
-    unsafe { count_only_reader_impl(&*a, scan) }
 }
 
 pub unsafe extern "C" fn sift_f1_zone_tests_preds(

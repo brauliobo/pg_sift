@@ -1,8 +1,8 @@
 //! Format 1 segment global-order core FFI entrypoints (`src/col/f1/seg/gorder.c` part 1).
 
 use super::gorder_core::*;
-use crate::am_table_ffi::f1_gorder_seek::SiftCGOrdGrpC;
 use crate::f1::seg::{GOrdLeafC, SiftCGOrdBufC, SiftColSegmentC, seg_corrupt};
+use crate::table::col::gorder_seek::SiftCGOrdGrpC;
 use core::ffi::c_int;
 use sift_abi::{SiftErrBuf, SiftStatus};
 

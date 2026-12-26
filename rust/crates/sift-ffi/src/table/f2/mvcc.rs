@@ -1,7 +1,7 @@
 //! Live C-ABI cutover for `src/table/f2/mvcc.c`.
 
-use crate::r3_core_ffi::cachebudget_evict::sift_cache_scan_bytes;
 use crate::r3_f2_gp_ffi::del_ops_ffi::pend::stamp::sift_pdel_idx_free;
+use crate::sys::crt::cachebudget_evict::sift_cache_scan_bytes;
 use core::cell::Cell;
 use core::ffi::c_void;
 use core::ptr;

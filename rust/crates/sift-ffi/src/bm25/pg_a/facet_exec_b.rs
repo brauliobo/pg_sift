@@ -7,6 +7,8 @@ use core::ptr;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
+use crate::bm25::SiftTermFreq;
+use crate::bm25::analyze_api::sift_analyze_doc;
 use crate::bm25::eval_abi::CSiftIndexState;
 use crate::bm25::host::{r3_host_mcxt_reset, r3_host_mcxt_switch};
 use crate::bm25::host_ops::r3_pos_text_slice;
@@ -28,12 +30,10 @@ use crate::bm25::pg_b::pg_syms::{
     tuplesort_end, tuplesort_gettupleslot, tuplesort_performsort, tuplesort_puttupleslot,
     tuplesort_set_bound, tuplestore_puttupleslot,
 };
-use crate::bm25_engine::SiftTermFreq;
-use crate::bm25_engine::analyze_api::sift_analyze_doc;
 use crate::r3_ajsp_ffi::quar_pg_ops::sift_quarantine_require;
-use crate::r3_core_ffi::memtrack::sift_mem_sort_kb;
-use crate::r3_csys_ffi::vis::sift_vis_end;
-use crate::r3_csys_ffi::vis_entry::{sift_vis_begin, sift_vis_fetch};
+use crate::sys::crt::memtrack::sift_mem_sort_kb;
+use crate::sys::csys::vis::sift_vis_end;
+use crate::sys::csys::vis_entry::{sift_vis_begin, sift_vis_fetch};
 
 use crate::abi::consts::SPI_OK_SELECT;
 use crate::bm25::consts::SIFT_ANALYZER_KEYWORD;

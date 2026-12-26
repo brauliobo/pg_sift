@@ -17,7 +17,7 @@ use crate::col::am::host_a::{
 };
 use crate::col::am::tramps::sift_col_is_index;
 use crate::col::pg_prim::{CpgCall, sift_cpg_ereport_msg, sift_cpg_get_attname};
-use crate::r3_f1_bm_ffi::conn::decl::sift_conn_integer_type;
+use crate::f1::conn::decl::sift_conn_integer_type;
 use crate::r3_f2_pc_ffi::pg_rs_call;
 
 pub(crate) const NOTICE_ELEVEL: c_int = 18;
@@ -347,32 +347,17 @@ pub(super) unsafe fn check_select(
     };
     let mut uc = CpgCall::default();
     uc.p[0] = rel;
-    let st = unsafe { sc_op(3, &mut uc, eb) };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    crate::try_status!(unsafe { sc_op(3, &mut uc, eb) });
     let mut col = ptr::null_mut();
-    let st = unsafe { sift_cpg_get_attname(sift_cpg_rel_oid(rel), att, &mut col, eb) };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    crate::try_status!(unsafe { sift_cpg_get_attname(sift_cpg_rel_oid(rel), att, &mut col, eb) });
     let mut qcol = ptr::null();
-    let st = unsafe { sift_r3_proj_quote_ident(col, &mut qcol, eb) };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    crate::try_status!(unsafe { sift_r3_proj_quote_ident(col, &mut qcol, eb) });
     let mut qrole = ptr::null();
-    let st = unsafe { sift_r3_proj_quote_ident(uc.p[2].cast(), &mut qrole, eb) };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    crate::try_status!(unsafe { sift_r3_proj_quote_ident(uc.p[2].cast(), &mut qrole, eb) });
     let mut qtbl = ptr::null_mut();
-    let st = unsafe {
+    crate::try_status!(unsafe {
         crate::col::am::host_a::sift_r3_proj_source_qualname(sift_cpg_rel_oid(rel), &mut qtbl, eb)
-    };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    });
     let kn = unsafe { cstr_lossy(sv.key_name) };
     let rname = unsafe { cstr_lossy(sift_cpg_rel_name(rel)) };
     let cs = unsafe { cstr_lossy(col) };
@@ -402,15 +387,9 @@ pub(super) unsafe fn check_same_type(
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut xc = CpgCall::default().p(0, x).i(0, xa as i64);
-    let st = unsafe { sc_op(3, &mut xc, eb) };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    crate::try_status!(unsafe { sc_op(3, &mut xc, eb) });
     let mut yc = CpgCall::default().p(0, y).i(0, ya as i64);
-    let st = unsafe { sc_op(3, &mut yc, eb) };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    crate::try_status!(unsafe { sc_op(3, &mut yc, eb) });
     if xc.u[0] == yc.u[0] {
         return SiftStatus::Ok;
     }
@@ -419,14 +398,8 @@ pub(super) unsafe fn check_same_type(
         Err(s) => return s,
     };
     let (mut xan, mut yan) = (ptr::null_mut(), ptr::null_mut());
-    let st = unsafe { sift_cpg_get_attname(sift_cpg_rel_oid(x), xa, &mut xan, eb) };
-    if st != SiftStatus::Ok {
-        return st;
-    }
-    let st = unsafe { sift_cpg_get_attname(sift_cpg_rel_oid(y), ya, &mut yan, eb) };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    crate::try_status!(unsafe { sift_cpg_get_attname(sift_cpg_rel_oid(x), xa, &mut xan, eb) });
+    crate::try_status!(unsafe { sift_cpg_get_attname(sift_cpg_rel_oid(y), ya, &mut yan, eb) });
     let kn = unsafe { cstr_lossy(sv.key_name) };
     let xs = unsafe { cstr_lossy(xan) };
     let xn = unsafe { cstr_lossy(sift_cpg_rel_name(x)) };
@@ -467,10 +440,7 @@ pub(crate) unsafe fn scope_relation_rs(
     let mut fk_ix = 0i16;
     if fk != 0 {
         let mut ic = CpgCall::default().i(0, 4).p(0, index).i(1, fk as i64);
-        let st = unsafe { cm_op(17, &mut ic, eb) };
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        crate::try_status!(unsafe { cm_op(17, &mut ic, eb) });
         fk_ix = ic.i[1] as i16;
     }
     if fk == 0 || fk_ix == 0 {
@@ -485,10 +455,7 @@ pub(crate) unsafe fn scope_relation_rs(
         };
     }
     let mut hc = CpgCall::default().p(0, heap).i(0, fk as i64);
-    let st = unsafe { sc_op(3, &mut hc, eb) };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    crate::try_status!(unsafe { sc_op(3, &mut hc, eb) });
     if !hc.p[1].is_null() {
         let ws = unsafe { cstr_lossy(hc.p[1].cast()) };
         return unsafe {
@@ -504,10 +471,7 @@ pub(crate) unsafe fn scope_relation_rs(
     let named = unsafe { sift_cpg_get_attnum(hoid, sv.key_name) };
     if unsafe { sift_col_is_index(index) } && named != 0 {
         let mut ic = CpgCall::default().i(0, 4).p(0, index).i(1, named as i64);
-        let st = unsafe { cm_op(17, &mut ic, eb) };
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        crate::try_status!(unsafe { cm_op(17, &mut ic, eb) });
         if ic.i[1] != 0 {
             return unsafe {
                 raise(
@@ -535,10 +499,7 @@ pub(crate) unsafe fn scope_relation_rs(
     }
     if sv.has_cols {
         let mut lc = CpgCall::default().i(0, 8).p(0, sv.cols_list);
-        let st = unsafe { sc_op(7, &mut lc, eb) };
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        crate::try_status!(unsafe { sc_op(7, &mut lc, eb) });
         let ncols = lc.i[1] as usize;
         let names = lc.p[1].cast::<*const c_char>();
         let iinfo = unsafe { cm_rel_info(index) };
@@ -614,10 +575,7 @@ pub(crate) unsafe fn scope_relation_rs(
         }
     }
     let mut mc = CpgCall::default().p(0, rel).i(0, member as i64);
-    let st = unsafe { sc_op(3, &mut mc, eb) };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    crate::try_status!(unsafe { sc_op(3, &mut mc, eb) });
     if !sift_keymap_same_kind(hc.u[0] as u32, mc.u[0] as u32) {
         let ra = unsafe { cstr_lossy(sv.a) };
         let rn = unsafe { cstr_lossy(sv.name) };

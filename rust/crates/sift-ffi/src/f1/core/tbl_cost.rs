@@ -1,7 +1,7 @@
 //! C-ABI FFI exports for Format 1 `sift_table` planner cost formulas (`src/table/f1/cost.h`),
 //! replacing the arithmetic core of `src/table/f1/cost.c`.
 
-const MAX_HEAP_TUPLES_PER_PAGE: f64 = 291.0;
+use crate::f1::consts::MAX_HEAP_TUPLES_PER_PAGE;
 const SIFT_TBL_COST_UNIT_US: f64 = 10.0;
 const SIFT_TBL_F1_BUILD_US: f64 = 0.15;
 const SIFT_TBL_F1_BLOCK_US: f64 = 4.0;
@@ -16,7 +16,7 @@ const SIFT_TBL_F1_UNIT_FETCH_US: f64 = 650.0;
 
 #[inline]
 fn touched_blocks(tuples: f64, rows: f64) -> f64 {
-    let blocks = (tuples / MAX_HEAP_TUPLES_PER_PAGE).ceil().max(1.0);
+    let blocks = (tuples / MAX_HEAP_TUPLES_PER_PAGE as f64).ceil().max(1.0);
     blocks * (1.0 - (1.0 - 1.0 / blocks).powf(rows))
 }
 
@@ -26,7 +26,7 @@ pub extern "C" fn sift_rs_f1_tbl_window_distinct(
     tuples: f64,
     has_stat: bool,
 ) -> f64 {
-    let window = tuples.clamp(1.0, MAX_HEAP_TUPLES_PER_PAGE);
+    let window = tuples.clamp(1.0, MAX_HEAP_TUPLES_PER_PAGE as f64);
     if !has_stat {
         return window;
     }

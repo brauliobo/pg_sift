@@ -12,10 +12,10 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f1_store::live::{SIFT_LIVE2_BOUNDS_MAGIC, SIFT_LIVE2_BOUNDS_MAX};
 
 use crate::abi::consts::SIFT_SEG_SCOPE;
-pub use crate::bm25_engine::bmw128::sift_live2_bounds_checksum;
+pub use crate::bm25::bmw128::sift_live2_bounds_checksum;
 use crate::table::host_helpers::write_err;
 
-const SIFT_LIVE2_BOUND_ENTRY_SIZE: usize = (16 + SIFT_BLKS_PER_SB + 7) & !7;
+pub(crate) const SIFT_LIVE2_BOUND_ENTRY_SIZE: usize = (16 + SIFT_BLKS_PER_SB + 7) & !7;
 #[allow(unused_imports)]
 use crate::abi::consts::SIFT_SEG_TOMB;
 

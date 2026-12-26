@@ -30,15 +30,15 @@ use crate::bm25::pg_b::pg_syms::{
     tuplesort_begin_datum,
 };
 use crate::bm25::pg_misc_api::sift_am_column_query;
-use crate::flip7_core_root::format_ux::{
-    sift_fmt_bytes, sift_fmt_count, sift_fmt_duration, sift_ux_should_emit_build,
-};
-use crate::maint_pg_ffi::pacer::sift_pacer_note_foreground;
-use crate::r3_core_ffi::crt::worker_par::{sift_par_end, sift_par_wait};
-use crate::r3_core_ffi::errctx_extlock::sift_errctx_pop;
-use crate::r3_core_ffi::progress_ops::{
+use crate::sys::crt::errctx_extlock::sift_errctx_pop;
+use crate::sys::crt::host::worker_par::{sift_par_end, sift_par_wait};
+use crate::sys::crt::progress_ops::{
     sift_progress_build, sift_progress_build_count, sift_progress_build_end,
     sift_progress_build_phase, sift_progress_build_rows, sift_progress_checkpoint,
+};
+use crate::sys::maint::pacer::sift_pacer_note_foreground;
+use crate::sys::root::format_ux::{
+    sift_fmt_bytes, sift_fmt_count, sift_fmt_duration, sift_ux_should_emit_build,
 };
 
 use crate::abi::consts::{
@@ -230,7 +230,7 @@ pub(crate) unsafe fn extract_analyze_source_rs(
     let mut buf = [0u8; 8192];
     unsafe {
         guarded_status(err, || {
-            *dl_out = crate::bm25_engine::analyze_api::sift_analyze_source(
+            *dl_out = crate::bm25::analyze_api::sift_analyze_source(
                 an.cast(),
                 len,
                 Some(read_cb),
@@ -544,7 +544,7 @@ pub(crate) unsafe fn unique_raise_dup_rs(
         bm25a_index_info(index, &mut iinfo);
     }
     let mut detail_opt: Option<std::ffi::CString> = None;
-    let st = unsafe {
+    crate::try_status!(unsafe {
         guarded_status(err, || {
             let show = check_enable_rls(hinfo.relid, 0, true) != RLS_ENABLED
                 && pg_class_aclcheck(hinfo.relid, GetUserId(), ACL_SELECT) == 0;
@@ -583,10 +583,7 @@ pub(crate) unsafe fn unique_raise_dup_rs(
             }
             detail_opt = std::ffi::CString::new(d).ok();
         })
-    };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    });
     let mut a = Bm25aCall::default();
     a.p[0] = heap;
     a.p[1] = index;

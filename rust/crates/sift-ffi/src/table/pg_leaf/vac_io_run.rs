@@ -713,7 +713,6 @@ pub unsafe extern "C" fn sift_vac_stage(
 }
 
 #[allow(clippy::too_many_arguments)]
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_vac_settle(
     r: *mut c_void,
     s: *mut c_void,

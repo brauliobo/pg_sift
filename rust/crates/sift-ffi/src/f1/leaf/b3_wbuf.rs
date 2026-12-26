@@ -8,8 +8,11 @@ use core::ptr;
 use sift_abi::ffi::{CItemPointerData, CRelFileLocator};
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 
-use crate::am_table_ffi::col_api::{SiftColDef, SiftColSchema};
-use crate::am_table_ffi::f1_dict::SiftColValueC;
+use crate::bm25::SiftSegEntry;
+use crate::col::pg_prim::{
+    CpgCall, sift_cpg_dir_free, sift_cpg_dir_read, sift_cpg_mcxt_create, sift_cpg_now_ts,
+    sift_cpg_palloc, sift_cpg_pfree, sift_cpg_rel_close, sift_cpg_rel_indrelid,
+};
 use crate::f1::core::SiftColBatchC;
 use crate::f1::core::batch::SiftColRowC;
 use crate::f1::lane::lane::{
@@ -35,11 +38,8 @@ use crate::f1::wbuf::{
     ARENA_GONE, RefRowC, SIFT_COL_FORMAT_REFBUF, SIFT_COLR_CONT, SiftCWbufHintC, SiftCWbufReaderC,
     SiftLaneIterC, WbufKeyC, wbuf_hs, wbuf_room,
 };
-use crate::flip1_bm25::SiftSegEntry;
-use crate::r3_col_ffi::pg_prim::{
-    CpgCall, sift_cpg_dir_free, sift_cpg_dir_read, sift_cpg_mcxt_create, sift_cpg_now_ts,
-    sift_cpg_palloc, sift_cpg_pfree, sift_cpg_rel_close, sift_cpg_rel_indrelid,
-};
+use crate::table::col::api::{SiftColDef, SiftColSchema};
+use crate::table::col::dict::SiftColValueC;
 
 pub(crate) use crate::abi::consts::ACCESS_SHARE_LOCK;
 pub(crate) use crate::f1::wbuf::{SIFT_SEG_WBUF_OPEN, SIFT_SEG_WBUF_SEALED};
@@ -82,7 +82,7 @@ pub(crate) use crate::pg::externs::{
     ConditionVariableBroadcast, ConditionVariableCancelSleep, ConditionVariablePrepareToSleep,
     GetCurrentStatementStartTimestamp, MemoryContextMemAllocated, MemoryContextSetParent,
 };
-pub(crate) use crate::r3_csys_ffi::dsmreg_entry::sift_dsm_unmap;
+pub(crate) use crate::sys::csys::dsmreg_entry::sift_dsm_unmap;
 
 unsafe extern "C" {
     pub(crate) fn HistoricSnapshotActive() -> bool;
@@ -92,7 +92,7 @@ unsafe extern "C" {
 
 pub(crate) unsafe fn wbuf_or_ovf_cb_rs(dir: *mut c_void, arg: *mut c_void) {
     let a = unsafe { &*arg.cast::<OvfArgC>() };
-    let mut nsegs = 0 as c_int;
+    let mut nsegs = 0;
     let segs = unsafe { sift_r3_dir_segs_raw_ptr(dir, &mut nsegs) };
     for i in 0..(nsegs.max(0) as usize) {
         let e = unsafe { &mut *segs.add(i) };
@@ -105,7 +105,7 @@ pub(crate) unsafe fn wbuf_or_ovf_cb_rs(dir: *mut c_void, arg: *mut c_void) {
 
 pub(crate) unsafe fn wbuf_set_ref_cb_rs(dir: *mut c_void, arg: *mut c_void) {
     let target = unsafe { *arg.cast::<u64>() };
-    let mut nsegs = 0 as c_int;
+    let mut nsegs = 0;
     let segs = unsafe { sift_r3_dir_segs_raw_ptr(dir, &mut nsegs) };
     for i in 0..(nsegs.max(0) as usize) {
         let e = unsafe { &mut *segs.add(i) };
@@ -312,7 +312,7 @@ pub(crate) unsafe fn r3_b_lane_refresh_try(
             } else {
                 WBUF_SEG_ROOTS_NOW
             },
-            (sift_col_maint_make_room as *const c_void),
+            sift_col_maint_make_room as *const c_void,
             &mut hr.seg_gen,
             &mut hr.hdr,
             &mut hr.format,
@@ -394,10 +394,7 @@ pub(crate) unsafe fn r3_b_write_row_try(
             c.p[0] = index;
             c.p[1] = (&raw mut pa).cast();
             c.b[0] = false;
-            let st = unsafe { b3_op(123, &mut c, err) };
-            if st != SiftStatus::Ok {
-                return st;
-            }
+            crate::try_status!(unsafe { b3_op(123, &mut c, err) });
             unsafe {
                 *tail_out = c.u[1] as u32;
                 *crossed_out = crossed;
@@ -426,10 +423,7 @@ pub(crate) unsafe fn r3_b_write_row_try(
         c.u[2] = hs as u64;
         c.u[3] = u64::from(limit);
         c.b[0] = place;
-        let st = unsafe { b3_op(123, &mut c, err) };
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        crate::try_status!(unsafe { b3_op(123, &mut c, err) });
         cur_buf = c.u[0] as i64 as c_int;
         crossed |= c.b[1];
         if place {
@@ -538,10 +532,7 @@ pub(crate) unsafe fn r3_b_ref_fetch_try(
     oc.i[0] = 0;
     oc.p[0] = index;
     oc.p[1] = (&raw mut env).cast();
-    let st = unsafe { b3_op(124, &mut oc, err) };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    crate::try_status!(unsafe { b3_op(124, &mut oc, err) });
     let schema = oc.u[0] as usize as *const SiftColSchema;
     let mut res = SiftStatus::Ok;
     for i in 0..(n.max(0) as usize) {
@@ -561,11 +552,11 @@ pub(crate) unsafe fn r3_b_ref_fetch_try(
         if what != 0 {
             x.gone = what == 1;
             if x.gone {
-                let mut put_out = 0 as c_int;
+                let mut put_out = 0;
                 let _ = unsafe {
                     sift_rs_wbuf_arena_put(
                         index,
-                        rr.entry.seg_gen,
+                        rr.entry.r#gen,
                         &x.tid,
                         x.xmin,
                         ptr::null(),
@@ -589,11 +580,11 @@ pub(crate) unsafe fn r3_b_ref_fetch_try(
         }
         x.len = (rr.refpay.len as usize) - x.off;
         x.live = true;
-        let mut put_out = 0 as c_int;
+        let mut put_out = 0;
         res = unsafe {
             sift_rs_wbuf_arena_put(
                 index,
-                rr.entry.seg_gen,
+                rr.entry.r#gen,
                 &x.tid,
                 x.xmin,
                 rr.refpay.data.add(x.off).cast(),

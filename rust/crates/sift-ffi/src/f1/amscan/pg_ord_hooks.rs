@@ -22,7 +22,7 @@ use crate::f1::root::a3_ops::{
     pstrdup,
 };
 use crate::f1::root::rel_cache::leaf_cache_entry;
-use crate::r3_core_ffi::errctx_extlock::{CErrCtx, sift_errctx_pop, sift_errctx_push};
+use crate::sys::crt::errctx_extlock::{CErrCtx, sift_errctx_pop, sift_errctx_push};
 
 use crate::abi::consts::{RELOPT_BASEREL, SIFT_FORMAT_MAJOR};
 use crate::f1::abi::pg_req::{

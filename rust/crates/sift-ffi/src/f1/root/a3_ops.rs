@@ -8,11 +8,11 @@ use std::ffi::CString;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
+use crate::bm25::SiftSegEntry;
 pub(crate) use crate::f1::abi::pg_req::{
     ERRCODE_FEATURE_NOT_SUPPORTED, ERRCODE_INVALID_PARAM, ERRCODE_OBJ_NOT_IN_PREREQ,
     ERRCODE_UNDEFINED_COLUMN, ERRCODE_WRONG_OBJECT_TYPE, SiftF1APgReq, f1a3_try,
 };
-use crate::flip1_bm25::SiftSegEntry;
 
 pub(crate) use crate::abi::consts::{ACCESS_SHARE_LOCK, NO_LOCK, ROW_EXCLUSIVE_LOCK};
 

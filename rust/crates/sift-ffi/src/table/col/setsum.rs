@@ -3,14 +3,10 @@
 
 use core::ffi::{c_char, c_void};
 use core::ptr;
-use sift_abi::col::SIFT_COLK_SCALAR;
-use sift_abi::col::SIFT_COLS_INT;
-use sift_abi::col::SIFT_COLS_STR;
-use sift_abi::col::SIFT_COLT_DATE;
-use sift_abi::col::SIFT_COLT_INT2;
-use sift_abi::col::SIFT_COLT_INT4;
-use sift_abi::col::SIFT_COLT_INT8;
-use sift_abi::col::SIFT_COLT_UUID;
+use sift_abi::col::{
+    SIFT_COLK_SCALAR, SIFT_COLS_INT, SIFT_COLS_STR, SIFT_COLT_DATE, SIFT_COLT_INT2, SIFT_COLT_INT4,
+    SIFT_COLT_INT8, SIFT_COLT_UUID,
+};
 use sift_abi::hash::fmix64;
 
 use sift_shred::hash::sift_fib64;

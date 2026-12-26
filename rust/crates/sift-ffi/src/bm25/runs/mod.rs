@@ -219,9 +219,7 @@ pub(super) unsafe fn r3_runs_postw_add(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: direct Rust-to-Rust call.
-    unsafe {
-        crate::flip1_bm25::postw_api::postw_add_status(pw.cast(), keys, tf, dl, n, pos, plen, err)
-    }
+    unsafe { crate::bm25::postw_api::postw_add_status(pw.cast(), keys, tf, dl, n, pos, plen, err) }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -237,7 +235,7 @@ pub(super) unsafe fn r3_runs_postw_add_source(
 ) -> SiftStatus {
     // SAFETY: direct Rust-to-Rust call.
     unsafe {
-        crate::flip1_bm25::postw_api::postw_add_source_status(
+        crate::bm25::postw_api::postw_add_source_status(
             pw.cast(),
             key,
             tf,
@@ -296,7 +294,7 @@ pub(super) unsafe fn r3_runs_segw_begin_term(
             err,
         );
         if st == SiftStatus::Ok {
-            crate::flip1_bm25::postw_api::sift_postw_expect(pw.cast(), df);
+            crate::bm25::postw_api::sift_postw_expect(pw.cast(), df);
             *out_pw = pw;
         }
         st
@@ -319,8 +317,7 @@ pub(super) unsafe fn r3_runs_seg_cursor_term(
 ) -> SiftStatus {
     // SAFETY: direct Rust-to-Rust call.
     unsafe {
-        let mut info =
-            core::mem::MaybeUninit::<crate::flip1_bm25::SiftTermInfo>::zeroed().assume_init();
+        let mut info = core::mem::MaybeUninit::<crate::bm25::SiftTermInfo>::zeroed().assume_init();
         let mut ok = false;
         let st = crate::bm25::livestream::sift_rs_r3_seg_cursor_term(
             sc.cast(),

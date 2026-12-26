@@ -11,7 +11,7 @@ use sift_abi::ffi::CItemPointerData;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::am_table_ffi::f1_dict::SiftColValueC;
+use crate::bm25::SiftSegEntry;
 use crate::f1::abi::bm::SiftMemTrackerC;
 use crate::f1::abi::pg_req::{ERRCODE_PROGRAM_LIMIT_EXCEEDED, SiftF1APgReq};
 use crate::f1::amscan::pg_ops::{call1, call1_infallible, status_from_res};
@@ -29,8 +29,7 @@ use crate::f1::build::pg_build_ops::{
     pg_cbatch_add, pg_make_row, pg_mem_assert_within, pg_mem_init_sub, pg_rel_nblocks,
 };
 use crate::f1::build::pg_build_run::colb_write_run;
-use crate::f1::build::pg_choices_par::col_final_name_impl;
-use crate::f1::build::pg_choices_par::sift_colb_peak_note;
+use crate::f1::build::pg_choices_par::{col_final_name_impl, sift_colb_peak_note};
 use crate::f1::build::run::sift_rs_colb_budget;
 use crate::f1::build::spill_orch::{
     sift_rs_colb_scope_report_msg, sift_rs_colb_scope_say_rollup, sift_rs_colb_spill_start_run,
@@ -45,7 +44,7 @@ use crate::f1::root::a3_ops::{
     mcxt_switch, opt_str, palloc_cur, pfree,
 };
 use crate::f1::root::a3_ops::{pg_error, repalloc};
-use crate::f1::root::spool_driver_ffi::{sift_rs_chunkplan_make, sift_rs_chunkplan_row_bytes};
+use crate::f1::root::chunk_spool::{sift_rs_chunkplan_make, sift_rs_chunkplan_row_bytes};
 use crate::f1::scope::fill::sift_rs_scope_fill_member;
 use crate::f1::scope::fill_expand::sift_rs_scope_fill_expand;
 use crate::f1::seg_write::begin::sift_rs_colw_begin;
@@ -56,7 +55,7 @@ use crate::f1::seg_write::{
 };
 use crate::f1::store::eng::sift_colk_run_rows;
 use crate::f1::store::store::sift_rs_f1_store_new_gen;
-use crate::flip1_bm25::SiftSegEntry;
+use crate::table::col::dict::SiftColValueC;
 
 unsafe fn temp_room() -> (f64, i32) {
     let mut r = SiftF1APgReq::sub(2).i(1, 0);
@@ -252,10 +251,7 @@ pub(super) unsafe fn colb_spill_price(
             };
             let mut eb = SiftErrBuf::zeroed();
             let st = unsafe {
-                crate::r3_col_ffi::pg_prim::sift_cpg_strinfo_init(
-                    ptr::from_mut(&mut scr).cast(),
-                    &mut eb,
-                )
+                crate::col::pg_prim::sift_cpg_strinfo_init(ptr::from_mut(&mut scr).cast(), &mut eb)
             };
             check_host_st(st, &eb)?;
             let blk_sz =

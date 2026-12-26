@@ -6,11 +6,6 @@ use core::ptr;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
-use crate::am_table_ffi::f1_ktab::sift_ktab_decode;
-use crate::am_table_ffi::f1_runs::{SiftCRunC, sift_crun_head_counts, sift_crun_total};
-use crate::am_table_ffi::f1_setsum::SiftCSetC;
-use crate::am_table_ffi::f1_setsum_query::{sift_cset_members, sift_cset_open};
-use crate::am_table_ffi::host_helpers::host_alloc;
 use crate::f1::core::ctest::SiftCTestC;
 use crate::f1::pagg::types::SiftCHistDimC;
 use crate::f1::seg::sets::{
@@ -21,7 +16,12 @@ use crate::f1::seg::{
     SIFT_CRUN_HDR, SIFT_CSET_PLIST_K, SIFT_CSET_PRES_K, SIFT_CSET_RUNS_K, SiftCHeadEntC,
     SiftCPresenceC, SiftColSegmentC, seg_corrupt, sift_r3_seg_read,
 };
-use crate::hll_ffi::sift_hll_check;
+use crate::sys::hll::sift_hll_check;
+use crate::table::col::ktab::sift_ktab_decode;
+use crate::table::col::runs::{SiftCRunC, sift_crun_head_counts, sift_crun_total};
+use crate::table::col::setsum::SiftCSetC;
+use crate::table::col::setsum_query::{sift_cset_members, sift_cset_open};
+use crate::table::host_helpers::host_alloc;
 
 /* ---------- FFI entrypoints for seg/sets.c ---------- */
 

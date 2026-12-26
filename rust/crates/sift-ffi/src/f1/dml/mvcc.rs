@@ -5,10 +5,8 @@ use crate::f1::tomb::tomb::CSiftTomb;
 use core::cell::RefCell;
 use core::ffi::c_void;
 use core::mem::size_of;
-use core::ptr;
-use core::slice;
-use sift_abi::pg::FIRST_NORMAL_XID;
-use sift_abi::pg::FROZEN_XID;
+use core::{ptr, slice};
+use sift_abi::pg::{FIRST_NORMAL_XID, FROZEN_XID};
 use std::collections::HashMap;
 
 use sift_table_f1::mvcc::{DelState, VerState};
@@ -17,18 +15,16 @@ use crate::f1::tomb::tomb::{SIFT_TOMB_HOT, SIFT_TOMB_LOCK, SIFT_TOMB_UPDATE};
 
 const SIFT_TBL_HOPS_MAX: usize = 65536;
 const SIFT_CHAIN_TRIES: usize = 1_048_576;
-use crate::abi::consts::SIFT_TBL_REC_DEAD;
-use crate::abi::consts::SIFT_TBL_REC_SPEC;
+use crate::abi::consts::{SIFT_TBL_REC_DEAD, SIFT_TBL_REC_SPEC};
 
-const SNAPSHOT_MVCC: i32 = 0;
+use crate::abi::consts_shared::SNAPSHOT_MVCC;
 const SNAPSHOT_SELF: i32 = 1;
-const SNAPSHOT_ANY: i32 = 2;
-const SNAPSHOT_DIRTY: i32 = 4;
+use crate::abi::consts_shared::{SNAPSHOT_ANY, SNAPSHOT_DIRTY};
 const SNAPSHOT_NON_VACUUMABLE: i32 = 6;
 
 const SIFT_XSTAT_ABORTED: i32 = 3;
-use crate::table::pg_leaf::SIFT_XSTAT_SELF;
 const SIFT_XSTAT_RUNNING: i32 = 5;
+use crate::table::pg_leaf::SIFT_XSTAT_SELF;
 
 pub use crate::abi::sift_types::CSiftColVerSum;
 
@@ -103,15 +99,14 @@ use crate::f1::tomb::entry::{sift_tomb_deletes as sift_t1_tomb_deletes, sift_tom
 
 #[inline]
 unsafe fn sift_t1_tomb_find(st: *const c_void, key: u64, n_out: *mut i32) -> *const CSiftTomb {
-    let tomb_ptr = crate::r3_tbl2_ffi::tbl_leaf::tbl_q_ptr(Q_F1_REL_FIELDS, st, ptr::null(), 4);
+    let tomb_ptr = crate::table::f2::leaf::tbl_q_ptr(Q_F1_REL_FIELDS, st, ptr::null(), 4);
     // SAFETY: `tomb_ptr` is `&st->tomb`.
     unsafe { sift_tomb_find(tomb_ptr.cast(), key, n_out) }
 }
 
 /// Direct C export: `sift_tbl_xid_aborted`.
 pub extern "C" fn sift_tbl_xid_aborted(xid: u32) -> bool {
-    // SAFETY: queries dirty xid status.
-    unsafe { sift_t1_xid_dirty_status(xid) == SIFT_XSTAT_ABORTED }
+    sift_t1_xid_dirty_status(xid) == SIFT_XSTAT_ABORTED
 }
 
 /// Direct C export: `sift_tbl_xid_removable`.
@@ -123,8 +118,7 @@ pub unsafe extern "C" fn sift_tbl_xid_removable(rel: *mut c_void, xid: u32) -> b
     if xid < FIRST_NORMAL_XID {
         return true;
     }
-    // SAFETY: queries `GlobalVisCheckRemovableXid`.
-    unsafe { sift_t1_xid_removable(rel, xid) }
+    sift_t1_xid_removable(rel, xid)
 }
 
 /// Direct C export: `sift_tbl_del_state`.
@@ -148,8 +142,7 @@ pub unsafe extern "C" fn sift_tbl_del_state(
         // SAFETY: `e_ptr` holds `n` entries.
         let ents = unsafe { slice::from_raw_parts(e_ptr, n as usize) };
         for e in ents {
-            // SAFETY: queries dirty xid status.
-            let status = unsafe { sift_t1_xid_dirty_status(e.xid) };
+            let status = sift_t1_xid_dirty_status(e.xid);
             if e.kind == SIFT_TOMB_LOCK {
                 if status == SIFT_XSTAT_SELF {
                     del.self_locked = true;
@@ -217,8 +210,7 @@ pub unsafe extern "C" fn sift_tbl_inserted_visible(
     // SAFETY: reads `snapshot->snapshot_type` and `curcid`.
     unsafe { sift_t1_snap_info(snapshot, &mut stype, &mut curcid) };
     if stype == SNAPSHOT_DIRTY {
-        // SAFETY: clears dirty snapshot fields.
-        unsafe { sift_t1_snap_set_dirty(snapshot, 0, 0, 0) };
+        sift_t1_snap_set_dirty(snapshot, 0, 0, 0);
     }
     if rv.xmin == 0 {
         return true;
@@ -231,16 +223,13 @@ pub unsafe extern "C" fn sift_tbl_inserted_visible(
     match stype {
         SNAPSHOT_ANY => true,
         SNAPSHOT_MVCC => {
-            // SAFETY: checks MVCC xid status.
-            let status = unsafe { sift_t1_xid_mvcc_status(rv.xmin, snapshot, true) };
+            let status = sift_t1_xid_mvcc_status(rv.xmin, snapshot, true);
             // SAFETY: `dead_out` is writable.
             unsafe { *dead_out = status == SIFT_XSTAT_ABORTED };
-            // SAFETY: checks MVCC visibility.
-            unsafe { sift_t1_xid_mvcc_visible(status, rv.cmin, snapshot) }
+            sift_t1_xid_mvcc_visible(status, rv.cmin, snapshot)
         }
         SNAPSHOT_SELF => {
-            // SAFETY: checks self visibility.
-            if unsafe { sift_t1_xid_self_visible(rv.xmin) } {
+            if sift_t1_xid_self_visible(rv.xmin) {
                 return true;
             }
             // SAFETY: checks whether xid is still in progress.
@@ -248,26 +237,21 @@ pub unsafe extern "C" fn sift_tbl_inserted_visible(
             false
         }
         SNAPSHOT_DIRTY | SNAPSHOT_NON_VACUUMABLE => {
-            // SAFETY: queries dirty xid status.
-            let status = unsafe { sift_t1_xid_dirty_status(rv.xmin) };
+            let status = sift_t1_xid_dirty_status(rv.xmin);
             if status == SIFT_XSTAT_RUNNING && stype == SNAPSHOT_DIRTY {
                 let tok = if (rv.flags & SIFT_TBL_REC_SPEC) != 0 {
                     rv.token
                 } else {
                     0
                 };
-                // SAFETY: records running inserter on dirty snapshot.
-                unsafe { sift_t1_snap_set_dirty(snapshot, rv.xmin, 0, tok) };
+                sift_t1_snap_set_dirty(snapshot, rv.xmin, 0, tok);
             }
             let aborted = status == SIFT_XSTAT_ABORTED;
             // SAFETY: `dead_out` is writable.
             unsafe { *dead_out = aborted };
             !aborted
         }
-        _ => {
-            // SAFETY: triggers PG `SIFT_INVARIANT` on unsupported snapshot type.
-            unsafe { sift_t1_invariant_fail(c"sift_table: unsupported snapshot type".as_ptr()) }
-        }
+        _ => sift_t1_invariant_fail(c"sift_table: unsupported snapshot type".as_ptr()),
     }
 }
 
@@ -296,8 +280,7 @@ pub unsafe extern "C" fn sift_tbl_ver_state(
     if stype != SNAPSHOT_MVCC {
         return VerState::Rows as i32;
     }
-    // SAFETY: checks if `xmin_lo` is current transaction.
-    if unsafe { sift_t1_xid_is_current(sum.xmin_lo) } {
+    if sift_t1_xid_is_current(sum.xmin_lo) {
         return if sum.cmin_hi < curcid {
             VerState::All as i32
         } else {
@@ -322,8 +305,7 @@ pub unsafe extern "C" fn sift_tbl_ver_state(
         return VerState::All as i32;
     }
     if !dead {
-        // SAFETY: records SSI conflict out.
-        unsafe { sift_t1_serial_conflict_out(rel, sum.xmin_lo, snapshot) };
+        sift_t1_serial_conflict_out(rel, sum.xmin_lo, snapshot);
     }
     VerState::None as i32
 }
@@ -354,13 +336,8 @@ unsafe fn ended_by(
         // SAFETY: tests whether tombstone deletes row for `snapshot`.
         if unsafe { sift_t1_tomb_deletes(snapshot, e) } {
             end = Some(*e);
-        } else if stype == SNAPSHOT_MVCC
-            && e.xid != 0
-            // SAFETY: checks whether xid aborted.
-            && !unsafe { sift_t1_xid_did_abort(e.xid) }
-        {
-            // SAFETY: records SSI conflict out.
-            unsafe { sift_t1_serial_conflict_out(rel, e.xid, snapshot) };
+        } else if stype == SNAPSHOT_MVCC && e.xid != 0 && !sift_t1_xid_did_abort(e.xid) {
+            sift_t1_serial_conflict_out(rel, e.xid, snapshot);
         }
     }
     end
@@ -387,8 +364,7 @@ pub unsafe extern "C" fn sift_tbl_visible(
         // SAFETY: reads snapshot type.
         unsafe { sift_t1_snap_info(snapshot, &mut stype, &mut curcid) };
         if !dead && stype == SNAPSHOT_MVCC {
-            // SAFETY: records SSI conflict out.
-            unsafe { sift_t1_serial_conflict_out(rel, rv.xmin, snapshot) };
+            sift_t1_serial_conflict_out(rel, rv.xmin, snapshot);
         }
         return false;
     }
@@ -416,8 +392,7 @@ pub unsafe extern "C" fn sift_tbl_deleted_by_self(
     let ents = unsafe { slice::from_raw_parts(e_ptr, n as usize) };
     for e in ents {
         if e.kind != SIFT_TOMB_LOCK
-            // SAFETY: checks if entry xid is current xact.
-            && unsafe { sift_t1_xid_is_current(e.xid) }
+            && sift_t1_xid_is_current(e.xid)
             // SAFETY: checks if entry deletes for snapshot.
             && unsafe { sift_t1_tomb_deletes(snapshot, e) }
         {

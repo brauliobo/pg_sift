@@ -8,9 +8,10 @@ use core::ptr;
 #[cfg(feature = "testing")]
 use core::sync::atomic::Ordering;
 
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::HostMemCtx;
 use sift_host::SiftError;
 
+use crate::col::pg_prim::{CpgCall, cpg_call};
 use crate::f1::build::choose::{
     sift_rs_bld_choose_source, sift_rs_bld_heap_floor_us, sift_rs_bld_old_us,
 };
@@ -27,7 +28,6 @@ use crate::f1::build::{
     sift_test_col_from_index_used, sift_test_col_pick_blocks, sift_test_col_pick_entries,
     sift_test_col_pick_random, sift_test_col_pick_reads, sift_test_col_pick_spool_bytes,
 };
-use crate::r3_col_ffi::pg_prim::{CpgCall, cpg_call};
 
 use crate::f1::build::pg_btree_old::sift_cpg_bt_op;
 use crate::f1::build::pg_build_run::sift_cpg_bld_op;

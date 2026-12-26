@@ -4,16 +4,9 @@ use core::ffi::{c_char, c_int};
 use core::mem::{offset_of, size_of};
 use core::ptr;
 
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, SiftErrBuf};
 use sift_host::SiftError;
 
-use crate::am_table_ffi::col_api::SIFT_COLS_STR;
-use crate::am_table_ffi::f1_dict::{
-    SiftCDictC, SiftColDictC, sift_cdict_plain_begin, sift_cdict_plain_bytes,
-    sift_cdict_plain_valid,
-};
-use crate::am_table_ffi::f1_dict_parse::sift_rs_cdict_parse;
-use crate::am_table_ffi::host_helpers::host_alloc;
 use crate::f1::abi::bm::{DICTS_MAGIC, SIFT_COL_MAX_COLS, SIFT_SEC_DICT, sift_r3_mcxt_delete};
 use crate::f1::seg::seg_core::seg_read_impl;
 use crate::f1::seg::seg_points_read::seg_points_read_impl;
@@ -22,22 +15,22 @@ use crate::f1::seg::{
     DICT_BLOCK, DictLookC, DictLookHeadC, SIFT_COL_DICT_MAX_ENTRY, SiftCBisectC, SiftColSegmentC,
     ckeyed_get, head_cached, seg_corrupt, seg_sec_ref,
 };
-use crate::flip7_core_root::col_dictcache_api::{sift_cseg_bisect, sift_cseg_bisect_find};
+use crate::sys::root::col::dictcache_api::{sift_cseg_bisect, sift_cseg_bisect_find};
+use crate::table::col::api::SIFT_COLS_STR;
+use crate::table::col::dict::{
+    SiftCDictC, sift_cdict_plain_begin, sift_cdict_plain_bytes, sift_cdict_plain_valid,
+};
+use crate::table::col::dict_parse::sift_rs_cdict_parse;
+use crate::table::host_helpers::host_alloc;
 
-pub const DICT_PLAIN: u32 = 0;
-pub use crate::f1::consts::DICT_BLOCKS;
-pub use crate::f1::consts::DICT_LOOKUP;
-pub use crate::f1::consts::DICT_LOOKUP_COUNT;
+pub(crate) use crate::f1::consts::{DICT_BLOCKS, DICT_LOOKUP, DICT_LOOKUP_COUNT};
+pub(crate) use crate::table::col::dict_ser::DICT_PLAIN;
 pub const DICT_REF: u32 = 5;
-pub const DICT_HASHED: u32 = 0x10;
-pub const DICT_PERM_PACKED: u32 = 0x20;
-pub const DICT_FLAGS: u32 = DICT_HASHED | DICT_PERM_PACKED;
-pub const DICT_HEAD: u64 = 8;
-pub const DICT_HEAD_LOOKUP: u64 = 16;
-pub const DICT_TSIG_MAGIC: u32 = 0x4749_5354;
+pub(crate) use crate::table::col::dict_ser::{
+    DICT_FLAGS, DICT_HASHED, DICT_HEAD, DICT_HEAD_LOOKUP, DICT_PERM_PACKED, DICT_TSIG_MAGIC,
+};
 pub const DICT_TSIG_HEAD: u64 = 8;
-pub const DICT_TSIG_LO_LG: u32 = 8;
-pub const DICT_TSIG_HI_LG: u32 = 14;
+pub(crate) use crate::table::col::dict_ser::{DICT_TSIG_HI_LG, DICT_TSIG_LO_LG};
 pub const BISECT_MIN: u32 = 2048;
 pub const DICT_STREAM_PARSE_MAX: usize = 1usize << 20;
 pub const DICT_LAZY_RATIO: u64 = 16;
@@ -101,7 +94,7 @@ pub(crate) use crate::f1::leaf::leaf_b1::sift_r3_set_lazy_view;
 use crate::f1::leaf::leaf_b1::{sift_r3_dict_cached, sift_r3_set_dict_look};
 
 #[cfg(feature = "testing")]
-pub(crate) use crate::flip7_core_root::col_dictcache_api::sift_stream_dict_count;
+pub(crate) use crate::sys::root::col::dictcache_api::sift_stream_dict_count;
 
 pub(crate) unsafe fn seg_dict_region(
     seg: *mut SiftColSegmentC,
@@ -150,7 +143,7 @@ pub(crate) unsafe fn dict_load_impl(
     let (off, len) = unsafe { seg_dict_region(seg, col)? };
     // SAFETY: Caller guarantees valid pointers and ABI preconditions for `seg_sec_ref`.
     let at = unsafe { seg_sec_ref(&*seg, SIFT_SEC_DICT).off } + off;
-    if len >= DICT_HEAD {
+    if len >= DICT_HEAD as u64 {
         let mut head = [0u32; 2];
         // SAFETY: reads 8-byte dictionary header.
         unsafe { seg_read_impl(seg, at, 8, head.as_mut_ptr().cast())? };
@@ -162,14 +155,16 @@ pub(crate) unsafe fn dict_load_impl(
             })?;
             return Ok(d);
         }
-        if head[0] == DICT_PLAIN && (len - DICT_HEAD) / 4 > u64::from(head[1]) {
+        if head[0] == DICT_PLAIN && (len - DICT_HEAD as u64) / 4 > u64::from(head[1]) {
             // SAFETY: allocates plain dictionary in `mcxt`.
             let d = unsafe { sift_cdict_plain_begin(mcxt, head[1]) };
             let off_bytes = (head[1] as usize + 1) * 4;
             // SAFETY: Caller guarantees valid pointers and ABI preconditions for `seg_read_impl`.
-            unsafe { seg_read_impl(seg, at + DICT_HEAD, off_bytes, (*d).off.cast())? };
+            unsafe { seg_read_impl(seg, at + DICT_HEAD as u64, off_bytes, (*d).off.cast())? };
             // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_cdict_plain_bytes`.
-            if !unsafe { sift_cdict_plain_bytes(d, mcxt, len - DICT_HEAD - (off_bytes as u64)) } {
+            if !unsafe {
+                sift_cdict_plain_bytes(d, mcxt, len - DICT_HEAD as u64 - (off_bytes as u64))
+            } {
                 return Err(seg_corrupt(format!(
                     "The dictionary of leaf {col} is malformed."
                 )));
@@ -177,7 +172,14 @@ pub(crate) unsafe fn dict_load_impl(
             // SAFETY: `d` is valid and non-null per caller contract.
             let nbytes = unsafe { (*d).nbytes };
             // SAFETY: Caller guarantees valid pointers and ABI preconditions for `seg_read_impl`.
-            unsafe { seg_read_impl(seg, at + DICT_HEAD + (off_bytes as u64), nbytes, (*d).bytes)? };
+            unsafe {
+                seg_read_impl(
+                    seg,
+                    at + DICT_HEAD as u64 + (off_bytes as u64),
+                    nbytes,
+                    (*d).bytes,
+                )?
+            };
             // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_cdict_plain_valid`.
             if !unsafe { sift_cdict_plain_valid(d) } {
                 return Err(seg_corrupt(format!(
@@ -303,7 +305,10 @@ pub(crate) unsafe fn look_code_str_impl(
                 o.as_mut_ptr().cast(),
             )?
         };
-        if o[1] < o[0] || o[1] > lr.nbytes || ((o[1] - o[0]) as usize) > SIFT_COL_DICT_MAX_ENTRY {
+        if o[1] < o[0]
+            || o[1] > lr.nbytes
+            || ((o[1] - o[0]) as usize) > SIFT_COL_DICT_MAX_ENTRY as usize
+        {
             return Err(seg_corrupt(format!(
                 "The dictionary of leaf {} is malformed.",
                 lr.col
@@ -431,14 +436,14 @@ unsafe fn look_at(
     len: u64,
     bisect: bool,
 ) -> Result<*mut DictLookC, SiftError> {
-    if len < DICT_HEAD {
+    if len < DICT_HEAD as u64 {
         return Err(seg_corrupt(format!(
             "The dictionary of leaf {col} is malformed."
         )));
     }
     let mut head = [0u32; 4];
     // SAFETY: reads 8-byte header.
-    unsafe { seg_read_impl(seg, off, DICT_HEAD as usize, head.as_mut_ptr().cast())? };
+    unsafe { seg_read_impl(seg, off, DICT_HEAD, head.as_mut_ptr().cast())? };
     let hashed = (head[0] & DICT_HASHED) != 0;
     let packed = (head[0] & DICT_PERM_PACKED) != 0;
     head[0] &= !DICT_FLAGS;
@@ -457,12 +462,12 @@ unsafe fn look_at(
     lr.col = col;
     lr.n = head[1];
     if head[0] == DICT_PLAIN {
-        if len - DICT_HEAD < (u64::from(lr.n) + 1) * 4 {
+        if len - (DICT_HEAD as u64) < (u64::from(lr.n) + 1) * 4 {
             return Err(seg_corrupt(format!(
                 "The dictionary of leaf {col} is malformed."
             )));
         }
-        lr.offs_at = off + DICT_HEAD;
+        lr.offs_at = off + DICT_HEAD as u64;
         // SAFETY: reads `nbytes` from last offset entry.
         unsafe {
             seg_read_impl(
@@ -473,36 +478,29 @@ unsafe fn look_at(
             )?
         };
         lr.bytes_at = lr.offs_at + (u64::from(lr.n) + 1) * 4;
-        if len - DICT_HEAD - (u64::from(lr.n) + 1) * 4 < u64::from(lr.nbytes) {
+        if len - DICT_HEAD as u64 - (u64::from(lr.n) + 1) * 4 < u64::from(lr.nbytes) {
             return Err(seg_corrupt(format!(
                 "The dictionary of leaf {col} is malformed."
             )));
         }
     } else {
-        if len < DICT_HEAD_LOOKUP {
+        if len < DICT_HEAD_LOOKUP as u64 {
             return Err(seg_corrupt(format!(
                 "The dictionary of leaf {col} is malformed."
             )));
         }
         // SAFETY: reads 16-byte lookup header.
-        unsafe {
-            seg_read_impl(
-                seg,
-                off,
-                DICT_HEAD_LOOKUP as usize,
-                head.as_mut_ptr().cast(),
-            )?
-        };
+        unsafe { seg_read_impl(seg, off, DICT_HEAD_LOOKUP, head.as_mut_ptr().cast())? };
         head[0] &= !DICT_FLAGS;
         lr.fixed = head[2];
         lr.nbytes = head[3];
         lr.blocked = true;
         lr.blkno = u32::MAX;
         let nblk = u64::from(lr.n).div_ceil(DICT_BLOCK as u64);
-        lr.boff_at = off + DICT_HEAD_LOOKUP;
+        lr.boff_at = off + DICT_HEAD_LOOKUP as u64;
         lr.blk_at = lr.boff_at + (nblk + 1) * 4;
         if lr.n == 0
-            || (lr.fixed as usize) > SIFT_COL_DICT_MAX_ENTRY
+            || (lr.fixed as usize) > SIFT_COL_DICT_MAX_ENTRY as usize
             || (lr.fixed != 0 && u64::from(lr.n) * u64::from(lr.fixed) != u64::from(lr.nbytes))
             || lr.blk_at > off + len
         {

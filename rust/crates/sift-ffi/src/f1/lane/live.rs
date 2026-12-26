@@ -13,16 +13,9 @@ pub(crate) mod prelude {
     pub(crate) use sift_abi::{SiftErrBuf, SiftStatus};
     pub(crate) use sift_f1_store::live::SIFT_LIVE2_BOUNDS_MAGIC;
 
-    pub(crate) use crate::am_table_ffi::f1_live::{
-        SiftLive2BoundsHdrC, SiftLive2HeaderDataC, SiftSegEntryC, dir_clear_order_rs,
-        live_bits_unpack_rs, live_check_rs, live_fill_page_rs, live2_bounds_cap_rs,
-        live2_bounds_hdr_check_rs, live2_header_check_rs, live2_region_check_rs,
-    };
-    pub(crate) use crate::bm25_engine::bmw128::sift_live2_bounds_checksum;
+    pub(crate) use crate::bm25::bmw128::sift_live2_bounds_checksum;
     pub(crate) use crate::c_host::{sift_host_alloc, sift_host_free};
-    pub(crate) use crate::f1::consts::SIFT_BLCKSZ;
-    pub(crate) use crate::f1::consts::SIFT_MAX_EXTENTS;
-    pub(crate) use crate::f1::consts::SIFT_PAGE_DATA_OFFSET;
+    pub(crate) use crate::f1::consts::{SIFT_BLCKSZ, SIFT_MAX_EXTENTS, SIFT_PAGE_DATA_OFFSET};
     pub(crate) use crate::f1::store::host::{
         CSiftXlog, LockBuffer, MAX_GENERIC_XLOG_PAGES, PG_BUF_EXCL, PG_BUF_SHARE, PG_ELEVEL_ERROR,
         PG_ERRCODE_PROGRAM_LIMIT_EXCEEDED, ReleaseBuffer, SIFT_PT_LIVE, SIFT_PT_SEGHEADER,
@@ -31,9 +24,13 @@ pub(crate) mod prelude {
         sift_spool_len, xlog_abort, xlog_finish, xlog_register, xlog_start,
     };
     pub(crate) use crate::f1::store::store_ops::{CSiftDirChange, CSiftDirSnapshot, dir_update_rs};
-    pub(crate) use crate::f1::store::types::CSiftExtent;
-    pub(crate) use crate::f1::store::types::CSiftSegEntry;
-    pub(crate) use crate::r3_core_ffi::pg_rs_call;
+    pub(crate) use crate::f1::store::types::{CSiftExtent, CSiftSegEntry};
+    pub(crate) use crate::sys::crt::pg_rs_call;
+    pub(crate) use crate::table::col::live::{
+        SiftLive2BoundsHdrC, SiftLive2HeaderDataC, SiftSegEntryC, dir_clear_order_rs,
+        live_bits_unpack_rs, live_check_rs, live_fill_page_rs, live2_bounds_cap_rs,
+        live2_bounds_hdr_check_rs, live2_header_check_rs, live2_region_check_rs,
+    };
 }
 #[allow(unused_imports)]
 use self::prelude::*;
@@ -50,8 +47,7 @@ pub(crate) use crate::f1::lane::live2::{
 pub(crate) use crate::bm25::consts::SIFT_SEG_DIRTY;
 pub(crate) const SIFT_SEGHEADER_EXTENTS_OFF: usize = 132;
 pub(crate) const SIFT_MAX_FIELDS: usize = sift_bm25::SIFT_MAX_FIELDS;
-pub(crate) const SIFT_BLKS_PER_SB: usize = if cfg!(feature = "sb-shift-3") { 8 } else { 16 };
-pub(crate) const SIFT_LIVE2_BOUND_ENTRY_SIZE: usize = (16 + SIFT_BLKS_PER_SB + 7) & !7;
+pub(crate) use crate::table::col::live::SIFT_LIVE2_BOUND_ENTRY_SIZE;
 
 /// C-ABI `SiftLive` (40 bytes, `src/core/f1/live/live.h`).
 #[repr(C)]
@@ -65,13 +61,13 @@ pub struct CSiftLiveBridge {
     pub _pad: u32,
     pub nbits: u64,
 }
-pub(crate) const _: () = assert!(size_of::<CSiftLiveBridge>() == 40);
+const _: () = assert!(size_of::<CSiftLiveBridge>() == 40);
 
 pub use crate::bm25::seg_abi::CSiftLive2Dead;
-pub(crate) const _: () = assert!(size_of::<CSiftLive2Dead>() == 120);
+const _: () = assert!(size_of::<CSiftLive2Dead>() == 120);
 
 pub use crate::bm25::seg_abi::CSiftLive2RegionRef;
-pub(crate) const _: () = assert!(size_of::<CSiftLive2RegionRef>() == 16);
+const _: () = assert!(size_of::<CSiftLive2RegionRef>() == 16);
 
 #[inline]
 pub(crate) fn payload_page(b: u64) -> u32 {
@@ -269,7 +265,7 @@ pub(crate) fn live_byte_kept_rs(
         Err(st) => return st,
     };
     let mut cond = false;
-    crate::r3_core_ffi::st_try!(crate::f1::store::host::lock_buf_op(
+    crate::try_status!(crate::f1::store::host::lock_buf_op(
         *pin,
         PG_BUF_SHARE,
         &mut cond,
@@ -464,7 +460,7 @@ pub(crate) fn live_clear_rs(
         let at = e.at(dirty);
         let already = unsafe { (*at & mask) != 0 };
         unsafe { *at |= mask };
-        crate::r3_core_ffi::st_try!(e.end(!already, err));
+        crate::try_status!(e.end(!already, err));
     }
     let lo = (bit0 + bits[0]) / 8;
     let hi = (bit0 + bits[bits.len() - 1]) / 8;
@@ -531,7 +527,7 @@ impl LiveEmit {
             self.used += n;
             data = &data[n..];
             if self.used == SIFT_PAGE_PAYLOAD {
-                crate::r3_core_ffi::st_try!(self.flush(err));
+                crate::try_status!(self.flush(err));
             }
         }
         SiftStatus::Ok
@@ -541,7 +537,7 @@ impl LiveEmit {
         const ZERO: [u8; 256] = [0; 256];
         while len > 0 {
             let n = (len as usize).min(ZERO.len());
-            crate::r3_core_ffi::st_try!(self.emit(&ZERO[..n], err));
+            crate::try_status!(self.emit(&ZERO[..n], err));
             len -= n as u64;
         }
         SiftStatus::Ok
@@ -591,12 +587,12 @@ pub(crate) fn live2_bounds_header_rs(
     }
     let off = live2_bounds_off(h);
     let mut written = 0u64;
-    crate::r3_core_ffi::st_try!(live_written_bytes_rs(l, &mut written, err));
+    crate::try_status!(live_written_bytes_rs(l, &mut written, err));
     if off + size_of::<SiftLive2BoundsHdrC>() as u64 > written {
         *has_out = false;
         return SiftStatus::Ok;
     }
-    crate::r3_core_ffi::st_try!(live_copy_rs(
+    crate::try_status!(live_copy_rs(
         l,
         off,
         size_of::<SiftLive2BoundsHdrC>() as u64,
@@ -625,7 +621,7 @@ pub(crate) fn live2_changed_pages_rs(
     let mut b = lo;
     while b < hi {
         let n = ((hi - b) as usize).min(SIFT_PAGE_PAYLOAD - payload_off(b));
-        crate::r3_core_ffi::st_try!(live_copy_rs(l, b, n as u64, cur.as_mut_ptr(), err));
+        crate::try_status!(live_copy_rs(l, b, n as u64, cur.as_mut_ptr(), err));
         let s_off = (b - lo) as usize;
         changed[(payload_page(b) - p0) as usize] = cur[..n] != src[s_off..s_off + n];
         b += n as u64;
@@ -770,7 +766,7 @@ pub unsafe extern "C" fn sift_live_write(
             ra.n[0] = 5;
             ra.p[0] = wt;
             ra.n[2] = np;
-            crate::r3_core_ffi::st_try!(pg_op(5, &mut ra, eb));
+            crate::try_status!(pg_op(5, &mut ra, eb));
             fst = ra.n[1];
             *first = fst;
             let mut page = vec![0u8; SIFT_BLCKSZ];
@@ -790,7 +786,7 @@ pub unsafe extern "C" fn sift_live_write(
                 pa.p[0] = wt;
                 pa.n[1] = fst + i;
                 pa.p[1] = page.as_mut_ptr().cast();
-                crate::r3_core_ffi::st_try!(pg_op(5, &mut pa, eb));
+                crate::try_status!(pg_op(5, &mut pa, eb));
             }
             SiftStatus::Ok
         });

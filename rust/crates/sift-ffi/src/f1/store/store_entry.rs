@@ -3,7 +3,7 @@
 //! `core_f1_store_ext_pg.c` and `core_f1_space_pg.c`.
 
 use crate::f1::store::shims::sift_f1c_dir_snap_info;
-use crate::maint_pg_ffi::vacuum::sift_vacuum_rewrite_cap;
+use crate::sys::maint::vacuum::sift_vacuum_rewrite_cap;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
@@ -39,11 +39,8 @@ use crate::f1::store::store::{
     sift_rs_f1_store_meta_upgrade_bm25_f21, sift_rs_f1_store_new_gen,
     sift_rs_f1_store_rekey_layout,
 };
-use crate::f1::store::types::CSiftDirChain;
-use crate::f1::store::types::CSiftDirPart;
-use crate::f1::store::types::CSiftExtent;
-use crate::f1::store::types::CSiftSegEntry;
-use crate::r3_core_ffi::pg_rs_call;
+use crate::f1::store::types::{CSiftDirChain, CSiftDirPart, CSiftExtent, CSiftSegEntry};
+use crate::sys::crt::pg_rs_call;
 
 /* ---- F1 Store & Freelist entrypoints ---- */
 
@@ -560,7 +557,7 @@ pub unsafe extern "C" fn sift_maint_space(
     relocate_page: *const c_void,
     elevel: c_int,
 ) {
-    let cap = unsafe { sift_vacuum_rewrite_cap() };
+    let cap = sift_vacuum_rewrite_cap();
     let mut f = 0;
     unsafe {
         pg_rs_call(rel, |eb| {

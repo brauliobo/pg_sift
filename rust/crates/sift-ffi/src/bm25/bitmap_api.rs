@@ -9,7 +9,7 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 
 use crate::bm25::host::{r3_raise_err, sift_codec_corrupt};
 use crate::bm25_simd::{SiftGrp, SiftKernels, sift_kern_scalar};
-use crate::core_runtime::cpu_api::{CSiftCpu, sift_cpu, sift_cpu_register, sift_simd_level_name};
+use crate::sys::runtime::cpu_api::{CSiftCpu, sift_cpu, sift_cpu_register, sift_simd_level_name};
 
 use super::blob::sift_rs_blob_n;
 use super::chunk::{sift_rs_chunk_grp, sift_rs_keylist_decode};

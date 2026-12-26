@@ -1,11 +1,10 @@
 //! `#[repr(C)]` segment ABI structures for `bm25`.
 
 use core::ffi::{c_int, c_void};
-use sift_abi::ffi::CSiftExtent;
-use sift_abi::ffi::CSiftSectionRef;
+use sift_abi::ffi::{CSiftExtent, CSiftSectionRef};
 
+use crate::bm25::{SiftSegEntry, SiftTermInfo};
 use crate::bm25_simd::SiftGrp;
-use crate::flip1_bm25::{SiftSegEntry, SiftTermInfo};
 
 use super::{
     SIFT_ATTR_MAXCOLS, SIFT_BLK_PAGES, SIFT_DIRTY_WINDOW, SIFT_MAX_BM25_FIELDS, SIFT_MAX_FIELDS,

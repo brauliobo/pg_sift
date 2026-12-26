@@ -16,6 +16,7 @@ use crate::bm25::host::{
     r3_host_spool_len, r3_host_spool_read, r3_host_spool_rewind, r3_host_spool_seek,
     r3_host_spool_write,
 };
+use crate::bm25::query_api::check_r3;
 use crate::bm25::runs::runs_api::{
     CSiftRunPlan, r3_host_spool_delete, r3_host_spool_shared_named, r3_host_spool_spilled,
     r3_runs_spool_export, run_open_read_status, runs_open_and_begin, runs_run_release,
@@ -29,7 +30,6 @@ use crate::bm25::runs::{
 };
 use crate::bm25::seg_abi::CSiftScoreRef;
 use crate::bm25::writer::CSiftSegmentWriter;
-use crate::bm25_engine::query_api::check_r3;
 
 unsafe fn open_samples(
     io: *mut CRunIO,
@@ -43,16 +43,10 @@ unsafe fn open_samples(
     unsafe {
         let _ = plan;
         let mut sp: *mut c_void = ptr::null_mut();
-        let st1 = run_open_read_status(run, &mut sp, eb);
-        if st1 != SiftStatus::Ok {
-            return st1;
-        }
+        crate::try_status!(run_open_read_status(run, &mut sp, eb));
         (*io).buf = win;
         (*io).cap = 2048;
-        let st2 = r3_host_spool_seek(sp, (*run).trailer, eb);
-        if st2 != SiftStatus::Ok {
-            return st2;
-        }
+        crate::try_status!(r3_host_spool_seek(sp, (*run).trailer, eb));
         if !r3_host_spool_spilled(sp) {
             (*io).spool = sp;
             (*io).phys_off = (*run).trailer;
@@ -63,14 +57,8 @@ unsafe fn open_samples(
         let mut left = (*run).storage.len - (*run).trailer;
         while left > 0 {
             let n = (left as usize).min(2048);
-            let st_r = r3_host_spool_read(sp, win.cast(), n, eb);
-            if st_r != SiftStatus::Ok {
-                return st_r;
-            }
-            let st_w = r3_host_spool_write(pool, win.cast(), n, eb);
-            if st_w != SiftStatus::Ok {
-                return st_w;
-            }
+            crate::try_status!(r3_host_spool_read(sp, win.cast(), n, eb));
+            crate::try_status!(r3_host_spool_write(pool, win.cast(), n, eb));
             left -= n as u64;
             if let Err(ist) = check_interrupts(eb) {
                 return ist;
@@ -113,62 +101,44 @@ pub unsafe extern "C" fn sift_runs_cuts(
             let mut samples: u64 = 0;
             let mut comparisons: u64 = 0;
             let res = (|| -> SiftStatus {
-                let s1 = r3_host_alloc(
+                crate::try_status!(r3_host_alloc(
                     cxt,
                     (nruns as usize) * size_of::<CRunIO>(),
                     true,
                     false,
                     &mut ios_raw,
                     &mut eb,
-                );
-                if s1 != SiftStatus::Ok {
-                    return s1;
-                }
-                let s2 = r3_host_alloc(
+                ));
+                crate::try_status!(r3_host_alloc(
                     cxt,
                     (nruns as usize) * 2048,
                     false,
                     false,
                     &mut wins_raw,
                     &mut eb,
-                );
-                if s2 != SiftStatus::Ok {
-                    return s2;
-                }
-                let s3 = r3_host_spool_budget(2 * BLCKSZ, &mut pool, &mut eb);
-                if s3 != SiftStatus::Ok {
-                    return s3;
-                }
-                let s4 = r3_host_spool_shared_named(
+                ));
+                crate::try_status!(r3_host_spool_budget(2 * BLCKSZ, &mut pool, &mut eb));
+                crate::try_status!(r3_host_spool_shared_named(
                     (**runs).arena,
                     (**runs).fileset,
                     name,
                     &mut offsets,
                     &mut eb,
-                );
-                if s4 != SiftStatus::Ok {
-                    return s4;
-                }
+                ));
                 let ios = ios_raw.cast::<CRunIO>();
                 let wins = wins_raw.cast::<u8>();
                 for i in 0..(nruns as usize) {
-                    let so = open_samples(
+                    crate::try_status!(open_samples(
                         ios.add(i),
                         wins.add(i * 2048),
                         *runs.add(i),
                         pool,
                         plan,
                         &mut eb,
-                    );
-                    if so != SiftStatus::Ok {
-                        return so;
-                    }
+                    ));
                 }
-                let s5 = r3_host_spool_rewind(pool, &mut eb);
-                if s5 != SiftStatus::Ok {
-                    return s5;
-                }
-                let s6 = sift_rs_r3_runs_cuts(
+                crate::try_status!(r3_host_spool_rewind(pool, &mut eb));
+                crate::try_status!(sift_rs_r3_runs_cuts(
                     ios,
                     nruns,
                     min_bytes,
@@ -180,10 +150,7 @@ pub unsafe extern "C" fn sift_runs_cuts(
                     &mut comparisons,
                     &mut live,
                     &mut eb,
-                );
-                if s6 != SiftStatus::Ok {
-                    return s6;
-                }
+                ));
                 #[cfg(feature = "testing")]
                 let merge_peak = {
                     (*plan).samples = samples;
@@ -219,10 +186,11 @@ pub unsafe extern "C" fn sift_runs_cuts(
                     }
                 }
                 r3_host_spool_close(pool);
-                let s7 = r3_runs_spool_export(offsets, &raw mut (*plan).starts, &mut eb);
-                if s7 != SiftStatus::Ok {
-                    return s7;
-                }
+                crate::try_status!(r3_runs_spool_export(
+                    offsets,
+                    &raw mut (*plan).starts,
+                    &mut eb
+                ));
                 if ncuts == 0 {
                     r3_host_spool_delete((**runs).arena, (**runs).fileset, name, (*plan).starts);
                 }
@@ -300,7 +268,7 @@ pub unsafe extern "C" fn sift_runs_write_range(
             let mut ndocs: u64 = 0;
             let mut rd: *mut CRunReader = ptr::null_mut();
             let st = (|| -> SiftStatus {
-                let s1 = sift_rs_r3_runs_open_readers(
+                crate::try_status!(sift_rs_r3_runs_open_readers(
                     runs,
                     nruns,
                     budget,
@@ -308,14 +276,8 @@ pub unsafe extern "C" fn sift_runs_write_range(
                     &mut ndocs,
                     &mut rd,
                     &mut eb,
-                );
-                if s1 != SiftStatus::Ok {
-                    return s1;
-                }
-                let s2 = sift_rs_r3_runs_seek_range(rd, nruns, starts, lo, &mut eb);
-                if s2 != SiftStatus::Ok {
-                    return s2;
-                }
+                ));
+                crate::try_status!(sift_rs_r3_runs_seek_range(rd, nruns, starts, lo, &mut eb));
                 let mut mo = MaybeUninit::<CMergeOut>::zeroed().assume_init();
                 mo.sw = rw.cast();
                 mo.budget = budget;

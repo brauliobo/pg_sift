@@ -10,27 +10,25 @@ use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_f1_col::rowfile_driver::{RowBuf, RowFileDriver, RowFileHost};
 use sift_host::SiftError;
 
-use crate::am_table_ffi::col_api::SiftColSchema;
-use crate::am_table_ffi::f1_gorder::StringInfoDataC;
-use crate::f1::common::pg_alloc_aligned as pg_alloc;
-use crate::f1::common::pg_free;
-use crate::f1::common::pg_realloc;
-use crate::f1::core::batch::SiftColRowC;
-use crate::f1::core::rowpack::{sift_colrow_pack, sift_colrow_unpack};
-use crate::ffi_guard;
-use crate::guard::{host_try, opt_slice, opt_slice_mut};
-use crate::r3_col_ffi::compress::{
+use crate::col::compress::{
     sift_colz_available, sift_colz_bound, sift_colz_compress, sift_colz_decompress,
 };
-use crate::r3_col_ffi::pg_prim::{
+use crate::col::pg_prim::{
     sift_cpg_buffile_close, sift_cpg_buffile_create, sift_cpg_buffile_read_exact,
     sift_cpg_buffile_read_maybe_eof, sift_cpg_buffile_seek, sift_cpg_mcxt_current,
     sift_cpg_mcxt_disarm_drop, sift_cpg_mcxt_switch, sift_host_pg_buffile_write,
 };
+use crate::f1::common::pg_alloc_aligned as pg_alloc;
+use crate::f1::common::{pg_free, pg_realloc};
+use crate::f1::core::batch::SiftColRowC;
+use crate::f1::core::rowpack::{sift_colrow_pack, sift_colrow_unpack};
+use crate::ffi_guard;
+use crate::guard::{host_try, opt_slice, opt_slice_mut};
+use crate::table::col::api::SiftColSchema;
+use crate::table::col::gorder::StringInfoDataC;
 
 use crate::abi::consts::SEEK_SET;
-use crate::f1::consts::SIFT_ROWS_FILE;
-use crate::f1::consts::SIFT_ROWS_MEMORY;
+use crate::f1::consts::{SIFT_ROWS_FILE, SIFT_ROWS_MEMORY};
 
 #[cfg(feature = "testing")]
 unsafe extern "C" {
@@ -250,7 +248,7 @@ pub(crate) unsafe extern "C" fn sift_rs_rowfile_create(
             drop_slot: ptr::null_mut(),
             driver,
         }));
-        let slot = unsafe { crate::r3_col_ffi::pg_prim::register_box_drop(cx, raw, rf_mcxt_drop)? };
+        let slot = unsafe { crate::col::pg_prim::register_box_drop(cx, raw, rf_mcxt_drop)? };
         // SAFETY: `raw` and `out` are valid writable pointers.
         unsafe {
             (*raw).drop_slot = slot;

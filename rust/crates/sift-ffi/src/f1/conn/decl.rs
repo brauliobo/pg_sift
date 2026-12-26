@@ -4,9 +4,9 @@ use core::ffi::{CStr, c_char};
 use core::mem::size_of;
 use core::ptr;
 
-use crate::am_table_ffi::host_helpers::{host_alloc, host_free};
 use crate::f1::abi::bm::{SIFT_CONN_MAX_CONNECTIONS, sift_r3_mcxt_current};
 use crate::f1::conn::{SiftConnSpecC, SiftConnSpecsC};
+use crate::table::host_helpers::{host_alloc, host_free};
 
 unsafe fn pstrdup_bytes(bytes: &[u8]) -> *mut c_char {
     // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_mcxt_current`.

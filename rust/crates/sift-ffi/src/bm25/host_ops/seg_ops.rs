@@ -8,7 +8,7 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 
 use super::{call_op, host_try_out, host_try_void};
 use crate::bm25::seg_abi::{CItemPointerData, CSiftSegHeaderData, CSiftStreamReader};
-use crate::flip1_bm25::{SiftSegEntry, SiftTermInfo};
+use crate::bm25::{SiftSegEntry, SiftTermInfo};
 
 use crate::sys::runtime::stream::{sift_sw_write_spool, sift_wt_write_seghdr};
 
@@ -135,7 +135,7 @@ pub(crate) unsafe fn r3_seg_bad_format_err(
 pub(crate) unsafe fn r3_seg_wt_bm25_f21(wt: *mut c_void) -> bool {
     #[cfg(feature = "host-pg")]
     {
-        unsafe { crate::r3_core_ffi::crt::io_stream::sift_wt_bm25_f21(wt) }
+        unsafe { crate::sys::crt::host::io_stream::sift_wt_bm25_f21(wt) }
     }
     #[cfg(not(feature = "host-pg"))]
     {
@@ -154,7 +154,7 @@ pub(crate) unsafe fn r3_seg_sw_begin(
         host_try_out(out, err, || {
             #[cfg(feature = "host-pg")]
             {
-                crate::r3_core_ffi::crt::io_stream::sift_sw_begin(wt, seg_gen).cast()
+                crate::sys::crt::host::io_stream::sift_sw_begin(wt, seg_gen).cast()
             }
             #[cfg(not(feature = "host-pg"))]
             {
@@ -168,7 +168,7 @@ pub(crate) unsafe fn r3_seg_sw_begin(
 pub(crate) unsafe fn r3_seg_sw_tell(sw: *const c_void) -> u64 {
     #[cfg(feature = "host-pg")]
     {
-        unsafe { crate::r3_core_ffi::writer::sift_sw_tell(sw.cast()) }
+        unsafe { crate::sys::crt::writer::sift_sw_tell(sw.cast()) }
     }
     #[cfg(not(feature = "host-pg"))]
     {
@@ -186,7 +186,7 @@ pub(crate) unsafe fn r3_seg_sw_write(
     unsafe {
         host_try_void(err, || {
             #[cfg(feature = "host-pg")]
-            crate::r3_core_ffi::crt::io_stream::sift_sw_write(sw.cast(), src, len);
+            crate::sys::crt::host::io_stream::sift_sw_write(sw.cast(), src, len);
             #[cfg(not(feature = "host-pg"))]
             embed_sw_write(sw, src, len);
         })
@@ -213,7 +213,7 @@ pub(crate) unsafe fn r3_seg_sw_finish(
         host_try_void(err, || {
             let mut n: c_int = 0;
             #[cfg(feature = "host-pg")]
-            let ext = crate::r3_core_ffi::crt::io_stream::sift_sw_finish(sw.cast(), &mut n).cast();
+            let ext = crate::sys::crt::host::io_stream::sift_sw_finish(sw.cast(), &mut n).cast();
             #[cfg(not(feature = "host-pg"))]
             let ext = embed_sw_finish(sw, &mut n);
             *out_ext = ext;
@@ -270,7 +270,7 @@ pub(crate) unsafe fn r3_seg_read_header(
         host_try_out(out, err, || {
             #[cfg(feature = "host-pg")]
             {
-                crate::r3_f1_ct_ffi::core_f1_live::sift_seg_read_header(index, entry.cast()).cast()
+                crate::f1::lane::live::sift_seg_read_header(index, entry.cast()).cast()
             }
             #[cfg(not(feature = "host-pg"))]
             {
@@ -292,7 +292,7 @@ pub(crate) unsafe fn r3_seg_sr_init(
     unsafe {
         host_try_void(err, || {
             #[cfg(feature = "host-pg")]
-            crate::r3_core_ffi::crt::io_reader::sift_sr_init(
+            crate::sys::crt::host::io_reader::sift_sr_init(
                 sr.cast(),
                 index,
                 extents.cast(),
@@ -316,14 +316,14 @@ pub(crate) unsafe fn r3_seg_sr_read(
     unsafe {
         host_try_void(err, || {
             #[cfg(feature = "host-pg")]
-            let src = crate::r3_core_ffi::crt::io_reader::sift_sr_get(sr.cast(), off, len, dst);
+            let src = crate::sys::crt::host::io_reader::sift_sr_get(sr.cast(), off, len, dst);
             #[cfg(not(feature = "host-pg"))]
             let src = embed_sr_get(sr, off, len, dst);
             if src != dst.cast_const() {
                 ptr::copy_nonoverlapping(src.cast::<u8>(), dst.cast::<u8>(), len);
             }
             #[cfg(feature = "host-pg")]
-            crate::r3_core_ffi::reader::sift_sr_unlock(sr.cast());
+            crate::sys::crt::reader::sift_sr_unlock(sr.cast());
             #[cfg(not(feature = "host-pg"))]
             embed_sr_unlock(sr);
         })
@@ -336,7 +336,7 @@ pub(crate) unsafe fn r3_seg_sr_unlock(sr: *mut CSiftStreamReader) {
     let _ = unsafe {
         host_try_void(&raw mut eb, || {
             #[cfg(feature = "host-pg")]
-            crate::r3_core_ffi::reader::sift_sr_unlock(sr.cast());
+            crate::sys::crt::reader::sift_sr_unlock(sr.cast());
             #[cfg(not(feature = "host-pg"))]
             embed_sr_unlock(sr);
         })
@@ -349,7 +349,7 @@ pub(crate) unsafe fn r3_seg_sr_release(sr: *mut CSiftStreamReader) {
     let _ = unsafe {
         host_try_void(&raw mut eb, || {
             #[cfg(feature = "host-pg")]
-            crate::r3_core_ffi::reader::sift_sr_release(sr.cast());
+            crate::sys::crt::reader::sift_sr_release(sr.cast());
             #[cfg(not(feature = "host-pg"))]
             embed_sr_release(sr);
         })

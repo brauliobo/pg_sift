@@ -12,7 +12,7 @@ use crate::col::am::host_a::{
 };
 use crate::col::am::host_a2::{cm_peek_format, sift_r3_lock_rel_name_try};
 use crate::col::pg_prim::CpgCall;
-use crate::r3_f1_bm_ffi::abi::SiftConnStampC;
+use crate::f1::abi::bm::SiftConnStampC;
 use crate::table::col_am::conn::{
     CJrnlCoversInfo, CServingCandInfo, CSiftConnSpec, CSiftConnSpecs,
 };
@@ -85,10 +85,7 @@ pub(crate) unsafe fn sift_r3_conn_jrnl_covers_info_try(
         return SiftStatus::Ok;
     }
     let mut pc = CpgCall::default().i(0, 8).p(0, index);
-    let st = unsafe { cm_op(13, &mut pc, err) };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    crate::try_status!(unsafe { cm_op(13, &mut pc, err) });
     unsafe { (*out).is_partial = pc.b[0] };
     if pc.b[0] {
         return SiftStatus::Ok;
@@ -123,13 +120,10 @@ pub(crate) unsafe fn sift_r3_conn_jrnl_covers_info_try(
     }
     if major != COL_FORMAT2_MAJOR && !tctid {
         let mut key: i16 = 0;
-        let st = crate::ffi_guard!(err, {
-            key = unsafe { crate::r3_f1_bm_ffi::root::rowkey::row_key_attno_impl(index, heap) }?;
+        crate::try_status!(crate::ffi_guard!(err, {
+            key = unsafe { crate::f1::root::rowkey::row_key_attno_impl(index, heap) }?;
             Ok(())
-        });
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        }));
         if key > 0 {
             let hinfo = unsafe { cm_rel_info(heap) };
             let mut aq = CpgCall::default().p(0, hinfo.p[1]).i(0, key as i64);
@@ -139,10 +133,7 @@ pub(crate) unsafe fn sift_r3_conn_jrnl_covers_info_try(
                     .i(0, 5)
                     .u(0, unsafe { sift_cpg_rel_oid(heap) } as u64)
                     .i(1, key as i64);
-                let st = unsafe { cm_op(17, &mut vc, err) };
-                if st != SiftStatus::Ok {
-                    return st;
-                }
+                crate::try_status!(unsafe { cm_op(17, &mut vc, err) });
                 unsafe { (*out).key_not_null_validated = vc.b[0] };
             }
         }
@@ -280,16 +271,13 @@ pub(crate) unsafe fn sift_r3_conn_jrnl_unchanged_try(
         .p(1, index)
         .p(2, stamp as *mut c_void)
         .p(3, snap);
-    let st = unsafe { cm_op(13, &mut c, err) };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    crate::try_status!(unsafe { cm_op(13, &mut c, err) });
     if c.b[1] {
         unsafe { *out_ok = c.b[0] };
         return SiftStatus::Ok;
     }
     let mut cx = ptr::null_mut();
-    let st = unsafe {
+    crate::try_status!(unsafe {
         sift_cpg_mcxt_create(
             sift_cpg_mcxt_current(),
             c"sift dimension journal".as_ptr(),
@@ -297,10 +285,7 @@ pub(crate) unsafe fn sift_r3_conn_jrnl_unchanged_try(
             &mut cx,
             err,
         )
-    };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    });
     let old = unsafe { sift_cpg_mcxt_switch(cx) };
     let mut ok = false;
     let mut why = 0;
@@ -327,7 +312,7 @@ pub(crate) unsafe fn sift_r3_conn_jrnl_unchanged_try(
             )
         };
         if st == SiftStatus::Ok && ins == 0 {
-            let mut keys = crate::r3_f1_bm_ffi::conn::SiftConnKeysC::default();
+            let mut keys = crate::f1::conn::SiftConnKeysC::default();
             st = unsafe {
                 crate::table::col_am::conn::sift_rs_jrnl_changed(
                     heap,
@@ -336,7 +321,7 @@ pub(crate) unsafe fn sift_r3_conn_jrnl_unchanged_try(
                     snap,
                     0,
                     true,
-                    (&mut keys as *mut crate::r3_f1_bm_ffi::conn::SiftConnKeysC).cast(),
+                    (&mut keys as *mut crate::f1::conn::SiftConnKeysC).cast(),
                     &mut why,
                     err,
                 )
@@ -537,17 +522,14 @@ pub(crate) unsafe fn sift_r3_conn_resolve_parent_rel_try(
     let mut fk_ok = false;
     if fk != 0 {
         let mut ic = CpgCall::default().i(0, 4).p(0, index).i(1, fk as i64);
-        let st = unsafe { cm_op(17, &mut ic, err) };
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        crate::try_status!(unsafe { cm_op(17, &mut ic, err) });
         fk_ok = ic.i[1] != 0;
     }
     let fk_int = if fk_ok {
         let hinfo = unsafe { cm_rel_info(heap) };
         let mut aq = CpgCall::default().p(0, hinfo.p[1]).i(0, fk as i64);
         unsafe { cm_q(20, &mut aq) };
-        crate::r3_f1_bm_ffi::conn::decl::sift_conn_integer_type(aq.u[0] as u32)
+        crate::f1::conn::decl::sift_conn_integer_type(aq.u[0] as u32)
     } else {
         false
     };
@@ -560,10 +542,9 @@ pub(crate) unsafe fn sift_r3_conn_resolve_parent_rel_try(
     );
     if ek == 0 {
         let mut parent = ptr::null_mut();
-        let st = unsafe { sift_cpg_table_open(poid, ACCESS_SHARE_LOCK, &mut parent, err) };
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        crate::try_status!(unsafe {
+            sift_cpg_table_open(poid, ACCESS_SHARE_LOCK, &mut parent, err)
+        });
         unsafe { *parent_out = parent };
         let plain = unsafe { cm_rel_info(parent) }.b[0];
         let mut key_ok = false;
@@ -594,10 +575,7 @@ pub(crate) unsafe fn sift_r3_conn_major_of_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut idx = ptr::null_mut();
-    let st = unsafe { sift_cpg_index_open(indexoid, ACCESS_SHARE_LOCK, &mut idx, err) };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    crate::try_status!(unsafe { sift_cpg_index_open(indexoid, ACCESS_SHARE_LOCK, &mut idx, err) });
     let res = unsafe { cm_peek_format(idx, err) };
     unsafe { sift_cpg_index_close(idx, ACCESS_SHARE_LOCK) };
     match res {
@@ -669,10 +647,7 @@ pub(crate) unsafe fn sift_r3_conn_route_format1_precheck_try(
     let mut f1 = unsafe { crate::r3_ajsp_ffi::col_am_orch::sift_rs_col_is_scope_journal(rk, cn) };
     if !f1 {
         let mut cc = CpgCall::default().i(0, 15).p(0, heap).p(1, index);
-        let st = unsafe { cm_op(17, &mut cc, err) };
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        crate::try_status!(unsafe { cm_op(17, &mut cc, err) });
         let n = cc.i[1] as usize;
         let arr = cc.p[2].cast::<u32>();
         let origin = cc.u[0] as u32;

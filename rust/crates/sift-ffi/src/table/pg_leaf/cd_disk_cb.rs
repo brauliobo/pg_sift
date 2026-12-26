@@ -41,7 +41,7 @@ unsafe extern "C" fn disk_dir_promote_cb(ctx: *mut c_void, dh: u32, np: c_int) -
     unsafe {
         crate::table::common::tbl_pg_val(rel, || {
             flush_new_pages(d)?;
-            let mut ent: [CSiftColDeltaDirEntry; SIFT_CDDIR_FLAT_PAGES] = zeroed();
+            let mut ent: [CSiftColDeltaDirEntry; SIFT_CDDIR_FLAT_PAGES as usize] = zeroed();
             let mut cov: *mut CSiftCdCoverage = ptr::null_mut();
             let mut ncov = 0u32;
             let mut dr = CSiftColDeltaDiskReader {

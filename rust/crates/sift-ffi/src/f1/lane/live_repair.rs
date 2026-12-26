@@ -2,38 +2,23 @@
 
 use crate::f1::store::shims::{sift_f1c_live_rewrite_page_try, sift_f1c_read_page_raw_try};
 use crate::f1::store::store::rel_name;
-use crate::guard::host_try;
-use crate::guard::opt_slice;
-use core::ffi::c_void;
+use crate::guard::{host_try, opt_slice};
 use sift_abi::align::align8;
-use sift_abi::bytes::u16_at;
-use sift_abi::bytes::u32_at;
-use sift_abi::bytes::u64_at;
+use sift_abi::bytes::{u16_at, u32_at, u64_at};
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f1_store::dir_substrate::wire::SiftPageType;
 
 use crate::f1::common::corrupt_index_err;
-use crate::f1::consts::SIFT_BLCKSZ;
-use crate::f1::consts::SIFT_PAGE_DATA_OFFSET;
-use crate::f1::consts::SIFT_PAGE_PAYLOAD;
-use crate::f1::consts::SIFT_PAGE_SPECIAL_SIZE;
+use crate::f1::consts::{
+    SIFT_BLCKSZ, SIFT_PAGE_DATA_OFFSET, SIFT_PAGE_PAYLOAD, SIFT_PAGE_SPECIAL_SIZE,
+};
 use crate::ffi_guard;
 
 const LIVE_HDR_SIZE: usize = 8;
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftLive {
-    pub index: *mut c_void,
-    pub generation: u64,
-    pub first: u32,
-    pub npages: u32,
-    pub nsb: u32,
-    pub _pad: u32,
-    pub nbits: u64,
-}
+pub use crate::bm25::seg_abi::CSiftLive;
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -226,7 +211,7 @@ fn run_live_walk<'a>(
                 format!(
                     "sift index \"{}\" segment {} is corrupted",
                     rel_name(l.index),
-                    l.generation
+                    l.seg_gen
                 ),
                 format!(
                     "Unit {i} of the segment (rows {} to {} of {}, superblock {} of {}) lies outside its liveness run.",
@@ -243,7 +228,7 @@ fn run_live_walk<'a>(
                 format!(
                     "sift index \"{}\" segment {} is corrupted",
                     rel_name(l.index),
-                    l.generation
+                    l.seg_gen
                 ),
                 format!(
                     "Unit {i} of the segment starts at row {}, inside the unit before it.",
@@ -272,13 +257,13 @@ fn run_live_walk<'a>(
         // SAFETY: reads raw 8 KiB page copy under SIFT_HOST_TRY.
         host_try(|eb| unsafe { sift_f1c_read_page_raw_try(l.index, blk, page.as_mut_ptr(), eb) })?;
         let h_ok = header_ok(l, i, &page);
-        let s_ok = special_ok(&page, l.generation);
+        let s_ok = special_ok(&page, l.seg_gen);
         if !h_ok && !s_ok {
             return Err(sift_host::SiftError::CorruptIndex {
                 msg: format!(
                     "sift index \"{}\" segment {} is corrupted",
                     rel_name(l.index),
-                    l.generation
+                    l.seg_gen
                 ),
                 detail: format!(
                     "Liveness block {blk} has neither the header nor the special space of a liveness page."
@@ -359,7 +344,7 @@ pub(crate) unsafe fn sift_rs_f1_live_repair(
                 sift_f1c_live_rewrite_page_try(
                     lv.index,
                     lv.first + i,
-                    lv.generation,
+                    lv.seg_gen,
                     nbytes,
                     h_ptr,
                     h_len,

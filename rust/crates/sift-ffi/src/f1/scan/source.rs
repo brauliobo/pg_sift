@@ -1,22 +1,19 @@
 //! `src/col/f1/scan/scan.c` live Rust implementation.
 
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 
-use crate::am_table_ffi::col_api::{SiftColDef, SiftColSchema};
-use crate::am_table_ffi::f1_dict::SiftColValueC;
 use crate::f1::abi::ws::{
     SiftColSelC, SiftColUnitC, r3_a_cseg_zone_try, sift_r3_mcxt_reset, sift_r3_mcxt_switch,
 };
 use crate::f1::common::err_from_buf;
-use crate::f1::core::SiftCZoneC;
-use crate::f1::core::SiftColBatchC;
 use crate::f1::core::ctest::{SiftCTestC, SiftColPredC};
 use crate::f1::core::misc_state::SiftKeyRangeC;
 use crate::f1::core::src_zone::SiftColPruneC;
+use crate::f1::core::{SiftCZoneC, SiftColBatchC};
 use crate::f1::scan::filter::make_test_impl;
 use crate::f1::scan::point_scope::scan_ptid_merge_runs;
 use crate::f1::scan::prune::{sift_rs_scan_keep_cached, sift_rs_scan_prune_segment};
@@ -44,6 +41,8 @@ use crate::f1::scan::{
     r3_c_load_memory_pg_try, r3_c_load_stored_pg_try, r3_c_open_pg_try, r3_c_open_table_pg_try,
     r3_c_sr_ahead_attach, r3_c_test_no_roots, repalloc_try, sb_pages, set_ones,
 };
+use crate::table::col::api::{SiftColDef, SiftColSchema};
+use crate::table::col::dict::SiftColValueC;
 use sift_host::SiftError;
 
 const AHEAD_GAP: u64 = 192 * 1024;

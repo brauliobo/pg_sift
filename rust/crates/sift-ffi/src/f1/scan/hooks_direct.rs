@@ -147,7 +147,7 @@ pub unsafe fn r3_c_cseg_dict_places_try(
     unsafe {
         seg_direct_status(
             seg.cast(),
-            crate::f1::seg::dict_search_ffi::sift_rs_cseg_dict_places(
+            crate::f1::seg::dict_search_exports::sift_rs_cseg_dict_places(
                 seg.cast(),
                 col,
                 op,
@@ -204,7 +204,7 @@ pub unsafe fn r3_c_cseg_gorder_tids_group_range_try(
     unsafe {
         seg_direct_status(
             seg.cast(),
-            crate::f1::seg::gorder_ffi::sift_rs_cseg_gorder_tids_group_range(
+            crate::f1::seg::gorder_exports::sift_rs_cseg_gorder_tids_group_range(
                 seg.cast(),
                 col,
                 lo,
@@ -238,7 +238,7 @@ pub unsafe fn r3_c_cseg_gorder_tids_group_try(
     unsafe {
         seg_direct_status(
             seg.cast(),
-            crate::f1::seg::gorder_ffi::sift_rs_cseg_gorder_tids_group(
+            crate::f1::seg::gorder_exports::sift_rs_cseg_gorder_tids_group(
                 seg.cast(),
                 col,
                 gcol,
@@ -304,7 +304,7 @@ pub unsafe fn r3_c_cseg_gorder_tids_groups_try(
     unsafe {
         seg_direct_status(
             seg.cast(),
-            crate::f1::seg::gorder_ffi::sift_rs_cseg_gorder_tids_groups(
+            crate::f1::seg::gorder_exports::sift_rs_cseg_gorder_tids_groups(
                 seg.cast(),
                 col,
                 set,
@@ -367,7 +367,7 @@ pub unsafe fn r3_c_cseg_prune_sets_try(
     unsafe {
         seg_direct_status(
             seg.cast(),
-            crate::f1::seg::sets_ffi::sift_rs_cseg_prune_sets(
+            crate::f1::seg::sets_exports::sift_rs_cseg_prune_sets(
                 seg.cast(),
                 col,
                 t,
@@ -394,7 +394,7 @@ pub unsafe fn r3_c_cseg_unit_fill_try(
     unsafe {
         seg_direct_status(
             seg.cast(),
-            crate::f1::seg::seg_core_ffi::sift_rs_cseg_unit_fill(seg.cast(), u, off, len, err),
+            crate::f1::seg::seg_core_exports::sift_rs_cseg_unit_fill(seg.cast(), u, off, len, err),
         )
     }
 }
@@ -411,7 +411,7 @@ pub unsafe fn r3_c_cseg_dict_try(
     unsafe {
         seg_direct_status(
             seg.cast(),
-            crate::f1::seg::dict_ffi::sift_rs_cseg_dict(seg.cast(), col, out, err),
+            crate::f1::seg::dict_exports::sift_rs_cseg_dict(seg.cast(), col, out, err),
         )
     }
 }
@@ -429,7 +429,7 @@ pub unsafe fn r3_c_cseg_dict_search_try(
     unsafe {
         seg_direct_status(
             seg.cast(),
-            crate::f1::seg::dict_search_ffi::sift_rs_cseg_dict_search(
+            crate::f1::seg::dict_search_exports::sift_rs_cseg_dict_search(
                 seg.cast(),
                 col,
                 op,

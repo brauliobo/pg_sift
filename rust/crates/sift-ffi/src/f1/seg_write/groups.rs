@@ -7,20 +7,13 @@ use core::ptr;
 use sift_abi::{HostMemCtx, SiftErrBuf};
 use sift_host::SiftError;
 
-use crate::am_table_ffi::col_api::{
-    SIFT_COLS_INT, SIFT_COLT_DATE, SIFT_COLT_TIMESTAMP, SIFT_COLT_TIMESTAMPTZ,
-};
-use crate::am_table_ffi::f1_gorder::StringInfoDataC;
-use crate::am_table_ffi::f1_runs::SiftCPaggColC;
-use crate::am_table_ffi::host_helpers::{host_alloc, host_free, host_realloc, si_append, si_reset};
 use crate::f1::abi::bm::{
     SIFT_COL_MAX_COLS, SIFT_COLD_SCOPE, SIFT_PAGG_KEYGROUP_MINMAX_GROUPS,
     SIFT_PAGG_KEYGROUP_PERMILLE, SIFT_SUPER_KEY_ROWS, SIFT_SUPER_MAX_FAN, SIFT_SUPER_MIN_FAN,
     sift_r3_mcxt_create, sift_r3_mcxt_current, sift_r3_mcxt_reset, sift_r3_mcxt_switch,
     sift_r3_si_init,
 };
-use crate::f1::common::check_host_st;
-use crate::f1::common::zero_si;
+use crate::f1::common::{check_host_st, zero_si};
 use crate::f1::core::f1_limit;
 use crate::f1::pagg::build::sift_cpagg_cube;
 use crate::f1::pagg::read::sift_cpagg_decode;
@@ -31,6 +24,12 @@ use crate::f1::pagg::types::{
     sift_cdsets_ordinal,
 };
 use crate::f1::seg_write::ColSegWriter;
+use crate::table::col::api::{
+    SIFT_COLS_INT, SIFT_COLT_DATE, SIFT_COLT_TIMESTAMP, SIFT_COLT_TIMESTAMPTZ,
+};
+use crate::table::col::gorder::StringInfoDataC;
+use crate::table::col::runs::SiftCPaggColC;
+use crate::table::host_helpers::{host_alloc, host_free, host_realloc, si_append, si_reset};
 
 const KG_ROWS_MIN: u32 = 1024;
 

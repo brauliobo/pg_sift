@@ -22,9 +22,9 @@ use sift_table_f2::col_delta::{
     retain_runs_in_place, scan_matching_runs,
 };
 
-use crate::f1_dml::col_delta::CSiftColDeltaWatch;
 use crate::guard::{opt_slice, opt_slice_mut};
 pub use crate::table::cd::compact::CSiftColDeltaEntryHdr;
+use crate::table::col_delta_abi::CSiftColDeltaWatch;
 use crate::table::host_helpers::{host_alloc, host_free};
 
 const INITIAL_RUN_CAP: usize = 8;

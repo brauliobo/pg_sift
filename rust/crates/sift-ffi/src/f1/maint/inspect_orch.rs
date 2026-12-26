@@ -11,32 +11,26 @@ use sift_abi::pg::BLCKSZ;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::am_table_ffi::col_api::SiftColSchema;
-use crate::am_table_ffi::f1_dict::SiftCDictC;
-use crate::f1::seg::dict_ffi::sift_rs_cseg_dict;
-use crate::f1::seg::maint_ffi::sift_rs_cseg_reap_overflow;
+use crate::bm25::SiftSegEntry;
+use crate::col::pg_prim::{sift_cpg_cstr_to_text, sift_cpg_srf_put, sift_host_pg_mcxt_reset};
+use crate::f1::seg::dict_exports::sift_rs_cseg_dict;
+use crate::f1::seg::maint_exports::sift_rs_cseg_reap_overflow;
 use crate::f1::seg::pagg::sift_rs_cseg_preagg_bytes;
 use crate::f1::seg::prune::sift_rs_cseg_preagg_units;
-use crate::f1::seg::seg_core_ffi::{
+use crate::f1::seg::seg_core_exports::{
     sift_rs_cseg_close, sift_rs_cseg_live_rows, sift_rs_cseg_open, sift_rs_cseg_unit,
 };
 use crate::f1::seg::vers_live::{sift_rs_cseg_live_audit, sift_rs_cseg_live_repair};
 use crate::f1::seg::{SiftColSegmentC, SiftLiveAuditC};
 use crate::f1::wbuf::lookup::sift_rs_cwbuf_summary;
 use crate::ffi_guard;
-use crate::flip1_bm25::SiftSegEntry;
 use crate::guard::host_try;
-use crate::r3_col_ffi::pg_prim::{
-    sift_cpg_cstr_to_text, sift_cpg_srf_put, sift_host_pg_mcxt_reset,
-};
+use crate::table::col::api::SiftColSchema;
+use crate::table::col::dict::SiftCDictC;
 
 use crate::abi::consts::SIFT_SEG_SCOPE;
-use crate::bm25::consts::SIFT_SEG_DIRTY;
-use crate::bm25::consts::SIFT_SEG_WBUF_OPEN;
-use crate::bm25::consts::SIFT_SEG_WBUF_SEALED;
-use crate::f1::consts::SIFT_COL_FORMAT_KEYED;
-use crate::f1::consts::SIFT_SEG_KEYED;
-use crate::f1::consts::SIFT_SEG_TOMB;
+use crate::bm25::consts::{SIFT_SEG_DIRTY, SIFT_SEG_WBUF_OPEN, SIFT_SEG_WBUF_SEALED};
+use crate::f1::consts::{SIFT_COL_FORMAT_KEYED, SIFT_SEG_KEYED, SIFT_SEG_TOMB};
 const SIFT_COL_FORMAT_M1: u8 = 52;
 
 fn cstr_datum(s: &str) -> Result<usize, SiftError> {

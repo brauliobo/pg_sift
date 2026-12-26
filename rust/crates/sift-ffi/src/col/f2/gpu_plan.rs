@@ -8,16 +8,10 @@
 
 use crate::guard::host_try;
 use core::ffi::{CStr, c_char, c_int, c_void};
-use core::ptr;
-use core::slice;
-use sift_abi::agg::SCMP_EQ;
-use sift_abi::agg::SCMP_GE;
-use sift_abi::agg::SCMP_GT;
-use sift_abi::agg::SCMP_LE;
-use sift_abi::agg::SCMP_LT;
+use core::{ptr, slice};
+use sift_abi::agg::{SCMP_EQ, SCMP_GE, SCMP_GT, SCMP_LE, SCMP_LT};
 use sift_abi::ffi::CRelFileLocator;
-use sift_abi::format::SIFT_DV_MASK_WORDS;
-use sift_abi::format::SIFT_ZONE_NONE;
+use sift_abi::format::{SIFT_DV_MASK_WORDS, SIFT_ZONE_NONE};
 
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_gpu::SIFT_VK_MAXCOLS;

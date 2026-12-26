@@ -35,7 +35,7 @@ use crate::bm25::walk_post::{
     sift_rs_post_blob_len, sift_rs_post_count_blkbound, sift_rs_post_cursor_buf_size,
     sift_rs_post_stream_preferred, sift_rs_post_validate_inline,
 };
-use crate::bm25::{SIFT_LIST_BLOCK, SiftCur, SiftTermInfo};
+use crate::bm25::{SiftCur, SiftTermInfo};
 
 const BLOB_KEEP_MIN: i64 = 8192;
 pub(super) const BOUNDS_CACHE_MIN_NG: u32 = 64;
@@ -45,8 +45,7 @@ use crate::bm25::consts::{
 };
 pub(super) use crate::bm25::consts::{SIFT_TERM_ALL_TF1, SIFT_TERM_INLINE};
 pub(super) const SIFT_SPAN_MIN_DF: u32 = 1024;
-const SIFT_LIST_RESTART_STEP: u32 = (SIFT_LIST_BLOCK as u32) * 8;
-const SIFT_POST_WINDOW: usize = 8;
+use crate::bm25::posting::{SIFT_LIST_RESTART_STEP, SIFT_POST_WINDOW};
 
 pub(super) const SIFT_GS_ALL_TF1: u8 = 0x01;
 
@@ -281,7 +280,7 @@ unsafe extern "C" fn ps_on_stream_bytes_cb(ctx: *mut c_void, rs_bytes: usize) {
         let bytes = r3_host_mem_chunk_space(c.cast())
             + r3_host_mem_chunk_space((*c).curbuf.cast())
             + rs_bytes
-            + SIFT_POST_WINDOW * SIFT_BLKS_PER_SB;
+            + SIFT_POST_WINDOW as usize * SIFT_BLKS_PER_SB;
         r3_host_post_stat(9, bytes as u64);
     }
 }
@@ -741,7 +740,7 @@ pub unsafe extern "C" fn sift_post_open_stream(
         if len < blob_keep_min() {
             return sift_post_open_uncached(sr, info, mcxt);
         }
-        let restart_cnt = (*info).df / SIFT_LIST_RESTART_STEP;
+        let restart_cnt = (*info).df / SIFT_LIST_RESTART_STEP as u32;
         if ((*info).flags & SIFT_TERM_SPARSE) != 0
             && !(((*info).flags & SIFT_TERM_FMT11) != 0 && restart_cnt > 0)
         {

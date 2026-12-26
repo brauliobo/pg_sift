@@ -7,6 +7,7 @@ use core::ptr;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
+use crate::bm25::SiftSegEntry;
 use crate::c_host::sift_host_check_interrupts;
 use crate::f1::abi::bm::{
     SIFT_COL_FORMAT_PRESENCE, SIFT_SCOPE_JOURNALS, SIFT_SEG_IMMUTABLE, SIFT_SEG_SCOPE,
@@ -19,7 +20,6 @@ use crate::f1::scope::fill::{
     sift_rs_scope_fill_expand, sift_scope_fill_stamps, sift_scope_stamp_older,
 };
 use crate::f1::seg::seg_core::{cseg_close_impl, cseg_open_impl, sift_r3_dir_segs};
-use crate::flip1_bm25::SiftSegEntry;
 
 const SCOPE_SAMPLE_MIN_BLOCKS: u32 = 2048;
 const SCOPE_SAMPLE_RUNS: usize = 32;

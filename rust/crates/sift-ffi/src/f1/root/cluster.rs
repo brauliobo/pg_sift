@@ -7,12 +7,11 @@ use core::sync::atomic::{AtomicBool, Ordering};
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::am_table_ffi::col_api::{SIFT_COLS_INT, SiftColDef, SiftColSchema};
+use crate::bm25::SiftSegEntry;
 use crate::f1::abi::bm::{SIFT_COLK_SCALAR, SIFT_SEG_IMMUTABLE};
 use crate::f1::abi::pg_req::{SiftF1APgReq, pg_rs_call};
 use crate::f1::common::invalid_err;
-use crate::f1::core::SIFT_COLZ_OVERFLOW;
-use crate::f1::core::SiftCZoneC;
+use crate::f1::core::{SIFT_COLZ_OVERFLOW, SiftCZoneC};
 use crate::f1::pagg::types::SiftCPaggSpecC;
 use crate::f1::root::a3_ops::{
     ACCESS_SHARE_LOCK, call3, call3_infallible, cur_mcxt, dir_read_snap, mcxt_create, mcxt_delete,
@@ -22,7 +21,7 @@ use crate::f1::root::{SiftClusterZoneC, SiftLeafClustC};
 use crate::f1::seg::SiftColSegmentC;
 use crate::f1::seg::seg_core::{cseg_close_impl, cseg_open_impl};
 use crate::f1::seg::zone_prune::sift_rs_cseg_zone;
-use crate::flip1_bm25::SiftSegEntry;
+use crate::table::col::api::{SIFT_COLS_INT, SiftColDef, SiftColSchema};
 
 /// GUC variable `sift.cluster_advice`.
 #[unsafe(no_mangle)]
@@ -63,7 +62,7 @@ fn leaf_clustering_impl(
     let mut out = SiftLeafClustC::default();
     // SAFETY: `sift_col_leaf_clustering` is a pure Rust function in `flip7_core_root::col_cluster`.
     unsafe {
-        crate::flip7_core_root::col_cluster::sift_col_leaf_clustering(
+        crate::sys::root::col::cluster::sift_col_leaf_clustering(
             za.as_mut_ptr().cast(),
             za.len() as i64,
             nbad,

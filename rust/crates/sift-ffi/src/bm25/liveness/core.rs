@@ -9,8 +9,8 @@ use sift_abi::format::SIFT_OFFMASK_WORDS;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
+use crate::bm25::SiftTermInfo;
 use crate::bm25_simd::SiftGrp;
-use crate::flip1_bm25::SiftTermInfo;
 
 use crate::bm25::kernels::sift_kern;
 use crate::bm25::seg_abi::{

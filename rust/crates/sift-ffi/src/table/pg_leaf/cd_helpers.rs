@@ -3,8 +3,7 @@
 //! - `sift_rs_cdxl_apply`, `sift_rs_cddir_apply_tail`, `sift_rs_cddir_apply_both`
 //! - `sift_rs_cd_touched_foreign_install` (touched & foreign host ops)
 
-use crate::sys::crt::host::cache_prog::sift_cache_create_context;
-use crate::sys::crt::host::cache_prog::sift_cache_room;
+use crate::sys::crt::host::cache_prog::{sift_cache_create_context, sift_cache_room};
 use core::cell::Cell;
 use core::ffi::{c_int, c_void};
 use core::mem::zeroed;
@@ -19,8 +18,6 @@ use crate::f2d_storage_ffi::prune_ffi::{
 };
 use crate::f2e_f2agg_ffi::pred::set::sift_f2_pred_sets_new;
 use crate::r3_aex_ffi::sift_host_mcxt_register_cb;
-use crate::r3_core_ffi::CFullTransactionId;
-use crate::r3_core_ffi::memtrack::sift_mem_release_os;
 use crate::r3_f2_fm_ffi::col_delta_core::chain::sift_col_delta_page_append;
 use crate::r3_f2_fm_ffi::manifest_tail_xlog::{
     CSiftPartTailPageData, CSiftXlPartTailSet, sift_part_tail_apply,
@@ -28,6 +25,8 @@ use crate::r3_f2_fm_ffi::manifest_tail_xlog::{
 use crate::r3_f2_gp_ffi::gbuf_ffi::sift_cache_resync_context;
 use crate::r3_f2_gp_ffi::granule_abi::sift_r3_mcxt_current;
 use crate::r3_f2_pc_ffi::pg_mcxt_reset;
+use crate::sys::crt::CFullTransactionId;
+use crate::sys::crt::memtrack::sift_mem_release_os;
 use crate::table::cd::api::{sift_cddir_cov_page_append, sift_cddir_cov_page_init};
 use crate::table::cd::bridge::sift_rs_cddir_apply_tail_anchor;
 use crate::table::cd::compact::CSiftColDeltaBatch;
@@ -48,10 +47,9 @@ use crate::table::pg_leaf::{CSiftF2PgIo, cd_op};
 
 #[allow(unused_imports)]
 use crate::abi::consts::SIFT_PART_TAIL_VER;
-use crate::table::common::SIFT_PAGE_HDR_SIZE;
-use crate::table::common::SIFT_XL_CDDIR_NEW_PAGE;
-use crate::table::common::SIFT_XL_CDDIR_PREFIX;
-use crate::table::common::SIFT_XL_CDDIR_V2_COV;
+use crate::table::common::{
+    SIFT_PAGE_HDR_SIZE, SIFT_XL_CDDIR_NEW_PAGE, SIFT_XL_CDDIR_PREFIX, SIFT_XL_CDDIR_V2_COV,
+};
 
 thread_local! {
     static TOUCHED_CB_CX: Cell<*mut c_void> = const { Cell::new(ptr::null_mut()) };

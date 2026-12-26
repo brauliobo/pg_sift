@@ -10,6 +10,9 @@ use sift_host::SiftError;
 use crate::agg_plan_pl_rest_ffi::pg_hooks_tail::sift_agg_subquery_ordered;
 use crate::agg2_planner_ffi::join_asof_exec_ffi::sift_agg_asof_paths;
 use crate::agg2_planner_ffi::join_batch_agg_ffi::sift_agg_path_has_sift_op;
+use crate::bm25::SiftAnalyzerConfig;
+use crate::bm25::analyze::{sift_analyzer_config_agrees, sift_analyzer_config_default};
+use crate::bm25::analyze_api::sift_analyzer_config_set_synthetic;
 use crate::bm25::host_ops::live_ops::r3_host_analyzer_cfg_from_index;
 use crate::bm25::host_ops::r3_pos_text_slice;
 use crate::bm25::pg_a::ranges_exec::check_st;
@@ -27,12 +30,9 @@ use crate::bm25::pg_b::plan_ast::{
     node_inspect,
 };
 use crate::bm25::pg_b::{Bm25PgCall, sift_bm25_pg_op};
-use crate::bm25_engine::SiftAnalyzerConfig;
-use crate::bm25_engine::analyze::{sift_analyzer_config_agrees, sift_analyzer_config_default};
-use crate::bm25_engine::analyze_api::sift_analyzer_config_set_synthetic;
 use crate::flip6_planner::pb::read::sift_agg_fetch_cost;
 use crate::r3_ajsp_ffi::maint_quar_entry_ffi::sift_quarantine_cost;
-use crate::tbc_rest_ffi::agg_join_ffi::exports::{sift_agg_join_paths, sift_agg_rels_have_index};
+use crate::sys::shm::agg_join::exports::{sift_agg_join_paths, sift_agg_rels_have_index};
 use crate::unnest_pg::plan_cost::sift_agg_unnest_apply_rel;
 
 use crate::abi::consts::{

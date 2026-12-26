@@ -15,6 +15,7 @@ use sift_abi::pg::JSONBOID;
 use sift_host::SiftError;
 
 use crate::codec_policy::sift_cc_policy_for_columns;
+use crate::col::shred::pg::sift_shred_array_elem_ok;
 use crate::f1::dml::c_prims::{
     MemoryContextSwitchTo, col_off, f1_stor_b, f1_tup, f1_xact, mcxt_create_small, mcxt_delete,
     rd_at, rel_off, wr_at,
@@ -28,29 +29,28 @@ use crate::f1::dml::leaf::{
 };
 use crate::f1::pagg::opt::{sift_cpagg_spec_calendar, sift_cpagg_spec_default};
 use crate::f1::store::store_entry::sift_store_new_gen;
-use crate::flip7_core_root::col_jsonb::{sift_col_shred_leaf, sift_col_shred_nleaves};
-use crate::flip7_core_root::col_types::sift_col_type_of_oid;
-use crate::r3_col_ffi::shred_pg::sift_shred_array_elem_ok;
-use crate::r3_tbl2_ffi::table_am_router::sift_tbl_is_f2;
-use crate::r3_tbl2_ffi::tbl_am_leaf::sift_cat_oid_rs;
-use crate::r3_tbl2_ffi::tbl_leaf::{
-    OP_CHECK_REQ, Q_REL_NAME, Q_REL_OID, Q_UTIL_LIST_LEN, Q_UTIL_LIST_NTH_OID, Q_UTIL_LIST_NTH_PTR,
-    list_free, sift_tbl_is_table, syscat, syscat_ptr, tbl_call, tbl_q, tbl_q_cstr,
-};
-use crate::r3_tbl2_ffi::tbl_opts_leaf::{f1_opt_bool_rs, f1_opt_str_rs};
-use crate::r3_tbl2_ffi::{
+use crate::sys::root::col::jsonb::{sift_col_shred_leaf, sift_col_shred_nleaves};
+use crate::sys::root::col::types::sift_col_type_of_oid;
+use crate::table::am::am_leaf::sift_cat_oid_rs;
+use crate::table::am::opts_leaf::{f1_opt_bool_rs, f1_opt_str_rs};
+use crate::table::am::router::sift_tbl_is_f2;
+use crate::table::am::wal::{sift_tbl_decoded, sift_tbl_published};
+use crate::table::col::runs::sift_crun_leaf_ok;
+use crate::table::common::{
     INVALID_OID, R3_ERR_FEATURE_NOT_SUPPORTED, R3_ERR_INVALID_PARAM, R3_ERR_PROGRAM_LIMIT_EXCEEDED,
     R3_ERR_UNDEFINED_COLUMN, cstr_str, pg_alloc_in, raise_pg_err, tbl_pg_void,
 };
-use crate::table_core::am::wal::{sift_tbl_decoded, sift_tbl_published};
-use crate::table_core::col::runs::sift_crun_leaf_ok;
+use crate::table::f2::leaf::{
+    OP_CHECK_REQ, Q_REL_NAME, Q_REL_OID, Q_UTIL_LIST_LEN, Q_UTIL_LIST_NTH_OID, Q_UTIL_LIST_NTH_PTR,
+    list_free, sift_tbl_is_table, syscat, syscat_ptr, tbl_call, tbl_q, tbl_q_cstr,
+};
 
 pub(crate) use crate::f1::dml::seg_maint::{
     aborted_runs_rs, drop_dead_groups_rs, freeze_groups_rs, group_bulkdelete_rs,
     group_live_rows_rs, merge_rs,
 };
 
-const SIFT_COL_FORMAT_CALENDAR: c_int = 8;
+use crate::f1::abi::bm::SIFT_COL_FORMAT_CALENDAR;
 
 use crate::f1::dml::common::sift_col_format_minor;
 pub(crate) use crate::f1::dml::leaf::CSealWriter;
@@ -109,7 +109,8 @@ pub(crate) fn tbl_col_format_rs(vers: bool) -> c_int {
 #[inline]
 pub(crate) fn seg_is_unfrozen(kind: u32, flags: u32, format: u32, reserved: u32) -> bool {
     kind == u32::from(SIFT_SEG_IMMUTABLE)
-        && ((flags & SIFT_SEG_VERS) != 0 || (format < SIFT_COL_FORMAT_VERS && reserved != 0))
+        && ((flags & SIFT_SEG_VERS as u32) != 0
+            || (format < SIFT_COL_FORMAT_VERS as u32 && reserved != 0))
 }
 
 pub(crate) fn declared_paths_rs(
@@ -333,7 +334,7 @@ pub(crate) fn layout_policy_rs(
         };
         names.push(nm);
     }
-    let opts: *const crate::r3_tbl2_ffi::tbl_opts_leaf::SiftTblOptsRs =
+    let opts: *const crate::table::am::opts_leaf::SiftTblOptsRs =
         unsafe { rd_at(st, rel_off::OPTS) };
     let spec = f1_opt_str_rs(opts, SIFT_TBL_OPT_COMPRESSION);
     let err = unsafe {
@@ -364,7 +365,7 @@ pub(crate) fn pagg_spec_rs(
     spec: *mut c_void,
 ) -> Result<(), SiftError> {
     let st = tbl_rel_impl(rel)?;
-    let opts: *const crate::r3_tbl2_ffi::tbl_opts_leaf::SiftTblOptsRs =
+    let opts: *const crate::table::am::opts_leaf::SiftTblOptsRs =
         unsafe { rd_at(st, rel_off::OPTS) };
     unsafe { sift_cpagg_spec_default(schema.cast(), spec.cast()) };
     let ncols: usize = unsafe { rd_at::<c_int>(schema, col_off::SCHEMA_NCOLS).max(0) as usize };
@@ -377,7 +378,7 @@ pub(crate) fn pagg_spec_rs(
             wr_at::<bool>(spec, 928 + c, lookup_on);
         }
         wr_at::<u8>(spec, 1057, SIFT_TBL_LOOKUP_PCT as u8);
-        if sift_col_format_minor >= SIFT_COL_FORMAT_CALENDAR && !kinds {
+        if sift_col_format_minor >= SIFT_COL_FORMAT_CALENDAR as i32 && !kinds {
             sift_cpagg_spec_calendar(schema.cast(), spec.cast());
         }
         let ndims: usize = rd_at::<c_int>(spec, 2864).max(0) as usize;

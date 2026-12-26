@@ -4,12 +4,12 @@ use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 
+use crate::bm25::SiftSegEntry;
 use crate::bm25::pg_a::host_a::{Bm25aCall, leaf_try};
 use crate::bm25::pg_a::host_b::{
     Bm25aRangesInfo, Bm25aVarlenaInfo, bm25a_leaf_extract, bm25a_leaf_ranges,
 };
 use crate::bm25::seg_abi::CSiftScoreRef;
-use crate::flip1_bm25::SiftSegEntry;
 
 use crate::agg_pwt_ffi::pg_sys::BufFileWrite;
 use crate::bm25::pg_b::pg_syms::{tuplesort_end, tuplesort_performsort};

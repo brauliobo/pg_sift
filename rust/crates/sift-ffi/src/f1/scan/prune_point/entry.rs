@@ -284,7 +284,8 @@ pub(crate) unsafe fn scan_prune_point_impl(
             // SAFETY: Caller guarantees valid pointers and ABI preconditions for `r3_c_cseg_point_count`.
             let pcnt = unsafe { r3_c_cseg_point_count(seg, col) };
             let est = f64::from(nkeys) * (pcnt as f64) / (pnk as f64);
-            let cap = SIFT_CPOINT_DENSE_ROWS.max((total_rows as f64) / SIFT_CPOINT_DENSE_SHARE);
+            let cap = f64::from(SIFT_CPOINT_DENSE_ROWS)
+                .max((total_rows as f64) / f64::from(SIFT_CPOINT_DENSE_SHARE));
             if est > cap {
                 return Ok(false);
             }

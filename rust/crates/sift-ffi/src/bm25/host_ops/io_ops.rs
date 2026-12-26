@@ -9,8 +9,8 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use super::{call_op_ok, host_try_out, host_try_void};
 use crate::bm25::runs::CSiftSpoolRef;
 use crate::bm25::seg_abi::CSiftSpoolPool;
+use crate::bm25::{SiftCur, SiftSegEntry, SiftTermInfo};
 use crate::bm25_simd::SiftGrp;
-use crate::flip1_bm25::{SiftCur, SiftSegEntry, SiftTermInfo};
 
 use crate::sys::runtime::spool::{
     sift_spool_arena_free, sift_spool_begin, sift_spool_budget, sift_spool_close,

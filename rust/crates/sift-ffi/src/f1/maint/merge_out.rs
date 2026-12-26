@@ -11,7 +11,12 @@ use sift_abi::format::SIFT_BOUND_BYTES;
 use sift_f1_col::merge_plan::TidInputs;
 use sift_host::SiftError;
 
-use crate::am_table_ffi::col_api::SiftColSchema;
+use crate::bm25::SiftSegEntry;
+use crate::col::pg_prim::{
+    CpgCall, cpg_call, sift_cpg_check_interrupts, sift_cpg_ereport_msg, sift_cpg_mcxt_create,
+    sift_cpg_mcxt_switch, sift_cpg_wt_begin, sift_cpg_wt_expect, sift_cpg_wt_finish,
+    sift_host_pg_mcxt_delete,
+};
 use crate::f1::abi::bm::{SIFT_SCOPE_JOURNALS, SiftConnStampC};
 use crate::f1::core::SiftColBatchC;
 use crate::f1::core::batch::{SiftColRowRefC, sift_cbatch_reset};
@@ -32,8 +37,8 @@ use crate::f1::maint::orch::{
 };
 use crate::f1::pagg::types::SiftCPaggSpecC;
 use crate::f1::seg::SiftColSegmentC;
-use crate::f1::seg::dict_ffi::sift_rs_cseg_dict_release;
-use crate::f1::seg::maint_ffi::sift_rs_cseg_decode_unit;
+use crate::f1::seg::dict_exports::sift_rs_cseg_dict_release;
+use crate::f1::seg::maint_exports::sift_rs_cseg_decode_unit;
 use crate::f1::seg_write::finish::sift_rs_colw_finish;
 use crate::f1::seg_write::types::{
     ColSegWriter, sift_colw_bytes, sift_colw_on_first_unit, sift_colw_rows,
@@ -42,14 +47,9 @@ use crate::f1::seg_write::types::{
 use crate::f1::seg_write::{
     sift_rs_colw_add, sift_rs_colw_set_fill, sift_rs_colw_set_keyed, sift_rs_colw_set_preagg,
 };
-use crate::flip1_bm25::SiftSegEntry;
-use crate::flip7_core_root::range::{SiftBound, sift_bound_pack};
 use crate::guard::host_try;
-use crate::r3_col_ffi::pg_prim::{
-    CpgCall, cpg_call, sift_cpg_check_interrupts, sift_cpg_ereport_msg, sift_cpg_mcxt_create,
-    sift_cpg_mcxt_switch, sift_cpg_wt_begin, sift_cpg_wt_expect, sift_cpg_wt_finish,
-    sift_host_pg_mcxt_delete,
-};
+use crate::sys::root::range::{SiftBound, sift_bound_pack};
+use crate::table::col::api::SiftColSchema;
 
 pub(crate) struct TidInRs {
     pub(crate) seg: *mut SiftColSegmentC,

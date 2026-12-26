@@ -17,10 +17,10 @@ use sift_host::SiftError;
 
 use crate::f1::dml::c_prims::{col_off, f1_stor_b, f1_tup, rd_at, wr_at};
 use crate::f1::dml::leaf::CSiftTblLayout;
-use crate::flip7_core_root::col_types::{
+use crate::sys::root::col::types::{
     sift_col_key_numeric, sift_col_leaf_store, sift_col_numeric_scale,
 };
-use crate::r3_tbl2_ffi::pg_alloc_in;
+use crate::table::common::pg_alloc_in;
 
 const SIFT_F4_PAYLOAD_SHIFT: u32 = 29;
 const VEC_I_OFF: usize = 8;

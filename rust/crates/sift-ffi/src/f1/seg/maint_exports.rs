@@ -5,12 +5,9 @@ use crate::c_host::sift_host_check_interrupts;
 use crate::f1::abi::bm::{
     SIFT_SEG_SCOPE, SiftMemTrackerC, sift_r3_mem_assert_within, sift_r3_mem_init_sub,
 };
-use crate::f1::core::SIFT_COL_UNIT_MAX_ROWS;
-use crate::f1::core::SIFT_COLZ_OVERFLOW;
-use crate::f1::core::SiftCUnitViewC;
-use crate::f1::core::SiftColBatchC;
 use crate::f1::core::batch::sift_cbatch_create;
 use crate::f1::core::unit_read::{sift_cunit_parse, sift_rs_cunit_keys};
+use crate::f1::core::{SIFT_COL_UNIT_MAX_ROWS, SIFT_COLZ_OVERFLOW, SiftCUnitViewC, SiftColBatchC};
 use crate::f1::seg::seg_core::{
     cseg_close_impl, cseg_live_impl, cseg_unit_impl, cseg_unit_view_impl, unit_dirty_impl,
 };

@@ -917,11 +917,11 @@ pub(crate) unsafe fn vm_io_try(
 #[cfg(feature = "testing")]
 mod test_vm_lease {
     use super::*;
-    use crate::tbc_rest_ffi::shm_tid::{
+    use crate::sys::shm::shm_tid::{
         sift_shm_tid_lease_acquire, sift_shm_tid_lease_release, sift_tid_dyn_test_disable,
     };
 
-    const SIFT_SHM_TID_LEASES: usize = 4096;
+    use crate::abi::consts::SIFT_SHM_TID_LEASES;
 
     struct LeaseFillState {
         reg: bool,

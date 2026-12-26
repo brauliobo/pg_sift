@@ -9,8 +9,11 @@ use core::ptr;
 use sift_abi::ffi::{CItemPointerData, CRelFileLocator};
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 
-use crate::am_table_ffi::col_api::{SiftColDef, SiftColSchema};
-use crate::am_table_ffi::f1_dict::SiftColValueC;
+use crate::bm25::SiftSegEntry;
+use crate::col::pg_prim::{
+    CpgCall, sift_cpg_dir_free, sift_cpg_dir_read, sift_cpg_mcxt_create, sift_cpg_now_ts,
+    sift_cpg_palloc, sift_cpg_pfree, sift_cpg_rel_close, sift_cpg_rel_indrelid,
+};
 use crate::f1::core::SiftColBatchC;
 use crate::f1::core::batch::SiftColRowC;
 use crate::f1::lane::lane::{
@@ -36,11 +39,8 @@ use crate::f1::wbuf::{
     ARENA_GONE, RefRowC, SIFT_COL_FORMAT_REFBUF, SIFT_COLR_CONT, SiftCWbufHintC, SiftCWbufReaderC,
     SiftLaneIterC, WbufKeyC, wbuf_hs, wbuf_room,
 };
-use crate::flip1_bm25::SiftSegEntry;
-use crate::r3_col_ffi::pg_prim::{
-    CpgCall, sift_cpg_dir_free, sift_cpg_dir_read, sift_cpg_mcxt_create, sift_cpg_now_ts,
-    sift_cpg_palloc, sift_cpg_pfree, sift_cpg_rel_close, sift_cpg_rel_indrelid,
-};
+use crate::table::col::api::{SiftColDef, SiftColSchema};
+use crate::table::col::dict::SiftColValueC;
 
 use crate::f1::leaf::b3_wbuf::*;
 
@@ -257,9 +257,9 @@ unsafe extern "C" fn collect_rows_rs_cb(
     tids: *mut CItemPointerData,
 ) -> c_int {
     let w = unsafe { &*arg.cast::<PageWalkC>() };
-    let mut n = 0 as c_int;
+    let mut n = 0;
     unsafe {
-        crate::r3_core_ffi::pg_rs_call(w.index, |eb| {
+        crate::sys::crt::pg_rs_call(w.index, |eb| {
             sift_rs_wbuf_collect_rows(w.index, w.hs, page.cast(), offs, tids, &mut n, eb)
         });
     }
@@ -273,7 +273,7 @@ unsafe extern "C" fn flag_row_rs_cb(page: *mut c_void, off: usize) {
 unsafe extern "C" fn verify_page_rs_cb(arg: *mut c_void, page: *mut u8, blk: u32) {
     let w = unsafe { &*arg.cast::<PageWalkC>() };
     unsafe {
-        crate::r3_core_ffi::pg_rs_call(w.index, |eb| {
+        crate::sys::crt::pg_rs_call(w.index, |eb| {
             sift_rs_wbuf_verify_page(w.index, w.hs, w.schema, page, blk, eb)
         });
     }
@@ -292,10 +292,7 @@ pub(crate) unsafe fn r3_b_lane_bulkdelete_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut page = ptr::null_mut();
-    let st = unsafe { sift_cpg_palloc(ptr::null_mut(), BLCKSZ, false, &mut page, err) };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    crate::try_status!(unsafe { sift_cpg_palloc(ptr::null_mut(), BLCKSZ, false, &mut page, err) });
     let mut w = PageWalkC {
         index,
         hs,
@@ -330,13 +327,12 @@ pub(crate) unsafe fn r3_b_lane_extents_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut blks: *mut u32 = ptr::null_mut();
-    let mut nb = 0 as c_int;
-    let st = unsafe { sift_rs_f1_lane_blocks(index, entry.cast(), &mut nb, &mut blks, err) };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    let mut nb = 0;
+    crate::try_status!(unsafe {
+        sift_rs_f1_lane_blocks(index, entry.cast(), &mut nb, &mut blks, err)
+    });
     // `sift_lane_extents` compresses sorted blocks into extents via `sift_rs_extents_of_blocks`
-    let mut ne = 0 as c_int;
+    let mut ne = 0;
     let mut exts = ptr::null_mut();
     let st = unsafe {
         crate::f1::lane::lane::sift_rs_f1_blocks_to_extents(

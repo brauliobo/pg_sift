@@ -3,20 +3,17 @@
 
 use crate::guard::opt_slice;
 use core::ffi::c_void;
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 use sift_abi::varint::put_varint;
 
-use crate::am_table_ffi::col_api::SiftColSchema;
-use crate::am_table_ffi::host_helpers::si_append;
-use crate::f1::core::SIFT_COLZ_CONST;
-use crate::f1::core::SIFT_COLZ_INLINE;
-use crate::f1::core::SIFT_COLZ_OVERFLOW;
+use crate::f1::core::{SIFT_COLZ_CONST, SIFT_COLZ_INLINE, SIFT_COLZ_OVERFLOW};
 use crate::f1::pagg::read::decode_cube_owned;
 use crate::f1::pagg::types::{
     PAGG_MINMAX, PAGG_NULLGROUP, SIFT_CAGG_SUMSQ_OVF, SIFT_PAGG_CAL, SIFT_PAGG_CUBE_GROUPS,
     SIFT_PAGG_MAX_MEAS, SIFT_SUPER_LEAF_OK, SiftCAggC, SiftCSuperLeafC, put_zz, put_zz128,
 };
+use crate::table::col::api::SiftColSchema;
+use crate::table::host_helpers::si_append;
 
 /// Merges `n` unit `SiftCAgg` summaries into one `SiftCSuperLeaf` (`sift_cpagg_super_leaf`).
 ///

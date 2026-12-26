@@ -13,8 +13,7 @@ use crate::f1::store::types::CSiftSegEntry;
 use crate::guard::opt_slice;
 
 pub use crate::abi::consts::SIFT_TOMB_UPDATE;
-pub use crate::f1::consts::SIFT_TBL_SEG_TOMB;
-pub use crate::f1::consts::SIFT_TOMB_LOCK;
+pub use crate::f1::consts::{SIFT_TBL_SEG_TOMB, SIFT_TOMB_LOCK};
 pub const SIFT_TOMB_HOT: u16 = 0x0001;
 pub const SIFT_TOMB_ENTRY_BYTES: u64 = 64;
 pub const SIFT_TOMB_PRESSURE_ENTRIES: u64 = (8_388_608u64 * 1024) / SIFT_TOMB_ENTRY_BYTES / 4;

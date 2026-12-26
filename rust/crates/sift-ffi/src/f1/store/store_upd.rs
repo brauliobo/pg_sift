@@ -13,8 +13,7 @@ use std::collections::HashSet;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f1_store::dir_substrate::wire::SiftSegKind;
 
-use crate::f1::common::invariant_err;
-use crate::f1::common::limit_err;
+use crate::f1::common::{invariant_err, limit_err};
 use crate::f1::store::types::CSiftSegEntry;
 use crate::ffi_guard;
 
@@ -186,7 +185,7 @@ fn dir_fault_here(after: bool) -> bool {
 
 #[cfg(feature = "testing")]
 fn dir_wait() {
-    if crate::r3_core_ffi::errctx_extlock::sift_extension_any_held() {
+    if crate::sys::crt::errctx_extlock::sift_extension_any_held() {
         DIR_WAIT_PENDING.store(true, Ordering::Relaxed);
     } else {
         // SAFETY: enters test wait gate.

@@ -17,14 +17,14 @@ use crate::col::test::f1_sql_b_exec::{
     dispatch_scope_test, dispatch_tomb_conn_test, dispatch_wbuf_misc_test, dispatch_wbuf_prepare,
     lock_maint_for_wbuf_del, unlock_maint_after_wbuf_del,
 };
-use crate::guard::host_try;
-use crate::r3_f1_bm_ffi::root::test_scope_sql::sift_rs_test_scope_price_sql;
-use crate::r3_f1_ws_ffi::wbuf::batches::sift_cwbuf_key_reads_reset;
-use crate::r3_f1_ws_ffi::wbuf::test_sql::{
+use crate::f1::root::test_scope_sql::sift_rs_test_scope_price_sql;
+use crate::f1::wbuf::batches::sift_cwbuf_key_reads_reset;
+use crate::f1::wbuf::test_sql::{
     sift_rs_test_wbuf_append, sift_rs_test_wbuf_batches, sift_rs_test_wbuf_delete,
     sift_rs_test_wbuf_inspect, sift_rs_test_wbuf_keyed, sift_rs_test_wbuf_rows,
     sift_rs_test_wbuf_set_small, sift_rs_test_wbuf_special,
 };
+use crate::guard::host_try;
 
 pub(super) const OP_WBUF_TEST_ENV: i32 = 22;
 

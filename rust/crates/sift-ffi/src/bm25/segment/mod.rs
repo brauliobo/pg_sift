@@ -8,12 +8,11 @@ use crate::bm25::status::status_ok;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::format::SIFT_PAGE_PAYLOAD;
-use sift_abi::format::SIFT_SEG_IMMUTABLE;
+use sift_abi::format::{SIFT_PAGE_PAYLOAD, SIFT_SEG_IMMUTABLE};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
-use crate::flip1_bm25::SiftSegEntry;
+use crate::bm25::SiftSegEntry;
 
 use super::host::{r3_host_alloc_aligned, r3_host_mcxt_switch, r3_host_pfree};
 use super::seg_abi::{

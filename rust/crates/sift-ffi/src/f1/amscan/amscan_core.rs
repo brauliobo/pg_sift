@@ -1,7 +1,6 @@
 //! `src/col/f1/amscan/amscan.c` live Rust implementation.
 
-use crate::st_try;
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::ffi::CItemPointerData;
@@ -490,7 +489,7 @@ pub unsafe extern "C" fn sift_rs_col_amendscan(
             };
         r3_d_fetch_end_pg(so);
         if !(*so).src.is_null() {
-            st_try!(sift_rs_col_close((*so).src, err));
+            crate::try_status!(sift_rs_col_close((*so).src, err));
         }
         r3_d_amendscan_finish_pg_try(scan, so, dirty, err)
     }

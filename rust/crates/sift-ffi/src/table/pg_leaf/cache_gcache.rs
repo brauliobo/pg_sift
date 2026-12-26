@@ -1,6 +1,7 @@
 use super::*;
-use crate::f2d_storage_ffi::stor_pg::gbuf_pg::sift_f2_gbuf_track_xact;
-use crate::f2d_storage_ffi::stor_pg::gbuf_pg::sift_f2_gbuf_untrack_xact;
+use crate::f2d_storage_ffi::stor_pg::gbuf_pg::{
+    sift_f2_gbuf_track_xact, sift_f2_gbuf_untrack_xact,
+};
 
 pub(crate) unsafe fn cc_cd_create_try(
     rel: *mut c_void,

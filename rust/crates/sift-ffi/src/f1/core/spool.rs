@@ -2,33 +2,26 @@
 //! replacing `src/col/f1/spool.c`.
 
 use core::mem::size_of;
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_abi::{HostBufFile, HostMemCtx, SiftErrBuf};
 
-use crate::am_table_ffi::host_helpers::{host_alloc, host_free, host_realloc};
 use crate::c_host::{
     sift_host_buffile_close, sift_host_buffile_create_temp, sift_host_buffile_read_exact,
     sift_host_buffile_seek, sift_host_buffile_write,
 };
 use crate::f1::core::f1_limit;
+use crate::table::host_helpers::{host_alloc, host_free, host_realloc};
 
-const SIFT_ESET_ROWS: u32 = 16_384;
+pub const SIFT_ESET_ROWS: u32 = 16_384;
 const SIFT_ESET_FANIN: usize = 64;
 const SIFT_ESET_LEVELS: usize = 4;
-const SIFT_ESET_BLOCK: usize = 512;
+use crate::table::col::gorder::SIFT_ESET_BLOCK;
 const SIFT_ESET_COMPONENT: u64 = 1u64 << 30;
 const BLOCK_BYTES: u64 = (SIFT_ESET_BLOCK as u64) * (size_of::<SiftEntC>() as u64);
-const SEEK_SET: i32 = 0;
+use crate::abi::consts::SEEK_SET;
 
-/// C-ABI mirror of `SiftEnt` in `src/col/f1/spool.h`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct SiftEntC {
-    pub key: i64,
-    pub code: u64,
-}
+pub use crate::table::col::gorder::SiftEntC;
 
 const ENT_END: SiftEntC = SiftEntC {
     key: i64::MAX,
@@ -509,7 +502,7 @@ pub unsafe extern "C" fn sift_eset_init(
     }
     // SAFETY: `s` is writable; zero-initialize.
     unsafe { ptr::write_bytes(s, 0, 1) };
-    let lim = f1_limit(c"eset_rows", i64::from(SIFT_ESET_ROWS)).max(1) as u32;
+    let lim = f1_limit(c"eset_rows", SIFT_ESET_ROWS as i64).max(1) as u32;
     // SAFETY: `s` is initialized.
     let sr = unsafe { &mut *s };
     sr.cxt = cxt;

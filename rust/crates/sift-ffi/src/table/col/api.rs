@@ -7,31 +7,19 @@ use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::align::align8_u64;
 use sift_abi::bytes::u32_at;
-pub use sift_abi::col::SIFT_COLK_GROUP;
-pub use sift_abi::col::SIFT_COLK_SCALAR;
-pub use sift_abi::col::SIFT_COLS_F4;
-pub use sift_abi::col::SIFT_COLS_F8;
-pub use sift_abi::col::SIFT_COLS_INT;
-pub use sift_abi::col::SIFT_COLS_STR;
-pub use sift_abi::col::SIFT_COLS_VAR;
 use sift_abi::col::SIFT_COLT_BYTEA;
 pub use sift_abi::col::SIFT_COLT_DATE;
 use sift_abi::col::SIFT_COLT_ENUM;
-pub use sift_abi::col::SIFT_COLT_INT2;
-pub use sift_abi::col::SIFT_COLT_INT4;
-pub use sift_abi::col::SIFT_COLT_INT8;
-use sift_abi::col::SIFT_COLT_INTERVAL;
-use sift_abi::col::SIFT_COLT_MACADDR;
-use sift_abi::col::SIFT_COLT_MACADDR8;
-use sift_abi::col::SIFT_COLT_MONEY;
-pub use sift_abi::col::SIFT_COLT_NUMERIC;
-pub use sift_abi::col::SIFT_COLT_TEXT;
 use sift_abi::col::SIFT_COLT_TIME;
-pub use sift_abi::col::SIFT_COLT_TIMESTAMP;
-pub use sift_abi::col::SIFT_COLT_TIMESTAMPTZ;
-use sift_abi::col::SIFT_COLT_TIMETZ;
-use sift_abi::col::SIFT_COLT_UUID;
-use sift_abi::col::SIFT_COLT_VARLENA;
+pub use sift_abi::col::{
+    SIFT_COLK_GROUP, SIFT_COLK_SCALAR, SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLS_STR,
+    SIFT_COLS_VAR,
+};
+pub use sift_abi::col::{SIFT_COLT_INT2, SIFT_COLT_INT4, SIFT_COLT_INT8};
+use sift_abi::col::{SIFT_COLT_INTERVAL, SIFT_COLT_MACADDR, SIFT_COLT_MACADDR8, SIFT_COLT_MONEY};
+pub use sift_abi::col::{SIFT_COLT_NUMERIC, SIFT_COLT_TEXT};
+pub use sift_abi::col::{SIFT_COLT_TIMESTAMP, SIFT_COLT_TIMESTAMPTZ};
+use sift_abi::col::{SIFT_COLT_TIMETZ, SIFT_COLT_UUID, SIFT_COLT_VARLENA};
 use sift_bm25::varint::align4;
 use sift_col_api::format::SIFT_CONN_MAX_CONNECTIONS;
 
@@ -97,7 +85,7 @@ pub enum SiftArrStep {
 pub const SIFT_COLT_END: u8 = 23;
 
 const SIFT_TBL_F2_MAX_COLS: i64 = 1600;
-const SIFT_SCOPE_MAX: i64 = 4;
+use crate::abi::consts_shared::SIFT_SCOPE_MAX;
 const SIFT_COL_MAX_WIDE_SCALE: u8 = 38;
 
 // ============================================================================
@@ -276,7 +264,7 @@ unsafe fn schema_check_c(defs: &[SiftColDef]) -> Option<&'static str> {
     let max_cols = host_limit(c"tbl_f2_columns", SIFT_TBL_F2_MAX_COLS);
     let max_wide = host_limit(c"wide_digits", i64::from(SIFT_COL_MAX_WIDE_SCALE));
     let max_int = host_limit(c"int_digits", i64::from(SIFT_COL_MAX_SCALE));
-    let max_scope = host_limit(c"scope_max", SIFT_SCOPE_MAX);
+    let max_scope = host_limit(c"scope_max", SIFT_SCOPE_MAX as i64);
 
     let n = defs.len();
     if n < 1 || (n as i64) > max_cols {

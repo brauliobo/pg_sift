@@ -28,11 +28,10 @@ use core::ffi::{CStr, c_char, c_int};
 use core::sync::atomic::AtomicI64;
 use core::sync::atomic::{AtomicBool, AtomicI32, AtomicU64, Ordering};
 
+use crate::bm25::SiftSegEntry;
 use crate::f1::abi::bm::{SIFT_CPOINT_BUILD_ROWS, SIFT_SEG_IMMUTABLE};
-use crate::flip1_bm25::SiftSegEntry;
 
-use crate::f1::consts::SIFT_DIR_WIDE_MAX;
-use crate::f1::consts::SIFT_SEG_ROOTS;
+use crate::f1::consts::{SIFT_DIR_WIDE_MAX, SIFT_SEG_ROOTS};
 const MAINT_MEM_RATIO: f64 = 2.1;
 use crate::f1::consts::MAINT_HALF;
 const MAINT_BLOCK_READ: f64 = 20000.0;

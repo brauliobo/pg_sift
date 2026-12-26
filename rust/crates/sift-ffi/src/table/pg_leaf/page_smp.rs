@@ -69,13 +69,12 @@ use crate::table::pg_leaf::{
 
 const SIFT_F2_GATE_BITMAP_VIEW: c_int = 32;
 const SIFT_COLTAG_WIDE_RAW: u8 = 253;
-use crate::table::common::SIFT_BLOB_FLAG_INLINE;
-use crate::table::common::SIFT_BLOB_FLAG_LZ4;
-use crate::table::common::SIFT_TBL_BLOB_MAGIC;
-use crate::table::common::SIFT_TBL_WIDE_THRESHOLD;
-const SIFT_PT_DATA: c_int = 4;
 use crate::abi::consts::MAX_ALLOC_SIZE;
-use crate::table::common::SIFT_PAGE_HDR_SIZE;
+use crate::abi::consts_shared::SIFT_PT_DATA;
+use crate::table::common::{
+    SIFT_BLOB_FLAG_INLINE, SIFT_BLOB_FLAG_LZ4, SIFT_PAGE_HDR_SIZE, SIFT_TBL_BLOB_MAGIC,
+    SIFT_TBL_WIDE_THRESHOLD,
+};
 
 #[repr(C)]
 struct BlobRefHdr {

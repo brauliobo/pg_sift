@@ -8,11 +8,11 @@ use std::collections::HashMap;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::am_table_ffi::host_helpers::host_alloc;
 use crate::f1::abi::bm::{SIFT_SCOPE_JOURNALS, SIFT_SCOPE_MAX, SiftConnStampC};
 use crate::f1::common::check_host_st;
 use crate::f1::core::SiftColBatchC;
 use crate::f1::scope::{SiftColFillC, SiftScopePairC, SiftScopeStampsC};
+use crate::table::host_helpers::host_alloc;
 
 pub use super::fill_expand::sift_rs_scope_fill_expand;
 

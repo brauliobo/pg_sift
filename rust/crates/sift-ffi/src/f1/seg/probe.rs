@@ -7,17 +7,17 @@ use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::am_table_ffi::col_api::{
-    SIFT_COLT_DATE, SIFT_COLT_INT2, SIFT_COLT_INT4, SIFT_COLT_INT8, SIFT_COLT_TIMESTAMP,
-    SIFT_COLT_TIMESTAMPTZ,
-};
-use crate::am_table_ffi::f1_gorder_meta::sift_cgord_leaf_ok;
-use crate::am_table_ffi::host_helpers::host_alloc;
 use crate::f1::abi::bm::{SIFT_COL_FORMAT_KEYED, SIFT_SEG_DIRTY, SIFT_SEG_KEYED};
 use crate::f1::seg::dead::{cseg_dead_fits_impl, cseg_unit_dead_impl};
 use crate::f1::seg::{
     GOrdLeafC, SIFT_SB_SHIFT, SiftColSegmentC, seg_corrupt, sift_r3_cseg_unit_of_sb,
 };
+use crate::table::col::api::{
+    SIFT_COLT_DATE, SIFT_COLT_INT2, SIFT_COLT_INT4, SIFT_COLT_INT8, SIFT_COLT_TIMESTAMP,
+    SIFT_COLT_TIMESTAMPTZ,
+};
+use crate::table::col::gorder_meta::sift_cgord_leaf_ok;
+use crate::table::host_helpers::host_alloc;
 
 #[repr(C)]
 struct ProbeDead {

@@ -8,7 +8,6 @@ pub mod aux_bulk;
 pub mod aux_promote;
 #[cfg(feature = "host-pg")]
 pub mod c_prims;
-pub mod col_delta;
 pub mod common;
 #[cfg(feature = "host-pg")]
 pub mod core_dml;

@@ -28,9 +28,9 @@ use crate::f1::dml::seg_layout::{
 };
 use crate::f1::store::store_entry::sift_dir_reload;
 use crate::f1::store::types::CSiftSegEntry;
-use crate::r3_core_ffi::memtrack::sift_mem_budget_bytes;
-use crate::r3_core_ffi::small_pg::sift_wait_event;
-use crate::r3_tbl2_ffi::tbl_leaf::{Q_REL_OID, tbl_q};
+use crate::sys::crt::memtrack::sift_mem_budget_bytes;
+use crate::sys::crt::small_pg::sift_wait_event;
+use crate::table::f2::leaf::{Q_REL_OID, tbl_q};
 
 pub(crate) const SIFT_LOAD_LOCK_BLKNO: u64 = 5;
 pub(crate) const SIFT_ACTIVE_LOCK_BLKNO: u64 = 2;

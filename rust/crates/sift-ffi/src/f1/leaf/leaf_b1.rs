@@ -1,47 +1,25 @@
 //! Flat `sift_f1b1_op` / `sift_f1b1_q` PG leaf wrappers, `seg_rs_call`, and C callback
 //! dispatchers for Format 1 Slice B Group 1 (keycols, order/seg_write, scope/conn, seg).
 
+use crate::f1::leaf::helpers::cpg_out;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 
-use sift_abi::ffi::CItemPointerData;
 use sift_abi::{HostBufFile, HostMemCtx, SiftErrBuf, SiftStatus};
 
-use crate::am_table_ffi::col_api::SiftColSchema;
-use crate::am_table_ffi::f1_dict::{SiftCDictC, SiftColValueC};
-use crate::am_table_ffi::f1_gorder::StringInfoDataC;
+use crate::col::pg_prim::CpgCall;
 use crate::f1::abi::bm::{
-    SIFT_COL_CUT_MAX, SIFT_COLK_GROUP, SIFT_PAGE_PAYLOAD, SiftColFillC, SiftColFirstUnitFn,
-    SiftConnStampC, SiftMemTrackerC, SiftSegHeaderDataC,
+    SiftColFillC, SiftColFirstUnitFn, SiftConnStampC, SiftMemTrackerC, SiftSegHeaderDataC,
 };
-use crate::f1::core::SiftCUnitViewC;
 use crate::f1::core::SiftColBatchC;
-use crate::f1::core::batch::SiftColRowC;
-use crate::f1::core::batch_copy::{sift_rs_cbatch_add_scoped_rows, sift_rs_cbatch_add_ver};
-use crate::f1::core::rowpack::{sift_colrow_pack, sift_colrow_unpack};
-use crate::f1::core::unit_read::sift_rs_cunit_row_keys;
-use crate::f1::lane::live::{
-    CSiftLiveBridge, live_byte_kept_rs, live_byte_rs, live_clear_rs, live_start,
-    seg_read_header_used_rs,
-};
-use crate::f1::lane::live_repair::{sift_rs_f1_live_audit, sift_rs_f1_live_repair};
-use crate::f1::order::sort::SortKeysC;
-use crate::f1::seg::seg_core::SiftSrRangeC;
-use crate::f1::seg::{DictLookC, SiftColSegmentC, SiftLiveAuditC, SiftLiveUnitC};
-use crate::f1::store::store_abi::dir_read_segs_rs;
-use crate::f1::store::store_ops::{CSiftDirSnapshot, dir_read_rs};
-use crate::flip1_bm25::SiftSegEntry;
-use crate::flip7_core_root::extent::SiftExtent;
-use crate::r3_col_ffi::compress::{sift_colz_available, sift_colz_decompress};
-use crate::r3_col_ffi::pg_prim::CpgCall;
-use crate::r3_core_ffi::pg_rs_call;
-use crate::r3_core_ffi::reader::{
-    sift_rs_r3_sr_get, sift_rs_r3_sr_init, sift_rs_r3_sr_read_ranges, sift_sr_point,
-    sift_sr_release, sift_sr_unlock,
-};
-use crate::r3_core_ffi::writer::{sift_rs_r3_sw_finish, sift_rs_r3_sw_write};
+use crate::f1::core::batch_copy::sift_rs_cbatch_add_scoped_rows;
+use crate::f1::seg::{DictLookC, SiftColSegmentC};
 use crate::r3_f2_pc_ffi::{CSiftFfiFrame, sift_ffi_frame_pop, sift_ffi_frame_push};
-use sift_abi::col::{SIFT_COLS_VAR, SIFT_COLTAG_UNKNOWN};
+use crate::sys::crt::pg_rs_call;
+use crate::sys::crt::writer::{sift_rs_r3_sw_finish, sift_rs_r3_sw_write};
+use crate::sys::root::extent::SiftExtent;
+use crate::table::col::dict::SiftCDictC;
+use crate::table::col::gorder::StringInfoDataC;
 
 pub(crate) const SIFT_LIVE_HDR_BYTES: u64 = 8;
 
@@ -63,7 +41,7 @@ unsafe extern "C" {
 
 #[inline]
 pub(crate) unsafe fn pg_prng_seed(state: *mut u64, seed: u64) {
-    let (_, mut q) = crate::f1_cpg_q!(b1_q, 33, p[0] = state.cast(), u[0] = seed);
+    let (_, q) = crate::f1_cpg_q!(b1_q, 33, p[0] = state.cast(), u[0] = seed);
 }
 
 #[inline]
@@ -186,7 +164,13 @@ pub unsafe extern "C" fn sift_rs_b1_cb_void(
             // SAFETY: `r3_unit_view_fill` calls `sift_rs_cseg_unit_fill`.
             unsafe {
                 seg_rs_call(a.cast(), |eb| {
-                    crate::f1::seg::seg_core_ffi::sift_rs_cseg_unit_fill(a.cast(), u0, u1, u2, eb)
+                    crate::f1::seg::seg_core_exports::sift_rs_cseg_unit_fill(
+                        a.cast(),
+                        u0,
+                        u1,
+                        u2,
+                        eb,
+                    )
                 });
             }
         }
@@ -220,7 +204,7 @@ pub unsafe extern "C" fn sift_rs_b1_cb_u64(
             // SAFETY: `r3_dict_load`.
             unsafe {
                 seg_rs_call(a.cast(), |eb| {
-                    crate::f1::seg::dict_ffi::sift_rs_dict_load(
+                    crate::f1::seg::dict_exports::sift_rs_dict_load(
                         a.cast_mut().cast(),
                         i0 as c_int,
                         b.cast_mut().cast(),
@@ -238,7 +222,7 @@ pub unsafe extern "C" fn sift_rs_b1_cb_u64(
             // SAFETY: zero live Drops across `pg_rs_call`.
             unsafe {
                 pg_rs_call(rel, |eb| {
-                    crate::f1::seg::dict_search_ffi::sift_rs_look_find(
+                    crate::f1::seg::dict_search_exports::sift_rs_look_find(
                         a.cast(),
                         b.cast(),
                         u0 as u32,
@@ -255,7 +239,7 @@ pub unsafe extern "C" fn sift_rs_b1_cb_u64(
             unsafe {
                 pg_rs_call(rel, |eb| {
                     if id == 2 {
-                        crate::f1::seg::dict_search_ffi::sift_rs_look_match(
+                        crate::f1::seg::dict_search_exports::sift_rs_look_match(
                             a.cast(),
                             i0 as c_int,
                             b.cast(),
@@ -265,7 +249,7 @@ pub unsafe extern "C" fn sift_rs_b1_cb_u64(
                             eb,
                         )
                     } else {
-                        crate::f1::seg::dict_search_ffi::sift_rs_look_match_blocks(
+                        crate::f1::seg::dict_search_exports::sift_rs_look_match_blocks(
                             a.cast(),
                             i0 as c_int,
                             b.cast(),
@@ -285,7 +269,7 @@ pub unsafe extern "C" fn sift_rs_b1_cb_u64(
             unsafe {
                 pg_rs_call(rel, |eb| {
                     if id == 4 {
-                        crate::f1::seg::dict_search_ffi::sift_rs_look_str(
+                        crate::f1::seg::dict_search_exports::sift_rs_look_str(
                             a.cast(),
                             u0 as u32,
                             c.cast(),
@@ -293,7 +277,7 @@ pub unsafe extern "C" fn sift_rs_b1_cb_u64(
                             eb,
                         )
                     } else {
-                        crate::f1::seg::dict_ffi::sift_rs_lazy_get(
+                        crate::f1::seg::dict_exports::sift_rs_lazy_get(
                             a,
                             u0 as u32,
                             c.cast(),
@@ -438,7 +422,7 @@ pub(crate) unsafe fn sift_r3_mem_rebase(
 #[inline]
 pub(crate) unsafe fn sift_r3_mem_pressure(t: *mut SiftMemTrackerC, exact: bool) -> c_int {
     // SAFETY: non-throwing Rust `sift_mem_pressure`.
-    unsafe { crate::r3_core_ffi::memtrack::sift_mem_pressure(t.cast(), exact) }
+    unsafe { crate::sys::crt::memtrack::sift_mem_pressure(t.cast(), exact) }
 }
 
 pub(crate) unsafe fn sift_r3_mem_assert_within(
@@ -454,12 +438,9 @@ pub(crate) unsafe fn sift_r3_sw_begin(
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let (st, c) = crate::f1_cpg_op!(b1_op, 39, err, i[0] = 0, p[0] = wt, u[0] = seg_gen);
-    if st == SiftStatus::Ok {
-        // SAFETY: valid out pointer.
-        unsafe { *out = c.u[0] as usize as *mut c_void };
-    }
-    st
+    let call = crate::f1_cpg_op!(b1_op, 39, err, i[0] = 0, p[0] = wt, u[0] = seg_gen);
+    // SAFETY: valid out pointer.
+    unsafe { cpg_out(call, out, |c| c.u[0] as usize as *mut c_void) }
 }
 
 #[inline]
@@ -511,7 +492,7 @@ pub(crate) unsafe fn sift_r3_live_write(
     npages_out: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let (st, mut c) = crate::f1_cpg_op!(
+    let (st, c) = crate::f1_cpg_op!(
         b1_op,
         40,
         err,
@@ -542,7 +523,7 @@ pub(crate) unsafe fn sift_r3_wt_write_seghdr(
     blk_out: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let (st, mut c) = crate::f1_cpg_op!(
+    let call = crate::f1_cpg_op!(
         b1_op,
         40,
         err,
@@ -554,11 +535,8 @@ pub(crate) unsafe fn sift_r3_wt_write_seghdr(
         u[0] = u64::from(n),
         u[1] = u64::from(extralen)
     );
-    if st == SiftStatus::Ok {
-        // SAFETY: valid out pointer.
-        unsafe { *blk_out = c.u[0] as u32 };
-    }
-    st
+    // SAFETY: valid out pointer.
+    unsafe { cpg_out(call, blk_out, |c| c.u[0] as u32) }
 }
 
 pub(crate) unsafe fn sift_r3_fill_batch(
@@ -601,7 +579,7 @@ pub(crate) unsafe fn sift_r3_fill_scope_journals(
     out: *mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let (st, mut c) = crate::f1_cpg_op!(
+    let call = crate::f1_cpg_op!(
         b1_op,
         41,
         err,
@@ -609,11 +587,8 @@ pub(crate) unsafe fn sift_r3_fill_scope_journals(
         i[1] = i64::from(scope),
         p[0] = fill.cast_mut().cast()
     );
-    if st == SiftStatus::Ok {
-        // SAFETY: valid out pointer.
-        unsafe { *out = c.u[0] as i64 as c_int };
-    }
-    st
+    // SAFETY: valid out pointer.
+    unsafe { cpg_out(call, out, |c| c.u[0] as i64 as c_int) }
 }
 
 pub(crate) unsafe fn sift_r3_fill_scope_stamp(
@@ -703,7 +678,7 @@ pub(crate) unsafe fn sift_r3_ord_first_unit(
     out: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let (st, mut c) = crate::f1_cpg_op!(
+    let call = crate::f1_cpg_op!(
         b1_op,
         31,
         err,
@@ -712,11 +687,8 @@ pub(crate) unsafe fn sift_r3_ord_first_unit(
         p[1] = seg.cast(),
         p[2] = lo.cast_mut().cast()
     );
-    if st == SiftStatus::Ok {
-        // SAFETY: valid out pointer.
-        unsafe { *out = c.u[0] as u32 };
-    }
-    st
+    // SAFETY: valid out pointer.
+    unsafe { cpg_out(call, out, |c| c.u[0] as u32) }
 }
 
 pub(crate) unsafe fn sift_r3_ord_unit_head(
@@ -747,7 +719,7 @@ pub(crate) unsafe fn sift_r3_ord_slice_bounds(
     out: *mut *mut crate::f1::order::BoundKeyC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let (st, mut c) = crate::f1_cpg_op!(
+    let (st, c) = crate::f1_cpg_op!(
         b1_op,
         31,
         err,
@@ -772,12 +744,9 @@ pub(crate) unsafe fn sift_r3_ord_index_cut(
     ncut_out: *mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let (st, c) = crate::f1_cpg_op!(b1_op, 32, err, p[0] = index, p[1] = cut_out.cast());
-    if st == SiftStatus::Ok {
-        // SAFETY: valid out pointer.
-        unsafe { *ncut_out = c.u[0] as c_int };
-    }
-    st
+    let call = crate::f1_cpg_op!(b1_op, 32, err, p[0] = index, p[1] = cut_out.cast());
+    // SAFETY: valid out pointer.
+    unsafe { cpg_out(call, ncut_out, |c| c.u[0] as c_int) }
 }
 
 pub(crate) use crate::f1::leaf::leaf_b1_seg::*;

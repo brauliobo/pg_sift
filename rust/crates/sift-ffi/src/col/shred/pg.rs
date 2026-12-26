@@ -8,11 +8,7 @@
 use crate::guard::host_try;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
-use sift_abi::pg::INT2OID;
-use sift_abi::pg::INT4OID;
-use sift_abi::pg::INT8OID;
-use sift_abi::pg::TEXTOID;
-use sift_abi::pg::VARCHAROID;
+use sift_abi::pg::{INT2OID, INT4OID, INT8OID, TEXTOID, VARCHAROID};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
@@ -76,8 +72,7 @@ pub(crate) use crate::col::shred::host::{
     sift_r3_numeric_out,
 };
 
-use crate::col::common::WJB_ELEM;
-use crate::col::common::WJB_KEY;
+use crate::col::common::{WJB_ELEM, WJB_KEY};
 /// Generous aligned scratch space for a PostgreSQL `JsonbValue` (actual sizeof is 24 bytes).
 const JBV_SCRATCH_WORDS: usize = 8;
 

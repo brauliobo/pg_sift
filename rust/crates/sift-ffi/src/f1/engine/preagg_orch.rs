@@ -21,9 +21,7 @@ const SF1P_AND: c_int = 4;
 const SF1P_OR: c_int = 5;
 const SF1P_CAL: c_int = 6;
 const SF1P_ANY: c_int = 3;
-use crate::f1::consts::SF1V_SOME;
-use crate::f1::consts::SIFT_SRC_MAX_MEAS;
-use crate::f1::consts::SIFT_SRC_MAX_RDIMS;
+use crate::f1::consts::{SF1V_SOME, SIFT_SRC_MAX_MEAS};
 
 /// C-ABI mirror of `AggAcc` (`src/agg/acc_type.h`, 32 bytes).
 #[repr(C)]
@@ -35,14 +33,7 @@ pub struct AggAccC {
     pub aux: i64,
 }
 
-/// C-ABI mirror of `SiftStrView` (`src/agg/vec.h`, 16 bytes).
-#[repr(C, align(16))]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct SiftStrViewC {
-    pub len: u32,
-    pub prefix: [u8; 4],
-    pub u: u64,
-}
+pub use crate::f1::abi::ws::SiftStrViewC;
 
 impl SiftStrViewC {
     /// Constructs a `SiftStrView` matching C's `sift_vstr_make`.
@@ -54,7 +45,7 @@ impl SiftStrViewC {
         let mut sv = Self {
             len,
             prefix: [0; 4],
-            u: 0,
+            u: [0; 8],
         };
         if len == 0 || ptr.is_null() {
             return sv;
@@ -69,9 +60,9 @@ impl SiftStrViewC {
             for i in 4..n {
                 tail[i - 4] = unsafe { *ptr.add(i) };
             }
-            sv.u = u64::from_ne_bytes(tail);
+            sv.u = tail;
         } else {
-            sv.u = ptr as usize as u64;
+            sv.u = (ptr as usize).to_ne_bytes();
         }
         sv
     }
@@ -155,50 +146,9 @@ fn i128_from_words(w: [u64; 2]) -> i128 {
     ((w[1] as i128) << 64) | (w[0] as u128 as i128)
 }
 
-/// C-ABI mirror of `SiftSrcHist` (`src/col/f1/src_exec.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftSrcHistC {
-    pub ngroups: u32,
-    pub has_null: bool,
-    pub _pad0: [u8; 3],
-    pub key: *const i64,
-    pub dict: *const SiftSrcDictHeadC,
-    pub count: *const u32,
-    pub nmeas: c_int,
-    pub meas: [c_int; SIFT_SRC_MAX_MEAS],
-    pub _pad1: u32,
-    pub nn: [*const u32; SIFT_SRC_MAX_MEAS],
-    pub sum: [*const i128; SIFT_SRC_MAX_MEAS],
-    pub sumf: [*const f64; SIFT_SRC_MAX_MEAS],
-    pub min: [*const i64; SIFT_SRC_MAX_MEAS],
-    pub max: [*const i64; SIFT_SRC_MAX_MEAS],
-    pub grain: c_int,
-    pub _pad2: u32,
-}
+pub use crate::f1::abi::ws::SiftSrcHistC;
 
-/// C-ABI mirror of `SiftSrcRollup` (`src/col/f1/src_exec.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftSrcRollupC {
-    pub ntuples: u32,
-    pub ndims: c_int,
-    pub dim: [c_int; SIFT_SRC_MAX_RDIMS],
-    pub key: [*const i64; SIFT_SRC_MAX_RDIMS],
-    pub isnull: [*const u8; SIFT_SRC_MAX_RDIMS],
-    pub dict: [*const SiftSrcDictHeadC; SIFT_SRC_MAX_RDIMS],
-    pub count: *const u32,
-    pub nmeas: c_int,
-    pub meas: [c_int; SIFT_SRC_MAX_MEAS],
-    pub _pad0: u32,
-    pub nn: [*const u32; SIFT_SRC_MAX_MEAS],
-    pub sum: [*const i128; SIFT_SRC_MAX_MEAS],
-    pub sumf: [*const f64; SIFT_SRC_MAX_MEAS],
-    pub min: [*const i64; SIFT_SRC_MAX_MEAS],
-    pub max: [*const i64; SIFT_SRC_MAX_MEAS],
-    pub minf: [*const f64; SIFT_SRC_MAX_MEAS],
-    pub maxf: [*const f64; SIFT_SRC_MAX_MEAS],
-}
+pub use crate::f1::abi::ws::SiftSrcRollupC;
 
 /// Host callbacks for PG `text*` unpack, `varstr_cmp`, and calendar test evaluation.
 #[repr(C)]
@@ -296,7 +246,7 @@ pub unsafe extern "C" fn sift_rs_f1_pred_passes(
         let code = key_r as usize;
         let off0 = unsafe { *d.off.add(code) };
         let off1 = unsafe { *d.off.add(code + 1) };
-        let val_p = unsafe { d.bytes.add(off0 as usize) };
+        let val_p = unsafe { d.bytes.cast::<u8>().add(off0 as usize) };
         let val_len = off1 - off0;
         if pr.kind == SF1P_ANY || pr.op == SF1O_EQ || pr.op == SF1O_NE {
             let n = pr.n.max(0) as usize;
@@ -388,20 +338,17 @@ pub unsafe extern "C" fn sift_rs_f1_rollup_kept(
             let values = SiftSrcHistC {
                 ngroups: rr.ntuples,
                 has_null: false,
-                _pad0: [0; 3],
                 key: rr.key[j],
                 dict: rr.dict[j],
                 count: ptr::null(),
                 nmeas: 0,
                 meas: [0; SIFT_SRC_MAX_MEAS],
-                _pad1: 0,
                 nn: [ptr::null(); SIFT_SRC_MAX_MEAS],
                 sum: [ptr::null(); SIFT_SRC_MAX_MEAS],
                 sumf: [ptr::null(); SIFT_SRC_MAX_MEAS],
                 min: [ptr::null(); SIFT_SRC_MAX_MEAS],
                 max: [ptr::null(); SIFT_SRC_MAX_MEAS],
                 grain: 0,
-                _pad2: 0,
             };
             unsafe { sift_rs_f1_pred_passes(pred.add(i), &values, t, cbs) }
         };
@@ -444,7 +391,7 @@ pub unsafe extern "C" fn sift_rs_f1_hist_merge_dist(
             let d = unsafe { &*hr.dict };
             let off0 = unsafe { *d.off.add(k as usize) };
             let off1 = unsafe { *d.off.add((k as usize) + 1) };
-            unsafe { put_str_cb(ctx, n, d.bytes.add(off0 as usize), off1 - off0) };
+            unsafe { put_str_cb(ctx, n, d.bytes.cast::<u8>().add(off0 as usize), off1 - off0) };
         } else {
             unsafe { put_i64_cb(ctx, n, k) };
         }
@@ -497,7 +444,7 @@ pub unsafe extern "C" fn sift_rs_eng_cube_group_acc(
         } else if g.linear {
             let m = g.slot as usize;
             let nn = i64::from(unsafe { *hr.nn[m].add(ru) });
-            let sum = unsafe { *hr.sum[m].add(ru) };
+            let sum = unsafe { *hr.sum[m].cast::<i128>().add(ru) };
             let lo = unsafe { *hr.min[m].add(ru) };
             let hi = unsafe { *hr.max[m].add(ru) };
             if !unsafe { sift_f1_line_acc(g.lin, nn, sum, lo, hi, o) } {
@@ -527,7 +474,7 @@ pub unsafe extern "C" fn sift_rs_eng_cube_group_acc(
                 let isum = if g.is_float {
                     0
                 } else {
-                    unsafe { *hr.sum[m].add(ru) }
+                    unsafe { *hr.sum[m].cast::<i128>().add(ru) }
                 };
                 let fsum = if g.is_float {
                     unsafe { *hr.sumf[m].add(ru) }
@@ -720,7 +667,8 @@ pub unsafe extern "C" fn sift_rs_eng_rollup_put(
             let vu = v as usize;
             let off0 = unsafe { *d.off.add(vu) };
             let off1 = unsafe { *d.off.add(vu + 1) };
-            let sv = unsafe { SiftStrViewC::make(d.bytes.add(off0 as usize), off1 - off0) };
+            let sv =
+                unsafe { SiftStrViewC::make(d.bytes.cast::<u8>().add(off0 as usize), off1 - off0) };
             let dst = unsafe { (*kdata.add(k)).cast::<SiftStrViewC>() };
             unsafe { *dst.add(ru) = sv };
         } else {

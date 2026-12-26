@@ -7,9 +7,6 @@ use core::ptr;
 
 use sift_host::SiftError;
 
-use crate::am_table_ffi::f1_dict::SiftColValueC;
-use crate::am_table_ffi::f1_dict_order::{sift_cstr_matches, sift_cstrs_contains};
-use crate::am_table_ffi::f1_dict_ser::sift_cdict_hash;
 use crate::f1::core::ctest::{
     SIFT_COLOP_CONTAINS, SIFT_COLOP_EQ, SIFT_COLOP_GE, SIFT_COLOP_GT, SIFT_COLOP_ICONTAINS,
     SIFT_COLOP_LE, SIFT_COLOP_LT, SIFT_COLOP_PREFIX, SIFT_COLOP_SUFFIX,
@@ -24,9 +21,12 @@ use crate::f1::seg::{
     BISECT_NOSTR, BISECT_STR, BisectSlotC, DICT_BLOCK, DICT_PARSE_COST, DICT_READ_COST,
     DICT_ZSTD_COST, DictLookC, SiftCBisectSlotsC, head_cached, seg_corrupt,
 };
-use crate::flip7_core_root::col_dictcache_api::{
+use crate::sys::root::col::dictcache_api::{
     sift_cseg_bisect, sift_cseg_bisect_slots, sift_cseg_dict_heavy, sift_cseg_dict_spent,
 };
+use crate::table::col::dict::SiftColValueC;
+use crate::table::col::dict_order::{sift_cstr_matches, sift_cstrs_contains};
+use crate::table::col::dict_ser::sift_cdict_hash;
 
 pub(super) const DICT_PARSE_AFTER: u32 = 32;
 pub(super) const HASH_WINDOW: u32 = 32;
@@ -573,4 +573,4 @@ pub(super) unsafe fn dict_places(
     }
 }
 
-pub use super::dict_search_ffi::*;
+pub use super::dict_search_exports::*;

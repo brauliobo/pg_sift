@@ -5,32 +5,28 @@ use core::ffi::{c_char, c_int, c_void};
 
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 
-use crate::am_table_ffi::col_api::{SiftArrImg, SiftColDef, SiftColSchema};
-use crate::am_table_ffi::f1_dict::{SiftColDictC, SiftColValueC};
 use crate::f1::core::SiftCZoneC;
 use crate::f1::core::ctest::{SiftCTestC, SiftColPredC};
 use crate::f1::core::misc_state::SiftKeyRangeC;
 use crate::f1::core::src_zone::{SiftColPruneC, SiftSrcPruneC, SiftSrcZoneTestsC};
-use crate::f1::core::store_card::{SiftSrcLayoutC, SiftSrcLeafC, SiftSrcStatsC};
+use crate::f1::core::store_card::SiftSrcLayoutC;
 use crate::f1::pagg::types::SiftCHistDimC;
+use crate::table::col::api::{SiftArrImg, SiftColDef, SiftColSchema};
+use crate::table::col::dict::{SiftColDictC, SiftColValueC};
 
-pub use crate::f1::consts::SIFT_COL_IDXPAD;
-pub use crate::f1::consts::SIFT_SRC_PAD;
+pub use crate::f1::consts::{SIFT_COL_IDXPAD, SIFT_SRC_PAD};
 pub const SIFT_NIMG_TEXT_MAX: usize = 147_458;
 pub const SIFT_COL_W128_TEXT: usize = 48;
 pub const SIFT_SRC_DICT_ENTRY: usize = 255;
-pub use crate::f1::consts::SIFT_SRC_MAX_MEAS;
-pub use crate::f1::consts::SIFT_SRC_MAX_RDIMS;
+pub use crate::f1::consts::{SIFT_SRC_MAX_MEAS, SIFT_SRC_MAX_RDIMS};
 pub const SIFT_SRC_MAX_BOUNDS: usize = 12;
 pub const SIFT_SRC_MAX_SETS: usize = 4;
-pub use crate::f1::consts::SIFT_PAGG_CAL;
-pub use crate::f1::consts::SIFT_SRC_CAL;
-pub use crate::f1::consts::SIFT_SRCZONE_MAX;
-pub const SIFT_CRUN_HEAD_MAX: usize = 32;
-pub use crate::f1::consts::SIFT_COLSRC_MAX_LEAVES;
+pub use crate::f1::consts::{
+    SIFT_COLSRC_MAX_LEAVES, SIFT_PAGG_CAL, SIFT_SRC_CAL, SIFT_SRCZONE_MAX,
+};
+pub(crate) use crate::table::col::runs::SIFT_CRUN_HEAD_MAX;
 
-pub const SIFT_VEC_PAD: usize = 64;
-pub const SIFT_VEC_ALIGN: usize = 64;
+pub use crate::abi::consts_shared::{SIFT_VEC_ALIGN, SIFT_VEC_PAD};
 pub use crate::f1::consts::SIFT_AGG_MAX_COLS;
 pub const SIFT_AGG_MAX_MASKS: usize = 16;
 pub use crate::f1::consts::SIFT_AGG_SCORE_ATTNO;
@@ -38,35 +34,21 @@ pub const SIFT_AGG_JLEAF_VATT: c_int = 16384;
 pub use crate::f1::consts::SIFT_F1_MAX_ELEM_COLS;
 pub const SIFT_F1_MAX_ELEM_ARRAYS: usize = 4;
 pub const SIFT_F1_MAX_TYPE_TESTS: usize = 8;
-pub const SIFT_STAR_MAX_DIMS: usize = 16;
-pub const SIFT_STAR_MAX_KEYS: usize = 8;
-pub const SSP_RANGE_LIST: c_int = 3;
+pub use crate::abi::consts_shared::{SIFT_STAR_MAX_DIMS, SIFT_STAR_MAX_KEYS, SSP_RANGE_LIST};
 
-pub use crate::abi::consts::SCV_CODE;
-pub use crate::abi::consts::SCV_I32;
-pub use crate::abi::consts::SCV_I64;
+pub use crate::abi::consts::{SCV_CODE, SCV_I32, SCV_I64};
 pub use crate::f1::consts::SCV_F64;
 
 pub use crate::f1::consts::SCL_SCALAR;
 pub const SCL_ARRAY: c_int = 1;
 pub const SCL_OBJECT: c_int = 2;
 
-pub use crate::f1::consts::SIFT_COLL_CODE;
-pub use crate::f1::consts::SIFT_COLL_F64;
-pub use crate::f1::consts::SIFT_COLL_I32;
-pub use crate::f1::consts::SIFT_COLL_I64;
+pub use crate::f1::consts::{SIFT_COLL_CODE, SIFT_COLL_F64, SIFT_COLL_I32, SIFT_COLL_I64};
 
-pub use sift_abi::col::SIFT_COLOP_EQ;
-pub use sift_abi::col::SIFT_COLOP_GE;
-pub use sift_abi::col::SIFT_COLOP_GT;
-pub use sift_abi::col::SIFT_COLOP_IN;
-pub use sift_abi::col::SIFT_COLOP_ISNULL;
-pub use sift_abi::col::SIFT_COLOP_LE;
-pub use sift_abi::col::SIFT_COLOP_LT;
-pub use sift_abi::col::SIFT_COLOP_NE;
-pub use sift_abi::col::SIFT_COLOP_NOTIN;
-pub use sift_abi::col::SIFT_COLOP_NOTNULL;
-pub use sift_abi::col::SIFT_COLOP_SHAPE;
+pub use sift_abi::col::{
+    SIFT_COLOP_EQ, SIFT_COLOP_GE, SIFT_COLOP_GT, SIFT_COLOP_IN, SIFT_COLOP_ISNULL, SIFT_COLOP_LE,
+    SIFT_COLOP_LT, SIFT_COLOP_NE, SIFT_COLOP_NOTIN, SIFT_COLOP_NOTNULL, SIFT_COLOP_SHAPE,
+};
 
 pub use crate::sys::root::col::abi::SIFT_COLW_NONE;
 pub const SIFT_COLW_ALL: c_int = 1;
@@ -82,37 +64,24 @@ pub const SIFT_COLW_ISNULL: c_int = 8;
 pub const SIFT_COLW_NOTNULL: c_int = 9;
 pub const SIFT_COLW_SHAPE_FIRST: c_int = 16;
 
-pub const SIFT_COL_ROUND_DOWN: c_int = 1;
-pub const SIFT_COL_ROUND_UP: c_int = 2;
+pub(crate) use crate::table::col_am::preds_core::{SIFT_COL_ROUND_DOWN, SIFT_COL_ROUND_UP};
 
 pub const SIFT_SRC_JT_NONE: u32 = 0x20;
 pub const SIFT_SRC_JT_ALL: u32 = 0x7F;
 pub use crate::f1::consts::SSN_ISNULL;
 
-pub use crate::f1::consts::SIFT_COLO_NOACL;
-pub use crate::f1::consts::SIFT_COLO_POINT_ROWS;
-pub use crate::f1::consts::SIFT_COLO_POINTS;
+pub use crate::f1::consts::{SIFT_COLO_NOACL, SIFT_COLO_POINT_ROWS, SIFT_COLO_POINTS};
 
 pub const SIFT_CAGG_LOOSE: u32 = 4;
-pub const SIFT_COLZ_NAN: u16 = 2;
-pub const SIFT_COLZ_CONST: u16 = 4;
-pub const SIFT_COLZ_OVERFLOW: u16 = 8;
-pub const SIFT_COLZ_INLINE: u16 = 16;
+pub use crate::f1::consts::{SIFT_COLZ_CONST, SIFT_COLZ_INLINE, SIFT_COLZ_NAN, SIFT_COLZ_OVERFLOW};
 
-pub use sift_abi::agg::SVEC_BOOL;
-pub use sift_abi::agg::SVEC_DATUM;
-pub use sift_abi::agg::SVEC_F64;
-pub use sift_abi::agg::SVEC_I32;
-pub use sift_abi::agg::SVEC_I64;
-pub use sift_abi::agg::SVEC_NUM64;
-pub use sift_abi::agg::SVEC_STRVIEW;
+pub use sift_abi::agg::{
+    SVEC_BOOL, SVEC_DATUM, SVEC_F64, SVEC_I32, SVEC_I64, SVEC_NUM64, SVEC_STRVIEW,
+};
 
-pub use sift_abi::agg::SAGG_C_BOOL;
-pub use sift_abi::agg::SAGG_C_DATUM;
-pub use sift_abi::agg::SAGG_C_F64;
-pub use sift_abi::agg::SAGG_C_I32;
-pub use sift_abi::agg::SAGG_C_I64;
-pub use sift_abi::agg::SAGG_C_TEXT;
+pub use sift_abi::agg::{
+    SAGG_C_BOOL, SAGG_C_DATUM, SAGG_C_F64, SAGG_C_I32, SAGG_C_I64, SAGG_C_TEXT,
+};
 
 pub const SAGG_JX_VALUE: c_int = 1;
 pub const SAGG_JX_RAISES: c_int = 2;
@@ -120,7 +89,7 @@ pub const SAGG_JX_INEXACT: c_int = 3;
 
 pub const SIFT_ARR_END: c_int = 0;
 pub const SIFT_ARR_NULL: c_int = 1;
-pub const SIFT_ARR_TEXT: u32 = 1;
+pub use crate::abi::consts_shared::SIFT_ARR_TEXT;
 pub const SIFT_ELEM_KIND_VALUE: i64 = 1;
 
 pub const SIFT_F1_JSON_VALUE: u8 = 1;
@@ -129,18 +98,13 @@ pub const SIFT_F1_JSON_PRESENT: u8 = 3;
 pub const SIFT_F1_JSON_HELD: u8 = 4;
 pub const SIFT_F1_JSON_NUM_MATCH: u8 = 5;
 
-pub const SIFT_FORMAT_MAJOR: c_int = 1;
-pub const COL_STRAT_JSONB_EXISTS: u16 = 30;
-pub const COL_STRAT_JSONB_TYPE: u16 = 32;
-pub const BT_EQUAL_STRATEGY: u16 = 3;
-pub const SK_ISNULL: c_int = 0x0001;
-pub const SK_SEARCHARRAY: c_int = 0x0020;
+pub use crate::abi::consts_shared::{BT_EQUAL_STRATEGY, SK_ISNULL};
+pub(crate) use crate::table::col_am::preds::{COL_STRAT_JSONB_EXISTS, COL_STRAT_JSONB_TYPE};
+pub use crate::table::common::SK_SEARCHARRAY;
 
 // Standard PostgreSQL OIDs
-pub use crate::f1::consts::CASHOID;
+pub(crate) use crate::f1::consts::CASHOID;
 
-pub const RELKIND_RELATION: c_char = b'r' as c_char;
-pub const RELKIND_MATVIEW: c_char = b'm' as c_char;
 pub const TYPTYPE_ENUM: c_char = b'e' as c_char;
 
 #[inline]
@@ -406,7 +370,7 @@ pub struct SiftSrcRollupC {
 }
 
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct SiftSrcRollupNeedMeasC {
     pub leaf: c_int,
     pub sums: bool,
@@ -414,7 +378,7 @@ pub struct SiftSrcRollupNeedMeasC {
 }
 
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct SiftSrcRollupNeedC {
     pub all: bool,
     pub ndims: c_int,
@@ -430,11 +394,7 @@ pub struct SiftCHeadEntC {
     pub addr: u64,
 }
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftCRunC {
-    pub raw: [u8; 20],
-}
+pub use crate::table::col::runs::SiftCRunC;
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -585,7 +545,7 @@ pub struct SiftF1ScanC {
 }
 
 #[repr(C, align(16))]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct SiftStrViewC {
     pub len: u32,
     pub prefix: [u8; 4],

@@ -12,8 +12,7 @@ use crate::f1::lane::lane::{
     sift_rs_f1_blocks_to_extents, sift_rs_f1_lane_blocks, sift_rs_f1_lane_flag_chains,
     sift_rs_f1_lane_refresh, sift_rs_f1_lane_seal_open, sift_rs_f1_lane_verify,
 };
-use crate::f1::store::types::CSiftExtent;
-use crate::f1::store::types::CSiftSegEntry;
+use crate::f1::store::types::{CSiftExtent, CSiftSegEntry};
 use crate::f1::tomb::abi::{
     CSiftTombEach, CSiftTombKeyWalk, CSiftTombLog, CSiftTombMemo, CSiftTombWalk,
 };
@@ -36,7 +35,7 @@ use crate::f1::tomb::verdict::{
     sift_rs_f1_tomb_deleted_blocks, sift_rs_f1_tomb_deleted_in, sift_rs_f1_tomb_deleted_offsets,
     sift_rs_f1_tomb_deletes, sift_rs_f1_tomb_verdict, sift_rs_f1_xid_state,
 };
-use crate::r3_core_ffi::pg_rs_call;
+use crate::sys::crt::pg_rs_call;
 
 /* ---- F1 Lane entrypoints ---- */
 

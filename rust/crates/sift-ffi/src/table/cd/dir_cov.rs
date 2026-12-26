@@ -12,11 +12,9 @@ use sift_abi::SIFT_RS_BLCKSZ;
 use sift_table_f2::col_delta::dir_cov::{self, CdCovItem, DIR_ENTRY_SIZE};
 
 use crate::c_host::sift_host_stringinfo_len;
-use crate::f1_dml::col_delta::CSiftCdCoverage;
 use crate::guard::{opt_slice, opt_slice_mut};
-pub use crate::table::cd::dir_cov_pg::CSiftCdCovHdr;
-pub use crate::table::cd::dir_cov_pg::CSiftColDeltaDirEntry;
-pub use crate::table::cd::dir_cov_pg::CSiftColDeltaDirHdr;
+pub use crate::table::cd::dir_cov_pg::{CSiftCdCovHdr, CSiftColDeltaDirEntry, CSiftColDeltaDirHdr};
+use crate::table::col_delta_abi::CSiftCdCoverage;
 use crate::table::host_helpers::{si_append, si_pad};
 
 /// C-ABI layout matching `SiftParCdViewHdr` (`src/table/f2/col_delta/dir_cov.h`, 16 bytes).

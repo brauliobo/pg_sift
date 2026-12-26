@@ -18,10 +18,10 @@ fn lock_active_read_dir(
     snap_out: &mut *mut CSiftDirSnapshot,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    crate::r3_core_ffi::st_try!(lock_page(index, SIFT_ACTIVE_LOCK_BLKNO, true, err));
+    crate::try_status!(lock_page(index, SIFT_ACTIVE_LOCK_BLKNO as u32, true, err));
     let st = dir_read_rs(index, true, ptr::null(), snap_out, err);
     if !st.is_ok() {
-        unlock_page(index, SIFT_ACTIVE_LOCK_BLKNO, true);
+        unlock_page(index, SIFT_ACTIVE_LOCK_BLKNO as u32, true);
     }
     st
 }
@@ -38,7 +38,7 @@ fn publish_wbuf_swap(
 ) -> SiftStatus {
     let st = new_wbuf_seg_rs(index, hdrsize, format, flags, &mut arg.fresh, err);
     if !st.is_ok() {
-        unlock_page(index, SIFT_ACTIVE_LOCK_BLKNO, true);
+        unlock_page(index, SIFT_ACTIVE_LOCK_BLKNO as u32, true);
         unsafe { sift_dir_free(snap) };
         return st;
     }
@@ -51,7 +51,7 @@ fn publish_wbuf_swap(
     };
     let st = dir_update_rs(index, &chg, err);
     if !st.is_ok() {
-        unlock_page(index, SIFT_ACTIVE_LOCK_BLKNO, true);
+        unlock_page(index, SIFT_ACTIVE_LOCK_BLKNO as u32, true);
         unsafe { sift_dir_free(snap) };
     }
     st
@@ -72,7 +72,7 @@ pub(crate) unsafe fn f1lt_seal_open_rs(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut snap = ptr::null_mut();
-    crate::r3_core_ffi::st_try!(lock_active_read_dir(index, &mut snap, err));
+    crate::try_status!(lock_active_read_dir(index, &mut snap, err));
     let mut sealed = CSiftSegEntry::default();
     let mut arg = LaneSwapArg {
         sealed: 0,
@@ -83,7 +83,7 @@ pub(crate) unsafe fn f1lt_seal_open_rs(
         let mut hdr = CSiftWbufHeaderData::default();
         let st = lane_read_header_rs(index, &act, &mut hdr, err);
         if !st.is_ok() {
-            unlock_page(index, SIFT_ACTIVE_LOCK_BLKNO, true);
+            unlock_page(index, SIFT_ACTIVE_LOCK_BLKNO as u32, true);
             // SAFETY: `snap` was allocated by `dir_read_rs`.
             unsafe { sift_dir_free(snap) };
             return st;
@@ -99,7 +99,7 @@ pub(crate) unsafe fn f1lt_seal_open_rs(
             a.p[2] = ptr::from_ref(&act).cast_mut().cast();
             let st = pg_op(12, &mut a, err);
             if !st.is_ok() {
-                unlock_page(index, SIFT_ACTIVE_LOCK_BLKNO, true);
+                unlock_page(index, SIFT_ACTIVE_LOCK_BLKNO as u32, true);
                 // SAFETY: `snap` was allocated by `dir_read_rs`.
                 unsafe { sift_dir_free(snap) };
                 return st;
@@ -112,12 +112,12 @@ pub(crate) unsafe fn f1lt_seal_open_rs(
             // SAFETY: `snap` is valid.
             let nsegs = unsafe { (*snap).nsegs };
             // SAFETY: `snap.meta` is valid `SiftMetaPageData`.
-            let cap = unsafe { crate::f1::store::store::sift_dir_cap((*snap).meta.as_ptr().cast()) }
-                as i32;
+            let cap =
+                unsafe { crate::f1::store::store::sift_dir_cap((*snap).meta.as_ptr().cast()) };
             if nsegs < cap {
                 sealed = act;
                 arg.sealed = act.generation;
-                crate::r3_core_ffi::st_try!(publish_wbuf_swap(
+                crate::try_status!(publish_wbuf_swap(
                     index,
                     snap,
                     hdrsize,
@@ -146,7 +146,7 @@ pub(crate) unsafe fn f1lt_seal_open_rs(
             }
         }
     }
-    unlock_page(index, SIFT_ACTIVE_LOCK_BLKNO, true);
+    unlock_page(index, SIFT_ACTIVE_LOCK_BLKNO as u32, true);
     if arg.sealed != 0 {
         let st = f1lt_flag_chains_rs(index, &sealed, false, err);
         if !st.is_ok() {
@@ -184,9 +184,9 @@ pub(crate) unsafe fn f1lt_lane_refresh_rs(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     loop {
-        crate::r3_core_ffi::st_try!(check_interrupts(err));
+        crate::try_status!(check_interrupts(err));
         let mut snap = ptr::null_mut();
-        crate::r3_core_ffi::st_try!(dir_read_rs(index, true, ptr::null(), &mut snap, err));
+        crate::try_status!(dir_read_rs(index, true, ptr::null(), &mut snap, err));
         // SAFETY: `snap` is valid.
         let (nsegs, meta_hash, has_layout) = unsafe {
             let s = &*snap;
@@ -239,13 +239,12 @@ pub(crate) unsafe fn f1lt_lane_refresh_rs(
         unsafe { sift_dir_free(snap) };
 
         let mut s2 = ptr::null_mut();
-        crate::r3_core_ffi::st_try!(lock_active_read_dir(index, &mut s2, err));
+        crate::try_status!(lock_active_read_dir(index, &mut s2, err));
         let mut room = true;
         if find_kind(s2, SiftSegKind::WbufOpen as u8).is_none() {
             // SAFETY: `s2` is valid.
             let n2 = unsafe { (*s2).nsegs };
-            let cap2 =
-                unsafe { crate::f1::store::store::sift_dir_cap((*s2).meta.as_ptr().cast()) } as i32;
+            let cap2 = unsafe { crate::f1::store::store::sift_dir_cap((*s2).meta.as_ptr().cast()) };
             room = n2 < cap2;
             if room {
                 let mut a = LaneSwapArg {
@@ -253,7 +252,7 @@ pub(crate) unsafe fn f1lt_lane_refresh_rs(
                     fresh: CSiftSegEntry::default(),
                     hash,
                 };
-                crate::r3_core_ffi::st_try!(publish_wbuf_swap(
+                crate::try_status!(publish_wbuf_swap(
                     index,
                     s2,
                     hdrsize,
@@ -265,7 +264,7 @@ pub(crate) unsafe fn f1lt_lane_refresh_rs(
                 ));
             }
         }
-        unlock_page(index, SIFT_ACTIVE_LOCK_BLKNO, true);
+        unlock_page(index, SIFT_ACTIVE_LOCK_BLKNO as u32, true);
         // SAFETY: `s2` is valid.
         unsafe { sift_dir_free(s2) };
         if !room {
@@ -273,10 +272,10 @@ pub(crate) unsafe fn f1lt_lane_refresh_rs(
             ma.n[0] = 6;
             ma.p[0] = make_room.cast_mut();
             ma.p[1] = index;
-            crate::r3_core_ffi::st_try!(pg_op(12, &mut ma, err));
+            crate::try_status!(pg_op(12, &mut ma, err));
             if !ma.b[0] {
                 let mut s3 = ptr::null_mut();
-                crate::r3_core_ffi::st_try!(dir_read_rs(index, true, ptr::null(), &mut s3, err));
+                crate::try_status!(dir_read_rs(index, true, ptr::null(), &mut s3, err));
                 let why = last_failure_str(s3);
                 // SAFETY: `s3` is valid.
                 let n3 = unsafe { (*s3).nsegs };
@@ -320,7 +319,7 @@ pub(crate) fn open_tail_page(buf: i32, generation: u64) -> bool {
                 .unwrap_or([0; 8]),
         );
         let flags = (*lane_head_ptr(info.page)).flags;
-        u32::from(ptype) == SIFT_PT_WBUFDATA
+        u32::from(ptype) == SIFT_PT_WBUFDATA as u32
             && pgen == generation
             && (flags & SIFT_WBUFPAGE_SEALED) == 0
     }
@@ -404,7 +403,7 @@ pub(crate) unsafe fn lane_lock_tail_rs(
                 if nx == INVALID_BLOCK_NUMBER {
                     break;
                 }
-                crate::r3_core_ffi::st_try!(read_buf_op(
+                crate::try_status!(read_buf_op(
                     index, nx, 4, buf, 0, &mut buf, &mut page, &mut cond, err
                 ));
             }
@@ -435,8 +434,7 @@ unsafe fn alloc_lane_page_and_hdr(
     err: *mut SiftErrBuf,
 ) -> Result<(i32, i32, bool), SiftStatus> {
     let mut nb = INVALID_BUFFER;
-    let st =
-        unsafe { sift_rs_f1_alloc_page(index, SIFT_PT_WBUFDATA as u16, generation, &mut nb, err) };
+    let st = unsafe { sift_rs_f1_alloc_page(index, SIFT_PT_WBUFDATA, generation, &mut nb, err) };
     if !st.is_ok() {
         return Err(st);
     }

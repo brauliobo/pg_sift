@@ -29,8 +29,7 @@ use crate::f1::track::{
     sift_r3_trk_xid_state, xid_is_normal,
 };
 
-use crate::abi::consts::ACCESS_EXCLUSIVE_LOCK;
-use crate::abi::consts::ACCESS_SHARE_LOCK;
+use crate::abi::consts::{ACCESS_EXCLUSIVE_LOCK, ACCESS_SHARE_LOCK};
 use crate::col::track::hear::SHARE_ROW_EXCLUSIVE_LOCK;
 
 const TRACK_MEMO_N: usize = 8;
@@ -152,7 +151,7 @@ fn log_needs_rebaseline(chan: &SiftTombChanC, witness: [u32; 2]) -> Result<bool,
             // SAFETY: pure commit log lookup via host hook.
             unsafe { sift_r3_trk_xid_state(chan.base_xid, &mut xst, eb) }
         })?;
-        if xst == SIFT_XID_ABORTED {
+        if xst == SIFT_XID_ABORTED as i32 {
             return Ok(true);
         }
     }

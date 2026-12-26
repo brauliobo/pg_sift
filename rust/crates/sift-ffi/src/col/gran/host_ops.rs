@@ -58,7 +58,7 @@ pub unsafe fn sift_r3_gp_fsst_read_table(
         return SiftStatus::Ok;
     }
     let mut p = ptr::null_mut();
-    let st = unsafe {
+    crate::try_status!(unsafe {
         crate::col::pg_prim::sift_cpg_palloc(
             cx.cast(),
             core::mem::size_of::<crate::codec::SiftFsst>(),
@@ -66,10 +66,7 @@ pub unsafe fn sift_r3_gp_fsst_read_table(
             &mut p,
             err,
         )
-    };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    });
     unsafe {
         ptr::copy_nonoverlapping(tmp.as_ptr(), p.cast::<crate::codec::SiftFsst>(), 1);
         *out_fsst = p;

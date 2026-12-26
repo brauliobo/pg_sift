@@ -5,8 +5,7 @@ use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use core::sync::atomic::{AtomicU64, Ordering};
-use sift_maint::tomb_ops::SNAPSHOT_DIRTY;
-use sift_maint::tomb_ops::SNAPSHOT_SELF;
+use sift_maint::tomb_ops::{SNAPSHOT_DIRTY, SNAPSHOT_SELF};
 
 use sift_abi::ffi::CItemPointerData;
 use sift_host::SiftError;
@@ -49,9 +48,9 @@ use crate::f1::tomb::entry::{
 use crate::f1::tomb::runtime::sift_tomb_has_hot;
 use crate::guard::host_try;
 use crate::pg::externs::XidInMVCCSnapshot;
-use crate::r3_core_ffi::errctx_extlock::{sift_errctx_pop, sift_errctx_push};
-use crate::r3_tbl2_ffi::tbl_leaf::{Q_REL_OID, heap_freetuple, tbl_q};
-use crate::r3_tbl2_ffi::{R3_ERR_INTERNAL, pg_alloc_in, raise_pg_err};
+use crate::sys::crt::errctx_extlock::{sift_errctx_pop, sift_errctx_push};
+use crate::table::common::{R3_ERR_INTERNAL, pg_alloc_in, raise_pg_err};
+use crate::table::f2::leaf::{Q_REL_OID, heap_freetuple, tbl_q};
 
 const SIFT_TBL_DEL_NONE: c_int = 0;
 
@@ -170,7 +169,7 @@ pub(crate) fn scan_io_impl(
                     let m = seg_map_rs(map, seg);
                     let blk = wbuf_page_rs(rel, m, pi)?;
                     let copy: *mut u8 = unsafe { rd_at(ctx, scan_off::scan(scan_off::SCAN_COPY)) };
-                    if read_wbuf_page_copy_rs(rel, blk, seg.gen_id, copy)? {
+                    if read_wbuf_page_copy_rs(rel, blk, seg.generation, copy)? {
                         let nr: u16 = unsafe { rd_at(copy.cast(), SIFT_PAGE_DATA_OFFSET + 4) };
                         let curv = (seg.vbase + u64::from(pi)) as u32;
                         unsafe {
@@ -218,7 +217,7 @@ pub(crate) fn scan_io_impl(
             let copy: *const u8 = unsafe { rd_at(ctx, scan_off::scan(scan_off::SCAN_COPY)) };
             let cur: *const CSiftTblScanSeg =
                 unsafe { rd_at(ctx, scan_off::scan(scan_off::SCAN_CUR)) };
-            let cur_gen = unsafe { (*cur).gen_id };
+            let cur_gen = unsafe { (*cur).generation };
             let rec = unsafe { sift_tbl_page_rec(copy, cur_gen, io.u1) }.cast::<CSiftTblRec>();
             unsafe { wr_at(ctx, scan_off::scan(scan_off::SCAN_REC), rec) };
             if !rec.is_null() {
@@ -545,7 +544,7 @@ pub(crate) fn scan_io_impl(
             let copy: *const u8 = unsafe { rd_at(ctx, scan_off::scan(scan_off::SCAN_COPY)) };
             let cur: *const CSiftTblScanSeg =
                 unsafe { rd_at(ctx, scan_off::scan(scan_off::SCAN_CUR)) };
-            let cur_gen = unsafe { (*cur).gen_id };
+            let cur_gen = unsafe { (*cur).generation };
             let rec = unsafe { sift_tbl_page_rec(copy, cur_gen, io.u1) }.cast::<CSiftTblRec>();
             if !rec.is_null() {
                 let tid = CItemPointerData::new(io.u0, io.u1 as u16);

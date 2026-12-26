@@ -40,7 +40,7 @@ pub(crate) use crate::f2d_storage_ffi::f2_journal_ffi::prims::{
     SIFT_CONN_NO_JOURNAL, SIFT_CONN_OK,
 };
 pub(crate) use crate::f2e_f2agg_ffi::preagg_core_ffi::abi::{ACCESS_SHARE_LOCK, NO_LOCK};
-pub(crate) use crate::r3_core_ffi::meta_peek::SIFT_FMT_KNOWN;
+pub(crate) use crate::sys::crt::meta_peek::SIFT_FMT_KNOWN;
 pub(crate) use crate::sys::maint::{EXCLUSIVE_LOCK, ROW_EXCLUSIVE_LOCK, SIFT_FORMAT_MAJOR};
 pub(crate) use crate::table::common::SIFT_META_QUARANTINED;
 pub(crate) use crate::table::lock::esc::SHARE_LOCK;
@@ -157,10 +157,7 @@ pub(crate) unsafe fn sift_r3_cache_stats_init(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut rsi = ptr::null_mut();
-    let st = unsafe { sift_cpg_srf_init(fcinfo, &mut rsi, err) };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    crate::try_status!(unsafe { sift_cpg_srf_init(fcinfo, &mut rsi, err) });
     let mut c = CpgCall::default();
     c.p[0] = fcinfo;
     unsafe { cm_op(2, &mut c, err) }
@@ -174,7 +171,7 @@ pub(crate) unsafe fn sift_r3_cache_kind_next(
 ) -> SiftStatus {
     unsafe { *found_out = false };
     let mut ev = 0u64;
-    let k = unsafe { crate::r3_core_ffi::cachebudget_evict::sift_cache_kind_at(idx, &mut ev) };
+    let k = unsafe { crate::sys::crt::cachebudget_evict::sift_cache_kind_at(idx, &mut ev) };
     if !k.is_null() {
         let kr = unsafe { &*k };
         let (counted, hits, misses) = if !kr.counts.is_null() {
@@ -197,7 +194,7 @@ pub(crate) unsafe fn sift_r3_cache_kind_next(
             (*row_out).sized = sized;
             (*row_out).bytes_used = bytes_used;
             (*row_out).bytes_budget =
-                crate::r3_core_ffi::cachebudget_evict::sift_cache_limit_bytes() as u64;
+                crate::sys::crt::cachebudget_evict::sift_cache_limit_bytes() as u64;
             (*row_out).standby = false;
             (*row_out).standby_bypassed = 0;
         }
@@ -214,15 +211,9 @@ pub(crate) unsafe fn sift_r3_cache_stats_put(
     // ReturnSetInfo is fcinfo->resultinfo; fetch via srf_put helper by reading it through srf_init?
     // Actually sift_cpg_srf_put expects rsi = ((FunctionCallInfo)fcinfo)->resultinfo; grab via cstr_to_text + op.
     let mut s_scope = 0usize;
-    let st = unsafe { crate::col::pg_prim::cstr_to_text_z(r.scope, &mut s_scope, err) };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    crate::try_status!(unsafe { crate::col::pg_prim::cstr_to_text_z(r.scope, &mut s_scope, err) });
     let mut s_name = 0usize;
-    let st = unsafe { crate::col::pg_prim::cstr_to_text_z(r.name, &mut s_name, err) };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    crate::try_status!(unsafe { crate::col::pg_prim::cstr_to_text_z(r.name, &mut s_name, err) });
     let vals: [usize; 8] = [
         s_scope,
         s_name,
@@ -275,19 +266,15 @@ pub(crate) unsafe fn sift_r3_shm_put_row(
         false,
         reason.is_null(),
     ];
-    let st = unsafe { crate::col::pg_prim::cstr_to_text_z(name, &mut vals[0], err) };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    crate::try_status!(unsafe { crate::col::pg_prim::cstr_to_text_z(name, &mut vals[0], err) });
     if has_size {
         vals[2] = size as usize;
     }
     vals[6] = shared as usize;
     if !reason.is_null() {
-        let st = unsafe { crate::col::pg_prim::cstr_to_text_z(reason, &mut vals[7], err) };
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        crate::try_status!(unsafe {
+            crate::col::pg_prim::cstr_to_text_z(reason, &mut vals[7], err)
+        });
     }
     let mut c = CpgCall::default();
     c.p[0] = fcinfo;
@@ -304,19 +291,10 @@ pub(crate) unsafe fn sift_r3_proj_filter_served_pg(
 ) -> SiftStatus {
     unsafe { *out = false };
     let (mut h_oid, mut i_oid) = (0u32, 0u32);
-    let st = unsafe { sift_cpg_rel_must_exist(heap_oid, &mut h_oid, err) };
-    if st != SiftStatus::Ok {
-        return st;
-    }
-    let st = unsafe { sift_cpg_rel_must_exist(index_oid, &mut i_oid, err) };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    crate::try_status!(unsafe { sift_cpg_rel_must_exist(heap_oid, &mut h_oid, err) });
+    crate::try_status!(unsafe { sift_cpg_rel_must_exist(index_oid, &mut i_oid, err) });
     let (mut heap, mut idx) = (ptr::null_mut(), ptr::null_mut());
-    let st = unsafe { sift_cpg_rel_open(h_oid, ACCESS_SHARE_LOCK, &mut heap, err) };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    crate::try_status!(unsafe { sift_cpg_rel_open(h_oid, ACCESS_SHARE_LOCK, &mut heap, err) });
     let st = unsafe { sift_cpg_rel_open(i_oid, ACCESS_SHARE_LOCK, &mut idx, err) };
     if st != SiftStatus::Ok {
         unsafe { sift_cpg_rel_close(heap, ACCESS_SHARE_LOCK) };
@@ -411,10 +389,7 @@ pub(crate) unsafe fn sift_r3_ix_att_pos_pg(
     for i in 0..natts {
         if unsafe { *keys.add(i) } == att {
             let mut c = CpgCall::default().p(0, ix).i(0, (i + 1) as i64);
-            let st = unsafe { cm_op(9, &mut c, err) };
-            if st != SiftStatus::Ok {
-                return st;
-            }
+            crate::try_status!(unsafe { cm_op(9, &mut c, err) });
             if c.b[0] {
                 unsafe { *out = (i + 1) as c_int };
             }
@@ -570,10 +545,7 @@ pub(crate) unsafe fn sift_r3_col_format1_only_try(
 ) -> SiftStatus {
     let hoid = unsafe { cm_rel_info(index) }.u[1] as u32;
     let mut heap = ptr::null_mut();
-    let st = unsafe { sift_cpg_table_open(hoid, ACCESS_SHARE_LOCK, &mut heap, err) };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    crate::try_status!(unsafe { sift_cpg_table_open(hoid, ACCESS_SHARE_LOCK, &mut heap, err) });
     let st = unsafe {
         crate::table::col_am::conn::sift_rs_conn_route_format1(heap, index, out_only, err)
     };

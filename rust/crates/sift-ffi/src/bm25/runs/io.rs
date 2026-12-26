@@ -1,7 +1,6 @@
 //! Buffered and LZ4-framed sorted run I/O, varint/zigzag codecs, and fan-in sizing.
 
 use crate::bm25::status::status_ok;
-use crate::st_try;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -348,12 +347,12 @@ pub unsafe extern "C" fn sift_rs_r3_io_init_write(
             run_ref.resident_limit = r3_runs_limit_resident(run_ref.resident_limit);
         }
         let mut sp: *mut c_void = ptr::null_mut();
-        st_try!(r3_runs_open_write(run, &raw mut sp, err));
+        crate::try_status!(r3_runs_open_write(run, &raw mut sp, err));
         io_ref.spool = sp;
         let cap = IO_BUF.min(BLCKSZ.max(budget / 16));
         io_ref.cap = cap as c_int;
         let mut buf: *mut c_void = ptr::null_mut();
-        st_try!(r3_host_alloc(
+        crate::try_status!(r3_host_alloc(
             ptr::null_mut(),
             cap,
             false,

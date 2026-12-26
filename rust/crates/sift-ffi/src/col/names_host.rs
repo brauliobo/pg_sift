@@ -28,13 +28,13 @@ use crate::col::pg_prim::{
     sift_cpg_mcxt_create, sift_cpg_mcxt_switch,
 };
 use crate::col::suggest_walk::sift_rs_suggest_walk_doc;
+use crate::f1::conn::decl::{sift_conn_parse, sift_conn_specs_free};
 use crate::flip3_f2_storage::shred_spec_ffi::sift_rs_shred_spec_parse;
-use crate::r3_core_ffi::col_names_orch_ffi::{
+use crate::r3_f2_pc_ffi::pg_rs_call_out;
+use crate::sys::crt::col_names_orch::{
     CConnItem, CListLookupItem, CScopeItem, CScopeRel, sift_rs_names_rewrite_connect,
     sift_rs_names_rewrite_list_lookup, sift_rs_names_rewrite_pairs, sift_rs_names_rewrite_scope,
 };
-use crate::r3_f1_bm_ffi::conn::decl::{sift_conn_parse, sift_conn_specs_free};
-use crate::r3_f2_pc_ffi::pg_rs_call_out;
 use crate::sys::root::col::names::{
     sift_rs_names_before_clear, sift_rs_names_is_following, sift_rs_names_set_following,
     sift_rs_names_splice_expr,
@@ -444,16 +444,13 @@ pub(crate) unsafe extern "C" fn sift_cpg_names_op(
                 return st;
             }
             let mut qname = ptr::null_mut();
-            let st = unsafe {
+            crate::try_status!(unsafe {
                 sift_r3_proj_source_qualname(
                     crate::col::am::host_a::sift_cpg_rel_oid(idx),
                     &mut qname,
                     eb,
                 )
-            };
-            if st != SiftStatus::Ok {
-                return st;
-            }
+            });
             let iname = unsafe { cstr_lossy(sift_cpg_rel_name(idx)) };
             let from = unsafe { cstr_lossy(c.p[1].cast()) };
             let to = unsafe { cstr_lossy(c.p[2].cast()) };
@@ -473,7 +470,7 @@ pub(crate) unsafe extern "C" fn sift_cpg_names_op(
             }
         }
         15 if c.i[0] == 4 => unsafe {
-            crate::r3_f1_ct_ffi::ks_rel::sift_rs_ks_follow_names(c.u[0] as u32, eb)
+            crate::f1::ks::rel::sift_rs_ks_follow_names(c.u[0] as u32, eb)
         },
         _ => unsafe { nm_op(op, c, eb) },
     }
@@ -491,10 +488,7 @@ pub(crate) unsafe fn rewrite_expr_try(
     let mut c = CpgCall::default()
         .p(0, text as *mut c_void)
         .p(1, from as *mut c_void);
-    let st = unsafe { nm_op(20, &mut c, eb) };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    crate::try_status!(unsafe { nm_op(20, &mut c, eb) });
     unsafe {
         *out = sift_rs_names_splice_expr(
             c.p[2].cast(),
@@ -639,25 +633,13 @@ pub(crate) unsafe fn names_sql_dispatch(
                 }
             }
             let (mut from, mut to) = (ptr::null_mut(), ptr::null_mut());
-            let st = unsafe { sift_cpg_arg_cstr(fcinfo, 1, &mut from, eb) };
-            if st != SiftStatus::Ok {
-                return st;
-            }
-            let st = unsafe { sift_cpg_arg_cstr(fcinfo, 2, &mut to, eb) };
-            if st != SiftStatus::Ok {
-                return st;
-            }
+            crate::try_status!(unsafe { sift_cpg_arg_cstr(fcinfo, 1, &mut from, eb) });
+            crate::try_status!(unsafe { sift_cpg_arg_cstr(fcinfo, 2, &mut to, eb) });
             if id == 43 {
                 let mut s0 = ptr::null_mut();
-                let st = unsafe { sift_cpg_arg_cstr(fcinfo, 0, &mut s0, eb) };
-                if st != SiftStatus::Ok {
-                    return st;
-                }
+                crate::try_status!(unsafe { sift_cpg_arg_cstr(fcinfo, 0, &mut s0, eb) });
                 let mut res = ptr::null_mut();
-                let st = unsafe { rewrite_expr_try(s0, from, to, &mut res, eb) };
-                if st != SiftStatus::Ok {
-                    return st;
-                }
+                crate::try_status!(unsafe { rewrite_expr_try(s0, from, to, &mut res, eb) });
                 return unsafe { crate::col::pg_prim::cstr_to_text_z(res, out, eb) };
             }
             let mut c = CpgCall::default()
@@ -691,10 +673,7 @@ pub(crate) unsafe fn names_sql_dispatch(
                 ptr::null_mut(),
             );
             for (i, dst) in [(0, &mut opt), (1, &mut val), (2, &mut from), (3, &mut to)] {
-                let st = unsafe { sift_cpg_arg_cstr(fcinfo, i, dst, eb) };
-                if st != SiftStatus::Ok {
-                    return st;
-                }
+                crate::try_status!(unsafe { sift_cpg_arg_cstr(fcinfo, i, dst, eb) });
             }
             let written = unsafe { sift_names_list_option(opt, val, from, to) };
             let res = if !written.is_null() { written } else { val };
@@ -722,10 +701,7 @@ pub(crate) unsafe fn names_sql_dispatch(
                 return st;
             }
             let mut col = ptr::null_mut();
-            let st = unsafe { sift_cpg_arg_cstr(fcinfo, 1, &mut col, eb) };
-            if st != SiftStatus::Ok {
-                return st;
-            }
+            crate::try_status!(unsafe { sift_cpg_arg_cstr(fcinfo, 1, &mut col, eb) });
             if !(1..=100_000).contains(&sample) {
                 return unsafe {
                     sift_r3_raise_err_try(
@@ -738,10 +714,9 @@ pub(crate) unsafe fn names_sql_dispatch(
                 };
             }
             let mut rel = ptr::null_mut();
-            let st = unsafe { sift_cpg_table_open(relid, ACCESS_SHARE_LOCK, &mut rel, eb) };
-            if st != SiftStatus::Ok {
-                return st;
-            }
+            crate::try_status!(unsafe {
+                sift_cpg_table_open(relid, ACCESS_SHARE_LOCK, &mut rel, eb)
+            });
             let rk = unsafe { sift_cpg_rel_kind(rel) } as u8;
             if rk != b'r' && rk != b'm' {
                 let rn = unsafe { cstr_lossy(sift_cpg_rel_name(rel)) };

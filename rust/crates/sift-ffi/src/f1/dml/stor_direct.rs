@@ -28,10 +28,10 @@ use crate::f1::scan::source::ops::{
     sift_col_drop_batches, sift_rs_col_add_batches, sift_rs_col_begin_zones, sift_rs_col_close,
     sift_rs_col_next, sift_rs_col_open_table, sift_rs_col_sel_all,
 };
-use crate::f1::seg::maint_ffi::{sift_rs_cseg_bulkdelete, sift_rs_cseg_decode_unit};
+use crate::f1::seg::maint_exports::{sift_rs_cseg_bulkdelete, sift_rs_cseg_decode_unit};
 use crate::f1::seg::maint_verify::sift_rs_cseg_verify;
 use crate::f1::seg::pagg::{sift_rs_cseg_cube, sift_rs_cseg_preagg_bytes};
-use crate::f1::seg::seg_core_ffi::{
+use crate::f1::seg::seg_core_exports::{
     sift_rs_cseg_close, sift_rs_cseg_live, sift_rs_cseg_live_rows, sift_rs_cseg_open,
     sift_rs_cseg_page_rows, sift_rs_cseg_unit_keys,
 };
@@ -51,11 +51,11 @@ use crate::f1::store_ops::sel::{
 use crate::f1::track::track::sift_rs_col_track_rechain;
 use crate::guard::host_try;
 use crate::pg::mcxt::mcxt_current;
-use crate::r3_core_ffi::errctx_extlock::{sift_rs_r3_check_step, sift_rs_r3_extension_lock};
-use crate::r3_core_ffi::meta_peek::sift_rs_r3_meta_resolve_major;
-use crate::r3_tbl2_ffi::col_am_lock::sift_rs_col_prepare_connect;
-use crate::r3_tbl2_ffi::pg_alloc_in;
-use crate::r3_tbl2_ffi::tbl_leaf::{OP_DERIVED, OP_SYSCAT, SiftTblLeafArgs};
+use crate::sys::crt::errctx_extlock::{sift_rs_r3_check_step, sift_rs_r3_extension_lock};
+use crate::sys::crt::meta_peek::sift_rs_r3_meta_resolve_major;
+use crate::table::col_am::lock::sift_rs_col_prepare_connect;
+use crate::table::common::pg_alloc_in;
+use crate::table::f2::leaf::{OP_DERIVED, OP_SYSCAT, SiftTblLeafArgs};
 
 pub(crate) fn direct_stor_op(op: u32, a: &mut SiftTblLeafArgs) -> Option<Result<(), SiftError>> {
     unsafe {

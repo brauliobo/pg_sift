@@ -7,11 +7,13 @@ use core::ptr;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
+use crate::bm25::SiftSegEntry;
 use crate::bm25::host::{
     host_in_temp_mcxt, r3_host_alloc, r3_host_mcxt_create, r3_host_mcxt_current,
     r3_host_mcxt_delete, r3_host_mcxt_switch, r3_host_pfree, r3_host_spool_budget,
     r3_host_spool_close,
 };
+use crate::bm25::query_api::check_r3;
 use crate::bm25::runs::io::io_varint_rs;
 use crate::bm25::runs::{
     CMergeOut, CRunReader, CSiftRun, CSiftSpoolRef, CSiftTermCut, sift_merge_fanin,
@@ -25,9 +27,7 @@ use crate::bm25::seg_api::{
 use crate::bm25::writer::{
     CSiftSegmentWriter, sift_segw_spool, sift_segw_track, sift_segw_use_arena,
 };
-use crate::bm25_engine::query_api::check_r3;
-use crate::flip1_bm25::SiftSegEntry;
-use crate::tbc_rest_ffi::bm25_runs::{
+use crate::sys::shm::bm25_runs::{
     sift_rs_merge_term_bytes, sift_rs_run_file_fmt, sift_rs_runs_note_term, sift_rs_seg_postings,
 };
 
@@ -211,16 +211,13 @@ pub(crate) unsafe fn run_open_write_status(
         let mut sp: *mut c_void = ptr::null_mut();
         if !(*run).fileset.is_null() {
             let name = fmt_run_file_stack((*run).worker, (*run).id);
-            let st = r3_host_spool_shared_named(
+            crate::try_status!(r3_host_spool_shared_named(
                 (*run).arena,
                 (*run).fileset,
                 name.as_ptr().cast(),
                 &mut sp,
                 eb,
-            );
-            if st != SiftStatus::Ok {
-                return st;
-            }
+            ));
             r3_host_spool_limit_resident(sp, (*run).resident_limit);
         } else {
             let old = r3_host_mcxt_switch(r3_host_chunk_mcxt(run.cast()));
@@ -258,17 +255,14 @@ pub(crate) unsafe fn run_open_read_status(
     unsafe {
         if (*run).spool.is_null() {
             let name = fmt_run_file_stack((*run).worker, (*run).id);
-            let st = r3_host_spool_open(
+            crate::try_status!(r3_host_spool_open(
                 (*run).arena,
                 (*run).fileset,
                 name.as_ptr().cast(),
                 (*run).storage,
                 &raw mut (*run).spool,
                 eb,
-            );
-            if st != SiftStatus::Ok {
-                return st;
-            }
+            ));
         }
         *out = (*run).spool;
         SiftStatus::Ok
@@ -329,16 +323,13 @@ unsafe fn merge_to_run_status(
     unsafe {
         let out = run_new_home(r3_host_mcxt_current(), home, (**runs).nfields);
         let mut cxt: *mut c_void = ptr::null_mut();
-        let st0 = r3_host_mcxt_create(
+        crate::try_status!(r3_host_mcxt_create(
             r3_host_mcxt_current(),
             c"sift run merge".as_ptr(),
             true,
             &mut cxt,
             eb,
-        );
-        if st0 != SiftStatus::Ok {
-            return st0;
-        }
+        ));
         let old = r3_host_mcxt_switch(cxt);
         let res = (|| -> SiftStatus {
             let mut mo = MaybeUninit::<CMergeOut>::zeroed().assume_init();
@@ -346,11 +337,8 @@ unsafe fn merge_to_run_status(
             mo.home = home.cast();
             let mut positions = false;
             let mut rd: *mut CRunReader = ptr::null_mut();
-            let st1 = sift_rs_r3_io_init_write(&raw mut mo.io, out, budget, eb);
-            if st1 != SiftStatus::Ok {
-                return st1;
-            }
-            let st2 = sift_rs_r3_runs_open_readers(
+            crate::try_status!(sift_rs_r3_io_init_write(&raw mut mo.io, out, budget, eb));
+            crate::try_status!(sift_rs_r3_runs_open_readers(
                 runs,
                 nruns,
                 budget,
@@ -358,10 +346,7 @@ unsafe fn merge_to_run_status(
                 &raw mut (*out).ndocs,
                 &mut rd,
                 eb,
-            );
-            if st2 != SiftStatus::Ok {
-                return st2;
-            }
+            ));
             if let Err(s) = io_varint_rs(&mut mo.io, (*out).ndocs, eb) {
                 return s;
             }
@@ -374,28 +359,21 @@ unsafe fn merge_to_run_status(
             if let Err(s) = io_varint_rs(&mut mo.io, u64::from((*rd).attr_layout), eb) {
                 return s;
             }
-            let st3 = sift_rs_r3_runs_merge_readers(rd, nruns, positions, &mut mo, eb);
-            if st3 != SiftStatus::Ok {
-                return st3;
-            }
+            crate::try_status!(sift_rs_r3_runs_merge_readers(
+                rd, nruns, positions, &mut mo, eb
+            ));
             (*home).merge_done += (*out).ndocs;
             if let Some(cb) = (*home).progress
                 && (*home).merge_total > 0
             {
-                let stp = r3_runs_report_progress(
+                crate::try_status!(r3_runs_report_progress(
                     cb,
                     (*home).merge_done.min((*home).merge_total),
                     (*home).merge_total,
                     eb,
-                );
-                if stp != SiftStatus::Ok {
-                    return stp;
-                }
+                ));
             }
-            let st4 = sift_rs_r3_run_finish(out, &raw mut mo.io, eb);
-            if st4 != SiftStatus::Ok {
-                return st4;
-            }
+            crate::try_status!(sift_rs_r3_run_finish(out, &raw mut mo.io, eb));
             let nf = (*rd).nf as usize;
             let out_fdl = out.add(1).cast::<u64>();
             for i in 0..(nruns as usize) {
@@ -493,7 +471,7 @@ pub unsafe extern "C" fn sift_shrink_work(
         for i in 0..(nruns as usize) {
             *docs.add(i) = (**runs.add(i)).ndocs;
         }
-        let work = crate::tbc_rest_ffi::bm25_runs::sift_rs_shrink_work_docs(
+        let work = crate::sys::shm::bm25_runs::sift_rs_shrink_work_docs(
             docs,
             nruns,
             target,
@@ -645,10 +623,9 @@ pub unsafe extern "C" fn sift_runs_write_tracked(
                 return st1;
             }
             sift_segw_spool(mo.sw.cast(), sift_merge_term_bytes(budget));
-            let st2 = sift_rs_r3_runs_merge_readers(rd, nruns, positions, &mut mo, &mut eb);
-            if st2 != SiftStatus::Ok {
-                return st2;
-            }
+            crate::try_status!(sift_rs_r3_runs_merge_readers(
+                rd, nruns, positions, &mut mo, &mut eb
+            ));
             sift_segw_finish(mo.sw.cast(), entry);
             for i in 0..(nruns as usize) {
                 run_close_local(*runs.add(i));

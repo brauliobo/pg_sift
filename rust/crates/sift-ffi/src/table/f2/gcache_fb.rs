@@ -11,7 +11,7 @@ use sift_table_am::gcache::FrameCacheKey;
 use crate::c_host::sift_host_free;
 use crate::ffi_guard;
 use crate::guard::host_try;
-use crate::r3_core_ffi::cachebudget_evict::{sift_cache_limit_bytes, sift_cache_tick};
+use crate::sys::crt::cachebudget_evict::{sift_cache_limit_bytes, sift_cache_tick};
 use crate::table::f2::gcache::{
     BKey, CStrCell, FKey, GC, HostBSlot, HostFSlot, SIFT_CELL_F8, SIFT_CELL_STR, SiftF2FrameRs,
     drop_b_slot, drop_f_slot, drop_g_slot, sift_cache_commit, sift_r3_gc_b_init, sift_r3_gc_b_key,

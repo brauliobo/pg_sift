@@ -11,7 +11,12 @@ use std::ffi::CString;
 use sift_abi::HostMemCtx;
 use sift_host::SiftError;
 
-use crate::am_table_ffi::col_api::SiftColSchema;
+use crate::bm25::SiftSegEntry;
+use crate::col::pg_prim::{
+    CpgCall, sift_cpg_arg_bool, sift_cpg_arg_oid, sift_cpg_cstr_to_text, sift_cpg_mcxt_current,
+    sift_cpg_mcxt_switch, sift_cpg_pfree, sift_cpg_srf_init, sift_cpg_tuple_form_datum,
+    sift_host_pg_mcxt_delete,
+};
 use crate::f1::abi::bm::SIFT_SEG_IMMUTABLE;
 use crate::f1::core::SiftColBatchC;
 use crate::f1::core::order_bound::sift_colk_unit_rows;
@@ -45,23 +50,15 @@ use crate::f1::wbuf::stream::{
     SiftCWbufStreamC, sift_cwbuf_stream_batches, sift_cwbuf_stream_kinds_exact,
     sift_cwbuf_stream_rows, sift_rs_cwbuf_stream_collect, sift_rs_cwbuf_stream_next,
 };
-use crate::flip1_bm25::SiftSegEntry;
 use crate::guard::host_try;
-use crate::r3_col_ffi::pg_prim::{
-    CpgCall, sift_cpg_arg_bool, sift_cpg_arg_oid, sift_cpg_cstr_to_text, sift_cpg_mcxt_current,
-    sift_cpg_mcxt_switch, sift_cpg_pfree, sift_cpg_srf_init, sift_cpg_tuple_form_datum,
-    sift_host_pg_mcxt_delete,
-};
+use crate::table::col::api::SiftColSchema;
 
 static WORKER_WORKED: AtomicBool = AtomicBool::new(false);
 
-use crate::abi::consts::SIFT_DIR_POLICY_MAX;
-use crate::abi::consts::SIFT_STEP_DONE;
+use crate::abi::consts::{SIFT_DIR_POLICY_MAX, SIFT_STEP_DONE};
 use crate::bm25::pg_b::maint::SIFT_STEP_FAILED;
-use crate::f1::consts::SIFT_SEG_ROOTS;
-use crate::f1::consts::SIFT_SEG_XPENDING;
-use crate::f1::consts::SIFT_STEP_IDLE;
-const SIFT_SHRINK_OPEN: i64 = 0;
+use crate::f1::consts::{SIFT_SEG_ROOTS, SIFT_SEG_XPENDING, SIFT_STEP_IDLE};
+use crate::sys::csys::sql_api::SIFT_SHRINK_OPEN;
 
 #[inline]
 fn cstr_datum(s: *const c_char) -> Result<usize, SiftError> {
@@ -375,7 +372,7 @@ pub(crate) fn maint_sql_impl(which: c_int, fcinfo: *mut c_void) -> Result<usize,
                 let blocked_code = dc.i[3];
                 let last_shrink = dc.i[4];
                 let vals: [usize; 2] = [cstr_datum(blocked_name)?, last_shrink as usize];
-                let nulls: [bool; 2] = [blocked_code == SIFT_SHRINK_OPEN, last_shrink == 0];
+                let nulls: [bool; 2] = [blocked_code == SIFT_SHRINK_OPEN as i64, last_shrink == 0];
                 form_row(fcinfo, &vals, &nulls)
             })();
             let _ = close_rel(index, false);
@@ -601,7 +598,7 @@ fn promote_write_impl(
     p: &PromotePrepC,
     imm: &[SiftSegEntry],
 ) -> Result<(u64, c_int, u64), SiftError> {
-    const SIFT_COL_FORMAT_TAGS: c_int = 4;
+    use crate::f1::consts::SIFT_COL_FORMAT_TAGS;
     let mut fmt = sift_col_format_minor.load(Ordering::Relaxed);
     let nbr = unsafe { sift_cwbuf_stream_rows(p.st) };
     let nb = unsafe { sift_cwbuf_stream_batches(p.st) };

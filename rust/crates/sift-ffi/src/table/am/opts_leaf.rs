@@ -15,11 +15,11 @@ use sift_host::SiftError;
 use sift_scope_plan::decl::parse_scope_option_strict;
 
 use crate::col::f2::kll::{sift_rs_f2_kll_columns, sift_rs_f2_kll_validate};
+use crate::f1::conn::decl::sift_conn_parse;
 use crate::f2_derived_compact_ffi::compact_epoch::sift_epoch_parse;
 use crate::f2_storage::store::store_open_impl;
 use crate::f2c_preagg_derived_ffi::preagg_decl::{SiftPreaggDecl, sift_preagg_decl_parse};
 use crate::f2d_storage_ffi::abi_structs::CSiftF2Store;
-use crate::r3_f1_bm_ffi::conn::decl::sift_conn_parse;
 use crate::r3_f2as_ffi::store_schema_ops::sift_f2_attr_lossless_str;
 use crate::table::am::am_leaf::{opt_invalidate_rs, read_option_rows_rs, sift_cat_oid_rs};
 use crate::table::am::col_opts::sift_skip_index_syntax;
@@ -45,10 +45,10 @@ use crate::table::row::cost_opts::{
     sift_tbl_f2_option_names,
 };
 
-const SIFT_TBLOPT_N: usize = 17;
+pub(crate) const SIFT_TBLOPT_N: usize = 17;
 const SIFT_TBL_F2_OPTIONS: usize = 13;
-const ACCESS_SHARE_LOCK: i64 = 1;
-const ROW_EXCL_LOCK: i64 = 3;
+use crate::abi::consts::ACCESS_SHARE_LOCK;
+pub(crate) const ROW_EXCL_LOCK: i64 = 3;
 const GUC_UNIT_KB: i64 = 1;
 const GUC_UNIT_MB: i64 = 2;
 
@@ -160,7 +160,7 @@ fn parse_real_rs(v: *const c_char) -> Result<(bool, f64), SiftError> {
     Ok((a.u[0] != 0, f64::from_bits(a.u[1])))
 }
 
-const RELATION_RELATION_ID: u64 = 1259;
+use crate::abi::consts::RELATION_RELATION_ID;
 const ACL_ANY_READ_WRITE: u64 =
     (1 << 0) | (1 << 1) | (1 << 2) | (1 << 3) | (1 << 4) | (1 << 5) | (1 << 6);
 
@@ -172,7 +172,7 @@ pub(crate) fn opt_rel_open(
     if let Some(fn_name) = write_fn {
         let _ = tbl_call(OP_CHECK_REQ, &[fn_name.cast_mut().cast()], &[], &[1])?;
         let id = syscat(18, &[], &[u64::from(relid)], 0, 0)?;
-        if syscat(15, &[], &[id, RELATION_RELATION_ID], 0, 0)? == 0 {
+        if syscat(15, &[], &[id, RELATION_RELATION_ID as u64], 0, 0)? == 0 {
             let rk = syscat(1, &[], &[u64::from(relid)], 0, 0)?;
             let _ = tbl_call(OP_CHECK_REQ, &[], &[u64::from(relid), rk], &[4, 2])?;
         }
@@ -180,7 +180,14 @@ pub(crate) fn opt_rel_open(
     let id = syscat(18, &[], &[u64::from(relid)], 0, 0)?;
     let rel = syscat_ptr(35, &[], &[id], lock)?;
     let _ = tbl_call(OP_CHECK_REQ, &[rel], &[], &[2])?;
-    if write_fn.is_some() && syscat(15, &[], &[u64::from(relid), RELATION_RELATION_ID], 0, 0)? == 0
+    if write_fn.is_some()
+        && syscat(
+            15,
+            &[],
+            &[u64::from(relid), RELATION_RELATION_ID as u64],
+            0,
+            0,
+        )? == 0
     {
         let rk = syscat(1, &[], &[u64::from(relid)], 0, 0)?;
         let rname = tbl_q_cstr(Q_REL_NAME, rel, ptr::null(), 0);
@@ -538,7 +545,7 @@ pub(crate) fn opts_op_impl(op: c_int, io: &mut COptsOp) -> Result<(), SiftError>
             let _ = syscat(40, &[rel], &[], 0, 0)?;
         }
         17 => {
-            let (rel, has_known, _) = opt_rel_open(io.u32_0, None, ACCESS_SHARE_LOCK)?;
+            let (rel, has_known, _) = opt_rel_open(io.u32_0, None, ACCESS_SHARE_LOCK as i64)?;
             io.i0 = 0;
             let res: Result<(), SiftError> = (|| {
                 let ops = syscat_ptr(22, &[rel], &[], 0)?;
@@ -570,7 +577,7 @@ pub(crate) fn opts_op_impl(op: c_int, io: &mut COptsOp) -> Result<(), SiftError>
                 }
                 Ok(())
             })();
-            let _ = syscat(40, &[rel], &[], ACCESS_SHARE_LOCK, 0);
+            let _ = syscat(40, &[rel], &[], ACCESS_SHARE_LOCK as i64, 0);
             res?;
         }
         _ => {}

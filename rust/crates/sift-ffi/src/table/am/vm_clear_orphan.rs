@@ -5,22 +5,21 @@ use core::cell::RefCell;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use core::sync::atomic::{AtomicU32, Ordering};
-use sift_f2_wire::caps::SIFT_META_FLAG_VM_ORPHANS;
-use sift_f2_wire::caps::SIFT_ROCOMPAT_TABLE_VM;
+use sift_f2_wire::caps::{SIFT_META_FLAG_VM_ORPHANS, SIFT_ROCOMPAT_TABLE_VM};
 
 use sift_host::SiftError;
 use sift_shm::RelFileLocator;
 use sift_table_f2::vm::state::{VmClearTracker, vm_counts_stored, vm_merge_ranges, vm_orphan_hash};
 
 use crate::guard::{host_try, opt_slice_mut};
-use crate::r3_core_ffi::CFullTransactionId;
+use crate::sys::crt::CFullTransactionId;
+use crate::sys::shm::shm_tid::sift_shm_tid_vm_changes;
 use crate::table::am::vm_recycle::CSiftVmClearRange;
 use crate::table::common::{
     R3_ERR_OBJ_NOT_PREREQ, cstr_str, raise_pg_err, tbl_pg_val, tbl_pg_void,
 };
 use crate::table::f2::cache_util::{sift_rs_f2_vm_clear_pages, sift_rs_f2_vm_clear_stripes};
 use crate::table::f2::dml::sift_tbl_tid_written;
-use crate::tbc_rest_ffi::shm_tid::sift_shm_tid_vm_changes;
 
 const SIFT_VM_LOCK_SLOTS: u32 = 32;
 

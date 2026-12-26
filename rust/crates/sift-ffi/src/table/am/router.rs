@@ -17,15 +17,15 @@ use crate::table::f2::leaf::{
     tbl_call, tbl_q_cstr,
 };
 
+use crate::abi::consts::ACCESS_SHARE_LOCK;
 #[allow(unused_imports)]
 use crate::abi::consts::SIFT_FORMAT2_MAJOR;
-const ACCESS_SHARE_LOCK: i64 = 1;
 const ACCESS_EXCL_LOCK: i64 = 8;
 #[allow(unused_imports)]
 use crate::abi::consts::ACL_MAINTAIN;
-const SIFT_FMT_EMPTY: u64 = 0;
+use crate::abi::consts::SIFT_FMT_EMPTY;
 
-use crate::r3_core_ffi::meta_peek::sift_new_relation_format_major;
+use crate::sys::crt::meta_peek::sift_new_relation_format_major;
 
 unsafe extern "C" {
     static sift_tbl_f1_ops: c_void;
@@ -187,7 +187,7 @@ pub unsafe extern "C" fn sift_tbl_open_verifiable(relid: u32) -> *mut c_void {
         tbl_pg_ptr(ptr::null_mut(), || {
             let id = syscat(18, &[], &[u64::from(relid)], 0, 0)?;
             let _ = tbl_call(OP_CHECK_REQ, &[], &[id, ACL_MAINTAIN], &[0])?;
-            let r = syscat_ptr(36, &[], &[u64::from(relid)], ACCESS_SHARE_LOCK)?;
+            let r = syscat_ptr(36, &[], &[u64::from(relid)], ACCESS_SHARE_LOCK as i64)?;
             let _ = tbl_call(OP_CHECK_REQ, &[r], &[], &[2])?;
             let _ = tbl_call(OP_CHECK_REQ, &[], &[u64::from(relid), ACL_MAINTAIN], &[0])?;
             Ok(r)
@@ -206,13 +206,13 @@ pub unsafe extern "C" fn sift_tbl_check(ck: *mut c_void, relid: u32) {
         tbl_pg_void(ptr::null_mut(), || {
             let r = syscat_ptr(34, &[], &[u64::from(relid)], 0)?;
             let st = syscat(20, &[r], &[], 0, 0)?;
-            let res = if st != SIFT_FMT_EMPTY {
+            let res = if st != SIFT_FMT_EMPTY as u64 {
                 let ops = syscat_ptr(22, &[r], &[], 0)?;
                 tbl_call(OP_OPS_CALL, &[ops, ck, r], &[], &[6]).map(|_| ())
             } else {
                 Ok(())
             };
-            let _ = syscat(41, &[r], &[], ACCESS_SHARE_LOCK, 0);
+            let _ = syscat(41, &[r], &[], ACCESS_SHARE_LOCK as i64, 0);
             res
         })
     };

@@ -14,10 +14,9 @@ use sift_keystore::run_ops::{
 };
 use sift_keystore::view::RunKey;
 
-use crate::f1::common::corrupt_other_err;
-use crate::f1::common::err_from_buf;
 use crate::f1::common::pg_alloc_u8 as pg_alloc;
 use crate::f1::common::pg_free;
+use crate::f1::common::{corrupt_other_err, err_from_buf};
 use crate::f1::ks::view::{
     KS_VISIT_REFRESH_RUNS, KS_VISIT_WORD_CODES, RsKeyStore, sift_rs_ks_view_drop,
 };
@@ -56,13 +55,13 @@ pub(crate) unsafe fn sift_cdict_str(
     len_out: *mut u32,
 ) -> *const c_char {
     // SAFETY: caller upholds `sift_cdict_str` pointer contract.
-    unsafe { crate::am_table_ffi::f1_dict_order::sift_cdict_str(dict.cast(), code, len_out) }
+    unsafe { crate::table::col::dict_order::sift_cdict_str(dict.cast(), code, len_out) }
 }
 
 #[inline]
 pub(crate) unsafe fn sift_cdict_find_ordered(dict: *mut c_void, s: *const c_char, len: u32) -> i64 {
     // SAFETY: caller upholds `sift_cdict_find_ordered` pointer contract.
-    unsafe { crate::am_table_ffi::f1_dict_order::sift_cdict_find_ordered(dict.cast(), s, len) }
+    unsafe { crate::table::col::dict_order::sift_cdict_find_ordered(dict.cast(), s, len) }
 }
 
 fn sift_cache_room(bytes: usize) -> bool {
@@ -70,17 +69,17 @@ fn sift_cache_room(bytes: usize) -> bool {
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: `ok` and `eb` are valid stack locals.
     let st = unsafe {
-        crate::r3_core_ffi::cachebudget_evict::sift_rs_r3_cache_room(bytes, &mut ok, &mut eb)
+        crate::sys::crt::cachebudget_evict::sift_rs_r3_cache_room(bytes, &mut ok, &mut eb)
     };
     st == SiftStatus::Ok && ok
 }
 
-use crate::r3_col_ffi::ks_host::{
+use crate::col::ks_host::{
     sift_ks_cache_resync_commit, sift_ks_close_rel_try, sift_ks_dir_read_try,
     sift_ks_member_hash_bits, sift_ks_open_rel_try, sift_ks_own_view, sift_ks_read_run_try,
     sift_ks_rel_info, sift_ks_rel_uninitialized_try, sift_ks_repalloc_try,
 };
-pub(crate) use crate::r3_col_ffi::ks_host::{sift_ks_cdict_info, sift_ks_dir_free, sift_ks_visit};
+pub(crate) use crate::col::ks_host::{sift_ks_cdict_info, sift_ks_dir_free, sift_ks_visit};
 
 use crate::pg::externs::sift_host_pg_mcxt_delete;
 

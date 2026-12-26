@@ -4,20 +4,18 @@
 use crate::guard::opt_slice;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_abi::HostMemCtx;
 
-use crate::am_table_ffi::f1_dict::SiftColValueC;
-use crate::am_table_ffi::host_helpers::host_alloc;
 use crate::f1::core::ctest::{
     SIFT_COLOP_GE, SIFT_COLOP_IN, SIFT_COLOP_ISNULL, SIFT_COLOP_LE, SIFT_COLOP_NOTNULL,
     SiftColPredC,
 };
+use crate::table::col::dict::SiftColValueC;
+use crate::table::host_helpers::host_alloc;
 
-const SIFT_SRCZONE_MAX: usize = 256;
-const SSN_ISNULL: c_int = 1;
+use crate::f1::consts::{SIFT_SRCZONE_MAX, SSN_ISNULL};
 
 /// C-ABI mirror of `SiftColPrune` in `src/col/api/source.h`.
 #[repr(C)]

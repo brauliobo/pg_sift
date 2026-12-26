@@ -7,6 +7,7 @@ use sift_bm25::SIFT_MAX_FIELDS;
 use sift_bm25::build_plan::{admit_range_writers, runs_score_ref_avgdl, stitch_leader_budget};
 use sift_host::SiftError;
 
+use crate::bm25::SiftSegEntry;
 use crate::bm25::pg_a::build::{BuildCtx, build_unique_partition};
 use crate::bm25::pg_a::build_runs::progress_segment_cb;
 use crate::bm25::pg_a::host_a::{bm25a_phase_visit, bm25a_testing_knob};
@@ -19,7 +20,6 @@ use crate::bm25::pg_a::host_b::{
     bm25a_ranges_write_one_try,
 };
 use crate::bm25::pg_a::pg_call;
-use crate::flip1_bm25::SiftSegEntry;
 use crate::guard::host_try;
 
 use crate::abi::consts::SIFT_MEM_MIN_MAINT_BYTES;

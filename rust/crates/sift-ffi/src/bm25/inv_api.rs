@@ -6,8 +6,6 @@ use core::ptr;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
-use crate::bm25::SiftSegEntry;
-use crate::bm25::SiftTermFreq;
 #[cfg(feature = "host-pg")]
 use crate::bm25::host::r3_host_pfree;
 use crate::bm25::host::{
@@ -41,6 +39,7 @@ use crate::bm25::writer::{
     sift_rs_r3_segw_begin, sift_rs_r3_segw_begin_term, sift_rs_r3_segw_captured_attrs,
     sift_rs_r3_segw_end_term, sift_rs_r3_segw_fields, sift_rs_r3_segw_finish, sift_segw_track,
 };
+use crate::bm25::{SiftSegEntry, SiftTermFreq};
 
 const POOL_MAX_BLOCKS: u32 = 60_000;
 #[cfg(not(feature = "host-embed"))]
@@ -80,7 +79,7 @@ fn tid_to_key(tid: *const CItemPointerData) -> u64 {
 fn seg_postings_for(budget: usize) -> u64 {
     // SAFETY: reads testing knob and delegates to Rust sizing logic.
     let knob = unsafe { r3_host_seg_postings_knob() };
-    crate::tbc_rest_ffi::bm25_runs::sift_rs_seg_postings(budget, knob)
+    crate::sys::shm::bm25_runs::sift_rs_seg_postings(budget, knob)
 }
 
 unsafe extern "C" fn ib_drop_void(p: *mut c_void) {
@@ -126,10 +125,13 @@ unsafe extern "C" fn inv_segw_begin_term_cb(
     let mut pw: *mut c_void = ptr::null_mut();
     // SAFETY: direct Rust-to-Rust call into segment writer.
     unsafe {
-        let st = sift_rs_r3_segw_begin_term((*b).sw, term.cast::<u8>(), len, &mut pw, eb);
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        crate::try_status!(sift_rs_r3_segw_begin_term(
+            (*b).sw,
+            term.cast::<u8>(),
+            len,
+            &mut pw,
+            eb
+        ));
         (*(*b).bt).pw = pw;
         (*(*b).bt).n = 0;
         (*(*b).bt).haspos = haspos;
@@ -152,7 +154,7 @@ unsafe extern "C" fn inv_segw_put_postings_cb(
     let mut off: usize = 0;
     for i in 0..(n.max(0) as usize) {
         // SAFETY: direct Rust-to-Rust call into `batch_put`.
-        let st = unsafe {
+        crate::try_status!(unsafe {
             let rec = if pos.is_null() {
                 ptr::null()
             } else {
@@ -165,10 +167,7 @@ unsafe extern "C" fn inv_segw_put_postings_cb(
                 off += rlen as usize;
             }
             st
-        };
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        });
     }
     SiftStatus::Ok
 }
@@ -177,10 +176,7 @@ unsafe extern "C" fn inv_segw_end_term_cb(ctx: *mut c_void, eb: *mut SiftErrBuf)
     let b = ctx.cast::<CSiftInvBuf>();
     // SAFETY: flushes batch and ends term directly in Rust.
     unsafe {
-        let st = sift_rs_r3_batch_flush((*b).bt, eb);
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        crate::try_status!(sift_rs_r3_batch_flush((*b).bt, eb));
         sift_rs_r3_segw_end_term((*b).sw, eb)
     }
 }
@@ -549,7 +545,7 @@ unsafe fn inv_write_tracked_inner(
 ) -> SiftStatus {
     let mut cxt: *mut c_void = ptr::null_mut();
     // SAFETY: creates temporary memory context under `b->parent`.
-    let st = unsafe {
+    crate::try_status!(unsafe {
         r3_host_mcxt_create(
             (*b).parent,
             c"sift segment write".as_ptr(),
@@ -557,10 +553,7 @@ unsafe fn inv_write_tracked_inner(
             &mut cxt,
             eb,
         )
-    };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    });
     // SAFETY: switches into `cxt` and restores + deletes on every exit path.
     let old = unsafe { r3_host_mcxt_switch(cxt) };
     // SAFETY: writes buffered inverted data into a new segment inside `cxt`.

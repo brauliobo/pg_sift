@@ -3,19 +3,14 @@
 
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
-use core::ptr;
-use core::slice;
-use sift_abi::col::SIFT_COLS_F4;
-use sift_abi::col::SIFT_COLS_F8;
+use core::{ptr, slice};
+use sift_abi::col::{SIFT_COLS_F4, SIFT_COLS_F8};
 
 use sift_abi::HostMemCtx;
 use sift_f1_store::enc::{
     SIFT_COL_FORMAT_CALENDAR, SIFT_COL_FORMAT_MEASLEN, SIFT_COL_FORMAT_MINMAX, SIFT_COL_FORMAT_ROWS,
 };
 
-use crate::am_table_ffi::col_api::SiftColSchema;
-use crate::am_table_ffi::f1_runs::SiftCPaggColC;
-use crate::am_table_ffi::host_helpers::{host_alloc, si_append};
 use crate::f1::core::wide::SiftW128C;
 use crate::f1::pagg::build::{build_cube_vecs, build_excepts_vecs};
 use crate::f1::pagg::read::{decode_cube_owned, need_meas_idx, read_dir};
@@ -25,6 +20,9 @@ use crate::f1::pagg::types::{
     SIFT_PAGG_ROLLUP_TUPLES, SIFT_PAGG_ROWS_CELLS, SiftCHistDimC, SiftCPaggRollupC, SiftCPaggSpecC,
     SiftCRollupC, SiftCRollupNeedC,
 };
+use crate::table::col::api::SiftColSchema;
+use crate::table::col::runs::SiftCPaggColC;
+use crate::table::host_helpers::{host_alloc, si_append};
 
 struct OwnedRollupHead {
     list: i32,

@@ -175,7 +175,7 @@ unsafe fn set_new(
         sr.schema_hash = (*schema).hash;
         sr.db = loc.db_oid;
         sr.rel = loc.rel_number;
-        sr.seg_gen = entry.seg_gen;
+        sr.seg_gen = entry.r#gen;
         sr.serial = serial;
         sr.dirver = dirver;
         for l in 0..SIFT_LANES {
@@ -354,7 +354,7 @@ unsafe fn set_kept_for(index: *mut c_void, entry: &SiftSegEntryC) -> *mut BatchS
             if !s.is_null() {
                 // SAFETY: `s` is valid.
                 let sr = unsafe { &*s };
-                if sr.rel == loc.rel_number && sr.db == loc.db_oid && sr.seg_gen == entry.seg_gen {
+                if sr.rel == loc.rel_number && sr.db == loc.db_oid && sr.seg_gen == entry.r#gen {
                     return s;
                 }
             }
@@ -429,7 +429,7 @@ unsafe fn set_refresh(
     s.lane = lane;
     s.fills += 1;
     // SAFETY: notes decoded row count.
-    unsafe { r3_b_cwbuf_decoded_note(index, entry.seg_gen, f.held.len() as u64) };
+    unsafe { r3_b_cwbuf_decoded_note(index, entry.r#gen, f.held.len() as u64) };
     Ok(true)
 }
 
@@ -490,12 +490,12 @@ unsafe fn cwbuf_batches_shared_impl(
         if !unsafe { set_fill(sr, &mut *r, &f)? } {
             return Err(corrupt_index(format!(
                 "A write buffer record of segment {} repeats an address.",
-                entry.seg_gen
+                entry.r#gen
             )));
         }
         // SAFETY: notes decoded row count and reparents set context under `sets_cxt`.
         unsafe {
-            r3_b_cwbuf_decoded_note(index, entry.seg_gen, f.held.len() as u64);
+            r3_b_cwbuf_decoded_note(index, entry.r#gen, f.held.len() as u64);
             let sets_cxt = BCACHE.with(|c| c.borrow().sets_cxt);
             r3_b_mcxt_set_parent(sr.cx, sets_cxt);
         }
@@ -660,14 +660,14 @@ pub(crate) unsafe extern "C" fn sift_rs_cwbuf_batches_keys(
         unsafe { r3_b_rel_locator(index, &mut loc) };
 
         let mut read_whole = keys.is_null()
-            || u16::from(eref.format) < SIFT_COL_FORMAT_WBUFKEY
+            || u16::from(eref.format) < SIFT_COL_FORMAT_WBUFKEY as u16
             // SAFETY: checks cached set.
             || !unsafe { set_kept_for(index, eref) }.is_null()
             || BCACHE.with(|cell| {
                 let c = cell.borrow();
                 c.written
                     .iter()
-                    .any(|w| w.seg_gen == eref.seg_gen && w.rel == loc.rel_number && w.db == loc.db_oid)
+                    .any(|w| w.seg_gen == eref.r#gen && w.rel == loc.rel_number && w.db == loc.db_oid)
             });
 
         if !read_whole {
@@ -676,7 +676,7 @@ pub(crate) unsafe extern "C" fn sift_rs_cwbuf_batches_keys(
                 c.key_reads
                     .iter()
                     .find(|k| {
-                        k.seg_gen == eref.seg_gen && k.rel == loc.rel_number && k.db == loc.db_oid
+                        k.seg_gen == eref.r#gen && k.rel == loc.rel_number && k.db == loc.db_oid
                     })
                     .copied()
             });
@@ -736,14 +736,14 @@ pub(crate) unsafe extern "C" fn sift_rs_cwbuf_batches_keys(
             )?
         };
         // SAFETY: notes decoded rows.
-        unsafe { r3_b_cwbuf_decoded_note(index, eref.seg_gen, kr.decoded) };
+        unsafe { r3_b_cwbuf_decoded_note(index, eref.r#gen, kr.decoded) };
         BCACHE.with(|cell| {
             let mut c = cell.borrow_mut();
             let idx = c
                 .key_reads
                 .iter()
                 .position(|k| {
-                    k.seg_gen == eref.seg_gen && k.rel == loc.rel_number && k.db == loc.db_oid
+                    k.seg_gen == eref.r#gen && k.rel == loc.rel_number && k.db == loc.db_oid
                 })
                 .unwrap_or_else(|| {
                     let mut best = 0usize;
@@ -755,7 +755,7 @@ pub(crate) unsafe extern "C" fn sift_rs_cwbuf_batches_keys(
                     c.key_reads[best] = KeyReads {
                         db: loc.db_oid,
                         rel: loc.rel_number,
-                        seg_gen: eref.seg_gen,
+                        seg_gen: eref.r#gen,
                         spent: 0,
                         last: 0,
                         recs: 0,

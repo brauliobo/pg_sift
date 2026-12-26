@@ -1,10 +1,10 @@
 //! Canonical C-ABI structs for Format 1 core storage, directory chain, and freelist.
 
 use core::mem::{offset_of, size_of};
+use sift_f1_store::dir_substrate::wire::SIFT_BOUND_BYTES;
 
 use sift_abi::ffi::CRelFileLocator;
 pub use sift_abi::ffi::CSiftExtent;
-use sift_abi::format::SIFT_BOUND_BYTES;
 
 const _: () = assert!(size_of::<CSiftExtent>() == 8);
 const _: () = assert!(size_of::<CRelFileLocator>() == 12);

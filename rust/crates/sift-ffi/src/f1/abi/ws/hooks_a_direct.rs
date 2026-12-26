@@ -419,8 +419,15 @@ pub unsafe fn r3_a_cseg_run_try(
 ) -> SiftStatus {
     // SAFETY: forwards caller-validated pointers directly to Rust segment run.
     unsafe {
-        let st =
-            crate::f1::seg::sets_ffi::sift_rs_cseg_run(seg.cast(), col, u, r.cast(), at, out, err);
+        let st = crate::f1::seg::sets_exports::sift_rs_cseg_run(
+            seg.cast(),
+            col,
+            u,
+            r.cast(),
+            at,
+            out,
+            err,
+        );
         crate::f1::seg::hooks::seg_direct_status(seg, st)
     }
 }
@@ -436,7 +443,7 @@ pub unsafe fn r3_a_cseg_run_heads_try(
 ) -> SiftStatus {
     // SAFETY: forwards caller-validated pointers directly to Rust segment run heads.
     unsafe {
-        let st = crate::f1::seg::sets_ffi::sift_rs_cseg_run_heads(
+        let st = crate::f1::seg::sets_exports::sift_rs_cseg_run_heads(
             seg.cast(),
             at,
             r.cast(),

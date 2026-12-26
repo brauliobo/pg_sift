@@ -247,7 +247,7 @@ pub(crate) unsafe fn bm25a_facet_fseg_post_seek_try(
 ) -> SiftStatus {
     unsafe {
         crate::bm25::pg_a::guarded_status(err, || {
-            let c = cur.cast::<crate::flip1_bm25::SiftCur>();
+            let c = cur.cast::<crate::bm25::SiftCur>();
             *grp_out = (*c).seek.map_or(ptr::null(), |f| f(c, sb));
         })
     }

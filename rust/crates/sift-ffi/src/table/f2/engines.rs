@@ -15,7 +15,7 @@ use sift_table_am::ddl_vac_engine::{
 };
 
 use crate::guard::{opt_slice, opt_slice_mut};
-pub use crate::r3_core_ffi::verify::CExtent;
+pub use crate::sys::crt::verify::CExtent;
 
 /// C-ABI mirror of `SiftPartColIdentity` (`src/col/f2/part/format.h`).
 #[repr(C)]

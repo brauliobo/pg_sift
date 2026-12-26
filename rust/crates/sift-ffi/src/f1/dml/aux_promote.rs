@@ -40,8 +40,8 @@ use crate::f1::dml::seg_layout::{
 use crate::f1::seg_write::types::sift_colw_full;
 use crate::f1::store::types::CSiftSegEntry;
 use crate::f1::tomb::entry::sift_lane_flag_sealed_pages;
-use crate::r3_core_ffi::memtrack::sift_mem_budget_bytes;
-use crate::r3_tbl2_ffi::tbl_leaf::{Q_REL_OID, heap_freetuple, pfree, tbl_q};
+use crate::sys::crt::memtrack::sift_mem_budget_bytes;
+use crate::table::f2::leaf::{Q_REL_OID, heap_freetuple, pfree, tbl_q};
 
 use crate::f1::dml::common::sift_col_format_minor;
 
@@ -561,7 +561,7 @@ pub(crate) fn bulk_copy_rs(
         if unsafe { rd_at::<u64>(seg_schema, col_off::SCHEMA_HASH) } != target_hash {
             return Ok(false);
         }
-        if !target_kinds || m.format >= SIFT_COL_FORMAT_KINDS {
+        if !target_kinds || m.format >= SIFT_COL_FORMAT_KINDS as u32 {
             continue;
         }
         let e = unsafe { dir_segs.add(i) };

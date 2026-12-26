@@ -13,12 +13,12 @@ use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_codec::f8_key;
 use sift_host::SiftError;
 
-use crate::am_table_ffi::col_api::{SiftColDef, SiftColSchema};
-use crate::am_table_ffi::f1_dict::SiftColValueC;
-use crate::f1::core::SIFT_COL_DICT_MAX_ENTRY;
-use crate::f1::core::SiftColBatchC;
+use crate::col::pg_prim::{
+    sift_cpg_check_interrupts, sift_cpg_cstr_to_text, sift_cpg_pfree, sift_cpg_srf_put,
+};
 use crate::f1::core::batch::SiftColRowC;
 use crate::f1::core::batch_copy::sift_cbatch_row;
+use crate::f1::core::{SIFT_COL_DICT_MAX_ENTRY, SiftColBatchC};
 use crate::f1::wbuf::batches::{
     sift_rs_cwbuf_batches, sift_rs_cwbuf_batches_keys, sift_rs_cwbuf_batches_shared,
 };
@@ -34,9 +34,8 @@ use crate::f1::wbuf::{
 };
 use crate::ffi_guard;
 use crate::guard::host_try;
-use crate::r3_col_ffi::pg_prim::{
-    sift_cpg_check_interrupts, sift_cpg_cstr_to_text, sift_cpg_pfree, sift_cpg_srf_put,
-};
+use crate::table::col::api::{SiftColDef, SiftColSchema};
+use crate::table::col::dict::SiftColValueC;
 
 const NCOLS: usize = 10;
 const ID_BITS: u32 = 24;
@@ -576,7 +575,7 @@ pub(crate) unsafe extern "C" fn sift_rs_test_wbuf_rows(
                     let id = check_row(sc, seed, unsafe { row.assume_init_ref() }, true)?;
                     wt_put(
                         rsinfo,
-                        [e.seg_gen as usize, id as usize, usize::from(deleted)],
+                        [e.r#gen as usize, id as usize, usize::from(deleted)],
                         [false; 3],
                     )?;
                 }
@@ -644,10 +643,7 @@ pub(crate) unsafe extern "C" fn sift_rs_test_wbuf_batches(
                 let sb = unsafe { (*b).sb };
                 if k > 0 && sb <= prev_sb {
                     return Err(SiftError::Invariant {
-                        msg: format!(
-                            "batches of segment {} do not ascend by superblock",
-                            e.seg_gen
-                        ),
+                        msg: format!("batches of segment {} do not ascend by superblock", e.r#gen),
                     });
                 }
                 prev_sb = sb;
@@ -657,7 +653,7 @@ pub(crate) unsafe extern "C" fn sift_rs_test_wbuf_batches(
                     let kx = unsafe { *(*b).keys.add(x as usize) };
                     if x > 0 && kx <= unsafe { *(*b).keys.add((x - 1) as usize) } {
                         return Err(SiftError::Invariant {
-                            msg: format!("keys of a batch of segment {} do not ascend", e.seg_gen),
+                            msg: format!("keys of a batch of segment {} do not ascend", e.r#gen),
                         });
                     }
                     let bsb = block_sb(key_block(kx));
@@ -673,7 +669,7 @@ pub(crate) unsafe extern "C" fn sift_rs_test_wbuf_batches(
                     let id = check_row(sc, seed, unsafe { row.assume_init_ref() }, false)?;
                     wt_put(
                         rsinfo,
-                        [e.seg_gen as usize, sb as usize, id as usize],
+                        [e.r#gen as usize, sb as usize, id as usize],
                         [false; 3],
                     )?;
                 }
@@ -750,7 +746,7 @@ pub(crate) unsafe extern "C" fn sift_rs_test_wbuf_keyed(
                     wt_put(
                         rsinfo,
                         [
-                            e.seg_gen as usize,
+                            e.r#gen as usize,
                             id as usize,
                             kv.v,
                             usize::from(kv.overflow),
@@ -790,7 +786,7 @@ pub(crate) unsafe extern "C" fn sift_rs_test_wbuf_inspect(
             if want_pages {
                 let mut nb: c_int = 0;
                 let blks = unsafe { (cb.lane_blocks)(index, e, &mut nb) };
-                let keyed = u16::from(e.format) >= SIFT_COL_FORMAT_WBUFKEY;
+                let keyed = u16::from(e.format) >= SIFT_COL_FORMAT_WBUFKEY as u16;
                 for k in 0..(nb.max(0) as usize) {
                     let blk = unsafe { *blks.add(k) };
                     let (mut nrecs, mut flags, mut kmin, mut kmax) = (0u16, 0u16, 0i64, 0i64);
@@ -806,7 +802,7 @@ pub(crate) unsafe extern "C" fn sift_rs_test_wbuf_inspect(
                     wt_put(
                         rsinfo,
                         [
-                            e.seg_gen as usize,
+                            e.r#gen as usize,
                             blk as usize,
                             usize::from(nrecs),
                             usize::from(flags),
@@ -854,7 +850,7 @@ pub(crate) unsafe extern "C" fn sift_rs_test_wbuf_inspect(
                 wt_put(
                     rsinfo,
                     [
-                        e.seg_gen as usize,
+                        e.r#gen as usize,
                         kd,
                         nrows as usize,
                         npages as usize,

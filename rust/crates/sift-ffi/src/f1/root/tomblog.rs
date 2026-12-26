@@ -214,7 +214,7 @@ pub(super) fn tl_unpin_impl(relid: u32) {
         false
     });
     if hit_zero {
-        let tick = crate::r3_core_ffi::cachebudget_evict::sift_cache_tick();
+        let tick = crate::sys::crt::cachebudget_evict::sift_cache_tick();
         with_log_state(|st| {
             if let Some(e) = st.entries.get_mut(&relid)
                 && e.pins == 0
@@ -328,7 +328,7 @@ fn log_ent_prepare(index: *mut c_void) -> Result<u32, SiftError> {
         let cxt: *mut HostMemCtx = r_cr.p[0].cast();
         let log = r_cr.p[1];
         let dir_slot = r_cr.p[2];
-        let tick = crate::r3_core_ffi::cachebudget_evict::sift_cache_tick();
+        let tick = crate::sys::crt::cachebudget_evict::sift_cache_tick();
         let replaced = with_log_state(|st| {
             st.entries.insert(
                 relid,
@@ -365,7 +365,7 @@ fn log_ent_prepare(index: *mut c_void) -> Result<u32, SiftError> {
         let mut r_pin = SiftF1APgReq::sub(5).u(0, relid);
         unsafe { call3(9, &mut r_pin)? };
     }
-    let tick = crate::r3_core_ffi::cachebudget_evict::sift_cache_tick();
+    let tick = crate::sys::crt::cachebudget_evict::sift_cache_tick();
     let (cxt, dir_slot) = with_log_state(|st| {
         let Some(e) = st.entries.get_mut(&relid) else {
             return Err(SiftError::InvalidParam {
@@ -509,7 +509,7 @@ pub(crate) unsafe fn drop_keep_entry_impl(
     }
     if e.kind == u16::from(SIFT_TOMB_KEYCHG) || e.kind == u16::from(SIFT_TOMB_KEYADD) {
         let keep = !xid_precedes(e.xid, aged)
-            && (!xid_is_normal(e.xid) || xid_state(e.xid) != SIFT_XID_ABORTED as u32);
+            && (!xid_is_normal(e.xid) || xid_state(e.xid) != SIFT_XID_ABORTED);
         if !keep {
             unsafe { *changed += 1 };
         }
@@ -522,7 +522,7 @@ pub(crate) unsafe fn drop_keep_entry_impl(
     if !xid_is_normal(e.xid) {
         return true;
     }
-    match xid_state(e.xid) as i32 {
+    match xid_state(e.xid) {
         SIFT_XID_ABORTED => {
             unsafe { *changed += 1 };
             false
@@ -569,7 +569,7 @@ pub(crate) fn should_freeze_chan_impl(c: &SiftTombChanC, frozen: u32) -> bool {
     (c.flags & SIFT_TOMB_COMPLETE) != 0
         && xid_is_normal(c.base_xid)
         && xid_precedes(c.base_xid, frozen)
-        && xid_state(c.base_xid) == SIFT_XID_COMMITTED as u32
+        && xid_state(c.base_xid) == SIFT_XID_COMMITTED
 }
 
 pub(crate) unsafe fn maint_bulkdelete_tomb_impl(

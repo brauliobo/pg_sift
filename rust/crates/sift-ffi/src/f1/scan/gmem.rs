@@ -1,7 +1,6 @@
 //! `src/col/f1/scan/gmem.c` live Rust implementation.
 
-use crate::f1::scan::source::src_field;
-use crate::f1::scan::source::src_field_mut;
+use crate::f1::scan::source::{src_field, src_field_mut};
 use core::cell::Cell;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
@@ -16,8 +15,7 @@ use crate::f1::abi::ws::{
     r3_a_allocset_create as r3_b_allocset_create_try, sift_host_current_mcxt as r3_c_current_mcxt,
     sift_r3_mcxt_delete, sift_r3_mcxt_switch as r3_b_mcxt_switch,
 };
-use crate::f1::core::SiftCValsC;
-use crate::f1::core::SiftColBatchC;
+use crate::f1::core::{SiftCValsC, SiftColBatchC};
 use crate::f1::scan::gorder::{gmem_ranges_impl, gord_mem_text_impl, gorder_cx_impl};
 use crate::f1::scan::{
     CS_OFF_DVOV, CS_OFF_GB, CS_OFF_GFMEM, CS_OFF_GMEM, CS_OFF_MEM, CS_OFF_NGB, CS_OFF_NMEM,

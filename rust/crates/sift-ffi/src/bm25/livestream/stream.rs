@@ -1,7 +1,6 @@
 //! Streaming segment export (`sift_seg_stream`) and reader work pool (`CSiftSegReaders`).
 
 use crate::bm25::status::status_ok;
-use crate::st_try;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -9,8 +8,8 @@ use sift_abi::format::SIFT_OFFMASK_WORDS;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
+use crate::bm25::SiftTermInfo;
 use crate::bm25_simd::SiftGrp;
-use crate::flip1_bm25::SiftTermInfo;
 
 use crate::bm25::host::{
     check_interrupts, r3_host_alloc, r3_host_mcxt_create, r3_host_mcxt_current,
@@ -465,7 +464,7 @@ pub unsafe extern "C" fn sift_rs_r3_seg_stream(
     // SAFETY: caller provides valid pointers.
     unsafe {
         let mut cxt: *mut c_void = ptr::null_mut();
-        st_try!(r3_host_mcxt_create(
+        crate::try_status!(r3_host_mcxt_create(
             r3_host_mcxt_current(),
             c"sift stream".as_ptr(),
             false,

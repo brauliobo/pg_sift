@@ -3,8 +3,7 @@
 //! `#![forbid(unsafe_code)]` `sift_bm25::posting::phrase`.
 
 use core::ffi::c_int;
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_bm25::posting::phrase::pos_next_record;
 use sift_bm25::posting::posblk_stream::{

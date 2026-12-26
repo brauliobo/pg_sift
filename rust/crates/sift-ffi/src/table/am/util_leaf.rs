@@ -26,13 +26,13 @@ use crate::table::f2::leaf::{
     tbl_call, tbl_q, tbl_q_ptr,
 };
 
-const RELKIND_INDEX: u8 = b'i';
+use crate::abi::consts::RELKIND_INDEX;
 const RELKIND_PARTITIONED_INDEX: u8 = b'I';
 const SHARE_UPDATE_EXCL: i64 = 4;
 #[allow(unused_imports)]
 use crate::abi::consts::ACCESS_SHARE;
 const ACCESS_EXCL: i64 = 8;
-const RELATION_RELATION_ID: u64 = 1259;
+use crate::abi::consts::RELATION_RELATION_ID;
 const NAMESPACE_RELATION_ID: u64 = 2615;
 const BRIN_AM_OID: u32 = 3580;
 
@@ -82,7 +82,14 @@ fn pg_list_free(lst: *mut c_void) {
 }
 
 fn owns_idx(oid: u32) -> Result<bool, SiftError> {
-    if syscat(15, &[], &[u64::from(oid), RELATION_RELATION_ID], 0, 0)? != 0 {
+    if syscat(
+        15,
+        &[],
+        &[u64::from(oid), RELATION_RELATION_ID as u64],
+        0,
+        0,
+    )? != 0
+    {
         return Ok(true);
     }
     let nsp = syscat(0, &[], &[u64::from(oid)], 0, 0)?;
@@ -171,7 +178,7 @@ pub(crate) fn wake_built_index_leaf(oid: u32) -> Result<(), SiftError> {
         }
         pg_list_free(ch);
         for c in kids {
-            if syscat(1, &[], &[u64::from(c)], 0, 0)? as u8 == RELKIND_INDEX {
+            if syscat(1, &[], &[u64::from(c)], 0, 0)? as u8 == RELKIND_INDEX as u8 {
                 wake_built_index_leaf(c)?;
             }
         }
@@ -233,7 +240,7 @@ pub(crate) fn rebind_one_leaf(
     }
     let found = syscat(9, &[name.cast_mut().cast()], &[u64::from(nsp)], 0, 0)? as u32;
     if found != INVALID_OID
-        && syscat(1, &[], &[u64::from(found)], 0, 0)? as u8 == RELKIND_INDEX
+        && syscat(1, &[], &[u64::from(found)], 0, 0)? as u8 == RELKIND_INDEX as u8
         && syscat(3, &[], &[u64::from(found)], 0, 0)? as u32 == table
     {
         let _ = tbl_call(
@@ -355,7 +362,7 @@ pub(crate) fn prepare_drop_indexes_leaf(
         if am == INVALID_OID
             || (am != col_am && !unsafe { sift_am_oid_is_derived(am) })
             || !owns_idx(oid)?
-            || (concurrent && syscat(1, &[], &[u64::from(oid)], 0, 0)? as u8 != RELKIND_INDEX)
+            || (concurrent && syscat(1, &[], &[u64::from(oid)], 0, 0)? as u8 != RELKIND_INDEX as u8)
         {
             continue;
         }
@@ -376,7 +383,7 @@ pub(crate) fn prepare_drop_indexes_leaf(
     }
     let mut heaps: Vec<u32> = Vec::new();
     for &oid in &drop_oids {
-        if syscat(1, &[], &[u64::from(oid)], 0, 0)? as u8 == RELKIND_INDEX
+        if syscat(1, &[], &[u64::from(oid)], 0, 0)? as u8 == RELKIND_INDEX as u8
             && syscat(7, &[], &[u64::from(oid)], 0, 0)? as u32 == col_am
         {
             let h = syscat(3, &[], &[u64::from(oid)], 0, 0)? as u32;
@@ -475,7 +482,13 @@ pub(crate) fn alter_idx_scan_leaf(stmt: *mut c_void) -> Result<CAlterIdxScan, Si
             out.is_derived = unsafe { sift_am_oid_is_derived(am) };
             out.is_col_am = am == syscat(13, &[], &[], 0, 0)? as u32;
             out.is_scope_am = am == syscat(14, &[], &[], 0, 0)? as u32;
-            out.owns = syscat(15, &[], &[u64::from(oid), RELATION_RELATION_ID], 0, 0)? != 0;
+            out.owns = syscat(
+                15,
+                &[],
+                &[u64::from(oid), RELATION_RELATION_ID as u64],
+                0,
+                0,
+            )? != 0;
         }
     }
     Ok(out)
@@ -542,7 +555,14 @@ pub(crate) fn alter_tree_step_leaf(
     children_out: &mut Vec<u32>,
 ) -> Result<(), SiftError> {
     let h = syscat(4, &[], &[u64::from(oid)], 0, 0)? as u32;
-    if syscat(15, &[], &[u64::from(oid), RELATION_RELATION_ID], 0, 0)? == 0 {
+    if syscat(
+        15,
+        &[],
+        &[u64::from(oid), RELATION_RELATION_ID as u64],
+        0,
+        0,
+    )? == 0
+    {
         let _ = tbl_call(
             OP_CHECK_REQ,
             &[],

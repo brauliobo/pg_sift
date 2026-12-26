@@ -11,8 +11,8 @@ use sift_f1_col::maint_pick::{
     share_superblock, span_cover, spans_apart,
 };
 
+use crate::bm25::SiftSegEntry;
 use crate::f1::maint::maint_part_kb;
-use crate::flip1_bm25::SiftSegEntry;
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]

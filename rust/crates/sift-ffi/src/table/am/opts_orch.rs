@@ -56,7 +56,7 @@ const F2_HID_KINDS: [u8; 13] = [
     F2_OPT_BOOL,
     F2_OPT_BOOL,
 ];
-const SIFT_TBLOPT_N: c_int = 17;
+use crate::table::am::opts_leaf::SIFT_TBLOPT_N;
 const SIFT_TBLOPT_COMPRESSION: c_int = 9;
 const SIFT_TBLOPT_KEY_ORDER: c_int = 16;
 
@@ -235,7 +235,7 @@ pub(crate) fn f1_opt_require_rs(name: *const c_char) -> Result<c_int, SiftError>
             return Ok(id);
         }
         let mut names = String::new();
-        for i in 0..SIFT_TBLOPT_N {
+        for i in 0..SIFT_TBLOPT_N as i32 {
             if i > 0 {
                 names.push_str(", ");
             }

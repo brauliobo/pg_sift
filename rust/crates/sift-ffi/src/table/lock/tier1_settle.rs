@@ -1,9 +1,9 @@
 //! Live C-ABI cutover for `src/table/f2/lock/lock.c`, backed by `sift-table-f2::lock`.
 
-pub(crate) use crate::pg::externs::GetCurrentSubTransactionId;
-pub(crate) use crate::pg::externs::GetCurrentTransactionId;
-pub(crate) use crate::pg::externs::TransactionIdIsCurrentTransactionId;
-pub(crate) use crate::r3_core_ffi::dispatch::sift_xact_touch;
+pub(crate) use crate::pg::externs::{
+    GetCurrentSubTransactionId, GetCurrentTransactionId, TransactionIdIsCurrentTransactionId,
+};
+pub(crate) use crate::sys::crt::dispatch::sift_xact_touch;
 pub(crate) use crate::table::common::sift_pg_xid_precedes;
 pub(crate) use crate::table::lock::esc::{
     sift_esc_drop_db, sift_esc_drop_rel, sift_esc_note_tier1_acquire, sift_esc_note_tier1_release,
@@ -36,7 +36,7 @@ use sift_table_f2::lock::{
 };
 
 use crate::c_host::sift_host_check_interrupts;
-use crate::flip4_table_f2::{CSiftHoldOutside, CSiftMxMembers, CSiftTouched, CSiftXidAsk};
+use crate::table::common::{CSiftHoldOutside, CSiftMxMembers, CSiftTouched, CSiftXidAsk};
 use crate::table::lock::ovf::{
     SIFT_ROWLOCK_BUCKETS, sift_rowlock_add, sift_rowlock_area_map, sift_rowlock_find_tagged,
     sift_rowlock_free_emptied, sift_rowlock_has_room, sift_rowlock_has_spare, sift_rowlock_keep,

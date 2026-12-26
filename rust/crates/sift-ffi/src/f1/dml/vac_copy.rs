@@ -24,9 +24,9 @@ use crate::f1::dml::vac::{
     sift_rs_f1_tidset_push, sift_rs_f1_validate_root,
 };
 use crate::f1::tomb::entry::sift_tomb_sync_all;
-use crate::r3_core_ffi::memtrack::sift_mem_budget_bytes;
-use crate::r3_tbl2_ffi::tbl_leaf::{heap_freetuple, tbl_q};
-use crate::r3_tbl2_ffi::tbl_pg_void;
+use crate::sys::crt::memtrack::sift_mem_budget_bytes;
+use crate::table::common::tbl_pg_void;
+use crate::table::f2::leaf::{heap_freetuple, tbl_q};
 
 #[inline]
 fn encode_tid_key(k: u64) -> i64 {

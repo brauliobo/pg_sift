@@ -11,12 +11,12 @@ use crate::table::col::runs::resolve_auto_leaf_list_c;
 use crate::table::col::setsum::sift_cset_leaf_ok;
 use crate::table::host_helpers::si_append;
 
-const SIFT_CPOINT_TID_LIST: u64 = 0x8000;
-const SIFT_CPOINT_EMPTY: u64 = u64::MAX;
-const SIFT_CPOINT_LIST: u64 = 1u64 << 31;
-const SIFT_CPOINT_DENSE: u64 = 0x7FFF_FFFF;
-const SIFT_CPOINT_PK_BUCKET: u32 = 64;
-const SIFT_CPOINT_PK_RBITS: u32 = 16;
+pub(crate) const SIFT_CPOINT_TID_LIST: u64 = 0x8000;
+pub(crate) const SIFT_CPOINT_EMPTY: u64 = u64::MAX;
+pub(crate) const SIFT_CPOINT_LIST: u64 = 1u64 << 31;
+pub(crate) const SIFT_CPOINT_DENSE: u64 = 0x7FFF_FFFF;
+pub(crate) const SIFT_CPOINT_PK_BUCKET: u32 = 64;
+pub(crate) const SIFT_CPOINT_PK_RBITS: u32 = 16;
 const SIFT_CPOINT_PK_RUN: u32 = 1024;
 
 /// C-ABI mirror of `SiftCPackPar` in `src/col/f1/point.h` (32 bytes).

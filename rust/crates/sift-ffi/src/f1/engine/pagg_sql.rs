@@ -8,8 +8,12 @@ use sift_abi::col::{SIFT_COLK_SCALAR, SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_STR}
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::am_table_ffi::col_api::{SiftColDef, SiftColSchema};
-use crate::am_table_ffi::f1_dict::SiftCDictC;
+use crate::col::pg_prim::{
+    sift_cpg_active_snap, sift_cpg_arg_cstr, sift_cpg_arg_isnull, sift_cpg_arg_oid,
+    sift_cpg_col_open_index, sift_cpg_cstr_to_text, sift_cpg_ereport_msg, sift_cpg_f8_datum,
+    sift_cpg_index_close, sift_cpg_mcxt_current, sift_cpg_rel_indrelid, sift_cpg_rel_name,
+    sift_cpg_srf_init, sift_cpg_srf_put, sift_cpg_table_close, sift_cpg_table_open,
+};
 use crate::f1::abi::ws::SiftColUnitC;
 use crate::f1::pagg::read::sift_cpagg_meas_slot;
 use crate::f1::pagg::types::{SiftCAggC, SiftCHistDimC};
@@ -20,19 +24,15 @@ use crate::f1::scan::source::ops::{
 };
 use crate::f1::scan::unit::seg::sift_col_unit_stored;
 use crate::f1::seg::SiftColSegmentC;
-use crate::f1::seg::dict_ffi::sift_rs_cseg_dict;
+use crate::f1::seg::dict_exports::sift_rs_cseg_dict;
 use crate::f1::seg::pagg::sift_rs_cseg_agg;
 use crate::ffi_guard;
 use crate::guard::host_try;
-use crate::r3_col_ffi::pg_prim::{
-    sift_cpg_active_snap, sift_cpg_arg_cstr, sift_cpg_arg_isnull, sift_cpg_arg_oid,
-    sift_cpg_col_open_index, sift_cpg_cstr_to_text, sift_cpg_ereport_msg, sift_cpg_f8_datum,
-    sift_cpg_index_close, sift_cpg_mcxt_current, sift_cpg_rel_indrelid, sift_cpg_rel_name,
-    sift_cpg_srf_init, sift_cpg_srf_put, sift_cpg_table_close, sift_cpg_table_open,
-};
+use crate::table::col::api::{SiftColDef, SiftColSchema};
+use crate::table::col::dict::SiftCDictC;
 
 use crate::f1::consts::SIFT_CAGG_SUMSQ_OVF;
-const ACCESS_SHARE_I: c_int = 1;
+pub(crate) const ACCESS_SHARE_I: c_int = 1;
 use crate::f1::consts::PG_ERROR;
 
 use crate::f1::engine::pg_pagg_rc::{sift_cpg_pagg_attname, sift_cpg_pagg_index_info};

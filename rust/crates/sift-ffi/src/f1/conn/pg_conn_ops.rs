@@ -2,63 +2,44 @@
 //! journal recording/creation, dependency/catalog queries, and `sift_cpg_conn_op`
 //! (`src/host_pg/f1_leaf_a2.c` op 1 + `f1_leaf_a3.c`).
 
-use core::ffi::{CStr, c_char, c_int, c_void};
-use core::mem::size_of;
+use core::ffi::{CStr, c_char, c_void};
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::SiftErrBuf;
 use sift_host::SiftError;
 
 use crate::agg2_planner_ffi::col_scope_keys::sift_keymap_type;
-use crate::am_table_ffi::col_api::SiftColDef;
-use crate::f1::abi::bm::{SIFT_COL_FORMAT_SCOPE, SIFT_COL_FORMAT_V43, SIFT_SEG_IMMUTABLE};
+use crate::col::track::swap::sift_rs_col_swap_origin;
+use crate::f1::abi::bm::{SIFT_COL_FORMAT_SCOPE, SIFT_COL_FORMAT_V43};
 use crate::f1::abi::pg_req::{
     ERRCODE_FEATURE_NOT_SUPPORTED, ERRCODE_INVALID_PARAM, SiftF1APgReq, f1a2_try, pg_rs_call,
 };
-use crate::f1::amscan::pg_ops::{call1, call1_infallible, status_from_res};
-use crate::f1::build::pg_choices_par::col_final_name_impl;
+use crate::f1::amscan::pg_ops::call1;
 use crate::f1::common::check_host_st;
-use crate::f1::conn::conn_driver::sift_rs_conn_enable;
-use crate::f1::conn::decl::{sift_conn_integer_type, sift_conn_parse, sift_conn_specs_free};
+use crate::f1::conn::decl::{sift_conn_parse, sift_conn_specs_free};
 use crate::f1::conn::{SIFT_TOMB_TAG_SHIFT, SiftConnSpecC, SiftConnSpecsC, conn_key_tag};
 use crate::f1::root::a3_ops::{
-    ACCESS_SHARE_LOCK, NO_LOCK, call3, call3_infallible, cstr_of, cur_mcxt, dir_read_snap,
-    index_close, index_open, list_free, list_len, list_member_oid, list_nth_oid, list_nth_ptr,
-    palloc_cur, pfree, pg_error, pg_notice, pstrdup, rel_meta_info, table_close, table_open,
-    xid_op,
+    ACCESS_SHARE_LOCK, NO_LOCK, call3, cstr_of, dir_read_snap, index_close, index_open, list_free,
+    list_len, list_nth_oid, pfree, pg_error, pstrdup, rel_meta_info, xid_op,
 };
-use crate::f1::root::am::{flush_held_impl, sift_col_stmt_cid};
+use crate::f1::root::am::sift_col_stmt_cid;
 use crate::f1::root::rowkey::sift_col_track_on;
 use crate::f1::root::supersede::tomb_hold_impl;
 use crate::f1::root::tomblog::{col_log_impl, sift_rs_col_log_create};
 use crate::f1::tomb::abi::{CSiftTombKeys, CSiftTombLog};
 use crate::f1::tomb::ext_abi::{tomb_peek_keys_rs, tomb_set_format_rs};
-use crate::f1::tomb::tomb::sift_tomb_is_seg;
 use crate::f1::track::{SiftTombC, sift_col_track_ctid};
-use crate::f1::wbuf::batches::sift_rs_cwbuf_inserted_since;
-use crate::flip1_bm25::SiftSegEntry;
-use crate::flip7_core_root::col_types::sift_col_int_datum;
 use crate::plan_pg_ffi::agg2_scope_keymap::{sift_keymap_column_refusal, sift_member_hash};
-use crate::r3_col_ffi::pg_prim::CpgCall;
-use crate::r3_col_ffi::scope_journal::sift_rs_scope_journal_tagatt;
-use crate::r3_col_ffi::track_swap::sift_rs_col_swap_origin;
-use crate::r3_core_ffi::core_entry_pg_ops_ext::sift_catalog;
-use crate::r3_core_ffi::errctx_extlock::{CErrCtx, sift_errctx_pop, sift_errctx_push};
-use crate::r3_tbl2_ffi::col_am_conn::{
-    sift_rs_conn_parents, sift_rs_conn_route_serving, sift_rs_conn_serving_index,
-};
-use crate::r3_tbl2_ffi::col_am_lock::sift_rs_col_drain_writers;
+use crate::sys::crt::entry_pg_ops_ext::sift_catalog;
+use crate::sys::crt::errctx_extlock::{CErrCtx, sift_errctx_pop, sift_errctx_push};
+use crate::sys::root::col::types::sift_col_int_datum;
 
-use sift_abi::col::SIFT_COLD_FOUND;
 use sift_abi::pg::{INT2OID, INT4OID, INT8OID};
 
-use crate::abi::consts::{
-    DEPENDENCY_NORMAL, RELKIND_INDEX, RELKIND_RELATION, SHARE_LOCK, SHARE_UPDATE_EXCLUSIVE_LOCK,
-};
+use crate::abi::consts::{DEPENDENCY_NORMAL, RELKIND_INDEX};
 use crate::f1::conn::SIFT_TOMB_KEY_WITNESS;
 
-const SIFT_TOMB_KEYCHG: u16 = 4;
-const SIFT_TOMB_KEYADD: u16 = 5;
+use crate::f1::conn::{SIFT_TOMB_KEYADD, SIFT_TOMB_KEYCHG};
 pub(super) const SIFT_TOMB_KEYS_KEY: u64 = 1u64 << 48;
 pub(super) const SIFT_TOMB_KEYS_TAGATT_SHIFT: u32 = 16;
 
@@ -694,7 +675,15 @@ pub unsafe extern "C" fn sift_conn_record(
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
             crate::ffi_guard!(eb, {
-                out = journal_record(index, keytype, key, false, SIFT_TOMB_KEYCHG, flags, rec)?;
+                out = journal_record(
+                    index,
+                    keytype,
+                    key,
+                    false,
+                    SIFT_TOMB_KEYCHG as u16,
+                    flags,
+                    rec,
+                )?;
                 Ok(())
             })
         });
@@ -740,7 +729,7 @@ pub unsafe extern "C" fn sift_conn_ended_row(
                 journal_row(
                     index,
                     heap,
-                    SIFT_TOMB_KEYCHG,
+                    SIFT_TOMB_KEYCHG as u16,
                     key,
                     isnull,
                     tag,
@@ -779,7 +768,7 @@ pub unsafe extern "C" fn sift_conn_added_row(
                 journal_row(
                     index,
                     heap,
-                    SIFT_TOMB_KEYADD,
+                    SIFT_TOMB_KEYADD as u16,
                     *values,
                     *isnull,
                     tag,

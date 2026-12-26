@@ -2,14 +2,12 @@
 
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
-use sift_abi::agg::SIFT_VEC_LEN;
-use sift_abi::agg::SIFT_VEC_WORDS;
+use sift_abi::agg::{SIFT_VEC_LEN, SIFT_VEC_WORDS};
 use sift_abi::pg::NUMERICOID;
 
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::HostMemCtx;
 use sift_host::SiftError;
 
-use crate::am_table_ffi::col_api::SiftArrImg;
 use crate::f1::abi::src::SiftF1SrcC;
 use crate::f1::abi::ws::{
     SCL_ARRAY, SCL_OBJECT, SCL_SCALAR, SCV_CODE, SCV_F64, SCV_I32, SCV_I64, SIFT_ARR_END,
@@ -21,7 +19,7 @@ use crate::f1::abi::ws::{
 };
 use crate::f1::common::pg_alloc_aligned as pg_alloc;
 use crate::f1::core::store_card::{SiftSrcLayoutC, SiftSrcLeafC};
-use crate::ffi_guard;
+use crate::table::col::api::SiftArrImg;
 
 /// Opaque Rust-owned C-ABI struct for `SiftF1Elems`.
 #[repr(C)]
@@ -94,23 +92,6 @@ pub(crate) unsafe fn f1_strview_impl(
         }
     }
     Ok(())
-}
-
-/// C-ABI FFI entrypoint.
-///
-/// # Safety
-/// Caller must pass valid C-ABI pointers per the corresponding header contract.
-pub(crate) unsafe fn sift_rs_f1_strview(
-    cx: *mut HostMemCtx,
-    sv: *mut SiftStrViewC,
-    dict: *const SiftSrcDictC,
-    code: u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller provides valid pointers.
-        unsafe { f1_strview_impl(cx, &mut *sv, &*dict, code) }
-    })
 }
 
 fn child_holds(l: &SiftSrcLeafC, typ: c_int, kind: bool) -> bool {

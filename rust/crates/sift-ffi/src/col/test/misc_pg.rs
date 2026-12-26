@@ -24,21 +24,21 @@ use crate::col::pg_prim::{
     sift_cpg_mcxt_current, sift_cpg_rel_indrelid, sift_cpg_result_row, sift_cpg_srf_init,
     sift_cpg_srf_put, sift_cpg_table_close, sift_cpg_table_open, sift_cpg_tid_datum,
 };
-use crate::core_runtime::cpu_api::sift_simd_level_name;
-use crate::flip2_f1::ctest::SiftColPredC;
-use crate::guard::host_try;
-use crate::r3_f1_ws_ffi::abi::{SiftColSelC, SiftColUnitC};
-use crate::r3_f1_ws_ffi::scan::SiftColGroupPredC;
-use crate::r3_f1_ws_ffi::scan::filter::{
+use crate::f1::abi::ws::{SiftColSelC, SiftColUnitC};
+use crate::f1::core::ctest::SiftColPredC;
+use crate::f1::scan::SiftColGroupPredC;
+use crate::f1::scan::filter::{
     sift_rs_col_filter_group, sift_rs_col_filter_points, sift_rs_col_vet,
 };
-use crate::r3_f1_ws_ffi::scan::read::ops::{sift_rs_col_read, sift_rs_col_tids};
-use crate::r3_f1_ws_ffi::scan::source::ops::{
+use crate::f1::scan::read::ops::{sift_rs_col_read, sift_rs_col_tids};
+use crate::f1::scan::source::ops::{
     sift_col_counters, sift_col_def, sift_col_ncols, sift_rs_col_begin_zones, sift_rs_col_close,
     sift_rs_col_next, sift_rs_col_open, sift_rs_col_sel_all,
 };
-use crate::r3_f1_ws_ffi::test_query::sift_rs_test_parse_query;
-use crate::r3_f1_ws_ffi::widescan::sift_rs_col_read_lanes;
+use crate::f1::store_ops::test_query::sift_rs_test_parse_query;
+use crate::f1::store_ops::widescan::sift_rs_col_read_lanes;
+use crate::guard::host_try;
+use crate::sys::runtime::cpu_api::sift_simd_level_name;
 use crate::table::col::api::SiftColDef;
 
 #[repr(C)]
@@ -105,7 +105,7 @@ pub(super) struct TestScanRs {
     pub(super) sb_shift: u64,
 }
 
-pub(super) use crate::r3_f1_ws_ffi::abi::SiftColVecC;
+pub(super) use crate::f1::abi::ws::SiftColVecC;
 
 #[repr(C)]
 #[derive(Copy, Clone)]
@@ -555,16 +555,11 @@ pub(super) fn run_col_read_or_counters(
                 let mut bits = unsafe { core::slice::from_raw_parts(sref.bits, nw) }.to_vec();
                 less.bits = bits.as_mut_ptr();
                 let _ = unsafe {
-                    crate::r3_f1_ws_ffi::scan::source::ops::sift_col_sel_idx(
-                        sref,
-                        first.as_mut_ptr(),
-                    )
+                    crate::f1::scan::source::ops::sift_col_sel_idx(sref, first.as_mut_ptr())
                 };
                 let f0 = first[0] as usize;
                 bits[f0 >> 6] &= !(1u64 << (f0 & 63));
-                let _ = unsafe {
-                    crate::r3_f1_ws_ffi::scan::source::ops::sift_col_sel_count(&mut less)
-                };
+                let _ = unsafe { crate::f1::scan::source::ops::sift_col_sel_count(&mut less) };
                 host_try(|eb| unsafe {
                     sift_rs_col_read(uref, leaf, &less, vec.as_mut_ptr().cast(), eb)
                 })?;

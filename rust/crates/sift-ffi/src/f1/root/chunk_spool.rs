@@ -12,29 +12,28 @@ use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_f1_col::spool_driver::{ChunkPlanState, ChunkSpoolIo, ChunkSpoolState, ColSpoolHost};
 use sift_host::SiftError;
 
-use crate::am_table_ffi::col_api::SiftColSchema;
-use crate::am_table_ffi::f1_dict::{SiftCDictC, sift_cdict_create, sift_rs_cdict_intern};
-use crate::am_table_ffi::f1_dict_parse::sift_rs_cdict_parse;
-use crate::am_table_ffi::f1_dict_ser::sift_cdict_serialize;
-use crate::am_table_ffi::f1_gorder::StringInfoDataC;
-use crate::f1::core::SiftCUnitViewC;
-use crate::f1::core::SiftColBatchC;
-use crate::f1::core::batch::SiftColRowRefC;
-use crate::f1::core::batch::{sift_cbatch_create, sift_cbatch_release, sift_cbatch_reset};
-use crate::f1::core::batch_copy::sift_rs_cbatch_add_scoped_rows;
-use crate::f1::core::batch_unit::{sift_cbatch_reserve, sift_rs_cunit_decode};
-use crate::f1::core::enc::{sift_cbatch_str_inline, sift_rs_cunit_encode};
-use crate::f1::core::unit_read::sift_cunit_parse;
-use crate::ffi_guard;
-use crate::guard::host_try;
-use crate::r3_col_ffi::compress::sift_colz_available;
-use crate::r3_col_ffi::pg_prim::{
+use crate::col::compress::sift_colz_available;
+use crate::col::pg_prim::{
     sift_cpg_buffile_close, sift_cpg_buffile_create, sift_cpg_buffile_read_exact,
     sift_cpg_buffile_seek, sift_cpg_buffile_tell, sift_cpg_mcxt_create, sift_cpg_mcxt_current,
     sift_cpg_mcxt_disarm_drop, sift_cpg_mcxt_mem_alloc, sift_cpg_mcxt_register_drop,
     sift_cpg_mcxt_switch, sift_cpg_pfree, sift_cpg_strinfo_enlarge, sift_cpg_strinfo_init,
     sift_host_pg_buffile_write, sift_host_pg_mcxt_delete, sift_host_pg_mcxt_reset,
 };
+use crate::f1::core::batch::SiftColRowRefC;
+use crate::f1::core::batch::{sift_cbatch_create, sift_cbatch_release, sift_cbatch_reset};
+use crate::f1::core::batch_copy::sift_rs_cbatch_add_scoped_rows;
+use crate::f1::core::batch_unit::{sift_cbatch_reserve, sift_rs_cunit_decode};
+use crate::f1::core::enc::{sift_cbatch_str_inline, sift_rs_cunit_encode};
+use crate::f1::core::unit_read::sift_cunit_parse;
+use crate::f1::core::{SiftCUnitViewC, SiftColBatchC};
+use crate::ffi_guard;
+use crate::guard::host_try;
+use crate::table::col::api::SiftColSchema;
+use crate::table::col::dict::{SiftCDictC, sift_cdict_create, sift_rs_cdict_intern};
+use crate::table::col::dict_parse::sift_rs_cdict_parse;
+use crate::table::col::dict_ser::sift_cdict_serialize;
+use crate::table::col::gorder::StringInfoDataC;
 
 const CHUNK_ROWS_MAX: u32 = 16384;
 use crate::abi::consts::SEEK_SET;
@@ -164,7 +163,7 @@ fn create_spool_inner(
         cur_ref: ptr::null(),
         cur_dst: ptr::null_mut(),
     }));
-    let slot = unsafe { crate::r3_col_ffi::pg_prim::register_box_drop(cxt, raw, drop_spool_cb)? };
+    let slot = unsafe { crate::col::pg_prim::register_box_drop(cxt, raw, drop_spool_cb)? };
     // SAFETY: `raw` is live.
     unsafe { (*raw).drop_slot = slot };
     Ok(raw)

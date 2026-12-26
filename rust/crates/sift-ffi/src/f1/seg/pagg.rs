@@ -8,11 +8,8 @@ use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::am_table_ffi::col_api::{SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_STR, SiftColDef};
-use crate::am_table_ffi::host_helpers::{host_alloc, host_realloc};
 use crate::f1::abi::bm::{PAGG_MAGIC, SIFT_SEC_DICTIDX, SetsHeaderC, SetsLeafC, SuperHeaderC};
-use crate::f1::common::align8;
-use crate::f1::common::check_host_st;
+use crate::f1::common::{align8, check_host_st};
 use crate::f1::core::wide::SiftW128C;
 use crate::f1::pagg::read::sift_cpagg_elem_cube;
 use crate::f1::pagg::types::SiftCAggC;
@@ -21,6 +18,8 @@ use crate::f1::seg::zone_prune::zone_arrays_impl;
 use crate::f1::seg::{
     PaggHeaderHeadC, SiftColSegmentC, seg_corrupt, seg_sec_ref, sift_r3_seg_read,
 };
+use crate::table::col::api::{SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_STR, SiftColDef};
+use crate::table::host_helpers::{host_alloc, host_realloc};
 
 #[inline]
 pub(crate) fn zone_block_size(def: &SiftColDef, nsb: u32) -> usize {

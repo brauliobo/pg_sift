@@ -6,16 +6,15 @@ use core::ptr;
 
 use sift_abi::HostMemCtx;
 
-use crate::am_table_ffi::col_api::SiftColSchema;
-use crate::am_table_ffi::f1_gorder::StringInfoDataC;
+use crate::bm25::SiftSegEntry;
 use crate::f1::abi::bm::SiftColFillC;
-use crate::f1::core::SiftCUnitViewC;
-use crate::f1::core::SiftColBatchC;
+use crate::f1::core::{SiftCUnitViewC, SiftColBatchC};
 use crate::f1::leaf::leaf_b1::{seg_gen_rs_call, seg_rs_call, seg_rs_call_out};
 use crate::f1::scope::fill::SiftScopeFillHeadC;
 use crate::f1::seg::{SegPrivC, SiftColSegmentC};
-use crate::flip1_bm25::SiftSegEntry;
-use crate::r3_core_ffi::pg_rs_call;
+use crate::sys::crt::pg_rs_call;
+use crate::table::col::api::SiftColSchema;
+use crate::table::col::gorder::StringInfoDataC;
 
 // ---- order / seg_write ----
 
@@ -32,7 +31,7 @@ pub unsafe extern "C" fn sift_colk_write(
     cx: *mut HostMemCtx,
     unit_base: u32,
 ) -> c_int {
-    let mut out = 0 as c_int;
+    let mut out = 0;
     // SAFETY: zero live Drops across `pg_rs_call`.
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
@@ -275,7 +274,7 @@ pub unsafe extern "C" fn sift_cseg_live_dead(
     // SAFETY: zero live Drops across `seg_rs_call_out`.
     unsafe {
         seg_rs_call_out(seg, 0u32, |o, eb| {
-            crate::f1::seg::net_ffi::sift_rs_cseg_live_dead(seg, u, live, o, eb)
+            crate::f1::seg::net_exports::sift_rs_cseg_live_dead(seg, u, live, o, eb)
         })
     }
 }
@@ -285,7 +284,7 @@ pub unsafe extern "C" fn sift_cseg_net_has(seg: *mut SiftColSegmentC, u: u32, nd
     // SAFETY: zero live Drops across `seg_rs_call_out`.
     unsafe {
         seg_rs_call_out(seg, false, |o, eb| {
-            crate::f1::seg::net_ffi::sift_rs_cseg_net_has(seg, u, ndead, o, eb)
+            crate::f1::seg::net_exports::sift_rs_cseg_net_has(seg, u, ndead, o, eb)
         })
     }
 }
@@ -295,7 +294,7 @@ pub unsafe extern "C" fn sift_cseg_net_due(seg: *mut SiftColSegmentC) -> bool {
     // SAFETY: zero live Drops across `seg_rs_call_out`.
     unsafe {
         seg_rs_call_out(seg, false, |o, eb| {
-            crate::f1::seg::net_ffi::sift_rs_cseg_net_due(seg, o, eb)
+            crate::f1::seg::net_exports::sift_rs_cseg_net_due(seg, o, eb)
         })
     }
 }
@@ -305,7 +304,7 @@ pub unsafe extern "C" fn sift_cseg_net_build(seg: *mut SiftColSegmentC) -> *mut 
     // SAFETY: zero live Drops across `seg_rs_call_out`.
     unsafe {
         seg_rs_call_out(seg, ptr::null_mut(), |o, eb| {
-            crate::f1::seg::net_ffi::sift_rs_cseg_net_build(seg, o, eb)
+            crate::f1::seg::net_exports::sift_rs_cseg_net_build(seg, o, eb)
         })
     }
 }
@@ -355,7 +354,7 @@ pub unsafe extern "C" fn sift_cseg_open(
     let seg_gen = unsafe { (*entry).seg_gen };
     unsafe {
         seg_gen_rs_call(index, seg_gen, |eb| {
-            crate::f1::seg::seg_core_ffi::sift_rs_cseg_open(index, entry, mcxt, &mut out, eb)
+            crate::f1::seg::seg_core_exports::sift_rs_cseg_open(index, entry, mcxt, &mut out, eb)
         });
     }
     out
@@ -366,7 +365,7 @@ pub unsafe extern "C" fn sift_cseg_close(seg: *mut SiftColSegmentC) {
     // SAFETY: zero live Drops across `seg_rs_call`.
     unsafe {
         seg_rs_call(seg, |eb| {
-            crate::f1::seg::seg_core_ffi::sift_rs_cseg_close(seg, eb)
+            crate::f1::seg::seg_core_exports::sift_rs_cseg_close(seg, eb)
         });
     }
 }
@@ -380,7 +379,7 @@ pub unsafe extern "C" fn sift_cseg_unit_view(
     // SAFETY: zero live Drops across `seg_rs_call_out`.
     unsafe {
         seg_rs_call_out(seg, false, |o, eb| {
-            crate::f1::seg::seg_core_ffi::sift_rs_cseg_unit_view(seg, u, v, o, eb)
+            crate::f1::seg::seg_core_exports::sift_rs_cseg_unit_view(seg, u, v, o, eb)
         })
     }
 }
@@ -390,7 +389,7 @@ unsafe fn col_dir_read_mode(index: *mut c_void, mode: c_int, scope: bool) -> *mu
     // SAFETY: zero live Drops across `pg_rs_call`.
     unsafe {
         pg_rs_call(index, |eb| {
-            crate::f1::seg::seg_core_ffi::sift_rs_col_dir_read(
+            crate::f1::seg::seg_core_exports::sift_rs_col_dir_read(
                 index,
                 mode,
                 scope,
@@ -422,7 +421,9 @@ pub unsafe extern "C" fn sift_col_dir_read_families(
     // SAFETY: zero live Drops across `pg_rs_call`.
     unsafe {
         pg_rs_call(index, |eb| {
-            crate::f1::seg::seg_core_ffi::sift_rs_col_dir_read_families(index, entity, scope, eb)
+            crate::f1::seg::seg_core_exports::sift_rs_col_dir_read_families(
+                index, entity, scope, eb,
+            )
         });
     }
 }
@@ -432,7 +433,7 @@ pub unsafe extern "C" fn sift_cseg_dirty(seg: *mut SiftColSegmentC, u: u32) -> b
     // SAFETY: zero live Drops across `seg_rs_call_out`.
     unsafe {
         seg_rs_call_out(seg, false, |o, eb| {
-            crate::f1::seg::seg_core_ffi::sift_rs_unit_dirty(seg, u, o, eb)
+            crate::f1::seg::seg_core_exports::sift_rs_unit_dirty(seg, u, o, eb)
         })
     }
 }
@@ -442,7 +443,7 @@ pub unsafe extern "C" fn sift_cseg_live_rows(seg: *mut SiftColSegmentC) -> u64 {
     // SAFETY: zero live Drops across `seg_rs_call_out`.
     unsafe {
         seg_rs_call_out(seg, 0u64, |o, eb| {
-            crate::f1::seg::seg_core_ffi::sift_rs_cseg_live_rows(seg, o, eb)
+            crate::f1::seg::seg_core_exports::sift_rs_cseg_live_rows(seg, o, eb)
         })
     }
 }
@@ -457,7 +458,7 @@ pub unsafe extern "C" fn sift_cseg_decode_unit_leaves(
     // SAFETY: zero live Drops across `seg_rs_call`.
     unsafe {
         seg_rs_call(seg, |eb| {
-            crate::f1::seg::maint_ffi::sift_rs_cseg_decode_unit(
+            crate::f1::seg::maint_exports::sift_rs_cseg_decode_unit(
                 seg,
                 u,
                 dst,
@@ -492,7 +493,7 @@ pub unsafe extern "C" fn sift_col_dict_full(gctx: *const c_void, self_p: *mut c_
     };
     unsafe {
         pg_rs_call(idx, |eb| {
-            crate::f1::seg::dict_ffi::sift_rs_col_dict_full(gctx, self_p.cast(), eb)
+            crate::f1::seg::dict_exports::sift_rs_col_dict_full(gctx, self_p.cast(), eb)
         });
     }
 }
@@ -506,7 +507,9 @@ pub unsafe extern "C" fn sift_col_dir_read_range(
     let mut out = ptr::null_mut();
     unsafe {
         pg_rs_call(index, |eb| {
-            crate::f1::seg::seg_core_ffi::sift_rs_col_dir_read(index, 2, scope, keys, &mut out, eb)
+            crate::f1::seg::seg_core_exports::sift_rs_col_dir_read(
+                index, 2, scope, keys, &mut out, eb,
+            )
         });
     }
     out

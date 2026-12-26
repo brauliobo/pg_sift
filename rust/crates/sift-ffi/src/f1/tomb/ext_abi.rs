@@ -1,7 +1,8 @@
 //! Split companion module for `core_f1_tomb_ops.rs`.
 
-#[allow(unused_imports)]
 use crate::f1::tomb::ops::prelude::*;
+#[allow(unused_imports)]
+use crate::f1::tomb::ops::read_tomb_head;
 #[allow(unused_imports)]
 use crate::f1::tomb::ops::{
     CSiftPairJrnlDirPage, CSiftTombAppend, CSiftTombHdr, CSiftTombPage, JournalPageSlot, MinorArg,
@@ -121,14 +122,8 @@ pub unsafe extern "C" fn sift_tomb_entries(rel: *mut c_void, dir: *const CSiftDi
     let mut n = 0u64;
     unsafe {
         pg_rs_call(rel, |eb| {
-            let (b, p) = match crate::f1::store::host::read_checked_buf(
-                rel,
-                seg.header_blk,
-                PG_BUF_SHARE,
-                SIFT_PT_WBUFHEADER,
-                seg.generation,
-                eb,
-            ) {
+            let (b, p) = match read_tomb_head(rel, seg.header_blk, PG_BUF_SHARE, seg.generation, eb)
+            {
                 Ok(v) => v,
                 Err(st) => return st,
             };
@@ -147,7 +142,7 @@ where
     unsafe {
         pg_rs_call(rel, |eb| {
             let mut seg = CSiftSegEntry::default();
-            crate::r3_core_ffi::st_try!(tomb_lock_seg_rs(rel, t, &mut seg, eb));
+            crate::try_status!(tomb_lock_seg_rs(rel, t, &mut seg, eb));
             let mut hb = INVALID_BUFFER;
             let mut hp = ptr::null_mut();
             let st = lane_read_locked_rs(
@@ -280,7 +275,7 @@ pub(crate) unsafe fn tomb_set_format_rs(
         extra: INVALID_BUFFER,
         ..CSiftDirChange::default()
     };
-    unsafe { dir_update_rs(rel, &chg, eb) }
+    dir_update_rs(rel, &chg, eb)
 }
 
 #[unsafe(no_mangle)]
@@ -309,10 +304,14 @@ pub(crate) unsafe fn tomb_peek_keys_rs(
     unsafe {
         let mut b = INVALID_BUFFER;
         let mut p = ptr::null_mut();
-        let st = lane_read_locked_rs(rel, seg.header_blk, PG_BUF_SHARE as i32, &mut b, &mut p, eb);
-        if !st.is_ok() {
-            return st;
-        }
+        crate::try_status!(lane_read_locked_rs(
+            rel,
+            seg.header_blk,
+            PG_BUF_SHARE as i32,
+            &mut b,
+            &mut p,
+            eb
+        ));
         let st = check_page_rs(rel, b, SIFT_PT_WBUFHEADER, seg.generation, eb);
         if st.is_ok() {
             let used = buf_page_info(b).used as usize;
@@ -355,17 +354,17 @@ pub unsafe extern "C" fn sift_tomb_new_segment(
     unsafe {
         pg_rs_call(rel, |eb| {
             let mut generation = 0u64;
-            crate::r3_core_ffi::st_try!(sift_rs_f1_store_new_gen(rel, &mut generation, eb));
+            crate::try_status!(sift_rs_f1_store_new_gen(rel, &mut generation, eb));
             let mut hb = INVALID_BUFFER;
             let mut db = INVALID_BUFFER;
-            crate::r3_core_ffi::st_try!(sift_rs_f1_alloc_page(
+            crate::try_status!(sift_rs_f1_alloc_page(
                 rel,
-                SIFT_PT_WBUFHEADER as u16,
+                SIFT_PT_WBUFHEADER,
                 generation,
                 &mut hb,
                 eb
             ));
-            let st = sift_rs_f1_alloc_page(rel, SIFT_PT_WBUFDATA as u16, generation, &mut db, eb);
+            let st = sift_rs_f1_alloc_page(rel, SIFT_PT_WBUFDATA, generation, &mut db, eb);
             if !st.is_ok() {
                 UnlockReleaseBuffer(hb);
                 return st;
@@ -467,7 +466,7 @@ pub unsafe extern "C" fn sift_tomb_prepare_update(
     unsafe {
         pg_rs_call(rel, |eb| {
             let mut seg = CSiftSegEntry::default();
-            crate::r3_core_ffi::st_try!(tomb_lock_seg_rs(rel, t, &mut seg, eb));
+            crate::try_status!(tomb_lock_seg_rs(rel, t, &mut seg, eb));
             let tl = &mut *t;
             let hint = if tl.append_gen == seg.generation {
                 tl.append_tail
@@ -507,7 +506,7 @@ pub unsafe extern "C" fn sift_tomb_append_many(
     unsafe {
         pg_rs_call(rel, |eb| {
             let mut seg = CSiftSegEntry::default();
-            crate::r3_core_ffi::st_try!(tomb_lock_seg_rs(rel, t, &mut seg, eb));
+            crate::try_status!(tomb_lock_seg_rs(rel, t, &mut seg, eb));
             let tl = &mut *t;
             let hint = if tl.append_gen == seg.generation {
                 tl.append_tail

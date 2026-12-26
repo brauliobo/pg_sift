@@ -7,15 +7,12 @@ use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::am_table_ffi::f1_gorder::StringInfoDataC;
-use crate::am_table_ffi::host_helpers::{host_free, si_append, si_reset};
 use crate::c_host::sift_host_check_interrupts;
 use crate::f1::abi::bm::{
     sift_r3_mcxt_create, sift_r3_mcxt_current, sift_r3_mcxt_delete, sift_r3_mcxt_reset,
     sift_r3_mcxt_switch, sift_r3_si_init,
 };
-use crate::f1::common::check_host_st;
-use crate::f1::common::zero_si;
+use crate::f1::common::{check_host_st, zero_si};
 use crate::f1::core::SIFT_COL_UNIT_MAX_ROWS;
 use crate::f1::pagg::read::sift_cpagg_elem_cube;
 use crate::f1::pagg::types::SiftCAggC;
@@ -27,6 +24,8 @@ use crate::f1::seg::{
     SIFT_PAGE_PAYLOAD_U64, SiftColSegmentC, payload_bytes, payload_pages, seg_corrupt,
     sift_r3_make_stringinfo,
 };
+use crate::table::col::gorder::StringInfoDataC;
+use crate::table::host_helpers::{host_free, si_append, si_reset};
 
 /* ---------- FFI entrypoints for seg/net.c ---------- */
 

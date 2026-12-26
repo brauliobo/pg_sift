@@ -9,7 +9,7 @@ use crate::col::am::host_a::{
 };
 use crate::col::am::host_b::{CSiftColIndexMeta, CSiftColRel};
 use crate::col::pg_prim::CpgCall;
-use crate::r3_f1_bm_ffi::abi::SiftConnStampC;
+use crate::f1::abi::bm::SiftConnStampC;
 use crate::r3_f2_pc_ffi::{pg_rs_call, pg_rs_call_out};
 use crate::sys::root::col::abi::{SiftColDef, SiftColPred, SiftColValue};
 use crate::table::am::col_opts::{CSiftKeyOrderItem, sift_rs_key_order_parse};
@@ -162,10 +162,7 @@ pub unsafe extern "C" fn sift_col_index_stale(oid: u32) -> bool {
     unsafe {
         pg_rs_call_out(ptr::null_mut(), false, |out, eb| {
             let mut idx = ptr::null_mut();
-            let st = sift_cpg_index_open(oid, ACCESS_SHARE_LOCK, &mut idx, eb);
-            if st != SiftStatus::Ok {
-                return st;
-            }
+            crate::try_status!(sift_cpg_index_open(oid, ACCESS_SHARE_LOCK, &mut idx, eb));
             if sift_col_is_index(idx) {
                 let info = cm_rel_info(idx);
                 let mut rel = info.p[3];
@@ -260,10 +257,7 @@ pub unsafe extern "C" fn sift_col_peer_open(oid: u32) -> *mut c_void {
             oc.i[0] = 10;
             oc.u[0] = oid as u64;
             oc.b[0] = false;
-            let st = cm_op(16, &mut oc, eb);
-            if st != SiftStatus::Ok {
-                return st;
-            }
+            crate::try_status!(cm_op(16, &mut oc, eb));
             if oc.p[1].is_null() {
                 let msg = std::ffi::CString::new(std::format!(
                     "sift: index {oid} of a locked table does not exist"

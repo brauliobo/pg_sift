@@ -54,10 +54,9 @@ pub(crate) mod prelude {
         f1c_write_fl_chain_rs, f1c_write_new_pages_rs, sift_dir_free, sift_dir_version_peek,
         store_free_below_rs, store_free_profile_rs, store_free_stats_rs,
     };
-    pub(crate) use crate::f1::store::types::CSiftChainRef;
-    pub(crate) use crate::f1::store::types::CSiftExtent;
-    pub(crate) use crate::f1::store::types::CSiftFreeExtent;
-    pub(crate) use crate::f1::store::types::CSiftSegEntry;
+    pub(crate) use crate::f1::store::types::{
+        CSiftChainRef, CSiftExtent, CSiftFreeExtent, CSiftSegEntry,
+    };
     pub(crate) use crate::f1::tomb::abi::{
         CSiftTombLog, CSiftTombPageRead, CTombHdrInfo, CTombSortRunCur, CTombSortRunSet,
     };
@@ -75,7 +74,7 @@ pub(crate) mod prelude {
         CPairJournalPageSummaryV1, CRewriteState, TombKeepDvFn, TombKeepFn,
     };
     pub(crate) use crate::r3_ajsp_ffi::quar_orch::sift_index_known_out;
-    pub(crate) use crate::r3_core_ffi::verify::sift_rs_r3_store_immutable_extents;
+    pub(crate) use crate::sys::crt::verify::sift_rs_r3_store_immutable_extents;
 }
 #[allow(unused_imports)]
 pub(crate) use self::prelude::*;
@@ -755,7 +754,7 @@ pub(crate) unsafe fn sift_f1s_lane_extents_try(
     let mut nb = 0;
     let mut blks = ptr::null_mut();
     let hdr = unsafe { (*e).header_blk };
-    crate::r3_core_ffi::st_try!(unsafe { sift_rs_f1_lane_blocks(rel, e, &mut nb, &mut blks, err) });
+    crate::try_status!(unsafe { sift_rs_f1_lane_blocks(rel, e, &mut nb, &mut blks, err) });
     unsafe { sift_rs_f1_blocks_to_extents(blks, nb, hdr, n_out, ext_out, err) }
 }
 

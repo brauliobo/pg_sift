@@ -8,26 +8,17 @@ use core::ptr;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::am_table_ffi::col_api::{
-    SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLS_STR, SiftColDef,
-};
-use crate::am_table_ffi::f1_runs::SiftCRunC;
-use crate::am_table_ffi::host_helpers::host_alloc;
 use crate::f1::abi::bm::{
     DICTS_MAGIC, LST_MAGIC, LstHeaderC, LstLeafC, SIFT_COL_FORMAT_HEADS, SIFT_COL_FORMAT_KINDS,
     SIFT_COL_MAX_COLS, SIFT_COLK_GROUP, SIFT_SEC_DICT, SIFT_SEC_DICTIDX, SIFT_SEC_DOCMAP,
     SIFT_SEG_LSTATS, ZONES_MAGIC, ZoneArraysC,
 };
-use crate::f1::common::align8;
-use crate::f1::common::align8_u64;
-use crate::f1::core::SIFT_COLZ_INLINE;
-use crate::f1::core::SIFT_COLZ_JNULL;
-use crate::f1::core::SIFT_COLZ_NOSUM;
-use crate::f1::core::SIFT_COLZ_OVERFLOW;
-use crate::f1::core::SiftCChunkC;
-use crate::f1::core::SiftCUnitViewC;
-use crate::f1::core::SiftCZoneC;
+use crate::f1::common::{align8, align8_u64};
 use crate::f1::core::unit_read::sift_cunit_parse_head;
+use crate::f1::core::{
+    SIFT_COLZ_INLINE, SIFT_COLZ_JNULL, SIFT_COLZ_NOSUM, SIFT_COLZ_OVERFLOW, SiftCChunkC,
+    SiftCUnitViewC, SiftCZoneC,
+};
 use crate::f1::seg::gorder_sub::{cseg_gorder_has_impl, seg_gord_leaf_impl};
 use crate::f1::seg::sets::{cseg_run_impl, cseg_run_kinds_impl, cseg_set_impl, seg_set_leaf_impl};
 use crate::f1::seg::{
@@ -36,7 +27,12 @@ use crate::f1::seg::{
     payload_bytes, seg_corrupt, seg_sec_ref, sift_r3_cseg_unit_fill, sift_r3_cseg_unit_head,
     sift_r3_cunit_chunk, sift_r3_seg_points_read, sift_r3_seg_read,
 };
-use crate::flip7_core_root::col_dictcache_api::{sift_cseg_zones_find, sift_cseg_zones_keep};
+use crate::sys::root::col::dictcache_api::{sift_cseg_zones_find, sift_cseg_zones_keep};
+use crate::table::col::api::{
+    SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLS_STR, SiftColDef,
+};
+use crate::table::col::runs::SiftCRunC;
+use crate::table::host_helpers::host_alloc;
 
 const SET_STATS_UNITS: u32 = 64;
 const OVF_STATS_UNITS: u32 = 4;
@@ -46,7 +42,7 @@ use sift_abi::col::SIFT_COLD_ASTEXT;
 #[inline]
 fn col_def_has_kinds(def: &SiftColDef) -> bool {
     // SAFETY: `def.path` is null or a valid NUL-terminated C string.
-    unsafe { crate::am_table_ffi::col_api::def_has_kinds(def) }
+    unsafe { crate::table::col::api::def_has_kinds(def) }
 }
 
 #[inline]
@@ -454,7 +450,7 @@ unsafe fn dict_count(seg: *mut SiftColSegmentC, col: c_int) -> Result<u32, SiftE
 pub(crate) unsafe fn cseg_kinds_exact_impl(seg: *mut SiftColSegmentC) -> Result<bool, SiftError> {
     // SAFETY: `seg` and `seg.schema` are valid.
     let s = unsafe { &*seg };
-    if s.entry.format >= SIFT_COL_FORMAT_KINDS {
+    if s.entry.format >= SIFT_COL_FORMAT_KINDS as u8 {
         return Ok(true);
     }
     // SAFETY: `s.schema` is valid and non-null per caller contract.
@@ -868,7 +864,7 @@ pub(crate) unsafe fn cseg_leaf_stats_impl(
             // SAFETY: reads small-set blob.
             let blob = unsafe { cseg_set_impl(seg, col, u, &mut blen)? };
             acc.set_sampled += 1.0;
-            if !blob.is_null() && blen >= SIFT_CSET_HDR {
+            if !blob.is_null() && blen >= SIFT_CSET_HDR as u32 {
                 let mut n = 0u32;
                 // SAFETY: `blob` has at least `SIFT_CSET_HDR` (16) bytes.
                 unsafe {

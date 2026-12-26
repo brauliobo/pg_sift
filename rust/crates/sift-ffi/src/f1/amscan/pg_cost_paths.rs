@@ -9,35 +9,28 @@ use core::ptr;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::f1::abi::pg_req::{SiftF1APgReq, f1a2_try, pg_rs_call};
-use crate::f1::amscan::cost_ranges::{CostPlanInC, CostQualC, sift_rs_col_amcostestimate};
-use crate::f1::amscan::ordered::sift_col_ordered_type;
+use crate::col::scope::make::sift_rs_scope_journal_managed;
+use crate::f1::abi::pg_req::{SiftF1APgReq, f1a2_try};
+use crate::f1::amscan::cost_ranges::{CostPlanInC, CostQualC};
 use crate::f1::amscan::pg_ops::{call1, call1_infallible, status_from_res};
 use crate::f1::common::check_host_st;
-use crate::f1::keycols::sift_col_list_has;
 use crate::f1::pagg::types::SiftCPaggSpecC;
 use crate::f1::root::a3_ops::{
-    ACCESS_SHARE_LOCK, NO_LOCK, call3, call3_infallible, index_close, index_open, list_free,
-    list_len, list_nth_ptr, mcxt_switch, opt_str, palloc_cur, pstrdup,
+    ACCESS_SHARE_LOCK, call3, index_close, index_open, list_free, list_len, list_nth_ptr,
+    mcxt_switch, opt_str, palloc_cur,
 };
 use crate::f1::root::rel_cache::leaf_cache_entry;
 use crate::r3_ajsp_ffi::col_am_orch::sift_rs_col_is_scope_journal;
-use crate::r3_col_ffi::scope_make::sift_rs_scope_journal_managed;
-use crate::r3_core_ffi::errctx_extlock::{CErrCtx, sift_errctx_pop, sift_errctx_push};
-use crate::r3_tbl2_ffi::col_am_preds::sift_rs_col_handed_sel;
-use crate::r3_tbl2_ffi::col_am_rel::sift_rs_col_plan_memo;
+use crate::table::col_am::preds::sift_rs_col_handed_sel;
+use crate::table::col_am::rel::sift_rs_col_plan_memo;
 
-use crate::abi::consts::{RELOPT_BASEREL, SIFT_FORMAT_MAJOR};
 use crate::agg_plan_pl_rest_ffi::abi::COL_STRAT_LIKE;
 use crate::f1::abi::pg_req::{
-    F1A_ANYELEMENTOID as ANYELEMENTOID, F1A_FIRST_LOW_INVALID_ATTNO as FIRST_LOW_INVALID_ATTNO,
-    F1A_TAG_BOOL_EXPR as TAG_BOOL_EXPR, F1A_TAG_CONST as TAG_CONST,
-    F1A_TAG_INDEX_PATH as TAG_INDEX_PATH, F1A_TAG_LIST as TAG_LIST,
+    F1A_FIRST_LOW_INVALID_ATTNO as FIRST_LOW_INVALID_ATTNO, F1A_TAG_CONST as TAG_CONST,
     F1A_TAG_NULL_TEST as TAG_NULL_TEST, F1A_TAG_OP_EXPR as TAG_OP_EXPR,
-    F1A_TAG_RELABEL as TAG_RELABEL, F1A_TAG_SAO_EXPR as TAG_SAO_EXPR, F1A_TAG_VAR as TAG_VAR,
+    F1A_TAG_SAO_EXPR as TAG_SAO_EXPR,
 };
 use crate::f1::engine::{BT_EQUAL, BT_GREATER, BT_GREATER_EQUAL, BT_LESS, BT_LESS_EQUAL};
-use crate::f2_source::consts::SIFT_FORMAT2_MAJOR;
 use sift_abi::pg::{DATEOID, INT2OID, INT4OID, INT8OID, TEXTOID, TIMESTAMPOID, TIMESTAMPTZOID};
 
 const COL_STRAT_STARTS_WITH: i32 = 8;

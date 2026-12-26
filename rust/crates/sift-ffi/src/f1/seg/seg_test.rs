@@ -1,12 +1,6 @@
 //! Testing-only byte-span hooks for Format 1 segments (`seg/test.c` cutover).
 
 #[cfg(feature = "testing")]
-use crate::am_table_ffi::f1_ktab::sift_ktab_decode;
-#[cfg(feature = "testing")]
-use crate::am_table_ffi::f1_runs::SiftCRunC;
-#[cfg(feature = "testing")]
-use crate::am_table_ffi::host_helpers::host_alloc;
-#[cfg(feature = "testing")]
 use crate::f1::abi::bm::{
     SIFT_COL_FORMAT_ROOT, SIFT_COL_FORMAT_RUNS, SIFT_COL_FORMAT_SETS, SIFT_CPOINT_RECLEN,
     SIFT_SEC_DICT, SIFT_SEC_DICTIDX, SetsHeaderC, SetsLeafC, sift_r3_mcxt_create,
@@ -20,6 +14,12 @@ use crate::f1::seg::{
     SIFT_CRUN_HDR, SIFT_CSET_HDR, SiftColSegmentC, seg_corrupt, seg_sec_ref,
     sift_r3_seg_points_read, sift_r3_seg_read,
 };
+#[cfg(feature = "testing")]
+use crate::table::col::ktab::sift_ktab_decode;
+#[cfg(feature = "testing")]
+use crate::table::col::runs::SiftCRunC;
+#[cfg(feature = "testing")]
+use crate::table::host_helpers::host_alloc;
 #[cfg(feature = "testing")]
 use core::ffi::c_int;
 #[cfg(feature = "testing")]
@@ -137,7 +137,11 @@ unsafe fn test_sets_like_span(
                     if unsafe { super::sets::cseg_run_impl(seg, ci, u, &mut r, &mut at)? } {
                         // SAFETY: within `map[..sec_len]`.
                         unsafe {
-                            ptr::write_bytes(map.add((at - base_off) as usize), 2, SIFT_CRUN_HDR)
+                            ptr::write_bytes(
+                                map.add((at - base_off) as usize),
+                                2,
+                                SIFT_CRUN_HDR as usize,
+                            )
                         };
                     }
                 }

@@ -9,9 +9,9 @@ use sift_bm25::query::QKind;
 use sift_bm25::score_fallback::{FbClauseState, FbDocHost};
 use sift_host::SiftError;
 
-use crate::bm25_engine::SiftQNode;
-use crate::bm25_engine::query::u32_to_qkind;
-use crate::bm25_engine::query_match::{
+use crate::bm25::SiftQNode;
+use crate::bm25::query::u32_to_qkind;
+use crate::bm25::query_match::{
     RsDoc, sift_doc_field_dl, sift_doc_ntokens, sift_rs_doc_leaf_tf, sift_rs_doc_match,
     sift_rs_doc_term_tf,
 };

@@ -1,5 +1,4 @@
 use super::*;
-use crate::st_try;
 use sift_abi::col::SIFT_COLK_GROUP;
 use sift_abi::ffi::CItemPointerData;
 
@@ -174,7 +173,7 @@ pub unsafe extern "C" fn sift_rs_col_read_text(
             let mut sb_buf = ptr::null_mut();
             let mut sb_len = 0usize;
             let mut sb_cap = 0usize;
-            let mut buf = [0u8; SIFT_COL_DICT_MAX_ENTRY];
+            let mut buf = [0u8; SIFT_COL_DICT_MAX_ENTRY as usize];
             for k in 0..m {
                 let mut s = EMPTY_CSTR.as_ptr() as *const c_char;
                 let mut slen = 0u32;
@@ -275,7 +274,7 @@ pub unsafe extern "C" fn sift_rs_col_read_rows(
     unsafe {
         let cu = (*unit).priv_ptr as *mut ColUnitC;
         let mut idx_p = ptr::null_mut();
-        st_try!(r3_b_palloc_try(
+        crate::try_status!(r3_b_palloc_try(
             (m as usize).max(1) * size_of::<u32>(),
             &mut idx_p,
             err
@@ -493,7 +492,7 @@ pub unsafe extern "C" fn sift_rs_col_row_tids(
     unsafe {
         let cu = (*unit).priv_ptr as *mut ColUnitC;
         let mut kp = ptr::null_mut();
-        st_try!(r3_b_palloc_try(
+        crate::try_status!(r3_b_palloc_try(
             (n as usize).max(1) * size_of::<u64>(),
             &mut kp,
             err
@@ -525,7 +524,7 @@ pub unsafe extern "C" fn sift_rs_col_tids(
         let nw = (*sel).n.div_ceil(64);
         if (*cu).keys.is_null() && (*sel).count <= (*sel).n / 4 {
             let mut op = ptr::null_mut();
-            st_try!(r3_b_palloc_try(
+            crate::try_status!(r3_b_palloc_try(
                 ((*sel).count as usize).max(1) * size_of::<u32>(),
                 &mut op,
                 err,
@@ -645,7 +644,7 @@ pub unsafe extern "C" fn sift_rs_col_unit_index_find(
     unsafe {
         let mut row = 0u32;
         let mut found = 0u32;
-        st_try!(r3_c_cunit_find_rows_try(
+        crate::try_status!(r3_c_cunit_find_rows_try(
             &(*ix).v,
             sb,
             &key,

@@ -8,6 +8,9 @@ use core::sync::atomic::Ordering;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
+use crate::col::pg_prim::CpgCall;
+use crate::col::scope::decl::sift_rs_scope_resolve;
+use crate::col::scope::journal::sift_rs_scope_start;
 use crate::f1::abi::pg_req::{ERRCODE_FEATURE_NOT_SUPPORTED, SiftF1APgReq};
 use crate::f1::amscan::pg_ops::{call1, call1_infallible, status_from_res};
 use crate::f1::build::choices::sift_rs_col_choices_say;
@@ -35,10 +38,7 @@ use crate::f1::wbuf::arena::ops::sift_rs_cwbuf_arena_forget;
 use crate::f1::wbuf::batches::cache::sift_cwbuf_batches_forget;
 use crate::f1::wbuf::lookup::sift_cwbuf_lookup_forget;
 use crate::f1::wbuf::pending::{sift_cwbuf_discard, sift_rs_cwbuf_pending};
-use crate::r3_col_ffi::pg_prim::CpgCall;
-use crate::r3_col_ffi::scope_decl::sift_rs_scope_resolve;
-use crate::r3_col_ffi::scope_journal::sift_rs_scope_start;
-use crate::r3_tbl2_ffi::col_am_conn::sift_rs_conn_route_check_parents;
+use crate::table::col_am::conn::sift_rs_conn_route_check_parents;
 
 pub(crate) unsafe extern "C" fn sift_cpg_bld_op(
     op: i32,

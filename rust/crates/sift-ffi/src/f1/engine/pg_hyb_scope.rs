@@ -1,6 +1,7 @@
 //! `SIFT_HOST_TRY`-guarded Format 1 hybrid scan/fold and scope ops adapters
 //! (`f1_hybrid_ops`, `sift_f1_scope_ops`, `sift_cpg_hyb_*`, `sift_cpg_scope_*`).
 
+use crate::f1::engine::cube_abi::with_f1_rel;
 use core::ffi::{c_int, c_void};
 use core::mem::{MaybeUninit, size_of};
 use core::ptr;
@@ -27,9 +28,9 @@ use crate::f1::engine::{SAGG_C_F64, SAGG_C_NONE, SAGG_C_TEXT, SVEC_F64, SVEC_I64
 use crate::f1::root::a3_ops::{call3, palloc_cur, rel_meta_info};
 use crate::f1::scan::point_scope::sift_rs_scope_key_pairs;
 use crate::f1::store_ops::{sift_f1_att_leaf, sift_rs_f1_att_typid};
-use crate::flip7_core_root::tidbridge_probe::sift_tidbridge_probe_vec;
 use crate::plan_pg_ffi::agg2_scope_keymap::{sift_scope_key_code, sift_scope_key_datum};
 use crate::plan_pg_ffi::sift_agg_class;
+use crate::sys::root::tidbridge_probe::sift_tidbridge_probe_vec;
 
 use sift_abi::format::SIFT_GRANULE_ROWS;
 
@@ -348,18 +349,7 @@ pub(crate) unsafe fn sift_cpg_hyb_fold_setup(
             let is_table = index.is_null();
             let host = if is_table { heap } else { index };
             let hm = unsafe { rel_meta_info(host)? };
-            let mut rel = SiftF1RelC {
-                rel: ptr::null_mut(),
-                heap: ptr::null_mut(),
-            };
-            let mut rop = SiftF1APgReq::sub(1)
-                .i(1, 2)
-                .p(0, ptr::from_mut(&mut rel).cast())
-                .u(0, hm.oid)
-                .b(0, true)
-                .b(1, is_table);
-            unsafe { f1a2_try(2, &mut rop)? };
-            let body = (|| -> Result<(), SiftError> {
+            let body = with_f1_rel(hm.oid, is_table, |rel| -> Result<(), SiftError> {
                 let mut rlay = SiftF1APgReq::sub(1)
                     .i(1, 0)
                     .i(2, 1)
@@ -437,12 +427,7 @@ pub(crate) unsafe fn sift_cpg_hyb_fold_setup(
                     }
                 }
                 Ok(())
-            })();
-            let mut rcl = SiftF1APgReq::sub(1)
-                .i(1, 2)
-                .p(0, ptr::from_mut(&mut rel).cast())
-                .b(0, false);
-            let _ = unsafe { f1a2_try(2, &mut rcl) };
+            });
             body
         })(),
         eb,
@@ -512,31 +497,17 @@ pub unsafe extern "C" fn sift_rs_f1_hyb_survey_entry(s_p: *const CSiftHybridScan
                 let is_t = s.index.is_null();
                 let host = if is_t { s.heap } else { s.index };
                 let hm = rel_meta_info(host)?;
-                let mut rel = SiftF1RelC {
-                    rel: ptr::null_mut(),
-                    heap: ptr::null_mut(),
-                };
-                let mut rop = SiftF1APgReq::sub(1)
-                    .i(1, 2)
-                    .p(0, ptr::from_mut(&mut rel).cast())
-                    .u(0, hm.oid)
-                    .b(0, true)
-                    .b(1, is_t);
-                f1a2_try(2, &mut rop)?;
-                let mut st: SiftSrcStatsC = MaybeUninit::zeroed().assume_init();
-                let mut rst = SiftF1APgReq::sub(1)
-                    .i(1, 0)
-                    .i(2, 2)
-                    .p(0, rel.rel)
-                    .p(3, ptr::from_mut(&mut st).cast())
-                    .b(0, is_t);
-                let r = f1a2_try(2, &mut rst);
-                let mut rcl = SiftF1APgReq::sub(1)
-                    .i(1, 2)
-                    .p(0, ptr::from_mut(&mut rel).cast())
-                    .b(0, false);
-                let _ = f1a2_try(2, &mut rcl);
-                r?;
+                let st = with_f1_rel(hm.oid, is_t, |rel| {
+                    let mut st: SiftSrcStatsC = MaybeUninit::zeroed().assume_init();
+                    let mut rst = SiftF1APgReq::sub(1)
+                        .i(1, 0)
+                        .i(2, 2)
+                        .p(0, rel.rel)
+                        .p(3, ptr::from_mut(&mut st).cast())
+                        .b(0, is_t);
+                    f1a2_try(2, &mut rst)?;
+                    Ok(st)
+                })?;
                 out = (st.nrows as u64 / SIFT_GRANULE_ROWS as u64).max(1);
                 Ok(())
             })

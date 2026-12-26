@@ -1,36 +1,29 @@
 //! Rust orchestration for tombstone log vacuum, journal horizon, update supersede probing,
 //! rowkey column validation, and dead-key scanning (replacing C loops in `f1_pg_hooks_{b,rk}.c`).
 
-use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ffi::{c_int, c_void};
 use core::ptr;
-use std::ffi::CString;
 
 use sift_host::SiftError;
 use sift_maint::tomb_ops::SIFT_TOMB_CAP;
 
 use crate::f1::abi::bm::{SIFT_SCOPE_JOURNALS, SiftConnStampC};
 use crate::f1::abi::pg_req::SiftF1APgReq;
-use crate::f1::conn::{SIFT_TOMB_KEY_WITNESS, SIFT_TOMB_KEYADD, SIFT_TOMB_KEYCHG};
+use crate::f1::conn::{SIFT_TOMB_KEYADD, SIFT_TOMB_KEYCHG};
 use crate::f1::root::a3_ops::{
-    ACCESS_SHARE_LOCK, ERRCODE_INVALID_PARAM, ERRCODE_UNDEFINED_COLUMN, NO_LOCK, call3,
-    call3_infallible, cstr_of, dir_read_snap, list_free, list_len, list_member_oid, list_nth_oid,
-    mcxt_create, mcxt_delete, mcxt_reset, opt_str, pg_error, pg_notice, rel_meta_info, test_flag,
-    xid_is_current, xid_op,
+    ACCESS_SHARE_LOCK, NO_LOCK, call3, call3_infallible, dir_read_snap, list_free, list_len,
+    list_member_oid, list_nth_oid, rel_meta_info, test_flag, xid_op,
 };
 use crate::f1::root::am::stmt_cid_impl;
-use crate::f1::root::rowkey::{
-    dead_share_begin_impl, dead_share_finish_impl, dead_share_get_impl, dead_share_push_impl,
-    dead_share_reset_impl, row_key_attno_impl, row_key_notnull_impl, row_key_unique_impl,
-};
+use crate::f1::root::rowkey::{row_key_notnull_impl, row_key_unique_impl};
 use crate::f1::root::supersede::{SupPrepC, is_speculative_impl, tomb_hold_impl};
 use crate::f1::root::tomblog::{
-    SiftTombChanC, col_log_create_impl, col_log_impl, drop_keep_entry_impl,
-    fold_stamp_horizon_impl, should_freeze_chan_impl, xid_precedes,
+    SiftTombChanC, drop_keep_entry_impl, fold_stamp_horizon_impl, should_freeze_chan_impl,
+    xid_precedes,
 };
 use crate::f1::track::{INVALID_OID, SIFT_TOMB_UPDATE, SiftTombC, tid_to_key};
 use sift_maint::tomb_ops::{SIFT_TOMB_DVEC, SIFT_TOMB_DVEC_BODY};
 
-use crate::f1::abi::ws::SK_SEARCHARRAY;
 use crate::f1::engine::BT_EQUAL as BTEQUAL_STRAT;
 
 pub(super) struct VacDropCtx {
@@ -731,5 +724,5 @@ pub(crate) unsafe fn sup_probe_rs(
 }
 
 pub(crate) use super::a3_rk_ops::{
-    DeadKeysReq, dead_keys_write_rs, ensure_cstr, rk_add_point_tid_rs, rk_check_column_rs,
+    DeadKeysReq, dead_keys_write_rs, rk_add_point_tid_rs, rk_check_column_rs,
 };

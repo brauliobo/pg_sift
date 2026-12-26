@@ -6,39 +6,28 @@
 use core::ffi::{c_int, c_void};
 use core::mem::{offset_of, size_of};
 
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
-
-use crate::am_table_ffi::f1_gorder::StringInfoDataC;
 use crate::f1::core::SiftColBatchC;
 
-pub use crate::f1::consts::SIFT_COL_CUT_MAX;
-pub use crate::f1::consts::SIFT_CONN_MAX_CONNECTIONS;
-pub use crate::f1::consts::SIFT_SCOPE_MAX;
+pub use crate::abi::consts::SIFT_COL_MAX_COLS;
+pub(crate) use crate::col::common::SIFT_SCOPE_JOURNALS;
+pub use crate::f1::consts::{SIFT_COL_CUT_MAX, SIFT_CONN_MAX_CONNECTIONS, SIFT_SCOPE_MAX};
 pub use sift_abi::format::SIFT_PAGE_PAYLOAD;
 pub use sift_abi::pg::BLCKSZ; // 8152
-pub const SIFT_SCOPE_JOURNALS: usize = 3;
-pub use crate::abi::consts::SIFT_COL_MAX_COLS;
 
-pub const SIFT_SEC_DOCMAP: usize = 0;
-pub const SIFT_SEC_POSTINGS: usize = 1;
-pub const SIFT_SEC_DICT: usize = 2;
-pub const SIFT_SEC_DICTIDX: usize = 3;
-pub const SIFT_NSECTIONS: usize = 4;
+pub(crate) use crate::bm25::consts::{SIFT_SEC_DICT, SIFT_SEC_DICTIDX};
+pub(crate) use crate::bm25::seg_abi::{SIFT_NSECTIONS, SIFT_SEC_DOCMAP, SIFT_SEC_POSTINGS};
 
-pub const SIFT_SEG_DIRTY: u16 = 0x0001;
 pub use crate::abi::consts::SIFT_SEG_SCOPE;
-pub use crate::f1::consts::SIFT_SEG_BYKEY;
-pub use crate::f1::consts::SIFT_SEG_BYTID;
+pub(crate) use crate::bm25::consts::SIFT_SEG_DIRTY;
+pub use crate::f1::consts::{SIFT_SEG_BYKEY, SIFT_SEG_BYTID};
 pub use sift_abi::format::SIFT_SEG_IMMUTABLE;
 pub const SIFT_SEG_CUTREC: u16 = 0x0080;
-pub use crate::f1::consts::SIFT_SEG_KEYED;
-pub use crate::f1::consts::SIFT_SEG_LSTATS;
-pub use crate::f1::consts::SIFT_SEG_VERS;
+pub use crate::f1::consts::{SIFT_SEG_KEYED, SIFT_SEG_LSTATS, SIFT_SEG_VERS};
 
-pub const SIFT_COL_FORMAT_TAGS: u8 = 4;
+pub use crate::f1::consts::SIFT_COL_FORMAT_TAGS;
 pub const SIFT_COL_FORMAT_VERS: u8 = 4;
 pub const SIFT_COL_FORMAT_WIDE: u8 = 5;
-pub const SIFT_COL_FORMAT_KINDS: u8 = 6;
+pub use crate::f1::consts::SIFT_COL_FORMAT_KINDS;
 pub const SIFT_COL_FORMAT_MINMAX: u8 = 7;
 pub const SIFT_COL_FORMAT_CALENDAR: u8 = 8;
 pub const SIFT_COL_FORMAT_ROWS: u8 = 9;
@@ -46,7 +35,7 @@ pub const SIFT_COL_FORMAT_SETS: u8 = 10;
 pub const SIFT_COL_FORMAT_SUPER: u8 = 12;
 pub const SIFT_COL_FORMAT_RUNS: u8 = 13;
 pub const SIFT_COL_FORMAT_DICTIDX: u8 = 14;
-pub const SIFT_COL_FORMAT_PRESENCE: u8 = 15;
+pub use crate::f1::consts::SIFT_COL_FORMAT_PRESENCE;
 pub const SIFT_COL_FORMAT_POINTTID: u8 = 16;
 pub use crate::f1::consts::SIFT_COL_FORMAT_KEYED;
 pub const SIFT_COL_FORMAT_HEADS: u8 = 18;
@@ -90,14 +79,11 @@ pub const RUNS_MAGIC: u32 = 0x524C_4F43;
 pub const VERS_MAGIC: u32 = 0x564C_4F43;
 pub const SUPER_MAGIC: u32 = 0x5350_5543;
 pub const SUPER_KMAGIC: u32 = 0x4B50_5543;
-pub use crate::f1::consts::MIRROR_MAGIC;
-pub use crate::f1::consts::SEG_CUT_MAGIC;
-pub use crate::f1::consts::SEG_STAMPS_JOURNALS_MAGIC;
-pub use crate::f1::consts::SEG_STAMPS_MAGIC;
+pub use crate::f1::consts::{
+    MIRROR_MAGIC, SEG_CUT_MAGIC, SEG_STAMPS_JOURNALS_MAGIC, SEG_STAMPS_MAGIC,
+};
 
-pub use crate::f1::consts::DICT_BLOCKS;
-pub use crate::f1::consts::DICT_LOOKUP;
-pub use crate::f1::consts::DICT_LOOKUP_COUNT;
+pub(crate) use crate::f1::consts::{DICT_BLOCKS, DICT_LOOKUP, DICT_LOOKUP_COUNT};
 
 pub const VU_VEC: u32 = 0x01;
 pub const VU_FROZEN: u32 = 0x02;
@@ -118,48 +104,40 @@ pub const SIFT_CPOINT_MODE_ORDER: u32 = 2;
 pub const SIFT_CPOINT_MODE_ZROWS: u32 = 3;
 pub const SIFT_CPOINT_EXACT: u32 = 0x100;
 pub const SIFT_CPOINT_PACKED: u32 = 0x200;
-pub const SIFT_CPOINT_TID_LIST: u64 = 0x8000;
-pub use crate::f1::consts::SIFT_CPOINT_DENSE;
-pub use crate::f1::consts::SIFT_CPOINT_EMPTY;
-pub use crate::f1::consts::SIFT_CPOINT_LIST;
-pub use crate::f1::consts::SIFT_CPOINT_TID_MAXOFF;
+pub(crate) use crate::f1::consts::{
+    SIFT_CPOINT_DENSE, SIFT_CPOINT_EMPTY, SIFT_CPOINT_LIST, SIFT_CPOINT_TID_MAXOFF,
+};
+pub(crate) use crate::table::col::point::SIFT_CPOINT_TID_LIST;
 pub const SIFT_CPOINT_DENSE_ROWS: u32 = 4096;
 pub const SIFT_CPOINT_DENSE_SHARE: u32 = 64;
 pub const SIFT_CPOINT_SEG_ROWS: u64 = 1u64 << 30;
 pub const SIFT_CPOINT_BUILD_ROWS: u64 = 1u64 << 25;
 pub const SIFT_CPOINT_RECLEN: u64 = 32;
 pub const SIFT_CPOINT_PK_PAR: u64 = 32;
-pub const SIFT_CPOINT_PK_RBITS: u32 = 16;
+pub(crate) use crate::table::col::point::SIFT_CPOINT_PK_RBITS;
 
-pub const SIFT_CSET_EXACT: u8 = 1;
-pub const SIFT_CSET_RUNS: u8 = 5;
+pub(crate) use crate::table::col::setsum::{SIFT_CSET_EXACT, SIFT_CSET_RUNS};
 pub const SIFT_CSET_LIMIT: i64 = 32;
 pub const SIFT_CSET_PRES_PCT: i64 = 3;
 pub const SIFT_CSET_FILTER_PCT: usize = 5;
-pub use crate::f1::consts::SIFT_CRUN_ORD;
+pub(crate) use crate::f1::consts::SIFT_CRUN_ORD;
 
-pub use crate::f1::consts::SIFT_SUPER_MAX_FAN;
-pub use crate::f1::consts::SIFT_SUPER_MIN_FAN;
+pub use crate::f1::consts::{SIFT_SUPER_MAX_FAN, SIFT_SUPER_MIN_FAN};
 pub const SIFT_SUPER_KEY_ROWS: u32 = 131_072;
 pub const SIFT_PAGG_KEYGROUP_PERMILLE: u32 = 100;
 pub const SIFT_PAGG_KEYGROUP_MINMAX_GROUPS: u32 = 16;
 pub const SIFT_PAGG_SCOPE_DIM_ROWS: u8 = 8;
 
-pub use crate::table::col::gorder_read::SIFT_CGORD_ROWS_FINE;
-pub const SIFT_CGORD_HDR: usize = 32;
-pub const SIFT_CGORD_L_WHOLE: c_int = 0;
+pub(crate) use crate::table::col::gorder_meta::SIFT_CGORD_L_WHOLE;
+pub use crate::table::col::gorder_read::{SIFT_CGORD_HDR, SIFT_CGORD_ROWS_FINE};
 
-pub use sift_abi::col::SIFT_COLD_DERIVED;
-pub use sift_abi::col::SIFT_COLD_FOUND;
-pub use sift_abi::col::SIFT_COLD_SCOPE;
-pub use sift_abi::col::SIFT_COLK_GROUP;
-pub use sift_abi::col::SIFT_COLK_SCALAR;
+pub use sift_abi::col::{SIFT_COLD_DERIVED, SIFT_COLD_SCOPE, SIFT_COLK_GROUP, SIFT_COLK_SCALAR};
 pub const SIFT_COL_DICT_MAX_BYTES: i64 = 64 * 1024 * 1024;
-pub const SIFT_ESET_ROWS: usize = 16_384;
+pub use crate::f1::core::spool::SIFT_ESET_ROWS;
 pub const SIFT_BLOB_MIN: usize = 8192;
 pub const SIFT_BLOB_MEM: usize = 262_144;
+pub use crate::abi::consts::SIFT_BUDGET_MAINT_MEM;
 pub const SIFT_MEM_SOFT: c_int = 1;
-pub const SIFT_BUDGET_MAINT_MEM: u8 = 2;
 
 pub const SIFT_HLL_HDR: usize = 8;
 pub const SIFT_HLL_M: usize = 1 << 14;
@@ -370,7 +348,7 @@ const _: () = assert!(size_of::<ZoneArraysC>() == 88);
 /// `t` must be a valid `SiftMemTracker`.
 #[inline]
 pub unsafe fn sift_mem_used(t: *mut SiftMemTrackerC) -> usize {
-    unsafe { crate::r3_core_ffi::memtrack::sift_mem_used(t.cast()) }
+    unsafe { crate::sys::crt::memtrack::sift_mem_used(t.cast()) }
 }
 
 /// Direct Rust forwarder to `r3_core_ffi::writer::sift_sw_tell`.
@@ -379,7 +357,7 @@ pub unsafe fn sift_mem_used(t: *mut SiftMemTrackerC) -> usize {
 /// `sw` must be a valid `SiftStreamWriter`.
 #[inline]
 pub unsafe fn sift_sw_tell(sw: *const c_void) -> u64 {
-    unsafe { crate::r3_core_ffi::writer::sift_sw_tell(sw.cast()) }
+    unsafe { crate::sys::crt::writer::sift_sw_tell(sw.cast()) }
 }
 
 pub use crate::pg::externs::{
@@ -396,6 +374,6 @@ pub(crate) use crate::f1::leaf::leaf_b1::{
 
 pub use crate::f1::seg::zone_prune::{sift_lst_leaf, sift_lst_nsample, sift_lst_sampled};
 
-pub use crate::r3_col_ffi::pg_prim::{
+pub use crate::col::pg_prim::{
     sift_cpg_mcxt_current as sift_r3_mcxt_current, sift_cpg_mcxt_switch as sift_r3_mcxt_switch,
 };

@@ -299,7 +299,7 @@ pub(crate) struct DictVisitU8Wrap {
         *mut c_void,
         *const u8,
         c_int,
-        *const crate::flip1_bm25::SiftTermInfo,
+        *const crate::bm25::SiftTermInfo,
     ) -> bool,
     pub arg: *mut c_void,
 }
@@ -312,7 +312,7 @@ pub(crate) unsafe extern "C" fn dict_visit_u8_tramp(
     ctx: *mut c_void,
     term: *const c_char,
     len: c_int,
-    info: *const crate::flip1_bm25::SiftTermInfo,
+    info: *const crate::bm25::SiftTermInfo,
 ) -> bool {
     let w = ctx.cast::<DictVisitU8Wrap>();
     // SAFETY: invokes inner visitor callback with original `arg` and `*const u8`.

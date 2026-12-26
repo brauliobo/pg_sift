@@ -4,20 +4,11 @@
 use crate::table::col::setsum::bit_test;
 use core::ffi::{c_char, c_void};
 use core::ptr;
-use sift_abi::col::SIFT_COLK_SCALAR;
-use sift_abi::col::SIFT_COLS_F4;
-use sift_abi::col::SIFT_COLS_F8;
-use sift_abi::col::SIFT_COLS_INT;
-use sift_abi::col::SIFT_COLS_STR;
-use sift_abi::col::SIFT_COLT_DATE;
-use sift_abi::col::SIFT_COLT_FLOAT4;
-use sift_abi::col::SIFT_COLT_FLOAT8;
-use sift_abi::col::SIFT_COLT_INT2;
-use sift_abi::col::SIFT_COLT_INT4;
-use sift_abi::col::SIFT_COLT_INT8;
-use sift_abi::col::SIFT_COLT_NUMERIC;
-use sift_abi::col::SIFT_COLT_TIMESTAMP;
-use sift_abi::col::SIFT_COLT_TIMESTAMPTZ;
+use sift_abi::col::{
+    SIFT_COLK_SCALAR, SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLS_STR, SIFT_COLT_DATE,
+    SIFT_COLT_FLOAT4, SIFT_COLT_FLOAT8, SIFT_COLT_INT2, SIFT_COLT_INT4, SIFT_COLT_INT8,
+    SIFT_COLT_NUMERIC, SIFT_COLT_TIMESTAMP, SIFT_COLT_TIMESTAMPTZ,
+};
 
 use sift_col_api::ident::ident_take;
 use sift_col_api::schema::SIFT_COLD_LOSSY;
@@ -25,10 +16,10 @@ use sift_col_api::schema::SIFT_COLD_LOSSY;
 use crate::table::col::api::{SiftColDef, SiftColSchema, def_has_path, def_needs_wide};
 use crate::table::host_helpers::{cstr_bytes, host_strdup_bytes, si_append};
 
-const SIFT_CRUN_HDR: u32 = 16;
-const SIFT_CRUN_ORD: u8 = 1;
-const SIFT_CRUN_IDENT: u8 = 2;
-const SIFT_CRUN_HEAD_MAX: u32 = 32;
+pub(crate) const SIFT_CRUN_HDR: u32 = 16;
+pub(crate) const SIFT_CRUN_ORD: u8 = 1;
+pub(crate) const SIFT_CRUN_IDENT: u8 = 2;
+pub(crate) const SIFT_CRUN_HEAD_MAX: u32 = 32;
 const SIFT_CRUN_HEAD_ROWS: u32 = 128;
 
 /// C-ABI mirror of `SiftCPaggCol` in `src/col/api/leaf.h`.

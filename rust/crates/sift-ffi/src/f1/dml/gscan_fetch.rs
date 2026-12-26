@@ -27,8 +27,8 @@ use crate::f1::dml::leaf::{SIFT_SB_PAGES, SIFT_TBL_FETCH_SCANS, tid_key};
 use crate::f1::dml::mvcc::CSiftTblRowVer;
 use crate::f1::scan::source::ops::sift_col_unit_bytes;
 use crate::f1::store::types::CSiftSegEntry;
-use crate::r3_core_ffi::cachebudget_evict::sift_cache_scan_bytes;
-use crate::r3_core_ffi::cachebudget_ops::sift_cache_delete_context;
+use crate::sys::crt::cachebudget_evict::sift_cache_scan_bytes;
+use crate::sys::crt::cachebudget_ops::sift_cache_delete_context;
 
 pub(crate) unsafe extern "C" fn fetch_live_dir_ver(rel: *mut c_void) -> u32 {
     unsafe { sift_dir_version(rel) }

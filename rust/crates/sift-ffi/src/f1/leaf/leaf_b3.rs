@@ -10,31 +10,31 @@ use std::ffi::CStr;
 
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 
+use crate::bm25::SiftSegEntry;
+use crate::col::pg_prim::{
+    CpgCall, sift_cpg_arg_i32, sift_cpg_arg_isnull, sift_cpg_arg_oid, sift_cpg_dir_free,
+    sift_cpg_dir_read, sift_cpg_index_close, sift_cpg_maint_lock, sift_cpg_maint_unlock,
+    sift_cpg_now_ts, sift_cpg_palloc, sift_cpg_rel_oid, sift_cpg_result_row, sift_cpg_srf_init,
+    sift_cpg_srf_put,
+};
 use crate::f1::leaf::leaf_b1::sift_r3_dir_segs;
 use crate::f1::leaf::leaf_b2::{b2_op, b2_q, pg_sqlstate};
 use crate::f1::maint::b2_mrg_exports::{sift_col_merge_segments, sift_col_open_index};
 use crate::f1::root::am::sift_col_format_minor;
-use crate::f1::root::c_logic_ffi::{
+use crate::f1::root::c_logic_exports::{
     RollupDoneC, RollupReqC, sift_rs_col_rollup_find_finish, sift_rs_col_rollup_find_pop,
     sift_rs_col_rollup_is_done,
 };
 use crate::f1::root::rollup_driver::{
     sift_rs_col_caps_entry, sift_rs_col_f1_refresh, sift_rs_col_rollup_worker_main,
 };
-use crate::f1::root::scan_sample_ffi::{
+use crate::f1::root::scan_sample_exports::{
     sift_rs_col_rollup_count_db, sift_rs_col_rollup_drop_busy, sift_rs_col_rollup_new_gen,
     sift_rs_col_rollup_release_worker,
 };
 use crate::f1::wbuf::arena::sift_rs_col_arena_status_vals;
 use crate::f1::wbuf::pending::sift_rs_wbuf_count_rows;
-use crate::flip1_bm25::SiftSegEntry;
-use crate::r3_col_ffi::pg_prim::{
-    CpgCall, sift_cpg_arg_i32, sift_cpg_arg_isnull, sift_cpg_arg_oid, sift_cpg_dir_free,
-    sift_cpg_dir_read, sift_cpg_index_close, sift_cpg_maint_lock, sift_cpg_maint_unlock,
-    sift_cpg_now_ts, sift_cpg_palloc, sift_cpg_rel_oid, sift_cpg_result_row, sift_cpg_srf_init,
-    sift_cpg_srf_put,
-};
-use crate::r3_core_ffi::pg_rs_call;
+use crate::sys::crt::pg_rs_call;
 
 use crate::abi::consts::{ERRCODE_INVALID_PARAMETER_VALUE, ROW_EXCLUSIVE_LOCK, SIFT_JOB_ROLLUP};
 use crate::f1::abi::bm::SIFT_COL_FORMAT_TAGS;
@@ -421,7 +421,7 @@ pub(crate) unsafe extern "C" fn sift_cpg_rollup_op(
                 117,
                 eb,
                 p[0] = index,
-                p[1] = unsafe { crate::r3_col_ffi::pg_prim::sift_cpg_mcxt_current() }.cast(),
+                p[1] = unsafe { crate::col::pg_prim::sift_cpg_mcxt_current() }.cast(),
                 b[0] = true
             );
             let ((snap, segs, nsegs, ver, meta), st) =
@@ -480,7 +480,7 @@ pub(crate) unsafe extern "C" fn sift_cpg_rollup_op(
             if st != SiftStatus::Ok {
                 return st;
             }
-            let mut bn = 0 as c_int;
+            let mut bn = 0;
             let bsegs = unsafe { sift_r3_dir_segs(cr.p[5], &mut bn) };
             cr.u[0] = unsafe { sift_rs_col_rollup_new_gen(bsegs.cast(), bn, asegs.cast(), ansegs) };
             unsafe { sift_cpg_dir_free(after) };
@@ -505,17 +505,14 @@ pub(crate) unsafe extern "C" fn sift_cpg_rollup_op(
                 return unsafe { b2_op(161, &mut ec, eb) };
             }
             let mut index = ptr::null_mut();
-            let st = unsafe {
-                crate::r3_col_ffi::pg_prim::sift_cpg_col_open_index(
+            crate::try_status!(unsafe {
+                crate::col::pg_prim::sift_cpg_col_open_index(
                     cr.u[0] as u32,
                     ROW_EXCLUSIVE_LOCK,
                     &mut index,
                     eb,
                 )
-            };
-            if st != SiftStatus::Ok {
-                return st;
-            }
+            });
             let relid = unsafe { sift_cpg_rel_oid(index) };
             let mc = crate::f1_cpg_try!(b3_op, 59, eb, i[0] = 12, u[0] = u64::from(relid));
             let mut env = CpgCall::default();
@@ -541,7 +538,7 @@ pub(crate) unsafe extern "C" fn sift_cpg_rollup_op(
                 117,
                 eb,
                 p[0] = index,
-                p[1] = unsafe { crate::r3_col_ffi::pg_prim::sift_cpg_mcxt_current() }.cast(),
+                p[1] = unsafe { crate::col::pg_prim::sift_cpg_mcxt_current() }.cast(),
                 b[0] = cr.b[0]
             );
             let ((snap, segs, nsegs, ver, meta), st) =
@@ -596,7 +593,7 @@ pub unsafe extern "C" fn sift_rs_b3_rollup_counters_sql(
     };
     let mut env = CpgCall::default();
     let db = unsafe { b2_q(19, &mut env) } as u32;
-    let (mut waiting, mut busy) = (0 as c_int, 0 as c_int);
+    let (mut waiting, mut busy) = (0, 0);
     let (req, refr, skip, drop) = unsafe {
         b3_spin(sh.cast(), true);
         sift_rs_col_rollup_count_db((*sh).req.as_ptr(), (*sh).nreq, db, &mut waiting, &mut busy);
@@ -643,10 +640,7 @@ pub unsafe extern "C" fn sift_rs_b3_rollup_queue_sql(
     let db = unsafe { b2_q(19, &mut env) } as u32;
     let mut lim = ROLLUP_QUEUE;
     let mut rsi = ptr::null_mut();
-    let st = unsafe { sift_cpg_srf_init(fcinfo, &mut rsi, eb) };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    crate::try_status!(unsafe { sift_cpg_srf_init(fcinfo, &mut rsi, eb) });
     let mut copy = [RollupReqC {
         db: 0,
         index: 0,
@@ -681,10 +675,7 @@ pub unsafe extern "C" fn sift_rs_b3_rollup_queue_sql(
         } else {
             c"queued".as_ptr().cast_mut().cast()
         };
-        let st = unsafe { b3_op(59, &mut tc, eb) };
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        crate::try_status!(unsafe { b3_op(59, &mut tc, eb) });
         let v: [usize; 5] = [
             r.index as usize,
             r.seg_gen as usize,
@@ -693,10 +684,7 @@ pub unsafe extern "C" fn sift_rs_b3_rollup_queue_sql(
             tc.u[0] as usize,
         ];
         let nulls = [false; 5];
-        let st = unsafe { sift_cpg_srf_put(rsi, v.as_ptr(), nulls.as_ptr(), eb) };
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        crate::try_status!(unsafe { sift_cpg_srf_put(rsi, v.as_ptr(), nulls.as_ptr(), eb) });
     }
     SiftStatus::Ok
 }
@@ -712,10 +700,7 @@ pub unsafe extern "C" fn sift_rs_b3_arena_status_sql(
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut vals = [0i64; 9];
-    let st = unsafe { sift_rs_col_arena_status_vals(vals.as_mut_ptr(), eb) };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    crate::try_status!(unsafe { sift_rs_col_arena_status_vals(vals.as_mut_ptr(), eb) });
     let v: [usize; 9] = [
         vals[0] as i32 as u32 as usize,
         vals[1] as i32 as u32 as usize,
@@ -743,7 +728,7 @@ pub unsafe extern "C" fn sift_col_rollup_worker_main(_main_arg: usize) {
 
 unsafe extern "C" fn leaf_label_rs_cb(
     index: *mut c_void,
-    d: *const crate::am_table_ffi::col_api::SiftColDef,
+    d: *const crate::table::col::api::SiftColDef,
 ) -> *const c_char {
     let dr = unsafe { &*d };
     if !dr.path.is_null() && unsafe { *dr.path } != 0 {
@@ -789,7 +774,7 @@ pub unsafe extern "C" fn sift_col_f1_refresh(fcinfo: *mut c_void) -> usize {
             } else {
                 sift_cpg_arg_i32(fcinfo, 1)
             };
-            let (mut done, mut left) = (0 as c_int, 0 as c_int);
+            let (mut done, mut left) = (0, 0);
             let st =
                 sift_rs_col_f1_refresh(oid, max_s, rollup_is_done_rs_cb, &mut done, &mut left, eb);
             if st != SiftStatus::Ok {

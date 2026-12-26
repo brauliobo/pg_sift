@@ -6,10 +6,10 @@ use core::ptr;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
+use crate::bm25::SiftSegEntry;
 use crate::f1::build::{
     PROGRESS_CREATEIDX_SUBPHASE_INITIALIZE, SIFT_COL_PHASE_SCAN, SIFT_COL_PHASE_WRITE,
 };
-use crate::flip1_bm25::SiftSegEntry;
 
 use crate::f1::build::pg_build_ops::sift_r3_bld_segs_bound;
 

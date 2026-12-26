@@ -5,21 +5,17 @@ use core::cell::RefCell;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::col::SIFT_COLS_STR;
-use sift_abi::ffi::CItemPointerData;
-use sift_abi::ffi::CRelFileLocator;
+use sift_abi::ffi::{CItemPointerData, CRelFileLocator};
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::am_table_ffi::col_api::SiftColSchema;
-use crate::am_table_ffi::f1_dict::SiftColValueC;
 use crate::c_host::sift_host_hash_bytes_ext;
 use crate::f1::abi::ws::{sift_r3_mcxt_delete, sift_r3_mcxt_switch};
-use crate::f1::common::err_from_buf;
-use crate::f1::common::invariant_err;
 use crate::f1::common::pg_alloc_aligned as pg_alloc;
 use crate::f1::common::pg_realloc;
+use crate::f1::common::{err_from_buf, invariant_err};
 use crate::f1::core::batch::SiftColRowC;
 use crate::f1::core::ctest::SiftColPredC;
 use crate::f1::wbuf::core_wbuf::{wbuf_cursor_set, wbuf_payload_key, wbuf_rec_at_impl};
@@ -38,6 +34,8 @@ use crate::f1::wbuf::{
 };
 use crate::ffi_guard;
 use crate::r3_aex_ffi::sift_cache_delete_context;
+use crate::table::col::api::SiftColSchema;
+use crate::table::col::dict::SiftColValueC;
 
 const WBUF_CACHE_LEAVES: usize = 16;
 
@@ -244,7 +242,7 @@ unsafe fn leaf_get(
             } else {
                 // SAFETY: `lf` is valid.
                 let lfr = unsafe { &*lf };
-                if lfr.rel == loc && lfr.seg_gen == entry.seg_gen && lfr.col == col {
+                if lfr.rel == loc && lfr.seg_gen == entry.r#gen && lfr.col == col {
                     hit = lf;
                     return;
                 }
@@ -258,7 +256,7 @@ unsafe fn leaf_get(
             if !lf.is_null() {
                 // SAFETY: `lf` is valid.
                 let lfr = unsafe { &*lf };
-                if !lfr.pinned && lfr.rel == loc && lfr.seg_gen < entry.seg_gen {
+                if !lfr.pinned && lfr.rel == loc && lfr.seg_gen < entry.r#gen {
                     to_drop.push(lf);
                     free_slot = Some(i);
                 }
@@ -306,7 +304,7 @@ unsafe fn leaf_get(
         let lfr = &mut *lf;
         lfr.cx = cx;
         lfr.rel = loc;
-        lfr.seg_gen = entry.seg_gen;
+        lfr.seg_gen = entry.r#gen;
         lfr.col = col;
         for l in &mut lfr.lane {
             l.blk = INVALID_BLOCK_NUMBER;

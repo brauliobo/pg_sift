@@ -10,6 +10,7 @@ use sift_host::SiftError;
 
 use crate::agg_exec_f2_ffi::CSiftBatchSel;
 use crate::agg_exec_f2_ffi::expr_str::CSiftAggCol;
+use crate::col::pg_prim::CpgCall;
 use crate::f1::abi::pg_req::{
     ERRCODE_FEATURE_NOT_SUPPORTED, ERRCODE_PROGRAM_LIMIT_EXCEEDED, SiftF1APgReq, f1a2_try,
     pg_rs_call,
@@ -20,7 +21,6 @@ use crate::f1::abi::ws::{
     SiftF1ElemBatchC, SiftF1ElemSpecC, SiftF1RangeC, SiftF1ScanC, SiftSrcUnitC,
 };
 use crate::f1::amscan::pg_ops::{call1_infallible, status_from_res};
-use crate::f1::core::ctest::SiftColPredC;
 use crate::f1::engine::pg_unnest_batch::un_op_batch;
 use crate::f1::engine::pg_unnest_open::un_op_open;
 use crate::f1::engine::preagg_orch::AggAccC;
@@ -37,7 +37,6 @@ use crate::f1::root::a3_ops::{list_len, list_nth_ptr, mcxt_switch, pg_error, rel
 use crate::plan_pg_ffi::sift_agg_class;
 use crate::r3_aex_ffi::agg_abi::{CSiftAggExt, CSiftAggScanStats, CSiftAggSpec, CSiftAggXElem};
 use crate::r3_aex_ffi::unnest_plan_ffi::CSiftUnEmit;
-use crate::r3_col_ffi::pg_prim::CpgCall;
 
 pub(super) use crate::agg_core::plan::consts::INNER_VAR;
 pub(super) use crate::f1::abi::ws::SIFT_F1_MAX_ELEM_COLS;

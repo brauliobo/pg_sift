@@ -11,22 +11,23 @@ use core::sync::atomic::Ordering;
 
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 
-use crate::am_table_ffi::col_api::SiftColSchema;
+use crate::bm25::SiftSegEntry;
+use crate::col::pg_prim::{
+    CpgCall, sift_cpg_dir_free, sift_cpg_dir_read, sift_cpg_mcxt_create, sift_cpg_mcxt_current,
+    sift_cpg_mcxt_switch, sift_cpg_mem_budget, sift_cpg_now_ts, sift_cpg_palloc, sift_cpg_rel_oid,
+};
 use crate::f1::abi::bm::{SIFT_COL_CUT_MAX, SIFT_SCOPE_MAX};
 use crate::f1::conn::pg_ops::{
     conn_fill_begin_rs, conn_stale_begin_rs, conn_stale_end_rs, conn_stale_rs, sift_conn_fill_end,
 };
-use crate::f1::keycols::report::sift_rs_col_auto_keys_merge;
-use crate::f1::keycols::report::sift_rs_col_auto_keys_report;
-use crate::f1::keycols::sift_rs_col_auto_redecide;
-use crate::f1::keycols::sift_rs_col_redecide_busy;
+use crate::f1::keycols::report::{sift_rs_col_auto_keys_merge, sift_rs_col_auto_keys_report};
+use crate::f1::keycols::{sift_rs_col_auto_redecide, sift_rs_col_redecide_busy};
 use crate::f1::leaf::leaf_b1::{
     sift_r3_dir_copy, sift_r3_dir_segs, sift_r3_mem_assert_within, sift_r3_mem_init_sub,
 };
 use crate::f1::leaf::leaf_b2::{b2_op, b2_q};
 use crate::f1::maint::b2_mnt::{R3DirMutArg, R3RefillArg, maint_use_partitions_rs};
-use crate::f1::maint::fold::sift_rs_col_dv_fold;
-use crate::f1::maint::fold::sift_rs_col_fold_due;
+use crate::f1::maint::fold::{sift_rs_col_dv_fold, sift_rs_col_fold_due};
 use crate::f1::maint::maint_part_kb;
 use crate::f1::maint::merge_driver::{
     sift_rs_maint_mostly_dead_idx, sift_rs_maint_wbuf_read_due_idx,
@@ -52,16 +53,12 @@ use crate::f1::scope::fill::{
     sift_scope_fill_stamps,
 };
 use crate::f1::seg::SiftColSegmentC;
-use crate::f1::seg::pagg_super_ffi::sift_rs_cseg_sb_spans;
-use crate::f1::seg::seg_core_ffi::sift_rs_col_dir_read;
+use crate::f1::seg::pagg_super_exports::sift_rs_cseg_sb_spans;
+use crate::f1::seg::seg_core_exports::sift_rs_col_dir_read;
 use crate::f1::wbuf::arena::sift_rs_cwbuf_arena_asked_back;
-use crate::flip1_bm25::SiftSegEntry;
-use crate::flip7_core_root::range::SiftBound;
-use crate::r3_col_ffi::pg_prim::{
-    CpgCall, sift_cpg_dir_free, sift_cpg_dir_read, sift_cpg_mcxt_create, sift_cpg_mcxt_current,
-    sift_cpg_mcxt_switch, sift_cpg_mem_budget, sift_cpg_now_ts, sift_cpg_palloc, sift_cpg_rel_oid,
-};
-use crate::r3_core_ffi::pg_rs_call;
+use crate::sys::crt::pg_rs_call;
+use crate::sys::root::range::SiftBound;
+use crate::table::col::api::SiftColSchema;
 
 use super::b2_mrg::*;
 
@@ -107,10 +104,7 @@ pub unsafe extern "C" fn sift_col_maint_after_seal(index: *mut c_void) {
         pg_rs_call(index, |eb| {
             let mut c = CpgCall::default();
             c.p[0] = index;
-            let s = b2_op(52, &mut c, eb);
-            if s != SiftStatus::Ok {
-                return s;
-            }
+            crate::try_status!(b2_op(52, &mut c, eb));
             let mut asked = false;
             let s = sift_rs_cwbuf_arena_asked_back(index, &mut asked, eb);
             if s != SiftStatus::Ok || !asked {
@@ -180,20 +174,11 @@ pub unsafe extern "C" fn sift_col_ambulkdelete(
                 let mut rc = CpgCall::default();
                 rc.p[0] = index;
                 rc.b[0] = false;
-                let s = b2_op(117, &mut rc, eb);
-                if s != SiftStatus::Ok {
-                    return s;
-                }
+                crate::try_status!(b2_op(117, &mut rc, eb));
                 if rc.i[1] > 0 {
                     let mut vc = CpgCall::default();
-                    let s = b2_op(82, &mut vc, eb);
-                    if s != SiftStatus::Ok {
-                        return s;
-                    }
-                    let s = sift_rs_scope_stamp_concurrent(index, eb);
-                    if s != SiftStatus::Ok {
-                        return s;
-                    }
+                    crate::try_status!(b2_op(82, &mut vc, eb));
+                    crate::try_status!(sift_rs_scope_stamp_concurrent(index, eb));
                 }
             }
             let mut bc = CpgCall::default();
@@ -255,7 +240,7 @@ pub unsafe extern "C" fn sift_col_build_merge(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_f1_track_step(index: *mut c_void) -> c_int {
-    let mut o = 0 as c_int;
+    let mut o = 0;
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
             sift_rs_col_f1_track_step(index, &mut o, eb)

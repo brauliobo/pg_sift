@@ -39,16 +39,16 @@ use crate::f1::store::store_entry::{
 use crate::f1::store::types::CSiftSegEntry;
 use crate::f1::tomb::entry::sift_lane_flag_sealed_pages;
 use crate::f1::tomb::runtime::sift_tomb_find_seg;
-use crate::flip7_core_root::col_dictcache_api::sift_cdict_retire;
-use crate::r3_core_ffi::errctx_extlock::sift_extension_unlock;
-use crate::r3_tbl2_ffi::tbl_leaf::{Q_REL_NAME, pfree, tbl_q, tbl_q_cstr};
-use crate::r3_tbl2_ffi::tbl_opts_leaf::{f1_opt_bool_rs, f1_opt_int_rs};
-use crate::r3_tbl2_ffi::{
+use crate::sys::crt::errctx_extlock::sift_extension_unlock;
+use crate::sys::root::col::dictcache_api::sift_cdict_retire;
+use crate::table::am::opts_leaf::{f1_opt_bool_rs, f1_opt_int_rs};
+use crate::table::common::{
     R3_ERR_DATA_CORRUPTED, R3_ERR_PROGRAM_LIMIT_EXCEEDED, cstr_str, pg_alloc_in, raise_pg_err,
 };
+use crate::table::f2::leaf::{Q_REL_NAME, pfree, tbl_q, tbl_q_cstr};
 
 const TBL_WBUF_HDR_USED: u32 = 4224;
-const SIFT_DIRECTORY_BLKNO: u64 = 1;
+use crate::f1::store::host::SIFT_DIRECTORY_BLKNO;
 const REL_TGT_GEN: usize = 440;
 const REL_TGT_ROOM: usize = 456;
 const REL_TOMB_WRITTEN: usize = 144;
@@ -154,9 +154,7 @@ unsafe extern "C" fn link_tail_cb(
 }
 
 #[inline]
-pub(crate) fn st_opts(
-    st: *const c_void,
-) -> *const crate::r3_tbl2_ffi::tbl_opts_leaf::SiftTblOptsRs {
+pub(crate) fn st_opts(st: *const c_void) -> *const crate::table::am::opts_leaf::SiftTblOptsRs {
     unsafe { rd_at(st, rel_off::OPTS) }
 }
 
@@ -190,7 +188,7 @@ pub(crate) fn dir_pressure_rs(st: *const c_void) -> bool {
 
 #[inline]
 fn is_wbuf_seg(kind: u32, flags: u32) -> bool {
-    kind != u32::from(SIFT_SEG_IMMUTABLE) && (flags & SIFT_TBL_SEG_WBUF) != 0
+    kind != u32::from(SIFT_SEG_IMMUTABLE) && (flags & SIFT_TBL_SEG_WBUF as u32) != 0
 }
 
 pub(super) fn find_open_wbuf(dir: *const c_void) -> Option<(usize, u64, u32, u32)> {
@@ -198,7 +196,7 @@ pub(super) fn find_open_wbuf(dir: *const c_void) -> Option<(usize, u64, u32, u32
     let segs: *const CSiftSegEntry = unsafe { ptr_at(dir.cast_mut(), dir_off::SEGS).cast() };
     for i in 0..nsegs {
         let s = unsafe { &*segs.add(i) };
-        if u32::from(s.kind) == SIFT_SEG_WBUF_OPEN
+        if u32::from(s.kind) == SIFT_SEG_WBUF_OPEN as u32
             && is_wbuf_seg(u32::from(s.kind), u32::from(s.flags))
         {
             return Some((i, s.generation, s.header_blk, u32::from(s.format)));
@@ -214,7 +212,7 @@ pub(crate) fn ensure_init_rs(rel: *mut c_void) -> Result<(), SiftError> {
     if init && !unsafe { sift_tomb_find_seg(dir) }.is_null() {
         return Ok(());
     }
-    if f1_buf(5, &[rel], &[], 0)?.u[0] <= SIFT_DIRECTORY_BLKNO {
+    if f1_buf(5, &[rel], &[], 0)?.u[0] <= u64::from(SIFT_DIRECTORY_BLKNO) {
         let _ = f1_stor_a(31, &[rel], &[], 0)?;
         let init_res = (|| -> Result<(), SiftError> {
             if f1_buf(5, &[rel], &[], 0)?.u[0] == 0 {
@@ -279,7 +277,7 @@ pub(crate) fn ensure_init_rs(rel: *mut c_void) -> Result<(), SiftError> {
 }
 
 pub(crate) fn refresh_full_rs(rel: *mut c_void, st: *mut c_void) -> Result<(), SiftError> {
-    if f1_buf(5, &[rel], &[], 0)?.u[0] <= SIFT_DIRECTORY_BLKNO {
+    if f1_buf(5, &[rel], &[], 0)?.u[0] <= u64::from(SIFT_DIRECTORY_BLKNO) {
         unsafe {
             wr_at::<bool>(st, rel_off::INITIALIZED, false);
             let dir: *mut c_void = rd_at(st, rel_off::DIR);
@@ -617,8 +615,8 @@ fn create_wbuf_rs(
                 }
                 let mut fresh = CSiftSegEntry::default();
                 fresh.generation = gen_id;
-                fresh.kind = SIFT_SEG_WBUF_OPEN as u8;
-                fresh.flags = SIFT_TBL_SEG_WBUF as u16;
+                fresh.kind = SIFT_SEG_WBUF_OPEN;
+                fresh.flags = SIFT_TBL_SEG_WBUF;
                 fresh.header_blk = hb_blk;
                 fresh.sb_lo = (vbase / align) as u32;
                 fresh.sb_hi = ((vbase + u64::from(vcap)) / align - 1) as u32;
@@ -706,17 +704,16 @@ fn lock_buf_page_meta(
 ) -> Result<
     (
         c_int,
-        Result<(*mut c_void, crate::r3_tbl2_ffi::tbl_leaf::SiftTblLeafArgs), SiftError>,
+        Result<(*mut c_void, crate::table::f2::leaf::SiftTblLeafArgs), SiftError>,
     ),
     SiftError,
 > {
     let buf = f1_stor_a(5, &[rel], &[u64::from(blk)], i64::from(lock_mode))?.u[0] as c_int;
-    let res =
-        (|| -> Result<(*mut c_void, crate::r3_tbl2_ffi::tbl_leaf::SiftTblLeafArgs), SiftError> {
-            let page = f1_buf(4, &[], &[], i64::from(buf))?.u[0] as usize as *mut c_void;
-            let meta = f1_buf(6, &[page], &[], 0)?;
-            Ok((page, meta))
-        })();
+    let res = (|| -> Result<(*mut c_void, crate::table::f2::leaf::SiftTblLeafArgs), SiftError> {
+        let page = f1_buf(4, &[], &[], i64::from(buf))?.u[0] as usize as *mut c_void;
+        let meta = f1_buf(6, &[page], &[], 0)?;
+        Ok((page, meta))
+    })();
     Ok((buf, res))
 }
 
@@ -764,7 +761,7 @@ pub(super) fn extend_wbuf_rs(
     } else {
         ptr::null_mut()
     };
-    let next_buf = crate::r3_tbl2_ffi::tbl_leaf::tbl_call(
+    let next_buf = crate::table::f2::leaf::tbl_call(
         crate::f1::dml::c_prims::OP_F1_STOR_A,
         &[rel, cb, cb_arg],
         &[u64::from(hdr_blk), act_gen],
@@ -786,12 +783,7 @@ pub(crate) fn append_rs(
     tid_out: &mut CItemPointerData,
     update: *mut c_void,
 ) -> Result<(), SiftError> {
-    let t_len = tbl_q(
-        crate::r3_tbl2_ffi::tbl_leaf::Q_WAL_NEWLEN,
-        mtup,
-        ptr::null(),
-        0,
-    ) as u32;
+    let t_len = tbl_q(crate::table::f2::leaf::Q_WAL_NEWLEN, mtup, ptr::null(), 0) as u32;
     let mut rec = CSiftTblRec {
         len: t_len,
         xmin,

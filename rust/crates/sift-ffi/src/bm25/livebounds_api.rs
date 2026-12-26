@@ -245,24 +245,12 @@ unsafe fn sb_dirty_blocks_status(
     // SAFETY: loads SB `i`, compares live2 rows with docmap pagemask, counts dirty blocks.
     unsafe {
         let mut r = CSiftDocSBRef::default();
-        let st1 = sift_rs_r3_docref(seg, dm, i as u32, &mut r, eb);
-        if st1 != SiftStatus::Ok {
-            return st1;
-        }
+        crate::try_status!(sift_rs_r3_docref(seg, dm, i as u32, &mut r, eb));
         let sb = r.sb;
-        let st2 = sift_rs_r3_load_sb(seg, dm, i, eb);
-        if st2 != SiftStatus::Ok {
-            return st2;
-        }
-        let st3 = sift_rs_r3_index_sb(seg, dm, eb);
-        if st3 != SiftStatus::Ok {
-            return st3;
-        }
+        crate::try_status!(sift_rs_r3_load_sb(seg, dm, i, eb));
+        crate::try_status!(sift_rs_r3_index_sb(seg, dm, eb));
         let mut rows: *const SiftGrp = ptr::null();
-        let st4 = sift_rs_r3_live2_rows(seg, sb, &mut rows, eb);
-        if st4 != SiftStatus::Ok {
-            return st4;
-        }
+        crate::try_status!(sift_rs_r3_live2_rows(seg, sb, &mut rows, eb));
         let pages_match = if rows.is_null() {
             false
         } else {
@@ -422,10 +410,13 @@ unsafe extern "C" fn lb_seek_docs(
             return SiftStatus::Ok;
         }
         let mut has = false;
-        let st = sift_rs_r3_seg_docs_next((*b).seg, gid, &raw mut (*b).dc, &mut has, eb);
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        crate::try_status!(sift_rs_r3_seg_docs_next(
+            (*b).seg,
+            gid,
+            &raw mut (*b).dc,
+            &mut has,
+            eb
+        ));
         *ok = has && (*b).dc.sb == gid;
     }
     SiftStatus::Ok

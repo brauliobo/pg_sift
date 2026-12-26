@@ -13,7 +13,7 @@ use sift_abi::ffi::CItemPointerData;
 pub(crate) use sift_abi::format::{SIFT_OFFMASK_WORDS, SIFT_SEG_IMMUTABLE};
 pub(crate) use sift_abi::pg::BLCKSZ;
 
-pub(crate) const SIFT_SB_PAGES: u32 = 256;
+pub(crate) use crate::f1::dml::core_orch::SIFT_SB_PAGES;
 pub(crate) const SIFT_TBL_VBLOCKS_SB: u32 = SIFT_SB_PAGES;
 pub(crate) const SIFT_TBL_MAX_OFF: u32 = 291;
 pub(crate) use crate::f1::consts::SIFT_COL_IDXPAD;
@@ -27,15 +27,13 @@ pub(crate) const SIFT_TBL_WBUF_MIN_KB: c_int = 2048;
 pub(crate) const SIFT_TBL_LOOKUP_PCT: c_int = 25;
 pub(crate) const SIFT_TBL_META_FLAG: u32 = 0x0002_0000;
 pub(crate) const SIFT_TBL_WBUF_MAGIC: u32 = 0x444C_5441;
-pub(crate) const SIFT_TBL_SEG_WBUF: u32 = 256;
-pub(crate) const SIFT_TBL_SEG_TOMB: u32 = 512;
-pub(crate) const SIFT_SEG_WBUF_OPEN: u32 = 2;
-pub(crate) const SIFT_SEG_WBUF_SEALED: u32 = 3;
-pub(crate) const SIFT_SEG_DIRTY: u32 = 0x0001;
-pub(crate) const SIFT_SEG_VERS: u32 = 1024;
-pub(crate) const SIFT_SEG_SCOPE: u32 = 0x0008;
-pub(crate) const SIFT_COL_FORMAT_VERS: u32 = 4;
-pub(crate) const SIFT_COL_FORMAT_KINDS: u32 = 6;
+pub(crate) use crate::abi::consts::SIFT_SEG_SCOPE;
+pub(crate) use crate::abi::consts_shared::SIFT_SEG_WBUF_OPEN;
+pub(crate) use crate::bm25::consts::{SIFT_SEG_DIRTY, SIFT_SEG_WBUF_SEALED};
+pub(crate) use crate::f1::abi::bm::SIFT_COL_FORMAT_VERS;
+pub(crate) use crate::f1::consts::{
+    SIFT_COL_FORMAT_KINDS, SIFT_SEG_VERS, SIFT_TBL_SEG_TOMB, SIFT_TBL_SEG_WBUF,
+};
 pub(crate) const SIFT_COL_FORMAT_WIDE_ROWS: u32 = 11;
 pub(crate) const SIFT_TBL_PAGE_SEALED: u16 = 0x0001;
 pub(crate) const SIFT_TBL_PAGE_OVFDATA: u16 = 0x0100;
@@ -71,9 +69,7 @@ pub(crate) const VACUUM_CLOSE_PAGES: u32 = 8;
 pub(crate) const DEFRAG_RELOCATE_BYTES: u64 = 32 << 20;
 pub(crate) const DEFRAG_TRIES: c_int = 20;
 pub(crate) const DEFRAG_IDLE_TRIES: c_int = 3;
-pub(crate) use crate::f1::consts::SIFT_SRC_CAL;
-pub(crate) use crate::f1::consts::SIFT_SRC_MAX_RDIMS;
-pub(crate) use crate::f1::consts::SIFT_SRC_PAD;
+pub(crate) use crate::f1::consts::{SIFT_SRC_CAL, SIFT_SRC_MAX_RDIMS, SIFT_SRC_PAD};
 
 /// C-ABI `SiftTblRec` (`src/table/f1/table.h`).
 #[repr(C)]
@@ -115,16 +111,7 @@ impl Default for CSiftTblSeg {
     }
 }
 
-/// C-ABI `SiftTblScanSeg` (`src/table/f1/scan_int.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSiftTblScanSeg {
-    pub gen_id: u64,
-    pub vbase: u64,
-    pub hdr: u32,
-    pub vcap: u16,
-    pub npages: u16,
-}
+pub use crate::f1::dml::scan_reader::CSiftTblScanSeg;
 
 /// C-ABI `SiftTblKeyState` (`src/table/f1/table.h`).
 #[repr(C)]
@@ -246,7 +233,7 @@ pub(crate) const Q_F1_INVARIANT_FAIL: u32 = 216;
 
 #[inline]
 pub(crate) fn t1_xid_dirty_status(xid: u32) -> i32 {
-    crate::r3_tbl2_ffi::tbl_leaf::tbl_q(
+    crate::table::f2::leaf::tbl_q(
         Q_F1_XID_OP,
         core::ptr::null(),
         core::ptr::null(),
@@ -255,7 +242,7 @@ pub(crate) fn t1_xid_dirty_status(xid: u32) -> i32 {
 }
 #[inline]
 pub(crate) fn t1_xid_mvcc_status(xid: u32, snap: *mut c_void, locked_ok: bool) -> i32 {
-    crate::r3_tbl2_ffi::tbl_leaf::tbl_q(
+    crate::table::f2::leaf::tbl_q(
         Q_F1_XID_OP,
         snap,
         (usize::from(locked_ok)) as *const c_void,
@@ -264,7 +251,7 @@ pub(crate) fn t1_xid_mvcc_status(xid: u32, snap: *mut c_void, locked_ok: bool) -
 }
 #[inline]
 pub(crate) fn t1_xid_mvcc_visible(status: i32, cmin: u32, snap: *mut c_void) -> bool {
-    crate::r3_tbl2_ffi::tbl_leaf::tbl_q(
+    crate::table::f2::leaf::tbl_q(
         Q_F1_XID_OP,
         snap,
         (status as usize) as *const c_void,
@@ -273,7 +260,7 @@ pub(crate) fn t1_xid_mvcc_visible(status: i32, cmin: u32, snap: *mut c_void) -> 
 }
 #[inline]
 pub(crate) fn t1_xid_self_visible(xid: u32) -> bool {
-    crate::r3_tbl2_ffi::tbl_leaf::tbl_q(
+    crate::table::f2::leaf::tbl_q(
         Q_F1_XID_OP,
         core::ptr::null(),
         core::ptr::null(),
@@ -282,7 +269,7 @@ pub(crate) fn t1_xid_self_visible(xid: u32) -> bool {
 }
 #[inline]
 pub(crate) fn t1_xid_in_progress(xid: u32) -> bool {
-    crate::r3_tbl2_ffi::tbl_leaf::tbl_q(
+    crate::table::f2::leaf::tbl_q(
         Q_F1_XID_OP,
         core::ptr::null(),
         core::ptr::null(),
@@ -291,7 +278,7 @@ pub(crate) fn t1_xid_in_progress(xid: u32) -> bool {
 }
 #[inline]
 pub(crate) fn t1_xid_did_abort(xid: u32) -> bool {
-    crate::r3_tbl2_ffi::tbl_leaf::tbl_q(
+    crate::table::f2::leaf::tbl_q(
         Q_F1_XID_OP,
         core::ptr::null(),
         core::ptr::null(),
@@ -300,7 +287,7 @@ pub(crate) fn t1_xid_did_abort(xid: u32) -> bool {
 }
 #[inline]
 pub(crate) fn t1_xid_is_current(xid: u32) -> bool {
-    crate::r3_tbl2_ffi::tbl_leaf::tbl_q(
+    crate::table::f2::leaf::tbl_q(
         Q_F1_XID_OP,
         core::ptr::null(),
         core::ptr::null(),
@@ -309,7 +296,7 @@ pub(crate) fn t1_xid_is_current(xid: u32) -> bool {
 }
 #[inline]
 pub(crate) fn t1_xid_removable(rel: *mut c_void, xid: u32) -> bool {
-    crate::r3_tbl2_ffi::tbl_leaf::tbl_q(
+    crate::table::f2::leaf::tbl_q(
         Q_F1_XID_OP,
         rel,
         core::ptr::null(),
@@ -318,7 +305,7 @@ pub(crate) fn t1_xid_removable(rel: *mut c_void, xid: u32) -> bool {
 }
 #[inline]
 pub(crate) fn t1_xid_did_commit(xid: u32) -> bool {
-    crate::r3_tbl2_ffi::tbl_leaf::tbl_q(
+    crate::table::f2::leaf::tbl_q(
         Q_F1_XID_OP,
         core::ptr::null(),
         core::ptr::null(),
@@ -327,7 +314,7 @@ pub(crate) fn t1_xid_did_commit(xid: u32) -> bool {
 }
 #[inline]
 pub(crate) fn t1_xid_precedes(a: u32, b: u32) -> bool {
-    crate::r3_tbl2_ffi::tbl_leaf::tbl_q(
+    crate::table::f2::leaf::tbl_q(
         Q_F1_XID_OP,
         (a as usize) as *const c_void,
         core::ptr::null(),
@@ -336,7 +323,7 @@ pub(crate) fn t1_xid_precedes(a: u32, b: u32) -> bool {
 }
 #[inline]
 pub(crate) fn t1_xid_follows(a: u32, b: u32) -> bool {
-    crate::r3_tbl2_ffi::tbl_leaf::tbl_q(
+    crate::table::f2::leaf::tbl_q(
         Q_F1_XID_OP,
         (a as usize) as *const c_void,
         core::ptr::null(),
@@ -345,7 +332,7 @@ pub(crate) fn t1_xid_follows(a: u32, b: u32) -> bool {
 }
 #[inline]
 pub(crate) unsafe fn t1_snap_info(snap: *mut c_void, stype_out: *mut i32, curcid_out: *mut u32) {
-    let packed = crate::r3_tbl2_ffi::tbl_leaf::tbl_q(Q_F1_SNAP_OP, snap, core::ptr::null(), 0);
+    let packed = crate::table::f2::leaf::tbl_q(Q_F1_SNAP_OP, snap, core::ptr::null(), 0);
     // SAFETY: caller provides writable output pointers.
     unsafe {
         *stype_out = (packed & 0xFFFF_FFFF) as i32;
@@ -354,7 +341,7 @@ pub(crate) unsafe fn t1_snap_info(snap: *mut c_void, stype_out: *mut i32, curcid
 }
 #[inline]
 pub(crate) fn t1_snap_set_dirty(snap: *mut c_void, xmin: u32, xmax: u32, spec_token: u32) {
-    let _ = crate::r3_tbl2_ffi::tbl_leaf::tbl_q(
+    let _ = crate::table::f2::leaf::tbl_q(
         Q_F1_SNAP_OP,
         snap,
         (u64::from(xmin) | (u64::from(xmax) << 32)) as usize as *const c_void,
@@ -363,7 +350,7 @@ pub(crate) fn t1_snap_set_dirty(snap: *mut c_void, xmin: u32, xmax: u32, spec_to
 }
 #[inline]
 pub(crate) fn t1_serial_conflict_out(rel: *mut c_void, xid: u32, snap: *mut c_void) {
-    let _ = crate::r3_tbl2_ffi::tbl_leaf::tbl_q(Q_F1_SERIAL_CONFLICT, rel, snap, i64::from(xid));
+    let _ = crate::table::f2::leaf::tbl_q(Q_F1_SERIAL_CONFLICT, rel, snap, i64::from(xid));
 }
 #[inline]
 pub(crate) unsafe fn t1_rel_id_tomb_gen(
@@ -372,8 +359,8 @@ pub(crate) unsafe fn t1_rel_id_tomb_gen(
     relnum_out: *mut u32,
     tomb_gen_out: *mut u64,
 ) {
-    let ids = crate::r3_tbl2_ffi::tbl_leaf::tbl_q(Q_F1_REL_FIELDS, st, core::ptr::null(), 13);
-    let tg = crate::r3_tbl2_ffi::tbl_leaf::tbl_q(Q_F1_REL_FIELDS, st, core::ptr::null(), 14);
+    let ids = crate::table::f2::leaf::tbl_q(Q_F1_REL_FIELDS, st, core::ptr::null(), 13);
+    let tg = crate::table::f2::leaf::tbl_q(Q_F1_REL_FIELDS, st, core::ptr::null(), 14);
     // SAFETY: caller provides writable output pointers.
     unsafe {
         *relid_out = (ids & 0xFFFF_FFFF) as u32;
@@ -383,8 +370,7 @@ pub(crate) unsafe fn t1_rel_id_tomb_gen(
 }
 #[inline]
 pub(crate) fn t1_invariant_fail(msg: *const c_char) -> ! {
-    let _ =
-        crate::r3_tbl2_ffi::tbl_leaf::tbl_q(Q_F1_INVARIANT_FAIL, msg.cast(), core::ptr::null(), 0);
+    let _ = crate::table::f2::leaf::tbl_q(Q_F1_INVARIANT_FAIL, msg.cast(), core::ptr::null(), 0);
     unreachable!()
 }
 #[inline]
@@ -393,14 +379,14 @@ pub(crate) fn t1_xact_wait_try(
     xid: u32,
     err: *mut sift_abi::SiftErrBuf,
 ) -> sift_abi::SiftStatus {
-    let mut a = crate::r3_tbl2_ffi::tbl_leaf::SiftTblLeafArgs::default();
+    let mut a = crate::table::f2::leaf::SiftTblLeafArgs::default();
     a.p[0] = rel;
     a.u[0] = u64::from(xid);
     a.i[0] = 5;
     a.i[1] = 0;
     // SAFETY: `sift_tbl_leaf_op` wraps `XactLockTableWait` in `SIFT_HOST_TRY`.
     unsafe {
-        crate::r3_tbl2_ffi::tbl_leaf::sift_tbl_leaf_op(
+        crate::table::f2::leaf::sift_tbl_leaf_op(
             crate::f1::dml::c_prims::OP_F1_PG_XACT,
             &mut a,
             err,

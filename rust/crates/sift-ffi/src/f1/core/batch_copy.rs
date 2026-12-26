@@ -2,26 +2,17 @@
 
 use core::ffi::c_int;
 use core::mem::size_of;
-use core::ptr;
-use core::slice;
-use sift_abi::col::SIFT_COLK_GROUP;
-use sift_abi::col::SIFT_COLS_F4;
-use sift_abi::col::SIFT_COLS_F8;
-use sift_abi::col::SIFT_COLS_INT;
-use sift_abi::col::SIFT_COLS_STR;
-use sift_abi::col::SIFT_COLS_VAR;
-use sift_abi::col::SIFT_COLTAG_UNKNOWN;
-use sift_abi::col::SIFT_COLTAG_UNSURE;
+use core::{ptr, slice};
+use sift_abi::col::{
+    SIFT_COLK_GROUP, SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLS_STR, SIFT_COLS_VAR,
+    SIFT_COLTAG_UNKNOWN, SIFT_COLTAG_UNSURE,
+};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_codec::f8_from_key;
 use sift_col_api::format::SIFT_COL_DICT_MAX_BYTES;
 use sift_host::SiftError;
 
-use crate::am_table_ffi::f1_dict::{SiftColValueC, cdict_len};
-use crate::am_table_ffi::f1_dict_order::sift_cdict_str;
-use crate::am_table_ffi::host_helpers::{host_alloc, host_free};
-use crate::ffi_guard;
 use crate::f1::core::batch::{
     ElemBlockHeader, SiftColRowC, SiftColRowRefC, batch_check_key_inner, batch_check_keys_inner,
     batch_group_end_inner, batch_reserve_rows_inner, batch_row_begin_inner, bitmap_set_inner,
@@ -29,6 +20,10 @@ use crate::f1::core::batch::{
     sift_cbatch_set_ver, str_record_inner, tid_to_key, vals_put_inner, vals_reserve_inner,
 };
 use crate::f1::core::{SiftColBatchC, bit_test};
+use crate::ffi_guard;
+use crate::table::col::dict::{SiftColValueC, cdict_len};
+use crate::table::col::dict_order::sift_cdict_str;
+use crate::table::host_helpers::{host_alloc, host_free};
 
 /// Rust backend for `sift_cfound_put`.
 ///

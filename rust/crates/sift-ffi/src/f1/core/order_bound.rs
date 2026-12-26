@@ -4,17 +4,14 @@
 
 use core::cmp::Ordering;
 use core::ffi::{c_int, c_void};
-use core::ptr;
-use core::slice;
-use sift_abi::col::SIFT_COLS_F4;
-use sift_abi::col::SIFT_COLS_F8;
-use sift_abi::format::SIFT_BOUND_COMPS;
-use sift_abi::format::SIFT_BOUND_PAYLOAD;
+use core::{ptr, slice};
+use sift_abi::col::{SIFT_COLS_F4, SIFT_COLS_F8};
+use sift_abi::format::{SIFT_BOUND_COMPS, SIFT_BOUND_PAYLOAD};
 
 use sift_f1_store::dir_substrate::wire::SiftBound;
 
-use crate::am_table_ffi::col_api::{SiftColDef, SiftColSchema};
 use crate::f1::core::{SiftColBatchC, bit_test};
+use crate::table::col::api::{SiftColDef, SiftColSchema};
 
 #[inline]
 fn crun_key(def: &SiftColDef, key: i64) -> i64 {

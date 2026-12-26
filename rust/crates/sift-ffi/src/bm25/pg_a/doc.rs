@@ -7,12 +7,11 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_bm25::wbuf_pack::unpack_sorted_doc_head;
 use sift_host::SiftError;
 
+use crate::bm25::SiftTermFreq;
 use crate::bm25::pg_a::host_a::*;
 use crate::bm25::pg_a::{check_interrupts, pg_call, pg_ereport, unpack_tid, with_mcxt};
 use crate::bm25::pg_wbuf::sift_rs_bm25_unpack_doc_terms;
-use crate::bm25::seg_abi::CSiftAttrSrc;
-use crate::bm25::seg_abi::SIFT_ATTR_MAXCOLS;
-use crate::bm25_engine::SiftTermFreq;
+use crate::bm25::seg_abi::{CSiftAttrSrc, SIFT_ATTR_MAXCOLS};
 use crate::guard::{host_try, opt_slice, opt_slice_mut};
 
 use crate::abi::consts::SIFT_BUDGET_MAINT_MEM;
@@ -458,9 +457,7 @@ pub(crate) fn doc_next_impl(c: *mut c_void) -> Result<bool, SiftError> {
     }
 }
 
-fn reads_rows(
-    index: *mut c_void,
-) -> Result<(bool, crate::bm25_engine::SiftAnalyzerConfig), SiftError> {
+fn reads_rows(index: *mut c_void) -> Result<(bool, crate::bm25::SiftAnalyzerConfig), SiftError> {
     let mut cfg = crate::bm25::pg_a::zeroed_analyzer_cfg();
     host_try(|eb| unsafe { bm25a_analyzer_cfg_from_index_try(index, &mut cfg, eb) })?;
     if unsafe { bm25a_testing_knob(KNOB_NO_HEAP_POSITIONS) } != 0 {

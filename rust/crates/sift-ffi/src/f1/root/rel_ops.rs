@@ -10,7 +10,7 @@ use sift_abi::pg::{
 };
 use sift_host::SiftError;
 
-use crate::am_table_ffi::col_api::{SIFT_COLS_STR, SIFT_COLT_TEXT, SiftColDef, SiftColSchema};
+use crate::bm25::SiftSegEntry;
 use crate::f1::abi::bm::{
     SIFT_COL_CUT_MAX, SIFT_COL_MAX_COLS, SIFT_SEG_IMMUTABLE, SIFT_SUPER_MIN_FAN,
 };
@@ -25,14 +25,13 @@ use crate::f1::root::a3_rel_am::{
     relops_init_specs_part2_rs, relops_pagg_hash_rs, relops_parse_key_cut_rs,
 };
 use crate::f1::seg::seg_core::{cseg_close_impl, cseg_open_impl};
-use crate::flip1_bm25::SiftSegEntry;
+use crate::table::col::api::{SIFT_COLS_STR, SIFT_COLT_TEXT, SiftColDef, SiftColSchema};
 
 use crate::f1::consts::SIFT_COL_META_FLAG;
 const SIFT_COL_DICT_AUTO: c_int = 0;
 const SIFT_COL_DICT_ON: c_int = 1;
 const SIFT_COL_DICT_OFF: c_int = 2;
-const SIFT_CGORD_OL_AUTO: u8 = 0;
-const SIFT_CGORD_OL_WHOLE: u8 = 1;
+use crate::table::col::gorder_meta::{SIFT_CGORD_OL_AUTO, SIFT_CGORD_OL_WHOLE};
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]

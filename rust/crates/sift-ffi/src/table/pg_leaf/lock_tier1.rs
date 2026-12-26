@@ -63,7 +63,7 @@ pub(crate) unsafe fn fi_view(s_raw: *mut c_void, out_p: *mut CFastLayoutView) {
             nprocs: np,
             active_words,
             my_procno: g.c as i32,
-            esc_buckets: crate::tbc_rest_ffi::tbl_fast_intent::sift_esc_buckets(s_raw),
+            esc_buckets: crate::sys::shm::tbl_fast_intent::sift_esc_buckets(s_raw),
             prepared_epoch: ptr::from_mut(&mut s.prepared_epoch),
             fast_active,
             esc_lock,

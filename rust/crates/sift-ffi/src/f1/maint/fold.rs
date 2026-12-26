@@ -2,7 +2,7 @@
 //! and the pass of VACUUM over its deletion records (`sift_col_dv_fold`), over the primitives of
 //! `src/col/f1/maint/pg_maint.c`.
 
-use core::ffi::{c_int, c_void};
+use core::ffi::c_void;
 use core::ptr::null_mut;
 #[cfg(feature = "testing")]
 use core::sync::atomic::Ordering;

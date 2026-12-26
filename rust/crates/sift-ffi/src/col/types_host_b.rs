@@ -13,7 +13,7 @@ use crate::col::am::host_a::{
 use crate::col::pg_prim::{
     CpgCall, sift_cpg_f8_datum, sift_cpg_mcxt_create, sift_cpg_mcxt_mem_alloc_rec,
 };
-use crate::r3_f1_bm_ffi::seg::{BisectSlotC, SiftCBisectC, SiftCBisectSlotsC};
+use crate::f1::seg::{BisectSlotC, SiftCBisectC, SiftCBisectSlotsC};
 use crate::sys::root::col::abi::{SiftColDef, SiftColSel, SiftColValue};
 use crate::sys::root::col::cluster::SiftLeafClust;
 use crate::sys::root::col::dictcache::DictKey;

@@ -717,7 +717,7 @@ pub fn host_err(st: sift_abi::SiftStatus, eb: &sift_abi::SiftErrBuf) -> sift_hos
 
 /// `Sync` wrapper around `CCacheKind` for static PG cache registrations.
 #[cfg(feature = "host-pg")]
-pub(crate) struct SyncCacheKind(pub(crate) crate::r3_core_ffi::cachebudget::CCacheKind);
+pub(crate) struct SyncCacheKind(pub(crate) crate::sys::crt::cachebudget::CCacheKind);
 // SAFETY: `CCacheKind` contains only static C strings and function pointers.
 #[cfg(feature = "host-pg")]
 unsafe impl Sync for SyncCacheKind {}

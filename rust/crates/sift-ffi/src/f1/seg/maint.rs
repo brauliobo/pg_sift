@@ -4,42 +4,29 @@
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::SiftErrBuf;
 use sift_host::SiftError;
 
-use crate::am_table_ffi::f1_dict::SiftCDictC;
 use crate::c_host::sift_host_check_interrupts;
 use crate::f1::abi::bm::{SIFT_SEG_VERS, VU_FROZEN, VU_VEC};
 use crate::f1::common::check_host_st;
-use crate::f1::core::SIFT_COL_UNIT_MAX_ROWS;
-use crate::f1::core::SIFT_SB_PAGES;
-use crate::f1::core::SiftCUnitViewC;
-use crate::f1::core::SiftColBatchC;
 use crate::f1::core::batch::{sift_cbatch_reset, sift_cbatch_set_ver};
 use crate::f1::core::batch_unit::sift_rs_cunit_decode;
 use crate::f1::core::unit_find::sift_rs_cunit_find_addrs;
 use crate::f1::core::unit_read::{sift_cunit_parse, sift_rs_cunit_find_hits};
+use crate::f1::core::{SIFT_COL_UNIT_MAX_ROWS, SIFT_SB_PAGES, SiftCUnitViewC, SiftColBatchC};
 use crate::f1::seg::dict::{cseg_dict_impl, cseg_dict_release_impl};
-use crate::f1::seg::dict_ffi::sift_rs_cseg_dict_stream;
+use crate::f1::seg::dict_exports::sift_rs_cseg_dict_stream;
 use crate::f1::seg::seg_core::{
     cseg_live_impl, cseg_unit_fill_impl, cseg_unit_impl, cseg_unit_view_impl, unit_dirty_impl,
 };
 use crate::f1::seg::vers_live::{sift_rs_cseg_ver_sum, sift_rs_cseg_ver_unit, vers_units_impl};
 use crate::f1::seg::{SiftColSegmentC, seg_corrupt};
+use crate::table::col::dict::SiftCDictC;
 
 pub(super) use crate::abi::consts::SIFT_BUDGET_MAINT_MEM;
 
-/// C-ABI mirror of `SiftColVerSum`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct SiftColVerSumC {
-    pub any: bool,
-    pub frozen: bool,
-    pub _pad: [u8; 2],
-    pub xmin_lo: u32,
-    pub xmin_hi: u32,
-    pub cmin_hi: u32,
-}
+pub use crate::f1::seg::vers_live::SiftColVerSumC;
 
 pub(super) use crate::f1::leaf::leaf_b1::{
     sift_r3_bulkdelete_stats_add, sift_r3_call_dead_cb, sift_r3_call_found_cb,
@@ -358,7 +345,7 @@ pub(super) unsafe fn unit_live_rows(
     Ok(nl)
 }
 
-pub use super::maint_ffi::*;
+pub use super::maint_exports::*;
 
 #[inline]
 fn xid_precedes(a: u32, b: u32) -> bool {

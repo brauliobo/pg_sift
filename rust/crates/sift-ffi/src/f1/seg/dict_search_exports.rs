@@ -1,10 +1,6 @@
 //! Format 1 segment dictionary search FFI entrypoints (`src/col/f1/seg/dict.c` part 2).
 
 use super::dict_search::*;
-use crate::am_table_ffi::col_api::SIFT_COLS_STR;
-use crate::am_table_ffi::f1_dict::{SiftCDictC, SiftCDictLookC, SiftColValueC};
-use crate::am_table_ffi::f1_dict_order::{sift_cdict_match, sift_cdict_str};
-use crate::am_table_ffi::f1_dict_ser::{sift_cdict_hash, sift_cdict_tsig_fill};
 use crate::c_host::sift_host_check_interrupts;
 use crate::f1::abi::bm::SIFT_COL_FORMAT_TSIG;
 use crate::f1::core::ctest::{SIFT_COLOP_CONTAINS, SIFT_COLOP_ICONTAINS};
@@ -14,9 +10,13 @@ use crate::f1::seg::dict::{
 };
 use crate::f1::seg::seg_core::seg_read_impl;
 use crate::f1::seg::{DICT_BLOCK, DICT_PARSE_COST, DictLookC, SiftColSegmentC, seg_corrupt};
-use crate::flip7_core_root::col_dictcache_api::{
+use crate::sys::root::col::dictcache_api::{
     sift_cseg_dict_asked, sift_cseg_dict_nokeep, sift_cseg_dict_spent,
 };
+use crate::table::col::api::SIFT_COLS_STR;
+use crate::table::col::dict::{SiftCDictC, SiftCDictLookC, SiftColValueC};
+use crate::table::col::dict_order::{sift_cdict_match, sift_cdict_str};
+use crate::table::col::dict_ser::{sift_cdict_hash, sift_cdict_tsig_fill};
 use core::cmp::Ordering;
 use core::ffi::{c_char, c_int};
 use core::ptr;
@@ -405,18 +405,18 @@ pub unsafe extern "C" fn sift_rs_cseg_dict_search(
 ) -> SiftStatus {
     crate::ffi_guard!(err, {
         // SAFETY: peeks cached dict or opens lazy lookup.
-        let l = match unsafe { super::dict_ffi::dict_peek_or_look(seg, col)? } {
-            super::dict_ffi::DictPeekResult::NotStr => {
+        let l = match unsafe { super::dict_exports::dict_peek_or_look(seg, col)? } {
+            super::dict_exports::DictPeekResult::NotStr => {
                 // SAFETY: `out` is valid.
                 unsafe { *out = ptr::null_mut() };
                 return Ok(());
             }
-            super::dict_ffi::DictPeekResult::Cached(d) => {
+            super::dict_exports::DictPeekResult::Cached(d) => {
                 // SAFETY: `out` is valid.
                 unsafe { *out = d };
                 return Ok(());
             }
-            super::dict_ffi::DictPeekResult::Look(l) => l,
+            super::dict_exports::DictPeekResult::Look(l) => l,
         };
         if !l.is_null() {
             // SAFETY: `l` is valid and properly aligned per caller contract.

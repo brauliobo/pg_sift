@@ -2,14 +2,11 @@
 //! `SiftDirSnapshot`, `SiftColIndexStats`, `SiftAggSpec`, and `ScanKeyData`.
 
 use core::ffi::{c_char, c_int, c_void};
-use sift_abi::agg::SIFT_VEC_LEN;
-use sift_abi::agg::SIFT_VEC_WORDS;
+use sift_abi::agg::{SIFT_VEC_LEN, SIFT_VEC_WORDS};
 use sift_abi::ffi::CItemPointerData;
 
 use sift_abi::HostMemCtx;
 
-use crate::am_table_ffi::col_api::SiftColSchema;
-use crate::am_table_ffi::f1_dict::SiftColValueC;
 use crate::f1::abi::ws::{
     SIFT_AGG_MAX_COLS, SIFT_AGG_MAX_MASKS, SIFT_F1_MAX_ELEM_ARRAYS, SIFT_F1_MAX_ELEM_COLS,
     SIFT_F1_MAX_TYPE_TESTS, SiftF1ElemBatchC, SiftF1RelC, SiftF1SrcElemsC, SiftF1TypeTestC,
@@ -26,7 +23,9 @@ use crate::f1::scan::{
 };
 use crate::f1::store_ops::member::SiftF1MemberC;
 use crate::f1::wbuf::{SiftCWbufKeysC, SiftCWbufTokenC, SiftSegEntryC};
-use crate::r3_csys_ffi::vis::CSiftVis;
+use crate::sys::csys::vis::CSiftVis;
+use crate::table::col::api::SiftColSchema;
+use crate::table::col::dict::SiftColValueC;
 
 pub use crate::f1::consts::INDEX_MAX_KEYS;
 pub const SIFT_F1_MAX_TEXT_TESTS: usize = 8;

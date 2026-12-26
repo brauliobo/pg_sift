@@ -5,22 +5,19 @@
 //! to the C reference across PostgreSQL, SQLite, and MariaDB (no FMA / `mul_add`).
 
 use core::ffi::c_int;
-use core::ptr;
-use core::slice;
 use core::sync::atomic::{AtomicPtr, Ordering};
-use sift_abi::SIFT_CPU_BMI2_FAST;
-use sift_abi::SIFT_SIMD_AVX2;
-use sift_abi::SIFT_SIMD_AVX512;
+use core::{ptr, slice};
 #[cfg(target_arch = "aarch64")]
 use sift_abi::SIFT_SIMD_NEON;
 use sift_abi::SIFT_SIMD_SCALAR;
+use sift_abi::{SIFT_CPU_BMI2_FAST, SIFT_SIMD_AVX2, SIFT_SIMD_AVX512};
 
 use sift_bm25::rank::{
     Bm25Params, bm25_idf, bm25_term_weight, bound_u8, tf_encode_slice, topk_push_by, topk_sort_by,
     ub_weight,
 };
 
-use crate::simd_ffi::bm25_kern::{
+use crate::sys::simd::bm25_kern::{
     SiftBm25, SiftBm25Kernels, SiftTfPos, attr_mask_scalar_rs, bm25_accum_scalar_rs,
     bm25_sel_scalar_rs, expand_scalar_rs, knorm_scalar_rs, max_merge_scalar_rs, prune_gt_scalar_rs,
     select_gt_scalar_rs, sift_kernels_avx2, sift_kernels_avx2_nopdep, sift_kernels_avx512,
@@ -61,7 +58,7 @@ pub struct SiftTopK {
     pub floor: f32,
 }
 
-use crate::core_runtime::cpu_api::{CSiftCpu, sift_cpu, sift_cpu_register};
+use crate::sys::runtime::cpu_api::{CSiftCpu, sift_cpu, sift_cpu_register};
 
 /// Scalar kernel dispatch table exported as `sift_kernels_scalar`.
 #[unsafe(no_mangle)]

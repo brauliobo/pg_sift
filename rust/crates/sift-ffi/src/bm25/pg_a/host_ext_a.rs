@@ -5,13 +5,13 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 
+use crate::bm25::SiftQNode;
 use crate::bm25::eval_abi::{CSiftGroupCounts, CSiftPageMatch};
 use crate::bm25::pg_a::host_a::{Bm25aCall, leaf_try};
 use crate::bm25::pg_a::host_b::{
     Bm25aCScanPlanInfo, Bm25aColDesc, Bm25aHybridBatch, Bm25aScanStats,
 };
 pub(crate) use crate::bm25::pg_a::host_facet::*;
-use crate::bm25_engine::SiftQNode;
 
 unsafe extern "C" {
     pub(crate) fn bm25a_leaf_cscan(

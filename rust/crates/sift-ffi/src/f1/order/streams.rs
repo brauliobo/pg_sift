@@ -7,6 +7,7 @@ use std::sync::Mutex;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
+use crate::bm25::SiftSegEntry;
 use crate::f1::abi::bm::{
     SIFT_COL_CUT_MAX, SIFT_COL_FORMAT_KEYED, SIFT_SEG_BYKEY, SIFT_SEG_BYTID, SIFT_SEG_KEYED,
     sift_r3_mcxt_create, sift_r3_mcxt_current, sift_r3_mcxt_delete, sift_r3_mcxt_reset,
@@ -17,7 +18,6 @@ use crate::f1::order::sift_colk_row_cmp;
 use crate::f1::seg::SiftColSegmentC;
 use crate::f1::seg::maint::decode_unit_impl;
 use crate::f1::seg::seg_core::{cseg_close_impl, cseg_open_impl};
-use crate::flip1_bm25::SiftSegEntry;
 
 const PROBE_CACHE: usize = 32;
 

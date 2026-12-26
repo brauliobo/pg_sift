@@ -23,26 +23,24 @@ use crate::bm25::pg_b::pg_syms::{
     sift_vacuum_delay_point, table_close, table_open, try_relation_open, unpack_sql_state,
 };
 use crate::bm25::pg_b::{Bm25PgCall, sift_bm25_pg_op};
-use crate::maint_pg_ffi::core_ops::maint_lock_mode;
-use crate::maint_pg_ffi::core_ops_req::sift_try_open_index;
-use crate::maint_pg_ffi::pacer::sift_maint_worker_options;
+use crate::f1::store::store_abi::sift_dir_read;
+use crate::f1::store::store_abi2::sift_store_free_stats;
+#[cfg(feature = "testing")]
+use crate::f1::store::store_entry::sift_store_meta_upgrade_bm25_f21;
+use crate::f1::tomb::entry::{sift_lane_extents, sift_lane_flag_sealed};
 use crate::r3_ajsp_ffi::maint_orch::CSiftMaintInputs;
 use crate::r3_ajsp_ffi::maint_quar_entry_ffi::sift_maint_inputs;
-use crate::r3_core_ffi::crt::io_meta::sift_meta_peek_format;
-use crate::r3_core_ffi::crt::io_stream::{sift_wt_charge, sift_wt_expect, sift_wt_pace_worker};
-use crate::r3_core_ffi::crt::pg_syms::sift_col_is_index;
-use crate::r3_core_ffi::crt::runtime_ext::sift_mem_allocset_create;
-use crate::r3_core_ffi::crt::sql_misc::sift_inspect_expect;
-use crate::r3_core_ffi::crt::worker_par::{sift_check_maintain, sift_par_worker_end};
-use crate::r3_core_ffi::memtrack::{
-    sift_mem_budget_bytes, sift_mem_maint_kb, sift_mem_trim_if_free,
-};
-use crate::r3_core_ffi::worker::sift_job_name;
-use crate::r3_f1_ct_ffi::core_f1_store_abi::sift_dir_read;
-use crate::r3_f1_ct_ffi::core_f1_store_abi2::sift_store_free_stats;
-#[cfg(feature = "testing")]
-use crate::r3_f1_ct_ffi::f1_store_entry_ffi::sift_store_meta_upgrade_bm25_f21;
-use crate::r3_f1_ct_ffi::f1_tomb_entry_ffi::{sift_lane_extents, sift_lane_flag_sealed};
+use crate::sys::crt::host::io_meta::sift_meta_peek_format;
+use crate::sys::crt::host::io_stream::{sift_wt_charge, sift_wt_expect, sift_wt_pace_worker};
+use crate::sys::crt::host::pg_syms::sift_col_is_index;
+use crate::sys::crt::host::runtime_ext::sift_mem_allocset_create;
+use crate::sys::crt::host::sql_misc::sift_inspect_expect;
+use crate::sys::crt::host::worker_par::{sift_check_maintain, sift_par_worker_end};
+use crate::sys::crt::memtrack::{sift_mem_budget_bytes, sift_mem_maint_kb, sift_mem_trim_if_free};
+use crate::sys::crt::worker::sift_job_name;
+use crate::sys::maint::core_ops::maint_lock_mode;
+use crate::sys::maint::core_ops_req::sift_try_open_index;
+use crate::sys::maint::pacer::sift_maint_worker_options;
 
 use crate::abi::consts::{RELKIND_INDEX, SIFT_FORMAT_MAJOR};
 const ALLOCSET_SMALL_MIN: usize = 0;
@@ -216,7 +214,7 @@ pub(crate) fn try_sql_ext_op(op: i32, c: &mut Bm25PgCall) -> Option<Result<(), S
                 c.u[0] = bud as u64;
             } else {
                 #[cfg(feature = "testing")]
-                crate::r3_core_ffi::core_test::mem_leak::sift_mem_assert_within(c.p[2]);
+                crate::sys::crt::test_pg::mem_leak::sift_mem_assert_within(c.p[2]);
                 let _ = r3_host_mcxt_switch(c.p[1]);
                 MemoryContextDelete(c.p[0]);
                 sift_mem_trim_if_free(c.u[0] as usize);
@@ -292,7 +290,7 @@ pub(crate) fn try_sql_ext_op(op: i32, c: &mut Bm25PgCall) -> Option<Result<(), S
             *mi_ptr = sift_maint_inputs(idx, in_segs.cast(), n);
             sift_wt_expect(wt, (*mi_ptr).bytes);
             sift_wt_pace_worker(wt);
-            let segs = in_segs.cast::<crate::flip1_bm25::SiftSegEntry>();
+            let segs = in_segs.cast::<crate::bm25::SiftSegEntry>();
             for i in 0..(n.max(0) as usize) {
                 sift_vacuum_delay_point();
                 sift_wt_charge(wt, (*segs.add(i)).bytes / 8192);

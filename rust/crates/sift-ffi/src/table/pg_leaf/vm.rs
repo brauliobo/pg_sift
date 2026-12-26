@@ -2,11 +2,8 @@
 
 use crate::f2d_storage_ffi::stor_pg::gbuf_pg::sift_f2_pin_unhold;
 use crate::sys::crt::host::shm_budget_host::sift_shm_register_before_exit;
-use crate::sys::crt::host::shm_host::sift_shm_dhash_attach;
-use crate::sys::crt::host::shm_host::sift_shm_dhash_ctrl_init;
-use crate::table::common::SyncCacheKind;
-use crate::table::common::sift_f2_invalidator_register;
-use crate::table::common::sift_f2_pg_tranche;
+use crate::sys::crt::host::shm_host::{sift_shm_dhash_attach, sift_shm_dhash_ctrl_init};
+use crate::table::common::{SyncCacheKind, sift_f2_invalidator_register, sift_f2_pg_tranche};
 #[path = "vm_sweep.rs"]
 mod sweep;
 pub(crate) use sweep::*;
@@ -49,15 +46,6 @@ use crate::f2d_storage_ffi::pg_prims::{
 };
 use crate::ffi_guard;
 use crate::guard::host_try;
-use crate::r3_core_ffi::cachebudget::CCacheKind;
-use crate::r3_core_ffi::cachebudget_evict::sift_cache_register;
-use crate::r3_core_ffi::cachebudget_ops::{
-    sift_cache_delete_context, sift_rs_r3_cache_create_context,
-};
-use crate::r3_core_ffi::dispatch::sift_xact_callback;
-use crate::r3_core_ffi::memtrack::{sift_mem_budget_bytes, sift_mem_release_os};
-use crate::r3_core_ffi::part_lock::sift_part_lock_release;
-use crate::r3_csys_ffi::shm_dsmreg::sift_rs_dsm_try;
 use crate::r3_f2_fm_ffi::col_delta_core::CSiftColDeltaPageData;
 use crate::r3_f2_fm_ffi::col_delta_core::chain::sift_col_delta_page_check;
 use crate::r3_f2_gp_ffi::del_ops_ffi::pend::stamp::sift_r3_pend_del_read_chain;
@@ -70,6 +58,26 @@ use crate::r3_f2_gp_ffi::l0_ffi::slab::sift_r3_l0_slab_read_full;
 use crate::r3_f2_gp_ffi::rowbuf_ffi::buf_granule::{sift_r3_rowbuf_new_named, sift_rowbuf_free};
 use crate::r3_f2_pc_ffi::pg_mcxt_delete;
 use crate::r3_f2_pc_ffi::tier_policy_ffi::sql::sift_ttl_rearm_rocompat;
+use crate::sys::crt::cachebudget::CCacheKind;
+use crate::sys::crt::cachebudget_evict::sift_cache_register;
+use crate::sys::crt::cachebudget_ops::{
+    sift_cache_delete_context, sift_rs_r3_cache_create_context,
+};
+use crate::sys::crt::dispatch::sift_xact_callback;
+use crate::sys::crt::memtrack::{sift_mem_budget_bytes, sift_mem_release_os};
+use crate::sys::crt::part_lock::sift_part_lock_release;
+use crate::sys::csys::shm_dsmreg::sift_rs_dsm_try;
+use crate::sys::shm::shm_dhash::{
+    CDHashLocal, sift_shm_dhash_delete, sift_shm_dhash_delete_if, sift_shm_dhash_insert_capped,
+    sift_shm_dhash_lookup_copy, sift_shm_dhash_mutate, sift_shm_dhash_visit,
+};
+use crate::sys::shm::shm_lease::sift_lease_vblock_cursor;
+use crate::sys::shm::shm_manifest_epoch::sift_shm_manifest_register_invalidator;
+use crate::sys::shm::shm_tid::{sift_rs_shm_tid_lease_floor, sift_shm_tid_vm_changes};
+use crate::sys::shm::tbl_vm_lease::{
+    sift_tbl_vm_active, sift_tbl_vm_lease_evict_cb, sift_tbl_vm_lease_exit_cb,
+    sift_tbl_vm_lease_inval_cb, sift_tbl_vm_lease_xact_cb,
+};
 use crate::table::am::vac_helpers::{
     CSiftVacOrphanBatch, sift_tbl_vacuum_orphan_batch_free, sift_tbl_vacuum_orphan_batch_init,
     sift_tbl_vacuum_tid_limit,
@@ -97,17 +105,6 @@ use crate::table::pg_leaf::{
     CSiftF2PgIo, SIFT_PART_EXT_REMOTE, hold_pin_try, lock_op, sift_f2_pg_col_meta_shm_try,
     sift_f2_pg_my_db, sift_f2_pg_rel_info, sift_f2_pg_sys_rel_gone_try, sift_f2_pg_vm_op_try,
     tbl_extra,
-};
-use crate::tbc_rest_ffi::shm_dhash::{
-    CDHashLocal, sift_shm_dhash_delete, sift_shm_dhash_delete_if, sift_shm_dhash_insert_capped,
-    sift_shm_dhash_lookup_copy, sift_shm_dhash_mutate, sift_shm_dhash_visit,
-};
-use crate::tbc_rest_ffi::shm_lease::sift_lease_vblock_cursor;
-use crate::tbc_rest_ffi::shm_manifest_epoch::sift_shm_manifest_register_invalidator;
-use crate::tbc_rest_ffi::shm_tid::{sift_rs_shm_tid_lease_floor, sift_shm_tid_vm_changes};
-use crate::tbc_rest_ffi::tbl_vm_lease::{
-    sift_tbl_vm_active, sift_tbl_vm_lease_evict_cb, sift_tbl_vm_lease_exit_cb,
-    sift_tbl_vm_lease_inval_cb, sift_tbl_vm_lease_xact_cb,
 };
 
 #[allow(unused_imports)]

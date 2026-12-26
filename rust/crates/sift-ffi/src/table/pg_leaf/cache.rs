@@ -20,7 +20,6 @@ use sift_host::SiftError;
 use sift_shm::RelFileLocator;
 
 use crate::c_host::{sift_host_alloc, sift_host_free};
-use crate::f1_tbl_dml_ffi::f2_col_delta::CSiftColDeltaWatch;
 use crate::f2_fsm_manifest_ffi::col_delta_batch_ffi::{
     CSiftColDeltaRecs, sift_col_delta_recs_init_hdrs, sift_col_delta_recs_next,
 };
@@ -45,11 +44,6 @@ use crate::f2d_storage_ffi::pg_prims::sift_f2_pg_check_interrupts_try;
 use crate::ffi_guard;
 use crate::guard::host_try;
 use crate::r3_aex_ffi::{sift_cache_free, sift_host_mcxt_register_cb};
-use crate::r3_core_ffi::cachebudget::CCacheKind;
-use crate::r3_core_ffi::cachebudget_evict::sift_cache_tick;
-use crate::r3_core_ffi::cachebudget_evict::{sift_cache_limit_bytes, sift_cache_register};
-use crate::r3_core_ffi::cachebudget_ops::sift_rs_r3_cache_create_context;
-use crate::r3_core_ffi::memtrack::sift_mem_trim_if_free;
 use crate::r3_f2_fm_ffi::col_delta_core::chain::sift_rs_col_delta_page_summary;
 use crate::r3_f2_gp_ffi::del_ops_ffi::pend::stamp::sift_r3_pend_del_read_chain;
 use crate::r3_f2_gp_ffi::del_ops_ffi::{SIFT_PD_CHAIN_ALL, sift_pend_del_stamp};
@@ -58,6 +52,11 @@ use crate::r3_f2_gp_ffi::gbuf_ffi::gbuf::{sift_f2_gbuf_ref, sift_f2_gbuf_unref};
 use crate::r3_f2_gp_ffi::gbuf_ffi::{sift_cache_adopt_in_raw, sift_cache_resync_context};
 use crate::r3_f2_gp_ffi::granule_abi::sift_r3_mcxt_switch;
 use crate::r3_f2_pc_ffi::pg_mcxt_delete;
+use crate::sys::crt::cachebudget::CCacheKind;
+use crate::sys::crt::cachebudget_evict::sift_cache_tick;
+use crate::sys::crt::cachebudget_evict::{sift_cache_limit_bytes, sift_cache_register};
+use crate::sys::crt::cachebudget_ops::sift_rs_r3_cache_create_context;
+use crate::sys::crt::memtrack::sift_mem_trim_if_free;
 use crate::table::cd::api_io::CSiftColDeltaDiskReader;
 use crate::table::cd::compact::{CSiftColDeltaBatch, CSiftColDeltaEntryHdr};
 use crate::table::cd::dir_cov_pg::CSiftColDeltaDirEntry;
@@ -66,6 +65,7 @@ use crate::table::cd::watch::{
     sift_rs_col_delta_watch_set, sift_rs_walk_reverse_run, sift_rs_watch_read_run,
 };
 use crate::table::cd::xlog::CSiftColDeltaAnchor;
+use crate::table::col_delta_abi::CSiftColDeltaWatch;
 use crate::table::common::{
     INVALID_BLOCK_NUMBER, SIFT_CDLA_INDEXED_DIR, SIFT_PD_TID_MASK, cstr_str,
 };
@@ -284,7 +284,6 @@ unsafe fn pd_next_impl(p: &mut PendingProbe) -> c_int {
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_pend_del_log_newest(l: *const c_void, tid: u64) -> c_int {
     let log = unsafe { &mut *l.cast_mut().cast::<PendDelLogRs>() };
     if let Some(p) = log.probe.as_mut() {
@@ -294,7 +293,6 @@ pub unsafe extern "C" fn sift_pend_del_log_newest(l: *const c_void, tid: u64) ->
     unsafe { sift_rs_f2_rowix_newest(log.ix_rs, tid & SIFT_PD_TID_MASK) }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_pend_del_log_prev(l: *const c_void, i: c_int) -> c_int {
     let log = unsafe { &mut *l.cast_mut().cast::<PendDelLogRs>() };
     if let Some(p) = log.probe.as_mut() {
@@ -303,7 +301,6 @@ pub unsafe extern "C" fn sift_pend_del_log_prev(l: *const c_void, i: c_int) -> c
     unsafe { sift_rs_f2_rowix_prev(log.ix_rs, i) }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_pend_del_log_count(l: *const c_void) -> c_int {
     let log = unsafe { &*l.cast::<PendDelLogRs>() };
     if let Some(p) = log.probe.as_ref() {
@@ -312,7 +309,6 @@ pub unsafe extern "C" fn sift_pend_del_log_count(l: *const c_void) -> c_int {
     log.n
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_pend_del_log_rec(l: *const c_void, i: c_int) -> *const CPendDelRec {
     let log = unsafe { &*l.cast::<PendDelLogRs>() };
     if let Some(p) = log.probe.as_ref() {
@@ -321,7 +317,6 @@ pub unsafe extern "C" fn sift_pend_del_log_rec(l: *const c_void, i: c_int) -> *c
     unsafe { log.deletes.as_ptr().add(i as usize) }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_delta_log_newest(l: *const c_void, tid: u64) -> c_int {
     let log = unsafe { &*l.cast::<ColDeltaLogRs>() };
     if log.n == 0 {
@@ -331,13 +326,11 @@ pub unsafe extern "C" fn sift_col_delta_log_newest(l: *const c_void, tid: u64) -
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_delta_log_prev(l: *const c_void, i: c_int) -> c_int {
     let log = unsafe { &*l.cast::<ColDeltaLogRs>() };
     unsafe { sift_rs_f2_rowix_prev(log.ix_rs, i) }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_delta_log_hdr(
     l: *const c_void,
     i: c_int,

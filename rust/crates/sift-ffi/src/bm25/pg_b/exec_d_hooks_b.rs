@@ -9,6 +9,7 @@ use sift_host::SiftError;
 use crate::abi::consts::{CMD_DELETE, CMD_MERGE, CMD_UPDATE, UPPERREL_GROUP_AGG};
 use crate::agg_core::plan::consts::AGG_REFUSE_NO_SOURCE;
 use crate::agg_plan_pl_rest_ffi::plan_core::sift_agg_upper_paths;
+use crate::bm25::SiftAnalyzerConfig;
 use crate::bm25::host::r3_host_mcxt_switch;
 use crate::bm25::pg_b::Bm25PgCall;
 use crate::bm25::pg_b::exec_d_hooks::{c_d, c_list_len, c_list_nth};
@@ -18,10 +19,9 @@ use crate::bm25::pg_b::pg_syms::{
     makeTargetEntry, makeVar, palloc, pg_try, sift_agg_adaptive_branch, sift_agg_refuse,
 };
 use crate::bm25::pg_b::plan_ast::{list_len, list_nth};
-use crate::bm25_engine::SiftAnalyzerConfig;
 use crate::flip6_planner::pb::refuse::{sift_agg_refuse_enter_level, sift_agg_refuse_leave_level};
 use crate::ile_ffi::util::{sift_agg_live_outer_paths, sift_agg_live_upper_paths};
-use crate::tbc_rest_ffi::agg_join_ffi::exports::sift_query_touches_sift;
+use crate::sys::shm::agg_join::exports::sift_query_touches_sift;
 use sift_abi::pg::INT8OID;
 
 const SIFT_ADAPTIVE_SMALL: c_int = 1;
@@ -136,8 +136,8 @@ pub unsafe extern "C" fn bm25_v_step_store_rs(bv_raw: *mut c_void) {
     crate::bm25::pg_a::pg_call(ptr::null_mut(), || {
         let idx = unsafe { *bv_raw.cast::<*mut c_void>() };
         pg_try(|| unsafe {
-            crate::r3_core_ffi::crt::io_meta::sift_store_verify(idx);
-            let snap = crate::r3_f1_ct_ffi::core_f1_store_abi::sift_dir_read(idx);
+            crate::sys::crt::host::io_meta::sift_store_verify(idx);
+            let snap = crate::f1::store::store_abi::sift_dir_read(idx);
             *bv_raw.cast::<*mut c_void>().add(1) = snap.cast();
             let mut cfg = SiftAnalyzerConfig::zeroed();
             crate::bm25::pg_misc_api::sift_analyzer_config_from_index(idx, &mut cfg);

@@ -13,7 +13,6 @@ use core::mem::size_of;
 use core::ptr;
 
 use sift_abi::pg::{INVALID_BLOCK_NUMBER, INVALID_BUFFER};
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_maint::tomb_ops::{
     PairJournalSummary, SIFT_TOMB_CAP, build_journal_summary, tomb_chan_same,
@@ -22,8 +21,7 @@ use sift_maint::tomb_ops::{
 use crate::c_host::sift_host_free;
 use crate::f1::lane::lane::{sift_rs_f1_blocks_to_extents, sift_rs_f1_lane_blocks};
 use crate::f1::store::store::{sift_rs_f1_dir_reload, sift_rs_f1_store_new_gen};
-use crate::f1::store::types::CSiftExtent;
-use crate::f1::store::types::CSiftSegEntry;
+use crate::f1::store::types::{CSiftExtent, CSiftSegEntry};
 use crate::f1::tomb::abi::{CSiftTombLog, CSiftTombWalk};
 use crate::f1::tomb::iter::{
     sift_rs_f1_tomb_walk_begin, sift_rs_f1_tomb_walk_next_rec, sift_tomb_walk_end,
@@ -33,7 +31,7 @@ use crate::f1::tomb::runtime::{
 };
 use crate::f1::tomb::tomb::{CSiftTomb, as_tomb_slice};
 use crate::guard::{host_try, opt_slice, run_ffi};
-use crate::r3_core_ffi::pg_rs_call;
+use crate::sys::crt::pg_rs_call;
 
 /// C-ABI `PairJournalPageSummaryV1` matching `src/core/f1/tomb/tomb.h` (56 bytes).
 #[repr(C)]
@@ -103,8 +101,7 @@ pub unsafe extern "C" fn tomb_journal_make_summary(
     entries: *const CSiftTomb,
     n: u32,
 ) -> CPairJournalPageSummaryV1 {
-    // SAFETY: updates backend visit counter.
-    unsafe { sift_f1lt_visit_journal_summary() };
+    sift_f1lt_visit_journal_summary();
     // SAFETY: `entries` holds `n` readable entries when non-null.
     let sl = unsafe { opt_slice(entries, n as usize) };
     CPairJournalPageSummaryV1::from_rs(build_journal_summary(block, next, as_tomb_slice(sl)))
@@ -151,14 +148,14 @@ fn rewrite_dv_inner(
     arg: *mut c_void,
 ) -> Result<u64, SiftError> {
     loop {
-        host_try(|eb| unsafe { sift_f1tw_lock_try(rel, false, eb) })?;
+        host_try(|eb| sift_f1tw_lock_try(rel, false, eb))?;
         let dir_slot = unsafe { (*t).dir };
         let cxt = unsafe { (*t).cxt };
         host_try(|eb| unsafe { sift_rs_f1_dir_reload(rel, dir_slot, cxt.cast(), eb) })?;
         let old_ptr = unsafe { sift_tomb_find_seg(*dir_slot) };
         if old_ptr.is_null() {
-            unsafe { sift_f1tw_unlock(rel, false) };
-            host_try(|eb| unsafe {
+            sift_f1tw_unlock(rel, false);
+            host_try(|eb| {
                 sift_f1tw_tomb_corrupt_try(rel, c"There is no tombstone segment.".as_ptr(), eb)
             })?;
             unreachable!();
@@ -286,20 +283,20 @@ fn rewrite_dv_inner(
         }
         let _bd = BuiltDrop(built);
 
-        unsafe { sift_f1tw_unlock(rel, false) };
-        host_try(|eb| unsafe { sift_f1tw_lock_try(rel, true, eb) })?;
+        sift_f1tw_unlock(rel, false);
+        host_try(|eb| sift_f1tw_lock_try(rel, true, eb))?;
         host_try(|eb| unsafe { sift_rs_f1_dir_reload(rel, dir_slot, cxt.cast(), eb) })?;
         let old2_ptr = unsafe { sift_tomb_find_seg(*dir_slot) };
         if old2_ptr.is_null() {
-            unsafe { sift_f1tw_unlock(rel, true) };
-            host_try(|eb| unsafe {
+            sift_f1tw_unlock(rel, true);
+            host_try(|eb| {
                 sift_f1tw_tomb_corrupt_try(rel, c"There is no tombstone segment.".as_ptr(), eb)
             })?;
             unreachable!();
         }
         let old2 = unsafe { *old2_ptr };
         if old2.generation != old_gen {
-            unsafe { sift_f1tw_unlock(rel, true) };
+            sift_f1tw_unlock(rel, true);
             continue;
         }
 

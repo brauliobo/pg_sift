@@ -9,6 +9,27 @@ use std::ffi::CString;
 
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 
+use crate::bm25::SiftSegEntry;
+use crate::col::pg_prim::{
+    CpgCall, sift_cpg_arg_oid, sift_cpg_cur_cid, sift_cpg_cur_xid, sift_cpg_dir_free,
+    sift_cpg_index_close, sift_cpg_index_open, sift_cpg_lock_page, sift_cpg_mem_budget,
+    sift_cpg_now_ts, sift_cpg_palloc, sift_cpg_pfree, sift_cpg_rel_close, sift_cpg_rel_indrelid,
+    sift_cpg_rel_kind, sift_cpg_rel_name, sift_cpg_rel_nblocks, sift_cpg_rel_oid,
+    sift_cpg_rel_open, sift_cpg_result_row, sift_cpg_table_close, sift_cpg_table_open,
+    sift_cpg_tomb_append, sift_cpg_tomb_find_seg, sift_cpg_tomb_set_chan, sift_cpg_unlock_page,
+    sift_cpg_xid_state,
+};
+use crate::col::track::hear::{
+    sift_rs_col_hear_all_ok, sift_rs_col_hear_create, sift_rs_col_hear_drop_all,
+    sift_rs_col_hear_find, sift_rs_col_hear_plan, sift_rs_col_hear_read, sift_rs_col_hear_tables,
+    sift_rs_col_hear_witness,
+};
+use crate::col::track::swap::{
+    sift_rs_col_hear_apply, sift_rs_col_hear_defer_swap, sift_rs_col_hear_may_make,
+    sift_rs_col_hear_remove, sift_rs_col_swap_origin_evidence, sift_rs_col_track_deaf,
+    sift_rs_col_track_function, sift_rs_col_track_legacy_trigger_index,
+    sift_rs_col_track_trigger_index,
+};
 use crate::f1::abi::bm::SiftMemTrackerC;
 use crate::f1::dml::tomb_dv::sift_dv_encode;
 use crate::f1::leaf::leaf_b1::{sift_r3_dir_segs, sift_r3_mem_assert_within, sift_r3_mem_init_sub};
@@ -20,29 +41,8 @@ use crate::f1::track::{
     HearC, INVALID_OID, SIFT_TOMB_CURRENT, SIFT_TOMB_DELETE, SiftTombC, SiftTombChanC,
     TrackSegInfoC, TrackTriggerC, oid_is_valid, xid_is_normal, xid_is_valid,
 };
-use crate::flip1_bm25::SiftSegEntry;
-use crate::r3_col_ffi::pg_prim::{
-    CpgCall, sift_cpg_arg_oid, sift_cpg_cur_cid, sift_cpg_cur_xid, sift_cpg_dir_free,
-    sift_cpg_index_close, sift_cpg_index_open, sift_cpg_lock_page, sift_cpg_mem_budget,
-    sift_cpg_now_ts, sift_cpg_palloc, sift_cpg_pfree, sift_cpg_rel_close, sift_cpg_rel_indrelid,
-    sift_cpg_rel_kind, sift_cpg_rel_name, sift_cpg_rel_nblocks, sift_cpg_rel_oid,
-    sift_cpg_rel_open, sift_cpg_result_row, sift_cpg_table_close, sift_cpg_table_open,
-    sift_cpg_tomb_append, sift_cpg_tomb_find_seg, sift_cpg_tomb_set_chan, sift_cpg_unlock_page,
-    sift_cpg_xid_state,
-};
-use crate::r3_col_ffi::track_hear::{
-    sift_rs_col_hear_all_ok, sift_rs_col_hear_create, sift_rs_col_hear_drop_all,
-    sift_rs_col_hear_find, sift_rs_col_hear_plan, sift_rs_col_hear_read, sift_rs_col_hear_tables,
-    sift_rs_col_hear_witness,
-};
-use crate::r3_col_ffi::track_swap::{
-    sift_rs_col_hear_apply, sift_rs_col_hear_defer_swap, sift_rs_col_hear_may_make,
-    sift_rs_col_hear_remove, sift_rs_col_swap_origin_evidence, sift_rs_col_track_deaf,
-    sift_rs_col_track_function, sift_rs_col_track_legacy_trigger_index,
-    sift_rs_col_track_trigger_index,
-};
-use crate::r3_core_ffi::pg_rs_call;
-use crate::r3_tbl2_ffi::col_am_lock::sift_rs_col_drain_writers;
+use crate::sys::crt::pg_rs_call;
+use crate::table::col_am::lock::sift_rs_col_drain_writers;
 
 use super::b2_drop::*;
 use super::b2_trk::*;
@@ -83,19 +83,13 @@ pub(crate) unsafe fn sift_r3_drop_worker_wait_xids(
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut tx = CpgCall::default();
-    let st = unsafe { b2_op(63, &mut tx, eb) };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    crate::try_status!(unsafe { b2_op(63, &mut tx, eb) });
     for i in 0..(nxids.max(0) as usize) {
         let x = unsafe { *xids.add(i) };
         if xid_is_normal(x) {
             let mut wc = CpgCall::default();
             wc.u[0] = u64::from(x);
-            let st = unsafe { b2_op(155, &mut wc, eb) };
-            if st != SiftStatus::Ok {
-                return st;
-            }
+            crate::try_status!(unsafe { b2_op(155, &mut wc, eb) });
         }
     }
     let mut cc = CpgCall::default();
@@ -103,7 +97,7 @@ pub(crate) unsafe fn sift_r3_drop_worker_wait_xids(
     let mut q = CpgCall::default();
     q.i[0] = 3;
     let wcx = unsafe { b2_q(20, &mut q) } as usize as *mut HostMemCtx;
-    unsafe { crate::r3_col_ffi::pg_prim::sift_cpg_mcxt_switch(wcx) };
+    unsafe { crate::col::pg_prim::sift_cpg_mcxt_switch(wcx) };
     st
 }
 
@@ -114,10 +108,7 @@ pub(crate) unsafe fn sift_r3_drop_worker_list_orphans_tx(
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut tx = CpgCall::default();
-    let st = unsafe { b2_op(63, &mut tx, eb) };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    crate::try_status!(unsafe { b2_op(63, &mut tx, eb) });
     let mut q = CpgCall::default();
     q.i[0] = 3;
     let wcx = unsafe { b2_q(20, &mut q) } as usize as *mut HostMemCtx;
@@ -126,13 +117,10 @@ pub(crate) unsafe fn sift_r3_drop_worker_list_orphans_tx(
     c.u[1] = 0;
     c.b[0] = true;
     c.p[0] = wcx.cast();
-    let st = unsafe { b2_op(158, &mut c, eb) };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    crate::try_status!(unsafe { b2_op(158, &mut c, eb) });
     let mut cc = CpgCall::default();
     let st = unsafe { b2_op(64, &mut cc, eb) };
-    unsafe { crate::r3_col_ffi::pg_prim::sift_cpg_mcxt_switch(wcx) };
+    unsafe { crate::col::pg_prim::sift_cpg_mcxt_switch(wcx) };
     if st == SiftStatus::Ok {
         unsafe {
             *out_arr = c.p[1].cast();
@@ -170,10 +158,7 @@ pub(crate) unsafe fn sift_r3_drop_worker_check_done(
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut rc = CpgCall::default();
-    let st = unsafe { b2_op(156, &mut rc, eb) };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    crate::try_status!(unsafe { b2_op(156, &mut rc, eb) });
     let shm = unsafe { orphan_shm_ptr() };
     let slot = slot_p.cast::<OrphanDbSlotC>();
     unsafe { orphan_spin(shm, true) };
@@ -216,15 +201,9 @@ pub(crate) unsafe fn sift_r3_drop_convert_impl(
 ) -> SiftStatus {
     let mut wc = CpgCall::default();
     wc.p[0] = c"sift.col_track_convert()".as_ptr().cast_mut().cast();
-    let st = unsafe { b2_op(95, &mut wc, eb) };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    crate::try_status!(unsafe { b2_op(95, &mut wc, eb) });
     let mut su = CpgCall::default();
-    let st = unsafe { b2_op(160, &mut su, eb) };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    crate::try_status!(unsafe { b2_op(160, &mut su, eb) });
     if su.u[0] == 0 {
         return unsafe {
             ereport_b2(
@@ -238,42 +217,27 @@ pub(crate) unsafe fn sift_r3_drop_convert_impl(
         };
     }
     let mut funcoid = INVALID_OID;
-    let st = unsafe { sift_rs_col_track_function(false, &mut funcoid, eb) };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    crate::try_status!(unsafe { sift_rs_col_track_function(false, &mut funcoid, eb) });
     let mut lc = CpgCall::default();
     lc.u[0] = u64::from(funcoid);
     lc.b[0] = false;
-    let st = unsafe { b2_op(158, &mut lc, eb) };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    crate::try_status!(unsafe { b2_op(158, &mut lc, eb) });
     let arr = lc.p[1].cast::<TrackTriggerC>();
     let cnt = lc.u[0] as usize;
-    let mut n = 0 as c_int;
+    let mut n = 0;
     for i in 0..cnt {
         let t = unsafe { *arr.add(i) };
         let mut lkc = CpgCall::default();
         lkc.u[0] = u64::from(t.relid);
         lkc.i[1] = i64::from(SHARE_UPDATE_EXCLUSIVE_LOCK);
-        let st = unsafe { b2_op(26, &mut lkc, eb) };
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        crate::try_status!(unsafe { b2_op(26, &mut lkc, eb) });
         let mut idx = INVALID_OID;
-        let st = unsafe { sift_rs_col_track_legacy_trigger_index(t.oid, &mut idx, eb) };
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        crate::try_status!(unsafe { sift_rs_col_track_legacy_trigger_index(t.oid, &mut idx, eb) });
         if oid_is_valid(idx) {
             let mut dc = CpgCall::default();
             dc.u[0] = u64::from(t.oid);
             dc.u[1] = u64::from(idx);
-            let st = unsafe { b2_op(159, &mut dc, eb) };
-            if st != SiftStatus::Ok {
-                return st;
-            }
+            crate::try_status!(unsafe { b2_op(159, &mut dc, eb) });
             n += 1;
         }
     }
@@ -454,10 +418,7 @@ pub unsafe extern "C" fn sift_col_f1_tracking(fcinfo: *mut c_void) -> usize {
             let relid = sift_cpg_arg_oid(fcinfo, 0);
             let mut oc = CpgCall::default();
             oc.u[0] = u64::from(relid);
-            let st = b2_op(92, &mut oc, eb);
-            if st != SiftStatus::Ok {
-                return st;
-            }
+            crate::try_status!(b2_op(92, &mut oc, eb));
             let index = oc.u[0] as usize as *mut c_void;
             let heapoid = sift_cpg_rel_indrelid(index);
             let mut heap = ptr::null_mut();

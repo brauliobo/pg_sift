@@ -6,8 +6,7 @@ use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
 
 use core::ffi::c_void;
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 /// C-ABI mirror of `SiftWideMemo` in `src/bm25/wmemo.h`.
 #[repr(C)]

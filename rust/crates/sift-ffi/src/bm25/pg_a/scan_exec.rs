@@ -41,14 +41,14 @@ use crate::bm25::pg_cache_api::{
     CSiftHitSpill, sift_hitspill_begin, sift_hitspill_end, sift_hitspill_finish,
     sift_hitspill_next, sift_hitspill_put,
 };
+use crate::bm25::phrase_api::{sift_plan_eval_doc, sift_plan_recheck_needed};
 use crate::bm25::rank_api::{
     R3RankHandle, sift_rank_begin, sift_rank_end, sift_rank_feedback, sift_rank_group_floor,
     sift_rank_max_score, sift_rank_next, sift_rank_parallel, sift_rank_reopen, sift_rank_ties,
 };
 use crate::bm25::seg_abi::{CItemPointerData, SIFT_SB_PAGES, SIFT_SB_SHIFT};
 use crate::bm25::wbind::scoring::sift_shared_dir;
-use crate::flip1_bm25::phrase_api::{sift_plan_eval_doc, sift_plan_recheck_needed};
-use crate::flip7_core_root::filter::{SiftFilter, sift_filter_add_page, sift_filter_create};
+use crate::sys::root::filter::{SiftFilter, sift_filter_add_page, sift_filter_create};
 
 pub(crate) use crate::bm25::consts::{SIFT_ATTR_MAXCOLS, SIFT_MODE_RANKED, SIFT_MODE_UNORDERED};
 const PREFETCH_PAGES: usize = 16;
@@ -267,9 +267,9 @@ pub(crate) unsafe fn cscan_start_op_rs(
                     ptr::null()
                 };
                 let (hchecks, hpages) = if h.vis_open {
-                    let v = &*h.vis_ptr.cast::<crate::r3_csys_ffi::vis::CSiftVis>();
+                    let v = &*h.vis_ptr.cast::<crate::sys::csys::vis::CSiftVis>();
                     let r = (v.heap_checks, v.heap_pages);
-                    crate::r3_csys_ffi::vis::sift_vis_end(h.vis_ptr.cast());
+                    crate::sys::csys::vis::sift_vis_end(h.vis_ptr.cast());
                     r
                 } else {
                     (0, 0)
@@ -494,10 +494,7 @@ pub(crate) unsafe fn cscan_vis_filter_page_rs(
         let pg = (blk as usize) & (SIFT_SB_PAGES - 1);
         if sb != *vm_sb_io {
             *vm_sb_io = sb;
-            let st = r3_eval_vis_sb_mask(h.vis_ptr, sb, allvis, err);
-            if st != SiftStatus::Ok {
-                return st;
-            }
+            crate::try_status!(r3_eval_vis_sb_mask(h.vis_ptr, sb, allvis, err));
         }
         if ((*allvis.add(pg / 64) >> (pg % 64)) & 1) == 0 {
             let mut n = 0;

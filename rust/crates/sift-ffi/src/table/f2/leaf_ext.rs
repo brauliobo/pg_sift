@@ -3,22 +3,20 @@
 //! `src/host_pg/table_f1_pg.c` and `src/host_pg/table_f1_pg_ext.c`.
 
 use crate::f2e_f2agg_ffi::preagg_core_ffi::host::MemoryContextGetParent;
-use crate::pg::externs::bms_free;
-use crate::pg::externs::bms_is_member;
-use crate::pg::externs::bms_next_member;
+use crate::pg::externs::{bms_free, bms_is_member, bms_next_member};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 
 use sift_abi::ffi::CItemPointerData;
 use sift_host::SiftError;
 
-use crate::f1_tbl_dml_ffi::f1_c_prims::{
+use crate::f1::dml::c_prims::{
     OP_F1_PG_TUP, OP_F1_PG_XACT, mcxt_delete, rd_at, scan_off, sift_key_from_tid, sift_key_to_tid,
     tupdesc_attr, wr_at,
 };
-use crate::f1_tbl_dml_ffi::f1_scan_ffi::CF1IndexDelItem;
+use crate::f1::dml::scan::CF1IndexDelItem;
 use crate::guard::host_try;
-use crate::r3_core_ffi::memtrack::{sift_mem_end, sift_mem_used, sift_rs_r3_mem_init};
+use crate::sys::crt::memtrack::{sift_mem_end, sift_mem_used, sift_rs_r3_mem_init};
 use crate::table::am::col_opts::sift_rs_key_order_parse;
 use crate::table::common::cstr_str;
 use crate::table::f2::leaf::{

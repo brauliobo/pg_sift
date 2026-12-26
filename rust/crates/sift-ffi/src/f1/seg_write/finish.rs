@@ -8,13 +8,7 @@ use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::am_table_ffi::col_api::{
-    sift_cschema_nconn, sift_cschema_nscope, sift_cschema_serialize,
-};
-use crate::am_table_ffi::f1_gorder::StringInfoDataC;
-use crate::am_table_ffi::f1_gorder_meta::sift_cgord_rows;
-use crate::am_table_ffi::f1_ktab::sift_ktab_finish;
-use crate::am_table_ffi::host_helpers::{host_alloc, host_free};
+use crate::bm25::SiftSegEntry;
 use crate::f1::abi::bm::{
     BLCKSZ, DICT_BLOCKS, DICT_LOOKUP, MIRROR_MAGIC, MirrorHeaderC, MirrorRangeC, SEG_CUT_MAGIC,
     SEG_HDR_EXTENTS_OFF, SEG_STAMPS_JOURNALS_MAGIC, SEG_STAMPS_MAGIC, SIFT_CGORD_ROWS_FINE,
@@ -34,9 +28,7 @@ use crate::f1::abi::bm::{
     sift_r3_fill_scope_stamp, sift_r3_fill_stamp, sift_r3_live_write, sift_r3_mcxt_current,
     sift_r3_si_init, sift_r3_sw_finish, sift_r3_sw_write, sift_r3_wt_write_seghdr, sift_sw_tell,
 };
-use crate::f1::common::align8;
-use crate::f1::common::corrupt_err;
-use crate::f1::common::zero_si;
+use crate::f1::common::{align8, corrupt_err, zero_si};
 use crate::f1::core::f1_limit;
 use crate::f1::core::mirror::seg_mirror_sum;
 use crate::f1::seg_write::dict::segw_write_dicts;
@@ -45,7 +37,11 @@ use crate::f1::seg_write::points::{
 };
 use crate::f1::seg_write::summary::{segw_write_vers, segw_write_zones};
 use crate::f1::seg_write::{CDICT_LOOKUP_MIN, ColSegWriter, MirrorPiece, MirrorPrio, segw_sw_pad8};
-use crate::flip1_bm25::SiftSegEntry;
+use crate::table::col::api::{sift_cschema_nconn, sift_cschema_nscope, sift_cschema_serialize};
+use crate::table::col::gorder::StringInfoDataC;
+use crate::table::col::gorder_meta::sift_cgord_rows;
+use crate::table::col::ktab::sift_ktab_finish;
+use crate::table::host_helpers::{host_alloc, host_free};
 
 const LST_SHARE_DIV: i64 = 33;
 const SEG_MIRROR_BYTES: i64 = 6144;
@@ -356,7 +352,7 @@ pub unsafe extern "C" fn sift_rs_colw_finish(
             (
                 w.anysets,
                 if w.anypres {
-                    SIFT_COL_FORMAT_PRESENCE
+                    SIFT_COL_FORMAT_PRESENCE as u8
                 } else {
                     SIFT_COL_FORMAT_SETS
                 },
@@ -380,7 +376,7 @@ pub unsafe extern "C" fn sift_rs_colw_finish(
         // SAFETY: builds point directories and global order arrays.
         unsafe { segw_build_points(w) }?;
         if w.anypoints {
-            let fmt = if w.setting >= SIFT_COL_FORMAT_PRESENCE {
+            let fmt = if w.setting >= SIFT_COL_FORMAT_PRESENCE as u8 {
                 SIFT_COL_FORMAT_EXACTSLOT
             } else if w.anytids {
                 SIFT_COL_FORMAT_POINTTID
@@ -425,11 +421,13 @@ pub unsafe extern "C" fn sift_rs_colw_finish(
             w.format = w.format.max(SIFT_COL_FORMAT_SEEKORD);
         }
         if w.keyed {
-            w.format = w.format.max(if w.setting >= SIFT_COL_FORMAT_PRESENCE {
-                SIFT_COL_FORMAT_TABFIRST
-            } else {
-                SIFT_COL_FORMAT_KEYED
-            });
+            w.format = w
+                .format
+                .max(if w.setting >= SIFT_COL_FORMAT_PRESENCE as u8 {
+                    SIFT_COL_FORMAT_TABFIRST
+                } else {
+                    SIFT_COL_FORMAT_KEYED
+                });
         }
         if s.contain {
             w.format = w.format.max(SIFT_COL_FORMAT_CONTAIN);
@@ -492,7 +490,7 @@ pub unsafe extern "C" fn sift_rs_colw_finish(
                 // SAFETY: `c < ncols`.
                 unsafe { *w.dform.add(c) = DICT_LOOKUP as u8 };
                 w.format = w.format.max(SIFT_COL_FORMAT_DICTIDX);
-                if w.setting >= SIFT_COL_FORMAT_PRESENCE {
+                if w.setting >= SIFT_COL_FORMAT_PRESENCE as u8 {
                     d.hashed = true;
                     w.format = w.format.max(SIFT_COL_FORMAT_HASH);
                     let pack_ok = {

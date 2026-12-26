@@ -10,48 +10,15 @@ use sift_abi::agg::{
 use crate::f1::engine::preagg_orch::{AggAccC, SiftSrcRollupC, extreme_acc};
 use crate::f1::engine::unnest::sift_rs_eng_unnest_apply_need;
 
-const SAGG_SRC_ELEM: c_int = 2;
+use crate::abi::consts_shared::SAGG_SRC_ELEM;
 const UN_ROWS_ONLY: c_int = -1;
 use crate::f1::consts::SIFT_F1_MAX_ELEM_COLS;
 
 use crate::f1::engine::pg_preagg_pred::sift_f1_sum_acc;
 
-/// C-ABI mirror of `SiftF1ElemSpec` (`src/col/f1/store_ops.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftF1ElemSpecC {
-    pub objects: bool,
-    pub _pad0: [u8; 3],
-    pub image: c_int,
-    pub null_arrays: bool,
-    pub none_is_null: bool,
-    pub _pad1: [u8; 2],
-    pub group_leaf: c_int,
-    pub nchild: c_int,
-    pub child_leaf: [c_int; SIFT_F1_MAX_ELEM_COLS],
-    pub child_type: [c_int; SIFT_F1_MAX_ELEM_COLS],
-    pub child_kind: [bool; SIFT_F1_MAX_ELEM_COLS],
-    pub child_null_raises: [bool; SIFT_F1_MAX_ELEM_COLS],
-    pub child_int_bits: [u8; SIFT_F1_MAX_ELEM_COLS],
-}
+pub use crate::f1::abi::ws::SiftF1ElemSpecC;
 
-/// C-ABI mirror of `SiftAggInCol` (`src/agg/batch_source.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftAggInColC {
-    pub attno: i16,
-    pub _pad0: u16,
-    pub typid: u32,
-    pub vtype: c_int,
-    pub scale: i16,
-    pub prec: u8,
-    pub _pad1: u8,
-    pub path: *const c_void,
-    pub numeric_match: *const c_void,
-    pub jsonb_cast: bool,
-    pub jint: bool,
-    pub _pad2: [u8; 6],
-}
+pub use crate::f1::abi::src::SiftAggInColC;
 
 /// Initializes batch active bitmask and unions stream/raises poison words.
 ///
@@ -254,7 +221,7 @@ pub unsafe extern "C" fn sift_rs_eng_un_cube_bind(
     for j in 0..(naggs.max(0) as usize) {
         let kind = unsafe { *agg_kind.add(j) } as u32;
         let src = unsafe { *agg_src.add(j) };
-        if kind == SAGG_COUNT_DISTINCT || (kind != SAGG_COUNT_STAR && src != SAGG_SRC_ELEM) {
+        if kind == SAGG_COUNT_DISTINCT || (kind != SAGG_COUNT_STAR && src != SAGG_SRC_ELEM as i32) {
             return false;
         }
         let leaf = if kind == SAGG_COUNT_STAR {
@@ -379,7 +346,7 @@ pub unsafe extern "C" fn sift_rs_eng_unnest_union_arm(
         for (j, a) in cols_tmp.iter().enumerate() {
             if a.attno == c.attno
                 && a.typid == c.typid
-                && a.vtype == c.vtype
+                && a.r#type == c.r#type
                 && a.scale == c.scale
                 && a.prec == c.prec
                 && a.jsonb_cast == c.jsonb_cast
@@ -415,11 +382,9 @@ pub unsafe extern "C" fn sift_rs_eng_unnest_union_arm(
         if !elems {
             enext = SiftF1ElemSpecC {
                 objects: ae.objects,
-                _pad0: [0; 3],
                 image: ae.image,
                 null_arrays: ae.null_arrays,
                 none_is_null: ae.none_is_null,
-                _pad1: [0; 2],
                 group_leaf: ae.group_leaf,
                 nchild: 0,
                 child_leaf: [0; SIFT_F1_MAX_ELEM_COLS],
@@ -581,7 +546,7 @@ pub unsafe extern "C" fn sift_rs_eng_un_cube_run_tuples(
                     let isum = if flt {
                         0
                     } else {
-                        unsafe { *rr.sum[mu].add(tu) }
+                        unsafe { *rr.sum[mu].cast::<i128>().add(tu) }
                     };
                     let fsum = if flt {
                         unsafe { *rr.sumf[mu].add(tu) }

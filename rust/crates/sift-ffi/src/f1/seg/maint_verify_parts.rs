@@ -1,25 +1,22 @@
 //! Format 1 segment verification leaf helpers (set, run, hll, point checks).
 
-use crate::am_table_ffi::col_api::{SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_STR, SiftColDef};
-use crate::am_table_ffi::f1_runs::{SiftCPaggColC, SiftCRunC, sift_crun_matches, sift_crun_total};
-use crate::am_table_ffi::f1_setsum::{SiftCSetC, sift_cset_keys};
-use crate::am_table_ffi::f1_setsum_query::{sift_cset_matches, sift_cset_open};
-use crate::f1::core::SIFT_COLZ_JNULL;
-use crate::f1::core::SIFT_COLZ_NOSUM;
-use crate::f1::core::SiftCZoneC;
+use crate::f1::core::{SIFT_COLZ_JNULL, SIFT_COLZ_NOSUM, SiftCZoneC};
 use crate::f1::seg::dict::cseg_dict_impl;
 use crate::f1::seg::points::{sift_rs_cseg_point_has, sift_rs_cseg_point_is_tid};
 use crate::f1::seg::points_stream::{sift_rs_cseg_point_check_tids, sift_rs_cseg_point_count};
 use crate::f1::seg::sets::{cseg_run_impl, cseg_set_impl};
-use crate::f1::seg::sets_ffi::{sift_rs_cseg_hll, sift_rs_cseg_run_blob};
+use crate::f1::seg::sets_exports::{sift_rs_cseg_hll, sift_rs_cseg_run_blob};
 use crate::f1::seg::{SiftColSegmentC, seg_corrupt};
-use crate::hll_ffi::sift_hll_build_buf;
+use crate::sys::hll::sift_hll_build_buf;
+use crate::table::col::api::{SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_STR, SiftColDef};
+use crate::table::col::runs::{SiftCPaggColC, SiftCRunC, sift_crun_matches, sift_crun_total};
+use crate::table::col::setsum::{SiftCSetC, sift_cset_keys};
+use crate::table::col::setsum_query::{sift_cset_matches, sift_cset_open};
 use core::ffi::c_int;
 use core::ptr;
 use sift_host::SiftError;
 
-pub(super) use crate::f1::consts::SIFT_COLC_KINDS;
-pub(super) use crate::f1::consts::SIFT_COLC_TAGS;
+pub(super) use crate::f1::consts::{SIFT_COLC_KINDS, SIFT_COLC_TAGS};
 pub(super) use crate::table::col::setsum::SIFT_CSET_BLOOM;
 pub(super) const VERIFY_DUP_SCAN: u32 = 16;
 

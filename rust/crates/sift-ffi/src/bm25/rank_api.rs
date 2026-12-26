@@ -8,6 +8,7 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 
 use crate::bm25::eval_abi::CSiftPlan;
 use crate::bm25::host::r3_host_alloc;
+use crate::bm25::query_api::check_r3;
 use crate::bm25::rank_abi::Ranker;
 use crate::bm25::rank_bounds::{sift_rs_r3_rank_begin, sift_rs_r3_rank_parallel};
 use crate::bm25::rank_core::{
@@ -19,7 +20,6 @@ use crate::bm25::rank_search::{
     sift_rs_r3_rank_next, sift_rs_r3_rank_reopen,
 };
 use crate::bm25::seg_abi::CItemPointerData;
-use crate::bm25_engine::query_api::check_r3;
 
 /// Opaque `SiftRanker` handle registered on `plan->mcxt`.
 #[repr(C)]

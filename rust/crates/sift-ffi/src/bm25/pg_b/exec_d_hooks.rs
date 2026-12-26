@@ -12,6 +12,8 @@ use sift_abi::SiftErrBuf;
 use sift_host::SiftError;
 
 use crate::agg2_planner_ffi::join_batch_agg_ffi::sift_agg_path_has_sift_op;
+use crate::bm25::SiftAnalyzerConfig;
+use crate::bm25::analyze_api::sift_analyzer_config_from_options;
 use crate::bm25::host::{r3_host_mcxt_switch, rs_register_drop};
 use crate::bm25::pg_a::host_ranges::bm25a_extract_tsort_bytea_put_try;
 use crate::bm25::pg_a::ranges_exec::check_st;
@@ -32,20 +34,16 @@ use crate::bm25::pg_b::pg_syms::{
 };
 use crate::bm25::pg_b::plan_ast::{list_len, list_nth};
 use crate::bm25::pg_b::{Bm25PgCall, sift_bm25_pg_op};
-use crate::bm25_engine::SiftAnalyzerConfig;
-use crate::bm25_engine::analyze_api::sift_analyzer_config_from_options;
-use crate::maint_pg_ffi::core_ops_req::sift_try_open_index;
+use crate::f1::store::store_abi2::sift_store_meta_has_flag;
+use crate::f1::store::store_entry::{sift_recycle, sift_store_new_gen};
 use crate::r3_ajsp_ffi::quar_pg_ops::sift_damage_caught;
-use crate::r3_core_ffi::crt::io_stream::{sift_wt_abort, sift_wt_begin};
-use crate::r3_core_ffi::crt::pg_syms::sift_db_has_extension;
-use crate::r3_core_ffi::crt::runtime_ext::sift_subxact_must_rethrow;
-use crate::r3_core_ffi::crt::worker_par::{sift_par_enter, sift_par_launch, sift_par_setup};
-use crate::r3_csys_ffi::store_ops::sift_store_ops_any;
-use crate::r3_f1_ct_ffi::core_f1_store_abi2::sift_store_meta_has_flag;
-use crate::r3_f1_ct_ffi::f1_store_entry_ffi::{sift_recycle, sift_store_new_gen};
-use crate::tbc_rest_ffi::agg_join_ffi::exports::{
-    sift_agg_materialize_inner, sift_agg_rels_have_index,
-};
+use crate::sys::crt::host::io_stream::{sift_wt_abort, sift_wt_begin};
+use crate::sys::crt::host::pg_syms::sift_db_has_extension;
+use crate::sys::crt::host::runtime_ext::sift_subxact_must_rethrow;
+use crate::sys::crt::host::worker_par::{sift_par_enter, sift_par_launch, sift_par_setup};
+use crate::sys::csys::store_ops::sift_store_ops_any;
+use crate::sys::maint::core_ops_req::sift_try_open_index;
+use crate::sys::shm::agg_join::exports::{sift_agg_materialize_inner, sift_agg_rels_have_index};
 
 use crate::abi::consts::{BMS_SINGLETON, RELOPT_BASEREL, SIFT_WRITE_SHARED};
 
@@ -195,7 +193,7 @@ pub(crate) fn try_d_hooks_op(op: i32, c: &mut Bm25PgCall) -> Option<Result<(), S
                 let irred = if !q.is_null() {
                     lim.i[2] as c_int
                 } else {
-                    crate::flip1_bm25::caches_api::sift_merge_irreducible(snap.cast(), cap)
+                    crate::bm25::caches_api::sift_merge_irreducible(snap.cast(), cap)
                 };
                 if irred > 0 {
                     let _ = c_d(16, 10, |x| {
@@ -591,7 +589,7 @@ pub(crate) fn try_d_hooks_op(op: i32, c: &mut Bm25PgCall) -> Option<Result<(), S
             *o.add(25) = us;
             *o.add(26) = uh;
             *o.add(31) = crate::bm25::pg_cache_api::sift_segcache_bytes() as u64;
-            *o.add(32) = crate::r3_core_ffi::crt::cache_prog::sift_cache_total_bytes() as u64;
+            *o.add(32) = crate::sys::crt::host::cache_prog::sift_cache_total_bytes() as u64;
         })),
         #[cfg(feature = "testing")]
         (32, 3) if c.i[1] == 0 => Some(pg_try(|| unsafe {
@@ -601,7 +599,7 @@ pub(crate) fn try_d_hooks_op(op: i32, c: &mut Bm25PgCall) -> Option<Result<(), S
                 MemoryContextMemAllocated(c.p[0], true)
             };
             if !c.p[1].is_null() {
-                crate::r3_core_ffi::core_test::mem_leak::sift_memtrack_note(c.p[1], local);
+                crate::sys::crt::test_pg::mem_leak::sift_memtrack_note(c.p[1], local);
             }
             let _ = c_d(32, 6, |x| {
                 x.p[2] = c.p[2];

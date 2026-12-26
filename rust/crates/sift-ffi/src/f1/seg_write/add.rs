@@ -5,26 +5,15 @@ use core::ptr;
 
 use sift_host::SiftError;
 
-use crate::am_table_ffi::col_api::{SIFT_COLS_INT, SIFT_COLS_STR, SIFT_COLS_VAR};
-use crate::am_table_ffi::f1_gorder::StringInfoDataC;
-use crate::am_table_ffi::f1_gorder_meta::sift_cgord_leaf_text;
-use crate::am_table_ffi::f1_ktab::sift_ktab_add;
-use crate::am_table_ffi::f1_runs::{SiftCPaggColC, sift_crun_build};
-use crate::am_table_ffi::f1_setsum::{
-    sift_cset_build, sift_cset_build_filter, sift_cset_build_pres, sift_cset_keys,
-};
-use crate::am_table_ffi::host_helpers::{host_alloc, host_realloc, si_append};
 use crate::f1::abi::bm::{
     RUNS_IDENT, RUNS_ORD, SETS_BLOOM, SETS_EXACT, SETS_PRES, SIFT_COL_FORMAT_PRESENCE,
     SIFT_CPOINT_SEG_ROWS, SIFT_CPOINT_TID_MAXOFF, SIFT_CRUN_ORD, SIFT_CSET_EXACT,
     SIFT_CSET_FILTER_PCT, SIFT_CSET_LIMIT, SIFT_CSET_PRES_PCT, SIFT_CSET_RUNS, SIFT_HLL_MAX_BYTES,
     SiftMemTrackerC, VU_FROZEN, VU_VEC, sift_r3_mem_assert_within, sift_r3_mem_init_sub,
 };
-use crate::f1::core::SiftColBatchC;
-use crate::f1::core::bit_test;
-use crate::f1::core::f1_limit;
 use crate::f1::core::spool::sift_eset_init;
 use crate::f1::core::ver::sift_cver_encode;
+use crate::f1::core::{SiftColBatchC, bit_test, f1_limit};
 use crate::f1::pagg::build::{sift_cpagg_cube, sift_cpagg_excepts, sift_cpagg_leaf_in};
 use crate::f1::seg_write::groups::segw_kg_add;
 use crate::f1::seg_write::points::segw_drop_spool;
@@ -32,7 +21,16 @@ use crate::f1::seg_write::{
     ColSegWriter, PAGG_ECUBE_MINOR, PointAcc, eset_add, segw_elem_point, segw_gorder_grouped,
     segw_set_rows, tid_code,
 };
-use crate::hll_ffi::sift_hll_build_buf;
+use crate::sys::hll::sift_hll_build_buf;
+use crate::table::col::api::{SIFT_COLS_INT, SIFT_COLS_STR, SIFT_COLS_VAR};
+use crate::table::col::gorder::StringInfoDataC;
+use crate::table::col::gorder_meta::sift_cgord_leaf_text;
+use crate::table::col::ktab::sift_ktab_add;
+use crate::table::col::runs::{SiftCPaggColC, sift_crun_build};
+use crate::table::col::setsum::{
+    sift_cset_build, sift_cset_build_filter, sift_cset_build_pres, sift_cset_keys,
+};
+use crate::table::host_helpers::{host_alloc, host_realloc, si_append};
 
 #[inline]
 fn xid_precedes(a: u32, b: u32) -> bool {
@@ -451,7 +449,7 @@ unsafe fn add_runs(
     let pres_pct = f1_limit(c"presence_pct", SIFT_CSET_PRES_PCT).max(0) as usize;
     let mut left = (unit_bytes / 100) * pres_pct;
     let nsb = w.nsb as usize;
-    let heads = !w.keyed && w.setting >= SIFT_COL_FORMAT_PRESENCE;
+    let heads = !w.keyed && w.setting >= SIFT_COL_FORMAT_PRESENCE as u8;
 
     for (c, col) in cols.iter().enumerate().take(ncols) {
         // SAFETY: `w.run` has `ncols` entries.
@@ -682,7 +680,7 @@ pub(crate) unsafe fn segw_add_preagg(
     } else {
         unit_bytes
     };
-    let ecube_ptr = if w.format >= PAGG_ECUBE_MINOR {
+    let ecube_ptr = if w.format >= PAGG_ECUBE_MINOR as u8 {
         (&mut w.ecube as *mut StringInfoDataC).cast()
     } else {
         ptr::null_mut()

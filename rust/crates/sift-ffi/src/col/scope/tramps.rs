@@ -26,11 +26,11 @@ use crate::col::scope::make::{
 use crate::col::scope::stale::{
     sift_rs_scope_floor_stale, sift_rs_scope_stale_begin, sift_rs_scope_stale_end,
 };
-use crate::r3_f1_bm_ffi::abi::SiftConnStampC;
-use crate::r3_f1_bm_ffi::conn::SiftConnKeysC;
+use crate::f1::abi::bm::SiftConnStampC;
+use crate::f1::conn::SiftConnKeysC;
 use crate::r3_f2_pc_ffi::{pg_rs_call, pg_rs_call_out};
 
-use crate::r3_f1_bm_ffi::abi::SIFT_SEG_SCOPE;
+use crate::f1::abi::bm::SIFT_SEG_SCOPE;
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_scope_fact_oid(owner: *mut c_void) -> u32 {
@@ -305,7 +305,7 @@ pub unsafe extern "C" fn sift_scope_floor_stale(st: *mut c_void) -> bool {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_scope_stale(
     st: *mut c_void,
-    seg: *const crate::r3_f1_bm_ffi::seg::SiftColSegmentC,
+    seg: *const crate::f1::seg::SiftColSegmentC,
 ) -> bool {
     let flags = unsafe { (*seg).entry.flags };
     (flags & SIFT_SEG_SCOPE) != 0 && unsafe { sift_scope_floor_stale(st) }

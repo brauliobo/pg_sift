@@ -174,7 +174,7 @@ pub(crate) fn try_plan_op(op: i32, c: &mut Bm25PgCall) -> Option<Result<(), Sift
                 2 => {
                     let idx = index_open(c.u[0] as u32, ACCESS_SHARE_LOCK);
                     let (mut nd, mut dl, mut sb) = (0u64, 0u64, 0u64);
-                    let ok = crate::r3_f1_ct_ffi::f1_store_entry_ffi::sift_dir_corpus_stats(
+                    let ok = crate::f1::store::store_entry::sift_dir_corpus_stats(
                         idx, &mut nd, &mut dl, &mut sb,
                     );
                     index_close(idx, ACCESS_SHARE_LOCK);
@@ -183,7 +183,7 @@ pub(crate) fn try_plan_op(op: i32, c: &mut Bm25PgCall) -> Option<Result<(), Sift
                     c.u[3] = sb;
                     c.b[0] = ok;
                 }
-                9 => c.f[0] = crate::r3_core_ffi::parbuild::sift_par_divisor(c.i[1] as c_int),
+                9 => c.f[0] = crate::sys::crt::parbuild::sift_par_divisor(c.i[1] as c_int),
                 12 => {
                     if c.b[0] {
                         add_partial_path(c.p[0], c.p[1]);
@@ -223,10 +223,7 @@ pub(crate) fn try_plan_op(op: i32, c: &mut Bm25PgCall) -> Option<Result<(), Sift
         (25, 4) => Some(exec_score_err(c)),
         (25, 5 | 7 | 13) => Some(pg_try(|| unsafe {
             match sub {
-                5 => {
-                    c.b[0] =
-                        crate::tbc_rest_ffi::agg_join_ffi::exports::sift_query_touches_sift(c.p[0])
-                }
+                5 => c.b[0] = crate::sys::shm::agg_join::exports::sift_query_touches_sift(c.p[0]),
                 7 => crate::bm25::pg_a::fallback::sift_fallback_publish(c.p[0], c.p[1]),
                 13 => crate::r3_apv_ffi::core_a::misc::sift_agg_window_finish_tlist(c.p[0]),
                 _ => {}

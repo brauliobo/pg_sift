@@ -1,7 +1,6 @@
 //! Live C-ABI cutover for `src/table/f2/col_delta/{xlog,cddir_xlog}.c`.
 
-use crate::sys::crt::host::runtime::sift_part_append_counter;
-use crate::sys::crt::host::runtime::sift_part_cd_append_counter;
+use crate::sys::crt::host::runtime::{sift_part_append_counter, sift_part_cd_append_counter};
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -19,11 +18,10 @@ use crate::table::cd::compact::{CSiftColDeltaBatch, CSiftColDeltaEntryHdr};
 use crate::table::common::{err_from_buf, pg_alloc_in};
 use crate::table::pg_leaf::cd_helpers::{sift_rs_cddir_apply_both, sift_rs_cdxl_apply};
 
-const SIFT_CDDIR_MAX_ENTRIES: u16 = 250;
+use crate::table::cd::dir_cov_pg::SIFT_CDDIR_MAX_ENTRIES;
 use crate::table::common::SIFT_XL_CDDIR_NEW_PAGE;
 const SIFT_XL_CDDIR_HAS_TAIL: u16 = 1 << 1;
-use crate::table::common::SIFT_XL_CDDIR_PREFIX;
-use crate::table::common::SIFT_XL_CDDIR_V2_COV;
+use crate::table::common::{SIFT_XL_CDDIR_PREFIX, SIFT_XL_CDDIR_V2_COV};
 const SIFT_XL_CDDIR_KNOWN: u16 = 0x01FF;
 
 /// C-ABI mirror of `SiftXlCdAppend` (72 bytes).
@@ -446,7 +444,7 @@ pub(crate) unsafe fn sift_rs_cddir_xlog_append_redo(
         if (!is_new && has_prefix)
             || (rec.flags & !SIFT_XL_CDDIR_KNOWN) != 0
             || rec.nentries == 0
-            || rec.nentries > SIFT_CDDIR_MAX_ENTRIES
+            || rec.nentries > SIFT_CDDIR_MAX_ENTRIES as u16
         {
             return Err(raise_damage(&format!(
                 "sift cddir append record has invalid flags 0x{:04X} or entries {}",

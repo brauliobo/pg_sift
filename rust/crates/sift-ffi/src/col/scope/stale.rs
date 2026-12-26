@@ -15,7 +15,7 @@ use crate::col::scope::journal::{
 };
 use crate::f2b_scope_ffi::scope_state_extra_ffi::sift_rs_f2b_journal_floor_changed;
 
-const MAINT_HALF: f64 = 0.5;
+use crate::f1::consts::MAINT_HALF;
 
 /* ---- SiftScopeStale ---- */
 
@@ -70,7 +70,7 @@ pub unsafe extern "C" fn sift_rs_scope_stale_begin(
             let mut now = [SiftConnStampC::default(); SIFT_SCOPE_JOURNALS];
             let mut vouches = false;
             let mut members = 1.0f64;
-            if journals_open(index, i as c_int, ACCESS_SHARE_LOCK, &mut j)? {
+            if journals_open(index, i as c_int, ACCESS_SHARE_LOCK as i64, &mut j)? {
                 let why = take_journals_loop(&j, snap, now.as_mut_ptr())?;
                 vouches = why == SIFT_CONN_OK;
                 let mut rc0 = CpgCall::default();

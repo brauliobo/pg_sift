@@ -1,6 +1,6 @@
 //! Live C-ABI cutover for `src/table/f2/col_delta/mapcache.c`.
 
-pub(crate) use crate::r3_core_ffi::crt::cache_prog::sift_cache_room;
+pub(crate) use crate::sys::crt::host::cache_prog::sift_cache_room;
 pub(crate) use crate::table::common::sift_col_delta_part_map_unref;
 pub(super) use crate::table::common::sift_f2_inval_hits;
 pub(super) use crate::table::common::{sift_pg_xid_follows, sift_pg_xid_precedes};
@@ -22,21 +22,7 @@ pub(super) const ALL_ATTRS: u64 = u64::MAX;
 pub(super) const PG_UINT32_MAX: u32 = u32::MAX;
 use crate::table::common::SIFT_XSTAT_COMMITTED;
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct CSiftColDeltaWatch {
-    pub manifest_blk: u32,
-    pub manifest_gen: u64,
-    pub tail_blk: u32,
-    pub delta_head_blkno: u32,
-    pub npages: c_int,
-    pub blk: u32,
-    pub head_gen: u64,
-    pub head_used: u32,
-    pub head_sum: u32,
-    pub head_chain_pages: u16,
-    pub head_prev_blk: u32,
-}
+pub use crate::table::col_delta_abi::CSiftColDeltaWatch;
 
 #[derive(Copy, Clone, Debug, Eq, PartialEq, Hash)]
 pub(super) struct MapKey {
@@ -243,7 +229,7 @@ impl MapCacheState {
     }
 
     pub(super) fn touch(&mut self, key: &MapKey) {
-        let tick = crate::r3_core_ffi::cachebudget_evict::sift_cache_tick();
+        let tick = crate::sys::crt::cachebudget_evict::sift_cache_tick();
         if let Some(s) = self.slots.get_mut(key) {
             s.tick = tick;
         }

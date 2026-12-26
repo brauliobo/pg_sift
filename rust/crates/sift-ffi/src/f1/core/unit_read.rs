@@ -1,15 +1,12 @@
 //! C-ABI FFI exports for Format 1 unit parsing, chunk lookup, offmasks, and row keys.
 
 use core::ffi::c_int;
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 use sift_abi::format::SIFT_OFFMASK_WORDS;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::am_table_ffi::col_api::SiftColSchema;
-use crate::ffi_guard;
 use crate::f1::core::chunk::sift_cchunk_parse;
 use crate::f1::core::unit::{
     chunk_fits_leaf, get_packed, keyed_corrupt_err, keyed_decode, keyed_dir_bytes, keyed_get,
@@ -21,8 +18,10 @@ use crate::f1::core::{
     COLK_MAGIC, COLK_TABFIRST, COLU_MAGIC, MAX_HEAP_TUPLES_PER_PAGE, SIFT_COL_UNIT_MAX_ROWS,
     SIFT_PAGEMASK_WORDS, SIFT_SB_PAGES, SiftCChunkC, SiftCUnitViewC, swar_popcount64,
 };
+use crate::ffi_guard;
+use crate::table::col::api::SiftColSchema;
 
-const UNIT_HEAD: usize = 16 + SIFT_PAGEMASK_WORDS * 8;
+use crate::f1::core::unit::UNIT_HEAD;
 
 fn unit_parse_chunks(
     rec: *const u8,

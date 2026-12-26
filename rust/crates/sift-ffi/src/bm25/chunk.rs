@@ -3,8 +3,7 @@
 //! `#![forbid(unsafe_code)]` `sift_bm25::bitmap`.
 
 use core::ffi::{c_char, c_int};
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 use sift_abi::format::SIFT_OFFMASK_WORDS;
 
 use sift_bm25::bitmap::{

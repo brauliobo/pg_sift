@@ -11,6 +11,10 @@ use sift_abi::ffi::CRelFileLocator;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_bm25::analyze::SIFT_FIELDS_BYTES;
 
+use crate::bm25::analyze_api::{
+    sift_analyze_validate_fields, sift_analyzer_config_set_synthetic,
+    sift_analyzer_config_with_fields, sift_analyzer_create,
+};
 use crate::bm25::eval_abi::{CSiftIndexState, r3_eval_max_expansions};
 use crate::bm25::eval_api::{CSiftEstimate, CSiftQuerySrc};
 use crate::bm25::host::{r3_host_alloc, r3_host_mcxt_current, r3_host_pfree};
@@ -20,12 +24,8 @@ use crate::bm25::pg_helpers::{
     sift_rs_est_cache_evict_one, sift_rs_est_cache_find, sift_rs_est_cache_oldest,
     sift_rs_est_cache_store,
 };
-use crate::bm25_engine::analyze_api::{
-    sift_analyze_validate_fields, sift_analyzer_config_set_synthetic,
-    sift_analyzer_config_with_fields, sift_analyzer_create,
-};
-use crate::bm25_engine::query_api::{check_r3, copy_c_field, sift_query_analyze, sift_query_parse};
-use crate::bm25_engine::{SiftAnalyzerConfig, SiftQNode, SiftQuery};
+use crate::bm25::query_api::{check_r3, copy_c_field, sift_query_analyze, sift_query_parse};
+use crate::bm25::{SiftAnalyzerConfig, SiftQNode, SiftQuery};
 
 const ESTIMATE_MEMO_MAX_KEY: usize = 8192;
 
@@ -65,11 +65,11 @@ use crate::bm25::pg_cache_api::r3_pg_cache_register_extra;
 
 #[inline]
 unsafe fn r3_pg_dir_version(index: *mut c_void) -> u32 {
-    unsafe { crate::r3_f1_ct_ffi::core_f1_store_abi::sift_dir_version(index) }
+    unsafe { crate::f1::store::store_abi::sift_dir_version(index) }
 }
 #[inline]
 unsafe fn r3_pg_cache_room(bytes: usize) -> bool {
-    unsafe { crate::r3_core_ffi::crt::cache_prog::sift_cache_room(bytes) }
+    unsafe { crate::sys::crt::host::cache_prog::sift_cache_room(bytes) }
 }
 #[inline]
 unsafe fn r3_pg_eval_estimate_with_errctx(
@@ -82,9 +82,9 @@ unsafe fn r3_pg_eval_estimate_with_errctx(
     unsafe { crate::bm25::pg_a::host_a::bm25a_index_info(index, &mut info) };
     let mut ctx = [0u64; 25];
     unsafe {
-        crate::r3_core_ffi::errctx_extlock::sift_errctx_push(ctx.as_mut_ptr().cast(), info.relid);
+        crate::sys::crt::errctx_extlock::sift_errctx_push(ctx.as_mut_ptr().cast(), info.relid);
         crate::bm25::eval_api::sift_eval_estimate_src(index, srcs, nqueries, est);
-        crate::r3_core_ffi::errctx_extlock::sift_errctx_pop(ctx.as_mut_ptr().cast());
+        crate::sys::crt::errctx_extlock::sift_errctx_pop(ctx.as_mut_ptr().cast());
     }
 }
 #[inline]

@@ -1,8 +1,8 @@
 //! Direct Rust replacement for `src/host_pg/table_f2_slot_fetch_pg.c`.
 
-use crate::f2d_storage_ffi::stor_pg::gbuf_pg::sift_f2_gbuf_unhold;
-use crate::f2d_storage_ffi::stor_pg::gbuf_pg::sift_f2_pin_hold_ref;
-use crate::f2d_storage_ffi::stor_pg::gbuf_pg::sift_f2_pin_unhold;
+use crate::f2d_storage_ffi::stor_pg::gbuf_pg::{
+    sift_f2_gbuf_unhold, sift_f2_pin_hold_ref, sift_f2_pin_unhold,
+};
 use crate::sys::crt::host::cache_prog::sift_cache_commit;
 use crate::table::common::CSiftF2ColMap as CSiftF2ColMapPrefix;
 #[path = "slot_fetch_fetch.rs"]
@@ -36,8 +36,6 @@ use crate::f2d_storage_ffi::pg_prims::sift_f2_pg_check_interrupts_try;
 use crate::ffi_guard;
 use crate::guard::host_try;
 use crate::r3_aex_ffi::sift_host_mcxt_register_cb;
-use crate::r3_core_ffi::dispatch::{sift_subxact_callback, sift_xact_callback, sift_xact_touch};
-use crate::r3_core_ffi::xid_cache::sift_xid_cache_status;
 use crate::r3_f2_fm_ffi::col_delta_overlay::iter::sift_col_delta_find_row;
 use crate::r3_f2_fm_ffi::fm_entry_ffi::sift_vis_f2_manifest_now;
 use crate::r3_f2_gp_ffi::gbuf_ffi::dv::sift_r3_pin_dv_granule;
@@ -49,6 +47,8 @@ use crate::r3_f2_gp_ffi::l0_ffi::stage::stage_exports::{
     sift_r3_stage_flush, sift_r3_stage_flush_host_pending, sift_r3_stage_holds_in, sift_stage_peek,
 };
 use crate::r3_f2_pc_ffi::{pg_mcxt_delete, pg_mcxt_reset};
+use crate::sys::crt::dispatch::{sift_subxact_callback, sift_xact_callback, sift_xact_touch};
+use crate::sys::crt::xid_cache::sift_xid_cache_status;
 use crate::table::cd::api_ext::sift_epq_ack_on_mvcc_fetch;
 use crate::table::cd::epq::sift_epq_ack_drop_unscoped;
 use crate::table::cd::mapcache::sift_col_delta_part_map_unref;
@@ -86,8 +86,7 @@ use crate::table::row::pack_read::sift_row_pack_cell;
 use crate::abi::consts::SIFT_CDCOL_IS_NULL;
 const SIFT_RPACK_EXTERNAL: c_int = 2;
 const SIFT_ROW_PACK_ROWS: u32 = 64;
-use crate::table::common::SIFT_GDESC_ALL_FROZEN;
-use crate::table::common::SIFT_GDESC_SINGLE_XACT;
+use crate::table::common::{SIFT_GDESC_ALL_FROZEN, SIFT_GDESC_SINGLE_XACT};
 const MAX_TUPLE_ATTS: usize = 1664;
 const WANT_WORDS: usize = (MAX_TUPLE_ATTS + 63) / 64;
 const MIN_XID_ATT: c_int = -2;

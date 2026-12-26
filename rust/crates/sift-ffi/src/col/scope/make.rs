@@ -48,8 +48,7 @@ thread_local! {
 use crate::col::scope::host_b::sift_cpg_sm_op;
 
 const OP_MANAGED_PRECHECK: i32 = 1;
-use crate::col::common::OP_CATMEMO_BEGIN;
-use crate::col::common::OP_CATMEMO_VALID;
+use crate::col::common::{OP_CATMEMO_BEGIN, OP_CATMEMO_VALID};
 const OP_GET_COMMENT: i32 = 4;
 const OP_MAKE_LOCK_CHECK: i32 = 5;
 const OP_MAKE_BUILD_AND_FINISH: i32 = 6;

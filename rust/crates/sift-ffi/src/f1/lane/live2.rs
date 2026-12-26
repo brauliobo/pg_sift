@@ -4,7 +4,7 @@
 use crate::f1::lane::live::prelude::*;
 #[allow(unused_imports)]
 use crate::f1::lane::live::{
-    CSiftLive2Dead, CSiftLive2RegionRef, CSiftLiveBridge, LiveEdit, LiveEmit, SIFT_BLKS_PER_SB,
+    CSiftLive2Dead, CSiftLive2RegionRef, CSiftLiveBridge, LiveEdit, LiveEmit,
     SIFT_LIVE2_BOUND_ENTRY_SIZE, SIFT_MAX_FIELDS, SIFT_SEG_DIRTY, SIFT_SEGHEADER_EXTENTS_OFF,
     eb_msg, live_byte_kept_rs, live_byte_rs, live_clear_rs, live_copy_rs, live_set_dirty_cb,
     live_start, live_written_bytes_rs, live2_bounds_header_rs, live2_bounds_off, live2_bytes,
@@ -82,7 +82,7 @@ pub unsafe extern "C" fn sift_live_ndead(l_ptr: *const CSiftLiveBridge) -> u32 {
     let mut lh = [0u32; 2];
     unsafe {
         pg_rs_call(l.index, |eb| {
-            crate::r3_core_ffi::st_try!(live_copy_rs(&l, 0, 8, lh.as_mut_ptr().cast(), eb));
+            crate::try_status!(live_copy_rs(&l, 0, 8, lh.as_mut_ptr().cast(), eb));
             if u64::from(lh[1]) > l.nbits {
                 let msg = format!("Liveness header counts {} dead of {} rows.", lh[1], l.nbits);
                 return raise_seg_corrupt(l.index, l.generation, &msg, eb);
@@ -196,7 +196,7 @@ pub unsafe extern "C" fn sift_live2_write(
             ra.n[0] = 5;
             ra.p[0] = wt;
             ra.n[2] = np;
-            crate::r3_core_ffi::st_try!(pg_op(5, &mut ra, eb));
+            crate::try_status!(pg_op(5, &mut ra, eb));
             *first = ra.n[1];
             let mut em = LiveEmit {
                 wt,
@@ -210,14 +210,14 @@ pub unsafe extern "C" fn sift_live2_write(
                 ptr::from_ref(&h).cast::<u8>(),
                 size_of::<SiftLive2HeaderDataC>(),
             );
-            crate::r3_core_ffi::st_try!(em.emit(h_bytes, eb));
-            crate::r3_core_ffi::st_try!(
+            crate::try_status!(em.emit(h_bytes, eb));
+            crate::try_status!(
                 em.emit_zeros(h.reg_off - size_of::<SiftLive2HeaderDataC>() as u64, eb)
             );
             let mut rwa = SiftF1PgArgs::default();
             rwa.n[0] = 15;
             rwa.p[0] = regions;
-            crate::r3_core_ffi::st_try!(pg_op(5, &mut rwa, eb));
+            crate::try_status!(pg_op(5, &mut rwa, eb));
             let mut rref = CSiftLive2RegionRef {
                 after: u32::MAX,
                 end: 0,
@@ -228,7 +228,7 @@ pub unsafe extern "C" fn sift_live2_write(
                 rda.p[0] = regions;
                 rda.p[1] = ptr::from_mut(&mut rref).cast();
                 rda.u[0] = size_of::<CSiftLive2RegionRef>() as u64;
-                crate::r3_core_ffi::st_try!(pg_op(5, &mut rda, eb));
+                crate::try_status!(pg_op(5, &mut rda, eb));
                 refs -= 1;
             }
             let mut end = 0u64;
@@ -246,7 +246,7 @@ pub unsafe extern "C" fn sift_live2_write(
                             rda.p[0] = regions;
                             rda.p[1] = ptr::from_mut(&mut rref).cast();
                             rda.u[0] = size_of::<CSiftLive2RegionRef>() as u64;
-                            crate::r3_core_ffi::st_try!(pg_op(5, &mut rda, eb));
+                            crate::try_status!(pg_op(5, &mut rda, eb));
                             refs -= 1;
                         }
                     }
@@ -254,11 +254,11 @@ pub unsafe extern "C" fn sift_live2_write(
                     i += 1;
                 }
                 let ob = core::slice::from_raw_parts(offsets.as_ptr().cast::<u8>(), n * 8);
-                crate::r3_core_ffi::st_try!(em.emit(ob, eb));
+                crate::try_status!(em.emit(ob, eb));
             }
             sift_spool_close(regions);
             rwa.p[0] = rows;
-            crate::r3_core_ffi::st_try!(pg_op(5, &mut rwa, eb));
+            crate::try_status!(pg_op(5, &mut rwa, eb));
             let mut buf = vec![0u8; SIFT_PAGE_PAYLOAD];
             let mut left = rowbytes;
             while left > 0 {
@@ -268,30 +268,30 @@ pub unsafe extern "C" fn sift_live2_write(
                 rda.p[0] = rows;
                 rda.p[1] = buf.as_mut_ptr().cast();
                 rda.u[0] = n as u64;
-                crate::r3_core_ffi::st_try!(pg_op(5, &mut rda, eb));
-                crate::r3_core_ffi::st_try!(em.emit(&buf[..n], eb));
+                crate::try_status!(pg_op(5, &mut rda, eb));
+                crate::try_status!(em.emit(&buf[..n], eb));
                 left -= n as u64;
             }
             sift_spool_close(rows);
-            crate::r3_core_ffi::st_try!(em.emit_zeros(u64::from(nslots) * 4, eb));
+            crate::try_status!(em.emit_zeros(u64::from(nslots) * 4, eb));
             if bcap > 0 {
                 let bh = SiftLive2BoundsHdrC {
                     magic: SIFT_LIVE2_BOUNDS_MAGIC,
                     cap: bcap,
                     ..Default::default()
                 };
-                crate::r3_core_ffi::st_try!(em.emit_zeros(bnd_off - base_bytes, eb));
+                crate::try_status!(em.emit_zeros(bnd_off - base_bytes, eb));
                 let bhb = core::slice::from_raw_parts(
                     ptr::from_ref(&bh).cast::<u8>(),
                     size_of::<SiftLive2BoundsHdrC>(),
                 );
-                crate::r3_core_ffi::st_try!(em.emit(bhb, eb));
-                crate::r3_core_ffi::st_try!(
+                crate::try_status!(em.emit(bhb, eb));
+                crate::try_status!(
                     em.emit_zeros(u64::from(bcap) * SIFT_LIVE2_BOUND_ENTRY_SIZE as u64, eb)
                 );
             }
             if em.used > 0 {
-                crate::r3_core_ffi::st_try!(em.flush(eb));
+                crate::try_status!(em.flush(eb));
             }
             SiftStatus::Ok
         });
@@ -306,7 +306,7 @@ pub unsafe extern "C" fn sift_live2_header(
     let l = unsafe { *l_ptr };
     unsafe {
         pg_rs_call(l.index, |eb| {
-            crate::r3_core_ffi::st_try!(live_copy_rs(
+            crate::try_status!(live_copy_rs(
                 &l,
                 0,
                 size_of::<SiftLive2HeaderDataC>() as u64,
@@ -354,7 +354,7 @@ pub unsafe extern "C" fn sift_live2_region(
     unsafe {
         pg_rs_call(l.index, |eb| {
             let mut reg = [0u64; 2];
-            crate::r3_core_ffi::st_try!(live_copy_rs(
+            crate::try_status!(live_copy_rs(
                 &l,
                 hr.reg_off + u64::from(sbidx) * 8,
                 16,
@@ -494,14 +494,7 @@ pub unsafe extern "C" fn sift_live2_set_dead(
         pg_rs_call(l.index, |eb| {
             let mut changed = vec![false; (p1 - p0 + 1) as usize];
             if lo < hi {
-                crate::r3_core_ffi::st_try!(live2_changed_pages_rs(
-                    &l,
-                    lo,
-                    hi,
-                    src,
-                    &mut changed,
-                    eb
-                ));
+                crate::try_status!(live2_changed_pages_rs(&l, lo, hi, src, &mut changed, eb));
             }
             let mut p = p0;
             let mut header_done = false;
@@ -523,7 +516,7 @@ pub unsafe extern "C" fn sift_live2_set_dead(
                     more = true;
                 }
                 let tail = is_final && !more;
-                crate::r3_core_ffi::st_try!(live2_write_run_rs(&l, lo, hi, src, p, q, tail, eb));
+                crate::try_status!(live2_write_run_rs(&l, lo, hi, src, p, q, tail, eb));
                 header_done = tail;
                 if header_done {
                     break;
@@ -576,9 +569,7 @@ pub unsafe extern "C" fn sift_live2_bounds_read(
             for _ in 0..2 {
                 let mut bh1 = SiftLive2BoundsHdrC::default();
                 let mut has1 = false;
-                crate::r3_core_ffi::st_try!(live2_bounds_header_rs(
-                    &l, &hr, &mut bh1, &mut has1, eb
-                ));
+                crate::try_status!(live2_bounds_header_rs(&l, &hr, &mut bh1, &mut has1, eb));
                 if !has1
                     || bh1.nentries == 0
                     || bh1.nentries > sift_f1_store::live::SIFT_LIVE2_BOUNDS_MAX
@@ -709,13 +700,13 @@ pub unsafe extern "C" fn sift_live2_set_bounds(
                     ptr::from_ref(&empty).cast::<u8>(),
                     size_of::<SiftLive2BoundsHdrC>(),
                 );
-                crate::r3_core_ffi::st_try!(live2_write_bhdr(&l, off, emp_b, eb));
+                crate::try_status!(live2_write_bhdr(&l, off, emp_b, eb));
             }
             if ent_bytes > 0 {
                 let p0 = payload_page(ent_lo);
                 let p1 = payload_page(ent_hi - 1);
                 let mut changed = vec![false; (p1 - p0 + 1) as usize];
-                crate::r3_core_ffi::st_try!(live2_changed_pages_rs(
+                crate::try_status!(live2_changed_pages_rs(
                     &l,
                     ent_lo,
                     ent_hi,
@@ -736,7 +727,7 @@ pub unsafe extern "C" fn sift_live2_set_bounds(
                     {
                         q += 1;
                     }
-                    crate::r3_core_ffi::st_try!(live2_write_run_rs(
+                    crate::try_status!(live2_write_run_rs(
                         &l, ent_lo, ent_hi, ent_slice, p, q, false, eb
                     ));
                     p = q + 1;

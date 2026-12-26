@@ -11,19 +11,17 @@ use sift_abi::col::SIFT_COLS_INT;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::am_table_ffi::col_api::SiftColSchema;
-use crate::am_table_ffi::f1_dict::SiftColValueC;
-use crate::am_table_ffi::f1_gorder::StringInfoDataC;
-use crate::am_table_ffi::f1_runs::{SiftCRunC, sift_crun_entries};
+use crate::col::pg_prim::{
+    sift_cpg_mcxt_current, sift_cpg_mcxt_switch, sift_cpg_palloc, sift_cpg_pfree,
+    sift_cpg_shared_blks_read, sift_cpg_strinfo_init,
+};
 use crate::f1::abi::ws::SiftColSelC;
-use crate::f1::core::SiftCChunkC;
-use crate::f1::core::SiftCZoneC;
-use crate::f1::core::SiftColImageC;
 use crate::f1::core::chunk::sift_rs_cchunk_strs;
 use crate::f1::core::chunk_dec::{sift_rs_cchunk_decode_sel, sift_rs_cchunk_decode_u32};
 use crate::f1::core::ctest::SiftCTestC;
 use crate::f1::core::enc::sift_rs_cunit_encode;
 use crate::f1::core::unit_read::sift_cunit_parse;
+use crate::f1::core::{SiftCChunkC, SiftCZoneC, SiftColImageC};
 use crate::f1::scan::source::ops::sift_col_sel_count;
 use crate::f1::scan::unit::seg::sift_rs_unit_chunk_sel;
 use crate::f1::scan::{
@@ -33,24 +31,23 @@ use crate::f1::scan::{
     SiftColCountersFullC, bit_test,
 };
 use crate::f1::seg::SiftColSegmentC;
-use crate::f1::seg::seg_core_ffi::{sift_rs_cseg_unit_plan, sift_rs_cseg_unit_view};
-use crate::f1::seg::sets_ffi::{sift_rs_cseg_run, sift_rs_cseg_run_bytes_read};
+use crate::f1::seg::seg_core_exports::{sift_rs_cseg_unit_plan, sift_rs_cseg_unit_view};
+use crate::f1::seg::sets_exports::{sift_rs_cseg_run, sift_rs_cseg_run_bytes_read};
 use crate::f1::seg::unitbuf::sift_cseg_unit_release;
 use crate::f1::seg::zone_prune::sift_rs_cseg_zone;
 use crate::ffi_guard;
 use crate::flip3_f2_storage::codec_ffi::{sift_rs_cc_drop, sift_rs_cc_get, sift_rs_cc_open};
-use crate::flip7_core_root::col_dictcache_api::{sift_cseg_lens_find, sift_cseg_lens_keep};
 use crate::guard::host_try;
-use crate::r3_col_ffi::pg_prim::{
-    sift_cpg_mcxt_current, sift_cpg_mcxt_switch, sift_cpg_palloc, sift_cpg_pfree,
-    sift_cpg_shared_blks_read, sift_cpg_strinfo_init,
-};
 use crate::shred::{
     SiftLikeNeedle, SiftLikeShape, sift_like_dict, sift_like_needle_borrow, sift_like_shape_holds,
 };
+use crate::sys::root::col::dictcache_api::{sift_cseg_lens_find, sift_cseg_lens_keep};
+use crate::table::col::api::SiftColSchema;
+use crate::table::col::dict::SiftColValueC;
+use crate::table::col::gorder::StringInfoDataC;
+use crate::table::col::runs::{SiftCRunC, sift_crun_entries};
 
-use crate::f1::consts::SIFT_COLZ_INLINE;
-use crate::f1::consts::SIFT_CRUN_ORD;
+use crate::f1::consts::{SIFT_COLZ_INLINE, SIFT_CRUN_ORD};
 
 #[repr(C)]
 pub(crate) struct SiftCLensC {

@@ -44,26 +44,24 @@ pub(crate) const fn make_sqlstate(c: [u8; 5]) -> u32 {
 
 pub(crate) const SIFT_METAPAGE_BLKNO: u32 = 0;
 pub(crate) const SIFT_DIRECTORY_BLKNO: u32 = 1;
-pub(crate) const SIFT_ACTIVE_LOCK_BLKNO: u32 = 2;
-pub(crate) const SIFT_LOAD_LOCK_BLKNO: u32 = 5;
+pub(crate) use crate::f1::dml::load_ring::{SIFT_ACTIVE_LOCK_BLKNO, SIFT_LOAD_LOCK_BLKNO};
 pub(crate) const SIFT_TOMB_LOCK_BLKNO: u32 = 4;
 pub(crate) use crate::abi::consts::FIRST_DATA_BLKNO;
+pub(crate) use crate::abi::consts_shared::GENERIC_XLOG_FULL_IMAGE;
 pub(crate) use crate::f1::consts::MAX_GENERIC_XLOG_PAGES;
-pub(crate) const GENERIC_XLOG_FULL_IMAGE: i64 = 0x0001;
 
 pub(crate) const SIFT_PT_META: u32 = 1;
 pub(crate) const SIFT_PT_DIRECTORY: u32 = 2;
-pub(crate) const SIFT_PT_SEGHEADER: u32 = 3;
-pub(crate) const SIFT_PT_DATA: u32 = 4;
+pub(crate) use crate::abi::consts::SIFT_PT_SEGHEADER;
+pub(crate) use crate::abi::consts_shared::SIFT_PT_DATA;
 pub(crate) const SIFT_PT_LIVE: u32 = 5;
-pub(crate) const SIFT_PT_WBUFHEADER: u32 = 6;
-pub(crate) const SIFT_PT_WBUFDATA: u32 = 7;
+pub(crate) use crate::abi::consts::SIFT_PT_WBUFDATA;
+pub(crate) use crate::bm25::consts::SIFT_PT_WBUFHEADER;
 pub(crate) const SIFT_PT_FREELIST: u32 = 8;
 
 pub(crate) const SIFT_WBUFPAGE_SEALED: u16 = 0x0001;
 pub(crate) const SIFT_WBUFPAGE_PJDIR: u16 = 0x0040;
-pub(crate) use crate::bm25::consts::SIFT_WBUF_SUMMARY_MAGIC;
-pub(crate) use crate::bm25::consts::SIFT_WBUF_SUMMARY_OFF;
+pub(crate) use crate::bm25::consts::{SIFT_WBUF_SUMMARY_MAGIC, SIFT_WBUF_SUMMARY_OFF};
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -120,22 +118,17 @@ impl Default for CSiftXlog {
 
 pub(crate) use super::host_syms::*;
 
+pub(crate) use crate::pg::externs::{
+    ReadNextFullTransactionId, UnlockRelation, UnlockRelationOid, UnregisterSnapshot,
+};
+
 unsafe extern "C" {
     pub(crate) fn sift_f1_pg_query(op: u32, a: *mut SiftF1PgArgs);
     pub(crate) fn sift_f1_pg_op(op: u32, a: *mut SiftF1PgArgs, err: *mut SiftErrBuf) -> SiftStatus;
 
     /* Direct non-throwing PostgreSQL server symbols */
     pub(crate) fn MarkBufferDirty(buffer: i32);
-    pub(crate) fn UnlockRelation(relation: *mut c_void, lockmode: c_int);
-    pub(crate) fn UnlockRelationOid(relid: u32, lockmode: c_int);
-    pub(crate) fn ReadNextFullTransactionId() -> u64;
-    pub(crate) fn CheckRelationLockedByMe(
-        relation: *mut c_void,
-        lockmode: c_int,
-        orstronger: bool,
-    ) -> bool;
     pub(crate) fn pg_verifymbstr(mbstr: *const c_char, len: c_int, noError: bool) -> bool;
-    pub(crate) fn UnregisterSnapshot(snapshot: *mut c_void);
 
     /* Direct non-throwing sift C helpers in other shards */
     pub(crate) fn sift_page_edit_begin(e: *mut c_void, buf: i32, headlen: usize);
@@ -143,10 +136,10 @@ unsafe extern "C" {
     pub(crate) fn sift_page_edit_end(index: *mut c_void, e: *mut c_void, n: c_int);
 }
 
-pub(crate) use crate::core_runtime::spool_ffi::{sift_spool_close, sift_spool_len};
+pub(crate) use crate::sys::runtime::spool::{sift_spool_close, sift_spool_len};
 
-pub(crate) use crate::r3_core_ffi::cachebudget_evict::sift_cache_limit_bytes;
-pub(crate) use crate::r3_core_ffi::memtrack::sift_mem_maint_kb;
+pub(crate) use crate::sys::crt::cachebudget_evict::sift_cache_limit_bytes;
+pub(crate) use crate::sys::crt::memtrack::sift_mem_maint_kb;
 
 pub(crate) unsafe fn sift_srun_active(s: *const c_void) -> bool {
     let mut a = SiftF1PgArgs::default();
@@ -611,7 +604,7 @@ pub(crate) fn quote_ident_str(
 pub(crate) fn check_page_rs(
     rel: *mut c_void,
     buf: i32,
-    ptype: u32,
+    ptype: impl Into<u32>,
     generation: u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -620,7 +613,7 @@ pub(crate) fn check_page_rs(
         crate::f1::store::store::sift_rs_f1_store_check_page(
             rel,
             buf,
-            ptype as u16,
+            ptype.into() as u16,
             generation,
             err,
         )
@@ -722,7 +715,7 @@ pub(crate) fn col_rel_key_info(index: *mut c_void) -> (*mut c_void, c_int) {
     let mut r = ptr::null_mut();
     // SAFETY: calls PG leaf op 18/19 inside `pg_rs_call`.
     unsafe {
-        crate::r3_core_ffi::pg_rs_call(index, |eb| {
+        crate::sys::crt::pg_rs_call(index, |eb| {
             let mut a = SiftF1PgArgs::default();
             a.n[0] = 19;
             a.p[0] = index;
@@ -785,7 +778,7 @@ pub(crate) fn read_checked_meta_or_dir(
     let mut b = INVALID_BUFFER;
     let mut p = ptr::null_mut();
     let mut cond = false;
-    crate::r3_core_ffi::st_try!(read_buf_op(
+    crate::try_status!(read_buf_op(
         index,
         blk,
         1,

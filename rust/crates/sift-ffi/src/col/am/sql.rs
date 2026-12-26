@@ -19,8 +19,8 @@ use crate::col::am::host_a::{
 };
 use crate::col::am::tramps::col_track_entry_try;
 use crate::col::pg_prim::CpgCall;
+use crate::f1::conn::sift_conn_why_name;
 use crate::r3_ajsp_ffi::col_am_orch::sift_rs_col_sql_resolve_major;
-use crate::r3_f1_bm_ffi::conn::sift_conn_why_name;
 use crate::table::am::col_opts::sift_rs_col_sql_requires_maintain;
 use crate::table::col_am::conn::{CSiftConnSpecs, sift_rs_conn_serving_index};
 use crate::table::col_am::lock::sift_rs_col_build_lock;
@@ -126,16 +126,10 @@ unsafe fn sql_dispatch(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let relid = unsafe { sift_cpg_arg_oid(fcinfo, 0) };
-    let st = unsafe { sql_require_acl(relid, sql_fn, err) };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    crate::try_status!(unsafe { sql_require_acl(relid, sql_fn, err) });
     let major = if sql_fn == COL_SQL_SECTIONS {
         let mut amc = CpgCall::default().i(0, 11).u(0, relid as u64);
-        let st = unsafe { cm_op(17, &mut amc, err) };
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        crate::try_status!(unsafe { cm_op(17, &mut amc, err) });
         if amc.b[0] {
             COL_FORMAT2_MAJOR
         } else {
@@ -220,10 +214,7 @@ unsafe fn sql_dispatch_stored(
     }
     if rel.is_null() && sql_fn != COL_SQL_CHOICES {
         let mut ec = CpgCall::default().i(0, 4).u(0, relid as u64).b(1, false);
-        let st = unsafe { cm_op(16, &mut ec, err) };
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        crate::try_status!(unsafe { cm_op(16, &mut ec, err) });
         unsafe { *isnull = true };
         return SiftStatus::Ok;
     }
@@ -280,24 +271,15 @@ pub(crate) unsafe fn conn_fill_none_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut rsi = ptr::null_mut();
-    let st = unsafe { sift_cpg_srf_init(fcinfo, &mut rsi, err) };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    crate::try_status!(unsafe { sift_cpg_srf_init(fcinfo, &mut rsi, err) });
     let mut sp: *mut CSiftConnSpecs = ptr::null_mut();
-    let st = unsafe { sift_r3_conn_specs_try(idx, &mut sp, err) };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    crate::try_status!(unsafe { sift_r3_conn_specs_try(idx, &mut sp, err) });
     if !sp.is_null() {
         let n = unsafe { (*sp).n } as usize;
         for c in 0..n {
             let v: [usize; 3] = [c + 1, 0, 0];
             let nl = [false; 3];
-            let st = unsafe { sift_cpg_srf_put(rsi, v.as_ptr(), nl.as_ptr(), err) };
-            if st != SiftStatus::Ok {
-                return st;
-            }
+            crate::try_status!(unsafe { sift_cpg_srf_put(rsi, v.as_ptr(), nl.as_ptr(), err) });
         }
     }
     SiftStatus::Ok
@@ -530,7 +512,7 @@ unsafe fn sql_proj_index_sql(
     let mut elems = ptr::null_mut();
     let mut nulls = ptr::null_mut();
     let mut n = 0;
-    let st = unsafe {
+    crate::try_status!(unsafe {
         crate::col::am::host_b::sift_r3_pred_deconstruct_array_try(
             arr_d,
             &mut elemtype,
@@ -539,12 +521,9 @@ unsafe fn sql_proj_index_sql(
             &mut n,
             err,
         )
-    };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    });
     let mut leaves_p = ptr::null_mut();
-    let st = unsafe {
+    crate::try_status!(unsafe {
         sift_cpg_palloc(
             sift_cpg_mcxt_current(),
             (n.max(1) as usize) * core::mem::size_of::<*const c_char>(),
@@ -552,10 +531,7 @@ unsafe fn sql_proj_index_sql(
             &mut leaves_p,
             err,
         )
-    };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    });
     let leaves = leaves_p.cast::<*const c_char>();
     for i in 0..n as usize {
         if unsafe { *nulls.add(i) } {
@@ -563,19 +539,16 @@ unsafe fn sql_proj_index_sql(
         } else {
             let mut ptr_s = ptr::null();
             let mut len_s = 0;
-            let st = unsafe {
+            crate::try_status!(unsafe {
                 crate::col::am::host_b::sift_r3_pred_text_datum_bytes_try(
                     *elems.add(i),
                     &mut ptr_s,
                     &mut len_s,
                     err,
                 )
-            };
-            if st != SiftStatus::Ok {
-                return st;
-            }
+            });
             let mut buf = ptr::null_mut();
-            let st = unsafe {
+            crate::try_status!(unsafe {
                 sift_cpg_palloc(
                     sift_cpg_mcxt_current(),
                     len_s as usize + 1,
@@ -583,10 +556,7 @@ unsafe fn sql_proj_index_sql(
                     &mut buf,
                     err,
                 )
-            };
-            if st != SiftStatus::Ok {
-                return st;
-            }
+            });
             unsafe {
                 ptr::copy_nonoverlapping(ptr_s.cast::<u8>(), buf.cast::<u8>(), len_s as usize);
                 *buf.cast::<u8>().add(len_s as usize) = 0;
@@ -608,7 +578,7 @@ unsafe fn sql_proj_index_sql(
         Err(st) => return st,
     };
     let mut out_sql = ptr::null_mut();
-    let st = unsafe {
+    crate::try_status!(unsafe {
         sift_rs_col_projection_index_sql(
             idx_name,
             sift_cpg_arg_oid(fcinfo, 1),
@@ -620,10 +590,7 @@ unsafe fn sql_proj_index_sql(
             &mut out_sql,
             err,
         )
-    };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    });
     unsafe { crate::col::pg_prim::cstr_to_text_z(out_sql, out, err) }
 }
 
@@ -649,10 +616,7 @@ unsafe fn sql_track_old_rows(
         } else {
             SIFT_FORMAT_MAJOR as u16
         };
-        let st = unsafe { sift_rs_col_ops_of_major(maj, &mut ops, err) };
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        crate::try_status!(unsafe { sift_rs_col_ops_of_major(maj, &mut ops, err) });
     }
     let mut c = CpgCall::default()
         .i(0, 25)
@@ -680,20 +644,14 @@ pub unsafe extern "C" fn sift_rs_col_am_sql_dispatch(
     match id {
         1 => {
             let mut scope = ptr::null_mut();
-            let st = unsafe { sift_cpg_arg_cstr(fcinfo, 0, &mut scope, err) };
-            if st != SiftStatus::Ok {
-                return st;
-            }
+            crate::try_status!(unsafe { sift_cpg_arg_cstr(fcinfo, 0, &mut scope, err) });
             unsafe { sift_rs_cache_stats(fcinfo, scope, err) }
         }
         2 => unsafe { sift_rs_shared_memory(fcinfo, err) },
         3 => {
-            let st = unsafe {
+            crate::try_status!(unsafe {
                 sift_r3_require_stats_reader(c"sift.shared_memory_pools()".as_ptr(), err)
-            };
-            if st != SiftStatus::Ok {
-                return st;
-            }
+            });
             let mut rsi = ptr::null_mut();
             unsafe { sift_cpg_srf_init(fcinfo, &mut rsi, err) }
         }
@@ -703,10 +661,7 @@ pub unsafe extern "C" fn sift_rs_col_am_sql_dispatch(
         }
         5 => {
             let mut flt = ptr::null_mut();
-            let st = unsafe { sift_cpg_arg_cstr(fcinfo, 1, &mut flt, err) };
-            if st != SiftStatus::Ok {
-                return st;
-            }
+            crate::try_status!(unsafe { sift_cpg_arg_cstr(fcinfo, 1, &mut flt, err) });
             let mut res = false;
             let st = unsafe {
                 sift_rs_col_projection_filter_served(
@@ -750,10 +705,7 @@ pub unsafe extern "C" fn sift_rs_col_am_sql_dispatch(
             }
             let oid = unsafe { sift_cpg_arg_oid(fcinfo, 0) };
             let mut amc = CpgCall::default().i(0, 11).u(0, oid as u64);
-            let st = unsafe { cm_op(17, &mut amc, err) };
-            if st != SiftStatus::Ok {
-                return st;
-            }
+            crate::try_status!(unsafe { cm_op(17, &mut amc, err) });
             if amc.b[0] {
                 unsafe { sql_dispatch_stored(COL_SQL_WORKER_STATE, fcinfo, out, isnull, err) }
             } else {

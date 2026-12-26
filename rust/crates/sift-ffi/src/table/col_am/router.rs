@@ -18,7 +18,7 @@ static DEFAULT_CLASS_PRESENT: AtomicI8 = AtomicI8::new(-1);
 const SIFT_SKIP_WRITE: c_int = 0;
 const SIFT_SKIP_VACUUM: c_int = 1;
 
-use crate::r3_core_ffi::meta_peek::{
+use crate::sys::crt::meta_peek::{
     sift_new_relation_format_major, sift_tbl_pop_new_format, sift_tbl_push_new_format,
 };
 

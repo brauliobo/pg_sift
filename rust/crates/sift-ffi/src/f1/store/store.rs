@@ -10,16 +10,12 @@ use crate::f1::store::shims::{
     sift_f1c_recovery_in_progress, sift_f1c_rekey_layout_try, sift_f1c_rel_name,
     sift_f1c_rel_oid_file, sift_f1c_unlock_buf,
 };
-use crate::guard::host_try;
-use crate::guard::opt_slice;
+use crate::guard::{host_try, opt_slice};
 use core::cell::RefCell;
 use core::ffi::c_void;
 use core::mem::size_of;
-use core::ptr;
-use core::slice;
-use sift_abi::bytes::u16_at;
-use sift_abi::bytes::u32_at;
-use sift_abi::bytes::u64_at;
+use core::{ptr, slice};
+use sift_abi::bytes::{u16_at, u32_at, u64_at};
 
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_f1_store::dir_substrate::wire::{
@@ -28,19 +24,15 @@ use sift_f1_store::dir_substrate::wire::{
 };
 use sift_host::SiftError;
 
-use crate::f1::common::corrupt_index_err;
-use crate::f1::common::err_from_buf;
 use crate::f1::common::pg_alloc_u8 as pg_alloc;
-use crate::f1::consts::SIFT_BLCKSZ;
-use crate::f1::consts::SIFT_PAGE_DATA_OFFSET;
-use crate::f1::consts::SIFT_PAGE_SPECIAL_SIZE;
+use crate::f1::common::{corrupt_index_err, err_from_buf};
+use crate::f1::consts::{SIFT_BLCKSZ, SIFT_PAGE_DATA_OFFSET, SIFT_PAGE_SPECIAL_SIZE};
 use crate::f1::store::types::CSiftSegEntry;
 use crate::ffi_guard;
 
 const DIR_MEMO_SIZE: usize = 8;
-use crate::abi::consts::SIFT_META_BM25_64BIT;
+use crate::abi::consts::{SIFT_DIR_POLICY_MAX, SIFT_META_BM25_64BIT};
 use crate::f1::consts::SIFT_COL_META_FLAG;
-const SIFT_DIR_POLICY_MAX: i64 = 1024;
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -68,22 +60,21 @@ thread_local! {
     static DIR_MEMO: RefCell<DirMemoCache> = RefCell::new(DirMemoCache::default());
 }
 
-use crate::r3_core_ffi::cachebudget_evict::sift_cache_tick;
+use crate::sys::crt::cachebudget_evict::sift_cache_tick;
 
 fn sift_cache_room(bytes: usize) -> bool {
     let mut ok = false;
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: `ok` and `eb` are valid stack locals.
     let st = unsafe {
-        crate::r3_core_ffi::cachebudget_evict::sift_rs_r3_cache_room(bytes, &mut ok, &mut eb)
+        crate::sys::crt::cachebudget_evict::sift_rs_r3_cache_room(bytes, &mut ok, &mut eb)
     };
     st == SiftStatus::Ok && ok
 }
 
 pub(crate) fn rel_name(index: *mut c_void) -> String {
     let mut buf = [0u8; 128];
-    // SAFETY: reads relation name into stack buffer.
-    unsafe { sift_f1c_rel_name(index, buf.as_mut_ptr(), buf.len()) };
+    sift_f1c_rel_name(index, buf.as_mut_ptr(), buf.len());
     let end = buf.iter().position(|&b| b == 0).unwrap_or(buf.len());
     String::from_utf8_lossy(&buf[..end]).into_owned()
 }
@@ -273,8 +264,7 @@ pub(crate) unsafe fn sift_rs_f1_dir_read_memo(
                     first
                 });
                 if need_reg {
-                    // SAFETY: registers `core_dir_memo` cache kind with PG cache budget.
-                    unsafe { sift_f1c_dir_memo_cache_register() };
+                    sift_f1c_dir_memo_cache_register();
                 }
             }
         }
@@ -446,10 +436,8 @@ pub(crate) unsafe fn sift_rs_f1_store_check_page(
                 ),
             ));
         }
-        // SAFETY: checks `RecoveryInProgress()`.
-        if unsafe { sift_f1c_recovery_in_progress() } && generation != 0 {
-            // SAFETY: unlocks `buf` before consulting directory on standby (matches P5).
-            unsafe { sift_f1c_unlock_buf(buf) };
+        if sift_f1c_recovery_in_progress() && generation != 0 {
+            sift_f1c_unlock_buf(buf);
             let mut found = false;
             // SAFETY: checks if directory still lists `(generation, ptype, blkno)` under SIFT_HOST_TRY.
             host_try(|eb| unsafe {
@@ -513,8 +501,7 @@ pub unsafe extern "C" fn sift_rs_f1_check_meta_payload(
         }
         if major != SIFT_FORMAT_MAJOR || minor > max_minor {
             let mut eb = SiftErrBuf::zeroed();
-            // SAFETY: raises exact ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE via SIFT_HOST_TRY.
-            let st = unsafe { sift_f1c_err_format_newer_try(index, major, minor, &mut eb) };
+            let st = sift_f1c_err_format_newer_try(index, major, minor, &mut eb);
             return Err(err_from_buf(st, &eb));
         }
         if used < meta_base_size || used > meta_full_size {
@@ -592,8 +579,7 @@ pub unsafe extern "C" fn sift_dir_cap(meta: *const c_void) -> i32 {
     if (flags & SIFT_COL_META_FLAG) != 0 {
         SIFT_DIR_WIDE_MAX as i32
     } else {
-        // SAFETY: reads `max_segments` limit.
-        unsafe { sift_f1c_limit_max_segments(SIFT_DIR_POLICY_MAX) as i32 }
+        sift_f1c_limit_max_segments(SIFT_DIR_POLICY_MAX as i64) as i32
     }
 }
 
@@ -657,8 +643,7 @@ pub(crate) unsafe fn sift_rs_f1_store_rekey_layout(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
-        // SAFETY: updates `analyzer_hash` via `sift_dir_update` under SIFT_HOST_TRY.
-        host_try(|eb| unsafe { sift_f1c_rekey_layout_try(index, hash, eb) })
+        host_try(|eb| sift_f1c_rekey_layout_try(index, hash, eb))
     })
 }
 

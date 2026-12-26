@@ -1,7 +1,6 @@
 //! Ranker initialization, walk mode selection, adaptive widening, and parallel attachment.
 
 use crate::bm25::status::status_ok;
-use crate::st_try;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -163,13 +162,13 @@ unsafe fn rank_open_seg(r: &mut Ranker, s: usize, err: *mut SiftErrBuf) -> Resul
                 } else {
                     0
                 };
-                if !t.gb.is_null() && (t.ngb as u32) >= SIFT_POST_WINDOW {
-                    let nwin = (t.ngb as u32).div_ceil(SIFT_POST_WINDOW);
+                if !t.gb.is_null() && (t.ngb as u32) >= SIFT_POST_WINDOW as u32 {
+                    let nwin = (t.ngb as u32).div_ceil(SIFT_POST_WINDOW as u32);
                     let mut wmax = Vec::with_capacity(nwin as usize);
                     let mut varies = false;
                     for wi in 0..nwin {
-                        let lo = (wi * SIFT_POST_WINDOW) as usize;
-                        let hi = ((lo as u32) + SIFT_POST_WINDOW).min(t.ngb as u32) as usize;
+                        let lo = (wi * SIFT_POST_WINDOW as u32) as usize;
+                        let hi = ((lo as u32) + SIFT_POST_WINDOW as u32).min(t.ngb as u32) as usize;
                         let mut wm = 0u8;
                         for g in lo..hi {
                             wm = wm.max((*t.gb.add(g)).bound);
@@ -420,7 +419,7 @@ pub unsafe extern "C" fn sift_rs_r3_rank_begin(
     unsafe {
         let p = &*plan;
         let mut tmpcx: *mut c_void = ptr::null_mut();
-        st_try!(r3_host_mcxt_create(
+        crate::try_status!(r3_host_mcxt_create(
             p.mcxt,
             c"sift candidate".as_ptr(),
             false,
@@ -484,19 +483,19 @@ pub unsafe extern "C" fn sift_rs_r3_rank_begin(
             posok: false,
         });
         if p.nphr > 0 {
-            st_try!(r3_eval_posctx_create(plan, &raw mut r.phrpos, err));
+            crate::try_status!(r3_eval_posctx_create(plan, &raw mut r.phrpos, err));
         }
         if p.complement {
-            st_try!(sift_rs_r3_plan_widen(plan, f32::NEG_INFINITY, err));
+            crate::try_status!(sift_rs_r3_plan_widen(plan, f32::NEG_INFINITY, err));
             if p.score_root.is_null() {
                 *out_r = Box::into_raw(r);
                 return SiftStatus::Ok;
             }
         } else {
             let mut warmed = false;
-            st_try!(sift_rs_r3_plan_warm_begin(plan, k, &raw mut warmed, err));
+            crate::try_status!(sift_rs_r3_plan_warm_begin(plan, k, &raw mut warmed, err));
             if !warmed && (k <= 0 || sift_plan_tail_doomed(plan)) {
-                st_try!(sift_rs_r3_plan_widen(plan, f32::NEG_INFINITY, err));
+                crate::try_status!(sift_rs_r3_plan_widen(plan, f32::NEG_INFINITY, err));
             }
         }
         let mut settled = false;

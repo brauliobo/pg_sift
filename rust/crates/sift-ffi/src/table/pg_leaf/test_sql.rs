@@ -2,8 +2,7 @@
 //! Keeps `table_f2_pg_ext.c` down to thin 3-line `PG_FUNCTION_INFO_V1` shims.
 
 use crate::f2_source::trampolines::sift_f2_store_par_stream;
-use crate::pg::externs::sift_r3_host_mcxt_allocated;
-use crate::pg::externs::sift_r3_host_read_next_fxid;
+use crate::pg::externs::{sift_r3_host_mcxt_allocated, sift_r3_host_read_next_fxid};
 use crate::sys::maint::pace_crash::sift_f2_step_budget;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::zeroed;
@@ -30,11 +29,12 @@ use crate::f2d_storage_ffi::f2_root_scan_ffi::par::{
 use crate::f2d_storage_ffi::f2_tail_ffi::prims::sift_f2s3_chk_mcxt_create_try;
 use crate::ffi_guard;
 use crate::guard::host_try;
-use crate::r3_core_ffi::CFullTransactionId;
 use crate::r3_f2_gp_ffi::gbuf_ffi::gbuf::sift_f2_gbuf_unref;
 use crate::r3_f2_gp_ffi::granule_abi::{sift_r3_mcxt_current, sift_r3_mcxt_switch};
 use crate::r3_f2_gp_ffi::l0_ffi::stage_del::sift_stage_find_delete;
 use crate::r3_f2_pc_ffi::{pg_mcxt_delete, pg_mcxt_reset};
+use crate::sys::crt::CFullTransactionId;
+use crate::sys::shm::shm_tid::sift_rs_shm_tid_lease_floor;
 use crate::table::cd::fold::sift_rs_col_delta_gc;
 use crate::table::cd::gc_orch::sift_tbl_cd_test_classify_entry;
 use crate::table::common::INVALID_BLOCK_NUMBER;
@@ -49,7 +49,6 @@ use crate::table::pg_leaf::dml::sift_tbl_f2_tid_reset;
 use crate::table::pg_leaf::lock::xid_fxid_at;
 use crate::table::pg_leaf::scan::{CSiftScanWork, sift_rs_test_last_scan_work};
 use crate::table::pg_leaf::{CSiftF2PgIo, c_op, d2_op, sift_f2_pg_rel_info, sift_f2_pg_vm_op_try};
-use crate::tbc_rest_ffi::shm_tid::sift_rs_shm_tid_lease_floor;
 
 use crate::table::pg_leaf::SIFT_TBL_OFFMASK_WORDS;
 
@@ -518,9 +517,7 @@ pub unsafe extern "C" fn sift_rs_test_set_next_vblock(
                     ptr::null_mut(),
                     ptr::null_mut(),
                 );
-                crate::tbc_rest_ffi::shm_lease::sift_lease_vblock_forget(
-                    ptr::from_ref(&loc).cast(),
-                );
+                crate::sys::shm::shm_lease::sift_lease_vblock_forget(ptr::from_ref(&loc).cast());
             }
             let store = store_open_impl(rel)?;
             unsafe { sift_tbl_f2_tid_reset(store.cast()) };

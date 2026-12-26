@@ -203,7 +203,7 @@ pub unsafe extern "C" fn sift_rs_shared_memory(
         let mut i = 0;
         // SAFETY: `sift_dsm_list` writes a NUL-terminated table name into `table`.
         while unsafe {
-            crate::r3_csys_ffi::dsmreg_entry::sift_dsm_list(i, table.as_mut_ptr().cast(), &mut size)
+            crate::sys::csys::dsmreg_entry::sift_dsm_list(i, table.as_mut_ptr().cast(), &mut size)
         } {
             i += 1;
             let tbytes = cbytes_of(&table);

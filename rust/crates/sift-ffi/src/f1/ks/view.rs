@@ -3,7 +3,7 @@
 //! Manages per-backend `KeyStoreView` run pinning and LRU cache eviction
 //! integrated with PostgreSQL's `sift_cache_*` budget manager.
 
-pub(crate) use crate::r3_core_ffi::crt::cache_prog::sift_cache_adopt;
+pub(crate) use crate::sys::crt::host::cache_prog::sift_cache_adopt;
 use core::cell::RefCell;
 use core::ffi::c_void;
 use core::ptr;
@@ -14,14 +14,14 @@ use sift_keystore::view::RunKey;
 
 use crate::f1::store::types::CSiftSegEntry;
 
-use crate::r3_core_ffi::cachebudget_evict::sift_cache_tick;
+use crate::sys::crt::cachebudget_evict::sift_cache_tick;
 
 fn sift_cache_commit() -> bool {
     let mut ok = false;
     let mut eb = sift_abi::SiftErrBuf::zeroed();
     // SAFETY: `ok` and `eb` are valid stack locals.
     let st =
-        unsafe { crate::r3_core_ffi::cachebudget_evict::sift_rs_r3_cache_commit(&mut ok, &mut eb) };
+        unsafe { crate::sys::crt::cachebudget_evict::sift_rs_r3_cache_commit(&mut ok, &mut eb) };
     st == sift_abi::SiftStatus::Ok && ok
 }
 
@@ -29,7 +29,7 @@ unsafe fn sift_cache_adopt_in(mcxt: *mut HostMemCtx, parent: *mut HostMemCtx) {
     let mut eb = sift_abi::SiftErrBuf::zeroed();
     // SAFETY: caller upholds `sift_rs_r3_cache_adopt_in` pointer contract.
     let _ = unsafe {
-        crate::r3_core_ffi::cachebudget_ops::sift_rs_r3_cache_adopt_in(
+        crate::sys::crt::cachebudget_ops::sift_rs_r3_cache_adopt_in(
             mcxt.cast(),
             parent.cast(),
             &mut eb,
@@ -39,10 +39,10 @@ unsafe fn sift_cache_adopt_in(mcxt: *mut HostMemCtx, parent: *mut HostMemCtx) {
 
 #[inline]
 unsafe fn sift_cache_delete_context(mcxt: *mut HostMemCtx) {
-    unsafe { crate::r3_core_ffi::cachebudget_ops::sift_cache_delete_context(mcxt.cast()) }
+    unsafe { crate::sys::crt::cachebudget_ops::sift_cache_delete_context(mcxt.cast()) }
 }
 
-use crate::r3_col_ffi::ks_host::{sift_ks_cache_register, sift_ks_visit};
+use crate::col::ks_host::{sift_ks_cache_register, sift_ks_visit};
 
 pub(crate) const KS_VISIT_KVIEW_PUT: i32 = 0;
 pub(crate) const KS_VISIT_REFRESH_RUNS: i32 = 1;

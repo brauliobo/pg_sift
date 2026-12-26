@@ -1,7 +1,6 @@
 //! Shared host allocation, `StringInfo`, limit, and C-string helpers for `am_table_ffi`.
 
-use crate::guard::opt_slice;
-use crate::guard::opt_slice_mut;
+use crate::guard::{opt_slice, opt_slice_mut};
 use core::ffi::{CStr, c_char, c_void};
 use core::ptr;
 use sift_abi::bytes::u64_at;

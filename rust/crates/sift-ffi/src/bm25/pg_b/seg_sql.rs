@@ -16,6 +16,7 @@ use super::{
     COL_BOOL, COL_CSTR, COL_F64, COL_I32, COL_I64, COL_TS, pg_emit_row, pg_op, pg_result_row,
 };
 use crate::abi::consts::SIFT_DIR_POLICY_MAX;
+use crate::bm25::SiftSegEntry;
 use crate::bm25::consts::{
     SIFT_DF_CLASSES, SIFT_SEC_DICTIDX, SIFT_SEG_DIRTY, SIFT_SEG_WBUF_OPEN, SIFT_SEG_WBUF_SEALED,
 };
@@ -29,8 +30,7 @@ use crate::bm25::seg_abi::{
     CSiftLive, CSiftScoreRef, CSiftSegment, SIFT_SEC_DICT, SIFT_SEC_DOCMAP, SIFT_SEC_POSTINGS,
 };
 use crate::bm25::segment::{sift_rs_r3_seg_open, sift_seg_close};
-use crate::flip1_bm25::SiftSegEntry;
-use crate::flip1_bm25::walk_api::CSiftSegStats;
+use crate::bm25::walk_api::CSiftSegStats;
 use crate::guard::{host_try, opt_slice};
 
 const PG_BLCKSZ_I64: i64 = sift_abi::pg::BLCKSZ as i64;

@@ -53,7 +53,8 @@ pub unsafe extern "C" fn sift_tbl_load_vblock_in(
         pg_rs_call(rel, |eb| {
             for i in 0..nsegs.max(0) as usize {
                 let seg = &mut *segs.add(i);
-                if vblock < seg.vbase || vblock >= seg.vbase + seg.vcap {
+                let vbase = seg.vbase as u32;
+                if vblock < vbase || vblock >= vbase + seg.vcap {
                     continue;
                 }
                 *held = true;
@@ -61,8 +62,8 @@ pub unsafe extern "C" fn sift_tbl_load_vblock_in(
                 a.n[0] = 9;
                 a.p[0] = rel;
                 a.p[1] = ptr::from_mut(seg).cast();
-                a.n[2] = vblock - seg.vbase;
-                crate::r3_core_ffi::st_try!(pg_op(18, &mut a, eb));
+                a.n[2] = vblock - vbase;
+                crate::try_status!(pg_op(18, &mut a, eb));
                 let blk = a.n[2];
                 if blk == INVALID_BLOCK_NUMBER {
                     return SiftStatus::Ok;
@@ -71,15 +72,15 @@ pub unsafe extern "C" fn sift_tbl_load_vblock_in(
                     rel,
                     blk,
                     PG_BUF_SHARE,
-                    SIFT_PT_WBUFDATA,
-                    seg.generation,
+                    SIFT_PT_WBUFDATA as u32,
+                    seg.gen_id,
                     eb,
                 ) {
                     Ok(v) => v,
                     Err(st) => return st,
                 };
                 ptr::copy_nonoverlapping(p, copy, SIFT_BLCKSZ);
-                *gen_out = seg.generation;
+                *gen_out = seg.gen_id;
                 found = true;
                 UnlockReleaseBuffer(buf);
                 return SiftStatus::Ok;
@@ -105,8 +106,8 @@ pub unsafe extern "C" fn sift_tbl_lock_page(
                 rel,
                 blk,
                 PG_BUF_EXCL,
-                SIFT_PT_WBUFDATA,
-                s.generation,
+                SIFT_PT_WBUFDATA as u32,
+                s.gen_id,
                 eb,
             ) {
                 Ok((b, _)) => {
@@ -176,7 +177,7 @@ pub unsafe extern "C" fn sift_tbl_net_refresh(rel: *mut c_void, st_rel: *mut c_v
                     let mut wa = SiftF1PgArgs::default();
                     wa.n[0] = 11;
                     wa.p[0] = rel;
-                    wa.n[1] = SIFT_WRITE_SHARED;
+                    wa.n[1] = SIFT_WRITE_SHARED as u32;
                     let st = pg_op(5, &mut wa, eb);
                     if st.is_ok() {
                         let wt = wa.p[1];
@@ -545,7 +546,7 @@ pub unsafe extern "C" fn sift_f1_src_vet(
             va.n[0] = 14;
             va.p[0] = s_ptr.cast();
             va.p[1] = bits.cast();
-            crate::r3_core_ffi::st_try!(pg_op(19, &mut va, eb));
+            crate::try_status!(pg_op(19, &mut va, eb));
             for r in vf..n {
                 let ord = s.ords[r - vf] as usize;
                 if ((*bits.add(ord / 64) >> (ord % 64)) & 1) == 0 {

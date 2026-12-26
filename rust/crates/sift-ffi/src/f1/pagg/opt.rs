@@ -2,28 +2,21 @@
 //! replacing `src/col/f1/preagg/opt.c`.
 
 use core::ffi::{CStr, c_char, c_int};
-use core::ptr;
-use core::slice;
-use sift_abi::col::SIFT_COLK_GROUP;
-use sift_abi::col::SIFT_COLK_SCALAR;
-use sift_abi::col::SIFT_COLS_F4;
-use sift_abi::col::SIFT_COLS_F8;
-use sift_abi::col::SIFT_COLS_INT;
-use sift_abi::col::SIFT_COLS_STR;
-use sift_abi::col::SIFT_COLT_INT2;
-use sift_abi::col::SIFT_COLT_INT4;
-use sift_abi::col::SIFT_COLT_INT8;
-use sift_abi::col::SIFT_COLT_NUMERIC;
+use core::{ptr, slice};
+use sift_abi::col::{
+    SIFT_COLK_GROUP, SIFT_COLK_SCALAR, SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLS_STR,
+    SIFT_COLT_INT2, SIFT_COLT_INT4, SIFT_COLT_INT8, SIFT_COLT_NUMERIC,
+};
 
-use crate::am_table_ffi::col_api::{SiftColDef, SiftColSchema, def_needs_wide};
-use crate::am_table_ffi::f1_runs::resolve_leaf_list_c;
-use crate::am_table_ffi::host_helpers::cstr_bytes;
 use crate::f1::core::f1_limit;
 use crate::f1::pagg::types::{
     SIFT_PAGG_DEF_GROUPS, SIFT_PAGG_DEF_MEAS, SIFT_PAGG_DEF_PERMILLE, SIFT_PAGG_MAX_DIMS,
     SIFT_PAGG_MAX_MEAS, SIFT_PAGG_MAX_RDIMS, SIFT_PAGG_MAX_ROLLUPS, SiftCPaggDimC,
     SiftCPaggRollupC, SiftCPaggSpecC, cal_type_inner,
 };
+use crate::table::col::api::{SiftColDef, SiftColSchema, def_needs_wide};
+use crate::table::col::runs::resolve_leaf_list_c;
+use crate::table::host_helpers::cstr_bytes;
 
 pub(crate) fn depth1(s: &SiftColSchema, d: &SiftColDef) -> bool {
     if d.kind != SIFT_COLK_SCALAR {

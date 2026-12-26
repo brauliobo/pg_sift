@@ -9,6 +9,7 @@ use core::ptr;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_host::SiftError;
 
+use crate::bm25::caches_api::sift_merge_pick;
 use crate::f1::dml::c_prims::{
     CSiftColVerSum, MemoryContextSwitchTo, col_off, dir_off, f1_stor_a, f1_stor_b, f1_xact,
     mcxt_delete, mcxt_reset, ptr_at, rd_at, rel_off,
@@ -30,16 +31,15 @@ use crate::f1::dml::seg_layout::{
     layout_of_rs, layout_policy_rs, pagg_spec_rs, seg_is_unfrozen, tbl_col_format_rs,
 };
 use crate::f1::store::types::CSiftSegEntry;
-use crate::flip1_bm25::caches_api::sift_merge_pick;
 use crate::r3_ajsp_ffi::maint_quar_entry_ffi::sift_maint_inputs;
-use crate::r3_tbl2_ffi::pg_alloc_in;
-use crate::r3_tbl2_ffi::tbl_opts_leaf::f1_opt_int_rs;
+use crate::table::am::opts_leaf::f1_opt_int_rs;
+use crate::table::common::pg_alloc_in;
 
 use crate::f1::consts::SIFT_MERGE_FANIN;
 const NWORDS_UNIT: usize = (SIFT_COL_UNIT_MAX_ROWS + 63) / 64;
 
 use crate::f1::dml::load_ring::CDirChange;
-use crate::r3_tbl2_ffi::lock_tier1_settle::sift_pg_xid_precedes;
+use crate::table::lock::tier1_settle::sift_pg_xid_precedes;
 
 unsafe extern "C" {
     static sift_tbl_coalesce: bool;
@@ -138,8 +138,8 @@ pub(crate) fn drop_dead_groups_rs(rel: *mut c_void, st: *mut c_void) -> Result<c
                 e.reserved,
             );
             let dirty_nonscope = e.kind == SIFT_SEG_IMMUTABLE
-                && (u32::from(e.flags) & SIFT_SEG_DIRTY) != 0
-                && (u32::from(e.flags) & SIFT_SEG_SCOPE) == 0;
+                && (u32::from(e.flags) & SIFT_SEG_DIRTY as u32) != 0
+                && (u32::from(e.flags) & SIFT_SEG_SCOPE as u32) == 0;
             if unf || dirty_nonscope {
                 let seg = f1_stor_b(
                     10,
@@ -563,7 +563,7 @@ pub(crate) fn group_live_rows_rs(rel: *mut c_void, st: *mut c_void) -> Result<f6
 pub(crate) fn merge_rs(rel: *mut c_void, st: *mut c_void, oldest: u32) -> Result<u64, SiftError> {
     let l = layout_of_rs(rel, st)?;
     refresh_rs(rel, st)?;
-    let opts: *const crate::r3_tbl2_ffi::tbl_opts_leaf::SiftTblOptsRs =
+    let opts: *const crate::table::am::opts_leaf::SiftTblOptsRs =
         unsafe { rd_at(st, rel_off::OPTS) };
     let wbuf_kb = f1_opt_int_rs(opts, SIFT_TBL_OPT_WRITE_BUFFER_LIMIT);
     let dead_pct = f1_opt_int_rs(opts, SIFT_TBL_OPT_DEAD_REWRITE_PCT);
@@ -594,7 +594,8 @@ pub(crate) fn merge_rs(rel: *mut c_void, st: *mut c_void, oldest: u32) -> Result
         let segcx = f1_xact(23, &[ptr::null_mut()], &[], 0)?.u[0] as usize as *mut c_void;
         let scan_r = (|| -> Result<(), SiftError> {
             for e in &segs {
-                if e.kind != SIFT_SEG_IMMUTABLE || (u32::from(e.flags) & SIFT_SEG_DIRTY) == 0 {
+                if e.kind != SIFT_SEG_IMMUTABLE || (u32::from(e.flags) & SIFT_SEG_DIRTY as u32) == 0
+                {
                     continue;
                 }
                 let sc = gscan_schema_of_rs(rel, st, e)?;
@@ -680,7 +681,7 @@ pub(crate) fn merge_rs(rel: *mut c_void, st: *mut c_void, oldest: u32) -> Result
             _pad: [0; 3],
         };
         let fmt = tbl_col_format_rs(any_v);
-        let _ = crate::r3_tbl2_ffi::tbl_leaf::tbl_call(
+        let _ = crate::table::f2::leaf::tbl_call(
             crate::f1::dml::c_prims::OP_F1_STOR_B,
             &[
                 rel,

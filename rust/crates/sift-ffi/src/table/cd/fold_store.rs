@@ -19,8 +19,7 @@ use crate::ffi_guard;
 
 use crate::guard::{opt_slice, opt_slice_mut};
 use crate::table::cd::bridge::CPlaced;
-use crate::table::common::host_call;
-use crate::table::common::host_err;
+use crate::table::common::{host_call, host_err};
 
 struct PgFoldSpill {
     file: *mut HostBufFile,

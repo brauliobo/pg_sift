@@ -8,9 +8,9 @@ use core::ptr;
 
 use sift_abi::HostMemCtx;
 
-use crate::r3_tbl2_ffi::{
-    rs_out, rs_void, tbl_blob, tbl_ddl, tbl_defaults_paths, tbl_ops_upgrade, tbl_page_sample,
-};
+use crate::table::am::ops_upgrade;
+use crate::table::common::{rs_out, rs_void};
+use crate::table::f2::{blob, ddl, defaults_paths, page_sample};
 
 use crate::table::pg_leaf::aux::scan_rel as sift_pg_tbl_scan_rel;
 
@@ -25,7 +25,7 @@ pub unsafe extern "C" fn sift_tbl_f2_options_unapplied_c(rel: *mut c_void) -> bo
     // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
         rs_out(rel, false, |out, eb| {
-            tbl_ops_upgrade::sift_rs_tbl_f2_options_unapplied(rel, out, eb)
+            ops_upgrade::sift_rs_tbl_f2_options_unapplied(rel, out, eb)
         })
     }
 }
@@ -46,7 +46,7 @@ pub unsafe extern "C" fn sift_tbl_f2_row_ends_c(
     // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
         rs_out(rel, false, |out, eb| {
-            tbl_ops_upgrade::sift_rs_tbl_f2_row_ends(rel, tid, xmin, cmin, xmax, cmax, out, eb)
+            ops_upgrade::sift_rs_tbl_f2_row_ends(rel, tid, xmin, cmin, xmax, cmax, out, eb)
         })
     }
 }
@@ -62,13 +62,13 @@ pub(crate) unsafe extern "C" fn sift_tbl_f2_key_leaf_c(
     len: c_int,
 ) -> c_int {
     // SAFETY: forwards to Rust leaf lookup.
-    unsafe { tbl_ops_upgrade::sift_rs_tbl_f2_key_leaf(st, att, key, len) }
+    unsafe { ops_upgrade::sift_rs_tbl_f2_key_leaf(st, att, key, len) }
 }
 
 /// Direct C-ABI entrypoint `sift_tbl_v2_init`.
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_tbl_v2_init() {
-    tbl_ops_upgrade::sift_rs_tbl_v2_init();
+    ops_upgrade::sift_rs_tbl_v2_init();
 }
 
 /// Direct C-ABI entrypoint for `sift_upgrade_table(PG_FUNCTION_ARGS)`.
@@ -77,7 +77,7 @@ pub extern "C" fn sift_tbl_f2_upgrade_run(relid: u32) -> bool {
     // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
         rs_out(ptr::null_mut(), false, |out, eb| {
-            tbl_ops_upgrade::sift_rs_upgrade_table(relid, out, eb)
+            ops_upgrade::sift_rs_upgrade_table(relid, out, eb)
         })
     }
 }
@@ -93,7 +93,7 @@ pub unsafe extern "C" fn sift_tbl_f2_defaults_attach(rel: *mut c_void, store: *m
     // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
         rs_void(rel, |eb| {
-            tbl_defaults_paths::sift_rs_tbl_f2_defaults_attach(rel, store, eb)
+            defaults_paths::sift_rs_tbl_f2_defaults_attach(rel, store, eb)
         })
     }
 }
@@ -112,7 +112,7 @@ pub unsafe extern "C" fn sift_tbl_f2_build_col_remap(
     // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
         rs_out(rel, ptr::null(), |out, eb| {
-            tbl_defaults_paths::sift_rs_tbl_f2_build_col_remap(store, rel, part, cx, out, eb)
+            defaults_paths::sift_rs_tbl_f2_build_col_remap(store, rel, part, cx, out, eb)
         })
     }
 }
@@ -132,7 +132,7 @@ pub unsafe extern "C" fn sift_tbl_f2_declared_paths(
     // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
         rs_out(rel, ptr::null_mut(), |out, eb| {
-            tbl_defaults_paths::sift_rs_tbl_f2_declared_paths(rel, pr, attno, spec, cx, out, eb)
+            defaults_paths::sift_rs_tbl_f2_declared_paths(rel, pr, attno, spec, cx, out, eb)
         })
     }
 }
@@ -150,7 +150,7 @@ pub unsafe extern "C" fn sift_tbl_f2_path_leaf_count(
     // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
         rs_out(rel, 0, |out, eb| {
-            tbl_defaults_paths::sift_rs_tbl_f2_path_leaf_count(rel, store, paths, out, eb)
+            defaults_paths::sift_rs_tbl_f2_path_leaf_count(rel, store, paths, out, eb)
         })
     }
 }
@@ -164,7 +164,7 @@ pub unsafe extern "C" fn sift_tbl_f2_check_ncols(rel: *mut c_void, ncols: c_int)
     // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
         rs_void(rel, |eb| {
-            tbl_defaults_paths::sift_rs_tbl_f2_check_ncols(rel, ncols, eb)
+            defaults_paths::sift_rs_tbl_f2_check_ncols(rel, ncols, eb)
         })
     }
 }
@@ -183,7 +183,7 @@ pub unsafe extern "C" fn sift_tbl_f2_paths_check(
     unsafe {
         let relid = sift_r3_host_rel_oid(rel);
         rs_void(rel, |eb| {
-            tbl_defaults_paths::sift_rs_tbl_f2_paths_check(rel, relid, attno, spec, eb)
+            defaults_paths::sift_rs_tbl_f2_paths_check(rel, relid, attno, spec, eb)
         })
     }
 }
@@ -198,7 +198,7 @@ pub unsafe extern "C" fn sift_tbl_f2_paths_check_opt(rel: *mut c_void, value: *c
     unsafe {
         let relid = sift_r3_host_rel_oid(rel);
         rs_void(rel, |eb| {
-            tbl_defaults_paths::sift_rs_tbl_f2_paths_check_opt(rel, relid, value, eb)
+            defaults_paths::sift_rs_tbl_f2_paths_check_opt(rel, relid, value, eb)
         })
     }
 }
@@ -215,7 +215,7 @@ pub unsafe extern "C" fn sift_tbl_f2_path_identity(
     hash16: *mut u16,
 ) {
     // SAFETY: forwards to infallible Rust identity computation.
-    unsafe { tbl_defaults_paths::sift_rs_tbl_f2_path_identity(store, leaf, flags, hash16) }
+    unsafe { defaults_paths::sift_rs_tbl_f2_path_identity(store, leaf, flags, hash16) }
 }
 
 /// Direct C-ABI entrypoint `sift_tbl_f2_paths_changed`.
@@ -227,7 +227,7 @@ pub unsafe extern "C" fn sift_tbl_f2_paths_changed(rel: *mut c_void) {
     // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
         rs_void(rel, |eb| {
-            tbl_defaults_paths::sift_rs_tbl_f2_paths_changed(rel, eb)
+            defaults_paths::sift_rs_tbl_f2_paths_changed(rel, eb)
         })
     }
 }
@@ -246,7 +246,7 @@ pub unsafe extern "C" fn sift_tbl_f2_add_path_leaves(
     // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
         rs_out(rel, 0, |out, eb| {
-            tbl_defaults_paths::sift_rs_tbl_f2_add_path_leaves(rel, store, attno, n, out, eb)
+            defaults_paths::sift_rs_tbl_f2_add_path_leaves(rel, store, attno, n, out, eb)
         })
     }
 }
@@ -260,7 +260,7 @@ pub unsafe extern "C" fn sift_tbl_f2_paths_ready(rel: *mut c_void, store: *mut c
     // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
         rs_out(rel, false, |out, eb| {
-            tbl_defaults_paths::sift_rs_tbl_f2_paths_ready(rel, store, out, eb)
+            defaults_paths::sift_rs_tbl_f2_paths_ready(rel, store, out, eb)
         })
     }
 }
@@ -274,7 +274,7 @@ pub unsafe extern "C" fn sift_tbl_f2_paths_ready(rel: *mut c_void, store: *mut c
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_blob_spill_rows(rel: *mut c_void, rb: *mut c_void) {
     // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
-    unsafe { rs_void(rel, |eb| tbl_blob::sift_rs_tbl_blob_spill_rows(rel, rb, eb)) }
+    unsafe { rs_void(rel, |eb| blob::sift_rs_tbl_blob_spill_rows(rel, rb, eb)) }
 }
 
 /// Direct C-ABI entrypoint `sift_tbl_blob_read`.
@@ -293,7 +293,7 @@ pub unsafe extern "C" fn sift_tbl_blob_read(
     // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
         rs_out(rel, 0usize, |out, eb| {
-            tbl_blob::sift_rs_tbl_blob_read(rel, ref_bytes, ref_len, dst_cx, out, eb)
+            blob::sift_rs_tbl_blob_read(rel, ref_bytes, ref_len, dst_cx, out, eb)
         })
     }
 }
@@ -312,7 +312,7 @@ pub unsafe extern "C" fn sift_tbl_blob_release_ref(
     // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
         rs_void(rel, |eb| {
-            tbl_blob::sift_rs_tbl_blob_release_ref(rel, ref_bytes, ref_len, release, eb)
+            blob::sift_rs_tbl_blob_release_ref(rel, ref_bytes, ref_len, release, eb)
         })
     }
 }
@@ -332,7 +332,7 @@ pub unsafe extern "C" fn sift_tbl_blob_reclaim(
     // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
         rs_void(rel, |eb| {
-            tbl_blob::sift_rs_tbl_blob_reclaim(rel, view, dropped_mask, release, eb)
+            blob::sift_rs_tbl_blob_reclaim(rel, view, dropped_mask, release, eb)
         })
     }
 }
@@ -356,9 +356,7 @@ pub unsafe extern "C" fn sift_tbl_f2_page_open(
     unsafe {
         let rel = sift_pg_tbl_scan_rel(scan);
         rs_out(rel, ptr::null_mut(), |out, eb| {
-            tbl_page_sample::sift_rs_tbl_f2_page_open(
-                scan, store, vis, delta, parent, rowcx, out, eb,
-            )
+            page_sample::sift_rs_tbl_f2_page_open(scan, store, vis, delta, parent, rowcx, out, eb)
         })
     }
 }
@@ -370,7 +368,7 @@ pub unsafe extern "C" fn sift_tbl_f2_page_open(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_f2_page_end(pg: *mut c_void) {
     // SAFETY: forwards to infallible Rust cleanup.
-    unsafe { tbl_page_sample::sift_rs_tbl_f2_page_end(pg) }
+    unsafe { page_sample::sift_rs_tbl_f2_page_end(pg) }
 }
 
 /// Direct C-ABI entrypoint `sift_tbl_f2_nvblocks`.
@@ -382,7 +380,7 @@ pub unsafe extern "C" fn sift_tbl_f2_nvblocks(rel: *mut c_void) -> u64 {
     // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
         rs_out(rel, 0u64, |out, eb| {
-            tbl_page_sample::sift_rs_tbl_f2_nvblocks(rel, out, eb)
+            page_sample::sift_rs_tbl_f2_nvblocks(rel, out, eb)
         })
     }
 }
@@ -396,7 +394,7 @@ pub unsafe extern "C" fn sift_tbl_f2_nvblocks_clamped(rel: *mut c_void) -> u32 {
     // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
         rs_out(rel, 0u32, |out, eb| {
-            tbl_page_sample::sift_rs_tbl_f2_nvblocks_clamped(rel, out, eb)
+            page_sample::sift_rs_tbl_f2_nvblocks_clamped(rel, out, eb)
         })
     }
 }
@@ -414,7 +412,7 @@ pub unsafe extern "C" fn sift_tbl_f2_scan_page_view(
     unsafe {
         let rel = sift_pg_tbl_scan_rel(scan);
         rs_out(rel, ptr::null(), |out, eb| {
-            tbl_page_sample::sift_rs_tbl_f2_scan_page_view(scan, owner, out, eb)
+            page_sample::sift_rs_tbl_f2_scan_page_view(scan, owner, out, eb)
         })
     }
 }
@@ -429,7 +427,7 @@ pub unsafe extern "C" fn sift_tbl_f2_scan_page_store(scan: *mut c_void) -> *mut 
     unsafe {
         let rel = sift_pg_tbl_scan_rel(scan);
         rs_out(rel, ptr::null_mut(), |out, eb| {
-            tbl_page_sample::sift_rs_tbl_f2_scan_page_store(scan, out, eb)
+            page_sample::sift_rs_tbl_f2_scan_page_store(scan, out, eb)
         })
     }
 }
@@ -449,7 +447,7 @@ pub unsafe extern "C" fn sift_tbl_f2_scan_page_load(
     unsafe {
         let rel = sift_pg_tbl_scan_rel(scan);
         rs_void(rel, |eb| {
-            tbl_page_sample::sift_rs_tbl_f2_scan_page_load(scan, vblock, offsets, noffsets, eb)
+            page_sample::sift_rs_tbl_f2_scan_page_load(scan, vblock, offsets, noffsets, eb)
         })
     }
 }
@@ -464,7 +462,7 @@ pub unsafe extern "C" fn sift_tbl_f2_scan_page_emit(scan: *mut c_void, slot: *mu
     unsafe {
         let rel = sift_pg_tbl_scan_rel(scan);
         rs_out(rel, false, |out, eb| {
-            tbl_page_sample::sift_rs_tbl_f2_scan_page_emit(scan, slot, out, eb)
+            page_sample::sift_rs_tbl_f2_scan_page_emit(scan, slot, out, eb)
         })
     }
 }
@@ -482,7 +480,7 @@ pub unsafe extern "C" fn sift_tbl_f2_scan_sample_next_block(
     unsafe {
         let rel = sift_pg_tbl_scan_rel(scan);
         rs_out(rel, false, |out, eb| {
-            tbl_page_sample::sift_rs_tbl_f2_scan_sample_next_block(scan, scanstate, out, eb)
+            page_sample::sift_rs_tbl_f2_scan_sample_next_block(scan, scanstate, out, eb)
         })
     }
 }
@@ -501,7 +499,7 @@ pub unsafe extern "C" fn sift_tbl_f2_scan_sample_next_tuple(
     unsafe {
         let rel = sift_pg_tbl_scan_rel(scan);
         rs_out(rel, false, |out, eb| {
-            tbl_page_sample::sift_rs_tbl_f2_scan_sample_next_tuple(scan, scanstate, slot, out, eb)
+            page_sample::sift_rs_tbl_f2_scan_sample_next_tuple(scan, scanstate, slot, out, eb)
         })
     }
 }
@@ -522,7 +520,7 @@ pub unsafe extern "C" fn sift_tbl_f2_scan_bitmap_next_tuple(
     unsafe {
         let rel = sift_pg_tbl_scan_rel(scan);
         rs_out(rel, false, |out, eb| {
-            tbl_page_sample::sift_rs_tbl_f2_scan_bitmap_next_tuple(
+            page_sample::sift_rs_tbl_f2_scan_bitmap_next_tuple(
                 scan,
                 slot,
                 recheck,
@@ -550,7 +548,7 @@ pub unsafe extern "C" fn sift_tbl_f2_schema_identities(
     // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
         rs_out(ptr::null_mut(), ptr::null(), |out, eb| {
-            tbl_ddl::sift_rs_tbl_f2_schema_identities(schema, len, n, out, eb)
+            ddl::sift_rs_tbl_f2_schema_identities(schema, len, n, out, eb)
         })
     }
 }
@@ -562,11 +560,7 @@ pub unsafe extern "C" fn sift_tbl_f2_schema_identities(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_f2_define_leaves(rel: *mut c_void, store: *mut c_void) {
     // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
-    unsafe {
-        rs_void(rel, |eb| {
-            tbl_ddl::sift_rs_tbl_f2_define_leaves(rel, store, eb)
-        })
-    }
+    unsafe { rs_void(rel, |eb| ddl::sift_rs_tbl_f2_define_leaves(rel, store, eb)) }
 }
 
 /// Direct C-ABI entrypoint `sift_tbl_f2_adopt_layout`.
@@ -582,7 +576,7 @@ pub unsafe extern "C" fn sift_tbl_f2_adopt_layout(
     // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
         rs_void(to_rel, |eb| {
-            tbl_ddl::sift_rs_tbl_f2_adopt_layout(to_rel, to, from, eb)
+            ddl::sift_rs_tbl_f2_adopt_layout(to_rel, to, from, eb)
         })
     }
 }
@@ -601,7 +595,7 @@ pub unsafe extern "C" fn sift_tbl_f2_build_col_map(
     // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
         rs_out(rel, ptr::null_mut(), |out, eb| {
-            tbl_ddl::sift_rs_tbl_f2_build_col_map(store, rel, part, cx, out, eb)
+            ddl::sift_rs_tbl_f2_build_col_map(store, rel, part, cx, out, eb)
         })
     }
 }
@@ -613,7 +607,7 @@ pub unsafe extern "C" fn sift_tbl_f2_build_col_map(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_f2_flush_all_slabs(rel: *mut c_void) {
     // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
-    unsafe { rs_void(rel, |eb| tbl_ddl::sift_rs_tbl_f2_flush_all_slabs(rel, eb)) }
+    unsafe { rs_void(rel, |eb| ddl::sift_rs_tbl_f2_flush_all_slabs(rel, eb)) }
 }
 
 /// Direct C-ABI entrypoint `sift_tbl_f2_ddl_before`.
@@ -623,7 +617,7 @@ pub unsafe extern "C" fn sift_tbl_f2_flush_all_slabs(rel: *mut c_void) {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_f2_ddl_before(rel: *mut c_void, stmt: *mut c_void) {
     // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
-    unsafe { rs_void(rel, |eb| tbl_ddl::sift_rs_tbl_f2_ddl_before(rel, stmt, eb)) }
+    unsafe { rs_void(rel, |eb| ddl::sift_rs_tbl_f2_ddl_before(rel, stmt, eb)) }
 }
 
 /// Direct C-ABI entrypoint `sift_tbl_f2_guard_publication`.
@@ -643,9 +637,5 @@ pub unsafe extern "C" fn sift_tbl_f2_guard_publication(rel: *mut c_void) {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_f2_ddl_after(rel: *mut c_void, parsetree: *mut c_void) {
     // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
-    unsafe {
-        rs_void(rel, |eb| {
-            tbl_ddl::sift_rs_tbl_f2_ddl_after(rel, parsetree, eb)
-        })
-    }
+    unsafe { rs_void(rel, |eb| ddl::sift_rs_tbl_f2_ddl_after(rel, parsetree, eb)) }
 }

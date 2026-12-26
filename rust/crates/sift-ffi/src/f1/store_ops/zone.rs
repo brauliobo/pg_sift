@@ -8,7 +8,6 @@ use sift_abi::pg::TEXTOID;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::am_table_ffi::f1_dict::SiftColValueC;
 use crate::f1::abi::src::{ScanKeyDataC, SiftAggSpecC};
 use crate::f1::abi::ws::{
     BT_EQUAL_STRATEGY, COL_STRAT_JSONB_EXISTS, COL_STRAT_JSONB_TYPE, SCV_CODE, SCV_I32, SCV_I64,
@@ -27,6 +26,7 @@ use crate::f1::core::src_zone::SiftSrcPruneC;
 use crate::f1::core::store_card::SiftSrcLayoutC;
 use crate::f1::store_ops::sift_f1_att_leaf;
 use crate::ffi_guard;
+use crate::table::col::dict::SiftColValueC;
 
 /// Direct infallible C-ABI export of `sift_f1_spec_scan`.
 ///
@@ -129,9 +129,9 @@ unsafe fn str_key(
         || lr.astext
         || lr.parent >= 0
         || !lr.path.is_null()
-        || sk_strategy != BT_EQUAL_STRATEGY
+        || sk_strategy != BT_EQUAL_STRATEGY as u16
         || sk_subtype != TEXTOID
-        || (sk_flags & SK_ISNULL) != 0
+        || (sk_flags & SK_ISNULL as i32) != 0
         || sk_collation == 0
     {
         return Ok(false);
@@ -148,7 +148,7 @@ unsafe fn str_key(
     let mut vals: *mut usize = &mut one;
     let mut nulls: *mut bool = ptr::null_mut();
     let mut n: c_int = 1;
-    if (sk_flags & SK_SEARCHARRAY) != 0 {
+    if (sk_flags & SK_SEARCHARRAY as i32) != 0 {
         // SAFETY: deconstructs text[] datum via `SIFT_HOST_TRY`.
         // SAFETY: C-ABI pointer/struct invariants upheld by caller and host bridge.
         host_try(|eb| unsafe {
@@ -355,7 +355,9 @@ pub(crate) unsafe fn f1_star_prunes_impl(
         }
         // SAFETY: `l` is non-null.
         let lr = unsafe { &*l };
-        if lr.wide || (lr.vtype != SCV_I32 && lr.vtype != SCV_I64) || push[i].kind != SSP_RANGE_LIST
+        if lr.wide
+            || (lr.vtype != SCV_I32 && lr.vtype != SCV_I64)
+            || push[i].kind != SSP_RANGE_LIST as i32
         {
             continue;
         }

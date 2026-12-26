@@ -8,16 +8,13 @@ use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::am_table_ffi::f1_gorder_dec::sift_cgord_decode_keys;
-use crate::am_table_ffi::f1_gquant::sift_gq_kmax;
-use crate::am_table_ffi::host_helpers::host_alloc;
 use crate::f1::abi::bm::sift_r3_mcxt_current;
 use crate::f1::common::align8;
 use crate::f1::seg::gorder_core::{
     GOrdProbeGuard, compact_load, compact_probe, cseg_gorder_range_impl, gord_decoded,
     gord_fill_impl, gord_leaf, seg_gord_probe_ok_impl,
 };
-use crate::f1::seg::gorder_ffi::{
+use crate::f1::seg::gorder_exports::{
     sift_rs_cseg_gorder_strrank, sift_rs_seg_gord_plain_addrs, sift_rs_seg_gord_seek_before,
     sift_rs_seg_gord_seek_seek,
 };
@@ -27,13 +24,22 @@ use crate::f1::seg::{
     GOrdLeafC, SIFT_CGORD_COMPACT, SIFT_CGORD_DIRENT, SIFT_CGORD_POS, SIFT_CGORD_SEEK,
     SIFT_COL_PAD, SiftCGOrdBufC, SiftColSegmentC, cgord_chunk_rows, seg_corrupt,
 };
+use crate::table::col::gorder_dec::sift_cgord_decode_keys;
+use crate::table::col::gquant::sift_gq_kmax;
+use crate::table::host_helpers::host_alloc;
 
 use crate::f1::leaf::leaf_b1::sift_r3_call_tid_cb;
 
 #[inline]
 unsafe fn seg_gord_dir_first(g: &GOrdLeafC, c: u32) -> i64 {
     // SAFETY: `g.ents` has `chunks` 24-byte `SiftCGOrdDir` entries with `first: i64` at offset 0.
-    unsafe { ptr::read_unaligned(g.ents.add((c as usize) * SIFT_CGORD_DIRENT).cast::<i64>()) }
+    unsafe {
+        ptr::read_unaligned(
+            g.ents
+                .add((c as usize) * SIFT_CGORD_DIRENT as usize)
+                .cast::<i64>(),
+        )
+    }
 }
 
 unsafe fn gord_chunk_memo(

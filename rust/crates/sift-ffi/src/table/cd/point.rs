@@ -1,6 +1,6 @@
 //! Live C-ABI cutover for `src/table/f2/col_delta/point.c`.
 
-use crate::r3_core_ffi::cachebudget_evict::{sift_cache_limit_bytes, sift_cache_scan_bytes};
+use crate::sys::crt::cachebudget_evict::{sift_cache_limit_bytes, sift_cache_scan_bytes};
 use crate::table::cd::dir_cov::{sift_cddir_cov_granule_dirty, sift_cddir_cov_mark_pages};
 pub use crate::table::cd::exec::CPointRecInfo;
 use crate::table::cd::exec::sift_rs_cdp_scan_page_postings;
@@ -20,8 +20,7 @@ use crate::table::cd::dir_cov_pg::{
     sift_cddir_entry_wanted, sift_cddir_page_span,
 };
 use crate::table::cd::xlog::CSiftColDeltaAnchor;
-use crate::table::common::INVALID_BLOCK_NUMBER;
-use crate::table::common::SIFT_CDLA_INDEXED_DIR;
+use crate::table::common::{INVALID_BLOCK_NUMBER, SIFT_CDLA_INDEXED_DIR};
 
 #[allow(unused_imports)]
 use crate::abi::consts::SIFT_CDDIR_FLAT_PAGES;

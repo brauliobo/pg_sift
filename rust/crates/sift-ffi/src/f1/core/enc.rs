@@ -3,28 +3,17 @@
 
 use crate::guard::opt_slice;
 use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
-use core::slice;
-use sift_abi::col::SIFT_COLS_F4;
-use sift_abi::col::SIFT_COLS_F8;
-use sift_abi::col::SIFT_COLS_INT;
-use sift_abi::col::SIFT_COLS_STR;
-use sift_abi::col::SIFT_COLS_VAR;
-use sift_abi::col::SIFT_COLTAG_JNULL;
-use sift_abi::col::SIFT_COLTAG_MAX;
-use sift_abi::col::SIFT_COLTAG_UNSURE;
+use core::{ptr, slice};
+use sift_abi::col::{
+    SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLS_STR, SIFT_COLS_VAR, SIFT_COLTAG_JNULL,
+    SIFT_COLTAG_MAX, SIFT_COLTAG_UNSURE,
+};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_codec::{CcKind, CcPolicy, CcScan, CcScanSum, encode_chunk, encode_strs, f8_from_key};
 use sift_host::SiftError;
 
-use crate::am_table_ffi::f1_dict::{SiftCDictC, cdict_len, sift_cdict_find};
-use crate::am_table_ffi::f1_dict_ser::{
-    SiftCcPolicyC, SiftCcScanSumC, load_cenc_scan_hook, policy_from_c,
-};
-use crate::am_table_ffi::host_helpers::{si_append, si_len, si_pad};
 use crate::c_host::CAbiHost;
-use crate::ffi_guard;
 use crate::f1::core::chunk::{bitmap_count, decode_chunk_i64_inner, decode_strs_inner};
 use crate::f1::core::{
     COLK_MAGIC, COLK_TABFIRST, COLU_MAGIC, SIFT_COL_DICT_MAX_ENTRY, SIFT_COLC_KINDS,
@@ -34,6 +23,12 @@ use crate::f1::core::{
     SIFT_PAGEMASK_WORDS, SIFT_SB_PAGES, SIFT_SCAN_INLINE, SiftCChunkC, SiftCValsC, SiftCZoneC,
     SiftColBatchC, bit_test, codec_paylen, codec_valid, str_prefix, tags_bytes, words_of,
 };
+use crate::ffi_guard;
+use crate::table::col::dict::{SiftCDictC, cdict_len, sift_cdict_find};
+use crate::table::col::dict_ser::{
+    SiftCcPolicyC, SiftCcScanSumC, load_cenc_scan_hook, policy_from_c,
+};
+use crate::table::host_helpers::{si_append, si_len, si_pad};
 
 #[inline]
 fn pad_vec(out: &mut Vec<u8>, align: usize) {

@@ -35,8 +35,7 @@ use crate::guard::host_try;
 use crate::table::col::dict_order::sift_cdict_str;
 
 const STATE_NAMES: [&str; 4] = ["absent", "null", "value", "overflow"];
-use crate::col::common::SRC_JSONCAST;
-use crate::col::common::SRC_TEXTIO;
+use crate::col::common::{SRC_JSONCAST, SRC_TEXTIO};
 
 unsafe extern "C" {
     fn sift_cpg_shred_kern_run(

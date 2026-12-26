@@ -20,14 +20,14 @@ use crate::bm25::livestream::{
     sift_rs_r3_seg_cursor_doc, sift_rs_r3_seg_cursor_posting, sift_rs_r3_seg_cursor_term,
     sift_rs_r3_seg_live_stats, sift_rs_r3_seg_readers, sift_rs_r3_seg_stream,
 };
+use crate::bm25::query_api::check_r3;
 use crate::bm25::seg_abi::{
     CDocCache, CDocSet, CItemPointerData, CLive2, CSBDocs, CSiftDocChunk, CSiftLive2HeaderData,
     CSiftScoreRef, CSiftSegSink, CSiftSegment,
 };
 use crate::bm25::seg_api::sift_seg_docs_next;
-use crate::bm25_engine::query_api::check_r3;
+use crate::bm25::{SiftCur, SiftTermInfo, swar_pc64};
 use crate::bm25_simd::SiftGrp;
-use crate::flip1_bm25::{SiftCur, SiftTermInfo, swar_pc64};
 
 use crate::bm25::consts::{SIFT_CUR_BUF, SIFT_SIMD_ALIGN};
 

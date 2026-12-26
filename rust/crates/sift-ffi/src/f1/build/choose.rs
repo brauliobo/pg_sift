@@ -19,15 +19,10 @@ const COST_MAX_US: f64 = 20000.0;
 const MUTANT_DEARER: c_int = 1;
 const MUTANT_ROOM_IGNORED: c_int = 2;
 
-use sift_abi::pg::DATEOID;
-use sift_abi::pg::FLOAT4OID;
-use sift_abi::pg::FLOAT8OID;
-use sift_abi::pg::INT2OID;
-use sift_abi::pg::INT4OID;
-use sift_abi::pg::INT8OID;
-use sift_abi::pg::NUMERICOID;
-use sift_abi::pg::TIMESTAMPOID;
-use sift_abi::pg::TIMESTAMPTZOID;
+use sift_abi::pg::{
+    DATEOID, FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID, NUMERICOID, TIMESTAMPOID,
+    TIMESTAMPTZOID,
+};
 
 /// Pure-Rust intrusive-free LRU simulator for `btree_pick.c`.
 #[derive(Debug)]

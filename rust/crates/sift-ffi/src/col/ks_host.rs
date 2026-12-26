@@ -12,9 +12,9 @@ use crate::col::am::host_a::{
 use crate::col::pg_prim::{
     CpgCall, sift_cpg_check_interrupts, sift_cpg_dir_free, sift_cpg_unlock_page,
 };
-use crate::r3_f1_ct_ffi::CSiftSegEntry;
-use crate::r3_f1_ct_ffi::ks_rel::sift_rs_ks_finish_layout;
-use crate::r3_f1_ct_ffi::ks_run::{CDICT_HEADER_U32S, CDictInfo, CDirSnapView, VRUN_HEAD_SIZE};
+use crate::f1::ks::rel::sift_rs_ks_finish_layout;
+use crate::f1::ks::run::{CDICT_HEADER_U32S, CDictInfo, CDirSnapView, VRUN_HEAD_SIZE};
+use crate::f1::store::types::CSiftSegEntry;
 use crate::r3_f2_pc_ffi::pg_rs_call;
 use crate::sys::root::extent::SiftExtent as CSiftExtent;
 
@@ -450,7 +450,7 @@ pub(crate) unsafe fn sift_ks_write_run_try(
             old_gens[i] = unsafe { (*old.add(i)).generation };
         }
         let st = unsafe {
-            crate::r3_f1_ct_ffi::ks_run_write::sift_rs_ks_collect_old_extents(
+            crate::f1::ks::run_write::sift_rs_ks_collect_old_extents(
                 rel,
                 old,
                 nold,
@@ -486,13 +486,13 @@ pub(crate) unsafe fn sift_ks_write_run_try(
         };
         if st != SiftStatus::Ok {
             unsafe {
-                crate::r3_core_ffi::errctx_extlock::sift_extension_unlock(rel);
+                crate::sys::crt::errctx_extlock::sift_extension_unlock(rel);
                 sift_cpg_pfree(out.data.cast());
             }
             return st;
         }
         cur = unsafe {
-            crate::r3_f1_ct_ffi::ks_run_write::sift_rs_ks_merge_current_check(
+            crate::f1::ks::run_write::sift_rs_ks_merge_current_check(
                 segs.cast(),
                 nsegs,
                 old_gens.as_ptr(),
@@ -516,7 +516,7 @@ pub(crate) unsafe fn sift_ks_write_run_try(
         .u(3, (u64::from(lo) << 32) | (out.len as u64));
     let st = unsafe { ks_op(10, &mut pc, err) };
     if nold > 0 {
-        unsafe { crate::r3_core_ffi::errctx_extlock::sift_extension_unlock(rel) };
+        unsafe { crate::sys::crt::errctx_extlock::sift_extension_unlock(rel) };
     }
     unsafe { sift_cpg_pfree(out.data.cast()) };
     st

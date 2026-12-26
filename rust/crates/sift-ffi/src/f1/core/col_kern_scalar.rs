@@ -3,22 +3,20 @@
 
 use core::ffi::c_int;
 use core::sync::atomic::{AtomicPtr, Ordering};
-use sift_abi::SIFT_SIMD_AVX2;
-use sift_abi::SIFT_SIMD_AVX512;
-use sift_abi::SIFT_SIMD_NEON;
+use sift_abi::{SIFT_SIMD_AVX2, SIFT_SIMD_AVX512, SIFT_SIMD_NEON};
 
-use crate::simd_ffi::col_kern::{
+use crate::sys::simd::col_kern::{
     SiftColKernels, sift_col_kernels_avx2, sift_col_kernels_avx512, sift_col_kernels_neon,
 };
 
-use crate::core_runtime::cpu_api::{CSiftCpu, sift_cpu, sift_cpu_register};
+use crate::sys::runtime::cpu_api::{CSiftCpu, sift_cpu, sift_cpu_register};
 
 /// C-ABI mirror of `SiftCpu` in `src/core/cpu.h` (aliased to shared `CSiftCpu`).
 pub type SiftCpuC = CSiftCpu;
 
 /// Exported scalar `SiftColKernels` table (`sift_col_kernels_scalar`).
 #[unsafe(no_mangle)]
-pub static sift_col_kernels_scalar: SiftColKernels = crate::simd_ffi::col_kern::COLK_SCALAR_TABLE;
+pub static sift_col_kernels_scalar: SiftColKernels = crate::sys::simd::col_kern::COLK_SCALAR_TABLE;
 
 /// Active global column-kernel dispatch table pointer (`sift_colk`).
 ///

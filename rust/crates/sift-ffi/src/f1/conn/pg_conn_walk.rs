@@ -8,7 +8,7 @@ use core::ptr;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::am_table_ffi::col_api::SiftColDef;
+use crate::bm25::SiftSegEntry;
 use crate::f1::abi::bm::SiftMemTrackerC;
 use crate::f1::abi::pg_req::{SiftF1APgReq, f1a2_try, pg_rs_call};
 use crate::f1::amscan::pg_ops::status_from_res;
@@ -43,12 +43,12 @@ use crate::f1::tomb::journal::{
 };
 use crate::f1::track::track::sift_rs_col_track_ok_log;
 use crate::f1::wbuf::lookup::sift_rs_cwbuf_summary;
-use crate::flip1_bm25::SiftSegEntry;
 use crate::plan_pg_ffi::agg2_scope_keymap::{
     sift_keymap_hold, sift_keymap_member_hash, sift_keymap_release,
 };
 use crate::r3_aex_ffi::sift_host_mcxt_register_cb;
-use crate::r3_core_ffi::errctx_extlock::{CErrCtx, sift_errctx_pop, sift_errctx_push};
+use crate::sys::crt::errctx_extlock::{CErrCtx, sift_errctx_pop, sift_errctx_push};
+use crate::table::col::api::SiftColDef;
 use sift_abi::ffi::CSiftTomb;
 
 use crate::f1::conn::pg_conn_ops::{SIFT_TOMB_KEYS_KEY, SIFT_TOMB_KEYS_TAGATT_SHIFT};
@@ -320,7 +320,7 @@ pub(crate) unsafe fn sift_r3_conn_xid_aborted(
     out: *mut bool,
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { *out = sift_xid_state(xid) == SIFT_XID_ABORTED as u32 };
+    unsafe { *out = sift_xid_state(xid) == SIFT_XID_ABORTED };
     SiftStatus::Ok
 }
 

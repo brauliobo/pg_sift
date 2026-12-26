@@ -10,7 +10,6 @@ use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::am_table_ffi::col_api::SiftColSchema;
 use crate::c_host::sift_host_mem_budget_bytes;
 use crate::f1::abi::ws::{sift_r3_mcxt_delete, sift_r3_mcxt_switch};
 use crate::f1::common::err_from_buf;
@@ -31,6 +30,7 @@ use crate::f1::wbuf::{
     r3_b_wbuf_xst_forget, r3_b_xwait_note, wbuf_xst_of, xid_follows,
 };
 use crate::ffi_guard;
+use crate::table::col::api::SiftColSchema;
 
 const REC_SEQ: usize = size_of::<u64>();
 const REC_TID: usize = REC_SEQ + size_of::<u32>();
@@ -412,7 +412,7 @@ pub(crate) unsafe extern "C" fn sift_rs_cwbuf_stream_collect(
             // SAFETY: fills batch `b`.
             if !unsafe { stream_next_impl(sref, b)? } {
                 // SAFETY: `sref.r` is valid.
-                let seg_gen = unsafe { (*sref.r).entry.seg_gen };
+                let seg_gen = unsafe { (*sref.r).entry.r#gen };
                 return Err(corrupt_index(format!(
                     "The sorted records of write buffer {seg_gen} ended before its {} superblocks.",
                     sref.nbatches

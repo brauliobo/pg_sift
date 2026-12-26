@@ -30,9 +30,7 @@ use crate::table::cd::fold_idx::{SiftRsFoldIdx, sift_rs_fold_idx_add};
 use crate::table::cd::trail::{
     TrailReadBlkTryFn, sift_rs_trail_info, sift_rs_trail_page_meta, sift_rs_trail_read_page,
 };
-use crate::table::common::host_call;
-use crate::table::common::host_err;
-use crate::table::common::init_page_recs;
+use crate::table::common::{host_call, host_err, init_page_recs};
 
 use crate::table::common::SIFT_CDC_FOLD;
 

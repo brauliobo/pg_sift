@@ -8,6 +8,9 @@ use core::ptr;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
+use crate::bm25::SiftAnalyzerConfig;
+use crate::bm25::analyze::sift_analyzer_config_default;
+use crate::bm25::analyze_api::sift_analyzer_create;
 use crate::bm25::eval::sift_plan_stats;
 use crate::bm25::eval_abi::CSiftPlanStats;
 use crate::bm25::host::{r3_host_mcxt_reset, r3_host_mcxt_switch};
@@ -34,24 +37,21 @@ use crate::bm25::pg_b::pg_syms::{
 };
 use crate::bm25::pg_b::plan_ast::{list_len, list_nth, node_inspect};
 use crate::bm25::pg_cache_api::{sift_semi_cache_get, sift_semi_cache_put};
+use crate::bm25::phrase_api::{sift_plan_recheck, sift_plan_recheck_possible};
+use crate::bm25::query_api::{
+    sift_doc_open, sift_query_analyze, sift_query_parse, sift_query_parse_any,
+};
 use crate::bm25::rank_api::sift_rank_tied;
 use crate::bm25::seg_abi::{
     CItemPointerData, CSiftAttrTest, SIFT_AT_IN, SIFT_AT_NOT_IN, SIFT_SB_PAGES, SIFT_SB_SHIFT,
 };
-use crate::bm25_engine::SiftAnalyzerConfig;
-use crate::bm25_engine::analyze::sift_analyzer_config_default;
-use crate::bm25_engine::analyze_api::sift_analyzer_create;
-use crate::bm25_engine::query_api::{
-    sift_doc_open, sift_query_analyze, sift_query_parse, sift_query_parse_any,
-};
-use crate::flip1_bm25::phrase_api::{sift_plan_recheck, sift_plan_recheck_possible};
-use crate::r3_core_ffi::crt::misc_host::sift_explain_index;
-use crate::r3_core_ffi::crt::sql_misc::sift_analyzer_config_lookup_index;
-use crate::r3_core_ffi::explain_json::{sift_explain_begin, sift_explain_end, sift_explain_int};
+use crate::sys::crt::explain_json::{sift_explain_begin, sift_explain_end, sift_explain_int};
+use crate::sys::crt::host::misc_host::sift_explain_index;
+use crate::sys::crt::host::sql_misc::sift_analyzer_config_lookup_index;
 #[cfg(feature = "testing")]
-use crate::r3_core_ffi::memtrack::{sift_mem_budget_bytes, sift_mem_init_sub};
-use crate::r3_csys_ffi::vis::CSiftVis;
-use crate::r3_csys_ffi::vis_entry::sift_vis_fetch;
+use crate::sys::crt::memtrack::{sift_mem_budget_bytes, sift_mem_init_sub};
+use crate::sys::csys::vis::CSiftVis;
+use crate::sys::csys::vis_entry::sift_vis_fetch;
 
 use crate::abi::consts::SIFT_XI_KEEP;
 use crate::agg_core::consts::PVC_RECURSE_PLACEHOLDERS;
@@ -90,9 +90,7 @@ pub(crate) unsafe fn cscan_end_rs(pg_handles: *mut c_void, node: *mut c_void) {
                     false,
                     bud,
                 );
-                crate::r3_core_ffi::core_test::mem_leak::sift_mem_assert_within(
-                    tr.as_mut_ptr().cast(),
-                );
+                crate::sys::crt::test_pg::mem_leak::sift_mem_assert_within(tr.as_mut_ptr().cast());
             }
             let nps = list_len(cps).unwrap_or(0);
             for i in 0..nps {
@@ -400,7 +398,7 @@ pub(crate) unsafe fn cscan_semi_scan_rs(
 pub(crate) unsafe fn fb_bind_clause_rs(
     pg_handles: *mut c_void,
     idx: c_int,
-    root_out: *mut *const crate::bm25_engine::SiftQNode,
+    root_out: *mut *const crate::bm25::SiftQNode,
     k1_out: *mut f32,
     b_out: *mut f32,
     ok_out: *mut bool,

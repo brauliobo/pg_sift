@@ -43,14 +43,14 @@ use crate::f1::dml::seg_layout::{
 };
 use crate::f1::seg_write::types::sift_colw_full;
 use crate::f1::store::types::CSiftSegEntry;
-use crate::r3_core_ffi::dispatch::{sift_subxact_callback, sift_xact_callback, sift_xact_touch};
-use crate::r3_core_ffi::memtrack::sift_mem_budget_bytes;
-use crate::r3_tbl2_ffi::tbl_leaf::{Q_REL_NAME, Q_REL_OID, syscat, syscat_ptr, tbl_q, tbl_q_cstr};
-use crate::r3_tbl2_ffi::tbl_opts_leaf::{f1_opt_bool_rs, f1_opt_int_rs};
-use crate::r3_tbl2_ffi::{R3_ERR_PROGRAM_LIMIT_EXCEEDED, cstr_str, raise_pg_err, tbl_pg_void};
+use crate::sys::crt::dispatch::{sift_subxact_callback, sift_xact_callback, sift_xact_touch};
+use crate::sys::crt::memtrack::sift_mem_budget_bytes;
+use crate::table::am::opts_leaf::{f1_opt_bool_rs, f1_opt_int_rs};
+use crate::table::common::{R3_ERR_PROGRAM_LIMIT_EXCEEDED, cstr_str, raise_pg_err, tbl_pg_void};
+use crate::table::f2::leaf::{Q_REL_NAME, Q_REL_OID, syscat, syscat_ptr, tbl_q, tbl_q_cstr};
 
 const LOAD_ROOM_TRIES: c_int = 8;
-const ROW_EXCL_LOCK: i64 = 3;
+use crate::table::am::opts_leaf::ROW_EXCL_LOCK;
 const SIZEOF_HEAP_TUPLE_HEADER: usize = 23;
 const MIN_TUP_BITS_OFF: usize = 12;
 
@@ -107,7 +107,7 @@ impl LoadState {
 }
 
 #[inline]
-fn st_opts(st: *const c_void) -> *const crate::r3_tbl2_ffi::tbl_opts_leaf::SiftTblOptsRs {
+fn st_opts(st: *const c_void) -> *const crate::table::am::opts_leaf::SiftTblOptsRs {
     unsafe { rd_at(st, rel_off::OPTS) }
 }
 
@@ -400,8 +400,8 @@ fn load_put_row_rs(
             continue;
         }
         let d = unsafe { *values.add(a) };
-        let is_ext = crate::r3_tbl2_ffi::tbl_leaf::tbl_call(
-            crate::r3_tbl2_ffi::tbl_leaf::OP_SLOT_TUP,
+        let is_ext = crate::table::f2::leaf::tbl_call(
+            crate::table::f2::leaf::OP_SLOT_TUP,
             &[ld.desc],
             &[d],
             &[2, a as i64],

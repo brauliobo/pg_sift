@@ -42,33 +42,24 @@ pub(crate) unsafe fn sift_r3_pred_key_value_try(
         FLOAT8OID => v.v.f = f64::from_bits(d as u64),
         TEXTOID | VARCHAROID | BYTEAOID => {
             let mut c = CpgCall::default().i(0, 0).u(0, d as u64);
-            let st = unsafe { cm_op(14, &mut c, err) };
-            if st != SiftStatus::Ok {
-                return st;
-            }
+            crate::try_status!(unsafe { cm_op(14, &mut c, err) });
             v.v.s = c.p[0].cast();
             v.len = c.i[1] as u32;
         }
         BPCHAROID => {
             let mut c = CpgCall::default().i(0, 0).u(0, d as u64);
-            let st = unsafe { cm_op(14, &mut c, err) };
-            if st != SiftStatus::Ok {
-                return st;
-            }
+            crate::try_status!(unsafe { cm_op(14, &mut c, err) });
             let mut s: *const c_char = c.p[0].cast();
             let mut len = unsafe { sift_rs_col_bpchar_trimmed_len(s, c.i[1] as c_int) };
             let mut mc = CpgCall::default()
                 .i(0, 1)
                 .p(0, s as *mut c_void)
                 .i(1, len as i64);
-            let st = unsafe { cm_op(14, &mut mc, err) };
-            if st != SiftStatus::Ok {
-                return st;
-            }
+            crate::try_status!(unsafe { cm_op(14, &mut mc, err) });
             let pad = sift_rs_col_bpchar_pad_spaces(typmod, mc.i[2] as c_int);
             if pad > 0 {
                 let mut buf = ptr::null_mut();
-                let st = unsafe {
+                crate::try_status!(unsafe {
                     sift_cpg_palloc(
                         sift_cpg_mcxt_current(),
                         (len + pad) as usize,
@@ -76,10 +67,7 @@ pub(crate) unsafe fn sift_r3_pred_key_value_try(
                         &mut buf,
                         err,
                     )
-                };
-                if st != SiftStatus::Ok {
-                    return st;
-                }
+                });
                 unsafe {
                     ptr::copy_nonoverlapping(s.cast::<u8>(), buf.cast::<u8>(), len as usize);
                     ptr::write_bytes(buf.cast::<u8>().add(len as usize), b' ', pad as usize);
@@ -258,7 +246,7 @@ pub(crate) unsafe fn sift_r3_pred_shape_test_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut buf = ptr::null_mut();
-    let st = unsafe {
+    crate::try_status!(unsafe {
         sift_cpg_palloc(
             sift_cpg_mcxt_current().cast(),
             core::mem::size_of::<SiftColWTest>(),
@@ -266,13 +254,10 @@ pub(crate) unsafe fn sift_r3_pred_shape_test_try(
             &mut buf,
             err,
         )
-    };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    });
     let nul = false;
     let st = unsafe {
-        crate::r3_f1_ws_ffi::widescan::sift_rs_colw_test(
+        crate::f1::store_ops::widescan::sift_rs_colw_test(
             def.cast(),
             coltype,
             op,
@@ -351,10 +336,7 @@ pub(crate) unsafe fn sift_r3_pred_or_consts_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut c = CpgCall::default().i(0, 8).p(0, q as *mut c_void);
-    let st = unsafe { cm_op(14, &mut c, err) };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    crate::try_status!(unsafe { cm_op(14, &mut c, err) });
     if c.p[2].is_null() {
         unsafe { *out_var = ptr::null() };
         return SiftStatus::Ok;
@@ -365,7 +347,7 @@ pub(crate) unsafe fn sift_r3_pred_or_consts_try(
     }
     if c.b[0] {
         let mut p = ptr::null_mut();
-        let st = unsafe {
+        crate::try_status!(unsafe {
             sift_cpg_palloc(
                 sift_cpg_mcxt_current(),
                 core::mem::size_of::<usize>(),
@@ -373,10 +355,7 @@ pub(crate) unsafe fn sift_r3_pred_or_consts_try(
                 &mut p,
                 err,
             )
-        };
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        });
         unsafe {
             *p.cast::<usize>() = c.u[1] as usize;
             *vals = p.cast();
@@ -388,7 +367,7 @@ pub(crate) unsafe fn sift_r3_pred_or_consts_try(
     let mut el = ptr::null_mut();
     let mut nl = ptr::null_mut();
     let mut n = 0;
-    let st = unsafe {
+    crate::try_status!(unsafe {
         sift_r3_pred_deconstruct_array_try(
             c.u[1] as usize,
             &mut elemtype,
@@ -397,10 +376,7 @@ pub(crate) unsafe fn sift_r3_pred_or_consts_try(
             &mut n,
             err,
         )
-    };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    });
     let mut out_n = 0usize;
     for i in 0..n as usize {
         if !unsafe { *nl.add(i) } {

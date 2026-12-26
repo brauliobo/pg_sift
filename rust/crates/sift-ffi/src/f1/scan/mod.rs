@@ -4,18 +4,13 @@ use core::ffi::{c_char, c_int, c_void};
 
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 
-use crate::am_table_ffi::col_api::SiftColSchema;
-use crate::am_table_ffi::f1_dict::{SiftCDictC, SiftColDictC, SiftColValueC};
-use crate::f1::core::SIFT_PAGEMASK_WORDS;
-use crate::f1::core::SIFT_SB_PAGES;
-use crate::f1::core::SiftCChunkC;
-use crate::f1::core::SiftCUnitViewC;
-use crate::f1::core::SiftCZoneC;
-use crate::f1::core::SiftColBatchC;
 use crate::f1::core::ctest::{SiftCTestC, SiftColPredC};
 use crate::f1::core::misc_state::SiftKeyRangeC;
+use crate::f1::core::{
+    SIFT_PAGEMASK_WORDS, SIFT_SB_PAGES, SiftCChunkC, SiftCUnitViewC, SiftCZoneC, SiftColBatchC,
+};
 use crate::f1::pagg::types::SiftCHistDimC;
-use crate::f1::wbuf::SiftSegEntryC;
+use crate::table::col::dict::{SiftCDictC, SiftColDictC, SiftColValueC};
 
 pub mod filter;
 pub mod ggroups_gfree;
@@ -37,53 +32,41 @@ pub const COLO_TABLE: u32 = 0x8000;
 pub const SIFT_COLO_NOWBUF: u32 = 1;
 pub const SIFT_COLO_NOCHECKS: u32 = 2;
 pub const SIFT_COLO_SNAP_HELD: u32 = 4;
-pub use crate::f1::consts::SIFT_COLO_NOACL;
-pub use crate::f1::consts::SIFT_COLO_POINTS;
+pub use crate::f1::consts::{SIFT_COLO_NOACL, SIFT_COLO_POINTS};
 pub const SIFT_COLO_POINT_TIDS: u32 = 32;
 pub use crate::f1::consts::SIFT_COLO_POINT_ROWS;
 pub const SIFT_COLO_POINT_LAZY: u32 = 128;
 pub const SIFT_COLO_SCOPE: u32 = 256;
 
-pub const MEM_ID_FLAG: u64 = 1u64 << 63;
 pub const INL_ID_FLAG: u64 = 1u64 << 62;
 pub const COL_TEST_CACHE: usize = 16;
 pub const SIFT_GORD_PIN_MAX: usize = 16;
-pub use crate::f1::consts::SIFT_SUPER_MAX_FAN;
-pub use crate::f1::consts::SIFT_SUPER_MIN_FAN;
+pub use crate::f1::consts::{SIFT_SUPER_MAX_FAN, SIFT_SUPER_MIN_FAN};
 pub use crate::table::col::gorder_read::SIFT_CGORD_ROWS;
 pub const SIFT_BLK_PAGES: usize = 16;
-pub const SIFT_CKEYED_BATCH: usize = 64;
+pub(crate) use crate::f1::core::unit::SIFT_CKEYED_BATCH;
 
 pub const SIFT_CPOINT_MAX_KEYS: c_int = 65536;
 pub const SIFT_CPOINT_MIN_KEYS: c_int = 64;
 pub const SIFT_CPOINT_MAX_RANGE: u64 = 64;
-pub const SIFT_CPOINT_DENSE_ROWS: f64 = 4096.0;
-pub const SIFT_CPOINT_DENSE_SHARE: f64 = 64.0;
+pub use crate::f1::abi::bm::{SIFT_CPOINT_DENSE_ROWS, SIFT_CPOINT_DENSE_SHARE};
 pub const SIFT_CPOINT_UNIT_KEYS: u64 = 16;
 pub const SIFT_CPOINT_CHUNK_MIN: u32 = 65;
-pub use crate::f1::consts::SIFT_CPOINT_TID_MAXOFF;
+pub(crate) use crate::f1::consts::SIFT_CPOINT_TID_MAXOFF;
 pub const SIFT_CORDER_MAX_ROWS: u32 = 16384;
 pub const SIFT_CORDER_MAX_KEYS: u32 = 512;
 pub const SIFT_CWBUF_LOOKUP_MAX: c_int = 65536;
 pub use crate::f1::consts::SIFT_CUNIT_UNKNOWN;
 
-pub use crate::f1::consts::SIFT_CT_ISNULL;
-pub use crate::f1::consts::SIFT_CT_LUT;
-pub use crate::f1::consts::SIFT_CT_NONE;
-pub use crate::f1::consts::SIFT_CT_NONNULL;
-pub use crate::f1::consts::SIFT_CT_NRANGE;
-pub use crate::f1::consts::SIFT_CT_NSET;
-pub use crate::f1::consts::SIFT_CT_RANGE;
-pub use crate::f1::consts::SIFT_CT_SET;
+pub use crate::f1::consts::{
+    SIFT_CT_ISNULL, SIFT_CT_LUT, SIFT_CT_NONE, SIFT_CT_NONNULL, SIFT_CT_NRANGE, SIFT_CT_NSET,
+    SIFT_CT_RANGE, SIFT_CT_SET,
+};
 
-pub use crate::abi::consts::SIFT_SEG_SCOPE;
-pub use crate::f1::consts::SIFT_COL_META_FLAG;
-pub use crate::f1::consts::SIFT_COLENC_CC;
-pub use crate::f1::consts::SIFT_COLENC_ISTR;
-pub use crate::f1::consts::SIFT_COLZ_NOSUM;
-pub use sift_abi::col::SIFT_COLOP_CONTAINS;
-pub use sift_abi::col::SIFT_COLOP_PREFIX;
-pub use sift_abi::col::SIFT_COLOP_SUFFIX;
+pub use crate::f1::consts::{
+    SIFT_COL_META_FLAG, SIFT_COLENC_CC, SIFT_COLENC_ISTR, SIFT_COLZ_NOSUM,
+};
+pub use sift_abi::col::{SIFT_COLOP_CONTAINS, SIFT_COLOP_PREFIX, SIFT_COLOP_SUFFIX};
 pub const COL_MARK_ROW_PRICE: f64 = 320.0;
 pub const COL_DV_UNIT_PRICE: f64 = 2000.0;
 pub const COL_DV_ROW_PRICE: f64 = 80.0;
@@ -475,21 +458,15 @@ pub const CS_OFF_INDEX: usize = 8;
 pub const CS_OFF_MCXT: usize = 16;
 pub const CS_OFF_ARENA: usize = 24;
 pub const CS_OFF_SCAN: usize = 32;
-pub const CS_OFF_SNAP: usize = 40;
 pub const CS_OFF_FLAGS: usize = 48;
 pub const CS_OFF_SCHEMA: usize = 56;
 pub const CS_OFF_DIR_CHECKED: usize = 64;
 pub const CS_OFF_DIR_CURRENT: usize = 68;
 pub const CS_OFF_KEYS: usize = 69;
 pub const CS_OFF_DIRBUF: usize = 152;
-pub const CS_OFF_VIS: usize = 160;
 pub const CS_OFF_VISIBILITY: usize = 320;
 pub const CS_OFF_HFLOG: usize = 360;
-pub const CS_OFF_HFMEMO: usize = 368;
-pub const CS_OFF_HFGEN: usize = 392;
-pub const CS_OFF_HFBLOCKS: usize = 400;
 pub const CS_OFF_DVOV: usize = 408;
-pub const CS_OFF_HF: usize = 416;
 pub const CS_OFF_BEGUN: usize = 420;
 pub const CS_OFF_SUPER: usize = 421;
 pub const CS_OFF_GXCX: usize = 424;
@@ -514,7 +491,6 @@ pub const CS_OFF_MEMSEQ: usize = 548;
 pub const CS_OFF_CAPMEM: usize = 552;
 pub const CS_OFF_MEM_LOADED: usize = 556;
 pub const CS_OFF_MEM_PARTIAL: usize = 557;
-pub const CS_OFF_MEM_KEYS: usize = 560;
 pub const CS_OFF_GB: usize = 584;
 pub const CS_OFF_NGB: usize = 592;
 pub const CS_OFF_GB_LEAF: usize = 596;
@@ -535,12 +511,6 @@ pub const CS_OFF_CU: usize = 920;
 const CS_AFTER_CU: usize = CS_OFF_CU + core::mem::size_of::<ColUnitC>();
 pub const CS_OFF_UNIT_SEG: usize = CS_AFTER_CU;
 pub const CS_OFF_INL_SEQ: usize = CS_AFTER_CU + 8;
-pub const CS_OFF_SIGCX: usize = CS_AFTER_CU + 16;
-pub const CS_OFF_SIG: usize = CS_AFTER_CU + 24;
-pub const CS_OFF_NSIG: usize = CS_AFTER_CU + 32;
-pub const CS_OFF_SIGSRC: usize = CS_AFTER_CU + 40;
-pub const CS_OFF_SIGTEST: usize = CS_AFTER_CU + 48;
-pub const CS_OFF_SIGZONE: usize = CS_AFTER_CU + 56;
 pub const CS_OFF_SIG_GEN: usize = CS_AFTER_CU + 64;
 pub const CS_OFF_COUNTED: usize = CS_AFTER_CU + 68;
 pub const CS_OFF_NTESTS: usize = CS_AFTER_CU + 72;
@@ -574,11 +544,7 @@ const _: () = {
     assert!(CS_SIZE == 5288);
 };
 
-// Offsets into `SiftColSegment` (712 bytes)
-pub const CSEG_OFF_DV: usize = 0;
-pub const CSEG_OFF_INDEX: usize = 8;
 pub const CSEG_OFF_ENTRY: usize = 16;
-pub const CSEG_OFF_SR: usize = 80;
 pub const CSEG_OFF_SCHEMA: usize = 304;
 pub const CSEG_OFF_NSB: usize = 312;
 pub const CSEG_OFF_SBDIR: usize = 320;

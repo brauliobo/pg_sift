@@ -81,7 +81,7 @@ use crate::table::common::SIFT_CONN_OK;
 
 #[inline]
 unsafe fn sift_conn_specs_free(specs: *mut CSiftConnSpecs) {
-    unsafe { crate::r3_f1_bm_ffi::conn::decl::sift_conn_specs_free(specs.cast()) }
+    unsafe { crate::f1::conn::decl::sift_conn_specs_free(specs.cast()) }
 }
 
 use crate::col::am::host_a::{

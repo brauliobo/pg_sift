@@ -7,34 +7,29 @@ use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::am_table_ffi::f1_runs::{
-    SiftCPaggColC, SiftCRunC, sift_crun_entries, sift_crun_head, sift_crun_matches, sift_crun_total,
-};
-use crate::am_table_ffi::f1_setsum::{SiftCSetC, sift_cset_keys};
-use crate::am_table_ffi::f1_setsum_query::{sift_cset_matches, sift_cset_open};
-use crate::f1::core::SiftCChunkC;
-use crate::f1::core::SiftCUnitViewC;
 use crate::f1::core::chunk_dec::sift_rs_cchunk_decode;
 use crate::f1::core::unit_read::{sift_cunit_parse, sift_rs_cunit_chunk, sift_rs_cunit_keys};
+use crate::f1::core::{SiftCChunkC, SiftCUnitViewC};
 use crate::f1::seg::SiftColSegmentC;
-use crate::f1::seg::seg_core_ffi::sift_rs_cseg_unit;
+use crate::f1::seg::seg_core_exports::sift_rs_cseg_unit;
 use crate::f1::seg::seg_test::{
     sift_rs_cseg_test_ktab_span, sift_rs_cseg_test_point_span, sift_rs_cseg_test_run_span,
     sift_rs_cseg_test_set_span, sift_rs_cseg_test_super_span,
 };
-use crate::f1::seg::sets_ffi::{sift_rs_cseg_run, sift_rs_cseg_run_blob, sift_rs_cseg_set};
+use crate::f1::seg::sets_exports::{sift_rs_cseg_run, sift_rs_cseg_run_blob, sift_rs_cseg_set};
 use crate::ffi_guard;
 use crate::guard::host_try;
+use crate::table::col::runs::{
+    SiftCPaggColC, SiftCRunC, sift_crun_entries, sift_crun_head, sift_crun_matches, sift_crun_total,
+};
+use crate::table::col::setsum::{SiftCSetC, sift_cset_keys};
+use crate::table::col::setsum_query::{sift_cset_matches, sift_cset_open};
 
-use crate::f1::consts::SIFT_CRUN_ORD;
-use crate::table::col::setsum::SIFT_CSET_BLOOM;
-use crate::table::col::setsum::SIFT_CSET_EXACT;
-use crate::table::col::setsum::SIFT_CSET_HDR;
-use crate::table::col::setsum::SIFT_CSET_PLIST;
-use crate::table::col::setsum::SIFT_CSET_PRES;
-const SIFT_CRUN_IDENT: u8 = 2;
-use crate::f1::consts::SIFT_COL_PAD;
-use crate::f1::consts::SIFT_CRUN_HDR;
+use crate::f1::consts::{SIFT_COL_PAD, SIFT_CRUN_HDR, SIFT_CRUN_ORD};
+use crate::table::col::runs::SIFT_CRUN_IDENT;
+use crate::table::col::setsum::{
+    SIFT_CSET_BLOOM, SIFT_CSET_EXACT, SIFT_CSET_HDR, SIFT_CSET_PLIST, SIFT_CSET_PRES,
+};
 
 /// C-ABI result counters matching `BlobDamage` in `set_damage.c`.
 #[repr(C)]
@@ -53,7 +48,7 @@ pub struct CBlobDamage {
     pub missed: i64,
 }
 
-const TEST_VALS: [u8; 6] = [0x00, 0x01, 0x02, 0x7F, 0x80, 0xFF];
+pub(crate) const TEST_VALS: [u8; 6] = [0x00, 0x01, 0x02, 0x7F, 0x80, 0xFF];
 
 /// Runs small-set damage checks for one stored unit (`seg`, `u`), updating `d`.
 /// Reads and parses unit `u` of `seg`.
@@ -360,7 +355,7 @@ pub(crate) unsafe extern "C" fn sift_rs_test_unit_run_damage(
                         if unsafe {
                             sift_crun_entries(
                                 &r2v,
-                                copy.as_ptr().add(SIFT_CRUN_HDR),
+                                copy.as_ptr().add(SIFT_CRUN_HDR as usize),
                                 0,
                                 r2v.n,
                                 ords.as_mut_ptr(),

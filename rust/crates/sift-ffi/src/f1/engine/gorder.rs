@@ -9,9 +9,6 @@ use sift_abi::ffi::CItemPointerData;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::am_table_ffi::host_helpers::host_alloc;
-use crate::f1::amscan::SiftOrdBoundC;
-use crate::f1::amscan::SiftOrdMergeC;
 use crate::f1::amscan::ord_merge::{
     sift_ordm_group, sift_ordm_short, sift_ordm_src, sift_ordm_str, sift_rs_ordm_next,
     sift_rs_ordm_open_from, sift_rs_ordm_state, sift_rs_ordm_values,
@@ -19,11 +16,13 @@ use crate::f1::amscan::ord_merge::{
 use crate::f1::amscan::ord_merge_cut_group::{
     sift_ordm_pending, sift_ordm_pending_done, sift_rs_ordm_pend_str, sift_rs_ordm_skip,
 };
+use crate::f1::amscan::{SiftOrdBoundC, SiftOrdMergeC};
 use crate::f1::engine::sift_rs_eng_walk_budget_calc;
 use crate::f1::scan::SiftColZoneTestC;
 use crate::f1::scan::prune::sift_rs_col_zone_rows;
 use crate::ffi_guard;
 use crate::guard::host_try;
+use crate::table::host_helpers::host_alloc;
 
 use crate::f1::consts::SIFT_GORD_EXACT;
 const GORD_SKIP_MIN: u64 = 2048;

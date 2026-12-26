@@ -1,5 +1,4 @@
 use super::*;
-use sift_abi::ffi::CItemPointerData;
 
 pub use crate::col::shred::host_b::sift_shred_held_int;
 
@@ -46,7 +45,7 @@ pub unsafe fn r3_a_unnest_float_int(bits: c_int, f: f64, out: *mut i64) -> bool 
 #[inline]
 pub unsafe fn r3_a_arr_img_open(a: *mut SiftArrImg, kind: u32, p: *const u8, len: u32) -> bool {
     // SAFETY: caller upholds `sift_arr_img_open` contract.
-    unsafe { crate::am_table_ffi::col_api::sift_arr_img_open(a.cast(), kind, p, len) }
+    unsafe { crate::table::col::api::sift_arr_img_open(a.cast(), kind, p, len) }
 }
 /// # Safety
 /// Caller upholds `sift_arr_img_next` pointer contracts.
@@ -58,11 +57,11 @@ pub unsafe fn r3_a_arr_img_next(
     v: *mut i64,
 ) -> c_int {
     // SAFETY: caller upholds `sift_arr_img_next` contract.
-    unsafe { crate::am_table_ffi::col_api::sift_arr_img_next(a.cast(), ep, elen, v) as c_int }
+    unsafe { crate::table::col::api::sift_arr_img_next(a.cast(), ep, elen, v) as c_int }
 }
 /// # Safety
 /// `sift_col_type_of_oid` is a pure OID classifier.
 #[inline]
 pub unsafe fn r3_a_col_type_of_oid(typid: u32) -> u8 {
-    crate::flip7_core_root::col_types::sift_col_type_of_oid(typid)
+    crate::sys::root::col::types::sift_col_type_of_oid(typid)
 }

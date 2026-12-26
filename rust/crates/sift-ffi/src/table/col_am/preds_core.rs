@@ -1,6 +1,6 @@
 //! Helper functions for `r3_tbl2_ffi::col_am_preds` (numeric, LIKE, narrowing, xtime).
 
-pub(crate) use crate::r3_f1_ws_ffi::scan::point_scope::sift_col_wbuf_lookup_ok;
+pub(crate) use crate::f1::scan::point_scope::sift_col_wbuf_lookup_ok;
 pub(crate) use crate::shred::sift_like_parse;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
@@ -26,8 +26,7 @@ use sift_col_api::ColType;
 
 use crate::f2_part_l0_ffi::zone_verdict::{SiftColDef, SiftColPred, SiftColValUnion, SiftColValue};
 use crate::guard::host_try;
-use crate::table::common::SK_SEARCHARRAY;
-use crate::table::common::pg_alloc_in;
+use crate::table::common::{SK_SEARCHARRAY, pg_alloc_in};
 
 pub(crate) const SIFT_LIKE_CONTAINS: u32 = 1;
 pub(crate) const SIFT_LIKE_EQUAL: u32 = 4;

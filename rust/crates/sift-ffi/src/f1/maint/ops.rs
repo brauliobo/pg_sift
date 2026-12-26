@@ -9,8 +9,8 @@ use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_col_am::range::SiftBound;
 use sift_host::SiftError;
 
-use crate::am_table_ffi::col_api::SiftColSchema;
-use crate::am_table_ffi::f1_gorder::StringInfoDataC;
+use crate::bm25::SiftSegEntry;
+use crate::col::pg_prim::{CpgCall, sift_cpg_mcxt_switch, sift_host_pg_mcxt_delete};
 use crate::f1::maint::dv_net_orch::{
     sift_rs_dv_rekey_plan, sift_rs_dv_settle_fold_rec, sift_rs_dv_settle_rec_keys,
     sift_rs_dv_settle_rec_live, sift_rs_maint_net_refresh_scan,
@@ -22,11 +22,7 @@ use crate::f1::maint::sql_worker::{
     build_merge_impl, col_stats_impl, maint_sql_impl, promote_next_impl, roots_verify_impl,
     track_step_impl, worker_main_impl, worker_step_impl,
 };
-use crate::f1::pagg::types::SiftCPaggSpecC;
-use crate::f1::seg::SiftColSegmentC;
-use crate::flip1_bm25::SiftSegEntry;
 use crate::guard::host_try;
-use crate::r3_col_ffi::pg_prim::{CpgCall, sift_cpg_mcxt_switch, sift_host_pg_mcxt_delete};
 
 static ADOPT_TRIED_INDEX: AtomicU32 = AtomicU32::new(0);
 static ADOPT_TRIED_VER: AtomicU64 = AtomicU64::new(0);
@@ -549,4 +545,4 @@ pub unsafe extern "C" fn sift_rs_scope_stamp_concurrent(
     })
 }
 
-use crate::r3_col_ffi::pg_prim::sift_cpg_mcxt_switch as sift_cpg_mnt_mcxt_switch_cb;
+use crate::col::pg_prim::sift_cpg_mcxt_switch as sift_cpg_mnt_mcxt_switch_cb;

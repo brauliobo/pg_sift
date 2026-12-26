@@ -9,7 +9,10 @@ use std::ffi::CString;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
-use crate::am_table_ffi::col_api::SiftColSchema;
+use crate::col::pg_prim::{
+    CpgCall, sift_cpg_index_close, sift_cpg_index_open, sift_cpg_mcxt_current, sift_cpg_palloc,
+    sift_cpg_table_close,
+};
 use crate::f1::conn::keys_probe::sift_conn_keys_sort_unique;
 use crate::f1::conn::pg_ops::{
     SiftConnProbeC, SiftConnProbeScanC, conn_probe_begin_on_rs, conn_probe_close_rs,
@@ -20,10 +23,7 @@ use crate::f1::leaf::leaf_b1::b1_q;
 use crate::f1::leaf::leaf_b2::{b2_op, b2_q, pg_sqlstate};
 use crate::f1::leaf::leaf_b3::{b3_op, b3_q};
 use crate::f1::scan::point_scope::sift_scope_pairs_distinct;
-use crate::r3_col_ffi::pg_prim::{
-    CpgCall, sift_cpg_index_close, sift_cpg_index_open, sift_cpg_mcxt_current, sift_cpg_palloc,
-    sift_cpg_table_close,
-};
+use crate::table::col::api::SiftColSchema;
 use sift_abi::ffi::CSiftScopePair;
 
 use crate::abi::consts::{ACCESS_SHARE_LOCK, NO_LOCK, SIFT_COL_MAX_COLS};
@@ -150,7 +150,7 @@ unsafe fn sc_pairs_of_keys(ps: &mut PairScanRs, err: *mut SiftErrBuf) -> SiftSta
     if use_probe {
         let cur_cx = unsafe { sift_cpg_mcxt_current() };
         let mut p: *mut SiftConnProbeC = ptr::null_mut();
-        let st = unsafe {
+        crate::try_status!(unsafe {
             conn_probe_begin_on_rs(
                 cur_cx.cast(),
                 ps.rel,
@@ -160,10 +160,7 @@ unsafe fn sc_pairs_of_keys(ps: &mut PairScanRs, err: *mut SiftErrBuf) -> SiftSta
                 &mut p,
                 err,
             )
-        };
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        });
         if !ps.km.is_null() {
             unsafe { conn_probe_codec_rs(p, ps.km, err) };
         }
@@ -208,7 +205,7 @@ unsafe fn sc_pairs_of_keys(ps: &mut PairScanRs, err: *mut SiftErrBuf) -> SiftSta
             return cst;
         }
     } else {
-        let st = unsafe {
+        crate::try_status!(unsafe {
             conn_scan_pairs_rs(
                 ps.rel,
                 ps.btree,
@@ -221,10 +218,7 @@ unsafe fn sc_pairs_of_keys(ps: &mut PairScanRs, err: *mut SiftErrBuf) -> SiftSta
                 (ps as *mut PairScanRs).cast(),
                 err,
             )
-        };
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        });
     }
     let n = ps.out.len() as c_int;
     if n > 0 {
@@ -314,7 +308,7 @@ unsafe fn sc_key_pairs(
     let sp = sc.u[0] as usize as *const SiftScopeSpecsC;
     let ord = unsafe { sc_ord(sp, kn) };
     if ord < 0 {
-        let (_, mut rq) = crate::f1_cpg_q!(b2_q, 21, p[0] = idx);
+        let (_, rq) = crate::f1_cpg_q!(b2_q, 21, p[0] = idx);
         let rname = unsafe { CStr::from_ptr(rq.p[1].cast()) }.to_string_lossy();
         let kname = unsafe { CStr::from_ptr(kn) }.to_string_lossy();
         let msg =
@@ -440,14 +434,14 @@ pub(crate) unsafe fn r3_c_scope_columns_try(
     let sc = crate::f1_cpg_try!(b3_op, 95, err, i[0] = 9, p[0] = index);
     let sp = sc.u[0] as usize as *const SiftScopeSpecsC;
     let scope = unsafe { sc_ord(sp, key_name) };
-    let (_, mut nq) = crate::f1_cpg_q!(b1_q, 5, p[0] = index, i[0] = 0);
+    let (_, nq) = crate::f1_cpg_q!(b1_q, 5, p[0] = index, i[0] = 0);
     let natts = nq.i[2] as c_int;
     let rc = crate::f1_cpg_try!(b2_op, 117, err, p[0] = index, b[0] = false);
     let schema = rc.p[1].cast::<SiftColSchema>();
     let scope_cols = rc.u[0] as usize as *const [bool; SIFT_COL_MAX_COLS];
     let ncols = unsafe { (*schema).ncols.max(0) as usize };
     let cols = unsafe { (*schema).cols };
-    let mut k = 0 as c_int;
+    let mut k = 0;
     if scope >= 0 {
         let row = unsafe { &*scope_cols.add(scope as usize) };
         for a in 1..=natts {
@@ -489,10 +483,7 @@ pub(crate) unsafe fn r3_c_scope_groups_try(
         unsafe { core::slice::from_raw_parts(keys, nkeys as usize) }
     };
     let mut g = PairScanRs::new(snap, ks, !keys.is_null());
-    let st = unsafe { sc_hop(heap, index, spec, 1, &mut g, km, ptr::null_mut(), err) };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    crate::try_status!(unsafe { sc_hop(heap, index, spec, 1, &mut g, km, ptr::null_mut(), err) });
     let st = unsafe { sc_pairs_of_keys(&mut g, err) };
     unsafe { sift_cpg_table_close(g.rel, NO_LOCK) };
     if st != SiftStatus::Ok {
@@ -553,7 +544,7 @@ pub(crate) unsafe fn r3_c_scope_key_pairs_try(
     let cnt = pairs.len();
     let mut raw = ptr::null_mut();
     if cnt > 0 {
-        let st = unsafe {
+        crate::try_status!(unsafe {
             sift_cpg_palloc(
                 ptr::null_mut(),
                 cnt * size_of::<CSiftScopePair>(),
@@ -561,10 +552,7 @@ pub(crate) unsafe fn r3_c_scope_key_pairs_try(
                 &mut raw,
                 err,
             )
-        };
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        });
         unsafe { ptr::copy_nonoverlapping(pairs.as_ptr(), raw.cast::<CSiftScopePair>(), cnt) };
     }
     unsafe {

@@ -46,8 +46,7 @@ use crate::bm25::pg_a::unique::UniqueBuilder;
 use crate::bm25::pg_a::{pg_call, pg_ereport, status_from_err, with_mcxt};
 use crate::bm25::pg_build_plan::SiftBuildParLayoutC;
 use crate::bm25::seg_abi::CSiftScoreRef;
-use crate::bm25_engine::SiftAnalyzerConfig;
-use crate::flip1_bm25::SiftSegEntry;
+use crate::bm25::{SiftAnalyzerConfig, SiftSegEntry};
 use crate::guard::{host_try, opt_slice};
 
 use crate::abi::consts::SIFT_BUDGET_MAINT_MEM;

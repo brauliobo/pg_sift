@@ -7,9 +7,10 @@ use core::ptr;
 
 use sift_shm::RelFileLocator;
 
-use crate::r3_tbl2_ffi::{rs_out, rs_void, tbl_chain_cache, tbl_gcache, tbl_gcache_fb, tbl_mvcc};
 use crate::table::cd::xlog::CSiftColDeltaAnchor;
+use crate::table::common::{rs_out, rs_void};
 use crate::table::f2::gcache::CStrCell;
+use crate::table::f2::{chain_cache, gcache, gcache_fb, mvcc};
 
 use crate::table::pg_leaf::mvcc::vis_rel as sift_pg_tbl_vis_rel;
 
@@ -26,7 +27,7 @@ pub unsafe extern "C" fn sift_tbl_f2_vis_begin(
     snap: *mut c_void,
 ) {
     // SAFETY: initializes `SiftTblVis`.
-    unsafe { tbl_mvcc::sift_rs_tbl_f2_vis_begin(v, rel, snap) }
+    unsafe { mvcc::sift_rs_tbl_f2_vis_begin(v, rel, snap) }
 }
 
 /// Direct C-ABI entrypoint `sift_tbl_f2_delta_visible`.
@@ -36,7 +37,7 @@ pub unsafe extern "C" fn sift_tbl_f2_vis_begin(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_f2_delta_visible(v: *mut c_void, xmin: u32, cid: u32) -> bool {
     // SAFETY: checks delta visibility against `v`.
-    unsafe { tbl_mvcc::sift_rs_tbl_f2_delta_visible(v, xmin, cid) }
+    unsafe { mvcc::sift_rs_tbl_f2_delta_visible(v, xmin, cid) }
 }
 
 /// Direct C-ABI entrypoint `sift_tbl_f2_pending_index_head`.
@@ -53,7 +54,7 @@ pub unsafe extern "C" fn sift_tbl_f2_pending_index_head(
     // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
         rs_out(rel, ptr::null_mut(), |out, eb| {
-            tbl_mvcc::sift_rs_tbl_f2_pending_index_head(rel, part_id, pd_head, snap, out, eb)
+            mvcc::sift_rs_tbl_f2_pending_index_head(rel, part_id, pd_head, snap, out, eb)
         })
     }
 }
@@ -72,7 +73,7 @@ pub unsafe extern "C" fn sift_tbl_f2_pending_dead(
     unsafe {
         let rel = sift_pg_tbl_vis_rel(v);
         rs_out(rel, false, |out, eb| {
-            tbl_mvcc::sift_rs_tbl_f2_pending_dead(v, entry, tid, out, eb)
+            mvcc::sift_rs_tbl_f2_pending_dead(v, entry, tid, out, eb)
         })
     }
 }
@@ -92,7 +93,7 @@ pub unsafe extern "C" fn sift_tbl_f2_vis_row(
     unsafe {
         let rel = sift_pg_tbl_vis_rel(v);
         rs_out(rel, false, |out, eb| {
-            tbl_mvcc::sift_rs_tbl_f2_vis_row(v, gb, row, pdel, out, eb)
+            mvcc::sift_rs_tbl_f2_vis_row(v, gb, row, pdel, out, eb)
         })
     }
 }
@@ -112,7 +113,7 @@ pub unsafe extern "C" fn sift_tbl_f2_vis_point(
     unsafe {
         let rel = sift_pg_tbl_vis_rel(v);
         rs_out(rel, false, |out, eb| {
-            tbl_mvcc::sift_rs_tbl_f2_vis_point(v, gb, row, entry, out, eb)
+            mvcc::sift_rs_tbl_f2_vis_point(v, gb, row, entry, out, eb)
         })
     }
 }
@@ -131,7 +132,7 @@ pub unsafe extern "C" fn sift_tbl_f2_vis_inserts(
     unsafe {
         let rel = sift_pg_tbl_vis_rel(v);
         rs_out(rel, 0u16, |out, eb| {
-            tbl_mvcc::sift_rs_tbl_f2_vis_inserts(v, gb, sel, out, eb)
+            mvcc::sift_rs_tbl_f2_vis_inserts(v, gb, sel, out, eb)
         })
     }
 }
@@ -143,7 +144,7 @@ pub unsafe extern "C" fn sift_tbl_f2_vis_inserts(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_f2_vis_failed_inserts(gb: *const c_void, sel: *const u64) -> u16 {
     // SAFETY: forwards to infallible Rust counter.
-    unsafe { tbl_mvcc::sift_rs_tbl_f2_vis_failed_inserts(gb, sel) }
+    unsafe { mvcc::sift_rs_tbl_f2_vis_failed_inserts(gb, sel) }
 }
 
 /// Direct C-ABI entrypoint `sift_tbl_f2_vis_deletes`.
@@ -161,7 +162,7 @@ pub unsafe extern "C" fn sift_tbl_f2_vis_deletes(
     unsafe {
         let rel = sift_pg_tbl_vis_rel(v);
         rs_out(rel, 0u16, |out, eb| {
-            tbl_mvcc::sift_rs_tbl_f2_vis_deletes(v, gb, pdel, sel, out, eb)
+            mvcc::sift_rs_tbl_f2_vis_deletes(v, gb, pdel, sel, out, eb)
         })
     }
 }
@@ -181,7 +182,7 @@ pub unsafe extern "C" fn sift_tbl_f2_vis_granule(
     unsafe {
         let rel = sift_pg_tbl_vis_rel(v);
         rs_out(rel, 0u16, |out, eb| {
-            tbl_mvcc::sift_rs_tbl_f2_vis_granule(v, gb, pdel, sel, out, eb)
+            mvcc::sift_rs_tbl_f2_vis_granule(v, gb, pdel, sel, out, eb)
         })
     }
 }
@@ -205,7 +206,7 @@ pub unsafe extern "C" fn sift_tbl_f2_vis_scan_dirty_row(
     unsafe {
         let rel = sift_pg_tbl_vis_rel(v);
         rs_out(rel, false, |out, eb| {
-            tbl_mvcc::sift_rs_tbl_f2_vis_scan_dirty_row(
+            mvcc::sift_rs_tbl_f2_vis_scan_dirty_row(
                 v,
                 rel,
                 store,
@@ -229,11 +230,7 @@ pub unsafe extern "C" fn sift_tbl_f2_vis_scan_dirty_row(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_f2_predicate_scan(rel: *mut c_void, snap: *mut c_void) {
     // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
-    unsafe {
-        rs_void(rel, |eb| {
-            tbl_mvcc::sift_rs_tbl_f2_predicate_scan(rel, snap, eb)
-        })
-    }
+    unsafe { rs_void(rel, |eb| mvcc::sift_rs_tbl_f2_predicate_scan(rel, snap, eb)) }
 }
 
 /// Direct C-ABI entrypoint `sift_tbl_f2_predicate_point`.
@@ -249,7 +246,7 @@ pub unsafe extern "C" fn sift_tbl_f2_predicate_point(
     // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
         rs_void(rel, |eb| {
-            tbl_mvcc::sift_rs_tbl_f2_predicate_point(rel, tid, snap, eb)
+            mvcc::sift_rs_tbl_f2_predicate_point(rel, tid, snap, eb)
         })
     }
 }
@@ -261,7 +258,7 @@ pub unsafe extern "C" fn sift_tbl_f2_predicate_point(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_f2_conflict_in(rel: *mut c_void, tid: u64) {
     // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
-    unsafe { rs_void(rel, |eb| tbl_mvcc::sift_rs_tbl_f2_conflict_in(rel, tid, eb)) }
+    unsafe { rs_void(rel, |eb| mvcc::sift_rs_tbl_f2_conflict_in(rel, tid, eb)) }
 }
 
 /// Direct C-ABI entrypoint `sift_tbl_f2_filter_page`.
@@ -280,7 +277,7 @@ pub unsafe extern "C" fn sift_tbl_f2_filter_page(
     unsafe {
         let rel = sift_pg_tbl_vis_rel(vis);
         rs_void(rel, |eb| {
-            tbl_mvcc::sift_rs_tbl_f2_filter_page(vis, vblock, offmask, pdel, cx, eb)
+            mvcc::sift_rs_tbl_f2_filter_page(vis, vblock, offmask, pdel, cx, eb)
         })
     }
 }
@@ -304,7 +301,7 @@ pub unsafe extern "C" fn sift_tbl_f2_locate_visible(
     // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
         rs_out(rel, false, |out, eb| {
-            tbl_mvcc::sift_rs_tbl_f2_locate_visible(
+            mvcc::sift_rs_tbl_f2_locate_visible(
                 rel,
                 store,
                 tid,
@@ -334,7 +331,7 @@ pub unsafe extern "C" fn sift_tbl_f2_tuple_satisfies_snapshot(
     // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
         rs_out(rel, false, |out, eb| {
-            tbl_mvcc::sift_rs_tbl_f2_tuple_satisfies_snapshot(rel, slot, snap, out, eb)
+            mvcc::sift_rs_tbl_f2_tuple_satisfies_snapshot(rel, slot, snap, out, eb)
         })
     }
 }
@@ -355,7 +352,7 @@ pub unsafe extern "C" fn sift_pend_del_log(
     // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
         rs_out(rel, ptr::null(), |out, eb| {
-            tbl_chain_cache::sift_rs_pend_del_log(rel, entry, captured_version, epoch, out, eb)
+            chain_cache::sift_rs_pend_del_log(rel, entry, captured_version, epoch, out, eb)
         })
     }
 }
@@ -373,7 +370,7 @@ pub unsafe extern "C" fn sift_col_delta_log_fits(
     // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
         rs_out(rel, false, |out, eb| {
-            tbl_chain_cache::sift_rs_col_delta_log_fits(rel, entry, anchor, out, eb)
+            chain_cache::sift_rs_col_delta_log_fits(rel, entry, anchor, out, eb)
         })
     }
 }
@@ -382,7 +379,6 @@ pub unsafe extern "C" fn sift_col_delta_log_fits(
 ///
 /// # Safety
 /// `rel`, `entry`, and `tv` must be valid pointers.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_delta_log(
     rel: *mut c_void,
     entry: *const c_void,
@@ -392,7 +388,7 @@ pub unsafe extern "C" fn sift_col_delta_log(
     // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
         rs_out(rel, ptr::null(), |out, eb| {
-            tbl_chain_cache::sift_rs_col_delta_log(rel, entry, tv, appends, out, eb)
+            chain_cache::sift_rs_col_delta_log(rel, entry, tv, appends, out, eb)
         })
     }
 }
@@ -411,7 +407,7 @@ pub unsafe extern "C" fn sift_f2_gcache_has(
     g: u32,
 ) -> bool {
     // SAFETY: forwards to infallible Rust cache probe.
-    unsafe { tbl_gcache::sift_rs_f2_gcache_has(rel, store, pin, g) }
+    unsafe { gcache::sift_rs_f2_gcache_has(rel, store, pin, g) }
 }
 
 /// Direct C-ABI entrypoint `sift_f2_gcache_get`.
@@ -428,7 +424,7 @@ pub unsafe extern "C" fn sift_f2_gcache_get(
     // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
         rs_out(rel, ptr::null_mut(), |out, eb| {
-            tbl_gcache::sift_rs_f2_gcache_get(rel, store, pin, g, out, eb)
+            gcache::sift_rs_f2_gcache_get(rel, store, pin, g, out, eb)
         })
     }
 }
@@ -436,7 +432,7 @@ pub unsafe extern "C" fn sift_f2_gcache_get(
 /// Direct C-ABI entrypoint `sift_f2_gcache_frame_new`.
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_f2_gcache_frame_new(cx: *mut c_void) -> *mut c_void {
-    tbl_gcache_fb::sift_rs_f2_gcache_frame_new(cx)
+    gcache_fb::sift_rs_f2_gcache_frame_new(cx)
 }
 
 /// Direct C-ABI entrypoint `sift_f2_gcache_frame_free`.
@@ -446,7 +442,7 @@ pub extern "C" fn sift_f2_gcache_frame_new(cx: *mut c_void) -> *mut c_void {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_gcache_frame_free(f: *mut c_void) {
     // SAFETY: forwards to infallible Rust cleanup.
-    unsafe { tbl_gcache_fb::sift_rs_f2_gcache_frame_free(f) }
+    unsafe { gcache_fb::sift_rs_f2_gcache_frame_free(f) }
 }
 
 /// Direct C-ABI entrypoint `sift_f2_gcache_cell_str`.
@@ -465,7 +461,7 @@ pub unsafe extern "C" fn sift_f2_gcache_cell_str(
     // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
         rs_out(rel, false, |out, eb| {
-            tbl_gcache_fb::sift_rs_f2_gcache_cell_str(rel, gb, phys, row, keep, cell, out, eb)
+            gcache_fb::sift_rs_f2_gcache_cell_str(rel, gb, phys, row, keep, cell, out, eb)
         })
     }
 }
@@ -486,7 +482,7 @@ pub unsafe extern "C" fn sift_f2_gcache_cell_f8(
     // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
         rs_out(rel, false, |out, eb| {
-            tbl_gcache_fb::sift_rs_f2_gcache_cell_f8(rel, gb, phys, row, keep, val, out, eb)
+            gcache_fb::sift_rs_f2_gcache_cell_f8(rel, gb, phys, row, keep, val, out, eb)
         })
     }
 }
@@ -504,7 +500,7 @@ pub unsafe extern "C" fn sift_f2_gcache_row_pack_block(
     // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
         rs_out(rel, ptr::null(), |out, eb| {
-            tbl_gcache_fb::sift_rs_f2_gcache_row_pack_block(rel, pin, blk, out, eb)
+            gcache_fb::sift_rs_f2_gcache_row_pack_block(rel, pin, blk, out, eb)
         })
     }
 }
@@ -516,7 +512,7 @@ pub unsafe extern "C" fn sift_f2_gcache_row_pack_block(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_gcache_forget(loc: *const RelFileLocator) {
     // SAFETY: forwards to infallible Rust eviction.
-    unsafe { tbl_gcache_fb::sift_rs_f2_gcache_forget(loc) }
+    unsafe { gcache_fb::sift_rs_f2_gcache_forget(loc) }
 }
 
 /// Direct C-ABI entrypoint `sift_f2_locate_cached_read`.
@@ -533,7 +529,7 @@ pub unsafe extern "C" fn sift_f2_locate_cached_read(
     // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
         rs_out(rel, false, |out, eb| {
-            tbl_gcache_fb::sift_rs_f2_locate_cached_read(rel, store, tid, loc, out, eb)
+            gcache_fb::sift_rs_f2_locate_cached_read(rel, store, tid, loc, out, eb)
         })
     }
 }

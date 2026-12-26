@@ -5,8 +5,8 @@ use core::ffi::{c_char, c_int, c_void};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
+use crate::bm25::{SIFT_CT_AUTO, SiftTermInfo};
 use crate::bm25_simd::SiftGrp;
-use crate::flip1_bm25::{SIFT_CT_AUTO, SiftTermInfo};
 
 use super::*;
 
@@ -40,7 +40,7 @@ pub unsafe fn r3_seg_chunk_encode(
 ) -> SiftStatus {
     // SAFETY: direct Rust chunk encoder.
     unsafe {
-        *out_len = crate::flip1_bm25::chunk::sift_chunk_encode(pm, om, SIFT_CT_AUTO, out_buf) as u32
+        *out_len = crate::bm25::chunk::sift_chunk_encode(pm, om, SIFT_CT_AUTO, out_buf) as u32
     };
     SiftStatus::Ok
 }
@@ -61,13 +61,12 @@ pub unsafe fn r3_seg_chunk_inspect(
     let all = [u64::MAX; 4];
     // SAFETY: direct Rust chunk inspection.
     unsafe {
-        *out_count = crate::flip1_bm25::chunk::sift_chunk_count(chunk);
-        *out_bad = crate::flip1_bm25::chunk::sift_chunk_check(chunk, chunk_len);
+        *out_count = crate::bm25::chunk::sift_chunk_count(chunk);
+        *out_bad = crate::bm25::chunk::sift_chunk_check(chunk, chunk_len);
         if (*out_bad).is_null() {
-            crate::flip1_bm25::chunk::sift_chunk_pagemask(chunk, pm_out);
-            *out_np =
-                crate::flip1_bm25::chunk::sift_chunk_offsets(chunk, all.as_ptr(), om_out) as c_int;
-            *out_width = crate::flip1_bm25::chunk::sift_chunk_width(chunk) as c_int;
+            crate::bm25::chunk::sift_chunk_pagemask(chunk, pm_out);
+            *out_np = crate::bm25::chunk::sift_chunk_offsets(chunk, all.as_ptr(), om_out) as c_int;
+            *out_width = crate::bm25::chunk::sift_chunk_width(chunk) as c_int;
         }
     }
     SiftStatus::Ok
@@ -85,21 +84,21 @@ pub unsafe fn r3_seg_postw_open(
 ) -> SiftStatus {
     // SAFETY: direct Rust posting writer creation.
     unsafe {
-        let pw = crate::flip1_bm25::postw_api::sift_postw_begin(sw, rf.cast(), mcxt);
+        let pw = crate::bm25::postw_api::sift_postw_begin(sw, rf.cast(), mcxt);
         if spool_bytes != 0 {
-            crate::flip1_bm25::postw_api::sift_postw_spool(pw, spool_bytes);
+            crate::bm25::postw_api::sift_postw_spool(pw, spool_bytes);
         }
         if fmt >= SIFT_SEGFMT_PACKED {
-            crate::flip1_bm25::postw_api::sift_postw_pack(pw);
+            crate::bm25::postw_api::sift_postw_pack(pw);
         }
         if fmt >= SIFT_SEGFMT_POSBLK {
-            crate::flip1_bm25::postw_api::sift_postw_posblk(pw);
+            crate::bm25::postw_api::sift_postw_posblk(pw);
         }
         if fmt >= SIFT_SEGFMT_F21 {
-            crate::flip1_bm25::postw_api::sift_postw_f21(pw);
+            crate::bm25::postw_api::sift_postw_f21(pw);
         }
         if fmt >= SIFT_SEGFMT_FMT11 {
-            crate::flip1_bm25::postw_api::sift_postw_fmt11(pw);
+            crate::bm25::postw_api::sift_postw_fmt11(pw);
         }
         *out_pw = pw.cast();
     }
@@ -113,7 +112,7 @@ pub unsafe fn r3_seg_postw_end_term(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: direct Rust posting writer end_term.
-    unsafe { crate::flip1_bm25::postw_api::postw_end_term_status(pw.cast(), info, err) }
+    unsafe { crate::bm25::postw_api::postw_end_term_status(pw.cast(), info, err) }
 }
 
 #[inline]
@@ -135,7 +134,7 @@ pub unsafe fn r3_seg_postw_emit_term(
     let mut wrap = Wrap { cb, arg };
     // SAFETY: `wrap` lives for the duration of `postw_emit_term_status`.
     unsafe {
-        crate::flip1_bm25::postw_api::postw_emit_term_status(
+        crate::bm25::postw_api::postw_emit_term_status(
             pw.cast(),
             Some(tramp),
             (&raw mut wrap).cast(),
@@ -157,10 +156,10 @@ pub unsafe fn r3_seg_dictw_begin(
     out_dw: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut dw: *mut crate::flip1_bm25::dict_api::CSiftDictWriter = core::ptr::null_mut();
+    let mut dw: *mut crate::bm25::dict_api::CSiftDictWriter = core::ptr::null_mut();
     // SAFETY: direct Rust dict writer creation.
     unsafe {
-        let st = crate::flip1_bm25::dict_api::dict_writer_begin_status(
+        crate::try_status!(crate::bm25::dict_api::dict_writer_begin_status(
             sw,
             packed,
             posblk,
@@ -169,12 +168,9 @@ pub unsafe fn r3_seg_dictw_begin(
             arena,
             &mut dw,
             err,
-        );
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        ));
         if external_fst {
-            crate::flip1_bm25::dict_api::sift_dict_writer_external_fst(dw);
+            crate::bm25::dict_api::sift_dict_writer_external_fst(dw);
         }
         *out_dw = dw.cast();
     }
@@ -190,7 +186,7 @@ pub unsafe fn r3_seg_dictw_add(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: direct Rust dict writer add.
-    unsafe { crate::flip1_bm25::dict_api::dict_add_status(dw.cast(), term.cast(), len, info, err) }
+    unsafe { crate::bm25::dict_api::dict_add_status(dw.cast(), term.cast(), len, info, err) }
 }
 
 #[inline]
@@ -201,14 +197,14 @@ pub unsafe fn r3_seg_dictw_adopt_fst(
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: direct Rust dict writer adopt_fst.
-    unsafe { crate::flip1_bm25::dict_api::sift_dict_writer_adopt_fst(dw.cast(), sp, estimate) };
+    unsafe { crate::bm25::dict_api::sift_dict_writer_adopt_fst(dw.cast(), sp, estimate) };
     SiftStatus::Ok
 }
 
 #[inline]
 pub unsafe fn r3_seg_dictw_nslots(dw: *const c_void) -> u32 {
     // SAFETY: direct Rust dict writer nslots.
-    unsafe { crate::flip1_bm25::dict_api::sift_dict_writer_nslots(dw.cast()) }
+    unsafe { crate::bm25::dict_api::sift_dict_writer_nslots(dw.cast()) }
 }
 
 #[inline]
@@ -218,7 +214,7 @@ pub unsafe fn r3_seg_dictw_finish(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: direct Rust dict writer finish.
-    unsafe { crate::flip1_bm25::dict_api::dict_writer_finish_status(dw.cast(), hdr, err) }
+    unsafe { crate::bm25::dict_api::dict_writer_finish_status(dw.cast(), hdr, err) }
 }
 
 #[inline]
@@ -233,19 +229,17 @@ pub unsafe fn r3_seg_dict_open(
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut d: *mut crate::flip1_bm25::dict_api::CSiftDict = core::ptr::null_mut();
+    let mut d: *mut crate::bm25::dict_api::CSiftDict = core::ptr::null_mut();
     // SAFETY: direct Rust dict open.
     unsafe {
-        let st =
-            crate::flip1_bm25::dict_read_api::dict_open_status(sr, hdr, f21, mcxt, &mut d, err);
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        crate::try_status!(crate::bm25::dict_read_api::dict_open_status(
+            sr, hdr, f21, mcxt, &mut d, err
+        ));
         if fmt11 {
-            crate::flip1_bm25::dict_read_api::sift_dict_set_fmt11(d);
+            crate::bm25::dict_read_api::sift_dict_set_fmt11(d);
         }
         if track_slots {
-            crate::flip1_bm25::dict_read_api::sift_dict_track_slots(d);
+            crate::bm25::dict_read_api::sift_dict_track_slots(d);
         }
         *out = d.cast();
     }
@@ -263,7 +257,7 @@ pub unsafe fn r3_seg_dict_lookup(
 ) -> SiftStatus {
     // SAFETY: direct Rust dict lookup.
     unsafe {
-        crate::flip1_bm25::dict_read_api::dict_lookup_status(
+        crate::bm25::dict_read_api::dict_lookup_status(
             dict.cast(),
             term.cast(),
             len,
@@ -284,7 +278,7 @@ pub unsafe fn r3_seg_dict_scan(
     let mut wrap = crate::bm25::host::DictVisitU8Wrap { cb, arg };
     // SAFETY: direct Rust dict scan.
     unsafe {
-        crate::flip1_bm25::dict_read_api::sift_dict_scan(
+        crate::bm25::dict_read_api::sift_dict_scan(
             dict.cast(),
             core::ptr::null(),
             0,
@@ -306,10 +300,10 @@ pub unsafe fn r3_seg_dict_iter_new(
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut it: *mut crate::flip1_bm25::dict_api::CSiftDictIter = core::ptr::null_mut();
+    let mut it: *mut crate::bm25::dict_api::CSiftDictIter = core::ptr::null_mut();
     // SAFETY: direct Rust dict iter open.
     unsafe {
-        let st = crate::flip1_bm25::dict_read_api::dict_iter_open_status(
+        let st = crate::bm25::dict_read_api::dict_iter_open_status(
             dict.cast(),
             lo.cast(),
             lolen,
@@ -335,7 +329,7 @@ pub unsafe fn r3_seg_dict_iter_next(
 ) -> SiftStatus {
     // SAFETY: direct Rust dict iter next.
     unsafe {
-        crate::flip1_bm25::dict_read_api::dict_iter_next_skipping_status(
+        crate::bm25::dict_read_api::dict_iter_next_skipping_status(
             it.cast(),
             core::ptr::null(),
             0,
@@ -357,7 +351,7 @@ pub unsafe fn r3_seg_refresh_bounds(
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: direct Rust refresh_bounds.
-    unsafe { crate::flip1_bm25::livebounds_api::sift_seg_refresh_bounds(seg, rf) };
+    unsafe { crate::bm25::livebounds_api::sift_seg_refresh_bounds(seg, rf) };
     SiftStatus::Ok
 }
 
@@ -376,9 +370,8 @@ pub unsafe fn r3_seg_doc_field_dl(
 ) -> SiftStatus {
     // SAFETY: direct Rust doc_field_dl.
     unsafe {
-        *out = crate::flip1_bm25::fielddl_api::sift_seg_doc_field_dl(
-            seg, dc, page, off, legacy, nf, field,
-        )
+        *out =
+            crate::bm25::fielddl_api::sift_seg_doc_field_dl(seg, dc, page, off, legacy, nf, field)
     };
     SiftStatus::Ok
 }
@@ -396,9 +389,7 @@ pub unsafe fn r3_seg_doc_fields(
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: direct Rust doc_fields.
-    unsafe {
-        crate::flip1_bm25::fielddl_api::sift_seg_doc_fields(seg, dc, page, off, legacy, nf, out)
-    };
+    unsafe { crate::bm25::fielddl_api::sift_seg_doc_fields(seg, dc, page, off, legacy, nf, out) };
     SiftStatus::Ok
 }
 
@@ -409,7 +400,7 @@ pub unsafe fn r3_seg_index_nfields(
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: direct Rust index_nfields.
-    unsafe { *out = crate::flip1_bm25::fielddl_api::sift_seg_index_nfields(seg) };
+    unsafe { *out = crate::bm25::fielddl_api::sift_seg_index_nfields(seg) };
     SiftStatus::Ok
 }
 
@@ -422,7 +413,7 @@ pub unsafe fn r3_seg_legacy_field_dl(
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: direct Rust legacy_field_dl.
-    unsafe { *out = crate::flip1_bm25::fielddl_api::sift_seg_legacy_field_dl(seg, nf, mcxt) };
+    unsafe { *out = crate::bm25::fielddl_api::sift_seg_legacy_field_dl(seg, nf, mcxt) };
     SiftStatus::Ok
 }
 
@@ -438,9 +429,9 @@ pub unsafe fn r3_seg_post_open(
     // SAFETY: direct Rust posting open.
     unsafe {
         let pc = if stream_mode {
-            crate::flip1_bm25::posting_api::sift_post_open_stream(&raw mut (*seg).sr, info, mcxt)
+            crate::bm25::posting_api::sift_post_open_stream(&raw mut (*seg).sr, info, mcxt)
         } else {
-            crate::flip1_bm25::livebounds_api::seg_post_open_local(seg, info, mcxt)
+            crate::bm25::livebounds_api::seg_post_open_local(seg, info, mcxt)
         };
         *out = pc.cast();
     }
@@ -450,13 +441,13 @@ pub unsafe fn r3_seg_post_open(
 #[inline]
 pub unsafe fn r3_seg_post_cursor(pc: *mut c_void) -> *mut c_void {
     // SAFETY: direct Rust post_cursor.
-    unsafe { crate::flip1_bm25::posting_api::sift_post_cursor(pc.cast()).cast() }
+    unsafe { crate::bm25::posting_api::sift_post_cursor(pc.cast()).cast() }
 }
 
 #[inline]
 pub unsafe fn r3_seg_post_rewind(pc: *mut c_void) {
     // SAFETY: direct Rust post_rewind.
-    unsafe { crate::flip1_bm25::posting_tf_api::sift_post_rewind(pc.cast()) };
+    unsafe { crate::bm25::posting_tf_api::sift_post_rewind(pc.cast()) };
 }
 
 #[inline]
@@ -466,7 +457,7 @@ pub unsafe fn r3_seg_post_group_tf(
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: direct Rust post_group_tf.
-    unsafe { crate::flip1_bm25::posting_tf_api::sift_post_group_tf(pc.cast(), dst) };
+    unsafe { crate::bm25::posting_tf_api::sift_post_group_tf(pc.cast(), dst) };
     SiftStatus::Ok
 }
 
@@ -478,7 +469,7 @@ pub unsafe fn r3_seg_post_pos_reader(
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: direct Rust pos_reader.
-    unsafe { *out = crate::flip1_bm25::pos_api::sift_post_pos_reader(pc, mcxt).cast() };
+    unsafe { *out = crate::bm25::pos_api::sift_post_pos_reader(pc, mcxt).cast() };
     SiftStatus::Ok
 }
 
@@ -490,7 +481,7 @@ pub unsafe fn r3_seg_post_pos_next(
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: direct Rust pos_next.
-    unsafe { *out = crate::flip1_bm25::pos_api::sift_post_pos_next(pr.cast(), len) };
+    unsafe { *out = crate::bm25::pos_api::sift_post_pos_next(pr.cast(), len) };
     SiftStatus::Ok
 }
 
@@ -503,7 +494,7 @@ pub unsafe fn r3_seg_post_pos_record(
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: direct Rust pos_record.
-    unsafe { *out = crate::flip1_bm25::pos_api::sift_post_pos_record(pr.cast(), rank, len) };
+    unsafe { *out = crate::bm25::pos_api::sift_post_pos_record(pr.cast(), rank, len) };
     SiftStatus::Ok
 }
 
@@ -514,7 +505,7 @@ pub unsafe fn r3_seg_cur_next(
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: direct Rust cur_next.
-    unsafe { *out = crate::flip1_bm25::bitmap_api::cur_next(cur.cast()) };
+    unsafe { *out = crate::bm25::bitmap_api::cur_next(cur.cast()) };
     SiftStatus::Ok
 }
 
@@ -526,7 +517,7 @@ pub unsafe fn r3_seg_cur_peek_gid(
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: direct Rust cur_peek_gid.
-    unsafe { *out = crate::flip1_bm25::bitmap_api::sift_cur_peek_gid(cur.cast(), target) };
+    unsafe { *out = crate::bm25::bitmap_api::sift_cur_peek_gid(cur.cast(), target) };
     SiftStatus::Ok
 }
 
@@ -538,7 +529,7 @@ pub unsafe fn r3_seg_cur_seek(
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: direct Rust cur_seek.
-    unsafe { *out = crate::flip1_bm25::bitmap_api::cur_seek(cur.cast(), target) };
+    unsafe { *out = crate::bm25::bitmap_api::cur_seek(cur.cast(), target) };
     SiftStatus::Ok
 }
 
@@ -556,29 +547,29 @@ pub unsafe fn r3_seg_live_cursor_new(
 #[inline]
 pub unsafe fn r3_seg_postw_field(pw: *mut c_void, field: c_int) {
     // SAFETY: caller upholds `sift_postw_field` contract.
-    unsafe { crate::flip1_bm25::postw_api::sift_postw_field(pw.cast(), field) }
+    unsafe { crate::bm25::postw_api::sift_postw_field(pw.cast(), field) }
 }
 
 #[inline]
 pub unsafe fn r3_seg_grp_and_count(a: *const SiftGrp, b: *const SiftGrp) -> u32 {
     // SAFETY: caller upholds `sift_grp_and_count` contract.
-    unsafe { crate::flip1_bm25::chunk::sift_grp_and_count(a.cast(), b.cast()) as u32 }
+    unsafe { crate::bm25::chunk::sift_grp_and_count(a.cast(), b.cast()) as u32 }
 }
 
 #[inline]
 pub unsafe fn r3_seg_grp_count(g: *const SiftGrp) -> u32 {
     // SAFETY: caller upholds `sift_grp_count` contract.
-    unsafe { crate::flip1_bm25::chunk::sift_grp_count(g.cast()) as u32 }
+    unsafe { crate::bm25::chunk::sift_grp_count(g.cast()) as u32 }
 }
 
 #[inline]
 pub unsafe fn r3_seg_grp_count_mask(g: *const SiftGrp, mask: *const u64) -> u32 {
     // SAFETY: caller upholds `sift_grp_count_mask` contract.
-    unsafe { crate::flip1_bm25::chunk::sift_grp_count_mask(g.cast(), mask) as u32 }
+    unsafe { crate::bm25::chunk::sift_grp_count_mask(g.cast(), mask) as u32 }
 }
 
 #[inline]
 pub unsafe fn r3_seg_grp_tids(g: *const SiftGrp, mask: *const u64, out: *mut u64) -> u32 {
     // SAFETY: caller upholds `sift_grp_tids` contract.
-    unsafe { crate::flip1_bm25::chunk::sift_grp_tids(g.cast(), mask, out) }
+    unsafe { crate::bm25::chunk::sift_grp_tids(g.cast(), mask, out) }
 }

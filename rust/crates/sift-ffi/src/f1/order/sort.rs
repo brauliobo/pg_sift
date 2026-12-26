@@ -6,26 +6,24 @@ use core::ptr;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::am_table_ffi::col_api::{SIFT_COLK_GROUP, SIFT_COLS_VAR, SiftColSchema};
-use crate::am_table_ffi::f1_gorder::StringInfoDataC;
 use crate::f1::abi::bm::{
     SIFT_COL_CUT_MAX, sift_r3_mcxt_create, sift_r3_mcxt_current, sift_r3_mcxt_delete,
     sift_r3_mcxt_reset, sift_r3_mcxt_switch, sift_r3_si_init,
 };
-use crate::f1::common::check_host_st;
-use crate::f1::common::zero_si;
+use crate::f1::common::{check_host_st, zero_si};
 use crate::f1::core::SiftColBatchC;
 use crate::f1::core::batch::SiftColRowC;
 use crate::f1::core::batch_copy::{sift_cbatch_row, sift_cbatch_row_free};
 use crate::f1::order::crun_key;
+use crate::table::col::api::{SIFT_COLK_GROUP, SIFT_COLS_VAR, SiftColSchema};
+use crate::table::col::gorder::StringInfoDataC;
 
 const RANGE_SAMPLE_KEYS: usize = 65_536;
 const RANGE_SLACK: f64 = 2.0;
 const RANGE_MAX: f64 = 512.0;
 const TUPLE_OVERHEAD: u64 = 64;
 const SORT_ENTRY: u64 = 24;
-use crate::f1::consts::SIFT_ROWFILE_BLOCK_MAX;
-use crate::f1::consts::SIFT_ROWFILE_BLOCK_MIN;
+use crate::f1::consts::{SIFT_ROWFILE_BLOCK_MAX, SIFT_ROWFILE_BLOCK_MIN};
 use sift_abi::col::SIFT_COLTAG_UNKNOWN;
 use sift_abi::pg::BLCKSZ;
 
@@ -63,7 +61,7 @@ struct SiftColSorterRust {
     rows: u64,
 }
 
-use crate::f1::root::rowfile_driver_ffi::{
+use crate::f1::root::rowfile::{
     order_rowfile_create as sift_r3_rowfile_create, order_rowfile_get as sift_r3_rowfile_get,
     order_rowfile_seal as sift_r3_rowfile_seal, sift_rs_rowfile_close as sift_r3_rowfile_close,
     sift_rs_rowfile_put as sift_r3_rowfile_put,

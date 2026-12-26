@@ -23,23 +23,22 @@ use crate::f1::store::space::{
     shrink_chain, shrink_fit, shrink_keep, sift_cut_say_relocated, sift_cut_say_truncated,
     sift_f1s_check_interrupts_try, sift_f1s_orphan_sweep_try, sift_f1s_rel_file_is_new,
     sift_f1s_run_shrink_step_try, sift_f1s_standby_streams, sift_f1s_store_tail_blocks_try,
-    sift_f1s_store_truncate_try, sift_f1s_unlock_rel, sift_vacuum_rewrite_cap,
-    sift_xid_unassignable, space_budget_rs, worth,
+    sift_f1s_store_truncate_try, sift_f1s_unlock_rel, sift_vacuum_rewrite_cap, space_budget_rs,
+    worth,
 };
 use crate::ffi_guard;
+use crate::pg::externs::sift_xid_unassignable;
 
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_maint_standby_streams() -> bool {
-    // SAFETY: queries standby streaming state.
-    unsafe { sift_f1s_standby_streams() }
+    sift_f1s_standby_streams()
 }
 
 /// # Safety
 /// `rel` must be a valid PG `Relation`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_maint_file_is_new(rel: *mut c_void) -> bool {
-    // SAFETY: inspects `rd_createSubid` / `rd_firstRelfilelocatorSubid`.
-    unsafe { sift_f1s_rel_file_is_new(rel) }
+    sift_f1s_rel_file_is_new(rel)
 }
 
 #[unsafe(no_mangle)]
@@ -132,14 +131,12 @@ pub(crate) unsafe fn sift_rs_f1_maint_truncate(
         let mut eb2 = SiftErrBuf::zeroed();
         // SAFETY: truncates file under `held` lock.
         let st2 = unsafe { sift_f1s_store_truncate_try(index, &mut freed, &mut eb2) };
-        // SAFETY: always unlocks relation.
-        unsafe { sift_f1s_unlock_rel(index, held) };
+        sift_f1s_unlock_rel(index, held);
         if st2 != SiftStatus::Ok {
             return Err(err_from_buf(st2, &eb2));
         }
         if freed > 0 {
-            // SAFETY: logs truncation line.
-            unsafe { sift_cut_say_truncated(index, c"index".as_ptr(), elevel, freed, false) };
+            sift_cut_say_truncated(index, c"index".as_ptr(), elevel, freed, false);
         }
         Ok(())
     })
@@ -233,8 +230,7 @@ pub(crate) unsafe fn sift_rs_f1_maint_shrink(
             return Ok(());
         }
         let nb = rel_nblocks(rel)?;
-        // SAFETY: reads `sift.vacuum_rewrite_limit`.
-        let cap = unsafe { sift_vacuum_rewrite_cap() };
+        let cap = sift_vacuum_rewrite_cap();
         let mut budget = (u64::from(nb) * (SIFT_BLCKSZ as u64) / SHRINK_SHARE).min(cap);
         let mut total = 0u64;
         while budget > 0 {
@@ -301,14 +297,10 @@ pub(crate) unsafe fn sift_rs_f1_maint_shrink(
             }
             budget = budget.saturating_sub(moved);
             total += moved;
-            crate::guard::host_try(|eb3| {
-                // SAFETY: checks interrupts under SIFT_HOST_TRY.
-                unsafe { sift_f1s_check_interrupts_try(eb3) }
-            })?;
+            crate::guard::host_try(|eb3| sift_f1s_check_interrupts_try(eb3))?;
         }
         if total > 0 {
-            // SAFETY: logs relocation line.
-            unsafe { sift_cut_say_relocated(rel, elevel, total) };
+            sift_cut_say_relocated(rel, elevel, total);
         }
         // SAFETY: `total_out` is writable.
         unsafe { *total_out = total };
@@ -389,10 +381,7 @@ pub(crate) unsafe fn sift_rs_f1_space_rounds(
                     break;
                 }
                 SPACE_RESUME.with(|c| c.set(round_copied > 0));
-                crate::guard::host_try(|eb| {
-                    // SAFETY: checks interrupts under SIFT_HOST_TRY.
-                    unsafe { sift_f1s_check_interrupts_try(eb) }
-                })?;
+                crate::guard::host_try(|eb| sift_f1s_check_interrupts_try(eb))?;
             }
             Ok(())
         })();

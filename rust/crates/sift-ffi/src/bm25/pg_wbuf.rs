@@ -1,12 +1,11 @@
 //! Shared doc-term unpacker used by `pg_a::doc`.
 
 use core::ffi::c_char;
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 
 use sift_bm25::wbuf_pack::unpack_sorted_doc_head;
 
-use crate::bm25_engine::SiftTermFreq;
+use crate::bm25::SiftTermFreq;
 
 /// Fills `terms_out[..nterms]` pointers/fields from a tuplesort-packed doc payload (`pg_a::doc`).
 ///

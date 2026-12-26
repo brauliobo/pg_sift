@@ -8,8 +8,6 @@ use sift_abi::SiftErrBuf;
 use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_bm25::posting::tf_ops::CGroupBounds;
 
-use crate::bm25::SiftAnalyzerConfig;
-use crate::bm25::SiftTermInfo;
 use crate::bm25::bitmap_api::cur_next as sift_next;
 use crate::bm25::chunk::sift_grp_tids;
 use crate::bm25::dict_api::CSiftDict;
@@ -51,6 +49,7 @@ use crate::bm25::walk_post::{
     sift_rs_walk_finalize_parts, sift_rs_walk_verify_group_bounds, sift_rs_walk_verify_pos_record,
 };
 use crate::bm25::walk_verify_api::{verify_dead2, verify_live, verify_live2};
+use crate::bm25::{SiftAnalyzerConfig, SiftTermInfo};
 
 const SIFT_DICT_BLOCK: u64 = 32;
 use crate::bm25::consts::{

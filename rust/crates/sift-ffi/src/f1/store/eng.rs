@@ -48,15 +48,13 @@ pub(crate) mod prelude {
     pub(crate) use crate::f1::store::space_ops_ext::{insp_cb_dispatch, space_step_cb_dispatch};
     pub(crate) use crate::f1::store::store_entry::sift_dirchain_parts;
     pub(crate) use crate::f1::store::store_ops::{CSiftDirSnapshot, sift_dir_copy, sift_dir_free};
-    pub(crate) use crate::f1::store::types::CSiftDirChain;
-    pub(crate) use crate::f1::store::types::CSiftDirPart;
-    pub(crate) use crate::f1::store::types::CSiftSegEntry;
+    pub(crate) use crate::f1::store::types::{CSiftDirChain, CSiftDirPart, CSiftSegEntry};
     pub(crate) use crate::f1::tomb::entry::sift_xid_state;
-    pub(crate) use crate::flip7_core_root::range::{SiftBound, sift_bound_cmp};
-    pub(crate) use crate::flip7_core_root::tidbridge_probe::sift_tidbridge_probe_vec;
-    pub(crate) use crate::r3_core_ffi::ops_inspect::sift_log_maint;
-    pub(crate) use crate::r3_core_ffi::pg_rs_call;
-    pub(crate) use crate::r3_core_ffi::reads::{sift_col_marks_take, sift_reads_pending};
+    pub(crate) use crate::sys::crt::ops_inspect::sift_log_maint;
+    pub(crate) use crate::sys::crt::pg_rs_call;
+    pub(crate) use crate::sys::crt::reads::{sift_col_marks_take, sift_reads_pending};
+    pub(crate) use crate::sys::root::range::{SiftBound, sift_bound_cmp};
+    pub(crate) use crate::sys::root::tidbridge_probe::sift_tidbridge_probe_vec;
 }
 #[allow(unused_imports)]
 use self::prelude::*;
@@ -79,22 +77,15 @@ pub(crate) const SIFT_XID_COMMITTED: u32 = 1;
 pub(crate) const SIFT_XID_OPEN: u32 = 2;
 pub(crate) const SIFT_XID_ABORTED: u32 = 3;
 pub(crate) use crate::bm25::consts::SIFT_SEG_DIRTY;
-pub(crate) use crate::f1::consts::SIFT_COLZ_INLINE;
-pub(crate) use crate::f1::consts::SIFT_COLZ_NAN;
-pub(crate) use crate::f1::consts::SIFT_COLZ_OVERFLOW;
-pub(crate) use crate::f1::consts::SIFT_SEG_XPENDING;
-pub(crate) use crate::f1::consts::SIFT_SEG_XSTAMP;
-pub(crate) use crate::f1::consts::XST_ABORTED;
-pub(crate) use crate::f1::consts::XST_COMMITTED;
-pub(crate) use crate::f1::consts::XST_NONE;
-pub(crate) use crate::f1::consts::XST_OPEN;
+pub(crate) use crate::f1::consts::{
+    SIFT_COLZ_INLINE, SIFT_COLZ_NAN, SIFT_COLZ_OVERFLOW, SIFT_SEG_XPENDING, SIFT_SEG_XSTAMP,
+    XST_ABORTED, XST_COMMITTED, XST_NONE, XST_OPEN,
+};
 pub(crate) use sift_abi::format::SIFT_BOUND_COMPS;
 pub(crate) const SIFT_STAT_ROWS_DIRTY: u32 = 6;
 pub(crate) const SIFT_STAT_MAINT_ASKS: u32 = 7;
-pub(crate) use crate::f1::consts::SIFT_CT_ISNULL;
-pub(crate) use crate::f1::consts::SIFT_CT_RANGE;
-pub(crate) use crate::f1::consts::SIFT_CT_SET;
-pub(crate) const SIFT_WRITE_SHARED: u32 = 1;
+pub(crate) use crate::abi::consts::SIFT_WRITE_SHARED;
+pub(crate) use crate::f1::consts::{SIFT_CT_ISNULL, SIFT_CT_RANGE, SIFT_CT_SET};
 
 /// C-ABI `SiftXWait` (264 bytes, `src/col/f1/xstamp.h`).
 #[repr(C)]
@@ -103,7 +94,7 @@ pub struct CSiftXWait {
     pub n: c_int,
     pub xid: [u32; SIFT_XSTAMP_OPEN_MAX],
 }
-pub(crate) const _: () = assert!(size_of::<CSiftXWait>() == 264);
+const _: () = assert!(size_of::<CSiftXWait>() == 264);
 
 /// C-ABI `SiftCZone` (80 bytes, `src/col/f1/enc/enc.h`).
 #[repr(C)]
@@ -119,36 +110,9 @@ pub(crate) struct CSiftCZone {
     pub(crate) pad: u32,
     pub(crate) set: [u64; 4],
 }
-pub(crate) const _: () = assert!(size_of::<CSiftCZone>() == 80);
+const _: () = assert!(size_of::<CSiftCZone>() == 80);
 
-/// C-ABI `SiftTblSeg` (4128 bytes, `src/table/f1/table.h`).
-#[repr(C)]
-pub struct CSiftTblSeg {
-    pub generation: u64,
-    pub hdr: u32,
-    pub _p0: u32,
-    pub vbase: u32,
-    pub _p1: u32,
-    pub vcap: u32,
-    pub npages: u32,
-    pub page: [u32; 1024],
-}
-pub(crate) const _: () = assert!(size_of::<CSiftTblSeg>() == 4128);
-
-impl Default for CSiftTblSeg {
-    fn default() -> Self {
-        Self {
-            generation: 0,
-            hdr: INVALID_BLOCK_NUMBER,
-            _p0: 0,
-            vbase: 0,
-            _p1: 0,
-            vcap: 0,
-            npages: 0,
-            page: [0; 1024],
-        }
-    }
-}
+pub use crate::f1::dml::leaf::CSiftTblSeg;
 
 #[repr(C)]
 pub(crate) struct PredKeys {
@@ -405,7 +369,7 @@ pub unsafe extern "C" fn sift_colk_segment_bound(
             ca.n[0] = 1;
             ca.p[0] = current_mcxt();
             ca.p[1] = c"sift_col segment bound".as_ptr().cast_mut().cast();
-            crate::r3_core_ffi::st_try!(pg_op(18, &mut ca, eb));
+            crate::try_status!(pg_op(18, &mut ca, eb));
             let cx = ca.p[2];
             let mut ctx = OrderCtxC {
                 schema: schema.cast(),
@@ -484,7 +448,7 @@ pub unsafe extern "C" fn sift_colk_first_unit(
             while a < b {
                 let mid = a + (b - a) / 2;
                 let mut z = CSiftCZone::default();
-                crate::r3_core_ffi::st_try!(cseg_zone_rs(seg, leaf0, mid, &mut z, eb));
+                crate::try_status!(cseg_zone_rs(seg, leaf0, mid, &mut z, eb));
                 if z.nnull == 0 && (lo_nul0 || z.max < lo_k0) {
                     a = mid + 1;
                 } else {
@@ -550,7 +514,7 @@ pub unsafe extern "C" fn sift_colk_slice_bounds(
                     for t in 0..zl {
                         let col_idx = *(*ctx).leaf.add(t);
                         let mut z = CSiftCZone::default();
-                        crate::r3_core_ffi::st_try!(cseg_zone_rs(seg, col_idx, u, &mut z, eb));
+                        crate::try_status!(cseg_zone_rs(seg, col_idx, u, &mut z, eb));
                         b.nul[t] = z.nnull >= z.nvals;
                         if !b.nul[t] {
                             let mut ka = SiftF1PgArgs::default();
@@ -633,7 +597,7 @@ pub unsafe extern "C" fn sift_colk_unit_head(
                 }
                 let col_idx = *(*ctx).leaf.add(t);
                 let mut z = CSiftCZone::default();
-                crate::r3_core_ffi::st_try!(cseg_zone_rs(seg, col_idx, u, &mut z, eb));
+                crate::try_status!(cseg_zone_rs(seg, col_idx, u, &mut z, eb));
                 let mut ka = SiftF1PgArgs::default();
                 ka.n[0] = 17;
                 ka.p[0] = schema;
@@ -761,7 +725,7 @@ pub unsafe extern "C" fn sift_col_unit_net_rows(unit: *const SiftColUnitC) -> c_
             let mut nd = a.n[2];
             if !a.b[1] {
                 a.b[2] = true;
-                crate::r3_core_ffi::st_try!(pg_op(19, &mut a, eb));
+                crate::try_status!(pg_op(19, &mut a, eb));
                 nd = a.n[2];
             }
             if nd != 0 {
@@ -807,7 +771,7 @@ pub unsafe extern "C" fn sift_f1_tbl_owns(relid: u32) -> bool {
             oa.n[0] = 20;
             oa.n[1] = relid;
             oa.i[0] = PG_ACCESS_SHARE_LOCK;
-            crate::r3_core_ffi::st_try!(pg_op(18, &mut oa, eb));
+            crate::try_status!(pg_op(18, &mut oa, eb));
             let mut ma = SiftF1PgArgs::default();
             ma.n[0] = 22;
             ma.p[0] = oa.p[1];
@@ -839,7 +803,7 @@ pub unsafe extern "C" fn sift_f1_rel_open(relid: u32, is_table: bool) -> SiftF1R
             oa.n[1] = relid;
             oa.n[2] = relid;
             oa.i[0] = PG_ACCESS_SHARE_LOCK;
-            crate::r3_core_ffi::st_try!(pg_op(18, &mut oa, eb));
+            crate::try_status!(pg_op(18, &mut oa, eb));
             r.rel = oa.p[1];
             if is_table {
                 r.heap = r.rel;
@@ -848,7 +812,7 @@ pub unsafe extern "C" fn sift_f1_rel_open(relid: u32, is_table: bool) -> SiftF1R
                 ha.n[0] = 20;
                 ha.n[1] = rel_info(r.rel).indrelid;
                 ha.i[0] = PG_ACCESS_SHARE_LOCK;
-                crate::r3_core_ffi::st_try!(pg_op(18, &mut ha, eb));
+                crate::try_status!(pg_op(18, &mut ha, eb));
                 r.heap = ha.p[1];
             }
             SiftStatus::Ok

@@ -17,7 +17,7 @@ pub(crate) use crate::col::scope::host_b2::{sift_cpg_sj_op, sift_cpg_sm_op};
 
 pub(super) use crate::col::scope::host_a::NOTICE_ELEVEL;
 pub(super) use crate::col::track::hear::{ACCESS_EXCLUSIVE_LOCK, SHARE_ROW_EXCLUSIVE_LOCK};
-pub(super) use crate::r3_f1_bm_ffi::abi::SIFT_SEG_SCOPE;
+pub(super) use crate::f1::abi::bm::SIFT_SEG_SCOPE;
 
 pub(super) unsafe fn sc_memo_op(
     which: i64,

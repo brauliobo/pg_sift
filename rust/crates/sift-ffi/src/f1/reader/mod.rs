@@ -9,7 +9,6 @@ use sift_col_api::format::SIFT_COL_MAX_LANES;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::am_table_ffi::f1_dict::SiftColValueC;
 use crate::f1::abi::ws::{
     SIFT_COLO_NOACL, SIFT_COLO_POINT_ROWS, SIFT_COLO_POINTS, SIFT_SRC_CAL, SIFT_SRC_PAD,
     SIFT_SRCZONE_MAX, SiftAggGranCountsC, SiftCHeadEntC, SiftColVecC, SiftColZoneC, SiftF1IdxC,
@@ -44,6 +43,7 @@ use crate::f1::store_ops::sel::{
 };
 use crate::f1::store_ops::wide::srcwide_build_impl;
 use crate::ffi_guard;
+use crate::table::col::dict::SiftColValueC;
 
 #[inline]
 unsafe fn idx_is_wide(r: &SiftF1IdxC, leaf: c_int) -> bool {
@@ -586,7 +586,6 @@ unsafe fn wide_unit(r: &mut SiftF1IdxC, leaf: c_int) -> Result<*const SiftSrcWid
 }
 
 pub(crate) mod ops;
-pub use ops::*;
 
 pub mod meta;
 pub mod unit;

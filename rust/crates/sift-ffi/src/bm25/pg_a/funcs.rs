@@ -7,6 +7,9 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_bm25::highlight::{HighlightSet, parse_field_weights};
 use sift_host::SiftError;
 
+use crate::bm25::analyze::{
+    sift_analyzer_config_agrees, sift_analyzer_config_default, sift_analyzer_reset,
+};
 use crate::bm25::pg_a::host_a::{
     Bm25aFuncArgs, Bm25aSupportInfo, bm25a_analyze_tokens_try, bm25a_analyzer_cfg_lookup_try,
     bm25a_analyzer_create_try, bm25a_build_info_srf_try, bm25a_call_quiet_check_try,
@@ -23,27 +26,23 @@ use crate::bm25::pg_a::host_a::{
 use crate::bm25::pg_a::{
     check_stack_depth, pg_call, pg_ereport, register_box_drop, status_from_err, with_mcxt,
 };
-use crate::bm25_engine::analyze::{
-    sift_analyzer_config_agrees, sift_analyzer_config_default, sift_analyzer_reset,
-};
-use crate::bm25_engine::query_api::sift_query_leaf_match;
-use crate::bm25_engine::{SiftAnalyzerConfig, SiftQNode, SiftQuery};
+use crate::bm25::query_api::sift_query_leaf_match;
+use crate::bm25::{SiftAnalyzerConfig, SiftQNode, SiftQuery};
 use crate::guard::{host_try, opt_slice};
 
-#[allow(unused_imports)]
-use crate::abi::consts::SQ_PHRASE;
-#[allow(unused_imports)]
-use crate::abi::consts::SQ_REGEX;
-#[allow(unused_imports)]
-use crate::abi::consts::SQ_TERM;
-const SQ_ALL: u32 = 6;
 #[allow(unused_imports)]
 use crate::abi::consts::SQ_AND;
 #[allow(unused_imports)]
 use crate::abi::consts::SQ_NOT;
 #[allow(unused_imports)]
 use crate::abi::consts::SQ_OR;
-const SQ_NOTHING: u32 = 10;
+#[allow(unused_imports)]
+use crate::abi::consts::SQ_PHRASE;
+#[allow(unused_imports)]
+use crate::abi::consts::SQ_REGEX;
+#[allow(unused_imports)]
+use crate::abi::consts::SQ_TERM;
+use crate::bm25::eval_abi::{SQ_ALL, SQ_NOTHING};
 
 #[allow(unused_imports)]
 use crate::abi::consts::ERR_FEATURE_NOT_SUPPORTED;

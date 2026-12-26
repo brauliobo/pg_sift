@@ -1,7 +1,6 @@
 //! Sorted run sampling, trailer emission, and streaming doc/term/posting readers.
 
 use crate::bm25::status::status_ok;
-use crate::st_try;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -111,7 +110,7 @@ pub unsafe extern "C" fn sift_rs_r3_run_finish(
         }
         if !io_ref.samples.is_null() {
             let mut left = r3_host_spool_len(io_ref.samples);
-            st_try!(r3_host_spool_rewind(io_ref.samples, err));
+            crate::try_status!(r3_host_spool_rewind(io_ref.samples, err));
             while left > 0 {
                 let n = left.min(io_ref.cap as u64) as usize;
                 let st = r3_host_spool_read(io_ref.samples, io_ref.buf.cast(), n, err);
@@ -127,14 +126,14 @@ pub unsafe extern "C" fn sift_rs_r3_run_finish(
             r3_host_spool_close(io_ref.samples);
         }
         if !run_ref.fileset.is_null() {
-            st_try!(r3_runs_spool_export(
+            crate::try_status!(r3_runs_spool_export(
                 run_ref.spool,
                 &raw mut run_ref.storage,
                 err
             ));
             run_ref.spool = ptr::null_mut();
         } else {
-            st_try!(r3_host_spool_rewind(run_ref.spool, err));
+            crate::try_status!(r3_host_spool_rewind(run_ref.spool, err));
         }
     }
     SiftStatus::Ok
@@ -428,7 +427,7 @@ pub unsafe extern "C" fn sift_rs_r3_runs_open_readers(
     unsafe {
         let nr = nruns.max(0) as usize;
         let mut raw_rd: *mut c_void = ptr::null_mut();
-        st_try!(r3_host_alloc(
+        crate::try_status!(r3_host_alloc(
             ptr::null_mut(),
             nr.max(1) * size_of::<CRunReader>(),
             true,
@@ -479,7 +478,7 @@ pub unsafe extern "C" fn sift_rs_r3_runs_open_readers(
                     r.io.lz4 = true;
                     r.io.cap = frame as c_int;
                     let mut b: *mut c_void = ptr::null_mut();
-                    st_try!(r3_host_alloc(
+                    crate::try_status!(r3_host_alloc(
                         ptr::null_mut(),
                         frame as usize,
                         false,
@@ -492,7 +491,7 @@ pub unsafe extern "C" fn sift_rs_r3_runs_open_readers(
                         frame_max = frame;
                         let bound = r3_host_lz4_bound(frame_max as c_int).max(1) as usize;
                         let mut nb: *mut c_void = ptr::null_mut();
-                        st_try!(if compressed.is_null() {
+                        crate::try_status!(if compressed.is_null() {
                             r3_host_alloc(
                                 r3_host_mcxt_current(),
                                 bound,
@@ -515,7 +514,7 @@ pub unsafe extern "C" fn sift_rs_r3_runs_open_readers(
             if !used_lz4 {
                 r.io.cap = reader_buf(budget, nruns);
                 let mut b: *mut c_void = ptr::null_mut();
-                st_try!(r3_host_alloc(
+                crate::try_status!(r3_host_alloc(
                     ptr::null_mut(),
                     r.io.cap as usize,
                     false,

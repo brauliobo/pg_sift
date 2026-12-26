@@ -15,8 +15,8 @@ use crate::f1::dml::scan::{
     sift_rs_f1_scan_set_tidrange,
 };
 use crate::guard::host_try;
-use crate::r3_tbl2_ffi::tbl_f2_api_dml_scan::item_ptr_bound_pack;
-use crate::r3_tbl2_ffi::{rs_out, tbl_pg_val, tbl_pg_void};
+use crate::table::common::{rs_out, tbl_pg_val, tbl_pg_void};
+use crate::table::f2::api_dml_scan::item_ptr_bound_pack;
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -47,7 +47,7 @@ impl Default for CF1ScanHostOp {
 use crate::f1::dml::gscan_exec::gscan_rel_nav_rs;
 use crate::f1::dml::leaf::Q_F1_SCAN_FIELDS;
 use crate::f1::dml::scan_io::scan_host_op_impl;
-use crate::r3_tbl2_ffi::tbl_leaf::tbl_q_ptr;
+use crate::table::f2::leaf::tbl_q_ptr;
 
 #[inline]
 fn gscan_rel_nav(g: *mut c_void) -> (*mut c_void, *mut c_void) {

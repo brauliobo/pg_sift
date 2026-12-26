@@ -2,26 +2,22 @@
 //! cube/rows/array sampling, and C API exports (moved out of `f1_pg_keycols.c`
 //! and `f1_pg_wbuf.c`).
 
+use crate::f1::leaf::helpers::cpg_out;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use std::ffi::CString;
 
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{SiftErrBuf, SiftStatus};
 
-use crate::am_table_ffi::col_api::{SiftColDef, SiftColSchema};
-use crate::am_table_ffi::f1_gorder_meta::{sift_cgord_leaf_ok, sift_cgord_leaf_time};
+use crate::col::pg_prim::CpgCall;
 use crate::f1::keycols::KeycolsRelInfoC;
-use crate::f1::keycols::cube::{ArrCandResC, CubeCandC, RowsPairC};
 use crate::f1::keycols::gorder_point::GORD_AUTO_ROWS;
 use crate::f1::leaf::leaf_b1::{b1_op, b1_q};
-use crate::r3_col_ffi::pg_prim::CpgCall;
-use crate::r3_core_ffi::pg_rs_call;
+use crate::table::col::api::{SiftColDef, SiftColSchema};
+use crate::table::col::gorder_meta::{sift_cgord_leaf_ok, sift_cgord_leaf_time};
 
 const SIFT_COL_AUTO_PATHS_SAMPLE: i64 = 2000;
-use sift_abi::pg::{
-    DATEOID, FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID, JSONBOID, TIMESTAMPOID,
-    TIMESTAMPTZOID,
-};
+use sift_abi::pg::{DATEOID, FLOAT4OID, FLOAT8OID, JSONBOID, TIMESTAMPOID, TIMESTAMPTZOID};
 
 pub(crate) unsafe fn sift_r3_kc_rel_info(
     index: *mut c_void,
@@ -66,7 +62,7 @@ pub(crate) unsafe fn sift_r3_kc_is_fk(
     out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let (st, mut c) = crate::f1_cpg_op!(
+    let call = crate::f1_cpg_op!(
         b1_op,
         2,
         err,
@@ -74,11 +70,8 @@ pub(crate) unsafe fn sift_r3_kc_is_fk(
         i[0] = i64::from(hatt),
         b[0] = false
     );
-    if st == SiftStatus::Ok {
-        // SAFETY: valid out pointer.
-        unsafe { *out = c.u[0] != 0 };
-    }
-    st
+    // SAFETY: valid out pointer.
+    unsafe { cpg_out(call, out, |c| c.u[0] != 0) }
 }
 
 pub(crate) unsafe fn sift_r3_kc_is_unique(
@@ -87,7 +80,7 @@ pub(crate) unsafe fn sift_r3_kc_is_unique(
     out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let (st, c) = crate::f1_cpg_op!(
+    let call = crate::f1_cpg_op!(
         b1_op,
         2,
         err,
@@ -95,11 +88,8 @@ pub(crate) unsafe fn sift_r3_kc_is_unique(
         i[0] = i64::from(hatt),
         b[0] = true
     );
-    if st == SiftStatus::Ok {
-        // SAFETY: valid out pointer.
-        unsafe { *out = c.u[0] != 0 };
-    }
-    st
+    // SAFETY: valid out pointer.
+    unsafe { cpg_out(call, out, |c| c.u[0] != 0) }
 }
 
 unsafe fn sampled_density(
@@ -155,7 +145,7 @@ pub(crate) unsafe fn sift_r3_kc_heap_rows(
     out: *mut f64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut c = crate::f1_cpg_try!(b1_op, 6, err, p[0] = heap, b[1] = false);
+    let c = crate::f1_cpg_try!(b1_op, 6, err, p[0] = heap, b[1] = false);
     let nblocks = c.u[0] as u32;
     let val = if c.b[0] {
         match unsafe { sampled_density(heap, nblocks, err) } {
@@ -179,7 +169,7 @@ pub(crate) unsafe fn sift_r3_kc_col_stats(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut c = crate::f1_cpg_try!(b1_op, 3, err, p[0] = heap, i[0] = i64::from(hatt));
+    let c = crate::f1_cpg_try!(b1_op, 3, err, p[0] = heap, i[0] = i64::from(hatt));
     if c.u[0] == 0 {
         // SAFETY: valid out pointer.
         unsafe { *ok_out = false };
@@ -189,10 +179,7 @@ pub(crate) unsafe fn sift_r3_kc_col_stats(
     if nd < 0.0 {
         let mut hr = 0.0f64;
         // SAFETY: computes heap rows.
-        let st = unsafe { sift_r3_kc_heap_rows(heap, &mut hr, err) };
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        crate::try_status!(unsafe { sift_r3_kc_heap_rows(heap, &mut hr, err) });
         nd = -nd * hr;
     }
     let cv = if c.b[1] { f64::from_bits(c.u[1]) } else { 1.0 };
@@ -212,12 +199,9 @@ pub(crate) unsafe fn sift_r3_kc_col_nullfrac(
     out: *mut f64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let (st, c) = crate::f1_cpg_op!(b1_op, 3, err, p[0] = heap, i[0] = i64::from(hatt));
-    if st == SiftStatus::Ok {
-        // SAFETY: valid out pointer.
-        unsafe { *out = if c.u[0] != 0 { c.d[1] } else { 0.0 } };
-    }
-    st
+    let call = crate::f1_cpg_op!(b1_op, 3, err, p[0] = heap, i[0] = i64::from(hatt));
+    // SAFETY: valid out pointer.
+    unsafe { cpg_out(call, out, |c| if c.u[0] != 0 { c.d[1] } else { 0.0 }) }
 }
 
 fn est_col_bytes_calc(heap_rows: f64, attbyval: bool, d: f64, width: i32) -> f64 {
@@ -280,7 +264,7 @@ pub(crate) unsafe fn sift_r3_kc_est_index_bytes(
     };
     let mut bytes = 0.0f64;
     for i in 0..info.indnatts {
-        let (_, mut q) = crate::f1_cpg_q!(b1_q, 5, p[0] = index, i[0] = i64::from(i));
+        let (_, q) = crate::f1_cpg_q!(b1_q, 5, p[0] = index, i[0] = i64::from(i));
         let hatt = q.i[0] as i16;
         let attlen = q.i[1] as i16;
         let attbyval = q.b[0];
@@ -293,10 +277,7 @@ pub(crate) unsafe fn sift_r3_kc_est_index_bytes(
         } else {
             let mut hr = 0.0;
             // SAFETY: compute heap rows.
-            let st = unsafe { sift_r3_kc_heap_rows(heap, &mut hr, err) };
-            if st != SiftStatus::Ok {
-                return st;
-            }
+            crate::try_status!(unsafe { sift_r3_kc_heap_rows(heap, &mut hr, err) });
             bytes += est_col_bytes_calc(hr, attbyval, d, width);
         }
     }
@@ -310,10 +291,10 @@ pub(crate) unsafe fn sift_r3_kc_analyze_if_unknown(
     index: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let (_, mut q) = crate::f1_cpg_q!(b1_q, 5, p[0] = index, i[0] = 0);
+    let (_, q) = crate::f1_cpg_q!(b1_q, 5, p[0] = index, i[0] = 0);
     let hatt0 = q.i[0] as i16;
     let indnatts = q.i[2] as c_int;
-    let (st, mut c) = crate::f1_cpg_op!(
+    let (st, c) = crate::f1_cpg_op!(
         b1_op,
         7,
         err,
@@ -337,7 +318,7 @@ pub(crate) unsafe fn sift_r3_kc_analyze_if_unknown(
     let mut cmd = format!("ANALYZE {ns}.{rel} (");
     let mut sep = "";
     for i in 0..indnatts {
-        let (_, mut qi) = crate::f1_cpg_q!(b1_q, 5, p[0] = index, i[0] = i64::from(i));
+        let (_, qi) = crate::f1_cpg_q!(b1_q, 5, p[0] = index, i[0] = i64::from(i));
         let att = qi.i[0] as i16;
         if att == 0 {
             continue;
@@ -385,12 +366,9 @@ pub(crate) unsafe fn sift_r3_kc_opt_str(
     out: *mut *const c_char,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let (st, mut c) = crate::f1_cpg_op!(b1_op, 9, err, p[0] = index, i[0] = i64::from(which));
-    if st == SiftStatus::Ok {
-        // SAFETY: valid out pointer.
-        unsafe { *out = c.u[0] as usize as *const c_char };
-    }
-    st
+    let call = crate::f1_cpg_op!(b1_op, 9, err, p[0] = index, i[0] = i64::from(which));
+    // SAFETY: valid out pointer.
+    unsafe { cpg_out(call, out, |c| c.u[0] as usize as *const c_char) }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -403,7 +381,7 @@ pub(crate) unsafe fn sift_r3_kc_opt_flags(
     arrlen_mode: *mut c_int,
     has_scope: *mut bool,
 ) {
-    let (sc, mut c) = crate::f1_cpg_q!(b1_q, 4, p[0] = index);
+    let (sc, c) = crate::f1_cpg_q!(b1_q, 4, p[0] = index);
     // SAFETY: valid out pointers.
     unsafe {
         *key_order_auto = c.b[0];
@@ -425,12 +403,9 @@ pub(crate) unsafe fn sift_r3_kc_try_lock_heap(
     out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let (st, mut c) = crate::f1_cpg_op!(b1_op, 10, err, p[0] = index);
-    if st == SiftStatus::Ok {
-        // SAFETY: valid out pointer.
-        unsafe { *out = c.u[0] != 0 };
-    }
-    st
+    let call = crate::f1_cpg_op!(b1_op, 10, err, p[0] = index);
+    // SAFETY: valid out pointer.
+    unsafe { cpg_out(call, out, |c| c.u[0] != 0) }
 }
 
 pub(crate) unsafe fn sift_r3_kc_open_heap(
@@ -440,7 +415,7 @@ pub(crate) unsafe fn sift_r3_kc_open_heap(
     pushed_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let (st, mut c) = crate::f1_cpg_op!(b1_op, 11, err, i[0] = 0, p[0] = index, b[0] = push_snap);
+    let (st, c) = crate::f1_cpg_op!(b1_op, 11, err, i[0] = 0, p[0] = index, b[0] = push_snap);
     if st == SiftStatus::Ok {
         // SAFETY: valid out pointers.
         unsafe {
@@ -495,7 +470,7 @@ pub(crate) unsafe fn sift_r3_kc_auto_paths_jsonb(
     let (_, q0) = crate::f1_cpg_q!(b1_q, 5, p[0] = index, i[0] = 0);
     let indnkeyatts = q0.i[3] as c_int;
     let mut spec = Vec::<u8>::new();
-    let (mut ncols, mut ngroups) = (0 as c_int, 0 as c_int);
+    let (mut ncols, mut ngroups) = (0, 0);
     for i in 0..indnkeyatts {
         let mut q = CpgCall::default();
         q.p[0] = index;
@@ -548,7 +523,7 @@ pub(crate) unsafe fn sift_r3_kc_unique_corr(
     follows_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let (st, mut c) = crate::f1_cpg_op!(b1_op, 3, err, p[0] = heap, i[0] = i64::from(hatt));
+    let (st, c) = crate::f1_cpg_op!(b1_op, 3, err, p[0] = heap, i[0] = i64::from(hatt));
     if st == SiftStatus::Ok {
         let follows = if c.u[0] != 0 && c.b[1] {
             f64::from_bits(c.u[1]) >= 0.9
@@ -566,12 +541,9 @@ pub(crate) unsafe fn sift_r3_kc_heap_nblocks(
     out: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let (st, c) = crate::f1_cpg_op!(b1_op, 6, err, p[0] = heap, b[1] = false);
-    if st == SiftStatus::Ok {
-        // SAFETY: valid out pointer.
-        unsafe { *out = c.u[0] as u32 };
-    }
-    st
+    let call = crate::f1_cpg_op!(b1_op, 6, err, p[0] = heap, b[1] = false);
+    // SAFETY: valid out pointer.
+    unsafe { cpg_out(call, out, |c| c.u[0] as u32) }
 }
 
 pub(crate) unsafe fn sift_r3_kc_arrlen_has_array(
@@ -664,12 +636,9 @@ pub(crate) unsafe fn sift_r3_kc_text_loc_cmp(
     is_loc_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let (st, mut c) = crate::f1_cpg_op!(b1_op, 17, err, p[0] = index, i[0] = i64::from(attno));
-    if st == SiftStatus::Ok {
-        // SAFETY: valid out pointer.
-        unsafe { *is_loc_out = c.u[0] != 0 };
-    }
-    st
+    let call = crate::f1_cpg_op!(b1_op, 17, err, p[0] = index, i[0] = i64::from(attno));
+    // SAFETY: valid out pointer.
+    unsafe { cpg_out(call, is_loc_out, |c| c.u[0] != 0) }
 }
 
 unsafe fn int_range_bits(
@@ -761,10 +730,7 @@ pub(crate) unsafe fn sift_r3_kc_point_base_bytes(
         } else {
             let mut hr = 0.0;
             // SAFETY: fetch heap rows.
-            let st = unsafe { sift_r3_kc_heap_rows(heap, &mut hr, err) };
-            if st != SiftStatus::Ok {
-                return st;
-            }
+            crate::try_status!(unsafe { sift_r3_kc_heap_rows(heap, &mut hr, err) });
             bytes += est_col_bytes_calc(hr, attbyval, d, width).max(1.0);
         }
     }
@@ -778,12 +744,9 @@ pub(crate) unsafe fn sift_r3_kc_heap_tuples_est(
     out: *mut f64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let (st, c) = crate::f1_cpg_op!(b1_op, 6, err, p[0] = heap, b[1] = true);
-    if st == SiftStatus::Ok {
-        // SAFETY: valid out pointer.
-        unsafe { *out = c.d[0] };
-    }
-    st
+    let call = crate::f1_cpg_op!(b1_op, 6, err, p[0] = heap, b[1] = true);
+    // SAFETY: valid out pointer.
+    unsafe { cpg_out(call, out, |c| c.d[0]) }
 }
 
 pub(crate) use super::pg_sample::*;

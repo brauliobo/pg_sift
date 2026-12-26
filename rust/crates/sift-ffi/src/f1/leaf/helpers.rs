@@ -6,21 +6,17 @@ use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 
 use crate::bm25::SiftSegEntry;
+use crate::col::pg_prim::{CpgCall, sift_cpg_dir_read};
 use crate::f1::leaf::leaf_b1::b1_op;
 use crate::f1::leaf::leaf_b2::b2_op;
-use crate::f1::leaf::leaf_b3::b3_op;
-use crate::r3_col_ffi::pg_prim::{CpgCall, sift_cpg_dir_read};
 
 /// Runs a fallible `b1_op`/`b2_op`/`b3_op` `CpgCall`, returning early with the `SiftStatus` error.
 #[macro_export]
 macro_rules! f1_cpg_try {
     ($op_fn:expr, $op:expr, $err:expr $(, $field:ident [$idx:expr] = $val:expr)* $(,)?) => {{
-        let mut _c = $crate::r3_col_ffi::pg_prim::CpgCall::default();
+        let mut _c = $crate::col::pg_prim::CpgCall::default();
         $(_c.$field[$idx] = $val;)*
-        let _st = unsafe { ($op_fn)($op, &mut _c, $err) };
-        if _st != sift_abi::SiftStatus::Ok {
-            return _st;
-        }
+        crate::try_status!(unsafe { ($op_fn)($op, &mut _c, $err) });
         _c
     }};
 }
@@ -29,7 +25,7 @@ macro_rules! f1_cpg_try {
 #[macro_export]
 macro_rules! f1_cpg_q {
     ($q_fn:expr, $op:expr $(, $field:ident [$idx:expr] = $val:expr)* $(,)?) => {{
-        let mut _c = $crate::r3_col_ffi::pg_prim::CpgCall::default();
+        let mut _c = $crate::col::pg_prim::CpgCall::default();
         $(_c.$field[$idx] = $val;)*
         let _r = unsafe { ($q_fn)($op, &mut _c) };
         (_r, _c)
@@ -40,7 +36,7 @@ macro_rules! f1_cpg_q {
 #[macro_export]
 macro_rules! f1_cpg_op {
     ($op_fn:expr, $op:expr, $err:expr $(, $field:ident [$idx:expr] = $val:expr)* $(,)?) => {{
-        let mut _c = $crate::r3_col_ffi::pg_prim::CpgCall::default();
+        let mut _c = $crate::col::pg_prim::CpgCall::default();
         $(_c.$field[$idx] = $val;)*
         let _st = unsafe { ($op_fn)($op, &mut _c, $err) };
         (_st, _c)
@@ -127,6 +123,23 @@ pub(crate) unsafe fn b1_call(
     if st == SiftStatus::Ok { Ok(c) } else { Err(st) }
 }
 
+/// Writes a leaf call's result through `out` when the call succeeded.
+///
+/// # Safety
+/// `out` must be valid for writes.
+#[inline]
+pub(crate) unsafe fn cpg_out<T>(
+    (st, c): (SiftStatus, CpgCall),
+    out: *mut T,
+    read: impl FnOnce(&CpgCall) -> T,
+) -> SiftStatus {
+    if st == SiftStatus::Ok {
+        // SAFETY: the caller guarantees `out` is writable.
+        unsafe { *out = read(&c) };
+    }
+    st
+}
+
 /// Runs `b2_op(op, &mut c, err)` with a `CpgCall` initializer and returns `Ok(c)` on success.
 ///
 /// # Safety
@@ -140,22 +153,6 @@ pub(crate) unsafe fn b2_call(
     let mut c = CpgCall::default();
     init(&mut c);
     let st = unsafe { b2_op(op, &mut c, err) };
-    if st == SiftStatus::Ok { Ok(c) } else { Err(st) }
-}
-
-/// Runs `b3_op(op, &mut c, err)` with a `CpgCall` initializer and returns `Ok(c)` on success.
-///
-/// # Safety
-/// Caller upholds `b3_op` invariants for `op`.
-#[inline]
-pub(crate) unsafe fn b3_call(
-    op: u32,
-    init: impl FnOnce(&mut CpgCall),
-    err: *mut SiftErrBuf,
-) -> Result<CpgCall, SiftStatus> {
-    let mut c = CpgCall::default();
-    init(&mut c);
-    let st = unsafe { b3_op(op, &mut c, err) };
     if st == SiftStatus::Ok { Ok(c) } else { Err(st) }
 }
 
@@ -207,7 +204,7 @@ pub(crate) unsafe fn cpg_palloc_typed<T>(
 ) -> Result<*mut T, SiftStatus> {
     let mut raw = ptr::null_mut();
     let st = unsafe {
-        crate::r3_col_ffi::pg_prim::sift_cpg_palloc(
+        crate::col::pg_prim::sift_cpg_palloc(
             cx,
             count.max(1) * core::mem::size_of::<T>(),
             zero,
@@ -235,13 +232,7 @@ pub(crate) unsafe fn cpg_mcxt_create_child(
 ) -> Result<*mut sift_abi::HostMemCtx, SiftStatus> {
     let mut cx = ptr::null_mut();
     let st = unsafe {
-        crate::r3_col_ffi::pg_prim::sift_cpg_mcxt_create(
-            parent.cast(),
-            name.as_ptr(),
-            small,
-            &mut cx,
-            err,
-        )
+        crate::col::pg_prim::sift_cpg_mcxt_create(parent.cast(), name.as_ptr(), small, &mut cx, err)
     };
     if st == SiftStatus::Ok {
         Ok(cx)
@@ -263,13 +254,7 @@ pub(crate) unsafe fn cpg_grow_huge(
     if cur.is_null() {
         let mut raw = ptr::null_mut();
         let st = unsafe {
-            crate::r3_col_ffi::pg_prim::sift_cpg_palloc(
-                ptr::null_mut(),
-                bytes,
-                false,
-                &mut raw,
-                err,
-            )
+            crate::col::pg_prim::sift_cpg_palloc(ptr::null_mut(), bytes, false, &mut raw, err)
         };
         if st == SiftStatus::Ok {
             Ok(raw)

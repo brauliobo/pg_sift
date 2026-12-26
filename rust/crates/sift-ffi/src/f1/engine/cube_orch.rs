@@ -11,6 +11,7 @@ use sift_abi::pg::{DATEOID, TIMESTAMPOID, TIMESTAMPTZOID};
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
+use crate::col::pg_prim::{sift_cpg_mcxt_create, sift_host_pg_mcxt_reset};
 use crate::f1::abi::src::SiftVecC;
 use crate::f1::abi::ws::SiftSrcUnitC;
 use crate::f1::engine::cube_abi::*;
@@ -27,10 +28,9 @@ use crate::f1::engine::preagg_orch::{
 };
 use crate::f1::engine::{SF1V_NONE, SF1V_SOME, SIFT_CAL_DAY};
 use crate::guard::host_try;
-use crate::r3_col_ffi::pg_prim::{sift_cpg_mcxt_create, sift_host_pg_mcxt_reset};
 
 use crate::f1::consts::SIFT_SRC_CAL;
-const SIFT_PAGG_CAL_GROUPS: usize = 1024;
+pub(crate) use crate::f1::pagg::types::SIFT_PAGG_CAL_GROUPS;
 const SF1P_NOTNULL: c_int = 1;
 
 #[repr(C)]
@@ -452,7 +452,7 @@ impl CubeState {
                 let code = unsafe { *h.key.add(r as usize) } as usize;
                 let off0 = unsafe { *d.off.add(code) };
                 let off1 = unsafe { *d.off.add(code + 1) };
-                unsafe { SiftStrViewC::make(d.bytes.add(off0 as usize), off1 - off0) }
+                unsafe { SiftStrViewC::make(d.bytes.cast::<u8>().add(off0 as usize), off1 - off0) }
             };
             self.kdata[ru] = sv;
         } else {
@@ -852,7 +852,7 @@ pub unsafe extern "C" fn sift_rs_f1_cube_begin(
                         && (typid == DATEOID || typid == TIMESTAMPOID || typid == TIMESTAMPTZOID)
                 });
         let (cal_type, cell_keep) = if cal_ok {
-            (typid, vec![false; SIFT_PAGG_CAL_GROUPS + 1])
+            (typid, vec![false; SIFT_PAGG_CAL_GROUPS as usize + 1])
         } else {
             (0, Vec::new())
         };

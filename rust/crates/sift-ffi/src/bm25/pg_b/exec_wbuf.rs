@@ -12,6 +12,14 @@ use core::ptr;
 use sift_abi::SiftErrBuf;
 use sift_host::SiftError;
 
+#[cfg(feature = "testing")]
+use crate::bm25::SiftTermInfo;
+use crate::bm25::analyze::{
+    sift_analyzer_nfields, sift_analyzer_reset, sift_analyzer_set_positions,
+};
+use crate::bm25::analyze_api::{sift_analyze_doc, sift_analyzer_create, sift_field_dl};
+#[cfg(feature = "testing")]
+use crate::bm25::chunk::sift_grp_count;
 use crate::bm25::host::r3_host_mcxt_current;
 #[cfg(feature = "testing")]
 use crate::bm25::host::{check_interrupts, r3_host_alloc, r3_host_alloc_aligned};
@@ -35,28 +43,20 @@ use crate::bm25::pg_b::pg_syms::{
 };
 use crate::bm25::pg_b::{Bm25PgCall, sift_bm25_pg_op};
 use crate::bm25::pg_doc_api::sift_bm25_unique_terms;
-use crate::bm25_engine::analyze::{
-    sift_analyzer_nfields, sift_analyzer_reset, sift_analyzer_set_positions,
-};
-use crate::bm25_engine::analyze_api::{sift_analyze_doc, sift_analyzer_create, sift_field_dl};
-use crate::bm25_engine::{SiftAnalyzerConfig, SiftTermFreq};
 #[cfg(feature = "testing")]
-use crate::flip1_bm25::SiftTermInfo;
+use crate::bm25::posting_api::{sift_post_cursor, sift_post_open_blob};
 #[cfg(feature = "testing")]
-use crate::flip1_bm25::chunk::sift_grp_count;
-#[cfg(feature = "testing")]
-use crate::flip1_bm25::posting_api::{sift_post_cursor, sift_post_open_blob};
-#[cfg(feature = "testing")]
-use crate::flip1_bm25::posting_tf_api::sift_post_group_tf;
-use crate::r3_ajsp_ffi::maint_quar_entry_ffi::{sift_index_quarantined, sift_quarantine_stopped};
-use crate::r3_core_ffi::dispatch::sift_xact_touch;
-use crate::r3_f1_ct_ffi::core_f1_lane_write::{sift_lane_link, sift_lane_lock_tail};
-use crate::r3_f1_ct_ffi::core_f1_store_abi2::sift_store_meta_has_flag;
-use crate::r3_f1_ct_ffi::core_lane::sift_lane_init_page;
-use crate::r3_f1_ct_ffi::f1_host::sift_page_edit_end;
-use crate::r3_f1_ct_ffi::f1_tomb_entry_ffi::{
+use crate::bm25::posting_tf_api::sift_post_group_tf;
+use crate::bm25::{SiftAnalyzerConfig, SiftTermFreq};
+use crate::f1::lane::lane::sift_lane_init_page;
+use crate::f1::lane::write::{sift_lane_link, sift_lane_lock_tail};
+use crate::f1::store::host::sift_page_edit_end;
+use crate::f1::store::store_abi2::sift_store_meta_has_flag;
+use crate::f1::tomb::entry::{
     sift_lane_refresh, sift_lane_rotate_ex, sift_lane_seal_ex, sift_lane_verify,
 };
+use crate::r3_ajsp_ffi::maint_quar_entry_ffi::{sift_index_quarantined, sift_quarantine_stopped};
+use crate::sys::crt::dispatch::sift_xact_touch;
 
 use crate::abi::consts::{SIFT_LANES, SIFT_META_BM25_64BIT};
 use crate::bm25::consts::SIFT_MAX_FIELDS;

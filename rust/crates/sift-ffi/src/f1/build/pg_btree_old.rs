@@ -2,7 +2,6 @@
 //! dispatcher (`src/host_pg/f1_leaf_a1.c` op 3).
 
 use core::ffi::{CStr, c_char, c_int, c_void};
-use core::mem::size_of;
 use core::ptr;
 #[cfg(feature = "testing")]
 use core::sync::atomic::Ordering;
@@ -10,7 +9,8 @@ use core::sync::atomic::Ordering;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::am_table_ffi::col_api::SiftColSchema;
+use crate::bm25::SiftSegEntry;
+use crate::col::pg_prim::CpgCall;
 use crate::f1::abi::bm::SiftMemTrackerC;
 use crate::f1::abi::pg_req::SiftF1APgReq;
 use crate::f1::amscan::pg_ops::{call1, call1_infallible, status_from_res};
@@ -33,13 +33,12 @@ use crate::f1::common::check_host_st;
 use crate::f1::core::SiftColBatchC;
 use crate::f1::root::a3_ops::{
     call3, call3_infallible, cstr_of, cur_mcxt, dir_read_snap, f1_limit_get, mcxt_create,
-    mcxt_delete, mcxt_switch, palloc_cur, pg_notice, pstrdup, rel_meta_info, xid_op,
+    mcxt_delete, mcxt_switch, pg_notice, pstrdup, rel_meta_info, xid_op,
 };
 use crate::f1::seg_write::types::sift_colw_entry_leaves;
 use crate::f1::store::eng::sift_colk_run_rows;
-use crate::flip1_bm25::SiftSegEntry;
 use crate::r3_ajsp_ffi::maint_quar_entry_ffi::sift_index_quarantined;
-use crate::r3_col_ffi::pg_prim::CpgCall;
+use crate::table::col::api::SiftColSchema;
 
 use crate::abi::consts::{SIFT_FMT_KNOWN, SIFT_FORMAT_MAJOR};
 use crate::f1::abi::bm::SIFT_ESET_ROWS;
@@ -209,7 +208,7 @@ unsafe fn colb_old_open(
                     *const SiftColSchema,
                     *const SiftColSchema,
                     *mut c_void,
-                ) -> bool = unsafe {
+                ) -> bool = {
                     // Use direct C leaf wrapper via `f1_leaf_a3.c`? No, pass a tiny Rust extern "C" fn!
                     rs_old_same_leaves
                 };
@@ -373,7 +372,7 @@ unsafe fn colb_old_build(
         }
         let mut nin = n_base as c_int;
         let mut wt: *mut c_void = ptr::null_mut();
-        let mut rel: *mut crate::flip7_core_root::extent::SiftExtent = ptr::null_mut();
+        let mut rel: *mut crate::sys::root::extent::SiftExtent = ptr::null_mut();
         let mut nrel = 0;
         let mut eb = SiftErrBuf::zeroed();
         check_host_st(

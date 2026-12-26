@@ -9,7 +9,6 @@ use core::ptr;
 use sift_abi::HostMemCtx;
 use sift_abi::ffi::CItemPointerData;
 
-use crate::am_table_ffi::f1_dict::SiftColValueC;
 use crate::f1::abi::ws::{
     SiftAggGranCountsC, SiftCHeadEntC, SiftF1ScanC, SiftParPlanC, SiftSrcHistC, SiftSrcPresenceC,
     SiftSrcRollupC, SiftSrcRollupNeedC, SiftSrcUnitAggC, SiftSrcUnitC, SiftSrcVecC, SiftSrcZoneC,
@@ -53,7 +52,8 @@ use crate::f1::store_ops::{
     open::sift_rs_f1_close, sift_rs_f1_leaf_holds, sift_rs_f1_owns_rel, sift_rs_f1_schema,
     sift_rs_f1_stats,
 };
-use crate::r3_core_ffi::pg_rs_call;
+use crate::sys::crt::pg_rs_call;
+use crate::table::col::dict::SiftColValueC;
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f1_idx_layout(index: *mut c_void) -> *mut SiftSrcLayoutC {
@@ -286,7 +286,7 @@ pub(crate) unsafe extern "C" fn sift_b3_idx_unit_rows(
     impl_p: *mut c_void,
     unit: *const SiftSrcUnitC,
 ) -> c_int {
-    let mut out = -1 as c_int;
+    let mut out = -1;
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
             sift_rs_f1_idx_unit_rows(impl_p, unit, &mut out, eb)

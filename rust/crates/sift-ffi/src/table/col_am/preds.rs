@@ -12,7 +12,7 @@ use sift_col_am::preds::{
     like_escape,
 };
 
-const SK_ISNULL: u32 = 0x0001;
+use crate::abi::consts_shared::SK_ISNULL;
 const SK_SEARCHNULL: u32 = 0x0040;
 const SK_SEARCHNOTNULL: u32 = 0x0080;
 
@@ -30,8 +30,8 @@ use crate::table::col_am::preds_core::{
 use crate::table::common::SK_SEARCHARRAY;
 use crate::table::common::{pg_alloc_in, pg_strdup_in};
 
-const COL_STRAT_JSONB_EXISTS: u16 = 30;
-const COL_STRAT_JSONB_TYPE: u16 = 32;
+pub(crate) const COL_STRAT_JSONB_EXISTS: u16 = 30;
+pub(crate) const COL_STRAT_JSONB_TYPE: u16 = 32;
 const COL_STRAT_JSONB_LENGTH: u16 = 33;
 
 const SIFT_COLW_R_EQ: c_int = 30;
@@ -399,7 +399,7 @@ pub(crate) unsafe extern "C" fn sift_rs_col_key_preds(
             };
 
             if kv.sk_strategy == COL_STRAT_JSONB_EXISTS {
-                if (flags & SK_ISNULL) != 0 {
+                if (flags & SK_ISNULL as u32) != 0 {
                     // SAFETY: caller provides writable `out_ok`.
                     unsafe { *out_ok = false };
                     return Ok(());
@@ -533,7 +533,7 @@ pub(crate) unsafe extern "C" fn sift_rs_col_key_preds(
                 p.op = SIFT_COLOP_ISNULL;
             } else if (flags & SK_SEARCHNOTNULL) != 0 {
                 p.op = SIFT_COLOP_NOTNULL;
-            } else if (flags & SK_ISNULL) != 0 {
+            } else if (flags & SK_ISNULL as u32) != 0 {
                 // SAFETY: caller provides writable `out_ok`.
                 unsafe { *out_ok = false };
                 return Ok(());

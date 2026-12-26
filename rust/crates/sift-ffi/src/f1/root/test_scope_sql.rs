@@ -13,23 +13,22 @@ use sift_scope_plan::legs::{
     ScopeCounts, scope_changed_price, scope_entity_price, scope_refresh_price, scope_units_price,
 };
 
-use crate::f1::conn::sift_conn_why_name;
-use crate::f1::core::SiftColBatchC;
-use crate::f1::seg::SiftColSegmentC;
-use crate::f1::seg::maint_ffi::sift_rs_cseg_decode_unit;
-use crate::f1::seg::seg_core_ffi::{sift_rs_cseg_close, sift_rs_cseg_open};
-use crate::ffi_guard;
-use crate::flip1_bm25::SiftSegEntry;
-use crate::guard::host_try;
-use crate::r3_col_ffi::pg_prim::{
+use crate::bm25::SiftSegEntry;
+use crate::col::pg_prim::{
     sift_cpg_arg_bool, sift_cpg_arg_f64, sift_cpg_arg_i32, sift_cpg_arg_i64, sift_cpg_cstr_to_text,
     sift_cpg_f8_datum, sift_cpg_get_attname, sift_cpg_srf_put, sift_cpg_tid_datum,
     sift_cpg_tuple_form_datum,
 };
+use crate::f1::conn::sift_conn_why_name;
+use crate::f1::core::SiftColBatchC;
+use crate::f1::seg::SiftColSegmentC;
+use crate::f1::seg::maint_exports::sift_rs_cseg_decode_unit;
+use crate::f1::seg::seg_core_exports::{sift_rs_cseg_close, sift_rs_cseg_open};
+use crate::ffi_guard;
+use crate::guard::host_try;
 
 use crate::abi::consts::SIFT_SEG_SCOPE;
-use crate::f1::consts::MAINT_HALF;
-use crate::f1::consts::SIFT_CONN_OK;
+use crate::f1::consts::{MAINT_HALF, SIFT_CONN_OK};
 
 pub use crate::col::scope::decl::SiftScopeLegC;
 

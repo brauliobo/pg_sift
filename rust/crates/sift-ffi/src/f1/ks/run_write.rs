@@ -1,11 +1,9 @@
 //! Live C-ABI cutover for `src/col/keystore/run.c` intern/write/merge paths,
 //! backed by `sift-keystore`.
 
-use crate::guard::host_try;
-use crate::guard::opt_slice;
-use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
-use core::slice;
+use crate::guard::{host_try, opt_slice};
+use core::ffi::{c_int, c_void};
+use core::{ptr, slice};
 
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_keystore::{
@@ -13,8 +11,7 @@ use sift_keystore::{
     VRUN_MERGE_ABOVE, VRUN_MERGE_WIDTH, VRunHead,
 };
 
-use crate::f1::common::invariant_err;
-use crate::f1::common::limit_err;
+use crate::f1::common::{invariant_err, limit_err};
 use crate::f1::consts::SIFT_MAX_EXTENTS;
 use crate::f1::ks::run::{
     CDictInfo, CDirSnapView, VRUN_HEAD_SIZE, dir_runs, get_string, is_uninitialized, load_run,
@@ -22,11 +19,10 @@ use crate::f1::ks::run::{
     sift_ks_dir_free, sift_ks_mcxt_delete, sift_ks_visit,
 };
 use crate::f1::ks::view::{KS_VISIT_MERGE_CURRENT, KS_VISIT_MERGE_RUNS, RsKeyStore};
-use crate::f1::store::types::CSiftExtent;
-use crate::f1::store::types::CSiftSegEntry;
+use crate::f1::store::types::{CSiftExtent, CSiftSegEntry};
 use crate::ffi_guard;
 
-const SIFT_COL_DICT_MAX_ENTRY: i64 = 255;
+use crate::f1::consts::SIFT_COL_DICT_MAX_ENTRY;
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -36,9 +32,9 @@ struct CDirEditArg {
     nold: i32,
 }
 
-use crate::r3_core_ffi::errctx_extlock::sift_extension_unlock;
+use crate::sys::crt::errctx_extlock::sift_extension_unlock;
 
-use crate::r3_col_ffi::ks_host::{
+use crate::col::ks_host::{
     sift_ks_cdict_create_try, sift_ks_cdict_intern_try, sift_ks_finish_layout_try,
     sift_ks_limit_codes, sift_ks_limit_dict_entry, sift_ks_lock_extend_try,
     sift_ks_seg_extents_try, sift_ks_test_intern_gate_try, sift_ks_try_merge_lock_try,
@@ -305,7 +301,7 @@ fn append_missing(
     let lo = ks.total as u32;
     let res = (|| -> Result<u32, sift_host::SiftError> {
         // SAFETY: reads `dict_entry` limit.
-        let max_entry = unsafe { sift_ks_limit_dict_entry(SIFT_COL_DICT_MAX_ENTRY) };
+        let max_entry = unsafe { sift_ks_limit_dict_entry(SIFT_COL_DICT_MAX_ENTRY as i64) };
         for (i, slot) in map.iter_mut().enumerate().take(batch_n as usize) {
             if *slot != u32::MAX {
                 continue;

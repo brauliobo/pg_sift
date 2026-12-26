@@ -9,8 +9,7 @@ use crate::guard::host_try;
 use core::cell::RefCell;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
-use sift_abi::pg::INVALID_OID;
-use sift_abi::pg::NAMEDATALEN;
+use sift_abi::pg::{INVALID_OID, NAMEDATALEN};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;

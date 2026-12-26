@@ -5,15 +5,10 @@ use crate::table::col::setsum::bit_test;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::bytes::u64_at;
-use sift_abi::col::SIFT_COLK_SCALAR;
-use sift_abi::col::SIFT_COLS_INT;
-use sift_abi::col::SIFT_COLT_DATE;
-use sift_abi::col::SIFT_COLT_INT2;
-use sift_abi::col::SIFT_COLT_INT4;
-use sift_abi::col::SIFT_COLT_INT8;
-use sift_abi::col::SIFT_COLT_NUMERIC;
-use sift_abi::col::SIFT_COLT_TIMESTAMP;
-use sift_abi::col::SIFT_COLT_TIMESTAMPTZ;
+use sift_abi::col::{
+    SIFT_COLK_SCALAR, SIFT_COLS_INT, SIFT_COLT_DATE, SIFT_COLT_INT2, SIFT_COLT_INT4,
+    SIFT_COLT_INT8, SIFT_COLT_NUMERIC, SIFT_COLT_TIMESTAMP, SIFT_COLT_TIMESTAMPTZ,
+};
 pub use sift_f1_store::f1_preagg::SIFT_PAGG_MAX_MEAS;
 
 use sift_abi::HostMemCtx;
@@ -29,12 +24,30 @@ const SIFT_KTAB_MAX_GROUPS: u32 = 16384;
 const SIFT_KTAB_PERMILLE: usize = 30;
 const KT_NONE: u32 = u32::MAX;
 
-/// C-ABI mirror of `SiftCI128` (`__int128 __attribute__((aligned(8)))`).
+/// C-ABI mirror of `typedef __int128 sift_w128 __attribute__((aligned(8)))`.
+///
+/// Two 64-bit integer eightbytes match SysV x86_64/AArch64 register passing and
+/// 8-byte alignment in structs/pointers without triggering `improper_ctypes`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct SiftCI128C {
+pub struct SiftW128C {
     pub lo: u64,
-    pub hi: u64,
+    pub hi: i64,
+}
+
+impl SiftW128C {
+    #[inline]
+    pub(crate) fn from_i128(v: i128) -> Self {
+        Self {
+            lo: v as u64,
+            hi: (v >> 64) as i64,
+        }
+    }
+
+    #[inline]
+    pub(crate) fn to_i128(self) -> i128 {
+        ((self.hi as i128) << 64) | i128::from(self.lo)
+    }
 }
 
 /// C-ABI mirror of `SiftCHistDim` in `src/col/f1/preagg/preagg.h`.
@@ -50,7 +63,7 @@ pub struct SiftCHistDimC {
     pub key: *mut i64,
     pub count: *mut u32,
     pub nn: [*mut u32; SIFT_PAGG_MAX_MEAS],
-    pub sum: [*mut SiftCI128C; SIFT_PAGG_MAX_MEAS],
+    pub sum: [*mut SiftW128C; SIFT_PAGG_MAX_MEAS],
     pub sumf: [*mut f64; SIFT_PAGG_MAX_MEAS],
     pub min: [*mut i64; SIFT_PAGG_MAX_MEAS],
     pub max: [*mut i64; SIFT_PAGG_MAX_MEAS],
@@ -661,7 +674,7 @@ pub unsafe extern "C" fn sift_ktab_decode(
         for m in 0..nm {
             dim.meas[m] = h.meas[m];
             dim.nn[m] = host_alloc(cx, ng_us * 4, 4, false).cast::<u32>();
-            dim.sum[m] = host_alloc(cx, ng_us * 16, 8, false).cast::<SiftCI128C>();
+            dim.sum[m] = host_alloc(cx, ng_us * 16, 8, false).cast::<SiftW128C>();
             dim.min[m] = host_alloc(cx, ng_us * 8, 8, false).cast::<i64>();
             dim.max[m] = host_alloc(cx, ng_us * 8, 8, false).cast::<i64>();
             if dim.nn[m].is_null()
@@ -706,9 +719,9 @@ pub unsafe extern "C" fn sift_ktab_decode(
             // SAFETY: `i < ng_us` within allocated arrays.
             unsafe {
                 *dim.nn[m].add(i) = nn;
-                *dim.sum[m].add(i) = SiftCI128C {
+                *dim.sum[m].add(i) = SiftW128C {
                     lo: sum_lo,
-                    hi: sum_hi,
+                    hi: sum_hi as i64,
                 };
                 *dim.min[m].add(i) = mn;
                 *dim.max[m].add(i) = mx;

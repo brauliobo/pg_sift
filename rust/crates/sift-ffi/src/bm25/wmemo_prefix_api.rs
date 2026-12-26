@@ -33,7 +33,7 @@ use crate::bm25::wmemo::{
     sift_rs_wmemo_store,
 };
 
-const SIFT_PREFIX_KEY_MAX: c_int = 257;
+use crate::bm25::consts::SIFT_PREFIX_KEY_MAX;
 
 #[repr(C)]
 #[derive(Copy, Clone)]
@@ -79,10 +79,14 @@ unsafe fn memo_name_key(
             + nsegs * size_of::<MemoPart>()
             + klen;
         let mut raw: *mut c_void = ptr::null_mut();
-        let st = r3_host_alloc(r3_host_mcxt_current(), total, true, false, &mut raw, eb);
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        crate::try_status!(r3_host_alloc(
+            r3_host_mcxt_current(),
+            total,
+            true,
+            false,
+            &mut raw,
+            eb
+        ));
         let b = raw.cast::<u8>();
         let mut w = b;
         let seg0 = (*(*p).seg).cast::<CSiftSegment>();
@@ -344,7 +348,7 @@ pub(crate) unsafe extern "C" fn sift_prefix_cache_has(
     unsafe {
         if key.is_null()
             || keylen <= 0
-            || keylen > SIFT_PREFIX_KEY_MAX
+            || keylen > SIFT_PREFIX_KEY_MAX as i32
             || r3_host_cache_limit_bytes() == 0
         {
             return false;
@@ -428,8 +432,9 @@ pub(crate) unsafe fn prefix_union_status(
     // SAFETY: looks up/pins in prefix cache, or builds union directly in Rust and caches it.
     unsafe {
         let h = (*seg).hdr;
-        let cached =
-            !key.is_null() && keylen <= SIFT_PREFIX_KEY_MAX && r3_host_cache_limit_bytes() > 0;
+        let cached = !key.is_null()
+            && keylen <= SIFT_PREFIX_KEY_MAX as i32
+            && r3_host_cache_limit_bytes() > 0;
         *pinned = false;
         sb_lo = sb_lo.max((*h).sb_lo);
         sb_hi = sb_hi.min((*h).sb_hi);
@@ -444,10 +449,7 @@ pub(crate) unsafe fn prefix_union_status(
         }
         if cached {
             let mut live_ndocs: u64 = 0;
-            let lst = seg_live_ndocs_status(seg, &mut live_ndocs, eb);
-            if lst != SiftStatus::Ok {
-                return lst;
-            }
+            crate::try_status!(seg_live_ndocs_status(seg, &mut live_ndocs, eb));
             let mut cached_blob: *const u8 = ptr::null();
             let probe = make_prefix_probe(
                 seg, live_ndocs, sb_lo, sb_hi, scoring, min_bound, key, keylen,
@@ -463,7 +465,7 @@ pub(crate) unsafe fn prefix_union_status(
         let mut left: u8 = 0;
         let mut nterms: u64 = 0;
         let mut blob: *const u8 = ptr::null();
-        let bst = sift_rs_r3_prefix_union_build(
+        crate::try_status!(sift_rs_r3_prefix_union_build(
             seg.cast(),
             m.cast(),
             ref_p.cast(),
@@ -477,16 +479,10 @@ pub(crate) unsafe fn prefix_union_status(
             &mut nterms,
             &mut blob,
             eb,
-        );
-        if bst != SiftStatus::Ok {
-            return bst;
-        }
+        ));
         if cached {
             let mut live_ndocs: u64 = 0;
-            let lst = seg_live_ndocs_status(seg, &mut live_ndocs, eb);
-            if lst != SiftStatus::Ok {
-                return lst;
-            }
+            crate::try_status!(seg_live_ndocs_status(seg, &mut live_ndocs, eb));
             r3_host_cache_lock();
             ensure_cache_reg(
                 &PREFIX_REG,

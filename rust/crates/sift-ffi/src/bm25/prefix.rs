@@ -5,7 +5,6 @@
 //! spilling to temporary BufFile partitions when postings exceed the gather budget.
 
 use crate::bm25::status::status_ok;
-use crate::st_try;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -14,12 +13,12 @@ use std::collections::BTreeMap;
 
 use sift_abi::{HostBufFile, SiftErrBuf, SiftStatus};
 
+use crate::bm25::SiftTermInfo;
 use crate::bm25_simd::SiftGrp;
 use crate::c_host::{
     sift_host_buffile_close, sift_host_buffile_create_temp, sift_host_buffile_read_exact,
     sift_host_buffile_seek, sift_host_buffile_write,
 };
-use crate::flip1_bm25::SiftTermInfo;
 
 use super::eval_abi::{
     r3_eval_dict_scan_matcher, r3_eval_matcher_bounds, r3_eval_postw_mem_add,
@@ -691,7 +690,7 @@ pub unsafe extern "C" fn sift_rs_r3_prefix_union_build(
     // SAFETY: caller provides valid pointers; child contexts are always deleted on exit.
     unsafe {
         let mut cx: *mut c_void = ptr::null_mut();
-        st_try!(r3_host_mcxt_create(
+        crate::try_status!(r3_host_mcxt_create(
             r3_host_mcxt_current(),
             c"sift prefix union".as_ptr(),
             false,

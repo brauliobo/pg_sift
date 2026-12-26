@@ -6,8 +6,6 @@ use core::ptr;
 
 use sift_host::SiftError;
 
-use crate::am_table_ffi::col_api::{SIFT_COLS_INT, SIFT_COLS_STR, SiftColDef};
-use crate::am_table_ffi::host_helpers::{host_alloc, host_free};
 use crate::f1::abi::bm::{
     SIFT_COL_FORMAT_KEYED, SIFT_COL_FORMAT_KEYGROUPS, SIFT_SEC_DICTIDX, SIFT_SEG_KEYED,
     SIFT_SUPER_MAX_FAN, SIFT_SUPER_MIN_FAN, SUPER_KMAGIC, SUPER_MAGIC, SuperHeaderC,
@@ -17,6 +15,8 @@ use crate::f1::core::SIFT_PAGEMASK_WORDS;
 use crate::f1::pagg::types::SiftCSuperLeafC;
 use crate::f1::seg::pagg::{seg_pagg_header_impl, seg_unit_blob_part};
 use crate::f1::seg::{SiftColSegmentC, seg_corrupt, seg_sec_ref, sift_r3_seg_read};
+use crate::table::col::api::{SIFT_COLS_INT, SIFT_COLS_STR, SiftColDef};
+use crate::table::host_helpers::{host_alloc, host_free};
 
 pub use crate::f1::maint::pick::SiftCSbSpanC;
 

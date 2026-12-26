@@ -27,10 +27,10 @@ use crate::f1::store::store_ops::{
     SIFT_DIR_CHAINED_USED, SIFT_FORMAT_MINOR_BASE, SIFT_FORMAT_MINOR_DIRCHAIN,
     SIFT_FORMAT_MINOR_VERS, SIFT_FORMAT_MINOR_WBUFKEY, SIFT_FREELIST_CAP, SIFT_META_BASE_SIZE,
     SIFT_META_FORMAT_SIZE, SIFT_META_OFF_ANALYZER_HASH, SIFT_META_OFF_FL_HEAD, SIFT_META_OFF_FLAGS,
-    SIFT_META_OFF_HWM, SIFT_META_OFF_MAGIC, SIFT_META_OFF_MINOR, SIFT_META_OFF_NDOCS,
-    SIFT_META_OFF_NEXT_GEN, SIFT_META_OFF_SUM_DL, SIFT_META_SIZE, SIFT_SEG_VERS, copy_meta_into,
-    dir_is_chained, dir_ptr, dir_read_rs, dir_reload_rs, dir_used, fl_used, inval_mapping_rs,
-    lock_dir_alone_rs, lock_dir_rs, lock_meta_rs, meta_extended, meta_ptr, meta_update_rs,
+    SIFT_META_OFF_HWM, SIFT_META_OFF_MAGIC, SIFT_META_OFF_MINOR, SIFT_META_OFF_NEXT_GEN,
+    SIFT_META_SIZE, SIFT_SEG_VERS, copy_meta_into, dir_is_chained, dir_ptr, dir_read_rs,
+    dir_reload_rs, dir_used, fl_used, inval_mapping_rs, lock_dir_alone_rs, lock_dir_rs,
+    lock_meta_rs, meta_extended, meta_ptr, meta_update_rs,
 };
 
 #[allow(unused_imports)]
@@ -123,7 +123,7 @@ pub(crate) fn store_free_stats_rs(
 ) -> SiftStatus {
     let mut fs = CFreeStats::default();
     let mut mb = INVALID_BUFFER;
-    crate::r3_core_ffi::st_try!(lock_meta_rs(index, PG_BUF_SHARE as i32, &mut mb, err));
+    crate::try_status!(lock_meta_rs(index, PG_BUF_SHARE as i32, &mut mb, err));
     let st = freelist_walk_rs(
         index,
         mb,
@@ -157,7 +157,7 @@ pub(crate) fn store_free_below_rs(
 ) -> SiftStatus {
     let mut blocks = 0i64;
     let mut mb = INVALID_BUFFER;
-    crate::r3_core_ffi::st_try!(lock_meta_rs(index, PG_BUF_SHARE as i32, &mut mb, err));
+    crate::try_status!(lock_meta_rs(index, PG_BUF_SHARE as i32, &mut mb, err));
     let st = freelist_walk_rs(
         index,
         mb,
@@ -193,7 +193,7 @@ pub(crate) fn store_free_profile_rs(
 ) -> SiftStatus {
     let mut exts = Vec::<CSiftFreeExtent>::new();
     let mut mb = INVALID_BUFFER;
-    crate::r3_core_ffi::st_try!(lock_meta_rs(index, PG_BUF_SHARE as i32, &mut mb, err));
+    crate::try_status!(lock_meta_rs(index, PG_BUF_SHARE as i32, &mut mb, err));
     let st = freelist_walk_rs(
         index,
         mb,
@@ -332,7 +332,7 @@ pub(crate) unsafe fn f1c_extend_rs(
     ea.p[0] = index;
     ea.n[0] = 6;
     ea.n[1] = first + n;
-    crate::r3_core_ffi::st_try!(pg_op(4, &mut ea, err));
+    crate::try_status!(pg_op(4, &mut ea, err));
     let buf = ea.i[0] as i32;
     let mut xs = CSiftXlog::default();
     let mut mp = ptr::null_mut();
@@ -342,7 +342,7 @@ pub(crate) unsafe fn f1c_extend_rs(
         st = xlog_register(&mut xs, metabuf, 0, &mut mp, err);
     }
     if st.is_ok() {
-        st = xlog_register(&mut xs, buf, GENERIC_XLOG_FULL_IMAGE, &mut bp, err);
+        st = xlog_register(&mut xs, buf, GENERIC_XLOG_FULL_IMAGE as i64, &mut bp, err);
     }
     if st.is_ok() {
         unsafe {

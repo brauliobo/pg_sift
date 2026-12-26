@@ -162,12 +162,9 @@ pub(crate) unsafe fn sift_r3_gpu_dv_mask(
 ) -> SiftStatus {
     let mut dg = ptr::null();
     // SAFETY: direct Rust call to `sift_r3_pin_dv_granule`.
-    let st = unsafe {
+    crate::try_status!(unsafe {
         crate::r3_f2_gp_ffi::gbuf_ffi::dv::sift_r3_pin_dv_granule(rel, pin, gl, &mut dg, err)
-    };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    });
     if dg.is_null() {
         // SAFETY: `has_dg_out` is writable.
         unsafe { *has_dg_out = false };

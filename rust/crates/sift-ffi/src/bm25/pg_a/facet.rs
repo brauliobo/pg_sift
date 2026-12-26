@@ -11,6 +11,7 @@ use sift_bm25::facet_logic::{forward_dict_threshold, qsb_lower_bound};
 use sift_bm25::mig_heavy::facet_rls::{QueuedPage, RlsHost, decide_batch};
 use sift_host::SiftError;
 
+use crate::bm25::chunk::sift_grp_and_count;
 use crate::bm25::pg_a::facet_f2::{FacetBufferState, FacetReduceState, try_f2_facets};
 use crate::bm25::pg_a::host_a::{
     Bm25aFuncArgs, bm25a_budget_check_try, bm25a_datum_detoast_text_try, bm25a_fcinfo_inspect,
@@ -31,7 +32,6 @@ use crate::bm25::pg_a::host_b::{
 };
 use crate::bm25::pg_a::{check_interrupts, pg_ereport, status_from_err, with_mcxt};
 use crate::bm25_simd::SiftGrp;
-use crate::flip1_bm25::chunk::sift_grp_and_count;
 use crate::guard::{host_try, opt_slice};
 
 use crate::bm25::consts::{ERR_INVALID_PARAM, LIMIT_FACET_CHUNK_SBS};

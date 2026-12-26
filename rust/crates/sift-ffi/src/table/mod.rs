@@ -8,6 +8,7 @@ pub mod cd;
 pub mod col;
 #[cfg(feature = "host-pg")]
 pub mod col_am;
+pub mod col_delta_abi;
 pub mod common;
 pub mod compat;
 #[cfg(feature = "host-pg")]

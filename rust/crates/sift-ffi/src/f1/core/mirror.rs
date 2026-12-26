@@ -5,7 +5,7 @@ use crate::guard::opt_slice;
 use core::ffi::c_void;
 use core::slice;
 
-const MIRROR_MAGIC: u32 = 0x3152_524D;
+use crate::f1::consts::MIRROR_MAGIC;
 const MIRROR_HDR_SIZE: usize = 24;
 const MIRROR_RANGE_SIZE: usize = 16;
 

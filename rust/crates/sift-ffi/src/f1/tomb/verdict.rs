@@ -30,15 +30,13 @@ unsafe fn eval_tomb_verdict(snap: *const c_void, e: &CSiftTomb) -> Result<c_int,
     let (mut snap_ty, mut curcid) = (0, 0u32);
     // SAFETY: reads snapshot type and curcid.
     unsafe { sift_f1lt_snap_info(snap, &mut snap_ty, &mut curcid) };
-    // SAFETY: checks current transaction membership.
-    let is_cur = unsafe { sift_f1lt_xid_is_current(e.xid) };
+    let is_cur = sift_f1lt_xid_is_current(e.xid);
     if is_cur {
         return Ok(classify_mvcc_verdict(
             true, e.cid, curcid, false, false, false,
         ));
     }
-    // SAFETY: checks MVCC snapshot.
-    if unsafe { sift_f1lt_xid_in_mvcc_snap(e.xid, snap) } {
+    if sift_f1lt_xid_in_mvcc_snap(e.xid, snap) {
         return Ok(VERDICT_KEEPS);
     }
     let (mut known, mut committed) = (false, false);
@@ -64,16 +62,14 @@ unsafe fn eval_tomb_deletes(snap: *mut c_void, e: &CSiftTomb) -> Result<bool, Si
     let (mut snap_ty, mut curcid) = (0, 0u32);
     // SAFETY: reads snapshot metadata.
     unsafe { sift_f1lt_snap_info(snap, &mut snap_ty, &mut curcid) };
-    // SAFETY: checks current transaction membership.
-    let is_cur = unsafe { sift_f1lt_xid_is_current(e.xid) };
+    let is_cur = sift_f1lt_xid_is_current(e.xid);
     match snap_ty {
         SNAPSHOT_ANY => Ok(false),
         SNAPSHOT_MVCC => {
             if is_cur {
                 return Ok(e.cid < curcid);
             }
-            // SAFETY: checks MVCC snapshot.
-            if unsafe { sift_f1lt_xid_in_mvcc_snap(e.xid, snap) } {
+            if sift_f1lt_xid_in_mvcc_snap(e.xid, snap) {
                 return Ok(false);
             }
             // SAFETY: checks commit log.
@@ -98,8 +94,7 @@ unsafe fn eval_tomb_deletes(snap: *mut c_void, e: &CSiftTomb) -> Result<bool, Si
                 unsafe { sift_f1lt_xid_in_progress_try(e.xid, &mut in_prog, eb) }
             })?;
             if in_prog {
-                // SAFETY: records dirty snapshot xmax.
-                unsafe { sift_f1lt_snap_set_xmax(snap, e.xid) };
+                sift_f1lt_snap_set_xmax(snap, e.xid);
             }
             Ok(false)
         }
@@ -135,8 +130,7 @@ impl VerdictRunState {
         let (mut snap_ty, mut _curcid) = (0, 0u32);
         // SAFETY: reads snapshot type.
         unsafe { sift_f1lt_snap_info(snap, &mut snap_ty, &mut _curcid) };
-        // SAFETY: checks if backend has an active top XID.
-        let own = unsafe { sift_f1lt_has_top_xid() };
+        let own = sift_f1lt_has_top_xid();
         Self {
             own,
             xid: INVALID_XID,
@@ -164,8 +158,7 @@ impl VerdictRunState {
                 }
             };
         }
-        // SAFETY: checks own-xid bypass and memo cache.
-        if memo.is_null() || (self.own && unsafe { sift_f1lt_xid_is_current(e.xid) }) {
+        if memo.is_null() || (self.own && sift_f1lt_xid_is_current(e.xid)) {
             // SAFETY: caller upholds C-ABI pointer and lifetime contracts.
             return match unsafe { eval_tomb_verdict(snap, e) } {
                 Ok(v) => v,
@@ -192,8 +185,7 @@ impl VerdictRunState {
                 return VERDICT_KEEPS;
             }
         };
-        // SAFETY: advances ring counter (preserving SIFT_TESTING ring tracking).
-        let slot = (unsafe { sift_f1lt_ring_slot(&mut m.ring) } as usize) % SIFT_TOMB_MEMO;
+        let slot = (sift_f1lt_ring_slot(&mut m.ring) as usize) % SIFT_TOMB_MEMO;
         m.xid[slot] = e.xid;
         m.verdict[slot] = r as u8;
         self.xid = e.xid;

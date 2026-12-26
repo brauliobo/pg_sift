@@ -8,6 +8,7 @@ use core::ptr;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
+use crate::bm25::SiftTermInfo;
 use crate::bm25::count::{
     sift_rs_r3_eval_count_grouped, sift_rs_r3_eval_count_ranges, sift_rs_r3_eval_pages,
 };
@@ -19,6 +20,7 @@ use crate::bm25::eval_abi::{
     CEvalLeaf, CEvalNode, CSharedBind, CSiftIndexState, CSiftMatchIter, CSiftPageMatch, CSiftPlan,
     CSiftQuery, CSiftTidBridge, EN_ALL, EN_AND, EN_LEAF, EN_NOT, EN_OR,
 };
+use crate::bm25::fielddl_api::{sift_seg_field_avgdl_ref, sift_seg_live_field_sums};
 use crate::bm25::host::{
     host_alloc_arr_checked, host_in_temp_mcxt, r3_host_alloc, r3_host_check_stack,
     r3_host_mcxt_current, r3_host_pfree,
@@ -27,18 +29,14 @@ use crate::bm25::iter::{sift_rs_r3_iter_begin, sift_rs_r3_iter_next};
 use crate::bm25::kernels::{sift_kern_bm25_init, sift_kern_ub_weight};
 use crate::bm25::liveness::sift_rs_r3_seg_live_totals;
 use crate::bm25::prefix::sift_rs_r3_prefix_union_build;
+use crate::bm25::query_api::check_r3;
 use crate::bm25::seg_abi::{CSiftScoreRef, CSiftSegment, SIFT_MAX_FIELDS, r3_seg_sr_release};
 use crate::bm25::segment::sift_rs_r3_seg_nfields;
 use crate::bm25::wbind::{
     sift_rs_r3_dir_export, sift_rs_r3_index_dir_export, sift_rs_r3_plan_export,
     sift_rs_r3_state_open_shared,
 };
-use crate::bm25_engine::query_api::check_r3;
-use crate::flip1_bm25::SiftTermInfo;
-use crate::flip1_bm25::fielddl_api::{sift_seg_field_avgdl_ref, sift_seg_live_field_sums};
-use crate::tbc_rest_ffi::bm25_eval_par::{
-    CEstimate, sift_rs_eval_field_avgs, sift_rs_eval_leaf_prob,
-};
+use crate::sys::shm::bm25_eval_par::{CEstimate, sift_rs_eval_field_avgs, sift_rs_eval_leaf_prob};
 
 use crate::bm25::consts::SIFT_BIND_CAPPED;
 
@@ -515,10 +513,7 @@ pub(crate) unsafe fn bind_field_totals_rs(
         for s in 0..((*p).nsegs as usize) {
             let seg = (*(*p).seg.add(s)).cast::<CSiftSegment>();
             let mut nf: c_int = 0;
-            let st1 = sift_rs_r3_seg_nfields(seg, &mut nf, eb);
-            if st1 != SiftStatus::Ok {
-                return st1;
-            }
+            crate::try_status!(sift_rs_r3_seg_nfields(seg, &mut nf, eb));
             if nf == 0 {
                 r3_seg_sr_release(&raw mut (*seg).sr);
                 continue;

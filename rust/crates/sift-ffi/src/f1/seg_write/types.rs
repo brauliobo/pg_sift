@@ -5,12 +5,6 @@ use core::ffi::{c_int, c_void};
 
 use sift_abi::HostMemCtx;
 
-use crate::am_table_ffi::col_api::SiftColSchema;
-use crate::am_table_ffi::f1_dict::SiftCDictC;
-use crate::am_table_ffi::f1_dict_ser::SiftCcPolicyC;
-use crate::am_table_ffi::f1_gorder::{SiftBlobC, StringInfoDataC};
-use crate::am_table_ffi::f1_ktab::SiftCKtab;
-use crate::am_table_ffi::f1_point::SiftCPackParC;
 use crate::f1::abi::bm::{
     SIFT_COL_CUT_MAX, SiftColFillC, SiftColFirstUnitFn, SiftColSBRefC, SiftMemTrackerC, VersUnitC,
 };
@@ -19,6 +13,12 @@ use crate::f1::core::batch_dead::SiftColFoundViewC;
 use crate::f1::core::spool::SiftEntSetC;
 use crate::f1::pagg::types::{SiftCLeafAggC, SiftCPaggSpecC};
 use crate::f1::seg_write::groups::KeyGroups;
+use crate::table::col::api::SiftColSchema;
+use crate::table::col::dict::SiftCDictC;
+use crate::table::col::dict_ser::SiftCcPolicyC;
+use crate::table::col::gorder::{SiftBlobC, StringInfoDataC};
+use crate::table::col::ktab::SiftCKtab;
+use crate::table::col::point::SiftCPackParC;
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 #[repr(u8)]

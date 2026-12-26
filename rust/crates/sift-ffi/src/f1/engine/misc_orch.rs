@@ -157,7 +157,7 @@ pub(crate) unsafe extern "C" fn sift_rs_eng_hyb_unpack_vec(
             let ptr = if sv.len <= 12 {
                 sv.prefix.as_ptr().cast::<c_char>()
             } else {
-                sv.u as usize as *const c_char
+                usize::from_ne_bytes(sv.u) as *const c_char
             };
             unsafe {
                 *s_out.add(r) = ptr;

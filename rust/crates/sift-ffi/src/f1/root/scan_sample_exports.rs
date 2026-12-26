@@ -12,13 +12,11 @@ use sift_f1_col::engine_logic::{
 };
 use sift_f1_col::sample_sets::{arr_set_insert, cube_set_insert, rows_pair_count_cells};
 use sift_f1_col::scan_filters::{
-    combine_contains_mask, init_memory_live_bits, intersect_sel_with_ords, rollup_count_db_reqs,
-    rollup_drop_busy_for_db, rollup_new_gen, rollup_release_worker_slot, sel_next_bit,
-    select_page_offmask,
+    rollup_count_db_reqs, rollup_drop_busy_for_db, rollup_new_gen, rollup_release_worker_slot,
 };
 
-use crate::f1::root::c_logic_ffi::RollupReqC;
-use crate::flip1_bm25::SiftSegEntry;
+use crate::bm25::SiftSegEntry;
+use crate::f1::root::c_logic_exports::RollupReqC;
 
 use sift_abi::format::SIFT_SEG_IMMUTABLE;
 
@@ -93,113 +91,6 @@ pub unsafe extern "C" fn sift_rs_kc_arr_set_add(
 /* ---- rowfile.c ---- */
 
 /* ---- scan/pg2.c ---- */
-
-/// # Safety
-/// `bits`, `matched`, optional `nulls` and `ovf` each cover `nw` words.
-pub(crate) unsafe fn sift_rs_scan_combine_contains(
-    bits: *mut u64,
-    matched: *const u64,
-    nulls: *const u64,
-    ovf: *const u64,
-    nw: u32,
-    negate: bool,
-) {
-    let n = nw as usize;
-    if n == 0 || bits.is_null() || matched.is_null() {
-        return;
-    }
-    // SAFETY: slices cover `n` words when non-null.
-    let (bs, ms, ns, os) = unsafe {
-        (
-            slice::from_raw_parts_mut(bits, n),
-            slice::from_raw_parts(matched, n),
-            if nulls.is_null() {
-                None
-            } else {
-                Some(slice::from_raw_parts(nulls, n))
-            },
-            if ovf.is_null() {
-                None
-            } else {
-                Some(slice::from_raw_parts(ovf, n))
-            },
-        )
-    };
-    combine_contains_mask(bs, ms, ns, os, negate);
-}
-
-/// # Safety
-/// `live[..nw]` writable; `dead[..dead_nw]` readable when non-null.
-pub(crate) unsafe fn sift_rs_scan_init_mem_live(
-    live: *mut u64,
-    nw: u32,
-    nrows: u32,
-    dead: *const u64,
-    dead_nw: u32,
-) {
-    // SAFETY: slices cover `nw` and `dead_nw` words when non-null.
-    let (ls, ds) = unsafe {
-        (
-            crate::guard::opt_slice_mut(live, nw as usize),
-            crate::guard::opt_slice(dead, dead_nw as usize),
-        )
-    };
-    init_memory_live_bits(ls, nrows, ds);
-}
-
-/// # Safety
-/// `sel_bits[..nw]` writable; `ords[..nords]` readable.
-pub(crate) unsafe fn sift_rs_scan_intersect_ords(
-    sel_bits: *mut u64,
-    nw: u32,
-    ords: *const u32,
-    nords: u32,
-) {
-    // SAFETY: slices cover `nw` and `nords` elements when non-null.
-    let (bs, os) = unsafe {
-        (
-            crate::guard::opt_slice_mut(sel_bits, nw as usize),
-            crate::guard::opt_slice(ords, nords as usize),
-        )
-    };
-    intersect_sel_with_ords(bs, os);
-}
-
-/// # Safety
-/// `bits[..nw]` readable.
-pub(crate) unsafe fn sift_rs_scan_sel_next(bits: *const u64, nw: u32, from: u32) -> u32 {
-    // SAFETY: `bits[..nw]` readable when non-null.
-    sel_next_bit(unsafe { crate::guard::opt_slice(bits, nw as usize) }, from)
-}
-
-/// # Safety
-/// `page_offs[..8]`, `um[..8]`, `sel_bits[..nw]`, and `out[..nw]` must be valid.
-#[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn sift_rs_scan_select_page(
-    lo: u32,
-    hi: u32,
-    lossy: bool,
-    page_offs: *const [u64; 8],
-    um: *const [u64; 8],
-    sel_bits: *const u64,
-    out: *mut u64,
-    nw: u32,
-) {
-    if page_offs.is_null() || um.is_null() || sel_bits.is_null() || out.is_null() {
-        return;
-    }
-    let n = nw as usize;
-    // SAFETY: caller guarantees valid arrays of length 8 and `n`.
-    let (po, umr, sb, ob) = unsafe {
-        (
-            &*page_offs,
-            &*um,
-            slice::from_raw_parts(sel_bits, n),
-            slice::from_raw_parts_mut(out, n),
-        )
-    };
-    select_page_offmask(lo, hi, lossy, po, umr, sb, ob);
-}
 
 /* ---- rollup.c ---- */
 

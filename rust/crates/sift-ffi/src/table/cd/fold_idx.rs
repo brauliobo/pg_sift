@@ -5,8 +5,7 @@
 //! digest finalization live in `#![forbid(unsafe_code)]`
 //! `sift_table_f2::col_delta::fold_idx`.
 
-use crate::f2::manifest::col_delta_types::SIFT_CDCOL_KIND_MASK;
-use crate::f2::manifest::col_delta_types::SIFT_CDCOL_KIND_SHIFT;
+use crate::f2::manifest::col_delta_types::{SIFT_CDCOL_KIND_MASK, SIFT_CDCOL_KIND_SHIFT};
 use crate::f2::manifest::common::SIFT_CD_ATT_TID_REMAP;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
@@ -37,9 +36,7 @@ pub use crate::abi::sift_types::CSiftColDeltaPatch;
 use crate::guard::{opt_slice, opt_slice_mut};
 use crate::r3_f2_fm_ffi::col_delta_overlay::iter::sift_col_delta_gran_map;
 use crate::r3_f2_fm_ffi::col_delta_overlay::map::sift_rs_col_delta_part_map_take;
-use crate::table::common::host_call;
-use crate::table::common::host_err;
-use crate::table::common::init_page_recs;
+use crate::table::common::{host_call, host_err, init_page_recs};
 
 /// C-ABI layout matching `SiftColDeltaPatch` (`src/core/f2/col_delta/col_delta.h`, 16 bytes).
 #[repr(C)]

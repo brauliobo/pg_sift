@@ -2,8 +2,7 @@
 
 use core::ffi::c_void;
 use core::ptr;
-use sift_abi::format::SIFT_CC_ALG_LZ4;
-use sift_abi::format::SIFT_CC_ALG_ZSTD;
+use sift_abi::format::{SIFT_CC_ALG_LZ4, SIFT_CC_ALG_ZSTD};
 
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_codec::decode_strs;

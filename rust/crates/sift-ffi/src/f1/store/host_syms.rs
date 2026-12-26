@@ -4,7 +4,7 @@ use core::ffi::c_void;
 
 pub(crate) use crate::bm25::pg_b::exports_plan::sift_maintenance_busy;
 pub(crate) use crate::pg::externs::{
-    BufferGetBlockNumber, GetCurrentCommandId, GetCurrentTimestamp, GetTopFullTransactionIdIfAny,
+    GetCurrentCommandId, GetCurrentTimestamp, GetTopFullTransactionIdIfAny,
     GetTopTransactionIdIfAny, IsInParallelMode, MemoryContextDelete, MemoryContextReset,
     RecoveryInProgress, ReleaseBuffer, TransactionIdIsCurrentTransactionId, UnlockPage,
     UnlockReleaseBuffer, bms_free, hash_destroy, sift_pg_lock_buffer as LockBuffer,
@@ -41,18 +41,6 @@ pub(crate) unsafe fn sift_cseg_preagg_bytes(seg: *const c_void) -> u64 {
 pub(crate) unsafe fn sift_cseg_ver_range(seg: *const c_void, lo: *mut u32, hi: *mut u32) {
     // SAFETY: forwarded to `f1::leaf::b1_exports::sift_cseg_ver_range`.
     unsafe { crate::f1::leaf::b1_exports::sift_cseg_ver_range(seg.cast_mut().cast(), lo, hi) };
-}
-
-#[inline]
-pub(crate) unsafe fn sift_cseg_net_has(seg: *const c_void, u: u32, ndead: u32) -> bool {
-    // SAFETY: forwarded to `f1::leaf::b1_exports::sift_cseg_net_has`.
-    unsafe { crate::f1::leaf::b1_exports::sift_cseg_net_has(seg.cast_mut().cast(), u, ndead) }
-}
-
-#[inline]
-pub(crate) unsafe fn sift_cseg_net_due(seg: *const c_void) -> bool {
-    // SAFETY: forwarded to `f1::leaf::b1_exports::sift_cseg_net_due`.
-    unsafe { crate::f1::leaf::b1_exports::sift_cseg_net_due(seg.cast_mut().cast()) }
 }
 
 #[inline]

@@ -1,7 +1,6 @@
 //! Shared thin PostgreSQL C-API leaf primitives (`src/host_pg/col_pg_prim.c` + `primitives.c`).
 
-pub use crate::pg::externs::sift_host_pg_mcxt_delete;
-pub use crate::pg::externs::sift_host_pg_mcxt_reset;
+pub use crate::pg::externs::{sift_host_pg_mcxt_delete, sift_host_pg_mcxt_reset};
 use core::ffi::{c_char, c_int, c_void};
 
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
@@ -155,7 +154,7 @@ unsafe extern "C" {
     ) -> SiftStatus;
     pub fn sift_cpg_store_imm_extents(
         index: *mut c_void,
-        e: *const crate::flip1_bm25::SiftSegEntry,
+        e: *const crate::bm25::SiftSegEntry,
         next_out: *mut c_int,
         out: *mut *mut crate::sys::root::extent::SiftExtent,
         err: *mut SiftErrBuf,
@@ -339,7 +338,7 @@ unsafe extern "C" {
     pub fn sift_cpg_dir_read(
         rel: *mut c_void,
         snap_out: *mut *mut c_void,
-        segs_out: *mut *mut crate::flip1_bm25::SiftSegEntry,
+        segs_out: *mut *mut crate::bm25::SiftSegEntry,
         nsegs_out: *mut c_int,
         ver_out: *mut u64,
         meta_out: *mut *mut c_void,
@@ -399,7 +398,7 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub fn sift_cpg_xid_state(xid: u32) -> c_int;
-    pub fn sift_cpg_tomb_find_seg(snap: *const c_void) -> *const crate::flip1_bm25::SiftSegEntry;
+    pub fn sift_cpg_tomb_find_seg(snap: *const c_void) -> *const crate::bm25::SiftSegEntry;
     pub fn sift_cpg_tomb_append(
         rel: *mut c_void,
         log: *mut c_void,

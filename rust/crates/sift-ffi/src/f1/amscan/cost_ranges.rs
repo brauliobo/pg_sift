@@ -28,9 +28,7 @@ pub const COL_SCAN_EMIT_IOS: f64 = 0.055;
 pub const COL_SCAN_EMIT_IOS_COL: f64 = 0.001;
 pub const COL_SCAN_EMIT_IOS_VAR: f64 = 0.06;
 
-use crate::f1::consts::BT_EQUAL;
-use crate::f1::consts::BT_GREATER;
-use crate::f1::consts::BT_LESS;
+use crate::f1::consts::{BT_EQUAL, BT_GREATER, BT_LESS};
 const CPOINT_MIN_KEYS: f64 = 16.0;
 const CPOINT_MAX_KEYS: f64 = 1024.0;
 const CORDER_MAX_KEYS: f64 = 128.0;

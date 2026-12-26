@@ -11,14 +11,14 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 #[cfg(feature = "testing")]
-use crate::f1::engine::misc_orch::sift_rs_eng_group_tids_by_block;
-#[cfg(feature = "testing")]
-use crate::guard::host_try;
-#[cfg(feature = "testing")]
-use crate::r3_col_ffi::pg_prim::{
+use crate::col::pg_prim::{
     sift_cpg_arg_bool, sift_cpg_arg_i32, sift_cpg_arg_i64, sift_cpg_arg_isnull, sift_cpg_arg_oid,
     sift_cpg_srf_init, sift_cpg_tuple_form_datum,
 };
+#[cfg(feature = "testing")]
+use crate::f1::engine::misc_orch::sift_rs_eng_group_tids_by_block;
+#[cfg(feature = "testing")]
+use crate::guard::host_try;
 
 /// Flat info for `sift_test_f1_ops` returned by PG store ops inspection.
 #[repr(C)]

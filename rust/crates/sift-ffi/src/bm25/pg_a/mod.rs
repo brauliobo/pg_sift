@@ -110,7 +110,7 @@ pub(crate) fn block_sb(blk: u32) -> u32 {
 
 /// Returns a zero-initialized `SiftAnalyzerConfig`.
 #[inline]
-pub(crate) fn zeroed_analyzer_cfg() -> crate::bm25_engine::SiftAnalyzerConfig {
+pub(crate) fn zeroed_analyzer_cfg() -> crate::bm25::SiftAnalyzerConfig {
     // SAFETY: `SiftAnalyzerConfig` is a plain C-ABI struct of integers/bools/arrays.
     unsafe { core::mem::zeroed() }
 }

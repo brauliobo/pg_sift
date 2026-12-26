@@ -9,10 +9,8 @@ use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
+use crate::col::pg_prim::sift_cpg_palloc;
 use crate::f1::abi::ws::{SiftColSelC, SiftColUnitC};
-use crate::f1::core::SIFT_PAGEMASK_WORDS;
-use crate::f1::core::SIFT_SB_PAGES;
-use crate::f1::core::SiftCKeyedWalkC;
 use crate::f1::core::unit::{
     sift_rs_cunit_keyed_load, sift_rs_cunit_keyed_walk_batch, sift_rs_cunit_keyed_walk_begin,
     sift_rs_cunit_keyed_walk_end, sift_rs_cunit_page_offsets, sift_rs_cunit_page_offsets_all,
@@ -21,6 +19,7 @@ use crate::f1::core::unit_read::{
     sift_cunit_page_sparse_len, sift_cunit_row_page_from, sift_rs_cunit_page_block,
     sift_rs_cunit_page_offmask_at,
 };
+use crate::f1::core::{SIFT_PAGEMASK_WORDS, SIFT_SB_PAGES, SiftCKeyedWalkC};
 use crate::f1::scan::pg_ext_rs::cs_ptr;
 use crate::f1::scan::source::ops::sift_col_sel_count;
 use crate::f1::scan::unit::seg::{
@@ -33,11 +32,10 @@ use crate::f1::scan::{
     bit_clear, bit_set, bit_test, r3_c_col_marks_note, r3_c_jitter,
 };
 use crate::ffi_guard;
-use crate::flip7_core_root::filter::{SiftFilter, SiftFilterSB, sift_filter_block, sift_filter_sb};
 use crate::guard::host_try;
-use crate::r3_col_ffi::pg_prim::sift_cpg_palloc;
+use crate::sys::root::filter::{SiftFilter, SiftFilterSB, sift_filter_block, sift_filter_sb};
 
-const MAX_HEAP_TUPLES_PER_PAGE: usize = 291;
+use crate::f1::consts::MAX_HEAP_TUPLES_PER_PAGE;
 
 #[cfg(feature = "testing")]
 use crate::f1::leaf::b3_scan::r3_c_paranoid_report;
@@ -79,7 +77,7 @@ fn keyed_walk_offs(
     let mut prev = 0u32;
     for k in 0..n {
         let o = ckeyed_get(w.op, w.oleft, u64::from(row + k) * u64::from(w.bwo), w.bwo);
-        if o >= MAX_HEAP_TUPLES_PER_PAGE as u32 || (k > 0 && o <= prev) {
+        if o >= MAX_HEAP_TUPLES_PER_PAGE || (k > 0 && o <= prev) {
             return Err(SiftError::CorruptIndex {
                 msg: "keyed unit offset order is corrupted".into(),
                 detail: String::new(),
@@ -186,11 +184,11 @@ pub(crate) unsafe fn r3_c_filter_tids_pg_try(
             let mut w = MaybeUninit::<SiftCKeyedWalkC>::zeroed();
             host_try(|eb| unsafe { sift_rs_cunit_keyed_walk_begin(&cur.v, w.as_mut_ptr(), eb) })?;
             let mut w = unsafe { w.assume_init() };
-            let mut blks = [0u32; SIFT_CKEYED_BATCH];
-            let mut rows = [0u32; SIFT_CKEYED_BATCH];
-            let mut cnts = [0u32; SIFT_CKEYED_BATCH];
+            let mut blks = [0u32; SIFT_CKEYED_BATCH as usize];
+            let mut rows = [0u32; SIFT_CKEYED_BATCH as usize];
+            let mut cnts = [0u32; SIFT_CKEYED_BATCH as usize];
             let mut sbcur = u32::MAX;
-            let mut koff = [0u16; MAX_HEAP_TUPLES_PER_PAGE];
+            let mut koff = [0u16; MAX_HEAP_TUPLES_PER_PAGE as usize];
             loop {
                 let mut nb = 0u32;
                 host_try(|eb| unsafe {
@@ -430,7 +428,7 @@ pub(crate) unsafe fn r3_c_vet_pg_try(
         };
         let mut npages = 0i32;
         let mut streamed = false;
-        let mut offs = [0u16; MAX_HEAP_TUPLES_PER_PAGE];
+        let mut offs = [0u16; MAX_HEAP_TUPLES_PER_PAGE as usize];
 
         loop {
             if !streamed {

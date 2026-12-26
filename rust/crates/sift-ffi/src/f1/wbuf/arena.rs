@@ -4,8 +4,7 @@ use crate::guard::host_try;
 use core::cell::RefCell;
 use core::ffi::{CStr, c_int, c_void};
 use core::ptr;
-use sift_abi::ffi::CItemPointerData;
-use sift_abi::ffi::CRelFileLocator;
+use sift_abi::ffi::{CItemPointerData, CRelFileLocator};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;

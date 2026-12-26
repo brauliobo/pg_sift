@@ -2,24 +2,20 @@
 //! backed by `core_relocate` and `sift-f1-store`.
 
 use core::ffi::c_void;
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f1_store::dir_substrate::wire::SiftSegKind;
 
-use crate::f1::consts::SIFT_BLCKSZ;
-use crate::f1::consts::SIFT_MAX_EXTENTS;
+use crate::f1::consts::{SIFT_BLCKSZ, SIFT_MAX_EXTENTS};
 use crate::f1::store::relocate::{
     RsShrinkLayout, SPACE_MIN_RUN_BLOCKS, ShiftPiece, ShrinkSeg, load_free_extents,
     load_shift_pieces, pack_shift_pieces, relocation_leaves_spare, relocation_pick, shift_finish,
     sift_f1s_dir_snap_chain_segs, sift_f1s_imm_extents_try, sift_f1s_test_shrink_gate_try,
     sift_f1s_wt_release_try, sift_f1s_wt_reserve_below_try,
 };
-use crate::f1::store::types::CSiftExtent;
-use crate::f1::store::types::CSiftFreeExtent;
-use crate::f1::store::types::CSiftSegEntry;
+use crate::f1::store::types::{CSiftExtent, CSiftFreeExtent, CSiftSegEntry};
 use crate::ffi_guard;
 
 /// # Safety
@@ -51,10 +47,7 @@ pub(crate) unsafe fn sift_rs_f1_store_shrink(
                 unsafe { sift_f1s_wt_reserve_below_try(wt, 1, 1, keep, &mut got, &mut newhdr, eb) }
             })?;
         }
-        crate::guard::host_try(|eb_g| {
-            // SAFETY: invokes `SIFT_TEST_GATE(sift_test_shrink_gate, 3)`.
-            unsafe { sift_f1s_test_shrink_gate_try(eb_g) }
-        })?;
+        crate::guard::host_try(|eb_g| sift_f1s_test_shrink_gate_try(eb_g))?;
         let mut parts = if newhdr != INVALID_BLOCK_NUMBER {
             let (p, _) =
                 pack_shift_pieces(nextents, &pieces, keep, maxblocks, |want, min_b, limit| {
@@ -80,10 +73,7 @@ pub(crate) unsafe fn sift_rs_f1_store_shrink(
         };
         if parts.is_empty() {
             if newhdr != INVALID_BLOCK_NUMBER {
-                crate::guard::host_try(|eb| {
-                    // SAFETY: returns unused `newhdr` to `wt`.
-                    unsafe { sift_f1s_wt_release_try(wt, newhdr, 1, eb) }
-                })?;
+                crate::guard::host_try(|eb| sift_f1s_wt_release_try(wt, newhdr, 1, eb))?;
             }
             // SAFETY: `written_out` is writable.
             unsafe { *written_out = 0 };

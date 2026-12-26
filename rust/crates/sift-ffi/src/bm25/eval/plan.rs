@@ -1,11 +1,9 @@
 //! Leaf resolution, phrase preparation, `SiftPlan` binding, blob prefetch, and C-ABI entrypoints.
 
 use crate::bm25::status::status_ok;
-use crate::st_try;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 use sift_abi::format::SIFT_SEG_IMMUTABLE;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
@@ -75,7 +73,7 @@ unsafe fn conj_selective_sibling(p: &CSiftPlan, l_ptr: *const CEvalLeaf) -> bool
                 continue;
             }
             let sib = p.leaves.add(ch.leaf as usize);
-            if ptr::eq(sib, l_ptr) || (*(*sib).node).kind != SQ_TERM {
+            if ptr::eq(sib, l_ptr) || (*(*sib).node).kind != SQ_TERM as i32 {
                 continue;
             }
             let mut df = 0u64;
@@ -107,7 +105,7 @@ unsafe fn resolve_leaf(
         let node = (*l_ptr).node;
         let rem = (p.exp_budget - p.exp_used).max(0);
         let max_exp = r3_eval_max_expansions();
-        if (*node).kind == SQ_TERM {
+        if (*node).kind == SQ_TERM as i32 {
             (*l_ptr).m = ptr::null_mut();
             (*l_ptr).hash = r3_eval_term_hash((*node).text.cast(), (*node).textlen);
         } else {
@@ -514,10 +512,10 @@ pub unsafe extern "C" fn sift_rs_r3_plan_bind(
         let dir_nsegs = r3_eval_dir_nsegs((*st).dir);
         let dsz = (dir_nsegs.max(1) as usize) * size_of::<c_int>();
         let mut sno_p: *mut c_void = ptr::null_mut();
-        st_try!(r3_host_alloc(mcxt, dsz, false, false, &raw mut sno_p, err));
+        crate::try_status!(r3_host_alloc(mcxt, dsz, false, false, &raw mut sno_p, err));
         p.segno = sno_p.cast();
         let mut wno_p: *mut c_void = ptr::null_mut();
-        st_try!(r3_host_alloc(mcxt, dsz, false, false, &raw mut wno_p, err));
+        crate::try_status!(r3_host_alloc(mcxt, dsz, false, false, &raw mut wno_p, err));
         p.wbufno = wno_p.cast();
         for i in 0..dir_nsegs {
             if (*r3_eval_dir_seg((*st).dir, i)).kind != SIFT_SEG_IMMUTABLE {
@@ -648,14 +646,14 @@ pub unsafe extern "C" fn sift_rs_r3_plan_bind(
             }
         }
         for i in 0..(p.nleaves as usize) {
-            if (*(*p.leaves.add(i)).node).kind == SQ_TERM
+            if (*(*p.leaves.add(i)).node).kind == SQ_TERM as i32
                 && let Err(status) = resolve_leaf(p, i, err)
             {
                 return status;
             }
         }
         for i in 0..(p.nleaves as usize) {
-            if (*(*p.leaves.add(i)).node).kind != SQ_TERM
+            if (*(*p.leaves.add(i)).node).kind != SQ_TERM as i32
                 && let Err(status) = resolve_leaf(p, i, err)
             {
                 return status;

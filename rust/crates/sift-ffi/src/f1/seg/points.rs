@@ -8,8 +8,6 @@ use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::am_table_ffi::f1_point::{SiftCPackParC, sift_cpoint_hash};
-use crate::am_table_ffi::host_helpers::{host_alloc, host_free, host_realloc};
 use crate::f1::abi::bm::{
     SIFT_CPOINT_DENSE, SIFT_CPOINT_EMPTY, SIFT_CPOINT_LIST, SIFT_CPOINT_SEG_ROWS,
     SIFT_CPOINT_TID_LIST, SIFT_CPOINT_TID_MAXOFF, sift_r3_mcxt_current,
@@ -17,9 +15,11 @@ use crate::f1::abi::bm::{
 use crate::f1::seg::seg_core::{seg_read_impl, sift_cseg_unit_of_sb};
 use crate::f1::seg::seg_points_read::seg_points_read_impl;
 use crate::f1::seg::{PointLeafC, SIFT_SB_SHIFT, SiftColSegmentC, TidAccC, seg_corrupt};
+use crate::table::col::point::{SiftCPackParC, sift_cpoint_hash};
+use crate::table::host_helpers::{host_alloc, host_free, host_realloc};
 
 pub const SIFT_CPOINT_MAX_ROWS: u32 = 65_536;
-pub const SIFT_CPOINT_CHUNK_MIN: c_int = 65;
+pub use crate::f1::scan::SIFT_CPOINT_CHUNK_MIN;
 pub const SIFT_CPOINT_CHUNK_FIRST: c_int = 32;
 pub const SIFT_CPOINT_CHUNK_LAST: c_int = 4096;
 pub const SIFT_CPOINT_CHUNK_ROWS: u64 = 16u64 << 20;
@@ -686,19 +686,19 @@ pub(crate) unsafe fn sift_rs_cseg_point_rows(
                         return Ok(());
                     }
                     let payload = slot as u32;
-                    if payload == SIFT_CPOINT_DENSE {
+                    if payload == SIFT_CPOINT_DENSE as u32 {
                         over = true;
                         return Ok(());
                     }
                     let start = r.len();
-                    if (payload & SIFT_CPOINT_LIST) != 0 && pl.zrows {
+                    if (payload & SIFT_CPOINT_LIST as u32) != 0 && pl.zrows {
                         let mut cnt = 0u32;
                         let room = SIFT_CPOINT_MAX_ROWS.saturating_sub(r.len() as u32);
                         let code = seg_point_list_read_vec(
                             seg,
                             col,
                             pl,
-                            payload & !SIFT_CPOINT_LIST,
+                            payload & !SIFT_CPOINT_LIST as u32,
                             u64::from(total - 1),
                             room,
                             &mut cnt,
@@ -715,8 +715,8 @@ pub(crate) unsafe fn sift_rs_cseg_point_rows(
                         for c in code {
                             r.push(c as u32);
                         }
-                    } else if (payload & SIFT_CPOINT_LIST) != 0 {
-                        let off = payload & !SIFT_CPOINT_LIST;
+                    } else if (payload & SIFT_CPOINT_LIST as u32) != 0 {
+                        let off = payload & !SIFT_CPOINT_LIST as u32;
                         let cnt = seg_point_list_count_impl(seg, col, pl, off)?;
                         if r.len() + (cnt as usize) > (SIFT_CPOINT_MAX_ROWS as usize) {
                             over = true;
@@ -854,16 +854,16 @@ pub unsafe fn sift_rs_cseg_point_has(
         unsafe {
             point_probe(seg, col, pl, key, |slot, _pos| {
                 let payload = slot as u32;
-                if payload == SIFT_CPOINT_DENSE {
+                if payload == SIFT_CPOINT_DENSE as u32 {
                     found = true;
                     dense = true;
                     return Ok(());
                 }
-                if (payload & SIFT_CPOINT_LIST) == 0 {
+                if (payload & SIFT_CPOINT_LIST as u32) == 0 {
                     found |= payload == row;
                     return Ok(());
                 }
-                let off = payload & !SIFT_CPOINT_LIST;
+                let off = payload & !SIFT_CPOINT_LIST as u32;
                 if pl.zrows {
                     let mut cnt = 0u32;
                     let code = seg_point_list_read_vec(

@@ -1,6 +1,5 @@
 use super::*;
 use crate::f1::scan::source::seg_nsb;
-use crate::st_try;
 
 unsafe fn table_allvisible_impl(
     src: *mut c_void,
@@ -353,7 +352,7 @@ pub(crate) unsafe extern "C" fn sift_rs_col_zone(
         let cu = (*unit).priv_ptr as *mut ColUnitC;
         let mut z = SiftCZoneC::default();
         if !(*cu).seg.is_null() {
-            st_try!(r3_a_cseg_zone_try((*cu).seg, col, (*cu).u, &mut z, err));
+            crate::try_status!(r3_a_cseg_zone_try((*cu).seg, col, (*cu).u, &mut z, err));
         } else {
             z = *(*cu).mzones.add(col as usize);
         }
@@ -513,7 +512,7 @@ pub unsafe extern "C" fn sift_rs_col_unit_seg_ktab(
             return SiftStatus::Ok;
         }
         let mut kt = ptr::null();
-        st_try!(r3_c_cseg_ktab_try((*cu).seg, col, &mut kt, err));
+        crate::try_status!(r3_c_cseg_ktab_try((*cu).seg, col, &mut kt, err));
         if kt.is_null() {
             *out = ptr::null();
             return SiftStatus::Ok;

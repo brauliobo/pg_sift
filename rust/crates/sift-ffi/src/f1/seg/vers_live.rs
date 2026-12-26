@@ -9,11 +9,6 @@ use core::ptr;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::am_table_ffi::col_api::SIFT_COLS_STR;
-use crate::am_table_ffi::f1_dict::{
-    SiftCDictC, sift_cdict_plain_begin, sift_cdict_plain_bytes, sift_cdict_plain_valid,
-};
-use crate::am_table_ffi::host_helpers::{host_alloc, host_realloc};
 use crate::f1::abi::bm::{
     SIFT_COL_FORMAT_VERS, SIFT_SEC_DOCMAP, SIFT_SEG_VERS, VERS_MAGIC, VU_FROZEN, VU_VEC,
     VersHeaderC, VersUnitC,
@@ -28,10 +23,15 @@ use crate::f1::seg::{
     sift_r3_live_audit, sift_r3_live_corrupt_report, sift_r3_live_repair, sift_r3_seg_dict_look,
     sift_r3_seg_read,
 };
-use crate::flip7_core_root::col_dictcache_api::sift_cseg_dict_peek;
+use crate::sys::root::col::dictcache_api::sift_cseg_dict_peek;
+use crate::table::col::api::SIFT_COLS_STR;
+use crate::table::col::dict::{
+    SiftCDictC, sift_cdict_plain_begin, sift_cdict_plain_bytes, sift_cdict_plain_valid,
+};
+use crate::table::host_helpers::{host_alloc, host_realloc};
 
 const BOFF_WIN: u32 = 256;
-const MAX_ALLOC_SIZE: u64 = 0x3FFF_FFFF;
+use crate::abi::consts::MAX_ALLOC_SIZE;
 
 /// C-ABI mirror of `SiftColVerSum` (20 bytes).
 #[repr(C)]
@@ -446,7 +446,7 @@ pub unsafe fn sift_rs_seg_dict_ref_load(
                     // SAFETY: looks up string in keystore under `SIFT_HOST_TRY`.
                     unsafe { sift_r3_keystore_string(ks, code, &mut slen, &mut sptr, eb) }
                 })?;
-                if (all.len() as u64) + u64::from(slen) > MAX_ALLOC_SIZE {
+                if (all.len() as u64) + u64::from(slen) > MAX_ALLOC_SIZE as u64 {
                     return Err(seg_corrupt(format!(
                         "The dictionary of leaf {col} is malformed."
                     )));

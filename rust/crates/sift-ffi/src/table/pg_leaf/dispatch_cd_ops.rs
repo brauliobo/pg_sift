@@ -261,8 +261,8 @@ pub(crate) fn cd_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), Sift
                 let pg = io.cp0.cast::<u8>();
                 let lok = unsafe { page_layout_ok(pg) };
                 let (pt, fl, _, _) = unsafe { page_opaque(pg) };
-                let used =
-                    unsafe { *pg.add(12).cast::<u16>() }.saturating_sub(SIFT_PAGE_DATA_OFFSET);
+                let used = unsafe { *pg.add(12).cast::<u16>() }
+                    .saturating_sub(SIFT_PAGE_DATA_OFFSET as u16);
                 io.b0 = lok;
                 io.b = u32::from(pt) | (u32::from(fl) << 8);
                 io.c = u32::from(used);
@@ -276,7 +276,7 @@ pub(crate) fn cd_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), Sift
             6 => {
                 let pg = io.p1.cast::<u8>();
                 unsafe {
-                    *pg.add(12).cast::<u16>() = SIFT_PAGE_DATA_OFFSET + (io.b as u16);
+                    *pg.add(12).cast::<u16>() = SIFT_PAGE_DATA_OFFSET as u16 + (io.b as u16);
                     sift_page_seal(pg);
                 }
                 Ok(())

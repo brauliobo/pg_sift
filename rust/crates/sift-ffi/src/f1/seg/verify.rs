@@ -8,12 +8,6 @@ use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::am_table_ffi::f1_gorder_read::{
-    SiftCGOrdGrpRunC, sift_cgord_groups_check, sift_cgord_groups_done,
-};
-use crate::am_table_ffi::f1_gorder_seek::SiftCGOrdGrpC;
-use crate::am_table_ffi::f1_point::SiftCPackParC;
-use crate::am_table_ffi::host_helpers::host_free;
 use crate::c_host::sift_host_check_interrupts;
 use crate::f1::abi::bm::{
     MirrorHeaderC, MirrorRangeC, SEG_HDR_EXTENTS_OFF, SIFT_CGORD_HDR, SIFT_COL_FORMAT_EXACTSLOT,
@@ -32,11 +26,15 @@ use crate::f1::seg::{
     sift_r3_seg_point_list_count, sift_r3_seg_point_list_read, sift_r3_seg_points_read,
     sift_r3_seg_read, sift_r3_seg_read_stream, sift_r3_seg_tid_slot_read,
 };
+use crate::table::col::gorder_read::{
+    SiftCGOrdGrpRunC, sift_cgord_groups_check, sift_cgord_groups_done,
+};
+use crate::table::col::gorder_seek::SiftCGOrdGrpC;
+use crate::table::col::point::SiftCPackParC;
+use crate::table::host_helpers::host_free;
 
 const VERIFY_GROUPS: u32 = 1024;
-use crate::f1::consts::SIFT_CPOINT_DENSE;
-use crate::f1::consts::SIFT_CPOINT_EMPTY;
-use crate::f1::consts::SIFT_CPOINT_LIST;
+use crate::f1::consts::{SIFT_CPOINT_DENSE, SIFT_CPOINT_EMPTY, SIFT_CPOINT_LIST};
 
 #[inline]
 fn cpoint_pk_get(buf: &[u8], bit: u64, nbits: u8) -> u64 {
@@ -465,7 +463,7 @@ pub unsafe fn sift_rs_cseg_verify_points(
                             words += u64::from(a.words);
                             // SAFETY: frees `a.t`.
                             unsafe { host_free(a.t.cast()) };
-                        } else if (payload & SIFT_CPOINT_LIST) != 0 && p.zrows {
+                        } else if (payload & SIFT_CPOINT_LIST as u32) != 0 && p.zrows {
                             let mut nw = 0u32;
                             let mut list_ptr = ptr::null_mut();
                             crate::guard::host_try(|eb| {
@@ -475,7 +473,7 @@ pub unsafe fn sift_rs_cseg_verify_points(
                                         seg,
                                         c as c_int,
                                         p,
-                                        payload & !SIFT_CPOINT_LIST,
+                                        payload & !SIFT_CPOINT_LIST as u32,
                                         u64::from(total - 1),
                                         u32::MAX,
                                         &mut cnt,
@@ -488,8 +486,8 @@ pub unsafe fn sift_rs_cseg_verify_points(
                             // SAFETY: frees `list_ptr`.
                             unsafe { host_free(list_ptr.cast()) };
                             words += u64::from(nw);
-                        } else if (payload & SIFT_CPOINT_LIST) != 0 {
-                            let off = payload & !SIFT_CPOINT_LIST;
+                        } else if (payload & SIFT_CPOINT_LIST as u32) != 0 {
+                            let off = payload & !SIFT_CPOINT_LIST as u32;
                             crate::guard::host_try(|eb| {
                                 // SAFETY: reads row list count.
                                 unsafe {
@@ -525,7 +523,7 @@ pub unsafe fn sift_rs_cseg_verify_points(
                                 }
                                 i += got;
                             }
-                        } else if payload == SIFT_CPOINT_DENSE {
+                        } else if payload == SIFT_CPOINT_DENSE as u32 {
                             cnt = 1;
                             // SAFETY: increments `ndense` counter.
                             unsafe { (*pl.cast_mut().add(c)).ndense += 1 };

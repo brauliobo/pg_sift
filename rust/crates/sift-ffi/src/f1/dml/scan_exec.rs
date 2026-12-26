@@ -49,11 +49,11 @@ use crate::f1::store::types::CSiftSegEntry;
 use crate::f1::tomb::entry::{sift_tomb_deleted_offsets, sift_tomb_sync, sift_tomb_sync_at};
 use crate::f1::tomb::runtime::sift_tomb_has_hot;
 use crate::guard::host_try;
-use crate::r3_core_ffi::errctx_extlock::{sift_errctx_pop, sift_errctx_push};
-use crate::r3_tbl2_ffi::tbl_leaf::{Q_REL_OID, pfree, tbl_q};
-use crate::r3_tbl2_ffi::{
+use crate::sys::crt::errctx_extlock::{sift_errctx_pop, sift_errctx_push};
+use crate::table::common::{
     R3_ERR_INTERNAL, pg_alloc_in, raise_pg_err, tbl_pg_cptr, tbl_pg_ptr, tbl_pg_val, tbl_pg_void,
 };
+use crate::table::f2::leaf::{Q_REL_OID, pfree, tbl_q};
 
 const SIFT_TBL_VER_ROWS: c_int = 2;
 const SIFT_TBL_DEL_DELETED: c_int = 3;
@@ -129,8 +129,8 @@ pub(crate) fn seg_map_rs<'a>(
     map: &'a mut CSiftTblSeg,
     seg: &CSiftTblScanSeg,
 ) -> &'a mut CSiftTblSeg {
-    if map.gen_id != seg.gen_id {
-        map.gen_id = seg.gen_id;
+    if map.gen_id != seg.generation {
+        map.gen_id = seg.generation;
         map.hdr = seg.hdr;
         map.vbase = seg.vbase;
         map.vcap = u32::from(seg.vcap);
@@ -151,7 +151,7 @@ fn snap_segs_rs(
     for i in (0..nwbuf).rev() {
         let w = unsafe { &*wbuf.add(i) };
         let s = CSiftTblScanSeg {
-            gen_id: w.gen_id,
+            generation: w.gen_id,
             hdr: w.hdr,
             vbase: w.vbase,
             vcap: w.vcap as u16,
@@ -530,7 +530,7 @@ fn scan_version_tuple_rs(
     }
     let rec: *const CSiftTblRec = unsafe { rd_at(s, scan_off::scan(scan_off::SCAN_REC)) };
     let cur: *const CSiftTblScanSeg = unsafe { rd_at(s, scan_off::scan(scan_off::SCAN_CUR)) };
-    let cur_gen = unsafe { (*cur).gen_id };
+    let cur_gen = unsafe { (*cur).generation };
     let tid = key_tid(rv.key);
     rowver_tuple_rs(rel, rv, rec, cur_gen, tid)?;
     Ok(rv.tuple)

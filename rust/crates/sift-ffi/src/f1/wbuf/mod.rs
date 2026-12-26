@@ -3,14 +3,13 @@
 
 use core::ffi::{c_char, c_int, c_void};
 use sift_abi::ffi::CItemPointerData;
-use sift_abi::ffi::CRelFileLocator;
 use sift_abi::pg::INVALID_XID;
 
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::HostMemCtx;
 
-use crate::am_table_ffi::col_api::SiftColSchema;
-use crate::am_table_ffi::f1_dict::SiftColValueC;
 use crate::f1::core::SiftColBatchC;
+use crate::table::col::api::SiftColSchema;
+use crate::table::col::dict::SiftColValueC;
 
 pub mod arena;
 pub mod batches;
@@ -23,13 +22,12 @@ pub mod stream;
 #[cfg(feature = "testing")]
 pub mod test_sql;
 
-pub use crate::abi::consts::SIFT_LANES;
-pub use crate::abi::consts::SIFT_PAGE_DATA_OFFSET;
+pub use crate::abi::consts::{SIFT_LANES, SIFT_PAGE_DATA_OFFSET};
 pub use sift_abi::format::SIFT_PAGE_PAYLOAD;
 
 pub use crate::f1::consts::SIFT_COL_FORMAT_KINDS;
 pub const SIFT_COL_FORMAT_REFBUF: u16 = 44;
-pub const SIFT_COL_FORMAT_WBUFKEY: u16 = 55;
+pub(crate) use crate::f1::store::store_ops::SIFT_COL_FORMAT_WBUFKEY;
 
 pub const SIFT_COLR_DELETED: u16 = 0x0001;
 pub const SIFT_COLR_CONT: u16 = 0x0002;
@@ -41,21 +39,18 @@ pub const COLV_OVERFLOW: u8 = 0x02;
 pub const COLV_TAG_SHIFT: u32 = 4;
 
 pub const SIFT_COL_MAX_VALUE: u64 = 1_073_741_823;
-pub const SIFT_COL_UNIT_MAX_ROWS: u64 = 74_496;
+pub(crate) use crate::f1::dml::scan_reader::SIFT_COL_UNIT_MAX_ROWS;
 
-pub const SIFT_WBUFPAGE_SPANS: u16 = 2;
+pub(crate) use crate::bm25::consts::SIFT_WBUFPAGE_SPANS;
 pub const SIFT_WBUFPAGE_KEYS: u16 = 8;
 pub const SIFT_WBUFPAGE_KEYUNK: u16 = 16;
 pub const SIFT_WBUFPAGE_LEAF_MASK: u16 = 0xFF00;
 pub const SIFT_WBUFPAGE_LEAF_SHIFT: u32 = 8;
 
-pub const SIFT_SEG_WBUF_OPEN: u8 = 2;
-pub const SIFT_SEG_WBUF_SEALED: u8 = 3;
+pub use crate::abi::consts_shared::SIFT_SEG_WBUF_OPEN;
+pub(crate) use crate::bm25::consts::SIFT_SEG_WBUF_SEALED;
 
-pub use crate::f1::consts::XST_ABORTED;
-pub use crate::f1::consts::XST_COMMITTED;
-pub use crate::f1::consts::XST_NONE;
-pub use crate::f1::consts::XST_OPEN;
+pub use crate::f1::consts::{XST_ABORTED, XST_COMMITTED, XST_NONE, XST_OPEN};
 
 pub const ARENA_NOT_STORED: c_int = 0;
 pub const ARENA_STORED: c_int = 1;
@@ -68,7 +63,7 @@ pub const ARENA_GONE: usize = u32::MAX as usize;
 
 #[inline]
 pub const fn wbuf_hs(format: u16) -> usize {
-    if format >= SIFT_COL_FORMAT_WBUFKEY {
+    if format >= SIFT_COL_FORMAT_WBUFKEY as u16 {
         size_of::<SiftColPageHeadC>()
     } else {
         size_of::<SiftLanePageHeadC>()
@@ -264,20 +259,7 @@ pub struct RefRowC {
     pub got: bool,
 }
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftSegEntryC {
-    pub seg_gen: u64,
-    pub kind: u8,
-    pub format: u8,
-    pub flags: u16,
-    pub pad_12: [u8; 12],
-    pub reserved: u32,
-    pub pad_28: u32,
-    pub ndocs: u64,
-    pub sum_dl: u64,
-    pub pad_48: [u8; 8],
-}
+pub use crate::table::col::live::SiftSegEntryC;
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -457,29 +439,24 @@ pub unsafe fn r3_b_cbatch_kinds_exact(b: *const SiftColBatchC) -> bool {
 /// Calls `sift_cache_tick` directly.
 #[inline]
 pub unsafe fn r3_b_cache_tick() -> u64 {
-    crate::r3_core_ffi::cachebudget_evict::sift_cache_tick()
+    crate::sys::crt::cachebudget_evict::sift_cache_tick()
 }
 /// # Safety
 /// Calls `sift_cpoint_hash` directly.
 #[inline]
 pub unsafe fn r3_b_cpoint_hash(v: i64) -> u64 {
-    crate::am_table_ffi::f1_point::sift_cpoint_hash(v)
+    crate::table::col::point::sift_cpoint_hash(v)
 }
 /// # Safety
 /// Caller upholds `sift_cwbuf_decoded_note` pointer contracts.
 #[inline]
 pub unsafe fn r3_b_cwbuf_decoded_note(index: *mut c_void, seg_gen: u64, nrows: u64) {
     // SAFETY: caller upholds `sift_cwbuf_decoded_note` contract.
-    unsafe { crate::r3_core_ffi::reads::sift_cwbuf_decoded_note(index, seg_gen, nrows) }
+    unsafe { crate::sys::crt::reads::sift_cwbuf_decoded_note(index, seg_gen, nrows) }
 }
 /// # Safety
 /// Calls `sift_dsm_why` directly.
 #[inline]
 pub unsafe fn r3_b_dsm_why() -> *const c_char {
-    crate::r3_csys_ffi::shm_dsmreg::sift_dsm_why()
-}
-
-#[inline]
-pub unsafe fn r3_b_rel_indrelid(index: *const c_void) -> u32 {
-    unsafe { crate::r3_col_ffi::pg_prim::sift_cpg_rel_indrelid(index.cast_mut()) }
+    crate::sys::csys::shm_dsmreg::sift_dsm_why()
 }

@@ -3,15 +3,11 @@
 use crate::guard::host_try;
 use core::ffi::{c_int, c_void};
 use core::ptr;
-use sift_abi::col::SIFT_COLS_F4;
-use sift_abi::col::SIFT_COLS_F8;
-use sift_abi::col::SIFT_COLS_STR;
+use sift_abi::col::{SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_STR};
 
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::am_table_ffi::col_api::SiftColDef;
-use crate::am_table_ffi::f1_dict::SiftColDictC;
 use crate::f1::abi::ws::{
     SIFT_CAGG_LOOSE, SIFT_COLZ_CONST, SIFT_COLZ_INLINE, SIFT_COLZ_NAN, SIFT_COLZ_OVERFLOW,
     SIFT_CRUN_HEAD_MAX, SIFT_PAGG_CAL, SIFT_SRC_MAX_RDIMS, SiftCHeadEntC, SiftCRunC, SiftColUnitC,
@@ -22,6 +18,8 @@ use crate::f1::abi::ws::{
 };
 use crate::f1::pagg::types::{SiftCAggC, SiftCHistDimC, SiftCRollupC, SiftCRollupNeedC};
 use crate::ffi_guard;
+use crate::table::col::api::SiftColDef;
+use crate::table::col::dict::SiftColDictC;
 
 #[inline]
 pub(crate) const fn col_f8_from_key(key: i64) -> f64 {
@@ -178,7 +176,7 @@ pub(crate) unsafe fn f1_unit_head_impl(
     if !unsafe { unit_exact(unit)? } {
         return Ok(false);
     }
-    let mut r = SiftCRunC { raw: [0; 20] };
+    let mut r = SiftCRunC::default();
     let mut at: u64 = 0;
     let mut has_run = false;
     crate::guard::host_try(|eb| {
@@ -197,7 +195,7 @@ pub(crate) unsafe fn f1_unit_head_impl(
     if avail < want {
         return Ok(false);
     }
-    let mut e = [SiftCHeadEntC { key: 0, addr: 0 }; 2 * SIFT_CRUN_HEAD_MAX];
+    let mut e = [SiftCHeadEntC { key: 0, addr: 0 }; 2 * SIFT_CRUN_HEAD_MAX as usize];
     crate::guard::host_try(|eb| {
         // SAFETY: `seg`, `r`, `e`, `eb` are valid.
         unsafe { r3_a_cseg_run_heads_try(seg, at, &r, e.as_mut_ptr(), eb) }

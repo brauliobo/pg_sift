@@ -9,36 +9,29 @@ use sift_abi::format::SIFT_SEG_IMMUTABLE;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::am_table_ffi::col_api::{SiftColDef, SiftColSchema};
-use crate::am_table_ffi::f1_setsum::SiftCSetC;
-use crate::am_table_ffi::f1_setsum_query::sift_cset_open;
-use crate::f1::pagg::opt::{sift_cpagg_cal_missing, sift_cpagg_dim_ok};
-use crate::f1::pagg::types::{SiftCPaggCensusC, SiftCPaggSpecC};
-use crate::f1::root::choices_cube_ffi::sift_rs_col_format_caps;
-use crate::f1::seg::SiftColSegmentC;
-use crate::f1::seg::prune::{sift_rs_cseg_pre_census, sift_rs_cseg_pre_stale};
-use crate::f1::seg::seg_core_ffi::{sift_rs_cseg_close, sift_rs_cseg_open};
-use crate::f1::seg::sets_ffi::sift_rs_cseg_set;
-use crate::f1::seg::zone_prune::sift_rs_cseg_kinds_exact;
-use crate::ffi_guard;
-use crate::flip1_bm25::SiftSegEntry;
-use crate::guard::host_try;
-use crate::r3_col_ffi::pg_prim::{
+use crate::bm25::SiftSegEntry;
+use crate::col::pg_prim::{
     sift_cpg_mcxt_create, sift_cpg_mcxt_current, sift_host_pg_mcxt_delete, sift_host_pg_mcxt_reset,
 };
+use crate::f1::pagg::opt::{sift_cpagg_cal_missing, sift_cpagg_dim_ok};
+use crate::f1::pagg::types::{SiftCPaggCensusC, SiftCPaggSpecC};
+use crate::f1::root::choices_cube_exports::sift_rs_col_format_caps;
+use crate::f1::seg::SiftColSegmentC;
+use crate::f1::seg::prune::{sift_rs_cseg_pre_census, sift_rs_cseg_pre_stale};
+use crate::f1::seg::seg_core_exports::{sift_rs_cseg_close, sift_rs_cseg_open};
+use crate::f1::seg::sets_exports::sift_rs_cseg_set;
+use crate::f1::seg::zone_prune::sift_rs_cseg_kinds_exact;
+use crate::ffi_guard;
+use crate::guard::host_try;
+use crate::table::col::api::{SiftColDef, SiftColSchema};
+use crate::table::col::setsum::SiftCSetC;
+use crate::table::col::setsum_query::sift_cset_open;
 
-use crate::abi::consts::SIFT_SEG_SCOPE;
-const SIFT_COL_FORMAT_SETS: c_int = 10;
-use crate::f1::consts::SIFT_COL_FORMAT_PRESENCE;
-const SIFT_COL_FORMAT_ROWS: c_int = 9;
-const SIFT_COL_FORMAT_MAX_READ: u8 = 55;
-use crate::abi::consts::SIFT_COL_MAX_COLS;
-use crate::f1::consts::SIFT_PAGG_MAX_DIMS;
-use crate::f1::consts::SIFT_PAGG_MAX_ROLLUPS;
-use crate::table::col::setsum::SIFT_CSET_BLOOM;
-use crate::table::col::setsum::SIFT_CSET_PLIST;
-use crate::table::col::setsum::SIFT_CSET_PRES;
-use crate::table::col::setsum::SIFT_CSET_RUNS;
+use crate::abi::consts::{SIFT_COL_MAX_COLS, SIFT_SEG_SCOPE};
+use crate::f1::abi::bm::{SIFT_COL_FORMAT_ROWS, SIFT_COL_FORMAT_SETS};
+use crate::f1::consts::{SIFT_COL_FORMAT_PRESENCE, SIFT_PAGG_MAX_DIMS, SIFT_PAGG_MAX_ROLLUPS};
+use crate::sys::csys::sql_api::SIFT_COL_FORMAT_MAX_READ;
+use crate::table::col::setsum::{SIFT_CSET_BLOOM, SIFT_CSET_PLIST, SIFT_CSET_PRES, SIFT_CSET_RUNS};
 
 pub type ChoiceFn = unsafe extern "C" fn(ctx: *mut c_void, id: *const c_char, val: *const c_char);
 pub type LeafLabelFn =
@@ -70,7 +63,7 @@ pub(crate) unsafe extern "C" fn sift_rs_col_rollup_stale_segs(
             sift_cpg_mcxt_create(cur, c"sift_col refresh census".as_ptr(), false, &mut cx, eb)
         })?;
         let max_fmt = if format_minor >= SIFT_COL_FORMAT_PRESENCE {
-            SIFT_COL_FORMAT_MAX_READ
+            SIFT_COL_FORMAT_MAX_READ as u8
         } else {
             format_minor as u8
         };
@@ -213,9 +206,9 @@ pub(crate) unsafe extern "C" fn sift_rs_col_caps_run(
                         let mut exact_kinds = false;
                         let mut c = MaybeUninit::<SiftCPaggCensusC>::zeroed();
                         host_try(|eb| sift_rs_cseg_kinds_exact(seg, &mut exact_kinds, eb))?;
-                        let sets_ok = exact_kinds && format_minor >= SIFT_COL_FORMAT_SETS;
+                        let sets_ok = exact_kinds && format_minor >= SIFT_COL_FORMAT_SETS as i32;
                         let pres_ok = exact_kinds && format_minor >= SIFT_COL_FORMAT_PRESENCE;
-                        let rows_ok = exact_kinds && format_minor >= SIFT_COL_FORMAT_ROWS;
+                        let rows_ok = exact_kinds && format_minor >= SIFT_COL_FORMAT_ROWS as i32;
                         host_try(|eb| {
                             sift_rs_cseg_pre_census(seg, spec, format_minor, 0, c.as_mut_ptr(), eb)
                         })?;

@@ -17,7 +17,7 @@ use crate::table::f2::leaf::{
     OP_SLOT_TUP, OP_TRG_READ, Q_OPT_F1_STR_GUC, pfree, syscat, syscat_ptr, tbl_call, tbl_q_ptr,
 };
 
-const ACCESS_SHARE_LOCK: i64 = 1;
+use crate::abi::consts::ACCESS_SHARE_LOCK;
 const REPLICA_IDENTITY_NOTHING: u64 = b'n' as u64;
 const REPLICA_IDENTITY_FULL: u64 = b'f' as u64;
 
@@ -47,7 +47,7 @@ pub(crate) fn read_option_rows_rs(
     if cid == INVALID_OID {
         return Ok(());
     }
-    let cfg = syscat_ptr(36, &[], &[u64::from(cid)], ACCESS_SHARE_LOCK)?;
+    let cfg = syscat_ptr(36, &[], &[u64::from(cid)], ACCESS_SHARE_LOCK as i64)?;
     let scan = tbl_call(
         OP_CFG_SCAN_BEGIN,
         &[cfg],
@@ -74,7 +74,7 @@ pub(crate) fn read_option_rows_rs(
         }
     }
     let _ = tbl_call(OP_CFG_SCAN_END, &[scan], &[], &[]);
-    let _ = syscat(41, &[cfg], &[], ACCESS_SHARE_LOCK, 0);
+    let _ = syscat(41, &[cfg], &[], ACCESS_SHARE_LOCK as i64, 0);
     res
 }
 
@@ -407,7 +407,7 @@ pub unsafe extern "C" fn sift_table_option_values_trg_rs(fcinfo: *mut c_void) ->
 pub unsafe extern "C" fn sift_table_options_rs(fcinfo: *mut c_void, relid: u32) {
     unsafe {
         tbl_pg_void(ptr::null_mut(), || {
-            let (rel, _, _) = opt_rel_open(relid, None, ACCESS_SHARE_LOCK)?;
+            let (rel, _, _) = opt_rel_open(relid, None, ACCESS_SHARE_LOCK as i64)?;
             let res: Result<(), SiftError> = (|| {
                 opt_require_any_priv(rel)?;
                 let ops = syscat_ptr(22, &[rel], &[], 0)?;
@@ -433,7 +433,7 @@ pub unsafe extern "C" fn sift_table_options_rs(fcinfo: *mut c_void, relid: u32) 
                 }
                 Ok(())
             })();
-            let _ = syscat(40, &[rel], &[], ACCESS_SHARE_LOCK, 0);
+            let _ = syscat(40, &[rel], &[], ACCESS_SHARE_LOCK as i64, 0);
             res
         });
     }

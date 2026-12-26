@@ -8,13 +8,14 @@ use sift_abi::col::SIFT_COLTAG_JNULL;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::am_table_ffi::col_api::{SiftColSchema, sift_cschema_parse, sift_cschema_serialize};
-use crate::am_table_ffi::f1_gorder::StringInfoDataC;
-use crate::f1::core::SiftCChunkC;
-use crate::f1::core::SiftCUnitViewC;
+use crate::col::pg_prim::{
+    sift_cpg_mcxt_create, sift_cpg_mcxt_current, sift_cpg_mcxt_switch, sift_cpg_pfree,
+    sift_cpg_strinfo_init, sift_host_pg_mcxt_delete, sift_host_pg_mcxt_reset,
+};
 use crate::f1::core::chunk::{sift_cchunk_parse, sift_rs_cchunk_strs};
 use crate::f1::core::chunk_dec::sift_rs_cchunk_decode;
 use crate::f1::core::unit_read::{sift_cunit_parse, sift_rs_cunit_chunk, sift_rs_cunit_keys};
+use crate::f1::core::{SiftCChunkC, SiftCUnitViewC};
 use crate::f1::pagg::read::{sift_cpagg_census, sift_cpagg_decode};
 use crate::f1::pagg::rollup_read::sift_cpagg_rollup_decode;
 use crate::f1::pagg::types::{
@@ -22,19 +23,15 @@ use crate::f1::pagg::types::{
 };
 use crate::f1::seg::SiftColSegmentC;
 use crate::f1::seg::pagg::{sift_rs_cseg_cube, sift_rs_cseg_ecube, sift_rs_cseg_rollup};
-use crate::f1::seg::seg_core_ffi::sift_rs_cseg_unit;
+use crate::f1::seg::seg_core_exports::sift_rs_cseg_unit;
 use crate::ffi_guard;
 use crate::guard::host_try;
-use crate::r3_col_ffi::pg_prim::{
-    sift_cpg_mcxt_create, sift_cpg_mcxt_current, sift_cpg_mcxt_switch, sift_cpg_pfree,
-    sift_cpg_strinfo_init, sift_host_pg_mcxt_delete, sift_host_pg_mcxt_reset,
-};
+use crate::table::col::api::{SiftColSchema, sift_cschema_parse, sift_cschema_serialize};
+use crate::table::col::gorder::StringInfoDataC;
 
-use crate::f1::consts::SIFT_COL_PAD;
-use crate::f1::consts::SIFT_COLENC_STRS;
-use crate::f1::consts::SIFT_PAGG_CAL;
+use crate::f1::consts::{SIFT_COL_PAD, SIFT_COLENC_STRS, SIFT_PAGG_CAL};
 const DAMAGE_POSITIONS: u32 = 600;
-const TEST_VALS: [u8; 6] = [0x00, 0x01, 0x02, 0x7F, 0x80, 0xFF];
+use crate::f1::seg::test_set_damage::TEST_VALS;
 
 /// C-ABI mirror of `SiftTestDamage` in `src/col/f1/seg/seg.h`.
 #[repr(C)]

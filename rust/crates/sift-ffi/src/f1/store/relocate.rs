@@ -17,20 +17,14 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f1_store::dir_substrate::wire::{SIFT_FREELIST_CAP, SiftPageType, SiftSegKind};
 use sift_host::SiftError;
 
-use crate::f1::common::corrupt_index_err;
-use crate::f1::common::invariant_err;
 use crate::f1::common::pg_alloc_u8 as pg_alloc;
-use crate::f1::consts::SIFT_BLCKSZ;
-use crate::f1::consts::SIFT_MAX_EXTENTS;
-use crate::f1::consts::SIFT_PAGE_DATA_OFFSET;
-use crate::f1::consts::SIFT_PAGE_PAYLOAD;
+use crate::f1::common::{corrupt_index_err, invariant_err};
+use crate::f1::consts::{SIFT_BLCKSZ, SIFT_MAX_EXTENTS, SIFT_PAGE_DATA_OFFSET, SIFT_PAGE_PAYLOAD};
 use crate::f1::store::freelist::{
     BUFFER_LOCK_SHARE, add_space_written, is_space_exclusive, read_chain_rs, set_space_limit,
     sift_f1c_rel_nblocks_try,
 };
-use crate::f1::store::types::CSiftExtent;
-use crate::f1::store::types::CSiftFreeExtent;
-use crate::f1::store::types::CSiftSegEntry;
+use crate::f1::store::types::{CSiftExtent, CSiftFreeExtent, CSiftSegEntry};
 use crate::ffi_guard;
 
 pub(crate) const SPACE_MIN_RUN_BLOCKS: u32 = 16;
@@ -338,21 +332,12 @@ pub(crate) unsafe fn sift_rs_f1_store_relocate(
                     )
                 })?;
                 crate::guard::host_try(|eb4| {
-                    // SAFETY: writes remapped page to `wt` under SIFT_HOST_TRY.
-                    unsafe {
-                        sift_f1s_wt_put_page_try(wt, plan.fresh[i].start + j, page.as_ptr(), eb4)
-                    }
+                    sift_f1s_wt_put_page_try(wt, plan.fresh[i].start + j, page.as_ptr(), eb4)
                 })?;
-                crate::guard::host_try(|eb5| {
-                    // SAFETY: checks interrupts under SIFT_HOST_TRY.
-                    unsafe { sift_f1s_check_interrupts_try(eb5) }
-                })?;
+                crate::guard::host_try(|eb5| sift_f1s_check_interrupts_try(eb5))?;
             }
         }
-        crate::guard::host_try(|eb6| {
-            // SAFETY: finishes write target under SIFT_HOST_TRY.
-            unsafe { sift_f1s_wt_finish_try(wt, eb6) }
-        })?;
+        crate::guard::host_try(|eb6| sift_f1s_wt_finish_try(wt, eb6))?;
         let mut fresh_entry = *entry;
         fresh_entry.generation = generation;
         fresh_entry.header_blk = plan.map.remap(entry.header_blk)?;
@@ -547,13 +532,9 @@ pub(crate) fn shift_finish(
                 }
             })?;
             crate::guard::host_try(|eb2| {
-                // SAFETY: writes page to `wt` under SIFT_HOST_TRY.
-                unsafe { sift_f1s_wt_put_page_try(wt, p.dst + j, copy.as_ptr(), eb2) }
+                sift_f1s_wt_put_page_try(wt, p.dst + j, copy.as_ptr(), eb2)
             })?;
-            crate::guard::host_try(|eb3| {
-                // SAFETY: checks interrupts under SIFT_HOST_TRY.
-                unsafe { sift_f1s_check_interrupts_try(eb3) }
-            })?;
+            crate::guard::host_try(|eb3| sift_f1s_check_interrupts_try(eb3))?;
         }
         moved += u64::from(p.src.nblocks);
     }
@@ -599,14 +580,8 @@ pub(crate) fn shift_finish(
     }
     let new_pairs: Vec<(u32, u32)> = list.iter().map(|e| (e.start, e.nblocks)).collect();
     sift_maint::tomb_ops::seghdr_rewrite_extents(hdrcopy, &new_pairs, set_live, new_live_first);
-    crate::guard::host_try(|eb4| {
-        // SAFETY: writes updated header page to `newhdr` under SIFT_HOST_TRY.
-        unsafe { sift_f1s_wt_put_page_try(wt, newhdr, hdrcopy.as_ptr(), eb4) }
-    })?;
-    crate::guard::host_try(|eb5| {
-        // SAFETY: finishes write target under SIFT_HOST_TRY.
-        unsafe { sift_f1s_wt_finish_try(wt, eb5) }
-    })?;
+    crate::guard::host_try(|eb4| sift_f1s_wt_put_page_try(wt, newhdr, hdrcopy.as_ptr(), eb4))?;
+    crate::guard::host_try(|eb5| sift_f1s_wt_finish_try(wt, eb5))?;
 
     let nrel = parts.len() + 1;
     // SAFETY: allocates release array in CurrentMemoryContext (caller `pfree`s it).

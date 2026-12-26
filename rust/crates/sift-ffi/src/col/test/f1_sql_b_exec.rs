@@ -8,6 +8,7 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_scope_plan::legs::scope_preagg_kept;
 
+use crate::bm25::SiftSegEntry;
 use crate::col::pg_prim::{
     CpgCall, sift_cpg_arg_bool, sift_cpg_arg_i32, sift_cpg_arg_i64, sift_cpg_arg_i64_array,
     sift_cpg_arg_oid, sift_cpg_arg_tid, sift_cpg_arg_xid, sift_cpg_cstr_to_text, sift_cpg_cur_cid,
@@ -25,46 +26,45 @@ use crate::col::scope::stale::{
 };
 use crate::col::test::f1_sql_a::{ACCESS_SHARE, ROW_EXCL, f1t_cstr, f1t_open_col, f1t_text_datum};
 use crate::col::test::misc_pg_b::f1t_b_leaf_rs;
-use crate::flip1_bm25::SiftSegEntry;
-use crate::guard::host_try;
-use crate::r3_core_ffi::reads::{sift_col_marks_paid, sift_cwbuf_decoded};
-use crate::r3_f1_bm_ffi::conn::conn_driver::{sift_rs_conn_enable, sift_rs_conn_inserted_rows};
-use crate::r3_f1_bm_ffi::conn::{
+use crate::f1::conn::conn_driver::{sift_rs_conn_enable, sift_rs_conn_inserted_rows};
+use crate::f1::conn::{
     SiftConnGenC, SiftConnKeysC, sift_conn_keys_free, sift_conn_why_name, sift_rs_conn_changed,
     sift_rs_conn_gen, sift_rs_conn_take,
 };
-use crate::r3_f1_bm_ffi::maint::fold::{sift_rs_col_fold_due, sift_rs_col_fold_marks};
-use crate::r3_f1_bm_ffi::maint::merge_driver::sift_rs_maint_wbuf_read_due_idx;
-use crate::r3_f1_bm_ffi::root::test_scope_sql::{
+use crate::f1::maint::fold::{sift_rs_col_fold_due, sift_rs_col_fold_marks};
+use crate::f1::maint::merge_driver::sift_rs_maint_wbuf_read_due_idx;
+use crate::f1::root::test_scope_sql::{
     SiftConnStampC, SiftScopeLegC, sift_rs_test_changed_emit, sift_rs_test_scope_expand_emit,
     sift_rs_test_scope_legs_emit, sift_rs_test_scope_stamps_emit, sift_rs_test_take_or_gen_tuple,
 };
-use crate::r3_f1_bm_ffi::root::tomblog::{
+use crate::f1::root::tomblog::{
     sift_rs_col_log, sift_rs_col_log_cache_stats, sift_rs_col_log_create,
 };
-use crate::r3_f1_bm_ffi::scope::fill::{sift_rs_scope_fill_begin_rel, sift_rs_scope_fill_end};
-use crate::r3_f1_bm_ffi::scope::fill_expand::sift_rs_scope_fill_expand;
-use crate::r3_f1_ws_ffi::wbuf::SiftWbufSetStatsC;
-use crate::r3_f1_ws_ffi::wbuf::arena::{sift_rs_cwbuf_arena_gc, sift_rs_wbuf_arena_test_slots};
-use crate::r3_f1_ws_ffi::wbuf::batches::sift_cwbuf_last_set;
-use crate::r3_f1_ws_ffi::wbuf::lookup::sift_rs_cwbuf_summary;
-use crate::r3_f1_ws_ffi::wbuf::pending::sift_rs_cwbuf_seal;
+use crate::f1::scope::fill::{sift_rs_scope_fill_begin_rel, sift_rs_scope_fill_end};
+use crate::f1::scope::fill_expand::sift_rs_scope_fill_expand;
+use crate::f1::wbuf::SiftWbufSetStatsC;
+use crate::f1::wbuf::arena::{sift_rs_cwbuf_arena_gc, sift_rs_wbuf_arena_test_slots};
+use crate::f1::wbuf::batches::sift_cwbuf_last_set;
+use crate::f1::wbuf::lookup::sift_rs_cwbuf_summary;
+use crate::f1::wbuf::pending::sift_rs_cwbuf_seal;
+use crate::guard::host_try;
+use crate::sys::crt::reads::{sift_col_marks_paid, sift_cwbuf_decoded};
 
 use crate::abi::consts::NO_LOCK;
-const ACCESS_SHARE_I: c_int = 1;
+use crate::f1::engine::pagg_sql::ACCESS_SHARE_I;
 const ROW_EXCL_I: c_int = 3;
 const SHARE_UPDATE_EXCL_I: c_int = 4;
 const SHARE_LOCK_I: c_int = 5;
 const EXCL_LOCK_I: c_int = 7;
 const ACCESS_EXCL_I: c_int = 8;
-use crate::abi::consts::SIFT_MAINT_LOCK_BLKNO;
-use crate::col::common::SIFT_SCOPE_JOURNALS;
-use crate::table::common::SIFT_CONN_OK;
-const SIFT_TOMB_DELETE: u8 = 1;
 #[allow(unused_imports)]
 use crate::abi::consts::PG_ERROR;
+use crate::abi::consts::SIFT_MAINT_LOCK_BLKNO;
 #[allow(unused_imports)]
 use crate::abi::consts::SIFT_SEG_WBUF_OPEN;
+use crate::col::common::SIFT_SCOPE_JOURNALS;
+use crate::f1::dml::core_orch::SIFT_TOMB_DELETE;
+use crate::table::common::SIFT_CONN_OK;
 
 unsafe extern "C" {
     fn sift_cpg_f1t_pred_text_cb(
@@ -376,7 +376,7 @@ pub(super) fn dispatch_scope_test(
             let res = (|| -> Result<usize, SiftError> {
                 let (_, _, _, _, meta) = dir_read_all(idx)?;
                 let p = unsafe {
-                    crate::r3_f1_ct_ffi::core_f1_eng::sift_scope_paid(
+                    crate::f1::store::eng::sift_scope_paid(
                         idx,
                         meta.cast(),
                         sift_cpg_arg_i32(fcinfo, 1),
@@ -433,7 +433,7 @@ pub(super) fn dispatch_scope_test(
         19 => {
             let idx = f1t_open_col(unsafe { sift_cpg_arg_oid(fcinfo, 0) }, ACCESS_SHARE, 1)?;
             unsafe {
-                crate::r3_f1_ct_ffi::core_f1_eng::sift_scope_paid_flush(idx);
+                crate::f1::store::eng::sift_scope_paid_flush(idx);
                 sift_cpg_index_close(idx, ACCESS_SHARE_I);
             }
             Ok(0)
@@ -524,7 +524,7 @@ pub(super) fn dispatch_tomb_conn_test(w: i32, fcinfo: *mut c_void) -> Result<usi
                 host_try(|eb| unsafe { sift_cpg_cur_xid(&mut xid, eb) })?;
                 host_try(|eb| unsafe { sift_cpg_cur_cid(true, &mut cid, eb) })?;
                 host_try(|eb| unsafe {
-                    sift_cpg_tomb_append(idx, log, key, xid, cid, SIFT_TOMB_DELETE, 0, 0, eb)
+                    sift_cpg_tomb_append(idx, log, key, xid, cid, SIFT_TOMB_DELETE as u8, 0, 0, eb)
                 })
             })();
             unsafe { sift_cpg_index_close(idx, NO_LOCK) };

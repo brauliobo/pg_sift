@@ -29,7 +29,7 @@ use crate::bm25::pg_b::pg_syms::{
 use crate::bm25::pg_b::plan_ast::{list_len, list_nth, node_inspect};
 use crate::bm25::pg_build_plan::SiftBuildParLayoutC;
 use crate::bm25::pg_misc_api::sift_estimate_cached;
-use crate::r3_core_ffi::crt::worker_par::{
+use crate::sys::crt::host::worker_par::{
     sift_par_end, sift_par_enter, sift_par_launch, sift_par_setup,
 };
 
@@ -104,16 +104,13 @@ pub(crate) unsafe fn match_selectivity_rs(
     a.p[2] = expr;
     a.p[3] = oids.as_mut_ptr().cast();
     a.i[0] = oids.len() as i64;
-    let st = unsafe { bm25a_leaf_funcs(12, &mut a, err) };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    crate::try_status!(unsafe { bm25a_leaf_funcs(12, &mut a, err) });
     let n = (a.i[1].max(0) as usize).min(oids.len());
     let rel_tuples = a.f[0];
     let mut sel = 0.05f64;
     if n > 0 {
         oids[..n].sort_unstable();
-        let st2 = unsafe {
+        crate::try_status!(unsafe {
             guarded_status(err, || {
                 let mut an = named_oid;
                 if !has_named {
@@ -148,10 +145,7 @@ pub(crate) unsafe fn match_selectivity_rs(
                     break;
                 }
             })
-        };
-        if st2 != SiftStatus::Ok {
-            return st2;
-        }
+        });
     }
     unsafe { *sel_out = sel };
     SiftStatus::Ok
@@ -160,10 +154,7 @@ pub(crate) unsafe fn match_selectivity_rs(
 pub(crate) unsafe fn build_info_srf_rs(fcinfo: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
     let mut a = Bm25aCall::default();
     a.p[0] = fcinfo;
-    let st = unsafe { bm25a_leaf_funcs(21, &mut a, err) };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    crate::try_status!(unsafe { bm25a_leaf_funcs(21, &mut a, err) });
     let (res, desc, ver, pg, lz4, zstd, asserts) = (
         a.p[1],
         a.p[2],
@@ -295,14 +286,14 @@ pub(crate) unsafe fn build_wt_begin_rs(
             let mut eb = SiftErrBuf::zeroed();
             check_st(bm25a_leaf_build(24, &mut a, &mut eb), &eb);
             let opts = a.p[1];
-            let wt = crate::r3_core_ffi::crt::io_stream::sift_wt_begin(
+            let wt = crate::sys::crt::host::io_stream::sift_wt_begin(
                 index,
                 if init_only { 2 } else { 0 },
             );
             if !init_only {
-                crate::r3_core_ffi::crt::io_stream::sift_wt_bulk_pages(wt, bulk_pages_bytes);
+                crate::sys::crt::host::io_stream::sift_wt_bulk_pages(wt, bulk_pages_bytes);
             }
-            crate::r3_core_ffi::crt::io_stream::sift_store_init_meta(
+            crate::sys::crt::host::io_stream::sift_store_init_meta(
                 wt,
                 opts,
                 analyzer_hash,
@@ -326,19 +317,13 @@ pub(crate) unsafe fn build_mem_tracker_rs(
         guarded_status(err, || {
             if op == 0 && !arg2.is_null() {
                 let tr = MemoryContextAllocZero(arg1, 256);
-                crate::r3_core_ffi::memtrack::sift_mem_init_sub(
-                    tr.cast(),
-                    arg2,
-                    arg1,
-                    false,
-                    budget,
-                );
+                crate::sys::crt::memtrack::sift_mem_init_sub(tr.cast(), arg2, arg1, false, budget);
                 if !out_tr.is_null() {
                     *out_tr = tr;
                 }
             } else if op == 1 && !arg1.is_null() {
                 #[cfg(feature = "testing")]
-                crate::r3_core_ffi::core_test::mem_leak::sift_mem_assert_within(arg1);
+                crate::sys::crt::test_pg::mem_leak::sift_mem_assert_within(arg1);
             } else {
                 #[cfg(feature = "testing")]
                 match op {
@@ -370,7 +355,7 @@ pub(crate) unsafe fn am_bitmap_open_rs(
             let idx = a.p[1];
             let ec = MemoryContextAllocZero(
                 cxt,
-                core::mem::size_of::<crate::r3_core_ffi::errctx_extlock::CErrCtx>(),
+                core::mem::size_of::<crate::sys::crt::errctx_extlock::CErrCtx>(),
             );
             let is = crate::bm25::eval_api::sift_state_open(idx, cxt);
             let mut m = Bm25aCall::default();
@@ -379,7 +364,7 @@ pub(crate) unsafe fn am_bitmap_open_rs(
             let flags = m.u[0] as u32;
             let relid = m.u[1] as u32;
             crate::r3_ajsp_ffi::quar_pg_ops::sift_quarantine_net(idx, flags);
-            crate::r3_core_ffi::errctx_extlock::sift_errctx_push(ec.cast(), relid);
+            crate::sys::crt::errctx_extlock::sift_errctx_push(ec.cast(), relid);
             *st_out = is.cast();
             *errctx_out = ec;
         })
@@ -419,7 +404,7 @@ pub(crate) unsafe fn attr_src_alloc_rs(
 ) -> SiftStatus {
     unsafe {
         guarded_status(err, || {
-            let idx = crate::r3_core_ffi::crt::io_stream::sift_wt_index(wt);
+            let idx = crate::sys::crt::host::io_stream::sift_wt_index(wt);
             let mut info = Bm25aIndexInfo::default();
             bm25a_index_info(idx, &mut info);
             let nc = (info.natts - info.nkeyatts).clamp(0, 8);
@@ -810,7 +795,7 @@ pub(crate) unsafe fn doc_key_to_text_rs(
 
 pub(crate) unsafe fn doctext_open_rs(
     index: *mut c_void,
-    cfg: *const crate::bm25_engine::SiftAnalyzerConfig,
+    cfg: *const crate::bm25::SiftAnalyzerConfig,
     settle: bool,
     windowed: bool,
     out_dt: *mut *mut c_void,
@@ -825,8 +810,8 @@ pub(crate) unsafe fn doctext_open_rs(
             let es = crate::bm25::pg_b::pg_syms::CreateExecutorState();
             let sl = table_slot_create(h, ptr::null_mut());
             let cur = crate::bm25::pg_a::host_a::bm25a_mcxt_current();
-            let an = crate::bm25_engine::analyze_api::sift_analyzer_create(cfg, cur);
-            crate::bm25_engine::analyze::sift_analyzer_set_positions(an, true);
+            let an = crate::bm25::analyze_api::sift_analyzer_create(cfg, cur);
+            crate::bm25::analyze::sift_analyzer_set_positions(an, true);
             let mut a = Bm25aCall::default();
             a.p = [
                 index,

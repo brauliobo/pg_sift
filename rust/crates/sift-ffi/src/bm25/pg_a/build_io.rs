@@ -144,9 +144,9 @@ pub(crate) unsafe fn build_forget_file_rs(index: *mut c_void) {
         let loc = crate::bm25::host_ops::live_ops::r3_host_rel_locator(index);
         if !loc.is_null() {
             crate::bm25::pg_cache_api::sift_segcache_drop_file(loc);
-            crate::flip1_bm25::prefix_cache::sift_prefix_drop_file(loc);
-            crate::flip1_bm25::deadkeys::sift_deadkeys_drop_file(loc);
-            crate::flip1_bm25::wmemo::sift_wide_memo_drop_file(loc);
+            crate::bm25::prefix_cache::sift_prefix_drop_file(loc);
+            crate::bm25::deadkeys::sift_deadkeys_drop_file(loc);
+            crate::bm25::wmemo::sift_wide_memo_drop_file(loc);
             crate::bm25::pg_misc_api::sift_estimate_drop_file(loc);
         }
     }

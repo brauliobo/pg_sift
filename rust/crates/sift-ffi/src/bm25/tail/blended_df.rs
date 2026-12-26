@@ -4,13 +4,12 @@ use crate::bm25::status::status_ok;
 use core::cmp::Ordering;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 use std::collections::BinaryHeap;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
-use crate::flip1_bm25::SiftTermInfo;
+use crate::bm25::SiftTermInfo;
 
 use crate::bm25::eval_abi::{
     CEvalLeaf, CLeafTerm, CSiftPlan, CTopTerm, CTopTerms, CWbufTermEnt, WIDE_TOP_MAX,

@@ -1,8 +1,7 @@
 use super::*;
 use crate::guard::host_try;
 use sift_abi::align::align8;
-use sift_abi::ffi::CItemPointerData;
-use sift_abi::ffi::CRelFileLocator;
+use sift_abi::ffi::{CItemPointerData, CRelFileLocator};
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn wbuf_arena_put_impl(

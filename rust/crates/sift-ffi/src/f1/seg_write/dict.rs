@@ -8,9 +8,6 @@ use core::ptr;
 use sift_abi::{HostBufFile, SiftErrBuf};
 use sift_host::SiftError;
 
-use crate::am_table_ffi::f1_dict_ser::{sift_cdict_blocks_extra, sift_cdict_serialize};
-use crate::am_table_ffi::f1_gorder::StringInfoDataC;
-use crate::am_table_ffi::host_helpers::{host_free, si_append, si_reset};
 use crate::c_host::{
     sift_host_buffile_close, sift_host_buffile_create_temp, sift_host_buffile_write,
     sift_host_mem_budget_bytes,
@@ -21,12 +18,14 @@ use crate::f1::abi::bm::{
     SiftSectionRefC, sift_r3_mcxt_current, sift_r3_si_init, sift_r3_sw_write,
     sift_r3_sw_write_file, sift_sw_tell,
 };
-use crate::f1::common::check_host_st;
-use crate::f1::common::zero_si;
+use crate::f1::common::{check_host_st, zero_si};
 use crate::f1::core::f1_limit;
 use crate::f1::seg_write::points::segw_write_points;
 use crate::f1::seg_write::{CDICT_LOOKUP_MIN, ColSegWriter, segw_sw_pad8};
-use crate::flip7_core_root::col_dictcache_api::{sift_cdict_cache_budget, sift_cdict_parsed_bytes};
+use crate::sys::root::col::dictcache_api::{sift_cdict_cache_budget, sift_cdict_parsed_bytes};
+use crate::table::col::dict_ser::{sift_cdict_blocks_extra, sift_cdict_serialize};
+use crate::table::col::gorder::StringInfoDataC;
+use crate::table::host_helpers::{host_free, si_append, si_reset};
 
 const CDICT_TSIG_MIN_KB: i64 = 1024;
 const CDICT_BLOCKS_BUDGET_DENOM: usize = 33;
@@ -45,7 +44,9 @@ unsafe fn tsig_wanted(w: &ColSegWriter, c: usize) -> bool {
     // SAFETY: `w.dict[c]` is valid.
     let d = unsafe { &**w.dict.add(c) };
     let min_bytes = (f1_limit(c"dict_tsig_min", CDICT_TSIG_MIN_KB).max(0) as usize) * 1024;
-    if w.setting < SIFT_COL_FORMAT_PRESENCE || d.nbytes < min_bytes || d.nbytes < 5 * (d.n as usize)
+    if w.setting < SIFT_COL_FORMAT_PRESENCE as u8
+        || d.nbytes < min_bytes
+        || d.nbytes < 5 * (d.n as usize)
     {
         return false;
     }
@@ -132,7 +133,7 @@ unsafe fn serialize_dict(
     if form == DICT_BLOCKS
         && !plan.asked[c]
         && w.pagg.dict_hash
-        && w.setting >= SIFT_COL_FORMAT_PRESENCE
+        && w.setting >= SIFT_COL_FORMAT_PRESENCE as u8
         && d.n >= min_lookup
     {
         d.hashed = true;
@@ -261,7 +262,7 @@ pub(crate) unsafe fn segw_write_dicts(
             let uncached = unsafe { segw_dict_uncached(w, c, 100) };
             // SAFETY: pointers and bounds validated by segment writer invariants.
             unsafe {
-                (*dptr).scan = w.setting >= SIFT_COL_FORMAT_PRESENCE && uncached;
+                (*dptr).scan = w.setting >= SIFT_COL_FORMAT_PRESENCE as u8 && uncached;
                 (*dptr).leaf1 = (c + 1) as c_int;
             }
         }
@@ -291,7 +292,7 @@ pub(crate) unsafe fn segw_write_dicts(
     plan.budget /= CDICT_BLOCKS_BUDGET_DENOM;
 
     // SAFETY: queries maintenance memory budget.
-    let spool_limit = unsafe { sift_host_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 1) } / 4;
+    let spool_limit = unsafe { sift_host_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM as u8, 1, 1) } / 4;
     let mut spool = DictSpool {
         mem: Vec::new(),
         file: ptr::null_mut(),

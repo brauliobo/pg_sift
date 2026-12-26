@@ -8,24 +8,22 @@ use core::ffi::c_void;
 use core::mem::size_of;
 use std::collections::{HashMap, VecDeque};
 
-use crate::f1::store::types::CSiftChainRef;
-use crate::f1::store::types::CSiftDirInner;
-use crate::f1::store::types::CSiftSegEntry;
+use crate::f1::store::types::{CSiftChainRef, CSiftDirInner, CSiftSegEntry};
 use sift_abi::ffi::CRelFileLocator;
 
-use crate::r3_core_ffi::cachebudget_evict::sift_cache_tick;
+use crate::sys::crt::cachebudget_evict::sift_cache_tick;
 
 fn sift_cache_room(bytes: usize) -> bool {
     let mut ok = false;
     let mut eb = sift_abi::SiftErrBuf::zeroed();
     // SAFETY: `ok` and `eb` are valid stack locals.
     let st = unsafe {
-        crate::r3_core_ffi::cachebudget_evict::sift_rs_r3_cache_room(bytes, &mut ok, &mut eb)
+        crate::sys::crt::cachebudget_evict::sift_rs_r3_cache_room(bytes, &mut ok, &mut eb)
     };
     st == sift_abi::SiftStatus::Ok && ok
 }
 
-pub(crate) struct MemoEntry {
+pub(crate) struct DirMemoEntry {
     pub root: u32,
     pub version: u64,
     pub used: u64,
@@ -39,7 +37,7 @@ pub(crate) struct MemoEntry {
 #[derive(Default)]
 struct DirChainMemoCache {
     registered: bool,
-    map: HashMap<CRelFileLocator, MemoEntry>,
+    map: HashMap<CRelFileLocator, DirMemoEntry>,
     lru: VecDeque<CRelFileLocator>,
 }
 
@@ -131,7 +129,7 @@ pub(crate) fn memo_keep(
         c.registered = true;
         c.map.insert(
             loc,
-            MemoEntry {
+            DirMemoEntry {
                 root,
                 version,
                 used: tick,
@@ -146,8 +144,7 @@ pub(crate) fn memo_keep(
         first
     });
     if need_reg {
-        // SAFETY: registers `core_dirchain` cache kind with PG cache budget.
-        unsafe { sift_f1c_dirchain_cache_register() };
+        sift_f1c_dirchain_cache_register();
     }
     true
 }
@@ -156,7 +153,7 @@ fn memo_lookup<T>(
     index: *mut c_void,
     root: u32,
     version: u64,
-    project: impl FnOnce(&MemoEntry) -> T,
+    project: impl FnOnce(&DirMemoEntry) -> T,
 ) -> Option<T> {
     let loc = rel_locator(index);
     CHAIN_MEMO.with(|cell| {

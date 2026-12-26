@@ -11,7 +11,11 @@ use sift_abi::format::{SIFT_BOUND_BYTES, SIFT_SEG_IMMUTABLE};
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::am_table_ffi::col_api::SiftColSchema;
+use crate::bm25::SiftSegEntry;
+use crate::col::pg_prim::{
+    sift_cpg_mcxt_create, sift_cpg_mcxt_switch, sift_cpg_mem_assert, sift_cpg_store_new_gen,
+    sift_host_pg_mcxt_delete, sift_host_pg_mcxt_reset,
+};
 use crate::f1::abi::bm::{
     SIFT_CPOINT_BUILD_ROWS, SIFT_SCOPE_JOURNALS, SIFT_SCOPE_MAX, SiftConnStampC,
 };
@@ -33,8 +37,8 @@ use crate::f1::pagg::types::SiftCPaggSpecC;
 use crate::f1::root::verify_orch::SiftDirPartC;
 use crate::f1::scope::fill::sift_scope_cut;
 use crate::f1::scope::fill_expand::sift_rs_scope_fill_expand;
-use crate::f1::seg::maint_ffi::sift_rs_cseg_decode_unit;
-use crate::f1::seg::seg_core_ffi::{sift_rs_cseg_live_rows, sift_rs_cseg_open};
+use crate::f1::seg::maint_exports::sift_rs_cseg_decode_unit;
+use crate::f1::seg::seg_core_exports::{sift_rs_cseg_live_rows, sift_rs_cseg_open};
 use crate::f1::seg::zone_prune::sift_rs_cseg_kinds_exact;
 use crate::f1::seg::{SiftColSegmentC, with_open_seg};
 use crate::f1::seg_write::begin::sift_rs_colw_begin;
@@ -46,20 +50,13 @@ use crate::f1::seg_write::{
     sift_rs_colw_set_fill, sift_rs_colw_set_keyed, sift_rs_colw_set_preagg,
 };
 use crate::ffi_guard;
-use crate::flip1_bm25::SiftSegEntry;
-use crate::flip7_core_root::range::{SiftBound, sift_bound_clear, sift_bound_pack};
 use crate::guard::host_try;
-use crate::r3_col_ffi::pg_prim::{
-    sift_cpg_mcxt_create, sift_cpg_mcxt_switch, sift_cpg_mem_assert, sift_cpg_store_new_gen,
-    sift_host_pg_mcxt_delete, sift_host_pg_mcxt_reset,
-};
+use crate::sys::root::range::{SiftBound, sift_bound_clear, sift_bound_pack};
+use crate::table::col::api::SiftColSchema;
 
 use crate::abi::consts::SIFT_SEG_SCOPE;
 use crate::bm25::consts::SIFT_SEG_DIRTY;
-use crate::f1::consts::SIFT_SEG_UNIT;
-use crate::f1::consts::SIFT_SEG_VERS;
-const SIFT_SLICE_SLACK_PCT: c_int = 12;
-use crate::f1::consts::SIFT_COL_CUT_MAX;
+use crate::f1::consts::{SIFT_COL_CUT_MAX, SIFT_SEG_UNIT, SIFT_SEG_VERS, SIFT_SLICE_SLACK_PCT};
 const SCOPE_RUN_SLICE: u32 = 1024;
 
 #[inline]
@@ -137,7 +134,7 @@ pub(crate) unsafe extern "C" fn sift_rs_maint_out_full(
     let near = crate::f1::core::order_bound::sift_colk_cut_near(
         w_held,
         target,
-        SIFT_SLICE_SLACK_PCT as u32,
+        SIFT_SLICE_SLACK_PCT,
         open,
     );
     near && (live as i64 - (done + r) as i64) * 100 > (r as i64) * i64::from(SIFT_SLICE_SLACK_PCT)

@@ -13,11 +13,9 @@ use crate::guard::host_try;
 pub use crate::table::cd::dir_cov_pg::CSiftExtent;
 use crate::table::common::{cstr_str, err_from_buf};
 
-use crate::table::common::SIFT_TBL_BLOB_MAGIC;
-use crate::table::common::SIFT_TBL_WIDE_THRESHOLD;
+use crate::table::common::{SIFT_TBL_BLOB_MAGIC, SIFT_TBL_WIDE_THRESHOLD};
 const SIFT_TBL_BLOB_MAX: u32 = 0x3FFF_FFFF;
-use crate::table::common::SIFT_BLOB_FLAG_INLINE;
-use crate::table::common::SIFT_BLOB_FLAG_LZ4;
+use crate::table::common::{SIFT_BLOB_FLAG_INLINE, SIFT_BLOB_FLAG_LZ4};
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]

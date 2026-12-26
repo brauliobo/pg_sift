@@ -48,7 +48,7 @@ use crate::table::col::gorder_read::{
 use crate::table::col::gorder_seek::{SiftCGOrdDirC, SiftCGOrdGrpC, encode_grp_pack_vec};
 use crate::table::host_helpers::{host_limit, si_append};
 
-const SIFT_ESET_BLOCK: usize = 512;
+pub(crate) const SIFT_ESET_BLOCK: usize = 512;
 
 /// C-ABI mirror of `SiftEnt` in `src/col/f1/spool.h`.
 #[repr(C)]

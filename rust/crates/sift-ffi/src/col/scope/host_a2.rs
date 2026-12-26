@@ -34,10 +34,7 @@ pub(super) unsafe fn sd_op_lo(op: i32, c: *mut CpgCall, eb: *mut SiftErrBuf) -> 
                 c.b[1] = sv.has_joined;
             } else {
                 let mut sc = CpgCall::default().p(0, idx).i(0, c.i[0]);
-                let st = unsafe { sc_op(1, &mut sc, eb) };
-                if st != SiftStatus::Ok {
-                    return st;
-                }
+                crate::try_status!(unsafe { sc_op(1, &mut sc, eb) });
                 let n = sc.i[1];
                 if c.i[0] >= 0 && c.i[0] < n {
                     let s_ptr = sc.p[3];
@@ -81,20 +78,11 @@ pub(super) unsafe fn sd_op_lo(op: i32, c: *mut CpgCall, eb: *mut SiftErrBuf) -> 
             Err(s) => s,
         },
         4 => {
-            let st = unsafe { check_select(c.p[0], c.p[1], c.i[1] as i16, eb) };
-            if st != SiftStatus::Ok {
-                return st;
-            }
-            let st = unsafe { check_select(c.p[0], c.p[1], c.i[2] as i16, eb) };
-            if st != SiftStatus::Ok {
-                return st;
-            }
+            crate::try_status!(unsafe { check_select(c.p[0], c.p[1], c.i[1] as i16, eb) });
+            crate::try_status!(unsafe { check_select(c.p[0], c.p[1], c.i[2] as i16, eb) });
             let mut rc = CpgCall::default();
             rc.p[0] = c.p[1];
-            let st = unsafe { sc_op(3, &mut rc, eb) };
-            if st != SiftStatus::Ok {
-                return st;
-            }
+            crate::try_status!(unsafe { sc_op(3, &mut rc, eb) });
             let sv = match unsafe { read_spec(c.p[0], c.i[0], eb) } {
                 Ok(v) => v,
                 Err(s) => return s,
@@ -333,10 +321,9 @@ pub(super) unsafe fn sd_op_lo(op: i32, c: *mut CpgCall, eb: *mut SiftErrBuf) -> 
             };
             let (mut rel, mut a, mut b, mut bt) = (ptr::null_mut(), 0i16, 0i16, 0u32);
             if roid != 0 && roid != foid {
-                let st = unsafe { sift_cpg_table_open(roid, ACCESS_SHARE_LOCK, &mut rel, eb) };
-                if st != SiftStatus::Ok {
-                    return st;
-                }
+                crate::try_status!(unsafe {
+                    sift_cpg_table_open(roid, ACCESS_SHARE_LOCK, &mut rel, eb)
+                });
                 a = unsafe { sift_cpg_get_attnum(roid, sv.a) };
                 b = unsafe { sift_cpg_get_attnum(roid, sv.b) };
                 let rinfo = unsafe { cm_rel_info(rel) };
@@ -416,10 +403,7 @@ pub(super) unsafe fn sd_op_lo(op: i32, c: *mut CpgCall, eb: *mut SiftErrBuf) -> 
                 Err(s) => return s,
             };
             let mut rc = CpgCall::default().i(0, 5).p(0, c.p[0]);
-            let st = unsafe { sc_op(7, &mut rc, eb) };
-            if st != SiftStatus::Ok {
-                return st;
-            }
+            crate::try_status!(unsafe { sc_op(7, &mut rc, eb) });
             let kn = unsafe { cstr_lossy(sv.key_name) };
             let iname = unsafe { cstr_lossy(sift_cpg_rel_name(c.p[0])) };
             let ra = unsafe { cstr_lossy(sv.a) };
@@ -450,10 +434,9 @@ pub(super) unsafe fn sd_op_lo(op: i32, c: *mut CpgCall, eb: *mut SiftErrBuf) -> 
             let iname = unsafe { cstr_lossy(sv.index_name) };
             if c.i[1] == 1 {
                 let mut bn = ptr::null_mut();
-                let st = unsafe { sift_r3_lock_rel_name_try(c.u[0] as u32, &mut bn, eb) };
-                if st != SiftStatus::Ok {
-                    return st;
-                }
+                crate::try_status!(unsafe {
+                    sift_r3_lock_rel_name_try(c.u[0] as u32, &mut bn, eb)
+                });
                 let bns = unsafe { cstr_lossy(bn) };
                 unsafe {
                     raise(
@@ -485,21 +468,14 @@ pub(super) unsafe fn sd_op_lo(op: i32, c: *mut CpgCall, eb: *mut SiftErrBuf) -> 
                     ["direct pairs", "joined pairs", "via relation"][(c.i[0] as usize).min(2)];
                 let bt = c.u[0] as u32;
                 let mut pc = CpgCall::default().u(0, bt as u64).p(1, c.p[1]);
-                let st = unsafe { sc_op(6, &mut pc, eb) };
-                if st != SiftStatus::Ok {
-                    return st;
-                }
+                crate::try_status!(unsafe { sc_op(6, &mut pc, eb) });
                 let mut bn = ptr::null_mut();
-                let st = unsafe { sift_r3_lock_rel_name_try(bt, &mut bn, eb) };
-                if st != SiftStatus::Ok {
-                    return st;
-                }
+                crate::try_status!(unsafe { sift_r3_lock_rel_name_try(bt, &mut bn, eb) });
                 let bns = unsafe { cstr_lossy(bn) };
                 let mut idx = ptr::null_mut();
-                let st = unsafe { sift_cpg_index_open(bt, ACCESS_SHARE_LOCK, &mut idx, eb) };
-                if st != SiftStatus::Ok {
-                    return st;
-                }
+                crate::try_status!(unsafe {
+                    sift_cpg_index_open(bt, ACCESS_SHARE_LOCK, &mut idx, eb)
+                });
                 let mut bc = CpgCall::default().i(0, 3).p(0, idx);
                 let _ = unsafe { sc_op(7, &mut bc, eb) };
                 let uniq = bc.b[1];
@@ -554,12 +530,9 @@ pub(super) unsafe fn sd_op_lo(op: i32, c: *mut CpgCall, eb: *mut SiftErrBuf) -> 
                     ("via", c.p[2], c.i[2] as i16, c.i[4] as i16),
                     ("member", c.p[1], c.i[0] as i16, c.i[5] as i16),
                 ] {
-                    let st = unsafe {
+                    crate::try_status!(unsafe {
                         check_same_type(c.p[0], label, lhs_rel, lhs_att, c.p[3], rhs_att, eb)
-                    };
-                    if st != SiftStatus::Ok {
-                        return st;
-                    }
+                    });
                 }
                 unsafe {
                     check_same_type(
@@ -574,10 +547,7 @@ pub(super) unsafe fn sd_op_lo(op: i32, c: *mut CpgCall, eb: *mut SiftErrBuf) -> 
                 }
             } else {
                 let mut pc = CpgCall::default().u(0, c.u[0]).b(0, true);
-                let st = unsafe { sc_op(6, &mut pc, eb) };
-                if st != SiftStatus::Ok {
-                    return st;
-                }
+                crate::try_status!(unsafe { sc_op(6, &mut pc, eb) });
                 let arr = pc.p[4].cast::<i16>();
                 let n = pc.i[1] as usize;
                 for i in 0..n {

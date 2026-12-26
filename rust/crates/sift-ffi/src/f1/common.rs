@@ -348,8 +348,8 @@ pub(crate) const fn align8_u64(x: u64) -> u64 {
 
 #[cfg(feature = "host-pg")]
 #[inline]
-pub(crate) const fn zero_si() -> crate::am_table_ffi::f1_gorder::StringInfoDataC {
-    crate::am_table_ffi::f1_gorder::StringInfoDataC {
+pub(crate) const fn zero_si() -> crate::table::col::gorder::StringInfoDataC {
+    crate::table::col::gorder::StringInfoDataC {
         data: ptr::null_mut(),
         len: 0,
         maxlen: 0,

@@ -18,8 +18,7 @@ use crate::table::host_helpers::host_alloc;
 use crate::guard::opt_slice;
 use crate::table::cd::bridge::CSiftColDeltaAnchor;
 pub use crate::table::cd::dir_cov_pg::CSiftExtent;
-use crate::table::common::host_call;
-use crate::table::common::sift_col_delta_check_link;
+use crate::table::common::{host_call, sift_col_delta_check_link};
 
 /// Callback reading one column-delta block via `SiftColDeltaPageReader` under `SIFT_HOST_TRY`.
 pub type TrailReadBlkTryFn = unsafe extern "C" fn(

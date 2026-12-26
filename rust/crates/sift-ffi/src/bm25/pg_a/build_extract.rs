@@ -13,6 +13,7 @@ use sift_bm25::jsonb_walk::{JsonbWalkHost, walk_jsonb_slices};
 use sift_bm25::{SIFT_MAX_FIELDS, SIFT_MAX_TERM_BYTES};
 use sift_host::SiftError;
 
+use crate::bm25::analyze::sift_term_hash;
 use crate::bm25::pg_a::build::{BuildCtx, PageDoc};
 use crate::bm25::pg_a::build_runs::{build_key_room, build_scan_left};
 use crate::bm25::pg_a::host_a::{
@@ -33,7 +34,6 @@ use crate::bm25::pg_a::host_b::{
 use crate::bm25::pg_a::{check_interrupts, pack_tid, pg_ereport};
 use crate::bm25::pg_doc_api::sift_bm25_unique_term;
 use crate::bm25::toast_decode::decode_toast_stream;
-use crate::bm25_engine::analyze::sift_term_hash;
 use crate::guard::{host_try, opt_slice};
 
 use crate::bm25::consts::{
