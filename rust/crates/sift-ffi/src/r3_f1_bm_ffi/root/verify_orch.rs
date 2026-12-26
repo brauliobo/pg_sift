@@ -12,7 +12,6 @@ use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::am_table_ffi::col_api::{SiftColDef, SiftColSchema};
-use crate::ffi_guard;
 use crate::flip1_bm25::SiftSegEntry;
 use crate::flip2_f1::SiftColBatchC;
 use crate::flip2_f1::batch::SiftColRowC;
@@ -25,7 +24,7 @@ use crate::r3_col_ffi::pg_prim::{
 };
 use crate::r3_f1_bm_ffi::abi::SIFT_SCOPE_MAX;
 use crate::r3_f1_bm_ffi::root::verify::{
-    RowHashC, sift_rs_vfy_row_hash, sift_rs_vfy_scope_leaf_of, sift_rs_vfy_scope_same,
+    RowHashC, vfy_row_hash_impl, vfy_scope_leaf_of_impl, vfy_scope_same_impl,
 };
 use crate::r3_f1_bm_ffi::seg::SiftColSegmentC;
 use crate::r3_f1_bm_ffi::seg::maint_ffi::sift_rs_cseg_decode_unit;
@@ -130,14 +129,14 @@ fn entity_hash(
 ) -> RowHashC {
     let mut rh = RowHashC::default();
     // SAFETY: computes entity row hash in Rust.
-    unsafe { sift_rs_vfy_row_hash(sc, row.cast(), key, ptr::null(), &mut rh) };
+    unsafe { vfy_row_hash_impl(sc, row.cast(), key, ptr::null(), &mut rh) };
     // SAFETY: reads schema column count.
     let ncols = unsafe { (*sc).ncols as usize };
     for s in 0..nscope.min(SIFT_SCOPE_MAX) {
         if scope_partial(scope_cols, s, ncols) {
             let mut k = RowHashC::default();
             // SAFETY: computes partial scope row hash in Rust.
-            unsafe { sift_rs_vfy_row_hash(sc, row.cast(), key, *scope_cols.add(s), &mut k) };
+            unsafe { vfy_row_hash_impl(sc, row.cast(), key, *scope_cols.add(s), &mut k) };
             rh.khash[s] = k.hash;
             rh.krest[s] = k.rest;
             if k.strovf {
@@ -253,7 +252,7 @@ fn collect_batch(
             host_try(|eb| unsafe { (cbs.put_row)(cv, &rh, eb) })?;
         } else {
             // SAFETY: finds unique scope leaf for row `r`.
-            let leaf = unsafe { sift_rs_vfy_scope_leaf_of(sc, nulls.as_ptr(), r) };
+            let leaf = unsafe { vfy_scope_leaf_of_impl(sc, nulls.as_ptr(), r) };
             let blk = (key >> 16) as u32;
             let off = (key & 0xffff) as u32;
             if leaf == -2 {
@@ -274,7 +273,7 @@ fn collect_batch(
             let mut rh = RowHashC::default();
             // SAFETY: hashes scope row and reads scope key.
             unsafe {
-                sift_rs_vfy_row_hash(sc, row.as_ptr().cast(), key, *scope_cols.add(s), &mut rh);
+                vfy_row_hash_impl(sc, row.as_ptr().cast(), key, *scope_cols.add(s), &mut rh);
                 rh.sleaf = leaf;
                 rh.skey = *(*(*b).col.add(leaf as usize)).key.add(r as usize);
             }
@@ -288,51 +287,46 @@ fn collect_batch(
 /// Rust implementation of `step_part_bounds`.
 ///
 /// # Safety
-/// `parts[..nparts]` and `err` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_vfy_step_part_bounds(
+/// `parts[..nparts]` must be valid.
+pub(crate) unsafe fn vfy_step_part_bounds_impl(
     parts: *const SiftDirPartC,
     nparts: c_int,
     ncut: c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let mut prev = MaybeUninit::<SiftBound>::zeroed();
-        let mut lo = MaybeUninit::<SiftBound>::zeroed();
-        let cmp_lim = if ncut > (SIFT_BOUND_COMPS as c_int) {
-            1
-        } else {
-            0
-        };
-        for k in 0..(nparts.max(0) as usize) {
-            // SAFETY: `k < nparts`.
-            let p = unsafe { &*parts.add(k) };
-            if !unsafe { sift_bound_unpack(p.lo.as_ptr(), lo.as_mut_ptr()) } {
-                return Err(corrupt(format!(
-                    "The lower bound of the partition {} is no bound.",
-                    p.lineage
-                )));
-            }
-            if k > 0 && unsafe { sift_bound_cmp(prev.as_ptr(), lo.as_ptr()) } >= cmp_lim {
-                return Err(corrupt(format!(
-                    "The bounds of partitions {} and {k} do not ascend.",
-                    k - 1
-                )));
-            }
-            // SAFETY: `lo` initialized by `sift_bound_unpack`.
-            prev.write(unsafe { lo.assume_init() });
+) -> Result<(), SiftError> {
+    let mut prev = MaybeUninit::<SiftBound>::zeroed();
+    let mut lo = MaybeUninit::<SiftBound>::zeroed();
+    let cmp_lim = if ncut > (SIFT_BOUND_COMPS as c_int) {
+        1
+    } else {
+        0
+    };
+    for k in 0..(nparts.max(0) as usize) {
+        // SAFETY: `k < nparts`.
+        let p = unsafe { &*parts.add(k) };
+        if !unsafe { sift_bound_unpack(p.lo.as_ptr(), lo.as_mut_ptr()) } {
+            return Err(corrupt(format!(
+                "The lower bound of the partition {} is no bound.",
+                p.lineage
+            )));
         }
-        Ok(())
-    })
+        if k > 0 && unsafe { sift_bound_cmp(prev.as_ptr(), lo.as_ptr()) } >= cmp_lim {
+            return Err(corrupt(format!(
+                "The bounds of partitions {} and {k} do not ascend.",
+                k - 1
+            )));
+        }
+        // SAFETY: `lo` initialized by `sift_bound_unpack`.
+        prev.write(unsafe { lo.assume_init() });
+    }
+    Ok(())
 }
 
 /// Rust implementation of `step_segment`.
 ///
 /// # Safety
-/// All pointers must be valid per C-ABI contract.
-#[unsafe(no_mangle)]
+/// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_vfy_step_segment(
+pub(crate) unsafe fn vfy_step_segment_impl(
     cv: *mut c_void,
     index: *mut c_void,
     sc: *const SiftColSchema,
@@ -349,125 +343,82 @@ pub unsafe extern "C" fn sift_rs_vfy_step_segment(
     ndocs_io: *mut u64,
     nscope_io: *mut u64,
     cbs: *const VfyHostCbs,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: reads entry and callbacks.
-        let (ent, cb) = unsafe { (&*e, &*cbs) };
-        host_try(|eb| unsafe { sift_cpg_lock_page(index, SIFT_MAINT_LOCK_BLKNO, SHARE_LOCK, eb) })?;
-        let res = (|| -> Result<(), SiftError> {
-            host_try(|eb| unsafe { sift_host_pg_mcxt_reset(segcx, eb) })?;
-            let mut nscope_cnt = unsafe { *nscope_io };
-            if ent.kind == SIFT_SEG_IMMUTABLE {
-                let mut seg: *mut SiftColSegmentC = ptr::null_mut();
-                host_try(|eb| unsafe { sift_rs_cseg_open(index, e, segcx, &mut seg, eb) })?;
-                let step = (|| -> Result<(), SiftError> {
-                    let mut live = 0u64;
-                    let mut live_rows = 0u64;
-                    host_try(|eb| unsafe { sift_rs_cseg_verify(seg, &mut live, eb) })?;
-                    host_try(|eb| unsafe { sift_rs_cseg_live_rows(seg, &mut live_rows, eb) })?;
-                    if live != live_rows {
+) -> Result<(), SiftError> {
+    // SAFETY: reads entry and callbacks.
+    let (ent, cb) = unsafe { (&*e, &*cbs) };
+    host_try(|eb| unsafe { sift_cpg_lock_page(index, SIFT_MAINT_LOCK_BLKNO, SHARE_LOCK, eb) })?;
+    let res = (|| -> Result<(), SiftError> {
+        host_try(|eb| unsafe { sift_host_pg_mcxt_reset(segcx, eb) })?;
+        let mut nscope_cnt = unsafe { *nscope_io };
+        if ent.kind == SIFT_SEG_IMMUTABLE {
+            let mut seg: *mut SiftColSegmentC = ptr::null_mut();
+            host_try(|eb| unsafe { sift_rs_cseg_open(index, e, segcx, &mut seg, eb) })?;
+            let step = (|| -> Result<(), SiftError> {
+                let mut live = 0u64;
+                let mut live_rows = 0u64;
+                host_try(|eb| unsafe { sift_rs_cseg_verify(seg, &mut live, eb) })?;
+                host_try(|eb| unsafe { sift_rs_cseg_live_rows(seg, &mut live_rows, eb) })?;
+                if live != live_rows {
+                    return Err(corrupt(format!(
+                        "Segment {} holds {live} live rows, its liveness says {live_rows}.",
+                        ent.seg_gen
+                    )));
+                }
+                let is_sc = (ent.flags & SIFT_SEG_SCOPE) != 0;
+                let is_keyed =
+                    (ent.flags & SIFT_SEG_KEYED) != 0 || ent.format == SIFT_COL_FORMAT_KEYED;
+                if is_sc && !is_keyed {
+                    return Err(corrupt(format!(
+                        "Scope segment {} is not cut by key.",
+                        ent.seg_gen
+                    )));
+                }
+                if !is_sc {
+                    // SAFETY: `ndocs_io` is writable.
+                    unsafe { *ndocs_io += ent.ndocs };
+                }
+                for k in 0..(nparts.max(0) as usize) {
+                    // SAFETY: `k < nparts`.
+                    let p = unsafe { &*parts.add(k) };
+                    if seg_at < p.first as c_int || seg_at >= (p.first + p.n) as c_int {
+                        continue;
+                    }
+                    let mut lo = MaybeUninit::<SiftBound>::zeroed();
+                    let mut nxt = MaybeUninit::<SiftBound>::zeroed();
+                    let has_nxt = k + 1 < nparts as usize;
+                    let lo_ok = unsafe { sift_bound_unpack(p.lo.as_ptr(), lo.as_mut_ptr()) };
+                    let nxt_ok = !has_nxt
+                        || unsafe {
+                            sift_bound_unpack((*parts.add(k + 1)).lo.as_ptr(), nxt.as_mut_ptr())
+                        };
+                    if !lo_ok || !nxt_ok {
                         return Err(corrupt(format!(
-                            "Segment {} holds {live} live rows, its liveness says {live_rows}.",
-                            ent.seg_gen
+                            "The lower bound of the partition {} is no bound.",
+                            p.lineage
                         )));
                     }
-                    let is_sc = (ent.flags & SIFT_SEG_SCOPE) != 0;
-                    let is_keyed =
-                        (ent.flags & SIFT_SEG_KEYED) != 0 || ent.format == SIFT_COL_FORMAT_KEYED;
-                    if is_sc && !is_keyed {
+                    let mut within = false;
+                    host_try(|eb| unsafe {
+                        (cb.rows_within)(
+                            seg,
+                            lo.as_ptr(),
+                            if has_nxt { nxt.as_ptr() } else { ptr::null() },
+                            &mut within,
+                            eb,
+                        )
+                    })?;
+                    if !within {
                         return Err(corrupt(format!(
-                            "Scope segment {} is not cut by key.",
-                            ent.seg_gen
+                            "Segment {} holds rows outside its partition {} of the key.",
+                            ent.seg_gen, p.lineage
                         )));
                     }
-                    if !is_sc {
-                        // SAFETY: `ndocs_io` is writable.
-                        unsafe { *ndocs_io += ent.ndocs };
-                    }
-                    for k in 0..(nparts.max(0) as usize) {
-                        // SAFETY: `k < nparts`.
-                        let p = unsafe { &*parts.add(k) };
-                        if seg_at < p.first as c_int || seg_at >= (p.first + p.n) as c_int {
-                            continue;
-                        }
-                        let mut lo = MaybeUninit::<SiftBound>::zeroed();
-                        let mut nxt = MaybeUninit::<SiftBound>::zeroed();
-                        let has_nxt = k + 1 < nparts as usize;
-                        let lo_ok = unsafe { sift_bound_unpack(p.lo.as_ptr(), lo.as_mut_ptr()) };
-                        let nxt_ok = !has_nxt
-                            || unsafe {
-                                sift_bound_unpack((*parts.add(k + 1)).lo.as_ptr(), nxt.as_mut_ptr())
-                            };
-                        if !lo_ok || !nxt_ok {
-                            return Err(corrupt(format!(
-                                "The lower bound of the partition {} is no bound.",
-                                p.lineage
-                            )));
-                        }
-                        let mut within = false;
-                        host_try(|eb| unsafe {
-                            (cb.rows_within)(
-                                seg,
-                                lo.as_ptr(),
-                                if has_nxt { nxt.as_ptr() } else { ptr::null() },
-                                &mut within,
-                                eb,
-                            )
-                        })?;
-                        if !within {
-                            return Err(corrupt(format!(
-                                "Segment {} holds rows outside its partition {} of the key.",
-                                ent.seg_gen, p.lineage
-                            )));
-                        }
-                        break;
-                    }
-                    // SAFETY: reads `seg->nsb`.
-                    let nsb = unsafe { (*seg).nsb };
-                    for u in 0..nsb {
-                        unsafe { decode_unit_full(seg, u, batch)? };
-                        collect_batch(
-                            cv,
-                            index,
-                            sc,
-                            nscope.max(0) as usize,
-                            scope_leaf,
-                            scope_cols,
-                            batch,
-                            is_sc,
-                            hashes,
-                            &mut nscope_cnt,
-                            cb,
-                        )?;
-                    }
-                    Ok(())
-                })();
-                let cl = host_try(|eb| unsafe { sift_rs_cseg_close(seg, eb) });
-                step?;
-                cl?;
-            } else if ent.kind != SIFT_SEG_TOMB {
-                let mut verified = 0u64;
-                host_try(|eb| unsafe {
-                    sift_rs_cwbuf_verify(index, e.cast(), sc, &mut verified, eb)
-                })?;
-                let mut n: c_int = 0;
-                let mut bs = ptr::null_mut();
-                host_try(|eb| unsafe {
-                    sift_rs_cwbuf_batches(
-                        index,
-                        e.cast(),
-                        sc,
-                        segcx,
-                        &mut n,
-                        ptr::null_mut(),
-                        &mut bs,
-                        eb,
-                    )
-                })?;
-                for j in 0..(n.max(0) as usize) {
-                    // SAFETY: `j < n`.
-                    let bj = unsafe { *bs.add(j) };
+                    break;
+                }
+                // SAFETY: reads `seg->nsb`.
+                let nsb = unsafe { (*seg).nsb };
+                for u in 0..nsb {
+                    unsafe { decode_unit_full(seg, u, batch)? };
                     collect_batch(
                         cv,
                         index,
@@ -475,92 +426,124 @@ pub unsafe extern "C" fn sift_rs_vfy_step_segment(
                         nscope.max(0) as usize,
                         scope_leaf,
                         scope_cols,
-                        bj,
-                        false,
+                        batch,
+                        is_sc,
                         hashes,
                         &mut nscope_cnt,
                         cb,
                     )?;
                 }
+                Ok(())
+            })();
+            let cl = host_try(|eb| unsafe { sift_rs_cseg_close(seg, eb) });
+            step?;
+            cl?;
+        } else if ent.kind != SIFT_SEG_TOMB {
+            let mut verified = 0u64;
+            host_try(|eb| unsafe { sift_rs_cwbuf_verify(index, e.cast(), sc, &mut verified, eb) })?;
+            let mut n: c_int = 0;
+            let mut bs = ptr::null_mut();
+            host_try(|eb| unsafe {
+                sift_rs_cwbuf_batches(
+                    index,
+                    e.cast(),
+                    sc,
+                    segcx,
+                    &mut n,
+                    ptr::null_mut(),
+                    &mut bs,
+                    eb,
+                )
+            })?;
+            for j in 0..(n.max(0) as usize) {
+                // SAFETY: `j < n`.
+                let bj = unsafe { *bs.add(j) };
+                collect_batch(
+                    cv,
+                    index,
+                    sc,
+                    nscope.max(0) as usize,
+                    scope_leaf,
+                    scope_cols,
+                    bj,
+                    false,
+                    hashes,
+                    &mut nscope_cnt,
+                    cb,
+                )?;
             }
-            // SAFETY: updates `nscope_io`.
-            unsafe { *nscope_io = nscope_cnt };
-            host_try(|eb| unsafe { sift_host_pg_mcxt_reset(segcx, eb) })
-        })();
-        // SAFETY: always releases share lock on maintenance page.
-        unsafe { sift_cpg_unlock_page(index, SIFT_MAINT_LOCK_BLKNO, SHARE_LOCK) };
-        res
-    })
+        }
+        // SAFETY: updates `nscope_io`.
+        unsafe { *nscope_io = nscope_cnt };
+        host_try(|eb| unsafe { sift_host_pg_mcxt_reset(segcx, eb) })
+    })();
+    // SAFETY: always releases share lock on maintenance page.
+    unsafe { sift_cpg_unlock_page(index, SIFT_MAINT_LOCK_BLKNO, SHARE_LOCK) };
+    res
 }
 
 /// Rust implementation of `step_scope` (verifies sorted entity/scope `RowHash` stream).
 ///
 /// # Safety
 /// All pointers must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_vfy_step_scope(
+pub(crate) unsafe fn vfy_step_scope_impl(
     cv: *mut c_void,
     sc: *const SiftColSchema,
     nscope: c_int,
     scope_leaf: *const c_int,
     scope_cols: *const *const bool,
     cbs: *const VfyHostCbs,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: reads `cbs` and `sc->ncols`.
-        let (cb, ncols, ns) = unsafe { (&*cbs, (*sc).ncols as usize, nscope.max(0) as usize) };
-        let mut e = RowHashC::default();
-        let mut prev = RowHashC::default();
-        loop {
-            let mut s = RowHashC::default();
-            let mut more = false;
-            host_try(|eb| unsafe { (cb.next_row)(cv, &mut s, &mut more, eb) })?;
-            if !more {
-                break;
-            }
-            if s.sleaf < 0 {
-                e = s;
-                continue;
-            }
-            let blk = (s.key >> 16) as u32;
-            let off = (s.key & 0xffff) as u32;
-            if prev.sleaf >= 0 && prev.key == s.key && prev.sleaf == s.sleaf && prev.skey == s.skey
-            {
-                return Err(corrupt(format!(
-                    "Row ({blk},{off}) is live twice in the scope segments under the scope key {}.",
-                    s.skey
-                )));
-            }
-            if e.sleaf >= 0 || e.key != s.key {
-                return Err(corrupt(format!(
-                    "Row ({blk},{off}) of the scope segments is not in the segments of the entities."
-                )));
-            }
-            let mut so = 0usize;
-            while so < ns && unsafe { *scope_leaf.add(so) } != s.sleaf {
-                so += 1;
-            }
-            let partial = scope_partial(scope_cols, so, ncols);
-            // SAFETY: compares entity and scope row hashes.
-            if !unsafe { sift_rs_vfy_scope_same(&e, &s, so as c_int, partial) } {
-                return Err(corrupt(format!(
-                    "The values of row ({blk},{off}) in the scope segments differ from those of the segments of the entities."
-                )));
-            }
-            prev = s;
+) -> Result<(), SiftError> {
+    // SAFETY: reads `cbs` and `sc->ncols`.
+    let (cb, ncols, ns) = unsafe { (&*cbs, (*sc).ncols as usize, nscope.max(0) as usize) };
+    let mut e = RowHashC::default();
+    let mut prev = RowHashC::default();
+    loop {
+        let mut s = RowHashC::default();
+        let mut more = false;
+        host_try(|eb| unsafe { (cb.next_row)(cv, &mut s, &mut more, eb) })?;
+        if !more {
+            break;
         }
-        Ok(())
-    })
+        if s.sleaf < 0 {
+            e = s;
+            continue;
+        }
+        let blk = (s.key >> 16) as u32;
+        let off = (s.key & 0xffff) as u32;
+        if prev.sleaf >= 0 && prev.key == s.key && prev.sleaf == s.sleaf && prev.skey == s.skey {
+            return Err(corrupt(format!(
+                "Row ({blk},{off}) is live twice in the scope segments under the scope key {}.",
+                s.skey
+            )));
+        }
+        if e.sleaf >= 0 || e.key != s.key {
+            return Err(corrupt(format!(
+                "Row ({blk},{off}) of the scope segments is not in the segments of the entities."
+            )));
+        }
+        let mut so = 0usize;
+        while so < ns && unsafe { *scope_leaf.add(so) } != s.sleaf {
+            so += 1;
+        }
+        let partial = scope_partial(scope_cols, so, ncols);
+        // SAFETY: compares entity and scope row hashes.
+        if !unsafe { vfy_scope_same_impl(&e, &s, so as c_int, partial) } {
+            return Err(corrupt(format!(
+                "The values of row ({blk},{off}) in the scope segments differ from those of the segments of the entities."
+            )));
+        }
+        prev = s;
+    }
+    Ok(())
 }
 
 /// Rust implementation of `step_duplicates` re-scan pass.
 ///
 /// # Safety
 /// All pointers must be valid.
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_vfy_collect_all_keys(
+pub(crate) unsafe fn vfy_collect_all_keys_impl(
     cv: *mut c_void,
     index: *mut c_void,
     sc: *const SiftColSchema,
@@ -569,59 +552,56 @@ pub unsafe extern "C" fn sift_rs_vfy_collect_all_keys(
     segs: *const SiftSegEntry,
     nsegs: c_int,
     cbs: *const VfyHostCbs,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: reads callbacks.
-        let cb = unsafe { &*cbs };
-        for i in 0..(nsegs.max(0) as usize) {
-            // SAFETY: `i < nsegs`.
-            let e = unsafe { &*segs.add(i) };
-            if e.kind == SIFT_SEG_TOMB || (e.flags & SIFT_SEG_SCOPE) != 0 {
-                continue;
-            }
-            host_try(|eb| unsafe { sift_host_pg_mcxt_reset(segcx, eb) })?;
-            if e.kind == SIFT_SEG_IMMUTABLE {
-                unsafe {
-                    crate::r3_f1_bm_ffi::seg::with_open_seg(index, e, segcx, |seg| {
-                        let nsb = (*seg).nsb;
-                        for u in 0..nsb {
-                            decode_unit_full(seg, u, batch)?;
-                            let nrows = (*batch).nrows as usize;
-                            for r in 0..nrows {
-                                let k = *(*batch).keys.add(r);
-                                host_try(|eb| (cb.put_key)(cv, k, eb))?;
-                            }
-                        }
-                        Ok(())
-                    })?;
-                }
-            } else {
-                let mut n: c_int = 0;
-                let mut bs = ptr::null_mut();
-                host_try(|eb| unsafe {
-                    sift_rs_cwbuf_batches(
-                        index,
-                        e as *const _ as *const _,
-                        sc,
-                        segcx,
-                        &mut n,
-                        ptr::null_mut(),
-                        &mut bs,
-                        eb,
-                    )
-                })?;
-                for j in 0..(n.max(0) as usize) {
-                    let bj = unsafe { *bs.add(j) };
-                    let nrows = unsafe { (*bj).nrows as usize };
-                    for r in 0..nrows {
-                        let k = unsafe { *(*bj).keys.add(r) };
-                        host_try(|eb| unsafe { (cb.put_key)(cv, k, eb) })?;
-                    }
-                }
-            }
-            host_try(|eb| unsafe { sift_host_pg_mcxt_reset(segcx, eb) })?;
+) -> Result<(), SiftError> {
+    // SAFETY: reads callbacks.
+    let cb = unsafe { &*cbs };
+    for i in 0..(nsegs.max(0) as usize) {
+        // SAFETY: `i < nsegs`.
+        let e = unsafe { &*segs.add(i) };
+        if e.kind == SIFT_SEG_TOMB || (e.flags & SIFT_SEG_SCOPE) != 0 {
+            continue;
         }
-        Ok(())
-    })
+        host_try(|eb| unsafe { sift_host_pg_mcxt_reset(segcx, eb) })?;
+        if e.kind == SIFT_SEG_IMMUTABLE {
+            unsafe {
+                crate::r3_f1_bm_ffi::seg::with_open_seg(index, e, segcx, |seg| {
+                    let nsb = (*seg).nsb;
+                    for u in 0..nsb {
+                        decode_unit_full(seg, u, batch)?;
+                        let nrows = (*batch).nrows as usize;
+                        for r in 0..nrows {
+                            let k = *(*batch).keys.add(r);
+                            host_try(|eb| (cb.put_key)(cv, k, eb))?;
+                        }
+                    }
+                    Ok(())
+                })?;
+            }
+        } else {
+            let mut n: c_int = 0;
+            let mut bs = ptr::null_mut();
+            host_try(|eb| unsafe {
+                sift_rs_cwbuf_batches(
+                    index,
+                    e as *const _ as *const _,
+                    sc,
+                    segcx,
+                    &mut n,
+                    ptr::null_mut(),
+                    &mut bs,
+                    eb,
+                )
+            })?;
+            for j in 0..(n.max(0) as usize) {
+                let bj = unsafe { *bs.add(j) };
+                let nrows = unsafe { (*bj).nrows as usize };
+                for r in 0..nrows {
+                    let k = unsafe { *(*bj).keys.add(r) };
+                    host_try(|eb| unsafe { (cb.put_key)(cv, k, eb) })?;
+                }
+            }
+        }
+        host_try(|eb| unsafe { sift_host_pg_mcxt_reset(segcx, eb) })?;
+    }
+    Ok(())
 }

@@ -29,21 +29,9 @@ struct KeySetState {
     data: KeySetData,
 }
 
+use crate::r3_f1_bm_ffi::conn::pg_conn_walk::{sift_r3_conn_register_drop, sift_r3_conn_scan_keys};
+
 unsafe extern "C" {
-    fn sift_r3_conn_register_drop(
-        mcxt: *mut HostMemCtx,
-        state: *mut c_void,
-        drop_fn: unsafe extern "C" fn(*mut c_void),
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_conn_scan_keys(
-        parent: *mut c_void,
-        key: i16,
-        snap: *mut c_void,
-        cb: unsafe extern "C" fn(*mut c_void, i64, i64),
-        arg: *mut c_void,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
     fn sift_r3_conn_probe_seen_one(
         probe: *mut c_void,
         scan: *mut c_void,
@@ -139,7 +127,6 @@ pub unsafe extern "C" fn sift_conn_keys_sort_unique(a: *mut i64, n: u32) -> u32 
 ///
 /// # Safety
 /// All pointers must be valid.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_conn_keyset_load(
     cx: *mut HostMemCtx,
     parent: *mut c_void,

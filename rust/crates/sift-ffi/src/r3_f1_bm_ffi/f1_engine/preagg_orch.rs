@@ -93,17 +93,7 @@ pub struct CubeAggFlatC {
     pub lin: *const c_void,
 }
 
-unsafe extern "C" {
-    fn sift_f1_line_acc(
-        lin: *const c_void,
-        n: i64,
-        sum: i128,
-        lo: i64,
-        hi: i64,
-        out: *mut AggAccC,
-    ) -> bool;
-    fn sift_f1_sum_acc(is_float: bool, n: i64, isum: i128, fsum: f64, out: *mut AggAccC);
-}
+use crate::r3_f1_bm_ffi::f1_engine::pg_preagg_pred::{sift_f1_line_acc, sift_f1_sum_acc};
 
 /// Pure-Rust `sift_f1_extreme_acc`: sets `out` for MIN/MAX of `n` values.
 #[inline]
@@ -254,7 +244,6 @@ pub struct PredHostCbs {
 ///
 /// # Safety
 /// `p` and `z` must be valid.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f1_pred_verdict(
     p: *const SiftF1PredC,
     z: *const SiftSrcUnitAggC,
@@ -299,7 +288,6 @@ pub unsafe extern "C" fn sift_rs_f1_pred_verdict(
 ///
 /// # Safety
 /// `p`, `h`, and `cbs` must be valid.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f1_pred_passes(
     p: *const SiftF1PredC,
     h: *const SiftSrcHistC,
@@ -368,7 +356,6 @@ pub unsafe extern "C" fn sift_rs_f1_pred_passes(
 ///
 /// # Safety
 /// `p`, `h`, and `cbs` must be valid.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f1_pred_cell(
     p: *const SiftF1PredC,
     typid: u32,
@@ -402,7 +389,6 @@ pub unsafe extern "C" fn sift_rs_f1_pred_cell(
 ///
 /// # Safety
 /// All pointers must be valid.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f1_rollup_kept(
     r: *const SiftSrcRollupC,
     pred: *const SiftF1PredC,
@@ -452,7 +438,6 @@ pub unsafe extern "C" fn sift_rs_f1_rollup_kept(
 ///
 /// # Safety
 /// All pointers must be valid.
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_rs_f1_hist_merge_dist(
     h: *const SiftSrcHistC,
@@ -500,7 +485,6 @@ pub unsafe extern "C" fn sift_rs_f1_hist_merge_dist(
 ///
 /// # Safety
 /// All pointers must be valid.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_eng_cube_group_acc(
     aggs: *const CubeAggFlatC,
     naggs: c_int,
@@ -583,7 +567,6 @@ pub unsafe extern "C" fn sift_rs_eng_cube_group_acc(
 ///
 /// # Safety
 /// `g`, `z`, `out` must be valid.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_eng_cube_global_acc(
     g: *const CubeAggFlatC,
     z: *const SiftSrcUnitAggC,
@@ -634,7 +617,6 @@ pub unsafe extern "C" fn sift_rs_eng_cube_global_acc(
 ///
 /// # Safety
 /// All pointers must be valid.
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_rs_eng_cube_cal_keep(
     h: *const SiftSrcHistC,
@@ -676,7 +658,6 @@ pub unsafe extern "C" fn sift_rs_eng_cube_cal_keep(
 ///
 /// # Safety
 /// All pointers must be valid.
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_rs_eng_cube_fold_loop(
     aggs: *const CubeAggFlatC,
@@ -728,7 +709,6 @@ pub unsafe extern "C" fn sift_rs_eng_cube_fold_loop(
 ///
 /// # Safety
 /// All pointers must be valid.
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_rs_eng_rollup_put(
     r: *const SiftSrcRollupC,

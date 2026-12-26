@@ -1,10 +1,7 @@
 # RULE	FILE	SITES -- the sites of the memory rules of scripts/check/memory.sh that a file has today; a clean-up lowers the count and a file never goes above it. A new row is not the fix: the allocation takes the budget of its tracker (core/memtrack.h) or its cache (core/cachebudget.h)
 defaultsizes	bm25/bridge/host_try.c	2
-defaultsizes	host_pg/f1_pg_amscan.c	3
-defaultsizes	host_pg/f1_pg_build.c	7
-defaultsizes	host_pg/f1_pg_build_btree.c	3
-defaultsizes	host_pg/f1_pg_hooks_a.c	2
-defaultsizes	host_pg/f1_pg_hooks_rk.c	1
+defaultsizes	host_pg/f1_leaf_a1.c	3
+defaultsizes	host_pg/f1_leaf_a3.c	1
 defaultsizes	host_pg/f1_pg_maint.c	1
 defaultsizes	host_pg/f1_pg_maint_fold.c	2
 defaultsizes	host_pg/f1_pg_wbuf.c	2
@@ -66,7 +63,7 @@ huge	host_pg/f1_pg_maint_fold.c	2
 huge	table/f1/seg_load_pg.c	1
 huge	table/f2/cache_pg.c	1
 huge	table/f2/scan_pg.c	1
-raw_mwm	host_pg/f1_pg_build.c	1
+raw_mwm	host_pg/f1_leaf_a1.c	1
 raw_mwm	host_pg/f1_pg_scope.c	1
 toplevel	bm25/bridge/host_try.c	1
 huge	col/granule/f2d_granule_pg.c	1
@@ -87,7 +84,7 @@ toplevel	core/shm/dsmreg.c	2
 toplevel	host_pg/col_am_meta.c	1
 toplevel	host_pg/col_types.c	1
 toplevel	host_pg/core_misc.c	2
-toplevel	host_pg/f1_pg_build_choices.c	3
+toplevel	host_pg/f1_leaf_a1.c	2
 toplevel	table/f1/core_pg.c	1
 toplevel	table/f1/seg_load_pg.c	1
 toplevel	host_pg/col_f1_pg_test.c	1

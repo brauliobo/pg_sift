@@ -38,16 +38,8 @@ const SQLSTATE_UNDEFINED_COLUMN: u32 = ((b'4' as u32 - 48) & 0x3F)
     | (((b'0' as u32 - 48) & 0x3F) << 18)
     | (((b'3' as u32 - 48) & 0x3F) << 24);
 
-unsafe extern "C" {
-    fn sift_cpg_conn_op(op: i32, c: *mut CpgCall, eb: *mut SiftErrBuf) -> SiftStatus;
-    fn sift_r3_conn_wbuf_rows(
-        index: *mut c_void,
-        e: *const SiftSegEntry,
-        is_wbuf_out: *mut bool,
-        rows_out: *mut u64,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-}
+use crate::r3_f1_bm_ffi::conn::pg_conn_cpg::sift_cpg_conn_op;
+use crate::r3_f1_bm_ffi::conn::pg_conn_walk::sift_r3_conn_wbuf_rows;
 
 fn cn_op(op: i32, c: &mut CpgCall) -> Result<(), SiftError> {
     cpg_call(sift_cpg_conn_op, op, c)

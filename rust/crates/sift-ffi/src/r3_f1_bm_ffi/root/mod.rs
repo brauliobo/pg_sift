@@ -1,5 +1,10 @@
 //! Format 1 root modules (`src/col/f1/{acct,cluster,rel_ops,supersede,rowkey,am,rel_cache,tomblog,verify}.c` cutover).
 
+pub mod a3_ops;
+pub mod a3_rel_am;
+pub mod a3_rk_ops;
+pub mod a3_rk_tl;
+pub mod a3_vfy_pg;
 pub mod acct;
 pub mod am;
 pub mod c_logic_ffi;

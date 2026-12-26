@@ -221,7 +221,6 @@ pub unsafe extern "C" fn sift_rs_pick_sim_bytes(sim: *const PickSimRs) -> usize 
 
 /// # Safety
 /// `sim`, `cost`, `out` must be valid per the C-ABI contract.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_pick_sim_finish(
     sim: *mut PickSimRs,
     bt_blocks: u32,
@@ -403,13 +402,7 @@ pub unsafe extern "C" fn sift_rs_bld_new_layout_refusal(
     core::ptr::null()
 }
 
-unsafe extern "C" {
-    fn sift_r3_bld_btree_worker_exec(
-        seg: *mut c_void,
-        toc: *mut c_void,
-        eb: *mut SiftErrBuf,
-    ) -> SiftStatus;
-}
+use crate::r3_f1_bm_ffi::build::pg_par_build::sift_r3_bld_btree_worker_exec;
 
 /// # Safety
 /// `seg`, `toc`, `eb` must be valid per the C-ABI contract.

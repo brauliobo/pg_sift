@@ -19,13 +19,10 @@ use crate::r3_f1_bm_ffi::f1_engine::gorder::{
     GWalkHostCbs, GWalkRunSpec, GWalkWinnersOut, sift_rs_f1_gwalk_run,
 };
 
-unsafe extern "C" {
-    fn sift_cpg_gord_op(op: c_int, c: *mut CpgCall, eb: *mut SiftErrBuf) -> SiftStatus;
-}
+use crate::r3_f1_bm_ffi::f1_engine::pg_gorder_op::sift_cpg_gord_op;
 
 /// Runs `sift_f1_gwalk`: prepares PG AST/slots via `sift_cpg_gord_op(1)`, runs
 /// `sift_rs_f1_gwalk_run` directly in Rust, and releases PG resources via `op 2`.
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_rs_f1_gwalk_exec(
     cx: *mut HostMemCtx,
@@ -76,7 +73,6 @@ pub unsafe extern "C" fn sift_rs_f1_gwalk_exec(
 }
 
 /// Rust orchestration for `order_scan_rows` (`f1_order_ops.scan_rows`).
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_rs_f1_order_scan_rows(
     spec: *const c_void,

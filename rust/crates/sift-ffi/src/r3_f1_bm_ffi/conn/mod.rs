@@ -4,6 +4,9 @@ pub mod conn_driver;
 pub mod decl;
 pub mod fill_found;
 pub mod keys_probe;
+pub mod pg_conn_cpg;
+pub mod pg_conn_ops;
+pub mod pg_conn_walk;
 
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::{offset_of, size_of};
@@ -126,61 +129,11 @@ const _: () = assert!(offset_of!(SiftConnTagsC, map) == 56);
 const _: () = assert!(size_of::<SiftConnSpecC>() == 32);
 const _: () = assert!(size_of::<SiftConnSpecsC>() == 72);
 
-unsafe extern "C" {
-    pub(crate) fn sift_r3_conn_journal_info(
-        heap: *mut c_void,
-        index: *mut c_void,
-        snap: *mut c_void,
-        why_out: *mut c_int,
-        lineage_out: *mut u64,
-        trim_out: *mut u32,
-        tagatt_out: *mut i16,
-        snap_xmin_out: *mut u32,
-        next_xid_out: *mut u32,
-        log_out: *mut *mut c_void,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub(crate) fn sift_r3_conn_gen_of(
-        index: *mut c_void,
-        gen_out: *mut SiftConnGenC,
-        ok_out: *mut bool,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub(crate) fn sift_r3_conn_walk_begin(
-        index: *mut c_void,
-        log: *mut c_void,
-        xmin: u32,
-        adds: bool,
-        tags: *const SiftConnTagsC,
-        tagatt: i16,
-        walk_out: *mut *mut c_void,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub(crate) fn sift_r3_conn_walk_next(
-        walk: *mut c_void,
-        rec_out: *mut ConnTombRecC,
-        has_out: *mut bool,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub(crate) fn sift_r3_conn_walk_end(walk: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus;
-    pub(crate) fn sift_r3_conn_xid_aborted(
-        xid: u32,
-        out: *mut bool,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub(crate) fn sift_r3_conn_tags_fill_cb(
-        tags: *mut SiftConnTagsC,
-        index: *mut c_void,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub(crate) fn sift_r3_conn_keymap_hashes(
-        km: *mut c_void,
-        keys: *const i64,
-        nkeys: u32,
-        words_out: *mut i64,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-}
+pub(crate) use pg_conn_walk::{
+    sift_r3_conn_gen_of, sift_r3_conn_journal_info, sift_r3_conn_keymap_hashes,
+    sift_r3_conn_tags_fill_cb, sift_r3_conn_walk_begin, sift_r3_conn_walk_end,
+    sift_r3_conn_walk_next, sift_r3_conn_xid_aborted,
+};
 
 #[inline]
 fn xid_is_normal(x: u32) -> bool {

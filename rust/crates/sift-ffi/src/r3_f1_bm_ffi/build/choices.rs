@@ -9,22 +9,10 @@ use crate::r3_f1_bm_ffi::abi::{
     SIFT_COL_FORMAT_ENDORD, SIFT_COL_FORMAT_SCOPE, SIFT_COL_FORMAT_SEEKORD,
 };
 
-unsafe extern "C" {
-    fn sift_r3_ch_scope_report(
-        index: *mut c_void,
-        r: *const c_void,
-        s: c_int,
-        rows: u64,
-        entries: u64,
-        before: u64,
-        added: u64,
-        eb: *mut SiftErrBuf,
-    ) -> SiftStatus;
-}
+use crate::r3_f1_bm_ffi::build::pg_build_spill::sift_r3_ch_scope_report;
 
 /// # Safety
 /// Caller must uphold the FFI and backend state invariants for this call.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_bld_minor_lib(minor: c_int) -> *const c_char {
     if minor >= i32::from(SIFT_COL_FORMAT_SCOPE) {
         c"5.0".as_ptr()

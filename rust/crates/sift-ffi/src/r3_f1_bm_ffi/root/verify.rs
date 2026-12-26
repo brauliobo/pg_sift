@@ -3,9 +3,8 @@
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
-
 use crate::am_table_ffi::col_api::{SIFT_COLS_INT, SIFT_COLS_STR, SiftColDef, SiftColSchema};
+use crate::flip2_f1::batch::SiftColRowC;
 use crate::r3_f1_bm_ffi::abi::{SIFT_COLD_DERIVED, SIFT_COLD_SCOPE, SIFT_SCOPE_MAX};
 
 use sift_abi::col::SIFT_COLS_VAR;
@@ -57,28 +56,6 @@ const _: () = assert!(size_of::<RowHashC>() == 120);
 pub static sift_test_col_verify_inval: core::sync::atomic::AtomicBool =
     core::sync::atomic::AtomicBool::new(false);
 
-unsafe extern "C" {
-    fn sift_r3_vfy_f8_key(f: f64) -> u64;
-    fn sift_r3_vfy_row_val_info(
-        row: *const c_void,
-        col: c_int,
-        elem_idx: i64,
-        out_isnull: *mut bool,
-        out_ovf: *mut bool,
-        out_tag: *mut u8,
-        out_i: *mut i64,
-        out_f: *mut f64,
-        out_s: *mut *const u8,
-        out_len: *mut c_int,
-    );
-    fn sift_r3_vfy_run_verify(
-        ck: *mut c_void,
-        index: *mut c_void,
-        heapallindexed: bool,
-        eb: *mut SiftErrBuf,
-    ) -> SiftStatus;
-}
-
 #[inline]
 fn murmurhash64(mut data: u64) -> u64 {
     let mut h = data;
@@ -106,28 +83,22 @@ fn hash_one_value(
     col: c_int,
     elem_idx: i64,
 ) {
-    let mut isnull = false;
-    let mut ovf = false;
-    let mut tag = 0u8;
-    let mut iv = 0i64;
-    let mut fv = 0.0f64;
-    let mut sp: *const u8 = core::ptr::null();
-    let mut slen: c_int = 0;
-    // SAFETY: reads `SiftColValue` at `(col, elem_idx)` from `row`.
-    unsafe {
-        sift_r3_vfy_row_val_info(
-            row,
-            col,
-            elem_idx,
-            &mut isnull,
-            &mut ovf,
-            &mut tag,
-            &mut iv,
-            &mut fv,
-            &mut sp,
-            &mut slen,
-        );
-    }
+    // SAFETY: `row` is a valid `*const SiftColRowC` and `col`/`elem_idx` are in bounds.
+    let v = unsafe {
+        let rr = &*(row.cast::<SiftColRowC>());
+        if elem_idx < 0 {
+            &*rr.val.add(col as usize)
+        } else {
+            &*(*rr.elem.add(col as usize)).add(elem_idx as usize)
+        }
+    };
+    let isnull = v.isnull;
+    let ovf = v.overflow;
+    let tag = v.tag;
+    let iv = v.v as i64;
+    let fv = f64::from_bits(v.v as u64);
+    let sp = v.v as *const u8;
+    let slen = v.len as c_int;
     let x: u64 = if ovf {
         2
     } else if isnull {
@@ -138,8 +109,7 @@ fn hash_one_value(
     } else if def.store == SIFT_COLS_INT {
         iv as u64
     } else {
-        // SAFETY: canonical float8 key conversion.
-        unsafe { sift_r3_vfy_f8_key(fv) }
+        sift_codec::f8_key(fv) as u64
     };
     let m = murmurhash64(x);
     rh.hash = hash_combine64(rh.hash, m);
@@ -157,9 +127,8 @@ fn hash_one_value(
 /// Computes `RowHashC` for a decoded or heap-formed `SiftColRow`.
 ///
 /// # Safety
-/// `sc_ptr`, `row`, `kept`, `out_rh` must be valid per the C-ABI contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_vfy_row_hash(
+/// `sc_ptr`, `row`, `kept`, `out_rh` must be valid pointers.
+pub(crate) unsafe fn vfy_row_hash_impl(
     sc_ptr: *const SiftColSchema,
     row: *const c_void,
     key: u64,
@@ -185,29 +154,9 @@ pub unsafe extern "C" fn sift_rs_vfy_row_hash(
         if def.parent < 0 {
             hash_one_value(&mut rh, def, row, c as c_int, -1);
         } else {
-            let mut p_null = false;
-            let mut p_ovf = false;
-            let mut p_tag = 0u8;
-            let mut p_len = 0i64;
-            let mut p_f = 0.0;
-            let mut p_s = core::ptr::null();
-            let mut p_sl = 0;
             // SAFETY: reads parent array length from `row`.
-            unsafe {
-                sift_r3_vfy_row_val_info(
-                    row,
-                    c_int::from(def.parent),
-                    -1,
-                    &mut p_null,
-                    &mut p_ovf,
-                    &mut p_tag,
-                    &mut p_len,
-                    &mut p_f,
-                    &mut p_s,
-                    &mut p_sl,
-                );
-            }
-            let n = if p_null { 0 } else { p_len };
+            let pv = unsafe { &*(*(row.cast::<SiftColRowC>())).val.add(def.parent as usize) };
+            let n = if pv.isnull { 0 } else { pv.v as i64 };
             for i in 0..n {
                 hash_one_value(&mut rh, def, row, c as c_int, i);
             }
@@ -220,9 +169,8 @@ pub unsafe extern "C" fn sift_rs_vfy_row_hash(
 /// Checks whether scope row `s` matches entity row `e`.
 ///
 /// # Safety
-/// `e`, `s` must be valid per the C-ABI contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_vfy_scope_same(
+/// `e`, `s` must be valid pointers.
+pub(crate) unsafe fn vfy_scope_same_impl(
     e: *const RowHashC,
     s: *const RowHashC,
     so: c_int,
@@ -252,9 +200,8 @@ pub unsafe extern "C" fn sift_rs_vfy_scope_same(
 /// Returns `>= 0` leaf index, `-1` if none, `-2` if multiple.
 ///
 /// # Safety
-/// `sc_ptr`, `null_ptrs` must be valid per the C-ABI contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_vfy_scope_leaf_of(
+/// `sc_ptr`, `null_ptrs` must be valid pointers.
+pub(crate) unsafe fn vfy_scope_leaf_of_impl(
     sc_ptr: *const SiftColSchema,
     null_ptrs: *const *const u64,
     r: u32,
@@ -283,21 +230,4 @@ pub unsafe extern "C" fn sift_rs_vfy_scope_leaf_of(
         }
     }
     leaf
-}
-
-/// # Safety
-/// `ck`, `index`, `eb` must be valid per the C-ABI contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_f1_verify(
-    ck: *mut c_void,
-    index: *mut c_void,
-    heapallindexed: bool,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(eb, {
-        // SAFETY: executes F1 verification pipeline.
-        crate::guard::host_try(|heb| unsafe {
-            sift_r3_vfy_run_verify(ck, index, heapallindexed, heb)
-        })
-    })
 }

@@ -144,109 +144,16 @@ pub struct HybFoldSetupC {
     pub pub_cols: [SiftAggFoldColC; SIFT_AGG_MAX_COLS],
 }
 
+use crate::r3_f1_bm_ffi::f1_engine::pg_hyb_scope::{
+    sift_cpg_hyb_bridge_probe, sift_cpg_hyb_call_sink, sift_cpg_hyb_fold_batch,
+    sift_cpg_hyb_fold_setup, sift_cpg_hyb_hot_roots, sift_cpg_hyb_next,
+    sift_cpg_hyb_scaled_numeric, sift_cpg_hyb_setup, sift_cpg_hyb_teardown,
+    sift_cpg_scope_alloc_members, sift_cpg_scope_key_code, sift_cpg_scope_key_datum,
+    sift_cpg_scope_key_pairs,
+};
+use crate::r3_f1_bm_ffi::f1_engine::pg_src_jsonb::sift_cpg_src_fill_heap_rows;
+
 unsafe extern "C" {
-    fn sift_cpg_hyb_setup(
-        s: *const c_void,
-        cx: *mut HostMemCtx,
-        out: *mut HybScanSetupC,
-        eb: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_cpg_hyb_teardown(
-        src: *mut c_void,
-        rel_handle: *mut c_void,
-        eb: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_cpg_hyb_next(
-        src: *mut c_void,
-        n_out: *mut c_int,
-        mask_out: *mut *const u64,
-        tag_out: *mut *const u64,
-        cols_out: *mut *const SiftVecC,
-        has_next: *mut bool,
-        eb: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_cpg_hyb_hot_roots(
-        hot: *const c_void,
-        tag: *const u64,
-        n: c_int,
-        root: *mut u64,
-    ) -> *const u64;
-    fn sift_cpg_hyb_bridge_probe(
-        bridge: *const c_void,
-        tid: *const u64,
-        live: *const u64,
-        n: c_int,
-        kept: *mut u64,
-        score: *mut f32,
-        out_kept: *mut c_int,
-        eb: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_cpg_hyb_call_sink(
-        sink: *const c_void,
-        arg: *mut c_void,
-        hb: *const SiftHybridBatchC,
-        eb: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_cpg_hyb_fold_setup(
-        spec: *const c_void,
-        g: *mut c_void,
-        heap: *mut c_void,
-        index: *mut c_void,
-        stats: *mut c_void,
-        cx: *mut HostMemCtx,
-        out: *mut HybFoldSetupC,
-        eb: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_cpg_hyb_scaled_numeric(
-        x: i64,
-        scale: c_int,
-        out: *mut usize,
-        eb: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_cpg_hyb_fold_batch(
-        fold: *mut c_void,
-        stats: *mut c_void,
-        n: c_int,
-        vecs: *mut SiftVecC,
-        mask: *const u64,
-        tags: *const u64,
-        eb: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_cpg_scope_key_code(
-        typid: u32,
-        d: usize,
-        out: *mut i64,
-        eb: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_cpg_scope_key_datum(
-        typid: u32,
-        code: i64,
-        out: *mut usize,
-        eb: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_cpg_scope_key_pairs(
-        heap: *mut c_void,
-        rel: *mut c_void,
-        ord: c_int,
-        snap: *mut c_void,
-        codes: *const i64,
-        ncodes: c_int,
-        pairs_out: *mut *const SiftScopePairC,
-        n_out: *mut u32,
-        eb: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_cpg_scope_alloc_members(
-        n: u32,
-        mem_out: *mut *mut usize,
-        nk_out: *mut *mut u32,
-        eb: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_cpg_src_fill_heap_rows(
-        s: *mut c_void,
-        b: *mut c_void,
-        docs: bool,
-        eb: *mut SiftErrBuf,
-    ) -> SiftStatus;
     fn sift_cpg_src_vet_call(s: *mut c_void, bits: *mut u64, eb: *mut SiftErrBuf) -> SiftStatus;
     fn sift_cpg_src_bridge_probe(
         s: *mut c_void,
@@ -596,7 +503,6 @@ pub unsafe extern "C" fn sift_rs_f1_hyb_fold_cols(
 ///
 /// # Safety
 /// All pointers must be valid.
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_rs_f1_hyb_fold_batch(
     state: *mut c_void,
@@ -735,7 +641,6 @@ pub unsafe extern "C" fn sift_rs_f1_hyb_fold_end(
 ///
 /// # Safety
 /// All pointers must be valid.
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_rs_f1_scope_key_members(
     heap: *mut c_void,
@@ -813,7 +718,6 @@ pub unsafe extern "C" fn sift_rs_f1_scope_key_members(
 ///
 /// # Safety
 /// All pointers must be valid.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f1_src_fill_heap(
     s: *mut c_void,
     b: *mut c_void,
@@ -829,7 +733,6 @@ pub unsafe extern "C" fn sift_rs_f1_src_fill_heap(
 ///
 /// # Safety
 /// All pointers must be valid.
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_rs_f1_src_vet(
     s: *mut c_void,
@@ -886,7 +789,6 @@ pub unsafe extern "C" fn sift_rs_f1_src_vet(
 ///
 /// # Safety
 /// All pointers must be valid.
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_rs_f1_src_bridge_narrow(
     s: *mut c_void,

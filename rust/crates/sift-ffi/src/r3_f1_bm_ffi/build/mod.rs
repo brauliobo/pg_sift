@@ -7,6 +7,14 @@ pub mod choices_orch;
 pub mod choose;
 pub mod open_orch;
 pub mod orch;
+pub mod pg_btree_old;
+pub mod pg_btree_ops;
+pub mod pg_build_entry;
+pub mod pg_build_ops;
+pub mod pg_build_run;
+pub mod pg_build_spill;
+pub mod pg_choices_par;
+pub mod pg_par_build;
 pub mod ranges;
 pub mod run;
 pub mod spill_orch;
@@ -192,17 +200,4 @@ pub struct ColRangesC {
     pub single: *mut bool,
 }
 
-unsafe extern "C" {
-    pub fn sift_r3_bld_publish_dir(
-        index: *mut c_void,
-        segs: *mut SiftSegEntry,
-        nsegs: c_int,
-        stamped: bool,
-        eb: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_r3_bld_init_meta(
-        index: *mut c_void,
-        is_empty: bool,
-        eb: *mut SiftErrBuf,
-    ) -> SiftStatus;
-}
+pub(crate) use pg_build_ops::{sift_r3_bld_init_meta, sift_r3_bld_publish_dir};

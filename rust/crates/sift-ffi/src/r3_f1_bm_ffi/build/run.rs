@@ -11,9 +11,7 @@ use crate::r3_f1_bm_ffi::build::{
     PROGRESS_CREATEIDX_SUBPHASE_INITIALIZE, SIFT_COL_PHASE_SCAN, SIFT_COL_PHASE_WRITE,
 };
 
-unsafe extern "C" {
-    fn sift_r3_bld_segs_bound(index: *mut c_void, nsbs: u32) -> c_int;
-}
+use crate::r3_f1_bm_ffi::build::pg_build_ops::sift_r3_bld_segs_bound;
 
 /// # Safety
 /// Caller must uphold the FFI and backend state invariants for this call.
@@ -80,7 +78,6 @@ pub unsafe extern "C" fn sift_rs_colb_segs_bound(index: *mut c_void, nsbs: u32) 
 ///
 /// # Safety
 /// `segs`, `lvl`, `pick_out`, `level_out` must be valid per the C-ABI contract.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_colb_compact_pick(
     segs: *const SiftSegEntry,
     lvl: *const u8,
@@ -162,7 +159,6 @@ pub unsafe extern "C" fn sift_rs_colb_compact_pick(
 ///
 /// # Safety
 /// `cx_ptrs`, `bytes` must be valid per the C-ABI contract.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_colb_open_victim(
     cx_ptrs: *const *mut c_void,
     bytes: *const usize,

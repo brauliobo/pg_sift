@@ -635,5 +635,5 @@ unsafe fn not_stored(a: *mut ArenaC) -> c_int {
     ARENA_NOT_STORED
 }
 
-mod ops;
+pub(crate) mod ops;
 pub use ops::*;

@@ -29,10 +29,8 @@ use crate::r3_f1_bm_ffi::build::{
     sift_test_col_pick_random, sift_test_col_pick_reads, sift_test_col_pick_spool_bytes,
 };
 
-unsafe extern "C" {
-    fn sift_cpg_bld_op(op: i32, c: *mut CpgCall, eb: *mut SiftErrBuf) -> SiftStatus;
-    fn sift_cpg_bt_op(op: i32, c: *mut CpgCall, eb: *mut SiftErrBuf) -> SiftStatus;
-}
+use crate::r3_f1_bm_ffi::build::pg_btree_old::sift_cpg_bt_op;
+use crate::r3_f1_bm_ffi::build::pg_build_run::sift_cpg_bld_op;
 
 fn bld_op(op: i32, c: &mut CpgCall) -> Result<(), SiftError> {
     cpg_call(sift_cpg_bld_op, op, c)
@@ -46,6 +44,7 @@ struct ChosenPlan {
     source: c_int,
     participants: c_int,
     btree: *mut c_void,
+    bt_owned: *mut c_void,
     old: *mut c_void,
     cx: *mut HostMemCtx,
 }
@@ -91,6 +90,7 @@ fn choose_plan(
         source: COLB_HEAP,
         participants: 1,
         btree: ptr::null_mut(),
+        bt_owned: ptr::null_mut(),
         old: ptr::null_mut(),
         cx: plan_cx,
     };
@@ -149,6 +149,7 @@ fn choose_plan(
         bc.d[1] = heap_floor_us;
         bt_op(2, &mut bc)?;
         btree = bc.p[4];
+        plan.bt_owned = btree;
         btrees = bc.p[5].cast();
         if !btree.is_null() {
             let mut bi = CpgCall::default();
@@ -237,6 +238,7 @@ fn close_plan(plan: &ChosenPlan) -> Result<(), SiftError> {
     let mut c = CpgCall::default();
     c.p[0] = plan.old;
     c.p[1] = plan.cx.cast();
+    c.p[2] = plan.bt_owned;
     bt_op(6, &mut c)
 }
 

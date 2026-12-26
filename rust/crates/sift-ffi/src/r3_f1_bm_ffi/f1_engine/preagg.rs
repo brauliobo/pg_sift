@@ -4,16 +4,7 @@ use core::ffi::c_void;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
-unsafe extern "C" {
-    fn sift_r3_eng_range_count_begin(
-        a: *const c_void,
-        scan: *const c_void,
-        cx: *mut c_void,
-        next: *mut c_void,
-        out_sink: *mut *mut c_void,
-        eb: *mut SiftErrBuf,
-    ) -> SiftStatus;
-}
+use crate::r3_f1_bm_ffi::f1_engine::pg_pagg_rc::sift_r3_eng_range_count_begin;
 
 /// # Safety
 /// `a`, `scan`, `cx`, `next`, `out_sink`, `eb` must be valid per the C-ABI contract.

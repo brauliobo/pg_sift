@@ -17,24 +17,16 @@ use crate::r3_f1_bm_ffi::seg::seg_core_ffi::sift_rs_col_dir_read;
 const FILL_SCAN_NS_PER_PARENT_ROW: f64 = 130.0;
 const FILL_PROBE_NS_PER_KEY: f64 = 3500.0;
 
+use crate::r3_f1_bm_ffi::conn::pg_conn_walk::{
+    sift_r3_conn_stamp_inserted_since, sift_r3_conn_wbuf_rows,
+};
+
 unsafe extern "C" {
     #[cfg(feature = "testing")]
     static sift_test_conn_fill: c_int;
     static sift_col_connect_refresh_pct: c_int;
 
     fn sift_r3_scope_maint_work_mem_kb() -> usize;
-    fn sift_r3_conn_wbuf_rows(
-        index: *mut c_void,
-        e: *const crate::flip1_bm25::SiftSegEntry,
-        is_wbuf_out: *mut bool,
-        rows_out: *mut u64,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_conn_stamp_inserted_since(
-        st: *const SiftConnStampC,
-        horizon: u32,
-        inserted_out: *mut u64,
-    ) -> bool;
 }
 
 /// Pure C-ABI export for `sift_fill_list_limit`.
@@ -67,7 +59,6 @@ pub extern "C" fn sift_conn_probe_cheaper(rows: u64, parent_rows: f64) -> bool {
 ///
 /// # Safety
 /// All pointers must be valid.
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_rs_conn_stale_one(
     heap: *mut c_void,

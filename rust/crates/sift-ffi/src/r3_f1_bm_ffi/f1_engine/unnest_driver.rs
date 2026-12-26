@@ -61,27 +61,9 @@ pub struct UnCountBindInC {
         unsafe extern "C" fn(*mut c_void, *const c_void, *mut c_void, *const SiftSrcUnitC) -> bool,
 }
 
-unsafe extern "C" {
-    fn sift_cpg_un_cube_emit(
-        u: *mut c_void,
-        ev: *mut SiftVecC,
-        nel: c_int,
-        keep: *mut u64,
-        acc: *const AggAccC,
-        n: u32,
-        eb: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_cpg_f1rd_seg_elem_count(
-        rd: *const c_void,
-        src: *mut c_void,
-        unit: *const SiftSrcUnitC,
-        pred: *const c_void,
-        rows_out: *mut u64,
-        ok_out: *mut bool,
-        eb: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_cpg_un_cube_has_rollup(rd: *const c_void) -> bool;
-}
+use crate::r3_f1_bm_ffi::f1_engine::pg_unnest::{
+    sift_cpg_f1rd_seg_elem_count, sift_cpg_un_cube_emit, sift_cpg_un_cube_has_rollup,
+};
 
 #[repr(C)]
 struct UnCubeState {
@@ -391,7 +373,6 @@ pub(crate) fn un_cube_create_impl(
 ///
 /// # Safety
 /// All pointers must be valid.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f1_un_cube_offer(
     arg: *mut c_void,
     rd: *const c_void,
@@ -430,7 +411,6 @@ pub(crate) fn un_cnt_create_impl(
 ///
 /// # Safety
 /// All pointers must be valid.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f1_un_cnt_offer(
     arg: *mut c_void,
     rd: *const c_void,

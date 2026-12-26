@@ -35,16 +35,7 @@ const SIFT_CAGG_SUMSQ_OVF: u32 = 1;
 const ACCESS_SHARE_I: c_int = 1;
 const PG_ERROR: c_int = 21;
 
-unsafe extern "C" {
-    fn sift_cpg_pagg_index_info(
-        index: *mut c_void,
-        major_out: *mut u16,
-        schema_out: *mut *const SiftColSchema,
-        attnames_cb: *mut *mut c_void,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_cpg_pagg_attname(desc: *mut c_void, attno: i16) -> *const c_char;
-}
+use crate::r3_f1_bm_ffi::f1_engine::pg_pagg_rc::{sift_cpg_pagg_attname, sift_cpg_pagg_index_info};
 
 /// Host callbacks for PG type formatting (`key_text`, `w128_numeric`).
 #[repr(C)]
@@ -94,7 +85,6 @@ fn unit_stored_seg(unit: &SiftColUnitC) -> Option<(*mut SiftColSegmentC, u32)> {
 ///
 /// # Safety
 /// All pointers must be valid.
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_rs_col_unit_aggs_sql(
     rsi: *mut c_void,
@@ -170,7 +160,6 @@ pub unsafe extern "C" fn sift_rs_col_unit_aggs_sql(
 ///
 /// # Safety
 /// All pointers must be valid.
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_rs_col_unit_hists_sql(
     rsi: *mut c_void,
@@ -310,7 +299,6 @@ fn find_leaf_rs(
 ///
 /// # Safety
 /// `fcinfo`, `cbs`, and `err` must be valid.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_col_unit_pagg_sql(
     fcinfo: *mut c_void,
     is_hist: bool,

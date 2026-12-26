@@ -90,29 +90,14 @@ pub struct CostPlanInC {
     pub quals: *const CostQualC,
 }
 
-unsafe extern "C" {
-    fn sift_cpg_amcost_extract(
-        root: *mut c_void,
-        path: *mut c_void,
-        loop_count: f64,
-        out: *mut CostPlanInC,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_cpg_amcost_range_sel(
-        root: *mut c_void,
-        path: *mut c_void,
-        ris: *const *mut c_void,
-        nris: c_int,
-        out_sel: *mut f64,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-}
+use crate::r3_f1_ws_ffi::amscan::pg_cost_paths::{
+    sift_cpg_amcost_extract, sift_cpg_amcost_range_sel,
+};
 
 /// Pure cost formula for `col_costestimate` (unit-tested and called directly in Rust).
 ///
 /// # Safety
 /// `startup_out` and `total_out` must be valid writable pointers.
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_rs_col_cost_combine(
     units: f64,
@@ -208,7 +193,6 @@ pub unsafe extern "C" fn sift_rs_col_cost_combine(
 ///
 /// # Safety
 /// `set` must be valid per the C-ABI contract.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_range_meets_i64(
     lo: i64,
     hi: i64,

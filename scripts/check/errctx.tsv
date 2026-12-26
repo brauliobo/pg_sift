@@ -2,17 +2,17 @@
 # FILE <TAB> the files that push the context scope (sift_errctx_push, core/errctx.h) its errors are raised under; scripts/check/errors.sh checks that each calls it
 # and that no file with such a message is missing here. "-" is a gap: the entry points that read it push no scope yet.
 # A file whose message does name the index (SIFT_CORRUPT, SIFT_SEG_CORRUPT) is not listed.
-src/col/f1/enc/enc.h	src/host_pg/f1_pg_amscan.c src/host_pg/f1_pg_amscan_ext.c
-src/col/f1/scan/int.h	src/host_pg/f1_pg_amscan.c src/host_pg/f1_pg_amscan_ext.c
+src/col/f1/enc/enc.h	src/host_pg/f1_leaf_a1.c
+src/col/f1/scan/int.h	src/host_pg/f1_leaf_a1.c
 src/col/f2/cube/access.h	src/host_pg/f2_root_pg.c src/host_pg/f2_root_pg_ext.c
 src/col/f2/scope/spill_impl.h	src/host_pg/f2_root_pg.c src/host_pg/f2_root_pg_ext.c
 src/host_pg/bm25_pg_b.c	src/host_pg/bm25_pg_a.c src/host_pg/bm25_pg_a_scan.c
 src/host_pg/bm25_pg_b_ext.c	src/host_pg/bm25_pg_a.c src/host_pg/bm25_pg_a_scan.c
 src/host_pg/col_shred_pg.c	src/host_pg/f2_root_pg.c src/host_pg/f2_root_pg_ext.c
-src/host_pg/col_types.c	src/host_pg/f1_pg_amscan.c src/host_pg/f1_pg_amscan_ext.c
-src/host_pg/core_f1_leaf_pg.c	src/host_pg/f1_pg_amscan.c src/host_pg/f1_pg_amscan_ext.c
+src/host_pg/col_types.c	src/host_pg/f1_leaf_a1.c
+src/host_pg/core_f1_leaf_pg.c	src/host_pg/f1_leaf_a1.c
 src/host_pg/core_rt_pg_ext.c	-
-src/host_pg/f1_pg_scan.c	src/host_pg/f1_pg_amscan.c src/host_pg/f1_pg_amscan_ext.c
+src/host_pg/f1_pg_scan.c	src/host_pg/f1_leaf_a1.c
 src/host_pg/f2_agg_pg_leaf_a.c	src/host_pg/f2_root_pg.c src/host_pg/f2_root_pg_ext.c
 src/host_pg/f2_del_uniq_pg.c	src/host_pg/f2_root_pg.c src/host_pg/f2_root_pg_ext.c
 src/host_pg/f2_pdl_pg_a.c	src/host_pg/f2_root_pg.c src/host_pg/f2_root_pg_ext.c

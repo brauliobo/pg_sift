@@ -2,11 +2,19 @@
 
 use core::cell::UnsafeCell;
 use core::ffi::{c_int, c_void};
+use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::ffi::CItemPointerData;
 use sift_host::SiftError;
 
 use crate::r3_f1_bm_ffi::conn::SIFT_TOMB_KEPT;
+use crate::r3_f1_bm_ffi::pg_req_a::{SiftF1APgReq, pg_rs_call};
+use crate::r3_f1_bm_ffi::root::a3_ops::{
+    NO_LOCK, ROW_EXCLUSIVE_LOCK, call3, call3_infallible, rel_meta_info, test_flag, xid_op,
+};
+use crate::r3_f1_bm_ffi::root::a3_rk_tl::{sup_prep_rs, sup_probe_rs};
+use crate::r3_f1_bm_ffi::root::am::{batch_hook_impl, stmt_cid_impl};
+use crate::r3_f1_bm_ffi::root::tomblog::col_log_appender_impl;
 use crate::r3_f1_bm_ffi::track::{
     INVALID_OID, SIFT_TOMB_DELETE, SIFT_TOMB_UPDATE, SiftTombC, tid_to_key,
 };
@@ -103,89 +111,36 @@ pub struct SupPrepC {
     pub uoid: u32,
 }
 
-unsafe extern "C" {
-    fn sift_r3_sup_is_speculative(
-        heap: *mut c_void,
-        blk: u32,
-        off: u16,
-        out_spec: *mut bool,
-        eb: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_sup_flush_ents(
-        index_oid: u32,
-        relnumber: u32,
-        ents: *const SiftTombC,
-        n: c_int,
-        eb: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_sup_index_info(
-        index: *mut c_void,
-        out_known_out: *mut bool,
-        out_oid: *mut u32,
-        out_relnumber: *mut u32,
-    );
-    fn sift_r3_sup_batch_hook(eb: *mut SiftErrBuf) -> SiftStatus;
-    fn sift_r3_sup_ensure_appender(index: *mut c_void, eb: *mut SiftErrBuf) -> SiftStatus;
-    fn sift_r3_sup_test_tombs_at_once() -> bool;
-    fn sift_r3_sup_cur_xid_cid(
-        out_xid: *mut u32,
-        out_cid: *mut u32,
-        eb: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_sup_prep(
-        index: *mut c_void,
-        heap: *mut c_void,
-        isnull: *const bool,
-        new_blk: u32,
-        new_off: u16,
-        speculative_stmt: bool,
-        out: *mut SupPrepC,
-        eb: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_sup_conn_record(
-        index: *mut c_void,
-        keytype: u32,
-        values: *const usize,
-        attno: c_int,
-        flags: u16,
-        out_rec: *mut SiftTombC,
-        out_ok: *mut bool,
-        eb: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_sup_probe(
-        index: *mut c_void,
-        heap: *mut c_void,
-        uoid: u32,
-        is_heap_am: bool,
-        attno: c_int,
-        hatt: i16,
-        values: *const usize,
-        new_blk: u32,
-        new_off: u16,
-        succ: u64,
-        out_found: *mut bool,
-        out_old_blk: *mut u32,
-        out_old_off: *mut u16,
-        eb: *mut SiftErrBuf,
-    ) -> SiftStatus;
-}
-
 fn flush_slot(slot: &mut HeldSlot) -> Result<(), SiftError> {
     if slot.ents.is_empty() {
         return Ok(());
     }
-    let idx = slot.index;
+    let idx_oid = slot.index;
     let rn = slot.relnumber;
-    // Drain into local vec so reentrant error/flush leaves slot empty, matching C (`h->n = 0`).
     let drained = core::mem::take(&mut slot.ents);
-    crate::guard::host_try(|eb| {
-        // SAFETY: `drained` has `drained.len()` valid `SiftTombC` entries.
-        unsafe { sift_r3_sup_flush_ents(idx, rn, drained.as_ptr(), drained.len() as c_int, eb) }
-    })
+    let mut r_op = SiftF1APgReq::sub(4).u(0, idx_oid).i(2, ROW_EXCLUSIVE_LOCK);
+    unsafe { call3(8, &mut r_op)? };
+    let idx = r_op.p[0];
+    if idx.is_null() {
+        return Ok(());
+    }
+    let res = (|| -> Result<(), SiftError> {
+        let meta = unsafe { rel_meta_info(idx)? };
+        if meta.relnum == rn {
+            let mut r_fl = SiftF1APgReq::sub(5)
+                .p(0, idx)
+                .p(1, drained.as_ptr().cast_mut().cast())
+                .i(2, drained.len() as c_int);
+            unsafe { call3(15, &mut r_fl)? };
+        }
+        Ok(())
+    })();
+    let mut r_cl = SiftF1APgReq::sub(5).p(0, idx).i(2, NO_LOCK);
+    unsafe { call3_infallible(8, &mut r_cl) };
+    res
 }
 
-pub fn tombs_flush_impl() -> Result<(), SiftError> {
-    // SAFETY: single-threaded backend state.
+pub(crate) fn tombs_flush_impl() -> Result<(), SiftError> {
     let g = unsafe { &mut *SUP_G.0.get() };
     for slot in &mut g.held {
         flush_slot(slot)?;
@@ -193,23 +148,32 @@ pub fn tombs_flush_impl() -> Result<(), SiftError> {
     Ok(())
 }
 
+pub(crate) fn tombs_end_impl() {
+    let g = unsafe { &mut *SUP_G.0.get() };
+    for slot in &mut g.held {
+        slot.ents.clear();
+        slot.ents.shrink_to_fit();
+    }
+}
+
+pub(crate) fn tombs_discard_impl() {
+    let g = unsafe { &mut *SUP_G.0.get() };
+    for slot in &mut g.held {
+        slot.ents.clear();
+    }
+}
+
 pub(crate) fn tomb_hold_impl(index: *mut c_void, ent: &SiftTombC) -> Result<(), SiftError> {
-    let mut known_out = false;
-    let mut idx_oid = INVALID_OID;
-    let mut relnumber = 0u32;
-    // SAFETY: `index` is valid.
-    unsafe { sift_r3_sup_index_info(index, &mut known_out, &mut idx_oid, &mut relnumber) };
-    if known_out {
+    let meta = unsafe { rel_meta_info(index)? };
+    if meta.known_out {
         return Ok(());
     }
-    // SAFETY: registers batch xact hooks.
-    crate::guard::host_try(|eb| unsafe { sift_r3_sup_batch_hook(eb) })?;
+    batch_hook_impl()?;
 
-    // SAFETY: single-threaded backend state.
     let g = unsafe { &mut *SUP_G.0.get() };
     let mut found_idx: Option<usize> = None;
     for (i, slot) in g.held.iter().enumerate() {
-        if !slot.ents.is_empty() && slot.index == idx_oid && slot.relnumber == relnumber {
+        if !slot.ents.is_empty() && slot.index == meta.oid && slot.relnumber == meta.relnum {
             found_idx = Some(i);
             break;
         }
@@ -225,20 +189,15 @@ pub(crate) fn tomb_hold_impl(index: *mut c_void, ent: &SiftTombC) -> Result<(), 
                     0
                 }
             };
-            crate::guard::host_try(|eb2| {
-                // SAFETY: ensures tombstone log segment exists before first buffered entry.
-                unsafe { sift_r3_sup_ensure_appender(index, eb2) }
-            })?;
-            g.held[i].index = idx_oid;
-            g.held[i].relnumber = relnumber;
+            let _ = col_log_appender_impl(index)?;
+            g.held[i].index = meta.oid;
+            g.held[i].relnumber = meta.relnum;
             i
         }
     };
 
     g.held[slot_idx].ents.push(*ent);
-    // SAFETY: reads test flag.
-    let at_once = unsafe { sift_r3_sup_test_tombs_at_once() };
-    if g.held[slot_idx].ents.len() >= TOMB_HOLD || at_once {
+    if g.held[slot_idx].ents.len() >= TOMB_HOLD || unsafe { test_flag(0) } {
         flush_slot(&mut g.held[slot_idx])?;
     }
     Ok(())
@@ -251,121 +210,35 @@ fn journal_hold(
     attno: c_int,
 ) -> Result<(), SiftError> {
     let mut rec = SiftTombC::default();
-    let mut ok = false;
-    crate::guard::host_try(|eb| {
-        // SAFETY: `index` and `values` are valid.
-        unsafe {
-            sift_r3_sup_conn_record(
-                index,
-                keytype,
-                values,
-                attno,
-                SIFT_TOMB_KEPT,
-                &mut rec,
-                &mut ok,
-                eb,
-            )
-        }
-    })?;
-    if ok {
+    let val = unsafe { *values.add((attno - 1) as usize) } as u64;
+    let mut r_cr = SiftF1APgReq::sub(1)
+        .p(0, index)
+        .p(1, (&raw mut rec).cast())
+        .u(0, keytype)
+        .u(1, u32::from(SIFT_TOMB_KEPT))
+        .u64v(0, val);
+    unsafe { call3(20, &mut r_cr)? };
+    if r_cr.b[0] {
         tomb_hold_impl(index, &rec)?;
     }
     Ok(())
 }
 
-/// # Safety
-/// `heap`, `out_spec`, `eb` must be valid per the C-ABI contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_is_speculative(
+pub(crate) unsafe fn is_speculative_impl(
     heap: *mut c_void,
     blk: u32,
     off: u16,
-    out_spec: *mut bool,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(eb, {
-        // SAFETY: `heap` and `out_spec` are valid.
-        crate::guard::host_try(|heb| unsafe {
-            sift_r3_sup_is_speculative(heap, blk, off, out_spec, heb)
-        })
-    })
+) -> Result<bool, SiftError> {
+    let mut r = SiftF1APgReq::sub(0)
+        .p(0, heap)
+        .u(0, blk)
+        .u(1, u32::from(off));
+    unsafe { call3(20, &mut r)? };
+    Ok(r.b[0])
 }
 
-/// # Safety
-/// `eb` must be valid per the C-ABI contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_tombs_flush(eb: *mut SiftErrBuf) -> SiftStatus {
-    crate::ffi_guard!(eb, { tombs_flush_impl() })
-}
-
-/// # Safety
-/// Caller must uphold the FFI and backend state invariants for this call.
-pub unsafe fn sift_rs_col_tombs_end() {
-    // SAFETY: single-threaded backend state.
-    let g = unsafe { &mut *SUP_G.0.get() };
-    for slot in &mut g.held {
-        slot.ents.clear();
-        slot.ents.shrink_to_fit();
-    }
-}
-
-/// # Safety
-/// Caller must uphold the FFI and backend state invariants for this call.
-pub unsafe fn sift_rs_col_tombs_discard() {
-    // SAFETY: single-threaded backend state.
-    let g = unsafe { &mut *SUP_G.0.get() };
-    for slot in &mut g.held {
-        slot.ents.clear();
-    }
-}
-
-/// # Safety
-/// `index`, `rec`, `eb` must be valid per the C-ABI contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_tomb_hold_rec(
-    index: *mut c_void,
-    rec: *const SiftTombC,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(eb, {
-        // SAFETY: `rec` is valid.
-        tomb_hold_impl(index, unsafe { &*rec })
-    })
-}
-
-/// # Safety
-/// `index`, `eb` must be valid per the C-ABI contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_tomb_hold_tid(
-    index: *mut c_void,
-    blk: u32,
-    off: u16,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(eb, {
-        let mut xid = 0u32;
-        let mut cid = 0u32;
-        crate::guard::host_try(|heb| {
-            // SAFETY: obtains current xid and statement cid.
-            unsafe { sift_r3_sup_cur_xid_cid(&mut xid, &mut cid, heb) }
-        })?;
-        let ent = SiftTombC {
-            key: tid_to_key(blk, off),
-            xid,
-            cid,
-            succ: 0,
-            kind: SIFT_TOMB_DELETE,
-            flags: 0,
-            seq: 0,
-        };
-        tomb_hold_impl(index, &ent)
-    })
-}
-
-/// # Safety
-/// `index`, `heap`, `values`, `isnull`, `eb` must be valid per the C-ABI contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_supersede(
+#[allow(clippy::too_many_arguments)]
+pub(crate) unsafe fn supersede_impl(
     index: *mut c_void,
     heap: *mut c_void,
     values: *const usize,
@@ -373,105 +246,171 @@ pub unsafe extern "C" fn sift_rs_col_supersede(
     new_blk: u32,
     new_off: u16,
     speculative_stmt: bool,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(eb, {
-        let mut p = SupPrepC::default();
-        crate::guard::host_try(|heb| {
-            // SAFETY: `index`, `heap`, `isnull` are valid.
-            unsafe {
-                sift_r3_sup_prep(
-                    index,
-                    heap,
-                    isnull,
-                    new_blk,
-                    new_off,
-                    speculative_stmt,
-                    &mut p,
-                    heb,
-                )
+) -> Result<(), SiftError> {
+    let p = unsafe { sup_prep_rs(index, heap, isnull, new_blk, new_off, speculative_stmt)? };
+    if p.skip {
+        return Ok(());
+    }
+    let succ = tid_to_key(new_blk, new_off);
+
+    {
+        let pr = unsafe { &(*SUP_G.0.get()).probed };
+        if pr.heap == p.heap_oid
+            && pr.att == p.hatt
+            && pr.new_blk == new_blk
+            && pr.new_off == new_off
+            && pr.xid == p.xid
+            && pr.cid == p.cid
+        {
+            if pr.found {
+                let ent = SiftTombC {
+                    key: tid_to_key(pr.old_blk, pr.old_off),
+                    xid: pr.xid,
+                    cid: pr.cid,
+                    succ,
+                    kind: SIFT_TOMB_UPDATE,
+                    flags: 0,
+                    seq: 0,
+                };
+                tomb_hold_impl(index, &ent)?;
+                journal_hold(index, p.key_typid, values, p.attno)?;
             }
-        })?;
-        if p.skip {
             return Ok(());
         }
-        let succ = tid_to_key(new_blk, new_off);
+    }
 
-        // Check per-row-version probe cache shared across indexes on the same table.
-        {
-            // SAFETY: single-threaded backend state.
-            let pr = unsafe { &(*SUP_G.0.get()).probed };
-            if pr.heap == p.heap_oid
-                && pr.att == p.hatt
-                && pr.new_blk == new_blk
-                && pr.new_off == new_off
-                && pr.xid == p.xid
-                && pr.cid == p.cid
-            {
-                if pr.found {
-                    let ent = SiftTombC {
-                        key: tid_to_key(pr.old_blk, pr.old_off),
-                        xid: pr.xid,
-                        cid: pr.cid,
-                        succ,
-                        kind: SIFT_TOMB_UPDATE,
-                        flags: 0,
-                        seq: 0,
-                    };
-                    tomb_hold_impl(index, &ent)?;
-                    journal_hold(index, p.key_typid, values, p.attno)?;
-                }
-                return Ok(());
-            }
-        }
-
-        let mut found = false;
-        let mut old_blk = 0u32;
-        let mut old_off = 0u16;
-        crate::guard::host_try(|heb2| {
-            // SAFETY: probes unique index or index scan for replaced tuple, calling `tomb_hold_rec` on hit.
-            unsafe {
-                sift_r3_sup_probe(
-                    index,
-                    heap,
-                    p.uoid,
-                    p.is_heap_am,
-                    p.attno,
-                    p.hatt,
-                    values,
-                    new_blk,
-                    new_off,
-                    succ,
-                    &mut found,
-                    &mut old_blk,
-                    &mut old_off,
-                    heb2,
-                )
-            }
-        })?;
-
-        if found {
-            journal_hold(index, p.key_typid, values, p.attno)?;
-        }
-        let mut xid2 = 0u32;
-        let mut cid2 = 0u32;
-        crate::guard::host_try(|heb3| {
-            // SAFETY: reads current xid/cid for cache entry.
-            unsafe { sift_r3_sup_cur_xid_cid(&mut xid2, &mut cid2, heb3) }
-        })?;
-        // SAFETY: single-threaded backend state.
-        let pr = unsafe { &mut (*SUP_G.0.get()).probed };
-        *pr = ProbedCache {
-            heap: p.heap_oid,
-            att: p.hatt,
+    let (found, old_blk, old_off) = unsafe {
+        sup_probe_rs(
+            index,
+            heap,
+            p.uoid,
+            p.is_heap_am,
+            p.attno,
+            p.hatt,
+            values,
             new_blk,
             new_off,
-            xid: xid2,
-            cid: cid2,
-            found,
-            old_blk,
-            old_off,
-        };
-        Ok(())
-    })
+            succ,
+        )?
+    };
+    if found {
+        journal_hold(index, p.key_typid, values, p.attno)?;
+    }
+    let xid2 = unsafe { xid_op(1)? };
+    let cid2 = stmt_cid_impl()?;
+    let pr = unsafe { &mut (*SUP_G.0.get()).probed };
+    *pr = ProbedCache {
+        heap: p.heap_oid,
+        att: p.hatt,
+        new_blk,
+        new_off,
+        xid: xid2,
+        cid: cid2,
+        found,
+        old_blk,
+        old_off,
+    };
+    Ok(())
+}
+
+#[inline]
+fn tid_parts(tid: *const CItemPointerData) -> (u32, u16) {
+    let t = unsafe { *tid };
+    ((u32::from(t.bi_hi) << 16) | u32::from(t.bi_lo), t.ip_posid)
+}
+
+/// Public C entrypoint `sift_col_is_speculative`.
+///
+/// # Safety
+/// Must be called from PostgreSQL with zero live Rust `Drop` locals on the stack.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_col_is_speculative(
+    heap: *mut c_void,
+    newtid: *const CItemPointerData,
+) -> bool {
+    let (blk, off) = tid_parts(newtid);
+    let mut out = false;
+    unsafe {
+        pg_rs_call(ptr::null_mut(), |eb| {
+            crate::ffi_guard!(eb, {
+                out = is_speculative_impl(heap, blk, off)?;
+                Ok(())
+            })
+        });
+    }
+    out
+}
+
+/// Public C entrypoint `sift_col_tombs_flush`.
+///
+/// # Safety
+/// Must be called from PostgreSQL with zero live Rust `Drop` locals on the stack.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_col_tombs_flush() {
+    unsafe {
+        pg_rs_call(ptr::null_mut(), |eb| {
+            crate::ffi_guard!(eb, { tombs_flush_impl() })
+        });
+    }
+}
+
+/// Public C entrypoint `sift_col_tomb_hold_rec`.
+///
+/// # Safety
+/// Must be called from PostgreSQL with zero live Rust `Drop` locals on the stack.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_col_tomb_hold_rec(index: *mut c_void, rec: *const SiftTombC) {
+    unsafe {
+        pg_rs_call(ptr::null_mut(), |eb| {
+            crate::ffi_guard!(eb, { tomb_hold_impl(index, &*rec) })
+        });
+    }
+}
+
+/// Public C entrypoint `sift_col_tomb_hold_tid`.
+///
+/// # Safety
+/// Must be called from PostgreSQL with zero live Rust `Drop` locals on the stack.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_col_tomb_hold_tid(index: *mut c_void, tid: *const CItemPointerData) {
+    let (blk, off) = tid_parts(tid);
+    unsafe {
+        pg_rs_call(ptr::null_mut(), |eb| {
+            crate::ffi_guard!(eb, {
+                let ent = SiftTombC {
+                    key: tid_to_key(blk, off),
+                    xid: xid_op(1)?,
+                    cid: stmt_cid_impl()?,
+                    succ: 0,
+                    kind: SIFT_TOMB_DELETE,
+                    flags: 0,
+                    seq: 0,
+                };
+                tomb_hold_impl(index, &ent)
+            })
+        });
+    }
+}
+
+/// Public C entrypoint `sift_col_supersede`.
+///
+/// # Safety
+/// Must be called from PostgreSQL with zero live Rust `Drop` locals on the stack.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_col_supersede(
+    index: *mut c_void,
+    heap: *mut c_void,
+    values: *const usize,
+    isnull: *const bool,
+    newtid: *const CItemPointerData,
+    speculative_stmt: bool,
+) {
+    let (blk, off) = tid_parts(newtid);
+    unsafe {
+        pg_rs_call(ptr::null_mut(), |eb| {
+            crate::ffi_guard!(eb, {
+                supersede_impl(index, heap, values, isnull, blk, off, speculative_stmt)
+            })
+        });
+    }
 }

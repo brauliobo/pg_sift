@@ -49,13 +49,7 @@ use crate::r3_f1_bm_ffi::seg_write::types::{
 };
 use crate::r3_f1_bm_ffi::seg_write::{sift_rs_colw_set_keyed, sift_rs_colw_set_preagg};
 
-#[cfg(feature = "testing")]
-unsafe extern "C" {
-    fn sift_colb_peak_note();
-}
-
-#[cfg(not(feature = "testing"))]
-unsafe extern "C" fn sift_colb_peak_note() {}
+use crate::r3_f1_bm_ffi::build::pg_choices_par::sift_colb_peak_note;
 
 unsafe extern "C" fn sr_sample_next(at: u64, stride: u32) -> u64 {
     at.wrapping_add(1)

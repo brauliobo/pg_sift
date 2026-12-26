@@ -31,17 +31,10 @@ use crate::r3_f1_bm_ffi::root::choices_cube_ffi::{
 };
 use crate::r3_f1_bm_ffi::seg::SiftColLeafStatsC;
 
-unsafe extern "C" {
-    fn sift_cpg_ch_op(op: i32, c: *mut CpgCall, eb: *mut SiftErrBuf) -> SiftStatus;
-    fn sift_cpg_ch_leaf_name(index: *mut c_void, def: *const SiftColDef) -> *const c_char;
-    fn sift_cpg_ch_chunks(index: *mut c_void, col: c_int, flags: u32, any: bool) -> u64;
-    fn sift_cpg_ch_grp_reason(
-        heap: *mut c_void,
-        index: *mut c_void,
-        col: *const c_char,
-    ) -> *const c_char;
-    fn sift_cpg_ch_help_row(rsi: *mut c_void, cells: *const *const c_char, n: c_int);
-}
+use crate::r3_f1_bm_ffi::build::pg_choices_par::{
+    sift_cpg_ch_chunks, sift_cpg_ch_grp_reason, sift_cpg_ch_help_row, sift_cpg_ch_leaf_name,
+    sift_cpg_ch_op,
+};
 
 fn ch_op(op: i32, c: &mut CpgCall) -> Result<(), SiftError> {
     cpg_call(sift_cpg_ch_op, op, c)

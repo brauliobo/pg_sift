@@ -82,14 +82,7 @@ const _: () = assert!(offset_of!(SiftColWindowC, hi) == 42);
 const _: () = assert!(offset_of!(SiftColWindowC, bounded) == 88);
 const _: () = assert!(size_of::<RowRefC>() == 16);
 
-#[cfg(feature = "testing")]
-unsafe extern "C" {
-    pub(crate) fn sift_colb_peak_note();
-}
-
-#[cfg(not(feature = "testing"))]
-#[inline]
-pub(crate) unsafe fn sift_colb_peak_note() {}
+pub(crate) use crate::r3_f1_bm_ffi::build::pg_choices_par::sift_colb_peak_note;
 
 #[allow(improper_ctypes)]
 unsafe extern "C" {

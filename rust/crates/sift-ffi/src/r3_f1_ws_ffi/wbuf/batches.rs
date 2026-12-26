@@ -740,5 +740,5 @@ unsafe fn batches_read(
     Ok(b)
 }
 
-mod cache;
+pub(crate) mod cache;
 pub use cache::*;

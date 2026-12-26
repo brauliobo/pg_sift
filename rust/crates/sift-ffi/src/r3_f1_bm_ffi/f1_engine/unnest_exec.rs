@@ -58,41 +58,41 @@ const UN_OP_BATCH_TAGS: c_int = 27;
 
 #[repr(C)]
 #[derive(Copy, Clone, Default)]
-struct UnBatchInfoC {
-    n: c_int,
-    words: u32,
-    ntests: c_int,
-    nst: c_int,
-    nbq: c_int,
-    has_where: bool,
-    where_flags: bool,
-    has_bq: bool,
-    row_tests: bool,
-    b_mask: *const u64,
-    bs_mask: *mut u64,
-    poison: *mut u64,
-    held: *mut u64,
-    raises: *const *const u64,
-    bqcol: *const c_int,
-    pidx: *mut u32,
-    eidx: *mut u32,
-    b_tags: *const u64,
-    sp: [*const u64; SIFT_AGG_XSTREAMS],
+pub(super) struct UnBatchInfoC {
+    pub n: c_int,
+    pub words: u32,
+    pub ntests: c_int,
+    pub nst: c_int,
+    pub nbq: c_int,
+    pub has_where: bool,
+    pub where_flags: bool,
+    pub has_bq: bool,
+    pub row_tests: bool,
+    pub b_mask: *const u64,
+    pub bs_mask: *mut u64,
+    pub poison: *mut u64,
+    pub held: *mut u64,
+    pub raises: *const *const u64,
+    pub bqcol: *const c_int,
+    pub pidx: *mut u32,
+    pub eidx: *mut u32,
+    pub b_tags: *const u64,
+    pub sp: [*const u64; SIFT_AGG_XSTREAMS],
 }
 
 #[repr(C)]
 #[derive(Copy, Clone)]
-struct UnTestMetaC {
-    needs: [c_int; SIFT_AGG_XTESTS],
-    nullables: [bool; SIFT_AGG_XTESTS],
-    fneed: [bool; SIFT_AGG_XTESTS],
-    flag_used: [bool; SIFT_AGG_XTESTS],
-    stream: [c_int; SIFT_AGG_XTESTS],
-    has_heap_test: [bool; SIFT_AGG_XTESTS],
-    yes_p: [*const u64; SIFT_AGG_XTESTS],
-    kn_p: [*const u64; SIFT_AGG_XTESTS],
-    flag_data: [*mut i64; SIFT_AGG_XTESTS],
-    flag_valid: [*mut u64; SIFT_AGG_XTESTS],
+pub(super) struct UnTestMetaC {
+    pub needs: [c_int; SIFT_AGG_XTESTS],
+    pub nullables: [bool; SIFT_AGG_XTESTS],
+    pub fneed: [bool; SIFT_AGG_XTESTS],
+    pub flag_used: [bool; SIFT_AGG_XTESTS],
+    pub stream: [c_int; SIFT_AGG_XTESTS],
+    pub has_heap_test: [bool; SIFT_AGG_XTESTS],
+    pub yes_p: [*const u64; SIFT_AGG_XTESTS],
+    pub kn_p: [*const u64; SIFT_AGG_XTESTS],
+    pub flag_data: [*mut i64; SIFT_AGG_XTESTS],
+    pub flag_valid: [*mut u64; SIFT_AGG_XTESTS],
 }
 
 impl Default for UnTestMetaC {
@@ -112,10 +112,7 @@ impl Default for UnTestMetaC {
     }
 }
 
-unsafe extern "C" {
-    fn sift_cpg_un_op(op: c_int, c: *mut CpgCall, eb: *mut SiftErrBuf) -> SiftStatus;
-    fn sift_cpg_un_arm_path_eq(a: *const c_void, b: *const c_void) -> bool;
-}
+use crate::r3_f1_bm_ffi::f1_engine::pg_unnest::{sift_cpg_un_arm_path_eq, sift_cpg_un_op};
 
 #[inline]
 fn un_op(op: c_int, c: &mut CpgCall) -> Result<(), SiftError> {

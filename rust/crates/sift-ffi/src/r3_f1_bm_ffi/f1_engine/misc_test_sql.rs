@@ -35,67 +35,11 @@ pub struct TestF1OpsInfoC {
 }
 
 #[cfg(feature = "testing")]
-unsafe extern "C" {
-    #[cfg(feature = "testing")]
-    fn sift_cpg_test_f1_ops_info(
-        relid: u32,
-        is_table: bool,
-        att: c_int,
-        out: *mut TestF1OpsInfoC,
-        eb: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    #[cfg(feature = "testing")]
-    fn sift_cpg_test_f1_topn_exec(
-        fcinfo: *mut c_void,
-        relid: u32,
-        is_table: bool,
-        att: c_int,
-        desc: bool,
-        nulls_first: bool,
-        k: c_int,
-        has_gt: bool,
-        gt_val: i64,
-        eb: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    #[cfg(feature = "testing")]
-    fn sift_cpg_test_f1_unnest_exec(
-        fcinfo: *mut c_void,
-        relid: u32,
-        is_table: bool,
-        att: c_int,
-        group_att: c_int,
-        left: bool,
-        recordset: bool,
-        eb: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    #[cfg(feature = "testing")]
-    fn sift_cpg_test_f1_match_extract_tids(
-        fcinfo: *mut c_void,
-        relid: u32,
-        is_table: bool,
-        blks_out: *mut *mut u32,
-        offs_out: *mut *mut u16,
-        nt_out: *mut c_int,
-        filter_out: *mut *mut c_void,
-        eb: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    #[cfg(feature = "testing")]
-    fn sift_cpg_test_f1_filter_add_page(
-        f: *mut c_void,
-        blk: u32,
-        offmask: *const u64,
-        eb: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    #[cfg(feature = "testing")]
-    fn sift_cpg_test_f1_match_scan(
-        rsi: *mut c_void,
-        relid: u32,
-        is_table: bool,
-        att: c_int,
-        filter: *mut c_void,
-        eb: *mut SiftErrBuf,
-    ) -> SiftStatus;
-}
+use crate::r3_f1_bm_ffi::f1_engine::pg_test_sql::{
+    sift_cpg_test_f1_filter_add_page, sift_cpg_test_f1_match_extract_tids,
+    sift_cpg_test_f1_match_scan, sift_cpg_test_f1_ops_info, sift_cpg_test_f1_topn_exec,
+    sift_cpg_test_f1_unnest_exec,
+};
 
 /* ---- SIFT_TESTING SQL harnesses (sift_test_f1_{ops,topn,unnest,match}) ---- */
 

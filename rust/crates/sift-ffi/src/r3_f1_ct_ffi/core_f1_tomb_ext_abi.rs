@@ -269,18 +269,63 @@ pub(super) unsafe extern "C" fn set_tomb_fmt_cb(
     }
 }
 
+pub(crate) unsafe fn tomb_set_format_rs(
+    rel: *mut c_void,
+    mut fmt: u8,
+    eb: *mut SiftErrBuf,
+) -> SiftStatus {
+    let chg = CSiftDirChange {
+        fn_cb: Some(set_tomb_fmt_cb),
+        arg: ptr::from_mut(&mut fmt).cast(),
+        extra: INVALID_BUFFER,
+        ..CSiftDirChange::default()
+    };
+    unsafe { dir_update_rs(rel, &chg, eb) }
+}
+
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tomb_set_format(rel: *mut c_void, mut fmt: u8) {
+pub unsafe extern "C" fn sift_tomb_set_format(rel: *mut c_void, fmt: u8) {
+    unsafe { pg_rs_call(rel, |eb| tomb_set_format_rs(rel, fmt, eb)) };
+}
+
+pub(crate) unsafe fn tomb_peek_keys_rs(
+    rel: *mut c_void,
+    dir: *const CSiftDirSnapshot,
+    k: *mut CSiftTombKeys,
+    nentries: *mut u64,
+    cov_out: *mut bool,
+    eb: *mut SiftErrBuf,
+) -> SiftStatus {
     unsafe {
-        pg_rs_call(rel, |eb| {
-            let chg = CSiftDirChange {
-                fn_cb: Some(set_tomb_fmt_cb),
-                arg: ptr::from_mut(&mut fmt).cast(),
-                extra: INVALID_BUFFER,
-                ..CSiftDirChange::default()
-            };
-            dir_update_rs(rel, &chg, eb)
-        });
+        *k = CSiftTombKeys::default();
+        *nentries = 0;
+        *cov_out = false;
+    }
+    let ep = unsafe { sift_tomb_find_seg(dir.cast()) };
+    if ep.is_null() {
+        return SiftStatus::Ok;
+    }
+    let seg = unsafe { *ep };
+    unsafe {
+        let mut b = INVALID_BUFFER;
+        let mut p = ptr::null_mut();
+        let st = lane_read_locked_rs(rel, seg.header_blk, PG_BUF_SHARE as i32, &mut b, &mut p, eb);
+        if !st.is_ok() {
+            return st;
+        }
+        let st = check_page_rs(rel, b, SIFT_PT_WBUFHEADER, seg.generation, eb);
+        if st.is_ok() {
+            let used = buf_page_info(b).used as usize;
+            let cov = used >= SIFT_TOMB_HDR_OFF + SIFT_TOMB_HDR_SIZE;
+            let th = &*tomb_hdr_ptr(p);
+            *nentries = th.nentries;
+            if cov {
+                *k = th.keys;
+            }
+            *cov_out = cov;
+        }
+        UnlockReleaseBuffer(b);
+        st
     }
 }
 
@@ -291,39 +336,12 @@ pub unsafe extern "C" fn sift_tomb_peek_keys(
     k: *mut CSiftTombKeys,
     nentries: *mut u64,
 ) -> bool {
-    unsafe {
-        *k = CSiftTombKeys::default();
-        *nentries = 0;
-    }
-    let ep = unsafe { sift_tomb_find_seg(dir.cast()) };
-    if ep.is_null() {
-        return false;
-    }
-    let seg = unsafe { *ep };
     let mut cov = false;
     unsafe {
         pg_rs_call(rel, |eb| {
-            let mut b = INVALID_BUFFER;
-            let mut p = ptr::null_mut();
-            let st =
-                lane_read_locked_rs(rel, seg.header_blk, PG_BUF_SHARE as i32, &mut b, &mut p, eb);
-            if !st.is_ok() {
-                return st;
-            }
-            let st = check_page_rs(rel, b, SIFT_PT_WBUFHEADER, seg.generation, eb);
-            if st.is_ok() {
-                let used = buf_page_info(b).used as usize;
-                cov = used >= SIFT_TOMB_HDR_OFF + SIFT_TOMB_HDR_SIZE;
-                let th = &*tomb_hdr_ptr(p);
-                *nentries = th.nentries;
-                if cov {
-                    *k = th.keys;
-                }
-            }
-            UnlockReleaseBuffer(b);
-            st
-        });
-    }
+            tomb_peek_keys_rs(rel, dir, k, nentries, &mut cov, eb)
+        })
+    };
     cov
 }
 

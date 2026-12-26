@@ -4,7 +4,10 @@ use core::cell::UnsafeCell;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::HostMemCtx;
+use sift_abi::pg::{
+    DATEOID, INT2OID, INT4OID, INT8OID, TEXTOID, TIMESTAMPOID, TIMESTAMPTZOID, UUIDOID, VARCHAROID,
+};
 use sift_host::SiftError;
 
 use crate::am_table_ffi::col_api::{SIFT_COLS_STR, SIFT_COLT_TEXT, SiftColDef, SiftColSchema};
@@ -13,7 +16,15 @@ use crate::flip2_f1::pagg_types::SiftCPaggSpecC;
 use crate::r3_f1_bm_ffi::abi::{
     SIFT_COL_CUT_MAX, SIFT_COL_MAX_COLS, SIFT_SEG_IMMUTABLE, SIFT_SUPER_MIN_FAN,
 };
-use crate::r3_f1_bm_ffi::check_host_st;
+use crate::r3_f1_bm_ffi::pg_req_a::{SiftF1APgReq, pg_rs_call};
+use crate::r3_f1_bm_ffi::root::a3_ops::{
+    ERRCODE_FEATURE_NOT_SUPPORTED, call3, cstr_of, cur_mcxt, dir_read_snap, opt_str, pg_error,
+    pg_notice, pg_option_err, rel_meta_info,
+};
+use crate::r3_f1_bm_ffi::root::a3_rel_am::{
+    relops_alter_check_rs, relops_check_build_features_rs, relops_init_prepare_rs,
+    relops_init_specs_part2_rs, relops_pagg_hash_rs, relops_parse_key_cut_rs,
+};
 use crate::r3_f1_bm_ffi::seg::seg_core::{cseg_close_impl, cseg_open_impl};
 
 const SIFT_COL_META_FLAG: u32 = 0x0001_0000;
@@ -22,16 +33,6 @@ const SIFT_COL_DICT_ON: c_int = 1;
 const SIFT_COL_DICT_OFF: c_int = 2;
 const SIFT_CGORD_OL_AUTO: u8 = 0;
 const SIFT_CGORD_OL_WHOLE: u8 = 1;
-
-use sift_abi::pg::DATEOID;
-use sift_abi::pg::INT2OID;
-use sift_abi::pg::INT4OID;
-use sift_abi::pg::INT8OID;
-use sift_abi::pg::TEXTOID;
-use sift_abi::pg::TIMESTAMPOID;
-use sift_abi::pg::TIMESTAMPTZOID;
-use sift_abi::pg::UUIDOID;
-use sift_abi::pg::VARCHAROID;
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -68,513 +69,423 @@ unsafe impl Sync for SyncSaid {}
 
 static ROLLUP_SAID: SyncSaid = SyncSaid(UnsafeCell::new(RollupSkipSaid { relid: 0, xid: 0 }));
 
-unsafe extern "C" {
-    fn sift_r3_relops_derived_leaves(
-        index: *mut c_void,
-        r: *mut c_void,
-        defs: *mut SiftColDef,
-        n: c_int,
-        max: c_int,
-        out_n: *mut c_int,
-        eb: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_relops_init_prepare(
-        index: *mut c_void,
-        r: *mut c_void,
-        names: *mut *mut c_char,
-        out_view: *mut F1RelOptViewC,
-        out_building: *mut u32,
-        out_relid: *mut u32,
-        out_top_xid: *mut u32,
-        eb: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_relops_say_skipped(
-        index: *mut c_void,
-        skipped: *const c_char,
-        eb: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_relops_ko_err(
-        kind: c_int,
-        ko_n: c_int,
-        index: *mut c_void,
-        col_name: *const c_char,
-        eb: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_relops_init_specs_part2(
-        index: *mut c_void,
-        r: *mut c_void,
-        defs: *const SiftColDef,
-        names: *mut *mut c_char,
-        eb: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_relops_att_info(
-        index: *mut c_void,
-        attno: i16,
-        out_typid: *mut u32,
-        out_det_coll: *mut bool,
-        eb: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_relops_hll_err(
-        index: *mut c_void,
-        kind: c_int,
-        name: *const c_char,
-        typid: u32,
-        eb: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_relops_count_not_text_err(
-        index: *mut c_void,
-        name: *const c_char,
-        eb: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_relops_parse_key_cut(
-        index: *mut c_void,
-        schema: *const SiftColSchema,
-        names: *mut *mut c_char,
-        ncols: c_int,
-        cut: *mut c_int,
-        ncut: *mut c_int,
-        max_cut: c_int,
-        eb: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_relops_stored_layout(
-        index: *mut c_void,
-        hash: *mut u32,
-        flags: *mut u32,
-        out_ok: *mut bool,
-        eb: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_acct_dir_read(
-        index: *mut c_void,
-        out_snap: *mut *mut c_void,
-        out_segs: *mut *const SiftSegEntry,
-        out_n: *mut c_int,
-        eb: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_relops_same_leaves(
-        seg_schema: *const SiftColSchema,
-        cur_schema: *const SiftColSchema,
-        index: *mut c_void,
-        out_same: *mut bool,
-        eb: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_relops_rekey_store(index: *mut c_void, hash: u32, eb: *mut SiftErrBuf)
-    -> SiftStatus;
-    fn sift_r3_relops_alter_check(index: *mut c_void, eb: *mut SiftErrBuf) -> SiftStatus;
-    fn sift_r3_relops_check_build_features(
-        heap: *mut c_void,
-        index: *mut c_void,
-        eb: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_relops_pagg_hash(
-        index: *mut c_void,
-        out_h: *mut u32,
-        eb: *mut SiftErrBuf,
-    ) -> SiftStatus;
-}
-
+/// Public C entrypoint `sift_f1_max_leaves`.
+///
 /// # Safety
-/// Caller must uphold the FFI and backend state invariants for this call.
+/// Safe to call from C/PG backend.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_f1_max_leaves() -> c_int {
+pub unsafe extern "C" fn sift_f1_max_leaves() -> c_int {
     // SAFETY: reads `sift_limit(col_leaves, SIFT_COL_MAX_COLS)`.
     unsafe { crate::c_host::sift_host_limit_get(c"col_leaves".as_ptr(), 128) as c_int }
 }
 
+/// Public C entrypoint `sift_f1_derived_leaves`.
+///
 /// # Safety
-/// `index`, `r`, `defs`, `out_n`, `eb` must be valid per the C-ABI contract.
+/// Must be called from PostgreSQL with zero live Rust `Drop` locals on the stack.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_f1_derived_leaves(
+pub unsafe extern "C" fn sift_f1_derived_leaves(
     index: *mut c_void,
     r: *mut c_void,
     defs: *mut SiftColDef,
     n: c_int,
     max: c_int,
-    out_n: *mut c_int,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(eb, {
-        // SAFETY: allocates `r->f1` and computes derived connection leaves.
-        crate::guard::host_try(|heb| unsafe {
-            sift_r3_relops_derived_leaves(index, r, defs, n, max, out_n, heb)
-        })
-    })
+) -> c_int {
+    let mut out = 0;
+    unsafe {
+        pg_rs_call(ptr::null_mut(), |eb| {
+            crate::ffi_guard!(eb, {
+                let mut req = SiftF1APgReq::sub(0)
+                    .p(0, index)
+                    .p(1, r)
+                    .p(2, defs.cast())
+                    .i(3, n)
+                    .i(4, max);
+                call3(13, &mut req)?;
+                out = req.i32s[2];
+                Ok(())
+            })
+        });
+    }
+    out
 }
 
-/// # Safety
-/// `index`, `r`, `defs`, `names`, `eb` must be valid per the C-ABI contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_f1_init_rel(
+unsafe fn f1_init_rel_impl(
     index: *mut c_void,
     r: *mut c_void,
     defs: *const SiftColDef,
     names: *mut *mut c_char,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(eb, {
-        let mut view = F1RelOptViewC::default();
-        let mut building = 0u32;
-        let mut relid = 0u32;
-        let mut top_xid = 0u32;
-        crate::guard::host_try(|heb| {
-            // SAFETY: parses compression/rollups/calendar/key_columns and populates `view`.
+) -> Result<(), SiftError> {
+    let (view, building, relid, top_xid) = unsafe { relops_init_prepare_rs(index, r, names)? };
+    let pagg = unsafe { &mut *view.pagg };
+    if !pagg.skipped.is_null() && relid == building {
+        let said = unsafe { &mut *ROLLUP_SAID.0.get() };
+        if !(said.relid == building && said.xid == top_xid) {
+            said.relid = building;
+            said.xid = top_xid;
+            let meta = unsafe { rel_meta_info(index)? };
+            let nm = unsafe { CStr::from_ptr(meta.name) }.to_str().unwrap_or("");
+            let sk = unsafe { CStr::from_ptr(pagg.skipped) }
+                .to_str()
+                .unwrap_or("");
             unsafe {
-                sift_r3_relops_init_prepare(
-                    index,
-                    r,
-                    names,
-                    &mut view,
-                    &mut building,
-                    &mut relid,
-                    &mut top_xid,
-                    heb,
-                )
+                pg_notice(
+                    &format!("sift_col index \"{nm}\": left out of the rollups: {sk}"),
+                    None,
+                    None,
+                )?;
             }
-        })?;
+        }
+    }
 
-        // SAFETY: `view.pagg` and `view.schema` are valid.
-        let pagg = unsafe { &mut *view.pagg };
-        if !pagg.skipped.is_null() && relid == building {
-            // SAFETY: single-threaded backend state.
-            let said = unsafe { &mut *ROLLUP_SAID.0.get() };
-            if !(said.relid == building && said.xid == top_xid) {
-                said.relid = building;
-                said.xid = top_xid;
-                crate::guard::host_try(|heb_s| {
-                    // SAFETY: emits NOTICE of skipped rollup leaves.
-                    unsafe { sift_r3_relops_say_skipped(index, pagg.skipped, heb_s) }
-                })?;
-            }
-        }
-
-        pagg.minmax = view.cube_minmax;
-        pagg.key_table = view.key_table;
-        pagg.super_fan = view.superunit;
-        if view.nscope > 0 && u32::from(pagg.super_fan) >= SIFT_SUPER_MIN_FAN {
-            for d in 0..(pagg.ndims.max(0) as usize) {
-                let leaf = pagg.dim[d].leaf;
-                // SAFETY: `view.schema` is valid.
-                let ok = !pagg.dim[d].cal
-                    && unsafe {
-                        crate::flip2_f1::pagg_types::sift_cdsets_leaf_ok(
-                            (view.schema).cast(),
-                            i32::from(leaf),
-                        )
-                    };
-                if (leaf as usize) < SIFT_COL_MAX_COLS {
-                    pagg.dsets[leaf as usize] = ok;
-                }
-            }
-        }
-
-        // Validate key_order for format major 1.
-        if view.ko_n > 2 {
-            // SAFETY: raises feature-not-supported error.
-            return crate::guard::host_try(|heb_k| unsafe {
-                sift_r3_relops_ko_err(0, view.ko_n, index, ptr::null(), heb_k)
-            });
-        }
-        for i in 0..(view.ko_n.max(0) as usize).min(4) {
-            if view.ko_flags[i] != 0 {
-                // SAFETY: raises DESC/NULLS FIRST unsupported error.
-                return crate::guard::host_try(|heb_k| unsafe {
-                    sift_r3_relops_ko_err(1, view.ko_n, index, ptr::null(), heb_k)
-                });
-            }
-        }
-        let n = view.ncols as usize;
-        if !view.ko_lead_str.is_null() {
-            for k in 0..2 {
-                let cptr = if k == 0 {
-                    view.ko_lead_str
-                } else {
-                    view.ko_last_str
+    pagg.minmax = view.cube_minmax;
+    pagg.key_table = view.key_table;
+    pagg.super_fan = view.superunit;
+    if view.nscope > 0 && u32::from(pagg.super_fan) >= SIFT_SUPER_MIN_FAN {
+        for d in 0..(pagg.ndims.max(0) as usize) {
+            let leaf = pagg.dim[d].leaf;
+            let ok = !pagg.dim[d].cal
+                && unsafe {
+                    crate::flip2_f1::pagg_types::sift_cdsets_leaf_ok(
+                        view.schema.cast(),
+                        i32::from(leaf),
+                    )
                 };
-                if cptr.is_null() {
-                    continue;
-                }
-                // SAFETY: `cptr` is a NUL-terminated option string.
-                let target = unsafe { CStr::from_ptr(cptr) }.to_bytes();
-                let mut found = false;
-                for i in 0..n {
-                    // SAFETY: `names[i]` is a NUL-terminated column name.
-                    let nm = unsafe { CStr::from_ptr(*names.add(i)) }.to_bytes();
-                    if nm == target {
-                        found = true;
-                        break;
-                    }
-                }
-                if !found {
-                    // SAFETY: raises option error for unknown key_order column.
-                    return crate::guard::host_try(|heb_k| unsafe {
-                        sift_r3_relops_ko_err(2, view.ko_n, index, cptr, heb_k)
-                    });
-                }
+            if (leaf as usize) < SIFT_COL_MAX_COLS {
+                pagg.dsets[leaf as usize] = ok;
             }
         }
+    }
 
-        // Parse order_array_columns, order_layout, order_array_group, hll_columns, sketches, point_tid, count_columns.
-        crate::guard::host_try(|heb2| {
-            // SAFETY: all pointers are valid.
-            unsafe { sift_r3_relops_init_specs_part2(index, r, defs, names, heb2) }
-        })?;
-
-        // Group order second column whole-chunk default.
-        if pagg.gorder_group > 0 {
-            let gidx = (pagg.gorder_group - 1) as usize;
-            // SAFETY: `gidx < n`.
-            if unsafe { (*defs.add(gidx)).attno } == 1 {
-                for i in 0..n {
-                    // SAFETY: `i < n`.
-                    if unsafe { (*defs.add(i)).attno } == 2 && pagg.glayout[i] == SIFT_CGORD_OL_AUTO
-                    {
-                        pagg.glayout[i] = SIFT_CGORD_OL_WHOLE;
-                    }
-                }
-            }
+    if view.ko_n > 2 {
+        return unsafe {
+            pg_error(
+                ERRCODE_FEATURE_NOT_SUPPORTED,
+                &format!(
+                    "key_order lists {} columns, an index of format major 1 takes at most two",
+                    view.ko_n
+                ),
+                None,
+                Some("List 'group, key'."),
+            )
+        };
+    }
+    for i in 0..(view.ko_n.max(0) as usize).min(4) {
+        if view.ko_flags[i] != 0 {
+            return unsafe {
+                pg_error(
+                    ERRCODE_FEATURE_NOT_SUPPORTED,
+                    "key_order orders a column descending or with its NULLs first, which an index of format major 1 cannot",
+                    None,
+                    Some("Take DESC and NULLS FIRST out of key_order."),
+                )
+            };
         }
-
-        // Validate HLL columns.
-        for i in 0..n {
-            if !pagg.hll[i] {
+    }
+    let n = view.ncols as usize;
+    if !view.ko_lead_str.is_null() {
+        for k in 0..2 {
+            let cptr = if k == 0 {
+                view.ko_lead_str
+            } else {
+                view.ko_last_str
+            };
+            if cptr.is_null() {
                 continue;
             }
-            // SAFETY: `i < n`.
-            let attno = unsafe { (*defs.add(i)).attno };
-            // SAFETY: `i < n`.
-            let col_name = unsafe { *names.add(i) };
-            let mut typid = 0u32;
-            let mut det_coll = true;
-            crate::guard::host_try(|heb_a| {
-                // SAFETY: `index` is valid.
-                unsafe { sift_r3_relops_att_info(index, attno, &mut typid, &mut det_coll, heb_a) }
-            })?;
-            let ok_type = matches!(
-                typid,
-                INT2OID
-                    | INT4OID
-                    | INT8OID
-                    | DATEOID
-                    | TIMESTAMPOID
-                    | TIMESTAMPTZOID
-                    | TEXTOID
-                    | VARCHAROID
-                    | UUIDOID
-            );
-            if !ok_type {
-                // SAFETY: raises option error for unsupported HLL type.
-                return crate::guard::host_try(|heb_e| unsafe {
-                    sift_r3_relops_hll_err(index, 0, col_name, typid, heb_e)
-                });
-            }
-            if (typid == TEXTOID || typid == VARCHAROID) && !det_coll {
-                // SAFETY: raises option error for nondeterministic collation.
-                return crate::guard::host_try(|heb_e| unsafe {
-                    sift_r3_relops_hll_err(index, 1, col_name, typid, heb_e)
-                });
-            }
-            if pagg.set[i] && pagg.keyauto {
-                pagg.set[i] = false;
-                pagg.pres[i] = false;
-            } else if pagg.set[i] {
-                // SAFETY: raises option error for key_columns conflict.
-                return crate::guard::host_try(|heb_e| unsafe {
-                    sift_r3_relops_hll_err(index, 2, col_name, typid, heb_e)
-                });
-            }
-        }
-
-        // Validate count_columns, configure dict lookup and default count_columns.
-        // SAFETY: `view.schema` is valid.
-        let sc = unsafe { &*view.schema };
-        for i in 0..n {
-            // SAFETY: `i < n`.
-            let col = unsafe { &*sc.cols.add(i) };
-            if pagg.count[i] && col.store != SIFT_COLS_STR {
-                // SAFETY: raises option error for non-text count_columns.
-                return crate::guard::host_try(|heb_e| unsafe {
-                    sift_r3_relops_count_not_text_err(index, *names.add(i), heb_e)
-                });
-            }
-        }
-        pagg.dict_hash = view.dict_lookup != SIFT_COL_DICT_OFF;
-        for i in 0..n {
-            pagg.lookup[i] = view.dict_lookup == SIFT_COL_DICT_ON
-                || pagg.count[i]
-                || (view.dict_lookup == SIFT_COL_DICT_AUTO && (pagg.set[i] || pagg.point_tid[i]));
-        }
-        for a in 1..=(view.natts as usize) {
-            // SAFETY: `view.ret` and `view.first` have length `natts + 1`.
-            let is_ret = unsafe { *view.ret.add(a) };
-            if is_ret && view.dict_lookup == SIFT_COL_DICT_AUTO {
-                // SAFETY: `a <= natts`.
-                let fid = unsafe { *view.first.add(a) } as usize;
-                if fid < SIFT_COL_MAX_COLS {
-                    pagg.lookup[fid] = true;
-                }
-            }
-        }
-        if !view.count_cols_off {
+            let target = unsafe { CStr::from_ptr(cptr) }.to_bytes();
+            let mut found = false;
             for i in 0..n {
-                // SAFETY: `i < n`.
-                let col = unsafe { &*sc.cols.add(i) };
-                if col.store == SIFT_COLS_STR && col.col_type == SIFT_COLT_TEXT && pagg.lookup[i] {
-                    pagg.count[i] = true;
+                if unsafe { CStr::from_ptr(*names.add(i)) }.to_bytes() == target {
+                    found = true;
+                    break;
+                }
+            }
+            if !found {
+                let ts = core::str::from_utf8(target).unwrap_or("");
+                let msg = cstr_of(&format!("column \"{ts}\" is not a column of the index"));
+                return unsafe {
+                    pg_option_err(c"key_order".as_ptr(), opt_str(index, 2), msg.as_ptr())
+                };
+            }
+        }
+    }
+
+    unsafe { relops_init_specs_part2_rs(index, defs, names, view.schema, view.pagg)? };
+
+    if pagg.gorder_group > 0 {
+        let gidx = (pagg.gorder_group - 1) as usize;
+        if unsafe { (*defs.add(gidx)).attno } == 1 {
+            for i in 0..n {
+                if unsafe { (*defs.add(i)).attno } == 2 && pagg.glayout[i] == SIFT_CGORD_OL_AUTO {
+                    pagg.glayout[i] = SIFT_CGORD_OL_WHOLE;
                 }
             }
         }
+    }
 
-        // Parse key_cut.
-        // SAFETY: all pointers valid.
-        crate::guard::host_try(|heb_kc| unsafe {
-            sift_r3_relops_parse_key_cut(
-                index,
-                view.schema,
-                names,
-                view.ncols,
-                view.cut,
-                view.ncut,
-                SIFT_COL_CUT_MAX as c_int,
-                heb_kc,
-            )
-        })
-    })
+    for i in 0..n {
+        if !pagg.hll[i] {
+            continue;
+        }
+        let attno = unsafe { (*defs.add(i)).attno };
+        let col_name = unsafe { CStr::from_ptr(*names.add(i)) }
+            .to_str()
+            .unwrap_or("");
+        let mut r_at = SiftF1APgReq::sub(i32::from(attno)).p(0, index);
+        unsafe { call3(4, &mut r_at)? };
+        let typid = r_at.u32s[0];
+        let det_coll = r_at.b[1];
+        let ok_type = matches!(
+            typid,
+            INT2OID
+                | INT4OID
+                | INT8OID
+                | DATEOID
+                | TIMESTAMPOID
+                | TIMESTAMPTZOID
+                | TEXTOID
+                | VARCHAROID
+                | UUIDOID
+        );
+        if !ok_type {
+            let mut r_tp = SiftF1APgReq::sub(0).u(0, typid);
+            unsafe { call3(2, &mut r_tp)? };
+            let tname = unsafe { CStr::from_ptr(r_tp.p[1].cast()) }
+                .to_str()
+                .unwrap_or("");
+            let msg = cstr_of(&format!(
+                "\"{col_name}\" is a {tname} column, whose hash a unit cannot compute (char(n) and name hash differently from text)"
+            ));
+            return unsafe {
+                pg_option_err(c"hll_columns".as_ptr(), opt_str(index, 3), msg.as_ptr())
+            };
+        }
+        if (typid == TEXTOID || typid == VARCHAROID) && !det_coll {
+            let msg = cstr_of(&format!(
+                "\"{col_name}\" has a nondeterministic collation, whose hash is not that of its bytes"
+            ));
+            return unsafe {
+                pg_option_err(c"hll_columns".as_ptr(), opt_str(index, 3), msg.as_ptr())
+            };
+        }
+        if pagg.set[i] && pagg.keyauto {
+            pagg.set[i] = false;
+            pagg.pres[i] = false;
+        } else if pagg.set[i] {
+            let msg = cstr_of(&format!(
+                "\"{col_name}\" is in key_columns, which keeps its distinct keys exactly"
+            ));
+            return unsafe {
+                pg_option_err(c"hll_columns".as_ptr(), opt_str(index, 3), msg.as_ptr())
+            };
+        }
+    }
+
+    let sc = unsafe { &*view.schema };
+    for i in 0..n {
+        let col = unsafe { &*sc.cols.add(i) };
+        if pagg.count[i] && col.store != SIFT_COLS_STR {
+            let nm = unsafe { CStr::from_ptr(*names.add(i)) }
+                .to_str()
+                .unwrap_or("");
+            let msg = cstr_of(&format!("\"{nm}\" is not a text column"));
+            return unsafe {
+                pg_option_err(c"count_columns".as_ptr(), opt_str(index, 4), msg.as_ptr())
+            };
+        }
+    }
+    pagg.dict_hash = view.dict_lookup != SIFT_COL_DICT_OFF;
+    for i in 0..n {
+        pagg.lookup[i] = view.dict_lookup == SIFT_COL_DICT_ON
+            || pagg.count[i]
+            || (view.dict_lookup == SIFT_COL_DICT_AUTO && (pagg.set[i] || pagg.point_tid[i]));
+    }
+    for a in 1..=(view.natts as usize) {
+        let is_ret = unsafe { *view.ret.add(a) };
+        if is_ret && view.dict_lookup == SIFT_COL_DICT_AUTO {
+            let fid = unsafe { *view.first.add(a) } as usize;
+            if fid < SIFT_COL_MAX_COLS {
+                pagg.lookup[fid] = true;
+            }
+        }
+    }
+    if !view.count_cols_off {
+        for i in 0..n {
+            let col = unsafe { &*sc.cols.add(i) };
+            if col.store == SIFT_COLS_STR && col.col_type == SIFT_COLT_TEXT && pagg.lookup[i] {
+                pagg.count[i] = true;
+            }
+        }
+    }
+
+    unsafe {
+        relops_parse_key_cut_rs(
+            index,
+            view.schema,
+            names,
+            view.ncols,
+            view.cut,
+            view.ncut,
+            SIFT_COL_CUT_MAX as c_int,
+        )
+    }
 }
 
+/// Public C entrypoint `sift_f1_init_rel`.
+///
 /// # Safety
-/// `index`, `hash`, `flags`, `out_ok`, `eb` must be valid per the C-ABI contract.
+/// Must be called from PostgreSQL with zero live Rust `Drop` locals on the stack.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_f1_stored_layout(
+pub unsafe extern "C" fn sift_f1_init_rel(
+    index: *mut c_void,
+    r: *mut c_void,
+    defs: *const SiftColDef,
+    names: *mut *mut c_char,
+) {
+    unsafe {
+        pg_rs_call(ptr::null_mut(), |eb| {
+            crate::ffi_guard!(eb, { f1_init_rel_impl(index, r, defs, names) })
+        });
+    }
+}
+
+/// Public C entrypoint `sift_f1_stored_layout`.
+///
+/// # Safety
+/// Must be called from PostgreSQL with zero live Rust `Drop` locals on the stack.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_f1_stored_layout(
     index: *mut c_void,
     hash: *mut u32,
     flags: *mut u32,
-    out_ok: *mut bool,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(eb, {
-        let mut peek_ok = false;
-        crate::guard::host_try(|heb| {
-            // SAFETY: `index`, `hash`, `flags` are valid.
-            unsafe { sift_r3_relops_stored_layout(index, hash, flags, &mut peek_ok, heb) }
-        })?;
-        // SAFETY: `flags` and `out_ok` are valid.
-        let ok = peek_ok && (unsafe { *flags } & SIFT_COL_META_FLAG) != 0;
-        // SAFETY: `out_ok` is non-null.
-        unsafe { *out_ok = ok };
-        Ok(())
-    })
+) -> bool {
+    let mut ok = false;
+    unsafe {
+        pg_rs_call(ptr::null_mut(), |eb| {
+            crate::ffi_guard!(eb, {
+                let mut r = SiftF1APgReq::sub(1).p(0, index);
+                call3(7, &mut r)?;
+                if !hash.is_null() {
+                    *hash = r.u32s[0];
+                }
+                if !flags.is_null() {
+                    *flags = r.u32s[1];
+                }
+                ok = r.b[0] && (r.u32s[1] & SIFT_COL_META_FLAG) != 0;
+                Ok(())
+            })
+        });
+    }
+    ok
 }
 
-/// # Safety
-/// `index`, `schema`, `cur_mcxt`, `out_ok`, `eb` must be valid per the C-ABI contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_f1_rekey_layout(
+unsafe fn f1_rekey_layout_impl(
     index: *mut c_void,
     schema: *const SiftColSchema,
     cur_mcxt: *mut HostMemCtx,
-    out_ok: *mut bool,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(eb, {
-        let mut snap: *mut c_void = ptr::null_mut();
-        let mut entries_ptr: *const SiftSegEntry = ptr::null();
-        let mut nentries: c_int = 0;
-        crate::guard::host_try(|heb| {
-            // SAFETY: `index` is valid.
-            unsafe { sift_r3_acct_dir_read(index, &mut snap, &mut entries_ptr, &mut nentries, heb) }
-        })?;
-
-        let same_res: Result<bool, SiftError> = (|| {
-            // SAFETY: caller guarantees `entries_ptr` holds `nentries as usize` readable elements when non-null.
-            let entries = unsafe { crate::guard::opt_slice(entries_ptr, nentries as usize) };
-            let mut same = true;
-            for e in entries {
-                if !same {
-                    break;
-                }
-                if e.kind == SIFT_SEG_IMMUTABLE {
-                    // SAFETY: `index`, `e`, `cur_mcxt` are valid.
-                    let seg = unsafe { cseg_open_impl(index, e as *const SiftSegEntry, cur_mcxt)? };
-                    let mut heb_s = SiftErrBuf::default();
-                    // SAFETY: `seg` and `schema` are valid.
-                    let st = unsafe {
-                        sift_r3_relops_same_leaves(
-                            (*seg).schema,
-                            schema,
-                            index,
-                            &mut same,
-                            &mut heb_s,
-                        )
-                    };
-                    // SAFETY: `seg` was opened by `cseg_open_impl`.
-                    let close_r = unsafe { cseg_close_impl(seg) };
-                    check_host_st(st, &heb_s)?;
-                    close_r?;
-                }
+) -> Result<bool, SiftError> {
+    let (snap, entries_ptr, nentries, _, _, _, _, _, _) =
+        unsafe { dir_read_snap(index, 0, false, false)? };
+    let same_res: Result<bool, SiftError> = (|| {
+        let entries = unsafe { crate::guard::opt_slice(entries_ptr, nentries as usize) };
+        let mut same = true;
+        for e in entries {
+            if !same {
+                break;
             }
-            Ok(same)
-        })();
-        if !snap.is_null() {
-            // SAFETY: `snap` was returned by `sift_r3_acct_dir_read`.
-            unsafe { crate::r3_aex_ffi::sift_dir_free(snap) };
+            if e.kind == SIFT_SEG_IMMUTABLE {
+                let seg = unsafe { cseg_open_impl(index, e as *const SiftSegEntry, cur_mcxt)? };
+                let mut r_sl = SiftF1APgReq::sub(5)
+                    .p(0, unsafe { (*seg).schema }.cast_mut().cast())
+                    .p(1, schema.cast_mut().cast())
+                    .p(2, index);
+                let sl_res = unsafe { call3(0, &mut r_sl) };
+                let close_r = unsafe { cseg_close_impl(seg) };
+                sl_res?;
+                close_r?;
+                same = r_sl.b[0];
+            }
         }
-
-        let same = same_res?;
-        if !same {
-            // SAFETY: `out_ok` is non-null.
-            unsafe { *out_ok = false };
-            return Ok(());
-        }
-        // SAFETY: `schema` is valid.
-        let hash = unsafe { (*schema).hash };
-        crate::guard::host_try(|heb_r| {
-            // SAFETY: `index` is valid.
-            unsafe { sift_r3_relops_rekey_store(index, hash, heb_r) }
-        })?;
-        // SAFETY: `out_ok` is non-null.
-        unsafe { *out_ok = true };
-        Ok(())
-    })
+        Ok(same)
+    })();
+    if !snap.is_null() {
+        unsafe { crate::r3_aex_ffi::sift_dir_free(snap) };
+    }
+    if !same_res? {
+        return Ok(false);
+    }
+    let hash = unsafe { (*schema).hash };
+    let mut r_rk = SiftF1APgReq::sub(2).p(0, index).u(0, hash);
+    unsafe { call3(7, &mut r_rk)? };
+    Ok(true)
 }
 
+/// Public C entrypoint `sift_f1_rekey_layout`.
+///
 /// # Safety
-/// `index`, `eb` must be valid per the C-ABI contract.
+/// Must be called from PostgreSQL with zero live Rust `Drop` locals on the stack.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_f1_alter_check(
+pub unsafe extern "C" fn sift_f1_rekey_layout(
     index: *mut c_void,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(eb, {
-        // SAFETY: `index` is valid.
-        crate::guard::host_try(|heb| unsafe { sift_r3_relops_alter_check(index, heb) })
-    })
+    schema: *const SiftColSchema,
+    _hash: u32,
+    _attno: c_int,
+    _from: *const c_char,
+    _to: *const c_char,
+) -> bool {
+    let mut ok = false;
+    unsafe {
+        pg_rs_call(ptr::null_mut(), |eb| {
+            crate::ffi_guard!(eb, {
+                ok = f1_rekey_layout_impl(index, schema, cur_mcxt())?;
+                Ok(())
+            })
+        });
+    }
+    ok
 }
 
+/// Public C entrypoint `sift_f1_alter_check`.
+///
 /// # Safety
-/// `heap`, `index`, `eb` must be valid per the C-ABI contract.
+/// Must be called from PostgreSQL with zero live Rust `Drop` locals on the stack.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_f1_check_build_features(
-    heap: *mut c_void,
-    index: *mut c_void,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(eb, {
-        // SAFETY: `heap` (may be null) and `index` are valid.
-        crate::guard::host_try(|heb| unsafe {
-            sift_r3_relops_check_build_features(heap, index, heb)
-        })
-    })
+pub unsafe extern "C" fn sift_f1_alter_check(index: *mut c_void, _before: u64) {
+    unsafe {
+        pg_rs_call(ptr::null_mut(), |eb| {
+            crate::ffi_guard!(eb, { relops_alter_check_rs(index) })
+        });
+    }
 }
 
+/// Public C entrypoint `sift_f1_check_build_features`.
+///
 /// # Safety
-/// `index`, `out_h`, `eb` must be valid per the C-ABI contract.
+/// Must be called from PostgreSQL with zero live Rust `Drop` locals on the stack.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_pagg_hash(
-    index: *mut c_void,
-    out_h: *mut u32,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(eb, {
-        // SAFETY: `index` and `out_h` are valid.
-        crate::guard::host_try(|heb| unsafe { sift_r3_relops_pagg_hash(index, out_h, heb) })
-    })
+pub unsafe extern "C" fn sift_f1_check_build_features(heap: *mut c_void, index: *mut c_void) {
+    unsafe {
+        pg_rs_call(ptr::null_mut(), |eb| {
+            crate::ffi_guard!(eb, { relops_check_build_features_rs(heap, index) })
+        });
+    }
+}
+
+/// Public C entrypoint `sift_col_pagg_hash`.
+///
+/// # Safety
+/// Must be called from PostgreSQL with zero live Rust `Drop` locals on the stack.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_col_pagg_hash(index: *mut c_void) -> u32 {
+    let mut h = 0u32;
+    unsafe {
+        pg_rs_call(ptr::null_mut(), |eb| {
+            crate::ffi_guard!(eb, {
+                h = relops_pagg_hash_rs(index)?;
+                Ok(())
+            })
+        });
+    }
+    h
 }

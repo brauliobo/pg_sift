@@ -13,18 +13,12 @@ use sift_abi::HostMemCtx;
 use crate::am_table_ffi::col_api::SiftColSchema;
 use crate::am_table_ffi::f1_dict::SiftCDictC;
 
-#[cfg(feature = "host-pg")]
-unsafe extern "C" {
-    fn sift_r3_f1_limit(name: *const c_char, def: i64) -> i64;
-    fn sift_r3_f1_log_string_overflow(id: c_int, attno: c_int, path: *const c_char, budget: i64);
-}
-
 #[inline]
 pub(crate) fn f1_limit(name: &CStr, def: i64) -> i64 {
     #[cfg(feature = "host-pg")]
     {
         // SAFETY: `name` is a valid NUL-terminated C string.
-        unsafe { sift_r3_f1_limit(name.as_ptr(), def) }
+        unsafe { crate::r3_f1_bm_ffi::root::a3_ops::f1_limit_get(name.as_ptr(), def) }
     }
     #[cfg(not(feature = "host-pg"))]
     {
@@ -43,7 +37,9 @@ pub(crate) unsafe fn f1_log_string_overflow(
     #[cfg(feature = "host-pg")]
     {
         // SAFETY: caller guarantees valid NUL-terminated `path` (or null).
-        unsafe { sift_r3_f1_log_string_overflow(id, attno, path, budget) };
+        unsafe {
+            crate::r3_f1_bm_ffi::root::a3_ops::f1_log_string_overflow_rs(id, attno, path, budget)
+        };
     }
     #[cfg(not(feature = "host-pg"))]
     {

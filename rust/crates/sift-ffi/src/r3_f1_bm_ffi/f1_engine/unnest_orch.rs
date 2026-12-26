@@ -14,9 +14,7 @@ const SAGG_SRC_ELEM: c_int = 2;
 const UN_ROWS_ONLY: c_int = -1;
 const SIFT_F1_MAX_ELEM_COLS: usize = 16;
 
-unsafe extern "C" {
-    fn sift_f1_sum_acc(is_float: bool, n: i64, isum: i128, fsum: f64, out: *mut AggAccC);
-}
+use crate::r3_f1_bm_ffi::f1_engine::pg_preagg_pred::sift_f1_sum_acc;
 
 /// C-ABI mirror of `SiftF1ElemSpec` (`src/col/f1/store_ops.h`).
 #[repr(C)]
@@ -59,7 +57,6 @@ pub struct SiftAggInColC {
 ///
 /// # Safety
 /// All non-null pointers must have at least `words = (n + 63) / 64` elements.
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_rs_eng_unnest_prep_mask(
     n: c_int,
@@ -112,7 +109,6 @@ pub unsafe extern "C" fn sift_rs_eng_unnest_prep_mask(
 ///
 /// # Safety
 /// All pointers must be valid.
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_rs_eng_unnest_apply_tests(
     n: u32,
@@ -159,7 +155,6 @@ pub unsafe extern "C" fn sift_rs_eng_unnest_apply_tests(
 ///
 /// # Safety
 /// All pointers must be valid.
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_rs_eng_unnest_emit_tested(
     n: u32,
@@ -208,7 +203,6 @@ pub unsafe extern "C" fn sift_rs_eng_unnest_emit_tested(
 ///
 /// # Safety
 /// All pointers must be valid.
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_rs_eng_un_cube_bind(
     r: *const SiftSrcRollupC,
@@ -313,7 +307,6 @@ pub unsafe extern "C" fn sift_rs_eng_un_cube_bind(
 ///
 /// # Safety
 /// All pointers must have at least `(n + 63) / 64` words.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_eng_unnest_bq_split(
     n: u32,
     mask: *mut u64,
@@ -339,7 +332,6 @@ pub unsafe extern "C" fn sift_rs_eng_unnest_bq_split(
 ///
 /// # Safety
 /// `bits` must have at least `(n + 63) / 64` words.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_eng_unnest_walk_bits(
     n: u32,
     bits: *const u64,
@@ -361,7 +353,6 @@ pub unsafe extern "C" fn sift_rs_eng_unnest_walk_bits(
 ///
 /// # Safety
 /// All pointers must be valid.
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_rs_eng_unnest_union_arm(
     in_cols: *mut SiftAggInColC,
@@ -483,7 +474,6 @@ pub unsafe extern "C" fn sift_rs_eng_unnest_union_arm(
 ///
 /// # Safety
 /// All pointers must be valid.
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_rs_eng_un_cube_run_tuples(
     r: *const SiftSrcRollupC,

@@ -16,6 +16,10 @@ pub mod cost_ranges;
 pub mod ord_merge;
 pub mod ord_merge_cut_group;
 pub mod ordered;
+pub mod pg_cost_paths;
+pub mod pg_ops;
+pub mod pg_ord_hooks;
+pub mod pg_scan_itup;
 
 pub const SIFT_CGORD_STR_MAX: usize = 256;
 pub const GORD_TREE_MIN: c_int = 4;
@@ -230,196 +234,19 @@ pub fn tid_to_key_d(tid: &CItemPointerData) -> u64 {
     (blk << 16) | (tid.ip_posid as u64)
 }
 
-#[allow(dead_code)]
-unsafe extern "C" {
-    // ord_merge / ord_merge_buf / ord_merge_cut
-    pub fn r3_d_gbuf_register();
-    pub fn r3_d_ordm_register_release_try(
-        cxt: *mut HostMemCtx,
-        g: *mut SiftOrdMergeC,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn r3_d_noskip_enabled() -> bool;
-    pub fn r3_d_gdead_stat_add(delta: u64);
-    pub fn r3_d_cgord_str_order_try(
-        a: *const c_char,
-        alen: u32,
-        b: *const c_char,
-        blen: u32,
-        collid: u32,
-        out: *mut c_int,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-
-    // ordered.c PG hooks
-    pub fn r3_d_ord_tuples_pg_try(
-        scan: *mut c_void,
-        pair: bool,
-        out_type: *mut u32,
-        out_gtype: *mut u32,
-        out_ktup: *mut *mut c_void,
-        out_ntup: *mut *mut c_void,
-        out_koff: *mut usize,
-        out_goff: *mut usize,
-        out_goffn: *mut usize,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn r3_d_ord_open_heap_first_pg_try(
-        scan: *mut c_void,
-        so: *mut ColScanOpaqueC,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn r3_d_ord_heap_key_pg_try(
-        scan: *mut c_void,
-        so: *mut ColScanOpaqueC,
-        pair: bool,
-        otype: u32,
-        gtype: u32,
-        gcur: i64,
-        tid: *const CItemPointerData,
-        key: *mut i64,
-        isnull: *mut bool,
-        out: *mut bool,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn r3_d_ord_work_mem_kb() -> usize;
-    pub fn r3_d_ord_spill_visit();
-    pub fn r3_d_ord_sort_begin_pg_try(
-        cxt: *mut HostMemCtx,
-        desc: bool,
-        pair: bool,
-        mem_kb: usize,
-        sort_out: *mut *mut c_void,
-        sput_out: *mut *mut c_void,
-        sget_out: *mut *mut c_void,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn r3_d_ord_sort_put_pg_try(
-        sort: *mut c_void,
-        sput: *mut c_void,
-        g: i64,
-        k: i64,
-        knull: bool,
-        tid: u64,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn r3_d_ord_sort_perform_pg_try(sort: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus;
-    pub fn r3_d_ord_sort_next_pg_try(
-        sort: *mut c_void,
-        sget: *mut c_void,
-        g: *mut i64,
-        k: *mut i64,
-        knull: *mut bool,
-        tid: *mut CItemPointerData,
-        out: *mut bool,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn r3_d_ord_sort_end_pg(sort: *mut c_void, sput: *mut c_void, sget: *mut c_void);
-    pub fn r3_d_ord_pair_key_pg_try(
-        scan: *mut c_void,
-        gtype: u32,
-        has_key: *mut bool,
-        is_null: *mut bool,
-        only: *mut i64,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn r3_d_ord_check_open_pg_try(
-        scan: *mut c_void,
-        ordpair: bool,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn r3_d_ord_fill_pg(
-        scan: *mut c_void,
-        ktup: *mut c_void,
-        ntup: *mut c_void,
-        otype: u32,
-        gtype: u32,
-        koff: usize,
-        goff: usize,
-        goffn: usize,
-        pair: bool,
-        g: i64,
-        key: i64,
-        isnull: bool,
-        tid: *const CItemPointerData,
-    );
-    pub fn r3_d_ord_want_itup(scan: *const c_void) -> bool;
-    pub fn r3_d_ord_index_rel(scan: *const c_void) -> *mut c_void;
-    pub fn r3_d_ord_snapshot(scan: *const c_void) -> *mut c_void;
-
-    // amscan.c PG hooks
-    pub fn r3_d_ambeginscan_pg_try(
-        index: *mut c_void,
-        nkeys: c_int,
-        norderbys: c_int,
-        out: *mut *mut c_void,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn r3_d_fetch_end_pg(so: *mut ColScanOpaqueC);
-    pub fn r3_d_amrescan_copy_keys(scan: *mut c_void, keys: *const c_void);
-    pub fn r3_d_amendscan_finish_pg_try(
-        scan: *mut c_void,
-        so: *mut ColScanOpaqueC,
-        dirty_rows: i64,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn r3_d_scan_begin_pg_try(
-        scan: *mut c_void,
-        lazy: bool,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn r3_d_tomb_hides_pg_try(
-        so: *mut ColScanOpaqueC,
-        snap: *mut c_void,
-        tid: *const CItemPointerData,
-        out: *mut bool,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn r3_d_tbm_add_tuples_try(
-        tbm: *mut c_void,
-        tids: *const CItemPointerData,
-        ntids: c_int,
-        recheck: bool,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn r3_d_returns_str_pg(desc: *const c_void, a: c_int, nleaves: c_int, json: bool) -> bool;
-    pub fn r3_d_amcanreturn_pg_try(
-        index: *mut c_void,
-        attno: c_int,
-        out: *mut bool,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn r3_d_fill_batch_itup_pg_try(
-        scan: *mut c_void,
-        so: *mut ColScanOpaqueC,
-        unit: *const SiftColUnitC,
-        sel: *const SiftColSelC,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn r3_d_emit_tuple_pg_try(
-        scan: *mut c_void,
-        so: *mut ColScanOpaqueC,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn r3_d_scan_opaque(scan: *const c_void) -> *mut ColScanOpaqueC;
-    pub fn r3_d_errctx_run_bitmap_try(
-        scan: *mut c_void,
-        tbm: *mut c_void,
-        out: *mut i64,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn r3_d_errctx_run_tuple_try(
-        scan: *mut c_void,
-        dir: c_int,
-        out: *mut bool,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-
-    // cost / ranges / ordpath PG hooks
-    pub fn r3_d_add_ordered_paths_pg_try(
-        root: *mut c_void,
-        rel: *mut c_void,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn r3_d_scan_init_pg();
-}
+pub(crate) use pg_ops::{
+    r3_d_ambeginscan_pg_try, r3_d_amendscan_finish_pg_try, r3_d_amrescan_copy_keys,
+    r3_d_cgord_str_order_try, r3_d_fetch_end_pg, r3_d_gbuf_register, r3_d_gdead_stat_add,
+    r3_d_noskip_enabled, r3_d_ord_check_open_pg_try, r3_d_ord_fill_pg, r3_d_ord_heap_key_pg_try,
+    r3_d_ord_index_rel, r3_d_ord_open_heap_first_pg_try, r3_d_ord_pair_key_pg_try,
+    r3_d_ord_snapshot, r3_d_ord_sort_begin_pg_try, r3_d_ord_sort_end_pg, r3_d_ord_sort_next_pg_try,
+    r3_d_ord_sort_perform_pg_try, r3_d_ord_sort_put_pg_try, r3_d_ord_spill_visit,
+    r3_d_ord_tuples_pg_try, r3_d_ord_want_itup, r3_d_ord_work_mem_kb,
+    r3_d_ordm_register_release_try, r3_d_scan_opaque,
+};
+pub(crate) use pg_ord_hooks::{r3_d_add_ordered_paths_pg_try, r3_d_scan_init_pg};
+pub(crate) use pg_scan_itup::{
+    r3_d_amcanreturn_pg_try, r3_d_emit_tuple_pg_try, r3_d_errctx_run_bitmap_try,
+    r3_d_errctx_run_tuple_try, r3_d_fill_batch_itup_pg_try, r3_d_returns_str_pg,
+    r3_d_scan_begin_pg_try, r3_d_tbm_add_tuples_try, r3_d_tomb_hides_pg_try,
+};

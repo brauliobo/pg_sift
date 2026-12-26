@@ -1,16 +1,23 @@
-//! Format 1 row-key option validation, prepare & old-key tombstoning (`src/col/f1/rowkey.c` cutover).
+//! Format 1 row-key validation, unique-key discovery, and dead-key sharing (`src/col/f1/rowkey.c`).
 
 use core::cell::UnsafeCell;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
+use core::sync::atomic::Ordering;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::r3_f1_bm_ffi::abi::SIFT_COL_FORMAT_PRESENCE;
-use crate::r3_f1_bm_ffi::track::{INVALID_OID, oid_is_valid};
+use crate::r3_f1_bm_ffi::pg_req_a::{SiftF1APgReq, pg_rs_call};
+use crate::r3_f1_bm_ffi::root::a3_ops::{
+    NO_LOCK, call3, call3_infallible, list_free, list_len, list_nth_oid, opt_str, pg_notice,
+    rel_meta_info, xid_op,
+};
+use crate::r3_f1_bm_ffi::root::a3_rk_tl::{DeadKeysReq, rk_add_point_tid_rs, rk_check_column_rs};
+use crate::r3_f1_bm_ffi::root::am::{sift_col_format_minor, stmt_cid_impl};
+use crate::r3_f1_bm_ffi::track::{INVALID_OID, sift_col_track_ctid};
 
-const DEAD_SHARE_MAX: usize = 4 << 20;
+use crate::r3_f1_bm_ffi::abi::SIFT_COL_FORMAT_PRESENCE;
+const DEAD_SHARE_MAX: usize = 256 * 1024;
 
 struct DeadShareState {
     registered: bool,
@@ -19,8 +26,8 @@ struct DeadShareState {
     old: *mut c_void,
     cid: u32,
     sub: u32,
-    keys: Vec<u64>,
     whole: bool,
+    keys: Vec<u64>,
 }
 
 impl DeadShareState {
@@ -32,19 +39,15 @@ impl DeadShareState {
             old: ptr::null_mut(),
             cid: 0,
             sub: 0,
-            keys: Vec::new(),
             whole: false,
+            keys: Vec::new(),
         }
     }
 
     fn reset(&mut self) {
-        self.heap = INVALID_OID;
-        self.uoid = INVALID_OID;
-        self.old = ptr::null_mut();
-        self.cid = 0;
-        self.sub = 0;
-        self.keys.clear();
         self.whole = false;
+        self.heap = INVALID_OID;
+        self.keys.clear();
     }
 }
 
@@ -53,98 +56,6 @@ struct SyncDeadShare(UnsafeCell<DeadShareState>);
 unsafe impl Sync for SyncDeadShare {}
 
 static DEAD_SHARE: SyncDeadShare = SyncDeadShare(UnsafeCell::new(DeadShareState::new()));
-
-unsafe extern "C" {
-    fn sift_r3_rk_opt_row_key(index: *mut c_void) -> *const c_char;
-    fn sift_r3_rk_opt_point_tid(index: *mut c_void) -> *const c_char;
-    fn sift_col_track_ctid(index: *mut c_void) -> bool;
-    fn sift_r3_rk_format_minor() -> c_int;
-    fn sift_r3_rk_unique_key_att(
-        index_oid: u32,
-        out_att: *mut i16,
-        out_primary: *mut bool,
-        eb: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_rk_unique_on(
-        heap: *mut c_void,
-        att: i16,
-        primary_only: bool,
-        out_pk: *mut i16,
-        out_oid: *mut u32,
-        eb: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_rk_notnull(
-        heap: *mut c_void,
-        att: i16,
-        out_ok: *mut bool,
-        eb: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_rk_rel_meta(
-        rel: *mut c_void,
-        out_oid: *mut u32,
-        out_relkind: *mut c_char,
-        out_nsp: *mut u32,
-        out_name: *mut *const c_char,
-        out_nspname: *mut *const c_char,
-        eb: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_rk_rel_is_table_in_nsp(
-        oid: u32,
-        nsp: u32,
-        out_yes: *mut bool,
-        eb: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_rk_index_holds_att(index: *mut c_void, att: i16) -> bool;
-    fn sift_r3_rk_track_deaf(
-        heap: *mut c_void,
-        out_why: *mut *const c_char,
-        eb: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_rk_check_column(
-        heap: *mut c_void,
-        index: *mut c_void,
-        name: *const c_char,
-        build: bool,
-        repack: bool,
-        eb: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_rk_open_heap_check(index: *mut c_void, eb: *mut SiftErrBuf) -> SiftStatus;
-    fn sift_r3_rk_set_auto_key(
-        heap: *mut c_void,
-        index: *mut c_void,
-        pk: i16,
-        out_rk: *mut *const c_char,
-        eb: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_rk_notice_minor_off(index: *mut c_void, eb: *mut SiftErrBuf) -> SiftStatus;
-    fn sift_r3_rk_add_point_tid(
-        index: *mut c_void,
-        rk: *const c_char,
-        eb: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_rk_index_attno_in(
-        index: *mut c_void,
-        att: c_int,
-        rel: *mut c_void,
-        out_att: *mut i16,
-        eb: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_rk_row_key_attno(
-        index: *mut c_void,
-        rel: *mut c_void,
-        out_att: *mut i16,
-        eb: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_rk_register_dead_share_reset(eb: *mut SiftErrBuf) -> SiftStatus;
-    fn sift_r3_rk_track_old_keys_exec(
-        index: *mut c_void,
-        heap: *mut c_void,
-        old_rel: *mut c_void,
-        old_rows: *mut c_void,
-        tombstone: bool,
-        eb: *mut SiftErrBuf,
-    ) -> SiftStatus;
-}
 
 fn cstr_bytes<'a>(p: *const c_char) -> &'a [u8] {
     if p.is_null() {
@@ -155,8 +66,7 @@ fn cstr_bytes<'a>(p: *const c_char) -> &'a [u8] {
 }
 
 pub(crate) fn row_key_on_impl(index: *mut c_void) -> bool {
-    // SAFETY: `index` is valid.
-    let b = cstr_bytes(unsafe { sift_r3_rk_opt_row_key(index) });
+    let b = cstr_bytes(unsafe { opt_str(index, 0) });
     !b.is_empty() && b != b"off" && b != b"auto" && b != b"ctid"
 }
 
@@ -177,93 +87,100 @@ fn parse_u32_decimal(bytes: &[u8]) -> Option<u32> {
     Some(val as u32)
 }
 
-struct RkRelMeta {
-    relid: u32,
-    relkind: c_char,
-    nsp: u32,
-    name_p: *const c_char,
-    nsp_p: *const c_char,
+pub(crate) unsafe fn unique_key_att_impl(index_oid: u32) -> Result<(i16, bool), SiftError> {
+    let mut r = SiftF1APgReq::sub(0).u(0, index_oid).b(0, true);
+    unsafe { call3(3, &mut r)? };
+    Ok((r.i32s[2] as i16, r.b[2]))
 }
 
-fn read_rk_rel_meta(rel: *mut c_void) -> Result<RkRelMeta, SiftError> {
-    let mut m = RkRelMeta {
-        relid: INVALID_OID,
-        relkind: 0,
-        nsp: INVALID_OID,
-        name_p: ptr::null(),
-        nsp_p: ptr::null(),
-    };
-    crate::guard::host_try(|eb| {
-        // SAFETY: `rel` is valid.
-        unsafe {
-            sift_r3_rk_rel_meta(
-                rel,
-                &mut m.relid,
-                &mut m.relkind,
-                &mut m.nsp,
-                &mut m.name_p,
-                &mut m.nsp_p,
-                eb,
-            )
+pub(crate) unsafe fn unique_on_impl(
+    heap: *mut c_void,
+    att: i16,
+    primary_only: bool,
+    pk_out: &mut i16,
+) -> Result<u32, SiftError> {
+    let mut r_il = SiftF1APgReq::sub(7).p(0, heap);
+    unsafe { call3(2, &mut r_il)? };
+    let oids = r_il.p[1];
+    let n = unsafe { list_len(oids) };
+    let mut found = INVALID_OID;
+    let res = (|| -> Result<(), SiftError> {
+        for i in 0..n {
+            let ioid = unsafe { list_nth_oid(oids, i) };
+            let (key, primary) = unsafe { unique_key_att_impl(ioid)? };
+            if key == 0 || (primary_only && !primary) {
+                continue;
+            }
+            if primary {
+                *pk_out = key;
+            }
+            if found == INVALID_OID && (att == 0 || key == att) {
+                found = ioid;
+            }
         }
-    })?;
-    Ok(m)
+        Ok(())
+    })();
+    unsafe { list_free(oids) };
+    res?;
+    Ok(found)
+}
+
+pub(crate) unsafe fn row_key_notnull_impl(heap: *mut c_void, att: i16) -> Result<bool, SiftError> {
+    let mut r = SiftF1APgReq::sub(i32::from(att)).p(0, heap);
+    unsafe { call3(4, &mut r)? };
+    Ok(r.b[0])
+}
+
+pub(crate) unsafe fn row_key_unique_impl(heap: *mut c_void, att: i16) -> Result<u32, SiftError> {
+    let mut pk = 0i16;
+    unsafe { unique_on_impl(heap, att, false, &mut pk) }
 }
 
 fn repack_copy_impl(heap: *mut c_void) -> Result<bool, SiftError> {
-    let RkRelMeta {
-        relid,
-        relkind: _,
-        nsp,
-        name_p,
-        nsp_p,
-    } = read_rk_rel_meta(heap)?;
-    let name = cstr_bytes(name_p);
-    let nspname = cstr_bytes(nsp_p);
+    let meta = unsafe { rel_meta_info(heap)? };
+    let name = cstr_bytes(meta.name);
+    let nspname = cstr_bytes(meta.nspname);
     if nspname == b"repack" && name.starts_with(b"table_") {
         return Ok(true);
     }
     if let Some(rest) = name.strip_prefix(b"tmp_")
         && let Some(oid) = parse_u32_decimal(rest)
-        && oid != relid
+        && oid != meta.oid
     {
-        let mut yes = false;
-        crate::guard::host_try(|eb2| {
-            // SAFETY: checks relkind == RELKIND_RELATION and matching namespace.
-            unsafe { sift_r3_rk_rel_is_table_in_nsp(oid, nsp, &mut yes, eb2) }
-        })?;
-        return Ok(yes);
+        let mut r = SiftF1APgReq::sub(1).u(0, oid).u(1, meta.nsp);
+        unsafe { call3(0, &mut r)? };
+        return Ok(r.b[0]);
     }
     Ok(false)
 }
 
-fn row_key_why_impl(
+pub(crate) fn row_key_why_impl(
     heap: *mut c_void,
     index: *mut c_void,
     pk_out: &mut i16,
 ) -> Result<*const c_char, SiftError> {
     *pk_out = 0;
-    let mut pk_oid = INVALID_OID;
-    crate::guard::host_try(|eb| {
-        // SAFETY: `heap` is valid.
-        unsafe { sift_r3_rk_unique_on(heap, 0, true, pk_out, &mut pk_oid, eb) }
-    })?;
+    let _ = unsafe { unique_on_impl(heap, 0, true, pk_out)? };
     if *pk_out == 0 {
         return Ok(c"the table has no one-column primary key".as_ptr());
     }
-    // SAFETY: `index` is valid.
-    if !unsafe { sift_r3_rk_index_holds_att(index, *pk_out) } {
+    let imeta = unsafe { rel_meta_info(index)? };
+    let mut holds = false;
+    for i in 0..(imeta.nkeyatts.max(0) as usize) {
+        if unsafe { *imeta.indkey.add(i) } == *pk_out {
+            holds = true;
+            break;
+        }
+    }
+    if !holds {
         return Ok(c"the index lacks the primary key column".as_ptr());
     }
-    // SAFETY: `index` is valid.
-    if cstr_bytes(unsafe { sift_r3_rk_opt_point_tid(index) }) == b"off" {
+    if cstr_bytes(unsafe { opt_str(index, 1) }) == b"off" {
         return Ok(c"point_tid_columns is off".as_ptr());
     }
-    let mut why: *const c_char = ptr::null();
-    crate::guard::host_try(|eb2| {
-        // SAFETY: `heap` is valid.
-        unsafe { sift_r3_rk_track_deaf(heap, &mut why, eb2) }
-    })?;
+    let mut r_df = SiftF1APgReq::sub(2).p(0, heap);
+    unsafe { call3(2, &mut r_df)? };
+    let why: *const c_char = r_df.p[1].cast();
     if !why.is_null() {
         let wb = cstr_bytes(why);
         if wb.windows(9).any(|w| w == b"extension") {
@@ -271,320 +188,57 @@ fn row_key_why_impl(
         }
         return Ok(c"the table is a subscription target".as_ptr());
     }
-    // SAFETY: reads format minor GUC.
-    if unsafe { sift_r3_rk_format_minor() } < i32::from(SIFT_COL_FORMAT_PRESENCE) {
+    if sift_col_format_minor.load(Ordering::Relaxed) < i32::from(SIFT_COL_FORMAT_PRESENCE) {
         return Ok(c"sift.col_format_minor is below 15".as_ptr());
     }
     Ok(ptr::null())
 }
 
-/// # Safety
-/// `index` must be valid per the C-ABI contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_row_key_on(index: *mut c_void) -> bool {
-    row_key_on_impl(index)
-}
-
-/// # Safety
-/// `index` must be valid per the C-ABI contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_track_on(index: *mut c_void) -> bool {
-    // SAFETY: `index` is valid; avoid reading block 0 of a quarantined index.
-    if unsafe { crate::r3_ajsp_ffi::maint_quar_entry_ffi::sift_index_quarantined(index) } {
-        return false;
-    }
-    row_key_on_impl(index) || unsafe { sift_col_track_ctid(index) }
-}
-
-/// # Safety
-/// `primary_out`, `att_out`, `eb` must be valid per the C-ABI contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_unique_key_att(
-    index_oid: u32,
-    primary_out: *mut bool,
-    att_out: *mut i16,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(eb, {
-        let mut att: i16 = 0;
-        let mut prim = false;
-        crate::guard::host_try(|heb| {
-            // SAFETY: looks up `INDEXRELID` syscache.
-            unsafe { sift_r3_rk_unique_key_att(index_oid, &mut att, &mut prim, heb) }
-        })?;
-        // SAFETY: `att_out` is non-null; `primary_out` may be null.
-        unsafe {
-            *att_out = att;
-            if !primary_out.is_null() {
-                *primary_out = prim;
-            }
-        }
-        Ok(())
-    })
-}
-
-/// # Safety
-/// `heap`, `out_ok`, `eb` must be valid per the C-ABI contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_row_key_notnull(
-    heap: *mut c_void,
-    att: i16,
-    out_ok: *mut bool,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(eb, {
-        // SAFETY: `heap` and `out_ok` are valid.
-        crate::guard::host_try(|heb| unsafe { sift_r3_rk_notnull(heap, att, out_ok, heb) })
-    })
-}
-
-/// # Safety
-/// `heap`, `out_oid`, `eb` must be valid per the C-ABI contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_row_key_unique(
-    heap: *mut c_void,
-    att: i16,
-    out_oid: *mut u32,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(eb, {
-        let mut pk: i16 = 0;
-        // SAFETY: `heap` and `out_oid` are valid.
-        crate::guard::host_try(|heb| unsafe {
-            sift_r3_rk_unique_on(heap, att, false, &mut pk, out_oid, heb)
-        })
-    })
-}
-
-/// # Safety
-/// `heap`, `pk_out`, `out_oid`, `eb` must be valid per the C-ABI contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_primary_key(
-    heap: *mut c_void,
-    pk_out: *mut i16,
-    out_oid: *mut u32,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(eb, {
-        // SAFETY: `pk_out` is non-null.
-        unsafe { *pk_out = 0 };
-        // SAFETY: `heap`, `pk_out`, `out_oid` are valid.
-        crate::guard::host_try(|heb| unsafe {
-            sift_r3_rk_unique_on(heap, 0, true, pk_out, out_oid, heb)
-        })
-    })
-}
-
-/// # Safety
-/// `rel`, `out_oid`, `eb` must be valid per the C-ABI contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_repack_origin(
-    rel: *mut c_void,
-    out_oid: *mut u32,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(eb, {
-        let RkRelMeta {
-            relid: _,
-            relkind,
-            nsp: _,
-            name_p,
-            nsp_p,
-        } = read_rk_rel_meta(rel)?;
-        let prefix: &[u8] = if relkind as u8 == b'i' {
-            b"index_"
-        } else {
-            b"table_"
-        };
-        let nspname = cstr_bytes(nsp_p);
-        let name = cstr_bytes(name_p);
-        let oid = if nspname == b"repack" {
-            name.strip_prefix(prefix)
-                .and_then(parse_u32_decimal)
-                .unwrap_or(INVALID_OID)
-        } else {
-            INVALID_OID
-        };
-        // SAFETY: `out_oid` is non-null.
-        unsafe { *out_oid = oid };
-        Ok(())
-    })
-}
-
-/// # Safety
-/// `index`, `eb` must be valid per the C-ABI contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_row_key_check(
-    index: *mut c_void,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(eb, {
-        if !row_key_on_impl(index) {
-            return Ok(());
-        }
-        // SAFETY: opens heap briefly, calls `sift_rs_col_row_key_check_column`, closes heap.
-        crate::guard::host_try(|heb| unsafe { sift_r3_rk_open_heap_check(index, heb) })
-    })
-}
-
-/// # Safety
-/// `heap`, `index`, `name`, `eb` must be valid per the C-ABI contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_row_key_check_column(
-    heap: *mut c_void,
-    index: *mut c_void,
-    name: *const c_char,
-    build: bool,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(eb, {
-        let repack = repack_copy_impl(heap)?;
-        // SAFETY: validates attribute coverage, NOT NULL, and unique index.
-        crate::guard::host_try(|heb| unsafe {
-            sift_r3_rk_check_column(heap, index, name, build, repack, heb)
-        })
-    })
-}
-
-/// # Safety
-/// `heap`, `index`, `pk_out`, `why_out`, `eb` must be valid per the C-ABI contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_row_key_why(
-    heap: *mut c_void,
-    index: *mut c_void,
-    pk_out: *mut i16,
-    why_out: *mut *const c_char,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(eb, {
-        let mut pk: i16 = 0;
-        let why = row_key_why_impl(heap, index, &mut pk)?;
-        // SAFETY: `pk_out` and `why_out` are non-null.
-        unsafe {
-            *pk_out = pk;
-            *why_out = why;
-        }
-        Ok(())
-    })
-}
-
-/// # Safety
-/// `heap`, `index`, `eb` must be valid per the C-ABI contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_row_key_prepare(
-    heap: *mut c_void,
-    index: *mut c_void,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(eb, {
-        // SAFETY: `index` is valid.
-        let rk_orig = cstr_bytes(unsafe { sift_r3_rk_opt_row_key(index) }).to_vec();
-        if rk_orig.is_empty() || rk_orig == b"off" {
-            return Ok(());
-        }
-        let mut rk_cstr: Vec<u8> = rk_orig.clone();
-        rk_cstr.push(0);
-
-        if rk_orig == b"auto" {
-            let mut pk: i16 = 0;
-            if !row_key_why_impl(heap, index, &mut pk)?.is_null() {
-                return Ok(());
-            }
-            let mut new_rk: *const c_char = ptr::null();
-            crate::guard::host_try(|heb| {
-                // SAFETY: sets `track_changes` option to primary key column name.
-                unsafe { sift_r3_rk_set_auto_key(heap, index, pk, &mut new_rk, heb) }
-            })?;
-            rk_cstr = cstr_bytes(new_rk).to_vec();
-            rk_cstr.push(0);
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_rk_format_minor`.
-        } else if unsafe { sift_r3_rk_format_minor() } < i32::from(SIFT_COL_FORMAT_PRESENCE) {
-            // SAFETY: emits notice and sets `track_changes = 'off'`.
-            return crate::guard::host_try(|heb| unsafe {
-                sift_r3_rk_notice_minor_off(index, heb)
-            });
-        }
-
-        if rk_cstr.as_slice() == b"ctid\0" {
-            return Ok(());
-        }
-        let repack = repack_copy_impl(heap)?;
-        crate::guard::host_try(|heb_c| {
-            // SAFETY: validates column in build mode.
-            unsafe {
-                sift_r3_rk_check_column(
-                    heap,
-                    index,
-                    rk_cstr.as_ptr().cast::<c_char>(),
-                    true,
-                    repack,
-                    heb_c,
-                )
-            }
-        })?;
-        // SAFETY: ensures `rk` is in `point_tid_columns`.
-        crate::guard::host_try(|heb_p| unsafe {
-            sift_r3_rk_add_point_tid(index, rk_cstr.as_ptr().cast::<c_char>(), heb_p)
-        })
-    })
-}
-
-/// # Safety
-/// `index`, `rel`, `out_att`, `eb` must be valid per the C-ABI contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_index_attno_in(
+pub(crate) unsafe fn index_attno_in_impl(
     index: *mut c_void,
     att: c_int,
     rel: *mut c_void,
-    out_att: *mut i16,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(eb, {
-        // SAFETY: `index`, `rel`, `out_att` are valid.
-        crate::guard::host_try(|heb| unsafe {
-            sift_r3_rk_index_attno_in(index, att, rel, out_att, heb)
-        })
-    })
+) -> Result<i16, SiftError> {
+    let imeta = unsafe { rel_meta_info(index)? };
+    let rmeta = unsafe { rel_meta_info(rel)? };
+    let hatt = unsafe { *imeta.indkey.add((att - 1) as usize) };
+    if rmeta.oid == imeta.indrelid || hatt == 0 {
+        return Ok(hatt);
+    }
+    let mut r_nm = SiftF1APgReq::sub(1)
+        .u(0, imeta.indrelid)
+        .i(2, i32::from(hatt))
+        .b(0, false);
+    unsafe { call3(2, &mut r_nm)? };
+    let mut r_an = SiftF1APgReq::sub(10).u(0, rmeta.oid).p(0, r_nm.p[1]);
+    unsafe { call3(2, &mut r_an)? };
+    Ok(r_an.i32s[2] as i16)
 }
 
-/// # Safety
-/// `index`, `rel`, `out_att`, `eb` must be valid per the C-ABI contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_row_key_attno(
+pub(crate) unsafe fn row_key_attno_impl(
     index: *mut c_void,
     rel: *mut c_void,
-    out_att: *mut i16,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(eb, {
-        // SAFETY: `index`, `rel`, `out_att` are valid.
-        crate::guard::host_try(|heb| unsafe { sift_r3_rk_row_key_attno(index, rel, out_att, heb) })
-    })
+) -> Result<i16, SiftError> {
+    let mut r_cr = SiftF1APgReq::sub(2).p(0, index);
+    unsafe { call3(5, &mut r_cr)? };
+    unsafe { index_attno_in_impl(index, r_cr.i32s[2], rel) }
 }
 
-/* ---- Dead-share cache callbacks (called from C `dead_keys_write` under quarantine) ---- */
+/* ---- Internal Dead-Share Helpers (zero C micro-FFIs) ---- */
 
-/// # Safety
-/// Caller must uphold the FFI and backend state invariants for this call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_dead_share_reset() {
-    // SAFETY: single-threaded backend state.
+pub(crate) fn dead_share_reset_impl() {
     unsafe { (*DEAD_SHARE.0.get()).reset() };
 }
 
-/// # Safety
-/// `old_rows`, `out_keys`, `out_n` must be valid per the C-ABI contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_dead_share_get(
+pub(crate) fn dead_share_get_impl(
     heap_oid: u32,
     uoid: u32,
     old_rows: *mut c_void,
     cid: u32,
     sub: u32,
-    out_keys: *mut *const u64,
-    out_n: *mut c_int,
+    out_keys: &mut *const u64,
+    out_n: &mut c_int,
 ) -> bool {
-    // SAFETY: single-threaded backend state.
     let ds = unsafe { &*DEAD_SHARE.0.get() };
     if ds.whole
         && ds.heap == heap_oid
@@ -593,40 +247,25 @@ pub unsafe extern "C" fn sift_rs_dead_share_get(
         && ds.cid == cid
         && ds.sub == sub
     {
-        // SAFETY: `out_keys` and `out_n` are non-null.
-        unsafe {
-            *out_keys = ds.keys.as_ptr();
-            *out_n = ds.keys.len() as c_int;
-        }
+        *out_keys = ds.keys.as_ptr();
+        *out_n = ds.keys.len() as c_int;
         return true;
     }
     false
 }
 
-/// # Safety
-/// `eb` must be valid per the C-ABI contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_dead_share_begin(eb: *mut SiftErrBuf) -> SiftStatus {
-    crate::ffi_guard!(eb, {
-        // SAFETY: single-threaded backend state.
-        let ds = unsafe { &mut *DEAD_SHARE.0.get() };
-        if !ds.registered {
-            crate::guard::host_try(|heb| {
-                // SAFETY: registers xact callback to reset `DEAD_SHARE`.
-                unsafe { sift_r3_rk_register_dead_share_reset(heb) }
-            })?;
-            ds.registered = true;
-        }
-        ds.reset();
-        Ok(())
-    })
+pub(crate) fn dead_share_begin_impl() -> Result<(), SiftError> {
+    let ds = unsafe { &mut *DEAD_SHARE.0.get() };
+    if !ds.registered {
+        let mut r = SiftF1APgReq::sub(3);
+        unsafe { call3(9, &mut r)? };
+        ds.registered = true;
+    }
+    ds.reset();
+    Ok(())
 }
 
-/// # Safety
-/// Caller must uphold the FFI and backend state invariants for this call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_dead_share_push(key: u64) -> bool {
-    // SAFETY: single-threaded backend state.
+pub(crate) fn dead_share_push_impl(key: u64) -> bool {
     let ds = unsafe { &mut *DEAD_SHARE.0.get() };
     if ds.keys.len() >= DEAD_SHARE_MAX {
         return false;
@@ -635,10 +274,7 @@ pub unsafe extern "C" fn sift_rs_dead_share_push(key: u64) -> bool {
     true
 }
 
-/// # Safety
-/// `old_rows` must be valid per the C-ABI contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_dead_share_finish(
+pub(crate) fn dead_share_finish_impl(
     keep: bool,
     heap_oid: u32,
     uoid: u32,
@@ -646,9 +282,8 @@ pub unsafe extern "C" fn sift_rs_dead_share_finish(
     cid: u32,
     sub: u32,
 ) {
-    // SAFETY: single-threaded backend state.
     let ds = unsafe { &mut *DEAD_SHARE.0.get() };
-    if keep && oid_is_valid(heap_oid) {
+    if keep && heap_oid != INVALID_OID {
         ds.heap = heap_oid;
         ds.uoid = uoid;
         ds.old = old_rows;
@@ -660,21 +295,342 @@ pub unsafe extern "C" fn sift_rs_dead_share_finish(
     }
 }
 
+/* ---- Direct PostgreSQL C-ABI entrypoints ---- */
+
+/// Public C entrypoint `sift_col_row_key_on`.
+///
 /// # Safety
-/// `index`, `heap`, `old_rel`, `old_rows`, `eb` must be valid per the C-ABI contract.
+/// `index` must be a valid open relation.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_track_old_keys(
+pub unsafe extern "C" fn sift_col_row_key_on(index: *mut c_void) -> bool {
+    row_key_on_impl(index)
+}
+
+/// Public C entrypoint `sift_col_track_on`.
+///
+/// # Safety
+/// `index` must be a valid open relation.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_col_track_on(index: *mut c_void) -> bool {
+    if unsafe { crate::r3_ajsp_ffi::maint_quar_entry_ffi::sift_index_quarantined(index) } {
+        return false;
+    }
+    row_key_on_impl(index) || unsafe { sift_col_track_ctid(index) }
+}
+
+/// Public C entrypoint `sift_col_unique_key_att`.
+///
+/// # Safety
+/// Must be called from PostgreSQL with zero live Rust `Drop` locals on the stack.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_col_unique_key_att(index_oid: u32, primary: *mut bool) -> i16 {
+    let mut att = 0i16;
+    unsafe {
+        pg_rs_call(ptr::null_mut(), |eb| {
+            crate::ffi_guard!(eb, {
+                let (a, prim) = unique_key_att_impl(index_oid)?;
+                att = a;
+                if !primary.is_null() {
+                    *primary = prim;
+                }
+                Ok(())
+            })
+        });
+    }
+    att
+}
+
+/// Public C entrypoint `sift_col_row_key_notnull`.
+///
+/// # Safety
+/// Must be called from PostgreSQL with zero live Rust `Drop` locals on the stack.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_col_row_key_notnull(heap: *mut c_void, att: i16) -> bool {
+    let mut ok = false;
+    unsafe {
+        pg_rs_call(ptr::null_mut(), |eb| {
+            crate::ffi_guard!(eb, {
+                ok = row_key_notnull_impl(heap, att)?;
+                Ok(())
+            })
+        });
+    }
+    ok
+}
+
+/// Public C entrypoint `sift_col_row_key_unique`.
+///
+/// # Safety
+/// Must be called from PostgreSQL with zero live Rust `Drop` locals on the stack.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_col_row_key_unique(heap: *mut c_void, att: i16) -> u32 {
+    let mut oid = INVALID_OID;
+    unsafe {
+        pg_rs_call(ptr::null_mut(), |eb| {
+            crate::ffi_guard!(eb, {
+                oid = row_key_unique_impl(heap, att)?;
+                Ok(())
+            })
+        });
+    }
+    oid
+}
+
+/// Public C entrypoint `sift_col_primary_key`.
+///
+/// # Safety
+/// Must be called from PostgreSQL with zero live Rust `Drop` locals on the stack.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_col_primary_key(heap: *mut c_void, pk: *mut i16) -> u32 {
+    let mut oid = INVALID_OID;
+    unsafe {
+        pg_rs_call(ptr::null_mut(), |eb| {
+            crate::ffi_guard!(eb, {
+                let mut p = 0i16;
+                oid = unique_on_impl(heap, 0, true, &mut p)?;
+                if !pk.is_null() {
+                    *pk = p;
+                }
+                Ok(())
+            })
+        });
+    }
+    oid
+}
+
+/// Public C entrypoint `sift_col_repack_origin`.
+///
+/// # Safety
+/// Must be called from PostgreSQL with zero live Rust `Drop` locals on the stack.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_col_repack_origin(rel: *mut c_void) -> u32 {
+    let mut oid = INVALID_OID;
+    unsafe {
+        pg_rs_call(ptr::null_mut(), |eb| {
+            crate::ffi_guard!(eb, {
+                let meta = rel_meta_info(rel)?;
+                let prefix: &[u8] = if meta.relkind as u8 == b'i' {
+                    b"index_"
+                } else {
+                    b"table_"
+                };
+                let nspname = cstr_bytes(meta.nspname);
+                let name = cstr_bytes(meta.name);
+                oid = if nspname == b"repack" {
+                    name.strip_prefix(prefix)
+                        .and_then(parse_u32_decimal)
+                        .unwrap_or(INVALID_OID)
+                } else {
+                    INVALID_OID
+                };
+                Ok(())
+            })
+        });
+    }
+    oid
+}
+
+/// Public C entrypoint `sift_col_row_key_check`.
+///
+/// # Safety
+/// Must be called from PostgreSQL with zero live Rust `Drop` locals on the stack.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_col_row_key_check(index: *mut c_void) {
+    unsafe {
+        pg_rs_call(ptr::null_mut(), |eb| {
+            crate::ffi_guard!(eb, {
+                if !row_key_on_impl(index) {
+                    return Ok(());
+                }
+                let mut r_hb = SiftF1APgReq::sub(3).p(0, index).p(
+                    2,
+                    c"check its track_changes column".as_ptr().cast_mut().cast(),
+                );
+                call3(2, &mut r_hb)?;
+                let heap = r_hb.p[1];
+                let res = (|| -> Result<(), SiftError> {
+                    let mut rk_vec = cstr_bytes(opt_str(index, 0)).to_vec();
+                    rk_vec.push(0);
+                    let repack = repack_copy_impl(heap)?;
+                    rk_check_column_rs(heap, index, rk_vec.as_ptr().cast(), false, repack)
+                })();
+                let mut r_cl = SiftF1APgReq::sub(7).p(0, heap).i(2, NO_LOCK);
+                call3_infallible(8, &mut r_cl);
+                res
+            })
+        });
+    }
+}
+
+/// Public C entrypoint `sift_col_row_key_why`.
+///
+/// # Safety
+/// Must be called from PostgreSQL with zero live Rust `Drop` locals on the stack.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_col_row_key_why(
+    heap: *mut c_void,
+    index: *mut c_void,
+    pk: *mut i16,
+) -> *const c_char {
+    let mut why = ptr::null();
+    unsafe {
+        pg_rs_call(ptr::null_mut(), |eb| {
+            crate::ffi_guard!(eb, {
+                let mut p = 0i16;
+                why = row_key_why_impl(heap, index, &mut p)?;
+                if !pk.is_null() {
+                    *pk = p;
+                }
+                Ok(())
+            })
+        });
+    }
+    why
+}
+
+pub(crate) unsafe fn row_key_prepare_impl(
+    heap: *mut c_void,
+    index: *mut c_void,
+) -> Result<(), SiftError> {
+    unsafe {
+        let rk_orig = cstr_bytes(opt_str(index, 0)).to_vec();
+        if rk_orig.is_empty() || rk_orig == b"off" {
+            return Ok(());
+        }
+        let mut rk_cstr = rk_orig.clone();
+        rk_cstr.push(0);
+
+        if rk_orig == b"auto" {
+            let mut pk = 0i16;
+            if !row_key_why_impl(heap, index, &mut pk)?.is_null() {
+                return Ok(());
+            }
+            let hmeta = rel_meta_info(heap)?;
+            let mut r_nm = SiftF1APgReq::sub(1)
+                .u(0, hmeta.oid)
+                .i(2, i32::from(pk))
+                .b(0, false);
+            call3(2, &mut r_nm)?;
+            let mut r_set = SiftF1APgReq::sub(16)
+                .p(0, index)
+                .p(2, c"track_changes".as_ptr().cast_mut().cast())
+                .p(3, r_nm.p[1]);
+            call3(2, &mut r_set)?;
+            rk_cstr = cstr_bytes(opt_str(index, 0)).to_vec();
+            rk_cstr.push(0);
+        } else if sift_col_format_minor.load(Ordering::Relaxed)
+            < i32::from(SIFT_COL_FORMAT_PRESENCE)
+        {
+            let imeta = rel_meta_info(index)?;
+            let inm = CStr::from_ptr(imeta.name).to_str().unwrap_or("");
+            pg_notice(
+                &format!(
+                    "sift_col index \"{inm}\" does not track changes: sift.col_format_minor is below 15"
+                ),
+                None,
+                Some(
+                    "Raise sift.col_format_minor to 15 or more to track changes, or write WITH (track_changes = 'off').",
+                ),
+            )?;
+            let mut r_set = SiftF1APgReq::sub(16)
+                .p(0, index)
+                .p(2, c"track_changes".as_ptr().cast_mut().cast())
+                .p(3, c"off".as_ptr().cast_mut().cast());
+            return call3(2, &mut r_set);
+        }
+
+        if rk_cstr.as_slice() == b"ctid\0" {
+            return Ok(());
+        }
+        let repack = repack_copy_impl(heap)?;
+        rk_check_column_rs(heap, index, rk_cstr.as_ptr().cast(), true, repack)?;
+        rk_add_point_tid_rs(index, rk_cstr.as_ptr().cast())
+    }
+}
+
+/// Public C entrypoint `sift_col_row_key_prepare`.
+///
+/// # Safety
+/// Must be called from PostgreSQL with zero live Rust `Drop` locals on the stack.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_col_row_key_prepare(heap: *mut c_void, index: *mut c_void) {
+    unsafe {
+        pg_rs_call(ptr::null_mut(), |eb| {
+            crate::ffi_guard!(eb, { row_key_prepare_impl(heap, index) })
+        });
+    }
+}
+
+/// Public C entrypoint `sift_col_index_attno_in`.
+///
+/// # Safety
+/// Must be called from PostgreSQL with zero live Rust `Drop` locals on the stack.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_col_index_attno_in(
+    index: *mut c_void,
+    att: c_int,
+    rel: *mut c_void,
+) -> i16 {
+    let mut out = 0i16;
+    unsafe {
+        pg_rs_call(ptr::null_mut(), |eb| {
+            crate::ffi_guard!(eb, {
+                out = index_attno_in_impl(index, att, rel)?;
+                Ok(())
+            })
+        });
+    }
+    out
+}
+
+/// Public C entrypoint `sift_col_row_key_attno`.
+///
+/// # Safety
+/// Must be called from PostgreSQL with zero live Rust `Drop` locals on the stack.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_col_row_key_attno(index: *mut c_void, rel: *mut c_void) -> i16 {
+    let mut out = 0i16;
+    unsafe {
+        pg_rs_call(ptr::null_mut(), |eb| {
+            crate::ffi_guard!(eb, {
+                out = row_key_attno_impl(index, rel)?;
+                Ok(())
+            })
+        });
+    }
+    out
+}
+
+/// Public C entrypoint `sift_col_track_old_keys`.
+///
+/// # Safety
+/// Must be called from PostgreSQL with zero live Rust `Drop` locals on the stack.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_col_track_old_keys(
     index: *mut c_void,
     heap: *mut c_void,
     old_rel: *mut c_void,
     old_rows: *mut c_void,
     tombstone: bool,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(eb, {
-        // SAFETY: runs quarantined `dead_keys_write` via PG host hook.
-        crate::guard::host_try(|heb| unsafe {
-            sift_r3_rk_track_old_keys_exec(index, heap, old_rel, old_rows, tombstone, heb)
-        })
-    })
+) {
+    unsafe {
+        pg_rs_call(ptr::null_mut(), |eb| {
+            crate::ffi_guard!(eb, {
+                let mut dk = DeadKeysReq {
+                    index,
+                    heap,
+                    old_rel,
+                    old_rows,
+                    cid: stmt_cid_impl()?,
+                    sub: xid_op(2)?,
+                    tombstone,
+                };
+                let mut r_q = SiftF1APgReq::sub(1)
+                    .p(0, index)
+                    .p(1, (&raw mut dk).cast())
+                    .i(2, 1);
+                call3(15, &mut r_q)
+            })
+        });
+    }
 }
