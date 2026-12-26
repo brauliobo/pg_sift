@@ -13,8 +13,8 @@ use crate::plan::abi::star::{
 };
 use crate::plan::bridge::pg_common::{bit_at, host_alloc_in, host_free_ptr};
 use crate::plan::star::probe::{
-    DICT_CACHE_MAX, ProbeCell, STAR_TLS, dict_cache_valid, dict_hash_in_cache, free_cells,
-    hash_first, key_slot, probe_cell, slot_first,
+    DICT_CACHE_MAX, ProbeCell, dict_cache_valid, dict_hash_in_cache, free_cells, hash_first,
+    key_slot, probe_cell, slot_first, with_star_cache,
 };
 use sift_pg_agg_abi::plan_star::CSiftStarDim;
 
@@ -361,8 +361,7 @@ unsafe fn probe_dict_single(d: &CSiftStarDim, p: &CSiftStarProbe, match_out: *mu
     let head_addr = d.head as usize;
     let bytes_addr = gd.bytes as usize;
 
-    STAR_TLS.with(|cell| {
-        let mut cache = cell.borrow_mut();
+    with_star_cache(|cache| {
         {
             let rc = &mut cache.row_slot;
             if rc.dim != dim_addr
@@ -426,7 +425,7 @@ unsafe fn probe_dict_single(d: &CSiftStarDim, p: &CSiftStarProbe, match_out: *mu
                         ..ProbeCell::default()
                     };
                     // SAFETY: `gd`, `off`, and `len` are valid.
-                    let h = unsafe { dict_hash_in_cache(&mut cache, gd, code as u32, off, len) };
+                    let h = unsafe { dict_hash_in_cache(cache, gd, code as u32, off, len) };
                     let sl = (star_mix64(h) as u32) & mask;
                     // SAFETY: `d` is valid hash-form dim.
                     cache.row_slot.row_ids[code] =

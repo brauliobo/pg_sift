@@ -3,6 +3,7 @@
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
+use crate::plan::host::client::slot_has_row;
 use sift_abi::HostMemCtx;
 use sift_host::SiftError;
 
@@ -179,13 +180,7 @@ pub unsafe extern "C" fn sift_ca_agg_batch_next(
         unsafe { sift_pipe_batch_reset(out) };
         while usize::from(unsafe { (*out).nrows }) < SIFT_VEC_LEN {
             let slot = unsafe { sift_ca_agg_exec(ctx) };
-            let mut chk = CoreAArgs::default();
-            chk.w[0] = 5;
-            chk.s[0] = 3;
-            chk.p[0] = ctx;
-            chk.p[3] = slot;
-            ca_op(30, &mut chk)?;
-            if !chk.b[0] {
+            if !slot_has_row(slot) {
                 break;
             }
             let mut ap = CoreAArgs::default();

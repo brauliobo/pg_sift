@@ -221,19 +221,16 @@ pub fn node_get(op: u32, a: u64, b: u64) -> [u64; 4] {
         }
         20 => match b {
             1 => {
-                let [at, ds, or, lvl, kd, st, va, da] = fd_batch(
-                    p,
-                    [
-                        FD_AGGREF_AGGARGTYPES,
-                        FD_AGGREF_AGGDISTINCT,
-                        FD_AGGREF_AGGORDER,
-                        FD_AGGREF_AGGLEVELSUP,
-                        FD_AGGREF_AGGKIND,
-                        FD_AGGREF_AGGSTAR,
-                        FD_AGGREF_AGGVARIADIC,
-                        FD_AGGREF_AGGDIRECTARGS,
-                    ],
-                );
+                let [at, ds, or, lvl, kd, st, va, da] = [
+                    read::agg_argtypes(a),
+                    read::agg_distinct(a),
+                    read::agg_order(a),
+                    read::agg_levelsup(a),
+                    read::agg_kind(a),
+                    read::agg_star(a),
+                    read::agg_variadic(a),
+                    read::agg_directargs(a),
+                ];
                 let fl = lvl
                     | (u64::from(kd != u64::from(b'n')) << 16)
                     | (u64::from(st != 0) << 24)
@@ -243,10 +240,11 @@ pub fn node_get(op: u32, a: u64, b: u64) -> [u64; 4] {
                 [at, ds, or, fl]
             }
             2 => {
-                let [da, loc, ano] = fd_batch(
-                    p,
-                    [FD_AGGREF_AGGDIRECTARGS, FD_AGGREF_LOCATION, FD_AGGREF_AGGNO],
-                );
+                let [da, loc, ano] = [
+                    read::agg_directargs(a),
+                    read::agg_location(a),
+                    read::agg_no(a),
+                ];
                 [da, loc, ano & 0xFFFF_FFFF, 0]
             }
             _ => [

@@ -127,6 +127,22 @@ struct ApLayout {
 
 unsafe extern "C" {
     static sift_ap_layout: ApLayout;
+    static sift_pg_tag_codes: *const u8;
+    static sift_pg_tag_count: usize;
+}
+
+#[inline]
+pub fn pg_tag_code(tag: usize) -> u64 {
+    // SAFETY: Both symbols describe the same immutable, tag-indexed host array.
+    unsafe {
+        if tag < sift_pg_tag_count {
+            let code = *sift_pg_tag_codes.add(tag);
+            if code != 0 {
+                return u64::from(code);
+            }
+        }
+    }
+    99
 }
 
 #[inline]

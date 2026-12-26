@@ -3,6 +3,7 @@
 use core::ffi::{CStr, c_int, c_void};
 use core::ptr;
 
+use crate::plan::host::client::slot_has_row;
 use sift_abi::HostMemCtx;
 use sift_host::SiftError;
 
@@ -166,13 +167,7 @@ fn first_run(node: *mut c_void, st: &mut FirstExecState) -> Result<(), SiftError
         );
         ca_op(35, &mut pa)?;
         let row = pa.p[2];
-        let mut chk = CoreAArgs::default();
-        chk.w[0] = 5;
-        chk.s[0] = 3;
-        chk.p[0] = st.child;
-        chk.p[3] = row;
-        ca_op(30, &mut chk)?;
-        if !chk.b[0] {
+        if !slot_has_row(row) {
             break;
         }
         host_try(|eb| unsafe { sift_host_check_interrupts(eb) })?;

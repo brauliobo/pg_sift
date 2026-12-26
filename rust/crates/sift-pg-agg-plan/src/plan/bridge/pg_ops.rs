@@ -11,14 +11,13 @@ use sift_host::SiftError;
 
 use crate::plan::bridge::rewrite_host::{p2u, u2p};
 use crate::plan::host::client as ap_host;
-use crate::plan::host::rewrite::node_get;
 use crate::plan::host::rewrite::node_set::node_set;
 use crate::plan::host::rewrite::throwing::pg_try;
 
 // Common PG List / AST helpers
 #[inline]
 pub fn tag_of(n: u64) -> u64 {
-    if n == 0 { 0 } else { node_get(0, n, 0)[0] }
+    crate::plan::host::rewrite::pl_tag_code(u2p(n))
 }
 
 #[inline]
@@ -421,23 +420,34 @@ pub fn cstr_eq(a: u64, b: u64) -> bool {
 
 #[inline]
 pub fn expr_kids(n: u64, mutator: bool) -> Result<Vec<u64>, SiftError> {
-    if n == 0 || tag_of(n) == crate::plan::abi::rewrite::REWRITE_TAG_RTE {
-        return Ok(Vec::new());
+    use crate::plan::abi::rewrite::{
+        REWRITE_TAG_CONST, REWRITE_TAG_PARAM, REWRITE_TAG_RTE, REWRITE_TAG_VAR,
+    };
+    match tag_of(n) {
+        0 | REWRITE_TAG_RTE | REWRITE_TAG_VAR | REWRITE_TAG_CONST | REWRITE_TAG_PARAM => {
+            return Ok(Vec::new());
+        }
+        _ => {}
     }
-    let l = pg_try(49, &[n, u64::from(mutator), 0])?[0];
+    if !mutator {
+        return crate::hooks::pg_children(n, 0, 0, false);
+    }
+    let l = pg_try(49, &[n, 1, 0])?[0];
     list_to_vec(l)
 }
 
 #[inline]
 pub fn query_kids(q: u64, mutator: bool, flags: i32) -> Result<Vec<u64>, SiftError> {
-    let l = pg_try(49, &[q, if mutator { 3 } else { 2 }, flags as u64])?[0];
+    if !mutator {
+        return crate::hooks::pg_children(q, 1, flags, false);
+    }
+    let l = pg_try(49, &[q, 3, flags as u64])?[0];
     list_to_vec(l)
 }
 
 #[inline]
 pub fn rte_kids(rte: u64, flags: i32) -> Result<Vec<u64>, SiftError> {
-    let l = pg_try(49, &[rte, 4, flags as u64])?[0];
-    list_to_vec(l)
+    crate::hooks::pg_children(rte, 2, flags, false)
 }
 
 #[inline]

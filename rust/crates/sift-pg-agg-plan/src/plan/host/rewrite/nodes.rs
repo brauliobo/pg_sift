@@ -4,91 +4,71 @@ use super::*;
 use crate::plan::consts::{LIMIT_OPTION_COUNT, LIMIT_OPTION_WITH_TIES};
 
 pub fn get_query_rte(op: u32, p: *const c_void, b: u64) -> [u64; 4] {
+    let a = p as u64;
     if op == 1 {
         if b == 1 {
-            return fd_batch(
-                p,
-                [
-                    FD_QUERY_GROUPCLAUSE,
-                    FD_QUERY_GROUPINGSETS,
-                    FD_QUERY_HAVINGQUAL,
-                    FD_QUERY_SETOPERATIONS,
-                ],
-            );
+            return [
+                read::query_group_clause(a),
+                read::query_grouping_sets(a),
+                read::query_having_qual(a),
+                read::query_set_operations(a),
+            ];
         }
         if b == 2 {
-            return fd_batch(
-                p,
-                [
-                    FD_QUERY_DISTINCTCLAUSE,
-                    FD_QUERY_SORTCLAUSE,
-                    FD_QUERY_LIMITCOUNT,
-                    FD_QUERY_LIMITOFFSET,
-                ],
-            );
+            return [
+                read::query_distinct_clause(a),
+                read::query_sort_clause(a),
+                read::query_limit_count(a),
+                read::query_limit_offset(a),
+            ];
         }
         if b == 3 {
-            return fd_batch(
-                p,
-                [
-                    FD_QUERY_CTELIST,
-                    FD_QUERY_WINDOWCLAUSE,
-                    FD_QUERY_RTEPERMINFOS,
-                    FD_QUERY_QUERYID,
-                ],
-            );
+            return [
+                read::query_cte_list(a),
+                read::query_window_clause(a),
+                read::query_rteperminfos(a),
+                fd_get(p, FD_QUERY_QUERYID),
+            ];
         }
         if b > 3 {
-            let [qs, loc, len] = fd_batch(
-                p,
-                [
-                    FD_QUERY_QUERYSOURCE,
-                    FD_QUERY_STMT_LOCATION,
-                    FD_QUERY_STMT_LEN,
-                ],
-            );
+            let [qs, loc, len] = [
+                read::query_query_source(a),
+                read::query_stmt_location(a),
+                read::query_stmt_len(a),
+            ];
             return [qs, loc, len, 0];
         }
-        let [cmd, ha, hsl, hw, hs, hdo, hmc, hrs] = fd_batch(
-            p,
-            [
-                FD_QUERY_COMMANDTYPE,
-                FD_QUERY_HASAGGS,
-                FD_QUERY_HASSUBLINKS,
-                FD_QUERY_HASWINDOWFUNCS,
-                FD_QUERY_HASTARGETSRFS,
-                FD_QUERY_HASDISTINCTON,
-                FD_QUERY_HASMODIFYINGCTE,
-                FD_QUERY_HASROWSECURITY,
-            ],
-        );
-        let [so, gc, gs, hv, dc, sc, lc, lo] = fd_batch(
-            p,
-            [
-                FD_QUERY_SETOPERATIONS,
-                FD_QUERY_GROUPCLAUSE,
-                FD_QUERY_GROUPINGSETS,
-                FD_QUERY_HAVINGQUAL,
-                FD_QUERY_DISTINCTCLAUSE,
-                FD_QUERY_SORTCLAUSE,
-                FD_QUERY_LIMITCOUNT,
-                FD_QUERY_LIMITOFFSET,
-            ],
-        );
-        let [ct, rm, lopt, gd, cst, pm, hgr, rt] = fd_batch(
-            p,
-            [
-                FD_QUERY_CTELIST,
-                FD_QUERY_ROWMARKS,
-                FD_QUERY_LIMITOPTION,
-                FD_QUERY_GROUPDISTINCT,
-                FD_QUERY_CANSETTAG,
-                FD_QUERY_RTEPERMINFOS,
-                FD_QUERY_HASGROUPRTE,
-                FD_QUERY_RTABLE,
-            ],
-        );
-        let [jt, tl] = fd_batch(p, [FD_QUERY_JOINTREE, FD_QUERY_TARGETLIST]);
+        let [cmd, ha, hsl, hw, hs, hdo, hmc, hrs] = [
+            read::query_command_type(a),
+            read::query_has_aggs(a),
+            read::query_has_sub_links(a),
+            read::query_has_window_funcs(a),
+            read::query_has_target_srfs(a),
+            read::query_has_distinct_on(a),
+            read::query_has_modifying_cte(a),
+            read::query_has_row_security(a),
+        ];
+        let [so, gc, gs, hv, dc, sc, lc, lo] = [
+            read::query_set_operations(a),
+            read::query_group_clause(a),
+            read::query_grouping_sets(a),
+            read::query_having_qual(a),
+            read::query_distinct_clause(a),
+            read::query_sort_clause(a),
+            read::query_limit_count(a),
+            read::query_limit_offset(a),
+        ];
+        let [ct, rm, lopt, gd, cst, pm, hgr, rt] = [
+            read::query_cte_list(a),
+            read::query_row_marks(a),
+            read::query_limit_option(a),
+            read::query_group_distinct(a),
+            read::query_can_set_tag(a),
+            read::query_rteperminfos(a),
+            fd_get(p, FD_QUERY_HASGROUPRTE),
+            read::query_rtable(a),
+        ];
+        let [jt, tl] = [read::query_jointree(a), read::query_target_list(a)];
         let f = (u64::from(cmd == 1))
             | (u64::from(ha != 0) << 1)
             | (u64::from(hsl != 0) << 2)
@@ -116,15 +96,12 @@ pub fn get_query_rte(op: u32, p: *const c_void, b: u64) -> [u64; 4] {
         return [f, rt, jt, tl];
     }
     if b == 1 {
-        let [sq, cn, al, vl] = fd_batch(
-            p,
-            [
-                FD_RANGETBLENTRY_SUBQUERY,
-                FD_RANGETBLENTRY_CTENAME,
-                FD_RANGETBLENTRY_ALIAS,
-                FD_RANGETBLENTRY_VALUES_LISTS,
-            ],
-        );
+        let [sq, cn, al, vl] = [
+            read::rte_subquery(a),
+            read::rte_ctename(a),
+            read::rte_alias(a),
+            read::rte_values_lists(a),
+        ];
         let an = if al != 0 {
             fd_get(u2p(al), FD_ALIAS_ALIASNAME)
         } else {
@@ -133,38 +110,29 @@ pub fn get_query_rte(op: u32, p: *const c_void, b: u64) -> [u64; 4] {
         return [sq, cn, an, vl];
     }
     if b == 2 {
-        let [jav, fns, ge, jt] = fd_batch(
-            p,
-            [
-                FD_RANGETBLENTRY_JOINALIASVARS,
-                FD_RANGETBLENTRY_FUNCTIONS,
-                FD_RANGETBLENTRY_GROUPEXPRS,
-                FD_RANGETBLENTRY_JOINTYPE,
-            ],
-        );
+        let [jav, fns, ge, jt] = [
+            read::rte_joinaliasvars(a),
+            read::rte_functions(a),
+            fd_get(p, FD_RANGETBLENTRY_GROUPEXPRS),
+            read::rte_jointype(a),
+        ];
         return [jav, fns, ge, pl_jc(jt)];
     }
     if b == 3 {
-        return fd_batch(
-            p,
-            [
-                FD_RANGETBLENTRY_COLTYPES,
-                FD_RANGETBLENTRY_COLTYPMODS,
-                FD_RANGETBLENTRY_COLCOLLATIONS,
-                FD_RANGETBLENTRY_EREF,
-            ],
-        );
+        return [
+            read::rte_coltypes(a),
+            read::rte_coltypmods(a),
+            read::rte_colcollations(a),
+            read::rte_eref(a),
+        ];
     }
     if b > 3 {
-        let [jmc, al, jlc, er] = fd_batch(
-            p,
-            [
-                FD_RANGETBLENTRY_JOINMERGEDCOLS,
-                FD_RANGETBLENTRY_ALIAS,
-                FD_RANGETBLENTRY_JOINLEFTCOLS,
-                FD_RANGETBLENTRY_EREF,
-            ],
-        );
+        let [jmc, al, jlc, er] = [
+            read::rte_joinmergedcols(a),
+            read::rte_alias(a),
+            read::rte_joinleftcols(a),
+            read::rte_eref(a),
+        ];
         let ecn = if er != 0 {
             fd_get(u2p(er), FD_ALIAS_COLNAMES)
         } else {
@@ -184,29 +152,23 @@ pub fn get_query_rte(op: u32, p: *const c_void, b: u64) -> [u64; 4] {
             o3,
         ];
     }
-    let [rk_raw, rkd, inh, lat, sb, sr, ts, sq] = fd_batch(
-        p,
-        [
-            FD_RANGETBLENTRY_RTEKIND,
-            FD_RANGETBLENTRY_RELKIND,
-            FD_RANGETBLENTRY_INH,
-            FD_RANGETBLENTRY_LATERAL,
-            FD_RANGETBLENTRY_SECURITY_BARRIER,
-            FD_RANGETBLENTRY_SELF_REFERENCE,
-            FD_RANGETBLENTRY_TABLESAMPLE,
-            FD_RANGETBLENTRY_SECURITYQUALS,
-        ],
-    );
-    let [ifc, fo, rid, clvl, pi] = fd_batch(
-        p,
-        [
-            FD_RANGETBLENTRY_INFROMCL,
-            FD_RANGETBLENTRY_FUNCORDINALITY,
-            FD_RANGETBLENTRY_RELID,
-            FD_RANGETBLENTRY_CTELEVELSUP,
-            FD_RANGETBLENTRY_PERMINFOINDEX,
-        ],
-    );
+    let [rk_raw, rkd, inh, lat, sb, sr, ts, sq] = [
+        read::rte_kind(a),
+        read::rte_relkind(a),
+        read::rte_inh(a),
+        read::rte_lateral(a),
+        read::rte_security_barrier(a),
+        read::rte_self_reference(a),
+        read::rte_tablesample(a),
+        read::rte_security_quals(a),
+    ];
+    let [ifc, fo, rid, clvl, pi] = [
+        read::rte_in_from_cl(a),
+        read::rte_funcordinality(a),
+        read::rte_relid(a),
+        read::rte_ctelevelsup(a),
+        read::rte_perminfoindex(a),
+    ];
     let rk: u64 = if rk_raw as i32 == sift_pg_sys::pg_layout().sift_rte_group {
         7
     } else {
@@ -234,6 +196,7 @@ pub fn get_query_rte(op: u32, p: *const c_void, b: u64) -> [u64; 4] {
 }
 
 pub fn get_planner_path(op: u32, p: *const c_void, b: u64) -> [u64; 4] {
+    let a = p as u64;
     if op == 47 {
         match b {
             0 => fd_batch(
@@ -329,18 +292,15 @@ pub fn get_planner_path(op: u32, p: *const c_void, b: u64) -> [u64; 4] {
     } else if op == 48 {
         match b {
             0 => {
-                let [rid, rok, rk, ma, rids, nn, bri] = fd_batch(
-                    p,
-                    [
-                        FD_RELOPTINFO_RELID,
-                        FD_RELOPTINFO_RELOPTKIND,
-                        FD_RELOPTINFO_RTEKIND,
-                        FD_RELOPTINFO_MAX_ATTR,
-                        FD_RELOPTINFO_RELIDS,
-                        FD_RELOPTINFO_NOTNULLATTNUMS,
-                        FD_RELOPTINFO_BASERESTRICTINFO,
-                    ],
-                );
+                let [rid, rok, rk, ma, rids, nn, bri] = [
+                    read::relopt_relid(a),
+                    read::relopt_reloptkind(a),
+                    read::relopt_rtekind(a),
+                    read::relopt_max_attr(a),
+                    read::relopt_relids(a),
+                    read::relopt_notnullattnums(a),
+                    read::relopt_baserestrictinfo(a),
+                ];
                 let mut a = SiftApArgs::default();
                 a.p[0] = p.cast_mut();
                 a.u[0] = 0;
@@ -356,24 +316,18 @@ pub fn get_planner_path(op: u32, p: *const c_void, b: u64) -> [u64; 4] {
                     bri,
                 ]
             }
-            1 => fd_batch(
-                p,
-                [
-                    FD_RELOPTINFO_INDEXLIST,
-                    FD_RELOPTINFO_JOININFO,
-                    FD_RELOPTINFO_PATHLIST,
-                    FD_RELOPTINFO_CHEAPEST_TOTAL_PATH,
-                ],
-            ),
+            1 => [
+                read::relopt_indexlist(a),
+                read::relopt_joininfo(a),
+                read::relopt_pathlist(a),
+                read::relopt_cheapest_total_path(a),
+            ],
             2 => {
-                let [rt, ts, pg] = fd_batch(
-                    p,
-                    [
-                        FD_RELOPTINFO_RELTARGET,
-                        FD_RELOPTINFO_RELTABLESPACE,
-                        FD_RELOPTINFO_PAGES,
-                    ],
-                );
+                let [rt, ts, pg] = [
+                    read::relopt_reltarget(a),
+                    read::relopt_reltablespace(a),
+                    read::relopt_pages(a),
+                ];
                 let [ex, w] = if rt != 0 {
                     fd_batch(u2p(rt), [FD_PATHTARGET_EXPRS, FD_PATHTARGET_WIDTH])
                 } else {
@@ -382,14 +336,11 @@ pub fn get_planner_path(op: u32, p: *const c_void, b: u64) -> [u64; 4] {
                 [rt, ex, (w & 0xFFFF_FFFF) | (ts << 32), pg]
             }
             3 => {
-                let [rw, tp, rt] = fd_batch(
-                    p,
-                    [
-                        FD_RELOPTINFO_ROWS,
-                        FD_RELOPTINFO_TUPLES,
-                        FD_RELOPTINFO_RELTARGET,
-                    ],
-                );
+                let [rw, tp, rt] = [
+                    read::relopt_rows(a),
+                    read::relopt_tuples(a),
+                    read::relopt_reltarget(a),
+                ];
                 let [cs, cp] = if rt != 0 {
                     fd_batch(
                         u2p(rt),
@@ -410,13 +361,10 @@ pub fn get_planner_path(op: u32, p: *const c_void, b: u64) -> [u64; 4] {
                 ],
             ),
             5 => {
-                let [lr, tpr] = fd_batch(
-                    p,
-                    [
-                        FD_RELOPTINFO_LATERAL_RELIDS,
-                        FD_RELOPTINFO_TOP_PARENT_RELIDS,
-                    ],
-                );
+                let [lr, tpr] = [
+                    read::relopt_lateral_relids(a),
+                    read::relopt_top_parent_relids(a),
+                ];
                 let mut a = SiftApArgs::default();
                 a.p[0] = p.cast_mut();
                 a.u[0] = 9;

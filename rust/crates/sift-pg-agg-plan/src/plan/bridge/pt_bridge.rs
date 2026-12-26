@@ -40,8 +40,10 @@ use crate::plan::bridge::pg_ops::{
 use crate::plan::bridge::rewrite_host::{p2u, try_fn, u2p};
 use crate::plan::consts::{F_COUNT_ANY, PG_CATALOG_NAMESPACE};
 use crate::plan::cte::exports::sift_agg_window_isolates_key;
+use crate::plan::host::client::{list_q, node_tags};
 use crate::plan::host::rewrite::node_get;
 use crate::plan::host::rewrite::node_set::node_set;
+use crate::plan::host::rewrite::nodes::get_query_rte;
 use crate::plan::host::rewrite::throwing::pg_try;
 use crate::plan::qual::filter::conjuncts_impl;
 use crate::plan::rewrites::flat::{run_key_eq, run_one_table_fn, run_split_ties_fn};
@@ -167,11 +169,9 @@ pub fn pt_pg_dispatch(
     match op {
         1 => {
             let mut n = a;
-            if b == 4 {
-                while n != 0 && tag_of(n) == TAG_RELABEL {
-                    n = node_get(32, n, 0)[0];
-                }
-            } else if (1..=3).contains(&b) {
+            if b == 1 || b == 4 {
+                n = node_tags(u2p(n), true).4 as u64;
+            } else if b == 2 || b == 3 {
                 while n != 0 && tag_of(n) == TAG_RELABEL {
                     let rl = node_get(32, n, 0);
                     let arg = rl[0];
@@ -192,15 +192,11 @@ pub fn pt_pg_dispatch(
             out[0] = tag_of(n);
             out[1] = n;
         }
-        2 => {
-            out = pg_try(1, &[a, b, c, d as u64])?;
+        2 if (0..=3).contains(&d) => {
+            out[0] = list_q(d as u64, u2p(a), b as i64, core::ptr::null_mut(), 0);
         }
-        3 => {
-            out = node_get(1, a, d as u64);
-        }
-        4 => {
-            out = node_get(2, a, d as u64);
-        }
+        2 => out = pg_try(1, &[a, b, c, d as u64])?,
+        3 | 4 => out = get_query_rte(op - 2, u2p(a), d as u64),
         5 => {
             out = pt_node_get(a, b, d);
         }

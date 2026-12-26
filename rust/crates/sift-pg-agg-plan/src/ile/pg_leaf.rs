@@ -9,6 +9,7 @@ use sift_host::SiftError;
 
 use crate::guard::{host_try, run_ffi};
 use crate::hooks::{pg_children, pg_op};
+use crate::plan::cte::leaf::{p_list_nth_int, p_list_nth_oid};
 
 pub type IleMutCb = unsafe extern "C" fn(
     node: *mut c_void,
@@ -163,12 +164,12 @@ pub fn list_nth(l: *const c_void, idx: i32) -> Result<*mut c_void, SiftError> {
 
 #[inline]
 pub fn list_nth_int(l: *const c_void, idx: i32) -> Result<i32, SiftError> {
-    Ok(ile_op(6, &[ptr_u64(l), idx as i64 as u64])? as i64 as i32)
+    Ok(p_list_nth_int(ptr_u64(l), idx as usize))
 }
 
 #[inline]
 pub fn list_nth_oid(l: *const c_void, idx: i32) -> Result<u32, SiftError> {
-    Ok(ile_op(38, &[ptr_u64(l), 10, idx as i64 as u64])? as u32)
+    Ok(p_list_nth_oid(ptr_u64(l), idx as usize))
 }
 
 #[inline]

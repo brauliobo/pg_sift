@@ -3,6 +3,7 @@
 use core::ffi::c_void;
 use core::ptr;
 
+use crate::plan::host::client::slot_has_row;
 use sift_abi::HostMemCtx;
 use sift_agg_vexpr::dim_cache_keyed::{
     KEYED_SCOPE_WAYS, ScopeKey, ScopeSlot, apply_scope_install, find_scope, plan_scope_upsert,
@@ -362,13 +363,7 @@ pub fn dk_host(op: u32, a: &mut CDkArgs) -> Result<(), SiftError> {
             let slot = ra.p[1];
             a.ptr_a = slot;
             a.flag_b = !k.shm_active && !k.ent.is_null() && unsafe { (*k.ent).dead };
-            let mut chk = CoreAArgs::default();
-            chk.w[0] = 5;
-            chk.s[0] = 3;
-            chk.p[0] = k.inner;
-            chk.p[3] = slot;
-            ca_op(30, &mut chk)?;
-            if chk.b[0] && !a.flag_b {
+            if slot_has_row(slot) && !a.flag_b {
                 let mut fa = CoreAArgs::default();
                 fa.w[0] = 4;
                 fa.b[2] = true;
@@ -432,41 +427,31 @@ pub fn dk_host(op: u32, a: &mut CDkArgs) -> Result<(), SiftError> {
             reset_ec(ec)?;
             clear_slot(k.hit_slot)?;
             let oa = crate::plan::node::ca_call(30, 5, 1, k.loop_ps, ptr::null_mut())?;
-            let mut chk = CoreAArgs::default();
-            chk.w[0] = 5;
-            chk.s[0] = 3;
-            chk.p[0] = k.loop_ps;
-            chk.p[3] = oa.p[1];
-            ca_op(30, &mut chk)?;
-            a.flag_a = chk.b[0];
+            a.flag_a = slot_has_row(oa.p[1]);
             a.ptr_a = oa.p[1];
             a.ptr_b = oa.p[2];
         }
         19 => {
             let mut slot = a.ptr_a;
-            if slot_non_null(k.loop_ps, slot)? {
+            if slot_has_row(slot) {
                 let pa = crate::plan::node::ca_call_b(30, 5, 2, k.loop_ps, slot, true, false)?;
                 slot = pa.p[2];
             }
             let linst = ps_inst(k.loop_ps)?;
             if !linst.is_null() {
-                let cnt = if slot_non_null(k.loop_ps, slot)? {
-                    1.0
-                } else {
-                    0.0
-                };
+                let cnt = if slot_has_row(slot) { 1.0 } else { 0.0 };
                 instr_stop(linst, cnt)?;
             }
             for &w in &k.wrappers {
                 let wec = ps_ec(w)?;
                 reset_ec(wec)?;
-                if slot_non_null(w, slot)? {
+                if slot_has_row(slot) {
                     let pa = crate::plan::node::ca_call_b(30, 5, 2, w, slot, false, false)?;
                     slot = pa.p[2];
                 }
                 let winst = ps_inst(w)?;
                 if !winst.is_null() {
-                    let cnt = if slot_non_null(w, slot)? { 1.0 } else { 0.0 };
+                    let cnt = if slot_has_row(slot) { 1.0 } else { 0.0 };
                     instr_stop(winst, cnt)?;
                 }
             }
@@ -525,19 +510,6 @@ fn ps_inst(ps: *mut c_void) -> Result<*mut c_void, SiftError> {
 fn ps_ec(ps: *mut c_void) -> Result<*mut c_void, SiftError> {
     let a = crate::plan::node::ca_call(30, 5, 3, ps, ptr::null_mut())?;
     Ok(a.p[2])
-}
-
-fn slot_non_null(ps: *mut c_void, slot: *mut c_void) -> Result<bool, SiftError> {
-    if slot.is_null() {
-        return Ok(false);
-    }
-    let mut a = CoreAArgs::default();
-    a.w[0] = 5;
-    a.s[0] = 3;
-    a.p[0] = ps;
-    a.p[3] = slot;
-    ca_op(30, &mut a)?;
-    Ok(a.b[0])
 }
 
 fn clear_slot(slot: *mut c_void) -> Result<(), SiftError> {

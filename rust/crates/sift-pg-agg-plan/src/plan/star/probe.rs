@@ -74,7 +74,7 @@ pub struct DictHashSlot {
 }
 
 impl DictHashSlot {
-    fn new() -> Self {
+    const fn new() -> Self {
         Self {
             dict_gen: 0,
             bytes: 0,
@@ -99,7 +99,7 @@ pub struct DictRowSlot {
 }
 
 impl DictRowSlot {
-    fn new() -> Self {
+    const fn new() -> Self {
         Self {
             dim: 0,
             head: 0,
@@ -122,7 +122,7 @@ pub struct StarThreadCache {
 }
 
 impl StarThreadCache {
-    fn new() -> Self {
+    const fn new() -> Self {
         Self {
             hash_slots: [DictHashSlot::new(), DictHashSlot::new()],
             hash_rr: 0,
@@ -131,9 +131,27 @@ impl StarThreadCache {
     }
 }
 
-thread_local! {
-    pub static STAR_TLS: RefCell<Box<StarThreadCache>> =
-        RefCell::new(Box::new(StarThreadCache::new()));
+#[cfg(all(feature = "host-pg", not(test)))]
+struct StarCache(RefCell<StarThreadCache>);
+
+#[cfg(all(feature = "host-pg", not(test)))]
+// SAFETY: Only PostgreSQL's single backend thread executes star probes.
+unsafe impl Sync for StarCache {}
+
+#[inline]
+pub(super) fn with_star_cache<T>(f: impl FnOnce(&mut StarThreadCache) -> T) -> T {
+    #[cfg(all(feature = "host-pg", not(test)))]
+    {
+        static CACHE: StarCache = StarCache(RefCell::new(StarThreadCache::new()));
+        f(&mut CACHE.0.borrow_mut())
+    }
+    #[cfg(any(not(feature = "host-pg"), test))]
+    {
+        thread_local! {
+            static CACHE: RefCell<StarThreadCache> = const { RefCell::new(StarThreadCache::new()) };
+        }
+        CACHE.with(|cache| f(&mut cache.borrow_mut()))
+    }
 }
 
 #[inline]
@@ -205,10 +223,9 @@ pub unsafe extern "C" fn sift_star_dict_hash(gd_ptr: *const CSiftGranuleDict, co
         // SAFETY: `gd`, `off`, and `len` are valid.
         return unsafe { hash_dict_bytes(gd, off, len) };
     }
-    STAR_TLS.with(|cell| {
-        let mut cache = cell.borrow_mut();
+    with_star_cache(|cache| {
         // SAFETY: `gd`, `off`, and `len` are valid.
-        unsafe { dict_hash_in_cache(&mut cache, gd, code, off, len) }
+        unsafe { dict_hash_in_cache(cache, gd, code, off, len) }
     })
 }
 
@@ -363,31 +380,7 @@ unsafe fn bytes_eq_fast(a: *const u8, b: *const u8, len: usize) -> bool {
         return true;
     }
     // SAFETY: caller guarantees `a` and `b` have `len` readable bytes.
-    unsafe {
-        if len <= 64 {
-            let mut off = 0usize;
-            while off + 8 <= len {
-                if ptr::read_unaligned(a.add(off).cast::<u64>())
-                    != ptr::read_unaligned(b.add(off).cast::<u64>())
-                {
-                    return false;
-                }
-                off += 8;
-            }
-            if len >= 8 {
-                return ptr::read_unaligned(a.add(len - 8).cast::<u64>())
-                    == ptr::read_unaligned(b.add(len - 8).cast::<u64>());
-            }
-            while off < len {
-                if *a.add(off) != *b.add(off) {
-                    return false;
-                }
-                off += 1;
-            }
-            return true;
-        }
-        slice::from_raw_parts(a, len) == slice::from_raw_parts(b, len)
-    }
+    unsafe { slice::from_raw_parts(a, len) == slice::from_raw_parts(b, len) }
 }
 
 #[inline]

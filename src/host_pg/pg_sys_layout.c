@@ -68,3 +68,41 @@ extern const SiftPgLayout sift_pg_layout;
 const SiftPgLayout sift_pg_layout = {
 #include "host_pg/pg_sys_layout.inc"
 };
+
+static const uint8 pg_tag_codes[] = {
+	[T_Var] = 1, [T_Const] = 2, [T_Param] = 3, [T_OpExpr] = 4,
+	[T_FuncExpr] = 5, [T_BoolExpr] = 6, [T_NullTest] = 7, [T_BooleanTest] = 8,
+	[T_ScalarArrayOpExpr] = 9, [T_CaseExpr] = 10, [T_CoalesceExpr] = 11, [T_Aggref] = 12,
+	[T_WindowFunc] = 13, [T_SubLink] = 14, [T_RangeTblRef] = 15, [T_JoinExpr] = 16,
+	[T_Query] = 17, [T_RowExpr] = 18, [T_TargetEntry] = 19, [T_RestrictInfo] = 20,
+	[T_SubPlan] = 21, [T_AlternativeSubPlan] = 22, [T_GroupingFunc] = 23, [T_PlaceHolderVar] = 24,
+	[T_RangeTblEntry] = 25, [T_RowCompareExpr] = 26, [T_MinMaxExpr] = 27, [T_DistinctExpr] = 28,
+	[T_NullIfExpr] = 29, [T_CoerceViaIO] = 30, [T_JsonExpr] = 31, [T_CoerceToDomain] = 32,
+	[T_CurrentOfExpr] = 33, [T_NextValueExpr] = 34, [T_IntList] = 35, [T_OidList] = 36,
+	[T_XidList] = 37, [T_List] = 38, [T_SQLValueFunction] = 39, [T_String] = 40,
+	[T_SetOperationStmt] = 41, [T_RelabelType] = 42, [T_PartitionPruneInfo] = 43, [T_PartitionedRelPruneInfo] = 44,
+	[T_PartitionPruneStepOp] = 45, [T_PartitionPruneStepCombine] = 46, [T_Bitmapset] = 47, [T_Integer] = 48,
+	[T_Float] = 49, [T_Boolean] = 50, [T_BitString] = 51, [T_FieldSelect] = 52,
+	[T_ArrayExpr] = 53, [T_SubscriptingRef] = 54, [T_JsonConstructorExpr] = 55, [T_JsonIsPredicate] = 56,
+	[T_XmlExpr] = 57, [T_TableFunc] = 58, [T_FromExpr] = 59, [T_CaseTestExpr] = 60,
+	[T_IndexPath] = 61, [T_BitmapHeapPath] = 62, [T_SubqueryScanPath] = 63, [T_ProjectionPath] = 64,
+	[T_SortPath] = 65, [T_IncrementalSortPath] = 66, [T_GroupPath] = 67, [T_AggPath] = 68,
+	[T_UniquePath] = 69, [T_LimitPath] = 70, [T_MaterialPath] = 71, [T_MemoizePath] = 72,
+	[T_NestPath] = 73, [T_HashPath] = 74, [T_MergePath] = 75, [T_CustomPath] = 76,
+	[T_SeqScan] = 77, [T_IndexScan] = 78, [T_IndexOnlyScan] = 79, [T_BitmapHeapScan] = 80,
+	[T_SubqueryScan] = 81, [T_Agg] = 82, [T_Unique] = 83, [T_Sort] = 84,
+	[T_Material] = 85, [T_Limit] = 86, [T_Hash] = 87, [T_Append] = 88,
+	[T_HashJoin] = 89, [T_MergeJoin] = 90, [T_NestLoop] = 91, [T_CaseWhen] = 92,
+};
+extern const uint8 *const sift_pg_tag_codes;
+extern const size_t sift_pg_tag_count;
+const uint8 *const sift_pg_tag_codes = pg_tag_codes;
+const size_t sift_pg_tag_count = lengthof(pg_tag_codes);
+extern int sift_pg_node_tag_code(const Node *n);
+int sift_pg_node_tag_code(const Node *n) {
+	unsigned int tag;
+	if (n == NULL)
+		return 0;
+	tag = nodeTag(n);
+	return tag < lengthof(pg_tag_codes) && pg_tag_codes[tag] ? pg_tag_codes[tag] : 99;
+}

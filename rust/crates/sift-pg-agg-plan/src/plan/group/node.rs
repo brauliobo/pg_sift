@@ -40,6 +40,7 @@ use crate::plan::spill::ht_pg::{
 use crate::plan::consts::SIFT_AMEM_DIST_ID as SIFT_AMEM_DIST;
 use crate::plan::consts::SIFT_AMEM_GROUP_ID as SIFT_AMEM_GROUP;
 use sift_pg_agg_exec::abi::vec::SIFT_HT_NO_EXT;
+use sift_pg_agg_exec::generic::eval::CAggGen;
 
 /// `SiftRadixShape.merge` callback invoked from C (`agg_exec_pg_core_a.c`).
 #[unsafe(no_mangle)]
@@ -108,20 +109,21 @@ pub fn grp_host(op: u32, a: &mut CGrpArgs) -> Result<(), SiftError> {
             ca_op(34, &mut ca)
         }
         6 => {
-            // Read `ga->hll_vec`, `ga->col[ga->arg[0].col].vec` via op 31; if hll_vec call Rust directly.
-            let mut ga = CoreAArgs::default();
-            ga.w[0] = 8;
-            ga.s[0] = 0;
-            ga.s[1] = a.i32_a;
-            ga.p[0] = unsafe { (*g_ptr).r#gen };
-            crate::plan::node::ca_op(31, &mut ga)?;
-            if ga.b[0] {
+            // SAFETY: The generic fold selects an initialized aggregate of this group.
+            let ga = unsafe {
+                *(*(*g_ptr).r#gen.cast::<CAggGen>())
+                    .agg
+                    .add(a.i32_a as usize)
+            };
+            // SAFETY: The vectorized aggregate has a single argument naming a live input column.
+            if unsafe { (*ga).hll_vec } {
                 let av = a.ptr_b.cast::<*const CSiftVec>();
-                // SAFETY: `av` covers `ga.s[1]`.
-                let vec = unsafe { *av.add(ga.s[1] as usize) };
+                // SAFETY: The vector index comes from the group's initialized column mapping.
                 unsafe {
+                    let col = (*(*ga).arg).col as usize;
+                    let vec = *av.add((*ga).col[col].vec as usize);
                     sift_approx_fold_vec_plain(
-                        ga.p[1],
+                        ga.cast(),
                         a.ptr_a.cast(),
                         vec,
                         a.ptr_c.cast::<u64>(),

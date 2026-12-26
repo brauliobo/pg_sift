@@ -932,7 +932,7 @@ sift_ap_op(uint32 op, SiftApArgs *a, SiftErrBuf *err)
 {
 	SiftStatus	st = SIFT_STATUS_OK;
 
-	if (op == 4 && ((a->u[0] >= 1 && a->u[0] <= 3) || a->u[0] == 15 || a->u[0] == 39))
+	if (op == 4 && ((a->u[0] >= 1 && a->u[0] <= 3) || a->u[0] == 15 || a->u[0] == 39 || a->u[0] == 41 || a->u[0] == 50))
 	{
 		ap_ast_op(a);
 		return st;

@@ -96,6 +96,81 @@ pub(crate) mod read {
         (@value $value:expr, cast_unsigned) => { u64::from($value.cast_unsigned()) };
     }
     fields! {
+        query_group_clause => pg_query_group_clause;
+        query_grouping_sets => pg_query_grouping_sets;
+        query_distinct_clause => pg_query_distinct_clause;
+        query_sort_clause => pg_query_sort_clause;
+        query_cte_list => pg_query_cte_list;
+        query_window_clause => pg_query_window_clause;
+        query_rteperminfos => pg_query_rteperminfos;
+        query_row_marks => pg_query_row_marks;
+        query_having_qual => pg_query_having_qual;
+        query_set_operations => pg_query_set_operations;
+        query_limit_count => pg_query_limit_count;
+        query_limit_offset => pg_query_limit_offset;
+        query_has_aggs => pg_query_has_aggs;
+        query_has_sub_links => pg_query_has_sub_links;
+        query_has_window_funcs => pg_query_has_window_funcs;
+        query_has_target_srfs => pg_query_has_target_srfs;
+        query_has_distinct_on => pg_query_has_distinct_on;
+        query_has_modifying_cte => pg_query_has_modifying_cte;
+        query_has_row_security => pg_query_has_row_security;
+        query_group_distinct => pg_query_group_distinct;
+        query_can_set_tag => pg_query_can_set_tag;
+        query_jointree => pg_query_jointree;
+        query_command_type => pg_query_command_type;
+        query_limit_option => pg_query_limit_option;
+        query_query_source => pg_query_query_source;
+        query_stmt_location => pg_query_stmt_location;
+        query_stmt_len => pg_query_stmt_len;
+        rte_inh => pg_rte_inh;
+        rte_lateral => pg_rte_lateral;
+        rte_security_barrier => pg_rte_security_barrier;
+        rte_self_reference => pg_rte_self_reference;
+        rte_in_from_cl => pg_rte_in_from_cl;
+        rte_funcordinality => pg_rte_funcordinality;
+        rte_security_quals => pg_rte_security_quals;
+        rte_functions => pg_rte_functions;
+        rte_values_lists => pg_rte_values_lists;
+        rte_coltypes => pg_rte_coltypes;
+        rte_coltypmods => pg_rte_coltypmods;
+        rte_colcollations => pg_rte_colcollations;
+        rte_joinleftcols => pg_rte_joinleftcols;
+        rte_relkind => pg_rte_relkind;
+        rte_tablesample => pg_rte_tablesample;
+        rte_alias => pg_rte_alias;
+        rte_eref => pg_rte_eref;
+        rte_subquery => pg_rte_subquery_ptr;
+        rte_perminfoindex => pg_rte_perminfoindex;
+        rte_jointype => pg_rte_jointype;
+        rte_joinmergedcols => pg_rte_joinmergedcols;
+        agg_argtypes => pg_agg_argtypes;
+        agg_distinct => pg_agg_distinct;
+        agg_order => pg_agg_order;
+        agg_directargs => pg_agg_directargs;
+        agg_levelsup => pg_agg_levelsup;
+        agg_kind => pg_agg_kind;
+        agg_star => pg_agg_star;
+        agg_variadic => pg_agg_variadic;
+        agg_location => pg_agg_location;
+        agg_no => pg_agg_no;
+        relopt_baserestrictinfo => pg_relopt_baserestrictinfo;
+        relopt_indexlist => pg_relopt_indexlist;
+        relopt_joininfo => pg_relopt_joininfo;
+        relopt_pathlist => pg_relopt_pathlist;
+        relopt_relids => pg_relopt_relids;
+        relopt_notnullattnums => pg_relopt_notnullattnums;
+        relopt_lateral_relids => pg_relopt_lateral_relids;
+        relopt_top_parent_relids => pg_relopt_top_parent_relids;
+        relopt_reloptkind => pg_relopt_reloptkind;
+        relopt_rtekind => pg_relopt_rtekind;
+        relopt_max_attr => pg_relopt_max_attr;
+        relopt_cheapest_total_path => pg_relopt_cheapest_total_path;
+        relopt_reltarget => pg_relopt_reltarget;
+        relopt_reltablespace => pg_relopt_reltablespace;
+        relopt_pages => pg_relopt_pages;
+        relopt_tuples => pg_relopt_tuples, to_bits;
+        func_retset => pg_func_retset;
         var_nosyn => pg_var_nosyn;
         const_typmod => pg_const_typmod;
         const_collid => pg_const_collid;
@@ -174,7 +249,7 @@ pub fn fd_addr(p: *mut c_void, id: u16) -> *mut c_void {
 
 #[inline]
 pub fn fd_batch<const N: usize>(p: *const c_void, ids: [u16; N]) -> [u64; N] {
-    ids.map(|id| fd_get(p, id))
+    core::array::from_fn(|i| fd_get(p, ids[i]))
 }
 
 #[inline]
@@ -224,14 +299,21 @@ pub fn list_q(sub: u64, l: *const c_void, idx: i64, p1: *mut c_void, u1: u64) ->
     match sub {
         0 => return list_length(l),
         1 => return list_ptr(l, idx),
-        2 | 3 => {
-            // SAFETY: sub selects the matching integer or Oid list cell.
+        2..=5 => {
+            // SAFETY: The selector identifies the active union field. Only set_nth writes it.
             unsafe {
                 let cell = pg::pg_list_nth_cell(l.cast(), idx as usize).expect("valid list index");
-                return if sub == 2 {
-                    pg::pg_cell_int(cell) as u64
-                } else {
-                    u64::from(pg::pg_cell_oid(cell))
+                let ptr = cell
+                    .byte_add(pg::pg_layout().cell_ptr)
+                    .cast::<*mut c_void>();
+                return match sub {
+                    2 => pg::pg_cell_int(cell) as u64,
+                    3 => u64::from(pg::pg_cell_oid(cell)),
+                    4 => {
+                        ptr.write(p1);
+                        0
+                    }
+                    _ => ptr as u64,
                 };
             }
         }
@@ -388,4 +470,11 @@ pub fn struct_size(id: u64) -> u64 {
     let mut a = SiftApArgs::default();
     a.u[0] = id;
     ap_q(12, &mut a)
+}
+
+#[inline]
+pub(crate) fn slot_has_row(slot: *const c_void) -> bool {
+    // SAFETY: A non-null executor result is a live TupleTableSlot.
+    !slot.is_null()
+        && unsafe { pg::pg_slot_flags(slot.cast()) } & pg::pg_layout().tts_flag_empty as u16 == 0
 }
