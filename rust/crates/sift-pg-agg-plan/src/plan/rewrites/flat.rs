@@ -19,8 +19,6 @@ use sift_plan_ir::flat_rewrite_driver::{
 };
 use sift_plan_ir::pg_ast::{PgAstRead, PgPtr};
 
-use crate::ile::keys_src::sift_agg_rel_scannable;
-use crate::ile::safety_pred::agg_node_may_raise;
 use crate::ile::unique_key::sift_agg_unique_key;
 use crate::plan::abi::rewrite::{
     CSiftAggKey, QTW_DONT_COPY_QUERY, QTW_IGNORE_CTE_SUBQUERIES, RELKIND_RELATION, TAG_AGGREF,
@@ -486,7 +484,9 @@ fn wrap_lateral_mut(
 
 impl FlatRewriteHost for PlIrHost {
     fn node_may_raise(&mut self, n: PgPtr) -> Result<bool, SiftError> {
-        Ok(try_fn(0, agg_node_may_raise as *mut c_void, &[ptr_u(n)])?[0] != 0)
+        Ok(crate::ile::safety_pred::node_may_raise_impl(
+            ptr_u(n) as *mut _
+        )?)
     }
 
     fn contain_vars_lvl1(&mut self, n: PgPtr) -> Result<bool, SiftError> {
@@ -577,12 +577,7 @@ impl FlatRewriteHost for PlIrHost {
     }
 
     fn rel_scannable(&mut self, relid: u32) -> Result<bool, SiftError> {
-        Ok(try_fn(
-            5,
-            sift_agg_rel_scannable as *mut c_void,
-            &[u64::from(relid)],
-        )?[0]
-            != 0)
+        Ok(crate::ile::keys_src::rel_scannable_impl(relid)?)
     }
 
     fn unique_lookup_ok(&mut self, s: PgPtr, eqs: PgPtr) -> Result<bool, SiftError> {

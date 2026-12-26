@@ -22,22 +22,21 @@ use crate::plan::cte::leaf::{
     F_DATE_MI_INTERVAL, F_DATE_TIMESTAMP, F_DATE_TIMESTAMPTZ, F_DATE_TRUNC_TEXT_TIMESTAMP,
     F_DATE_TRUNC_TEXT_TIMESTAMPTZ, F_GENERATE_SERIES_TIMESTAMP_TIMESTAMP_INTERVAL,
     F_GENERATE_SERIES_TIMESTAMPTZ_TIMESTAMPTZ_INTERVAL, F_TIMESTAMP_DATE, F_TIMESTAMPTZ_DATE,
-    FD_CONST_TYPE, FD_FE_ARGS, FD_FE_COLLID, FD_FE_FUNCID, FD_FE_INCOLLID, FD_FE_RETTYPE,
-    FD_FE_VARIADIC, FD_OP_ARGS, FD_OP_NO, FD_Q_RTABLE, FD_RELABEL_ARG, FD_RTE_FUNCORD,
-    FD_RTE_FUNCS, FD_RTE_KIND, FD_RTE_SEC_QUALS, FD_RTE_SUBQUERY, FD_RTE_VALUES, FD_RTF_COLCNT,
-    FD_RTF_COLCOLLS, FD_RTF_COLNAMES, FD_RTF_COLTYPES, FD_RTF_COLTYPMODS, FD_RTF_EXPR,
-    FD_RTF_PARAMS, FD_SL_SUBSELECT, FD_SL_TESTEXPR, FD_SL_TYPE, FD_TE_EXPR, FD_TE_RESJUNK,
-    FD_VAR_ATTNO, FD_VAR_LVLSUP, FD_VAR_NO, FD_VAR_NULLING, NK_AGGREF, NK_CONST, NK_FUNC, NK_GF,
-    NK_NULLTEST, NK_OP, NK_PARAM, NK_PHV, NK_QUERY, NK_RELABEL, NK_SUBLINK, NK_VAR, NK_WINFUNC,
-    PG_RTE_FUNCTION, PG_SL_EXISTS, cstr_u64, fd_get, fd_set, leaf, node_tags, p_bms_empty,
-    p_bms_free, p_lappend, p_list_free, p_list_len, p_list_nth, p_list_vec, p_ptrs_to_list, pred,
-    void_op,
+    FD_FE_ARGS, FD_FE_COLLID, FD_FE_INCOLLID, FD_FE_RETTYPE, FD_FE_VARIADIC, FD_OP_ARGS,
+    FD_RELABEL_ARG, FD_RTE_FUNCORD, FD_RTE_FUNCS, FD_RTE_SEC_QUALS, FD_RTE_SUBQUERY, FD_RTE_VALUES,
+    FD_RTF_COLCNT, FD_RTF_COLCOLLS, FD_RTF_COLNAMES, FD_RTF_COLTYPES, FD_RTF_COLTYPMODS,
+    FD_RTF_EXPR, FD_RTF_PARAMS, FD_SL_SUBSELECT, FD_SL_TESTEXPR, FD_SL_TYPE, FD_VAR_LVLSUP,
+    NK_AGGREF, NK_CONST, NK_FUNC, NK_GF, NK_NULLTEST, NK_OP, NK_PARAM, NK_PHV, NK_QUERY,
+    NK_RELABEL, NK_SUBLINK, NK_VAR, NK_WINFUNC, PG_RTE_FUNCTION, PG_SL_EXISTS, cstr_u64, fd_get,
+    fd_set, leaf, node_tags, p_bms_empty, p_bms_free, p_lappend, p_list_free, p_list_len,
+    p_list_nth, p_list_vec, p_ptrs_to_list, pred, void_op,
 };
 use crate::plan::cte::left::run_quals_ec_safe_seen_rs;
 use crate::plan::cte::tree::{
     WalkCtrl, fold_values_expr, make_int_const, mutate_expr, no_sql_func, remap_reader_expr,
     series_subst_mutator, unwrap_relabel, walk_expr,
 };
+use crate::plan::host::client::read;
 
 pub fn trunc_unit_year_or_finer_rs(n: u64) -> Result<bool, SiftError> {
     if n == 0 || node_tags(n).1 != NK_CONST {
@@ -58,10 +57,10 @@ impl CtePropsSeriesHost for PgCteHost {
         if !ok || fe.is_null() || node_tags(fe.0).1 != NK_FUNC {
             return Ok(None);
         }
-        let fid = fd_get(fe.0, FD_FE_FUNCID) as u32;
+        let fid = read::func_id(fe.0) as u32;
         let info = leaf(12, &[0, u64::from(fid), 1])?;
         let gs = (info[0] & 8) != 0 && info[2] != 0;
-        let args = fd_get(fe.0, FD_FE_ARGS);
+        let args = read::func_args(fe.0);
         let na = p_list_len(args);
         if !gs || (na != 2 && na != 3) {
             return Ok(None);
@@ -159,8 +158,8 @@ impl CtePropsSeriesHost for PgCteHost {
         if p == 0 || node_tags(p).1 != NK_FUNC {
             return Ok(DateTruncArg::default());
         }
-        let fid = fd_get(p, FD_FE_FUNCID) as u32;
-        let args = fd_get(p, FD_FE_ARGS);
+        let fid = read::func_id(p) as u32;
+        let args = read::func_args(p);
         if (fid != F_DATE_TRUNC_TEXT_TIMESTAMP && fid != F_DATE_TRUNC_TEXT_TIMESTAMPTZ)
             || p_list_len(args) != 2
             || !trunc_unit_year_or_finer_rs(p_list_nth(args, 0))?
@@ -171,8 +170,8 @@ impl CtePropsSeriesHost for PgCteHost {
         if node_tags(a1).1 != NK_FUNC {
             return Ok(DateTruncArg::default());
         }
-        let cfid = fd_get(a1, FD_FE_FUNCID) as u32;
-        let cargs = fd_get(a1, FD_FE_ARGS);
+        let cfid = read::func_id(a1) as u32;
+        let cargs = read::func_args(a1);
         if (cfid != F_TIMESTAMP_DATE && cfid != F_TIMESTAMPTZ_DATE) || p_list_len(cargs) != 1 {
             return Ok(DateTruncArg::default());
         }
@@ -266,8 +265,8 @@ impl CtePropsHost for PgCteHost {
 
     fn unwrap_series_tracked_col(&self, tlist: PgPtr, att: i16) -> PgPtr {
         let te = pred(105, tlist.0, att as i64 as u64, 0).unwrap_or(0);
-        let mut ex = if te != 0 && fd_get(te, FD_TE_RESJUNK) == 0 {
-            fd_get(te, FD_TE_EXPR)
+        let mut ex = if te != 0 && read::tle_resjunk(te) == 0 {
+            read::tle_expr(te)
         } else {
             0
         };
@@ -279,8 +278,8 @@ impl CtePropsHost for PgCteHost {
             if k == NK_RELABEL {
                 ex = fd_get(ex, FD_RELABEL_ARG);
             } else if k == NK_FUNC {
-                let args = fd_get(ex, FD_FE_ARGS);
-                let fid = fd_get(ex, FD_FE_FUNCID) as u32;
+                let args = read::func_args(ex);
+                let fid = read::func_id(ex) as u32;
                 if p_list_len(args) == 1
                     && matches!(
                         fid,
@@ -337,9 +336,9 @@ impl CtePropsHost for PgCteHost {
             out.child = PgPtr(fd_get(p, FD_RELABEL_ARG));
         } else if k == NK_FUNC || k == NK_OP {
             let fid = if k == NK_FUNC {
-                fd_get(p, FD_FE_FUNCID) as u32
+                read::func_id(p) as u32
             } else {
-                pred(62, fd_get(p, FD_OP_NO), 0, 0)? as u32
+                pred(62, read::op_no(p), 0, 0)? as u32
             };
             let args = fd_get(p, if k == NK_FUNC { FD_FE_ARGS } else { FD_OP_ARGS });
             let na = p_list_len(args);
@@ -357,7 +356,7 @@ impl CtePropsHost for PgCteHost {
             {
                 let iv_first = fid == F_INTERVAL_PL_DATE;
                 let iv = p_list_nth(args, if iv_first { 0 } else { 1 });
-                if node_tags(iv).1 == NK_CONST && fd_get(iv, FD_CONST_TYPE) as u32 == INTERVALOID {
+                if node_tags(iv).1 == NK_CONST && read::const_type(iv) as u32 == INTERVALOID {
                     out.child = PgPtr(p_list_nth(args, if iv_first { 1 } else { 0 }));
                     out.kind = 4;
                     let ci = leaf(10, &[iv, 0])?;
@@ -382,7 +381,7 @@ impl CtePropsHost for PgCteHost {
     }
 
     fn tle_expr(&self, te: PgPtr) -> PgPtr {
-        PgPtr(fd_get(te.0, FD_TE_EXPR))
+        PgPtr(read::tle_expr(te.0))
     }
 
     fn exists_sublink_query(&self, c: PgPtr) -> PgPtr {
@@ -436,23 +435,23 @@ impl CtePropsHost for PgCteHost {
             }
             let (_, k, _) = node_tags(n);
             if k == NK_VAR {
-                if fd_get(n, FD_VAR_LVLSUP) != 0 || fd_get(n, FD_VAR_NO) as u32 != cur_rti {
+                if read::var_levelsup(n) != 0 || read::var_no(n) as u32 != cur_rti {
                     let outer = pred(63, n, 0, 0)?;
-                    fd_set(outer, FD_VAR_LVLSUP, fd_get(outer, FD_VAR_LVLSUP) + 1)?;
+                    fd_set(outer, FD_VAR_LVLSUP, read::var_levelsup(outer) + 1)?;
                     other = true;
                     return Ok(Some(outer));
                 }
-                let att = fd_get(n, FD_VAR_ATTNO) as i32;
+                let att = read::var_attno(n) as i32;
                 let te = if att > 0 {
                     pred(105, sub_tlist.0, att as u64, 0)?
                 } else {
                     0
                 };
-                if te == 0 || fd_get(te, FD_TE_RESJUNK) != 0 {
+                if te == 0 || read::tle_resjunk(te) != 0 {
                     ok = false;
                     return Ok(Some(0));
                 }
-                let e = unwrap_relabel(fd_get(te, FD_TE_EXPR));
+                let e = unwrap_relabel(read::tle_expr(te));
                 return Ok(Some(pred(63, e, 0, 0)?));
             }
             if matches!(k, NK_PARAM | NK_SUBLINK | NK_QUERY) {
@@ -484,8 +483,8 @@ impl CtePropsHost for PgCteHost {
         let (fr, rr) = (fn_rte.0, er.0);
         if fr == 0
             || rr == 0
-            || fd_get(fr, FD_RTE_KIND) != PG_RTE_FUNCTION
-            || fd_get(rr, FD_RTE_KIND) != PG_RTE_FUNCTION
+            || read::rte_kind(fr) != PG_RTE_FUNCTION
+            || read::rte_kind(rr) != PG_RTE_FUNCTION
             || fd_get(fr, FD_RTE_SEC_QUALS) != 0
             || fd_get(rr, FD_RTE_SEC_QUALS) != 0
             || fd_get(fr, FD_RTE_FUNCORD) != fd_get(rr, FD_RTE_FUNCORD)
@@ -530,7 +529,7 @@ impl CtePropsHost for PgCteHost {
         {
             return Ok(false);
         }
-        if fd_get(rd_fn, FD_FE_FUNCID) != fd_get(er_fn, FD_FE_FUNCID)
+        if read::func_id(rd_fn) != read::func_id(er_fn)
             || fd_get(rd_fn, FD_FE_RETTYPE) != fd_get(er_fn, FD_FE_RETTYPE)
             || fd_get(rd_fn, FD_FE_COLLID) != fd_get(er_fn, FD_FE_COLLID)
             || fd_get(rd_fn, FD_FE_INCOLLID) != fd_get(er_fn, FD_FE_INCOLLID)
@@ -538,13 +537,8 @@ impl CtePropsHost for PgCteHost {
         {
             return Ok(false);
         }
-        let Some(rem) = remap_reader_expr(
-            fd_get(rd_fn, FD_FE_ARGS),
-            body.0,
-            reader_varno,
-            depth,
-            false,
-        )?
+        let Some(rem) =
+            remap_reader_expr(read::func_args(rd_fn), body.0, reader_varno, depth, false)?
         else {
             return Ok(false);
         };
@@ -558,13 +552,13 @@ impl CtePropsHost for PgCteHost {
         if !args_match {
             return Ok(false);
         }
-        let er_args_raw = fd_get(er_fn, FD_FE_ARGS);
+        let er_args_raw = read::func_args(er_fn);
         let bad_ev = walk_expr(er_args_raw, true, &mut |n| {
             let (_, k, _) = node_tags(n);
             if k == NK_VAR {
-                let bad = (fd_get(n, FD_VAR_LVLSUP) as i32) != er_depth
-                    || (fd_get(n, FD_VAR_ATTNO) as i32) <= 0
-                    || !p_bms_empty(fd_get(n, FD_VAR_NULLING));
+                let bad = (read::var_levelsup(n) as i32) != er_depth
+                    || (read::var_attno(n) as i32) <= 0
+                    || !p_bms_empty(read::var_nulling(n));
                 return Ok(if bad { WalkCtrl::Stop } else { WalkCtrl::Skip });
             }
             if matches!(
@@ -598,12 +592,12 @@ impl CtePropsHost for PgCteHost {
         let chk_sq = pred(63, sq.0, 0, 0)?;
         let mut cq = chk_sq;
         for &rti in &path_rtis[..path_rtis.len().saturating_sub(1)] {
-            let rte = p_list_nth(fd_get(cq, FD_Q_RTABLE), (rti as usize).saturating_sub(1));
+            let rte = p_list_nth(read::query_rtable(cq), (rti as usize).saturating_sub(1));
             cq = fd_get(rte, FD_RTE_SUBQUERY);
         }
         if let Some(&last_rti) = path_rtis.last() {
             let rte = p_list_nth(
-                fd_get(cq, FD_Q_RTABLE),
+                read::query_rtable(cq),
                 (last_rti as usize).saturating_sub(1),
             );
             fd_set(rte, FD_RTE_FUNCS, 0)?;

@@ -21,8 +21,7 @@ use sift_pg_base::abi::sift_types::SiftColDef;
 
 use crate::hooks::{sift_store_table_operand_exact, xtime_bound};
 use crate::ile::periodic_text::{sift_agg_text_clause, sift_agg_text_match};
-use crate::ile::safety::agg_planned_qual_may_raise;
-use crate::ile::safety_pred::{agg_node_has_extern_param, agg_node_has_param, initplan_ok};
+use crate::ile::safety_pred::initplan_ok;
 use crate::plan::abi::rewrite::{
     BOOLEAN_EQUAL_OP, CAggPlan, COL_STRAT_LIKE, COL_STRAT_NOT_LIKE, DATEVAL_NOBEGIN, DT_NOBEGIN,
     PVC_RECURSE_PLACEHOLDERS, RELOPT_BASEREL, SIFT_AGG_BQ_RELID, SIFT_AGG_JHELD_VATT, SIFT_BQ_HEAP,
@@ -38,10 +37,6 @@ use crate::plan::bridge::pg_ops::{
 use crate::plan::bridge::rewrite_host::{p2u, try_fn, u2p};
 use crate::plan::bridge::shells_spill::sift_agg_unnest_length_vars;
 use crate::plan::consts::{AGG_REFUSE_WHERE, INDEX_VAR};
-use crate::plan::cte::exports::{
-    sift_agg_doc_nulls_as_presence, sift_agg_plan_column, sift_agg_plan_expr_column,
-    sift_agg_plan_json_test, sift_agg_plan_opfamily, sift_agg_plan_unnest_keys,
-};
 use crate::plan::fuse::show::sift_agg_json_length_qual;
 use crate::plan::host::rewrite::node_get;
 use crate::plan::host::rewrite::node_set::node_set;
@@ -71,7 +66,7 @@ fn stable_op_rs(n: u64) -> Result<bool, SiftError> {
         && pg_try(55, &[n, 0, 0])?[0] == 0
         && pg_try(55, &[n, 8, 0])?[0] == 0
         && pg_try(55, &[n, 6, 0])?[0] == 0
-        && try_fn(0, agg_node_has_extern_param as *mut c_void, &[n])?[0] == 0)
+        && !crate::ile::safety_pred::node_has_extern_param_impl(n as *mut _)?)
 }
 
 pub fn idx_var_rs(e: u64, col: i32) -> Result<u64, SiftError> {
@@ -252,7 +247,7 @@ pub fn ql_ext_dispatch(
     match op {
         900 => {
             if c == 1 {
-                out[0] = try_fn(61, sift_agg_plan_opfamily as *mut c_void, &[a, b])?[0];
+                out[0] = u64::from(crate::plan::cte::cols_api::plan_opfamily_rs(a, b as i32));
             } else {
                 // SAFETY: `p_ptr` is a valid `CAggPlan`.
                 let ap = unsafe { &*p_ptr };
@@ -297,21 +292,11 @@ pub fn ql_ext_dispatch(
             let mut col = zero_col();
             // SAFETY: `p_ptr` is valid.
             let inf = unsafe { (*p_ptr).in_filter };
-            let ok = (try_fn(
-                4,
-                sift_agg_plan_column as *mut c_void,
-                &[a, b, u64::from(c != 0), p2u(&raw mut col)],
-            )?[0]
-                != 0
+            let ok = (crate::plan::cte::cols_api::plan_column_rs(a, b, c != 0, p2u(&raw mut col))?
                 && (col.jmember == 0 || inf))
                 || (inf
                     && expr_type_mod_coll(b)?.0 == BOOLOID
-                    && try_fn(
-                        3,
-                        sift_agg_plan_expr_column as *mut c_void,
-                        &[a, b, p2u(&raw mut col)],
-                    )?[0]
-                        != 0);
+                    && crate::plan::cte::cols_api::plan_expr_column_rs(a, b, p2u(&raw mut col))?);
             out[0] = u64::from(ok);
             out[1] = u64::from(col.attno as u32) | (u64::from(col.typid) << 32);
             out[2] = u64::from(col.scale as u32) | (u64::from(col.jleaf as u32) << 32);
@@ -467,12 +452,12 @@ pub fn ql_ext_dispatch(
                     )?;
                     let mut col = zero_col();
                     if !ap.in_filter
-                        || try_fn(
-                            4,
-                            sift_agg_plan_column as *mut c_void,
-                            &[a, pr, 0, p2u(&raw mut col)],
-                        )?[0]
-                            != 0
+                        || crate::plan::cte::cols_api::plan_column_rs(
+                            a,
+                            pr,
+                            false,
+                            p2u(&raw mut col),
+                        )?
                     {
                         let arg = if ap.in_filter {
                             idx_var_rs(pr, att - 1)?
@@ -513,7 +498,11 @@ pub fn ql_ext_dispatch(
         }
         911 => {
             if c == 2 {
-                out[0] = try_fn(1, agg_planned_qual_may_raise as *mut c_void, &[a, b])?[0];
+                out[0] = u64::from(crate::ile::safety_pred::planned_expr_may_raise_after_impl(
+                    a as *mut _,
+                    b as *mut _,
+                    core::ptr::null_mut(),
+                )?);
             } else {
                 let ri = node_get(44, a, 0);
                 out[0] = if c == 0 { ri[0] } else { ri[1] & 1 };
@@ -555,7 +544,13 @@ pub fn ql_ext_dispatch(
             ap.spec.vqual_ordered = false;
             ap.spec.vqual_prune_n = 0;
             ap.batch_quals = ptr::null_mut();
-            if gt && try_fn(1, agg_planned_qual_may_raise as *mut c_void, &[root, cl])?[0] != 0 {
+            if gt
+                && crate::ile::safety_pred::planned_expr_may_raise_after_impl(
+                    root as *mut _,
+                    cl as *mut _,
+                    core::ptr::null_mut(),
+                )?
+            {
                 ap.why = AGG_REFUSE_WHERE;
             } else {
                 let ord = try_fn(22, sift_agg_quals_in_order as *mut c_void, &[root, r0[3]])?[0];
@@ -644,12 +639,11 @@ pub fn ql_ext_dispatch(
                 let rf = node_get(44, b, 0);
                 let pc = (rf[1] & 1) != 0;
                 let rs = !pc
-                    && try_fn(
-                        1,
-                        agg_planned_qual_may_raise as *mut c_void,
-                        &[p2u(ap.root), rf[0]],
-                    )?[0]
-                        != 0;
+                    && crate::ile::safety_pred::planned_expr_may_raise_after_impl(
+                        ap.root,
+                        rf[0] as *mut _,
+                        core::ptr::null_mut(),
+                    )?;
                 let ct = tag_of(rf[0]);
                 let ar = if ct == TAG_OP_EXPR {
                     node_get(14, rf[0], 0)[3]
@@ -774,13 +768,13 @@ pub fn ql_ext_dispatch(
                     let hd = ap.is_table
                         && is_u
                         && pg_try(55, &[b, 8, 0])?[0] == 0
-                        && try_fn(0, agg_node_has_param as *mut c_void, &[b])?[0] == 0;
+                        && !crate::ile::safety_pred::has_any_param_impl(b as *mut _)?;
                     let tjson =
                         !ap.ops.is_null() && ((node_get(54, p2u(ap.ops), 1)[0] >> 2) & 1) != 0;
                     let skip = c == 4
                         || hd
                         || (ap.is_table && !tjson)
-                        || try_fn(0, sift_agg_plan_unnest_keys as *mut c_void, &[a])?[0] != 0;
+                        || crate::plan::cte::cols::plan_unnest_keys_rs(a)?;
                     if !skip {
                         let rel = plan_rel_impl(p_ptr)?;
                         out[0] = try_fn(
@@ -813,7 +807,9 @@ pub fn ql_ext_dispatch(
                     )?[0];
                     out[0] = ts;
                     if ts == 0 {
-                        out[1] = try_fn(24, sift_agg_plan_json_test as *mut c_void, &[a, b, 1])?[0];
+                        out[1] = crate::plan::cte::cols_api::plan_json_vars_or_test_rs(
+                            a, b, true, true,
+                        )?;
                     }
                 }
                 11 => ap.spec.indexqual = u2p(list_concat(p2u(ap.spec.indexqual), b)?),
@@ -826,8 +822,8 @@ pub fn ql_ext_dispatch(
             let ap = unsafe { &mut *p_ptr };
             if ap.batch_ok {
                 let rows = f64::from_bits(node_get(48, p2u(ap.rel), 3)[1]).max(1.0);
-                let jt = try_fn(24, sift_agg_plan_json_test as *mut c_void, &[a, b, 1])?[0];
-                let dn = try_fn(22, sift_agg_doc_nulls_as_presence as *mut c_void, &[a, jt])?[0];
+                let jt = crate::plan::cte::cols_api::plan_json_vars_or_test_rs(a, b, true, true)?;
+                let dn = crate::plan::cte::cols_api::doc_nulls_as_presence_rs(a, jt)?;
                 let ul = try_fn(22, sift_agg_unnest_length_vars as *mut c_void, &[a, dn])?[0];
                 let cl = chosen_alts_mut(ul, rows)?;
                 let relid = node_get(48, p2u(ap.rel), 0)[0] & 0xFFFF;
@@ -854,8 +850,7 @@ pub fn ql_ext_dispatch(
                             } else {
                                 0
                             };
-                            let uk =
-                                try_fn(0, sift_agg_plan_unnest_keys as *mut c_void, &[a])?[0] != 0;
+                            let uk = crate::plan::cte::cols::plan_unnest_keys_rs(a)?;
                             let ln = if uk {
                                 0
                             } else {

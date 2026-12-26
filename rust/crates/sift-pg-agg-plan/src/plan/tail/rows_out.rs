@@ -33,7 +33,6 @@ use crate::plan::bridge::pg_ops::{
 use crate::plan::bridge::pt_bridge::PtRestHost;
 use crate::plan::bridge::rewrite_host::{p2u, try_fn, u2p};
 use crate::plan::consts::SAGG_OUT_KEY;
-use crate::plan::cte::exports::sift_agg_read_of;
 use crate::plan::host::rewrite::node_get;
 use crate::plan::host::rewrite::node_set::node_set;
 use crate::plan::host::rewrite::throwing::pg_try;
@@ -443,13 +442,7 @@ fn fact_present_expr(p: *mut CAggPlan, oj: u32) -> Result<u64, SiftError> {
                 )?;
                 node_set(19, v, 0, bms_make_singleton(oj as i32)?, 0);
                 let mut col = zero_col();
-                if try_fn(
-                    4,
-                    sift_agg_read_of as *mut c_void,
-                    &[p2u(p), v, 1, p2u(&raw mut col)],
-                )?[0]
-                    != 0
-                {
+                if crate::plan::cte::cols_api::read_of_rs(p2u(p), v, true, p2u(&raw mut col))? {
                     return Ok(v);
                 }
             }

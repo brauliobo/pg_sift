@@ -11,6 +11,7 @@ use sift_abi::pg::{
 use sift_host::SiftError;
 use sift_planner::plan_rewrites::dispatch_entry;
 
+use crate::plan::host::client::read;
 use crate::plan::rewrites::planner::remap_parent_schema_rs;
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
 
@@ -21,9 +22,8 @@ use crate::plan::cte::leaf::{
     FD_COLREL_JSON, FD_COLREL_NLEAVES, FD_COLREL_SCHEMA, FD_COLREL_STALE, FD_EXT_ELEM_ATTNO,
     FD_EXT_ELEM_KEY, FD_EXT_ELEM_LEFT, FD_EXT_ELEM_SEMI, FD_EXT_UNNEST, FD_IDXOPT_KEYS,
     FD_IDXOPT_OPFAM, FD_REL_MAXATT, FD_REL_NOTNULL, FD_REL_RELID, FD_SCH_ATT_FIRST,
-    FD_SCH_ATT_NLEAVES, FD_SCH_ATT_OPFAM, FD_SCH_ATTS, FD_SCH_LEAVES, FD_SCH_NATTS, FD_VAR_ATTNO,
-    FD_VAR_LVLSUP, FD_VAR_NO, FD_VAR_TYPE, NK_VAR, PL_MAX_TUPLE_ATTR, arr_get, arr_set, fd_addr,
-    fd_get, fd_set, leaf, node_tags, p_bms_add, pred,
+    FD_SCH_ATT_NLEAVES, FD_SCH_ATT_OPFAM, FD_SCH_ATTS, FD_SCH_LEAVES, FD_SCH_NATTS, NK_VAR,
+    PL_MAX_TUPLE_ATTR, arr_get, arr_set, fd_addr, fd_get, fd_set, leaf, node_tags, p_bms_add, pred,
 };
 
 fn run_cols_rewrite(entry: u32, col_out: u64, args: &[u64]) -> Result<u64, SiftError> {
@@ -38,15 +38,15 @@ fn fast_plain_var_col(p: u64, e: u64, co: u64) -> Result<bool, SiftError> {
         return Ok(false);
     }
     let relid = fd_get(fd_get(p, FD_AP_REL), FD_REL_RELID) as u32;
-    let attno = fd_get(e, FD_VAR_ATTNO) as i16;
-    if fd_get(e, FD_VAR_NO) as u32 != relid
-        || fd_get(e, FD_VAR_LVLSUP) != 0
+    let attno = read::var_attno(e) as i16;
+    if read::var_no(e) as u32 != relid
+        || read::var_levelsup(e) != 0
         || attno <= 0
         || attno > PL_MAX_TUPLE_ATTR
     {
         return Ok(false);
     }
-    let typid = fd_get(e, FD_VAR_TYPE) as u32;
+    let typid = read::var_type(e) as u32;
     if !matches!(
         typid,
         INT2OID

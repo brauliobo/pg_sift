@@ -27,7 +27,7 @@ use crate::plan::consts::SIFT_OPEN_OPS;
 
 /* ---- 1. source_rel ---- */
 
-fn rel_scannable_impl(relid: u32) -> Result<bool, SiftError> {
+pub(crate) fn rel_scannable_impl(relid: u32) -> Result<bool, SiftError> {
     let col_am = ile_op_raw(107, &[])?[1] as u32;
     if ile_op_bool(125, &[8, u64::from(relid)])? {
         return Ok(true);

@@ -22,9 +22,7 @@ use crate::hooks::{
     sift_is_score_expr, sift_store_order_ops,
 };
 use crate::ile::jsonb::sift_agg_strip_safe_json_casts;
-use crate::ile::keys_src::{
-    sift_agg_base_rel_ok, sift_agg_source_scan_price, sift_agg_table_qual_cost,
-};
+use crate::ile::keys_src::{sift_agg_source_scan_price, sift_agg_table_qual_cost};
 use crate::ile::safety::agg_planned_qual_may_raise;
 use crate::ile::safety_pred::agg_planned_expr_may_raise;
 use crate::ile::util::{sift_agg_rel_owned, sift_agg_rel_row_frac};
@@ -42,9 +40,6 @@ use crate::plan::bridge::pg_ops::{
 use crate::plan::bridge::pt_bridge::PtRestHost;
 use crate::plan::bridge::rewrite_host::{p2u, try_fn, u2p};
 use crate::plan::consts::SIFT_OPEN_OPS;
-use crate::plan::cte::exports::{
-    sift_agg_plan_index, sift_agg_plan_table, sift_agg_single_refused,
-};
 use crate::plan::host::rewrite::node_get;
 use crate::plan::host::rewrite::node_set::node_set;
 use crate::plan::host::rewrite::throwing::pg_try;
@@ -183,7 +178,7 @@ fn rows_quals(p: *mut CAggPlan) -> Result<bool, SiftError> {
         ok = try_fn(0, sift_agg_unnest_ready as *mut c_void, &[p2u(p)])?[0] != 0;
     }
     if !ok {
-        let _ = try_fn(31, sift_agg_single_refused as *mut c_void, &[p2u(p)])?;
+        crate::plan::cte::cols_api::single_refused_rs(p2u(p))?;
     }
     Ok(ok)
 }
@@ -376,14 +371,7 @@ fn rows_table_scan(
     k: u32,
     scan: &mut f64,
 ) -> Result<bool, SiftError> {
-    if try_fn(
-        9,
-        sift_agg_plan_table as *mut c_void,
-        &[p2u(p), u64::from(relid)],
-    )?[0]
-        == 0
-        || !rows_compile_impl(p, k)?
-    {
+    if !crate::plan::cte::cols_api::plan_table_rs(p2u(p), relid)? || !rows_compile_impl(p, k)? {
         return Ok(false);
     }
     // SAFETY: `p` is valid.
@@ -498,11 +486,7 @@ fn rows_rel_path(
         p.batch_ok = true;
         p.rows_from_store = from_store;
         let irel = pg_try(94, &[0, u64::from(ix_oid)])?[0];
-        let _ = try_fn(
-            32,
-            sift_agg_plan_index as *mut c_void,
-            &[p2u(&raw mut p), irel],
-        )?;
+        crate::plan::cte::cols_api::plan_index_rs(p2u(&raw mut p), irel)?;
         let ok = rows_compile_impl(&raw mut p, k)?;
         let _ = pg_try(94, &[1, irel])?;
         if !ok {
@@ -615,7 +599,7 @@ pub fn add_rows_paths_impl(root: u64, input_rel: u64, output_rel: u64) -> Result
         );
         return add_rows_partition_paths_impl(root, rel, output_rel, k);
     }
-    if try_fn(1, sift_agg_base_rel_ok as *mut c_void, &[root, rel])?[0] == 0 {
+    if !crate::ile::keys_src::base_rel_ok_impl(root as *mut _, rel as *mut _)? {
         return Ok(());
     }
     node_set(
@@ -802,7 +786,7 @@ pub unsafe extern "C" fn sift_agg_rows_store_path(
                 return Ok(best);
             }
             if kind != RELOPT_BASEREL
-                || try_fn(1, sift_agg_base_rel_ok as *mut c_void, &[ru, relu])?[0] == 0
+                || !crate::ile::keys_src::base_rel_ok_impl(ru as *mut _, relu as *mut _)?
             {
                 return Ok(0);
             }

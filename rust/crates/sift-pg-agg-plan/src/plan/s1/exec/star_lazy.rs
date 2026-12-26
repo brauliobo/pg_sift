@@ -172,7 +172,7 @@ pub fn star_lazy_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
                     u2p(a0),
                     [FD_NESTLOOPPARAM_PARAMNO, FD_NESTLOOPPARAM_PARAMVAL],
                 );
-                io.out[1] = fd_get(u2p(pv), FD_VAR_VARATTNO);
+                io.out[1] = read::var_attno(pv);
                 Ok(pno as u32 as u64)
             }
         },

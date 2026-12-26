@@ -79,6 +79,7 @@ use crate::plan::cte::tree::{
     WalkCtrl, child_cols_read, fold_values_expr, make_int_const, mutate_expr, planner_replaces,
     series_subst_mutator, unwrap_relabel, walk_expr, walk_query,
 };
+use crate::plan::host::client::read;
 
 pub fn resolve_values_rtes_rs(q: u64, outer: u64) -> Result<u64, SiftError> {
     pred(162, q, outer, 0)
@@ -95,7 +96,7 @@ fn pack_qflags_rs(q: u64) -> u64 {
     } else {
         0
     };
-    let rt = fd_get(q, FD_Q_RTABLE);
+    let rt = read::query_rtable(q);
     let rlen = p_list_len(rt);
     let rti0 = if f0 != 0 && node_tags(f0).1 == NK_RTR {
         fd_get(f0, FD_RTR_RTI) as usize
@@ -207,9 +208,9 @@ pub fn pg_cb_rs(op: u32, a: u64, b: u64, c: i32) -> Result<[u64; 4], SiftError> 
             if c == 0 {
                 out = [
                     pack_qflags_rs(a),
-                    fd_get(a, FD_Q_RTABLE),
+                    read::query_rtable(a),
                     fd_get(a, FD_Q_JOINTREE),
-                    fd_get(a, FD_Q_TLIST),
+                    read::query_target_list(a),
                 ];
             } else {
                 out = [
@@ -221,7 +222,7 @@ pub fn pg_cb_rs(op: u32, a: u64, b: u64, c: i32) -> Result<[u64; 4], SiftError> 
             }
         }
         5 => {
-            let rk = fd_get(a, FD_RTE_KIND);
+            let rk = read::rte_kind(a);
             let k = match rk {
                 PG_RTE_VALUES => 1,
                 PG_RTE_SUBQUERY => 2,
@@ -292,24 +293,24 @@ pub fn pg_cb_rs(op: u32, a: u64, b: u64, c: i32) -> Result<[u64; 4], SiftError> 
             }
             4 => {
                 out = [
-                    fd_get(a, FD_TE_EXPR),
-                    fd_get(a, FD_TE_RESNO),
-                    fd_get(a, FD_TE_RESJUNK),
+                    read::tle_expr(a),
+                    read::tle_resno(a),
+                    read::tle_resjunk(a),
                     fd_get(a, FD_TE_SGREF),
                 ];
             }
             5 => {
                 out = [
-                    fd_get(a, FD_VAR_NO),
-                    fd_get(a, FD_VAR_ATTNO),
-                    fd_get(a, FD_VAR_LVLSUP),
-                    fd_get(a, FD_VAR_NULLING),
+                    read::var_no(a),
+                    read::var_attno(a),
+                    read::var_levelsup(a),
+                    read::var_nulling(a),
                 ];
             }
             6 => {
-                let isnull = fd_get(a, FD_CONST_ISNULL);
-                let ty = fd_get(a, FD_CONST_TYPE);
-                let val = fd_get(a, FD_CONST_VAL);
+                let isnull = read::const_isnull(a);
+                let ty = read::const_type(a);
+                let val = read::const_value(a);
                 let is_true = if isnull == 0 && ty as u32 == BOOLOID {
                     leaf(10, &[a, 0])?[2]
                 } else {
@@ -318,8 +319,8 @@ pub fn pg_cb_rs(op: u32, a: u64, b: u64, c: i32) -> Result<[u64; 4], SiftError> 
                 out = [isnull, ty, val, is_true];
             }
             7 => {
-                let args = fd_get(a, FD_OP_ARGS);
-                let opno = fd_get(a, FD_OP_NO) as u32;
+                let args = read::op_args(a);
+                let opno = read::op_no(a) as u32;
                 let hj = if p_list_len(args) == 2 {
                     let t0 = pred(71, p_list_nth(args, 0), 0, 0)?;
                     u64::from((leaf(12, &[1, u64::from(opno), t0])?[0] & 2) != 0)
@@ -342,9 +343,9 @@ pub fn pg_cb_rs(op: u32, a: u64, b: u64, c: i32) -> Result<[u64; 4], SiftError> 
             }
             9 if b == 1 => out[0] = fd_get(a, FD_RTF_EXPR),
             9 => {
-                let fid = fd_get(a, FD_FE_FUNCID) as u32;
+                let fid = read::func_id(a) as u32;
                 out = [
-                    fd_get(a, FD_FE_ARGS),
+                    read::func_args(a),
                     u64::from(fid),
                     fd_get(a, FD_FE_RETSET),
                     u64::from(is_jsonb_srf_oid_rs(fid)?),
@@ -427,8 +428,8 @@ impl PgAstHost for SeriesHost {
                         return Ok(WalkCtrl::Stop);
                     }
                     if k == NK_FUNC && fd_get(n, FD_FE_RETSET) != 0 {
-                        let na = p_list_len(fd_get(n, FD_FE_ARGS));
-                        let id = fd_get(n, FD_FE_FUNCID) as u32;
+                        let na = p_list_len(read::func_args(n));
+                        let id = read::func_id(n) as u32;
                         let ok = (na == 2
                             && matches!(
                                 id,
@@ -464,9 +465,9 @@ impl PgAstHost for SeriesHost {
                         return Ok(Some(0));
                     }
                     if node_tags(n).1 == NK_VAR {
-                        let att = fd_get(n, FD_VAR_ATTNO) as i32;
-                        if fd_get(n, FD_VAR_LVLSUP) != 0
-                            || fd_get(n, FD_VAR_NO) as i32 != c
+                        let att = read::var_attno(n) as i32;
+                        if read::var_levelsup(n) != 0
+                            || read::var_no(n) as i32 != c
                             || att < 1
                             || att > rlen
                         {
@@ -565,7 +566,7 @@ impl PgAstHost for SeriesHost {
                 out[0] = make_int_const(a as u32, c == 1, b as i64)?;
             }
             311 => {
-                if a != 0 && fd_get(a, FD_TE_RESJUNK) == 0 {
+                if a != 0 && read::tle_resjunk(a) == 0 {
                     let row = if p_list_len(b) == 1 {
                         p_list_nth(b, 0)
                     } else {
@@ -573,9 +574,9 @@ impl PgAstHost for SeriesHost {
                     };
                     let keep_v = in_u64.first().copied().unwrap_or(0) as u32;
                     let expr = if row == 0 {
-                        Some(fd_get(a, FD_TE_EXPR))
+                        Some(read::tle_expr(a))
                     } else {
-                        series_subst_mutator(fd_get(a, FD_TE_EXPR), c as u32, keep_v, 0, 0, 0, row)?
+                        series_subst_mutator(read::tle_expr(a), c as u32, keep_v, 0, 0, 0, row)?
                     };
                     if let Some(ex) = expr {
                         let mut host = PgCteHost;

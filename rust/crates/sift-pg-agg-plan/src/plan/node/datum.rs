@@ -267,19 +267,23 @@ fn result_put_res(typid: u32, data: *mut c_void, r: u16, d: usize) -> Result<(),
 /// Checks `sift_agg_type_native`.
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_agg_type_native(typid: u32) -> bool {
-    rs_out(|| {
-        let b = base_type(typid)?;
-        Ok(agg_type_is_native(b, agg_class(b)))
-    })
+    rs_out(|| type_native(typid))
+}
+
+pub(crate) fn type_native(typid: u32) -> Result<bool, SiftError> {
+    let b = base_type(typid)?;
+    Ok(agg_type_is_native(b, agg_class(b)))
 }
 
 /// Checks `sift_agg_type_generic`.
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_agg_type_generic(typid: u32) -> bool {
-    rs_out(|| {
-        let b = base_type(typid)?;
-        Ok(agg_type_is_generic(b, agg_class(b)))
-    })
+    rs_out(|| type_generic(typid))
+}
+
+pub(crate) fn type_generic(typid: u32) -> Result<bool, SiftError> {
+    let b = base_type(typid)?;
+    Ok(agg_type_is_generic(b, agg_class(b)))
 }
 
 /// Checks `sift_agg_key_generic`.

@@ -10,7 +10,6 @@ use sift_abi::pg::NUMERICOID;
 use sift_host::SiftError;
 use sift_planner::plan_rewrites::dispatch_entry;
 
-use crate::ile::safety_pred::{agg_cte_body_expr_may_raise_stack, agg_query_qual_may_raise};
 use crate::ile::unique_key::sift_agg_unique_key_under;
 use crate::plan::abi::rewrite::{
     CSiftAggKey, RELKIND_PARTITIONED_TABLE, RELKIND_RELATION, TAG_AGGREF, TAG_OP_EXPR, TAG_QUERY,
@@ -270,13 +269,15 @@ fn lp_ext_dispatch(
                     kept = lappend(kept, te)?;
                 }
             }
-            let r1 = try_fn(1, agg_query_qual_may_raise as *mut c_void, &[a, inputs])?[0] != 0;
-            let r2 = try_fn(
-                14,
-                agg_cte_body_expr_may_raise_stack as *mut c_void,
-                &[parents, b, kept, 0, 1],
-            )?[0]
-                != 0;
+            let r1 =
+                crate::ile::safety_pred::query_qual_may_raise_impl(a as *mut _, inputs as *mut _)?;
+            let r2 = crate::ile::safety_pred::cte_body_expr_may_raise_stack_impl(
+                parents as *mut _,
+                b as *mut _,
+                kept as *mut _,
+                core::ptr::null_mut(),
+                true,
+            )?;
             list_free(parents)?;
             list_free(kept)?;
             bms_free(read)?;

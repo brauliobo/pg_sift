@@ -12,7 +12,9 @@ use core::ptr;
 
 use sift_host::SiftError;
 
-use crate::plan::host::client::{SiftApArgs, ap_q, fd_batch, fd_get, list_q, node_tags};
+use crate::plan::host::client::{
+    SiftApArgs, ap_q, fd_batch, fd_get, list_length, list_ptr, node_tags,
+};
 use crate::plan::host::fields::*;
 use crate::plan::unnest::host::SiftUnPgNode;
 
@@ -100,7 +102,7 @@ fn inspect_plan_or_state(n: *const c_void, hint: u32, plan_tag: u8, out: &mut Si
             2 => {
                 let cps = u2p(fd_get(n, FD_CUSTOMSCANSTATE_CUSTOM_PS));
                 if !cps.is_null() {
-                    u2p(list_q(1, cps, 0, ptr::null_mut(), 0))
+                    u2p(list_ptr(cps, 0))
                 } else {
                     ptr::null_mut()
                 }
@@ -591,7 +593,7 @@ pub fn node_inspect_hint(n: *const c_void, hint: u32) -> Result<SiftUnPgNode, Si
         }
         20 => {
             out.tag = 30;
-            out.i32s[0] = list_q(0, n, 0, ptr::null_mut(), 0) as i32;
+            out.i32s[0] = list_length(n) as i32;
         }
         43 => {
             let mut a = SiftApArgs::default();

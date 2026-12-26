@@ -73,7 +73,7 @@ pub fn op_scope_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
             let mut rta = SiftApArgs::default();
             rta.u[0] = 3;
             rta.p[0] = u2p(rt);
-            rta.u[1] = fd_get(u2p(rl), FD_RELOPTINFO_RELID);
+            rta.u[1] = read::relopt_relid(rl);
             ap_op(201, &mut rta)?;
             let rs = ix != 0
                 && inf == 0
@@ -105,11 +105,11 @@ pub fn op_scope_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                 *a = SiftPbLeafArgs::default();
                 return Ok(());
             }
-            let fargs = u2p(fd_get(f, FD_FUNCEXPR_ARGS));
+            let fargs = u2p(read::func_args(f as u64));
             let nth_s = |i| {
                 ast_op(
                     41,
-                    u2p(list_q(1, fargs, i, ptr::null_mut(), 0)),
+                    u2p(list_ptr(fargs, i)),
                     ptr::null_mut(),
                     ptr::null_mut(),
                     0,
@@ -121,20 +121,20 @@ pub fn op_scope_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
             };
             let (a0, a1, v, a3) = (nth_s(0)?, nth_s(1)?, nth_s(2)?, nth_s(3)?);
             let is_c = |n: *mut c_void| {
-                !n.is_null() && node_tags(n, false).1 == 7 && fd_get(n, FD_CONST_CONSTISNULL) == 0
+                !n.is_null() && node_tags(n, false).1 == 7 && read::const_isnull(n as u64) == 0
             };
             if !is_c(a0) || !is_c(a1) || !is_c(a3) {
                 *a = err_msg(c"scope index, name or keys are not constants");
                 return Ok(());
             }
-            if (fd_get(a0, FD_CONST_CONSTVALUE) & 0xFFFF_FFFF) != relid {
+            if (read::const_value(a0 as u64) & 0xFFFF_FFFF) != relid {
                 *a = err_msg(c"scope index is not the scanned index");
                 return Ok(());
             }
-            if fd_get(a3, FD_CONST_CONSTTYPE) == 1016 {
+            if read::const_type(a3 as u64) == 1016 {
                 let mut aa = SiftApArgs::default();
                 aa.u[0] = 0;
-                aa.u[1] = fd_get(a3, FD_CONST_CONSTVALUE);
+                aa.u[1] = read::const_value(a3 as u64);
                 ap_op(107, &mut aa)?;
                 if aa.i[2] != 0 {
                     *a = err_msg(c"a scope key is NULL");
@@ -144,10 +144,10 @@ pub fn op_scope_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
             let mut col = 0i64;
             if !v.is_null()
                 && node_tags(v, false).1 == 6
-                && fd_get(v, FD_VAR_VARNO) == fd_get(u2p(rl), FD_RELOPTINFO_RELID)
-                && fd_get(v, FD_VAR_VARLEVELSUP) == 0
+                && read::var_no(v as u64) == read::relopt_relid(rl)
+                && read::var_levelsup(v as u64) == 0
             {
-                let vatt = fd_get(v, FD_VAR_VARATTNO) as i64;
+                let vatt = read::var_attno(v as u64) as i64;
                 let [nc, ik] = fd_batch(
                     u2p(ix),
                     [FD_INDEXOPTINFO_NCOLUMNS, FD_INDEXOPTINFO_INDEXKEYS],
@@ -181,7 +181,7 @@ pub fn op_scope_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                 let ss = u2p(tfn(21, sift_scope_specs as *mut c_void, &[p2u(ir)])?);
                 let mut ta = SiftApArgs::default();
                 ta.u[0] = 11;
-                ta.u[1] = fd_get(a1, FD_CONST_CONSTVALUE);
+                ta.u[1] = read::const_value(a1 as u64);
                 ap_op(106, &mut ta)?;
                 let kn = unsafe { CStr::from_ptr(ta.p[0].cast()) }.to_bytes();
                 let nsp = if ss.is_null() {
@@ -300,15 +300,15 @@ pub fn op_scope_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                 0,
                 0,
             )?;
-            let l0 = u2p(list_q(1, l, 0, ptr::null_mut(), 0));
+            let l0 = u2p(list_ptr(l, 0));
             let s_of = |idx: i64| -> u64 {
-                let sub = u2p(list_q(1, l, idx, ptr::null_mut(), 0));
+                let sub = u2p(list_ptr(l, idx));
                 if sub.is_null() {
                     return 0;
                 }
                 let mut sa = SiftApArgs::default();
                 sa.u[0] = 3;
-                sa.p[0] = u2p(list_q(1, sub, 0, ptr::null_mut(), 0));
+                sa.p[0] = u2p(list_ptr(sub, 0));
                 ap_q(11, &mut sa)
             };
             fd_set_batch(
@@ -319,7 +319,7 @@ pub fn op_scope_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                         FD_SIFTAGGMARKER_MEMBER_COL,
                         list_q(2, l0, 1, ptr::null_mut(), 0),
                     ),
-                    (FD_SIFTAGGMARKER_KEYS, list_q(1, l, 1, ptr::null_mut(), 0)),
+                    (FD_SIFTAGGMARKER_KEYS, list_ptr(l, 1)),
                     (FD_SIFTAGGMARKER_WHY, s_of(2)),
                 ],
             );
@@ -480,22 +480,22 @@ pub fn op_scope_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
             a.p[0] = ptr::null_mut();
             let ecs = u2p(fd_get(rt, FD_PLANNERINFO_EQ_CLASSES));
             let s2 = bms_op(0, ptr::null_mut(), ptr::null_mut(), a.i[2], 0)?;
-            for i in 0..list_q(0, ecs, 0, ptr::null_mut(), 0) as i64 {
+            for i in 0..list_length(ecs) as i64 {
                 let ms = u2p(fd_get(
-                    u2p(list_q(1, ecs, i, ptr::null_mut(), 0)),
+                    u2p(list_ptr(ecs, i)),
                     FD_EQUIVALENCECLASS_EC_MEMBERS,
                 ));
                 let (mut ky, mut ot) = (ptr::null_mut(), ptr::null_mut());
-                for j in 0..list_q(0, ms, 0, ptr::null_mut(), 0) as i64 {
-                    let em = u2p(list_q(1, ms, j, ptr::null_mut(), 0));
+                for j in 0..list_length(ms) as i64 {
+                    let em = u2p(list_ptr(ms, j));
                     let [ex, er] = fd_batch(
                         em,
                         [FD_EQUIVALENCEMEMBER_EM_EXPR, FD_EQUIVALENCEMEMBER_EM_RELIDS],
                     );
                     let v = ast_op(41, u2p(ex), ptr::null_mut(), ptr::null_mut(), 0, 0, 0, 0)?.p[0];
                     if node_tags(v, false).1 == 6
-                        && fd_get(v, FD_VAR_VARNO) == a.i[1] as u64
-                        && fd_get(v, FD_VAR_VARATTNO) as i64 == a.i[0]
+                        && read::var_no(v as u64) == a.i[1] as u64
+                        && read::var_attno(v as u64) as i64 == a.i[0]
                     {
                         ky = u2p(ex);
                     } else if bms_q(6, u2p(er), s2, 0) != 0 && node_tags(v, false).1 != 6 {
@@ -548,8 +548,8 @@ pub fn op_scope_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
         }
         30 => {
             let ecs = u2p(fd_get(a.p[0], FD_PLANNERINFO_EQ_CLASSES));
-            for i in 0..list_q(0, ecs, 0, ptr::null_mut(), 0) as i64 {
-                let ec = u2p(list_q(1, ecs, i, ptr::null_mut(), 0));
+            for i in 0..list_length(ecs) as i64 {
+                let ec = u2p(list_ptr(ecs, i));
                 let [hc, hv, ms] = fd_batch(
                     ec,
                     [
@@ -562,11 +562,11 @@ pub fn op_scope_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                     continue;
                 }
                 let (mut ky, mut ot) = (false, false);
-                for j in 0..list_q(0, u2p(ms), 0, ptr::null_mut(), 0) as i64 {
+                for j in 0..list_length(u2p(ms)) as i64 {
                     let v = ast_op(
                         41,
                         u2p(fd_get(
-                            u2p(list_q(1, u2p(ms), j, ptr::null_mut(), 0)),
+                            u2p(list_ptr(u2p(ms), j)),
                             FD_EQUIVALENCEMEMBER_EM_EXPR,
                         )),
                         ptr::null_mut(),
@@ -577,7 +577,7 @@ pub fn op_scope_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                         0,
                     )?
                     .p[0];
-                    if node_tags(v, false).1 == 6 && fd_get(v, FD_VAR_VARLEVELSUP) == 0 {
+                    if node_tags(v, false).1 == 6 && read::var_levelsup(v as u64) == 0 {
                         let [vn, va] = fd_batch(v, [FD_VAR_VARNO, FD_VAR_VARATTNO]);
                         ky |= vn == a.i[1] as u64 && va as i64 == a.i[0];
                         ot |= vn != a.i[1] as u64;

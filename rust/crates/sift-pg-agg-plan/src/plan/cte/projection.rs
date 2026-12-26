@@ -14,14 +14,14 @@ use sift_plan_ir::pg_ast::{PgAstRead, PgPtr};
 
 use crate::plan::bridge::pg_ast_host::{PgCteHost, pg_contain_volatile};
 use crate::plan::cte::leaf::{
-    FD_COALESCE_ARGS, FD_OP_ARGS, FD_OP_NO, FD_Q_LIMIT_CNT, FD_Q_LIMIT_OFF, FD_Q_TLIST,
-    FD_Q_WCLAUSE, FD_RTE_FUNCS, FD_RTE_GROUPEXPRS, FD_RTE_KIND, FD_RTE_TABLEFUNC, FD_RTE_VALUES,
-    FD_SETOP_OP, FD_SL_SUBSELECT, FD_SL_TESTEXPR, FD_SL_TYPE, FD_TE_EXPR, FD_TE_RESJUNK,
-    FD_TE_RESNO, FD_TE_SGREF, FD_VAR_NULLING, NK_COALESCE, NK_CONST, NK_DISTINCT, NK_JOIN, NK_OP,
-    NK_QUERY, NK_SUBLINK, NK_VAR, PG_RTE_GROUP, PG_RTE_NAMEDTUPLESTORE, PG_RTE_RESULT,
-    PG_RTE_TABLEFUNC, PG_SETOP_UNION, PG_SL_ANY, PL_FIRST_NORMAL_OID, QTW_IGNORE_CTE_SUBQUERIES,
-    QTW_IGNORE_JOINALIASES, QTW_IGNORE_RT_SUBQUERIES, fd_get, fd_set, leaf, node_tags, p_bms_free,
-    p_bms_member, p_list_len, p_list_nth, p_list_vec, pg_is_18_plus, pred,
+    FD_COALESCE_ARGS, FD_Q_LIMIT_CNT, FD_Q_LIMIT_OFF, FD_Q_TLIST, FD_Q_WCLAUSE, FD_RTE_FUNCS,
+    FD_RTE_GROUPEXPRS, FD_RTE_TABLEFUNC, FD_RTE_VALUES, FD_SETOP_OP, FD_SL_SUBSELECT,
+    FD_SL_TESTEXPR, FD_SL_TYPE, FD_TE_EXPR, FD_TE_SGREF, NK_COALESCE, NK_CONST, NK_DISTINCT,
+    NK_JOIN, NK_OP, NK_QUERY, NK_SUBLINK, NK_VAR, PG_RTE_GROUP, PG_RTE_NAMEDTUPLESTORE,
+    PG_RTE_RESULT, PG_RTE_TABLEFUNC, PG_SETOP_UNION, PG_SL_ANY, PL_FIRST_NORMAL_OID,
+    QTW_IGNORE_CTE_SUBQUERIES, QTW_IGNORE_JOINALIASES, QTW_IGNORE_RT_SUBQUERIES, fd_get, fd_set,
+    leaf, node_tags, p_bms_free, p_bms_member, p_list_len, p_list_nth, p_list_vec, pg_is_18_plus,
+    pred,
 };
 use crate::plan::cte::left::{
     run_left_column_nonconstant_rs, run_projection_source_rs, run_right_grouped_barrier_rs,
@@ -29,14 +29,15 @@ use crate::plan::cte::left::{
 use crate::plan::cte::tree::{
     WalkCtrl, child_cols_read, make_null_const_like, walk_expr, walk_query,
 };
+use crate::plan::host::client::read;
 
 impl CteProjectionHost for PgCteHost {
     fn tle_info(&self, te: PgPtr) -> ProjTleInfo {
         let p = te.0;
-        let expr = fd_get(p, FD_TE_EXPR);
+        let expr = read::tle_expr(p);
         ProjTleInfo {
-            resno: fd_get(p, FD_TE_RESNO) as i16,
-            resjunk: fd_get(p, FD_TE_RESJUNK) != 0,
+            resno: read::tle_resno(p) as i16,
+            resjunk: read::tle_resjunk(p) != 0,
             ressortgroupref: fd_get(p, FD_TE_SGREF) as u32,
             is_const: node_tags(expr).1 == NK_CONST,
             expr: PgPtr(expr),
@@ -48,13 +49,13 @@ impl CteProjectionHost for PgCteHost {
         if te == 0 {
             (false, PgPtr::default())
         } else {
-            (true, PgPtr(fd_get(te, FD_TE_EXPR)))
+            (true, PgPtr(read::tle_expr(te)))
         }
     }
 
     fn rte_extra_exprs(&self, rte: PgPtr) -> (PgPtr, PgPtr, PgPtr, PgPtr, bool) {
         let p = rte.0;
-        let rk = fd_get(p, FD_RTE_KIND);
+        let rk = read::rte_kind(p);
         let g = if pg_is_18_plus() && rk == PG_RTE_GROUP {
             fd_get(p, FD_RTE_GROUPEXPRS)
         } else {
@@ -82,7 +83,7 @@ impl CteProjectionHost for PgCteHost {
     }
 
     fn var_nulling_has(&self, var: PgPtr, rti: u32) -> bool {
-        p_bms_member(fd_get(var.0, FD_VAR_NULLING), rti as i32)
+        p_bms_member(read::var_nulling(var.0), rti as i32)
     }
 
     fn relids_in_jointree(&mut self, n: PgPtr) -> Result<BTreeSet<u32>, SiftError> {
@@ -107,7 +108,7 @@ impl CteProjectionHost for PgCteHost {
         if !is_eq {
             return Ok(ProjJoinEqInfo::default());
         }
-        let args = fd_get(inner, FD_OP_ARGS);
+        let args = read::op_args(inner);
         if p_list_len(args) != 2 {
             return Ok(ProjJoinEqInfo {
                 is_eq_op: true,
@@ -116,7 +117,7 @@ impl CteProjectionHost for PgCteHost {
         }
         let a0 = p_list_nth(args, 0);
         let a1 = p_list_nth(args, 1);
-        let opno = fd_get(inner, FD_OP_NO) as u32;
+        let opno = read::op_no(inner) as u32;
         let mut hbv = false;
         if opno < PL_FIRST_NORMAL_OID && node_tags(a0).1 == NK_VAR && node_tags(a1).1 == NK_VAR {
             let t0 = pred(71, a0, 0, 0)?;
@@ -240,7 +241,7 @@ impl CteProjectionHost for PgCteHost {
     }
 
     fn replace_te_with_null(&mut self, te: PgPtr) -> Result<(), SiftError> {
-        let nc = make_null_const_like(fd_get(te.0, FD_TE_EXPR))?;
+        let nc = make_null_const_like(read::tle_expr(te.0))?;
         fd_set(te.0, FD_TE_EXPR, nc)
     }
 

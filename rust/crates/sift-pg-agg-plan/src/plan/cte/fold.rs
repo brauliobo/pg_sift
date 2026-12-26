@@ -11,19 +11,19 @@ use sift_plan_ir::pg_ast::PgPtr;
 
 use crate::plan::bridge::pg_ast_host::{PgCteHost, pg_contain_volatile};
 use crate::plan::cte::leaf::{
-    FD_CVIO_ARG, FD_CVIO_RETTYPE, FD_FE_FUNCID, FD_OP_NO, FD_Q_CTES, FD_Q_HAVING, FD_Q_JOINTREE,
-    FD_Q_LIMIT_CNT, FD_Q_LIMIT_OFF, FD_Q_RTABLE, FD_Q_SETOPS, FD_Q_TLIST, FD_ROWCMP_OPNOS,
-    FD_RTE_FUNCS, FD_RTE_KIND, FD_RTE_SEC_QUALS, FD_RTE_SELF_REF, FD_RTE_TABLEFUNC,
-    FD_RTE_TABLESAMPLE, FD_RTE_VALUES, FD_RTF_EXPR, FD_SAOP_OPNO, FoldedEntry, NK_CDOMAIN, NK_CVIO,
-    NK_DISTINCT, NK_FUNC, NK_NULLIF, NK_OP, NK_QUERY, NK_ROWCMP, NK_SAOP, PG_RTE_CTE,
-    PG_RTE_SUBQUERY, PL_FIRST_NORMAL_OID, fd_get, fd_set, leaf, node_tags, p_lappend, p_list_free,
-    p_list_len, p_list_make3, p_list_make5, p_list_nth, p_list_nth_oid, p_list_vec, p_ptrs_to_list,
-    pred, void_op, with_folded_cache_mut,
+    FD_CVIO_ARG, FD_CVIO_RETTYPE, FD_Q_CTES, FD_Q_HAVING, FD_Q_JOINTREE, FD_Q_LIMIT_CNT,
+    FD_Q_LIMIT_OFF, FD_Q_RTABLE, FD_Q_SETOPS, FD_Q_TLIST, FD_ROWCMP_OPNOS, FD_RTE_FUNCS,
+    FD_RTE_SEC_QUALS, FD_RTE_SELF_REF, FD_RTE_TABLEFUNC, FD_RTE_TABLESAMPLE, FD_RTE_VALUES,
+    FD_RTF_EXPR, FD_SAOP_OPNO, FoldedEntry, NK_CDOMAIN, NK_CVIO, NK_DISTINCT, NK_FUNC, NK_NULLIF,
+    NK_OP, NK_QUERY, NK_ROWCMP, NK_SAOP, PG_RTE_CTE, PG_RTE_SUBQUERY, PL_FIRST_NORMAL_OID, fd_get,
+    fd_set, leaf, node_tags, p_lappend, p_list_free, p_list_len, p_list_make3, p_list_make5,
+    p_list_nth, p_list_nth_oid, p_list_vec, p_ptrs_to_list, pred, void_op, with_folded_cache_mut,
 };
 use crate::plan::cte::tree::{
     WalkCtrl, dummy_cte_rte, no_sql_func, planner_replaces, postagg_raises, strip_sublinks,
     walk_expr,
 };
+use crate::plan::host::client::read;
 
 /// Rust context passed through `run_query_own_raises` as `rw: PgPtr`.
 #[derive(Debug)]
@@ -69,7 +69,7 @@ impl CteFoldHost for PgCteHost {
             let (_, k, _) = node_tags(x);
             match k {
                 NK_FUNC => {
-                    let fid = fd_get(x, FD_FE_FUNCID) as u32;
+                    let fid = read::func_id(x) as u32;
                     if fid >= PL_FIRST_NORMAL_OID && fid != jbo {
                         return Ok(WalkCtrl::Stop);
                     }
@@ -92,7 +92,7 @@ impl CteFoldHost for PgCteHost {
                 }
                 NK_CDOMAIN => return Ok(WalkCtrl::Stop),
                 NK_OP | NK_DISTINCT | NK_NULLIF => {
-                    if (fd_get(x, FD_OP_NO) as u32) >= PL_FIRST_NORMAL_OID {
+                    if (read::op_no(x) as u32) >= PL_FIRST_NORMAL_OID {
                         return Ok(WalkCtrl::Stop);
                     }
                 }
@@ -122,7 +122,7 @@ impl CteFoldHost for PgCteHost {
     fn query_fold_list3(&mut self, q: PgPtr) -> Result<PgPtr, SiftError> {
         let p = q.0;
         Ok(PgPtr(p_list_make3(
-            fd_get(p, FD_Q_TLIST),
+            read::query_target_list(p),
             fd_get(p, FD_Q_JOINTREE),
             fd_get(p, FD_Q_HAVING),
         )?))
@@ -178,7 +178,7 @@ impl CteFoldHost for PgCteHost {
         if node_tags(fe).1 != NK_FUNC {
             return Ok(false);
         }
-        let fid = fd_get(fe, FD_FE_FUNCID);
+        let fid = read::func_id(fe);
         Ok((leaf(12, &[0, fid, 0])?[0] & 16) != 0)
     }
 
@@ -251,8 +251,8 @@ impl CteFoldHost for PgCteHost {
             if has_dummy_rte {
                 let dummy = dummy_cte_rte(0)?;
                 let mut rt = 0u64;
-                for r in p_list_vec(fd_get(f.0, FD_Q_RTABLE)) {
-                    let rk = fd_get(r, FD_RTE_KIND);
+                for r in p_list_vec(read::query_rtable(f.0)) {
+                    let rk = read::rte_kind(r);
                     let replace = rk == PG_RTE_SUBQUERY
                         || (rk == PG_RTE_CTE && fd_get(r, FD_RTE_SELF_REF) == 0);
                     rt = p_lappend(rt, if replace { dummy } else { r })?;
@@ -313,7 +313,7 @@ impl CteFoldHost for PgCteHost {
             return Ok(true);
         }
         let l5 = p_list_make5(
-            fd_get(chk.0, FD_Q_RTABLE),
+            read::query_rtable(chk.0),
             fd_get(chk.0, FD_Q_JOINTREE),
             fd_get(chk.0, FD_Q_SETOPS),
             lo,
@@ -345,7 +345,7 @@ impl CteFoldHost for PgCteHost {
         needs_copy: bool,
     ) -> Result<(), SiftError> {
         if free_rtable {
-            p_list_free(fd_get(chk.0, FD_Q_RTABLE));
+            p_list_free(read::query_rtable(chk.0));
         }
         if !needs_copy {
             void_op(5, &[chk.0])?;

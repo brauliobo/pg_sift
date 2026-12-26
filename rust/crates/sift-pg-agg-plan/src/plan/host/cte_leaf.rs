@@ -675,9 +675,7 @@ pub fn leaf_ap(op: u16, a: &[u64; 8]) -> Result<[u64; 8], SiftError> {
             }
             1 => {
                 if a[1] != 0 {
-                    ap.u[0] = 2;
-                    ap_q(10, &mut ap);
-                    let fno = ap.u[5];
+                    let fno = u64::from(sift_abi::pg::FIRST_NORMAL_OID);
                     ap = SiftApArgs::default();
                     ap.u[0] = 4;
                     ap.u[1] = a[1];
@@ -765,10 +763,8 @@ pub fn leaf_ap(op: u16, a: &[u64; 8]) -> Result<[u64; 8], SiftError> {
                 let vars =
                     ap_host::ast_op(34, u2p(a[1]), ptr::null_mut(), ptr::null_mut(), 1, 0, 0, 0)?.p
                         [0];
-                ap.u[0] = 2;
-                ap_q(10, &mut ap);
                 out[0] = vars as usize as u64;
-                out[1] = i64::from((ap.u[7] >> 32) as i32) as u64;
+                out[1] = crate::plan::consts::FIRST_LOW_INVALID_HEAP_ATT as u64;
             }
             8 => {
                 out[0] = ap_host::ast_op(36, u2p(a[1]), u2p(a[2]), ptr::null_mut(), 0, 0, 1, 0)?.p

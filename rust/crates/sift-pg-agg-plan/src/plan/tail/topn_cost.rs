@@ -21,7 +21,6 @@ use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
 use crate::hooks::{
     sift_agg_par_add_rows, sift_agg_par_rows_serial_why, sift_agg_pgexpr_item, sift_agg_topn_desc,
 };
-use crate::ile::host_spec::sift_agg_spec_pack;
 use crate::ile::util::{sift_agg_force_price, sift_agg_rel_sorted_by};
 use crate::plan::abi::rewrite::{
     CAggPlan, F_EQSEL, SAGG_SRC_ATTR, SIFT_AGG_ROWS_ALL, SIFT_ROWS_MORSELS, SVD_PG_EXPR, TAG_CONST,
@@ -37,7 +36,6 @@ use crate::plan::host::rewrite::throwing::pg_try;
 use crate::plan::ir::emit_cost::{sift_agg_plan_bound_scan, sift_agg_star_pass_cost};
 use crate::plan::pb::core_bridge::sift_agg_cold_share;
 use crate::plan::pb::cost_scan::sift_agg_topk_offset_cost;
-use crate::plan::pb::read::sift_agg_fetch_cost;
 use crate::plan::rewrites::path_build::make_path_impl;
 use crate::plan::unnest::exists::plan::sift_agg_unnest_exists_cost;
 use sift_pg_agg_abi::f2_agg_preagg_core::CSiftAggPgItem;
@@ -87,7 +85,7 @@ pub fn heap_fetch_cost(rel: u64, rows: f64) -> Result<f64, SiftError> {
     let r2 = node_get(48, rel, 2);
     let spc_rnd = f64::from_bits(pg_try(114, &[r2[2] >> 32])?[0]);
     let pages = r2[3] as f64;
-    let fc = f64::from_bits(try_fn(51, sift_agg_fetch_cost as *mut c_void, &[0])?[0]);
+    let fc = crate::plan::pb::read::sift_agg_fetch_cost(false);
     let cold =
         f64::from_bits(try_fn(50, sift_agg_cold_share as *mut c_void, &[pages.to_bits()])?[0]);
     Ok(rows * fc + cold * rows.min(pages) * spc_rnd)
@@ -98,7 +96,7 @@ fn fetch_cost(p: &CAggPlan, rows: f64) -> Result<f64, SiftError> {
         return Ok(0.0);
     }
     if p.is_table {
-        let fc = f64::from_bits(try_fn(51, sift_agg_fetch_cost as *mut c_void, &[1])?[0]);
+        let fc = crate::plan::pb::read::sift_agg_fetch_cost(true);
         Ok(rows * fc)
     } else {
         heap_fetch_cost(p2u(p.rel), rows)
@@ -277,13 +275,7 @@ pub fn rows_path(
     };
     let roc = rows_order_cost(ap, sz0, sz1, fed, sz2)?;
     let sec = sort_exprs_cost(root, fed)?;
-    let fc_unit = f64::from_bits(
-        try_fn(
-            51,
-            sift_agg_fetch_cost as *mut c_void,
-            &[u64::from(ap.is_table)],
-        )?[0],
-    );
+    let fc_unit = crate::plan::pb::read::sift_agg_fetch_cost(ap.is_table);
     let out3 = node_get(48, p2u(ap.out), 3);
     let cpu_tup = f64::from_bits(node_get(55, 0, 0)[1]);
     let fc_tot = fetch_cost(ap, (sz1 - off).max(0.0))?;
@@ -334,11 +326,7 @@ pub fn rows_path(
         )?[0])
     };
     let _ = try_fn(31, sift_agg_force_price as *mut c_void, &[path])?;
-    let pk = try_fn(
-        21,
-        sift_agg_spec_pack as *mut c_void,
-        &[p2u(&raw const ap.spec)],
-    )?[0];
+    let pk = crate::ile::host_spec::spec_pack_impl(&raw const ap.spec)? as u64;
     node_set(23, path, 8, list_make3(pk, p2u(ap.scan_tlist), 0)?, 0);
     rows_sorted(root, p2u(ap.out), path, sz3)
 }

@@ -23,7 +23,8 @@ use sift_host::SiftError;
 use crate::ffi_guard;
 use crate::plan::host::client as ap_host;
 use crate::plan::host::client::{
-    SiftApArgs, ap_op, ap_q, bms_op, bms_q, fd_batch, fd_get, fd_set, list_q, node_tags,
+    SiftApArgs, ap_op, ap_q, bms_op, bms_q, fd_batch, fd_get, fd_set, list_length, list_ptr,
+    list_q, node_tags,
 };
 use crate::plan::host::fields::*;
 
@@ -143,7 +144,7 @@ pub fn pg_raw_ap(ctx: *mut c_void, op: u32, a: u64, b: u64, c: i32) -> Result<[u
                 )
             } else {
                 match c {
-                    -1 => list_q(0, l, 0, ptr::null_mut(), 0),
+                    -1 => list_length(l),
                     -2 => ap_host::list_op(0, l, u2p(b), 0, 0)?.p[0] as usize as u64,
                     -3 => {
                         ap_host::list_op(28, l, ptr::null_mut(), 0, 0)?;
@@ -533,10 +534,10 @@ pub fn pg_raw_ap(ctx: *mut c_void, op: u32, a: u64, b: u64, c: i32) -> Result<[u
                 out = [ec, ji, 0, 0];
             } else if c == 2 {
                 let ji = u2p(fd_get(p, FD_PLANNERINFO_JOIN_INFO_LIST));
-                let n = list_q(0, ji, 0, ptr::null_mut(), 0);
+                let n = list_length(ji);
                 let mut non_is = 0u64;
                 for idx in 0..n as i64 {
-                    let sj = u2p(list_q(1, ji, idx, ptr::null_mut(), 0));
+                    let sj = u2p(list_ptr(ji, idx));
                     let jt = fd_get(sj, FD_SPECIALJOININFO_JOINTYPE);
                     if jt != 0 && jt != 4 {
                         non_is = 1;

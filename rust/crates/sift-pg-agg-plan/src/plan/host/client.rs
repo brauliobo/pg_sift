@@ -10,10 +10,14 @@ use core::ptr;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
+use sift_pg_sys as pg;
 
 pub use crate::abi::sift_types::SiftApArgs;
 use crate::guard::host_try;
 use crate::pg::externs::sift_ap_query;
+use crate::plan::cte::leaf::{
+    NK_AGGREF, NK_CONST, NK_FUNC, NK_LIST, NK_OP, NK_PARAM, NK_QUERY, NK_RTE, NK_TE, NK_VAR,
+};
 
 unsafe extern "C" {
     pub(crate) fn sift_ap_op(op: u32, a: *mut SiftApArgs, err: *mut SiftErrBuf) -> SiftStatus;
@@ -79,6 +83,56 @@ pub fn ap_op_raw(op: u32, a: &mut SiftApArgs) -> Result<(), SiftError> {
         // SAFETY: `a` and `eb` are valid writable pointers; `sift_ap_op` wraps PG in `SIFT_HOST_TRY`.
         unsafe { sift_ap_op(op, a as *mut SiftApArgs, eb) }
     })
+}
+
+pub(crate) mod read {
+    macro_rules! fields {
+        ($($name:ident => $getter:ident $(, $convert:ident)?);* $(;)?) => {$(
+            #[inline]
+            pub(crate) fn $name(ptr: u64) -> u64 {
+                if ptr == 0 { return 0; }
+                // SAFETY: planner handles address the live node of the getter's declared type.
+                unsafe { fields!(@value sift_pg_sys::$getter(ptr as *const _) $(, $convert)?) }
+            }
+        )*};
+        (@value $value:expr) => { $value as u64 };
+        (@value $value:expr, to_bits) => { $value.to_bits() };
+        (@value $value:expr, cast_unsigned) => { u64::from($value.cast_unsigned()) };
+    }
+    fields! {
+        agg_args => pg_agg_args;
+        agg_fnoid => pg_agg_fnoid;
+        const_isnull => pg_const_isnull;
+        const_type => pg_const_type;
+        const_value => pg_const_value;
+        func_args => pg_func_args;
+        func_id => pg_func_id;
+        op_args => pg_op_args;
+        op_no => pg_op_no;
+        path_parent => pg_path_parent;
+        param_kind => pg_param_kind;
+        planner_parse => pg_planner_parse;
+        query_rtable => pg_query_rtable;
+        query_target_list => pg_query_target_list;
+        relopt_relid => pg_relopt_relid;
+        rte_kind => pg_rte_kind;
+        rte_relid => pg_rte_relid;
+        tle_expr => pg_tle_expr;
+        tle_resjunk => pg_tle_resjunk;
+        tle_resno => pg_tle_resno;
+        path_rows => pg_path_rows, to_bits;
+        path_startup => pg_path_startup, to_bits;
+        path_total => pg_path_total, to_bits;
+        relopt_rows => pg_relopt_rows, to_bits;
+        var_no => pg_var_no, cast_unsigned;
+        var_attno => pg_var_attno;
+        var_collid => pg_var_collid;
+        var_levelsup => pg_var_levelsup;
+        var_location => pg_var_location;
+        var_nulling => pg_var_nulling;
+        var_type => pg_var_type;
+        var_typmod => pg_var_typmod;
+    }
 }
 
 /// Reads field `id` from C struct `p` via `ap_fds[]`.
@@ -175,6 +229,26 @@ pub fn node_tags(n: *const c_void, strip_relabel: bool) -> (u32, u8, u8, u8, *mu
     if n.is_null() {
         return (0, 0, 0, 0, ptr::null_mut());
     }
+    // SAFETY: n is a live PG node. These AST tags are disjoint from plan and path tags.
+    let tag = unsafe { pg::pg_node_tag(n.cast()) };
+    let layout = pg::pg_layout();
+    let kind = match tag {
+        t if t == layout.t_var => NK_VAR,
+        t if t == layout.t_const => NK_CONST,
+        t if t == layout.t_opexpr => NK_OP,
+        t if t == layout.t_funcexpr => NK_FUNC,
+        t if t == layout.t_targetentry => NK_TE,
+        t if t == layout.t_aggref => NK_AGGREF,
+        t if t == layout.t_query => NK_QUERY,
+        t if t == layout.t_rangetblentry => NK_RTE,
+        t if t == layout.t_param => NK_PARAM,
+        t if t == layout.t_list => NK_LIST,
+        _ => return other_node_tags(n, strip_relabel),
+    };
+    (tag as u32, kind, 0, 0, n.cast_mut())
+}
+
+fn other_node_tags(n: *const c_void, strip_relabel: bool) -> (u32, u8, u8, u8, *mut c_void) {
     let mut a = SiftApArgs::default();
     a.p[0] = n.cast_mut();
     a.i[0] = i64::from(strip_relabel);
@@ -191,6 +265,22 @@ pub fn node_tags(n: *const c_void, strip_relabel: bool) -> (u32, u8, u8, u8, *mu
 /// Pure non-throwing `List` read (`sub`: 0=len, 1=nth, 2=nth_int, 3=nth_oid, 4=set_nth, 5=nth_addr, 6=mem_ptr, 7=mem_int, 8=mem_oid).
 #[inline]
 pub fn list_q(sub: u64, l: *const c_void, idx: i64, p1: *mut c_void, u1: u64) -> u64 {
+    match sub {
+        0 => return list_length(l),
+        1 => return list_ptr(l, idx),
+        2 | 3 => {
+            // SAFETY: sub selects the matching integer or Oid list cell.
+            unsafe {
+                let cell = pg::pg_list_nth_cell(l.cast(), idx as usize).expect("valid list index");
+                return if sub == 2 {
+                    pg::pg_cell_int(cell) as u64
+                } else {
+                    u64::from(pg::pg_cell_oid(cell))
+                };
+            }
+        }
+        _ => {}
+    }
     let mut a = SiftApArgs::default();
     a.p[0] = l.cast_mut();
     a.p[1] = p1;
@@ -200,16 +290,26 @@ pub fn list_q(sub: u64, l: *const c_void, idx: i64, p1: *mut c_void, u1: u64) ->
     ap_q(8, &mut a)
 }
 
-/// Copies the cells of a pointer `List` (`NIL` is empty).
+#[inline]
+pub(crate) fn list_length(l: *const c_void) -> u64 {
+    // SAFETY: planner lists are NIL or live in the current PG context.
+    unsafe { pg::pg_list_len(l.cast()) as u64 }
+}
+
+#[inline]
+pub(crate) fn list_ptr(l: *const c_void, idx: i64) -> u64 {
+    // SAFETY: the caller supplies a pointer list and a valid index.
+    unsafe { pg::pg_list_nth_ptr(l.cast(), idx as usize).expect("valid list index") as u64 }
+}
+
 #[inline]
 pub(crate) fn ptr_list_vec(l: *const c_void) -> Vec<u64> {
-    let n = list_q(0, l, 0, ptr::null_mut(), 0) as usize;
+    let n = list_length(l) as usize;
     if n == 0 {
         return Vec::new();
     }
-    let cells = list_q(5, l, 0, ptr::null_mut(), 0) as usize as *const u64;
-    // SAFETY: a non-empty pointer `List` stores `n` contiguous 8-byte cells from cell 0.
-    unsafe { core::slice::from_raw_parts(cells, n) }.to_vec()
+    // SAFETY: a non-empty pointer list stores n contiguous pointer-sized cells.
+    unsafe { core::slice::from_raw_parts(pg::pg_list_elements(l.cast()).cast::<u64>(), n) }.to_vec()
 }
 
 /// Pure non-throwing `Bitmapset` read (`sub`: 0=empty, 1=num, 2=is_member, 3=next, 4=singleton, 5=get_singleton, 6=eq, 7=subset, 8=overlap, 9=membership).

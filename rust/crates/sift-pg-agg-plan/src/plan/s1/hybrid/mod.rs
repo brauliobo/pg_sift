@@ -13,7 +13,7 @@ use sift_host::SiftError;
 use super::{op_d, op_e, p2u, tfn, u2p};
 use crate::plan::host::client::{
     SiftApArgs, ap_op, ap_q, ast_op, bms_q, fd_batch, fd_get, fd_set, fd_set_batch, list_op,
-    list_q, make_node_op, mem_op, node_tags,
+    list_ptr, list_q, make_node_op, mem_op, node_tags, read,
 };
 use crate::plan::host::fields::*;
 use crate::plan::s1::host::S1Io;
@@ -52,13 +52,9 @@ use crate::hooks::sift_vis_blocks_allvisible;
 use crate::hooks::sift_vis_end;
 use crate::hooks::sift_vis_filter_page;
 use crate::hooks::sorted_by_score;
-use crate::ile::host_spec::sift_agg_spec_pack;
-use crate::ile::host_spec::sift_agg_spec_unpack;
 use crate::ile::keys_src::sift_agg_table_lead;
 use crate::ile::periodic_text::sift_agg_search_key_first;
 use crate::ile::periodic_text::sift_agg_text_index;
-use crate::ile::safety_pred::agg_query_has_extern_param;
-use crate::ile::unique_key::sift_agg_att_not_null;
 use crate::plan::group::node::sift_agg_group_finish;
 use crate::plan::group::node::sift_agg_group_free;
 use crate::plan::group::node::sift_agg_group_new;
@@ -105,7 +101,7 @@ pub fn hyb_serves(ops: *mut c_void) -> bool {
 }
 
 pub fn hyb_plan_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
-    let [a0, a1, a2, a3, a4, a5] = io.a;
+    let [a0, a1, a2, a3, a4, _a5] = io.a;
     let [k, sub, _, _] = io.i;
     let mut ap = SiftApArgs::default();
     match k {
@@ -226,7 +222,7 @@ pub fn hyb_plan_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
                     let mut ra = SiftApArgs::default();
                     ra.u[0] = 3;
                     ra.p[0] = u2p(a0);
-                    ra.u[1] = fd_get(u2p(a1), FD_RELOPTINFO_RELID);
+                    ra.u[1] = read::relopt_relid(a1);
                     ap_op(201, &mut ra)?;
                     p2u(ra.p[0])
                 } else {
@@ -249,7 +245,7 @@ pub fn hyb_plan_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
             })
         }
         5 => {
-            let rid = fd_get(u2p(a0), FD_RANGETBLENTRY_RELID);
+            let rid = read::rte_relid(a0);
             let ops = if crate::plan::host::inlines::sift_relid_is_sift_table(rid)? {
                 u2p(tfn(27, sift_store_ops_for_oid as *mut c_void, &[rid, 1])?)
             } else {
@@ -319,7 +315,7 @@ pub fn hyb_plan_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
                 if a2 == 0 {
                     return Ok(0);
                 }
-                if node_tags(u2p(a2), false).1 == 7 && fd_get(u2p(a2), FD_CONST_CONSTISNULL) != 0 {
+                if node_tags(u2p(a2), false).1 == 7 && read::const_isnull(a2) != 0 {
                     return Ok(0);
                 }
                 Ok(u64::from(
@@ -376,11 +372,7 @@ pub fn hyb_plan_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
                     0
                 };
                 let is_c = lim != 0 && node_tags(u2p(lim), false).1 == 7;
-                io.out[1] = if is_c {
-                    fd_get(u2p(lim), FD_CONST_CONSTVALUE)
-                } else {
-                    0
-                };
+                io.out[1] = if is_c { read::const_value(lim) } else { 0 };
                 Ok(u64::from(is_c))
             }
             3 => {
@@ -391,7 +383,7 @@ pub fn hyb_plan_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
                 Ok(ok | (u64::from(se != 0) << 1))
             }
             _ => {
-                io.f[0] = f64::from_bits(fd_get(u2p(a0), FD_PATH_TOTAL_COST));
+                io.f[0] = f64::from_bits(read::path_total(a0));
                 Ok(0)
             }
         },
@@ -447,7 +439,7 @@ pub fn hyb_plan_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
         },
         9 => {
             let ls = u2p(a2);
-            let l = |i| list_q(1, ls, i, ptr::null_mut(), 0);
+            let l = |i| list_ptr(ls, i);
             tfn(
                 192,
                 sift_hybrid_par_can_parallel as *mut c_void,
@@ -489,7 +481,7 @@ pub fn hyb_plan_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
             )?);
             fd_set(cp, FD_PATH_PARALLEL_SAFE, u64::from((sub & 2) != 0));
             if (sub & 4) != 0 {
-                let rw = fd_get(cp, FD_PATH_ROWS);
+                let rw = read::path_rows(cp as u64);
                 tfn(
                     240,
                     sift_hybrid_par_add_partial as *mut c_void,

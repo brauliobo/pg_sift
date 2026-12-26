@@ -4,14 +4,14 @@
 pub mod tail;
 
 use core::ffi::{CStr, c_char, c_void};
-use core::ptr;
 
 use sift_host::SiftError;
 
 use super::{p2u, u2p};
 use crate::plan::host::client as ap_host;
 use crate::plan::host::client::{
-    SiftApArgs, ap_op, ap_q, fd_addr, fd_batch, fd_get, fd_set, fd_set_batch, list_q, node_tags,
+    SiftApArgs, ap_op, ap_q, fd_addr, fd_batch, fd_get, fd_set, fd_set_batch, list_length,
+    list_ptr, node_tags,
 };
 use crate::plan::host::fields::*;
 
@@ -127,17 +127,9 @@ pub fn jpg_structs(op: u32, a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64;
         33 => {
             let [on, ic, args] =
                 fd_batch(p, [FD_OPEXPR_OPNO, FD_OPEXPR_INPUTCOLLID, FD_OPEXPR_ARGS]);
-            let len = list_q(0, u2p(args), 0, ptr::null_mut(), 0);
-            let a0 = if len >= 1 {
-                list_q(1, u2p(args), 0, ptr::null_mut(), 0)
-            } else {
-                0
-            };
-            let a1 = if len >= 2 {
-                list_q(1, u2p(args), 1, ptr::null_mut(), 0)
-            } else {
-                0
-            };
+            let len = list_length(u2p(args));
+            let a0 = if len >= 1 { list_ptr(u2p(args), 0) } else { 0 };
+            let a1 = if len >= 2 { list_ptr(u2p(args), 1) } else { 0 };
             out = [on, (len & 0xFFFF_FFFF) | (ic << 32), a0, a1];
         }
         34 => {
@@ -149,12 +141,8 @@ pub fn jpg_structs(op: u32, a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64;
                     FD_FUNCEXPR_ARGS,
                 ],
             );
-            let len = list_q(0, u2p(args), 0, ptr::null_mut(), 0);
-            let a0 = if args != 0 {
-                list_q(1, u2p(args), 0, ptr::null_mut(), 0)
-            } else {
-                0
-            };
+            let len = list_length(u2p(args));
+            let a0 = if args != 0 { list_ptr(u2p(args), 0) } else { 0 };
             out = [fid | (u64::from(va != 0) << 32), len, args, a0];
         }
         35 => {

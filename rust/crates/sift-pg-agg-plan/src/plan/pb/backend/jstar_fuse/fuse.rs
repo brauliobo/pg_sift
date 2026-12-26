@@ -299,12 +299,9 @@ pub fn op_qual_fuse(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
             ca.i[1] = ti.i[0];
             ca.u[2] = ti.u[0] | (ti.u[1] << 8);
             ap_op(107, &mut ca)?;
-            let mut g2 = SiftApArgs::default();
-            g2.u[0] = 2;
-            ap_q(10, &mut g2);
             let mut va = SiftApArgs::default();
             va.u[0] = 1;
-            va.u[1] = g2.u[7] & 0xFFFF_FFFF;
+            va.u[1] = sift_pg_sys::pg_layout().index_var as u32 as u64;
             va.u[2] = ty;
             va.i[0] = la;
             va.i[1] = -1;

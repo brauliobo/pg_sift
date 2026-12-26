@@ -15,8 +15,7 @@ use sift_pg_agg_abi::agg::CSiftAggSpec;
 use sift_pg_agg_abi::exec_group_topk::CSiftAggTopKItem;
 
 use crate::hooks::{sift_agg_has_numeric_paths, sift_agg_spec_path_avgs};
-use crate::ile::host_spec::{sift_agg_spec_pack, sift_agg_spec_unpack};
-use crate::ile::safety_pred::{agg_node_has_extern_param, agg_query_aggs_may_raise};
+use crate::ile::safety_pred::agg_query_aggs_may_raise;
 use crate::ile::unique_key::sift_agg_unique_key;
 use crate::plan::abi::rewrite::{
     CSiftAggKey, RELOPT_UPPER_REL, SIFT_AGG_PARAM_ROWS, SIFT_AGG_ROWS_ALL, TAG_COLLATE_EXPR,
@@ -98,7 +97,7 @@ pub fn rows_count_of_impl(q: u64) -> Result<u64, SiftError> {
         return Ok(0);
     }
     let pair = list_make2(q2[2], q2[3])?;
-    if try_fn(0, agg_node_has_extern_param as *mut c_void, &[pair])?[0] == 0
+    if !crate::ile::safety_pred::node_has_extern_param_impl(pair as *mut _)?
         || !given_count(q2[2])?
         || !given_count(q2[3])?
     {
@@ -254,16 +253,16 @@ pub fn topk_paths_impl(root: u64, input_rel: u64, output_rel: u64) -> Result<(),
         if p2[1] != group_methods || !pg_equal(pt_exprs, target_exprs)? {
             continue;
         }
-        let s: *mut CSiftAggSpec = u2p(try_fn(
-            22,
-            sift_agg_spec_unpack as *mut c_void,
-            &[list_nth(p2[2], 0)?, 0],
-        )?[0]);
+        let s: *mut CSiftAggSpec = crate::ile::host_spec::spec_unpack_impl(
+            list_nth(p2[2], 0)? as *mut _,
+            core::ptr::null_mut(),
+        )?
+        .cast();
         // SAFETY: `s` was unpacked above.
         let sp = unsafe { &mut *s };
         let par_aware = ((p0[0] >> 16) & 1) != 0;
-        let pavgs = try_fn(56, sift_agg_spec_path_avgs as *mut c_void, &[p2u(s)])?[0] as i64 as i32;
-        let hnum = try_fn(0, sift_agg_has_numeric_paths as *mut c_void, &[p2u(s)])?[0] != 0;
+        // SAFETY: the unpacked spec owns a live array of aggregate calls.
+        let (pavgs, hnum) = unsafe { (sift_agg_spec_path_avgs(s), sift_agg_has_numeric_paths(s)) };
         let mut top = 0u64;
         if sp.nsets == 0
             && sp.topk == 0
@@ -284,7 +283,7 @@ pub fn topk_paths_impl(root: u64, input_rel: u64, output_rel: u64) -> Result<(),
             node_set(23, top, 5, sort_pks, clamped.min(f64::from(k)).to_bits());
             let new_tc = tc + sift_agg_forced(0.0001 * rows_in);
             node_set(23, top, 6, p1[1], new_tc.to_bits());
-            let pk = try_fn(21, sift_agg_spec_pack as *mut c_void, &[p2u(s)])?[0];
+            let pk = crate::ile::host_spec::spec_pack_impl(s)? as u64;
             let priv_l = list_make3(pk, list_nth(p2[2], 1)?, list_nth(p2[2], 2)?)?;
             node_set(23, top, 8, priv_l, 0);
         }

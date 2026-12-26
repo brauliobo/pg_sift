@@ -1,6 +1,7 @@
 #![cfg(feature = "host-pg")]
 #![allow(unused_imports)]
 use super::*;
+use crate::plan::host::client::{list_ptr, read};
 
 pub fn op_405(a: &mut SiftApArgs) -> Result<bool, SiftError> {
     let (sub, b) = (a.u[0], a.u[1]);
@@ -796,8 +797,8 @@ pub fn op_406(a: &mut SiftApArgs) -> Result<bool, SiftError> {
         }
         9 => {
             let rt = u2p(fd_get(a.p[0], FD_ESTATE_ES_RANGE_TABLE));
-            let rte = u2p(list_q(1, rt, a.u[1] as i64 - 1, ptr::null_mut(), 0));
-            a.u[0] = fd_get(rte, FD_RANGETBLENTRY_RELID);
+            let rte = u2p(list_ptr(rt, a.u[1] as i64 - 1));
+            a.u[0] = read::rte_relid(rte as u64);
         }
         12 => {
             let ops = a.p[0];

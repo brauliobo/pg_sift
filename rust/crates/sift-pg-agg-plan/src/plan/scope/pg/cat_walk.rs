@@ -13,7 +13,7 @@ use sift_host::SiftError;
 use super::{p2u, u2p};
 use crate::plan::host::client as ap_host;
 use crate::plan::host::client::{
-    SiftApArgs, ap_op, fd_batch, fd_set, list_q, make_node_op, mem_op, node_tags,
+    SiftApArgs, ap_op, fd_batch, fd_set, list_length, list_ptr, make_node_op, mem_op, node_tags,
 };
 use crate::plan::host::fields::*;
 
@@ -198,10 +198,10 @@ pub unsafe extern "C" fn var_mut_cb(
                     .p[0]);
                 }
                 if m.mode == 3 || (m.mode == 4 && !m.row.is_null()) {
-                    let len = list_q(0, m.row, 0, ptr::null_mut(), 0) as i32;
+                    let len = list_length(m.row) as i32;
                     let att_i = att as i16 as i32;
                     let k = if att_i > 0 && att_i <= len {
-                        u2p(list_q(1, m.row, i64::from(att_i - 1), ptr::null_mut(), 0))
+                        u2p(list_ptr(m.row, i64::from(att_i - 1)))
                     } else {
                         ptr::null_mut()
                     };

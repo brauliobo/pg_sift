@@ -78,6 +78,7 @@ use crate::plan::cte::tree::{
     WalkCtrl, child_cols_read, fold_values_expr, make_int_const, mutate_expr, planner_replaces,
     series_subst_mutator, unwrap_relabel, walk_expr, walk_query,
 };
+use crate::plan::host::client::read;
 
 use crate::plan::cte::engines::{
     pg_cb_rs, run_series_nonempty_direct, run_target_series_nonempty_direct,
@@ -165,17 +166,17 @@ impl PgAstHost for LeftHost<'_> {
                     let mut has_uncond = false;
                     let mut bad = false;
                     let mut host = PgCteHost;
-                    walk_expr(fd_get(a, FD_FE_ARGS), true, &mut |n| {
+                    walk_expr(read::func_args(a), true, &mut |n| {
                         if bad {
                             return Ok(WalkCtrl::Stop);
                         }
                         let (_, k, _) = node_tags(n);
                         if k == NK_VAR {
-                            if fd_get(n, FD_VAR_LVLSUP) as i32 != c {
+                            if read::var_levelsup(n) as i32 != c {
                                 bad = true;
                                 return Ok(WalkCtrl::Stop);
                             }
-                            let vno = fd_get(n, FD_VAR_NO) as u32;
+                            let vno = read::var_no(n) as u32;
                             if p_bms_member(cx.uncond_reach_rtis, vno as i32) {
                                 let params = ColReachParams {
                                     parents_top_first: PgPtr(cx.parents_top_first),
@@ -194,7 +195,7 @@ impl PgAstHost for LeftHost<'_> {
                                     PgPtr(cx.lat_q),
                                     PgPtr(cx.stack_list),
                                     vno,
-                                    fd_get(n, FD_VAR_ATTNO) as i16,
+                                    read::var_attno(n) as i16,
                                     &params,
                                     0,
                                 )? {
@@ -209,8 +210,7 @@ impl PgAstHost for LeftHost<'_> {
                         }
                         Ok(WalkCtrl::Recurse)
                     })?;
-                    *cx.is_jsonb_srf.borrow_mut() =
-                        is_jsonb_srf_oid_rs(fd_get(a, FD_FE_FUNCID) as u32)?;
+                    *cx.is_jsonb_srf.borrow_mut() = is_jsonb_srf_oid_rs(read::func_id(a) as u32)?;
                     out[0] = u64::from(!bad && has_uncond);
                 }
             }
@@ -258,8 +258,8 @@ pub fn run_projection_source_rs(
 }
 
 pub fn run_left_column_nonconstant_rs(q: u64, stack: &[u64], var: u64) -> Result<bool, SiftError> {
-    let leaf_rtr = pred(138, fd_get(var, FD_VAR_NO), 0, 0)?;
-    let tracked = [fd_get(var, FD_VAR_ATTNO) as i32];
+    let leaf_rtr = pred(138, read::var_no(var), 0, 0)?;
+    let tracked = [read::var_attno(var) as i32];
     let mut host = LeftHost { cx: None };
     run_left_nonempty_walk(&mut host, q, stack, leaf_rtr, 2, &tracked)
 }

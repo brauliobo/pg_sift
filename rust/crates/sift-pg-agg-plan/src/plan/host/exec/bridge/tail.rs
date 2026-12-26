@@ -118,10 +118,7 @@ pub fn handle_part(a: &mut SiftApArgs) -> Result<bool, SiftError> {
             oc.u[0] = 4;
             oc.u[1] = eq;
             ap_op(102, &mut oc)?;
-            let mut g2 = SiftApArgs::default();
-            g2.u[0] = 2;
-            ap_q(10, &mut g2);
-            let idx_var = g2.u[7] & 0xFFFF_FFFF;
+            let idx_var = sift_pg_sys::pg_layout().index_var as u32 as u64;
             let mut mv = SiftApArgs::default();
             mv.u[0] = 1;
             mv.u[1] = idx_var;
@@ -352,7 +349,7 @@ pub fn handle_part(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                     )?
                     .cast::<u64>();
                     let nat = if !ii {
-                        tfn(5, sift_agg_type_native as *mut c_void, &[ty])? != 0
+                        crate::plan::node::datum::type_native(ty as u32)?
                     } else {
                         false
                     };

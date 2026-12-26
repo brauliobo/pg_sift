@@ -1,7 +1,8 @@
 use super::{p2u, u2p};
 use crate::plan::host::client as ap_host;
 use crate::plan::host::client::{
-    SiftApArgs, ap_op, ap_q, bms_op, bms_q, fd_get, fd_set, fd_set_batch, list_q, make_node_op,
+    SiftApArgs, ap_op, ap_q, bms_op, bms_q, fd_get, fd_set, fd_set_batch, list_length, list_ptr,
+    list_q, make_node_op,
 };
 use crate::plan::host::fields::*;
 use crate::plan::unnest::host::SiftUnPgReq;
@@ -10,8 +11,8 @@ use sift_host::SiftError;
 
 pub fn list_op(op: u32, mut r: SiftUnPgReq) -> Result<SiftUnPgReq, SiftError> {
     match op {
-        1 => r.i64s[0] = list_q(0, r.p[0], 0, ptr::null_mut(), 0) as i64,
-        2 => r.p[0] = u2p(list_q(1, r.p[0], i64::from(r.i32s[0]), ptr::null_mut(), 0)),
+        1 => r.i64s[0] = list_length(r.p[0]) as i64,
+        2 => r.p[0] = u2p(list_ptr(r.p[0], i64::from(r.i32s[0]))),
         3 => r.i64s[0] = list_q(2, r.p[0], i64::from(r.i32s[0]), ptr::null_mut(), 0) as i64,
         4 => r.i64s[0] = list_q(3, r.p[0], i64::from(r.i32s[0]), ptr::null_mut(), 0) as i64,
         5 => r.p[0] = u2p(list_q(5, r.p[0], i64::from(r.i32s[0]), ptr::null_mut(), 0)),
@@ -231,7 +232,7 @@ fn ast_make_or_set(op: u32, r: &mut SiftUnPgReq) -> Result<(), SiftError> {
             fd_set(r.p[0], FD_AGGREF_AGGFILTER, p2u(r.p[1]));
             if !r.p[2].is_null() {
                 let args = u2p(fd_get(r.p[0], FD_AGGREF_ARGS));
-                let tle = u2p(list_q(1, args, 0, ptr::null_mut(), 0));
+                let tle = u2p(list_ptr(args, 0));
                 fd_set(tle, FD_TARGETENTRY_EXPR, p2u(r.p[2]));
             }
         }

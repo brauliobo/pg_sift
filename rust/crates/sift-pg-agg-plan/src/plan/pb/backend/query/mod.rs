@@ -15,8 +15,8 @@ unsafe extern "C" {}
 use crate::plan::cost::model::SiftRsPbCostParams;
 use crate::plan::host::client::SiftApArgs as SiftPbLeafArgs;
 use crate::plan::host::client::{
-    SiftApArgs, ap_q, arr_rw, bms_q, fd_addr, fd_batch, fd_get, fd_set, fd_set_batch, list_q,
-    node_tags,
+    SiftApArgs, ap_q, arr_rw, bms_q, fd_addr, fd_batch, fd_get, fd_set, fd_set_batch, list_length,
+    list_ptr, list_q, node_tags,
 };
 use crate::plan::host::fields::*;
 
@@ -127,9 +127,9 @@ pub fn dispatch(op: u32, a: &mut SiftPbLeafArgs) -> u64 {
     let mut ap = SiftApArgs::default();
     match op {
         1 => map_pb_tag(p0),
-        2 => list_q(0, p0, 0, ptr::null_mut(), 0),
+        2 => list_length(p0),
         3 => {
-            a.p[0] = u2p(list_q(1, p0, i0, ptr::null_mut(), 0));
+            a.p[0] = u2p(list_ptr(p0, i0));
             0
         }
         4 => list_q(2, p0, i0, ptr::null_mut(), 0),

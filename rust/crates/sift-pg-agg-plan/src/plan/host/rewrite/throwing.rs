@@ -9,7 +9,8 @@ use sift_host::SiftError;
 
 use crate::plan::host::client as ap_host;
 use crate::plan::host::client::{
-    SiftApArgs, ap_op, bms_op, bms_q, fd_set_batch, list_q, make_node_op, mem_op,
+    SiftApArgs, ap_op, bms_op, bms_q, fd_set_batch, list_length, list_ptr, list_q, make_node_op,
+    mem_op,
 };
 use crate::plan::host::fields::*;
 
@@ -59,8 +60,8 @@ pub fn pg_try(op: u32, args: &[u64]) -> Result<[u64; 4], SiftError> {
             let b = g(1);
             let c = g(2);
             match g(3) as i32 {
-                0 => out[0] = list_q(0, l, 0, ptr::null_mut(), 0),
-                1 => out[0] = list_q(1, l, b as i64, ptr::null_mut(), 0),
+                0 => out[0] = list_length(l),
+                1 => out[0] = list_ptr(l, b as i64),
                 2 => out[0] = list_q(2, l, b as i64, ptr::null_mut(), 0),
                 3 => out[0] = list_q(3, l, b as i64, ptr::null_mut(), 0),
                 4 => out[0] = ap_host::list_op(30, l, u2p(b), 0, 0)?.u[0],

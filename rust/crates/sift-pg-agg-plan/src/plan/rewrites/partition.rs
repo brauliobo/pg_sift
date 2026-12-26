@@ -14,9 +14,9 @@ use crate::hooks::{
     sift_agg_part_prune_at_start, sift_agg_part_prune_plan, sift_store_caps_intersect,
     sift_store_ops_for_oid,
 };
-use crate::ile::host_spec::{sift_agg_spec_pack, sift_agg_spec_renames};
+use crate::ile::host_spec::sift_agg_spec_renames;
 use crate::ile::keys_src::{sift_agg_plan_bind, sift_agg_rel_sources_alloc};
-use crate::ile::safety::{agg_query_has_rls, agg_rel_security_ok, agg_rte_has_rls};
+use crate::ile::safety::agg_rte_has_rls;
 use crate::plan::abi::rewrite::{
     CAggPlan, RELKIND_PARTITIONED_TABLE, RELKIND_RELATION, TAG_VAR, agg_kind_distinct,
 };
@@ -320,7 +320,7 @@ fn pt_ext_dispatch(
                 let mut sp = ap.spec;
                 sp.relid = 0;
                 sp.is_table = false;
-                let pk = try_fn(21, sift_agg_spec_pack as *mut c_void, &[p2u(&raw const sp)])?[0];
+                let pk = crate::ile::host_spec::spec_pack_impl(&raw const sp)? as u64;
                 out[1] = list_make2(pk, p2u(ap.scan_tlist))?;
             }
         }
@@ -439,8 +439,8 @@ fn pt_ext_dispatch(
                 && ((rt0 >> 8) & 0xFF) as u8 == RELKIND_PARTITIONED_TABLE
                 && ((rt0 >> 20) & 1) == 0
                 && lat == 0
-                && try_fn(0, agg_query_has_rls as *mut c_void, &[a])?[0] == 0
-                && try_fn(1, agg_rel_security_ok as *mut c_void, &[a, b])?[0] != 0
+                && !crate::ile::safety::query_has_rls_root_impl(a as *mut _)?
+                && crate::ile::safety::rel_security_ok_impl(a as *mut _, b as *mut _)?
                 && try_fn(9, sift_agg_reads_other_score as *mut c_void, &[a, relid])?[0] == 0;
             out[0] = u64::from(ok);
         }

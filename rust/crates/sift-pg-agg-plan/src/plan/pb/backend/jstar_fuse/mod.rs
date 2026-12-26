@@ -15,7 +15,8 @@ use crate::abi::consts::PVC_RECURSE_PLACEHOLDERS;
 use crate::plan::host::client::SiftApArgs as SiftPbLeafArgs;
 use crate::plan::host::client::{
     SiftApArgs, ap_op, ap_q, arr_rw, ast_op, bms_op, bms_q, fd_addr, fd_batch, fd_get, fd_set,
-    fd_set_batch, list_op, list_q, make_node_op, mem_op, node_tags, pull_vars,
+    fd_set_batch, list_length, list_op, list_ptr, list_q, make_node_op, mem_op, node_tags,
+    pull_vars, read,
 };
 use crate::plan::host::fields::*;
 
@@ -34,16 +35,8 @@ use crate::hooks::zone_is_utc;
 use crate::ile::call_raises::agg_rte_raises_itself;
 use crate::ile::call_raises_ops::agg_btree_pair_user_proc;
 use crate::ile::call_raises_ops::agg_type_user_compared;
-use crate::ile::host_spec::sift_agg_ext_new;
-use crate::ile::safety::agg_planned_qual_may_raise;
 use crate::ile::safety::agg_planned_rinfos_may_raise;
 use crate::ile::safety::agg_rinfos_may_raise;
-use crate::ile::safety_pred::agg_node_may_raise;
-use crate::ile::safety_pred::agg_planned_dim_may_raise;
-use crate::ile::safety_pred::agg_planned_expr_may_raise;
-use crate::ile::safety_pred::agg_planned_expr_may_raise_after;
-use crate::ile::safety_pred::agg_planned_query_may_raise;
-use crate::plan::node::datum::sift_agg_type_native;
 use crate::plan::pb::exports::part3::sift_agg_resolve_tz;
 use crate::plan::qual::filter::sift_agg_index_qual;
 use crate::plan::rewrites::plan_core::sift_agg_scan_paths;
@@ -86,11 +79,11 @@ pub fn member_flags(
         &[p2u(c), p2u(rs.cast())],
     )?);
     let mut fl = ptr::null_mut();
-    for i in 0..list_q(0, ms, 0, ptr::null_mut(), 0) as i64 {
+    for i in 0..list_length(ms) as i64 {
         let q = u2p(tfn(
             22,
             sift_agg_unnest_test_qual as *mut c_void,
-            &[p2u(p), list_q(1, ms, i, ptr::null_mut(), 0)],
+            &[p2u(p), list_ptr(ms, i)],
         )?);
         if q.is_null() {
             return Ok(ptr::null_mut());
@@ -147,9 +140,8 @@ pub fn op_jstar(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
             ti.u[0] = 1;
             ti.u[1] = a.u[1];
             ap_op(101, &mut ti)?;
-            a.u[0] = u64::from(
-                tfn(5, sift_agg_type_native as *mut c_void, &[a.u[1]])? != 0 || ti.i[0] > 0,
-            );
+            a.u[0] =
+                u64::from(crate::plan::node::datum::type_native(a.u[1] as u32)? || ti.i[0] > 0);
         }
         3 => {
             ap.p = a.p;
@@ -160,19 +152,19 @@ pub fn op_jstar(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
         4 => {
             let [p, sr, fn_] = [a.p[0], a.p[1], a.p[2]];
             let [args, rt] = fd_batch(fn_, [FD_FUNCEXPR_ARGS, FD_FUNCEXPR_FUNCRESULTTYPE]);
-            let sc = if list_q(0, u2p(args), 0, ptr::null_mut(), 0) == 3 {
-                u2p(list_q(1, u2p(args), 2, ptr::null_mut(), 0))
+            let sc = if list_length(u2p(args)) == 3 {
+                u2p(list_ptr(u2p(args), 2))
             } else {
                 ptr::null_mut()
             };
             let mut xs = u2p(fd_get(p, FD_AGGPLAN_XSEED));
             if xs.is_null() {
-                xs = u2p(tfn(69, sift_agg_ext_new as *mut c_void, &[])?);
+                xs = crate::ile::host_spec::ext_new_impl()?.cast();
                 fd_set(p, FD_AGGPLAN_XSEED, p2u(xs));
             }
             let step: i64 = if sc.is_null() {
                 1
-            } else if node_tags(sc, false).1 == 7 && fd_get(sc, FD_CONST_CONSTISNULL) == 0 {
+            } else if node_tags(sc, false).1 == 7 && read::const_isnull(sc as u64) == 0 {
                 let [ct, cv] = fd_batch(sc, [FD_CONST_CONSTTYPE, FD_CONST_CONSTVALUE]);
                 if ct == 23 {
                     cv as i32 as i64
@@ -201,7 +193,7 @@ pub fn op_jstar(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
             col_sz_a.u[0] = 3;
             ap_q(10, &mut col_sz_a);
             for sd in 0..2 {
-                let bd = u2p(list_q(1, u2p(args), sd, ptr::null_mut(), 0));
+                let bd = u2p(list_ptr(u2p(args), sd));
                 let e = u2p(tfn(
                     22,
                     sift_agg_pair_expr as *mut c_void,
@@ -212,9 +204,9 @@ pub fn op_jstar(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                     return Ok(());
                 }
                 let vs = pull_vars(e, PVC_RECURSE_PLACEHOLDERS)?;
-                for j in 0..list_q(0, vs, 0, ptr::null_mut(), 0) as i64 {
-                    let v = u2p(list_q(1, vs, j, ptr::null_mut(), 0));
-                    let att = fd_get(v, FD_VAR_VARATTNO) as i64;
+                for j in 0..list_length(vs) as i64 {
+                    let v = u2p(list_ptr(vs, j));
+                    let att = read::var_attno(v as u64) as i64;
                     // Read rcol[att - 1].typid via op_e or known SiftAggCol stride! Wait: use `sizeof(SiftAggCol)` from C or `FD_SIFTAGGCOL_TYPID`!
                     let col_ptr = (p2u(rcol) + ((att - 1) as u64) * 44) as usize as *mut c_void;
                     let ty = fd_get(col_ptr, FD_SIFTAGGCOL_TYPID);
@@ -226,18 +218,17 @@ pub fn op_jstar(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                 let kx = list_op(0, u2p(fd_get(xs, FD_SIFTAGGEXT_KEXPR)), e, 0, 0)?.p[0];
                 fd_set(xs, FD_SIFTAGGEXT_KEXPR, p2u(kx));
                 let rz = if root != 0 {
-                    tfn(
-                        1,
-                        agg_planned_expr_may_raise as *mut c_void,
-                        &[root, p2u(bd)],
-                    )?
+                    u64::from(crate::ile::safety_pred::planned_expr_may_raise_impl(
+                        root as *mut _,
+                        bd,
+                    )?)
                 } else {
-                    tfn(0, agg_node_may_raise as *mut c_void, &[p2u(e)])?
+                    u64::from(crate::ile::safety_pred::node_may_raise_impl(e)?)
                 };
                 if rz != 0 {
                     fd_set(p, FD_AGGPLAN_KEXPR_RAISES, 1);
                 }
-                let n = list_q(0, kx, 0, ptr::null_mut(), 0);
+                let n = list_length(kx);
                 fd_set(
                     xs,
                     if sd == 0 {
@@ -254,12 +245,12 @@ pub fn op_jstar(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
             let [p, v] = [a.p[0], a.p[1]];
             let srel = u2p(fd_get(p, FD_AGGPLAN_SERIES_REL));
             let ok = !srel.is_null()
-                && fd_get(v, FD_VAR_VARNO) == fd_get(srel, FD_RELOPTINFO_RELID)
-                && fd_get(v, FD_VAR_VARLEVELSUP) == 0
-                && fd_get(v, FD_VAR_VARATTNO) == 1;
+                && read::var_no(v as u64) == read::relopt_relid(srel as u64)
+                && read::var_levelsup(v as u64) == 0
+                && read::var_attno(v as u64) == 1;
             a.u[0] = u64::from(ok);
             if ok {
-                let vt = fd_get(v, FD_VAR_VARTYPE);
+                let vt = read::var_type(v as u64);
                 fd_set_batch(
                     a.p[2],
                     [
@@ -313,20 +304,11 @@ pub fn op_jstar(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                 a.u[0] = 0;
                 return Ok(());
             }
-            let mut g2 = SiftApArgs::default();
-            g2.u[0] = 2;
-            ap_q(10, &mut g2);
-            let fno = g2.u[5];
-            let n = list_q(0, u2p(sop), 0, ptr::null_mut(), 0).min(list_q(
-                0,
-                u2p(sre),
-                0,
-                ptr::null_mut(),
-                0,
-            )) as i64;
+            let fno = u64::from(sift_abi::pg::FIRST_NORMAL_OID);
+            let n = list_length(u2p(sop)).min(list_length(u2p(sre))) as i64;
             for i in 0..n {
                 let on = list_q(3, u2p(sop), i, ptr::null_mut(), 0);
-                let e = u2p(list_q(1, u2p(sre), i, ptr::null_mut(), 0));
+                let e = u2p(list_ptr(u2p(sre), i));
                 let mut et = SiftApArgs::default();
                 et.p[0] = e;
                 ap_op(100, &mut et)?;
@@ -371,8 +353,8 @@ pub fn op_jstar(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                 u2p(fd_get(rl, FD_RELOPTINFO_RELTARGET)),
                 FD_PATHTARGET_EXPRS,
             ));
-            for i in 0..list_q(0, rtex, 0, ptr::null_mut(), 0) as i64 {
-                if list_op(30, sre, u2p(list_q(1, rtex, i, ptr::null_mut(), 0)), 0, 0)?.u[0] == 0 {
+            for i in 0..list_length(rtex) as i64 {
+                if list_op(30, sre, u2p(list_ptr(rtex, i)), 0, 0)?.u[0] == 0 {
                     return Ok(());
                 }
             }
@@ -392,11 +374,11 @@ pub fn op_jstar(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
             et.u[0] = 10;
             ap_op(200, &mut et)?;
             let krt = et.p[0];
-            for i in 0..list_q(0, sre, 0, ptr::null_mut(), 0) as i64 {
+            for i in 0..list_length(sre) as i64 {
                 let mut ac = SiftApArgs::default();
                 ac.u[0] = 12;
                 ac.p[0] = krt;
-                ac.p[1] = u2p(list_q(1, sre, i, ptr::null_mut(), 0));
+                ac.p[1] = u2p(list_ptr(sre, i));
                 ap_op(200, &mut ac)?;
             }
             let mut sc = SiftApArgs::default();
@@ -421,7 +403,7 @@ pub fn op_jstar(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
             let sb = make_node_op(&mut msb)?;
             let mut mq = SiftApArgs::default();
             mq.u[1] = 1;
-            mq.p[0] = u2p(fd_get(rt, FD_PLANNERINFO_PARSE));
+            mq.p[0] = u2p(read::planner_parse(rt as u64));
             let q = make_node_op(&mut mq)?;
             fd_set_batch(
                 q,
@@ -483,21 +465,18 @@ pub fn op_jstar(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
             };
             let (ou_r, in_r) = (
                 u2p(fd_get(
-                    u2p(fd_get(ou, FD_PATH_PARENT)),
+                    u2p(read::path_parent(ou as u64)),
                     FD_RELOPTINFO_RELIDS,
                 )),
                 u2p(fd_get(
-                    u2p(fd_get(inn, FD_PATH_PARENT)),
+                    u2p(read::path_parent(inn as u64)),
                     FD_RELOPTINFO_RELIDS,
                 )),
             );
-            let mut g2 = SiftApArgs::default();
-            g2.u[0] = 2;
-            ap_q(10, &mut g2);
-            let fno = g2.u[5];
+            let fno = u64::from(sift_abi::pg::FIRST_NORMAL_OID);
             let mut cl = ptr::null_mut();
-            for i in 0..list_q(0, u2p(rlist), 0, ptr::null_mut(), 0) as i64 {
-                let ri = u2p(list_q(1, u2p(rlist), i, ptr::null_mut(), 0));
+            for i in 0..list_length(u2p(rlist)) as i64 {
+                let ri = u2p(list_ptr(u2p(rlist), i));
                 let [cj, ho, lr, rr] = fd_batch(
                     ri,
                     [
@@ -539,24 +518,12 @@ pub fn op_jstar(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
         }
         8 => {
             let rz = tfn(0, agg_rte_raises_itself as *mut c_void, &[p2u(a.p[1])])? != 0
-                || tfn(
-                    1,
-                    agg_planned_dim_may_raise as *mut c_void,
-                    &[p2u(a.p[0]), p2u(a.p[2])],
-                )? != 0
+                || crate::ile::safety_pred::planned_dim_may_raise_impl(a.p[0], a.p[2])?
                 || (a.u[1] != 0
                     && if !a.p[3].is_null() {
-                        tfn(
-                            0,
-                            agg_planned_query_may_raise as *mut c_void,
-                            &[p2u(a.p[3])],
-                        )? != 0
+                        crate::ile::safety_pred::planned_query_may_raise_impl(a.p[3])?
                     } else {
-                        tfn(
-                            1,
-                            agg_planned_dim_may_raise as *mut c_void,
-                            &[p2u(a.p[0]), p2u(a.p[4])],
-                        )? != 0
+                        crate::ile::safety_pred::planned_dim_may_raise_impl(a.p[0], a.p[4])?
                     });
             a.u[0] = u64::from(rz);
         }
@@ -564,8 +531,8 @@ pub fn op_jstar(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
             let [rt, rl] = [a.p[0], a.p[1]];
             let ecs = u2p(fd_get(rt, FD_PLANNERINFO_EQ_CLASSES));
             let (mut cl, mut rz) = (ptr::null_mut(), false);
-            for i in 0..list_q(0, ecs, 0, ptr::null_mut(), 0) as i64 {
-                let ec = u2p(list_q(1, ecs, i, ptr::null_mut(), 0));
+            for i in 0..list_length(ecs) as i64 {
+                let ec = u2p(list_ptr(ecs, i));
                 let [srcs, hc, opfs] = fd_batch(
                     ec,
                     [
@@ -582,10 +549,10 @@ pub fn op_jstar(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                 } else {
                     ptr::null_mut()
                 };
-                let nm = list_q(0, ms, 0, ptr::null_mut(), 0) as i64;
+                let nm = list_length(ms) as i64;
                 let mut inn = 0i32;
                 for j in 0..nm {
-                    let em = u2p(list_q(1, ms, j, ptr::null_mut(), 0));
+                    let em = u2p(list_ptr(ms, j));
                     let [er, ex] = fd_batch(
                         em,
                         [FD_EQUIVALENCEMEMBER_EM_RELIDS, FD_EQUIVALENCEMEMBER_EM_EXPR],
@@ -595,8 +562,8 @@ pub fn op_jstar(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                         inn += 1;
                     }
                 }
-                for j in 0..list_q(0, u2p(srcs), 0, ptr::null_mut(), 0) as i64 {
-                    let ri = u2p(list_q(1, u2p(srcs), j, ptr::null_mut(), 0));
+                for j in 0..list_length(u2p(srcs)) as i64 {
+                    let ri = u2p(list_ptr(u2p(srcs), j));
                     let [cr, pc, rr, r_cl] = fd_batch(
                         ri,
                         [
@@ -611,18 +578,14 @@ pub fn op_jstar(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                     }
                 }
                 if inn >= 2 || (inn > 0 && hc != 0) {
-                    for oi in 0..list_q(0, u2p(opfs), 0, ptr::null_mut(), 0) as i64 {
+                    for oi in 0..list_length(u2p(opfs)) as i64 {
                         let opf = list_q(3, u2p(opfs), oi, ptr::null_mut(), 0);
                         for ja in 0..nm {
-                            let da = fd_get(
-                                u2p(list_q(1, ms, ja, ptr::null_mut(), 0)),
-                                FD_EQUIVALENCEMEMBER_EM_DATATYPE,
-                            );
+                            let da =
+                                fd_get(u2p(list_ptr(ms, ja)), FD_EQUIVALENCEMEMBER_EM_DATATYPE);
                             for jb in 0..nm {
-                                let db = fd_get(
-                                    u2p(list_q(1, ms, jb, ptr::null_mut(), 0)),
-                                    FD_EQUIVALENCEMEMBER_EM_DATATYPE,
-                                );
+                                let db =
+                                    fd_get(u2p(list_ptr(ms, jb)), FD_EQUIVALENCEMEMBER_EM_DATATYPE);
                                 rz |= tfn(
                                     134,
                                     agg_btree_pair_user_proc as *mut c_void,
@@ -632,21 +595,12 @@ pub fn op_jstar(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                         }
                     }
                     for j in 0..nm {
-                        let dt = fd_get(
-                            u2p(list_q(1, ms, j, ptr::null_mut(), 0)),
-                            FD_EQUIVALENCEMEMBER_EM_DATATYPE,
-                        );
+                        let dt = fd_get(u2p(list_ptr(ms, j)), FD_EQUIVALENCEMEMBER_EM_DATATYPE);
                         rz |= tfn(5, agg_type_user_compared as *mut c_void, &[dt])? != 0;
                     }
                 }
             }
-            a.u[0] = u64::from(
-                rz || tfn(
-                    1,
-                    agg_planned_dim_may_raise as *mut c_void,
-                    &[p2u(rt), p2u(cl)],
-                )? != 0,
-            );
+            a.u[0] = u64::from(rz || crate::ile::safety_pred::planned_dim_may_raise_impl(rt, cl)?);
         }
         _ => return jstar_b::op_jstar_part(a),
     }

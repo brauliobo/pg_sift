@@ -123,10 +123,10 @@ pub fn handle_part(op: u32, a: &mut SiftApArgs) -> Result<bool, SiftError> {
                             ],
                         );
                         let bound = if ix != 0 {
-                            tfn(32, sift_agg_plan_index as *mut c_void, &[p2u(f), irel])?;
+                            crate::plan::cte::cols_api::plan_index_rs(p2u(f), irel)?;
                             true
                         } else {
-                            tfn(9, sift_agg_plan_table as *mut c_void, &[p2u(f), rid])? != 0
+                            crate::plan::cte::cols_api::plan_table_rs(p2u(f), rid as u32)?
                         };
                         let ops = fd_get(f, FD_AGGPLAN_OPS);
                         let jb = if ops != 0 {

@@ -10,8 +10,8 @@ use sift_host::SiftError;
 
 use super::{p2u, u2p};
 use crate::plan::host::client::{
-    SiftApArgs, ap_op, ap_q, ast_op, fd_addr, fd_batch, fd_get, fd_set_batch, list_op, list_q,
-    make_node_op, mem_op, struct_size, tfn,
+    SiftApArgs, ap_op, ap_q, ast_op, fd_addr, fd_batch, fd_get, fd_set_batch, list_length, list_op,
+    list_ptr, make_node_op, mem_op, read, struct_size, tfn,
 };
 use crate::plan::host::fields::*;
 
@@ -26,46 +26,29 @@ use crate::ile::exists_split::sift_agg_exists_filters_late;
 use crate::ile::exists_split::sift_agg_exists_split_values;
 use crate::ile::exists_split::sift_agg_exists_test_dim_of;
 use crate::ile::exists_split::sift_agg_exists_test_dim_of_sp;
-use crate::ile::host_spec::sift_agg_ext_new;
-use crate::ile::host_spec::sift_agg_spec_unpack;
 use crate::ile::jsonb::sift_agg_has_jsonb_srf;
 use crate::ile::jsonb::sift_agg_quiet_param;
 use crate::ile::jsonb::sift_agg_strip_checked_jsonb_srfs;
 use crate::ile::jsonb::sift_agg_strip_safe_json_casts;
 use crate::ile::jsonb_exact::sift_agg_cte_body_exact_bounded;
 use crate::ile::keys_src::sift_agg_plan_bind;
-use crate::ile::keys_src::sift_agg_rel_scannable;
 use crate::ile::keys_src::sift_agg_rel_sources_alloc;
 use crate::ile::safety::agg_aggref_raises;
 use crate::ile::safety::agg_aggref_trans_raises;
-use crate::ile::safety::agg_planned_qual_may_raise;
 use crate::ile::safety::agg_planned_rinfos_may_raise;
 use crate::ile::safety::agg_query_reads_rls;
 use crate::ile::safety::agg_query_rte_has_rls;
 use crate::ile::safety::agg_query_sorts_raise;
-use crate::ile::safety::agg_relid_has_rls;
 use crate::ile::safety::agg_sort_raises;
-use crate::ile::safety_pred::agg_cte_body_expr_may_raise_stack;
 use crate::ile::safety_pred::agg_cte_query_may_raise;
 use crate::ile::safety_pred::agg_cte_query_may_raise_except;
-use crate::ile::safety_pred::agg_limit_raises;
 use crate::ile::safety_pred::agg_node_alone;
-use crate::ile::safety_pred::agg_node_has_exec_param;
-use crate::ile::safety_pred::agg_node_has_extern_param;
 use crate::ile::safety_pred::agg_node_has_outer_ref;
-use crate::ile::safety_pred::agg_node_has_param;
-use crate::ile::safety_pred::agg_node_may_raise;
 use crate::ile::safety_pred::agg_node_nonstrict;
 use crate::ile::safety_pred::agg_node_quiet;
 use crate::ile::safety_pred::agg_op_strategy;
-use crate::ile::safety_pred::agg_planned_expr_may_raise;
-use crate::ile::safety_pred::agg_planned_virtual_expr_may_raise;
 use crate::ile::safety_pred::agg_query_dropped_may_raise;
-use crate::ile::safety_pred::agg_query_expr_may_raise;
-use crate::ile::safety_pred::agg_query_has_extern_param;
 use crate::ile::safety_pred::agg_query_has_outer_refs;
-use crate::ile::safety_pred::agg_query_one_row;
-use crate::ile::safety_pred::agg_query_qual_may_raise;
 use crate::ile::safety_pred::agg_unplanned_node_may_raise;
 use crate::ile::safety_pred::initplan_of;
 use crate::ile::safety_pred::initplan_ok;
@@ -74,26 +57,17 @@ use crate::ile::unique_key::sift_agg_unique_key;
 use crate::ile::util::sift_agg_rel_card_leaf;
 use crate::ile::util::sift_agg_rel_card_view;
 use crate::plan::bridge::ast_helpers::sift_agg_add_nulling_relids;
-use crate::plan::bridge::ast_helpers::sift_agg_case_when;
 use crate::plan::bridge::ast_helpers::sift_agg_collect_sublinks;
-use crate::plan::bridge::ast_helpers::sift_agg_has_outer_vars;
-use crate::plan::bridge::ast_helpers::sift_agg_plain_var;
 use crate::plan::bridge::ast_helpers::sift_agg_ptrs_to_list;
 use crate::plan::bridge::ast_helpers::sift_agg_single_rel_query;
-use crate::plan::bridge::ast_helpers::sift_agg_ungroup_expr;
 use crate::plan::bridge::shells_spill::sift_agg_elems_rte;
 use crate::plan::bridge::shells_spill::sift_agg_elems_seed;
-use crate::plan::cte::exports::sift_agg_plan_column;
-use crate::plan::cte::exports::sift_agg_plan_doc_column;
-use crate::plan::cte::exports::sift_agg_plan_json_test;
-use crate::plan::cte::exports::sift_agg_plan_read_column;
-use crate::plan::cte::exports::sift_agg_single_refused;
+use crate::plan::cte::cols_api::{plan_column_rs, plan_doc_column_rs, plan_read_column_rs};
 use crate::plan::expr::coalesce::sift_agg_jsonb_number_cast;
 use crate::plan::fuse::exec_safety::agg_lookup_skip_unsafe;
 use crate::plan::fuse::exec_safety::sift_agg_subplan_is_quiet;
 use crate::plan::node::datum::sift_agg_key_generic;
-use crate::plan::node::datum::sift_agg_type_generic;
-use crate::plan::node::datum::sift_agg_type_native;
+use crate::plan::node::datum::type_generic;
 use crate::plan::pb::exports::part2::sift_agg_cte_root;
 use crate::plan::pb::exports::part2::sift_agg_native_read_cost;
 use crate::plan::pb::exports::part2::sift_cte_resolve_values_rtes;
@@ -108,8 +82,6 @@ use crate::plan::pb::exports::sift_agg_plan_base_relids;
 use crate::plan::pb::exports::sift_agg_plan_fact_ok;
 use crate::plan::pb::exports::sift_agg_plan_query_ok;
 use crate::plan::pb::exports::sift_agg_refuse;
-use crate::plan::pb::read::sift_agg_fetch_cost;
-use crate::plan::pb::refuse::sift_agg_arms_noted;
 use crate::plan::qual::exports::sift_agg_doc_chain;
 use crate::plan::qual::exports::sift_agg_expr_has_jsonb;
 use crate::plan::qual::exports::sift_agg_json_member;
@@ -122,13 +94,12 @@ use crate::plan::qual::scan_bounds::sift_agg_cells_vqual_dict_var;
 use crate::plan::qual::scan_bounds::sift_agg_table_elems_seed;
 use crate::plan::qual::scan_bounds::sift_agg_two_const_double;
 use crate::plan::rewrites::plan_core::sift_agg_add_join_path;
-use crate::plan::rewrites::plan_core::sift_agg_compile_on;
 use crate::plan::s1::exports::sift_agg_case_count_pred;
 use crate::plan::s1::exports::sift_agg_pgexpr_exec;
 use crate::plan::s1::exports::sift_vn_rewrite_aggs_opts;
 use crate::plan::s1::exports::sift_vn_rewrite_target_opts;
 use crate::plan::scope::route_cache::sift_agg_scope_route_free;
-use crate::plan::spill::ht_pg::sift_genkey_supported;
+use crate::plan::spill::ht_pg::genkey_supported;
 use crate::plan::star::plan::sift_agg_star_column;
 use crate::plan::star::plan::sift_agg_star_joined_col;
 use crate::plan::tail::key_push::sift_agg_distinct_tests;
@@ -225,7 +196,7 @@ fn op_300(a: &mut SiftApArgs) -> Result<bool, SiftError> {
             a.p[1] = k.cast_mut();
         }
         9 => match a.i[0] {
-            0 => a.u[0] = tfn(68, sift_agg_arms_noted as *mut c_void, &[])?,
+            0 => a.u[0] = u64::from(crate::plan::pb::refuse::arms_noted()),
             1 => {
                 tfn(
                     80,
@@ -234,7 +205,7 @@ fn op_300(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 )?;
             }
             2 => {
-                tfn(31, sift_agg_single_refused as *mut c_void, &[p2u(a.p[0])])?;
+                crate::plan::cte::cols_api::single_refused_rs(p2u(a.p[0]))?;
             }
             _ => {
                 tfn(
@@ -256,25 +227,37 @@ fn op_300(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 a.p[0] = u2p(tfn(22, initplan_of as *mut c_void, &[p0, p1])?);
             } else {
                 a.u[0] = match a.i[0] {
-                    0 => tfn(0, agg_node_may_raise as *mut c_void, &[p0])?,
+                    0 => u64::from(crate::ile::safety_pred::node_may_raise_impl(p0 as *mut _)?),
                     1 => tfn(0, agg_node_quiet as *mut c_void, &[p0])?,
                     2 => tfn(0, agg_node_alone as *mut c_void, &[p0])?,
-                    3 => tfn(0, agg_node_has_extern_param as *mut c_void, &[p0])?,
+                    3 => u64::from(crate::ile::safety_pred::node_has_extern_param_impl(
+                        p0 as *mut _,
+                    )?),
                     4 => tfn(
                         262,
                         agg_node_has_outer_ref as *mut c_void,
                         &[p0, a.i[1] as u64],
                     )?,
                     5 => tfn(59, agg_op_strategy as *mut c_void, &[a.u[1], a.u[2]])?,
-                    6 => tfn(1, agg_planned_qual_may_raise as *mut c_void, &[p0, p1])?,
+                    6 => u64::from(crate::ile::safety_pred::planned_expr_may_raise_after_impl(
+                        p0 as *mut _,
+                        p1 as *mut _,
+                        core::ptr::null_mut(),
+                    )?),
                     7 => tfn(1, agg_planned_rinfos_may_raise as *mut c_void, &[p0, p1])?,
-                    8 => tfn(
-                        1,
-                        agg_planned_virtual_expr_may_raise as *mut c_void,
-                        &[p0, p1],
-                    )?,
-                    9 => tfn(1, agg_query_expr_may_raise as *mut c_void, &[p0, p1])?,
-                    10 => tfn(1, agg_query_qual_may_raise as *mut c_void, &[p0, p1])?,
+                    8 => u64::from(crate::ile::safety_pred::planned_virtual_opt_impl(
+                        p0 as *mut _,
+                        p1 as *mut _,
+                        false,
+                    )?),
+                    9 => u64::from(crate::ile::safety_pred::query_expr_may_raise_impl(
+                        p0 as *mut _,
+                        p1 as *mut _,
+                    )?),
+                    10 => u64::from(crate::ile::safety_pred::query_qual_may_raise_impl(
+                        p0 as *mut _,
+                        p1 as *mut _,
+                    )?),
                     11 => tfn(0, agg_query_has_outer_refs as *mut c_void, &[p0])?,
                     12 => tfn(0, agg_query_reads_rls as *mut c_void, &[p0])?,
                     13 => tfn(1, agg_query_rte_has_rls as *mut c_void, &[p0, p1])?,
@@ -332,13 +315,7 @@ fn op_300(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                     &[a.i[1] as u64, p2u(a.p[0]), p2u(a.p[1]), p2u(a.p[2])],
                 )?
             }
-            6 => {
-                a.d[0] = f64::from_bits(tfn(
-                    51,
-                    sift_agg_fetch_cost as *mut c_void,
-                    &[u64::from(a.i[1] != 0)],
-                )?)
-            }
+            6 => a.d[0] = crate::plan::pb::read::sift_agg_fetch_cost(a.i[1] != 0),
             7 => {
                 a.d[0] = f64::from_bits(tfn(
                     42,
@@ -373,7 +350,13 @@ fn op_300(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 }
                 15 => a.p[0] = u2p(tfn(90, ptr::null_mut(), &[a.u[2], u64::from(a.i[0] != 0)])?),
                 17 => a.u[0] = tfn(3, sift_agg_plan_bind as *mut c_void, &[p0, p1, p2])?,
-                18 => a.u[0] = tfn(3, sift_agg_compile_on as *mut c_void, &[p0, p1, p2])?,
+                18 => {
+                    a.u[0] = u64::from(crate::plan::rewrites::plan_core::compile_on_impl(
+                        p0 as *mut _,
+                        p1,
+                        p2,
+                    )?)
+                }
                 20 => a.u[0] = tfn(1, sift_agg_plan_fact_ok as *mut c_void, &[p0, p1])?,
                 21 => a.u[0] = tfn(1, sift_agg_plan_query_ok as *mut c_void, &[p0, p1])?,
                 22 => {
@@ -384,28 +367,17 @@ fn op_300(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                     )?)
                 }
                 23 => a.p[0] = u2p(tfn(21, sift_agg_group_exprs_of as *mut c_void, &[p0])?),
-                24 => a.p[0] = u2p(tfn(69, sift_agg_ext_new as *mut c_void, &[])?),
-                25 => {
-                    a.u[0] = tfn(
-                        4,
-                        sift_agg_plan_column as *mut c_void,
-                        &[p0, p1, u64::from(a.i[0] != 0), p2],
-                    )?
-                }
-                26 => {
-                    a.u[0] = tfn(
-                        4,
-                        sift_agg_plan_read_column as *mut c_void,
-                        &[p0, p1, u64::from(a.i[0] != 0), p2],
-                    )?
-                }
-                27 => a.u[0] = tfn(3, sift_agg_plan_doc_column as *mut c_void, &[p0, p1, p2])?,
+                24 => a.p[0] = crate::ile::host_spec::ext_new_impl()?.cast(),
+                25 => a.u[0] = u64::from(plan_column_rs(p0, p1, a.i[0] != 0, p2)?),
+                26 => a.u[0] = u64::from(plan_read_column_rs(p0, p1, a.i[0] != 0, p2)?),
+                27 => a.u[0] = u64::from(plan_doc_column_rs(p0, p1, p2)?),
                 28 => a.u[0] = tfn(3, sift_agg_star_column as *mut c_void, &[p0, p1, p2])?,
                 29 => {
-                    a.p[0] = u2p(tfn(
-                        24,
-                        sift_agg_plan_json_test as *mut c_void,
-                        &[p0, p1, u64::from(a.i[0] != 0)],
+                    a.p[0] = u2p(crate::plan::cte::cols_api::plan_json_vars_or_test_rs(
+                        p0,
+                        p1,
+                        a.i[0] != 0,
+                        true,
                     )?)
                 }
                 30 => {
@@ -504,7 +476,7 @@ fn op_300(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                     )?)
                 }
                 58 => a.u[0] = tfn(5, sift_text_bytes_equal as *mut c_void, &[a.u[2]])?,
-                59 => a.u[0] = tfn(5, sift_agg_type_native as *mut c_void, &[a.u[2]])?,
+                59 => a.u[0] = u64::from(crate::plan::node::datum::type_native(a.u[2] as u32)?),
                 _ => a.u[0] = tfn(1, sift_agg_key_generic as *mut c_void, &[p0, p1])?,
             }
         }
@@ -525,32 +497,40 @@ fn op_301(a: &mut SiftApArgs) -> Result<bool, SiftError> {
         7 => tfn(0, agg_query_sorts_raise as *mut c_void, &[p1])?,
         8 => tfn(0, agg_query_derives_raising as *mut c_void, &[p1])?,
         9 => tfn(1, agg_query_dropped_may_raise as *mut c_void, &[p1, p2])?,
-        13 => tfn(0, agg_query_one_row as *mut c_void, &[p1])?,
-        14 => tfn(0, agg_query_has_extern_param as *mut c_void, &[p1])?,
+        13 => u64::from(crate::ile::safety_pred::query_one_row_impl(p1 as *mut _)?),
+        14 => u64::from(crate::ile::safety_pred::query_has_extern_param_impl(
+            p1 as *mut _,
+        )?),
         15 => tfn(0, agg_cte_query_may_raise as *mut c_void, &[p1])?,
         16 => tfn(1, agg_cte_query_may_raise_except as *mut c_void, &[p1, p2])?,
-        17 => tfn(
-            14,
-            agg_cte_body_expr_may_raise_stack as *mut c_void,
-            &[p1, p2, p3, p4, u64::from(a.u[1] != 0)],
-        )?,
+        17 => u64::from(crate::ile::safety_pred::cte_body_expr_may_raise_stack_impl(
+            p1 as *mut _,
+            p2 as *mut _,
+            p3 as *mut _,
+            p4 as *mut _,
+            a.u[1] != 0,
+        )?),
         18 => tfn(0, agg_aggref_raises as *mut c_void, &[p1])?,
         19 => tfn(0, agg_aggref_trans_raises as *mut c_void, &[p1])?,
-        20 => tfn(0, agg_limit_raises as *mut c_void, &[p1])?,
+        20 => u64::from(crate::ile::safety_pred::limit_raises_impl(p1 as *mut _)?),
         21 => tfn(0, agg_rte_raises_itself as *mut c_void, &[p1])?,
-        23 => tfn(0, agg_node_has_param as *mut c_void, &[p1])?,
-        24 => tfn(0, agg_node_has_exec_param as *mut c_void, &[p1])?,
+        23 => u64::from(crate::ile::safety_pred::has_any_param_impl(p1 as *mut _)?),
+        24 => u64::from(crate::ile::safety_pred::node_has_exec_param_impl(
+            p1 as *mut _,
+        )?),
         25 => tfn(0, agg_unplanned_node_may_raise as *mut c_void, &[p1])?,
         26 => tfn(5, agg_type_user_compared as *mut c_void, &[a.u[1]])?,
         27 => tfn(1, agg_sort_raises as *mut c_void, &[p1, p2])?,
-        28 => tfn(1, agg_planned_expr_may_raise as *mut c_void, &[p1, p2])?,
-        30 => tfn(21, sift_agg_plain_var as *mut c_void, &[p1])?,
-        31 => tfn(22, sift_agg_ungroup_expr as *mut c_void, &[p1, p2])?,
-        32 => tfn(
-            262,
-            sift_agg_has_outer_vars as *mut c_void,
-            &[p1, a.i[0] as u64],
-        )?,
+        28 => u64::from(crate::ile::safety_pred::planned_expr_may_raise_impl(
+            p1 as *mut _,
+            p2 as *mut _,
+        )?),
+        30 => crate::plan::bridge::ast_helpers::plain_var_impl(p1),
+        31 => crate::plan::bridge::ast_helpers::ungroup_expr_impl(p1, p2)?,
+        32 => u64::from(crate::plan::bridge::ast_helpers::has_outer_vars_impl(
+            p1,
+            a.i[0] as i32,
+        )?),
         33 => tfn(0, sift_agg_has_jsonb_srf as *mut c_void, &[p1])?,
         34 => tfn(
             3,
@@ -567,7 +547,7 @@ fn op_301(a: &mut SiftApArgs) -> Result<bool, SiftError> {
             &[p1, a.i[0] as u64],
         )?,
         48 => tfn(0, sift_agg_expr_has_jsonb as *mut c_void, &[p1])?,
-        49 => tfn(5, sift_agg_jsonb_number_cast as *mut c_void, &[a.u[1]])?,
+        49 => u64::from(sift_agg_jsonb_number_cast(a.u[1] as u32)),
         50 => match a.u[1] as u32 {
             21 | 23 | 1082 => 1,
             20 | 1114 | 1184 | 1700 => 2,
@@ -585,10 +565,10 @@ fn op_301(a: &mut SiftApArgs) -> Result<bool, SiftError> {
         100 => tfn(247, sift_agg_ptrs_to_list as *mut c_void, &[p1, a.u[1]])?,
         112 => tfn(0, agg_node_nonstrict as *mut c_void, &[p1])?,
         116 => {
-            tfn(5, sift_agg_type_native as *mut c_void, &[a.u[1]])?
-                | (tfn(5, sift_agg_type_generic as *mut c_void, &[a.u[1]])? << 1)
-                | (tfn(5, sift_dkey_datum_type as *mut c_void, &[a.u[1]])? << 2)
-                | (tfn(5, sift_genkey_supported as *mut c_void, &[a.u[1]])? << 3)
+            u64::from(crate::plan::node::datum::type_native(a.u[1] as u32)?)
+                | (u64::from(type_generic(a.u[1] as u32)?) << 1)
+                | (u64::from(sift_dkey_datum_type(a.u[1] as u32)) << 2)
+                | (u64::from(genkey_supported(a.u[1] as u32)?) << 3)
         }
         133 => {
             let mut pa = SiftApArgs::default();
@@ -599,7 +579,7 @@ fn op_301(a: &mut SiftApArgs) -> Result<bool, SiftError> {
             p2u(make_node_op(&mut pa)?)
         }
         138 => crate::plan::bridge::pg_ops::make_rtr(a.u[1] as u32)?,
-        139 => tfn(22, sift_agg_case_when as *mut c_void, &[p1, p2])?,
+        139 => crate::plan::bridge::ast_helpers::case_when_impl(p1, p2)?,
         140 => tfn(
             29,
             sift_agg_single_rel_query as *mut c_void,
@@ -629,8 +609,8 @@ fn op_301(a: &mut SiftApArgs) -> Result<bool, SiftError> {
             0
         }
         166 => {
-            tfn(5, sift_agg_rel_scannable as *mut c_void, &[a.u[1]])?
-                | (tfn(5, agg_relid_has_rls as *mut c_void, &[a.u[1]])? << 1)
+            u64::from(crate::ile::keys_src::rel_scannable_impl(a.u[1] as u32)?)
+                | (u64::from(crate::ile::safety::relid_has_rls_impl(a.u[1] as u32)?) << 1)
         }
         _ => return Ok(false),
     };
@@ -691,7 +671,7 @@ fn op_303(a: &mut SiftApArgs) -> Result<bool, SiftError> {
             let cp = u2p(fd_get(cs, FD_CUSTOMSCAN_CUSTOM_PRIVATE));
             let mut oids = ptr::null_mut::<c_void>();
             if has_spec {
-                let sp = u2p(tfn(22, sift_agg_spec_unpack as *mut c_void, &[p2u(cp), 0])?);
+                let sp = crate::ile::host_spec::spec_unpack_impl(cp, core::ptr::null_mut())?.cast();
                 let rid = fd_get(sp, FD_SIFTAGGSPEC_RELID);
                 if rid != 0 {
                     let h = tfn(265, IndexGetRelation as *mut c_void, &[rid, 0])?;
@@ -706,12 +686,12 @@ fn op_303(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 }
                 let _ = mem_op(3, sp, ptr::null_mut(), ptr::null_mut(), 0, 0, 0)?;
             } else if is_sc && !cp.is_null() {
-                let scs = u2p(list_q(1, cp, 0, ptr::null_mut(), 0));
-                for i in 0..list_q(0, scs, 0, ptr::null_mut(), 0) as i64 {
+                let scs = u2p(list_ptr(cp, 0));
+                for i in 0..list_length(scs) as i64 {
                     let us = u2p(tfn(
                         21,
                         sift_agg_scope_spec_unpack as *mut c_void,
-                        &[list_q(1, scs, i, ptr::null_mut(), 0)],
+                        &[list_ptr(scs, i)],
                     )?);
                     let rid = fd_get(us, FD_SCOPESPEC_RELID);
                     if rid != 0 {
@@ -727,7 +707,7 @@ fn op_303(a: &mut SiftApArgs) -> Result<bool, SiftError> {
             if a.u[1] == 1 {
                 let [rt, rl, wa] =
                     fd_batch(p, [FD_AGGPLAN_ROOT, FD_AGGPLAN_REL, FD_AGGPLAN_WHY_AT]);
-                let relid_i = fd_get(u2p(rl), FD_RELOPTINFO_RELID);
+                let relid_i = read::relopt_relid(rl);
                 let mut ra = SiftApArgs::default();
                 ra.u[0] = 3;
                 ra.p[0] = u2p(rt);

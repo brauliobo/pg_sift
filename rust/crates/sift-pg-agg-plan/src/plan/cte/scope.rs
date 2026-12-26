@@ -13,16 +13,16 @@ use sift_plan_ir::pg_ast::PgPtr;
 
 use crate::plan::bridge::pg_ast_host::PgCteHost;
 use crate::plan::cte::leaf::{
-    FD_Q_LIMIT_CNT, FD_Q_LIMIT_OFF, FD_RTE_INH, FD_RTE_LATERAL, FD_RTE_RELID, FD_RTE_RELKIND,
-    FD_RTE_SEC_QUALS, FD_RTE_TABLESAMPLE, FD_SETOP_OP, FD_SL_SUBSELECT, FD_SL_TESTEXPR, FD_SL_TYPE,
-    FD_TE_EXPR, NK_BOOL, NK_CASETEST, NK_CTE, NK_FROM, NK_JOIN, NK_LIST, NK_PARAM, NK_PHV,
-    NK_QUERY, NK_RTE, NK_RTF, NK_SUBLINK, NK_TE, NK_VAR, PG_RELKIND_RELATION, PG_SETOP_UNION,
-    PG_SL_ANY, PG_SL_EXISTS, QTW_EXAMINE_RTES_BEFORE, QTW_IGNORE_CTE_SUBQUERIES,
-    QTW_IGNORE_JOINALIASES, QTW_IGNORE_RANGE_TABLE, fd_get, leaf, node_tags, p_list_free,
-    p_list_vec, p_ptrs_to_list, pred,
+    FD_Q_LIMIT_CNT, FD_Q_LIMIT_OFF, FD_RTE_INH, FD_RTE_LATERAL, FD_RTE_RELKIND, FD_RTE_SEC_QUALS,
+    FD_RTE_TABLESAMPLE, FD_SETOP_OP, FD_SL_SUBSELECT, FD_SL_TESTEXPR, FD_SL_TYPE, NK_BOOL,
+    NK_CASETEST, NK_CTE, NK_FROM, NK_JOIN, NK_LIST, NK_PARAM, NK_PHV, NK_QUERY, NK_RTE, NK_RTF,
+    NK_SUBLINK, NK_TE, NK_VAR, PG_RELKIND_RELATION, PG_SETOP_UNION, PG_SL_ANY, PG_SL_EXISTS,
+    QTW_EXAMINE_RTES_BEFORE, QTW_IGNORE_CTE_SUBQUERIES, QTW_IGNORE_JOINALIASES,
+    QTW_IGNORE_RANGE_TABLE, fd_get, leaf, node_tags, p_list_free, p_list_vec, p_ptrs_to_list, pred,
 };
 use crate::plan::cte::read::{ReadersRaiseOut, run_cte_readers_raise_alike_rs};
 use crate::plan::cte::tree::{WalkCtrl, walk_expr, walk_query};
+use crate::plan::host::client::read;
 
 fn leader_only_expr_walk(node: u64) -> Result<bool, SiftError> {
     walk_expr(node, true, &mut |n| {
@@ -47,7 +47,7 @@ impl CteScopeHost for PgCteHost {
         {
             return Ok(false);
         }
-        let relid = fd_get(r, FD_RTE_RELID);
+        let relid = read::rte_relid(r);
         let flags = leaf(12, &[2, relid, 0])?[0];
         let has_sub = (flags & 1) != 0;
         let has_rls = (flags & 2) != 0;
@@ -135,7 +135,7 @@ impl CteScopeHost for PgCteHost {
 
     fn tle_expr_by_resno(&self, tlist: PgPtr, resno: i16) -> PgPtr {
         let te = pred(105, tlist.0, resno as i64 as u64, 0).unwrap_or(0);
-        PgPtr(if te != 0 { fd_get(te, FD_TE_EXPR) } else { 0 })
+        PgPtr(if te != 0 { read::tle_expr(te) } else { 0 })
     }
 
     fn dim_input_leaves(&mut self, expr: PgPtr) -> Result<DimInputLeaves, SiftError> {

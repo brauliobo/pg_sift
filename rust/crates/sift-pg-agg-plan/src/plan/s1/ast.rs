@@ -9,7 +9,7 @@ use super::{op_d, p2u, tfn, u2p};
 use crate::plan::host::client as ap_host;
 use crate::plan::host::client::{
     SiftApArgs, ap_op, ap_q, ast_op, bms_op, bms_q, fd_batch, fd_get, fd_set, fd_set_batch,
-    list_op, list_q, make_node_op, mem_op, node_tags,
+    list_length, list_op, list_ptr, list_q, make_node_op, mem_op, node_tags, read,
 };
 use crate::plan::host::fields::*;
 use crate::plan::s1::host::S1Io;
@@ -17,12 +17,9 @@ use crate::plan::s1::host::S1Io;
 use crate::hooks::sift_agg_osa_eligible;
 use crate::ile::safety_pred::initplan_ok;
 use crate::ile::safety_pred::lut_subplan_ok;
-use crate::plan::bridge::ast_helpers::sift_agg_plain_var;
-use crate::plan::cte::exports::sift_agg_plan_json_vars;
 use crate::plan::cte::exports::sift_agg_plan_read_column;
 use crate::plan::node::datum::sift_agg_key_generic;
 use crate::plan::node::datum::sift_agg_result_vec_type;
-use crate::plan::node::datum::sift_agg_type_native;
 use crate::plan::node::explain::sift_agg_deparse_planning;
 use crate::plan::pb::exports::sift_agg_float_factor_sum;
 use crate::plan::rewrites::offset_sums::sift_agg_collapse_offset_sums;
@@ -145,8 +142,8 @@ fn make_node_s1(io: &S1Io) -> Result<u64, SiftError> {
                     ],
                 );
             } else if (fl & 16) != 0 {
-                let args = u2p(fd_get(cp, FD_AGGREF_ARGS));
-                let tle = u2p(list_q(1, args, 0, ptr::null_mut(), 0));
+                let args = u2p(read::agg_args(cp as u64));
+                let tle = u2p(list_ptr(args, 0));
                 fd_set(tle, FD_TARGETENTRY_EXPR, a3);
                 let mut ta = SiftApArgs::default();
                 ta.p[0] = u2p(a3);
@@ -169,8 +166,8 @@ fn make_node_s1(io: &S1Io) -> Result<u64, SiftError> {
                     ],
                 );
             } else if (fl & 128) != 0 {
-                let args = u2p(fd_get(cp, FD_AGGREF_ARGS));
-                let tle = u2p(list_q(1, args, 0, ptr::null_mut(), 0));
+                let args = u2p(read::agg_args(cp as u64));
+                let tle = u2p(list_ptr(args, 0));
                 fd_set(tle, FD_TARGETENTRY_EXPR, a3);
             }
             if (fl & 64) != 0 {
@@ -240,7 +237,7 @@ pub fn ast_leaf(op: u32, io: &mut S1Io) -> Result<u64, SiftError> {
         }
         5 => {
             if a1 == 0 {
-                Ok(fd_get(u2p(a0), FD_CONST_CONSTVALUE))
+                Ok(read::const_value(a0))
             } else {
                 ap.u[0] = 9;
                 ap.u[1] = a0;
@@ -307,9 +304,10 @@ pub fn ast_leaf(op: u32, io: &mut S1Io) -> Result<u64, SiftError> {
             Ok(0)
         }
         11 => {
-            ap.u[0] = 2;
-            ap_q(10, &mut ap);
-            let (iv_ov, idxv) = (ap.u[6], ap.u[7] & 0xFFFF_FFFF);
+            let layout = sift_pg_sys::pg_layout();
+            let iv_ov =
+                u64::from(layout.inner_var as u32) | (u64::from(layout.outer_var as u32) << 32);
+            let idxv = u64::from(layout.index_var as u32);
             let mut g3 = SiftApArgs::default();
             g3.u[0] = 3;
             ap_q(10, &mut g3);
@@ -360,7 +358,7 @@ pub fn ast_leaf(op: u32, io: &mut S1Io) -> Result<u64, SiftError> {
             5 => {
                 let pids = u2p(fd_get(u2p(a0), FD_SUBPLAN_PARAMIDS));
                 Ok(if i1 < 0 {
-                    list_q(0, pids, 0, ptr::null_mut(), 0)
+                    list_length(pids)
                 } else {
                     list_q(2, pids, i1, ptr::null_mut(), 0)
                 })
@@ -399,15 +397,15 @@ pub fn ast_leaf(op: u32, io: &mut S1Io) -> Result<u64, SiftError> {
                     || args != 0
                     || sp != 0
                     || pid_i < 1
-                    || pid_i > list_q(0, sps, 0, ptr::null_mut(), 0) as i64
+                    || pid_i > list_length(sps) as i64
                 {
                     return Ok(0);
                 }
-                let pl = u2p(list_q(1, sps, pid_i - 1, ptr::null_mut(), 0));
+                let pl = u2p(list_ptr(sps, pid_i - 1));
                 Ok(bms_q(0, u2p(fd_get(pl, FD_PLAN_EXTPARAM)), ptr::null(), 0))
             }
             7 => {
-                let cv = fd_get(u2p(a0), FD_CONST_CONSTVALUE);
+                let cv = read::const_value(a0);
                 if a1 == 0 {
                     Ok(cv)
                 } else {
@@ -428,7 +426,7 @@ pub fn ast_leaf(op: u32, io: &mut S1Io) -> Result<u64, SiftError> {
         19 => {
             let v = ast_op(20, u2p(a0), ptr::null_mut(), ptr::null_mut(), 0, 0, 0, 0)?.p[0];
             ap.u[0] = 1;
-            ap.u[1] = fd_get(v, FD_VAR_VARTYPE);
+            ap.u[1] = read::var_type(v as u64);
             ap_op(101, &mut ap)?;
             fd_set_batch(
                 v,
@@ -458,7 +456,7 @@ pub fn ast_leaf(op: u32, io: &mut S1Io) -> Result<u64, SiftError> {
         }
         21 => match i0 {
             0 => {
-                let nat = tfn(5, sift_agg_type_native as *mut c_void, &[a0])?;
+                let nat = u64::from(crate::plan::node::datum::type_native(a0 as u32)?);
                 io.out[1] = if nat != 0 {
                     tfn(60, sift_agg_result_vec_type as *mut c_void, &[a0])?
                 } else {
@@ -503,7 +501,7 @@ pub fn ast_leaf(op: u32, io: &mut S1Io) -> Result<u64, SiftError> {
             }
             8 => {
                 ap.u[0] = 6;
-                ap.u[1] = fd_get(u2p(a0), FD_CONST_CONSTVALUE);
+                ap.u[1] = read::const_value(a0);
                 ap_op(107, &mut ap)?;
                 Ok(p2u(ap.p[0]))
             }
@@ -572,7 +570,7 @@ pub fn ast_leaf(op: u32, io: &mut S1Io) -> Result<u64, SiftError> {
                     ],
                 );
                 io.out[1] = da;
-                io.out[2] = list_q(0, u2p(dd), 0, ptr::null_mut(), 0);
+                io.out[2] = list_length(u2p(dd));
                 let ffs = tfn(0, sift_agg_float_factor_sum as *mut c_void, &[a1])? != 0;
                 let osa = tfn(0, sift_agg_osa_eligible as *mut c_void, &[a1])?;
                 Ok(u64::from(lvl != 0 || spl != 0 || ffs) | (osa << 1))
@@ -592,7 +590,8 @@ pub fn ast_leaf(op: u32, io: &mut S1Io) -> Result<u64, SiftError> {
                 Ok(hm.u[0])
             }
             1 => {
-                let jv = tfn(24, sift_agg_plan_json_vars as *mut c_void, &[a0, a2, 1])?;
+                let jv =
+                    crate::plan::cte::cols_api::plan_json_vars_or_test_rs(a0, a2, true, false)?;
                 let st = tfn(21, sift_agg_placeholder_strip_strict as *mut c_void, &[jv])?;
                 fd_set(u2p(a1), FD_TARGETENTRY_EXPR, st);
                 Ok(st)
@@ -779,7 +778,7 @@ pub fn ast_leaf(op: u32, io: &mut S1Io) -> Result<u64, SiftError> {
                 0,
             )?
             .p[0])),
-            15 => tfn(21, sift_agg_plain_var as *mut c_void, &[a0]),
+            15 => Ok(crate::plan::bridge::ast_helpers::plain_var_impl(a0)),
             _ => Ok(bms_q(0, u2p(a0), ptr::null(), 0)),
         },
         _ => Ok(0),

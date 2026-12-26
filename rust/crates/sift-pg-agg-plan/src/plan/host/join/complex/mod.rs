@@ -11,8 +11,8 @@ use sift_host::SiftError;
 use super::{ext, join_cb, p2u, u2p};
 use crate::plan::host::client as ap_host;
 use crate::plan::host::client::{
-    SiftApArgs, ap_op, ap_q, bms_q, fd_batch, fd_get, fd_set, fd_set_batch, list_q, make_node_op,
-    mem_op, node_tags, try_fn,
+    SiftApArgs, ap_op, ap_q, bms_q, fd_batch, fd_get, fd_set, fd_set_batch, list_length, list_ptr,
+    make_node_op, mem_op, node_tags, read, try_fn,
 };
 use crate::plan::host::fields::*;
 
@@ -195,10 +195,10 @@ pub fn jpg_complex(op: u32, a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64;
                 ap.u[2] = 1; // strip filter -> sift_agg_agg_kind
                 ap_op(304, &mut ap)?;
                 let (pk_ok, pkind) = (ap.u[0] != 0, ap.u[1]);
-                let alen = list_q(0, u2p(args), 0, ptr::null_mut(), 0);
+                let alen = list_length(u2p(args));
                 let a0_ex = if alen == 1 {
-                    let tle = u2p(list_q(1, u2p(args), 0, ptr::null_mut(), 0));
-                    fd_get(tle, FD_TARGETENTRY_EXPR)
+                    let tle = u2p(list_ptr(u2p(args), 0));
+                    read::tle_expr(tle as u64)
                 } else {
                     0
                 };

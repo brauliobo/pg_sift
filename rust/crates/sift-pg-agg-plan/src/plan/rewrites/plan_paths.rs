@@ -26,7 +26,6 @@ use crate::hooks::{
     sift_agg_gen_fits, sift_agg_join_parallel_safe, sift_agg_par_add_path, sift_agg_price_preagg,
     sift_agg_rels_have_index, sift_agg_spec_path_avgs, sift_agg_threads_price,
 };
-use crate::ile::host_spec::sift_agg_spec_pack;
 use crate::ile::keys_src::sift_agg_rel_sources_alloc;
 use crate::ile::periodic_text::sift_agg_search_key_first;
 use crate::ile::util::sift_agg_force_price;
@@ -58,7 +57,6 @@ use crate::plan::pb::exports::{
     sift_agg_group_exprs_of, sift_agg_group_spill_cost, sift_agg_normal_cost, sift_agg_note_normal,
     sift_agg_plan_shape, sift_agg_refuse,
 };
-use crate::plan::pb::refuse::sift_agg_arms_noted;
 use crate::plan::rewrites::partition::partition_paths_impl;
 use crate::plan::scope::plan_path::emit::{
     sift_agg_scope_detach_summary_paths, sift_agg_scope_out_has_summary_path,
@@ -188,11 +186,8 @@ pub fn add_join_path_impl(
         sift_agg_numeric_paths as *mut c_void,
         &[p2u(&raw const ap.spec)],
     )?[0];
-    let path_avgs = try_fn(
-        56,
-        sift_agg_spec_path_avgs as *mut c_void,
-        &[p2u(&raw const ap.spec)],
-    )?[0] as i64 as i32;
+    // SAFETY: the planner spec and aggregate calls are live.
+    let path_avgs = unsafe { sift_agg_spec_path_avgs(&ap.spec) };
     let postgres = path_avgs > 0 || num_paths != 0;
     ap.spec.lock_k = if child_paths == 0 && ap.spec.ext.is_null() && ap.spec.nparts == 0 {
         limit_of_impl(parse)?
@@ -338,7 +333,7 @@ pub fn add_join_path_impl(
         0
     };
     let mut preagg_scale = 1.0f64;
-    let arms_noted = try_fn(68, sift_agg_arms_noted as *mut c_void, &[])?[0] != 0;
+    let arms_noted = crate::plan::pb::refuse::arms_noted();
     if try_fn(
         0,
         sift_agg_scope_out_has_summary_path as *mut c_void,
@@ -560,11 +555,7 @@ pub fn add_join_path_impl(
         )?[0]
             == 0;
     }
-    let pk = try_fn(
-        21,
-        sift_agg_spec_pack as *mut c_void,
-        &[p2u(&raw const ap.spec)],
-    )?[0];
+    let pk = crate::ile::host_spec::spec_pack_impl(&raw const ap.spec)? as u64;
     node_set(23, cp, 8, list_make3(pk, p2u(ap.scan_tlist), having)?, 0);
     ap.spec.serial_because = ptr::null();
     ap.spec.lock_k = 0;

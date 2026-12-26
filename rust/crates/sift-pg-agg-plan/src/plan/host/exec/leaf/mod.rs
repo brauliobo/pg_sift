@@ -12,7 +12,7 @@ use sift_host::SiftError;
 use super::{p2u, u2p};
 use crate::plan::host::client::{
     SiftApArgs, ap_op, ap_op_raw, ap_q, arr_rw, fd_addr, fd_batch, fd_get, fd_set, fd_set_batch,
-    list_q, make_node_op, mem_op, node_tags, struct_size, tfn,
+    make_node_op, mem_op, node_tags, struct_size, tfn,
 };
 use crate::plan::host::fields::*;
 

@@ -13,7 +13,6 @@ use sift_host::SiftError;
 
 use crate::hooks::cschema_serialize_vec;
 
-use crate::ile::util::sift_list_hash;
 use crate::plan::abi::rewrite::{CAggPlan, CSiftScopeLayout, CSiftScopeLayoutDim};
 use crate::plan::abi::scope::CSiftScopeLayoutRollup;
 use crate::plan::bridge::rewrite_host::{p2u, try_fn, u2p};
@@ -67,8 +66,8 @@ pub fn build_source_sig_rs(p: &CAggPlan, rel: u64) -> Result<Vec<u8>, SiftError>
         let ncolumns = (i0[1] & 0xFFFF) as i32;
         let nkeycolumns = ((i0[1] >> 16) & 0xFFFF) as i32;
         let pred_ok = ((i0[1] >> 32) & 1) as i32;
-        let h0 = try_fn(62, sift_list_hash as *mut c_void, &[i0[2]])?[0];
-        let h1 = try_fn(62, sift_list_hash as *mut c_void, &[i0[3]])?[0];
+        let h0 = crate::ile::util::list_hash_impl(i0[2] as *mut _)?;
+        let h1 = crate::ile::util::list_hash_impl(i0[3] as *mut _)?;
         for v in [ncolumns, nkeycolumns, pred_ok] {
             s.extend_from_slice(&v.to_le_bytes());
         }

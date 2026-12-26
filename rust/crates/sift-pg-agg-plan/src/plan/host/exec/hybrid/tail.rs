@@ -371,11 +371,8 @@ pub fn handle_part(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                         if a.u[3] == 0 {
                             a.p[0] = hdr.cast();
                         } else {
-                            let ah = u2p(tfn(
-                                21,
-                                sift_agg_par_dsm_block as *mut c_void,
-                                &[p2u(unsafe { hdr.add(a.u[3] as usize) }.cast())],
-                            )?);
+                            let ah =
+                                sift_agg_par_dsm_block(unsafe { hdr.add(a.u[3] as usize) }.cast());
                             let [magic, coff, sh] = fd_batch(
                                 ah,
                                 [
@@ -418,11 +415,7 @@ pub fn handle_part(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                         fd_set(owner, FD_SIFTAGGPAROWNER_LAUNCH, p1);
                         let blk_p = unsafe { hdr.add(off) }.cast::<c_void>();
                         let ah = if p3 != 0 {
-                            let b = u2p(tfn(
-                                21,
-                                sift_agg_par_dsm_block as *mut c_void,
-                                &[p2u(blk_p)],
-                            )?);
+                            let b = sift_agg_par_dsm_block(blk_p);
                             tfn(
                                 32,
                                 sift_agg_par_dsm_reinit as *mut c_void,

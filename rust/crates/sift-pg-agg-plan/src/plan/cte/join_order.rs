@@ -12,15 +12,14 @@ use sift_plan_ir::pg_ast::PgPtr;
 use crate::plan::bridge::pg_ast_host::{PgCteHost, pg_contain_volatile};
 use crate::plan::cte::join_pin::scan_origin_id_rs;
 use crate::plan::cte::leaf::{
-    FD_ALTSP_PLANS, FD_APP_PLANS, FD_BAND_PLANS, FD_BOR_PLANS, FD_COALESCE_ARGS, FD_CONST_ISNULL,
-    FD_CSCAN_EXPRS, FD_CSCAN_PLANS, FD_CSCAN_RELIDS, FD_CTESCAN_ID, FD_HASH_KEYS, FD_HJ_CLAUSES,
-    FD_HJ_KEYS, FD_IDX_ID, FD_IDX_ORDERBY, FD_IDX_QUAL, FD_IDXONLY_ID, FD_IDXONLY_ORDERBY,
-    FD_IDXONLY_QUAL, FD_ISORT_SORT, FD_MAPP_PLANS, FD_MJ_CLAUSES, FD_OP_ARGS, FD_PAGG_GSETS,
-    FD_PAGG_STRAT, FD_PJOIN_QUAL, FD_PJOIN_TYPE, FD_PLAN_ASYNC, FD_PLAN_EXTPARAM, FD_PLAN_INIT,
-    FD_PLAN_LEFT, FD_PLAN_PAR_AWARE, FD_PLAN_QUAL, FD_PLAN_RIGHT, FD_PLAN_TLIST, FD_PSTMT_RTABLE,
-    FD_PSTMT_SUBPLANS, FD_PSTMT_TREE, FD_RELABEL_ARG, FD_RES_CONSTQUAL, FD_RTE_RELID,
-    FD_SCAN_RELID, FD_SORT_COLIDX, FD_SORT_NCOLS, FD_SORT_OPS, FD_SP_ARGS, FD_SP_PARPARAM,
-    FD_SP_PLAN_ID, FD_SP_SL_TYPE, FD_SUBQ_SUBPLAN, FD_TE_EXPR, FD_VAR_ATTNO, FD_WIN_END,
+    FD_ALTSP_PLANS, FD_APP_PLANS, FD_BAND_PLANS, FD_BOR_PLANS, FD_COALESCE_ARGS, FD_CSCAN_EXPRS,
+    FD_CSCAN_PLANS, FD_CSCAN_RELIDS, FD_CTESCAN_ID, FD_HASH_KEYS, FD_HJ_CLAUSES, FD_HJ_KEYS,
+    FD_IDX_ID, FD_IDX_ORDERBY, FD_IDX_QUAL, FD_IDXONLY_ID, FD_IDXONLY_ORDERBY, FD_IDXONLY_QUAL,
+    FD_ISORT_SORT, FD_MAPP_PLANS, FD_MJ_CLAUSES, FD_PAGG_GSETS, FD_PAGG_STRAT, FD_PJOIN_QUAL,
+    FD_PJOIN_TYPE, FD_PLAN_ASYNC, FD_PLAN_EXTPARAM, FD_PLAN_INIT, FD_PLAN_LEFT, FD_PLAN_PAR_AWARE,
+    FD_PLAN_QUAL, FD_PLAN_RIGHT, FD_PLAN_TLIST, FD_PSTMT_RTABLE, FD_PSTMT_SUBPLANS, FD_PSTMT_TREE,
+    FD_RELABEL_ARG, FD_RES_CONSTQUAL, FD_SCAN_RELID, FD_SORT_COLIDX, FD_SORT_NCOLS, FD_SORT_OPS,
+    FD_SP_ARGS, FD_SP_PARPARAM, FD_SP_PLAN_ID, FD_SP_SL_TYPE, FD_SUBQ_SUBPLAN, FD_WIN_END,
     FD_WIN_START, NK_ALTSUBPLAN, NK_COALESCE, NK_CONST, NK_RELABEL, NK_SUBPLAN, NK_VAR,
     PG_AGG_PLAIN, PG_AGG_SORTED, PG_BTREE_AM_OID, PG_HEAP_AM_OID, PG_JOIN_ANTI, PG_JOIN_FULL,
     PG_JOIN_INNER, PG_JOIN_LEFT, PG_JOIN_RIGHT, PG_JOIN_SEMI, PG_SL_ANY, PG_SL_CTE,
@@ -28,6 +27,7 @@ use crate::plan::cte::leaf::{
     p_list_nth, p_list_vec, pred, void_op,
 };
 use crate::plan::cte::tree::{WalkCtrl, walk_expr};
+use crate::plan::host::client::read;
 
 fn jo_jtype(jt: u64) -> u8 {
     match jt {
@@ -64,7 +64,7 @@ fn quiet_sort_rs(plan: u64) -> Result<bool, SiftError> {
         }
         let col = arr_get(idxs, 2, i as u64, true) as i16;
         let te = pred(105, tlist, col as i64 as u64, 0)?;
-        let ty = pred(71, fd_get(te, FD_TE_EXPR), 0, 0)?;
+        let ty = pred(71, read::tle_expr(te), 0, 0)?;
         if pred(26, ty, 0, 0)? != 0 {
             return Ok(false);
         }
@@ -79,7 +79,7 @@ fn expr_nonnull_rs(n: u64, input: u64) -> Result<bool, SiftError> {
     void_op(13, &[])?;
     let (_, k, _) = node_tags(n);
     if k == NK_CONST {
-        return Ok(fd_get(n, FD_CONST_ISNULL) == 0);
+        return Ok(read::const_isnull(n) == 0);
     }
     if k == NK_RELABEL {
         return expr_nonnull_rs(fd_get(n, FD_RELABEL_ARG), input);
@@ -93,7 +93,7 @@ fn expr_nonnull_rs(n: u64, input: u64) -> Result<bool, SiftError> {
         return Ok(false);
     }
     if k == NK_VAR && input != 0 {
-        let att = fd_get(n, FD_VAR_ATTNO) as i16;
+        let att = read::var_attno(n) as i16;
         let te = if att > 0 {
             pred(105, fd_get(input, FD_PLAN_TLIST), att as i64 as u64, 0)?
         } else {
@@ -108,7 +108,7 @@ fn expr_nonnull_rs(n: u64, input: u64) -> Result<bool, SiftError> {
             } else {
                 0
             };
-            return expr_nonnull_rs(fd_get(te, FD_TE_EXPR), child);
+            return expr_nonnull_rs(read::tle_expr(te), child);
         }
     }
     Ok(false)
@@ -266,7 +266,7 @@ impl CteJoinOrderHost for PgCteHost {
             return Ok(false);
         }
         for te in p_list_vec(tlist) {
-            let ex = fd_get(te, FD_TE_EXPR);
+            let ex = read::tle_expr(te);
             if pred(1, ex, 0, 0)? == 0 && pred(22, ex, 0, 0)? == 0 {
                 return Ok(false);
             }
@@ -288,7 +288,7 @@ impl CteJoinOrderHost for PgCteHost {
 
     fn merge_outer_keys_nonnull(&mut self, merge: PgPtr, outer: PgPtr) -> Result<bool, SiftError> {
         for cl in p_list_vec(fd_get(merge.0, FD_MJ_CLAUSES)) {
-            let lhs = p_list_nth(fd_get(cl, FD_OP_ARGS), 0);
+            let lhs = p_list_nth(read::op_args(cl), 0);
             if !expr_nonnull_rs(lhs, outer.0)? {
                 return Ok(false);
             }
@@ -352,7 +352,7 @@ impl CteJoinOrderHost for PgCteHost {
         index_oid: u32,
     ) -> Result<bool, SiftError> {
         let rte = p_list_nth(rtable.0, (rti as usize).saturating_sub(1));
-        let relid = fd_get(rte, FD_RTE_RELID);
+        let relid = read::rte_relid(rte);
         let relam = leaf(12, &[2, relid, 0, 2])?[1];
         if relam != PG_HEAP_AM_OID || pred(21, rte, 0, 0)? != 0 {
             return Ok(false);

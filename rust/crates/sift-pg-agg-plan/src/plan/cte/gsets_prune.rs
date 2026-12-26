@@ -12,15 +12,14 @@ use crate::plan::bridge::pg_ast_host::{
     PgCteHost, node_kind, pg_contain_volatile, pg_equal, var_fields,
 };
 use crate::plan::cte::leaf::{
-    FD_BOOL_ARGS, FD_BOOL_OP, FD_BTEST_ARG, FD_BTEST_TYPE, FD_FE_ARGS, FD_FE_FUNCID, FD_GF_LVLSUP,
-    FD_NTEST_ARG, FD_NTEST_ISROW, FD_NTEST_TYPE, FD_OP_ARGS, FD_OP_FUNCID, FD_OP_NO, FD_PHV_EXPR,
-    FD_PHV_LVLSUP, FD_PHV_NULLING, FD_Q_CMD_TYPE, FD_Q_DCLAUSE, FD_Q_GCLAUSE, FD_Q_GDISTINCT,
-    FD_Q_GSETS, FD_Q_HAS_AGGS, FD_Q_HAS_DIST_ON, FD_Q_HAS_GROUP_RTE, FD_Q_HAS_MOD_CTE,
-    FD_Q_HAS_SRFS, FD_Q_HAS_WIN, FD_Q_HAVING, FD_Q_JOINTREE, FD_Q_LIMIT_CNT, FD_Q_LIMIT_OFF,
-    FD_Q_ROWMARKS, FD_Q_RTABLE, FD_Q_SETOPS, FD_Q_TLIST, FD_Q_WCLAUSE, FD_RELABEL_ARG, FD_RTE_KIND,
-    FD_RTE_LATERAL, FD_SAOP_ARGS, FD_SAOP_FUNCID, FD_SAOP_OPNO, FD_SAOP_USEOR, FD_SGC_REF,
-    FD_SL_TESTEXPR, FD_SL_TYPE, FD_TE_EXPR, FD_TE_RESJUNK, FD_TE_RESNO, FD_TE_SGREF, FD_VAR_ATTNO,
-    FD_VAR_LVLSUP, FD_VAR_NO, FD_VAR_NULLING, FD_WC_END, FD_WC_PART, FD_WC_START, NK_BOOL,
+    FD_BOOL_ARGS, FD_BOOL_OP, FD_BTEST_ARG, FD_BTEST_TYPE, FD_FE_ARGS, FD_GF_LVLSUP, FD_NTEST_ARG,
+    FD_NTEST_ISROW, FD_NTEST_TYPE, FD_OP_ARGS, FD_OP_FUNCID, FD_PHV_EXPR, FD_PHV_LVLSUP,
+    FD_PHV_NULLING, FD_Q_CMD_TYPE, FD_Q_DCLAUSE, FD_Q_GCLAUSE, FD_Q_GDISTINCT, FD_Q_GSETS,
+    FD_Q_HAS_AGGS, FD_Q_HAS_DIST_ON, FD_Q_HAS_GROUP_RTE, FD_Q_HAS_MOD_CTE, FD_Q_HAS_SRFS,
+    FD_Q_HAS_WIN, FD_Q_HAVING, FD_Q_JOINTREE, FD_Q_LIMIT_CNT, FD_Q_LIMIT_OFF, FD_Q_ROWMARKS,
+    FD_Q_SETOPS, FD_Q_TLIST, FD_Q_WCLAUSE, FD_RELABEL_ARG, FD_RTE_LATERAL, FD_SAOP_ARGS,
+    FD_SAOP_FUNCID, FD_SAOP_OPNO, FD_SAOP_USEOR, FD_SGC_REF, FD_SL_TESTEXPR, FD_SL_TYPE,
+    FD_TE_SGREF, FD_VAR_LVLSUP, FD_VAR_NULLING, FD_WC_END, FD_WC_PART, FD_WC_START, NK_BOOL,
     NK_BOOLTEST, NK_FUNC, NK_GF, NK_NULLTEST, NK_OP, NK_PHV, NK_QUERY, NK_RELABEL, NK_SAOP,
     NK_SUBLINK, NK_VAR, PG_BOOL_AND, PG_BOOL_OR, PG_BTEST_IS_FALSE, PG_BTEST_IS_TRUE,
     PG_CMD_SELECT, PG_GSET_EMPTY, PG_GSET_SETS, PG_GSET_SIMPLE, PG_NTEST_IS_NOT_NULL, PG_RTE_GROUP,
@@ -28,6 +27,7 @@ use crate::plan::cte::leaf::{
     p_list_vec, pg_is_18_plus, pred, void_op,
 };
 use crate::plan::cte::tree::{WalkCtrl, postagg_raises, walk_children, walk_expr};
+use crate::plan::host::client::read;
 
 fn window_clauses_volatile(q: u64) -> Result<bool, SiftError> {
     for wc in p_list_vec(fd_get(q, FD_Q_WCLAUSE)) {
@@ -41,7 +41,7 @@ fn window_clauses_volatile(q: u64) -> Result<bool, SiftError> {
 }
 
 fn rtable_has_lateral(q: u64) -> bool {
-    p_list_vec(fd_get(q, FD_Q_RTABLE))
+    p_list_vec(read::query_rtable(q))
         .into_iter()
         .any(|rte| fd_get(rte, FD_RTE_LATERAL) != 0)
 }
@@ -51,7 +51,7 @@ pub fn window_isolates_key_rs(q: u64, tref: u32, key_ungrouped: u64) -> Result<b
     if wcs.is_empty() {
         return Ok(false);
     }
-    let tlist = fd_get(q, FD_Q_TLIST);
+    let tlist = read::query_target_list(q);
     for wc in wcs {
         let parts = p_list_vec(fd_get(wc, FD_WC_PART));
         if parts.is_empty() {
@@ -148,7 +148,7 @@ impl GsetHost for PgCteHost {
             && (jt == 0 || (!pg_contain_volatile(PgPtr(jt))? && pred(6, p, jt, 0)? == 0))
         {
             qs = true;
-            let tl = fd_get(p, FD_Q_TLIST);
+            let tl = read::query_target_list(p);
             if fd_get(p, FD_Q_LIMIT_CNT) == 0
                 && fd_get(p, FD_Q_LIMIT_OFF) == 0
                 && fd_get(p, FD_Q_ROWMARKS) == 0
@@ -179,14 +179,14 @@ impl GsetHost for PgCteHost {
             && fd_get(p, FD_Q_DCLAUSE) == 0
             && fd_get(p, FD_Q_HAS_DIST_ON) == 0
             && pred(37, p, 0, 0)? != 0
-            && !pg_contain_volatile(PgPtr(fd_get(p, FD_Q_TLIST)))?
+            && !pg_contain_volatile(PgPtr(read::query_target_list(p)))?
             && !(fd_get(p, FD_Q_HAS_WIN) != 0 && window_clauses_volatile(p)?)
             && pred(7, p, 0, 0)? == 0
         {
             let q_sz = (pred(151, 0, 0, 0)? >> 32) & 0xffff;
             let chk = pred(64, q_sz, 0, 0)?;
             pred(150, chk, p, q_sz)?;
-            fd_set(chk, FD_Q_TLIST, pred(38, p, fd_get(p, FD_Q_TLIST), 0)?)?;
+            fd_set(chk, FD_Q_TLIST, pred(38, p, read::query_target_list(p), 0)?)?;
             fd_set(chk, FD_Q_HAVING, pred(63, fd_get(p, FD_Q_HAVING), 0, 0)?)?;
             pe = !postagg_raises(chk, false, false, true)?;
             void_op(5, &[chk])?;
@@ -226,10 +226,10 @@ impl GsetHost for PgCteHost {
                     if f != 0 {
                         f
                     } else {
-                        pred(62, fd_get(p, FD_OP_NO), 0, 0)?
+                        pred(62, read::op_no(p), 0, 0)?
                     }
                 } else {
-                    fd_get(p, FD_FE_FUNCID)
+                    read::func_id(p)
                 };
                 if fid != 0 && (leaf(12, &[0, fid, 0])?[0] & 1) != 0 {
                     GsetHostExpr::StrictCall(PgPtr(fd_get(
@@ -295,8 +295,8 @@ impl GsetHost for PgCteHost {
     ) -> Result<GsetTargetIr, SiftError> {
         let p = q.0;
         let t = te.0;
-        let resno = fd_get(t, FD_TE_RESNO) as i16;
-        let resjunk = fd_get(t, FD_TE_RESJUNK) != 0;
+        let resno = read::tle_resno(t) as i16;
+        let resjunk = read::tle_resjunk(t) != 0;
         let mut out = GsetTargetIr {
             resno,
             resjunk,
@@ -307,13 +307,13 @@ impl GsetHost for PgCteHost {
         if resjunk {
             return Ok(out);
         }
-        let expr = fd_get(t, FD_TE_EXPR);
+        let expr = read::tle_expr(t);
         if want_plain {
             let v = pred(30, expr, 0, 0)?;
             if v != 0 {
-                let att = fd_get(v, FD_VAR_ATTNO) as i16;
+                let att = read::var_attno(v) as i16;
                 if att > 0 {
-                    out.plain_var_rti = fd_get(v, FD_VAR_NO) as u32;
+                    out.plain_var_rti = read::var_no(v) as u32;
                     out.plain_var_attno = att;
                 }
             }
@@ -321,7 +321,7 @@ impl GsetHost for PgCteHost {
         if want_group {
             let sgref = fd_get(t, FD_TE_SGREF) as u32;
             let ku = pred(31, p, expr, 0)?;
-            let tl = fd_get(p, FD_Q_TLIST);
+            let tl = read::query_target_list(p);
             let mut mref = 0u32;
             for sgc in p_list_vec(fd_get(p, FD_Q_GCLAUSE)) {
                 let r = fd_get(sgc, FD_SGC_REF) as u32;
@@ -340,12 +340,12 @@ impl GsetHost for PgCteHost {
     }
 
     fn window_plain_var(&mut self, q: PgPtr, sgc: PgPtr) -> Result<(u32, i16), SiftError> {
-        let ex = pred(42, sgc.0, fd_get(q.0, FD_Q_TLIST), 0)?;
+        let ex = pred(42, sgc.0, read::query_target_list(q.0), 0)?;
         let v = pred(30, ex, 0, 0)?;
         if v != 0 {
-            let att = fd_get(v, FD_VAR_ATTNO) as i16;
+            let att = read::var_attno(v) as i16;
             if att > 0 {
-                return Ok((fd_get(v, FD_VAR_NO) as u32, att));
+                return Ok((read::var_no(v) as u32, att));
             }
         }
         Ok((0, 0))
@@ -369,8 +369,8 @@ impl GsetHost for PgCteHost {
         fd_set(q.0, FD_Q_GSETS, 0)?;
         fd_set(q.0, FD_Q_GDISTINCT, 0)?;
         if pg_is_18_plus() && fd_get(q.0, FD_Q_HAS_GROUP_RTE) != 0 {
-            for (idx, rte) in p_list_vec(fd_get(q.0, FD_Q_RTABLE)).into_iter().enumerate() {
-                if fd_get(rte, FD_RTE_KIND) == PG_RTE_GROUP {
+            for (idx, rte) in p_list_vec(read::query_rtable(q.0)).into_iter().enumerate() {
+                if read::rte_kind(rte) == PG_RTE_GROUP {
                     let group_rti = (idx + 1) as i32;
                     for c in walk_children(q.0, true, 0)? {
                         strip_group_nulling_walk(c, group_rti, 0)?;

@@ -12,7 +12,7 @@ pub fn op_range_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
             }
             let [args, fnid] = fd_batch(u2p(cl), [FD_OPEXPR_ARGS, FD_OPEXPR_OPFUNCID]);
             // F_ELEM_CONTAINED_BY_RANGE == 3860, F_RANGE_CONTAINS_ELEM == 3858
-            if list_q(0, u2p(args), 0, ptr::null_mut(), 0) != 2 || (fnid != 3860 && fnid != 3858) {
+            if list_length(u2p(args)) != 2 || (fnid != 3860 && fnid != 3858) {
                 return Ok(());
             }
             let na = u2p(list_q(
@@ -101,10 +101,10 @@ pub fn op_range_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
             ti.u[0] = 0;
             ti.u[1] = cl_ty;
             ap_op(101, &mut ti)?;
-            let nrgs = list_q(0, rgs, 0, ptr::null_mut(), 0);
+            let nrgs = list_length(rgs);
             for i in 0..nrgs as i64 {
-                let r = u2p(list_q(1, rgs, i, ptr::null_mut(), 0));
-                if fd_get(r, FD_CONST_CONSTTYPE) != rn_ty {
+                let r = u2p(list_ptr(rgs, i));
+                if read::const_type(r as u64) != rn_ty {
                     return Ok(());
                 }
                 let mut tc = SiftApArgs::default();
@@ -118,7 +118,7 @@ pub fn op_range_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                 let mut rd = SiftApArgs::default();
                 rd.u[0] = 2;
                 rd.u[1] = rn_ty;
-                rd.u[2] = fd_get(r, FD_CONST_CONSTVALUE);
+                rd.u[2] = read::const_value(r as u64);
                 ap_op(108, &mut rd)?;
                 if (rd.u[0] & 1) != 0 {
                     continue;
@@ -178,8 +178,8 @@ pub fn op_range_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                 let orc = ast_op(26, uc, ptr::null_mut(), ptr::null_mut(), 0, 0, 0, 0)?.p[0];
                 let l1 = list_op(5, orc, ptr::null_mut(), 0, 0)?.p[0];
                 if ast_op(16, l1, u2p(rs), ptr::null_mut(), 0, 0, 0, 0)?.u[0] != 0 {
-                    let r0 = if list_q(0, u2p(rs), 0, ptr::null_mut(), 0) == 1 {
-                        u2p(list_q(1, u2p(rs), 0, ptr::null_mut(), 0))
+                    let r0 = if list_length(u2p(rs)) == 1 {
+                        u2p(list_ptr(u2p(rs), 0))
                     } else {
                         ptr::null_mut()
                     };
@@ -205,10 +205,10 @@ pub fn op_range_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                             != 0;
                         if sm {
                             let arms = u2p(fd_get(r0_or, FD_BOOLEXPR_ARGS));
-                            for j in 0..list_q(0, arms, 0, ptr::null_mut(), 0) as i64 {
+                            for j in 0..list_length(arms) as i64 {
                                 if ast_op(
                                     1,
-                                    u2p(list_q(1, arms, j, ptr::null_mut(), 0)),
+                                    u2p(list_ptr(arms, j)),
                                     ptr::null_mut(),
                                     ptr::null_mut(),
                                     0,
@@ -229,15 +229,12 @@ pub fn op_range_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                         let mut al = 0.0f64;
                         if sm {
                             let arms = u2p(fd_get(r0_or, FD_BOOLEXPR_ARGS));
-                            for j in 0..list_q(0, arms, 0, ptr::null_mut(), 0) as i64 {
-                                al += sel(u2p(fd_get(
-                                    u2p(list_q(1, arms, j, ptr::null_mut(), 0)),
-                                    FD_BOOLEXPR_ARGS,
-                                )))?;
+                            for j in 0..list_length(arms) as i64 {
+                                al += sel(u2p(fd_get(u2p(list_ptr(arms, j)), FD_BOOLEXPR_ARGS)))?;
                             }
                         } else {
-                            for j in 0..list_q(0, cls, 0, ptr::null_mut(), 0) as i64 {
-                                al += sel(u2p(list_q(1, cls, j, ptr::null_mut(), 0)))?;
+                            for j in 0..list_length(cls) as i64 {
+                                al += sel(u2p(list_ptr(cls, j)))?;
                             }
                         }
                         tg = (al / ov).max(1.0);
@@ -246,8 +243,8 @@ pub fn op_range_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
             }
             if tg < 0.0 {
                 tg = 0.0;
-                for j in 0..list_q(0, cls, 0, ptr::null_mut(), 0) as i64 {
-                    let cd = u2p(list_q(1, cls, j, ptr::null_mut(), 0));
+                for j in 0..list_length(cls) as i64 {
+                    let cd = u2p(list_ptr(cls, j));
                     let cp = list_op(12, u2p(rs), ptr::null_mut(), 0, 0)?.p[0];
                     let cat = list_op(15, cp, cd, 0, 0)?.p[0];
                     tg += (sel(cat)? / bs).min(1.0);
@@ -377,8 +374,8 @@ pub fn op_range_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                     bc.u[0] = 5;
                     bc.u[1] = 1;
                     make_node_op(&mut bc)?
-                } else if list_q(0, cd, 0, ptr::null_mut(), 0) == 1 {
-                    u2p(list_q(1, cd, 0, ptr::null_mut(), 0))
+                } else if list_length(cd) == 1 {
+                    u2p(list_ptr(cd, 0))
                 } else {
                     ast_op(25, cd, ptr::null_mut(), ptr::null_mut(), 0, 0, 0, 0)?.p[0]
                 };
@@ -386,17 +383,17 @@ pub fn op_range_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
             }
             let mut rf = ptr::null_mut();
             if !uc.is_null() {
-                let top = if list_q(0, uc, 0, ptr::null_mut(), 0) == 1 {
-                    u2p(list_q(1, uc, 0, ptr::null_mut(), 0))
+                let top = if list_length(uc) == 1 {
+                    u2p(list_ptr(uc, 0))
                 } else {
                     ast_op(26, uc, ptr::null_mut(), ptr::null_mut(), 0, 0, 0, 0)?.p[0]
                 };
                 let im = ast_op(23, top, ptr::null_mut(), ptr::null_mut(), 0, 0, 0, 0)?.p[0];
-                for j in 0..list_q(0, im, 0, ptr::null_mut(), 0) as i64 {
+                for j in 0..list_length(im) as i64 {
                     let mut sr = SiftApArgs::default();
                     sr.u[0] = 30;
                     sr.p[0] = rt;
-                    sr.p[1] = u2p(list_q(1, im, j, ptr::null_mut(), 0));
+                    sr.p[1] = u2p(list_ptr(im, j));
                     ap_op(200, &mut sr)?;
                     rf = list_op(0, rf, sr.p[0], 0, 0)?.p[0];
                 }
@@ -464,18 +461,18 @@ pub fn op_range_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                     if eci < 0 {
                         break;
                     }
-                    let ec = u2p(list_q(1, u2p(ecs), eci, ptr::null_mut(), 0));
+                    let ec = u2p(list_ptr(u2p(ecs), eci));
                     let ms = u2p(fd_get(ec, FD_EQUIVALENCECLASS_EC_MEMBERS));
-                    let nm = list_q(0, ms, 0, ptr::null_mut(), 0) as i64;
+                    let nm = list_length(ms) as i64;
                     let mut hc = false;
                     for j in 0..nm {
-                        let em = u2p(list_q(1, ms, j, ptr::null_mut(), 0));
+                        let em = u2p(list_ptr(ms, j));
                         let (_, vt, _, _, v) =
                             node_tags(u2p(fd_get(em, FD_EQUIVALENCEMEMBER_EM_EXPR)), true);
                         if vt == 6
-                            && fd_get(v, FD_VAR_VARLEVELSUP) == 0
-                            && fd_get(v, FD_VAR_VARNO) == rl_id
-                            && fd_get(v, FD_VAR_VARATTNO) as i64 == la
+                            && read::var_levelsup(v as u64) == 0
+                            && read::var_no(v as u64) == rl_id
+                            && read::var_attno(v as u64) as i64 == la
                         {
                             hc = true;
                         }
@@ -484,10 +481,10 @@ pub fn op_range_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                         continue;
                     }
                     for j in 0..nm {
-                        let em = u2p(list_q(1, ms, j, ptr::null_mut(), 0));
+                        let em = u2p(list_ptr(ms, j));
                         let (_, vt, _, _, ot) =
                             node_tags(u2p(fd_get(em, FD_EQUIVALENCEMEMBER_EM_EXPR)), true);
-                        if vt != 6 || fd_get(ot, FD_VAR_VARLEVELSUP) != 0 {
+                        if vt != 6 || read::var_levelsup(ot as u64) != 0 {
                             continue;
                         }
                         let [ono, oatt] = fd_batch(ot, [FD_VAR_VARNO, FD_VAR_VARATTNO]);
@@ -497,7 +494,7 @@ pub fn op_range_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                         let ore = u2p(arr_rw(u2p(srtes), 8, ono, false, 0));
                         let (mut qs, mut qr, mut qa) = (ptr::null_mut(), ono, oatt);
                         if !ore.is_null() {
-                            let ork = fd_get(ore, FD_RANGETBLENTRY_RTEKIND);
+                            let ork = read::rte_kind(ore as u64);
                             if ork == 0 {
                                 let orel = u2p(arr_rw(u2p(srels), 8, ono, false, 0));
                                 if !orel.is_null() {
@@ -510,7 +507,7 @@ pub fn op_range_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                                     &[p2u(rt), p2u(ore)],
                                 )?);
                                 if !bd.is_null() {
-                                    let bq = u2p(fd_get(bd, FD_PLANNERINFO_PARSE));
+                                    let bq = u2p(read::planner_parse(bd as u64));
                                     let [bjt, btl] =
                                         fd_batch(bq, [FD_QUERY_JOINTREE, FD_QUERY_TARGETLIST]);
                                     let bq_q = if bjt != 0 {
@@ -520,8 +517,7 @@ pub fn op_range_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                                     };
                                     if !bq_q.is_null()
                                         && (oatt as i64) >= 1
-                                        && (oatt as i64)
-                                            <= list_q(0, u2p(btl), 0, ptr::null_mut(), 0) as i64
+                                        && (oatt as i64) <= list_length(u2p(btl)) as i64
                                     {
                                         let te = u2p(list_q(
                                             1,
@@ -531,10 +527,10 @@ pub fn op_range_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                                             0,
                                         ));
                                         let (_, ct, _, _, cv) =
-                                            node_tags(u2p(fd_get(te, FD_TARGETENTRY_EXPR)), true);
-                                        if ct == 6 && fd_get(cv, FD_VAR_VARLEVELSUP) == 0 {
-                                            qr = fd_get(cv, FD_VAR_VARNO);
-                                            qa = fd_get(cv, FD_VAR_VARATTNO);
+                                            node_tags(u2p(read::tle_expr(te as u64)), true);
+                                        if ct == 6 && read::var_levelsup(cv as u64) == 0 {
+                                            qr = read::var_no(cv as u64);
+                                            qa = read::var_attno(cv as u64);
                                             qs = if node_tags(bq_q, false).1 == 20 {
                                                 bq_q
                                             } else {
@@ -546,8 +542,8 @@ pub fn op_range_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                             }
                         }
                         let (mut hl, mut hh, mut lo, mut hi) = (false, false, 0i64, 0i64);
-                        for qi in 0..list_q(0, qs, 0, ptr::null_mut(), 0) as i64 {
-                            let nd = u2p(list_q(1, qs, qi, ptr::null_mut(), 0));
+                        for qi in 0..list_length(qs) as i64 {
+                            let nd = u2p(list_ptr(qs, qi));
                             let cl = if node_tags(nd, false).1 == 42 {
                                 u2p(fd_get(nd, FD_RESTRICTINFO_CLAUSE))
                             } else {
@@ -560,26 +556,24 @@ pub fn op_range_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                             } else {
                                 list_op(5, cl, ptr::null_mut(), 0, 0)?.p[0]
                             };
-                            for ai in 0..list_q(0, arms, 0, ptr::null_mut(), 0) as i64 {
-                                let am = u2p(list_q(1, arms, ai, ptr::null_mut(), 0));
+                            for ai in 0..list_length(arms) as i64 {
+                                let am = u2p(list_ptr(arms, ai));
                                 if node_tags(am, false).1 != 9 {
                                     continue;
                                 }
                                 let [oargs, mut on] =
                                     fd_batch(am, [FD_OPEXPR_ARGS, FD_OPEXPR_OPNO]);
-                                if list_q(0, u2p(oargs), 0, ptr::null_mut(), 0) != 2 {
+                                if list_length(u2p(oargs)) != 2 {
                                     continue;
                                 }
-                                let (a0, a1) = (
-                                    u2p(list_q(1, u2p(oargs), 0, ptr::null_mut(), 0)),
-                                    u2p(list_q(1, u2p(oargs), 1, ptr::null_mut(), 0)),
-                                );
+                                let (a0, a1) =
+                                    (u2p(list_ptr(u2p(oargs), 0)), u2p(list_ptr(u2p(oargs), 1)));
                                 let (_, mut vt, _, _, mut v) = node_tags(a0, true);
                                 let mut kn = a1;
                                 if vt != 6
-                                    || fd_get(v, FD_VAR_VARLEVELSUP) != 0
-                                    || fd_get(v, FD_VAR_VARNO) != qr
-                                    || fd_get(v, FD_VAR_VARATTNO) != qa
+                                    || read::var_levelsup(v as u64) != 0
+                                    || read::var_no(v as u64) != qr
+                                    || read::var_attno(v as u64) != qa
                                 {
                                     let (_, vt2, _, _, v2) = node_tags(a1, true);
                                     vt = vt2;
@@ -593,11 +587,11 @@ pub fn op_range_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                                 }
                                 let (_, kt, _, _, kc) = node_tags(kn, true);
                                 if vt != 6
-                                    || fd_get(v, FD_VAR_VARLEVELSUP) != 0
-                                    || fd_get(v, FD_VAR_VARNO) != qr
-                                    || fd_get(v, FD_VAR_VARATTNO) != qa
+                                    || read::var_levelsup(v as u64) != 0
+                                    || read::var_no(v as u64) != qr
+                                    || read::var_attno(v as u64) != qa
                                     || kt != 7
-                                    || fd_get(kc, FD_CONST_CONSTISNULL) != 0
+                                    || read::const_isnull(kc as u64) != 0
                                     || on == 0
                                 {
                                     continue;
@@ -614,7 +608,7 @@ pub fn op_range_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                                 } else {
                                     kval as i64
                                 };
-                                let vty = fd_get(v, FD_VAR_VARTYPE) as u32;
+                                let vty = read::var_type(v as u64) as u32;
                                 let st = if on == elem_op(vty, 3)? {
                                     3
                                 } else if on == elem_op(vty, 4)? {

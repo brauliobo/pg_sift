@@ -357,9 +357,11 @@ pub unsafe extern "C" fn agg_query_reads_rls(q: *const c_void) -> bool {
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn agg_relid_has_rls(relid: u32) -> bool {
-    ile_pg_entry!(true, {
-        Ok(ile_op(117, &[0, u64::from(relid), 0])? != RLS_NONE)
-    })
+    ile_pg_entry!(true, { relid_has_rls_impl(relid) })
+}
+
+pub(crate) fn relid_has_rls_impl(relid: u32) -> Result<bool, SiftError> {
+    Ok(ile_op(117, &[0, u64::from(relid), 0])? != RLS_NONE)
 }
 
 /* ---- 3. safety_expr & safety primitives ---- */

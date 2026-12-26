@@ -16,7 +16,6 @@ use sift_pg_agg_abi::agg::CSiftAggSpec;
 use sift_pg_agg_abi::exec_group_topk::CSiftAggTopKItem;
 
 use crate::hooks::{sift_agg_has_numeric_paths, sift_agg_spec_path_avgs};
-use crate::ile::host_spec::{sift_agg_spec_pack, sift_agg_spec_unpack};
 use crate::plan::abi::rewrite::{
     RELOPT_BASEREL, TAG_CUSTOM_PATH, TAG_INCSORT_PATH, TAG_PROJ_PATH, TAG_SORT_PATH, TAG_SUBQ_PATH,
     TAG_VAR,
@@ -26,21 +25,21 @@ use crate::plan::bridge::pg_ops::{
     run_pg, tag_of,
 };
 use crate::plan::bridge::pt_bridge::PtRestHost;
-use crate::plan::bridge::rewrite_host::{p2u, try_fn, u2p};
+use crate::plan::bridge::rewrite_host::{p2u, u2p};
 use crate::plan::host::rewrite::node_get;
 use crate::plan::host::rewrite::node_set::node_set;
 use crate::plan::host::rewrite::throwing::pg_try;
 
 fn unpack_orderable_spec(priv_list: u64) -> Result<*mut CSiftAggSpec, SiftError> {
-    let s: *mut CSiftAggSpec = u2p(try_fn(
-        22,
-        sift_agg_spec_unpack as *mut c_void,
-        &[list_nth(priv_list, 0)?, 0],
-    )?[0]);
+    let s: *mut CSiftAggSpec = crate::ile::host_spec::spec_unpack_impl(
+        list_nth(priv_list, 0)? as *mut _,
+        core::ptr::null_mut(),
+    )?
+    .cast();
     // SAFETY: `s` was unpacked above.
     let sp = unsafe { &*s };
-    let pavgs = try_fn(56, sift_agg_spec_path_avgs as *mut c_void, &[p2u(s)])?[0] as i64 as i32;
-    let hnum = try_fn(0, sift_agg_has_numeric_paths as *mut c_void, &[p2u(s)])?[0] != 0;
+    // SAFETY: the unpacked spec owns a live array of aggregate calls.
+    let (pavgs, hnum) = unsafe { (sift_agg_spec_path_avgs(s), sift_agg_has_numeric_paths(s)) };
     if sp.topk > 0
         || sp.rows
         || sp.lock_k > 0
@@ -145,7 +144,7 @@ fn make_ordered_copy(
         node_set(23, top, 6, st.to_bits(), tot.to_bits());
     }
     let priv_l = list_copy(node_get(51, cp, 2)[2])?;
-    let packed = try_fn(21, sift_agg_spec_pack as *mut c_void, &[p2u(s)])?[0];
+    let packed = crate::ile::host_spec::spec_pack_impl(s)? as u64;
     let _ = pg_try(1, &[priv_l, 0, packed, 18])?;
     node_set(23, top, 8, priv_l, 0);
     Ok(top)

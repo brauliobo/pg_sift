@@ -16,7 +16,8 @@ use sift_host::SiftError;
 use crate::abi::consts::PVC_RECURSE_PLACEHOLDERS;
 use crate::plan::host::client as ap_host;
 use crate::plan::host::client::{
-    SiftApArgs, ap_op, ap_q, bms_op, bms_q, fd_get, fd_set, list_q, make_node_op, mem_op, node_tags,
+    SiftApArgs, ap_op, ap_q, bms_op, bms_q, fd_get, fd_set, list_length, list_ptr, list_q,
+    make_node_op, mem_op, node_tags, read,
 };
 use crate::plan::host::fields::*;
 
@@ -113,8 +114,8 @@ pub fn jpg4_ap(op: u32, a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64; 4],
     match op {
         1 => {
             out[0] = match c {
-                0 => list_q(0, u2p(a), 0, ptr::null_mut(), 0),
-                1 => list_q(1, u2p(a), b as i64, ptr::null_mut(), 0),
+                0 => list_length(u2p(a)),
+                1 => list_ptr(u2p(a), b as i64),
                 2 => list_q(3, u2p(a), b as i64, ptr::null_mut(), 0),
                 _ => list_q(2, u2p(a), b as i64, ptr::null_mut(), 0),
             };
@@ -273,7 +274,7 @@ pub fn jpg4_ap(op: u32, a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64; 4],
         },
         15 => {
             out[0] = match c {
-                0 => fd_get(u2p(a), FD_OPEXPR_ARGS),
+                0 => read::op_args(a),
                 1 => u64::from(fd_get(u2p(a), FD_SQLVALUEFUNCTION_OP) == 2), // SVFOP_CURRENT_TIMESTAMP
                 2 => fd_get(u2p(a), FD_RELABELTYPE_ARG),
                 3 => fd_get(u2p(a), FD_COERCEVIAIO_ARG),
@@ -297,7 +298,7 @@ pub fn jpg4_ap(op: u32, a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64; 4],
                         .p[0])
                     } else if node_tags(u2p(a), false).1 == 14 {
                         let args = u2p(fd_get(u2p(a), FD_SCALARARRAYOPEXPR_ARGS));
-                        list_q(1, args, 0, ptr::null_mut(), 0)
+                        list_ptr(args, 0)
                     } else {
                         fd_get(u2p(a), FD_BOOLEXPR_ARGS)
                     }

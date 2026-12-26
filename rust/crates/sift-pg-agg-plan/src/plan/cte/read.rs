@@ -79,6 +79,7 @@ use crate::plan::cte::tree::{
     WalkCtrl, child_cols_read, fold_values_expr, make_int_const, mutate_expr, planner_replaces,
     series_subst_mutator, unwrap_relabel, walk_expr, walk_query,
 };
+use crate::plan::host::client::read;
 
 use crate::plan::cte::engines::{pg_cb_rs, run_values_query_quiet_direct};
 use crate::plan::cte::left::{LeftHost, run_lateral_subq_after_body_ok_rs};
@@ -197,12 +198,9 @@ fn independent_agg_branch_rs(
 
 fn post_srf_whole_reader_rs(f: u64, rconds: u64, rti: u32, body: u64) -> Result<bool, SiftError> {
     let mut srf_rtis = 0u64;
-    for (idx, brte) in p_list_vec(fd_get(body, FD_Q_RTABLE))
-        .into_iter()
-        .enumerate()
-    {
+    for (idx, brte) in p_list_vec(read::query_rtable(body)).into_iter().enumerate() {
         let bi = (idx + 1) as i32;
-        if fd_get(brte, FD_RTE_KIND) == PG_RTE_FUNCTION
+        if read::rte_kind(brte) == PG_RTE_FUNCTION
             && pred(5, body, fd_get(brte, FD_RTE_FUNCS), 0)? != 0
         {
             srf_rtis = p_bms_add(srf_rtis, bi)?;
@@ -225,7 +223,7 @@ fn post_srf_whole_reader_rs(f: u64, rconds: u64, rti: u32, body: u64) -> Result<
     if p_bms_empty(srf_rtis) {
         return Ok(false);
     }
-    let btlist = fd_get(body, FD_Q_TLIST);
+    let btlist = read::query_target_list(body);
     for cond in p_list_vec(rconds) {
         if pred(6, f, cond, 0)? != 0 {
             p_bms_free(srf_rtis);
@@ -233,12 +231,12 @@ fn post_srf_whole_reader_rs(f: u64, rconds: u64, rti: u32, body: u64) -> Result<
         }
         let mut bvars = 0u64;
         for v in p_list_vec(pred(103, cond, 0, 0)?) {
-            if fd_get(v, FD_VAR_NO) as u32 == rti && fd_get(v, FD_VAR_LVLSUP) == 0 {
-                let att = fd_get(v, FD_VAR_ATTNO) as i32;
+            if read::var_no(v) as u32 == rti && read::var_levelsup(v) == 0 {
+                let att = read::var_attno(v) as i32;
                 if att > 0 {
                     let te = pred(105, btlist, att as u64, 0)?;
                     if te != 0 {
-                        let vn = pred(104, fd_get(te, FD_TE_EXPR), 0, 0)?;
+                        let vn = pred(104, read::tle_expr(te), 0, 0)?;
                         bvars = pred(98, bvars, vn, 0)?;
                         p_bms_free(vn);
                     }
@@ -582,7 +580,7 @@ impl PgAstHost for ReadHost {
                 let lhs = in_u64.first().copied().unwrap_or(0);
                 let fn_rte = in_u64.get(1).copied().unwrap_or(0);
                 let stk = p_ptrs_to_list(if in_u64.len() > 2 { &in_u64[2..] } else { &[] })?;
-                let rt = fd_get(a, FD_Q_RTABLE);
+                let rt = read::query_rtable(a);
                 let rlen = p_list_len(rt);
                 let found = walk_expr(b, true, &mut |n| {
                     let (_, k, _) = node_tags(n);
@@ -590,15 +588,15 @@ impl PgAstHost for ReadHost {
                         return Ok(WalkCtrl::Skip);
                     }
                     if k == NK_VAR {
-                        let vno = fd_get(n, FD_VAR_NO) as u32;
-                        let att = fd_get(n, FD_VAR_ATTNO) as i16;
-                        if fd_get(n, FD_VAR_LVLSUP) as i32 == c
+                        let vno = read::var_no(n) as u32;
+                        let att = read::var_attno(n) as i16;
+                        if read::var_levelsup(n) as i32 == c
                             && p_bms_member(lhs, vno as i32)
                             && vno >= 1
                             && (vno as usize) <= rlen
                         {
                             let lrte = p_list_nth(rt, (vno - 1) as usize);
-                            if fd_get(lrte, FD_RTE_KIND) == PG_RTE_RELATION {
+                            if read::rte_kind(lrte) == PG_RTE_RELATION {
                                 return Ok(WalkCtrl::Stop);
                             }
                             if att > 0 {

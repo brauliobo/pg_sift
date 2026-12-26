@@ -18,21 +18,20 @@ use crate::plan::consts::{
 };
 use crate::plan::cte::leaf::{
     F_DATE_TIMESTAMPTZ, F_DATE_TRUNC_TEXT_TIMESTAMPTZ, F_TIMESTAMP_TIMESTAMPTZ, F_TIMESTAMPTZ_DATE,
-    F_TIMESTAMPTZ_TIMESTAMP, FD_AGG_ARGS, FD_AGG_COLLID, FD_AGG_DIRECTARGS, FD_AGG_FILTER,
-    FD_AGG_LVLSUP, FD_AGG_TYPE, FD_FE_FUNCID, FD_OP_NO, FD_PLAN_LEFT, FD_PLAN_RIGHT,
-    FD_PSTMT_SUBPLANS, FD_PSTMT_TREE, FD_Q_CMD_TYPE, FD_Q_DCLAUSE, FD_Q_GCLAUSE, FD_Q_HAS_AGGS,
-    FD_Q_HAVING, FD_Q_JOINTREE, FD_Q_RTABLE, FD_Q_SCLAUSE, FD_Q_TLIST, FD_Q_WCLAUSE,
-    FD_RTE_CTE_LVL, FD_RTE_EREF, FD_RTE_JOINALIASVARS, FD_RTE_KIND, FD_RTE_SEC_QUALS,
-    FD_RTE_SELF_REF, FD_SL_SUBSELECT, FD_SL_TESTEXPR, FD_SL_TYPE, FD_SUBQ_SUBPLAN, FD_TE_EXPR,
-    FD_TE_RESJUNK, FD_TE_RESNO, FD_TE_SGREF, FD_VAR_ATTNO, FD_VAR_LVLSUP, FD_VAR_NO, NK_AGGREF,
-    NK_CASE, NK_CASETEST, NK_CONST, NK_DISTINCT, NK_FROM, NK_FUNC, NK_JOIN, NK_LIST, NK_NULLIF,
-    NK_OP, NK_PARAM, NK_QUERY, NK_SAOP, NK_SQLVAL, NK_SUBLINK, NK_TE, NK_VAR, PG_CMD_SELECT,
-    PG_RTE_CTE, PG_RTE_JOIN, PG_RTE_RELATION, PG_RTE_SUBQUERY, PG_RTE_VALUES, PG_SL_ARRAY,
-    PG_SL_EXPR, QTW_IGNORE_CTE_SUBQUERIES, QTW_IGNORE_JOINALIASES, arr_set, fd_get, fd_set, leaf,
-    node_tags, p_bms_add, p_bms_member, p_lappend, p_list_free, p_list_len, p_list_make2,
-    p_list_make3, p_list_nth, p_list_vec, pred, pred_full, void_op, with_cstr,
+    F_TIMESTAMPTZ_TIMESTAMP, FD_AGG_COLLID, FD_AGG_DIRECTARGS, FD_AGG_FILTER, FD_AGG_LVLSUP,
+    FD_AGG_TYPE, FD_PLAN_LEFT, FD_PLAN_RIGHT, FD_PSTMT_SUBPLANS, FD_PSTMT_TREE, FD_Q_CMD_TYPE,
+    FD_Q_DCLAUSE, FD_Q_GCLAUSE, FD_Q_HAS_AGGS, FD_Q_HAVING, FD_Q_JOINTREE, FD_Q_SCLAUSE,
+    FD_Q_TLIST, FD_Q_WCLAUSE, FD_RTE_CTE_LVL, FD_RTE_EREF, FD_RTE_JOINALIASVARS, FD_RTE_KIND,
+    FD_RTE_SEC_QUALS, FD_RTE_SELF_REF, FD_SL_SUBSELECT, FD_SL_TESTEXPR, FD_SL_TYPE,
+    FD_SUBQ_SUBPLAN, FD_TE_SGREF, NK_AGGREF, NK_CASE, NK_CASETEST, NK_CONST, NK_DISTINCT, NK_FROM,
+    NK_FUNC, NK_JOIN, NK_LIST, NK_NULLIF, NK_OP, NK_PARAM, NK_QUERY, NK_SAOP, NK_SQLVAL,
+    NK_SUBLINK, NK_TE, NK_VAR, PG_CMD_SELECT, PG_RTE_CTE, PG_RTE_JOIN, PG_RTE_RELATION,
+    PG_RTE_SUBQUERY, PG_RTE_VALUES, PG_SL_ARRAY, PG_SL_EXPR, QTW_IGNORE_CTE_SUBQUERIES,
+    QTW_IGNORE_JOINALIASES, arr_set, fd_get, fd_set, leaf, node_tags, p_bms_add, p_bms_member,
+    p_lappend, p_list_free, p_list_len, p_list_make2, p_list_make3, p_list_nth, p_list_vec, pred,
+    pred_full, void_op, with_cstr,
 };
-use crate::plan::host::client::{SiftApArgs, ap_op};
+use crate::plan::host::client::{SiftApArgs, ap_op, read};
 
 fn collect_tree_children(
     op: u16,
@@ -343,7 +342,7 @@ pub fn no_sql_func(n: u64) -> Result<bool, SiftError> {
             return Ok(WalkCtrl::Skip);
         }
         if k == NK_FUNC {
-            let fid = fd_get(x, FD_FE_FUNCID);
+            let fid = read::func_id(x);
             let fl = leaf(12, &[0, fid, 0])?[0];
             if (fl & 4) != 0 {
                 return Ok(WalkCtrl::Stop);
@@ -376,9 +375,9 @@ fn strip_sublinks_rec(node: u64, strip_sl: bool, depth: i32) -> Result<(), SiftE
             fd_set(clean, FD_Q_CMD_TYPE, PG_CMD_SELECT)?;
             fd_set(clean, FD_Q_HAS_AGGS, pred(13, sub, 0, 0)?)?;
             let slt = fd_get(node, FD_SL_TYPE);
-            let tlist = fd_get(sub, FD_Q_TLIST);
+            let tlist = read::query_target_list(sub);
             if (slt == PG_SL_ARRAY || slt == PG_SL_EXPR) && tlist != 0 {
-                let e = fd_get(p_list_nth(tlist, 0), FD_TE_EXPR);
+                let e = read::tle_expr(p_list_nth(tlist, 0));
                 let ti = pred_full(71, &[e])?;
                 let nc = pred(128, ti[0], ti[1], ti[2])?;
                 let te = pred_full(130, &[nc, 1, 0, 0])?[0];
@@ -390,11 +389,11 @@ fn strip_sublinks_rec(node: u64, strip_sl: bool, depth: i32) -> Result<(), SiftE
     }
     if k == NK_QUERY {
         let nd = depth + 1;
-        let rt = fd_get(node, FD_Q_RTABLE);
+        let rt = read::query_rtable(node);
         let n = p_list_len(rt);
         for i in 0..n {
             let rte = p_list_nth(rt, i);
-            let rk = fd_get(rte, FD_RTE_KIND);
+            let rk = read::rte_kind(rte);
             let is_sub = nd == 0 && rk == PG_RTE_SUBQUERY;
             let is_cte = rk == PG_RTE_CTE
                 && fd_get(rte, FD_RTE_SELF_REF) == 0
@@ -426,7 +425,7 @@ pub fn strip_sublinks(node: u64, strip_sl: bool) -> Result<(), SiftError> {
 }
 
 pub fn cte_kept(te: u64, all: bool, used: u64) -> bool {
-    all || fd_get(te, FD_TE_SGREF) != 0 || p_bms_member(used, fd_get(te, FD_TE_RESNO) as i32)
+    all || fd_get(te, FD_TE_SGREF) != 0 || p_bms_member(used, read::tle_resno(te) as i32)
 }
 
 struct ColRefsState {
@@ -493,9 +492,9 @@ fn col_refs_visit(n: u64, st: &mut ColRefsState) -> Result<WalkCtrl, SiftError> 
 }
 
 fn col_refs_var(n: u64, st: &mut ColRefsState) -> Result<(), SiftError> {
-    let vno = fd_get(n, FD_VAR_NO) as u32;
-    let vlvl = fd_get(n, FD_VAR_LVLSUP) as i32;
-    let vatt = fd_get(n, FD_VAR_ATTNO) as i32;
+    let vno = read::var_no(n) as u32;
+    let vlvl = read::var_levelsup(n) as i32;
+    let vatt = read::var_attno(n) as i32;
     if vno == st.varno && vlvl == st.depth {
         if vatt <= 0 {
             st.all = true;
@@ -506,11 +505,11 @@ fn col_refs_var(n: u64, st: &mut ColRefsState) -> Result<(), SiftError> {
     }
     if (vlvl as usize) < st.qstack.len() {
         let vq = st.qstack[vlvl as usize];
-        let rt = fd_get(vq, FD_Q_RTABLE);
+        let rt = read::query_rtable(vq);
         let rlen = p_list_len(rt);
         if vno >= 1 && (vno as usize) <= rlen {
             let rte = p_list_nth(rt, (vno - 1) as usize);
-            if fd_get(rte, FD_RTE_KIND) == PG_RTE_JOIN {
+            if read::rte_kind(rte) == PG_RTE_JOIN {
                 let javs = fd_get(rte, FD_RTE_JOINALIASVARS);
                 let jlen = p_list_len(javs) as i32;
                 if vatt < 0 || vatt > jlen {
@@ -553,9 +552,9 @@ pub fn child_cols_read(
         folded_cache,
         cols: 0,
     };
-    for te in p_list_vec(fd_get(q, FD_Q_TLIST)) {
+    for te in p_list_vec(read::query_target_list(q)) {
         if cte_kept(te, all, used) {
-            let e = fd_get(te, FD_TE_EXPR);
+            let e = read::tle_expr(te);
             if guaranteed {
                 kept_col_refs_walk(e, &mut st)?;
             } else {
@@ -587,33 +586,33 @@ pub fn remap_reader_expr(
     plain_cols: bool,
 ) -> Result<Option<u64>, SiftError> {
     let mut ok = true;
-    let body_tlist = fd_get(body, FD_Q_TLIST);
-    let body_rt = fd_get(body, FD_Q_RTABLE);
+    let body_tlist = read::query_target_list(body);
+    let body_rt = read::query_rtable(body);
     let out = mutate_expr(expr, &mut |n| {
         if !ok {
             return Ok(Some(0));
         }
         let (_, k, _) = node_tags(n);
         if k == NK_VAR {
-            let vlvl = fd_get(n, FD_VAR_LVLSUP) as i32;
-            let vno = fd_get(n, FD_VAR_NO) as u32;
-            let vatt = fd_get(n, FD_VAR_ATTNO) as i32;
+            let vlvl = read::var_levelsup(n) as i32;
+            let vno = read::var_no(n) as u32;
+            let vatt = read::var_attno(n) as i32;
             let te = if vlvl == depth && vno == rti && vatt > 0 {
                 pred(105, body_tlist, vatt as u64, 0)?
             } else {
                 0
             };
-            if te == 0 || fd_get(te, FD_TE_RESJUNK) != 0 {
+            if te == 0 || read::tle_resjunk(te) != 0 {
                 ok = false;
                 return Ok(Some(0));
             }
-            let e = fd_get(te, FD_TE_EXPR);
+            let e = read::tle_expr(te);
             if plain_cols {
                 let valid_bv = node_tags(e).1 == NK_VAR
-                    && fd_get(e, FD_VAR_LVLSUP) == 0
-                    && (fd_get(e, FD_VAR_ATTNO) as i32) > 0
+                    && read::var_levelsup(e) == 0
+                    && (read::var_attno(e) as i32) > 0
                     && fd_get(
-                        p_list_nth(body_rt, (fd_get(e, FD_VAR_NO) as usize).saturating_sub(1)),
+                        p_list_nth(body_rt, (read::var_no(e) as usize).saturating_sub(1)),
                         FD_RTE_KIND,
                     ) == PG_RTE_RELATION;
                 if !valid_bv {
@@ -651,7 +650,7 @@ pub fn postagg_raises(
                     let ar = !rest_only && pred(18, n, 0, 0)? != 0;
                     let l3 = p_list_make3(
                         fd_get(n, FD_AGG_DIRECTARGS),
-                        fd_get(n, FD_AGG_ARGS),
+                        read::agg_args(n),
                         fd_get(n, FD_AGG_FILTER),
                     )?;
                     let er = pred(5, chk, l3, 0)? != 0;
@@ -674,7 +673,7 @@ pub fn postagg_raises(
     let tl = if skip_tlist {
         0
     } else {
-        strip(fd_get(chk, FD_Q_TLIST), &mut raises)?
+        strip(read::query_target_list(chk), &mut raises)?
     };
     fd_set(chk, FD_Q_TLIST, tl)?;
     let hv = strip(fd_get(chk, FD_Q_HAVING), &mut raises)?;
@@ -724,7 +723,7 @@ pub fn body_may_raise(chk: u64) -> Result<bool, SiftError> {
     if rr {
         return Ok(true);
     }
-    let l2 = p_list_make2(fd_get(clean, FD_Q_TLIST), fd_get(clean, FD_Q_HAVING))?;
+    let l2 = p_list_make2(read::query_target_list(clean), fd_get(clean, FD_Q_HAVING))?;
     let mr = pred(5, clean, l2, 0)? != 0;
     p_list_free(l2);
     Ok(mr)
@@ -754,9 +753,9 @@ pub fn series_subst_mutator(
         }
         let (_, k, _) = node_tags(n);
         if k == NK_VAR {
-            let vlvl = fd_get(n, FD_VAR_LVLSUP) as i32;
-            let vno = fd_get(n, FD_VAR_NO) as u32;
-            let vatt = fd_get(n, FD_VAR_ATTNO) as i32;
+            let vlvl = read::var_levelsup(n) as i32;
+            let vno = read::var_no(n) as u32;
+            let vatt = read::var_attno(n) as i32;
             if vlvl == 0 && fn_varno != 0 && vno == fn_varno {
                 if vatt != 1 || fn_val == 0 {
                     ok = false;
@@ -822,9 +821,9 @@ pub fn fold_values_expr(n: u64) -> Result<Option<u64>, SiftError> {
             }
             if k == NK_FUNC || k == NK_OP {
                 let fid = if k == NK_FUNC {
-                    fd_get(x, FD_FE_FUNCID) as u32
+                    read::func_id(x) as u32
                 } else {
-                    pred(62, fd_get(x, FD_OP_NO), 0, 0)? as u32
+                    pred(62, read::op_no(x), 0, 0)? as u32
                 };
                 if fid == 0 {
                     return Ok(WalkCtrl::Stop);

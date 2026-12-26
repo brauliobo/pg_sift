@@ -5,6 +5,7 @@
 #![cfg(feature = "host-pg")]
 
 use crate::plan::bridge::pt_bridge::sift_pt_pg_cb;
+use crate::plan::host::client::read;
 use core::ffi::c_void;
 use core::sync::atomic::Ordering;
 
@@ -31,15 +32,15 @@ use crate::plan::cte::leaf::{
     FD_Q_LIMIT_OPT, FD_Q_QUERY_ID, FD_Q_RTABLE, FD_Q_SCLAUSE, FD_Q_SETOPS, FD_Q_TLIST,
     FD_REL_IDXLIST, FD_RTE_ALIAS, FD_RTE_COLCOLLS, FD_RTE_COLTYPES, FD_RTE_COLTYPMODS,
     FD_RTE_CTE_LVL, FD_RTE_CTENAME, FD_RTE_EREF, FD_RTE_IN_FROM, FD_RTE_INH, FD_RTE_KIND,
-    FD_RTE_RELID, FD_RTE_SELF_REF, FD_RTE_SUBQUERY, FD_SETOP_ALL, FD_SETOP_COLCOLLS,
-    FD_SETOP_COLTYPES, FD_SETOP_COLTYPMODS, FD_SETOP_LARG, FD_SETOP_OP, FD_SETOP_RARG, FD_SL_LOC,
-    FD_SL_SUBSELECT, FD_SL_TYPE, FD_SP_NAME, FD_SP_PLAN_ID, FD_SP_SL_TYPE, FD_SUBQ_SUBPLAN,
-    FD_TE_EXPR, FD_TE_RESJUNK, FD_TE_RESNAME, FD_TE_SGREF, FD_VSD_REL, NK_QUERY, NK_RTE,
-    PG_BOOL_NOT, PG_CMD_SELECT, PG_CTE_MAT_ALWAYS, PG_LIMIT_COUNT, PG_RTE_CTE, PG_RTE_RELATION,
-    PG_RTE_SUBQUERY, PG_SETOP_UNION, PG_SL_CTE, PG_SL_EXISTS, PG_SL_EXPR, PROBE_ONCE, ProbedRelRs,
-    QTW_EXAMINE_RTES_BEFORE, QTW_IGNORE_JOINALIASES, arr_get, cstr_u64, fd_get, fd_set,
-    is_adaptive_routing_active, leaf, node_tags, p_bms_empty, p_lappend, p_list_len, p_list_nth,
-    p_list_vec, pred, pred_full, void_op, with_cstr,
+    FD_RTE_SELF_REF, FD_RTE_SUBQUERY, FD_SETOP_ALL, FD_SETOP_COLCOLLS, FD_SETOP_COLTYPES,
+    FD_SETOP_COLTYPMODS, FD_SETOP_LARG, FD_SETOP_OP, FD_SETOP_RARG, FD_SL_LOC, FD_SL_SUBSELECT,
+    FD_SL_TYPE, FD_SP_NAME, FD_SP_PLAN_ID, FD_SP_SL_TYPE, FD_SUBQ_SUBPLAN, FD_TE_RESNAME,
+    FD_TE_SGREF, FD_VSD_REL, NK_QUERY, NK_RTE, PG_BOOL_NOT, PG_CMD_SELECT, PG_CTE_MAT_ALWAYS,
+    PG_LIMIT_COUNT, PG_RTE_CTE, PG_RTE_RELATION, PG_RTE_SUBQUERY, PG_SETOP_UNION, PG_SL_CTE,
+    PG_SL_EXISTS, PG_SL_EXPR, PROBE_ONCE, ProbedRelRs, QTW_EXAMINE_RTES_BEFORE,
+    QTW_IGNORE_JOINALIASES, arr_get, cstr_u64, fd_get, fd_set, is_adaptive_routing_active, leaf,
+    node_tags, p_bms_empty, p_lappend, p_list_len, p_list_nth, p_list_vec, pred, pred_full,
+    void_op, with_cstr,
 };
 use crate::plan::cte::tree::{make_int_const, make_tle, make_var, walk_children};
 
@@ -59,10 +60,10 @@ pub fn adaptive_branch_rs(root: u64) -> u32 {
         }
         let parse = fd_get(p, FD_PINFO_PARSE);
         if parse != 0 {
-            let rt = fd_get(parse, FD_Q_RTABLE);
+            let rt = read::query_rtable(parse);
             if p_list_len(rt) == 1 {
                 let rte = p_list_nth(rt, 0);
-                if fd_get(rte, FD_RTE_KIND) == PG_RTE_SUBQUERY {
+                if read::rte_kind(rte) == PG_RTE_SUBQUERY {
                     let al = fd_get(rte, FD_RTE_ALIAS);
                     if al != 0 {
                         let an = fd_get(al, FD_ALIAS_NAME);
@@ -117,7 +118,7 @@ fn shift_lifted_cte_levels(node: u64, lifted: &[String], depth: i32) -> Result<(
         return Ok(());
     }
     if k == NK_RTE {
-        if fd_get(node, FD_RTE_KIND) == PG_RTE_CTE && fd_get(node, FD_RTE_SELF_REF) == 0 {
+        if read::rte_kind(node) == PG_RTE_CTE && fd_get(node, FD_RTE_SELF_REF) == 0 {
             let lvl = fd_get(node, FD_RTE_CTE_LVL) as i32;
             if lvl > depth
                 || (lvl == depth
@@ -154,12 +155,12 @@ fn make_cte_rte_from_query(ctename: &str, cte_q: u64, ctelevelsup: u32) -> Resul
     fd_set(rte, FD_RTE_SELF_REF, 0)?;
     fd_set(rte, FD_RTE_IN_FROM, 1)?;
     let (mut cnames, mut ctypes, mut cmods, mut ccolls) = (0u64, 0u64, 0u64, 0u64);
-    for tle in p_list_vec(fd_get(cte_q, FD_Q_TLIST)) {
-        if fd_get(tle, FD_TE_RESJUNK) != 0 {
+    for tle in p_list_vec(read::query_target_list(cte_q)) {
+        if read::tle_resjunk(tle) != 0 {
             continue;
         }
         cnames = p_lappend(cnames, tle_resname_node(tle)?)?;
-        let ti = pred_full(71, &[fd_get(tle, FD_TE_EXPR)])?;
+        let ti = pred_full(71, &[read::tle_expr(tle)])?;
         ctypes = pred(83, ctypes, ti[0], 0)?;
         cmods = pred(82, cmods, ti[1], 0)?;
         ccolls = pred(83, ccolls, ti[2], 0)?;
@@ -272,8 +273,8 @@ fn wrap_arm_query(inner: u64, alias_name: &str, gate_qual: u64) -> Result<u64, S
     let mut colnames = 0u64;
     let mut tlist = 0u64;
     let mut attno = 0i16;
-    for tle in p_list_vec(fd_get(inner, FD_Q_TLIST)) {
-        if fd_get(tle, FD_TE_RESJUNK) != 0 {
+    for tle in p_list_vec(read::query_target_list(inner)) {
+        if read::tle_resjunk(tle) != 0 {
             continue;
         }
         attno += 1;
@@ -284,7 +285,7 @@ fn wrap_arm_query(inner: u64, alias_name: &str, gate_qual: u64) -> Result<u64, S
             with_cstr("c", |s| pred(135, s, 0, 0))?
         };
         colnames = p_lappend(colnames, sn)?;
-        let ti = pred_full(71, &[fd_get(tle, FD_TE_EXPR)])?;
+        let ti = pred_full(71, &[read::tle_expr(tle)])?;
         let v = make_var(1, attno, ti[0] as u32, ti[1] as i32, ti[2] as u32, 0)?;
         let out_te = pred_full(130, &[v, attno as i64 as u64, rn, 0])?[0];
         tlist = p_lappend(tlist, out_te)?;
@@ -317,8 +318,8 @@ fn wrap_arm_query(inner: u64, alias_name: &str, gate_qual: u64) -> Result<u64, S
 fn make_setop_arm_rte(arm: u64, alias_name: &str) -> Result<u64, SiftError> {
     let rte = pred(120, 0, 0, 0)?;
     let mut colnames = 0u64;
-    for tle in p_list_vec(fd_get(arm, FD_Q_TLIST)) {
-        if fd_get(tle, FD_TE_RESJUNK) == 0 {
+    for tle in p_list_vec(read::query_target_list(arm)) {
+        if read::tle_resjunk(tle) == 0 {
             let rn = fd_get(tle, FD_TE_RESNAME);
             let sn = if rn != 0 {
                 pred(135, rn, 0, 0)?
@@ -415,12 +416,12 @@ fn build_adaptive_query(
 
     let (mut ct, mut cm, mut cc, mut out_tl) = (0u64, 0u64, 0u64, 0u64);
     let mut attno = 0i16;
-    for tle in p_list_vec(fd_get(plain_q, FD_Q_TLIST)) {
-        if fd_get(tle, FD_TE_RESJUNK) != 0 {
+    for tle in p_list_vec(read::query_target_list(plain_q)) {
+        if read::tle_resjunk(tle) != 0 {
             continue;
         }
         attno += 1;
-        let ti = pred_full(71, &[fd_get(tle, FD_TE_EXPR)])?;
+        let ti = pred_full(71, &[read::tle_expr(tle)])?;
         ct = pred(83, ct, ti[0], 0)?;
         cm = pred(82, cm, ti[1], 0)?;
         cc = pred(83, cc, ti[2], 0)?;
@@ -736,7 +737,7 @@ pub fn probe_once_stats_hook_rs(
     if prev != 0 && pred_full(154, &[prev, root, rte, attnum as i64 as u64, vardata])?[0] != 0 {
         return Ok(true);
     }
-    let rk = fd_get(rte, FD_RTE_KIND);
+    let rk = read::rte_kind(rte);
     if (rk == PG_RTE_SUBQUERY && fd_get(rte, FD_RTE_INH) == 0)
         || (rk == PG_RTE_CTE && fd_get(rte, FD_RTE_SELF_REF) == 0)
     {
@@ -767,7 +768,7 @@ pub fn probe_once_stats_hook_rs(
     if !has_ordered {
         return Ok(false);
     }
-    let relid = fd_get(rte, FD_RTE_RELID) as u32;
+    let relid = read::rte_relid(rte) as u32;
     let is_first = PROBE_ONCE.with(|p| {
         let mut st = p.borrow_mut();
         let en = st.probed.entry(relid).or_insert_with(|| ProbedRelRs {

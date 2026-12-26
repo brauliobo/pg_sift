@@ -11,7 +11,7 @@ use sift_host::SiftError;
 use super::{op_d, p2u, tfn, u2p};
 use crate::plan::host::client::{
     SiftApArgs, ap_op, ap_q, arr_rw, ast_op, bms_q, fd_batch, fd_get, fd_set, fd_set_batch,
-    list_op, list_q, make_node_op, mem_op, node_tags, struct_size,
+    list_op, list_ptr, make_node_op, mem_op, node_tags, read, struct_size,
 };
 use crate::plan::host::fields::*;
 use crate::plan::s1::host::S1Io;
@@ -194,10 +194,7 @@ pub fn qual_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
             bt.u[0] = 1;
             bt.u[1] = vt;
             ap_op(101, &mut bt)?;
-            let mut g2 = SiftApArgs::default();
-            g2.u[0] = 2;
-            ap_q(10, &mut g2);
-            let idx_var = g2.u[7] & 0xFFFF_FFFF;
+            let idx_var = sift_pg_sys::pg_layout().index_var as u32 as u64;
             let mut va = SiftApArgs::default();
             va.u[0] = 1;
             va.u[1] = idx_var;
@@ -356,10 +353,10 @@ pub fn qual_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
                 fd_set(rk, FD_INDEXRUNTIMEKEYINFO_SCAN_KEY, a2 + (old_sk - a3));
                 Ok(0)
             } else {
-                let args = u2p(fd_get(u2p(a2), FD_OPEXPR_ARGS));
-                let v = u2p(list_q(1, args, 0, ptr::null_mut(), 0));
-                let arg = u2p(list_q(1, args, 1, ptr::null_mut(), 0));
-                let vatt = fd_get(v, FD_VAR_VARATTNO) as i64;
+                let args = u2p(read::op_args(a2));
+                let v = u2p(list_ptr(args, 0));
+                let arg = u2p(list_ptr(args, 1));
+                let vatt = read::var_attno(v as u64) as i64;
                 let [opno, coll] = fd_batch(u2p(a2), [FD_OPEXPR_OPNO, FD_OPEXPR_INPUTCOLLID]);
                 let opf = arr_rw(
                     u2p(fd_get(u2p(a1), FD_RELATIONDATA_RD_OPFAMILY)),
@@ -389,11 +386,7 @@ pub fn qual_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
                     ],
                 );
                 if node_tags(arg, false).1 == 7 {
-                    fd_set(
-                        k,
-                        FD_SCANKEYDATA_SK_ARGUMENT,
-                        fd_get(arg, FD_CONST_CONSTVALUE),
-                    );
+                    fd_set(k, FD_SCANKEYDATA_SK_ARGUMENT, read::const_value(arg as u64));
                     Ok(0)
                 } else {
                     let mut ei = SiftApArgs::default();

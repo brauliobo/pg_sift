@@ -33,10 +33,6 @@ use crate::plan::bridge::pg_ops::{
 use crate::plan::bridge::pt_bridge::PtRestHost;
 use crate::plan::bridge::rewrite_host::{p2u, try_fn, u2p};
 use crate::plan::consts::INDEX_VAR;
-use crate::plan::cte::exports::{
-    sift_agg_pg_derived_col, sift_agg_plan_json_test, sift_agg_plan_json_vars,
-    sift_agg_plan_unnest_keys,
-};
 use crate::plan::host::rewrite::node_get;
 use crate::plan::host::rewrite::node_set::node_set;
 use crate::plan::host::rewrite::throwing::pg_try;
@@ -45,7 +41,6 @@ use crate::plan::qual::exports::{sift_agg_contains_quals, sift_agg_json_presence
 use crate::plan::qual::filter::index_qual_impl;
 use crate::plan::rewrites::flat::run_key_eq;
 use crate::plan::rewrites::plan_compile::plan_rel_impl;
-use crate::plan::star::plan::sift_agg_compile_restore;
 use crate::plan::tail::rows_out::placeholder_values_impl;
 use crate::plan::unnest::elements_quals::sift_agg_unnest_elem_qual;
 use crate::plan::unnest::exists::plan::sift_agg_unnest_test_qual;
@@ -219,7 +214,7 @@ fn presence_qual(p: *mut CAggPlan, c: u64) -> Result<u64, SiftError> {
     } else {
         0
     };
-    let uk = try_fn(0, sift_agg_plan_unnest_keys as *mut c_void, &[p2u(p)])?[0] != 0;
+    let uk = crate::plan::cte::cols::plan_unnest_keys_rs(p2u(p))?;
     let Some(has) = plan_presence_qual(!ap.xseed.is_null(), uk, is_bt, bt_type) else {
         return Ok(0);
     };
@@ -266,7 +261,7 @@ fn filter_qual(p: *mut CAggPlan, c: u64) -> Result<u64, SiftError> {
     if pq != 0 {
         return Ok(pq);
     }
-    let jt = try_fn(24, sift_agg_plan_json_test as *mut c_void, &[p2u(p), c, 1])?[0];
+    let jt = crate::plan::cte::cols_api::plan_json_vars_or_test_rs(p2u(p), c, true, true)?;
     index_qual_impl(p, jt)
 }
 
@@ -275,13 +270,7 @@ fn derived_qual(p: *mut CAggPlan, e: u64) -> Result<u64, SiftError> {
         return Ok(0);
     }
     let mut col = zero_col();
-    if try_fn(
-        4,
-        sift_agg_pg_derived_col as *mut c_void,
-        &[p2u(p), e, 0, p2u(&raw mut col)],
-    )?[0]
-        == 0
-    {
+    if !crate::plan::cte::cols_api::pg_derived_col_rs(p2u(p), e, false, p2u(&raw mut col))? {
         return Ok(0);
     }
     // SAFETY: `p` is valid.
@@ -303,7 +292,10 @@ fn run_filter_pt(entry: u32, p: *mut CAggPlan, clause: u64) -> Result<u64, SiftE
         let mut out = [0u64; 4];
         match d {
             2 => out[0] = filter_qual(p, a)?,
-            3 => out[0] = try_fn(24, sift_agg_plan_json_vars as *mut c_void, &[p2u(p), a, 1])?[0],
+            3 => {
+                out[0] =
+                    crate::plan::cte::cols_api::plan_json_vars_or_test_rs(p2u(p), a, true, false)?
+            }
             4 => out[0] = try_fn(22, sift_agg_unnest_test_qual as *mut c_void, &[p2u(p), a])?[0],
             5 => {
                 let rel = plan_rel_impl(p)?;
@@ -343,11 +335,7 @@ fn run_filter_pt(entry: u32, p: *mut CAggPlan, clause: u64) -> Result<u64, SiftE
             }
             12 => {
                 let g = snap_cell.borrow();
-                let _ = try_fn(
-                    32,
-                    sift_agg_compile_restore as *mut c_void,
-                    &[p2u(p), p2u(&raw const *g)],
-                )?;
+                crate::plan::star::plan::star_compile_restore(p2u(p), p2u(&raw const *g))?;
             }
             _ => {}
         }
@@ -371,11 +359,7 @@ pub fn compile_filter_impl(p: *mut CAggPlan, mut filter: u64) -> Result<Option<i
     let mut snap: CSiftAggCompileSnap = unsafe { MaybeUninit::zeroed().assume_init() };
     let _ = try_fn(92, ptr::null_mut(), &[p2u(p), p2u(&raw mut snap)])?;
     let orig = filter;
-    filter = try_fn(
-        24,
-        sift_agg_plan_json_test as *mut c_void,
-        &[p2u(p), orig, 0],
-    )?[0];
+    filter = crate::plan::cte::cols_api::plan_json_vars_or_test_rs(p2u(p), orig, false, true)?;
     let mut quals = run_filter_pt(19, p, filter)?;
     let mut reg_res = if quals != 0 {
         try_fn(96, ptr::null_mut(), &[p2u(p), quals])?
@@ -383,16 +367,8 @@ pub fn compile_filter_impl(p: *mut CAggPlan, mut filter: u64) -> Result<Option<i
         [0; 4]
     };
     if quals == 0 || reg_res[0] == 0 {
-        let _ = try_fn(
-            32,
-            sift_agg_compile_restore as *mut c_void,
-            &[p2u(p), p2u(&raw const snap)],
-        )?;
-        filter = try_fn(
-            24,
-            sift_agg_plan_json_test as *mut c_void,
-            &[p2u(p), orig, 0],
-        )?[0];
+        crate::plan::star::plan::star_compile_restore(p2u(p), p2u(&raw const snap))?;
+        filter = crate::plan::cte::cols_api::plan_json_vars_or_test_rs(p2u(p), orig, false, true)?;
         let dq = derived_qual(p, filter)?;
         quals = if dq != 0 { list_make1(dq)? } else { 0 };
         reg_res = if quals != 0 {
@@ -401,11 +377,7 @@ pub fn compile_filter_impl(p: *mut CAggPlan, mut filter: u64) -> Result<Option<i
             [0; 4]
         };
         if quals == 0 || reg_res[0] == 0 {
-            let _ = try_fn(
-                32,
-                sift_agg_compile_restore as *mut c_void,
-                &[p2u(p), p2u(&raw const snap)],
-            )?;
+            crate::plan::star::plan::star_compile_restore(p2u(p), p2u(&raw const snap))?;
             return Ok(None);
         }
     }
@@ -413,11 +385,7 @@ pub fn compile_filter_impl(p: *mut CAggPlan, mut filter: u64) -> Result<Option<i
     let ap = unsafe { &mut *p };
     let Some((append_new, fclause)) = freg_commit_slot(reg_res[1] as i64 as i32, ap.spec.nfilters)
     else {
-        let _ = try_fn(
-            32,
-            sift_agg_compile_restore as *mut c_void,
-            &[p2u(p), p2u(&raw const snap)],
-        )?;
+        crate::plan::star::plan::star_compile_restore(p2u(p), p2u(&raw const snap))?;
         return Ok(None);
     };
     if append_new {

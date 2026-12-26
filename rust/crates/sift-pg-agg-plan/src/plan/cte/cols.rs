@@ -6,6 +6,7 @@
 #![allow(unused_imports)]
 
 use crate::plan::bridge::pt_bridge::sift_plan_bridge_cb;
+use crate::plan::host::client::read;
 use core::ffi::{c_int, c_void};
 
 use sift_abi::pg::{
@@ -190,11 +191,10 @@ fn doc_check_rs(p: u64, node: u64, mode: i32) -> Result<bool, SiftError> {
             let dc = leaf(14, &[4, p, 0, n, 8])?;
             let doc = dc[0];
             let path = dc[1];
-            if doc == 0 || fd_get(doc, FD_VAR_NO) as u32 != relid || fd_get(doc, FD_VAR_LVLSUP) != 0
-            {
+            if doc == 0 || read::var_no(doc) as u32 != relid || read::var_levelsup(doc) != 0 {
                 return Ok(WalkCtrl::Recurse);
             }
-            let vatt = fd_get(doc, FD_VAR_ATTNO) as i32;
+            let vatt = read::var_attno(doc) as i32;
             if vatt >= PL_JMEMBER_VATT || (jflags & 16) == 0 || is_tab {
                 return Ok(WalkCtrl::Skip);
             }
@@ -218,9 +218,9 @@ fn doc_check_rs(p: u64, node: u64, mode: i32) -> Result<bool, SiftError> {
             });
         }
         if node_tags(n).1 == NK_FUNC {
-            let args = fd_get(n, FD_FE_ARGS);
+            let args = read::func_args(n);
             if p_list_len(args) == 1
-                && pred(49, fd_get(n, FD_FE_FUNCID), 0, 0)? != 0
+                && pred(49, read::func_id(n), 0, 0)? != 0
                 && leaf(14, &[4, p, 0, p_list_nth(args, 0), 8])?[0] != 0
             {
                 return Ok(WalkCtrl::Stop);
@@ -431,7 +431,7 @@ impl PlanHost for ColsHost {
             }
             803 => {
                 if c == 0 {
-                    let vatt = fd_get(b, FD_VAR_ATTNO) as i32;
+                    let vatt = read::var_attno(b) as i32;
                     if vatt >= PL_JMEMBER_VATT {
                         leaf(14, &[3, p, co, vatt as u64])?;
                         out[0] = 1;
@@ -510,7 +510,7 @@ impl PlanHost for ColsHost {
                     let mut path = 0u64;
                     let mut len = false;
                     if c == 1 && (jfl & 4) != 0 {
-                        let a0 = p_list_nth(fd_get(b, FD_FE_ARGS), 0);
+                        let a0 = p_list_nth(read::func_args(b), 0);
                         let dc = leaf(14, &[4, p, 0, a0, 8])?;
                         let doc = dc[0];
                         path = dc[1];
@@ -595,7 +595,7 @@ impl PlanHost for ColsHost {
                 }
             }
             807 => {
-                let args = fd_get(a, FD_AGG_ARGS);
+                let args = read::agg_args(a);
                 let dargs = fd_get(a, FD_AGG_DIRECTARGS);
                 let raises = pred(108, args, 0, 0)? != 0
                     || pred(108, dargs, 0, 0)? != 0
@@ -605,7 +605,7 @@ impl PlanHost for ColsHost {
                     || (fd_get(a, FD_AGG_KIND) != PG_AGGKIND_NORMAL && dargs != 0)
                     || pred(19, a, 0, 0)? != 0;
                 out[0] = u64::from(raises);
-                out[1] = fd_get(a, FD_AGG_FNOID);
+                out[1] = read::agg_fnoid(a);
             }
             808 => {
                 let mut e = b;

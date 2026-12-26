@@ -29,10 +29,6 @@ use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
 use sift_pg_agg_abi::core_tseries_win::CSiftDateBin;
 
 use crate::hooks::{sift_agg_col_order_ok, sift_agg_gen_compile};
-use crate::ile::safety_pred::{
-    agg_node_may_raise, agg_planned_expr_may_raise, agg_planned_virtual_expr_may_raise,
-};
-use crate::ile::util::sift_node_hash;
 use crate::plan::abi::rewrite::{
     AGG_REFUSE_AGGREGATE, CAggPlan, CSiftAggCompileSnap, CSiftAggFunc, CSiftAggRel,
     CSiftAggResolver, PVC_INCLUDE_AGGREGATES, PVC_RECURSE_PLACEHOLDERS, SAGG_J_INNER_EQUI,
@@ -50,11 +46,6 @@ use crate::plan::bridge::rewrite_host::{p2u, try_fn, u2p};
 use crate::plan::consts::{
     AGG_REFUSE_KEY, PG_CATALOG_NAMESPACE, SAGG_E_EACH, SAGG_E_EACH_TEXT, SVD_NUM_EXPR,
 };
-use crate::plan::cte::exports::{
-    sift_agg_derived_col, sift_agg_gen_raises, sift_agg_pg_derived_col, sift_agg_plan_column,
-    sift_agg_plan_json_vars, sift_agg_plan_rows_notnull, sift_agg_read_numeric_path,
-    sift_agg_read_of,
-};
 use crate::plan::host::rewrite::node_get;
 use crate::plan::host::rewrite::node_set::node_set;
 use crate::plan::host::rewrite::throwing::pg_try;
@@ -69,7 +60,6 @@ use crate::plan::rewrites::offset_sums::{
     distinct_key_of_row_impl,
 };
 use crate::plan::s1::exports::{sift_agg_filter_fold, sift_vn_bind_agg, sift_vn_filter_to_case};
-use crate::plan::star::plan::sift_agg_compile_restore;
 use crate::plan::tail::key_push::compile_filter_impl;
 use crate::plan::tail::rows_out::placeholder_values_impl;
 use crate::plan::unnest::plan::sift_agg_unnest_filter_as_case;
@@ -78,7 +68,7 @@ pub fn plan_rel_impl(p: *const CAggPlan) -> Result<CSiftAggRel, SiftError> {
     // SAFETY: `p` is valid.
     let ap = unsafe { &*p };
     let relid = (node_get(48, p2u(ap.rel), 0)[0] & 0xFFFF) as u32;
-    let notnull = try_fn(21, sift_agg_plan_rows_notnull as *mut c_void, &[p2u(p)])?[0];
+    let notnull = crate::plan::cte::cols_api::plan_rows_notnull_rs(p2u(p))?;
     let int_casts = if !ap.ops.is_null() {
         let jbits = node_get(54, p2u(ap.ops), 1)[2];
         let has_j = node_get(54, p2u(ap.ops), 0)[2] != 0;
@@ -109,10 +99,10 @@ pub fn scan_tlist_has(p: *const CAggPlan, e: u64) -> Result<bool, SiftError> {
     if tl == 0 {
         return Ok(false);
     }
-    let eh = try_fn(62, sift_node_hash as *mut c_void, &[e])?[0];
+    let eh = crate::ile::util::node_hash_impl(e as *mut _)?;
     for te in list_to_vec(tl)? {
         let cand = node_get(28, te, 0)[0];
-        if try_fn(62, sift_node_hash as *mut c_void, &[cand])?[0] == eh && pg_equal(cand, e)? {
+        if crate::ile::util::node_hash_impl(cand as *mut _)? == eh && pg_equal(cand, e)? {
             return Ok(true);
         }
     }
@@ -177,12 +167,7 @@ fn compile_distinct_row(
         } else {
             &mut g.xcol[n - 1]
         };
-        if try_fn(
-            4,
-            sift_agg_plan_column as *mut c_void,
-            &[p2u(p), e, 1, p2u(col)],
-        )?[0]
-            == 0
+        if !crate::plan::cte::cols_api::plan_column_rs(p2u(p), e, true, p2u(col))?
             || try_fn(
                 6,
                 sift_agg_kind_takes as *mut c_void,
@@ -411,11 +396,7 @@ pub fn compile_agg_native_impl(p: *mut CAggPlan, agg: u64) -> Result<bool, SiftE
             Some(fcl) => g.fclause = fcl,
             None => {
                 let folded = try_fn(21, sift_agg_filter_fold as *mut c_void, &[a])?[0];
-                let _ = try_fn(
-                    32,
-                    sift_agg_compile_restore as *mut c_void,
-                    &[p2u(p), p2u(&raw const snap)],
-                )?;
+                crate::plan::star::plan::star_compile_restore(p2u(p), p2u(&raw const snap))?;
                 return Ok(folded != 0 && compile_agg_native_impl(p, folded)?);
             }
         }
@@ -425,11 +406,7 @@ pub fn compile_agg_native_impl(p: *mut CAggPlan, agg: u64) -> Result<bool, SiftE
         let e0 = node_get(28, list_nth(u_args, 0)?, 0)[0];
         if tag_of(e0) == TAG_ROW_EXPR {
             if !compile_distinct_row(p, e0, &mut g)? {
-                let _ = try_fn(
-                    32,
-                    sift_agg_compile_restore as *mut c_void,
-                    &[p2u(p), p2u(&raw const snap)],
-                )?;
+                crate::plan::star::plan::star_compile_restore(p2u(p), p2u(&raw const snap))?;
                 return Ok(false);
             }
             spec_room(p, false)?;
@@ -447,7 +424,7 @@ pub fn compile_agg_native_impl(p: *mut CAggPlan, agg: u64) -> Result<bool, SiftE
         let string_agg = g.kind == SAGG_STRING_AGG;
         let mut arg = if list_len(u_args) > 0 {
             let e0 = node_get(28, list_nth(u_args, 0)?, 0)[0];
-            try_fn(24, sift_agg_plan_json_vars as *mut c_void, &[p2u(p), e0, 1])?[0]
+            crate::plan::cte::cols_api::plan_json_vars_or_test_rs(p2u(p), e0, true, false)?
         } else {
             0
         };
@@ -458,13 +435,7 @@ pub fn compile_agg_native_impl(p: *mut CAggPlan, agg: u64) -> Result<bool, SiftE
             let pvs = count_present_vars_impl(p2u(ap.root), unfiltered)?;
             for y in list_to_vec(pvs)? {
                 arg = y;
-                if try_fn(
-                    4,
-                    sift_agg_read_of as *mut c_void,
-                    &[p2u(p), arg, 1, p2u(&raw mut g.arg)],
-                )?[0]
-                    != 0
-                {
+                if crate::plan::cte::cols_api::read_of_rs(p2u(p), arg, true, p2u(&raw mut g.arg))? {
                     break;
                 }
             }
@@ -479,14 +450,9 @@ pub fn compile_agg_native_impl(p: *mut CAggPlan, agg: u64) -> Result<bool, SiftE
             )?[0]
                 != 0;
         let arg_raises = if !ap.root.is_null() {
-            try_fn(
-                1,
-                agg_planned_expr_may_raise as *mut c_void,
-                &[p2u(ap.root), arg],
-            )?[0]
-                != 0
+            crate::ile::safety_pred::planned_expr_may_raise_impl(ap.root, arg as *mut _)?
         } else {
-            try_fn(0, agg_node_may_raise as *mut c_void, &[arg])?[0] != 0
+            crate::ile::safety_pred::node_may_raise_impl(arg as *mut _)?
         };
         let derived_ok = !two
             && !agg_kind_valued(g.kind)
@@ -495,31 +461,27 @@ pub fn compile_agg_native_impl(p: *mut CAggPlan, agg: u64) -> Result<bool, SiftE
         let check_pavg = ap.check_path_avg;
         let arg_ok = list_len(u_args) == if two || string_agg { 2 } else { 1 }
             && (score
-                || ((try_fn(
-                    4,
-                    sift_agg_read_of as *mut c_void,
-                    &[p2u(p), arg, u64::from(!two), p2u(&raw mut g.arg)],
-                )?[0]
-                    != 0
-                    || try_fn(
-                        3,
-                        sift_agg_read_numeric_path as *mut c_void,
-                        &[p2u(p), arg, p2u(&raw mut g.arg)],
-                    )?[0]
-                        != 0
-                    || (derived_ok
-                        && (try_fn(
-                            4,
-                            sift_agg_derived_col as *mut c_void,
-                            &[p2u(p), arg, 0, p2u(&raw mut g.arg)],
-                        )?[0]
-                            != 0
-                            || try_fn(
-                                4,
-                                sift_agg_pg_derived_col as *mut c_void,
-                                &[p2u(p), arg, 0, p2u(&raw mut g.arg)],
-                            )?[0]
-                                != 0)))
+                || ((crate::plan::cte::cols_api::read_of_rs(
+                    p2u(p),
+                    arg,
+                    !two,
+                    p2u(&raw mut g.arg),
+                )? || crate::plan::cte::cols_api::read_numeric_path_rs(
+                    p2u(p),
+                    arg,
+                    p2u(&raw mut g.arg),
+                )? || (derived_ok
+                    && (crate::plan::cte::cols_api::derived_col_rs(
+                        p2u(p),
+                        arg,
+                        false,
+                        p2u(&raw mut g.arg),
+                    )? || crate::plan::cte::cols_api::pg_derived_col_rs(
+                        p2u(p),
+                        arg,
+                        false,
+                        p2u(&raw mut g.arg),
+                    )?)))
                     && try_fn(
                         12,
                         sift_agg_kind_takes_col as *mut c_void,
@@ -531,12 +493,7 @@ pub fn compile_agg_native_impl(p: *mut CAggPlan, agg: u64) -> Result<bool, SiftE
         unsafe { (*p).in_filter_case = prev_fc };
         let arg2_ok = if arg_ok && two {
             let e1 = node_get(28, list_nth(u_args, 1)?, 0)[0];
-            try_fn(
-                4,
-                sift_agg_plan_column as *mut c_void,
-                &[p2u(p), e1, 0, p2u(&raw mut g.arg2)],
-            )?[0]
-                != 0
+            crate::plan::cte::cols_api::plan_column_rs(p2u(p), e1, false, p2u(&raw mut g.arg2))?
                 && agg_arg_cmp_type(g.arg2.typid)
         } else {
             true
@@ -578,11 +535,7 @@ pub fn compile_agg_native_impl(p: *mut CAggPlan, agg: u64) -> Result<bool, SiftE
             coll_ok,
         );
         if !ok {
-            let _ = try_fn(
-                32,
-                sift_agg_compile_restore as *mut c_void,
-                &[p2u(p), p2u(&raw const snap)],
-            )?;
+            crate::plan::star::plan::star_compile_restore(p2u(p), p2u(&raw const snap))?;
             return Ok(false);
         }
         if set_datum_scale {
@@ -606,22 +559,16 @@ fn compile_agg_gen(p: *mut CAggPlan, a: u64) -> Result<bool, SiftError> {
     // SAFETY: `p` is valid.
     let ap = unsafe { &*p };
     let piped_clash = agg_ext_piped(ap.xseed)
-        && try_fn(0, sift_agg_gen_raises as *mut c_void, &[list_make1(a)?])?[0] != 0
+        && crate::plan::cte::cols_api::gen_raises_rs(list_make1(a)?)?
         && (ap.derive_raises
             || (!ap.xseed.is_null()
                 && !unsafe { (*ap.xseed).jexpr.is_null() }
-                && try_fn(
-                    1,
-                    agg_planned_virtual_expr_may_raise as *mut c_void,
-                    &[p2u(ap.root), unsafe { p2u((*ap.xseed).jexpr) }],
-                )?[0]
-                    != 0)
-            || try_fn(
-                0,
-                sift_agg_gen_raises as *mut c_void,
-                &[p2u(ap.spec.gen_written)],
-            )?[0]
-                != 0);
+                && crate::ile::safety_pred::planned_virtual_opt_impl(
+                    ap.root,
+                    unsafe { p2u((*ap.xseed).jexpr) } as *mut _,
+                    false,
+                )?)
+            || crate::plan::cte::cols_api::gen_raises_rs(p2u(ap.spec.gen_written))?);
     if piped_clash {
         return Ok(false);
     }
@@ -833,12 +780,7 @@ fn compile_bin(p: *mut CAggPlan, e: u64, k: *mut CSiftAggCol) -> Result<bool, Si
         }
         shape.origin = if shape.origin_null { 0 } else { ok_c[3] as i64 };
         let arg1 = list_nth(f[3], 1)?;
-        let col_ok = try_fn(
-            4,
-            sift_agg_plan_column as *mut c_void,
-            &[p2u(p), arg1, 0, p2u(k)],
-        )?[0]
-            != 0;
+        let col_ok = crate::plan::cte::cols_api::plan_column_rs(p2u(p), arg1, false, p2u(k))?;
         let kt = unsafe { (*k).typid };
         shape.source_ok =
             col_ok && (kt == TIMESTAMPOID || kt == TIMESTAMPTZOID) && ok_c[0] as u32 == kt;
@@ -885,12 +827,7 @@ pub fn affine_key(p: *mut CAggPlan, e: u64) -> Result<bool, SiftError> {
     let base_ok = v != 0
         && ap.spec.nkeys > 0
         && gsets == 0
-        && try_fn(
-            4,
-            sift_agg_plan_column as *mut c_void,
-            &[p2u(p), v, 0, p2u(&raw mut base)],
-        )?[0]
-            != 0;
+        && crate::plan::cte::cols_api::plan_column_rs(p2u(p), v, false, p2u(&raw mut base))?;
     let (k0_att, k0_der, k0_typ) = if ap.spec.nkeys > 0 {
         let k0 = unsafe { *ap.spec.key };
         (k0.attno, k0.derive, k0.typid)
@@ -946,11 +883,7 @@ pub fn compile_sort_key_impl(
         }
         value = rl[0];
     }
-    let e = try_fn(
-        24,
-        sift_agg_plan_json_vars as *mut c_void,
-        &[p2u(p), value, 1],
-    )?[0];
+    let e = crate::plan::cte::cols_api::plan_json_vars_or_test_rs(p2u(p), value, true, false)?;
     if try_fn(3, sift_agg_score_col as *mut c_void, &[p2u(p), e, p2u(k)])?[0] != 0 {
         return Ok(true);
     }
@@ -963,27 +896,12 @@ pub fn compile_sort_key_impl(
             &[p2u(&raw const rel), e, p2u(k)],
         )?[0]
             != 0)
-        || try_fn(4, sift_agg_read_of as *mut c_void, &[p2u(p), e, 0, p2u(k)])?[0] != 0
+        || crate::plan::cte::cols_api::read_of_rs(p2u(p), e, false, p2u(k))?
         || compile_bin(p, e, k)?
-        || try_fn(
-            4,
-            sift_agg_derived_col as *mut c_void,
-            &[p2u(p), e, 1, p2u(k)],
-        )?[0]
-            != 0
-        || try_fn(
-            4,
-            sift_agg_pg_derived_col as *mut c_void,
-            &[p2u(p), e, 1, p2u(k)],
-        )?[0]
-            != 0
+        || crate::plan::cte::cols_api::derived_col_rs(p2u(p), e, true, p2u(k))?
+        || crate::plan::cte::cols_api::pg_derived_col_rs(p2u(p), e, true, p2u(k))?
         || (base_type_oid(expr_type_mod_coll(e)?.0)? == NUMERICOID
-            && try_fn(
-                4,
-                sift_agg_plan_column as *mut c_void,
-                &[p2u(p), e, 1, p2u(k)],
-            )?[0]
-                != 0);
+            && crate::plan::cte::cols_api::plan_column_rs(p2u(p), e, true, p2u(k))?);
     if ok {
         let cs = if value != source { source } else { e };
         unsafe { (*k).collid = expr_type_mod_coll(cs)?.2 };

@@ -53,14 +53,16 @@ pub unsafe extern "C" fn initplan_of(root: *mut c_void, prm: *const c_void) -> *
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn agg_type_equal_image(typid: u32, coll: u32) -> bool {
-    ile_pg_entry!(false, {
-        let w = ile_op_raw(112, &[u64::from(typid)])?;
-        if w[0] == 0 {
-            return Ok(false);
-        }
-        let proc = ile_op(114, &[4, w[0], w[1], w[1], BTEQUALIMAGE_PROC])?;
-        Ok(proc != 0 && ile_op_bool(120, &[0, proc, u64::from(coll), w[1]])?)
-    })
+    ile_pg_entry!(false, { type_equal_image_impl(typid, coll) })
+}
+
+pub(crate) fn type_equal_image_impl(typid: u32, coll: u32) -> Result<bool, SiftError> {
+    let w = ile_op_raw(112, &[u64::from(typid)])?;
+    if w[0] == 0 {
+        return Ok(false);
+    }
+    let proc = ile_op(114, &[4, w[0], w[1], w[1], BTEQUALIMAGE_PROC])?;
+    Ok(proc != 0 && ile_op_bool(120, &[0, proc, u64::from(coll), w[1]])?)
 }
 
 #[unsafe(no_mangle)]
@@ -88,41 +90,47 @@ fn contains_seek(n: *const c_void, seek: Seek) -> Result<bool, SiftError> {
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn agg_node_has_extern_param(n: *const c_void) -> bool {
-    ile_pg_entry!(false, {
-        contains_seek(
-            n,
-            Seek::ParamOfKind {
-                kind: PARAM_EXTERN,
-                into_queries: false,
-            },
-        )
-    })
+    ile_pg_entry!(false, { node_has_extern_param_impl(n) })
+}
+
+pub(crate) fn node_has_extern_param_impl(n: *const c_void) -> Result<bool, SiftError> {
+    contains_seek(
+        n,
+        Seek::ParamOfKind {
+            kind: PARAM_EXTERN,
+            into_queries: false,
+        },
+    )
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn agg_query_has_extern_param(n: *const c_void) -> bool {
-    ile_pg_entry!(false, {
-        contains_seek(
-            n,
-            Seek::ParamOfKind {
-                kind: PARAM_EXTERN,
-                into_queries: true,
-            },
-        )
-    })
+    ile_pg_entry!(false, { query_has_extern_param_impl(n) })
+}
+
+pub(crate) fn query_has_extern_param_impl(n: *const c_void) -> Result<bool, SiftError> {
+    contains_seek(
+        n,
+        Seek::ParamOfKind {
+            kind: PARAM_EXTERN,
+            into_queries: true,
+        },
+    )
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn agg_node_has_exec_param(n: *const c_void) -> bool {
-    ile_pg_entry!(false, {
-        contains_seek(
-            n,
-            Seek::ParamOfKind {
-                kind: PARAM_EXEC,
-                into_queries: false,
-            },
-        )
-    })
+    ile_pg_entry!(false, { node_has_exec_param_impl(n) })
+}
+
+pub(crate) fn node_has_exec_param_impl(n: *const c_void) -> Result<bool, SiftError> {
+    contains_seek(
+        n,
+        Seek::ParamOfKind {
+            kind: PARAM_EXEC,
+            into_queries: false,
+        },
+    )
 }
 
 #[unsafe(no_mangle)]
@@ -521,30 +529,40 @@ pub unsafe extern "C" fn agg_cte_body_expr_may_raise_stack(
     uq: bool,
 ) -> bool {
     ile_pg_entry!(true, {
-        let iq = !n.is_null() && node_tag(n)? == 17;
-        let mut qs = list_to_u64s(ptf)?;
-        if !iq && !body.is_null() {
-            qs.push(ptr_u64(body));
-        }
-        let quals = if uq && !iq && !body.is_null() {
-            let jt = u64_ptr::<c_void>(ile_op_raw(37, &[ptr_u64(body), 17])?[3]);
-            inner_quals_impl(jt)?
-        } else {
-            ptr::null_mut()
-        };
-        let bq = qs.len() + usize::from(iq);
-        run_raises(
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            quals,
-            qs,
-            list_to_u64s(qc)?,
-            bq,
-            0,
-            n,
-        )
+        cte_body_expr_may_raise_stack_impl(ptf, body, n, qc, uq)
     })
+}
+
+pub(crate) fn cte_body_expr_may_raise_stack_impl(
+    ptf: *const c_void,
+    body: *mut c_void,
+    n: *mut c_void,
+    qc: *const c_void,
+    uq: bool,
+) -> Result<bool, SiftError> {
+    let iq = !n.is_null() && node_tag(n)? == 17;
+    let mut qs = list_to_u64s(ptf)?;
+    if !iq && !body.is_null() {
+        qs.push(ptr_u64(body));
+    }
+    let quals = if uq && !iq && !body.is_null() {
+        let jt = u64_ptr::<c_void>(ile_op_raw(37, &[ptr_u64(body), 17])?[3]);
+        inner_quals_impl(jt)?
+    } else {
+        ptr::null_mut()
+    };
+    let bq = qs.len() + usize::from(iq);
+    run_raises(
+        ptr::null_mut(),
+        ptr::null_mut(),
+        ptr::null_mut(),
+        quals,
+        qs,
+        list_to_u64s(qc)?,
+        bq,
+        0,
+        n,
+    )
 }
 
 pub fn planned_expr_may_raise_after_impl(
@@ -603,7 +621,7 @@ pub unsafe extern "C" fn agg_planned_virtual_expr_may_raise_after(
     })
 }
 
-fn planned_virtual_opt_impl(
+pub(crate) fn planned_virtual_opt_impl(
     root: *mut c_void,
     n: *mut c_void,
     ib: bool,
@@ -654,20 +672,25 @@ pub unsafe extern "C" fn agg_query_dropped_may_raise(q: *mut c_void, n: *mut c_v
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn agg_planned_dim_may_raise(root: *mut c_void, n: *mut c_void) -> bool {
-    ile_pg_entry!(true, {
-        let rw = ile_op_raw(37, &[ptr_u64(root), 18])?;
-        run_raises(
-            root,
-            root,
-            u64_ptr(rw[2]),
-            ptr::null_mut(),
-            vec![rw[1]],
-            Vec::new(),
-            0,
-            RAISE_UNRUN,
-            n,
-        )
-    })
+    ile_pg_entry!(true, { planned_dim_may_raise_impl(root, n) })
+}
+
+pub(crate) fn planned_dim_may_raise_impl(
+    root: *mut c_void,
+    n: *mut c_void,
+) -> Result<bool, SiftError> {
+    let rw = ile_op_raw(37, &[ptr_u64(root), 18])?;
+    run_raises(
+        root,
+        root,
+        u64_ptr(rw[2]),
+        ptr::null_mut(),
+        vec![rw[1]],
+        Vec::new(),
+        0,
+        RAISE_UNRUN,
+        n,
+    )
 }
 
 pub fn planned_query_may_raise_impl(root: *mut c_void) -> Result<bool, SiftError> {

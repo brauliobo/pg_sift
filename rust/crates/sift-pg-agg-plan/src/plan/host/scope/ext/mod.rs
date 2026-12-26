@@ -14,7 +14,7 @@ use sift_host::SiftError;
 use super::{p2u, u2p};
 use crate::plan::host::client::{
     SiftApArgs, ap_op, ap_op_raw, ap_q, arr_rw, ast_op, bms_op, fd_addr, fd_batch, fd_get, fd_set,
-    fd_set_batch, list_op, list_q, make_node_op, mem_op, struct_size, tfn,
+    fd_set_batch, list_op, make_node_op, mem_op, read, struct_size, tfn,
 };
 use crate::plan::host::fields::*;
 
@@ -120,9 +120,6 @@ use crate::hooks::sift_store_ops_require;
 use crate::hooks::sift_store_table_col_exact;
 use crate::ile::host_spec::sift_agg_spec_of_source;
 use crate::ile::host_spec::sift_agg_spec_renames;
-use crate::ile::keys_src::sift_agg_rel_scannable;
-use crate::plan::cte::exports::sift_agg_plan_index;
-use crate::plan::cte::exports::sift_agg_plan_table;
 use crate::plan::expr::coalesce::sift_agg_derive_vec_typed;
 use crate::plan::expr::lower::sift_agg_vec_type;
 use crate::plan::ir::extract_grain::sift_agg_compile_fact_source;
@@ -407,7 +404,7 @@ pub fn handle(op: u32, a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 let mut ra = SiftApArgs::default();
                 ra.u[0] = 3;
                 ra.p[0] = u2p(rt);
-                ra.u[1] = fd_get(u2p(rl), FD_RELOPTINFO_RELID);
+                ra.u[1] = read::relopt_relid(rl);
                 ap_op(201, &mut ra)?;
                 let rid = fd_get(ra.p[0], FD_RANGETBLENTRY_RELID);
                 let an = u2p(tfn(
@@ -449,7 +446,7 @@ pub fn handle(op: u32, a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 if ex {
                     a.u[0] = u64::from(unsafe { (*rd).scannable });
                 } else {
-                    let sc = tfn(5, sift_agg_rel_scannable as *mut c_void, &[u64::from(rid)])? != 0;
+                    let sc = crate::ile::keys_src::rel_scannable_impl(rid)?;
                     unsafe { (*rd).scannable = sc };
                     a.u[0] = u64::from(sc);
                 }
@@ -562,7 +559,7 @@ pub fn handle(op: u32, a: &mut SiftApArgs) -> Result<bool, SiftError> {
                     ctx: p,
                     arith_ok: a.u[1] == 0 && un,
                     elem_relid: if a.u[1] != 0 && er != 0 {
-                        fd_get(u2p(er), FD_RELOPTINFO_RELID) as u32
+                        read::relopt_relid(er) as u32
                     } else {
                         0
                     },
@@ -593,7 +590,7 @@ pub fn handle(op: u32, a: &mut SiftApArgs) -> Result<bool, SiftError> {
                         &[
                             rt_p,
                             p2u((&rs as *const SiftAggResolver).cast()),
-                            fd_get(u2p(rl), FD_RELOPTINFO_RELID),
+                            read::relopt_relid(rl),
                             p2u(a.p[2]),
                             u64::from(a.u[2] != 0),
                             p2u(a.p[1]),

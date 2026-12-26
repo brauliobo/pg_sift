@@ -721,12 +721,12 @@ pub const PL_FIRST_NORMAL_OID: u32 = 16384;
 
 #[inline]
 pub fn p_list_len(l: u64) -> usize {
-    ap_host::list_q(0, u2p(l), 0, core::ptr::null_mut(), 0) as usize
+    ap_host::list_length(u2p(l)) as usize
 }
 
 #[inline]
 pub fn p_list_nth(l: u64, i: usize) -> u64 {
-    ap_host::list_q(1, u2p(l), i as i64, core::ptr::null_mut(), 0)
+    ap_host::list_ptr(u2p(l), i as i64)
 }
 
 #[inline]

@@ -42,15 +42,18 @@ pub unsafe fn pg_list_len(list: *const List) -> usize {
 /// The list must be NIL or a live pointer list.
 #[inline]
 pub unsafe fn pg_list_nth_ptr(list: *const List, index: usize) -> Option<*mut c_void> {
-    // SAFETY: The caller supplies a live list or NIL.
-    if index >= unsafe { pg_list_len(list) } {
-        return None;
-    }
-    // SAFETY: The indexed cell exists and contains a pointer.
+    // SAFETY: the list contains pointer cells.
+    unsafe { pg_list_nth_cell(list, index).map(|cell| pg_cell_ptr(cell)) }
+}
+
+/// # Safety
+/// The list must be NIL or a live PostgreSQL list.
+#[inline]
+pub unsafe fn pg_list_nth_cell(list: *const List, index: usize) -> Option<*mut ListCell> {
+    // SAFETY: the indexed cell exists when index is below the live list length.
     unsafe {
-        Some(pg_cell_ptr(
-            pg_list_elements(list).byte_add(index * pg_layout().size_listcell),
-        ))
+        (index < pg_list_len(list))
+            .then(|| pg_list_elements(list).byte_add(index * pg_layout().size_listcell))
     }
 }
 

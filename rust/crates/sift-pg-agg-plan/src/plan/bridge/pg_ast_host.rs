@@ -15,21 +15,21 @@ use crate::plan::cte::leaf::{
     FD_Q_CMD_TYPE, FD_Q_CTES, FD_Q_DCLAUSE, FD_Q_GCLAUSE, FD_Q_GSETS, FD_Q_HAS_AGGS,
     FD_Q_HAS_DIST_ON, FD_Q_HAS_GROUP_RTE, FD_Q_HAS_MOD_CTE, FD_Q_HAS_RLS, FD_Q_HAS_SRFS,
     FD_Q_HAS_SUBLINKS, FD_Q_HAS_WIN, FD_Q_HAVING, FD_Q_JOINTREE, FD_Q_LIMIT_CNT, FD_Q_LIMIT_OFF,
-    FD_Q_PERMINFOS, FD_Q_ROWMARKS, FD_Q_RTABLE, FD_Q_SCLAUSE, FD_Q_SETOPS, FD_Q_TLIST,
-    FD_Q_WCLAUSE, FD_RTE_CTE_LVL, FD_RTE_CTENAME, FD_RTE_FUNCS, FD_RTE_INH, FD_RTE_JOINALIASVARS,
-    FD_RTE_JTYPE, FD_RTE_KIND, FD_RTE_LATERAL, FD_RTE_RELID, FD_RTE_RELKIND, FD_RTE_SEC_BARRIER,
-    FD_RTE_SEC_QUALS, FD_RTE_SELF_REF, FD_RTE_SUBQUERY, FD_RTE_TABLESAMPLE, FD_RTR_RTI,
-    FD_SETOP_ALL, FD_SETOP_LARG, FD_SETOP_OP, FD_SETOP_RARG, FD_SGC_REF, FD_SL_SUBSELECT,
-    FD_SL_TESTEXPR, FD_VAR_ATTNO, FD_VAR_COLLID, FD_VAR_LVLSUP, FD_VAR_NO, FD_VAR_TYPE, FD_WC_PART,
-    NK_FROM, NK_JOIN, NK_QUERY, NK_RTR, NK_SETOP, NK_SUBLINK, PG_CMD_SELECT, PG_CTE_MAT_ALWAYS,
-    PG_CTE_MAT_NEVER, PG_JOIN_ANTI, PG_JOIN_FULL, PG_JOIN_INNER, PG_JOIN_LEFT, PG_JOIN_RIGHT,
-    PG_JOIN_SEMI, PG_RELKIND_FOREIGN, PG_RELKIND_PARTITIONED, PG_RTE_CTE, PG_RTE_FUNCTION,
-    PG_RTE_GROUP, PG_RTE_JOIN, PG_RTE_RELATION, PG_RTE_SUBQUERY, PG_RTE_VALUES, PG_SETOP_UNION,
-    QTW_IGNORE_CTE_SUBQUERIES, QTW_IGNORE_RT_SUBQUERIES, cstr_u64, fd_get, node_tags, p_bms_add,
-    p_bms_empty, p_bms_member, p_bms_members, p_lappend, p_list_append_unique_ptr, p_list_len,
-    p_list_nth, p_list_nth_int, p_list_nth_oid, pred, void_op,
+    FD_Q_PERMINFOS, FD_Q_ROWMARKS, FD_Q_SCLAUSE, FD_Q_SETOPS, FD_Q_WCLAUSE, FD_RTE_CTE_LVL,
+    FD_RTE_CTENAME, FD_RTE_FUNCS, FD_RTE_INH, FD_RTE_JOINALIASVARS, FD_RTE_JTYPE, FD_RTE_LATERAL,
+    FD_RTE_RELKIND, FD_RTE_SEC_BARRIER, FD_RTE_SEC_QUALS, FD_RTE_SELF_REF, FD_RTE_SUBQUERY,
+    FD_RTE_TABLESAMPLE, FD_RTR_RTI, FD_SETOP_ALL, FD_SETOP_LARG, FD_SETOP_OP, FD_SETOP_RARG,
+    FD_SGC_REF, FD_SL_SUBSELECT, FD_SL_TESTEXPR, FD_WC_PART, NK_FROM, NK_JOIN, NK_QUERY, NK_RTR,
+    NK_SETOP, NK_SUBLINK, PG_CMD_SELECT, PG_CTE_MAT_ALWAYS, PG_CTE_MAT_NEVER, PG_JOIN_ANTI,
+    PG_JOIN_FULL, PG_JOIN_INNER, PG_JOIN_LEFT, PG_JOIN_RIGHT, PG_JOIN_SEMI, PG_RELKIND_FOREIGN,
+    PG_RELKIND_PARTITIONED, PG_RTE_CTE, PG_RTE_FUNCTION, PG_RTE_GROUP, PG_RTE_JOIN,
+    PG_RTE_RELATION, PG_RTE_SUBQUERY, PG_RTE_VALUES, PG_SETOP_UNION, QTW_IGNORE_CTE_SUBQUERIES,
+    QTW_IGNORE_RT_SUBQUERIES, cstr_u64, fd_get, node_tags, p_bms_add, p_bms_empty, p_bms_member,
+    p_bms_members, p_lappend, p_list_append_unique_ptr, p_list_len, p_list_nth, p_list_nth_int,
+    p_list_nth_oid, pred, void_op,
 };
 use crate::plan::cte::tree::{WalkCtrl, walk_expr, walk_query};
+use crate::plan::host::client::read;
 
 /// Pointers extracted from a PostgreSQL `Query` node (`SiftPgQueryPtrs` in `ir_rs.h`).
 #[repr(C)]
@@ -283,10 +283,10 @@ pub fn query_ptrs(q: PgPtr) -> SiftPgQueryPtrs {
     }
     let p = q.0;
     SiftPgQueryPtrs {
-        rtable: fd_get(p, FD_Q_RTABLE) as usize as *mut c_void,
+        rtable: read::query_rtable(p) as usize as *mut c_void,
         jointree: fd_get(p, FD_Q_JOINTREE) as usize as *mut c_void,
         setops: fd_get(p, FD_Q_SETOPS) as usize as *mut c_void,
-        tlist: fd_get(p, FD_Q_TLIST) as usize as *mut c_void,
+        tlist: read::query_target_list(p) as usize as *mut c_void,
         ctes: fd_get(p, FD_Q_CTES) as usize as *mut c_void,
         gclause: fd_get(p, FD_Q_GCLAUSE) as usize as *mut c_void,
         wclause: fd_get(p, FD_Q_WCLAUSE) as usize as *mut c_void,
@@ -331,7 +331,7 @@ pub fn rte_fields(rte: PgPtr) -> SiftPgRteInfo {
         return SiftPgRteInfo::default();
     }
     let p = rte.0;
-    let rk = fd_get(p, FD_RTE_KIND);
+    let rk = read::rte_kind(p);
     let rkind = fd_get(p, FD_RTE_RELKIND);
     let flags = u32::from(fd_get(p, FD_RTE_LATERAL) != 0)
         | (u32::from(fd_get(p, FD_RTE_SELF_REF) != 0) << 1)
@@ -351,7 +351,7 @@ pub fn rte_fields(rte: PgPtr) -> SiftPgRteInfo {
         jtype: enc_jtype_u8(fd_get(p, FD_RTE_JTYPE)),
         _pad: [0; 2],
         flags,
-        relid: fd_get(p, FD_RTE_RELID) as u32,
+        relid: read::rte_relid(p) as u32,
         ctelevelsup: fd_get(p, FD_RTE_CTE_LVL) as u32,
         subquery: fd_get(p, FD_RTE_SUBQUERY) as usize as *mut c_void,
         aux: aux as usize as *mut c_void,
@@ -387,11 +387,11 @@ pub fn var_fields(var: PgPtr) -> SiftPgVarInfo {
     }
     let p = var.0;
     SiftPgVarInfo {
-        varno: fd_get(p, FD_VAR_NO) as u32,
-        levelsup: fd_get(p, FD_VAR_LVLSUP) as u32,
-        vartype: fd_get(p, FD_VAR_TYPE) as u32,
-        varcollid: fd_get(p, FD_VAR_COLLID) as u32,
-        varattno: fd_get(p, FD_VAR_ATTNO) as i16,
+        varno: read::var_no(p) as u32,
+        levelsup: read::var_levelsup(p) as u32,
+        vartype: read::var_type(p) as u32,
+        varcollid: read::var_collid(p) as u32,
+        varattno: read::var_attno(p) as i16,
         _pad: 0,
     }
 }

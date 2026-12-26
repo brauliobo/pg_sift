@@ -1,6 +1,7 @@
 #![allow(unused_imports, unused_variables, unused_mut)]
 use super::*;
 use crate::plan::consts::LIMIT_OPTION_COUNT;
+use crate::plan::host::client::read;
 
 pub fn jpg_structs_part(
     op: u32,
@@ -160,11 +161,7 @@ pub fn jpg_structs_part(
         }
         72 => {
             let [pe, sp] = fd_batch(p, [FD_MEMOIZEPATH_PARAM_EXPRS, FD_MEMOIZEPATH_SUBPATH]);
-            let par = if sp != 0 {
-                fd_get(u2p(sp), FD_PATH_PARENT)
-            } else {
-                0
-            };
+            let par = if sp != 0 { read::path_parent(sp) } else { 0 };
             let rids = if par != 0 {
                 fd_get(u2p(par), FD_RELOPTINFO_RELIDS)
             } else {

@@ -6,6 +6,7 @@
 use core::ffi::CStr;
 use core::ptr;
 
+use crate::plan::cte::leaf::{p_list_len, p_list_nth, p_list_nth_int, p_list_nth_oid};
 use sift_host::SiftError;
 
 use crate::plan::bridge::rewrite_host::{p2u, u2p};
@@ -20,34 +21,24 @@ pub fn tag_of(n: u64) -> u64 {
     if n == 0 { 0 } else { node_get(0, n, 0)[0] }
 }
 
-/// Non-throwing `List` read (`sub` as in `ap_host::list_q`).
-#[inline]
-fn list_read(sub: u64, l: u64, idx: i32) -> u64 {
-    let l = l as usize as *const core::ffi::c_void;
-    ap_host::list_q(sub, l, i64::from(idx), core::ptr::null_mut(), 0)
-}
-
 #[inline]
 pub fn list_len(l: u64) -> i32 {
-    if l == 0 {
-        return 0;
-    }
-    list_read(0, l, 0) as i32
+    p_list_len(l) as i32
 }
 
 #[inline]
 pub fn list_nth(l: u64, idx: i32) -> Result<u64, SiftError> {
-    Ok(list_read(1, l, idx))
+    Ok(p_list_nth(l, idx as usize))
 }
 
 #[inline]
 pub fn list_nth_int(l: u64, idx: i32) -> Result<i32, SiftError> {
-    Ok(list_read(2, l, idx) as i64 as i32)
+    Ok(p_list_nth_int(l, idx as usize))
 }
 
 #[inline]
 pub fn list_nth_oid(l: u64, idx: i32) -> Result<u32, SiftError> {
-    Ok(list_read(3, l, idx) as u32)
+    Ok(p_list_nth_oid(l, idx as usize))
 }
 
 #[inline]

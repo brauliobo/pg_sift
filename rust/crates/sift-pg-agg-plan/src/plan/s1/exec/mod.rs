@@ -15,7 +15,7 @@ use super::{op_e, p2u, tfn, u2p};
 use crate::plan::host::client as ap_host;
 use crate::plan::host::client::{
     SiftApArgs, ap_op, ap_q, arr_rw, ast_op, fd_addr, fd_batch, fd_get, fd_set, fd_set_batch,
-    list_op, list_q, mem_op, node_tags,
+    list_op, list_ptr, list_q, mem_op, node_tags, read,
 };
 use crate::plan::host::fields::*;
 use crate::plan::s1::host::S1Io;
@@ -229,8 +229,8 @@ fn gen_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
                 op_e(407, 6, ca)?.u[0]
             };
             io.out[1] = if pc || pdisc {
-                let c0 = u2p(list_q(1, u2p(da), 0, ptr::null_mut(), 0));
-                fd_get(c0, FD_CONST_CONSTVALUE)
+                let c0 = u2p(list_ptr(u2p(da), 0));
+                read::const_value(c0 as u64)
             } else {
                 0.0f64.to_bits()
             };
@@ -265,7 +265,7 @@ fn gen_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
             ap_op(200, &mut ap)?;
             let tle = ap.p[0];
             io.out[1] = so | (eo << 32);
-            io.out[2] = fd_get(tle, FD_TARGETENTRY_EXPR);
+            io.out[2] = read::tle_expr(tle as u64);
             io.out[3] = nf;
             Ok(p2u(tle))
         }

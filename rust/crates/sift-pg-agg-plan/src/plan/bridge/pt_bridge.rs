@@ -18,12 +18,8 @@ use crate::guard::{opt_slice, opt_slice_mut};
 
 use crate::hooks::{sift_default_btree_opclass, sift_text_bytes_equal};
 use crate::ile::call_raises::agg_rte_raises_itself;
-use crate::ile::keys_src::sift_agg_rel_scannable;
 use crate::ile::safety::{agg_query_reads_rls, agg_query_rte_has_rls, agg_query_sorts_raise};
-use crate::ile::safety_pred::{
-    agg_node_may_raise, agg_node_nonstrict, agg_query_expr_may_raise, agg_query_qual_may_raise,
-    agg_type_equal_image,
-};
+use crate::ile::safety_pred::agg_node_nonstrict;
 use crate::plan::abi::rewrite::{
     F_INT8_NUMERIC, PVC_INCLUDE_AGGREGATES, PVC_INCLUDE_PLACEHOLDERS, PVC_INCLUDE_WINDOWFUNCS,
     PVC_RECURSE_PLACEHOLDERS, QTW_IGNORE_CTE_SUBQUERIES, QTW_IGNORE_JOINALIASES,
@@ -44,7 +40,6 @@ use crate::plan::cte::exports::sift_agg_window_isolates_key;
 use crate::plan::host::rewrite::node_get;
 use crate::plan::host::rewrite::node_set::node_set;
 use crate::plan::host::rewrite::throwing::pg_try;
-use crate::plan::node::datum::sift_agg_type_native;
 use crate::plan::qual::filter::conjuncts_impl;
 use crate::plan::rewrites::flat::{run_key_eq, run_one_table_fn, run_split_ties_fn};
 
@@ -299,7 +294,7 @@ fn pt_expr_dispatch(a: u64, b: u64, c: u64, d: i32) -> Result<[u64; 4], SiftErro
         12 => out[0] = pg_try(55, &[a, 4, 0])?[0],
         13 => out[0] = pg_try(55, &[a, 5, 0])?[0],
         14 => out[0] = pg_try(55, &[a, 6, 0])?[0],
-        15 => out[0] = try_fn(0, agg_node_may_raise as *mut c_void, &[a])?[0],
+        15 => out[0] = u64::from(crate::ile::safety_pred::node_may_raise_impl(a as *mut _)?),
         16 => out[0] = try_fn(0, agg_node_nonstrict as *mut c_void, &[a])?[0],
         18 => out[0] = u64::from(coll_det(a as u32)?),
         19 => out[0] = ungroup_expr_impl(a, b)?,
@@ -375,7 +370,11 @@ fn pt_expr_dispatch(a: u64, b: u64, c: u64, d: i32) -> Result<[u64; 4], SiftErro
             out[1] = pg_try(55, &[a, 8, 0])?[0];
             out[2] = pg_try(55, &[a, 9, 0])?[0];
         }
-        35 => out[0] = try_fn(6, agg_type_equal_image as *mut c_void, &[a, b])?[0],
+        35 => {
+            out[0] = u64::from(crate::ile::safety_pred::type_equal_image_impl(
+                a as u32, b as u32,
+            )?)
+        }
         36 => {
             if b != 0 {
                 out[0] = try_fn(1, agg_query_rte_has_rls as *mut c_void, &[a, b])?[0];
@@ -386,8 +385,14 @@ fn pt_expr_dispatch(a: u64, b: u64, c: u64, d: i32) -> Result<[u64; 4], SiftErro
         }
         37 => {
             if b != 0 {
-                out[0] = try_fn(1, agg_query_qual_may_raise as *mut c_void, &[a, b])?[0];
-                out[1] = try_fn(1, agg_query_expr_may_raise as *mut c_void, &[a, b])?[0];
+                out[0] = u64::from(crate::ile::safety_pred::query_qual_may_raise_impl(
+                    a as *mut _,
+                    b as *mut _,
+                )?);
+                out[1] = u64::from(crate::ile::safety_pred::query_expr_may_raise_impl(
+                    a as *mut _,
+                    b as *mut _,
+                )?);
             }
             out[2] = try_fn(0, agg_query_sorts_raise as *mut c_void, &[a])?[0];
         }
@@ -418,7 +423,7 @@ fn pt_expr_dispatch(a: u64, b: u64, c: u64, d: i32) -> Result<[u64; 4], SiftErro
             out[2] = outv;
         }
         43 => {
-            out[0] = try_fn(5, sift_agg_rel_scannable as *mut c_void, &[a])?[0];
+            out[0] = u64::from(crate::ile::keys_src::rel_scannable_impl(a as u32)?);
             out[1] = pg_try(78, &[a, 0, 0, 0, 1])?[3];
         }
         44 => out[0] = pg_try(57, &[a, b, 0, 3])?[0],
@@ -676,7 +681,7 @@ pub fn plan_bridge_dispatch(
             }
             6 => {
                 out[2] = u64::from(agg_class(a as u32));
-                out[3] = try_fn(5, sift_agg_type_native as *mut c_void, &[a])?[0];
+                out[3] = u64::from(crate::plan::node::datum::type_native(a as u32)?);
             }
             7 => {
                 let o = pg_try(72, &[a, 0, c as u32 as u64])?;

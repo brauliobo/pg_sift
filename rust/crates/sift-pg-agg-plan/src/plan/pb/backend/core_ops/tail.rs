@@ -135,9 +135,9 @@ pub fn dispatch_part(op: u32, a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                     ap_op(103, &mut ra)?;
                     let tbl = ra.u[0];
                     let ca = if a.i[0] >= 0 && a.i[0] < nc as i64 {
-                        let te = u2p(list_q(1, u2p(itl), a.i[0], ptr::null_mut(), 0));
+                        let te = u2p(list_ptr(u2p(itl), a.i[0]));
                         let mut et = SiftApArgs::default();
-                        et.p[0] = u2p(fd_get(te, FD_TARGETENTRY_EXPR));
+                        et.p[0] = u2p(read::tle_expr(te as u64));
                         ap_op(100, &mut et)?;
                         let mut ti = SiftApArgs::default();
                         ti.u[0] = 1;
@@ -475,12 +475,12 @@ pub fn dispatch_part(op: u32, a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
             _ => {
                 let is7 = a.u[0] == 7;
                 let ac = if is7 { a.p[1] } else { a.p[0] };
-                if fd_get(ac, FD_CONST_CONSTISNULL) != 0 {
+                if read::const_isnull(ac as u64) != 0 {
                     a.u[0] = 0;
                     return Ok(());
                 }
                 ap.u[0] = 0;
-                ap.u[1] = fd_get(ac, FD_CONST_CONSTVALUE);
+                ap.u[1] = read::const_value(ac as u64);
                 ap_op(107, &mut ap)?;
                 let (ar, et) = (ap.p[0], ap.u[0]);
                 if is7 {

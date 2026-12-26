@@ -1,5 +1,6 @@
 #![allow(unused_imports, unused_variables, unused_mut)]
 use super::*;
+use crate::plan::host::client::list_ptr;
 
 pub fn handle_part(op: u32, a: &mut SiftApArgs) -> Result<bool, SiftError> {
     match op {
@@ -189,10 +190,7 @@ pub fn handle_part(op: u32, a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 let key = if kind == 3 {
                     ptr::null_mut()
                 } else {
-                    u2p(fd_get(
-                        u2p(list_q(1, q, 2, ptr::null_mut(), 0)),
-                        FD_STRING_SVAL,
-                    ))
+                    u2p(fd_get(u2p(list_ptr(q, 2)), FD_STRING_SVAL))
                 };
                 let leaf: i64 = if !key.is_null() {
                     let dup = mem_op(4, key, ptr::null_mut(), ptr::null_mut(), 0, 0, 0)?;
@@ -680,10 +678,7 @@ pub fn handle_part(op: u32, a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 qc.i[0] = 1;
                 ap_op(105, &mut qc)?;
                 let mut rd = a.p[2];
-                let mut g2 = SiftApArgs::default();
-                g2.u[0] = 2;
-                ap_q(10, &mut g2);
-                let fliha = (g2.u[7] >> 32) as i32 as i64;
+                let fliha = i64::from(crate::plan::consts::FIRST_LOW_INVALID_HEAP_ATT);
                 let col_sz = struct_size(SZ_SIFTAGGCOL) as usize;
                 let cols_base = unsafe {
                     item.as_ptr()
@@ -715,6 +710,6 @@ fn int_val(q: *mut c_void, i: i64) -> i64 {
     let mut a = SiftApArgs::default();
     a.u[0] = 3;
     a.i[0] = 1;
-    a.p[0] = u2p(list_q(1, q, i, ptr::null_mut(), 0));
+    a.p[0] = u2p(list_ptr(q, i));
     ap_q(11, &mut a) as i64
 }

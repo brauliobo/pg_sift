@@ -381,7 +381,8 @@ pub fn hyb_exec_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
                 io.out[1] = p2u(td.p[0]);
                 let es = fd_get(u2p(a0), FD_PLANSTATE_STATE);
                 let pl = fd_get(u2p(es), FD_ESTATE_ES_PARAM_LIST_INFO);
-                let sp = tfn(22, sift_agg_spec_unpack as *mut c_void, &[a2, pl])?;
+                let sp =
+                    crate::ile::host_spec::spec_unpack_impl(a2 as *mut _, pl as *mut _)? as u64;
                 let rs = u64::from(crate::plan::host::inlines::sift_agg_spec_reads_score(u2p(
                     sp,
                 )));

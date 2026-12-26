@@ -19,14 +19,15 @@ use crate::plan::cte::leaf::{
     FD_CR_INLINED, FD_CR_MAT_AGG, FD_CR_RAISES, FD_CR_RAISES_BELOW, FD_CR_SCANNABLE, FD_CTE_NAME,
     FD_CTE_QUERY, FD_CTESCAN_ID, FD_CW_FOLDED_CACHE, FD_CW_PROOF_CX, FD_FROM_QUALS, FD_MEMO_WITHQ,
     FD_PLAN_ROWS, FD_PLAN_WIDTH, FD_PSTMT_RTABLE, FD_PSTMT_SUBPLANS, FD_Q_CTES, FD_Q_GCLAUSE,
-    FD_Q_GSETS, FD_Q_HAS_AGGS, FD_Q_HAS_REC, FD_Q_JOINTREE, FD_Q_TLIST, FD_RTE_COLCOLLS,
-    FD_RTE_COLTYPES, FD_RTE_COLTYPMODS, FD_RTE_CTE_LVL, FD_RTE_CTENAME, FD_RTE_KIND, FD_RTE_RELID,
-    FD_RTE_SEC_BARRIER, FD_RTE_SELF_REF, FD_RTE_SUBQUERY, FD_SCAN_RELID, FD_SL_SUBSELECT,
-    FD_SL_TESTEXPR, FD_SW_REWRITE, NK_QUERY, NK_SUBLINK, PG_RTE_RELATION, PG_RTE_SUBQUERY,
-    PG_RTE_TABLEFUNC, cstr_u64, fd_get, fd_set, folded_cache_new, leaf, node_tags, p_lappend,
-    p_list_free, p_list_len, p_list_nth, p_list_vec, p_ptrs_to_list, pred, void_op, with_cstr,
+    FD_Q_GSETS, FD_Q_HAS_AGGS, FD_Q_HAS_REC, FD_Q_JOINTREE, FD_RTE_COLCOLLS, FD_RTE_COLTYPES,
+    FD_RTE_COLTYPMODS, FD_RTE_CTE_LVL, FD_RTE_CTENAME, FD_RTE_KIND, FD_RTE_SEC_BARRIER,
+    FD_RTE_SELF_REF, FD_RTE_SUBQUERY, FD_SCAN_RELID, FD_SL_SUBSELECT, FD_SL_TESTEXPR,
+    FD_SW_REWRITE, NK_QUERY, NK_SUBLINK, PG_RTE_RELATION, PG_RTE_SUBQUERY, PG_RTE_TABLEFUNC,
+    cstr_u64, fd_get, fd_set, folded_cache_new, leaf, node_tags, p_lappend, p_list_free,
+    p_list_len, p_list_nth, p_list_vec, p_ptrs_to_list, pred, void_op, with_cstr,
 };
 use crate::plan::cte::tree::{PlanWalkAct, body_may_raise, stmt_walk};
+use crate::plan::host::client::read;
 
 pub fn enter_proof_cx_rs(w: u64) -> Result<u64, SiftError> {
     let old_cx = pred(66, 0, 0, 0)?;
@@ -63,8 +64,8 @@ pub fn plan_has_repeated_lateral_work_rs(stmt: u64, memo: u64) -> Result<bool, S
             let rti = fd_get(p, FD_SCAN_RELID) as usize;
             if rti >= 1 && rti <= rlen {
                 let rte = p_list_nth(rtable, rti - 1);
-                if fd_get(rte, FD_RTE_KIND) == PG_RTE_RELATION {
-                    let relid = fd_get(rte, FD_RTE_RELID) as u32;
+                if read::rte_kind(rte) == PG_RTE_RELATION {
+                    let relid = read::rte_relid(rte) as u32;
                     if leaf(13, &[5, memo, u64::from(relid)])?[0] != 0 {
                         events.push(LateralWorkEvent { kind: 3, relid });
                     }
@@ -323,7 +324,7 @@ impl CteScanHost for PgCteHost {
     }
 
     fn rte_is_tablefunc(&self, rte: PgPtr) -> bool {
-        fd_get(rte.0, FD_RTE_KIND) == PG_RTE_TABLEFUNC
+        read::rte_kind(rte.0) == PG_RTE_TABLEFUNC
     }
 
     fn cte_targetlist_may_raise(&mut self, body: PgPtr) -> Result<bool, SiftError> {
@@ -331,7 +332,7 @@ impl CteScanHost for PgCteHost {
         let nq = pred(64, q_sz, 0, 0)?;
         pred(150, nq, body.0, q_sz)?;
         fd_set(nq, FD_Q_JOINTREE, 0)?;
-        let r = pred(5, nq, fd_get(nq, FD_Q_TLIST), 0)? != 0;
+        let r = pred(5, nq, read::query_target_list(nq), 0)? != 0;
         void_op(5, &[nq])?;
         Ok(r)
     }

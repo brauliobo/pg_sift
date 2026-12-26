@@ -1,5 +1,6 @@
 #![allow(unused_imports, unused_variables, unused_mut)]
 use super::*;
+use crate::plan::host::client::read;
 
 pub fn op_cte_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
     let w = a.p[1];
@@ -229,7 +230,7 @@ pub fn op_cte_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                     (FD_RANGETBLENTRY_INFROMCL, ifc),
                 ],
             );
-            list_q(4, u2p(fd_get(cp, FD_QUERY_RTABLE)), a.i[0], vr, 0);
+            list_q(4, u2p(read::query_rtable(cp as u64)), a.i[0], vr, 0);
         }
         21 => {
             ap.p = a.p;
@@ -315,7 +316,7 @@ pub fn op_cte_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                 a.u[0] = 0;
                 return Ok(());
             }
-            let oc = u2p(tfn(21, sift_cte_enter_proof_cx as *mut c_void, &[p2u(wk)])?);
+            let oc = u2p(crate::plan::cte::scan::enter_proof_cx_rs(p2u(wk))?);
             let [top, sq, fc] = fd_batch(
                 wk,
                 [
@@ -376,8 +377,8 @@ pub fn op_cte_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
             let _ = list_op(28, u2p(km), ptr::null_mut(), 0, 0)?;
             if a.u[1] == 0 {
                 let mut h: c_int = fd_get(w, FD_CTEWALK_HOISTED) as c_int;
-                for i in 0..list_q(0, u2p(hr), 0, ptr::null_mut(), 0) as i64 {
-                    let rd = u2p(list_q(1, u2p(hr), i, ptr::null_mut(), 0));
+                for i in 0..list_length(u2p(hr)) as i64 {
+                    let rd = u2p(list_ptr(u2p(hr), i));
                     let [ow, cte, deps] = fd_batch(
                         rd,
                         [FD_CTEREAD_KEY_OWNER, FD_CTEREAD_KEY_CTE, FD_CTEREAD_DEPS],
@@ -397,11 +398,11 @@ pub fn op_cte_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                 fd_set(w, FD_CTEWALK_HOISTED, h as i64 as u64);
                 let _ = list_op(28, u2p(hr), ptr::null_mut(), 0, 0)?;
                 fd_set(w, FD_CTEWALK_HOIST_READS, 0);
-                for i in 0..list_q(0, u2p(fr), 0, ptr::null_mut(), 0) as i64 {
+                for i in 0..list_length(u2p(fr)) as i64 {
                     tfn(
                         31,
                         sift_cte_wrap_rte_offset_zero as *mut c_void,
-                        &[list_q(1, u2p(fr), i, ptr::null_mut(), 0)],
+                        &[list_ptr(u2p(fr), i)],
                     )?;
                 }
                 let _ = list_op(28, u2p(fr), ptr::null_mut(), 0, 0)?;

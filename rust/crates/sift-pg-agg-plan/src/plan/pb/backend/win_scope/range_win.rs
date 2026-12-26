@@ -93,15 +93,12 @@ pub fn op_range_win(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
             fd_set_batch(
                 sp,
                 [
-                    (FD_SCOPESPEC_MAP_MEAS, list_q(1, pk, 1, ptr::null_mut(), 0)),
-                    (
-                        FD_SCOPESPEC_PERIOD_LABELS,
-                        list_q(1, pk, 3, ptr::null_mut(), 0),
-                    ),
+                    (FD_SCOPESPEC_MAP_MEAS, list_ptr(pk, 1)),
+                    (FD_SCOPESPEC_PERIOD_LABELS, list_ptr(pk, 3)),
                 ],
             );
-            let d = if list_q(0, pk, 0, ptr::null_mut(), 0) >= 3 {
-                list_q(1, pk, 2, ptr::null_mut(), 0)
+            let d = if list_length(pk) >= 3 {
+                list_ptr(pk, 2)
             } else {
                 0
             };
@@ -110,37 +107,22 @@ pub fn op_range_win(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
         }
         7 => {
             let [s, ex] = [a.p[0], a.p[1]];
-            let n = list_q(0, ex, 0, ptr::null_mut(), 0);
+            let n = list_length(ex);
             fd_set_batch(
                 s,
                 [
-                    (
-                        FD_SCOPESPEC_TOPK_DIM_EXPRS,
-                        list_q(1, ex, 2, ptr::null_mut(), 0),
-                    ),
+                    (FD_SCOPESPEC_TOPK_DIM_EXPRS, list_ptr(ex, 2)),
                     (
                         FD_SCOPESPEC_MAP_SLOT_VALS,
-                        if n >= 4 {
-                            list_q(1, ex, 3, ptr::null_mut(), 0)
-                        } else {
-                            0
-                        },
+                        if n >= 4 { list_ptr(ex, 3) } else { 0 },
                     ),
                     (
                         FD_SCOPESPEC_BIN_BAND_VALS,
-                        if n >= 5 {
-                            list_q(1, ex, 4, ptr::null_mut(), 0)
-                        } else {
-                            0
-                        },
+                        if n >= 5 { list_ptr(ex, 4) } else { 0 },
                     ),
                     (
                         FD_SCOPESPEC_LC_FILTER_VALS,
-                        if n >= 6 {
-                            list_q(1, ex, 5, ptr::null_mut(), 0)
-                        } else {
-                            0
-                        },
+                        if n >= 6 { list_ptr(ex, 5) } else { 0 },
                     ),
                 ],
             );
@@ -155,7 +137,7 @@ pub fn op_range_win(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
             for k in 0..a.i[0] {
                 let mut qa = SiftApArgs::default();
                 qa.p[0] = a.p[0];
-                qa.p[1] = u2p(list_q(1, a.p[1], k, ptr::null_mut(), 0));
+                qa.p[1] = u2p(list_ptr(a.p[1], k));
                 qa.u[2] = 3;
                 qa.i[0] = k;
                 let _ = op_e(1, 8, qa)?;
@@ -172,7 +154,7 @@ pub fn op_range_win(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
             il.p[0] = a.p[0];
             ap_op(103, &mut il)?;
             let mut ixs = ptr::null_mut();
-            for i in 0..list_q(0, il.p[0], 0, ptr::null_mut(), 0) as i64 {
+            for i in 0..list_length(il.p[0]) as i64 {
                 let ix = list_q(3, il.p[0], i, ptr::null_mut(), 0);
                 let mut am = SiftApArgs::default();
                 am.u[0] = 6;
@@ -255,7 +237,7 @@ pub fn op_range_win(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                 0,
             )?;
             let mut cnt = 0i64;
-            for i in 0..list_q(0, ixs, 0, ptr::null_mut(), 0) as i64 {
+            for i in 0..list_length(ixs) as i64 {
                 let mut ir_a = SiftApArgs::default();
                 ir_a.u[0] = 19;
                 ir_a.u[1] = list_q(3, ixs, i, ptr::null_mut(), 0);
@@ -316,17 +298,14 @@ pub fn op_range_win(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
             oc.u[1] = opno;
             oc.u[2] = 16;
             oc.u[4] = coll;
-            oc.p[0] = u2p(list_q(1, u2p(sargs), 0, ptr::null_mut(), 0));
+            oc.p[0] = u2p(list_ptr(u2p(sargs), 0));
             oc.p[1] = pm;
             oc.i[0] = 1;
             let oe = make_node_op(&mut oc)?;
             let mut sla = SiftApArgs::default();
             sla.u[1] = 19; // SubLink
             let inn = make_node_op(&mut sla)?;
-            let sub2 = fd_get(
-                u2p(list_q(1, u2p(sargs), 1, ptr::null_mut(), 0)),
-                FD_SUBLINK_SUBSELECT,
-            );
+            let sub2 = fd_get(u2p(list_ptr(u2p(sargs), 1)), FD_SUBLINK_SUBSELECT);
             fd_set_batch(
                 inn,
                 [

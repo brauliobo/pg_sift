@@ -1,5 +1,6 @@
 #![allow(unused_imports, unused_variables, unused_mut)]
 use super::*;
+use crate::plan::host::client::list_ptr;
 
 pub fn star_plan_leaf_part(io: &mut S1Io) -> Result<u64, SiftError> {
     let sub = io.i[0];
@@ -146,7 +147,7 @@ pub fn star_plan_leaf_part(io: &mut S1Io) -> Result<u64, SiftError> {
             }
         }
         36 => {
-            let dt = fd_get(u2p(a3), FD_VAR_VARTYPE);
+            let dt = read::var_type(a3);
             let mut r_out = 0.0f64;
             let mut ok_out = false;
             let b = tfn(
@@ -169,7 +170,7 @@ pub fn star_plan_leaf_part(io: &mut S1Io) -> Result<u64, SiftError> {
             Ok(b)
         }
         37 => {
-            let rows = f64::from_bits(fd_get(u2p(a0), FD_RELOPTINFO_ROWS));
+            let rows = f64::from_bits(read::relopt_rows(a0));
             let msg =
                 format!("a limited lookup table ({rows:.0} rows) passes its share of work_mem\0");
             let p = mem_op(
@@ -324,8 +325,8 @@ pub fn star_plan_leaf_part(io: &mut S1Io) -> Result<u64, SiftError> {
                     ],
                 );
                 let nfr = tfn(56, sift_freg_count as *mut c_void, &[freg])?;
-                let npg = list_q(0, u2p(pgx), 0, ptr::null_mut(), 0);
-                let njm = list_q(0, u2p(jm), 0, ptr::null_mut(), 0);
+                let npg = list_length(u2p(pgx));
+                let njm = list_length(u2p(jm));
                 fd_set_batch(
                     u2p(a1),
                     [
@@ -422,11 +423,11 @@ pub fn star_plan_leaf_part(io: &mut S1Io) -> Result<u64, SiftError> {
                 u2p(a0),
                 [FD_PLANNERINFO_PROCESSED_GROUPCLAUSE, FD_PLANNERINFO_PARSE],
             );
-            if i1 >= list_q(0, u2p(gc), 0, ptr::null_mut(), 0) as i64 {
+            if i1 >= list_length(u2p(gc)) as i64 {
                 return Ok(0);
             }
-            let sgc = u2p(list_q(1, u2p(gc), i1, ptr::null_mut(), 0));
-            let tl = u2p(fd_get(u2p(parse), FD_QUERY_TARGETLIST));
+            let sgc = u2p(list_ptr(u2p(gc), i1));
+            let tl = u2p(read::query_target_list(parse));
             ap.u[0] = 29;
             ap.p[0] = sgc;
             ap.p[1] = tl;
@@ -456,34 +457,14 @@ pub fn star_plan_leaf_part(io: &mut S1Io) -> Result<u64, SiftError> {
                     u2p(op),
                     [FD_OPEXPR_ARGS, FD_OPEXPR_OPNO, FD_OPEXPR_INPUTCOLLID],
                 );
-                let va = tfn(
-                    21,
-                    sift_agg_plain_var as *mut c_void,
-                    &[list_q(1, u2p(args), 0, ptr::null_mut(), 0)],
-                )?;
-                let vb = tfn(
-                    21,
-                    sift_agg_plain_var as *mut c_void,
-                    &[list_q(1, u2p(args), 1, ptr::null_mut(), 0)],
-                )?;
+                let va = crate::plan::bridge::ast_helpers::plain_var_impl(list_ptr(u2p(args), 0));
+                let vb = crate::plan::bridge::ast_helpers::plain_var_impl(list_ptr(u2p(args), 1));
                 (va, vb, opno | (coll << 32))
             } else {
                 (0, 0, 0)
             };
-            let am = va != 0
-                && bms_q(
-                    2,
-                    u2p(or),
-                    ptr::null(),
-                    fd_get(u2p(va), FD_VAR_VARNO) as i64,
-                ) != 0;
-            let bm = vb != 0
-                && bms_q(
-                    2,
-                    u2p(or),
-                    ptr::null(),
-                    fd_get(u2p(vb), FD_VAR_VARNO) as i64,
-                ) != 0;
+            let am = va != 0 && bms_q(2, u2p(or), ptr::null(), read::var_no(va) as i64) != 0;
+            let bm = vb != 0 && bms_q(2, u2p(or), ptr::null(), read::var_no(vb) as i64) != 0;
             io.out[1] = va;
             io.out[2] = vb;
             io.out[3] = op_c;

@@ -15,7 +15,7 @@ use super::{op_e, p2u, pb_cb, tfn, u2p};
 use crate::plan::host::client::SiftApArgs as SiftPbLeafArgs;
 use crate::plan::host::client::{
     SiftApArgs, ap_op, ap_q, arr_rw, ast_op, bms_op, bms_q, fd_addr, fd_batch, fd_get, fd_set,
-    fd_set_batch, list_op, list_q, make_node_op, mem_op, node_tags,
+    fd_set_batch, list_length, list_op, list_ptr, list_q, make_node_op, mem_op, node_tags, read,
 };
 use crate::plan::host::fields::*;
 
@@ -54,7 +54,7 @@ pub fn is_marker(n: *mut c_void) -> Result<bool, SiftError> {
         return Ok(false);
     }
     let [args, fid] = fd_batch(n, [FD_FUNCEXPR_ARGS, FD_FUNCEXPR_FUNCID]);
-    if list_q(0, u2p(args), 0, ptr::null_mut(), 0) != 4 {
+    if list_length(u2p(args)) != 4 {
         return Ok(false);
     }
     let mut fa = SiftApArgs::default();
@@ -506,8 +506,8 @@ pub fn op_scope(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                 a.u[0] = 0;
                 return Ok(());
             }
-            for i in 0..list_q(0, u2p(pred), 0, ptr::null_mut(), 0) as i64 {
-                let pr = u2p(list_q(1, u2p(pred), i, ptr::null_mut(), 0));
+            for i in 0..list_length(u2p(pred)) as i64 {
+                let pr = u2p(list_ptr(u2p(pred), i));
                 if node_tags(pr, false).1 != 11
                     || fd_get(pr, FD_NULLTEST_NULLTESTTYPE) != 0
                     || fd_get(pr, FD_NULLTEST_ARGISROW) != 0
@@ -578,8 +578,8 @@ pub fn op_scope(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
             let mut bs = ptr::null_mut();
             if oid != to {
                 let il = u2p(fd_get(rl, FD_RELOPTINFO_INDEXLIST));
-                for i in 0..list_q(0, il, 0, ptr::null_mut(), 0) as i64 {
-                    let cd = u2p(list_q(1, il, i, ptr::null_mut(), 0));
+                for i in 0..list_length(il) as i64 {
+                    let cd = u2p(list_ptr(il, i));
                     let [coid, cpr, cpk] = fd_batch(
                         cd,
                         [
@@ -649,7 +649,7 @@ pub fn op_scope(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                 sp,
                 [FD_SCOPEPLAN_ROOT, FD_SCOPEPLAN_LEAF, FD_SCOPEPLAN_FACT],
             );
-            let fid = fd_get(u2p(fc), FD_RELOPTINFO_RELID);
+            let fid = read::relopt_relid(fc);
             let sum_ix = if !a.p[2].is_null() {
                 if lf != 0 {
                     tfn(
@@ -693,25 +693,25 @@ pub fn op_scope(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                 FD_RANGETBLREF_RTINDEX,
             );
             let aq = u2p(fd_get(
-                u2p(list_q(1, u2p(rtb), rti as i64 - 1, ptr::null_mut(), 0)),
+                u2p(list_ptr(u2p(rtb), rti as i64 - 1)),
                 FD_RANGETBLENTRY_SUBQUERY,
             ));
             let [tl, art] = fd_batch(aq, [FD_QUERY_TARGETLIST, FD_QUERY_RTABLE]);
             let [lrel, lkey] = fd_batch(a.p[1], [FD_SIFTSCOPELEG_REL, FD_SIFTSCOPELEG_KEY]);
             a.i[0] = 0;
-            for i in 0..list_q(0, u2p(tl), 0, ptr::null_mut(), 0) as i64 {
-                let te = u2p(list_q(1, u2p(tl), i, ptr::null_mut(), 0));
-                let ex = u2p(fd_get(te, FD_TARGETENTRY_EXPR));
-                if node_tags(ex, false).1 == 6 && fd_get(ex, FD_VAR_VARATTNO) == lkey {
+            for i in 0..list_length(u2p(tl)) as i64 {
+                let te = u2p(list_ptr(u2p(tl), i));
+                let ex = u2p(read::tle_expr(te as u64));
+                if node_tags(ex, false).1 == 6 && read::var_attno(ex as u64) == lkey {
                     let vr = u2p(list_q(
                         1,
                         u2p(art),
-                        fd_get(ex, FD_VAR_VARNO) as i64 - 1,
+                        read::var_no(ex as u64) as i64 - 1,
                         ptr::null_mut(),
                         0,
                     ));
-                    if fd_get(vr, FD_RANGETBLENTRY_RELID) == lrel {
-                        a.i[0] = fd_get(te, FD_TARGETENTRY_RESNO) as i64;
+                    if read::rte_relid(vr as u64) == lrel {
+                        a.i[0] = read::tle_resno(te as u64) as i64;
                         return Ok(());
                     }
                 }

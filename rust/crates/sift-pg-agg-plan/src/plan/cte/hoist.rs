@@ -19,13 +19,12 @@ use crate::plan::bridge::pg_ast_host::PgCteHost;
 use crate::plan::cte::engines::resolve_values_rtes_rs;
 use crate::plan::cte::leaf::{
     FD_AGG_LVLSUP, FD_ALIAS_COLNAMES, FD_CTE_COLCOLLS, FD_CTE_COLNAMES, FD_CTE_COLTYPES,
-    FD_CTE_COLTYPMODS, FD_CTE_MAT, FD_CTE_NAME, FD_CTE_QUERY, FD_CTE_REFCOUNT, FD_FE_FUNCID,
-    FD_FE_LOC, FD_FROM_LIST, FD_FROM_QUALS, FD_FSCAN_FUNCS, FD_GF_LVLSUP, FD_PHV_LVLSUP,
-    FD_PINFO_PARSE, FD_Q_CTES, FD_Q_JOINTREE, FD_Q_LIMIT_CNT, FD_Q_LIMIT_OFF, FD_Q_RTABLE,
-    FD_Q_TLIST, FD_RTE_ALIAS, FD_RTE_COLCOLLS, FD_RTE_COLTYPES, FD_RTE_COLTYPMODS, FD_RTE_CTE_LVL,
-    FD_RTE_CTENAME, FD_RTE_EREF, FD_RTE_IN_FROM, FD_RTE_KIND, FD_RTE_SEC_QUALS, FD_RTE_SELF_REF,
-    FD_RTE_SUBQUERY, FD_RTF_EXPR, FD_SL_SUBSELECT, FD_SL_TESTEXPR, FD_SL_TYPE, FD_TE_EXPR,
-    FD_TE_RESJUNK, FD_TE_RESNAME, FD_TE_RESNO, FD_VAR_LVLSUP, NK_AGGREF, NK_FUNC, NK_GF, NK_PHV,
+    FD_CTE_COLTYPMODS, FD_CTE_MAT, FD_CTE_NAME, FD_CTE_QUERY, FD_CTE_REFCOUNT, FD_FE_LOC,
+    FD_FROM_LIST, FD_FROM_QUALS, FD_FSCAN_FUNCS, FD_GF_LVLSUP, FD_PHV_LVLSUP, FD_PINFO_PARSE,
+    FD_Q_CTES, FD_Q_JOINTREE, FD_Q_LIMIT_CNT, FD_Q_LIMIT_OFF, FD_RTE_ALIAS, FD_RTE_COLCOLLS,
+    FD_RTE_COLTYPES, FD_RTE_COLTYPMODS, FD_RTE_CTE_LVL, FD_RTE_CTENAME, FD_RTE_EREF,
+    FD_RTE_IN_FROM, FD_RTE_KIND, FD_RTE_SEC_QUALS, FD_RTE_SELF_REF, FD_RTE_SUBQUERY, FD_RTF_EXPR,
+    FD_SL_SUBSELECT, FD_SL_TESTEXPR, FD_SL_TYPE, FD_TE_RESNAME, NK_AGGREF, NK_FUNC, NK_GF, NK_PHV,
     NK_QUERY, NK_RTE, NK_SUBLINK, NK_VAR, PG_CTE_MAT_ALWAYS, PG_RTE_CTE, PG_RTE_SUBQUERY,
     PG_SL_ANY, QTW_EXAMINE_RTES_BEFORE, QTW_IGNORE_CTE_SUBQUERIES, QTW_IGNORE_JOINALIASES,
     QTW_IGNORE_RT_SUBQUERIES, cstr_u64, deferred_fence_new, deferred_fence_ref, fd_get, fd_set,
@@ -35,6 +34,7 @@ use crate::plan::cte::leaf::{
 use crate::plan::cte::tree::{
     PlanWalkAct, WalkCtrl, make_int_const, make_tle, make_var, stmt_walk, walk_expr, walk_query,
 };
+use crate::plan::host::client::read;
 
 pub fn is_jsonb_srf_oid_rs(fid: u32) -> Result<bool, SiftError> {
     let want = (leaf(12, &[0, u64::from(fid), 0])?[0] & 16) != 0;
@@ -55,7 +55,7 @@ fn outer_ref_walk(
     };
     crate::plan::cte::tree::walk_with_depth(node, depth, qf, &mut |n, d| {
         let (_, k, _) = node_tags(n);
-        if (k == NK_VAR && (fd_get(n, FD_VAR_LVLSUP) as i32) > d)
+        if (k == NK_VAR && (read::var_levelsup(n) as i32) > d)
             || (k == NK_PHV && (fd_get(n, FD_PHV_LVLSUP) as i32) > d)
             || (k == NK_AGGREF && (fd_get(n, FD_AGG_LVLSUP) as i32) > d)
             || (k == NK_GF && (fd_get(n, FD_GF_LVLSUP) as i32) > d)
@@ -63,7 +63,7 @@ fn outer_ref_walk(
             return Ok(WalkCtrl::Stop);
         }
         if k == NK_RTE {
-            if !owner.is_null() && fd_get(n, FD_RTE_KIND) == PG_RTE_CTE {
+            if !owner.is_null() && read::rte_kind(n) == PG_RTE_CTE {
                 let ok = run_hoistable_cte_ref(host, PgPtr(n), owner, target, d)?;
                 return Ok(if ok { WalkCtrl::Skip } else { WalkCtrl::Stop });
             }
@@ -77,7 +77,7 @@ pub fn wrap_rte_offset_zero_rs(rte: u64) -> Result<(), SiftError> {
     if rte == 0 || fd_get(rte, FD_RTE_SEC_QUALS) != 0 {
         return Ok(());
     }
-    let rk = fd_get(rte, FD_RTE_KIND);
+    let rk = read::rte_kind(rte);
     if rk == PG_RTE_SUBQUERY {
         let sub = fd_get(rte, FD_RTE_SUBQUERY);
         if sub != 0 && fd_get(sub, FD_Q_LIMIT_OFF) == 0 && fd_get(sub, FD_Q_LIMIT_CNT) == 0 {
@@ -151,7 +151,7 @@ pub fn hit_deferred_fences_rs(stmt: u64, n_fences: i32) -> Result<u64, SiftError
                 let fe = fd_get(p_list_nth(fns, 0), FD_RTF_EXPR);
                 if node_tags(fe).1 == NK_FUNC {
                     let loc = fd_get(fe, FD_FE_LOC) as i32;
-                    let is_js = is_jsonb_srf_oid_rs(fd_get(fe, FD_FE_FUNCID) as u32)?;
+                    let is_js = is_jsonb_srf_oid_rs(read::func_id(fe) as u32)?;
                     let has_vp = pred(109, fns, 0, 0)? != 0 || pred(24, fns, 0, 0)? != 0;
                     if let Some(idx) = deferred_fence_hit_index(loc, n_fences, is_js, has_vp) {
                         hits = p_bms_add(hits, idx)?;
@@ -335,18 +335,18 @@ impl CteHoistHost for PgCteHost {
         let (mut cnames, mut ctypes, mut cmods, mut ccolls, mut tlist) =
             (0u64, 0u64, 0u64, 0u64, 0u64);
         let mut attno = 0i16;
-        for tle in p_list_vec(fd_get(sub, FD_Q_TLIST)) {
-            if fd_get(tle, FD_TE_RESJUNK) != 0 {
+        for tle in p_list_vec(read::query_target_list(sub)) {
+            if read::tle_resjunk(tle) != 0 {
                 continue;
             }
             attno += 1;
-            let ex = fd_get(tle, FD_TE_EXPR);
+            let ex = read::tle_expr(tle);
             let ti = pred_full(71, &[ex])?;
             let rname = fd_get(tle, FD_TE_RESNAME);
             let cname = if rname != 0 {
                 cstr_u64(rname)
             } else {
-                format!("c{}", fd_get(tle, FD_TE_RESNO) as i16)
+                format!("c{}", read::tle_resno(tle) as i16)
             };
             let s_node = with_cstr(&cname, |s| pred(135, s, 0, 0))?;
             cnames = p_lappend(cnames, s_node)?;
@@ -394,7 +394,7 @@ impl CteHoistHost for PgCteHost {
 
     fn rtf_jsonb_funcexpr(&mut self, rtf: PgPtr) -> Result<Option<(PgPtr, i32)>, SiftError> {
         let fe = fd_get(rtf.0, FD_RTF_EXPR);
-        if node_tags(fe).1 == NK_FUNC && is_jsonb_srf_oid_rs(fd_get(fe, FD_FE_FUNCID) as u32)? {
+        if node_tags(fe).1 == NK_FUNC && is_jsonb_srf_oid_rs(read::func_id(fe) as u32)? {
             return Ok(Some((PgPtr(fe), fd_get(fe, FD_FE_LOC) as i32)));
         }
         Ok(None)
@@ -430,7 +430,7 @@ impl CteHoistHost for PgCteHost {
 
     fn planner_info_rtable(&self, root: PgPtr) -> PgPtr {
         let parse = fd_get(root.0, FD_PINFO_PARSE);
-        PgPtr(fd_get(parse, FD_Q_RTABLE))
+        PgPtr(read::query_rtable(parse))
     }
 
     fn collect_stmt_fn_scans(&mut self, _stmt: PgPtr) -> Result<Vec<DeferredScanHit>, SiftError> {

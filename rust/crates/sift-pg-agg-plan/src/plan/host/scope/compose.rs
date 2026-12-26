@@ -18,15 +18,9 @@ use crate::plan::host::fields::*;
 use crate::hooks::sift_agg_join_has_custom_path;
 use crate::hooks::sift_api_check_desc;
 use crate::hooks::sift_store_ops_require;
-use crate::ile::host_spec::sift_agg_spec_pack;
-use crate::ile::host_spec::sift_agg_spec_unpack;
-use crate::ile::safety::agg_rel_security_ok;
 use crate::ile::safety::agg_rinfos_may_raise;
-use crate::ile::safety_pred::agg_planned_dim_may_raise;
-use crate::ile::safety_pred::agg_planned_query_may_raise;
 use crate::ile::safety_pred::lut_subplan_ok;
 use crate::ile::util::sift_agg_force_price;
-use crate::plan::cte::exports::sift_agg_read_of;
 use crate::plan::expr::lower::sift_agg_vexpr_quals;
 use crate::plan::fuse::show::sift_agg_scope_const_keys;
 use crate::plan::node::explain::sift_agg_deparse_planning;
@@ -263,8 +257,8 @@ fn op_304(a: &mut SiftApArgs) -> Result<bool, SiftError> {
             10 => tfn(21, sift_agg_group_exprs_of as *mut c_void, &[p0])?,
             11 => tfn(23, sift_vn_rewrite_tlist_opts as *mut c_void, &[p0, 1])?,
             12 => tfn(23, sift_vn_rewrite_aggs_opts as *mut c_void, &[p0, 1])?,
-            13 => tfn(21, sift_agg_spec_pack as *mut c_void, &[p0])?,
-            14 => tfn(22, sift_agg_spec_unpack as *mut c_void, &[p0, in_u(0)])?,
+            13 => crate::ile::host_spec::spec_pack_impl(p0 as *mut _)? as u64,
+            14 => crate::ile::host_spec::spec_unpack_impl(p0 as *mut _, in_u(0) as *mut _)? as u64,
             15 => tfn(
                 27,
                 sift_store_ops_require as *mut c_void,
@@ -312,11 +306,19 @@ fn op_304(a: &mut SiftApArgs) -> Result<bool, SiftError> {
     }
     if sub == 6 && a.i[0] == 6 && matches!(v1, 32 | 33 | 37 | 40 | 41 | 45 | 46 | 50) {
         a.u[0] = match v1 {
-            32 => tfn(5, sift_keymap_type as *mut c_void, &[v0])?,
+            32 => u64::from(sift_keymap_type(v0 as u32)),
             33 => tfn(0, sift_agg_scope_expr_hashable_det as *mut c_void, &[p0])?,
-            37 => tfn(1, agg_rel_security_ok as *mut c_void, &[p0, p1])?,
-            40 => tfn(1, agg_planned_dim_may_raise as *mut c_void, &[p0, p1])?,
-            41 => tfn(0, agg_planned_query_may_raise as *mut c_void, &[p0])?,
+            37 => u64::from(crate::ile::safety::rel_security_ok_impl(
+                p0 as *mut _,
+                p1 as *mut _,
+            )?),
+            40 => u64::from(crate::ile::safety_pred::planned_dim_may_raise_impl(
+                p0 as *mut _,
+                p1 as *mut _,
+            )?),
+            41 => u64::from(crate::ile::safety_pred::planned_query_may_raise_impl(
+                p0 as *mut _,
+            )?),
             45 => tfn(0, agg_rinfos_may_raise as *mut c_void, &[p0])?,
             46 => tfn(1, lut_subplan_ok as *mut c_void, &[p0, p1])?,
             _ => tfn(21, sift_agg_strip_zero_interval as *mut c_void, &[p0])?,
@@ -494,19 +496,16 @@ fn op_306(a: &mut SiftApArgs) -> Result<bool, SiftError> {
             } else {
                 ptr::null_mut()
             };
-            let ok = tfn(
-                4,
-                sift_agg_read_of as *mut c_void,
-                &[p2u(p), p2u(a.p[1]), 0, p2u(bc)],
-            )? != 0
+            let ok = crate::plan::cte::cols_api::read_of_rs(p2u(p), p2u(a.p[1]), false, p2u(bc))?
                 && fd_get(bc, FD_SIFTAGGCOL_DERIVE) == 0
                 && fd_get(bc, FD_SIFTAGGCOL_TYPID) == 1082
                 && (sc.is_null()
-                    || tfn(
-                        4,
-                        sift_agg_read_of as *mut c_void,
-                        &[p2u(p), p2u(a.p[2]), 0, p2u(sc)],
-                    )? != 0);
+                    || crate::plan::cte::cols_api::read_of_rs(
+                        p2u(p),
+                        p2u(a.p[2]),
+                        false,
+                        p2u(sc),
+                    )?);
             if ok {
                 let h1 = tfn(1, has_var, &[p2u(p), p2u(a.p[1])])?;
                 let h2 = if !a.p[2].is_null() {

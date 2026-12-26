@@ -19,11 +19,7 @@ use sift_plan_ir::union_collapse_driver::{
 };
 
 use crate::ile::jsonb_exact::sift_agg_rel_exact_bounded;
-use crate::ile::keys_src::sift_agg_rel_scannable;
-use crate::ile::safety_pred::{
-    agg_cte_body_expr_may_raise_stack, agg_node_may_raise, agg_query_aggs_may_raise,
-    agg_query_expr_may_raise, agg_query_qual_may_raise,
-};
+use crate::ile::safety_pred::agg_query_aggs_may_raise;
 use crate::plan::abi::rewrite::{
     F_DATE_TIMESTAMP, RELKIND_PARTITIONED_TABLE, TAG_CONST, TAG_FUNC_EXPR, TAG_NULL_TEST,
     TAG_OP_EXPR, TAG_PARAM, TAG_QUERY, TAG_SUBLINK, TAG_VAR, TYPECACHE_BTREE_OPFAMILY,
@@ -159,12 +155,13 @@ impl UnionCollapseHost for PlIrHost {
         node_set(21, sources, 0, 0, 0);
         node_set(1, input, 10, sources, 0);
         let plist = self.list_from_ptrs(parents_with_q)?;
-        let raises = try_fn(
-            14,
-            agg_cte_body_expr_may_raise_stack as *mut c_void,
-            &[ptr_u(plist), 0, input, 0, 0],
-        )?[0]
-            != 0;
+        let raises = crate::ile::safety_pred::cte_body_expr_may_raise_stack_impl(
+            ptr_u(plist) as *mut _,
+            core::ptr::null_mut(),
+            input as *mut _,
+            core::ptr::null_mut(),
+            false,
+        )?;
         list_free(ptr_u(plist))?;
         Ok(!raises)
     }
@@ -220,7 +217,7 @@ impl UnionCollapseHost for PlIrHost {
                     let r0 = node_get(2, rte, 0);
                     let vcoll = v0[3] as u32;
                     if (r0[0] & 0xFF) == 1
-                        && try_fn(5, sift_agg_rel_scannable as *mut c_void, &[r0[1]])?[0] != 0
+                        && crate::ile::keys_src::rel_scannable_impl(r0[1] as u32)?
                         && coll_det(vcoll)?
                     {
                         let vt = (v0[2] >> 32) as u32;
@@ -328,12 +325,13 @@ impl UnionCollapseHost for PlIrHost {
         let mut cq = CommonQualFlags::default();
         let plist = self.list_from_ptrs(parents_with_q)?;
         let (arm, q) = (ptr_u(first_arm), ptr_u(qual));
-        cq.may_raise = try_fn(
-            14,
-            agg_cte_body_expr_may_raise_stack as *mut c_void,
-            &[ptr_u(plist), arm, q, 0, 0],
-        )?[0]
-            != 0;
+        cq.may_raise = crate::ile::safety_pred::cte_body_expr_may_raise_stack_impl(
+            ptr_u(plist) as *mut _,
+            arm as *mut _,
+            q as *mut _,
+            core::ptr::null_mut(),
+            false,
+        )?;
         if cq.may_raise {
             let relids = pg_try(51, &[0, q, 0, 1])?[0];
             cq.at_join = bms_membership(relids) == 2;
@@ -358,12 +356,13 @@ impl UnionCollapseHost for PlIrHost {
                 && tag_of(q) == TAG_SUBLINK
                 && node_get(19, q, 0)[0] == 2
                 && pg_try(55, &[q, 0, 0])?[0] == 0
-                && try_fn(
-                    14,
-                    agg_cte_body_expr_may_raise_stack as *mut c_void,
-                    &[ptr_u(plist), arm, q, 0, 0],
-                )?[0]
-                    == 0
+                && !crate::ile::safety_pred::cte_body_expr_may_raise_stack_impl(
+                    ptr_u(plist) as *mut _,
+                    arm as *mut _,
+                    q as *mut _,
+                    core::ptr::null_mut(),
+                    false,
+                )?
             {
                 let r = pg_try(51, &[0, node_get(19, q, 0)[1], 0, 1])?[0];
                 cq.is_fact_membership_sublink =
@@ -455,7 +454,10 @@ impl UnionCollapseHost for PlIrHost {
                 && pg_try(55, &[e, 9, 0])?[0] == 0
                 && pg_try(55, &[e, 5, 0])?[0] == 0
                 && pg_try(55, &[e, 1, 0])?[0] == 0
-                && try_fn(1, agg_query_qual_may_raise as *mut c_void, &[ptr_u(arm), e])?[0] == 0
+                && !crate::ile::safety_pred::query_qual_may_raise_impl(
+                    ptr_u(arm) as *mut _,
+                    e as *mut _,
+                )?
             {
                 e = pg_try(41, &[0, e, 3])?[0];
             }
@@ -467,20 +469,23 @@ impl UnionCollapseHost for PlIrHost {
         let mut arm0_raises = false;
         let mut day_shift = false;
         if ok && all_eq {
-            arm0_raises = try_fn(
-                14,
-                agg_cte_body_expr_may_raise_stack as *mut c_void,
-                &[ptr_u(plist), ptr_u(arms[0]), exprs[0], 0, 0],
-            )?[0]
-                != 0;
+            arm0_raises = crate::ile::safety_pred::cte_body_expr_may_raise_stack_impl(
+                ptr_u(plist) as *mut _,
+                ptr_u(arms[0]) as *mut _,
+                exprs[0] as *mut _,
+                core::ptr::null_mut(),
+                false,
+            )?;
         } else if ok {
             for (i, &arm) in arms.iter().enumerate() {
-                raw[i].may_raise_strict = try_fn(
-                    14,
-                    agg_cte_body_expr_may_raise_stack as *mut c_void,
-                    &[ptr_u(plist), ptr_u(arm), exprs[i], 0, 1],
-                )?[0]
-                    != 0;
+                raw[i].may_raise_strict =
+                    crate::ile::safety_pred::cte_body_expr_may_raise_stack_impl(
+                        ptr_u(plist) as *mut _,
+                        ptr_u(arm) as *mut _,
+                        exprs[i] as *mut _,
+                        core::ptr::null_mut(),
+                        true,
+                    )?;
             }
             if is_date {
                 let mut eptrs: Vec<*mut c_void> = exprs.iter().map(|&e| u2p(e)).collect();
@@ -514,12 +519,11 @@ impl UnionCollapseHost for PlIrHost {
                                 let zc =
                                     make_const(INTERVALOID, -1, 0, 16, palloc0(16)?, false, false)?;
                                 raw[i].expr_eq_shift_base = true;
-                                raw[i].zero_shift_raises = try_fn(
-                                    1,
-                                    agg_query_expr_may_raise as *mut c_void,
-                                    &[ptr_u(arms[i]), with_shift(wrap, base, zc)?],
-                                )?[0]
-                                    != 0;
+                                raw[i].zero_shift_raises =
+                                    crate::ile::safety_pred::query_expr_may_raise_impl(
+                                        ptr_u(arms[i]) as *mut _,
+                                        with_shift(wrap, base, zc)? as *mut _,
+                                    )?;
                             } else if op != 0
                                 && pg_equal(list_nth(node_get(14, op, 0)[3], 0)?, base)?
                             {
@@ -618,7 +622,7 @@ fn check_unsafe_union_scan(
         let mut qr = Vec::new();
         if in_rels && baseline && !has_ext {
             for q in list_to_vec(p0[2])? {
-                qr.push(try_fn(0, agg_node_may_raise as *mut c_void, &[q])?[0] != 0);
+                qr.push(crate::ile::safety_pred::node_may_raise_impl(q as *mut _)?);
             }
         }
         if union_scan_is_unsafe(true, excl, in_rels, baseline, has_ext, &qr) {

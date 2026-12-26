@@ -15,7 +15,8 @@ use super::{op_d, op_e, p2u, pb_cb, tfn, u2p};
 use crate::plan::host::client::SiftApArgs as SiftPbLeafArgs;
 use crate::plan::host::client::{
     SiftApArgs, ap_op, ap_q, arr_rw, ast_op, bms_op, bms_q, fd_addr, fd_batch, fd_get, fd_set,
-    fd_set_batch, list_op, list_q, make_node_op, mem_op, node_tags, struct_size,
+    fd_set_batch, list_length, list_op, list_ptr, list_q, make_node_op, mem_op, node_tags,
+    struct_size,
 };
 use crate::plan::host::fields::*;
 
@@ -28,15 +29,8 @@ use crate::ile::keys_src::sift_agg_source_close;
 use crate::ile::keys_src::sift_agg_source_open;
 use crate::ile::periodic_text::sift_agg_text_match;
 use crate::ile::safety::agg_aggref_raises;
-use crate::ile::safety_pred::agg_node_may_raise;
-use crate::ile::safety_pred::agg_query_expr_may_raise;
-use crate::ile::safety_pred::agg_query_one_row;
-use crate::plan::bridge::ast_helpers::sift_agg_plain_var;
-use crate::plan::bridge::ast_helpers::sift_agg_stmt_has_node;
-use crate::plan::cte::exports::sift_agg_plan_index;
 use crate::plan::cte::exports::sift_cte_collect_deferred_fences;
 use crate::plan::cte::exports::sift_cte_dimension_candidate;
-use crate::plan::cte::exports::sift_cte_enter_proof_cx;
 use crate::plan::cte::exports::sift_cte_fact_has_competing_index;
 use crate::plan::cte::exports::sift_cte_hit_deferred_fences;
 use crate::plan::cte::exports::sift_cte_hoist_in_body_and_deps;
@@ -60,7 +54,6 @@ use crate::plan::cte::exports::sift_cte_wrap_deferred_fences;
 use crate::plan::cte::exports::sift_cte_wrap_rte_offset_zero;
 use crate::plan::rewrites::plan_core::sift_agg_add_group_path;
 use crate::plan::rewrites::plan_core::sift_agg_compile_head;
-use crate::plan::rewrites::plan_core::sift_agg_compile_on;
 use crate::plan::rewrites::plan_core::sift_agg_outputs_as_written;
 use crate::plan::rewrites::union_collapse::sift_agg_union_cte_collapse;
 use crate::plan::rewrites::union_collapse::sift_agg_union_scans_safe;
@@ -172,15 +165,15 @@ pub fn members_flags(p: *mut c_void, ok: bool) -> Result<u64, SiftError> {
     let jb_fl = op_e(1, 13, oa)?.u[0];
     let (pc, ic, ev) = ((jb_fl & 1) != 0, (jb_fl & 2) != 0, (jb_fl & 4) != 0);
     let (mut mp, mut rz) = (false, false);
-    for i in 0..list_q(0, u2p(jm), 0, ptr::null_mut(), 0) as i64 {
-        let m = u2p(list_q(1, u2p(jm), i, ptr::null_mut(), 0));
+    for i in 0..list_length(u2p(jm)) as i64 {
+        let m = u2p(list_ptr(u2p(jm), i));
         let mut ia = SiftApArgs::default();
         ia.u[0] = 3;
-        ia.p[0] = u2p(list_q(1, m, 2, ptr::null_mut(), 0));
+        ia.p[0] = u2p(list_ptr(m, 2));
         ia.i[0] = 1;
         let ty = ap_q(11, &mut ia);
-        let len = list_q(0, m, 0, ptr::null_mut(), 0) as i64;
-        let last = u2p(list_q(1, m, len - 1, ptr::null_mut(), 0));
+        let len = list_length(m) as i64;
+        let last = u2p(list_ptr(m, len - 1));
         let bc = ty == 16 && node_tags(last, false).1 == 7;
         mp |= !pc && !bc;
         rz |= ty != 25 && !bc;
@@ -198,30 +191,34 @@ pub fn op_cte(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
     let mut ap = SiftApArgs::default();
     match a.u[0] {
         0 => {
-            a.u[0] = tfn(
-                3,
-                sift_agg_stmt_has_node as *mut c_void,
-                &[p2u(a.p[0]), p2u(pb_cb(13)), 0],
-            )?
+            a.u[0] = u64::from(crate::plan::bridge::ast_helpers::stmt_walk_impl(
+                p2u(a.p[0]),
+                p2u(pb_cb(13)),
+                0,
+                true,
+            )?)
         }
         1 => {
             let p = p2u(a.p[0]);
-            let b0 = tfn(
-                3,
-                sift_agg_stmt_has_node as *mut c_void,
-                &[p, p2u(pb_cb(13)), 0],
-            )?;
-            let b1 = tfn(
-                3,
-                sift_agg_stmt_has_node as *mut c_void,
-                &[p, p2u(pb_cb(13)), 1],
-            )?;
+            let b0 = u64::from(crate::plan::bridge::ast_helpers::stmt_walk_impl(
+                p,
+                p2u(pb_cb(13)),
+                0,
+                true,
+            )?);
+            let b1 = u64::from(crate::plan::bridge::ast_helpers::stmt_walk_impl(
+                p,
+                p2u(pb_cb(13)),
+                1,
+                true,
+            )?);
             let b2 = tfn(0, sift_agg_scope_planned as *mut c_void, &[p])?;
-            let b3 = tfn(
-                3,
-                sift_agg_stmt_has_node as *mut c_void,
-                &[p, p2u(pb_cb(14)), 0],
-            )?;
+            let b3 = u64::from(crate::plan::bridge::ast_helpers::stmt_walk_impl(
+                p,
+                p2u(pb_cb(14)),
+                0,
+                true,
+            )?);
             a.u[0] = b0 | (b1 << 1) | (b2 << 2) | (b3 << 3);
         }
         2 => {
@@ -281,7 +278,7 @@ pub fn op_cte(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                 return Ok(());
             }
             let [bcs, copies] = fd_batch(rd, [FD_CTEREAD_BODY_COPIES, FD_CTEREAD_COPIES]);
-            let n = list_q(0, u2p(bcs), 0, ptr::null_mut(), 0) as usize;
+            let n = list_length(u2p(bcs)) as usize;
             let bc = mem_op(
                 0,
                 ptr::null_mut(),
@@ -301,7 +298,7 @@ pub fn op_cte(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                 0,
             )?;
             for i in 0..n {
-                let e = u2p(list_q(1, u2p(bcs), i as i64, ptr::null_mut(), 0));
+                let e = u2p(list_ptr(u2p(bcs), i as i64));
                 let [ec, er] = fd_batch(e, [FD_CTECOPIES_COPIES, FD_CTECOPIES_READ]);
                 let ex = fd_get(u2p(er), FD_CTEREAD_EXPANDED_COPIES);
                 arr_rw(bc, 4, i as u64, true, ec);
@@ -386,7 +383,7 @@ pub fn op_cte(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                 && (r_sc != 0 || r_map != 0)
                 && rcnt_i <= mc
             {
-                let oc = u2p(tfn(21, sift_cte_enter_proof_cx as *mut c_void, &[p2u(wk)])?);
+                let oc = u2p(crate::plan::cte::scan::enter_proof_cx_rs(p2u(wk))?);
                 let mut g0 = SiftApArgs::default();
                 ap_q(10, &mut g0);
                 let scope_on = (g0.u[0] & (1 << 2)) != 0;
@@ -447,7 +444,7 @@ pub fn op_cte(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                 let _ = list_op(28, es, ptr::null_mut(), 0, 0)?;
             }
             if !sh && r_sc == 0 {
-                let oc = u2p(tfn(21, sift_cte_enter_proof_cx as *mut c_void, &[p2u(wk)])?);
+                let oc = u2p(crate::plan::cte::scan::enter_proof_cx_rs(p2u(wk))?);
                 let fc = fd_get(wk, FD_CTEWALK_FOLDED_CACHE);
                 sk = tfn(
                     151,
@@ -474,7 +471,7 @@ pub fn op_cte(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                 && r_rzb == 0
                 && ast_op(6, u2p(body), ptr::null_mut(), ptr::null_mut(), 0, 0, 0, 0)?.u[0] == 0;
             if w_so == 0 && !sh && !sk && !mat && (w_sl != 0 || w_lse == 0) {
-                let oc = u2p(tfn(21, sift_cte_enter_proof_cx as *mut c_void, &[p2u(wk)])?);
+                let oc = u2p(crate::plan::cte::scan::enter_proof_cx_rs(p2u(wk))?);
                 le = tfn(
                     149,
                     sift_cte_lateral_share_eligible as *mut c_void,
@@ -573,8 +570,8 @@ pub fn op_cte(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
             if sh && inl != 0 {
                 fd_set(rd, FD_CTEREAD_EXPANDED_COPIES, copies as i64 as u64);
                 if copies > 1 {
-                    for i in 0..list_q(0, u2p(r_bc), 0, ptr::null_mut(), 0) as i64 {
-                        let e = u2p(list_q(1, u2p(r_bc), i, ptr::null_mut(), 0));
+                    for i in 0..list_length(u2p(r_bc)) as i64 {
+                        let e = u2p(list_ptr(u2p(r_bc), i));
                         let [ec, er_] = fd_batch(e, [FD_CTECOPIES_COPIES, FD_CTECOPIES_READ]);
                         let cur = fd_get(u2p(er_), FD_CTEREAD_EXPANDED_COPIES) as i64;
                         fd_set(

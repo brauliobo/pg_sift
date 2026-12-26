@@ -11,11 +11,11 @@ use sift_plan_ir::pg_ast::PgPtr;
 
 use crate::plan::bridge::pg_ast_host::PgCteHost;
 use crate::plan::cte::leaf::{
-    FD_PSTMT_RTABLE, FD_RTE_KIND, FD_RTE_RELID, FD_SCAN_RELID, NK_VAR, PG_ACCESS_SHARE_LOCK,
-    PG_RTE_RELATION, fd_get, leaf, node_tags, p_list_free, p_list_len, p_list_nth, p_list_nth_oid,
-    pred, void_op,
+    FD_PSTMT_RTABLE, FD_SCAN_RELID, NK_VAR, PG_ACCESS_SHARE_LOCK, PG_RTE_RELATION, fd_get, leaf,
+    node_tags, p_list_free, p_list_len, p_list_nth, p_list_nth_oid, pred, void_op,
 };
 use crate::plan::cte::tree::{PlanWalkAct, WalkCtrl, stmt_walk, walk_expr};
+use crate::plan::host::client::read;
 
 impl CtePolicyHost for PgCteHost {
     fn rel_scannable(&mut self, relid: u32) -> Result<bool, SiftError> {
@@ -44,8 +44,8 @@ impl CtePolicyHost for PgCteHost {
                     let srid = fd_get(p, FD_SCAN_RELID) as usize;
                     if srid > 0 && srid <= rlen && (pred(61, p, 0, 0)? & 2) != 0 {
                         let rte = p_list_nth(rtable, srid - 1);
-                        if fd_get(rte, FD_RTE_KIND) == PG_RTE_RELATION {
-                            let oid = fd_get(rte, FD_RTE_RELID) as u32;
+                        if read::rte_kind(rte) == PG_RTE_RELATION {
+                            let oid = read::rte_relid(rte) as u32;
                             if seen.insert(oid) {
                                 out.push(oid);
                             }

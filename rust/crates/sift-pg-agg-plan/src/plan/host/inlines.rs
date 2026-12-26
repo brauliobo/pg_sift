@@ -11,8 +11,8 @@ use sift_abi::SiftErrBuf;
 use sift_host::SiftError;
 
 use crate::plan::host::client::{
-    SiftApArgs, ap_op, ap_op_raw, ap_q, bms_op, bms_q, fd_addr, fd_batch, fd_get, fd_set, list_op,
-    list_q, make_node_op, mem_op, node_tags, struct_size, tfn,
+    SiftApArgs, ap_op, ap_op_raw, ap_q, bms_op, bms_q, fd_addr, fd_batch, fd_get, fd_set,
+    list_length, list_op, list_ptr, make_node_op, mem_op, node_tags, read, struct_size, tfn,
 };
 use crate::plan::host::fields::*;
 
@@ -402,7 +402,7 @@ pub fn sift_agg_tlist_add(
     resjunk: bool,
 ) -> Result<*mut c_void, SiftError> {
     let cur = unsafe { *tlist_pp };
-    let len = list_q(0, cur, 0, ptr::null_mut(), 0) as i64;
+    let len = list_length(cur) as i64;
     let mut te = SiftApArgs::default();
     te.u[0] = 8;
     te.p[0] = expr;
@@ -482,8 +482,7 @@ pub fn sift_agg_join_hash_outer_first(h: *const c_void) -> bool {
     if sift_agg_join_keeps_side(jt, true) {
         return true;
     }
-    f64::from_bits(fd_get(u2p(op), FD_PATH_STARTUP_COST))
-        < f64::from_bits(fd_get(u2p(ip), FD_PATH_TOTAL_COST))
+    f64::from_bits(read::path_startup(op)) < f64::from_bits(read::path_total(ip))
 }
 
 pub fn sift_agg_join_merge_sorts_outer(m: *const c_void) -> Result<bool, SiftError> {
@@ -494,7 +493,7 @@ pub fn sift_agg_join_merge_sorts_outer(m: *const c_void) -> Result<bool, SiftErr
 }
 
 pub fn sift_agg_join_rels_of(p: *const c_void) -> Result<*mut c_void, SiftError> {
-    let par = u2p(fd_get(p, FD_PATH_PARENT));
+    let par = u2p(read::path_parent(p as u64));
     let [rk, top, rids] = fd_batch(
         par,
         [
@@ -827,7 +826,7 @@ pub fn sift_scope_pack_sjs(
     pool: *mut c_void,
     nsjs_out: *mut c_int,
 ) -> Result<*mut c_void, SiftError> {
-    let n = list_q(0, list, 0, ptr::null_mut(), 0) as i64;
+    let n = list_length(list) as i64;
     let sjs = if n > 0 {
         mem_op(
             0,
@@ -844,7 +843,7 @@ pub fn sift_scope_pack_sjs(
     };
     let pp = pool.cast::<SiftScopeRtiPool>();
     for i in 0..n {
-        let sj = u2p(list_q(1, list, i, ptr::null_mut(), 0));
+        let sj = u2p(list_ptr(list, i));
         let [jt, oj, mlh, slh, mrh, srh] = fd_batch(
             sj,
             [

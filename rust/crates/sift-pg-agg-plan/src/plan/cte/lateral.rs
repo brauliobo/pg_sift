@@ -16,14 +16,13 @@ use crate::plan::bridge::pg_ast_host::pg_equal;
 use crate::plan::consts::{F_INT2_JSONB, F_INT4_JSONB, F_INT8_JSONB, F_UNNEST_ANYARRAY};
 use crate::plan::cte::engines::pg_cb_rs;
 use crate::plan::cte::leaf::{
-    FD_AGG_ARGS, FD_AGG_FILTER, FD_AGG_LVLSUP, FD_ALIAS_COLNAMES, FD_CVIO_ARG, FD_FE_ARGS,
-    FD_FE_FUNCID, FD_FROM_LIST, FD_FROM_QUALS, FD_JOIN_LARG, FD_JOIN_QUALS, FD_JOIN_RARG,
-    FD_JOIN_RTI, FD_JOIN_TYPE, FD_NTEST_ARG, FD_NTEST_LOC, FD_NTEST_TYPE, FD_OP_ARGS, FD_Q_GCLAUSE,
-    FD_Q_HAVING, FD_Q_JOINTREE, FD_Q_LIMIT_CNT, FD_Q_RTABLE, FD_Q_TLIST, FD_RELABEL_ARG,
-    FD_RTE_EREF, FD_RTE_JTYPE, FD_RTE_LATERAL, FD_RTE_SUBQUERY, FD_RTF_EXPR, FD_RTR_RTI,
-    FD_SL_SUBSELECT, FD_SL_TESTEXPR, FD_TE_EXPR, FD_TE_RESJUNK, FD_TE_RESNO, FD_VAR_ATTNO,
-    FD_VAR_COLLID, FD_VAR_LVLSUP, FD_VAR_NO, FD_VAR_NULLING, FD_VAR_TYPE, NK_AGGREF, NK_CONST,
-    NK_CVIO, NK_FUNC, NK_OP, NK_QUERY, NK_RELABEL, NK_SUBLINK, NK_VAR, PG_JOIN_INNER, PG_JOIN_LEFT,
+    FD_AGG_FILTER, FD_AGG_LVLSUP, FD_ALIAS_COLNAMES, FD_CVIO_ARG, FD_FE_ARGS, FD_FROM_LIST,
+    FD_FROM_QUALS, FD_JOIN_LARG, FD_JOIN_QUALS, FD_JOIN_RARG, FD_JOIN_RTI, FD_JOIN_TYPE,
+    FD_NTEST_ARG, FD_NTEST_LOC, FD_NTEST_TYPE, FD_OP_ARGS, FD_Q_GCLAUSE, FD_Q_HAVING,
+    FD_Q_JOINTREE, FD_Q_LIMIT_CNT, FD_Q_TLIST, FD_RELABEL_ARG, FD_RTE_EREF, FD_RTE_JTYPE,
+    FD_RTE_LATERAL, FD_RTE_SUBQUERY, FD_RTF_EXPR, FD_RTR_RTI, FD_SL_SUBSELECT, FD_SL_TESTEXPR,
+    FD_TE_EXPR, FD_TE_RESNO, FD_VAR_LVLSUP, FD_VAR_NULLING, NK_AGGREF, NK_CONST, NK_CVIO, NK_FUNC,
+    NK_OP, NK_QUERY, NK_RELABEL, NK_SUBLINK, NK_VAR, PG_JOIN_INNER, PG_JOIN_LEFT,
     PG_NTEST_IS_NOT_NULL, PL_DEFAULT_COLLATION_OID, QTW_IGNORE_CTE_SUBQUERIES,
     QTW_IGNORE_JOINALIASES, QTW_IGNORE_RANGE_TABLE, arr_get, arr_set, fd_addr, fd_get, fd_set,
     leaf, node_tags, p_bms_add, p_bms_empty, p_bms_free, p_bms_member, p_bms_members, p_lappend,
@@ -34,6 +33,7 @@ use crate::plan::cte::tree::{
     WalkCtrl, make_bool_const, make_null_const_like, make_tle, make_var, mutate_expr, mutate_query,
     walk_children, walk_expr, walk_query,
 };
+use crate::plan::host::client::read;
 
 struct InlineSpec {
     rti: u32,
@@ -71,9 +71,9 @@ fn split_null_mut_rec(
         let (_, nk, _) = node_tags(n);
         if nk == NK_VAR {
             let v = pred(63, n, 0, 0)?;
-            if fd_get(v, FD_VAR_LVLSUP) as i32 == depth {
-                let vno = fd_get(v, FD_VAR_NO) as u32;
-                let nr = fd_get(v, FD_VAR_NULLING);
+            if read::var_levelsup(v) as i32 == depth {
+                let vno = read::var_no(v) as u32;
+                let nr = read::var_nulling(v);
                 if vno == dim_rti {
                     fd_set(v, FD_VAR_NULLING, pred(97, nr, dim_null, 0)?)?;
                 } else if vno == elem_rti {
@@ -114,16 +114,16 @@ fn inline_mut_rec(
     mutate_expr(node, &mut |n| {
         let (_, nk, _) = node_tags(n);
         if nk == NK_VAR
-            && fd_get(n, FD_VAR_LVLSUP) as i32 == depth
-            && fd_get(n, FD_VAR_NO) as u32 == spec.rti
+            && read::var_levelsup(n) as i32 == depth
+            && read::var_no(n) as u32 == spec.rti
         {
-            let att = fd_get(n, FD_VAR_ATTNO) as i32;
+            let att = read::var_attno(n) as i32;
             if att >= 1
                 && let Some(&col_expr) = spec.cols.get((att - 1) as usize)
                 && col_expr != 0
             {
                 let col = pred(63, col_expr, 0, 0)?;
-                let vnull = fd_get(n, FD_VAR_NULLING);
+                let vnull = read::var_nulling(n);
                 let r = if spec.dim_rti != 0 && spec.outer_oj != 0 {
                     let e_null = pred(95, pred(94, vnull, 0, 0)?, u64::from(spec.rti), 0)?;
                     let d_null = pred(
@@ -165,13 +165,13 @@ fn cols_walk_rec(
         return Ok(());
     }
     let (_, k, _) = node_tags(node);
-    if k == NK_VAR && fd_get(node, FD_VAR_LVLSUP) as i32 == depth {
-        let vno = fd_get(node, FD_VAR_NO) as u32;
+    if k == NK_VAR && read::var_levelsup(node) as i32 == depth {
+        let vno = read::var_no(node) as u32;
         if jrti != 0 && vno == jrti {
             *whole = true;
         }
         if vno == rti {
-            let att = fd_get(node, FD_VAR_ATTNO) as i32;
+            let att = read::var_attno(node) as i32;
             if att <= 0 {
                 *whole = true;
             } else if p_bms_member(raising, att) {
@@ -198,8 +198,8 @@ fn always_read_rec(n: u64, rti: u32, always: &mut u64) -> Result<(), SiftError> 
     }
     let (_, k, _) = node_tags(n);
     if k == NK_VAR {
-        if fd_get(n, FD_VAR_LVLSUP) == 0 && fd_get(n, FD_VAR_NO) as u32 == rti {
-            let att = fd_get(n, FD_VAR_ATTNO) as i32;
+        if read::var_levelsup(n) == 0 && read::var_no(n) as u32 == rti {
+            let att = read::var_attno(n) as i32;
             if att > 0 {
                 *always = p_bms_add(*always, att)?;
             }
@@ -225,8 +225,8 @@ fn agg_args_walk(node: u64, rti: u32, always: &mut u64) -> Result<(), SiftError>
         }
         if k == NK_AGGREF && fd_get(n, FD_AGG_LVLSUP) == 0 {
             if fd_get(n, FD_AGG_FILTER) == 0 {
-                for te in p_list_vec(fd_get(n, FD_AGG_ARGS)) {
-                    always_read_rec(fd_get(te, FD_TE_EXPR), rti, always)?;
+                for te in p_list_vec(read::agg_args(n)) {
+                    always_read_rec(read::tle_expr(te), rti, always)?;
                 }
             }
             return Ok(WalkCtrl::Skip);
@@ -244,11 +244,11 @@ fn lifted_expr(e: u64) -> Result<u64, SiftError> {
 
 fn output_of(s: u64, rte: u64, e: u64, name: &str) -> Result<i16, SiftError> {
     let mut at = 0usize;
-    let tlist = fd_get(s, FD_Q_TLIST);
+    let tlist = read::query_target_list(s);
     for o in p_list_vec(tlist) {
-        let rj = fd_get(o, FD_TE_RESJUNK) != 0;
-        if !rj && pg_equal(PgPtr(fd_get(o, FD_TE_EXPR)), PgPtr(e))? {
-            return Ok(fd_get(o, FD_TE_RESNO) as i16);
+        let rj = read::tle_resjunk(o) != 0;
+        if !rj && pg_equal(PgPtr(read::tle_expr(o)), PgPtr(e))? {
+            return Ok(read::tle_resno(o) as i16);
         }
         if !rj {
             at += 1;
@@ -267,21 +267,21 @@ fn output_of(s: u64, rte: u64, e: u64, name: &str) -> Result<i16, SiftError> {
     for (idx, o) in p_list_vec(new_tl).into_iter().enumerate() {
         fd_set(o, FD_TE_RESNO, (idx + 1) as u64)?;
     }
-    Ok(fd_get(te, FD_TE_RESNO) as i16)
+    Ok(read::tle_resno(te) as i16)
 }
 
 fn hoist_mut(node: u64, rti: u32, s: u64, rte: u64) -> Result<u64, SiftError> {
     mutate_expr(node, &mut |n| {
         if node_tags(n).1 == NK_VAR {
-            let lvl = fd_get(n, FD_VAR_LVLSUP);
+            let lvl = read::var_levelsup(n);
             if lvl == 0 {
                 let att = output_of(s, rte, n, "sift_col")?;
                 let v = make_var(
                     rti,
                     att,
-                    fd_get(n, FD_VAR_TYPE) as u32,
+                    read::var_type(n) as u32,
                     pred_full(71, &[n])?[1] as i32,
-                    fd_get(n, FD_VAR_COLLID) as u32,
+                    read::var_collid(n) as u32,
                     0,
                 )?;
                 return Ok(Some(v));
@@ -296,8 +296,8 @@ fn hoist_mut(node: u64, rti: u32, s: u64, rte: u64) -> Result<u64, SiftError> {
 
 fn gate_each_expr(elem_rti: u32, dim_rti: u32, e: u64) -> Result<u64, SiftError> {
     let null_without = if node_tags(e).1 == NK_VAR {
-        let vno = fd_get(e, FD_VAR_NO) as u32;
-        fd_get(e, FD_VAR_LVLSUP) == 0 && (vno == elem_rti || vno == dim_rti)
+        let vno = read::var_no(e) as u32;
+        read::var_levelsup(e) == 0 && (vno == elem_rti || vno == dim_rti)
     } else if pred(112, e, 0, 0)? != 0 {
         false
     } else {
@@ -327,8 +327,8 @@ fn reads_walk_rec(
 ) -> Result<bool, SiftError> {
     crate::plan::cte::tree::walk_with_depth(node, level, QTW_IGNORE_JOINALIASES, &mut |n, d| {
         if node_tags(n).1 == NK_VAR {
-            let vno = fd_get(n, FD_VAR_NO) as u32;
-            let hit = fd_get(n, FD_VAR_LVLSUP) as i32 == d
+            let vno = read::var_no(n) as u32;
+            let hit = read::var_levelsup(n) as i32 == d
                 && (vno == rti || (jrti != 0 && vno == jrti) || p_bms_member(around, vno as i32));
             return Ok(if hit { WalkCtrl::Stop } else { WalkCtrl::Skip });
         }
@@ -387,7 +387,7 @@ impl PgAstHost for LatHost {
                     for &x in in_i32 {
                         raising = p_bms_add(raising, x)?;
                     }
-                    let tl = fd_get(a, FD_Q_TLIST);
+                    let tl = read::query_target_list(a);
                     let hv = fd_get(a, FD_Q_HAVING);
                     cols_walk_rec(tl, c as u32, b as u32, raising, 0, &mut whole, &mut read)?;
                     cols_walk_rec(hv, c as u32, b as u32, raising, 0, &mut whole, &mut read)?;
@@ -415,11 +415,11 @@ impl PgAstHost for LatHost {
                 if mode == 0 {
                     let found_att = output_of(sub, rte, make_bool_const(true)?, "sift_found")?;
                     let found = make_var(c as u32, found_att, BOOLOID, -1, 0, 0)?;
-                    let n_tl = p_list_len(fd_get(sub, FD_Q_TLIST));
+                    let n_tl = p_list_len(read::query_target_list(sub));
                     cols.resize(n_tl, 0);
                     for &idx in in_i32 {
-                        let te = p_list_nth(fd_get(sub, FD_Q_TLIST), (idx - 1) as usize);
-                        let orig = fd_get(te, FD_TE_EXPR);
+                        let te = p_list_nth(read::query_target_list(sub), (idx - 1) as usize);
+                        let orig = read::tle_expr(te);
                         let hoisted = hoist_mut(orig, c as u32, sub, rte)?;
                         cols[(idx - 1) as usize] = pred(139, found, hoisted, 0)?;
                         fd_set(te, FD_TE_EXPR, make_null_const_like(orig)?)?;
@@ -427,8 +427,8 @@ impl PgAstHost for LatHost {
                 } else {
                     let sub_quals = fd_get(fd_get(sub, FD_Q_JOINTREE), FD_FROM_QUALS);
                     let jtype = fd_get(j, FD_JOIN_TYPE);
-                    for te in p_list_vec(fd_get(sub, FD_Q_TLIST)) {
-                        let e = lifted_expr(fd_get(te, FD_TE_EXPR))?;
+                    for te in p_list_vec(read::query_target_list(sub)) {
+                        let e = lifted_expr(read::tle_expr(te))?;
                         let col = if sub_quals != 0 && jtype == PG_JOIN_LEFT {
                             pred(139, lifted_expr(sub_quals)?, e, 0)?
                         } else {
@@ -457,7 +457,7 @@ impl PgAstHost for LatHost {
                         )?;
                     }
                     if jrti != 0 {
-                        let jrte = p_list_nth(fd_get(a, FD_Q_RTABLE), (jrti - 1) as usize);
+                        let jrte = p_list_nth(read::query_rtable(a), (jrti - 1) as usize);
                         fd_set(jrte, FD_RTE_JTYPE, PG_JOIN_INNER)?;
                     }
                     arr_set(b, 8, 0, fd_get(j, FD_JOIN_LARG))?;
@@ -484,15 +484,15 @@ impl PgAstHost for LatHost {
                         ],
                     )?;
                     if ur[0] != 0 {
-                        let l2 = p_list_make2(fd_get(a, FD_Q_TLIST), fd_get(a, FD_Q_HAVING))?;
+                        let l2 = p_list_make2(read::query_target_list(a), fd_get(a, FD_Q_HAVING))?;
                         let cast = walk_expr(l2, false, &mut |n| {
                             if node_tags(n).1 == NK_FUNC {
-                                let fid = fd_get(n, FD_FE_FUNCID) as u32;
+                                let fid = read::func_id(n) as u32;
                                 if matches!(fid, F_INT2_JSONB | F_INT4_JSONB | F_INT8_JSONB) {
-                                    let a0 = p_list_nth(fd_get(n, FD_FE_ARGS), 0);
+                                    let a0 = p_list_nth(read::func_args(n), 0);
                                     if node_tags(a0).1 == NK_VAR
-                                        && fd_get(a0, FD_VAR_LVLSUP) == 0
-                                        && fd_get(a0, FD_VAR_NO) as i32 == c
+                                        && read::var_levelsup(a0) == 0
+                                        && read::var_no(a0) as i32 == c
                                     {
                                         return Ok(WalkCtrl::Stop);
                                     }
@@ -509,7 +509,7 @@ impl PgAstHost for LatHost {
             405 => {
                 let outer = in_u64.first().copied().unwrap_or(0);
                 let s = pred(63, in_u64.get(1).copied().unwrap_or(0), 0, 0)?;
-                let nrt = p_list_len(fd_get(a, FD_Q_RTABLE)) as i32;
+                let nrt = p_list_len(read::query_rtable(a)) as i32;
                 void_op(1, &[s, nrt as i64 as u64, 0])?;
                 void_op(0, &[s, (-1i32) as i64 as u64, 1])?;
                 let map = p_list_nth(fd_get(fd_get(s, FD_Q_JOINTREE), FD_FROM_LIST), 0);
@@ -517,8 +517,8 @@ impl PgAstHost for LatHost {
                 let dim_rti = fd_get(fd_get(map, FD_JOIN_RARG), FD_RTR_RTI) as u32;
                 let is_left = fd_get(outer, FD_JOIN_TYPE) == PG_JOIN_LEFT;
                 let mut cols = Vec::new();
-                for te in p_list_vec(fd_get(s, FD_Q_TLIST)) {
-                    let e = fd_get(te, FD_TE_EXPR);
+                for te in p_list_vec(read::query_target_list(s)) {
+                    let e = read::tle_expr(te);
                     cols.push(if is_left {
                         gate_each_expr(elem_rti, dim_rti, e)?
                     } else {
@@ -529,7 +529,7 @@ impl PgAstHost for LatHost {
                 fd_set(map, FD_JOIN_LARG, outer)?;
                 arr_set(b, 8, 0, map)?;
                 void_op(4, &[a, s])?;
-                let erte = p_list_nth(fd_get(a, FD_Q_RTABLE), (elem_rti - 1) as usize);
+                let erte = p_list_nth(read::query_rtable(a), (elem_rti - 1) as usize);
                 fd_set(erte, FD_RTE_LATERAL, 1)?;
                 let spec = InlineSpec {
                     rti: c as u32,
@@ -548,10 +548,9 @@ impl PgAstHost for LatHost {
             }
             406 => {
                 let f = fd_get(a, FD_RTF_EXPR);
-                if node_tags(f).1 == NK_FUNC && fd_get(f, FD_FE_FUNCID) as u32 == F_UNNEST_ANYARRAY
-                {
+                if node_tags(f).1 == NK_FUNC && read::func_id(f) as u32 == F_UNNEST_ANYARRAY {
                     out[0] = 1;
-                    out[1] = p_list_nth(fd_get(f, FD_FE_ARGS), 0);
+                    out[1] = p_list_nth(read::func_args(f), 0);
                 }
             }
             407 => {
@@ -562,7 +561,7 @@ impl PgAstHost for LatHost {
                 for &x in in_i32 {
                     crossed = p_bms_add(crossed, x)?;
                 }
-                let nr = fd_get(arr, FD_VAR_NULLING);
+                let nr = read::var_nulling(arr);
                 fd_set(
                     arr,
                     FD_VAR_NULLING,
@@ -605,7 +604,7 @@ impl PgAstHost for LatHost {
                 out[0] = u64::from(bad);
             }
             409 => {
-                let rte = p_list_nth(fd_get(a, FD_Q_RTABLE), (c as usize).saturating_sub(1));
+                let rte = p_list_nth(read::query_rtable(a), (c as usize).saturating_sub(1));
                 fd_set(rte, FD_RTE_JTYPE, PG_JOIN_INNER)?;
             }
             410 => {

@@ -1,5 +1,6 @@
 #![allow(unused_imports, unused_variables, unused_mut)]
 use super::*;
+use crate::plan::host::client::read;
 
 pub fn dispatch_part(op: u32, a: &mut SiftPbLeafArgs) -> u64 {
     let p0 = a.p[0];
@@ -37,7 +38,7 @@ pub fn dispatch_part(op: u32, a: &mut SiftPbLeafArgs) -> u64 {
                 0
             }
             9 => fd_get(p0, FD_PLACEHOLDERVAR_PHID),
-            10 => fd_get(p0, FD_PARAM_PARAMKIND),
+            10 => read::param_kind(p0 as u64),
             11 => {
                 let [arg, ar, nt] = fd_batch(
                     p0,
@@ -68,7 +69,7 @@ pub fn dispatch_part(op: u32, a: &mut SiftPbLeafArgs) -> u64 {
             }
             15 => {
                 let ids = u2p(fd_get(p1, FD_PLANNERINFO_CTE_PLAN_IDS));
-                let sr = if i0 < list_q(0, ids, 0, ptr::null_mut(), 0) as i64 {
+                let sr = if i0 < list_length(ids) as i64 {
                     let pid = list_q(2, ids, i0, ptr::null_mut(), 0) as i64;
                     if pid > 0 {
                         list_q(
@@ -103,7 +104,7 @@ pub fn dispatch_part(op: u32, a: &mut SiftPbLeafArgs) -> u64 {
                 // If not, add FD(AggInfo, aggrefs), FD(AggInfo, transno) to agg_plan_pg_a.c!
                 let [ar, tn] = fd_batch(p0, [FD_AGGINFO_AGGREFS, FD_AGGINFO_TRANSNO]);
                 *a = SiftPbLeafArgs::default()
-                    .with_p(&[u2p(list_q(1, u2p(ar), 0, ptr::null_mut(), 0))])
+                    .with_p(&[u2p(list_ptr(u2p(ar), 0))])
                     .with_i(&[tn as i64]);
                 0
             }

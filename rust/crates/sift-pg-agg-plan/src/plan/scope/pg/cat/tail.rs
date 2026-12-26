@@ -1,5 +1,6 @@
 #![allow(unused_imports, unused_variables, unused_mut)]
 use super::*;
+use crate::plan::host::client::read;
 
 pub fn cat_ap_part(
     op: u32,
@@ -579,7 +580,7 @@ pub fn cat_ap_part(
             3..=6 => out = cat_ops::xdim_op(a, b, in_u64)?,
             _ => match g(0) {
                 0 => {
-                    let q = u2p(fd_get(u2p(a), FD_PLANNERINFO_PARSE));
+                    let q = u2p(read::planner_parse(a));
                     fd_set(q, FD_QUERY_TARGETLIST, g(1));
                 }
                 1 => fd_set(u2p(g(1)), FD_RELOPTINFO_RELTARGET, g(2)),

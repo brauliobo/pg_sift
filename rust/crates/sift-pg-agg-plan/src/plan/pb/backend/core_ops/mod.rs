@@ -16,7 +16,8 @@ use crate::abi::consts::{PVC_INCLUDE_WINDOWFUNCS, PVC_RECURSE_PLACEHOLDERS};
 use crate::plan::host::client::SiftApArgs as SiftPbLeafArgs;
 use crate::plan::host::client::{
     SiftApArgs, ap_op, ap_q, arr_rw, ast_op, bms_op, bms_q, fd_addr, fd_batch, fd_get, fd_set,
-    fd_set_batch, list_op, list_q, make_node_op, mem_op, pull_vars, struct_size,
+    fd_set_batch, list_length, list_op, list_ptr, make_node_op, mem_op, pull_vars, read,
+    struct_size,
 };
 use crate::plan::host::fields::*;
 use crate::plan::scope::options::{SiftRsScopeRelView, SiftRsScopeSpecView};
@@ -31,7 +32,6 @@ use crate::hooks::sift_xact_touch;
 use crate::ile::bounds::agg_append_and_quals;
 use crate::ile::bounds_exists::agg_date_in_range;
 use crate::ile::safety_pred::agg_node_has_outer_ref;
-use crate::plan::bridge::ast_helpers::sift_agg_case_when;
 use crate::plan::cte::exports::sift_agg_inline_laterals;
 use crate::plan::cte::exports::sift_agg_inline_mappings;
 use crate::plan::cte::exports::sift_agg_place_dimension_unnests;
@@ -307,9 +307,9 @@ pub fn dispatch(op: u32, a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
             5 => {
                 let vs = pull_vars(a.p[0], PVC_RECURSE_PLACEHOLDERS)?;
                 let mut uq = ptr::null_mut();
-                let n = list_q(0, vs, 0, ptr::null_mut(), 0);
+                let n = list_length(vs);
                 for i in 0..n as i64 {
-                    let v = u2p(list_q(1, vs, i, ptr::null_mut(), 0));
+                    let v = u2p(list_ptr(vs, i));
                     uq = list_op(33, uq, v, 0, 0)?.p[0];
                 }
                 *a = SiftPbLeafArgs::default().with_p(&[uq]);
@@ -317,18 +317,15 @@ pub fn dispatch(op: u32, a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
             6 => {
                 let vs = pull_vars(a.p[0], 0)?;
                 let mut b = ptr::null_mut();
-                let mut g2 = SiftApArgs::default();
-                g2.u[0] = 2;
-                ap_q(10, &mut g2);
-                let low = (g2.u[7] >> 32) as i32 as i64;
-                for i in 0..list_q(0, vs, 0, ptr::null_mut(), 0) as i64 {
-                    let v = u2p(list_q(1, vs, i, ptr::null_mut(), 0));
+                let low = i64::from(crate::plan::consts::FIRST_LOW_INVALID_HEAP_ATT);
+                for i in 0..list_length(vs) as i64 {
+                    let v = u2p(list_ptr(vs, i));
                     let mut ti = SiftApArgs::default();
                     ti.u[0] = 1;
-                    ti.u[1] = fd_get(v, FD_VAR_VARTYPE);
+                    ti.u[1] = read::var_type(v as u64);
                     ap_op(101, &mut ti)?;
                     if ti.u[5] != 0 {
-                        let att = fd_get(v, FD_VAR_VARATTNO) as i64;
+                        let att = read::var_attno(v as u64) as i64;
                         b = bms_op(1, b, ptr::null_mut(), att - low, 0)?;
                     }
                 }
@@ -495,10 +492,9 @@ pub fn dispatch(op: u32, a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                     ap.i[0] = 1;
                     let h = make_node_op(&mut ap)?;
                     let cp = ast_op(20, a.p[1], ptr::null_mut(), ptr::null_mut(), 0, 0, 0, 0)?.p[0];
-                    u2p(tfn(
-                        22,
-                        sift_agg_case_when as *mut c_void,
-                        &[p2u(h), p2u(cp)],
+                    u2p(crate::plan::bridge::ast_helpers::case_when_impl(
+                        p2u(h),
+                        p2u(cp),
                     )?)
                 }
                 2 => {

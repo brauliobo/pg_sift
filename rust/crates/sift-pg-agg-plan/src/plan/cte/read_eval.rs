@@ -17,24 +17,23 @@ use sift_plan_ir::pg_ast::PgPtr;
 use crate::plan::bridge::pg_ast_host::{PgCteHost, bms_members, node_kind, pg_contain_volatile};
 use crate::plan::cte::hoist::is_jsonb_srf_oid_rs;
 use crate::plan::cte::leaf::{
-    FD_AGG_ARGS, FD_AGG_COLLID, FD_AGG_DIRECTARGS, FD_AGG_DISTINCT, FD_AGG_FILTER, FD_AGG_FNOID,
-    FD_AGG_KIND, FD_AGG_LVLSUP, FD_AGG_ORDER, FD_AGG_TYPE, FD_COALESCE_ARGS, FD_FE_ARGS,
-    FD_FE_FUNCID, FD_FROM_QUALS, FD_NTEST_ARG, FD_NTEST_ISROW, FD_NTEST_TYPE, FD_OP_ARGS,
-    FD_OP_FUNCID, FD_Q_HAS_AGGS, FD_Q_HAVING, FD_Q_JOINTREE, FD_Q_TLIST, FD_RELABEL_ARG,
-    FD_RTE_FUNCS, FD_RTE_GROUPEXPRS, FD_RTE_KIND, FD_RTE_SEC_QUALS, FD_RTE_TABLEFUNC,
+    FD_AGG_COLLID, FD_AGG_DIRECTARGS, FD_AGG_DISTINCT, FD_AGG_FILTER, FD_AGG_KIND, FD_AGG_LVLSUP,
+    FD_AGG_ORDER, FD_AGG_TYPE, FD_COALESCE_ARGS, FD_FROM_QUALS, FD_NTEST_ARG, FD_NTEST_ISROW,
+    FD_NTEST_TYPE, FD_OP_FUNCID, FD_Q_HAS_AGGS, FD_Q_HAVING, FD_Q_JOINTREE, FD_Q_TLIST,
+    FD_RELABEL_ARG, FD_RTE_FUNCS, FD_RTE_GROUPEXPRS, FD_RTE_SEC_QUALS, FD_RTE_TABLEFUNC,
     FD_RTE_TABLESAMPLE, FD_RTE_VALUES, FD_RTF_EXPR, FD_SL_SUBSELECT, FD_SL_TESTEXPR, FD_SL_TYPE,
-    FD_TE_EXPR, FD_TE_RESJUNK, FD_VAR_ATTNO, FD_VAR_LVLSUP, FD_VAR_NO, NK_AGGREF, NK_COALESCE,
-    NK_CONST, NK_FUNC, NK_NULLTEST, NK_OP, NK_QUERY, NK_RELABEL, NK_SUBLINK, NK_VAR,
-    PG_AGGKIND_NORMAL, PG_NTEST_IS_NOT_NULL, PG_RTE_CTE, PG_RTE_SUBQUERY, PG_SL_ALL, PG_SL_ANY,
-    PG_SL_EXISTS, PG_SL_EXPR, QTW_IGNORE_JOINALIASES, fd_get, fd_set, leaf, node_tags, p_bms_add,
-    p_bms_empty, p_bms_free, p_list_free, p_list_make3, p_list_make4, p_list_vec, p_ptrs_to_list,
-    pred, pred_full, void_op,
+    NK_AGGREF, NK_COALESCE, NK_CONST, NK_FUNC, NK_NULLTEST, NK_OP, NK_QUERY, NK_RELABEL,
+    NK_SUBLINK, NK_VAR, PG_AGGKIND_NORMAL, PG_NTEST_IS_NOT_NULL, PG_RTE_CTE, PG_RTE_SUBQUERY,
+    PG_SL_ALL, PG_SL_ANY, PG_SL_EXISTS, PG_SL_EXPR, QTW_IGNORE_JOINALIASES, fd_get, fd_set, leaf,
+    node_tags, p_bms_add, p_bms_empty, p_bms_free, p_list_free, p_list_make3, p_list_make4,
+    p_list_vec, p_ptrs_to_list, pred, pred_full, void_op,
 };
 use crate::plan::cte::left::{run_lateral_fn_after_body_ok_rs, run_rte_subquery_rs};
 use crate::plan::cte::tree::{
     WalkCtrl, body_may_raise, cte_kept, mutate_expr, planner_replaces, strip_sublinks,
     walk_children, walk_expr,
 };
+use crate::plan::host::client::read;
 
 fn expr_probe_rs(node: u64, mode: u8, rti: u32, col: i16) -> Result<bool, SiftError> {
     walk_expr(node, true, &mut |n| {
@@ -44,12 +43,12 @@ fn expr_probe_rs(node: u64, mode: u8, rti: u32, col: i16) -> Result<bool, SiftEr
             && fd_get(n, FD_AGG_LVLSUP) == 0
             && fd_get(n, FD_AGG_FILTER) == 0
         {
-            for te in p_list_vec(fd_get(n, FD_AGG_ARGS)) {
-                let e = fd_get(te, FD_TE_EXPR);
+            for te in p_list_vec(read::agg_args(n)) {
+                let e = read::tle_expr(te);
                 if node_tags(e).1 == NK_VAR
-                    && fd_get(e, FD_VAR_NO) as u32 == rti
-                    && fd_get(e, FD_VAR_ATTNO) as i16 == col
-                    && fd_get(e, FD_VAR_LVLSUP) == 0
+                    && read::var_no(e) as u32 == rti
+                    && read::var_attno(e) as i16 == col
+                    && read::var_levelsup(e) == 0
                 {
                     return Ok(WalkCtrl::Stop);
                 }
@@ -144,7 +143,7 @@ fn expr_has_preagg_raise_rs(
     }
     let (_, k, _) = node_tags(node);
     if k == NK_AGGREF && fd_get(node, FD_AGG_LVLSUP) == 0 {
-        let args = fd_get(node, FD_AGG_ARGS);
+        let args = read::agg_args(node);
         let skip_p = skip_plain_agg
             && fd_get(node, FD_AGG_FILTER) == 0
             && fd_get(node, FD_AGG_DIRECTARGS) == 0
@@ -264,8 +263,8 @@ impl CteReadEvalHost for PgCteHost {
         walk_expr(cond.0, true, &mut |n| {
             let (_, k, _) = node_tags(n);
             if k == NK_VAR {
-                if fd_get(n, FD_VAR_NO) as u32 == rti && fd_get(n, FD_VAR_LVLSUP) == 0 {
-                    let att = fd_get(n, FD_VAR_ATTNO) as i32;
+                if read::var_no(n) as u32 == rti && read::var_levelsup(n) == 0 {
+                    let att = read::var_attno(n) as i32;
                     if att <= 0 {
                         all = true;
                     } else {
@@ -341,15 +340,15 @@ impl CteReadEvalHost for PgCteHost {
         rti: u32,
         col: i16,
     ) -> Result<bool, SiftError> {
-        let e = pred(42, sgc.0, fd_get(q.0, FD_Q_TLIST), 0)?;
+        let e = pred(42, sgc.0, read::query_target_list(q.0), 0)?;
         Ok(node_tags(e).1 == NK_VAR
-            && fd_get(e, FD_VAR_NO) as u32 == rti
-            && fd_get(e, FD_VAR_ATTNO) as i16 == col
-            && fd_get(e, FD_VAR_LVLSUP) == 0)
+            && read::var_no(e) as u32 == rti
+            && read::var_attno(e) as i16 == col
+            && read::var_levelsup(e) == 0)
     }
 
     fn te_kept_and_expr(&self, te: PgPtr, all: bool, used: PgPtr) -> (bool, PgPtr) {
-        (cte_kept(te.0, all, used.0), PgPtr(fd_get(te.0, FD_TE_EXPR)))
+        (cte_kept(te.0, all, used.0), PgPtr(read::tle_expr(te.0)))
     }
 
     fn agg_arg_has_col(&mut self, expr: PgPtr, rti: u32, col: i16) -> Result<bool, SiftError> {
@@ -358,7 +357,7 @@ impl CteReadEvalHost for PgCteHost {
 
     fn rtf_is_jsonb_srf(&mut self, rtf: PgPtr) -> Result<bool, SiftError> {
         let fe = fd_get(rtf.0, FD_RTF_EXPR);
-        Ok(node_tags(fe).1 == NK_FUNC && is_jsonb_srf_oid_rs(fd_get(fe, FD_FE_FUNCID) as u32)?)
+        Ok(node_tags(fe).1 == NK_FUNC && is_jsonb_srf_oid_rs(read::func_id(fe) as u32)?)
     }
 
     fn rte_subquery_step(
@@ -390,15 +389,9 @@ impl CteReadEvalHost for PgCteHost {
     fn expr_op_or_func_info(&mut self, n: PgPtr) -> Result<(u32, PgPtr), SiftError> {
         if node_tags(n.0).1 == NK_OP {
             void_op(8, &[n.0])?;
-            Ok((
-                fd_get(n.0, FD_OP_FUNCID) as u32,
-                PgPtr(fd_get(n.0, FD_OP_ARGS)),
-            ))
+            Ok((fd_get(n.0, FD_OP_FUNCID) as u32, PgPtr(read::op_args(n.0))))
         } else {
-            Ok((
-                fd_get(n.0, FD_FE_FUNCID) as u32,
-                PgPtr(fd_get(n.0, FD_FE_ARGS)),
-            ))
+            Ok((read::func_id(n.0) as u32, PgPtr(read::func_args(n.0))))
         }
     }
 
@@ -408,8 +401,8 @@ impl CteReadEvalHost for PgCteHost {
 
     fn aggref_float_info(&mut self, a: PgPtr) -> Result<(u32, u32, PgPtr), SiftError> {
         let p = a.0;
-        let args = fd_get(p, FD_AGG_ARGS);
-        let fid = fd_get(p, FD_AGG_FNOID) as u32;
+        let args = read::agg_args(p);
+        let fid = read::agg_fnoid(p) as u32;
         let flags = u32::from(fd_get(p, FD_AGG_KIND) == PG_AGGKIND_NORMAL)
             | (u32::from(pred(27, fd_get(p, FD_AGG_ORDER), args, 0)? != 0) << 1)
             | (u32::from(pred(27, fd_get(p, FD_AGG_DISTINCT), args, 0)? != 0) << 2);
@@ -418,10 +411,7 @@ impl CteReadEvalHost for PgCteHost {
     }
 
     fn te_expr_only(&self, te: PgPtr) -> (bool, PgPtr) {
-        (
-            fd_get(te.0, FD_TE_RESJUNK) != 0,
-            PgPtr(fd_get(te.0, FD_TE_EXPR)),
-        )
+        (read::tle_resjunk(te.0) != 0, PgPtr(read::tle_expr(te.0)))
     }
 
     fn prepare_chk_query(
@@ -439,7 +429,7 @@ impl CteReadEvalHost for PgCteHost {
         let tail = pred(80, stack.0, 1, 0)?;
         void_op(6, &[chk, tail, owner.0, body.0, name.0])?;
         strip_sublinks(chk, true)?;
-        let raw_tlist = fd_get(chk, FD_Q_TLIST);
+        let raw_tlist = read::query_target_list(chk);
         let raw_having = fd_get(chk, FD_Q_HAVING);
         let mut stripped = false;
         if strip_float {
@@ -495,7 +485,7 @@ impl CteReadEvalHost for PgCteHost {
     }
 
     fn rte_other_raises(&mut self, chk: PgPtr, rte: PgPtr) -> Result<bool, SiftError> {
-        let rk = fd_get(rte.0, FD_RTE_KIND);
+        let rk = read::rte_kind(rte.0);
         if rk != PG_RTE_SUBQUERY && rk != PG_RTE_CTE && pred(21, rte.0, 0, 0)? != 0 {
             return Ok(true);
         }
@@ -555,7 +545,7 @@ impl CteReadEvalHost for PgCteHost {
     }
 
     fn tlist_may_raise(&mut self, chk: PgPtr) -> Result<bool, SiftError> {
-        Ok(pred(5, chk.0, fd_get(chk.0, FD_Q_TLIST), 0)? != 0)
+        Ok(pred(5, chk.0, read::query_target_list(chk.0), 0)? != 0)
     }
 
     fn inspect_tlist_entry(

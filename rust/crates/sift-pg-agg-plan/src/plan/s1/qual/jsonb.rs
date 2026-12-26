@@ -1,6 +1,7 @@
 #![cfg(feature = "host-pg")]
 #![allow(unused_imports)]
 use super::*;
+use crate::plan::host::client::list_length;
 
 pub fn jsonb_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
     let sub = io.i[0];
@@ -167,7 +168,7 @@ pub fn jsonb_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
             Ok(ap.u[0])
         }
         11 => {
-            let cv = fd_get(u2p(a0), FD_CONST_CONSTVALUE);
+            let cv = read::const_value(a0);
             ap.u[0] = 0;
             ap.u[1] = cv;
             ap_op(107, &mut ap)?;
@@ -325,7 +326,7 @@ pub fn jsonb_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
         }
         21 => {
             ap.u[0] = 0;
-            ap.u[1] = fd_get(u2p(a0), FD_CONST_CONSTVALUE);
+            ap.u[1] = read::const_value(a0);
             ap_op(109, &mut ap)?;
             io.out[1] = u64::from((ap.u[0] & 2) != 0);
             io.out[2] = ap.i[0] as u64;
@@ -333,7 +334,7 @@ pub fn jsonb_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
         }
         22 => {
             ap.u[0] = 0;
-            ap.u[1] = fd_get(u2p(a0), FD_CONST_CONSTVALUE);
+            ap.u[1] = read::const_value(a0);
             ap.p[2] = u2p(a1);
             ap_op(109, &mut ap)?;
             Ok(u64::from((ap.u[0] & 8) != 0))
@@ -360,7 +361,7 @@ pub fn jsonb_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
                 };
                 let mut jp = SiftApArgs::default();
                 jp.u[0] = 8;
-                jp.u[1] = fd_get(u2p(a0), FD_CONST_CONSTVALUE);
+                jp.u[1] = read::const_value(a0);
                 ap_op(109, &mut jp)?;
                 // JSONPATH_LAX == 0x80000000
                 if (jp.u[0] & 0x8000_0000) != 0 {
@@ -551,8 +552,8 @@ pub fn jsonb_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
                 Ok(fd_get(u2p(a0), FD_COERCEVIAIO_ARG))
             } else if tag == 10 {
                 let [ff, args] = fd_batch(u2p(a0), [FD_FUNCEXPR_FUNCFORMAT, FD_FUNCEXPR_ARGS]);
-                if ff != 0 && list_q(0, u2p(args), 0, ptr::null_mut(), 0) == 1 {
-                    Ok(list_q(1, u2p(args), 0, ptr::null_mut(), 0))
+                if ff != 0 && list_length(u2p(args)) == 1 {
+                    Ok(list_ptr(u2p(args), 0))
                 } else {
                     Ok(0)
                 }

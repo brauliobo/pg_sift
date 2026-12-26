@@ -13,14 +13,15 @@ use sift_plan_ir::pg_ast::{PgAstRead, PgPtr};
 
 use crate::plan::bridge::pg_ast_host::{PgCteHost, pg_contain_volatile};
 use crate::plan::cte::leaf::{
-    FD_CONST_ISNULL, FD_NTEST_ARG, FD_NTEST_ISROW, FD_OP_ARGS, FD_OP_NO, FD_SAOP_ARGS,
-    FD_SAOP_OPNO, FD_SAOP_USEOR, NK_CONST, NK_RELABEL, NK_SAOP, fd_get, leaf, node_tags,
-    p_list_free, p_list_len, p_list_nth, p_list_vec, p_ptrs_to_list, pred,
+    FD_NTEST_ARG, FD_NTEST_ISROW, FD_OP_ARGS, FD_OP_NO, FD_SAOP_ARGS, FD_SAOP_OPNO, FD_SAOP_USEOR,
+    NK_CONST, NK_RELABEL, NK_SAOP, fd_get, leaf, node_tags, p_list_free, p_list_len, p_list_nth,
+    p_list_vec, p_ptrs_to_list, pred,
 };
 use crate::plan::cte::left::run_quals_ec_safe_seen_rs;
 use crate::plan::cte::tree::{
     WalkCtrl, collect_and_clauses, planner_replaces, remap_reader_expr, unwrap_relabel, walk_expr,
 };
+use crate::plan::host::client::read;
 
 impl CteBarrierHost for PgCteHost {
     fn and_clauses(&mut self, quals: PgPtr) -> Result<Vec<PgPtr>, SiftError> {
@@ -46,8 +47,8 @@ impl CteBarrierHost for PgCteHost {
         let op_fl = leaf(12, &[1, u64::from(opno), u64::from(t0)])?[0];
         let u0_const = node_tags(u0).1 == NK_CONST;
         let u1_const = node_tags(u1).1 == NK_CONST;
-        let u0_null = u0_const && fd_get(u0, FD_CONST_ISNULL) != 0;
-        let u1_null = u1_const && fd_get(u1, FD_CONST_ISNULL) != 0;
+        let u0_null = u0_const && read::const_isnull(u0) != 0;
+        let u1_null = u1_const && read::const_isnull(u1) != 0;
         let (mut rhs_elem_valid, mut same_elem_type, mut rhs_array_nonempty) =
             (false, false, false);
         if u1_const && !u1_null && is_sa {

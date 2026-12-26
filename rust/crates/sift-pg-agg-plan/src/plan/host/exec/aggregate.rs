@@ -8,8 +8,8 @@ use sift_host::SiftError;
 
 use super::{p2u, u2p};
 use crate::plan::host::client::{
-    SiftApArgs, ap_op, ap_op_raw, arr_rw, fd_addr, fd_batch, fd_get, fd_set, fd_set_batch, list_q,
-    mem_op, struct_size, tfn,
+    SiftApArgs, ap_op, ap_op_raw, arr_rw, fd_addr, fd_batch, fd_get, fd_set, fd_set_batch,
+    list_length, mem_op, struct_size, tfn,
 };
 use crate::plan::host::fields::*;
 
@@ -305,8 +305,8 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 get_aggregate_argtypes as *mut c_void,
                 &[p2u(ref_p), p2u(in_t.as_mut_ptr().cast())],
             )? as i64;
-            let nargs = list_q(0, u2p(args), 0, ptr::null_mut(), 0) as i64;
-            let ndirect = list_q(0, u2p(adir), 0, ptr::null_mut(), 0) as i64;
+            let nargs = list_length(u2p(args)) as i64;
+            let ndirect = list_length(u2p(adir)) as i64;
             let spec_j =
                 fd_get(u2p(gspec), FD_SIFTAGGSPEC_AGG) + (j as u64) * struct_size(SZ_SIFTAGGCALL);
             let arg_arr = mem_op(

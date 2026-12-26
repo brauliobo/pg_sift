@@ -1,5 +1,6 @@
 #![allow(unused_imports, unused_variables, unused_mut)]
 use super::*;
+use crate::plan::host::client::list_length;
 
 pub fn hyb_plan_leaf_part(io: &mut S1Io) -> Result<u64, SiftError> {
     let [a0, a1, a2, a3, a4, a5] = io.a;
@@ -16,7 +17,7 @@ pub fn hyb_plan_leaf_part(io: &mut S1Io) -> Result<u64, SiftError> {
                 let mut ra = SiftApArgs::default();
                 ra.u[0] = 3;
                 ra.p[0] = u2p(a0);
-                ra.u[1] = fd_get(u2p(a1), FD_RELOPTINFO_RELID);
+                ra.u[1] = read::relopt_relid(a1);
                 ap_op(201, &mut ra)?;
                 let rte = ra.p[0];
                 let [sq, sb] = fd_batch(
@@ -137,13 +138,13 @@ pub fn hyb_plan_leaf_part(io: &mut S1Io) -> Result<u64, SiftError> {
                     ],
                 );
                 let ls = u2p(a4);
-                let l = |i| u2p(list_q(1, ls, i, ptr::null_mut(), 0));
+                let l = |i| u2p(list_ptr(ls, i));
                 let mut mi = SiftApArgs::default();
                 mi.u[0] = 13;
                 mi.i[0] = (a5 >> 32) as i32 as i64;
                 let ni = make_node_op(&mut mi)?;
                 let l5 = list_op(6, l(3), ni, 0, 0)?.p[0];
-                let pk = u2p(tfn(21, sift_agg_spec_pack as *mut c_void, &[p2u(ps_buf)])?);
+                let pk = crate::ile::host_spec::spec_pack_impl(ps_buf.cast())?;
                 let mut priv_ = list_op(6, l(0), l(1), 0, 0)?.p[0];
                 priv_ = list_op(0, priv_, pk, 0, 0)?.p[0];
                 priv_ = list_op(0, priv_, l(2), 0, 0)?.p[0];
@@ -189,7 +190,7 @@ pub fn hyb_plan_leaf_part(io: &mut S1Io) -> Result<u64, SiftError> {
         },
         15 => {
             let ls = u2p(a2);
-            let ints = u2p(list_q(1, ls, 0, ptr::null_mut(), 0));
+            let ints = u2p(list_ptr(ls, 0));
             ap.u[0] = 0;
             ap.u[1] = 22; // CustomScan
             let cs = make_node_op(&mut ap)?;
@@ -206,25 +207,16 @@ pub fn hyb_plan_leaf_part(io: &mut S1Io) -> Result<u64, SiftError> {
             fd_set_batch(
                 cs,
                 [
-                    (FD_PLAN_TARGETLIST, list_q(1, ls, 1, ptr::null_mut(), 0)),
-                    (FD_PLAN_QUAL, list_q(1, ls, 2, ptr::null_mut(), 0)),
-                    (
-                        FD_CUSTOMSCAN_CUSTOM_SCAN_TLIST,
-                        list_q(1, ls, 3, ptr::null_mut(), 0),
-                    ),
-                    (
-                        FD_CUSTOMSCAN_CUSTOM_EXPRS,
-                        list_q(1, ls, 4, ptr::null_mut(), 0),
-                    ),
+                    (FD_PLAN_TARGETLIST, list_ptr(ls, 1)),
+                    (FD_PLAN_QUAL, list_ptr(ls, 2)),
+                    (FD_CUSTOMSCAN_CUSTOM_SCAN_TLIST, list_ptr(ls, 3)),
+                    (FD_CUSTOMSCAN_CUSTOM_EXPRS, list_ptr(ls, 4)),
                 ],
             );
             fd_set_batch(
                 cs,
                 [
-                    (
-                        FD_CUSTOMSCAN_CUSTOM_PRIVATE,
-                        list_q(1, ls, 5, ptr::null_mut(), 0),
-                    ),
+                    (FD_CUSTOMSCAN_CUSTOM_PRIVATE, list_ptr(ls, 5)),
                     (FD_CUSTOMSCAN_FLAGS, fl),
                     (FD_PLAN_PARALLEL_AWARE, if sub != 0 { pa } else { 0 }),
                     (FD_PLAN_PARALLEL_SAFE, if sub != 0 { ps } else { 0 }),
@@ -345,7 +337,9 @@ pub fn hyb_plan_leaf_part(io: &mut S1Io) -> Result<u64, SiftError> {
                 Ok(u64::from(m == m1 || m == m2))
             }
             3 => {
-                io.out[1] = tfn(0, agg_query_has_extern_param as *mut c_void, &[a0])?;
+                io.out[1] = u64::from(crate::ile::safety_pred::query_has_extern_param_impl(
+                    a0 as *mut _,
+                )?);
                 let mut g6 = SiftApArgs::default();
                 g6.u[0] = 6;
                 ap_q(10, &mut g6);
@@ -381,7 +375,7 @@ pub fn hyb_plan_leaf_part(io: &mut S1Io) -> Result<u64, SiftError> {
                 )?;
                 Ok(ok | (u64::from(im) << 1))
             }
-            6 => tfn(8, sift_agg_att_not_null as *mut c_void, &[a0, a1]),
+            6 => crate::ile::unique_key::att_not_null_impl(a0 as u32, a1 as i32).map(u64::from),
             7 => {
                 let mq = ast_op(24, u2p(a1), ptr::null_mut(), ptr::null_mut(), 0, 0, 0, 0)?.p[0];
                 fd_set(
@@ -452,16 +446,16 @@ pub fn hyb_plan_leaf_part(io: &mut S1Io) -> Result<u64, SiftError> {
         _ => {
             let [_, sp, _, st_ptr, _] = hyb_scratch_ptrs(a1)?;
             let stl = unsafe { *st_ptr.cast::<*mut c_void>() };
-            let st_len = list_q(0, stl, 0, ptr::null_mut(), 0);
+            let st_len = list_length(stl);
             if sub != 0 {
                 let ls = u2p(a2);
-                let l = |i| u2p(list_q(1, ls, i, ptr::null_mut(), 0));
+                let l = |i| u2p(list_ptr(ls, i));
                 let mut mi = SiftApArgs::default();
                 mi.u[0] = 13;
                 mi.i[0] = st_len as i64;
                 let ni = make_node_op(&mut mi)?;
                 let l5 = list_op(6, l(3), ni, 0, 0)?.p[0];
-                let pk = u2p(tfn(21, sift_agg_spec_pack as *mut c_void, &[p2u(sp)])?);
+                let pk = crate::ile::host_spec::spec_pack_impl(sp.cast())?;
                 let mut priv_ = list_op(6, l(0), l(1), 0, 0)?.p[0];
                 priv_ = list_op(0, priv_, pk, 0, 0)?.p[0];
                 priv_ = list_op(0, priv_, l(2), 0, 0)?.p[0];

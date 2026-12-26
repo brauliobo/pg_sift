@@ -24,23 +24,23 @@ use crate::plan::cte::engines::resolve_values_rtes_rs;
 use crate::plan::cte::leaf::{
     F_DATE_TIMESTAMP, F_DATE_TIMESTAMPTZ, F_DATE_TRUNC_TEXT_TIMESTAMP,
     F_DATE_TRUNC_TEXT_TIMESTAMPTZ, F_TIMESTAMP_DATE, F_TIMESTAMPTZ_DATE, FD_ACOERCE_ARG,
-    FD_AGG_ARGS, FD_AGG_DIRECTARGS, FD_AGG_FILTER, FD_AGG_LVLSUP, FD_BOOL_ARGS, FD_BTEST_ARG,
-    FD_CASE_ARG, FD_CASE_ARGS, FD_CASEW_EXPR, FD_COALESCE_ARGS, FD_CONST_ISNULL, FD_CONST_TYPE,
-    FD_CTE_NAME, FD_CTE_QUERY, FD_CVIO_ARG, FD_FE_ARGS, FD_FE_FUNCID, FD_FROM_LIST, FD_FSEL_ARG,
-    FD_NTEST_ARG, FD_NTEST_ISROW, FD_NTEST_TYPE, FD_OP_ARGS, FD_OP_NO, FD_Q_DCLAUSE, FD_Q_GCLAUSE,
-    FD_Q_HAVING, FD_Q_JOINTREE, FD_Q_LIMIT_CNT, FD_Q_LIMIT_OFF, FD_Q_RTABLE, FD_Q_SCLAUSE,
+    FD_AGG_DIRECTARGS, FD_AGG_FILTER, FD_AGG_LVLSUP, FD_BOOL_ARGS, FD_BTEST_ARG, FD_CASE_ARG,
+    FD_CASE_ARGS, FD_CASEW_EXPR, FD_COALESCE_ARGS, FD_CTE_NAME, FD_CTE_QUERY, FD_CVIO_ARG,
+    FD_FROM_LIST, FD_FSEL_ARG, FD_NTEST_ARG, FD_NTEST_ISROW, FD_NTEST_TYPE, FD_Q_DCLAUSE,
+    FD_Q_GCLAUSE, FD_Q_HAVING, FD_Q_JOINTREE, FD_Q_LIMIT_CNT, FD_Q_LIMIT_OFF, FD_Q_SCLAUSE,
     FD_Q_TLIST, FD_Q_WCLAUSE, FD_RELABEL_ARG, FD_RTE_GROUPEXPRS, FD_SAOP_ARGS, FD_SUBREF_EXPR,
-    FD_TE_EXPR, FD_TE_RESJUNK, FD_TE_RESNO, FD_TE_SGREF, FD_VAR_ATTNO, FD_VAR_LVLSUP, FD_VAR_NO,
-    NK_ACOERCE, NK_AGGREF, NK_BOOL, NK_BOOLTEST, NK_CASE, NK_COALESCE, NK_CONST, NK_CVIO, NK_FSEL,
-    NK_FUNC, NK_LIST, NK_NULLTEST, NK_OP, NK_RELABEL, NK_SAOP, NK_SUBREF, NK_TE, NK_VAR,
-    PG_NTEST_IS_NOT_NULL, fd_get, fd_set, leaf, node_tags, p_bms_add, p_bms_free, p_lappend,
-    p_list_free, p_list_len, p_list_make3, p_list_nth, p_list_vec, pg_is_18_plus, pred, void_op,
+    FD_TE_SGREF, NK_ACOERCE, NK_AGGREF, NK_BOOL, NK_BOOLTEST, NK_CASE, NK_COALESCE, NK_CONST,
+    NK_CVIO, NK_FSEL, NK_FUNC, NK_LIST, NK_NULLTEST, NK_OP, NK_RELABEL, NK_SAOP, NK_SUBREF, NK_TE,
+    NK_VAR, PG_NTEST_IS_NOT_NULL, fd_get, fd_set, leaf, node_tags, p_bms_add, p_bms_free,
+    p_lappend, p_list_free, p_list_len, p_list_make3, p_list_nth, p_list_vec, pg_is_18_plus, pred,
+    void_op,
 };
 use crate::plan::cte::props::trunc_unit_year_or_finer_rs;
 use crate::plan::cte::tree::{
     child_cols_read, mutate_expr, planner_replaces, remap_reader_expr, strip_sublinks,
     unwrap_relabel,
 };
+use crate::plan::host::client::read;
 
 impl CteBodyHost for PgCteHost {
     fn prepare_check_body(
@@ -128,7 +128,7 @@ impl CteBodyHost for PgCteHost {
         if node_tags(expr.0).1 == NK_AGGREF && fd_get(expr.0, FD_AGG_LVLSUP) == 0 {
             let l3 = p_list_make3(
                 fd_get(expr.0, FD_AGG_DIRECTARGS),
-                fd_get(expr.0, FD_AGG_ARGS),
+                read::agg_args(expr.0),
                 fd_get(expr.0, FD_AGG_FILTER),
             )?;
             let raises = pred(5, body.0, l3, 0)? != 0;
@@ -160,10 +160,10 @@ impl CteBodyHost for PgCteHost {
     fn tle_info(&self, te: PgPtr) -> (i16, bool, u32, PgPtr) {
         let p = te.0;
         (
-            fd_get(p, FD_TE_RESNO) as i16,
-            fd_get(p, FD_TE_RESJUNK) != 0,
+            read::tle_resno(p) as i16,
+            read::tle_resjunk(p) != 0,
             fd_get(p, FD_TE_SGREF) as u32,
-            PgPtr(fd_get(p, FD_TE_EXPR)),
+            PgPtr(read::tle_expr(p)),
         )
     }
 
@@ -172,11 +172,7 @@ impl CteBodyHost for PgCteHost {
         if te == 0 {
             (false, false, PgPtr::default())
         } else {
-            (
-                true,
-                fd_get(te, FD_TE_RESJUNK) != 0,
-                PgPtr(fd_get(te, FD_TE_EXPR)),
-            )
+            (true, read::tle_resjunk(te) != 0, PgPtr(read::tle_expr(te)))
         }
     }
 
@@ -250,8 +246,8 @@ impl CteBodyHost for PgCteHost {
     }
 
     fn const_int8_info(&self, n: PgPtr) -> (bool, bool, i64) {
-        let isnull = fd_get(n.0, FD_CONST_ISNULL) != 0;
-        let is_i8 = fd_get(n.0, FD_CONST_TYPE) as u32 == INT8OID;
+        let isnull = read::const_isnull(n.0) != 0;
+        let is_i8 = read::const_type(n.0) as u32 == INT8OID;
         let val = if !isnull && is_i8 {
             leaf(10, &[n.0, 0]).map_or(0, |o| o[2] as i64)
         } else {
@@ -327,14 +323,14 @@ impl CteBodyHost for PgCteHost {
         match k {
             NK_AGGREF => {
                 if fd_get(p, FD_AGG_LVLSUP) == 0 && fd_get(p, FD_AGG_FILTER) == 0 {
-                    step(4, fd_get(p, FD_AGG_ARGS))
+                    step(4, read::agg_args(p))
                 } else {
                     step(0, 0)
                 }
             }
             NK_LIST => step(3, p),
-            NK_OP => step(2, fd_get(p, FD_OP_ARGS)),
-            NK_FUNC => step(2, fd_get(p, FD_FE_ARGS)),
+            NK_OP => step(2, read::op_args(p)),
+            NK_FUNC => step(2, read::func_args(p)),
             NK_RELABEL => step(2, fd_get(p, FD_RELABEL_ARG)),
             NK_CVIO => step(2, fd_get(p, FD_CVIO_ARG)),
             NK_BOOL => {
@@ -355,12 +351,12 @@ impl CteBodyHost for PgCteHost {
             }
             _ if need_agg => step(0, 0),
             NK_VAR => {
-                let hit = fd_get(p, FD_VAR_NO) as u32 == rti
-                    && fd_get(p, FD_VAR_ATTNO) as i16 == col
-                    && fd_get(p, FD_VAR_LVLSUP) == 0;
+                let hit = read::var_no(p) as u32 == rti
+                    && read::var_attno(p) as i16 == col
+                    && read::var_levelsup(p) == 0;
                 step(u8::from(hit), 0)
             }
-            NK_TE => step(2, fd_get(p, FD_TE_EXPR)),
+            NK_TE => step(2, read::tle_expr(p)),
             NK_CASE => {
                 let arg = fd_get(p, FD_CASE_ARG);
                 let nxt = if arg != 0 {
@@ -409,11 +405,11 @@ impl CteBodyHost for PgCteHost {
                 }
             }
         } else if k == NK_OP {
-            let opno = fd_get(p, FD_OP_NO);
-            let args = fd_get(p, FD_OP_ARGS);
+            let opno = read::op_no(p);
+            let args = read::op_args(p);
             if pred(62, opno, 0, 0)? as u32 == F_DATE_PL_INTERVAL && p_list_len(args) == 2 {
                 let a1 = p_list_nth(args, 1);
-                if node_tags(a1).1 == NK_CONST && fd_get(a1, FD_CONST_ISNULL) == 0 {
+                if node_tags(a1).1 == NK_CONST && read::const_isnull(a1) == 0 {
                     let b = leaf(12, &[4, a1])?;
                     if b[0] != 0 {
                         out.kind = 3;
@@ -424,8 +420,8 @@ impl CteBodyHost for PgCteHost {
                 }
             }
         } else if k == NK_FUNC {
-            let fid = fd_get(p, FD_FE_FUNCID) as u32;
-            let args = fd_get(p, FD_FE_ARGS);
+            let fid = read::func_id(p) as u32;
+            let args = read::func_args(p);
             if (fid == F_DATE_TRUNC_TEXT_TIMESTAMP || fid == F_DATE_TRUNC_TEXT_TIMESTAMPTZ)
                 && trunc_unit_year_or_finer_rs(p_list_nth(args, 0))?
             {
@@ -477,7 +473,7 @@ impl CteBodyHost for PgCteHost {
     ) -> Result<(bool, Vec<PgPtr>), SiftError> {
         let mut lists = Vec::new();
         if pg_is_18_plus() {
-            for rte in p_list_vec(fd_get(chk.0, FD_Q_RTABLE)) {
+            for rte in p_list_vec(read::query_rtable(chk.0)) {
                 let ge = fd_get(rte, FD_RTE_GROUPEXPRS);
                 if ge != 0 && pred(5, no_quals.0, ge, 0)? != 0 {
                     lists.push(PgPtr(ge));
@@ -487,7 +483,7 @@ impl CteBodyHost for PgCteHost {
         } else {
             let gc = fd_get(chk.0, FD_Q_GCLAUSE);
             if gc != 0 {
-                let tl = fd_get(chk.0, FD_Q_TLIST);
+                let tl = read::query_target_list(chk.0);
                 let mut groups = 0u64;
                 for sgc in p_list_vec(gc) {
                     groups = p_lappend(groups, pred(42, sgc, tl, 0)?)?;
@@ -533,7 +529,7 @@ impl CteBodyHost for PgCteHost {
                 Ok(None)
             })
         };
-        let tl = strip(fd_get(chk.0, FD_Q_TLIST))?;
+        let tl = strip(read::query_target_list(chk.0))?;
         fd_set(chk.0, FD_Q_TLIST, tl)?;
         let hv = strip(fd_get(chk.0, FD_Q_HAVING))?;
         fd_set(chk.0, FD_Q_HAVING, hv)?;

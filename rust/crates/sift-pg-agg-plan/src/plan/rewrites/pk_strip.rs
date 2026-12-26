@@ -9,9 +9,6 @@ use sift_abi::pg::BTEQUAL_STRATEGY_NUMBER;
 use sift_host::SiftError;
 use sift_planner::plan_rewrites::dispatch_entry;
 
-use crate::ile::safety::agg_relid_has_rls;
-use crate::ile::safety_pred::agg_type_equal_image;
-use crate::ile::unique_key::sift_agg_att_not_null;
 use crate::plan::abi::rewrite::{
     QTW_DONT_COPY_QUERY, QTW_IGNORE_JOINALIASES, RELKIND_PARTITIONED_TABLE, RELKIND_RELATION,
     TAG_QUERY, TAG_RTE, TAG_VAR,
@@ -23,18 +20,18 @@ use crate::plan::bridge::pg_ops::{
     make_null_test, query_kids, query_replace_kids, rt_fetch, run_pg, tag_of,
 };
 use crate::plan::bridge::pt_bridge::PlanRestHost;
-use crate::plan::bridge::rewrite_host::{p2u, try_fn, u2p};
+use crate::plan::bridge::rewrite_host::{p2u, u2p};
 use crate::plan::consts::QTW_EXAMINE_RTES_BEFORE;
 use crate::plan::cte::tree::{WalkCtrl, walk_expr, walk_query};
+use crate::plan::host::client::read;
 use crate::plan::host::rewrite::node_get;
 use crate::plan::host::rewrite::node_set::node_set;
 use crate::plan::host::rewrite::throwing::pg_try;
 
-fn var_at_qstack(n: u64, qstack: &[u64]) -> (u32, i16, i32, u64) {
-    let v0 = node_get(11, n, 0);
-    let lvl = v0[2] as u32 as i32;
-    let varno = v0[0] as u32;
-    let vatt = v0[1] as i64 as i16;
+fn var_at_qstack(var: u64, qstack: &[u64]) -> (u32, i16, i32, u64) {
+    let lvl = read::var_levelsup(var) as i32;
+    let varno = read::var_no(var) as u32;
+    let vatt = read::var_attno(var) as i16;
     let tq = if (lvl as usize) < qstack.len() {
         qstack[qstack.len() - 1 - lvl as usize]
     } else {
@@ -59,19 +56,18 @@ fn col_use_walk(
     }
     let t = tag_of(n);
     if t == TAG_VAR {
-        let v1 = node_get(11, n, 1);
         let (varno, vatt, lvl, tq) = var_at_qstack(n, qstack);
         if lvl == *depth && varno == rti {
-            if vatt <= 0 || !bms_is_empty(v1[1]) || (*attno != 0 && vatt != *attno) {
+            if vatt <= 0 || !bms_is_empty(read::var_nulling(n)) || (*attno != 0 && vatt != *attno) {
                 *ok = false;
                 return Ok(true);
             }
             *attno = vatt;
         } else if tq != 0 {
-            let rt = node_get(1, tq, 0)[1];
+            let rt = read::query_rtable(tq);
             if varno >= 1 && (varno as i32) <= list_len(rt) {
                 let jr = rt_fetch(varno, rt)?;
-                if (node_get(2, jr, 0)[0] & 0xFF) == 3 {
+                if read::rte_kind(jr) == 3 {
                     let jvars = node_get(2, jr, 2)[0];
                     if vatt <= 0 || i32::from(vatt) > list_len(jvars) {
                         *ok = false;
@@ -135,18 +131,16 @@ fn replace_var_mut(
         return Ok(n);
     }
     crate::plan::bridge::ast_helpers::mut_tree_with_depth(n, depth, &|nd, d| {
-        let v0 = node_get(11, nd, 0);
-        let v1 = node_get(11, nd, 1);
-        let lvl = v0[2] as u32 as i32;
-        let varno = v0[0] as u32;
-        let vatt = v0[1] as i64 as i16;
+        let lvl = read::var_levelsup(nd) as i32;
+        let varno = read::var_no(nd) as u32;
+        let vatt = read::var_attno(nd) as i16;
         if lvl == d && varno == e_rti && vatt == e_att {
             let r = copy_object(rep)?;
-            node_set(19, r, 3, d as u64, v1[3]);
+            node_set(19, r, 3, d as u64, read::var_location(nd));
             return Ok(Some(r));
         }
         if lvl == d && collapsed_jrti != 0 && varno == collapsed_jrti && vatt > 0 {
-            let jr = rt_fetch(collapsed_jrti, node_get(1, top_q, 0)[1])?;
+            let jr = rt_fetch(collapsed_jrti, read::query_rtable(top_q))?;
             let jvars = node_get(2, jr, 2)[0];
             let r = copy_object(list_nth(jvars, i32::from(vatt) - 1)?)?;
             let _ = pg_try(47, &[r, d as i64 as u64, 0, 0, 0])?;
@@ -194,7 +188,7 @@ fn cte_read_visit(
         if vq == 0 {
             return Ok(WalkCtrl::Skip);
         }
-        let rt = node_get(1, vq, 0)[1];
+        let rt = read::query_rtable(vq);
         if varno < 1 || (varno as i32) > list_len(rt) {
             return Ok(WalkCtrl::Skip);
         }
@@ -241,7 +235,7 @@ fn cte_rte_walk(n: u64, depth: &mut u32, pairs: &mut u64) -> Result<bool, SiftEr
     }
     let t = tag_of(n);
     if t == TAG_RTE {
-        if (node_get(2, n, 0)[0] & 0xFF) == 6 {
+        if read::rte_kind(n) == 6 {
             *pairs = lappend(*pairs, n)?;
             *pairs = lappend(*pairs, u64::from(*depth))?;
         }
@@ -279,25 +273,13 @@ fn check_constraint_rs(
     opf: &mut u32,
     coll: &mut u32,
 ) -> Result<bool, SiftError> {
-    if !is_fk
-        && try_fn(
-            8,
-            sift_agg_att_not_null as *mut c_void,
-            &[u64::from(relid), i64::from(att) as u64],
-        )?[0]
-            == 0
-    {
+    if !is_fk && !crate::ile::unique_key::att_not_null_impl(relid, i32::from(att))? {
         return Ok(false);
     }
     if is_fk {
         let at = pg_try(78, &[u64::from(relid), i64::from(att) as u64, 0, 0, 1])?[0] as u32;
         let strat = pg_try(72, &[u64::from(eqop), u64::from(*opf), 0])?[0] as i32;
-        let eq_img = try_fn(
-            6,
-            agg_type_equal_image as *mut c_void,
-            &[u64::from(at), u64::from(*coll)],
-        )?[0]
-            != 0;
+        let eq_img = crate::ile::safety_pred::type_equal_image_impl(at, *coll)?;
         if strat != BTEQUAL_STRATEGY_NUMBER || !eq_img {
             return Ok(false);
         }
@@ -380,7 +362,7 @@ fn pk_ext_dispatch(
                 && if c == 0 {
                     rk == RELKIND_RELATION
                         && !(inh && has_sub)
-                        && try_fn(5, agg_relid_has_rls as *mut c_void, &[u64::from(relid)])?[0] == 0
+                        && !crate::ile::safety::relid_has_rls_impl(relid)?
                 } else {
                     (rk == RELKIND_RELATION || rk == RELKIND_PARTITIONED_TABLE)
                         && !(rk == RELKIND_RELATION && inh && has_sub)
@@ -392,16 +374,12 @@ fn pk_ext_dispatch(
             let eo = node_get(14, a, 0);
             let l = list_nth(eo[3], 0)?;
             let r = list_nth(eo[3], 1)?;
-            let lv0 = node_get(11, l, 0);
-            let lv1 = node_get(11, l, 1);
-            let rv0 = node_get(11, r, 0);
-            let rv1 = node_get(11, r, 1);
             let strict = pg_try(70, &[eo[0]])?[1] != 0;
             out[0] = u64::from(
                 strict
-                    && (lv0[2] >> 32) == (rv0[2] >> 32)
-                    && lv1[0] == rv1[0]
-                    && (lv0[3] as u32) == (rv0[3] as u32),
+                    && read::var_type(l) == read::var_type(r)
+                    && read::var_typmod(l) == read::var_typmod(r)
+                    && read::var_collid(l) == read::var_collid(r),
             );
             out[1] = eo[2] >> 32;
         }
@@ -425,12 +403,10 @@ fn pk_ext_dispatch(
                 &mut coll,
             )?;
             let nn = ok
-                && try_fn(
-                    8,
-                    sift_agg_att_not_null as *mut c_void,
-                    &[a, i64::from(in_u64[0] as i16) as u64],
-                )?[0]
-                    != 0;
+                && crate::ile::unique_key::att_not_null_impl(
+                    a as u32,
+                    i32::from(in_u64[0] as i16),
+                )?;
             out[0] = u64::from(ok);
             out[1] = u64::from(nn);
         }
@@ -492,8 +468,8 @@ fn pk_ext_dispatch(
                 nkids.push(replace_var_mut(k, a, e_rti, cjrti, e_att, av, &mut depth)?);
             }
             let _ = query_replace_kids(a, &nkids, flags)?;
-            for rte in list_to_vec(node_get(1, a, 0)[1])? {
-                if (node_get(2, rte, 0)[0] & 0xFF) == 3 {
+            for rte in list_to_vec(read::query_rtable(a))? {
+                if read::rte_kind(rte) == 3 {
                     let jv = node_get(2, rte, 2)[0];
                     if jv != 0 {
                         let njv = replace_var_mut(jv, a, e_rti, cjrti, e_att, av, &mut depth)?;
@@ -543,7 +519,7 @@ fn pk_ext_dispatch(
             out[0] = pairs;
         }
         411 => {
-            let expr = node_get(28, a, 0)[0];
+            let expr = read::tle_expr(a);
             if c == 0 {
                 out[0] = u64::from(pg_try(55, &[expr, 6, 0])?[0] == 0);
             } else {

@@ -10,7 +10,7 @@ use sift_abi::pg::{FIRST_NORMAL_OID, INT4OID};
 use sift_host::SiftError;
 use sift_planner::plan_rewrites::dispatch_entry;
 
-use crate::ile::safety_pred::{agg_node_may_raise, agg_op_strategy};
+use crate::ile::safety_pred::agg_op_strategy;
 use crate::plan::abi::rewrite::{
     AGG_OP_NE, TAG_AGGREF, TAG_ARRAY_EXPR, TAG_BOOL_EXPR, TAG_BOOL_TEST, TAG_CASE_EXPR,
     TAG_CASE_WHEN, TAG_COALESCE, TAG_COERCE_IO, TAG_DISTINCT_EXPR, TAG_FUNC_EXPR, TAG_JSON_EXPR,
@@ -412,7 +412,9 @@ fn lu_ext_dispatch(
         217 => {
             let uc = vec_to_list(in_u64)?;
             let masked = mask_uncond_mut(copy_object(a)?, uc)?;
-            out[0] = try_fn(0, agg_node_may_raise as *mut c_void, &[masked])?[0];
+            out[0] = u64::from(crate::ile::safety_pred::node_may_raise_impl(
+                masked as *mut _,
+            )?);
             list_free(uc)?;
         }
         218 => {

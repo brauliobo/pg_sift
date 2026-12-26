@@ -26,7 +26,6 @@ use crate::plan::bridge::pg_ops::{
 };
 use crate::plan::bridge::pt_bridge::PlanRestHost;
 use crate::plan::bridge::rewrite_host::{p2u, try_fn, u2p};
-use crate::plan::cte::exports::{sift_agg_plan_column, sift_agg_plan_opfamily};
 use crate::plan::host::rewrite::node_get;
 use crate::plan::host::rewrite::node_set::node_set;
 use crate::plan::host::rewrite::throwing::pg_try;
@@ -141,21 +140,15 @@ fn fast_plain_btree_quals(p: *mut CAggPlan) -> Result<bool, SiftError> {
             return Ok(false);
         }
         let mut col = zero_col();
-        if try_fn(
-            4,
-            sift_agg_plan_column as *mut c_void,
-            &[p2u(p), v, 0, p2u(&raw mut col)],
-        )?[0]
-            == 0
+        if !crate::plan::cte::cols_api::plan_column_rs(p2u(p), v, false, p2u(&raw mut col))?
             || col.jmember != 0
         {
             return Ok(false);
         }
-        let fam = try_fn(
-            61,
-            sift_agg_plan_opfamily as *mut c_void,
-            &[p2u(p), col.attno as i64 as u64],
-        )?[0] as u32;
+        let fam = u64::from(crate::plan::cte::cols_api::plan_opfamily_rs(
+            p2u(p),
+            i32::from(col.attno),
+        )) as u32;
         let eff_op = if swapped {
             pg_try(70, &[u64::from(opno)])?[2] as u32
         } else {

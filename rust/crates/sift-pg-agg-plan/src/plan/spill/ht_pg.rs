@@ -60,10 +60,12 @@ unsafe extern "C" fn drop_genkey_table(p: *mut c_void) {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_genkey_supported(typid: u32) -> bool {
-    rs_out(|| {
-        let tc = crate::plan::node::ca_call(7, typid, 0, ptr::null_mut(), ptr::null_mut())?;
-        Ok(tc.b[0] && (tc.b[1] || matches!(typid, CASHOID | BITOID | VARBITOID)))
-    })
+    rs_out(|| genkey_supported(typid))
+}
+
+pub(crate) fn genkey_supported(typid: u32) -> Result<bool, SiftError> {
+    let tc = crate::plan::node::ca_call(7, typid, 0, ptr::null_mut(), ptr::null_mut())?;
+    Ok(tc.b[0] && (tc.b[1] || matches!(typid, CASHOID | BITOID | VARBITOID)))
 }
 
 pub fn genkey_new_res(cx: *mut c_void, typid: u32, collid: u32) -> Result<*mut c_void, SiftError> {

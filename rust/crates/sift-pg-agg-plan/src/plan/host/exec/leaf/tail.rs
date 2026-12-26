@@ -1,5 +1,6 @@
 #![allow(unused_imports, unused_variables, unused_mut)]
 use super::*;
+use crate::plan::host::client::{list_ptr, read};
 
 pub fn op_408_0_3_part(a: &mut SiftApArgs) -> Result<bool, SiftError> {
     let sub = a.u[0];
@@ -38,7 +39,7 @@ pub fn op_408_0_3_part(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                     let es = u2p(fd_get(ps, FD_PLANSTATE_STATE));
                     let rte = if !heap.is_null() {
                         let rtbl = u2p(fd_get(es, FD_ESTATE_ES_RANGE_TABLE));
-                        u2p(list_q(1, rtbl, scanrelid as i64 - 1, ptr::null_mut(), 0))
+                        u2p(list_ptr(rtbl, scanrelid as i64 - 1))
                     } else {
                         ptr::null_mut()
                     };
@@ -59,7 +60,7 @@ pub fn op_408_0_3_part(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                         0
                     };
                     let bad = heap.is_null()
-                        || fd_get(rte, FD_RANGETBLENTRY_RTEKIND) != 0
+                        || read::rte_kind(rte as u64) != 0
                         || fd_get(rte, FD_RANGETBLENTRY_SECURITY_BARRIER) != 0
                         || fd_get(rte, FD_RANGETBLENTRY_SECURITYQUALS) != 0
                         || tfn(397, check_enable_rls as *mut c_void, &[relid, vo, 1])? == 2
