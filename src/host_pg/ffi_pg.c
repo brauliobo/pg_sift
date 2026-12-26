@@ -231,8 +231,10 @@ sift_pg_raise_status(SiftFfiFrame *frame, SiftStatus st, const SiftErrBuf *err)
 			}
 			SIFT_INVARIANT(false, "%s", msg);
 			pg_unreachable();
-		case SIFT_STATUS_ERR_INVARIANT:
 		case SIFT_STATUS_ERR_PANIC:
+			sqlstate = ERRCODE_INTERNAL_ERROR;
+			break;
+		case SIFT_STATUS_ERR_INVARIANT:
 		case SIFT_STATUS_ERR_SERIAL_FALLBACK:
 		case SIFT_STATUS_OK:
 		default:
