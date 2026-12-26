@@ -161,7 +161,14 @@ pub(super) unsafe fn verify_live2(w: *mut Walk) {
             (*l2).rok = false;
             let mut rows: *const SiftGrp = ptr::null();
             check_r3(sift_rs_r3_live2_rows(seg, sb, &mut rows, &mut eb), &eb);
-            if rows.is_null() || (*rows).pages != (*dm).pagemask {
+            let pages_match = if rows.is_null() {
+                false
+            } else {
+                let rp = (*rows).pages;
+                let dp = (*dm).pagemask;
+                rp[..dp.len()] == dp[..] && rp[dp.len()..].iter().all(|&w| w == 0)
+            };
+            if !pages_match {
                 walk_corrupt_fmt(
                     seg,
                     format_args!("The live rows of SB {sb} are not those of its pages."),

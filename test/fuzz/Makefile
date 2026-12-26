@@ -58,7 +58,7 @@ LDLIBS = -lm -lpthread $(COLZ) $(PGLIB) -lpgport -lpgcommon $(SIFT_PGLIBS) $(SIF
 BRIDGE   =
 BM25BR   =
 BM25OBJ  = $(addprefix $(OUT)/obj/,$(addsuffix .o,$(BM25BR)))
-SHREDOBJ = $(OUT)/obj/host_pg/col_shred_pg.o
+SHREDOBJ =
 # every source the three targets decode with, and the stand-ins (arena/spool/codec bridge live in libsift_rs.a + core_util_pg.o)
 CORE =
 OBJ = $(addprefix $(OUT)/obj/,$(addsuffix .o,$(CORE) $(BRIDGE))) $(OUT)/cpushim.o $(OUT)/pgshim.o $(OUT)/mcxtshim.o $(OUT)/c/shim.o

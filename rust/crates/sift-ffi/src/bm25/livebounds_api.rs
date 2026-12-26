@@ -263,7 +263,14 @@ unsafe fn sb_dirty_blocks_status(
         if st4 != SiftStatus::Ok {
             return st4;
         }
-        if rows.is_null() || (*rows).pages != (*dm).pagemask {
+        let pages_match = if rows.is_null() {
+            false
+        } else {
+            let rp = (*rows).pages;
+            let dp = (*dm).pagemask;
+            rp[..dp.len()] == dp[..] && rp[dp.len()..].iter().all(|&w| w == 0)
+        };
+        if !pages_match {
             let msg = format!("The live rows of SB {sb} are not those of its pages.\0");
             return r3_seg_corrupt_msg((*seg).index, (*seg).entry.seg_gen, msg.as_ptr().cast(), eb);
         }

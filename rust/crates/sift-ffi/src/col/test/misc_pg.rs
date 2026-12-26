@@ -116,11 +116,6 @@ pub(super) struct ParticipantC {
     pub(super) runs: i64,
 }
 
-#[repr(C)]
-pub(super) struct SiftCpuC {
-    pub(super) detected: c_int,
-}
-
 pub(super) use crate::col::am::host_a::ACCESS_SHARE_LOCK as ACCESS_SHARE;
 pub(super) use crate::sys::root::SIFT_SB_PAGES;
 
@@ -153,7 +148,6 @@ unsafe extern "C" {
     pub(super) static mut sift_col_pre_folds: [i64; 2];
     pub(super) static mut sift_test_seg_flip_at: u64;
     pub(super) static mut sift_test_seg_flip_mask: u8;
-    pub(super) static sift_cpu: SiftCpuC;
 }
 
 pub(super) static WBUF_SCHEMA_CACHE: AtomicUsize = AtomicUsize::new(0);

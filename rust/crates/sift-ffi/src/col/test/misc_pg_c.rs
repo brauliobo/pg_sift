@@ -21,13 +21,12 @@ use crate::col::test::misc_pg::{
     ACCESS_SHARE, CdictCacheStatsC, ColPreStatsC, CountCacheRs, DirPartC, ParticipantC,
     SIFT_SB_PAGES, StreamDictStatsC, TEST_ROW_EXCL as ROW_EXCL, TestScanRs, close_test_scan,
     cstr_arg, next_unit, open_test_scan, read_counter, res_row, run_col_read_or_counters,
-    sift_cdict_cache_stats, sift_cm_test_op, sift_col_pre_folds, sift_cpu, sift_shred_spec_parse,
+    sift_cdict_cache_stats, sift_cm_test_op, sift_col_pre_folds, sift_shred_spec_parse,
     sift_stream_dict_stats, sift_test_cut_sort_cut, sift_test_cut_sort_disk_kb,
     sift_test_cut_sort_rows, sift_test_seg_flip_at, sift_test_seg_flip_mask, text_datum_cstr,
     wbuf_test_schema_ptr,
 };
 use crate::col::test::shred::{sift_rs_test_dyn_jsonb_roundtrip, sift_rs_test_shred_count_vals};
-use crate::core_runtime::cpu_api::sift_simd_level_name;
 use crate::f2_part_l0_ffi::cfilt_types::SIFT_CFSTAT_COUNT;
 use crate::flip1_bm25::SiftSegEntry;
 use crate::flip2_f1::order_bound::sift_colk_cut_near;
@@ -38,6 +37,7 @@ use crate::r3_f1_bm_ffi::seg::seg_core_ffi::{sift_rs_cseg_close, sift_rs_cseg_op
 use crate::r3_f1_ws_ffi::abi::SiftColUnitC;
 use crate::r3_f1_ws_ffi::scan::unit::seg::sift_col_unit_stored;
 use crate::r3_f1_ws_ffi::wbuf::core_wbuf::sift_cwbuf_key_leaf;
+use crate::sys::runtime::cpu_api::{sift_cpu, sift_simd_level_name};
 
 pub(super) fn run_store_alloc_cache(
     sub: i64,
@@ -93,7 +93,11 @@ pub(super) fn run_store_alloc_cache(
             cpg_call(sift_cm_test_op, 32, &mut c)?;
             Ok(usize::from(c.b[1]))
         }
-        2 => text_datum_cstr(unsafe { sift_simd_level_name(sift_cpu.detected) }),
+        2 => text_datum_cstr(sift_simd_level_name(
+            sift_cpu
+                .detected
+                .load(core::sync::atomic::Ordering::Relaxed),
+        )),
         3 | 4 => {
             let mut cx = ptr::null_mut();
             let cur = unsafe { sift_cpg_mcxt_current() };

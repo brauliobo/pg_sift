@@ -863,10 +863,8 @@ sift_pdl_leaf_c_op(uint32_t op, SiftPdlArgsShim *a, SiftErrBuf *err)
 }
 
 __attribute__((weak)) int sift_grouped_min_df = 4;
-
 __attribute__((weak)) void __attribute__((noreturn))
 sift_codec_corrupt(const char *what) { ereport(ERROR, (errcode(ERRCODE_DATA_CORRUPTED), errmsg("sift: corrupt posting data: %s", what))); }
-
 __attribute__((weak)) void
 bm25_raise(SiftStatus st, const SiftErrBuf *err)
 {
@@ -884,16 +882,18 @@ bm25_raise(SiftStatus st, const SiftErrBuf *err)
 	ereport(ERROR, (errcode(ec), errmsg("%s", msg)));
 }
 
-__attribute__((weak)) void
-r3_raise_err(SiftStatus st, const SiftErrBuf *err)
-{
-	bm25_raise(st, err);
-}
-
+__attribute__((weak)) void r3_raise_err(SiftStatus st, const SiftErrBuf *err) { bm25_raise(st, err); }
+__attribute__((weak)) SiftStatus r3_host_check_interrupts(SiftErrBuf *err pg_attribute_unused()) { return SIFT_STATUS_OK; }
 __attribute__((weak)) SiftStatus
-r3_host_check_interrupts(SiftErrBuf *err pg_attribute_unused())
+r3_host_try(void (*fn)(void *), void *arg, SiftErrBuf *err)
 {
-	return SIFT_STATUS_OK;
+	SiftStatus	st;
+	RS_SHIM_TRY(err, st)
+	{
+		fn(arg);
+	}
+	RS_SHIM_CATCH();
+	return st;
 }
 
 typedef struct RsShimDropCb

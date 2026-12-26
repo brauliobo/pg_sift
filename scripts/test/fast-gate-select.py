@@ -122,7 +122,7 @@ def table():
     yield one('--include-sql resolves moved src/host_pg/agg_plan_pg_pl_cte.c', files('src/host_pg/agg_plan_pg_pl_cte.c', extra=('--include-sql',)),
               lambda p: p['rc'] == 0 and 'regress' in p['steps'] and len(p['sql']) > 0)
     yield one('edited SQL precedes pinned and measured tests before the 40-case cap',
-              files(REGRESS, 'src/host_pg/f1_pg_amscan.c', extra=('--include-sql',)),
+              files(REGRESS, 'src/host_pg/f1_leaf_a1.c', extra=('--include-sql',)),
               lambda p: p['rc'] == 0 and len(p['sql']) == 40 and p['sql'][0] == 'agg/bucket')
     yield one('F2-only SQL runs on lane 5 with format=f2',
               files('test/sql/col/f2/index_format_compat.sql', extra=('--format', 'f2')),
