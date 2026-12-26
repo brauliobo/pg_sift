@@ -292,7 +292,7 @@ unsafe fn src_vet_batch(base: *mut c_void, out: *mut SiftAggBatchC) -> Result<bo
     let mut ok = false;
     // SAFETY: calls `sift_rs_f1_src_vet` directly in Rust (zero C roundtrip).
     host_try(|eb| unsafe {
-        crate::host::sift_rs_f1_src_vet(
+        crate::engine::misc_driver::sift_rs_f1_src_vet(
             base,
             c_int::from((*out).n),
             (*sp).unit.nrow,
@@ -824,7 +824,7 @@ pub unsafe extern "C" fn sift_rs_f1_next(
                     } else {
                         (ptr::null_mut(), ptr::null_mut())
                     };
-                    crate::host::sift_rs_f1_src_bridge_narrow(
+                    crate::engine::misc_driver::sift_rs_f1_src_bridge_narrow(
                         base,
                         c_int::from((*out).n),
                         (*out).tag,
@@ -880,7 +880,12 @@ pub unsafe extern "C" fn sift_rs_f1_next(
                 continue;
             }
             host_try(|eb| unsafe {
-                crate::host::sift_rs_f1_src_fill_heap(base, out.cast(), !docs_before_quals, eb)
+                crate::engine::misc_driver::sift_rs_f1_src_fill_heap(
+                    base,
+                    out.cast(),
+                    !docs_before_quals,
+                    eb,
+                )
             })?;
             // SAFETY: fills shredded array elements.
             unsafe { f1_src_fill_elems_impl(base, &*out)? };

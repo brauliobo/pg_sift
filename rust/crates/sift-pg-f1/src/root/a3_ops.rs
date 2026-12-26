@@ -104,7 +104,7 @@ pub(crate) unsafe fn pg_option_err(
     unsafe { call3(12, &mut r) }
 }
 
-#[derive(Copy, Clone, Default)]
+#[derive(Copy, Clone, Default, Debug)]
 pub struct RelMetaInfo {
     pub oid: u32,
     pub relnum: u32,
@@ -112,7 +112,7 @@ pub struct RelMetaInfo {
     pub syshash: u32,
     pub indrelid: u32,
     pub opcintype0: u32,
-    pub relkind: i8,
+    pub relkind: c_char,
     pub natts: i32,
     pub nkeyatts: i32,
     pub name: *const c_char,
@@ -140,7 +140,7 @@ pub unsafe fn rel_meta_info(rel: *mut c_void) -> Result<RelMetaInfo, SiftError> 
         syshash: r.u32s[3],
         indrelid: r.u32s[4],
         opcintype0: r.u32s[5],
-        relkind: r.i32s[1] as i8,
+        relkind: r.i32s[1] as c_char,
         natts: r.i32s[2],
         nkeyatts: r.i32s[3],
         name: r.p[1].cast(),

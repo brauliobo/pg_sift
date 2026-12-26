@@ -27,6 +27,8 @@ pub mod conn;
 pub mod consts;
 pub mod core;
 pub mod dml;
+#[cfg(feature = "host-pg")]
+pub mod engine;
 pub mod host;
 #[cfg(feature = "host-pg")]
 pub mod keycols;

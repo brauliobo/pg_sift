@@ -47,15 +47,25 @@ mod f2_storage_host;
 pub use bm25 as bm25_engine;
 pub use sift_pg_base::c_host;
 pub(crate) use sift_pg_col as col;
+pub(crate) use sift_pg_f1 as f1;
 pub use sys::exports::core_runtime;
-pub(crate) mod f1;
 mod f1_host_table;
-pub use f1::compat::f1_tbl_dml_ffi;
+pub mod f1_tbl_dml_ffi {
+    pub use crate::f2::col_delta_fold_group as f2_fold_group;
+    pub use crate::f2::lock_vm_vac as f2_lock_vm_vac;
+    pub use crate::table::col_delta_abi as f2_col_delta;
+    pub use sift_pg_f1::dml::{store_ks as f1_store_ks, table as f1_table, tomb_dv as f1_tomb_dv};
+}
 pub(crate) mod f2;
 #[cfg(feature = "host-pg")]
 pub use agg::exec as flip5_agg_exec;
 pub use bm25 as flip1_bm25;
-pub use f1::compat::flip2_f1;
+pub mod flip2_f1 {
+    pub use sift_pg_f1::core::{
+        ctest_run, mirror, misc_state, order_bound, tbl_cost, wide, xstamp,
+    };
+    pub use sift_pg_f1::pagg::{super_leaf as pagg_super, types as pagg_types};
+}
 #[cfg(feature = "host-pg")]
 pub use f2::agg::compat::f2_source;
 #[cfg(feature = "host-pg")]
@@ -64,8 +74,6 @@ pub use f2::agg::compat::f2e_f2agg_ffi;
 pub use f2::manifest::legacy_fsm as f2_fsm_manifest_ffi;
 #[cfg(feature = "host-pg")]
 pub use f2::scope::legacy_f as f2f_scope_unnest_ffi;
-#[cfg(feature = "host-pg")]
-pub(crate) use f2::scope::legacy_r3 as r3_f2su_ffi;
 pub use f2::storage as f2_store;
 #[cfg(feature = "host-pg")]
 pub use f2::storage::compat::derived_compact as f2_derived_compact_ffi;

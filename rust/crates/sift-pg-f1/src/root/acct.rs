@@ -309,9 +309,9 @@ unsafe fn run_sections_sql(fcinfo: *mut c_void, has_gen_arg: bool) -> Result<(),
     let rel = r_op.p[0];
     let res = (|| -> Result<(), SiftError> {
         let meta = unsafe { rel_meta_info(rel)? };
-        let ok = if meta.relkind == b'i' as i8 {
+        let ok = if meta.relkind == b'i' as c_char {
             meta.is_col_index
-        } else if meta.relkind == b'r' as i8 {
+        } else if meta.relkind == b'r' as c_char {
             let mut r_tb = SiftF1APgReq::sub(11).p(0, rel);
             unsafe { call3(0, &mut r_tb)? };
             r_tb.b[0]
@@ -329,7 +329,7 @@ unsafe fn run_sections_sql(fcinfo: *mut c_void, has_gen_arg: bool) -> Result<(),
                 )
             };
         }
-        if meta.relkind == b'i' as i8 {
+        if meta.relkind == b'i' as c_char {
             let mut r_rq = SiftF1APgReq::sub(8).p(0, rel).b(0, true);
             unsafe { call3(8, &mut r_rq)? };
         }
