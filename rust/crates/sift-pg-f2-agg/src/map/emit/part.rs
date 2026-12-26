@@ -35,7 +35,7 @@ use sift_pg_f2_scope::preagg::derived_abi::SiftDerivedRecord;
 use crate::consts::SIFT_DATEBIN_MONTH;
 use sift_pg_f2_storage::consts::{SLUG_COL_DELTA, SLUG_COST_EXCEEDS, SLUG_NO_MATCHING_CUBE};
 
-pub(crate) use crate::leaf::pg_bridge_a::sift_r3_pg_mcxt_switch;
+pub(crate) use crate::leaf::pg_context::sift_r3_pg_mcxt_switch;
 
 unsafe extern "C" {
 
@@ -66,7 +66,7 @@ pub(crate) unsafe fn sift_f2agg_mcxt_create(
 
 #[inline]
 pub(crate) unsafe fn bms_free(bms: *mut c_void) {
-    unsafe { crate::leaf::pg_bridge_a::bms_free(bms) };
+    unsafe { crate::leaf::pg_context::bms_free(bms) };
 }
 
 #[inline]

@@ -39,7 +39,7 @@ pub(crate) struct CSiftPreaggCdDigest {
     pub h1: u64,
 }
 
-pub(crate) use crate::leaf::pg_bridge_a::sift_r3_pg_count_index_scan;
+pub(crate) use crate::leaf::pg_context::sift_r3_pg_count_index_scan;
 pub(crate) use sift_pg_f2_storage::storage::root::stor_pg::{
     sift_derived_proj_orderable, sift_f2_pin_unhold,
 };
@@ -62,13 +62,13 @@ pub(crate) unsafe fn bms_next_member(a: *const c_void, prevbit: c_int) -> c_int 
 
 #[inline]
 pub(crate) unsafe fn bms_free(a: *mut c_void) {
-    unsafe { crate::leaf::pg_bridge_a::bms_free(a) };
+    unsafe { crate::leaf::pg_context::bms_free(a) };
 }
 
 #[allow(non_snake_case)]
 #[inline]
 pub unsafe fn MemoryContextGetParent(cx: *mut c_void) -> *mut c_void {
-    (unsafe { crate::leaf::pg_bridge_a::MemoryContextGetParent(cx.cast()) }).cast()
+    (unsafe { crate::leaf::pg_context::MemoryContextGetParent(cx.cast()) }).cast()
 }
 
 #[allow(non_snake_case)]
@@ -175,7 +175,7 @@ pub(crate) unsafe fn sift_agg_spec_cubeable(
     }
 }
 
-pub(crate) use crate::leaf::pg_bridge_a2::sift_agg_preagg_star_ok;
+pub(crate) use crate::leaf::scan_setup::sift_agg_preagg_star_ok;
 
 #[inline]
 pub(crate) unsafe fn sift_preagg_cd_slot(cd: *const c_void, g: u32) -> CSiftPreaggCdDigest {

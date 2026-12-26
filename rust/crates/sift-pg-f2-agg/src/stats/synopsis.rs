@@ -10,7 +10,7 @@ use core::ffi::{c_int, c_void};
 use core::mem::{offset_of, size_of};
 use core::ptr;
 
-use crate::stats::card_mstats::{CSiftCardJoint, CSiftColCardStats, SIFT_CARD_JOINT_MAX};
+use crate::stats::card_mstats::{CSiftCardJoint, F2ColCardStats, SIFT_CARD_JOINT_MAX};
 use sift_abi::format::SIFT_F2_FMT_2_4;
 
 pub const SIFT_COL_SYNOPSIS_MAGIC: u32 = 0x4350_5359;
@@ -136,7 +136,7 @@ pub struct CSynBuiltView {
     pub plan_total_bytes: u64,
     pub manifest_version: u64,
     pub schema_hash: u32,
-    pub cols: *const CSiftColCardStats,
+    pub cols: *const F2ColCardStats,
     pub joints: *const CSiftCardJoint,
     pub scratch: *mut c_void,
     pub old_cx: *mut c_void,
@@ -273,7 +273,7 @@ unsafe fn materialize_synopsis_view(
     card_cx: *mut c_void,
 ) -> *mut c_void {
     let (mut cols_ptr, mut col_loaded_ptr, mut parts_ptr, mut joints_dst) = (
-        ptr::null_mut::<CSiftColCardStats>(),
+        ptr::null_mut::<F2ColCardStats>(),
         ptr::null_mut::<u8>(),
         ptr::null_mut::<CSiftCardPartition>(),
         ptr::null_mut::<CSiftCardJoint>(),

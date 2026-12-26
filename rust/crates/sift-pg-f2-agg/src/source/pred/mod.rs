@@ -57,7 +57,7 @@ const SIFT_PRED_SET_MIN_VALS: i32 = 9;
 use sift_pg_base::abi::consts::SIFT_COL_SHAPE_INET;
 
 // SiftColWVerdict (`src/col/api/source.h`)
-const SIFT_COLW_NONE: u32 = 0;
+use sift_pg_core::sys::root::col::abi::SIFT_COLW_NONE;
 
 // SiftColOp (`src/col/api/source.h`)
 

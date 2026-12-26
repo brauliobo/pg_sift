@@ -1,6 +1,7 @@
 //! Shared multi-arm two-level preagg granule callbacks and driver.
 
 use super::run::*;
+use sift_pg_agg_exec::abi::spec::CSiftAggSpec;
 
 use core::ffi::{c_int, c_void};
 use core::mem::{align_of, size_of};
@@ -399,7 +400,7 @@ pub unsafe extern "C" fn sift_rs_agg_unnest_two_level_multi(
                 arm_bailed: vec![false; n],
                 arm_uncovered: vec![false; n],
                 served,
-                cov: (*arms).cov,
+                cov: (*arms).cov.cast(),
                 deferred_stream: false,
                 allow_bail_all,
                 bailed_all: false,
@@ -419,9 +420,12 @@ pub unsafe extern "C" fn sift_rs_agg_unnest_two_level_multi(
             'body: {
                 let mut vetos: Vec<*const c_void> = Vec::with_capacity(n);
                 for i in 0..n {
-                    vetos.push((*(*arms.add(i)).inner_spec).derived_list_veto as *const c_void);
+                    vetos.push(
+                        (*(*arms.add(i)).inner_spec.cast::<CSiftAggSpec>()).derived_list_veto
+                            as *const c_void,
+                    );
                 }
-                let a0_ispec = &*(*arms).inner_spec;
+                let a0_ispec = &*(*arms).inner_spec.cast::<CSiftAggSpec>();
                 let gleaf = if a0_ispec.ext.is_null() {
                     -1
                 } else {
@@ -461,11 +465,11 @@ pub unsafe extern "C" fn sift_rs_agg_unnest_two_level_multi(
                     let _ = sift_r3_rs_two_preagg_ctx_init(
                         ctxs.add(i).cast::<c_void>(),
                         runs.add(i).cast::<c_void>(),
-                        a.outer_spec.cast::<c_void>(),
+                        a.outer_spec,
                         a.outer_group,
-                        a.plan.cast::<c_void>(),
+                        a.plan,
                         ext.cast::<c_void>(),
-                        a.inner_spec.cast::<c_void>(),
+                        a.inner_spec,
                         a.inner_group,
                         heap,
                         index,

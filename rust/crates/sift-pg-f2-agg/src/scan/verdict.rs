@@ -122,7 +122,6 @@ pub unsafe extern "C" fn sift_f2_heap_verdict(s: *const c_void, decided: *const 
 ///
 /// # Safety
 /// `active` must cover `n.div_ceil(64)` readable `u64` words.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_scan_few_rows(active: *const u64, n: c_int) -> bool {
     if active.is_null() || n <= 0 {
         return true;
@@ -227,7 +226,6 @@ pub unsafe extern "C" fn sift_f2_scan_window(s: *mut c_void, active: *mut u64, n
 ///
 /// # Safety
 /// `active` must cover `n.div_ceil(64)` readable `u64` words.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_scan_rows_to(active: *const u64, n: c_int) -> c_int {
     if active.is_null() || n <= 0 {
         return 0;

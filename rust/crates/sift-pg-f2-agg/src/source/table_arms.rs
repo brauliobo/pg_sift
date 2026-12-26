@@ -877,15 +877,15 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_agg_fold_end(
     err_status(err)
 }
 
+pub(crate) use crate::source::part_reads::{
+    f2agg_part_why, sift_r3_rs_f2agg_fetch, sift_r3_rs_f2agg_slab, sift_r3_rs_f2agg_vet,
+    sift_r3_rs_f2agg_zones,
+};
 pub(crate) use crate::source::read::{
     sift_r3_rs_f2agg_begin, sift_r3_rs_f2agg_end, sift_r3_rs_f2agg_entry_meets_time,
     sift_r3_rs_f2agg_granule, sift_r3_rs_f2agg_granule_begin, sift_r3_rs_f2agg_granule_tids_rows,
     sift_r3_rs_f2agg_granule_views_rows, sift_r3_rs_f2agg_part_close,
     sift_r3_rs_f2agg_part_meets_time, sift_r3_rs_f2agg_part_open, sift_r3_rs_f2agg_pending,
     sift_r3_rs_f2agg_time_window,
-};
-pub(crate) use crate::source::read_ext::{
-    f2agg_part_why, sift_r3_rs_f2agg_fetch, sift_r3_rs_f2agg_slab, sift_r3_rs_f2agg_vet,
-    sift_r3_rs_f2agg_zones,
 };
 pub(crate) use crate::source::scan_arms::sift_r3_rs_agg_scan_set_rows_bound;

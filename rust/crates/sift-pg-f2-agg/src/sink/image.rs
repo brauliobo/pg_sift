@@ -13,14 +13,14 @@ use core::ptr;
 use sift_vec::VEC_PAD;
 
 use crate::sink::slice::make_strview;
-use crate::source::pred_ext::CSiftArrImg;
+use crate::source::predicate_sets::CSiftArrImg;
 use sift_abi::SiftErrBuf;
 use sift_pg_agg_exec::{CSiftStrView, SVEC_I64, SVEC_STRVIEW};
 use sift_pg_table::col::api::{sift_arr_img_next, sift_arr_img_open};
 
-use crate::consts::SIFT_ARR_END;
+use crate::consts::ARRAY_END;
 use sift_pg_base::abi::consts::SIFT_ARR_TEXT;
-const SIFT_ARR_NULL: i32 = 1;
+const ARRAY_NULL: i32 = 1;
 
 /// C-ABI mirror of `SiftStrCell` (`src/col/granule/granule.h`).
 pub use sift_pg_base::abi::sift_types::CSiftStrCell;
@@ -77,10 +77,10 @@ unsafe fn put_elems(
         let st =
             unsafe { sift_arr_img_next(ptr::from_mut(&mut a).cast(), &mut ep, &mut elen, &mut v) }
                 as i32;
-        if st <= SIFT_ARR_END {
+        if st <= ARRAY_END {
             break st;
         }
-        if st != SIFT_ARR_NULL {
+        if st != ARRAY_NULL {
             // SAFETY: `at` is within allocated element range.
             unsafe { bit_set(valid, at) };
             if kind == SIFT_ARR_TEXT {
@@ -93,7 +93,7 @@ unsafe fn put_elems(
         }
         at += 1;
     };
-    step == SIFT_ARR_END
+    step == ARRAY_END
 }
 
 unsafe fn load_pull_image_view(p: *mut c_void, g: c_int) -> CPullImageView {

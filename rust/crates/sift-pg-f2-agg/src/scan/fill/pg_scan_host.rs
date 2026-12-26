@@ -132,7 +132,7 @@ pub(crate) unsafe fn sift_f2e_pg_collate_is_c(collid: u32) -> bool {
     unsafe { crate::proj::ctx_key::sift_f2e_pg_collate_is_c(collid) }
 }
 
-pub(crate) use crate::leaf::pg_leaf_ext::sift_f2e_pg_part_read_sec;
+pub(crate) use crate::leaf::scan_api::sift_f2e_pg_part_read_sec;
 
 #[inline]
 pub(crate) unsafe fn sift_host_pg_mcxt_create_small(

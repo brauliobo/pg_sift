@@ -334,8 +334,7 @@ pub unsafe extern "C" fn sift_agg_preagg_find_date_span(
 ///
 /// # Safety
 /// `cd` may be null or valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_preagg_cube_is_month_for_leaf(
+pub unsafe fn sift_agg_preagg_cube_is_month_for_leaf(
     cd: *const CSiftPreaggCubeDesc,
     date_leaf: c_int,
 ) -> bool {
@@ -363,8 +362,7 @@ pub unsafe extern "C" fn sift_agg_preagg_cube_is_month_for_leaf(
 ///
 /// # Safety
 /// `cd` may be null or valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_preagg_cube_is_day_for_leaf(
+pub unsafe fn sift_agg_preagg_cube_is_day_for_leaf(
     cd: *const CSiftPreaggCubeDesc,
     date_leaf: c_int,
 ) -> bool {
@@ -405,10 +403,7 @@ pub(crate) fn sift_agg_preagg_full_month_days(lo: i64, hi: i64) -> i64 {
 ///
 /// # Safety
 /// `cd` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_preagg_cube_has_month_dim(
-    cd: *const CSiftPreaggCubeDesc,
-) -> bool {
+pub unsafe fn sift_agg_preagg_cube_has_month_dim(cd: *const CSiftPreaggCubeDesc) -> bool {
     if cd.is_null() {
         return false;
     }

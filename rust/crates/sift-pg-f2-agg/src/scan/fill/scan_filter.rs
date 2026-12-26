@@ -17,7 +17,7 @@ use super::pg_scan_host::{
 };
 use super::scan::bin_keys_impl;
 use super::{
-    CAggDerived, CAggRaises, CAggScan, CAggSliceFill, CSiftF2Batch, SIFT_AGG_SCORE_ATTNO,
+    CAggDerived, CAggRaises, CAggScan, CAggSliceFill, F2ScanBatch, SIFT_AGG_SCORE_ATTNO,
     col_raises_impl, ensure_col_leaves_impl, fill_one_col_impl, raise_at_impl, raise_row_impl,
     spec_fvec,
 };
@@ -48,7 +48,7 @@ const fn xdim_key_is_col(xd: &CSiftAggXDim, k: usize) -> bool {
 
 unsafe fn pred_zone_all_true(
     s: *const CAggScan,
-    b: *const CSiftF2Batch,
+    b: *const F2ScanBatch,
     pred: *const CSiftPred,
     err: *mut SiftErrBuf,
 ) -> bool {
@@ -96,7 +96,7 @@ unsafe fn pred_zone_all_true(
 
 unsafe fn clause_zone_all_true(
     s: *const CAggScan,
-    b: *const CSiftF2Batch,
+    b: *const F2ScanBatch,
     cl: &CSiftClause,
     err: *mut SiftErrBuf,
 ) -> bool {
@@ -257,7 +257,7 @@ pub(crate) unsafe fn filter_proof_setup_impl(s: *mut CAggScan, err: *mut SiftErr
 /// # Safety
 /// `s` and `b` (when non-null) must be valid pointers.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2_agg_batch_prove_filters(s: *mut CAggScan, b: *const CSiftF2Batch) {
+pub unsafe extern "C" fn sift_f2_agg_batch_prove_filters(s: *mut CAggScan, b: *const F2ScanBatch) {
     if s.is_null() {
         return;
     }

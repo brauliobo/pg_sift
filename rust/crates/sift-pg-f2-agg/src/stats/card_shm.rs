@@ -10,7 +10,7 @@ use core::mem::size_of;
 use core::ptr;
 use core::sync::atomic::{AtomicBool, AtomicPtr, AtomicU32, Ordering, fence};
 
-use crate::stats::card_mstats::{CSiftCardJoint, CSiftColCardStats, SIFT_CARD_JOINT_MAX};
+use crate::stats::card_mstats::{CSiftCardJoint, F2ColCardStats, SIFT_CARD_JOINT_MAX};
 use crate::stats::colstat::CRelFileLocator;
 use crate::stats::synopsis::CSiftCardPartition;
 
@@ -88,7 +88,7 @@ struct CardShmData {
     n_zcols: u8,
     col_loaded: [u8; CARD_SHM_MAX_COLS],
     col_zslot: [i8; CARD_SHM_MAX_COLS],
-    cols: [CSiftColCardStats; CARD_SHM_MAX_COLS],
+    cols: [F2ColCardStats; CARD_SHM_MAX_COLS],
     parts: [CSiftCardPartition; CARD_SHM_MAX_PARTS],
     sample: [CSiftSampleGranule; SIFT_CARD_SAMPLE_GRANULES],
     col_zones: [[CSiftCardZone; SIFT_CARD_SAMPLE_GRANULES]; CARD_SHM_MAX_ZCOLS],
@@ -128,7 +128,7 @@ pub struct CCardShmViewExport {
     pub all_parts: bool,
     pub n_joints: u32,
     pub shm_key: CCardShmKey,
-    pub cols: *const CSiftColCardStats,
+    pub cols: *const F2ColCardStats,
     pub parts: *const CSiftCardPartition,
     pub sample: *const CSiftSampleGranule,
     pub joints: *const CSiftCardJoint,
@@ -168,7 +168,7 @@ impl Default for CCardShmViewExport {
 #[derive(Copy, Clone, Debug)]
 pub struct CCardShmViewImport {
     pub view: *mut c_void,
-    pub cols: *mut CSiftColCardStats,
+    pub cols: *mut F2ColCardStats,
     pub parts: *mut CSiftCardPartition,
     pub sample: *mut CSiftSampleGranule,
     pub joints: *mut CSiftCardJoint,

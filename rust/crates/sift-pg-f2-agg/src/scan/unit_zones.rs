@@ -94,9 +94,9 @@ pub(crate) unsafe fn sift_rs_unit_zone_apply_patch(u: *mut CSiftUnitZone, flags:
 /// `s`, `plan`, and `out` must be valid pointers.
 pub unsafe extern "C" fn sift_agg_scan_zones(
     s: *mut c_void,
-    plan: *const c_void,
+    plan: *const sift_pg_agg_exec::abi::par::CSiftParPlan,
     attno: i16,
-    out: *mut CSiftUnitZone,
+    out: *mut c_void,
 ) -> bool {
     if s.is_null() || plan.is_null() || out.is_null() {
         return false;
@@ -105,9 +105,9 @@ pub unsafe extern "C" fn sift_agg_scan_zones(
     unsafe {
         sift_f2e_pg_unit_zones_run(
             s,
-            plan,
+            plan.cast(),
             attno,
-            out,
+            out.cast(),
             SiftErrBuf::uninit_header().as_mut_ptr(),
         )
     }

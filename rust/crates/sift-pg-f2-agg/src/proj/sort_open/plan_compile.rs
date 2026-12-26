@@ -27,9 +27,9 @@ use sift_pg_agg_exec::f2_proj::{CSiftProjPred, CSiftProjSpec, sift_agg_proj_pick
 use crate::consts::{
     BT_EQUAL_STRATEGY, SK_ISNULL, SK_SEARCHARRAY, SK_SEARCHNOTNULL, SK_SEARCHNULL,
 };
+use sift_pg_agg_plan::plan::abi::unnest::BOOLEAN_EQUAL_OPERATOR;
+use sift_pg_agg_plan::plan::abi::unnest::PARAM_EXTERN;
 use sift_pg_agg_plan::plan::consts::FIRST_LOW_INVALID_HEAP_ATT;
-const BOOLEAN_EQUAL_OPERATOR: u32 = 91;
-const PARAM_EXTERN: c_int = 0;
 
 #[inline]
 pub(super) unsafe fn rel_descr(rel: *mut c_void, err: *mut SiftErrBuf) -> *const c_void {

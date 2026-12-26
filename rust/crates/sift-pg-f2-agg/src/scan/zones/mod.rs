@@ -84,7 +84,7 @@ unsafe fn sift_f2_exc_blocks_pred(
     }
 }
 
-use crate::leaf::pg_leaf_ext::sift_f2e_pg_part_read_sec;
+use crate::leaf::scan_api::sift_f2e_pg_part_read_sec;
 
 use crate::preagg::dist::zone_has_int_range;
 

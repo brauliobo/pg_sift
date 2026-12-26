@@ -115,20 +115,22 @@ struct CalValCacheEntry {
 }
 
 impl CalValCacheEntry {
-    const EMPTY: Self = Self {
-        key: 0,
-        stride: 0,
-        trunc_ts: 0,
-        d0: 0,
-        kind_ds: 0,
-        state: 0,
-    };
+    const fn empty() -> Self {
+        Self {
+            key: 0,
+            stride: 0,
+            trunc_ts: 0,
+            d0: 0,
+            kind_ds: 0,
+            state: 0,
+        }
+    }
 }
 
 thread_local! {
     /// Direct-mapped pure-math cache for `(key, stride, kind, date_source) -> (trunc_ts, d0)`.
     static CAL_VAL_CACHE: RefCell<[CalValCacheEntry; CAL_VAL_CACHE_LEN]> =
-        const { RefCell::new([CalValCacheEntry::EMPTY; CAL_VAL_CACHE_LEN]) };
+        const { RefCell::new([CalValCacheEntry::empty(); CAL_VAL_CACHE_LEN]) };
 }
 
 #[inline(never)]

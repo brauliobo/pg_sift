@@ -19,7 +19,7 @@ use crate::leaf::pg_leaf::{
     sift_f2as_pg_store_pf_remote_op, sift_f2as_pg_store_pf_sel_info,
     sift_f2as_pg_zone_bind_quals_tramp, sift_f2as_pg_zone_compile_quals_tramp, wr_off,
 };
-use crate::scan::unit_zones::{CSiftUnitZone, sift_agg_scan_zones};
+use crate::scan::unit_zones::sift_agg_scan_zones;
 use sift_pg_col::f2::gpu_plan_ops::{
     sift_gpu_f2_covers, sift_gpu_f2_dict, sift_gpu_f2_free, sift_gpu_f2_keys, sift_gpu_f2_locate,
     sift_gpu_f2_part, sift_gpu_f2_tab_key, sift_gpu_f2_unload,
@@ -72,7 +72,7 @@ const OFF_SQ_POSSIBLE: usize = 28;
 /// C-ABI mirror of `SiftZoneOps` (`src/core/store/ops.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
-pub struct CSiftZoneOps {
+pub struct F2ZoneOps {
     pub table_text: bool,
     pub table_star: bool,
     pub table_json: bool,
@@ -122,37 +122,20 @@ pub struct CSiftZoneOps {
     ),
 }
 
-/// C-ABI mirror of `SiftStoreParOps` (`src/core/store/ops.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftStoreParOps {
-    pub begin: unsafe extern "C" fn(
-        *const c_void,
-        *mut c_void,
-        *mut c_void,
-        *mut c_void,
-        c_int,
-        *const c_void,
-        *mut c_void,
-        *mut c_void,
-        *mut c_void,
-        *mut c_void,
-        *const c_void,
-        *mut c_void,
-    ) -> *mut c_void,
-    pub plan: unsafe extern "C" fn(*mut c_void, *const c_void, *mut c_void),
-    pub morsel_begin: unsafe extern "C" fn(*mut c_void, *const u64, u32),
-    pub morsel: unsafe extern "C" fn(*mut c_void, *mut c_void, *const c_void, u32, u32),
-    pub unmatched: unsafe extern "C" fn(*mut c_void),
-    pub end: unsafe extern "C" fn(*mut c_void),
-    pub zones: unsafe extern "C" fn(*mut c_void, *const c_void, i16, *mut CSiftUnitZone) -> bool,
-    pub source_plan: unsafe extern "C" fn(*mut c_void, *const c_void, *mut c_void),
-    pub plan_window: unsafe extern "C" fn() -> usize,
-    pub plan_stream:
-        unsafe extern "C" fn(*mut c_void, *const c_void, usize, *const c_void, *mut c_void),
-    pub morsel_begin_stream: unsafe extern "C" fn(*mut c_void, *const c_void, *mut c_void),
-    pub morsel_set_cdview: unsafe extern "C" fn(*mut c_void, *const c_void, *mut c_void),
-}
+use sift_pg_agg_exec::CSiftVec;
+use sift_pg_agg_exec::abi::{
+    par::CSiftParPartHdr,
+    spec::{CSiftAggScanStats, CSiftAggSpec},
+    vec::CSiftBatchSel,
+    win_topn::CSiftStoreParOps,
+};
+use sift_pg_agg_exec::group::abi::CSiftAggGroup;
+
+#[repr(transparent)]
+struct F2ParallelOps(CSiftStoreParOps);
+
+// SAFETY: source_plan is an immutable function address, like the other callbacks.
+unsafe impl Sync for F2ParallelOps {}
 
 unsafe extern "C" fn zone_quals_keys(
     q: *const c_void,
@@ -223,23 +206,30 @@ unsafe extern "C" {
         chunk_arg: *mut c_void,
     );
     fn sift_agg_scan_begin(
-        spec: *const c_void,
+        spec: *const CSiftAggSpec,
         heap: *mut c_void,
         index: *mut c_void,
         keys: *mut c_void,
         nkeys: c_int,
         quals: *const c_void,
         snap: *mut c_void,
-        stats: *mut c_void,
+        stats: *mut CSiftAggScanStats,
         star: *mut c_void,
         rows: *mut c_void,
-        emit: *const c_void,
+        emit: Option<
+            unsafe extern "C" fn(
+                *mut c_void,
+                *const CSiftBatchSel,
+                *const *mut CSiftVec,
+                *const *mut CSiftVec,
+            ),
+        >,
         emit_arg: *mut c_void,
     ) -> *mut c_void;
     fn sift_agg_scan_morsel(
         s: *mut c_void,
-        into: *mut c_void,
-        ref_p: *const c_void,
+        into: *mut CSiftAggGroup,
+        ref_p: *const CSiftParPartHdr,
         first: u32,
         n: u32,
     );
@@ -265,7 +255,7 @@ pub static sift_f2_gpu_ops: CSiftGpuOps = CSiftGpuOps {
 
 /// Exported `SiftZoneOps` vtable (`ops_zone.c`).
 #[unsafe(no_mangle)]
-pub static sift_f2_zone_ops: CSiftZoneOps = CSiftZoneOps {
+pub static sift_f2_zone_ops: F2ZoneOps = F2ZoneOps {
     table_text: true,
     table_star: true,
     table_json: true,
@@ -281,20 +271,20 @@ pub static sift_f2_zone_ops: CSiftZoneOps = CSiftZoneOps {
 
 /// Exported `SiftStoreParOps` vtable (`ops_zone.c`).
 #[unsafe(no_mangle)]
-pub static sift_f2_par_ops: CSiftStoreParOps = CSiftStoreParOps {
-    begin: sift_agg_scan_begin,
-    plan: sift_agg_scan_plan,
-    morsel_begin: sift_agg_scan_morsel_begin,
-    morsel: sift_agg_scan_morsel,
-    unmatched: sift_agg_scan_unmatched,
-    end: sift_agg_scan_end,
-    zones: sift_agg_scan_zones,
-    source_plan: sift_f2_agg_source_par_plan,
-    plan_window: sift_f2_plan_window,
-    plan_stream: sift_agg_scan_plan_stream,
-    morsel_begin_stream: sift_agg_scan_morsel_stream,
-    morsel_set_cdview: sift_agg_scan_morsel_set_cdview,
-};
+static sift_f2_par_ops: F2ParallelOps = F2ParallelOps(CSiftStoreParOps {
+    begin: Some(sift_agg_scan_begin),
+    plan: Some(sift_agg_scan_plan),
+    morsel_begin: Some(sift_agg_scan_morsel_begin),
+    morsel: Some(sift_agg_scan_morsel),
+    unmatched: Some(sift_agg_scan_unmatched),
+    end: Some(sift_agg_scan_end),
+    zones: Some(sift_agg_scan_zones),
+    source_plan: sift_f2_agg_source_par_plan as *const c_void,
+    plan_window: Some(sift_f2_plan_window),
+    plan_stream: Some(sift_agg_scan_plan_stream),
+    morsel_begin_stream: Some(sift_agg_scan_morsel_stream),
+    morsel_set_cdview: Some(sift_agg_scan_morsel_set_cdview),
+});
 
 /// Pure-Rust check if granule `g` was already offered during prefetch (`sift_store_prefetch_was_offered`).
 ///

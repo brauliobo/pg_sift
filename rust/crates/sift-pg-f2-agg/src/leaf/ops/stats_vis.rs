@@ -9,7 +9,7 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use crate::common::sift_host_pg_mcxt_delete;
 use crate::preagg::core::abi::CSiftPlanPartList;
 use crate::source::totals::CAggAcc;
-use crate::stats::card_mstats::{CSiftCardJoint, CSiftColCardStats};
+use crate::stats::card_mstats::{CSiftCardJoint, F2ColCardStats};
 use crate::stats::synopsis::{
     CSiftCardPartition, CSiftColPlanSynopsis, CSynBuiltView, CSynMetaInfo, CSynPlanInfo,
 };
@@ -416,7 +416,7 @@ pub(crate) unsafe fn sift_f2e_pg_syn_alloc_view(
     has_l0: bool,
     is_table: bool,
     card_cx: *mut c_void,
-    cols_out: *mut *mut CSiftColCardStats,
+    cols_out: *mut *mut F2ColCardStats,
     col_loaded_out: *mut *mut u8,
     parts_out: *mut *mut CSiftCardPartition,
     joints_dst_out: *mut *mut CSiftCardJoint,

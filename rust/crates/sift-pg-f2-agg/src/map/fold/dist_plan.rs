@@ -9,13 +9,14 @@ use sift_f2_agg::map_preagg::fold_cover::map_group_dist_aggs;
 use sift_vec::VEC_LEN;
 
 use super::{
-    DIST_SRC_DIM, DIST_SRC_LIST, DIST_SRC_NONE, DIST_SRC_ZONE_CONST, SAGG_C_I32, SIFT_AMEM_SPILL,
+    DIST_SRC_DIM, DIST_SRC_LIST, DIST_SRC_NONE, DIST_SRC_ZONE_CONST, SAGG_C_I32,
     SIFT_PAG_DIST_LIST_MAX, SIFT_PAG_DIST_PACKED_MAX, SIFT_PAG_NBINS, SIFT_PDIST_EMPTY,
-    SIFT_PDIST_MODE_MASK, SVEC_I32, SVEC_I64, SVEC_STRVIEW, batch_reset_impl, dist_read_one_rs,
-    dist_values_buf_rs, emit_cells_impl, fold_cell_one_impl, pag_cell_size, pag_dist_off,
-    sift_agg_map_cell_passes, sift_agg_map_dim_kdim_first, sift_agg_map_dim_kdim_next,
-    sift_agg_map_dim_ldim_first, sift_agg_map_dim_ldim_next, sift_agg_preagg_scope_cell_mult,
-    sift_agg_scope_spec_scalable, sift_pg_map_chunk_cx, sift_pg_map_dist_batch_read,
+    SIFT_PDIST_MODE_MASK, SPILL_MEMORY_CLASS, SVEC_I32, SVEC_I64, SVEC_STRVIEW, batch_reset_impl,
+    dist_read_one_rs, dist_values_buf_rs, emit_cells_impl, fold_cell_one_impl, pag_cell_size,
+    pag_dist_off, sift_agg_map_cell_passes, sift_agg_map_dim_kdim_first,
+    sift_agg_map_dim_kdim_next, sift_agg_map_dim_ldim_first, sift_agg_map_dim_ldim_next,
+    sift_agg_preagg_scope_cell_mult, sift_agg_scope_spec_scalable, sift_pg_map_chunk_cx,
+    sift_pg_map_dist_batch_read,
 };
 use crate::common::{err_failed, err_status, finish_out, host_alloc_in, host_realloc_ptr};
 use crate::map::abi::{CMapCellPlan, CMapPreagg, budget_try_reserve, zone_const};
@@ -59,7 +60,7 @@ pub(crate) unsafe fn map_build_cell_plan_rs(
                     0
                 };
             pl.reserved = 0;
-            if !budget_try_reserve((*mr.u).budget, SIFT_AMEM_SPILL as usize, base_bytes) {
+            if !budget_try_reserve((*mr.u).budget, SPILL_MEMORY_CLASS as usize, base_bytes) {
                 return Ok(());
             }
             let alloc_u32 = |cnt: usize| -> *mut u32 {
@@ -128,7 +129,7 @@ pub(crate) unsafe fn map_build_cell_plan_rs(
                         let ncap = (mcap * 2).max(mlen + cmatch).max(64);
                         if !budget_try_reserve(
                             (*mr.u).budget,
-                            SIFT_AMEM_SPILL as usize,
+                            SPILL_MEMORY_CLASS as usize,
                             u64::from(ncap - mcap) * 4,
                         ) {
                             return Ok(());

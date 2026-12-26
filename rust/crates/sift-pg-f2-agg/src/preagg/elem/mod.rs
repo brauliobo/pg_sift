@@ -42,10 +42,10 @@ use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColDef, SiftZone};
 use sift_pg_f2_storage::storage::part::pin_scan::sift_f2_exc_has;
 
 // SiftAggElemFn (`src/agg/ext.h`)
+use sift_pg_agg_plan::plan::abi::unnest::SAGG_E_MEMBERS;
+use sift_pg_agg_plan::plan::consts::SAGG_E_EACH;
 use sift_pg_base::abi::SAGG_E_RECORDSET;
 use sift_pg_base::abi::consts::SAGG_E_ELEMS_TEXT;
-const SAGG_E_MEMBERS: u32 = 6;
-const SAGG_E_EACH: u32 = 7;
 
 use crate::consts::{SIFT_DERIVED_LEAF_BASE, SIFT_DICT_KIND_STR};
 

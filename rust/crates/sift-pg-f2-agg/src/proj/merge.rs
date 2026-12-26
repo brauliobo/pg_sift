@@ -21,7 +21,7 @@ use sift_pg_agg_exec::f2_proj::{
 };
 
 use sift_pg_base::abi::consts::SIFT_MEM_EXACT_BLOCK;
-const SIFT_MEM_HARD: u32 = 2;
+use sift_pg_base::abi::consts_shared::SIFT_MEM_HARD;
 
 /// C-ABI mirror of `SiftProjNextFn`.
 pub type SiftProjNextFn =
@@ -675,7 +675,7 @@ pub(crate) unsafe fn sift_proj_topk_add(
         unsafe { kept_heap_push(tr.kept, idx, copied, tr) };
     }
     // SAFETY: PG_TRY-guarded pressure check.
-    tr.over = unsafe { sift_f2e_pg_topk_mem_pressure(tr.mem_handle, true) } == SIFT_MEM_HARD;
+    tr.over = unsafe { sift_f2e_pg_topk_mem_pressure(tr.mem_handle, true) } == SIFT_MEM_HARD as u32;
     !tr.over
 }
 

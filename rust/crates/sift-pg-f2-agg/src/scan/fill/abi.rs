@@ -135,7 +135,7 @@ pub struct CAggRaises {
 /// C-ABI mirror of `SiftF2Batch` (`src/col/f2/sink/sink.h`, 88 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
-pub struct CSiftF2Batch {
+pub struct F2ScanBatch {
     pub views: *const CColView,
     pub tid: *const u64,
     pub live: *const u64,
@@ -249,7 +249,7 @@ pub struct CAggScan {
     pub has_gated_args: bool,
     pub fclause_provable: u64,
     pub batch_filter_all_true: u64,
-    pub cur_batch: *const CSiftF2Batch,
+    pub cur_batch: *const F2ScanBatch,
     pub batch_gen: u64,
     pub doc_cache: *mut CAggDocCacheEntry,
     pub doc_cache_n: c_int,
@@ -288,11 +288,11 @@ const _: () = {
     assert!(offset_of!(CAggRaises, uncast) == 4480);
     assert!(offset_of!(CAggRaises, rows) == 8896);
     assert!(offset_of!(CAggRaises, r#where) == 9152);
-    assert!(size_of::<CSiftF2Batch>() == 88);
-    assert!(offset_of!(CSiftF2Batch, n) == 48);
-    assert!(offset_of!(CSiftF2Batch, load_leaves) == 56);
-    assert!(offset_of!(CSiftF2Batch, leaf_zone) == 72);
-    assert!(offset_of!(CSiftF2Batch, load_ctx) == 80);
+    assert!(size_of::<F2ScanBatch>() == 88);
+    assert!(offset_of!(F2ScanBatch, n) == 48);
+    assert!(offset_of!(F2ScanBatch, load_leaves) == 56);
+    assert!(offset_of!(F2ScanBatch, leaf_zone) == 72);
+    assert!(offset_of!(F2ScanBatch, load_ctx) == 80);
     assert!(size_of::<CAggDerived>() == 2696);
     assert!(offset_of!(CAggDerived, out_vec) == 2112);
     assert!(size_of::<CAggScan>() == 6208);

@@ -44,9 +44,9 @@ use sift_pg_base::abi::SAGG_SRC_ATTR;
 
 use crate::consts::ASRC_COND_STREAM;
 
-const SIFT_CELL_AGG_FILTER: u8 = 0;
+const CELL_FILTER: u8 = 0;
 const SIFT_CELL_AGG_DIRECT: u8 = 1;
-const SIFT_CELL_AGG_SKIP: u8 = 2;
+const CELL_SKIP: u8 = 2;
 
 use sift_pg_base::abi::consts::SIFT_CLAUSE_MAX_PREDS;
 
@@ -472,16 +472,7 @@ pub unsafe fn sift_agg_preagg_bind_agg_filter(
     if bound_fcols {
         // SAFETY: updates eval mask and mode.
         unsafe {
-            sift_f2e_pg_pb_set_agg_filter_state(
-                pb,
-                j,
-                false,
-                false,
-                bit,
-                true,
-                false,
-                SIFT_CELL_AGG_FILTER,
-            );
+            sift_f2e_pg_pb_set_agg_filter_state(pb, j, false, false, bit, true, false, CELL_FILTER);
         }
         return true;
     }
@@ -496,16 +487,7 @@ pub unsafe fn sift_agg_preagg_bind_agg_filter(
     if zone_ok {
         // SAFETY: marks residual bind and SKIP mode.
         unsafe {
-            sift_f2e_pg_pb_set_agg_filter_state(
-                pb,
-                j,
-                false,
-                true,
-                bit,
-                false,
-                true,
-                SIFT_CELL_AGG_SKIP,
-            );
+            sift_f2e_pg_pb_set_agg_filter_state(pb, j, false, true, bit, false, true, CELL_SKIP);
         }
         return true;
     }

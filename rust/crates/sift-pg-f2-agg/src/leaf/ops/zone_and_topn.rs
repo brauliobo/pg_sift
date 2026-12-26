@@ -1,5 +1,3 @@
-//! Rust leaf wrappers & migrated orchestration for `scan_fill_ffi` & `agg_source_batch` (replacing `f2_agg_pg_scan.c`).
-
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 

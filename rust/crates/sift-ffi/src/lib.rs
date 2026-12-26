@@ -67,9 +67,9 @@ pub mod flip2_f1 {
     pub use sift_pg_f1::pagg::{super_leaf as pagg_super, types as pagg_types};
 }
 #[cfg(feature = "host-pg")]
-pub use f2::agg::compat::f2_source;
-#[cfg(feature = "host-pg")]
-pub use f2::agg::compat::f2e_f2agg_ffi;
+pub(crate) mod f2e_f2agg_ffi {
+    pub(crate) use crate::f2::agg::preagg::core as preagg_core_ffi;
+}
 #[cfg(feature = "host-pg")]
 pub use f2::manifest::legacy_fsm as f2_fsm_manifest_ffi;
 #[cfg(feature = "host-pg")]
@@ -91,8 +91,6 @@ pub use agg::exec as r3_agv_ffi;
 #[cfg(feature = "host-pg")]
 pub(crate) use agg_core::exec::compat::r3_aex_ffi;
 pub use col::compat as r3_col_ffi;
-#[cfg(feature = "host-pg")]
-pub use f2::agg::compat::f2_source as r3_f2as_ffi;
 #[cfg(feature = "host-pg")]
 pub use f2::storage::compat::pc as r3_f2_pc_ffi;
 #[cfg(feature = "host-pg")]

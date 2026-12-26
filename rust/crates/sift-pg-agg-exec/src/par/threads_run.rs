@@ -38,8 +38,8 @@ use crate::abi::par::{
     SIFT_PAR_GROUP_TOPK_MAX, SIFT_PAR_ITEMS_MIN, SIFT_PAR_RING,
 };
 use crate::abi::pg_leaves::{
-    agg_exact_float, c_try, elog_str, fast, get_ordering_op_properties, invariant_check, list_len,
-    mcxt_alloc, mcxt_alloc0, mcxt_cur, mcxt_switch, p_u64, palloc, pwt_pg_entry, sift_collate_is_c,
+    agg_exact_float, c_try, elog_str, fast, invariant_check, list_len, mcxt_alloc, mcxt_alloc0,
+    mcxt_cur, mcxt_switch, ordering_op_properties, p_u64, palloc, pwt_pg_entry, sift_collate_is_c,
 };
 use crate::abi::win_topn::{CParQual, CSiftParCfg};
 use crate::host::{
@@ -639,30 +639,19 @@ unsafe extern "C" fn grp_shape(
                         } else {
                             ok = false;
                         }
-                        let mut of = 0u32;
-                        let mut oi = 0u32;
-                        let mut cs = 0i16;
-                        let sop = it.sortop;
-                        let _ = c_try(|| {
-                            get_ordering_op_properties(sop, &raw mut of, &raw mut oi, &raw mut cs)
-                        })?;
-                        (*sh).gs.desc = i32::from(cs) == SIFT_CMP_GT;
+                        let ordering = ordering_op_properties(it.sortop)?;
+                        (*sh).gs.desc =
+                            ordering.is_some_and(|(_, _, strategy)| strategy == SIFT_CMP_GT);
                     }
                 }
                 let mut i = met;
                 while ok && i < (*sp).ntopk {
                     let it = &(*sp).topk_item[i as usize];
-                    let mut of = 0u32;
-                    let mut oi = 0u32;
-                    let mut cs = 0i16;
-                    let sop = it.sortop;
-                    let _ = c_try(|| {
-                        get_ordering_op_properties(sop, &raw mut of, &raw mut oi, &raw mut cs)
-                    })?;
+                    let ordering = ordering_op_properties(it.sortop)?;
                     let key_idx = i - met;
                     let is_str = (((*sh).gs.strs >> (key_idx as u32)) & 1) != 0;
                     if it.pos != key_idx
-                        || i32::from(cs) != SIFT_CMP_LT
+                        || !ordering.is_some_and(|(_, _, strategy)| strategy == SIFT_CMP_LT)
                         || it.nulls_first
                         || (is_str && !c_try(|| sift_collate_is_c(it.collid))?)
                     {

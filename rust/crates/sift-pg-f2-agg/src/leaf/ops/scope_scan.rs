@@ -1,5 +1,3 @@
-//! Rust leaf wrappers & migrated CustomScanMethods (`sift_rs_scope_*`) for `f2_agg_pg_scope.c`.
-
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;

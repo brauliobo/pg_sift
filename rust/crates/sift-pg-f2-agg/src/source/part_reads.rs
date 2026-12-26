@@ -1,5 +1,3 @@
-//! Split from `agg_read.rs` (slab, zones, vet, part_why, fetch).
-
 //! Rust-migrated `agg/read.c` (`f2agg_*`) cutover, eliminating `f2as_scan_hooks_ext.c`
 //! and the `agg/read.c` hooks in `f2as_arms_hooks.c`.
 

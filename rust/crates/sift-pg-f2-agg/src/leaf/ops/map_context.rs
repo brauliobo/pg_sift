@@ -1,5 +1,3 @@
-//! Rust leaf wrappers & migrated orchestration for `map_*` (replacing `f2_agg_pg_f2e_map.c`).
-
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
@@ -19,7 +17,7 @@ pub(crate) unsafe fn sift_pg_map_my_pid() -> u32 {
     a.w[5]
 }
 
-pub(crate) use crate::leaf::ops::g3_two_a::sift_f2pg_two_agg_force as sift_pg_map_force_agg;
+pub(crate) use crate::leaf::ops::two_level_storage::sift_f2pg_two_agg_force as sift_pg_map_force_agg;
 
 pub unsafe fn sift_pg_map_granule_rows() -> u32 {
     let a = unsafe { F2AggLeafArgs::default().qa(A_ENV_GLOBALS) };
@@ -144,7 +142,7 @@ pub(crate) unsafe fn sift_pg_map_part_cube_stats<O>(cubes: *const c_void, k: c_i
     };
 }
 
-pub(crate) use crate::leaf::ops::g3_two_a::sift_f2pg_two_rel_has_emb_preagg as sift_pg_map_rel_has_embedded_preagg;
+pub(crate) use crate::leaf::ops::two_level_storage::sift_f2pg_two_rel_has_emb_preagg as sift_pg_map_rel_has_embedded_preagg;
 
 pub(crate) unsafe fn sift_pg_map_elem_eval(
     eev: *mut c_void,

@@ -1,5 +1,3 @@
-//! Rust leaf wrappers & migrated orchestration for `preagg_core_ffi` (replacing `f2_agg_pg_preagg_proj.c`).
-
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
@@ -357,7 +355,7 @@ pub(crate) unsafe fn sift_pg_pp_plan_op(
             let mut cs = 0.0f64;
             let mut oid = 0u32;
             unsafe {
-                let _ = crate::leaf::ops::scan_b::sift_rs_map_month_day_pair(
+                let _ = crate::leaf::ops::granule_filter::sift_rs_map_month_day_pair(
                     root,
                     rel,
                     *ptrs,

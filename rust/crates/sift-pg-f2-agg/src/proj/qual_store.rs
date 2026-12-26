@@ -158,7 +158,7 @@ pub unsafe fn sift_r3_rs_store_scopes_inner(
             let msg =
                 CString::new(format!("scope of table \"{rname}\": {serr}")).unwrap_or_default();
             let mut er = SiftF2AsPgReq::sub(0)
-                .i(1, ERRCODE_INVALID_PARAMETER_VALUE)
+                .i(1, ERRCODE_INVALID_PARAMETER_VALUE as i32)
                 .p(0, msg.as_ptr().cast_mut().cast());
             return f2_ext_err(10, &mut er, eb);
         }
@@ -333,7 +333,7 @@ pub unsafe fn sift_r3_rs_store_hydrate_inner(
             let msg = CString::new(format!("compression of table \"{rname}\": {cerr}"))
                 .unwrap_or_default();
             let mut er = SiftF2AsPgReq::sub(0)
-                .i(1, ERRCODE_INVALID_PARAMETER_VALUE)
+                .i(1, ERRCODE_INVALID_PARAMETER_VALUE as i32)
                 .p(0, msg.as_ptr().cast_mut().cast());
             return f2_ext_err(10, &mut er, eb);
         }
@@ -492,7 +492,7 @@ pub unsafe fn sift_r3_rs_store_hydrate_inner(
 pub unsafe extern "C" fn sift_r3_rs_f2_owns_rel(relid: u32, is_table: bool) -> bool {
     let rk = unsafe { get_rel_relkind(relid) };
     if is_table {
-        (rk == RELKIND_RELATION as core::ffi::c_char || rk == RELKIND_MATVIEW)
+        (rk == RELKIND_RELATION as core::ffi::c_char || rk == RELKIND_MATVIEW as core::ffi::c_char)
             && unsafe { sift_tbl_is_f2_oid(relid) }
     } else if rk == RELKIND_INDEX as core::ffi::c_char {
         let mut r = SiftF2AsPgReq::sub(8).u(0, relid);

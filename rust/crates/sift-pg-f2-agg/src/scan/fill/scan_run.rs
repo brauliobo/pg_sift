@@ -402,13 +402,7 @@ pub(super) unsafe fn scan_run(
             Some(sift_agg_vis_trusted),
             ptr::addr_of_mut!((*s).vis).cast(),
         );
-        if !(*s).router.is_null() {
-            let rt = &*(*s).router.cast::<SiftScopeRouter>();
-            sift_agg_vis_set_sparse(
-                ptr::addr_of_mut!((*s).vis).cast(),
-                rt.mask.kept <= 256 || u64::from(rt.mask.kept) * 8 <= u64::from(rt.mask.n),
-            );
-        }
+        set_router_visibility(s, (*s).router);
         if ((*s).shortcuts & SC_STAT) != 0 {
             (*s).stat =
                 colstat_begin_impl((*s).spec.cast(), (*s).group, index, meta.first, cur_cx).cast();
@@ -578,5 +572,12 @@ pub(super) unsafe fn scan_run(
             return;
         }
         scan_end_impl(s, err);
+    }
+}
+
+pub(crate) unsafe fn set_router_visibility(s: *mut CAggScan, router: *const c_void) {
+    if let Some(route) = unsafe { router.cast::<SiftScopeRouter>().as_ref() } {
+        let sparse = sift_f2_agg::scan::router_is_sparse(route.mask.kept as u32, route.mask.n);
+        unsafe { sift_agg_vis_set_sparse(ptr::addr_of_mut!((*s).vis).cast(), sparse) };
     }
 }

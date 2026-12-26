@@ -299,5 +299,5 @@ pub(crate) unsafe fn MemoryContextReset(cx: *mut HostMemCtx) {
 
 #[inline]
 pub(crate) unsafe fn sift_f2pg_two_sort_stored(ctx: *mut c_void, err: *mut SiftErrBuf) {
-    unsafe { crate::leaf::ops::g3_two_a::sift_f2pg_two_sort_stored(ctx.cast(), err) }
+    unsafe { crate::leaf::ops::two_level_storage::sift_f2pg_two_sort_stored(ctx.cast(), err) }
 }

@@ -1,6 +1,3 @@
-//! Rust leaf bridge adapters (Part B: ordered scan, AM, tuplesort, datum,
-//! preagg_live_elem, map_dim) backed by `sift_f2as_pg_op` and `sift_f2as_pg_ext_op`.
-
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 
@@ -54,7 +51,7 @@ fn nan_next_table() -> [u8; 4] {
     ]
 }
 
-use crate::leaf::pg_bridge_a3::scan_mask_empty_rs as sift_scan_mask_empty;
+use crate::leaf::scan_planning::scan_mask_empty_rs as sift_scan_mask_empty;
 
 #[inline]
 unsafe fn sift_f2_pin_slot_detach(s: *mut c_void) {
@@ -80,7 +77,7 @@ unsafe fn sift_f2_pin_slot_detach(s: *mut c_void) {
     }
 }
 
-/* ---- Ordered scan & AM leaves (for pg_leaf_ext.rs) ---- */
+/* ---- Ordered scan & AM leaves (for scan_api.rs) ---- */
 
 pub unsafe fn sift_f2as_pg_am_beginscan(
     index: *mut c_void,
@@ -160,11 +157,11 @@ pub unsafe fn sift_f2as_pg_am_endscan_free(
 ) {
     let want: *mut c_void = unsafe { rd_off(s, 2064) };
     if !want.is_null() {
-        unsafe { crate::leaf::pg_bridge_a::sift_r3_pg_bms_free(want) };
+        unsafe { crate::leaf::pg_context::sift_r3_pg_bms_free(want) };
     }
     unsafe {
-        crate::leaf::pg_bridge_a::sift_f2as_pg_mcxt_delete(cx, err);
-        crate::leaf::pg_bridge_a::sift_f2as_pg_pfree(s);
+        crate::leaf::pg_context::sift_f2as_pg_mcxt_delete(cx, err);
+        crate::leaf::pg_context::sift_f2as_pg_pfree(s);
     }
 }
 

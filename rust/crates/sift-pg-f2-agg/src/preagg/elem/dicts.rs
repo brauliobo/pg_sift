@@ -12,13 +12,11 @@ use super::*;
 use sift_abi::SiftErrBuf;
 
 /// Returns whether element function `fn_id` is a map-each function (`sift_agg_preagg_fn_map`).
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_agg_preagg_fn_map(fn_id: u32) -> bool {
     fn_id >= SAGG_E_EACH
 }
 
 /// Returns whether element function `fn_id` is supported by preagg cubes (`sift_agg_preagg_fn_ok`).
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_agg_preagg_fn_ok(fn_id: u32) -> bool {
     sift_agg_preagg_fn_map(fn_id)
         || fn_id == SAGG_E_RECORDSET
@@ -41,7 +39,6 @@ fn find_leaf_in(leaves: &[u16], count: u8, leaf: c_int) -> c_int {
 ///
 /// # Safety
 /// `cd` must be valid.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_preagg_find_dim(
     cd: *const CSiftPreaggCubeDesc,
     leaf: c_int,
@@ -54,7 +51,6 @@ pub unsafe extern "C" fn sift_agg_preagg_find_dim(
 ///
 /// # Safety
 /// `cd` must be valid.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_preagg_find_meas(
     cd: *const CSiftPreaggCubeDesc,
     leaf: c_int,
@@ -67,7 +63,6 @@ pub unsafe extern "C" fn sift_agg_preagg_find_meas(
 ///
 /// # Safety
 /// `cd` must be valid.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_preagg_find_dist(
     cd: *const CSiftPreaggCubeDesc,
     leaf: c_int,

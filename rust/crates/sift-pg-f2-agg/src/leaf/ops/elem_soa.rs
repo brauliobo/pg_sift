@@ -17,7 +17,7 @@ use crate::preagg::soa::CSoaFoldView;
 use crate::preagg::time::CSiftPreaggQual;
 use crate::source::pred::CColView;
 use crate::source::totals::CAggAcc;
-use crate::stats::card_mstats::{CSiftCardJoint, CSiftColCardStats};
+use crate::stats::card_mstats::{CSiftCardJoint, F2ColCardStats};
 use crate::two::star_read::CSiftPreaggReadSpec;
 use sift_pg_agg_exec::compat::r3_aex_ffi::agg_abi::CSiftAggSpec;
 use sift_pg_agg_exec::{CSiftBatchSel, CSiftVec};
@@ -293,7 +293,7 @@ struct CSiftCardStatsViewPrefix {
     n_sample: u32,
     has_l0: bool,
     rows_from_pg: bool,
-    cols: *const CSiftColCardStats,
+    cols: *const F2ColCardStats,
     parts: *const c_void,
     sample: *const c_void,
     sample_zones: *const c_void,
@@ -386,7 +386,7 @@ pub(crate) unsafe fn sift_f2e_pg_granule_cell_inputs(
                 break;
             }
             if !ca.p[0].is_null() {
-                let cs = unsafe { &*ca.p[0].cast::<CSiftColCardStats>() };
+                let cs = unsafe { &*ca.p[0].cast::<F2ColCardStats>() };
                 if (cs.flags & SIFT_CSTAT_HAS_NDV) != 0 {
                     unsafe {
                         *leaves_out.add(nk as usize) = leaf as u16;

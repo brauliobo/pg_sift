@@ -20,7 +20,7 @@ use super::card_leaf::{
     copy_chosen_parts, count_and_choose_parts, sample_unheld, sift_f2_card_ensure_col,
 };
 use super::{
-    CF2CardMStatsSrc, CSiftColCardStats, card_fill_col_stats_impl, card_fold_mstats_joints_impl,
+    CF2CardMStatsSrc, F2ColCardStats, card_fill_col_stats_impl, card_fold_mstats_joints_impl,
 };
 use crate::abi_readers::{part_hdr_dims, sec_len};
 use crate::common::{err_failed, err_status, host_alloc_in};
@@ -168,7 +168,7 @@ pub extern "C" fn sift_f2_card_view_size(ncols: u32, nparts: u32, nsample: u32) 
         nparts,
         nsample,
         size_of::<CF2CardView>(),
-        size_of::<CSiftColCardStats>(),
+        size_of::<F2ColCardStats>(),
         size_of::<CSiftCardPartition>(),
         size_of::<CSiftSampleGranule>(),
         size_of::<*const CSiftCardZone>(),
@@ -193,7 +193,7 @@ unsafe fn card_view_alloc(
         let v = ptr::addr_of_mut!((*fv).view);
         let mut off = maxalign(size_of::<CF2CardView>());
         (*v).cols = base.add(off).cast();
-        off += maxalign((ncols as usize) * size_of::<CSiftColCardStats>());
+        off += maxalign((ncols as usize) * size_of::<F2ColCardStats>());
         (*v).parts = base.add(off).cast();
         off += maxalign((nparts as usize) * size_of::<CSiftCardPartition>());
         (*v).sample = base.add(off).cast();
@@ -608,7 +608,7 @@ unsafe fn build_view(
         } else {
             ptr::null()
         };
-        let v_cols = (*v).cols.cast_mut().cast::<CSiftColCardStats>();
+        let v_cols = (*v).cols.cast_mut().cast::<F2ColCardStats>();
         let rep_f = (represented_rows as f64).max(1.0);
         for c in 0..ncols {
             let cs = &mut *v_cols.add(c);

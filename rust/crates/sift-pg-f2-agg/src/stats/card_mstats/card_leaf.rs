@@ -11,7 +11,7 @@ use sift_abi::format::{SIFT_ZONE_KEY_ALL_ABSENT, SIFT_ZONE_KEY_ALL_PRESENT};
 use sift_abi::{HostMemCtx, SiftErrBuf};
 use sift_f2_agg::card_fold::scale_card_leaf_counts;
 
-use super::CSiftColCardStats;
+use super::F2ColCardStats;
 use super::card::{
     CF2CardPart, CF2CardView, CSiftPlanSnapshot, CardPart, CardSample, SIFT_AGG_CARD_PARTS,
     card_open_part, choose_parts,
@@ -30,7 +30,7 @@ use sift_pg_f2_storage::storage::common::pg_rs_call;
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftZone;
 use sift_pg_f2_storage::storage::part::base::read::sift_part_section;
 
-use crate::consts::SIFT_CARD_HIST_BUCKETS;
+use crate::consts::CARD_HIST_BUCKETS;
 use sift_pg_base::abi::consts::SIFT_CSTAT_HAS_RANGE;
 const SIFT_CSTAT_HAS_KEY_PRESENT: u16 = 1 << 2;
 use crate::consts::SIFT_CSTAT_HAS_HIST;
@@ -203,7 +203,7 @@ fn zone_hist(
     weights: &[f64],
     gmin: i64,
     gmax: i64,
-    bounds: &mut [i64; SIFT_CARD_HIST_BUCKETS + 1],
+    bounds: &mut [i64; CARD_HIST_BUCKETS + 1],
 ) -> usize {
     let mut steps: Vec<(i64, f64)> = Vec::with_capacity(z.len() * 2);
     let mut total = 0.0f64;
@@ -227,28 +227,28 @@ fn zone_hist(
     let mut dens = 0.0f64;
     let mut j = 1usize;
     for e in 0..steps.len().saturating_sub(1) {
-        if j >= SIFT_CARD_HIST_BUCKETS {
+        if j >= CARD_HIST_BUCKETS {
             break;
         }
         let width = (steps[e + 1].0 as f64) - (steps[e].0 as f64);
         dens += steps[e].1;
-        while j < SIFT_CARD_HIST_BUCKETS
+        while j < CARD_HIST_BUCKETS
             && dens > 0.0
-            && acc + dens * width >= total * (j as f64) / (SIFT_CARD_HIST_BUCKETS as f64)
+            && acc + dens * width >= total * (j as f64) / (CARD_HIST_BUCKETS as f64)
         {
-            let target = total * (j as f64) / (SIFT_CARD_HIST_BUCKETS as f64);
+            let target = total * (j as f64) / (CARD_HIST_BUCKETS as f64);
             let pos = steps[e].0.saturating_add(((target - acc) / dens) as i64);
             bounds[j] = pos.min(gmax).max(bounds[j - 1]);
             j += 1;
         }
         acc += dens * width;
     }
-    while j < SIFT_CARD_HIST_BUCKETS {
+    while j < CARD_HIST_BUCKETS {
         bounds[j] = gmax;
         j += 1;
     }
-    bounds[SIFT_CARD_HIST_BUCKETS] = gmax;
-    SIFT_CARD_HIST_BUCKETS
+    bounds[CARD_HIST_BUCKETS] = gmax;
+    CARD_HIST_BUCKETS
 }
 
 struct LeafFold {
@@ -361,7 +361,7 @@ unsafe fn fold_leaf(
 }
 
 fn fill_leaf(
-    cs: &mut CSiftColCardStats,
+    cs: &mut F2ColCardStats,
     lf: &LeafFold,
     zf: &ZoneFold,
     all_parts: bool,
@@ -399,7 +399,7 @@ fn fill_leaf(
             ) > 0
         {
             cs.flags |= SIFT_CSTAT_HAS_HIST;
-            cs.n_hist = SIFT_CARD_HIST_BUCKETS as u8;
+            cs.n_hist = CARD_HIST_BUCKETS as u8;
         }
     }
     cs.avg_dec_bytes_row = cs.avg_comp_bytes_row.max(8.0);
@@ -547,7 +547,7 @@ pub unsafe extern "C" fn sift_f2_card_ensure_col(s: *const SiftCardStatsView, co
             .view
             .cols
             .cast_mut()
-            .cast::<CSiftColCardStats>()
+            .cast::<F2ColCardStats>()
             .add(col as usize);
         if (*fv).nchosen == 0 && !(*fv).needs_chosen {
             let lf = LeafFold::empty();

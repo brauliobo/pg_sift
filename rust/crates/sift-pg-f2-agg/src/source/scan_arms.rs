@@ -86,8 +86,8 @@ use sift_pg_f2_storage::consts::SPO_LT;
 
 use sift_pg_f2_storage::consts::SPO_LE;
 
+use sift_pg_base::abi::consts_shared::SPK_INT;
 use sift_pg_f2_storage::consts::SPO_GE;
-const SPK_INT: c_int = 0;
 
 #[repr(C)]
 struct ArmsCtx {
@@ -416,7 +416,7 @@ unsafe fn gate_pred_to_col(
             let src = unsafe { rd_off::<*const u8>(pred, OFF_PRED_SET_VALS) };
             for i in 0..sn as usize {
                 let sv = unsafe { src.add(i * PRED_VAL_SIZE) };
-                if kind == SPK_INT {
+                if kind == SPK_INT as i32 {
                     unsafe { (*vals.add(i)).v_bits = rd_off::<u64>(sv.cast(), 0) };
                 } else {
                     unsafe { (*vals.add(i)).v_bits = rd_off::<f64>(sv.cast(), 0).to_bits() };
@@ -430,7 +430,7 @@ unsafe fn gate_pred_to_col(
     }
     let val = unsafe { host_alloc_in(ptr::null_mut(), size_of::<CColValue>(), 8, true) }
         .cast::<CColValue>();
-    if kind == SPK_INT {
+    if kind == SPK_INT as i32 {
         unsafe { (*val).v_bits = rd_off::<u64>(pred, OFF_PRED_I) };
     } else {
         unsafe { (*val).v_bits = rd_off::<f64>(pred, OFF_PRED_F).to_bits() };

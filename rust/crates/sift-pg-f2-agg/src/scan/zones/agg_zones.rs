@@ -30,12 +30,12 @@ use sift_pg_f2_storage::storage::l0::zone_verdict::{
 use sift_pg_table::col::api::SiftColSchema;
 use sift_pg_table::col_am::preds::sift_col_shape_op;
 
-use crate::consts::SIFT_AGG_MAX_BOUNDS;
+use crate::consts::F2_MAX_SCAN_BOUNDS;
 
-use sift_pg_f2_storage::consts::SIFT_AGG_MAX_SETS;
-const SIFT_COL_SHAPE_RANGE: u32 = 1;
-const SIFT_COL_SHAPE_INET: u32 = 2;
 use sift_pg_base::abi::consts::{SSP_EXACT, SSP_RANGE_LIST};
+use sift_pg_base::abi::consts_shared::SIFT_COL_SHAPE_INET;
+use sift_pg_base::abi::consts_shared::SIFT_COL_SHAPE_RANGE;
+use sift_pg_f2_storage::consts::SIFT_AGG_MAX_SETS;
 
 /// C-ABI mirror of `SiftAggRange` (`src/agg/vexpr.h`, 264 bytes).
 use sift_pg_agg_exec::periodic::CSiftAggRange;
@@ -62,9 +62,9 @@ const fn col_def_shape(d: &SiftColDef) -> u32 {
     if (d.flags & SIFT_COLD_SHAPE) == 0 {
         0
     } else if (d.flags & SIFT_COLD_NET) != 0 {
-        SIFT_COL_SHAPE_INET
+        SIFT_COL_SHAPE_INET as u32
     } else if d.lanes == 3 {
-        SIFT_COL_SHAPE_RANGE
+        SIFT_COL_SHAPE_RANGE as u32
     } else {
         0
     }
@@ -129,7 +129,7 @@ unsafe fn range_test(
             .cast::<SiftColPred>();
         let vals = host_alloc_in(ptr::null_mut(), 3 * nb * size_of::<SiftColValue>(), 8, true)
             .cast::<SiftColValue>();
-        let mut leaf = [0i32; SIFT_AGG_MAX_BOUNDS];
+        let mut leaf = [0i32; F2_MAX_SCAN_BOUNDS];
         for b in 0..nb {
             let att = in_r.col[r.bound[b].slot as usize].attno as usize;
             leaf[b] = *first.add(att);
@@ -197,7 +197,7 @@ unsafe fn net_ways(
         }
         let leaf = *cr.first.add((col + 1) as usize) as usize;
         let def = &*(*cr.schema).cols.cast::<SiftColDef>().add(leaf);
-        if col_def_shape(def) != SIFT_COL_SHAPE_INET {
+        if col_def_shape(def) != SIFT_COL_SHAPE_INET as u32 {
             return false;
         }
         let mut strat: c_int = 0;
@@ -297,13 +297,13 @@ pub(crate) unsafe fn star_zone_tests_impl(
     if star.is_null() {
         return;
     }
-    const MAX_PUSH: usize = SIFT_STAR_MAX_DIMS * SIFT_STAR_MAX_KEYS;
-    let mut att = [0i32; MAX_PUSH];
-    let mut key = [0i32; MAX_PUSH];
-    let mut xdim = [ptr::null::<c_void>(); MAX_PUSH];
-    let mut dim = [ptr::null::<c_void>(); MAX_PUSH];
+    const MAX_PUSHED_KEYS: usize = SIFT_STAR_MAX_DIMS * SIFT_STAR_MAX_KEYS;
+    let mut att = [0i32; MAX_PUSHED_KEYS];
+    let mut key = [0i32; MAX_PUSHED_KEYS];
+    let mut xdim = [ptr::null::<c_void>(); MAX_PUSHED_KEYS];
+    let mut dim = [ptr::null::<c_void>(); MAX_PUSHED_KEYS];
     // SAFETY: `CSiftStarPush` is POD/zero-initializable.
-    let mut push: [CSiftStarPush; MAX_PUSH] = unsafe { core::mem::zeroed() };
+    let mut push: [CSiftStarPush; MAX_PUSHED_KEYS] = unsafe { core::mem::zeroed() };
     let mut np: c_int = 0;
     // SAFETY: guarded PG helper fills push arrays.
     unsafe {

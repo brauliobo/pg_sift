@@ -1,5 +1,3 @@
-//! Rust leaf wrappers & migrated orchestration for `proj_sort_open` (replacing `f2_agg_pg_preagg_proj_sort.c`).
-
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::offset_of;
 use core::ptr;

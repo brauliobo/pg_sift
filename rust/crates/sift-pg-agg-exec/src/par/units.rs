@@ -25,9 +25,9 @@ use crate::abi::par::{
     CSiftMorselQueue, CSiftParPartHdr, CSiftParPlan, SAGG_P_ROWS, SIFT_CMP_GT,
 };
 use crate::abi::pg_leaves::{
-    BLCKSZ, FileSetDeleteAll, FileSetInit, c_try, ereport_err, get_ordering_op_properties,
-    invariant_check, mcxt_alloc, palloc, palloc0, phase_visit, pwt_pg_entry, repalloc,
-    sift_mem_fits, sift_spool_arena_init, sift_spool_delete, sift_spool_export, sift_spool_open,
+    BLCKSZ, FileSetDeleteAll, FileSetInit, c_try, ereport_err, invariant_check, mcxt_alloc,
+    ordering_op_properties, palloc, palloc0, phase_visit, pwt_pg_entry, repalloc, sift_mem_fits,
+    sift_spool_arena_init, sift_spool_delete, sift_spool_export, sift_spool_open,
     sift_spool_shared,
 };
 use crate::abi::win_topn::{CSiftF2Bound, CSiftSpoolArena, CSiftSpoolRef, CSiftStoreParOps};
@@ -128,12 +128,8 @@ unsafe fn spec_zord(
         {
             return Ok(false);
         }
-        let mut of = 0u32;
-        let mut oi = 0u32;
-        let mut cs = 0i16;
-        let sop = (*sp).topk_item[0].sortop;
-        let _ = c_try(|| get_ordering_op_properties(sop, &raw mut of, &raw mut oi, &raw mut cs))?;
-        *desc = i32::from(cs) == SIFT_CMP_GT;
+        let ordering = ordering_op_properties((*sp).topk_item[0].sortop)?;
+        *desc = ordering.is_some_and(|(_, _, strategy)| strategy == SIFT_CMP_GT);
         *nf = (*sp).topk_item[0].nulls_first;
         *att = k0.attno as i16;
         Ok(true)

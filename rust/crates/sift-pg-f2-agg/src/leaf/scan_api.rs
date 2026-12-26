@@ -1,13 +1,11 @@
-//! Extended PG-API leaf re-exports for `r3_f2as_ffi` (ordered scan, AM, plan, qual, store).
-
 use core::ffi::{c_int, c_void};
 
 use sift_abi::SiftErrBuf;
 use sift_abi::col::SIFT_COLOP_SHAPE;
 use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColDef, SiftColPred};
 
-pub use crate::leaf::pg_bridge_a::*;
-pub use crate::leaf::pg_bridge_b::*;
+pub use crate::leaf::index_access::*;
+pub use crate::leaf::pg_context::*;
 pub(crate) use crate::leaf::pg_req::sift_f2as_pg_phase;
 pub use crate::preagg::ord::*;
 pub use crate::proj::host::*;

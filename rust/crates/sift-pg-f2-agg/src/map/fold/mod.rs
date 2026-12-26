@@ -48,7 +48,7 @@ use crate::consts::{MAP_BIN_COUNT, MAP_DIST_ONLY, MAP_ROWS_COUNT, MAP_ROWS_ONLY}
 pub(crate) use sift_pg_f2_storage::consts::SIFT_PAG_DIST_LIST_MAX;
 pub(crate) const SIFT_PAG_DIST_PACKED_MAX: u32 = 8192;
 pub(crate) use crate::consts::{SIFT_PDIST_EMPTY, SIFT_PDIST_MODE_MASK, SIFT_PSCOPE_NONE};
-pub(crate) const SIFT_AMEM_SPILL: u32 = 5;
+pub(crate) const SPILL_MEMORY_CLASS: u32 = 5;
 
 use crate::map::contract::pag_bins_size;
 

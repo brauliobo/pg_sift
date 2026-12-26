@@ -28,7 +28,7 @@ const OFF_DLP_WHERE: usize = 288;
 const OFF_DLP_MVCC_CACHED: usize = 402;
 const OFF_SNAP_XMIN: usize = 4;
 
-const SIFT_OPEN_F2_PART_OPS: f64 = 1000.0;
+const PART_OPEN_COST: f64 = 1000.0;
 const SIFT_CACHED_OPEN_OPS: f64 = 7000.0;
 const TWO_MVCC_CACHE_MAX: usize = 64;
 use sift_pg_f2_storage::storage::abi::consts::SIFT_DERIVED_LIST_BYPASS_ONLY;
@@ -118,7 +118,7 @@ pub struct CPullSpecHeader {
     pub ngroups: c_int,
 }
 
-use crate::leaf::pg_leaf_ext::{
+use crate::leaf::scan_api::{
     sift_f2as_pg_cpu_operator_cost, sift_f2as_pg_dlp_mvcc_ok, sift_f2as_pg_dlp_unlock,
     sift_f2as_pg_phase, sift_f2as_pg_price_preagg_setup, sift_f2as_pg_two_fanout_arm,
     sift_r3_pg_list_append_in, sift_r3_pg_list_len, sift_r3_pg_list_nth,
@@ -179,7 +179,7 @@ pub unsafe fn sift_agg_preagg_open_cost(rel: *const c_void, open_cost: f64) -> f
     } else {
         0.0
     };
-    SIFT_OPEN_F2_PART_OPS * cpu_op + extra
+    PART_OPEN_COST * cpu_op + extra
 }
 
 /// Rust worker behind `sift_agg_price_preagg` (`preagg_plan_price.c`).

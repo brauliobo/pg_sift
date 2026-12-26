@@ -19,7 +19,7 @@ use super::pg_scan_host::{
     sift_f2agg_mcxt_create, sift_host_pg_mcxt_reset, sift_pg_mem_jb_op, sift_pg_sf_batch_op,
     sift_pg_sf_json_op, sift_pg_sf_stat_op,
 };
-use super::{CAggCol, CAggScan, CSiftF2Batch, SIFT_AGG_MAX_MAP_LAYOUTS, mark_raise_bit};
+use super::{CAggCol, CAggScan, F2ScanBatch, SIFT_AGG_MAX_MAP_LAYOUTS, mark_raise_bit};
 use crate::common::{err_failed, host_alloc_in};
 use crate::scan::batch::member_match_rust;
 use crate::source::pred::CColView;
@@ -102,7 +102,7 @@ unsafe fn map_layout_for(
 }
 
 unsafe fn ensure_deferred_leaf(
-    b: *const CSiftF2Batch,
+    b: *const F2ScanBatch,
     views: *const CColView,
     mut leaf: c_int,
     err: *mut SiftErrBuf,

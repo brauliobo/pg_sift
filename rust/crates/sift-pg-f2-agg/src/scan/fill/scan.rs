@@ -20,7 +20,7 @@ use super::pg_scan_host::{
 use super::prepare::{fold_prepare_impl, refuse_nans_impl};
 use super::scan_filter::fill_elided_slice_cb;
 use super::{
-    CAggScan, CAggSliceFill, CSiftF2Batch, col_dict_ok, ensure_col_buf, fill_scan_tidvec,
+    CAggScan, CAggSliceFill, F2ScanBatch, col_dict_ok, ensure_col_buf, fill_scan_tidvec,
     sift_f2_agg_dict_leaves,
 };
 use crate::common::{err_failed, err_status, host_alloc_in};
@@ -58,13 +58,7 @@ use sift_pg_f2_storage::consts::SC_DICT_COLS;
 
 use crate::scan::fetch_part::CSiftF2PartZone;
 
-/// C-ABI mirror of `SiftAggPinCol` (`src/agg/par/pinrun.h`, 8 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-struct CSiftAggPinCol {
-    leaf: c_int,
-    plain_int: bool,
-}
+use sift_pg_agg_exec::abi::win_topn::CSiftAggPinCol;
 
 pub use sift_pg_f2_storage::storage::root::scan::par_host::CSiftParPartRef;
 
@@ -256,7 +250,7 @@ pub unsafe extern "C" fn sift_f2_agg_vet_slice(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_agg_batch_visible(
     s: *const CAggScan,
-    b: *const CSiftF2Batch,
+    b: *const F2ScanBatch,
 ) -> bool {
     // SAFETY: `s` and `b` are valid.
     unsafe {
@@ -673,14 +667,13 @@ pub(super) unsafe fn pin_begin_impl(
         }
         for i in 0..nc {
             let ci = &*(*s).cols.add(i);
-            *cols.add(i) = CSiftAggPinCol {
-                leaf: ci.leaf,
-                plain_int: (ci.cls == SAGG_C_I32 || ci.cls == SAGG_C_I64)
-                    && ci.scale == 0
-                    && !ci.json
-                    && ci.attno > 0
-                    && ci.typid != NUMERICOID,
-            };
+            let col = cols.add(i);
+            (*col).leaf = ci.leaf;
+            (*col).plain_int = (ci.cls == SAGG_C_I32 || ci.cls == SAGG_C_I64)
+                && ci.scale == 0
+                && !ci.json
+                && ci.attno > 0
+                && ci.typid != NUMERICOID;
         }
         sift_pg_scan_preagg_par_open(
             3,

@@ -4,7 +4,6 @@
 pub use sift_pg_base::ffi_guard;
 pub mod abi_readers;
 pub mod common;
-pub mod compat;
 pub mod consts;
 pub mod host;
 use host::host;

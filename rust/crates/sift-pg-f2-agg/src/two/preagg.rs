@@ -8,9 +8,7 @@ use sift_abi::agg::{SIFT_VEC_LEN, SIFT_VEC_WORDS, SVEC_I64};
 use sift_abi::pg::DATEOID;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 
-use crate::leaf::pg_bridge_a::{
-    sift_f2as_pg_mcxt_delete, sift_r3_pg_list_len, sift_r3_pg_list_nth,
-};
+use crate::leaf::pg_context::{sift_f2as_pg_mcxt_delete, sift_r3_pg_list_len, sift_r3_pg_list_nth};
 use crate::leaf::pg_req::{
     SiftF2AsPgReq, f2_cur_mcxt, f2_ext_err, f2_ext1, f2_mcxt_create, f2_mcxt_switch, f2_op_err,
     f2_palloc_aligned, f2_palloc_in, f2_rel_close, f2_rel_fields, f2_rel_open, ptr_off_mut, rd_off,
@@ -276,7 +274,6 @@ pub unsafe extern "C" fn sift_preagg_cover_parts(
     r
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_preagg_has_elem_distinct(rel: *mut c_void) -> bool {
     let am = unsafe { (*(crate::host().sift_catalog)()).preagg_am };
     if am == 0 {
@@ -576,7 +573,7 @@ pub unsafe fn sift_r3_pg_two_preagg_ctx_init(
             err,
         )
     };
-    let nvec = (unsafe { crate::leaf::pg_bridge_a2::sift_f2as_pg_agg_spec_fvec(outer_spec) }
+    let nvec = (unsafe { crate::leaf::scan_setup::sift_f2as_pg_agg_spec_fvec(outer_spec) }
         + unsafe { rd_off::<c_int>(outer_spec, 200) })
     .max(1) as usize;
     let naggs: c_int = unsafe { rd_off(outer_spec, 120) };
@@ -727,7 +724,7 @@ pub(crate) unsafe fn f2as_ord_release_rs(arg: *mut c_void) {
             let cur = ptr_off_mut(cur_arr, i * 608);
             let pin: *mut CSiftF2PartPin = rd_off(cur, 8);
             if !pin.is_null() {
-                crate::leaf::pg_bridge_b::sift_f2as_pg_pin_slot_detach(
+                crate::leaf::index_access::sift_f2as_pg_pin_slot_detach(
                     ptr_off_mut(cur, 16),
                     pin.cast(),
                 );
@@ -741,7 +738,7 @@ pub(crate) unsafe fn f2as_pin_slot_release_rs(arg: *mut c_void) {
     let pin: *mut CSiftF2PartPin = unsafe { rd_off(arg, 24) };
     if !pin.is_null() {
         unsafe {
-            crate::leaf::pg_bridge_b::sift_f2as_pg_pin_slot_detach(
+            crate::leaf::index_access::sift_f2as_pg_pin_slot_detach(
                 ptr_off_mut(arg, 32),
                 pin.cast(),
             );

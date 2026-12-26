@@ -127,7 +127,6 @@ pub unsafe extern "C" fn sift_f2_cfilt_apply_res(
 ///
 /// # Safety
 /// `cv` must be valid; when `rows` is non-null it holds `nrows` row indices `< n`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_colview_decoded_bytes(
     cv: *const CColView,
     n: c_int,

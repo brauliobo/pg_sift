@@ -12,7 +12,6 @@ pub use sift_pg_f2_storage::host::CSiftStoreTimeWindow;
 ///
 /// # Safety
 /// `w` must be a valid `CSiftStoreTimeWindow` pointer.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_store_time_may_hold(
     w: *const CSiftStoreTimeWindow,
     bounds_valid: bool,
@@ -35,7 +34,6 @@ pub unsafe extern "C" fn sift_store_time_may_hold(
 ///
 /// # Safety
 /// When `n > 0`, `gens` must point to `n` sorted `u64` entries.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_store_gen_skipped(gens: *const u64, n: c_int, part_gen: u64) -> bool {
     if gens.is_null() || n <= 0 {
         return false;

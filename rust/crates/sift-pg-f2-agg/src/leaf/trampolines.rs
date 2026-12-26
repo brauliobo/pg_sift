@@ -4,9 +4,10 @@
 use core::ffi::{c_char, c_void};
 use core::ptr;
 
-pub use crate::leaf::trampolines_ext::*;
+pub use crate::leaf::scan_callbacks::*;
 
 use sift_abi::HostMemCtx;
+use sift_pg_agg_exec::abi::par::CSiftParPlan;
 
 use crate::leaf::pg_leaf::CF2Batch;
 use crate::preagg::core::abi::CSiftAggProjHost;
@@ -34,7 +35,6 @@ use sift_pg_f2_storage::storage::common::pg_rs_call;
 
 /* ---- agg_small / agg_datum_sink / agg_plan_injective / preagg_live_elem ---- */
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_price_preagg(
     root: *mut c_void,
     rel: *mut c_void,
@@ -57,8 +57,7 @@ pub unsafe extern "C" fn sift_agg_price_preagg(
     r
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_derived_list_mvcc_cached(
+pub unsafe fn sift_derived_list_mvcc_cached(
     cache: *mut *mut c_void,
     cache_cx: *mut HostMemCtx,
     dlp: *mut c_void,
@@ -88,55 +87,73 @@ pub unsafe extern "C" fn sift_f2_agg_sink(arg: *mut c_void, b: *const CF2Batch) 
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_scan_plan_stream(
     s: *mut c_void,
     r: *const c_void,
     b: usize,
-    e: *const c_void,
+    e: Option<unsafe extern "C" fn(*mut c_void, *const CSiftParPlan)>,
     a: *mut c_void,
 ) {
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
-            sift_r3_rs_agg_scan_plan_stream(s, r, b, e, a, eb)
+            sift_r3_rs_agg_scan_plan_stream(
+                s,
+                r,
+                b,
+                e.map_or(ptr::null(), |emit| emit as *const c_void),
+                a,
+                eb,
+            )
         });
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_scan_morsel_stream(
     s: *mut c_void,
-    l: *const c_void,
+    l: Option<unsafe extern "C" fn(*mut c_void, u64) -> bool>,
     a: *mut c_void,
 ) {
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
-            sift_r3_rs_agg_scan_morsel_stream(s, l, a, eb)
+            sift_r3_rs_agg_scan_morsel_stream(
+                s,
+                l.map_or(ptr::null(), |lookup| lookup as *const c_void),
+                a,
+                eb,
+            )
         });
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_scan_morsel_set_cdview(
     s: *mut c_void,
-    rf: *const c_void,
+    rf: Option<unsafe extern "C" fn(*mut c_void, u32, *mut HostMemCtx) -> *mut c_void>,
     a: *mut c_void,
 ) {
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
-            sift_r3_rs_agg_scan_morsel_set_cdview(s, rf, a, eb)
+            sift_r3_rs_agg_scan_morsel_set_cdview(
+                s,
+                rf.map_or(ptr::null(), |read| read as *const c_void),
+                a,
+                eb,
+            )
         });
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_scan_plan(s: *mut c_void, r: *const c_void, o: *mut c_void) {
+pub unsafe extern "C" fn sift_agg_scan_plan(
+    s: *mut c_void,
+    r: *const c_void,
+    o: *mut CSiftParPlan,
+) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| sift_r3_rs_agg_scan_plan(s, r, o, eb));
+        pg_rs_call(ptr::null_mut(), |eb| {
+            sift_r3_rs_agg_scan_plan(s, r, o.cast(), eb)
+        });
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_scan_morsel_begin(s: *mut c_void, d: *const u64, n: u32) {
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
@@ -181,8 +198,7 @@ pub unsafe extern "C" fn sift_preagg_elem_patch_matches_group(
 
 /* ---- proj_host_store / proj_ctx_key / proj_sort_ios / proj_sort_exec ---- */
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2_store_par_plan(s: *mut c_void, out: *mut c_void) {
+pub unsafe fn sift_f2_store_par_plan(s: *mut c_void, out: *mut c_void) {
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
             sift_r3_rs_f2_store_par_plan(s, out, eb)
@@ -190,7 +206,6 @@ pub unsafe extern "C" fn sift_f2_store_par_plan(s: *mut c_void, out: *mut c_void
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_store_par_stream(
     s: *mut c_void,
     bytes: usize,

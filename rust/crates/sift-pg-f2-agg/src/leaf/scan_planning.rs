@@ -1,12 +1,9 @@
-//! Rust leaf bridge adapters (Part A3: Frontier, Prefetch, Small, Plan, Store-schema)
-//! backed by `sift_f2as_pg_op` and `sift_f2as_pg_ext_op`.
-
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
-use crate::leaf::pg_bridge_a::{
+use crate::leaf::pg_context::{
     sift_f2as_pg_err_raise, sift_f2as_pg_pin_aux, sift_r3_pg_list_len, sift_r3_pg_list_nth,
 };
 use crate::leaf::pg_leaf::CSiftStoreScanOpts;
@@ -14,8 +11,6 @@ use crate::leaf::pg_req::{
     SiftF2AsPgReq, cbs_ext, cbs_main, f2_ext_err, f2_mcxt_switch, f2_op_err, f2_palloc_in,
     f2_rel_close, f2_rel_open, ptr_off_mut, rd_off, wr_off,
 };
-use crate::scan::fetch_part::sift_f2_scan_set_scope_router;
-use crate::stats::colstat::sift_agg_vis_set_sparse;
 use sift_pg_agg_exec::CSiftVec;
 use sift_pg_agg_exec::f2_bridge_stream::sift_f2_tid_range_excludes;
 use sift_pg_agg_plan::plan::qual::adaptive::sift_afilt_dense;
@@ -471,14 +466,7 @@ pub unsafe fn sift_f2as_pg_agg_scan_plan_op(
     ptr_b: *mut c_void,
     err: *mut SiftErrBuf,
 ) {
-    if op == 0 {
-        let vis = unsafe { ptr_off_mut(s_p, 5088) };
-        let scan: *mut c_void = unsafe { rd_off(s_p, 5384) };
-        if !ptr_a.is_null() {
-            unsafe { sift_agg_vis_set_sparse(vis, arg_u != 0) };
-        }
-        unsafe { sift_f2_scan_set_scope_router(scan, ptr_a) };
-    } else if op == 1 {
+    if op == 1 {
         let mut r = SiftF2AsPgReq::sub(5)
             .p(0, unsafe { rd_off(s_p, 5384) })
             .u64v(0, arg_u as u64)

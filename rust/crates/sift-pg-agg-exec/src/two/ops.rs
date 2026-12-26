@@ -18,8 +18,8 @@ use crate::abi::externs::{sift_agg_arm_priced, sift_agg_arm_refused_by, sift_agg
 use crate::abi::pg_leaves::c_try;
 use crate::abi::pg_sys::{
     ExecDropSingleTupleTableSlot, add_path, copyObjectImpl, exprCollation, exprType, exprTypmod,
-    get_commutator, get_opcode, get_ordering_op_properties, getBaseType, lappend_int, list_member,
-    make_pathkeys_for_sortclauses, pull_var_clause,
+    get_commutator, get_opcode, getBaseType, lappend_int, list_member,
+    make_pathkeys_for_sortclauses, ordering_op_properties, pull_var_clause,
 };
 use crate::abi::spec::CSiftAggSpec;
 use crate::host::{
@@ -324,20 +324,18 @@ unsafe fn run_two_plan_direct(op: u32, s: i64, io: &mut CTgvIo) -> Result<(), Si
             (4, 2) => {
                 let opno = io.u[0] as u32;
                 let fn_oid = c_try(|| get_opcode(opno))?;
-                let (mut opf, mut opc, mut ct) = (0u32, 0u32, 0i16);
-                let mut ok = fn_oid != 0
+                io.b[0] = if fn_oid != 0
                     && c_try(|| func_parallel(fn_oid))? == PROPARALLEL_SAFE
-                    && c_try(|| {
-                        get_ordering_op_properties(opno, &raw mut opf, &raw mut opc, &raw mut ct)
-                    })?;
-                if ok {
+                    && let Some((opf, opc, _)) = ordering_op_properties(opno)?
+                {
                     let cmp = c_try(|| get_opfamily_proc(opf, opc, opc, 1))?;
                     let sup = c_try(|| get_opfamily_proc(opf, opc, opc, 2))?;
-                    ok = cmp != 0
+                    cmp != 0
                         && c_try(|| func_parallel(cmp))? == PROPARALLEL_SAFE
-                        && (sup == 0 || c_try(|| func_parallel(sup))? == PROPARALLEL_SAFE);
-                }
-                io.b[0] = ok;
+                        && (sup == 0 || c_try(|| func_parallel(sup))? == PROPARALLEL_SAFE)
+                } else {
+                    false
+                };
             }
             (4, 4) => io.b[0] = c_try(|| get_collation_isdeterministic(io.u[0] as u32))?,
             (4, 5) => {

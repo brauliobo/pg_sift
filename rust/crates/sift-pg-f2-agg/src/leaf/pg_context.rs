@@ -1,6 +1,3 @@
-//! Rust leaf bridge adapters (Part A1: mcxt/bms/list/cache and core rel/store/stage/pin/cdi/granule/slab/scan)
-//! backed by `sift_f2as_pg_op` and `sift_f2as_pg_ext_op`.
-
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 
@@ -8,13 +5,13 @@ use sift_abi::ffi::CSiftArrayLayout;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 
 use crate::common::{bms_next_member, pfree};
-pub use crate::leaf::pg_bridge_a2::*;
-pub use crate::leaf::pg_bridge_a3::*;
 use crate::leaf::pg_leaf::{CF2Batch, CSiftLazyGranule, CSiftStoreScanOpts};
 use crate::leaf::pg_req::{
     SiftF2AsPgReq, cbs_ext, cbs_main, f2_cur_mcxt, f2_ext_err, f2_mcxt_switch, f2_op_err, f2_op1,
     ptr_off_mut, rd_off, wr_off,
 };
+pub use crate::leaf::scan_planning::*;
+pub use crate::leaf::scan_setup::*;
 use crate::preagg::elem_month::CSiftF2GranOffer;
 use crate::source::pred::CColView;
 use sift_pg_agg_exec::{CSiftGranuleDict, CSiftVec};

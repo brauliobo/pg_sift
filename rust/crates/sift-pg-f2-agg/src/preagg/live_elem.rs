@@ -66,7 +66,7 @@ struct MatchGroupCtx {
     matched: bool,
 }
 
-use crate::leaf::pg_bridge_b::{
+use crate::leaf::index_access::{
     sift_r3_pg_live_elem_enum_add, sift_r3_pg_live_elem_finish_facts,
     sift_r3_pg_live_elem_is_group_replace, sift_r3_pg_live_elem_meas_add_f8,
     sift_r3_pg_live_elem_meas_add_i64, sift_r3_pg_live_elem_pag_cell_size,

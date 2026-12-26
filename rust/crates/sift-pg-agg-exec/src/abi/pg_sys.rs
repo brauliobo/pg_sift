@@ -144,12 +144,8 @@ unsafe extern "C" {
     pub fn get_opcode(opno: u32) -> u32;
     pub fn get_opname(opno: u32) -> *mut c_char;
     pub fn get_equality_op_for_ordering_op(opno: u32, rev: *mut bool) -> u32;
-    pub fn get_ordering_op_properties(
-        opno: u32,
-        of: *mut u32,
-        oi: *mut u32,
-        strat: *mut i16,
-    ) -> bool;
+    fn get_ordering_op_properties(opno: u32, of: *mut u32, oi: *mut u32, strat: *mut c_int)
+    -> bool;
     pub fn lcons(datum: *mut c_void, list: *mut c_void) -> *mut c_void;
     pub fn list_copy_tail(l: *const c_void, nskip: c_int) -> *mut c_void;
     pub fn exprTypmod(expr: *const c_void) -> i32;
@@ -203,4 +199,20 @@ unsafe extern "C" {
     pub static sift_gpu_cache_mb: c_int;
     pub static sift_gpu_device: *const c_char;
     pub static sift_gpu_mode: c_int;
+}
+
+pub(crate) unsafe fn ordering_op_properties(
+    opno: u32,
+) -> Result<Option<(u32, u32, c_int)>, sift_host::SiftError> {
+    let mut family = 0;
+    let mut input = 0;
+    // PG 17 writes an int16, PG 18+ a CompareType. Both write the low bytes on little-endian hosts.
+    let mut strategy: c_int = 0;
+    // SAFETY: all three outputs are live and aligned for either server ABI.
+    let found = unsafe {
+        super::pg_leaves::c_try(|| {
+            get_ordering_op_properties(opno, &raw mut family, &raw mut input, &raw mut strategy)
+        })?
+    };
+    Ok(found.then_some((family, input, strategy)))
 }

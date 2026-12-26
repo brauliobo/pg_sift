@@ -75,7 +75,7 @@ pub struct CSiftPreaggFilterDim {
     pub raw_leaf: c_int,
 }
 
-pub use crate::leaf::ops::g2_pp_a::CSiftPreaggDictPred;
+pub use crate::leaf::ops::preagg_metadata::CSiftPreaggDictPred;
 
 /// C-ABI mirror of `SiftPreaggDictMask` (`src/col/f2/agg/preagg_elem.h`).
 #[repr(C)]
@@ -249,7 +249,6 @@ const fn cell_day(cd: &CSiftPreaggCubeDesc, grp: &CSiftPreaggGroupHdr, dim: usiz
 ///
 /// # Safety
 /// `cd` must be valid.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_preagg_find_dim_kind(
     cd: *const CSiftPreaggCubeDesc,
     leaf: c_int,
@@ -456,8 +455,7 @@ pub unsafe extern "C" fn sift_agg_preagg_bind_dist_attr(
 ///
 /// # Safety
 /// `dist_mode` must hold `naggs` readable entries when `naggs > 0`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_preagg_dist_score(dist_mode: *const u8, naggs: c_int) -> c_int {
+pub unsafe fn sift_agg_preagg_dist_score(dist_mode: *const u8, naggs: c_int) -> c_int {
     if dist_mode.is_null() || naggs <= 0 {
         return 0;
     }
@@ -479,8 +477,7 @@ pub unsafe extern "C" fn sift_agg_preagg_dist_score(dist_mode: *const u8, naggs:
 ///
 /// # Safety
 /// `o` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_preagg_read_zones(
+pub unsafe fn sift_agg_preagg_read_zones(
     o: *const CSiftF2GranOffer,
     _pcx: *mut HostMemCtx,
     phys: c_int,

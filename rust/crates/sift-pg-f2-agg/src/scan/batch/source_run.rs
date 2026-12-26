@@ -19,7 +19,7 @@ use crate::common::{err_failed, err_status, host_alloc_in};
 use crate::scan::fill::pg_scan_host::{
     pg_list_len, pg_list_nth, sift_host_pg_mcxt_reset, sift_pg_src_store_op,
 };
-use crate::scan::fill::{CSiftF2Batch, SIFT_VEC_ALIGN, text_view_at};
+use crate::scan::fill::{F2ScanBatch, SIFT_VEC_ALIGN, text_view_at};
 use crate::source::datum_sink::sift_r3_rs_f2_table_datum;
 use crate::source::pred::CColView;
 use crate::stats::colstat::sift_agg_vet_f2_row;
@@ -493,7 +493,7 @@ pub(super) unsafe fn batch_fill(s: *mut JoinSrc, err: *mut SiftErrBuf) -> c_int 
     }
 }
 
-unsafe extern "C" fn par_gran_sink_cb(arg: *mut c_void, b: *const CSiftF2Batch) {
+unsafe extern "C" fn par_gran_sink_cb(arg: *mut c_void, b: *const F2ScanBatch) {
     // SAFETY: invoked from `sift_f2_store_scan_morsel`; `pg_rs_call` catches PG errors cleanly.
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {

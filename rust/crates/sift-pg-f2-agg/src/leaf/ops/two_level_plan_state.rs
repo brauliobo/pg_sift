@@ -1,5 +1,3 @@
-//! Rust migrated orchestration for `agg_two_core_ffi` (part B: cohort costing, quals, PlanState inspect, spine/jexpr/slot).
-
 use core::ffi::{c_int, c_void};
 use core::ptr;
 

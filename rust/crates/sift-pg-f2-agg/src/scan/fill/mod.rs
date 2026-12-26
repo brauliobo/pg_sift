@@ -10,7 +10,7 @@ pub(crate) mod scan;
 pub(crate) mod scan_filter;
 mod scan_morsel;
 mod scan_pipe_setup;
-mod scan_run;
+pub(crate) mod scan_run;
 pub(crate) mod scan_setup;
 
 pub use abi::*;
@@ -237,7 +237,7 @@ unsafe fn fill_exceptions_impl(
             if err_failed(err) {
                 return ptr::null_mut();
             }
-            if res == SAGG_JX_RAISES {
+            if res == SAGG_JX_RAISES as i32 {
                 mark_raise_bit(s, &mut raises, i);
             }
             if res != SAGG_JX_VALUE {

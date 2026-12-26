@@ -84,7 +84,7 @@ fn qual_var(n: *const c_void) -> Option<(CPgNodeView, c_int, bool)> {
     }
     let att = v.subkind;
     if !vatt_is_json(att) {
-        if v.varno != SIFT_AGG_BQ_RELID || att <= 0 {
+        if v.varno != SIFT_AGG_BQ_RELID as i32 || att <= 0 {
             return None;
         }
         return matches!(

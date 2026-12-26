@@ -168,4 +168,4 @@ pub const fn key_row_present(isnull: bool, tag: u8) -> bool {
 }
 
 pub(crate) const _PG_LEAF_OK: SiftStatus = SiftStatus::Ok;
-pub use crate::leaf::pg_leaf_ext::*;
+pub use crate::leaf::scan_api::*;

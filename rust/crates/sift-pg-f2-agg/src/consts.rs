@@ -1,6 +1,6 @@
 //! Shared C-ABI constants for `f2_source`.
 
-use core::ffi::{c_char, c_int};
+use core::ffi::c_int;
 
 pub const AGG_COL_SIZE: usize = 760;
 pub const AGG_DCAP_BLOCK: u8 = 1 << 7;
@@ -10,14 +10,14 @@ pub const BTGREATER: u16 = 5;
 pub const BTGREATEREQUAL: u16 = 4;
 pub const BTLESS: u16 = 1;
 pub const BTLESSEQUAL: u16 = 2;
+pub use sift_pg_agg_plan::plan::abi::rewrite::FIRST_LOW_INVALID_HEAP_ATTNO;
 pub use sift_pg_base::abi::consts::DATERANGEOID;
-pub const ERRCODE_INVALID_PARAMETER_VALUE: i32 = 0x0202_0082;
+pub use sift_pg_base::abi::consts::ERRCODE_INVALID_PARAMETER_VALUE;
 pub use sift_pg_base::abi::consts_shared::ERRCODE_UNDEFINED_COLUMN;
-pub const FIRST_LOW_INVALID_HEAP_ATTNO: i32 = -7;
 pub const F_LOWER_ANYRANGE: u32 = 3848;
 pub const F_RANGE_CONTAINED_BY: u32 = 3861;
 pub const F_RANGE_CONTAINS: u32 = 3859;
-pub const F_RANGE_CONTAINS_ELEM: u32 = 3858;
+pub const RANGE_CONTAINS_ELEM_OID: u32 = 3858;
 pub const F_RANGE_OVERLAPS: u32 = 3857;
 pub const F_UPPER_ANYRANGE: u32 = 3849;
 pub const INT8LESS_OP: u32 = 412;
@@ -171,8 +171,8 @@ pub const OFF_S_TID_RANGE: usize = 3984;
 pub const OFF_S_ZONE_SINK: usize = 40;
 pub const ORD_CURSOR_SIZE: usize = 608;
 
+pub use sift_pg_base::abi::consts::RELKIND_MATVIEW;
 pub use sift_pg_f2_storage::consts::RELKIND_INDEX;
-pub const RELKIND_MATVIEW: c_char = b'm' as c_char;
 
 pub use sift_pg_f2_storage::consts::RELKIND_RELATION;
 pub const ROW_BOUND_SIZE: usize = 328;
@@ -210,8 +210,8 @@ pub(crate) use sift_pg_f2_storage::storage::abi::consts::{
 
 pub use sift_pg_f2_storage::consts::SIFT_KOP_GE;
 
+pub use sift_pg_base::abi::consts_shared::SIFT_KOP_LE;
 pub use sift_pg_f2_storage::consts::SIFT_KOP_GT;
-pub const SIFT_KOP_LE: i32 = 3;
 
 pub use sift_pg_f2_storage::consts::SIFT_KOP_LT;
 
@@ -236,15 +236,15 @@ pub use sift_pg_f2_storage::consts::{SIFT_VET_VM, SIFT_VIS_PART_SETTLED_DV};
 pub(crate) use sift_pg_f2_storage::storage::abi::consts::SK_ISNULL;
 pub const SK_ROW_END: i32 = 0x0010;
 pub const SK_ROW_HEADER: i32 = 0x0004;
-pub use sift_pg_f2_storage::consts::SK_SEARCHARRAY;
-pub const SK_SEARCHNOTNULL: i32 = 0x0080;
+pub use sift_pg_agg_plan::plan::abi::unnest::STWO_KEY_DERIVE;
+pub use sift_pg_agg_plan::plan::abi::unnest::STWO_KEY_DIM;
+pub use sift_pg_agg_plan::plan::abi::unnest::STWO_KEY_ELEM;
+pub use sift_pg_agg_plan::plan::abi::unnest::STWO_KEY_JEXPR;
 pub use sift_pg_base::abi::consts::SPO_IN;
+pub use sift_pg_f2_scope::scope::unnest::run::abi::UN_SK_SEARCHNOTNULL as SK_SEARCHNOTNULL;
+pub use sift_pg_f2_storage::consts::SK_SEARCHARRAY;
 pub use sift_pg_f2_storage::consts::STWO_KEY_CONST;
 pub(crate) use sift_pg_f2_storage::storage::abi::consts::SK_SEARCHNULL;
-pub const STWO_KEY_DERIVE: u8 = 8;
-pub const STWO_KEY_DIM: u8 = 6;
-pub const STWO_KEY_ELEM: u8 = 1;
-pub const STWO_KEY_JEXPR: u8 = 7;
 pub const STWO_KEY_NONE: u8 = 0;
 pub use sift_pg_f2_storage::consts::{STWO_KEY_RDIM_PAY, STWO_KEY_SPINE};
 pub const TEXT_EQ_OP: u32 = 98;
@@ -261,7 +261,7 @@ pub const ASRC_DIST: u32 = 3;
 pub const ASRC_HLL: u32 = 4;
 pub const ASRC_MEAS: u32 = 1;
 pub const ASRC_RESIDUAL: u32 = 7;
-pub const BT_EQUAL_STRATEGY: c_int = 3;
+pub use sift_pg_base::abi::consts_shared::BTEQUAL_STRAT as BT_EQUAL_STRATEGY;
 
 pub const DIST_SRC_DIM: u8 = 1;
 pub const DIST_SRC_LIST: u8 = 3;
@@ -281,11 +281,11 @@ pub const MJ_SRC_ATTR: u8 = 0;
 pub const MJ_SRC_ELEM0: u8 = 3;
 pub const MJ_SRC_KDIM: u8 = 2;
 pub const MJ_SRC_LDIM: u8 = 1;
-pub const NOT_EXPR: i32 = 2;
+pub use sift_pg_agg_plan::plan::abi::unnest::NOT_EXPR;
 pub const PQ_AND: u32 = 1;
 pub const PQ_PRED: u32 = 0;
 pub const PREAGG_QUAL_MAX_LEAVES: c_int = 32;
-pub const SAGG_JX_RAISES: c_int = 2;
+pub use sift_pg_agg_plan::plan::abi::unnest::SAGG_JX_RAISES;
 pub use sift_pg_base::abi::consts::{SAGG_J_SEMI_EQUI, SAGG_SRC_DIM, SAGG_SRC_ELEM};
 pub use sift_pg_f2_storage::consts::SAGG_JX_VALUE;
 pub const SAGG_STAGE_UNCAST_WHERE: u8 = 0;
@@ -297,16 +297,16 @@ pub use sift_pg_base::abi::consts::SIFT_AGG_ELEM_VATT;
 
 pub use sift_pg_base::abi::consts::{SIFT_AGG_JVIRT_SPAN, SIFT_AGG_JVIRT_VATT};
 pub use sift_pg_f2_storage::consts::SIFT_AGG_JOINED_DIM;
-pub const SIFT_AGG_MAX_BOUNDS: usize = 8;
+pub const F2_MAX_SCAN_BOUNDS: usize = 8;
 pub use sift_pg_base::abi::consts::SIFT_AGG_MAX_COLS;
 pub use sift_pg_f2_scope::shared::F2_XELEM_COLS as SIFT_AGG_XELEM_COLS;
 
 pub use sift_pg_f2_storage::consts::SIFT_AM_PREAGG;
-pub const SIFT_ARR_END: i32 = 0;
-pub const SIFT_CARD_HIST_BUCKETS: usize = 16;
+pub const ARRAY_END: i32 = 0;
+pub const CARD_HIST_BUCKETS: usize = 16;
 pub const SIFT_CARD_MAX_PREDS: usize = 32;
+pub use sift_pg_agg_plan::plan::unnest::plan::SIFT_COL_ARRLEN_LANES;
 pub use sift_pg_base::abi::consts::SIFT_CD_ATT_TID_REMAP;
-pub const SIFT_COL_ARRLEN_LANES: u8 = 3;
 pub use sift_pg_base::abi::consts::SIFT_COL_MAX_LANES;
 
 pub use sift_pg_f2_storage::consts::SIFT_COL_SYNOPSIS_MAX_COLS;

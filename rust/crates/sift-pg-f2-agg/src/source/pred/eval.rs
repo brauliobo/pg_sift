@@ -3,7 +3,7 @@ use core::ffi::{c_char, c_int};
 use core::{ptr, slice};
 
 use crate::common::pg_f8_cmp;
-use crate::source::pred_ext::{
+use crate::source::predicate_sets::{
     CSiftArrQuery, SIFT_LIKE_NO, SIFT_LIKE_YES, iin_set_new_in, sift_f2_arr_match,
     sift_f2_iin_set_free, sift_f2_iin_set_new, sift_f2_iin_test, sift_f2_iprefix_test,
 };
@@ -140,7 +140,6 @@ unsafe fn str_verdict_in(
 ///
 /// # Safety
 /// `p` must be valid; `s` must be readable for `len` bytes.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_str_verdict(
     p: *const SiftColPred,
     s: *const c_char,
@@ -267,7 +266,6 @@ unsafe fn icontains_undecided(p: &SiftColPred) -> bool {
 ///
 /// # Safety
 /// `d` and `p` must be valid pointers (and if `d.lane > 0`, `d` must belong to a schema array).
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_undecided(d: *const SiftColDef, p: *const SiftColPred) -> bool {
     if d.is_null() || p.is_null() {
         return true;
@@ -384,7 +382,7 @@ unsafe fn shape_row(p: &SiftColPred, cv: *const CColView, r: usize) -> u32 {
         }
     }
     // SAFETY: `t` is valid.
-    if nalt > 0 || unsafe { (*t).verdict == SIFT_COLW_NONE } {
+    if nalt > 0 || unsafe { (*t).verdict == SIFT_COLW_NONE as u32 } {
         V_NO
     } else {
         V_MAYBE
@@ -605,7 +603,6 @@ pub unsafe extern "C" fn sift_f2_pred_int_refuse(
 ///
 /// # Safety
 /// `d`, `p`, `cv`, and `sel` (covering `n` bits) must be valid pointers; `ps` may be null or valid.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_pred_refuse(
     d: *const SiftColDef,
     p: *const SiftColPred,

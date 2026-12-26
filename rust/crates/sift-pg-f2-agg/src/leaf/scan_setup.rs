@@ -1,6 +1,3 @@
-//! Rust leaf bridge adapters (Part A2: AggRead, AggTableArms, AggScanArms)
-//! backed by `sift_f2as_pg_op` and `sift_f2as_pg_ext_op`.
-
 use core::ffi::{c_int, c_void};
 use core::ptr;
 

@@ -146,13 +146,7 @@ pub const TWO_SAGG_BOOL_AND: u32 = 15;
 
 pub use sift_pg_f2_scope::shared::CInterval;
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CMemoryContextCallback {
-    pub func: Option<unsafe extern "C" fn(*mut c_void)>,
-    pub arg: *mut c_void,
-    pub next: *mut CMemoryContextCallback,
-}
+pub use sift_pg_agg_exec::abi::par::CMemoryContextCallback;
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -463,42 +457,13 @@ pub struct CTwoLookupValidation {
     pub cache: *mut c_void,
 }
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftTwoSharedArm {
-    pub outer_spec: *const CSiftAggSpec,
-    pub outer_group: *mut c_void,
-    pub plan: *const CSiftTwoCellsPlan,
-    pub inner_spec: *const CSiftAggSpec,
-    pub inner_group: *mut c_void,
-    pub stats: *mut CSiftAggScanStats,
-    pub star: *mut c_void,
-    pub cov: *mut CSiftTwoCoverage,
-    pub allow_bail: bool,
-    pub allow_partial: bool,
-    pub bailed: bool,
-    pub used_fallback: bool,
-    pub has_l0_overlay: bool,
-    pub needs_stream: bool,
-    pub handled: bool,
-    pub _pad: u8,
-}
+pub use sift_pg_agg_exec::two::cohorts::CSiftTwoSharedArm;
 
 pub use sift_pg_f2_scope::shared::CSiftTwoCoverage;
 
 pub use sift_pg_f2_scope::shared::CSiftTwoKeyPlan;
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSiftTwoBinPred {
-    pub ecol: c_int,
-    pub nclauses: c_int,
-    pub is_or: bool,
-    pub want_nonnull: bool,
-    pub op: [u8; 4],
-    pub _pad: [u8; 2],
-    pub val: [f64; 4],
-}
+pub use sift_pg_agg_plan::plan::abi::unnest::CSiftTwoBinPred;
 
 pub use sift_pg_f2_scope::scope::exec::two_scope::exec_collect::CSiftTwoAggMap;
 

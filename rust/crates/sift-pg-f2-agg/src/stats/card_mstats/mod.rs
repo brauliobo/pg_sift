@@ -26,8 +26,8 @@ use sift_pg_f2_storage::storage::meta::stats::{
     SiftColStatsC, sift_col_stats_get, sift_col_stats_nulls,
 };
 
-pub const SIFT_CARD_MCV_MAX: usize = 16;
-pub use crate::consts::SIFT_CARD_HIST_BUCKETS;
+pub const CARD_MCV_CAPACITY: usize = 16;
+pub use crate::consts::CARD_HIST_BUCKETS;
 pub const SIFT_CARD_JOINT_MAX: usize = 8;
 pub use crate::consts::SIFT_CARD_MAX_PREDS;
 
@@ -49,7 +49,7 @@ pub struct CSiftCardMcv {
 /// C-ABI mirror of `SiftColCardStats` (`src/agg/cost/card_est.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
-pub struct CSiftColCardStats {
+pub struct F2ColCardStats {
     pub col: u16,
     pub flags: u16,
     pub n_hist: u8,
@@ -69,8 +69,8 @@ pub struct CSiftColCardStats {
     pub skip_cover: f64,
     pub skip_keys: f64,
     pub mean: f64,
-    pub hist_bounds: [i64; SIFT_CARD_HIST_BUCKETS + 1],
-    pub mcvs: [CSiftCardMcv; SIFT_CARD_MCV_MAX],
+    pub hist_bounds: [i64; CARD_HIST_BUCKETS + 1],
+    pub mcvs: [CSiftCardMcv; CARD_MCV_CAPACITY],
 }
 
 /// C-ABI mirror of `SiftCardJoint` (`src/agg/cost/card_est.h`).
@@ -151,7 +151,7 @@ fn f2_ndv_union(max_part: f64, sum_parts: f64, read_rows: f64, total_rows: f64) 
 }
 
 unsafe fn fold_mstats_col(
-    cs: &mut CSiftColCardStats,
+    cs: &mut F2ColCardStats,
     srcs: &[CF2CardMStatsSrc],
     leaf: i32,
     read_rows: u64,
@@ -164,7 +164,7 @@ unsafe fn fold_mstats_col(
     let mut single_est_ndv = 0u32;
     let mut n_ms = 0usize;
     let mut rep_total = 0.0f64;
-    let mut mvs = [MvAcc::default(); SIFT_CARD_MCV_MAX * 4];
+    let mut mvs = [MvAcc::default(); CARD_MCV_CAPACITY * 4];
     let mut n_mv = 0usize;
 
     let mut hs = [SiftMStatsHistSrc {
@@ -267,7 +267,7 @@ unsafe fn fold_mstats_col(
     }
 
     if n_mv > 0 && rep_total > 0.0 {
-        let keep = n_mv.min(SIFT_CARD_MCV_MAX);
+        let keep = n_mv.min(CARD_MCV_CAPACITY);
         sort_mv_desc(&mut mvs[..n_mv]);
         cs.n_mcv = 0;
         for item in &mvs[..keep] {
@@ -288,7 +288,7 @@ unsafe fn fold_mstats_col(
         }
     }
 
-    let mut kept = [0u64; SIFT_CARD_MCV_MAX];
+    let mut kept = [0u64; CARD_MCV_CAPACITY];
     for (slot, mcv) in kept
         .iter_mut()
         .zip(cs.mcvs.iter())
@@ -310,7 +310,7 @@ unsafe fn fold_mstats_col(
             )
         };
         if ok {
-            cs.n_hist = SIFT_CARD_HIST_BUCKETS as u8;
+            cs.n_hist = CARD_HIST_BUCKETS as u8;
             cs.flags |= SIFT_CSTAT_HAS_HIST | if rest { SIFT_CSTAT_HIST_REST } else { 0 };
         }
     }
@@ -323,7 +323,7 @@ unsafe fn fold_mstats_col(
 /// `cs` must be valid; `srcs` must hold `nparts` valid entries.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_card_fill_col_stats(
-    cs: *mut CSiftColCardStats,
+    cs: *mut F2ColCardStats,
     srcs: *const CF2CardMStatsSrc,
     nparts: c_int,
     leaf: c_int,
@@ -351,7 +351,7 @@ pub unsafe extern "C" fn sift_f2_card_fill_col_stats(
 /// # Safety
 /// `cs` must be valid; `srcs` must hold `nparts` valid entries.
 pub(crate) unsafe fn card_fill_col_stats_impl(
-    cs: *mut CSiftColCardStats,
+    cs: *mut F2ColCardStats,
     srcs: *const CF2CardMStatsSrc,
     nparts: c_int,
     leaf: c_int,
@@ -508,7 +508,6 @@ pub(crate) unsafe fn card_fold_mstats_joints_impl(
 ///
 /// # Safety
 /// `view`, `ix`, and `spec` may be null or valid pointers.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_preagg_granule_cells(
     view: *const c_void,
     ix: *const c_void,

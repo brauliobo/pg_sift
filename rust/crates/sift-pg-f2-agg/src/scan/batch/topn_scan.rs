@@ -17,7 +17,7 @@ use sift_vec::VEC_LEN;
 use super::bridge::{CF2AggCtx, CF2AggGran, CF2AggPart, eval_rows_impl};
 use super::topn::{
     CSiftTopNSchedTok, CSiftTournStats, SF2_ORDER_NONE, SF2_ORDER_REVERSE, SIFT_TOURN_MAX_KEYS,
-    STOK_GRANULE, STOK_KEY_FRONTIER, STOK_L0_SLAB, STOK_PARTITION, TOP_OPS, TopSrc,
+    STOK_GRANULE, STOK_KEY_FRONTIER, STOK_PARTITION, TOP_OPS, TOPN_L0_SLAB, TopSrc,
     expand_partition, f64_order_i64, part_close, part_of, pending, push_granule,
 };
 use crate::common::{err_failed, err_status, host_alloc_in};
@@ -36,7 +36,7 @@ use sift_pg_f2_storage::storage::abi::structs::CSiftPartTailView;
 use sift_pg_f2_storage::storage::common::pg_rs_call;
 
 use sift_pg_f2_storage::storage::abi::consts::SIFT_POINT_ROWS_MAX;
-const SIFT_PROGRESS_UNITS: u32 = 4096;
+const TOPN_PROGRESS_INTERVAL: u32 = 4096;
 use sift_pg_f2_storage::consts::SIFT_VET_NONE;
 
 /// C-ABI mirror of `F2AggGranState` (`src/col/f2/agg/read.h`, 224 bytes).
@@ -69,13 +69,13 @@ fn topn_expand_phase() -> i32 {
 pub(super) unsafe extern "C" fn top_expand_cb(
     src: *mut c_void,
     t: *mut c_void,
-    tok: *const CSiftTopNSchedTok,
+    tok: *const c_void,
 ) {
     // SAFETY: pushes `SiftFfiFrame` and rethrows PG errors cleanly.
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
             let s = src.cast::<TopSrc>();
-            let tk = &*tok;
+            let tk = &*tok.cast::<CSiftTopNSchedTok>();
             let stats = sift_tourn_stats(t);
             if c_int::from(tk.kind) == STOK_PARTITION {
                 expand_partition(s, t, tk.part_slot, eb);
@@ -133,13 +133,13 @@ pub(super) unsafe extern "C" fn top_expand_cb(
 pub(super) unsafe extern "C" fn top_frontier_next_cb(
     src: *mut c_void,
     t: *mut c_void,
-    tok: *const CSiftTopNSchedTok,
+    tok: *const c_void,
 ) {
     // SAFETY: pushes `SiftFfiFrame` and rethrows PG errors cleanly.
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
             let s = src.cast::<TopSrc>();
-            let tk = &*tok;
+            let tk = &*tok.cast::<CSiftTopNSchedTok>();
             let p = &(*s).current;
             let ng = (*p.part).ngranules;
             let next = if p.r#match == SF2_ORDER_REVERSE {
@@ -273,9 +273,9 @@ unsafe fn offer_rows(
         let mut rows = g.n.max(0) as u32;
         let nw = (g.n.max(0) as usize).div_ceil(64);
         for w in 0..nw {
-            if w != 0 && w % ((SIFT_PROGRESS_UNITS as usize) / 64) == 0 {
-                (crate::host().sift_progress_inputs)(phase, SIFT_PROGRESS_UNITS);
-                rows = rows.saturating_sub(SIFT_PROGRESS_UNITS);
+            if w != 0 && w % ((TOPN_PROGRESS_INTERVAL as usize) / 64) == 0 {
+                (crate::host().sift_progress_inputs)(phase, TOPN_PROGRESS_INTERVAL);
+                rows = rows.saturating_sub(TOPN_PROGRESS_INTERVAL);
             }
             let mut bits = *pass.add(w);
             while bits != 0 {
@@ -333,21 +333,17 @@ unsafe fn sparse_rows(
     }
 }
 
-pub(super) unsafe extern "C" fn top_scan_cb(
-    src: *mut c_void,
-    t: *mut c_void,
-    tok: *const CSiftTopNSchedTok,
-) {
+pub(super) unsafe extern "C" fn top_scan_cb(src: *mut c_void, t: *mut c_void, tok: *const c_void) {
     // SAFETY: pushes `SiftFfiFrame` and rethrows PG errors cleanly.
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
             let s = src.cast::<TopSrc>();
-            let tk = &*tok;
+            let tk = &*tok.cast::<CSiftTopNSchedTok>();
             let _ = sift_host_pg_mcxt_reset((*s).gcx, eb);
             let old = mcxt_switch((*s).gcx, eb);
             let mut g: CF2AggGran = core::mem::zeroed();
             let mut pass: *mut u64 = ptr::null_mut();
-            if c_int::from(tk.kind) == STOK_L0_SLAB {
+            if c_int::from(tk.kind) == TOPN_L0_SLAB {
                 let plan = &*(*(*s).c).plan;
                 let l0_head = if !plan.tails.is_null() {
                     (*plan
@@ -506,7 +502,7 @@ pub(super) unsafe extern "C" fn top_scan_cb(
                         &g,
                         pass,
                         tk.part_slot,
-                        if c_int::from(tk.kind) == STOK_L0_SLAB {
+                        if c_int::from(tk.kind) == TOPN_L0_SLAB {
                             0
                         } else {
                             tk.local_g

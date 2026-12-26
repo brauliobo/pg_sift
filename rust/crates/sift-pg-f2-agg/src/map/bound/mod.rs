@@ -28,7 +28,7 @@ use crate::map::emit::part::{
     sift_pg_map_gran_live_dirty, sift_pg_map_mcxt_reset, sift_r3_pg_mcxt_switch,
 };
 use crate::map::fold::{
-    SIFT_AMEM_SPILL, map_build_cell_plan_rs, pag_cell_size, sift_agg_map_dist_gran_ok,
+    SPILL_MEMORY_CLASS, map_build_cell_plan_rs, pag_cell_size, sift_agg_map_dist_gran_ok,
 };
 use crate::map::kmap::map_dim_kmap_gran_injective_rs;
 use crate::map_helpers::map_stored_slot;
@@ -125,7 +125,7 @@ pub(crate) unsafe fn sift_agg_map_release_bound(m: *mut CMapPreagg, sp: *mut CMa
             if spr.has_plan {
                 budget_release(
                     (*(*m).u).budget,
-                    SIFT_AMEM_SPILL as usize,
+                    SPILL_MEMORY_CLASS as usize,
                     spr.plan.reserved,
                 );
                 spr.has_plan = false;
@@ -752,7 +752,11 @@ pub(crate) unsafe fn map_try_bound_rs(
                             done = true;
                         }
                         if sp.is_null() || !done {
-                            budget_release((*mr.u).budget, SIFT_AMEM_SPILL as usize, plan.reserved);
+                            budget_release(
+                                (*mr.u).budget,
+                                SPILL_MEMORY_CLASS as usize,
+                                plan.reserved,
+                            );
                         }
                     }
                     _ => {}

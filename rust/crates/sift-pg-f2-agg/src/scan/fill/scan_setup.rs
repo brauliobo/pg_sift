@@ -42,10 +42,10 @@ use sift_pg_f2_storage::storage::common::pg_rs_call;
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftColDef;
 
 use crate::consts::{SAGG_SRC_DIM, SAGG_SRC_ELEM, SIFT_AGG_JVIRT_VATT, SIFT_COL_ARRLEN_LANES};
+pub(super) use crate::consts::{SIFT_AGG_MAX_COLS, SIFT_COL_MAX_LANES, SVD_PG_EXPR};
+pub(super) use sift_pg_agg_exec::shared::plan_consts::SVD_NUM_EXPR;
 pub(super) use sift_pg_base::abi::SAGG_SRC_ATTR;
 use sift_pg_base::abi::consts::SIFT_AGG_SCALE_DATUM;
-pub(super) const SVD_NUM_EXPR: u32 = 6;
-pub(super) use crate::consts::{SIFT_AGG_MAX_COLS, SIFT_COL_MAX_LANES, SVD_PG_EXPR};
 pub(super) const SIZEOF_SIFT_I256: usize = 32;
 
 pub(super) struct SyncVec(pub CSiftVec);

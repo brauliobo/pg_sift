@@ -1,7 +1,3 @@
-//! Rust port of ordered-scan, scan_prepare, view_datum, sort, col_keys,
-//! lead_range, amcanreturn, returned_tuple, and frontier walk/partition functions
-//! previously in `f2_agg_pg_f2as_ord.c`, `_sink.c`, and `_scan.c`.
-
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::MaybeUninit;
 use core::ptr;

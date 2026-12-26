@@ -5,8 +5,9 @@
 use core::ffi::{c_char, c_int, c_void};
 use core::{ptr, slice};
 
+use crate::scan::fetch_part::sift_f2_scan_set_scope_router;
+use crate::scan::fill::CAggScan;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
-use sift_f2_agg::scan::router_is_sparse;
 use sift_f2_agg::two_preagg::{InjKeyCell, InjKeySet, common_grouping_key_mask};
 use sift_vec::{VEC_LEN, VEC_WORDS};
 
@@ -21,15 +22,8 @@ use sift_pg_agg_exec::{
     SVEC_STRVIEW,
 };
 
-// Verified offsets in `SiftAggScan` (sizeof == 6208) and `SiftScopeRouter` (mask.n=0, mask.kept=16).
-const OFF_AS_SCAN: usize = 5384;
-use crate::consts::{
-    OFF_AS_STORE_SCAN, OFF_AS_UNSAT, OFF_BS_ALL_ACT, OFF_BS_MASK, OFF_BS_NACT, OFF_BS_NRAW,
-    OFF_EM_OUT,
-};
+use crate::consts::{OFF_BS_ALL_ACT, OFF_BS_MASK, OFF_BS_NACT, OFF_BS_NRAW, OFF_EM_OUT};
 use sift_pg_agg_plan::plan::consts::{SAGG_SRC_ELEM, SVD_PG_EXPR};
-const OFF_ROUTER_N: usize = 0;
-const OFF_ROUTER_KEPT: usize = 16;
 
 // Verified offsets in `SiftAggSpec` (sizeof == 26552).
 const OFF_SPEC_NKEYS: usize = 104;
@@ -49,8 +43,8 @@ const OFF_DRV_KIND: usize = 0;
 const OFF_DRV_SRC: usize = 4;
 const OFF_DRV_NCOND: usize = 56;
 const OFF_DRV_COND: usize = 60;
+use sift_pg_agg_exec::consts::SIFT_AGG_MAX_DERIVE;
 use sift_pg_f2_storage::consts::SIFT_AGG_MAX_KEYS;
-const SIFT_AGG_MAX_DERIVE: usize = 64;
 
 // Verified offsets in `SiftUnEmit` (216B), `SiftAggPipe` (2720B), `SiftBatchSel` (4416B).
 const OFF_EM_OBS: usize = 32;
@@ -116,32 +110,11 @@ fn distinct_f64_bits(v: f64) -> u64 {
     }
 }
 
-// ---- agg/scan_plan.c cutover ----
-
-unsafe fn prepare_index_plan_checked(
-    s: *mut c_void,
-    router: *const c_void,
-    err: *mut SiftErrBuf,
-) -> bool {
-    let sparse = if !router.is_null() {
-        let kept = unsafe { rd_off::<u64>(router, OFF_ROUTER_KEPT) } as u32;
-        let n = unsafe { rd_off::<u32>(router, OFF_ROUTER_N) };
-        router_is_sparse(kept, n)
-    } else {
-        false
-    };
+unsafe fn prepare_index_plan(s: *mut CAggScan, router: *const c_void) {
     unsafe {
-        sift_f2as_pg_agg_scan_plan_op(
-            0,
-            s,
-            router,
-            usize::from(sparse),
-            ptr::null(),
-            ptr::null_mut(),
-            err,
-        );
+        crate::scan::fill::scan_run::set_router_visibility(s, router);
+        sift_f2_scan_set_scope_router((*s).scan, router);
     }
-    !err_failed(err)
 }
 
 /// # Safety
@@ -156,13 +129,12 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_agg_scan_plan_stream(
 ) -> SiftStatus {
     unsafe {
         sift_f2as_pg_phase(0);
-        let scan: *mut c_void = rd_off(s, OFF_AS_SCAN);
+        let scan: *mut c_void = (*s.cast::<CAggScan>()).scan;
         if !scan.is_null() {
-            if prepare_index_plan_checked(s, router, err) {
-                sift_f2as_pg_agg_scan_plan_op(1, s, ptr::null(), bytes, emit, arg, err);
-            }
-        } else if !rd_off::<bool>(s, OFF_AS_UNSAT) {
-            let store_scan: *mut c_void = rd_off(s, OFF_AS_STORE_SCAN);
+            prepare_index_plan(s.cast(), router);
+            sift_f2as_pg_agg_scan_plan_op(1, s, ptr::null(), bytes, emit, arg, err);
+        } else if !(*s.cast::<CAggScan>()).unsatisfiable {
+            let store_scan: *mut c_void = (*s.cast::<CAggScan>()).store_scan;
             sift_f2as_pg_agg_scan_plan_op(2, store_scan, ptr::null(), bytes, emit, arg, err);
         }
     }
@@ -179,11 +151,11 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_agg_scan_morsel_stream(
 ) -> SiftStatus {
     unsafe {
         sift_f2as_pg_phase(1);
-        let scan: *mut c_void = rd_off(s, OFF_AS_SCAN);
+        let scan: *mut c_void = (*s.cast::<CAggScan>()).scan;
         if !scan.is_null() {
             sift_f2as_pg_agg_scan_plan_op(3, s, ptr::null(), 0, lookup, arg, err);
         } else {
-            let store_scan: *mut c_void = rd_off(s, OFF_AS_STORE_SCAN);
+            let store_scan: *mut c_void = (*s.cast::<CAggScan>()).store_scan;
             sift_f2as_pg_agg_scan_plan_op(4, store_scan, ptr::null(), 0, lookup, arg, err);
         }
     }
@@ -200,7 +172,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_agg_scan_morsel_set_cdview(
 ) -> SiftStatus {
     unsafe {
         sift_f2as_pg_phase(2);
-        let is_index = !rd_off::<*mut c_void>(s, OFF_AS_SCAN).is_null();
+        let is_index = !(*s.cast::<CAggScan>()).scan.is_null();
         sift_f2as_pg_agg_scan_plan_op(5, s, ptr::null(), usize::from(is_index), read_fn, arg, err);
     }
     err_status(err)
@@ -216,12 +188,11 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_agg_scan_plan(
 ) -> SiftStatus {
     unsafe {
         sift_f2as_pg_phase(3);
-        let scan: *mut c_void = rd_off(s, OFF_AS_SCAN);
+        let scan: *mut c_void = (*s.cast::<CAggScan>()).scan;
         if !scan.is_null() {
-            if prepare_index_plan_checked(s, router, err) {
-                sift_f2as_pg_agg_scan_plan_op(6, s, ptr::null(), 0, ptr::null(), out, err);
-            }
-        } else if rd_off::<bool>(s, OFF_AS_UNSAT) {
+            prepare_index_plan(s.cast(), router);
+            sift_f2as_pg_agg_scan_plan_op(6, s, ptr::null(), 0, ptr::null(), out, err);
+        } else if (*s.cast::<CAggScan>()).unsatisfiable {
             sift_f2as_pg_agg_scan_plan_op(6, s, ptr::null(), 1, ptr::null(), out, err);
         } else {
             sift_f2as_pg_agg_scan_plan_op(6, s, ptr::null(), 2, ptr::null(), out, err);
@@ -240,7 +211,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_agg_scan_morsel_begin(
 ) -> SiftStatus {
     unsafe {
         sift_f2as_pg_phase(4);
-        let scan: *mut c_void = rd_off(s, OFF_AS_SCAN);
+        let scan: *mut c_void = (*s.cast::<CAggScan>()).scan;
         if !scan.is_null() {
             sift_f2as_pg_agg_scan_plan_op(
                 3,
@@ -252,7 +223,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_agg_scan_morsel_begin(
                 err,
             );
         } else {
-            let store_scan: *mut c_void = rd_off(s, OFF_AS_STORE_SCAN);
+            let store_scan: *mut c_void = (*s.cast::<CAggScan>()).store_scan;
             sift_f2as_pg_agg_scan_plan_op(
                 7,
                 store_scan,

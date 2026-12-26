@@ -8,7 +8,7 @@ use core::ptr;
 use sift_abi::pg::{INT2OID, INT4OID, INT8OID, JSONBOID, TEXTOID};
 use sift_abi::{SiftErrBuf, SiftStatus};
 
-use crate::leaf::pg_bridge_a::{sift_r3_pg_list_len, sift_r3_pg_list_nth};
+use crate::leaf::pg_context::{sift_r3_pg_list_len, sift_r3_pg_list_nth};
 use crate::leaf::pg_req::{
     SiftF2AsPgReq, f2_attr_info, f2_ext_err, f2_ext1, f2_op_err, f2_op_strat, f2_palloc_in,
     f2_pstrdup, f2_type_oid, rd_off, wr_off,

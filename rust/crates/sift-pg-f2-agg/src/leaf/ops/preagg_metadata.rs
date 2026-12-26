@@ -1,5 +1,3 @@
-//! Rust leaf wrappers & migrated orchestration for `preagg_core_ffi` (replacing `f2_agg_pg_preagg_proj.c`).
-
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;

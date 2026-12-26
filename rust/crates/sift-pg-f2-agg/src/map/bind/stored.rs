@@ -39,8 +39,8 @@ use sift_pg_f2_storage::storage::abi::structs::CSiftColSchema;
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftColPred;
 
 use crate::consts::{SAGG_SRC_DIM, SAGG_SRC_ELEM, SIFT_AGG_JOINED_DIM};
+use sift_pg_agg_exec::consts::SIFT_AGG_ORD_LEAF;
 use sift_pg_base::abi::SAGG_SRC_ATTR;
-const SIFT_AGG_ORD_LEAF: c_int = -2;
 use sift_pg_base::abi::consts::SIFT_AGG_SCALE_DATUM;
 use sift_pg_f2_storage::consts::{SIFT_PREAGG_GRANULE, SIFT_PREAGG_PART};
 

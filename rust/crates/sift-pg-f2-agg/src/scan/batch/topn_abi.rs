@@ -6,22 +6,11 @@ use core::mem::{offset_of, size_of};
 use sift_abi::format::SIFT_KEY_ORDER_MAX;
 
 use super::bridge::{
-    CF2AggCtx, CF2AggPart, CF2Src, CSiftAggSkipStats, SIFT_AGG_MAX_BOUNDS, SIFT_AGG_MAX_COLS,
-    SIFT_AGG_MAX_MASKS,
+    CF2AggCtx, CF2AggPart, CF2Src, F2_MAX_SCAN_BOUNDS, SIFT_AGG_MAX_COLS, SIFT_AGG_MAX_MASKS,
 };
-use sift_pg_agg_exec::compat::r3_aex_ffi::win_plan_ffi::CSiftTopNWinRow;
-use sift_pg_agg_exec::expr_str::CSiftAggCol;
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftZone;
 
-pub(super) const SIFT_TOURN_MAX_KEYS: usize = 4;
-
-/// C-ABI mirror of `SiftTournKey` (`src/agg/topn/tourn.h`, 2 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub(super) struct CSiftTournKey {
-    pub desc: bool,
-    pub nulls_first: bool,
-}
+pub(super) use sift_pg_agg_exec::abi::par::SIFT_TOURN_MAX_KEYS;
 
 /// C-ABI mirror of `SiftTopNSchedTok` (`src/agg/topn/tourn.h`, 32 bytes).
 #[repr(C)]
@@ -38,92 +27,17 @@ pub(super) struct CSiftTopNSchedTok {
     pub pad: u8,
 }
 
-/// C-ABI mirror of `SiftTournOps` (`src/agg/topn/tourn.h`, 24 bytes).
-#[repr(C)]
-#[derive(Copy, Clone)]
-pub(super) struct CSiftTournOps {
-    pub expand: unsafe extern "C" fn(*mut c_void, *mut c_void, *const CSiftTopNSchedTok),
-    pub frontier_next: unsafe extern "C" fn(*mut c_void, *mut c_void, *const CSiftTopNSchedTok),
-    pub scan: unsafe extern "C" fn(*mut c_void, *mut c_void, *const CSiftTopNSchedTok),
-}
+pub(super) use sift_pg_agg_exec::abi::win_topn::CSiftTournOps;
 
-/// C-ABI mirror of `SiftTournStats` (`src/agg/topn/tourn.h`, 144 bytes).
-#[repr(C)]
-pub(super) struct CSiftTournStats {
-    pub _head: [u8; 40],
-    pub source_bytes: usize,
-    pub source_live: usize,
-    pub _tie: usize,
-    pub unsorted_granules: u64,
-    pub key_rows: u64,
-    pub simd_pruned_rows: u64,
-    pub secondary_rows_decoded: u64,
-    pub _tail: [u8; 48],
-}
+pub(super) use sift_pg_agg_exec::abi::win_topn::CSiftTournStats;
 
-/// C-ABI mirror of `SiftGpuCand` (`src/agg/gpu/scan.h`, 32 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub(super) struct CSiftGpuCand {
-    pub key: i64,
-    pub isnull: bool,
-    pub part_id: u32,
-    pub part_gen: u64,
-    pub granule: u32,
-    pub row: u32,
-}
+pub(super) use sift_pg_agg_exec::gpu::scan::CSiftGpuCand;
 
-/// C-ABI mirror of `SiftAggTopNDevice` (`src/agg/topn/topn.h`, 32 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub(super) struct CSiftAggTopNDevice {
-    pub cand: *const CSiftGpuCand,
-    pub ncand: u32,
-    pub skip: *const u64,
-    pub nskip: c_int,
-}
+pub(super) use sift_pg_agg_exec::gpu::scan_api::CSiftAggTopNDevice;
 
-/// C-ABI mirror of `SiftAggTopNSpec` (`src/agg/topn/topn.h`, 320 bytes).
-#[repr(C, align(8))]
-#[derive(Copy, Clone)]
-#[allow(missing_debug_implementations)]
-pub struct CSiftAggTopNSpec {
-    pub indexoid: u32,
-    pub is_table: bool,
-    pub rti: u32,
-    pub nkeys: c_int,
-    pub key: [CSiftAggCol; SIFT_TOURN_MAX_KEYS],
-    pub(super) order: [CSiftTournKey; SIFT_TOURN_MAX_KEYS],
-    pub(super) _mid: [u8; 96],
-    pub(super) with_ties: bool,
-    pub(super) _tail: [u8; 23],
-}
+pub use sift_pg_agg_exec::abi::win_topn::CSiftAggTopNSpec;
 
-/// C-ABI mirror of `SiftAggTopNSource` (`src/agg/topn/topn.h`, 96 bytes).
-#[repr(C)]
-#[allow(missing_debug_implementations)]
-pub struct CSiftAggTopNSource {
-    pub(super) ops: CSiftTournOps,
-    pub(super) src: *mut c_void,
-    pub(super) device: Option<unsafe extern "C" fn(*mut c_void, *const CSiftAggTopNDevice)>,
-    pub(super) seed: Option<unsafe extern "C" fn(*mut c_void, *mut c_void)>,
-    pub(super) fetch: Option<
-        unsafe extern "C" fn(
-            *mut c_void,
-            *const CSiftTopNWinRow,
-            *const i16,
-            c_int,
-            *mut u64,
-            *mut bool,
-        ) -> bool,
-    >,
-    pub(super) close: Option<unsafe extern "C" fn(*mut c_void)>,
-    pub(super) fetches: Option<unsafe extern "C" fn(*mut c_void) -> u64>,
-    pub(super) skips: *const CSiftAggSkipStats,
-    pub(super) skipped: u64,
-    pub(super) unsorted_f2: bool,
-    pub(super) global_order: bool,
-}
+pub use sift_pg_agg_exec::abi::win_topn::CSiftAggTopNSource;
 
 const _: () = {
     assert!(size_of::<CSiftTopNSchedTok>() == 32);
@@ -144,7 +58,7 @@ const _: () = {
 pub(super) struct TopPart {
     pub part: *mut CF2AggPart,
     pub keyz: [*mut SiftZone; 2],
-    pub boundz: [*mut SiftZone; SIFT_AGG_MAX_BOUNDS],
+    pub boundz: [*mut SiftZone; F2_MAX_SCAN_BOUNDS],
     pub r#match: u32,
 }
 

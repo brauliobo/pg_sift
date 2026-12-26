@@ -7,7 +7,7 @@ use sift_abi::HostMemCtx;
 use crate::common::{
     PG_MAX_ALLOC_SIZE, fmix64, host_alloc_in, host_free_ptr, host_realloc_ptr, pg_f8_cmp,
 };
-use crate::source::pred_ext::{SIFT_LIKE_MAYBE, SIFT_LIKE_YES};
+use crate::source::predicate_sets::{SIFT_LIKE_MAYBE, SIFT_LIKE_YES};
 use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColPred, SiftColValue};
 
 use super::*;
@@ -465,7 +465,6 @@ unsafe fn pred_needle(
 ///
 /// # Safety
 /// `nd` must be valid; `s` must be readable for `len` bytes when `len > 0`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_icontains_utf8(
     collid: u32,
     nd: *const CSiftLikeNeedle,
@@ -531,7 +530,6 @@ unsafe fn str_icontains(
 ///
 /// # Safety
 /// `p` must be valid; `s` must be readable for `len` bytes.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_str_pred(
     p: *const SiftColPred,
     s: *const c_char,

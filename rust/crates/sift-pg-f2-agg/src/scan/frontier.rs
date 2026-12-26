@@ -36,8 +36,8 @@ use sift_pg_f2_storage::storage::abi::consts::{
     SEC_GRANULE_TSTRIDE, SIFT_CDLA_DIRTY_TIME0, SIFT_CDLA_DIRTY_TIME1,
 };
 
+use sift_pg_base::abi::consts_shared::SIFT_KEY_PLAN_RANGES;
 use sift_pg_f2_storage::consts::{SIFT_KEY_SUBGRAN_ROWS, SIFT_TSTRIDE_ROWS};
-const SIFT_KEY_PLAN_RANGES: u32 = 2;
 
 use crate::consts::{
     OFF_GRANS_PRUNED_ZONE, OFF_PP_EXC, OFF_PP_NEXC, OFF_PP_NPATCH, OFF_PP_PATCH, OFF_S_GRANS,
@@ -270,7 +270,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_scan_stride_begin(
         if !km.is_null() && unsafe { rd_off::<bool>(km, OFF_KM_HAS_SUB) } {
             unsafe { wr_off(pp, OFF_PP_SUB_KM, km) };
             let kp_ptr = unsafe { s.cast::<u8>().add(OFF_S_KEYPLAN) };
-            if unsafe { rd_off::<u32>(kp_ptr.cast(), 0) } == SIFT_KEY_PLAN_RANGES {
+            if unsafe { rd_off::<u32>(kp_ptr.cast(), 0) } == SIFT_KEY_PLAN_RANGES as u32 {
                 unsafe { wr_off(pp, OFF_PP_SUB_PLAN, kp_ptr.cast::<c_void>()) };
             }
             let stc = unsafe { rd_off::<u16>(km, OFF_KM_SUB_TIME_COL) };

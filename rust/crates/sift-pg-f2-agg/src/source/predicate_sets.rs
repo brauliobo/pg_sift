@@ -1,8 +1,3 @@
-//! Thin C-ABI FFI shim for `src/col/f2/pred/ext.c` (`col/f2/pred/ext.h`), backed by
-//! `#![forbid(unsafe_code)]` `sift_f2_agg::pred_ext`.
-//!
-//! Portable across all hosts (`host-pg` and `host-embed`).
-
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -39,7 +34,7 @@ fn arr_phase_visit(which: c_int) {
 fn arr_phase_visit(_which: c_int) {}
 
 const SIFT_ARR_BAD: i32 = -1;
-use crate::consts::SIFT_ARR_END;
+use crate::consts::ARRAY_END;
 const SIFT_ARR_VALUE: i32 = 2;
 
 /// C-ABI mirror of `SiftArrImg` (`src/col/arr_img.h`).
@@ -457,8 +452,7 @@ unsafe fn query_grow(q: &mut CSiftArrQuery, remaining: &mut usize) -> bool {
 ///
 /// # Safety
 /// `q` and `remaining` must be valid writable pointers; for text queries `p` must be valid for `len` bytes.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_arr_query_add(
+pub unsafe fn sift_arr_query_add(
     q: *mut CSiftArrQuery,
     p: *const u8,
     len: u32,
@@ -547,7 +541,7 @@ pub unsafe extern "C" fn sift_f2_arr_match(
         let st =
             unsafe { sift_arr_img_next(ptr::from_mut(&mut a).cast(), &mut ep, &mut elen, &mut ev) }
                 as i32;
-        if st <= SIFT_ARR_END {
+        if st <= ARRAY_END {
             break st;
         }
         let hit = if st == SIFT_ARR_VALUE {

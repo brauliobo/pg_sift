@@ -1,7 +1,3 @@
-//! Rust leaf wrappers & migrated orchestration for F2E (`f2e`, `f2e_flt`, `f2e_tot`, `prim`).
-//!
-//! Routes all throwing PG C-API calls through `sift_f2agg_leaf_a` and `sift_f2agg_leaf_b`.
-
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;

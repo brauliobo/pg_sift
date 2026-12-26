@@ -1,6 +1,3 @@
-//! Direct C-ABI `#[unsafe(no_mangle)]` entrypoints (Part 2: AM, scan, frontier,
-//! prefetch, sink_ext, agg_read, store_schema_ops) backed by `pg_rs_call`.
-
 use core::ffi::{c_int, c_void};
 use core::ptr;
 

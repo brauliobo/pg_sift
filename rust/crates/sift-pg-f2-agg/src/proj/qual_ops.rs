@@ -12,7 +12,7 @@ use sift_abi::col::{
 use sift_abi::pg::DATEOID;
 use sift_abi::{SiftErrBuf, SiftStatus};
 
-use crate::leaf::pg_bridge_a::{sift_r3_pg_list_len, sift_r3_pg_list_nth};
+use crate::leaf::pg_context::{sift_r3_pg_list_len, sift_r3_pg_list_nth};
 use crate::leaf::pg_req::{
     SiftF2AsPgReq, f2_ext_err, f2_op_strat, f2_palloc_in, f2_rel_close, ptr_off_mut, rd_off, wr_off,
 };
@@ -23,8 +23,8 @@ use sift_pg_f2_storage::storage::common::pg_rs_call;
 
 use crate::common::pfree;
 use crate::consts::{
-    DATERANGEOID, F_LOWER_ANYRANGE, F_RANGE_CONTAINED_BY, F_RANGE_CONTAINS, F_RANGE_CONTAINS_ELEM,
-    F_RANGE_OVERLAPS, F_UPPER_ANYRANGE, SIFT_AGG_MAX_SETS, SIFT_COLW_R_CONTAINED,
+    DATERANGEOID, F_LOWER_ANYRANGE, F_RANGE_CONTAINED_BY, F_RANGE_CONTAINS, F_RANGE_OVERLAPS,
+    F_UPPER_ANYRANGE, RANGE_CONTAINS_ELEM_OID, SIFT_AGG_MAX_SETS, SIFT_COLW_R_CONTAINED,
     SIFT_COLW_R_CONTAINS, SIFT_COLW_R_ELEM, SIFT_COLW_R_OVERLAPS, TSRANGEOID, TSTZRANGEOID,
 };
 pub use crate::map::dpred::*;
@@ -210,7 +210,7 @@ pub unsafe fn sift_r3_pg_agg_range_test(
         let _ = unsafe { f2_ext_err(5, &mut fnr, err) };
         let kind = match fnr.u32s[1] {
             F_RANGE_OVERLAPS => SIFT_COLW_R_OVERLAPS,
-            F_RANGE_CONTAINS_ELEM => SIFT_COLW_R_ELEM,
+            RANGE_CONTAINS_ELEM_OID => SIFT_COLW_R_ELEM,
             F_RANGE_CONTAINS => SIFT_COLW_R_CONTAINS,
             F_RANGE_CONTAINED_BY => SIFT_COLW_R_CONTAINED,
             _ => 0,

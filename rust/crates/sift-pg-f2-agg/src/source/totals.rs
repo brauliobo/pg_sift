@@ -161,7 +161,7 @@ pub(crate) unsafe fn sift_f2e_pg_read_sec_in_cx(
     .cast()
 }
 
-use crate::leaf::pg_leaf_ext::sift_f2e_pg_part_read_sec;
+use crate::leaf::scan_api::sift_f2e_pg_part_read_sec;
 
 #[cfg(feature = "testing")]
 use crate::proj::merge::proj_phase_visit as totals_phase_visit;
@@ -204,8 +204,7 @@ fn agg_eligible(a: &CTotalsAggInfo) -> Option<(u8, i32)> {
 ///
 /// # Safety
 /// All pointers must match `sift_agg_totals_begin`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_totals_begin(
+pub unsafe fn sift_agg_totals_begin(
     spec: *const c_void,
     g: *mut c_void,
     first: *const c_int,
@@ -564,8 +563,7 @@ unsafe fn bind_part(t: &mut SiftAggTotals, o: *const CSiftF2GranOffer) -> bool {
 ///
 /// # Safety
 /// `t` and `o` may be null or valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_totals_try_granule(
+pub unsafe fn sift_agg_totals_try_granule(
     t: *mut SiftAggTotals,
     o: *const CSiftF2GranOffer,
 ) -> bool {

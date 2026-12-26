@@ -1,5 +1,3 @@
-//! Rust leaf wrappers & migrated orchestration for `map_*` (replacing `f2_agg_pg_f2e_map.c`).
-
 use core::ffi::{c_int, c_void};
 use core::ptr;
 

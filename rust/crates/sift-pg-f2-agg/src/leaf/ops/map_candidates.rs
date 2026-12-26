@@ -1,5 +1,3 @@
-//! Rust leaf wrappers & migrated orchestration for `map_*` (replacing `f2_agg_pg_f2e_map.c`).
-
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 
@@ -615,7 +613,7 @@ pub(crate) unsafe fn sift_pg_map_probe_preagg_index<S, L>(
                             unsafe { core::mem::zeroed() };
                         tmp.index = derived;
                         let imp_bms = unsafe {
-                            super::map_a::sift_pg_map_stored_implied_preds(
+                            super::map_context::sift_pg_map_stored_implied_preds(
                                 (&raw const tmp).cast(),
                                 base_v,
                                 schema.cast(),

@@ -34,7 +34,7 @@ const OFF_ST_KEY_COLS: usize = 276;
 const OFF_ST_NKEY: usize = 292;
 const OFF_ST_SPEC_SORT_FLAGS: usize = 408 + 32; // spec.sort_flags
 const OFF_HOST_KIND: usize = 0;
-const SIFT_F2_HOST_INDEX: u32 = 0;
+use sift_pg_base::abi::consts_shared::SIFT_F2_HOST_INDEX;
 
 // Verified offset in `FormData_pg_attribute` (same on PG 17..19); `atttypmod` varies by major.
 const OFF_ATT_TYPID: usize = 68;
@@ -124,7 +124,7 @@ unsafe fn datum_leaf(st: *const c_void, att: c_int) -> bool {
     }
     let host: *const c_void = unsafe { rd_off(st, OFF_ST_HOST) };
     let host_kind: u32 = unsafe { rd_off(host, OFF_HOST_KIND) };
-    if host_kind != SIFT_F2_HOST_INDEX {
+    if host_kind != SIFT_F2_HOST_INDEX as u32 {
         return true;
     }
     let schema: *const CSiftColSchema = unsafe { rd_off(st, OFF_ST_SCHEMA) };
@@ -158,7 +158,7 @@ pub(crate) unsafe fn sift_r3_rs_ops_leaf_holds(
         }
         let host: *const c_void = unsafe { rd_off(st, OFF_ST_HOST) };
         let host_kind: u32 = unsafe { rd_off(host, OFF_HOST_KIND) };
-        if host_kind != SIFT_F2_HOST_INDEX && clsu == SAGG_C_TEXT {
+        if host_kind != SIFT_F2_HOST_INDEX as u32 && clsu == SAGG_C_TEXT {
             if !unsafe { datum_leaf(st, att) } {
                 break 'body false;
             }

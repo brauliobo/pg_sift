@@ -13,7 +13,7 @@ use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use crate::consts::{
     SIFT_GVIS_SETTLED, SIFT_PART_ID_ANY, SK_SEARCHARRAY, SK_SEARCHNOTNULL, SK_SEARCHNULL, SPO_IN,
 };
-use crate::leaf::pg_bridge_a::sift_f2as_pg_mcxt_delete;
+use crate::leaf::pg_context::sift_f2as_pg_mcxt_delete;
 use crate::leaf::pg_req::{
     SiftF2AsPgReq, cbs_ext, f2_cur_mcxt, f2_ext_err, f2_mcxt_create, f2_mcxt_switch, f2_op_err,
     f2_palloc_in, ptr_off_mut, rd_off, wr_off,
@@ -26,7 +26,7 @@ use sift_pg_f2_storage::storage::abi::structs::{
     CSiftPartDesc, CSiftPartTailView, CSiftPartitionEntry,
 };
 
-const UUID_LEN: u32 = 16;
+use sift_pg_agg_plan::plan::scope::scan_shell::UUID_LEN;
 
 use crate::common::RecoveryInProgress;
 

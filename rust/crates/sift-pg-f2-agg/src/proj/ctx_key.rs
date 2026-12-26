@@ -29,13 +29,13 @@ use sift_pg_f2_storage::storage::derived::core::{
 };
 
 use crate::common::{err_failed, err_status, finish_out};
+use crate::consts::BTEQUAL as BTEQUAL_STRAT;
+use crate::consts::BTGREATER as BTGREATER_STRAT;
+use crate::consts::BTLESS as BTLESS_STRAT;
+use crate::consts::{SK_ISNULL, SK_SEARCHARRAY, SK_SEARCHNOTNULL, SK_SEARCHNULL};
 use sift_abi::pg::BLCKSZ;
 use sift_abi::{SiftErrBuf, SiftStatus};
-const BTLESS_STRAT: u16 = 1;
-const BTEQUAL_STRAT: u16 = 3;
-const BTGREATER_STRAT: u16 = 5;
-const COL_STRAT_NE: u16 = 6;
-use crate::consts::{SK_ISNULL, SK_SEARCHARRAY, SK_SEARCHNOTNULL, SK_SEARCHNULL};
+use sift_pg_base::abi::consts_shared::COL_STRAT_NE;
 
 /// C-ABI mirror of `SiftProjServeIn` (`src/col/f2/proj/proj.h`, 48 bytes).
 #[repr(C)]
@@ -503,7 +503,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_proj_pred_of_key(
         let st = meta.strategy;
         if (meta.flags & !SK_SEARCHARRAY) != 0
             || st < BTLESS_STRAT
-            || (st > BTGREATER_STRAT && st != COL_STRAT_NE)
+            || (st > BTGREATER_STRAT && st != COL_STRAT_NE as u16)
             || (is_array && st != BTEQUAL_STRAT)
             || meta.leaf < 0
         {
@@ -531,14 +531,14 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_proj_pred_of_key(
                 break 'body false;
             }
             if st != BTEQUAL_STRAT
-            && st != COL_STRAT_NE
+            && st != COL_STRAT_NE as u16
             // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_f2e_pg_collate_is_c`.
             && unsafe { !sift_f2e_pg_collate_is_c(meta.collation) }
             {
                 break 'body false;
             }
         }
-        if kc == ProjKeyClass::Numeric && st == COL_STRAT_NE {
+        if kc == ProjKeyClass::Numeric && st == COL_STRAT_NE as u16 {
             break 'body false;
         }
         let nalloc = if is_array {

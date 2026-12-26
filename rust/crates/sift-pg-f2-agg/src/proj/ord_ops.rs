@@ -35,8 +35,8 @@ use sift_pg_agg_plan::plan::consts::{SIFT_KEY_COLS_MAX, UUID_LEN};
 
 use crate::common::{bms_is_member, pfree};
 pub use crate::proj::ord_frontier::*;
-use crate::proj::ord_ops_ext::f2_amcanreturn_err;
-pub use crate::proj::ord_ops_ext::*;
+use crate::proj::ordered_tuples::f2_amcanreturn_err;
+pub use crate::proj::ordered_tuples::*;
 pub use crate::scan::zones::CSiftF2KeyRange;
 
 #[inline]
@@ -133,7 +133,7 @@ unsafe fn f2as_row_bound_err(
         wr_off(lead, 16, lead_val);
         let kop = match op {
             BTLESS => SIFT_KOP_LT as i32,
-            BTLESSEQUAL => SIFT_KOP_LE,
+            BTLESSEQUAL => SIFT_KOP_LE as i32,
             BTGREATEREQUAL => SIFT_KOP_GE as i32,
             _ => SIFT_KOP_GT as i32,
         };
@@ -709,8 +709,7 @@ pub(crate) unsafe fn f2_sort_begin_err(s: *mut c_void, os: *const c_void, err: *
     let _ = unsafe { f2_mcxt_switch(old) };
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2_sort_begin(s: *mut c_void, os: *const c_void) {
+pub unsafe fn sift_f2_sort_begin(s: *mut c_void, os: *const c_void) {
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
             f2_sort_begin_err(s, os, eb);

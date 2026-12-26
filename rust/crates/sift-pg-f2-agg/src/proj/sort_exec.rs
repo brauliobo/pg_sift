@@ -159,7 +159,7 @@ pub(crate) mod ext {
             sift_pg_f2_storage::storage::build::proj::sift_proj_cursor_progressive(cur.cast())
         };
     }
-    pub(crate) use crate::leaf::pg_bridge_a::{
+    pub(crate) use crate::leaf::pg_context::{
         sift_r3_pg_count_index_scan, sift_r3_pg_mcxt_alloc_bytes, sift_r3_pg_mcxt_child_delta,
         sift_r3_pg_mcxt_create, sift_r3_pg_mcxt_switch, sift_r3_pg_mem_work_half,
     };

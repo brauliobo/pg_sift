@@ -353,12 +353,14 @@ struct TzTruncCacheEntry {
 }
 
 impl TzTruncCacheEntry {
-    const EMPTY: Self = Self {
-        tz: 0,
-        d0: 0,
-        stride: 0,
-        ok: false,
-    };
+    const fn empty() -> Self {
+        Self {
+            tz: 0,
+            d0: 0,
+            stride: 0,
+            ok: false,
+        }
+    }
 }
 
 thread_local! {
@@ -366,7 +368,7 @@ thread_local! {
     /// `PG_TRY` + `date_timestamptz`/`timestamptz_trunc` round-trips across cells.
     /// Keying by `session_timezone` pointer invalidates automatically on `SET TIME ZONE`.
     static TZ_TRUNC_CACHE: RefCell<[TzTruncCacheEntry; TZ_TRUNC_CACHE_LEN]> =
-        const { RefCell::new([TzTruncCacheEntry::EMPTY; TZ_TRUNC_CACHE_LEN]) };
+        const { RefCell::new([TzTruncCacheEntry::empty(); TZ_TRUNC_CACHE_LEN]) };
 }
 
 #[inline(never)]

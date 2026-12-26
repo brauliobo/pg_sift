@@ -13,7 +13,7 @@ use sift_f2_agg::scan::source_merge::cover_zone_update_minmax;
 use sift_vec::{VEC_LEN, VEC_WORDS};
 
 use super::bridge::{
-    CF2MorselCursor, CSiftAggVexpr, CSiftSourceParState, CSiftVexprMaskIn, SIFT_AGG_MAX_COLS,
+    CF2MorselCursor, CSiftSourceParState, CSiftVexprMaskIn, F2ScanQuals, SIFT_AGG_MAX_COLS,
     SIFT_AGG_MAX_MASKS,
 };
 use super::source_run::{batch_fill, par_batch_fill};
@@ -25,7 +25,7 @@ use crate::scan::fill::pg_scan_host::{
     sift_pg_scan_rel_meta, sift_pg_src_store_op,
 };
 use crate::scan::fill::scan_setup::f2_type_bare_bytes;
-use crate::scan::fill::{CSiftF2Batch, SIFT_VEC_ALIGN, SIFT_VEC_PAD};
+use crate::scan::fill::{F2ScanBatch, SIFT_VEC_ALIGN, SIFT_VEC_PAD};
 use crate::scan::zones::CSiftColPrune;
 use crate::source::store_schema_ops::sift_f2_store_attr_leaves;
 use sift_pg_agg_exec::compat::r3_aex_ffi::vet::CSiftAggVet;
@@ -57,7 +57,7 @@ pub(super) struct HeapVet {
 #[repr(C)]
 pub(super) struct Cursor {
     pub part: *mut c_void,
-    pub b: CSiftF2Batch,
+    pub b: F2ScanBatch,
     pub row: c_int,
     pub guard: CSiftVisF2Guard,
     pub vm_blk: u32,
@@ -97,7 +97,7 @@ pub(super) struct JoinSrc {
     pub nheap: c_int,
     pub vet: *mut HeapVet,
     pub fslot: *mut c_void,
-    pub quals: CSiftAggVexpr,
+    pub quals: F2ScanQuals,
     pub has_quals: bool,
     pub vctx: *mut c_void,
     pub vec: [CSiftVec; SIFT_AGG_MAX_COLS],
@@ -296,7 +296,7 @@ unsafe fn leaf_of(st: &CSiftF2Store, attno: i16) -> c_int {
 pub unsafe extern "C" fn sift_f2_agg_source_open(
     estate: *mut c_void,
     in_p: *const CSiftAggInput,
-    quals: *const CSiftAggVexpr,
+    quals: *const F2ScanQuals,
     sorted: bool,
 ) -> *mut CSiftAggSource {
     let mut out = ptr::null_mut();

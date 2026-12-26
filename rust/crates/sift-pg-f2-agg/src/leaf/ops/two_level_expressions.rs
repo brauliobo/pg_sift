@@ -1,5 +1,3 @@
-//! Rust migrated orchestration for `agg_two_core_ffi` (part B: cohort costing, quals, PlanState inspect, spine/jexpr/slot).
-
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 
@@ -21,7 +19,7 @@ use sift_pg_f2_storage::storage::leaf_bridge::{
     pg_list_nth, pg_mcxt_current, pg_mcxt_switch, pg_pfree,
 };
 
-use crate::consts::{SIFT_AGG_MAX_BOUNDS, SIFT_AGG_MAX_COLS, SIFT_MEM_MAX_BLOCK};
+use crate::consts::{F2_MAX_SCAN_BOUNDS, SIFT_AGG_MAX_COLS, SIFT_MEM_MAX_BLOCK};
 
 // PG NodeTag constants (verified in PG 17/18/19 `nodes/nodetags.h`? NEVER guess NodeTag values!
 // Instead use a tiny tag helper OR match via `leaf_c`!).
@@ -94,18 +92,13 @@ pub(crate) unsafe fn sift_f2pg_two_qual_range_days(
         return false;
     }
     let ncols = ii.s[1];
-    let mut bounds = [CSiftAggBound::default(); SIFT_AGG_MAX_BOUNDS];
+    let mut bounds = [CSiftAggBound::default(); F2_MAX_SCAN_BOUNDS];
     let mut nb = 0i32;
     let mut lo = 0.0f64;
     let mut hi = 0.0f64;
     let mut att = 0i16;
     let nq = unsafe { pg_list_len(quals) };
-    #[repr(C)]
-    struct CSiftAggRangeSet {
-        nranges: c_int,
-        range: *mut sift_pg_agg_exec::periodic::CSiftAggRange,
-        periodic: bool,
-    }
+    use sift_pg_agg_exec::filter::periodic::CSiftAggRangeSet;
     for qi in 0..nq {
         let clause = unsafe { pg_list_nth(quals, qi) };
         let mut bo = F2AggLeafArgs::default()
@@ -361,7 +354,7 @@ pub(crate) unsafe fn sift_f2pg_two_open_eev(
         }
         eo.p[0]
     };
-    unsafe { *cols_out = super::g3_two_a::sift_f2pg_two_eev_cols(res) };
+    unsafe { *cols_out = super::two_level_storage::sift_f2pg_two_eev_cols(res) };
     res
 }
 
@@ -372,7 +365,7 @@ pub(crate) unsafe fn sift_f2pg_two_drop_slot_cx(
     err: *mut SiftErrBuf,
 ) {
     if !pg.is_null() {
-        unsafe { super::map_c::sift_pg_map_close_owned_pgexpr(pg) };
+        unsafe { super::map_candidates::sift_pg_map_close_owned_pgexpr(pg) };
     }
     if !slot.is_null() {
         let _ = unsafe { F2AggLeafArgs::ws(9, 16).ps([slot]).run_c(200, err) };

@@ -95,8 +95,8 @@ pub use sift_pg_base::abi::consts::SIFT_PART_ID_ANY;
 pub use sift_pg_f2_storage::consts::SIFT_VIS_PART_SETTLED_DV;
 pub const SPV_LIVE_DV: u32 = 3;
 
-pub const SIFT_AGG_BQ_RELID: c_int = 1;
 pub use crate::consts::{SIFT_AGG_JVIRT_SPAN, SIFT_AGG_JVIRT_VATT};
+pub use sift_pg_agg_exec::abi::par::SIFT_AGG_BQ_RELID;
 pub use sift_pg_base::abi::consts::{
     SIFT_AGG_JB_VATT, SIFT_AGG_JINT_VATT, SIFT_AGG_JMEMBER_VATT, SIFT_AGG_JTEXT_VATT,
 };
@@ -311,15 +311,7 @@ pub struct CSiftPreaggCondPart {
     pub _pad2: [u8; 8],
 }
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftAggVet {
-    pub heap: *mut c_void,
-    pub snap: *mut c_void,
-    pub _pad0: [u8; 32],
-    pub heard_xmin: u64,
-    pub _pad1: [u8; 24],
-}
+pub use sift_pg_agg_exec::scan::vet::CSiftAggVet;
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]

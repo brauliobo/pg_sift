@@ -36,8 +36,8 @@ const SIFT_EL_DOC_REREADS: c_int = 7;
 const SIFT_EL_DOC_REREAD_CACHE_HITS: c_int = 8;
 
 use crate::consts::SAGG_JX_RAISES;
+use sift_pg_f2_scope::scope::unnest::run::abi::UN_JX_INEXACT as SAGG_JX_INEXACT;
 use sift_pg_f2_storage::consts::SAGG_JX_VALUE;
-const SAGG_JX_INEXACT: c_int = 3;
 const F8_EXACT_LIMIT: f64 = 9_007_199_254_740_992.0;
 
 #[inline]
@@ -853,7 +853,7 @@ pub(super) unsafe fn put_cell(
             return false;
         }
         if res != SAGG_JX_VALUE {
-            return res != SAGG_JX_RAISES;
+            return res != SAGG_JX_RAISES as i32;
         }
         if c.typid == TEXTOID {
             *c.vec.data.cast::<CSiftStrView>().add(i) = sv;

@@ -18,7 +18,7 @@ use sift_f2_agg::agg_topn::{
 };
 
 use super::bridge::{
-    CF2AggGran, CSiftAggVexpr, CSiftF2TimeWin, eval_bound_leaf, eval_entry_meets_keys, eval_leaves,
+    CF2AggGran, CSiftF2TimeWin, F2ScanQuals, eval_bound_leaf, eval_entry_meets_keys, eval_leaves,
     eval_nbounds, eval_new_impl, eval_part_meets_keys, eval_ruled_out, eval_skips,
     eval_slab_wanted, eval_window,
 };
@@ -52,7 +52,7 @@ use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColDef, SiftZone};
 
 const SIFT_SOURCE_PAGE_PARTS: u32 = 16;
 
-pub(super) const STOK_L0_SLAB: c_int = 0;
+pub(super) const TOPN_L0_SLAB: c_int = 0;
 pub(super) const STOK_PARTITION: c_int = 1;
 const STOK_PART: c_int = 2;
 pub(super) const STOK_GRANULE: c_int = 3;
@@ -63,9 +63,9 @@ const SF2_ORDER_EXACT: u32 = 1;
 pub(super) const SF2_ORDER_REVERSE: u32 = 2;
 
 pub(super) static TOP_OPS: CSiftTournOps = CSiftTournOps {
-    expand: top_expand_cb,
-    frontier_next: top_frontier_next_cb,
-    scan: top_scan_cb,
+    expand: Some(top_expand_cb),
+    frontier_next: Some(top_frontier_next_cb),
+    scan: Some(top_scan_cb),
 };
 
 const UNKNOWN_BOUND: CSiftTournBound = CSiftTournBound {
@@ -134,7 +134,7 @@ const fn order_match(p_desc: bool, p_nf: bool, w_desc: bool, w_nf: bool) -> u32 
 
 unsafe fn time_flags(s: &TopSrc, e: *const CSiftPartitionEntry, err: *mut SiftErrBuf) -> u32 {
     let both = CSiftF2TimeWin {
-        use_: [true, true],
+        use_col: [true, true],
         _pad: [0; 6],
         lo: [0; 2],
         hi: [0; 2],
@@ -150,11 +150,11 @@ unsafe fn time_flags(s: &TopSrc, e: *const CSiftPartitionEntry, err: *mut SiftEr
             err,
         );
     }
-    (if clean.use_[0] {
+    (if clean.use_col[0] {
         SIFT_PART_FLAG_HAS_TIME0
     } else {
         0
-    }) | (if clean.use_[1] {
+    }) | (if clean.use_col[1] {
         SIFT_PART_FLAG_HAS_TIME1
     } else {
         0
@@ -542,7 +542,7 @@ unsafe extern "C" fn top_seed_cb(src: *mut c_void, t: *mut c_void) {
                 {
                     let _ = tourn_push(
                         t,
-                        STOK_L0_SLAB,
+                        TOPN_L0_SLAB,
                         i as u32,
                         0,
                         0,
@@ -778,7 +778,7 @@ pub unsafe extern "C" fn sift_f2_agg_topn_open(
     estate: *mut c_void,
     spec: *const CSiftAggTopNSpec,
     in_p: *const CSiftAggInput,
-    quals: *const CSiftAggVexpr,
+    quals: *const F2ScanQuals,
     _clauses: *mut c_void,
     dst: *mut CSiftAggTopNSource,
 ) -> bool {
@@ -870,6 +870,7 @@ pub unsafe extern "C" fn sift_f2_agg_topn_open(
                 skipped: 0,
                 unsorted_f2: !(*s).lead_key,
                 global_order: false,
+                _pad: [0; 6],
             };
             opened = true;
             SiftStatus::Ok

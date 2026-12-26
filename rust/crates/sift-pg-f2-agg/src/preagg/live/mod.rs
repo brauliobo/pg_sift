@@ -206,15 +206,17 @@ pub struct CLivePartDict {
 }
 
 impl CLivePartDict {
-    const EMPTY: Self = Self {
-        col: 0,
-        kind: 0,
-        n: 0,
-        off: ptr::null_mut(),
-        bytes: ptr::null_mut(),
-        fsst: ptr::null_mut(),
-        zstd_ddict: ptr::null(),
-    };
+    const fn empty() -> Self {
+        Self {
+            col: 0,
+            kind: 0,
+            n: 0,
+            off: ptr::null_mut(),
+            bytes: ptr::null_mut(),
+            fsst: ptr::null_mut(),
+            zstd_ddict: ptr::null(),
+        }
+    }
 }
 
 pub(crate) struct CellDicts {
@@ -225,7 +227,7 @@ pub(crate) struct CellDicts {
 impl CellDicts {
     pub(crate) const fn new() -> Self {
         Self {
-            dicts: [CLivePartDict::EMPTY; SIFT_PREAGG_MAX_DIMS],
+            dicts: [CLivePartDict::empty(); SIFT_PREAGG_MAX_DIMS],
             ptrs: [ptr::null(); SIFT_PREAGG_MAX_DIMS],
         }
     }
@@ -244,7 +246,7 @@ impl CellDicts {
                     n: kd.d.n,
                     off: kd.d.off.cast_mut(),
                     bytes: kd.d.bytes.cast_mut(),
-                    ..CLivePartDict::EMPTY
+                    ..CLivePartDict::empty()
                 };
                 self.ptrs[d] = ptr::addr_of!(self.dicts[d]).cast::<c_void>();
                 reads.cell_dict = self.ptrs.as_ptr();

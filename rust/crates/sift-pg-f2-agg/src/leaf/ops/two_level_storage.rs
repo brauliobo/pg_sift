@@ -1,5 +1,3 @@
-//! Rust leaf wrappers & migrated orchestration for `agg_two_core_ffi` (part A, replacing `f2_agg_pg_two_preagg.c`).
-
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 
@@ -427,7 +425,7 @@ pub(crate) unsafe fn sift_f2pg_two_preagg_record_open(
     o: *const CSiftF2GranOffer,
     err: *mut SiftErrBuf,
 ) -> *const CPreaggPart {
-    unsafe { super::map_b::sift_pg_map_record_open(s, r, p, rec, o, err) }
+    unsafe { super::map_expressions::sift_pg_map_record_open(s, r, p, rec, o, err) }
 }
 pub(crate) unsafe fn sift_f2pg_two_gran_dist_read(
     _r: *mut c_void,

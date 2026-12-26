@@ -51,9 +51,9 @@ use sift_pg_f2_storage::storage::part::prune::{
 use sift_pg_f2_storage::storage::root::entry::{sift_f2_spec_key_sig, sift_f2_staged_index};
 use sift_pg_table::col::api::SiftColSchema;
 
+pub(crate) use crate::consts::F2_MAX_SCAN_BOUNDS;
 pub(crate) use crate::consts::SIFT_AGG_MAX_COLS;
-pub(crate) const SIFT_AGG_MAX_MASKS: usize = 16;
-pub(crate) use crate::consts::SIFT_AGG_MAX_BOUNDS;
+pub(crate) use sift_pg_agg_exec::shared::f1_abi_ws::SIFT_AGG_MAX_MASKS;
 const SIFT_AGG_MAX_INSETS: usize = 4;
 use crate::consts::SIFT_COL_MAX_LANES;
 use sift_pg_f2_storage::storage::abi::consts::SIFT_MANIFEST_TIME_COLS;
@@ -65,24 +65,9 @@ use sift_pg_f2_storage::storage::abi::consts::SIFT_VEC_PAD;
 /// C-ABI mirror of `SiftVexprMaskIn` (`src/agg/vexpr/vexpr.h`, 16 bytes).
 pub(crate) use sift_pg_agg_exec::vexpr_eval::CSiftVexprMaskIn;
 
-/// C-ABI mirror of `SiftAggSkipStats` (`src/agg/topn/topn.h`, 24 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub(crate) struct CSiftAggSkipStats {
-    pub partitions: u64,
-    pub parts: u64,
-    pub granules: u64,
-}
+pub(crate) use sift_pg_agg_exec::abi::win_topn::CSiftAggSkipStats;
 
-/// C-ABI mirror of `SiftF2TimeWin` (`src/core/scan_types.h`, 40 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub(crate) struct CSiftF2TimeWin {
-    pub use_: [bool; SIFT_MANIFEST_TIME_COLS],
-    pub _pad: [u8; 6],
-    pub lo: [i64; SIFT_MANIFEST_TIME_COLS],
-    pub hi: [i64; SIFT_MANIFEST_TIME_COLS],
-}
+pub(crate) use sift_pg_agg_exec::shared::plan_fuse_scope::CSiftF2TimeWin;
 
 /// C-ABI mirror of `SiftF2Spans` (`src/col/f2/marks.h`, 136 bytes).
 pub(crate) use sift_pg_base::abi::sift_types::CSiftF2Spans;
@@ -98,11 +83,11 @@ pub(crate) struct CF2MorselCursor {
 /// C-ABI mirror of `SiftAggVexpr` (`src/agg/vexpr.h`, 41616 bytes).
 #[repr(C)]
 #[allow(missing_debug_implementations)]
-pub struct CSiftAggVexpr {
+pub struct F2ScanQuals {
     pub _prog: [u8; 40976],
     pub zone: *mut c_void,
     pub nbounds: c_int,
-    pub bound: [CSiftAggBound; SIFT_AGG_MAX_BOUNDS],
+    pub bound: [CSiftAggBound; F2_MAX_SCAN_BOUNDS],
     pub ninsets: c_int,
     pub inset: [CSiftAggInSet; SIFT_AGG_MAX_INSETS],
     pub nsets: c_int,
@@ -159,10 +144,10 @@ const _: () = {
     assert!(size_of::<CSiftF2TimeWin>() == 40);
     assert!(size_of::<CSiftF2Spans>() == 136);
     assert!(size_of::<CSiftSourceParState>() == 40);
-    assert!(size_of::<CSiftAggVexpr>() == 41616);
-    assert!(offset_of!(CSiftAggVexpr, zone) == 40976);
-    assert!(offset_of!(CSiftAggVexpr, nbounds) == 40984);
-    assert!(offset_of!(CSiftAggVexpr, ninsets) == 41248);
+    assert!(size_of::<F2ScanQuals>() == 41616);
+    assert!(offset_of!(F2ScanQuals, zone) == 40976);
+    assert!(offset_of!(F2ScanQuals, nbounds) == 40984);
+    assert!(offset_of!(F2ScanQuals, ninsets) == 41248);
     assert!(size_of::<CF2AggCtx>() == 1336);
     assert!(offset_of!(CF2AggCtx, staged_px) == 64);
     assert!(size_of::<CF2AggPart>() == 128);
@@ -202,7 +187,7 @@ pub(crate) struct CF2Src {
     pub(super) gran_cx: *mut c_void,
     pub(super) c: *mut CF2AggCtx,
     pub(super) in_r: CSiftAggInput,
-    pub(super) quals: CSiftAggVexpr,
+    pub(super) quals: F2ScanQuals,
     pub(super) has_quals: bool,
     pub(super) sorted: bool,
     pub(super) vctx: *mut c_void,
@@ -211,7 +196,7 @@ pub(crate) struct CF2Src {
         [c_int; SIFT_AGG_MAX_COLS * SIFT_COL_MAX_LANES + SIFT_AGG_MAX_MASKS + SIFT_KEY_ORDER_MAX],
     pub(super) leaf: [c_int; SIFT_AGG_MAX_COLS],
     pub(super) mleaf: [c_int; SIFT_AGG_MAX_MASKS],
-    pub(super) bound_leaf: [c_int; SIFT_AGG_MAX_BOUNDS],
+    pub(super) bound_leaf: [c_int; F2_MAX_SCAN_BOUNDS],
     pub(super) sip_leaf: c_int,
     pub(super) win: CSiftF2TimeWin,
     pub(super) keys: [u8; 1816],
@@ -420,8 +405,8 @@ unsafe fn key_set_init(s: *mut CF2Src, err: *mut SiftErrBuf) {
             vals: ptr::null(),
             collid: 0,
             exc_pass: false,
-        }; 3 * SIFT_AGG_MAX_BOUNDS + SIFT_AGG_MAX_INSETS];
-        let mut vals: [SiftColValue; 3 * SIFT_AGG_MAX_BOUNDS] = core::mem::zeroed();
+        }; 3 * F2_MAX_SCAN_BOUNDS + SIFT_AGG_MAX_INSETS];
+        let mut vals: [SiftColValue; 3 * F2_MAX_SCAN_BOUNDS] = core::mem::zeroed();
         let mut n = if f.nkey > 0 {
             bound_preds_rust(
                 (*s).quals.bound.as_ptr(),
@@ -640,7 +625,7 @@ unsafe fn time_window_init(s: *mut CF2Src) {
                 if c_int::from(f.spec.time_cols[t]) != (*s).bound_leaf[b] + 1 {
                     continue;
                 }
-                (*s).win.use_[t] = true;
+                (*s).win.use_col[t] = true;
                 if bd.has_lo {
                     (*s).win.lo[t] = (*s).win.lo[t].max(bd.lo);
                 }
@@ -656,7 +641,7 @@ pub(crate) unsafe fn eval_new_impl(
     cx: *mut c_void,
     c: *mut CF2AggCtx,
     in_p: *const CSiftAggInput,
-    quals: *const CSiftAggVexpr,
+    quals: *const F2ScanQuals,
     sorted: bool,
     err: *mut SiftErrBuf,
 ) -> *mut CF2Src {
@@ -791,7 +776,7 @@ pub(crate) unsafe fn eval_rows_impl(
 pub unsafe extern "C" fn sift_f2_agg_index_open(
     estate: *mut c_void,
     in_p: *const CSiftAggInput,
-    quals: *const CSiftAggVexpr,
+    quals: *const F2ScanQuals,
     sorted: bool,
 ) -> *mut CSiftAggSource {
     let mut out = ptr::null_mut();
