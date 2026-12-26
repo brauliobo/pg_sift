@@ -102,11 +102,7 @@ impl From<SiftCostInputs> for CostInputs {
 ///
 /// # Safety
 /// `params` must point to a valid readable `SiftRsPbCostParams`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_agg_cold_share(
-    pages: f64,
-    params: *const SiftRsPbCostParams,
-) -> f64 {
+pub unsafe fn sift_rs_agg_cold_share(pages: f64, params: *const SiftRsPbCostParams) -> f64 {
     // SAFETY: caller passes valid `params`.
     let p = unsafe { params.as_ref() }
         .copied()
@@ -169,9 +165,8 @@ unsafe fn eval_cost_or_workers(
 ///
 /// # Safety
 /// `inputs`, `params`, `startup_out`, `total_out` must be valid pointers.
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_agg_estimate_cost(
+pub unsafe fn sift_rs_agg_estimate_cost(
     inputs: *const SiftCostInputs,
     params: *const SiftRsPbCostParams,
     selectivity: f64,
@@ -203,9 +198,8 @@ pub unsafe extern "C" fn sift_rs_agg_estimate_cost(
 ///
 /// # Safety
 /// `inputs`, `params`, `startup_out`, `total_out` must be valid pointers.
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_agg_choose_workers(
+pub unsafe fn sift_rs_agg_choose_workers(
     inputs: *const SiftCostInputs,
     params: *const SiftRsPbCostParams,
     selectivity: f64,
@@ -553,7 +547,6 @@ impl CardQuerySource for BorrowedCardQuery<'_> {
 /// # Safety
 /// `s`, `q`, `out` must be valid pointers; any lazy `ensure_col` callbacks on
 /// `s` must have been completed by the C caller prior to invoking this function.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_card_estimate(
     s: *const SiftCardStatsView,
     q: *const SiftCardQuery,
@@ -595,8 +588,7 @@ pub unsafe extern "C" fn sift_rs_card_estimate(
 ///
 /// # Safety
 /// `s` and `q` must be valid; `kept` must hold `s.n_sample` writable `bool`s.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_card_sample_kept(
+pub unsafe fn sift_rs_card_sample_kept(
     s: *const SiftCardStatsView,
     q: *const SiftCardQuery,
     kept: *mut bool,
@@ -624,7 +616,6 @@ pub unsafe extern "C" fn sift_rs_card_sample_kept(
 ///
 /// # Safety
 /// `cs` must point to a valid readable `SiftColCardStats`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_card_mean(cs: *const SiftColCardStats) -> f64 {
     // SAFETY: caller passes valid `cs`.
     let Some(c) = (unsafe { cs.as_ref() }) else {
@@ -634,8 +625,7 @@ pub unsafe extern "C" fn sift_card_mean(cs: *const SiftColCardStats) -> f64 {
 }
 
 /// Direct C export: Yao distinct-value estimate (`sift_card_ndv`).
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_card_ndv(d: f64, n: f64, r_out: f64) -> f64 {
+pub fn sift_card_ndv(d: f64, n: f64, r_out: f64) -> f64 {
     card_ndv(d, n, r_out)
 }
 
@@ -661,7 +651,6 @@ pub unsafe extern "C" fn sift_card_ndv_multi(
 ///
 /// # Safety
 /// `s` and `exact` must be valid; `keys` must hold `nkeys` readable `u64`s when `nkeys > 0`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_card_scope_rows(
     s: *const SiftCardStatsView,
     keys: *const u64,
@@ -702,11 +691,7 @@ pub struct SiftRsInterval {
 ///
 /// # Safety
 /// `intervals` must hold `n` writable `SiftRsInterval`s when `n > 0`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_range_join_merge_intervals(
-    intervals: *mut SiftRsInterval,
-    n: u32,
-) -> u32 {
+pub unsafe fn sift_rs_range_join_merge_intervals(intervals: *mut SiftRsInterval, n: u32) -> u32 {
     if n <= 1 || intervals.is_null() {
         return n;
     }
@@ -736,8 +721,7 @@ pub unsafe extern "C" fn sift_rs_range_join_merge_intervals(
 ///
 /// # Safety
 /// `zones` and `nrows` hold `n_sample` items; `intervals` holds `n_intervals` items.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_range_join_sample_share(
+pub unsafe fn sift_rs_range_join_sample_share(
     zones: *const SiftCardZone,
     nrows: *const u16,
     n_sample: u32,

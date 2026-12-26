@@ -64,6 +64,7 @@ pub extern "C" fn sift_rs_star_dict_hash_bytes(reset: bool) -> u64 {
     }
 }
 
+#[derive(Debug)]
 pub struct DictHashSlot {
     pub dict_gen: u64,
     pub bytes: usize,
@@ -84,6 +85,7 @@ impl DictHashSlot {
     }
 }
 
+#[derive(Debug)]
 pub struct DictRowSlot {
     pub dim: usize,
     pub head: usize,
@@ -112,6 +114,7 @@ impl DictRowSlot {
     }
 }
 
+#[derive(Debug)]
 pub struct StarThreadCache {
     pub hash_slots: [DictHashSlot; DICT_HASH_SLOTS],
     pub hash_rr: u32,
@@ -209,7 +212,7 @@ pub unsafe extern "C" fn sift_star_dict_hash(gd_ptr: *const CSiftGranuleDict, co
     })
 }
 
-#[derive(Copy, Clone)]
+#[derive(Copy, Clone, Debug)]
 pub struct ProbeCell {
     pub i: i64,
     pub p: *const c_char,

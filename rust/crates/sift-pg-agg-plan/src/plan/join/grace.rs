@@ -29,7 +29,7 @@ const GJ_MIN_BUDGET: u64 = 32 * 1024;
 const GJ_MAX_CHUNK: u64 = 64 * 1024;
 const GJ_MIN_CHUNK: u64 = 1024;
 const GJ_ROW_OVERHEAD: u64 = 40;
-use crate::plan::consts::MAX_ALLOC_SIZE;
+use crate::plan::consts::MAX_ALLOC_SIZE_WORD as MAX_ALLOC_SIZE;
 
 pub const SGJ_INNER: u32 = 0;
 pub const SGJ_LEFT: u32 = 1;
@@ -79,7 +79,7 @@ impl Default for CSiftJoinPair {
 }
 
 #[repr(C)]
-#[derive(Copy, Clone)]
+#[derive(Copy, Clone, Debug)]
 pub struct GjRow {
     pub hash: u64,
     pub data: *const u8,
@@ -90,12 +90,14 @@ pub struct GjRow {
 }
 
 #[repr(C)]
+#[derive(Debug)]
 pub struct GjChunkHdr {
     pub next: *mut GjChunkHdr,
     pub size: u32,
     pub used: u32,
 }
 
+#[derive(Debug)]
 pub struct GjTab {
     pub rows: *mut GjRow,
     pub nrows: u32,
@@ -122,12 +124,13 @@ impl Default for GjTab {
     }
 }
 
-#[derive(Copy, Clone, Default)]
+#[derive(Copy, Clone, Default, Debug)]
 pub struct GjRecHdr {
     pub klen: u32,
     pub plen: u32,
 }
 
+#[derive(Debug)]
 pub struct GjScan {
     pub buf: *mut u8,
     pub cap: u32,
@@ -142,7 +145,7 @@ impl Default for GjScan {
     }
 }
 
-#[derive(Copy, Clone, PartialEq, Eq)]
+#[derive(Copy, Clone, PartialEq, Eq, Debug)]
 pub enum GjStep {
     Parts,
     Probe,
@@ -154,6 +157,7 @@ pub enum GjStep {
     Tail,
 }
 
+#[derive(Debug)]
 pub struct GjFrame {
     pub level: u32,
     pub bset: *mut c_void,
@@ -202,6 +206,7 @@ impl Default for GjFrame {
     }
 }
 
+#[derive(Debug)]
 pub struct GjCursor {
     pub tab: *mut GjTab,
     pub key: *const u8,

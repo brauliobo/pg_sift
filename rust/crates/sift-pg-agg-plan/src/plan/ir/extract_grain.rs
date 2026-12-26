@@ -266,7 +266,6 @@ fn const_text_eq(node: *const c_void, expected: &str) -> Result<bool, SiftError>
     Ok(ok)
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_date_trunc_unit(
     node: *const c_void,
     stride_us: *mut i64,
@@ -412,7 +411,6 @@ pub unsafe extern "C" fn sift_agg_compile_fact_source(
     ok
 }
 
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_agg_compile_fact(
     root: *mut c_void,
@@ -448,7 +446,6 @@ pub unsafe extern "C" fn sift_agg_compile_fact(
     ok
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_distinct_paths(
     root: *mut c_void,
     input_rel: *mut c_void,
@@ -636,7 +633,6 @@ pub unsafe extern "C" fn sift_rs_plan_distinct_walker_node(
     ret
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_distinct_semi_scope(q: *mut c_void) -> bool {
     if q.is_null() {
         return false;

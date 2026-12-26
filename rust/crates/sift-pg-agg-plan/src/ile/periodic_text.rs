@@ -41,7 +41,7 @@ use super::util::{sift_agg_rel_card_leaf, sift_agg_rel_card_view};
 const F_TO_CHAR_TIMESTAMPTZ_TEXT: u32 = 1770;
 const F_TO_CHAR_TIMESTAMP_TEXT: u32 = 2049;
 use crate::abi::consts::BT_EQUAL_STRATEGY;
-const SIFT_BIND_SCORE: u64 = 0x01;
+use crate::plan::consts::SIFT_BIND_SCORE;
 
 /* ---- 1. Periodic calendar ranges ---- */
 
@@ -398,12 +398,10 @@ fn text_query_given(q: *const c_void) -> Result<bool, SiftError> {
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_text_index(ix: *const c_void) -> bool {
     ile_pg_entry!(false, { text_index_ok(ix) })
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_text_match(
     rel: *mut c_void,
     ri: *mut c_void,
@@ -481,12 +479,10 @@ fn text_clause_impl(rel: *mut c_void, ri: *mut c_void) -> Result<bool, SiftError
     Ok(false)
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_text_clause(rel: *mut c_void, ri: *mut c_void) -> bool {
     ile_pg_entry!(false, { text_clause_impl(rel, ri) })
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_search_key_first(
     root: *mut c_void,
     rel: *mut c_void,
@@ -812,7 +808,6 @@ fn text_heap_begin(
     Ok(())
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_text_open(
     spec: *const CSiftAggSpec,
     heap: *mut c_void,
@@ -942,7 +937,6 @@ pub unsafe extern "C" fn sift_agg_text_chunk(arg: *mut c_void, bridge: *mut *con
     })
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_text_close(ptr: *mut c_void) {
     ile_pg_entry!((), {
         if ptr.is_null() {

@@ -18,18 +18,18 @@ use crate::plan::abi::scope::{
     pg_palloc_map, pg_regrow_array,
 };
 use crate::plan::fuse::show::sift_agg_scope_compile_dim_set;
-use crate::plan::scope::dim_compose::ext::expr_hashable_det;
+use crate::plan::scope::dim_compose::dimension_groups::expr_hashable_det;
 use crate::plan::scope::dim_compose::{
     add_dim_str, dim_build_join_path, dim_extract_pred, dim_fk_col, scalar_dim,
+};
+use crate::plan::scope::dimension_filters::{
+    sift_agg_scope_compile_dim_join_filter, sift_agg_scope_dim_out_slot,
 };
 use crate::plan::scope::keys_cube::{derived_dim_match, derived_dim_rewrite};
 use crate::plan::scope::periods::window::expr_grain;
 use crate::plan::scope::pg_leaf::{
     expr_eq, expr_type_mod_coll, lappend, lappend_int, list_len, list_nth, list_nth_int, p2u,
     scope_pg_call, tag, u2p,
-};
-use crate::plan::scope::plan_ext::{
-    sift_agg_scope_compile_dim_join_filter, sift_agg_scope_dim_out_slot,
 };
 
 pub fn layout_dims_vec(layout: &CSiftScopeLayout) -> Vec<LayoutDimDesc> {
@@ -310,7 +310,6 @@ where
 ///
 /// # Safety
 /// `s` must be a valid readable `CScopeSpec`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_scope_dim_pack(s: *const CScopeSpec) -> *mut c_void {
     unsafe {
         scope_pg_call(ptr::null_mut(), || {
@@ -348,7 +347,6 @@ pub unsafe extern "C" fn sift_agg_scope_dim_pack(s: *const CScopeSpec) -> *mut c
 ///
 /// # Safety
 /// `packed` must be null or a valid PG `List*`; `s` must be a valid writable `CScopeSpec`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_scope_dim_unpack(packed: *const c_void, s: *mut CScopeSpec) {
     unsafe {
         scope_pg_call((), || {

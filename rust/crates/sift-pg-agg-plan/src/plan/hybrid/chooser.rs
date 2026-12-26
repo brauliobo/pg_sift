@@ -104,8 +104,7 @@ pub extern "C" fn sift_hybrid_granule_hit(sel: f64, rows_per_granule: f64) -> f6
 ///
 /// # Safety
 /// `costs` must point to a valid readable `SiftHybridCosts`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_hybrid_beats(cost: f64, costs: *const SiftHybridCosts) -> bool {
+pub unsafe fn sift_hybrid_beats(cost: f64, costs: *const SiftHybridCosts) -> bool {
     // SAFETY: caller passes valid `costs`.
     let Some(c) = (unsafe { costs.as_ref() }) else {
         return false;
@@ -124,11 +123,7 @@ pub unsafe extern "C" fn sift_hybrid_beats(cost: f64, costs: *const SiftHybridCo
 ///
 /// # Safety
 /// `est` must be valid; `costs` may be null or writable.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_hybrid_choose(
-    est: *const SiftHybridEst,
-    costs: *mut SiftHybridCosts,
-) -> c_int {
+pub unsafe fn sift_hybrid_choose(est: *const SiftHybridEst, costs: *mut SiftHybridCosts) -> c_int {
     // SAFETY: caller passes valid `est`.
     let Some(e) = (unsafe { est.as_ref() }) else {
         return 0;
@@ -158,8 +153,7 @@ pub unsafe extern "C" fn sift_hybrid_both_apply(est: *const SiftHybridEst) -> bo
 ///
 /// # Safety
 /// `est` must point to a valid readable `SiftHybridEst`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_hybrid_pick(est: *const SiftHybridEst) -> c_int {
+pub unsafe fn sift_hybrid_pick(est: *const SiftHybridEst) -> c_int {
     // SAFETY: caller passes valid `est`.
     let Some(e) = (unsafe { est.as_ref() }) else {
         return 0;
@@ -168,8 +162,7 @@ pub unsafe extern "C" fn sift_hybrid_pick(est: *const SiftHybridEst) -> c_int {
 }
 
 /// Human-readable EXPLAIN name for a `SiftHybridDir` (`sift_hybrid_dir_name`).
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_hybrid_dir_name(dir: c_int) -> *const c_char {
+pub fn sift_hybrid_dir_name(dir: c_int) -> *const c_char {
     match dir {
         1 => c"Columnar filter first".as_ptr(),
         2 => c"BM25 search first".as_ptr(),

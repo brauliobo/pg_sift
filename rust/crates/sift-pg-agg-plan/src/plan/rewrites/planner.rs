@@ -113,9 +113,8 @@ impl PlanHost for BridgeHost {
 /// `pg_cb` and optional `br_cb`/`ext_cb` must be valid `SIFT_HOST_TRY`-wrapped C
 /// callbacks; `args`/`n_args` and `out_vals`/`out_cap` must refer to valid memory
 /// for the call duration; `err` must be null or a valid writable `SiftErrBuf`.
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_plan_rewrite_run(
+pub unsafe fn sift_rs_plan_rewrite_run(
     entry: u32,
     ctx: *mut c_void,
     pg_cb: PgCb,

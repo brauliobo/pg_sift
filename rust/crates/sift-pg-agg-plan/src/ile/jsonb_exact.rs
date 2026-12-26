@@ -35,7 +35,7 @@ use sift_abi::col::{
     SIFT_COLK_GROUP, SIFT_COLK_SCALAR, SIFT_COLT_FLOAT4, SIFT_COLT_FLOAT8, SIFT_COLT_JSONB,
     SIFT_COLT_TEXT,
 };
-const TAG_BOOLEANTEST: i32 = 8;
+const JSONB_EXACT_TAG_BOOLEANTEST: i32 = 8;
 const TAG_SETOP_STMT: i32 = 41;
 const SETOP_UNION: u64 = 1;
 
@@ -87,8 +87,10 @@ fn indpred_checked_before(
         let mut matched = false;
         for i in 0..list_len(qlist)? {
             let c = list_nth(qlist, i)?;
-            if matches!(node_tag(c)?, TAG_NULLTEST | TAG_BOOLEANTEST | TAG_VAR)
-                && pg_op(8, ptr_u64(c), 0, 0)? == 0
+            if matches!(
+                node_tag(c)?,
+                TAG_NULLTEST | JSONB_EXACT_TAG_BOOLEANTEST | TAG_VAR
+            ) && pg_op(8, ptr_u64(c), 0, 0)? == 0
                 && !query_expr_may_raise_impl(q.cast_mut(), c)?
                 && nodes_equal(c, pred)?
             {
@@ -303,7 +305,6 @@ pub fn rel_exact_bounded_impl(
     Ok(ok)
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_rel_exact_bounded(
     relid: u32,
     fact_varno: u32,
@@ -372,7 +373,6 @@ fn body_raising_walk(n: u64, w: &mut BodyWalk) -> Result<(), SiftError> {
     Ok(())
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_cte_body_exact_bounded(
     top: *const c_void,
     parents_top_first: *const c_void,
@@ -462,7 +462,6 @@ fn ext_stream(x: &CSiftAggExt, s: i32) -> &CSiftAggXElem {
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_unnest_tests_exact_safe(p: *const c_void) -> bool {
     ile_pg_entry!(false, {
         if p.is_null() {
@@ -508,7 +507,6 @@ pub unsafe extern "C" fn sift_agg_unnest_tests_exact_safe(p: *const c_void) -> b
     })
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_test_dim_keys_exact_safe(p: *const c_void) -> bool {
     ile_pg_entry!(false, {
         if p.is_null() {
@@ -594,6 +592,7 @@ fn shallow_call_raises(n: *mut c_void) -> Result<bool, SiftError> {
     node_raises_itself_impl(n)
 }
 
+#[derive(Debug)]
 pub struct IleExactBridge(pub PgAstBridge);
 impl_pg_ast_host_forward!(IleExactBridge);
 

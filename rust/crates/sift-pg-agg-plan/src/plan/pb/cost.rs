@@ -21,17 +21,17 @@ use super::card_groups::card_groups_rs;
 use super::core_bridge::snapshot_cost_params;
 use super::cost_scan::key_pg_ndv_rs;
 use super::{
-    PBO_EXPR_BUILD, PBO_SELECTIVITY, PBO_SIFT_PLAN_CALL, PBO_STATS, PBQ_INDEX_INFO,
-    PBQ_MISC_NODE_INFO, PBQ_OP_FUNC_INFO, PBQ_PLANNER_INFO, PBQ_PLANNER_REL, PBQ_PLANNER_RT,
-    PBQ_QUERY_LISTS, PBQ_REL_INFO, PBQ_REL_LISTS, PBQ_RESTRICT_INFO, PBQ_RTE_INFO, PBQ_VAR_INFO,
-    SiftPbLeafArgs, TAG_SAOP, bms_is_member, bms_next_member, list_len, list_nth, node_tag, pb_op,
-    pb_q, pg_expr_mut, pg_lappend, pg_list_free, pg_list_make1, pg_pred,
+    PB_TAG_SAOP as TAG_SAOP, PBO_EXPR_BUILD, PBO_SELECTIVITY, PBO_SIFT_PLAN_CALL, PBO_STATS,
+    PBQ_INDEX_INFO, PBQ_MISC_NODE_INFO, PBQ_OP_FUNC_INFO, PBQ_PLANNER_INFO, PBQ_PLANNER_REL,
+    PBQ_PLANNER_RT, PBQ_QUERY_LISTS, PBQ_REL_INFO, PBQ_REL_LISTS, PBQ_RESTRICT_INFO, PBQ_RTE_INFO,
+    PBQ_VAR_INFO, SiftPbLeafArgs, bms_is_member, bms_next_member, list_len, list_nth, node_tag,
+    pb_op, pb_q, pg_expr_mut, pg_lappend, pg_list_free, pg_list_make1, pg_pred,
 };
 use crate::plan::consts::{TAG_CONST, TAG_FUNCEXPR, TAG_OPEXPR, TAG_VAR};
 
 use crate::plan::consts::{
-    RELOPT_BASEREL, RELOPT_JOINREL, RTE_CTE, RTE_FUNCTION, RTE_RELATION, RTE_SUBQUERY, RTE_VALUES,
-    SIFT_CSTAT_HAS_NDV,
+    RELOPT_BASEREL, RELOPT_JOINREL, RTE_CTE, RTE_FUNCTION, RTE_RELATION_WORD as RTE_RELATION,
+    RTE_SUBQUERY_WORD as RTE_SUBQUERY, RTE_VALUES, SIFT_CSTAT_HAS_NDV,
 };
 const STATS_EXT_NDISTINCT: u64 = b'd' as u64;
 

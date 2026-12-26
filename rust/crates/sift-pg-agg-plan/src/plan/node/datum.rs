@@ -23,13 +23,7 @@ use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
 use sift_pg_agg_abi::vector::{CSiftBatchSel, CSiftStrView, CSiftVec};
 use sift_pg_base::abi::sift_types::SiftGranuleDict as CSiftGranuleDict;
 
-/// C-ABI mirror of `SiftUuid16` (`src/agg/vec.h`).
-#[repr(C, align(16))]
-#[derive(Copy, Clone)]
-struct CSiftUuid16 {
-    hi: u64,
-    lo: u64,
-}
+use sift_pg_agg_exec::abi::vec::CSiftUuid16;
 
 /// C-ABI mirror of `SiftBatchIter` (`src/agg/batch.h`).
 #[repr(C)]
@@ -276,8 +270,7 @@ pub(crate) fn type_native(typid: u32) -> Result<bool, SiftError> {
 }
 
 /// Checks `sift_agg_type_generic`.
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_agg_type_generic(typid: u32) -> bool {
+pub fn sift_agg_type_generic(typid: u32) -> bool {
     rs_out(|| type_generic(typid))
 }
 
@@ -290,7 +283,6 @@ pub(crate) fn type_generic(typid: u32) -> Result<bool, SiftError> {
 ///
 /// # Safety
 /// `s` and `c` must be valid pointers.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_key_generic(
     s: *const CSiftAggSpec,
     c: *const CSiftAggCol,
@@ -313,7 +305,6 @@ pub unsafe extern "C" fn sift_agg_key_generic(
 ///
 /// # Safety
 /// `v` must be a valid `SVEC_DICT32` vector covering row `r`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_dict_text(v: *const CSiftVec, r: u16) -> usize {
     rs_out(|| {
         // SAFETY: caller guarantees `v` is a valid `SVEC_DICT32` vector.
@@ -348,7 +339,6 @@ pub unsafe extern "C" fn sift_agg_native_datum(
 ///
 /// # Safety
 /// `words` must point to `nwords` readable `u64` words (`1 <= nwords <= 4`).
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_numeric_from_words(
     words: *const u64,
     nwords: c_int,
@@ -483,7 +473,6 @@ pub unsafe extern "C" fn sift_agg_vec_put_datum(v: *mut CSiftVec, n: u32, typid:
 }
 
 /// Returns vector type for `typid` (`sift_agg_vec_type_of`).
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_agg_vec_type_of(typid: u32) -> u32 {
     rs_out(|| {
         let b = base_type(typid)?;
@@ -492,7 +481,6 @@ pub extern "C" fn sift_agg_vec_type_of(typid: u32) -> u32 {
 }
 
 /// Returns native result vector type for `typid` (`sift_agg_result_vec_type`).
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_agg_result_vec_type(typid: u32) -> u32 {
     rs_out(|| {
         let b = base_type(typid)?;

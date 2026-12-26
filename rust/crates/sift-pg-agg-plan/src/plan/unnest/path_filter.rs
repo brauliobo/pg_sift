@@ -19,10 +19,11 @@ use crate::plan::host::unnest::ops::cat_op;
 use crate::plan::host::unnest::plan_exec::{exec_op, plan_op};
 use crate::plan::unnest::elements::{array_test_call_inner, array_test_parts_inner};
 use crate::plan::unnest::host::{
-    SiftUnPgReq, TAG_CONST, TAG_OPEXPR, TAG_VAR, check_stack_and_interrupts,
-    deconstruct_array_datum, func_args, get_negator, get_typlenbyvalalign, jb_iter_init,
-    jb_iter_next, jb_lit, lappend, list_len, list_make1, list_member, list_nth, make_bool_expr,
-    make_const, make_opclause, make_var, mcxt_alloc, node_children, node_inspect, strip_relabel,
+    SiftUnPgReq, UNNEST_TAG_CONST as TAG_CONST, UNNEST_TAG_OPEXPR as TAG_OPEXPR,
+    UNNEST_TAG_VAR as TAG_VAR, check_stack_and_interrupts, deconstruct_array_datum, func_args,
+    get_negator, get_typlenbyvalalign, jb_iter_init, jb_iter_next, jb_lit, lappend, list_len,
+    list_make1, list_member, list_nth, make_bool_expr, make_const, make_opclause, make_var,
+    mcxt_alloc, node_children, node_inspect, strip_relabel,
 };
 use crate::plan::unnest::jsonb::unnest_rte_col_inner;
 use crate::plan::unnest::jsonb_seed::unnest_member_type_inner;
@@ -793,8 +794,7 @@ pub unsafe extern "C" fn sift_agg_unnest_path_bounds(x_ptr: *const CSiftAggExt) 
 ///
 /// # Safety
 /// Pointers must be valid per `agg/unnest/path.h`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_unnest_path_recheck_rows(
+pub unsafe fn sift_agg_unnest_path_recheck_rows(
     held: *mut u64,
     nrows: u32,
     values: *const f64,

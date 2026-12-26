@@ -71,6 +71,7 @@ pub fn exec(op: u32, a: u64, b: u64, c: i32, args: &[u64]) -> Result<[u64; 4], S
 
 /// Rust-native [`PgAstHost`] bridging directly to `sift_scope_pg_cb` and an
 /// in-Rust `ext` closure (no C `ext_cb` trampoline).
+#[derive(Debug)]
 pub struct PgScopeHost<F> {
     ext_fn: F,
 }
@@ -128,6 +129,7 @@ where
 }
 
 /// No-op `ext` host for `sift_vec::scope_plan_ops` engines that only use `pg`.
+#[derive(Debug)]
 pub struct PgOnlyHost;
 
 impl PgAstHost for PgOnlyHost {
@@ -530,6 +532,7 @@ pub fn extract_plain_var_op2(
 }
 
 /// Shared context for auxiliary-relation scope search (`try_periods`, `try_list_cube`).
+#[derive(Debug)]
 pub struct TryAuxCtx {
     pub scope: *const c_void,
     pub root: *mut c_void,

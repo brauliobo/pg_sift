@@ -25,23 +25,25 @@ use super::{
     PB_CALL_COMPILE_AGGREGATE, PB_CALL_COMPILE_TEXT, PB_CALL_GSET_HAVING_SAFE,
     PB_CALL_GSET_STRIP_ARITH, PB_CALL_INDEX_ADVICE, PB_CALL_READS_OTHER_SCORE,
     PB_CALL_SCOPE_INDEX_ADVICE, PB_CALL_SCORE_COL, PB_CALL_SOURCE_GROUP_PATH, PB_CALL_TEXT_QUAL,
+    PB_TAG_AGGREF as TAG_AGGREF, PB_TAG_LIST as TAG_LIST, PB_TAG_NULLIF as TAG_NULLIF,
+    PB_TAG_QUERY as TAG_QUERY, PB_TAG_RELABEL as TAG_RELABEL, PB_TAG_SUBPLAN as TAG_SUBPLAN,
     PBO_DATUM_OP, PBO_EXPR_BUILD, PBO_EXPR_EXTRACT, PBO_GSETS_PG, PBQ_AGGREF_INFO, PBQ_CONST_INFO,
     PBQ_GUC_FLAGS, PBQ_LIMIT_VAL, PBQ_MISC_NODE_INFO, PBQ_OP_FUNC_INFO, PBQ_QUERY_INFO,
-    PBQ_QUERY_LISTS, PBQ_TLE_INFO, SiftPbLeafArgs, TAG_AGGREF, TAG_LIST, TAG_NULLIF, TAG_QUERY,
-    TAG_RELABEL, TAG_SUBPLAN, list_len, list_nth, node_tag, pb_op, pb_q, pg_cat_oid, pg_cat_str,
-    pg_check_interrupts, pg_expr_mut, pg_expr_walk, pg_list_make2, pg_list_make3, pg_pred,
-    pg_pstrdup,
+    PBQ_QUERY_LISTS, PBQ_TLE_INFO, SiftPbLeafArgs, list_len, list_nth, node_tag, pb_op, pb_q,
+    pg_cat_oid, pg_cat_str, pg_check_interrupts, pg_expr_mut, pg_expr_walk, pg_list_make2,
+    pg_list_make3, pg_pred, pg_pstrdup,
 };
 use crate::plan::consts::{
     TAG_CONST, TAG_FUNCEXPR, TAG_OPEXPR, TAG_PARAM, TAG_SUBLINK, TAG_VAR, TAG_WINDOWFUNC,
 };
 
+use crate::plan::consts::EXPR_SUBLINK_WORD as EXPR_SUBLINK;
 use crate::plan::consts::{
-    AGGKIND_NORMAL, CMD_SELECT, F_FLOAT8_INT2, F_FLOAT8_INT4, F_FLOAT8_INT8, F_FLOAT8MUL, F_INT2EQ,
-    F_INT4_INT2, F_INT4EQ, F_INT8_INT2, F_INT8_INT4, F_INT8EQ, F_NUMERIC_INT2, F_NUMERIC_INT4,
-    F_NUMERIC_INT8, PARAM_EXTERN,
+    AGGKIND_NORMAL, CMD_SELECT, F_FLOAT8_INT2, F_FLOAT8_INT4, F_FLOAT8_INT8, F_FLOAT8MUL,
+    F_INT2EQ_WORD as F_INT2EQ, F_INT4_INT2, F_INT4EQ_WORD as F_INT4EQ, F_INT8_INT2, F_INT8_INT4,
+    F_INT8EQ_WORD as F_INT8EQ, F_NUMERIC_INT2, F_NUMERIC_INT4, F_NUMERIC_INT8,
+    PARAM_EXTERN_WORD as PARAM_EXTERN,
 };
-const EXPR_SUBLINK: u64 = 4;
 
 const F_INT24EQ: u64 = 158;
 const F_INT42EQ: u64 = 159;
@@ -60,7 +62,7 @@ const F_NUMERIC_ADD: u64 = 1724;
 const F_NUMERIC_SUB: u64 = 1725;
 const F_NUMERIC_MUL: u64 = 1726;
 const F_NUMERIC_DIV: u64 = 1727;
-const F_SUM_NUMERIC: u64 = 2114;
+use crate::plan::consts::F_SUM_NUMERIC_WORD as F_SUM_NUMERIC;
 
 // ============================================================================
 // 1. Grouping-Sets Bounded Arithmetic Safety

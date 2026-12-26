@@ -19,18 +19,18 @@ use crate::plan::node::{
     pg_list_concat, pg_list_copy, pg_list_len, pg_list_nth, rs_out,
 };
 
-const F_ARRAY_AGG_ANYNONARRAY: u32 = 2335;
+use crate::plan::consts::F_ARRAY_AGG_ANYNONARRAY;
 const F_ROW_NUMBER: u32 = 3100;
 const F_RANK: u32 = 3101;
 const F_DENSE_RANK: u32 = 3102;
 const F_FIRST_VALUE: u32 = 3112;
 use crate::plan::consts::TAG_VAR;
-const TAG_WINDOW_FUNC: u64 = 13;
-const TAG_RTR: u64 = 15;
-const TAG_JOIN_EXPR: u64 = 16;
-const TAG_ROW_EXPR: u64 = 18;
-const RTE_SUBQUERY: u64 = 1;
+const LATEST_TAG_WINDOW_FUNC: u64 = 13;
+const LATEST_TAG_RTR: u64 = 15;
+const LATEST_TAG_JOIN_EXPR: u64 = 16;
+const LATEST_TAG_ROW_EXPR: u64 = 18;
 use crate::plan::consts::JOIN_INNER;
+use crate::plan::consts::RTE_SUBQUERY_WORD as RTE_SUBQUERY;
 
 use crate::abi::sift_types::CSiftAggKey;
 
@@ -101,7 +101,7 @@ fn count_wf_res(node: u64) -> Result<i32, SiftError> {
         if cur == 0 {
             continue;
         }
-        if pg_op(9, cur, 0, 0)? == TAG_WINDOW_FUNC {
+        if pg_op(9, cur, 0, 0)? == LATEST_TAG_WINDOW_FUNC {
             cnt += 1;
         }
         for ch in pg_children(cur, 0, 0, false)? {
@@ -112,7 +112,7 @@ fn count_wf_res(node: u64) -> Result<i32, SiftError> {
 }
 
 fn field_count_res(expr: u64) -> Result<i32, SiftError> {
-    if pg_op(9, expr, 0, 0)? != TAG_ROW_EXPR {
+    if pg_op(9, expr, 0, 0)? != LATEST_TAG_ROW_EXPR {
         return Ok(1);
     }
     let a = crate::plan::node::ca_call(33, 4, 5, ptr::null_mut(), expr as usize as *mut c_void)?;
@@ -170,13 +170,13 @@ impl LatestHost for RsLatestHost {
         pg_op(2, list, 0, idx as i64)
     }
     fn node_is_rtr(&mut self, node: u64) -> Result<Option<u32>, SiftError> {
-        if pg_op(9, node, 0, 0)? != TAG_RTR {
+        if pg_op(9, node, 0, 0)? != LATEST_TAG_RTR {
             return Ok(None);
         }
         Ok(Some(pg_op(23, node, 0, 0)? as u32))
     }
     fn node_is_inner_join(&mut self, node: u64) -> Result<Option<(u64, u64)>, SiftError> {
-        if pg_op(9, node, 0, 0)? != TAG_JOIN_EXPR || pg_op(23, node, 0, 1)? != JOIN_INNER {
+        if pg_op(9, node, 0, 0)? != LATEST_TAG_JOIN_EXPR || pg_op(23, node, 0, 1)? != JOIN_INNER {
             return Ok(None);
         }
         Ok(Some((pg_op(23, node, 0, 2)?, pg_op(23, node, 0, 3)?)))
@@ -209,7 +209,7 @@ impl LatestHost for RsLatestHost {
         Ok((expr, (fl & 1) != 0, ((fl >> 1) & 0xffff_ffff) as u32))
     }
     fn wf_cut_kind(&mut self, expr: u64) -> Result<i32, SiftError> {
-        if pg_op(9, expr, 0, 0)? != TAG_WINDOW_FUNC {
+        if pg_op(9, expr, 0, 0)? != LATEST_TAG_WINDOW_FUNC {
             return Ok(SIFT_CUT_NONE);
         }
         let p = pg_op(24, expr, 0, 6)?;
@@ -243,7 +243,7 @@ impl LatestHost for RsLatestHost {
     }
     fn beyond_window_node(&mut self, sub: u64, wc: u64) -> Result<bool, SiftError> {
         let fl = pg_op(21, sub, 0, 2)?;
-        if pg_op(1, fl, 0, 0)? != 1 || pg_op(9, pg_op(2, fl, 0, 0)?, 0, 0)? != TAG_RTR {
+        if pg_op(1, fl, 0, 0)? != 1 || pg_op(9, pg_op(2, fl, 0, 0)?, 0, 0)? != LATEST_TAG_RTR {
             return Ok(true);
         }
         let tlist = pg_op(21, sub, 0, 1)?;
@@ -301,7 +301,7 @@ impl LatestHost for RsLatestHost {
         let tf = pg_op(25, t, 0, 7)?;
         let arr_ok = arr_t != 0 && (tf & 1) == 0;
         let is_rt = (tf & 2) != 0;
-        let is_re = pg_op(9, expr, 0, 0)? == TAG_ROW_EXPR;
+        let is_re = pg_op(9, expr, 0, 0)? == LATEST_TAG_ROW_EXPR;
         let fc = if is_re { field_count_res(expr)? } else { 1 };
         Ok((arr_ok, is_rt, is_re, fc))
     }
@@ -328,7 +328,7 @@ impl LatestHost for RsLatestHost {
         } else {
             let mut rargs = ptr::null_mut();
             for &c in cols {
-                if pg_op(9, c, 0, 0)? == TAG_ROW_EXPR {
+                if pg_op(9, c, 0, 0)? == LATEST_TAG_ROW_EXPR {
                     let ra = crate::plan::node::ca_call(
                         33,
                         4,
@@ -494,7 +494,7 @@ impl LatestHost for RsLatestHost {
                     for &cv in &cols[..col_idx] {
                         field += field_count_res(cv)?;
                     }
-                    if pg_op(9, e_u64, 0, 0)? == TAG_ROW_EXPR {
+                    if pg_op(9, e_u64, 0, 0)? == LATEST_TAG_ROW_EXPR {
                         let ra = crate::plan::node::ca_call(
                             33,
                             4,
@@ -634,7 +634,7 @@ impl LatestHost for RsLatestHost {
         )))
     }
     fn te_is_first_value_var(&mut self, expr: u64, winref: u32) -> Result<bool, SiftError> {
-        if pg_op(9, expr, 0, 0)? != TAG_WINDOW_FUNC {
+        if pg_op(9, expr, 0, 0)? != LATEST_TAG_WINDOW_FUNC {
             return Ok(false);
         }
         let p = pg_op(24, expr, 0, 6)?;
@@ -771,13 +771,11 @@ impl LatestHost for RsLatestHost {
 }
 
 /// Rewrites top-K window cut query (`sift_agg_window_cut`).
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_window_cut(q: *mut c_void) -> bool {
     rs_out(|| run_window_cut(&mut RsLatestHost, q as usize as u64))
 }
 
 /// Rewrites `SELECT DISTINCT first_value(...)` into `DISTINCT ON` (`sift_agg_first_value_distinct`).
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_first_value_distinct(q: *mut c_void) -> bool {
     rs_out(|| run_first_value_distinct(&mut RsLatestHost, q as usize as u64))
 }
@@ -786,7 +784,6 @@ pub unsafe extern "C" fn sift_agg_first_value_distinct(q: *mut c_void) -> bool {
 ///
 /// # Safety
 /// `unique` may be null or a valid writable pointer.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_topk_limit(s: *mut c_void, unique: *mut bool) -> i32 {
     rs_out(|| {
         let (k, u) = run_topk_limit(&mut RsLatestHost, s as usize as u64)?;
@@ -798,7 +795,6 @@ pub unsafe extern "C" fn sift_agg_topk_limit(s: *mut c_void, unique: *mut bool) 
 }
 
 /// Builds grouped top-K query (`sift_agg_grouped_topk`).
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_grouped_topk(
     sub: *mut c_void,
     k: i32,

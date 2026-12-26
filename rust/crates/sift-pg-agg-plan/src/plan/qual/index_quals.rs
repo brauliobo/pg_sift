@@ -24,9 +24,11 @@ use crate::ile::periodic_text::{sift_agg_text_clause, sift_agg_text_match};
 use crate::ile::safety_pred::initplan_ok;
 use crate::plan::abi::rewrite::{
     BOOLEAN_EQUAL_OP, CAggPlan, COL_STRAT_LIKE, COL_STRAT_NOT_LIKE, DATEVAL_NOBEGIN, DT_NOBEGIN,
-    PVC_RECURSE_PLACEHOLDERS, RELOPT_BASEREL, SIFT_AGG_BQ_RELID, SIFT_AGG_JHELD_VATT, SIFT_BQ_HEAP,
-    SIFT_BQ_SCAN, TAG_ALT_SUBPLAN, TAG_CONST, TAG_FUNC_EXPR, TAG_NULL_TEST, TAG_OP_EXPR, TAG_PARAM,
-    TAG_SAOP, TAG_SUBPLAN, TAG_VAR, agg_class, agg_vatt_is_json, col_def_is_present, zero_col,
+    PVC_RECURSE_PLACEHOLDERS, RELOPT_BASEREL, REWRITE_TAG_ALT_SUBPLAN as TAG_ALT_SUBPLAN,
+    REWRITE_TAG_CONST as TAG_CONST, REWRITE_TAG_PARAM as TAG_PARAM, REWRITE_TAG_SAOP as TAG_SAOP,
+    REWRITE_TAG_SUBPLAN as TAG_SUBPLAN, REWRITE_TAG_VAR as TAG_VAR, SIFT_AGG_BQ_RELID,
+    SIFT_AGG_JHELD_VATT, SIFT_BQ_HEAP, SIFT_BQ_SCAN, TAG_FUNC_EXPR, TAG_NULL_TEST, TAG_OP_EXPR,
+    agg_class, agg_vatt_is_json, col_def_is_present, zero_col,
 };
 use crate::plan::bridge::ast_helpers::base_type_oid;
 use crate::plan::bridge::pg_ops::{

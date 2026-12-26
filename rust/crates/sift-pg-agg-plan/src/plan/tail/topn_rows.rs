@@ -28,10 +28,13 @@ use crate::ile::safety_pred::agg_planned_expr_may_raise;
 use crate::ile::util::{sift_agg_rel_owned, sift_agg_rel_row_frac};
 use crate::plan::abi::rewrite::{
     AGG_REFUSE_JSON_ORDER, AGG_REFUSE_JSONB, AGG_REFUSE_NONE, AGG_REFUSE_TOPN_SHAPE, CAggPlan,
-    CSiftAggCostIn, RELOPT_BASEREL, RELOPT_JOINREL, SAGG_SRC_DIM, SIFT_AGG_ARM_TOPN,
-    SIFT_AGG_ROWS_ALL, SIFT_AGG_SCORE_ATTNO, SIFT_OPEN_PART_OPS, SIFT_ROWS_MORSELS, TAG_CONST,
-    TAG_CUSTOM_PATH, TAG_GATHER_MERGE_PATH, TAG_INCSORT_PATH, TAG_PROJ_PATH, TAG_SORT_PATH,
-    TAG_VAR, agg_refused_at, zero_spec,
+    CSiftAggCostIn, RELOPT_BASEREL, RELOPT_JOINREL, REWRITE_TAG_CONST as TAG_CONST,
+    REWRITE_TAG_CUSTOM_PATH as TAG_CUSTOM_PATH,
+    REWRITE_TAG_GATHER_MERGE_PATH as TAG_GATHER_MERGE_PATH,
+    REWRITE_TAG_INCSORT_PATH as TAG_INCSORT_PATH, REWRITE_TAG_PROJ_PATH as TAG_PROJ_PATH,
+    REWRITE_TAG_SORT_PATH as TAG_SORT_PATH, REWRITE_TAG_VAR as TAG_VAR, SAGG_SRC_DIM,
+    SIFT_AGG_ARM_TOPN, SIFT_AGG_ROWS_ALL, SIFT_AGG_SCORE_ATTNO, SIFT_OPEN_PART_OPS,
+    SIFT_ROWS_MORSELS, agg_refused_at, zero_spec,
 };
 use crate::plan::bridge::pg_ops::{
     bms_membership, bms_singleton_member, expr_type_mod_coll, lappend, list_copy_head, list_len,
@@ -659,13 +662,11 @@ pub unsafe extern "C" fn sift_agg_rows_explain(es: *mut c_void, spec: *const CSi
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_rows_compile(p: *mut CAggPlan, k: u32) -> bool {
     // SAFETY: zero live Drop locals across `run_pg`.
     unsafe { run_pg(false, || rows_compile_impl(p, k)) }
 }
 
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_agg_rows_add(
     p: *mut CAggPlan,
@@ -795,8 +796,7 @@ pub unsafe extern "C" fn sift_agg_rows_store_path(
     })
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_add_rows_paths(
+pub unsafe fn sift_agg_add_rows_paths(
     root: *mut c_void,
     input_rel: *mut c_void,
     output_rel: *mut c_void,

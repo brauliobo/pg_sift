@@ -9,7 +9,7 @@ use sift_scope_plan::plan_core::{encode_dim_join_filter, measure_json_store_ok};
 use crate::ffi_guard;
 use crate::guard::{opt_slice, opt_slice_mut};
 use crate::plan::abi::scope::{CScopeDimRel, CScopePlan};
-use crate::plan::scope::dim_compose::ext::{
+use crate::plan::scope::dim_compose::dimension_groups::{
     dim_join_edge, dim_rel_layout_dim, null_expr, pext_append_map_meas, pext_collect_topk_quals,
     pext_expr_single_rel, pext_match_json, pext_ref_pair, pext_topk_dim_rel_ok, pext_walk_dim_outs,
     register_dim_out_expr, scope_facts_joininfo_ok,

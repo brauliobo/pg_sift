@@ -4,7 +4,7 @@ pub use crate::plan::host::exec::{p2u, u2p};
 #[cfg(feature = "host-pg")]
 pub mod compose;
 #[cfg(feature = "host-pg")]
-pub mod ext;
+pub mod scope_ops;
 #[cfg(feature = "host-pg")]
 pub mod shape;
 
@@ -13,7 +13,7 @@ use sift_host::SiftError;
 use crate::plan::host::client::SiftApArgs;
 
 pub fn handle(op: u32, a: &mut SiftApArgs) -> Result<bool, SiftError> {
-    if ext::handle(op, a)? {
+    if scope_ops::handle(op, a)? {
         return Ok(true);
     }
     match op {

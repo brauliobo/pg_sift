@@ -1,7 +1,7 @@
 //! `PBO_CTE_PG` (1021) and `PBO_GSETS_PG` (1022) over `ap_host`.
 
 #[cfg(feature = "host-pg")]
-pub mod cte_b;
+pub mod cte_dependencies;
 #[cfg(feature = "host-pg")]
 pub mod gsets;
 
@@ -82,6 +82,7 @@ unsafe extern "C" {
     pub fn deparse_context_for(alias: *const core::ffi::c_char, relid: u32) -> *mut c_void;
 }
 
+#[derive(Debug)]
 pub struct AdviceCtx {
     base: *mut c_void,
     natts: i64,
@@ -547,7 +548,7 @@ pub fn op_cte(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
             let _ = list_op(28, df, ptr::null_mut(), 0, 0)?;
             a.u[0] = u64::from(rf);
         }
-        _ => return cte_b::op_cte_part(a),
+        _ => return cte_dependencies::op_cte_part(a),
     }
     Ok(())
 }

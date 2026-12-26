@@ -17,8 +17,9 @@ use sift_planner::plan_rewrites::dispatch_entry;
 
 use crate::hooks::sift_store_table_operand_exact;
 use crate::plan::abi::rewrite::{
-    CAggPlan, MAX_TUPLE_ATTR_NUMBER, RELOPT_BASEREL, SIFT_AGG_JHELD_VATT, TAG_BOOL_EXPR,
-    TAG_CASE_EXPR, TAG_CONST, TAG_OP_EXPR, TAG_VAR, zero_col,
+    CAggPlan, MAX_TUPLE_ATTR_NUMBER, RELOPT_BASEREL, REWRITE_TAG_CASE_EXPR as TAG_CASE_EXPR,
+    REWRITE_TAG_CONST as TAG_CONST, REWRITE_TAG_VAR as TAG_VAR, SIFT_AGG_JHELD_VATT, TAG_BOOL_EXPR,
+    TAG_OP_EXPR, zero_col,
 };
 use crate::plan::bridge::pg_ops::{
     bms_equal, bms_is_empty, copy_object, lappend, list_concat, list_len, list_make1, list_make2,
@@ -32,7 +33,7 @@ use crate::plan::host::rewrite::throwing::pg_try;
 use crate::plan::qual::exports::sift_agg_json_doc_att;
 use crate::plan::rewrites::plan_compile::plan_rel_impl;
 
-use crate::plan::qual::ext::{idx_var_rs, present_leaf_rs, ql_ext_dispatch};
+use crate::plan::qual::index_quals::{idx_var_rs, present_leaf_rs, ql_ext_dispatch};
 
 fn run_ql(entry: u32, args: &[u64]) -> Result<u64, SiftError> {
     let host = PlanRestHost::new(ql_ext_dispatch);
@@ -211,7 +212,6 @@ pub fn compile_quals_impl(p: *mut CAggPlan) -> Result<bool, SiftError> {
 
 // ---- Exported C-ABI entrypoints ----
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_doc_present_var(
     p: *const CAggPlan,
     doc: *const c_void,
@@ -263,20 +263,17 @@ pub unsafe extern "C" fn sift_agg_doc_present_var(
     })
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_index_complete(p: *const CAggPlan) -> bool {
+pub unsafe fn sift_agg_index_complete(p: *const CAggPlan) -> bool {
     // SAFETY: zero live Drop locals across `run_pg`.
     unsafe { run_pg(false, || index_complete_impl(p)) }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_index_qual(p: *mut CAggPlan, clause: *mut c_void) -> *mut c_void {
     // SAFETY: zero live Drop locals across `run_pg`.
     u2p(unsafe { run_pg(0u64, || index_qual_impl(p, p2u(clause))) })
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_conjuncts(clause: *mut c_void) -> *mut c_void {
+pub unsafe fn sift_agg_conjuncts(clause: *mut c_void) -> *mut c_void {
     // SAFETY: zero live Drop locals across `run_pg`.
     u2p(unsafe { run_pg(0u64, || conjuncts_impl(p2u(clause))) })
 }
@@ -298,8 +295,7 @@ pub unsafe extern "C" fn sift_agg_guarded_qual(
     u2p(unsafe { run_pg(0u64, || run_ql(40, &[p2u(root), p2u(rel), p2u(ri)])) })
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_compile_quals(p: *mut CAggPlan) -> bool {
+pub unsafe fn sift_agg_compile_quals(p: *mut CAggPlan) -> bool {
     // SAFETY: zero live Drop locals across `run_pg`.
     unsafe { run_pg(false, || compile_quals_impl(p)) }
 }

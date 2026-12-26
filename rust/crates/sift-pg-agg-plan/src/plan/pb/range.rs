@@ -19,17 +19,18 @@ use sift_pg_agg_abi::agg::CSiftAggSpec;
 use super::cost::{card_leaf_rs, cte_root_rs};
 use super::price::{clause_prune_rs, lead_heap_att_rs};
 use super::{
-    PB_CALL_RANGE_JOIN_PRUNE, PBO_RANGE_PG, PBO_SIFT_PLAN_CALL, PBQ_CONST_INFO, PBQ_GUC_FLAGS,
-    PBQ_INDEX_INFO, PBQ_MISC_NODE_INFO, PBQ_OP_FUNC_INFO, PBQ_PLANNER_INFO, PBQ_PLANNER_REL,
-    PBQ_PLANNER_RT, PBQ_QUERY_INFO, PBQ_QUERY_LISTS, PBQ_REL_INFO, PBQ_REL_LISTS,
-    PBQ_RESTRICT_INFO, PBQ_RTE_INFO, PBQ_TLE_INFO, PBQ_VAR_INFO, SiftPbLeafArgs, TAG_BOOLEXPR,
-    TAG_RELABEL, list_len, list_nth, node_tag, pb_op, pb_q, pg_lappend, pg_list_make1, pg_list_op,
+    PB_CALL_RANGE_JOIN_PRUNE, PB_TAG_BOOLEXPR as TAG_BOOLEXPR, PB_TAG_RELABEL as TAG_RELABEL,
+    PBO_RANGE_PG, PBO_SIFT_PLAN_CALL, PBQ_CONST_INFO, PBQ_GUC_FLAGS, PBQ_INDEX_INFO,
+    PBQ_MISC_NODE_INFO, PBQ_OP_FUNC_INFO, PBQ_PLANNER_INFO, PBQ_PLANNER_REL, PBQ_PLANNER_RT,
+    PBQ_QUERY_INFO, PBQ_QUERY_LISTS, PBQ_REL_INFO, PBQ_REL_LISTS, PBQ_RESTRICT_INFO, PBQ_RTE_INFO,
+    PBQ_TLE_INFO, PBQ_VAR_INFO, SiftPbLeafArgs, list_len, list_nth, node_tag, pb_op, pb_q,
+    pg_lappend, pg_list_make1, pg_list_op,
 };
 use crate::plan::consts::{TAG_CONST, TAG_OPEXPR, TAG_VAR};
 
+use crate::plan::consts::F_ELEM_CONTAINED_BY_RANGE_WORD as F_ELEM_CONTAINED_BY_RANGE;
+use crate::plan::consts::F_RANGE_CONTAINS_ELEM_WORD as F_RANGE_CONTAINS_ELEM;
 use crate::plan::consts::{OR_EXPR, RTE_CTE, RTE_VALUES};
-const F_ELEM_CONTAINED_BY_RANGE: u64 = 3860;
-const F_RANGE_CONTAINS_ELEM: u64 = 3858;
 pub fn range_join_strip_var(mut n: *const c_void) -> *const c_void {
     while !n.is_null() && node_tag(n) == TAG_RELABEL {
         let mi = pb_q_sub(PBQ_MISC_NODE_INFO, n.cast_mut(), 16);

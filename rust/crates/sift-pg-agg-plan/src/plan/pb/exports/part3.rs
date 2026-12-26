@@ -1,6 +1,5 @@
 use super::*;
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_join_fact_probe_quals(
     r: *mut c_void,
     sh: *mut c_void,
@@ -12,7 +11,6 @@ pub unsafe extern "C" fn sift_agg_join_fact_probe_quals(
     _args.p[0]
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_join_dim_raises(
     r: *mut c_void,
     d: *mut c_void,
@@ -37,7 +35,6 @@ pub unsafe extern "C" fn sift_agg_join_memoize_params_may_raise(
     _args.u[0] != 0
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_tests_split(p: *mut c_void, e: *mut c_void) -> *mut c_void {
     let mut _args = SiftPbLeafArgs::default();
     _args.p[0] = p;
@@ -46,7 +43,6 @@ pub unsafe extern "C" fn sift_agg_tests_split(p: *mut c_void, e: *mut c_void) ->
     _args.p[0]
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_tests_contains_quals(
     p: *mut c_void,
     cl: *mut c_void,
@@ -60,7 +56,6 @@ pub unsafe extern "C" fn sift_agg_tests_contains_quals(
     _args.p[0]
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_star_lazy_resolve_ios_var(
     ps: *mut c_void,
     v: *mut c_void,
@@ -72,7 +67,6 @@ pub unsafe extern "C" fn sift_star_lazy_resolve_ios_var(
     _args.p[0]
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_star_lazy_rewrite_ios_expr(
     n: *mut c_void,
     cx: *mut c_void,
@@ -84,7 +78,6 @@ pub unsafe extern "C" fn sift_star_lazy_rewrite_ios_expr(
     _args.p[0]
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_star_lazy_match_index_keys_at(
     ix: *mut c_void,
     of: c_int,
@@ -108,7 +101,6 @@ pub unsafe extern "C" fn sift_star_lazy_match_index_keys_at(
     _args.u[0] != 0
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_star_lazy_match_const_col(
     ix: *mut c_void,
     c: c_int,
@@ -128,7 +120,6 @@ pub unsafe extern "C" fn sift_star_lazy_match_const_col(
     _args.u[0] != 0
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_star_lazy_set_index(
     lz: *mut c_void,
     ix: *mut c_void,
@@ -202,8 +193,7 @@ pub unsafe extern "C" fn sift_agg_resolve_tz(nm: *mut c_void) -> *mut c_void {
     _args.p[0]
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_utc_zone(e: *mut c_void) -> bool {
+pub unsafe fn sift_agg_utc_zone(e: *mut c_void) -> bool {
     let mut _args = SiftPbLeafArgs::default();
     _args.p[0] = e;
     unsafe { pb_call(1204, &mut _args) };
@@ -226,7 +216,6 @@ pub unsafe extern "C" fn sift_agg_calendar_step(
     _args.i[0]
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_step_open(
     cx: *mut c_void,
     e: *mut c_void,
@@ -344,7 +333,6 @@ pub unsafe extern "C" fn sift_agg_range_join_prune(
     _args.d[0]
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_range_join_list_vals(
     r: *mut c_void,
     t: *mut c_void,
@@ -386,7 +374,6 @@ pub unsafe extern "C" fn sift_agg_range_join_periods(
     _args.u[0] != 0
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_win_frame(
     wc: *mut c_void,
     rg: *mut c_void,
@@ -402,7 +389,6 @@ pub unsafe extern "C" fn sift_agg_win_frame(
     _args.u[0] != 0
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_win_rolling_frame(wc: *mut c_void, o: *mut c_void) -> bool {
     let mut _args = SiftPbLeafArgs::default();
     _args.p[0] = wc;
@@ -411,7 +397,6 @@ pub unsafe extern "C" fn sift_agg_win_rolling_frame(wc: *mut c_void, o: *mut c_v
     _args.u[0] != 0
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_win_compatible_order(
     wcs: *mut c_void,
     te: *mut c_void,
@@ -425,7 +410,6 @@ pub unsafe extern "C" fn sift_agg_win_compatible_order(
     _args.u[0] != 0
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_window_alloc(sp: *mut c_void, np: c_int, no: c_int, nf: c_int) {
     let mut _args = SiftPbLeafArgs::default();
     _args.p[0] = sp;
@@ -435,7 +419,6 @@ pub unsafe extern "C" fn sift_agg_window_alloc(sp: *mut c_void, np: c_int, no: c
     unsafe { pb_call(1404, &mut _args) };
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_window_datum(s: *mut c_void, f: c_int, v: *mut c_void) -> u64 {
     let mut _args = SiftPbLeafArgs::default();
     _args.p[0] = s;
@@ -445,7 +428,6 @@ pub unsafe extern "C" fn sift_agg_window_datum(s: *mut c_void, f: c_int, v: *mut
     _args.u[0]
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_window_open(
     cx: *mut c_void,
     sp: *mut c_void,
@@ -465,7 +447,6 @@ pub unsafe extern "C" fn sift_agg_window_open(
     _args.p[0]
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_window_step(r: *mut c_void) -> bool {
     let mut _args = SiftPbLeafArgs::default();
     _args.p[0] = r;
@@ -473,7 +454,6 @@ pub unsafe extern "C" fn sift_agg_window_step(r: *mut c_void) -> bool {
     _args.u[0] != 0
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_scope_spec_pack(s: *mut c_void) -> *mut c_void {
     let mut _args = SiftPbLeafArgs::default();
     _args.p[0] = s;
@@ -489,7 +469,6 @@ pub unsafe extern "C" fn sift_agg_scope_spec_unpack(pk: *mut c_void) -> *mut c_v
     _args.p[0]
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_scope_read_indexes(hp: *mut c_void) -> *mut c_void {
     let mut _args = SiftPbLeafArgs::default();
     _args.p[0] = hp;
@@ -504,7 +483,6 @@ pub unsafe extern "C" fn sift_datebin_raise(s: u32) {
     unsafe { pb_call(1411, &mut _args) };
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_numavg_datum(a: *mut c_void) -> u64 {
     let mut _args = SiftPbLeafArgs::default();
     _args.p[0] = a;
@@ -512,7 +490,6 @@ pub unsafe extern "C" fn sift_numavg_datum(a: *mut c_void) -> u64 {
     _args.u[0]
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_scope_compile_member_rollup(
     p: *mut c_void,
     tl: *mut c_void,
@@ -532,14 +509,12 @@ pub unsafe extern "C" fn sift_agg_scope_union_key_col(u: *mut c_void, lg: *mut c
     _args.i[0] as i16
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_scope_open(p: *mut c_void) {
     let mut _args = SiftPbLeafArgs::default();
     _args.p[0] = p;
     unsafe { pb_call(1502, &mut _args) };
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_scope_index_usable(p: *mut c_void, ix: *mut c_void) -> bool {
     let mut _args = SiftPbLeafArgs::default();
     _args.p[0] = p;
@@ -548,14 +523,12 @@ pub unsafe extern "C" fn sift_agg_scope_index_usable(p: *mut c_void, ix: *mut c_
     _args.u[0] != 0
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_scope_close(p: *mut c_void) {
     let mut _args = SiftPbLeafArgs::default();
     _args.p[0] = p;
     unsafe { pb_call(1504, &mut _args) };
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_scope_count(p: *mut c_void) -> c_int {
     let mut _args = SiftPbLeafArgs::default();
     _args.p[0] = p;
@@ -563,7 +536,6 @@ pub unsafe extern "C" fn sift_agg_scope_count(p: *mut c_void) -> c_int {
     _args.i[0] as c_int
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_scope_candidate(
     p: *mut c_void,
     l: *mut c_void,
@@ -588,7 +560,6 @@ pub unsafe extern "C" fn sift_agg_scope_out_float_sum_has_nan(
     _args.u[0] != 0
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_marker_take(p: *mut c_void, ri: *mut c_void) -> bool {
     let mut _args = SiftPbLeafArgs::default();
     _args.p[0] = p;
@@ -597,7 +568,6 @@ pub unsafe extern "C" fn sift_agg_marker_take(p: *mut c_void, ri: *mut c_void) -
     _args.u[0] != 0
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_marker_joins(p: *mut c_void) {
     let mut _args = SiftPbLeafArgs::default();
     _args.p[0] = p;
@@ -629,8 +599,7 @@ pub unsafe extern "C" fn sift_agg_marker_begin(s: *mut c_void, e: *mut c_void, e
     unsafe { pb_call(1512, &mut _args) };
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_marker_explain(m: *mut c_void, ix: u32, es: *mut c_void) {
+pub unsafe fn sift_agg_marker_explain(m: *mut c_void, ix: u32, es: *mut c_void) {
     let mut _args = SiftPbLeafArgs::default();
     _args.p[0] = m;
     _args.p[1] = es;
@@ -638,7 +607,6 @@ pub unsafe extern "C" fn sift_agg_marker_explain(m: *mut c_void, ix: u32, es: *m
     unsafe { pb_call(1513, &mut _args) };
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_stat_int_span(
     root: *mut c_void,
     v: *const c_void,

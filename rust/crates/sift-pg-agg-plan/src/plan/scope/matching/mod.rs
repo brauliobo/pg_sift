@@ -210,7 +210,7 @@ pub fn only_varno(c: u64, varno: i32) -> Result<bool, SiftError> {
     Ok(ok)
 }
 
-#[derive(Copy, Clone, Default)]
+#[derive(Copy, Clone, Default, Debug)]
 struct Cond {
     clause: u64,
     key: u64,
@@ -456,6 +456,7 @@ fn one_path(a: u64, c: &Cond, varno: i32, leg: &CSiftScopeLeg) -> Result<u64, Si
     Ok(s)
 }
 
+#[derive(Debug)]
 pub struct UnionArmCtx {
     a: u64,
     b: u64,

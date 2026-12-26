@@ -20,6 +20,7 @@ use crate::plan::scope::dim_map::{
     sift_agg_scope_compile_dim_joins, sift_agg_scope_compile_dim_out_group,
     sift_agg_scope_compile_dim_qual, sift_agg_scope_finalize_dims, sift_agg_scope_is_dim_col,
 };
+use crate::plan::scope::dimension_filters::sift_agg_scope_add_dim_out_exprs;
 use crate::plan::scope::keys_cube::keys::{
     bin_filter, case_count, distinct_count, key_bound, key_count, key_count_ok, key_filter,
     key_var, runtime_stable_expr, scan_by_key_ok,
@@ -50,7 +51,6 @@ use crate::plan::scope::plan_driver::{
     sift_rs_scope_plan_add_col, sift_rs_scope_plan_order_target_plan,
     sift_rs_scope_plan_validate_target_plan,
 };
-use crate::plan::scope::plan_ext::sift_agg_scope_add_dim_out_exprs;
 use crate::plan::scope::plan_path::path::compile_scan_fact;
 use crate::plan::scope::plan_path::{
     measure_col, measure_of, member_var, plan_agg_prep, plan_fact_rinfo_clause, plan_inspect_qual,
@@ -58,9 +58,9 @@ use crate::plan::scope::plan_path::{
 };
 use sift_pg_agg_abi::acc::CSiftAggCall;
 
-const SCOPE_COL_KEY: c_int = -1;
-const SCOPE_COL_MONTH: c_int = -2;
-const SCOPE_COL_KEYS: c_int = -3;
+use sift_scope_plan::spec::SCOPE_COL_KEY;
+use sift_scope_plan::spec::SCOPE_COL_KEYS;
+use sift_scope_plan::spec::SCOPE_COL_MONTH;
 const SCOPE_COL_MEMBER: c_int = -5;
 const SCOPE_COL_KIND_COUNT: c_int = 8;
 const KIND_DIM: c_int = 0;

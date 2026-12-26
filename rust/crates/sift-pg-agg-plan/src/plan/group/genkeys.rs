@@ -372,8 +372,7 @@ pub unsafe extern "C" fn sift_agg_genkeys_new(
 ///
 /// # Safety
 /// `g` must be a valid `SiftAggGenKeys` pointer.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_genkeys_spec(g: *const RsAggGenKeys) -> *const CSiftAggSpec {
+pub unsafe fn sift_agg_genkeys_spec(g: *const RsAggGenKeys) -> *const CSiftAggSpec {
     // SAFETY: caller guarantees `g` is valid.
     unsafe { &raw const (*g).spec }
 }
@@ -407,8 +406,7 @@ pub fn genkeys_presize_res(g_ptr: *mut RsAggGenKeys, est: u64, budget: u64) {
 ///
 /// # Safety
 /// `g` must be null or a valid `SiftAggGenKeys` pointer.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_genkeys_presize(g: *mut RsAggGenKeys, est: u64, budget: u64) {
+pub unsafe fn sift_agg_genkeys_presize(g: *mut RsAggGenKeys, est: u64, budget: u64) {
     genkeys_presize_res(g, est, budget);
 }
 
@@ -512,7 +510,6 @@ pub unsafe extern "C" fn sift_agg_genkeys_apply(
 ///
 /// # Safety
 /// `g` and `v` must be valid pointers.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_genkeys_vec_hash(
     g_ptr: *mut RsAggGenKeys,
     k: c_int,
@@ -565,12 +562,7 @@ pub unsafe extern "C" fn sift_agg_genkeys_vec_hash(
 ///
 /// # Safety
 /// `g` must be valid and `k` a generic key index.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_genkeys_datum(
-    g: *const RsAggGenKeys,
-    k: c_int,
-    code: i64,
-) -> usize {
+pub unsafe fn sift_agg_genkeys_datum(g: *const RsAggGenKeys, k: c_int, code: i64) -> usize {
     // SAFETY: caller guarantees `g` and `g.agen[k]` are valid.
     unsafe { sift_genkey_datum((*g).agen[k as usize], code as u32) }
 }
@@ -592,7 +584,6 @@ pub unsafe extern "C" fn sift_agg_genkeys_intern(g: *mut RsAggGenKeys, k: c_int,
 ///
 /// # Safety
 /// `g`, `values`, and `isnull` must be valid for `g.nkeys` elements.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_genkeys_resolve(
     g_ptr: *const RsAggGenKeys,
     values: *mut usize,
@@ -713,7 +704,6 @@ pub unsafe extern "C" fn sift_agg_genkeys_slice(
 ///
 /// # Safety
 /// `g` must be a valid `SiftAggGenKeys` pointer.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_genkeys_bytes(g_ptr: *const RsAggGenKeys) -> u64 {
     // SAFETY: caller guarantees `g_ptr` is valid.
     let g = unsafe { &*g_ptr };
@@ -757,7 +747,6 @@ pub unsafe extern "C" fn sift_agg_genkeys_typid(g: *const RsAggGenKeys, k: c_int
 ///
 /// # Safety
 /// `g` must be valid and `k` a generic key.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_genkeys_hash(g: *const RsAggGenKeys, k: c_int, code: i64) -> u32 {
     // SAFETY: caller guarantees `g` and `g.agen[k]` are valid.
     unsafe { sift_genkey_code_hash((*g).agen[k as usize], code as u32) }
@@ -767,7 +756,6 @@ pub unsafe extern "C" fn sift_agg_genkeys_hash(g: *const RsAggGenKeys, k: c_int,
 ///
 /// # Safety
 /// `g` and `out` must be valid pointers.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_genkeys_put(
     g_ptr: *const RsAggGenKeys,
     k: c_int,
@@ -793,7 +781,6 @@ pub unsafe extern "C" fn sift_agg_genkeys_put(
 ///
 /// # Safety
 /// `g` and `p` must be valid pointers.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_genkeys_get(
     g_ptr: *mut RsAggGenKeys,
     k: c_int,
@@ -827,7 +814,6 @@ pub unsafe extern "C" fn sift_agg_genkeys_get(
 ///
 /// # Safety
 /// `g`, `a_ptr`, and `b_ptr` must be valid pointers.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_genkeys_equal(
     g_ptr: *mut RsAggGenKeys,
     k: c_int,
@@ -866,7 +852,6 @@ pub unsafe extern "C" fn sift_agg_genkeys_equal(
 ///
 /// # Safety
 /// `g` must be a valid `SiftAggGenKeys` pointer.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_genkeys_reset(g_ptr: *mut RsAggGenKeys) {
     // SAFETY: caller guarantees `g_ptr` is valid.
     let g = unsafe { &mut *g_ptr };
@@ -912,8 +897,7 @@ pub fn genkeys_free_res(g_ptr: *mut RsAggGenKeys) {
 ///
 /// # Safety
 /// `g` must be a valid `SiftAggGenKeys` pointer not yet freed.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_genkeys_free(g: *mut RsAggGenKeys) {
+pub unsafe fn sift_agg_genkeys_free(g: *mut RsAggGenKeys) {
     genkeys_free_res(g);
 }
 

@@ -31,8 +31,7 @@ pub struct SiftRsFilterReg {
 }
 
 /// Creates a `SiftRsFilterReg` with upper bound `max_filters`.
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_rs_freg_create(max_filters: u32) -> *mut SiftRsFilterReg {
+pub fn sift_rs_freg_create(max_filters: u32) -> *mut SiftRsFilterReg {
     Box::into_raw(Box::new(SiftRsFilterReg {
         inner: FilterReg::with_limit(max_filters as usize),
     }))
@@ -42,7 +41,6 @@ pub extern "C" fn sift_rs_freg_create(max_filters: u32) -> *mut SiftRsFilterReg 
 ///
 /// # Safety
 /// `r` must be null or returned by `sift_rs_freg_create` and not yet dropped.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_freg_drop(r: *mut c_void) {
     if !r.is_null() {
         // SAFETY: `r` was allocated via `Box::into_raw`.
@@ -54,12 +52,7 @@ pub unsafe extern "C" fn sift_rs_freg_drop(r: *mut c_void) {
 ///
 /// # Safety
 /// `r` must be valid; `canon` must hold `len` readable bytes when `len > 0`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_freg_add(
-    r: *mut SiftRsFilterReg,
-    canon: *const c_void,
-    len: u32,
-) -> c_int {
+pub unsafe fn sift_rs_freg_add(r: *mut SiftRsFilterReg, canon: *const c_void, len: u32) -> c_int {
     // SAFETY: caller passes valid handle.
     let Some(reg) = (unsafe { r.as_mut() }) else {
         return -1;
@@ -77,8 +70,7 @@ pub unsafe extern "C" fn sift_rs_freg_add(
 ///
 /// # Safety
 /// `r` must be null or a valid readable `SiftRsFilterReg`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_freg_count(r: *const SiftRsFilterReg) -> c_int {
+pub unsafe fn sift_rs_freg_count(r: *const SiftRsFilterReg) -> c_int {
     // SAFETY: caller passes valid handle.
     unsafe { r.as_ref() }.map_or(0, |reg| reg.inner.count() as c_int)
 }
@@ -87,8 +79,7 @@ pub unsafe extern "C" fn sift_rs_freg_count(r: *const SiftRsFilterReg) -> c_int 
 ///
 /// # Safety
 /// `r` must be null or a valid mutable `SiftRsFilterReg`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_freg_truncate(r: *mut SiftRsFilterReg, n: c_int) {
+pub unsafe fn sift_rs_freg_truncate(r: *mut SiftRsFilterReg, n: c_int) {
     // SAFETY: caller passes valid handle.
     if let Some(reg) = unsafe { r.as_mut() }
         && n >= 0
@@ -209,8 +200,7 @@ const fn ssj_to_ir(t: c_int) -> JoinType {
 }
 
 /// Estimated build-side hash table bytes (`sift_shape_build_bytes`).
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_shape_build_bytes(rows: f64, width: f64) -> u64 {
+pub fn sift_shape_build_bytes(rows: f64, width: f64) -> u64 {
     shape_build_bytes(rows, width)
 }
 
@@ -218,7 +208,6 @@ pub extern "C" fn sift_shape_build_bytes(rows: f64, width: f64) -> u64 {
 ///
 /// # Safety
 /// `s` and `join_type_out` must be valid pointers.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_shape_join(
     s: *const SiftJoinShape,
     join_type_out: *mut c_int,
@@ -262,11 +251,7 @@ pub unsafe extern "C" fn sift_shape_join(
 ///
 /// # Safety
 /// `s` and `spec_out` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_shape_asof(
-    s: *const SiftAsofShape,
-    spec_out: *mut SiftAsofSpec,
-) -> c_int {
+pub unsafe fn sift_shape_asof(s: *const SiftAsofShape, spec_out: *mut SiftAsofSpec) -> c_int {
     // SAFETY: caller passes valid `s`.
     let Some(sh) = (unsafe { s.as_ref() }) else {
         return verdict_to_c(ShapeVerdict::AsofJoinType);
@@ -313,7 +298,6 @@ pub unsafe extern "C" fn sift_shape_asof(
 ///
 /// # Safety
 /// `s` and `out` must be valid pointers.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_shape_datebin(
     s: *const SiftDateBinShape,
     out: *mut SiftDateBin,
@@ -374,7 +358,6 @@ pub unsafe extern "C" fn sift_shape_datebin(
 ///
 /// # Safety
 /// `s` must be valid; `s.func` must hold `s.nfuncs` items when `s.nfuncs > 0`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_shape_winx(s: *const SiftWinShape) -> c_int {
     // SAFETY: caller passes valid `s`.
     let Some(sh) = (unsafe { s.as_ref() }) else {
@@ -602,7 +585,6 @@ const _: () = assert!(REFUSAL_ROWS.len() == RefusalSlug::ALL.len());
 ///
 /// # Safety
 /// `slug`, `text`, `action`, `limit` must be valid writable pointers (or null).
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_refusal_row(
     i: c_int,
     slug: *mut *const c_char,
@@ -631,8 +613,7 @@ pub unsafe extern "C" fn sift_agg_refusal_row(
 ///
 /// # Safety
 /// `arm` must be null or a valid NUL-terminated UTF-8 C string.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_refuse_candidate_label(arm: *const c_char) -> *const c_char {
+pub unsafe fn sift_rs_refuse_candidate_label(arm: *const c_char) -> *const c_char {
     if arm.is_null() {
         return ptr::null();
     }

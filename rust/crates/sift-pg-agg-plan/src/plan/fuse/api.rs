@@ -88,7 +88,6 @@ unsafe fn run_fuse_entry(
 ///
 /// # Safety
 /// `root`, `spec`, and `date_range_raises` satisfy C-ABI contracts.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_fuse_plan_ok(
     root: *mut c_void,
     spec: *const CSiftAggSpec,
@@ -129,7 +128,6 @@ pub unsafe extern "C" fn sift_agg_fuse_plan_ok(
 ///
 /// # Safety
 /// `spec` must be valid.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_group_order_may_raise(spec: *const CSiftAggSpec) -> bool {
     let mut raises = true;
     unsafe {
@@ -250,7 +248,6 @@ pub unsafe extern "C" fn sift_agg_fuse_probe_spec_may_raise(
 ///
 /// # Safety
 /// `spec` must be valid and writable.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_fuse_plan_paths(spec: *mut CSiftAggSpec) {
     let mut flags = 0u8;
     unsafe {

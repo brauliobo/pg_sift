@@ -12,7 +12,7 @@ use crate::hooks::pg_op;
 use crate::plan::s1::host::{
     S1Io, pg_list_op, s1_ast_6, s1_ast_q, s1_bms, s1_pg_call, s1_tree_mut,
 };
-use sift_pg_agg_abi::agg::{CSiftAggExt, CSiftAggXElem, SIFT_AGG_XSTREAMS, SIFT_STAR_MAX_DIMS};
+use sift_pg_agg_abi::agg::CSiftAggExt;
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
 
 #[allow(unused_imports)]
@@ -21,13 +21,14 @@ use crate::plan::consts::TAG_SUBLINK;
 use crate::plan::consts::{
     PVC_RECURSE_PLACEHOLDERS, SAGG_SRC_DIM, TAG_AGGREF, TAG_PARAM, TAG_PHV, TAG_VAR, TAG_WINDOWFUNC,
 };
-const TAG_QUERY: u64 = 17;
-const TAG_SUBPLAN: u64 = 21;
-const TAG_ALT_SUBPLAN: u64 = 22;
-const TAG_GROUPINGFUNC: u64 = 23;
+const STAR_TAG_QUERY: u64 = 17;
+const STAR_TAG_SUBPLAN: u64 = 21;
+const STAR_TAG_ALT_SUBPLAN: u64 = 22;
+const STAR_TAG_GROUPINGFUNC: u64 = 23;
 const TAG_CURRENTOF: u64 = 33;
 const TAG_NEXTVALUE: u64 = 34;
 
+#[derive(Debug)]
 pub struct HoistCtx {
     root: u64,
     subparams: Vec<i32>,
@@ -57,7 +58,7 @@ pub fn hoist_step(n: u64, c: &mut HoistCtx) -> Result<u64, SiftError> {
         return Ok(0);
     }
     match pg_op(9, n, 0, 0)? {
-        TAG_ALT_SUBPLAN => {
+        STAR_TAG_ALT_SUBPLAN => {
             let sps = s1_ast_q(40, n, 0, 0, 0, 13)?[0];
             for i in 0..(pg_op(1, sps, 0, 0)? as i64) {
                 let sp = pg_op(2, sps, 0, i)?;
@@ -68,7 +69,7 @@ pub fn hoist_step(n: u64, c: &mut HoistCtx) -> Result<u64, SiftError> {
             c.ok = false;
             Ok(0)
         }
-        TAG_SUBPLAN => hoist_subplan(n, c),
+        STAR_TAG_SUBPLAN => hoist_subplan(n, c),
         TAG_PARAM => {
             let pp = pg_op(19, n, 0, 0)?;
             let kind = pp & 0xff;
@@ -97,8 +98,14 @@ pub fn hoist_step(n: u64, c: &mut HoistCtx) -> Result<u64, SiftError> {
                 Ok(0)
             }
         }
-        TAG_SUBLINK | TAG_AGGREF | TAG_WINDOWFUNC | TAG_GROUPINGFUNC | TAG_PHV | TAG_CURRENTOF
-        | TAG_NEXTVALUE | TAG_QUERY => {
+        TAG_SUBLINK
+        | TAG_AGGREF
+        | TAG_WINDOWFUNC
+        | STAR_TAG_GROUPINGFUNC
+        | TAG_PHV
+        | TAG_CURRENTOF
+        | TAG_NEXTVALUE
+        | STAR_TAG_QUERY => {
             c.ok = false;
             Ok(0)
         }
@@ -260,30 +267,7 @@ pub fn hoist_dim_expr(p: u64, e: u64, key: bool, out: &mut CSiftAggCol) -> Resul
 
 use crate::plan::star::plan_core as s1_star_plan;
 
-/// C-ABI mirror of `SiftAggCompileSnap` (`src/agg/plan/join.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftAggCompileSnap {
-    pub nderive: c_int,
-    pub derive_raises: bool,
-    pub nfcols: c_int,
-    pub nfilters: c_int,
-    pub nfreg: c_int,
-    pub npgexpr: c_int,
-    pub njmembers: c_int,
-    pub njexpr: c_int,
-    pub jexpr_row: bool,
-    pub nrcol: c_int,
-    pub elem: CSiftAggXElem,
-    pub elem_nnames: c_int,
-    pub nstreams: c_int,
-    pub streams: [CSiftAggXElem; SIFT_AGG_XSTREAMS - 1],
-    pub stream_nnames: [c_int; SIFT_AGG_XSTREAMS - 1],
-    pub npay: [c_int; SIFT_STAR_MAX_DIMS],
-    pub jexpr_last_order: c_int,
-    pub jexpr_unordered: bool,
-    pub heap_rows: bool,
-}
+pub use crate::plan::abi::rewrite::CSiftAggCompileSnap;
 
 pub fn star_compile_snap(p: u64, snap_u64: u64) -> Result<(), SiftError> {
     let x_u64 = s1_ast_q(40, p, snap_u64, 0, 0, 45)?[0];
@@ -387,7 +371,6 @@ unsafe fn call_sp(entry: u32, a: [u64; 6], i0: i64) -> u64 {
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_star_upper_paths(
     root: *mut c_void,
     input_rel: *mut c_void,
@@ -414,7 +397,6 @@ pub unsafe extern "C" fn sift_agg_star_upper_paths(
     };
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_star_rows_paths(
     root: *mut c_void,
     input_rel: *mut c_void,
@@ -432,7 +414,6 @@ pub unsafe extern "C" fn sift_agg_star_rows_paths(
     };
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_dim_project_pexprs(
     p: *mut c_void,
     d: c_int,
@@ -449,7 +430,6 @@ pub unsafe extern "C" fn sift_agg_dim_project_pexprs(
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_star_joined_col(
     p: *mut c_void,
     e: *mut c_void,
@@ -468,19 +448,16 @@ pub unsafe extern "C" fn sift_agg_compile_snap(p: *const c_void) -> CSiftAggComp
     s
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_compile_restore(p: *mut c_void, s: *const CSiftAggCompileSnap) {
+pub unsafe fn sift_agg_compile_restore(p: *mut c_void, s: *const CSiftAggCompileSnap) {
     // SAFETY: forwards to guarded Rust dispatcher.
     let _ = unsafe { call_sp(175, [p2u(p), p2u(s.cast()), 0, 0, 0, 0], 0) };
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_group_key_resno(root: *const c_void, idx: c_int) -> c_int {
     // SAFETY: forwards to guarded Rust dispatcher.
     unsafe { call_sp(176, [p2u(root), 0, 0, 0, 0, 0], i64::from(idx)) as c_int }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_star_column(
     p: *mut c_void,
     e: *const c_void,

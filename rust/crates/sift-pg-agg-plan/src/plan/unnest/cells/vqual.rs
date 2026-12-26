@@ -17,10 +17,11 @@ use crate::plan::unnest::cells::{
 };
 use crate::plan::unnest::elements::elem_null_cast_raises_inner;
 use crate::plan::unnest::host::{
-    SiftUnPgReq, TAG_BOOLEXPR, TAG_CONST, TAG_OPEXPR, TAG_PARAM, TAG_SAOP, TAG_VAR,
-    agg_key_generic, agg_type_native, contain_subplans, contain_volatile, expr_type, get_base_type,
-    get_commutator, get_element_type, get_negator, list_len, list_nth, node_inspect,
-    strip_relabel_const,
+    SiftUnPgReq, UNNEST_TAG_BOOLEXPR as TAG_BOOLEXPR, UNNEST_TAG_CONST as TAG_CONST,
+    UNNEST_TAG_OPEXPR as TAG_OPEXPR, UNNEST_TAG_PARAM as TAG_PARAM, UNNEST_TAG_SAOP as TAG_SAOP,
+    UNNEST_TAG_VAR as TAG_VAR, agg_key_generic, agg_type_native, contain_subplans,
+    contain_volatile, expr_type, get_base_type, get_commutator, get_element_type, get_negator,
+    list_len, list_nth, node_inspect, strip_relabel_const,
 };
 use crate::plan::unnest::host_plan::{agg_node_may_raise, elem_where_may_raise, pgexpr_item};
 use crate::plan::unnest::month_shift::{
@@ -272,8 +273,7 @@ pub unsafe fn cells_vqual_ok_inner(
 ///
 /// # Safety
 /// `spec` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_cells_vqual_ok(spec: *const CSiftAggSpec, rdim: c_int) -> bool {
+pub unsafe fn sift_agg_cells_vqual_ok(spec: *const CSiftAggSpec, rdim: c_int) -> bool {
     pg_call_ret(false, || {
         // SAFETY: `spec` is valid.
         unsafe { cells_vqual_ok_inner(spec, rdim) }
@@ -400,8 +400,7 @@ pub unsafe fn cells_may_raise_inner(spec_ptr: *const CSiftAggSpec) -> Result<boo
 ///
 /// # Safety
 /// `spec` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_cells_may_raise(spec: *const CSiftAggSpec) -> bool {
+pub unsafe fn sift_agg_cells_may_raise(spec: *const CSiftAggSpec) -> bool {
     pg_call_ret(true, || {
         // SAFETY: `spec` is valid.
         unsafe { cells_may_raise_inner(spec) }
@@ -412,7 +411,6 @@ pub unsafe extern "C" fn sift_agg_cells_may_raise(spec: *const CSiftAggSpec) -> 
 ///
 /// # Safety
 /// `spec` must be valid; `ee` may be null.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_elem_filter_only(
     spec_ptr: *const CSiftAggSpec,
     ee: *const c_void,

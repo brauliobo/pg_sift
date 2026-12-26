@@ -23,9 +23,11 @@ use crate::plan::consts::{
 use crate::plan::host::unnest::plan_exec::plan_op;
 use crate::plan::unnest::elements::members_rte_inner;
 use crate::plan::unnest::host::{
-    SiftUnPgReq, TAG_CONST, TAG_FUNCEXPR, TAG_OPEXPR, TAG_PARAM, TAG_PHV, TAG_SUBSCRIPTING,
-    TAG_VAR, bms_equal, bms_is_empty, bms_make_singleton, cb_finish, check_stack_and_interrupts,
-    expr_type, get_element_type, get_opcode, lappend, lappend_int, lappend_oid, list_len, list_nth,
+    SiftUnPgReq, TAG_SUBSCRIPTING, UNNEST_TAG_CONST as TAG_CONST,
+    UNNEST_TAG_FUNCEXPR as TAG_FUNCEXPR, UNNEST_TAG_OPEXPR as TAG_OPEXPR,
+    UNNEST_TAG_PARAM as TAG_PARAM, UNNEST_TAG_PHV as TAG_PHV, UNNEST_TAG_VAR as TAG_VAR, bms_equal,
+    bms_is_empty, bms_make_singleton, cb_finish, check_stack_and_interrupts, expr_type,
+    get_element_type, get_opcode, lappend, lappend_int, lappend_oid, list_len, list_nth,
     list_nth_int, list_nth_oid, make_string_cstr, mutator_recurse, node_inspect, pg_copy, pg_equal,
     pull_varnos, text_datum_to_cstr,
 };
@@ -299,7 +301,6 @@ pub fn unnest_rte_joined_inner(
 ///
 /// # Safety
 /// Pointers must be valid per `agg/unnest/jsonb.h`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_unnest_rte_joined(
     root: *mut c_void,
     fact: *mut c_void,

@@ -12,12 +12,12 @@ use sift_host::SiftError;
 use sift_pg_agg_abi::core_vexpr::CSiftVexprNode;
 
 use super::conv::ConvCtx;
-use super::conv_ext::value_type_of;
+use super::string_lowering::value_type_of;
 use super::{
     CVxArgs, VXO_DATE_COERCED, VXO_TEXT_CONST, VXO_UNWRAP_CONST, VXO_ZONE_RESOLVE, cstr_opt, vx_op,
 };
 
-const SVX_IN: u32 = 12;
+use sift_pg_agg_exec::vexpr::types::SVX_IN;
 
 impl ConvCtx {
     pub fn op_node(

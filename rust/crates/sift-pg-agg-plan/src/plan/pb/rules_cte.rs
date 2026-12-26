@@ -21,21 +21,23 @@ use super::{
     PB_CALL_ARM_PLAN_NOTE, PB_CALL_CONST_GROUPING_OK, PB_CALL_CONST_KEY_GROUPINGS,
     PB_CALL_CONST_KEYS_AS_WRITTEN, PB_CALL_CONST_KEYS_OUTPUT, PB_CALL_FLOAT_FACTOR_SUM,
     PB_CALL_NORMAL_COST, PB_CALL_NOTE_NORMAL, PB_CALL_PT_LIST_DISPATCH,
-    PB_CALL_SHARED_FLATTEN_VARS, PB_CALL_TID_QUAL, PBO_CAT_OID, PBO_EXPR_BUILD, PBO_EXPR_EXTRACT,
-    PBO_LIST, PBO_REL_OPEN_CLOSE, PBO_REWRITE_PASS, PBO_SHARED_REDUCE_EXT, PBO_SIFT_PLAN_CALL,
-    PBO_SYSCACHE, PBQ_AGGPLAN_INFO, PBQ_AGGREF_INFO, PBQ_CONST_INFO, PBQ_GUC_FLAGS,
-    PBQ_MISC_NODE_INFO, PBQ_NODE_SET_PTR, PBQ_PLANNER_INFO, PBQ_QUERY_INFO, PBQ_QUERY_LISTS,
-    PBQ_REL_INFO, PBQ_RTE_INFO, PBQ_RTE_IS_GROUP, PBQ_SGC_INFO, PBQ_SPEC_INFO, PBQ_TLE_INFO,
-    SiftPbLeafArgs, TAG_AGGREF, TAG_GROUPINGFUNC, TAG_JOINEXPR, TAG_PHV, TAG_QUERY, TAG_RTE,
-    list_len, list_member_int, list_member_ptr, list_nth, list_nth_int, list_nth_oid, node_tag,
-    pb_op, pb_q, pg_cat_oid, pg_cat_str, pg_check_interrupts, pg_copy_object, pg_equal,
-    pg_expr_mut, pg_expr_walk, pg_lappend, pg_list_make1, pg_list_op, pg_pred, pg_query_walk,
+    PB_CALL_SHARED_FLATTEN_VARS, PB_CALL_TID_QUAL, PB_TAG_AGGREF as TAG_AGGREF,
+    PB_TAG_GROUPINGFUNC as TAG_GROUPINGFUNC, PB_TAG_JOINEXPR as TAG_JOINEXPR,
+    PB_TAG_PHV as TAG_PHV, PB_TAG_QUERY as TAG_QUERY, PB_TAG_RTE as TAG_RTE, PBO_CAT_OID,
+    PBO_EXPR_BUILD, PBO_EXPR_EXTRACT, PBO_LIST, PBO_REL_OPEN_CLOSE, PBO_REWRITE_PASS,
+    PBO_SHARED_REDUCE_EXT, PBO_SIFT_PLAN_CALL, PBO_SYSCACHE, PBQ_AGGPLAN_INFO, PBQ_AGGREF_INFO,
+    PBQ_CONST_INFO, PBQ_GUC_FLAGS, PBQ_MISC_NODE_INFO, PBQ_NODE_SET_PTR, PBQ_PLANNER_INFO,
+    PBQ_QUERY_INFO, PBQ_QUERY_LISTS, PBQ_REL_INFO, PBQ_RTE_INFO, PBQ_RTE_IS_GROUP, PBQ_SGC_INFO,
+    PBQ_SPEC_INFO, PBQ_TLE_INFO, SiftPbLeafArgs, list_len, list_member_int, list_member_ptr,
+    list_nth, list_nth_int, list_nth_oid, node_tag, pb_op, pb_q, pg_cat_oid, pg_cat_str,
+    pg_check_interrupts, pg_copy_object, pg_equal, pg_expr_mut, pg_expr_walk, pg_lappend,
+    pg_list_make1, pg_list_op, pg_pred, pg_query_walk,
 };
 use crate::plan::consts::{TAG_CONST, TAG_SUBLINK};
 
 use crate::plan::consts::{
     AGG_REFUSE_KEY, JOIN_LEFT, QFEAT_EX_DIST_AGG, QFEAT_EX_HAS_AGGS, QFEAT_EX_HAVING_AGGS,
-    QFEAT_EX_MULTI_REL, QTW_EXAMINE_RTES_BEFORE, RTE_SUBQUERY,
+    QFEAT_EX_MULTI_REL, QTW_EXAMINE_RTES_BEFORE, RTE_SUBQUERY_WORD as RTE_SUBQUERY,
 };
 
 // ============================================================================
@@ -54,7 +56,7 @@ fn query_features_walk(node: *mut c_void, st: &mut QueryFeatState) -> Result<boo
     }
     pg_check_interrupts()?;
     let tag = node_tag(node);
-    if tag == super::TAG_LIST && list_len(node) > 0 && node_tag(list_nth(node, 0)) == TAG_CONST {
+    if tag == super::PB_TAG_LIST && list_len(node) > 0 && node_tag(list_nth(node, 0)) == TAG_CONST {
         return Ok(false);
     }
     if tag == TAG_QUERY {
@@ -373,7 +375,6 @@ fn const_grouping_ok_rs(p: *const c_void, gf: *const c_void) -> Result<bool, Sif
 }
 
 /// Direct C-ABI replacement for `sift_agg_const_keys_number` (non-throwing).
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_agg_const_keys_number(p: *mut c_void, nexprs: c_int) -> c_int {
     let api = pb_q1(PBQ_AGGPLAN_INFO, p);
     let sp = pb_q1(PBQ_SPEC_INFO, api.p[2]);

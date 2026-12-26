@@ -18,6 +18,7 @@ use crate::plan::host::client::{
 use crate::plan::host::fields::*;
 
 #[repr(C, align(16))]
+#[derive(Debug)]
 pub struct ApStrView2 {
     len: u32,
     prefix: [u8; 4],

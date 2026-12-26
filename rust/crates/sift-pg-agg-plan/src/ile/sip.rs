@@ -154,8 +154,7 @@ unsafe extern "C" fn drop_sip_state_mem(p: *mut c_void) {
 
 /* ---- Shared public SIP helpers ---- */
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_sip_wrap(
+pub unsafe fn sift_agg_sip_wrap(
     cxt: *mut c_void,
     inner: *mut CSiftAggSource,
     sip: *const c_void,

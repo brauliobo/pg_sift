@@ -3,7 +3,7 @@
 #![allow(dead_code)]
 
 #[cfg(feature = "host-pg")]
-pub mod ext;
+pub mod dimension_groups;
 
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
@@ -31,15 +31,15 @@ use crate::plan::scope::plan_path::index_col;
 use crate::plan::consts::F_JSONB_EXISTS;
 use crate::plan::consts::F_JSONB_PATH_EXISTS;
 use crate::plan::consts::F_JSONB_PATH_EXISTS_OPR;
+use crate::plan::consts::INTEGER_BTREE_FAM_OID_WORD as INTEGER_BTREE_FAM_OID;
 use crate::plan::consts::OID_BOOL;
 use crate::plan::consts::OID_INT2;
 use crate::plan::consts::OID_INT4;
 use crate::plan::consts::OID_INT8;
 use crate::plan::consts::OID_TEXT;
 use crate::plan::consts::OID_VARCHAR;
-const INTEGER_BTREE_FAM_OID: u64 = 1976;
-const SIFT_SLDIM_INT: u8 = 0;
-const SIFT_SLDIM_DICT: u8 = 1;
+use crate::plan::consts::SIFT_SLDIM_DICT_BYTE as SIFT_SLDIM_DICT;
+use crate::plan::consts::SIFT_SLDIM_INT_BYTE as SIFT_SLDIM_INT;
 const SIFT_SLDIM_KEY_EXISTS: u8 = 2;
 const SIFT_SLDIM_ARR_FLAGS: u8 = 3;
 
@@ -394,6 +394,7 @@ fn match_key_exists_dim(p: *const CScopePlan, n: u64) -> Result<Option<i32>, Sif
     Ok(if d >= 0 { Some(d) } else { None })
 }
 
+#[derive(Debug)]
 pub struct DimPredOut {
     pub kind: u8,
     pub dim: i32,
@@ -756,4 +757,4 @@ pub fn dim_compose_setup(
     Ok(ok)
 }
 
-pub use crate::plan::scope::dim_compose::ext::*;
+pub use crate::plan::scope::dim_compose::dimension_groups::*;

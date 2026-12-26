@@ -50,6 +50,7 @@ const UNION_MEMO_N: usize = 8;
 
 /// C-ABI mirror of `UnionMemberMemo` in `agg_plan_pg_scope.c`.
 #[repr(C)]
+#[derive(Debug)]
 pub struct CUnionMemberMemo {
     cx: *mut c_void,
     used: u64,
@@ -62,6 +63,7 @@ pub struct CUnionMemberMemo {
     members: *mut i64,
 }
 
+#[derive(Debug)]
 pub struct UnionSemiProbeRt {
     outer_ps: u64,
     outer_expr_state: u64,

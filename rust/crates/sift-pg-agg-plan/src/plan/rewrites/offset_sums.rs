@@ -15,7 +15,9 @@ use crate::plan::rewrites::planner::{derive_pack_rs, derive_unpack_rs, write_der
 use sift_pg_agg_abi::agg::CSiftAggSpec;
 use sift_pg_agg_abi::core_expr_str::{CSiftAggCol, CSiftAggDerive};
 
-use crate::plan::abi::rewrite::{F_SUM_INT2, TAG_AGGREF, TAG_OP_EXPR, zero_col};
+use crate::plan::abi::rewrite::{
+    F_SUM_INT2, REWRITE_TAG_AGGREF as TAG_AGGREF, TAG_OP_EXPR, zero_col,
+};
 use crate::plan::bridge::pg_ops::{
     bms_equal, bms_is_empty, bms_is_member, bms_membership, copy_object, expr_kids,
     expr_replace_kids, lappend_int, list_len, list_make1, list_make1_oid, list_member_int,
@@ -416,19 +418,16 @@ pub fn date_trunc_bin_impl(
 
 // ---- Exported C-ABI entrypoints ----
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_collapse_offset_sums(expr: *mut c_void) -> *mut c_void {
     // SAFETY: zero live Drop locals across `run_pg`.
     u2p(unsafe { run_pg(p2u(expr), || collapse_offset_sums_impl(p2u(expr))) })
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_count_counts_rows(root: *mut c_void, a: *const c_void) -> bool {
+pub unsafe fn sift_agg_count_counts_rows(root: *mut c_void, a: *const c_void) -> bool {
     // SAFETY: zero live Drop locals across `run_pg`.
     unsafe { run_pg(false, || count_counts_rows_impl(p2u(root), p2u(a))) }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_distinct_key_of_row(
     a: *const c_void,
     rel: *const c_void,
@@ -437,17 +436,12 @@ pub unsafe extern "C" fn sift_agg_distinct_key_of_row(
     unsafe { run_pg(false, || distinct_key_of_row_impl(p2u(a), p2u(rel))) }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_count_present_vars(
-    root: *mut c_void,
-    a: *const c_void,
-) -> *mut c_void {
+pub unsafe fn sift_agg_count_present_vars(root: *mut c_void, a: *const c_void) -> *mut c_void {
     // SAFETY: zero live Drop locals across `run_pg`.
     u2p(unsafe { run_pg(0u64, || count_present_vars_impl(p2u(root), p2u(a))) })
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_affine_of(
+pub unsafe fn sift_agg_affine_of(
     e: *const c_void,
     delta: *mut i64,
     typid: *mut u32,
@@ -469,8 +463,7 @@ pub unsafe extern "C" fn sift_agg_affine_of(
     })
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_date_trunc_bin(
+pub unsafe fn sift_agg_date_trunc_bin(
     rs: *const c_void,
     e: *const c_void,
     src: *mut CSiftAggCol,
@@ -494,7 +487,6 @@ pub unsafe extern "C" fn sift_agg_date_trunc_bin(
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_derive_of(
     rs: *const c_void,
     e: *const c_void,

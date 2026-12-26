@@ -15,7 +15,8 @@ use sift_plan_ir::union_collapse_driver::{UcKeyInfo, check_const_range_empty};
 
 use crate::ile::call_raises_ops::agg_inner_quals;
 use crate::plan::abi::rewrite::{
-    INT4_EQUAL_OP, OID_RANGE_ELEM_CONTAINED_OP, TAG_CONST, TAG_PARAM, TYPECACHE_RANGE_INFO,
+    INT4_EQUAL_OP, OID_RANGE_ELEM_CONTAINED_OP, REWRITE_TAG_CONST as TAG_CONST,
+    REWRITE_TAG_PARAM as TAG_PARAM, TYPECACHE_RANGE_INFO,
 };
 use crate::plan::bridge::ast_helpers::case_when_impl;
 use crate::plan::bridge::pg_ops::{

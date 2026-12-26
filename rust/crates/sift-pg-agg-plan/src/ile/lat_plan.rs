@@ -24,11 +24,11 @@ use super::pg_leaf::{
     ptr_u64, u64_ptr,
 };
 
-const SELF_ITEM_PTR_ATTNO: i64 = -1;
-const INTEGER_BTREE_FAM_OID: u64 = 1976;
-const TAG_LIMIT_PATH: i32 = 70;
+use crate::plan::consts::INTEGER_BTREE_FAM_OID_WORD as INTEGER_BTREE_FAM_OID;
+use crate::plan::consts::SELF_ITEM_PTR_ATTNO_LONG as SELF_ITEM_PTR_ATTNO;
+const LAT_PLAN_TAG_LIMIT_PATH: i32 = 70;
 
-#[derive(Default)]
+#[derive(Default, Debug)]
 pub struct Ties {
     pub keys: *mut c_void,
     pub probes: *mut c_void,
@@ -98,7 +98,7 @@ pub fn visible_outputs(
 }
 
 pub fn scan_of(mut p: *const c_void) -> Result<*const c_void, SiftError> {
-    while !p.is_null() && matches!(node_tag(p)?, TAG_LIMIT_PATH | TAG_PROJECTION_PATH) {
+    while !p.is_null() && matches!(node_tag(p)?, LAT_PLAN_TAG_LIMIT_PATH | TAG_PROJECTION_PATH) {
         p = u64_ptr(ile_op_raw(45, &[2, ptr_u64(p)])?[1]);
     }
     Ok(p)
@@ -602,6 +602,7 @@ pub fn ungated_sub(
     }
 }
 
+#[derive(Debug)]
 pub struct SupArg<'a> {
     pub sub: *const c_void,
     pub map: *const u32,
@@ -645,7 +646,6 @@ pub unsafe extern "C" fn keyed_sup_cb(attrs: *const c_void, arg: *mut c_void) ->
 
 pub use super::lat_plan_host::*;
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_lateral_join_dim(
     root: *mut c_void,
     home: *mut c_void,
@@ -674,8 +674,7 @@ pub unsafe extern "C" fn sift_agg_lateral_join_dim(
     })
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_lateral_join_exists_dim(
+pub unsafe fn sift_agg_lateral_join_exists_dim(
     root: *mut c_void,
     home: *mut c_void,
     map: *const u32,
@@ -704,7 +703,6 @@ pub unsafe extern "C" fn sift_agg_lateral_join_exists_dim(
     })
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_lateral_adopt(
     root: *mut c_void,
     dim_paths: *const c_void,

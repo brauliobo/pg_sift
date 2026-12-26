@@ -19,7 +19,9 @@ use sift_scope_plan::map_each_core::{const_to_double_exact, map_leaf_cast_ok};
 use crate::plan::abi::scope::{
     CScopeLookupKey, CScopeLookupRel, CScopePlan, CSiftScopeSemi, SCOPE_LOOKUP_MAX_KEYS_C,
 };
-use crate::plan::scope::dim_compose::ext::{expr_hashable_det, null_expr, strip_nullingrels};
+use crate::plan::scope::dim_compose::dimension_groups::{
+    expr_hashable_det, null_expr, strip_nullingrels,
+};
 use crate::plan::scope::dim_compose::{pack_special_joins, scope_ec_equality};
 use crate::plan::scope::keys_cube::map_arg_chain;
 use crate::plan::scope::lookup_graph::sift_rs_scope_lookup_register_out;
@@ -46,20 +48,20 @@ use crate::plan::consts::OID_FLOAT8;
 const OID_TEXTARRAY: u32 = 1009;
 use crate::plan::consts::OID_VARCHAR;
 const OID_CSTRING: u32 = 2275;
-const DEFAULT_COLLATION_OID: u64 = 100;
-const INTEGER_BTREE_FAM_OID: u64 = 1976;
-const BOOL_BTREE_FAM_OID: u64 = 424;
-const TEXT_BTREE_FAM_OID: u64 = 1994;
-const F_JSONB_EACH: u32 = 3208;
-const F_JSONB_EACH_TEXT: u32 = 3932;
-const F_JSONB_TO_RECORDSET: u32 = 3491;
+use crate::plan::consts::BOOL_BTREE_FAM_OID_WORD as BOOL_BTREE_FAM_OID;
+use crate::plan::consts::DEFAULT_COLLATION_OID_WORD as DEFAULT_COLLATION_OID;
 use crate::plan::consts::F_FLOAT4_JSONB;
 use crate::plan::consts::F_FLOAT8_JSONB;
 use crate::plan::consts::F_INT2_JSONB;
 use crate::plan::consts::F_INT4_JSONB;
 use crate::plan::consts::F_INT8_JSONB;
+use crate::plan::consts::F_JSONB_EACH_OID as F_JSONB_EACH;
+use crate::plan::consts::F_JSONB_EACH_TEXT_OID as F_JSONB_EACH_TEXT;
 use crate::plan::consts::F_JSONB_EXTRACT_PATH_TEXT;
+use crate::plan::consts::F_JSONB_TO_RECORDSET_OID as F_JSONB_TO_RECORDSET;
 use crate::plan::consts::F_NUMERIC_JSONB;
+use crate::plan::consts::INTEGER_BTREE_FAM_OID_WORD as INTEGER_BTREE_FAM_OID;
+use crate::plan::consts::TEXT_BTREE_FAM_OID_WORD as TEXT_BTREE_FAM_OID;
 
 #[inline]
 fn is_int_or_bool(t: u32) -> bool {
@@ -535,6 +537,7 @@ fn period_rel_ok_lookup(
     Ok(ok)
 }
 
+#[derive(Debug)]
 pub struct LookupSjCtx {
     pub pool: Vec<u32>,
     pub sjs: Vec<SpecialJoinDesc>,

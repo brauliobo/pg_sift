@@ -58,7 +58,6 @@ unsafe extern "C" fn drop_genkey_table(p: *mut c_void) {
     }
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_genkey_supported(typid: u32) -> bool {
     rs_out(|| genkey_supported(typid))
 }
@@ -97,7 +96,6 @@ pub fn genkey_new_res(cx: *mut c_void, typid: u32, collid: u32) -> Result<*mut c
     Ok(k.cast())
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_genkey_new(cx: *mut c_void, typid: u32, collid: u32) -> *mut c_void {
     rs_out(|| genkey_new_res(cx, typid, collid))
 }
@@ -131,8 +129,7 @@ pub fn genkey_value_hash_res(k_ptr: *mut c_void, value: usize) -> Result<u32, Si
     Ok(a.w[2])
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_genkey_value_hash(k: *mut c_void, value: usize) -> u32 {
+pub unsafe fn sift_genkey_value_hash(k: *mut c_void, value: usize) -> u32 {
     rs_out(|| genkey_value_hash_res(k, value))
 }
 
@@ -150,8 +147,7 @@ pub fn genkey_equal_res(k_ptr: *mut c_void, a_val: usize, b_val: usize) -> Resul
     Ok(ca.w[2] != 0)
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_genkey_equal(k: *mut c_void, a: usize, b: usize) -> bool {
+pub unsafe fn sift_genkey_equal(k: *mut c_void, a: usize, b: usize) -> bool {
     rs_out(|| genkey_equal_res(k, a, b))
 }
 
@@ -174,8 +170,7 @@ pub fn genkey_find_res(k_ptr: *mut c_void, value: usize) -> Result<u32, SiftErro
     Ok(genkey_find_slot(k_ptr, value, h)?.0)
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_genkey_find(k: *mut c_void, value: usize) -> u32 {
+pub unsafe fn sift_genkey_find(k: *mut c_void, value: usize) -> u32 {
     rs_out(|| genkey_find_res(k, value))
 }
 
@@ -221,7 +216,6 @@ pub fn genkey_intern_res(k_ptr: *mut c_void, value: usize) -> Result<u32, SiftEr
     Ok(code)
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_genkey_intern(k: *mut c_void, value: usize) -> u32 {
     rs_out(|| genkey_intern_res(k, value))
 }
@@ -235,8 +229,7 @@ pub fn genkey_reset_res(k_ptr: *mut c_void) {
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_genkey_reset(k: *mut c_void) {
+pub unsafe fn sift_genkey_reset(k: *mut c_void) {
     genkey_reset_res(k);
 }
 
@@ -257,7 +250,6 @@ pub fn genkey_free_res(k_ptr: *mut c_void) {
     pg_free(k_ptr);
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_genkey_free(k: *mut c_void) {
     genkey_free_res(k);
 }
@@ -499,7 +491,6 @@ unsafe extern "C" fn drop_gspill_iter_cb(p: *mut c_void) {
     unsafe { gspill_iter_drop_mem_inner(p) };
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_gspill_new(
     shape: *const CSiftRadixShape,
     buffer_budget: u64,
@@ -514,7 +505,6 @@ pub unsafe extern "C" fn sift_gspill_new(
     })
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_gspill_put_ht(sp: *mut c_void, ht: *const CSiftSaltedHT) {
     rs_void(|| {
         let old = unsafe { sift_r3_mcxt_switch(gspill_cxt_inner(sp)) };
@@ -524,7 +514,6 @@ pub unsafe extern "C" fn sift_gspill_put_ht(sp: *mut c_void, ht: *const CSiftSal
     });
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_gspill_put_bucket_ht(
     sp: *mut c_void,
     bucket: u32,
@@ -539,7 +528,6 @@ pub unsafe extern "C" fn sift_gspill_put_bucket_ht(
     });
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_gspill_flush(sp: *mut c_void) {
     rs_void(|| {
         let old = unsafe { sift_r3_mcxt_switch(gspill_cxt_inner(sp)) };
@@ -570,7 +558,6 @@ pub fn gspill_iter_begin_res(
     Ok(it)
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_gspill_iter_begin(
     sp: *mut c_void,
     budget: u64,
@@ -588,7 +575,6 @@ pub fn gspill_iter_next_res(it: *mut c_void) -> Result<*const CSiftSaltedHT, Sif
     Ok(out)
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_gspill_iter_next(it: *mut c_void) -> *const CSiftSaltedHT {
     rs_out(|| gspill_iter_next_res(it))
 }
@@ -601,7 +587,6 @@ pub fn gspill_iter_end_res(it: *mut c_void) {
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_gspill_iter_end(it: *mut c_void) {
     gspill_iter_end_res(it);
 }
@@ -616,7 +601,6 @@ pub fn gspill_free_res(sp: *mut c_void) {
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_gspill_free(sp: *mut c_void) {
+pub unsafe fn sift_gspill_free(sp: *mut c_void) {
     gspill_free_res(sp);
 }

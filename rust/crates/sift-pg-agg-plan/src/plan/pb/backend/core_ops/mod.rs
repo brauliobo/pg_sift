@@ -1,9 +1,9 @@
 //! Core `PBO_*` throwing leaf ops (`1..10`, `1001..1020`) over `ap_host`.
 
 #[cfg(feature = "host-pg")]
-pub mod tail;
+pub mod path_properties;
 #[cfg(feature = "host-pg")]
-pub mod tail2;
+pub mod tail;
 
 use crate::plan::host::inlines::{
     alloc_bytes, copy_string, host_op, pack, read_fields, scalar_op, unary_ast,

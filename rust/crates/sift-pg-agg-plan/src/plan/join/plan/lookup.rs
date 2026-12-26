@@ -563,7 +563,6 @@ pub extern "C" fn sift_agg_join_unique_on_keys(
     pg_call_ret(false, || unique_on_keys(u64_pm(root), u64_p(d)))
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_agg_join_rows_paths(
     root: *mut c_void,
     input_rel: *mut c_void,

@@ -326,7 +326,6 @@ pub unsafe extern "C" fn sift_agg_time_bound_of(
 
 /* ---- Unnest planner rules shells ---- */
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_two_const_double(n: *const c_void, out: *mut f64) -> bool {
     let mut ok = false;
     crate::plan::bridge::pg_common::pg_call(|| {
@@ -427,7 +426,6 @@ pub unsafe extern "C" fn sift_agg_cells_vqual_dict_var(clause: *const c_void) ->
     ref_var
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_cells_month_key_ok(
     spec: *const CSiftAggSpec,
     key_idx: c_int,
@@ -458,7 +456,6 @@ pub unsafe extern "C" fn sift_agg_cells_month_key_ok(
     )
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_table_elems_seed(
     p: *const c_void,
     e: *mut CSiftAggXElem,

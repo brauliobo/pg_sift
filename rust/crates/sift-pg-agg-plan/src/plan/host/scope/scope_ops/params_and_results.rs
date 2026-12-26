@@ -162,8 +162,8 @@ pub fn handle_part(op: u32, a: &mut SiftApArgs) -> Result<bool, SiftError> {
             }
             9 => {
                 let q = a.p[0];
-                let kind = int_val(q, 0) as i64;
-                let att = int_val(q, 1) as i64;
+                let kind = int_val(q, 0);
+                let att = int_val(q, 1);
                 let ops = u2p(tfn(
                     27,
                     sift_store_ops_require as *mut c_void,

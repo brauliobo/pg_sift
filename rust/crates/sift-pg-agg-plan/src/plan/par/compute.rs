@@ -49,13 +49,7 @@ unsafe fn arena_alloc(a: *mut CSiftArena, n: usize, align: usize) -> *mut c_void
     unsafe { ar.base.add(off) }.cast::<c_void>()
 }
 
-/// C-ABI mirror of `SiftParCol` (`src/agg/par/cols.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftParCol {
-    pub v: *const i64,
-    pub isnull: *const bool,
-}
+pub use sift_pg_agg_exec::par::tseries::CSiftParCol;
 
 /// Slices integer columns `fact[0..nfact]` over `[at, at + cnt)` into `SiftVec`s (`sift_rs_par_star_slice`).
 ///

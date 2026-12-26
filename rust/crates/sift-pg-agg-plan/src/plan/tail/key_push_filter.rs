@@ -113,8 +113,7 @@ fn make_key_array_saop(
     crate::plan::bridge::pg_ops::make_saop_node(opno, inputcollid, copy_object(key)?, arr)
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_key_sublink(
+pub unsafe fn sift_agg_key_sublink(
     q: *mut c_void,
     drte: *mut c_void,
     d: u32,
@@ -139,7 +138,6 @@ pub unsafe extern "C" fn sift_agg_key_sublink(
     })
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_key_push(q: *mut c_void) -> bool {
     // SAFETY: zero live Drop locals across `run_pg`.
     unsafe {

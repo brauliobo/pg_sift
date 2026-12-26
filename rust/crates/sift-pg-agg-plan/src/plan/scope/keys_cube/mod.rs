@@ -49,9 +49,9 @@ use crate::plan::scope::plan_path::{fact_attno, fact_ok, index_col, measure_of};
 use crate::plan::scope::window::sift_agg_scope_windows_whole_units;
 use sift_pg_agg_abi::acc::CSiftAggCall;
 
+use crate::plan::consts::INDEX_VAR_WORD as INDEX_VAR;
 use crate::plan::consts::OID_INT8;
 use crate::plan::consts::OID_TEXT;
-const INDEX_VAR: u64 = (-3i32 as u32) as u64;
 
 #[inline]
 pub fn mm_test(w: &[u64; 2], bit: u32) -> bool {

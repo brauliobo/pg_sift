@@ -16,7 +16,7 @@ use crate::guard::opt_slice;
 use crate::plan::abi::scope::{
     CScopeDimRel, CScopeLookupRel, CScopePlan, CSiftScopeSemi, plain_agg_col,
 };
-use crate::plan::scope::dim_compose::ext::scope_facts_joininfo_ok;
+use crate::plan::scope::dim_compose::dimension_groups::scope_facts_joininfo_ok;
 use crate::plan::scope::dim_compose::{add_dim_rel, dim_compose_setup, dim_match_arr_filter};
 use crate::plan::scope::dim_map::sift_agg_scope_compile_dim_filter;
 use crate::plan::scope::keys_cube::keys::{case_count, distinct_count};

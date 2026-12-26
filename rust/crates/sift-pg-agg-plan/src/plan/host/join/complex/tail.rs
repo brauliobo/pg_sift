@@ -522,7 +522,7 @@ pub fn jpg_complex_part(
                 out = [p, i64::from(att) as u64, 0, 0];
             }
             10 => {
-                let mut iv = 0 as c_int;
+                let mut iv = 0;
                 out[0] = try_fn(
                     25,
                     ext::sift_agg_doc_present_var as *const () as *mut c_void,

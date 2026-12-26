@@ -162,7 +162,6 @@ fn ga_mode_info(ga: *mut c_void) -> Result<CoreAArgs, SiftError> {
     Ok(a)
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn agg_mode_new(
     ga: *mut c_void,
     cx: *mut c_void,
@@ -224,7 +223,6 @@ fn mode_free_res(m: *mut RsAggMode) {
     pg_free(m.cast());
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn agg_mode_free(m: *mut RsAggMode) {
     mode_free_res(m);
 }
@@ -249,8 +247,7 @@ fn mode_spill_res(ga: *mut c_void) -> Result<(), SiftError> {
     ca_op(31, &mut clr)
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn agg_mode_spill(ga: *mut c_void) {
+pub unsafe fn agg_mode_spill(ga: *mut c_void) {
     rs_void(|| mode_spill_res(ga));
 }
 
@@ -291,22 +288,14 @@ fn mode_take_count_res(
     Ok(false)
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn agg_mode_take_count(
-    ga: *mut c_void,
-    sid: u32,
-    value: usize,
-    count: i64,
-) -> bool {
+pub unsafe fn agg_mode_take_count(ga: *mut c_void, sid: u32, value: usize, count: i64) -> bool {
     rs_out(|| mode_take_count_res(ga, sid, value, count))
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn agg_mode_take(ga: *mut c_void, sid: u32, value: usize) -> bool {
     rs_out(|| mode_take_count_res(ga, sid, value, 1))
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn agg_mode_finish(
     agen: *mut c_void,
     ga: *mut c_void,
@@ -333,7 +322,6 @@ struct RsOsaHeld {
     own: *mut OwnedSlot,
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_osa_shippable(a: *const c_void) -> bool {
     rs_out(|| {
         let ca = crate::plan::node::ca_call(31, 4, 4, a.cast_mut(), ptr::null_mut())?;
@@ -381,7 +369,6 @@ pub unsafe extern "C" fn sift_ca_osa_hold_pair(
     });
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn agg_osa_hold(agen: *mut c_void, ga: *mut c_void) {
     rs_void(|| {
         let info = ga_mode_info(ga)?;
@@ -425,7 +412,6 @@ pub unsafe extern "C" fn agg_osa_hold(agen: *mut c_void, ga: *mut c_void) {
     });
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn agg_osa_put(
     ga: *mut c_void,
     sid: u32,
@@ -494,7 +480,6 @@ pub unsafe extern "C" fn agg_osa_put(
     })
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn agg_osa_take(
     agen: *mut c_void,
     ga: *mut c_void,
@@ -570,7 +555,6 @@ pub unsafe extern "C" fn agg_osa_take(
     })
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn agg_osa_release(ga: *mut c_void) {
     rs_void(|| {
         let info = ga_mode_info(ga)?;

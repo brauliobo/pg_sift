@@ -465,7 +465,6 @@ pub fn scan_by_key_ok(
 ///
 /// # Safety
 /// All pointers must be valid.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_scope_bin_filter(
     p: *mut CScopePlan,
     n: *const c_void,
@@ -831,7 +830,6 @@ pub fn route_members(
 ///
 /// # Safety
 /// All pointers must be valid.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_scope_route_member(
     scope: *const c_void,
     root: *mut c_void,

@@ -9,6 +9,8 @@ pub mod inspect;
 #[cfg(feature = "host-pg")]
 pub mod orch;
 #[cfg(feature = "host-pg")]
-pub mod orch_ext;
+pub mod scheduler;
+#[cfg(feature = "host-pg")]
+pub use scheduler as orch_ext;
 #[cfg(feature = "host-pg")]
 pub mod step;

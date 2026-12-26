@@ -421,7 +421,7 @@ pub fn cstr_eq(a: u64, b: u64) -> bool {
 
 #[inline]
 pub fn expr_kids(n: u64, mutator: bool) -> Result<Vec<u64>, SiftError> {
-    if n == 0 || tag_of(n) == crate::plan::abi::rewrite::TAG_RTE {
+    if n == 0 || tag_of(n) == crate::plan::abi::rewrite::REWRITE_TAG_RTE {
         return Ok(Vec::new());
     }
     let l = pg_try(49, &[n, u64::from(mutator), 0])?[0];

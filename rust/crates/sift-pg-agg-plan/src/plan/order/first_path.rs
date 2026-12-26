@@ -43,6 +43,7 @@ impl Default for CSiftAggDistinctOn {
     }
 }
 
+#[derive(Debug)]
 pub struct FirstExecState {
     pub child: *mut c_void,
     pub keys: CSiftAggFirstKeys,

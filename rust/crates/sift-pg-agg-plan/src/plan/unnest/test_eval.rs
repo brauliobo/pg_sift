@@ -30,8 +30,9 @@ use crate::plan::unnest::cursor::CSiftUnnestIn;
 use crate::plan::unnest::cursor::sift_unnest_elem_mask;
 use crate::plan::unnest::elements_quals::unnest_elem_clause_exec_inner;
 use crate::plan::unnest::host::{
-    SiftUnPgReq, TAG_CONST, TAG_LIST, TAG_OPEXPR, TAG_VAR, lappend, list_len, list_make1, list_nth,
-    list_nth_int, make_bool_expr, mcxt_alloc, mcxt_repalloc, node_inspect, rs_own,
+    SiftUnPgReq, UNNEST_TAG_CONST as TAG_CONST, UNNEST_TAG_LIST as TAG_LIST,
+    UNNEST_TAG_OPEXPR as TAG_OPEXPR, UNNEST_TAG_VAR as TAG_VAR, lappend, list_len, list_make1,
+    list_nth, list_nth_int, make_bool_expr, mcxt_alloc, mcxt_repalloc, node_inspect, rs_own,
 };
 use crate::plan::unnest::host_plan::{pgexpr_eval, pgexpr_info, pgexpr_open, throw_errdata};
 use crate::plan::unnest::test_dim_exec::{
@@ -56,6 +57,7 @@ struct ElemStep {
 }
 
 #[repr(C)]
+#[derive(Debug)]
 pub struct SiftAggElemEval {
     cx: *mut c_void,
     nsteps: c_int,
@@ -68,6 +70,7 @@ pub struct SiftAggElemEval {
 }
 
 #[repr(C)]
+#[derive(Debug)]
 pub struct SiftAggRowTests {
     cx: *mut c_void,
     x: *const CSiftAggExt,
@@ -167,8 +170,7 @@ pub unsafe extern "C" fn sift_agg_elem_eval_open(
 ///
 /// # Safety
 /// `ee` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_elem_eval_pg(ee: *const c_void) -> bool {
+pub unsafe fn sift_agg_elem_eval_pg(ee: *const c_void) -> bool {
     // SAFETY: `ee` points to `SiftAggElemEval`.
     unsafe { !ee.is_null() && (*ee.cast::<SiftAggElemEval>()).has_pg }
 }
@@ -202,8 +204,7 @@ pub unsafe fn elem_eval_cols_inner(ee_ptr: *const c_void) -> Result<u64, SiftErr
 ///
 /// # Safety
 /// `ee` must be valid or null.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_elem_eval_cols(ee: *const c_void) -> u64 {
+pub unsafe fn sift_agg_elem_eval_cols(ee: *const c_void) -> u64 {
     pg_call_ret(0, || {
         // SAFETY: `ee` is valid or null.
         unsafe { elem_eval_cols_inner(ee) }

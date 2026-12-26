@@ -19,7 +19,7 @@ use crate::plan::s1::host::S1Io;
 
 /// Mirrors `Lit` (`src/agg/jsonpath.h`).
 #[repr(C)]
-#[derive(Copy, Clone)]
+#[derive(Copy, Clone, Debug)]
 pub struct ApLit {
     kind: u8,
     s: *const core::ffi::c_char,

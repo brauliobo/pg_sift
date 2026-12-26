@@ -21,11 +21,7 @@ use crate::ffi_guard;
 use crate::plan::common::{req_mut, req_ref};
 use crate::plan::cost::model::SiftRsPbCostParams;
 
-/// Opaque handle owning a `QueryIr` under construction or evaluation.
-#[derive(Debug)]
-pub struct SiftRsQueryIr {
-    inner: QueryIr,
-}
+pub use crate::plan::abi::ir::SiftRsQueryIr;
 
 /// Opaque handle owning a `StoreCatalogSnapshot`.
 #[derive(Debug)]
@@ -35,7 +31,7 @@ pub struct SiftRsStoreCatalog {
 
 /// Opaque handle owning a `PlanDecision` plus NUL-terminated refusal strings.
 #[derive(Debug)]
-pub struct SiftRsPlanDecision {
+pub struct PlannerDecisionWithRefusals {
     inner: PlanDecision,
     refusal_arms: Vec<CString>,
     refusal_slugs: Vec<CString>,
@@ -44,7 +40,7 @@ pub struct SiftRsPlanDecision {
 
 /// Opaque handle owning a sans-IO `CteTrialDriver`.
 #[derive(Debug)]
-pub struct SiftRsCteDriver {
+pub struct CteDriverWithCsv {
     inner: CteTrialDriver,
     last_inline_csv: CString,
     last_keep_csv: CString,
@@ -617,7 +613,7 @@ pub unsafe extern "C" fn sift_rs_pb_plan_query(
     ir: *const SiftRsQueryIr,
     cat: *const SiftRsStoreCatalog,
     cfg: *const SiftRsPbPlannerConfig,
-    out: *mut *mut SiftRsPlanDecision,
+    out: *mut *mut PlannerDecisionWithRefusals,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
@@ -637,7 +633,7 @@ pub unsafe extern "C" fn sift_rs_pb_plan_query(
         let refusal_arms = dec.refusals.iter().map(|r| to_cs(&r.arm)).collect();
         let refusal_slugs = dec.refusals.iter().map(|r| to_cs(r.slug.slug())).collect();
         let refusal_details = dec.refusals.iter().map(|r| to_cs(&r.detail)).collect();
-        *out_slot = Box::into_raw(Box::new(SiftRsPlanDecision {
+        *out_slot = Box::into_raw(Box::new(PlannerDecisionWithRefusals {
             inner: dec,
             refusal_arms,
             refusal_slugs,
@@ -647,22 +643,24 @@ pub unsafe extern "C" fn sift_rs_pb_plan_query(
     })
 }
 
-/// Drops a `SiftRsPlanDecision`.
+/// Drops a `PlannerDecisionWithRefusals`.
 ///
 /// # Safety
 /// `d` must be null or returned by `sift_rs_pb_plan_query` and not yet dropped.
 pub unsafe extern "C" fn sift_rs_pb_decision_drop(d: *mut c_void) {
     if !d.is_null() {
         // SAFETY: `d` was allocated via `Box::into_raw`.
-        unsafe { drop(Box::from_raw(d.cast::<SiftRsPlanDecision>())) };
+        unsafe { drop(Box::from_raw(d.cast::<PlannerDecisionWithRefusals>())) };
     }
 }
 
 /// Returns number of emitted `PlanAction`s in `d`.
 ///
 /// # Safety
-/// `d` must be null or a valid readable `SiftRsPlanDecision`.
-pub unsafe extern "C" fn sift_rs_decision_action_count(d: *const SiftRsPlanDecision) -> u32 {
+/// `d` must be null or a valid readable `PlannerDecisionWithRefusals`.
+pub unsafe extern "C" fn sift_rs_decision_action_count(
+    d: *const PlannerDecisionWithRefusals,
+) -> u32 {
     // SAFETY: caller passes valid handle.
     unsafe { d.as_ref() }.map_or(0, |dec| dec.inner.actions.len() as u32)
 }
@@ -672,7 +670,7 @@ pub unsafe extern "C" fn sift_rs_decision_action_count(d: *const SiftRsPlanDecis
 /// # Safety
 /// `d` and `out` must be valid pointers.
 pub unsafe extern "C" fn sift_rs_decision_action_at(
-    d: *const SiftRsPlanDecision,
+    d: *const PlannerDecisionWithRefusals,
     idx: u32,
     out: *mut SiftRsPlanActionSummary,
 ) -> bool {
@@ -690,8 +688,10 @@ pub unsafe extern "C" fn sift_rs_decision_action_at(
 /// Returns number of recorded refusals in `d`.
 ///
 /// # Safety
-/// `d` must be null or a valid readable `SiftRsPlanDecision`.
-pub unsafe extern "C" fn sift_rs_decision_refusal_count(d: *const SiftRsPlanDecision) -> u32 {
+/// `d` must be null or a valid readable `PlannerDecisionWithRefusals`.
+pub unsafe extern "C" fn sift_rs_decision_refusal_count(
+    d: *const PlannerDecisionWithRefusals,
+) -> u32 {
     // SAFETY: caller passes valid handle.
     unsafe { d.as_ref() }.map_or(0, |dec| dec.inner.refusals.len() as u32)
 }
@@ -701,7 +701,7 @@ pub unsafe extern "C" fn sift_rs_decision_refusal_count(d: *const SiftRsPlanDeci
 /// # Safety
 /// `d` and `out` must be valid pointers; strings remain valid until `sift_rs_pb_decision_drop(d)`.
 pub unsafe extern "C" fn sift_rs_decision_refusal_at(
-    d: *const SiftRsPlanDecision,
+    d: *const PlannerDecisionWithRefusals,
     idx: u32,
     out: *mut SiftRsPlanRefusalView,
 ) -> bool {
@@ -732,7 +732,7 @@ pub unsafe extern "C" fn sift_rs_decision_refusal_at(
 /// # Safety
 /// `d` and `out` must be valid pointers.
 pub unsafe extern "C" fn sift_rs_decision_diagnostics(
-    d: *const SiftRsPlanDecision,
+    d: *const PlannerDecisionWithRefusals,
     out: *mut SiftRsPlanDiagnostics,
 ) {
     // SAFETY: caller passes valid pointers.
@@ -745,7 +745,7 @@ pub unsafe extern "C" fn sift_rs_decision_diagnostics(
 // Sans-IO `CteTrialDriver` Entrypoints
 // ============================================================================
 
-fn write_cte_step(drv: &mut SiftRsCteDriver, step: DriverStep, out: &mut SiftRsPbCteStep) {
+fn write_cte_step(drv: &mut CteDriverWithCsv, step: DriverStep, out: &mut SiftRsPbCteStep) {
     match step {
         DriverStep::PlanVariant(op) => {
             drv.last_inline_csv = CString::new(op.inline_ctes.join(",")).unwrap_or_default();
@@ -788,33 +788,33 @@ fn write_cte_step(drv: &mut SiftRsCteDriver, step: DriverStep, out: &mut SiftRsP
     }
 }
 
-/// Creates a new sans-IO `SiftRsCteDriver`.
+/// Creates a new sans-IO `CteDriverWithCsv`.
 ///
 /// # Safety
 /// `cfg` must be null or a valid readable `SiftRsPbPlannerConfig`.
 pub unsafe extern "C" fn sift_rs_pb_cte_driver_new(
     cfg: *const SiftRsPbPlannerConfig,
-) -> *mut SiftRsCteDriver {
+) -> *mut CteDriverWithCsv {
     // SAFETY: `cfg` is null or valid readable.
     let pcfg = unsafe { cfg.as_ref() }
         .copied()
         .map(PlannerConfig::from)
         .unwrap_or_default();
-    Box::into_raw(Box::new(SiftRsCteDriver {
+    Box::into_raw(Box::new(CteDriverWithCsv {
         inner: CteTrialDriver::new(pcfg),
         last_inline_csv: CString::default(),
         last_keep_csv: CString::default(),
     }))
 }
 
-/// Drops a `SiftRsCteDriver`.
+/// Drops a `CteDriverWithCsv`.
 ///
 /// # Safety
 /// `drv` must be null or returned by `sift_rs_pb_cte_driver_new` and not yet dropped.
 pub unsafe extern "C" fn sift_rs_pb_cte_driver_drop(drv: *mut c_void) {
     if !drv.is_null() {
         // SAFETY: `drv` was allocated via `Box::into_raw`.
-        unsafe { drop(Box::from_raw(drv.cast::<SiftRsCteDriver>())) };
+        unsafe { drop(Box::from_raw(drv.cast::<CteDriverWithCsv>())) };
     }
 }
 
@@ -823,7 +823,7 @@ pub unsafe extern "C" fn sift_rs_pb_cte_driver_drop(drv: *mut c_void) {
 /// # Safety
 /// `drv`, `ir`, `cat`, `step_out` must be valid; `err` null or valid writable `SiftErrBuf`.
 pub unsafe extern "C" fn sift_rs_pb_cte_driver_begin(
-    drv: *mut SiftRsCteDriver,
+    drv: *mut CteDriverWithCsv,
     ir: *const SiftRsQueryIr,
     cat: *const SiftRsStoreCatalog,
     step_out: *mut SiftRsPbCteStep,
@@ -849,7 +849,7 @@ pub unsafe extern "C" fn sift_rs_pb_cte_driver_begin(
 /// # Safety
 /// `drv`, `summary`, `step_out` must be valid; `err` null or valid writable `SiftErrBuf`.
 pub unsafe extern "C" fn sift_rs_pb_cte_driver_feed(
-    drv: *mut SiftRsCteDriver,
+    drv: *mut CteDriverWithCsv,
     summary: *const SiftRsPbStmtSummary,
     step_out: *mut SiftRsPbCteStep,
     err: *mut SiftErrBuf,

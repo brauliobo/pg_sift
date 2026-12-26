@@ -89,7 +89,7 @@ use crate::plan::cte::engines::{
 // Left engine host (replaces cte_left_ext_cb in agg_plan_pl_cte_read_left.c)
 // =========================================================================
 
-#[derive(Default)]
+#[derive(Default, Debug)]
 pub struct LeftLatCx {
     folded_cache: u64,
     lat_q: u64,
@@ -104,6 +104,7 @@ pub struct LeftLatCx {
     is_jsonb_srf: RefCell<bool>,
 }
 
+#[derive(Debug)]
 pub struct LeftHost<'a> {
     pub cx: Option<&'a LeftLatCx>,
 }

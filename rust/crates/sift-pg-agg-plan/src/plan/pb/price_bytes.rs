@@ -28,10 +28,10 @@ use super::cost_share::off_key_prune_rs;
 use super::price::{f_prune, index_view, lead_heap_att_rs, stats_parts};
 use super::range::range_join_prune_rs;
 use super::{
-    PB_CALL_AGG_COST, PB_CALL_AGG_PRICE, PB_CALL_IN_LISTS_COST, PB_CALL_SCAN_PRICE, PBO_BMS,
-    PBO_EXPR_EXTRACT, PBO_SELECTIVITY, PBO_SIFT_PLAN_CALL, PBO_SYSCACHE, PBQ_GUC_COSTS,
-    PBQ_INDEX_INFO, PBQ_OP_FUNC_INFO, PBQ_PLANNER_RT, PBQ_REL_INFO, PBQ_REL_LISTS,
-    PBQ_RESTRICT_INFO, PBQ_RTE_INFO, PBQ_VAR_INFO, SiftPbLeafArgs, TAG_RINFO, TAG_SAOP,
+    PB_CALL_AGG_COST, PB_CALL_AGG_PRICE, PB_CALL_IN_LISTS_COST, PB_CALL_SCAN_PRICE,
+    PB_TAG_SAOP as TAG_SAOP, PBO_BMS, PBO_EXPR_EXTRACT, PBO_SELECTIVITY, PBO_SIFT_PLAN_CALL,
+    PBO_SYSCACHE, PBQ_GUC_COSTS, PBQ_INDEX_INFO, PBQ_OP_FUNC_INFO, PBQ_PLANNER_RT, PBQ_REL_INFO,
+    PBQ_REL_LISTS, PBQ_RESTRICT_INFO, PBQ_RTE_INFO, PBQ_VAR_INFO, SiftPbLeafArgs, TAG_RINFO,
     bms_is_member, bms_next_member, list_len, list_nth, node_tag, pb_op, pb_q, pg_cat_oid,
     pg_copy_object, pg_expr_walk, pg_lappend,
 };

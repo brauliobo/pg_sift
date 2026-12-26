@@ -125,7 +125,6 @@ pub extern "C" fn sift_agg_scope_repair_reason(
     sift_rs_scope_repair_reason(distinct, minmax, updated)
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_scope_const_keys(c: *const c_void) -> c_int {
     let mut u = 0;
     crate::plan::bridge::pg_common::pg_call(|| {
@@ -279,7 +278,6 @@ pub unsafe extern "C" fn sift_agg_scope_show(
     });
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_scope_show_scan(
     stats: *const c_void,
     workers: c_int,
@@ -333,7 +331,6 @@ pub unsafe extern "C" fn sift_agg_scope_show_scan(
 
 /* ---- 3. JSONB Array-Length Qual Shims ---- */
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_json_length_qual(
     rel: *const c_void,
     clause: *const c_void,

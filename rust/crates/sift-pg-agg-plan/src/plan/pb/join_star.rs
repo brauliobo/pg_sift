@@ -44,15 +44,14 @@ use super::{
 use crate::plan::consts::{TAG_CONST, TAG_FUNCEXPR, TAG_OPEXPR, TAG_VAR};
 
 use crate::abi::consts::{JOIN_UNIQUE_INNER, JOIN_UNIQUE_OUTER};
+use crate::plan::consts::BT_EQUAL_STRAT_INT as BT_EQUAL_STRAT;
 use crate::plan::consts::{BMS_SINGLETON, CMD_SELECT, RELOPT_BASEREL, RTE_FUNCTION};
-const BT_EQUAL_STRAT: c_int = 3;
 const F_GEN_SERIES_I4_2: u64 = 1067;
 const F_GEN_SERIES_I4_3: u64 = 1066;
 const F_GEN_SERIES_I8_2: u64 = 1069;
 const F_GEN_SERIES_I8_3: u64 = 1068;
 
 /// Direct C-ABI replacement for `sift_agg_series_cost` (non-throwing).
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_agg_series_cost(pairs: f64) -> f64 {
     let gc = pb_q0(PBQ_GUC_COSTS);
     series_cost(pairs, gc.d[0])
@@ -350,7 +349,7 @@ fn join_rel_raises_rs(
     rel: *const c_void,
     rels: *mut c_void,
 ) -> Result<bool, SiftError> {
-    super::join_star_ext::join_rel_raises_impl(root, rel, rels)
+    super::join_safety::join_rel_raises_impl(root, rel, rels)
 }
 
 pub fn join_eclasses_raise_rs(root: *mut c_void, rels: *mut c_void) -> Result<bool, SiftError> {
@@ -662,13 +661,13 @@ pub fn dispatch(op: u32, a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
             Ok(())
         }
         PB_CALL_JOIN_MEMOIZE_RAISE => {
-            a.u[0] = u64::from(super::join_star_ext::join_memoize_params_may_raise_impl(
+            a.u[0] = u64::from(super::join_safety::join_memoize_params_may_raise_impl(
                 a.p[0], a.p[1],
             )?);
             Ok(())
         }
         PB_CALL_TESTS_SPLIT => {
-            a.p[0] = super::join_star_ext::tests_split_impl(a.p[0], a.p[1])?;
+            a.p[0] = super::join_safety::tests_split_impl(a.p[0], a.p[1])?;
             Ok(())
         }
         PB_CALL_TESTS_CONTAINS_QUALS => {
@@ -737,7 +736,7 @@ pub fn dispatch(op: u32, a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
 
 unsafe extern "C" fn pb_lazy_resolve_eq_cb(ctx: *mut c_void, ic: c_int, key_typid: u32) -> u32 {
     use crate::plan::host::client::{SiftApArgs, ap_op, arr_rw, fd_get};
-    use crate::plan::host::fields::ext::{
+    use crate::plan::host::fields::descriptors::{
         FD_RELATIONDATA_RD_OPCINTYPE, FD_RELATIONDATA_RD_OPFAMILY,
     };
     let opf = arr_rw(

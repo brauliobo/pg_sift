@@ -133,7 +133,7 @@ pub(crate) mod r3_ajsp_ffi {
     pub(crate) use crate::agg::plan::maint::entry as maint_quar_entry_ffi;
     pub(crate) use crate::agg::plan::maint::inspect as maint_inspect;
     pub(crate) use crate::agg::plan::maint::orch as maint_orch;
-    pub(crate) use crate::agg::plan::maint::orch_ext as maint_orch_ext;
+    pub(crate) use crate::agg::plan::maint::scheduler as maint_orch_ext;
     pub(crate) use crate::agg::plan::maint::step as maint_step;
     pub(crate) use crate::agg::plan::quarantine::orch as quar_orch;
     pub(crate) use crate::agg::plan::quarantine::pg_entry as quar_pg_entry;
@@ -143,8 +143,8 @@ pub(crate) mod r3_ajsp_ffi {
     pub(crate) use crate::agg::plan::star::run_par as star_run_par;
     pub(crate) use crate::agg::plan::unnest::pairs_api as unnest_pairs;
     pub(crate) mod s1_star_host {
-        pub(crate) use crate::agg::plan::star::host::ext::sift_agg_star_add_key_filters;
-        pub(crate) use crate::agg::plan::star::host::ext::sift_agg_star_shared;
+        pub(crate) use crate::agg::plan::star::host::key_filters::sift_agg_star_add_key_filters;
+        pub(crate) use crate::agg::plan::star::host::key_filters::sift_agg_star_shared;
         pub(crate) use crate::agg::plan::star::host::sift_agg_star_passes;
     }
 }
@@ -158,8 +158,8 @@ pub(crate) mod r3_apv_ffi {
     pub(crate) use crate::agg::plan::expr::jsonb_check as jsonb_check_ffi;
     pub(crate) use crate::agg::plan::expr::lower as vexpr_plan_ffi;
     pub(crate) use crate::agg::plan::expr::numeric as expr_num;
-    pub(crate) use crate::agg::plan::expr::vexpr_ext;
-    pub(crate) use crate::agg::plan::expr::vexpr_ext_exec;
+    pub(crate) use crate::agg::plan::expr::vector_ops as vexpr_ext;
+    pub(crate) use crate::agg::plan::expr::vector_runtime as vexpr_ext_exec;
     pub(crate) use crate::agg::plan::group::driver as group_ffi;
     pub(crate) use crate::agg::plan::group::generic_keys as ht_generic;
     pub(crate) use crate::agg::plan::group::order as group_order_api;

@@ -37,15 +37,15 @@ use crate::abi::consts::{
 };
 use crate::hooks::pg_special_vars;
 
-const TAG_BITMAP_HEAP_SCAN: i32 = 80;
-const TAG_SUBQUERY_SCAN: i32 = 81;
-const TAG_AGG: i32 = 82;
-const TAG_UNIQUE: i32 = 83;
-const TAG_SORT: i32 = 84;
-const TAG_MATERIAL: i32 = 85;
-const TAG_LIMIT: i32 = 86;
-const TAG_HASH: i32 = 87;
-const TAG_APPEND: i32 = 88;
+const DIM_TAG_BITMAP_HEAP_SCAN: i32 = 80;
+const DIM_TAG_SUBQUERY_SCAN: i32 = 81;
+const DIM_TAG_AGG: i32 = 82;
+const DIM_TAG_UNIQUE: i32 = 83;
+const DIM_TAG_SORT: i32 = 84;
+const DIM_TAG_MATERIAL: i32 = 85;
+const DIM_TAG_LIMIT: i32 = 86;
+const DIM_TAG_HASH: i32 = 87;
+const DIM_TAG_APPEND: i32 = 88;
 const TAG_HASH_JOIN: i32 = 89;
 const TAG_MERGE_JOIN: i32 = 90;
 const TAG_NEST_LOOP: i32 = 91;
@@ -147,7 +147,6 @@ fn indexed_tbl(root: *mut c_void, rel: *const c_void) -> Result<bool, SiftError>
     Ok((rfl & 0xff) as u32 == RTE_RELATION && ((rfl >> 16) & 1) == 0)
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_dim_path(
     root: *mut c_void,
     fact: *const c_void,
@@ -392,7 +391,6 @@ fn nloops(
     Ok(j)
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_dim_join_paths(
     root: *mut c_void,
     jrel: *mut c_void,
@@ -418,7 +416,6 @@ pub unsafe extern "C" fn sift_agg_dim_join_paths(
     })
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_dim_keys_join(root: *mut c_void, sh: *mut CSiftAggJoinShape) {
     ile_pg_entry!((), {
         // SAFETY: caller passes valid `sh`.
@@ -565,7 +562,6 @@ pub unsafe extern "C" fn sift_agg_dim_keys_join(root: *mut c_void, sh: *mut CSif
     })
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_dim_keys_plan(root: *mut c_void, dim_paths: *const c_void) {
     ile_pg_entry!((), {
         for i in 0..list_len(dim_paths)? {
@@ -616,14 +612,13 @@ fn push_key_to_leaves(
     let lt = u64_ptr::<c_void>(pw[1]);
     let rt = u64_ptr::<c_void>(pw[2]);
     match node_tag(plan)? {
-        TAG_SUBQUERY_SCAN => {
+        DIM_TAG_SUBQUERY_SCAN => {
             let sub = ile_op_ptr(41, &[ptr_u64(plan), 1])?;
             push_key_to_leaves(sub, col_idx, fact, fatt)
         }
-        TAG_AGG | TAG_UNIQUE | TAG_SORT | TAG_MATERIAL | TAG_LIMIT | TAG_HASH => {
-            push_key_to_leaves(lt, col_idx, fact, fatt)
-        }
-        TAG_APPEND => {
+        DIM_TAG_AGG | DIM_TAG_UNIQUE | DIM_TAG_SORT | DIM_TAG_MATERIAL | DIM_TAG_LIMIT
+        | DIM_TAG_HASH => push_key_to_leaves(lt, col_idx, fact, fatt),
+        DIM_TAG_APPEND => {
             let aps = ile_op_ptr(41, &[ptr_u64(plan), 1])?;
             let mut any = false;
             for i in 0..list_len(aps)? {
@@ -662,7 +657,7 @@ fn push_key_to_leaves(
             }
             Ok(false)
         }
-        TAG_SEQ_SCAN | TAG_INDEX_SCAN | TAG_INDEX_ONLY_SCAN | TAG_BITMAP_HEAP_SCAN => {
+        TAG_SEQ_SCAN | TAG_INDEX_SCAN | TAG_INDEX_ONLY_SCAN | DIM_TAG_BITMAP_HEAP_SCAN => {
             let dt = expr_type(tle_ex)?;
             let dc = pg_op(6, ptr_u64(tle_ex), 0, 2)? as u32;
             let mut ex: *mut c_void = ptr::null_mut();
@@ -744,7 +739,6 @@ fn push_key_to_leaves(
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_dim_keys_filter(
     root: *mut c_void,
     fact_oid: u32,

@@ -22,12 +22,12 @@ use sift_pg_agg_abi::core_vexpr_kern::CVexprFail;
 use sift_pg_agg_abi::vector::{CSiftStrView, CSiftVec};
 use sift_pg_base::abi::sift_types::SiftGranuleDict as CSiftGranuleDict;
 
-const VOP_ADD: u32 = 4;
-const VOP_SUB: u32 = 5;
-const VOP_MUL: u32 = 6;
-const VOP_DIV: u32 = 7;
-const VOP_NEG: u32 = 8;
-const VOP_MOD: u32 = 33;
+use crate::plan::consts::VOP_ADD_ID as VOP_ADD;
+use crate::plan::consts::VOP_DIV_ID as VOP_DIV;
+use crate::plan::consts::VOP_MOD_ID as VOP_MOD;
+use crate::plan::consts::VOP_MUL_ID as VOP_MUL;
+use crate::plan::consts::VOP_NEG_ID as VOP_NEG;
+use crate::plan::consts::VOP_SUB_ID as VOP_SUB;
 
 const E_SUBSTR: u8 = 9;
 

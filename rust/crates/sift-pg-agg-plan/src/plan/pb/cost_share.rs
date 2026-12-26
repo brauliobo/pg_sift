@@ -19,18 +19,19 @@ use super::price::{index_prune_rs, lead_heap_att_rs};
 use super::{
     PB_CALL_BASE_LEAD_ATT, PB_CALL_CARD_GROUP_EST, PB_CALL_CARD_LEAF, PB_CALL_CTE_ROOT,
     PB_CALL_GROUP_SPILL_COST, PB_CALL_JOIN_KEY_SHARE, PB_CALL_LOOKUP_KEYS_GUESS,
-    PB_CALL_LOOKUPS_GUESS, PB_CALL_OFF_KEY_SEL, PB_CALL_STAT_INT_SPAN, PBO_EXPR_EXTRACT,
-    PBO_SELECTIVITY, PBO_SIFT_PLAN_CALL, PBO_STATS, PBQ_CONST_INFO, PBQ_OP_FUNC_INFO,
-    PBQ_PLANNER_INFO, PBQ_PLANNER_REL, PBQ_PLANNER_RT, PBQ_QUERY_INFO, PBQ_QUERY_LISTS,
-    PBQ_REL_INFO, PBQ_REL_LISTS, PBQ_RESTRICT_INFO, PBQ_RTE_INFO, PBQ_TLE_INFO, PBQ_VAR_INFO,
-    SiftPbLeafArgs, TAG_SAOP, bms_is_member, bms_next_member, list_len, list_member_ptr, list_nth,
-    node_tag, pb_op, pb_q, pg_cat_oid, pg_copy_object, pg_lappend,
+    PB_CALL_LOOKUPS_GUESS, PB_CALL_OFF_KEY_SEL, PB_CALL_STAT_INT_SPAN, PB_TAG_SAOP as TAG_SAOP,
+    PBO_EXPR_EXTRACT, PBO_SELECTIVITY, PBO_SIFT_PLAN_CALL, PBO_STATS, PBQ_CONST_INFO,
+    PBQ_OP_FUNC_INFO, PBQ_PLANNER_INFO, PBQ_PLANNER_REL, PBQ_PLANNER_RT, PBQ_QUERY_INFO,
+    PBQ_QUERY_LISTS, PBQ_REL_INFO, PBQ_REL_LISTS, PBQ_RESTRICT_INFO, PBQ_RTE_INFO, PBQ_TLE_INFO,
+    PBQ_VAR_INFO, SiftPbLeafArgs, bms_is_member, bms_next_member, list_len, list_member_ptr,
+    list_nth, node_tag, pb_op, pb_q, pg_cat_oid, pg_copy_object, pg_lappend,
 };
 use crate::plan::consts::{TAG_CONST, TAG_OPEXPR};
 
 use crate::plan::consts::FIRST_LOW_INVALID_HEAP_ATT;
 use crate::plan::consts::{
-    F_EQSEL, LIMIT_OPTION_COUNT, RELOPT_BASEREL, RELOPT_JOINREL, RTE_CTE, RTE_SUBQUERY,
+    F_EQSEL, LIMIT_OPTION_COUNT, RELOPT_BASEREL, RELOPT_JOINREL, RTE_CTE,
+    RTE_SUBQUERY_WORD as RTE_SUBQUERY,
 };
 
 // ============================================================================

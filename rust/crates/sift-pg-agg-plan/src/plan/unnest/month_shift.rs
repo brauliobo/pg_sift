@@ -29,8 +29,11 @@ use crate::plan::consts::{
 use crate::plan::host::unnest::ops::cat_op;
 use crate::plan::host::unnest::plan_exec::exec_op;
 use crate::plan::unnest::host::{
-    SiftUnPgReq, TAG_ARRAYEXPR, TAG_BOOLEXPR, TAG_CASEEXPR, TAG_CASETESTEXPR, TAG_COALESCE,
-    TAG_CONST, TAG_FUNCEXPR, TAG_NULLTEST, TAG_OPEXPR, TAG_PARAM, TAG_SAOP, TAG_VAR,
+    SiftUnPgReq, TAG_ARRAYEXPR, TAG_CASETESTEXPR, UNNEST_TAG_BOOLEXPR as TAG_BOOLEXPR,
+    UNNEST_TAG_CASEEXPR as TAG_CASEEXPR, UNNEST_TAG_COALESCE as TAG_COALESCE,
+    UNNEST_TAG_CONST as TAG_CONST, UNNEST_TAG_FUNCEXPR as TAG_FUNCEXPR,
+    UNNEST_TAG_NULLTEST as TAG_NULLTEST, UNNEST_TAG_OPEXPR as TAG_OPEXPR,
+    UNNEST_TAG_PARAM as TAG_PARAM, UNNEST_TAG_SAOP as TAG_SAOP, UNNEST_TAG_VAR as TAG_VAR,
     contain_volatile, expr_type, get_opcode, list_len, list_nth, mcxt_pfree, node_inspect,
     strip_relabel_const, text_datum_to_cstr,
 };

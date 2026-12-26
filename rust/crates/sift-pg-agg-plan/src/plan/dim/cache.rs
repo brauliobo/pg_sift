@@ -69,7 +69,7 @@ pub unsafe extern "C" fn dim_type_inval_cb(_arg: usize, _cacheid: i32, _hash: u3
     shm_bump_type();
 }
 
-#[derive(Copy, Clone, Default)]
+#[derive(Copy, Clone, Default, Debug)]
 pub struct DimStamp {
     pub heap: *mut c_void,
     pub relid: u32,
@@ -83,6 +83,7 @@ pub struct DimStamp {
     pub stamped: bool,
 }
 
+#[derive(Debug)]
 pub struct DimEnt {
     pub key: String,
     pub rel_hash: u32,
@@ -145,6 +146,7 @@ pub unsafe extern "C" fn drop_dim_try(p: *mut c_void) {
 }
 
 #[repr(C)]
+#[derive(Debug)]
 pub struct DimPin {
     pub ent: *mut DimEnt,
 }
@@ -471,6 +473,7 @@ pub fn dimcache_journal_stamp(t: &mut SiftDimTry) -> Result<bool, SiftError> {
     Ok(t.stamped)
 }
 
+#[derive(Debug)]
 pub struct PlainScan {
     pub heap: *mut c_void,
     pub scan: *mut c_void,
@@ -558,7 +561,6 @@ pub fn node_to_string(
 ///
 /// # Safety
 /// `ps` and `att` must be valid pointers.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_dimcache_whole_table(
     ps: *mut c_void,
     col: c_int,
@@ -591,7 +593,6 @@ pub unsafe extern "C" fn sift_dimcache_whole_table(
 ///
 /// # Safety
 /// `t` must be null or a valid `SiftDimTry` pointer.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_dimcache_stamped(t: *const SiftDimTry) -> bool {
     // SAFETY: caller guarantees `t` is null or valid.
     unsafe { t.as_ref().is_some_and(|x| x.stamped) }

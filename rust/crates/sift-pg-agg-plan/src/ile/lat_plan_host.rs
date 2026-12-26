@@ -39,9 +39,9 @@ use super::safety::{
     agg_planned_dim_may_raise, node_may_raise_impl, planned_query_may_raise_impl, rte_has_rls_impl,
 };
 
-const FORWARD_SCAN: u64 = 1;
+use crate::plan::consts::FORWARD_SCAN;
 const BACKWARD_SCAN: u64 = (-1i32) as i64 as u64;
-const TAG_DISTINCT_EXPR: i32 = 28;
+const LAT_PLAN_HOST_TAG_DISTINCT_EXPR: i32 = 28;
 
 use super::lat_plan::*;
 use crate::abi::consts::{RELKIND_MATVIEW, RELKIND_RELATION, RTE_RELATION};
@@ -217,7 +217,8 @@ impl LatPlanHost for IleLatHost {
         for i in 0..n {
             let qual = list_nth(conjs, i)?;
             let ns = ile_op_bool(44, &[14, ptr_u64(qual)])?
-                && node_tag(ile_op_ptr(44, &[13, ptr_u64(qual)])?)? == TAG_DISTINCT_EXPR;
+                && node_tag(ile_op_ptr(44, &[13, ptr_u64(qual)])?)?
+                    == LAT_PLAN_HOST_TAG_DISTINCT_EXPR;
             let oe = if ns {
                 ile_op_ptr(44, &[13, ptr_u64(qual)])?
             } else {

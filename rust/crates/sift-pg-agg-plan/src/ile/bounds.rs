@@ -52,7 +52,6 @@ pub fn append_and_quals_impl(mut q: *mut c_void, n: *mut c_void) -> Result<*mut 
     list_append(q, n)
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn agg_append_and_quals(q: *mut c_void, n: *mut c_void) -> *mut c_void {
     ile_pg_entry!(ptr::null_mut(), { append_and_quals_impl(q, n) })
 }
@@ -80,12 +79,7 @@ pub fn const_iso_date_impl(n: *const c_void) -> Result<Option<(bool, i32)>, Sift
     Ok(ok.then_some((false, out)))
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn agg_const_iso_date(
-    n: *const c_void,
-    out: *mut i32,
-    is_null: *mut bool,
-) -> bool {
+pub unsafe fn agg_const_iso_date(n: *const c_void, out: *mut i32, is_null: *mut bool) -> bool {
     ile_pg_entry!(false, {
         let Some((nul, d)) = const_iso_date_impl(n)? else {
             return Ok(false);
@@ -325,6 +319,7 @@ fn range_date_bounds(e: u64) -> Result<Option<(i32, i32, bool)>, SiftError> {
     Ok(None)
 }
 
+#[derive(Debug)]
 pub struct IleBoundsHost {
     min_d: i32,
     max_date_d: i32,

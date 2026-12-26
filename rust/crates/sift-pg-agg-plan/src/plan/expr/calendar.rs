@@ -73,7 +73,6 @@ fn field_from_c(f: c_int) -> VxField {
 }
 
 /// Scale of `EXTRACT(field FROM a)` (`vcal_extract_scale`).
-#[unsafe(no_mangle)]
 pub extern "C" fn vcal_extract_scale(field: c_int, is_date: bool) -> c_int {
     c_int::from(field_from_c(field).scale(is_date))
 }

@@ -16,14 +16,14 @@ use crate::plan::s1::host::{
 };
 
 use crate::plan::consts::{
-    BOOL_IS_TRUE, PARAM_EXEC, TAG_BOOLTEST, TAG_FUNCEXPR, TAG_OPEXPR, TAG_SAOP,
+    BOOL_IS_TRUE, PARAM_EXEC_WORD as PARAM_EXEC, TAG_BOOLTEST, TAG_FUNCEXPR, TAG_OPEXPR, TAG_SAOP,
 };
 use crate::plan::consts::{PVC_RECURSE_PLACEHOLDERS, TAG_AGGREF, TAG_PARAM, TAG_VAR};
 
 const BOOL_IS_NOT_UNKNOWN: u64 = 5;
-const IS_NOT_NULL: u64 = 1;
-const EXISTS_SUBLINK: u64 = 0;
-const ANY_SUBLINK: u64 = 2;
+use crate::plan::consts::ANY_SUBLINK_WORD as ANY_SUBLINK;
+use crate::plan::consts::EXISTS_SUBLINK_WORD as EXISTS_SUBLINK;
+use crate::plan::consts::IS_NOT_NULL_WORD as IS_NOT_NULL;
 const KEYSET_LOC: i64 = -2;
 #[allow(unused_imports)]
 use crate::abi::consts::F_LOWER_TEXT;
@@ -143,6 +143,7 @@ pub fn int_op_strat(opno: u32) -> Result<c_int, SiftError> {
     Ok(s1_ast_6(50, [0, 0, u64::from(opno), 0, 0, 0], 6, 4)?[0] as c_int)
 }
 
+#[derive(Debug)]
 pub struct S1HybQualsHost {
     pub ix: u64,
     pub indexrel: u64,
@@ -255,6 +256,7 @@ impl HybridQualsHost for S1HybQualsHost {
     }
 }
 
+#[derive(Debug)]
 pub struct S1SemiHost;
 
 impl SemiPlanHost for S1SemiHost {

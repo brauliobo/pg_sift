@@ -354,8 +354,6 @@ pub fn star_run_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
             ),
             2 => tfn(22, sift_agg_found_flat_map as *mut c_void, &[a0, a1]),
             3 => {
-                ap.u[0] = 176; // sift_agg_found_col returns SiftAggCol by value — handle via op_e or try_fn!
-                // Wait: call via try_fn sig 176!
                 tfn(176, ptr::null_mut(), &[a0, a1])?;
                 Ok(0)
             }

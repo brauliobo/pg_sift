@@ -23,12 +23,7 @@ pub const SCOPE_MAX_LC_FILTERS_C: usize = 16;
 pub const SCOPE_MAX_LC_COLS_C: usize = 32;
 pub const SCOPE_LOOKUP_MAX_KEYS_C: usize = 8;
 
-/// C-ABI mirror of `SiftMeasMask` (`src/core/store/meas_mask.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSiftMeasMask {
-    pub w: [u64; 2],
-}
+pub use sift_pg_f2_storage::host::CSiftMeasMask;
 
 /// C-ABI mirror of `SiftScopeLayoutDim` (`src/core/store/ops.h`).
 #[repr(C)]
@@ -413,13 +408,7 @@ pub struct CScopePlan {
     pub lc_col_val: [i8; SCOPE_MAX_LC_COLS_C],
 }
 
-/// C-ABI mirror of `SiftScopeMemberWeight` (`src/agg/scope/scope.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSiftScopeMemberWeight {
-    pub member: u64,
-    pub count: u32,
-}
+pub use sift_pg_agg_exec::abi::win_topn::CSiftScopeMemberWeight;
 
 /// C-ABI mirror of `SiftScopeWeights` (`src/agg/scope/scope.h`).
 #[repr(C)]
@@ -490,7 +479,6 @@ pub struct CSiftScopeOpsPrefix {
 
 unsafe extern "C" {
     fn palloc(size: usize) -> *mut c_void;
-    fn repalloc(pointer: *mut c_void, size: usize) -> *mut c_void;
 }
 
 /// Regrows a PG-`palloc`ed dynamic array in place (doubling from `init_cap`).
@@ -506,7 +494,7 @@ pub unsafe fn pg_regrow_array<T>(ptr: &mut *mut T, len: c_int, cap: &mut c_int, 
             if ptr.is_null() {
                 palloc(bytes)
             } else {
-                repalloc(ptr.cast(), bytes)
+                sift_pg_agg_exec::abi::pg_sys::repalloc(ptr.cast(), bytes)
             }
         };
         *ptr = raw.cast();

@@ -14,9 +14,9 @@ use sift_pg_agg_exec::consts::{
     SIFT_AGG_SCALE_DATUM, SPEC_OFF_AGG, SPEC_OFF_NAGGS, SPEC_OFF_NSETS,
 };
 
-const SIFT_RADIX_CHUNK_SIZE: usize = 64 * 1024;
-const SIFT_RADIX_NO_CHUNK: u32 = u32::MAX;
-const SIFT_RADIX_DSM_POOL_MAX_BYTES: u64 = 64 << 20;
+use crate::plan::consts::SIFT_RADIX_DSM_POOL_MAX_BYTES_WORD as SIFT_RADIX_DSM_POOL_MAX_BYTES;
+use sift_pg_agg_exec::abi::par::SIFT_RADIX_CHUNK_SIZE;
+use sift_pg_agg_exec::abi::par::SIFT_RADIX_NO_CHUNK;
 const SIFT_RADIX_MQ_SIZE: usize = 64 * 1024;
 const SIFT_RADIX_MQ_WIDE_WORKERS: c_int = 8;
 const SIFT_RADIX_MQ_WIDE_SIZE: usize = 256 * 1024;
@@ -26,21 +26,9 @@ const SIFT_RADIX_STAGE: u64 = 8192;
 const SIFT_RADIX_STAGE_MIN: u64 = 512;
 
 const PLEN_BIG: u32 = u16::MAX as u32;
-const AGGREC_DIST_FUSED: u16 = 0x0020;
+use sift_pg_agg_exec::abi::par::AGGREC_DIST_FUSED;
 
-/// C-ABI mirror of `SiftAggDistRec` (`src/agg/par/par.h`, size 32).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftAggDistRec {
-    pub len: u32,
-    pub plen: u16,
-    pub flags: u16,
-    pub hash64: u64,
-    pub value: i64,
-    pub slot: u16,
-    pub pad: u16,
-    pub _pad2: u32,
-}
+pub use sift_pg_agg_exec::abi::par::CSiftAggDistRec;
 
 const _: () = assert!(size_of::<CSiftAggDistRec>() == 32);
 
@@ -212,7 +200,7 @@ pub unsafe fn sift_rs_dist_fill_value(
         value: value as i64,
         slot: slot as u16,
         pad: 0,
-        _pad2: 0,
+        _tail: 0,
     };
     let mut at = size_of::<CSiftAggDistRec>();
     // SAFETY: `rec` has at least `rlen >= at` bytes.

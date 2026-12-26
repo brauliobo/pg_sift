@@ -12,10 +12,15 @@ use sift_planner::plan_rewrites::dispatch_entry;
 
 use crate::ile::safety_pred::agg_op_strategy;
 use crate::plan::abi::rewrite::{
-    AGG_OP_NE, TAG_AGGREF, TAG_ARRAY_EXPR, TAG_BOOL_EXPR, TAG_BOOL_TEST, TAG_CASE_EXPR,
-    TAG_CASE_WHEN, TAG_COALESCE, TAG_COERCE_IO, TAG_DISTINCT_EXPR, TAG_FUNC_EXPR, TAG_JSON_EXPR,
-    TAG_LIST, TAG_MINMAX_EXPR, TAG_NULL_TEST, TAG_OP_EXPR, TAG_PARAM, TAG_PHV, TAG_RELABEL,
-    TAG_ROW_CMP, TAG_SUBLINK, TAG_SUBPLAN, TAG_VAR, TAG_WINDOW_FUNC,
+    AGG_OP_NE, REWRITE_TAG_AGGREF as TAG_AGGREF, REWRITE_TAG_ARRAY_EXPR as TAG_ARRAY_EXPR,
+    REWRITE_TAG_BOOL_TEST as TAG_BOOL_TEST, REWRITE_TAG_CASE_EXPR as TAG_CASE_EXPR,
+    REWRITE_TAG_COALESCE as TAG_COALESCE, REWRITE_TAG_DISTINCT_EXPR as TAG_DISTINCT_EXPR,
+    REWRITE_TAG_JSON_EXPR as TAG_JSON_EXPR, REWRITE_TAG_LIST as TAG_LIST,
+    REWRITE_TAG_PARAM as TAG_PARAM, REWRITE_TAG_PHV as TAG_PHV, REWRITE_TAG_RELABEL as TAG_RELABEL,
+    REWRITE_TAG_ROW_CMP as TAG_ROW_CMP, REWRITE_TAG_SUBLINK as TAG_SUBLINK,
+    REWRITE_TAG_SUBPLAN as TAG_SUBPLAN, REWRITE_TAG_VAR as TAG_VAR,
+    REWRITE_TAG_WINDOW_FUNC as TAG_WINDOW_FUNC, TAG_BOOL_EXPR, TAG_CASE_WHEN, TAG_COERCE_IO,
+    TAG_FUNC_EXPR, TAG_MINMAX_EXPR, TAG_NULL_TEST, TAG_OP_EXPR,
 };
 use crate::plan::bridge::ast_helpers::{
     collect_union_arms_impl, query_is_simple_arm_impl, single_rel_query_impl,
@@ -441,7 +446,6 @@ fn lu_ext_dispatch(
 
 // ---- Exported C-ABI entrypoints ----
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_lateral_union(q: *mut c_void) -> bool {
     if q.is_null() || (node_get(1, p2u(q), 0)[0] & 1) == 0 {
         return false;
@@ -459,7 +463,6 @@ pub unsafe extern "C" fn sift_agg_lateral_union(q: *mut c_void) -> bool {
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_is_lateral_arm_case(
     root: *const c_void,
     cx: *const c_void,

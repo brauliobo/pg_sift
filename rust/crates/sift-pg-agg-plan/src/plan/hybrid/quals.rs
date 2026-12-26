@@ -25,7 +25,7 @@ use crate::plan::hybrid::state::{
     RustHybExt, RustHybState, SIFT_HYB_HOST_TABLE, SIFT_NHYBE, hyb_state_attach,
 };
 
-use crate::plan::consts::{PARAM_EXTERN, SIFT_HYB_ARRAY_GUESS};
+use crate::plan::consts::{PARAM_EXTERN_WORD as PARAM_EXTERN, SIFT_HYB_ARRAY_GUESS};
 use crate::plan::consts::{TAG_PARAM, TAG_VAR};
 
 const SHQ_STD: i32 = 0;
@@ -37,17 +37,17 @@ const SHQ_ARR_CONTAINS: i32 = 5;
 const SHQ_CARD: i32 = 6;
 const SHQ_NE: i32 = 7;
 const SHQ_NOTIN: i32 = 8;
-const SHQ_RESIDUAL: i32 = 9;
-const SHQ_EXISTS: i32 = 10;
+use crate::plan::consts::SHQ_EXISTS;
+use crate::plan::consts::SHQ_RESIDUAL;
 const SHQ_KEYSET: i32 = 11;
 
-const SIFT_ARR_TEXT: u64 = 1;
-const SIFT_ARR_INT4: u64 = 2;
+use crate::plan::consts::SIFT_ARR_INT4_WORD as SIFT_ARR_INT4;
+use crate::plan::consts::SIFT_ARR_TEXT_WORD as SIFT_ARR_TEXT;
 const SIFT_ARR_INT8: u64 = 3;
 
 #[allow(unused_imports)]
 use crate::abi::consts::SK_ISNULL;
-const SK_SEARCHNULL: u64 = 0x0040;
+use crate::plan::consts::SK_SEARCHNULL_WORD as SK_SEARCHNULL;
 const SK_SEARCHNOTNULL: u64 = 0x0080;
 
 unsafe fn deconstruct_in_cxt<'a>(

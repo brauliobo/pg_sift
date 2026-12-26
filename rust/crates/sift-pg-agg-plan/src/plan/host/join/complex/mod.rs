@@ -6,7 +6,7 @@ pub mod tail;
 use crate::plan::host::inlines::{
     guc_args, host_op, new_node, pack, pointer_op, scalar_op, unary_ast,
 };
-use core::ffi::{c_int, c_void};
+use core::ffi::c_void;
 use core::ptr;
 
 use sift_host::SiftError;

@@ -147,7 +147,6 @@ pub fn path_has_sift(root: u64, p: u64, allow_base_rel: bool) -> Result<bool, Si
     Ok(false)
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_agg_path_has_sift_op(root: *mut c_void, p: *const c_void) -> bool {
     pg_call_ret(false, || path_has_sift(u64_pm(root), u64_p(p), false))
 }

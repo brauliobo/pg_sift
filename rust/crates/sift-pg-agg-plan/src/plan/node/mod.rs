@@ -59,8 +59,8 @@ pub use sift_abi::pg::{
     TEXTOID, TIMESTAMPOID, TIMESTAMPTZOID, VARCHAROID,
 };
 
-pub const FIRST_NORMAL_OBJECT_ID: u32 = 16384;
 pub use crate::plan::consts::DEFAULT_COLLATION_OID;
+pub use crate::plan::consts::FIRST_NORMAL_OBJECT_ID;
 pub use crate::plan::consts::PG_CATALOG_NAMESPACE;
 pub const CASHOID: u32 = 790;
 pub const BITOID: u32 = 1560;
@@ -68,15 +68,15 @@ pub const VARBITOID: u32 = 1562;
 pub use crate::abi::consts::RECORDOID;
 pub const RECORDARRAYOID: u32 = 2287;
 
-pub const SIFT_AGG_MAX_KEYS: usize = 32;
-pub const SIFT_AGG_SCALE_DATUM: i16 = -1;
+pub use crate::plan::consts::SIFT_AGG_SCALE_DATUM_ATTNO as SIFT_AGG_SCALE_DATUM;
+pub use sift_pg_agg_exec::consts::SIFT_AGG_MAX_KEYS;
 pub const SVD_EXTRACT: u32 = 3;
 pub use crate::abi::consts::SAGG_SRC_ATTR;
 pub use crate::abi::consts::SIFT_STAR_MAX_DIMS;
-pub use crate::abi::consts::SVD_PG_EXPR;
-pub const SSO_SCAN: i32 = 2;
 pub use crate::abi::consts::SIFT_VEC_ALIGN;
 pub use crate::abi::consts::SIFT_VEC_PAD;
+pub use crate::abi::consts::SVD_PG_EXPR;
+pub use sift_pg_agg_exec::consts::SSO_SCAN;
 
 pub use sift_pg_agg_exec::shared::plan_node::CoreAArgs;
 
@@ -351,6 +351,7 @@ pub fn pg_mcxt_register(
 
 /// Rust-side `MemoryContext`-owned handle slot (replaces throwing C `sift_rs_own`).
 #[repr(C)]
+#[derive(Debug)]
 pub struct OwnedSlot {
     pub ptr: *mut c_void,
     pub drop_fn: unsafe extern "C" fn(*mut c_void),

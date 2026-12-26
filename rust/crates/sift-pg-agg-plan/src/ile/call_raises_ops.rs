@@ -22,17 +22,17 @@ use super::safety::planned_support_call_may_raise_impl;
 
 use crate::abi::consts::BTEQUAL_STRATEGY;
 
-const F_FLOAT8_FLOAT4: u32 = 311;
-const F_INT4_INT2: u32 = 313;
-const F_INT8_INT4: u32 = 481;
-const F_INT8_INT2: u32 = 754;
+use crate::plan::consts::F_FLOAT8_FLOAT4_OID as F_FLOAT8_FLOAT4;
+use crate::plan::consts::F_INT4_INT2_OID as F_INT4_INT2;
+use crate::plan::consts::F_INT8_INT2_OID as F_INT8_INT2;
+use crate::plan::consts::F_INT8_INT4_OID as F_INT8_INT4;
 const F_INT4_NUMERIC: u32 = 1744;
-const F_INT8_NUMERIC: u32 = 1779;
+use crate::plan::consts::F_INT8_NUMERIC;
 const F_INT2_NUMERIC: u32 = 1783;
 
 const TAG_AGGREG_OR_WINDOW: [i32; 9] = [1, 3, 12, 13, 14, 21, 23, 24, 60];
-const TAG_FROM_EXPR: i32 = 59;
-const TAG_JOIN_EXPR: i32 = 16;
+const CALL_RAISES_OPS_TAG_FROM_EXPR: i32 = 59;
+const CALL_RAISES_OPS_TAG_JOIN_EXPR: i32 = 16;
 
 use super::call_raises::*;
 use crate::abi::consts::{ARRAY_SUBLINK, BTORDER_PROC};
@@ -51,8 +51,7 @@ fn nonconst_walk(n: *const c_void) -> Result<bool, SiftError> {
     Ok(false)
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn agg_unplanned_const_call(fid: u32, args: *mut c_void) -> bool {
+pub unsafe fn agg_unplanned_const_call(fid: u32, args: *mut c_void) -> bool {
     ile_pg_entry!(false, {
         if nonconst_walk(args)? {
             return Ok(false);
@@ -77,8 +76,7 @@ pub fn sublink_accumulates_arrays_impl(kind: u32, coltype: u32) -> Result<bool, 
     Ok(kind == ARRAY_SUBLINK && ile_op_bool(111, &[5, u64::from(coltype)])?)
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn agg_sublink_accumulates_arrays(kind: u32, coltype: u32) -> bool {
+pub unsafe fn agg_sublink_accumulates_arrays(kind: u32, coltype: u32) -> bool {
     ile_pg_entry!(false, { sublink_accumulates_arrays_impl(kind, coltype) })
 }
 
@@ -127,8 +125,7 @@ pub fn hashed_test_raises_with(
     Ok(r)
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn agg_hashed_test_raises(
+pub unsafe fn agg_hashed_test_raises(
     testexpr: *mut c_void,
     raises: AggSupportRaisesFn,
     cx: *mut c_void,
@@ -148,8 +145,7 @@ pub fn hashed_test_may_raise_impl(root: *mut c_void, sp: *mut c_void) -> Result<
     })
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn agg_hashed_test_may_raise(root: *mut c_void, sp: *mut c_void) -> bool {
+pub unsafe fn agg_hashed_test_may_raise(root: *mut c_void, sp: *mut c_void) -> bool {
     ile_pg_entry!(true, { hashed_test_may_raise_impl(root, sp) })
 }
 
@@ -195,8 +191,7 @@ pub fn op_support_raises_with(
     Ok(raising)
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn agg_op_support_raises(
+pub unsafe fn agg_op_support_raises(
     op: *const c_void,
     raises: AggSupportRaisesFn,
     cx: *mut c_void,
@@ -214,7 +209,7 @@ fn collect_merge_ops(n: *mut c_void, ops: &mut Vec<*mut c_void>) -> Result<(), S
         return Ok(());
     }
     match node_tag(n)? {
-        TAG_FROM_EXPR => {
+        CALL_RAISES_OPS_TAG_FROM_EXPR => {
             let w = ile_op_raw(37, &[ptr_u64(n), 0])?;
             let fl = u64_ptr::<c_void>(w[0]);
             for i in 0..list_len(fl)? {
@@ -222,7 +217,7 @@ fn collect_merge_ops(n: *mut c_void, ops: &mut Vec<*mut c_void>) -> Result<(), S
             }
             collect_merge_ops(u64_ptr(w[1]), ops)?;
         }
-        TAG_JOIN_EXPR => {
+        CALL_RAISES_OPS_TAG_JOIN_EXPR => {
             let w = ile_op_raw(37, &[ptr_u64(n), 1])?;
             collect_merge_ops(u64_ptr(w[1]), ops)?;
             collect_merge_ops(u64_ptr(w[2]), ops)?;
@@ -279,7 +274,6 @@ pub fn query_derives_raising_impl(q: *const c_void) -> Result<bool, SiftError> {
     Ok(user >= 2)
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn agg_query_derives_raising(q: *const c_void) -> bool {
     ile_pg_entry!(true, { query_derives_raising_impl(q) })
 }
@@ -322,14 +316,12 @@ fn constant_pattern_match(
     )
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn agg_call_is_raising_name(name: *const c_char) -> bool {
+pub unsafe fn agg_call_is_raising_name(name: *const c_char) -> bool {
     // SAFETY: `name` is nullable or a valid C string.
     call_is_raising_name(unsafe { cstr_or_empty(name) })
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn agg_type_user_range(typid: u32) -> bool {
+pub unsafe fn agg_type_user_range(typid: u32) -> bool {
     ile_pg_entry!(true, { user_range(typid) })
 }
 
@@ -415,8 +407,7 @@ pub fn ext_call_raises_impl(
     )?))
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn agg_ext_call_raises(
+pub unsafe fn agg_ext_call_raises(
     fid: u32,
     args: *mut c_void,
     result: u32,
@@ -448,7 +439,7 @@ pub fn inner_quals_impl(n: *mut c_void) -> Result<*mut c_void, SiftError> {
     }
     let mut q: *mut c_void = ptr::null_mut();
     match node_tag(n)? {
-        TAG_FROM_EXPR => {
+        CALL_RAISES_OPS_TAG_FROM_EXPR => {
             let w = ile_op_raw(37, &[ptr_u64(n), 0])?;
             q = append_and_quals_impl(q, u64_ptr(w[1]))?;
             let fl = u64_ptr::<c_void>(w[0]);
@@ -457,7 +448,7 @@ pub fn inner_quals_impl(n: *mut c_void) -> Result<*mut c_void, SiftError> {
                 q = append_and_quals_impl(q, iq)?;
             }
         }
-        TAG_JOIN_EXPR => {
+        CALL_RAISES_OPS_TAG_JOIN_EXPR => {
             let w = ile_op_raw(37, &[ptr_u64(n), 1])?;
             if w[0] == 0 {
                 let lq = inner_quals_impl(u64_ptr(w[1]))?;
@@ -478,12 +469,10 @@ pub fn inner_quals_impl(n: *mut c_void) -> Result<*mut c_void, SiftError> {
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn agg_inner_quals(n: *mut c_void) -> *mut c_void {
     ile_pg_entry!(ptr::null_mut(), { inner_quals_impl(n) })
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn agg_btree_pair_user_proc(opf: u32, lt: u32, rt: u32) -> bool {
     ile_pg_entry!(true, {
         if !ile_op_bool(115, &[1, u64::from(opf)])? {

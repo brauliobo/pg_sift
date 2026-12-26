@@ -29,13 +29,14 @@ use crate::plan::scope::options::{
 use super::{
     PB_CALL_CARD_ESTIMATE, PB_CALL_FREG_CREATE, PB_CALL_GROUP_EXPRS_OF, PB_CALL_PLAN_BASE_RELIDS,
     PB_CALL_PLAN_FACT_OK, PB_CALL_PLAN_QUERY_OK, PB_CALL_PLAN_SHAPE, PB_CALL_SCOPE_LEGS,
-    PB_CALL_SCOPE_PARSE, PB_CALL_SCOPE_SPECS, PBO_BMS, PBO_CARD_ENSURE_COL, PBO_EREPORT,
+    PB_CALL_SCOPE_PARSE, PB_CALL_SCOPE_SPECS, PB_TAG_AGGREF as TAG_AGGREF,
+    PB_TAG_GROUPINGFUNC as TAG_GROUPINGFUNC, PBO_BMS, PBO_CARD_ENSURE_COL, PBO_EREPORT,
     PBO_EXPR_EXTRACT, PBO_FREG_OWN, PBO_PRED, PBO_SCOPE_MEMO_PG, PBO_SIFT_PLAN_CALL,
     PBQ_CATALOG_OIDS, PBQ_GUC_FLAGS, PBQ_GUC_SNAPSHOT, PBQ_LIMIT_VAL, PBQ_PLANNER_INFO,
     PBQ_PLANNER_REL, PBQ_PLANNER_RT, PBQ_QUERY_INFO, PBQ_QUERY_LISTS, PBQ_REL_INFO, PBQ_REL_META,
-    PBQ_RTE_INFO, PBQ_VAR_INFO, SiftPbLeafArgs, TAG_AGGREF, TAG_GROUPINGFUNC, bms_next_member,
-    list_len, list_nth, node_tag, pb_op, pb_q, pg_cat_str, pg_expr_walk, pg_lappend, pg_list_make3,
-    pg_mcxt_switch, pg_pstrdup, pg_pstrdup_c,
+    PBQ_RTE_INFO, PBQ_VAR_INFO, SiftPbLeafArgs, bms_next_member, list_len, list_nth, node_tag,
+    pb_op, pb_q, pg_cat_str, pg_expr_walk, pg_lappend, pg_list_make3, pg_mcxt_switch, pg_pstrdup,
+    pg_pstrdup_c,
 };
 use crate::plan::consts::{TAG_VAR, TAG_WINDOWFUNC};
 
@@ -43,11 +44,13 @@ const SCP_SCOPE_IN: c_int = 8;
 #[allow(unused_imports)]
 use crate::abi::consts::SIFT_SCOPE_MAX;
 use crate::plan::consts::{
-    RELKIND_PARTITIONED_TABLE, RELOPT_BASEREL, RELOPT_OTHER_MEMBER_REL, RTE_RELATION,
+    RELKIND_PARTITIONED_TABLE, RELOPT_BASEREL, RELOPT_OTHER_MEMBER_REL,
+    RTE_RELATION_WORD as RTE_RELATION,
 };
 
 /// C-ABI layout of `struct SiftFilterReg` (matches `plan_bridge.c`).
 #[repr(C)]
+#[derive(Debug)]
 pub struct CSiftFilterReg {
     pub own: *mut c_void,
     pub rs: *mut SiftRsFilterReg,
@@ -89,9 +92,8 @@ pub extern "C" fn sift_agg_cold_share(pages: f64) -> f64 {
 ///
 /// # Safety
 /// `in_ptr`, `startup_out`, and `total_out` must be valid pointers.
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_agg_estimate_cost(
+pub unsafe fn sift_agg_estimate_cost(
     in_ptr: *const SiftCostInputs,
     selectivity: f64,
     is_preagg: bool,
@@ -263,7 +265,6 @@ pub unsafe extern "C" fn sift_freg_add(
 ///
 /// # Safety
 /// `r` must be null or a valid `CSiftFilterReg`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_freg_count(r: *const CSiftFilterReg) -> c_int {
     // SAFETY: caller passes null or valid `r`.
     let Some(reg) = (unsafe { r.as_ref() }) else {
@@ -277,7 +278,6 @@ pub unsafe extern "C" fn sift_freg_count(r: *const CSiftFilterReg) -> c_int {
 ///
 /// # Safety
 /// `r` must be null or a valid `CSiftFilterReg`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_freg_truncate(r: *mut CSiftFilterReg, n: c_int) {
     // SAFETY: caller passes null or valid `r`.
     if let Some(reg) = unsafe { r.as_ref() } {

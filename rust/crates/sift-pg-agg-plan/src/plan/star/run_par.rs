@@ -64,7 +64,6 @@ pub unsafe fn sift_agg_star_flat_bytes(r: *const c_void) -> u64 {
 ///
 /// # Safety
 /// `r` must be valid and `dst` must have at least `sift_agg_star_flat_bytes(r)` writable bytes.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_star_flat_write(r: *const c_void, dst: *mut c_char) -> u64 {
     // SAFETY: `r` is valid.
     let v = unsafe { run_view(r) };

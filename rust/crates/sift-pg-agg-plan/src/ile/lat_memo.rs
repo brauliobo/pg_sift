@@ -31,8 +31,8 @@ use super::pg_leaf::{
     TAG_AGGREF, TAG_CUSTOM_PATH, TAG_NEST_PATH, TAG_PROJECTION_PATH, TAG_SUBLINK, TAG_WINFUNC,
 };
 
-const TAG_HASH_PATH: i32 = 74;
-const TAG_MERGE_PATH: i32 = 75;
+const LAT_MEMO_TAG_HASH_PATH: i32 = 74;
+const LAT_MEMO_TAG_MERGE_PATH: i32 = 75;
 
 /// C-ABI mirror of `SiftAggLatLevels` (`src/agg/lateral_memo.h`).
 #[repr(C)]
@@ -92,11 +92,7 @@ pub fn lat_levels_query(q: *mut c_void, r: &mut CSiftAggLatLevels) -> Result<(),
     Ok(())
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_lat_levels_walker(
-    n: *mut c_void,
-    r: *mut CSiftAggLatLevels,
-) -> bool {
+pub unsafe fn sift_agg_lat_levels_walker(n: *mut c_void, r: *mut CSiftAggLatLevels) -> bool {
     ile_pg_entry!(false, {
         // SAFETY: caller passes valid `r`.
         lat_levels_walk(n, unsafe { &mut *r })?;
@@ -110,8 +106,7 @@ pub fn lat_levels_of_impl(n: *mut c_void) -> Result<CSiftAggLatLevels, SiftError
     Ok(r)
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_lat_levels_of(n: *mut c_void) -> CSiftAggLatLevels {
+pub unsafe fn sift_agg_lat_levels_of(n: *mut c_void) -> CSiftAggLatLevels {
     ile_pg_entry!(CSiftAggLatLevels::default(), { lat_levels_of_impl(n) })
 }
 
@@ -152,11 +147,7 @@ pub fn lat_lift_columns_impl(
     Ok((res, ok))
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_lat_lift_columns(
-    n: *mut c_void,
-    l: *mut CSiftAggLatLift,
-) -> *mut c_void {
+pub unsafe fn sift_agg_lat_lift_columns(n: *mut c_void, l: *mut CSiftAggLatLift) -> *mut c_void {
     ile_pg_entry!(ptr::null_mut(), {
         // SAFETY: caller provides valid `l`.
         let lr = unsafe { &mut *l };
@@ -177,7 +168,7 @@ fn path_has_func_scan(p: *const c_void) -> Result<bool, SiftError> {
         return Ok(true);
     }
     match node_tag(p)? {
-        TAG_NEST_PATH | TAG_HASH_PATH | TAG_MERGE_PATH => {
+        TAG_NEST_PATH | LAT_MEMO_TAG_HASH_PATH | LAT_MEMO_TAG_MERGE_PATH => {
             Ok(path_has_func_scan(u64_ptr(pw[4]))? || path_has_func_scan(u64_ptr(pw[5]))?)
         }
         TAG_CUSTOM_PATH => {
@@ -379,6 +370,7 @@ fn fence_deferred_keys(keys: *mut c_void) -> Result<bool, SiftError> {
     Ok(true)
 }
 
+#[derive(Debug)]
 pub struct IleMemoBridge(pub PgAstBridge);
 impl_pg_ast_host_forward!(IleMemoBridge);
 
@@ -545,8 +537,7 @@ pub fn lateral_memo_find_dim_impl(
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_lateral_memo_find_dim(
+pub unsafe fn sift_agg_lateral_memo_find_dim(
     root: *mut c_void,
     dq: *const c_void,
     ix_oid: u32,
@@ -602,8 +593,7 @@ pub fn lateral_memo_put_dim_impl(
     })
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_lateral_memo_put_dim(
+pub unsafe fn sift_agg_lateral_memo_put_dim(
     root: *mut c_void,
     dq: *const c_void,
     ix_oid: u32,
@@ -660,8 +650,7 @@ pub fn lateral_memo_plan_keyed_impl(
     Ok(true)
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_lateral_memo_plan_keyed(
+pub unsafe fn sift_agg_lateral_memo_plan_keyed(
     root: *mut c_void,
     kq: *mut c_void,
     keys: *const c_void,

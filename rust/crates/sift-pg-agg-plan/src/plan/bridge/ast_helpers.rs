@@ -17,10 +17,12 @@ use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
 use crate::hooks::{sift_agg_pgexpr_item, sift_agg_preagg_has_elem_distinct};
 use crate::plan::abi::rewrite::{
     CAggPlan, QTW_DONT_COPY_QUERY, QTW_IGNORE_CTE_SUBQUERIES, QTW_IGNORE_JOINALIASES,
-    QTW_IGNORE_RANGE_TABLE, QTW_IGNORE_RT_SUBQUERIES, SAGG_J_LEFT_EQUI, SAGG_SRC_ELEM, SVD_PG_EXPR,
-    TAG_AGGREF, TAG_BOOL_EXPR, TAG_GROUPING_FUNC, TAG_NESTLOOP, TAG_PHV, TAG_QUERY, TAG_RELABEL,
-    TAG_RTR, TAG_SETOP, TAG_SUBLINK, TAG_SUBQUERY_SCAN, TAG_VAR, TYPECACHE_EQ_OPR,
-    TYPECACHE_HASH_PROC, TYPECACHE_LT_OPR,
+    QTW_IGNORE_RANGE_TABLE, QTW_IGNORE_RT_SUBQUERIES, REWRITE_TAG_AGGREF as TAG_AGGREF,
+    REWRITE_TAG_NESTLOOP as TAG_NESTLOOP, REWRITE_TAG_PHV as TAG_PHV,
+    REWRITE_TAG_QUERY as TAG_QUERY, REWRITE_TAG_RELABEL as TAG_RELABEL, REWRITE_TAG_RTR as TAG_RTR,
+    REWRITE_TAG_SUBLINK as TAG_SUBLINK, REWRITE_TAG_SUBQUERY_SCAN as TAG_SUBQUERY_SCAN,
+    REWRITE_TAG_VAR as TAG_VAR, SAGG_J_LEFT_EQUI, SAGG_SRC_ELEM, SVD_PG_EXPR, TAG_BOOL_EXPR,
+    TAG_GROUPING_FUNC, TAG_SETOP, TYPECACHE_EQ_OPR, TYPECACHE_HASH_PROC, TYPECACHE_LT_OPR,
 };
 use crate::plan::bridge::pg_ops::{
     bms_is_empty, bms_union, copy_object, expr_kids, expr_replace_kids, expr_type_mod_coll,
@@ -626,8 +628,7 @@ pub unsafe extern "C" fn sift_agg_plain_var(n: *const c_void) -> *const c_void {
     u2p(plain_var_impl(p2u(n)))
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_has_outer_vars(n: *mut c_void, allowed: c_int) -> bool {
+pub unsafe fn sift_agg_has_outer_vars(n: *mut c_void, allowed: c_int) -> bool {
     // SAFETY: zero live Drop locals across `run_pg`.
     unsafe { run_pg(false, || has_outer_vars_impl(p2u(n), allowed)) }
 }
@@ -691,8 +692,7 @@ pub unsafe extern "C" fn sift_agg_add_sort_clause(
     u2p(unsafe { run_pg(0u64, || add_sort_clause_impl(p2u(tle), p2u(tlist), need_lt)) })
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_stmt_walk(
+pub unsafe fn sift_agg_stmt_walk(
     stmt: *const c_void,
     visit: *mut c_void,
     arg: *mut c_void,
@@ -705,8 +705,7 @@ pub unsafe extern "C" fn sift_agg_stmt_walk(
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_stmt_has_node(
+pub unsafe fn sift_agg_stmt_has_node(
     stmt: *const c_void,
     pred: *mut c_void,
     arg: *const c_void,
@@ -719,8 +718,7 @@ pub unsafe extern "C" fn sift_agg_stmt_has_node(
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_query_is_simple_arm(
+pub unsafe fn sift_agg_query_is_simple_arm(
     q: *const c_void,
     expect_aggs: bool,
     allow_sublinks: bool,
@@ -728,9 +726,8 @@ pub unsafe extern "C" fn sift_agg_query_is_simple_arm(
     query_is_simple_arm_impl(p2u(q), expect_aggs, allow_sublinks)
 }
 
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_agg_collect_union_arms(
+pub unsafe fn sift_agg_collect_union_arms(
     sq: *const c_void,
     node: *const c_void,
     want_all: bool,
@@ -766,8 +763,7 @@ pub unsafe extern "C" fn sift_agg_collect_union_arms(
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_is_pg_count_agg(a: *const c_void) -> bool {
+pub unsafe fn sift_agg_is_pg_count_agg(a: *const c_void) -> bool {
     // SAFETY: zero live Drop locals across `run_pg`.
     unsafe { run_pg(false, || is_pg_count_agg_impl(p2u(a))) }
 }
@@ -823,19 +819,16 @@ pub unsafe extern "C" fn sift_agg_ptrs_to_list(ptrs: *const *const c_void, n: u3
     })
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_ungroup_expr(q: *mut c_void, n: *mut c_void) -> *mut c_void {
+pub unsafe fn sift_agg_ungroup_expr(q: *mut c_void, n: *mut c_void) -> *mut c_void {
     // SAFETY: zero live Drop locals across `run_pg`.
     u2p(unsafe { run_pg(p2u(n), || ungroup_expr_impl(p2u(q), p2u(n))) })
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_group_exprs(q: *const c_void) -> *mut *mut c_void {
+pub unsafe fn sift_agg_group_exprs(q: *const c_void) -> *mut *mut c_void {
     // SAFETY: zero live Drop locals across `run_pg`.
     u2p(unsafe { run_pg(0u64, || group_exprs_ptr(p2u(q))) })
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_add_nulling_relids(
     q: *mut c_void,
     target_rti: u32,
@@ -872,8 +865,7 @@ pub unsafe fn sift_agg_col_only_elem_slot0(
     unsafe { run_pg(false, || col_only_elem_slot0_impl(spec, c, reject_empty)) }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_mapped_distinct_cells(p: *const CAggPlan) -> bool {
+pub unsafe fn sift_agg_mapped_distinct_cells(p: *const CAggPlan) -> bool {
     // SAFETY: zero live Drop locals across `run_pg`.
     unsafe { run_pg(false, || mapped_distinct_cells_impl(p)) }
 }

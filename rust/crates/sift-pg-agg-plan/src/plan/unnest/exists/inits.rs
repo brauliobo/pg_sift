@@ -14,10 +14,13 @@ use crate::plan::unnest::exists::lookup::{
     op_strict, query_has_tablesample, subroot_of, try_rewrite_join,
 };
 use crate::plan::unnest::host::{
-    SiftUnPgReq, TAG_ALTSUBPLAN, TAG_FUNCEXPR, TAG_JOINEXPR, TAG_OPEXPR, TAG_PARAM, TAG_QUERY,
-    TAG_RELABELTYPE, TAG_RTR, TAG_SUBLINK, TAG_SUBPLAN, TAG_VAR, bms_equal, bms_make_singleton,
-    cb_finish, check_stack_and_interrupts, contain_volatile, get_commutator, lappend, list_concat,
-    list_len, list_make1, list_make2, list_member_int, list_nth, list_set_nth, make_ands_explicit,
+    SiftUnPgReq, TAG_ALTSUBPLAN, TAG_RELABELTYPE, UNNEST_TAG_FUNCEXPR as TAG_FUNCEXPR,
+    UNNEST_TAG_JOINEXPR as TAG_JOINEXPR, UNNEST_TAG_OPEXPR as TAG_OPEXPR,
+    UNNEST_TAG_PARAM as TAG_PARAM, UNNEST_TAG_QUERY as TAG_QUERY, UNNEST_TAG_RTR as TAG_RTR,
+    UNNEST_TAG_SUBLINK as TAG_SUBLINK, UNNEST_TAG_SUBPLAN as TAG_SUBPLAN,
+    UNNEST_TAG_VAR as TAG_VAR, bms_equal, bms_make_singleton, cb_finish,
+    check_stack_and_interrupts, contain_volatile, get_commutator, lappend, list_concat, list_len,
+    list_make1, list_make2, list_member_int, list_nth, list_set_nth, make_ands_explicit,
     make_ands_implicit, make_const, mutator_recurse, node_children, node_inspect, pg_copy,
     pull_var_clause, pull_varnos_of_level, text_bytes_equal,
 };
@@ -445,7 +448,6 @@ fn rewrite_query(q: *mut c_void, changed: &mut bool) -> Result<(), SiftError> {
 ///
 /// # Safety
 /// `q` must be a valid PG `Query` or null.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_exists_lookup_rewrite(q: *mut c_void) -> bool {
     pg_call_ret(false, || {
         if q.is_null() {
@@ -634,7 +636,6 @@ pub fn exists_inits_cost_inner(
 ///
 /// # Safety
 /// `root` and `ext` must be valid.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_exists_adopt_inits(root: *mut c_void, ext: *mut CSiftAggExt) {
     pg_call(|| {
         if ext.is_null() {

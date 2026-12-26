@@ -20,9 +20,12 @@ use crate::plan::unnest::exists::{
     collect_cands, exists_quals, sub_rel, test_node,
 };
 use crate::plan::unnest::host::{
-    SiftUnPgReq, TAG_AGGREF, TAG_CASEEXPR, TAG_CONST, TAG_FUNCEXPR, TAG_PHV, TAG_RESTRICTINFO,
-    TAG_SUBPLAN, TAG_SUBSCRIPTING, TAG_TARGETENTRY, TAG_VAR, bms_is_subset, lappend, list_copy,
-    list_len, list_make1, list_make3, list_nth, list_nth_cell_ptr_addr, list_nth_oid,
+    SiftUnPgReq, TAG_SUBSCRIPTING, UNNEST_TAG_AGGREF as TAG_AGGREF,
+    UNNEST_TAG_CASEEXPR as TAG_CASEEXPR, UNNEST_TAG_CONST as TAG_CONST,
+    UNNEST_TAG_FUNCEXPR as TAG_FUNCEXPR, UNNEST_TAG_PHV as TAG_PHV,
+    UNNEST_TAG_RESTRICTINFO as TAG_RESTRICTINFO, UNNEST_TAG_SUBPLAN as TAG_SUBPLAN,
+    UNNEST_TAG_TARGETENTRY as TAG_TARGETENTRY, UNNEST_TAG_VAR as TAG_VAR, bms_is_subset, lappend,
+    list_copy, list_len, list_make1, list_make3, list_nth, list_nth_cell_ptr_addr, list_nth_oid,
     make_bool_const, make_opclause, make_var, mcxt_alloc, node_children, node_inspect, pg_copy,
     pg_equal, pg_globals,
 };
@@ -420,7 +423,6 @@ pub unsafe fn unnest_test_info_inner(
 ///
 /// # Safety
 /// Pointers must be valid per `agg/unnest/exists.h`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_unnest_test_info(
     p: *const c_void,
     at: c_int,
@@ -505,7 +507,6 @@ pub unsafe fn unnest_tests_beside_inner(
 ///
 /// # Safety
 /// Pointers must be valid per `agg/unnest/exists.h`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_unnest_tests_beside(
     p: *mut c_void,
     own: *const CSiftAggElemRte,
@@ -537,7 +538,6 @@ unsafe fn test_flag(p: *const c_void, node: *const c_void) -> Result<c_int, Sift
 ///
 /// # Safety
 /// Pointers must be valid per `agg/plan/unnest.h`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_unnest_test_qual(
     p: *const c_void,
     conjunct: *const c_void,
@@ -575,7 +575,6 @@ pub unsafe extern "C" fn sift_agg_unnest_test_qual(
 ///
 /// # Safety
 /// Pointers must be valid per `agg/plan/unnest.h`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_unnest_test_vatt(p: *const c_void, e: *const c_void) -> c_int {
     pg_call_ret(0, || {
         let pv = agg_plan_view(p.cast_mut())?;
@@ -692,7 +691,6 @@ pub unsafe fn unnest_exists_cost_inner(p: *mut c_void) -> Result<f64, SiftError>
 ///
 /// # Safety
 /// `p` must be valid.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_unnest_exists_cost(p: *mut c_void) -> f64 {
     pg_call_ret(0.0, || {
         // SAFETY: `p` is valid.
@@ -744,7 +742,6 @@ pub unsafe fn unnest_tests_seed_inner(
 ///
 /// # Safety
 /// Pointers must be valid per `agg/unnest/exists.h`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_unnest_tests_seed(
     p: *mut c_void,
     extra: *mut c_void,
@@ -778,7 +775,6 @@ pub unsafe fn unnest_exists_seed_inner(
 ///
 /// # Safety
 /// `p` must be valid.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_unnest_exists_seed(p: *mut c_void, extra: *mut c_void) -> bool {
     pg_call_ret(false, || {
         // SAFETY: valid pointers.
@@ -803,7 +799,6 @@ pub unsafe fn unnest_exists_compile_inner(
 ///
 /// # Safety
 /// Pointers must be valid per `agg/unnest/exists.h`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_unnest_exists_compile(
     p: *mut c_void,
     extra: *mut c_void,
@@ -859,7 +854,6 @@ fn unnest_cand_hint_walk(n: *const c_void) -> Result<bool, SiftError> {
 ///
 /// # Safety
 /// Pointers must be valid per `agg/unnest/exists.h`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_unnest_exists_paths(
     root: *mut c_void,
     rel: *mut c_void,

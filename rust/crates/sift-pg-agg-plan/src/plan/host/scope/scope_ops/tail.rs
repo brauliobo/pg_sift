@@ -188,6 +188,6 @@ pub fn handle_part(op: u32, a: &mut SiftApArgs) -> Result<bool, SiftError> {
             }
             _ => Ok(false),
         },
-        _ => return super::tail2::handle_part(op, a),
+        _ => return super::params_and_results::handle_part(op, a),
     }
 }

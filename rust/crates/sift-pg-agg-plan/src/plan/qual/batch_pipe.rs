@@ -30,12 +30,14 @@ use crate::plan::qual::batch_keys::{
 
 use crate::plan::consts::{SIFT_VEC_ALIGN, SIFT_VEC_PAD};
 
+#[derive(Debug)]
 pub struct RustBqText {
     pub slot: c_int,
     pub clause_index: c_int,
     pub q_ptr: u64,
 }
 
+#[derive(Debug)]
 pub struct RustBqStep {
     pub vx_ptr: u64,
     pub pg: *mut RustPgQual,
@@ -43,6 +45,7 @@ pub struct RustBqStep {
     pub step_ptr: u64,
 }
 
+#[derive(Debug)]
 pub struct RustBq {
     pub vx_ptr: u64,
     pub has_vx: bool,
@@ -68,6 +71,7 @@ unsafe extern "C" fn drop_bq(p: *mut c_void) {
     }
 }
 
+#[derive(Debug)]
 pub struct S1QualPipeHost {
     pub cx: u64,
     pub bq: *mut RustBq,

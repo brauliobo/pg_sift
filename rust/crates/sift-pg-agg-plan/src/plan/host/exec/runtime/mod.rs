@@ -15,11 +15,12 @@ use sift_host::SiftError;
 
 use super::{p2u, u2p};
 use crate::plan::host::client::{
-    SiftApArgs, ap_op_raw, ap_q, fd_addr, fd_batch, fd_get, fd_set, mem_op, struct_size, tfn,
+    SiftApArgs, ap_op_raw, fd_addr, fd_batch, fd_get, fd_set, mem_op, struct_size, tfn,
 };
 use crate::plan::host::fields::*;
 
 #[repr(C)]
+#[derive(Debug)]
 pub struct ScopeShow {
     a: *const c_void,
     b: *const c_void,

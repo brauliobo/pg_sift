@@ -12,8 +12,8 @@ use sift_planner::plan_rewrites::dispatch_entry;
 
 use crate::ile::unique_key::sift_agg_unique_key_under;
 use crate::plan::abi::rewrite::{
-    CSiftAggKey, RELKIND_PARTITIONED_TABLE, RELKIND_RELATION, TAG_AGGREF, TAG_OP_EXPR, TAG_QUERY,
-    TAG_VAR, TYPECACHE_EQ_OPR,
+    CSiftAggKey, RELKIND_PARTITIONED_TABLE, RELKIND_RELATION, REWRITE_TAG_AGGREF as TAG_AGGREF,
+    REWRITE_TAG_QUERY as TAG_QUERY, REWRITE_TAG_VAR as TAG_VAR, TAG_OP_EXPR, TYPECACHE_EQ_OPR,
 };
 use crate::plan::bridge::ast_helpers::{add_sort_clause_impl, group_exprs_ptr, ungroup_expr_impl};
 use crate::plan::bridge::pg_ops::{
@@ -617,7 +617,6 @@ fn lp_ext_dispatch(
     Ok(out)
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_left_join_partials(q: *mut c_void) -> bool {
     if q.is_null() {
         return false;

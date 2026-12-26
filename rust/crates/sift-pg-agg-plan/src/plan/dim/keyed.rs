@@ -40,7 +40,7 @@ use crate::plan::node::{
 };
 
 const KEYED_PROBE_SHARD_CAP: u32 = 512;
-const SIFT_ADMIT_DENY: u32 = 2;
+use crate::plan::consts::SIFT_ADMIT_DENY_ID as SIFT_ADMIT_DENY;
 
 pub struct RsKeyedDim {
     pub t: SiftDimTry,
@@ -389,7 +389,7 @@ pub fn dk_host(op: u32, a: &mut CDkArgs) -> Result<(), SiftError> {
                 a.u64_c = expr_epoch();
                 a.pkey.generation = type_epoch();
                 a.flag_b = dimcache_readable(&k.t, &k.shm_stamp)?;
-                a.flag_c = (unsafe { sift_shm_mem_pressure(0) } as u32) == SIFT_ADMIT_DENY;
+                a.flag_c = (sift_shm_mem_pressure(0) as u32) == SIFT_ADMIT_DENY;
             }
         }
         14 => {

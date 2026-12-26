@@ -780,11 +780,7 @@ pub fn sip_add_key_col_impl(inp: *mut SiftAggInputC, v: *const c_void) -> Result
     Ok(ile_op(410, &[sub, ptr_u64(inp), ptr_u64(v)])? as i64 as c_int)
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_sip_add_key_col(
-    inp: *mut SiftAggInputC,
-    v: *const c_void,
-) -> c_int {
+pub unsafe fn sift_agg_sip_add_key_col(inp: *mut SiftAggInputC, v: *const c_void) -> c_int {
     ile_pg_entry!(-1, { sip_add_key_col_impl(inp, v) })
 }
 
@@ -826,8 +822,7 @@ pub fn sip_covered_impl(
     Ok(true)
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_sip_covered(
+pub unsafe fn sift_agg_sip_covered(
     inp: *mut SiftAggInputC,
     relid: u32,
     heapoid: u32,

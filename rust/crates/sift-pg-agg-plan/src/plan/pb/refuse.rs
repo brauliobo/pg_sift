@@ -69,6 +69,7 @@ struct SavedArms {
     deferred: Vec<TrialRefusal>,
 }
 
+#[derive(Debug)]
 pub struct RefuseState {
     pub notice: bool,
     count: bool,
@@ -207,7 +208,6 @@ pub extern "C" fn sift_agg_arms_noted() -> bool {
 }
 
 /// Direct C-ABI replacement for `sift_agg_refuse_enter_level`.
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_agg_refuse_enter_level(level: c_int) -> c_int {
     REFUSE.with(|r| {
         let mut st = r.borrow_mut();
@@ -218,7 +218,6 @@ pub extern "C" fn sift_agg_refuse_enter_level(level: c_int) -> c_int {
 }
 
 /// Direct C-ABI replacement for `sift_agg_refuse_leave_level`.
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_agg_refuse_leave_level(prev: c_int) {
     REFUSE.with(|r| {
         r.borrow_mut().cur_query_level = if prev > 0 { prev } else { 1 };

@@ -25,7 +25,6 @@ use crate::plan::node::scan::{agg_parallel, st_snap};
 
 /* ---- Public & CustomExec callbacks ---- */
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn exec_agg_bind_params(st: *mut c_void) {
     rs_void(|| exec_bind_params_run(st));
 }

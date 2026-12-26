@@ -31,11 +31,10 @@ use super::pg_leaf::{
 };
 use crate::abi::consts::{SAGG_SRC_ATTR, SIFT_AGG_BQ_RELID, SIFT_AGG_SCALE_DATUM};
 
-const SIFT_AGG_PGX_INTS: i32 = 5;
+use crate::plan::consts::SIFT_AGG_PGX_INTS_INT as SIFT_AGG_PGX_INTS;
 
 /* ---- 2. SiftAggSpec & SiftAggExt pack / unpack / source remap ---- */
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_ext_new() -> *mut CSiftAggExt {
     ile_pg_entry!(ptr::null_mut(), { ext_new_impl() })
 }
@@ -221,7 +220,6 @@ fn ext_unpack(l: *const c_void) -> Result<*mut CSiftAggExt, SiftError> {
     Ok(xp)
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_spec_pack(s: *const CSiftAggSpec) -> *mut c_void {
     ile_pg_entry!(ptr::null_mut(), { spec_pack_impl(s) })
 }
@@ -722,7 +720,6 @@ pub unsafe extern "C" fn sift_agg_spec_of_source(
     })
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_spec_renames(spec: *const CSiftAggSpec) -> bool {
     ile_pg_entry!(false, {
         // SAFETY: caller provides valid `spec`.
@@ -798,7 +795,6 @@ fn col_pos(plan: *const c_void, varno: u32, attno: i16) -> Result<i16, SiftError
     })
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_ext_resolve(x: *mut CSiftAggExt, custom_plans: *const c_void) {
     ile_pg_entry!((), {
         // SAFETY: caller provides valid `x`.

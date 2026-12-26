@@ -7,8 +7,6 @@ use sift_host::SiftError;
 
 use crate::plan::node::driver::CExecArgs;
 use sift_pg_agg_abi::CSiftAggScanArm;
-use sift_pg_agg_abi::agg::CSiftAggSpec;
-use sift_pg_agg_abi::group::CSiftAggGroup;
 
 use crate::plan::group::node::{sift_agg_group_finish, sift_agg_group_new_within};
 use crate::plan::node::scan::st_snap;

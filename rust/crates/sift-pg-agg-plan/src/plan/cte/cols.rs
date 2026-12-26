@@ -341,6 +341,7 @@ fn commit_derive_col(
     Ok(true)
 }
 
+#[derive(Debug)]
 pub struct ColsHost {
     pub col_out: u64,
 }

@@ -21,7 +21,7 @@ use sift_abi::ffi::CSiftExtent;
 use sift_pg_base::abi::engine::CSiftSegEntry;
 
 const MAX_MOPS_KINDS: usize = 4;
-pub const SIFT_JOB_PROMOTE: c_int = 1;
+pub use sift_pg_bm25::pg_b::maint::SIFT_JOB_PROMOTE;
 pub const SIFT_JOB_MERGE: c_int = 2;
 const SIFT_JOB_REWRITE: c_int = 3;
 use crate::abi::consts::SIFT_GOAL_ANY;
@@ -425,8 +425,7 @@ pub unsafe extern "C" fn sift_rs_mops_make_room(
         let snap = unsafe { read_dir_snap_info(index)? };
         let mut made = false;
         if !snap.in_bo {
-            // SAFETY: reads timestamp and step lock mode.
-            let start = unsafe { sift_maint_host_now_us() };
+            let start = sift_maint_host_now_us();
             // SAFETY: reads `ops->step_lock`.
             let mode = unsafe { sift_maint_host_step_lock_mode(ops) };
             let mut got = false;
@@ -585,8 +584,7 @@ pub unsafe extern "C" fn sift_rs_mops_rewrite_ex(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
-        // SAFETY: reads timestamp and step lock mode.
-        let start = unsafe { sift_maint_host_now_us() };
+        let start = sift_maint_host_now_us();
         // SAFETY: reads `ops->step_lock`.
         let mode = unsafe { sift_maint_host_step_lock_mode(ops) };
         let mut got = false;

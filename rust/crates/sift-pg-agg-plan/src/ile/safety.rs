@@ -33,10 +33,10 @@ const TYPTYPE_RANGE: u64 = b'r' as u64;
 use crate::abi::consts::RLS_ENABLED;
 const RLS_NONE: u64 = 0;
 
-const F_AVG_FLOAT4: u32 = 2104;
-const F_AVG_FLOAT8: u32 = 2105;
-const F_SUM_FLOAT8: u32 = 2111;
-const F_SUM_NUMERIC: u32 = 2114;
+use crate::plan::consts::F_AVG_FLOAT4;
+use crate::plan::consts::F_AVG_FLOAT8;
+use crate::plan::consts::F_SUM_FLOAT8_OID as F_SUM_FLOAT8;
+use crate::plan::consts::F_SUM_NUMERIC;
 const F_AVG_NUMERIC: u32 = 2103;
 const F_JSON_AGG: u32 = 3175;
 const F_JSON_AGG_STRICT: u32 = 6276;
@@ -93,8 +93,7 @@ pub fn cast_raises_impl(c: *const c_void) -> Result<bool, SiftError> {
     Ok(res_t != TEXTOID || !builtin_scalar(expr_type(u64_ptr(w[0]))?)?)
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn agg_cast_raises(c: *const c_void) -> bool {
+pub unsafe fn agg_cast_raises(c: *const c_void) -> bool {
     ile_pg_entry!(true, { cast_raises_impl(c) })
 }
 
@@ -154,7 +153,6 @@ pub fn query_sorts_raise_impl(q: *const c_void) -> Result<bool, SiftError> {
         || set_op_sorts_raise(sop)?)
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn agg_query_sorts_raise(q: *const c_void) -> bool {
     ile_pg_entry!(true, { query_sorts_raise_impl(q) })
 }
@@ -213,7 +211,6 @@ pub unsafe extern "C" fn agg_aggref_raises(a: *const c_void) -> bool {
     ile_pg_entry!(true, { aggref_raises_impl(a) })
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn agg_aggref_trans_raises(a: *const c_void) -> bool {
     ile_pg_entry!(true, {
         let fnoid = pg_op(16, ptr_u64(a), 0, 0)? as u32;
@@ -242,8 +239,7 @@ pub fn winfunc_raises_impl(w: *const c_void) -> Result<bool, SiftError> {
     Ok(agg_fn_raises(fid))
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn agg_winfunc_raises(w: *const c_void) -> bool {
+pub unsafe fn agg_winfunc_raises(w: *const c_void) -> bool {
     ile_pg_entry!(true, { winfunc_raises_impl(w) })
 }
 
@@ -281,7 +277,6 @@ pub fn rte_has_rls_impl(
     Ok(invoker_too && owner != 0 && ile_op(117, &[0, rw[1], 0])? == RLS_ENABLED as u64)
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn agg_query_rte_has_rls(q: *const c_void, rte: *const c_void) -> bool {
     ile_pg_entry!(true, { rte_has_rls_impl(q, rte, false) })
 }
@@ -350,7 +345,6 @@ pub unsafe extern "C" fn agg_query_has_rls(root: *mut c_void) -> bool {
     ile_pg_entry!(true, { query_has_rls_root_impl(root) })
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn agg_query_reads_rls(q: *const c_void) -> bool {
     ile_pg_entry!(true, { query_has_rls(&IleSafetyHost, ptr_u64(q)) })
 }
@@ -389,7 +383,6 @@ pub unsafe extern "C" fn agg_planned_qual_may_raise(root: *mut c_void, n: *mut c
     })
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn agg_planned_rinfos_may_raise(
     root: *mut c_void,
     rinfos: *const c_void,

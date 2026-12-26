@@ -10,7 +10,10 @@ use sift_cost::plan_tail::run_plan_tail_entry;
 use sift_host::SiftError;
 use sift_planner::plan_rewrites::dispatch_entry;
 
-use crate::plan::abi::rewrite::{ANYOID, TAG_AGGREF, TAG_QUERY, TAG_RTE, TAG_VAR};
+use crate::plan::abi::rewrite::{
+    ANYOID, REWRITE_TAG_AGGREF as TAG_AGGREF, REWRITE_TAG_QUERY as TAG_QUERY,
+    REWRITE_TAG_RTE as TAG_RTE, REWRITE_TAG_VAR as TAG_VAR,
+};
 use crate::plan::bridge::ast_helpers::{
     collect_union_arms_impl, group_exprs_ptr, is_pg_count_agg_impl, query_is_simple_arm_impl,
     tree_any, ungroup_expr_impl,
@@ -376,8 +379,7 @@ fn up_ext_dispatch(
     Ok(out)
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_cte_drop_restated_at(
+pub unsafe fn sift_agg_cte_drop_restated_at(
     sl: *mut c_void,
     ctes: *mut c_void,
     level: c_int,
@@ -398,13 +400,11 @@ pub unsafe extern "C" fn sift_agg_cte_drop_restated_at(
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_cte_drop_restated(sl: *mut c_void, ctes: *mut c_void) -> bool {
     // SAFETY: delegates to `sift_agg_cte_drop_restated_at`.
     unsafe { sift_agg_cte_drop_restated_at(sl, ctes, 2) }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_cte_lineage_rewrite(q: *mut c_void) -> bool {
     // SAFETY: zero live Drop locals across `run_pg`.
     unsafe {
@@ -417,7 +417,6 @@ pub unsafe extern "C" fn sift_agg_cte_lineage_rewrite(q: *mut c_void) -> bool {
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_union_partials(q: *mut c_void) -> bool {
     if q.is_null() || (node_get(1, p2u(q), 0)[0] & 1) == 0 {
         return false;

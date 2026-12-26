@@ -182,8 +182,7 @@ unsafe fn ask_persist_inner(index: *mut c_void) {
 ///
 /// # Safety
 /// `index` must be a valid `Relation`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_quar_is_spilled(index: *mut c_void) -> bool {
+pub unsafe fn sift_quar_is_spilled(index: *mut c_void) -> bool {
     // SAFETY: fetches shared quarantine table pointer.
     let q = unsafe { sift_quar_table() };
     if q.is_null() {
@@ -214,8 +213,7 @@ pub unsafe extern "C" fn sift_quar_reap(q: *mut c_void, gone: *const CQuarEntry,
 ///
 /// # Safety
 /// `q` may be null or a valid `QuarShm`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_quar_publish(q: *mut c_void) {
+pub unsafe fn sift_quar_publish(q: *mut c_void) {
     if q.is_null() || !sift_rs_quar_unpublished_get() {
         return;
     }
@@ -230,8 +228,7 @@ pub unsafe extern "C" fn sift_quar_publish(q: *mut c_void) {
 /// Direct C export: `sift_damage_prepare`.
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_damage_prepare() {
-    // SAFETY: checks `sift_on_corruption` and publishes pending local entries.
-    if unsafe { sift_quar_host_on_corruption() } == 1 {
+    if sift_quar_host_on_corruption() == 1 {
         // SAFETY: publishes to shared quarantine table.
         unsafe { sift_quar_publish(sift_quar_table()) };
     }

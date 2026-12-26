@@ -17,6 +17,7 @@ use crate::plan::host::client::{
 use crate::plan::host::fields::*;
 
 #[repr(C)]
+#[derive(Debug)]
 pub struct SiftWinFrameSpec {
     range: bool,
     rows_frame: bool,
@@ -25,6 +26,7 @@ pub struct SiftWinFrameSpec {
 }
 
 #[repr(C)]
+#[derive(Debug)]
 pub struct SiftScopeMembers {
     n: u32,
     member: *mut u64,
@@ -37,7 +39,7 @@ use crate::hooks::zone_offset_at;
 use crate::plan::node::datum::sift_agg_numeric_from_words;
 use crate::plan::qual::exports::sift_agg_qual_scankeys;
 use crate::plan::s1::exports::sift_agg_clause_make;
-use crate::plan::star::host::ext::sift_agg_star_set_key_filters;
+use crate::plan::star::host::key_filters::sift_agg_star_set_key_filters;
 use crate::plan::star::run_exports::sift_agg_star_attr_pushes;
 
 use crate::hooks::sift_agg_scaled_numeric_export as sift_agg_scaled_numeric;
@@ -94,6 +96,7 @@ unsafe extern "C" {
 }
 
 #[repr(C)]
+#[derive(Debug)]
 pub struct SiftAggJsonValue {
     text: *const c_void,
     tlen: u32,
@@ -101,6 +104,7 @@ pub struct SiftAggJsonValue {
 }
 
 #[repr(C)]
+#[derive(Debug)]
 pub struct SiftNumAvg {
     ok: bool,
     neg: bool,
@@ -155,7 +159,7 @@ pub fn jb_exc_text(pl: *mut c_void, ln: u64) -> Result<*mut c_void, SiftError> {
 }
 
 #[repr(C)]
-#[derive(Copy, Clone)]
+#[derive(Copy, Clone, Debug)]
 pub struct SiftStarPush {
     kind: u32,
     keys: *const i64,

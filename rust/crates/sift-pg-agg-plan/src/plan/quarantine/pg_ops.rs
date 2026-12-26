@@ -28,14 +28,13 @@ use crate::plan::quarantine::orch::{
     sift_rs_quar_mark_unflaggable_locked, sift_rs_quar_orch_mark_persisted, sift_rs_quar_orch_skip,
 };
 use crate::plan::quarantine::pg_entry::{
-    CFlagForget, CFlagMemo, GetCurrentTimestamp, IsParallelWorker, IsTransactionState,
-    IsUnderPostmaster, LocalExecuteInvalidationMessage, MyDatabaseId, ON_CORRUPTION_OPTS,
-    QUAR_XACT_HOOKED, RecoveryInProgress, RelationClose, RelationIdGetRelation,
-    SIFT_META_QUARANTINED, flags_lru_ptr, quar_host_lock, quar_host_unlock, rel_fields,
-    sift_on_corruption, sift_quar_is_sift_index, sift_quar_local, sift_quar_table, sift_result_row,
-    unpack_sql_state,
+    CFlagForget, CFlagMemo, GetCurrentTimestamp, IsTransactionState, IsUnderPostmaster,
+    LocalExecuteInvalidationMessage, MyDatabaseId, ON_CORRUPTION_OPTS, QUAR_XACT_HOOKED,
+    RecoveryInProgress, RelationClose, RelationIdGetRelation, SIFT_META_QUARANTINED, flags_lru_ptr,
+    is_parallel_worker, quar_host_lock, quar_host_unlock, rel_fields, sift_on_corruption,
+    sift_quar_is_sift_index, sift_quar_local, sift_quar_table, unpack_sql_state,
 };
-use crate::plan::quarantine::sql::{sift_rs_quar_active_audit, sift_rs_quar_collect_and_reap};
+use crate::plan::quarantine::sql::sift_rs_quar_collect_and_reap;
 use sift_pg_agg_abi::sys_common::ERRCODE_OBJECT_NOT_IN_PREREQ;
 use sift_pg_agg_abi::sys_crt_entry_pg_ops::{
     ERRCODE_FEATURE_NOT_SUPP, ERRCODE_SERIALIZATION_FAIL, SiftCorePgReq,
@@ -44,8 +43,7 @@ use sift_pg_base::abi::consts::{PG_ERROR, PG_LOG, PG_WARNING};
 use sift_pg_base::pg::frame::pg_rs_call;
 use sift_pg_core::sys::runtime::quarantine::{C_QUAR_REASON_LEN, CQuarEntry, CQuarKey};
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_quar_meta_flagged(index: *mut c_void) -> bool {
+pub unsafe fn sift_quar_meta_flagged(index: *mut c_void) -> bool {
     let mut flagged = false;
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
@@ -164,7 +162,7 @@ unsafe fn flag_index_core(index: *mut c_void, err: *mut SiftErrBuf) -> SiftStatu
             code = ent.sqlerrcode;
             let n = ent.reason.len().min(reason.len() - 1);
             for i in 0..n {
-                reason[i] = ent.reason[i] as u8;
+                reason[i] = ent.reason[i];
                 if reason[i] == 0 {
                     break;
                 }
@@ -337,8 +335,7 @@ pub unsafe fn quar_host_pstrdup_try(
     SiftStatus::Ok
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_quarantine_define_gucs() {
+pub unsafe fn sift_quarantine_define_gucs() {
     unsafe {
         guc_enum(
             c"sift.on_corruption",
@@ -430,13 +427,13 @@ pub unsafe fn test_quarantine_active_rs(fcinfo: *mut c_void) -> u64 {
         let mut v = unsafe { crate::plan::quarantine::orch::shm_view_zero() };
         unsafe {
             quar_host_lock(q, false, &mut v);
-            sift_rs_quar_active_audit(&v, MyDatabaseId, &mut here, &mut matches);
+            super::sql::sift_rs_quar_active_audit(&v, MyDatabaseId, &mut here, &mut matches);
             quar_host_unlock(q);
         }
     }
     let mut vals = [here as u32 as u64, u64::from(matches)];
     let mut nulls = [false; 2];
-    unsafe { sift_result_row(fcinfo, vals.as_mut_ptr(), nulls.as_mut_ptr()) }
+    unsafe { super::pg_entry::sift_result_row(fcinfo, vals.as_mut_ptr(), nulls.as_mut_ptr()) }
 }
 
 pub unsafe fn quarantine_main_rs(main_arg: u64) {
@@ -585,7 +582,7 @@ pub unsafe extern "C" fn sift_damage_report(index: *mut c_void) -> c_int {
                 }
                 if !unsafe { RecoveryInProgress() }
                     && unsafe { IsUnderPostmaster }
-                    && !unsafe { IsParallelWorker() }
+                    && !unsafe { is_parallel_worker() }
                     && !rf.b[0]
                     && unsafe {
                         sift_rs_quar_enqueue_ask(rf.u32s[3], &rec.file, sift_worker_subject(rel))
@@ -608,7 +605,6 @@ pub unsafe extern "C" fn sift_damage_caught(e: *const c_void) -> bool {
     sift_rs_quar_consume_damage(sqlerrcode)
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_quarantine_require(index: *mut c_void, what: *const c_char) {
     if unsafe { sift_index_quarantined(index) } {
         let rf = unsafe { rel_fields(index) };

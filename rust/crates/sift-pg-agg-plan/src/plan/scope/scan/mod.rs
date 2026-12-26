@@ -36,21 +36,19 @@ use sift_pg_agg_abi::acc::{CSiftAggCall, CSiftAggSpec};
 use sift_pg_agg_abi::agg::CSiftAggScanStats;
 use sift_pg_agg_abi::vector::{CSiftBatchSel, CSiftVec};
 
-const C_COLLATION_OID: u64 = 950;
 use crate::abi::consts::SIFT_AGG_SCALE_DATUM;
+use crate::plan::consts::C_COLLATION_OID_WORD as C_COLLATION_OID;
 use crate::plan::consts::SCOPE_TOPK_MAX_KEYS;
 const SIFT_AGG_FSUM_COUNT_MASK: u64 = (1u64 << 48) - 1;
 
-/// C-ABI mirror of `SiftScopeMembers` (`src/core/store/ops.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSiftScopeMembers {
-    pub n: u32,
-    pub member: *mut u64,
-    pub nkeys: *mut u32,
-}
+pub use sift_pg_f2_storage::host::CSiftScopeMembers;
+const EMPTY_MEMBERS: CSiftScopeMembers = CSiftScopeMembers {
+    n: 0,
+    member: ptr::null_mut(),
+    nkeys: ptr::null_mut(),
+};
 
-#[derive(Copy, Clone)]
+#[derive(Copy, Clone, Debug)]
 pub struct ScopeScanSource {
     spec: *mut CScopeSpec,
     scan_spec: *mut CSiftAggSpec,
@@ -86,7 +84,7 @@ impl Default for ScopeScanSource {
             rtkeys: ptr::null_mut(),
             nrt: 0,
             router: 0,
-            members: CSiftScopeMembers::default(),
+            members: EMPTY_MEMBERS,
             parts: 0.0,
             pairs: 0,
             open: 0.0,
@@ -97,6 +95,7 @@ impl Default for ScopeScanSource {
     }
 }
 
+#[derive(Debug)]
 pub struct ScopeScanRt {
     sources: Vec<ScopeScanSource>,
     nsources: usize,

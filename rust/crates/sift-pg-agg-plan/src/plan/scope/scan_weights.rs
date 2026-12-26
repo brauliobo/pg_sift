@@ -17,7 +17,7 @@ use sift_pg_agg_abi::acc::CAggAcc;
 use sift_pg_agg_abi::acc::{CSiftAggCall, CSiftAggSpec};
 use sift_pg_agg_abi::vector::CSiftBatchSel;
 
-const VEC_LEN: usize = 2048;
+use sift_vec::VEC_LEN;
 
 type SiftAggBatchFn =
     unsafe extern "C" fn(*mut c_void, *const CSiftBatchSel, *const *mut c_void, *const *mut c_void);

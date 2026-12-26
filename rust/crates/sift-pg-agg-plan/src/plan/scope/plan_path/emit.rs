@@ -118,7 +118,6 @@ pub extern "C" fn sift_agg_scope_restore_skip_preagg(prev_skip_out: *const c_voi
 ///
 /// # Safety
 /// `out` must be a valid PG `RelOptInfo*`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_scope_out_has_summary_path(out: *const c_void) -> bool {
     unsafe {
         scope_pg_call(false, || {
@@ -146,7 +145,6 @@ pub unsafe extern "C" fn sift_agg_scope_out_has_summary_path(out: *const c_void)
 ///
 /// # Safety
 /// `out` and `prev_skip_out` must be valid pointers.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_scope_detach_summary_paths(
     out: *mut c_void,
     prev_skip_out: *mut *const c_void,
@@ -165,7 +163,6 @@ pub unsafe extern "C" fn sift_agg_scope_detach_summary_paths(
 ///
 /// # Safety
 /// All pointers must be valid.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_scope_reattach_summary_paths(
     root: *mut c_void,
     out: *mut c_void,

@@ -2,10 +2,10 @@
 #![allow(dead_code)]
 
 #[cfg(feature = "host-pg")]
-pub mod ext;
+pub mod descriptors;
 
 pub use crate::plan::cte::leaf::{FD_ALIAS_COLNAMES, FD_PLAN_EXTPARAM, FD_PLAN_QUAL};
-pub use crate::plan::host::fields::ext::*;
+pub use crate::plan::host::fields::descriptors::*;
 
 pub const FD_QUERY_QUERYID: u16 = 0;
 pub const FD_QUERY_COMMANDTYPE: u16 = 1;

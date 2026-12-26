@@ -44,7 +44,7 @@ const GSEL_SPARSE_SEL: u32 = 2;
 use crate::abi::consts::INT4ARRAYOID;
 #[allow(unused_imports)]
 use crate::abi::consts::INT8ARRAYOID;
-const SELF_ITEM_POINTER_ATTNO: i32 = -1;
+use crate::plan::consts::SELF_ITEM_POINTER_ATTNO_INT as SELF_ITEM_POINTER_ATTNO;
 
 fn setup_columns(sh: u64, ptr: *mut RustHybState) -> Result<(), SiftError> {
     // SAFETY: short-lived read.
@@ -393,13 +393,13 @@ fn or_sink_scan(sh: u64, b_ptr: u64) -> Result<(), SiftError> {
                 vb[r >> 6] |= 1u64 << (r & 63);
             }
         }
-        if !b.vm_trusted.is_null()
+        if let Some(trusted) = b.vm_trusted
             && s1_exec_6(
                 50,
                 [
                     0,
                     3,
-                    b.vm_trusted as usize as u64,
+                    trusted as usize as u64,
                     b.vm_arg as usize as u64,
                     0,
                     0,

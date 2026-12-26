@@ -14,17 +14,17 @@ use super::refuse::{arms_restore_rs, arms_save_rs};
 use super::rules_cte::cte_rewrite_rs;
 use super::{
     PB_CALL_CTE_PLAN_PLAIN_IN, PB_CALL_CTE_PLAN_QUERY, PB_CALL_CTE_PREPARE_VARIANT,
-    PB_CALL_CTE_RESOLVE_VALUES, PB_CALL_CTE_RUNS_AGG_SCAN, PBO_CTE_PG, PBO_EXPR_EXTRACT,
-    PBQ_MISC_NODE_INFO, PBQ_NODE_SET_PTR, PBQ_PLAN_INFO, PBQ_PSTMT_INFO, PBQ_QUERY_INFO,
-    PBQ_QUERY_LISTS, PBQ_RTE_INFO, PBQ_SET_GLOBAL_BOOL, SiftPbLeafArgs, TAG_FROMEXPR, TAG_JOINEXPR,
-    list_len, list_nth, node_tag, pb_op, pb_q, pg_copy_object, pg_list_op, pg_mcxt_delete,
-    pg_mcxt_switch,
+    PB_CALL_CTE_RESOLVE_VALUES, PB_CALL_CTE_RUNS_AGG_SCAN, PB_TAG_FROMEXPR as TAG_FROMEXPR,
+    PB_TAG_JOINEXPR as TAG_JOINEXPR, PBO_CTE_PG, PBO_EXPR_EXTRACT, PBQ_MISC_NODE_INFO,
+    PBQ_NODE_SET_PTR, PBQ_PLAN_INFO, PBQ_PSTMT_INFO, PBQ_QUERY_INFO, PBQ_QUERY_LISTS, PBQ_RTE_INFO,
+    PBQ_SET_GLOBAL_BOOL, SiftPbLeafArgs, list_len, list_nth, node_tag, pb_op, pb_q, pg_copy_object,
+    pg_list_op, pg_mcxt_delete, pg_mcxt_switch,
 };
 
-use crate::plan::consts::{JOIN_INNER, JOIN_LEFT, RTE_CTE, RTE_SUBQUERY};
+use crate::plan::consts::{JOIN_INNER, JOIN_LEFT, RTE_CTE, RTE_SUBQUERY_WORD as RTE_SUBQUERY};
 const JOIN_RIGHT: u64 = 3;
 
-#[derive(Copy, Clone, Default)]
+#[derive(Copy, Clone, Default, Debug)]
 pub struct CteTrial {
     pub cx: *mut c_void,
     pub stmt: *mut c_void,
@@ -35,7 +35,7 @@ pub struct CteTrial {
     pub has_par_append: bool,
 }
 
-#[derive(Copy, Clone, Default)]
+#[derive(Copy, Clone, Default, Debug)]
 pub struct PlannerParams {
     pub parse: *mut c_void,
     pub query_string: *const c_void,

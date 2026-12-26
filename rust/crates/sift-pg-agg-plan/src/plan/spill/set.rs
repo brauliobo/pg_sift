@@ -27,7 +27,7 @@ use sift_pg_core::st_try;
 pub const SIFT_SPILL_PARTS: usize = SPILL_PARTS_MAX;
 pub const SIFT_SPILL_MAX_DEPTH: usize = SPILL_DEPTH_MAX;
 pub use sift_abi::pg::BLCKSZ;
-pub const SIFT_HT_MIN_SLOTS: u32 = 64;
+pub use sift_pg_agg_exec::consts::SIFT_HT_MIN_SLOTS;
 
 pub type SiftRecPutFn = unsafe extern "C" fn(*mut c_void, u64, *const u8, u32);
 pub type BsortCmpFn =
@@ -387,6 +387,7 @@ pub struct RsGroupSpill {
 }
 
 #[repr(C)]
+#[derive(Debug)]
 pub struct PutArg {
     pub ss: *mut SpillSet,
     pub open_files: *mut u32,
@@ -573,7 +574,6 @@ pub unsafe fn gspill_flush_inner(sp: *mut c_void, err: *mut SiftErrBuf) -> SiftS
 ///
 /// # Safety
 /// `sp` must be a valid `RsGroupSpill` pointer.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_gspill_nparts(sp: *const c_void) -> u32 {
     // SAFETY: `sp` is valid.
     unsafe { (*sp.cast::<RsGroupSpill>()).top.nparts }

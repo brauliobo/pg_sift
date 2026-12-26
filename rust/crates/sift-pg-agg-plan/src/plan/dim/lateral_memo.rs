@@ -39,8 +39,7 @@ pub extern "C" fn sift_rs_lat_memo_gone(glob: *mut c_void) {
 
 /// Direct export of `sift_agg_lateral_memo_note_dim_plan` (testing build).
 #[cfg(feature = "testing")]
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_agg_lateral_memo_note_dim_plan() {
+pub fn sift_agg_lateral_memo_note_dim_plan() {
     LAT_MEMO.with(|m| m.borrow_mut().note_dim_plan());
 }
 

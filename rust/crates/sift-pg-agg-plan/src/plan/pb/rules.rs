@@ -19,19 +19,21 @@ use sift_planner::path_cost_at_k;
 use super::misc_plan::is_agg_path_rs;
 use super::refuse::{arm_cost_note_rs, arms_noted};
 use super::{
-    PBO_EXPR_EXTRACT, PBO_MEM, PBO_SIFT_PLAN_CALL, PBQ_AGG_CALL_INFO, PBQ_AGGPLAN_INFO,
-    PBQ_AGGREF_INFO, PBQ_CONST_INFO, PBQ_GUC_FLAGS, PBQ_MEM_CONTEXT_INFO, PBQ_OP_FUNC_INFO,
-    PBQ_PATH_EXTRA, PBQ_PATH_INFO, PBQ_PLANNER_INFO, PBQ_PLANNER_RT, PBQ_REL_INFO,
-    PBQ_RESTRICT_INFO, PBQ_RTE_INFO, PBQ_SGC_INFO, PBQ_SPEC_INFO, PBQ_SPEC_WRITE, PBQ_TLE_INFO,
-    PBQ_VAR_INFO, SiftPbLeafArgs, TAG_CUSTOM_PATH, TAG_GATHER_MERGE_PATH, TAG_GATHER_PATH,
-    TAG_PROJ_PATH, bms_membership, list_len, list_nth, list_nth_oid, node_tag, pb_op, pb_q,
-    pg_cat_oid, pg_cat_str, pg_lappend, pg_pred,
+    PB_TAG_CUSTOM_PATH as TAG_CUSTOM_PATH, PB_TAG_GATHER_MERGE_PATH as TAG_GATHER_MERGE_PATH,
+    PB_TAG_PROJ_PATH as TAG_PROJ_PATH, PBO_EXPR_EXTRACT, PBO_MEM, PBO_SIFT_PLAN_CALL,
+    PBQ_AGG_CALL_INFO, PBQ_AGGPLAN_INFO, PBQ_AGGREF_INFO, PBQ_CONST_INFO, PBQ_GUC_FLAGS,
+    PBQ_MEM_CONTEXT_INFO, PBQ_OP_FUNC_INFO, PBQ_PATH_EXTRA, PBQ_PATH_INFO, PBQ_PLANNER_INFO,
+    PBQ_PLANNER_RT, PBQ_REL_INFO, PBQ_RESTRICT_INFO, PBQ_RTE_INFO, PBQ_SGC_INFO, PBQ_SPEC_INFO,
+    PBQ_SPEC_WRITE, PBQ_TLE_INFO, PBQ_VAR_INFO, SiftPbLeafArgs, TAG_GATHER_PATH, bms_membership,
+    list_len, list_nth, list_nth_oid, node_tag, pb_op, pb_q, pg_cat_oid, pg_cat_str, pg_lappend,
+    pg_pred,
 };
 use crate::plan::consts::{TAG_CONST, TAG_OPEXPR, TAG_VAR};
 
 use crate::plan::consts::{
-    AGGKIND_NORMAL, BMS_SINGLETON, F_FLOAT8MUL, F_INT2EQ, F_INT4EQ, F_INT8EQ, F_SUM_FLOAT4,
-    F_SUM_FLOAT8, PG_CATALOG_NAMESPACE, RELOPT_BASEREL, SELF_ITEM_POINTER_ATTNO,
+    AGGKIND_NORMAL, BMS_SINGLETON, F_FLOAT8MUL, F_INT2EQ_WORD as F_INT2EQ,
+    F_INT4EQ_WORD as F_INT4EQ, F_INT8EQ_WORD as F_INT8EQ, F_SUM_FLOAT4, F_SUM_FLOAT8,
+    PG_CATALOG_NAMESPACE, RELOPT_BASEREL, SELF_ITEM_POINTER_ATTNO,
 };
 const SIFT_AGG_TID_END: u64 = 1u64 << 48;
 #[allow(unused_imports)]
@@ -97,8 +99,7 @@ pub fn path_is_agg_rs(mut p: *const c_void) -> bool {
 }
 
 /// Direct C-ABI replacement for `sift_agg_path_is_agg`.
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_agg_path_is_agg(p: *const c_void) -> bool {
+pub fn sift_agg_path_is_agg(p: *const c_void) -> bool {
     path_is_agg_rs(p)
 }
 

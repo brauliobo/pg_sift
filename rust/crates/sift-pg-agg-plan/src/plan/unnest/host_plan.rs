@@ -11,7 +11,7 @@ use crate::plan::abi::unnest::{
 use crate::plan::cost::model::SiftCardStatsView;
 use crate::plan::host::unnest::plan_exec::{exec_op, plan_op};
 use crate::plan::unnest::host::{
-    SiftUnPgReq, TAG_LIST, list_len, list_nth, mcxt_pfree, node_inspect,
+    SiftUnPgReq, UNNEST_TAG_LIST as TAG_LIST, list_len, list_nth, mcxt_pfree, node_inspect,
 };
 use sift_pg_agg_abi::agg::{
     CSiftAggExt, CSiftAggPipe, CSiftAggPipeGate, CSiftAggSpec, CSiftAggXDim,
@@ -23,7 +23,7 @@ use sift_pg_agg_abi::plan_star::CSiftStarDim;
 use sift_pg_agg_abi::vector::{CSiftBatchSel, CSiftVec};
 
 /// Unpacked pointers to `AggPlan` fields from `plan_op(1)`.
-#[derive(Copy, Clone)]
+#[derive(Copy, Clone, Debug)]
 pub struct AggPlanView {
     pub root: *mut *mut c_void,
     pub rel: *mut *mut c_void,

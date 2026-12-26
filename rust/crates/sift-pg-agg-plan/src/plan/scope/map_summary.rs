@@ -13,7 +13,7 @@ use crate::ffi_guard;
 use crate::guard::opt_slice;
 use crate::plan::abi::scope::{CScopePlan, SCOPE_LAYOUT_MEAS};
 use crate::plan::common::write_opt;
-use crate::plan::scope::dim_compose::ext::{expr_hashable_det, pext_append_map_meas};
+use crate::plan::scope::dim_compose::dimension_groups::{expr_hashable_det, pext_append_map_meas};
 use crate::plan::scope::lookup_map::map_each::{
     const_lists_equal, fn_rel_path, map_eval_slot_row, map_inspect_bin_node, map_key_safe,
     map_prepare_cands, map_slot_passes_quals,
@@ -259,7 +259,6 @@ fn eval_map_bin_filter_rec(
 ///
 /// # Safety
 /// `p`, `n`, and `mask` must be valid pointers.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_scope_map_bin_filter(
     p: *const CScopePlan,
     n: *const c_void,

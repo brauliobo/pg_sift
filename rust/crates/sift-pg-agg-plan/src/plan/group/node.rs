@@ -37,9 +37,9 @@ use crate::plan::spill::ht_pg::{
     gspill_free_res, gspill_iter_begin_res, gspill_iter_end_res, gspill_iter_next_res,
 };
 
-const SIFT_HT_NO_EXT: u32 = u32::MAX;
-const SIFT_AMEM_GROUP: u32 = 0;
-const SIFT_AMEM_DIST: u32 = 1;
+use crate::plan::consts::SIFT_AMEM_DIST_ID as SIFT_AMEM_DIST;
+use crate::plan::consts::SIFT_AMEM_GROUP_ID as SIFT_AMEM_GROUP;
+use sift_pg_agg_exec::abi::vec::SIFT_HT_NO_EXT;
 
 /// `SiftRadixShape.merge` callback invoked from C (`agg_exec_pg_core_a.c`).
 #[unsafe(no_mangle)]
@@ -625,7 +625,6 @@ unsafe fn sift_agg_genkeys_spec_ref(gk: *const RsAggGenKeys) -> *const CSiftAggS
 
 /* ---- 15 SiftAggGroup public C-ABI entrypoints ---- */
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn fold_row(
     g: *mut CSiftAggGroup,
     a: *const CSiftAggCall,
@@ -637,12 +636,10 @@ pub unsafe extern "C" fn fold_row(
     rs_void(|| unsafe { group_fold_row_run(g, a, acc, v, v2, r) });
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn group_append_key_str(g: *mut CSiftAggGroup, p: *const c_char, len: u32) {
+pub unsafe fn group_append_key_str(g: *mut CSiftAggGroup, p: *const c_char, len: u32) {
     rs_void(|| unsafe { group_append_key_str_run(g, p, len) });
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn group_grouped_slots(
     g: *mut CSiftAggGroup,
     set: *mut CAggSet,
@@ -652,8 +649,7 @@ pub unsafe extern "C" fn group_grouped_slots(
     rs_out(|| unsafe { group_grouped_slots_run(g, set, n, keyvec) })
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn group_update_set(
+pub unsafe fn group_update_set(
     g: *mut CSiftAggGroup,
     only: c_int,
     bs: *const CSiftBatchSel,
@@ -673,7 +669,6 @@ pub unsafe extern "C" fn sift_agg_group_update(
     rs_void(|| unsafe { group_update_set_run(g, -1, bs, keyvec, argvec) });
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn group_merge_acc(
     g: *mut CSiftAggGroup,
     a: *const CSiftAggCall,
@@ -683,12 +678,10 @@ pub unsafe extern "C" fn group_merge_acc(
     rs_void(|| unsafe { group_merge_acc_run(g, a, d, s) });
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn group_presize_set(g: *mut CSiftAggGroup, set: *mut CAggSet) {
     rs_void(|| unsafe { group_presize_set_run(g, set) });
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_group_scan_sink(
     g: *mut CSiftAggGroup,
     put: SiftAggDistPutFn,
@@ -706,7 +699,6 @@ pub unsafe extern "C" fn sift_agg_group_new(
     rs_out(|| unsafe { group_new_run(spec, cx, desc, 0, true) })
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_group_new_within(
     spec: *const CSiftAggSpec,
     cx: *mut c_void,
@@ -721,7 +713,6 @@ pub unsafe extern "C" fn sift_agg_group_finish(g: *mut CSiftAggGroup) {
     rs_void(|| unsafe { group_finish_run(g) });
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_group_may_overflow(g: *const CSiftAggGroup) -> bool {
     rs_out(|| unsafe { group_may_overflow_run(g) })
 }

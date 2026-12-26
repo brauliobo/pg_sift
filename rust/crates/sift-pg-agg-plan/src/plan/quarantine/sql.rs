@@ -282,8 +282,7 @@ pub unsafe fn sift_rs_quar_collect_and_reap(
                 }
             }
             let mut reaped = false;
-            // SAFETY: checks if inside write transaction.
-            let has_xid = unsafe { sift_quar_host_has_top_xid() };
+            let has_xid = sift_quar_host_has_top_xid();
             if !gone.is_empty() && !has_xid {
                 // SAFETY: reaps stale entries from `q` and local table.
                 unsafe { sift_quar_reap(q, gone.as_ptr(), gone.len() as c_int) };
@@ -304,8 +303,7 @@ pub unsafe fn sift_rs_quar_collect_and_reap(
         } else {
             0
         };
-        // SAFETY: checks if backend has top XID.
-        let has_xid = unsafe { sift_quar_host_has_top_xid() };
+        let has_xid = sift_quar_host_has_top_xid();
         if should_retry_rows_after_reap(!q.is_null(), reaped, has_xid, overflowed) {
             // SAFETY: re-publishes overflowed entries.
             unsafe { sift_quar_publish(q) };

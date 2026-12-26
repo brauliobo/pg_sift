@@ -21,15 +21,14 @@ use sift_plan_ir::pg_ast::{PgAstRead, PgPtr};
 
 use crate::ile::unique_key::sift_agg_unique_key;
 use crate::plan::abi::rewrite::{
-    CSiftAggKey, QTW_DONT_COPY_QUERY, QTW_IGNORE_CTE_SUBQUERIES, RELKIND_RELATION, TAG_AGGREF,
-    TAG_CONST, TAG_OP_EXPR, TAG_QUERY, TAG_SUBLINK, TAG_VAR, TYPECACHE_BTREE_OPFAMILY,
-    TYPECACHE_EQ_OPR, TYPECACHE_LT_OPR,
+    CSiftAggKey, QTW_DONT_COPY_QUERY, QTW_IGNORE_CTE_SUBQUERIES, RELKIND_RELATION,
+    REWRITE_TAG_AGGREF as TAG_AGGREF, REWRITE_TAG_CONST as TAG_CONST,
+    REWRITE_TAG_QUERY as TAG_QUERY, REWRITE_TAG_SUBLINK as TAG_SUBLINK, REWRITE_TAG_VAR as TAG_VAR,
+    TAG_OP_EXPR, TYPECACHE_BTREE_OPFAMILY, TYPECACHE_EQ_OPR, TYPECACHE_LT_OPR,
 };
 use crate::plan::bridge::ast_helpers::{
     add_nulling_relids_impl, add_sort_clause_impl, coll_det, group_exprs_ptr, ungroup_expr_impl,
 };
-use crate::ile::keys_src::sift_agg_rel_scannable;
-use crate::ile::safety_pred::agg_node_may_raise;
 use crate::plan::bridge::pg_ops::{
     bms_copy, bms_is_subset, bms_make_singleton, copy_object, expr_kids, expr_replace_kids,
     expr_type_mod_coll, lappend, list_concat_copy, list_copy, list_len, list_make1, list_make2,
@@ -826,8 +825,7 @@ pub fn run_split_ties_fn(s: u64) -> Result<(bool, u64, u64), SiftError> {
     })
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_key_equality(
+pub unsafe fn sift_agg_key_equality(
     c: *mut c_void,
     in_v: *mut *mut c_void,
     out_v: *mut *mut c_void,
@@ -855,8 +853,7 @@ pub unsafe extern "C" fn sift_agg_one_table(s: *const c_void) -> bool {
     unsafe { run_pg(false, || run_one_table_fn(p2u(s))) }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_split_ties(
+pub unsafe fn sift_agg_split_ties(
     s: *const c_void,
     eqs: *mut *mut c_void,
     rest: *mut *mut c_void,
@@ -876,7 +873,6 @@ pub unsafe extern "C" fn sift_agg_split_ties(
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_flat_decorrelate(q: *mut c_void) -> bool {
     // SAFETY: zero live Drop locals across `run_pg`.
     unsafe {

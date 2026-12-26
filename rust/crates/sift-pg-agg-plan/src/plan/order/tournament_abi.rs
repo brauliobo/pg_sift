@@ -18,7 +18,6 @@ use crate::plan::order::tournament::{
 };
 
 /// Checks if a tournament for `rows` fits `budget` (`sift_tourn_fits`).
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_tourn_fits(rows: u64, budget: u64) -> bool {
     tournament_bytes(rows) <= budget
 }

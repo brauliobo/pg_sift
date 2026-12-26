@@ -16,11 +16,12 @@ use super::{
     list_len, list_nth, list_nth_int, pb_op, pg_pred, pg_pstrdup,
 };
 
+use crate::plan::consts::RELKIND_MATVIEW_WORD as RELKIND_MATVIEW;
+use crate::plan::consts::RELKIND_RELATION_WORD as RELKIND_RELATION;
 use crate::plan::consts::{
-    JOIN_SEMI, RELKIND_FOREIGN_TABLE, RELKIND_VIEW, RTE_RELATION, RTE_SUBQUERY,
+    JOIN_SEMI, RELKIND_FOREIGN_TABLE, RELKIND_VIEW, RTE_RELATION_WORD as RTE_RELATION,
+    RTE_SUBQUERY_WORD as RTE_SUBQUERY,
 };
-const RELKIND_RELATION: u64 = b'r' as u64;
-const RELKIND_MATVIEW: u64 = b'm' as u64;
 
 pub fn scope_compile_member_rollup_rs(
     p: *mut c_void,

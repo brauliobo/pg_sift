@@ -1,9 +1,9 @@
 //! `PBO_SIFT_PLAN_CALL` (1012) and `PBO_RANGE_PG` (1025) over `ap_host`.
 
 #[cfg(feature = "host-pg")]
-pub mod range;
+pub mod index_paths;
 #[cfg(feature = "host-pg")]
-pub mod sift_b;
+pub mod range;
 
 use crate::plan::host::inlines::{host_op, pack, read_fields, scalar_op, unary_ast};
 use core::ffi::c_void;
@@ -580,7 +580,7 @@ pub fn op_sift_call(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                 &[a.u[1], u64::from(a.u[2] != 0)],
             )?)
         }
-        _ => return sift_b::op_sift_call_part(a),
+        _ => return index_paths::op_sift_call_part(a),
     }
     Ok(())
 }

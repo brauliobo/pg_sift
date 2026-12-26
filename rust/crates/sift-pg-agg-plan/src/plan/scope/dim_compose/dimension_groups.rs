@@ -93,7 +93,6 @@ pub fn expr_hashable_det(g: u64) -> Result<bool, SiftError> {
 ///
 /// # Safety
 /// `g` must be a valid PG `Node*`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_scope_expr_hashable_det(g: *const c_void) -> bool {
     unsafe { scope_pg_call(false, || expr_hashable_det(p2u(g))) }
 }

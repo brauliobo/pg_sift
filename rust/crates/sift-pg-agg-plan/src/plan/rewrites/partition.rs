@@ -18,7 +18,8 @@ use crate::ile::host_spec::sift_agg_spec_renames;
 use crate::ile::keys_src::{sift_agg_plan_bind, sift_agg_rel_sources_alloc};
 use crate::ile::safety::agg_rte_has_rls;
 use crate::plan::abi::rewrite::{
-    CAggPlan, RELKIND_PARTITIONED_TABLE, RELKIND_RELATION, TAG_VAR, agg_kind_distinct,
+    CAggPlan, RELKIND_PARTITIONED_TABLE, RELKIND_RELATION, REWRITE_TAG_VAR as TAG_VAR,
+    agg_kind_distinct,
 };
 use crate::plan::bridge::pg_ops::{
     copy_object, expr_kids, expr_replace_kids, list_len, list_make2, list_nth, list_to_vec, palloc,
@@ -665,7 +666,6 @@ pub unsafe extern "C" fn sift_agg_top_attno_of(
     unsafe { run_pg(0, || top_attno_of_impl(p2u(root), p2u(leaf), top, attno)) }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_leaf_attno_of(
     root: *mut c_void,
     leaf: *const c_void,
@@ -689,7 +689,6 @@ pub unsafe extern "C" fn sift_agg_leaf_attno_of(
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_index_as_parent(
     root: *mut c_void,
     leaf: *const c_void,
@@ -704,7 +703,6 @@ pub unsafe extern "C" fn sift_agg_index_as_parent(
     })
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_table_attnos(
     root: *mut c_void,
     leaf: *const c_void,
@@ -718,22 +716,16 @@ pub unsafe extern "C" fn sift_agg_table_attnos(
     })
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_live_leaves(
-    root: *mut c_void,
-    parent: *const c_void,
-) -> *mut c_void {
+pub unsafe fn sift_agg_live_leaves(root: *mut c_void, parent: *const c_void) -> *mut c_void {
     // SAFETY: zero live Drop locals across `run_pg`.
     u2p(unsafe { run_pg(0u64, || run_part_rw(20, None, &[p2u(root), p2u(parent)])) })
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_partitioned_rel_ok(root: *mut c_void, rel: *mut c_void) -> bool {
     // SAFETY: zero live Drop locals across `run_pg`.
     unsafe { run_pg(false, || partitioned_rel_ok_impl(p2u(root), p2u(rel))) }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_join_fact_ok(root: *mut c_void, fact: *mut c_void) -> bool {
     // SAFETY: zero live Drop locals across `run_pg`.
     unsafe {
@@ -806,8 +798,7 @@ pub unsafe extern "C" fn sift_agg_fact_paths(
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_add_rows_partition_paths(
+pub unsafe fn sift_agg_add_rows_partition_paths(
     root: *mut c_void,
     input_rel: *mut c_void,
     output_rel: *mut c_void,

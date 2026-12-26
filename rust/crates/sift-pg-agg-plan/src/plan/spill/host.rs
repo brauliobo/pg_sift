@@ -5,7 +5,7 @@ use core::ffi::c_void;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
-pub const SIFT_SPILL_MIN_PARTS: u32 = 16;
+pub use sift_pg_agg_exec::consts::SIFT_SPILL_MIN_PARTS;
 pub use sift_pg_agg_exec::shared::plan_spill_host::SIFT_SPILL_MAX_PARTS;
 
 pub use crate::plan::bridge::shells::{

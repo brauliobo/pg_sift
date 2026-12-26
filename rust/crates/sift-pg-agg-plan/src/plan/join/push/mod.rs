@@ -18,9 +18,9 @@ use sift_host::SiftError;
 use crate::plan::abi::star::{SAGG_J_INNER_EQUI, SAGG_J_SEMI_EQUI};
 use crate::plan::consts::INDEX_VAR;
 use crate::plan::join::pg_leaf::{
-    CSiftAggKey, ExprCbHeader, FIRST_NORMAL_OID, bms_is_member, bms_members, bms_num_members, jpg,
-    jpg_in, jpg4, list_len, list_make_ptrs, list_member_oid, list_nth, p_u64, pc_u64, pg_call,
-    pg_copy_object, pg_cost_gucs, pg_expr_type, pg_node_tag, pg_var_info, u64_p, u64_pm,
+    CSiftAggKey, ExprCbHeader, bms_is_member, bms_members, bms_num_members, jpg, jpg_in, jpg4,
+    list_len, list_make_ptrs, list_member_oid, list_nth, p_u64, pc_u64, pg_call, pg_copy_object,
+    pg_cost_gucs, pg_expr_type, pg_node_tag, pg_var_info, u64_p, u64_pm,
 };
 use crate::plan::scope::route_cache::CSiftAggScopeRoute;
 use sift_pg_agg_abi::agg::CSiftAggSpec;
@@ -28,10 +28,10 @@ use sift_pg_agg_abi::agg::CSiftAggSpec;
 #[allow(unused_imports)]
 use crate::abi::consts::BTEQUAL_STRATEGY;
 use crate::plan::consts::BTREE_AM_OID;
-const FIRST_NORMAL_OBJECT_ID: u32 = FIRST_NORMAL_OID;
-const OID_TIMESTAMPTZ: u64 = 1184;
-const RELOPT_BASEREL: u32 = 0;
-const RELOPT_JOINREL: u32 = 1;
+use crate::plan::consts::FIRST_NORMAL_OBJECT_ID;
+use crate::plan::consts::OID_TIMESTAMPTZ_WORD as OID_TIMESTAMPTZ;
+use crate::plan::consts::RELOPT_BASEREL_ID as RELOPT_BASEREL;
+use crate::plan::consts::RELOPT_JOINREL_ID as RELOPT_JOINREL;
 const JOIN_SEMI_CODE: u32 = 4;
 
 struct PushJoin {
@@ -735,7 +735,6 @@ fn fact_rinfos_may_raise(root: u64, rinfos: u64) -> Result<bool, SiftError> {
     Ok(false)
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_agg_join_push_paths(
     root: *mut c_void,
     input_rel: *mut c_void,

@@ -22,8 +22,7 @@ unsafe fn pb_call(op: u32, a: &mut SiftPbLeafArgs) {
     };
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_card_estimate(s: *mut c_void, q: *mut c_void, o: *mut c_void) {
+pub unsafe fn sift_card_estimate(s: *mut c_void, q: *mut c_void, o: *mut c_void) {
     let mut _args = SiftPbLeafArgs::default();
     _args.p[0] = s;
     _args.p[1] = q;
@@ -39,7 +38,6 @@ pub unsafe extern "C" fn sift_freg_create(cx: *mut c_void) -> *mut c_void {
     _args.p[0]
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_plan_query_ok(r: *mut c_void, o: *mut c_void) -> bool {
     let mut _args = SiftPbLeafArgs::default();
     _args.p[0] = r;
@@ -48,7 +46,6 @@ pub unsafe extern "C" fn sift_agg_plan_query_ok(r: *mut c_void, o: *mut c_void) 
     _args.u[0] != 0
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_plan_fact_ok(r: *mut c_void, l: *mut c_void) -> bool {
     let mut _args = SiftPbLeafArgs::default();
     _args.p[0] = r;
@@ -141,7 +138,6 @@ pub unsafe extern "C" fn agg_explain_take() -> *mut c_void {
     _args.p[0]
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_refuse(
     ar: *mut c_void,
     w: u32,
@@ -190,7 +186,6 @@ pub unsafe extern "C" fn sift_agg_arm_candidate_refused(
     unsafe { pb_call(206, &mut _args) };
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_arm_priced_spill(
     ar: *mut c_void,
     rw: f64,
@@ -209,7 +204,6 @@ pub unsafe extern "C" fn sift_agg_arm_priced_spill(
     unsafe { pb_call(207, &mut _args) };
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_arm_priced(ar: *mut c_void, sc: f64, nm: f64) {
     let mut _args = SiftPbLeafArgs::default();
     _args.p[0] = ar;
@@ -226,7 +220,6 @@ pub unsafe extern "C" fn sift_agg_arm_used(lv: c_int, ar: *mut c_void) {
     unsafe { pb_call(209, &mut _args) };
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_arm_refused_by(ar: *mut c_void, w: u32, dt: *mut c_void) {
     let mut _args = SiftPbLeafArgs::default();
     _args.p[0] = ar;
@@ -235,7 +228,6 @@ pub unsafe extern "C" fn sift_agg_arm_refused_by(ar: *mut c_void, w: u32, dt: *m
     unsafe { pb_call(210, &mut _args) };
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_arm_refused_rows(
     ar: *mut c_void,
     w: u32,
@@ -289,8 +281,7 @@ pub unsafe extern "C" fn sift_agg_arms_restore(
     unsafe { pb_call(215, &mut _args) };
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_refuse_init() {
+pub unsafe fn sift_agg_refuse_init() {
     let mut _args = SiftPbLeafArgs::default();
     unsafe { pb_call(218, &mut _args) };
 }
@@ -302,7 +293,6 @@ pub unsafe extern "C" fn sift_agg_note_preagg_used(oid: u32) {
     unsafe { pb_call(219, &mut _args) };
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_slice_cuts(e: *mut c_void, h: *mut c_void) -> *mut c_void {
     let mut _args = SiftPbLeafArgs::default();
     _args.p[0] = e;
@@ -311,7 +301,6 @@ pub unsafe extern "C" fn sift_agg_slice_cuts(e: *mut c_void, h: *mut c_void) -> 
     _args.p[0]
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_cut_find(c: *mut c_void, a: *mut c_void) -> *mut c_void {
     let mut _args = SiftPbLeafArgs::default();
     _args.p[0] = c;
@@ -328,7 +317,6 @@ pub unsafe extern "C" fn sift_agg_cut_desc(b: *mut c_void, a: *mut c_void) {
     unsafe { pb_call(302, &mut _args) };
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_hybrid_par_shape_ok(
     r: *mut c_void,
     l: *mut c_void,
@@ -344,7 +332,6 @@ pub unsafe extern "C" fn sift_hybrid_par_shape_ok(
     _args.u[0] != 0
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_hybrid_par_can_parallel(
     r: *mut c_void,
     l: *mut c_void,
@@ -369,7 +356,6 @@ pub unsafe extern "C" fn sift_hybrid_par_can_parallel(
     _args.u[0] != 0
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_hybrid_par_add_partial(
     r: *mut c_void,
     l: *mut c_void,
@@ -437,7 +423,6 @@ pub unsafe extern "C" fn sift_scope_memo_register(reg: *mut c_void, k: *mut c_vo
     unsafe { pb_call(310, &mut _args) };
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_make_date_pli(b: *mut c_void, s: *mut c_void) -> *mut c_void {
     let mut _args = SiftPbLeafArgs::default();
     _args.p[0] = b;
@@ -446,7 +431,6 @@ pub unsafe extern "C" fn sift_agg_make_date_pli(b: *mut c_void, s: *mut c_void) 
     _args.p[0]
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_union_day_shifts(
     e: *mut c_void,
     n: c_int,
@@ -480,8 +464,7 @@ pub unsafe extern "C" fn sift_agg_place_date_shift_key(
     _args.u[0] != 0
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_cte_window_subquery_props(
+pub unsafe fn sift_cte_window_subquery_props(
     q: *mut c_void,
     f: *mut c_void,
     st: *mut c_void,
@@ -504,7 +487,6 @@ pub unsafe extern "C" fn sift_cte_window_subquery_props(
     _args.u[0] != 0
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_note_normal(l: *mut c_void) {
     let mut _args = SiftPbLeafArgs::default();
     _args.p[0] = l;
@@ -520,7 +502,6 @@ pub unsafe extern "C" fn sift_agg_normal_cost(l: *mut c_void, k: f64) -> f64 {
     _args.d[0]
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_arm_plan_note(ar: *mut c_void, p: *mut c_void, sc: f64, jr: f64) {
     let mut _args = SiftPbLeafArgs::default();
     _args.p[0] = ar;
@@ -530,7 +511,6 @@ pub unsafe extern "C" fn sift_agg_arm_plan_note(ar: *mut c_void, p: *mut c_void,
     unsafe { pb_call(402, &mut _args) };
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_tid_qual(p: *mut c_void, ri: *mut c_void) -> bool {
     let mut _args = SiftPbLeafArgs::default();
     _args.p[0] = p;
@@ -539,7 +519,6 @@ pub unsafe extern "C" fn sift_agg_tid_qual(p: *mut c_void, ri: *mut c_void) -> b
     _args.u[0] != 0
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_float_factor_sum(a: *mut c_void) -> bool {
     let mut _args = SiftPbLeafArgs::default();
     _args.p[0] = a;
@@ -556,7 +535,6 @@ pub unsafe extern "C" fn sift_agg_agg_kind(a: *mut c_void, k: *mut c_void) -> bo
     _args.u[0] != 0
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_agg_kind_with_constant(a: *mut c_void, g: *mut c_void) -> bool {
     let mut _args = SiftPbLeafArgs::default();
     _args.p[0] = a;
@@ -565,7 +543,6 @@ pub unsafe extern "C" fn sift_agg_agg_kind_with_constant(a: *mut c_void, g: *mut
     _args.u[0] != 0
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_kind_takes(k: u32, t: u32) -> bool {
     let mut _args = SiftPbLeafArgs::default();
     _args.u[0] = u64::from(k);
@@ -574,7 +551,6 @@ pub unsafe extern "C" fn sift_agg_kind_takes(k: u32, t: u32) -> bool {
     _args.u[0] != 0
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_kind_takes_col(a: *mut c_void, c: bool) -> bool {
     let mut _args = SiftPbLeafArgs::default();
     _args.p[0] = a;
@@ -583,7 +559,6 @@ pub unsafe extern "C" fn sift_agg_kind_takes_col(a: *mut c_void, c: bool) -> boo
     _args.u[0] != 0
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_const_keys_as_written(p: *mut c_void) -> bool {
     let mut _args = SiftPbLeafArgs::default();
     _args.p[0] = p;
@@ -591,7 +566,6 @@ pub unsafe extern "C" fn sift_agg_const_keys_as_written(p: *mut c_void) -> bool 
     _args.u[0] != 0
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_const_grouping_ok(p: *mut c_void, g: *mut c_void) -> bool {
     let mut _args = SiftPbLeafArgs::default();
     _args.p[0] = p;
@@ -600,7 +574,6 @@ pub unsafe extern "C" fn sift_agg_const_grouping_ok(p: *mut c_void, g: *mut c_vo
     _args.u[0] != 0
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_const_key_groupings(p: *mut c_void, o: *mut c_void) -> bool {
     let mut _args = SiftPbLeafArgs::default();
     _args.p[0] = p;
@@ -609,7 +582,6 @@ pub unsafe extern "C" fn sift_agg_const_key_groupings(p: *mut c_void, o: *mut c_
     _args.u[0] != 0
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_const_keys_output(
     r: *mut c_void,
     t: *mut c_void,
@@ -625,8 +597,7 @@ pub unsafe extern "C" fn sift_agg_const_keys_output(
     _args.p[0]
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_pt_list_dispatch(a: u64, b: u64, c: u64, d: c_int, o: *mut c_void) {
+pub unsafe fn sift_pt_list_dispatch(a: u64, b: u64, c: u64, d: c_int, o: *mut c_void) {
     let mut _args = SiftPbLeafArgs::default();
     _args.p[0] = o;
     _args.u[0] = a;
@@ -636,7 +607,6 @@ pub unsafe extern "C" fn sift_pt_list_dispatch(a: u64, b: u64, c: u64, d: c_int,
     unsafe { pb_call(413, &mut _args) };
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_shared_flatten_join_vars(
     n: *mut c_void,
     rt: *mut c_void,
@@ -707,7 +677,6 @@ pub unsafe extern "C" fn sift_agg_card_groups(
     _args.d[0]
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_rel_paths(
     r: *mut c_void,
     l: *mut c_void,
@@ -722,7 +691,6 @@ pub unsafe extern "C" fn sift_agg_rel_paths(
     unsafe { pb_call(504, &mut _args) };
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_group_spill_cost(
     s: *mut c_void,
     g: f64,
@@ -738,7 +706,6 @@ pub unsafe extern "C" fn sift_agg_group_spill_cost(
     _args.d[0]
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_lookup_keys_guess(
     r: *mut c_void,
     l: *mut c_void,

@@ -26,10 +26,10 @@ use super::pg_leaf::{
 };
 use super::safety::{agg_node_alone, node_may_raise_impl, outer_refs_node_impl};
 
-const TAG_RTE: i32 = 25;
-const TAG_ROW_CMP: i32 = 26;
-const TAG_MINMAX: i32 = 27;
-const TAG_NULLIF: i32 = 29;
+const LAT_KEYS_TAG_RTE: i32 = 25;
+const LAT_KEYS_TAG_ROW_CMP: i32 = 26;
+const LAT_KEYS_TAG_MINMAX: i32 = 27;
+const LAT_KEYS_TAG_NULLIF: i32 = 29;
 const TAG_FIELD_SELECT: i32 = 52;
 
 fn same_col(a: *const c_void, b: *const c_void) -> Result<bool, SiftError> {
@@ -322,15 +322,15 @@ pub fn classify_expr_kind(n: *const c_void) -> Result<u64, SiftError> {
         TAG_COERCE_VIA_IO => 9,
         TAG_CASE_EXPR => 10,
         TAG_COALESCE => 11,
-        TAG_MINMAX => 12,
-        TAG_ROW_CMP => 13,
+        LAT_KEYS_TAG_MINMAX => 12,
+        LAT_KEYS_TAG_ROW_CMP => 13,
         TAG_JSON_EXPR => 14,
         TAG_AGGREF => 15,
         TAG_FIELD_SELECT => 16,
-        TAG_NULLIF => 17,
+        LAT_KEYS_TAG_NULLIF => 17,
         TAG_SCALAR_ARRAY_OP => 18,
         TAG_QUERY => 19,
-        TAG_RTE => 20,
+        LAT_KEYS_TAG_RTE => 20,
         TAG_SUBPLAN => 21,
         TAG_PARAM => 22,
         TAG_PLACEHOLDER_VAR => 23,

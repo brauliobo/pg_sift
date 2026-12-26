@@ -55,7 +55,7 @@ use crate::plan::s1::exports::sift_agg_strip_zero_interval;
 use crate::plan::s1::exports::sift_vn_rewrite_aggs_opts;
 use crate::plan::s1::exports::sift_vn_rewrite_tlist_opts;
 use crate::plan::scope::col_keys::sift_keymap_type;
-use crate::plan::scope::dim_compose::ext::sift_agg_scope_expr_hashable_det;
+use crate::plan::scope::dim_compose::dimension_groups::sift_agg_scope_expr_hashable_det;
 use crate::plan::scope::route_cache::sift_agg_scope_route_free;
 
 use crate::pg::externs::hash_destroy;

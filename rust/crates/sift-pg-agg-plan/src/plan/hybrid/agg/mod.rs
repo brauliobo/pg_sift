@@ -40,9 +40,9 @@ use crate::plan::hybrid::store::{
     hybrid_open_visibility, hybrid_runtime_route,
 };
 
+use crate::plan::consts::PAGES_PER_SUPERBLOCK as SIFT_SB_PAGES;
+use crate::plan::consts::SIFT_RADIX_DSM_POOL_MAX_BYTES;
 use crate::plan::consts::SIFT_TIDB_POINT_MAX;
-const SIFT_SB_PAGES: u32 = 256;
-const SIFT_RADIX_DSM_POOL_MAX_BYTES: usize = 64 * 1024 * 1024;
 const SIFT_HYB_PAR_MAGIC: u32 = 0x5348_5041;
 
 /* ---- Hybrid Aggregate ---- */

@@ -16,11 +16,14 @@ use crate::plan::host::unnest::ops::{ast_op, cat_op};
 use crate::plan::host::unnest::plan_exec::{exec_op, plan_op};
 use crate::plan::unnest::exists::plan::unnest_test_info_inner;
 use crate::plan::unnest::host::{
-    SiftUnPgReq, TAG_AGGREF, TAG_FROMEXPR, TAG_JOINEXPR, TAG_NULLTEST, TAG_PARAM, TAG_PHV, TAG_RTR,
-    TAG_SUBLINK, TAG_SUBPLAN, TAG_VAR, TAG_WINDOWFUNC, bms_is_member, bms_next_member, bms_overlap,
-    cb_finish, check_stack_and_interrupts, expr_collation, expr_typmod, get_tle_by_resno, lappend,
-    list_len, list_make2, list_nth, make_ands_explicit, make_bool_const, make_var, mutator_recurse,
-    node_inspect, pg_copy, pg_equal,
+    SiftUnPgReq, UNNEST_TAG_AGGREF as TAG_AGGREF, UNNEST_TAG_FROMEXPR as TAG_FROMEXPR,
+    UNNEST_TAG_JOINEXPR as TAG_JOINEXPR, UNNEST_TAG_NULLTEST as TAG_NULLTEST,
+    UNNEST_TAG_PARAM as TAG_PARAM, UNNEST_TAG_PHV as TAG_PHV, UNNEST_TAG_RTR as TAG_RTR,
+    UNNEST_TAG_SUBLINK as TAG_SUBLINK, UNNEST_TAG_SUBPLAN as TAG_SUBPLAN,
+    UNNEST_TAG_VAR as TAG_VAR, UNNEST_TAG_WINDOWFUNC as TAG_WINDOWFUNC, bms_is_member,
+    bms_next_member, bms_overlap, cb_finish, check_stack_and_interrupts, expr_collation,
+    expr_typmod, get_tle_by_resno, lappend, list_len, list_make2, list_nth, make_ands_explicit,
+    make_bool_const, make_var, mutator_recurse, node_inspect, pg_copy, pg_equal,
 };
 use crate::plan::unnest::host_plan::{agg_key_unique_on, agg_plan_view, pgexpr_vars};
 use crate::plan::unnest::jsonb_seed::unnest_column_inner;
@@ -451,7 +454,6 @@ fn run_res_mutator(n: *mut c_void, c: &mut TestResCtx) -> Result<*mut c_void, Si
 ///
 /// # Safety
 /// Pointers must be valid per `agg/unnest/exists.h`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_unnest_test_elem_col(
     p: *const c_void,
     dim: c_int,
@@ -598,7 +600,6 @@ unsafe fn compile_test_clauses(
 ///
 /// # Safety
 /// Pointers must be valid per `agg/unnest/exists.h`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_unnest_seed_test_dims(p: *mut c_void, sh: *const c_void) -> bool {
     pg_call_ret(false, || {
         let pv = agg_plan_view(p)?;

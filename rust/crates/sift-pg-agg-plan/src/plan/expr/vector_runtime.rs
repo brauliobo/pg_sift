@@ -21,7 +21,7 @@ use crate::hooks::{sift_like_shape_holds, sift_like_test};
 use crate::hooks::{
     sift_rs_vx_ext_str_concat, sift_rs_vx_ext_str_unary, sift_rs_vx_ext_substr_masks,
 };
-use crate::plan::expr::vexpr_ext::{
+use crate::plan::expr::vector_ops::{
     sift_rs_vx_before_fail, sift_rs_vx_cmp_str_byte, sift_rs_vx_drop_dead,
     sift_rs_vx_like_ascii_ic, sift_rs_vx_str_substr, sift_rs_vx_vword,
 };
@@ -40,16 +40,16 @@ use sift_pg_core::shred::{SiftLikeNeedle, SiftLikeShape, SiftLikeVerdict};
 
 const E_HOST: u8 = 10;
 
-const VOP_STR_UNARY: u8 = 36;
-const VOP_STR_CONCAT: u8 = 38;
-const VOP_JSONB_TEXT: u8 = 39;
-const VOP_STR_MATCH: u8 = 40;
+use sift_pg_agg_exec::vexpr::types::VOP_JSONB_TEXT;
+use sift_pg_agg_exec::vexpr::types::VOP_STR_CONCAT;
+use sift_pg_agg_exec::vexpr::types::VOP_STR_MATCH;
+use sift_pg_agg_exec::vexpr::types::VOP_STR_UNARY;
 
-const VOP_FLAG_STRICT: u16 = 32;
 use crate::plan::consts::VOP_FLAG_NEGATE;
+use sift_pg_agg_exec::vexpr::types::VOP_FLAG_STRICT;
 
 use crate::plan::consts::SIFT_LIKE_OTHER;
-const SIFT_LIKE_CONTAINS: u32 = 1;
+use sift_pg_table::col_am::preds_core::SIFT_LIKE_CONTAINS;
 
 /// C-ABI mirror of `SiftVexprPat` (`src/agg/vexpr/ext.h`).
 #[repr(C)]
@@ -78,8 +78,7 @@ unsafe fn record_data_exception(f: *mut CVexprFail, host_err: *mut c_void) {
 }
 
 /// Converts a 128-bit scaled integer to a PG `NUMERIC` `Datum` (`vx_ext_numeric_from_i128`).
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn vx_ext_numeric_from_i128(v: CSiftI128, scale: c_int) -> usize {
+pub unsafe fn vx_ext_numeric_from_i128(v: CSiftI128, scale: c_int) -> usize {
     let mut text = [0u8; 64];
     let w = SiftW128C { lo: v.lo, hi: v.hi };
     // SAFETY: `text` has capacity 64 >= `SIFT_COL_W128_TEXT`.

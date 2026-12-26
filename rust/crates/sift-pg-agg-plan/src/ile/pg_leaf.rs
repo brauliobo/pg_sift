@@ -92,6 +92,7 @@ pub fn u64_ptr<T>(v: u64) -> *mut T {
 }
 
 /// Action returned by a Rust tree mutator callback passed to [`tree_mutate`].
+#[derive(Debug)]
 pub enum MutAction {
     Replace(*mut c_void),
     Recurse,
@@ -399,7 +400,7 @@ pub const TAG_NEXT_VALUE_EXPR: i32 = 34;
 pub const TAG_INTLIST: i32 = 35;
 pub const TAG_OIDLIST: i32 = 36;
 pub const TAG_XIDLIST: i32 = 37;
-pub const TAG_LIST: i32 = 38;
+pub use crate::plan::consts::TAG_LIST_INT as TAG_LIST;
 pub const TAG_SQL_VALUE_FUNC: i32 = 39;
 pub const TAG_STRING: i32 = 40;
 pub const TAG_PART_PRUNE_INFO: i32 = 43;
@@ -427,6 +428,6 @@ pub const TAG_PROJECTION_PATH: i32 = 64;
 pub const TAG_QUERY: i32 = 17;
 pub const TAG_RANGETBLREF: i32 = 15;
 pub const TAG_SEQ_SCAN: i32 = 77;
-pub const TAG_SUBLINK: i32 = 14;
+pub use crate::plan::consts::TAG_SUBLINK_INT as TAG_SUBLINK;
 pub const TAG_SUBPLAN: i32 = 21;
 pub const TAG_WINFUNC: i32 = 13;

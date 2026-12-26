@@ -79,6 +79,7 @@ struct DimTestLookup {
 }
 
 #[repr(C)]
+#[derive(Debug)]
 pub struct DimTestRes {
     x: *const CSiftAggExt,
     xt_dim: c_int,

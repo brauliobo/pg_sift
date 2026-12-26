@@ -31,7 +31,7 @@ use crate::plan::group::node::{sift_agg_group_finish, sift_agg_group_free, sift_
 
 use crate::abi::consts::EXEC_FLAG_EXPLAIN_ONLY;
 use crate::plan::consts::SAGG_EMPTY_FIRST;
-const SSO_DONE: i32 = 0;
+use crate::plan::consts::SSO_DONE_INT as SSO_DONE;
 
 /// Reads key fields of `SiftAggState` cleanly via `op == 35` subop 9 (zero PG struct-offset assumptions).
 pub fn st_snap(st: *mut c_void) -> Result<CoreAArgs, SiftError> {

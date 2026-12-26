@@ -17,7 +17,7 @@ use crate::plan::abi::star::{
     star_preserves_dim, star_row_null_key, star_rows_equal,
 };
 use crate::plan::bridge::pg_common::{host_alloc_in, host_free_ptr, host_realloc_ptr};
-use crate::plan::consts::{MAX_ALLOC_SIZE, SSC_INT};
+use crate::plan::consts::{MAX_ALLOC_SIZE_WORD as MAX_ALLOC_SIZE, SSC_INT};
 use crate::plan::star::dense::{
     arena_grown_of, sift_star_dense_finish, sift_star_dense_free, sift_star_dense_next,
     sift_star_dense_put, sift_star_dense_reserve,
@@ -57,11 +57,7 @@ fn table_bytes(sh: &CSiftStarShape, cap: u32, nrows: u32, arena_cap: u64, ht_cap
 ///
 /// # Safety
 /// `d_ptr` and `shape_ptr` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_star_dim_init(
-    d_ptr: *mut CSiftStarDim,
-    shape_ptr: *const CSiftStarShape,
-) {
+pub unsafe fn sift_star_dim_init(d_ptr: *mut CSiftStarDim, shape_ptr: *const CSiftStarShape) {
     // SAFETY: `d_ptr` is writable for `sizeof(CSiftStarDim)`.
     unsafe { ptr::write_bytes(d_ptr, 0, 1) };
     // SAFETY: `d_ptr` and `shape_ptr` are valid.
@@ -435,7 +431,6 @@ unsafe fn leave_dense(d: &mut CSiftStarDim) -> bool {
 ///
 /// # Safety
 /// `d_ptr` and `row_ptr` must be valid pointers.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_star_dim_add(
     d_ptr: *mut CSiftStarDim,
     row_ptr: *const CSiftStarRow,
@@ -746,8 +741,7 @@ pub unsafe fn sift_rs_star_dim_finish(
 ///
 /// # Safety
 /// `view_ptr`, `table_ptr`, `sh_ptr`, and `pay_of` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_star_dim_view(
+pub unsafe fn sift_star_dim_view(
     view_ptr: *mut CSiftStarDim,
     table_ptr: *const CSiftStarDim,
     sh_ptr: *const CSiftStarShape,

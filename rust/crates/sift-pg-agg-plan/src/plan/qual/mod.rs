@@ -14,11 +14,11 @@ pub mod contains;
 #[cfg(feature = "host-pg")]
 pub mod exports;
 #[cfg(feature = "host-pg")]
-pub mod ext;
-#[cfg(feature = "host-pg")]
 pub mod filter;
 #[cfg(feature = "host-pg")]
 pub mod granule_bounds;
+#[cfg(feature = "host-pg")]
+pub mod index_quals;
 #[cfg(feature = "host-pg")]
 pub mod jsonb;
 #[cfg(feature = "host-pg")]

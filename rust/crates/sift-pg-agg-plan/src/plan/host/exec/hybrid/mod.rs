@@ -114,6 +114,7 @@ unsafe extern "C" {
 }
 
 #[repr(C)]
+#[derive(Debug)]
 pub struct ColView {
     kind: u32,
     i: *const i64,
@@ -125,6 +126,7 @@ pub struct ColView {
 }
 
 #[repr(C)]
+#[derive(Debug)]
 pub struct ApColValue {
     v: u64,
     len: u32,
@@ -286,7 +288,7 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 true
             } else if ty == 1700 {
                 let cr = u2p(tfn(21, sift_col_rel as *mut c_void, &[p2])?);
-                let first = arr_rw(u2p(fd_get(cr, FD_SIFTCOLREL_FIRST)), 4, att, false, 1) as u64;
+                let first = arr_rw(u2p(fd_get(cr, FD_SIFTCOLREL_FIRST)), 4, att, false, 1);
                 let cols = fd_get(u2p(fd_get(cr, FD_SIFTCOLREL_SCHEMA)), FD_SIFTCOLSCHEMA_COLS);
                 let sc = fd_get(
                     u2p(cols + first * struct_size(SZ_SIFTCOLDEF)),

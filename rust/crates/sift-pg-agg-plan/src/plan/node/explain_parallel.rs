@@ -17,7 +17,6 @@ fn cbuf_to_string(buf: &[c_char]) -> String {
 }
 
 /// Direct C-ABI export for `sift_agg_explain_parallel_strategy`.
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_agg_explain_parallel_strategy(strategy: c_int) -> *const c_char {
     match explain_parallel_strategy(strategy) {
         Some("Serial execution") => c"Serial execution".as_ptr(),

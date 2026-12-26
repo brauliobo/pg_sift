@@ -282,7 +282,6 @@ fn prepare_resid_qual(estate: u64, quals: u64) -> Result<ResidQual, SiftError> {
     })
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_agg_resid_new(cx: *mut c_void, x: *const CSiftAggExt) -> *mut CSiftAggResid {
     pg_call_ret(ptr::null_mut(), || {
         if x.is_null() {
@@ -336,7 +335,6 @@ pub extern "C" fn sift_agg_resid_new(cx: *mut c_void, x: *const CSiftAggExt) -> 
     })
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_agg_resid_free(r: *mut CSiftAggResid) {
     pg_call(|| {
         if r.is_null() {
@@ -418,7 +416,6 @@ pub unsafe fn resid_has(r: *const CSiftAggResid, dim: c_int) -> bool {
 
 /// # Safety
 /// `r`, `cols`, and `bs` must be valid for the active batch.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_resid_filter(
     r: *mut CSiftAggResid,
     dim: c_int,
@@ -436,7 +433,6 @@ pub unsafe extern "C" fn sift_agg_resid_filter(
 
 /// # Safety
 /// `r`, `cols`, and `bs` must be valid for the active batch.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_resid_filter_head(
     r: *mut CSiftAggResid,
     dim: c_int,
@@ -572,7 +568,6 @@ fn found_shape(x: &CSiftAggExt, d: usize) -> bool {
     )
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_agg_found_serves(
     spec: *const CSiftAggSpec,
     fact: *const CSiftAggFoundFact,
@@ -606,7 +601,6 @@ pub extern "C" fn sift_agg_found_serves(
     })
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_agg_found_planned(
     root: *mut c_void,
     ops: *const c_void,
@@ -660,7 +654,6 @@ pub extern "C" fn sift_agg_found_planned(
     })
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_agg_found_open(
     fact: *const CSiftAggFoundFact,
     x: *const CSiftAggExt,

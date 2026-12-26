@@ -94,7 +94,6 @@ pub unsafe extern "C" fn sift_rs_tiered_add_slow(
 ///
 /// # Safety
 /// `acc` must point to a valid mutable `AggAcc`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tiered_finalize(acc: *mut SiftAggAcc) {
     // SAFETY: caller passes valid mutable `AggAcc`.
     let Some(a) = (unsafe { acc.as_mut() }) else {

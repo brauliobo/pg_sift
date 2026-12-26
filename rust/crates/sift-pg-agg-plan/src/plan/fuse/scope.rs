@@ -31,11 +31,11 @@ use crate::plan::fuse::api::sift_agg_fuse_cursor_exec;
 pub use crate::plan::consts::{F_JSONB_ARRAY_LENGTH, INTEGER_BTREE_FAM_OID};
 pub use sift_pg_agg_abi::plan_consts::SIFT_FUSE_MAX_SPANS;
 
-pub const AGG_OP_NE: i64 = 6;
-pub const SIFT_SLDIM_INT: u32 = 0;
-pub const SIFT_SLDIM_DICT: u32 = 1;
 #[allow(unused_imports)]
 pub use crate::abi::consts::COL_STRAT_NE;
+pub use crate::plan::consts::AGG_OP_NE_LONG as AGG_OP_NE;
+pub use crate::plan::consts::SIFT_SLDIM_DICT;
+pub use crate::plan::consts::SIFT_SLDIM_INT;
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -141,8 +141,7 @@ pub fn fuse_union_time_rs(a: &CSiftF2TimeWin, b: &CSiftF2TimeWin) -> Option<CSif
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_fuse_parts_sig(spec: *const c_void, nsources: c_int) -> u64 {
+pub unsafe fn sift_agg_fuse_parts_sig(spec: *const c_void, nsources: c_int) -> u64 {
     let mut sig = 0u64;
     crate::plan::bridge::pg_common::pg_call(|| {
         for k in 0..nsources {
@@ -160,8 +159,7 @@ pub unsafe extern "C" fn sift_agg_fuse_parts_sig(spec: *const c_void, nsources: 
     sig
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_fuse_same_parts(
+pub unsafe fn sift_agg_fuse_same_parts(
     a: *const c_void,
     na: c_int,
     b: *const c_void,
@@ -275,6 +273,7 @@ pub unsafe extern "C" fn sift_agg_fuse_arm_add(estate: *mut c_void, arm: *mut CS
     });
 }
 
+#[derive(Debug)]
 pub struct FuseDepsCtx {
     pub visited: HashMap<usize, (usize, bool)>,
     pub scope: usize,
@@ -587,7 +586,6 @@ pub unsafe extern "C" fn sift_agg_fuse_keep(
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_fuse_detach(arm: *mut CSiftAggFuseArm) {
     // SAFETY: `arm` is valid.
     unsafe {

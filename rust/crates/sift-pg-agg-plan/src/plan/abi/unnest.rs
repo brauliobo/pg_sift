@@ -28,36 +28,36 @@ pub use sift_pg_agg_exec::consts::SIFT_AGG_MAX_DERIVE;
 
 /* ---- Unnest / Sift constants (verified against C headers) ---- */
 
-pub use crate::abi::consts::SIFT_AGG_MAX_COLS;
-pub const SIFT_AGG_MAX_CASE: usize = 4;
-pub use crate::plan::consts::SIFT_AGG_PGX_RELID;
-pub const SIFT_AGG_BQ_RELID: i32 = 1;
-pub use crate::abi::consts::SIFT_AGG_SCALE_DATUM;
-pub const SIFT_AGG_XFLAG_VATT: i32 = 3 << 12;
 pub use crate::abi::consts::SIFT_AGG_ELEM_VATT;
-pub const SIFT_AGG_ELEM_PRESENT: i32 = SIFT_AGG_ELEM_VATT - 1;
 pub use crate::abi::consts::SIFT_AGG_JHELD_VATT;
 pub use crate::abi::consts::SIFT_AGG_JPRES_VATT;
 pub use crate::abi::consts::SIFT_AGG_JVIRT_SPAN;
 pub use crate::abi::consts::SIFT_AGG_JVIRT_VATT;
-pub const SIFT_AGG_ORD_LEAF: c_int = -2;
+pub use crate::abi::consts::SIFT_AGG_MAX_COLS;
+pub use crate::abi::consts::SIFT_AGG_SCALE_DATUM;
+pub use crate::plan::consts::SIFT_AGG_BQ_RELID_INT as SIFT_AGG_BQ_RELID;
+pub use crate::plan::consts::SIFT_AGG_ELEM_PRESENT;
 pub use crate::plan::consts::SIFT_AGG_JOINED_DIM;
+pub use crate::plan::consts::SIFT_AGG_PGX_RELID;
+pub use sift_pg_agg_exec::consts::SIFT_AGG_MAX_CASE;
+pub use sift_pg_agg_exec::consts::SIFT_AGG_ORD_LEAF;
+pub use sift_pg_agg_exec::consts::SIFT_AGG_XFLAG_VATT;
 pub const SIFT_AGG_XPARTS: usize = 8;
-pub const SIFT_AGG_UNIQUE_KEYS: usize = 32;
-pub const SIFT_VEXPR_MAX_REGS: usize = 16;
+pub use crate::plan::consts::SIFT_AGG_UNIQUE_KEYS;
+pub use sift_pg_agg_exec::vexpr::types::SIFT_VEXPR_MAX_REGS;
 pub const SIFT_UN_BATCH: usize = 1024;
 pub const SIFT_UN_SLOTS: usize = SIFT_VEXPR_MAX_REGS + SIFT_AGG_XELEM_COLS;
 pub use crate::abi::consts::SIFT_VEC_ALIGN;
 pub use crate::abi::consts::SIFT_VEC_PAD;
 pub use crate::plan::consts::SIFT_GATHER_NONE;
-pub const SIFT_DATEBIN_MONTH: i64 = -1;
+pub use sift_pg_f2_storage::consts::SIFT_DATEBIN_MONTH;
 pub const SIFT_DATEBIN_MONTH_DAY_MIN: i32 = -2_451_000;
 pub const SIFT_DATEBIN_MONTH_DAY_MAX: i32 = 106_751_000;
 pub const SIFT_TWO_CELLS_MAX_AGGS: usize = 64;
 pub const SIFT_TWO_BIN_MAX_CLAUSES: usize = 4;
 pub const SIFT_TWO_EXT_MAGIC: u32 = 0x5457_4F32;
 pub use crate::abi::consts::SIFT_CSTAT_HAS_NDV;
-pub const SIFT_FUSED_MAX_ARMS: i32 = 64;
+pub use crate::plan::consts::SIFT_FUSED_MAX_ARMS_INT as SIFT_FUSED_MAX_ARMS;
 pub use crate::plan::consts::SIFT_OPEN_OPS;
 
 pub use crate::abi::consts::SAGG_SRC_ATTR;
@@ -70,9 +70,9 @@ pub const SAGG_E_PATH: u32 = 2;
 pub use crate::abi::consts::SAGG_E_ELEMS_TEXT;
 pub use crate::plan::consts::SAGG_E_OBJECT_KEYS;
 pub const SAGG_E_ELEMS_INT: u32 = 5;
-pub const SAGG_E_MEMBERS: u32 = 6;
 pub use crate::plan::consts::SAGG_E_EACH;
 pub use crate::plan::consts::SAGG_E_EACH_TEXT;
+pub use sift_planner::r3_fuse::SAGG_E_MEMBERS;
 
 pub const SAGG_V_NONE: u32 = 0;
 pub const SAGG_V_TEXT: u32 = 1;
@@ -85,7 +85,7 @@ pub const SAGG_V_INT2: u32 = 6;
 pub use crate::abi::consts::SAGG_J_INNER_EQUI;
 pub use crate::abi::consts::SAGG_J_LEFT_EQUI;
 
-pub const SAGG_JX_VALUE: u32 = 1;
+pub use crate::plan::consts::SAGG_JX_VALUE_ID as SAGG_JX_VALUE;
 pub const SAGG_JX_RAISES: u32 = 2;
 
 pub use crate::abi::consts::SVD_PG_EXPR;
@@ -106,7 +106,7 @@ pub const SIFT_UN_FN_JOIN: u32 = 0;
 pub const SIFT_UN_FN_EXISTS: u32 = 1;
 pub const SIFT_UN_FN_GROUPS: u32 = 2;
 
-pub const SIFT_MUNIT_MONTH: u32 = 0;
+pub use crate::plan::consts::SIFT_MUNIT_MONTH_ID as SIFT_MUNIT_MONTH;
 pub const SIFT_MUNIT_DAY: u32 = 3;
 pub const SIFT_MUNIT_WEEK: u32 = 4;
 
@@ -122,23 +122,23 @@ pub const STWO_BOP_IS_NULL: u8 = 0;
 pub const STWO_BOP_NOT_NULL: u8 = 1;
 
 pub const STWO_KEY_ELEM: u8 = 1;
-pub const STWO_KEY_RDIM_PAY: u8 = 2;
+pub use sift_pg_f2_storage::consts::STWO_KEY_RDIM_PAY;
 pub const STWO_KEY_MONTH: u8 = 3;
 pub const STWO_KEY_SHIFTED_MONTH: u8 = 4;
 pub const STWO_KEY_ATTR: u8 = 5;
 pub const STWO_KEY_DIM: u8 = 6;
 pub const STWO_KEY_JEXPR: u8 = 7;
 pub const STWO_KEY_DERIVE: u8 = 8;
-pub const STWO_KEY_CONST: u8 = 9;
-pub const STWO_KEY_SPINE: u8 = 10;
+pub use sift_pg_agg_exec::two::abi::STWO_KEY_CONST;
+pub use sift_pg_f2_storage::consts::STWO_KEY_SPINE;
 
 /* ---- PostgreSQL OID / enum constants ---- */
 
 pub use crate::plan::consts::DEFAULT_COLLATION_OID;
 pub const BOOLEAN_EQUAL_OPERATOR: u32 = 91;
-pub const TEXT_BTREE_FAM_OID: u32 = 1994;
-pub const BOOL_BTREE_FAM_OID: u32 = 424;
+pub use crate::plan::consts::BOOL_BTREE_FAM_OID;
 pub use crate::plan::consts::INTEGER_BTREE_FAM_OID;
+pub use crate::plan::consts::TEXT_BTREE_FAM_OID;
 pub const OID_ARRAY_OVERLAP_OP: u32 = 2750;
 pub const OID_ARRAY_CONTAINS_OP: u32 = 2751;
 pub const OID_ARRAY_CONTAINED_OP: u32 = 2752;
@@ -152,6 +152,7 @@ pub use crate::abi::consts::F_DATE_TIMESTAMP;
 pub use crate::abi::consts::F_DATE_TIMESTAMPTZ;
 pub use crate::abi::consts::F_DATE_TRUNC_TEXT_TIMESTAMP;
 pub use crate::abi::consts::F_DATE_TRUNC_TEXT_TIMESTAMPTZ;
+pub use crate::abi::consts::F_JSONB_BUILD_OBJECT_ANY;
 pub use crate::abi::consts::F_TIMESTAMP_DATE;
 pub use crate::abi::consts::F_TIMESTAMPTZ_DATE;
 pub use crate::plan::consts::F_COUNT_ANY;
@@ -164,18 +165,17 @@ pub use crate::plan::consts::F_DATE_PLI;
 pub use crate::plan::consts::F_FLOAT8_JSONB;
 pub use crate::plan::consts::F_INTEGER_PL_DATE;
 pub use crate::plan::consts::F_INTERVAL_PL_DATE;
-pub use crate::plan::consts::F_UNNEST_ANYARRAY;
-pub const F_JSONB_EACH: u32 = 3208;
-pub use crate::plan::consts::F_JSONB_OBJECT_FIELD_TEXT;
-pub use crate::plan::consts::F_JSONB_TYPEOF;
-pub const F_JSONB_ARRAY_ELEMENTS: u32 = 3219;
-pub use crate::abi::consts::F_JSONB_BUILD_OBJECT_ANY;
-pub use crate::plan::consts::F_NUMERIC_JSONB;
-pub const F_JSONB_ARRAY_ELEMENTS_TEXT: u32 = 3465;
+pub use crate::plan::consts::F_JSONB_ARRAY_ELEMENTS_OID as F_JSONB_ARRAY_ELEMENTS;
+pub use crate::plan::consts::F_JSONB_ARRAY_ELEMENTS_TEXT_OID as F_JSONB_ARRAY_ELEMENTS_TEXT;
+pub use crate::plan::consts::F_JSONB_EACH_OID as F_JSONB_EACH;
 pub use crate::plan::consts::F_JSONB_OBJECT_FIELD;
-pub const F_JSONB_TO_RECORDSET: u32 = 3491;
+pub use crate::plan::consts::F_JSONB_OBJECT_FIELD_TEXT;
+pub use crate::plan::consts::F_JSONB_TO_RECORDSET_OID as F_JSONB_TO_RECORDSET;
+pub use crate::plan::consts::F_JSONB_TYPEOF;
+pub use crate::plan::consts::F_NUMERIC_JSONB;
+pub use crate::plan::consts::F_UNNEST_ANYARRAY;
 pub const F_JSONB_OBJECT_KEYS: u32 = 3931;
-pub const F_JSONB_EACH_TEXT: u32 = 3932;
+pub use crate::plan::consts::F_JSONB_EACH_TEXT_OID as F_JSONB_EACH_TEXT;
 pub use crate::plan::consts::F_JSONB_EXTRACT_PATH_TEXT;
 pub use crate::plan::consts::F_JSONB_PATH_EXISTS;
 pub use crate::plan::consts::F_JSONB_PATH_EXISTS_OPR;
@@ -190,9 +190,9 @@ pub use crate::plan::consts::F_JSONB_EXISTS;
 pub use crate::plan::consts::F_JSONB_EXISTS_ALL;
 pub use crate::plan::consts::F_JSONB_EXISTS_ANY;
 
-pub const INNER_VAR: i32 = -1;
-pub const OUTER_VAR: i32 = -2;
-pub const INDEX_VAR: i32 = -3;
+pub use crate::plan::consts::INDEX_VAR_INT as INDEX_VAR;
+pub use crate::plan::consts::INNER_VAR_INT as INNER_VAR;
+pub use crate::plan::consts::OUTER_VAR_INT as OUTER_VAR;
 
 pub use crate::abi::consts::{
     PVC_INCLUDE_AGGREGATES, PVC_RECURSE_AGGREGATES, PVC_RECURSE_PLACEHOLDERS,
@@ -201,56 +201,56 @@ pub use crate::abi::consts::{
 pub use crate::plan::consts::QTW_EXAMINE_RTES_BEFORE;
 pub const MCXT_ALLOC_ZERO: i32 = 0x04;
 
-pub const JOIN_INNER: i32 = 0;
-pub const JOIN_LEFT: i32 = 1;
-pub const JOIN_SEMI: i32 = 4;
+pub use crate::plan::consts::JOIN_INNER_INT as JOIN_INNER;
+pub use crate::plan::consts::JOIN_LEFT_INT as JOIN_LEFT;
+pub use crate::plan::consts::JOIN_SEMI_INT as JOIN_SEMI;
 
-pub const RTE_RELATION: i32 = 0;
-pub const RTE_SUBQUERY: i32 = 1;
-pub const RTE_FUNCTION: i32 = 3;
-pub const RTE_CTE: i32 = 6;
+pub use crate::plan::consts::RTE_CTE_INT as RTE_CTE;
+pub use crate::plan::consts::RTE_FUNCTION_INT as RTE_FUNCTION;
+pub use crate::plan::consts::RTE_RELATION_INT as RTE_RELATION;
+pub use crate::plan::consts::RTE_SUBQUERY_INT as RTE_SUBQUERY;
 
-pub const RELOPT_BASEREL: i32 = 0;
-pub const RELOPT_JOINREL: i32 = 1;
+pub use crate::plan::consts::RELOPT_BASEREL_INT as RELOPT_BASEREL;
+pub use crate::plan::consts::RELOPT_JOINREL_INT as RELOPT_JOINREL;
 
-pub const RELKIND_RELATION: i32 = b'r' as i32;
-pub const RELKIND_PARTITIONED_TABLE: i32 = b'p' as i32;
-pub const RELKIND_MATVIEW: i32 = b'm' as i32;
+pub use crate::plan::consts::RELKIND_MATVIEW_INT as RELKIND_MATVIEW;
+pub use crate::plan::consts::RELKIND_PARTITIONED_TABLE_INT as RELKIND_PARTITIONED_TABLE;
+pub use crate::plan::consts::RELKIND_RELATION_INT as RELKIND_RELATION;
 
-pub const CMD_SELECT: i32 = 1;
-pub const PARAM_EXTERN: i32 = 0;
-pub const PARAM_EXEC: i32 = 1;
+pub use crate::plan::consts::CMD_SELECT_INT as CMD_SELECT;
+pub use crate::plan::consts::PARAM_EXEC_INT as PARAM_EXEC;
+pub use crate::plan::consts::PARAM_EXTERN_INT as PARAM_EXTERN;
 pub const PARAM_SUBLINK: i32 = 2;
 
-pub const AND_EXPR: i32 = 0;
-pub const OR_EXPR: i32 = 1;
-pub const NOT_EXPR: i32 = 2;
+pub use crate::plan::consts::AND_EXPR_INT as AND_EXPR;
+pub use crate::plan::consts::NOT_EXPR;
+pub use crate::plan::consts::OR_EXPR_INT as OR_EXPR;
 
-pub const IS_NULL: i32 = 0;
-pub const IS_NOT_NULL: i32 = 1;
+pub use crate::plan::consts::IS_NOT_NULL;
+pub use crate::plan::consts::IS_NULL_INT as IS_NULL;
 
-pub const IS_TRUE: i32 = 0;
+pub use crate::plan::consts::IS_TRUE;
 pub const IS_FALSE: i32 = 2;
 pub const IS_NOT_UNKNOWN: i32 = 5;
 
-pub const EXISTS_SUBLINK: i32 = 0;
-pub const ANY_SUBLINK: i32 = 2;
-pub const ARRAY_SUBLINK: i32 = 6;
+pub use crate::plan::consts::ANY_SUBLINK;
+pub use crate::plan::consts::ARRAY_SUBLINK_INT as ARRAY_SUBLINK;
+pub use crate::plan::consts::EXISTS_SUBLINK;
 
 pub const COERCE_IMPLICIT_CAST: i32 = 2;
 pub const PROVOLATILE_VOLATILE: i32 = b'v' as i32;
-pub const LIMIT_OPTION_COUNT: i32 = 0;
+pub use crate::plan::consts::LIMIT_OPTION_COUNT_INT as LIMIT_OPTION_COUNT;
 pub const JSONPATH_LAX: u32 = 0x8000_0000;
 
-pub const JBV_NULL: i32 = 0;
-pub const JBV_STRING: i32 = 1;
-pub const JBV_NUMERIC: i32 = 2;
-pub const JBV_BOOL: i32 = 3;
-pub const JBV_BINARY: i32 = 18;
+pub use sift_pg_col::shred::pg::JBV_BINARY;
+pub use sift_pg_col::shred::pg::JBV_BOOL;
+pub use sift_pg_col::shred::pg::JBV_NULL;
+pub use sift_pg_col::shred::pg::JBV_NUMERIC;
+pub use sift_pg_col::shred::pg::JBV_STRING;
 
-pub const WJB_KEY: i32 = 1;
+pub use sift_pg_col::common::WJB_KEY;
 pub const WJB_VALUE: i32 = 2;
-pub const WJB_ELEM: i32 = 3;
+pub use sift_pg_col::common::WJB_ELEM;
 pub const WJB_BEGIN_OBJECT: i32 = 6;
 pub const WJB_END_OBJECT: i32 = 7;
 
@@ -304,23 +304,9 @@ pub struct CSiftUnPairBuf {
     pub typlen: [i16; SIFT_AGG_XELEM_COLS],
 }
 
-/// C-ABI mirror of `SiftAggPgIn` (`src/agg/expr/pg.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSiftAggPgIn {
-    pub typid: u32,
-    pub scale: c_int,
-}
+pub use sift_pg_agg_exec::shared::f2_two_core::CSiftAggPgIn;
 
-/// C-ABI mirror of `SiftAggPgItem` (`src/agg/expr/pg.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftAggPgItem {
-    pub expr: *mut c_void,
-    pub restype: u32,
-    pub nin: c_int,
-    pub col: [CSiftAggCol; SIFT_AGG_MAX_COLS],
-}
+pub use sift_pg_agg_exec::shared::f2_preagg_core::CSiftAggPgItem;
 
 /// C-ABI mirror of `SiftTwoBinPred` (`src/agg/unnest/cells.h`).
 #[repr(C)]

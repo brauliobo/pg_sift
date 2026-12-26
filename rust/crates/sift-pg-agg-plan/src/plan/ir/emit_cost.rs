@@ -204,7 +204,6 @@ fn sum_leaves_rs(
     Ok(rows)
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_partition_rows_cost(p: *const c_void, total: *mut f64) -> f64 {
     let mut rows = 0.0f64;
     crate::plan::bridge::pg_common::pg_call(|| {
@@ -287,7 +286,6 @@ pub unsafe extern "C" fn sift_agg_plan_read_share(p: *const c_void, join_rows: f
     read
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_plan_rows_scan_price(p: *const c_void, join_rows: f64) -> f64 {
     let mut pi = [0u64; 16];
     let _ = leaf_q(6, p, pi.as_mut_ptr().cast(), 0);
@@ -310,7 +308,6 @@ pub unsafe extern "C" fn sift_agg_plan_rows_scan_price(p: *const c_void, join_ro
     open + (scan - open) * unsafe { sift_agg_plan_read_share(p, join_rows) }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_plan_scan_cost(
     p: *mut c_void,
     groups: f64,
@@ -374,7 +371,6 @@ fn star_str_bytes(sh: &CSiftStarShape, width: f64) -> f64 {
     }
 }
 
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_agg_star_dim_bytes(
     mode: u32,
@@ -459,7 +455,6 @@ fn star_dim_bytes_and_reads(
     Ok((1.0, passes, bytes))
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_star_reads(
     x: *const CSiftAggExt,
     d: c_int,
@@ -478,7 +473,6 @@ pub unsafe extern "C" fn sift_agg_star_reads(
     reads
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_star_pass_cost(
     x: *const CSiftAggExt,
     children: *mut c_void,

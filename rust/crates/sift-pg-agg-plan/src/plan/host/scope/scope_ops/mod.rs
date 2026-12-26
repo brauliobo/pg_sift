@@ -2,9 +2,9 @@
 
 pub use crate::hooks::sift_scope_legs_find;
 #[cfg(feature = "host-pg")]
-pub mod tail;
+pub mod params_and_results;
 #[cfg(feature = "host-pg")]
-pub mod tail2;
+pub mod tail;
 
 use core::ffi::{CStr, c_int, c_void};
 use core::ptr;
@@ -13,42 +13,48 @@ use sift_host::SiftError;
 
 use super::{p2u, u2p};
 use crate::plan::host::client::{
-    SiftApArgs, ap_op, ap_op_raw, ap_q, arr_rw, ast_op, bms_op, fd_addr, fd_batch, fd_get, fd_set,
+    SiftApArgs, ap_op, ap_op_raw, ap_q, arr_rw, bms_op, fd_addr, fd_batch, fd_get, fd_set,
     fd_set_batch, list_op, make_node_op, mem_op, read, struct_size, tfn,
 };
 use crate::plan::host::fields::*;
 
 #[repr(C)]
+#[derive(Debug)]
 pub struct RelRead {
     oid: u32,
     scannable: bool,
 }
 
 #[repr(C)]
+#[derive(Debug)]
 pub struct CteKey {
     owner: *const c_void,
     cte: *const c_void,
 }
 
 #[repr(C)]
+#[derive(Debug)]
 pub struct CteName {
     owner: *const c_void,
     name: [u8; 64],
 }
 
 #[repr(C)]
+#[derive(Debug)]
 pub struct NamedCte {
     key: CteName,
     cte: *const c_void,
 }
 
 #[repr(C)]
+#[derive(Debug)]
 pub struct CteCopies {
     read: *mut c_void,
     copies: c_int,
 }
 
 #[repr(C)]
+#[derive(Debug)]
 pub struct SpecsMemoSlot {
     cx: *mut c_void,
     used: u64,
@@ -58,7 +64,7 @@ pub struct SpecsMemoSlot {
 }
 
 #[repr(C)]
-#[derive(Copy, Clone)]
+#[derive(Copy, Clone, Debug)]
 pub struct SiftScopeLeg {
     rel: u32,
     member: i16,
@@ -73,6 +79,7 @@ pub struct SiftScopeLeg {
 }
 
 #[repr(C)]
+#[derive(Debug)]
 pub struct LegsMemoSlot {
     cx: *mut c_void,
     used: u64,
@@ -84,6 +91,7 @@ pub struct LegsMemoSlot {
 }
 
 #[repr(C)]
+#[derive(Debug)]
 pub struct SiftAggResolver {
     column: *mut c_void,
     ctx: *mut c_void,
@@ -92,6 +100,7 @@ pub struct SiftAggResolver {
 }
 
 #[repr(C)]
+#[derive(Debug)]
 pub struct SiftAggLeaves {
     schema: *const c_void,
     first: *const c_void,
@@ -100,6 +109,7 @@ pub struct SiftAggLeaves {
 }
 
 #[repr(C)]
+#[derive(Debug)]
 pub struct SiftAggPgItemHdr {
     expr: *mut c_void,
     restype: u32,

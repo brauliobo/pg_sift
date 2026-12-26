@@ -18,7 +18,7 @@ use super::pg_leaf::{
     ptr_u64, u64_ptr,
 };
 
-const SIFT_AGG_UNIQUE_KEYS: usize = 32;
+use crate::plan::consts::SIFT_AGG_UNIQUE_KEYS;
 
 use super::keys_src::*;
 use crate::abi::consts::{
@@ -30,12 +30,10 @@ pub fn att_not_null_impl(relid: u32, att: c_int) -> Result<bool, SiftError> {
     ile_op_bool(125, &[6, u64::from(relid), att as i64 as u64])
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_att_not_null(relid: u32, att: c_int) -> bool {
     ile_pg_entry!(false, { att_not_null_impl(relid, att) })
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_var_nonnull(
     root: *mut c_void,
     rel: *const c_void,
@@ -238,7 +236,6 @@ pub unsafe extern "C" fn sift_agg_unique_column(relid: u32, attno: i16, opno: u3
     })
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_unique_key_under(
     relid: u32,
     varno: u32,
@@ -396,7 +393,6 @@ pub fn rel_unique_on_impl(rel: *const c_void, keys: &[CSiftAggKey]) -> Result<bo
     Ok(false)
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_rel_unique_on(
     rel: *const c_void,
     n: c_int,
@@ -497,12 +493,10 @@ pub fn query_one_row_at_most_impl(q: *const c_void) -> Result<bool, SiftError> {
         )?)
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_query_one_row_at_most(q: *const c_void) -> bool {
+pub unsafe fn sift_agg_query_one_row_at_most(q: *const c_void) -> bool {
     ile_pg_entry!(false, { query_one_row_at_most_impl(q) })
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_rel_unique_in_bound(
     rel: *const c_void,
     max_rows: *mut u32,

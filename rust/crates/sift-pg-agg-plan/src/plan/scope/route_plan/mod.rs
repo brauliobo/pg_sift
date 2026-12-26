@@ -160,7 +160,6 @@ fn route_build_one(
 ///
 /// # Safety
 /// All PG pointers must be valid.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_scope_route_build(
     ops: *const c_void,
     index: *mut c_void,
@@ -442,7 +441,6 @@ pub unsafe extern "C" fn sift_agg_scope_route_bind_star(
 ///
 /// # Safety
 /// `a` and `b` must be valid `SiftAggScanSrc*`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_scope_routers_equal(a: *const c_void, b: *const c_void) -> bool {
     unsafe {
         scope_pg_call(false, || {
@@ -484,7 +482,6 @@ pub unsafe extern "C" fn sift_agg_scope_router(spec: *const c_void) -> *const c_
 ///
 /// # Safety
 /// `r` and `es` must be valid PG pointers.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_scope_route_explain(
     r: *const CSiftAggScopeRoute,
     indexoid: u32,
@@ -561,7 +558,6 @@ pub unsafe extern "C" fn sift_agg_scope_route_explain(
 ///
 /// # Safety
 /// `p` must be a valid PG `Plan*`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_plan_extra_children(p: *const c_void) -> *mut c_void {
     unsafe { scope_pg_call(ptr::null_mut(), || Ok(u2p(pg(12, p2u(p), 0, 5)?[2]))) }
 }
@@ -754,7 +750,6 @@ pub unsafe extern "C" fn sift_agg_scope_route_same(
 ///
 /// # Safety
 /// `ps` must be a valid PG `PlannedStmt*`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_scope_planned(ps: *const c_void) -> bool {
     unsafe {
         scope_pg_call(false, || {
@@ -768,7 +763,6 @@ pub unsafe extern "C" fn sift_agg_scope_planned(ps: *const c_void) -> bool {
 ///
 /// # Safety
 /// `ps` must be a valid PG `PlannedStmt*`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_scope_scan_planned(ps: *const c_void) -> bool {
     unsafe {
         scope_pg_call(false, || {
@@ -782,7 +776,6 @@ pub unsafe extern "C" fn sift_agg_scope_scan_planned(ps: *const c_void) -> bool 
 ///
 /// # Safety
 /// `ps` must be a valid PG `PlannedStmt*`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_scope_placed(ps: *const c_void) -> *const c_char {
     unsafe {
         scope_pg_call(ptr::null(), || {
@@ -814,7 +807,6 @@ fn unread_plain_rel_oid(rte: u64) -> Result<Option<u64>, SiftError> {
     Ok(Some(r1[0]))
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_scope_unread(ps: *const c_void) -> *const c_char {
     unsafe {
         scope_pg_call(ptr::null(), || {

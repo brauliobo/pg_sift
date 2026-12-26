@@ -20,14 +20,14 @@ use super::{
     PB_CALL_CALENDAR_STEP, PB_CALL_FUSE_DESCRIBE, PB_CALL_FUSE_GATES_FIT, PB_CALL_FUSE_PREP_PASS,
     PB_CALL_JSON_EXC_RAISE, PB_CALL_JSON_EXC_READ, PB_CALL_JSON_FLOAT_INT,
     PB_CALL_JSON_FLOAT_INT_RAISE, PB_CALL_RESOLVE_TZ, PB_CALL_STEP_OPEN, PB_CALL_STEP_RUNS,
-    PB_CALL_STEP_TEXT, PB_CALL_UTC_ZONE, PBO_DATUM_OP, PBO_QUAL_FUSE_PG, PBQ_CONST_INFO,
-    PBQ_OP_FUNC_INFO, PBQ_VAR_INFO, SiftPbLeafArgs, TAG_RELABEL, list_len, list_nth, node_tag,
-    pb_op, pg_expr_walk, pg_pstrdup,
+    PB_CALL_STEP_TEXT, PB_CALL_UTC_ZONE, PB_TAG_RELABEL as TAG_RELABEL, PBO_DATUM_OP,
+    PBO_QUAL_FUSE_PG, PBQ_CONST_INFO, PBQ_OP_FUNC_INFO, PBQ_VAR_INFO, SiftPbLeafArgs, list_len,
+    list_nth, node_tag, pb_op, pg_expr_walk, pg_pstrdup,
 };
 use crate::plan::consts::{TAG_CONST, TAG_FUNCEXPR, TAG_VAR};
 
-const USECS_PER_MINUTE: i64 = 60 * USECS_PER_SEC;
-const USECS_PER_HOUR: i64 = 3600 * USECS_PER_SEC;
+use crate::abi::consts::USECS_PER_MINUTE;
+use sift_agg_vexpr::cal::USECS_PER_HOUR;
 use sift_pg_agg_abi::plan_consts::SIFT_FUSE_MAX_SPANS;
 
 const F_DATE_TRUNC_TS: u64 = 2020;

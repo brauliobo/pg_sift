@@ -62,7 +62,6 @@ pub(crate) fn rel_scannable_impl(relid: u32) -> Result<bool, SiftError> {
     Ok(found)
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_rel_scannable(relid: u32) -> bool {
     ile_pg_entry!(false, { rel_scannable_impl(relid) })
 }
@@ -88,8 +87,7 @@ pub fn rel_has_source_impl(root: *mut c_void, rel: *mut c_void) -> Result<bool, 
     Ok(false)
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_rel_has_source(root: *mut c_void, rel: *mut c_void) -> bool {
+pub unsafe fn sift_agg_rel_has_source(root: *mut c_void, rel: *mut c_void) -> bool {
     ile_pg_entry!(false, { rel_has_source_impl(root, rel) })
 }
 
@@ -282,7 +280,6 @@ fn table_qual_cost_impl(
     Ok(per)
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_table_qual_cost(
     root: *mut c_void,
     relid: u32,
@@ -490,7 +487,6 @@ pub unsafe extern "C" fn sift_agg_source_close(rel: *mut c_void, is_table: bool,
     })
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_plan_bind(
     p: *mut c_void,
     s: *const CSiftAggRelSource,

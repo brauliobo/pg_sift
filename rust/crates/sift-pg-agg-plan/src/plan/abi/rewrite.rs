@@ -19,11 +19,10 @@ use sift_abi::pg::{
 
 use crate::plan::abi::star::SIFT_STAR_MAX_PAY;
 use sift_pg_agg_abi::agg::{
-    CSiftAggExt, CSiftAggSpec, CSiftAggXElem, SIFT_AGG_MAX_KEYS, SIFT_AGG_RESID_COLS,
-    SIFT_AGG_XSTREAMS, SIFT_STAR_MAX_DIMS,
+    CSiftAggExt, CSiftAggSpec, CSiftAggXElem, SIFT_AGG_RESID_COLS, SIFT_AGG_XSTREAMS,
+    SIFT_STAR_MAX_DIMS,
 };
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
-use sift_pg_agg_abi::table_col_api::SiftColSchema;
 use sift_pg_base::abi::sift_types::SiftColDef;
 
 // Constants from PG & sift headers (none declared in sift-abi)
@@ -34,30 +33,30 @@ pub const BOOLEAN_EQUAL_OP: u32 = 91;
 pub const INT4_EQUAL_OP: u32 = 96;
 pub const OID_RANGE_ELEM_CONTAINED_OP: u32 = 3891;
 pub use crate::plan::consts::F_COUNT_ANY;
-pub const F_COUNT_STAR: u32 = 2803;
+pub use sift_agg_vexpr::ast_host::F_COUNT_STAR;
 pub const F_SUM_INT2: u32 = 2109;
 pub use crate::abi::consts::F_DATE_TIMESTAMP;
 pub use crate::plan::consts::F_DATE_PL_INTERVAL;
 pub use crate::plan::consts::F_ELEM_CONTAINED_BY_RANGE;
-pub const F_EQSEL: u32 = 101;
-pub const F_FLOAT8_FLOAT4: u32 = 311;
+pub use crate::plan::consts::F_EQSEL_OID as F_EQSEL;
+pub use crate::plan::consts::F_FLOAT8_FLOAT4_OID as F_FLOAT8_FLOAT4;
 pub const F_FLOAT8_NUMERIC: u32 = 1746;
-pub const F_INT8_NUMERIC: u32 = 1779;
-pub const F_NUMERIC_INT4: u32 = 1740;
+pub use crate::plan::consts::F_INT8_NUMERIC;
+pub use crate::plan::consts::F_NUMERIC_INT4_OID as F_NUMERIC_INT4;
 pub use crate::plan::consts::F_UNNEST_ANYARRAY;
 
-pub const DATEVAL_NOBEGIN: i64 = i32::MIN as i64;
 pub use crate::abi::consts::DT_NOBEGIN;
+pub use crate::plan::consts::DATEVAL_NOBEGIN_LONG as DATEVAL_NOBEGIN;
 pub use crate::plan::consts::INDEX_VAR;
-pub const SELF_ITEM_PTR_ATTNO: i16 = -1;
+pub use crate::plan::consts::SELF_ITEM_PTR_ATTNO;
 pub const FIRST_LOW_INVALID_HEAP_ATTNO: i32 = -7;
 pub const MAX_TUPLE_ATTR_NUMBER: i32 = 1664;
 
-pub const RELKIND_RELATION: u8 = b'r';
-pub const RELKIND_PARTITIONED_TABLE: u8 = b'p';
-pub const RELOPT_BASEREL: u32 = 0;
-pub const RELOPT_JOINREL: u32 = 1;
-pub const RELOPT_OTHER_MEMBER_REL: u32 = 2;
+pub use crate::plan::consts::RELKIND_PARTITIONED_TABLE_BYTE as RELKIND_PARTITIONED_TABLE;
+pub use crate::plan::consts::RELKIND_RELATION_BYTE as RELKIND_RELATION;
+pub use crate::plan::consts::RELOPT_BASEREL_ID as RELOPT_BASEREL;
+pub use crate::plan::consts::RELOPT_JOINREL_ID as RELOPT_JOINREL;
+pub use crate::plan::consts::RELOPT_OTHER_MEMBER_REL_ID as RELOPT_OTHER_MEMBER_REL;
 pub const RELOPT_UPPER_REL: u32 = 4;
 pub const AGG_PLAIN: u32 = 0;
 pub const AGG_SORTED: u32 = 1;
@@ -67,11 +66,11 @@ pub use crate::abi::consts::{
     PVC_INCLUDE_AGGREGATES, PVC_INCLUDE_WINDOWFUNCS, PVC_RECURSE_PLACEHOLDERS,
 };
 pub const PVC_INCLUDE_PLACEHOLDERS: i32 = 0x0010;
-pub const QTW_IGNORE_RT_SUBQUERIES: i32 = 0x01;
-pub const QTW_IGNORE_CTE_SUBQUERIES: i32 = 0x02;
-pub const QTW_IGNORE_JOINALIASES: i32 = 0x04;
-pub const QTW_IGNORE_RANGE_TABLE: i32 = 0x08;
 pub use crate::plan::consts::QTW_EXAMINE_RTES_BEFORE;
+pub use crate::plan::consts::QTW_IGNORE_CTE_SUBQUERIES_INT as QTW_IGNORE_CTE_SUBQUERIES;
+pub use crate::plan::consts::QTW_IGNORE_JOINALIASES_INT as QTW_IGNORE_JOINALIASES;
+pub use crate::plan::consts::QTW_IGNORE_RANGE_TABLE_INT as QTW_IGNORE_RANGE_TABLE;
+pub use crate::plan::consts::QTW_IGNORE_RT_SUBQUERIES_INT as QTW_IGNORE_RT_SUBQUERIES;
 pub const QTW_DONT_COPY_QUERY: i32 = 0x40;
 pub const TYPECACHE_EQ_OPR: i32 = 0x0001;
 pub const TYPECACHE_LT_OPR: i32 = 0x0002;
@@ -80,6 +79,7 @@ pub const TYPECACHE_HASH_PROC: i32 = 0x0010;
 pub const TYPECACHE_BTREE_OPFAMILY: i32 = 0x0200;
 pub const TYPECACHE_RANGE_INFO: i32 = 0x0800;
 
+pub use crate::abi::consts::SIFT_AGG_BQ_RELID;
 pub use crate::abi::consts::SIFT_AGG_JHELD_VATT;
 pub use crate::abi::consts::SIFT_AGG_JINT_VATT;
 pub use crate::abi::consts::SIFT_AGG_JPRES_VATT;
@@ -87,11 +87,10 @@ pub use crate::abi::consts::SIFT_AGG_JVIRT_SPAN;
 pub use crate::abi::consts::SIFT_AGG_JVIRT_VATT;
 pub use crate::abi::consts::SIFT_AGG_SCALE_DATUM;
 pub use crate::abi::consts::SIFT_AGG_SCORE_ATTNO;
-pub const SIFT_AGG_ELEM_PRESENT: i16 = (1 << 13) - 1;
-pub use crate::abi::consts::SIFT_AGG_BQ_RELID;
-pub const SIFT_AGG_ROWS_ALL: u32 = u32::MAX;
-pub const SIFT_AGG_PARAM_ROWS: u32 = 100;
-pub const SIFT_ROWS_MORSELS: u8 = 0x10;
+pub use crate::plan::consts::SIFT_AGG_ELEM_PRESENT_ATTNO as SIFT_AGG_ELEM_PRESENT;
+pub use crate::plan::consts::SIFT_AGG_PARAM_ROWS_ID as SIFT_AGG_PARAM_ROWS;
+pub use sift_pg_agg_exec::abi::par::SIFT_AGG_ROWS_ALL;
+pub use sift_pg_agg_exec::abi::par::SIFT_ROWS_MORSELS;
 pub const SIFT_FUSE_PATHS_DONE: u8 = 0x01;
 pub use crate::plan::consts::SIFT_OPEN_OPS;
 pub const SIFT_OPEN_PART_OPS: f64 = 7000.0;
@@ -100,22 +99,22 @@ pub const SIFT_BQ_HEAP: i32 = 6;
 pub const SIFT_LIKE_INFIX_MIN: i32 = 3;
 pub const COL_STRAT_LIKE: i32 = 7;
 pub const COL_STRAT_NOT_LIKE: i32 = 9;
+pub use crate::abi::consts::SAGG_J_INNER_EQUI;
+pub use crate::abi::consts::SAGG_J_LEFT_EQUI;
 pub use crate::abi::consts::SAGG_SRC_ATTR;
 pub use crate::abi::consts::SAGG_SRC_DIM;
 pub use crate::abi::consts::SAGG_SRC_ELEM;
-pub const SAGG_OUT_HEAP: u32 = 0;
-pub use crate::plan::consts::SAGG_OUT_KEY;
-pub const SAGG_OUT_TOTAL: u32 = 2;
-pub const SAGG_OUT_DIM_HEAP: u32 = 3;
-pub use crate::abi::consts::SAGG_J_INNER_EQUI;
-pub use crate::abi::consts::SAGG_J_LEFT_EQUI;
 pub use crate::abi::consts::SVD_PG_EXPR;
+pub use crate::plan::consts::AGG_OP_NE;
 pub use crate::plan::consts::SAGG_E_EACH;
 pub use crate::plan::consts::SAGG_E_EACH_TEXT;
 pub use crate::plan::consts::SAGG_J_FULL_EQUI;
 pub use crate::plan::consts::SAGG_J_RIGHT_EQUI;
+pub use crate::plan::consts::SAGG_OUT_KEY;
 pub use crate::plan::consts::SVD_NUM_EXPR;
-pub const AGG_OP_NE: i32 = 6;
+pub use sift_pg_agg_exec::abi::par::SAGG_OUT_DIM_HEAP;
+pub use sift_pg_agg_exec::abi::par::SAGG_OUT_HEAP;
+pub use sift_pg_agg_exec::abi::par::SAGG_OUT_TOTAL;
 
 pub use crate::abi::consts::AGG_REFUSE_NONE;
 pub use crate::plan::consts::AGG_REFUSE_NO_SOURCE;
@@ -129,91 +128,69 @@ pub const AGG_REFUSE_FORMAT: u32 = 8;
 pub const AGG_REFUSE_TOPN_SHAPE: u32 = 10;
 pub use crate::abi::consts::AGG_REFUSE_COST;
 
-pub const SIFT_AGG_ARM_SINGLE: &[u8] = b"single\0";
+pub use crate::plan::consts::SIFT_AGG_ARM_SINGLE;
 pub const SIFT_AGG_ARM_TOPN: &[u8] = b"topn\0";
 pub const SIFT_AGG_ARM_SEARCH: &[u8] = b"search\0";
 
 // Node tag codes returned by `sift_pl_node_get(0, ...)`
-pub const TAG_QUERY: u64 = 1;
-pub const TAG_RTE: u64 = 2;
-pub const TAG_RTR: u64 = 3;
-pub const TAG_FROM_EXPR: u64 = 4;
-pub const TAG_JOIN_EXPR: u64 = 5;
+pub const REWRITE_TAG_QUERY: u64 = 1;
+pub const REWRITE_TAG_RTE: u64 = 2;
+pub const REWRITE_TAG_RTR: u64 = 3;
+pub const REWRITE_TAG_FROM_EXPR: u64 = 4;
+pub const REWRITE_TAG_JOIN_EXPR: u64 = 5;
 pub const TAG_SETOP: u64 = 6;
 pub const TAG_CTE: u64 = 7;
 pub const TAG_TARGET_ENTRY: u64 = 8;
 pub const TAG_SORT_GROUP: u64 = 9;
-pub const TAG_VAR: u64 = 10;
-pub const TAG_CONST: u64 = 11;
-pub const TAG_PARAM: u64 = 12;
-pub const TAG_RELABEL: u64 = 13;
+pub const REWRITE_TAG_VAR: u64 = 10;
+pub const REWRITE_TAG_CONST: u64 = 11;
+pub const REWRITE_TAG_PARAM: u64 = 12;
+pub const REWRITE_TAG_RELABEL: u64 = 13;
 pub const TAG_OP_EXPR: u64 = 14;
 pub const TAG_FUNC_EXPR: u64 = 15;
 pub const TAG_BOOL_EXPR: u64 = 16;
-pub const TAG_BOOL_TEST: u64 = 17;
+pub const REWRITE_TAG_BOOL_TEST: u64 = 17;
 pub const TAG_NULL_TEST: u64 = 18;
-pub const TAG_CASE_EXPR: u64 = 19;
+pub const REWRITE_TAG_CASE_EXPR: u64 = 19;
 pub const TAG_CASE_WHEN: u64 = 20;
-pub const TAG_COALESCE: u64 = 21;
-pub const TAG_NULLIF: u64 = 22;
-pub const TAG_DISTINCT_EXPR: u64 = 23;
-pub const TAG_ROW_CMP: u64 = 24;
-pub const TAG_SAOP: u64 = 25;
-pub const TAG_SUBLINK: u64 = 26;
-pub const TAG_SUBPLAN: u64 = 27;
-pub const TAG_AGGREF: u64 = 28;
-pub const TAG_WINDOW_FUNC: u64 = 29;
-pub const TAG_PHV: u64 = 31;
-pub const TAG_LIST: u64 = 32;
-pub const TAG_ARRAY_EXPR: u64 = 33;
+pub const REWRITE_TAG_COALESCE: u64 = 21;
+pub const REWRITE_TAG_NULLIF: u64 = 22;
+pub const REWRITE_TAG_DISTINCT_EXPR: u64 = 23;
+pub const REWRITE_TAG_ROW_CMP: u64 = 24;
+pub const REWRITE_TAG_SAOP: u64 = 25;
+pub const REWRITE_TAG_SUBLINK: u64 = 26;
+pub const REWRITE_TAG_SUBPLAN: u64 = 27;
+pub const REWRITE_TAG_AGGREF: u64 = 28;
+pub const REWRITE_TAG_WINDOW_FUNC: u64 = 29;
+pub const REWRITE_TAG_PHV: u64 = 31;
+pub const REWRITE_TAG_LIST: u64 = 32;
+pub const REWRITE_TAG_ARRAY_EXPR: u64 = 33;
 pub const TAG_COLLATE_EXPR: u64 = 34;
 pub const TAG_GROUPING_FUNC: u64 = 35;
-pub const TAG_JSON_EXPR: u64 = 36;
-pub const TAG_CUSTOM_SCAN: u64 = 37;
-pub const TAG_APPEND: u64 = 38;
-pub const TAG_MERGE_APPEND: u64 = 39;
-pub const TAG_SUBQUERY_SCAN: u64 = 40;
-pub const TAG_NESTLOOP: u64 = 41;
-pub const TAG_CUSTOM_PATH: u64 = 51;
-pub const TAG_PROJ_PATH: u64 = 52;
+pub const REWRITE_TAG_JSON_EXPR: u64 = 36;
+pub const REWRITE_TAG_CUSTOM_SCAN: u64 = 37;
+pub const REWRITE_TAG_APPEND: u64 = 38;
+pub const REWRITE_TAG_MERGE_APPEND: u64 = 39;
+pub const REWRITE_TAG_SUBQUERY_SCAN: u64 = 40;
+pub const REWRITE_TAG_NESTLOOP: u64 = 41;
+pub const REWRITE_TAG_CUSTOM_PATH: u64 = 51;
+pub const REWRITE_TAG_PROJ_PATH: u64 = 52;
 pub const TAG_WINDOW_PATH: u64 = 53;
 pub const TAG_SUBQ_PATH: u64 = 54;
-pub const TAG_SORT_PATH: u64 = 55;
-pub const TAG_INCSORT_PATH: u64 = 56;
-pub const TAG_GATHER_MERGE_PATH: u64 = 58;
-pub const TAG_AGG_PATH: u64 = 59;
+pub const REWRITE_TAG_SORT_PATH: u64 = 55;
+pub const REWRITE_TAG_INCSORT_PATH: u64 = 56;
+pub const REWRITE_TAG_GATHER_MERGE_PATH: u64 = 58;
+pub const REWRITE_TAG_AGG_PATH: u64 = 59;
 pub const TAG_GROUP_PATH: u64 = 60;
 pub const TAG_GSETS_PATH: u64 = 61;
-pub const TAG_ROW_EXPR: u64 = 72;
+pub const REWRITE_TAG_ROW_EXPR: u64 = 72;
 pub const TAG_MINMAX_EXPR: u64 = 73;
 pub const TAG_COERCE_IO: u64 = 74;
-pub const TAG_ALT_SUBPLAN: u64 = 75;
+pub const REWRITE_TAG_ALT_SUBPLAN: u64 = 75;
 
-/// C-ABI mirror of `SiftAggLeaves` (`src/agg/plan/int.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftAggLeaves {
-    pub schema: *const SiftColSchema,
-    pub first: *const c_int,
-    pub nleaves: *const c_int,
-    pub json: *const bool,
-}
+pub use sift_pg_agg_exec::unnest::leaf::CSiftAggLeaves;
 
-/// C-ABI mirror of `SiftStoreSchema` (`src/core/store/ops.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftStoreSchema {
-    pub natts: c_int,
-    pub is_table: bool,
-    pub has_jsonb: bool,
-    pub atts: *mut c_void,
-    pub leaves: *const SiftColSchema,
-    pub att_first: *const c_int,
-    pub att_nleaves: *const c_int,
-    pub att_opfamily: *const u32,
-    pub leaf_kinds: *const u32,
-    pub leaf_hints: *const u8,
-}
+pub use sift_pg_agg_exec::abi::win_topn::CSiftStoreSchema;
 
 /// C-ABI mirror of `AggPlan` (`src/agg/plan/int.h`).
 #[repr(C)]
@@ -315,13 +292,7 @@ pub struct CSiftAggRel {
     pub int_casts: bool,
 }
 
-/// C-ABI mirror of `SiftAggFunc` (`src/agg/engine.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftAggFunc {
-    pub nargs: c_int,
-    pub key: [c_int; SIFT_AGG_MAX_KEYS],
-}
+pub use sift_pg_agg_exec::abi::agg::CSiftAggFunc;
 
 pub use sift_pg_agg_abi::f2_agg_preagg_core::CSiftAggPgItem;
 
@@ -379,60 +350,13 @@ pub struct CSiftAggResolver {
 
 pub use crate::abi::sift_types::CSiftAggKey;
 
-/// C-ABI mirror of `SiftScopeLayoutDim` (`src/core/store/ops.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftScopeLayoutDim {
-    pub col: c_int,
-    pub path: c_int,
-    pub kind: u8,
-    pub nflags: u8,
-    pub flags: [[c_char; 64]; 3],
-}
+pub use crate::plan::abi::scope::CSiftScopeLayoutDim;
 
 pub use crate::plan::abi::scope::CSiftScopeLayoutRollup;
 
-/// C-ABI mirror of `SiftScopeLayoutListCube` (`src/core/store/ops.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftScopeLayoutListCube {
-    pub parent_leaf: u16,
-    pub nstr: u8,
-    pub nval: u8,
-    pub complete: u8,
-    pub str_leaf: [u16; 3],
-    pub val_leaf: [u16; 2],
-    pub val_is_float: [u8; 2],
-}
+pub use crate::plan::abi::scope::CSiftScopeLayoutListCube;
 
-/// C-ABI mirror of `SiftScopeLayout` (`src/core/store/ops.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftScopeLayout {
-    pub summary_gen: u64,
-    pub ring_cols: *mut c_void,
-    pub topk: c_int,
-    pub member_col: c_int,
-    pub time_col: c_int,
-    pub has_entity_month: bool,
-    pub has_em_day_masks: bool,
-    pub has_dsets: bool,
-    pub nmeas: c_int,
-    pub meas_col: [c_int; 128],
-    pub meas_path: [c_int; 128],
-    pub meas_key: [[c_char; 64]; 128],
-    pub float_meas: [u64; 2],
-    pub bin_meas: [u64; 2],
-    pub complete_map_meas: [u64; 2],
-    pub bin_cut: [[f64; 2]; 128],
-    pub meas_scale: [u8; 128],
-    pub ndims: c_int,
-    pub dims: [CSiftScopeLayoutDim; 8],
-    pub nrollups: c_int,
-    pub rollups: [CSiftScopeLayoutRollup; 4],
-    pub nlist_cubes: u8,
-    pub list_cubes: [CSiftScopeLayoutListCube; 4],
-}
+pub use crate::plan::abi::scope::CSiftScopeLayout;
 
 // Pure inline helpers mirroring `src/agg/*.h`
 

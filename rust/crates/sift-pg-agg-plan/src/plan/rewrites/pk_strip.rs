@@ -11,7 +11,7 @@ use sift_planner::plan_rewrites::dispatch_entry;
 
 use crate::plan::abi::rewrite::{
     QTW_DONT_COPY_QUERY, QTW_IGNORE_JOINALIASES, RELKIND_PARTITIONED_TABLE, RELKIND_RELATION,
-    TAG_QUERY, TAG_RTE, TAG_VAR,
+    REWRITE_TAG_QUERY as TAG_QUERY, REWRITE_TAG_RTE as TAG_RTE, REWRITE_TAG_VAR as TAG_VAR,
 };
 use crate::plan::bridge::ast_helpers::group_exprs_ptr;
 use crate::plan::bridge::pg_ops::{
@@ -532,7 +532,6 @@ fn pk_ext_dispatch(
     Ok(out)
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_pk_strip(q: *mut c_void) -> bool {
     if q.is_null() || (node_get(1, p2u(q), 0)[0] & 1) == 0 {
         return false;

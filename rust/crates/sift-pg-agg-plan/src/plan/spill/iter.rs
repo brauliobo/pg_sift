@@ -37,7 +37,7 @@ use crate::abi::consts::SEEK_SET;
 const SEEK_CUR: i32 = 1;
 
 #[derive(Copy, Clone, Debug)]
-pub struct Frame {
+pub struct SpillPartitionFrame {
     pub set: *mut SpillSet,
     pub next: u32,
 }
@@ -52,7 +52,7 @@ pub struct RsGroupSpillIter {
     pub rec_c: CSiftRecBuf,
     pub rec: Vec<u8>,
     pub chunk: Vec<u8>,
-    pub stack: [Frame; SIFT_SPILL_MAX_DEPTH + 1],
+    pub stack: [SpillPartitionFrame; SIFT_SPILL_MAX_DEPTH + 1],
     pub top: i32,
     pub ht: CSiftSaltedHT,
     pub live: bool,
@@ -864,7 +864,7 @@ impl RsGroupSpillIter {
             // SAFETY: `sub` and `self.sp` are valid.
             check_status(unsafe { (*sub).seal(&mut (*self.sp).open_files, &mut bytes, err) })?;
             self.top += 1;
-            self.stack[self.top as usize] = Frame { set: sub, next: 0 };
+            self.stack[self.top as usize] = SpillPartitionFrame { set: sub, next: 0 };
         }
         Ok(false)
     }

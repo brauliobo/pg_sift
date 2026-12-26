@@ -25,7 +25,6 @@ pub use sift_pg_col::host::types::agg::{
 /// # Safety
 /// `text` must be a valid NUL-terminated UTF-8 string; `out` must be writable;
 /// `err` must be null or a valid writable `SiftErrBuf`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_scope_parse(
     text: *const c_char,
     out: *mut *mut SiftRsScopeParsed,
@@ -62,7 +61,6 @@ pub unsafe extern "C" fn sift_rs_scope_parse(
 ///
 /// # Safety
 /// `p` must be null or returned by `sift_rs_scope_parse` and not yet dropped.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_scope_parsed_drop(p: *mut c_void) {
     if !p.is_null() {
         // SAFETY: `p` was allocated via `Box::into_raw`.
@@ -74,7 +72,6 @@ pub unsafe extern "C" fn sift_rs_scope_parsed_drop(p: *mut c_void) {
 ///
 /// # Safety
 /// `p` must be a valid readable `SiftRsScopeParsed`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_scope_parsed_len(p: *const SiftRsScopeParsed) -> c_int {
     // SAFETY: caller passes valid handle.
     unsafe { p.as_ref() }.map_or(0, |s| s.specs.len() as c_int)
@@ -85,7 +82,6 @@ pub unsafe extern "C" fn sift_rs_scope_parsed_len(p: *const SiftRsScopeParsed) -
 /// # Safety
 /// `p` and `out` must be valid pointers; borrowed pointers in `out` remain valid
 /// until `sift_rs_scope_parsed_drop(p)`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_scope_parsed_get(
     p: *const SiftRsScopeParsed,
     idx: c_int,
@@ -123,7 +119,6 @@ pub unsafe extern "C" fn sift_rs_scope_parsed_get(
 ///
 /// # Safety
 /// `p` must be a valid readable `SiftRsScopeParsed`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_scope_parsed_col(
     p: *const SiftRsScopeParsed,
     spec_idx: c_int,

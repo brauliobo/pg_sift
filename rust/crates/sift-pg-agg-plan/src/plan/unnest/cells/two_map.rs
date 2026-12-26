@@ -22,8 +22,9 @@ use crate::plan::unnest::cells::two::{
 };
 use crate::plan::unnest::cells::two_bind::jexpr_injective_dim_pay_inner;
 use crate::plan::unnest::host::{
-    TAG_CONST, TAG_VAR, agg_key_generic, agg_type_native, bms_is_member, list_len, list_nth,
-    mcxt_alloc, node_inspect, pg_equal, pg_globals, strip_relabel_const, text_bytes_equal,
+    UNNEST_TAG_CONST as TAG_CONST, UNNEST_TAG_VAR as TAG_VAR, agg_key_generic, agg_type_native,
+    bms_is_member, list_len, list_nth, mcxt_alloc, node_inspect, pg_equal, pg_globals,
+    strip_relabel_const, text_bytes_equal,
 };
 use crate::plan::unnest::month_shift::{month_expr_derive_inner, month_expr_jexpr_inner};
 use core::ffi::{c_int, c_void};

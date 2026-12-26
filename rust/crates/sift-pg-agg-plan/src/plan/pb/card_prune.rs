@@ -21,10 +21,11 @@ use super::price::ordering_op_rs;
 use super::range::range_join_rows_rs;
 use super::{
     PB_CALL_CARD_GROUPS, PB_CALL_CARD_QUERY, PB_CALL_CARD_REL, PB_CALL_CONST_ARRAY_LEN,
-    PB_CALL_REL_PATHS, PBO_EXPR_EXTRACT, PBO_SELECTIVITY, PBO_SIFT_PLAN_CALL, PBO_STATS,
-    PBQ_GUC_FLAGS, PBQ_INDEX_INFO, PBQ_MISC_NODE_INFO, PBQ_NODE_SET_PTR, PBQ_OP_FUNC_INFO,
-    PBQ_REL_INFO, PBQ_RESTRICT_INFO, PBQ_RTE_INFO, SiftPbLeafArgs, TAG_BOOLEXPR, bms_membership,
-    list_len, list_nth, node_tag, pb_op, pb_q, pg_lappend, pg_list_free, pg_pred,
+    PB_CALL_REL_PATHS, PB_TAG_BOOLEXPR as TAG_BOOLEXPR, PBO_EXPR_EXTRACT, PBO_SELECTIVITY,
+    PBO_SIFT_PLAN_CALL, PBO_STATS, PBQ_GUC_FLAGS, PBQ_INDEX_INFO, PBQ_MISC_NODE_INFO,
+    PBQ_NODE_SET_PTR, PBQ_OP_FUNC_INFO, PBQ_REL_INFO, PBQ_RESTRICT_INFO, PBQ_RTE_INFO,
+    SiftPbLeafArgs, bms_membership, list_len, list_nth, node_tag, pb_op, pb_q, pg_lappend,
+    pg_list_free, pg_pred,
 };
 use crate::plan::consts::{TAG_OPEXPR, TAG_VAR};
 

@@ -27,9 +27,9 @@ use crate::plan::hybrid::state::{
 use crate::plan::consts::TAG_VAR;
 use crate::plan::consts::{SIFT_HYB_ARRAY_GUESS, SIFT_TIDB_POINT_MAX};
 const SIFT_HYB_TABLE_ROW: f64 = 0.2;
-const SIFT_BIND_SCORE: i64 = 1;
 #[allow(unused_imports)]
 use crate::abi::consts::SK_ISNULL;
+use crate::plan::consts::SIFT_BIND_SCORE_LONG as SIFT_BIND_SCORE;
 
 #[inline]
 const fn dir_to_u32(d: HybridDir) -> u32 {
@@ -919,7 +919,7 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                     vis,
                     b.tid,
                     b.n,
-                    b.vm_trusted as usize as u64,
+                    b.vm_trusted.map_or(0, |trusted| trusted as usize as u64),
                     b.vm_arg as usize as u64,
                     r.a[2] as usize as *mut u64,
                 )?;

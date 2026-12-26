@@ -30,9 +30,9 @@ use crate::plan::maint::orch::{
 use sift_pg_base::abi::engine::CSiftSegEntry;
 
 const SIFT_GOAL_VACUUM: c_int = 2;
-const SIFT_MSTEP_DONE: c_int = 0;
-const SIFT_MSTEP_MORE: c_int = 1;
-const SIFT_MSTEP_DEFERRED: c_int = 3;
+use crate::plan::consts::SIFT_MSTEP_DEFERRED_INT as SIFT_MSTEP_DEFERRED;
+use crate::plan::consts::SIFT_MSTEP_DONE_INT as SIFT_MSTEP_DONE;
+use crate::plan::consts::SIFT_MSTEP_MORE_INT as SIFT_MSTEP_MORE;
 
 thread_local! {
     static SERVER_CFG: RefCell<MaintServerCfg> = const { RefCell::new(MaintServerCfg::new()) };
@@ -50,8 +50,7 @@ pub unsafe extern "C" fn sift_rs_mops_f1_step(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
-        // SAFETY: reads start timestamp.
-        let began = unsafe { sift_maint_host_now_us() };
+        let began = sift_maint_host_now_us();
         // SAFETY: reads directory snapshot summary.
         let snap = unsafe { read_dir_snap_info(index)? };
         let backoff_active = if snap.nsealed > 0 {
@@ -220,8 +219,7 @@ pub fn sift_rs_sched_cfg_set_worker(db: u32, session_launched: bool) {
     });
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_maint_launcher_preloaded() -> bool {
+pub fn sift_maint_launcher_preloaded() -> bool {
     SERVER_CFG.with(|c| c.borrow().launcher_registered)
 }
 

@@ -36,9 +36,9 @@ pub mod fuse;
 #[cfg(feature = "host-pg")]
 pub mod gsets;
 #[cfg(feature = "host-pg")]
-pub mod join_star;
+pub mod join_safety;
 #[cfg(feature = "host-pg")]
-pub mod join_star_ext;
+pub mod join_star;
 #[cfg(feature = "host-pg")]
 pub mod leaf_helpers;
 #[cfg(feature = "host-pg")]
@@ -64,13 +64,13 @@ pub mod refuse;
 #[cfg(feature = "host-pg")]
 pub mod refuse_why;
 #[cfg(feature = "host-pg")]
+pub mod rollup_markers;
+#[cfg(feature = "host-pg")]
 pub mod rules;
 #[cfg(feature = "host-pg")]
 pub mod rules_cte;
 #[cfg(feature = "host-pg")]
 pub mod scope;
-#[cfg(feature = "host-pg")]
-pub mod scope_ext;
 
 use core::ffi::{CStr, c_char, c_void};
 use core::ptr;
@@ -423,69 +423,69 @@ pub const PB_CB_SCOPE_RW: u32 = 12;
 
 // Dense NodeTag codes mapped by `PBQ_NODE_TAG`
 pub const TAG_OTHER: u64 = 0;
-pub const TAG_SAOP: u64 = 6;
-pub const TAG_BOOLEXPR: u64 = 8;
-pub const TAG_RELABEL: u64 = 10;
-pub const TAG_AGGREF: u64 = 11;
-pub const TAG_GROUPINGFUNC: u64 = 12;
-pub const TAG_SUBPLAN: u64 = 15;
-pub const TAG_PHV: u64 = 16;
+pub const PB_TAG_SAOP: u64 = 6;
+pub const PB_TAG_BOOLEXPR: u64 = 8;
+pub const PB_TAG_RELABEL: u64 = 10;
+pub const PB_TAG_AGGREF: u64 = 11;
+pub const PB_TAG_GROUPINGFUNC: u64 = 12;
+pub const PB_TAG_SUBPLAN: u64 = 15;
+pub const PB_TAG_PHV: u64 = 16;
 pub const TAG_SUBSCR: u64 = 17;
-pub const TAG_NULLIF: u64 = 19;
-pub const TAG_QUERY: u64 = 20;
-pub const TAG_RTE: u64 = 21;
-pub const TAG_JOINEXPR: u64 = 22;
-pub const TAG_FROMEXPR: u64 = 23;
+pub const PB_TAG_NULLIF: u64 = 19;
+pub const PB_TAG_QUERY: u64 = 20;
+pub const PB_TAG_RTE: u64 = 21;
+pub const PB_TAG_JOINEXPR: u64 = 22;
+pub const PB_TAG_FROMEXPR: u64 = 23;
 pub const TAG_RINFO: u64 = 24;
-pub const TAG_LIST: u64 = 25;
+pub const PB_TAG_LIST: u64 = 25;
 pub const TAG_EXECUTESTMT: u64 = 27;
-pub const TAG_PROJ_PATH: u64 = 30;
+pub const PB_TAG_PROJ_PATH: u64 = 30;
 pub const TAG_GATHER_PATH: u64 = 31;
-pub const TAG_GATHER_MERGE_PATH: u64 = 32;
-pub const TAG_CUSTOM_PATH: u64 = 33;
-pub const TAG_INDEX_PATH: u64 = 34;
-pub const TAG_BITMAP_HEAP_PATH: u64 = 35;
-pub const TAG_LIMIT_PATH: u64 = 36;
+pub const PB_TAG_GATHER_MERGE_PATH: u64 = 32;
+pub const PB_TAG_CUSTOM_PATH: u64 = 33;
+pub const PB_TAG_INDEX_PATH: u64 = 34;
+pub const PB_TAG_BITMAP_HEAP_PATH: u64 = 35;
+pub const PB_TAG_LIMIT_PATH: u64 = 36;
 pub const TAG_SUBQUERY_PATH: u64 = 37;
-pub const TAG_SORT_PATH: u64 = 38;
-pub const TAG_INCSORT_PATH: u64 = 39;
-pub const TAG_MEMOIZE_PATH: u64 = 40;
-pub const TAG_AGG_PATH: u64 = 41;
+pub const PB_TAG_SORT_PATH: u64 = 38;
+pub const PB_TAG_INCSORT_PATH: u64 = 39;
+pub const PB_TAG_MEMOIZE_PATH: u64 = 40;
+pub const PB_TAG_AGG_PATH: u64 = 41;
 pub const TAG_UNIQUE_PATH: u64 = 42;
-pub const TAG_NEST_PATH: u64 = 43;
-pub const TAG_MERGE_PATH: u64 = 44;
-pub const TAG_HASH_PATH: u64 = 45;
+pub const PB_TAG_NEST_PATH: u64 = 43;
+pub const PB_TAG_MERGE_PATH: u64 = 44;
+pub const PB_TAG_HASH_PATH: u64 = 45;
 pub const TAG_MATERIAL_PATH: u64 = 46;
-pub const TAG_CUSTOM_SCAN: u64 = 50;
-pub const TAG_SUBQUERY_SCAN: u64 = 51;
-pub const TAG_APPEND: u64 = 52;
-pub const TAG_MERGE_APPEND: u64 = 53;
+pub const PB_TAG_CUSTOM_SCAN: u64 = 50;
+pub const PB_TAG_SUBQUERY_SCAN: u64 = 51;
+pub const PB_TAG_APPEND: u64 = 52;
+pub const PB_TAG_MERGE_APPEND: u64 = 53;
 pub const TAG_BITMAP_AND: u64 = 54;
 pub const TAG_BITMAP_OR: u64 = 55;
-pub const TAG_INDEX_SCAN: u64 = 56;
-pub const TAG_INDEX_ONLY_SCAN: u64 = 57;
+pub const PB_TAG_INDEX_SCAN: u64 = 56;
+pub const PB_TAG_INDEX_ONLY_SCAN: u64 = 57;
 pub const TAG_BITMAP_INDEX_SCAN: u64 = 58;
-pub const TAG_BITMAP_HEAP_SCAN: u64 = 59;
+pub const PB_TAG_BITMAP_HEAP_SCAN: u64 = 59;
 pub const TAG_CTE_SCAN: u64 = 60;
 pub const TAG_FUNCTION_SCAN: u64 = 61;
-pub const TAG_NESTLOOP: u64 = 62;
+pub const PB_TAG_NESTLOOP: u64 = 62;
 pub const TAG_HASHJOIN: u64 = 63;
 pub const TAG_MERGEJOIN: u64 = 64;
-pub const TAG_AGG: u64 = 65;
+pub const PB_TAG_AGG: u64 = 65;
 pub const TAG_GROUP: u64 = 66;
-pub const TAG_SORT: u64 = 67;
+pub const PB_TAG_SORT: u64 = 67;
 pub const TAG_INCSORT: u64 = 68;
-pub const TAG_LIMIT: u64 = 69;
+pub const PB_TAG_LIMIT: u64 = 69;
 pub const TAG_RESULT: u64 = 70;
 pub const TAG_WINDOWAGG: u64 = 71;
 pub const TAG_PROJECTSET: u64 = 72;
-pub const TAG_UNIQUE: u64 = 73;
-pub const TAG_MATERIAL: u64 = 74;
+pub const PB_TAG_UNIQUE: u64 = 73;
+pub const PB_TAG_MATERIAL: u64 = 74;
 pub const TAG_GATHER: u64 = 75;
 pub const TAG_GATHER_MERGE: u64 = 76;
 pub const TAG_MEMOIZE: u64 = 77;
-pub const TAG_HASH: u64 = 78;
-pub const TAG_SEQ_SCAN: u64 = 79;
+pub const PB_TAG_HASH: u64 = 78;
+pub const PB_TAG_SEQ_SCAN: u64 = 79;
 
 // ============================================================================
 // Typed Helper Wrappers
@@ -799,7 +799,7 @@ pub unsafe fn cstr_opt<'a>(p: *const c_char) -> Option<&'a str> {
 // Re-entrant AST Walker & Mutator Trampolines
 // ============================================================================
 
-struct WalkCtx<'a> {
+struct PlannerWalkContext<'a> {
     f: &'a mut dyn FnMut(*mut c_void) -> Result<bool, SiftError>,
 }
 
@@ -811,7 +811,7 @@ pub fn pg_expr_walk(
     node: *mut c_void,
     f: &mut dyn FnMut(*mut c_void) -> Result<bool, SiftError>,
 ) -> Result<bool, SiftError> {
-    let mut ctx = WalkCtx { f };
+    let mut ctx = PlannerWalkContext { f };
     let mut a = SiftPbLeafArgs::default();
     a.u[0] = 0;
     a.p[0] = node;
@@ -825,7 +825,7 @@ pub fn pg_query_walk(
     flags: i32,
     f: &mut dyn FnMut(*mut c_void) -> Result<bool, SiftError>,
 ) -> Result<bool, SiftError> {
-    let mut ctx = WalkCtx { f };
+    let mut ctx = PlannerWalkContext { f };
     let mut a = SiftPbLeafArgs::default();
     a.u[0] = 1;
     a.p[0] = q;
@@ -851,7 +851,7 @@ pub fn pg_expr_mut(
 /// Re-entrant walker step invoked by `pb_walk_cb` in `plan_bridge_pg.c`.
 ///
 /// # Safety
-/// `ctx` must point to a live `WalkCtx`; `stop_out` and `err` must be valid.
+/// `ctx` must point to a live `PlannerWalkContext`; `stop_out` and `err` must be valid.
 pub unsafe fn sift_rs_pb_walk_step(
     ctx: *mut c_void,
     node: *mut c_void,
@@ -859,8 +859,8 @@ pub unsafe fn sift_rs_pb_walk_step(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
-        // SAFETY: `ctx` is a live `WalkCtx` on the stack of `pg_expr_walk`/`pg_query_walk`.
-        let w = unsafe { &mut *ctx.cast::<WalkCtx<'_>>() };
+        // SAFETY: `ctx` is a live `PlannerWalkContext` on the stack of `pg_expr_walk`/`pg_query_walk`.
+        let w = unsafe { &mut *ctx.cast::<PlannerWalkContext<'_>>() };
         let stop = (w.f)(node)?;
         // SAFETY: `stop_out` is a valid stack pointer in `pb_walk_cb`.
         unsafe { *stop_out = stop };

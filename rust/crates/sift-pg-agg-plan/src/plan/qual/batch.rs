@@ -37,7 +37,7 @@ use crate::plan::qual::batch_keys::{
 };
 use crate::plan::qual::batch_pipe::{RustBq, S1QualPipeHost, bq_filter, bq_open};
 
-pub const SIFT_AGG_BQ_RELID: u64 = 1;
+pub use crate::plan::consts::SIFT_AGG_BQ_RELID_WORD as SIFT_AGG_BQ_RELID;
 const SIFT_BQ_VX: i32 = 1;
 #[allow(unused_imports)]
 use crate::abi::consts::SIFT_AGG_JF8_VATT;
@@ -45,12 +45,12 @@ use crate::abi::consts::SIFT_AGG_JF8_VATT;
 use crate::abi::consts::SIFT_AGG_JINT_VATT;
 #[allow(unused_imports)]
 use crate::abi::consts::SIFT_AGG_JPRES_VATT;
+use crate::plan::consts::SIFT_AGG_SCALE_DATUM_ATTNO as SIFT_AGG_SCALE_DATUM;
 use crate::plan::consts::{
-    IS_NULL_TEST, OR_EXPR, PARAM_EXTERN, SIFT_AGG_JVIRT_VATT, TAG_BOOLEXPR, TAG_CONST,
-    TAG_NULLTEST, TAG_OPEXPR,
+    IS_NULL_TEST, OR_EXPR, PARAM_EXTERN_WORD as PARAM_EXTERN, SIFT_AGG_JVIRT_VATT, TAG_BOOLEXPR,
+    TAG_CONST, TAG_NULLTEST, TAG_OPEXPR,
 };
 use crate::plan::consts::{TAG_PARAM, TAG_VAR};
-const SIFT_AGG_SCALE_DATUM: i16 = -1;
 
 #[repr(C)]
 struct CSiftAggBatchHead {
@@ -106,6 +106,7 @@ fn vatt_raises(att: i32) -> bool {
     (att >= SIFT_AGG_JF8_VATT && att < SIFT_AGG_JPRES_VATT) || att >= SIFT_AGG_JINT_VATT
 }
 
+#[derive(Debug)]
 pub struct RustPgQual {
     x: *mut CSiftAggPgExpr,
     slots: Vec<c_int>,

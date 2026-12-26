@@ -446,7 +446,7 @@ pub fn op_405(a: &mut SiftApArgs) -> Result<bool, SiftError> {
         7 => {
             if b == 2 {
                 let fp = fd_get(a.p[0], FD_SIFTSCOPEOPS_KEY_SUMMARY_STATE);
-                let (mut pub_v, mut dm, mut dlp) = (false, 0 as c_int, 0.0f64);
+                let (mut pub_v, mut dm, mut dlp) = (false, 0, 0.0f64);
                 a.u[0] = if fp != 0 {
                     tfn(
                         327,

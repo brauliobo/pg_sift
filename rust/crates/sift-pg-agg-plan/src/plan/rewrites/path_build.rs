@@ -17,8 +17,10 @@ use sift_pg_agg_abi::agg::CSiftAggSpec;
 use crate::hooks::{sift_agg_join_has_custom_path, sift_explain_index};
 use crate::plan::abi::rewrite::{
     AGG_HASHED, AGG_PLAIN, AGG_SORTED, CAggPlan, FIRST_LOW_INVALID_HEAP_ATTNO,
-    PVC_INCLUDE_AGGREGATES, PVC_INCLUDE_PLACEHOLDERS, PVC_INCLUDE_WINDOWFUNCS, TAG_AGG_PATH,
-    TAG_AGGREF, TAG_GROUP_PATH, TAG_GSETS_PATH, TAG_PARAM, TAG_PROJ_PATH, TAG_SUBPLAN, TAG_VAR,
+    PVC_INCLUDE_AGGREGATES, PVC_INCLUDE_PLACEHOLDERS, PVC_INCLUDE_WINDOWFUNCS,
+    REWRITE_TAG_AGG_PATH as TAG_AGG_PATH, REWRITE_TAG_AGGREF as TAG_AGGREF,
+    REWRITE_TAG_PARAM as TAG_PARAM, REWRITE_TAG_PROJ_PATH as TAG_PROJ_PATH,
+    REWRITE_TAG_SUBPLAN as TAG_SUBPLAN, REWRITE_TAG_VAR as TAG_VAR, TAG_GROUP_PATH, TAG_GSETS_PATH,
 };
 use crate::plan::bridge::pg_ops::{
     bms_add_member, bms_is_empty, bms_is_member, copy_object, expr_kids, lappend, lappend_oid,
@@ -505,7 +507,6 @@ pub unsafe extern "C" fn sift_agg_collect_params(n: *mut c_void, out: *mut *mut 
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_spec_collect_params(
     spec: *const CSiftAggSpec,
     out: *mut *mut c_void,
@@ -624,7 +625,6 @@ pub unsafe extern "C" fn sift_agg_postgres_path(
     })
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_postgres_serial_path(
     root: *mut c_void,
     input_rel: *mut c_void,
@@ -649,13 +649,11 @@ pub unsafe extern "C" fn sift_agg_postgres_serial_path(
     })
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_postgres_join_path(p: *mut CAggPlan) -> *mut c_void {
+pub unsafe fn sift_agg_postgres_join_path(p: *mut CAggPlan) -> *mut c_void {
     // SAFETY: zero live Drop locals across `run_pg`.
     u2p(unsafe { run_pg(0u64, || postgres_join_path_impl(p)) })
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_price_distinct_sorts(root: *mut c_void, out: *mut c_void) {
     // SAFETY: zero live Drop locals across `run_pg`.
     unsafe { run_pg((), || price_distinct_sorts_impl(p2u(root), p2u(out))) };

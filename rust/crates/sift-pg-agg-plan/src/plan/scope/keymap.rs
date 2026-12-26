@@ -321,8 +321,7 @@ pub unsafe extern "C" fn sift_keymap_forget(m: *mut CSiftKeyMap) {
     km.extra = ptr::null_mut();
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_keymap_transient_n(m: *const CSiftKeyMap) -> u32 {
+pub unsafe fn sift_keymap_transient_n(m: *const CSiftKeyMap) -> u32 {
     // SAFETY: `m` is valid.
     let ex = unsafe { (*m).extra };
     if ex.is_null() {
@@ -547,7 +546,6 @@ pub unsafe extern "C" fn sift_keymap_bytes(
     unsafe { sift_cdict_str((*m).extra.cast(), (-1 - code) as u32, len) }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_keymap_member_hash(m: *mut CSiftKeyMap, code: i64) -> u64 {
     if code < 0 {
         let mut len = 0u32;

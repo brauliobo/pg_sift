@@ -14,10 +14,10 @@ use sift_abi::agg::{
 use sift_abi::pg::{DATEOID, INT2OID, INT4OID, INT8OID, TIMESTAMPOID, TIMESTAMPTZOID};
 use sift_pg_agg_exec::consts::{CALL_OFF_KIND, SIFT_AGG_CALL_SIZE, SPEC_OFF_AGG, SPEC_OFF_NAGGS};
 
-const SAGG_P_TWO_STAGE: c_int = 1;
-const SAGG_P_RADIX_GROUPED: c_int = 2;
-const SAGG_P_RADIX_UNGROUPED_DIST: c_int = 3;
-const SAGG_P_ROWS: c_int = 4;
+use crate::plan::consts::SAGG_P_RADIX_GROUPED_INT as SAGG_P_RADIX_GROUPED;
+use crate::plan::consts::SAGG_P_RADIX_UNGROUPED_DIST_INT as SAGG_P_RADIX_UNGROUPED_DIST;
+use crate::plan::consts::SAGG_P_ROWS_INT as SAGG_P_ROWS;
+use crate::plan::consts::SAGG_P_TWO_STAGE_INT as SAGG_P_TWO_STAGE;
 
 use sift_abi::agg::SAGG_AVG_DISTINCT;
 use sift_abi::agg::SAGG_SUM_DISTINCT;
@@ -25,17 +25,17 @@ use sift_abi::agg::SAGG_SUM_DISTINCT;
 const SIFT_PAR_MIN_SHARE_BYTES: u64 = 64 * 1024;
 const SIFT_PAR_LOCAL_BYTES: u64 = 32 << 20;
 const SIFT_PAR_SCAN_BYTES: u64 = 3 * SIFT_PAR_MIN_SHARE_BYTES + 4 * 8192;
-const SIFT_RADIX_CHUNK_SIZE: f64 = (64 * 1024) as f64;
-const SIFT_RADIX_DSM_POOL_MAX_BYTES: f64 = (64u64 << 20) as f64;
+use crate::plan::consts::SIFT_RADIX_CHUNK_SIZE_COST as SIFT_RADIX_CHUNK_SIZE;
+use crate::plan::consts::SIFT_RADIX_DSM_POOL_MAX_BYTES_COST as SIFT_RADIX_DSM_POOL_MAX_BYTES;
 const SIFT_PAR_POOL_BIG_GROUPS: f64 = 400_000.0;
 const SIFT_PAR_POOL_BIG: f64 = 1.5;
 const SIFT_PAR_POOL_SAFETY: f64 = 1.25;
 const SIFT_PAR_DIST_FLAT_SHARE: f64 = 0.3;
 
-const SIFT_HT_MIN_SLOTS: u64 = 64;
-const SIFT_HT_MAX_LOAD_NUM: u64 = 7;
-const SIFT_HT_MAX_LOAD_DEN: u64 = 8;
-const SIFT_MEM_EXACT_BLOCK: u64 = 2048;
+use crate::plan::consts::SIFT_HT_MIN_SLOTS_WORD as SIFT_HT_MIN_SLOTS;
+use crate::plan::consts::SIFT_MEM_EXACT_BLOCK_WORD as SIFT_MEM_EXACT_BLOCK;
+use sift_pg_agg_exec::abi::vec::SIFT_HT_MAX_LOAD_DEN;
+use sift_pg_agg_exec::abi::vec::SIFT_HT_MAX_LOAD_NUM;
 
 /// Returns human-readable name for a `SiftAggParStrategy` (`sift_agg_par_strategy_name`).
 pub fn sift_agg_par_strategy_name(strategy: c_int) -> *const c_char {

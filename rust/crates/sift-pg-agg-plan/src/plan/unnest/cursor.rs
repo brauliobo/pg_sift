@@ -56,7 +56,6 @@ unsafe fn borrow_unnest_in<'a>(input: *const CSiftUnnestIn) -> UnnestSlices<'a> 
 ///
 /// # Safety
 /// `input` (and `input.lay`) and `cur` must be valid pointers.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_unnest_done(
     input: *const CSiftUnnestIn,
     cur: *const CSiftUnnestCursor,
@@ -70,7 +69,6 @@ pub unsafe extern "C" fn sift_unnest_done(
 /// # Safety
 /// All non-null pointers in `input`, `cur`, `parent_idx`, `elem_idx`, and `fallback` must be valid
 /// for their respective lengths.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_unnest_expand(
     input: *const CSiftUnnestIn,
     cur: *mut CSiftUnnestCursor,
@@ -140,8 +138,7 @@ pub unsafe extern "C" fn sift_unnest_any(
 ///
 /// # Safety
 /// If `bits` is non-null, it must cover `[lo, hi)`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_unnest_count_bits(bits: *const u64, lo: u32, hi: u32) -> u32 {
+pub unsafe fn sift_unnest_count_bits(bits: *const u64, lo: u32, hi: u32) -> u32 {
     if lo >= hi {
         return 0;
     }

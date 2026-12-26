@@ -9,6 +9,8 @@ pub mod dim_compose;
 #[cfg(feature = "host-pg")]
 pub mod dim_map;
 #[cfg(feature = "host-pg")]
+pub mod dimension_filters;
+#[cfg(feature = "host-pg")]
 pub mod journal_guard;
 #[cfg(feature = "host-pg")]
 pub mod keymap;
@@ -35,8 +37,6 @@ pub mod pg;
 pub mod pg_leaf;
 #[cfg(feature = "host-pg")]
 pub mod plan_driver;
-#[cfg(feature = "host-pg")]
-pub mod plan_ext;
 #[cfg(feature = "host-pg")]
 pub mod plan_path;
 pub mod refusals;

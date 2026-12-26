@@ -27,8 +27,9 @@ use crate::ile::lat_plan::sift_agg_lateral_adopt;
 use crate::ile::util::sift_agg_rel_owned;
 use crate::plan::abi::rewrite::{
     AGG_REFUSE_JSON_ORDER, AGG_REFUSE_JSONB, AGG_REFUSE_NONE, CAggPlan, CSiftAggRel,
-    SIFT_AGG_ARM_SINGLE, SIFT_AGG_ARM_TOPN, SIFT_FUSE_PATHS_DONE, TAG_AGGREF, TAG_CONST,
-    TAG_GROUPING_FUNC, TAG_PHV, TAG_VAR, agg_col_class, agg_refused_at, zero_spec,
+    REWRITE_TAG_AGGREF as TAG_AGGREF, REWRITE_TAG_CONST as TAG_CONST, REWRITE_TAG_PHV as TAG_PHV,
+    REWRITE_TAG_VAR as TAG_VAR, SIFT_AGG_ARM_SINGLE, SIFT_AGG_ARM_TOPN, SIFT_FUSE_PATHS_DONE,
+    TAG_GROUPING_FUNC, agg_col_class, agg_refused_at, zero_spec,
 };
 use crate::plan::bridge::ast_helpers::base_type_oid;
 use crate::plan::bridge::pg_ops::{
@@ -493,14 +494,12 @@ pub unsafe extern "C" fn sift_agg_plan_rel(p: *const CAggPlan) -> CSiftAggRel {
     unsafe { run_pg(z, || plan_rel_impl(p)) }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_compile_agg_native(p: *mut CAggPlan, agg: *mut c_void) -> bool {
+pub unsafe fn sift_agg_compile_agg_native(p: *mut CAggPlan, agg: *mut c_void) -> bool {
     // SAFETY: zero live Drop locals across `run_pg`.
     unsafe { run_pg(false, || compile_agg_native_impl(p, p2u(agg))) }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_compile_sort_key(
+pub unsafe fn sift_agg_compile_sort_key(
     p: *mut CAggPlan,
     e: *mut c_void,
     k: *mut CSiftAggCol,
@@ -515,13 +514,11 @@ pub unsafe extern "C" fn sift_agg_index_owned(ix: *const c_void) -> bool {
     unsafe { run_pg(false, || index_owned_impl(p2u(ix))) }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_index_usable(ix: *const c_void) -> bool {
+pub unsafe fn sift_agg_index_usable(ix: *const c_void) -> bool {
     // SAFETY: zero live Drop locals across `run_pg`.
     unsafe { run_pg(false, || index_usable_impl(p2u(ix))) }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_outputs_as_written(
     p: *const CAggPlan,
     having: *const c_void,
@@ -530,7 +527,6 @@ pub unsafe extern "C" fn sift_agg_outputs_as_written(
     unsafe { run_pg(false, || outputs_as_written_impl(p, p2u(having))) }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_compile_head(
     p: *mut CAggPlan,
     extra: *mut c_void,
@@ -550,7 +546,6 @@ pub unsafe extern "C" fn sift_agg_compile_on(
     unsafe { run_pg(false, || compile_on_impl(p, p2u(extra), p2u(group_exprs))) }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_add_join_path(
     p: *mut CAggPlan,
     group_exprs: *mut c_void,
@@ -576,7 +571,6 @@ pub unsafe extern "C" fn sift_agg_add_join_path(
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_add_group_path(
     p: *mut CAggPlan,
     output_rel: *mut c_void,
@@ -618,7 +612,6 @@ pub unsafe extern "C" fn sift_agg_scan_paths(
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_upper_paths(
     root: *mut c_void,
     stage: u32,

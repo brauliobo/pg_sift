@@ -30,10 +30,10 @@ use crate::plan::common::pg_call_ret;
 use crate::plan::consts::SIFT_AGG_PGX_RELID;
 use crate::plan::host::unnest::plan_exec::exec_op;
 use crate::plan::unnest::host::{
-    SiftUnPgReq, TAG_ALTSUBPLAN, TAG_PARAM, TAG_SUBLINK, TAG_SUBPLAN, agg_type_native, cb_finish,
-    contain_volatile, get_base_type, list_concat_copy, list_free, list_len, list_member_int,
-    list_nth, make_bool_const, mcxt_current, mutator_recurse, node_children, node_inspect,
-    pull_var_clause,
+    SiftUnPgReq, TAG_ALTSUBPLAN, UNNEST_TAG_PARAM as TAG_PARAM, UNNEST_TAG_SUBLINK as TAG_SUBLINK,
+    UNNEST_TAG_SUBPLAN as TAG_SUBPLAN, agg_type_native, cb_finish, contain_volatile, get_base_type,
+    list_concat_copy, list_free, list_len, list_member_int, list_nth, make_bool_const,
+    mcxt_current, mutator_recurse, node_children, node_inspect, pull_var_clause,
 };
 use crate::plan::unnest::host_plan::{
     agg_node_may_raise, clause_bind, load_derive_pgexpr, pgexpr_item, pgexpr_vars,
@@ -51,11 +51,7 @@ use sift_pg_agg_abi::core_filter_eval::CSiftClause;
 /// # Safety
 /// `spec` must be valid; `eev` may be null.
 pub use crate::plan::unnest::cells::vqual::{cells_may_raise_inner, cells_vqual_ok_inner};
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_raw_elem_cols(
-    spec: *const CSiftAggSpec,
-    eev: *const c_void,
-) -> u64 {
+pub unsafe fn sift_agg_raw_elem_cols(spec: *const CSiftAggSpec, eev: *const c_void) -> u64 {
     pg_call_ret(0, || {
         // SAFETY: `eev` is valid or null; `spec` is valid.
         unsafe {
@@ -147,11 +143,7 @@ pub unsafe fn dist_notnull_elem_inner(
 ///
 /// # Safety
 /// `spec` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_dist_notnull_elem(
-    spec: *const CSiftAggSpec,
-    fclause: c_int,
-) -> c_int {
+pub unsafe fn sift_agg_dist_notnull_elem(spec: *const CSiftAggSpec, fclause: c_int) -> c_int {
     pg_call_ret(-1, || {
         // SAFETY: `spec` is valid.
         unsafe { dist_notnull_elem_inner(spec, fclause) }
@@ -351,8 +343,7 @@ pub unsafe fn cells_attr_input_ok_inner(k: *const CSiftAggCol) -> Result<bool, S
 ///
 /// # Safety
 /// `k` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_cells_attr_input_ok(k: *const CSiftAggCol) -> bool {
+pub unsafe fn sift_agg_cells_attr_input_ok(k: *const CSiftAggCol) -> bool {
     pg_call_ret(false, || {
         // SAFETY: `k` is valid.
         unsafe { cells_attr_input_ok_inner(k) }

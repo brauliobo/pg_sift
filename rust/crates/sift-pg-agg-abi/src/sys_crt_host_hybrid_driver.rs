@@ -5,7 +5,7 @@ use core::ffi::c_int;
 use core::ffi::c_void;
 
 #[repr(C)]
-#[derive(Copy, Clone)]
+#[derive(Copy, Clone, Debug)]
 pub struct CSiftHybridBatch {
     pub tid: *const u64,
     pub live: *const u64,

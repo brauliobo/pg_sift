@@ -20,9 +20,10 @@ use crate::hooks::{sift_agg_in_target, sift_agg_placeholder_is_expr};
 use crate::ile::safety_pred::agg_node_null_on_null;
 use crate::plan::abi::rewrite::{
     AGG_REFUSE_AGGREGATE, AGG_REFUSE_TOPN_SHAPE, CAggPlan, FIRST_LOW_INVALID_HEAP_ATTNO,
-    RELKIND_RELATION, RELOPT_BASEREL, SAGG_OUT_DIM_HEAP, SAGG_OUT_HEAP, SAGG_OUT_TOTAL,
-    SAGG_SRC_DIM, SELF_ITEM_PTR_ATTNO, SIFT_AGG_ARM_TOPN, SIFT_AGG_ELEM_PRESENT, TAG_FROM_EXPR,
-    TAG_JOIN_EXPR, TAG_PHV, TIDOID, agg_ext_stream, agg_star_preserves_dim, zero_col,
+    RELKIND_RELATION, RELOPT_BASEREL, REWRITE_TAG_FROM_EXPR as TAG_FROM_EXPR,
+    REWRITE_TAG_JOIN_EXPR as TAG_JOIN_EXPR, REWRITE_TAG_PHV as TAG_PHV, SAGG_OUT_DIM_HEAP,
+    SAGG_OUT_HEAP, SAGG_OUT_TOTAL, SAGG_SRC_DIM, SELF_ITEM_PTR_ATTNO, SIFT_AGG_ARM_TOPN,
+    SIFT_AGG_ELEM_PRESENT, TIDOID, agg_ext_stream, agg_star_preserves_dim, zero_col,
 };
 use crate::plan::bridge::pg_ops::{
     bms_add_member, bms_copy, bms_is_empty, bms_is_member, bms_is_subset, bms_make_singleton,
@@ -612,19 +613,16 @@ pub fn placeholder_key_impl(p: *mut CAggPlan, n: u64) -> Result<(bool, u64, bool
 
 // ---- Exported C-ABI entrypoints ----
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_rows_window_aggs(expr: *mut c_void) -> *mut c_void {
+pub unsafe fn sift_agg_rows_window_aggs(expr: *mut c_void) -> *mut c_void {
     // SAFETY: zero live Drop locals across `run_pg`.
     u2p(unsafe { run_pg(0u64, || rows_window_aggs_impl(p2u(expr))) })
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_rows_outputs(p: *mut CAggPlan) -> bool {
+pub unsafe fn sift_agg_rows_outputs(p: *mut CAggPlan) -> bool {
     // SAFETY: zero live Drop locals across `run_pg`.
     unsafe { run_pg(false, || rows_outputs_impl(p)) }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_nulled_placeholder(n: *mut c_void, root: *mut c_void) -> bool {
     if n.is_null() || root.is_null() || node_get(47, p2u(root), 3)[1] == 0 {
         return false;
@@ -641,18 +639,15 @@ pub unsafe extern "C" fn sift_agg_nulled_placeholder(n: *mut c_void, root: *mut 
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_placeholder_below_join(n: *const c_void) -> bool {
     ph_below_join(p2u(n))
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_placeholder_strip(n: *mut c_void) -> *mut c_void {
     // SAFETY: zero live Drop locals across `run_pg`.
     u2p(unsafe { run_pg(0u64, || below_join_strip_mut(p2u(n))) })
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_placeholder_unwrap(
     root: *const c_void,
     n: *const c_void,
@@ -676,7 +671,6 @@ pub unsafe extern "C" fn sift_agg_placeholder_unwrap(
     })
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_placeholder_strip_strict(n: *mut c_void) -> *mut c_void {
     // SAFETY: zero live Drop locals across `run_pg`.
     u2p(unsafe {
@@ -690,7 +684,6 @@ pub unsafe extern "C" fn sift_agg_placeholder_strip_strict(n: *mut c_void) -> *m
     })
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_placeholder_above_join(n: *mut c_void) -> *mut c_void {
     if n.is_null() {
         return n;
@@ -709,7 +702,6 @@ pub unsafe extern "C" fn sift_agg_placeholder_above_join(n: *mut c_void) -> *mut
     })
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_placeholder_values(
     p: *mut CAggPlan,
     n: *mut c_void,
@@ -727,8 +719,7 @@ pub unsafe extern "C" fn sift_agg_placeholder_values(
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_placeholder_key(
+pub unsafe fn sift_agg_placeholder_key(
     p: *mut CAggPlan,
     n: *mut c_void,
     out_n: *mut *mut c_void,
@@ -749,7 +740,6 @@ pub unsafe extern "C" fn sift_agg_placeholder_key(
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_having_filter_push(q: *mut c_void) -> bool {
     // SAFETY: zero live Drop locals across `run_pg`.
     unsafe {

@@ -28,13 +28,13 @@ use super::pg_leaf::{TAG_AGGREF, TAG_SUBLINK, TAG_SUBPLAN, TAG_WINFUNC};
 use super::safety_host::IleSafetyHost;
 
 const BTEQUALIMAGE_PROC: u64 = 4;
-const AGG_OP_NE: c_int = 6;
-const ANY_SUBLINK: u32 = 2;
-const EXPR_SUBLINK: u32 = 4;
+use crate::plan::consts::AGG_OP_NE;
+use crate::plan::consts::ANY_SUBLINK_ID as ANY_SUBLINK;
+use crate::plan::consts::EXPR_SUBLINK;
 const INNER_VAR_SPECIAL_LO: u32 = 65000;
 
-const TAG_TARGETENTRY: i32 = 19;
-const TAG_GROUPINGFUNC: i32 = 23;
+const SAFETY_PRED_TAG_TARGETENTRY: i32 = 19;
+const SAFETY_PRED_TAG_GROUPINGFUNC: i32 = 23;
 
 const RAISE_OUTER_CTES: u32 = 1;
 const RAISE_UNRUN: u32 = 2;
@@ -46,7 +46,6 @@ const RAISE_TOP_QUALS: u32 = 32;
 use super::safety::*;
 use crate::abi::consts::{AGGKIND_NORMAL, ARRAY_SUBLINK, PARAM_EXEC, PARAM_EXTERN};
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn initplan_of(root: *mut c_void, prm: *const c_void) -> *mut c_void {
     ile_pg_entry!(ptr::null_mut(), { initplan_of_impl(root, prm) })
 }
@@ -157,7 +156,6 @@ pub unsafe extern "C" fn agg_node_has_param(n: *const c_void) -> bool {
     ile_pg_entry!(false, { has_any_param_impl(n) })
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn agg_node_nonstrict(n: *mut c_void) -> bool {
     ile_pg_entry!(true, {
         Ok(ile_op_bool(38, &[ptr_u64(n), 3])? || contains_seek(n, Seek::HiddenNonStrict)?)
@@ -222,17 +220,14 @@ pub fn outer_refs_node_impl(n: *const c_void, d: c_int) -> Result<bool, SiftErro
     outer_refs_impl(ptr::null_mut(), d, n, false)
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn agg_node_has_outer_ref(n: *const c_void, d: c_int) -> bool {
     ile_pg_entry!(false, { outer_refs_node_impl(n, d) })
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn agg_query_has_outer_refs(q: *const c_void) -> bool {
     ile_pg_entry!(false, { outer_refs_impl(ptr::null_mut(), 0, q, true) })
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn agg_planned_query_has_outer_refs(root: *mut c_void) -> bool {
     ile_pg_entry!(false, {
         let parse = u64_ptr::<c_void>(ile_op_raw(37, &[ptr_u64(root), 18])?[1]);
@@ -260,8 +255,7 @@ pub fn query_one_row_impl(q: *const c_void) -> Result<bool, SiftError> {
         && !has_loff)
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn agg_query_one_row(q: *const c_void) -> bool {
+pub unsafe fn agg_query_one_row(q: *const c_void) -> bool {
     ile_pg_entry!(false, { query_one_row_impl(q) })
 }
 
@@ -269,8 +263,7 @@ pub fn limit_raises_impl(l: *mut c_void) -> Result<bool, SiftError> {
     Ok(!l.is_null() && !int_const_in_impl(l, 0, i64::MAX, true)?)
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn agg_limit_raises(l: *mut c_void) -> bool {
+pub unsafe fn agg_limit_raises(l: *mut c_void) -> bool {
     ile_pg_entry!(true, { limit_raises_impl(l) })
 }
 
@@ -299,8 +292,13 @@ fn tread_walk(n: *const c_void, t: &mut TRead) -> Result<bool, SiftError> {
             t.lup = vlup;
             return Ok(t.other);
         }
-        TAG_AGGREF | TAG_WINFUNC | TAG_GROUPINGFUNC | TAG_SUBLINK | TAG_SUBPLAN
-        | TAG_PLACEHOLDER_VAR | TAG_PARAM => {
+        TAG_AGGREF
+        | TAG_WINFUNC
+        | SAFETY_PRED_TAG_GROUPINGFUNC
+        | TAG_SUBLINK
+        | TAG_SUBPLAN
+        | TAG_PLACEHOLDER_VAR
+        | TAG_PARAM => {
             t.other = true;
             return Ok(true);
         }
@@ -391,7 +389,7 @@ fn node_trivially_safe(n: *const c_void) -> Result<bool, SiftError> {
     match node_tag(n)? {
         TAG_VAR | TAG_CONST => Ok(true),
         TAG_PARAM => Ok((pg_op(19, ptr_u64(n), 0, 0)? & 0xff) as u32 == PARAM_EXTERN),
-        TAG_TARGETENTRY => node_trivially_safe(u64_ptr(pg_op(18, ptr_u64(n), 0, 0)?)),
+        SAFETY_PRED_TAG_TARGETENTRY => node_trivially_safe(u64_ptr(pg_op(18, ptr_u64(n), 0, 0)?)),
         TAG_RESTRICTINFO => {
             let w = ile_op_raw(37, &[ptr_u64(n), 23])?;
             Ok(w[1] == 0 && node_trivially_safe(u64_ptr(w[2]))?)
@@ -496,7 +494,6 @@ pub fn query_expr_may_raise_impl(q: *mut c_void, n: *mut c_void) -> Result<bool,
     )
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn agg_query_expr_may_raise(q: *mut c_void, n: *mut c_void) -> bool {
     ile_pg_entry!(true, { query_expr_may_raise_impl(q, n) })
 }
@@ -515,13 +512,11 @@ pub fn query_qual_may_raise_impl(q: *mut c_void, n: *mut c_void) -> Result<bool,
     )
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn agg_query_qual_may_raise(q: *mut c_void, n: *mut c_void) -> bool {
+pub unsafe fn agg_query_qual_may_raise(q: *mut c_void, n: *mut c_void) -> bool {
     ile_pg_entry!(true, { query_qual_may_raise_impl(q, n) })
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn agg_cte_body_expr_may_raise_stack(
+pub unsafe fn agg_cte_body_expr_may_raise_stack(
     ptf: *const c_void,
     body: *mut c_void,
     n: *mut c_void,
@@ -584,7 +579,6 @@ pub fn planned_expr_may_raise_after_impl(
     )
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn agg_planned_expr_may_raise_after(
     root: *mut c_void,
     n: *mut c_void,
@@ -604,7 +598,6 @@ pub unsafe extern "C" fn agg_planned_expr_may_raise(root: *mut c_void, n: *mut c
     ile_pg_entry!(true, { planned_expr_may_raise_impl(root, n) })
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn agg_planned_virtual_expr_may_raise_after(
     root: *mut c_void,
     n: *mut c_void,
@@ -645,7 +638,6 @@ pub unsafe extern "C" fn agg_planned_virtual_expr_may_raise_opt(
     ile_pg_entry!(true, { planned_virtual_opt_impl(root, n, ib) })
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn agg_planned_virtual_expr_may_raise(
     root: *mut c_void,
     n: *mut c_void,
@@ -653,7 +645,6 @@ pub unsafe extern "C" fn agg_planned_virtual_expr_may_raise(
     ile_pg_entry!(true, { planned_virtual_opt_impl(root, n, false) })
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn agg_query_dropped_may_raise(q: *mut c_void, n: *mut c_void) -> bool {
     ile_pg_entry!(true, {
         run_raises(
@@ -670,8 +661,7 @@ pub unsafe extern "C" fn agg_query_dropped_may_raise(q: *mut c_void, n: *mut c_v
     })
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn agg_planned_dim_may_raise(root: *mut c_void, n: *mut c_void) -> bool {
+pub unsafe fn agg_planned_dim_may_raise(root: *mut c_void, n: *mut c_void) -> bool {
     ile_pg_entry!(true, { planned_dim_may_raise_impl(root, n) })
 }
 
@@ -728,7 +718,6 @@ fn aggs_rwalk(n: *mut c_void, q: *mut c_void) -> Result<bool, SiftError> {
     Ok(false)
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn agg_query_aggs_may_raise(q: *mut c_void) -> bool {
     ile_pg_entry!(true, {
         let tl = u64_ptr::<c_void>(pg_op(21, ptr_u64(q), 0, 1)?);
@@ -782,7 +771,6 @@ pub unsafe extern "C" fn agg_node_quiet(n: *mut c_void) -> bool {
     })
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn agg_cte_query_may_raise_except(n: *mut c_void, qc: *const c_void) -> bool {
     ile_pg_entry!(true, {
         run_raises(
@@ -799,7 +787,6 @@ pub unsafe extern "C" fn agg_cte_query_may_raise_except(n: *mut c_void, qc: *con
     })
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn agg_cte_query_may_raise(n: *mut c_void) -> bool {
     ile_pg_entry!(true, {
         run_raises(
@@ -840,7 +827,6 @@ pub fn planned_support_call_may_raise_impl(
     walk.support_raises(&IleSafetyHost, call)
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn agg_planned_support_call_may_raise(
     root: *mut c_void,
     fid: u32,
@@ -869,7 +855,6 @@ fn sp_runs_at_start(root: *mut c_void, sp: *mut c_void) -> Result<bool, SiftErro
     RaiseWalk::runs_quietly_at_start(&IleSafetyHost, ptr_u64(root), ptr_u64(sub), glob)
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn lut_subplan_ok(root: *mut c_void, sp: *mut c_void) -> bool {
     ile_pg_entry!(false, {
         let w = ile_op_raw(37, &[ptr_u64(sp), 13])?;
@@ -907,7 +892,6 @@ pub fn initplan_ok_impl(root: *mut c_void, prm: *mut c_void) -> Result<bool, Sif
     Ok(false)
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn initplan_ok(root: *mut c_void, prm: *mut c_void) -> bool {
     ile_pg_entry!(false, { initplan_ok_impl(root, prm) })
 }

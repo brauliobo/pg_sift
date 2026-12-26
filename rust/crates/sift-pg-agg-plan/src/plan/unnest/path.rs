@@ -22,9 +22,10 @@ use crate::plan::host::unnest::ops::cat_op;
 use crate::plan::host::unnest::plan_exec::exec_op;
 use crate::plan::unnest::elements::{array_test_array_inner, array_test_call_inner};
 use crate::plan::unnest::host::{
-    SiftUnPgReq, TAG_CONST, TAG_FUNCEXPR, TAG_OPEXPR, func_args, get_commutator, get_opcode,
-    jb_iter_init, jb_iter_next, lappend, list_nth, make_const, make_opclause, node_inspect,
-    pg_copy, strip_relabel,
+    SiftUnPgReq, UNNEST_TAG_CONST as TAG_CONST, UNNEST_TAG_FUNCEXPR as TAG_FUNCEXPR,
+    UNNEST_TAG_OPEXPR as TAG_OPEXPR, func_args, get_commutator, get_opcode, jb_iter_init,
+    jb_iter_next, lappend, list_nth, make_const, make_opclause, node_inspect, pg_copy,
+    strip_relabel,
 };
 
 pub use crate::plan::unnest::path_filter::{unnest_cmp_pred_inner, unnest_path_quals_inner};
@@ -343,7 +344,6 @@ fn object_pattern(
 ///
 /// # Safety
 /// `clause` must be valid PG `Node` or null.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_unnest_path_doc(clause: *const c_void) -> *const c_void {
     pg_call_ret(ptr::null(), || {
         Ok(object_pattern(clause)?.map_or(ptr::null(), |(_, doc, _)| doc))
@@ -457,7 +457,6 @@ pub fn unnest_path_members_inner(
 ///
 /// # Safety
 /// `clause` and `rest` must be valid.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_unnest_path_members(
     clause: *const c_void,
     rest: *mut *mut c_void,

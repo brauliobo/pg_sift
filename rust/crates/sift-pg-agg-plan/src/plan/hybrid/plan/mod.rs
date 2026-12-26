@@ -37,9 +37,9 @@ use crate::plan::hybrid::semi::{
 use crate::plan::consts::{PVC_RECURSE_PLACEHOLDERS, TAG_PARAM, TAG_VAR};
 use crate::plan::consts::{TAG_OPEXPR, TAG_SAOP};
 
-const PVC_RECURSE_AGGREGATES: i64 = 0x0002;
-const SHQ_RESIDUAL: i64 = 9;
-const SHQ_EXISTS: i64 = 10;
+use crate::plan::consts::PVC_RECURSE_AGGREGATES_LONG as PVC_RECURSE_AGGREGATES;
+use crate::plan::consts::SHQ_EXISTS_LONG as SHQ_EXISTS;
+use crate::plan::consts::SHQ_RESIDUAL_LONG as SHQ_RESIDUAL;
 const SIFT_HYB_PAR_MIN_ROWS: f64 = 2000.0;
 
 #[inline]

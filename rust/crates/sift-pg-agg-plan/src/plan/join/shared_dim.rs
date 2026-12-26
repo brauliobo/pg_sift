@@ -719,7 +719,6 @@ fn preserves_dim(mode: u32) -> bool {
     )
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_agg_shared_dim_open(
     ps_ptr: *const c_void,
     xd_ptr: *const CSiftAggXDim,
@@ -877,7 +876,6 @@ pub extern "C" fn sift_agg_shared_dim_open(
     })
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_agg_shared_dim_cx(h: *const CSiftAggSharedDim) -> *mut c_void {
     if h.is_null() {
         return ptr::null_mut();
@@ -886,7 +884,6 @@ pub extern "C" fn sift_agg_shared_dim_cx(h: *const CSiftAggSharedDim) -> *mut c_
     p_u64(unsafe { (*h).cx })
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_agg_shared_dim_publish(h: *mut CSiftAggSharedDim, dim: *const CSiftStarDim) {
     pg_call(|| {
         if h.is_null() || dim.is_null() {
@@ -906,7 +903,6 @@ pub extern "C" fn sift_agg_shared_dim_publish(h: *mut CSiftAggSharedDim, dim: *c
     });
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_agg_shared_dim_abort(h: *mut CSiftAggSharedDim) {
     if h.is_null() {
         return;

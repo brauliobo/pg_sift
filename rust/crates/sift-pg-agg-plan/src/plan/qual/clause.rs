@@ -39,14 +39,14 @@ use crate::abi::consts::SIFT_CLAUSE_MAX_PREDS;
 
 use crate::plan::consts::SIFT_LIKE_OTHER;
 const SIFT_LIKE_PREFIX: u32 = 2;
-const SIFT_LIKE_EQUAL: u32 = 4;
+use sift_pg_table::col_am::preds_core::SIFT_LIKE_EQUAL;
 
 const F_TEXTLIKE: u32 = 850;
 use crate::abi::consts::PARAM_EXEC;
 use crate::abi::consts::PARAM_EXTERN;
-const OR_EXPR: u32 = 1;
-const IS_NULL_TEST: u32 = 0;
-const BOOL_IS_TRUE: u32 = 0;
+use crate::plan::consts::BOOL_IS_TRUE_ID as BOOL_IS_TRUE;
+use crate::plan::consts::IS_NULL_TEST_ID as IS_NULL_TEST;
+use crate::plan::consts::OR_EXPR_ID as OR_EXPR;
 
 // `pg_node_tag_code` discriminants (`src/agg/inset/host.c`).
 use crate::plan::consts::TAG_BOOLEXPR;

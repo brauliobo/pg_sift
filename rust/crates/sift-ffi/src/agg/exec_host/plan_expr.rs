@@ -36,13 +36,13 @@ pub const PLAN_EXPR: PlanExprHooks = PlanExprHooks {
     #[cfg(feature = "host-pg")]
     sift_vn_prefix_of: crate::agg::plan::expr::numeric::sift_vn_prefix_of,
     #[cfg(feature = "host-pg")]
-    vx_ext_arith_f32: crate::agg::plan::expr::vexpr_ext::vx_ext_arith_f32,
+    vx_ext_arith_f32: crate::agg::plan::expr::vector_ops::vx_ext_arith_f32,
     #[cfg(feature = "host-pg")]
-    vx_ext_arith_i16: crate::agg::plan::expr::vexpr_ext::vx_ext_arith_i16,
+    vx_ext_arith_i16: crate::agg::plan::expr::vector_ops::vx_ext_arith_i16,
     #[cfg(feature = "host-pg")]
-    vx_ext_load_str_col: crate::agg::plan::expr::vexpr_ext::vx_ext_load_str_col,
+    vx_ext_load_str_col: crate::agg::plan::expr::vector_ops::vx_ext_load_str_col,
     #[cfg(feature = "host-pg")]
-    vx_ext_load_str_const: crate::agg::plan::expr::vexpr_ext::vx_ext_load_str_const,
+    vx_ext_load_str_const: crate::agg::plan::expr::vector_ops::vx_ext_load_str_const,
     #[cfg(feature = "host-pg")]
-    sift_agg_numeric_from_i128: crate::agg::plan::expr::vexpr_ext_exec::sift_agg_numeric_from_i128,
+    sift_agg_numeric_from_i128: crate::agg::plan::expr::vector_runtime::sift_agg_numeric_from_i128,
 };

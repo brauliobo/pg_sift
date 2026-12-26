@@ -31,11 +31,13 @@ use sift_pg_agg_abi::core_tseries_win::CSiftDateBin;
 use crate::hooks::{sift_agg_col_order_ok, sift_agg_gen_compile};
 use crate::plan::abi::rewrite::{
     AGG_REFUSE_AGGREGATE, CAggPlan, CSiftAggCompileSnap, CSiftAggFunc, CSiftAggRel,
-    CSiftAggResolver, PVC_INCLUDE_AGGREGATES, PVC_RECURSE_PLACEHOLDERS, SAGG_J_INNER_EQUI,
-    SAGG_SRC_ELEM, SIFT_AGG_SCALE_DATUM, SVD_PG_EXPR, TAG_AGGREF, TAG_CASE_EXPR, TAG_CONST,
-    TAG_FUNC_EXPR, TAG_GROUPING_FUNC, TAG_NULL_TEST, TAG_RELABEL, TAG_ROW_EXPR, TAG_VAR,
-    agg_arg_cmp_type, agg_class, agg_col_class, agg_ext_piped, agg_kind_distinct, agg_kind_valued,
-    agg_refused_at, zero_col,
+    CSiftAggResolver, PVC_INCLUDE_AGGREGATES, PVC_RECURSE_PLACEHOLDERS,
+    REWRITE_TAG_AGGREF as TAG_AGGREF, REWRITE_TAG_CASE_EXPR as TAG_CASE_EXPR,
+    REWRITE_TAG_CONST as TAG_CONST, REWRITE_TAG_RELABEL as TAG_RELABEL,
+    REWRITE_TAG_ROW_EXPR as TAG_ROW_EXPR, REWRITE_TAG_VAR as TAG_VAR, SAGG_J_INNER_EQUI,
+    SAGG_SRC_ELEM, SIFT_AGG_SCALE_DATUM, SVD_PG_EXPR, TAG_FUNC_EXPR, TAG_GROUPING_FUNC,
+    TAG_NULL_TEST, agg_arg_cmp_type, agg_class, agg_col_class, agg_ext_piped, agg_kind_distinct,
+    agg_kind_valued, agg_refused_at, zero_col,
 };
 use crate::plan::bridge::ast_helpers::{base_type_oid, coll_det, mapped_distinct_cells_impl};
 use crate::plan::bridge::pg_ops::{

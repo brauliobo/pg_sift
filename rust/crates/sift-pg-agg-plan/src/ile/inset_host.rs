@@ -29,8 +29,7 @@ pub fn inset_index_impl(keep: *mut c_void, s: *mut CSiftAggInSet) -> Result<(), 
     })
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_inset_index(keep: *mut c_void, s: *mut CSiftAggInSet) {
+pub unsafe fn sift_agg_inset_index(keep: *mut c_void, s: *mut CSiftAggInSet) {
     ile_pg_entry!((), { inset_index_impl(keep, s) })
 }
 

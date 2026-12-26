@@ -3,7 +3,7 @@
 #[cfg(feature = "host-pg")]
 pub mod fuse;
 #[cfg(feature = "host-pg")]
-pub mod jstar_b;
+pub mod join_inputs;
 
 use crate::plan::host::inlines::{host_op, new_node, pack, read_fields, scalar_op};
 use core::ffi::c_void;
@@ -531,7 +531,7 @@ pub fn op_jstar(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
             }
             a.u[0] = u64::from(rz || crate::ile::safety_pred::planned_dim_may_raise_impl(rt, cl)?);
         }
-        _ => return jstar_b::op_jstar_part(a),
+        _ => return join_inputs::op_jstar_part(a),
     }
     Ok(())
 }

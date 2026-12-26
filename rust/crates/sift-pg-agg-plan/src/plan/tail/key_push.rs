@@ -16,8 +16,9 @@ use crate::hooks::sift_like_longest_run;
 use crate::plan::tail::plan_ops::upsert_fcol_rs;
 
 use crate::plan::abi::rewrite::{
-    BOOLEAN_EQUAL_OP, CAggPlan, CSiftAggCompileSnap, SIFT_LIKE_INFIX_MIN, TAG_BOOL_TEST, TAG_CONST,
-    TAG_VAR, agg_vatt_is_json, agg_vatt_is_presence, agg_vatt_raises, zero_col,
+    BOOLEAN_EQUAL_OP, CAggPlan, CSiftAggCompileSnap, REWRITE_TAG_BOOL_TEST as TAG_BOOL_TEST,
+    REWRITE_TAG_CONST as TAG_CONST, REWRITE_TAG_VAR as TAG_VAR, SIFT_LIKE_INFIX_MIN,
+    agg_vatt_is_json, agg_vatt_is_presence, agg_vatt_raises, zero_col,
 };
 use crate::plan::bridge::ast_helpers::{
     collect_union_arms_impl, single_rel_query_impl, sort_clause_impl,
@@ -711,7 +712,6 @@ fn build_values_and_join_rs(
 
 // ---- Exported C-ABI entrypoints ----
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_mark_join_unnest(q: *mut c_void, apply: bool) -> bool {
     // SAFETY: zero live Drop locals across `run_pg`.
     unsafe {
@@ -730,17 +730,12 @@ pub unsafe extern "C" fn sift_agg_mark_join_unnest(q: *mut c_void, apply: bool) 
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_tests_bool_qual(
-    p: *mut CAggPlan,
-    clause: *mut c_void,
-) -> *mut c_void {
+pub unsafe fn sift_agg_tests_bool_qual(p: *mut CAggPlan, clause: *mut c_void) -> *mut c_void {
     // SAFETY: zero live Drop locals across `run_pg`.
     u2p(unsafe { run_pg(0u64, || tests_bool_qual_impl(p, p2u(clause))) })
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_compile_filter(
+pub unsafe fn sift_agg_compile_filter(
     p: *mut CAggPlan,
     filter: *mut c_void,
     fclause: *mut c_int,
@@ -759,7 +754,6 @@ pub unsafe extern "C" fn sift_agg_compile_filter(
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_distinct_tests(d: *const c_void) -> *mut c_void {
     // SAFETY: zero live Drop locals across `run_pg`.
     u2p(unsafe {
@@ -772,11 +766,7 @@ pub unsafe extern "C" fn sift_agg_distinct_tests(d: *const c_void) -> *mut c_voi
     })
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_implied_qual(
-    root: *mut c_void,
-    clause: *mut c_void,
-) -> *mut c_void {
+pub unsafe fn sift_agg_implied_qual(root: *mut c_void, clause: *mut c_void) -> *mut c_void {
     // SAFETY: zero live Drop locals across `run_pg`.
     u2p(unsafe { run_pg(0u64, || implied_qual_impl(p2u(root), p2u(clause))) })
 }
@@ -797,7 +787,6 @@ pub unsafe extern "C" fn sift_agg_normalize_or_membership(q: *mut c_void) {
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_union_buckets_rewrite(
     q: *mut c_void,
     max_arms: *mut c_int,

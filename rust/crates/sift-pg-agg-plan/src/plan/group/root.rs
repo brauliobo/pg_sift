@@ -6,9 +6,9 @@ use core::cell::RefCell;
 use core::ffi::{CStr, c_char, c_int};
 
 use sift_agg_vexpr::agg_root::{
-    BoundSlot, BuiltinProcCache, BuiltinProcEntry, RollupMissTable, build_batch_sel_mask,
-    mask_has_nan_overlap,
+    BuiltinProcCache, BuiltinProcEntry, RollupMissTable, build_batch_sel_mask, mask_has_nan_overlap,
 };
+pub use sift_pg_agg_abi::core_periodic::CSiftAggBound;
 use sift_vec::VEC_WORDS;
 
 use crate::guard::{opt_slice, opt_slice_mut};
@@ -16,46 +16,6 @@ use crate::guard::{opt_slice, opt_slice_mut};
 thread_local! {
     static BUILTIN_PROC_CACHE: RefCell<BuiltinProcCache> = RefCell::new(BuiltinProcCache::new());
     static ROLLUP_MISS_TABLE: RefCell<RollupMissTable> = RefCell::new(RollupMissTable::new());
-}
-
-/// C-ABI mirror of `SiftAggBound` (`src/agg/vexpr.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftAggBound {
-    pub slot: c_int,
-    pub has_lo: bool,
-    pub has_hi: bool,
-    pub lo: i64,
-    pub hi: i64,
-    pub isnull: bool,
-}
-
-impl From<CSiftAggBound> for BoundSlot {
-    #[inline]
-    fn from(b: CSiftAggBound) -> Self {
-        Self {
-            slot: b.slot,
-            has_lo: b.has_lo,
-            has_hi: b.has_hi,
-            lo: b.lo,
-            hi: b.hi,
-            isnull: b.isnull,
-        }
-    }
-}
-
-impl From<BoundSlot> for CSiftAggBound {
-    #[inline]
-    fn from(b: BoundSlot) -> Self {
-        Self {
-            slot: b.slot,
-            has_lo: b.has_lo,
-            has_hi: b.has_hi,
-            lo: b.lo,
-            hi: b.hi,
-            isnull: b.isnull,
-        }
-    }
 }
 
 /// C-ABI transfer struct for cached `pg_proc` raising classification (`src/agg/call_raises_cache.c`).

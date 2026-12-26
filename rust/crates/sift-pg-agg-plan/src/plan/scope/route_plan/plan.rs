@@ -360,7 +360,7 @@ pub unsafe extern "C" fn sift_agg_scope_plan_route_share(p: *const c_void, join_
     }
 }
 
-#[derive(Copy, Clone)]
+#[derive(Copy, Clone, Debug)]
 pub struct RouteCand {
     route: CSiftAggScopeRoute,
     needs_join_share: bool,
@@ -385,7 +385,6 @@ pub fn append_route_node(
 ///
 /// # Safety
 /// `p` must be a valid `AggPlan*`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_scope_route_attach(p: *mut c_void) {
     unsafe {
         scope_pg_call((), || {
@@ -749,7 +748,6 @@ pub unsafe extern "C" fn sift_agg_scope_route_attach(p: *mut c_void) {
 ///
 /// # Safety
 /// `p` must be a valid `AggPlan*`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_scope_route_price(p: *mut c_void, input_rows: f64) {
     unsafe {
         scope_pg_call((), || {

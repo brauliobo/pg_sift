@@ -18,9 +18,12 @@ use crate::hooks::{sift_agg_has_numeric_paths, sift_agg_spec_path_avgs};
 use crate::ile::safety_pred::agg_query_aggs_may_raise;
 use crate::ile::unique_key::sift_agg_unique_key;
 use crate::plan::abi::rewrite::{
-    CSiftAggKey, RELOPT_UPPER_REL, SIFT_AGG_PARAM_ROWS, SIFT_AGG_ROWS_ALL, TAG_COLLATE_EXPR,
-    TAG_CONST, TAG_CUSTOM_PATH, TAG_PARAM, TAG_PROJ_PATH, TAG_RELABEL, TAG_SUBLINK, TAG_SUBPLAN,
-    TAG_SUBQ_PATH, TAG_VAR,
+    CSiftAggKey, RELOPT_UPPER_REL, REWRITE_TAG_CONST as TAG_CONST,
+    REWRITE_TAG_CUSTOM_PATH as TAG_CUSTOM_PATH, REWRITE_TAG_PARAM as TAG_PARAM,
+    REWRITE_TAG_PROJ_PATH as TAG_PROJ_PATH, REWRITE_TAG_RELABEL as TAG_RELABEL,
+    REWRITE_TAG_SUBLINK as TAG_SUBLINK, REWRITE_TAG_SUBPLAN as TAG_SUBPLAN,
+    REWRITE_TAG_VAR as TAG_VAR, SIFT_AGG_PARAM_ROWS, SIFT_AGG_ROWS_ALL, TAG_COLLATE_EXPR,
+    TAG_SUBQ_PATH,
 };
 use crate::plan::bridge::ast_helpers::{add_sort_clause_impl, make_query_impl};
 use crate::plan::bridge::pg_ops::{
@@ -501,20 +504,17 @@ fn pg_hooks_ext(
 
 // ---- Exported C-ABI entrypoints ----
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_rows_count_of(q: *const c_void) -> *mut c_void {
     // SAFETY: zero live Drop locals across `run_pg`.
     u2p(unsafe { run_pg(0u64, || rows_count_of_impl(p2u(q))) })
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_topk_of(q: *const c_void) -> u32 {
     // SAFETY: zero live Drop locals across `run_pg`.
     unsafe { run_pg(0, || topk_of_impl(p2u(q))) }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_rows_k_of(q: *const c_void) -> u32 {
+pub unsafe fn sift_agg_rows_k_of(q: *const c_void) -> u32 {
     // SAFETY: zero live Drop locals across `run_pg`.
     unsafe { run_pg(0, || rows_k_of_impl(p2u(q))) }
 }
@@ -525,7 +525,6 @@ pub unsafe extern "C" fn sift_agg_limit_of(q: *mut c_void) -> u32 {
     unsafe { run_pg(0, || limit_of_impl(p2u(q))) }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_topk_items(
     q: *const c_void,
     scan_tlist: *const c_void,
@@ -540,8 +539,7 @@ pub unsafe extern "C" fn sift_agg_topk_items(
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_topk_paths(
+pub unsafe fn sift_agg_topk_paths(
     root: *mut c_void,
     input_rel: *mut c_void,
     output_rel: *mut c_void,
@@ -554,7 +552,6 @@ pub unsafe extern "C" fn sift_agg_topk_paths(
     };
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_subquery_ordered(root: *mut c_void, rel: *mut c_void, rti: u32) {
     let qpks = node_get(47, p2u(root), 3)[0];
     let subroot = node_get(48, p2u(rel), 4)[3];
@@ -578,7 +575,6 @@ pub unsafe extern "C" fn sift_agg_subquery_ordered(root: *mut c_void, rel: *mut 
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_invert_parents(q: *mut c_void) -> bool {
     // SAFETY: zero live Drop locals across `run_pg`.
     unsafe {
@@ -591,7 +587,6 @@ pub unsafe extern "C" fn sift_agg_invert_parents(q: *mut c_void) -> bool {
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_distinct_key_presence(q: *mut c_void) -> bool {
     // SAFETY: zero live Drop locals across `run_pg`.
     unsafe {

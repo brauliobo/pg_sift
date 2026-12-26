@@ -15,8 +15,8 @@ const PAR_PAIR_NS: f64 = 40.0;
 const SIFT_PAR_EFFICIENCY: f64 = 0.85;
 const DEFAULT_PARALLEL_SETUP_COST: f64 = 1000.0;
 const DEFAULT_PARALLEL_TUPLE_COST: f64 = 0.1;
-const SIFT_RADIX_MAX_WORKERS: c_int = 256;
-const SIFT_PAR_MIN_GRANULES_PER_W: f64 = 2.0;
+use crate::plan::consts::SIFT_PAR_MIN_GRANULES_PER_W_COST as SIFT_PAR_MIN_GRANULES_PER_W;
+use crate::plan::consts::SIFT_RADIX_MAX_WORKERS_INT as SIFT_RADIX_MAX_WORKERS;
 
 /// Effective parallel participant count (`sift_rs_par_participants`).
 pub fn sift_rs_par_participants(nworkers: c_int, leader_participation: bool) -> f64 {

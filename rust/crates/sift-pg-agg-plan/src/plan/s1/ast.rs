@@ -458,8 +458,6 @@ pub fn ast_leaf(op: u32, io: &mut S1Io) -> Result<u64, SiftError> {
         25 => {
             if i0 == 1 {
                 let dep = tfn(24, sift_agg_deparse_planning as *mut c_void, &[a0, a1, 1])?;
-                let mut sa = SiftApArgs::default();
-                sa.u[0] = 5;
                 // Format "%s: %s" in Rust and pstrdup via mem_op(4)
                 let s1 = if dep == 0 {
                     ""

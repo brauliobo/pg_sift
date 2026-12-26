@@ -240,7 +240,6 @@ fn shape_id(sh: &CSiftStarShape) -> DimShapeId {
 ///
 /// # Safety
 /// `ps`, `xd`, `sh`, and `mcx` must be valid pointers.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_dimcache_try(
     ps: *mut c_void,
     xd_ptr: *const CSiftAggXDim,
@@ -385,7 +384,6 @@ pub fn dimcache_ent_find(t: &SiftDimTry) -> *mut DimEnt {
 ///
 /// # Safety
 /// `t` and `out` must be valid pointers.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_dimcache_find(
     t_ptr: *mut SiftDimTry,
     budget: u64,
@@ -456,7 +454,6 @@ pub fn dimcache_read_cx_res(t: &mut SiftDimTry) -> Result<*mut c_void, SiftError
 ///
 /// # Safety
 /// `t` must be a valid `SiftDimTry` pointer.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_dimcache_read_cx(t: *mut SiftDimTry) -> *mut c_void {
     // SAFETY: caller guarantees `t` is valid.
     rs_out(|| dimcache_read_cx_res(unsafe { &mut *t }))
@@ -567,7 +564,6 @@ pub fn dimcache_ent_publish(t: &SiftDimTry, e_ptr: *mut DimEnt) -> Result<bool, 
 ///
 /// # Safety
 /// `t` and `dim` must be valid pointers.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_dimcache_keep(
     t_ptr: *mut SiftDimTry,
     dim: *const CSiftStarDim,

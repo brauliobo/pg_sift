@@ -18,17 +18,18 @@ use super::refuse::{
     reset_arms_state, set_explain_from_state, sync_explain_flag,
 };
 use super::{
-    PBO_CAT_OID, PBO_PLAN_RUN, PBO_REFUSE_PG, PBO_REL_OPEN_CLOSE, PBQ_CATALOG_OIDS, PBQ_GUC_FLAGS,
-    PBQ_PLAN_EXTRA, PBQ_PLAN_INFO, PBQ_PSTMT_INFO, PBQ_RTE_INFO, PBQ_WHY_DESC_NATTS,
-    SiftPbLeafArgs, TAG_AGG, TAG_BITMAP_INDEX_SCAN, TAG_CUSTOM_SCAN, TAG_EXECUTESTMT, TAG_GROUP,
-    TAG_INDEX_ONLY_SCAN, TAG_INDEX_SCAN, TAG_SUBQUERY_SCAN, cstr_opt, list_len, list_nth,
-    list_nth_oid, node_tag, pb_op, pb_q, pg_cat_oid, pg_cat_str, pg_copy_object, pg_lappend,
-    pg_mcxt_switch,
+    PB_TAG_AGG as TAG_AGG, PB_TAG_CUSTOM_SCAN as TAG_CUSTOM_SCAN,
+    PB_TAG_INDEX_ONLY_SCAN as TAG_INDEX_ONLY_SCAN, PB_TAG_INDEX_SCAN as TAG_INDEX_SCAN,
+    PB_TAG_SUBQUERY_SCAN as TAG_SUBQUERY_SCAN, PBO_CAT_OID, PBO_PLAN_RUN, PBO_REFUSE_PG,
+    PBO_REL_OPEN_CLOSE, PBQ_CATALOG_OIDS, PBQ_GUC_FLAGS, PBQ_PLAN_EXTRA, PBQ_PLAN_INFO,
+    PBQ_PSTMT_INFO, PBQ_RTE_INFO, PBQ_WHY_DESC_NATTS, SiftPbLeafArgs, TAG_BITMAP_INDEX_SCAN,
+    TAG_EXECUTESTMT, TAG_GROUP, cstr_opt, list_len, list_nth, list_nth_oid, node_tag, pb_op, pb_q,
+    pg_cat_oid, pg_cat_str, pg_copy_object, pg_lappend, pg_mcxt_switch,
 };
 
 use crate::plan::consts::{
     AGG_REFUSE_COST, AGG_REFUSE_NO_SOURCE, AGG_REFUSE_NONE, AGG_REFUSE_OTHER, AGG_REFUSE_SCOPE,
-    AGG_REFUSE_WHERE, CMD_SELECT, PG_COST_FUZZ, RTE_RELATION,
+    AGG_REFUSE_WHERE, CMD_SELECT, PG_COST_FUZZ, RTE_RELATION_WORD as RTE_RELATION,
 };
 
 pub fn plan_has_rs(

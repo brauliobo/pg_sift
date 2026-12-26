@@ -38,7 +38,7 @@ use crate::abi::consts::{
 
 const F_JSON_BUILD_ARRAY_ANY: u32 = 3198;
 const F_JSON_BUILD_OBJECT_ANY: u32 = 3200;
-const TAG_DISTINCTEXPR: i32 = 28;
+const SAFETY_HOST_TAG_DISTINCTEXPR: i32 = 28;
 const TAG_NULLIFEXPR: i32 = 29;
 
 /* ---- 5. `IleSafetyHost`: Rust `TreeHost` + `RaiseHost` (replaces `sift_agg_safety_*` C hooks) ---- */
@@ -306,7 +306,7 @@ impl RaiseHost for IleSafetyHost {
                     unfolded: false,
                 }))
             }
-            TAG_OPEXPR | TAG_DISTINCTEXPR | TAG_NULLIFEXPR => {
+            TAG_OPEXPR | SAFETY_HOST_TAG_DISTINCTEXPR | TAG_NULLIFEXPR => {
                 let is_op = node_tag(u64_ptr(node))? == TAG_OPEXPR;
                 let w = ile_op_raw(38, &[node, 0])?;
                 let args = pg_op(12, node, 0, 1)?;

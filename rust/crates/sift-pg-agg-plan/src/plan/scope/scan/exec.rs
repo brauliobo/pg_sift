@@ -398,7 +398,7 @@ pub fn scan_members(st: &mut ScopeScanRt, si: usize, snap: u64) -> Result<(), Si
         weights.entries = u2p(exec(1, cur_cx, 7, 1, &[bytes as u64])?[0]);
         weights.mask = (cap - 1) as u32;
         for i in 0..src.members.n as usize {
-            let mv = unsafe { *src.members.member.add(i) };
+            let mv = unsafe { *src.members.member.add(i) } as u64;
             let cnt = if sp.once || src.members.nkeys.is_null() {
                 1
             } else {
@@ -409,6 +409,7 @@ pub fn scan_members(st: &mut ScopeScanRt, si: usize, snap: u64) -> Result<(), Si
                 *slot = CSiftScopeMemberWeight {
                     member: mv,
                     count: cnt,
+                    _pad: 0,
                 }
             };
         }
@@ -517,7 +518,7 @@ pub fn scan_run_groups(
     let n = keys_in.len() as i32;
     let ng = if by_key { keys_in.len() } else { 1 };
     let ns = st.nsources;
-    let mut km = vec![CSiftScopeMembers::default(); ng * ns];
+    let mut km = vec![EMPTY_MEMBERS; ng * ns];
     let mut kr = vec![0u64; ng * ns];
     let mut cells = vec![
         ScanGroupCell {

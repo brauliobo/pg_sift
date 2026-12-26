@@ -21,9 +21,9 @@ use super::{
     pg_list_len, pg_list_nth, pg_list_nth_int, pg_strdup_cx, rs_out, rs_void,
 };
 
-const SIFT_AGG_JTYPE_VATT: i16 = 3 << 13;
 use crate::abi::consts::RTE_SUBQUERY;
-const RTE_FUNCTION: u32 = 3;
+use crate::plan::consts::RTE_FUNCTION_ID as RTE_FUNCTION;
+use crate::plan::consts::SIFT_AGG_JTYPE_VATT_ATTNO as SIFT_AGG_JTYPE_VATT;
 
 pub fn cstr_owned(p: *const c_char) -> String {
     if p.is_null() {
@@ -250,7 +250,6 @@ fn explain_computed_key(e: *mut c_void, dpctx: *mut c_void) -> Result<String, Si
 ///
 /// # Safety
 /// `root` and `e` must be valid pointers.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_deparse_planning(
     root: *mut c_void,
     e: *mut c_void,
@@ -405,7 +404,6 @@ fn dimension_names(
 ///
 /// # Safety
 /// `es` must be a valid `ExplainState` pointer.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_explain_join_names(
     children: *mut c_void,
     mode: u32,
@@ -544,7 +542,6 @@ fn explain_grouping_res(
 ///
 /// # Safety
 /// `spec` and `es` must be valid pointers.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_explain_grouping(
     spec: *const CSiftAggSpec,
     keys: *mut c_void,

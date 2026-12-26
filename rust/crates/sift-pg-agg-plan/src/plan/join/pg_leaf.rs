@@ -19,10 +19,10 @@ pub use crate::plan::consts::OID_BOOL;
 pub use crate::plan::consts::OID_DATE;
 pub use crate::plan::consts::OID_INT4;
 pub use crate::plan::consts::OID_INT8;
+pub use crate::plan::consts::OID_JSONB;
 pub use crate::plan::consts::OID_TEXT;
 pub use crate::plan::consts::OID_TIMESTAMP;
-pub const OID_TIMESTAMPTZ: u32 = 1184;
-pub use crate::plan::consts::OID_JSONB;
+pub use crate::plan::consts::OID_TIMESTAMPTZ;
 pub const OID_INT4RANGE: u32 = 3904;
 pub use crate::plan::consts::OID_DATERANGE;
 pub use crate::plan::consts::OID_TSRANGE;
@@ -39,9 +39,9 @@ pub use crate::plan::consts::INDEX_VAR;
 /// PostgreSQL special varno constants (`nodes/primnodes.h`, PG 16+ signed negative values).
 pub use crate::plan::consts::INNER_VAR;
 pub use crate::plan::consts::OUTER_VAR;
+pub use crate::plan::consts::SIFT_AGG_ARM_SINGLE;
 pub use crate::plan::consts::SIFT_AGG_PGX_RELID;
-pub const SIFT_AGG_XFLAG_VATT: i16 = 0x3000;
-pub const SIFT_AGG_ARM_SINGLE: &[u8] = b"single\0";
+pub use crate::plan::consts::SIFT_AGG_XFLAG_VATT_ATTNO as SIFT_AGG_XFLAG_VATT;
 pub const SIFT_AGG_REFUSE_JOIN: u32 = 9;
 pub use crate::plan::consts::SIFT_AGG_REFUSE_JSON_ORDER;
 pub const SAGG_RCAT_EVAL_ORDER: u32 = 1;
@@ -724,6 +724,7 @@ pub unsafe extern "C" fn sift_rs_join_cb_dispatch(
 
 /// Tagged context header for generic `expression_tree_mutator` / `expression_tree_walker` callbacks.
 #[repr(C)]
+#[derive(Debug)]
 pub struct ExprCbHeader {
     pub kind: u32,
 }

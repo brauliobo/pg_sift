@@ -24,9 +24,12 @@ use crate::plan::host::unnest::ops::cat_op;
 use crate::plan::host::unnest::plan_exec::plan_op;
 use crate::plan::scope::route_cache::CSiftAggScopeRoute;
 use crate::plan::unnest::host::{
-    SiftUnPgReq, TAG_BOOLEANTEST, TAG_BOOLEXPR, TAG_CASEEXPR, TAG_CONST, TAG_NULLTEST, TAG_OPEXPR,
-    TAG_SAOP, TAG_VAR, ast_set_lhs, contain_volatile, expr_collation, get_opcode, lappend,
-    list_len, list_nth, make_var, mcxt_alloc, node_inspect, pg_copy, strip_relabel_const,
+    SiftUnPgReq, UNNEST_TAG_BOOLEANTEST as TAG_BOOLEANTEST, UNNEST_TAG_BOOLEXPR as TAG_BOOLEXPR,
+    UNNEST_TAG_CASEEXPR as TAG_CASEEXPR, UNNEST_TAG_CONST as TAG_CONST,
+    UNNEST_TAG_NULLTEST as TAG_NULLTEST, UNNEST_TAG_OPEXPR as TAG_OPEXPR,
+    UNNEST_TAG_SAOP as TAG_SAOP, UNNEST_TAG_VAR as TAG_VAR, ast_set_lhs, contain_volatile,
+    expr_collation, get_opcode, lappend, list_len, list_nth, make_var, mcxt_alloc, node_inspect,
+    pg_copy, strip_relabel_const,
 };
 use crate::plan::unnest::host_plan::{agg_node_may_raise, safety_flag, xdim_key_col};
 use sift_pg_agg_abi::agg::{CSiftAggExt, CSiftAggSpec, SIFT_STAR_MAX_DIMS};
@@ -209,7 +212,6 @@ unsafe fn dead_left_ok(
 ///
 /// # Safety
 /// `x` may be null or a valid `SiftAggExt`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_two_dead_left_dim(x_ptr: *const CSiftAggExt) -> c_int {
     pg_call_ret(-1, || {
         if x_ptr.is_null() {
@@ -349,8 +351,7 @@ pub unsafe fn dead_jexpr_elem_inner(
 ///
 /// # Safety
 /// Pointers must be valid per `agg/unnest/cells_two.h`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_two_dead_jexpr_elem(
+pub unsafe fn sift_agg_two_dead_jexpr_elem(
     x: *const CSiftAggExt,
     mapped_rcol: c_int,
     expr: *const c_void,
@@ -634,8 +635,7 @@ pub unsafe fn filter_dims_ok_inner(
 ///
 /// # Safety
 /// Pointers must be valid per `agg/unnest/cells_two.h`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_two_filter_dims_ok(
+pub unsafe fn sift_agg_two_filter_dims_ok(
     inner: *const CSiftAggSpec,
     unused_left_dim: c_int,
     ext: *mut CSiftTwoExtPlan,

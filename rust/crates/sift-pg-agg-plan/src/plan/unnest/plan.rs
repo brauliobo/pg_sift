@@ -28,9 +28,9 @@ use crate::plan::node::pipe::exports::sift_agg_vec_col;
 use crate::plan::unnest::elements_quals::unnest_elem_quals_inner;
 use crate::plan::unnest::exists::plan::unnest_test_ri_inner;
 use crate::plan::unnest::host::{
-    SiftUnPgReq, TAG_VAR, bms_equal, bms_make_singleton, expr_type, get_base_type, lappend,
-    list_free, list_insert_nth, list_len, list_make2, list_nth, make_null_const, mcxt_current,
-    node_inspect, pg_copy, pull_var_clause, pull_varnos,
+    SiftUnPgReq, UNNEST_TAG_VAR as TAG_VAR, bms_equal, bms_make_singleton, expr_type,
+    get_base_type, lappend, list_free, list_insert_nth, list_len, list_make2, list_nth,
+    make_null_const, mcxt_current, node_inspect, pg_copy, pull_var_clause, pull_varnos,
 };
 use crate::plan::unnest::host_plan::{agg_plan_view, pgexpr_item, safety_flag, xdim_key_col};
 use crate::plan::unnest::late::{late_joined_inner, late_probe_plan_inner};
@@ -39,7 +39,7 @@ use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
 
 pub use crate::plan::unnest::plan_cost::unnest_read_share_inner;
 pub const UNNEST_FLOOR_ROWS: f64 = 100.0;
-pub const SIFT_COL_ARRLEN_LANES: u8 = 3;
+pub use crate::plan::consts::SIFT_COL_ARRLEN_LANES_BYTE as SIFT_COL_ARRLEN_LANES;
 
 pub fn join_kind(root: *mut c_void, elem_rti: i32) -> Result<(bool, bool), SiftError> {
     let mut pr = SiftUnPgReq::default();
@@ -330,7 +330,6 @@ pub unsafe fn where_order_unsafe_inner(
 ///
 /// # Safety
 /// `p` and `rinfos` must be valid.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_unnest_where_order_unsafe(
     p: *mut c_void,
     rinfos: *mut c_void,
@@ -443,7 +442,6 @@ unsafe fn vquals_native(p: *mut c_void) -> Result<bool, SiftError> {
 }
 
 /// Exported C-ABI replacement for `sift_agg_unnest_match_type`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_unnest_match_type(typid: u32) -> bool {
     pg_call_ret(false, || {
         Ok(sift_rs_un_match_type(typid, get_base_type(typid)?))
@@ -513,7 +511,6 @@ pub unsafe fn unnest_ready_inner(p: *mut c_void) -> Result<bool, SiftError> {
 ///
 /// # Safety
 /// `p` must be valid.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_unnest_ready(p: *mut c_void) -> bool {
     pg_call_ret(false, || {
         // SAFETY: `p` is valid.
@@ -525,7 +522,6 @@ pub unsafe extern "C" fn sift_agg_unnest_ready(p: *mut c_void) -> bool {
 ///
 /// # Safety
 /// `p` and `a` must be valid.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_unnest_filter_as_case(
     p: *const c_void,
     a: *mut c_void,

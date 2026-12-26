@@ -17,8 +17,9 @@ use sift_pg_agg_abi::exec_group_topk::CSiftAggTopKItem;
 
 use crate::hooks::{sift_agg_has_numeric_paths, sift_agg_spec_path_avgs};
 use crate::plan::abi::rewrite::{
-    RELOPT_BASEREL, TAG_CUSTOM_PATH, TAG_INCSORT_PATH, TAG_PROJ_PATH, TAG_SORT_PATH, TAG_SUBQ_PATH,
-    TAG_VAR,
+    RELOPT_BASEREL, REWRITE_TAG_CUSTOM_PATH as TAG_CUSTOM_PATH,
+    REWRITE_TAG_INCSORT_PATH as TAG_INCSORT_PATH, REWRITE_TAG_PROJ_PATH as TAG_PROJ_PATH,
+    REWRITE_TAG_SORT_PATH as TAG_SORT_PATH, REWRITE_TAG_VAR as TAG_VAR, TAG_SUBQ_PATH,
 };
 use crate::plan::bridge::pg_ops::{
     lappend, list_concat_copy, list_copy, list_len, list_member, list_nth, list_to_vec, pg_equal,
@@ -459,13 +460,11 @@ pub fn order_paths_impl(root: u64, out_rel: u64) -> Result<(), SiftError> {
     Ok(())
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_order_paths(root: *mut c_void, out: *mut c_void) {
+pub unsafe fn sift_agg_order_paths(root: *mut c_void, out: *mut c_void) {
     // SAFETY: zero live Drop locals across `run_pg`.
     unsafe { run_pg((), || order_paths_impl(p2u(root), p2u(out))) };
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_order_push_paths(
     root: *mut c_void,
     out_rel: *mut c_void,

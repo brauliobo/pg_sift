@@ -21,7 +21,6 @@ pub extern "C" fn sift_keymap_type(typid: u32) -> bool {
 }
 
 /// Checks if two scope key types have the same byte-equality kind (`sift_keymap_same_kind`).
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_keymap_same_kind(a: u32, b: u32) -> bool {
     keymap_same_kind(a, b)
 }

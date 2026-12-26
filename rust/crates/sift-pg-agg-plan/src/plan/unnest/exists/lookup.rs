@@ -21,12 +21,16 @@ use crate::plan::consts::QTW_EXAMINE_RTES_BEFORE;
 use crate::plan::host::unnest::ops::{ast_op, cat_op};
 use crate::plan::host::unnest::plan_exec::plan_op;
 use crate::plan::unnest::host::{
-    SiftUnPgReq, TAG_BOOLEANTEST, TAG_BOOLEXPR, TAG_FUNCEXPR, TAG_JOINEXPR, TAG_NULLTEST,
-    TAG_OPEXPR, TAG_PARAM, TAG_PHV, TAG_QUERY, TAG_RELABELTYPE, TAG_RTE, TAG_RTR, TAG_SAOP,
-    TAG_SUBPLAN, TAG_VAR, bms_is_empty, cb_finish, check_stack_and_interrupts, contain_volatile,
-    expr_type, get_base_type, get_commutator, get_opcode, lappend, list_concat, list_copy,
-    list_len, list_make1, list_nth, make_ands_explicit, make_ands_implicit, make_const,
-    mutator_recurse, node_children, node_inspect, pg_copy, pull_varnos_of_level, text_bytes_equal,
+    SiftUnPgReq, TAG_RELABELTYPE, UNNEST_TAG_BOOLEANTEST as TAG_BOOLEANTEST,
+    UNNEST_TAG_BOOLEXPR as TAG_BOOLEXPR, UNNEST_TAG_FUNCEXPR as TAG_FUNCEXPR,
+    UNNEST_TAG_JOINEXPR as TAG_JOINEXPR, UNNEST_TAG_NULLTEST as TAG_NULLTEST,
+    UNNEST_TAG_OPEXPR as TAG_OPEXPR, UNNEST_TAG_PARAM as TAG_PARAM, UNNEST_TAG_PHV as TAG_PHV,
+    UNNEST_TAG_QUERY as TAG_QUERY, UNNEST_TAG_RTE as TAG_RTE, UNNEST_TAG_RTR as TAG_RTR,
+    UNNEST_TAG_SAOP as TAG_SAOP, UNNEST_TAG_SUBPLAN as TAG_SUBPLAN, UNNEST_TAG_VAR as TAG_VAR,
+    bms_is_empty, cb_finish, check_stack_and_interrupts, contain_volatile, expr_type,
+    get_base_type, get_commutator, get_opcode, lappend, list_concat, list_copy, list_len,
+    list_make1, list_nth, make_ands_explicit, make_ands_implicit, make_const, mutator_recurse,
+    node_children, node_inspect, pg_copy, pull_varnos_of_level, text_bytes_equal,
 };
 use crate::plan::unnest::host_plan::safety_flag;
 

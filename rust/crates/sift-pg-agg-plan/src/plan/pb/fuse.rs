@@ -10,9 +10,9 @@ use sift_host::SiftError;
 use sift_planner::{fuse_finalize_spans, fuse_narrow_bound};
 
 use super::{
-    PBO_DATUM_OP, PBO_EXPR_EXTRACT, PBO_QUAL_FUSE_PG, PBO_SIFT_PLAN_CALL, PBQ_CONST_INFO,
-    PBQ_OP_FUNC_INFO, PBQ_VAR_INFO, SiftPbLeafArgs, TAG_SAOP, bms_is_member, list_len, list_nth,
-    node_tag, pb_op, pg_cat_oid, pg_equal, pg_lappend, pg_mcxt_delete, pg_mcxt_switch,
+    PB_TAG_SAOP as TAG_SAOP, PBO_DATUM_OP, PBO_EXPR_EXTRACT, PBO_QUAL_FUSE_PG, PBO_SIFT_PLAN_CALL,
+    PBQ_CONST_INFO, PBQ_OP_FUNC_INFO, PBQ_VAR_INFO, SiftPbLeafArgs, bms_is_member, list_len,
+    list_nth, node_tag, pb_op, pg_cat_oid, pg_equal, pg_lappend, pg_mcxt_delete, pg_mcxt_switch,
 };
 use crate::plan::consts::{TAG_CONST, TAG_OPEXPR, TAG_VAR};
 
@@ -115,7 +115,7 @@ fn bounded_keys_rs(
     Ok(Some(out))
 }
 
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub struct QualSet {
     pub ents: Vec<(u64, *const c_void)>,
 }

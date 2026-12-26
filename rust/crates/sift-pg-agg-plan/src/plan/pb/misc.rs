@@ -19,26 +19,26 @@ use crate::hooks::{sift_like_needle_borrow, sift_like_parse, sift_like_shape_hol
 use sift_pg_core::shred::SiftLikeShape;
 
 use super::{
-    PBO_DATUM_OP, PBO_HYBRID_PAR, PBO_SCOPE_MEMO_PG, PBO_SIFT_PLAN_CALL, PBO_STR, PBQ_AGGREF_INFO,
-    PBQ_AGGREF_SET_LOC, PBQ_CONST_INFO, PBQ_GUC_FLAGS, PBQ_MEMO_SLOT_INFO, PBQ_OP_FUNC_INFO,
-    PBQ_PLANNER_INFO, PBQ_QUERY_INFO, PBQ_REL_INFO, PBQ_RTE_INFO, PBQ_SUBSCR_INFO,
-    PBQ_TEXT_QUAL_INFO, PBQ_VAR_INFO, SiftPbLeafArgs, TAG_AGGREF, TAG_SUBSCR, bms_membership,
-    list_len, list_nth, node_tag, pb_op, pb_q, pg_copy_object, pg_equal, pg_expr_walk, pg_lappend,
-    pg_palloc, pg_pred,
+    PB_TAG_AGGREF as TAG_AGGREF, PBO_DATUM_OP, PBO_HYBRID_PAR, PBO_SCOPE_MEMO_PG,
+    PBO_SIFT_PLAN_CALL, PBO_STR, PBQ_AGGREF_INFO, PBQ_AGGREF_SET_LOC, PBQ_CONST_INFO,
+    PBQ_GUC_FLAGS, PBQ_MEMO_SLOT_INFO, PBQ_OP_FUNC_INFO, PBQ_PLANNER_INFO, PBQ_QUERY_INFO,
+    PBQ_REL_INFO, PBQ_RTE_INFO, PBQ_SUBSCR_INFO, PBQ_TEXT_QUAL_INFO, PBQ_VAR_INFO, SiftPbLeafArgs,
+    TAG_SUBSCR, bms_membership, list_len, list_nth, node_tag, pb_op, pb_q, pg_copy_object,
+    pg_equal, pg_expr_walk, pg_lappend, pg_palloc, pg_pred,
 };
 use crate::plan::consts::{TAG_CONST, TAG_OPEXPR, TAG_VAR};
 
-const F_ARRAY_AGG_ANYNONARRAY: u64 = 2335;
+use crate::plan::consts::F_ARRAY_AGG_ANYNONARRAY_WORD as F_ARRAY_AGG_ANYNONARRAY;
 use crate::plan::consts::{
-    AGGKIND_NORMAL, BMS_SINGLETON, CMD_SELECT, RELOPT_BASEREL, RTE_RELATION,
+    AGGKIND_NORMAL, BMS_SINGLETON, CMD_SELECT, RELOPT_BASEREL, RTE_RELATION_WORD as RTE_RELATION,
 };
 const SIFT_CUT_NONE: u32 = 0;
 const SIFT_CUT_ROWS: u32 = 1;
 const SIFT_CUT_RANK: u32 = 2;
 const SIFT_CUT_MAX: i32 = i32::MAX >> 3;
+use crate::plan::consts::RELKIND_RELATION_WORD as RELKIND_RELATION;
 use crate::plan::consts::SIFT_LIKE_OTHER;
-const RELKIND_RELATION: u64 = b'r' as u64;
-const RELOPT_OTHER_MEMBER_REL: u64 = 3;
+const RELOPT_OTHER_JOINREL: u64 = 3;
 
 /// C-ABI mirror of `SiftCut` (`src/agg/order/cut.h`).
 #[repr(C)]
@@ -63,7 +63,6 @@ pub fn cut_mark_rs(a: *mut c_void, cut: CSiftCut) {
 }
 
 /// Direct C-ABI replacement for `sift_agg_cut_of`.
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_agg_cut_of(a: *const c_void) -> CSiftCut {
     cut_of_rs(a)
 }
@@ -252,7 +251,7 @@ pub fn hybrid_par_shape_ok_rs(
         base_ok,
         for_agg,
         reloptkind == RELOPT_BASEREL,
-        reloptkind == RELOPT_OTHER_MEMBER_REL,
+        reloptkind == RELOPT_OTHER_JOINREL,
         bms_membership(all_baserels) == BMS_SINGLETON,
         fmt_ver >= u64::from(SIFT_F2_FMT_2_1),
     ))
@@ -370,7 +369,6 @@ pub fn text_qual_holds_rs(q: *const c_void, p: *const u8, len: u32) -> bool {
 ///
 /// # Safety
 /// `q` must be a valid `SiftTextQual *`; `p` must hold `len` readable bytes.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_text_qual_holds(q: *const c_void, p: *const u8, len: u32) -> bool {
     text_qual_holds_rs(q, p, len)
 }

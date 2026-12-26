@@ -73,17 +73,15 @@ use crate::abi::consts::F_DATE_TIMESTAMPTZ;
 use crate::abi::consts::F_TIMESTAMP_DATE;
 use crate::abi::consts::F_TIMESTAMPTZ_DATE;
 use crate::plan::consts::F_ELEM_CONTAINED_BY_RANGE;
-const F_RANGE_CONTAINS_ELEM: u32 = 3858;
+use crate::plan::consts::F_RANGE_CONTAINS_ELEM;
 const SCOPE_BOUND_UTC_ONLY: i32 = 0x100;
 
-/// C-ABI mirror of PostgreSQL `Interval` (`datatype/timestamp.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct PgInterval {
-    pub time: i64,
-    pub day: i32,
-    pub month: i32,
-}
+pub use sift_pg_core::sys::root::col::abi::PgInterval;
+const ZERO_INTERVAL: PgInterval = PgInterval {
+    time: 0,
+    day: 0,
+    month: 0,
+};
 
 #[inline]
 pub fn is_int_type(t: u32) -> bool {
@@ -502,7 +500,6 @@ pub fn period_same_labels(a: u64, b: u64) -> Result<bool, SiftError> {
 ///
 /// # Safety
 /// `p` and `n` must be valid PG planner pointers.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_scope_period_col(p: *mut CScopePlan, n: *const c_void) -> c_int {
     unsafe { scope_pg_call(0, || period_col(p, n)) }
 }

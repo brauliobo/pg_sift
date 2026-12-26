@@ -23,8 +23,9 @@ use crate::hooks::{
 };
 use crate::ile::util::{sift_agg_force_price, sift_agg_rel_sorted_by};
 use crate::plan::abi::rewrite::{
-    CAggPlan, F_EQSEL, SAGG_SRC_ATTR, SIFT_AGG_ROWS_ALL, SIFT_ROWS_MORSELS, SVD_PG_EXPR, TAG_CONST,
-    TAG_OP_EXPR, TAG_VAR, agg_kind_reads_column, agg_spec_rows_fetch, zero_col,
+    CAggPlan, F_EQSEL, REWRITE_TAG_CONST as TAG_CONST, REWRITE_TAG_VAR as TAG_VAR, SAGG_SRC_ATTR,
+    SIFT_AGG_ROWS_ALL, SIFT_ROWS_MORSELS, SVD_PG_EXPR, TAG_OP_EXPR, agg_kind_reads_column,
+    agg_spec_rows_fetch, zero_col,
 };
 use crate::plan::bridge::pg_ops::{
     lappend, list_copy_head, list_len, list_make3, list_nth, list_to_vec, make_var, tag_of,

@@ -18,6 +18,7 @@ use crate::plan::host::client::{
 };
 use crate::plan::host::fields::*;
 
+#[derive(Debug)]
 pub struct ReadsRelCtx {
     pub rel: u32,
 }
@@ -68,6 +69,7 @@ pub unsafe extern "C" fn reads_rel_cb(
     })
 }
 
+#[derive(Debug)]
 pub struct SublinkIdCtx {
     pub target_id: i32,
     pub found_type: i32,
@@ -111,6 +113,7 @@ pub unsafe extern "C" fn sublink_id_cb(
     }
 }
 
+#[derive(Debug)]
 pub struct VarMutCtx {
     pub mode: i32,
     pub varno: u32,
@@ -289,7 +292,7 @@ pub fn match_lax_jsonpath_filter(
     if a.u[0] != 0 {
         return Ok(0);
     }
-    a = path_step(11, &mut flt, &mut cmp)?;
+    path_step(11, &mut flt, &mut cmp)?;
     a = SiftApArgs::default();
     host_op!(a, 109, u = [17], p = [cmp.as_mut_ptr().cast()])?;
     if a.u[0] as i64 != 3 {

@@ -101,7 +101,7 @@ pub fn build_source_sig_rs(p: &CAggPlan, rel: u64) -> Result<Vec<u8>, SiftError>
         s.extend_from_slice(&a.to_le_bytes());
     }
     // SAFETY: `p.sch.leaves` is a valid `SiftColSchema`.
-    s.extend_from_slice(&unsafe { cschema_serialize_vec(p.sch.leaves) });
+    s.extend_from_slice(&unsafe { cschema_serialize_vec(p.sch.leaves.cast()) });
     let sc_read = sc != 0 && {
         let rfn = node_get(54, p2u(p.ops), 0)[3];
         let readable_fn: *mut c_void = u2p(fd_get(u2p(rfn), FD_SIFTSCOPEOPS_READABLE));

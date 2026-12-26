@@ -41,7 +41,7 @@ use crate::plan::unnest::host::{
 use sift_pg_agg_abi::agg::CSiftAggXElem;
 use sift_pg_agg_abi::vector::{CSiftStrView, CSiftVec};
 
-#[derive(Copy, Clone)]
+#[derive(Copy, Clone, Debug)]
 pub struct RecFnView {
     pub ncols: *mut c_int,
     pub ord_slot: *mut c_int,

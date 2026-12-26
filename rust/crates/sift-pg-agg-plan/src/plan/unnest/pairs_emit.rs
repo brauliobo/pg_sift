@@ -701,8 +701,7 @@ unsafe fn pair_buf_ensure_init(
 ///
 /// # Safety
 /// `buf` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_un_pair_buf_free(buf: *mut CSiftUnPairBuf) {
+pub unsafe fn sift_un_pair_buf_free(buf: *mut CSiftUnPairBuf) {
     pg_call(|| {
         // SAFETY: `buf` is valid.
         unsafe {

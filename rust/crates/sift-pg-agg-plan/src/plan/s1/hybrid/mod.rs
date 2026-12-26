@@ -1,9 +1,9 @@
 //! `s1_ast` op 50 (`hyb_plan_inner`) and `s1_exec` op 50 (`hyb_exec_inner`) over `ap_host`.
 
 #[cfg(feature = "host-pg")]
-pub mod exec;
+pub mod custom_scan;
 #[cfg(feature = "host-pg")]
-pub mod plan_b;
+pub mod exec;
 
 use crate::plan::host::inlines::{guc_args, host_op, pack, read_fields, scalar_op, unary_ast};
 use core::ffi::c_void;
@@ -487,6 +487,6 @@ pub fn hyb_plan_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
                 0
             })
         }
-        _ => return plan_b::hyb_plan_leaf_part(io),
+        _ => return custom_scan::hyb_plan_leaf_part(io),
     }
 }

@@ -118,6 +118,7 @@ fn call_pg(pipe: *mut CSiftAggPipe, op: u32, a: &mut CPipePgArgs) -> Result<(), 
     unsafe { crate::hooks::pipe_pg_host_rs(op, a) }
 }
 
+#[derive(Debug)]
 pub struct PipeBridge {
     pipe: *mut CSiftAggPipe,
     allow_pg: bool,

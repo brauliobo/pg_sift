@@ -19,14 +19,16 @@ use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
 use super::core_bridge::snapshot_cost_params;
 use super::{
     PB_CALL_AGGS_ROW_COST, PB_CALL_DISTINCT_SORT_COST, PB_CALL_OPEN_COST, PB_CALL_QUALS_SEL,
-    PB_CALL_SPEC_NCOLS_READ, PB_CALL_TWO_DIM_COST, PB_CALL_TWO_SHARED_SAVINGS, PBO_EXPR_EXTRACT,
-    PBO_SELECTIVITY, PBO_SIFT_PLAN_CALL, PBO_SYSCACHE, PBQ_CATALOG_OIDS, PBQ_GUC_COSTS,
-    PBQ_INDEX_INFO, PBQ_MISC_NODE_INFO, PBQ_OP_FUNC_INFO, PBQ_PATH_EXTRA, PBQ_PATH_INFO,
-    PBQ_PLANNER_INFO, PBQ_REL_INFO, PBQ_RESTRICT_INFO, PBQ_SIFT_ID_CHECK, SiftPbLeafArgs,
-    TAG_BITMAP_HEAP_PATH, TAG_CUSTOM_PATH, TAG_INDEX_ONLY_SCAN, TAG_INDEX_PATH, TAG_LIMIT_PATH,
-    TAG_MATERIAL_PATH, TAG_PROJ_PATH, TAG_RESULT, TAG_RINFO, TAG_SORT_PATH, TAG_SUBQUERY_PATH,
-    TAG_UNIQUE_PATH, bms_membership, list_len, list_nth, node_tag, pb_op, pb_q, pg_cat_oid,
-    pg_expr_walk,
+    PB_CALL_SPEC_NCOLS_READ, PB_CALL_TWO_DIM_COST, PB_CALL_TWO_SHARED_SAVINGS,
+    PB_TAG_BITMAP_HEAP_PATH as TAG_BITMAP_HEAP_PATH, PB_TAG_CUSTOM_PATH as TAG_CUSTOM_PATH,
+    PB_TAG_INDEX_ONLY_SCAN as TAG_INDEX_ONLY_SCAN, PB_TAG_INDEX_PATH as TAG_INDEX_PATH,
+    PB_TAG_LIMIT_PATH as TAG_LIMIT_PATH, PB_TAG_PROJ_PATH as TAG_PROJ_PATH,
+    PB_TAG_SORT_PATH as TAG_SORT_PATH, PBO_EXPR_EXTRACT, PBO_SELECTIVITY, PBO_SIFT_PLAN_CALL,
+    PBO_SYSCACHE, PBQ_CATALOG_OIDS, PBQ_GUC_COSTS, PBQ_INDEX_INFO, PBQ_MISC_NODE_INFO,
+    PBQ_OP_FUNC_INFO, PBQ_PATH_EXTRA, PBQ_PATH_INFO, PBQ_PLANNER_INFO, PBQ_REL_INFO,
+    PBQ_RESTRICT_INFO, PBQ_SIFT_ID_CHECK, SiftPbLeafArgs, TAG_MATERIAL_PATH, TAG_RESULT, TAG_RINFO,
+    TAG_SUBQUERY_PATH, TAG_UNIQUE_PATH, bms_membership, list_len, list_nth, node_tag, pb_op, pb_q,
+    pg_cat_oid, pg_expr_walk,
 };
 use crate::plan::consts::{TAG_FUNCEXPR, TAG_OPEXPR};
 
@@ -36,7 +38,6 @@ use crate::plan::consts::{FIRST_LOW_INVALID_HEAP_ATT, SAGG_SRC_ATTR, SAGG_SRC_DI
 pub use crate::plan::abi::rewrite::CSiftAggCostIn;
 
 /// Direct C-ABI replacement for `sift_agg_topk_offset_cost` (non-throwing).
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_agg_topk_offset_cost(n: f64, k: f64, page: f64) -> f64 {
     let p = PgCostParams::from(snapshot_cost_params());
     topk_offset_cost(n, k, page, &p)
@@ -107,8 +108,8 @@ pub fn key_pg_ndv_rs(relid: u32, is_table: bool, attno: i32, rows: f64) -> Resul
 
 const SIFT_DISTINCT_ROW_OPS: f64 = 3.0;
 const SIFT_GEN_STATE_OPS: f64 = 3.5;
-const SIFT_AGG_BQ_RELID: u64 = 1;
-const INDEX_VAR: u64 = ((-3i32) as u32) as u64;
+use crate::plan::consts::INDEX_VAR_WORD as INDEX_VAR;
+use crate::plan::consts::SIFT_AGG_BQ_RELID_WORD as SIFT_AGG_BQ_RELID;
 
 fn bms_add_att(bms: *mut c_void, attno: i32) -> Result<*mut c_void, SiftError> {
     if attno <= 0 {

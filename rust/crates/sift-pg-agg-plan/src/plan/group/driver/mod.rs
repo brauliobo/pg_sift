@@ -36,7 +36,7 @@ use sift_pg_agg_abi::agg::{CSiftAggCall, CSiftAggSpec};
 use sift_pg_agg_abi::group::{CAggSet, CSiftAggGroup, SiftAggDistPutFn};
 use sift_pg_agg_abi::vector::{CSiftBatchSel, CSiftVec};
 
-pub const SIFT_PACK_MAX_KEYS: usize = 12;
+pub use sift_pg_agg_exec::consts::SIFT_PACK_MAX_KEYS;
 
 /// C-ABI argument block for the C host switch (`SIFT_HOST_TRY` in `src/agg/group/group.c`).
 #[repr(C)]
@@ -202,7 +202,6 @@ pub unsafe extern "C" fn sift_agg_group_add_rows(g: *mut CSiftAggGroup, n: u64) 
 ///
 /// # Safety
 /// `set` is valid; `key` covers `klen` readable bytes (or 16 for packed, 8 for int64).
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn group_group_hash(
     set: *const CAggSet,
     key: *const c_void,

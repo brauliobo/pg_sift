@@ -615,14 +615,14 @@ pub const NK_ROWCMP: u8 = 40;
 pub const NK_SQLVAL: u8 = 41;
 
 // PG enum constants (verified against PG 17/18/19 headers)
-pub const PG_CMD_SELECT: u64 = 1;
-pub const PG_RTE_RELATION: u64 = 0;
+pub use sift_pg_agg_exec::abi::par::PG_CMD_SELECT;
+pub use sift_pg_agg_exec::abi::par::PG_RTE_RELATION;
 pub const PG_RTE_SUBQUERY: u64 = 1;
 pub const PG_RTE_JOIN: u64 = 2;
-pub const PG_RTE_FUNCTION: u64 = 3;
+pub use sift_pg_agg_exec::abi::par::PG_RTE_FUNCTION;
 pub const PG_RTE_TABLEFUNC: u64 = 4;
 pub const PG_RTE_VALUES: u64 = 5;
-pub const PG_RTE_CTE: u64 = 6;
+pub use sift_pg_agg_exec::abi::par::PG_RTE_CTE;
 pub const PG_RTE_NAMEDTUPLESTORE: u64 = 7;
 pub const PG_RTE_RESULT: u64 = 8;
 pub const PG_RTE_GROUP: u64 = 9;
@@ -656,19 +656,19 @@ pub const PG_BTEST_IS_TRUE: u64 = 0;
 pub const PG_BTEST_IS_FALSE: u64 = 2;
 
 pub const PG_SETOP_UNION: u64 = 1;
-pub const PG_LIMIT_COUNT: u64 = 0;
+pub use crate::plan::consts::PG_LIMIT_COUNT_WORD as PG_LIMIT_COUNT;
 pub const PG_AGG_PLAIN: u64 = 0;
 pub const PG_AGG_SORTED: u64 = 1;
-pub const PG_AGGKIND_NORMAL: u64 = b'n' as u64;
+pub use sift_pg_agg_exec::abi::par::PG_AGGKIND_NORMAL;
 pub const PG_RELKIND_RELATION: u64 = b'r' as u64;
 pub const PG_RELKIND_PARTITIONED: u64 = b'p' as u64;
 pub const PG_RELKIND_FOREIGN: u64 = b'f' as u64;
 
-pub const QTW_IGNORE_RT_SUBQUERIES: u64 = 0x01;
-pub const QTW_IGNORE_CTE_SUBQUERIES: u64 = 0x02;
-pub const QTW_IGNORE_JOINALIASES: u64 = 0x04;
-pub const QTW_IGNORE_RANGE_TABLE: u64 = 0x08;
-pub const QTW_EXAMINE_RTES_BEFORE: u64 = 0x10;
+pub use crate::plan::consts::QTW_EXAMINE_RTES_BEFORE_WORD as QTW_EXAMINE_RTES_BEFORE;
+pub use crate::plan::consts::QTW_IGNORE_CTE_SUBQUERIES;
+pub use crate::plan::consts::QTW_IGNORE_JOINALIASES;
+pub use crate::plan::consts::QTW_IGNORE_RANGE_TABLE;
+pub use crate::plan::consts::QTW_IGNORE_RT_SUBQUERIES;
 
 pub const PG_GSET_EMPTY: u64 = 0;
 pub const PG_GSET_SIMPLE: u64 = 1;

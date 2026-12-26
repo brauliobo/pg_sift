@@ -32,11 +32,13 @@ use crate::plan::unnest::exists::inits::{
     exists_collect_inits_inner, exists_has_subplan_param_inner,
 };
 use crate::plan::unnest::host::{
-    SiftUnPgReq, TAG_AGGREF, TAG_BOOLEANTEST, TAG_BOOLEXPR, TAG_CASEEXPR, TAG_OPEXPR, TAG_PARAM,
-    TAG_SUBPLAN, TAG_VAR, bms_is_empty, cb_finish, get_commutator, get_negator, lappend, list_len,
-    list_make1, list_make2, list_member_ptr, list_nth, list_nth_int, make_ands_explicit,
-    make_ands_implicit, mcxt_alloc, mcxt_current, mutator_recurse, node_children, node_inspect,
-    pg_copy, pg_equal,
+    SiftUnPgReq, UNNEST_TAG_AGGREF as TAG_AGGREF, UNNEST_TAG_BOOLEANTEST as TAG_BOOLEANTEST,
+    UNNEST_TAG_BOOLEXPR as TAG_BOOLEXPR, UNNEST_TAG_CASEEXPR as TAG_CASEEXPR,
+    UNNEST_TAG_OPEXPR as TAG_OPEXPR, UNNEST_TAG_PARAM as TAG_PARAM,
+    UNNEST_TAG_SUBPLAN as TAG_SUBPLAN, UNNEST_TAG_VAR as TAG_VAR, bms_is_empty, cb_finish,
+    get_commutator, get_negator, lappend, list_len, list_make1, list_make2, list_member_ptr,
+    list_nth, list_nth_int, make_ands_explicit, make_ands_implicit, mcxt_alloc, mcxt_current,
+    mutator_recurse, node_children, node_inspect, pg_copy, pg_equal,
 };
 use crate::plan::unnest::host_plan::{agg_plan_view, safety_flag};
 use crate::plan::unnest::jsonb::unnest_exists_rte_inner;
@@ -56,6 +58,7 @@ pub const EXISTS_ROW_OPERATORS: f64 = 50.0;
 pub const VECTOR_TEST_ROW_OPERATORS: f64 = 8.0;
 
 #[repr(C)]
+#[derive(Debug)]
 pub struct TestCand {
     pub node: *const c_void,
     pub negated: bool,
@@ -68,6 +71,7 @@ pub struct TestCand {
 }
 
 #[repr(C)]
+#[derive(Debug)]
 pub struct TestBuilt {
     pub cand: *const TestCand,
     pub index: c_int,
@@ -80,6 +84,7 @@ pub struct TestBuilt {
     pub elem_rel: *mut c_void,
 }
 
+#[derive(Debug)]
 pub struct TestStreams {
     pub n: usize,
     pub nfixed: usize,

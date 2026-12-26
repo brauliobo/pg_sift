@@ -37,9 +37,9 @@ pub const SJPAR_SHARED_READY: u32 = 0;
 pub const SJPAR_LOCAL_FALLBACK: u32 = 1;
 pub const SJPAR_ABORTED: u32 = 2;
 pub const SIFT_STAT_WORKERS: c_int = 1;
-pub const ACCESS_SHARE_LOCK: i64 = 1;
-pub const ROW_EXCLUSIVE_LOCK: i64 = 3;
-pub const UUID_LEN: u32 = 16;
+pub use crate::plan::consts::ACCESS_SHARE_LOCK_LONG as ACCESS_SHARE_LOCK;
+pub use crate::plan::consts::ROW_EXCLUSIVE_LOCK_LONG as ROW_EXCLUSIVE_LOCK;
+pub use crate::plan::consts::UUID_LEN_ID as UUID_LEN;
 
 #[allow(unused_imports)]
 pub use crate::abi::consts::F_INT2EQ;
@@ -55,13 +55,14 @@ pub const F_UUID_EQ: u32 = 2956;
 
 /* ---- 1. Parallel Hash Join DSM IPC ---- */
 
-#[derive(Copy, Clone)]
+#[derive(Copy, Clone, Debug)]
 pub struct JparGuard {
     pub dsm: *mut c_void,
     pub attached: *mut bool,
     pub is_builder: bool,
 }
 
+#[derive(Debug)]
 pub struct JparGuards {
     pub hooked: bool,
     pub ev: u32,
@@ -117,7 +118,6 @@ pub unsafe extern "C" fn sift_rs_plan_jpar_guard_exit() {
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_jpar_dsm_estimate(est_build_bytes: u64, nworkers: c_int) -> usize {
     let npart = (nworkers + 1).max(1) as u32;
     let hdr = leaf_q(1, ptr::null(), ptr::null(), 14) as usize;
@@ -126,7 +126,6 @@ pub unsafe extern "C" fn sift_jpar_dsm_estimate(est_build_bytes: u64, nworkers: 
     hdr + sift_rs_jpar_buf_cap(est_build_bytes, budget, npart) as usize
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_jpar_dsm_init(
     coordinate: *mut c_void,
     est_build_bytes: u64,
@@ -146,7 +145,6 @@ pub unsafe extern "C" fn sift_jpar_dsm_reinit(coordinate: *mut c_void) {
     let _ = leaf_q(3, coordinate, args.as_ptr().cast(), 0);
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_jpar_worker_work_mem(dsm: *const c_void) -> u64 {
     let npart = if dsm.is_null() {
         1
@@ -241,7 +239,6 @@ pub unsafe fn sift_jpar_has_error(dsm: *const c_void) -> bool {
     !dsm.is_null() && leaf_q(3, dsm, ptr::null(), 3) != 0
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_jpar_buf_append(
     dsm: *mut c_void,
     key: *const c_void,
@@ -282,7 +279,6 @@ pub unsafe fn sift_jpar_publish(dsm: *mut c_void, shared_ok: bool) {
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_jpar_run_build(
     dsm: *mut c_void,
     gj: *mut CSiftGraceJoin,
@@ -442,7 +438,6 @@ pub fn replay_into_impl(dsm: *const c_void, gj: *mut CSiftGraceJoin) -> Result<(
     Ok(())
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_jpar_record_stats(
     dsm: *mut c_void,
     st: *const CSiftGraceStats,
@@ -471,7 +466,6 @@ pub unsafe extern "C" fn sift_jpar_read_stats(dsm: *const c_void, out: *mut CSif
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_jpar_worker_attach(coordinate: *mut c_void) -> *mut c_void {
     if !coordinate.is_null() {
         let _ = leaf_q(3, coordinate, ptr::null(), 9);
@@ -479,7 +473,6 @@ pub unsafe extern "C" fn sift_jpar_worker_attach(coordinate: *mut c_void) -> *mu
     coordinate
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_jpar_finish_stats(dsm: *const c_void, out: *mut CSiftGraceStats) {
     if dsm.is_null() {
         return;
@@ -616,7 +609,6 @@ pub fn put_cell_impl(
     Ok(())
 }
 
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_star_put_cell(
     c: *const CStarCell,
@@ -678,7 +670,6 @@ pub fn shape_of_impl(
     Ok(())
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_star_shape_of(
     x: *const CSiftAggExt,
     d: c_int,
@@ -691,7 +682,6 @@ pub unsafe extern "C" fn sift_star_shape_of(
     });
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_star_read_of(
     x: *const CSiftAggExt,
     d: c_int,
@@ -736,7 +726,6 @@ pub unsafe extern "C" fn sift_star_read_of(
     });
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_star_take_row(
     x: *const CSiftAggExt,
     d: c_int,

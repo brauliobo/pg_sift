@@ -9,13 +9,13 @@ use core::ptr;
 use sift_host::SiftError;
 
 use super::{
-    PBO_JOIN_STAR_PG, PBQ_MISC_NODE_INFO, PBQ_PLANNER_INFO, PBQ_REL_INFO, PBQ_REL_LISTS,
-    PBQ_RESTRICT_INFO, PBQ_RTE_INFO, SiftPbLeafArgs, TAG_SUBPLAN, list_len, list_nth, node_tag,
-    pb_op, pb_q, pg_expr_mut, pg_lappend, pg_list_make2,
+    PB_TAG_SUBPLAN as TAG_SUBPLAN, PBO_JOIN_STAR_PG, PBQ_MISC_NODE_INFO, PBQ_PLANNER_INFO,
+    PBQ_REL_INFO, PBQ_REL_LISTS, PBQ_RESTRICT_INFO, PBQ_RTE_INFO, SiftPbLeafArgs, list_len,
+    list_nth, node_tag, pb_op, pb_q, pg_expr_mut, pg_lappend, pg_list_make2,
 };
 use crate::plan::consts::TAG_FUNCEXPR;
 
-use crate::plan::consts::{RTE_CTE, RTE_FUNCTION, RTE_SUBQUERY, RTE_VALUES};
+use crate::plan::consts::{RTE_CTE, RTE_FUNCTION, RTE_SUBQUERY_WORD as RTE_SUBQUERY, RTE_VALUES};
 
 fn dim_clauses(
     rinfos: *const c_void,

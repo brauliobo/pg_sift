@@ -51,7 +51,7 @@ const F_JSONB_BUILD_ARRAY_: u32 = 3272;
 const F_JSONB_BUILD_OBJECT_: u32 = 3274;
 
 const TAG_COERCE_TO_DOMAIN: i32 = 32;
-const TAG_ARRAY_EXPR: i32 = 53;
+const CALL_RAISES_TAG_ARRAY_EXPR: i32 = 53;
 const TAG_SUBSCRIPTING_REF: i32 = 54;
 const TAG_JSON_CTOR_EXPR: i32 = 55;
 const TAG_JSON_IS_PRED: i32 = 56;
@@ -314,8 +314,7 @@ fn setting_raises(args: *mut c_void) -> Result<bool, SiftError> {
     Ok(!safe)
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn agg_json_value_type_safe(t: u32, is_jsonb: bool) -> bool {
+pub fn agg_json_value_type_safe(t: u32, is_jsonb: bool) -> bool {
     json_value_type_safe(t, is_jsonb)
 }
 
@@ -658,7 +657,7 @@ pub fn node_raises_itself_impl(n: *mut c_void) -> Result<bool, SiftError> {
         TAG_COERCE_TO_DOMAIN | TAG_JSON_EXPR | TAG_JSON_CTOR_EXPR | TAG_XML_EXPR
         | TAG_TABLE_FUNC | TAG_NEXT_VALUE_EXPR => Ok(true),
         TAG_COERCE_VIA_IO => cast_raises_impl(n),
-        TAG_ARRAY_EXPR => ile_op_bool(37, &[ptr_u64(n), 2]),
+        CALL_RAISES_TAG_ARRAY_EXPR => ile_op_bool(37, &[ptr_u64(n), 2]),
         TAG_SUBSCRIPTING_REF => {
             let sw = ile_op_raw(37, &[ptr_u64(n), 3])?;
             Ok(sw[0] != 0 || (ile_op(111, &[6, sw[1]])? as u32) >= FIRST_NORMAL_OID)
@@ -672,8 +671,7 @@ pub fn node_raises_itself_impl(n: *mut c_void) -> Result<bool, SiftError> {
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn agg_node_raises_itself(n: *mut c_void) -> bool {
+pub unsafe fn agg_node_raises_itself(n: *mut c_void) -> bool {
     ile_pg_entry!(true, { node_raises_itself_impl(n) })
 }
 

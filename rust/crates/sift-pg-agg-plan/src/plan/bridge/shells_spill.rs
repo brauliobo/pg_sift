@@ -41,7 +41,6 @@ use crate::plan::bridge::pg_common::{
 use crate::plan::bridge::shells::*;
 /* ---- Grace Hash Join shells ---- */
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_gjoin_create(
     cx: *mut c_void,
     jtype: u32,
@@ -69,7 +68,6 @@ pub unsafe extern "C" fn sift_gjoin_create(
     out
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_gjoin_set_filter(
     j: *mut CSiftGraceJoin,
     fn_cb: *const c_void,
@@ -83,7 +81,6 @@ pub unsafe extern "C" fn sift_gjoin_set_filter(
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_gjoin_build(
     j: *mut CSiftGraceJoin,
     key: *const c_void,
@@ -108,13 +105,11 @@ pub unsafe extern "C" fn sift_gjoin_build(
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_gjoin_build_done(j: *mut CSiftGraceJoin) {
     // SAFETY: `j` is valid.
     unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_rs_gjoin_build_done((*j).rs, eb)) };
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_gjoin_probe(
     j: *mut CSiftGraceJoin,
     key: *const c_void,
@@ -184,7 +179,6 @@ unsafe fn gjoin_drive(j: *mut CSiftGraceJoin, is_next: bool, pair: *mut CSiftJoi
     got
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_gjoin_probe_next(
     j: *mut CSiftGraceJoin,
     pair: *mut CSiftJoinPair,
@@ -193,19 +187,16 @@ pub unsafe extern "C" fn sift_gjoin_probe_next(
     unsafe { gjoin_drive(j, false, pair) }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_gjoin_next(j: *mut CSiftGraceJoin, pair: *mut CSiftJoinPair) -> bool {
     // SAFETY: `j` and `pair` are valid.
     unsafe { gjoin_drive(j, true, pair) }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_gjoin_stats(j: *const CSiftGraceJoin) -> *const CSiftGraceStats {
     // SAFETY: `j` is valid.
     unsafe { sift_rs_gjoin_stats((*j).rs) }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_gjoin_free(j: *mut CSiftGraceJoin) {
     if j.is_null() {
         return;
@@ -221,7 +212,6 @@ pub unsafe extern "C" fn sift_gjoin_free(j: *mut CSiftGraceJoin) {
 
 /* ---- Star Radix Store shells ---- */
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_star_radix_new(cx: *mut c_void) -> *mut CSiftStarRadix {
     let mut out = ptr::null_mut();
     crate::plan::bridge::pg_common::pg_call(|| {
@@ -237,7 +227,6 @@ pub unsafe extern "C" fn sift_star_radix_new(cx: *mut c_void) -> *mut CSiftStarR
     out
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_star_radix_free(rx: *mut CSiftStarRadix) {
     if rx.is_null() {
         return;
@@ -261,7 +250,6 @@ pub unsafe extern "C" fn sift_star_radix_free(rx: *mut CSiftStarRadix) {
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_star_radix_put(
     rx: *mut CSiftStarRadix,
     sh: *const CSiftStarShape,
@@ -276,7 +264,6 @@ pub unsafe extern "C" fn sift_star_radix_put(
     };
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_star_radix_spill_dim(
     rx: *mut CSiftStarRadix,
     dim: *const CSiftStarDim,
@@ -290,7 +277,6 @@ pub unsafe extern "C" fn sift_star_radix_spill_dim(
     };
 }
 
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_star_radix_load(
     rx: *mut CSiftStarRadix,
@@ -314,7 +300,6 @@ pub unsafe extern "C" fn sift_star_radix_load(
     fits
 }
 
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_star_radix_fit(
     rx: *mut CSiftStarRadix,
@@ -346,7 +331,6 @@ fn mcxt_switch(cx: *mut c_void) -> Result<*mut c_void, SiftError> {
     Ok(a.u[0] as usize as *mut c_void)
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_star_radix_stream_nulls(
     rx: *mut CSiftStarRadix,
     sh: *const CSiftStarShape,
@@ -424,7 +408,6 @@ pub unsafe extern "C" fn sift_star_radix_stream_nulls(
 
 /* ---- jsonb_array_elements_text & array length AST helpers ---- */
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_elems_rte(
     rtf: *const c_void,
     v: *const c_void,
@@ -450,7 +433,6 @@ pub unsafe extern "C" fn sift_agg_elems_rte(
     ok
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_elems_seed(
     r: *const CSiftAggLeaves,
     e: *mut CSiftAggXElem,
@@ -489,7 +471,7 @@ pub unsafe extern "C" fn sift_agg_elems_seed(
         // SAFETY: `col_ptr` is valid.
         let typ = unsafe {
             sift_rs_un_select_elems_type(
-                (*e).fn_kind,
+                (*e).r#fn,
                 sift_agg_leaf_holds(TEXTOID, -1, col_ptr.cast()),
                 sift_agg_leaf_holds(INT2OID, -1, col_ptr.cast()),
                 sift_agg_leaf_holds(INT4OID, -1, col_ptr.cast()),
@@ -608,7 +590,6 @@ pub unsafe extern "C" fn sift_rs_plan_length_vars_node(
     out
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_unnest_length_vars(
     p: *mut c_void,
     qual: *mut c_void,

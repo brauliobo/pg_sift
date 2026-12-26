@@ -10,7 +10,7 @@ use crate::c_host::sift_host_alloc;
 use crate::ffi_guard;
 use crate::guard::{host_try, opt_slice, opt_slice_mut};
 use sift_pg_agg_exec::{CSiftStrView, CSiftVec};
-use sift_pg_agg_plan::plan::expr::vexpr_ext::{sift_rs_vx_concat_valid, sift_rs_vx_vword};
+use sift_pg_agg_plan::plan::expr::vector_ops::{sift_rs_vx_concat_valid, sift_rs_vx_vword};
 
 #[inline]
 fn make_strview(bytes: &[u8], ptr: *const u8) -> CSiftStrView {

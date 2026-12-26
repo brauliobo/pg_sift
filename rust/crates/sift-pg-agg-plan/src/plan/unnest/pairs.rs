@@ -69,6 +69,7 @@ impl SiftUnMonths {
 }
 
 #[repr(C, align(64))]
+#[derive(Debug)]
 pub struct SiftUnPairs {
     pipe: *mut CSiftAggPipe,
     ncols: c_int,
@@ -816,8 +817,7 @@ pub unsafe fn late_row_gate_inner(
 ///
 /// # Safety
 /// Pointers must be valid per `agg/unnest/pairs.h`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_un_late_row_gate(
+pub unsafe fn sift_un_late_row_gate(
     pipe: *const CSiftAggPipe,
     di: *const CSiftUnDeriveIns,
     read: *const *mut c_void,

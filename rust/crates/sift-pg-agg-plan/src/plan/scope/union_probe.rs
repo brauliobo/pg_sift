@@ -157,8 +157,7 @@ fn close_probe_handles(p: &mut CSiftScopeUnionProbe) -> Result<(), sift_host::Si
 ///
 /// # Safety
 /// `pr` must be a valid writable `SiftScopeUnionProbe`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_scope_union_probe_close(pr: *mut CSiftScopeUnionProbe) {
+pub unsafe fn sift_agg_scope_union_probe_close(pr: *mut CSiftScopeUnionProbe) {
     // SAFETY: `scope_pg_call` propagates any PG error only after Rust locals drop.
     unsafe {
         scope_pg_call((), || {
@@ -174,8 +173,7 @@ pub unsafe extern "C" fn sift_agg_scope_union_probe_close(pr: *mut CSiftScopeUni
 ///
 /// # Safety
 /// `pr` must be a valid writable `SiftScopeUnionProbe`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_scope_union_probe_open(
+pub unsafe fn sift_agg_scope_union_probe_open(
     pr: *mut CSiftScopeUnionProbe,
     scope_ix: u32,
     scope_ord: i32,
@@ -245,8 +243,7 @@ pub unsafe extern "C" fn sift_agg_scope_union_probe_open(
 ///
 /// # Safety
 /// `pr` and `snap` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_scope_union_probe_has_via_key(
+pub unsafe fn sift_agg_scope_union_probe_has_via_key(
     pr: *const CSiftScopeUnionProbe,
     via_key: i64,
     snap: *mut c_void,
@@ -279,8 +276,7 @@ pub unsafe extern "C" fn sift_agg_scope_union_probe_has_via_key(
 ///
 /// # Safety
 /// `pr`, `econtext`, and `snap` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_scope_union_probe_has_member(
+pub unsafe fn sift_agg_scope_union_probe_has_member(
     pr: *const CSiftScopeUnionProbe,
     member: i64,
     econtext: *mut c_void,

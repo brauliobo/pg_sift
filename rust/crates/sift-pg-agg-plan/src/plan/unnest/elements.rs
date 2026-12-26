@@ -28,8 +28,10 @@ use crate::plan::consts::{F_COUNT_ANY, F_JSONB_OBJECT_FIELD_TEXT};
 use crate::plan::host::unnest::ops::{ast_op, cat_op};
 use crate::plan::host::unnest::plan_exec::{exec_op, plan_op};
 use crate::plan::unnest::host::{
-    SiftUnPgReq, TAG_AGGREF, TAG_COERCEVIAIO, TAG_CONST, TAG_NULLTEST, TAG_OPEXPR, TAG_SAOP,
-    TAG_VAR, cb_finish, deconstruct_array_datum, expr_collation, expr_input_collation, expr_type,
+    SiftUnPgReq, UNNEST_TAG_AGGREF as TAG_AGGREF, UNNEST_TAG_COERCEVIAIO as TAG_COERCEVIAIO,
+    UNNEST_TAG_CONST as TAG_CONST, UNNEST_TAG_NULLTEST as TAG_NULLTEST,
+    UNNEST_TAG_OPEXPR as TAG_OPEXPR, UNNEST_TAG_SAOP as TAG_SAOP, UNNEST_TAG_VAR as TAG_VAR,
+    cb_finish, deconstruct_array_datum, expr_collation, expr_input_collation, expr_type,
     expr_typmod, get_element_type, get_opcode, get_typlenbyvalalign, lappend, list_len, list_make1,
     list_nth, list_nth_cell_ptr_addr, make_const, make_string_cstr, make_var, mcxt_alloc_aligned,
     node_children, node_inspect, pg_equal, pg_globals, strip_relabel, text_datum_to_cstr,
@@ -474,8 +476,7 @@ pub fn elem_null_cast_raises_inner(e: &CSiftAggXElem, c: c_int) -> Result<bool, 
 ///
 /// # Safety
 /// `e` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_elem_null_cast_raises(e: *const CSiftAggXElem, c: c_int) -> bool {
+pub unsafe fn sift_agg_elem_null_cast_raises(e: *const CSiftAggXElem, c: c_int) -> bool {
     pg_call_ret(false, || {
         // SAFETY: `e` is valid.
         unsafe { elem_null_cast_raises_inner(&*e, c) }
@@ -572,7 +573,6 @@ unsafe extern "C" fn elem_reads_mut_cb(
 ///
 /// # Safety
 /// `p` and `e` must be valid.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_elem_reads_as_vars(
     p: *mut c_void,
     e: *mut c_void,

@@ -10,7 +10,7 @@ use crate::c_host::{sift_host_buffile_close, sift_host_free};
 use crate::hooks::sift_ht_destroy;
 use sift_pg_agg_abi::vector::{CSiftRecBuf, CSiftSaltedHT, SIFT_HT_NO_EXT};
 
-use crate::plan::spill::iter::{Frame, RsGroupSpillIter};
+use crate::plan::spill::iter::{RsGroupSpillIter, SpillPartitionFrame};
 use crate::plan::spill::set::{RsGroupSpill, SIFT_SPILL_MAX_DEPTH};
 use sift_pg_core::st_try;
 
@@ -28,11 +28,11 @@ pub unsafe fn gspill_iter_begin_inner(
     // SAFETY: `sp` is valid.
     let s = unsafe { &mut *sp.cast::<RsGroupSpill>() };
     st_try!(s.top.seal(&mut s.open_files, &mut s.bytes, err));
-    let mut stack = [Frame {
+    let mut stack = [SpillPartitionFrame {
         set: ptr::null_mut(),
         next: 0,
     }; SIFT_SPILL_MAX_DEPTH + 1];
-    stack[0] = Frame {
+    stack[0] = SpillPartitionFrame {
         set: &mut *s.top,
         next: 0,
     };

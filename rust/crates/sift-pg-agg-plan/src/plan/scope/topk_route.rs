@@ -190,7 +190,6 @@ impl Drop for DirectTopkHost {
 ///
 /// # Safety
 /// All pointers must be valid PG planner pointers.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_scope_topk_paths(
     scope: *const c_void,
     root: *mut c_void,
@@ -266,7 +265,6 @@ unsafe extern "C" fn key_route_match_cb(p: *mut CScopePlan, arg: *mut c_void) ->
 ///
 /// # Safety
 /// All pointers must be valid PG planner pointers.
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_agg_scope_route_key(
     scope: *const c_void,

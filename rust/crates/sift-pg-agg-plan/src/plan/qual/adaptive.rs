@@ -79,7 +79,6 @@ fn reorder_and_cluster(
 }
 
 /// Nanoseconds per row prior for a `SiftCostClass` (`sift_cost_class_ns`).
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_cost_class_ns(c: c_int) -> f64 {
     let cls = match c {
         0 => CostClass::Const,
@@ -99,7 +98,6 @@ pub extern "C" fn sift_cost_class_ns(c: c_int) -> f64 {
 ///
 /// # Safety
 /// `af` must be a valid writable pointer; `init` must be valid for `n` items when `n > 0`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_afilt_init(
     af: *mut SiftAdaptiveFilter,
     init: *const SiftConjunctInit,
@@ -266,7 +264,6 @@ pub unsafe fn sift_afilt_reset(
 ///
 /// # Safety
 /// `af` must point to an initialized `SiftAdaptiveFilter`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_afilt_order(af: *const SiftAdaptiveFilter) -> *const c_int {
     // SAFETY: caller passes a valid readable `SiftAdaptiveFilter`.
     unsafe { af.as_ref() }.map_or(ptr::null(), |f| f.cur.cast_const())
@@ -276,7 +273,6 @@ pub unsafe extern "C" fn sift_afilt_order(af: *const SiftAdaptiveFilter) -> *con
 ///
 /// # Safety
 /// `af` must point to an initialized `SiftAdaptiveFilter`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_afilt_sample_cpu(af: *const SiftAdaptiveFilter) -> bool {
     // SAFETY: caller passes a valid readable `SiftAdaptiveFilter`.
     let Some(f) = (unsafe { af.as_ref() }) else {
@@ -289,7 +285,6 @@ pub unsafe extern "C" fn sift_afilt_sample_cpu(af: *const SiftAdaptiveFilter) ->
 ///
 /// # Safety
 /// `af` must point to an initialized `SiftAdaptiveFilter`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_afilt_record(
     af: *mut SiftAdaptiveFilter,
     slot: c_int,
@@ -333,7 +328,6 @@ pub unsafe extern "C" fn sift_afilt_record(
 ///
 /// # Safety
 /// `af` must point to an initialized `SiftAdaptiveFilter`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_afilt_skipped(af: *mut SiftAdaptiveFilter, slot: c_int) {
     // SAFETY: caller passes a valid mutable `SiftAdaptiveFilter`.
     let Some(af_ref) = (unsafe { af.as_mut() }) else {
@@ -352,7 +346,6 @@ pub unsafe extern "C" fn sift_afilt_skipped(af: *mut SiftAdaptiveFilter, slot: c
 ///
 /// # Safety
 /// `af` must point to an initialized `SiftAdaptiveFilter`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_afilt_dense(af: *const SiftAdaptiveFilter) -> bool {
     // SAFETY: caller passes a valid readable `SiftAdaptiveFilter`.
     let Some(f) = (unsafe { af.as_ref() }) else {
@@ -365,7 +358,6 @@ pub unsafe extern "C" fn sift_afilt_dense(af: *const SiftAdaptiveFilter) -> bool
 ///
 /// # Safety
 /// `af` must point to an initialized `SiftAdaptiveFilter`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_afilt_granule_done(af: *mut SiftAdaptiveFilter, survived: bool) {
     // SAFETY: caller passes a valid mutable `SiftAdaptiveFilter`.
     let Some(af_ref) = (unsafe { af.as_mut() }) else {

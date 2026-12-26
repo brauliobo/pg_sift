@@ -9,9 +9,9 @@ use sift_vec::VEC_WORDS;
 use sift_abi::agg::{SVEC_F64, SVEC_I32, SVEC_I64, SVEC_NUM64};
 use sift_pg_agg_abi::vector::CSiftVec;
 
-const SIFT_CELL_STATE_NULL: u8 = 0;
-const SIFT_CELL_STATE_VALUE: u8 = 1;
-const SIFT_CELL_STATE_NAN: u8 = 2;
+use sift_pg_agg_exec::win::partsort::SIFT_CELL_STATE_NAN;
+use sift_pg_agg_exec::win::partsort::SIFT_CELL_STATE_NULL;
+use sift_pg_agg_exec::win::partsort::SIFT_CELL_STATE_VALUE;
 const ITEM_ROWS_MAX: u64 = 16_384;
 const ITEM_ROWS_MIN: u64 = 128;
 

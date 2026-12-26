@@ -28,14 +28,7 @@ use crate::abi::consts::BMS_MULTIPLE;
 #[allow(unused_imports)]
 use crate::abi::consts::JOIN_FULL;
 
-#[repr(C)]
-#[derive(Copy, Clone, Default)]
-struct CSiftAggKey {
-    expr: u64,
-    opno: u32,
-    collid: u32,
-    null_safe: bool,
-}
+use sift_pg_base::abi::sift_types::CSiftAggKey;
 
 #[derive(Copy, Clone, Default)]
 struct StarDim {
@@ -196,7 +189,7 @@ fn seed_dims(p: u64, dims: &[StarDim]) -> Result<bool, SiftError> {
         let mut keys = [CSiftAggKey::default(); STAR_MAX_KEYS];
         for k in 0..(dim.nkeys as usize) {
             keys[k] = CSiftAggKey {
-                expr: dim.dvar[k],
+                expr: dim.dvar[k] as *const c_void,
                 opno: dim.kopno[k],
                 collid: dim.kcoll[k],
                 null_safe: false,

@@ -21,9 +21,11 @@ use sift_plan_ir::union_collapse_driver::{
 use crate::ile::jsonb_exact::sift_agg_rel_exact_bounded;
 use crate::ile::safety_pred::agg_query_aggs_may_raise;
 use crate::plan::abi::rewrite::{
-    F_DATE_TIMESTAMP, RELKIND_PARTITIONED_TABLE, TAG_CONST, TAG_FUNC_EXPR, TAG_NULL_TEST,
-    TAG_OP_EXPR, TAG_PARAM, TAG_QUERY, TAG_SUBLINK, TAG_VAR, TYPECACHE_BTREE_OPFAMILY,
-    TYPECACHE_EQ_OPR, TYPECACHE_GT_OPR, TYPECACHE_LT_OPR, TYPECACHE_RANGE_INFO,
+    F_DATE_TIMESTAMP, RELKIND_PARTITIONED_TABLE, REWRITE_TAG_CONST as TAG_CONST,
+    REWRITE_TAG_PARAM as TAG_PARAM, REWRITE_TAG_QUERY as TAG_QUERY,
+    REWRITE_TAG_SUBLINK as TAG_SUBLINK, REWRITE_TAG_VAR as TAG_VAR, TAG_FUNC_EXPR, TAG_NULL_TEST,
+    TAG_OP_EXPR, TYPECACHE_BTREE_OPFAMILY, TYPECACHE_EQ_OPR, TYPECACHE_GT_OPR, TYPECACHE_LT_OPR,
+    TYPECACHE_RANGE_INFO,
 };
 use crate::plan::bridge::ast_helpers::{
     coll_det, collect_union_arms_impl, has_outer_vars_impl, plain_var_impl,
@@ -635,7 +637,7 @@ fn check_unsafe_union_scan(
             return Ok(true);
         }
     }
-    if t == crate::plan::abi::rewrite::TAG_SUBQUERY_SCAN
+    if t == crate::plan::abi::rewrite::REWRITE_TAG_SUBQUERY_SCAN
         && check_unsafe_union_scan(p1[2], rtable, relations, baseline)?
     {
         return Ok(true);
@@ -645,7 +647,6 @@ fn check_unsafe_union_scan(
         || check_unsafe_union_scan(p0[1], rtable, relations, baseline)?)
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_union_cte_collapse(
     parse: *mut c_void,
     raising_rels: *mut *mut c_void,
@@ -667,7 +668,6 @@ pub unsafe extern "C" fn sift_agg_union_cte_collapse(
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_union_scans_safe(
     stmt: *const c_void,
     relations: *const c_void,

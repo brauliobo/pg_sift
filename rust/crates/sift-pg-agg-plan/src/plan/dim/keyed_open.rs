@@ -363,7 +363,6 @@ fn keyed_open_inner(ps: *mut c_void, k: &mut RsKeyedDim) -> Result<bool, SiftErr
 ///
 /// # Safety
 /// `ps` and `parent` must be valid pointers.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_dimcache_keyed_open(
     ps: *mut c_void,
     parent: *mut c_void,
@@ -435,7 +434,6 @@ pub unsafe extern "C" fn sift_dimcache_keyed_open(
 ///
 /// # Safety
 /// `k` must be a valid `SiftKeyedDim` pointer.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_dimcache_keyed_next(k_ptr: *mut RsKeyedDim) -> *mut c_void {
     rs_out(|| {
         // SAFETY: caller guarantees `k_ptr` is valid.
@@ -448,7 +446,6 @@ pub unsafe extern "C" fn sift_dimcache_keyed_next(k_ptr: *mut RsKeyedDim) -> *mu
 ///
 /// # Safety
 /// `k` must be a valid `SiftKeyedDim` pointer not yet closed.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_dimcache_keyed_close(k_ptr: *mut RsKeyedDim) {
     rs_void(|| {
         // SAFETY: caller guarantees `k_ptr` is valid.

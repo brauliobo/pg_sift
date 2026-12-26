@@ -19,7 +19,7 @@ use sift_pg_core::sys::runtime::maint_sched::{CMaintSlot, SIFT_MAINT_REL_BUCKETS
 pub const SIFT_MAINT_REL_OBS: usize = 512;
 pub const SIFT_MAINT_HISTORY_SLOTS: usize = 256;
 pub const SIFT_MEM_SOFT_PCT: u64 = 80;
-pub const SIFT_MK_DERIVED_REFRESH: u8 = 10;
+pub use crate::plan::consts::SIFT_MK_DERIVED_REFRESH_BYTE as SIFT_MK_DERIVED_REFRESH;
 
 /// C-ABI mirror of `SiftMaintRelObs` (`src/core/maint/sched.h`).
 #[repr(C)]
@@ -167,8 +167,7 @@ unsafe fn rel_obs_find_locked(
     rel: u32,
     create: bool,
 ) -> *mut CMaintRelObs {
-    // SAFETY: C host updates the phase visit counter.
-    unsafe { sift_maint_host_phase_visit_obs(0) };
+    sift_maint_host_phase_visit_obs(0);
     let mut empty: isize = -1;
     for i in 0..SIFT_MAINT_REL_OBS {
         // SAFETY: `v.rel_obs` has `SIFT_MAINT_REL_OBS` entries; caller holds `m->lock`.
@@ -205,16 +204,14 @@ unsafe fn rel_obs_find_locked(
 ///
 /// # Safety
 /// `m` and `out` must be valid pointers; `next_run_at` may be null.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_maint_obs_read(
+pub unsafe fn sift_maint_obs_read(
     m: *mut c_void,
     db: u32,
     rel: u32,
     out: *mut CMaintRelObs,
     next_run_at: *mut i64,
 ) -> bool {
-    // SAFETY: C host records the phase visit.
-    unsafe { sift_maint_host_phase_visit_obs(1) };
+    sift_maint_host_phase_visit_obs(1);
     // SAFETY: `out` is writable for `sizeof(CMaintRelObs)`.
     unsafe { ptr::write_bytes(out, 0, 1) };
     // SAFETY: `m` is valid.
@@ -263,8 +260,7 @@ pub fn sift_maint_rel_obs_note_run(
     rebuilt_batches: u64,
     trigger: u32,
 ) {
-    // SAFETY: `sift_maint_table()` returns null or a valid `SiftMaintShmem*`.
-    let m = unsafe { sift_maint_table() };
+    let m = sift_maint_table();
     if m.is_null() || db == 0 || rel == 0 {
         return;
     }
@@ -291,8 +287,7 @@ fn with_rel_obs_entry(db: u32, rel: u32, f: impl FnOnce(&mut CMaintRelObs)) {
     if db == 0 || rel == 0 {
         return;
     }
-    // SAFETY: `sift_maint_table()` returns null or valid `SiftMaintShmem*`.
-    let m = unsafe { sift_maint_table() };
+    let m = sift_maint_table();
     if m.is_null() {
         return;
     }
@@ -364,8 +359,7 @@ pub fn sift_maint_rel_obs_synced_ver(
     if db == 0 || rel == 0 {
         return 0;
     }
-    // SAFETY: `sift_maint_table()` returns null or valid `SiftMaintShmem*`.
-    let m = unsafe { sift_maint_table() };
+    let m = sift_maint_table();
     if m.is_null() {
         return 0;
     }
@@ -432,14 +426,8 @@ pub unsafe extern "C" fn sift_maint_worker_rss_check(
     );
     let trimmed = action != RssTrimAction::None;
     let rss_after = match action {
-        RssTrimAction::FullTrim => {
-            // SAFETY: host discards caches, trims OS heap, and re-reads RssAnon.
-            unsafe { sift_maint_host_rss_trim(true) }
-        }
-        RssTrimAction::HeapTrim => {
-            // SAFETY: host trims OS heap and re-reads RssAnon.
-            unsafe { sift_maint_host_rss_trim(false) }
-        }
+        RssTrimAction::FullTrim => sift_maint_host_rss_trim(true),
+        RssTrimAction::HeapTrim => sift_maint_host_rss_trim(false),
         RssTrimAction::None => rss_before,
     };
     let rep = CRssReleaseReport {
@@ -503,13 +491,11 @@ pub fn sift_maint_history_note_step(
     shrink_blocked: u16,
     sqlstate: u32,
 ) {
-    // SAFETY: `sift_maint_table()` returns null or a valid `SiftMaintShmem*`.
-    let m = unsafe { sift_maint_table() };
+    let m = sift_maint_table();
     if m.is_null() || db == 0 || rel == 0 {
         return;
     }
-    // SAFETY: `sift_maint_host_now()` wraps `GetCurrentTimestamp()`.
-    let finished_at = unsafe { sift_maint_host_now() };
+    let finished_at = sift_maint_host_now();
     let eff_start = if started_at != 0 {
         started_at
     } else {
@@ -517,8 +503,7 @@ pub fn sift_maint_history_note_step(
     };
     let bb = blocks_before.max(0);
     let ba = blocks_after.max(0);
-    // SAFETY: `sift_maint_host_rel_am_id` safely queries AM id when in transaction.
-    let am = unsafe { sift_maint_host_rel_am_id(rel) };
+    let am = sift_maint_host_rel_am_id(rel);
     let mut e = CMaintHistoryEntry {
         seq: 0,
         db,

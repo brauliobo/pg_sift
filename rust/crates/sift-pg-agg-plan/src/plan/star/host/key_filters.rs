@@ -183,19 +183,16 @@ pub fn star_map_impl(r_u64: u64, src: u64) -> Result<(), SiftError> {
     star_set_pair_empty(r, &pushes)
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_star_shared(r: *const CSiftAggStarRun) -> u32 {
     // SAFETY: valid `r`.
     unsafe { (*r).nshared }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_star_key_filters(r: *const CSiftAggStarRun) -> u32 {
     // SAFETY: valid `r`.
     unsafe { (*r).key_filters }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_star_leaf_reads(r: *const CSiftAggStarRun) -> u64 {
     // SAFETY: valid `r` and `r.x`.
     let (r, ndims) = unsafe { (&*r, (*(*r).x).ndims as usize) };
@@ -206,7 +203,6 @@ pub unsafe extern "C" fn sift_agg_star_leaf_reads(r: *const CSiftAggStarRun) -> 
     total
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_star_cache(
     r: *const CSiftAggStarRun,
     hits: *mut u32,
@@ -220,20 +216,17 @@ pub unsafe extern "C" fn sift_agg_star_cache(
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_star_add_key_filters(r: *mut CSiftAggStarRun, columns: u32) {
     // SAFETY: valid `r`.
     unsafe { (*r).key_filters += columns };
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_star_set_key_filters(r: *mut CSiftAggStarRun, columns: u32) {
     // SAFETY: valid `r`.
     unsafe { (*r).key_filters = columns };
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_star_set_budget(r: *mut CSiftAggStarRun, b: *mut c_void) {
+pub unsafe fn sift_agg_star_set_budget(r: *mut CSiftAggStarRun, b: *mut c_void) {
     // SAFETY: valid `r`.
     unsafe { (*r).exec_budget = b };
 }

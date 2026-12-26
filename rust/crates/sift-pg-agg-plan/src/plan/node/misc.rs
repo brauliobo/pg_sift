@@ -101,7 +101,6 @@ pub unsafe extern "C" fn sift_agg_fifo_clear(f: *mut CSiftAggFifo) {
     });
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_fifo_close(f: *mut CSiftAggFifo) {
     rs_void(|| {
         // SAFETY: caller guarantees `f` is valid.
@@ -140,7 +139,6 @@ pub unsafe extern "C" fn sift_agg_lateral_register(
 
 /* ---- 3. Window EXPLAIN tlist rewrite (agg/win/window.h) ---- */
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_window_finish_tlist(plan: *mut c_void) {
     rs_void(|| {
         let chk = super::ca_call_b(25, 4, 0, plan, ptr::null_mut(), false, true)?;
@@ -316,7 +314,6 @@ pub fn exec_reset_res(spec_ptr: *const CSiftAggSpec) -> Result<(), SiftError> {
     Ok(())
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_exec_reset(spec: *const CSiftAggSpec) {
     rs_void(|| exec_reset_res(spec));
 }
@@ -369,8 +366,7 @@ pub fn exec_rebind_vqual_res(
     Ok(())
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_exec_rebind_vqual(spec: *mut CSiftAggSpec, cx: *mut c_void) {
+pub unsafe fn sift_agg_exec_rebind_vqual(spec: *mut CSiftAggSpec, cx: *mut c_void) {
     rs_void(|| exec_rebind_vqual_res(spec, cx));
 }
 
@@ -507,7 +503,6 @@ pub unsafe extern "C" fn sift_agg_preagg_star_ok(spec: *const CSiftAggSpec) -> b
     unsafe { agg_preagg_star_ok_inner(spec) }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_spec_cubeable(
     spec: *const CSiftAggSpec,
     sketches: bool,
@@ -522,7 +517,6 @@ const fn oid_is_int(oid: u32) -> bool {
     matches!(oid, INT2OID | INT4OID | INT8OID)
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_agg_linear(
     spec_ptr: *const CSiftAggSpec,
     a_ptr: *const CSiftAggCall,
@@ -625,7 +619,6 @@ pub unsafe extern "C" fn sift_agg_agg_linear(
     })
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_numeric_paths(spec_ptr: *const CSiftAggSpec) -> *mut c_void {
     rs_out(|| {
         // SAFETY: caller guarantees `spec_ptr` is valid.

@@ -235,12 +235,7 @@ unsafe fn add_one(t: &mut SiftTDigest, x: f64) {
 ///
 /// # Safety
 /// `td` must point to writable memory; `cxt` must be a valid host `MemoryContext` (or null).
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tdigest_init(
-    td: *mut SiftTDigest,
-    cxt: *mut HostMemCtx,
-    compression: f64,
-) {
+pub unsafe fn sift_tdigest_init(td: *mut SiftTDigest, cxt: *mut HostMemCtx, compression: f64) {
     // SAFETY: caller passes a valid writable `SiftTDigest` pointer.
     let Some(t) = (unsafe { td.as_mut() }) else {
         return;
@@ -271,8 +266,7 @@ pub unsafe extern "C" fn sift_tdigest_init(
 ///
 /// # Safety
 /// `td` must point to an initialized `SiftTDigest`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tdigest_free(td: *mut SiftTDigest) {
+pub unsafe fn sift_tdigest_free(td: *mut SiftTDigest) {
     // SAFETY: caller passes a valid mutable `SiftTDigest`.
     let Some(t) = (unsafe { td.as_mut() }) else {
         return;
@@ -298,8 +292,7 @@ pub unsafe extern "C" fn sift_tdigest_free(td: *mut SiftTDigest) {
 ///
 /// # Safety
 /// `td` must point to an initialized `SiftTDigest`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tdigest_add(td: *mut SiftTDigest, x: f64) {
+pub unsafe fn sift_tdigest_add(td: *mut SiftTDigest, x: f64) {
     // SAFETY: caller passes a valid mutable `SiftTDigest`.
     if let Some(t) = unsafe { td.as_mut() } {
         // SAFETY: `t` is initialized.
@@ -312,8 +305,7 @@ pub unsafe extern "C" fn sift_tdigest_add(td: *mut SiftTDigest, x: f64) {
 /// # Safety
 /// `td` must be initialized; `vals` must have `n` readable `f64`s when `n > 0`;
 /// `valid` must be null or have `ceil(n / 64)` readable `u64` words.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tdigest_add_batch_f64(
+pub unsafe fn sift_tdigest_add_batch_f64(
     td: *mut SiftTDigest,
     vals: *const f64,
     valid: *const u64,
@@ -363,8 +355,7 @@ pub unsafe extern "C" fn sift_tdigest_add_batch_f64(
 ///
 /// # Safety
 /// `dst` and `src` must point to initialized `SiftTDigest` structs.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tdigest_merge(dst: *mut SiftTDigest, src: *const SiftTDigest) {
+pub unsafe fn sift_tdigest_merge(dst: *mut SiftTDigest, src: *const SiftTDigest) {
     // SAFETY: caller passes valid `SiftTDigest` pointers.
     let (Some(d), Some(s)) = (unsafe { (dst.as_mut(), src.as_ref()) }) else {
         return;
@@ -386,8 +377,7 @@ pub unsafe extern "C" fn sift_tdigest_merge(dst: *mut SiftTDigest, src: *const S
 ///
 /// # Safety
 /// `td` must point to an initialized `SiftTDigest`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tdigest_count(td: *const SiftTDigest) -> u64 {
+pub unsafe fn sift_tdigest_count(td: *const SiftTDigest) -> u64 {
     // SAFETY: caller passes a valid readable `SiftTDigest`.
     unsafe { td.as_ref() }.map_or(0, |t| t.meta().total_count_u64())
 }
@@ -396,8 +386,7 @@ pub unsafe extern "C" fn sift_tdigest_count(td: *const SiftTDigest) -> u64 {
 ///
 /// # Safety
 /// `td` must point to an initialized `SiftTDigest`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tdigest_quantile(td: *mut SiftTDigest, q: f64) -> f64 {
+pub unsafe fn sift_tdigest_quantile(td: *mut SiftTDigest, q: f64) -> f64 {
     // SAFETY: caller passes a valid mutable `SiftTDigest`.
     let Some(t) = (unsafe { td.as_mut() }) else {
         return f64::NAN;
@@ -415,8 +404,7 @@ pub unsafe extern "C" fn sift_tdigest_quantile(td: *mut SiftTDigest, q: f64) -> 
 ///
 /// # Safety
 /// `td` must point to an initialized `SiftTDigest`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tdigest_disc(td: *mut SiftTDigest, q: f64) -> f64 {
+pub unsafe fn sift_tdigest_disc(td: *mut SiftTDigest, q: f64) -> f64 {
     // SAFETY: caller passes a valid mutable `SiftTDigest`.
     let Some(t) = (unsafe { td.as_mut() }) else {
         return f64::NAN;
@@ -434,8 +422,7 @@ pub unsafe extern "C" fn sift_tdigest_disc(td: *mut SiftTDigest, q: f64) -> f64 
 ///
 /// # Safety
 /// `td` must point to an initialized `SiftTDigest`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tdigest_encoded_size(td: *mut SiftTDigest) -> usize {
+pub unsafe fn sift_tdigest_encoded_size(td: *mut SiftTDigest) -> usize {
     // SAFETY: caller passes a valid mutable `SiftTDigest`.
     let Some(t) = (unsafe { td.as_mut() }) else {
         return 0;
@@ -451,12 +438,7 @@ pub unsafe extern "C" fn sift_tdigest_encoded_size(td: *mut SiftTDigest) -> usiz
 ///
 /// # Safety
 /// `td` must be initialized; `dst` must be valid for `cap` writable bytes.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tdigest_encode(
-    td: *mut SiftTDigest,
-    dst: *mut u8,
-    cap: usize,
-) -> usize {
+pub unsafe fn sift_tdigest_encode(td: *mut SiftTDigest, dst: *mut u8, cap: usize) -> usize {
     // SAFETY: caller passes valid `td` and `dst[..cap]`.
     let (Some(t), out) = (unsafe { (td.as_mut(), c_slice_mut(dst, cap)) }) else {
         return 0;
@@ -474,12 +456,7 @@ pub unsafe extern "C" fn sift_tdigest_encode(
 ///
 /// # Safety
 /// `td` must be initialized; `src` must be valid for `len` readable bytes.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tdigest_decode(
-    td: *mut SiftTDigest,
-    src: *const u8,
-    len: usize,
-) -> bool {
+pub unsafe fn sift_tdigest_decode(td: *mut SiftTDigest, src: *const u8, len: usize) -> bool {
     // SAFETY: caller passes valid `td` and `src[..len]`.
     let (Some(t), bytes) = (unsafe { (td.as_mut(), c_slice(src, len)) }) else {
         return false;

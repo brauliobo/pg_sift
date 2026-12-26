@@ -251,7 +251,7 @@ pub fn dispatch_part(op: u32, a: &mut SiftPbLeafArgs) -> u64 {
                 .with_u(&[ct]);
             0
         }
-        _ => return super::tail2::dispatch_part(op, a),
+        _ => return super::node_fields::dispatch_part(op, a),
     }
 }
 

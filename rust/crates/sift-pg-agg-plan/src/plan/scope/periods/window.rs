@@ -46,7 +46,7 @@ pub fn strip_period_interval(
     mut neg_out: Option<&mut bool>,
     shifted: &mut bool,
 ) -> Result<u64, SiftError> {
-    *iv_out = PgInterval::default();
+    *iv_out = ZERO_INTERVAL;
     if let Some(ref mut v) = iv_var_out {
         **v = 0;
     }
@@ -121,7 +121,7 @@ pub fn strip_period_interval(
 
 pub fn expr_grain(e: *const c_void) -> Result<u32, SiftError> {
     let mut inner = strip_relabel(p2u(e))?.1;
-    let mut iv = PgInterval::default();
+    let mut iv = ZERO_INTERVAL;
     let mut iv_var = 0u64;
     let mut neg = false;
     let mut shifted = false;
@@ -467,7 +467,7 @@ pub fn month_group(p: *mut CScopePlan, g: *mut c_void) -> Result<bool, SiftError
     if pl.layout.time_col == 0 || !pl.month_expr.is_null() {
         return Ok(false);
     }
-    let mut iv = PgInterval::default();
+    let mut iv = ZERO_INTERVAL;
     let mut iv_var = 0u64;
     let mut neg_iv = false;
     let mut shifted = false;

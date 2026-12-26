@@ -36,8 +36,8 @@ use crate::abi::consts::{
 };
 use crate::abi::consts::{RTE_FUNCTION, RTE_VALUES};
 
-const EXISTS_SUBLINK: u32 = 0;
 use crate::abi::consts::DATERANGEOID;
+use crate::plan::consts::EXISTS_SUBLINK_ID as EXISTS_SUBLINK;
 
 pub use crate::plan::abi::unnest::CSiftAggExistsSplit;
 
@@ -110,6 +110,7 @@ pub fn subst_subplan(
     })
 }
 
+#[derive(Debug)]
 pub struct IleExHost {
     pub root: *mut c_void,
     pub sub: *mut c_void,

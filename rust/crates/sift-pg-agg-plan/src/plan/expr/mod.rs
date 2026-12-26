@@ -13,6 +13,6 @@ pub mod lower;
 #[cfg(feature = "host-pg")]
 pub mod numeric;
 #[cfg(feature = "host-pg")]
-pub mod vexpr_ext;
+pub mod vector_ops;
 #[cfg(feature = "host-pg")]
-pub mod vexpr_ext_exec;
+pub mod vector_runtime;

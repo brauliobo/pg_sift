@@ -35,7 +35,7 @@ use sift_pg_agg_abi::pg_host::{
 use sift_pg_base::pg::frame::pg_rs_call as tgv_pg_rs_call;
 use sift_pg_core::st_try;
 
-const MAX_ALLOC_SIZE: u64 = 0x3fff_ffff;
+use crate::plan::consts::MAX_ALLOC_SIZE_WORD as MAX_ALLOC_SIZE;
 pub use sift_pg_agg_exec::shared::plan_group_order::SWEEP_GROUP_BYTES;
 
 pub type SiftAggGroupNext = unsafe extern "C" fn(*mut c_void, *mut c_void) -> bool;

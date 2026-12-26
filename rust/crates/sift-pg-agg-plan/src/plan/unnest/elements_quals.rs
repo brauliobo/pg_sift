@@ -13,10 +13,13 @@ use crate::plan::host::unnest::ops::ast_op;
 use crate::plan::host::unnest::plan_exec::{exec_op, plan_op};
 use crate::plan::unnest::elements::{col_late, elem_var};
 use crate::plan::unnest::host::{
-    SiftUnPgReq, TAG_BOOLEXPR, TAG_CONST, TAG_DISTINCTEXPR, TAG_FUNCEXPR, TAG_LIST, TAG_NULLTEST,
-    TAG_OPEXPR, TAG_PARAM, TAG_SAOP, TAG_VAR, agg_type_native, ast_set_lhs, cb_finish, expr_type,
-    get_commutator, get_opcode, lappend, lappend_int, list_len, list_make1, list_make2, list_nth,
-    make_var, mcxt_current, mutator_recurse, node_inspect, pg_copy, text_bytes_equal,
+    SiftUnPgReq, UNNEST_TAG_BOOLEXPR as TAG_BOOLEXPR, UNNEST_TAG_CONST as TAG_CONST,
+    UNNEST_TAG_DISTINCTEXPR as TAG_DISTINCTEXPR, UNNEST_TAG_FUNCEXPR as TAG_FUNCEXPR,
+    UNNEST_TAG_LIST as TAG_LIST, UNNEST_TAG_NULLTEST as TAG_NULLTEST,
+    UNNEST_TAG_OPEXPR as TAG_OPEXPR, UNNEST_TAG_PARAM as TAG_PARAM, UNNEST_TAG_SAOP as TAG_SAOP,
+    UNNEST_TAG_VAR as TAG_VAR, agg_type_native, ast_set_lhs, cb_finish, expr_type, get_commutator,
+    get_opcode, lappend, lappend_int, list_len, list_make1, list_make2, list_nth, make_var,
+    mcxt_current, mutator_recurse, node_inspect, pg_copy, text_bytes_equal,
 };
 use crate::plan::unnest::host_plan::{agg_plan_view, pgexpr_renumber, pgexpr_vars, rel_info};
 use crate::plan::unnest::jsonb_seed::{each_kind_slot_inner, each_value_inner};
@@ -257,7 +260,6 @@ pub unsafe fn elem_qual_inner(
 ///
 /// # Safety
 /// `p` and `clause` must be valid.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_unnest_elem_qual(
     p: *const c_void,
     clause: *mut c_void,

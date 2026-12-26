@@ -26,11 +26,11 @@ use crate::plan::star::exec::sift_star_dim_init;
 use sift_pg_agg_abi::agg::CSiftAggExt;
 use sift_pg_agg_abi::plan_star::{CSiftStarDim, CSiftStarShape};
 
-use crate::plan::consts::{PARAM_EXEC, TAG_OPEXPR};
+use crate::plan::consts::{PARAM_EXEC_WORD as PARAM_EXEC, TAG_OPEXPR};
 use crate::plan::consts::{TAG_PARAM, TAG_VAR};
 const BT_GE_STRATEGY: u64 = 4;
 const BT_LE_STRATEGY: u64 = 2;
-const FORWARD_SCAN: i32 = 1;
+use crate::plan::consts::FORWARD_SCAN_INT as FORWARD_SCAN;
 use crate::plan::consts::SKEY_BYTES;
 
 /// C-ABI mirror of `LazySpec` (`src/agg/star/lazy_int.h`).

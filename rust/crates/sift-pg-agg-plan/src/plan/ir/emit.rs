@@ -31,7 +31,7 @@ use crate::plan::pb::exports::part2::cte_runs_agg_scan;
 use crate::plan::rewrites::union_collapse::sift_agg_union_scans_safe;
 use crate::plan::scope::route_plan::sift_agg_scope_planned;
 
-pub use crate::plan::consts::{CMD_SELECT, CMD_UTILITY, RTE_RELATION};
+pub use crate::plan::consts::{CMD_SELECT, CMD_UTILITY, RTE_RELATION_WORD as RTE_RELATION};
 pub const SIFT_HOOK_PLANNER_TOP: u8 = 0;
 pub const SIFT_RANK_MIN_ROWS: f64 = 1024.0;
 pub const RANK_MAX_KEYS: c_int = 8;

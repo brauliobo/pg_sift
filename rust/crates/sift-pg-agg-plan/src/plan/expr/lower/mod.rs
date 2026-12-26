@@ -7,9 +7,9 @@
 #[cfg(feature = "host-pg")]
 pub mod conv;
 #[cfg(feature = "host-pg")]
-pub mod conv_ext;
-#[cfg(feature = "host-pg")]
 pub mod conv_ops;
+#[cfg(feature = "host-pg")]
+pub mod string_lowering;
 
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
@@ -41,11 +41,11 @@ pub use crate::abi::consts::INDEX_MAX_KEYS;
 pub use crate::abi::consts::SIFT_AGG_MAX_COLS;
 pub use sift_pg_agg_exec::shared::plan_expr_lower::SIFT_AGG_MAX_MASKS;
 
-pub const PG_BOOLOID: u32 = 16;
-pub const PG_TEXTOID: u32 = 25;
-pub const PG_VARCHAROID: u32 = 1043;
-pub const PG_NUMERICOID: u32 = 1700;
-pub const PG_JSONBOID: u32 = 3802;
+pub use sift_abi::pg::BOOLOID as PG_BOOLOID;
+pub use sift_abi::pg::JSONBOID as PG_JSONBOID;
+pub use sift_abi::pg::NUMERICOID as PG_NUMERICOID;
+pub use sift_abi::pg::TEXTOID as PG_TEXTOID;
+pub use sift_abi::pg::VARCHAROID as PG_VARCHAROID;
 
 pub use crate::plan::abi::unnest::CSiftAggInCol;
 
@@ -243,7 +243,6 @@ pub fn input_add_inner(
 ///
 /// # Safety
 /// `name` is a valid C string; `op` is a valid writable `c_int` pointer.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_cmp_op_of(name: *const c_char, op: *mut c_int) -> bool {
     // SAFETY: `name` is null-checked inside `cstr_opt`; `op` is checked before writing.
     let (Some(s), Some(out)) = (unsafe { cstr_opt(name) }, unsafe { op.as_mut() }) else {
@@ -260,7 +259,6 @@ pub unsafe extern "C" fn sift_agg_cmp_op_of(name: *const c_char, op: *mut c_int)
 ///
 /// # Safety
 /// `n` must be a valid writable `SiftVexprNode` pointer.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_vexpr_const_set(n: *mut CSiftVexprNode, typid: u32, d: u64) {
     // SAFETY: `n` is null-checked before writing.
     let Some(node) = (unsafe { n.as_mut() }) else {
@@ -278,7 +276,6 @@ pub unsafe extern "C" fn sift_vexpr_const_set(n: *mut CSiftVexprNode, typid: u32
 ///
 /// # Safety
 /// `out` must be a valid writable `SiftAggInCol` pointer.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_vec_type(
     typid: u32,
     typmod: i32,
@@ -704,7 +701,7 @@ pub unsafe extern "C" fn sift_agg_vexpr_filter(
 ) -> u16 {
     // SAFETY: `b` is non-null; `quals` is checked before dereference.
     let br = unsafe { &*b };
-    let q_opt = unsafe { quals.cast::<conv_ext::CSiftAggVexprFull>().as_ref() };
+    let q_opt = unsafe { quals.cast::<string_lowering::CSiftAggVexprFull>().as_ref() };
     let has_prog = q_opt.is_some_and(|q| q.prog.n_ops > 0);
     // SAFETY: prepares active mask bitmap.
     let mut left = unsafe { sift_rs_vexpr_filter_prep(br.mask, br.n, out, !has_prog) };

@@ -19,23 +19,23 @@ use super::{
     PB_CALL_MARKER_BEGIN, PB_CALL_MARKER_EXPLAIN, PB_CALL_MARKER_JOINS, PB_CALL_MARKER_PACK,
     PB_CALL_MARKER_TAKE, PB_CALL_MARKER_UNPACK, PB_CALL_SCOPE_CANDIDATE, PB_CALL_SCOPE_CLOSE,
     PB_CALL_SCOPE_COMPILE_ROLLUP, PB_CALL_SCOPE_COUNT, PB_CALL_SCOPE_INDEX_USABLE,
-    PB_CALL_SCOPE_OPEN, PB_CALL_SCOPE_OUT_NAN, PB_CALL_SCOPE_UNION_KEY_COL, PBO_EXPR_BUILD,
-    PBO_SCOPE_PG, PBO_SIFT_PLAN_CALL, PBO_SYSCACHE, PBQ_AGGREF_INFO, PBQ_CATALOG_OIDS,
-    PBQ_GUC_FLAGS, PBQ_INDEX_INFO, PBQ_PLANNER_INFO, PBQ_PLANNER_RT, PBQ_REL_INFO, PBQ_REL_LISTS,
-    PBQ_RESTRICT_INFO, PBQ_RTE_INFO, PBQ_TLE_INFO, PBQ_VAR_INFO, SiftPbLeafArgs, TAG_AGGREF,
-    list_len, list_nth, node_tag, pb_op, pg_cat_str, pg_copy_object, pg_expr_walk, pg_lappend,
-    pg_list_make1,
+    PB_CALL_SCOPE_OPEN, PB_CALL_SCOPE_OUT_NAN, PB_CALL_SCOPE_UNION_KEY_COL,
+    PB_TAG_AGGREF as TAG_AGGREF, PBO_EXPR_BUILD, PBO_SCOPE_PG, PBO_SIFT_PLAN_CALL, PBO_SYSCACHE,
+    PBQ_AGGREF_INFO, PBQ_CATALOG_OIDS, PBQ_GUC_FLAGS, PBQ_INDEX_INFO, PBQ_PLANNER_INFO,
+    PBQ_PLANNER_RT, PBQ_REL_INFO, PBQ_REL_LISTS, PBQ_RESTRICT_INFO, PBQ_RTE_INFO, PBQ_TLE_INFO,
+    PBQ_VAR_INFO, SiftPbLeafArgs, list_len, list_nth, node_tag, pb_op, pg_cat_str, pg_copy_object,
+    pg_expr_walk, pg_lappend, pg_list_make1,
 };
 use crate::plan::consts::{TAG_CONST, TAG_VAR};
 
 #[allow(unused_imports)]
 use crate::abi::consts::SCOPE_MAX_BIN_BANDS;
+use crate::plan::consts::F_AVG_FLOAT4_WORD as F_AVG_FLOAT4;
+use crate::plan::consts::F_AVG_FLOAT8_WORD as F_AVG_FLOAT8;
 use crate::plan::consts::{
     AGG_REFUSE_DETACHED, AGG_REFUSE_NONE, AGG_REFUSE_PREDICATE, F_SUM_FLOAT4, F_SUM_FLOAT8,
-    RTE_RELATION,
+    RTE_RELATION_WORD as RTE_RELATION,
 };
-const F_AVG_FLOAT4: u64 = 2104;
-const F_AVG_FLOAT8: u64 = 2105;
 
 // ============================================================================
 // 1. Scope Bin-Band Histogram & Member Rollup (called directly from Rust too!)
@@ -182,7 +182,7 @@ pub fn scope_finalize_bin_bands_rs(p: *mut c_void) -> Result<bool, SiftError> {
 }
 
 fn scope_compile_member_rollup_rs(p: *mut c_void, tlist: *mut c_void) -> Result<bool, SiftError> {
-    super::scope_ext::scope_compile_member_rollup_rs(p, tlist)
+    super::rollup_markers::scope_compile_member_rollup_rs(p, tlist)
 }
 
 // ============================================================================
@@ -193,7 +193,7 @@ pub fn scope_shape_why_rs(
     root: *mut c_void,
     rels: *mut c_void,
 ) -> Result<*const c_char, SiftError> {
-    super::scope_ext::scope_shape_why_rs(root, rels)
+    super::rollup_markers::scope_shape_why_rs(root, rels)
 }
 
 // ============================================================================
@@ -381,11 +381,11 @@ pub fn dispatch(op: u32, a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
         }
         PB_CALL_SCOPE_CANDIDATE => set_b(a, scope_candidate_rs(a.p[0], a.p[1], a.p[2])),
         PB_CALL_SCOPE_OUT_NAN => set_b(a, scope_out_float_sum_has_nan_rs(a.p[0], a.p[1])),
-        PB_CALL_MARKER_TAKE => set_b(a, super::scope_ext::marker_take_rs(a.p[0], a.p[1])),
+        PB_CALL_MARKER_TAKE => set_b(a, super::rollup_markers::marker_take_rs(a.p[0], a.p[1])),
         PB_CALL_MARKER_JOINS => marker_joins_rs(a.p[0]),
-        PB_CALL_MARKER_PACK => set_p(a, super::scope_ext::marker_pack_rs(a.p[0])),
+        PB_CALL_MARKER_PACK => set_p(a, super::rollup_markers::marker_pack_rs(a.p[0])),
         PB_CALL_MARKER_UNPACK => {
-            a.p[0] = super::scope_ext::marker_unpack_rs(a.p[0])?;
+            a.p[0] = super::rollup_markers::marker_unpack_rs(a.p[0])?;
             Ok(())
         }
         PB_CALL_MARKER_BEGIN | PB_CALL_MARKER_EXPLAIN => {

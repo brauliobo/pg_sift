@@ -19,8 +19,8 @@ use crate::hooks::{
     sift_wide_batch_init, sift_wide_batch_upsert, sift_wide_dict_upsert,
 };
 use crate::hooks::{
-    sift_agg_star_close, sift_agg_star_one_pass, sift_agg_star_open, sift_ht_presize,
-    sift_ht_upsert_batch, sift_mem_allocset_create_export as sift_mem_allocset_create,
+    sift_agg_star_close, sift_agg_star_one_pass, sift_ht_presize, sift_ht_upsert_batch,
+    sift_mem_allocset_create_export as sift_mem_allocset_create,
     sift_mem_allocset_exact_create_export as sift_mem_allocset_exact_create, sift_rec_flush_ht,
 };
 use crate::hooks::{
@@ -575,7 +575,7 @@ pub fn try_ca_direct(op: u32, a: &mut CoreAArgs) -> Option<Result<(), SiftError>
                     })?,
                     3 => {
                         c_try(|| {
-                            crate::plan::star::host::ext::sift_agg_star_set_budget(
+                            crate::plan::star::host::key_filters::sift_agg_star_set_budget(
                                 st.star.cast(),
                                 a.p[1],
                             );
@@ -587,7 +587,7 @@ pub fn try_ca_direct(op: u32, a: &mut CoreAArgs) -> Option<Result<(), SiftError>
                             c_try(|| sift_agg_star_close(st.star.cast()))?;
                         } else {
                             let _ = c_try(|| {
-                                crate::plan::star::host::ext::sift_agg_star_cache(
+                                crate::plan::star::host::key_filters::sift_agg_star_cache(
                                     st.star.cast(),
                                     &raw mut a.w[1],
                                     &raw mut a.w[2],
@@ -675,10 +675,7 @@ pub fn try_ca_direct(op: u32, a: &mut CoreAArgs) -> Option<Result<(), SiftError>
             }
             Ok(())
         })()),
-        _ => {
-            let _ = (sift_agg_star_open as usize, ptr::null::<c_void>());
-            None
-        }
+        _ => None,
     }
 }
 

@@ -57,57 +57,11 @@ pub struct CSiftGraceJoin {
     pub match_ctx: *mut c_void,
 }
 
-/// Mirror of `SiftAggLeaves` (`src/agg/plan/int.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftAggLeaves {
-    pub schema: *const CSiftColSchemaHead,
-    pub first: *const c_int,
-    pub nleaves: *const c_int,
-    pub json: *const bool,
-}
-
-/// Prefix of `SiftColSchema` (`src/col/api/schema.h`); `cols` sits at byte offset 16.
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftColSchemaHead {
-    pub ncols: c_int,
-    pub ngroups: c_int,
-    pub contain: bool,
-    pub wide: bool,
-    pub kinds: bool,
-    pub connected: bool,
-    pub coded: bool,
-    pub scoped: bool,
-    pub _pad: [u8; 2],
-    pub cols: *const c_void,
-}
-
-const _: () = assert!(core::mem::offset_of!(CSiftColSchemaHead, cols) == 16);
+pub use sift_pg_agg_exec::unnest::leaf::CSiftAggLeaves;
 
 pub use crate::plan::abi::join::CSiftAggElemRte;
 
-/// Mirror of `SiftAggXElem` (`src/agg/ext.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftAggXElem {
-    pub fn_kind: u32,
-    pub attno: c_int,
-    pub typ: u32,
-    pub group_leaf: c_int,
-    pub image: u32,
-    pub _pad0: u32,
-    pub key: *mut c_char,
-    pub left: bool,
-    pub semi: bool,
-    pub _pad1: [u8; 2],
-    pub vread: u32,
-    pub ncols: c_int,
-    pub col_leaf: [c_int; 16],
-    pub col_type: [u32; 16],
-    pub col_kind: [bool; 16],
-    pub col_valid_type: [u32; 16],
-}
+pub use sift_pg_agg_exec::abi::spec::CSiftAggXElem;
 
 /* ---- Direct Rust spill / gj_bits / numeric-wire leaf helpers (replaces host_spill externs) ---- */
 
@@ -335,7 +289,6 @@ pub fn hybrid_b_loop(
     Ok(chunks)
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_hybrid_agg_b(
     run: *mut c_void,
     hits: *const c_void,
@@ -352,7 +305,6 @@ pub unsafe extern "C" fn sift_hybrid_agg_b(
     out
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_hybrid_agg_b_pages(
     run: *mut c_void,
     pages: *const c_void,
@@ -460,7 +412,6 @@ pub unsafe extern "C" fn sift_asof_probe(
     hit
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_asof_close(s: *mut CSiftAsofStream) {
     // SAFETY: `s` was allocated in PG MemoryContext.
     unsafe { sift_host_free(s.cast()) };
@@ -468,13 +419,11 @@ pub unsafe extern "C" fn sift_asof_close(s: *mut CSiftAsofStream) {
 
 /* ---- Star join engine shells ---- */
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_star_dim_finish(d: *mut CSiftStarDim) {
     // SAFETY: `pg_rs_call` catches non-Ok status and raises in PG.
     unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_rs_star_dim_finish(d, eb)) };
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_star_dim_free(d: *mut CSiftStarDim) {
     // SAFETY: `d` is valid.
     let lazy = unsafe { (*d).lazy };
@@ -576,7 +525,6 @@ pub unsafe fn collect_xdim_meta(
     (ndims, meta, has_found)
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_star_intersect_empty(in_p: *const CSiftStarIntersectIn) -> bool {
     // SAFETY: `in_p` is valid.
     let (ndims, meta, has_found) = unsafe { collect_xdim_meta(in_p) };
@@ -595,7 +543,6 @@ pub unsafe extern "C" fn sift_star_intersect_empty(in_p: *const CSiftStarInterse
     }
 }
 
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_star_intersect_pushes(
     in_p: *const CSiftStarIntersectIn,

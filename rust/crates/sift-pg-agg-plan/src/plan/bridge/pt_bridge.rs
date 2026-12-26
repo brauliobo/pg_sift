@@ -23,9 +23,12 @@ use crate::ile::safety_pred::agg_node_nonstrict;
 use crate::plan::abi::rewrite::{
     F_INT8_NUMERIC, PVC_INCLUDE_AGGREGATES, PVC_INCLUDE_PLACEHOLDERS, PVC_INCLUDE_WINDOWFUNCS,
     PVC_RECURSE_PLACEHOLDERS, QTW_IGNORE_CTE_SUBQUERIES, QTW_IGNORE_JOINALIASES,
-    QTW_IGNORE_RANGE_TABLE, TAG_AGGREF, TAG_BOOL_EXPR, TAG_BOOL_TEST, TAG_CASE_EXPR, TAG_CASE_WHEN,
-    TAG_COERCE_IO, TAG_CONST, TAG_QUERY, TAG_RELABEL, TAG_TARGET_ENTRY, TAG_VAR, TYPECACHE_EQ_OPR,
-    TYPECACHE_HASH_PROC, TYPECACHE_LT_OPR, agg_class,
+    QTW_IGNORE_RANGE_TABLE, REWRITE_TAG_AGGREF as TAG_AGGREF,
+    REWRITE_TAG_BOOL_TEST as TAG_BOOL_TEST, REWRITE_TAG_CASE_EXPR as TAG_CASE_EXPR,
+    REWRITE_TAG_CONST as TAG_CONST, REWRITE_TAG_QUERY as TAG_QUERY,
+    REWRITE_TAG_RELABEL as TAG_RELABEL, REWRITE_TAG_VAR as TAG_VAR, TAG_BOOL_EXPR, TAG_CASE_WHEN,
+    TAG_COERCE_IO, TAG_TARGET_ENTRY, TYPECACHE_EQ_OPR, TYPECACHE_HASH_PROC, TYPECACHE_LT_OPR,
+    agg_class,
 };
 use crate::plan::bridge::pg_ops::{
     bms_make_singleton, copy_object, cstr_eq, expr_kids, expr_replace_kids, expr_type_mod_coll,
@@ -44,6 +47,7 @@ use crate::plan::qual::filter::conjuncts_impl;
 use crate::plan::rewrites::flat::{run_key_eq, run_one_table_fn, run_split_ties_fn};
 
 /// Safe Rust `PlanHost` calling `sift_cte_pg_cb` + `plan_bridge_dispatch` + closure `F`.
+#[derive(Debug)]
 pub struct PlanRestHost<F> {
     ext_fn: F,
 }
@@ -95,6 +99,7 @@ where
 }
 
 /// Safe Rust `PlanTailHost` calling `pt_pg_dispatch` + closure `F`.
+#[derive(Debug)]
 pub struct PtRestHost<F> {
     ext_fn: F,
 }
@@ -882,7 +887,6 @@ pub unsafe extern "C" fn sift_pt_pg_cb(
     })
 }
 
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_plan_bridge_cb(
     _ctx: *mut c_void,

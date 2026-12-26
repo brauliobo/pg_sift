@@ -10,7 +10,7 @@ use crate::plan::maint::orch::{
     sift_rs_mops_merge_step, sift_rs_mops_of, sift_rs_mops_promote, sift_rs_mops_promote_locked,
     sift_rs_mops_rewrite_ex,
 };
-use crate::plan::maint::orch_ext::sift_rs_mops_f1_step;
+use crate::plan::maint::scheduler::sift_rs_mops_f1_step;
 use crate::plan::quarantine::orch::{
     sift_rs_quar_orch_cost, sift_rs_quar_orch_for_crash, sift_rs_quar_orch_is_quarantined,
     sift_rs_quar_orch_mark, sift_rs_quar_orch_needs_mark, sift_rs_quar_orch_reason,
@@ -20,11 +20,10 @@ use sift_pg_base::abi::engine::CSiftSegEntry;
 use sift_pg_base::pg::frame::pg_rs_call;
 
 #[repr(C, align(8))]
-struct ErrCtxScratch([u8; 256]);
+struct MaintenanceErrorContext([u8; 256]);
 
 /* ---- Maintenance orchestration entrypoints ---- */
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_mops_of(index: *mut c_void) -> *const c_void {
     let mut ops = ptr::null();
     unsafe { pg_rs_call(index, |eb| sift_rs_mops_of(index, &mut ops, eb)) };
@@ -69,7 +68,7 @@ pub unsafe extern "C" fn sift_mops_promote(
     wait: bool,
     limit: c_int,
 ) -> c_int {
-    let mut ctx = ErrCtxScratch([0u8; 256]);
+    let mut ctx = MaintenanceErrorContext([0u8; 256]);
     let mut n = 0;
     unsafe {
         pg_rs_call(index, |eb| {
@@ -81,7 +80,7 @@ pub unsafe extern "C" fn sift_mops_promote(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_mops_make_room(ops: *const c_void, index: *mut c_void) -> bool {
-    let mut ctx = ErrCtxScratch([0u8; 256]);
+    let mut ctx = MaintenanceErrorContext([0u8; 256]);
     let mut room = false;
     unsafe {
         pg_rs_call(index, |eb| {
@@ -97,7 +96,7 @@ pub unsafe extern "C" fn sift_mops_merge_step(
     index: *mut c_void,
     wait: bool,
 ) -> bool {
-    let mut ctx = ErrCtxScratch([0u8; 256]);
+    let mut ctx = MaintenanceErrorContext([0u8; 256]);
     let mut merged = false;
     unsafe {
         pg_rs_call(index, |eb| {
@@ -113,7 +112,7 @@ pub unsafe extern "C" fn sift_mops_after_seal(
     index: *mut c_void,
     allow_self_promote: bool,
 ) {
-    let mut ctx = ErrCtxScratch([0u8; 256]);
+    let mut ctx = MaintenanceErrorContext([0u8; 256]);
     unsafe {
         pg_rs_call(index, |eb| {
             sift_rs_mops_after_seal(
@@ -130,7 +129,7 @@ pub unsafe extern "C" fn sift_mops_after_seal(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_mops_self_promote(ops: *const c_void, index: *mut c_void) {
-    let mut ctx = ErrCtxScratch([0u8; 256]);
+    let mut ctx = MaintenanceErrorContext([0u8; 256]);
     unsafe {
         pg_rs_call(index, |eb| {
             sift_rs_mops_after_seal(ops, index, false, true, (&raw mut ctx).cast(), eb)
@@ -138,13 +137,12 @@ pub unsafe extern "C" fn sift_mops_self_promote(ops: *const c_void, index: *mut 
     };
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_mops_rewrite_ex(
     ops: *const c_void,
     index: *mut c_void,
     promoted: *mut c_int,
 ) -> c_int {
-    let mut ctx = ErrCtxScratch([0u8; 256]);
+    let mut ctx = MaintenanceErrorContext([0u8; 256]);
     let mut n = -1;
     unsafe {
         pg_rs_call(index, |eb| {
@@ -159,9 +157,8 @@ pub unsafe extern "C" fn sift_mops_rewrite(ops: *const c_void, index: *mut c_voi
     unsafe { sift_mops_rewrite_ex(ops, index, ptr::null_mut()) }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_mops_f1_step(ops: *const c_void, index: *mut c_void) -> u32 {
-    let mut ctx = ErrCtxScratch([0u8; 256]);
+pub unsafe fn sift_mops_f1_step(ops: *const c_void, index: *mut c_void) -> u32 {
+    let mut ctx = MaintenanceErrorContext([0u8; 256]);
     let mut res = 0;
     unsafe {
         pg_rs_call(index, |eb| {
@@ -173,8 +170,7 @@ pub unsafe extern "C" fn sift_mops_f1_step(ops: *const c_void, index: *mut c_voi
 
 /* ---- Quarantine orchestration entrypoints ---- */
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_quarantine_needs_mark(index: *mut c_void) -> bool {
+pub unsafe fn sift_quarantine_needs_mark(index: *mut c_void) -> bool {
     let mut out = false;
     unsafe {
         pg_rs_call(index, |eb| {
@@ -236,8 +232,7 @@ pub unsafe fn sift_quarantine_mark(index: *mut c_void) {
     unsafe { pg_rs_call(index, |eb| sift_rs_quar_orch_mark(index, eb)) };
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_quarantine_for_crash(index: *mut c_void, reason: *const c_char) {
+pub unsafe fn sift_quarantine_for_crash(index: *mut c_void, reason: *const c_char) {
     unsafe { pg_rs_call(index, |eb| sift_rs_quar_orch_for_crash(index, reason, eb)) };
 }
 

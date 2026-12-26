@@ -20,8 +20,8 @@ use super::pg_leaf::{
 use super::pg_leaf::{TAG_AGGREF, TAG_BOOL_TEST, TAG_CASE_EXPR, TAG_COALESCE, TAG_SUBPLAN};
 use super::safety::{agg_node_quiet, node_may_raise_impl};
 
-const IS_TRUE: u64 = 0;
-const NOT_EXPR: u64 = 2;
+use crate::plan::consts::IS_TRUE_WORD as IS_TRUE;
+use crate::plan::consts::NOT_EXPR_WORD as NOT_EXPR;
 const SAGG_TEST_ROW_FILTER: u32 = 0;
 const SAGG_TEST_AGG_FILTER: u32 = 1;
 const SAGG_TEST_BOOL_EXPR: u32 = 2;
@@ -48,7 +48,6 @@ pub fn exists_test_subplan_impl(
     exists_subplan_impl(q)
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_exists_test_subplan(
     root: *mut c_void,
     sh: *const CSiftAggJoinShape,
@@ -91,7 +90,6 @@ fn run_test_dim(
     Ok(ok)
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_exists_test_dim(
     root: *mut c_void,
     sh: *mut CSiftAggJoinShape,
@@ -102,8 +100,7 @@ pub unsafe extern "C" fn sift_agg_exists_test_dim(
     })
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_exists_test_dim_expr(
+pub unsafe fn sift_agg_exists_test_dim_expr(
     root: *mut c_void,
     sh: *mut CSiftAggJoinShape,
     sp: *const c_void,
@@ -112,7 +109,6 @@ pub unsafe extern "C" fn sift_agg_exists_test_dim_expr(
     ile_pg_entry!(false, { run_test_dim(root, sh, ptr::null_mut(), sp, mode) })
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_exists_test_dim_of(
     test_dims: *const c_void,
     r#where: *const c_void,
@@ -143,7 +139,6 @@ fn test_dim_of_sp_impl(
     Ok(ptr::null())
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_exists_test_dim_of_sp(
     test_dims: *const c_void,
     sp: *const c_void,
@@ -166,7 +161,6 @@ fn exists_subplan_walk(n: *const c_void) -> Result<bool, SiftError> {
     Ok(false)
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_exists_in_stmt(
     rel: *const c_void,
     out: *const c_void,
@@ -265,7 +259,6 @@ fn filter_dim_walk(
     Ok(())
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_exists_collect_filter_dims(
     root: *mut c_void,
     out: *const c_void,
@@ -289,7 +282,6 @@ pub unsafe extern "C" fn sift_agg_exists_collect_filter_dims(
     })
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_exists_main_unique(
     root: *mut c_void,
     sh: *const CSiftAggJoinShape,
@@ -358,7 +350,6 @@ fn split_walk(
     Ok(())
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_exists_split(
     root: *mut c_void,
     sh: *mut CSiftAggJoinShape,
@@ -436,14 +427,12 @@ fn split_else_impl(sx: *const CSiftAggExistsSplit) -> Result<*const c_void, Sift
     Ok(ile_op_ptr(44, &[16, tc & 0xffff_ffff, -1i32 as i64 as u64, tc >> 32])?.cast_const())
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_exists_split_else(
     sx: *const CSiftAggExistsSplit,
 ) -> *const c_void {
     ile_pg_entry!(ptr::null(), { split_else_impl(sx) })
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_exists_split_values(
     sx: *const CSiftAggExistsSplit,
 ) -> *mut c_void {
@@ -547,7 +536,6 @@ fn case_late(n: *const c_void) -> Result<bool, SiftError> {
     Ok(late)
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_exists_filters_late(
     filters: *const c_void,
     exprs: *mut c_void,
@@ -558,7 +546,6 @@ pub unsafe extern "C" fn sift_agg_exists_filters_late(
     })
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_exists_join(
     root: *mut c_void,
     sh: *mut CSiftAggJoinShape,
@@ -597,12 +584,10 @@ pub unsafe extern "C" fn sift_agg_exists_join(
     })
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_exists_subplan(clause: *const c_void) -> *const c_void {
     ile_pg_entry!(ptr::null(), { exists_subplan_impl(clause) })
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_exists_join_clause(
     root: *mut c_void,
     sh: *const CSiftAggJoinShape,

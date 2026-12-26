@@ -139,7 +139,6 @@ pub unsafe extern "C" fn sift_agg_force_price(p: *mut c_void) {
     })
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_live_upper_paths(
     root: *mut c_void,
     stage: c_int,
@@ -166,7 +165,6 @@ pub unsafe extern "C" fn sift_agg_live_upper_paths(
     })
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_live_outer_paths(
     root: *mut c_void,
     stage: c_int,
@@ -226,7 +224,6 @@ pub unsafe extern "C" fn sift_agg_rel_owned(relid: u32, is_table: bool) -> bool 
     })
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_rel_ordered(relid: u32, is_table: bool) -> bool {
     ile_pg_entry!(false, { Ok(!store_order_ops(relid, is_table)?.is_null()) })
 }
@@ -260,7 +257,6 @@ pub unsafe extern "C" fn sift_agg_input_holds(
     })
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_rel_sorted_by(
     relid: u32,
     is_table: bool,
@@ -301,7 +297,6 @@ pub unsafe extern "C" fn sift_agg_rel_card_view(reloid: u32, is_table: bool) -> 
     })
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_rel_card_leaf(indexoid: u32, col: c_int) -> c_int {
     ile_pg_entry!(-1, {
         let ops = store_ops_for_oid(indexoid, false)?;
@@ -315,7 +310,6 @@ pub unsafe extern "C" fn sift_agg_rel_card_leaf(indexoid: u32, col: c_int) -> c_
     })
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_rel_row_frac(relid: u32) -> f64 {
     ile_pg_entry!(0.0, {
         let ops = store_ops_for_oid(relid, true)?;
@@ -326,7 +320,6 @@ pub unsafe extern "C" fn sift_agg_rel_row_frac(relid: u32) -> f64 {
     })
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_index_addr_frac(indexoid: u32) -> f64 {
     ile_pg_entry!(0.0, {
         let ops = store_ops_for_oid(indexoid, false)?;
@@ -370,8 +363,7 @@ pub fn rel_par_ok_impl(relid: u32, is_table: bool) -> Result<bool, SiftError> {
     ile_op_bool(407, &[6, ptr_u64(ops)])
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_rel_par_ok(relid: u32, is_table: bool) -> bool {
+pub unsafe fn sift_agg_rel_par_ok(relid: u32, is_table: bool) -> bool {
     ile_pg_entry!(false, { rel_par_ok_impl(relid, is_table) })
 }
 
@@ -395,8 +387,7 @@ pub fn rel_par_plan_impl(
     Ok(())
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_rel_par_plan(
+pub unsafe fn sift_agg_rel_par_plan(
     estate: *mut c_void,
     inp: *const SiftAggInputC,
     out: *mut c_void,
@@ -468,13 +459,11 @@ pub fn list_hash_impl(l: *const c_void) -> Result<u64, SiftError> {
     Ok(h)
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_node_hash(n: *const c_void) -> u64 {
+pub unsafe fn sift_node_hash(n: *const c_void) -> u64 {
     ile_pg_entry!(0, { node_hash_impl(n) })
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_list_hash(l: *const c_void) -> u64 {
+pub unsafe fn sift_list_hash(l: *const c_void) -> u64 {
     ile_pg_entry!(0, { list_hash_impl(l) })
 }
 

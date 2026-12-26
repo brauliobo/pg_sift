@@ -831,7 +831,6 @@ pub unsafe extern "C" fn agg_lookup_skip_unsafe(
 }
 
 /// Checks whether a subplan is guaranteed quiet (`sift_agg_subplan_is_quiet`).
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_subplan_is_quiet(
     planned: *const c_void,
     plan: *const c_void,

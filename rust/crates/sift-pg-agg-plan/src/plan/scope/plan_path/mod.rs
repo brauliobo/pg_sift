@@ -29,8 +29,11 @@ use sift_vec::scope_plan_ops::spec_codec::{
 use crate::ffi_guard;
 use crate::plan::abi::scope::{CScopePlan, CScopeSpec, plain_agg_col};
 use crate::plan::scope::compile::{compile_fact_quals_rs, sift_rs_scope_plan_compile_agg};
-use crate::plan::scope::dim_compose::ext::{CScopeTopkDim, topk_dim_expr};
+use crate::plan::scope::dim_compose::dimension_groups::{CScopeTopkDim, topk_dim_expr};
 use crate::plan::scope::dim_map::sift_agg_scope_dim_join_paths;
+use crate::plan::scope::dimension_filters::{
+    sift_agg_scope_measure_json, sift_agg_scope_topk_collect_quals, sift_agg_scope_topk_find_dims,
+};
 use crate::plan::scope::keys_cube::keys::key_var;
 use crate::plan::scope::keys_cube::list_cube_out_col;
 use crate::plan::scope::lookup_graph::{
@@ -51,17 +54,14 @@ use crate::plan::scope::pg_leaf::{
     sift_agg_scope_scan_methods, strip_relabel, tag, u2p,
 };
 use crate::plan::scope::plan_driver::sift_rs_scope_plan_add_col;
-use crate::plan::scope::plan_ext::{
-    sift_agg_scope_measure_json, sift_agg_scope_topk_collect_quals, sift_agg_scope_topk_find_dims,
-};
 use crate::plan::scope::route_plan::plan::route_share_summary;
 use crate::plan::scope::route_plan::route_keys_eval;
 use sift_pg_agg_abi::acc::{CSiftAggCall, CSiftAggCol, CSiftAggSpec};
 
-const SCOPE_TOPK_MAX: f64 = 1000.0;
-use crate::plan::consts::SCOPE_TOPK_MAX_KEYS;
-const SIFT_AGG_MAX_KEYS: i32 = 32;
+const TOPK_LIMIT: f64 = sift_scope_plan::spec::SCOPE_TOPK_MAX as f64;
 use crate::abi::consts::BTREE_AM_OID;
+use crate::plan::consts::SCOPE_TOPK_MAX_KEYS;
+use crate::plan::consts::SIFT_AGG_MAX_KEYS_INT as SIFT_AGG_MAX_KEYS;
 
 thread_local! {
     static DETACHED_SKIP_PREAGG_OUT: Cell<u64> = const { Cell::new(0) };
@@ -123,7 +123,6 @@ pub fn index_col(p: *const CScopePlan, v: *const c_void) -> Result<i32, SiftErro
 ///
 /// # Safety
 /// `p` and `v` must be valid PG planner pointers.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_scope_index_col(p: *const CScopePlan, v: *const c_void) -> c_int {
     unsafe { scope_pg_call(-1, || index_col(p, v)) }
 }
@@ -825,7 +824,7 @@ pub fn plan_topk_emit(
         ],
     )?[0];
     let (mut st, mut tot) = read_price(pl)?;
-    let (ost, otot) = out_price_delta_for(pl, est_rows.min(SCOPE_TOPK_MAX))?;
+    let (ost, otot) = out_price_delta_for(pl, est_rows.min(TOPK_LIMIT))?;
     st += ost;
     tot += otot;
     pl.spec.once = pl.once;

@@ -493,7 +493,6 @@ pub unsafe fn sift_rs_json_cast_order_ok(
 ///
 /// # Safety
 /// `p` must be a valid `AggPlan *`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_json_cast_order_ok(p: *mut c_void) -> bool {
     let mut ok = false;
     // SAFETY: executes inside `tgv_pg_rs_call` with zero live `Drop` locals.

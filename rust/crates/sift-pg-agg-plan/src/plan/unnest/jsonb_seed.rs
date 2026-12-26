@@ -23,8 +23,10 @@ use crate::plan::consts::{
 use crate::plan::host::unnest::plan_exec::{exec_op, plan_op};
 use crate::plan::unnest::elements::{members_column_inner, members_seed_inner};
 use crate::plan::unnest::host::{
-    SiftUnPgReq, TAG_CASEEXPR, TAG_CASETESTEXPR, TAG_COERCEVIAIO, TAG_CONST, TAG_FUNCEXPR,
-    TAG_OPEXPR, TAG_VAR, expr_type, get_opcode, lappend, list_len, list_make1, list_nth,
+    SiftUnPgReq, TAG_CASETESTEXPR, UNNEST_TAG_CASEEXPR as TAG_CASEEXPR,
+    UNNEST_TAG_COERCEVIAIO as TAG_COERCEVIAIO, UNNEST_TAG_CONST as TAG_CONST,
+    UNNEST_TAG_FUNCEXPR as TAG_FUNCEXPR, UNNEST_TAG_OPEXPR as TAG_OPEXPR,
+    UNNEST_TAG_VAR as TAG_VAR, expr_type, get_opcode, lappend, list_len, list_make1, list_nth,
     list_nth_cell_ptr_addr, make_string_cstr, node_inspect, pg_copy, text_datum_to_cstr,
 };
 use crate::plan::unnest::host_plan::agg_plan_view;
@@ -231,7 +233,6 @@ pub unsafe fn unnest_seed_inner(
 ///
 /// # Safety
 /// Pointers must be valid per `agg/unnest/jsonb.h`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_unnest_seed(
     p: *mut c_void,
     elem_rel: *mut c_void,
@@ -441,7 +442,6 @@ pub unsafe fn each_value_inner(p: *mut c_void, n: *const c_void) -> Result<bool,
 ///
 /// # Safety
 /// Pointers must be valid per `agg/unnest/jsonb.h`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_each_value_read(p: *const c_void, e: *const c_void) -> bool {
     pg_call_ret(false, || {
         let mp = p.cast_mut();

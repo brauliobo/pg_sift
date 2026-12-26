@@ -19,14 +19,16 @@ use crate::plan::cost::model::{SiftCardPred, SiftCardQuery};
 
 use super::cost::{card_leaf_rs, card_leaf_value_rs};
 use super::{
-    PBO_DATUM_OP, PBO_SIFT_PLAN_CALL, PBQ_CONST_INFO, PBQ_MISC_NODE_INFO, PBQ_OP_FUNC_INFO,
-    PBQ_PLANNER_INFO, PBQ_PLANNER_RT, PBQ_QUERY_INFO, PBQ_REL_INFO, PBQ_RESTRICT_INFO,
-    PBQ_VAR_INFO, SiftPbLeafArgs, TAG_SAOP, list_len, list_nth, node_tag, pb_op, pb_q, pg_cat_oid,
-    pg_cat_str, pg_lappend, pg_pfree,
+    PB_TAG_SAOP as TAG_SAOP, PBO_DATUM_OP, PBO_SIFT_PLAN_CALL, PBQ_CONST_INFO, PBQ_MISC_NODE_INFO,
+    PBQ_OP_FUNC_INFO, PBQ_PLANNER_INFO, PBQ_PLANNER_RT, PBQ_QUERY_INFO, PBQ_REL_INFO,
+    PBQ_RESTRICT_INFO, PBQ_VAR_INFO, SiftPbLeafArgs, list_len, list_nth, node_tag, pb_op, pb_q,
+    pg_cat_oid, pg_cat_str, pg_lappend, pg_pfree,
 };
 use crate::plan::consts::{TAG_CONST, TAG_FUNCEXPR, TAG_NULLTEST, TAG_OPEXPR, TAG_PARAM, TAG_VAR};
 
-use crate::plan::consts::{IS_NULL, PARAM_EXTERN, PG_CATALOG_NAMESPACE, SCP_EQ, SCP_IN, SCP_RANGE};
+use crate::plan::consts::{
+    IS_NULL, PARAM_EXTERN_WORD as PARAM_EXTERN, PG_CATALOG_NAMESPACE, SCP_EQ, SCP_IN, SCP_RANGE,
+};
 const SCP_IS_NULL: c_int = 0;
 const SCP_IS_NOT_NULL: c_int = 1;
 const SCP_KEY_EXISTS: c_int = 2;
@@ -50,6 +52,7 @@ fn zero_pred() -> SiftCardPred {
     }
 }
 
+#[derive(Debug)]
 pub struct CardQueryBuf {
     pub preds: [SiftCardPred; CARD_MAX_PREDS],
     pub npreds: usize,

@@ -3,7 +3,7 @@
 #[cfg(feature = "host-pg")]
 pub mod range_win;
 #[cfg(feature = "host-pg")]
-pub mod scope_b;
+pub mod scope_summary;
 
 use crate::plan::host::inlines::{alloc_bytes, host_op, read_fields, scalar_op, unary_ast};
 use core::ffi::{CStr, c_int, c_void};
@@ -596,7 +596,7 @@ pub fn op_scope(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                 }
             }
         }
-        _ => return scope_b::op_scope_part(a),
+        _ => return scope_summary::op_scope_part(a),
     }
     Ok(())
 }

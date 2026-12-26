@@ -8,7 +8,6 @@ use sift_host::SiftError;
 
 use crate::plan::s1::host::{S1Io, s1_exec, s1_exec_6};
 use sift_pg_agg_abi::acc_par_derive::CColView;
-use sift_pg_agg_abi::plan_hybrid_sel::SiftGranuleSelC;
 use sift_pg_core::sys::root::col::abi::{SiftColPred, SiftColValue};
 
 use crate::plan::hybrid::bitmask::{CHybridParHdr, CHybridParTotals, CSiftMatchKeys};
@@ -17,8 +16,8 @@ use sift_pg_bm25::eval_abi::CSiftPageMatch;
 
 pub const SIFT_NHYBE: usize = 8;
 pub const SIFT_HYB_HOST_TABLE: u32 = 1;
-pub const SIFT_HYB_COL_TO_BM25: u32 = 1;
-pub const SIFT_HYB_BM25_TO_COL: u32 = 2;
+pub use sift_planner::r3_hybrid::SIFT_HYB_BM25_TO_COL;
+pub use sift_planner::r3_hybrid::SIFT_HYB_COL_TO_BM25;
 pub const SIFT_HYB_ADAPTIVE: u32 = 3;
 pub const SIFT_HYB_OR: u32 = 4;
 
@@ -57,23 +56,7 @@ pub struct CSiftHybridStats {
     pub empty: bool,
 }
 
-/// C-ABI mirror of `SiftHybridBatch` (`src/agg/hybrid/hybrid.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftHybridBatch {
-    pub tid: *const u64,
-    pub live: *const u64,
-    pub score: *const f32,
-    pub maybe: *const u64,
-    pub n: c_int,
-    pub part_slot: u16,
-    pub local_g: u32,
-    pub exact_vis: bool,
-    pub vm_trusted: *const c_void,
-    pub vm_arg: *mut c_void,
-    pub cols: *const c_void,
-    pub sel: *const SiftGranuleSelC,
-}
+pub use sift_pg_agg_abi::sys_crt_host_hybrid_driver::CSiftHybridBatch;
 
 /// C-ABI mirror of `SiftHybridScan` (`src/core/store/ops.h`).
 #[repr(C)]
@@ -115,6 +98,7 @@ pub struct HybridCol {
     pub leaf: i32,
 }
 
+#[derive(Debug)]
 pub struct RustHybExt {
     pub kind: i32,
     pub fold: bool,
@@ -130,6 +114,7 @@ pub struct RustHybExt {
     pub iin_vals: Vec<SiftColValue>,
 }
 
+#[derive(Debug)]
 pub struct PointColBuf {
     pub attno: i32,
     pub scale: i32,
@@ -142,7 +127,7 @@ pub struct PointColBuf {
     pub tag: Box<[u8; POINT_BATCH]>,
 }
 
-#[derive(Default)]
+#[derive(Default, Debug)]
 pub struct RustHybPar {
     pub hdr: *mut CHybridParHdr,
     pub agg_hdr: u64,
@@ -163,6 +148,7 @@ pub struct RustHybPar {
 }
 
 /// Complete Rust-owned execution state for both `Sift Hybrid Scan` and `Sift Hybrid Aggregate`.
+#[derive(Debug)]
 pub struct RustHybState {
     // Shell pointers refreshed from `HybShell`
     pub cs: u64,

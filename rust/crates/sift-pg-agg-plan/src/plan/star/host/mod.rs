@@ -2,7 +2,9 @@
 //! driver, parallel DSM map, scope probe, first-row open, and `SiftAggStarRun` accessors.
 
 #[cfg(feature = "host-pg")]
-pub mod ext;
+pub mod key_filters;
+#[cfg(feature = "host-pg")]
+pub use key_filters as ext;
 
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
@@ -41,7 +43,7 @@ use crate::plan::star::lazy_probe::{
 pub use crate::plan::consts::SAGG_EMPTY_ALL;
 pub use crate::plan::consts::SAGG_EMPTY_FIRST;
 pub use crate::plan::consts::SSO_EMPTY;
-pub use crate::plan::consts::SSO_SCAN;
+pub use crate::plan::consts::SSO_SCAN_WORD as SSO_SCAN;
 pub use crate::plan::consts::TAG_CONST;
 pub const BT_EQ_STRAT: u64 = 3;
 pub const BT_GE_STRAT: u64 = 4;
@@ -56,7 +58,7 @@ pub struct S1StarRunParView {
     pub found: *mut *mut c_void,
 }
 
-pub use crate::plan::star::host::ext::*;
+pub use crate::plan::star::host::key_filters::*;
 
 pub fn fill_probe_view(lz: u64, dim_cx: u64, v: &mut CLazyProbeView) -> Result<(), SiftError> {
     let m1 = s1_exec_6(22, [lz, 0, 0, 0, 0, 0], 3, 1)?;
@@ -709,24 +711,17 @@ pub unsafe fn sift_star_host_run_view(r: *const CSiftAggStarRun, out: *mut S1Sta
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_star_map(r: *mut c_void, src: *const c_char) {
     // SAFETY: forwards to guarded Rust implementation.
     unsafe { s1_pg_call((), || star_map_impl(r as usize as u64, src as usize as u64)) };
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_star_try_scope_probe(
-    r: *mut c_void,
-    d: c_int,
-    budget: u64,
-) -> bool {
+pub unsafe fn sift_agg_star_try_scope_probe(r: *mut c_void, d: c_int, budget: u64) -> bool {
     // SAFETY: forwards to guarded Rust implementation.
     unsafe { s1_pg_call(false, || star_try_scope_probe(r as usize as u64, d, budget)) }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_first_row_open(x: *const c_void, f: *mut c_void) -> u32 {
+pub unsafe fn sift_agg_first_row_open(x: *const c_void, f: *mut c_void) -> u32 {
     // SAFETY: forwards to guarded Rust implementation.
     unsafe {
         s1_pg_call(0u32, || {
@@ -735,7 +730,6 @@ pub unsafe extern "C" fn sift_agg_first_row_open(x: *const c_void, f: *mut c_voi
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_star_passes(r: *const CSiftAggStarRun) -> u32 {
     // SAFETY: valid `r`.
     unsafe { (*r).passes }

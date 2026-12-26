@@ -68,9 +68,8 @@ const F_BOOL_JSONB: u32 = 3556;
 pub use crate::plan::consts::F_JSONB_PATH_EXISTS;
 pub use crate::plan::consts::F_JSONB_PATH_EXISTS_OPR;
 
-pub const SIFT_AGG_IXPR_VATT: i32 = 1 << 13;
+pub use crate::plan::consts::SIFT_AGG_IXPR_VATT_INT as SIFT_AGG_IXPR_VATT;
 const SIFT_AGG_JLEAF_VATT: i32 = 1 << 14;
-pub const SIFT_AGG_JTYPE_VATT: i32 = SIFT_AGG_JVIRT_VATT;
 #[allow(unused_imports)]
 use crate::abi::consts::SIFT_AGG_JB_VATT;
 #[allow(unused_imports)]
@@ -85,6 +84,7 @@ use crate::abi::consts::SIFT_AGG_JMEMBER_VATT;
 use crate::abi::consts::SIFT_AGG_JPRES_VATT;
 #[allow(unused_imports)]
 pub use crate::abi::consts::SIFT_AGG_JTEXT_VATT;
+pub use crate::plan::consts::SIFT_AGG_JTYPE_VATT;
 use crate::plan::consts::SIFT_AGG_PGX_INTS;
 const JQ_EXISTS: i64 = 1;
 const JQ_TYPE: i64 = 2;
@@ -157,7 +157,7 @@ fn col_input_attno(c: &CSiftAggCol) -> i32 {
     base + c.jleaf - 1
 }
 
-#[derive(Default)]
+#[derive(Default, Debug)]
 pub struct VarsState {
     pub rel: u64,
     values: bool,

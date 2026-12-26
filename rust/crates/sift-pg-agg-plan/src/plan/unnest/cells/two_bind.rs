@@ -11,10 +11,13 @@ use crate::plan::host::unnest::ops::{ast_op, cat_op};
 use crate::plan::host::unnest::plan_exec::plan_op;
 use crate::plan::unnest::cells::two_dead::coll_det;
 use crate::plan::unnest::host::{
-    SiftUnPgReq, TAG_ALTSUBPLAN, TAG_CASEEXPR, TAG_CONST, TAG_FUNCEXPR, TAG_NULLTEST, TAG_OPEXPR,
-    TAG_PARAM, TAG_SAOP, TAG_SUBPLAN, TAG_VAR, cb_finish, get_tle_by_resno, lappend, lappend_int,
-    list_len, list_member, list_nth, list_nth_int, mcxt_switch, mutator_recurse, node_children,
-    node_inspect, pg_copy, strip_relabel_const, text_bytes_equal,
+    SiftUnPgReq, TAG_ALTSUBPLAN, UNNEST_TAG_CASEEXPR as TAG_CASEEXPR,
+    UNNEST_TAG_CONST as TAG_CONST, UNNEST_TAG_FUNCEXPR as TAG_FUNCEXPR,
+    UNNEST_TAG_NULLTEST as TAG_NULLTEST, UNNEST_TAG_OPEXPR as TAG_OPEXPR,
+    UNNEST_TAG_PARAM as TAG_PARAM, UNNEST_TAG_SAOP as TAG_SAOP, UNNEST_TAG_SUBPLAN as TAG_SUBPLAN,
+    UNNEST_TAG_VAR as TAG_VAR, cb_finish, get_tle_by_resno, lappend, lappend_int, list_len,
+    list_member, list_nth, list_nth_int, mcxt_switch, mutator_recurse, node_children, node_inspect,
+    pg_copy, strip_relabel_const, text_bytes_equal,
 };
 use crate::plan::unnest::host_plan::safety_flag;
 use core::ffi::{c_int, c_void};

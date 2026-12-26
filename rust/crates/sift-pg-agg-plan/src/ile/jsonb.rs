@@ -289,7 +289,6 @@ fn walk_fact_numeric_paths(
     Ok(())
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_fact_numeric_paths(p: *mut c_void) -> *mut c_void {
     ile_pg_entry!(ptr::null_mut(), {
         let pw = ile_op_raw(226, &[0, ptr_u64(p)])?;
@@ -545,7 +544,6 @@ pub fn quiet_param_impl(n: *const c_void) -> Result<*mut c_void, SiftError> {
     )
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_quiet_param(n: *const c_void) -> *mut c_void {
     ile_pg_entry!(ptr::null_mut(), { quiet_param_impl(n) })
 }
@@ -601,11 +599,7 @@ pub unsafe extern "C" fn sift_agg_strip_safe_json_casts(
     })
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_var_level_rte(
-    v: *const c_void,
-    stack: *mut *mut c_void,
-) -> *const c_void {
+pub unsafe fn sift_agg_var_level_rte(v: *const c_void, stack: *mut *mut c_void) -> *const c_void {
     ile_pg_entry!(ptr::null(), {
         let mut h = PgAstBridge;
         // SAFETY: `stack` is writable.
@@ -616,8 +610,7 @@ pub unsafe extern "C" fn sift_agg_var_level_rte(
     })
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_jsonb_rte_path_checked(
+pub unsafe fn sift_agg_jsonb_rte_path_checked(
     rte: *const c_void,
     attno: i16,
     path: *const c_void,
@@ -661,7 +654,6 @@ pub unsafe extern "C" fn sift_agg_jsonb_expr_typeof_checked(
     })
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_has_jsonb_srf(q: *const c_void) -> bool {
     ile_pg_entry!(false, {
         let mut h = PgAstBridge;
@@ -669,7 +661,6 @@ pub unsafe extern "C" fn sift_agg_has_jsonb_srf(q: *const c_void) -> bool {
     })
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_strip_checked_jsonb_srfs(
     q: *mut c_void,
     stack: *const c_void,

@@ -19,11 +19,14 @@ use crate::plan::consts::SAGG_E_EACH;
 use crate::plan::host::unnest::ops::ast_op;
 use crate::plan::host::unnest::plan_exec::{exec_op, plan_op};
 use crate::plan::unnest::host::{
-    SiftUnPgReq, TAG_AGGREF, TAG_BOOLEXPR, TAG_CASEEXPR, TAG_COALESCE, TAG_JSONEXPR, TAG_MINMAX,
-    TAG_PARAM, TAG_PHV, TAG_ROWCOMPARE, TAG_SUBLINK, TAG_SUBPLAN, TAG_VAR, cb_finish, lappend,
-    list_concat, list_concat_copy, list_copy, list_len, list_make1, list_make2, list_nth,
-    make_bool_const, mcxt_alloc, mcxt_switch, mutator_recurse, node_children, node_inspect,
-    pg_copy, pull_var_clause,
+    SiftUnPgReq, TAG_JSONEXPR, TAG_ROWCOMPARE, UNNEST_TAG_AGGREF as TAG_AGGREF,
+    UNNEST_TAG_BOOLEXPR as TAG_BOOLEXPR, UNNEST_TAG_CASEEXPR as TAG_CASEEXPR,
+    UNNEST_TAG_COALESCE as TAG_COALESCE, UNNEST_TAG_MINMAX as TAG_MINMAX,
+    UNNEST_TAG_PARAM as TAG_PARAM, UNNEST_TAG_PHV as TAG_PHV, UNNEST_TAG_SUBLINK as TAG_SUBLINK,
+    UNNEST_TAG_SUBPLAN as TAG_SUBPLAN, UNNEST_TAG_VAR as TAG_VAR, cb_finish, lappend, list_concat,
+    list_concat_copy, list_copy, list_len, list_make1, list_make2, list_nth, make_bool_const,
+    mcxt_alloc, mcxt_switch, mutator_recurse, node_children, node_inspect, pg_copy,
+    pull_var_clause,
 };
 use crate::plan::unnest::host_plan::{agg_plan_view, rel_info, root_info, throw_errdata};
 use crate::plan::unnest::jsonb_seed::unnest_column_inner;
@@ -465,6 +468,7 @@ struct LateItem {
 }
 
 #[repr(C)]
+#[derive(Debug)]
 pub struct SiftAggLateProbe {
     nitems: c_int,
     item: *mut LateItem,

@@ -19,15 +19,16 @@ use super::refuse::arms_save_rs;
 use super::rules_cte::cte_rewrite_rs;
 use super::{
     PB_CALL_CTE_PLAN_CTE_ALT, PB_CALL_CTE_PLAN_DIM_ALT, PB_CALL_CTE_PLAN_LATERAL_ALT,
-    PB_CALL_CTE_PLAN_UNION_ALT, PBO_CTE_PG, PBO_SIFT_PLAN_CALL, PBQ_GUC_FLAGS, PBQ_PSTMT_INFO,
-    PBQ_QUERY_LISTS, PBQ_RTE_INFO, PBQ_SET_GLOBAL_BOOL, SiftPbLeafArgs, TAG_QUERY, TAG_RTE,
-    node_tag, pb_op, pb_q, pg_copy_object, pg_equal, pg_mcxt_delete, pg_mcxt_switch, pg_query_walk,
+    PB_CALL_CTE_PLAN_UNION_ALT, PB_TAG_QUERY as TAG_QUERY, PB_TAG_RTE as TAG_RTE, PBO_CTE_PG,
+    PBO_SIFT_PLAN_CALL, PBQ_GUC_FLAGS, PBQ_PSTMT_INFO, PBQ_QUERY_LISTS, PBQ_RTE_INFO,
+    PBQ_SET_GLOBAL_BOOL, SiftPbLeafArgs, node_tag, pb_op, pb_q, pg_copy_object, pg_equal,
+    pg_mcxt_delete, pg_mcxt_switch, pg_query_walk,
 };
 
 const CTE_COST_FUZZ: f64 = 1.01;
 const CTE_PROPAGATE_SINGLE: u32 = 1 << 0;
 const CTE_PROPAGATE_SCOPE: u32 = 1 << 1;
-use crate::plan::consts::{QTW_EXAMINE_RTES_BEFORE, RTE_SUBQUERY};
+use crate::plan::consts::{QTW_EXAMINE_RTES_BEFORE, RTE_SUBQUERY_WORD as RTE_SUBQUERY};
 
 fn plan_adaptive_alt(
     pp: PlannerParams,

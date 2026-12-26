@@ -4,7 +4,7 @@
 //! All PostgreSQL-throwing calls go through the C host switch (`SIFT_HOST_TRY` in
 //! `src/agg/exec.c`) so zero `siglongjmp` unwinds ever cross a Rust stack frame.
 
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_int, c_void};
 use core::ptr;
 
 use sift_agg_vexpr::exec_ops::{
@@ -13,59 +13,14 @@ use sift_agg_vexpr::exec_ops::{
 };
 use sift_host::SiftError;
 
-use crate::plan::fuse::cohort::cohort_owner;
 use crate::guard::{opt_slice, opt_slice_mut};
-use sift_pg_agg_abi::agg::{CSiftAggScanStats, CSiftAggSpec, CSiftScanCacheStats, SIFT_VET_NWHY};
+use crate::plan::fuse::cohort::cohort_owner;
+use sift_pg_agg_abi::agg::{CSiftAggScanStats, CSiftAggSpec};
 use sift_pg_agg_abi::externs::sift_cpg_mcxt_switch as sift_r3_mcxt_switch;
 
 use crate::plan::consts::SAGG_OUT_KEY;
 
-/// C-ABI mirror of `SiftAggParSummary` (`src/agg/par/node.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftAggParSummary {
-    pub strategy: *const c_char,
-    pub ran: bool,
-    pub escalated: bool,
-    pub morsels_stolen: u64,
-    pub radix_parts: u64,
-    pub partial_recs: u64,
-    pub partial_bytes: u64,
-    pub rows_scanned: u64,
-    pub grans_scanned: u64,
-    pub grans_pruned_zone: u64,
-    pub grans_pruned_bloom: u64,
-    pub grans_pruned_skip: u64,
-    pub grans_pruned_search: u64,
-    pub grans_pruned_dict: u64,
-    pub grans_pruned_tid: u64,
-    pub grans_pruned_router: u64,
-    pub l0_slabs_read: u64,
-    pub bytes_compressed: u64,
-    pub bytes_decoded: u64,
-    pub cache: CSiftScanCacheStats,
-    pub coverage_direct: u64,
-    pub coverage_parts: u64,
-    pub coverage_granules: u64,
-    pub coverage_residual: u64,
-    pub grans_preagg: u64,
-    pub grans_preagg_delta: u64,
-    pub grans_preagg_super: u64,
-    pub grans_preagg_net: u64,
-    pub grans_except_read: u64,
-    pub point_rows: u64,
-    pub heap_reread_rows: u64,
-    pub heap_vet_rows: u64,
-    pub log_vet_rows: u64,
-    pub heap_rows_dead: u64,
-    pub heap_vet_blocks: u64,
-    pub heap_vet_why: [u64; SIFT_VET_NWHY],
-    pub aio_batches: u64,
-    pub aio_blocks: u64,
-    pub topk_dropped: u64,
-    pub workers: u64,
-    pub dirty_rows: u64,
-}
+pub use sift_pg_agg_exec::scan::stats::CSiftAggParSummary;
 
 /// C-ABI argument block for the C host switch (`SIFT_HOST_TRY` in `src/agg/exec.c`).
 #[repr(C)]

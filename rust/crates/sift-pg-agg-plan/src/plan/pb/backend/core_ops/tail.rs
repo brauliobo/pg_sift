@@ -418,7 +418,7 @@ pub fn dispatch_part(op: u32, a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                 a.i = r.i;
             }
         }
-        _ => return super::tail2::dispatch_part(op, a),
+        _ => return super::path_properties::dispatch_part(op, a),
     }
     Ok(())
 }

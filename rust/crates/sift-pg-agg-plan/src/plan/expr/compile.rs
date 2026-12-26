@@ -32,23 +32,23 @@ use crate::plan::s1::host::{
 };
 use sift_pg_agg_abi::plan_expr_coalesce::{CSiftValCache, CSiftValSlot};
 
-const SIFT_AGG_PGX_RELID: u64 = 1;
+use crate::plan::consts::SIFT_AGG_PGX_RELID_WORD as SIFT_AGG_PGX_RELID;
 
-use crate::plan::consts::SIFT_AGG_PGX_INTS;
-const SVD_URL_HOST: u32 = 2;
-const SVD_CASE_STR: u32 = 4;
 use crate::abi::consts::SVD_PG_EXPR;
+use crate::plan::consts::SIFT_AGG_PGX_INTS;
 use crate::plan::consts::SVD_NUM_EXPR;
+use sift_pg_agg_exec::consts::SVD_CASE_STR;
+use sift_pg_agg_exec::consts::SVD_URL_HOST;
 
 use crate::plan::consts::TAG_AGGREF;
 use crate::plan::consts::TAG_CONST;
 use crate::plan::consts::TAG_LIST;
 use crate::plan::consts::TAG_VAR;
 
-const F_AVG_FLOAT4: u32 = 2104;
-const F_AVG_FLOAT8: u32 = 2105;
-const F_SUM_FLOAT4: u32 = 2110;
-const F_SUM_FLOAT8: u32 = 2111;
+use crate::plan::consts::F_AVG_FLOAT4;
+use crate::plan::consts::F_AVG_FLOAT8;
+use crate::plan::consts::F_SUM_FLOAT4_OID as F_SUM_FLOAT4;
+use crate::plan::consts::F_SUM_FLOAT8_OID as F_SUM_FLOAT8;
 
 const WHY_CONST_GROUP: &CStr =
     c"its group keys read no column: the one group is a row of the process that read some";
@@ -60,15 +60,7 @@ const WHY_COND_UNSAFE: &CStr =
 const WHY_LIMIT_UNSAFE: &CStr =
     c"its LIMIT or OFFSET reads a value the leader sets or runs a function that is not parallel safe";
 
-/// C-ABI mirror of `SiftAggPgItem` (`src/agg/expr/pg.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftAggPgItem {
-    pub expr: u64,
-    pub restype: u32,
-    pub nin: c_int,
-    pub col: [CSiftAggCol; MAX_COLS],
-}
+pub use sift_pg_agg_exec::shared::f2_preagg_core::CSiftAggPgItem;
 
 pub fn pgexpr_exec(e: u64) -> Result<bool, SiftError> {
     // SAFETY: `pgx` is unused for mode 1.
@@ -105,7 +97,7 @@ pub fn pgexpr_resolve(x: &mut CSiftAggPgExpr) -> Result<u32, SiftError> {
 
 fn pgexpr_item_at(s: &CSiftAggSpec, at: c_int, out: &mut CSiftAggPgItem) -> Result<(), SiftError> {
     let item = pg_op(2, s.pgexpr as usize as u64, 0, i64::from(at))?;
-    out.expr = pg_op(2, item, 0, 0)?;
+    out.expr = pg_op(2, item, 0, 0)? as *mut core::ffi::c_void;
     let ints = pg_op(2, item, 0, 1)?;
     out.restype = s1_ast_q(2, ints, 0, 0, 0, 0)?[0] as u32;
     let ilen = pg_op(1, ints, 0, 0)? as i64;
@@ -278,7 +270,7 @@ fn pgexpr_of(
             return Ok(cached);
         }
     }
-    let xp = pgexpr_open(cx, 0, it.expr, it.nin, pin)?;
+    let xp = pgexpr_open(cx, 0, it.expr as u64, it.nin, pin)?;
     // SAFETY: `xp` is a valid `CSiftAggPgExpr`.
     unsafe { (*(xp as usize as *mut CSiftAggPgExpr)).restype = it.restype };
     Ok(xp)

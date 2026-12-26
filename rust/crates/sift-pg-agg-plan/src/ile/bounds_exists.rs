@@ -31,7 +31,7 @@ use super::pg_leaf::{
 };
 use super::safety::{planned_expr_may_raise_impl, planned_query_may_raise_impl};
 
-const TAG_MEMOIZE_PATH: i32 = 72;
+const BOUNDS_EXISTS_TAG_MEMOIZE_PATH: i32 = 72;
 
 use super::bounds::IleBoundsHost;
 use crate::abi::consts::{BMS_SINGLETON, SAGG_E_RECORDSET};
@@ -46,8 +46,7 @@ pub fn int_op_overflows_impl(
     run_int_op_overflows(&h, name, ptr_u64(args), ptr_u64(quals), ptr_u64(rtable))
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn agg_int_op_overflows(
+pub unsafe fn agg_int_op_overflows(
     name: *const c_char,
     args: *mut c_void,
     quals: *mut c_void,
@@ -88,8 +87,7 @@ pub fn series_raises_impl(args: *mut c_void) -> Result<bool, SiftError> {
         && !int_const_in_impl(step, i64::MIN, -1, false)?)
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn agg_series_raises(args: *mut c_void) -> bool {
+pub unsafe fn agg_series_raises(args: *mut c_void) -> bool {
     ile_pg_entry!(true, { series_raises_impl(args) })
 }
 
@@ -98,8 +96,7 @@ pub fn iso_date_cast_bounds_impl(c: *const c_void) -> Result<Option<(i32, i32, b
     run_iso_date_cast_bounds(&h, ptr_u64(c))
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn agg_iso_date_cast_bounds(
+pub unsafe fn agg_iso_date_cast_bounds(
     c: *const c_void,
     lo_out: *mut i32,
     hi_out: *mut i32,
@@ -198,8 +195,7 @@ pub fn time_in_range_impl(
     )
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn agg_time_in_range(
+pub unsafe fn agg_time_in_range(
     n: *mut c_void,
     lo_us: i64,
     hi_us: i64,
@@ -231,8 +227,7 @@ pub fn ts_arg_safe_in_quals_impl(
     )
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn agg_ts_arg_safe_in_quals(
+pub unsafe fn agg_ts_arg_safe_in_quals(
     ts_arg: *const c_void,
     quals: *mut c_void,
     rtable: *mut c_void,
@@ -253,8 +248,7 @@ pub fn extract_date_range_impl(
     run_extract_date_range(&h, ptr_u64(args), ptr_u64(quals), ptr_u64(rtable))
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn agg_extract_date_range(
+pub unsafe fn agg_extract_date_range(
     args: *mut c_void,
     quals: *mut c_void,
     rtable: *mut c_void,
@@ -289,8 +283,7 @@ pub fn date_op_safe_impl(
     )
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn agg_date_op_safe(
+pub unsafe fn agg_date_op_safe(
     name: *const c_char,
     args: *mut c_void,
     quals: *mut c_void,
@@ -360,7 +353,7 @@ fn elem_last_in_keys_plan(keys_root: PgPtr, fn_rti: u32) -> Result<bool, SiftErr
     let mut inn = u64_ptr::<c_void>(npw[2]);
     let outer = u64_ptr::<c_void>(npw[3]);
     while !inn.is_null() {
-        if node_tag(inn)? == TAG_MEMOIZE_PATH {
+        if node_tag(inn)? == BOUNDS_EXISTS_TAG_MEMOIZE_PATH {
             inn = u64_ptr(ile_op_raw(222, &[3, ptr_u64(inn)])?[0]);
             continue;
         }
@@ -595,7 +588,6 @@ impl ExistsRaiseHost for IleExistsBridge {
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_keyed_dim_may_raise(
     root: *mut c_void,
     sh: *mut c_void,

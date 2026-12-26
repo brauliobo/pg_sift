@@ -23,19 +23,19 @@ use crate::plan::consts::{
 };
 use crate::plan::s1::host::{s1_ast_q, s1_exec_6, s1_exec_q};
 use crate::plan::star::exec::{sift_star_dim_init, sift_star_min_hash_bytes, sift_star_table_est};
-use crate::plan::star::host::ext::star_try_scope_probe;
 use crate::plan::star::host::first_row_open;
+use crate::plan::star::host::key_filters::star_try_scope_probe;
 use crate::plan::star::lazy::exec::star_lazy_try;
 use crate::plan::star::leaves::{dim_leaves_close, dim_leaves_next};
 use crate::plan::star::probe::sift_star_dim_splits;
 use sift_pg_agg_abi::agg::{CSiftAggExt, SIFT_STAR_MAX_DIMS};
 use sift_pg_agg_abi::plan_star::{CSiftStarDim, CSiftStarShape};
 
-use crate::plan::consts::MAX_ALLOC_SIZE;
-const SSO_DONE: u64 = 0;
+use crate::plan::consts::MAX_ALLOC_SIZE_WORD as MAX_ALLOC_SIZE;
 use crate::plan::consts::SAGG_EMPTY_ALL;
+use crate::plan::consts::SSO_DONE_WORD as SSO_DONE;
 use crate::plan::consts::SSO_EMPTY;
-use crate::plan::consts::SSO_SCAN;
+use crate::plan::consts::SSO_SCAN_WORD as SSO_SCAN;
 const SAGG_EMPTY_ANY: u32 = 3;
 
 pub use crate::plan::join::pg_leaf::CSiftAggFoundFact;

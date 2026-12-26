@@ -17,8 +17,8 @@ use crate::plan::host::unnest::ops::cat_op;
 use crate::plan::host::unnest::plan_exec::plan_op;
 use crate::plan::unnest::exists::plan::unnest_tests_beside_inner;
 use crate::plan::unnest::host::{
-    SiftUnPgReq, TAG_SAOP, bms_next_member, bms_num_members, bms_singleton_member, lappend,
-    list_len, list_member_ptr, list_nth, node_inspect, pg_globals,
+    SiftUnPgReq, UNNEST_TAG_SAOP as TAG_SAOP, bms_next_member, bms_num_members,
+    bms_singleton_member, lappend, list_len, list_member_ptr, list_nth, node_inspect, pg_globals,
 };
 use crate::plan::unnest::host_plan::{
     agg_plan_view, extra_having, fact_ok, for_each_source_plan, plan_add_path, rel_card_view,
@@ -121,7 +121,6 @@ pub unsafe fn unnest_rows_inner(p: *mut c_void, input_rows: f64) -> Result<f64, 
 ///
 /// # Safety
 /// `p` must be valid.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_unnest_rows(p: *const c_void, input_rows: f64) -> f64 {
     pg_call_ret(input_rows, || {
         // SAFETY: `p` is valid.
@@ -133,7 +132,6 @@ pub unsafe extern "C" fn sift_agg_unnest_rows(p: *const c_void, input_rows: f64)
 ///
 /// # Safety
 /// `p` must be valid.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_unnest_floor_groups(p: *const c_void, input_rows: f64) -> f64 {
     pg_call_ret(-1.0, || {
         let mp = p.cast_mut();
@@ -350,7 +348,6 @@ pub unsafe fn unnest_pairs_cost_inner(
 ///
 /// # Safety
 /// `p` and `input_rel` must be valid.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_unnest_pairs_cost(
     p: *mut c_void,
     input_rel: *const c_void,
@@ -365,7 +362,6 @@ pub unsafe extern "C" fn sift_agg_unnest_pairs_cost(
 ///
 /// # Safety
 /// `p` must be valid.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_unnest_native_wins(p: *const c_void, startup_cost: f64) -> bool {
     pg_call_ret(false, || {
         let mp = p.cast_mut();
@@ -502,7 +498,6 @@ unsafe fn try_fact(
 ///
 /// # Safety
 /// Pointers must be valid per `agg/plan/unnest.h`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_unnest_apply_rel(
     root: *mut c_void,
     rel: *mut c_void,
@@ -606,7 +601,6 @@ pub unsafe extern "C" fn sift_agg_unnest_apply_rel(
 ///
 /// # Safety
 /// Pointers must be valid per `agg/plan/unnest.h`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_unnest_upper_paths(
     root: *mut c_void,
     input_rel: *mut c_void,

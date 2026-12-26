@@ -1,9 +1,9 @@
 //! Non-throwing `PBQ_*` queries (ops 1..63) over `ap_host` (`agg_plan_pg_a.c`).
 
 #[cfg(feature = "host-pg")]
-pub mod tail;
+pub mod node_fields;
 #[cfg(feature = "host-pg")]
-pub mod tail2;
+pub mod tail;
 
 use crate::plan::host::inlines::{guc_args, read_fields};
 use core::ffi::c_void;

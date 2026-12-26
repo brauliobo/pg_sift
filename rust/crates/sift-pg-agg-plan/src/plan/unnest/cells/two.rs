@@ -33,11 +33,13 @@ use crate::plan::unnest::cells::{
 };
 use crate::plan::unnest::elements::elem_null_cast_raises_inner;
 use crate::plan::unnest::host::{
-    SiftUnPgReq, TAG_BOOLEXPR, TAG_CONST, TAG_FUNCEXPR, TAG_LIST, TAG_NULLTEST, TAG_OPEXPR,
-    TAG_VAR, agg_key_generic, agg_type_native, bms_add_member, bms_free, bms_is_member,
-    bms_num_members, contain_subplans, contain_volatile, expr_type, get_tle_by_resno, list_len,
-    list_nth, list_nth_int, mcxt_current, node_children, node_inspect, pull_var_clause,
-    strip_relabel_const, text_bytes_equal,
+    SiftUnPgReq, UNNEST_TAG_BOOLEXPR as TAG_BOOLEXPR, UNNEST_TAG_CONST as TAG_CONST,
+    UNNEST_TAG_FUNCEXPR as TAG_FUNCEXPR, UNNEST_TAG_LIST as TAG_LIST,
+    UNNEST_TAG_NULLTEST as TAG_NULLTEST, UNNEST_TAG_OPEXPR as TAG_OPEXPR,
+    UNNEST_TAG_VAR as TAG_VAR, agg_key_generic, agg_type_native, bms_add_member, bms_free,
+    bms_is_member, bms_num_members, contain_subplans, contain_volatile, expr_type,
+    get_tle_by_resno, list_len, list_nth, list_nth_int, mcxt_current, node_children, node_inspect,
+    pull_var_clause, strip_relabel_const, text_bytes_equal,
 };
 use crate::plan::unnest::host_plan::{
     agg_node_may_raise, clause_bind, elem_where_may_raise, pgexpr_item, safety_flag,

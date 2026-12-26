@@ -34,21 +34,23 @@ use super::{
     PB_CALL_DATEBIN_RAISE, PB_CALL_NUMAVG_DATUM, PB_CALL_RANGE_JOIN_PERIODS,
     PB_CALL_SCOPE_READ_INDEXES, PB_CALL_SCOPE_SPEC_PACK, PB_CALL_SCOPE_SPEC_UNPACK,
     PB_CALL_WIN_COMPAT_ORDER, PB_CALL_WIN_DATUM, PB_CALL_WIN_FRAME, PB_CALL_WIN_OPEN,
-    PB_CALL_WIN_ROLLING_FRAME, PB_CALL_WIN_STEP, PB_CALL_WINDOW_ALLOC, PBO_EXPR_EXTRACT, PBO_LIST,
-    PBO_RANGE_WIN_PG, PBO_SIFT_PLAN_CALL, PBQ_CATALOG_OIDS, PBQ_CONST_INFO, PBQ_LIMIT_VAL,
-    PBQ_MISC_NODE_INFO, PBQ_NODE_SET_PTR, PBQ_OP_FUNC_INFO, PBQ_PLANNER_INFO, PBQ_PLANNER_RT,
-    PBQ_REL_INFO, PBQ_REL_LISTS, PBQ_RESTRICT_INFO, PBQ_RTE_INFO, PBQ_VAR_INFO, SiftPbLeafArgs,
-    TAG_QUERY, TAG_RTE, list_len, list_nth, list_nth_int, list_nth_oid, node_tag, pb_op, pb_q,
-    pg_cat_oid, pg_cat_str, pg_equal, pg_expr_walk, pg_lappend, pg_query_walk,
+    PB_CALL_WIN_ROLLING_FRAME, PB_CALL_WIN_STEP, PB_CALL_WINDOW_ALLOC, PB_TAG_QUERY as TAG_QUERY,
+    PB_TAG_RTE as TAG_RTE, PBO_EXPR_EXTRACT, PBO_LIST, PBO_RANGE_WIN_PG, PBO_SIFT_PLAN_CALL,
+    PBQ_CATALOG_OIDS, PBQ_CONST_INFO, PBQ_LIMIT_VAL, PBQ_MISC_NODE_INFO, PBQ_NODE_SET_PTR,
+    PBQ_OP_FUNC_INFO, PBQ_PLANNER_INFO, PBQ_PLANNER_RT, PBQ_REL_INFO, PBQ_REL_LISTS,
+    PBQ_RESTRICT_INFO, PBQ_RTE_INFO, PBQ_VAR_INFO, SiftPbLeafArgs, list_len, list_nth,
+    list_nth_int, list_nth_oid, node_tag, pb_op, pb_q, pg_cat_oid, pg_cat_str, pg_equal,
+    pg_expr_walk, pg_lappend, pg_query_walk,
 };
 use crate::plan::consts::{TAG_CONST, TAG_OPEXPR, TAG_WINDOWFUNC};
 
 use crate::plan::consts::{
-    PG_CATALOG_NAMESPACE, QTW_EXAMINE_RTES_BEFORE, RELKIND_PARTITIONED_TABLE, RTE_RELATION,
+    PG_CATALOG_NAMESPACE, QTW_EXAMINE_RTES_BEFORE, RELKIND_PARTITIONED_TABLE,
+    RTE_RELATION_WORD as RTE_RELATION,
 };
 const USECS_PER_DAY_F: f64 = 86_400_000_000.0;
 const FRAMEOPTION_ROWS: i32 = 0x00004;
-const RELKIND_RELATION: u64 = b'r' as u64;
+use crate::plan::consts::RELKIND_RELATION_WORD as RELKIND_RELATION;
 
 // ============================================================================
 // 1. Range-Join Period Windows
@@ -690,18 +692,18 @@ fn win_datum_rs(s_p: *const c_void, f: i32, v_p: *const c_void) -> Result<u64, S
     let fu = f as usize;
     let fs = unsafe { &*s.win.funcs.add(fu) };
     let v = unsafe { *v_p.cast::<CSiftWinVal>() };
-    const SWIN_LAG: u32 = 3;
-    const SWIN_LEAD: u32 = 4;
-    const SWIN_FIRST_VALUE: u32 = 5;
-    const SWIN_LAST_VALUE: u32 = 6;
-    const SWIN_NTH_VALUE: u32 = 7;
-    const SWIN_NTILE: u32 = 8;
-    const SWIN_PERCENT_RANK: u32 = 9;
-    const SWIN_CUME_DIST: u32 = 10;
-    const SWIN_SUM: u32 = 13;
-    const SWIN_AVG: u32 = 14;
-    const SWIN_MIN: u32 = 15;
-    const SWIN_MAX: u32 = 16;
+    use sift_pg_agg_exec::consts::SWIN_AVG;
+    use sift_pg_agg_exec::consts::SWIN_FIRST_VALUE;
+    use sift_pg_agg_exec::consts::SWIN_LAG;
+    use sift_pg_agg_exec::consts::SWIN_LEAD;
+    use sift_pg_agg_exec::consts::SWIN_MAX;
+    use sift_pg_agg_exec::consts::SWIN_MIN;
+    use sift_pg_agg_exec::consts::SWIN_SUM;
+    use sift_pg_agg_exec::win::stream_abi::SWIN_CUME_DIST;
+    use sift_pg_agg_exec::win::stream_abi::SWIN_LAST_VALUE;
+    use sift_pg_agg_exec::win::stream_abi::SWIN_NTH_VALUE;
+    use sift_pg_agg_exec::win::stream_abi::SWIN_NTILE;
+    use sift_pg_agg_exec::win::stream_abi::SWIN_PERCENT_RANK;
 
     match fs.kind {
         SWIN_NTILE => Ok((v.as_i64() as i32) as u32 as u64),

@@ -19,7 +19,7 @@ use crate::hooks::{
     sift_like_fold_ascii, sift_like_has_high, sift_like_needle_borrow, sift_like_parse,
 };
 use crate::hooks::{sift_vexpr_compile, sift_vexpr_value_type};
-use crate::plan::expr::vexpr_ext_exec::CSiftVexprPat;
+use crate::plan::expr::vector_runtime::CSiftVexprPat;
 use sift_pg_agg_abi::core_filter_eval::{CSiftInSet, CSiftPredValue};
 use sift_pg_agg_abi::core_vexpr::{CSiftVexprNode, CSiftVexprProg};
 use sift_pg_agg_abi::externs::sift_tgv_vx_op;
@@ -34,23 +34,23 @@ use sift_pg_core::shred::SiftLikeNeedle;
 use super::conv::ConvCtx;
 use super::{PG_JSONBOID, PG_TEXTOID, PG_VARCHAROID, cstr_opt, sift_vexpr_const_set};
 
-const PG_INT4OID: u32 = 23;
+use sift_abi::pg::INT4OID as PG_INT4OID;
 const PG_UNKNOWNOID: u32 = 705;
 
 use crate::plan::consts::SVX_CONST;
 use crate::plan::consts::SVX_NULL;
-const SVX_STR_UNARY: u32 = 24;
-const SVX_STR_SUBSTR: u32 = 25;
-const SVX_STR_CONCAT: u32 = 26;
-const SVX_JSONB_TEXT: u32 = 27;
-const SVX_STR_MATCH: u32 = 28;
+use sift_pg_agg_exec::vexpr::types::SVX_JSONB_TEXT;
+use sift_pg_agg_exec::vexpr::types::SVX_STR_CONCAT;
+use sift_pg_agg_exec::vexpr::types::SVX_STR_MATCH;
+use sift_pg_agg_exec::vexpr::types::SVX_STR_SUBSTR;
+use sift_pg_agg_exec::vexpr::types::SVX_STR_UNARY;
 
 use crate::plan::consts::VOP_FLAG_NEGATE;
 const VOP_FLAG_ICASE: u16 = 128;
 const VOP_FLAG_REGEX: u16 = 256;
 
 use crate::plan::consts::SIFT_LIKE_OTHER;
-const SPK_NUM: u32 = 3;
+use sift_agg_vexpr::vexpr_plan::SPK_NUM;
 const SIFT_VEXPR_MAX_IN_ELEMS: i64 = 4096;
 use crate::abi::consts::MAX_ALLOC_SIZE;
 

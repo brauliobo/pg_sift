@@ -9,14 +9,14 @@ use sift_abi::pg::{
 };
 
 // `SiftPredOp` discriminants (`src/agg/filter/eval.h`).
-use crate::abi::consts::SPO_NE;
-use crate::plan::consts::SPO_EQ;
-const SPO_LT: u32 = 2;
-const SPO_LE: u32 = 3;
 use crate::abi::consts::SPO_GT;
-const SPO_GE: u32 = 5;
 use crate::abi::consts::SPO_IN;
+use crate::abi::consts::SPO_NE;
 use crate::abi::consts::SPO_NOT_NULL;
+use crate::plan::consts::SPO_EQ;
+use sift_pg_f2_storage::consts::SPO_GE;
+use sift_pg_f2_storage::consts::SPO_LE;
+use sift_pg_f2_storage::consts::SPO_LT;
 
 // `SiftPredKind` discriminants (`src/agg/filter/eval.h`).
 use crate::abi::consts::SPK_F64;
@@ -24,11 +24,11 @@ use crate::abi::consts::SPK_INT;
 use crate::abi::consts::SPK_STR;
 
 // PostgreSQL btree strategy numbers (`access/stratnum.h`).
-const BT_LESS: c_int = 1;
-const BT_LESS_EQUAL: c_int = 2;
-const BT_EQUAL: c_int = 3;
-const BT_GREATER_EQUAL: c_int = 4;
-const BT_GREATER: c_int = 5;
+use sift_scope_plan::window_core::BT_EQUAL;
+use sift_scope_plan::window_core::BT_GREATER;
+use sift_scope_plan::window_core::BT_GREATER_EQUAL;
+use sift_scope_plan::window_core::BT_LESS;
+use sift_scope_plan::window_core::BT_LESS_EQUAL;
 
 // `NumPlace` discriminants.
 const NUM_AT: u32 = 0;

@@ -81,6 +81,7 @@ struct CQuarShm {
 const _: () = assert!(core::mem::size_of::<CQuarShm>() == 275_248);
 
 #[repr(C)]
+#[derive(Debug)]
 pub struct CFlagMemo {
     pub index: u32,
     _pad: u32,
@@ -89,6 +90,7 @@ pub struct CFlagMemo {
 }
 
 #[repr(C)]
+#[derive(Debug)]
 pub struct CFlagForget {
     pub cb: PgMemCtxCallback,
     pub index: u32,
@@ -183,7 +185,7 @@ unsafe extern "C" {
 }
 
 #[inline]
-pub unsafe fn IsParallelWorker() -> bool {
+pub unsafe fn is_parallel_worker() -> bool {
     unsafe { ParallelWorkerNumber >= 0 }
 }
 
@@ -357,8 +359,7 @@ pub unsafe extern "C" fn sift_qset_add(loc: *const RelFileLocator) {
 
 /* ---- Quarantine host helpers & public APIs (replaces core_quarantine_pg.c) ---- */
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_quar_entries() -> c_int {
+pub unsafe fn sift_quar_entries() -> c_int {
     unsafe { core_limits()[2] as c_int }
 }
 
@@ -461,13 +462,12 @@ pub unsafe fn quar_host_env(
     unsafe {
         *in_recovery_out = RecoveryInProgress();
         *under_pm_out = IsUnderPostmaster;
-        *is_par_out = IsParallelWorker();
+        *is_par_out = is_parallel_worker();
         *now_us_out = GetCurrentTimestamp();
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_quar_is_sift_index(rel: *mut c_void) -> bool {
+pub unsafe fn sift_quar_is_sift_index(rel: *mut c_void) -> bool {
     let r = unsafe { rel_fields(rel) };
     if r.i32s[0] != i32::from(b'i') {
         return false;

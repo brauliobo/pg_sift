@@ -19,7 +19,7 @@ use crate::pg::externs::sift_host_pg_mcxt_create_small;
 use sift_pg_agg_abi::core_vexpr::{CSiftVexprNode, SIFT_VEXPR_MAX_ARGS};
 use sift_pg_agg_abi::externs::sift_r3_mcxt_delete;
 
-use super::conv_ext::{CSiftAggVexprFull, finish_vexpr_out, host_alloc_in, str_const_datum};
+use super::string_lowering::{CSiftAggVexprFull, finish_vexpr_out, host_alloc_in, str_const_datum};
 use super::{
     CSiftAggInCol, CSiftAggInMask, CSiftAggInput, CVxArgs, PG_BOOLOID, PG_JSONBOID, PG_NUMERICOID,
     PG_TEXTOID, PG_VARCHAROID, SIFT_AGG_MAX_MASKS, VXO_CASE_WHEN_NTH, VXO_INPUT_HOLDS, VXO_INSPECT,
@@ -27,18 +27,18 @@ use super::{
     VXO_TEXT_CONST, cstr_opt, input_add_inner, vx_op,
 };
 
-const SVX_COL: u32 = 0;
 use crate::plan::consts::SVX_CONST;
 use crate::plan::consts::SVX_NULL;
-const SVX_AND: u32 = 13;
-const SVX_OR: u32 = 14;
-const SVX_NOT: u32 = 15;
-const SVX_IS_NULL: u32 = 16;
-const SVX_IS_NOT_NULL: u32 = 17;
-const SVX_MASK_IN: u32 = 18;
-const SVX_BOOL_CONST: u32 = 19;
-const SVX_COALESCE: u32 = 20;
-const SVX_CASE: u32 = 21;
+use sift_pg_agg_exec::consts::SVX_AND;
+use sift_pg_agg_exec::consts::SVX_BOOL_CONST;
+use sift_pg_agg_exec::consts::SVX_CASE;
+use sift_pg_agg_exec::consts::SVX_COALESCE;
+use sift_pg_agg_exec::consts::SVX_COL;
+use sift_pg_agg_exec::consts::SVX_IS_NOT_NULL;
+use sift_pg_agg_exec::consts::SVX_IS_NULL;
+use sift_pg_agg_exec::consts::SVX_MASK_IN;
+use sift_pg_agg_exec::consts::SVX_NOT;
+use sift_pg_agg_exec::consts::SVX_OR;
 
 const VX_TAG_RESTRICTINFO: c_int = 1;
 const VX_TAG_VAR: c_int = 2;
@@ -55,6 +55,7 @@ const VX_TAG_NULLTEST: c_int = 12;
 const VX_TAG_CASE: c_int = 13;
 const VX_TAG_COALESCE: c_int = 14;
 
+#[derive(Debug)]
 pub struct ConvCtx {
     pub cxt: *mut HostMemCtx,
     pub keep: *mut HostMemCtx,
