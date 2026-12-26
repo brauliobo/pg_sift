@@ -491,6 +491,12 @@ impl ScratchMcxtGuard {
         host_try(|eb| unsafe { sift_mf_pg_mcxt_enter_try(name.as_ptr(), &mut old, &mut cx, eb) })?;
         Ok(Self { old, cx })
     }
+    /// A scratch context the caller stays out of, for leaves that open in `cx`, copy out, then reset it.
+    pub fn aside(name: &core::ffi::CStr) -> Result<Self, SiftError> {
+        let scratch = Self::enter(name)?;
+        unsafe { super::mf_io::sift_mf_pg_mcxt_switch(scratch.old) };
+        Ok(scratch)
+    }
     pub fn reset(&self) {
         unsafe { sift_mf_pg_mcxt_reset(self.cx) };
     }

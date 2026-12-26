@@ -708,9 +708,7 @@ fn walk_owners(run: &mut WalkRun<'_>) -> Result<bool, SiftError> {
 
 pub(crate) unsafe fn walk_blocks_inner(walk: &mut CSiftF2BlockWalk) -> Result<bool, SiftError> {
     walk.cx = unsafe { sift_r3_current_mcxt() };
-    let open_guard = ScratchMcxtGuard::enter(c"sift f2 block walk part")?;
-    // Restore caller context as active; `open_cx` is switched to inside leaf helpers only.
-    unsafe { super::mf_io::sift_mf_pg_mcxt_switch(open_guard.old) };
+    let open_guard = ScratchMcxtGuard::aside(c"sift f2 block walk part")?;
     walk.open_cx = open_guard.cx;
     walk.why = ptr::null();
     walk.pool_seen = 0;

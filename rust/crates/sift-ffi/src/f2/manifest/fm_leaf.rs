@@ -15,13 +15,13 @@ use sift_f2_manifest::wire::{SiftColDeltaAnchor, SiftPartDesc, SiftPartitionEntr
 use sift_f2_wire::page::SiftPageType;
 
 use crate::f2::manifest::core_f2_leaf::*;
-use crate::f2::manifest::core_f2_wrap_mf::{sift_mf_pg_mcxt_enter_try, sift_mf_pg_mcxt_leave};
 use crate::f2::manifest::core_f2_wrap_pg::{sift_f2_pg_col_meta_read_try, sift_f2_pg_rel_locator};
 use crate::f2::manifest::fsm_rt_release::sift_fsm_release_unpublished_quiet;
 use crate::f2::manifest::fsm_rt_sweep::sift_fsm_note_orphans;
 use crate::f2::manifest::mf_rt_aux::read_parts_vec;
 use crate::f2::manifest::mf_rt_read::find_key_ver_inner;
 use crate::f2::manifest::mf_rt_tail::part_tail_read_chain_inner;
+use crate::f2::manifest::mf_state::ScratchMcxtGuard;
 use crate::f2::manifest::rt_bulk::{
     CSiftChainReadSpec, CSiftChainSpec, chain_read_inner, chain_write_inner,
 };
@@ -854,19 +854,11 @@ pub(crate) unsafe fn sift_r3_fsm_release_part_quiet(
     unsafe {
         sift_r3_hold_interrupts();
         let mut eb = SiftErrBuf::default();
-        let mut old: *mut HostMemCtx = ptr::null_mut();
-        let mut cx: *mut HostMemCtx = ptr::null_mut();
         let mut ok = false;
-        if sift_mf_pg_mcxt_enter_try(
-            c"sift release part quiet".as_ptr(),
-            &mut old,
-            &mut cx,
-            &mut eb,
-        ) == SiftStatus::Ok
-        {
+        if let Ok(scratch) = ScratchMcxtGuard::aside(c"sift release part quiet") {
             let mut a = SiftCoreF2PgArgs::default();
             a.p[0] = rel;
-            a.p[1] = cx.cast();
+            a.p[1] = scratch.cx.cast();
             a.n[0] = 0;
             a.n[1] = header_blk;
             a.n[2] = part_id;
@@ -882,7 +874,6 @@ pub(crate) unsafe fn sift_r3_fsm_release_part_quiet(
                     pfree(blocks.cast());
                 }
             }
-            sift_mf_pg_mcxt_leave(old, cx);
         }
         if !ok {
             sift_fsm_note_orphans(sift_f2_pg_rel_locator(rel));

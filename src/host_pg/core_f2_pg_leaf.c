@@ -120,6 +120,7 @@ static void scope_cow_dead_visit(Relation rel, uint64 id pg_attribute_unused(), 
 static void copy_extents_out(MemoryContext old, MemoryContext open_cx, const SiftExtent *src, int n, void **out_p, int64 *out_n, bool rel_os)
 {
 	uint64		smem;
+	Assert(old != open_cx);	/* the copy must outlive the reset below */
 	MemoryContextSwitchTo(old);
 	if (n > 0 && src != NULL)
 	{
