@@ -30,7 +30,7 @@ core/varint.h	loop	sift_get_varint_upto sift_put_varint sift_varint_len
 core/xlog.h	loop	sift_page_write_violation sift_xlog_finish sift_xlog_register sift_xlog_release
 host_pg/agg_plan_pg_a.c	allocate*2	ap_make_or_copy
 host_pg/agg_plan_pg_a.c	allocate*8	ap_mem_op
-host_pg/agg_plan_pg_a.c	loop	ap_bms_mut ap_list_mut ap_q_pg_helpers ap_tag_index
+host_pg/agg_plan_pg_a.c	loop	ap_bms_mut ap_list_mut ap_q_pg_helpers
 host_pg/agg_plan_pg_a.c	loop*3	sift_ap_query
 host_pg/agg_plan_pg_b.c	allocate loop*3	ap_b_stats_datum
 host_pg/agg_plan_pg_b.c	loop	ap_scan_constraint ap_stat_nan

@@ -161,7 +161,7 @@ pub(crate) unsafe fn am_set_new_filelocator_try(
         let sloc = crate::table::pg_leaf::rel_locator(rel);
         unsafe { sift_shm_manifest_invalidate(&sloc) };
         unsafe { sift_xact_track_file(nl.cast()) };
-        if pers != RELPERSISTENCE_TEMP as i8 {
+        if pers != RELPERSISTENCE_TEMP as c_char {
             let mut init_io = CSiftF2PgIo {
                 cp0: nl,
                 a: pers as u8 as u32,

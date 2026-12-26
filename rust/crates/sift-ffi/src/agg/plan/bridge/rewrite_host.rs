@@ -193,24 +193,7 @@ pub(crate) use crate::agg::plan::host::rewrite::node_get;
 pub(crate) use crate::agg::plan::host::rewrite::node_set::node_set;
 pub(crate) use crate::agg::plan::host::rewrite::throwing::pg_try;
 
-#[inline]
-pub fn try_fn(sig: u32, fn_ptr: *mut c_void, args: &[u64]) -> Result<[u64; 4], SiftError> {
-    let mut out = [0u64; 4];
-    host_try(|eb| {
-        // SAFETY: `sift_ap_try_fn` runs inside `SIFT_HOST_TRY`.
-        unsafe {
-            sift_ap_try_fn(
-                sig,
-                fn_ptr,
-                args.as_ptr(),
-                args.len() as c_int,
-                out.as_mut_ptr(),
-                eb,
-            )
-        }
-    })?;
-    Ok(out)
-}
+pub use crate::agg::plan::host::client::try_fn;
 
 #[inline]
 pub fn cte_pg(op: u32, a: u64, b: u64, c: i32) -> Result<[u64; 4], SiftError> {

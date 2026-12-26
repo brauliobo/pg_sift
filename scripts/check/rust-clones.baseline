@@ -2,7 +2,7 @@
 rust/crates/sift-ffi/src/agg/plan/bridge/pg_ops.rs	11
 rust/crates/sift-ffi/src/agg/plan/cte/tree.rs	11
 rust/crates/sift-ffi/src/agg/plan/group/genkeys.rs	11
-rust/crates/sift-ffi/src/agg/plan/host/cte_leaf.rs	144
+rust/crates/sift-ffi/src/agg/plan/host/cte_leaf.rs	143
 rust/crates/sift-ffi/src/agg/plan/host/exec/bridge/mod.rs	111
 rust/crates/sift-ffi/src/agg/plan/host/exec/bridge/tail.rs	124
 rust/crates/sift-ffi/src/agg/plan/host/exec/hybrid/mod.rs	15
@@ -31,9 +31,9 @@ rust/crates/sift-ffi/src/agg/plan/host/unnest/plan_exec.rs	208
 rust/crates/sift-ffi/src/agg/plan/node/misc.rs	11
 rust/crates/sift-ffi/src/agg/plan/order/first_exec.rs	14
 rust/crates/sift-ffi/src/agg/plan/order/first_path.rs	10
-rust/crates/sift-ffi/src/agg/plan/pb/backend/core_ops/mod.rs	128
+rust/crates/sift-ffi/src/agg/plan/pb/backend/core_ops/mod.rs	100
 rust/crates/sift-ffi/src/agg/plan/pb/backend/core_ops/tail.rs	197
-rust/crates/sift-ffi/src/agg/plan/pb/backend/core_ops/tail2.rs	128
+rust/crates/sift-ffi/src/agg/plan/pb/backend/core_ops/tail2.rs	125
 rust/crates/sift-ffi/src/agg/plan/pb/backend/cte_gsets/cte_b.rs	66
 rust/crates/sift-ffi/src/agg/plan/pb/backend/cte_gsets/gsets.rs	137
 rust/crates/sift-ffi/src/agg/plan/pb/backend/cte_gsets/mod.rs	30
@@ -67,11 +67,10 @@ rust/crates/sift-ffi/src/agg/plan/scope/pg/cat/tail.rs	172
 rust/crates/sift-ffi/src/agg/plan/scope/pg/cat_walk.rs	38
 rust/crates/sift-ffi/src/agg/plan/scope/pg/exec.rs	41
 rust/crates/sift-ffi/src/agg/plan/scope/pg/mod.rs	96
-rust/crates/sift-ffi/src/agg/plan/scope/pg/nodes.rs	234
+rust/crates/sift-ffi/src/agg/plan/scope/pg/nodes.rs	220
 rust/crates/sift-ffi/src/agg/plan/star/host/mod.rs	102
 rust/crates/sift-ffi/src/agg/plan/unnest/elements.rs	11
 rust/crates/sift-ffi/src/agg/plan/unnest/exists/lookup.rs	11
-rust/crates/sift-ffi/src/col/scope/host_b2.rs	12
 rust/crates/sift-ffi/src/f1/amscan/pg_cost_paths.rs	22
 rust/crates/sift-ffi/src/f1/amscan/pg_ops.rs	20
 rust/crates/sift-ffi/src/f1/amscan/pg_ord_hooks.rs	25

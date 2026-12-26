@@ -32,6 +32,7 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 | arguments of a call, and arms of a CASE, in a compiled expression | `255 arguments` | the expression is not compiled: normal plan | — | `agg/vexpr/vexpr.h` `SIFT_VEXPR_MAX_ARGS` |
 | distinct FILTER clauses of the aggregates of one scan, evaluated once per batch | `64 filters` | normal plan | — | `agg/filter/pivot.h` `SIFT_PIVOT_MAX_FILTERS` |
 | rows in one in-memory block sort run, also bounded by the sort budget | `4,294,967,295 rows` | write the run and start another | `work_mem` | `host_pg/agg_exec_pg_d.c` |
+| memory for ordering the groups of a scan, at most work_mem | `268,435,455 (~256 MiB) bytes` | merge sorted runs on temporary storage | `work_mem` | `rust/crates/sift-ffi/src/agg/plan/group/order.rs` |
 | count(DISTINCT), sum(DISTINCT) and avg(DISTINCT) aggregates of one scan a parallel plan runs | `65,535 aggregates` | the scan runs without parallel workers | — | `agg/par/par.h` `SIFT_PAR_MAX_DIST` |
 | GROUP BY keys of a scan that a parallel plan groups | `32 keys` | the scan runs without parallel workers | — | `agg/par/group.h` `SIFT_PAR_GROUP_MAX_KEYS` |
 | 64-bit accumulator words after the row count, for the aggregates of one grouped scan on compute threads | `64 words` | the scan runs without parallel workers | — | `agg/par/group.h` `SIFT_PAR_GROUP_MAX_SUM` |
@@ -194,7 +195,6 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 | share of hash memory for grouped distinct counts at the default settings | `4,194,304 (4 MiB) bytes` | larger sets spill | `work_mem` | `rust/crates/sift-ffi/src/r3_aex_ffi/group_dist_tiered.rs` |
 | background maintenance workers the scheduler runs at one time | `256 workers` | a larger sift.max_maint_workers runs this many | `sift.max_maint_workers` | `core/maint/sched.h` `SIFT_MAINT_MAX_WORKERS` |
 | completed manual and background maintenance runs kept in the shared-memory audit ring (sift.maint_history) | `256 runs` | the oldest run is overwritten | — | `core/maint/history.h` `SIFT_MAINT_HISTORY_SLOTS` |
-| memory for ordering the groups of a scan, at most work_mem | `268,435,455 (~256 MiB) bytes` | merge sorted runs on temporary storage | `work_mem` | `rust/crates/sift-ffi/src/agg/plan/group/order.rs` |
 | retired extents per manifest release batch | `508 extents` | stage detached queue pages before publication | — | `core/f2/fsm/fsm.h` `SIFT_FSM_PAGE_CAP` |
 | slabs of the free-space map root | `198 slabs` | further slabs go in the chain | — | `core/f2/fsm/fsm.h` `SIFT_FSM_ROOT_SLABS` |
 | slabs of each free-space map chain page | `203 slabs` | a further slab needs a chain page | — | `core/f2/fsm/fsm.h` `SIFT_FSM_CHAIN_SLABS` |

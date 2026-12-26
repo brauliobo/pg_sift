@@ -74,7 +74,7 @@ unsafe extern "C" {
 
 /// Calls a C function pointer safely inside `sift_ap_try_fn`'s `SIFT_HOST_TRY`.
 #[inline]
-pub(crate) fn try_fn(sig: u32, fn_ptr: *mut c_void, args: &[u64]) -> Result<[u64; 4], SiftError> {
+pub fn try_fn(sig: u32, fn_ptr: *mut c_void, args: &[u64]) -> Result<[u64; 4], SiftError> {
     let mut out = [0u64; 4];
     host_try(|eb| {
         // SAFETY: `sift_ap_try_fn` wraps the call in `SIFT_HOST_TRY`.
