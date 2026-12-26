@@ -13,9 +13,8 @@ pub mod nodes;
 pub mod throwing;
 
 use core::ffi::c_void;
-use core::ptr;
 
-use crate::plan::host::client::{SiftApArgs, ap_q, bms_q, fd_addr, fd_batch, fd_get, node_tags};
+use crate::plan::host::client::{SiftApArgs, ap_q, fd_addr, fd_batch, fd_get, node_tags, read};
 use crate::plan::host::fields::*;
 
 use crate::plan::host::rewrite::nodes::{get_planner_path, get_query_rte};
@@ -44,18 +43,13 @@ pub fn pl_sc(st: u64) -> u64 {
     }
 }
 
+#[inline]
 pub fn pl_tag_code(n: *const c_void) -> u64 {
-    if n.is_null() {
-        return 0;
-    }
     let (_, ast, plan, path, _) = node_tags(n, false);
     match ast {
-        1 => 1,   // Query
-        23 => 2,  // RangeTblEntry
-        2 => 3,   // RangeTblRef
-        3 => 4,   // FromExpr
-        4 => 5,   // JoinExpr
-        5 => 6,   // SetOperationStmt
+        0 | 1 => u64::from(ast),
+        23 => 2, // RangeTblEntry
+        2..=5 => u64::from(ast) + 1,
         25 => 7,  // CommonTableExpr
         19 => 8,  // TargetEntry
         62 => 9,  // SortGroupClause
@@ -146,78 +140,43 @@ pub fn node_get(op: u32, a: u64, b: u64) -> [u64; 4] {
     match op {
         0 => [pl_tag_code(p), 0, 0, 0],
         1 | 2 => get_query_rte(op, p, b),
-        11 => {
+        11 if b == 1 => [
+            read::var_typmod(a),
+            read::var_nulling(a),
+            read::var_nosyn(a),
+            read::var_location(a),
+        ],
+        11 => [
+            read::var_no(a),
+            read::var_attno(a),
+            read::var_levelsup(a) | (read::var_type(a) << 32),
+            read::var_collid(a) | (u64::from(read::var_nulling(a) != 0) << 32),
+        ],
+        13 => [
+            read::const_type(a),
+            read::const_typmod(a),
+            read::const_collid(a)
+                | (read::const_isnull(a) << 32)
+                | (read::const_byval(a) << 33)
+                | ((read::const_len(a) & 0xffff) << 40),
+            read::const_value(a),
+        ],
+        14 => [
+            read::op_no(a),
+            read::op_funcid(a),
+            read::op_resulttype(a) | (read::op_inputcollid(a) << 32),
             if b == 1 {
-                fd_batch(
-                    p,
-                    [
-                        FD_VAR_VARTYPMOD,
-                        FD_VAR_VARNULLINGRELS,
-                        FD_VAR_VARNOSYN,
-                        FD_VAR_LOCATION,
-                    ],
-                )
+                read::op_retset(a)
             } else {
-                let [vno, att, lvl, ty, co, nr] = fd_batch(
-                    p,
-                    [
-                        FD_VAR_VARNO,
-                        FD_VAR_VARATTNO,
-                        FD_VAR_VARLEVELSUP,
-                        FD_VAR_VARTYPE,
-                        FD_VAR_VARCOLLID,
-                        FD_VAR_VARNULLINGRELS,
-                    ],
-                );
-                let non_empty = u64::from(bms_q(0, u2p(nr), ptr::null(), 0) == 0);
-                [vno, att, lvl | (ty << 32), co | (non_empty << 32)]
-            }
-        }
-        13 => {
-            let [ty, tm, co, nl, bv, len, val] = fd_batch(
-                p,
-                [
-                    FD_CONST_CONSTTYPE,
-                    FD_CONST_CONSTTYPMOD,
-                    FD_CONST_CONSTCOLLID,
-                    FD_CONST_CONSTISNULL,
-                    FD_CONST_CONSTBYVAL,
-                    FD_CONST_CONSTLEN,
-                    FD_CONST_CONSTVALUE,
-                ],
-            );
-            [
-                ty,
-                tm,
-                co | (u64::from(nl != 0) << 32)
-                    | (u64::from(bv != 0) << 33)
-                    | ((len & 0xFFFF) << 40),
-                val,
-            ]
-        }
-        14 => {
-            let [on, fnid, rt, ic, rs, args] = fd_batch(
-                p,
-                [
-                    FD_OPEXPR_OPNO,
-                    FD_OPEXPR_OPFUNCID,
-                    FD_OPEXPR_OPRESULTTYPE,
-                    FD_OPEXPR_INPUTCOLLID,
-                    FD_OPEXPR_OPRETSET,
-                    FD_OPEXPR_ARGS,
-                ],
-            );
-            [on, fnid, rt | (ic << 32), if b == 1 { rs } else { args }]
-        }
-        15 => fd_batch(
-            p,
-            [
-                FD_FUNCEXPR_FUNCID,
-                FD_FUNCEXPR_FUNCRESULTTYPE,
-                FD_FUNCEXPR_INPUTCOLLID,
-                FD_FUNCEXPR_ARGS,
-            ],
-        ),
+                read::op_args(a)
+            },
+        ],
+        15 => [
+            read::func_id(a),
+            read::func_resulttype(a),
+            read::func_inputcollid(a),
+            read::func_args(a),
+        ],
         16 => {
             let [bop, args] = fd_batch(p, [FD_BOOLEXPR_BOOLOP, FD_BOOLEXPR_ARGS]);
             [
@@ -290,20 +249,12 @@ pub fn node_get(op: u32, a: u64, b: u64) -> [u64; 4] {
                 );
                 [da, loc, ano & 0xFFFF_FFFF, 0]
             }
-            _ => {
-                let [fnid, ty, co, ic, args, flt] = fd_batch(
-                    p,
-                    [
-                        FD_AGGREF_AGGFNOID,
-                        FD_AGGREF_AGGTYPE,
-                        FD_AGGREF_AGGCOLLID,
-                        FD_AGGREF_INPUTCOLLID,
-                        FD_AGGREF_ARGS,
-                        FD_AGGREF_AGGFILTER,
-                    ],
-                );
-                [fnid | (ty << 32), co | (ic << 32), args, flt]
-            }
+            _ => [
+                read::agg_fnoid(a) | (read::agg_type(a) << 32),
+                read::agg_collid(a) | (read::agg_inputcollid(a) << 32),
+                read::agg_args(a),
+                read::agg_filter(a),
+            ],
         },
         23 => {
             let [jt, rti, l, r, q] = fd_batch(
@@ -348,19 +299,12 @@ pub fn node_get(op: u32, a: u64, b: u64) -> [u64; 4] {
                 [u64::from(sop == 1) | (u64::from(all != 0) << 8), l, r, ct]
             }
         }
-        28 => {
-            let [ex, rn, sgr, rj, nm] = fd_batch(
-                p,
-                [
-                    FD_TARGETENTRY_EXPR,
-                    FD_TARGETENTRY_RESNO,
-                    FD_TARGETENTRY_RESSORTGROUPREF,
-                    FD_TARGETENTRY_RESJUNK,
-                    FD_TARGETENTRY_RESNAME,
-                ],
-            );
-            [ex, rn, sgr | (u64::from(rj != 0) << 32), nm]
-        }
+        28 => [
+            read::tle_expr(a),
+            read::tle_resno(a),
+            read::tle_sortgroupref(a) | (read::tle_resjunk(a) << 32),
+            read::tle_resname(a),
+        ],
         29 => {
             let [rf, eq, so, nf, hb] = fd_batch(
                 p,
@@ -898,55 +842,36 @@ pub fn node_get(op: u32, a: u64, b: u64) -> [u64; 4] {
         },
         55 => {
             let mut ga = SiftApArgs::default();
+            ga.u[0] = match b {
+                0 | 1 => 0,
+                2 | 3 => 1,
+                4 => 5,
+                _ => 3,
+            };
+            ap_q(10, &mut ga);
             match b {
-                0 => {
-                    ap_q(10, &mut ga);
-                    [
-                        ga.d[0].to_bits(),
-                        ga.d[1].to_bits(),
-                        ga.i[0] as u64,
-                        ga.i[1] as u64,
-                    ]
-                }
-                1 => {
-                    ap_q(10, &mut ga);
-                    [
-                        u64::from((ga.u[0] & 1) != 0),
-                        u64::from((ga.u[0] & 2) != 0),
-                        ga.u[1],
-                        ga.p[0] as usize as u64,
-                    ]
-                }
-                2 => {
-                    ga.u[0] = 1;
-                    ap_q(10, &mut ga);
-                    [ga.u[0], ga.u[1], ga.u[2], ga.u[3]]
-                }
-                3 => {
-                    ga.u[0] = 1;
-                    ap_q(10, &mut ga);
-                    [ga.u[4], ga.u[5], ga.u[6], ga.u[7]]
-                }
-                4 => {
-                    ga.u[0] = 5;
-                    ap_q(10, &mut ga);
-                    [
-                        ga.p[0] as usize as u64,
-                        ga.p[1] as usize as u64,
-                        ga.p[2] as usize as u64,
-                        ga.p[3] as usize as u64,
-                    ]
-                }
-                5 => {
-                    ga.u[0] = 3;
-                    ap_q(10, &mut ga);
-                    [(ga.u[4] >> 16) & 1, (ga.u[4] >> 24) & 0xFF, 0, 0]
-                }
-                _ => {
-                    ga.u[0] = 3;
-                    ap_q(10, &mut ga);
-                    [ga.u[0], ga.u[1], ga.u[2], ga.u[3]]
-                }
+                0 => [
+                    ga.d[0].to_bits(),
+                    ga.d[1].to_bits(),
+                    ga.i[0] as u64,
+                    ga.i[1] as u64,
+                ],
+                1 => [
+                    u64::from((ga.u[0] & 1) != 0),
+                    u64::from((ga.u[0] & 2) != 0),
+                    ga.u[1],
+                    ga.p[0] as usize as u64,
+                ],
+                2 => [ga.u[0], ga.u[1], ga.u[2], ga.u[3]],
+                3 => [ga.u[4], ga.u[5], ga.u[6], ga.u[7]],
+                4 => [
+                    ga.p[0] as usize as u64,
+                    ga.p[1] as usize as u64,
+                    ga.p[2] as usize as u64,
+                    ga.p[3] as usize as u64,
+                ],
+                5 => [(ga.u[4] >> 16) & 1, (ga.u[4] >> 24) & 0xFF, 0, 0],
+                _ => [ga.u[0], ga.u[1], ga.u[2], ga.u[3]],
             }
         }
         56 => {

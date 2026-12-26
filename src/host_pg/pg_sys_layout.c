@@ -34,10 +34,12 @@ typedef struct SiftSlotShell {
 } SiftSlotShell;
 
 #if PG_VERSION_NUM >= 180000
+#define SIFT_RTE_GROUP RTE_GROUP
 typedef CompactAttribute SiftAttribute;
 #define COMPACT_ATTR_STRIDE sizeof(CompactAttribute)
 #define ATTRS_OFFSET offsetof(TupleDescData, compact_attrs)
 #else
+#define SIFT_RTE_GROUP (-1)
 typedef FormData_pg_attribute SiftAttribute;
 #define COMPACT_ATTR_STRIDE 0
 #define ATTRS_OFFSET offsetof(TupleDescData, attrs)

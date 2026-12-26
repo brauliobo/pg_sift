@@ -15,10 +15,6 @@ use sift_pg_sys as pg;
 pub use crate::abi::sift_types::SiftApArgs;
 use crate::guard::host_try;
 use crate::pg::externs::sift_ap_query;
-use crate::plan::cte::leaf::{
-    NK_AGGREF, NK_CONST, NK_FUNC, NK_LIST, NK_OP, NK_PARAM, NK_QUERY, NK_RTE, NK_TE, NK_VAR,
-};
-
 unsafe extern "C" {
     pub(crate) fn sift_ap_op(op: u32, a: *mut SiftApArgs, err: *mut SiftErrBuf) -> SiftStatus;
     pub fn sift_ap_try_fn(
@@ -100,6 +96,23 @@ pub(crate) mod read {
         (@value $value:expr, cast_unsigned) => { u64::from($value.cast_unsigned()) };
     }
     fields! {
+        var_nosyn => pg_var_nosyn;
+        const_typmod => pg_const_typmod;
+        const_collid => pg_const_collid;
+        const_byval => pg_const_byval;
+        const_len => pg_const_len;
+        op_funcid => pg_op_funcid;
+        op_resulttype => pg_op_resulttype;
+        op_inputcollid => pg_op_inputcollid;
+        op_retset => pg_op_retset;
+        func_resulttype => pg_func_resulttype;
+        func_inputcollid => pg_func_inputcollid;
+        agg_type => pg_agg_type;
+        agg_collid => pg_agg_collid;
+        agg_inputcollid => pg_agg_inputcollid;
+        agg_filter => pg_agg_filter;
+        tle_sortgroupref => pg_tle_sortgroupref;
+        tle_resname => pg_tle_resname;
         agg_args => pg_agg_args;
         agg_fnoid => pg_agg_fnoid;
         const_isnull => pg_const_isnull;
@@ -115,6 +128,13 @@ pub(crate) mod read {
         query_rtable => pg_query_rtable;
         query_target_list => pg_query_target_list;
         relopt_relid => pg_relopt_relid;
+        node_tag => pg_node_tag;
+        rte_ctename => pg_rte_ctename;
+        rte_ctelevelsup => pg_rte_ctelevelsup;
+        rte_joinaliasvars => pg_rte_joinaliasvars;
+        plan_targetlist => pg_plan_targetlist;
+        array_elements => pg_array_elements;
+        array_multidims => pg_array_multidims;
         rte_kind => pg_rte_kind;
         rte_relid => pg_rte_relid;
         tle_expr => pg_tle_expr;
@@ -135,131 +155,67 @@ pub(crate) mod read {
     }
 }
 
-/// Reads field `id` from C struct `p` via `ap_fds[]`.
 #[inline]
 pub fn fd_get(p: *const c_void, id: u16) -> u64 {
-    if p.is_null() {
-        return 0;
-    }
-    let mut a = SiftApArgs::default();
-    a.p[0] = p.cast_mut();
-    a.u[0] = u64::from(id);
-    ap_q(1, &mut a)
+    // SAFETY: planner field IDs describe the live host struct or a null handle.
+    unsafe { pg::pg_ap_field(id).read(p) }
 }
 
-/// Writes `val` to field `id` of C struct `p` via `ap_fds[]`.
 #[inline]
 pub fn fd_set(p: *mut c_void, id: u16, val: u64) {
-    if p.is_null() {
-        return;
-    }
-    let mut a = SiftApArgs::default();
-    a.p[0] = p;
-    a.u[0] = u64::from(id);
-    a.u[1] = val;
-    ap_q(2, &mut a);
+    // SAFETY: planner setters have exclusive access to this host field.
+    unsafe { pg::pg_ap_field(id).write(p, val) }
 }
 
-/// Returns the byte address of field `id` within C struct `p`.
 #[inline]
 pub fn fd_addr(p: *mut c_void, id: u16) -> *mut c_void {
-    if p.is_null() {
-        return ptr::null_mut();
-    }
-    let mut a = SiftApArgs::default();
-    a.p[0] = p;
-    a.u[0] = u64::from(id);
-    ap_q(3, &mut a) as usize as *mut c_void
+    pg::pg_ap_field(id).addr(p)
 }
 
-/// Reads up to 8 fields of C struct `p` in a single FFI call.
 #[inline]
 pub fn fd_batch<const N: usize>(p: *const c_void, ids: [u16; N]) -> [u64; N] {
-    let mut out = [0u64; N];
-    if p.is_null() || N == 0 {
-        return out;
-    }
-    let mut a = SiftApArgs::default();
-    a.p[0] = p.cast_mut();
-    a.i[0] = N as i64;
-    for k in 0..N.min(8) {
-        a.u[k] = u64::from(ids[k]);
-    }
-    ap_q(4, &mut a);
-    for k in 0..N.min(8) {
-        out[k] = a.u[k];
-    }
-    out
+    ids.map(|id| fd_get(p, id))
 }
 
-/// Writes up to 4 `(field_id, value)` pairs of C struct `p` in a single FFI call.
 #[inline]
 pub fn fd_set_batch<const N: usize>(p: *mut c_void, pairs: [(u16, u64); N]) {
-    if p.is_null() || N == 0 {
-        return;
+    for (id, value) in pairs {
+        fd_set(p, id, value);
     }
-    let mut a = SiftApArgs::default();
-    a.p[0] = p;
-    a.i[0] = N as i64;
-    for k in 0..N.min(4) {
-        a.u[2 * k] = u64::from(pairs[k].0);
-        a.u[2 * k + 1] = pairs[k].1;
-    }
-    ap_q(5, &mut a);
 }
 
-/// Raw C array element read/write helper.
 #[inline]
 pub fn arr_rw(base: *mut c_void, elem_sz: u64, idx: u64, wr: bool, val_or_sgn: u64) -> u64 {
+    let field = pg::ApField::element(elem_sz as u8, val_or_sgn != 0);
+    let p = base.wrapping_byte_add((elem_sz * idx) as usize);
     if base.is_null() {
         return 0;
     }
-    let mut a = SiftApArgs::default();
-    a.p[0] = base;
-    a.u[0] = elem_sz;
-    a.u[1] = idx;
-    a.u[2] = u64::from(wr);
-    a.u[3] = val_or_sgn;
-    ap_q(6, &mut a)
-}
-
-/// Returns `(raw_tag, ast_tag, plan_tag, path_tag)` for PG `Node *n`.
-#[inline]
-pub fn node_tags(n: *const c_void, strip_relabel: bool) -> (u32, u8, u8, u8, *mut c_void) {
-    if n.is_null() {
-        return (0, 0, 0, 0, ptr::null_mut());
+    // SAFETY: caller supplies a live array and the index and width of its element.
+    unsafe {
+        if wr {
+            field.write(p, val_or_sgn);
+            0
+        } else {
+            field.read(p)
+        }
     }
-    // SAFETY: n is a live PG node. These AST tags are disjoint from plan and path tags.
-    let tag = unsafe { pg::pg_node_tag(n.cast()) };
-    let layout = pg::pg_layout();
-    let kind = match tag {
-        t if t == layout.t_var => NK_VAR,
-        t if t == layout.t_const => NK_CONST,
-        t if t == layout.t_opexpr => NK_OP,
-        t if t == layout.t_funcexpr => NK_FUNC,
-        t if t == layout.t_targetentry => NK_TE,
-        t if t == layout.t_aggref => NK_AGGREF,
-        t if t == layout.t_query => NK_QUERY,
-        t if t == layout.t_rangetblentry => NK_RTE,
-        t if t == layout.t_param => NK_PARAM,
-        t if t == layout.t_list => NK_LIST,
-        _ => return other_node_tags(n, strip_relabel),
-    };
-    (tag as u32, kind, 0, 0, n.cast_mut())
 }
 
-fn other_node_tags(n: *const c_void, strip_relabel: bool) -> (u32, u8, u8, u8, *mut c_void) {
-    let mut a = SiftApArgs::default();
-    a.p[0] = n.cast_mut();
-    a.i[0] = i64::from(strip_relabel);
-    ap_q(7, &mut a);
-    (
-        a.u[0] as u32,
-        a.u[1] as u8,
-        a.u[2] as u8,
-        a.u[3] as u8,
-        a.p[1],
-    )
+#[inline]
+pub fn node_tags(mut n: *const c_void, strip_relabel: bool) -> (u32, u8, u8, u8, *mut c_void) {
+    while !n.is_null() {
+        // SAFETY: n is a live node, and only RelabelType has its argument followed.
+        unsafe {
+            let tag = pg::pg_node_tag(n.cast());
+            if !strip_relabel || tag != pg::pg_layout().t_relabeltype {
+                let [ast, plan, path] = pg::pg_ap_tags(tag);
+                return (tag as u32, ast, plan, path, n.cast_mut());
+            }
+            n = pg::pg_relabel_arg(n.cast()).cast();
+        }
+    }
+    (0, 0, 0, 0, ptr::null_mut())
 }
 
 /// Pure non-throwing `List` read (`sub`: 0=len, 1=nth, 2=nth_int, 3=nth_oid, 4=set_nth, 5=nth_addr, 6=mem_ptr, 7=mem_int, 8=mem_oid).
@@ -315,6 +271,9 @@ pub(crate) fn ptr_list_vec(l: *const c_void) -> Vec<u64> {
 /// Pure non-throwing `Bitmapset` read (`sub`: 0=empty, 1=num, 2=is_member, 3=next, 4=singleton, 5=get_singleton, 6=eq, 7=subset, 8=overlap, 9=membership).
 #[inline]
 pub fn bms_q(sub: u64, b0: *const c_void, b1: *const c_void, i0: i64) -> u64 {
+    if sub == 0 {
+        return u64::from(b0.is_null());
+    }
     let mut a = SiftApArgs::default();
     a.p[0] = b0.cast_mut();
     a.p[1] = b1.cast_mut();

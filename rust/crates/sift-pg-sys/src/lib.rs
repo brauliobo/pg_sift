@@ -107,3 +107,121 @@ pub unsafe fn pg_tupdesc_full_attr(
             .cast()
     }
 }
+
+#[repr(C)]
+#[derive(Debug, Clone, Copy)]
+pub struct ApField {
+    offset: u32,
+    size: u8,
+    signed: u8,
+}
+
+#[repr(C)]
+struct ApLayout {
+    fields: *const ApField,
+    nfields: usize,
+    tags: *const [u8; 3],
+    ntags: usize,
+    invalid: u8,
+}
+
+unsafe extern "C" {
+    static sift_ap_layout: ApLayout;
+}
+
+#[inline]
+pub fn pg_ap_field(id: u16) -> ApField {
+    let index = usize::from(id);
+    // SAFETY: the immutable host table and length come from the same C array.
+    unsafe {
+        if index < sift_ap_layout.nfields {
+            *sift_ap_layout.fields.add(index)
+        } else {
+            ApField::element(0, false)
+        }
+    }
+}
+
+#[inline]
+pub fn pg_ap_tags(tag: i32) -> [u8; 3] {
+    let index = tag as usize;
+    // SAFETY: the host supplies one three-byte entry per tag up to ntags.
+    unsafe {
+        let [ast, plan, path] = if index < sift_ap_layout.ntags {
+            *sift_ap_layout.tags.add(index)
+        } else {
+            [0; 3]
+        };
+        [
+            if ast == 0 {
+                sift_ap_layout.invalid
+            } else {
+                ast
+            },
+            plan,
+            path,
+        ]
+    }
+}
+
+impl ApField {
+    #[inline]
+    pub fn element(size: u8, signed: bool) -> Self {
+        Self {
+            offset: 0,
+            size,
+            signed: u8::from(signed),
+        }
+    }
+
+    #[inline]
+    pub fn addr(self, base: *mut c_void) -> *mut c_void {
+        if base.is_null() {
+            base
+        } else {
+            base.wrapping_byte_add(self.offset as usize)
+        }
+    }
+
+    /// # Safety
+    /// A non-null base must have initialized storage for this field.
+    #[inline]
+    pub unsafe fn read(self, base: *const c_void) -> u64 {
+        if base.is_null() {
+            return 0;
+        }
+        let p = base.wrapping_byte_add(self.offset as usize);
+        // SAFETY: descriptor widths and offsets come from the host struct definition.
+        unsafe {
+            match self.size {
+                1 => p.cast::<u8>().read() as u64,
+                2 if self.signed != 0 => p.cast::<i16>().read_unaligned() as u64,
+                2 => p.cast::<u16>().read_unaligned() as u64,
+                4 if self.signed != 0 => p.cast::<i32>().read_unaligned() as u64,
+                4 => p.cast::<u32>().read_unaligned() as u64,
+                8 => p.cast::<u64>().read_unaligned(),
+                _ => 0,
+            }
+        }
+    }
+
+    /// # Safety
+    /// A non-null base must allow exclusive writes to this field.
+    #[inline]
+    pub unsafe fn write(self, base: *mut c_void, value: u64) {
+        if base.is_null() {
+            return;
+        }
+        let p = base.wrapping_byte_add(self.offset as usize);
+        // SAFETY: the caller owns the field and supplies its host representation.
+        unsafe {
+            match self.size {
+                1 => p.cast::<u8>().write(value as u8),
+                2 => p.cast::<u16>().write_unaligned(value as u16),
+                4 => p.cast::<u32>().write_unaligned(value as u32),
+                8 => p.cast::<u64>().write_unaligned(value),
+                _ => {}
+            }
+        }
+    }
+}

@@ -207,11 +207,7 @@ pub fn get_query_rte(op: u32, p: *const c_void, b: u64) -> [u64; 4] {
             FD_RANGETBLENTRY_PERMINFOINDEX,
         ],
     );
-    let mut ga = SiftApArgs::default();
-    ga.p[0] = p.cast_mut();
-    ga.u[0] = 14;
-    let is_grp = ap_q(11, &mut ga) != 0;
-    let rk: u64 = if is_grp {
+    let rk: u64 = if rk_raw as i32 == sift_pg_sys::pg_layout().sift_rte_group {
         7
     } else {
         match rk_raw {

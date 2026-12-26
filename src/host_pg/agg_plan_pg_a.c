@@ -285,59 +285,38 @@ static const uint16 ap_sizes[] = {
 #define AP_AST_CODE(tag) AP_AST_##tag,
 #define AP_PLAN_CODE(tag) AP_PLAN_##tag,
 #define AP_PATH_CODE(tag) AP_PATH_##tag,
-#define AP_AST_SLOT(tag) [T_##tag] = AP_AST_##tag,
-#define AP_PLAN_SLOT(tag) [T_##tag] = AP_PLAN_##tag,
-#define AP_PATH_SLOT(tag) [T_##tag] = AP_PATH_##tag,
+#define AP_AST_SLOT(tag) [T_##tag].ast = AP_AST_##tag,
+#define AP_PLAN_SLOT(tag) [T_##tag].plan = AP_PLAN_##tag,
+#define AP_PATH_SLOT(tag) [T_##tag].path = AP_PATH_##tag,
 enum { AP_AST_NONE, AP_AST_TAGS(AP_AST_CODE) };
 enum { AP_PLAN_NONE, AP_PLAN_TAGS(AP_PLAN_CODE) };
 enum { AP_PATH_NONE, AP_PATH_TAGS(AP_PATH_CODE) };
-static const uint8_t ap_ast_codes[] = { AP_AST_TAGS(AP_AST_SLOT) };
-static const uint8_t ap_plan_codes[] = { AP_PLAN_TAGS(AP_PLAN_SLOT) };
-static const uint8_t ap_path_codes[] = { AP_PATH_TAGS(AP_PATH_SLOT) };
-
-static inline uint8_t ap_tag_code(NodeTag t, const uint8_t *codes, size_t n, uint8_t dflt) {
-	return (size_t) t < n && codes[t] != 0 ? codes[t] : dflt;
-}
-
-static uint64
-ap_mem_rw(void *q, uint8_t sz, uint8_t sgn, bool wr, uint64 v)
+typedef struct ApTagCodes
 {
-	if (wr)
-	{
-		if (sz == 1)
-			*(uint8_t *) q = (uint8_t) v;
-		else if (sz == 2)
-			*(uint16_t *) q = (uint16_t) v;
-		else if (sz == 4)
-			*(uint32_t *) q = (uint32_t) v;
-		else if (sz == 8)
-			memcpy(q, &v, 8);
-		return 0;
-	}
-	if (sz == 1)
-		return *(const uint8_t *) q;
-	if (sz == 2)
-		return sgn ? (uint64) (int64) *(const int16_t *) q : *(const uint16_t *) q;
-	if (sz == 4)
-		return sgn ? (uint64) (int64) *(const int32_t *) q : *(const uint32_t *) q;
-	if (sz == 8)
-		memcpy(&v, q, 8);
-	return sz == 8 ? v : 0;
-}
+	uint8		ast;
+	uint8		plan;
+	uint8		path;
+} ApTagCodes;
 
-static inline uint64
-ap_fd_get(const void *base, uint16 id)
-{
-	return (base != NULL && id < lengthof(ap_fds) && ap_fds[id].sz != 0)
-		? ap_mem_rw((char *) unconstify(void *, base) + ap_fds[id].off, ap_fds[id].sz, ap_fds[id].sgn, false, 0) : 0;
-}
+static const ApTagCodes ap_tags[] = {
+	AP_AST_TAGS(AP_AST_SLOT)
+	AP_PLAN_TAGS(AP_PLAN_SLOT)
+	AP_PATH_TAGS(AP_PATH_SLOT)
+};
 
-static inline void
-ap_fd_set(void *base, uint16 id, uint64 val)
+typedef struct ApLayout
 {
-	if (base != NULL && id < lengthof(ap_fds) && ap_fds[id].sz != 0)
-		(void) ap_mem_rw((char *) base + ap_fds[id].off, ap_fds[id].sz, ap_fds[id].sgn, true, val);
-}
+	const ApFieldDesc *fields;
+	size_t		nfields;
+	const ApTagCodes *tags;
+	size_t		ntags;
+	uint8		invalid;
+} ApLayout;
+
+extern const ApLayout sift_ap_layout;
+const ApLayout sift_ap_layout = {
+	ap_fds, lengthof(ap_fds), ap_tags, lengthof(ap_tags), AP_AST_Invalid
+};
 
 static uint64
 ap_q_guc_consts(SiftApArgs *a)
@@ -502,42 +481,6 @@ ap_q_pg_helpers(SiftApArgs *a)
 uint64
 sift_ap_query(uint32 op, SiftApArgs *a)
 {
-	if (op == 1)
-		return ap_fd_get(a->p[0], (uint16) a->u[0]);
-	if (op == 2)
-	{
-		ap_fd_set(a->p[0], (uint16) a->u[0], a->u[1]);
-		return 0;
-	}
-	if (op == 3)
-		return (a->p[0] != NULL && a->u[0] < lengthof(ap_fds)) ? SIFT_U64_PTR((char *) a->p[0] + ap_fds[a->u[0]].off) : 0;
-	if (op == 4)
-	{
-		for (int k = 0; k < (int) a->i[0] && k < 8; k++)
-			a->u[k] = ap_fd_get(a->p[0], (uint16) a->u[k]);
-		return a->u[0];
-	}
-	if (op == 5)
-	{
-		for (int k = 0; k < (int) a->i[0] && k < 4; k++)
-			ap_fd_set(a->p[0], (uint16) a->u[2 * k], a->u[2 * k + 1]);
-		return 0;
-	}
-	if (op == 6)
-		return a->p[0] != NULL ? ap_mem_rw((char *) a->p[0] + a->u[0] * a->u[1], (uint8_t) a->u[0], (uint8_t) a->u[3], a->u[2] != 0, a->u[3]) : 0;
-	if (op == 7)
-	{
-		const Node *n = (const Node *) a->p[0];
-
-		if (n != NULL && a->i[0] == 1)
-			n = sift_strip_relabel_const(n);
-		a->p[1] = unconstify(Node *, n);
-		a->u[0] = n != NULL ? (uint64) nodeTag(n) : 0;
-		a->u[1] = n != NULL ? ap_tag_code(nodeTag(n), ap_ast_codes, lengthof(ap_ast_codes), AP_AST_Invalid) : 0;
-		a->u[2] = n != NULL ? ap_tag_code(nodeTag(n), ap_plan_codes, lengthof(ap_plan_codes), 0) : 0;
-		a->u[3] = n != NULL ? ap_tag_code(nodeTag(n), ap_path_codes, lengthof(ap_path_codes), 0) : 0;
-		return a->u[0];
-	}
 	if (op == 8)
 	{
 		const List *l = (const List *) a->p[0];
@@ -548,7 +491,7 @@ sift_ap_query(uint32 op, SiftApArgs *a)
 			lfirst(list_nth_cell(l, (int) a->i[0])) = a->p[1];
 			return 0;
 		}
-		return sub == 0 ? (uint64) list_length(l) : sub == 1 ? SIFT_U64_PTR(list_nth(l, (int) a->i[0])) : sub == 2 ? (uint64) (int64) list_nth_int(l, (int) a->i[0]) : sub == 3 ? (uint64) list_nth_oid(l, (int) a->i[0]) : sub == 5 ? SIFT_U64_PTR(&list_nth_cell(l, (int) a->i[0])->ptr_value) : sub == 6 ? (uint64) list_member_ptr(l, a->p[1]) : sub == 7 ? (uint64) list_member_int(l, (int) a->i[0]) : (uint64) list_member_oid(l, (Oid) a->u[1]);
+		return sub == 5 ? SIFT_U64_PTR(&list_nth_cell(l, (int) a->i[0])->ptr_value) : sub == 6 ? (uint64) list_member_ptr(l, a->p[1]) : sub == 7 ? (uint64) list_member_int(l, (int) a->i[0]) : (uint64) list_member_oid(l, (Oid) a->u[1]);
 	}
 	if (op == 9)
 	{
@@ -989,6 +932,11 @@ sift_ap_op(uint32 op, SiftApArgs *a, SiftErrBuf *err)
 {
 	SiftStatus	st = SIFT_STATUS_OK;
 
+	if (op == 4 && ((a->u[0] >= 1 && a->u[0] <= 3) || a->u[0] == 15 || a->u[0] == 39))
+	{
+		ap_ast_op(a);
+		return st;
+	}
 	SIFT_HOST_TRY(err, st)
 	{
 		ap_dispatch(op, a, &st, err);

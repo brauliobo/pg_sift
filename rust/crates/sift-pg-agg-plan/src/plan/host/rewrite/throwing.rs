@@ -18,28 +18,14 @@ use super::u2p;
 
 /// Sets `NodeTag(p) = T_DistinctExpr` without needing a separate C op.
 pub fn set_distinct_tag(p: *mut c_void) {
-    static TAG: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
-    let t = *TAG.get_or_init(|| {
-        // Construct a throwaway DistinctExpr tag by reading T_DistinctExpr from a dummy op?
-        // Actually read T_DistinctExpr via `ap_q(10, sub=6)` or `NodeSetTag`: let's read from ap_q(7)
-        // Wait: `ap_q(10, sub=6)` returns `(T_DistinctExpr, T_CustomScan)` in 1 line of C!
-        let mut a = SiftApArgs::default();
-        a.u[0] = 6;
-        ap_host::ap_q(10, &mut a) as u32
-    });
+    let t = sift_pg_sys::pg_layout().t_distinctexpr as u32;
     // SAFETY: `p` is a valid PG `Node *` whose first field is `NodeTag` (`u32`).
     unsafe { *p.cast::<u32>() = t };
 }
 
 /// Initializes `CustomPath` (`pathtype = T_CustomScan`, `methods = c`, `custom_paths = d`).
 pub fn set_custom_path_init(p: *mut c_void, methods: u64, custom_paths: u64) {
-    static TAG: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
-    let t = *TAG.get_or_init(|| {
-        let mut a = SiftApArgs::default();
-        a.u[0] = 6;
-        ap_host::ap_q(10, &mut a);
-        a.u[1] as u32
-    });
+    let t = sift_pg_sys::pg_layout().t_customscan as u32;
     fd_set_batch(
         p,
         [
@@ -52,7 +38,6 @@ pub fn set_custom_path_init(p: *mut c_void, methods: u64, custom_paths: u64) {
 
 pub fn pg_try(op: u32, args: &[u64]) -> Result<[u64; 4], SiftError> {
     let g = |i: usize| args.get(i).copied().unwrap_or(0);
-    let mut a = SiftApArgs::default();
     let mut out = [0u64; 4];
     match op {
         1 => {
@@ -83,6 +68,7 @@ pub fn pg_try(op: u32, args: &[u64]) -> Result<[u64; 4], SiftError> {
                 20 => out[0] = ap_host::list_op(5, l, ptr::null_mut(), 0, 0)?.p[0] as usize as u64,
                 21 => out[0] = ap_host::list_op(6, l, u2p(b), 0, 0)?.p[0] as usize as u64,
                 22 => {
+                    let mut a = SiftApArgs::default();
                     a.u[0] = 7;
                     a.p[0] = l;
                     a.p[1] = u2p(b);
@@ -198,33 +184,26 @@ pub fn pg_try(op: u32, args: &[u64]) -> Result<[u64; 4], SiftError> {
             };
         }
         21 => {
+            let mut a = SiftApArgs::default();
             a.u[0] = 0;
             a.u[1] = g(0);
             a.p[0] = u2p(g(1));
             out[0] = make_node_op(&mut a)? as usize as u64;
         }
-        22 => {
-            a.u[0] = 1;
-            a.u[1] = g(0);
-            a.i[0] = g(1) as i64;
-            a.u[2] = g(2);
-            a.i[1] = g(3) as i64;
-            a.u[3] = g(4);
-            a.u[4] = g(5);
-            out[0] = make_node_op(&mut a)? as usize as u64;
-        }
-        24 => {
-            a.u[0] = 2;
-            a.u[1] = g(0);
-            a.i[0] = g(1) as i64;
-            a.u[2] = g(2);
-            a.i[1] = g(3) as i64;
-            a.u[3] = g(4);
-            a.u[4] = u64::from(g(5) != 0);
-            a.u[5] = u64::from(g(6) != 0);
-            out[0] = make_node_op(&mut a)? as usize as u64;
+        22 | 24 => {
+            let mut a = SiftApArgs::default();
+            a.u[..4].copy_from_slice(&[if op == 22 { 1 } else { 2 }, g(0), g(2), g(4)]);
+            a.i[..2].copy_from_slice(&[g(1) as i64, g(3) as i64]);
+            if op == 22 {
+                a.u[4] = g(5);
+            } else {
+                a.u[4] = u64::from(g(5) != 0);
+                a.u[5] = u64::from(g(6) != 0);
+            }
+            out[0] = make_node_op(&mut a)? as u64;
         }
         27 => {
+            let mut a = SiftApArgs::default();
             a.u[0] = 3;
             a.u[1] = g(0);
             a.u[2] = g(1);
@@ -234,6 +213,7 @@ pub fn pg_try(op: u32, args: &[u64]) -> Result<[u64; 4], SiftError> {
             out[0] = make_node_op(&mut a)? as usize as u64;
         }
         28 => {
+            let mut a = SiftApArgs::default();
             match g(4) {
                 0 => {
                     a.u[0] = 4;
@@ -244,13 +224,7 @@ pub fn pg_try(op: u32, args: &[u64]) -> Result<[u64; 4], SiftError> {
                 }
                 1 => {
                     a.u[0] = 7;
-                    a.i[0] = if g(0) == 0 {
-                        0
-                    } else if g(0) == 1 {
-                        1
-                    } else {
-                        2
-                    };
+                    a.i[0] = g(0).min(2) as i64;
                     a.p[0] = u2p(g(1));
                     a.i[1] = -1;
                 }
@@ -277,13 +251,8 @@ pub fn pg_try(op: u32, args: &[u64]) -> Result<[u64; 4], SiftError> {
                     a.u[1] = g(0);
                     a.p[0] = u2p(g(1));
                 }
-                6 => {
-                    a.u[0] = 14;
-                    a.p[0] = u2p(g(0));
-                    a.p[1] = u2p(g(1));
-                }
-                7 => {
-                    a.u[0] = 11;
+                6 | 7 => {
+                    a.u[0] = if g(4) == 6 { 14 } else { 11 };
                     a.p[0] = u2p(g(0));
                     a.p[1] = u2p(g(1));
                 }
@@ -294,79 +263,36 @@ pub fn pg_try(op: u32, args: &[u64]) -> Result<[u64; 4], SiftError> {
             }
             out[0] = make_node_op(&mut a)? as usize as u64;
         }
-        34 => {
-            let p0 = u2p(g(0));
-            let p1 = u2p(g(1));
-            match g(2) {
-                0 => {
-                    out[0] = ap_host::ast_op(25, p0, ptr::null_mut(), ptr::null_mut(), 0, 0, 0, 0)?
-                        .p[0] as usize as u64
-                }
-                1 => {
-                    out[0] = ap_host::ast_op(26, p0, ptr::null_mut(), ptr::null_mut(), 0, 0, 0, 0)?
-                        .p[0] as usize as u64
-                }
-                2 => {
-                    out[0] = ap_host::ast_op(27, p0, ptr::null_mut(), ptr::null_mut(), 0, 0, 0, 0)?
-                        .p[0] as usize as u64
-                }
-                3 => {
-                    out[0] = ap_host::ast_op(38, p0, p1, ptr::null_mut(), 0, 0, 0, 0)?.p[0] as usize
-                        as u64
-                }
-                4 => {
-                    out[0] = ap_host::ast_op(23, p0, ptr::null_mut(), ptr::null_mut(), 0, 0, 0, 0)?
-                        .p[0] as usize as u64
-                }
-                5 => {
-                    out[0] = ap_host::ast_op(24, p0, ptr::null_mut(), ptr::null_mut(), 0, 0, 0, 0)?
-                        .p[0] as usize as u64
-                }
-                _ => {
-                    if ap_host::ast_op(3, p0, ptr::null_mut(), ptr::null_mut(), 0, 0, 0, 0)?.u[0]
-                        != 0
-                    {
+        34 | 41 => {
+            let p = u2p(g(0));
+            let q = u2p(g(1));
+            let nil = ptr::null_mut();
+            let (sub, first, second) = match (op, g(2)) {
+                (34, 0..=2) => (25 + g(2), p, nil),
+                (34, 3) => (38, p, q),
+                (34, 4 | 5) => (19 + g(2), p, nil),
+                (34, _) => {
+                    if ap_host::ast_op(3, p, nil, nil, 0, 0, 0, 0)?.u[0] != 0 {
                         out[0] = 1;
-                        out[1] = ap_host::ast_op(
-                            39,
-                            p0,
-                            ptr::null_mut(),
-                            ptr::null_mut(),
-                            0,
-                            0,
-                            0,
-                            0,
-                        )?
-                        .p[0] as usize as u64;
+                        out[1] = ap_host::ast_op(39, p, nil, nil, 0, 0, 0, 0)?.p[0] as u64;
                     }
+                    return Ok(out);
                 }
-            }
-        }
-        41 => {
-            let p0 = u2p(g(0));
-            let p1 = u2p(g(1));
-            out[0] = match g(2) {
-                0 => ap_host::ast_op(0, p0, p1, ptr::null_mut(), 0, 0, 0, 0)?.u[0],
-                1 => {
-                    ap_host::ast_op(20, p0, ptr::null_mut(), ptr::null_mut(), 0, 0, 0, 0)?.p[0]
-                        as usize as u64
-                }
-                2 => {
-                    ap_host::ast_op(21, p0, ptr::null_mut(), ptr::null_mut(), 0, 0, 0, 0)?.p[0]
-                        as usize as u64
-                }
-                3 => ap_host::ast_op(22, p1, p0, ptr::null_mut(), 0, 0, 0, 0)?.p[0] as usize as u64,
-                4 => {
-                    ap_host::ast_op(31, p0, ptr::null_mut(), ptr::null_mut(), 0, 0, 0, 0)?;
-                    0
-                }
-                _ => {
-                    ap_host::ast_op(41, p0, ptr::null_mut(), ptr::null_mut(), 0, 0, 0, 0)?.p[0]
-                        as usize as u64
-                }
+                (_, 0) => (0, p, q),
+                (_, 1 | 2) => (19 + g(2), p, nil),
+                (_, 3) => (22, q, p),
+                (_, 4) => (31, p, nil),
+                _ => (41, p, nil),
+            };
+            let result = ap_host::ast_op(sub, first, second, nil, 0, 0, 0, 0)?;
+            out[0] = match sub {
+                0 => result.u[0],
+                31 => 0,
+                _ => result.p[0] as u64,
             };
         }
         43 => {
+            let mut a = SiftApArgs::default();
             a.u[0] = 53;
             a.p[0] = u2p(g(0));
             a.u[1] = g(1);
@@ -402,6 +328,7 @@ pub fn pg_try(op: u32, args: &[u64]) -> Result<[u64; 4], SiftError> {
             }
         }
         49 => {
+            let mut a = SiftApArgs::default();
             a.u[0] = 2;
             a.p[0] = u2p(g(0));
             a.u[1] = g(1);
@@ -410,6 +337,7 @@ pub fn pg_try(op: u32, args: &[u64]) -> Result<[u64; 4], SiftError> {
             out[0] = a.p[0] as usize as u64;
         }
         50 => {
+            let mut a = SiftApArgs::default();
             a.u[0] = 1;
             a.p[0] = u2p(g(0));
             a.p[1] = u2p(g(1));
@@ -456,6 +384,18 @@ pub fn pg_try(op: u32, args: &[u64]) -> Result<[u64; 4], SiftError> {
                 }
             };
         }
+        55 if g(1) >= 10 => {
+            let layout = sift_pg_sys::pg_layout();
+            let n = g(0);
+            if ap_host::read::node_tag(n) as i32 == layout.t_arrayexpr
+                && ap_host::read::array_multidims(n) == 0
+            {
+                let elements = u2p(ap_host::read::array_elements(n));
+                out[0] = u64::from((0..list_length(elements)).all(|i| {
+                    ap_host::read::node_tag(list_ptr(elements, i as i64)) as i32 == layout.t_const
+                }));
+            }
+        }
         55 => {
             let sub = match g(1) {
                 0 => 6,
@@ -467,8 +407,7 @@ pub fn pg_try(op: u32, args: &[u64]) -> Result<[u64; 4], SiftError> {
                 6 => 13,
                 7 => 14,
                 8 => 8,
-                9 => 4,
-                _ => 15,
+                _ => 4,
             };
             out[0] = ap_host::ast_op(
                 sub,
@@ -500,6 +439,7 @@ pub fn pg_try(op: u32, args: &[u64]) -> Result<[u64; 4], SiftError> {
                 out[0] = ap_host::ast_op(51, u2p(g(0)), u2p(g(1)), ptr::null_mut(), 0, 0, 0, 0)?.p
                     [0] as usize as u64;
             } else {
+                let mut a = SiftApArgs::default();
                 a.u[0] = match k {
                     0 => 12,
                     1 => 13,

@@ -181,8 +181,9 @@ fn cte_read_visit(
     if *all {
         return Ok(WalkCtrl::Stop);
     }
-    let t = tag_of(n);
-    if t == TAG_VAR {
+    let layout = sift_pg_sys::pg_layout();
+    let t = read::node_tag(n) as i32;
+    if t == layout.t_var {
         let (varno, vatt, lvl_i, vq) = var_at_qstack(n, qstack);
         let lvl = lvl_i as usize;
         if vq == 0 {
@@ -193,25 +194,24 @@ fn cte_read_visit(
             return Ok(WalkCtrl::Skip);
         }
         let rte = rt_fetch(varno, rt)?;
-        let r0 = node_get(2, rte, 0);
-        let rk = r0[0] & 0xFF;
-        if rk == 3 {
+        let rk = read::rte_kind(rte) as i32;
+        if rk == layout.rte_join {
             *all |= vatt <= 0 || lvl > 0;
             if !*all {
-                let jvars = node_get(2, rte, 2)[0];
+                let jvars = read::rte_joinaliasvars(rte);
                 let target = list_nth(jvars, i32::from(vatt) - 1)?;
                 cte_read_walk(target, name, qstack, read, all)?;
             }
-        } else if rk == 6
-            && (r0[2] as i32) == (qstack.len() as i32 - 1 - lvl as i32)
-            && cstr_eq(node_get(2, rte, 1)[1], name)
+        } else if rk == layout.rte_cte
+            && read::rte_ctelevelsup(rte) as usize == qstack.len() - 1 - lvl
+            && cstr_eq(read::rte_ctename(rte), name)
         {
             *all |= vatt <= 0;
             *read = bms_add_member(*read, i32::from(vatt).max(0))?;
         }
         return Ok(WalkCtrl::Skip);
     }
-    if t == TAG_QUERY {
+    if t == layout.t_query {
         qstack.push(n);
         walk_query(n, QTW_IGNORE_JOINALIASES as u64, true, &mut |x| {
             cte_read_visit(x, name, qstack, read, all)
@@ -219,7 +219,7 @@ fn cte_read_visit(
         qstack.pop();
         return Ok(WalkCtrl::Skip);
     }
-    Ok(if t == TAG_RTE {
+    Ok(if t == layout.t_rangetblentry {
         WalkCtrl::Skip
     } else {
         WalkCtrl::Recurse

@@ -1,13 +1,22 @@
 //! `node_set` backend for `agg::plan::host::rewrite`.
 #![cfg(feature = "host-pg")]
 use super::u2p;
-use crate::plan::host::client::{SiftApArgs, ap_q, fd_get, fd_set, fd_set_batch};
+use crate::plan::host::client::{fd_get, fd_set, fd_set_batch};
 use crate::plan::host::fields::*;
 use crate::plan::host::rewrite::throwing as ops;
 use core::ptr;
 
 pub fn node_set(op: u32, a: u64, b: u64, c: u64, d: u64) {
     let p = u2p(a);
+    let set_pair = |left, right| fd_set_batch(p, [(left, c), (right, d)]);
+    let set_optional_pair = |first, second| {
+        fd_set(p, first, c);
+        if d != 0 {
+            fd_set(p, second, d);
+        }
+    };
+    let set_packed =
+        |first, lo, hi| fd_set_batch(p, [(first, c), (lo, d & 0xffff_ffff), (hi, d >> 32)]);
     match op {
         1 => match b {
             0 => {
@@ -35,20 +44,10 @@ pub fn node_set(op: u32, a: u64, b: u64, c: u64, d: u64) {
             9 => fd_set(p, FD_QUERY_CTELIST, c),
             10 => fd_set(p, FD_QUERY_JOINTREE, c),
             11 => fd_set(p, FD_QUERY_RTEPERMINFOS, c),
-            12 => fd_set_batch(
-                p,
-                [
-                    (FD_QUERY_QUERYID, c),
-                    (FD_QUERY_STMT_LOCATION, d & 0xFFFF_FFFF),
-                    (FD_QUERY_STMT_LEN, d >> 32),
-                ],
-            ),
+            12 => set_packed(FD_QUERY_QUERYID, FD_QUERY_STMT_LOCATION, FD_QUERY_STMT_LEN),
             13 => fd_set(p, FD_QUERY_QUERYSOURCE, c),
             _ => {
-                let mut ga = SiftApArgs::default();
-                ga.u[0] = 3;
-                ap_q(10, &mut ga);
-                let qsz = ((ga.u[5] >> 32) & 0xFFFF) as usize;
+                let qsz = sift_pg_sys::pg_layout().size_query;
                 // SAFETY: caller passes two valid `Query *` pointers.
                 unsafe { ptr::copy_nonoverlapping(u2p(c).cast::<u8>(), p.cast::<u8>(), qsz) };
             }
@@ -108,19 +107,10 @@ pub fn node_set(op: u32, a: u64, b: u64, c: u64, d: u64) {
                     fd_set(al, FD_ALIAS_COLNAMES, c);
                 }
             }
-            10 => fd_set_batch(
-                p,
-                [
-                    (FD_RANGETBLENTRY_COLTYPES, c),
-                    (FD_RANGETBLENTRY_COLTYPMODS, d),
-                ],
-            ),
-            11 => fd_set_batch(
-                p,
-                [
-                    (FD_RANGETBLENTRY_COLCOLLATIONS, c),
-                    (FD_RANGETBLENTRY_VALUES_LISTS, d),
-                ],
+            10 => set_pair(FD_RANGETBLENTRY_COLTYPES, FD_RANGETBLENTRY_COLTYPMODS),
+            11 => set_pair(
+                FD_RANGETBLENTRY_COLCOLLATIONS,
+                FD_RANGETBLENTRY_VALUES_LISTS,
             ),
             12 => {
                 fd_set(p, FD_RANGETBLENTRY_JOINALIASVARS, c);
@@ -128,20 +118,11 @@ pub fn node_set(op: u32, a: u64, b: u64, c: u64, d: u64) {
                     fd_set(p, FD_RANGETBLENTRY_JOINRIGHTCOLS, d);
                 }
             }
-            13 => fd_set_batch(
-                p,
-                [
-                    (FD_RANGETBLENTRY_JOINLEFTCOLS, c),
-                    (FD_RANGETBLENTRY_JOIN_USING_ALIAS, d),
-                ],
+            13 => set_pair(
+                FD_RANGETBLENTRY_JOINLEFTCOLS,
+                FD_RANGETBLENTRY_JOIN_USING_ALIAS,
             ),
-            _ => fd_set_batch(
-                p,
-                [
-                    (FD_RANGETBLENTRY_FUNCTIONS, c),
-                    (FD_RANGETBLENTRY_PERMINFOINDEX, d),
-                ],
-            ),
+            _ => set_pair(FD_RANGETBLENTRY_FUNCTIONS, FD_RANGETBLENTRY_PERMINFOINDEX),
         },
         16 => match b {
             0 => fd_set(
@@ -155,20 +136,14 @@ pub fn node_set(op: u32, a: u64, b: u64, c: u64, d: u64) {
                     _ => 5,
                 },
             ),
-            1 => fd_set_batch(p, [(FD_SUBLINK_SUBSELECT, c), (FD_SUBLINK_TESTEXPR, d)]),
+            1 => set_pair(FD_SUBLINK_SUBSELECT, FD_SUBLINK_TESTEXPR),
             2 => fd_set(p, FD_SUBLINK_LOCATION, c),
             _ => fd_set(p, FD_SUBLINK_OPERNAME, c),
         },
         17 => match b {
             0 => fd_set(p, FD_COMMONTABLEEXPR_CTEQUERY, c),
             1 => fd_set(p, FD_COMMONTABLEEXPR_CTEREFCOUNT, c),
-            2 => fd_set_batch(
-                p,
-                [
-                    (FD_COMMONTABLEEXPR_CTENAME, c),
-                    (FD_COMMONTABLEEXPR_LOCATION, d),
-                ],
-            ),
+            2 => set_pair(FD_COMMONTABLEEXPR_CTENAME, FD_COMMONTABLEEXPR_LOCATION),
             _ => fd_set(
                 p,
                 FD_COMMONTABLEEXPR_CTEMATERIALIZED,
@@ -184,10 +159,10 @@ pub fn node_set(op: u32, a: u64, b: u64, c: u64, d: u64) {
         18 => match b {
             0 => fd_set(p, FD_AGGREF_AGGFILTER, c),
             1 => fd_set(p, FD_AGGREF_ARGS, c),
-            2 => fd_set_batch(p, [(FD_AGGREF_AGGNO, c), (FD_AGGREF_AGGTRANSNO, d)]),
-            3 => fd_set_batch(p, [(FD_AGGREF_AGGFNOID, c), (FD_AGGREF_AGGTYPE, d)]),
-            4 => fd_set_batch(p, [(FD_AGGREF_AGGARGTYPES, c), (FD_AGGREF_AGGDISTINCT, d)]),
-            5 => fd_set_batch(p, [(FD_AGGREF_AGGCOLLID, c), (FD_AGGREF_INPUTCOLLID, d)]),
+            2 => set_pair(FD_AGGREF_AGGNO, FD_AGGREF_AGGTRANSNO),
+            3 => set_pair(FD_AGGREF_AGGFNOID, FD_AGGREF_AGGTYPE),
+            4 => set_pair(FD_AGGREF_AGGARGTYPES, FD_AGGREF_AGGDISTINCT),
+            5 => set_pair(FD_AGGREF_AGGCOLLID, FD_AGGREF_INPUTCOLLID),
             6 => {
                 if c != u64::MAX {
                     fd_set(p, FD_AGGREF_AGGTRANSTYPE, c);
@@ -207,17 +182,10 @@ pub fn node_set(op: u32, a: u64, b: u64, c: u64, d: u64) {
         },
         19 => match b {
             0 => fd_set(p, FD_VAR_VARNULLINGRELS, c),
-            1 => fd_set_batch(p, [(FD_VAR_VARNO, c), (FD_VAR_VARATTNO, d)]),
-            2 => fd_set_batch(p, [(FD_VAR_VARNOSYN, c), (FD_VAR_VARATTNOSYN, d)]),
-            3 => fd_set_batch(p, [(FD_VAR_VARLEVELSUP, c), (FD_VAR_LOCATION, d)]),
-            _ => fd_set_batch(
-                p,
-                [
-                    (FD_VAR_VARTYPE, c),
-                    (FD_VAR_VARTYPMOD, d & 0xFFFF_FFFF),
-                    (FD_VAR_VARCOLLID, d >> 32),
-                ],
-            ),
+            1 => set_pair(FD_VAR_VARNO, FD_VAR_VARATTNO),
+            2 => set_pair(FD_VAR_VARNOSYN, FD_VAR_VARATTNOSYN),
+            3 => set_pair(FD_VAR_VARLEVELSUP, FD_VAR_LOCATION),
+            _ => set_packed(FD_VAR_VARTYPE, FD_VAR_VARTYPMOD, FD_VAR_VARCOLLID),
         },
         20 => {
             fd_set(p, FD_PLACEHOLDERVAR_PHNULLINGRELS, b);
@@ -229,97 +197,44 @@ pub fn node_set(op: u32, a: u64, b: u64, c: u64, d: u64) {
             0 => fd_set(p, FD_FROMEXPR_QUALS, c),
             1 => fd_set(p, FD_FROMEXPR_FROMLIST, c),
             2 => fd_set(p, FD_JOINEXPR_QUALS, c),
-            3 => fd_set_batch(p, [(FD_JOINEXPR_LARG, c), (FD_JOINEXPR_RARG, d)]),
+            3 => set_pair(FD_JOINEXPR_LARG, FD_JOINEXPR_RARG),
             4 => fd_set_batch(
                 p,
-                [
-                    (
-                        FD_JOINEXPR_JOINTYPE,
-                        match c {
-                            0 => 0,
-                            1 => 1,
-                            2 => 2,
-                            _ => 3,
-                        },
-                    ),
-                    (FD_JOINEXPR_RTINDEX, d),
-                ],
+                [(FD_JOINEXPR_JOINTYPE, c.min(3)), (FD_JOINEXPR_RTINDEX, d)],
             ),
             _ => fd_set(p, FD_RANGETBLREF_RTINDEX, c),
         },
         22 => match b {
             0 => fd_set(p, FD_TARGETENTRY_EXPR, c),
-            1 => fd_set_batch(
-                p,
-                [
-                    (FD_TARGETENTRY_RESNO, c),
-                    (FD_TARGETENTRY_RESSORTGROUPREF, d),
-                ],
-            ),
+            1 => set_pair(FD_TARGETENTRY_RESNO, FD_TARGETENTRY_RESSORTGROUPREF),
             2 => fd_set(p, FD_BOOLEANTEST_ARG, c),
-            3 => fd_set_batch(p, [(FD_CASEEXPR_ARG, c), (FD_CASEEXPR_DEFRESULT, d)]),
-            4 => fd_set_batch(p, [(FD_CASEWHEN_EXPR, c), (FD_CASEWHEN_RESULT, d)]),
-            5 => {
-                fd_set(p, FD_OPEXPR_ARGS, c);
-                if d != 0 {
-                    fd_set(p, FD_OPEXPR_OPNO, d);
-                }
-            }
+            3 => set_pair(FD_CASEEXPR_ARG, FD_CASEEXPR_DEFRESULT),
+            4 => set_pair(FD_CASEWHEN_EXPR, FD_CASEWHEN_RESULT),
+            5 => set_optional_pair(FD_OPEXPR_ARGS, FD_OPEXPR_OPNO),
             6 => fd_set(p, FD_OPEXPR_OPFUNCID, c),
-            7 => {
-                // NodeSetTag(p, T_DistinctExpr): create dummy DistinctExpr or copy tag via node_tags?
-                // Wait: set tag via ap_op(6, make_or_copy)? Better: read T_DistinctExpr once!
-                let mut ma = SiftApArgs::default();
-                ma.u[0] = 0;
-                ma.u[1] = 0;
-                // DistinctExpr is NodeTag written at offset 0 of OpExpr (u32): handled in ops::set_distinct_tag
-                ops::set_distinct_tag(p);
-            }
+            7 => ops::set_distinct_tag(p),
             8 => fd_set(p, FD_NULLTEST_ARG, c),
             9 => fd_set(p, FD_SCALARARRAYOPEXPR_ARGS, c),
-            10 => fd_set_batch(
-                p,
-                [
-                    (FD_SETOPERATIONSTMT_COLTYPES, c),
-                    (FD_SETOPERATIONSTMT_COLTYPMODS, d),
-                ],
-            ),
+            10 => set_pair(FD_SETOPERATIONSTMT_COLTYPES, FD_SETOPERATIONSTMT_COLTYPMODS),
             11 => fd_set(p, FD_SETOPERATIONSTMT_COLCOLLATIONS, c),
             12 => fd_set(p, FD_RANGETBLFUNCTION_FUNCEXPR, c),
-            13 => fd_set_batch(
-                p,
-                [
-                    (FD_SORTGROUPCLAUSE_TLESORTGROUPREF, c),
-                    (FD_SORTGROUPCLAUSE_EQOP, d & 0xFFFF_FFFF),
-                    (FD_SORTGROUPCLAUSE_SORTOP, d >> 32),
-                ],
+            13 => set_packed(
+                FD_SORTGROUPCLAUSE_TLESORTGROUPREF,
+                FD_SORTGROUPCLAUSE_EQOP,
+                FD_SORTGROUPCLAUSE_SORTOP,
             ),
             14 => fd_set(p, FD_SORTGROUPCLAUSE_HASHABLE, u64::from(c != 0)),
             15 => fd_set(p, FD_COALESCEEXPR_ARGS, c),
             16 => fd_set(p, FD_BOOLEXPR_ARGS, c),
-            17 => fd_set_batch(
-                p,
-                [(FD_ROWCOMPAREEXPR_LARGS, c), (FD_ROWCOMPAREEXPR_RARGS, d)],
-            ),
-            18 => fd_set_batch(
-                p,
-                [(FD_JSONEXPR_FORMATTED_EXPR, c), (FD_JSONEXPR_PATH_SPEC, d)],
-            ),
-            19 => {
-                fd_set(p, FD_JSONEXPR_PASSING_VALUES, c);
-                if d != 0 {
-                    fd_set(p, FD_JSONEXPR_ON_EMPTY, d);
-                }
-            }
+            17 => set_pair(FD_ROWCOMPAREEXPR_LARGS, FD_ROWCOMPAREEXPR_RARGS),
+            18 => set_pair(FD_JSONEXPR_FORMATTED_EXPR, FD_JSONEXPR_PATH_SPEC),
+            19 => set_optional_pair(FD_JSONEXPR_PASSING_VALUES, FD_JSONEXPR_ON_EMPTY),
             20 => fd_set(p, FD_JSONEXPR_ON_ERROR, c),
             21 => fd_set(p, FD_JSONBEHAVIOR_EXPR, c),
-            22 => fd_set_batch(
-                p,
-                [
-                    (FD_CASEEXPR_CASETYPE, c),
-                    (FD_CASEEXPR_CASECOLLID, d & 0xFFFF_FFFF),
-                    (FD_CASEEXPR_LOCATION, d >> 32),
-                ],
+            22 => set_packed(
+                FD_CASEEXPR_CASETYPE,
+                FD_CASEEXPR_CASECOLLID,
+                FD_CASEEXPR_LOCATION,
             ),
             23 => fd_set(p, FD_CASEEXPR_ARGS, c),
             24 => fd_set(p, FD_CASEWHEN_LOCATION, c),
@@ -382,24 +297,11 @@ pub fn node_set(op: u32, a: u64, b: u64, c: u64, d: u64) {
                     );
                 }
             }
-            2 => fd_set_batch(
-                p,
-                [(FD_INDEXOPTINFO_INDPRED, c), (FD_INDEXOPTINFO_INDEXPRS, d)],
-            ),
+            2 => set_pair(FD_INDEXOPTINFO_INDPRED, FD_INDEXOPTINFO_INDEXPRS),
             3 => fd_set(p, FD_INDEXOPTINFO_INDEXKEYS, c),
-            4 => {
-                fd_set(p, FD_PATH_PARENT, c);
-                if d != 0 {
-                    fd_set(p, FD_PATH_PATHTARGET, d);
-                }
-            }
-            5 => {
-                fd_set(p, FD_PATH_PATHKEYS, c);
-                if d != 0 {
-                    fd_set(p, FD_PATH_ROWS, d);
-                }
-            }
-            6 => fd_set_batch(p, [(FD_PATH_STARTUP_COST, c), (FD_PATH_TOTAL_COST, d)]),
+            4 => set_optional_pair(FD_PATH_PARENT, FD_PATH_PATHTARGET),
+            5 => set_optional_pair(FD_PATH_PATHKEYS, FD_PATH_ROWS),
+            6 => set_pair(FD_PATH_STARTUP_COST, FD_PATH_TOTAL_COST),
             7 => fd_set_batch(
                 p,
                 [
@@ -415,18 +317,12 @@ pub fn node_set(op: u32, a: u64, b: u64, c: u64, d: u64) {
                 fd_set(glob, FD_PLANNERGLOBAL_RELATIONOIDS, c);
             }
             11 => fd_set(p, FD_PATHTARGET_EXPRS, c),
-            12 => fd_set_batch(p, [(FD_PLAN_TARGETLIST, c), (FD_PLAN_QUAL, d)]),
-            13 => fd_set_batch(
-                p,
-                [
-                    (FD_CUSTOMSCAN_CUSTOM_SCAN_TLIST, c),
-                    (FD_CUSTOMSCAN_CUSTOM_PRIVATE, d),
-                ],
+            12 => set_pair(FD_PLAN_TARGETLIST, FD_PLAN_QUAL),
+            13 => set_pair(
+                FD_CUSTOMSCAN_CUSTOM_SCAN_TLIST,
+                FD_CUSTOMSCAN_CUSTOM_PRIVATE,
             ),
-            14 => fd_set_batch(
-                p,
-                [(FD_CUSTOMSCAN_CUSTOM_PLANS, c), (FD_CUSTOMSCAN_METHODS, d)],
-            ),
+            14 => set_pair(FD_CUSTOMSCAN_CUSTOM_PLANS, FD_CUSTOMSCAN_METHODS),
             15 => fd_set_batch(
                 p,
                 [

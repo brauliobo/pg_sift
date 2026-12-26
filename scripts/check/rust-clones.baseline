@@ -15,7 +15,7 @@ rust/crates/sift-ffi/src/f1/engine/pg_unnest_par.rs	11
 rust/crates/sift-pg-agg-plan/src/plan/bridge/pg_ops.rs	11
 rust/crates/sift-pg-agg-plan/src/plan/cte/tree.rs	11
 rust/crates/sift-pg-agg-plan/src/plan/group/genkeys.rs	11
-rust/crates/sift-pg-agg-plan/src/plan/host/cte_leaf.rs	143
+rust/crates/sift-pg-agg-plan/src/plan/host/cte_leaf.rs	129
 rust/crates/sift-pg-agg-plan/src/plan/host/exec/bridge/mod.rs	111
 rust/crates/sift-pg-agg-plan/src/plan/host/exec/bridge/tail.rs	121
 rust/crates/sift-pg-agg-plan/src/plan/host/exec/hybrid/mod.rs	15
@@ -30,10 +30,6 @@ rust/crates/sift-pg-agg-plan/src/plan/host/join/ext/tail.rs	22
 rust/crates/sift-pg-agg-plan/src/plan/host/join/mod.rs	280
 rust/crates/sift-pg-agg-plan/src/plan/host/join/structs/mod.rs	101
 rust/crates/sift-pg-agg-plan/src/plan/host/join/structs/tail.rs	152
-rust/crates/sift-pg-agg-plan/src/plan/host/rewrite/catalog.rs	385
-rust/crates/sift-pg-agg-plan/src/plan/host/rewrite/mod.rs	13
-rust/crates/sift-pg-agg-plan/src/plan/host/rewrite/node_set.rs	51
-rust/crates/sift-pg-agg-plan/src/plan/host/rewrite/throwing.rs	63
 rust/crates/sift-pg-agg-plan/src/plan/host/scope/compose.rs	33
 rust/crates/sift-pg-agg-plan/src/plan/host/scope/ext/tail.rs	54
 rust/crates/sift-pg-agg-plan/src/plan/host/scope/ext/tail2.rs	42
@@ -75,11 +71,11 @@ rust/crates/sift-pg-agg-plan/src/plan/s1/qual/jsonb.rs	45
 rust/crates/sift-pg-agg-plan/src/plan/s1/qual/mod.rs	35
 rust/crates/sift-pg-agg-plan/src/plan/s1/star_plan/mod.rs	19
 rust/crates/sift-pg-agg-plan/src/plan/s1/star_plan/tail.rs	99
-rust/crates/sift-pg-agg-plan/src/plan/scope/pg/cat/mod.rs	166
+rust/crates/sift-pg-agg-plan/src/plan/scope/pg/cat/mod.rs	152
 rust/crates/sift-pg-agg-plan/src/plan/scope/pg/cat/tail.rs	172
 rust/crates/sift-pg-agg-plan/src/plan/scope/pg/cat_walk.rs	38
 rust/crates/sift-pg-agg-plan/src/plan/scope/pg/exec.rs	41
-rust/crates/sift-pg-agg-plan/src/plan/scope/pg/mod.rs	96
+rust/crates/sift-pg-agg-plan/src/plan/scope/pg/mod.rs	83
 rust/crates/sift-pg-agg-plan/src/plan/scope/pg/nodes.rs	220
 rust/crates/sift-pg-agg-plan/src/plan/star/host/mod.rs	102
 rust/crates/sift-pg-agg-plan/src/plan/unnest/elements.rs	11
