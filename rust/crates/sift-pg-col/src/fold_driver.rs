@@ -438,16 +438,14 @@ pub unsafe extern "C" fn sift_srcfold_bounds(quals: *const c_void, out: *mut c_v
     c.i[0] as c_int
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_srcfold_nsets(quals: *const c_void) -> c_int {
+pub unsafe fn sift_srcfold_nsets(quals: *const c_void) -> c_int {
     let mut c = CpgCall::default();
     c.p[0] = quals.cast_mut();
     unsafe { sift_cm_fold_q(5, &mut c) };
     c.i[0] as c_int
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_srcfold_nranges(quals: *const c_void, set: c_int) -> c_int {
+pub unsafe fn sift_srcfold_nranges(quals: *const c_void, set: c_int) -> c_int {
     let mut c = CpgCall::default()
         .p(0, quals.cast_mut())
         .i(0, i64::from(set));

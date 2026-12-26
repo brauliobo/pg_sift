@@ -79,8 +79,7 @@ pub unsafe fn sift_rs_gpu_dict_code_in(d: *const CSiftGpuDictView, s: *const u8,
 ///
 /// # Safety
 /// `us_raw` must be null or a valid `SiftGpuUnits *`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_gpu_units_to_run(us_raw: *const c_void) -> c_int {
+pub unsafe fn sift_gpu_units_to_run(us_raw: *const c_void) -> c_int {
     if us_raw.is_null() {
         return 1;
     }
@@ -100,11 +99,7 @@ pub unsafe extern "C" fn sift_gpu_units_to_run(us_raw: *const c_void) -> c_int {
 ///
 /// # Safety
 /// `us_raw` must be null or valid; `topk` must be a valid `CSiftVkTopk *`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_gpu_units_rank(
-    us_raw: *const c_void,
-    topk: *mut CSiftVkTopk,
-) -> bool {
+pub unsafe fn sift_gpu_units_rank(us_raw: *const c_void, topk: *mut CSiftVkTopk) -> bool {
     // SAFETY: `us_raw` is null or valid.
     if unsafe { sift_gpu_units_to_run(us_raw) } <= 1 {
         return true;

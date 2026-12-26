@@ -7,8 +7,7 @@ use core::ptr;
 use crate::cd::compact::{
     CSiftColDeltaBatch, CSiftColDeltaChain, CSiftColDeltaCompactPlan, CSiftColDeltaHorizon,
     CSiftColDeltaPageSource, CSiftColDeltaRemap, SiftColDeltaCarryRs, sift_col_delta_carry_begin,
-    sift_rs_col_delta_carry_end, sift_rs_col_delta_carry_feed, sift_rs_col_delta_compact_plan,
-    sift_rs_col_delta_compact_stream,
+    sift_rs_col_delta_carry_end, sift_rs_col_delta_carry_feed, sift_rs_col_delta_compact_stream,
 };
 use crate::cd::dir_cov::{
     sift_cddir_cov_page_room, sift_rs_cddir_cov_can_widen_last, sift_rs_cddir_cov_page_append,
@@ -48,9 +47,8 @@ use crate::pg_leaf::cd_fold::{
 
 /// # Safety
 /// Pointers must match `sift_col_delta_compact_stream` C signature.
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_col_delta_compact_stream(
+pub unsafe fn sift_col_delta_compact_stream(
     src: *const CSiftColDeltaPageSource,
     gens: *const u64,
     ngens: c_int,
@@ -72,8 +70,7 @@ pub unsafe extern "C" fn sift_col_delta_compact_stream(
 
 /// # Safety
 /// Pointers must match `sift_col_delta_freeze_plan` C signature.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_delta_freeze_plan(
+pub unsafe fn sift_col_delta_freeze_plan(
     src: *const CSiftColDeltaPageSource,
     live: *const u64,
     nlive: c_int,
@@ -100,33 +97,8 @@ pub unsafe extern "C" fn sift_col_delta_freeze_plan(
 }
 
 /// # Safety
-/// Pointers must match `sift_col_delta_compact_plan` C signature.
-#[unsafe(no_mangle)]
-#[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_col_delta_compact_plan(
-    chain: *const CSiftColDeltaChain,
-    gens: *const u64,
-    ngens: c_int,
-    live: *const u64,
-    nlive: c_int,
-    hz: *const CSiftColDeltaHorizon,
-    fold_limit: u32,
-    plan: *mut CSiftColDeltaCompactPlan,
-) {
-    // SAFETY: delegates via `rs_void` to `sift_rs_col_delta_compact_plan`.
-    unsafe {
-        rs_void(ptr::null_mut(), |eb| {
-            sift_rs_col_delta_compact_plan(
-                chain, gens, ngens, live, nlive, hz, fold_limit, plan, eb,
-            )
-        });
-    }
-}
-
-/// # Safety
 /// Pointers must match `sift_col_delta_carry_feed` C signature.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_delta_carry_feed(
+pub unsafe fn sift_col_delta_carry_feed(
     c: *mut SiftColDeltaCarryRs,
     p: *const CSiftColDeltaCompactPlan,
     s: *const CSiftColDeltaPageSource,
@@ -143,16 +115,14 @@ pub unsafe extern "C" fn sift_col_delta_carry_feed(
 
 /// # Safety
 /// `c` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_delta_carry_end(c: *mut SiftColDeltaCarryRs) {
+pub unsafe fn sift_col_delta_carry_end(c: *mut SiftColDeltaCarryRs) {
     // SAFETY: delegates via `rs_void` to `sift_rs_col_delta_carry_end`.
     unsafe { rs_void(ptr::null_mut(), |eb| sift_rs_col_delta_carry_end(c, eb)) };
 }
 
 /// # Safety
 /// Pointers must match `sift_col_delta_compact_carry` C signature.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_delta_compact_carry(
+pub unsafe fn sift_col_delta_compact_carry(
     p: *const CSiftColDeltaCompactPlan,
     s: *const CSiftColDeltaPageSource,
     next: CFullTransactionId,
@@ -191,9 +161,8 @@ pub unsafe extern "C" fn sift_col_delta_append_redo(r: *mut c_void) {
 
 /// # Safety
 /// Pointers must match `sift_cddir_xlog_append` C signature.
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_cddir_xlog_append(
+pub unsafe fn sift_cddir_xlog_append(
     r: *mut c_void,
     db: c_int,
     tb: c_int,
@@ -221,8 +190,7 @@ pub unsafe extern "C" fn sift_cddir_xlog_append_redo(r: *mut c_void) {
 
 /// # Safety
 /// `p` must be valid for `n` elements when `n > 0`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_delta_sorted_gens(p: *const c_void, n: c_int) -> *mut u64 {
+pub unsafe fn sift_col_delta_sorted_gens(p: *const c_void, n: c_int) -> *mut u64 {
     // SAFETY: delegates via `rs_out`.
     unsafe {
         rs_out(ptr::null_mut(), ptr::null_mut(), |o, eb| {
@@ -475,8 +443,7 @@ pub unsafe extern "C" fn sift_cddir_chain_read(
 
 /// # Safety
 /// Pointers must match `sift_col_delta_disk_append_in_place` C signature.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_delta_disk_append_in_place(
+pub unsafe fn sift_col_delta_disk_append_in_place(
     d: *mut c_void,
     a: *const CSiftColDeltaAnchor,
     b: *mut CSiftColDeltaBatch,
@@ -494,8 +461,7 @@ pub unsafe extern "C" fn sift_col_delta_disk_append_in_place(
 
 /// # Safety
 /// `page` must be an 8192-byte writable page buffer.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_cddir_cov_page_init(
+pub unsafe fn sift_cddir_cov_page_init(
     page: *mut c_char,
     gen_id: u64,
     pid: u32,
@@ -512,9 +478,8 @@ pub unsafe extern "C" fn sift_cddir_cov_page_init(
 
 /// # Safety
 /// Pointers must match `sift_cddir_cov_page_append` C signature.
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_cddir_cov_page_append(
+pub unsafe fn sift_cddir_cov_page_append(
     page: *mut c_char,
     ents: *const CSiftColDeltaDirEntry,
     n: c_int,
@@ -589,8 +554,7 @@ pub unsafe extern "C" fn sift_par_cdview_append(s: *mut c_void, tv: *const c_voi
 
 /// # Safety
 /// `base` and `tv` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_par_cdview_attach(base: *const c_void, off: u32, tv: *mut c_void) {
+pub unsafe fn sift_par_cdview_attach(base: *const c_void, off: u32, tv: *mut c_void) {
     if base.is_null() {
         return;
     }

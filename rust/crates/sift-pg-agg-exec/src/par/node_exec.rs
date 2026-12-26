@@ -51,8 +51,7 @@ use sift_pg_base::abi::externs::MemoryContextDelete;
 
 use crate::par::node::*;
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_par_node_initialize(
+pub unsafe fn sift_agg_par_node_initialize(
     pn: *mut CSiftAggParNode,
     pcxt: *mut c_void,
     chunk: *mut c_void,
@@ -96,8 +95,7 @@ pub unsafe extern "C" fn sift_agg_par_node_initialize(
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_par_node_reinitialize(
+pub unsafe fn sift_agg_par_node_reinitialize(
     pn: *mut CSiftAggParNode,
     pcxt: *mut c_void,
     chunk: *mut c_void,
@@ -154,8 +152,7 @@ pub unsafe extern "C" fn sift_agg_par_node_reinitialize(
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_par_node_worker(pn: *mut CSiftAggParNode, chunk: *mut c_void) {
+pub unsafe fn sift_agg_par_node_worker(pn: *mut CSiftAggParNode, chunk: *mut c_void) {
     // SAFETY: runs inside `pwt_pg_entry`.
     unsafe {
         pwt_pg_entry(|| {
@@ -205,7 +202,6 @@ unsafe fn par_launched_inner(
     Ok(())
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_par_launched(
     o: *mut CSiftAggParOwner,
     cx: *mut HostMemCtx,
@@ -409,8 +405,7 @@ pub unsafe extern "C" fn sift_agg_par_node_end(pn: *mut CSiftAggParNode) {
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_par_node_shutdown(pn: *mut CSiftAggParNode) {
+pub unsafe fn sift_agg_par_node_shutdown(pn: *mut CSiftAggParNode) {
     // SAFETY: runs inside `pwt_pg_entry`.
     unsafe {
         pwt_pg_entry(|| {

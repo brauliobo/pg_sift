@@ -556,8 +556,7 @@ pub unsafe extern "C" fn sift_agg_sweep_end(w_raw: *mut c_void) {
 }
 
 /// Runs ordered-distinct sweep when eligible (`sift_agg_dist_sweep`).
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_dist_sweep(
+pub unsafe fn sift_agg_dist_sweep(
     g_io: *mut *mut CSiftAggGroup,
     gcx: *mut HostMemCtx,
     spec: *const CSiftAggSpec,

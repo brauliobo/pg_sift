@@ -249,8 +249,7 @@ pub unsafe extern "C" fn sift_rs_f2_sl_mat(s: *mut c_void) {
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2_slot_mark_written(s: *mut c_void, cid: u32) {
+pub unsafe fn sift_f2_slot_mark_written(s: *mut c_void, cid: u32) {
     let Ok(si) = slot_info(s) else { return };
     if !si.b0 {
         return;
@@ -269,13 +268,7 @@ pub unsafe extern "C" fn sift_f2_slot_mark_written(s: *mut c_void, cid: u32) {
     ss.sys_cid = act.a;
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2_slot_note_epq_ack(
-    s: *mut c_void,
-    l: *const RelFileLocator,
-    t: u64,
-    c: u32,
-) {
+pub unsafe fn sift_f2_slot_note_epq_ack(s: *mut c_void, l: *const RelFileLocator, t: u64, c: u32) {
     let Ok(si) = slot_info(s) else { return };
     if !si.b0 {
         return;

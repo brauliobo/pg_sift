@@ -720,9 +720,8 @@ pub unsafe fn two_partition_cohorts_inner(
 ///
 /// # Safety
 /// All pointers satisfy C-ABI contracts.
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_two_partition_cohorts(
+pub unsafe fn sift_two_partition_cohorts(
     order: *const c_int,
     nord: c_int,
     narms: c_int,

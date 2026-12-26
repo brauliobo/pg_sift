@@ -153,12 +153,7 @@ fn calendar_date_timestamp(day: i64) -> Option<i64> {
 ///
 /// # Safety
 /// `b` and `stride` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_datebin_init(
-    b: *mut CSiftDateBin,
-    stride: *const CSiftInterval16,
-    origin: i64,
-) {
+pub unsafe fn sift_datebin_init(b: *mut CSiftDateBin, stride: *const CSiftInterval16, origin: i64) {
     // SAFETY: `b` and `stride` are valid.
     let db = unsafe { &mut *b };
     // SAFETY: `stride` is valid.
@@ -305,8 +300,7 @@ pub extern "C" fn sift_datebin_message(s: u32) -> *const c_char {
 ///
 /// # Safety
 /// `out` must be a valid writable pointer.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_numavg_exact(
+pub unsafe fn sift_numavg_exact(
     sum: CSiftI128,
     count: u64,
     sum_scale: c_int,

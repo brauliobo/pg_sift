@@ -19,8 +19,7 @@ std::thread_local! {
 ///
 /// # Safety
 /// `term` must point to at least 9 writable bytes.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_bm25_unique_term(key: u64, term: *mut c_char) {
+pub unsafe fn sift_bm25_unique_term(key: u64, term: *mut c_char) {
     let bytes = key.to_be_bytes();
     // SAFETY: `term` has 9 writable bytes.
     unsafe {

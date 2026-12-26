@@ -423,8 +423,7 @@ unsafe extern "C" fn semi_evict_cb(_ctx: *mut c_void) -> bool {
 
 /// # Safety
 /// Caller must pass valid C-ABI pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_semi_cache_get(
+pub unsafe fn sift_semi_cache_get(
     dim: u32,
     attno: i16,
     quals: *const c_char,
@@ -473,8 +472,7 @@ pub unsafe extern "C" fn sift_semi_cache_get(
 
 /// # Safety
 /// Caller must pass valid C-ABI pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_semi_cache_put(
+pub unsafe fn sift_semi_cache_put(
     dim: u32,
     attno: i16,
     quals: *const c_char,
@@ -705,8 +703,7 @@ pub unsafe extern "C" fn sift_segcache_has(
 
 /// # Safety
 /// Caller must pass valid C-ABI pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_segcache_drop_file(loc: *const CRelFileLocator) {
+pub unsafe fn sift_segcache_drop_file(loc: *const CRelFileLocator) {
     // SAFETY: drops all cached segment entries for `loc`.
     unsafe { sift_rs_segcache_drop_file(loc.cast(), r3_pg_cache_free) };
 }
@@ -719,8 +716,7 @@ pub extern "C" fn sift_segcache_ready(handle: *mut c_void) {
 }
 
 #[cfg(feature = "testing")]
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_segcache_bytes() -> usize {
+pub fn sift_segcache_bytes() -> usize {
     sift_rs_segcache_bytes()
 }
 

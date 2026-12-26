@@ -114,8 +114,7 @@ pub unsafe extern "C" fn sift_rs_col_delta_watch_matches_fields(
 ///
 /// # Safety
 /// `w` and `r` must be valid; `head` must point to an 8192-byte page.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_delta_watch_cover(
+pub unsafe fn sift_col_delta_watch_cover(
     w: *mut CSiftColDeltaWatch,
     r: *const CSiftColDeltaWatchRead,
     npages: c_int,
@@ -172,8 +171,7 @@ pub unsafe extern "C" fn sift_rs_col_delta_watch_set(
 ///
 /// # Safety
 /// `r` must be a valid mutable `SiftColDeltaWatchRead`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_delta_watch_release(r: *mut CSiftColDeltaWatchRead) {
+pub unsafe fn sift_col_delta_watch_release(r: *mut CSiftColDeltaWatchRead) {
     // SAFETY: caller guarantees `r` is valid and `r.last` was allocated via `palloc`/`host_alloc`.
     unsafe {
         let Some(read) = r.as_mut() else {

@@ -39,7 +39,6 @@ pub extern "C" fn sift_agg_forced(c: f64) -> f64 {
 }
 
 /// Restores unforced cost when `sift.agg_force` is enabled (`sift_agg_unforced`).
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_agg_unforced(c: f64) -> f64 {
     if sift_agg_force.load(Ordering::Relaxed) {
         c / FORCE_SCALE

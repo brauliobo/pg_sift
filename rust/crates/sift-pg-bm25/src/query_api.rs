@@ -192,8 +192,7 @@ pub unsafe extern "C" fn sift_query_parse(src: *const c_char, len: c_int) -> *mu
 ///
 /// # Safety
 /// `srcs[..n]` and `lens[..n]` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_query_parse_any(
+pub unsafe fn sift_query_parse_any(
     srcs: *const *const c_char,
     lens: *const c_int,
     n: c_int,
@@ -343,12 +342,7 @@ pub(crate) unsafe fn sift_query_leaf_dead_prefix(
 ///
 /// # Safety
 /// `a` and `text[..len]` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_doc_open(
-    a: *mut RsAnalyzer,
-    text: *const c_char,
-    len: c_int,
-) -> *mut RsDoc {
+pub unsafe fn sift_doc_open(a: *mut RsAnalyzer, text: *const c_char, len: c_int) -> *mut RsDoc {
     let lim = read_bm25_limits();
     let mut d: *mut RsDoc = ptr::null_mut();
     let mut eb = SiftErrBuf::zeroed();

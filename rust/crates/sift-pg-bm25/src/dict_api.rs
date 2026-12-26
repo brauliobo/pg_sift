@@ -271,29 +271,6 @@ pub(crate) unsafe fn dict_writer_begin_status(
     SiftStatus::Ok
 }
 
-/// Begins a dictionary writer (`sift_dict_writer_begin_fmt`).
-///
-/// # Safety
-/// `sw` must be valid; `pool` and `arena` may be null or valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_dict_writer_begin_fmt(
-    sw: *mut c_void,
-    packed: bool,
-    pos2: bool,
-    fmt64: bool,
-    pool: *mut c_void,
-    arena: *mut c_void,
-) -> *mut CSiftDictWriter {
-    let mut w: *mut CSiftDictWriter = ptr::null_mut();
-    let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: delegates to status helper.
-    let st =
-        unsafe { dict_writer_begin_status(sw, packed, pos2, fmt64, pool, arena, &mut w, &mut eb) };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { check_r3(st, &eb) };
-    w
-}
-
 pub(crate) unsafe fn dict_add_status(
     w: *mut CSiftDictWriter,
     term: *const c_char,
@@ -315,24 +292,6 @@ pub(crate) unsafe fn dict_add_status(
             eb,
         )
     }
-}
-
-/// Adds a term to dictionary writer `w` (`sift_dict_add`).
-///
-/// # Safety
-/// `w`, `term[..len]`, and `info` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_dict_add(
-    w: *mut CSiftDictWriter,
-    term: *const c_char,
-    len: c_int,
-    info: *const SiftTermInfo,
-) {
-    let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: delegates to status helper.
-    let st = unsafe { dict_add_status(w, term, len, info, &mut eb) };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { check_r3(st, &eb) };
 }
 
 /// Returns count of non-inline slots written so far (`sift_dict_writer_nslots`).
@@ -498,20 +457,4 @@ pub(crate) unsafe fn dict_writer_finish_status(
         rs_drop_handle_now((*w).drop_handle);
     }
     SiftStatus::Ok
-}
-
-/// Finishes dictionary writer `w` and populates `hdr` (`sift_dict_writer_finish`).
-///
-/// # Safety
-/// `w` and `hdr` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_dict_writer_finish(
-    w: *mut CSiftDictWriter,
-    hdr: *mut CSiftSegHeaderData,
-) {
-    let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: delegates to status helper.
-    let st = unsafe { dict_writer_finish_status(w, hdr, &mut eb) };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { check_r3(st, &eb) };
 }

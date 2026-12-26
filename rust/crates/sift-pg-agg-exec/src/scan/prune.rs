@@ -130,7 +130,6 @@ unsafe fn plan_prune_unit_rs(
 ///
 /// # Safety
 /// `root`, `parent`, `leaves`, and `spec` must be valid.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_part_prune_plan(
     root: *mut c_void,
     parent: *mut c_void,
@@ -487,7 +486,6 @@ pub unsafe extern "C" fn sift_agg_part_prune_unpack(p: *mut c_void, s: *mut CSif
 ///
 /// # Safety
 /// `ps` and `k` must be valid.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_part_prune_packed(
     p: *mut c_void,
     np: c_int,

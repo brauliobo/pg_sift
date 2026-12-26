@@ -89,7 +89,6 @@ pub unsafe extern "C" fn sift_agg_scope_member_key(k: *mut c_void, col: i16, m: 
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_par_shareable(sp: *const CSiftAggSpec) -> bool {
     // SAFETY: runs inside `pwt_pg_entry`.
     unsafe {

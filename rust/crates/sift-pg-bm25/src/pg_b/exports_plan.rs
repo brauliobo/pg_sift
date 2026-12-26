@@ -7,7 +7,7 @@ use super::Bm25PgCall;
 use super::exports::{call_val, call_void};
 #[cfg(feature = "testing")]
 use super::seg_test;
-use super::{plan, plan_attr, plan_build, plan_match, plan_path, seg_sql};
+use super::{plan, plan_build, plan_match, plan_path, seg_sql};
 use crate::SiftSegEntry;
 use crate::guard::opt_slice;
 
@@ -63,55 +63,8 @@ pub struct CBm25VerifyWrap {
 /* ---- Planner C-ABI exports + callbacks ---- */
 
 /// # Safety
-/// `root` and `rel` must be valid PG planner pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_filter_bitmap_path(
-    root: *mut c_void,
-    rel: *mut c_void,
-) -> *mut c_void {
-    unsafe {
-        call_val(ptr::null_mut(), ptr::null_mut(), || {
-            plan_attr::filter_bitmap_path(root, rel)
-        })
-    }
-}
-
-/// # Safety
-/// `root`, `rel`, `bp`, and `est` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_filter_estimate(
-    root: *mut c_void,
-    rel: *mut c_void,
-    bp: *mut c_void,
-    est: *mut CSiftFilterEst,
-) {
-    unsafe {
-        call_void(ptr::null_mut(), || {
-            let e = plan_attr::filter_estimate(root, rel, bp)?;
-            (*est).cost = e.cost;
-            (*est).sel = e.sel;
-            (*est).start = e.start;
-            (*est).span = e.span;
-            Ok(())
-        });
-    }
-}
-
-/// # Safety
-/// `root` and `bitmap` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_filter_plan_deps(root: *mut c_void, bitmap: *mut c_void) {
-    unsafe {
-        call_void(ptr::null_mut(), || {
-            plan_attr::filter_plan_deps(root, bitmap)
-        })
-    };
-}
-
-/// # Safety
 /// `keys` must have `nkey` ints; `exprs` and `expr` must be valid PG nodes.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_key_is_whole(
+pub unsafe fn sift_key_is_whole(
     nkey: c_int,
     keys: *const c_int,
     exprs: *const c_void,
@@ -191,20 +144,6 @@ pub unsafe extern "C" fn rel_secured(root: *mut c_void, rel: *mut c_void) -> boo
 }
 
 /// # Safety
-/// `ri` must be a valid PG `RestrictInfo*`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rinfo_pushable(ri: *mut c_void) -> bool {
-    unsafe { call_val(ptr::null_mut(), false, || plan_match::rinfo_pushable(ri)) }
-}
-
-/// # Safety
-/// `stmt` and `plan_node` must be valid PG planner pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tie_node(stmt: *mut c_void, plan_node: *mut c_void) {
-    unsafe { call_void(ptr::null_mut(), || plan_match::tie_node(stmt, plan_node)) };
-}
-
-/// # Safety
 /// `root` and `rel` must be valid PG planner pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn score_exprs(root: *mut c_void, rel: *mut c_void) -> *mut c_void {
@@ -242,14 +181,12 @@ pub unsafe extern "C" fn reads_score_of(node: *mut c_void, relid: u32) -> bool {
 
 /// # Safety
 /// `rel` must be a valid PG `RelOptInfo*`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn is_partition(rel: *mut c_void) -> bool {
     unsafe { call_val(ptr::null_mut(), false, || plan_match::is_partition(rel)) }
 }
 
 /// # Safety
 /// `root`, `rel`, and `pk` must be valid pointers.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sorted_by_score(
     root: *mut c_void,
     rel: *mut c_void,
@@ -269,7 +206,6 @@ pub unsafe extern "C" fn sorted_by_score(
 
 /// # Safety
 /// `root` must be a valid PG `PlannerInfo*`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn scan_limit(root: *mut c_void, ranked: bool) -> i64 {
     unsafe { call_val(ptr::null_mut(), 0, || plan_match::scan_limit(root, ranked)) }
 }
@@ -317,7 +253,6 @@ pub unsafe extern "C" fn sift_dict_cost(index: *mut c_void, queries: *mut c_void
 
 /// # Safety
 /// `index`, `queries`, and output pointers must be valid.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_query_estimate(
     index: *mut c_void,
     queries: *mut c_void,
@@ -481,14 +416,12 @@ pub unsafe extern "C" fn bm25_v_step_heap(arg: *mut c_void) {
 #[cfg(feature = "testing")]
 /// # Safety
 /// `shared` must be a valid `SiftBuildShared*` or null.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn mem_track(shared: *mut c_void, slot: c_int) {
+pub unsafe fn mem_track(shared: *mut c_void, slot: c_int) {
     seg_test::mem_track_rs(shared, slot);
 }
 
 #[cfg(feature = "testing")]
-#[unsafe(no_mangle)]
-pub extern "C" fn mem_clear() {
+pub fn mem_clear() {
     seg_test::mem_clear_rs();
 }
 

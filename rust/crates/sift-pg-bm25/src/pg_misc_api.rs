@@ -179,8 +179,7 @@ fn build_estimate_key(
 ///
 /// # Safety
 /// `index`, `queries`, and `est` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_estimate_cached(
+pub unsafe fn sift_estimate_cached(
     index: *mut c_void,
     queries: *mut *mut c_void,
     nqueries: c_int,
@@ -235,8 +234,7 @@ pub unsafe extern "C" fn sift_estimate_cached(
 ///
 /// # Safety
 /// `index`, `srcs`, and `est` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_estimate_cached_src(
+pub unsafe fn sift_estimate_cached_src(
     index: *mut c_void,
     srcs: *const CSiftQuerySrc,
     nqueries: c_int,
@@ -311,8 +309,7 @@ pub unsafe extern "C" fn sift_estimate_cached_src(
 ///
 /// # Safety
 /// `loc` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_estimate_drop_file(loc: *const CRelFileLocator) {
+pub unsafe fn sift_estimate_drop_file(loc: *const CRelFileLocator) {
     // SAFETY: drops prefix matching `loc`.
     unsafe { sift_rs_est_cache_drop_prefix(loc.cast::<u8>(), size_of::<CRelFileLocator>()) };
 }

@@ -68,8 +68,7 @@ pub fn sift_rs_mx_status_of(mode: c_int) -> u32 {
 ///
 /// # Safety
 /// `s` must be null or point to a valid `SiftMxMembers`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_mx_has(s: *const CSiftMxMembers, mx: u32) -> bool {
+pub unsafe fn sift_mx_has(s: *const CSiftMxMembers, mx: u32) -> bool {
     // SAFETY: caller guarantees `s` is valid when non-null.
     unsafe { s.as_ref() }.is_some_and(|m| m.mx != 0 && m.mx == mx)
 }
@@ -191,8 +190,7 @@ pub unsafe fn sift_rs_ask_running(a: *mut CSiftXidAsk, xid: u32, is_cur: IsCurXi
 ///
 /// # Safety
 /// `a` may be null or valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_ask_committed(a: *const CSiftXidAsk, xid: u32) -> bool {
+pub unsafe fn sift_ask_committed(a: *const CSiftXidAsk, xid: u32) -> bool {
     // SAFETY: caller guarantees `a` is valid when non-null.
     unsafe { a.as_ref() }.is_some_and(|ask| ask_to_buf(ask).committed(xid))
 }
@@ -201,8 +199,7 @@ pub unsafe extern "C" fn sift_ask_committed(a: *const CSiftXidAsk, xid: u32) -> 
 ///
 /// # Safety
 /// `a` may be null or valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_ask_gone(a: *mut CSiftXidAsk, fxid: u64) -> bool {
+pub unsafe fn sift_ask_gone(a: *mut CSiftXidAsk, fxid: u64) -> bool {
     // SAFETY: caller guarantees `a` is valid when non-null.
     let Some(ask) = (unsafe { a.as_mut() }) else {
         return false;
@@ -217,8 +214,7 @@ pub unsafe extern "C" fn sift_ask_gone(a: *mut CSiftXidAsk, fxid: u64) -> bool {
 ///
 /// # Safety
 /// `a` may be null or valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_ask_must(a: *const CSiftXidAsk) -> bool {
+pub unsafe fn sift_ask_must(a: *const CSiftXidAsk) -> bool {
     // SAFETY: caller guarantees `a` is valid when non-null.
     unsafe { a.as_ref() }.is_some_and(|ask| ask_to_buf(ask).must_ask())
 }

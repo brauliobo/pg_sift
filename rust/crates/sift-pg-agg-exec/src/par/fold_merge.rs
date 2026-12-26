@@ -678,7 +678,6 @@ unsafe extern "C" fn par_ltake_sums(into: *mut c_void, from: *const c_void) {
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_par_engine_make(
     eng: *mut CSiftAggParEngine,
     sp: *const CSiftAggSpec,
@@ -789,8 +788,7 @@ pub unsafe extern "C" fn sift_agg_par_engine_make(
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_par_local_cap(env: *const c_void, bgt: u64) -> u64 {
+pub unsafe fn sift_agg_par_local_cap(env: *const c_void, bgt: u64) -> u64 {
     // SAFETY: `env` is a valid `CParEnv`.
     unsafe {
         let e = &*env.cast::<CParEnv>();
@@ -817,8 +815,7 @@ pub unsafe extern "C" fn sift_agg_par_local_group(loc: *mut c_void) -> *mut CSif
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_par_merge_group(r: *mut CSiftAggParRun, g: *mut CSiftAggGroup) {
+pub unsafe fn sift_agg_par_merge_group(r: *mut CSiftAggParRun, g: *mut CSiftAggGroup) {
     // SAFETY: runs inside `pwt_pg_entry`.
     unsafe {
         pwt_pg_entry(|| {
@@ -846,7 +843,6 @@ pub unsafe extern "C" fn sift_agg_par_merge_group(r: *mut CSiftAggParRun, g: *mu
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_par_engine_end(eng: *mut CSiftAggParEngine) {
     // SAFETY: runs inside `pwt_pg_entry`.
     unsafe {

@@ -93,8 +93,7 @@ pub unsafe extern "C" fn sift_rs_col_hear_apply(
 
 /// # Safety
 /// `heap`, `index` valid; `out` and `err` writable.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_hear_may_make(
+pub unsafe fn sift_rs_col_hear_may_make(
     heap: *mut c_void,
     index: *mut c_void,
     concurrent: bool,
@@ -120,11 +119,7 @@ pub unsafe extern "C" fn sift_rs_col_hear_may_make(
 
 /// # Safety
 /// `index` valid; `err` writable.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_hear_remove(
-    index: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe fn sift_rs_col_hear_remove(index: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
     ffi_guard!(err, {
         let tlist = find_trigs_list(index, false)?;
         let trigs = extract_trigs(tlist)?;
@@ -168,8 +163,7 @@ pub unsafe extern "C" fn sift_rs_col_hear_remove(
 
 /// # Safety
 /// `copy` valid; `err` writable.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_hear_defer_swap(
+pub unsafe fn sift_rs_col_hear_defer_swap(
     origin: u32,
     copy: *mut c_void,
     err: *mut SiftErrBuf,
@@ -277,8 +271,7 @@ pub unsafe extern "C" fn sift_rs_col_hear_swap_xact(
 
 /// # Safety
 /// `out` and `err` writable.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_track_function(
+pub unsafe fn sift_rs_col_track_function(
     missing_ok: bool,
     out: *mut u32,
     err: *mut SiftErrBuf,
@@ -289,8 +282,7 @@ pub unsafe extern "C" fn sift_rs_col_track_function(
 
 /// # Safety
 /// `heap` valid; `out` and `err` writable.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_track_deaf(
+pub unsafe fn sift_rs_col_track_deaf(
     heap: *mut c_void,
     out: *mut *const c_char,
     err: *mut SiftErrBuf,
@@ -329,11 +321,7 @@ pub unsafe extern "C" fn sift_rs_col_track_deaf(
 
 /// # Safety
 /// `out` and `err` writable.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_track_awaits_update(
-    out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe fn sift_rs_col_track_awaits_update(out: *mut bool, err: *mut SiftErrBuf) -> SiftStatus {
     ffi_guard!(err, {
         // SAFETY: reads PG `IsBinaryUpgrade` global.
         if !unsafe { sift_r3_th_is_binary_upgrade() } {
@@ -354,8 +342,7 @@ pub unsafe extern "C" fn sift_rs_col_track_awaits_update(
 
 /// # Safety
 /// `out` and `err` writable.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_track_legacy_trigger_index(
+pub unsafe fn sift_rs_col_track_legacy_trigger_index(
     trigger: u32,
     out: *mut u32,
     err: *mut SiftErrBuf,
@@ -366,8 +353,7 @@ pub unsafe extern "C" fn sift_rs_col_track_legacy_trigger_index(
 
 /// # Safety
 /// `out` and `err` writable.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_track_trigger_index(
+pub unsafe fn sift_rs_col_track_trigger_index(
     trigger: u32,
     out: *mut u32,
     err: *mut SiftErrBuf,
@@ -393,12 +379,7 @@ pub extern "C" fn sift_rs_col_ric_clear() {
 
 /// # Safety
 /// `err` writable.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_ric_record(
-    copy: u32,
-    am: u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe fn sift_rs_col_ric_record(copy: u32, am: u32, err: *mut SiftErrBuf) -> SiftStatus {
     ffi_guard!(err, {
         let (seen, need_cb) = REINDEX_PAIRS.with(|cell| {
             let v = cell.borrow();
@@ -523,8 +504,7 @@ pub unsafe extern "C" fn sift_rs_col_swap_origin_evidence(
 
 /// # Safety
 /// `heap`, `index`, `out`, `err` valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_swap_origin(
+pub unsafe fn sift_rs_col_swap_origin(
     heap: *mut c_void,
     index: *mut c_void,
     triggered: bool,

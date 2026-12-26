@@ -37,8 +37,7 @@ const fn fold_agg_ok(call: &CSiftAggCall) -> bool {
 ///
 /// # Safety
 /// `spec_raw` must be a valid `SiftAggSpec *`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_spec_fold_set(spec_raw: *const c_void) -> c_int {
+pub unsafe fn sift_agg_spec_fold_set(spec_raw: *const c_void) -> c_int {
     // SAFETY: caller guarantees `spec_raw` points to a valid `SiftAggSpec` with valid arrays.
     let (aggs, masks, nsets, topk) = unsafe {
         let spec = &*spec_raw.cast::<CSiftAggSpec>();

@@ -49,24 +49,21 @@ const SEG_SAMPLES: c_int = 256;
 
 /// # Safety
 /// Caller must pass valid C-ABI pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_seg_read_plan_add(plan: *mut CSegReadPlan, seg: *const SiftSegEntry) {
+pub unsafe fn sift_seg_read_plan_add(plan: *mut CSegReadPlan, seg: *const SiftSegEntry) {
     // SAFETY: delegates to Rust read plan helper.
     unsafe { sift_rs_seg_read_plan_add(plan, (*seg).sb_lo, (*seg).sb_hi, sift_seg_input_bytes()) };
 }
 
 /// # Safety
 /// Caller must pass valid C-ABI pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_seg_read_plan_fits(plan: *const CSegReadPlan, budget: usize) -> bool {
+pub unsafe fn sift_seg_read_plan_fits(plan: *const CSegReadPlan, budget: usize) -> bool {
     // SAFETY: delegates to Rust read plan helper.
     unsafe { sift_rs_seg_read_plan_fits(plan, budget, sift_seg_term_bytes(), sift_seg_sb_bytes()) }
 }
 
 /// # Safety
 /// Caller must pass valid C-ABI pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_seg_read_plan_admit(
+pub unsafe fn sift_seg_read_plan_admit(
     segs: *const SiftSegEntry,
     n: c_int,
     max_workers: c_int,
@@ -240,8 +237,7 @@ unsafe extern "C" fn seg_sample_cb(
 
 /// # Safety
 /// Caller must pass valid C-ABI pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_segs_cuts(
+pub unsafe fn sift_segs_cuts(
     segs: *mut *mut CSiftSegment,
     nsegs: c_int,
     min_bytes: u64,
@@ -302,8 +298,7 @@ pub unsafe extern "C" fn sift_segs_cuts(
 
 /// # Safety
 /// Caller must pass valid C-ABI pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_segs_write_docs(
+pub unsafe fn sift_segs_write_docs(
     segs: *mut *mut CSiftSegment,
     nsegs: c_int,
     budget: usize,
@@ -357,8 +352,7 @@ pub unsafe extern "C" fn sift_segs_write_docs(
 
 /// # Safety
 /// Caller must pass valid C-ABI pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_segs_write_range(
+pub unsafe fn sift_segs_write_range(
     segs: *mut *mut CSiftSegment,
     nsegs: c_int,
     budget: usize,
@@ -389,8 +383,7 @@ pub unsafe extern "C" fn sift_segs_write_range(
 
 /// # Safety
 /// Caller must pass valid C-ABI pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_segs_write(
+pub unsafe fn sift_segs_write(
     segs: *mut *mut CSiftSegment,
     nsegs: c_int,
     budget: usize,

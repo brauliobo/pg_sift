@@ -146,11 +146,7 @@ pub unsafe extern "C" fn sift_rs_fold_idx_add(
 ///
 /// # Safety
 /// `x` must be a valid `SiftRsFoldIdx` handle.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_delta_fold_idx_has_part(
-    x: *const SiftRsFoldIdx,
-    gen_idx: c_int,
-) -> bool {
+pub unsafe fn sift_col_delta_fold_idx_has_part(x: *const SiftRsFoldIdx, gen_idx: c_int) -> bool {
     // SAFETY: caller guarantees `x` is valid when non-null.
     unsafe { x.as_ref() }.is_some_and(|idx| idx.inner.has_part(gen_idx as usize))
 }
@@ -515,12 +511,7 @@ pub unsafe extern "C" fn sift_rs_fold_idx_gran_state_from_gm(
 ///
 /// # Safety
 /// `gm` may be null; `tids` must have `n` writable `u64` elements.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_fold_apply_row_tids(
-    gm: *const CSiftColDeltaGranMap,
-    tids: *mut u64,
-    n: u32,
-) {
+pub unsafe fn sift_rs_fold_apply_row_tids(gm: *const CSiftColDeltaGranMap, tids: *mut u64, n: u32) {
     if gm.is_null() || tids.is_null() || n == 0 {
         return;
     }

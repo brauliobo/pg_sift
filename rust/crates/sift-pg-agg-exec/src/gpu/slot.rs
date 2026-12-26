@@ -101,13 +101,7 @@ pub unsafe extern "C" fn sift_gpu_worker_fresh(shm: *mut CSiftGpuShm) -> bool {
 ///
 /// # Safety
 /// `s` must point to a valid `SiftGpuSlot`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_gpu_slot_move(
-    s: *mut CSiftGpuSlot,
-    gen_id: u32,
-    from: u32,
-    to: u32,
-) -> bool {
+pub unsafe fn sift_gpu_slot_move(s: *mut CSiftGpuSlot, gen_id: u32, from: u32, to: u32) -> bool {
     let expected = slot_word(gen_id, from);
     let desired = slot_word(gen_id, to);
     // SAFETY: `s` is a valid `SiftGpuSlot`.
@@ -122,8 +116,7 @@ pub unsafe extern "C" fn sift_gpu_slot_move(
 ///
 /// # Safety
 /// `s` must point to a valid `SiftGpuSlot`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_gpu_slot_set(s: *mut CSiftGpuSlot, gen_id: u32, st: u32) {
+pub unsafe fn sift_gpu_slot_set(s: *mut CSiftGpuSlot, gen_id: u32, st: u32) {
     fence(Ordering::Release);
     // SAFETY: `s` is a valid `SiftGpuSlot`.
     unsafe { (*s).word.store(slot_word(gen_id, st), Ordering::Relaxed) };
@@ -133,8 +126,7 @@ pub unsafe extern "C" fn sift_gpu_slot_set(s: *mut CSiftGpuSlot, gen_id: u32, st
 ///
 /// # Safety
 /// `s` must point to a valid `SiftGpuSlot`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_gpu_slot_finish(s: *mut CSiftGpuSlot, gen_id: u32, from: u32) {
+pub unsafe fn sift_gpu_slot_finish(s: *mut CSiftGpuSlot, gen_id: u32, from: u32) {
     // SAFETY: reads `owner_procno` while worker owns the slot.
     let owner = unsafe { (*s).owner_procno };
     // SAFETY: `s` is valid.
@@ -644,12 +636,7 @@ pub unsafe fn sift_rs_gpu_slot_result(
 ///
 /// # Safety
 /// `shm` and `s` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_gpu_slot_abandon(
-    shm: *mut CSiftGpuShm,
-    s: *mut CSiftGpuSlot,
-    gen_id: u32,
-) {
+pub unsafe fn sift_gpu_slot_abandon(shm: *mut CSiftGpuShm, s: *mut CSiftGpuSlot, gen_id: u32) {
     // SAFETY: atomically records cancellation and frees or wakes worker.
     unsafe {
         let _ = (*s).cancelled.swap(gen_id, Ordering::SeqCst);

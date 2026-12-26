@@ -163,8 +163,7 @@ pub unsafe extern "C" fn sift_par_next_range(arg: *mut c_void, lo: *mut u32, hi:
 
 /// # Safety
 /// Caller must pass valid C-ABI pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_par_units_claim(par: *mut CSiftPar) -> bool {
+pub unsafe fn sift_par_units_claim(par: *mut CSiftPar) -> bool {
     // SAFETY: atomic CAS on `units_state`.
     unsafe { sift_rs_par_cas_claim(r3_par_atomic_ptr((*par).sh, 1).cast()) }
 }
@@ -193,12 +192,7 @@ pub unsafe extern "C" fn sift_par_next_units(
 
 /// # Safety
 /// Caller must pass valid C-ABI pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_par_next_task(
-    par: *mut CSiftPar,
-    ntasks: i64,
-    task: *mut i64,
-) -> bool {
+pub unsafe fn sift_par_next_task(par: *mut CSiftPar, ntasks: i64, task: *mut i64) -> bool {
     // SAFETY: atomic task claim on `next`.
     unsafe {
         (*par).slot != LATE
@@ -208,8 +202,7 @@ pub unsafe extern "C" fn sift_par_next_task(
 
 /// # Safety
 /// Caller must pass valid C-ABI pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_par_units_claimed(par: *const CSiftPar, nunit: i64) -> i64 {
+pub unsafe fn sift_par_units_claimed(par: *const CSiftPar, nunit: i64) -> i64 {
     // SAFETY: reads claimed units count.
     unsafe {
         sift_rs_par_units_claimed(
@@ -222,24 +215,21 @@ pub unsafe extern "C" fn sift_par_units_claimed(par: *const CSiftPar, nunit: i64
 
 /// # Safety
 /// Caller must pass valid C-ABI pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_par_filter_claim(par: *mut CSiftPar) -> bool {
+pub unsafe fn sift_par_filter_claim(par: *mut CSiftPar) -> bool {
     // SAFETY: atomic CAS on `filter_state`.
     unsafe { sift_rs_par_cas_claim(r3_par_atomic_ptr((*par).sh, 2).cast()) }
 }
 
 /// # Safety
 /// Caller must pass valid C-ABI pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_par_theta(par: *const CSiftPar) -> f32 {
+pub unsafe fn sift_par_theta(par: *const CSiftPar) -> f32 {
     // SAFETY: loads atomic theta bound.
     unsafe { r3_par_theta_load((*par).sh) }
 }
 
 /// # Safety
 /// Caller must pass valid C-ABI pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_par_raise_theta(par: *mut CSiftPar, theta: f32) {
+pub unsafe fn sift_par_raise_theta(par: *mut CSiftPar, theta: f32) {
     // SAFETY: raises atomic theta bound monotonically.
     unsafe {
         if theta > r3_par_theta_load((*par).sh) {
@@ -250,8 +240,7 @@ pub unsafe extern "C" fn sift_par_raise_theta(par: *mut CSiftPar, theta: f32) {
 
 /// # Safety
 /// Caller must pass valid C-ABI pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_par_units_grow(
+pub unsafe fn sift_par_units_grow(
     par: *mut CSiftPar,
     ncur: i64,
     ncap: i64,
@@ -268,32 +257,28 @@ pub unsafe extern "C" fn sift_par_units_grow(
 
 /// # Safety
 /// Caller must pass valid C-ABI pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_par_units_publish(par: *mut CSiftPar, nunit: i64) {
+pub unsafe fn sift_par_units_publish(par: *mut CSiftPar, nunit: i64) {
     // SAFETY: publishes units and broadcasts CV.
     unsafe { r3_par_units_publish_raw(par, nunit) };
 }
 
 /// # Safety
 /// Caller must pass valid C-ABI pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_par_units_attach(par: *mut CSiftPar, nunit: *mut i64) -> *mut c_void {
+pub unsafe fn sift_par_units_attach(par: *mut CSiftPar, nunit: *mut i64) -> *mut c_void {
     // SAFETY: sleeps on CV until units ready and returns DSA address.
     unsafe { r3_par_units_attach_raw(par, nunit) }
 }
 
 /// # Safety
 /// Caller must pass valid C-ABI pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_par_claim_wbuf(par: *mut CSiftPar) -> bool {
+pub unsafe fn sift_par_claim_wbuf(par: *mut CSiftPar) -> bool {
     // SAFETY: claims write-buffer scoring slot under spinlock.
     unsafe { r3_par_claim_wbuf_raw(par) }
 }
 
 /// # Safety
 /// Caller must pass valid C-ABI pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_par_filter_publish(par: *mut CSiftPar, f: *const CSiftFilter) {
+pub unsafe fn sift_par_filter_publish(par: *mut CSiftPar, f: *const CSiftFilter) {
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: serializes `SiftFilter` into DSA and broadcasts CV.
     unsafe {
@@ -342,11 +327,7 @@ pub unsafe extern "C" fn sift_par_filter_publish(par: *mut CSiftPar, f: *const C
 
 /// # Safety
 /// Caller must pass valid C-ABI pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_par_filter_attach(
-    par: *mut CSiftPar,
-    mcxt: *mut c_void,
-) -> *mut CSiftFilter {
+pub unsafe fn sift_par_filter_attach(par: *mut CSiftPar, mcxt: *mut c_void) -> *mut CSiftFilter {
     let mut raw: *mut c_void = ptr::null_mut();
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: allocates `CSiftFilter` view pointing into shared DSA buffer.
@@ -513,25 +494,7 @@ pub(crate) unsafe fn par_stream_finish_status(
 
 /// # Safety
 /// Caller must pass valid C-ABI pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_par_stream_finish(
-    par: *mut CSiftPar,
-    next: SiftParNextCb,
-    arg: *mut c_void,
-) -> bool {
-    let mut emitter = false;
-    let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: delegates to status helper.
-    let st = unsafe { par_stream_finish_status(par, next, arg, &mut emitter, &mut eb) };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { check_r3(st, &eb) };
-    emitter
-}
-
-/// # Safety
-/// Caller must pass valid C-ABI pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_par_needs_stream(par: *const CSiftPar, max_hits: i64) -> bool {
+pub unsafe fn sift_par_needs_stream(par: *const CSiftPar, max_hits: i64) -> bool {
     // SAFETY: checks whether any slot is streaming or total published hits exceed `max_hits`.
     unsafe {
         let natt = r3_par_nattached((*par).sh);
@@ -756,21 +719,4 @@ pub(crate) unsafe fn par_merge_stream_status(
         }
         status
     }
-}
-
-/// # Safety
-/// Caller must pass valid C-ABI pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_par_merge_stream(
-    par: *mut CSiftPar,
-    self_next: SiftParNextCb,
-    self_arg: *mut c_void,
-    emit: SiftParEmitCb,
-    emit_arg: *mut c_void,
-) {
-    let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: delegates to zero-Drop-on-exit status helper.
-    let st = unsafe { par_merge_stream_status(par, self_next, self_arg, emit, emit_arg, &mut eb) };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { check_r3(st, &eb) };
 }

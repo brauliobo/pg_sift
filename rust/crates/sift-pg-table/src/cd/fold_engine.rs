@@ -119,8 +119,7 @@ unsafe fn walk_folded_trail_recs(
 /// # Safety
 /// All non-null pointers must be valid per caller contract.
 #[allow(clippy::too_many_arguments)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_cdfo_fold_gens_collect(
+pub unsafe fn sift_rs_cdfo_fold_gens_collect(
     trail: *mut c_void,
     parts: *const CPartDensityIn,
     nparts: c_int,
@@ -228,8 +227,7 @@ pub type FoldOpenHookFn = unsafe extern "C" fn(
 /// # Safety
 /// All non-null pointers must be valid per caller contract.
 #[allow(clippy::too_many_arguments)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_fold_open_scan(
+pub unsafe fn sift_rs_fold_open_scan(
     trail: *mut c_void,
     gens: *const u64,
     ngens: c_int,
@@ -434,8 +432,7 @@ impl GcPassHost for PgGcHost {
 ///
 /// # Safety
 /// `gone_out`, `bytes_out`, and `err` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_cdfo_gc_run(
+pub unsafe fn sift_rs_cdfo_gc_run(
     ctx: *mut c_void,
     op_fn: GcOpFn,
     gone_out: *mut bool,

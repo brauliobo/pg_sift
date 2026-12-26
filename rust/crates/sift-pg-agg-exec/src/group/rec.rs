@@ -340,8 +340,7 @@ fn bulk_bytes_calc(nkeys: usize, naggs: usize, n: u64) -> u64 {
 ///
 /// # Safety
 /// `g_raw` must be a valid `SiftAggGroup *`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_group_bulk_begin(g_raw: *mut c_void, records: u64) -> bool {
+pub unsafe fn sift_agg_group_bulk_begin(g_raw: *mut c_void, records: u64) -> bool {
     // SAFETY: caller guarantees `g_raw`, `g->spec`, and `g->set[0]` are valid.
     let (g, spec, set0_nk) = unsafe {
         let g = &mut *g_raw.cast::<CSiftAggGroup>();
@@ -393,8 +392,7 @@ pub unsafe extern "C" fn sift_agg_group_bulk_begin(g_raw: *mut c_void, records: 
 ///
 /// # Safety
 /// `g_raw` must be a valid `SiftAggGroup *`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_group_bulk_end(g_raw: *mut c_void) {
+pub unsafe fn sift_agg_group_bulk_end(g_raw: *mut c_void) {
     // SAFETY: `g_raw` points to a valid `SiftAggGroup`.
     let b = unsafe { (*g_raw.cast::<CSiftAggGroup>()).bulk.cast::<RsAggBulk>() };
     if !b.is_null() {

@@ -44,8 +44,7 @@ use sift_pg_core::bm25_simd::SiftGrp;
 ///
 /// # Safety
 /// `c` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_post_bmw128_ub(
+pub unsafe fn sift_post_bmw128_ub(
     c: *mut CSiftPostingCursor,
     rank_lo: u32,
     rank_hi: u32,
@@ -391,8 +390,7 @@ pub unsafe extern "C" fn sift_post_bounds(
 ///
 /// # Safety
 /// `c` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_post_group_all_tf1(c: *mut CSiftPostingCursor) -> bool {
+pub unsafe fn sift_post_group_all_tf1(c: *mut CSiftPostingCursor) -> bool {
     // SAFETY: `c` is valid.
     unsafe {
         if ((*c).info.flags & SIFT_TERM_INLINE) != 0 {

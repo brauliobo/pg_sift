@@ -108,8 +108,7 @@ unsafe fn star_pay_bits(d: &CSiftStarDim, pay: usize, row: usize) -> u64 {
 ///
 /// # Safety
 /// `dim` must point to a valid `SiftStarDim`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_ldim_keys_unique(dim: *const CSiftStarDim) -> bool {
+pub unsafe fn sift_agg_ldim_keys_unique(dim: *const CSiftStarDim) -> bool {
     if dim.is_null() {
         return true;
     }
@@ -194,8 +193,7 @@ pub unsafe extern "C" fn sift_agg_rdim_shift_interval(
 ///
 /// # Safety
 /// `em` must point to a valid `SiftUnEmit`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_un_emit_derive_ins(em: *const CSiftUnEmit) -> CSiftUnDeriveIns {
+pub unsafe fn sift_un_emit_derive_ins(em: *const CSiftUnEmit) -> CSiftUnDeriveIns {
     let mut di = CSiftUnDeriveIns {
         ncols: 0,
         nel: 0,

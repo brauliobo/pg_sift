@@ -9,29 +9,20 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 
 use crate::host::host_alloc_cur_pair;
 use crate::liveness::{
-    sift_rs_r3_count_dead, sift_rs_r3_live2, sift_rs_r3_live2_rows, sift_rs_r3_seg_bulkdelete,
-    sift_rs_r3_seg_delete_key, sift_rs_r3_seg_live_docs, sift_rs_r3_seg_live_mask,
-    sift_rs_r3_seg_live_rank, sift_rs_r3_seg_live_rows, sift_rs_r3_seg_live_totals,
-    sift_rs_r3_seg_lookup, sift_rs_r3_seg_page_live, sift_rs_r3_seg_page_mask_live,
-    sift_rs_r3_seg_refresh_dead,
+    sift_rs_r3_count_dead, sift_rs_r3_live2_rows, sift_rs_r3_seg_delete_key,
+    sift_rs_r3_seg_live_docs, sift_rs_r3_seg_live_mask, sift_rs_r3_seg_live_rank,
+    sift_rs_r3_seg_live_rows, sift_rs_r3_seg_lookup, sift_rs_r3_seg_page_live,
 };
 use crate::livestream::{
-    sift_rs_r3_doccache_init, sift_rs_r3_sbdocs_get, sift_rs_r3_sbdocs_raw, sift_rs_r3_seg_cursor,
-    sift_rs_r3_seg_cursor_doc, sift_rs_r3_seg_cursor_posting, sift_rs_r3_seg_cursor_term,
-    sift_rs_r3_seg_live_stats, sift_rs_r3_seg_readers, sift_rs_r3_seg_stream,
+    sift_rs_r3_seg_cursor, sift_rs_r3_seg_cursor_doc, sift_rs_r3_seg_readers, sift_rs_r3_seg_stream,
 };
 use crate::query_api::check_r3;
-use crate::seg_abi::{
-    CDocCache, CDocSet, CItemPointerData, CLive2, CSBDocs, CSiftDocChunk, CSiftLive2HeaderData,
-    CSiftScoreRef, CSiftSegSink, CSiftSegment,
-};
+use crate::seg_abi::{CSiftDocChunk, CSiftLive2HeaderData, CSiftSegSink, CSiftSegment};
 use crate::seg_api::sift_seg_docs_next;
 use crate::{SiftCur, SiftTermInfo, swar_pc64};
 use sift_pg_core::bm25_simd::SiftGrp;
 
 use crate::consts::{SIFT_CUR_BUF, SIFT_SIMD_ALIGN};
-
-use crate::host_ops::io_ops::r3_host_bulkdelete_stats_add;
 
 #[repr(C)]
 struct LiveCur {
@@ -100,21 +91,7 @@ pub(crate) unsafe fn seg_live_cursor_new_rs(
 
 /// # Safety
 /// Caller must pass valid C-ABI pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn live2(seg: *mut CSiftSegment) -> *mut CLive2 {
-    let mut l2: *mut CLive2 = ptr::null_mut();
-    let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: delegates to Rust live2 loader.
-    let st = unsafe { sift_rs_r3_live2(seg, &mut l2, &mut eb) };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { check_r3(st, &eb) };
-    l2
-}
-
-/// # Safety
-/// Caller must pass valid C-ABI pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn live2_rows(seg: *mut CSiftSegment, sb: u32) -> *const SiftGrp {
+pub unsafe fn live2_rows(seg: *mut CSiftSegment, sb: u32) -> *const SiftGrp {
     let mut g: *const SiftGrp = ptr::null();
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: delegates to Rust live2 rows loader.
@@ -126,26 +103,7 @@ pub unsafe extern "C" fn live2_rows(seg: *mut CSiftSegment, sb: u32) -> *const S
 
 /// # Safety
 /// Caller must pass valid C-ABI pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_seg_page_mask_live(
-    seg: *mut CSiftSegment,
-    dc: *const CSiftDocChunk,
-    page: c_int,
-    mask: *mut u64,
-) -> c_int {
-    let mut n: c_int = 0;
-    let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: delegates to Rust liveness filter.
-    let st = unsafe { sift_rs_r3_seg_page_mask_live(seg, dc, page, mask, &mut n, &mut eb) };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { check_r3(st, &eb) };
-    n
-}
-
-/// # Safety
-/// Caller must pass valid C-ABI pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_seg_live_rows(
+pub unsafe fn sift_seg_live_rows(
     seg: *mut CSiftSegment,
     sb: u32,
     legacy: *mut SiftGrp,
@@ -195,8 +153,7 @@ pub unsafe extern "C" fn sift_seg_page_live(
 
 /// # Safety
 /// Caller must pass valid C-ABI pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_seg_lookup(
+pub unsafe fn sift_seg_lookup(
     seg: *mut CSiftSegment,
     term: *const c_char,
     len: c_int,
@@ -209,21 +166,6 @@ pub unsafe extern "C" fn sift_seg_lookup(
     // SAFETY: zero live `Drop` locals.
     unsafe { check_r3(st, &eb) };
     ok
-}
-
-/// # Safety
-/// Caller must pass valid C-ABI pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_seg_live_totals(
-    seg: *mut CSiftSegment,
-    ndocs: *mut u64,
-    sum_dl: *mut u64,
-) {
-    let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: delegates to Rust live totals.
-    let st = unsafe { sift_rs_r3_seg_live_totals(seg, ndocs, sum_dl, &mut eb) };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { check_r3(st, &eb) };
 }
 
 /// # Safety
@@ -254,52 +196,12 @@ pub unsafe extern "C" fn sift_seg_delete_key(seg: *mut CSiftSegment, key: u64) -
 
 /// # Safety
 /// Caller must pass valid C-ABI pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn count_dead(
-    seg: *mut CSiftSegment,
-    h: *const CSiftLive2HeaderData,
-    dead: *mut u32,
-) {
+pub unsafe fn count_dead(seg: *mut CSiftSegment, h: *const CSiftLive2HeaderData, dead: *mut u32) {
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: delegates to Rust dead counter.
     let st = unsafe { sift_rs_r3_count_dead(seg, h, dead, &mut eb) };
     // SAFETY: zero live `Drop` locals.
     unsafe { check_r3(st, &eb) };
-}
-
-/// # Safety
-/// Caller must pass valid C-ABI pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_seg_refresh_dead(
-    seg: *mut CSiftSegment,
-    ref_p: *const CSiftScoreRef,
-) {
-    let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: delegates to Rust dead refresher.
-    let st = unsafe { sift_rs_r3_seg_refresh_dead(seg, ref_p, &mut eb) };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { check_r3(st, &eb) };
-}
-
-/// # Safety
-/// Caller must pass valid C-ABI pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_seg_bulkdelete(
-    seg: *mut CSiftSegment,
-    cb: unsafe extern "C" fn(*mut CItemPointerData, *mut c_void) -> bool,
-    cbstate: *mut c_void,
-    stats: *mut c_void,
-) -> i64 {
-    let mut rem: i64 = 0;
-    let mut kept: i64 = 0;
-    let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: delegates to Rust bulkdelete and updates PG `IndexBulkDeleteResult`.
-    let st = unsafe { sift_rs_r3_seg_bulkdelete(seg, cb, cbstate, &mut rem, &mut kept, &mut eb) };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { check_r3(st, &eb) };
-    // SAFETY: `stats` is valid `IndexBulkDeleteResult`.
-    unsafe { r3_host_bulkdelete_stats_add(stats, kept, rem) };
-    rem
 }
 
 /// # Safety
@@ -317,56 +219,7 @@ pub unsafe extern "C" fn sift_seg_live_docs(seg: *mut CSiftSegment) -> u64 {
 
 /// # Safety
 /// Caller must pass valid C-ABI pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn doccache_init(
-    dc: *mut CDocCache,
-    seg: *mut CSiftSegment,
-    mcxt: *mut c_void,
-    budget: usize,
-    shared: *mut CDocSet,
-) {
-    let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: delegates to Rust doccache init.
-    let st = unsafe { sift_rs_r3_doccache_init(dc, seg, mcxt, budget, shared, &mut eb) };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { check_r3(st, &eb) };
-}
-
-/// # Safety
-/// Caller must pass valid C-ABI pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sbdocs_get(dc: *mut CDocCache, sb: u32) -> *mut CSBDocs {
-    let mut e: *mut CSBDocs = ptr::null_mut();
-    let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: delegates to Rust sbdocs_get.
-    let st = unsafe { sift_rs_r3_sbdocs_get(dc, sb, &mut e, &mut eb) };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { check_r3(st, &eb) };
-    e
-}
-
-/// # Safety
-/// Caller must pass valid C-ABI pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sbdocs_raw(
-    dc: *mut CDocCache,
-    e: *const CSBDocs,
-    key: u64,
-    slot: *mut u32,
-) -> u16 {
-    let mut dl: u16 = 0;
-    let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: delegates to Rust sbdocs_raw.
-    let st = unsafe { sift_rs_r3_sbdocs_raw(dc, e, key, slot, &mut dl, &mut eb) };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { check_r3(st, &eb) };
-    dl
-}
-
-/// # Safety
-/// Caller must pass valid C-ABI pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_seg_readers(budget: usize, depth: c_int) -> *mut c_void {
+pub unsafe fn sift_seg_readers(budget: usize, depth: c_int) -> *mut c_void {
     let mut p: *mut c_void = ptr::null_mut();
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: delegates to Rust seg_readers.
@@ -435,59 +288,4 @@ pub unsafe extern "C" fn sift_seg_cursor_doc(
     // SAFETY: zero live `Drop` locals.
     unsafe { check_r3(st, &eb) };
     ok
-}
-
-/// # Safety
-/// Caller must pass valid C-ABI pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_seg_cursor_term(
-    c: *mut c_void,
-    term: *mut *const c_char,
-    len: *mut c_int,
-    info: *mut SiftTermInfo,
-) -> bool {
-    let mut ok = false;
-    let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: delegates to Rust seg_cursor_term.
-    let st =
-        unsafe { sift_rs_r3_seg_cursor_term(c.cast(), term.cast(), len, info, &mut ok, &mut eb) };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { check_r3(st, &eb) };
-    ok
-}
-
-/// # Safety
-/// Caller must pass valid C-ABI pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_seg_cursor_posting(
-    c: *mut c_void,
-    key: *mut u64,
-    tf: *mut u8,
-    dl: *mut u16,
-    rec: *mut *const u8,
-    len: *mut u32,
-) -> bool {
-    let mut ok = false;
-    let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: delegates to Rust seg_cursor_posting.
-    let st =
-        unsafe { sift_rs_r3_seg_cursor_posting(c.cast(), key, tf, dl, rec, len, &mut ok, &mut eb) };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { check_r3(st, &eb) };
-    ok
-}
-
-/// # Safety
-/// Caller must pass valid C-ABI pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_seg_live_stats(
-    seg: *mut CSiftSegment,
-    ndocs: *mut u64,
-    sum_dl: *mut u64,
-) {
-    let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: delegates to Rust seg_live_stats.
-    let st = unsafe { sift_rs_r3_seg_live_stats(seg, ndocs, sum_dl, &mut eb) };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { check_r3(st, &eb) };
 }

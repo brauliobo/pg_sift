@@ -109,8 +109,7 @@ pub unsafe extern "C" fn sift_cddir_cov_extract_records(
 ///
 /// # Safety
 /// `page` must point to an 8192-byte page; `out` must have `cap` writable items.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_cddir_cov_extract_page(
+pub unsafe fn sift_cddir_cov_extract_page(
     page: *const c_char,
     page_ordinal: u16,
     out: *mut CSiftCdCoverage,
@@ -130,8 +129,7 @@ pub unsafe extern "C" fn sift_cddir_cov_extract_page(
 ///
 /// # Safety
 /// `page` must point to an 8192-byte CDDIR page when non-null.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_cddir_page_is_v2(page: *const c_char) -> bool {
+pub unsafe fn sift_cddir_page_is_v2(page: *const c_char) -> bool {
     // SAFETY: `page` points to an 8192-byte page when non-null.
     let buf = unsafe { opt_slice(page.cast::<u8>(), SIFT_RS_BLCKSZ) };
     dir_cov::page_is_v2(buf)
@@ -141,8 +139,7 @@ pub unsafe extern "C" fn sift_cddir_page_is_v2(page: *const c_char) -> bool {
 ///
 /// # Safety
 /// `page` must point to an 8192-byte CDDIR v2 page.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_cddir_cov_page_hdr(page: *const c_char) -> *const CSiftCdCovHdr {
+pub unsafe fn sift_cddir_cov_page_hdr(page: *const c_char) -> *const CSiftCdCovHdr {
     // SAFETY: `page` points to an 8192-byte CDDIR v2 page.
     let buf = unsafe { opt_slice(page.cast::<u8>(), SIFT_RS_BLCKSZ) };
     let Some((ch_off, _)) = dir_cov::cov_page_offsets(buf) else {
@@ -156,8 +153,7 @@ pub unsafe extern "C" fn sift_cddir_cov_page_hdr(page: *const c_char) -> *const 
 ///
 /// # Safety
 /// `page` must point to an 8192-byte CDDIR v2 page.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_cddir_cov_page_items(page: *const c_char) -> *const CSiftCdCoverage {
+pub unsafe fn sift_cddir_cov_page_items(page: *const c_char) -> *const CSiftCdCoverage {
     // SAFETY: `page` points to an 8192-byte CDDIR v2 page.
     let buf = unsafe { opt_slice(page.cast::<u8>(), SIFT_RS_BLCKSZ) };
     let Some((_, items_off)) = dir_cov::cov_page_offsets(buf) else {
@@ -186,8 +182,7 @@ pub unsafe extern "C" fn sift_cddir_cov_page_check(page: *const c_char) -> *cons
 ///
 /// # Safety
 /// `page` must point to an 8192-byte CDDIR page.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_cddir_cov_page_room(
+pub unsafe fn sift_cddir_cov_page_room(
     page: *const c_char,
     add_entries: c_int,
     add_cov: u32,

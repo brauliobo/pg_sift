@@ -50,8 +50,7 @@ pub unsafe extern "C" fn sift_agg_two_input_states(node: *const c_void) -> *mut 
 ///
 /// # Safety
 /// `st_ptr` must be valid; `g` may be null.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_two_note_inner_group(st_ptr: *mut c_void, g: *const c_void) {
+pub unsafe fn sift_two_note_inner_group(st_ptr: *mut c_void, g: *const c_void) {
     if g.is_null() {
         return;
     }
@@ -73,8 +72,7 @@ pub unsafe extern "C" fn sift_two_note_inner_group(st_ptr: *mut c_void, g: *cons
 ///
 /// # Safety
 /// `st_ptr` must be a valid `TwoState *`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_two_drop_fold(st_ptr: *mut c_void) -> *mut TwoFold {
+pub unsafe fn sift_two_drop_fold(st_ptr: *mut c_void) -> *mut TwoFold {
     let st = unsafe { state_tail(st_ptr) };
     if !st.group.is_null() {
         let mut io = CTgvIo::default();
@@ -164,8 +162,7 @@ unsafe fn drain_inner_group_inner(
 ///
 /// # Safety
 /// All PostgreSQL pointers must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_two_drain_inner_group(
+pub unsafe fn sift_two_drain_inner_group(
     st_ptr: *mut c_void,
     sub: *mut c_void,
     css: *mut c_void,

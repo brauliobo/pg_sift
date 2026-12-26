@@ -32,7 +32,6 @@ pub const PLAN_GROUP: PlanGroupHooks = PlanGroupHooks {
     sift_rs_group_merge_acc: crate::agg::plan::group::driver::sift_rs_group_merge_acc,
     #[cfg(feature = "host-pg")]
     sift_rs_group_update_set: crate::agg::plan::group::driver::sift_rs_group_update_set,
-    sift_rs_du64g_add: crate::agg::plan::group::du64_grouped::sift_rs_du64g_add,
     sift_rs_du64g_add_batch: crate::agg::plan::group::du64_grouped::sift_rs_du64g_add_batch,
     sift_rs_du64g_bytes: crate::agg::plan::group::du64_grouped::sift_rs_du64g_bytes,
     sift_rs_du64g_create: crate::agg::plan::group::du64_grouped::sift_rs_du64g_create,

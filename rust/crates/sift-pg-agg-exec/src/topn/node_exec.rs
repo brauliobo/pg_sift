@@ -193,8 +193,7 @@ pub unsafe extern "C" fn sift_rs_pwt_topn_rescan(
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_topn_explain_fetches(es: *mut c_void, n: u64) {
+pub unsafe fn sift_agg_topn_explain_fetches(es: *mut c_void, n: u64) {
     // SAFETY: runs inside `pwt_pg_entry`.
     unsafe {
         pwt_pg_entry(|| {

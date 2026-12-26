@@ -250,8 +250,7 @@ pub unsafe extern "C" fn sift_rs_wmemo_hint(name: *const u8, len: usize, k: i64,
 ///
 /// # Safety
 /// `loc` must point to a valid `CRelFileLocator`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_wide_memo_drop_file(loc: *const CRelFileLocator) {
+pub unsafe fn sift_wide_memo_drop_file(loc: *const CRelFileLocator) {
     // SAFETY: `loc` is valid.
     let loc_val = unsafe { *loc };
     let loc_bytes: [u8; 12] = [

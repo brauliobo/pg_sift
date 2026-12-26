@@ -391,8 +391,7 @@ pub extern "C" fn sift_colz_bound(alg: c_int, n: usize) -> usize {
     }
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_colz_thread_init() {
+pub fn sift_colz_thread_init() {
     #[cfg(feature = "host-pg")]
     ZSTD_TLS.with(|cell| {
         cell.borrow_mut().pool_thread = true;
@@ -566,8 +565,7 @@ pub unsafe extern "C" fn sift_colz_decompress(
 
 /// # Safety
 /// `src` must be readable for `clen` bytes and `dst` writable for `len` bytes.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_colz_decompress_prefix(
+pub unsafe fn sift_colz_decompress_prefix(
     alg: c_int,
     src: *const c_void,
     clen: usize,

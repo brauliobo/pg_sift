@@ -6,8 +6,7 @@ use core::ffi::{c_int, c_void};
 use sift_shm::RelFileLocator;
 
 use crate::common::{
-    LOCK_WAIT_BLOCK, LOCK_WAIT_SKIP, TM_BEING_MODIFIED, TM_OK, XACT_EVENT_PREPARE, tbl_pg_val,
-    tbl_pg_void,
+    LOCK_WAIT_BLOCK, LOCK_WAIT_SKIP, TM_BEING_MODIFIED, TM_OK, XACT_EVENT_PREPARE, tbl_pg_void,
 };
 use crate::lock::esc::{
     CSiftEscModes, ESC, GetCurrentSubTransactionId, GetCurrentTransactionId, LocalLock, NO_LOCK,
@@ -264,37 +263,6 @@ pub unsafe fn esc_before_row_lock_impl(
     }
 }
 
-/// Direct C-ABI entrypoint `sift_esc_before_row_lock`.
-///
-/// # Safety
-/// All pointers must be valid.
-#[unsafe(no_mangle)]
-#[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_esc_before_row_lock(
-    rel: *mut c_void,
-    part_id: u64,
-    mode: c_int,
-    wait_policy: c_int,
-    covered_out: *mut bool,
-    reread_out: *mut bool,
-    tmfd: *mut c_void,
-) -> c_int {
-    // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
-    unsafe {
-        tbl_pg_val(rel, || {
-            esc_before_row_lock_impl(
-                rel,
-                part_id,
-                mode,
-                wait_policy,
-                covered_out,
-                reread_out,
-                tmfd,
-            )
-        })
-    }
-}
-
 fn rel_row_cap() -> u32 {
     let bytes = sift_cache_limit_bytes() as u64;
     let rows = bytes / 24 / (SIFT_TOUCHED_ROW_BYTES + 16);
@@ -355,8 +323,7 @@ fn esc_allow_rel_whole_local(nparts: u32, stripe_full: bool, pglm: bool) -> bool
 ///
 /// # Safety
 /// `loc` must be a valid `RelFileLocator *`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_esc_should_escalate(
+pub unsafe fn sift_esc_should_escalate(
     loc: *const RelFileLocator,
     part_id: u64,
     mode: c_int,
@@ -577,49 +544,11 @@ pub unsafe fn esc_promote_impl(
     }
 }
 
-/// Direct C-ABI entrypoint `sift_esc_promote`.
-///
-/// # Safety
-/// All pointers and callback must be valid.
-#[unsafe(no_mangle)]
-#[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_esc_promote(
-    rel: *mut c_void,
-    part_id: u64,
-    nparts: u32,
-    mode: c_int,
-    wait_policy: c_int,
-    stripe_full: bool,
-    release_cb: unsafe extern "C" fn(*const RelFileLocator, u64, u32),
-    escalated_out: *mut bool,
-    reread_out: *mut bool,
-    tmfd: *mut c_void,
-) -> c_int {
-    // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
-    unsafe {
-        tbl_pg_val(rel, || {
-            esc_promote_impl(
-                rel,
-                part_id,
-                nparts,
-                mode,
-                wait_policy,
-                stripe_full,
-                release_cb,
-                escalated_out,
-                reread_out,
-                tmfd,
-            )
-        })
-    }
-}
-
 /// Direct C-ABI entrypoint `sift_esc_pre_prepare`.
 ///
 /// # Safety
 /// `release_cb` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_esc_pre_prepare(
+pub unsafe fn sift_esc_pre_prepare(
     release_cb: unsafe extern "C" fn(*const RelFileLocator, u64, u32),
 ) {
     // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
@@ -726,8 +655,7 @@ fn esc_pre_prepare_impl(
 }
 
 /// Bumps `prepared_epoch` after PREPARE markers are installed.
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_esc_prepared() {
+pub fn sift_esc_prepared() {
     ESC.with(|c| {
         let st = c.borrow();
         if !st.shm.is_null() && !st.locks.is_empty() {
@@ -738,8 +666,7 @@ pub extern "C" fn sift_esc_prepared() {
 }
 
 /// Cleans up escalation locks and per-transaction state at transaction end.
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_esc_xact_end(event: c_int) {
+pub fn sift_esc_xact_end(event: c_int) {
     let (shm, locks) = ESC.with(|c| {
         let mut st = c.borrow_mut();
         let shm = st.shm;

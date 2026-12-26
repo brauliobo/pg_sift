@@ -346,8 +346,7 @@ unsafe fn agg_label(t: *const CTwoPlan, n: *mut c_void) -> Result<*mut c_char, S
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_two_labels(t: *const CTwoPlan) -> *mut c_void {
+pub unsafe fn sift_two_labels(t: *const CTwoPlan) -> *mut c_void {
     // SAFETY: runs inside `pwt_pg_entry`.
     unsafe {
         pwt_pg_entry(|| {
@@ -369,8 +368,7 @@ pub unsafe extern "C" fn sift_two_labels(t: *const CTwoPlan) -> *mut c_void {
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_two_plan_sort(t: *mut CTwoPlan) {
+pub unsafe fn sift_two_plan_sort(t: *mut CTwoPlan) {
     // SAFETY: runs inside `pwt_pg_entry`.
     unsafe {
         pwt_pg_entry(|| {
@@ -455,12 +453,7 @@ pub unsafe extern "C" fn sift_two_plan_sort(t: *mut CTwoPlan) {
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_two_dist_fuse_key(
-    t: *mut CTwoPlan,
-    a: *const c_void,
-    typid: u32,
-) -> i16 {
+pub unsafe fn sift_two_dist_fuse_key(t: *mut CTwoPlan, a: *const c_void, typid: u32) -> i16 {
     // SAFETY: runs inside `pwt_pg_entry`.
     unsafe {
         pwt_pg_entry(|| {

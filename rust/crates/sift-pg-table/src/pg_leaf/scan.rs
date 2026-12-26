@@ -548,22 +548,19 @@ pub unsafe fn sc_tid_valid_try(
     })
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tbl_f2_scan_judge_alive(sc: *mut c_void, snap: *mut c_void) {
+pub unsafe fn sift_tbl_f2_scan_judge_alive(sc: *mut c_void, snap: *mut c_void) {
     let s = unsafe { scan_rs_mut(sc) };
     s.alive_snap = snap;
     unsafe { sift_rs_tbl_f2_vis_begin(ptr::from_mut(&mut s.alive_vis).cast(), s.rel, snap) };
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tbl_f2_scan_row_alive(sc: *mut c_void) -> bool {
+pub unsafe fn sift_tbl_f2_scan_row_alive(sc: *mut c_void) -> bool {
     let s = unsafe { scan_rs_mut(sc) };
     let r = s.r as usize;
     ((s.alive[r / 64] >> (r % 64)) & 1) != 0
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tbl_f2_scan_saw_col_delta(sc: *mut c_void) -> bool {
+pub unsafe fn sift_tbl_f2_scan_saw_col_delta(sc: *mut c_void) -> bool {
     unsafe { scan_rs_mut(sc) }.saw_col_delta
 }
 
@@ -572,8 +569,7 @@ pub unsafe extern "C" fn sift_tbl_f2_scan_set_prune(sc: *mut c_void, p: *const c
     unsafe { scan_rs_mut(sc) }.prune = p;
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tbl_f2_scan_location(sc: *mut c_void) -> CSiftF2Loc {
+pub unsafe fn sift_tbl_f2_scan_location(sc: *mut c_void) -> CSiftF2Loc {
     let s = unsafe { scan_rs_mut(sc) };
     let w = s.window.as_ref().unwrap();
     let entry = w.parts[w.units[s.unit].part_idx as usize].entry;

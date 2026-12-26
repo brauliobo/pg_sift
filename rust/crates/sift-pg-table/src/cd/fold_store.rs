@@ -128,8 +128,7 @@ pub unsafe extern "C" fn sift_rs_fold_store_free(ptr: *mut c_void) {
 ///
 /// # Safety
 /// `ptr` and `added_out` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_fold_store_want_add(
+pub unsafe fn sift_rs_fold_store_want_add(
     ptr: *mut c_void,
     tid: u64,
     added_out: *mut bool,
@@ -153,8 +152,7 @@ pub unsafe extern "C" fn sift_rs_fold_store_want_add(
 ///
 /// # Safety
 /// `ptr` and output pointers must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_fold_store_lookup(
+pub unsafe fn sift_rs_fold_store_lookup(
     ptr: *mut c_void,
     tid: u64,
     pg_out: *mut u64,
@@ -193,8 +191,7 @@ pub unsafe extern "C" fn sift_rs_fold_store_lookup(
 ///
 /// # Safety
 /// `ptr`, `want_out`, `n_out`, and `next_out` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_fold_store_leaf_keys(
+pub unsafe fn sift_rs_fold_store_leaf_keys(
     ptr: *mut c_void,
     leaf_id: u32,
     want_out: *mut u64,
@@ -238,8 +235,7 @@ fn placed_row(p: &CPlaced) -> PlacedRow {
 ///
 /// # Safety
 /// `ptr`, `placed`, and `twice_out` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_fold_store_leaf_apply(
+pub unsafe fn sift_rs_fold_store_leaf_apply(
     ptr: *mut c_void,
     leaf_id: u32,
     placed: *const CPlaced,

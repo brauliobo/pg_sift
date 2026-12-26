@@ -206,7 +206,6 @@ unsafe extern "C" fn col_scan_held_col_rs(
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_col_scan_rel_paths(
     root: *mut c_void,
     rel: *mut c_void,

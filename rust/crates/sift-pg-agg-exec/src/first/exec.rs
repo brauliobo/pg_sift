@@ -529,10 +529,7 @@ pub unsafe fn sift_rs_agg_first_next(
 ///
 /// # Safety
 /// `f` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_first_stats(
-    f: *const CSiftAggFirst,
-) -> *const CSiftAggFirstStats {
+pub unsafe fn sift_agg_first_stats(f: *const CSiftAggFirst) -> *const CSiftAggFirstStats {
     // SAFETY: `f` is valid.
     unsafe { &(*f).st }
 }
@@ -541,8 +538,7 @@ pub unsafe extern "C" fn sift_agg_first_stats(
 ///
 /// # Safety
 /// `f_ptr` must be a live `CSiftAggFirst`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_first_free(f_ptr: *mut CSiftAggFirst) {
+pub unsafe fn sift_agg_first_free(f_ptr: *mut CSiftAggFirst) {
     // SAFETY: releases active pass, pending tuplestores, and PG helper slots.
     unsafe {
         let f = &mut *f_ptr;

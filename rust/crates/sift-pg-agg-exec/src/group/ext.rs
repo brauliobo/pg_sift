@@ -44,7 +44,6 @@ unsafe extern "C" {
 ///
 /// # Safety
 /// `name` must be a valid NUL-terminated C string; `kind_out` must be writable.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_ext_kind(
     name: *const c_char,
     argtype: u32,

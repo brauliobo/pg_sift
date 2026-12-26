@@ -115,7 +115,6 @@ pub unsafe extern "C" fn sift_rank_parallel(r: *mut R3RankHandle, par: *mut c_vo
 
 /// # Safety
 /// Caller must pass valid C-ABI pointers.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rank_ties(r: *mut R3RankHandle) {
     // SAFETY: `r` is valid.
     unsafe { sift_rs_r3_rank_ties((*r).rs) };
@@ -123,31 +122,27 @@ pub unsafe extern "C" fn sift_rank_ties(r: *mut R3RankHandle) {
 
 /// # Safety
 /// Caller must pass valid C-ABI pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rank_tied(r: *const R3RankHandle) -> bool {
+pub unsafe fn sift_rank_tied(r: *const R3RankHandle) -> bool {
     // SAFETY: `r` is valid.
     unsafe { sift_rs_r3_rank_tied((*r).rs) }
 }
 
 /// # Safety
 /// Caller must pass valid C-ABI pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rank_group_floor(r: *mut R3RankHandle, cell: *mut f32) {
+pub unsafe fn sift_rank_group_floor(r: *mut R3RankHandle, cell: *mut f32) {
     // SAFETY: `r` and `cell` are valid.
     unsafe { sift_rs_r3_rank_group_floor((*r).rs, cell) };
 }
 
 /// # Safety
 /// Caller must pass valid C-ABI pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rank_reopen(r: *mut R3RankHandle) {
+pub unsafe fn sift_rank_reopen(r: *mut R3RankHandle) {
     // SAFETY: `r` is valid.
     unsafe { sift_rs_r3_rank_reopen((*r).rs) };
 }
 
 /// # Safety
 /// Caller must pass valid C-ABI pointers.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rank_feedback(r: *mut R3RankHandle, read: i64, kept: i64, want: i64) {
     // SAFETY: `r` is valid.
     unsafe { sift_rs_r3_rank_feedback((*r).rs, read, kept, want) };
@@ -183,8 +178,7 @@ pub unsafe extern "C" fn sift_rank_next(
 
 /// # Safety
 /// Caller must pass valid C-ABI pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rank_max_score(r: *mut R3RankHandle) -> f32 {
+pub unsafe fn sift_rank_max_score(r: *mut R3RankHandle) -> f32 {
     let mut s: f32 = 0.0;
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: delegates to Rust ranker.

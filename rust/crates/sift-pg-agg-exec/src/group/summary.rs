@@ -39,8 +39,7 @@ unsafe fn set_bytes(set: &CAggSet) -> u64 {
 ///
 /// # Safety
 /// `g_raw` must be a valid `SiftAggGroup *`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_group_bytes(g_raw: *const c_void) -> u64 {
+pub unsafe fn sift_agg_group_bytes(g_raw: *const c_void) -> u64 {
     // SAFETY: caller guarantees `g_raw` points to a valid `SiftAggGroup`.
     let g = unsafe { &*g_raw.cast::<CSiftAggGroup>() };
     // SAFETY: reads read-only accounting fields.
@@ -61,8 +60,7 @@ pub unsafe extern "C" fn sift_agg_group_bytes(g_raw: *const c_void) -> u64 {
 ///
 /// # Safety
 /// `g_raw` must be a valid `SiftAggGroup *`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_group_budget(g_raw: *const c_void) -> u64 {
+pub unsafe fn sift_agg_group_budget(g_raw: *const c_void) -> u64 {
     // SAFETY: caller guarantees `g_raw` points to a valid `SiftAggGroup`.
     let b = unsafe { (*g_raw.cast::<CSiftAggGroup>()).budget };
     if b == u64::MAX { 0 } else { b }
@@ -72,11 +70,7 @@ pub unsafe extern "C" fn sift_agg_group_budget(g_raw: *const c_void) -> u64 {
 ///
 /// # Safety
 /// `g_raw` must be a valid `SiftAggGroup *`; `exec_budget` valid or null.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_group_set_budget(
-    g_raw: *mut c_void,
-    exec_budget: *mut CSiftAggBudget,
-) {
+pub unsafe fn sift_agg_group_set_budget(g_raw: *mut c_void, exec_budget: *mut CSiftAggBudget) {
     // SAFETY: caller guarantees `g_raw` points to a valid `SiftAggGroup`.
     let g = unsafe { &mut *g_raw.cast::<CSiftAggGroup>() };
     let cur = g.exec_budget;
@@ -97,8 +91,7 @@ pub unsafe extern "C" fn sift_agg_group_set_budget(
 ///
 /// # Safety
 /// `g_raw` must be null or a valid `SiftAggGroup *`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_group_exec_budget(g_raw: *mut c_void) -> *mut CSiftAggBudget {
+pub unsafe fn sift_agg_group_exec_budget(g_raw: *mut c_void) -> *mut CSiftAggBudget {
     if g_raw.is_null() {
         ptr::null_mut()
     } else {
@@ -163,12 +156,7 @@ pub unsafe extern "C" fn group_dist_note_peak(g_raw: *mut c_void) {
 ///
 /// # Safety
 /// `g_raw`, `puts`, and `bytes` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_group_spill_stats(
-    g_raw: *const c_void,
-    puts: *mut u64,
-    bytes: *mut u64,
-) {
+pub unsafe fn sift_agg_group_spill_stats(g_raw: *const c_void, puts: *mut u64, bytes: *mut u64) {
     // SAFETY: caller guarantees `g_raw` points to a valid `SiftAggGroup`.
     let g = unsafe { &*g_raw.cast::<CSiftAggGroup>() };
     let mut p = g.dist_spill_puts;
@@ -204,8 +192,7 @@ pub unsafe extern "C" fn sift_agg_group_spill_stats(
 ///
 /// # Safety
 /// `g_raw` must be a valid `SiftAggGroup *`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_group_spill_parts(g_raw: *const c_void) -> u64 {
+pub unsafe fn sift_agg_group_spill_parts(g_raw: *const c_void) -> u64 {
     // SAFETY: caller guarantees `g_raw` points to a valid `SiftAggGroup`.
     let g = unsafe { &*g_raw.cast::<CSiftAggGroup>() };
     let mut parts = g.dist_spill_parts;
@@ -234,8 +221,7 @@ pub unsafe extern "C" fn sift_agg_group_spill_parts(g_raw: *const c_void) -> u64
 ///
 /// # Safety
 /// `g_raw` must be a valid `SiftAggGroup *`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_group_mode(g_raw: *const c_void) -> *const c_char {
+pub unsafe fn sift_agg_group_mode(g_raw: *const c_void) -> *const c_char {
     // SAFETY: caller guarantees `g_raw` and `g->spec` are valid.
     let (g, spec) = unsafe {
         let g = &*g_raw.cast::<CSiftAggGroup>();

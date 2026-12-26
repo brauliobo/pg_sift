@@ -349,8 +349,7 @@ pub unsafe fn cdio_dir_newest_data_try(
     })
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_delta_disk_writer(d_p: *mut c_void) -> CSiftColDeltaWriter {
+pub unsafe fn sift_col_delta_disk_writer(d_p: *mut c_void) -> CSiftColDeltaWriter {
     let d = unsafe { &mut *d_p.cast::<DiskChainRs>() };
     let _ = cd_op(
         7,

@@ -51,31 +51,16 @@ use crate::vexpr::host::sift_text_bytes_equal;
 // 6. Distinct key encoding (`agg/distinct/{key,pg}`)
 // ============================================================================
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_dkey_null(k: *mut CSiftBytes) {
     // SAFETY: runs under `pg_rs_call`.
     unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_rs_dkey_null(k, eb)) };
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_dkey_i64(k: *mut CSiftBytes, v: i64) {
+pub unsafe fn sift_dkey_i64(k: *mut CSiftBytes, v: i64) {
     // SAFETY: runs under `pg_rs_call`.
     unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_rs_dkey_i64(k, v, eb)) };
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_dkey_f64(k: *mut CSiftBytes, v: f64) {
-    // SAFETY: runs under `pg_rs_call`.
-    unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_rs_dkey_f64(k, v, eb)) };
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_dkey_bytes(k: *mut CSiftBytes, p: *const c_void, len: u32) {
-    // SAFETY: runs under `pg_rs_call`.
-    unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_rs_dkey_bytes(k, p, len, eb)) };
-}
-
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_distinct_collation_ok(collid: u32) -> bool {
     collid == 0 || sift_text_bytes_equal(collid)
 }
@@ -146,19 +131,7 @@ unsafe fn dkey_datum_inner(k: *mut CSiftBytes, typid: u32, d: u64) -> Result<(),
     res
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_dkey_datum(k: *mut CSiftBytes, typid: u32, d: u64) {
-    // SAFETY: runs under `pg_rs_call`.
-    pg_run_void(|| unsafe { dkey_datum_inner(k, typid, d) });
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_dkey_vec(
-    k: *mut CSiftBytes,
-    v: *const CSiftVec,
-    row: u32,
-    slab: *const c_char,
-) {
+pub unsafe fn sift_dkey_vec(k: *mut CSiftBytes, v: *const CSiftVec, row: u32, slab: *const c_char) {
     // SAFETY: runs under `pg_rs_call`.
     pg_run_void(|| unsafe {
         let mut need_datum = false;
@@ -171,7 +144,6 @@ pub unsafe extern "C" fn sift_dkey_vec(
     });
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_distinct_row_key(
     k: *mut CSiftBytes,
     ncols: c_int,

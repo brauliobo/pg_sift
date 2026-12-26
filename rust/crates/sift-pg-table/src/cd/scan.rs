@@ -196,8 +196,7 @@ pub unsafe fn sift_rs_col_delta_scan_begin(
 ///
 /// # Safety
 /// `ds` must be a valid `SiftColDeltaScanRs *`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_delta_scan_reset(ds: *mut SiftColDeltaScanRs) {
+pub unsafe fn sift_col_delta_scan_reset(ds: *mut SiftColDeltaScanRs) {
     if ds.is_null() {
         return;
     }
@@ -233,8 +232,7 @@ pub unsafe extern "C" fn sift_col_delta_scan_set_view(
 ///
 /// # Safety
 /// `ds` may be null or valid; `e` and `tv` must be valid when `ds` is non-null.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_delta_scan_set_tail(
+pub unsafe fn sift_col_delta_scan_set_tail(
     ds: *mut SiftColDeltaScanRs,
     e: *const c_void,
     tv: *const c_void,
@@ -254,11 +252,7 @@ pub unsafe extern "C" fn sift_col_delta_scan_set_tail(
 ///
 /// # Safety
 /// `ds` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_delta_scan_set_attnums(
-    ds: *mut SiftColDeltaScanRs,
-    attnum_bloom: u64,
-) {
+pub unsafe fn sift_col_delta_scan_set_attnums(ds: *mut SiftColDeltaScanRs, attnum_bloom: u64) {
     // SAFETY: `ds` is valid.
     let s = unsafe { &mut *ds };
     let mut snap_type = 0;
@@ -282,10 +276,7 @@ pub unsafe extern "C" fn sift_col_delta_scan_set_attnums(
 ///
 /// # Safety
 /// `ds` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_delta_scan_part_map(
-    ds: *const SiftColDeltaScanRs,
-) -> *mut c_void {
+pub unsafe fn sift_col_delta_scan_part_map(ds: *const SiftColDeltaScanRs) -> *mut c_void {
     if ds.is_null() {
         return ptr::null_mut();
     }

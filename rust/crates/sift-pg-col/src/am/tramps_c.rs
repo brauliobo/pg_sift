@@ -45,10 +45,6 @@ pub unsafe extern "C" fn sift_conn_route_check_parents(h: *mut c_void, idx: *mut
     unsafe { pg_rs_call(idx, |eb| sift_rs_conn_route_check_parents(h, idx, m, eb)) };
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_conn_route_alter(h: *mut c_void, idx: *mut c_void) {
-    unsafe { pg_rs_call(idx, |eb| sift_rs_conn_route_alter(h, idx, eb)) };
-}
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_conn_fill_none(idx: *mut c_void, fcinfo: *mut c_void) -> usize {
     unsafe { pg_rs_call(idx, |eb| conn_fill_none_try(idx, fcinfo, eb)) };
     0
@@ -179,8 +175,7 @@ pub unsafe extern "C" fn sift_col_sketch_columns(
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_alter_check(index: *mut c_void, before: usize) {
+pub unsafe fn sift_col_alter_check(index: *mut c_void, before: usize) {
     if !unsafe { sift_col_is_index(index) } {
         return;
     }

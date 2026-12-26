@@ -104,8 +104,7 @@ pub struct CSiftSegmentWriter {
 
 /// # Safety
 /// `w` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_segw_track(
+pub unsafe fn sift_segw_track(
     w: *mut CSiftSegmentWriter,
     progress: Option<unsafe extern "C" fn(*mut c_void, u64)>,
     arg: *mut c_void,
@@ -119,8 +118,7 @@ pub unsafe extern "C" fn sift_segw_track(
 
 /// # Safety
 /// `w` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_segw_spool(w: *mut CSiftSegmentWriter, term_bytes: usize) {
+pub unsafe fn sift_segw_spool(w: *mut CSiftSegmentWriter, term_bytes: usize) {
     // SAFETY: caller provides valid `w`.
     unsafe {
         (*w).spool_bytes = term_bytes;
@@ -129,8 +127,7 @@ pub unsafe extern "C" fn sift_segw_spool(w: *mut CSiftSegmentWriter, term_bytes:
 
 /// # Safety
 /// `w` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_segw_use_arena(w: *mut CSiftSegmentWriter, arena: *mut c_void) {
+pub unsafe fn sift_segw_use_arena(w: *mut CSiftSegmentWriter, arena: *mut c_void) {
     // SAFETY: caller provides valid `w`.
     unsafe {
         (*w).arena = arena;
@@ -139,32 +136,28 @@ pub unsafe extern "C" fn sift_segw_use_arena(w: *mut CSiftSegmentWriter, arena: 
 
 /// # Safety
 /// `w` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_segw_score_ref(w: *const CSiftSegmentWriter) -> CSiftScoreRef {
+pub unsafe fn sift_segw_score_ref(w: *const CSiftSegmentWriter) -> CSiftScoreRef {
     // SAFETY: caller provides valid `w`.
     unsafe { score_ref_of(&*w) }
 }
 
 /// # Safety
 /// `w` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_segw_range_terms(w: *const CSiftSegmentWriter) -> u64 {
+pub unsafe fn sift_segw_range_terms(w: *const CSiftSegmentWriter) -> u64 {
     // SAFETY: caller provides valid `w`.
     unsafe { (*w).nterms }
 }
 
 /// # Safety
 /// `w` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_segw_range_postings(w: *const CSiftSegmentWriter) -> u64 {
+pub unsafe fn sift_segw_range_postings(w: *const CSiftSegmentWriter) -> u64 {
     // SAFETY: caller provides valid `w`.
     unsafe { (*w).postings }
 }
 
 /// # Safety
 /// `w` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_segw_external_fst(w: *mut CSiftSegmentWriter) {
+pub unsafe fn sift_segw_external_fst(w: *mut CSiftSegmentWriter) {
     // SAFETY: caller provides valid `w`.
     unsafe {
         if (*w).fmt >= SIFT_SEGFMT_F21 {

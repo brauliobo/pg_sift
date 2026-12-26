@@ -214,8 +214,7 @@ pub fn sift_tbl_vm_recycle_exit_cb() {
 ///
 /// # Safety
 /// `rel` and `got` must be valid; `resv_token` may be null.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tbl_vm_recycle_pop(
+pub unsafe fn sift_tbl_vm_recycle_pop(
     rel: *mut c_void,
     want: u64,
     min_want: u64,
@@ -266,11 +265,7 @@ pub unsafe extern "C" fn sift_tbl_vm_recycle_pop(
 ///
 /// # Safety
 /// `loc` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tbl_vm_recycle_confirm(
-    loc: *const RelFileLocator,
-    mut resv_token: u64,
-) {
+pub unsafe fn sift_tbl_vm_recycle_confirm(loc: *const RelFileLocator, mut resv_token: u64) {
     if resv_token == 0 || loc.is_null() {
         return;
     }
@@ -295,8 +290,7 @@ pub unsafe extern "C" fn sift_tbl_vm_recycle_confirm(
 ///
 /// # Safety
 /// `rel` must be a valid PG `Relation`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tbl_vm_recycle_gen(rel: *mut c_void) -> u64 {
+pub unsafe fn sift_tbl_vm_recycle_gen(rel: *mut c_void) -> u64 {
     let mut loc = RelFileLocator::default();
     // SAFETY: reads locator and SHM snapshot.
     unsafe {
@@ -315,8 +309,7 @@ pub unsafe extern "C" fn sift_tbl_vm_recycle_gen(rel: *mut c_void) -> u64 {
 ///
 /// # Safety
 /// `rel` must be a valid PG `Relation`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tbl_vm_recycle_drain_runs(rel: *mut c_void) {
+pub unsafe fn sift_tbl_vm_recycle_drain_runs(rel: *mut c_void) {
     let mut loc = RelFileLocator::default();
     // SAFETY: drains runs under SHM dhash shard lock.
     unsafe {
@@ -337,8 +330,7 @@ pub unsafe extern "C" fn sift_tbl_vm_recycle_drain_runs(rel: *mut c_void) {
 ///
 /// # Safety
 /// `rel` and `floor` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tbl_vm_recycle_resv_floor(rel: *mut c_void, floor: *mut u64) {
+pub unsafe fn sift_tbl_vm_recycle_resv_floor(rel: *mut c_void, floor: *mut u64) {
     let mut loc = RelFileLocator::default();
     // SAFETY: reads snapshot and clamps floor.
     unsafe {
@@ -357,7 +349,6 @@ pub unsafe extern "C" fn sift_tbl_vm_recycle_resv_floor(rel: *mut c_void, floor:
 ///
 /// # Safety
 /// `loc` must be valid.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_vm_recycle_drop_rel(loc: *const RelFileLocator) {
     if loc.is_null() {
         return;
@@ -372,7 +363,6 @@ pub unsafe extern "C" fn sift_tbl_vm_recycle_drop_rel(loc: *const RelFileLocator
 }
 
 /// Direct C-ABI entrypoint `sift_tbl_vm_recycle_drop_db`.
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_tbl_vm_recycle_drop_db(db: u32) {
     sift_rs_vm_resv_clear_db(db);
     // SAFETY: removes all entries for `db` from SHM dhash.
@@ -384,8 +374,7 @@ pub extern "C" fn sift_tbl_vm_recycle_drop_db(db: u32) {
 }
 
 /// Direct C-ABI entrypoint `sift_tbl_vm_recycle_init`.
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_tbl_vm_recycle_init() {
+pub fn sift_tbl_vm_recycle_init() {
     // SAFETY: registers manifest invalidator callbacks.
     unsafe {
         sift_pg_vmr_register_invalidators(
@@ -399,8 +388,7 @@ pub extern "C" fn sift_tbl_vm_recycle_init() {
 ///
 /// # Safety
 /// `rel` must be valid; `occ` readable for `nocc` entries when `nocc > 0`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tbl_vm_recycle_sweep(
+pub unsafe fn sift_tbl_vm_recycle_sweep(
     rel: *mut c_void,
     mut limit: u64,
     pop_gen_start: u64,

@@ -16,20 +16,17 @@ use crate::{
 use crate::{am::tramps::sift_col_is_index, am::tramps::sift_col_options_row_key};
 use crate::{pg_rs_call, pg_rs_call_out};
 use crate::{
-    scope::decl::SiftScopeLegC, scope::decl::sift_rs_scope_alter, scope::decl::sift_rs_scope_coded,
-    scope::decl::sift_rs_scope_leaves, scope::decl::sift_rs_scope_legs_find,
+    scope::decl::SiftScopeLegC, scope::decl::sift_rs_scope_legs_find,
     scope::decl::sift_rs_scope_path_index, scope::decl::sift_rs_scope_resolve,
     scope::decl::sift_rs_scope_stamp_key, scope::decl::sift_rs_scope_stamp_key_of,
 };
 use crate::{
     scope::journal::sift_rs_scope_changed, scope::journal::sift_rs_scope_has_journal,
-    scope::journal::sift_rs_scope_journal_tagatt, scope::journal::sift_rs_scope_start,
-    scope::journal::sift_rs_scope_take, scope::journal::sift_rs_scope_two_paths,
+    scope::journal::sift_rs_scope_start, scope::journal::sift_rs_scope_take,
     scope::journal::sift_rs_scope_vouch,
 };
 use crate::{
-    scope::make::sift_rs_scope_journal_alter, scope::make::sift_rs_scope_journal_drop_unused,
-    scope::make::sift_rs_scope_journals_validate,
+    scope::make::sift_rs_scope_journal_drop_unused, scope::make::sift_rs_scope_journals_validate,
 };
 use crate::{
     scope::stale::sift_rs_scope_floor_stale, scope::stale::sift_rs_scope_stale_begin,
@@ -129,16 +126,6 @@ pub unsafe extern "C" fn sift_scope_resolve(
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_scope_alter(heap: *mut c_void, index: *mut c_void) {
-    unsafe { pg_rs_call(index, |eb| sift_rs_scope_alter(heap, index, eb)) };
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_scope_coded(index: *mut c_void) -> bool {
-    unsafe { pg_rs_call_out(index, false, |out, eb| sift_rs_scope_coded(index, out, eb)) }
-}
-
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_scope_stamp_key_of(index: *mut c_void, ord: c_int) -> bool {
     unsafe {
         pg_rs_call_out(index, false, |out, eb| {
@@ -156,25 +143,6 @@ pub unsafe extern "C" fn sift_scope_stamp_key(index: *mut c_void) -> bool {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_scope_leaves(
-    index: *mut c_void,
-    defs: *mut c_void,
-    n: c_int,
-    max: c_int,
-    leaf: *mut c_int,
-    nscope: *mut c_int,
-    kept: *mut bool,
-) -> c_int {
-    unsafe {
-        pg_rs_call_out(index, n, |out, eb| {
-            sift_rs_scope_leaves(index, defs, n, max, leaf, nscope, kept, out, eb)
-        })
-    }
-}
-
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_scope_legs_find(
     index: *mut c_void,
     scope: c_int,
@@ -192,15 +160,6 @@ pub unsafe extern "C" fn sift_scope_has_journal(index: *mut c_void, scope: c_int
     unsafe {
         pg_rs_call_out(index, false, |out, eb| {
             sift_rs_scope_has_journal(index, scope, out, eb)
-        })
-    }
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_scope_two_paths(index: *mut c_void) -> bool {
-    unsafe {
-        pg_rs_call_out(index, false, |out, eb| {
-            sift_rs_scope_two_paths(index, out, eb)
         })
     }
 }
@@ -266,19 +225,6 @@ pub unsafe extern "C" fn sift_scope_changed(
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_scope_journal_tagatt(
-    owner: u32,
-    heap: *mut c_void,
-    index: *mut c_void,
-) -> i16 {
-    unsafe {
-        pg_rs_call_out(index, 0, |out, eb| {
-            sift_rs_scope_journal_tagatt(owner, heap, index, out, eb)
-        })
-    }
-}
-
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_scope_start(
     _heap: *mut c_void,
     index: *mut c_void,
@@ -323,11 +269,6 @@ pub unsafe extern "C" fn sift_scope_stale_end(st: *mut c_void) {
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_scope_journal_pending(index: u32) -> bool {
-    crate::host::f2::sift_rs_f2b_pending_journal_has(index)
-}
-
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_scope_journal_drop_unused() {
     unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_rs_scope_journal_drop_unused(eb)) };
 }
@@ -335,11 +276,6 @@ pub unsafe extern "C" fn sift_scope_journal_drop_unused() {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_scope_journals_validate() {
     unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_rs_scope_journals_validate(eb)) };
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_scope_journal_alter(index: *mut c_void) {
-    unsafe { pg_rs_call(index, |eb| sift_rs_scope_journal_alter(index, eb)) };
 }
 
 #[unsafe(no_mangle)]
@@ -351,7 +287,6 @@ pub unsafe extern "C" fn sift_scope_time_leaf(d: *const c_void, n: c_int) -> c_i
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_scope_pairs_multiset(i: *mut c_void, s: *const c_void) -> bool {
     unsafe {
         pg_rs_call_out(i, false, |o, eb| {
@@ -369,8 +304,7 @@ pub unsafe extern "C" fn sift_scope_journal_managed(i: u32) -> bool {
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_scope_journal_index(r: *mut c_void, m: i16, k: i16, bt: u32) -> u32 {
+pub unsafe fn sift_scope_journal_index(r: *mut c_void, m: i16, k: i16, bt: u32) -> u32 {
     unsafe {
         pg_rs_call_out(r, 0, |o, eb| {
             crate::scope::make::sift_rs_scope_journal_index(r, m, k, bt, o, eb)
@@ -378,14 +312,7 @@ pub unsafe extern "C" fn sift_scope_journal_index(r: *mut c_void, m: i16, k: i16
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_scope_hop_journal(
-    r: *mut c_void,
-    h: c_int,
-    a: i16,
-    b: i16,
-    bt: u32,
-) -> u32 {
+pub unsafe fn sift_scope_hop_journal(r: *mut c_void, h: c_int, a: i16, b: i16, bt: u32) -> u32 {
     unsafe {
         pg_rs_call_out(r, 0, |o, eb| {
             crate::scope::make::sift_rs_scope_hop_journal(r, h, a, b, bt, o, eb)

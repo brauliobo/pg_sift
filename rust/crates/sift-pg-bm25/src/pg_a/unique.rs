@@ -19,13 +19,13 @@ use crate::pg_a::host_a::{
     bm25a_analyzer_cfg_from_index_try, bm25a_doc_keys_init_try, bm25a_index_info,
     bm25a_mcxt_create_try, bm25a_mcxt_current, bm25a_mcxt_delete_try, bm25a_mcxt_mem_allocated,
     bm25a_mcxt_reset_try, bm25a_mcxt_set_parent, bm25a_mem_sample, bm25a_palloc_try, bm25a_pfree,
-    bm25a_phase_visit, bm25a_tids_to_pg_list_try, bm25a_unique_dir_entry,
-    bm25a_unique_dir_read_try, bm25a_unique_duplicate_try, bm25a_unique_fetch_begin_try,
-    bm25a_unique_fetch_end, bm25a_unique_fetch_row_values_try, bm25a_unique_lock_try,
-    bm25a_unique_probe_row_try, bm25a_unique_prober_close, bm25a_unique_prober_open_try,
-    bm25a_unique_seg_close, bm25a_unique_seg_open_try, bm25a_unique_tsort_begin_try,
-    bm25a_unique_tsort_end, bm25a_unique_tsort_next_try, bm25a_unique_tsort_perform_try,
-    bm25a_unique_tsort_put_try, bm25a_unique_wait_try, bm25a_work_mem_kb,
+    bm25a_phase_visit, bm25a_unique_dir_entry, bm25a_unique_dir_read_try,
+    bm25a_unique_duplicate_try, bm25a_unique_fetch_begin_try, bm25a_unique_fetch_end,
+    bm25a_unique_fetch_row_values_try, bm25a_unique_lock_try, bm25a_unique_probe_row_try,
+    bm25a_unique_prober_close, bm25a_unique_prober_open_try, bm25a_unique_seg_close,
+    bm25a_unique_seg_open_try, bm25a_unique_tsort_begin_try, bm25a_unique_tsort_end,
+    bm25a_unique_tsort_next_try, bm25a_unique_tsort_perform_try, bm25a_unique_tsort_put_try,
+    bm25a_unique_wait_try, bm25a_work_mem_kb,
 };
 use crate::pg_a::{
     check_interrupts, guarded_call, pack_tid, pg_call, register_box_drop, unpack_tid, with_mcxt,
@@ -716,8 +716,7 @@ impl Drop for UniqueBuilder {
 
 /* ---- Direct C-linkage entrypoints (non-dlsym) ---- */
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_bm25_unique_probe(
+pub unsafe fn sift_bm25_unique_probe(
     heap: *mut c_void,
     index: *mut c_void,
     cx: *mut c_void,
@@ -745,8 +744,7 @@ pub unsafe extern "C" fn sift_bm25_unique_probe(
     })
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_bm25_unique_check(
+pub unsafe fn sift_bm25_unique_check(
     prober: *mut c_void,
     values: *const u64,
     isnull: *const bool,
@@ -764,29 +762,9 @@ pub unsafe extern "C" fn sift_bm25_unique_check(
     })
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_bm25_unique_release(index: *mut c_void, key: u64) {
+pub unsafe fn sift_bm25_unique_release(index: *mut c_void, key: u64) {
     pg_call(index, || {
         let (blk, off) = key_lock_tid(key);
         host_try(|eb| unsafe { bm25a_unique_lock_try(index, blk, off, true, eb) })
     });
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_bm25_unique_twins(
-    index: *mut c_void,
-    heap: *mut c_void,
-    keys: *const c_void,
-    nkeys: c_int,
-) -> *mut c_void {
-    pg_call(index, || {
-        let twins = unique_twins_vec(index, heap, keys, nkeys)?;
-        let mut list = ptr::null_mut();
-        if !twins.is_empty() {
-            host_try(|eb| unsafe {
-                bm25a_tids_to_pg_list_try(twins.as_ptr(), twins.len(), &mut list, eb)
-            })?;
-        }
-        Ok(list)
-    })
 }

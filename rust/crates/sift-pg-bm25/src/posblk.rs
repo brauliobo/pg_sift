@@ -35,13 +35,7 @@ fn leb_unchecked(p: &mut usize, src: &[u8]) -> u32 {
 /// `bk` must be a valid writable `SiftPosBlk`; when `len > 0`, `b` must point to `len`
 /// readable bytes (with 8 trailing readable padding bytes when non-raw, as required by
 /// `src/bm25/posblk.c`).
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_posblk_open(
-    bk: *mut SiftPosBlk,
-    b: *const u8,
-    len: u32,
-    k: u32,
-) -> bool {
+pub unsafe fn sift_posblk_open(bk: *mut SiftPosBlk, b: *const u8, len: u32, k: u32) -> bool {
     if bk.is_null() || b.is_null() || len < 1 || k == 0 || (k as usize) > SIFT_POS_EVERY {
         return false;
     }

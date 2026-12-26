@@ -24,7 +24,6 @@ crate::agg_exec_hooks! {
     [unsafe extern "C" ] unsafe fn sift_rs_tourn_drop(t: *mut core::ffi::c_void);
     [unsafe extern "C" ] unsafe fn sift_rs_tourn_expand_end(t: *mut crate::shared::plan_order_tournament::SiftRsTournament, saved_base: u32);
     [unsafe extern "C" ] unsafe fn sift_rs_tourn_finish(t: *mut crate::shared::plan_order_tournament::SiftRsTournament, err: *mut sift_abi::SiftErrBuf) -> sift_abi::SiftStatus;
-    [unsafe extern "C" ] unsafe fn sift_rs_tourn_merge(dst: *mut crate::shared::plan_order_tournament::SiftRsTournament, src: *const crate::shared::plan_order_tournament::SiftRsTournament, theta_out: *mut u64, err: *mut sift_abi::SiftErrBuf) -> sift_abi::SiftStatus;
     [unsafe extern "C" ] unsafe fn sift_rs_tourn_next(t: *mut crate::shared::plan_order_tournament::SiftRsTournament, row: *mut sift_planner::tourn_sched::SiftTopNWinRow, has_row_out: *mut bool, err: *mut sift_abi::SiftErrBuf) -> sift_abi::SiftStatus;
     [unsafe extern "C" ] unsafe fn sift_rs_tourn_offer(t: *mut crate::shared::plan_order_tournament::SiftRsTournament, row: *const sift_planner::tourn_sched::SiftTopNWinRow, accepted_out: *mut bool, theta_out: *mut u64, win_added_out: *mut bool, err: *mut sift_abi::SiftErrBuf) -> sift_abi::SiftStatus;
     [unsafe extern "C" ] unsafe fn sift_rs_tourn_page_frontier(t: *mut crate::shared::plan_order_tournament::SiftRsTournament, capacity: u32, err: *mut sift_abi::SiftErrBuf) -> sift_abi::SiftStatus;

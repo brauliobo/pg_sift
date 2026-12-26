@@ -471,8 +471,7 @@ unsafe fn shred_value_rc_impl(
 
 /// # Safety
 /// `sh` valid; `jb` valid PG `Jsonb *`; `rc` null or valid; `err` null or writable.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_shred_value_rc(
+pub unsafe fn sift_rs_shred_value_rc(
     sh: *mut CSiftShred,
     jb: *const c_void,
     rc: *mut CSiftShredRecheck,
@@ -486,8 +485,7 @@ pub unsafe extern "C" fn sift_rs_shred_value_rc(
 
 /// # Safety
 /// `sh` valid; `jb` valid PG `Jsonb *`; `err` null or writable.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_shred_jsonb(
+pub unsafe fn sift_rs_shred_jsonb(
     sh: *mut CSiftShred,
     jb: *const c_void,
     err: *mut SiftErrBuf,
@@ -504,8 +502,7 @@ pub unsafe extern "C" fn sift_rs_shred_jsonb(
 
 /// # Safety
 /// `sh` valid; `arr` valid PG `ArrayType *`; `err` null or writable.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_shred_array(
+pub unsafe fn sift_rs_shred_array(
     sh: *mut CSiftShred,
     arr: *const c_void,
     err: *mut SiftErrBuf,

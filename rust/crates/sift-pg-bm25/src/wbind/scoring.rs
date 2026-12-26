@@ -259,8 +259,7 @@ pub unsafe extern "C" fn score_wbuf(p: *mut CSiftPlan) {
 ///
 /// # Safety
 /// `l` and `term[0..len]` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn leaf_weighed(
+pub unsafe fn leaf_weighed(
     l: *const CEvalLeaf,
     term: *const c_char,
     len: c_int,

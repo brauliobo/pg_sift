@@ -85,8 +85,7 @@ pub unsafe extern "C" fn sift_granule_nonnull_rows(
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_cc_blob_ints(
+pub unsafe fn sift_cc_blob_ints(
     p: *const c_char,
     av: u32,
     nv: u32,
@@ -101,8 +100,7 @@ pub unsafe extern "C" fn sift_cc_blob_ints(
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_chunk_strs_own(
+pub unsafe fn sift_chunk_strs_own(
     c: *const c_void,
     k0: c_int,
     k1: c_int,
@@ -201,8 +199,7 @@ pub unsafe extern "C" fn sift_granule_dict_code(v: i64, d: *const c_void) -> u32
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_granule_str_codes_cap(
+pub unsafe fn sift_granule_str_codes_cap(
     v: *const c_void,
     c: c_int,
     co: *mut u32,
@@ -392,8 +389,7 @@ pub unsafe extern "C" fn sift_granule_strs(v: *const c_void, c: c_int, o: *mut c
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_granule_strs_range(
+pub unsafe fn sift_granule_strs_range(
     v: *const c_void,
     c: c_int,
     f: c_int,
@@ -425,8 +421,7 @@ pub unsafe extern "C" fn sift_granule_tags(v: *const c_void, c: c_int, t: *mut u
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_granule_exc_payload_in(
+pub unsafe fn sift_granule_exc_payload_in(
     v: *const c_void,
     c: c_int,
     i: c_int,
@@ -450,8 +445,7 @@ pub unsafe extern "C" fn sift_promo_literal(
     unsafe { sift_rs_promo_literal(zf, s, l, v) }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_part_dicts(r: *mut c_void, p: *const c_void) -> *const c_void {
+pub unsafe fn sift_part_dicts(r: *mut c_void, p: *const c_void) -> *const c_void {
     unsafe {
         pg_rs_call_out(r, ptr::null(), |o, eb| {
             sift_r3_part_dicts(r, p, ptr::from_mut(o).cast(), eb)
@@ -473,8 +467,7 @@ pub unsafe extern "C" fn sift_part_dict_load(
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_part_codec_dicts(r: *mut c_void, p: *const c_void) -> *const c_void {
+pub unsafe fn sift_part_codec_dicts(r: *mut c_void, p: *const c_void) -> *const c_void {
     unsafe {
         pg_rs_call_out(r, ptr::null(), |o, eb| {
             sift_r3_part_codec_dicts(r, p, ptr::from_mut(o).cast(), eb)
@@ -574,8 +567,7 @@ pub unsafe extern "C" fn sift_part_read_tids(
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_part_dicts_verify(r: *mut c_void, p: *const c_void) {
+pub unsafe fn sift_part_dicts_verify(r: *mut c_void, p: *const c_void) {
     unsafe { pg_rs_call(r, |eb| sift_r3_part_dicts_verify(r, p.cast(), eb)) }
 }
 
@@ -595,8 +587,7 @@ pub unsafe extern "C" fn sift_part_read_nonnull_rows(
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rows_granule_len(rows: *const c_void, from: c_int) -> c_int {
+pub unsafe fn sift_rows_granule_len(rows: *const c_void, from: c_int) -> c_int {
     unsafe {
         pg_rs_call_out(ptr::null_mut(), 0, |o, eb| {
             sift_r3_rows_granule_len(rows, from, o, eb)

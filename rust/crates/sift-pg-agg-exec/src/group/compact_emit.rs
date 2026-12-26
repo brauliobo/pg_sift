@@ -65,8 +65,7 @@ pub unsafe fn sift_rs_compact_next_slot(c_raw: *const CSiftCompact, at: *mut u64
 ///
 /// # Safety
 /// `g_raw`, `set_raw`, `slot`, and `acc` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn group_compact_acc(
+pub unsafe fn group_compact_acc(
     g_raw: *const c_void,
     set_raw: *const c_void,
     slot: *const u64,
@@ -297,8 +296,7 @@ pub unsafe fn sift_rs_compact_upsert(
 ///
 /// # Safety
 /// `set_raw` must be a valid `AggSet *`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn group_compact_bytes(set_raw: *const c_void) -> u64 {
+pub unsafe fn group_compact_bytes(set_raw: *const c_void) -> u64 {
     // SAFETY: reads `set->cmp`.
     let c = unsafe { (*set_raw.cast::<CAggSet>()).cmp };
     if c.is_null() {

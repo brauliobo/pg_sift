@@ -795,8 +795,7 @@ pub unsafe extern "C" fn sift_bm25_call_quiet(
     pg_call(ptr::null_mut(), || call_quiet_impl(fid, args, query))
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_index_serves(indexoid: u32, analyzer: u32) -> bool {
+pub unsafe fn sift_index_serves(indexoid: u32, analyzer: u32) -> bool {
     pg_call(ptr::null_mut(), || index_serves_impl(indexoid, analyzer))
 }
 

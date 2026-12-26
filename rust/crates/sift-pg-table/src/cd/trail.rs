@@ -77,8 +77,7 @@ impl TrailHost for PgTrailHost {
 /// # Safety
 /// All non-null pointers must be valid per C caller contract.
 #[allow(clippy::too_many_arguments)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_trail_open(
+pub unsafe fn sift_rs_trail_open(
     part_id: u64,
     anchor: *const CSiftColDeltaAnchor,
     entries: *const R3DirEntry,
@@ -138,8 +137,7 @@ pub unsafe extern "C" fn sift_rs_trail_open(
 ///
 /// # Safety
 /// `ptr` must be null or returned by `sift_rs_trail_open` and not yet freed.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_trail_free(ptr: *mut c_void) {
+pub unsafe fn sift_rs_trail_free(ptr: *mut c_void) {
     if !ptr.is_null() {
         // SAFETY: `ptr` was allocated by `Box::into_raw` in `sift_rs_trail_open`.
         let _ = unsafe { Box::from_raw(ptr.cast::<TrailState>()) };
@@ -151,8 +149,7 @@ pub unsafe extern "C" fn sift_rs_trail_free(ptr: *mut c_void) {
 /// # Safety
 /// `ptr` and non-null output pointers must be valid.
 #[allow(clippy::too_many_arguments)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_trail_read_page(
+pub unsafe fn sift_rs_trail_read_page(
     ptr: *mut c_void,
     idx: c_int,
     read_fn: TrailReadBlkTryFn,
@@ -199,8 +196,7 @@ pub unsafe extern "C" fn sift_rs_trail_read_page(
 /// # Safety
 /// `ptr` may be null; non-null output pointers must be writable.
 #[allow(clippy::too_many_arguments)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_trail_info(
+pub unsafe fn sift_rs_trail_info(
     ptr: *const c_void,
     npages_out: *mut c_int,
     ndir_out: *mut c_int,
@@ -246,8 +242,7 @@ pub unsafe extern "C" fn sift_rs_trail_info(
 ///
 /// # Safety
 /// `ptr` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_trail_set_from(ptr: *mut c_void, from: c_int) {
+pub unsafe fn sift_rs_trail_set_from(ptr: *mut c_void, from: c_int) {
     // SAFETY: caller guarantees `ptr` is valid when non-null.
     if let Some(t) = unsafe { ptr.cast::<TrailState>().as_mut() } {
         t.from = from.max(0) as usize;
@@ -258,12 +253,7 @@ pub unsafe extern "C" fn sift_rs_trail_set_from(ptr: *mut c_void, from: c_int) {
 ///
 /// # Safety
 /// `ptr` must be valid; `nrec_out` null or writable.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_trail_page_meta(
-    ptr: *const c_void,
-    idx: c_int,
-    nrec_out: *mut u32,
-) -> u32 {
+pub unsafe fn sift_rs_trail_page_meta(ptr: *const c_void, idx: c_int, nrec_out: *mut u32) -> u32 {
     // SAFETY: caller guarantees `ptr` is valid when non-null.
     let Some(t) = (unsafe { ptr.cast::<TrailState>().as_ref() }) else {
         return u32::MAX;
@@ -282,8 +272,7 @@ pub unsafe extern "C" fn sift_rs_trail_page_meta(
 ///
 /// # Safety
 /// `ptr` must be valid when non-null.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_trail_dir_blk_at(ptr: *const c_void, idx: c_int) -> u32 {
+pub unsafe fn sift_rs_trail_dir_blk_at(ptr: *const c_void, idx: c_int) -> u32 {
     // SAFETY: caller guarantees `ptr` is valid when non-null.
     unsafe { ptr.cast::<TrailState>().as_ref() }
         .and_then(|t| t.dir_blks.get(idx.max(0) as usize).copied())
@@ -294,8 +283,7 @@ pub unsafe extern "C" fn sift_rs_trail_dir_blk_at(ptr: *const c_void, idx: c_int
 ///
 /// # Safety
 /// `ptr` and `n_out` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_trail_extents(
+pub unsafe fn sift_rs_trail_extents(
     ptr: *const c_void,
     from: c_int,
     count: c_int,
@@ -343,11 +331,7 @@ pub unsafe extern "C" fn sift_rs_trail_extents(
 ///
 /// # Safety
 /// `ptr` and `ndir_out` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_trail_copy_dir_blks(
-    ptr: *const c_void,
-    ndir_out: *mut c_int,
-) -> *mut u32 {
+pub unsafe fn sift_rs_trail_copy_dir_blks(ptr: *const c_void, ndir_out: *mut c_int) -> *mut u32 {
     // SAFETY: caller guarantees `ptr` is valid and `ndir_out` is writable.
     unsafe {
         let Some(t) = ptr.cast::<TrailState>().as_ref() else {

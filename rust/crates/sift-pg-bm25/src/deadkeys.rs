@@ -350,8 +350,7 @@ pub unsafe extern "C" fn sift_rs_deadkeys_note_bound(
 ///
 /// # Safety
 /// `loc` must be a valid `CRelFileLocator`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_deadkeys_drop_file(loc: *const CRelFileLocator) {
+pub unsafe fn sift_deadkeys_drop_file(loc: *const CRelFileLocator) {
     // SAFETY: `loc` is valid.
     let target = unsafe { *loc };
     let mut cache = match DEADKEYS.lock() {

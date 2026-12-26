@@ -430,8 +430,7 @@ pub unsafe extern "C" fn sift_rs_shred_recheck_create(
 
 /// # Safety
 /// `rc` must be a valid `SiftShredRecheck`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_shred_recheck_begin(rc: *mut CSiftShredRecheck) {
+pub unsafe fn sift_shred_recheck_begin(rc: *mut CSiftShredRecheck) {
     if rc.is_null() {
         return;
     }

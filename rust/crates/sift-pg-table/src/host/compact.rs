@@ -2,8 +2,8 @@
 
 #[cfg(feature = "host-pg")]
 use crate::types::{
-    CGranuleDesc, CSiftCompactBatch, CSiftCompactCut, CSiftCompactGroup, CSiftCompactPolicy,
-    CSiftCompactResult, CSiftMaintWindow, CSiftPart, CSiftPartitionEntry,
+    CSiftCompactBatch, CSiftCompactCut, CSiftCompactGroup, CSiftCompactPolicy, CSiftCompactResult,
+    CSiftMaintWindow, CSiftPartitionEntry,
 };
 #[cfg(feature = "host-pg")]
 use core::ffi::{c_char, c_int, c_void};
@@ -118,9 +118,4 @@ rs_unsafe fn sift_manifest_read_parts(
     e: *const CSiftPartitionEntry,
     np_out: *mut c_int,
 ) -> *mut sift_pg_base::abi::sift_types::CSiftPartDesc;
-#[cfg(feature = "host-pg")]
-rs_unsafe fn sift_part_granule_dir(
-    rel: *mut c_void,
-    part: *const CSiftPart,
-) -> *mut CGranuleDesc;
 }

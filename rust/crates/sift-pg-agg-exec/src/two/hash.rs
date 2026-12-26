@@ -448,8 +448,7 @@ pub unsafe fn sift_rs_two_hash_collect(
 ///
 /// # Safety
 /// `h` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_two_hash_left(h: *const CTwoHash) -> bool {
+pub unsafe fn sift_two_hash_left(h: *const CTwoHash) -> bool {
     // SAFETY: `h` is valid.
     unsafe { (*h).left }
 }
@@ -458,8 +457,7 @@ pub unsafe extern "C" fn sift_two_hash_left(h: *const CTwoHash) -> bool {
 ///
 /// # Safety
 /// `h` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_two_hash_spilled(h: *const CTwoHash) -> bool {
+pub unsafe fn sift_two_hash_spilled(h: *const CTwoHash) -> bool {
     // SAFETY: `h` is valid.
     unsafe { !(*h).spill.is_null() }
 }
@@ -468,8 +466,7 @@ pub unsafe extern "C" fn sift_two_hash_spilled(h: *const CTwoHash) -> bool {
 ///
 /// # Safety
 /// `h` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_two_hash_unique_keys(h: *const CTwoHash) -> bool {
+pub unsafe fn sift_two_hash_unique_keys(h: *const CTwoHash) -> bool {
     // SAFETY: `h` is valid.
     unsafe { (*h).spill.is_null() && (*h).unique_keys }
 }
@@ -478,8 +475,7 @@ pub unsafe extern "C" fn sift_two_hash_unique_keys(h: *const CTwoHash) -> bool {
 ///
 /// # Safety
 /// `h` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_two_hash_has_match(h: *const CTwoHash) -> bool {
+pub unsafe fn sift_two_hash_has_match(h: *const CTwoHash) -> bool {
     // SAFETY: `h` is valid.
     unsafe { (*h).has_match }
 }
@@ -488,8 +484,7 @@ pub unsafe extern "C" fn sift_two_hash_has_match(h: *const CTwoHash) -> bool {
 ///
 /// # Safety
 /// `h` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_two_hash_nrows(h: *const CTwoHash) -> i64 {
+pub unsafe fn sift_two_hash_nrows(h: *const CTwoHash) -> i64 {
     // SAFETY: `h` is valid.
     unsafe { (*h).nrows }
 }
@@ -498,8 +493,7 @@ pub unsafe extern "C" fn sift_two_hash_nrows(h: *const CTwoHash) -> i64 {
 ///
 /// # Safety
 /// `h` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_two_hash_nkeys(h: *const CTwoHash) -> i32 {
+pub unsafe fn sift_two_hash_nkeys(h: *const CTwoHash) -> i32 {
     // SAFETY: `h` is valid.
     unsafe { (*h).nkeys }
 }
@@ -508,8 +502,7 @@ pub unsafe extern "C" fn sift_two_hash_nkeys(h: *const CTwoHash) -> i32 {
 ///
 /// # Safety
 /// `h` must be valid and `k < nkeys`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_two_hash_null_safe(h: *const CTwoHash, k: i32) -> bool {
+pub unsafe fn sift_two_hash_null_safe(h: *const CTwoHash, k: i32) -> bool {
     // SAFETY: `k < h.nkeys`.
     unsafe { *(*h).null_safe.add(k as usize) }
 }
@@ -518,8 +511,7 @@ pub unsafe extern "C" fn sift_two_hash_null_safe(h: *const CTwoHash, k: i32) -> 
 ///
 /// # Safety
 /// `h` must be valid and `k < nkeys`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_two_hash_spine_typid(h: *const CTwoHash, k: i32) -> u32 {
+pub unsafe fn sift_two_hash_spine_typid(h: *const CTwoHash, k: i32) -> u32 {
     // SAFETY: `k < h.nkeys`.
     unsafe { *(*h).spine_typid.add(k as usize) }
 }
@@ -528,8 +520,7 @@ pub unsafe extern "C" fn sift_two_hash_spine_typid(h: *const CTwoHash, k: i32) -
 ///
 /// # Safety
 /// `h` must be valid and `k < nkeys`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_two_hash_collid(h: *const CTwoHash, k: i32) -> u32 {
+pub unsafe fn sift_two_hash_collid(h: *const CTwoHash, k: i32) -> u32 {
     // SAFETY: `k < h.nkeys`.
     unsafe { *(*h).coll.add(k as usize) }
 }
@@ -538,8 +529,7 @@ pub unsafe extern "C" fn sift_two_hash_collid(h: *const CTwoHash, k: i32) -> u32
 ///
 /// # Safety
 /// `h` must be valid and `idx < nrows`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_two_hash_mark_matched(h: *mut CTwoHash, idx: i64) {
+pub unsafe fn sift_two_hash_mark_matched(h: *mut CTwoHash, idx: i64) {
     // SAFETY: `idx < h.nrows`.
     unsafe { (*(*h).row.add(idx as usize)).matched = true };
 }
@@ -548,8 +538,7 @@ pub unsafe extern "C" fn sift_two_hash_mark_matched(h: *mut CTwoHash, idx: i64) 
 ///
 /// # Safety
 /// `h` must be valid and `row < nrows`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_two_hash_slot_at(h: *mut CTwoHash, row: i64) -> *mut c_void {
+pub unsafe fn sift_two_hash_slot_at(h: *mut CTwoHash, row: i64) -> *mut c_void {
     // SAFETY: `row < h.nrows`.
     unsafe {
         let r = (*h).row.add(row as usize);
@@ -562,8 +551,7 @@ pub unsafe extern "C" fn sift_two_hash_slot_at(h: *mut CTwoHash, row: i64) -> *m
 ///
 /// # Safety
 /// `h_ptr` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_two_hash_unmatched(h_ptr: *mut CTwoHash) -> *mut c_void {
+pub unsafe fn sift_two_hash_unmatched(h_ptr: *mut CTwoHash) -> *mut c_void {
     // SAFETY: advances `h.at` over unmatched rows.
     unsafe {
         let h = &mut *h_ptr;
@@ -583,8 +571,7 @@ pub unsafe extern "C" fn sift_two_hash_unmatched(h_ptr: *mut CTwoHash) -> *mut c
 ///
 /// # Safety
 /// `h` must be valid and `idx < nrows`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_two_hash_row_at(
+pub unsafe fn sift_two_hash_row_at(
     h: *mut CTwoHash,
     idx: i64,
     keys_out: *mut *const u64,
@@ -607,8 +594,7 @@ pub unsafe extern "C" fn sift_two_hash_row_at(
 ///
 /// # Safety
 /// `h_ptr` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_two_hash_close(h_ptr: *mut CTwoHash) {
+pub unsafe fn sift_two_hash_close(h_ptr: *mut CTwoHash) {
     // SAFETY: frees spill sets, buffers, and delegates PG slot/context teardown.
     unsafe {
         let h = &mut *h_ptr;

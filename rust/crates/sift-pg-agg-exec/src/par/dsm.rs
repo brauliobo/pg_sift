@@ -118,7 +118,6 @@ const fn window_bytes(rows: bool, distinct: bool) -> u64 {
 }
 
 /// Computes radix partition count for parallel aggregation (`sift_agg_par_radix_parts`).
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_agg_par_radix_parts(strategy: u32, nworkers: c_int) -> u32 {
     // SAFETY: reads PG hash memory limit and GUC.
     let hash_lim = unsafe { get_hash_memory_limit() } as u64;
@@ -148,8 +147,7 @@ pub extern "C" fn sift_agg_par_radix_parts(strategy: u32, nworkers: c_int) -> u3
 }
 
 /// Computes DSM chunk pool size (`sift_agg_par_chunks`).
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_agg_par_chunks(strategy: u32, expected_bytes: f64) -> u32 {
+pub fn sift_agg_par_chunks(strategy: u32, expected_bytes: f64) -> u32 {
     let share = if strategy == SAGG_P_TWO_STAGE {
         0.5
     } else {
@@ -217,7 +215,6 @@ pub unsafe extern "C" fn sift_rs_agg_par_dsm_layout(sh_raw: *const c_void, h_raw
 ///
 /// # Safety
 /// `sh_raw` must be a valid `SiftAggParShape *`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_par_dsm_size(sh_raw: *const c_void) -> usize {
     let mut hdr = CSiftAggParDsmHdr::zeroed();
     // SAFETY: writes layout offsets into local `hdr`.
@@ -226,7 +223,6 @@ pub unsafe extern "C" fn sift_agg_par_dsm_size(sh_raw: *const c_void) -> usize {
 }
 
 /// Computes maximum workers fitting budget (`sift_agg_par_fit_workers`).
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_agg_par_fit_workers(workers: c_int, rows: bool, distinct: bool) -> c_int {
     let budget = sift_mem_raw_bytes(if rows {
         SIFT_BUDGET_WORK_MEM as i32
@@ -290,11 +286,7 @@ unsafe fn admit_bounds(
 ///
 /// # Safety
 /// `sh_raw` must be a valid `SiftAggParShape *`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_par_admit_fits(
-    sh_raw: *const c_void,
-    plan_window: usize,
-) -> bool {
+pub unsafe fn sift_agg_par_admit_fits(sh_raw: *const c_void, plan_window: usize) -> bool {
     // SAFETY: caller guarantees `sh_raw` points to a valid `SiftAggParShape`.
     let sh = unsafe { &*sh_raw.cast::<CSiftAggParShape>() };
     if sh.nworkers <= 0 {

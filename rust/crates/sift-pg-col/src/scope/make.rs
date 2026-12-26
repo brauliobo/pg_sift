@@ -115,8 +115,7 @@ fn journal_managed_inner(index: u32) -> Result<bool, SiftError> {
 ///
 /// # Safety
 /// `out` and `eb` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_scope_journal_managed(
+pub unsafe fn sift_rs_scope_journal_managed(
     index: u32,
     out: *mut bool,
     eb: *mut SiftErrBuf,
@@ -214,8 +213,7 @@ fn journal_index_inner(
 ///
 /// # Safety
 /// `rel`, `out`, and `eb` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_scope_journal_index(
+pub unsafe fn sift_rs_scope_journal_index(
     rel: *mut c_void,
     member: i16,
     scope_key: i16,
@@ -233,8 +231,7 @@ pub unsafe extern "C" fn sift_rs_scope_journal_index(
 ///
 /// # Safety
 /// `rel`, `out`, and `eb` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_scope_hop_journal(
+pub unsafe fn sift_rs_scope_hop_journal(
     rel: *mut c_void,
     hop: c_int,
     a: i16,
@@ -256,9 +253,8 @@ pub unsafe extern "C" fn sift_rs_scope_hop_journal(
 ///
 /// # Safety
 /// All pointers must be valid.
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_scope_journal_make(
+pub unsafe fn sift_rs_scope_journal_make(
     spec: *const c_void,
     rel: *mut c_void,
     hop: c_int,
@@ -307,8 +303,7 @@ pub unsafe extern "C" fn sift_rs_scope_journal_make(
 ///
 /// # Safety
 /// `eb` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_scope_journal_drop_unused(eb: *mut SiftErrBuf) -> SiftStatus {
+pub unsafe fn sift_rs_scope_journal_drop_unused(eb: *mut SiftErrBuf) -> SiftStatus {
     crate::ffi_guard!(eb, {
         let mut sc = CpgCall::default();
         cpg_call(sift_cpg_sm_op, OP_DROP_SCAN_MADE, &mut sc)?;
@@ -335,8 +330,7 @@ pub unsafe extern "C" fn sift_rs_scope_journal_drop_unused(eb: *mut SiftErrBuf) 
 ///
 /// # Safety
 /// `eb` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_scope_journals_validate(eb: *mut SiftErrBuf) -> SiftStatus {
+pub unsafe fn sift_rs_scope_journals_validate(eb: *mut SiftErrBuf) -> SiftStatus {
     crate::ffi_guard!(eb, {
         let mut raw: *mut u32 = ptr::null_mut();
         let mut n = 0u32;
@@ -395,11 +389,7 @@ pub unsafe extern "C" fn sift_rs_scope_journals_validate(eb: *mut SiftErrBuf) ->
 ///
 /// # Safety
 /// `index` and `eb` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_scope_journal_alter(
-    index: *mut c_void,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe fn sift_rs_scope_journal_alter(index: *mut c_void, eb: *mut SiftErrBuf) -> SiftStatus {
     crate::ffi_guard!(eb, {
         let mut c = CpgCall::default();
         c.p[0] = index;

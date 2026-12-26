@@ -8,9 +8,9 @@ use sift_host::SiftError;
 use crate::c_host::sift_host_free;
 use crate::host::{
     sift_rs_tourn_create, sift_rs_tourn_drop, sift_rs_tourn_expand_end, sift_rs_tourn_finish,
-    sift_rs_tourn_merge, sift_rs_tourn_next, sift_rs_tourn_offer, sift_rs_tourn_page_frontier,
-    sift_rs_tourn_pop_step, sift_rs_tourn_progress, sift_rs_tourn_push, sift_rs_tourn_rewind,
-    sift_rs_tourn_stats, sift_rs_tourn_theta,
+    sift_rs_tourn_next, sift_rs_tourn_offer, sift_rs_tourn_page_frontier, sift_rs_tourn_pop_step,
+    sift_rs_tourn_progress, sift_rs_tourn_push, sift_rs_tourn_rewind, sift_rs_tourn_stats,
+    sift_rs_tourn_theta,
 };
 use crate::shared::plan_order_tournament::SiftRsTournament;
 use sift_pg_base::pg::frame::pg_rs_call;
@@ -96,8 +96,7 @@ pub unsafe extern "C" fn sift_tourn_free(t: *mut CSiftTournament) {
 ///
 /// # Safety
 /// `t` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tourn_stats(t: *mut CSiftTournament) -> *mut SiftTournStats {
+pub unsafe fn sift_tourn_stats(t: *mut CSiftTournament) -> *mut SiftTournStats {
     // SAFETY: `t` is valid.
     unsafe { sift_rs_tourn_stats((*t).rs) }
 }
@@ -207,8 +206,7 @@ pub unsafe extern "C" fn sift_tourn_offer(
 ///
 /// # Safety
 /// `t`, `key0`, and `null0` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tourn_theta(
+pub unsafe fn sift_tourn_theta(
     t: *const CSiftTournament,
     key0: *mut i64,
     null0: *mut bool,
@@ -217,30 +215,11 @@ pub unsafe extern "C" fn sift_tourn_theta(
     unsafe { sift_rs_tourn_theta((*t).rs, key0, null0) }
 }
 
-/// Merges winners from `src` into `dst` (`sift_tourn_merge`).
-///
-/// # Safety
-/// `dst` and `src` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tourn_merge(dst: *mut CSiftTournament, src: *const CSiftTournament) {
-    let mut pub_theta = 0u64;
-    // SAFETY: runs under `pg_rs_call`.
-    unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_tourn_merge((*dst).rs, (*src).rs, &mut pub_theta, eb)
-        });
-        if pub_theta != 0 && !(*dst).queue.is_null() {
-            sift_morsel_theta_raise((*dst).queue, pub_theta);
-        }
-    }
-}
-
 /// Rewinds output cursor by `skip` rows (`sift_tourn_rewind`).
 ///
 /// # Safety
 /// `t` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tourn_rewind(t: *mut CSiftTournament, skip: u64) {
+pub unsafe fn sift_tourn_rewind(t: *mut CSiftTournament, skip: u64) {
     // SAFETY: runs under `pg_rs_call`.
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
@@ -346,25 +325,6 @@ unsafe fn tourn_step_inner(
             Ok(true)
         }
     }
-}
-
-/// Pops and executes one tournament step (`sift_tourn_step`).
-///
-/// # Safety
-/// `t`, `ops`, and `src` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tourn_step(
-    t: *mut CSiftTournament,
-    ops: *const c_void,
-    src: *mut c_void,
-) -> bool {
-    let mut more = false;
-    // SAFETY: runs under `pg_rs_call`; ops callbacks run inside `SIFT_HOST_TRY`.
-    pg_run_void(|| unsafe {
-        more = tourn_step_inner(t, ops, src)?;
-        Ok(())
-    });
-    more
 }
 
 /// Runs the tournament loop to completion (`sift_tourn_run`).

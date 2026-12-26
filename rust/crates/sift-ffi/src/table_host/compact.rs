@@ -81,6 +81,4 @@ pub(super) static TABLE: CompactHost = CompactHost {
     #[cfg(feature = "host-pg")]
     sift_manifest_read_parts:
         crate::f2::storage::compact::exec_core::vac_run_api::sift_manifest_read_parts,
-    #[cfg(feature = "host-pg")]
-    sift_part_granule_dir: crate::f2::storage::compact::sink::sift_part_granule_dir,
 };

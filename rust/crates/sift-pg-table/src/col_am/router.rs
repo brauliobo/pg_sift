@@ -79,8 +79,7 @@ pub fn ops_ptr_for_major(major: u16) -> Result<*const c_void, sift_host::SiftErr
 ///
 /// # Safety
 /// `out` and `err` must be valid writable pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_ops_of_major(
+pub unsafe fn sift_rs_col_ops_of_major(
     major: u16,
     out: *mut *const c_void,
     err: *mut SiftErrBuf,
@@ -97,8 +96,7 @@ pub unsafe extern "C" fn sift_rs_col_ops_of_major(
 ///
 /// # Safety
 /// `out` and `err` must be valid writable pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_ops_for_build(
+pub unsafe fn sift_rs_col_ops_for_build(
     out: *mut *const c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -116,8 +114,7 @@ pub unsafe extern "C" fn sift_rs_col_ops_for_build(
 ///
 /// # Safety
 /// `err` must be null or a valid writable `SiftErrBuf`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_flush_held(err: *mut SiftErrBuf) -> SiftStatus {
+pub unsafe fn sift_rs_col_flush_held(err: *mut SiftErrBuf) -> SiftStatus {
     ffi_guard!(err, {
         for ops in [&raw const sift_col_f1_ops, &raw const sift_col_v2_ops] {
             crate::guard::host_try(|eb| {
@@ -133,8 +130,7 @@ pub unsafe extern "C" fn sift_rs_col_flush_held(err: *mut SiftErrBuf) -> SiftSta
 ///
 /// # Safety
 /// All relation/info pointers must be valid PG handles; `out_res` and `err` must be writable.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_route_ambuild(
+pub unsafe fn sift_rs_col_route_ambuild(
     heap: *mut c_void,
     index: *mut c_void,
     info: *mut c_void,
@@ -172,8 +168,7 @@ pub unsafe extern "C" fn sift_rs_col_route_ambuild(
 ///
 /// # Safety
 /// `index` must be a valid PG `Relation`; `err` must be writable.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_route_ambuildempty(
+pub unsafe fn sift_rs_col_route_ambuildempty(
     index: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -203,9 +198,8 @@ pub unsafe extern "C" fn sift_rs_col_route_ambuildempty(
 ///
 /// # Safety
 /// Pointers must match PG's `aminsert` ABI; `out_inserted` and `err` must be writable.
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_col_route_aminsert(
+pub unsafe fn sift_rs_col_route_aminsert(
     index: *mut c_void,
     values: *mut c_void,
     isnull: *mut bool,
@@ -278,8 +272,7 @@ unsafe fn route_vacuum_common(
 ///
 /// # Safety
 /// Pointers must match PG's `ambulkdelete` ABI; `out` and `err` must be writable.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_route_ambulkdelete(
+pub unsafe fn sift_rs_col_route_ambulkdelete(
     index: *mut c_void,
     info: *mut c_void,
     stats: *mut c_void,
@@ -302,8 +295,7 @@ pub unsafe extern "C" fn sift_rs_col_route_ambulkdelete(
 ///
 /// # Safety
 /// Pointers must match PG's `amvacuumcleanup` ABI; `out` and `err` must be writable.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_route_amvacuumcleanup(
+pub unsafe fn sift_rs_col_route_amvacuumcleanup(
     index: *mut c_void,
     info: *mut c_void,
     stats: *mut c_void,
@@ -324,9 +316,8 @@ pub unsafe extern "C" fn sift_rs_col_route_amvacuumcleanup(
 ///
 /// # Safety
 /// All pointers must match PG's `amcostestimate` ABI; `err` must be writable.
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_col_route_amcostestimate(
+pub unsafe fn sift_rs_col_route_amcostestimate(
     root: *mut c_void,
     path: *mut c_void,
     loop_count: f64,
@@ -359,8 +350,7 @@ pub unsafe extern "C" fn sift_rs_col_route_amcostestimate(
 ///
 /// # Safety
 /// `out` and `err` must be valid writable pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_route_ambuildphasename(
+pub unsafe fn sift_rs_col_route_ambuildphasename(
     phase: i64,
     out: *mut *mut c_char,
     err: *mut SiftErrBuf,
@@ -389,8 +379,7 @@ pub unsafe extern "C" fn sift_rs_col_route_ambuildphasename(
 ///
 /// # Safety
 /// `index` must be a valid PG `Relation`; `out` and `err` must be writable.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_route_ambeginscan(
+pub unsafe fn sift_rs_col_route_ambeginscan(
     index: *mut c_void,
     nkeys: c_int,
     norderbys: c_int,
@@ -422,8 +411,7 @@ pub unsafe extern "C" fn sift_rs_col_route_ambeginscan(
 ///
 /// # Safety
 /// `index` must be a valid PG `Relation`; `out` and `err` must be writable.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_route_amcanreturn(
+pub unsafe fn sift_rs_col_route_amcanreturn(
     index: *mut c_void,
     attno: c_int,
     out: *mut bool,

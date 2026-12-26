@@ -107,8 +107,7 @@ pub unsafe fn sift_spec_end(e: *mut RowLockEntry, xid: u32) {
 }
 
 /// Packs `(lo & 0xFFFF) << 16 | (hi & 0xFFFF)` for staged vblock ranges.
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_rowlock_range_bounds(lo: u64, hi: u64) -> u64 {
+pub fn sift_rowlock_range_bounds(lo: u64, hi: u64) -> u64 {
     rowlock_range_bounds(lo, hi)
 }
 
@@ -116,12 +115,7 @@ pub extern "C" fn sift_rowlock_range_bounds(lo: u64, hi: u64) -> u64 {
 ///
 /// # Safety
 /// `e` must point to a valid, exclusively-locked `SiftRowLockEntry`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rowlock_stage_range(
-    e: *mut RowLockEntry,
-    xid: u64,
-    bounds: u64,
-) -> bool {
+pub unsafe fn sift_rowlock_stage_range(e: *mut RowLockEntry, xid: u64, bounds: u64) -> bool {
     // SAFETY: caller passes a valid mutable `SiftRowLockEntry` pointer.
     unsafe { e.as_mut() }.is_some_and(|entry| rowlock_stage_range(entry, xid, bounds))
 }

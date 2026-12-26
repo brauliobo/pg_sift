@@ -331,12 +331,6 @@ pub(crate) static COL_HOST: sift_pg_col::host::ColHost = sift_pg_col::host::ColH
         #[cfg(feature = "host-pg")]
         sift_rs_granule_dict_code: crate::f2::storage::granule::codes::sift_rs_granule_dict_code,
         #[cfg(feature = "host-pg")]
-        sift_rs_granule_frame_f8: crate::f2::storage::granule::codes::sift_rs_granule_frame_f8,
-        #[cfg(feature = "host-pg")]
-        sift_rs_granule_frame_ref: crate::f2::storage::granule::codes::sift_rs_granule_frame_ref,
-        #[cfg(feature = "host-pg")]
-        sift_rs_granule_frame_str: crate::f2::storage::granule::codes::sift_rs_granule_frame_str,
-        #[cfg(feature = "host-pg")]
         sift_rs_granule_point_str: crate::f2::storage::granule::codes::sift_rs_granule_point_str,
         #[cfg(feature = "host-pg")]
         sift_rs_granule_point_str_codes: crate::f2::storage::granule::codes::sift_rs_granule_point_str_codes,
@@ -387,8 +381,6 @@ pub(crate) static COL_HOST: sift_pg_col::host::ColHost = sift_pg_col::host::ColH
         #[cfg(feature = "host-pg")]
         sift_r3_chunk_f8_sel: crate::f2::storage::granule::dec::exports::sift_r3_chunk_f8_sel,
         #[cfg(feature = "host-pg")]
-        sift_r3_chunk_ints: crate::f2::storage::granule::dec::exports::sift_r3_chunk_ints,
-        #[cfg(feature = "host-pg")]
         sift_r3_chunk_nonnull_rows: crate::f2::storage::granule::dec::exports::sift_r3_chunk_nonnull_rows,
         #[cfg(feature = "host-pg")]
         sift_r3_chunk_open: crate::f2::storage::granule::dec::exports::sift_r3_chunk_open,
@@ -417,13 +409,9 @@ pub(crate) static COL_HOST: sift_pg_col::host::ColHost = sift_pg_col::host::ColH
         #[cfg(feature = "host-pg")]
         sift_r3_granule_filter_compressed_live_ex: crate::f2::storage::granule::filter::fsst::eval::sift_r3_granule_filter_compressed_live_ex,
         #[cfg(feature = "host-pg")]
-        sift_rs_fsst_chunk_offsets: crate::f2::storage::granule::fsst::sift_rs_fsst_chunk_offsets,
-        #[cfg(feature = "host-pg")]
         sift_rs_fsst_chunk_open: crate::f2::storage::granule::fsst::sift_rs_fsst_chunk_open,
         #[cfg(feature = "host-pg")]
         sift_rs_fsst_chunk_range: crate::f2::storage::granule::fsst::sift_rs_fsst_chunk_range,
-        #[cfg(feature = "host-pg")]
-        sift_r3_part_write_joined: crate::f2::storage::granule::part::join::exports::sift_r3_part_write_joined,
         #[cfg(feature = "host-pg")]
         part_flags: crate::f2::storage::granule::part::part_flags,
         #[cfg(feature = "host-pg")]
@@ -440,8 +428,6 @@ pub(crate) static COL_HOST: sift_pg_col::host::ColHost = sift_pg_col::host::ColH
         sift_r3_part_codec_dicts: crate::f2::storage::granule::part::read_exports::sift_r3_part_codec_dicts,
         #[cfg(feature = "host-pg")]
         sift_r3_part_dict_load: crate::f2::storage::granule::part::read_exports::sift_r3_part_dict_load,
-        #[cfg(feature = "host-pg")]
-        sift_r3_part_dict_strings: crate::f2::storage::granule::part::read_exports::sift_r3_part_dict_strings,
         #[cfg(feature = "host-pg")]
         sift_r3_part_dicts: crate::f2::storage::granule::part::read_exports::sift_r3_part_dicts,
         #[cfg(feature = "host-pg")]
@@ -463,8 +449,6 @@ pub(crate) static COL_HOST: sift_pg_col::host::ColHost = sift_pg_col::host::ColH
         #[cfg(feature = "host-pg")]
         sift_r3_part_read_tids: crate::f2::storage::granule::part::read_tids::sift_r3_part_read_tids,
         #[cfg(feature = "host-pg")]
-        sift_r3_part_visit_tids: crate::f2::storage::granule::part::read_tids::sift_r3_part_visit_tids,
-        #[cfg(feature = "host-pg")]
         sift_part_add_section: crate::f2::storage::granule::part::write::schema::sift_part_add_section,
         #[cfg(feature = "host-pg")]
         sift_r3_part_add_tstride_section: crate::f2::storage::granule::part::write::schema::sift_r3_part_add_tstride_section,
@@ -477,19 +461,11 @@ pub(crate) static COL_HOST: sift_pg_col::host::ColHost = sift_pg_col::host::ColH
         #[cfg(feature = "host-pg")]
         rows_ncol_ids: crate::f2::storage::granule::part::write_abi::rows_ncol_ids,
         #[cfg(feature = "host-pg")]
-        sift_r3_part_rows_writer_append: crate::f2::storage::granule::part::write_stream::finish::sift_r3_part_rows_writer_append,
-        #[cfg(feature = "host-pg")]
-        sift_r3_part_rows_writer_finish: crate::f2::storage::granule::part::write_stream::finish::sift_r3_part_rows_writer_finish,
-        #[cfg(feature = "host-pg")]
-        sift_r3_part_rows_writer_open: crate::f2::storage::granule::part::write_stream::finish::sift_r3_part_rows_writer_open,
-        #[cfg(feature = "host-pg")]
         sift_rs_promo_strs: crate::f2::storage::granule::promo::ext::sift_rs_promo_strs,
         #[cfg(feature = "host-pg")]
         sift_rs_promo_literal: crate::f2::storage::granule::promo::sift_rs_promo_literal,
         #[cfg(feature = "host-pg")]
         sift_rs_granule_assemble_buf: crate::f2::storage::granule::put::sift_rs_granule_assemble_buf,
-        #[cfg(feature = "host-pg")]
-        sift_rs_granule_chunk_off: crate::f2::storage::granule::put::sift_rs_granule_chunk_off,
         #[cfg(feature = "host-pg")]
         sift_rs_granule_chunk_put_buf: crate::f2::storage::granule::put::sift_rs_granule_chunk_put_buf,
         #[cfg(feature = "host-pg")]
@@ -498,8 +474,6 @@ pub(crate) static COL_HOST: sift_pg_col::host::ColHost = sift_pg_col::host::ColH
         sift_rs_granule_encode_buf: crate::f2::storage::granule::put::sift_rs_granule_encode_buf,
         #[cfg(feature = "host-pg")]
         sift_rs_range_zone_build: crate::f2::storage::granule::put::sift_rs_range_zone_build,
-        #[cfg(feature = "host-pg")]
-        sift_rs_range_zone_join: crate::f2::storage::granule::put::sift_rs_range_zone_join,
         #[cfg(feature = "host-pg")]
         sift_rs_range_zone_read: crate::f2::storage::granule::put::sift_rs_range_zone_read,
         #[cfg(feature = "host-pg")]
@@ -807,8 +781,6 @@ pub(crate) static COL_HOST: sift_pg_col::host::ColHost = sift_pg_col::host::ColH
         sift_rs_col_build_lock: crate::table::col_am::lock::sift_rs_col_build_lock,
         #[cfg(feature = "host-pg")]
         sift_rs_col_drain_writers: crate::table::col_am::lock::sift_rs_col_drain_writers,
-        #[cfg(feature = "host-pg")]
-        sift_rs_col_prepare_connect: crate::table::col_am::lock::sift_rs_col_prepare_connect,
         #[cfg(feature = "host-pg")]
         sift_rs_col_am_return_walk: crate::table::col_am::options::sift_rs_col_am_return_walk,
         #[cfg(feature = "host-pg")]

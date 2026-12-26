@@ -457,7 +457,6 @@ unsafe extern "C" fn tbl_close_cb(vsrc: *mut c_void) {
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_topn_table_open(
     estate: *mut c_void,
     spec: *const CSiftAggTopNSpec,

@@ -56,8 +56,7 @@ const fn cmp_slot_words(n: u32) -> u64 {
     (n as u64) + 1
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn par_add_leaf(sh: *mut CParShape, leaf: c_int, codes: bool) -> c_int {
+pub unsafe fn par_add_leaf(sh: *mut CParShape, leaf: c_int, codes: bool) -> c_int {
     // SAFETY: runs inside `pwt_pg_entry`.
     unsafe {
         pwt_pg_entry(|| {
@@ -134,8 +133,7 @@ unsafe fn fit_threads(
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_par_wanted(sp: *const CSiftAggSpec) -> bool {
+pub unsafe fn sift_agg_par_wanted(sp: *const CSiftAggSpec) -> bool {
     // SAFETY: checks whether `sp` qualifies for backend compute threads.
     unsafe {
         let mut base: CParShape = core::mem::zeroed();

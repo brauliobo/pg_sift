@@ -100,8 +100,7 @@ unsafe fn sift_agg_refuse_nan(v: *const CSiftVec, bs: *mut CSiftBatchSel) {
 ///
 /// # Safety
 /// `x` must point to a valid `SiftAggExt`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_un_fn_late(x: *const CSiftAggExt) -> bool {
+pub unsafe fn sift_un_fn_late(x: *const CSiftAggExt) -> bool {
     if x.is_null() {
         return false;
     }
@@ -116,8 +115,7 @@ pub unsafe extern "C" fn sift_un_fn_late(x: *const CSiftAggExt) -> bool {
 ///
 /// # Safety
 /// `em` must be valid with `row_slot >= 0`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_un_emit_row_numbers(em: *const CSiftUnEmit, m: u32) {
+pub unsafe fn sift_un_emit_row_numbers(em: *const CSiftUnEmit, m: u32) {
     if em.is_null() {
         return;
     }
@@ -173,11 +171,7 @@ pub unsafe extern "C" fn sift_un_emit_gather_fact(
 ///
 /// # Safety
 /// `e` must point to a valid `SiftAggXElem`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_elem_int_bits(
-    e: *const crate::abi::spec::CSiftAggXElem,
-    c: c_int,
-) -> c_int {
+pub unsafe fn sift_agg_elem_int_bits(e: *const crate::abi::spec::CSiftAggXElem, c: c_int) -> c_int {
     if e.is_null() {
         return 0;
     }
@@ -199,11 +193,7 @@ pub unsafe extern "C" fn sift_agg_elem_int_bits(
 ///
 /// # Safety
 /// `e` must point to a valid `SiftAggXElem` with `c` in bounds.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_elem_read_type(
-    e: *const crate::abi::spec::CSiftAggXElem,
-    c: c_int,
-) -> u32 {
+pub unsafe fn sift_agg_elem_read_type(e: *const crate::abi::spec::CSiftAggXElem, c: c_int) -> u32 {
     if e.is_null() || c < 0 || (c as usize) >= 16 {
         return 0;
     }
@@ -226,11 +216,7 @@ pub unsafe extern "C" fn sift_agg_elem_read_type(
 ///
 /// # Safety
 /// `e` must point to a valid `SiftAggXElem` with `slot` in bounds.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_elem_late(
-    e: *const crate::abi::spec::CSiftAggXElem,
-    slot: c_int,
-) -> bool {
+pub unsafe fn sift_agg_elem_late(e: *const crate::abi::spec::CSiftAggXElem, slot: c_int) -> bool {
     if e.is_null() || slot < 0 || (slot as usize) >= 16 {
         return false;
     }
@@ -249,8 +235,7 @@ pub unsafe extern "C" fn sift_agg_elem_late(
 ///
 /// # Safety
 /// `di`, `read`, and `on` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_un_derive_clear(
+pub unsafe fn sift_un_derive_clear(
     di: *const CSiftUnDeriveIns,
     read: *const *const c_void,
     on: *mut bool,

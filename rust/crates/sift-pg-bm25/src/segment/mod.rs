@@ -109,8 +109,7 @@ unsafe fn drop_ptr<T>(p: &mut *mut T) {
 }
 
 /// Exported directly as `sift_seg_init` (no-op: scalar/Rust DL expand needs no CPU rebind).
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_seg_init() {}
+pub fn sift_seg_init() {}
 
 /// Exported directly as `sift_seg_release_sb`.
 ///

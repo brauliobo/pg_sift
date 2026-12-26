@@ -43,7 +43,6 @@ pub const PLAN_ORDER: PlanOrderHooks = PlanOrderHooks {
     sift_rs_tourn_drop: crate::agg::plan::order::tournament_abi::sift_rs_tourn_drop,
     sift_rs_tourn_expand_end: crate::agg::plan::order::tournament_abi::sift_rs_tourn_expand_end,
     sift_rs_tourn_finish: crate::agg::plan::order::tournament_abi::sift_rs_tourn_finish,
-    sift_rs_tourn_merge: crate::agg::plan::order::tournament_abi::sift_rs_tourn_merge,
     sift_rs_tourn_next: crate::agg::plan::order::tournament_abi::sift_rs_tourn_next,
     sift_rs_tourn_offer: crate::agg::plan::order::tournament_abi::sift_rs_tourn_offer,
     sift_rs_tourn_page_frontier:

@@ -12,8 +12,7 @@ use crate::abi::spec::{CSiftAggPipe, CSiftAggPipeGate};
 ///
 /// # Safety
 /// `g` must point to a valid `SiftAggPipeGate`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_gate_reads(g: *const CSiftAggPipeGate) -> bool {
+pub unsafe fn sift_agg_gate_reads(g: *const CSiftAggPipeGate) -> bool {
     // SAFETY: `g` points to a valid `SiftAggPipeGate`.
     let g = unsafe { &*g };
     let mut reads = g.raise_groups

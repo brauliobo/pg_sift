@@ -8,7 +8,6 @@ use core::ptr;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
-use crate::SiftTermInfo;
 use crate::count::{
     sift_rs_r3_eval_count_grouped, sift_rs_r3_eval_count_ranges, sift_rs_r3_eval_pages,
 };
@@ -28,9 +27,8 @@ use crate::host::{
 use crate::iter::{sift_rs_r3_iter_begin, sift_rs_r3_iter_next};
 use crate::kernels::{sift_kern_bm25_init, sift_kern_ub_weight};
 use crate::liveness::sift_rs_r3_seg_live_totals;
-use crate::prefix::sift_rs_r3_prefix_union_build;
 use crate::query_api::check_r3;
-use crate::seg_abi::{CSiftScoreRef, CSiftSegment, SIFT_MAX_FIELDS, r3_seg_sr_release};
+use crate::seg_abi::{CSiftSegment, SIFT_MAX_FIELDS, r3_seg_sr_release};
 use crate::segment::sift_rs_r3_seg_nfields;
 use crate::wbind::{
     sift_rs_r3_dir_export, sift_rs_r3_index_dir_export, sift_rs_r3_plan_export,
@@ -66,36 +64,6 @@ use crate::host_ops::io_ops::r3_host_dir_version;
 use crate::host_ops::r3_pos_text_slice;
 
 /* ---- Eval public C-ABI entrypoints ---- */
-
-/// # Safety
-/// Caller must pass valid C-ABI pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_prefix_union_build(
-    seg: *mut CSiftSegment,
-    m: *mut c_void,
-    ref_p: *const CSiftScoreRef,
-    scoring: bool,
-    min_bound: c_int,
-    sb_lo: u32,
-    sb_hi: u32,
-    mcxt: *mut c_void,
-    info: *mut SiftTermInfo,
-    left_out: *mut u8,
-    nterms_out: *mut u64,
-) -> *const u8 {
-    let mut b: *const u8 = ptr::null();
-    let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: delegates to Rust prefix union builder.
-    let st = unsafe {
-        sift_rs_r3_prefix_union_build(
-            seg, m, ref_p, scoring, min_bound, sb_lo, sb_hi, mcxt, info, left_out, nterms_out,
-            &mut b, &mut eb,
-        )
-    };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { check_r3(st, &eb) };
-    b
-}
 
 /// # Safety
 /// Caller must pass valid C-ABI pointers.
@@ -167,8 +135,7 @@ pub unsafe extern "C" fn sift_eval_pages(
 
 /// # Safety
 /// Caller must pass valid C-ABI pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_eval_pages_ranges(
+pub unsafe fn sift_eval_pages_ranges(
     plan: *mut CSiftPlan,
     vis: *mut c_void,
     verify: Option<
@@ -249,8 +216,7 @@ pub unsafe extern "C" fn sift_eval_count(
 
 /// # Safety
 /// Caller must pass valid C-ABI pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_eval_count_grouped(
+pub unsafe fn sift_eval_count_grouped(
     plan: *mut CSiftPlan,
     vis: *mut c_void,
     gcols: *const c_int,
@@ -334,8 +300,7 @@ pub unsafe extern "C" fn sift_state_query(
 
 /// # Safety
 /// Caller must pass valid C-ABI pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_state_query_any(
+pub unsafe fn sift_state_query_any(
     st_in: *mut CSiftIndexState,
     texts: *const *mut c_void,
     n: c_int,
@@ -380,7 +345,6 @@ pub unsafe extern "C" fn sift_plan_bind(
 
 /// # Safety
 /// Caller must pass valid C-ABI pointers.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_plan_bind_bridge(
     st_in: *mut CSiftIndexState,
     queries: *mut *mut CSiftQuery,
@@ -453,7 +417,6 @@ pub unsafe extern "C" fn sift_plan_export(p: *const CSiftPlan, len: *mut usize) 
 
 /// # Safety
 /// Caller must pass valid C-ABI pointers.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_dir_export(dir: *const c_void, len: *mut usize) -> *mut c_void {
     let mut r: *mut c_void = ptr::null_mut();
     let mut eb = SiftErrBuf::zeroed();
@@ -466,7 +429,6 @@ pub unsafe extern "C" fn sift_dir_export(dir: *const c_void, len: *mut usize) ->
 
 /// # Safety
 /// Caller must pass valid C-ABI pointers.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_index_dir_export(index: *mut c_void, len: *mut usize) -> *mut c_void {
     let mut r: *mut c_void = ptr::null_mut();
     let mut eb = SiftErrBuf::zeroed();
@@ -479,7 +441,6 @@ pub unsafe extern "C" fn sift_index_dir_export(index: *mut c_void, len: *mut usi
 
 /// # Safety
 /// Caller must pass valid C-ABI pointers.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_state_open_shared(
     index: *mut c_void,
     mcxt: *mut c_void,
@@ -540,19 +501,7 @@ pub(crate) unsafe fn bind_field_totals_rs(
 
 /// # Safety
 /// Caller must pass valid C-ABI pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn bind_field_totals(p: *mut CSiftPlan, shared: *const c_void) {
-    let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: delegates to status helper.
-    let st = unsafe { bind_field_totals_rs(p, shared, &mut eb) };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { check_r3(st, &eb) };
-}
-
-/// # Safety
-/// Caller must pass valid C-ABI pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn bind_field_params(p: *mut CSiftPlan, k1: f32, b: f32) {
+pub unsafe fn bind_field_params(p: *mut CSiftPlan, k1: f32, b: f32) {
     let mut avgs = [0.0f32; SIFT_MAX_FIELDS];
     // SAFETY: computes field avgdls and initializes per-field BM25 parameter structs.
     unsafe {
@@ -574,8 +523,7 @@ pub unsafe extern "C" fn bind_field_params(p: *mut CSiftPlan, k1: f32, b: f32) {
 
 /// # Safety
 /// Caller must pass valid C-ABI pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_leaf_ub_weight(
+pub unsafe fn sift_leaf_ub_weight(
     p: *const CSiftPlan,
     l: *const CEvalLeaf,
     s: c_int,
@@ -697,7 +645,6 @@ pub unsafe extern "C" fn sift_plan_dir_version(p: *const CSiftPlan) -> u32 {
 
 /// # Safety
 /// Caller must pass valid C-ABI pointers.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_plan_docs(p: *const CSiftPlan) -> f64 {
     let mut e = CEstimate {
         postings: 0.0,
@@ -726,8 +673,7 @@ pub unsafe extern "C" fn sift_plan_est_postings(plan: *const CSiftPlan) -> f64 {
 
 /// # Safety
 /// Caller must pass valid C-ABI pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_eval_estimate_src(
+pub unsafe fn sift_eval_estimate_src(
     index: *mut c_void,
     srcs: *const CSiftQuerySrc,
     nqueries: c_int,

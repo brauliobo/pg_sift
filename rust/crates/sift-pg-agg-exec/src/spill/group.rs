@@ -134,8 +134,7 @@ pub unsafe fn sift_rs_group_dist_bytes(g: *const c_void) -> u64 {
 
 /// # Safety
 /// All pointer arguments must be valid per the C-ABI contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn group_slot_keys(
+pub unsafe fn group_slot_keys(
     g: *const c_void,
     set: *const c_void,
     _ht: *const c_void,

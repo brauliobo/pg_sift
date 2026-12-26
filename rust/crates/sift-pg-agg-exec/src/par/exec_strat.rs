@@ -64,14 +64,6 @@ unsafe fn check_overflow_inner(r: *mut CSiftAggParRun) -> Result<(), SiftError> 
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_par_check_overflow(r: *mut CSiftAggParRun) {
-    // SAFETY: runs inside `pwt_pg_entry`.
-    unsafe {
-        pwt_pg_entry(|| check_overflow_inner(r));
-    }
-}
-
 unsafe fn emit_parts_inner(
     r: *mut CSiftAggParRun,
     v: *mut u64,
@@ -120,16 +112,6 @@ unsafe fn emit_parts_inner(
             (*r).emitting = true;
         }
     }
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_par_emit_parts(
-    r: *mut CSiftAggParRun,
-    v: *mut u64,
-    nl: *mut bool,
-) -> bool {
-    // SAFETY: runs inside `pwt_pg_entry`.
-    unsafe { pwt_pg_entry(|| emit_parts_inner(r, v, nl)) }
 }
 
 unsafe fn barrier_wait(r: *mut CSiftAggParRun) -> Result<(), SiftError> {
@@ -214,16 +196,6 @@ unsafe fn radix_next_inner(
             Ok(false)
         }
     }
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_par_radix_next(
-    r: *mut CSiftAggParRun,
-    v: *mut u64,
-    nl: *mut bool,
-) -> bool {
-    // SAFETY: runs inside `pwt_pg_entry`.
-    unsafe { pwt_pg_entry(|| radix_next_inner(r, v, nl)) }
 }
 
 unsafe fn dist_body(r: *mut CSiftAggParRun) -> Result<(), SiftError> {
@@ -362,16 +334,6 @@ unsafe fn dist_next_inner(
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_par_dist_next(
-    r: *mut CSiftAggParRun,
-    v: *mut u64,
-    nl: *mut bool,
-) -> bool {
-    // SAFETY: runs inside `pwt_pg_entry`.
-    unsafe { pwt_pg_entry(|| dist_next_inner(r, v, nl)) }
-}
-
 unsafe fn ts_body(r: *mut CSiftAggParRun) -> Result<(), SiftError> {
     // SAFETY: executes two-stage strategy with dynamic escalation to radix.
     unsafe {
@@ -466,16 +428,6 @@ unsafe fn two_stage_next_inner(
             Ok(false)
         }
     }
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_par_two_stage_next(
-    r: *mut CSiftAggParRun,
-    v: *mut u64,
-    nl: *mut bool,
-) -> bool {
-    // SAFETY: runs inside `pwt_pg_entry`.
-    unsafe { pwt_pg_entry(|| two_stage_next_inner(r, v, nl)) }
 }
 
 pub unsafe fn par_next_inner(

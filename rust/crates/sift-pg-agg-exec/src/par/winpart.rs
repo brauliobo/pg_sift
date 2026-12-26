@@ -110,8 +110,7 @@ impl FuncMeta {
 ///
 /// # Safety
 /// `fn_raw` must be a valid `SiftWinFuncSpec *`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_par_win_func_ok(fn_raw: *const c_void) -> bool {
+pub unsafe fn sift_par_win_func_ok(fn_raw: *const c_void) -> bool {
     // SAFETY: reads `SiftWinFuncSpec`.
     let fm = unsafe { FuncMeta::load(fn_raw.cast(), 0) };
     let flt = fm.arg_type == SVEC_F64;

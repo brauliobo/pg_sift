@@ -13,10 +13,10 @@ use crate::{SiftCur, SiftSegEntry, SiftTermInfo};
 use sift_pg_core::bm25_simd::SiftGrp;
 
 use sift_pg_core::sys::runtime::spool::{
-    sift_spool_arena_free, sift_spool_begin, sift_spool_budget, sift_spool_close,
-    sift_spool_delete, sift_spool_export, sift_spool_len, sift_spool_limit_resident,
-    sift_spool_open, sift_spool_pool, sift_spool_read, sift_spool_resident, sift_spool_rewind,
-    sift_spool_seek, sift_spool_shared, sift_spool_spilled, sift_spool_write,
+    sift_spool_arena_free, sift_spool_budget, sift_spool_close, sift_spool_delete,
+    sift_spool_export, sift_spool_len, sift_spool_limit_resident, sift_spool_open, sift_spool_pool,
+    sift_spool_read, sift_spool_resident, sift_spool_rewind, sift_spool_seek, sift_spool_shared,
+    sift_spool_spilled, sift_spool_write,
 };
 
 /* ---- Spool (direct C calls under r3_host_try) & LZ4 (op 21) ---- */
@@ -24,14 +24,6 @@ use sift_pg_core::sys::runtime::spool::{
 #[inline]
 pub(crate) unsafe fn r3_host_spool_len(s: *const c_void) -> u64 {
     unsafe { sift_spool_len(s) }
-}
-
-#[inline]
-pub(crate) unsafe fn r3_host_spool_begin(
-    out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { host_try_out(out, err, || sift_spool_begin()) }
 }
 
 #[inline]

@@ -116,8 +116,7 @@ fn parse_key_order_item(raw: &[u8], table: bool) -> Result<Option<(String, u8)>,
 ///
 /// # Safety
 /// `text`, `items`, `n_out`, and `syntax_err_out` must be valid pointers; `err` null or writable.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_key_order_parse(
+pub unsafe fn sift_rs_key_order_parse(
     text: *const c_char,
     items: *mut CSiftKeyOrderItem,
     n_out: *mut c_int,
@@ -194,8 +193,7 @@ pub unsafe extern "C" fn sift_rs_key_order_parse(
 ///
 /// # Safety
 /// `value` must be a valid NUL-terminated C string.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_skip_index_syntax(value: *const c_char) -> *const c_char {
+pub unsafe fn sift_skip_index_syntax(value: *const c_char) -> *const c_char {
     // SAFETY: caller guarantees `value` is a valid C string.
     let Ok(mut rest) = core::str::from_utf8(unsafe { cstr_bytes(value) }) else {
         return c"an item is 'column: bloom' or 'column: trigram'".as_ptr();
@@ -237,8 +235,7 @@ pub unsafe extern "C" fn sift_skip_index_syntax(value: *const c_char) -> *const 
 ///
 /// # Safety
 /// `opt` must be a valid NUL-terminated C string.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_paths_auto(opt: *const c_char) -> bool {
+pub unsafe fn sift_col_paths_auto(opt: *const c_char) -> bool {
     // SAFETY: caller guarantees `opt` is a valid C string.
     let bytes = unsafe { cstr_bytes(opt) };
     bytes == b"auto" || bytes.starts_with(b"auto:")
@@ -248,8 +245,7 @@ pub unsafe extern "C" fn sift_col_paths_auto(opt: *const c_char) -> bool {
 ///
 /// # Safety
 /// `opt` must be a valid NUL-terminated C string.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_paths_strip(opt: *const c_char) -> *const c_char {
+pub unsafe fn sift_rs_col_paths_strip(opt: *const c_char) -> *const c_char {
     // SAFETY: caller guarantees `opt` is a valid C string.
     let bytes = unsafe { cstr_bytes(opt) };
     if bytes == b"auto" {
@@ -270,8 +266,7 @@ pub unsafe extern "C" fn sift_rs_col_paths_strip(opt: *const c_char) -> *const c
 ///
 /// # Safety
 /// `v` must be a valid NUL-terminated C string.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_key_cut_strip(v: *const c_char) -> *const c_char {
+pub unsafe fn sift_rs_col_key_cut_strip(v: *const c_char) -> *const c_char {
     // SAFETY: caller guarantees `v` is a valid C string.
     let bytes = unsafe { cstr_bytes(v) };
     if bytes.starts_with(b"auto:") {
@@ -288,8 +283,7 @@ pub unsafe extern "C" fn sift_rs_col_key_cut_strip(v: *const c_char) -> *const c
 ///
 /// # Safety
 /// `kll_flags` and `k_vals` must each have `n` readable elements; `err` null or writable.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_sketch_validate(
+pub unsafe fn sift_rs_col_sketch_validate(
     n: u32,
     kll_flags: *const bool,
     k_vals: *const u16,
@@ -335,8 +329,7 @@ pub unsafe extern "C" fn sift_rs_col_sketch_validate(
 
 /// Returns true iff `sql_fn` (matching `SiftColSqlFn` enum) requires MAINTAIN privilege
 /// rather than INSPECT (`sift-col-am::dispatch::SiftColSqlFn::acl`).
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_rs_col_sql_requires_maintain(sql_fn: c_int) -> bool {
+pub fn sift_rs_col_sql_requires_maintain(sql_fn: c_int) -> bool {
     let f = match sql_fn {
         0 => SiftColSqlFn::Space,
         1 => SiftColSqlFn::Extents,

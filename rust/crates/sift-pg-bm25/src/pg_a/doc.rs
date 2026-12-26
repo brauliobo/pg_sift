@@ -816,8 +816,7 @@ pub unsafe extern "C" fn sift_bm25_slot_doc(
     })
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_bm25_keys_unique(
+pub unsafe fn sift_bm25_keys_unique(
     keys: *mut c_void,
     values: *const u64,
     isnull: *const bool,
@@ -834,58 +833,7 @@ pub unsafe extern "C" fn sift_bm25_keys_unique(
     })
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_bm25_unique_key(
-    index: *mut c_void,
-    values: *const u64,
-    isnull: *const bool,
-    out_key: *mut u64,
-) -> bool {
-    pg_call(index, || {
-        let mut info = Bm25aIndexInfo::default();
-        unsafe { bm25a_index_info(index, &mut info) };
-        if !info.is_unique {
-            return Ok(false);
-        }
-        let cx = unsafe { bm25a_mcxt_current() };
-        let mut keys_buf = ptr::null_mut();
-        host_try(|eb| unsafe { bm25a_palloc_try(cx, 4096, true, false, &mut keys_buf, eb) })?;
-        let r = (|| {
-            host_try(|eb| unsafe { bm25a_doc_keys_init_try(index, keys_buf, cx, true, eb) })?;
-            if let Some(v) = keys_unique_impl(keys_buf, values, isnull)? {
-                unsafe { *out_key = v };
-                Ok(true)
-            } else {
-                Ok(false)
-            }
-        })();
-        unsafe { bm25a_pfree(keys_buf) };
-        r
-    })
-}
-
-#[unsafe(no_mangle)]
-#[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_bm25_row_terms(
-    an: *mut c_void,
-    keys: *mut c_void,
-    values: *const u64,
-    isnull: *const bool,
-    terms_out: *mut *mut SiftTermFreq,
-    nterms_out: *mut c_int,
-    dl_out: *mut u32,
-    len_out: *mut c_int,
-) -> bool {
-    let idx = unsafe { bm25a_doc_keys_index(keys) };
-    pg_call(idx, || {
-        row_terms_impl(
-            an, keys, values, isnull, terms_out, nterms_out, dl_out, len_out,
-        )
-    })
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_attr_array_set(
+pub unsafe fn sift_attr_array_set(
     d: u64,
     max_n: c_int,
     out_set: *mut *mut i64,
@@ -901,22 +849,15 @@ pub unsafe extern "C" fn sift_attr_src(wt: *mut c_void, mcxt: *mut c_void) -> *m
     pg_call(ptr::null_mut(), || attr_src_impl(wt, mcxt))
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_doc_next(c: *mut c_void) -> bool {
+pub unsafe fn sift_doc_next(c: *mut c_void) -> bool {
     pg_call(ptr::null_mut(), || doc_next_impl(c))
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_doctext_writers_busy(index: *mut c_void) -> bool {
+pub unsafe fn sift_doctext_writers_busy(index: *mut c_void) -> bool {
     pg_call(index, || doctext_writers_busy_impl(index))
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_doctext_open(
-    index: *mut c_void,
-    settle: bool,
-    windowed: bool,
-) -> *mut c_void {
+pub unsafe fn sift_doctext_open(index: *mut c_void, settle: bool, windowed: bool) -> *mut c_void {
     pg_call(index, || {
         let (rr, cfg) = reads_rows(index)?;
         if !rr {
@@ -930,8 +871,7 @@ pub unsafe extern "C" fn sift_doctext_open(
     })
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_doctext_close(dt: *mut c_void) {
+pub unsafe fn sift_doctext_close(dt: *mut c_void) {
     pg_call(ptr::null_mut(), || {
         if !dt.is_null() {
             host_try(|eb| unsafe { bm25a_doctext_close_leaf_try(dt, eb) })?;
@@ -940,8 +880,7 @@ pub unsafe extern "C" fn sift_doctext_close(dt: *mut c_void) {
     });
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_doctext_exists(dt: *mut c_void, tid: *const c_void) -> bool {
+pub unsafe fn sift_doctext_exists(dt: *mut c_void, tid: *const c_void) -> bool {
     pg_call(ptr::null_mut(), || {
         let (blk, off) = unsafe { read_tid(tid) };
         let mut st = Bm25aDocTextState::default();
@@ -950,13 +889,11 @@ pub unsafe extern "C" fn sift_doctext_exists(dt: *mut c_void, tid: *const c_void
     })
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_doctext_prime(dt: *mut c_void, c: *mut c_void) {
+pub unsafe fn sift_doctext_prime(dt: *mut c_void, c: *mut c_void) {
     pg_call(ptr::null_mut(), || doctext_prime_impl(dt, c));
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_doctext_terms(
+pub unsafe fn sift_doctext_terms(
     dt: *mut c_void,
     tid: *const c_void,
     terms_out: *mut *mut SiftTermFreq,

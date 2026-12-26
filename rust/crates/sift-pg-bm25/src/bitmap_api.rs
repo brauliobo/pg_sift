@@ -309,8 +309,7 @@ pub unsafe extern "C" fn sift_cur_blob(c: *mut SiftCur, blob: *const u8, len: us
 ///
 /// # Safety
 /// `c` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_cur_peek_gid(c: *mut SiftCur, target: u32) -> u32 {
+pub unsafe fn sift_cur_peek_gid(c: *mut SiftCur, target: u32) -> u32 {
     let mut gid = u32::MAX;
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: `c` is valid.

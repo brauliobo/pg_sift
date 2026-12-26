@@ -467,8 +467,7 @@ pub static sift_par_group_ops: CSiftParOps = CSiftParOps {
 ///
 /// # Safety
 /// `g_raw` must be a valid `SiftParGroup *`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_par_group_records(g_raw: *const c_void) -> u64 {
+pub unsafe fn sift_par_group_records(g_raw: *const c_void) -> u64 {
     // SAFETY: `g_raw` is valid.
     let g = unsafe { &*g_raw.cast::<CSiftParGroup>() };
     if g.dict_fast.load(Ordering::Acquire) {

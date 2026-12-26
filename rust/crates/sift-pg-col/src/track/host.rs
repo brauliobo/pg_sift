@@ -18,21 +18,17 @@ use crate::{
 use crate::{pg_rs_call, pg_rs_call_out};
 use crate::{
     track::hear::CHear, track::hear::CHearPlan, track::hear::CHearTrig, track::hear::CHearWant,
-    track::hear::CSiftSwapOrigin, track::hear::sift_rs_col_hear_all_ok,
-    track::hear::sift_rs_col_hear_create, track::hear::sift_rs_col_hear_drop_all,
-    track::hear::sift_rs_col_hear_find, track::hear::sift_rs_col_hear_lock_briefly,
-    track::hear::sift_rs_col_hear_plan, track::hear::sift_rs_col_hear_read,
-    track::hear::sift_rs_col_hear_tables, track::hear::sift_rs_col_hear_witness,
-    track::hear::sift_rs_col_open_heap_briefly,
+    track::hear::CSiftSwapOrigin, track::hear::sift_rs_col_hear_create,
+    track::hear::sift_rs_col_hear_drop_all, track::hear::sift_rs_col_hear_find,
+    track::hear::sift_rs_col_hear_lock_briefly, track::hear::sift_rs_col_hear_plan,
+    track::hear::sift_rs_col_hear_read, track::hear::sift_rs_col_open_heap_briefly,
 };
 use crate::{
     track::swap::sift_rs_col_hear_apply, track::swap::sift_rs_col_hear_defer_swap,
     track::swap::sift_rs_col_hear_may_make, track::swap::sift_rs_col_hear_remove,
     track::swap::sift_rs_col_ric_record, track::swap::sift_rs_col_swap_origin,
     track::swap::sift_rs_col_swap_origin_evidence, track::swap::sift_rs_col_track_awaits_update,
-    track::swap::sift_rs_col_track_deaf, track::swap::sift_rs_col_track_function,
-    track::swap::sift_rs_col_track_legacy_trigger_index,
-    track::swap::sift_rs_col_track_trigger_index,
+    track::swap::sift_rs_col_track_deaf, track::swap::sift_rs_col_track_trigger_index,
 };
 
 unsafe extern "C" {
@@ -593,38 +589,10 @@ pub unsafe fn sift_r3_th_lock_not_avail(
 // ---- Public C-caller trampolines (previously in col_track.c) ----
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_hear_tables(heapoid: u32, row: bool) -> *mut c_void {
-    unsafe {
-        pg_rs_call_out(ptr::null_mut(), ptr::null_mut(), |out, eb| {
-            sift_rs_col_hear_tables(heapoid, row, out, eb)
-        })
-    }
-}
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_hear_find(index: *mut c_void, row: bool) -> *mut c_void {
     unsafe {
         pg_rs_call_out(index, ptr::null_mut(), |out, eb| {
             sift_rs_col_hear_find(index, row, out, eb)
-        })
-    }
-}
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_hear_witness(trigs: *const c_void, event: c_int) -> u32 {
-    unsafe {
-        pg_rs_call_out(ptr::null_mut(), 0, |out, eb| {
-            sift_rs_col_hear_witness(trigs, event, out, eb)
-        })
-    }
-}
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_hear_all_ok(
-    trigs: *const c_void,
-    event: c_int,
-    witness: *mut u32,
-) -> bool {
-    unsafe {
-        pg_rs_call_out(ptr::null_mut(), false, |out, eb| {
-            sift_rs_col_hear_all_ok(trigs, event, witness, out, eb)
         })
     }
 }
@@ -715,26 +683,10 @@ pub unsafe extern "C" fn sift_col_hear_defer_swap(origin: u32, copy: *mut c_void
     unsafe { pg_rs_call(copy, |eb| sift_rs_col_hear_defer_swap(origin, copy, eb)) };
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_track_function(missing_ok: bool) -> u32 {
-    unsafe {
-        pg_rs_call_out(ptr::null_mut(), 0, |out, eb| {
-            sift_rs_col_track_function(missing_ok, out, eb)
-        })
-    }
-}
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_track_deaf(heap: *mut c_void) -> *const c_char {
     unsafe {
         pg_rs_call_out(heap, ptr::null(), |out, eb| {
             sift_rs_col_track_deaf(heap, out, eb)
-        })
-    }
-}
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_track_legacy_trigger_index(trigger: u32) -> u32 {
-    unsafe {
-        pg_rs_call_out(ptr::null_mut(), 0, |out, eb| {
-            sift_rs_col_track_legacy_trigger_index(trigger, out, eb)
         })
     }
 }
@@ -746,8 +698,7 @@ pub unsafe extern "C" fn sift_col_track_trigger_index(trigger: u32) -> u32 {
         })
     }
 }
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_ric_record(copy: u32, am: u32) {
+pub unsafe fn sift_col_ric_record(copy: u32, am: u32) {
     unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_rs_col_ric_record(copy, am, eb)) };
 }
 #[unsafe(no_mangle)]

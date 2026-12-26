@@ -803,11 +803,3 @@ pub(crate) unsafe fn bm25a_unique_fetch_row_values_try(
     }
     st
 }
-pub(crate) unsafe fn bm25a_tids_to_pg_list_try(
-    tids: *const u64,
-    n: usize,
-    out_list: *mut *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { crate::pg_a::core_exec::unique_make_tid_list_rs(tids, n, out_list, err) }
-}

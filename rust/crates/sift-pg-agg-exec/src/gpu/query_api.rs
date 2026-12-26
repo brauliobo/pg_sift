@@ -357,9 +357,8 @@ unsafe fn agg_gpu_agg_inner(
 ///
 /// # Safety
 /// All PostgreSQL pointers must be valid.
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_agg_gpu_agg(
+pub unsafe fn sift_agg_gpu_agg(
     spec: *const CSiftAggSpec,
     heap: *mut c_void,
     index: *mut c_void,
@@ -392,8 +391,7 @@ pub unsafe extern "C" fn sift_agg_gpu_agg(
 ///
 /// # Safety
 /// `spec` must be a valid `SiftAggTopNSpec *`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_gpu_topn_forced(spec: *const c_void) -> bool {
+pub unsafe fn sift_agg_gpu_topn_forced(spec: *const c_void) -> bool {
     let mut io = CTgvIo::default();
     io.p[0] = spec.cast_mut();
     // SAFETY: reads `nkeys`, `with_ties`, `key[0].typid` from `SiftAggTopNSpec`.
@@ -514,9 +512,8 @@ unsafe fn agg_gpu_topn_inner(
 ///
 /// # Safety
 /// All PostgreSQL pointers must be valid.
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_agg_gpu_topn(
+pub unsafe fn sift_agg_gpu_topn(
     spec: *const c_void,
     inp: *mut CSiftAggInput,
     quals: *const c_void,
@@ -606,8 +603,7 @@ pub unsafe extern "C" fn sift_agg_gpu_explain(gpu: *const CSiftAggGpu, es: *mut 
 ///
 /// # Safety
 /// `gpu` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_gpu_end(gpu: *mut CSiftAggGpu) {
+pub unsafe fn sift_agg_gpu_end(gpu: *mut CSiftAggGpu) {
     if gpu.is_null() {
         return;
     }

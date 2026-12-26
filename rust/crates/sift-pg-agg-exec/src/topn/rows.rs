@@ -137,8 +137,7 @@ unsafe fn by_code(spec: &CSiftAggSpec) -> bool {
 ///
 /// # Safety
 /// `spec` must point to a valid `SiftAggSpec`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_rows_code_key(spec: *const CSiftAggSpec, k: i32) -> bool {
+pub unsafe fn sift_agg_rows_code_key(spec: *const CSiftAggSpec, k: i32) -> bool {
     // SAFETY: reads `spec->rows` and compares key `k` against leading sort key.
     unsafe {
         let spec = &*spec;
@@ -154,8 +153,7 @@ pub unsafe extern "C" fn sift_agg_rows_code_key(spec: *const CSiftAggSpec, k: i3
 ///
 /// # Safety
 /// `r` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_rows_coded_out(r: *const CSiftAggRows) -> u64 {
+pub unsafe fn sift_agg_rows_coded_out(r: *const CSiftAggRows) -> u64 {
     // SAFETY: `r` is valid.
     unsafe { (*r).coded_out }
 }
@@ -164,8 +162,7 @@ pub unsafe extern "C" fn sift_agg_rows_coded_out(r: *const CSiftAggRows) -> u64 
 ///
 /// # Safety
 /// `r` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_rows_simd_pruned(r: *const CSiftAggRows) -> u64 {
+pub unsafe fn sift_agg_rows_simd_pruned(r: *const CSiftAggRows) -> u64 {
     // SAFETY: `r` is valid.
     unsafe { (*r).simd_pruned }
 }
@@ -174,8 +171,7 @@ pub unsafe extern "C" fn sift_agg_rows_simd_pruned(r: *const CSiftAggRows) -> u6
 ///
 /// # Safety
 /// `r` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_rows_bound(r: *const CSiftAggRows) -> *const CSiftF2Bound {
+pub unsafe fn sift_agg_rows_bound(r: *const CSiftAggRows) -> *const CSiftF2Bound {
     // SAFETY: `r` is valid.
     unsafe {
         if (*r).bounded {
@@ -190,8 +186,7 @@ pub unsafe extern "C" fn sift_agg_rows_bound(r: *const CSiftAggRows) -> *const C
 ///
 /// # Safety
 /// `r` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_rows_set_shared_bound(r: *mut CSiftAggRows, shared: *mut u64) {
+pub unsafe fn sift_agg_rows_set_shared_bound(r: *mut CSiftAggRows, shared: *mut u64) {
     // SAFETY: `r` is valid.
     unsafe { (*r).shared_bound = shared };
 }
@@ -200,8 +195,7 @@ pub unsafe extern "C" fn sift_agg_rows_set_shared_bound(r: *mut CSiftAggRows, sh
 ///
 /// # Safety
 /// `r_ptr` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_rows_sync_bound(r_ptr: *mut CSiftAggRows) {
+pub unsafe fn sift_agg_rows_sync_bound(r_ptr: *mut CSiftAggRows) {
     // SAFETY: reads/raises atomic bound.
     unsafe {
         let r = &mut *r_ptr;
@@ -237,8 +231,7 @@ pub unsafe extern "C" fn sift_agg_rows_sync_bound(r_ptr: *mut CSiftAggRows) {
 ///
 /// # Safety
 /// `r` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_rows_source(r: *mut CSiftAggRows, source: u32) {
+pub unsafe fn sift_agg_rows_source(r: *mut CSiftAggRows, source: u32) {
     // SAFETY: `r` is valid.
     unsafe { (*r).source = u64::from(source) << SIFT_AGG_ROWS_ADDR_BITS };
 }
@@ -247,12 +240,7 @@ pub unsafe extern "C" fn sift_agg_rows_source(r: *mut CSiftAggRows, source: u32)
 ///
 /// # Safety
 /// `r` and `isnull` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_rows_key(
-    r: *const CSiftAggRows,
-    key: i32,
-    isnull: *mut bool,
-) -> u64 {
+pub unsafe fn sift_agg_rows_key(r: *const CSiftAggRows, key: i32, isnull: *mut bool) -> u64 {
     // SAFETY: `key < SIFT_AGG_MAX_KEYS + 1`.
     unsafe {
         let rr = &*r;
@@ -628,8 +616,7 @@ pub unsafe fn sift_rs_agg_rows_finish(
 ///
 /// # Safety
 /// `r_ptr` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_rows_end(r_ptr: *mut CSiftAggRows) {
+pub unsafe fn sift_agg_rows_end(r_ptr: *mut CSiftAggRows) {
     // SAFETY: closes top-K run or block sort.
     unsafe {
         let r = &mut *r_ptr;

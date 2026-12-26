@@ -751,7 +751,6 @@ pub unsafe extern "C" fn sift_agg_osa_eligible(a: *const c_void) -> bool {
 ///
 /// # Safety
 /// `ga` and `nulls` must be valid.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn agg_osa_takes(ga: *const c_void, nulls: *const bool) -> bool {
     let mut a = SiftCoreBArgs {
         p0: ga.cast_mut(),

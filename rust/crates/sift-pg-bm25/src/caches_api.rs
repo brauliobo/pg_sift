@@ -92,11 +92,7 @@ unsafe fn merge_mostly_dead(
 ///
 /// # Safety
 /// `snap` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_merge_irreducible(
-    snap: *const c_void,
-    max_merge_bytes: u64,
-) -> c_int {
+pub unsafe fn sift_merge_irreducible(snap: *const c_void, max_merge_bytes: u64) -> c_int {
     let mut nsegs: c_int = 0;
     // SAFETY: extracts segments array from snapshot and delegates to Rust.
     unsafe {

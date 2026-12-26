@@ -1,20 +1,17 @@
 //! Rust orchestration for common Table AM catalog/slot/trigger/WAL helpers
 //! (replacing `src/host_pg/table_am_pg.c` logic).
 
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_char, c_void};
 use core::ptr;
 
 use sift_host::SiftError;
 
-use crate::am::opts_leaf::{
-    config_get_rs, f1_opt_bool_rs, f1_opt_int_rs, f1_opt_str_rs, f1_opts_load_rs, opt_rel_open,
-    opt_require_any_priv,
-};
+use crate::am::opts_leaf::{config_get_rs, opt_rel_open, opt_require_any_priv};
 use crate::am::router::sift_tbl_paths_trg_notify;
 use crate::common::{INVALID_OID, pg_alloc_in, tbl_pg_ptr, tbl_pg_val, tbl_pg_void};
 use crate::f2::leaf::{
     OP_CFG_SCAN_BEGIN, OP_CFG_SCAN_END, OP_CFG_SCAN_NEXT, OP_CHECK_REQ, OP_OPS_CALL, OP_OPT_SRF,
-    OP_SLOT_TUP, OP_TRG_READ, Q_OPT_F1_STR_GUC, pfree, syscat, syscat_ptr, tbl_call, tbl_q_ptr,
+    OP_SLOT_TUP, OP_TRG_READ, pfree, syscat, syscat_ptr, tbl_call,
 };
 
 use sift_pg_base::abi::consts::ACCESS_SHARE_LOCK;
@@ -101,13 +98,6 @@ pub unsafe extern "C" fn sift_tbl_read_rows(
             })
         });
     }
-}
-
-/// Direct C-ABI entrypoint `sift_tbl_opt_invalidate`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tbl_opt_invalidate(relid: u32) {
-    // SAFETY: invokes relcache invalidation inside `SiftFfiFrame`.
-    unsafe { tbl_pg_void(ptr::null_mut(), || opt_invalidate_rs(relid)) };
 }
 
 /// Rust implementation of `sift_tbl_slot_values` (detoasting external varlena attrs).
@@ -324,42 +314,6 @@ pub unsafe extern "C" fn sift_tbl_paths_trg_rs(fcinfo: *mut c_void) -> *mut c_vo
         sift_tbl_paths_trg_notify(old_id, is_upd, new_id);
         ret
     }
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tbl_opts_load(st: *mut c_void) {
-    unsafe {
-        tbl_pg_void(ptr::null_mut(), || {
-            let a = tbl_call(OP_OPT_SRF, &[st], &[], &[4])?;
-            let opts = f1_opts_load_rs(a.u[0] as u32, a.p[0].cast())?;
-            let _ = tbl_call(OP_OPT_SRF, &[st, opts.cast()], &[], &[5])?;
-            Ok(())
-        });
-    }
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tbl_opt_bool(st: *const c_void, id: c_int) -> bool {
-    f1_opt_bool_rs(
-        tbl_q_ptr(Q_OPT_F1_STR_GUC, st, ptr::null(), -1).cast(),
-        id as usize,
-    )
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tbl_opt_int(st: *const c_void, id: c_int) -> c_int {
-    f1_opt_int_rs(
-        tbl_q_ptr(Q_OPT_F1_STR_GUC, st, ptr::null(), -1).cast(),
-        id as usize,
-    )
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tbl_opt_str(st: *const c_void, id: c_int) -> *const c_char {
-    f1_opt_str_rs(
-        tbl_q_ptr(Q_OPT_F1_STR_GUC, st, ptr::null(), -1).cast(),
-        id as usize,
-    )
 }
 
 #[unsafe(no_mangle)]

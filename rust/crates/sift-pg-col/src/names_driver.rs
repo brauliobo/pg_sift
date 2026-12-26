@@ -387,11 +387,7 @@ fn change_of(stmt: *mut c_void, relid: u32) -> Result<Option<SiftNameChange>, Si
 ///
 /// # Safety
 /// `fcinfo` and `eb` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_names_before(
-    fcinfo: *mut c_void,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe fn sift_rs_col_names_before(fcinfo: *mut c_void, eb: *mut SiftErrBuf) -> SiftStatus {
     ffi_guard!(eb, {
         let mut c = CpgCall::default();
         c.p[0] = fcinfo;
@@ -410,7 +406,6 @@ pub unsafe extern "C" fn sift_rs_col_names_before(
 ///
 /// # Safety
 /// `stmt` and `eb` must be valid.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_col_names_follow_ddl(
     stmt: *mut c_void,
     eb: *mut SiftErrBuf,

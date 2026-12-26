@@ -108,7 +108,6 @@ unsafe extern "C" fn retag_holder_cb(t: *const CSiftTouched, parent: u32) {
 ///
 /// # Safety
 /// Called by PostgreSQL transaction manager.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_rowlock_xact_callback(event: c_int, _arg: *mut c_void) {
     let commit = event == XACT_EVENT_COMMIT || event == XACT_EVENT_PARALLEL_COMMIT;
     let rows = ROWS_TBL.get();

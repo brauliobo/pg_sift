@@ -99,8 +99,7 @@ pub struct SiftCGOrdPayC {
 
 /// # Safety
 /// `d` must be a valid `SiftColDef`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_cgord_leaf_text(d: *const SiftColDef) -> bool {
+pub unsafe fn sift_cgord_leaf_text(d: *const SiftColDef) -> bool {
     if d.is_null() {
         return false;
     }
@@ -111,7 +110,6 @@ pub unsafe extern "C" fn sift_cgord_leaf_text(d: *const SiftColDef) -> bool {
 
 /// # Safety
 /// `s` and `d` must be valid pointers.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cgord_leaf_ok(s: *const SiftColSchema, d: *const SiftColDef) -> bool {
     // SAFETY: caller guarantees valid `s` and `d`.
     if d.is_null() || !unsafe { sift_crun_leaf_ok(s, d) } {
@@ -145,7 +143,6 @@ pub unsafe extern "C" fn sift_cgord_leaf_numeric(
 
 /// # Safety
 /// `s` and `d` must be valid pointers.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cgord_leaf_array_ok(
     s: *const SiftColSchema,
     d: *const SiftColDef,
@@ -172,8 +169,7 @@ pub unsafe extern "C" fn sift_cgord_leaf_array_ok(
 
 /// # Safety
 /// `d` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_cgord_leaf_time(d: *const SiftColDef) -> bool {
+pub unsafe fn sift_cgord_leaf_time(d: *const SiftColDef) -> bool {
     if d.is_null() {
         return false;
     }
@@ -209,8 +205,7 @@ fn parse_layout_word(word: &str) -> Result<u8, String> {
 
 /// # Safety
 /// `opt`, `s` (optional), `names`, and `want` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_cgord_layout_parse(
+pub unsafe fn sift_cgord_layout_parse(
     opt: *const c_char,
     s: *const SiftColSchema,
     names: *const *const c_char,
@@ -384,8 +379,7 @@ pub unsafe extern "C" fn sift_cgord_text_order(d: *const SiftCDictC, collid: u32
 
 /// # Safety
 /// `order` must have `nstr` readable entries.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_cgord_text_ranks(order: *const u32, nstr: u32) -> *mut i64 {
+pub unsafe fn sift_cgord_text_ranks(order: *const u32, nstr: u32) -> *mut i64 {
     let n = nstr as usize;
     // SAFETY: allocates `(n + 1) * 8` bytes in `CurrentMemoryContext`.
     let rank = unsafe { host_alloc(ptr::null_mut(), (n + 1) * 8, 8, false) }.cast::<i64>();
@@ -419,8 +413,7 @@ fn approx_lg2(mut x: f64) -> f64 {
 
 /// # Safety
 /// `z` and `out` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_cgord_pay(z: *const SiftCGOrdZonesC, out: *mut SiftCGOrdPayC) {
+pub unsafe fn sift_cgord_pay(z: *const SiftCGOrdZonesC, out: *mut SiftCGOrdPayC) {
     if z.is_null() || out.is_null() {
         return;
     }

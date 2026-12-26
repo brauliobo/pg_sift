@@ -22,38 +22,14 @@ use crate::pg_b::pg_syms::{
     MemoryContextAllocZero, MemoryContextDelete, OutputFunctionCall, PopActiveSnapshot,
     RELKIND_HAS_STORAGE_I, cstring_to_text, find_all_inheritors, fmgr_info_cxt, get_rel_relkind,
     getTypeOutputInfo, index_close, index_open, lappend, list_copy, make_opclause, makeConst,
-    makeFuncExpr, palloc, pg_detoast_datum_packed, pull_vars_of_level, relation_close,
-    relation_open, set_opfuncid, shm_mq_attach, shm_mq_create, shm_mq_detach, shm_mq_receive,
-    shm_mq_send, shm_mq_set_receiver, shm_mq_set_sender, sift_spool_arena_init, table_close,
-    table_open, table_slot_create, try_index_open, tuplestore_putvalues,
+    makeFuncExpr, pg_detoast_datum_packed, pull_vars_of_level, relation_close, relation_open,
+    set_opfuncid, shm_mq_attach, shm_mq_create, shm_mq_detach, shm_mq_receive, shm_mq_send,
+    shm_mq_set_receiver, shm_mq_set_sender, sift_spool_arena_init, table_close, table_open,
+    table_slot_create, try_index_open, tuplestore_putvalues,
 };
 use crate::pg_b::plan_ast::{list_len, list_nth, node_inspect};
 use crate::pg_build_plan::SiftBuildParLayoutC;
 use crate::pg_misc_api::sift_estimate_cached;
-
-pub(crate) unsafe fn unique_make_tid_list_rs(
-    keys: *const u64,
-    n: usize,
-    out_list: *mut *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        guarded_status(err, || {
-            let mut out = ptr::null_mut();
-            for i in 0..n {
-                let k = *keys.add(i);
-                let blk = (k >> 16) as u32;
-                let off = (k & 0xFFFF) as u16;
-                let t = palloc(6).cast::<u16>();
-                *t.add(0) = (blk >> 16) as u16;
-                *t.add(1) = (blk & 0xFFFF) as u16;
-                *t.add(2) = off;
-                out = lappend(out, t.cast());
-            }
-            *out_list = out;
-        })
-    }
-}
 
 pub(crate) unsafe fn type_outfn_setup_rs(
     typid: u32,

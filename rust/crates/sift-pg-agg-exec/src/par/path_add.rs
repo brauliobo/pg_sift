@@ -68,7 +68,6 @@ unsafe fn unsafe_wk(
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_par_distinct_why(sp: *const CSiftAggSpec) -> *const c_char {
     // SAFETY: `sp` is valid.
     unsafe {
@@ -96,7 +95,6 @@ unsafe fn stmt_ser_why(r: *const c_void, rel: *const c_void) -> Result<*const c_
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_par_rows_serial_why(
     r: *mut c_void,
     rel: *const c_void,
@@ -371,7 +369,6 @@ unsafe fn sources_par(sp: *const CSiftAggSpec) -> Result<bool, SiftError> {
     Ok(true)
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_par_add_rows(
     root: *mut c_void,
     rel: *mut c_void,
@@ -505,7 +502,6 @@ pub unsafe extern "C" fn sift_agg_par_add_rows(
 }
 
 #[allow(clippy::too_many_arguments)]
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_par_add_path(
     root: *mut c_void,
     rel: *mut c_void,
@@ -814,7 +810,6 @@ pub unsafe extern "C" fn sift_agg_par_add_path(
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_join_parallel_safe(
     root: *mut c_void,
     rel: *const c_void,

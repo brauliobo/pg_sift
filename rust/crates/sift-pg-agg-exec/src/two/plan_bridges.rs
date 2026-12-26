@@ -398,8 +398,7 @@ pub unsafe fn sift_rs_two_arm_summary_oid(ispec: *const CSiftAggSpec) -> u32 {
 ///
 /// # Safety
 /// `xd` and `yd` must point to valid `SiftAggXDim` structs.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_two_xdim_keys_match(
+pub unsafe fn sift_two_xdim_keys_match(
     xd: *const CSiftAggXDim,
     yd: *const CSiftAggXDim,
     require_plain_attr: bool,

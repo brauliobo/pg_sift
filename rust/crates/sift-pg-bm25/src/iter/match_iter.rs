@@ -84,7 +84,6 @@ pub unsafe extern "C" fn filter_page_mask(
 ///
 /// # Safety
 /// `it` must be valid.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_iter_ranges(
     it: *mut CSiftMatchIter,
     next: Option<unsafe extern "C" fn(*mut c_void, *mut u32, *mut u32) -> bool>,

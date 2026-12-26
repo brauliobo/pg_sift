@@ -544,7 +544,6 @@ pub unsafe fn threads_take(sp: *const CSiftAggSpec, rd: f64) -> bool {
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_threads_price(
     root: *mut c_void,
     rel: *mut c_void,

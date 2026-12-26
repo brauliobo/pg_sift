@@ -446,8 +446,7 @@ pub unsafe extern "C" fn sift_rs_test_topn_scan(
 ///
 /// # Safety
 /// `r` must point to a valid `SiftAggWindowRun` whose first field is `SiftWindowExec *`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_window_stats(r: *const *mut c_void) -> *const c_void {
+pub unsafe fn sift_agg_window_stats(r: *const *mut c_void) -> *const c_void {
     if r.is_null() {
         return core::ptr::null();
     }
@@ -459,8 +458,7 @@ pub unsafe extern "C" fn sift_agg_window_stats(r: *const *mut c_void) -> *const 
 ///
 /// # Safety
 /// `r` must point to a valid `SiftAggWindowRun` allocated in a PG `MemoryContext`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_window_close(r: *mut *mut c_void) {
+pub unsafe fn sift_agg_window_close(r: *mut *mut c_void) {
     if r.is_null() {
         return;
     }

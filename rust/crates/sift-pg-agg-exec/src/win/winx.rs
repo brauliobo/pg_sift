@@ -111,8 +111,7 @@ fn winx_row_bytes(funcs: &[CSiftWinxFunc]) -> u64 {
 ///
 /// # Safety
 /// `spec` must be valid with `spec.func` covering `spec.nfuncs`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_winx_max_pending(spec: *const CSiftWinxSpec, max_bytes: u64) -> u64 {
+pub unsafe fn sift_winx_max_pending(spec: *const CSiftWinxSpec, max_bytes: u64) -> u64 {
     // SAFETY: `spec` and `spec.func` are valid.
     let funcs = unsafe { slice::from_raw_parts((*spec).func, (*spec).nfuncs as usize) };
     max_bytes / winx_row_bytes(funcs)
@@ -122,8 +121,7 @@ pub unsafe extern "C" fn sift_winx_max_pending(spec: *const CSiftWinxSpec, max_b
 ///
 /// # Safety
 /// `spec` must be valid with `spec.func` covering `spec.nfuncs`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_winx_lead_fits(spec: *const CSiftWinxSpec) -> bool {
+pub unsafe fn sift_winx_lead_fits(spec: *const CSiftWinxSpec) -> bool {
     // SAFETY: `spec` is valid.
     let s = unsafe { &*spec };
     // SAFETY: `s.func` covers `s.nfuncs`.

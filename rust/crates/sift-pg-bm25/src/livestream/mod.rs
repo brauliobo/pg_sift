@@ -132,8 +132,7 @@ pub unsafe extern "C" fn doccache_release(dc: *mut CDocCache) {
 ///
 /// # Safety
 /// `c` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_seg_cursor_nfields(c: *const CSiftSegCursor) -> c_int {
+pub unsafe fn sift_seg_cursor_nfields(c: *const CSiftSegCursor) -> c_int {
     // SAFETY: caller provides valid `c`.
     unsafe { (*c).s.nf }
 }
@@ -152,8 +151,7 @@ pub unsafe extern "C" fn sift_seg_cursor_close(c: *mut CSiftSegCursor) {
 }
 
 /// Exported directly as `sift_seg_input_bytes`.
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_seg_input_bytes() -> usize {
+pub fn sift_seg_input_bytes() -> usize {
     size_of::<CSiftSegment>()
         + BLCKSZ
         + size_of::<CDocMap>()
@@ -166,8 +164,7 @@ pub extern "C" fn sift_seg_input_bytes() -> usize {
 }
 
 /// Exported directly as `sift_seg_term_bytes`.
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_seg_term_bytes() -> usize {
+pub fn sift_seg_term_bytes() -> usize {
     size_of::<CStreamWork>()
         + SIFT_GRP_BYTES
         + BLCKSZ
@@ -175,7 +172,6 @@ pub extern "C" fn sift_seg_term_bytes() -> usize {
 }
 
 /// Exported directly as `sift_seg_sb_bytes`.
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_seg_sb_bytes() -> usize {
+pub fn sift_seg_sb_bytes() -> usize {
     size_of::<CDocIndex>() + 2 * SIFT_SB_PAGES * SIFT_OFFMASK_WORDS * size_of::<u64>() + 3 * BLCKSZ
 }

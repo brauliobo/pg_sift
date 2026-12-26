@@ -33,11 +33,7 @@ use sift_pg_base::abi::externs::MemoryContextDelete;
 
 /* ---- 2. SiftTopNWinBatch ---- */
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_topn_win_batch_init(
-    b: *mut CSiftTopNWinBatch,
-    parent: *mut HostMemCtx,
-) {
+pub unsafe fn sift_topn_win_batch_init(b: *mut CSiftTopNWinBatch, parent: *mut HostMemCtx) {
     // SAFETY: runs inside `pwt_pg_entry`.
     unsafe {
         pwt_pg_entry(|| {
@@ -50,8 +46,7 @@ pub unsafe extern "C" fn sift_topn_win_batch_init(
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_topn_win_batch_reset(b: *mut CSiftTopNWinBatch) {
+pub unsafe fn sift_topn_win_batch_reset(b: *mut CSiftTopNWinBatch) {
     // SAFETY: runs inside `pwt_pg_entry`.
     unsafe {
         pwt_pg_entry(|| {
@@ -67,8 +62,7 @@ pub unsafe extern "C" fn sift_topn_win_batch_reset(b: *mut CSiftTopNWinBatch) {
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_topn_win_batch_end(b: *mut CSiftTopNWinBatch) {
+pub unsafe fn sift_topn_win_batch_end(b: *mut CSiftTopNWinBatch) {
     // SAFETY: runs inside `pwt_pg_entry`.
     unsafe {
         pwt_pg_entry(|| {
@@ -86,8 +80,7 @@ pub unsafe extern "C" fn sift_topn_win_batch_end(b: *mut CSiftTopNWinBatch) {
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_topn_win_batch_next(
+pub unsafe fn sift_topn_win_batch_next(
     b: *mut CSiftTopNWinBatch,
     tourn: *mut c_void,
     src: *const CSiftAggTopNSource,

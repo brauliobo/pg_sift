@@ -617,11 +617,6 @@ pub unsafe extern "C" fn sift_keystore_find(heap: *mut c_void, attno: i16) -> u3
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_keystore_finish_layout(rel: *mut c_void) {
-    unsafe { pg_rs_call(rel, |eb| sift_rs_ks_finish_layout(rel, eb)) };
-}
-
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_keystore_need(
     needs: *mut c_void,
     heap: *mut c_void,
@@ -685,12 +680,10 @@ pub unsafe extern "C" fn sift_keystore_finish_drops() -> bool {
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_keystore_follow_owner(heapoid: u32) {
+pub unsafe fn sift_keystore_follow_owner(heapoid: u32) {
     unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_rs_ks_follow_owner(heapoid, eb)) };
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_keystore_follow_names(heapoid: u32) {
+pub unsafe fn sift_keystore_follow_names(heapoid: u32) {
     unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_rs_ks_follow_names(heapoid, eb)) };
 }

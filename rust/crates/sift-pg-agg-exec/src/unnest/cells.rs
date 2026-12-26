@@ -26,8 +26,7 @@ pub fn sift_rs_un_leaf_type(kind: u32, lane: c_int, flags: u32, store: u32, col_
 ///
 /// # Safety
 /// `spec` and `a` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_cells_agg_ok(
+pub unsafe fn sift_agg_cells_agg_ok(
     spec: *const CSiftAggSpec,
     a: *const CSiftAggCall,
     allow_f2: bool,
@@ -100,8 +99,7 @@ pub unsafe fn sift_rs_un_raw_elem_cols(spec: *const CSiftAggSpec, init_mask: u64
 ///
 /// # Safety
 /// `x` may be null or a valid `CSiftAggExt`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_cells_range_dim(x: *const CSiftAggExt) -> c_int {
+pub unsafe fn sift_agg_cells_range_dim(x: *const CSiftAggExt) -> c_int {
     if x.is_null() {
         return -1;
     }
@@ -145,8 +143,7 @@ fn dim_to_meta(
 ///
 /// # Safety
 /// `x` must be a valid `CSiftAggExt`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_cells_filter_dims(x: *const CSiftAggExt) -> bool {
+pub unsafe fn sift_agg_cells_filter_dims(x: *const CSiftAggExt) -> bool {
     if x.is_null() {
         return false;
     }
@@ -252,8 +249,7 @@ pub unsafe fn sift_rs_un_attr_col_ok(
 ///
 /// # Safety
 /// `xd` must be a valid `CSiftAggXDim`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_two_fact_probe(xd: *const CSiftAggXDim, repeated: bool) -> bool {
+pub unsafe fn sift_agg_two_fact_probe(xd: *const CSiftAggXDim, repeated: bool) -> bool {
     if xd.is_null() {
         return false;
     }

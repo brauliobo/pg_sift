@@ -27,8 +27,7 @@ use crate::consts::SIFT_AGG_MAX_DERIVE;
 ///
 /// # Safety
 /// `g_raw` must be a valid `SiftAggGroup *`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn group_derive_init(g_raw: *mut c_void) {
+pub unsafe fn group_derive_init(g_raw: *mut c_void) {
     // SAFETY: caller guarantees `g_raw` and `g->spec` are valid.
     let (g, spec) = unsafe {
         let g = &mut *g_raw.cast::<CSiftAggGroup>();
@@ -91,8 +90,7 @@ pub unsafe extern "C" fn group_derive_init(g_raw: *mut c_void) {
 ///
 /// # Safety
 /// `g_raw` must be null or a valid `SiftAggGroup *`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_group_set_filter_all_true(g_raw: *mut c_void, mask: u64) {
+pub unsafe fn sift_agg_group_set_filter_all_true(g_raw: *mut c_void, mask: u64) {
     if !g_raw.is_null() {
         // SAFETY: `g_raw` points to a valid `SiftAggGroup`.
         unsafe { (*g_raw.cast::<CSiftAggGroup>()).filter_all_true = mask };
@@ -103,8 +101,7 @@ pub unsafe extern "C" fn sift_agg_group_set_filter_all_true(g_raw: *mut c_void, 
 ///
 /// # Safety
 /// `g_raw` must be null or a valid `SiftAggGroup *`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_group_set_row_prepare(
+pub unsafe fn sift_agg_group_set_row_prepare(
     g_raw: *mut c_void,
     fn_ptr: *const c_void,
     arg: *mut c_void,
@@ -164,8 +161,7 @@ unsafe fn eval_filters_inner(
 ///
 /// # Safety
 /// `g_raw`, `bs`, and `argvec` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn group_filter_eval(
+pub unsafe fn group_filter_eval(
     g_raw: *mut c_void,
     bs: *const CSiftBatchSel,
     argvec: *const *mut CSiftVec,
@@ -181,8 +177,7 @@ pub unsafe extern "C" fn group_filter_eval(
 ///
 /// # Safety
 /// `g_raw` and `bs` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn group_filter_cache(g_raw: *mut c_void, bs: *const CSiftBatchSel) {
+pub unsafe fn group_filter_cache(g_raw: *mut c_void, bs: *const CSiftBatchSel) {
     // SAFETY: caller guarantees `g_raw` and `bs` are valid.
     let g = unsafe { &mut *g_raw.cast::<CSiftAggGroup>() };
     // SAFETY: reads `bs->n_raw` and copies mask words into `g->filter_mask`.
@@ -198,7 +193,6 @@ pub unsafe extern "C" fn group_filter_cache(g_raw: *mut c_void, bs: *const CSift
 ///
 /// # Safety
 /// `g_raw` must be null or a valid `SiftAggGroup *`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn group_filter_invalidate(g_raw: *mut c_void) {
     if !g_raw.is_null() {
         // SAFETY: `g_raw` points to a valid `SiftAggGroup`.
@@ -275,8 +269,7 @@ pub unsafe extern "C" fn group_filter_use(
 ///
 /// # Safety
 /// `g_raw`, `a_raw`, `bs`, and `n_out` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn group_filter_take(
+pub unsafe fn group_filter_take(
     g_raw: *const c_void,
     a_raw: *const c_void,
     bs: *const CSiftBatchSel,
@@ -328,8 +321,7 @@ pub struct CSiftAggDerived {
 }
 
 #[cfg(feature = "host-pg")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn group_filter_init(g_raw: *mut c_void) {
+pub unsafe fn group_filter_init(g_raw: *mut c_void) {
     use crate::abi::pg_leaves::{c_try, invariant_check, list_nth_ptr, mcxt_alloc, pwt_pg_entry};
     use crate::filter::pivot::sift_fmasks_create;
     use crate::host::sift_agg_clause_bind;

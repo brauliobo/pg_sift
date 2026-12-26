@@ -121,8 +121,7 @@ pub unsafe fn sift_rs_col_delta_disk_append_in_place(
 ///
 /// # Safety
 /// `parts`, `lo_out`, `hi_out`, and `tbits_out` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_cddir_parts_summary(
+pub unsafe fn sift_rs_cddir_parts_summary(
     parts: *const CSiftColDeltaBatch,
     n: c_int,
     lo_out: *mut u64,

@@ -31,8 +31,7 @@ thread_local! {
     static EPQ: RefCell<EpqState> = RefCell::new(EpqState::default());
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_epq_ack_scope_id() -> u64 {
+pub fn sift_epq_ack_scope_id() -> u64 {
     EPQ.with(|cell| cell.borrow().current_scope())
 }
 
@@ -110,8 +109,7 @@ fn drop_ack_entry(loc: *const RelFileLocator, tid: u64, cid: u32, unscoped: bool
 ///
 /// # Safety
 /// `loc` must be a valid pointer.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_epq_ack_drop(loc: *const RelFileLocator, tid: u64, cid: u32) {
+pub unsafe fn sift_epq_ack_drop(loc: *const RelFileLocator, tid: u64, cid: u32) {
     drop_ack_entry(loc, tid, cid, false);
 }
 
@@ -119,11 +117,6 @@ pub unsafe extern "C" fn sift_epq_ack_drop(loc: *const RelFileLocator, tid: u64,
 ///
 /// # Safety
 /// `loc` must be a valid pointer.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_epq_ack_drop_unscoped(
-    loc: *const RelFileLocator,
-    tid: u64,
-    cid: u32,
-) {
+pub unsafe fn sift_epq_ack_drop_unscoped(loc: *const RelFileLocator, tid: u64, cid: u32) {
     drop_ack_entry(loc, tid, cid, true);
 }

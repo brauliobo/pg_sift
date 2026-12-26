@@ -438,8 +438,7 @@ pub fn heard_whole(heap: *mut c_void, orig: *mut c_void) -> Result<bool, SiftErr
 
 /// # Safety
 /// `out` and `err` writable.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_hear_tables(
+pub unsafe fn sift_rs_col_hear_tables(
     heapoid: u32,
     row: bool,
     out: *mut *mut c_void,
@@ -457,8 +456,7 @@ pub unsafe extern "C" fn sift_rs_col_hear_tables(
 
 /// # Safety
 /// `index` valid; `out` and `err` writable.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_hear_find(
+pub unsafe fn sift_rs_col_hear_find(
     index: *mut c_void,
     row: bool,
     out: *mut *mut c_void,
@@ -474,8 +472,7 @@ pub unsafe extern "C" fn sift_rs_col_hear_find(
 
 /// # Safety
 /// `trigs` is a valid PG `List *` of `HearTrig *` (or null).
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_hear_witness(
+pub unsafe fn sift_rs_col_hear_witness(
     trigs: *const c_void,
     event: c_int,
     out: *mut u32,
@@ -491,8 +488,7 @@ pub unsafe extern "C" fn sift_rs_col_hear_witness(
 
 /// # Safety
 /// `trigs` is a valid PG `List *` of `HearTrig *` (or null); `witness`, `ok_out`, `err` writable.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_hear_all_ok(
+pub unsafe fn sift_rs_col_hear_all_ok(
     trigs: *const c_void,
     event: c_int,
     witness: *mut u32,
@@ -540,8 +536,7 @@ pub unsafe extern "C" fn sift_rs_col_hear_read(
 
 /// # Safety
 /// `out` and `err` writable.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_hear_lock_briefly(
+pub unsafe fn sift_rs_col_hear_lock_briefly(
     relid: u32,
     mode: c_int,
     out: *mut bool,
@@ -557,8 +552,7 @@ pub unsafe extern "C" fn sift_rs_col_hear_lock_briefly(
 
 /// # Safety
 /// `index` valid; `what` NUL-terminated C string; `out_rel` and `err` writable.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_open_heap_briefly(
+pub unsafe fn sift_rs_col_open_heap_briefly(
     index: *mut c_void,
     mode: c_int,
     what: *const c_char,
@@ -596,8 +590,7 @@ pub unsafe extern "C" fn sift_rs_col_open_heap_briefly(
 
 /// # Safety
 /// `heap` and `index` valid; `err` writable.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_hear_create(
+pub unsafe fn sift_rs_col_hear_create(
     heap: *mut c_void,
     index: *mut c_void,
     err: *mut SiftErrBuf,
@@ -621,11 +614,7 @@ pub unsafe extern "C" fn sift_rs_col_hear_create(
 
 /// # Safety
 /// `index` valid; `err` writable.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_hear_drop_all(
-    index: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe fn sift_rs_col_hear_drop_all(index: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
     ffi_guard!(err, {
         let tlist = find_trigs_list(index, false)?;
         let trigs = extract_trigs(tlist)?;

@@ -85,12 +85,7 @@ pub unsafe extern "C" fn sift_col_shape_op(def: *const SiftColDef, s: u16) -> c_
 ///
 /// # Safety
 /// `pat` and `best` must be valid buffers of length `len` (and `len + 1` for `best`).
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_like_longest_run(
-    pat: *const c_char,
-    len: c_int,
-    best: *mut c_char,
-) -> c_int {
+pub unsafe fn sift_like_longest_run(pat: *const c_char, len: c_int, best: *mut c_char) -> c_int {
     let mut n = 0u32;
     // SAFETY: delegates to pure `sift_like_parse` with caller buffers.
     unsafe {
@@ -129,8 +124,7 @@ pub unsafe extern "C" fn sift_col_preds_keep(preds: *mut SiftColPred, n: c_int) 
 ///
 /// # Safety
 /// `strat`, `v`, `out_rc`, and `err` must be valid writable pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_xtime_bound(
+pub unsafe fn sift_rs_col_xtime_bound(
     coltype: u32,
     argtype: u32,
     d: usize,
@@ -159,8 +153,7 @@ pub unsafe extern "C" fn sift_rs_col_xtime_bound(
 ///
 /// # Safety
 /// `v` and `err` must be valid writable pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_key_value(
+pub unsafe fn sift_rs_col_key_value(
     argtype: u32,
     typmod: i32,
     d: usize,
@@ -179,8 +172,7 @@ pub unsafe extern "C" fn sift_rs_col_key_value(
 ///
 /// # Safety
 /// All pointers must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_or_consts(
+pub unsafe fn sift_rs_col_or_consts(
     q: *const c_void,
     opno: *mut u32,
     vals: *mut *mut usize,
@@ -200,8 +192,7 @@ pub unsafe extern "C" fn sift_rs_col_or_consts(
 ///
 /// # Safety
 /// All pointers must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_handed_sel(
+pub unsafe fn sift_rs_col_handed_sel(
     root: *mut c_void,
     path: *const c_void,
     infix: bool,
@@ -301,8 +292,7 @@ pub unsafe extern "C" fn sift_rs_col_like_handed_pattern(
 ///
 /// # Safety
 /// `eq`, `p`, `v`, `out_ok`, and `err` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_eq_pred(
+pub unsafe fn sift_rs_col_eq_pred(
     leaf: c_int,
     eq: *const c_void,
     p: *mut SiftColPred,

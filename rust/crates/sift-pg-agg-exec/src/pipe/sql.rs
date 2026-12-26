@@ -94,8 +94,7 @@ pub const SQL_OP_APPROX_FCINFO_ARG: u32 = 22;
 ///
 /// # Safety
 /// `slug` must be a valid NUL-terminated C string.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_stats_rollup_miss(
+pub unsafe fn sift_stats_rollup_miss(
     rel: u32,
     slug: *const c_char,
     fixable: bool,
@@ -121,7 +120,6 @@ pub extern "C" fn sift_stats_share(s: c_int, n: i64) {
 }
 
 /// Records a planner refusal `(why, lim)` in local and shared counters (`sift_stats_refusal`).
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_stats_refusal(why: c_int, lim: c_int) {
     bump_local(&LOCAL_REFUSED, why);
     bump_local(&LOCAL_LIMIT, lim);
@@ -691,11 +689,7 @@ pub unsafe extern "C" fn sift_rs_sql_approx_final(
 ///
 /// # Safety
 /// `spec` and `a` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_agg_sketch(
-    spec: *const CSiftAggSpec,
-    a: *const CSiftAggCall,
-) -> bool {
+pub unsafe fn sift_agg_agg_sketch(spec: *const CSiftAggSpec, a: *const CSiftAggCall) -> bool {
     // SAFETY: `spec` and `a` are valid.
     unsafe {
         let call = &*a;
@@ -766,7 +760,6 @@ pub unsafe extern "C" fn sift_agg_sketch_acc(blob: *const u8, cx: *mut c_void, o
 ///
 /// # Safety
 /// `ga` must be a valid `AggGenAgg *`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_approx_vec_ok(ga: *const c_void) -> bool {
     let mut ok = false;
     // SAFETY: runs under `pg_rs_call`.

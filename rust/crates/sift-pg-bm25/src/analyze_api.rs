@@ -137,8 +137,7 @@ impl OptionsSnapshot {
 ///
 /// # Safety
 /// `opts` and `cfg` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_analyzer_config_with_fields(
+pub unsafe fn sift_analyzer_config_with_fields(
     opts: *const c_void,
     fields: *const c_char,
     cfg: *mut SiftAnalyzerConfig,
@@ -332,8 +331,7 @@ pub unsafe extern "C" fn sift_analyze_doc(
 ///
 /// # Safety
 /// `a`, `in_terms`, and `out` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_analyzer_expand_prefixes(
+pub unsafe fn sift_analyzer_expand_prefixes(
     a: *mut RsAnalyzer,
     in_terms: *const SiftTermFreq,
     nterms: c_int,
@@ -648,8 +646,7 @@ unsafe fn analyze_source_inner(
 ///
 /// # Safety
 /// `a` and `buf[..cap]` must be valid; `read` and `emit` must be valid callbacks.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_analyze_source(
+pub unsafe fn sift_analyze_source(
     a: *mut RsAnalyzer,
     len: c_int,
     read: SiftTextReadFn,

@@ -587,11 +587,7 @@ pub fn opts_op_impl(op: c_int, io: &mut COptsOp) -> Result<(), SiftError> {
 }
 
 /// Direct C-ABI entrypoint `sift_tbl_option_names_array`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tbl_option_names_array(
-    names: *const *const c_char,
-    n: c_int,
-) -> usize {
+pub unsafe fn sift_tbl_option_names_array(names: *const *const c_char, n: c_int) -> usize {
     // SAFETY: constructs PG text[] array inside `SiftFfiFrame`.
     unsafe {
         tbl_pg_val(ptr::null_mut(), || {
@@ -648,7 +644,6 @@ pub extern "C" fn sift_tbl_f1_option_names() -> usize {
 ///
 /// # Safety
 /// `rel`, `store`, and `cx` must be valid pointers.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_f2_load_options(
     rel: *mut c_void,
     store: *mut c_void,

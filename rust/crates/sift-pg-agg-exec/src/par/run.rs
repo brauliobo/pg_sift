@@ -110,8 +110,7 @@ fn agg_folds_overflow(a: &CSiftAggCall) -> bool {
 ///
 /// # Safety
 /// `c` must point to a valid `SiftAggCol`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn par_plain_col(c: *const CSiftAggCol) -> bool {
+pub unsafe fn par_plain_col(c: *const CSiftAggCol) -> bool {
     if c.is_null() {
         return false;
     }

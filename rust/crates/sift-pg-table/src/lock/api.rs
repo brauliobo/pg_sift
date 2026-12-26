@@ -18,15 +18,13 @@ use crate::lock::mxid::{
     sift_rs_mx_held_mode, sift_rs_mx_live,
 };
 use crate::lock::spill::{
-    sift_rowlock_spill_can_write, sift_rs_esc_eff_caps, sift_rs_rowlock_spill_consume_batches,
+    sift_rowlock_spill_can_write, sift_rs_rowlock_spill_consume_batches,
     sift_rs_rowlock_spill_merge_batches, sift_rs_rowlock_spill_reset,
     sift_rs_rowlock_spill_write_run,
 };
 use crate::lock::touched::sift_rs_touched_add_by;
 
 use crate::pg_leaf::lock::{
-    esc_backend_cache_kb as sift_r3_esc_backend_cache_kb,
-    esc_temp_file_limit as sift_r3_esc_temp_file_limit,
     fi_xid_in_progress as sift_fi_host_xid_in_progress,
     lock_2pc_acquire_try as sift_pg_lock_2pc_acquire_try,
     lock_dirty_snap_apply as sift_pg_lock_dirty_snap_apply,
@@ -51,13 +49,7 @@ unsafe extern "C" fn touched_spill_cb(
 ///
 /// # Safety
 /// `k` must be a valid `RowLockKey`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_touched_add_by(
-    k: *const RowLockKey,
-    part_id: u64,
-    xid: u32,
-    sub: u32,
-) -> bool {
+pub unsafe fn sift_touched_add_by(k: *const RowLockKey, part_id: u64, xid: u32, sub: u32) -> bool {
     // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
         rs_out(ptr::null_mut(), false, |added, eb| {
@@ -79,8 +71,7 @@ pub unsafe extern "C" fn sift_touched_add_by(
 ///
 /// # Safety
 /// `k` must be a valid `RowLockKey`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_touched_add(k: *const RowLockKey, part_id: u64) -> bool {
+pub unsafe fn sift_touched_add(k: *const RowLockKey, part_id: u64) -> bool {
     // SAFETY: reads current xid/subxid and forwards to `sift_touched_add_by`.
     unsafe {
         sift_touched_add_by(
@@ -92,36 +83,11 @@ pub unsafe extern "C" fn sift_touched_add(k: *const RowLockKey, part_id: u64) ->
     }
 }
 
-/// Direct C-ABI entrypoint `sift_esc_eff_caps`.
-///
-/// # Safety
-/// `part_cap` and `rel_cap` must be writable.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_esc_eff_caps(
-    base_rel_cap: u32,
-    mode: c_int,
-    part_cap: *mut u32,
-    rel_cap: *mut u32,
-) {
-    // SAFETY: reads GUC values and delegates to `sift_rs_esc_eff_caps`.
-    unsafe {
-        sift_rs_esc_eff_caps(
-            base_rel_cap,
-            mode,
-            sift_r3_esc_backend_cache_kb(),
-            sift_r3_esc_temp_file_limit(),
-            part_cap,
-            rel_cap,
-        );
-    }
-}
-
 /// Direct C-ABI entrypoint `sift_rowlock_spill_merge_batches`.
 ///
 /// # Safety
 /// `loc` must be valid; `fn_ptr` must be a valid `SiftSpillBatchFn`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rowlock_spill_merge_batches(
+pub unsafe fn sift_rowlock_spill_merge_batches(
     loc: *const RelFileLocator,
     part_id: u64,
     subxid: u32,
@@ -151,8 +117,7 @@ pub unsafe extern "C" fn sift_rowlock_spill_merge_batches(
 ///
 /// # Safety
 /// `loc` must be valid; `fn_ptr` must be a valid `SiftSpillBatchFn`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rowlock_spill_consume_batches(
+pub unsafe fn sift_rowlock_spill_consume_batches(
     loc: *const RelFileLocator,
     part_id: u64,
     subxid: u32,
@@ -186,8 +151,7 @@ pub extern "C" fn sift_rowlock_spill_reset() {
 ///
 /// # Safety
 /// `s` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_mx_live(s: *const CSiftMxMembers, ignore_own: bool) -> bool {
+pub unsafe fn sift_mx_live(s: *const CSiftMxMembers, ignore_own: bool) -> bool {
     // SAFETY: forwards to `sift_rs_mx_live`.
     unsafe { sift_rs_mx_live(s, ignore_own, TransactionIdIsCurrentTransactionId) }
 }
@@ -196,8 +160,7 @@ pub unsafe extern "C" fn sift_mx_live(s: *const CSiftMxMembers, ignore_own: bool
 ///
 /// # Safety
 /// `s` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_mx_held_mode(s: *const CSiftMxMembers) -> c_int {
+pub unsafe fn sift_mx_held_mode(s: *const CSiftMxMembers) -> c_int {
     // SAFETY: forwards to `sift_rs_mx_held_mode`.
     unsafe { sift_rs_mx_held_mode(s, TransactionIdIsCurrentTransactionId) }
 }
@@ -206,8 +169,7 @@ pub unsafe extern "C" fn sift_mx_held_mode(s: *const CSiftMxMembers) -> c_int {
 ///
 /// # Safety
 /// `a` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_ask_running(a: *mut CSiftXidAsk, xid: u32) -> bool {
+pub unsafe fn sift_ask_running(a: *mut CSiftXidAsk, xid: u32) -> bool {
     // SAFETY: forwards to `sift_rs_ask_running`.
     unsafe { sift_rs_ask_running(a, xid, TransactionIdIsCurrentTransactionId) }
 }
@@ -216,11 +178,7 @@ pub unsafe extern "C" fn sift_ask_running(a: *mut CSiftXidAsk, xid: u32) -> bool
 ///
 /// # Safety
 /// `e` and `seen` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_hold_overflow_live(
-    e: *const RowLockEntry,
-    seen: *const CSiftMxMembers,
-) -> bool {
+pub unsafe fn sift_hold_overflow_live(e: *const RowLockEntry, seen: *const CSiftMxMembers) -> bool {
     // SAFETY: forwards to `sift_rs_hold_overflow_live`.
     unsafe { sift_rs_hold_overflow_live(e, seen, TransactionIdIsCurrentTransactionId) }
 }
@@ -229,8 +187,7 @@ pub unsafe extern "C" fn sift_hold_overflow_live(
 ///
 /// # Safety
 /// `e` and `a` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_hold_drop_ended(e: *mut RowLockEntry, a: *mut CSiftXidAsk) {
+pub unsafe fn sift_hold_drop_ended(e: *mut RowLockEntry, a: *mut CSiftXidAsk) {
     // SAFETY: forwards to `sift_rs_hold_drop_ended`.
     unsafe { sift_rs_hold_drop_ended(e, a, TransactionIdIsCurrentTransactionId) };
 }
@@ -239,8 +196,7 @@ pub unsafe extern "C" fn sift_hold_drop_ended(e: *mut RowLockEntry, a: *mut CSif
 ///
 /// # Safety
 /// `e` and `a` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_hold_ask(e: *const RowLockEntry, mode: c_int, a: *mut CSiftXidAsk) {
+pub unsafe fn sift_hold_ask(e: *const RowLockEntry, mode: c_int, a: *mut CSiftXidAsk) {
     // SAFETY: forwards to `sift_rs_hold_ask`.
     unsafe { sift_rs_hold_ask(e, mode, a, TransactionIdIsCurrentTransactionId) };
 }
@@ -249,8 +205,7 @@ pub unsafe extern "C" fn sift_hold_ask(e: *const RowLockEntry, mode: c_int, a: *
 ///
 /// # Safety
 /// `e`, `seen`, and `a` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_hold_conflict(
+pub unsafe fn sift_hold_conflict(
     e: *const RowLockEntry,
     mode: c_int,
     seen: *const CSiftMxMembers,
@@ -272,12 +227,7 @@ pub unsafe extern "C" fn sift_hold_conflict(
 ///
 /// # Safety
 /// `e` and `o` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_hold_add(
-    e: *mut RowLockEntry,
-    mode: c_int,
-    o: *mut CSiftHoldOutside,
-) -> bool {
+pub unsafe fn sift_hold_add(e: *mut RowLockEntry, mode: c_int, o: *mut CSiftHoldOutside) -> bool {
     // SAFETY: reads current xid/subxid and forwards to `sift_rs_hold_add`.
     unsafe {
         sift_rs_hold_add(
@@ -295,8 +245,7 @@ pub unsafe extern "C" fn sift_hold_add(
 ///
 /// # Safety
 /// `e` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_hold_held_mode(e: *const RowLockEntry) -> c_int {
+pub unsafe fn sift_hold_held_mode(e: *const RowLockEntry) -> c_int {
     // SAFETY: forwards to `sift_rs_hold_held_mode`.
     unsafe { sift_rs_hold_held_mode(e, TransactionIdIsCurrentTransactionId) }
 }
@@ -335,12 +284,7 @@ use crate::common::{LW_EXCLUSIVE, LW_SHARED};
 ///
 /// # Safety
 /// `rel` must be a valid PostgreSQL `Relation`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tbl_rowlock_spec_done(
-    rel: *mut c_void,
-    tid: u64,
-    succeeded: bool,
-) -> bool {
+pub unsafe fn sift_tbl_rowlock_spec_done(rel: *mut c_void, tid: u64, succeeded: bool) -> bool {
     let mut si: c_int = 0;
     let mut tag: *mut u8 = ptr::null_mut();
     // SAFETY: acquires stripe lock exclusively, updates entry, and unlocks.
@@ -366,8 +310,7 @@ pub unsafe extern "C" fn sift_tbl_rowlock_spec_done(
 ///
 /// # Safety
 /// `rel` must be a valid PostgreSQL `Relation`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tbl_rowlock_staged_flushed(rel: *mut c_void, tid: u64) {
+pub unsafe fn sift_tbl_rowlock_staged_flushed(rel: *mut c_void, tid: u64) {
     let mut si: c_int = 0;
     // SAFETY: acquires stripe lock exclusively, clears staged flag, and unlocks.
     unsafe {
@@ -384,8 +327,7 @@ pub unsafe extern "C" fn sift_tbl_rowlock_staged_flushed(rel: *mut c_void, tid: 
 ///
 /// # Safety
 /// `rel` must be a valid PostgreSQL `Relation`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tbl_rowlock_peek(rel: *mut c_void, tid: u64) -> CSiftRowLockPeek {
+pub unsafe fn sift_tbl_rowlock_peek(rel: *mut c_void, tid: u64) -> CSiftRowLockPeek {
     let mut si: c_int = 0;
     // SAFETY: acquires stripe lock shared, peeks entry, and unlocks.
     unsafe {
@@ -402,8 +344,7 @@ pub unsafe extern "C" fn sift_tbl_rowlock_peek(rel: *mut c_void, tid: u64) -> CS
 ///
 /// # Safety
 /// `rel` and `snap` must be valid pointers; `entry` may be null.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tbl_rowlock_dirty_probe(
+pub unsafe fn sift_tbl_rowlock_dirty_probe(
     rel: *mut c_void,
     tid: u64,
     entry: *const c_void,
@@ -434,7 +375,6 @@ pub unsafe extern "C" fn sift_tbl_rowlock_dirty_probe(
 ///
 /// # Safety
 /// `rel` must be a valid PostgreSQL `Relation`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_rowlock_staged_written(rel: *mut c_void) {
     let ntouched = sift_touched_count();
     if sift_touched_staged_count() == 0 || ntouched == 0 {
@@ -608,8 +548,7 @@ unsafe extern "C" fn vac_collect_ovf_cb(e: *mut RowLockEntry, arg: *mut c_void) 
 ///
 /// # Safety
 /// `rel` must be a valid PostgreSQL `Relation`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tbl_rowlock_vacuum_mxid(rel: *mut c_void, oldest_mxact: u32) -> u32 {
+pub unsafe fn sift_tbl_rowlock_vacuum_mxid(rel: *mut c_void, oldest_mxact: u32) -> u32 {
     // SAFETY: sweeps rowlock stripes for overflow MultiXactIds and clears dead ones.
     unsafe {
         tbl_pg_val(rel, || {
@@ -659,8 +598,7 @@ pub unsafe extern "C" fn sift_tbl_rowlock_vacuum_mxid(rel: *mut c_void, oldest_m
 ///
 /// # Safety
 /// `t` must be a valid `CSiftTouched`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_lock_2pc_prepare_row(t: *const CSiftTouched) {
+pub unsafe fn sift_lock_2pc_prepare_row(t: *const CSiftTouched) {
     // SAFETY: inspects row lock entry and acquires PG heavyweight locks for 2PC.
     unsafe {
         tbl_pg_void(ptr::null_mut(), || {
@@ -708,8 +646,7 @@ pub unsafe extern "C" fn sift_lock_2pc_prepare_row(t: *const CSiftTouched) {
 }
 
 /// Direct C-ABI entrypoint `sift_lock_2pc_mark_prepared`.
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_lock_2pc_mark_prepared() {
+pub fn sift_lock_2pc_mark_prepared() {
     // SAFETY: marks each touched row lock entry with `SIFT_ROWLOCK_PREPARE_HELD`.
     unsafe {
         let rows = sift_tbl_rowlock_map();

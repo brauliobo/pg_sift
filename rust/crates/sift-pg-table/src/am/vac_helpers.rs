@@ -68,8 +68,7 @@ pub extern "C" fn sift_tbl_f2_fetch_cost_eval(
 }
 
 /// Direct C-ABI entrypoint `sift_tbl_vacuum_tid_limit`.
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_tbl_vacuum_tid_limit(cap: u64, nindexes: c_int) -> u64 {
+pub fn sift_tbl_vacuum_tid_limit(cap: u64, nindexes: c_int) -> u64 {
     let mut active = false;
     let mut spent = false;
     let mut bytes = 0u64;
@@ -82,11 +81,7 @@ pub extern "C" fn sift_tbl_vacuum_tid_limit(cap: u64, nindexes: c_int) -> u64 {
 ///
 /// # Safety
 /// `batch` must be a valid writable `SiftVacOrphanBatch *`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tbl_vacuum_orphan_batch_init(
-    batch: *mut CSiftVacOrphanBatch,
-    limit: u64,
-) {
+pub unsafe fn sift_tbl_vacuum_orphan_batch_init(batch: *mut CSiftVacOrphanBatch, limit: u64) {
     // SAFETY: caller provides writable `batch`.
     unsafe {
         (*batch).limit = limit;
@@ -124,8 +119,7 @@ pub unsafe extern "C" fn sift_tbl_vacuum_orphan_batch_take(
 ///
 /// # Safety
 /// `batch` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tbl_vacuum_orphan_batch_free(batch: *mut CSiftVacOrphanBatch) {
+pub unsafe fn sift_tbl_vacuum_orphan_batch_free(batch: *mut CSiftVacOrphanBatch) {
     // SAFETY: frees boxed orphan batch state if allocated.
     unsafe {
         if !(*batch).rs.is_null() {

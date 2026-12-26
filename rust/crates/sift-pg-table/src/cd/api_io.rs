@@ -6,13 +6,11 @@ use core::ptr;
 use crate::cd::compact::CSiftColDeltaChain;
 use crate::cd::dir_cov_pg::CSiftColDeltaPrune;
 use crate::cd::flush::sift_rs_col_delta_stage_event;
-use crate::cd::fold::{
-    CSiftColDeltaGc, sift_rs_col_delta_fold_gens, sift_rs_col_delta_gc, sift_rs_col_delta_min_xid,
-};
+use crate::cd::fold::{CSiftColDeltaGc, sift_rs_col_delta_fold_gens, sift_rs_col_delta_gc};
 use crate::cd::io::{
     sift_rs_col_delta_fresh_entry, sift_rs_col_delta_head_mask, sift_rs_col_delta_load_chain,
-    sift_rs_col_delta_load_map_pruned, sift_rs_col_delta_part_att_bloom, sift_rs_col_delta_plan,
-    sift_rs_col_delta_read_captured_chain, sift_rs_col_delta_stage_plan,
+    sift_rs_col_delta_load_map_pruned, sift_rs_col_delta_part_att_bloom,
+    sift_rs_col_delta_read_captured_chain,
 };
 use crate::cd::mapcache_ops::sift_rs_col_delta_mapcache_get;
 use crate::cd::point::{
@@ -21,7 +19,7 @@ use crate::cd::point::{
 };
 use crate::cd::scan::{
     SiftColDeltaScanRs, sift_rs_col_delta_scan_attach, sift_rs_col_delta_scan_begin,
-    sift_rs_col_delta_scan_granule, sift_rs_col_delta_scan_point,
+    sift_rs_col_delta_scan_granule,
 };
 use crate::common::{INVALID_BLOCK_NUMBER, rs_out, rs_void};
 use sift_pg_core::sys::common::CFullTransactionId;
@@ -35,9 +33,7 @@ pub struct CSiftColDeltaDiskReader {
     pub head_mask: *mut u32,
 }
 
-use crate::pg_leaf::cd_exec::{
-    cd_entry_zero as sift_pg_cd_entry_zero, cds_gb_pin_gran as sift_r3_cds_gb_pin_gran,
-};
+use crate::pg_leaf::cd_exec::cd_entry_zero as sift_pg_cd_entry_zero;
 use crate::pg_leaf::cd_fold::cd_phase_visit as sift_pg_cd_phase_visit;
 
 /* =========================================================================
@@ -92,8 +88,7 @@ pub unsafe extern "C" fn sift_col_delta_point(
 
 /// # Safety
 /// Pointers must match `sift_col_delta_scan_begin` C signature.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_delta_scan_begin(
+pub unsafe fn sift_col_delta_scan_begin(
     r: *mut c_void,
     v: *mut c_void,
     cx: *mut c_void,
@@ -109,8 +104,7 @@ pub unsafe extern "C" fn sift_col_delta_scan_begin(
 
 /// # Safety
 /// Pointers must match `sift_col_delta_scan_granule` C signature.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_delta_scan_granule(
+pub unsafe fn sift_col_delta_scan_granule(
     ds: *mut SiftColDeltaScanRs,
     e: *const c_void,
     p: *const c_void,
@@ -125,44 +119,8 @@ pub unsafe extern "C" fn sift_col_delta_scan_granule(
 }
 
 /// # Safety
-/// Pointers must match `sift_col_delta_scan_point` C signature.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_delta_scan_point(
-    ds: *mut SiftColDeltaScanRs,
-    e: *const c_void,
-    gb: *const c_void,
-    v: u64,
-    m: *mut *const c_void,
-) -> bool {
-    // SAFETY: delegates via `rs_out`.
-    unsafe {
-        rs_out(ptr::null_mut(), true, |c, eb| {
-            sift_rs_col_delta_scan_point(ds, e, gb, v, m, c, eb)
-        })
-    }
-}
-
-/// # Safety
-/// Pointers must match `sift_col_delta_scan_map` C signature.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_delta_scan_map(
-    ds: *mut SiftColDeltaScanRs,
-    e: *const c_void,
-    gb: *const c_void,
-) -> *const c_void {
-    let mut pin = ptr::null();
-    let mut g = 0u32;
-    // SAFETY: reads `gb->pin` and `gb->granule_id`.
-    unsafe {
-        sift_r3_cds_gb_pin_gran(gb, &mut pin, &mut g);
-        sift_col_delta_scan_granule(ds, e, pin, g)
-    }
-}
-
-/// # Safety
 /// Pointers must match `sift_col_delta_scan_attach` C signature.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_delta_scan_attach(
+pub unsafe fn sift_col_delta_scan_attach(
     ds: *mut SiftColDeltaScanRs,
     e: *const c_void,
     gb: *mut c_void,
@@ -211,8 +169,7 @@ pub unsafe extern "C" fn sift_col_delta_read_captured_chain(
 
 /// # Safety
 /// Pointers must match `sift_col_delta_load_chain` C signature.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_delta_load_chain(
+pub unsafe fn sift_col_delta_load_chain(
     r: *mut c_void,
     e: *const c_void,
     smv: u64,
@@ -291,29 +248,6 @@ pub unsafe extern "C" fn sift_col_delta_part_att_bloom(
     }
 }
 
-/// # Safety
-/// Pointers must match `sift_col_delta_plan` C signature.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_delta_plan(
-    r: *mut c_void,
-    s: *mut c_void,
-    l: *const c_void,
-    o: *mut c_void,
-    n: *mut c_void,
-    p: *mut c_void,
-) {
-    // SAFETY: delegates via `rs_void`.
-    unsafe { rs_void(r, |eb| sift_rs_col_delta_plan(r, s, l, o, n, p, eb)) };
-}
-
-/// # Safety
-/// Pointers must match `sift_col_delta_stage_plan` C signature.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_delta_stage_plan(r: *mut c_void, p: *const c_void, c: u32) {
-    // SAFETY: delegates via `rs_void`.
-    unsafe { rs_void(r, |eb| sift_rs_col_delta_stage_plan(r, p, c, eb)) };
-}
-
 /// Helper for `sift_col_delta_fresh_entry` writing into caller's `SiftPartitionEntry *`.
 ///
 /// # Safety
@@ -333,9 +267,8 @@ pub unsafe extern "C" fn sift_tbl_cd_fresh_entry_into(
 
 /// # Safety
 /// Pointers must match `sift_col_delta_mapcache_get` C signature.
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_col_delta_mapcache_get(
+pub unsafe fn sift_col_delta_mapcache_get(
     r: *mut c_void,
     e: *const c_void,
     vt: *const c_void,
@@ -359,7 +292,6 @@ pub unsafe extern "C" fn sift_col_delta_mapcache_get(
 
 /// # Safety
 /// `r` and `st` must be valid.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_delta_stage_event(
     r: *mut c_void,
     st: *mut c_void,
@@ -377,8 +309,7 @@ pub unsafe extern "C" fn sift_col_delta_stage_event(
 
 /// # Safety
 /// `r` and `k` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_delta_gc(
+pub unsafe fn sift_col_delta_gc(
     r: *mut c_void,
     p: u64,
     k: *const u8,
@@ -390,18 +321,6 @@ pub unsafe extern "C" fn sift_col_delta_gc(
             sift_rs_col_delta_gc(r, p, k, fx.value, o, eb)
         })
     }
-}
-
-/// # Safety
-/// `r` and `e` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_delta_min_xid(
-    r: *mut c_void,
-    e: *const c_void,
-) -> CFullTransactionId {
-    // SAFETY: delegates via `rs_out`.
-    let v = unsafe { rs_out(r, 0u64, |o, eb| sift_rs_col_delta_min_xid(r, e, o, eb)) };
-    CFullTransactionId { value: v }
 }
 
 /// # Safety

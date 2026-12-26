@@ -414,8 +414,7 @@ pub(crate) unsafe fn sift_rs_bm25a_fb_select_key_index(
     fb_select_key_index(&cands)
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_fallback_publish(root: *mut c_void, rel: *mut c_void) {
+pub unsafe fn sift_fallback_publish(root: *mut c_void, rel: *mut c_void) {
     pg_call(ptr::null_mut(), || {
         let (mut seq_total, mut rel_tuples, mut rel_rows, mut cpu_op, mut cpu_tuple) =
             (0.0, 0.0, 0.0, 0.0, 0.0);

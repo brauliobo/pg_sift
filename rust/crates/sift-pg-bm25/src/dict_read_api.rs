@@ -67,26 +67,6 @@ pub(crate) unsafe fn dict_open_status(
     SiftStatus::Ok
 }
 
-/// Opens a segment dictionary (`sift_dict_open_fmt`).
-///
-/// # Safety
-/// `sr`, `hdr`, and `mcxt` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_dict_open_fmt(
-    sr: *mut CSiftStreamReader,
-    hdr: *const CSiftSegHeaderData,
-    fmt64: bool,
-    mcxt: *mut c_void,
-) -> *mut CSiftDict {
-    let mut d: *mut CSiftDict = ptr::null_mut();
-    let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: delegates to status helper.
-    let st = unsafe { dict_open_status(sr, hdr, fmt64, mcxt, &mut d, &mut eb) };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { check_r3(st, &eb) };
-    d
-}
-
 /// Marks dictionary as Format 11 (`sift_dict_set_fmt11`).
 ///
 /// # Safety
@@ -128,26 +108,6 @@ pub(crate) unsafe fn dict_lookup_status(
     }
 }
 
-/// Looks up exact `term[..len]` in dictionary `d` (`sift_dict_lookup`).
-///
-/// # Safety
-/// `d`, `term[..len]`, and `info` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_dict_lookup(
-    d: *mut CSiftDict,
-    term: *const c_char,
-    len: c_int,
-    info: *mut SiftTermInfo,
-) -> bool {
-    let mut found = false;
-    let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: delegates to status helper.
-    let st = unsafe { dict_lookup_status(d, term, len, info, &mut found, &mut eb) };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { check_r3(st, &eb) };
-    found
-}
-
 pub(crate) unsafe fn dict_iter_open_status(
     d: *mut CSiftDict,
     lo: *const c_char,
@@ -183,8 +143,7 @@ pub(crate) unsafe fn dict_iter_open_status(
 ///
 /// # Safety
 /// `d` and `mcxt` must be valid; `lo` may be null if `lolen == 0`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_dict_iter(
+pub unsafe fn sift_dict_iter(
     d: *mut CSiftDict,
     lo: *const c_char,
     lolen: c_int,
@@ -306,8 +265,7 @@ pub(crate) unsafe fn sift_dict_iter_next_skipping(
 ///
 /// # Safety
 /// `it`, `term`, `len`, and `info` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_dict_iter_next(
+pub unsafe fn sift_dict_iter_next(
     it: *mut CSiftDictIter,
     term: *mut *const c_char,
     len: *mut c_int,

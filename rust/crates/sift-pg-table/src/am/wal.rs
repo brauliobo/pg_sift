@@ -220,8 +220,7 @@ pub extern "C" fn sift_tbl_rmgr_active() -> bool {
 ///
 /// # Safety
 /// `rel` must be a valid PostgreSQL `Relation`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tbl_published(rel: *mut c_void) -> bool {
+pub unsafe fn sift_tbl_published(rel: *mut c_void) -> bool {
     // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
         tbl_pg_val(rel, || {
@@ -235,8 +234,7 @@ pub unsafe extern "C" fn sift_tbl_published(rel: *mut c_void) -> bool {
 ///
 /// # Safety
 /// `rel` must be a valid PostgreSQL `Relation`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tbl_decoded(rel: *mut c_void) -> bool {
+pub unsafe fn sift_tbl_decoded(rel: *mut c_void) -> bool {
     // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe { tbl_pg_val(rel, || decoded_impl(rel)) }
 }
@@ -294,8 +292,7 @@ pub unsafe extern "C" fn sift_tbl_log_key(
 ///
 /// # Safety
 /// `rel`, optional `newrow`, and optional `old` must be valid PG pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tbl_log_change(
+pub unsafe fn sift_tbl_log_change(
     rel: *mut c_void,
     op: c_int,
     newrow: *mut c_void,

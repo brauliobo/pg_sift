@@ -4,20 +4,20 @@ use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 
 host_group! { table: TableHost {
     #[cfg(feature = "host-pg")]
-    raw_c sift_rs_col_key_cut_strip(v: *const c_char) -> *const c_char;
+    raw sift_rs_col_key_cut_strip(v: *const c_char) -> *const c_char;
     #[cfg(feature = "host-pg")]
-    raw_c sift_rs_col_paths_strip(opt: *const c_char) -> *const c_char;
+    raw sift_rs_col_paths_strip(opt: *const c_char) -> *const c_char;
     #[cfg(feature = "host-pg")]
-    raw_c sift_rs_col_sketch_validate(
+    raw sift_rs_col_sketch_validate(
         n: u32,
         kll_flags: *const bool,
         k_vals: *const u16,
         err: *mut SiftErrBuf
     ) -> SiftStatus;
     #[cfg(feature = "host-pg")]
-    safe_c sift_rs_col_sql_requires_maintain(sql_fn: i32) -> bool;
+    safe sift_rs_col_sql_requires_maintain(sql_fn: i32) -> bool;
     #[cfg(feature = "host-pg")]
-    raw_c sift_rs_key_order_parse(
+    raw sift_rs_key_order_parse(
         text: *const c_char,
         items: *mut crate::host::types::CSiftKeyOrderItem,
         n_out: *mut i32,
@@ -26,7 +26,7 @@ host_group! { table: TableHost {
         err: *mut SiftErrBuf
     ) -> SiftStatus;
     #[cfg(feature = "host-pg")]
-    raw_c sift_skip_index_syntax(value: *const c_char) -> *const c_char;
+    raw sift_skip_index_syntax(value: *const c_char) -> *const c_char;
     raw_c sift_rs_cschema_create(
         mcxt: *mut HostMemCtx,
         defs: *const sift_pg_core::abi::SiftColDef,
@@ -50,17 +50,17 @@ host_group! { table: TableHost {
         code: u32,
         len: *mut u32
     ) -> *const c_char;
-    raw_c sift_cgord_layout_parse(
+    raw sift_cgord_layout_parse(
         opt: *const c_char,
         s: *const crate::host::types::SiftColSchema,
         names: *const *const c_char,
         want: *mut u8
     ) -> *const c_char;
-    raw_c sift_cpoint_syntax(opt: *const c_char) -> *const c_char;
-    raw_c sift_crun_syntax(opt: *const c_char) -> *const c_char;
-    raw_c sift_cset_keys_syntax(opt: *const c_char) -> *const c_char;
+    raw sift_cpoint_syntax(opt: *const c_char) -> *const c_char;
+    raw sift_crun_syntax(opt: *const c_char) -> *const c_char;
+    raw sift_cset_keys_syntax(opt: *const c_char) -> *const c_char;
     #[cfg(feature = "host-pg")]
-    raw_c sift_col_repack_index_oid(name: *const c_char) -> u32;
+    raw sift_col_repack_index_oid(name: *const c_char) -> u32;
     #[cfg(feature = "host-pg")]
     raw_c sift_rs_conn_parents(
         heap: *mut c_void,
@@ -71,27 +71,27 @@ host_group! { table: TableHost {
         err: *mut SiftErrBuf
     ) -> SiftStatus;
     #[cfg(feature = "host-pg")]
-    raw_c sift_rs_conn_route_alter(
+    raw sift_rs_conn_route_alter(
         heap: *mut c_void,
         index: *mut c_void,
         err: *mut SiftErrBuf
     ) -> SiftStatus;
     #[cfg(feature = "host-pg")]
-    raw_c sift_rs_conn_route_check_parents(
+    raw sift_rs_conn_route_check_parents(
         heap: *mut c_void,
         index: *mut c_void,
         major: u16,
         err: *mut SiftErrBuf
     ) -> SiftStatus;
     #[cfg(feature = "host-pg")]
-    raw_c sift_rs_conn_route_format1(
+    raw sift_rs_conn_route_format1(
         heap: *mut c_void,
         index: *mut c_void,
         out_f1: *mut bool,
         err: *mut SiftErrBuf
     ) -> SiftStatus;
     #[cfg(feature = "host-pg")]
-    raw_c sift_rs_conn_route_serving(
+    raw sift_rs_conn_route_serving(
         heap: *mut c_void,
         index: *mut c_void,
         spec: *const crate::host::types::CSiftConnSpec,
@@ -100,7 +100,7 @@ host_group! { table: TableHost {
         err: *mut SiftErrBuf
     ) -> SiftStatus;
     #[cfg(feature = "host-pg")]
-    raw_c sift_rs_conn_serving_index(
+    raw sift_rs_conn_serving_index(
         parent: *mut c_void,
         key: i16,
         want_major: u16,
@@ -108,7 +108,7 @@ host_group! { table: TableHost {
         err: *mut SiftErrBuf
     ) -> SiftStatus;
     #[cfg(feature = "host-pg")]
-    raw_c sift_rs_jrnl_changed(
+    raw sift_rs_jrnl_changed(
         heap: *mut c_void,
         index: *mut c_void,
         stamp: *const sift_abi::ffi::CSiftConnStamp,
@@ -120,14 +120,14 @@ host_group! { table: TableHost {
         err: *mut SiftErrBuf
     ) -> SiftStatus;
     #[cfg(feature = "host-pg")]
-    raw_c sift_rs_jrnl_covers_rows(
+    raw sift_rs_jrnl_covers_rows(
         heap: *mut c_void,
         index: *mut c_void,
         out: *mut bool,
         err: *mut SiftErrBuf
     ) -> SiftStatus;
     #[cfg(feature = "host-pg")]
-    raw_c sift_rs_jrnl_inserted_rows(
+    raw sift_rs_jrnl_inserted_rows(
         heap: *mut c_void,
         index: *mut c_void,
         stamp: *const sift_abi::ffi::CSiftConnStamp,
@@ -136,9 +136,9 @@ host_group! { table: TableHost {
         err: *mut SiftErrBuf
     ) -> SiftStatus;
     #[cfg(feature = "host-pg")]
-    raw_c sift_rs_jrnl_on(index: *mut c_void, out: *mut bool, err: *mut SiftErrBuf) -> SiftStatus;
+    raw sift_rs_jrnl_on(index: *mut c_void, out: *mut bool, err: *mut SiftErrBuf) -> SiftStatus;
     #[cfg(feature = "host-pg")]
-    raw_c sift_rs_jrnl_take(
+    raw sift_rs_jrnl_take(
         heap: *mut c_void,
         index: *mut c_void,
         snap: *mut c_void,
@@ -147,7 +147,7 @@ host_group! { table: TableHost {
         err: *mut SiftErrBuf
     ) -> SiftStatus;
     #[cfg(feature = "host-pg")]
-    raw_c sift_rs_jrnl_unchanged(
+    raw sift_rs_jrnl_unchanged(
         heap: *mut c_void,
         index: *mut c_void,
         stamp: *const sift_abi::ffi::CSiftConnStamp,
@@ -156,7 +156,7 @@ host_group! { table: TableHost {
         err: *mut SiftErrBuf
     ) -> SiftStatus;
     #[cfg(feature = "host-pg")]
-    raw_c sift_rs_jrnl_vouches(
+    raw sift_rs_jrnl_vouches(
         heap: *mut c_void,
         index: *mut c_void,
         stamp: *const sift_abi::ffi::CSiftConnStamp,
@@ -165,7 +165,7 @@ host_group! { table: TableHost {
         err: *mut SiftErrBuf
     ) -> SiftStatus;
     #[cfg(feature = "host-pg")]
-    raw_c sift_rs_scope_journal_read_stamp(
+    raw sift_rs_scope_journal_read_stamp(
         rel: *mut c_void,
         stamp: *const sift_abi::ffi::CSiftConnStamp,
         snap: *mut c_void,
@@ -173,13 +173,11 @@ host_group! { table: TableHost {
         err: *mut SiftErrBuf
     ) -> SiftStatus;
     #[cfg(feature = "host-pg")]
-    raw_c sift_rs_col_build_lock(fcinfo: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus;
+    raw sift_rs_col_build_lock(fcinfo: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus;
     #[cfg(feature = "host-pg")]
-    raw_c sift_rs_col_drain_writers(relid: u32, mode: i32, err: *mut SiftErrBuf) -> SiftStatus;
+    raw sift_rs_col_drain_writers(relid: u32, mode: i32, err: *mut SiftErrBuf) -> SiftStatus;
     #[cfg(feature = "host-pg")]
-    raw_c sift_rs_col_prepare_connect(parse: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus;
-    #[cfg(feature = "host-pg")]
-    raw_c sift_rs_col_am_return_walk(
+    raw sift_rs_col_am_return_walk(
         opt: *const c_char,
         r: *mut c_void,
         desc: *mut c_void,
@@ -187,39 +185,39 @@ host_group! { table: TableHost {
         err: *mut SiftErrBuf
     ) -> SiftStatus;
     #[cfg(feature = "host-pg")]
-    raw_c sift_rs_col_amoptions(
+    raw sift_rs_col_amoptions(
         reloptions: usize,
         validate: bool,
         out: *mut *mut c_void,
         err: *mut SiftErrBuf
     ) -> SiftStatus;
     #[cfg(feature = "host-pg")]
-    raw_c sift_rs_col_option_error(
+    raw sift_rs_col_option_error(
         option: *const c_char,
         value: *const c_char,
         reason: *const c_char,
         err: *mut SiftErrBuf
     ) -> SiftStatus;
     #[cfg(feature = "host-pg")]
-    raw_c sift_rs_col_validate_opt(
+    raw sift_rs_col_validate_opt(
         validator_id: i32,
         value: *const c_char,
         err: *mut SiftErrBuf
     ) -> SiftStatus;
     #[cfg(feature = "host-pg")]
-    raw_c sift_rs_col_warn_f2_build_relopts(
+    raw sift_rs_col_warn_f2_build_relopts(
         heap: *mut c_void,
         index: *mut c_void,
         err: *mut SiftErrBuf
     ) -> SiftStatus;
     #[cfg(feature = "host-pg")]
-    raw_c sift_rs_col_warn_f2_deprecated_relopts(
+    raw sift_rs_col_warn_f2_deprecated_relopts(
         index: *mut c_void,
         before: usize,
         err: *mut SiftErrBuf
     ) -> SiftStatus;
     #[cfg(feature = "host-pg")]
-    raw_c sift_rs_col_eq_pred(
+    raw sift_rs_col_eq_pred(
         leaf: i32,
         eq: *const c_void,
         p: *mut crate::host::types::SiftColPred,
@@ -228,7 +226,7 @@ host_group! { table: TableHost {
         err: *mut SiftErrBuf
     ) -> SiftStatus;
     #[cfg(feature = "host-pg")]
-    raw_c sift_rs_col_handed_sel(
+    raw sift_rs_col_handed_sel(
         root: *mut c_void,
         path: *const c_void,
         infix: bool,
@@ -245,7 +243,7 @@ host_group! { table: TableHost {
         err: *mut SiftErrBuf
     ) -> SiftStatus;
     #[cfg(feature = "host-pg")]
-    raw_c sift_rs_col_key_value(
+    raw sift_rs_col_key_value(
         argtype: u32,
         typmod: i32,
         d: usize,
@@ -253,7 +251,7 @@ host_group! { table: TableHost {
         err: *mut SiftErrBuf
     ) -> SiftStatus;
     #[cfg(feature = "host-pg")]
-    raw_c sift_rs_col_or_consts(
+    raw sift_rs_col_or_consts(
         q: *const c_void,
         opno: *mut u32,
         vals: *mut *mut usize,
@@ -262,7 +260,7 @@ host_group! { table: TableHost {
         err: *mut SiftErrBuf
     ) -> SiftStatus;
     #[cfg(feature = "host-pg")]
-    raw_c sift_rs_col_xtime_bound(
+    raw sift_rs_col_xtime_bound(
         coltype: u32,
         argtype: u32,
         d: usize,
@@ -272,41 +270,41 @@ host_group! { table: TableHost {
         err: *mut SiftErrBuf
     ) -> SiftStatus;
     #[cfg(feature = "host-pg")]
-    raw_c sift_rs_col_build_rel(
+    raw sift_rs_col_build_rel(
         index: *mut c_void,
         mcxt: *mut HostMemCtx,
         out_rel: *mut *mut c_void,
         err: *mut SiftErrBuf
     ) -> SiftStatus;
     #[cfg(feature = "host-pg")]
-    raw_c sift_rs_col_oid_format(
+    raw sift_rs_col_oid_format(
         indexoid: u32,
         serving: bool,
         out_major: *mut u16,
         err: *mut SiftErrBuf
     ) -> SiftStatus;
     #[cfg(feature = "host-pg")]
-    raw_c sift_rs_col_plan_cache_memo(
+    raw sift_rs_col_plan_cache_memo(
         epoch_out: *mut u64,
         cx_out: *mut *mut HostMemCtx,
         err: *mut SiftErrBuf
     ) -> SiftStatus;
     #[cfg(feature = "host-pg")]
-    raw_c sift_rs_col_plan_end(started: bool, err: *mut SiftErrBuf) -> SiftStatus;
+    raw sift_rs_col_plan_end(started: bool, err: *mut SiftErrBuf) -> SiftStatus;
     #[cfg(feature = "host-pg")]
-    raw_c sift_rs_col_plan_memo(
+    raw sift_rs_col_plan_memo(
         plan_out: *mut u64,
         cx_out: *mut *mut HostMemCtx,
         err: *mut SiftErrBuf
     ) -> SiftStatus;
     #[cfg(feature = "host-pg")]
-    raw_c sift_rs_col_plan_rel(
+    raw sift_rs_col_plan_rel(
         index: *mut c_void,
         out_rel: *mut *const c_void,
         err: *mut SiftErrBuf
     ) -> SiftStatus;
     #[cfg(feature = "host-pg")]
-    raw_c sift_rs_col_rekey(
+    raw sift_rs_col_rekey(
         index: *mut c_void,
         attno: i32,
         from: *const c_char,
@@ -315,17 +313,17 @@ host_group! { table: TableHost {
         err: *mut SiftErrBuf
     ) -> SiftStatus;
     #[cfg(feature = "host-pg")]
-    raw_c sift_rs_col_flush_held(err: *mut SiftErrBuf) -> SiftStatus;
+    raw sift_rs_col_flush_held(err: *mut SiftErrBuf) -> SiftStatus;
     #[cfg(feature = "host-pg")]
-    raw_c sift_rs_col_ops_for_build(out: *mut *const c_void, err: *mut SiftErrBuf) -> SiftStatus;
+    raw sift_rs_col_ops_for_build(out: *mut *const c_void, err: *mut SiftErrBuf) -> SiftStatus;
     #[cfg(feature = "host-pg")]
-    raw_c sift_rs_col_ops_of_major(
+    raw sift_rs_col_ops_of_major(
         major: u16,
         out: *mut *const c_void,
         err: *mut SiftErrBuf
     ) -> SiftStatus;
     #[cfg(feature = "host-pg")]
-    raw_c sift_rs_col_route_ambeginscan(
+    raw sift_rs_col_route_ambeginscan(
         index: *mut c_void,
         nkeys: i32,
         norderbys: i32,
@@ -333,7 +331,7 @@ host_group! { table: TableHost {
         err: *mut SiftErrBuf
     ) -> SiftStatus;
     #[cfg(feature = "host-pg")]
-    raw_c sift_rs_col_route_ambuild(
+    raw sift_rs_col_route_ambuild(
         heap: *mut c_void,
         index: *mut c_void,
         info: *mut c_void,
@@ -341,15 +339,15 @@ host_group! { table: TableHost {
         err: *mut SiftErrBuf
     ) -> SiftStatus;
     #[cfg(feature = "host-pg")]
-    raw_c sift_rs_col_route_ambuildempty(index: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus;
+    raw sift_rs_col_route_ambuildempty(index: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus;
     #[cfg(feature = "host-pg")]
-    raw_c sift_rs_col_route_ambuildphasename(
+    raw sift_rs_col_route_ambuildphasename(
         phase: i64,
         out: *mut *mut c_char,
         err: *mut SiftErrBuf
     ) -> SiftStatus;
     #[cfg(feature = "host-pg")]
-    raw_c sift_rs_col_route_ambulkdelete(
+    raw sift_rs_col_route_ambulkdelete(
         index: *mut c_void,
         info: *mut c_void,
         stats: *mut c_void,
@@ -359,14 +357,14 @@ host_group! { table: TableHost {
         err: *mut SiftErrBuf
     ) -> SiftStatus;
     #[cfg(feature = "host-pg")]
-    raw_c sift_rs_col_route_amcanreturn(
+    raw sift_rs_col_route_amcanreturn(
         index: *mut c_void,
         attno: i32,
         out: *mut bool,
         err: *mut SiftErrBuf
     ) -> SiftStatus;
     #[cfg(feature = "host-pg")]
-    raw_c sift_rs_col_route_amcostestimate(
+    raw sift_rs_col_route_amcostestimate(
         root: *mut c_void,
         path: *mut c_void,
         loop_count: f64,
@@ -378,7 +376,7 @@ host_group! { table: TableHost {
         err: *mut SiftErrBuf
     ) -> SiftStatus;
     #[cfg(feature = "host-pg")]
-    raw_c sift_rs_col_route_aminsert(
+    raw sift_rs_col_route_aminsert(
         index: *mut c_void,
         values: *mut c_void,
         isnull: *mut bool,
@@ -391,7 +389,7 @@ host_group! { table: TableHost {
         err: *mut SiftErrBuf
     ) -> SiftStatus;
     #[cfg(feature = "host-pg")]
-    raw_c sift_rs_col_route_amvacuumcleanup(
+    raw sift_rs_col_route_amvacuumcleanup(
         index: *mut c_void,
         info: *mut c_void,
         stats: *mut c_void,

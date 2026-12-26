@@ -166,8 +166,7 @@ pub use crate::leaf::{
 };
 
 /// Element byte size for partition-sort column vector type `t`.
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_win_ps_elem_size(t: u32) -> usize {
+pub fn sift_win_ps_elem_size(t: u32) -> usize {
     match t {
         SVEC_BOOL => 1,
         SVEC_I32 => 4,
@@ -178,8 +177,7 @@ pub extern "C" fn sift_win_ps_elem_size(t: u32) -> usize {
 }
 
 /// Returns whether partition-sort supports vector type `t`.
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_win_ps_type_ok(t: u32) -> bool {
+pub fn sift_win_ps_type_ok(t: u32) -> bool {
     matches!(
         t,
         SVEC_I32

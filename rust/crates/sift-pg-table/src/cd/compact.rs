@@ -214,8 +214,7 @@ fn class_of(eligible: bool, st: c_int, rewritten: bool) -> c_int {
 ///
 /// # Safety
 /// `gens`, `live`, and `hz` must be valid pointers for their lengths.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_delta_pass_begin(
+pub unsafe fn sift_col_delta_pass_begin(
     gens: *const u64,
     ngens: c_int,
     live: *const u64,
@@ -250,8 +249,7 @@ pub unsafe extern "C" fn sift_col_delta_pass_begin(
 ///
 /// # Safety
 /// `p` must have been returned by `sift_col_delta_pass_begin`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_delta_pass_end(p: *mut SiftColDeltaPassRs) {
+pub unsafe fn sift_col_delta_pass_end(p: *mut SiftColDeltaPassRs) {
     if !p.is_null() {
         // SAFETY: reclaims Box allocated in `sift_col_delta_pass_begin`.
         drop(unsafe { Box::from_raw(p) });
@@ -262,8 +260,7 @@ pub unsafe extern "C" fn sift_col_delta_pass_end(p: *mut SiftColDeltaPassRs) {
 ///
 /// # Safety
 /// `p`, `rec`, `settled`, and `fxid` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_delta_pass_class(
+pub unsafe fn sift_col_delta_pass_class(
     p: *mut SiftColDeltaPassRs,
     rec: *const u8,
     seq: u32,
@@ -573,8 +570,7 @@ pub unsafe fn sift_rs_col_delta_compact_plan(
 ///
 /// # Safety
 /// `plan` must be a valid pointer.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_delta_compact_plan_free(plan: *mut CSiftColDeltaCompactPlan) {
+pub unsafe fn sift_col_delta_compact_plan_free(plan: *mut CSiftColDeltaCompactPlan) {
     if plan.is_null() {
         return;
     }
@@ -595,8 +591,7 @@ pub unsafe extern "C" fn sift_col_delta_compact_plan_free(plan: *mut CSiftColDel
 ///
 /// # Safety
 /// `emit` must be a valid C callback.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_delta_carry_begin(
+pub unsafe fn sift_col_delta_carry_begin(
     emit: unsafe extern "C" fn(*mut c_void, *mut CSiftColDeltaBatch),
     emit_ctx: *mut c_void,
 ) -> *mut SiftColDeltaCarryRs {
@@ -616,8 +611,7 @@ pub unsafe extern "C" fn sift_col_delta_carry_begin(
 ///
 /// # Safety
 /// `c` must have been returned by `sift_col_delta_carry_begin`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_delta_carry_free(c: *mut SiftColDeltaCarryRs) {
+pub unsafe fn sift_col_delta_carry_free(c: *mut SiftColDeltaCarryRs) {
     if c.is_null() {
         return;
     }

@@ -51,8 +51,7 @@ const fn maxalign(n: usize) -> usize {
     (n + 7) & !7
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_par_dist_lean(spec: *const CSiftAggSpec) -> bool {
+pub unsafe fn sift_agg_par_dist_lean(spec: *const CSiftAggSpec) -> bool {
     // SAFETY: `spec` is valid.
     unsafe {
         for k in 0..((*spec).nkeys as usize) {
@@ -74,14 +73,6 @@ pub fn check_record_size(rlen: usize) -> Result<(), SiftError> {
         ));
     }
     Ok(())
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_par_check_record_size(rlen: usize) {
-    // SAFETY: runs inside `pwt_pg_entry`.
-    unsafe {
-        pwt_pg_entry(|| check_record_size(rlen));
-    }
 }
 
 #[repr(C)]
@@ -312,8 +303,7 @@ pub unsafe extern "C" fn sift_agg_par_dist_out_new(
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_par_dist_load(o: *const CSiftAggParDistOut) -> u64 {
+pub unsafe fn sift_agg_par_dist_load(o: *const CSiftAggParDistOut) -> u64 {
     // SAFETY: reads `o->recs.cap` and flat distinct sets.
     unsafe {
         let mut b = u64::from((*o).recs.cap);
@@ -372,8 +362,7 @@ unsafe extern "C" fn drop_dist_batcher(p: *mut c_void) {
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_par_dist_new(g: *mut CSiftAggGroup) -> *mut CSiftAggParDist {
+pub unsafe fn sift_agg_par_dist_new(g: *mut CSiftAggGroup) -> *mut CSiftAggParDist {
     // SAFETY: runs inside `pwt_pg_entry`.
     unsafe {
         pwt_pg_entry(|| {
@@ -590,8 +579,7 @@ unsafe fn flush_fused_impl(
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_par_dist_add(d: *mut CSiftAggParDist, rec: *const u8) {
+pub unsafe fn sift_agg_par_dist_add(d: *mut CSiftAggParDist, rec: *const u8) {
     // SAFETY: runs inside `pwt_pg_entry`.
     unsafe {
         pwt_pg_entry(|| {
@@ -606,8 +594,7 @@ pub unsafe extern "C" fn sift_agg_par_dist_add(d: *mut CSiftAggParDist, rec: *co
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_par_dist_flush(d: *mut CSiftAggParDist) {
+pub unsafe fn sift_agg_par_dist_flush(d: *mut CSiftAggParDist) {
     // SAFETY: runs inside `pwt_pg_entry`.
     unsafe {
         pwt_pg_entry(|| {
@@ -621,8 +608,7 @@ pub unsafe extern "C" fn sift_agg_par_dist_flush(d: *mut CSiftAggParDist) {
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_par_dist_count(d: *mut CSiftAggParDist, sl: u32) -> u64 {
+pub unsafe fn sift_agg_par_dist_count(d: *mut CSiftAggParDist, sl: u32) -> u64 {
     // SAFETY: runs inside `pwt_pg_entry`.
     unsafe {
         pwt_pg_entry(|| {
@@ -660,8 +646,7 @@ pub unsafe extern "C" fn sift_agg_par_dist_count(d: *mut CSiftAggParDist, sl: u3
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_par_dist_reset(d: *mut CSiftAggParDist) {
+pub unsafe fn sift_agg_par_dist_reset(d: *mut CSiftAggParDist) {
     // SAFETY: resets Rust batcher buffers.
     unsafe { (*(*d).rs).reset() };
 }

@@ -401,12 +401,10 @@ unsafe fn agg_pct_of(
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_pct_cont_of(a: *const c_void, desc: *mut bool) -> bool {
     unsafe { pwt_pg_entry(|| agg_pct_of(a, F_PERCENTILE_CONT_FLOAT8_FLOAT8, true, desc)) }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_pct_disc_of(a: *const c_void, desc: *mut bool) -> bool {
     unsafe { pwt_pg_entry(|| agg_pct_of(a, F_PERCENTILE_DISC_FLOAT8_ANYELEMENT, false, desc)) }
 }
@@ -495,8 +493,7 @@ fn fmix64(mut k: u64) -> u64 {
     k ^ (k >> 33)
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_two_hash_unique_for_exprs(
+pub unsafe fn sift_two_hash_unique_for_exprs(
     h_in: *mut CTwoHash,
     exprs: *mut c_void,
     colls: *const u32,

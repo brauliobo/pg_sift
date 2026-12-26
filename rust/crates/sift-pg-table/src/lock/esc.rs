@@ -233,14 +233,12 @@ pub fn attach_shm_impl(create: bool) -> *mut c_void {
 }
 
 /// Attaches (creating if absent) the shared row-lock segment.
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_lock_shm_attach() -> *mut c_void {
+pub fn sift_lock_shm_attach() -> *mut c_void {
     attach_shm_impl(true)
 }
 
 /// Attaches the shared row-lock segment only if it already exists.
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_lock_shm_find() -> *mut c_void {
+pub fn sift_lock_shm_find() -> *mut c_void {
     attach_shm_impl(false)
 }
 
@@ -248,8 +246,7 @@ pub extern "C" fn sift_lock_shm_find() -> *mut c_void {
 ///
 /// # Safety
 /// `loc` must be a valid `RelFileLocator *`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_esc_stripe_of(loc: *const RelFileLocator, part_id: u64) -> u32 {
+pub unsafe fn sift_esc_stripe_of(loc: *const RelFileLocator, part_id: u64) -> u32 {
     // SAFETY: `loc` is a valid `RelFileLocator` (`sizeof == 12`).
     let h = unsafe { sift_host_hash_bytes(loc.cast(), core::mem::size_of::<RelFileLocator>()) };
     pg_hash_combine(h, (part_id ^ (part_id >> 32)) as u32) % SIFT_ESC_STRIPES as u32
@@ -355,8 +352,7 @@ pub fn conflicting_xid(loc: &RelFileLocator, part_id: u64, want: CSiftEscModes) 
 ///
 /// # Safety
 /// `loc` must be a valid `RelFileLocator *`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_esc_find_conflicting_xid(
+pub unsafe fn sift_esc_find_conflicting_xid(
     loc: *const RelFileLocator,
     part_id: u64,
     mode: c_int,
@@ -369,16 +365,14 @@ pub unsafe extern "C" fn sift_esc_find_conflicting_xid(
 ///
 /// # Safety
 /// `loc` must be a valid `RelFileLocator *`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_esc_drop_rel(loc: *const RelFileLocator) {
+pub unsafe fn sift_esc_drop_rel(loc: *const RelFileLocator) {
     let shm = ESC.with(|c| c.borrow().shm);
     // SAFETY: drops relation entries from escalation directory.
     unsafe { sift_esc_dir_drop(shm, loc, 0) };
 }
 
 /// Drops directory entries for database `db`.
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_esc_drop_db(db: u32) {
+pub fn sift_esc_drop_db(db: u32) {
     let shm = ESC.with(|c| c.borrow().shm);
     // SAFETY: drops database entries from escalation directory.
     unsafe { sift_esc_dir_drop(shm, ptr::null(), db) };
@@ -477,8 +471,7 @@ pub fn dir_arg_of(l: &LocalLock) -> DirArg {
 ///
 /// # Safety
 /// `loc` must be a valid `RelFileLocator *`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_esc_rel_is_escalated(loc: *const RelFileLocator) -> bool {
+pub unsafe fn sift_esc_rel_is_escalated(loc: *const RelFileLocator) -> bool {
     // SAFETY: `loc` is valid.
     let locator = unsafe { *loc };
     ESC.with(|cell| {
@@ -493,8 +486,7 @@ pub unsafe extern "C" fn sift_esc_rel_is_escalated(loc: *const RelFileLocator) -
 ///
 /// # Safety
 /// `loc` must be a valid `RelFileLocator *`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_esc_note_tier1_acquire(
+pub unsafe fn sift_esc_note_tier1_acquire(
     loc: *const RelFileLocator,
     part_id: u64,
     mode: c_int,
@@ -528,12 +520,7 @@ pub unsafe extern "C" fn sift_esc_note_tier1_acquire(
 ///
 /// # Safety
 /// `loc` must be a valid `RelFileLocator *`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_esc_note_tier1_release(
-    loc: *const RelFileLocator,
-    part_id: u64,
-    count: u32,
-) {
+pub unsafe fn sift_esc_note_tier1_release(loc: *const RelFileLocator, part_id: u64, count: u32) {
     // SAFETY: `loc` is valid.
     let locator = unsafe { *loc };
     ESC.with(|cell| {
@@ -551,8 +538,7 @@ pub unsafe extern "C" fn sift_esc_note_tier1_release(
 ///
 /// # Safety
 /// `rel` must be a valid PG `Relation`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_esc_prepared_locks_possible(rel: *mut c_void) -> bool {
+pub unsafe fn sift_esc_prepared_locks_possible(rel: *mut c_void) -> bool {
     // SAFETY: reads `max_prepared_xacts`.
     if sift_r3_esc_max_prepared() == 0 {
         return false;
@@ -590,8 +576,7 @@ pub unsafe extern "C" fn sift_esc_prepared_locks_possible(rel: *mut c_void) -> b
 ///
 /// # Safety
 /// All pointers must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_esc_prepared_ids(
+pub unsafe fn sift_esc_prepared_ids(
     loc: *const RelFileLocator,
     dbid: *mut u32,
     relid: *mut u32,
@@ -617,8 +602,7 @@ pub unsafe extern "C" fn sift_esc_prepared_ids(
 }
 
 /// Subtransaction event handler for tier-2/3 escalation state.
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_esc_subxact_event(event: c_int, mysubid: u32, parentsubid: u32) {
+pub fn sift_esc_subxact_event(event: c_int, mysubid: u32, parentsubid: u32) {
     if event != SUBXACT_EVENT_ABORT_SUB && event != SUBXACT_EVENT_COMMIT_SUB {
         return;
     }

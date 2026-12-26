@@ -71,10 +71,6 @@ rs_unsafe fn sift_conn_parse(
 #[cfg(feature = "host-pg")]
 rs_unsafe fn sift_conn_specs_free(all: *mut c_void);
 #[cfg(feature = "host-pg")]
-rs_unsafe fn sift_key_from_tid(tid: *const CItemPointerData) -> u64;
-#[cfg(feature = "host-pg")]
-c_unsafe fn sift_key_to_tid(key: u64, tid: *mut CItemPointerData);
-#[cfg(feature = "host-pg")]
 c_safe fn sift_maint_standby_streams() -> bool;
 #[cfg(feature = "host-pg")]
 c_unsafe fn sift_quar_table() -> *mut c_void;
@@ -82,4 +78,14 @@ c_unsafe fn sift_quar_table() -> *mut c_void;
 rs_safe fn slot_tid() -> usize;
 #[cfg(feature = "host-pg")]
 rs_unsafe fn tupdesc_attr(d: *const c_void, idx: usize) -> *mut u8;
+}
+
+#[cfg(feature = "host-pg")]
+pub(crate) unsafe fn sift_key_from_tid(tid: *const CItemPointerData) -> u64 {
+    unsafe { (*tid).to_u64() }
+}
+
+#[cfg(feature = "host-pg")]
+pub(crate) unsafe fn sift_key_to_tid(key: u64, tid: *mut CItemPointerData) {
+    unsafe { tid.write(CItemPointerData::from_u64(key)) }
 }

@@ -127,13 +127,11 @@ pub unsafe fn sift_rs_esc_eff_caps(
     }
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_rowlock_spill_can_write() -> bool {
+pub fn sift_rowlock_spill_can_write() -> bool {
     SPILL.with(|cell| cell.borrow().runs.len() < SIFT_SPILL_MAX_RUNS)
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_rowlock_spill_has_runs() -> bool {
+pub fn sift_rowlock_spill_has_runs() -> bool {
     SPILL.with(|cell| !cell.borrow().runs.is_empty())
 }
 

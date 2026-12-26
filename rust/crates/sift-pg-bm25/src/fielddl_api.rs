@@ -46,8 +46,7 @@ const SIFT_SEGCACHE_FIELDDEAD: c_int = 4;
 ///
 /// # Safety
 /// `seg` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_seg_index_nfields(seg: *mut CSiftSegment) -> c_int {
+pub unsafe fn sift_seg_index_nfields(seg: *mut CSiftSegment) -> c_int {
     #[cfg(feature = "host-embed")]
     {
         let _ = seg;

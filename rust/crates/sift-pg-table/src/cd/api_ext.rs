@@ -54,8 +54,7 @@ use crate::pg_leaf::cd_fold::{
 
 /// # Safety
 /// `loc` and `seen` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_epq_ack_record(
+pub unsafe fn sift_epq_ack_record(
     loc: *const RelFileLocator,
     tid: u64,
     cid: u32,
@@ -70,8 +69,7 @@ pub unsafe extern "C" fn sift_epq_ack_record(
 
 /// # Safety
 /// `rel` must be valid; `snap` may be null.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_epq_ack_on_mvcc_fetch(rel: *mut c_void, snap: *mut c_void, tid: u64) {
+pub unsafe fn sift_epq_ack_on_mvcc_fetch(rel: *mut c_void, snap: *mut c_void, tid: u64) {
     let mut cid = 0u32;
     // SAFETY: checks MVCC snapshot and drops unscoped ACK.
     unsafe {
@@ -84,8 +82,7 @@ pub unsafe extern "C" fn sift_epq_ack_on_mvcc_fetch(rel: *mut c_void, snap: *mut
 
 /// # Safety
 /// `w`, `entry`, and `a` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_delta_watch_matches(
+pub unsafe fn sift_col_delta_watch_matches(
     w: *const CSiftColDeltaWatch,
     entry: *const c_void,
     a: *const CSiftColDeltaAnchor,
@@ -110,9 +107,8 @@ pub unsafe extern "C" fn sift_col_delta_watch_matches(
 
 /// # Safety
 /// Pointers must match `sift_col_delta_watch_read` C signature.
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_col_delta_watch_read(
+pub unsafe fn sift_col_delta_watch_read(
     rel: *mut c_void,
     entry: *const c_void,
     a: *const CSiftColDeltaAnchor,
@@ -162,8 +158,7 @@ pub unsafe extern "C" fn sift_col_delta_watch_read(
 
 /// # Safety
 /// `w`, `a`, and `r` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_delta_watch_set(
+pub unsafe fn sift_col_delta_watch_set(
     w: *mut CSiftColDeltaWatch,
     a: *const CSiftColDeltaAnchor,
     r: *const CSiftColDeltaWatchRead,
@@ -174,8 +169,7 @@ pub unsafe extern "C" fn sift_col_delta_watch_set(
 
 /// # Safety
 /// Pointers must match `sift_col_delta_walk_reverse` C signature.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_delta_walk_reverse(
+pub unsafe fn sift_col_delta_walk_reverse(
     anchor: *const CSiftColDeltaAnchor,
     reader: *const CSiftColDeltaPageReader,
     visit: *mut c_void,
@@ -200,8 +194,7 @@ pub unsafe extern "C" fn sift_col_delta_walk_reverse(
 
 /// # Safety
 /// `gens` must be valid for `ngens` entries.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_delta_fold_idx_new(
+pub unsafe fn sift_col_delta_fold_idx_new(
     gens: *const u64,
     ngens: c_int,
     npages: c_int,
@@ -217,8 +210,7 @@ pub unsafe extern "C" fn sift_col_delta_fold_idx_new(
 
 /// # Safety
 /// `x` may be null or a valid `CSiftColDeltaFoldIdx *`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_delta_fold_idx_reset(x: *mut SiftRsFoldIdx) {
+pub unsafe fn sift_col_delta_fold_idx_reset(x: *mut SiftRsFoldIdx) {
     if x.is_null() {
         return;
     }
@@ -242,9 +234,8 @@ pub unsafe extern "C" fn sift_col_delta_fold_idx_reset(x: *mut SiftRsFoldIdx) {
 
 /// # Safety
 /// Pointers must match `sift_col_delta_fold_idx_gran` C signature.
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_col_delta_fold_idx_gran(
+pub unsafe fn sift_col_delta_fold_idx_gran(
     x: *mut SiftRsFoldIdx,
     gen_id: c_int,
     granule_id: u32,

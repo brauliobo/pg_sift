@@ -426,8 +426,7 @@ pub unsafe fn cds_point_read_try(
     })
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_delta_writers_of(
+pub unsafe fn sift_col_delta_writers_of(
     rel: *mut c_void,
     loc_p: *const CSiftF2Loc,
     tid: u64,
@@ -528,8 +527,7 @@ pub unsafe extern "C" fn sift_col_delta_writers_of(
 
 use crate::host::sift_f2s_kept;
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_delta_protected_attrs(
+pub unsafe fn sift_col_delta_protected_attrs(
     rel: *mut c_void,
     store_p: *const c_void,
 ) -> *mut c_void {
@@ -658,17 +656,6 @@ pub unsafe fn cd_entry_zero(out: *mut c_void) {
     unsafe { ptr::write_bytes(out.cast::<u8>(), 0, size_of::<CSiftPartitionEntry>()) };
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_delta_fresh_entry(
-    r: *mut c_void,
-    pid: u64,
-    klo: *const u8,
-) -> CSiftPartitionEntry {
-    let mut e: CSiftPartitionEntry = unsafe { zeroed() };
-    unsafe { sift_tbl_cd_fresh_entry_into(r, pid, klo, ptr::from_mut(&mut e).cast()) };
-    e
-}
-
 pub unsafe fn cd_latest_of_into(
     r: *mut c_void,
     l: *const c_void,
@@ -720,19 +707,4 @@ pub unsafe fn cd_modify_verdict_into(
         );
         *out = core::ptr::read(ptr::from_ref(&j).cast());
     }
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_delta_modify_verdict(
-    r: *mut c_void,
-    l: *const CSiftF2Loc,
-    t: u64,
-    c: u32,
-    s: *mut c_void,
-) -> CSiftColDeltaVerdict {
-    let mut out = CSiftColDeltaVerdict::default();
-    unsafe {
-        sift_tbl_cd_modify_verdict_into(r, l.cast(), t, c, s, ptr::from_mut(&mut out).cast())
-    };
-    out
 }

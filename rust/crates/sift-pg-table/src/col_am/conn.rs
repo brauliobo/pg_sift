@@ -46,8 +46,7 @@ use sift_pg_col::am::host_a3::{
 ///
 /// # Safety
 /// `name` may be null or a valid NUL-terminated C string.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_repack_index_oid(name: *const c_char) -> u32 {
+pub unsafe fn sift_col_repack_index_oid(name: *const c_char) -> u32 {
     if name.is_null() {
         return INVALID_OID;
     }
@@ -68,8 +67,7 @@ fn read_stamp(stamp: CSiftConnStamp, snap_xmin: u32) -> CSiftConnStamp {
 ///
 /// # Safety
 /// `index`, `out`, and `err` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_jrnl_on(
+pub unsafe fn sift_rs_jrnl_on(
     index: *mut c_void,
     out: *mut bool,
     err: *mut SiftErrBuf,
@@ -90,8 +88,7 @@ pub unsafe extern "C" fn sift_rs_jrnl_on(
 ///
 /// # Safety
 /// `heap`, `index`, `out`, and `err` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_jrnl_covers_rows(
+pub unsafe fn sift_rs_jrnl_covers_rows(
     heap: *mut c_void,
     index: *mut c_void,
     out: *mut bool,
@@ -129,8 +126,7 @@ pub unsafe extern "C" fn sift_rs_jrnl_covers_rows(
 ///
 /// # Safety
 /// All pointers must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_jrnl_take(
+pub unsafe fn sift_rs_jrnl_take(
     heap: *mut c_void,
     index: *mut c_void,
     snap: *mut c_void,
@@ -154,8 +150,7 @@ pub unsafe extern "C" fn sift_rs_jrnl_take(
 ///
 /// # Safety
 /// All pointers must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_jrnl_vouches(
+pub unsafe fn sift_rs_jrnl_vouches(
     heap: *mut c_void,
     index: *mut c_void,
     stamp: *const CSiftConnStamp,
@@ -179,8 +174,7 @@ pub unsafe extern "C" fn sift_rs_jrnl_vouches(
 ///
 /// # Safety
 /// `rel`, `stamp`, `snap`, `out`, and `err` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_scope_journal_read_stamp(
+pub unsafe fn sift_rs_scope_journal_read_stamp(
     rel: *mut c_void,
     stamp: *const CSiftConnStamp,
     snap: *mut c_void,
@@ -227,8 +221,7 @@ pub unsafe extern "C" fn sift_rs_scope_journal_read_stamp(
 ///
 /// # Safety
 /// All pointers must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_jrnl_inserted_rows(
+pub unsafe fn sift_rs_jrnl_inserted_rows(
     heap: *mut c_void,
     index: *mut c_void,
     stamp: *const CSiftConnStamp,
@@ -260,9 +253,8 @@ pub unsafe extern "C" fn sift_rs_jrnl_inserted_rows(
 ///
 /// # Safety
 /// All pointers must be valid.
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_jrnl_changed(
+pub unsafe fn sift_rs_jrnl_changed(
     heap: *mut c_void,
     index: *mut c_void,
     stamp: *const CSiftConnStamp,
@@ -301,8 +293,7 @@ pub unsafe extern "C" fn sift_rs_jrnl_changed(
 ///
 /// # Safety
 /// `heap`, `index`, `snap`, `out_ok`, and `err` must be valid; `stamp` may be null.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_jrnl_unchanged(
+pub unsafe fn sift_rs_jrnl_unchanged(
     heap: *mut c_void,
     index: *mut c_void,
     stamp: *const CSiftConnStamp,
@@ -397,8 +388,7 @@ fn serving_index_impl(
 ///
 /// # Safety
 /// `parent`, `out_oid`, and `err` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_conn_serving_index(
+pub unsafe fn sift_rs_conn_serving_index(
     parent: *mut c_void,
     key: i16,
     want_major: u16,
@@ -614,8 +604,7 @@ pub unsafe extern "C" fn sift_rs_conn_parents(
 ///
 /// # Safety
 /// All pointers must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_conn_route_serving(
+pub unsafe fn sift_rs_conn_route_serving(
     heap: *mut c_void,
     index: *mut c_void,
     spec: *const CSiftConnSpec,
@@ -689,8 +678,7 @@ fn any_parent_check(
 ///
 /// # Safety
 /// All pointers must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_conn_route_format1(
+pub unsafe fn sift_rs_conn_route_format1(
     heap: *mut c_void,
     index: *mut c_void,
     out_f1: *mut bool,
@@ -715,8 +703,7 @@ pub unsafe extern "C" fn sift_rs_conn_route_format1(
 ///
 /// # Safety
 /// `heap`, `index`, and `err` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_conn_route_check_parents(
+pub unsafe fn sift_rs_conn_route_check_parents(
     heap: *mut c_void,
     index: *mut c_void,
     major: u16,
@@ -732,8 +719,7 @@ pub unsafe extern "C" fn sift_rs_conn_route_check_parents(
 ///
 /// # Safety
 /// `heap`, `index`, and `err` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_conn_route_alter(
+pub unsafe fn sift_rs_conn_route_alter(
     heap: *mut c_void,
     index: *mut c_void,
     err: *mut SiftErrBuf,

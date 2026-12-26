@@ -269,8 +269,7 @@ pub(crate) unsafe fn sift_inv_free(b: *mut CSiftInvBuf) {
 ///
 /// # Safety
 /// `b` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_inv_f21(b: *mut CSiftInvBuf, f21: bool) {
+pub unsafe fn sift_inv_f21(b: *mut CSiftInvBuf, f21: bool) {
     // SAFETY: delegates to Rust inv driver.
     unsafe {
         let budget = sift_rs_ib_stat((*b).rs, 2);
@@ -287,8 +286,7 @@ pub unsafe extern "C" fn sift_inv_f21(b: *mut CSiftInvBuf, f21: bool) {
 ///
 /// # Safety
 /// `b` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_inv_fields(b: *mut CSiftInvBuf, nfields: c_int) {
+pub unsafe fn sift_inv_fields(b: *mut CSiftInvBuf, nfields: c_int) {
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: delegates to Rust inv driver.
     let st = unsafe { sift_rs_ib_fields((*b).rs, nfields, &mut eb) };
@@ -361,12 +359,7 @@ pub unsafe extern "C" fn sift_inv_full(b: *const CSiftInvBuf) -> bool {
 ///
 /// # Safety
 /// `b` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_inv_fits(
-    b: *const CSiftInvBuf,
-    nterms: c_int,
-    textlen: usize,
-) -> bool {
+pub unsafe fn sift_inv_fits(b: *const CSiftInvBuf, nterms: c_int, textlen: usize) -> bool {
     // SAFETY: `b` is valid.
     unsafe { sift_rs_ib_fits((*b).rs, nterms, textlen, pool_max()) }
 }
@@ -375,8 +368,7 @@ pub unsafe extern "C" fn sift_inv_fits(
 ///
 /// # Safety
 /// `b` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_inv_small_doc(b: *const CSiftInvBuf) -> usize {
+pub unsafe fn sift_inv_small_doc(b: *const CSiftInvBuf) -> usize {
     // SAFETY: `b` is valid.
     unsafe { sift_rs_ib_stat((*b).rs, 0) }
 }

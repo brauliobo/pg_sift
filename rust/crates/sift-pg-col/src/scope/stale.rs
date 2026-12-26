@@ -53,8 +53,7 @@ unsafe extern "C" fn drop_stale_state(p: *mut c_void) {
 ///
 /// # Safety
 /// All pointers must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_scope_stale_begin(
+pub unsafe fn sift_rs_scope_stale_begin(
     index: *mut c_void,
     mcxt: *mut HostMemCtx,
     out_st: *mut *mut c_void,
@@ -143,8 +142,7 @@ fn compute_refresh_balance(st: &ScopeStaleState) -> Result<(u64, f64), SiftError
 ///
 /// # Safety
 /// All pointers must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_scope_refresh_balance(
+pub unsafe fn sift_rs_scope_refresh_balance(
     st_p: *mut c_void,
     paid_out: *mut u64,
     half_out: *mut f64,
@@ -165,8 +163,7 @@ pub unsafe extern "C" fn sift_rs_scope_refresh_balance(
 ///
 /// # Safety
 /// All pointers must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_scope_floor_stale(
+pub unsafe fn sift_rs_scope_floor_stale(
     st_p: *mut c_void,
     out: *mut bool,
     eb: *mut SiftErrBuf,
@@ -256,11 +253,7 @@ pub unsafe extern "C" fn sift_rs_scope_floor_stale(
 ///
 /// # Safety
 /// `st_p` and `eb` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_scope_stale_end(
-    st_p: *mut c_void,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe fn sift_rs_scope_stale_end(st_p: *mut c_void, eb: *mut SiftErrBuf) -> SiftStatus {
     crate::ffi_guard!(eb, {
         if st_p.is_null() {
             return Ok(());

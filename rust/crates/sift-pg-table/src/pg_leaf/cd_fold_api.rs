@@ -479,8 +479,7 @@ pub unsafe fn cd_cov_format_page_gen(
 
 /* ---- Patch widening ---- */
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_delta_patch_widen(p_p: *mut CSiftColDeltaPatch, scale: u8) {
+pub unsafe fn sift_col_delta_patch_widen(p_p: *mut CSiftColDeltaPatch, scale: u8) {
     let p = unsafe { &mut *p_p };
     let isnull = (p.flags & SIFT_CDCOL_IS_NULL) != 0;
     if u32::from((p.flags & SIFT_CDCOL_KIND_MASK) >> 1) != SIFT_CELL_INT {
@@ -500,8 +499,7 @@ pub unsafe extern "C" fn sift_col_delta_patch_widen(p_p: *mut CSiftColDeltaPatch
     p.flags = (p.flags & !SIFT_CDCOL_KIND_MASK) | ((SIFT_CELL_STR as u8) << 1);
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_delta_patch_widened(
+pub unsafe fn sift_col_delta_patch_widened(
     gb_p: *const CSiftF2GranuleBuf,
     attnum: i16,
     scale: u8,
@@ -806,8 +804,7 @@ pub unsafe fn cd_foreign_emit_one(
     cd_rec_is_of_row(hdr, tgt) && unsafe { cd_writers_add(wr, hdr, op) }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_delta_foreign_writers(
+pub unsafe fn sift_col_delta_foreign_writers(
     rel: *mut c_void,
     entry: *const c_void,
     anchor: *const CSiftColDeltaAnchor,
@@ -866,7 +863,6 @@ static COL_DELTA_FOLD: CSiftCompactFold = CSiftCompactFold {
     finish: crate::cd::fold_orch::sift_tbl_cd_fo_finish as *const c_void,
 };
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_delta_fold_install() {
+pub unsafe fn sift_col_delta_fold_install() {
     unsafe { sift_compact_fold = ptr::from_ref(&COL_DELTA_FOLD).cast() };
 }

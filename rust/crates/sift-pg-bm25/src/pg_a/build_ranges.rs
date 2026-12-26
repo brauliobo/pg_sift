@@ -20,7 +20,6 @@ use crate::pg_a::host_b::{
     bm25a_ranges_stream_worker_try, bm25a_ranges_wait_try, bm25a_ranges_write_fst_try,
     bm25a_ranges_write_one_try,
 };
-use crate::pg_a::pg_call;
 
 use crate::consts::{MAX_MERGE_FANIN, WAIT_RANGE_FIN};
 use crate::seg_abi::SIFT_SEGFMT_FIELDLIVE;
@@ -299,38 +298,3 @@ pub(crate) fn ranges_write(
 }
 
 /* ---- Direct C-linkage entrypoints for Slice B (`bm25_maint.c`) ---- */
-
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_ranges_worker(
-    shared: *mut c_void,
-    heap: *mut c_void,
-    index: *mut c_void,
-    seg: *mut c_void,
-) {
-    pg_call(index, || ranges_worker_impl(shared, heap, index, seg));
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_ranges_publish(
-    shared: *mut c_void,
-    ncuts: c_int,
-    writers: c_int,
-    stream: bool,
-) {
-    ranges_publish_impl(shared, ncuts, writers, stream);
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_ranges_stitch(
-    shared: *mut c_void,
-    index: *mut c_void,
-    sw: *mut c_void,
-    entry: *mut SiftSegEntry,
-) {
-    pg_call(index, || ranges_stitch_impl(shared, index, sw, entry));
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_ranges_close(shared: *mut c_void) {
-    ranges_close_impl(shared);
-}

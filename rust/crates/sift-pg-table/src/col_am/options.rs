@@ -111,8 +111,7 @@ fn return_walk_impl(
 ///
 /// # Safety
 /// `opt`, `out_err`, and `err` must be valid pointers; `r` and `desc` may be null.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_am_return_walk(
+pub unsafe fn sift_rs_col_am_return_walk(
     opt: *const c_char,
     r: *mut c_void,
     desc: *mut c_void,
@@ -137,8 +136,7 @@ pub unsafe extern "C" fn sift_rs_col_am_return_walk(
 ///
 /// # Safety
 /// All string pointers and `err` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_option_error(
+pub unsafe fn sift_rs_col_option_error(
     option: *const c_char,
     value: *const c_char,
     reason: *const c_char,
@@ -160,8 +158,7 @@ pub unsafe extern "C" fn sift_rs_col_option_error(
 ///
 /// # Safety
 /// `value` may be null or a valid C string; `err` must be writable.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_validate_opt(
+pub unsafe fn sift_rs_col_validate_opt(
     validator_id: c_int,
     value: *const c_char,
     err: *mut SiftErrBuf,
@@ -397,8 +394,7 @@ fn warn_f2_deprecated_impl(index: *mut c_void, before: usize) -> Result<(), sift
 ///
 /// # Safety
 /// `index` and `err` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_warn_f2_deprecated_relopts(
+pub unsafe fn sift_rs_col_warn_f2_deprecated_relopts(
     index: *mut c_void,
     before: usize,
     err: *mut SiftErrBuf,
@@ -410,8 +406,7 @@ pub unsafe extern "C" fn sift_rs_col_warn_f2_deprecated_relopts(
 ///
 /// # Safety
 /// `heap`, `index`, and `err` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_warn_f2_build_relopts(
+pub unsafe fn sift_rs_col_warn_f2_build_relopts(
     heap: *mut c_void,
     index: *mut c_void,
     err: *mut SiftErrBuf,
@@ -433,8 +428,7 @@ pub unsafe extern "C" fn sift_rs_col_warn_f2_build_relopts(
 ///
 /// # Safety
 /// `out` and `err` must be valid writable pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_amoptions(
+pub unsafe fn sift_rs_col_amoptions(
     reloptions: usize,
     validate: bool,
     out: *mut *mut c_void,

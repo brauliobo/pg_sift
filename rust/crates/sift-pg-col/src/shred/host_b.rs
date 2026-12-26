@@ -30,7 +30,7 @@ use crate::{
 };
 use crate::{
     shred::pg::CR3ArrElem, shred::pg::CR3JsonbVal, shred::pg::sift_rs_shred_array,
-    shred::pg::sift_rs_shred_jsonb, shred::pg::sift_rs_shred_value_rc,
+    shred::pg::sift_rs_shred_value_rc,
 };
 use crate::{shred::recheck::CSiftShredRecheck, shred::recheck::sift_shred_recheck_begin};
 
@@ -575,23 +575,6 @@ pub unsafe extern "C" fn sift_shred_number(sh: *mut CSiftShred, text: *const c_c
 pub unsafe extern "C" fn sift_shred_finish(sh: *mut CSiftShred) {
     unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_rs_shred_finish(sh, eb)) };
 }
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_shred_value_rc(
-    sh: *mut CSiftShred,
-    jb: *const c_void,
-    rc: *mut CSiftShredRecheck,
-) {
-    unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_rs_shred_value_rc(sh, jb, rc, eb)) };
-}
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_shred_jsonb(sh: *mut CSiftShred, jb: *const c_void) {
-    unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_rs_shred_jsonb(sh, jb, eb)) };
-}
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_shred_array(sh: *mut CSiftShred, arr: *const c_void) {
-    unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_rs_shred_array(sh, arr, eb)) };
-}
-
 pub unsafe fn col_shred_create_for_try(
     mcxt: *mut HostMemCtx,
     desc: *const c_void,
@@ -654,19 +637,6 @@ pub unsafe extern "C" fn sift_col_shred_create_for(
     unsafe {
         pg_rs_call_out(ptr::null_mut(), ptr::null_mut(), |out, eb| {
             col_shred_create_for_try(mcxt, desc, natts, paths, out, eb)
-        })
-    }
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_shred_create(
-    mcxt: *mut HostMemCtx,
-    index: *const c_void,
-    present: u32,
-) -> *mut SiftColShredAdapter {
-    unsafe {
-        pg_rs_call_out(index as *mut c_void, ptr::null_mut(), |out, eb| {
-            col_shred_create_try(mcxt, index, present, out, eb)
         })
     }
 }

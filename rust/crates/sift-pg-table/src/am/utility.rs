@@ -354,16 +354,6 @@ pub unsafe extern "C" fn sift_tbl_wake_reindexed_cb(event: c_int) {
     };
 }
 
-/// Direct C-ABI entrypoint `sift_tbl_wake_built_index`.
-///
-/// # Safety
-/// Must be called from a PostgreSQL backend thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tbl_wake_built_index(oid: u32) {
-    // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
-    unsafe { tbl_pg_void(ptr::null_mut(), || wake_built_index(oid)) };
-}
-
 type ValKey = (*mut c_void, u32, u32, RelFileLocator, RelFileLocator);
 
 /// # Safety

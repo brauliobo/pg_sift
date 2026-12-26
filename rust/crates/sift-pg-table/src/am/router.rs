@@ -94,8 +94,7 @@ pub unsafe extern "C" fn sift_tbl_ops_for_new() -> *const c_void {
 ///
 /// # Safety
 /// Must be called from a PostgreSQL backend thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tbl_forget_catalogs(relid: u32, tier: bool) {
+pub unsafe fn sift_tbl_forget_catalogs(relid: u32, tier: bool) {
     // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe { tbl_pg_void(ptr::null_mut(), || forget_catalogs_impl(relid, tier)) };
 }
@@ -104,8 +103,7 @@ pub unsafe extern "C" fn sift_tbl_forget_catalogs(relid: u32, tier: bool) {
 ///
 /// # Safety
 /// Must be called from a PostgreSQL backend thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tbl_dropping(relid: u32, temp: bool) {
+pub unsafe fn sift_tbl_dropping(relid: u32, temp: bool) {
     // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
         tbl_pg_void(ptr::null_mut(), || {
@@ -222,8 +220,7 @@ pub unsafe extern "C" fn sift_tbl_check(ck: *mut c_void, relid: u32) {
 ///
 /// # Safety
 /// `rel` must be a valid PostgreSQL `Relation`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tbl_is_f2(rel: *mut c_void) -> bool {
+pub unsafe fn sift_tbl_is_f2(rel: *mut c_void) -> bool {
     // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
         tbl_pg_val(rel, || {

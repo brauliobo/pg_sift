@@ -82,8 +82,7 @@ const fn slot_cap(total: u64) -> u32 {
 }
 
 /// Estimated per-row bytes held in `SiftGTopK`.
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_gtopk_row_bytes(ncols: i32, copied: usize) -> usize {
+pub fn sift_gtopk_row_bytes(ncols: i32, copied: usize) -> usize {
     size_of::<TopRow>()
         + (ncols as usize) * (size_of::<u64>() + size_of::<bool>())
         + if copied > 0 {

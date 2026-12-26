@@ -102,23 +102,19 @@ pub unsafe extern "C" fn sift_spill_create(cx: *mut HostMemCtx, nparts: u32) -> 
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_spill_nparts_of(s: *const CSiftSpillSet) -> u32 {
+pub unsafe fn sift_spill_nparts_of(s: *const CSiftSpillSet) -> u32 {
     unsafe { sift_rs_spill_nparts_of((*s).rs) }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_spill_part_records(s: *const CSiftSpillSet, part: u32) -> u64 {
+pub unsafe fn sift_spill_part_records(s: *const CSiftSpillSet, part: u32) -> u64 {
     unsafe { sift_rs_spill_part_records((*s).rs, part) }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_spill_part_bytes(s: *const CSiftSpillSet, part: u32) -> u64 {
+pub unsafe fn sift_spill_part_bytes(s: *const CSiftSpillSet, part: u32) -> u64 {
     unsafe { sift_rs_spill_part_bytes((*s).rs, part) }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_spill_total_bytes(s: *const CSiftSpillSet) -> u64 {
+pub unsafe fn sift_spill_total_bytes(s: *const CSiftSpillSet) -> u64 {
     unsafe { sift_rs_spill_total_bytes((*s).rs) }
 }
 
@@ -165,8 +161,7 @@ pub unsafe extern "C" fn sift_win_carry_put(c: *mut CSiftWinCarry, b: *const CSi
     unsafe { sift_rs_win_carry_put((*c).rs, b) };
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_win_carry_take(
+pub unsafe fn sift_win_carry_take(
     c: *mut CSiftWinCarry,
     tag: u64,
     v: *mut u64,
@@ -175,7 +170,6 @@ pub unsafe extern "C" fn sift_win_carry_take(
     unsafe { sift_rs_win_carry_take((*c).rs, tag, v.cast(), n) }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_win_carry_free(c: *mut CSiftWinCarry) {
     unsafe {
         pwt_pg_entry(|| {
@@ -213,8 +207,7 @@ unsafe extern "C" fn winx_drop_cb(p: *mut c_void) {
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_winx_create(
+pub unsafe fn sift_winx_create(
     cx: *mut HostMemCtx,
     spec: *const CSiftWinxSpec,
     next: Option<WinxNextFn>,
@@ -238,8 +231,7 @@ pub unsafe extern "C" fn sift_winx_create(
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_winx_step(w: *mut CSiftWinx) -> bool {
+pub unsafe fn sift_winx_step(w: *mut CSiftWinx) -> bool {
     unsafe {
         pwt_pg_entry(|| {
             loop {
@@ -286,13 +278,11 @@ pub unsafe extern "C" fn sift_winx_step(w: *mut CSiftWinx) -> bool {
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_winx_stats(w: *const CSiftWinx) -> *const CSiftWinxStats {
+pub unsafe fn sift_winx_stats(w: *const CSiftWinx) -> *const CSiftWinxStats {
     unsafe { sift_rs_winx_stats((*w).rs) }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_winx_free(w: *mut CSiftWinx) {
+pub unsafe fn sift_winx_free(w: *mut CSiftWinx) {
     unsafe {
         pwt_pg_entry(|| {
             c_try(|| {
@@ -343,13 +333,11 @@ pub unsafe extern "C" fn sift_par_words_sink(
     unsafe { sift_rs_par_words_sink((*arg.cast::<CSiftParWords>()).rs, bs, kv, av) };
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_par_words_halted(w: *const CSiftParWords) -> bool {
+pub unsafe fn sift_par_words_halted(w: *const CSiftParWords) -> bool {
     unsafe { sift_rs_par_words_halted((*w).rs) }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_par_words_refused(w: *const CSiftParWords, err: *mut c_void) -> bool {
+pub unsafe fn sift_par_words_refused(w: *const CSiftParWords, err: *mut c_void) -> bool {
     unsafe { sift_rs_par_words_refused((*w).rs, err) }
 }
 
@@ -400,12 +388,7 @@ pub unsafe extern "C" fn sift_agg_gsink_new(
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_gsink_emit(
-    k: *mut CSiftAggGSink,
-    worker: c_int,
-    row: *const c_void,
-) {
+pub unsafe fn sift_agg_gsink_emit(k: *mut CSiftAggGSink, worker: c_int, row: *const c_void) {
     unsafe {
         let st = (*k).s[worker as usize];
         sift_rs_gsink_emit(
@@ -422,8 +405,7 @@ pub unsafe extern "C" fn sift_agg_gsink_full(k: *const CSiftAggGSink) -> bool {
     unsafe { (*k).full.load(Ordering::Relaxed) }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_gsink_records(k: *const CSiftAggGSink) -> u64 {
+pub unsafe fn sift_agg_gsink_records(k: *const CSiftAggGSink) -> u64 {
     unsafe {
         let mut outs = [ptr::null::<c_void>(); SIFT_PAR_MAX_THREADS];
         for t in 0..((*k).nthreads as usize) {
@@ -511,8 +493,7 @@ pub unsafe extern "C" fn sift_tarena_resize(
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tarena_reset(ar: *mut CSiftTextArena) {
+pub unsafe fn sift_tarena_reset(ar: *mut CSiftTextArena) {
     unsafe {
         pwt_pg_entry(|| {
             if !(*ar).chunks.is_null() {
@@ -526,13 +507,11 @@ pub unsafe extern "C" fn sift_tarena_reset(ar: *mut CSiftTextArena) {
 
 /* ---- Additional leaf C-ABI entrypoints (split from c_api.rs to stay < 1000 LOC) ---- */
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn group_dist_live_bytes(g: *const c_void) -> u64 {
+pub unsafe fn group_dist_live_bytes(g: *const c_void) -> u64 {
     unsafe { crate::spill::group::sift_rs_group_dist_live_bytes(g) }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn group_dist_bytes(g: *const c_void) -> u64 {
+pub unsafe fn group_dist_bytes(g: *const c_void) -> u64 {
     unsafe { crate::spill::group::sift_rs_group_dist_bytes(g) }
 }
 
@@ -574,7 +553,6 @@ pub unsafe extern "C" fn sift_agg_vexpr_cover(
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_par_admit(sh: *mut c_void, plan_window: usize) -> usize {
     let mut out = 0usize;
     unsafe {
@@ -602,7 +580,6 @@ pub unsafe fn sift_agg_pipe_level_of(
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_pipe_cells(
     p: *mut crate::abi::spec::CSiftAggPipe,
     fact: *const *mut CSiftVec,
@@ -627,8 +604,7 @@ pub unsafe extern "C" fn sift_agg_pipe_cells(
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_spill_get_in(
+pub unsafe fn sift_spill_get_in(
     s: *mut CSiftSpillSet,
     part: u32,
     tag: *mut u64,
@@ -656,8 +632,7 @@ pub unsafe extern "C" fn sift_spill_get_in(
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_win_carry_open(
+pub unsafe fn sift_win_carry_open(
     cx: *mut HostMemCtx,
     in_p: *mut c_void,
     vars: *const *const c_void,

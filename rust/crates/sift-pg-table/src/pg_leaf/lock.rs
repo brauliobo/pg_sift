@@ -174,8 +174,7 @@ thread_local! {
     static ESC_TXN_CX: Cell<*mut c_void> = const { Cell::new(ptr::null_mut()) };
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tbl_f2_locks_init() {
+pub unsafe fn sift_tbl_f2_locks_init() {
     unsafe {
         sift_esc_init();
         sift_xact_callback(Some(sift_tbl_rowlock_xact_callback), ptr::null_mut());
@@ -199,8 +198,7 @@ pub unsafe fn sift_rowlock_txn_cx() -> *mut c_void {
     cx
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rowlock_table_init(t_raw: *mut c_void, tranche: c_int) {
+pub unsafe fn sift_rowlock_table_init(t_raw: *mut c_void, tranche: c_int) {
     unsafe { ptr::write_bytes(t_raw.cast::<u8>(), 0, size_of::<CSiftRowLockTable>()) };
     let t = unsafe { &mut *t_raw.cast::<CSiftRowLockTable>() };
     for i in 0..SIFT_ROWLOCK_PARTITIONS {

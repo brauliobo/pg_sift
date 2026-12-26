@@ -600,8 +600,7 @@ pub unsafe fn sift_rs_sweep_info(
 ///
 /// # Safety
 /// `spec_raw`, `c_raw`, and `lead_out` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_sweep_lead_col(
+pub unsafe fn sift_agg_sweep_lead_col(
     spec_raw: *const c_void,
     c_raw: *const c_void,
     key: c_int,

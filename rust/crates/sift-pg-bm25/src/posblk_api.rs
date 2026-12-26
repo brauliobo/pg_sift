@@ -132,12 +132,7 @@ pub(crate) unsafe fn sift_posblk_put(p: *const u8, len: usize, k: u32, out: *mut
 ///
 /// # Safety
 /// `bk` and `out` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_posblk_record(
-    bk: *mut SiftPosBlk,
-    i: u32,
-    out: *mut SiftPosBytes,
-) -> bool {
+pub unsafe fn sift_posblk_record(bk: *mut SiftPosBlk, i: u32, out: *mut SiftPosBytes) -> bool {
     let mut vec: *mut u8 = ptr::null_mut();
     let mut vlen: usize = 0;
     let mut vcap: usize = 0;

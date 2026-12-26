@@ -151,8 +151,7 @@ fn entry_of_batch(blk: u32, b: &CSiftColDeltaBatch) -> CSiftColDeltaDirEntry {
 ///
 /// # Safety
 /// `e` must be a valid pointer; `prune` may be null.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_cddir_entry_wanted(
+pub unsafe fn sift_cddir_entry_wanted(
     e: *const CSiftColDeltaDirEntry,
     prune: *const CSiftColDeltaPrune,
 ) -> bool {
@@ -174,11 +173,7 @@ pub unsafe extern "C" fn sift_cddir_entry_wanted(
 ///
 /// # Safety
 /// `page` must be a valid 8 KB column-delta page.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_cddir_entry_of_page(
-    blk: u32,
-    page: *const c_char,
-) -> CSiftColDeltaDirEntry {
+pub unsafe fn sift_cddir_entry_of_page(blk: u32, page: *const c_char) -> CSiftColDeltaDirEntry {
     let mut seen = crate::cd::compact::CSiftColDeltaBatch::default();
     // SAFETY: summarizes delta page records into `seen`.
     unsafe { sift_col_delta_page_summary(page, &mut seen) };

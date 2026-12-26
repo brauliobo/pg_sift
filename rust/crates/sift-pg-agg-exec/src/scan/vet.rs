@@ -52,8 +52,7 @@ use crate::leaf::{
 ///
 /// # Safety
 /// `v` must point to a valid `CSiftAggVet`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_vet_fence(
+pub unsafe fn sift_agg_vet_fence(
     v: *mut CSiftAggVet,
     trusted: Option<unsafe extern "C" fn(*mut c_void) -> bool>,
     arg: *mut c_void,

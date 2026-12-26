@@ -502,8 +502,7 @@ unsafe fn rank_ensure(r: &mut Ranker, err: *mut SiftErrBuf) -> Result<(), SiftSt
 
 /* ---- Direct infallible C-ABI exports ---- */
 
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_rank_next_k(k: i64) -> i64 {
+pub fn sift_rank_next_k(k: i64) -> i64 {
     k * if k < RANK_FAST_GROWTH_K { 16 } else { 4 }
 }
 

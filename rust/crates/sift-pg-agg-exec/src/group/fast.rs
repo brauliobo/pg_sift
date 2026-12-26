@@ -190,8 +190,7 @@ impl WideKeyMeta {
 ///
 /// # Safety
 /// `width` and `sign` must cover `nk` elements (when `nk > 0`), and `ps` must be writable.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_pack_plan(
+pub unsafe fn sift_pack_plan(
     width: *const u8,
     sign: *const bool,
     nk: c_int,
@@ -228,8 +227,7 @@ pub unsafe extern "C" fn sift_pack_plan(
 ///
 /// # Safety
 /// `ps`, `x` (`ps.nk` entries), and `k` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_pack_key(
+pub unsafe fn sift_pack_key(
     ps: *const CSiftPackSpec,
     x: *const i64,
     nulls: u64,
@@ -297,8 +295,7 @@ pub unsafe extern "C" fn sift_pack_batch(
 ///
 /// # Safety
 /// `ps`, `k`, and `x` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_pack_get(
+pub unsafe fn sift_pack_get(
     ps: *const CSiftPackSpec,
     k: *const CSiftInlineKey16,
     i: c_int,

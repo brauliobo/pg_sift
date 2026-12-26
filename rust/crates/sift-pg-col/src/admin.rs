@@ -86,8 +86,7 @@ use crate::{
 
 /// # Safety
 /// `fcinfo` is PG's `FunctionCallInfo`; `scope` is a valid NUL-terminated C string.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_cache_stats(
+pub unsafe fn sift_rs_cache_stats(
     fcinfo: *mut c_void,
     scope: *const c_char,
     err: *mut SiftErrBuf,
@@ -182,11 +181,7 @@ fn cbytes_of(buf: &[u8]) -> &[u8] {
 
 /// # Safety
 /// `fcinfo` is PG's `FunctionCallInfo`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_shared_memory(
-    fcinfo: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe fn sift_rs_shared_memory(fcinfo: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
     ffi_guard!(err, {
         // SAFETY: checks stats-reader privilege and initializes materialized SRF.
         host_try(|eb| unsafe {
@@ -253,8 +248,7 @@ pub unsafe extern "C" fn sift_rs_shared_memory(
 
 /// # Safety
 /// `filter` is a valid NUL-terminated C string; `out` and `err` writable.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_projection_filter_served(
+pub unsafe fn sift_rs_col_projection_filter_served(
     heap_oid: u32,
     filter: *const c_char,
     index_oid: u32,
@@ -276,8 +270,7 @@ pub unsafe extern "C" fn sift_rs_col_projection_filter_served(
 /// # Safety
 /// `index_name` is a NUL-terminated C string; `leaves` holds `nleaves` C string pointers;
 /// `options` and `filter` are null or NUL-terminated C strings; `out_sql` and `err` writable.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_projection_index_sql(
+pub unsafe fn sift_rs_col_projection_index_sql(
     index_name: *const c_char,
     source_oid: u32,
     leaves: *const *const c_char,
@@ -391,8 +384,7 @@ pub unsafe extern "C" fn sift_rs_col_projection_index_sql(
 
 /// # Safety
 /// `ix` is a valid PG `Relation`; `out` and `err` writable.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_ix_att_pos(
+pub unsafe fn sift_rs_ix_att_pos(
     ix: *mut c_void,
     att: i16,
     out: *mut c_int,
@@ -411,8 +403,7 @@ pub unsafe extern "C" fn sift_rs_ix_att_pos(
 
 /// # Safety
 /// `s`, `rel`, `ix`, `snap` are valid; `atts` holds `natts` elements when `natts > 0`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_ixscan_init(
+pub unsafe fn sift_rs_ixscan_init(
     s: *mut CSiftIxScan,
     rel: *mut c_void,
     ix: *mut c_void,
@@ -456,8 +447,7 @@ pub unsafe extern "C" fn sift_rs_ixscan_init(
 
 /// # Safety
 /// `s` initialized; `keys` valid `ScanKey` array.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_ixscan_rescan(
+pub unsafe fn sift_rs_ixscan_rescan(
     s: *mut CSiftIxScan,
     keys: *mut c_void,
     err: *mut SiftErrBuf,
@@ -507,8 +497,7 @@ unsafe fn ixscan_next_slot_impl(s: *mut CSiftIxScan) -> Result<*mut c_void, Sift
 
 /// # Safety
 /// `s` initialized; `slot_out` and `err` writable.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_ixscan_next_slot(
+pub unsafe fn sift_rs_ixscan_next_slot(
     s: *mut CSiftIxScan,
     slot_out: *mut *mut c_void,
     err: *mut SiftErrBuf,
@@ -524,8 +513,7 @@ pub unsafe extern "C" fn sift_rs_ixscan_next_slot(
 
 /// # Safety
 /// `s` initialized; output pointers writable.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_ixscan_next(
+pub unsafe fn sift_rs_ixscan_next(
     s: *mut CSiftIxScan,
     a: *mut usize,
     na: *mut bool,
@@ -554,11 +542,7 @@ pub unsafe extern "C" fn sift_rs_ixscan_next(
 
 /// # Safety
 /// `s` initialized; `err` null or writable.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_ixscan_end(
-    s: *mut CSiftIxScan,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe fn sift_rs_ixscan_end(s: *mut CSiftIxScan, err: *mut SiftErrBuf) -> SiftStatus {
     ffi_guard!(err, {
         // SAFETY: releases VM buffer, drops slots, and ends index scan.
         host_try(|eb| unsafe { sift_r3_ixscan_end_pg(s, eb) })

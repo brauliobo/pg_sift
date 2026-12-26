@@ -6,7 +6,7 @@
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
-use sift_abi::ffi::{CItemPointerData, CRelFileLocator};
+use sift_abi::ffi::CItemPointerData;
 use sift_f2_wire::page::{PgPageHeader, SIFT_PAGE_DATA_OFFSET};
 use sift_host::SiftError;
 
@@ -16,7 +16,6 @@ use crate::SiftSegEntry;
 use crate::eval_abi::CSiftWbufDoc;
 use crate::guard::{opt_slice, run_ffi};
 use crate::pg::frame::{pg_rs_call, pg_rs_call_out};
-use crate::seg_abi::CSiftScoreRef;
 
 use crate::consts::{SIFT_WBUF_FORMAT_FIELDS, SIFT_WBUFPAGE_DELETED};
 const SIFT_WBUF_DELETED: u16 = 0x0001;
@@ -56,8 +55,7 @@ pub(super) unsafe fn call_val<T>(
 
 /* ---- Wbuf & Wread C-ABI exports ---- */
 
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_wbuf_init() {}
+pub fn sift_wbuf_init() {}
 
 /// # Safety
 /// `bloom` must point to at least `nwords` readable `u64` words.
@@ -79,13 +77,6 @@ pub unsafe extern "C" fn sift_wbuf_has_field_totals(entry: *const SiftSegEntry) 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_wbuf_seal(index: *mut c_void, force: bool) -> u64 {
     unsafe { call_val(index, 0, || wbuf::wbuf_seal(index, force)) }
-}
-
-/// # Safety
-/// `index` must be a valid PG `Relation`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_wbuf_rotate(index: *mut c_void) -> u64 {
-    unsafe { call_val(index, 0, || wbuf::wbuf_rotate(index)) }
 }
 
 /// # Safety
@@ -194,7 +185,6 @@ pub unsafe extern "C" fn sift_wbuf_next(r: *mut RsPgWbufReader, doc: *mut CSiftW
 
 /// # Safety
 /// `index` and `entry` must be valid pointers.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_wbuf_has_docs(
     index: *mut c_void,
     entry: *const SiftSegEntry,
@@ -216,90 +206,6 @@ pub unsafe extern "C" fn sift_wbuf_bulkdelete(
         call_val(index, 0, || {
             wread::wbuf_bulkdelete(index, &*entry, cb, cbstate, stats)
         })
-    }
-}
-
-/// # Safety
-/// `index` and `entry` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_wbuf_verify(index: *mut c_void, entry: *const SiftSegEntry) -> u64 {
-    unsafe { call_val(index, 0, || wread::wbuf_verify(index, &*entry)) }
-}
-
-/// # Safety
-/// `loc` must be a valid `RelFileLocator`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_wbuf_open_add(
-    loc: *const CRelFileLocator,
-    seg_gen: u64,
-    ndocs: u64,
-    sum_dl: u64,
-) {
-    unsafe {
-        call_void(ptr::null_mut(), || {
-            wbuf_open::wbuf_open_add(&*loc, seg_gen, ndocs, sum_dl)
-        });
-    }
-}
-
-/// # Safety
-/// `loc` must be a valid `RelFileLocator`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_wbuf_open_clear(loc: *const CRelFileLocator, seg_gen: u64) {
-    unsafe {
-        call_void(ptr::null_mut(), || {
-            wbuf_open::wbuf_open_clear(&*loc, seg_gen)
-        });
-    }
-}
-
-/// # Safety
-/// `loc`, `ndocs`, and `sum_dl` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_wbuf_open_totals(
-    loc: *const CRelFileLocator,
-    seg_gen: u64,
-    ndocs: *mut u64,
-    sum_dl: *mut u64,
-) -> bool {
-    unsafe {
-        call_val(ptr::null_mut(), false, || {
-            if let Some((nd, dl)) = wbuf_open::wbuf_open_totals(&*loc, seg_gen)? {
-                *ndocs = nd;
-                *sum_dl = dl;
-                Ok(true)
-            } else {
-                Ok(false)
-            }
-        })
-    }
-}
-
-/// # Safety
-/// `index` and `entry` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_wbuf_stamp_summary(index: *mut c_void, entry: *const SiftSegEntry) {
-    unsafe { call_void(index, || wbuf_open::wbuf_stamp_summary(index, &*entry)) };
-}
-
-/// # Safety
-/// `index`, `entry`, `ndocs`, `sum_dl`, and `npages` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_wbuf_summary(
-    index: *mut c_void,
-    entry: *const SiftSegEntry,
-    ndocs: *mut u64,
-    sum_dl: *mut u64,
-    npages: *mut u64,
-) {
-    unsafe {
-        call_void(index, || {
-            let (nd, dl, np) = wbuf_open::wbuf_summary(index, &*entry)?;
-            *ndocs = nd;
-            *sum_dl = dl;
-            *npages = np;
-            Ok(())
-        });
     }
 }
 
@@ -440,31 +346,7 @@ pub(crate) unsafe extern "C" fn bm25_wbuf_verify_page_cb(
 /* ---- Maint & Step C-ABI exports + callbacks ---- */
 
 /// # Safety
-/// `index` must be a valid PG `Relation`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_maint_wbuf_read_due(index: *mut c_void) -> bool {
-    unsafe { call_val(index, false, || maint::open_buffer_due(index, true)) }
-}
-
-/// # Safety
-/// `index` must be a valid PG `Relation`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_maint_wbuf_walked(
-    index: *mut c_void,
-    seg_gen: u64,
-    docs: u64,
-    ndocs: u64,
-) {
-    unsafe {
-        call_void(index, || {
-            maint::maint_wbuf_walked(index, seg_gen, docs, ndocs)
-        });
-    }
-}
-
-/// # Safety
 /// Called by PostgreSQL background worker entry.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_maint_worker_main(main_arg: usize) {
     unsafe {
         call_void(ptr::null_mut(), || {
@@ -475,39 +357,12 @@ pub unsafe extern "C" fn sift_maint_worker_main(main_arg: usize) {
 
 /// # Safety
 /// Called by PostgreSQL background worker entry.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_read_promote_worker_main(main_arg: usize) {
     unsafe {
         call_void(ptr::null_mut(), || {
             maint::worker_main(main_arg as u64, true)
         })
     };
-}
-
-/// # Safety
-/// Returns the parallel range worker count for BM25 merges.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_merge_range_workers() -> c_int {
-    unsafe { call_val(ptr::null_mut(), 0, maint::merge_range_workers) }
-}
-
-/// # Safety
-/// `index`, `wt`, `input`, `score_ref`, and `neu` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_merge_ranges(
-    index: *mut c_void,
-    wt: *mut c_void,
-    input: *const SiftSegEntry,
-    n: c_int,
-    score_ref: *const CSiftScoreRef,
-    neu: *mut SiftSegEntry,
-) -> c_int {
-    unsafe {
-        call_val(index, 0, || {
-            let ins = opt_slice(input, n.max(0) as usize);
-            maint::merge_ranges(index, wt, ins, score_ref, neu)
-        })
-    }
 }
 
 /// # Safety

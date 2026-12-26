@@ -329,8 +329,7 @@ pub unsafe fn sift_rs_foreign_set_host_ops(ops: *const CForeignHostOps) {
 ///
 /// # Safety
 /// `loc` must be a valid `RelFileLocator` pointer.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_delta_foreign_forget(loc: *const RelFileLocator) {
+pub unsafe fn sift_col_delta_foreign_forget(loc: *const RelFileLocator) {
     // SAFETY: caller guarantees `loc` is valid when non-null.
     let Some(&target) = (unsafe { loc.as_ref() }) else {
         return;

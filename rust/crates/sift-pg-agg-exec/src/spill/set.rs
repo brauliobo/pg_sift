@@ -119,8 +119,7 @@ impl RsSpillSet {
 }
 
 /// Computes power-of-two partition count (`sift_spill_nparts`).
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_spill_nparts(expect_bytes: u64, budget_bytes: u64) -> u32 {
+pub fn sift_spill_nparts(expect_bytes: u64, budget_bytes: u64) -> u32 {
     let want = expect_bytes
         .checked_div(budget_bytes)
         .map_or(u64::from(SIFT_SPILL_MAX_PARTS), |q| q + 1);

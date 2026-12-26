@@ -17,9 +17,9 @@ use crate::host::{
     sift_rs_du64_create, sift_rs_du64_drop, sift_rs_du64_iter_next,
 };
 use crate::host::{
-    sift_rs_du64g_add, sift_rs_du64g_add_batch, sift_rs_du64g_bytes, sift_rs_du64g_create,
-    sift_rs_du64g_drop, sift_rs_du64g_groups_next, sift_rs_du64g_groups_prepare,
-    sift_rs_du64g_pairs_next, sift_rs_du64g_pairs_prepare, sift_rs_du64g_set_budget,
+    sift_rs_du64g_add_batch, sift_rs_du64g_bytes, sift_rs_du64g_create, sift_rs_du64g_drop,
+    sift_rs_du64g_groups_next, sift_rs_du64g_groups_prepare, sift_rs_du64g_pairs_next,
+    sift_rs_du64g_pairs_prepare, sift_rs_du64g_set_budget,
 };
 use crate::host::{
     sift_rs_tiered_add_slow, sift_rs_tiered_bytes, sift_rs_tiered_create,
@@ -367,11 +367,7 @@ pub type CSiftTieredSet = CSiftOwnedHandle<SiftRsTieredSet>;
 ///
 /// # Safety
 /// `cx` must be a valid PG `MemoryContext`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_du64_create(
-    cx: *mut c_void,
-    budget_bytes: u64,
-) -> *mut CSiftDistinctU64 {
+pub unsafe fn sift_du64_create(cx: *mut c_void, budget_bytes: u64) -> *mut CSiftDistinctU64 {
     let mut out = ptr::null_mut();
     // SAFETY: allocates wrapper under `pg_rs_call`.
     pg_run_void(|| unsafe {
@@ -387,8 +383,7 @@ pub unsafe extern "C" fn sift_du64_create(
 ///
 /// # Safety
 /// `d` and `vals[0..n]` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_du64_add(d: *mut CSiftDistinctU64, vals: *const u64, n: u32) -> u32 {
+pub unsafe fn sift_du64_add(d: *mut CSiftDistinctU64, vals: *const u64, n: u32) -> u32 {
     // SAFETY: `d` and `vals` are valid.
     unsafe { sift_rs_du64_add((*d).rs, vals, n) }
 }
@@ -397,8 +392,7 @@ pub unsafe extern "C" fn sift_du64_add(d: *mut CSiftDistinctU64, vals: *const u6
 ///
 /// # Safety
 /// `d` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_du64_count(d: *const CSiftDistinctU64) -> u64 {
+pub unsafe fn sift_du64_count(d: *const CSiftDistinctU64) -> u64 {
     // SAFETY: `d` is valid.
     unsafe { sift_rs_du64_count((*d).rs) }
 }
@@ -407,8 +401,7 @@ pub unsafe extern "C" fn sift_du64_count(d: *const CSiftDistinctU64) -> u64 {
 ///
 /// # Safety
 /// `d` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_du64_bytes(d: *const CSiftDistinctU64) -> u64 {
+pub unsafe fn sift_du64_bytes(d: *const CSiftDistinctU64) -> u64 {
     // SAFETY: `d` is valid.
     unsafe { sift_rs_du64_bytes((*d).rs) }
 }
@@ -417,8 +410,7 @@ pub unsafe extern "C" fn sift_du64_bytes(d: *const CSiftDistinctU64) -> u64 {
 ///
 /// # Safety
 /// `d` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_du64_bytes_after(d: *const CSiftDistinctU64, more: u32) -> u64 {
+pub unsafe fn sift_du64_bytes_after(d: *const CSiftDistinctU64, more: u32) -> u64 {
     // SAFETY: `d` is valid.
     unsafe { sift_rs_du64_bytes_after((*d).rs, more) }
 }
@@ -427,12 +419,7 @@ pub unsafe extern "C" fn sift_du64_bytes_after(d: *const CSiftDistinctU64, more:
 ///
 /// # Safety
 /// `d` and `func` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_du64_each(
-    d: *const CSiftDistinctU64,
-    func: *const c_void,
-    arg: *mut c_void,
-) {
+pub unsafe fn sift_du64_each(d: *const CSiftDistinctU64, func: *const c_void, arg: *mut c_void) {
     // SAFETY: invokes C callback via `SIFT_HOST_TRY` under `pg_rs_call`.
     pg_run_void(|| unsafe {
         let mut cursor = 0u64;
@@ -454,8 +441,7 @@ pub unsafe extern "C" fn sift_du64_each(
 ///
 /// # Safety
 /// `d` must be null or valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_du64_free(d: *mut CSiftDistinctU64) {
+pub unsafe fn sift_du64_free(d: *mut CSiftDistinctU64) {
     // SAFETY: shared teardown.
     unsafe { free_owned_handle(d) };
 }
@@ -474,8 +460,7 @@ unsafe fn du64g_create_inner(
 ///
 /// # Safety
 /// `cx` must be a valid PG `MemoryContext`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_du64g_create_ex(
+pub unsafe fn sift_du64g_create_ex(
     cx: *mut c_void,
     budget_bytes: u64,
     radix_cap: u64,
@@ -493,8 +478,7 @@ pub unsafe extern "C" fn sift_du64g_create_ex(
 ///
 /// # Safety
 /// `cx` must be a valid PG `MemoryContext`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_du64g_create(cx: *mut c_void, budget_bytes: u64) -> *mut CSiftDu64G {
+pub unsafe fn sift_du64g_create(cx: *mut c_void, budget_bytes: u64) -> *mut CSiftDu64G {
     let cap = host_limit(c"dist_pair_radix", DU64G_RADIX_CAP).max(0) as u64;
     // SAFETY: delegates to `sift_du64g_create_ex`.
     unsafe { sift_du64g_create_ex(cx, budget_bytes, cap) }
@@ -504,8 +488,7 @@ pub unsafe extern "C" fn sift_du64g_create(cx: *mut c_void, budget_bytes: u64) -
 ///
 /// # Safety
 /// `d` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_du64g_set_budget(d: *mut CSiftDu64G, budget_bytes: u64) {
+pub unsafe fn sift_du64g_set_budget(d: *mut CSiftDu64G, budget_bytes: u64) {
     // SAFETY: `d` is valid.
     unsafe { sift_rs_du64g_set_budget((*d).rs, budget_bytes) };
 }
@@ -514,28 +497,16 @@ pub unsafe extern "C" fn sift_du64g_set_budget(d: *mut CSiftDu64G, budget_bytes:
 ///
 /// # Safety
 /// `d` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_du64g_bytes(d: *const CSiftDu64G) -> u64 {
+pub unsafe fn sift_du64g_bytes(d: *const CSiftDu64G) -> u64 {
     // SAFETY: `d` is valid.
     unsafe { sift_rs_du64g_bytes((*d).rs) }
-}
-
-/// Inserts one `(gid, value)` pair (`sift_du64g_add`).
-///
-/// # Safety
-/// `d` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_du64g_add(d: *mut CSiftDu64G, gid: u32, value: u64) -> bool {
-    // SAFETY: `d` is valid.
-    unsafe { sift_rs_du64g_add((*d).rs, gid, value, du_stats_ptr().cast()) }
 }
 
 /// Inserts a batch of `(gids, vals)` (`sift_du64g_add_batch`).
 ///
 /// # Safety
 /// `d`, `gids[0..n]`, and `vals[0..n]` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_du64g_add_batch(
+pub unsafe fn sift_du64g_add_batch(
     d: *mut CSiftDu64G,
     gids: *const u32,
     vals: *const u64,
@@ -596,12 +567,7 @@ unsafe fn du64g_emit_u32_u64(
 ///
 /// # Safety
 /// `d` and `func` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_du64g_groups(
-    d: *mut CSiftDu64G,
-    func: *const c_void,
-    arg: *mut c_void,
-) {
+pub unsafe fn sift_du64g_groups(d: *mut CSiftDu64G, func: *const c_void, arg: *mut c_void) {
     // SAFETY: delegates to shared emitter.
     unsafe { du64g_emit_u32_u64(d, func, arg, false) };
 }
@@ -610,12 +576,7 @@ pub unsafe extern "C" fn sift_du64g_groups(
 ///
 /// # Safety
 /// `d` and `func` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_du64g_pairs(
-    d: *mut CSiftDu64G,
-    func: *const c_void,
-    arg: *mut c_void,
-) {
+pub unsafe fn sift_du64g_pairs(d: *mut CSiftDu64G, func: *const c_void, arg: *mut c_void) {
     // SAFETY: delegates to shared emitter.
     unsafe { du64g_emit_u32_u64(d, func, arg, true) };
 }
@@ -624,8 +585,7 @@ pub unsafe extern "C" fn sift_du64g_pairs(
 ///
 /// # Safety
 /// `d` must be null or valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_du64g_free(d: *mut CSiftDu64G) {
+pub unsafe fn sift_du64g_free(d: *mut CSiftDu64G) {
     // SAFETY: shared teardown.
     unsafe { free_owned_handle(d) };
 }
@@ -634,8 +594,7 @@ pub unsafe extern "C" fn sift_du64g_free(d: *mut CSiftDu64G) {
 ///
 /// # Safety
 /// `ts` must be null or valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tiered_bytes(ts: *const CSiftTieredSet) -> u64 {
+pub unsafe fn sift_tiered_bytes(ts: *const CSiftTieredSet) -> u64 {
     if ts.is_null() {
         0
     } else {
@@ -648,8 +607,7 @@ pub unsafe extern "C" fn sift_tiered_bytes(ts: *const CSiftTieredSet) -> u64 {
 ///
 /// # Safety
 /// `ts` must be null or valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tiered_free(ts: *mut CSiftTieredSet) {
+pub unsafe fn sift_tiered_free(ts: *mut CSiftTieredSet) {
     // SAFETY: shared teardown.
     unsafe { free_owned_handle(ts) };
 }
@@ -658,8 +616,7 @@ pub unsafe extern "C" fn sift_tiered_free(ts: *mut CSiftTieredSet) {
 ///
 /// # Safety
 /// `cx`, `ts_ptr`, `gflat_ptr`, and `acc` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tiered_add_slow(
+pub unsafe fn sift_tiered_add_slow(
     cx: *mut c_void,
     budget: u64,
     ts_ptr: *mut *mut CSiftTieredSet,
@@ -727,8 +684,7 @@ pub unsafe extern "C" fn sift_tiered_add_slow(
 ///
 /// # Safety
 /// `ts` (nullable), `acc`, and `func` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tiered_drain_acc(
+pub unsafe fn sift_tiered_drain_acc(
     ts: *mut CSiftTieredSet,
     acc: *mut crate::shared::plan_expr_acc_wide::SiftAggAcc,
     func: *const c_void,

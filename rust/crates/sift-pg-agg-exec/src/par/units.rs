@@ -276,8 +276,7 @@ unsafe extern "C" fn delete_units_cb(arg: *mut c_void) {
     }
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_agg_par_stream_size() -> usize {
+pub fn sift_agg_par_stream_size() -> usize {
     size_of::<UnitsHdr>() + sift_spool_arena_size(BLCKSZ)
 }
 
@@ -455,11 +454,7 @@ pub unsafe extern "C" fn sift_agg_par_stream_units(pn: *mut CSiftAggParNode, bud
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_par_stream_rebalance(
-    h: *mut CSiftAggParDsmHdr,
-    q: *mut CSiftMorselQueue,
-) {
+pub unsafe fn sift_agg_par_stream_rebalance(h: *mut CSiftAggParDsmHdr, q: *mut CSiftMorselQueue) {
     // SAFETY: runs inside `pwt_pg_entry`.
     unsafe {
         pwt_pg_entry(|| {
@@ -525,8 +520,7 @@ pub unsafe extern "C" fn sift_agg_par_reader(h: *mut CSiftAggParDsmHdr) -> *mut 
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_par_reader_close(r: *mut CSiftAggParReader) {
+pub unsafe fn sift_agg_par_reader_close(r: *mut CSiftAggParReader) {
     if r.is_null() {
         return;
     }
@@ -648,8 +642,7 @@ pub unsafe extern "C" fn sift_agg_par_begin_unit(
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_par_read_unit(
+pub unsafe fn sift_agg_par_read_unit(
     h: *mut CSiftAggParDsmHdr,
     r: *mut CSiftAggParReader,
     rng: *mut CSiftMorsel,
@@ -708,8 +701,7 @@ pub unsafe extern "C" fn sift_agg_par_read_unit(
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_par_unit_excluded(
+pub unsafe fn sift_agg_par_unit_excluded(
     h: *const CSiftAggParDsmHdr,
     r: *const CSiftAggParReader,
     b: *const CSiftF2Bound,

@@ -694,8 +694,7 @@ pub(super) fn journals_changed(
 ///
 /// # Safety
 /// `index`, `out`, and `eb` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_scope_has_journal(
+pub unsafe fn sift_rs_scope_has_journal(
     index: *mut c_void,
     scope: c_int,
     out: *mut bool,
@@ -714,8 +713,7 @@ pub unsafe extern "C" fn sift_rs_scope_has_journal(
 ///
 /// # Safety
 /// `index` and `eb` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_scope_two_paths(
+pub unsafe fn sift_rs_scope_two_paths(
     index: *mut c_void,
     out: *mut bool,
     eb: *mut SiftErrBuf,
@@ -768,8 +766,7 @@ pub unsafe extern "C" fn sift_rs_scope_probe_open_close(
 ///
 /// # Safety
 /// All pointers must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_scope_take(
+pub unsafe fn sift_rs_scope_take(
     index: *mut c_void,
     scope: c_int,
     snap: *mut c_void,
@@ -800,8 +797,7 @@ pub unsafe extern "C" fn sift_rs_scope_take(
 ///
 /// # Safety
 /// All pointers must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_scope_vouch(
+pub unsafe fn sift_rs_scope_vouch(
     index: *mut c_void,
     scope: c_int,
     stamp: *const SiftConnStampC,
@@ -842,9 +838,8 @@ pub unsafe extern "C" fn sift_rs_scope_vouch(
 ///
 /// # Safety
 /// All pointers must be valid.
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_scope_changed(
+pub unsafe fn sift_rs_scope_changed(
     index: *mut c_void,
     scope: c_int,
     stamp: *const SiftConnStampC,
@@ -879,8 +874,7 @@ pub unsafe extern "C" fn sift_rs_scope_changed(
 ///
 /// # Safety
 /// `heap`, `index`, `out_att`, and `eb` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_scope_journal_tagatt(
+pub unsafe fn sift_rs_scope_journal_tagatt(
     owner: u32,
     heap: *mut c_void,
     index: *mut c_void,
@@ -902,8 +896,7 @@ pub unsafe extern "C" fn sift_rs_scope_journal_tagatt(
 ///
 /// # Safety
 /// `index` and `eb` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_scope_start(
+pub unsafe fn sift_rs_scope_start(
     index: *mut c_void,
     read_after: bool,
     eb: *mut SiftErrBuf,

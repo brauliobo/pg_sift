@@ -23,10 +23,7 @@ use crate::distinct::dict_seen::{
     sift_rs_dictseen_exact, sift_rs_dictseen_next_emit, sift_rs_dictseen_part,
 };
 use crate::guard::host_try;
-use crate::hash::dist::{
-    sift_rs_dist_add, sift_rs_dist_add_bytes, sift_rs_dist_add_hashed, sift_rs_dist_merge,
-    sift_rs_dist_new,
-};
+use crate::hash::dist::{sift_rs_dist_add, sift_rs_dist_new};
 use crate::hash::rec::{
     CSiftRecFlushState, CSiftRecMergeAction, sift_rs_rec_distinct_count, sift_rs_rec_flush_next,
     sift_rs_rec_merge_distinct_finish, sift_rs_rec_merge_state_prep, sift_rs_rec_merge_step,
@@ -85,11 +82,7 @@ unsafe fn dictseen_flush_pending(
     Ok(())
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_dictseen_create(
-    cx: *mut c_void,
-    cap_bytes: u64,
-) -> *mut CSiftDictSeen {
+pub unsafe fn sift_dictseen_create(cx: *mut c_void, cap_bytes: u64) -> *mut CSiftDictSeen {
     let mut out = ptr::null_mut();
     // SAFETY: runs under `pg_rs_call`.
     pg_run_void(|| unsafe {
@@ -100,8 +93,7 @@ pub unsafe extern "C" fn sift_dictseen_create(
     out
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_dictseen_batch(
+pub unsafe fn sift_dictseen_batch(
     d: *mut CSiftDictSeen,
     src: *const CSiftDictSrc,
     code: *const u32,
@@ -123,8 +115,7 @@ pub unsafe extern "C" fn sift_dictseen_batch(
     ok
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_dictseen_part(
+pub unsafe fn sift_dictseen_part(
     d: *mut CSiftDictSeen,
     src: *const CSiftDictSrc,
     emit: *const c_void,
@@ -137,8 +128,7 @@ pub unsafe extern "C" fn sift_dictseen_part(
     });
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_dictseen_exact(
+pub unsafe fn sift_dictseen_exact(
     d: *mut CSiftDictSeen,
     emit: *const c_void,
     arg: *mut c_void,
@@ -156,12 +146,7 @@ pub unsafe extern "C" fn sift_dictseen_exact(
     exact
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_dictseen_drain(
-    d: *mut CSiftDictSeen,
-    emit: *const c_void,
-    arg: *mut c_void,
-) {
+pub unsafe fn sift_dictseen_drain(d: *mut CSiftDictSeen, emit: *const c_void, arg: *mut c_void) {
     // SAFETY: runs under `pg_rs_call`.
     pg_run_void(|| unsafe {
         sift_rs_dictseen_drain((*d).rs);
@@ -169,20 +154,17 @@ pub unsafe extern "C" fn sift_dictseen_drain(
     });
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_dictseen_count(d: *const CSiftDictSeen) -> u64 {
+pub unsafe fn sift_dictseen_count(d: *const CSiftDictSeen) -> u64 {
     // SAFETY: `d` is valid.
     unsafe { sift_rs_dictseen_count((*d).rs) }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_dictseen_bytes(d: *const CSiftDictSeen) -> u64 {
+pub unsafe fn sift_dictseen_bytes(d: *const CSiftDictSeen) -> u64 {
     // SAFETY: `d` is valid.
     unsafe { sift_rs_dictseen_bytes((*d).rs) }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_dictseen_free(d: *mut CSiftDictSeen) {
+pub unsafe fn sift_dictseen_free(d: *mut CSiftDictSeen) {
     // SAFETY: shared teardown.
     unsafe { free_owned_handle(d) };
 }
@@ -191,59 +173,18 @@ pub unsafe extern "C" fn sift_dictseen_free(d: *mut CSiftDictSeen) {
 // 2. SiftDistSet (`agg/ht/dist.h`)
 // ============================================================================
 
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_dist_new() -> *mut CSiftDistSet {
+pub fn sift_dist_new() -> *mut CSiftDistSet {
     let mut out = ptr::null_mut();
     // SAFETY: runs under `pg_rs_call`.
     unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_rs_dist_new(&mut out, eb)) };
     out
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_dist_add(s: *mut CSiftDistSet, v: u64) -> bool {
+pub unsafe fn sift_dist_add(s: *mut CSiftDistSet, v: u64) -> bool {
     let mut added = false;
     // SAFETY: runs under `pg_rs_call`.
     unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_rs_dist_add(s, v, &mut added, eb)) };
     added
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_dist_add_hashed(
-    s: *mut CSiftDistSet,
-    hash: u64,
-    bytes: *const c_void,
-    len: u32,
-) -> bool {
-    let mut added = false;
-    // SAFETY: runs under `pg_rs_call`.
-    unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_dist_add_hashed(s, hash, bytes, len, &mut added, eb)
-        });
-    }
-    added
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_dist_add_bytes(
-    s: *mut CSiftDistSet,
-    bytes: *const c_void,
-    len: u32,
-) -> bool {
-    let mut added = false;
-    // SAFETY: runs under `pg_rs_call`.
-    unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_dist_add_bytes(s, bytes, len, &mut added, eb)
-        });
-    }
-    added
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_dist_merge(dst: *mut CSiftDistSet, src: *const CSiftDistSet) {
-    // SAFETY: runs under `pg_rs_call`.
-    unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_rs_dist_merge(dst, src, eb)) };
 }
 
 // ============================================================================
@@ -308,7 +249,6 @@ pub extern "C" fn sift_text_bytes_equal(collid: u32) -> bool {
     ok
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_agg_col_order_ok(typid: u32, collid: u32, total_order: bool) -> bool {
     if crate::common::agg_class_of_oid(typid) == SAGG_C_TEXT {
         if total_order {
@@ -336,8 +276,7 @@ pub extern "C" fn sift_agg_col_order_ok(typid: u32, collid: u32, total_order: bo
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_ht_init_str(
+pub unsafe fn sift_ht_init_str(
     ht: *mut CSiftSaltedHT,
     min_slots: u32,
     collid: u32,
@@ -388,8 +327,7 @@ pub unsafe extern "C" fn sift_ht_reserve(ht: *mut CSiftSaltedHT, n: u32) {
     unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_rs_ht_reserve(ht, n, eb)) };
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_ht_reserve_batch(ht: *mut CSiftSaltedHT, n: u32) {
+pub unsafe fn sift_ht_reserve_batch(ht: *mut CSiftSaltedHT, n: u32) {
     // SAFETY: runs under `pg_rs_call`.
     pg_run_void(|| unsafe {
         if (*ht).lock_at != 0 && (*ht).count > (*ht).lock_at {
@@ -424,8 +362,7 @@ pub unsafe extern "C" fn sift_ht_upsert(
     out
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_ht_upsert_wide(
+pub unsafe fn sift_ht_upsert_wide(
     ht: *mut CSiftSaltedHT,
     hash: u64,
     key: *const c_void,
@@ -443,8 +380,7 @@ pub unsafe extern "C" fn sift_ht_upsert_wide(
     out
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_ht_upsert_wide_lazy(
+pub unsafe fn sift_ht_upsert_wide_lazy(
     ht: *mut CSiftSaltedHT,
     hash: u64,
     key: *const c_void,
@@ -462,8 +398,7 @@ pub unsafe extern "C" fn sift_ht_upsert_wide_lazy(
     out
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_ht_upsert_str(
+pub unsafe fn sift_ht_upsert_str(
     ht: *mut CSiftSaltedHT,
     v: *const CSiftStrView,
     found: *mut bool,
@@ -481,8 +416,7 @@ pub unsafe extern "C" fn sift_ht_upsert_str(
     out
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_ht_upsert_batch(
+pub unsafe fn sift_ht_upsert_batch(
     ht: *mut CSiftSaltedHT,
     hashes: *const u64,
     keys: *const [u64; 2],
@@ -517,8 +451,7 @@ pub unsafe extern "C" fn sift_tlht_init(
     };
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tlht_init_from_ht(
+pub unsafe fn sift_tlht_init_from_ht(
     tl: *mut CSiftTwoLevelHT,
     shape: *const CSiftRadixShape,
     src: *mut CSiftSaltedHT,
@@ -648,8 +581,7 @@ pub unsafe extern "C" fn sift_tlht_flush_to_spill(
 // 5. SiftRecMerge / SiftRecFlush (`agg/ht/rec.h`)
 // ============================================================================
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rec_flush_ht(
+pub unsafe fn sift_rec_flush_ht(
     ht: *const CSiftSaltedHT,
     sh: *const CSiftRadixShape,
     buf: *mut CSiftRecBuf,
@@ -705,8 +637,7 @@ pub unsafe extern "C" fn sift_rec_flush_ht(
     });
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rec_distinct_count(
+pub unsafe fn sift_rec_distinct_count(
     m: *mut CSiftRecMerge,
     slot: *mut CSiftAggSlot64,
     count: u64,
@@ -735,11 +666,7 @@ unsafe fn rec_shape_invoke(
     cb_core(CB_REC_CB, &mut a)
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rec_merge_state(
-    m: *mut CSiftRecMerge,
-    rec: *const u8,
-) -> *mut CSiftAggSlot64 {
+pub unsafe fn sift_rec_merge_state(m: *mut CSiftRecMerge, rec: *const u8) -> *mut CSiftAggSlot64 {
     let mut slot = ptr::null_mut();
     // SAFETY: runs under `pg_rs_call`.
     pg_run_void(|| unsafe {
@@ -759,8 +686,7 @@ pub unsafe extern "C" fn sift_rec_merge_state(
     slot
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rec_merge(m: *mut CSiftRecMerge, rec: *const u8) {
+pub unsafe fn sift_rec_merge(m: *mut CSiftRecMerge, rec: *const u8) {
     // SAFETY: runs under `pg_rs_call`.
     pg_run_void(|| unsafe {
         let mut act = MaybeUninit::<CSiftRecMergeAction>::zeroed();

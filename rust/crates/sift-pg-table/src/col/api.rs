@@ -500,16 +500,14 @@ unsafe fn schema_count_flag(s: *const SiftColSchema, flag: u16) -> c_int {
 
 /// # Safety
 /// `s` must point to a valid `SiftColSchema`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_cschema_nconn(s: *const SiftColSchema) -> c_int {
+pub unsafe fn sift_cschema_nconn(s: *const SiftColSchema) -> c_int {
     // SAFETY: caller guarantees valid `s`.
     unsafe { schema_count_flag(s, SIFT_COLD_FOUND) }
 }
 
 /// # Safety
 /// `s` must point to a valid `SiftColSchema`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_cschema_nscope(s: *const SiftColSchema) -> c_int {
+pub unsafe fn sift_cschema_nscope(s: *const SiftColSchema) -> c_int {
     // SAFETY: caller guarantees valid `s`.
     unsafe { schema_count_flag(s, SIFT_COLD_SCOPE) }
 }

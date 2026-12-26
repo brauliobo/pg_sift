@@ -417,8 +417,7 @@ pub unsafe extern "C" fn sift_agg_tseries_wanted(sp: *const CSiftAggSpec) -> boo
 ///
 /// # Safety
 /// `sp` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_pin_wanted(sp: *const CSiftAggSpec) -> bool {
+pub unsafe fn sift_agg_pin_wanted(sp: *const CSiftAggSpec) -> bool {
     if sp.is_null() {
         return false;
     }
@@ -436,8 +435,7 @@ pub unsafe extern "C" fn sift_agg_pin_wanted(sp: *const CSiftAggSpec) -> bool {
 ///
 /// # Safety
 /// All pointers must be valid for `nleaves` columns.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_pin_slot_cols(
+pub unsafe fn sift_agg_pin_slot_cols(
     sl: *const c_void,
     a: *mut CSiftArena,
     err: *mut CSiftErr,

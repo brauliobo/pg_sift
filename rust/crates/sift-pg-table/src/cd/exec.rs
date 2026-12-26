@@ -44,8 +44,7 @@ const _: () = assert!(size_of::<CPointRecInfo>() == 24);
 ///
 /// # Safety
 /// `page` must be an 8192-byte column-delta page; output pointers writable.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_cdc_page_recs_extract(
+pub unsafe fn sift_rs_cdc_page_recs_extract(
     page: *const c_char,
     idx: c_int,
     skip: u32,
@@ -129,8 +128,7 @@ pub unsafe extern "C" fn sift_rs_cdc_page_recs_extract(
 ///
 /// # Safety
 /// `rec` must have `rec_bytes` readable bytes; `out` must have `ncols` writable `i16`s.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_cdc_decode_col_attnums(
+pub unsafe fn sift_rs_cdc_decode_col_attnums(
     rec: *const u8,
     rec_bytes: u16,
     ncols: u8,
@@ -164,8 +162,7 @@ pub unsafe extern "C" fn sift_rs_cdc_decode_col_attnums(
 ///
 /// # Safety
 /// `page` must be an 8192-byte column-delta page; output pointers writable.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_cdp_scan_page_postings(
+pub unsafe fn sift_rs_cdp_scan_page_postings(
     page: *const c_char,
     out: *mut *mut CPointRecInfo,
     n_out: *mut u32,
@@ -244,8 +241,7 @@ pub type CdpCollectTryFn = unsafe extern "C" fn(
 /// # Safety
 /// All non-null pointers must be valid per caller contract.
 #[allow(clippy::too_many_arguments)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_cdp_visit_page(
+pub unsafe fn sift_rs_cdp_visit_page(
     pg: *const c_char,
     rev: bool,
     t: *mut CSiftColDeltaTarget,
@@ -323,8 +319,7 @@ pub unsafe extern "C" fn sift_rs_cdp_visit_page(
 /// # Safety
 /// `page` must be 8192 bytes; output pointers writable.
 #[allow(clippy::too_many_arguments)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_decode_head_mask_page(
+pub unsafe fn sift_rs_decode_head_mask_page(
     page: *const c_char,
     is_dir: bool,
     used_out: *mut u32,
@@ -352,8 +347,7 @@ pub unsafe extern "C" fn sift_rs_decode_head_mask_page(
 ///
 /// # Safety
 /// `page` must be 8192 bytes; output pointers writable.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_decode_head_page_stamp(
+pub unsafe fn sift_rs_decode_head_page_stamp(
     page: *const c_char,
     gen_out: *mut u64,
     lsn_out: *mut u64,
@@ -376,8 +370,7 @@ pub unsafe extern "C" fn sift_rs_decode_head_page_stamp(
 ///
 /// # Safety
 /// `page` must be 8192 bytes; output pointers writable.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_decode_cd_page_prev_xids(
+pub unsafe fn sift_rs_decode_cd_page_prev_xids(
     page: *const c_char,
     prev_out: *mut u32,
     lo_out: *mut u64,
@@ -395,8 +388,7 @@ pub unsafe extern "C" fn sift_rs_decode_cd_page_prev_xids(
 }
 
 /// Computes `SIFT_CDENT_FLAG_HAS_TIME0 | SIFT_CDENT_FLAG_HAS_TIME1` for `attno`.
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_rs_time_col_flags_for_att(
+pub fn sift_rs_time_col_flags_for_att(
     attno: c_int,
     time_col0_attno: c_int,
     time_col1_attno: c_int,
@@ -406,8 +398,7 @@ pub extern "C" fn sift_rs_time_col_flags_for_att(
 
 /// Checks whether a cached `CPointTailHolder` matches the current read.
 #[allow(clippy::too_many_arguments)]
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_rs_point_tail_cache_hit(
+pub fn sift_rs_point_tail_cache_hit(
     cacheable: bool,
     cached_ver: u64,
     cached_gen: u64,
@@ -441,8 +432,7 @@ pub extern "C" fn sift_rs_point_tail_cache_hit(
 /// # Safety
 /// `cols` must have `nchanged` readable entries when `!overflow && nchanged <= 32`; `stg` may be null.
 #[allow(clippy::too_many_arguments)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_cdi_admit_plan(
+pub unsafe fn sift_rs_cdi_admit_plan(
     live_attrs: c_int,
     row_in_part: bool,
     after_update_triggers: bool,

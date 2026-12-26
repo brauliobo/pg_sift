@@ -154,8 +154,7 @@ pub unsafe fn dml_register_tid_cbs() {
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tbl_f2_tid_reset(s: *mut c_void) {
+pub unsafe fn sift_tbl_f2_tid_reset(s: *mut c_void) {
     unsafe { (*tbl_extra(s)).pool = zeroed() };
 }
 

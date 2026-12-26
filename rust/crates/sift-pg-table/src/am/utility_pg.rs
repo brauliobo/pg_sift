@@ -96,8 +96,7 @@ pub fn rewrite_source_impl(rel: *mut c_void) -> Result<u32, SiftError> {
 ///
 /// # Safety
 /// `rel` must be a valid PostgreSQL `Relation`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tbl_rewrite_source(rel: *mut c_void) -> u32 {
+pub unsafe fn sift_tbl_rewrite_source(rel: *mut c_void) -> u32 {
     // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe { tbl_pg_val(rel, || rewrite_source_impl(rel)) }
 }

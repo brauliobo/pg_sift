@@ -4,7 +4,7 @@
 pub use crate::cd::bridge::CPlaced;
 use crate::common::SyncCacheKind;
 use crate::host::sift_f2_pace_pages;
-use sift_pg_col::gran::tramps_b::sift_part_read_tids;
+use sift_pg_col::gran::tramps_b::{sift_part_granule_dir, sift_part_read_tids};
 #[path = "cd_fold_api.rs"]
 mod api;
 pub use api::*;
@@ -63,7 +63,6 @@ use crate::host::sift_f2d_read_next_fxid;
 use crate::host::sift_f2s3_chk_mcxt_create_try;
 use crate::host::sift_manifest_commit;
 use crate::host::sift_manifest_read_col_delta;
-use crate::host::sift_part_granule_dir;
 use crate::host::sift_part_lock_release;
 use crate::host::sift_part_open;
 use crate::host::sift_part_read_section;
@@ -487,8 +486,7 @@ unsafe extern "C" fn place_match_cb(arg: *mut c_void, granule: u32, row: u16) {
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_delta_fold_place_hashed(
+pub unsafe fn sift_col_delta_fold_place_hashed(
     rel: *mut c_void,
     d_p: *const CSiftPartDesc,
     part: *const c_void,
@@ -585,7 +583,7 @@ pub unsafe fn cd_fo_place_leaf(
         unsafe { sift_r3_mcxt_switch(pcx) };
         let pt = unsafe { sift_part_open(rel, d.header_blk, d.part_gen, pid as u32) }
             .cast::<crate::types::CSiftPart>();
-        let dir = unsafe { sift_part_granule_dir(rel, pt) };
+        let dir = unsafe { sift_part_granule_dir(rel, pt.cast()) }.cast::<CGranuleDesc>();
         let ngrans = unsafe { (*pt).hdr.ngranules };
         if !unsafe { sift_part_section(pt.cast(), SEC_TID_HASH) }.is_null()
             && nwant <= (ngrans as c_int * 4).max(16)

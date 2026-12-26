@@ -92,8 +92,7 @@ unsafe fn local_alloc(
     Ok(l)
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_radix_local_new(
+pub unsafe fn sift_radix_local_new(
     c: *mut CSiftParCoord,
     sh: *const CSiftRadixShape,
 ) -> *mut CSiftRadixLocal {
@@ -101,8 +100,7 @@ pub unsafe extern "C" fn sift_radix_local_new(
     unsafe { pwt_pg_entry(|| local_alloc(c, sh, true)) }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_radix_local_new_raw(c: *mut CSiftParCoord) -> *mut CSiftRadixLocal {
+pub unsafe fn sift_radix_local_new_raw(c: *mut CSiftParCoord) -> *mut CSiftRadixLocal {
     // SAFETY: runs inside `pwt_pg_entry`.
     unsafe { pwt_pg_entry(|| local_alloc(c, ptr::null(), false)) }
 }
@@ -277,16 +275,6 @@ pub unsafe extern "C" fn sift_radix_put(
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_radix_stage_slot(
-    l: *mut CSiftRadixLocal,
-    hash: u64,
-    len: u32,
-) -> *mut u8 {
-    // SAFETY: runs inside `pwt_pg_entry`.
-    unsafe { pwt_pg_entry(|| radix_stage_slot_inner(l, hash, len)) }
-}
-
 unsafe extern "C" fn local_put_cb(arg: *mut c_void, hash: u64, rec: *const u8, len: u32) {
     // SAFETY: delegates to `sift_radix_put`.
     unsafe { sift_radix_put(arg.cast(), hash, rec.cast(), len) };
@@ -321,8 +309,7 @@ unsafe fn local_room(l: *mut CSiftRadixLocal, kl: u32) -> Result<(), SiftError> 
     Ok(())
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_radix_local_upsert(
+pub unsafe fn sift_radix_local_upsert(
     l: *mut CSiftRadixLocal,
     h: u64,
     k: *const CSiftInlineKey16,
@@ -342,8 +329,7 @@ pub unsafe extern "C" fn sift_radix_local_upsert(
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_radix_local_upsert_wide(
+pub unsafe fn sift_radix_local_upsert_wide(
     l: *mut CSiftRadixLocal,
     h: u64,
     k: *const c_void,
@@ -391,21 +377,12 @@ unsafe fn call_shape_init(
     Ok(())
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_radix_local_ext(
-    l: *mut CSiftRadixLocal,
-    s: *mut CSiftAggSlot64,
-) -> *mut u8 {
+pub unsafe fn sift_radix_local_ext(l: *mut CSiftRadixLocal, s: *mut CSiftAggSlot64) -> *mut u8 {
     // SAFETY: delegates to `sift_ht_ext`.
     unsafe { sift_ht_ext(&raw const (*l).ht, s) }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_radix_local_dist_add(
-    l: *mut CSiftRadixLocal,
-    s: *mut CSiftAggSlot64,
-    v: u64,
-) {
+pub unsafe fn sift_radix_local_dist_add(l: *mut CSiftRadixLocal, s: *mut CSiftAggSlot64, v: u64) {
     // SAFETY: runs inside `pwt_pg_entry`.
     unsafe {
         pwt_pg_entry(|| {
@@ -445,8 +422,7 @@ unsafe fn local_free(l: *mut CSiftRadixLocal) -> Result<(), SiftError> {
     Ok(())
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_radix_local_finish(l: *mut CSiftRadixLocal) {
+pub unsafe fn sift_radix_local_finish(l: *mut CSiftRadixLocal) {
     // SAFETY: runs inside `pwt_pg_entry`.
     unsafe {
         pwt_pg_entry(|| {
@@ -467,8 +443,7 @@ pub unsafe extern "C" fn sift_radix_local_finish(l: *mut CSiftRadixLocal) {
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_radix_local_abort(l: *mut CSiftRadixLocal) {
+pub unsafe fn sift_radix_local_abort(l: *mut CSiftRadixLocal) {
     // SAFETY: runs inside `pwt_pg_entry`.
     unsafe {
         pwt_pg_entry(|| local_free(l));
@@ -486,8 +461,7 @@ pub struct CSiftRadixSpillReader {
     buf: *mut u8,
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_radix_spill_reader_new() -> *mut CSiftRadixSpillReader {
+pub unsafe fn sift_radix_spill_reader_new() -> *mut CSiftRadixSpillReader {
     // SAFETY: runs inside `pwt_pg_entry`.
     unsafe {
         pwt_pg_entry(|| {
@@ -498,8 +472,7 @@ pub unsafe extern "C" fn sift_radix_spill_reader_new() -> *mut CSiftRadixSpillRe
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_radix_spill_reader_free(sr: *mut CSiftRadixSpillReader) {
+pub unsafe fn sift_radix_spill_reader_free(sr: *mut CSiftRadixSpillReader) {
     if sr.is_null() {
         return;
     }
@@ -606,8 +579,7 @@ pub unsafe fn radix_scan_part_inner(
     Ok(())
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_radix_scan_part_with(
+pub unsafe fn sift_radix_scan_part_with(
     c: *mut CSiftParCoord,
     sr: *mut CSiftRadixSpillReader,
     part: u32,
@@ -621,8 +593,7 @@ pub unsafe extern "C" fn sift_radix_scan_part_with(
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_radix_scan_part(
+pub unsafe fn sift_radix_scan_part(
     c: *mut CSiftParCoord,
     part: u32,
     keep: bool,

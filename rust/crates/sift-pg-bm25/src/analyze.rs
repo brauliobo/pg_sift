@@ -378,8 +378,7 @@ pub unsafe extern "C" fn sift_analyzer_config_set_stemmer(
 ///
 /// # Safety
 /// `a` and `b` must be valid readable `SiftAnalyzerConfig` pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_analyzer_config_agrees(
+pub unsafe fn sift_analyzer_config_agrees(
     a: *const SiftAnalyzerConfig,
     b: *const SiftAnalyzerConfig,
 ) -> bool {

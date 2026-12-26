@@ -158,14 +158,12 @@ unsafe fn int4_arg(
     Ok(false)
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_win_order_free(w: *const CSiftWindowSpec) -> bool {
+pub unsafe fn sift_agg_win_order_free(w: *const CSiftWindowSpec) -> bool {
     // SAFETY: delegates to pure Rust `sift_rs_win_order_free`.
     unsafe { sift_rs_win_order_free(w.cast()) }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_win_func_spec(
+pub unsafe fn sift_agg_win_func_spec(
     inp: *mut CSiftAggInput,
     wf: *const c_void,
     fr: *const CSiftWinFrameSpec,

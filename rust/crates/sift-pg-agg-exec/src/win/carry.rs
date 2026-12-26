@@ -34,8 +34,7 @@ pub struct CSiftAggBatch {
 }
 
 /// Checks whether `(typid, vec_type)` can be carried directly as a PG Datum (`sift_rs_win_carry_type_ok`).
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_rs_win_carry_type_ok(typid: u32, vec_type: u32) -> bool {
+pub fn sift_rs_win_carry_type_ok(typid: u32, vec_type: u32) -> bool {
     win_carry_type_ok(typid, vec_type)
 }
 
@@ -43,8 +42,7 @@ pub extern "C" fn sift_rs_win_carry_type_ok(typid: u32, vec_type: u32) -> bool {
 ///
 /// # Safety
 /// `spec` must be valid with `slot` and `typid` covering `spec.nvars`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_win_carry_create(spec: *const CSiftWinCarrySpec) -> *mut c_void {
+pub unsafe fn sift_rs_win_carry_create(spec: *const CSiftWinCarrySpec) -> *mut c_void {
     // SAFETY: `spec`, `slot[..nvars]`, and `typid[..nvars]` are valid per caller contract.
     let (col_slot, typid, max_bytes) = unsafe {
         let s = &*spec;
@@ -72,7 +70,6 @@ pub unsafe extern "C" fn sift_rs_win_carry_create(spec: *const CSiftWinCarrySpec
 ///
 /// # Safety
 /// `p` must be null or a pointer returned by `sift_rs_win_carry_create`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_win_carry_drop(p: *mut c_void) {
     if !p.is_null() {
         // SAFETY: `p` was created via `Box::into_raw`.
@@ -161,8 +158,7 @@ pub unsafe fn sift_rs_win_carry_put(p: *mut c_void, b: *const CSiftAggBatch) {
 ///
 /// # Safety
 /// `p`, `values`, and `isnull` must be valid pointers covering `nvars`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_win_carry_take(
+pub unsafe fn sift_rs_win_carry_take(
     p: *mut c_void,
     tag: u64,
     values: *mut usize,

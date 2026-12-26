@@ -331,8 +331,7 @@ pub unsafe fn sift_rs_touched_add_by(
 }
 
 /// Removes entry `i`, moving the last entry into slot `i`; returns former index of moved entry or `-1`.
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_touched_remove(i: u32) -> i32 {
+pub fn sift_touched_remove(i: u32) -> i32 {
     TOUCHED.with(|cell| {
         let mut tbl = cell.borrow_mut();
         if (i as usize) >= tbl.ntouched {
@@ -343,8 +342,7 @@ pub extern "C" fn sift_touched_remove(i: u32) -> i32 {
 }
 
 /// Releases excess memory once the touched table drains.
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_touched_trim() {
+pub fn sift_touched_trim() {
     TOUCHED.with(|cell| cell.borrow_mut().trim());
 }
 
@@ -352,8 +350,7 @@ pub extern "C" fn sift_touched_trim() {
 ///
 /// # Safety
 /// `k` must be a valid `SiftRowLockKey` pointer.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_touched_forget(k: *const RowLockKey, xid: u32) {
+pub unsafe fn sift_touched_forget(k: *const RowLockKey, xid: u32) {
     // SAFETY: caller passes a valid `SiftRowLockKey` pointer.
     let Some(key) = (unsafe { k.as_ref() }) else {
         return;
@@ -366,18 +363,15 @@ pub unsafe extern "C" fn sift_touched_forget(k: *const RowLockKey, xid: u32) {
     });
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_touched_count() -> u32 {
+pub fn sift_touched_count() -> u32 {
     TOUCHED.with(|cell| cell.borrow().ntouched as u32)
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_touched_staged_count() -> u32 {
+pub fn sift_touched_staged_count() -> u32 {
     TOUCHED.with(|cell| cell.borrow().nstaged)
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_touched_at(i: u32) -> CSiftTouched {
+pub fn sift_touched_at(i: u32) -> CSiftTouched {
     TOUCHED.with(|cell| {
         let tbl = cell.borrow();
         if (i as usize) < tbl.ntouched {
@@ -388,8 +382,7 @@ pub extern "C" fn sift_touched_at(i: u32) -> CSiftTouched {
     })
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_touched_key(i: u32) -> RowLockKey {
+pub fn sift_touched_key(i: u32) -> RowLockKey {
     TOUCHED.with(|cell| {
         let tbl = cell.borrow();
         if (i as usize) < tbl.ntouched {
@@ -400,8 +393,7 @@ pub extern "C" fn sift_touched_key(i: u32) -> RowLockKey {
     })
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_touched_sub_first(sub: u32) -> i32 {
+pub fn sift_touched_sub_first(sub: u32) -> i32 {
     TOUCHED.with(|cell| {
         let tbl = cell.borrow();
         tbl.find_sub(sub).map(|p| tbl.subs[p].head).unwrap_or(-1)
@@ -413,8 +405,7 @@ pub extern "C" fn sift_touched_sub_first(sub: u32) -> i32 {
 ///
 /// # Safety
 /// `loc` and `n_out` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_touched_sub_of(
+pub unsafe fn sift_touched_sub_of(
     loc: *const RelFileLocator,
     part_id: u64,
     sub: u32,
@@ -451,8 +442,7 @@ pub type RetagCb = unsafe extern "C" fn(t: *const CSiftTouched, parent: u32);
 ///
 /// # Safety
 /// `retag` must not longjmp across Rust frames.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_touched_promote(sub: u32, parent: u32, retag: Option<RetagCb>) {
+pub unsafe fn sift_touched_promote(sub: u32, parent: u32, retag: Option<RetagCb>) {
     let entries = TOUCHED.with(|cell| cell.borrow_mut().promote_sub(sub, parent));
     if let Some(cb) = retag {
         for rec in entries {
@@ -464,13 +454,11 @@ pub unsafe extern "C" fn sift_touched_promote(sub: u32, parent: u32, retag: Opti
 }
 
 /// Closes an empty subtransaction list on subxact abort.
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_touched_sub_close(sub: u32) {
+pub fn sift_touched_sub_close(sub: u32) {
     TOUCHED.with(|cell| cell.borrow_mut().sub_close(sub));
 }
 
 /// Clears all touched-row state at transaction end.
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_touched_reset() {
+pub fn sift_touched_reset() {
     TOUCHED.with(|cell| cell.borrow_mut().reset());
 }

@@ -254,7 +254,6 @@ pub unsafe fn sift_rs_group_dist_emit_mask(
 ///
 /// # Safety
 /// `key` must have at least 20 readable bytes.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn group_dist_key_hash(key: *const u8) -> u64 {
     // SAFETY: `key` begins with the packed `(plen, nulls, hash)` header.
     unsafe { ptr::read_unaligned(key.cast::<DistKeyHdr>()).hash }
@@ -514,8 +513,7 @@ unsafe fn dict_slot(
 ///
 /// # Safety
 /// `g` must point to a valid `SiftAggGroup`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn group_dist_dict_only(g: *const CSiftAggGroup) -> bool {
+pub unsafe fn group_dist_dict_only(g: *const CSiftAggGroup) -> bool {
     // SAFETY: inspects `nsets`, `set[0].nk`, `nfilters`, and `spec->agg`.
     unsafe {
         let g = &*g;
@@ -538,8 +536,7 @@ pub unsafe extern "C" fn group_dist_dict_only(g: *const CSiftAggGroup) -> bool {
 ///
 /// # Safety
 /// `src` must point to a valid `SiftDictSrc`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn group_dist_dict_fits(src: *const CSiftDictSrc) -> bool {
+pub unsafe fn group_dist_dict_fits(src: *const CSiftDictSrc) -> bool {
     // SAFETY: `src` is valid.
     unsafe { sift_dictseen_fits(src.cast()) }
 }
@@ -616,8 +613,7 @@ pub unsafe fn sift_rs_group_dist_dict_drain(
 ///
 /// # Safety
 /// `g` must point to a valid `SiftAggGroup`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn group_dist_dict_load(g: *const CSiftAggGroup) -> u64 {
+pub unsafe fn group_dist_dict_load(g: *const CSiftAggGroup) -> u64 {
     // SAFETY: sums `sift_dictseen_count` over all sets and distinct slots.
     unsafe {
         let g = &*g;

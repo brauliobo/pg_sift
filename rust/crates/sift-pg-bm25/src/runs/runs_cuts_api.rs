@@ -213,8 +213,7 @@ pub unsafe extern "C" fn sift_runs_cuts(
 
 /// # Safety
 /// Caller must pass valid C-ABI pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_runs_write_docs(
+pub unsafe fn sift_runs_write_docs(
     runs: *mut *mut CSiftRun,
     nruns: c_int,
     budget: usize,
@@ -250,8 +249,7 @@ pub unsafe extern "C" fn sift_runs_write_docs(
 
 /// # Safety
 /// Caller must pass valid C-ABI pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_runs_write_range(
+pub unsafe fn sift_runs_write_range(
     runs: *mut *mut CSiftRun,
     nruns: c_int,
     budget: usize,

@@ -524,8 +524,7 @@ pub unsafe extern "C" fn sift_post_open(
 ///
 /// # Safety
 /// `sr`, `info`, and `mcxt` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_post_open_uncached(
+pub unsafe fn sift_post_open_uncached(
     sr: *mut CSiftStreamReader,
     info: *const SiftTermInfo,
     mcxt: *mut c_void,
@@ -538,8 +537,7 @@ pub unsafe extern "C" fn sift_post_open_uncached(
 ///
 /// # Safety
 /// `info`, `blob`, and `mcxt` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_post_open_blob(
+pub unsafe fn sift_post_open_blob(
     info: *const SiftTermInfo,
     blob: *const u8,
     mcxt: *mut c_void,
@@ -578,11 +576,7 @@ pub(super) unsafe fn cursor_from_cur(cur: *mut SiftCur) -> *mut CSiftPostingCurs
 ///
 /// # Safety
 /// `c` must be valid and streaming.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_post_window_bound(
-    c: *mut CSiftPostingCursor,
-    i: u32,
-) -> *const CGroupBounds {
+pub unsafe fn sift_post_window_bound(c: *mut CSiftPostingCursor, i: u32) -> *const CGroupBounds {
     let mut out: *const CGroupBounds = ptr::null();
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: delegates to Rust stream driver.
@@ -862,12 +856,7 @@ pub(crate) unsafe extern "C" fn sift_post_max_bound(c: *const CSiftPostingCursor
 ///
 /// # Safety
 /// `c`, `ng`, and `nrows` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_post_group_stats(
-    c: *const CSiftPostingCursor,
-    ng: *mut u32,
-    nrows: *mut u32,
-) {
+pub unsafe fn sift_post_group_stats(c: *const CSiftPostingCursor, ng: *mut u32, nrows: *mut u32) {
     // SAFETY: `c`, `ng`, and `nrows` are valid.
     unsafe {
         *ng = (*c).ng;

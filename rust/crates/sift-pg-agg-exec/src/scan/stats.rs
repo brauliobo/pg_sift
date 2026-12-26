@@ -125,8 +125,7 @@ pub struct CSiftAggParSummary {
 ///
 /// # Safety
 /// `s` must point to a valid `SiftAggScanStats` and `ex` to a writable `SiftAggExplainStats`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_explain_scan_stats(
+pub unsafe fn sift_agg_explain_scan_stats(
     s: *const CSiftAggScanStats,
     ex: *mut CSiftAggExplainStats,
 ) {
@@ -184,8 +183,7 @@ pub unsafe extern "C" fn sift_agg_explain_scan_stats(
 ///
 /// # Safety
 /// `st`, `c`, and `s` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_par_fold_stats(
+pub unsafe fn sift_agg_par_fold_stats(
     st: *mut CSiftAggParWorkerStats,
     c: *const CSiftAggScanStats,
     s: *const CSiftAggScanStats,

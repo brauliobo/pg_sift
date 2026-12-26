@@ -433,8 +433,7 @@ pub unsafe fn two_arm_read_inner(
 ///
 /// # Safety
 /// `group` and `ispec` must be valid writable pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_two_arm_read(
+pub unsafe fn sift_two_arm_read(
     arm_path: *const c_void,
     has_row_id: bool,
     group: *mut *const c_void,

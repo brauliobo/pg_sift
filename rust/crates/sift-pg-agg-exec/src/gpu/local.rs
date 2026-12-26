@@ -158,8 +158,7 @@ fn copy_err_to_static(err: &[c_char; 200]) -> *const c_char {
 ///
 /// # Safety
 /// `why` must be a valid writable pointer when `NULL` is returned.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_gpu_local_open(why: *mut *const c_char) -> *mut SiftVk {
+pub unsafe fn sift_gpu_local_open(why: *mut *const c_char) -> *mut SiftVk {
     // SAFETY: PostgreSQL GUC globals are readable on the backend thread.
     let (wm, mode, dev_name, cache_mb) =
         unsafe { (work_mem, sift_gpu_mode, sift_gpu_device, sift_gpu_cache_mb) };

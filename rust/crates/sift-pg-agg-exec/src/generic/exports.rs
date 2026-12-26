@@ -258,8 +258,7 @@ unsafe fn call_gen(entry: u32, a: [u64; 6], i0: i64, i1: i64) -> [u64; 4] {
 
 // ---- ag planner (entries 60..64) ----
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_spec_has_gen(spec: *const c_void) -> bool {
+pub unsafe fn sift_agg_spec_has_gen(spec: *const c_void) -> bool {
     // SAFETY: forwards to guarded Rust dispatcher.
     unsafe { call_gen(60, [p2u(spec), 0, 0, 0, 0, 0], 0, 0)[0] != 0 }
 }
@@ -270,7 +269,6 @@ pub unsafe extern "C" fn sift_agg_vec_of_gen(spec: *const c_void, v: c_int) -> b
     unsafe { call_gen(61, [p2u(spec), 0, 0, 0, 0, 0], i64::from(v), 0)[0] != 0 }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_gen_fits(spec: *const c_void, groups: f64) -> bool {
     // SAFETY: forwards to guarded Rust dispatcher.
     unsafe {
@@ -287,7 +285,6 @@ pub unsafe extern "C" fn sift_agg_gen_fits(spec: *const c_void, groups: f64) -> 
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_gen_compile(
     p: *mut c_void,
     a: *mut c_void,
@@ -297,29 +294,19 @@ pub unsafe extern "C" fn sift_agg_gen_compile(
     unsafe { call_gen(63, [p2u(p), p2u(a), p2u(out), 0, 0, 0], 0, 0)[0] as usize as *mut c_void }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_gen_serial_why(
-    root: *mut c_void,
-    a: *const c_void,
-) -> *const c_char {
+pub unsafe fn sift_agg_gen_serial_why(root: *mut c_void, a: *const c_void) -> *const c_char {
     // SAFETY: forwards to guarded Rust dispatcher.
     unsafe { call_gen(64, [p2u(root), p2u(a), 0, 0, 0, 0], 0, 0)[0] as usize as *const c_char }
 }
 
 // ---- ag executor & sort (entries 65..85) ----
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn agg_gen_new(
-    spec: *const c_void,
-    cx: *mut c_void,
-    limit: u64,
-) -> *mut c_void {
+pub unsafe fn agg_gen_new(spec: *const c_void, cx: *mut c_void, limit: u64) -> *mut c_void {
     // SAFETY: forwards to guarded Rust dispatcher.
     unsafe { call_gen(65, [p2u(spec), p2u(cx), limit, 0, 0, 0], 0, 0)[0] as usize as *mut c_void }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn agg_gen_free(ag: *mut c_void) {
+pub unsafe fn agg_gen_free(ag: *mut c_void) {
     // SAFETY: forwards to guarded Rust dispatcher.
     let _ = unsafe { call_gen(66, [p2u(ag), 0, 0, 0, 0, 0], 0, 0) };
 }
@@ -343,13 +330,7 @@ pub unsafe extern "C" fn agg_gen_fold(
     };
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn agg_gen_combine(
-    ag: *mut c_void,
-    j: c_int,
-    d: *mut c_void,
-    s: *const c_void,
-) {
+pub unsafe fn agg_gen_combine(ag: *mut c_void, j: c_int, d: *mut c_void, s: *const c_void) {
     // SAFETY: forwards to guarded Rust dispatcher.
     let _ = unsafe { call_gen(68, [p2u(ag), p2u(d), p2u(s), 0, 0, 0], i64::from(j), 0) };
 }
@@ -368,14 +349,12 @@ pub unsafe extern "C" fn agg_gen_datum(
     out[0] as usize
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn agg_gen_finish(ag: *mut c_void, g: *mut c_void) {
+pub unsafe fn agg_gen_finish(ag: *mut c_void, g: *mut c_void) {
     // SAFETY: forwards to guarded Rust dispatcher.
     let _ = unsafe { call_gen(70, [p2u(ag), p2u(g), 0, 0, 0, 0], 0, 0) };
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn agg_gen_state_stream(
+pub unsafe fn agg_gen_state_stream(
     ag: *mut c_void,
     j: c_int,
     acc: *const c_void,
@@ -394,19 +373,12 @@ pub unsafe extern "C" fn agg_gen_state_stream(
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn agg_gen_state_put(
-    ag: *mut c_void,
-    j: c_int,
-    acc: *const c_void,
-    buf: *mut c_void,
-) {
+pub unsafe fn agg_gen_state_put(ag: *mut c_void, j: c_int, acc: *const c_void, buf: *mut c_void) {
     // SAFETY: forwards to guarded Rust dispatcher.
     let _ = unsafe { call_gen(72, [p2u(ag), p2u(acc), p2u(buf), 0, 0, 0], i64::from(j), 0) };
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn agg_gen_state_take(
+pub unsafe fn agg_gen_state_take(
     ag: *mut c_void,
     j: c_int,
     dst: *mut c_void,
@@ -424,32 +396,27 @@ pub unsafe extern "C" fn agg_gen_state_take(
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn agg_gen_hold(ag: *mut c_void) {
+pub unsafe fn agg_gen_hold(ag: *mut c_void) {
     // SAFETY: forwards to guarded Rust dispatcher.
     let _ = unsafe { call_gen(74, [p2u(ag), 0, 0, 0, 0, 0], 0, 0) };
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn agg_gen_release(ag: *mut c_void) {
+pub unsafe fn agg_gen_release(ag: *mut c_void) {
     // SAFETY: forwards to guarded Rust dispatcher.
     let _ = unsafe { call_gen(75, [p2u(ag), 0, 0, 0, 0, 0], 0, 0) };
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn agg_gen_restart(ag: *mut c_void) {
+pub unsafe fn agg_gen_restart(ag: *mut c_void) {
     // SAFETY: forwards to guarded Rust dispatcher.
     let _ = unsafe { call_gen(76, [p2u(ag), 0, 0, 0, 0, 0], 0, 0) };
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn agg_gen_unbound(ag: *mut c_void) {
+pub unsafe fn agg_gen_unbound(ag: *mut c_void) {
     // SAFETY: forwards to guarded Rust dispatcher.
     let _ = unsafe { call_gen(77, [p2u(ag), 0, 0, 0, 0, 0], 0, 0) };
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn agg_gen_bytes(ag: *const c_void) -> u64 {
+pub unsafe fn agg_gen_bytes(ag: *const c_void) -> u64 {
     // SAFETY: forwards to guarded Rust dispatcher.
     unsafe { call_gen(78, [p2u(ag), 0, 0, 0, 0, 0], 0, 0)[0] }
 }

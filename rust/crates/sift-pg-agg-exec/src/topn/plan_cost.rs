@@ -290,8 +290,7 @@ unsafe fn topn_spec_pack(s: *const CSiftAggTopNSpec) -> Result<*mut c_void, Sift
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_topn_spec_unpack(l: *const c_void) -> *mut CSiftAggTopNSpec {
+pub unsafe fn sift_agg_topn_spec_unpack(l: *const c_void) -> *mut CSiftAggTopNSpec {
     // SAFETY: runs inside `pwt_pg_entry`.
     unsafe {
         pwt_pg_entry(|| {

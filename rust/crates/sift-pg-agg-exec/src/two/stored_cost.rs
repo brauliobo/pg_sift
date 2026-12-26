@@ -117,8 +117,7 @@ unsafe fn input_avg_width(
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_two_gen_fits(t: *const CTwoPlan, cells: f64, groups: f64) -> bool {
+pub unsafe fn sift_two_gen_fits(t: *const CTwoPlan, cells: f64, groups: f64) -> bool {
     // SAFETY: runs inside `pwt_pg_entry`.
     unsafe {
         pwt_pg_entry(|| {
@@ -314,11 +313,7 @@ unsafe fn dead_lookup_probe_cost(
     Ok(best)
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_two_cohort_worth_stored(
-    t: *const CTwoPlan,
-    stored_arms: *const c_void,
-) -> bool {
+pub unsafe fn sift_two_cohort_worth_stored(t: *const CTwoPlan, stored_arms: *const c_void) -> bool {
     // SAFETY: runs inside `pwt_pg_entry`.
     unsafe {
         pwt_pg_entry(|| {

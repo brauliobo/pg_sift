@@ -268,20 +268,6 @@ pub unsafe fn pinrun_new_inner(
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_pinrun_new(
-    d: *const CSiftAggPinDesc,
-    spec: *const CSiftAggSpec,
-    st: *mut CSiftAggScanStats,
-    idx: *mut c_void,
-    snap: *mut c_void,
-    ok: *const c_void,
-    parg: *mut c_void,
-) -> *mut CSiftAggPinRun {
-    // SAFETY: runs inside `pwt_pg_entry`.
-    unsafe { pwt_pg_entry(|| pinrun_new_inner(d, spec, st, idx, snap, ok, parg)) }
-}
-
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_pinrun_window(r: *mut CSiftAggPinRun) -> *mut c_void {
     // SAFETY: `r` is valid.
     unsafe { (*r).win }
@@ -476,8 +462,7 @@ pub unsafe extern "C" fn sift_agg_pinrun_end(r: *mut CSiftAggPinRun) {
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_pin_fold_row(
+pub unsafe fn sift_agg_pin_fold_row(
     g: *mut CSiftAggGroup,
     spec: *const CSiftAggSpec,
     row: *const CSiftParGroupRow,
@@ -515,8 +500,7 @@ pub unsafe extern "C" fn sift_agg_pin_fold_row(
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_pin_fold_words(
+pub unsafe fn sift_agg_pin_fold_words(
     g: *mut CSiftAggGroup,
     spec: *const CSiftAggSpec,
     sh: *const CSiftParWordShape,
@@ -568,8 +552,7 @@ pub unsafe extern "C" fn sift_agg_pin_begin(
 
 /* ---- 5. par_quals_of & par_quals_apply ---- */
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn par_quals_of(
+pub unsafe fn par_quals_of(
     sp: *const CSiftAggSpec,
     first: *const c_int,
     sh: *mut CParShape,
@@ -730,8 +713,7 @@ unsafe fn par_str_at(cv: &CColView, r: usize) -> CSiftStrRef {
 }
 
 /// Pure worker-thread safe qual evaluator (NO PG calls).
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn par_quals_apply(
+pub unsafe fn par_quals_apply(
     sh: *const CParShape,
     ld: *mut CParLoad,
     sc: *mut CSiftArena,

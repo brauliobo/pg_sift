@@ -379,8 +379,7 @@ unsafe fn sstr_put_ref(t: &mut CSiftCompact, p: *const c_char, len: u32) -> bool
 ///
 /// # Safety
 /// `c` and `p` (when non-null and `len > 0`) must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sstr_put(c: *mut CSiftCompact, p: *const c_char, len: u32) -> bool {
+pub unsafe fn sstr_put(c: *mut CSiftCompact, p: *const c_char, len: u32) -> bool {
     // SAFETY: `c` is valid; delegates via exclusive `&mut CSiftCompact` without aliasing `c`.
     unsafe { sstr_put_ref(&mut *c, p, len) }
 }

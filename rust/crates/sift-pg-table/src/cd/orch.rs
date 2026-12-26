@@ -37,8 +37,7 @@ unsafe extern "C" fn chain_out_page_cb(ctx: *mut c_void, p: *mut CSiftColDeltaBa
 ///
 /// # Safety
 /// `r`, `e`, and `a` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_delta_chain_out_begin(
+pub unsafe fn sift_col_delta_chain_out_begin(
     r: *mut c_void,
     e: *const c_void,
     a: *mut CSiftColDeltaAnchor,
@@ -56,8 +55,7 @@ pub unsafe extern "C" fn sift_col_delta_chain_out_begin(
 ///
 /// # Safety
 /// Pointers must match `sift_col_delta_chain_out_feed` C signature.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_delta_chain_out_feed(
+pub unsafe fn sift_col_delta_chain_out_feed(
     o: *mut c_void,
     p: *const CSiftColDeltaCompactPlan,
     s: *const CSiftColDeltaPageSource,
@@ -76,8 +74,7 @@ pub unsafe extern "C" fn sift_col_delta_chain_out_feed(
 ///
 /// # Safety
 /// `o` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_delta_chain_out_seal(o: *mut c_void) {
+pub unsafe fn sift_col_delta_chain_out_seal(o: *mut c_void) {
     // SAFETY: takes carry pointer and seals carry.
     unsafe {
         let carry = sift_pg_cd_chain_out_take_carry(o).cast::<SiftColDeltaCarryRs>();
@@ -91,8 +88,7 @@ pub unsafe extern "C" fn sift_col_delta_chain_out_seal(o: *mut c_void) {
 ///
 /// # Safety
 /// `o` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_delta_chain_out_free(o: *mut c_void) {
+pub unsafe fn sift_col_delta_chain_out_free(o: *mut c_void) {
     // SAFETY: frees unsealed carry if present and frees `o`.
     unsafe {
         let carry = sift_pg_cd_chain_out_take_carry(o).cast::<SiftColDeltaCarryRs>();
@@ -107,8 +103,7 @@ pub unsafe extern "C" fn sift_col_delta_chain_out_free(o: *mut c_void) {
 ///
 /// # Safety
 /// `o` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_delta_chain_out_disk(o: *mut c_void) -> *mut c_void {
+pub unsafe fn sift_col_delta_chain_out_disk(o: *mut c_void) -> *mut c_void {
     // SAFETY: returns `&o->d`.
     unsafe { sift_pg_cd_chain_out_disk_ptr(o) }
 }
@@ -117,8 +112,7 @@ pub unsafe extern "C" fn sift_col_delta_chain_out_disk(o: *mut c_void) -> *mut c
 ///
 /// # Safety
 /// `d` may be null or a valid `SiftColDeltaDiskChain *`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_delta_disk_abort(d: *mut c_void) {
+pub unsafe fn sift_col_delta_disk_abort(d: *mut c_void) {
     if !d.is_null() {
         // SAFETY: releases uncommitted allocated blocks quietly and frees tracked arrays.
         unsafe { sift_pg_cd_disk_release_and_free(d, true) };
@@ -129,8 +123,7 @@ pub unsafe extern "C" fn sift_col_delta_disk_abort(d: *mut c_void) {
 ///
 /// # Safety
 /// `d` may be null or a valid `SiftColDeltaDiskChain *`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_delta_disk_finish(d: *mut c_void) {
+pub unsafe fn sift_col_delta_disk_finish(d: *mut c_void) {
     if !d.is_null() {
         // SAFETY: releases replaced blocks quietly and frees tracked arrays.
         unsafe { sift_pg_cd_disk_release_and_free(d, false) };
@@ -141,8 +134,7 @@ pub unsafe extern "C" fn sift_col_delta_disk_finish(d: *mut c_void) {
 ///
 /// # Safety
 /// `r` and `l` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_delta_latest_of(
+pub unsafe fn sift_col_delta_latest_of(
     r: *mut c_void,
     l: *const c_void,
     t: u64,

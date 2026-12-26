@@ -43,8 +43,7 @@ unsafe fn read_hdr(rec: *const u8) -> SiftColDeltaEntryHdr {
 ///
 /// # Safety
 /// All pointers must be valid per caller contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_cdf_stage_by_part_blocks(
+pub unsafe fn sift_rs_cdf_stage_by_part_blocks(
     cd: *mut CSiftColDeltaStage,
     pressure: bool,
     serializable: bool,
@@ -109,8 +108,7 @@ pub unsafe extern "C" fn sift_rs_cdf_stage_by_part_blocks(
 ///
 /// # Safety
 /// `cd` and `ord` must be valid for `lo..hi`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_cdf_run_fast_check(
+pub unsafe fn sift_rs_cdf_run_fast_check(
     cd: *const CSiftColDeltaStage,
     ord: *const c_int,
     lo: c_int,
@@ -138,8 +136,7 @@ pub unsafe extern "C" fn sift_rs_cdf_run_fast_check(
 ///
 /// # Safety
 /// `cd`, `ord`, and `live_gens` must be valid for their bounds.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_cdf_run_gens_in(
+pub unsafe fn sift_rs_cdf_run_gens_in(
     cd: *const CSiftColDeltaStage,
     ord: *const c_int,
     lo: c_int,
@@ -170,8 +167,7 @@ pub unsafe extern "C" fn sift_rs_cdf_run_gens_in(
 ///
 /// # Safety
 /// `cd`, `ord`, `batch`, and `err` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_cdf_build_batch(
+pub unsafe fn sift_rs_cdf_build_batch(
     cd: *const CSiftColDeltaStage,
     ord: *const c_int,
     lo: c_int,
@@ -217,8 +213,7 @@ pub unsafe extern "C" fn sift_rs_cdf_build_batch(
 ///
 /// # Safety
 /// `cd`, `ord`, and `err` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_cdf_release_run(
+pub unsafe fn sift_rs_cdf_release_run(
     cd: *mut CSiftColDeltaStage,
     ord: *const c_int,
     lo: c_int,
@@ -245,8 +240,7 @@ pub unsafe extern "C" fn sift_rs_cdf_release_run(
 ///
 /// # Safety
 /// `cd`, `ord`, `sp_out`, and `err` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_cdf_split_fallback(
+pub unsafe fn sift_rs_cdf_split_fallback(
     cd: *mut CSiftColDeltaStage,
     ord: *const c_int,
     lo: c_int,
@@ -368,8 +362,7 @@ unsafe fn collect_page_checked(
 /// # Safety
 /// All non-null pointers must be valid per C caller contract.
 #[allow(clippy::too_many_arguments)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_mc_collect_page(
+pub unsafe fn sift_rs_mc_collect_page(
     blk: u32,
     pg: *const c_char,
     mut from: u32,

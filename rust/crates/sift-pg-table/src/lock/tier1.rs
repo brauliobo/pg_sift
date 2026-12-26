@@ -264,27 +264,11 @@ pub unsafe fn tbl_rowlock_acquire_impl(
     }
 }
 
-/// Direct C-ABI entrypoint `sift_tbl_rowlock_acquire`.
-///
-/// # Safety
-/// `rel` must be a valid PG `Relation`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tbl_rowlock_acquire(
-    rel: *mut c_void,
-    tid: u64,
-    part_id: u64,
-    mode: c_int,
-) -> CSiftRowLockResult {
-    // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
-    unsafe { tbl_pg_val(rel, || tbl_rowlock_acquire_impl(rel, tid, part_id, mode)) }
-}
-
 /// Lowers or removes the current transaction's holder mode on `(rel, tid)`.
 ///
 /// # Safety
 /// `rel` must be a valid PG `Relation`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tbl_rowlock_lower(rel: *mut c_void, tid: u64, prev_mode: c_int) {
+pub unsafe fn sift_tbl_rowlock_lower(rel: *mut c_void, tid: u64, prev_mode: c_int) {
     let rows = ROWS_TBL.get();
     if rows.is_null() {
         return;
@@ -419,35 +403,11 @@ pub unsafe fn tbl_rowlock_mark_updated_impl(
     }
 }
 
-/// Direct C-ABI entrypoint `sift_tbl_rowlock_mark_updated`.
-///
-/// # Safety
-/// `rel` must be a valid PG `Relation`.
-#[unsafe(no_mangle)]
-#[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_tbl_rowlock_mark_updated(
-    rel: *mut c_void,
-    old_tid: u64,
-    new_tid: u64,
-    xid: u32,
-    cid: u32,
-    deleted: bool,
-    moved_partition: bool,
-) {
-    // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
-    unsafe {
-        tbl_pg_void(rel, || {
-            tbl_rowlock_mark_updated_impl(rel, old_tid, new_tid, xid, cid, deleted, moved_partition)
-        });
-    }
-}
-
 /// Direct C-ABI entrypoint `sift_tbl_rowlock_mark_col_delta`.
 ///
 /// # Safety
 /// `rel` must be a valid PG `Relation`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tbl_rowlock_mark_col_delta(rel: *mut c_void, tid: u64, cid: u32) {
+pub unsafe fn sift_tbl_rowlock_mark_col_delta(rel: *mut c_void, tid: u64, cid: u32) {
     // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
         tbl_pg_void(rel, || {
@@ -541,12 +501,7 @@ fn set_staged_impl(
 ///
 /// # Safety
 /// `rel` must be a valid PG `Relation`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tbl_rowlock_set_staged(
-    rel: *mut c_void,
-    tid: u64,
-    token: u32,
-) -> bool {
+pub unsafe fn sift_tbl_rowlock_set_staged(rel: *mut c_void, tid: u64, token: u32) -> bool {
     // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
         tbl_pg_val(rel, || {
@@ -560,8 +515,7 @@ pub unsafe extern "C" fn sift_tbl_rowlock_set_staged(
 ///
 /// # Safety
 /// `rel` must be a valid PG `Relation`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tbl_rowlock_set_staged_range(
+pub unsafe fn sift_tbl_rowlock_set_staged_range(
     rel: *mut c_void,
     lo: u64,
     hi: u64,
@@ -585,8 +539,7 @@ pub unsafe extern "C" fn sift_tbl_rowlock_set_staged_range(
 ///
 /// # Safety
 /// `rel` and `si_out` must be valid; `tag_out` may be null.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tbl_rowlock_find_locked(
+pub unsafe fn sift_tbl_rowlock_find_locked(
     rel: *mut c_void,
     tid: u64,
     mode: c_int,
@@ -619,14 +572,12 @@ pub unsafe extern "C" fn sift_tbl_rowlock_find_locked(
 }
 
 /// Returns the mapped `SiftRowLockTable *`, or NULL.
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_tbl_rowlock_map() -> *mut c_void {
+pub fn sift_tbl_rowlock_map() -> *mut c_void {
     tier1_ready()
 }
 
 /// Unlocks stripe `si` and frees emptied chunks.
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_tbl_rowlock_unlock(si: c_int) {
+pub fn sift_tbl_rowlock_unlock(si: c_int) {
     let rows = ROWS_TBL.get();
     if !rows.is_null() {
         stripe_unlock(rows, si);
@@ -637,13 +588,7 @@ pub extern "C" fn sift_tbl_rowlock_unlock(si: c_int) {
 ///
 /// # Safety
 /// `e` and `tag` must be valid under exclusive lock on stripe `si`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tbl_rowlock_drop_idle(
-    si: c_int,
-    e: *mut RowLockEntry,
-    tag: *mut u8,
-    xid: u32,
-) {
+pub unsafe fn sift_tbl_rowlock_drop_idle(si: c_int, e: *mut RowLockEntry, tag: *mut u8, xid: u32) {
     let rows = ROWS_TBL.get();
     if rows.is_null() || e.is_null() {
         return;
@@ -665,8 +610,7 @@ pub unsafe extern "C" fn sift_tbl_rowlock_drop_idle(
 ///
 /// # Safety
 /// `rel` must be a valid PG `Relation`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tbl_rowlock_clear_lockers(rel: *mut c_void) {
+pub unsafe fn sift_tbl_rowlock_clear_lockers(rel: *mut c_void) {
     // SAFETY: reads relation locator and sweeps all stripes.
     let mut loc = unsafe { sift_r3_t1_rel_loc(rel) };
     // SAFETY: sweeps all stripes.
@@ -677,8 +621,7 @@ pub unsafe extern "C" fn sift_tbl_rowlock_clear_lockers(rel: *mut c_void) {
 ///
 /// # Safety
 /// `rel` must be a valid PG `Relation`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tbl_rowlock_is_escalated(rel: *mut c_void) -> bool {
+pub unsafe fn sift_tbl_rowlock_is_escalated(rel: *mut c_void) -> bool {
     // SAFETY: reads relation locator and queries escalation state.
     let loc = unsafe { sift_r3_t1_rel_loc(rel) };
     // SAFETY: checks escalation table.
@@ -689,7 +632,6 @@ pub unsafe extern "C" fn sift_tbl_rowlock_is_escalated(rel: *mut c_void) -> bool
 ///
 /// # Safety
 /// `loc` must be a valid `RelFileLocator *`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_rowlock_drop_rel(loc: *const RelFileLocator) {
     if tier1_if_exists().is_null() {
         return;
@@ -702,7 +644,6 @@ pub unsafe extern "C" fn sift_tbl_rowlock_drop_rel(loc: *const RelFileLocator) {
 }
 
 /// Drops all row-lock and escalation entries for database `db`.
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_tbl_rowlock_drop_db(mut db: u32) {
     if tier1_if_exists().is_null() {
         return;
@@ -718,8 +659,7 @@ pub extern "C" fn sift_tbl_rowlock_drop_db(mut db: u32) {
 ///
 /// # Safety
 /// `k` must be a valid `RowLockKey *`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tbl_rowlock_clear_overflow(k: *const RowLockKey, mx: u32) {
+pub unsafe fn sift_tbl_rowlock_clear_overflow(k: *const RowLockKey, mx: u32) {
     let rows = ROWS_TBL.get();
     if rows.is_null() || k.is_null() {
         return;
@@ -744,8 +684,7 @@ pub unsafe extern "C" fn sift_tbl_rowlock_clear_overflow(k: *const RowLockKey, m
 ///
 /// # Safety
 /// `rel` must be a valid PG `Relation`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rowlock_release_new(rel: *mut c_void, tid: u64, part_id: u64) {
+pub unsafe fn sift_rowlock_release_new(rel: *mut c_void, tid: u64, part_id: u64) {
     let rows = ROWS_TBL.get();
     // SAFETY: reads relation locator and current xid/subxid.
     let loc = unsafe { sift_r3_t1_rel_loc(rel) };
@@ -772,7 +711,6 @@ pub unsafe extern "C" fn sift_rowlock_release_new(rel: *mut c_void, tid: u64, pa
 ///
 /// # Safety
 /// `loc` must be a valid `RelFileLocator *`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rowlock_release_tier1(
     loc: *const RelFileLocator,
     part_id: u64,

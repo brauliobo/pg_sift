@@ -75,8 +75,7 @@ pub fn cached_wait_event(slot: &AtomicU32, name: &CStr) -> Result<u32, SiftError
     Ok(created)
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_par_coord_size_custom(mc: u32) -> usize {
+pub fn sift_par_coord_size_custom(mc: u32) -> usize {
     sift_rs_par_coord_size_custom(
         size_of::<CSiftParCoord>(),
         sift_morsel_size(1),
@@ -85,8 +84,7 @@ pub extern "C" fn sift_par_coord_size_custom(mc: u32) -> usize {
     )
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_par_coord_size(mc: u32, nw: c_int) -> usize {
+pub fn sift_par_coord_size(mc: u32, nw: c_int) -> usize {
     sift_rs_par_coord_size(
         size_of::<CSiftParCoord>(),
         sift_morsel_size(1),
@@ -96,8 +94,7 @@ pub extern "C" fn sift_par_coord_size(mc: u32, nw: c_int) -> usize {
     )
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_par_budget_chunks() -> u32 {
+pub fn sift_par_budget_chunks() -> u32 {
     // SAFETY: `get_hash_memory_limit` is pure GUC arithmetic.
     let lim = unsafe { get_hash_memory_limit() } as u64;
     sift_rs_par_budget_chunks(lim)
@@ -238,8 +235,7 @@ pub unsafe extern "C" fn sift_par_coord_reset(c: *mut CSiftParCoord) {
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_par_coord_parts_spilled(c: *mut CSiftParCoord) -> u32 {
+pub unsafe fn sift_par_coord_parts_spilled(c: *mut CSiftParCoord) -> u32 {
     // SAFETY: `c` is a valid `CSiftParCoord`.
     unsafe {
         let mut n = 0u32;
@@ -252,13 +248,11 @@ pub unsafe extern "C" fn sift_par_coord_parts_spilled(c: *mut CSiftParCoord) -> 
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_par_coord_spilled(c: *mut CSiftParCoord) -> bool {
+pub unsafe fn sift_par_coord_spilled(c: *mut CSiftParCoord) -> bool {
     // SAFETY: delegates to `sift_par_coord_parts_spilled`.
     unsafe { sift_par_coord_parts_spilled(c) > 0 }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_par_worker_attach_custom(c: *mut CSiftParCoord, seg: *mut c_void) {
     // SAFETY: runs inside `pwt_pg_entry`.
     unsafe {
@@ -317,12 +311,7 @@ pub unsafe extern "C" fn sift_par_leader_queues(
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_par_next_morsel(
-    c: *mut CSiftParCoord,
-    first: *mut u32,
-    n: *mut u32,
-) -> bool {
+pub unsafe fn sift_par_next_morsel(c: *mut CSiftParCoord, first: *mut u32, n: *mut u32) -> bool {
     // SAFETY: `c`, `first`, and `n` are valid.
     unsafe {
         let mut m = CSiftMorsel::default();
@@ -336,8 +325,7 @@ pub unsafe extern "C" fn sift_par_next_morsel(
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_radix_join(c: *mut CSiftParCoord) -> c_int {
+pub unsafe fn sift_radix_join(c: *mut CSiftParCoord) -> c_int {
     // SAFETY: runs inside `pwt_pg_entry`.
     unsafe {
         pwt_pg_entry(|| {
@@ -347,8 +335,7 @@ pub unsafe extern "C" fn sift_radix_join(c: *mut CSiftParCoord) -> c_int {
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_radix_scan_done(c: *mut CSiftParCoord) {
+pub unsafe fn sift_radix_scan_done(c: *mut CSiftParCoord) {
     // SAFETY: runs inside `pwt_pg_entry`.
     unsafe {
         pwt_pg_entry(|| {
@@ -361,8 +348,7 @@ pub unsafe extern "C" fn sift_radix_scan_done(c: *mut CSiftParCoord) {
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_radix_leave(c: *mut CSiftParCoord) {
+pub unsafe fn sift_radix_leave(c: *mut CSiftParCoord) {
     // SAFETY: runs inside `pwt_pg_entry`.
     unsafe {
         pwt_pg_entry(|| {
@@ -374,8 +360,7 @@ pub unsafe extern "C" fn sift_radix_leave(c: *mut CSiftParCoord) {
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_par_next_part(c: *mut CSiftParCoord, part: *mut u32) -> bool {
+pub unsafe fn sift_par_next_part(c: *mut CSiftParCoord, part: *mut u32) -> bool {
     // SAFETY: `c` and `part` are valid.
     unsafe {
         let p = (*c).next_part.fetch_add(1, Ordering::AcqRel);

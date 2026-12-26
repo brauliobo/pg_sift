@@ -14,8 +14,7 @@ const SIFT_AGG_GSINK_STR: u64 = 32;
 ///
 /// # Safety
 /// `gs` must be a valid `CSiftParGroupSpec *`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_gsink_record_bytes(gs: *const CSiftParGroupSpec) -> u64 {
+pub unsafe fn sift_agg_gsink_record_bytes(gs: *const CSiftParGroupSpec) -> u64 {
     // SAFETY: `gs` is valid.
     let s = unsafe { &*gs };
     8 * ((s.nk as u64) + (s.nsum as u64) + 1) + u64::from(s.strs.count_ones()) * SIFT_AGG_GSINK_STR

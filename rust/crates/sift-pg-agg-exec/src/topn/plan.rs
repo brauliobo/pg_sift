@@ -47,7 +47,6 @@ unsafe fn sort_key_text(root: *mut c_void, e: *mut c_void) -> Result<String, Sif
     Ok(cstr_from_ptr(p).to_owned())
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_topn_desc(root: *mut c_void, nkeys: c_int) -> *mut c_void {
     // SAFETY: runs inside `pwt_pg_entry`.
     unsafe {
@@ -111,7 +110,6 @@ pub unsafe extern "C" fn sift_agg_topn_bound(limit: *const c_void, offset: *cons
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_topn_explain(
     es: *mut c_void,
     keys: *const c_void,
@@ -153,8 +151,7 @@ pub unsafe extern "C" fn sift_agg_topn_explain(
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_topn_tournament_keys_ok(spec: *const CSiftAggTopNSpec) -> bool {
+pub unsafe fn sift_agg_topn_tournament_keys_ok(spec: *const CSiftAggTopNSpec) -> bool {
     // SAFETY: `spec` is valid.
     unsafe {
         if (*spec).is_table {
@@ -204,8 +201,7 @@ unsafe fn count_ok(n: *const c_void) -> Result<bool, SiftError> {
     Ok(pt == INT8OID || pt == INT4OID || pt == INT2OID)
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_topn_count_value(
+pub unsafe fn sift_agg_topn_count_value(
     params: *mut c_void,
     n: *const c_void,
     out: *mut i64,
@@ -610,8 +606,7 @@ pub unsafe fn compile_quals(p: &mut TopNPlan) -> Result<bool, SiftError> {
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_topn_leading_key_ordered(spec: *const CSiftAggTopNSpec) -> bool {
+pub unsafe fn sift_agg_topn_leading_key_ordered(spec: *const CSiftAggTopNSpec) -> bool {
     // SAFETY: runs inside `pwt_pg_entry`.
     unsafe {
         pwt_pg_entry(|| {

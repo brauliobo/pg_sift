@@ -713,8 +713,7 @@ pub unsafe fn sift_rs_window_create(
 ///
 /// # Safety
 /// `w_ptr` must point to a live `CSiftWindowExec`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_window_free(w_ptr: *mut CSiftWindowExec) {
+pub unsafe fn sift_window_free(w_ptr: *mut CSiftWindowExec) {
     // SAFETY: frees all PG allocations owned by `w_ptr`.
     unsafe {
         let w = &mut *w_ptr;

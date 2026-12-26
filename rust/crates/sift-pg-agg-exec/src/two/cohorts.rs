@@ -173,8 +173,7 @@ unsafe fn arm_star_close_inner(ist: *mut c_void) -> Result<(), SiftError> {
 ///
 /// # Safety
 /// `ist` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_two_arm_star_close(ist: *mut c_void) {
+pub unsafe fn sift_two_arm_star_close(ist: *mut c_void) {
     // SAFETY: runs under `pg_rs_call`.
     pg_run_void(|| unsafe { arm_star_close_inner(ist) });
 }
@@ -848,9 +847,8 @@ pub struct CohortFinReq {
 ///
 /// # Safety
 /// All pointers and slice lengths must satisfy `agg/two/exec_int.h`.
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_two_run_preagg_cohorts(
+pub unsafe fn sift_two_run_preagg_cohorts(
     st: *mut c_void,
     estate: *mut c_void,
     order: *const c_int,

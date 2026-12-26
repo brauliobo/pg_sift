@@ -184,7 +184,6 @@ pub unsafe extern "C" fn sift_agg_linear_sum(
 ///
 /// # Safety
 /// `spec` must point to a valid `CSiftAggSpec`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_has_numeric_paths(spec: *const CSiftAggSpec) -> bool {
     // SAFETY: caller guarantees `spec` is valid.
     let Some(sp) = (unsafe { spec.as_ref() }) else {
@@ -206,7 +205,6 @@ pub unsafe extern "C" fn sift_agg_has_numeric_paths(spec: *const CSiftAggSpec) -
 ///
 /// # Safety
 /// `a` must point to a valid `CSiftAggCall`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_path_avg_needs_check(a: *const CSiftAggCall) -> bool {
     // SAFETY: caller guarantees `a` is valid.
     let Some(call) = (unsafe { a.as_ref() }) else {
@@ -219,7 +217,6 @@ pub unsafe extern "C" fn sift_agg_path_avg_needs_check(a: *const CSiftAggCall) -
 ///
 /// # Safety
 /// `spec` must point to a valid `CSiftAggSpec`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_spec_path_avgs(spec: *const CSiftAggSpec) -> c_int {
     // SAFETY: caller guarantees `spec` is valid.
     let Some(sp) = (unsafe { spec.as_ref() }) else {
@@ -396,8 +393,7 @@ unsafe fn key_cubeable(spec: *const CSiftAggSpec, i: c_int, paths: bool, sets: b
 ///
 /// # Safety
 /// `spec` must point to a valid `CSiftAggSpec`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_key_cubeable(spec: *const CSiftAggSpec, i: c_int) -> bool {
+pub unsafe fn sift_agg_key_cubeable(spec: *const CSiftAggSpec, i: c_int) -> bool {
     if spec.is_null() {
         return false;
     }
@@ -442,11 +438,7 @@ unsafe fn spec_cube_aggs(
 ///
 /// # Safety
 /// `spec` must point to a valid `CSiftAggSpec`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_spec_cube_aggs(
-    spec: *const CSiftAggSpec,
-    sketches: bool,
-) -> bool {
+pub unsafe fn sift_agg_spec_cube_aggs(spec: *const CSiftAggSpec, sketches: bool) -> bool {
     // SAFETY: caller guarantees `spec` is valid.
     let Some(sp) = (unsafe { spec.as_ref() }) else {
         return false;
@@ -555,7 +547,6 @@ unsafe fn hash_vec_row(v: &CSiftVec, typid: u32, r: usize) -> u64 {
 ///
 /// # Safety
 /// `ga`, `acc`, and `v` must be valid pointers with `r` in bounds of `v`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_approx_fold_vec_row(
     ga: *mut c_void,
     acc: *mut CAggAcc,

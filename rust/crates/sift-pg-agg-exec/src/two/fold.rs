@@ -213,8 +213,7 @@ fn direct_keeps(inp: &TwoDirectInput, values: *const usize, nulls: *const bool) 
 
 /// # Safety
 /// `inputs` must be valid per the C-ABI contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_two_fold_direct_attno(
+pub unsafe fn sift_two_fold_direct_attno(
     inputs: *const TwoDirectInput,
     input: c_int,
     key: bool,
@@ -233,8 +232,7 @@ pub unsafe extern "C" fn sift_two_fold_direct_attno(
 
 /// # Safety
 /// `inputs`, `values`, `nulls`, `out` must be valid per the C-ABI contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_two_fold_direct_value(
+pub unsafe fn sift_two_fold_direct_value(
     inputs: *const TwoDirectInput,
     input: c_int,
     values: *const usize,
@@ -262,11 +260,7 @@ pub unsafe extern "C" fn sift_two_fold_direct_value(
 
 /// # Safety
 /// `inputs` must be valid per the C-ABI contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_two_fold_direct_spine(
-    inputs: *const TwoDirectInput,
-    input: c_int,
-) -> bool {
+pub unsafe fn sift_two_fold_direct_spine(inputs: *const TwoDirectInput, input: c_int) -> bool {
     // SAFETY: Caller supplies valid inputs array and index.
     unsafe {
         let inp = &*inputs.add(input as usize);
@@ -276,8 +270,7 @@ pub unsafe extern "C" fn sift_two_fold_direct_spine(
 
 /// # Safety
 /// `inputs` must be valid per the C-ABI contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_two_fold_direct_const(
+pub unsafe fn sift_two_fold_direct_const(
     inputs: *const TwoDirectInput,
     input: c_int,
 ) -> *const c_void {
@@ -403,8 +396,7 @@ unsafe fn flush_fold(f: *mut TwoFold, err: *mut SiftErrBuf) -> SiftStatus {
 
 /// # Safety
 /// `f` must be valid per the C-ABI contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_two_fold_empty(f: *const TwoFold) -> bool {
+pub unsafe fn sift_two_fold_empty(f: *const TwoFold) -> bool {
     // SAFETY: f is null or a valid TwoFold.
     unsafe {
         if f.is_null() || (*f).cells != 0 || (*f).n != 0 {
@@ -455,8 +447,7 @@ pub unsafe extern "C" fn sift_two_fold_empty(f: *const TwoFold) -> bool {
 
 /// # Safety
 /// `f` must be valid per the C-ABI contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_two_fold_partials(f: *mut TwoFold, disjoint: u32) {
+pub unsafe fn sift_two_fold_partials(f: *mut TwoFold, disjoint: u32) {
     // SAFETY: f points to an empty TwoFold.
     unsafe {
         let g = (*f).group;
@@ -706,16 +697,14 @@ pub unsafe extern "C" fn sift_two_fold_group(f: *mut TwoFold) -> *mut c_void {
 
 /// # Safety
 /// `f` must be valid per the C-ABI contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_two_fold_cells(f: *const TwoFold) -> u64 {
+pub unsafe fn sift_two_fold_cells(f: *const TwoFold) -> u64 {
     // SAFETY: f points to a valid TwoFold.
     unsafe { (*f).cells }
 }
 
 /// # Safety
 /// `f` must be valid per the C-ABI contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_two_fold_set_stream_parallel_batches(f: *mut TwoFold, batches: u64) {
+pub unsafe fn sift_two_fold_set_stream_parallel_batches(f: *mut TwoFold, batches: u64) {
     // SAFETY: f points to a valid TwoFold.
     unsafe {
         (*f).stream_parallel_batches = batches;
@@ -724,8 +713,7 @@ pub unsafe extern "C" fn sift_two_fold_set_stream_parallel_batches(f: *mut TwoFo
 
 /// # Safety
 /// `f` must be valid per the C-ABI contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_two_fold_stream_parallel_batches(f: *const TwoFold) -> u64 {
+pub unsafe fn sift_two_fold_stream_parallel_batches(f: *const TwoFold) -> u64 {
     // SAFETY: f points to a valid TwoFold.
     unsafe { (*f).stream_parallel_batches }
 }

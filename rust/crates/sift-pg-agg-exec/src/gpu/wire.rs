@@ -304,8 +304,7 @@ unsafe fn wire_emit(stage: *mut u8, p0: u64, p1: u64, pos: &mut u64, src: *const
 ///
 /// # Safety
 /// `wj` and `job` must point to valid `SiftGpuWireJob` / `SiftVkJob`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_gpu_wire_layout(wj: *mut CSiftGpuWireJob, job: *const CSiftVkJob) {
+pub unsafe fn sift_gpu_wire_layout(wj: *mut CSiftGpuWireJob, job: *const CSiftVkJob) {
     // SAFETY: `wj` and `job` point to valid `SiftGpuWireJob` and `SiftVkJob`.
     unsafe {
         let job = &*job;

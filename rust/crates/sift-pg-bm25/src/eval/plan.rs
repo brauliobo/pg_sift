@@ -338,8 +338,7 @@ pub unsafe extern "C" fn sift_state_close(st: *mut CSiftIndexState) {
 
 /// # Safety
 /// `plan` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_plan_stats(plan: *const CSiftPlan) -> *const CSiftPlanStats {
+pub unsafe fn sift_plan_stats(plan: *const CSiftPlan) -> *const CSiftPlanStats {
     // SAFETY: caller provides valid `plan`.
     unsafe { &raw const (*plan).stats }
 }
@@ -357,23 +356,14 @@ pub unsafe extern "C" fn sift_plan_set_filter(
 
 /// # Safety
 /// `plan` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_plan_set_tidbridge(
-    plan: *mut CSiftPlan,
-    bridge: *const CSiftTidBridge,
-) {
+pub unsafe fn sift_plan_set_tidbridge(plan: *mut CSiftPlan, bridge: *const CSiftTidBridge) {
     // SAFETY: caller provides valid `plan`.
     unsafe { (*plan).bridge = bridge };
 }
 
 /// # Safety
 /// `plan` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_plan_set_attrs(
-    plan: *mut CSiftPlan,
-    tests: *const CSiftAttrTest,
-    n: c_int,
-) {
+pub unsafe fn sift_plan_set_attrs(plan: *mut CSiftPlan, tests: *const CSiftAttrTest, n: c_int) {
     // SAFETY: caller provides valid `plan`.
     unsafe {
         (*plan).attrs = tests;

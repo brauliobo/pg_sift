@@ -230,8 +230,7 @@ pub extern "C" fn sift_rs_prefix_bytes(_ctx: *mut c_void) -> usize {
 ///
 /// # Safety
 /// `loc` must point to a valid `CRelFileLocator`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_prefix_drop_file(loc: *const CRelFileLocator) {
+pub unsafe fn sift_prefix_drop_file(loc: *const CRelFileLocator) {
     // SAFETY: `loc` is valid.
     let target = unsafe { *loc };
     let mut cache = match PREFIX_CACHE.lock() {

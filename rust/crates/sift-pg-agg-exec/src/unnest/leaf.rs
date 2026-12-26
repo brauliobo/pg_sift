@@ -143,12 +143,7 @@ const fn interval_is_finite(iv: &CPgInterval) -> bool {
 ///
 /// # Safety
 /// `d` must point to a valid `SiftColDef`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_leaf_holds(
-    typid: u32,
-    typmod: i32,
-    d: *const CSiftColDef,
-) -> bool {
+pub unsafe fn sift_agg_leaf_holds(typid: u32, typmod: i32, d: *const CSiftColDef) -> bool {
     if d.is_null() {
         return false;
     }
@@ -169,8 +164,7 @@ pub unsafe extern "C" fn sift_agg_leaf_holds(
 ///
 /// # Safety
 /// `d` must point to a valid `SiftColDef`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_leaf_oid(d: *const CSiftColDef) -> u32 {
+pub unsafe fn sift_agg_leaf_oid(d: *const CSiftColDef) -> u32 {
     if d.is_null() {
         return 0;
     }
@@ -279,8 +273,7 @@ pub unsafe extern "C" fn sift_agg_unnest_group_of(
 ///
 /// # Safety
 /// `r` must be valid for `att`; `name` must be NUL-terminated.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_unnest_member_leaf(
+pub unsafe fn sift_agg_unnest_member_leaf(
     r: *const CSiftAggLeaves,
     att: c_int,
     group: c_int,
@@ -516,8 +509,7 @@ pub unsafe fn sift_rs_un_each_kind_slot(el: *mut CSiftAggXElem) -> c_int {
 }
 
 /// Direct C-ABI export of `sift_agg_elem_fn_oid` (`src/agg/unnest/jsonb.h`).
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_agg_elem_fn_oid(elem_fn: u32) -> u32 {
+pub fn sift_agg_elem_fn_oid(elem_fn: u32) -> u32 {
     elem_fn_oid(elem_fn)
 }
 
@@ -525,12 +517,7 @@ pub extern "C" fn sift_agg_elem_fn_oid(elem_fn: u32) -> u32 {
 ///
 /// # Safety
 /// `r` must be valid for `att` and `group`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_elems_leaf(
-    r: *const CSiftAggLeaves,
-    att: c_int,
-    group: c_int,
-) -> c_int {
+pub unsafe fn sift_agg_elems_leaf(r: *const CSiftAggLeaves, att: c_int, group: c_int) -> c_int {
     if r.is_null() || att < 0 || group < 0 {
         return -1;
     }
@@ -610,8 +597,7 @@ pub unsafe extern "C" fn sift_agg_image_elems_seed(
 ///
 /// # Safety
 /// `layout` and `values[..layout.n_parents]` must be valid; `valid` may be null.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_unnest_cardinality(
+pub unsafe fn sift_agg_unnest_cardinality(
     layout: *const CSiftArrayLayout,
     valid: *const u64,
     values: *mut i64,
@@ -642,8 +628,7 @@ pub unsafe extern "C" fn sift_agg_unnest_cardinality(
 ///
 /// # Safety
 /// `x` must point to a valid `SiftAggExt`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_late_col(x: *const CSiftAggExt, src: u32, slot: c_int) -> bool {
+pub unsafe fn sift_agg_late_col(x: *const CSiftAggExt, src: u32, slot: c_int) -> bool {
     if x.is_null() || src != SAGG_SRC_ELEM {
         return false;
     }
@@ -655,12 +640,7 @@ pub unsafe extern "C" fn sift_agg_late_col(x: *const CSiftAggExt, src: u32, slot
 ///
 /// # Safety
 /// `x` and `d` must be valid pointers with `k` in bounds.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_late_key(
-    x: *const CSiftAggExt,
-    d: *const CSiftAggXDim,
-    k: c_int,
-) -> bool {
+pub unsafe fn sift_agg_late_key(x: *const CSiftAggExt, d: *const CSiftAggXDim, k: c_int) -> bool {
     if x.is_null() || d.is_null() || k < 0 || (k as usize) >= SIFT_STAR_MAX_KEYS {
         return false;
     }
@@ -673,8 +653,7 @@ pub unsafe extern "C" fn sift_agg_late_key(
 }
 
 /// Direct C-ABI export of `sift_agg_month_unit_stride` (`src/agg/unnest/cells.h`).
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_agg_month_unit_stride(unit: u32) -> i64 {
+pub fn sift_agg_month_unit_stride(unit: u32) -> i64 {
     month_unit_stride(unit)
 }
 
@@ -682,8 +661,7 @@ pub extern "C" fn sift_agg_month_unit_stride(unit: u32) -> i64 {
 ///
 /// # Safety
 /// `iv` must point to a valid `Interval`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_shift_interval_ok(iv: *const CPgInterval) -> bool {
+pub unsafe fn sift_agg_shift_interval_ok(iv: *const CPgInterval) -> bool {
     if iv.is_null() {
         return false;
     }
@@ -785,11 +763,7 @@ pub unsafe fn sift_rs_un_input_of_joins(x: *const CSiftAggExt) -> bool {
 ///
 /// # Safety
 /// `spec` may be null or valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_two_dim_deferred(
-    spec: *const CSiftAggSpec,
-    nsources: c_int,
-) -> c_int {
+pub unsafe fn sift_agg_two_dim_deferred(spec: *const CSiftAggSpec, nsources: c_int) -> c_int {
     if spec.is_null() || nsources != 1 {
         return -1;
     }
@@ -809,8 +783,7 @@ pub unsafe extern "C" fn sift_agg_two_dim_deferred(
 ///
 /// # Safety
 /// `spec` and `in_spec` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_window_partsort(
+pub unsafe fn sift_agg_window_partsort(
     spec: *mut CSiftAggWindowSpec,
     in_spec: *const CSiftAggInput,
 ) {

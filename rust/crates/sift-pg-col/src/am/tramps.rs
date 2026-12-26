@@ -4,6 +4,7 @@
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 
+use crate::host::table::sift_rs_col_drain_writers;
 use crate::host::table::sift_rs_col_key_cut_strip;
 use crate::pg_prim::CpgCall;
 use crate::{
@@ -17,19 +18,17 @@ use crate::{
     host::agg::sift_rs_col_paths_unresolved,
 };
 use crate::{
-    host::table::sift_rs_col_am_return_walk, host::table::sift_rs_col_amoptions,
-    host::table::sift_rs_col_option_error, host::table::sift_rs_col_validate_opt,
-    host::table::sift_rs_col_warn_f2_build_relopts,
+    host::table::sift_rs_col_amoptions, host::table::sift_rs_col_option_error,
+    host::table::sift_rs_col_validate_opt, host::table::sift_rs_col_warn_f2_build_relopts,
     host::table::sift_rs_col_warn_f2_deprecated_relopts,
 };
-use crate::{host::table::sift_rs_col_drain_writers, host::table::sift_rs_col_prepare_connect};
 use crate::{
-    host::table::sift_rs_col_flush_held, host::table::sift_rs_col_ops_for_build,
-    host::table::sift_rs_col_ops_of_major, host::table::sift_rs_col_route_ambeginscan,
-    host::table::sift_rs_col_route_ambuild, host::table::sift_rs_col_route_ambuildempty,
-    host::table::sift_rs_col_route_ambuildphasename, host::table::sift_rs_col_route_ambulkdelete,
-    host::table::sift_rs_col_route_amcanreturn, host::table::sift_rs_col_route_amcostestimate,
-    host::table::sift_rs_col_route_aminsert, host::table::sift_rs_col_route_amvacuumcleanup,
+    host::table::sift_rs_col_flush_held, host::table::sift_rs_col_ops_of_major,
+    host::table::sift_rs_col_route_ambeginscan, host::table::sift_rs_col_route_ambuild,
+    host::table::sift_rs_col_route_ambuildempty, host::table::sift_rs_col_route_ambuildphasename,
+    host::table::sift_rs_col_route_ambulkdelete, host::table::sift_rs_col_route_amcanreturn,
+    host::table::sift_rs_col_route_amcostestimate, host::table::sift_rs_col_route_aminsert,
+    host::table::sift_rs_col_route_amvacuumcleanup,
 };
 use crate::{pg_rs_call, pg_rs_call_out};
 use sift_abi::pg::JSONBOID;
@@ -347,8 +346,7 @@ pub unsafe extern "C" fn sift_col_options_key_cut_auto(index: *mut c_void) -> bo
     unsafe { sift_rs_col_key_cut_auto(kc_off as c_int, kk_off as c_int, kc_p) }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_paths_unresolved(index: *mut c_void) -> bool {
+pub unsafe fn sift_col_paths_unresolved(index: *mut c_void) -> bool {
     unsafe { sift_rs_col_paths_unresolved(sift_col_options_paths_raw(index)) }
 }
 
@@ -381,20 +379,8 @@ pub unsafe extern "C" fn sift_col_ops_of_major(major: u16) -> *const c_void {
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_ops_for_build() -> *const c_void {
-    unsafe {
-        pg_rs_call_out(ptr::null_mut(), ptr::null(), |out, eb| {
-            sift_rs_col_ops_for_build(out, eb)
-        })
-    }
-}
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_flush_held() {
     unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_rs_col_flush_held(eb)) };
-}
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_prepare_connect(parse: *mut c_void) {
-    unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_rs_col_prepare_connect(parse, eb)) };
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_drain_writers(relid: u32, mode: c_int) {
@@ -467,18 +453,6 @@ pub unsafe extern "C" fn sift_ixscan_next(
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn am_return_walk(
-    opt: *const c_char,
-    r: *mut c_void,
-    desc: *mut c_void,
-) -> *const c_char {
-    unsafe {
-        pg_rs_call_out(ptr::null_mut(), ptr::null(), |out, eb| {
-            sift_rs_col_am_return_walk(opt, r, desc, out, eb)
-        })
-    }
-}
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_option_error(
     opt: *const c_char,

@@ -92,8 +92,7 @@ fn pk_maxrun(e: &[(i64, u64)], rbits: u32) -> u32 {
 
 /// # Safety
 /// `opt`, `s`, `names`, `leaf` must be valid (with `s` optionally null).
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_cpoint_spec_parse(
+pub unsafe fn sift_cpoint_spec_parse(
     opt: *const c_char,
     s: *const SiftColSchema,
     names: *const *const c_char,
@@ -120,8 +119,7 @@ pub unsafe extern "C" fn sift_cpoint_spec_parse(
 
 /// # Safety
 /// `opt` must be null or a valid NUL-terminated C string.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_cpoint_syntax(opt: *const c_char) -> *const c_char {
+pub unsafe fn sift_cpoint_syntax(opt: *const c_char) -> *const c_char {
     // SAFETY: null schema checks syntax only.
     unsafe { sift_cpoint_spec_parse(opt, ptr::null(), ptr::null(), ptr::null_mut()) }
 }
@@ -464,9 +462,8 @@ unsafe fn point_build(
 
 /// # Safety
 /// `key` and `row` must have `n` readable entries; `par`, `out`, and count pointers must be valid.
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_cpoint_build(
+pub unsafe fn sift_cpoint_build(
     key: *const i64,
     row: *const u32,
     n: u32,

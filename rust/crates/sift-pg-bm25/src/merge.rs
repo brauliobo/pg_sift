@@ -162,8 +162,7 @@ pub unsafe extern "C" fn sift_rs_merge_immutables(
 ///
 /// # Safety
 /// `q` must be valid with `0 <= q.first + i < q.n`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_merge_exclude(q: *mut SiftMergeQueue, i: c_int) {
+pub unsafe fn sift_merge_exclude(q: *mut SiftMergeQueue, i: c_int) {
     // SAFETY: `q` is valid.
     let qr = unsafe { &mut *q };
     let pos = (qr.first + i) as usize;

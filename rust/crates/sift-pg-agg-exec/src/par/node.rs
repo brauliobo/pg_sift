@@ -56,8 +56,7 @@ pub unsafe fn par_ref(refs: *const c_void, ref_bytes: usize, i: u32) -> *const C
     unsafe { refs.cast::<u8>().add((i as usize) * ref_bytes).cast() }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_par_ops(
+pub unsafe fn sift_agg_par_ops(
     sp: *const CSiftAggSpec,
     ops: *const CSiftStoreOps,
 ) -> *const CSiftStoreParOps {
@@ -71,13 +70,11 @@ pub unsafe extern "C" fn sift_agg_par_ops(
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_src_par(src: *const CSiftAggScanSrc) -> *const CSiftStoreParOps {
+pub unsafe fn sift_agg_src_par(src: *const CSiftAggScanSrc) -> *const CSiftStoreParOps {
     // SAFETY: delegates to `sift_agg_par_ops`.
     unsafe { sift_agg_par_ops((*src).spec, (*src).ops) }
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_agg_par_participants(nw: c_int) -> f64 {
     // SAFETY: reads PG GUC `parallel_leader_participation`.
     let lp = unsafe { parallel_leader_participation };
@@ -135,14 +132,12 @@ pub unsafe extern "C" fn sift_agg_par_node_begin(
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_par_node_attached(pn: *const CSiftAggParNode) -> bool {
+pub unsafe fn sift_agg_par_node_attached(pn: *const CSiftAggParNode) -> bool {
     // SAFETY: `pn` is valid.
     unsafe { !(*pn).hdr.is_null() && !((*(*pn).hdr).alone && !is_parallel_worker()) }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_par_node_set_alone(pn: *mut CSiftAggParNode, a: bool) {
+pub unsafe fn sift_agg_par_node_set_alone(pn: *mut CSiftAggParNode, a: bool) {
     // SAFETY: `pn` is valid.
     unsafe {
         (*pn).force_alone = a;
@@ -293,7 +288,6 @@ pub unsafe extern "C" fn sift_agg_par_node_summary(
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_par_shape_fill(
     sh: *mut CSiftAggParShape,
     sp: *const CSiftAggSpec,
@@ -336,8 +330,7 @@ pub unsafe extern "C" fn sift_agg_par_shape_fill(
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_par_leader_bytes(pn: *mut CSiftAggParNode) -> usize {
+pub unsafe fn sift_agg_par_leader_bytes(pn: *mut CSiftAggParNode) -> usize {
     // SAFETY: sums chunk spaces of leader-owned allocations.
     unsafe {
         let mut b = GetMemoryChunkSpace(pn.cast()) + GetMemoryChunkSpace((*pn).sources.cast());
@@ -516,8 +509,7 @@ pub unsafe fn list_units(pn: *mut CSiftAggParNode) -> Result<u64, SiftError> {
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_par_node_list_units(pn: *mut CSiftAggParNode) -> u64 {
+pub unsafe fn sift_agg_par_node_list_units(pn: *mut CSiftAggParNode) -> u64 {
     // SAFETY: runs inside `pwt_pg_entry`.
     unsafe {
         pwt_pg_entry(|| {
@@ -623,8 +615,7 @@ unsafe fn estimate_shape(
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_par_node_estimate_planned(
+pub unsafe fn sift_agg_par_node_estimate_planned(
     pn: *mut CSiftAggParNode,
     pcxt: *mut c_void,
 ) -> usize {

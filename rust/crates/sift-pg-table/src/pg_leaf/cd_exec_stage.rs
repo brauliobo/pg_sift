@@ -35,8 +35,7 @@ pub unsafe extern "C" fn sift_col_delta_ops_make(
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_delta_ops_init(o: *mut CSiftColDeltaOps, v: *mut c_void) {
+pub unsafe fn sift_col_delta_ops_init(o: *mut CSiftColDeltaOps, v: *mut c_void) {
     unsafe { sift_col_delta_ops_make(o, v, cdi_op_vis) };
 }
 

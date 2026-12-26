@@ -60,11 +60,7 @@ pub unsafe extern "C" fn sift_batch_mask_copy(dst: *mut u64, bs: *const CSiftBat
 ///
 /// # Safety
 /// `cx` must be null or a valid host `MemoryContext`. `0 <= nfilters <= 64`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_fmasks_create(
-    cx: *mut HostMemCtx,
-    nfilters: c_int,
-) -> *mut CSiftFilterMasks {
+pub unsafe fn sift_fmasks_create(cx: *mut HostMemCtx, nfilters: c_int) -> *mut CSiftFilterMasks {
     let nf = nfilters.clamp(0, PIVOT_MAX_FILTERS as c_int);
     // SAFETY: allocates in host MemoryContext via `SIFT_HOST_TRY`.
     let m = unsafe { host_alloc_in(cx, size_of::<CSiftFilterMasks>(), 8, true) }
@@ -215,8 +211,7 @@ pub unsafe extern "C" fn sift_fmasks_bits(m: *const CSiftFilterMasks, f: c_int) 
 ///
 /// # Safety
 /// `m` must be a valid writable pointer.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_fmasks_rows(m: *mut CSiftFilterMasks) -> *const u64 {
+pub unsafe fn sift_fmasks_rows(m: *mut CSiftFilterMasks) -> *const u64 {
     if m.is_null() {
         return ptr::null();
     }
@@ -247,8 +242,7 @@ pub unsafe extern "C" fn sift_fmasks_rows(m: *mut CSiftFilterMasks) -> *const u6
 ///
 /// # Safety
 /// `m`, `bs`, and `out` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_fmasks_union_rows(
+pub unsafe fn sift_fmasks_union_rows(
     m: *const CSiftFilterMasks,
     clauses: u64,
     bs: *const CSiftBatchSel,

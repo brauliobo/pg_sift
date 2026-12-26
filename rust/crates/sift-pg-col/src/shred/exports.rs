@@ -174,8 +174,7 @@ pub unsafe extern "C" fn sift_shred_target(sh: *const CSiftShred, id: *mut c_int
 
 /// # Safety
 /// `sh` must be a valid `SiftShred`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_shred_in_row(sh: *mut CSiftShred) {
+pub unsafe fn sift_shred_in_row(sh: *mut CSiftShred) {
     // SAFETY: caller guarantees valid `sh`.
     unsafe {
         (*sh).docdepth = 1;
@@ -213,8 +212,7 @@ pub unsafe fn sift_shred_poison(sh: *mut CSiftShred) {
 
 /// # Safety
 /// `doc` must be a valid `SiftShredDoc`; `len` and `tag` must be writable.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_shred_pay(
+pub unsafe fn sift_shred_pay(
     doc: *const CSiftShredDoc,
     key: i32,
     slot: u32,
@@ -285,12 +283,7 @@ pub unsafe extern "C" fn sift_shred_expand_parents(
 ///
 /// # Safety
 /// If `payload` is non-null and `8 <= len <= PG_MAX_ALLOC_SIZE`, `payload` must be readable for `len` bytes.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_shred_held_int(
-    payload: *const c_char,
-    len: u32,
-    out: *mut i64,
-) -> c_int {
+pub unsafe fn sift_rs_shred_held_int(payload: *const c_char, len: u32, out: *mut i64) -> c_int {
     if payload.is_null() {
         return 0;
     }
@@ -317,8 +310,7 @@ pub unsafe extern "C" fn sift_rs_shred_held_int(
 
 /// # Safety
 /// `spec` valid; `limits` null or valid; `out` and `err` writable.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_shred_create(
+pub unsafe fn sift_rs_shred_create(
     spec: *const CSiftShredSpec,
     limits: *const CSiftShredLimits,
     cached: bool,
@@ -336,11 +328,7 @@ pub unsafe extern "C" fn sift_rs_shred_create(
 
 /// # Safety
 /// `sh` valid; `err` null or writable.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_shred_begin(
-    sh: *mut CSiftShred,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe fn sift_rs_shred_begin(sh: *mut CSiftShred, err: *mut SiftErrBuf) -> SiftStatus {
     ffi_guard!(err, {
         // SAFETY: caller guarantees valid `sh`.
         unsafe { shred_begin_impl(sh) }
@@ -349,8 +337,7 @@ pub unsafe extern "C" fn sift_rs_shred_begin(
 
 /// # Safety
 /// `sh` valid; `key[..len]` readable; `out` and `err` writable.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_shred_key(
+pub unsafe fn sift_rs_shred_key(
     sh: *mut CSiftShred,
     key: *const c_char,
     len: c_int,
@@ -368,8 +355,7 @@ pub unsafe extern "C" fn sift_rs_shred_key(
 
 /// # Safety
 /// `sh` valid; `out` and `err` writable.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_shred_enter(
+pub unsafe fn sift_rs_shred_enter(
     sh: *mut CSiftShred,
     is_array: bool,
     out: *mut bool,
@@ -386,11 +372,7 @@ pub unsafe extern "C" fn sift_rs_shred_enter(
 
 /// # Safety
 /// `sh` valid; `err` null or writable.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_shred_null(
-    sh: *mut CSiftShred,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe fn sift_rs_shred_null(sh: *mut CSiftShred, err: *mut SiftErrBuf) -> SiftStatus {
     ffi_guard!(err, {
         // SAFETY: caller guarantees valid `sh`.
         unsafe { shred_null_impl(sh) }
@@ -399,12 +381,7 @@ pub unsafe extern "C" fn sift_rs_shred_null(
 
 /// # Safety
 /// `sh` valid; `err` null or writable.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_shred_bool(
-    sh: *mut CSiftShred,
-    b: bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe fn sift_rs_shred_bool(sh: *mut CSiftShred, b: bool, err: *mut SiftErrBuf) -> SiftStatus {
     ffi_guard!(err, {
         // SAFETY: caller guarantees valid `sh`.
         unsafe { shred_bool_impl(sh, b) }
@@ -413,8 +390,7 @@ pub unsafe extern "C" fn sift_rs_shred_bool(
 
 /// # Safety
 /// `sh` valid; `s[..len]` readable; `err` null or writable.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_shred_string(
+pub unsafe fn sift_rs_shred_string(
     sh: *mut CSiftShred,
     s: *const c_char,
     len: c_int,
@@ -428,8 +404,7 @@ pub unsafe extern "C" fn sift_rs_shred_string(
 
 /// # Safety
 /// `sh` valid; `text[..len]` readable when non-null; `err` null or writable.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_shred_number(
+pub unsafe fn sift_rs_shred_number(
     sh: *mut CSiftShred,
     text: *const c_char,
     len: c_int,
@@ -443,11 +418,7 @@ pub unsafe extern "C" fn sift_rs_shred_number(
 
 /// # Safety
 /// `sh` valid; `err` null or writable.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_shred_finish(
-    sh: *mut CSiftShred,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe fn sift_rs_shred_finish(sh: *mut CSiftShred, err: *mut SiftErrBuf) -> SiftStatus {
     ffi_guard!(err, {
         // SAFETY: caller guarantees valid `sh`.
         unsafe { shred_finish_impl(sh) }

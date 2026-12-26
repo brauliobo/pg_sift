@@ -42,10 +42,6 @@ pub(super) static TABLE: EngineHost = EngineHost {
         unsafe { crate::f1::conn::decl::sift_conn_specs_free(all.cast()) }
     },
     #[cfg(feature = "host-pg")]
-    sift_key_from_tid: crate::f1::dml::c_prims::sift_key_from_tid,
-    #[cfg(feature = "host-pg")]
-    sift_key_to_tid: crate::f1::dml::c_prims::sift_key_to_tid,
-    #[cfg(feature = "host-pg")]
     sift_maint_standby_streams: crate::f1::store::space_ops::sift_maint_standby_streams,
     #[cfg(feature = "host-pg")]
     sift_quar_table: crate::agg::plan::quarantine::pg_entry::sift_quar_table,

@@ -49,8 +49,7 @@ pub(crate) const fn batch_pos_limit(budget: usize) -> usize {
 }
 
 /// Exported directly as `sift_merge_fanin`.
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_merge_fanin(budget: usize) -> c_int {
+pub fn sift_merge_fanin(budget: usize) -> c_int {
     let mut available = budget / 2;
     let mut reader = size_of::<CRunReader>() + BLCKSZ;
     // SAFETY: pure feature/knob query helpers.
@@ -70,8 +69,7 @@ pub extern "C" fn sift_merge_fanin(budget: usize) -> c_int {
 }
 
 /// Exported directly as `sift_runs_reader_mem`.
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_runs_reader_mem(nruns: c_int) -> usize {
+pub fn sift_runs_reader_mem(nruns: c_int) -> usize {
     (nruns.max(0) as usize) * (size_of::<CRunReader>() + IO_BUF) + 2 * IO_BUF
 }
 

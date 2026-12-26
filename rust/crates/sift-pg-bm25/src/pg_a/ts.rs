@@ -342,7 +342,6 @@ pub unsafe extern "C" fn sift_ts_open(config: *const c_char, mcxt: *mut c_void) 
     })
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_analyze_validate_stemmer(name: *const c_char) {
     pg_call(core::ptr::null_mut(), || {
         if unsafe { sift_analyze_stemmer(name) } != u32::from(SIFT_STEM_TS) {

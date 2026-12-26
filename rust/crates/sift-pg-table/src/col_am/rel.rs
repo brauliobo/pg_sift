@@ -168,8 +168,7 @@ pub unsafe extern "C" fn sift_cschema_same_leaves(
 ///
 /// # Safety
 /// `index`, `mcxt`, `out_rel`, and `err` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_build_rel(
+pub unsafe fn sift_rs_col_build_rel(
     index: *mut c_void,
     mcxt: *mut HostMemCtx,
     out_rel: *mut *mut c_void,
@@ -224,8 +223,7 @@ pub unsafe extern "C" fn sift_rs_col_build_rel(
 ///
 /// # Safety
 /// All pointers must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_rekey(
+pub unsafe fn sift_rs_col_rekey(
     index: *mut c_void,
     attno: c_int,
     from: *const c_char,
@@ -249,8 +247,7 @@ pub unsafe extern "C" fn sift_rs_col_rekey(
 ///
 /// # Safety
 /// `out_major` and `err` must be valid writable pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_oid_format(
+pub unsafe fn sift_rs_col_oid_format(
     indexoid: u32,
     serving: bool,
     out_major: *mut u16,
@@ -300,8 +297,7 @@ pub extern "C" fn sift_col_plan_begin() -> bool {
 ///
 /// # Safety
 /// `err` must be writable.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_plan_end(started: bool, err: *mut SiftErrBuf) -> SiftStatus {
+pub unsafe fn sift_rs_col_plan_end(started: bool, err: *mut SiftErrBuf) -> SiftStatus {
     ffi_guard!(err, {
         if !started {
             return Ok(());
@@ -358,8 +354,7 @@ fn plan_memo_impl() -> Result<(*mut HostMemCtx, u64), sift_host::SiftError> {
 ///
 /// # Safety
 /// `plan_out`, `cx_out`, and `err` must be valid writable pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_plan_memo(
+pub unsafe fn sift_rs_col_plan_memo(
     plan_out: *mut u64,
     cx_out: *mut *mut HostMemCtx,
     err: *mut SiftErrBuf,
@@ -380,8 +375,7 @@ pub unsafe extern "C" fn sift_rs_col_plan_memo(
 ///
 /// # Safety
 /// `epoch_out`, `cx_out`, and `err` must be valid writable pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_plan_cache_memo(
+pub unsafe fn sift_rs_col_plan_cache_memo(
     epoch_out: *mut u64,
     cx_out: *mut *mut HostMemCtx,
     err: *mut SiftErrBuf,
@@ -445,8 +439,7 @@ pub unsafe extern "C" fn sift_rs_col_plan_cache_memo(
 ///
 /// # Safety
 /// `index`, `out_rel`, and `err` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_plan_rel(
+pub unsafe fn sift_rs_col_plan_rel(
     index: *mut c_void,
     out_rel: *mut *const c_void,
     err: *mut SiftErrBuf,

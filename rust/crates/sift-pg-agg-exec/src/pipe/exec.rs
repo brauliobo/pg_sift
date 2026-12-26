@@ -571,8 +571,7 @@ pub unsafe extern "C" fn sift_agg_key_expr_new(
 ///
 /// # Safety
 /// `ke` must be null or valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_key_expr_reset(ke: *mut c_void) {
+pub unsafe fn sift_agg_key_expr_reset(ke: *mut c_void) {
     if ke.is_null() {
         return;
     }
@@ -860,7 +859,6 @@ pub unsafe extern "C" fn sift_agg_pipe_clone(
 ///
 /// # Safety
 /// `p` must be valid.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_pipe_semi(p: *mut CSiftAggPipe, slot: c_int) {
     // SAFETY: runs under `pg_rs_call`.
     pg_run_void(|| unsafe {

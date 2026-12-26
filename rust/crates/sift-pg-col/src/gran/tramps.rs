@@ -7,8 +7,6 @@ use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 
 use crate::host::f2_part::sift_r3_dict_enc_build;
-use crate::host::f2_part::sift_r3_part_visit_tids;
-use crate::host::f2_part::sift_r3_part_write_joined;
 use crate::host::f2_part::sift_r3_part_write_rows;
 use crate::host::f2_part::sift_rs_promo_strs;
 use crate::host::types::CGranuleDesc as PartGranuleDesc;
@@ -23,8 +21,7 @@ use crate::{host::f2_part::sift_r3_cfstr_bits_live, host::f2_part::sift_r3_cfstr
 use crate::{
     host::f2_part::sift_r3_chunk_dict, host::f2_part::sift_r3_chunk_exc_mask,
     host::f2_part::sift_r3_chunk_f8, host::f2_part::sift_r3_chunk_f8_sel,
-    host::f2_part::sift_r3_chunk_ints, host::f2_part::sift_r3_chunk_nonnull_rows,
-    host::f2_part::sift_r3_chunk_strs_own,
+    host::f2_part::sift_r3_chunk_nonnull_rows, host::f2_part::sift_r3_chunk_strs_own,
 };
 use crate::{host::f2_part::sift_r3_chunk_put, host::f2_part::sift_r3_put_cc_ints};
 use crate::{
@@ -34,29 +31,20 @@ use crate::{
 use crate::{
     host::f2_part::sift_r3_lazy_granule_load, host::f2_part::sift_r3_lazy_granule_load_framed,
     host::f2_part::sift_r3_lazy_granule_open_batch, host::f2_part::sift_r3_lazy_granule_open_desc,
-    host::f2_part::sift_r3_part_dict_strings, host::f2_part::sift_r3_part_read_gdesc,
-};
-use crate::{
-    host::f2_part::sift_r3_part_rows_writer_append, host::f2_part::sift_r3_part_rows_writer_finish,
-    host::f2_part::sift_r3_part_rows_writer_open,
+    host::f2_part::sift_r3_part_read_gdesc,
 };
 use crate::{
     host::f2_part::sift_rs_exc_reader_open, host::f2_part::sift_rs_granule_exc_payload_in,
     host::f2_part::sift_rs_granule_visit_wide,
 };
+use crate::{host::f2_part::sift_rs_fsst_chunk_open, host::f2_part::sift_rs_fsst_chunk_range};
 use crate::{
-    host::f2_part::sift_rs_fsst_chunk_offsets, host::f2_part::sift_rs_fsst_chunk_open,
-    host::f2_part::sift_rs_fsst_chunk_range,
+    host::f2_part::sift_rs_granule_assemble_buf, host::f2_part::sift_rs_granule_chunk_put_buf,
+    host::f2_part::sift_rs_granule_encode,
 };
 use crate::{
-    host::f2_part::sift_rs_granule_assemble_buf, host::f2_part::sift_rs_granule_chunk_off,
-    host::f2_part::sift_rs_granule_chunk_put_buf, host::f2_part::sift_rs_granule_encode,
-    host::f2_part::sift_rs_range_zone_join,
-};
-use crate::{
-    host::f2_part::sift_rs_granule_frame_f8, host::f2_part::sift_rs_granule_frame_ref,
-    host::f2_part::sift_rs_granule_frame_str, host::f2_part::sift_rs_granule_point_str,
-    host::f2_part::sift_rs_granule_point_tag, host::f2_part::sift_rs_granule_str_codes_runs,
+    host::f2_part::sift_rs_granule_point_str, host::f2_part::sift_rs_granule_point_tag,
+    host::f2_part::sift_rs_granule_str_codes_runs,
 };
 use crate::{host::types::CExcReader, host::types::CGranuleView};
 use crate::{host::types::CGranuleDesc, host::types::CPartDesc};
@@ -136,15 +124,6 @@ pub unsafe extern "C" fn sift_chunk_exc_mask(c: *const c_void) -> *const u64 {
             sift_r3_chunk_exc_mask(c.cast(), go, eb)
         })
     }
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_chunk_ints(c: *const c_void, k0: c_int, k1: c_int, o: *mut i64) {
-    unsafe {
-        gran_call(ptr::null_mut(), |eb| {
-            sift_r3_chunk_ints(c.cast(), k0, k1, o, eb)
-        })
-    };
 }
 
 #[unsafe(no_mangle)]
@@ -416,57 +395,10 @@ pub unsafe extern "C" fn sift_granule_point_str(
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_granule_frame_ref(
-    v: *const c_void,
-    c: c_int,
-    r: u16,
-    rf: *mut c_void,
-) -> bool {
-    unsafe {
-        gran_ret(ptr::null_mut(), false, |go, eb| {
-            sift_rs_granule_frame_ref(v.cast(), c, r, rf.cast(), go, eb)
-        })
-    }
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_granule_frame_str(
-    v: *const c_void,
-    c: c_int,
-    f: u32,
-    off: *mut *mut u32,
-    b: *mut *mut c_char,
-) -> c_int {
-    unsafe {
-        gran_ret(ptr::null_mut(), 0, |go, eb| {
-            sift_rs_granule_frame_str(v.cast(), c, f, off, b, go, eb)
-        })
-    }
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_granule_frame_f8(v: *const c_void, c: c_int, f: u32, o: *mut f64) {
-    unsafe {
-        gran_call(ptr::null_mut(), |eb| {
-            sift_rs_granule_frame_f8(v.cast(), c, f, o, eb)
-        })
-    };
-}
-
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_granule_point_tag(v: *const c_void, c: c_int, r: u16) -> u8 {
     unsafe {
         gran_ret(ptr::null_mut(), 0, |go, eb| {
             sift_rs_granule_point_tag(v.cast(), c, r, go, eb)
-        })
-    }
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_granule_chunk_off(off: u64, len: u64) -> u32 {
-    unsafe {
-        gran_ret(ptr::null_mut(), 0, |go, eb| {
-            sift_rs_granule_chunk_off(off, len, go, eb)
         })
     }
 }
@@ -509,31 +441,12 @@ pub unsafe extern "C" fn sift_granule_encode(o: *mut c_void, in_: *const c_void)
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_range_zone_join(
-    o: *mut c_void,
-    rel: *mut c_void,
-    p: *const c_void,
-    g: u32,
-) {
-    unsafe { gran_call(rel, |eb| sift_rs_range_zone_join(o.cast(), rel, p, g, eb)) };
-}
-
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_fsst_chunk_open(c: *const c_void, f: *mut c_void) -> bool {
     unsafe {
         gran_ret(ptr::null_mut(), false, |go, eb| {
             sift_rs_fsst_chunk_open(c.cast(), f.cast(), go, eb)
         })
     }
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_fsst_chunk_offsets(f: *mut c_void, nn: u32) {
-    unsafe {
-        gran_call(ptr::null_mut(), |eb| {
-            sift_rs_fsst_chunk_offsets(f.cast(), nn, eb)
-        })
-    };
 }
 
 #[unsafe(no_mangle)]
@@ -578,12 +491,7 @@ pub unsafe extern "C" fn sift_granule_tids(v: *const CGranuleView, o: *mut u64) 
     unsafe { sift_granule_tids_head(v, nrows, o) };
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_exc_reader_open(
-    v: *const CGranuleView,
-    c: c_int,
-    er: *mut CExcReader,
-) {
+pub unsafe fn sift_exc_reader_open(v: *const CGranuleView, c: c_int, er: *mut CExcReader) {
     unsafe { gran_call(ptr::null_mut(), |eb| sift_rs_exc_reader_open(v, c, er, eb)) };
 }
 
@@ -623,12 +531,7 @@ pub unsafe extern "C" fn sift_granule_visit_wide(
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_part_read_gdesc(
-    r: *mut c_void,
-    p: *const c_void,
-    g: u32,
-) -> PartGranuleDesc {
+pub unsafe fn sift_part_read_gdesc(r: *mut c_void, p: *const c_void, g: u32) -> PartGranuleDesc {
     unsafe {
         pg_rs_call_out(r, PartGranuleDesc::default(), |go, eb| {
             sift_r3_part_read_gdesc(r, p, g, go, eb)
@@ -682,26 +585,7 @@ pub unsafe extern "C" fn sift_lazy_granule_load_framed(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_part_visit_tids(
-    r: *mut c_void,
-    p: *const c_void,
-    d: *const PartGranuleDesc,
-    g0: u32,
-    n: u32,
-    m: c_int,
-    v: unsafe extern "C" fn(*mut c_void, u32, *const u64, u16),
-    a: *mut c_void,
-) {
-    unsafe { pg_rs_call(r, |eb| sift_r3_part_visit_tids(r, p, d, g0, n, m, v, a, eb)) };
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_fsst_pred_prepare(
-    fsst: *const c_void,
-    p: *const c_void,
-) -> *mut c_void {
+pub unsafe fn sift_fsst_pred_prepare(fsst: *const c_void, p: *const c_void) -> *mut c_void {
     unsafe {
         gran_ret(ptr::null_mut(), ptr::null_mut(), |go, eb| {
             let mut out = ptr::null_mut();
@@ -756,15 +640,6 @@ pub unsafe extern "C" fn sift_lazy_granule_open(
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_part_dict_strings(r: *mut c_void, p: *const c_void) -> *mut u32 {
-    unsafe {
-        pg_rs_call_out(r, ptr::null_mut(), |go, eb| {
-            sift_r3_part_dict_strings(r, p, go, eb)
-        })
-    }
-}
-
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_part_rows_in_memory(
     rel: *mut c_void,
     part_id: u32,
@@ -775,83 +650,6 @@ pub unsafe extern "C" fn sift_part_rows_in_memory(
     unsafe {
         pg_rs_call_out(rel, ptr::null_mut(), |go, eb| {
             sift_r3_part_write_rows(rel, part_id, 0, 0, tier, rows, go, d, eb)
-        })
-    }
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_part_rows_writer_open(
-    rel: *mut c_void,
-    part_id: u32,
-    part_gen: u64,
-    level: u16,
-    tier: c_int,
-) -> *mut c_void {
-    unsafe {
-        pg_rs_call_out(rel, ptr::null_mut(), |go, eb| {
-            let mut out = ptr::null_mut();
-            let st =
-                sift_r3_part_rows_writer_open(rel, part_id, part_gen, level, tier, &mut out, eb);
-            *go = out.cast();
-            st
-        })
-    }
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_part_rows_writer_append(w: *mut c_void, rows: *const c_void) {
-    unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_r3_part_rows_writer_append(w.cast(), rows, eb)
-        })
-    };
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_part_rows_writer_close(w: *mut c_void) -> CPartDesc {
-    let init = unsafe { MaybeUninit::<CPartDesc>::zeroed().assume_init() };
-    unsafe {
-        pg_rs_call_out(ptr::null_mut(), init, |go, eb| {
-            sift_r3_part_rows_writer_finish(w.cast(), go, eb)
-        })
-    }
-}
-
-#[allow(clippy::too_many_arguments)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_part_write_joined(
-    rel: *mut c_void,
-    part_id: u32,
-    part_gen: u64,
-    level: u16,
-    src: *const *mut c_void,
-    sdesc: *const CPartDesc,
-    n: c_int,
-    freeze: bool,
-    preagg_decl: *const c_void,
-    kll: *mut c_void,
-    granules: *mut u64,
-    writer_bytes: *mut u64,
-) -> CPartDesc {
-    let init = unsafe { MaybeUninit::<CPartDesc>::zeroed().assume_init() };
-    unsafe {
-        pg_rs_call_out(rel, init, |go, eb| {
-            sift_r3_part_write_joined(
-                rel,
-                part_id,
-                part_gen,
-                level,
-                src,
-                sdesc,
-                n,
-                freeze,
-                preagg_decl,
-                kll,
-                granules,
-                writer_bytes,
-                go,
-                eb,
-            )
         })
     }
 }

@@ -17,7 +17,7 @@ use crate::c_host::{sift_host_check_interrupts, sift_host_free};
 use crate::common::{acc_count, alloc_pg_bytes};
 use crate::consts::{SAGG_COUNT, SAGG_COUNT_STAR};
 
-use crate::abi::spec::{CSiftAggCall, CSiftAggSpec};
+use crate::abi::spec::CSiftAggSpec;
 use crate::group::abi::{CAggSet, CSiftAggGroup};
 use crate::group::topk::{
     CSiftGTopK, sift_gtopk_count, sift_gtopk_end, sift_gtopk_worst, sift_rs_gtopk_finish,
@@ -758,8 +758,7 @@ pub unsafe fn sift_rs_topk_run_put(
 ///
 /// # Safety
 /// `r` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_topk_run_dropped(r: *const CSiftAggTopKRun) -> u64 {
+pub unsafe fn sift_agg_topk_run_dropped(r: *const CSiftAggTopKRun) -> u64 {
     // SAFETY: `r` is valid.
     unsafe {
         let rr = &*r;
@@ -783,8 +782,7 @@ pub unsafe fn sift_rs_topk_run_finish(
 ///
 /// # Safety
 /// `r_ptr` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_topk_run_end(r_ptr: *mut CSiftAggTopKRun) {
+pub unsafe fn sift_agg_topk_run_end(r_ptr: *mut CSiftAggTopKRun) {
     // SAFETY: `r_ptr` is valid.
     unsafe { sift_gtopk_end((*r_ptr).heap) }
 }

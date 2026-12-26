@@ -228,9 +228,8 @@ fn path_index(
 ///
 /// # Safety
 /// All pointers must be valid.
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_scope_path_index(
+pub unsafe fn sift_rs_scope_path_index(
     heap: *mut c_void,
     index: *mut c_void,
     spec: *const c_void,
@@ -276,8 +275,7 @@ fn push_unique(v: &mut Vec<u32>, oid: u32) {
 ///
 /// # Safety
 /// `heap`, `index`, and `eb` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_scope_resolve(
+pub unsafe fn sift_rs_scope_resolve(
     heap: *mut c_void,
     index: *mut c_void,
     sticky: bool,
@@ -499,8 +497,7 @@ pub unsafe extern "C" fn sift_rs_scope_resolve(
 ///
 /// # Safety
 /// `heap`, `index`, and `eb` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_scope_alter(
+pub unsafe fn sift_rs_scope_alter(
     heap: *mut c_void,
     index: *mut c_void,
     eb: *mut SiftErrBuf,
@@ -527,8 +524,7 @@ pub unsafe extern "C" fn sift_rs_scope_alter(
 ///
 /// # Safety
 /// `defs` must have `n` elements.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_scope_time_leaf(
+pub unsafe fn sift_rs_scope_time_leaf(
     defs: *const c_void,
     n: c_int,
     out: *mut c_int,
@@ -573,8 +569,7 @@ fn specs_count(index: *mut c_void) -> Result<c_int, SiftError> {
 ///
 /// # Safety
 /// `index`, `out`, and `eb` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_scope_coded(
+pub unsafe fn sift_rs_scope_coded(
     index: *mut c_void,
     out: *mut bool,
     eb: *mut SiftErrBuf,
@@ -601,8 +596,7 @@ pub unsafe extern "C" fn sift_rs_scope_coded(
 ///
 /// # Safety
 /// `index`, `out`, and `eb` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_scope_stamp_key_of(
+pub unsafe fn sift_rs_scope_stamp_key_of(
     index: *mut c_void,
     ord: c_int,
     out: *mut bool,
@@ -622,8 +616,7 @@ pub unsafe extern "C" fn sift_rs_scope_stamp_key_of(
 ///
 /// # Safety
 /// `index`, `out`, and `eb` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_scope_stamp_key(
+pub unsafe fn sift_rs_scope_stamp_key(
     index: *mut c_void,
     out: *mut bool,
     eb: *mut SiftErrBuf,
@@ -650,9 +643,8 @@ pub unsafe extern "C" fn sift_rs_scope_stamp_key(
 ///
 /// # Safety
 /// All pointers must be valid.
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_scope_leaves(
+pub unsafe fn sift_rs_scope_leaves(
     index: *mut c_void,
     defs: *mut c_void,
     n_in: c_int,
@@ -735,8 +727,7 @@ pub unsafe extern "C" fn sift_rs_scope_leaves(
 ///
 /// # Safety
 /// All pointers must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_scope_pairs_multiset(
+pub unsafe fn sift_rs_scope_pairs_multiset(
     index: *mut c_void,
     spec: *const c_void,
     out: *mut bool,
@@ -796,8 +787,7 @@ pub unsafe extern "C" fn sift_rs_scope_pairs_multiset(
 ///
 /// # Safety
 /// All pointers must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_scope_legs_find(
+pub unsafe fn sift_rs_scope_legs_find(
     index: *mut c_void,
     scope: c_int,
     legs: *mut SiftScopeLegC,

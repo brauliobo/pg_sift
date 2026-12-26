@@ -352,9 +352,8 @@ fn lock_row_impl(
 ///
 /// # Safety
 /// All pointers must match `sift_tbl_f2_lock_for_modify` ABI.
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_tbl_f2_lock_for_modify(
+pub unsafe fn sift_tbl_f2_lock_for_modify(
     rel: *mut c_void,
     tid: u64,
     mode: c_int,
@@ -395,8 +394,7 @@ pub unsafe extern "C" fn sift_tbl_f2_lock_for_modify(
 ///
 /// # Safety
 /// `rel` must be a valid PG `Relation`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tbl_f2_record_update(
+pub unsafe fn sift_tbl_f2_record_update(
     rel: *mut c_void,
     old_tid: u64,
     new_tid: u64,
@@ -415,13 +413,7 @@ pub unsafe extern "C" fn sift_tbl_f2_record_update(
 ///
 /// # Safety
 /// `rel` must be a valid PG `Relation`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tbl_f2_record_delete(
-    rel: *mut c_void,
-    tid: u64,
-    cid: u32,
-    changing_part: bool,
-) {
+pub unsafe fn sift_tbl_f2_record_delete(rel: *mut c_void, tid: u64, cid: u32, changing_part: bool) {
     // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
         tbl_pg_void(rel, || {

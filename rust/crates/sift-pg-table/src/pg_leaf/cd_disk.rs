@@ -447,8 +447,7 @@ pub unsafe fn cdc_chain_page(c: *const CSiftColDeltaChain, i: c_int) -> *const c
 
 /* ---- fold_apply ---- */
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_delta_fold_apply(
+pub unsafe fn sift_col_delta_fold_apply(
     rb_p: *mut CRowBuf,
     leaf: c_int,
     p_p: *const CSiftColDeltaPatch,
@@ -588,7 +587,6 @@ pub unsafe fn cdxl_check_try(
 
 /* ---- Horizon / ViewTail / Safe CDDIR / LoadChainView ---- */
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_delta_horizon_status(
     ctx: *mut c_void,
     xid: u32,
@@ -608,8 +606,7 @@ pub unsafe extern "C" fn sift_col_delta_horizon_status(
     unsafe { sift_xid_horizon_status(hc, xid) }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_delta_view_tail(
+pub unsafe fn sift_col_delta_view_tail(
     v_p: *const CSiftPlanSnapshot,
     e_p: *const CSiftPartitionEntry,
 ) -> *const CSiftPartTailView {
@@ -656,8 +653,7 @@ fn part_change_held(rel: *mut c_void, pid: u64) -> bool {
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_delta_safe_cddir_entries(
+pub unsafe fn sift_col_delta_safe_cddir_entries(
     rel: *mut c_void,
     pid: u64,
     smv: u64,
@@ -682,8 +678,7 @@ pub unsafe extern "C" fn sift_col_delta_safe_cddir_entries(
     unsafe { sift_cddir_chain_entries(a, &r, e, db, nd) }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_delta_safe_cddir_open(
+pub unsafe fn sift_col_delta_safe_cddir_open(
     rel: *mut c_void,
     e_raw: *const c_void,
     ao: *mut CSiftColDeltaAnchor,
@@ -719,9 +714,8 @@ pub unsafe extern "C" fn sift_col_delta_safe_cddir_open(
     why
 }
 
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_col_delta_watch_read_safe(
+pub unsafe fn sift_col_delta_watch_read_safe(
     rel: *mut c_void,
     e: *const CSiftPartitionEntry,
     a: *const CSiftColDeltaAnchor,
@@ -758,9 +752,8 @@ pub unsafe extern "C" fn sift_col_delta_watch_read_safe(
         && unsafe { sift_col_delta_watch_read(rel, e.cast(), a, ptr::null(), 0, w, pr, v, arg, r) }
 }
 
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_col_delta_load_chain_view(
+pub unsafe fn sift_col_delta_load_chain_view(
     rel: *mut c_void,
     e: *const CSiftPartitionEntry,
     tv_p: *const CSiftPartTailView,

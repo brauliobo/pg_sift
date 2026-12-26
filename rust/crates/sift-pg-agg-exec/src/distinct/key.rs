@@ -56,7 +56,6 @@ pub extern "C" fn sift_distinct_type_ok(typid: u32) -> bool {
 }
 
 /// Checks whether a type OID is encoded via `sift_dkey_datum` (`sift_dkey_datum_type`).
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_dkey_datum_type(typid: u32) -> bool {
     matches!(typid, NUMERICOID | UUIDOID | BYTEAOID)
 }

@@ -628,8 +628,7 @@ pub unsafe extern "C" fn sift_rs_test_shred_kern_rate(
 ///
 /// # Safety
 /// `sh` must be a valid `CSiftShred` after `sift_rs_shred_jsonb`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_test_shred_count_vals(sh: *const CSiftShred) -> i64 {
+pub unsafe fn sift_rs_test_shred_count_vals(sh: *const CSiftShred) -> i64 {
     // SAFETY: `sh` and `sh.spec` are valid pointers.
     let (sh_ref, sp_ref) = unsafe { (&*sh, &*(*sh).spec) };
     let mut total = 0i64;

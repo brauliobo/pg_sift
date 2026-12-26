@@ -502,8 +502,7 @@ impl DiskDirHost for PgDiskDirHost {
 /// # Safety
 /// `rel`, `blks`, `parts`, `alloc_blks`, `head_out`, and `err` must be valid pointers.
 #[allow(clippy::too_many_arguments)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_disk_dir_add(
+pub unsafe fn sift_rs_disk_dir_add(
     ctx: *mut c_void,
     rel: *mut c_void,
     op_fn: DiskOpFn,
@@ -582,8 +581,7 @@ pub unsafe extern "C" fn sift_rs_disk_dir_add(
 }
 
 /// Checks whether a promoted directory page fits CDDIR v2 format.
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_rs_cddir_promote_fits_v2(npages: c_int, ncov: u32) -> bool {
+pub fn sift_rs_cddir_promote_fits_v2(npages: c_int, ncov: u32) -> bool {
     disk_ops::promote_fits_v2(npages.max(0) as usize, ncov as usize)
 }
 

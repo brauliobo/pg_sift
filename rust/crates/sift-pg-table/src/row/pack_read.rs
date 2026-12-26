@@ -498,8 +498,7 @@ pub unsafe fn sift_rs_row_pack_row(
 ///
 /// # Safety
 /// `r` must be a valid `SiftRowPackRow` with `0 <= col < r.ncols`; `cell` must be valid writable.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_row_pack_cell(
+pub unsafe fn sift_row_pack_cell(
     r: *const SiftRowPackRowC,
     col: c_int,
     cell: *mut SiftF2CellC,

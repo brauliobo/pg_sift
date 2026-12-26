@@ -424,7 +424,6 @@ pub unsafe extern "C" fn exec_agg_enter_sources(st: *mut c_void, estate: *mut c_
     });
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_exec_detach_bypassed(ps: *mut c_void) {
     if ps.is_null() {
         return;

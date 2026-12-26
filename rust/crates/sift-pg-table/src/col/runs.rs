@@ -228,8 +228,7 @@ const fn crun_key(def: &SiftColDef, key: i64) -> i64 {
 
 /// # Safety
 /// `nlo` and `nhi` must be valid writable pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_crun_head_counts(heads: u8, n: u32, nlo: *mut u32, nhi: *mut u32) {
+pub unsafe fn sift_crun_head_counts(heads: u8, n: u32, nlo: *mut u32, nhi: *mut u32) {
     let lo = u32::from(heads).min(n);
     let hi = u32::from(heads).min(n - lo);
     if !nlo.is_null() {
@@ -253,8 +252,7 @@ pub fn sift_crun_bytes(kind: u8, nrows: u32) -> u32 {
 
 /// # Safety
 /// `r` must be a valid pointer to `SiftCRunC`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_crun_total(r: *const SiftCRunC) -> u32 {
+pub unsafe fn sift_crun_total(r: *const SiftCRunC) -> u32 {
     if r.is_null() {
         return 0;
     }
@@ -269,8 +267,7 @@ pub unsafe extern "C" fn sift_crun_total(r: *const SiftCRunC) -> u32 {
 
 /// # Safety
 /// `d` must be a valid `SiftColDef` pointer with valid `d.path`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_crun_leaf_ok(_s: *const SiftColSchema, d: *const SiftColDef) -> bool {
+pub unsafe fn sift_crun_leaf_ok(_s: *const SiftColSchema, d: *const SiftColDef) -> bool {
     if d.is_null() {
         return false;
     }
@@ -301,8 +298,7 @@ pub unsafe extern "C" fn sift_crun_leaf_ok(_s: *const SiftColSchema, d: *const S
 
 /// # Safety
 /// `opt` must be null or a valid NUL-terminated C string.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_crun_syntax(opt: *const c_char) -> *const c_char {
+pub unsafe fn sift_crun_syntax(opt: *const c_char) -> *const c_char {
     // SAFETY: `s` is null so only syntax is checked.
     unsafe {
         resolve_leaf_list_c(
@@ -447,13 +443,7 @@ pub unsafe extern "C" fn sift_crun_build(
 
 /// # Safety
 /// `blob` must be readable for `len` bytes; `r` must be writable.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_crun_head(
-    blob: *const u8,
-    len: u32,
-    nrows: u32,
-    r: *mut SiftCRunC,
-) -> bool {
+pub unsafe fn sift_crun_head(blob: *const u8, len: u32, nrows: u32, r: *mut SiftCRunC) -> bool {
     if blob.is_null() || r.is_null() || len < SIFT_CRUN_HDR {
         return false;
     }
@@ -495,8 +485,7 @@ pub unsafe extern "C" fn sift_crun_head(
 /// # Safety
 /// `r` must be valid; `e` must be readable for `cnt * r.width` bytes when `kind == ORD`;
 /// `out` must be writable for `cnt` u32s.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_crun_entries(
+pub unsafe fn sift_crun_entries(
     r: *const SiftCRunC,
     e: *const u8,
     pos: u32,
@@ -540,8 +529,7 @@ pub unsafe extern "C" fn sift_crun_entries(
 
 /// # Safety
 /// `def`, `c`, `blob` must be valid; `addr` may be null or have `c.n` entries.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_crun_matches(
+pub unsafe fn sift_crun_matches(
     def: *const SiftColDef,
     c: *const SiftCPaggColC,
     addr: *const u64,

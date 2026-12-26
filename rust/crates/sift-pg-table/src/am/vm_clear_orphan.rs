@@ -12,12 +12,11 @@ use sift_shm::RelFileLocator;
 use sift_table_f2::vm::state::{VmClearTracker, vm_counts_stored, vm_merge_ranges, vm_orphan_hash};
 
 use crate::am::vm_recycle::CSiftVmClearRange;
-use crate::common::{R3_ERR_OBJ_NOT_PREREQ, cstr_str, raise_pg_err, tbl_pg_val, tbl_pg_void};
+use crate::common::{R3_ERR_OBJ_NOT_PREREQ, cstr_str, raise_pg_err, tbl_pg_void};
 use crate::f2::cache_util::{sift_rs_f2_vm_clear_pages, sift_rs_f2_vm_clear_stripes};
 use crate::f2::dml::sift_tbl_tid_written;
 use crate::host::sift_shm_tid_vm_changes;
 use sift_pg_base::guard::{host_try, opt_slice_mut};
-use sift_pg_core::sys::common::CFullTransactionId;
 
 const SIFT_VM_LOCK_SLOTS: u32 = 32;
 
@@ -42,9 +41,8 @@ pub struct CSiftVmOrphanSeen {
 }
 
 use crate::pg_leaf::vm::{
-    vm_cd_newest_try as sift_pg_vm_cd_newest_try, vm_store_try as sift_pg_vm_store_try,
-    vmc_can_clear_try as sift_pg_vmc_can_clear_try, vmc_clear_one_try as sift_pg_vmc_clear_one_try,
-    vmc_clear_page_cb as sift_pg_vmc_clear_page_cb,
+    vm_store_try as sift_pg_vm_store_try, vmc_can_clear_try as sift_pg_vmc_can_clear_try,
+    vmc_clear_one_try as sift_pg_vmc_clear_one_try, vmc_clear_page_cb as sift_pg_vmc_clear_page_cb,
     vmc_clear_ranges_begin_try as sift_pg_vmc_clear_ranges_begin_try,
     vmc_clear_ranges_end as sift_pg_vmc_clear_ranges_end,
     vmc_lock_stripe_try as sift_pg_vmc_lock_stripe_try, vmo_ensure as sift_pg_vmo_ensure,
@@ -252,8 +250,7 @@ pub extern "C" fn sift_tbl_vm_clear_release_cb(is_top_level: bool) {
 ///
 /// # Safety
 /// `rel` must be a valid PG `Relation`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tbl_vm_clear(rel: *mut c_void, vblock: u32) {
+pub unsafe fn sift_tbl_vm_clear(rel: *mut c_void, vblock: u32) {
     // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
         tbl_pg_void(rel, || {
@@ -279,12 +276,7 @@ pub unsafe extern "C" fn sift_tbl_vm_clear(rel: *mut c_void, vblock: u32) {
 ///
 /// # Safety
 /// `rel` must be valid; `ranges` writable for `n` items when `n > 0`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tbl_vm_clear_ranges(
-    rel: *mut c_void,
-    ranges: *mut CSiftVmClearRange,
-    n: c_int,
-) {
+pub unsafe fn sift_tbl_vm_clear_ranges(rel: *mut c_void, ranges: *mut CSiftVmClearRange, n: c_int) {
     if n <= 0 {
         return;
     }
@@ -334,8 +326,7 @@ unsafe extern "C" fn orphan_clear_cb(val: *mut c_void, arg: *mut c_void) {
 }
 
 /// Direct C-ABI entrypoint `sift_tbl_vm_orphan_ensure`.
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_tbl_vm_orphan_ensure(relid: u32) {
+pub fn sift_tbl_vm_orphan_ensure(relid: u32) {
     // SAFETY: reads `MyDatabaseId` and ensures SHM dhash entry.
     unsafe {
         let db = sift_pg_vmo_my_db();
@@ -344,8 +335,7 @@ pub extern "C" fn sift_tbl_vm_orphan_ensure(relid: u32) {
 }
 
 /// Direct C-ABI entrypoint `sift_tbl_vm_orphan_note`.
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_tbl_vm_orphan_note(relid: u32) {
+pub fn sift_tbl_vm_orphan_note(relid: u32) {
     // SAFETY: reads `MyDatabaseId`, ensures entry, and increments counter.
     unsafe {
         let db = sift_pg_vmo_my_db();
@@ -357,8 +347,7 @@ pub extern "C" fn sift_tbl_vm_orphan_note(relid: u32) {
 }
 
 /// Direct C-ABI entrypoint `sift_tbl_vm_orphan_note_ensured`.
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_tbl_vm_orphan_note_ensured(relid: u32) {
+pub fn sift_tbl_vm_orphan_note_ensured(relid: u32) {
     // SAFETY: visits already-attached SHM dhash without allocating.
     unsafe {
         let db = sift_pg_vmo_my_db();
@@ -385,8 +374,7 @@ pub extern "C" fn sift_tbl_vm_orphan_dropping(relid: u32) {
 ///
 /// # Safety
 /// `rel` must be a valid PG `Relation`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tbl_vm_orphan_read(rel: *mut c_void) -> CSiftVmOrphanSeen {
+pub unsafe fn sift_tbl_vm_orphan_read(rel: *mut c_void) -> CSiftVmOrphanSeen {
     let mut seen = CSiftVmOrphanSeen::default();
     // SAFETY: reads orphan count for `(MyDatabaseId, RelationGetRelid(rel))`.
     unsafe {
@@ -404,11 +392,7 @@ pub unsafe extern "C" fn sift_tbl_vm_orphan_read(rel: *mut c_void) -> CSiftVmOrp
 ///
 /// # Safety
 /// `rel` must be a valid PG `Relation`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tbl_vm_orphan_clear(
-    rel: *mut c_void,
-    seen: CSiftVmOrphanSeen,
-) -> bool {
+pub unsafe fn sift_tbl_vm_orphan_clear(rel: *mut c_void, seen: CSiftVmOrphanSeen) -> bool {
     if seen.made == 0 {
         return false;
     }
@@ -432,70 +416,11 @@ pub unsafe extern "C" fn sift_tbl_vm_orphan_clear(
     a.cleared
 }
 
-/// Direct C-ABI entrypoint `sift_vm_col_delta_newest`.
-///
-/// # Safety
-/// `rel`, `e`, and `newest` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_vm_col_delta_newest(
-    rel: *mut c_void,
-    e: *const c_void,
-    newest: *mut CFullTransactionId,
-) -> bool {
-    // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
-    unsafe {
-        tbl_pg_val(rel, || {
-            let mut nw = 0u64;
-            let mut ok = false;
-            host_try(|eb| sift_pg_vm_cd_newest_try(rel, e, &mut nw, &mut ok, eb))?;
-            *newest = CFullTransactionId { value: nw };
-            Ok(ok)
-        })
-    }
-}
-
-/// Direct C-ABI entrypoint `sift_vm_store_counts`.
-///
-/// # Safety
-/// `rel` must be a valid PG `Relation`.
-#[unsafe(no_mangle)]
-#[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_vm_store_counts(
-    rel: *mut c_void,
-    counts: bool,
-    all_visible: u32,
-    all_frozen: u32,
-    total: u64,
-    set_flags: u32,
-    clear_flags: u32,
-) {
-    // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
-    unsafe {
-        tbl_pg_void(rel, || {
-            host_try(|eb| {
-                sift_pg_vm_store_try(
-                    rel,
-                    true,
-                    counts,
-                    all_visible,
-                    all_frozen,
-                    total,
-                    set_flags,
-                    clear_flags,
-                    sift_rs_vm_counts_stored,
-                    eb,
-                )
-            })
-        });
-    }
-}
-
 /// Direct C-ABI entrypoint `sift_vm_mark_orphans`.
 ///
 /// # Safety
 /// `rel` must be a valid PG `Relation`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_vm_mark_orphans(rel: *mut c_void) {
+pub unsafe fn sift_vm_mark_orphans(rel: *mut c_void) {
     let _ = SIFT_ROCOMPAT_TABLE_VM;
     // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
@@ -522,8 +447,7 @@ pub unsafe extern "C" fn sift_vm_mark_orphans(rel: *mut c_void) {
 ///
 /// # Safety
 /// `rel` must be a valid PG `Relation`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tbl_vm_note_orphans(rel: *mut c_void) {
+pub unsafe fn sift_tbl_vm_note_orphans(rel: *mut c_void) {
     // SAFETY: notes orphan in SHM and marks metapage flag.
     unsafe {
         sift_tbl_vm_orphan_note(sift_pg_vmo_relid(rel));

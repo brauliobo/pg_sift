@@ -66,8 +66,7 @@ unsafe fn regroup_stage_blocks(
 ///
 /// # Safety
 /// All pointers must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_delta_flush_stage_loop(
+pub unsafe fn sift_rs_col_delta_flush_stage_loop(
     rel: *mut c_void,
     store: *mut c_void,
     st_ptr: *mut c_void,

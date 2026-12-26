@@ -63,13 +63,11 @@ use crate::win::stream_abi::{CSiftWindowExec, CSiftWindowSpec, WinEmitFn, WinNex
 use crate::win::stream_step::{sift_rs_window_create, sift_rs_window_step};
 use sift_pg_base::pg::frame::pg_rs_call;
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn group_dist_init(g: *mut CSiftAggGroup) {
+pub unsafe fn group_dist_init(g: *mut CSiftAggGroup) {
     unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_rs_group_dist_init(g, eb)) };
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_first_new(
+pub unsafe fn sift_agg_first_new(
     cx: *mut HostMemCtx,
     td: *mut c_void,
     keys: *const CSiftAggFirstKeys,
@@ -84,13 +82,11 @@ pub unsafe extern "C" fn sift_agg_first_new(
     out
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_first_offer(f: *mut CSiftAggFirst, sl: *mut c_void) {
+pub unsafe fn sift_agg_first_offer(f: *mut CSiftAggFirst, sl: *mut c_void) {
     unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_rs_agg_first_offer(f, sl, eb)) };
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_first_next(f: *mut CSiftAggFirst, sl: *mut c_void) -> bool {
+pub unsafe fn sift_agg_first_next(f: *mut CSiftAggFirst, sl: *mut c_void) -> bool {
     let mut got = false;
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
@@ -291,7 +287,6 @@ pub unsafe extern "C" fn sift_window_create(
     out
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_window_step(w: *mut CSiftWindowExec) -> bool {
     let mut emitted = false;
     unsafe {
@@ -468,13 +463,11 @@ pub unsafe extern "C" fn sift_agg_rows_next(
     got
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_rows_skip(r: *mut CSiftAggRows, n: i64) {
+pub unsafe fn sift_agg_rows_skip(r: *mut CSiftAggRows, n: i64) {
     unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_rs_agg_rows_skip(r, n, eb)) };
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_two_hash_new(
+pub unsafe fn sift_two_hash_new(
     dim: *mut c_void,
     ps: *mut c_void,
     ec: *mut c_void,
@@ -506,19 +499,13 @@ pub unsafe extern "C" fn sift_two_hash_next(h: *mut CTwoHash) -> *mut c_void {
     out
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_two_hash_put_cell(h: *mut CTwoHash, cell: *mut c_void) {
+pub unsafe fn sift_two_hash_put_cell(h: *mut CTwoHash, cell: *mut c_void) {
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| sift_rs_two_hash_put_cell(h, cell, eb));
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_two_fold_cell(
-    f: *mut TwoFold,
-    cell: *mut c_void,
-    spine: *mut c_void,
-) {
+pub unsafe fn sift_two_fold_cell(f: *mut TwoFold, cell: *mut c_void, spine: *mut c_void) {
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
             sift_rs_two_fold_cell(f, cell, spine, eb)
@@ -526,15 +513,13 @@ pub unsafe extern "C" fn sift_two_fold_cell(
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_two_fold_arm(f: *mut TwoFold, arm: *mut c_void, hash: *mut c_void) {
+pub unsafe fn sift_two_fold_arm(f: *mut TwoFold, arm: *mut c_void, hash: *mut c_void) {
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| sift_rs_two_fold_arm(f, arm, hash, eb));
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_two_fold_finish(f: *mut TwoFold) -> *mut c_void {
+pub unsafe fn sift_two_fold_finish(f: *mut TwoFold) -> *mut c_void {
     let mut out = ptr::null_mut();
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
@@ -560,8 +545,7 @@ pub unsafe extern "C" fn sift_two_fold_outer_spec(
     out
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_two_run_raw(
+pub unsafe fn sift_two_run_raw(
     ist: *mut c_void,
     sr: *mut c_void,
     g: *mut c_void,
@@ -611,8 +595,7 @@ pub unsafe extern "C" fn sift_stream_add_source(
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_stream_step(se: *mut CSiftStreamExec) -> bool {
+pub unsafe fn sift_stream_step(se: *mut CSiftStreamExec) -> bool {
     let mut more = false;
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
@@ -659,12 +642,7 @@ pub unsafe extern "C" fn sift_agg_tid_mask(
     active
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_wide_batch_init(
-    wb: *mut CSiftWideBatch,
-    cx: *mut HostMemCtx,
-    rows: u16,
-) {
+pub unsafe fn sift_wide_batch_init(wb: *mut CSiftWideBatch, cx: *mut HostMemCtx, rows: u16) {
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
             sift_rs_wide_batch_init(wb, cx, rows, eb)
@@ -672,8 +650,7 @@ pub unsafe extern "C" fn sift_wide_batch_init(
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_wide_batch_build(
+pub unsafe fn sift_wide_batch_build(
     wb: *mut CSiftWideBatch,
     ki: *const c_int,
     nk: c_int,
@@ -688,8 +665,7 @@ pub unsafe extern "C" fn sift_wide_batch_build(
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_wide_batch_upsert(
+pub unsafe fn sift_wide_batch_upsert(
     ht: *mut CSiftSaltedHT,
     wb: *const CSiftWideBatch,
     n: u16,
@@ -702,8 +678,7 @@ pub unsafe extern "C" fn sift_wide_batch_upsert(
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_wide_dict_upsert(
+pub unsafe fn sift_wide_dict_upsert(
     wb: *mut CSiftWideBatch,
     cx: *mut HostMemCtx,
     ht: *mut CSiftSaltedHT,
@@ -724,8 +699,7 @@ pub unsafe extern "C" fn sift_wide_dict_upsert(
     handled
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_str_batch_upsert(
+pub unsafe fn sift_str_batch_upsert(
     ht: *mut CSiftSaltedHT,
     kv: *const CSiftVec,
     sl: *const u16,
@@ -740,13 +714,11 @@ pub unsafe extern "C" fn sift_str_batch_upsert(
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn group_sets_settle(g: *mut CSiftAggGroup) {
+pub unsafe fn group_sets_settle(g: *mut CSiftAggGroup) {
     unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_rs_group_sets_settle(g, eb)) };
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn group_compact_batch(
+pub unsafe fn group_compact_batch(
     g: *mut CSiftAggGroup,
     s: *mut CAggSet,
     bs: *const CSiftBatchSel,
@@ -762,8 +734,7 @@ pub unsafe extern "C" fn group_compact_batch(
     handled
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn group_gid_fold_slice(
+pub unsafe fn group_gid_fold_slice(
     g: *mut CSiftAggGroup,
     s: *mut CAggSet,
     n: u16,
@@ -791,8 +762,7 @@ pub unsafe extern "C" fn group_compact_any(
     found
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn group_compact_next(
+pub unsafe fn group_compact_next(
     g: *mut CSiftAggGroup,
     s: *mut CAggSet,
     v: *mut u64,
@@ -807,8 +777,7 @@ pub unsafe extern "C" fn group_compact_next(
     acc
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn group_tlht_next(
+pub unsafe fn group_tlht_next(
     g: *mut CSiftAggGroup,
     s: *mut CAggSet,
     v: *mut u64,
@@ -823,13 +792,11 @@ pub unsafe extern "C" fn group_tlht_next(
     acc
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn group_bulk_settle(g: *mut CSiftAggGroup) {
+pub unsafe fn group_bulk_settle(g: *mut CSiftAggGroup) {
     unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_rs_group_bulk_settle(g, eb)) };
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn group_bulk_next(g: *mut CSiftAggGroup, v: *mut u64, n: *mut bool) -> bool {
+pub unsafe fn group_bulk_next(g: *mut CSiftAggGroup, v: *mut u64, n: *mut bool) -> bool {
     let mut got = false;
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
@@ -865,8 +832,7 @@ pub unsafe extern "C" fn sift_agg_group_fold_rec(
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn group_key_datums(
+pub unsafe fn group_key_datums(
     g: *const CSiftAggGroup,
     s: *const CAggSet,
     ht: *const CSiftSaltedHT,
@@ -898,8 +864,7 @@ pub unsafe extern "C" fn group_ht_any(
     found
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn group_agg_datum(
+pub unsafe fn group_agg_datum(
     g: *const CSiftAggGroup,
     a: *const CSiftAggCall,
     acc: *const CAggAcc,

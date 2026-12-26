@@ -157,9 +157,8 @@ pub unsafe extern "C" fn sift_cgord_decode_addrs(
 
 /// # Safety
 /// `kb`, `ab`, `key`, `addr` must be valid.
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_cgord_decode(
+pub unsafe fn sift_cgord_decode(
     mcxt: *mut HostMemCtx,
     kb: *const u8,
     klen: u32,

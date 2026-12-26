@@ -18,7 +18,7 @@ use crate::f2::leaf::{
 use crate::row::leaf::row_op_impl;
 use crate::row::pack::{
     SiftRowPackBlkC, SiftRowPackBlockEntryC, SiftRowPackBlockEntryV2C, SiftRowPackColC,
-    SiftRowPackHdrC, SiftRowPackRowC, sift_rs_row_pack_build,
+    SiftRowPackHdrC, SiftRowPackRowC,
 };
 use crate::row::pack_read::{
     sift_rs_row_pack_decode_block, sift_rs_row_pack_holds, sift_rs_row_pack_row,
@@ -79,34 +79,11 @@ fn row_op(op: c_int, io: &mut CRowOp) -> Result<(), SiftError> {
 
 /* ---- SEC_ROW_PACK direct exports & orchestration ---- */
 
-/// Direct C-ABI entrypoint `sift_row_pack_build`.
-///
-/// # Safety
-/// `rows` and `out` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_row_pack_build(
-    rows: *const c_void,
-    granules_len: u64,
-    out: *mut c_void,
-) -> bool {
-    // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
-    unsafe {
-        rs_out(ptr::null_mut(), false, |built, eb| {
-            sift_rs_row_pack_build(rows.cast(), granules_len, out, built, eb)
-        })
-    }
-}
-
 /// Direct C-ABI entrypoint `sift_row_pack_holds`.
 ///
 /// # Safety
 /// `b` must be a valid `SiftRowPackBlk`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_row_pack_holds(
-    b: *const SiftRowPackBlkC,
-    row: u32,
-    tid: u64,
-) -> bool {
+pub unsafe fn sift_row_pack_holds(b: *const SiftRowPackBlkC, row: u32, tid: u64) -> bool {
     // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
         rs_out(ptr::null_mut(), false, |holds, eb| {
@@ -119,11 +96,7 @@ pub unsafe extern "C" fn sift_row_pack_holds(
 ///
 /// # Safety
 /// `b` must be a valid `SiftRowPackBlk`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_row_pack_row(
-    b: *const SiftRowPackBlkC,
-    row: u32,
-) -> *mut SiftRowPackRowC {
+pub unsafe fn sift_row_pack_row(b: *const SiftRowPackBlkC, row: u32) -> *mut SiftRowPackRowC {
     // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
         rs_out(ptr::null_mut(), ptr::null_mut(), |out, eb| {
@@ -328,18 +301,6 @@ pub unsafe fn row_pack_check_rs(
             });
         }
         Ok(())
-    }
-}
-
-/// Direct C-ABI entrypoint `sift_row_pack_check`.
-///
-/// # Safety
-/// `rel` and `part` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_row_pack_check(rel: *mut c_void, part: *const c_void, nrows: u64) {
-    // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
-    unsafe {
-        tbl_pg_void(rel, || row_pack_check_rs(rel, part, nrows));
     }
 }
 

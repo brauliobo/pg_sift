@@ -248,11 +248,7 @@ fn lock_build_heap_impl(stmt: *mut c_void) -> Result<(), sift_host::SiftError> {
 ///
 /// # Safety
 /// `parse` must be a valid PG `Node *`; `err` must be writable.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_prepare_connect(
-    parse: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe fn sift_rs_col_prepare_connect(parse: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
     ffi_guard!(err, {
         // SAFETY: inspects PG `NodeTag` and `IndexStmt` fields.
         let stmt = unsafe { sift_r3_lock_ordinary_col_index(parse) };
@@ -267,8 +263,7 @@ pub unsafe extern "C" fn sift_rs_col_prepare_connect(
 ///
 /// # Safety
 /// `err` must be writable.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_drain_writers(
+pub unsafe fn sift_rs_col_drain_writers(
     relid: u32,
     mode: c_int,
     err: *mut SiftErrBuf,
@@ -320,11 +315,7 @@ pub unsafe extern "C" fn sift_rs_col_drain_writers(
 ///
 /// # Safety
 /// `fcinfo` must be a valid PG `FunctionCallInfo`; `err` must be writable.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_build_lock(
-    fcinfo: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe fn sift_rs_col_build_lock(fcinfo: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
     ffi_guard!(err, {
         let mut is_evtrig = false;
         // SAFETY: checks `CALLED_AS_EVENT_TRIGGER(fcinfo)` and extracts parsetree.

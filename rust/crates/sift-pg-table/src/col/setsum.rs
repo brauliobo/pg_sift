@@ -237,8 +237,7 @@ pub unsafe extern "C" fn sift_cset_pres_leaf_ok(
 
 /// # Safety
 /// `opt` must be null or a valid NUL-terminated C string.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_cset_keys_syntax(opt: *const c_char) -> *const c_char {
+pub unsafe fn sift_cset_keys_syntax(opt: *const c_char) -> *const c_char {
     if opt.is_null() {
         return ptr::null();
     }
@@ -258,8 +257,7 @@ pub unsafe extern "C" fn sift_cset_keys_syntax(opt: *const c_char) -> *const c_c
 
 /// # Safety
 /// `opt`, `s`, `names`, `spec` must be valid pointers (with `s` optionally null).
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_cset_keys_parse(
+pub unsafe fn sift_cset_keys_parse(
     opt: *const c_char,
     s: *const SiftColSchema,
     names: *const *const c_char,
@@ -296,8 +294,7 @@ pub unsafe extern "C" fn sift_cset_keys_parse(
 
 /// # Safety
 /// `c` must be valid; `out` must have room for `c.n` i64 values.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_cset_keys(c: *const SiftCPaggColC, out: *mut i64) -> u32 {
+pub unsafe fn sift_cset_keys(c: *const SiftCPaggColC, out: *mut i64) -> u32 {
     if c.is_null() || out.is_null() {
         return 0;
     }

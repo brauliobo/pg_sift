@@ -218,8 +218,7 @@ unsafe fn fst_as_view<'a>(fst: *const SiftFst) -> Option<FstView<'a>> {
 ///
 /// # Safety
 /// `fst` must be a valid `SiftFst`; `term` must point to `len` readable bytes; `val` must be writable.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_fst_lookup(
+pub unsafe fn sift_fst_lookup(
     fst: *const SiftFst,
     term: *const c_char,
     len: c_int,

@@ -11,33 +11,6 @@ host_group! { f2_part: F2PartHost {
         err: *mut SiftErrBuf
     ) -> SiftStatus;
     #[cfg(feature = "host-pg")]
-    raw sift_rs_granule_frame_f8(
-        v: *const crate::host::types::CGranuleView,
-        col: i32,
-        frame: u32,
-        out: *mut f64,
-        err: *mut SiftErrBuf
-    ) -> SiftStatus;
-    #[cfg(feature = "host-pg")]
-    raw sift_rs_granule_frame_ref(
-        v: *const crate::host::types::CGranuleView,
-        col: i32,
-        row: u16,
-        ref_out: *mut crate::host::types::CFrameRef,
-        framed_out: *mut bool,
-        err: *mut SiftErrBuf
-    ) -> SiftStatus;
-    #[cfg(feature = "host-pg")]
-    raw sift_rs_granule_frame_str(
-        v: *const crate::host::types::CGranuleView,
-        col: i32,
-        frame: u32,
-        off: *mut *mut u32,
-        bytes: *mut *mut c_char,
-        n_out: *mut i32,
-        err: *mut SiftErrBuf
-    ) -> SiftStatus;
-    #[cfg(feature = "host-pg")]
     raw sift_rs_granule_point_str(
         v: *const crate::host::types::CGranuleView,
         col: i32,
@@ -258,14 +231,6 @@ host_group! { f2_part: F2PartHost {
         err: *mut SiftErrBuf
     ) -> SiftStatus;
     #[cfg(feature = "host-pg")]
-    raw sift_r3_chunk_ints(
-        c: *const crate::host::types::CChunk,
-        k0: i32,
-        k1: i32,
-        out: *mut i64,
-        err: *mut SiftErrBuf
-    ) -> SiftStatus;
-    #[cfg(feature = "host-pg")]
     raw sift_r3_chunk_nonnull_rows(
         rf: *const sift_pg_core::abi::SiftChunkRef,
         p: *const c_char,
@@ -387,12 +352,6 @@ host_group! { f2_part: F2PartHost {
         err: *mut SiftErrBuf
     ) -> SiftStatus;
     #[cfg(feature = "host-pg")]
-    raw sift_rs_fsst_chunk_offsets(
-        f: *mut crate::host::types::CFsstChunk,
-        nn: u32,
-        err: *mut SiftErrBuf
-    ) -> SiftStatus;
-    #[cfg(feature = "host-pg")]
     raw_c sift_rs_fsst_chunk_open(
         c: *const crate::host::types::CChunk,
         f: *mut crate::host::types::CFsstChunk,
@@ -407,23 +366,6 @@ host_group! { f2_part: F2PartHost {
         out: *mut *const c_char,
         len: *mut u32,
         own: *mut *mut c_void,
-        err: *mut SiftErrBuf
-    ) -> SiftStatus;
-    #[cfg(feature = "host-pg")]
-    raw sift_r3_part_write_joined(
-        rel: *mut c_void,
-        part_id: u32,
-        part_gen: u64,
-        level: u16,
-        src: *const *mut c_void,
-        sdesc: *const crate::host::types::CPartDesc,
-        n: i32,
-        freeze: bool,
-        preagg_decl: *const c_void,
-        kll: *mut c_void,
-        granules_out: *mut u64,
-        writer_bytes_out: *mut u64,
-        out: *mut crate::host::types::CPartDesc,
         err: *mut SiftErrBuf
     ) -> SiftStatus;
     #[cfg(feature = "host-pg")]
@@ -484,13 +426,6 @@ host_group! { f2_part: F2PartHost {
         col: i32,
         kind: u16,
         out: *mut *const crate::host::types::part::CPartDict,
-        err: *mut SiftErrBuf
-    ) -> SiftStatus;
-    #[cfg(feature = "host-pg")]
-    raw sift_r3_part_dict_strings(
-        rel: *mut c_void,
-        part: *const c_void,
-        out: *mut *mut u32,
         err: *mut SiftErrBuf
     ) -> SiftStatus;
     #[cfg(feature = "host-pg")]
@@ -580,18 +515,6 @@ host_group! { f2_part: F2PartHost {
         err: *mut SiftErrBuf
     ) -> SiftStatus;
     #[cfg(feature = "host-pg")]
-    raw sift_r3_part_visit_tids(
-        rel: *mut c_void,
-        part: *const c_void,
-        dir: *const crate::host::types::CGranuleDesc,
-        g0: u32,
-        n: u32,
-        mode: i32,
-        visit: unsafe extern "C" fn(*mut c_void, u32, *const u64, u16),
-        arg: *mut c_void,
-        err: *mut SiftErrBuf
-    ) -> SiftStatus;
-    #[cfg(feature = "host-pg")]
     raw_c sift_part_add_section(
         secs: *mut crate::host::types::CSecInput,
         n: *mut i32,
@@ -634,28 +557,6 @@ host_group! { f2_part: F2PartHost {
     #[cfg(feature = "host-pg")]
     safe rows_ncol_ids(r: *const c_void) -> i32;
     #[cfg(feature = "host-pg")]
-    raw sift_r3_part_rows_writer_append(
-        w: *mut crate::host::types::CPartRowsWriter,
-        rows: *const c_void,
-        err: *mut SiftErrBuf
-    ) -> SiftStatus;
-    #[cfg(feature = "host-pg")]
-    raw sift_r3_part_rows_writer_finish(
-        w: *mut crate::host::types::CPartRowsWriter,
-        out: *mut crate::host::types::CPartDesc,
-        err: *mut SiftErrBuf
-    ) -> SiftStatus;
-    #[cfg(feature = "host-pg")]
-    raw sift_r3_part_rows_writer_open(
-        rel: *mut c_void,
-        part_id: u32,
-        part_gen: u64,
-        level: u16,
-        tier: i32,
-        out: *mut *mut crate::host::types::CPartRowsWriter,
-        err: *mut SiftErrBuf
-    ) -> SiftStatus;
-    #[cfg(feature = "host-pg")]
     raw sift_rs_promo_strs(
         c: *const crate::host::types::CChunk,
         k0: i32,
@@ -673,13 +574,6 @@ host_group! { f2_part: F2PartHost {
         bodies: *const crate::host::types::CPartBuf,
         refs: *const sift_pg_core::abi::SiftChunkRef,
         desc_out: *mut crate::host::types::CGranuleDesc,
-        err: *mut SiftErrBuf
-    ) -> SiftStatus;
-    #[cfg(feature = "host-pg")]
-    raw_c sift_rs_granule_chunk_off(
-        off: u64,
-        len: u64,
-        out: *mut u32,
         err: *mut SiftErrBuf
     ) -> SiftStatus;
     #[cfg(feature = "host-pg")]
@@ -712,14 +606,6 @@ host_group! { f2_part: F2PartHost {
         cols: *const crate::host::types::CColIn,
         ncols: i32,
         types: *const u32,
-        err: *mut SiftErrBuf
-    ) -> SiftStatus;
-    #[cfg(feature = "host-pg")]
-    raw sift_rs_range_zone_join(
-        out: *mut crate::host::types::CPartBuf,
-        rel: *mut c_void,
-        part: *const c_void,
-        goff: u32,
         err: *mut SiftErrBuf
     ) -> SiftStatus;
     #[cfg(feature = "host-pg")]

@@ -83,13 +83,7 @@ pub(super) fn merge_writer_bytes(budget: usize) -> usize {
 
 /// # Safety
 /// Caller must pass valid C-ABI pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn runs_run_note_term(
-    run: *mut CSiftRun,
-    len: c_int,
-    df: u64,
-    posbytes: u64,
-) {
+pub unsafe fn runs_run_note_term(run: *mut CSiftRun, len: c_int, df: u64, posbytes: u64) {
     // SAFETY: `run` is valid.
     unsafe {
         sift_rs_runs_note_term(
@@ -103,15 +97,13 @@ pub unsafe extern "C" fn runs_run_note_term(
     }
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_seg_postings(budget: usize) -> u64 {
+pub fn sift_seg_postings(budget: usize) -> u64 {
     // SAFETY: reads test knob.
     let knob = unsafe { r3_host_seg_postings_knob() };
     sift_rs_seg_postings(budget, knob)
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_merge_term_bytes(budget: usize) -> usize {
+pub fn sift_merge_term_bytes(budget: usize) -> usize {
     // SAFETY: reads test knob.
     let knob = unsafe { r3_host_seg_postings_knob() };
     sift_rs_merge_term_bytes(budget, knob)
@@ -128,8 +120,7 @@ fn fmt_run_file_stack(worker: c_int, run: c_int) -> [u8; 32] {
     buf
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_run_file(worker: c_int, run: c_int) -> *const c_char {
+pub fn sift_run_file(worker: c_int, run: c_int) -> *const c_char {
     RUN_FILE_BUF.with(|cell| {
         let mut b = cell.borrow_mut();
         // SAFETY: writes NUL-terminated ASCII name into thread-local buffer.
@@ -140,8 +131,7 @@ pub extern "C" fn sift_run_file(worker: c_int, run: c_int) -> *const c_char {
 
 /// # Safety
 /// Caller must pass valid C-ABI pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn run_new(
+pub unsafe fn run_new(
     mcxt: *mut c_void,
     fileset: *mut c_void,
     arena: *mut c_void,
@@ -171,12 +161,7 @@ pub unsafe extern "C" fn run_new(
 
 /// # Safety
 /// Caller must pass valid C-ABI pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn run_new_home(
-    mcxt: *mut c_void,
-    home: *mut CRunHome,
-    fields: c_int,
-) -> *mut CSiftRun {
+pub unsafe fn run_new_home(mcxt: *mut c_void, home: *mut CRunHome, fields: c_int) -> *mut CSiftRun {
     // SAFETY: allocates run using `home`'s fileset/arena and increments `home->nfiles`.
     unsafe {
         let id = (*home).nfiles;
@@ -233,8 +218,7 @@ pub(crate) unsafe fn run_open_write_status(
 
 /// # Safety
 /// Caller must pass valid C-ABI pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn run_open_write(run: *mut CSiftRun) -> *mut c_void {
+pub unsafe fn run_open_write(run: *mut CSiftRun) -> *mut c_void {
     let mut sp: *mut c_void = ptr::null_mut();
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: delegates to status helper.
@@ -267,19 +251,6 @@ pub(crate) unsafe fn run_open_read_status(
     }
 }
 
-/// # Safety
-/// Caller must pass valid C-ABI pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn runs_run_open(run: *mut CSiftRun) -> *mut c_void {
-    let mut sp: *mut c_void = ptr::null_mut();
-    let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: delegates to status helper.
-    let st = unsafe { run_open_read_status(run, &mut sp, &mut eb) };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { check_r3(st, &eb) };
-    sp
-}
-
 unsafe fn run_close_local(run: *mut CSiftRun) {
     // SAFETY: closes spool and deletes shared fileset entry if any.
     unsafe {
@@ -300,8 +271,7 @@ unsafe fn run_close_local(run: *mut CSiftRun) {
 
 /// # Safety
 /// Caller must pass valid C-ABI pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn runs_run_release(run: *mut CSiftRun) {
+pub unsafe fn runs_run_release(run: *mut CSiftRun) {
     // SAFETY: closes run's spool handle without deleting fileset backing.
     unsafe {
         r3_host_spool_close((*run).spool);
@@ -405,8 +375,7 @@ unsafe fn merge_to_run_status(
 
 /// # Safety
 /// Caller must pass valid C-ABI pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_merge_to_run(
+pub unsafe fn sift_merge_to_run(
     runs: *mut *mut CSiftRun,
     nruns: c_int,
     budget: usize,
@@ -440,8 +409,7 @@ unsafe extern "C" fn shrink_merge_cb(
 
 /// # Safety
 /// Caller must pass valid C-ABI pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_shrink_work(
+pub unsafe fn sift_shrink_work(
     runs: *mut *mut CSiftRun,
     nruns: c_int,
     target: c_int,
@@ -482,8 +450,7 @@ pub unsafe extern "C" fn sift_shrink_work(
 
 /// # Safety
 /// Caller must pass valid C-ABI pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_shrink_runs(
+pub unsafe fn sift_shrink_runs(
     runs: *mut *mut CSiftRun,
     nruns: c_int,
     target: c_int,
@@ -514,8 +481,7 @@ pub unsafe extern "C" fn sift_shrink_runs(
 
 /// # Safety
 /// Caller must pass valid C-ABI pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn runs_segw_begin(
+pub unsafe fn runs_segw_begin(
     wt: *mut c_void,
     seg_gen: u64,
     ref_p: *const CSiftScoreRef,
@@ -598,8 +564,7 @@ pub(super) unsafe fn runs_open_and_begin(
 
 /// # Safety
 /// Caller must pass valid C-ABI pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_runs_write_tracked(
+pub unsafe fn sift_runs_write_tracked(
     runs: *mut *mut CSiftRun,
     nruns: c_int,
     budget: usize,
@@ -667,8 +632,7 @@ pub unsafe extern "C" fn sift_runs_write(
 
 /// # Safety
 /// Caller must pass valid C-ABI pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_runs_close(runs: *mut *mut CSiftRun, nruns: c_int) {
+pub unsafe fn sift_runs_close(runs: *mut *mut CSiftRun, nruns: c_int) {
     // SAFETY: closes every run.
     unsafe {
         for i in 0..(nruns as usize) {
@@ -679,8 +643,7 @@ pub unsafe extern "C" fn sift_runs_close(runs: *mut *mut CSiftRun, nruns: c_int)
 
 /// # Safety
 /// Caller must pass valid C-ABI pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_runs_splittable(runs: *mut *mut CSiftRun, nruns: c_int) -> bool {
+pub unsafe fn sift_runs_splittable(runs: *mut *mut CSiftRun, nruns: c_int) -> bool {
     // SAFETY: checks trailer and fileset on every run.
     unsafe {
         for i in 0..(nruns as usize) {
