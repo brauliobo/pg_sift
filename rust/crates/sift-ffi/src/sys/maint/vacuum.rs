@@ -236,8 +236,8 @@ pub unsafe extern "C" fn sift_rs_maint_bulkdelete_cb(arg: *mut c_void) {
         }
         if !out && !report_prog {
             for i in 0..nsegs {
-                // SAFETY: `segs` has `nsegs` entries; `SIFT_SEG_TOMB == 2`.
-                if unsafe { (*segs.add(i as usize)).kind } == 2 {
+                // SAFETY: `segs` has `nsegs` entries; `SIFT_SEG_TOMB == 4`.
+                if unsafe { (*segs.add(i as usize)).kind } == 4 {
                     let mut ta = SiftPmLeafArgs::default();
                     ta.i[0] = 3;
                     ta.i[1] = i64::from(i);
