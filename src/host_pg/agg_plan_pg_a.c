@@ -893,6 +893,27 @@ ap_make_node_op(SiftApArgs *a)
 	a->p[0] = sub == 0 ? ap_make_or_copy((uint32) a->u[1], a->p[0]) : sub == 1 ? (void *) makeVar((Index) a->u[1], (AttrNumber) a->i[0], (Oid) a->u[2], (int32) a->i[1], (Oid) a->u[3], (Index) a->u[4]) : sub == 2 ? (void *) makeConst((Oid) a->u[1], (int32) a->i[0], (Oid) a->u[2], (int) a->i[1], (Datum) a->u[3], a->u[4] != 0, a->u[5] != 0) : sub == 4 ? (void *) makeFuncExpr((Oid) a->u[1], (Oid) a->u[2], (List *) a->p[0], (Oid) a->u[3], (Oid) a->u[4], (CoercionForm) a->i[0]) : sub == 5 ? (void *) makeBoolConst(a->u[1] != 0, a->u[2] != 0) : sub == 6 ? (void *) makeNullConst((Oid) a->u[1], (int32) a->i[0], (Oid) a->u[2]) : sub == 7 ? (void *) makeBoolExpr((BoolExprType) a->i[0], (List *) a->p[0], (int) a->i[1]) : sub == 8 ? (void *) makeTargetEntry((Expr *) a->p[0], (AttrNumber) a->i[0], a->p[1] != NULL ? (a->u[1] != 0 ? pstrdup((const char *) a->p[1]) : (char *) a->p[1]) : NULL, a->i[1] != 0) : sub == 9 ? (void *) makeVarFromTargetEntry((Index) a->u[1], (TargetEntry *) a->p[0]) : sub == 10 ? (void *) makeRelabelType((Expr *) a->p[0], (Oid) a->u[1], (int32) a->i[0], (Oid) a->u[2], (CoercionForm) a->i[1]) : sub == 11 ? (void *) makeFromExpr((List *) a->p[0], (Node *) a->p[1]) : sub == 12 ? (void *) makeString(a->u[1] != 0 ? pstrdup((const char *) a->p[0]) : (char *) a->p[0]) : sub == 13 ? (void *) makeInteger((int) a->i[0]) : sub == 14 ? (void *) makeAlias(a->u[1] != 0 ? pstrdup((const char *) a->p[0]) : (char *) a->p[0], (List *) a->p[1]) : sub == 16 ? (void *) flatCopyTargetEntry((TargetEntry *) a->p[0]) : (void *) makeGroupingSet((GroupingSetKind) a->i[0], (List *) a->p[0], (int) a->i[1]);
 }
 
+static char *
+ap_fmt_one(const char *fmt, const char *sarg, int iarg, bool is_str)
+{
+	StringInfoData buf;
+	const char *p = strstr(fmt, is_str ? "%s" : "%d");
+
+	initStringInfo(&buf);
+	if (p == NULL)
+	{
+		appendStringInfoString(&buf, fmt);
+		return buf.data;
+	}
+	appendBinaryStringInfo(&buf, fmt, (int) (p - fmt));
+	if (is_str)
+		appendStringInfoString(&buf, sarg ? sarg : "");
+	else
+		appendStringInfo(&buf, "%d", iarg);
+	appendStringInfoString(&buf, p + 2);
+	return buf.data;
+}
+
 static void
 ap_str_op(SiftApArgs *a)
 {
@@ -907,7 +928,7 @@ ap_str_op(SiftApArgs *a)
 	else if (sub == 7)
 		ereport(ERROR, (errcode((int) a->i[0]), errmsg("%s", (const char *) a->p[0])));
 	else
-		a->p[0] = sub == 1 ? (void *) makeStringInfo() : sub == 4 ? (void *) quote_identifier((const char *) a->p[0]) : sub == 5 ? (void *) psprintf((const char *) a->p[0], (const char *) a->p[1]) : (void *) psprintf((const char *) a->p[0], (int) a->i[0]);
+		a->p[0] = sub == 1 ? (void *) makeStringInfo() : sub == 4 ? (void *) quote_identifier((const char *) a->p[0]) : (void *) ap_fmt_one((const char *) a->p[0], (const char *) a->p[1], (int) a->i[0], sub == 5);
 }
 
 SiftStatus
