@@ -11,9 +11,10 @@ use core::ptr;
 use sift_host::SiftError;
 
 use super::{op_e, p2u, pb_cb, tfn, u2p};
+use crate::abi::consts::PVC_RECURSE_PLACEHOLDERS;
 use crate::agg::plan::host::client::{
     SiftApArgs, ap_op, ap_q, arr_rw, ast_op, bms_op, bms_q, fd_addr, fd_batch, fd_get, fd_set,
-    fd_set_batch, list_op, list_q, make_node_op, mem_op, node_tags,
+    fd_set_batch, list_op, list_q, make_node_op, mem_op, node_tags, pull_vars,
 };
 use crate::agg::plan::host::fields::*;
 use crate::agg::plan::pb::SiftPbLeafArgs;
@@ -210,7 +211,7 @@ pub(crate) fn op_jstar(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                     a.u[0] = 0;
                     return Ok(());
                 }
-                let vs = ast_op(45, e, ptr::null_mut(), ptr::null_mut(), 0, 0, 8, 0)?.p[0];
+                let vs = pull_vars(e, PVC_RECURSE_PLACEHOLDERS)?;
                 for j in 0..list_q(0, vs, 0, ptr::null_mut(), 0) as i64 {
                     let v = u2p(list_q(1, vs, j, ptr::null_mut(), 0));
                     let att = fd_get(v, FD_VAR_VARATTNO) as i64;

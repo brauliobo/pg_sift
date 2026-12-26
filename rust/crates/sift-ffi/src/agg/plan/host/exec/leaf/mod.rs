@@ -211,10 +211,10 @@ fn op_408_0_3(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                     )
                 }
                 4 => {
-                    tfn(342, BufFileWrite as *mut c_void, &[p0, p1, a.u[1]])?;
+                    tfn(342, BufFileWrite as *mut c_void, &[p0, p1, a.u[2]])?;
                 }
                 _ => {
-                    tfn(342, BufFileReadExact as *mut c_void, &[p0, p1, a.u[1]])?;
+                    tfn(342, BufFileReadExact as *mut c_void, &[p0, p1, a.u[2]])?;
                 }
             }
             Ok(true)

@@ -1,5 +1,6 @@
 #![allow(unused_imports, unused_variables, unused_mut)]
 use super::*;
+use crate::abi::consts::{PVC_RECURSE_AGGREGATES, PVC_RECURSE_WINDOWFUNCS};
 
 pub(crate) fn dispatch_part(op: u32, a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
     let mut ap = SiftApArgs::default();
@@ -474,17 +475,10 @@ pub(crate) fn dispatch_part(op: u32, a: &mut SiftPbLeafArgs) -> Result<(), SiftE
                 *a = SiftPbLeafArgs::default().with_p(&[ap.p[0]]);
             }
             4 => {
-                *a = SiftPbLeafArgs::default().with_p(&[ast_op(
-                    45,
+                *a = SiftPbLeafArgs::default().with_p(&[pull_vars(
                     a.p[0],
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    0,
-                    0,
-                    2 | 4 | 8,
-                    0,
-                )?
-                .p[0]])
+                    PVC_RECURSE_AGGREGATES | PVC_RECURSE_WINDOWFUNCS | PVC_RECURSE_PLACEHOLDERS,
+                )?])
             }
             5 => {
                 *a = SiftPbLeafArgs::default().with_u(&[tfn(

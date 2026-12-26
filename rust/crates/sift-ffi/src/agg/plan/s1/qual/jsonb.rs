@@ -251,7 +251,7 @@ pub(crate) fn jsonb_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
                 return Ok((-1i64) as u64);
             }
             match lit.kind {
-                b'0' => Ok(0),
+                b'z' => Ok(0),
                 b's' => {
                     io.out[2] = p2u(lit.s.cast());
                     io.out[3] = lit.len as u32 as u64;

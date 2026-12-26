@@ -16,14 +16,15 @@ use crate::agg::plan::host::client::{
 use crate::agg::plan::host::fields::*;
 use crate::agg::plan::s1::host::S1Io;
 
+/// Mirrors `Lit` (`src/agg/jsonpath.h`).
 #[repr(C)]
 #[derive(Copy, Clone)]
 pub(crate) struct ApLit {
     kind: u8,
-    b: bool,
-    num: *mut c_void,
     s: *const core::ffi::c_char,
     len: c_int,
+    num: *mut c_void,
+    b: bool,
 }
 
 use crate::agg::plan::expr::lower::sift_agg_input_add_text;

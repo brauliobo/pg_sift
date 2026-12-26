@@ -369,7 +369,7 @@ pub(crate) fn handle_part(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                             false,
                             0,
                         ))
-                        .cast::<u32>()
+                        .cast::<u64>()
                     } else {
                         ptr::null()
                     };
@@ -390,7 +390,7 @@ pub(crate) fn handle_part(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                             int_key_datum(ty as u32, unsafe { *ps[i].keys.add(j) })
                         } else {
                             let row = unsafe { *ps[i].rows.add(j) } as usize;
-                            let ptr_j = arena + u64::from(unsafe { *col_arr.add(row) });
+                            let ptr_j = arena + unsafe { *col_arr.add(row) };
                             if nat {
                                 tfn(
                                     26,

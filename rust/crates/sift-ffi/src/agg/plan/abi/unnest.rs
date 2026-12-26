@@ -193,10 +193,10 @@ pub(crate) const INNER_VAR: i32 = -1;
 pub(crate) const OUTER_VAR: i32 = -2;
 pub(crate) const INDEX_VAR: i32 = -3;
 
-pub(crate) use crate::agg::plan::consts::PVC_INCLUDE_AGGREGATES;
-pub(crate) const PVC_RECURSE_AGGREGATES: i32 = 2;
-pub(crate) const PVC_RECURSE_WINDOWFUNCS: i32 = 8;
-pub(crate) const PVC_RECURSE_PLACEHOLDERS: i32 = 32;
+pub(crate) use crate::abi::consts::{
+    PVC_INCLUDE_AGGREGATES, PVC_RECURSE_AGGREGATES, PVC_RECURSE_PLACEHOLDERS,
+    PVC_RECURSE_WINDOWFUNCS,
+};
 pub(crate) use crate::agg::plan::consts::QTW_EXAMINE_RTES_BEFORE;
 pub(crate) const MCXT_ALLOC_ZERO: i32 = 0x04;
 

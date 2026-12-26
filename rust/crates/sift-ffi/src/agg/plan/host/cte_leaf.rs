@@ -9,6 +9,9 @@ use std::ffi::CString;
 
 use sift_host::SiftError;
 
+use crate::abi::consts::{
+    PVC_RECURSE_AGGREGATES, PVC_RECURSE_PLACEHOLDERS, PVC_RECURSE_WINDOWFUNCS,
+};
 use crate::agg::plan::host::client as ap_host;
 use crate::agg::plan::host::client::{
     SiftApArgs, ap_op, ap_q, bms_op, bms_q, list_q, make_node_op, mem_op, node_tags,
@@ -216,17 +219,8 @@ fn eval_pred(sub: u64, a: &[u64; 8], out: &mut [u64; 8]) -> Result<(), SiftError
                 as usize as u64
         }
         103 => {
-            out[0] = ap_host::ast_op(
-                45,
-                p1,
-                ptr::null_mut(),
-                ptr::null_mut(),
-                0,
-                0,
-                1 | 4 | 16,
-                0,
-            )?
-            .p[0] as usize as u64
+            let flags = PVC_RECURSE_AGGREGATES | PVC_RECURSE_WINDOWFUNCS | PVC_RECURSE_PLACEHOLDERS;
+            out[0] = ap_host::pull_vars(p1, flags)? as usize as u64;
         }
         104 => {
             out[0] = ap_host::ast_op(43, p1, ptr::null_mut(), ptr::null_mut(), 0, 0, 0, 0)?.p[0]

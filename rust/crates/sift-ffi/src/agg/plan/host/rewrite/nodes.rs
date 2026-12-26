@@ -1,6 +1,7 @@
 #![cfg(feature = "host-pg")]
 #![allow(unused_imports)]
 use super::*;
+use crate::agg::plan::consts::{LIMIT_OPTION_COUNT, LIMIT_OPTION_WITH_TIES};
 
 pub(crate) fn get_query_rte(op: u32, p: *const c_void, b: u64) -> [u64; 4] {
     if op == 1 {
@@ -106,8 +107,8 @@ pub(crate) fn get_query_rte(op: u32, p: *const c_void, b: u64) -> [u64; 4] {
             | (u64::from(lo != 0) << 15)
             | (u64::from(ct != 0) << 16)
             | (u64::from(rm != 0) << 17)
-            | (u64::from(lopt == 1) << 18)
-            | (u64::from(lopt == 2) << 19)
+            | (u64::from(lopt == LIMIT_OPTION_COUNT) << 18)
+            | (u64::from(lopt == LIMIT_OPTION_WITH_TIES) << 19)
             | (u64::from(gd != 0) << 20)
             | (u64::from(cst != 0) << 21)
             | (u64::from(pm != 0) << 22)

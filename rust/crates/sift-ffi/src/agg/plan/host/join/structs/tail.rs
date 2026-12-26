@@ -1,5 +1,6 @@
 #![allow(unused_imports, unused_variables, unused_mut)]
 use super::*;
+use crate::agg::plan::consts::LIMIT_OPTION_COUNT;
 
 pub(crate) fn jpg_structs_part(
     op: u32,
@@ -563,7 +564,7 @@ pub(crate) fn jpg_structs_part(
                         FD_LIMIT_LIMITOPTION,
                     ],
                 );
-                out = [lc, lo, u64::from(lopt == 1), 0];
+                out = [lc, lo, u64::from(lopt == LIMIT_OPTION_COUNT), 0];
             }
         },
         96 => match c {

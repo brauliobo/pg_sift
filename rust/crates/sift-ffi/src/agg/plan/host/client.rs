@@ -5,7 +5,7 @@
 
 #![allow(dead_code)]
 
-use core::ffi::c_void;
+use core::ffi::{c_int, c_void};
 use core::ptr;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
@@ -66,7 +66,7 @@ unsafe extern "C" {
         sig: u32,
         fn_ptr: *mut c_void,
         a: *const u64,
-        na: core::ffi::c_int,
+        na: c_int,
         out: *mut u64,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
@@ -83,7 +83,7 @@ pub(crate) fn try_fn(sig: u32, fn_ptr: *mut c_void, args: &[u64]) -> Result<[u64
                 sig,
                 fn_ptr,
                 args.as_ptr(),
-                args.len() as core::ffi::c_int,
+                args.len() as c_int,
                 out.as_mut_ptr(),
                 eb,
             )
@@ -340,6 +340,13 @@ pub(crate) fn ast_op(
     a.i[1] = i1;
     ap_op(4, &mut a)?;
     Ok(a)
+}
+
+/// `pull_var_clause(node, flags)`; `flags` are the `PVC_*` constants.
+#[inline]
+pub(crate) fn pull_vars(node: *mut c_void, flags: c_int) -> Result<*mut c_void, SiftError> {
+    let nil = core::ptr::null_mut();
+    Ok(ast_op(45, node, nil, nil, 0, 0, i64::from(flags), 0)?.p[0])
 }
 
 /// Throwing PG node constructor / shallow copy (`op 6`).

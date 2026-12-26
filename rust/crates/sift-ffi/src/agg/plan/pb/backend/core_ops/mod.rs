@@ -12,9 +12,10 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use super::{op_d, p2u, pb_cb, tfn, u2p};
+use crate::abi::consts::{PVC_INCLUDE_WINDOWFUNCS, PVC_RECURSE_PLACEHOLDERS};
 use crate::agg::plan::host::client::{
     SiftApArgs, ap_op, ap_q, arr_rw, ast_op, bms_op, bms_q, fd_addr, fd_batch, fd_get, fd_set,
-    fd_set_batch, list_op, list_q, make_node_op, mem_op, struct_size,
+    fd_set_batch, list_op, list_q, make_node_op, mem_op, pull_vars, struct_size,
 };
 use crate::agg::plan::host::fields::*;
 use crate::agg::plan::pb::SiftPbLeafArgs;
@@ -270,17 +271,8 @@ pub(crate) fn dispatch(op: u32, a: &mut SiftPbLeafArgs) -> Result<(), SiftError>
         }
         5 => match a.u[0] {
             0 => {
-                *a = SiftPbLeafArgs::default().with_p(&[ast_op(
-                    45,
-                    a.p[0],
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    0,
-                    0,
-                    8,
-                    0,
-                )?
-                .p[0]])
+                *a = SiftPbLeafArgs::default()
+                    .with_p(&[pull_vars(a.p[0], PVC_RECURSE_PLACEHOLDERS)?])
             }
             1 => {
                 *a = SiftPbLeafArgs::default().with_p(&[ast_op(
@@ -309,11 +301,11 @@ pub(crate) fn dispatch(op: u32, a: &mut SiftPbLeafArgs) -> Result<(), SiftError>
             }
             4 => {
                 let ac = ast_op(54, a.p[0], ptr::null_mut(), ptr::null_mut(), 0, 0, 0, 0)?.p[0];
-                let vs = ast_op(45, ac, ptr::null_mut(), ptr::null_mut(), 0, 0, 8, 0)?.p[0];
+                let vs = pull_vars(ac, PVC_RECURSE_PLACEHOLDERS)?;
                 *a = SiftPbLeafArgs::default().with_p(&[vs, ac]);
             }
             5 => {
-                let vs = ast_op(45, a.p[0], ptr::null_mut(), ptr::null_mut(), 0, 0, 8, 0)?.p[0];
+                let vs = pull_vars(a.p[0], PVC_RECURSE_PLACEHOLDERS)?;
                 let mut uq = ptr::null_mut();
                 let n = list_q(0, vs, 0, ptr::null_mut(), 0);
                 for i in 0..n as i64 {
@@ -323,7 +315,7 @@ pub(crate) fn dispatch(op: u32, a: &mut SiftPbLeafArgs) -> Result<(), SiftError>
                 *a = SiftPbLeafArgs::default().with_p(&[uq]);
             }
             6 => {
-                let vs = ast_op(45, a.p[0], ptr::null_mut(), ptr::null_mut(), 0, 0, 0, 0)?.p[0];
+                let vs = pull_vars(a.p[0], 0)?;
                 let mut b = ptr::null_mut();
                 let mut g2 = SiftApArgs::default();
                 g2.u[0] = 2;
@@ -401,17 +393,10 @@ pub(crate) fn dispatch(op: u32, a: &mut SiftPbLeafArgs) -> Result<(), SiftError>
                 .p[0]])
             }
             11 => {
-                *a = SiftPbLeafArgs::default().with_p(&[ast_op(
-                    45,
+                *a = SiftPbLeafArgs::default().with_p(&[pull_vars(
                     a.p[0],
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    0,
-                    0,
-                    1 | 8,
-                    0,
-                )?
-                .p[0]])
+                    PVC_INCLUDE_WINDOWFUNCS | PVC_RECURSE_PLACEHOLDERS,
+                )?])
             }
             12 => {
                 let _ = ast_op(32, a.p[0], ptr::null_mut(), ptr::null_mut(), 0, 0, 0, 0)?;

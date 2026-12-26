@@ -1,6 +1,7 @@
 #![cfg(feature = "host-pg")]
 #![allow(unused_imports)]
 use super::*;
+use crate::agg::plan::host::client::pull_vars;
 
 pub(crate) fn op_gsets(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
     let mut ap = SiftApArgs::default();
@@ -105,7 +106,7 @@ pub(crate) fn op_gsets(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
             };
             let mut vn = ptr::null_mut();
             if !is3 && !dp.is_null() {
-                let vs = ast_op(45, a.p[1], ptr::null_mut(), ptr::null_mut(), 0, 0, 0, 0)?.p[0];
+                let vs = pull_vars(a.p[1], 0)?;
                 for i in 0..list_q(0, vs, 0, ptr::null_mut(), 0) as i64 {
                     let v = u2p(list_q(1, vs, i, ptr::null_mut(), 0));
                     let mut an_a = SiftApArgs::default();

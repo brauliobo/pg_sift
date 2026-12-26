@@ -13,6 +13,7 @@ use core::ptr;
 
 use sift_host::SiftError;
 
+use crate::abi::consts::PVC_RECURSE_PLACEHOLDERS;
 use crate::agg::plan::host::client as ap_host;
 use crate::agg::plan::host::client::{
     SiftApArgs, ap_op, ap_q, bms_op, bms_q, fd_get, fd_set, list_q, make_node_op, mem_op, node_tags,
@@ -229,10 +230,7 @@ pub(crate) fn jpg4_ap(op: u32, a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u
             out[0] = if c == 0 {
                 p2u(ap_host::ast_op(43, u2p(b), u2p(a), ptr::null_mut(), 0, 0, 0, 0)?.p[0])
             } else {
-                p2u(
-                    ap_host::ast_op(45, u2p(a), ptr::null_mut(), ptr::null_mut(), 0, 0, 16, 0)?.p
-                        [0],
-                )
+                p2u(ap_host::pull_vars(u2p(a), PVC_RECURSE_PLACEHOLDERS)?)
             };
         }
         14 => match c {

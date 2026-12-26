@@ -1,6 +1,7 @@
 #![cfg(feature = "host-pg")]
 #![allow(unused_imports)]
 use super::*;
+use crate::abi::consts::PVC_RECURSE_PLACEHOLDERS;
 
 pub(crate) fn scope_expr(a: u64, b: u64, c: i32, out: &mut [u64; 4]) -> Result<u64, SiftError> {
     let mut ap = SiftApArgs::default();
@@ -219,10 +220,7 @@ pub(crate) fn scope_expr(a: u64, b: u64, c: i32, out: &mut [u64; 4]) -> Result<u
             ap_host::ast_op(40, pa, ptr::null_mut(), ptr::null_mut(), 0, 0, 0, 0)?.p[0] as usize
                 as u64,
         ),
-        52 => Ok(
-            ap_host::ast_op(45, pa, ptr::null_mut(), ptr::null_mut(), 0, 0, 16, 0)?.p[0] as usize
-                as u64,
-        ),
+        52 => Ok(ap_host::pull_vars(pa, PVC_RECURSE_PLACEHOLDERS)? as usize as u64),
         53 => Ok(
             ap_host::ast_op(48, pa, ptr::null_mut(), ptr::null_mut(), 0, 0, 0, 0)?.p[0] as usize
                 as u64,

@@ -186,6 +186,17 @@ pub struct CSiftAggKey {
     pub null_safe: bool,
 }
 
+impl Default for CSiftAggKey {
+    fn default() -> Self {
+        Self {
+            expr: core::ptr::null(),
+            opno: 0,
+            collid: 0,
+            null_safe: false,
+        }
+    }
+}
+
 /// C-ABI mirror of `SiftColVerSum` (`src/col/f1/ver.h`, 16 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]

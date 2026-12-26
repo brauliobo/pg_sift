@@ -106,17 +106,6 @@ pub struct CSiftAggFoundStats {
 
 pub(crate) use crate::abi::sift_types::CSiftAggKey;
 
-impl Default for CSiftAggKey {
-    fn default() -> Self {
-        Self {
-            expr: ptr::null(),
-            opno: 0,
-            collid: 0,
-            null_safe: false,
-        }
-    }
-}
-
 pub(crate) fn mcxt_create_small(parent: u64, name: &CStr) -> Result<u64, SiftError> {
     let mut out: *mut c_void = ptr::null_mut();
     host_try(|eb| {

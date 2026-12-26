@@ -14,6 +14,13 @@ pub use sift_abi::pg::{
     NAMEDATALEN, PG_MAX_ALLOC_SIZE, USECS_PER_DAY, USECS_PER_SEC, VARHDRSZ,
 };
 
+// ---- PostgreSQL `pull_var_clause` flags (`optimizer/optimizer.h`) ----
+pub const PVC_INCLUDE_AGGREGATES: c_int = 0x0001;
+pub const PVC_RECURSE_AGGREGATES: c_int = 0x0002;
+pub const PVC_INCLUDE_WINDOWFUNCS: c_int = 0x0004;
+pub const PVC_RECURSE_WINDOWFUNCS: c_int = 0x0008;
+pub const PVC_RECURSE_PLACEHOLDERS: c_int = 0x0020;
+
 // ---- PostgreSQL lock modes (`storage/lockdefs.h`) ----
 pub const NO_LOCK: c_int = 0;
 pub const ACCESS_SHARE_LOCK: c_int = 1;

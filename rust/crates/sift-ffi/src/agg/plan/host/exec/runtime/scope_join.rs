@@ -116,7 +116,7 @@ pub(crate) fn op_405(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 );
             }
         }
-        3 if b != 8 && b != 14 => {
+        3 => {
             if b == 4 {
                 a.u[0] = fd_get(a.p[0], FD_SIFTAGGGROUP_SPEC);
                 a.u[1] = tfn(0, sift_agg_group_takes_cells as *mut c_void, &[p0])?;
@@ -180,10 +180,11 @@ pub(crate) fn op_405(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                         )?;
                         0
                     }
-                    _ => {
+                    13 => {
                         tfn(34, a.p[0], &[in_u(0), in_u(1), in_u(2), in_u(3)])?;
                         0
                     }
+                    _ => return Ok(false),
                 };
             }
         }

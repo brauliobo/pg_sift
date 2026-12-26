@@ -34,7 +34,7 @@ PROBE_FLAVOURS = ((), ("-DSIFT_TESTING",), ("-DSIFT_VULKAN",))
 PG_HEADERS = (
     "postgres.h", "access/skey.h", "access/stratnum.h", "access/tableam.h", "access/toast_compression.h",
     "access/transam.h", "access/xact.h", "catalog/pg_namespace_d.h", "catalog/pg_type_d.h",
-    "commands/progress.h", "executor/executor.h", "nodes/lockoptions.h", "storage/block.h",
+    "commands/progress.h", "executor/executor.h", "nodes/lockoptions.h", "optimizer/optimizer.h", "storage/block.h",
     "storage/buf.h", "storage/bufpage.h", "storage/lockdefs.h", "storage/off.h", "utils/dsa.h", "utils/snapshot.h",
 )
 PG_ALIASES = dict(p.split("=") for p in (
@@ -62,7 +62,7 @@ PG_ALIASES = dict(p.split("=") for p in (
     "DATE_OID=DATEOID TIMESTAMP_OID=TIMESTAMPOID TIMESTAMPTZ_OID=TIMESTAMPTZOID PG_MAX_ALLOC_SIZE=MaxAllocSize"
 ).split())
 PG_DIRECT_RE = re.compile(
-    r"^(?:SK_|EXEC_FLAG_|SUBXACT_EVENT_|XACT_EVENT_|PROGRESS_|TOAST_|TUPLE_LOCK_FLAG_|SNAPSHOT_|"
+    r"^(?:SK_|PVC_|EXEC_FLAG_|SUBXACT_EVENT_|XACT_EVENT_|PROGRESS_|TOAST_|TUPLE_LOCK_FLAG_|SNAPSHOT_|"
     r"(?:BOOL|BYTEA|CHAR|NAME|INT[248]|REGPROC|TEXT|OID|TID|XID|CID|JSON|XML|POINT|LSEG|PATH|BOX|POLYGON|LINE|"
     r"FLOAT[48]|CIRCLE|MONEY|CASH|MACADDR8?|INET|CIDR|BPCHAR|VARCHAR|DATE|TIME|TIMESTAMP|TIMESTAMPTZ|INTERVAL|"
     r"TIMETZ|BIT|VARBIT|NUMERIC|UUID|JSONB)OID$|BLCKSZ$|PG_CACHE_LINE_SIZE$|NAMEDATALEN$|VARHDRSZ$|"

@@ -62,10 +62,10 @@ pub const AGG_PLAIN: u32 = 0;
 pub const AGG_SORTED: u32 = 1;
 pub const AGG_HASHED: u32 = 2;
 
-pub(crate) use crate::agg::plan::consts::PVC_INCLUDE_AGGREGATES;
-pub const PVC_INCLUDE_WINDOWFUNCS: i32 = 0x0004;
+pub use crate::abi::consts::{
+    PVC_INCLUDE_AGGREGATES, PVC_INCLUDE_WINDOWFUNCS, PVC_RECURSE_PLACEHOLDERS,
+};
 pub const PVC_INCLUDE_PLACEHOLDERS: i32 = 0x0010;
-pub const PVC_RECURSE_PLACEHOLDERS: i32 = 0x0020;
 pub const QTW_IGNORE_RT_SUBQUERIES: i32 = 0x01;
 pub const QTW_IGNORE_CTE_SUBQUERIES: i32 = 0x02;
 pub const QTW_IGNORE_JOINALIASES: i32 = 0x04;

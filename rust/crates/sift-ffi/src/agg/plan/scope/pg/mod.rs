@@ -13,6 +13,7 @@ pub(crate) mod exec;
 #[cfg(feature = "host-pg")]
 pub(crate) mod nodes;
 
+use crate::agg::plan::consts::LIMIT_OPTION_COUNT;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
@@ -376,7 +377,7 @@ pub(crate) fn pg_raw_ap(
                             FD_QUERY_ROWMARKS,
                         ],
                     );
-                    out = [lc, lo, u64::from(lopt == 1), rm];
+                    out = [lc, lo, u64::from(lopt == LIMIT_OPTION_COUNT), rm];
                 }
             }
         }

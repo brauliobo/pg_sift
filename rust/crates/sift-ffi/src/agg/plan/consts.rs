@@ -85,6 +85,7 @@ pub(crate) use crate::abi::consts::JOIN_LEFT;
 #[allow(unused_imports)]
 pub(crate) use crate::abi::consts::JOIN_SEMI;
 pub(crate) const LIMIT_OPTION_COUNT: u64 = 0;
+pub(crate) const LIMIT_OPTION_WITH_TIES: u64 = 1;
 pub const MAX_ALLOC_SIZE: u64 = 0x3fff_ffff;
 pub(crate) const OR_EXPR: u64 = 1;
 pub(crate) const OUTER_VAR: u32 = (-2i32) as u32;
@@ -158,7 +159,8 @@ pub(crate) use crate::abi::consts::FIRST_LOW_INVALID_HEAP_ATT;
 #[allow(unused_imports)]
 pub(crate) use crate::abi::consts::TEXTARRAYOID;
 pub(crate) const F_JSONB_TYPEOF: u32 = 3210;
-pub(crate) const PVC_RECURSE_PLACEHOLDERS: i64 = 1 << 4;
+pub(crate) const PVC_RECURSE_PLACEHOLDERS: i64 =
+    crate::abi::consts::PVC_RECURSE_PLACEHOLDERS as i64;
 #[allow(unused_imports)]
 pub use crate::abi::consts::SAGG_J_INNER_EQUI;
 #[allow(unused_imports)]
@@ -241,7 +243,8 @@ pub(crate) const OID_TIMESTAMP: u32 = 1114;
 pub(crate) const OID_TSRANGE: u32 = 3908;
 pub(crate) const OID_TSTZRANGE: u32 = 3910;
 pub(crate) const OID_VARCHAR: u32 = 1043;
-pub(crate) const PVC_INCLUDE_AGGREGATES: i32 = 1;
+#[allow(unused_imports)]
+pub(crate) use crate::abi::consts::PVC_INCLUDE_AGGREGATES;
 pub(crate) const SAGG_EMPTY_ALL: u32 = 2;
 pub(crate) const SAGG_EMPTY_FIRST: u32 = 1;
 pub(crate) const SAGG_E_EACH: u32 = 7;
