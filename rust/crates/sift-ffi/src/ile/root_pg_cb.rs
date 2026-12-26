@@ -1,0 +1,366 @@
+//! Rust implementation of `agg_exec_lat_keys.c` (lateral outer column extraction,
+//! key-column remapping/lifting, subquery RTE building, gated probes, and the
+//! `ile_root_pg_cb` backend for `r3_apv_ffi::ast_bridge`).
+
+use core::ffi::{c_char, c_void};
+
+use sift_abi::pg::{JSONBOID, TEXTOID};
+use sift_host::SiftError;
+
+use crate::guard::cstr_or_empty;
+use crate::r3_apc_ffi::join_abi::{CSiftAggExistsTestDim, CSiftAggJoinShape};
+use crate::r3_core_ffi::host_cb::pg_op;
+
+use super::pg_leaf::TAG_QUERY;
+use super::pg_leaf::{
+    TAG_CONST, TAG_FUNCEXPR, TAG_OPEXPR, copy_object, ile_op, ile_op_bool, ile_op_f64, ile_op_ptr,
+    ile_op_raw, list_len, list_nth, node_tag, pg_free, ptr_u64, u64_ptr,
+};
+use super::safety::{node_may_raise_impl, rinfos_may_raise_impl, root_rte_has_rls_impl};
+
+use super::lat_keys::*;
+use crate::abi::consts::RTE_CTE;
+pub(crate) fn ile_root_pg_cb(op: u32, a: u64, b: u64, c: u64) -> Result<[u64; 8], SiftError> {
+    let mut out = [0u64; 8];
+    match op {
+        1 => out[0] = classify_expr_kind(u64_ptr(a))?,
+        2 => out[0] = pg_op(5, a, 0, 0)?,
+        3 => out[0] = pg_op(3, a, b, 0)?,
+        4 => out[0] = pg_op(6, a, 0, 0)?,
+        5 => out[0] = pg_op(6, a, 0, 3)?,
+        6 => out[0] = ile_op(109, &[2, a])?,
+        10 => out[0] = pg_op(1, a, 0, 0)?,
+        11 => out[0] = pg_op(2, a, 0, b as i64)?,
+        12 => out[0] = ile_op(6, &[a, b])?,
+        13 => out[0] = ile_op(38, &[a, 10, b])?,
+        14 => out[0] = ile_op(1, &[a, b])?,
+        15 => out[0] = ile_op(40, &[a, 7, b])?,
+        16 => out[0] = ile_op(44, &[5, a, b])?,
+        17 => out[0] = ile_op(4, &[a, b])?,
+        18 => out[0] = ile_op(5, &[a])?,
+        19 => out[0] = ile_op(44, &[7, a, b])?,
+        20 => out[0] = ile_op(42, &[a, b])?,
+        21 => {
+            ile_op(38, &[a, 11])?;
+        }
+        30 => {
+            let vv = pg_op(10, a, 0, 0)?;
+            out[0] = vv & 0xffff;
+            out[1] = i64::from(((vv >> 16) & 0xffff) as i16) as u64;
+            out[2] = (vv >> 32) & 0xffff;
+            out[3] = pg_op(10, a, 0, 1)?;
+            out[4] = pg_op(6, a, 0, 1)?;
+            out[5] = pg_op(10, a, 0, 2)?;
+        }
+        31 => match node_tag(u64_ptr(a))? {
+            TAG_OPEXPR => {
+                let o0 = pg_op(12, a, 0, 0)?;
+                let opno = o0 & 0xffff_ffff;
+                let args = pg_op(12, a, 0, 1)?;
+                out[0] = ile_op(122, &[opno])?;
+                out[1] = opno;
+                out[2] = pg_op(12, a, 0, 2)?;
+                out[3] = 0;
+                out[4] = args;
+                out[5] = pg_op(1, args, 0, 0)?;
+            }
+            TAG_FUNCEXPR => {
+                let f0 = pg_op(13, a, 0, 0)?;
+                let args = pg_op(13, a, 0, 1)?;
+                out[0] = f0 & 0xffff_ffff;
+                out[1] = 0;
+                out[2] = pg_op(13, a, 0, 2)?;
+                out[3] = (f0 >> 32) & 1;
+                out[4] = args;
+                out[5] = pg_op(1, args, 0, 0)?;
+            }
+            _ => {}
+        },
+        32 => out[0] = ile_op(44, &[13, a])?,
+        33 => out[0] = pg_op(14, a, 0, 1)?,
+        34 => {
+            let nt = pg_op(15, a, 0, 0)?;
+            out[0] = u64::from((nt & 0xff) == 0);
+            out[1] = (nt >> 8) & 1;
+            out[2] = pg_op(15, a, 0, 1)?;
+        }
+        35 => {
+            let n = pg_op(5, a, 0, 0)?;
+            if n != 0 && node_tag(u64_ptr(n))? == TAG_CONST {
+                let kv = pg_op(11, n, 0, 0)?;
+                if (kv >> 32) == 0 && (kv as u32) == TEXTOID {
+                    let s = ile_op_ptr(311, &[n])?.cast::<c_char>();
+                    // SAFETY: `s` and `b` are valid C strings.
+                    out[0] = u64::from(unsafe { cstr_or_empty(s) == cstr_or_empty(u64_ptr(b)) });
+                    pg_free(s.cast())?;
+                }
+            }
+        }
+        36 => {
+            let n = pg_op(5, a, 0, 0)?;
+            if n != 0 && node_tag(u64_ptr(n))? == TAG_CONST {
+                let kv = pg_op(11, n, 0, 0)?;
+                if (kv >> 32) == 0 && (kv as u32) == JSONBOID {
+                    let jw = ile_op_raw(305, &[n])?;
+                    out[0] = u64::from(jw[0] != 0 && jw[1] == 0);
+                }
+            }
+        }
+        37 => {
+            let sv = ile_op_ptr(14, &[a])?.cast::<c_char>();
+            // SAFETY: valid C strings.
+            out[0] = u64::from(unsafe { cstr_or_empty(sv) == cstr_or_empty(u64_ptr(b)) });
+        }
+        38 | 39 => {
+            out[0] = u64::from(
+                a != 0
+                    && b != 0
+                    && unsafe { cstr_or_empty(u64_ptr(a)) == cstr_or_empty(u64_ptr(b)) },
+            );
+        }
+        40 => {
+            let w = ile_op_raw(227, &[0, a])?;
+            out[0] = w[0];
+            out[1] = w[1];
+        }
+        45 => {
+            let qw = ile_op_raw(37, &[a, 17])?;
+            out[0] = qw[1];
+            out[1] = pg_op(21, a, 0, 1)?;
+            out[2] = qw[0];
+            out[3] = u64::from(qw[4] != 0);
+            out[4] = (pg_op(21, a, 0, 9)? >> 4) & 1;
+        }
+        46 => {
+            let rw = ile_op_raw(37, &[b, 16])?;
+            let rfl = pg_op(22, b, 0, 1)?;
+            let is_lat = ((rfl >> 19) & 1) != 0;
+            let has_rls = a != 0 && root_rte_has_rls_impl(u64_ptr(a), u64_ptr(b))?;
+            let fl = (rw[7] << 32)
+                | u64::from(is_lat)
+                | (u64::from((rw[2] & 4) != 0) << 1)
+                | (u64::from((rw[2] & 1) != 0) << 2)
+                | (u64::from((rw[2] & 2) != 0) << 3)
+                | (u64::from((rw[2] & 16) != 0) << 4)
+                | (u64::from((rw[2] & 8) != 0) << 5)
+                | (u64::from(has_rls) << 6);
+            out[0] = if rw[0] <= RTE_CTE { rw[0] } else { 99 };
+            out[1] = rw[1];
+            out[2] = fl;
+            out[3] = pg_op(22, b, 0, 3)?;
+            out[4] = rw[4];
+            out[5] = rw[5];
+            out[6] = ile_op(45, &[4, b, 6])?;
+            out[7] = rw[6];
+        }
+        47 => {
+            if list_len(u64_ptr(a))? == 1 {
+                let fe = ile_op_ptr(37, &[ptr_u64(list_nth(u64_ptr(a), 0)?), 15])?;
+                if node_tag(fe)? == TAG_FUNCEXPR {
+                    out[0] = ptr_u64(fe);
+                }
+            }
+        }
+        48 => {
+            let cw = ile_op_raw(37, &[a, 14])?;
+            out[0] = cw[0];
+            out[1] = cw[1];
+            out[2] = if node_tag(u64_ptr(cw[2]))? == TAG_QUERY {
+                cw[2]
+            } else {
+                0
+            };
+        }
+        49 => {
+            let te = ile_op_ptr(38, &[a, 15, b])?;
+            if !te.is_null() {
+                out[0] = pg_op(18, ptr_u64(te), 0, 1)? & 1;
+                out[1] = pg_op(18, ptr_u64(te), 0, 0)?;
+            }
+        }
+        50 => {
+            ile_op(45, &[4, a, 2, 0])?;
+        }
+        60 => out[0] = u64::from(super::jsonb::jp_const_numeric_impl(u64_ptr(a), u64_ptr(b))?),
+        61 => out[0] = ile_op(125, &[16, a])?,
+        62 => out[0] = ile_op(207, &[a, b])?,
+        63 => out[0] = ile_op(227, &[1, a])?,
+        70 => {
+            let rw = ile_op_raw(37, &[a, 18])?;
+            let r2 = ile_op_raw(45, &[11, a])?;
+            let parse = rw[1];
+            out[0] = rw[7];
+            out[1] = if parse != 0 {
+                pg_op(1, pg_op(21, parse, 0, 0)?, 0, 0)?
+            } else {
+                0
+            };
+            out[2] = r2[0];
+            out[3] = r2[3];
+            out[4] = rw[0];
+            out[5] = if parse != 0 {
+                ile_op_raw(37, &[parse, 17])?[0]
+            } else {
+                0
+            };
+        }
+        71 => {
+            let arr = u64_ptr::<*mut c_void>(ile_op_raw(37, &[a, 18])?[6]);
+            // SAFETY: caller ensures `b < simple_rel_array_size`.
+            out[0] = ptr_u64(unsafe { *arr.add(b as usize) });
+        }
+        72 => {
+            let r1 = ile_op_raw(204, &[a])?;
+            let r2 = ile_op_raw(225, &[0, a])?;
+            let r3 = ile_op_raw(37, &[a, 22])?;
+            out[0] = r1[0];
+            out[1] = r2[7];
+            out[2] = (r3[3] << 32) | (r1[3] & 1) | (u64::from(r2[5] != 0) << 1);
+            out[3] = r1[6];
+            out[4] = r1[7];
+            out[5] = r1[4];
+            out[6] = r1[5];
+        }
+        73 => {
+            // SAFETY: `a` points to `CSiftAggJoinShape`.
+            let sh = unsafe { &*u64_ptr::<CSiftAggJoinShape>(a) };
+            out[0] = ptr_u64(sh.fact);
+            out[1] = sh.nd as u64;
+        }
+        74 => {
+            // SAFETY: `a` points to `CSiftAggJoinShape`.
+            let d = unsafe { &(*u64_ptr::<CSiftAggJoinShape>(a)).dim[b as usize] };
+            out[0] = ptr_u64(d.rel);
+            out[1] = ptr_u64(d.rels);
+            out[2] = i64::from(d.mode as i32) as u64;
+            out[3] = u64::from(d.lateral);
+        }
+        75 => {
+            // SAFETY: `a` points to `CSiftAggJoinShape`.
+            let sh = unsafe { &*u64_ptr::<CSiftAggJoinShape>(a) };
+            if !sh.elem.is_null() && ile_op_raw(204, &[ptr_u64(sh.elem)])?[0] == b {
+                out[0] = ptr_u64(sh.elem);
+            } else {
+                for i in 0..list_len(sh.test_dims)? {
+                    // SAFETY: list element is `CSiftAggExistsTestDim`.
+                    let td =
+                        unsafe { &*list_nth(sh.test_dims, i)?.cast::<CSiftAggExistsTestDim>() };
+                    if !td.elem_rel.is_null() && ile_op_raw(204, &[ptr_u64(td.elem_rel)])?[0] == b {
+                        out[0] = ptr_u64(td.elem_rel);
+                        break;
+                    }
+                }
+            }
+        }
+        76 => out[0] = ile_op(227, &[8, a, b])?,
+        77 => match c {
+            1 => out[0] = ile_op(23, &[b, 1, a])?,
+            2 => out[0] = ile_op(38, &[a, 7, b])?,
+            3 => out[0] = ile_op(23, &[a, 2, b])?,
+            4 => out[0] = ile_op(23, &[a, 3])?,
+            5 => {
+                if ile_op(23, &[a, 0])? == 1 {
+                    out[0] = 1;
+                    out[1] = ile_op(40, &[a, 4])?;
+                }
+            }
+            6 => out[0] = ile_op(40, &[a, 2, b])?,
+            7 => out[0] = ile_op(44, &[9, a, b])?,
+            8 => out[0] = ile_op(44, &[11, a, b])?,
+            9 => out[0] = ile_op(44, &[12, a])?,
+            10 => {
+                ile_op(23, &[a, 5])?;
+            }
+            _ => {}
+        },
+        78 => out[0] = ile_op(23, &[a, 4, b])?,
+        79 => {
+            let w = ile_op_raw(45, &[9, a])?;
+            out[0] = w[0];
+            out[1] = w[1];
+            out[2] = w[2];
+            out[3] = w[3];
+            out[4] = w[4];
+        }
+        80 => {
+            let w = ile_op_raw(45, &[13, a])?;
+            out[0] = w[0];
+            out[1] = w[1];
+            out[2] = w[2];
+        }
+        81 => {
+            // SAFETY: `a` points to `[u64; 4]`.
+            let p = unsafe { &*u64_ptr::<[u64; 4]>(a) };
+            out[0] = ile_op(227, &[32, p[0], p[1], p[2], p[3]])?;
+        }
+        82 => out[0] = ile_op(25, &[a])?,
+        83 => {
+            out[0] = u64::from(match b {
+                1 => rinfos_may_raise_impl(u64_ptr(a))?,
+                2 => node_may_raise_impl(u64_ptr(a))?,
+                3 => pg_op(8, a, 0, 0)? != 0,
+                4 => pg_op(8, a, 0, 2)? != 0,
+                5 => super::safety::has_any_param_impl(u64_ptr(a))?,
+                6 => ile_op_bool(44, &[1, a])?,
+                7 => ile_op_bool(44, &[2, a])?,
+                _ => false,
+            });
+        }
+        84 => out[0] = u64::from(ile_op_ptr(116, &[0, a])?.is_null() == false),
+        85 => {
+            let qfl = ile_op_raw(37, &[a, 17])?[7];
+            out[0] = u64::from((qfl & 2) != 0 || (qfl & 8) != 0);
+        }
+        86 => {
+            let (res, ok) = remap_columns_impl(u64_ptr(a), u64_ptr(b))?;
+            out[0] = ptr_u64(res);
+            out[1] = u64::from(ok);
+        }
+        87 => {
+            // SAFETY: `a` points to `[u64; 4]`.
+            let p = unsafe { &*u64_ptr::<[u64; 4]>(a) };
+            out[0] = u64::from(filter_dim_keys_unique(
+                u64_ptr(p[0]),
+                u64_ptr(p[1]),
+                u64_ptr(p[2]),
+                (p[3] & 1) != 0,
+                (p[3] & 2) != 0,
+            )?);
+        }
+        88 => {
+            // SAFETY: `a` points to `[u64; 5]`.
+            let p = unsafe { &*u64_ptr::<[u64; 5]>(a) };
+            out[0] = ptr_u64(keys_query_build(
+                u64_ptr(p[0]),
+                u64_ptr(p[1]),
+                u64_ptr(p[2]),
+                u64_ptr(p[3]),
+                u64_ptr(p[4]),
+            )?);
+        }
+        89 => {
+            // SAFETY: `a` points to `[u64; 5]`.
+            let p = unsafe { &*u64_ptr::<[u64; 5]>(a) };
+            keys_order_apply(
+                u64_ptr(p[0]),
+                u64_ptr(p[1]),
+                u64_ptr(p[2]),
+                u64_ptr(p[3]),
+                u64_ptr(p[4]),
+            )?;
+        }
+        90 => {
+            let fw = ile_op_raw(204, &[b])?;
+            let sel = ile_op_f64(208, &[a, fw[6], 0])?;
+            let rows = ile_op_f64(213, &[0, (f64::from_bits(fw[4]) * sel).to_bits()])?;
+            out[0] = rows.to_bits();
+        }
+        91 => {
+            let v = copy_object(u64_ptr(b))?;
+            ile_op(45, &[0, ptr_u64(v), 0, 0, 0, 0, 1, 0])?;
+            out[0] = ile_op(211, &[a, ptr_u64(v)])?;
+        }
+        _ => {}
+    }
+    Ok(out)
+}

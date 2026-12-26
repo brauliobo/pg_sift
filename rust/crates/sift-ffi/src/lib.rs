@@ -17,7 +17,7 @@ pub mod agg_plan_pl_rest_ffi;
 #[cfg(feature = "host-pg")]
 pub mod agg_pwt_ffi;
 pub mod alloc;
-pub mod am_table_ffi;
+pub use table_core::compat::am_table as am_table_ffi;
 pub mod bm25;
 #[cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
 mod bm25_avx2;
@@ -33,7 +33,8 @@ pub mod c_host;
 pub mod codec;
 pub mod codec_policy;
 pub mod core_runtime;
-pub mod f1_tbl_dml_ffi;
+pub(crate) mod f1_dml;
+pub use f1_dml::compat as f1_tbl_dml_ffi;
 #[cfg(feature = "host-pg")]
 pub(crate) mod f2;
 #[cfg(feature = "host-pg")]
@@ -64,18 +65,20 @@ pub mod f2d_storage_ffi;
 pub mod f2e_f2agg_ffi;
 pub use bm25 as flip1_bm25;
 pub mod flip2_f1;
-pub use f2_store::compat::flip3 as flip3_f2_storage;
-#[cfg(feature = "host-pg")]
-pub mod flip4_table_f2;
 #[cfg(feature = "host-pg")]
 pub use agg_core::exec as flip5_agg_exec;
 #[cfg(feature = "host-pg")]
 pub use agg_core::plan as flip6_planner;
+pub use f2_store::compat::flip3 as flip3_f2_storage;
+#[cfg(feature = "host-pg")]
+pub use table_core::compat::f2 as flip4_table_f2;
 pub mod flip7_core_root;
 pub mod guard;
 pub mod hll_ffi;
 #[cfg(feature = "host-pg")]
-pub mod ile_ffi;
+pub(crate) mod ile;
+#[cfg(feature = "host-pg")]
+pub(crate) use ile as ile_ffi;
 pub mod kll;
 pub mod kll_wire;
 #[cfg(feature = "host-pg")]
@@ -118,6 +121,7 @@ pub mod shred_dec;
 pub mod shred_simd;
 pub mod simd_ffi;
 pub mod sketches;
+pub(crate) mod table_core;
 pub mod tbc_rest_ffi;
 #[cfg(feature = "host-pg")]
 pub mod tgv_host;
