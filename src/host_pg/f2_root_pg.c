@@ -351,7 +351,7 @@ f2r_exec(int32 op, F2rCall *c)
 				if (HeapTupleIsValid(tuple = SearchSysCache1(INDEXRELID, ObjectIdGetDatum((Oid) c->u[0]))))
 				{
 					Oid			hoid = ((Form_pg_index) GETSTRUCT(tuple))->indisvalid ? ((Form_pg_index) GETSTRUCT(tuple))->indrelid : InvalidOid;
-					(ReleaseSysCache(tuple), OidIsValid(hoid) ? (sp4(c->p, table_open(hoid, AccessShareLock), index_open((Oid) c->u[0], AccessShareLock), NULL, NULL), c->b[1] = sift_maint_workers_disabled(), c->u[2] = GetTopTransactionId(), 0) : 0);
+					(ReleaseSysCache(tuple), (c->b[2] = !OidIsValid(hoid)), OidIsValid(hoid) ? (sp4(c->p, table_open(hoid, AccessShareLock), index_open((Oid) c->u[0], AccessShareLock), NULL, NULL), c->b[1] = sift_maint_workers_disabled(), c->u[2] = GetTopTransactionId(), 0) : 0);
 				}
 			}
 			return c->i[0] == 1 ? (c->b[0] = TransactionIdPrecedes((TransactionId) c->u[0], GetOldestNonRemovableTransactionId(rel)), 0) : c->i[0] == 3 ? (index_close(c->p[1], AccessShareLock), table_close(rel, AccessShareLock), 0) : c->i[0] == 4 ? (LockRelationOid(RelationGetRelid(rel), ShareRowExclusiveLock), PushActiveSnapshot(GetTransactionSnapshot()), 0) : c->i[0] == 5 ? (PopActiveSnapshot(), 0) : 0;

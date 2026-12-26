@@ -630,7 +630,11 @@ pub unsafe fn sift_r3_l0_hot_peek_head_try(
                 )
             })?;
             let is_d = unsafe { sift_l0_page_is_dir(pg) };
-            let dflags = unsafe { *pg.cast::<u8>().add(24 + 8).cast::<u16>() };
+            let dflags = unsafe {
+                *pg.cast::<u8>()
+                    .add(24 + crate::r3_f2_gp_ffi::l0_ffi::SIZEOF_L0_SLAB_HDR as usize + 6)
+                    .cast::<u16>()
+            };
             unsafe {
                 crate::r3_f2_gp_ffi::l0_ffi::href::sift_r3_l0h_io_rdunlock(&h.io, tv.l0_head);
                 *is_dir_out = is_d;

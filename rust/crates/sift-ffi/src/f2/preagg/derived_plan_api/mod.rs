@@ -545,8 +545,8 @@ pub(crate) unsafe extern "C" fn sift_derived_dirty_plan_build(
             host_alloc_bytes((n.max(1) as usize) * size_of::<SiftDerivedPartPlan>(), true)
                 .cast::<SiftDerivedPartPlan>();
         if !for_health && n > 0 {
-            let tgt = if cursor.flags != 0 && cursor.src_gen != 0 {
-                cursor.src_gen
+            let tgt = if (cursor.flags & 0x8000_0000) != 0 && cursor.src_gen != 0 {
+                cursor.src_gen + u64::from(cursor.flags & 0x7FFF_FFFF)
             } else {
                 0
             };

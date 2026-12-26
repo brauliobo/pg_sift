@@ -949,7 +949,7 @@ const void *sift_col_test_reloptions(const relopt_parse_elt **tab, int *n) {
 #endif
 const SiftColOptions *sift_col_options(Relation index) {
 	static SiftColOptions defaults = {.compact_l0_threshold = -1, .dead_scale_factor = -1, .write_buffer_limit = SIFT_DEFAULT_WRITE_BUFFER_LIMIT, .dead_rewrite_pct = SIFT_COL_DEAD_AUTO, .rollup_on_demand = true, .vacuum_truncate = true, .cluster_advice = true, .dict_lookup = SIFT_COL_DICT_AUTO, .cube_minmax = true, .key_table = true, .superunit = SIFT_SUPER_DEFAULT_FAN};
-	if (index->rd_options)
+	if (index->rd_options && index->rd_rel->relam == sift_catalog()->col_am)
 		return (const SiftColOptions *) index->rd_options;
 	defaults.write_buffer_limit = (int) sift_limit(write_buffer_kb, SIFT_DEFAULT_WRITE_BUFFER_LIMIT);
 	return &defaults;

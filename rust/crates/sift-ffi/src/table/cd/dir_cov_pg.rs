@@ -321,6 +321,7 @@ pub unsafe extern "C" fn sift_cddir_page_widen_last(
 ) {
     // SAFETY: `page` holds a valid CDDIR page with `nentries >= 1` and `b_ptr` is valid.
     unsafe {
+        crate::table::pg_leaf::cd_fold::cd_phase_visit(29);
         let b = &*b_ptr;
         upgrade_dir_mask(page);
         let data = sift_r3_cdd_page_data_mut(page);

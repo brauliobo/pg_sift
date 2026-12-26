@@ -283,12 +283,14 @@ pub unsafe extern "C" fn sift_f2s3_meta_seal_xact_cb_rs(event: c_int) {
                     run_ffi(eb, || {
                         let mut ceb = SiftErrBuf::zeroed();
                         let mut has_top = true;
+                        let mut keep = false;
                         for (idx, p) in items.iter().enumerate() {
                             let st = sift_f2s3_meta_run_seal_one_try(
                                 p.index,
                                 p.witness,
                                 p.reindex,
                                 &mut has_top,
+                                &mut keep,
                                 &mut ceb,
                             );
                             if st != SiftStatus::Ok {
@@ -299,6 +301,9 @@ pub unsafe extern "C" fn sift_f2s3_meta_seal_xact_cb_rs(event: c_int) {
                                     c.borrow_mut().0.extend_from_slice(&items[idx..]);
                                 });
                                 break;
+                            }
+                            if keep {
+                                PENDING_SEALS.with(|c| c.borrow_mut().0.push(*p));
                             }
                         }
                         Ok(())

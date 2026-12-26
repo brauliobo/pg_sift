@@ -108,7 +108,7 @@ unsafe fn eval_pred_row_once(
             return None;
         }
         let pass = sift_pg_pp_pred_ctx_op(
-            2,
+            1,
             ptr::null_mut(),
             ptr::null_mut(),
             pred,

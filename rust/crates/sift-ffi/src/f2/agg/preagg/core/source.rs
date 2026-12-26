@@ -60,24 +60,12 @@ pub(crate) const fn derived_granule_span(r: &SiftDerivedRecord) -> u32 {
 
 #[inline]
 pub(crate) const fn derived_payload_base_granule(r: &SiftDerivedRecord) -> u32 {
-    if (r.link.flags & SIFT_DERIVED_GRANULE_PAYLOAD) != 0 {
-        r.granule
-    } else if derived_is_slice(r) {
-        r.granule.saturating_sub(derived_slice_offset(r))
-    } else {
-        0
-    }
+    r.granule.wrapping_sub(derived_slice_offset(r))
 }
 
 #[inline]
 pub(crate) const fn derived_payload_slot(r: &SiftDerivedRecord, g: u32) -> u32 {
-    if (r.link.flags & SIFT_DERIVED_GRANULE_PAYLOAD) != 0 {
-        0
-    } else if derived_is_slice(r) {
-        g.wrapping_sub(derived_payload_base_granule(r))
-    } else {
-        g
-    }
+    derived_slice_offset(r).wrapping_add(g.wrapping_sub(r.granule))
 }
 
 #[inline]

@@ -23,6 +23,7 @@ pub(super) unsafe fn sift_f2s3_meta_run_seal_one_try(
     witness: u32,
     reindex: bool,
     has_top_xid_out: *mut bool,
+    keep_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -33,6 +34,7 @@ pub(super) unsafe fn sift_f2s3_meta_run_seal_one_try(
             c.u[1] = u64::from(witness);
             crate::guard::host_try(|eb| c.r(21, eb))?;
             *has_top_xid_out = c.b[0];
+            *keep_out = c.b[2];
             if !c.b[0] || c.p[0].is_null() {
                 return Ok(());
             }

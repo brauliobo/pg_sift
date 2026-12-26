@@ -593,7 +593,9 @@ pub(crate) fn scope_specs_rs(index: *mut c_void) -> Result<*mut c_void, SiftErro
     let member_att = rmeta.i[0] as i16;
 
     let cat = super::pb_q0(PBQ_CATALOG_OIDS);
+    let col_am = cat.u[0] as u32;
     let scope_am = cat.u[1] as u32;
+    let tbl_am = cat.u[2] as u32;
 
     let text_ptr: *const c_char = if relam == scope_am {
         let pa = super::pb_op1(PBO_SCOPE_MEMO_PG, 2, index)?;
@@ -605,9 +607,14 @@ pub(crate) fn scope_specs_rs(index: *mut c_void) -> Result<*mut c_void, SiftErro
         let qid = pg_cat_str(6, 0, 0, attname.cast())?;
         let fa = super::pb_op2(PBO_SCOPE_MEMO_PG, 3, qid.cast(), pairs.cast())?;
         fa.p[0].cast()
-    } else {
-        let oa = super::pb_op1(PBO_SCOPE_MEMO_PG, if has_rd_index { 4 } else { 5 }, index)?;
+    } else if relam == col_am {
+        let oa = super::pb_op1(PBO_SCOPE_MEMO_PG, 4, index)?;
         oa.p[0].cast()
+    } else if !has_rd_index && relam == tbl_am {
+        let oa = super::pb_op1(PBO_SCOPE_MEMO_PG, 5, index)?;
+        oa.p[0].cast()
+    } else {
+        return Ok(ptr::null_mut());
     };
 
     if text_ptr.is_null() {

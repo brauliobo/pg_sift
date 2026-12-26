@@ -234,7 +234,7 @@ pub(crate) unsafe fn sift_flip7_types_numeric_wide_key(
     };
     unsafe {
         *hi = val.hi;
-        *lo = val.lo as i64;
+        *lo = (val.lo ^ (1u64 << 63)) as i64;
     }
     match st {
         0 => 0,
@@ -352,7 +352,7 @@ pub(crate) unsafe fn sift_flip7_types_numeric_wide_datum(
     if ok {
         unsafe {
             *hi = wv.hi;
-            *lo = wv.lo as i64;
+            *lo = (wv.lo ^ (1u64 << 63)) as i64;
         }
     }
     ok
@@ -447,7 +447,7 @@ pub(crate) unsafe fn sift_flip7_types_interval_to_lanes(
     let total = (time as i128) + ((day as i128) + (month as i128) * 30) * USECS_PER_DAY_I128;
     unsafe {
         *hi = (total >> 64) as i64;
-        *lo = total as u64 as i64;
+        *lo = ((total as u64) ^ (1u64 << 63)) as i64;
         *md = ((month as i64) << 32) | ((day as u32) as i64);
     }
 }
@@ -460,7 +460,7 @@ pub(crate) unsafe fn sift_flip7_types_lanes_to_interval(
     day: *mut i32,
     month: *mut i32,
 ) {
-    let total = ((hi as i128) << 64) | ((lo as u64) as i128);
+    let total = ((hi as i128) << 64) | (((lo as u64) ^ (1u64 << 63)) as i128);
     let m = (md >> 32) as i32;
     let d = (md as u32) as i32;
     let t = total - ((d as i128) + (m as i128) * 30) * USECS_PER_DAY_I128;

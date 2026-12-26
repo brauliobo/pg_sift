@@ -11,6 +11,7 @@ use sift_abi::SiftErrBuf;
 use sift_abi::format::SIFT_GRANULE_ROWS;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_f2_manifest::wire::SiftColMetaPageData;
+use sift_f2_wire::caps::SIFT_ROCOMPAT_META_INLINE;
 use sift_host::SiftError;
 
 use crate::f2_fsm_manifest_ffi::slab_reclaim_api::CAtomicFsmRecycleCounters;
@@ -41,7 +42,6 @@ use crate::r3_f2_fm_ffi::fsm_shrink::{CSiftTailShrinkResult, sift_rs_fsm_tail_sh
 
 const F2T_FSM_NCLASSES: usize = 11;
 
-const F2T_ROCOMPAT_META_INLINE: u64 = 1 << 0;
 const F2T_COLOP_EQ: i32 = 1;
 const F2T_COLOP_IN: i32 = 7;
 
@@ -346,7 +346,7 @@ pub fn sql_f2_meta_inline(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
         d_i32(i32::from(m.inline_off)),
         d_i32(i32::from(m.inline_len)),
         d_i32(n),
-        d_bool((m.common.ro_compat_flags & F2T_ROCOMPAT_META_INLINE) != 0),
+        d_bool((m.common.ro_compat_flags & SIFT_ROCOMPAT_META_INLINE) != 0),
     ];
     Ok(SqlRet::Datum(datum_record(fcinfo, &v, &[false; 4])?))
 }

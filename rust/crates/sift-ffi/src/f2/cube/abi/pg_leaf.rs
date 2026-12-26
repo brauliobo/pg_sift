@@ -178,9 +178,12 @@ pub struct SiftPartGidxMapC {
 #[repr(C)]
 #[derive(Copy, Clone)]
 pub struct SiftScopeListMeasuresPrefixC {
-    pub n: u32,
-    pub entry0_pad: [u32; 2],
-    pub entry0_avg_slot: u32,
+    pub n: u16,
+    pub _pad: [u16; 3],
+    pub entry0_parent_leaf: u16,
+    pub entry0_val_leaf: u16,
+    pub entry0_avg_slot: u16,
+    pub entry0_cnt_slot: u16,
 }
 
 /// C-ABI mirror of `SiftScopeBuildSpec` (2688 bytes, `col/f2/cube/meta.h`).
@@ -578,7 +581,14 @@ pub(crate) fn fill_spec_snap(sp: &SiftScopeBuildSpecC, out: &mut SiftBuildSpecSn
     } else {
         // SAFETY: `sp.list_meas` points to a valid `SiftScopeListMeasures`.
         let lm = unsafe { &*sp.list_meas };
-        (lm.n, if lm.n > 0 { lm.entry0_avg_slot } else { 0 })
+        (
+            u32::from(lm.n),
+            if lm.n > 0 {
+                u32::from(lm.entry0_avg_slot)
+            } else {
+                0
+            },
+        )
     };
     let (src_grans, src_wo, src_multi) = if sp.source.is_null() {
         (0, false, false)

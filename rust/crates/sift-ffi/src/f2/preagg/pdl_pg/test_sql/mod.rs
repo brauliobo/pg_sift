@@ -58,33 +58,8 @@ unsafe extern "C" {
     static mut sift_preagg_engine_probes: i64;
 }
 
-#[repr(C)]
-#[derive(Copy, Clone, Default)]
-pub(super) struct CCompactResult {
-    new_gen: u64,
-    rows_in: u64,
-    rows_out: u64,
-    dead_dropped: u64,
-    aborted_dropped: u64,
-    frozen: u64,
-    granules_copied: u64,
-    granules_written: u64,
-    bytes_out: u64,
-    dict_cols_remapped: u64,
-    dict_codes_remapped: u64,
-    writer_bytes: u64,
-    _pad: [u64; 3],
-}
-
-#[repr(C)]
-#[derive(Copy, Clone)]
-pub(super) struct CCompactGroup {
-    gens: *mut u64,
-    n: c_int,
-    _pad: u32,
-    _rest: u64,
-}
-const _: () = assert!(size_of::<CCompactGroup>() == 24);
+pub(super) use crate::f2::storage::compact::exec::CSiftCompactResult as CCompactResult;
+pub(super) use crate::f2::storage::compact::exec_core::pg_try::CSiftCompactGroup as CCompactGroup;
 
 pub(super) fn fc_args(fcinfo: *mut c_void) -> (usize, [u64; 8], [bool; 8]) {
     let mut o = [0u64; 17];

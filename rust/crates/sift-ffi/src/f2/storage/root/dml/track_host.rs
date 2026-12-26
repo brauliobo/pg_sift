@@ -729,7 +729,7 @@ pub unsafe extern "C" fn sift_f2r_sql_rs(
                     ch.p[0] = heap;
                     ch.r_void(105);
                     let m = m?;
-                    let h = heard.unwrap_or(0) == 2;
+                    let h = heard == Some(0);
                     use crate::f2d_storage_ffi::f2_root_maint_ffi::maint_sql::{
                         F2eField, emit_fields,
                     };
