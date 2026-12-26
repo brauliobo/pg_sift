@@ -239,86 +239,6 @@ typedef struct SiftRsStoreCatalog SiftRsStoreCatalog;
 typedef struct SiftRsPlanDecision SiftRsPlanDecision;
 typedef struct SiftRsCteDriver SiftRsCteDriver;
 
-/* Wide accumulator overflow error helper (zero longjmp through Rust) */
-SiftStatus	sift_rs_acc_wide_overflow_err(SiftErrBuf *err);
-
-/* Calendar kernels (zone pieces passed as slices; zero longjmp through Rust) */
-int			sift_rs_vcal_date_to_ts(int64_t *d, const int32_t *a, uint16_t n,
-									const int64_t *zone_from, const int64_t *zone_off,
-									int zone_n, const uint64_t *chk);
-int			sift_rs_vcal_date_trunc(int64_t *d, const int64_t *a, uint16_t n, int unit,
-									const int64_t *zone_from, const int64_t *zone_off,
-									int zone_n, const uint64_t *chk);
-void		sift_rs_vcal_extract(void *out, const void *a, bool is_date, uint16_t n,
-								 int field, const int64_t *zone_from, const int64_t *zone_off,
-								 int zone_n, const uint64_t *chk, uint64_t *special);
-
-/* Raw byte-slice key interner (agg/ht/rawkey.h) */
-SiftRsRawKeys *sift_rs_rawkeys_new(void);
-void		sift_rs_rawkeys_drop(void *m);
-void		sift_rs_rawkeys_presize(SiftRsRawKeys *m, uint32_t n);
-SiftStatus	sift_rs_rawkeys_code(SiftRsRawKeys *m, const void *p, uint32_t len,
-								 uint32_t **out, SiftErrBuf *err);
-uint64_t	sift_rs_rawkeys_bytes(const SiftRsRawKeys *m);
-void		sift_rs_rawkeys_reset(SiftRsRawKeys *m);
-
-/* Distinct u64 / grouped / tiered handles (agg/distinct/{u64,tiered}.h) */
-SiftRsDistinctU64 *sift_rs_du64_create(uint64_t budget_bytes);
-void		sift_rs_du64_drop(void *d);
-uint32_t	sift_rs_du64_add(SiftRsDistinctU64 *d, const uint64_t *vals, uint32_t n);
-uint64_t	sift_rs_du64_count(const SiftRsDistinctU64 *d);
-uint64_t	sift_rs_du64_bytes(const SiftRsDistinctU64 *d);
-uint64_t	sift_rs_du64_bytes_after(const SiftRsDistinctU64 *d, uint32_t more);
-bool		sift_rs_du64_iter_next(const SiftRsDistinctU64 *d, uint64_t *cursor, uint64_t *val_out);
-
-SiftRsDu64G *sift_rs_du64g_create(uint64_t budget_bytes, uint64_t radix_cap);
-void		sift_rs_du64g_drop(void *d);
-void		sift_rs_du64g_set_budget(SiftRsDu64G *d, uint64_t budget_bytes);
-uint64_t	sift_rs_du64g_bytes(const SiftRsDu64G *d);
-bool		sift_rs_du64g_add(SiftRsDu64G *d, uint32_t gid, uint64_t value, void *stats);
-SiftStatus	sift_rs_du64g_add_batch(SiftRsDu64G *d, const uint32_t *gids, const uint64_t *vals,
-									uint32_t n, void *stats, uint32_t *done_out, SiftErrBuf *err);
-SiftStatus	sift_rs_du64g_groups_prepare(SiftRsDu64G *d, uint64_t final_scratch_limit,
-										 void *stats, SiftErrBuf *err);
-bool		sift_rs_du64g_groups_next(const SiftRsDu64G *d, uint64_t *cursor,
-									  uint32_t *gid_out, uint64_t *cnt_out);
-SiftStatus	sift_rs_du64g_pairs_prepare(SiftRsDu64G *d, uint64_t final_scratch_limit,
-										void *stats, SiftErrBuf *err);
-bool		sift_rs_du64g_pairs_next(const SiftRsDu64G *d, uint64_t *cursor,
-									 uint32_t *gid_out, uint64_t *val_out);
-
-SiftRsTieredSet *sift_rs_tiered_create(uint64_t budget_bytes);
-void		sift_rs_tiered_drop(void *ts);
-uint64_t	sift_rs_tiered_bytes(const SiftRsTieredSet *ts);
-int32_t		sift_rs_tiered_add_slow(SiftRsTieredSet *ts, SiftRsDu64G *gflat, uint64_t budget,
-									void *acc, uint32_t gid, uint64_t val, void *stats);
-uint32_t	sift_rs_tiered_drain_collect(SiftRsTieredSet *ts, void *acc,
-										 uint64_t *out_buf, uint32_t out_cap);
-
-/* Top-N tournament handle (agg/topn/tourn.h) */
-SiftStatus	sift_rs_tourn_create(const void *spec, uint64_t max_bytes,
-								 SiftRsTournament **out, SiftErrBuf *err);
-void		sift_rs_tourn_drop(void *t);
-void	   *sift_rs_tourn_stats(SiftRsTournament *t);
-SiftStatus	sift_rs_tourn_page_frontier(SiftRsTournament *t, uint32_t capacity, SiftErrBuf *err);
-SiftStatus	sift_rs_tourn_push(SiftRsTournament *t, uint8_t kind, uint32_t part_slot,
-							   uint32_t local_g, uint32_t part_idx, const void *k0,
-							   const void *k1, uint64_t shared_theta, bool *accepted_out,
-							   uint32_t *tokens_out, SiftErrBuf *err);
-SiftStatus	sift_rs_tourn_offer(SiftRsTournament *t, const void *row, bool *accepted_out,
-								uint64_t *theta_out, bool *win_added_out, SiftErrBuf *err);
-bool		sift_rs_tourn_theta(const SiftRsTournament *t, int64_t *key0, bool *null0);
-SiftStatus	sift_rs_tourn_merge(SiftRsTournament *dst, const SiftRsTournament *src,
-								uint64_t *theta_out, SiftErrBuf *err);
-SiftStatus	sift_rs_tourn_rewind(SiftRsTournament *t, uint64_t skip, SiftErrBuf *err);
-SiftStatus	sift_rs_tourn_finish(SiftRsTournament *t, SiftErrBuf *err);
-SiftStatus	sift_rs_tourn_next(SiftRsTournament *t, void *row, bool *has_row_out, SiftErrBuf *err);
-int32_t		sift_rs_tourn_pop_step(SiftRsTournament *t, uint64_t shared_theta,
-								   void *tok_out, uint32_t *saved_base_out);
-void		sift_rs_tourn_expand_end(SiftRsTournament *t, uint32_t saved_base);
-void		sift_rs_tourn_progress(const SiftRsTournament *t, uint32_t *tokens_out,
-								   uint32_t *winners_out);
-
 /* Costing, cardinality & range-join FFI (agg/cost/{model,card_est,range_join}.h) */
 typedef struct SiftRsPbCostParams
 {
@@ -358,9 +278,6 @@ uint32_t	sift_rs_range_join_merge_intervals(SiftRsInterval *intervals, uint32_t 
 double		sift_rs_range_join_sample_share(const void *zones, const uint16_t *nrows,
 											uint32_t n_sample, const SiftRsInterval *intervals,
 											uint32_t n_intervals, double granules);
-double		sift_rs_range_join_period_sel(const void *cs, const SiftRsInterval *periods,
-										  uint32_t n_periods, double base_sel,
-										  bool base_implies_union);
 
 /* Scope option parser & pair utilities (col/scope/{parse,legs}.c) */
 typedef struct SiftRsScopeRelView
@@ -479,55 +396,6 @@ typedef struct SiftRsPbCteStep
 	const char *inline_ctes_csv;
 	const char *keep_ctes_csv;
 } SiftRsPbCteStep;
-
-SiftRsQueryIr *sift_rs_pb_query_ir_new(uint32_t hook_stage, uint32_t upper_kind,
-									uint16_t query_level, uint32_t flags_bits);
-void		sift_rs_pb_query_ir_drop(void *ir);
-void		sift_rs_query_ir_set_env(SiftRsQueryIr *ir, uint16_t pg_major,
-									 const SiftRsPbCostParams *params);
-uint32_t	sift_rs_pb_query_ir_add_rel(SiftRsQueryIr *ir, uint32_t rti, uint32_t rte_kind,
-									 uint32_t rel_oid, const char *name, double pg_rows,
-									 double pg_pages, double allvis_frac, bool is_partitioned,
-									 bool has_sift_source, uint32_t sift_index_id, bool is_sift_table);
-void		sift_rs_pb_query_ir_add_cte(SiftRsQueryIr *ir, const char *name, bool recursive,
-									 uint32_t materialize, uint32_t ref_count,
-									 bool is_dimension_like, bool is_scope_pairs,
-									 bool has_sift_scan, bool has_raising_expr,
-									 bool has_lateral_ref, double est_rows);
-void		sift_rs_pb_query_ir_add_existing_path(SiftRsQueryIr *ir, uint32_t pg_node,
-											   bool is_sift_path, bool is_ordered,
-											   bool is_native_index_lookup, double startup_cost,
-											   double total_cost, double rows);
-
-SiftRsStoreCatalog *sift_rs_store_catalog_new(void);
-void		sift_rs_store_catalog_drop(void *cat);
-uint32_t	sift_rs_store_catalog_add_index(SiftRsStoreCatalog *cat, uint32_t index_oid,
-											uint32_t rel_oid, const char *name,
-											const char *am_name, bool is_table,
-											bool is_partial, bool predicate_implied,
-											double live_rows, uint64_t stored_bytes,
-											uint64_t total_granules, uint32_t nparts,
-											uint32_t nfiles, double allvis_frac);
-
-SiftStatus	sift_rs_pb_plan_query(const SiftRsQueryIr *ir, const SiftRsStoreCatalog *cat,
-							   const SiftRsPbPlannerConfig *cfg, SiftRsPlanDecision **out,
-							   SiftErrBuf *err);
-void		sift_rs_pb_decision_drop(void *d);
-uint32_t	sift_rs_decision_action_count(const SiftRsPlanDecision *d);
-bool		sift_rs_decision_action_at(const SiftRsPlanDecision *d, uint32_t idx,
-									   SiftRsPlanActionSummary *out);
-uint32_t	sift_rs_decision_refusal_count(const SiftRsPlanDecision *d);
-bool		sift_rs_decision_refusal_at(const SiftRsPlanDecision *d, uint32_t idx,
-										SiftRsPlanRefusalView *out);
-void		sift_rs_decision_diagnostics(const SiftRsPlanDecision *d, SiftRsPlanDiagnostics *out);
-
-SiftRsCteDriver *sift_rs_pb_cte_driver_new(const SiftRsPbPlannerConfig *cfg);
-void		sift_rs_pb_cte_driver_drop(void *drv);
-SiftStatus	sift_rs_pb_cte_driver_begin(SiftRsCteDriver *drv, const SiftRsQueryIr *ir,
-									 const SiftRsStoreCatalog *cat, SiftRsPbCteStep *step_out,
-									 SiftErrBuf *err);
-SiftStatus	sift_rs_pb_cte_driver_feed(SiftRsCteDriver *drv, const SiftRsPbStmtSummary *summary,
-									SiftRsPbCteStep *step_out, SiftErrBuf *err);
 
 #ifdef __cplusplus
 }

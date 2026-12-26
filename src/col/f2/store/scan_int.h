@@ -134,29 +134,9 @@ struct SiftStorePart
 	int64		rank;			/* a scan with a bound: the rank of the best granule of the part (granule_rank), its place among the parts of the run */
 };
 
-/* scan_views.c */
-extern void sift_store_ensure_want_chunks(SiftStorePart *p, const bool *want, bool need_tids);
-extern void sift_store_scan_load_views(SiftStorePart *p, const bool *want, const uint64 *mask, const uint16 *rows, int nrows);
-extern void sift_store_deferred_load_leaves(void *ctx, const int *leaves, int nleaves, const uint64 *mask, int n);
-extern void sift_store_deferred_load_elems(void *ctx, int leaf, const uint16 *elems, int nelems);
-extern bool sift_store_deferred_leaf_zone(void *ctx, int leaf, SiftZone *zone_out, uint32 *nrows_out);
-extern void sift_store_scan_init_phys(SiftStorePart *p);
-extern bool sift_store_part_dicts_answer(SiftStorePart *p);
-extern void sift_store_scan_refuse_unsure(SiftStorePart *p);
-
 /* scan_filter.c */
 extern bool sift_store_part_wanted(const SiftStoreScan *s, bool has_cd, const SiftPartDesc *d, const bool dirty[SIFT_MANIFEST_TIME_COLS]);
-extern void sift_store_partition_dirty(const SiftPartTailView *tv, bool dirty[SIFT_MANIFEST_TIME_COLS]);
-extern bool sift_store_partition_in_window(const SiftStoreScan *s, const SiftPartTailView *tv, const SiftPartitionEntry *e, const bool dirty[SIFT_MANIFEST_TIME_COLS]);
-extern void sift_store_filter_compile(SiftStoreScan *s);
-extern bool sift_store_filter_part_init(SiftStorePart *p);
 extern SiftStorePrune sift_store_granule_prune(SiftStorePart *p, uint32 g, bool count_stats, bool *out_decided, bool *out_exceptions);
-extern uint32 sift_store_filter_chunks(SiftStorePart *p, uint32 g, uint64 *active);
-extern bool sift_store_pred_likely_selective(const SiftStorePart *p);
-extern bool sift_store_init_point_cands(SiftStorePart *p, int n, uint64 *candidates);
-extern int	sift_store_extract_sparse_rows(const uint64 *mask, uint32 live, int n, uint16 *rows);
-extern void sift_store_filter_deferred_pdel(SiftStorePart *p, int n, bool is_table);
-extern void sift_store_eval_undecided(SiftStorePart *p, int n, uint32 live, uint64 *candidates);
 
 /* scan.c */
 extern bool sift_store_granule_answered(SiftStorePart *p, uint32 g);
@@ -166,7 +146,6 @@ extern void sift_store_prefetch_window(SiftStorePart *p, uint32 cur_g);
 extern void sift_store_prefetch_morsel(SiftStorePart *p, uint32 g_lo, uint32 g_hi);
 extern void sift_store_prefetch_advance(SiftStorePart *p, uint32 cur_g);
 extern void sift_store_prefetch_close(SiftStorePart *p);
-extern bool sift_store_prefetch_was_offered(SiftPartRead *r, uint32 g, bool *answered);
 
 typedef struct SiftPruneLeaf
 {

@@ -55,21 +55,12 @@ typedef struct TwoState
 	const char *fallback_reason;
 } TwoState;
 
-extern void sift_two_fold_pair(TwoState *st, TwoFold *fold, TupleTableSlot *cell, TupleTableSlot *sp);
-extern void sift_two_fold_unmatched(TwoState *st, TwoFold *fold, TwoHash *hash);
-extern void sift_two_fold_hashed(TwoState *st, TwoFold *fold, TwoHash *hash);
-extern void sift_two_fold_arms(TwoState *st, TwoFold *fold);
-extern void sift_two_explain_routes(const TwoState *st, ExplainState *es);
-extern void sift_two_explain_arms(const TwoState *st, ExplainState *es);
 extern int	sift_two_partition_cohorts(const int *order, int nord, int narms, const Bitmapset *eligible,
 									   CustomScanState **csss, struct SiftAggState **ists,
 									   bool has_pair, int pair_a0, int pair_a1,
 									   int *cohort_of, int *cohort_sz);
 struct SiftTwoExtPlan;
 struct SiftAggXDim;
-extern bool sift_two_pair_rollup_ok(const SiftAggSpec *outer_spec, const struct SiftAggState *ist0,
-									const struct SiftAggState *ist1, const struct SiftTwoExtPlan *p0,
-									const struct SiftTwoExtPlan *p1, int sub_ecol);
 static inline int
 sift_two_arm_id_attno(const TwoState *st, int a)
 {

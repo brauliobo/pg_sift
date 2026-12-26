@@ -15,21 +15,14 @@
 #include "agg/unnest/jsonb.h"
 #include "agg/unnest/test.h"
 
-/* The items of the statement p plans, (filter, args) of each key and aggregate that reads the element, (true) of one that reads what a pair does not hold (NIL: no column of the element is computed late); *ok is false when a FILTER reading foreign columns gates a late column */
-extern List *sift_agg_late_probe_plan(const AggPlan *p, bool *ok);
 /* A key, ON condition or residual condition of the join of x reads a column of the element computed late (SiftAggExt.late_joined) */
-extern bool sift_agg_late_joined(const SiftAggExt *x);
 extern bool sift_agg_late_col(const SiftAggExt *x, SiftAggSrc src, int slot);
 extern bool sift_agg_late_key(const SiftAggExt *x, const SiftAggXDim *d, int k);
-/* The quals of the element of p as the statement has them, over the member (SiftAggExt.late_where) */
-extern List *sift_agg_late_where_plan(const AggPlan *p);
 
 typedef struct SiftAggLateProbe SiftAggLateProbe;
 
 /* The items and the quals of the element (SiftAggExt.late_where) over the members of rec, the evaluation of the function of the rows read from the heap */
 extern SiftAggLateProbe *sift_agg_late_probe_open(const List *items, const List *where, EState *estate, const SiftAggRecFn *rec);
-/* The pair of the row of econtext's scan tuple and member k of the last chunk of rec, whose cast raised err: raises when an expression of the statement reads the member, as that expression raises */
-extern void sift_agg_late_probe_check(SiftAggLateProbe *lp, ExprContext *econtext, uint32 k, ErrorData *err);
 
 /*
  * The elements of a chunk of nel members of rec, read from the heap, that the quals ee keep (NULL: all), and in *late the error of the late columns of each kept member (NULL: rec computes none).

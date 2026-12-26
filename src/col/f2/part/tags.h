@@ -147,19 +147,12 @@ sift_section_wire_spec(uint16 tag, SiftSectionWireSpec *out)
 }
 
 static inline bool
-sift_section_known(uint16 tag)
-{
-	return sift_section_wire_spec(tag, NULL);
-}
-
-static inline bool
 sift_section_allows_compress(uint16 tag)
 {
 	SiftSectionWireSpec spec;
 
 	return sift_section_wire_spec(tag, &spec) && (spec.allowed_flags & SIFT_SEC_FLAG_COMPRESSED) != 0;
 }
-
 
 static inline bool
 sift_section_allows_no_crc(uint16 tag)
@@ -168,7 +161,6 @@ sift_section_allows_no_crc(uint16 tag)
 
 	return sift_section_wire_spec(tag, &spec) && (spec.allowed_flags & SIFT_SEC_FLAG_NO_CRC) != 0;
 }
-
 
 static inline bool
 sift_section_flags_allowed(uint16 tag, uint16 flags)

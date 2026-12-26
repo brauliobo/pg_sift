@@ -81,8 +81,5 @@ typedef struct ScopeState
 static inline Datum key_datum(const ScopeState *st, int64 key) { return sift_scope_key_datum(st->spec->key_type, st->km, key); }
 
 extern void sift_f2_scope_dim_push_row(void *arg, Datum *v, bool *n);
-extern void sift_f2_scope_add_row(ScopeState *st, const SiftScopeCubeAcc *c, int64 key, int32 month);
-extern bool sift_f2_scope_read_summary(ScopeState *st, SiftF2Scope *sc, const SiftScopeMonthWindow *w, const int64 *keys, uint32 nkeys);
-extern bool sift_f2_scope_list_cube_run(ScopeState *st, SiftF2Scope *sc, const SiftScopeMonthWindow *w, const int64 *keys, uint32 nkeys);
 
 #endif							/* SIFT_COL_F2_AGG_SCOPE_RUN_H */

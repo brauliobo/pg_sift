@@ -11,9 +11,6 @@
 typedef __int128 sift_w128 __attribute__((aligned(8)));
 typedef unsigned __int128 sift_wu128 __attribute__((aligned(8)));
 
-#define SIFT_W128_MAX			((sift_w128) (~(sift_wu128) 0 >> 1))
-#define SIFT_W128_MIN			(-SIFT_W128_MAX - 1)
-
 #define SIFT_COL_USECS_PER_DAY	INT64CONST(86400000000)
 #define SIFT_COL_SIGN64			UINT64CONST(0x8000000000000000)
 #define SIFT_COL_MAX_WIDE_SCALE	38			/* numeric(p <= 38, s <= 38): the scaled value fits a signed 128-bit integer */
@@ -139,12 +136,6 @@ extern uint32 sift_col_numimg_from_text(const char *txt, uint8 *out, int32 *dsca
  * when the bytes are not a canonical image (decoding then re-encoding must give the same bytes), dscale is out of range or the text does not fit.
  */
 extern uint32 sift_col_numimg_to_text(const uint8 *img, uint32 len, int32 dscale, char *buf, uint32 cap);
-
-/*
- * The decimal digits of a finite image: 1 for zero (no digits), 2 for a non-zero number with *neg its sign, *exp10 its exponent (value = 0.DIGITS x 10^exp10)
- * and *nd digits (0..9, no leading or trailing zero) in dig, 0 for NaN, an infinity, a damaged image or more than cap digits.
- */
-extern int	sift_col_numimg_digits(const uint8 *img, uint32 len, bool *neg, int32 *exp10, uint8 *dig, uint32 cap, uint32 *nd);
 
 /* Is img a canonical image (the one thing sift.col_verify and the readers need) */
 extern bool sift_col_numimg_valid(const uint8 *img, uint32 len);

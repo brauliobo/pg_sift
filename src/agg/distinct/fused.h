@@ -15,16 +15,6 @@
 
 #define SIFT_FUSED_MAX_ARMS		64
 
-/* Whether aggregate a is eligible for tiered inline AggAcc and SiftFusedDistinct */
-static inline bool
-sift_agg_distinct_fusable(const SiftAggCall *a)
-{
-	const SiftAggClass cls = sift_agg_col_class(&a->arg);
-
-	return a->kind == SAGG_COUNT_DISTINCT && a->nxcols == 0 &&
-		(cls == SAGG_C_I32 || cls == SAGG_C_I64 || cls == SAGG_C_BOOL);
-}
-
 typedef struct SiftFusedDistinct SiftFusedDistinct;
 
 typedef void (*SiftFusedVisitFn) (void *arg, uint32 gid, uint64 val, uint64 mask);

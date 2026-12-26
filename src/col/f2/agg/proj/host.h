@@ -53,18 +53,7 @@ typedef struct SiftAggBaseParts
 	int			nseg;
 } SiftAggBaseParts;
 
-extern SiftAggBaseParts sift_agg_host_base(const SiftAggProjHost *h, const SiftPlanSnapshot **plan_p, bool sort_kind);
-
-/* The addresses the deletion vector of part i has dead for the snapshot; NULL when none (a SORT part is read with them left out) */
-extern SiftPendDelIndex *sift_agg_host_dv_dead(const SiftAggProjHost *h, const SiftAggBaseParts *b, int i);
-
 /* A row the scan found visible: its address and one cell for each column of the relation, of which only the leaves asked for are set; valid until the callback returns */
 typedef void (*SiftAggRowFn) (void *arg, uint64 tid, const SiftCell *row);
-
-/*
- * Every visible row of the relation that is not in a part of the generations given (ascending): the parts the projection does not stand for, the slabs, whatever the statement's
- * predicates accept, all of the plan given. false: a row could not be read as cells (a column a schema change left in another shape), and the projection must not be used.
- */
-extern bool sift_agg_host_scan_rest(const SiftAggProjHost *h, const SiftPlanSnapshot *plan, const uint64 *skip_gens, int nskip, const int *leaves, int nleaves, SiftAggRowFn fn, void *arg);
 
 #endif							/* SIFT_COL_F2_AGG_PROJ_HOST_H */

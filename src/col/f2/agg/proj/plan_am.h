@@ -7,11 +7,6 @@
 #include "col/f2/agg/proj/ctx.h"
 #include "col/f2/derived/proj.h"
 
-extern IndexOptInfo *sift_agg_proj_am_base_index(const RelOptInfo *rel, Relation heap, Relation base);
-extern List *sift_agg_proj_am_indexes(const RelOptInfo *rel);
-extern bool sift_agg_proj_am_pick(Relation index, const SiftDerivedBase *base, const SiftProjColumns *cols, SiftProjSpec *spec, double all, double *rest);
-extern bool sift_agg_proj_am_source(SiftAggProjCtx *ctx, SiftAggProjSource *source);
-
 extern void sift_agg_proj_am_explain(Relation index, ExplainState *es, int used);
 
 #endif

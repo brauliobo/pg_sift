@@ -25,7 +25,6 @@ struct SiftTombLog;
 extern struct SiftTombLog *sift_col_log(Relation index);
 /* ... with the header alone read (completeness, key journal): for what asks what the log vouches for, and holds none of its entries in memory */
 extern struct SiftTombLog *sift_col_log_header(Relation index);
-extern void sift_col_log_cache_stats(int64 *entries, int64 *bytes);
 extern void sift_col_log_create(Relation index);
 /* The log to append to (made when the index has none): no read of the directory, for the writer of many tombstones */
 extern struct SiftTombLog *sift_col_log_appender(Relation index);
@@ -70,7 +69,6 @@ sift_col_int_cut_leaf(const SiftColRel *r)
 }
 
 extern bool sift_col_auto_keys_merge(Relation index, const SiftSegEntry *in, int n);
-extern void sift_col_pagg_rewrite(Relation index, const SiftSegEntry *in, int n, SiftCPaggSpec *spec);
 extern uint32 sift_colk_unit_rows(uint32 aim);
 extern uint32 sift_colk_run_rows(Relation index, SiftColBatch *const *in, int n);
 /* the rows of a unit of a key that fills at least two such units and is sorted by a second leaf (below ~2,000 the per-unit bytes outgrow what a narrower zone saves) */
@@ -100,22 +98,10 @@ typedef struct SiftColWindow
 } SiftColWindow;
 
 typedef struct SiftColSorter SiftColSorter;
-extern int	sift_colk_merge(SiftColSegWriter *w, const SiftSegEntry *ent, SiftColSegment *const *seg, int n, SiftColFreezeFn freeze, void *freeze_arg, const SiftColSchema *schema,
-							const int *leaf, int nleaf, uint32 unit_rows, uint64 memory_kb, MemoryContext cx, SiftColCutFn cutfn, void *cutarg,
-							int slice, int nslices, uint32 unit_base, const bool *stream, const SiftColWindow *win, SiftColSorter *sorted, SiftMemTracker *inputs);
-/* sorted: a sort (col/f1/order/sort.h) of rows whose order is the merge's, already over (the merge ends it): they are the one input, and n is 0. stream[i]: whether a merge that reads the order of the leaves leaf[nleaf] (the TIDs for none) takes input seg[i] as a stream; the rows of an input that is not are sorted again, loaded whole when they fit memory_kb and else by a sort that spills (col/f1/order/sort.c). An input cut like the merge reads is; one cut another way is not; one that does not record its cut (SIFT_SEG_CUTREC) is checked unit by unit (cut unknown), unless resort says the cut changed since it was written. Returns whether some keyed input is not a stream */
-/* Is every one of the n segments cut by the key_cut of the index, as its record says? */
-extern bool sift_colk_recorded(Relation index, const SiftSegEntry *sel, int n);
-/* The order of row ra of batch a and row rb of batch b by the leaves, then by address, as the cut sorts the rows */
-extern int	sift_colk_row_cmp(const SiftColSchema *schema, const int *leaf, int nleaf, const SiftColBatch *a, uint32 ra, const SiftColBatch *b, uint32 rb);
-extern bool sift_colk_streams(bool *stream, SiftColSegment *const *seg, int n, const int *leaf, int nleaf, MemoryContext cx);
 
 /* col/f1/widescan.c: the hooks of the column source for wide integers (two INT lanes): the pair test of a predicate, and the zone pruning of one */
 struct SiftColSegment;
-extern bool sift_colw_is_wide_pred(const SiftColDef *d, const SiftColPred *p);
 
-/* The bytes a row takes while the rows of a key-cut build, promotion or merge are held to be sorted (an estimate: a reference and a value of every leaf) */
-extern uint64 sift_colk_row_bytes(const SiftColSchema *schema);
 /*
  * Merges the segments in[0..n) (written for schema; all of the page store rel, an index or a table) into one, dropping their dead rows.
  * format is the column format minor written (a sift_table writes SIFT_COL_FORMAT_VERS at least: its groups may carry versions). The rows of a table that are not final keep their versions, except those freeze (NULL: none) says are final now (sift_cseg_decode_unit_freeze).
@@ -129,12 +115,7 @@ extern bool sift_col_maint_make_room(Relation index);
 /* A maintenance step counts at half the price of what the reads owe for it (the weighted formula): a step is asked for when the reads owe half of its cost */
 #define MAINT_HALF		0.5
 /* The rows whose delete or update every snapshot sees as committed are cleared in the segments and the write buffer and their tombstones dropped, without waiting for a VACUUM (maintenance lock free) */
-extern uint64 sift_col_fold_marks(Relation index);
-#ifdef SIFT_TESTING
-extern int64 sift_col_fold_counts;
-#endif
 /* Have the reads of the server paid for the fold of the marks, and the worker asked for when they have */
-extern bool sift_col_fold_due(Relation index);
 extern void sift_col_reads_flush(Relation index);
 /* A scan of the index begins on the source (the aggregate scan, a bitmap or index scan): counted for the merge of the overlays when the index has a key cut (maint/rewrite.c) */
 struct SiftColSource;
@@ -144,10 +125,6 @@ extern void sift_col_maint_worker_main(Datum main_arg);
 extern void sift_col_read_promote_worker_main(Datum main_arg);
 extern void sift_col_rollup_worker_main(Datum main_arg);
 /* sift.col_auto_merge* (col/am/am.c): the promotions and merges the worker makes when the churn has scattered the index (col/f1/maint/maint.c) */
-extern PGDLLIMPORT double sift_col_auto_merge_fragmentation;
-extern PGDLLIMPORT double sift_col_auto_merge_buffer_pct;
-extern PGDLLIMPORT double sift_col_auto_merge_wal_pct;
-extern PGDLLIMPORT int sift_col_unit_floor;
 extern PGDLLIMPORT int sift_col_unit_rows;	/* sift.col_unit_rows */
 extern BlockNumber sift_col_build_gap(Relation heap, Relation index);
 extern void sift_col_build_merge(Relation index, BlockNumber gap, uint32 gapn, int workers);
@@ -174,14 +151,12 @@ typedef struct SiftCDictCacheStats
 	uint64		zone_loads;		/* zone arrays of a leaf read from a segment */
 	uint64		zone_hits;		/* zone arrays found in the cache */
 } SiftCDictCacheStats;
-extern SiftCDictCacheStats sift_cdict_cache_stats;
 typedef struct SiftStreamDictStats
 {
 	uint64		parsed;			/* dictionaries parsed for a maintenance read (sift_cseg_dict_stream) */
 	uint64		live;			/* ... that a segment holds now */
 	uint64		peak;			/* the most held at once since the reset */
 } SiftStreamDictStats;
-extern SiftStreamDictStats sift_stream_dict_stats;
 extern Size sift_cdict_cache_bytes(void);
 #endif
 

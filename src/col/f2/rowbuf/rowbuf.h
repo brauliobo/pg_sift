@@ -150,38 +150,9 @@ sift_rowbuf_visit_wide(const SiftRowBuf *rb, int r0, int r1, SiftRowBufWideVisit
 	}
 }
 
-/* True if any top-level cell in rows matching sub (InvalidSubTransactionId: any row) holds an un-disarmed wide blob reference. */
-static inline bool
-sift_rowbuf_has_wide(const SiftRowBuf *rb, SubTransactionId sub)
-{
-	if (rb == NULL || rb->tag == NULL || rb->xpay == NULL)
-		return false;
-	for (int c = 0; c < rb->ncols; c++)
-	{
-		if (sift_rowbuf_is_child(rb, c) || rb->tag[c] == NULL || rb->xpay[c] == NULL)
-			continue;
-		for (int r = 0; r < rb->n; r++)
-			if ((sub == InvalidSubTransactionId || rb->subxid[r] == sub) &&
-				rb->tag[c][r] == SIFT_COLTAG_WIDE_BLOB && rb->xpay[c][r] != NULL)
-				return true;
-	}
-	return false;
-}
-
 extern SiftRowBuf *sift_rowbuf_new(const SiftPartSpec *spec);
 /* A buffer whose memory context has that name: "sift cache ..." for one a backend cache keeps beyond the statement (core/leak_test.c) */
 extern SiftRowBuf *sift_rowbuf_new_named(const SiftPartSpec *spec, const char *name);
-
-/* A buffer whose context is a child of cx: one that must live as long as cx, not as the caller's context */
-static inline SiftRowBuf *
-sift_rowbuf_new_in(MemoryContext cx, const SiftPartSpec *spec)
-{
-	MemoryContext old = MemoryContextSwitchTo(cx);
-	SiftRowBuf *rb = sift_rowbuf_new(spec);
-
-	MemoryContextSwitchTo(old);
-	return rb;
-}
 
 /* Adds a row: its cells and, for each column of elements, the cells of its elements (elem[c] has as many as the length in the cell of the column of its lengths; NULL when the spec has no such column) */
 extern void sift_rowbuf_add(SiftRowBuf *rb, uint64 tid, uint32 xmin, uint32 cmin, SubTransactionId subxid, const uint8 *key, const SiftCell *cells, const SiftCell *const *elem);
@@ -261,41 +232,16 @@ extern void sift_rowbuf_add_granule_mapped(SiftRowBuf *rb, const SiftGranuleView
 extern void sift_rowbuf_add_granule_rows(SiftRowBuf *rb, const SiftGranuleView *v, const SiftPartSpec *spec, int r0, int r1, const bool *want);
 extern void sift_rowbuf_add_granule_cols(SiftRowBuf *rb, const SiftGranuleView *v, const SiftPartSpec *spec, const SiftColRemap *remap, int r0, int r1, const bool *want);
 
-/* The values column c holds: a row each, or an element each for a column of the elements of arrays */
-static inline uint32
-sift_rowbuf_values(const SiftRowBuf *rb, int c)
-{
-	return sift_rowbuf_is_child(rb, c) ? rb->nelem[rb->parent[c]] : (uint32) rb->n;
-}
-
-/* Removes the rows whose subxid is `sub` (an aborted subtransaction), or moves them to `to` when to != 0 (a released one); returns the rows removed */
-extern int	sift_rowbuf_drop_sub(SiftRowBuf *rb, SubTransactionId sub, SubTransactionId to, bool ordered);
-
 /* Removes the rows for which drop(rb, r, arg) says so (it may change the rows it keeps); returns the rows removed */
 typedef bool (*SiftRowDrop) (SiftRowBuf *rb, int r, void *arg);
-extern int	sift_rowbuf_drop_if(SiftRowBuf *rb, SiftRowDrop drop, void *arg);
-
-/* Row row goes and the last row takes its place (the order of the rows is not kept: sift_rowbuf_sort gives it); only where no column holds elements (sift_rowbuf_drops_move_last), else sift_rowbuf_drop_if */
-extern void sift_rowbuf_drop_at(SiftRowBuf *rb, int row);
-
-static inline bool
-sift_rowbuf_drops_move_last(const SiftRowBuf *rb)
-{
-	return rb->estart == NULL;
-}
 
 /* Row r as a cell of column c */
 extern SiftCell sift_rowbuf_cell(const SiftRowBuf *rb, int c, int r);
 
 extern bool sift_rowbuf_sort(SiftRowBuf *rb, const SiftPartSpec *spec);
-/* perm (rb->n entries) the rows in the order of a part: perm[i] is the row that comes i-th */
-extern void sift_rowbuf_sort_perm(const SiftRowBuf *rb, const SiftPartSpec *spec, int *perm);
 
 /* The order of the (non-null) values of column c of rows r1 and r2: -1, 0 or 1 */
 extern int	sift_rowbuf_cmp_val(const SiftRowBuf *rb, int c, int r1, int r2);
-
-/* The rows put in the order perm names: row r becomes row perm[r] of before */
-extern void sift_rowbuf_permute(SiftRowBuf *rb, const int *perm);
 
 /*
  * Rows of a part at the level of warm and cold that tie on their sort columns (or all of them, with no sort column) put next to each other when they share a few low-cardinality columns

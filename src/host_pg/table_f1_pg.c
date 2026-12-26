@@ -58,7 +58,7 @@
 #include "table/options_int.h"
 #include "table/rmgr_id.h"
 #include "table/utility/build.h"
-#include "table/utility/rebind.h"
+#include "nodes/pg_list.h"
 #include "table/utility/validate.h"
 #include "table/wal.h"
 

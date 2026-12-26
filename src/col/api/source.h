@@ -227,7 +227,6 @@ extern void sift_col_check_access(Relation heap, uint32 flags);
  * The directory the source read, as bytes: what the participants of a parallel scan open their sources on, so that all of them number the units and the
  * batches of the write buffer by the same segments (a promotion between two opens moves rows from one range of superblocks to another).
  */
-extern Size sift_col_view_size(const SiftColSource *src);
 extern void sift_col_view_export(const SiftColSource *src, void *buf);
 extern void sift_col_close(SiftColSource *src);
 
@@ -255,7 +254,6 @@ typedef struct SiftColVisibility
 	void	   *arg;
 	void		(*stream) (void *arg, BlockNumber (*next) (void *nextarg), void *nextarg, bool whole);	/* reads the pages next gives through filter_page's reads, ahead and combined; next NULL ends it; may be NULL */
 } SiftColVisibility;
-
 
 extern int	sift_col_ncols(const SiftColSource *src);
 extern const SiftColDef *sift_col_def(const SiftColSource *src, int col);
@@ -326,7 +324,6 @@ extern bool sift_col_next(SiftColSource *src, SiftColUnit *unit);
 
 /* ---- selections ---- */
 
-extern void sift_col_sel_alloc(SiftColSource *src, uint32 n, SiftColSel *sel);	/* all clear, from the source's arena, reused after sift_col_next */
 extern void sift_col_sel_all(const SiftColUnit *unit, SiftColSel *sel);		/* every live row of the unit (allocates sel) */
 extern uint32 sift_col_sel_count(SiftColSel *sel);							/* recounts */
 extern uint32 sift_col_sel_idx(const SiftColSel *sel, uint32 *idx);		/* positions of the set bits (room for sel->count + SIFT_COL_IDXPAD) */
@@ -346,49 +343,20 @@ extern ItemPointerData *sift_col_wbuf_lookup(SiftColSource *src, const SiftColPr
  * read, ascending in each segment; 0 once all are handed over, after which sift_col_next returns the units that have a dead row, as the rest of the scan.
  */
 extern bool sift_col_point_lazy(const SiftColSource *src);
-extern uint32 sift_col_point_next(SiftColSource *src, SiftKey *out, uint32 max);
 struct SiftColZoneTest;
-/*
- * The rows a Top-N of want rows by leaf col reads from the units: of the stored units whose zones may pass all of the tests, those whose zone of col (an integer leaf: the zones of another do not rank) reaches the want first rows
- * of the units before it, and the rows of the write buffers
- */
-extern uint64 sift_col_zone_rows(SiftColSource *src, const struct SiftColZoneTest *tests, int ntests, int col, bool desc, uint64 want);
 /*
  * The global order of leaf col (col/f1/gorder/gorder.h) as sources of sorted entries, for an ORDER BY .. LIMIT that has the heap say which rows are live: the number of
  * sources (one for each segment, one for the rows of the write buffers), or -1 when it cannot answer. _info: entries and values of source i; _head: the first w entries of
  * the chunk that holds entry p, from the entry *at, as keys and heap addresses, each SIFT_CGORD_CAP slots; the count returned.
  */
-extern int sift_col_gorder_open(SiftColSource *src, int col, int rows, int npin, const int *pinleaf, const int64 *pinval, int *grouped, uint32 collid, const struct SiftCGOrdWant *want);
 extern bool sift_col_gorder_cuts(SiftColSource *src, int i, int col, struct SiftCGOrdCuts *cuts);
-extern const char *sift_col_gorder_str(SiftColSource *src, int i, int col, int64 key, uint32 *len);
-extern uint32 sift_col_gorder_strrank(SiftColSource *src, int i, int col, const char *s, uint32 len, bool after);
-extern bool sift_col_gorder_compact(SiftColSource *src, int i, int col);
-extern bool sift_col_gorder_info(SiftColSource *src, int i, int col, uint32 *entries, uint32 *values);
-/* What is known of the entry of stored segment i at heap address tid: 1 the row is live and visible to every snapshot, 0 the unit holds it live and the heap says whether this snapshot sees it, -1 the unit has cleared it, -2 not known */
-extern int	sift_col_gorder_exact(SiftColSource *src, int i, SiftKey tid);
-extern bool sift_col_gorder_clean(SiftColSource *src, int i);
 /* The values of the leaf gcol over the rows of the scan, once each in the direction of the scan, when the second order of leaf kcol grouped by it is in every segment: a cursor, NULL if it is not (in cxt) */
 typedef struct SiftColGroups SiftColGroups;
-extern SiftColGroups *sift_col_gorder_groups_open(SiftColSource *src, int gcol, int kcol, const int64 *only, bool desc, MemoryContext cxt);
-extern bool sift_col_gorder_groups_next(SiftColGroups *c, int64 *group);
-extern void sift_col_gorder_head(SiftColSource *src, int i, int col, uint32 p, uint32 w, struct SiftCGOrdBuf *buf);
-extern bool sift_col_gorder_groups(SiftColSource *src, int i, int col, uint32 *ngroups);
-extern void sift_col_gorder_group_at(SiftColSource *src, int i, int col, uint32 gi, int64 *group, uint32 *vs, uint32 *ve, uint32 *ns, uint32 *ne);
-extern void sift_col_gorder_range(SiftColSource *src, int i, int col, uint32 *vs, uint32 *ve, uint32 *ns, uint32 *ne);
-extern uint32 sift_col_gorder_seek(SiftColSource *src, int i, int col, uint32 vs, uint32 ve, int64 key, bool after, struct SiftCGOrdBuf *keep);
-/* Of the entries [vs, ve) of source i, how many come before v in a scan from the front (desc: the back): clo certainly, chi at most (a write buffer certainly none: its rows are not on all-visible pages yet) */
-extern bool sift_col_gorder_before(SiftColSource *src, int i, int col, uint32 vs, uint32 ve, int64 v, bool desc, uint32 *clo, uint32 *chi, struct SiftCGOrdBuf *memo);
-/*
- * The value of integer leaf col of the rows at the heap addresses tid[k] of the source seg[k], read from the units (entries sift_col_gorder_exact calls exact: live, on all-visible pages, so the unit's value
- * is the row's): st[k] 1 with val[k] (room for SIFT_COL_PAD bytes past n), 2 a NULL, 0 not read (a write buffer, a key-cut unit, a value the leaf cannot hold): the heap has it.
- */
-extern void sift_col_gorder_values(SiftColSource *src, int col, const int *seg, const SiftKey *tid, uint32 n, int64 *val, uint8 *st);
 /*
  * sift_col_filter for a source opened with SIFT_COLO_POINTS: a unit may come with the rows that a point directory lists for one predicate of the begin
  * (the rows whose fingerprint matches). Then sel is narrowed to them, that predicate is left out of the filter, and *used is true: the caller has the heap
  * check the condition again. A unit without such rows (a write buffer, a segment without a directory) is filtered by every predicate, *used false.
  */
-extern void sift_col_point_narrow(const SiftColUnit *unit, SiftColSel *sel);
 extern bool sift_col_filter_points(const SiftColUnit *unit, const SiftColPred *preds, int npreds, SiftColSel *sel, bool *used);
 
 /*
@@ -398,7 +366,6 @@ extern bool sift_col_filter_points(const SiftColUnit *unit, const SiftColPred *p
  * constants are images; IS NULL and IS NOT NULL on any head are the plain ones. sift_col_filter_lane is the plain test of one lane, constants in
  * v.i. sift_col_read_lanes reads the def->lanes lanes (vecs has room for SIFT_COL_MAX_LANES vectors) of the selected rows.
  */
-extern bool sift_col_filter_lane(const SiftColUnit *unit, const SiftColPred *p, SiftColSel *sel);
 extern void sift_col_read_lanes(const SiftColUnit *unit, int col, const SiftColSel *sel, SiftColVec *vecs);
 
 /*
@@ -476,44 +443,16 @@ extern int sift_colw_alts(const SiftColWTest *t, const SiftColPred *alt[2], int 
 extern void sift_colw_ovf_rows(const SiftColUnit *unit, int col, const SiftColSel *sel, uint64 *out);
 extern SiftColSel *sift_colw_sel_copy(const SiftColUnit *unit, const SiftColSel *base);
 
-extern int	sift_col_shape_of(Oid typid);
 extern void sift_col_shape_values(const SiftColDef *def, Datum d, SiftColValue *v);
 extern bool sift_col_range_span(Datum d, int64 *first, int64 *last);
 extern void sift_col_shape_test(const SiftColDef *def, Oid typid, int op, Datum operand, MemoryContext mcxt, SiftColWTest *t);
 extern bool sift_col_shape_apply(const SiftColUnit *unit, const SiftColWTest *t, SiftColSel *sel);
-
-/*
- * The JSON type of the value of the top level leaf col, as jsonb_typeof gives it for the path: a stored value has
- * the leaf's own type deftag (an astext leaf, mixed, holds the text of a string, a number or a boolean: STRING unless its chunk says
- * otherwise), an overflow value the tag the chunk kept for it, a NULL slot SIFT_COLTAG_JNULL for a JSON null and SIFT_COLTAG_NONE
- * (jsonb_typeof is NULL) for a missing key, and for a value that is no value at all.
- *
- * Narrows sel (rows of the unit) to those whose type is in tagmask (bit t for SIFT_COLTAG_t). *known is false when the chunk cannot say
- * the type of a row of sel: an overflow value without a tag, a value of a unit written before column format minor 4 (or by a writer that
- * did not know its type), or in such a unit a NULL slot / astext value where tagmask tells what that unit does not store: sel is then not
- * a proper answer. Returns whether any row is left.
- */
-extern bool sift_col_filter_types(const SiftColUnit *unit, int col, uint32 tagmask, uint8 deftag, bool mixed, SiftColSel *sel, bool *known);
-
-/*
- * The JSON nulls among the slots of the leaf col (a NULL slot whose chunk kept the kind SIFT_COLTAG_JNULL, which a missing key does not have):
- * bit k of bits is set for the k-th slot in the numbering of sift_col_read_idx (idx, m: the compacted rows of a match set, NULL: the unit as
- * stored). Returns the number of slots (SIFT_COL_NWORDS of them are written); *known is false when the unit was written without the kinds
- * and has a NULL slot, so that it cannot tell a JSON null from a missing key.
- */
-
-/* The rows of the unit whose value of the top level leaf col overflowed, in bits (SIFT_COL_NWORDS(nrows) words); false, bits clear, when none did */
-extern bool sift_col_ovf_bits(const SiftColUnit *unit, int col, uint64 *bits);
 
 /* The overflow bits of the chunk of leaf col, *n slots (the rows of a top level leaf, the elements of the unit for a child leaf); NULL when the leaf holds no overflow value. Valid until the next unit */
 
 /* Array-element predicates with same-element semantics: keeps the rows with a satisfying element (or none, negate) */
 extern bool sift_col_filter_group(const SiftColUnit *unit, const SiftColGroupPred *gp, SiftColSel *sel);
 
-/* The elements of the unit's group that satisfy every predicate, for the rows of rowsel (NULL: all rows): elemsel has n = elements of the unit */
-
-/* AND with the TID masks of a TIDBitmap (core/filter.c): a BM25 match, a btree or BRIN bitmap */
-extern bool sift_col_filter_tids(const SiftColUnit *unit, const SiftFilter *filter, SiftColSel *sel);
 /* A TID of the bridge may be one of a row of the unit: a unit of one superblock (not key-cut) holds one only when the bridge has a TID in that superblock */
 struct SiftTidBridge;
 extern bool sift_col_unit_bridge_may(const SiftColUnit *unit, const struct SiftTidBridge *bridge);
@@ -548,8 +487,6 @@ extern bool sift_col_leaf_windowed(const SiftColUnit *unit, int col);
  * dictionary stays in memory beyond cx.
  */
 extern void sift_col_read_rows(const SiftColUnit *unit, int col, uint32 lo, uint32 m, SiftColVec *vec, MemoryContext cx);
-/* The same for the rows idx[0..m) (ascending ordinals) a caller keeps: it saves the positions of the selection, which every leaf read would compute again */
-extern void sift_col_read_idx(const SiftColUnit *unit, int col, const uint32 *idx, uint32 m, SiftColVec *vec);
 
 /*
  * The whole leaf straight into the consumer's lane, with no intermediate int64 vector: I32 the int4/date/bool keys (and a group's element
@@ -567,21 +504,8 @@ typedef enum SiftColLane
 	SIFT_COLL_CODE
 } SiftColLane;
 
-typedef struct SiftColLaneInfo
-{
-	uint32		n;
-	bool		nulls;
-	bool		ovf;
-	SiftColDict	dict;			/* CODE */
-} SiftColLaneInfo;
-
 /* Values of leaf col in the unit: its rows, or for a child leaf the elements of the whole unit */
 extern uint32 sift_col_lane_n(const SiftColUnit *unit, int col);
-extern void sift_col_read_lane(const SiftColUnit *unit, int col, SiftColLane lane, void *dst, uint8 *isnull, SiftColLaneInfo *info);
-
-/* Per element of the unit's group: the ordinal of its row (nelems entries) and the element count of every row (nrows entries, NULL array = 0) */
-/* The element offsets of the rows of the unit's group (nrows + 1 entries), the ones the scan reads the elements by */
-extern const uint32 *sift_col_group_offsets(const SiftColUnit *unit, int col);
 
 /* The TIDs of the rows of sel (room for sel->count), in row order */
 extern void sift_col_tids(const SiftColUnit *unit, const SiftColSel *sel, ItemPointerData *tids);
@@ -616,10 +540,7 @@ typedef struct SiftCHeadEnt
  * The zone of a leaf in the unit (no chunk read). sift_col_unit_exact: the zone describes exactly the rows a query without filters would
  * see, i.e. the unit is clean and every row is on an all-visible page: then count(col), sum, min and max need no chunk.
  */
-extern void sift_col_zone(const SiftColUnit *unit, int col, SiftColZone *zone);
 extern bool sift_col_unit_exact(const SiftColUnit *unit);
-/* Is every page of the unit all-visible: sift_col_vet has nothing to check */
-extern bool sift_col_unit_allvisible(const SiftColUnit *unit);
 
 extern const SiftColCounters *sift_col_counters(const SiftColSource *src);
 /* The metapage as the scan read it when it opened */

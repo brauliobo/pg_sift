@@ -38,8 +38,6 @@ typedef struct SiftAggElemRte
 	List	   *kinds;			/* SAGG_E_PATH: whether the column is the kind of the member (SIFT_ELEM_KIND_*) and not its value, as int cells */
 } SiftAggElemRte;
 
-/* elem_rel is the relation of unnest(col) or jsonb_to_recordset(col) of a column of fact; false for any other relation, or a function this scan cannot take apart */
-extern bool sift_agg_unnest_rte(PlannerInfo *root, RelOptInfo *fact, RelOptInfo *elem_rel, SiftAggElemRte *out);
 /* the same for a relation that other relations join (a lookup keyed by its columns): the join clauses are the caller's to read */
 extern bool sift_agg_unnest_rte_joined(PlannerInfo *root, RelOptInfo *fact, RelOptInfo *elem_rel, SiftAggElemRte *out);
 /* the function of a lateral function scan, over the column v: unnest of an array, or jsonb_to_recordset of a jsonb one with the columns it declares */
@@ -50,22 +48,10 @@ extern bool sift_agg_unnest_exists_rte(const RangeTblEntry *rte, const SubPlan *
 extern bool sift_agg_unnest_array_ok(PlannerInfo *root, const RelOptInfo *fact, const Expr *e);
 /* The Ext of the unnest, p->xseed: the leaves of the column of the index or the table the function takes apart, false when an index does not keep all of them as columns */
 extern bool sift_agg_unnest_seed(AggPlan *p, RelOptInfo *elem_rel, const SiftAggElemRte *rte, bool left);
-/* The element stream e of the array of rte (its leaves, or the columns the function of a table gives) and the names of its recordset columns; false when the source reads no such array */
-extern bool sift_agg_unnest_elem_seed(AggPlan *p, const SiftAggElemRte *rte, bool left, SiftAggXElem *e, List **names);
-/* The WHERE clauses of the lateral relation as the elem_where of p->xseed; false when the scan cannot decide one */
-extern bool sift_agg_unnest_elem_quals(AggPlan *p);
 /* A comparison, an IN list or a null test of a column of the element with constants, over the virtual attribute of the column; NULL when the clause is not one */
 extern Expr *sift_agg_unnest_elem_qual(const AggPlan *p, Node *clause);
-/* Same as sift_agg_unnest_elem_qual, also allowing ScalarArrayOpExpr (= ANY) with a runtime array Param for EXISTS pushdown */
-extern Expr *sift_agg_unnest_exists_qual(const AggPlan *p, Node *clause);
-/* n is the jsonb value of the members of jsonb_each, which is never NULL (a JSON null is the jsonb 'null') */
-extern bool sift_agg_each_value(const AggPlan *p, const Node *n);
 /* e reads the value of jsonb_each with the same read and type as the element's vread */
 extern bool sift_agg_each_value_read(const AggPlan *p, const Expr *e);
-/* the column of the element that is the kind of that value (SIFT_ELEM_KIND_VALUE or _JNULL) the leaf of the map gives, added at its first read; -1 when n is not the value or there is no room */
-extern int	sift_agg_each_kind_slot(AggPlan *p, const Node *n);
-/* the type of the JSON value of a jsonb: of its scalar, else jbvArray or jbvObject */
-extern enum jbvType sift_agg_json_type(Datum d);
 /* The column of the statement a virtual attribute of the element is: the vector the pairs of the unnest bring of it */
 extern SiftAggCol sift_agg_elem_vatt_col(int attno, Oid typid);
 /* e with each read of the element that is no column of the lateral relation (the cast of the value of jsonb_each) as a Var of that relation at the virtual attribute of its slot */
@@ -86,17 +72,7 @@ extern bool sift_agg_elems_seed(const SiftAggLeaves *r, SiftAggXElem *e, const c
 /* the leaf of the elements of group (a list of scalars: the child the list itself names; an array of objects has one child per key instead), -1: none */
 extern int	sift_agg_elems_leaf(const SiftAggLeaves *r, int att, int group);
 extern Oid	sift_agg_elem_fn_oid(SiftAggElemFn fn);
-/* unnest of an array of elem (an int4, an int8 or a text) whose attribute att the index keeps as its image alone (paths 'auto:'): e reads the elements of the images of its head */
-extern bool sift_agg_image_elems_seed(const SiftAggLeaves *r, SiftAggXElem *e, Oid elem, int att);
 
-/*
- * agg/unnest/members.c, SAGG_E_MEMBERS: jsonb_array_elements(doc) or (doc -> 'key') AS e over a list of objects the index keeps shredded, read by `e ->> 'k'` and `(e ->> 'k')::type`. rte: the function
- * of a lateral relation. seed: the group of attribute att, with no column yet. column: e is such a read, as the column of the element the leaf of its member is (added at its first read). late: column
- * slot of the element is computed after the quals of the element (the cast of a member, the value of jsonb_each), which test it among the clauses of the pairs only. member_text: elem ->> name.
- */
-extern bool sift_agg_members_rte(const RangeTblFunction *rtf, const Expr *v, SiftAggElemRte *out);
-extern bool sift_agg_members_seed(const SiftAggLeaves *r, SiftAggXElem *e, const char *key, int att);
-extern bool sift_agg_members_column(AggPlan *p, const Expr *e, SiftAggCol *out);
 /* The type of the values a leaf holds, among those an element column has (InvalidOid: none) */
 extern Oid	sift_agg_leaf_oid(const SiftColDef *d);
 extern bool sift_agg_elem_late(const SiftAggXElem *e, int slot);
@@ -109,33 +85,16 @@ extern Oid	sift_agg_elem_read_type(const SiftAggXElem *e, int c);
 extern SiftVec sift_agg_elem_col_vec(const SiftAggXElem *e, int c, SiftVecType type, const void *data, const uint64 *valid, uint32 n, MemoryContext cx);
 /* agg/unnest/table_elems.c: the elements of rte over a column of the sift_table of p that no declared leaves hold, which the scan takes apart from each row; elem_type: a column of them may have the type t */
 extern bool sift_agg_table_elems_seed(const AggPlan *p, SiftAggXElem *e, const SiftAggElemRte *rte, List **names);
-extern bool sift_agg_table_elem_type(Oid t);
 /* the leaf of the key `name` of the objects of the group of attribute att (-1: none) */
 extern int	sift_agg_unnest_member_leaf(const SiftAggLeaves *r, int att, int group, const char *name);
 
-/* the column of the elements of rte that is the member `name` of type `type` (its kind when kind): its place, added when the tests have none yet; -1 when there is no room */
-extern int	sift_agg_unnest_rte_col(SiftAggElemRte *rte, const char *name, Oid type, bool kind);
 /* the array of a row is `array` (a column of the table, an expression of it the index holds as a column, or the key of such a document): its place in rte */
 extern void sift_agg_unnest_array_rte(const Expr *array, SiftAggElemRte *out);
-/*
- * the type of the member `name` of the objects of the array rte names (NULL: of the elements of a list of scalars), as the leaf of the index holds it (text, an integer or a boolean) and whether
- * it is an astext leaf; InvalidOid when the index has no such leaf or holds it otherwise
- */
-extern Oid	sift_agg_unnest_member_type(const AggPlan *p, const SiftAggElemRte *rte, const char *name, bool *astext);
-/*
- * The leaf that says which rows have no document when the array of rte is a key of it (a jsonpath of such a row is NULL, of a document without the key false): the presence leaf of the column,
- * -1 when the array is the column itself; false when the index has no such leaf.
- */
-extern bool sift_agg_unnest_doc_leaf(const AggPlan *p, const SiftAggElemRte *rte, int *leaf);
 
 /* doc ->> 'key' = 'constant' of a shredded text key of a jsonb column of the fact table, as a comparison of the virtual attribute of the key's leaf (agg/qual/jsonb.c); NULL when it is not one */
 extern Expr *sift_agg_json_text_qual(const SiftAggRel *rel, const OpExpr *op);
 /* no number, boolean or document has s as its `->>` text */
 extern bool sift_agg_json_text_unambiguous(const char *s);
-
-/* The clause of the quals of the element, and for each vector it reads the column of the element it is */
-extern bool sift_agg_unnest_elem_clause_exec(MemoryContext cx, const List *quals, ParamListInfo params, EState *estate, bool allow_unbound,
-											 SiftClause *out, int *col, int *nvec);
 
 /* The evaluation of jsonb_to_recordset on the document of a row, for the rows the leaves cannot hold */
 typedef struct SiftAggRecFn

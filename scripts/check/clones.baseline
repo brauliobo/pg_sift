@@ -1,7 +1,5 @@
 # clones baseline v1
 src/agg/vexpr/test_parse.h	17
-src/col/f2/rowbuf/rowbuf.h	8
-src/col/f2/scope/hot_cache_layout.h	9
 src/host_pg/bm25_pg_b.c	22
 src/host_pg/core_f1_leaf_pg.c	16
 src/host_pg/core_f1_pg.c	8

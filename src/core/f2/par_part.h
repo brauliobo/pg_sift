@@ -31,16 +31,6 @@ typedef struct SiftParPartRef
 StaticAssertDecl(offsetof(SiftParPartRef, hdr) == 0, "the scheduler reads the header at the start of a ref");
 StaticAssertDecl(sizeof(SiftParPartRef) == 456, "a scan unit fits within eight cache lines");
 
-static inline uint64
-sift_par_part_est_work(const SiftPartDesc *d, uint32 ngranules)
-{
-	const uint64 denom = d->ngranules > 0 ? d->ngranules : Max(ngranules, 1U);
-	const uint64 rows = (d->nrows / denom) * ngranules + (d->nrows % denom) * ngranules / denom;
-	const uint64 bytes = (d->nbytes / denom) * ngranules + (d->nbytes % denom) * ngranules / denom;
-
-	return Max((uint64) ngranules, rows + bytes / 64);
-}
-
 static inline void
 sift_par_part_ref_set_entry(SiftParPartRef *ref, const SiftPartitionEntry *e, const SiftPartTailView *tv, uint64 manifest_ver)
 {

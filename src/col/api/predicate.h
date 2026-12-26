@@ -59,11 +59,8 @@ sift_cdict_intern(SiftCDict *d, const char *s, uint32 len)
 		ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("%s", eb.msg), errhint("%s", eb.hint)));
 	return code;
 }
-/* "the sift_col column "name", path p" of a leaf, for the messages of the limits; "a sift_col column" when the leaf has no name */
-extern const char *sift_cleaf_label(const struct SiftColDef *leaf);
 /* The code, or -1 */
 extern int64 sift_cdict_find(SiftCDict *d, const char *s, uint32 len);
-extern int64 sift_cdict_find_ordered(const SiftCDict *d, const char *s, uint32 len);
 /* Whether a string passes a LT, LE, GT, GE (byte order) or PREFIX predicate on the string c */
 extern bool sift_cstr_matches(SiftColOp op, const char *s, uint32 len, const SiftColValue *c);
 /* Sets in lut the bit of every code whose string satisfies op (LT, LE, GT, GE in byte order, PREFIX) against c; returns how many */
@@ -80,13 +77,9 @@ typedef struct SiftCSorted
 	const void *ctx;
 } SiftCSorted;
 
-
-extern uint32 sift_csorted_bound(const SiftCSorted *s, const SiftColValue *c, bool after);
-extern void sift_csorted_range(const SiftCSorted *s, SiftColOp op, const SiftColValue *c, uint32 *from, uint32 *to);
 /* The bytes and length of a code < d->n */
 extern const char *sift_cdict_str(const SiftCDict *d, uint32 code, uint32 *len);
 /* The same of a dictionary that stays in the stream (d->look), whose string is held until the next call for any code of it */
-extern const char *sift_cdict_get(const SiftCDict *d, uint32 code, uint32 *len);
 extern void sift_cdict_view(const SiftCDict *d, uint64 id, SiftColDict *view);
 
 /*

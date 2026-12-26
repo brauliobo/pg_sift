@@ -48,10 +48,4 @@ typedef struct SiftTimeBound
  */
 extern bool sift_agg_time_bound_of(const Node *clause, Index relid, ParamListInfo params, SiftTimeBound *out);
 
-/*
- * Check whether a granule/part zone [zmin, zmax] (with finite/infinite values) is guaranteed not to raise
- * for a SiftTimeBound with may_raise == true.
- */
-extern bool sift_agg_time_bound_zone_safe(const SiftTimeBound *tb, int64 zmin, int64 zmax);
-
 #endif							/* SIFT_AGG_QUAL_TIME_BOUNDS_H */

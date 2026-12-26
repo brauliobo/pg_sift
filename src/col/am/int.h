@@ -9,28 +9,6 @@
 #include "col/codec/codec.h"
 #include "col/kll.h"
 
-/* a string reloption: stored as an offset from the options struct, 0 when unset */
-#define COL_OPT_STR(fn, field, unset) \
-const char * \
-fn(Relation index) \
-{ \
-	const SiftColOptions *o = sift_col_options(index); \
-\
-	return o->field ? (const char *) o + o->field : (unset); \
-}
-
-/* ... and the value key_order stands for (ko: its offset field) while the option is not set: a string option with a default of '' has an offset of its own, so '' is not set */
-#define COL_OPT_STR_KO(fn, field, ko) \
-const char * \
-fn(Relation index) \
-{ \
-	const SiftColOptions *o = sift_col_options(index); \
-\
-	if (o->field && *((const char *) o + o->field)) \
-		return (const char *) o + o->field; \
-	return o->ko ? (const char *) o + o->ko : ""; \
-}
-
 extern uint64 am_leaf_plan;
 
 extern uint32 sift_col_sketch_columns(const char *sketches, SiftKllSpecCol *cols);

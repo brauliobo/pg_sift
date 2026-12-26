@@ -60,59 +60,10 @@ typedef struct SiftKeyMarks
 	const uint8 *sub_base;
 } SiftKeyMarks;
 
-/* The first and the last key of granule g (the last: NULL where the section has first keys only) */
-static inline const uint8 *
-sift_key_marks_lo(const SiftKeyMarks *km, uint32 g)
-{
-	return km->base + (size_t) g * km->key_bytes * (km->has_hi ? 2 : 1);
-}
-
-static inline const uint8 *
-sift_key_marks_hi(const SiftKeyMarks *km, uint32 g)
-{
-	return km->has_hi ? sift_key_marks_lo(km, g) + km->key_bytes : NULL;
-}
-
-static inline uint32
-sift_key_marks_sub_count(const SiftKeyMarks *km, uint32 g)
-{
-	if (!km->has_sub || g >= km->ngranules)
-		return 0;
-	return km->sub_off[g + 1] - km->sub_off[g];
-}
-
-static inline const uint8 *
-sift_key_marks_sub_lo(const SiftKeyMarks *km, uint32 g, uint32 f)
-{
-	return km->sub_base + (size_t) (km->sub_off[g] + f) * km->sub_stride;
-}
-
-static inline const uint8 *
-sift_key_marks_sub_hi(const SiftKeyMarks *km, uint32 g, uint32 f)
-{
-	return sift_key_marks_sub_lo(km, g, f) + km->key_bytes;
-}
-
-static inline bool
-sift_key_marks_sub_time(const SiftKeyMarks *km, uint32 g, uint32 f, int64 *tmin, int64 *tmax)
-{
-	const uint8 *p;
-
-	if (!km->has_sub || km->sub_time_col == 0)
-		return false;
-	p = sift_key_marks_sub_lo(km, g, f) + (size_t) km->key_bytes * 2;
-	memcpy(tmin, p, sizeof(int64));
-	memcpy(tmax, p + sizeof(int64), sizeof(int64));
-	return true;
-}
-
 /* The size of the section of n granules */
 
 /* Checks the section against the spec of the key and the granules the part has (ngranules); NULL when it is sound, else what is wrong with it */
 extern const char *sift_key_marks_open(const void *blob, uint64 len, const SiftKeySpec *spec, uint32 ngranules, SiftKeyMarks *km);
-
-/* The marks of a keyed part ascend: the first keys, the last keys, and each granule's first not above its last, its last not above the next one's first; NULL when they do, else what breaks */
-extern const char *sift_key_marks_check(const SiftKeyMarks *km);
 
 /* sift_key_marks_open and sift_key_marks_check of a section: NULL when it is sound, else what is wrong with it */
 extern const char *sift_key_marks_verify(const void *blob, uint64 len, const SiftKeySpec *spec, uint32 ngranules);
@@ -132,8 +83,5 @@ extern void *sift_key_marks_finish(SiftKeyMarksBuilder *b, uint64 *len);
 
 /* Bytes of the v1 granule-mark portion charged against SiftAuxBudget (v2 sub-granule marks carry their own 10% cap). */
 extern uint64 sift_key_marks_aux_bytes(const void *buf, uint64 len);
-
-/* The section of parts joined as they are (their granules follow one another): the marks of n sections of one spec laid after each other; NULL when they differ in key or flags */
-extern void *sift_key_marks_concat(const void *const *blobs, const uint64 *lens, int n, uint64 *len);
 
 #endif							/* SIFT_KEY_MARKS_H */

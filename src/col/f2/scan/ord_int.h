@@ -143,21 +143,8 @@ ord_row_at(const SiftOrdStream *os, const OrdCursor *c, int i)
 
 extern bool part_open_slot(Relation rel, F2Scan *s, SiftCdiMapSlot *slot, const SiftColSchema *schema, const SiftPartitionEntry *e, const SiftPartTailView *tv, uint64 snap_manifest_ver, SiftF2PartPin *pin, Snapshot snap, uint32 only_g, PartCx *cx);
 extern void sift_f2_sort_begin(F2Scan *s, const SiftOrdStream *os);
-extern void sift_f2_ord_end(F2Scan *s);
-extern TupleDesc sift_f2_sort_tupdesc(const F2Scan *s, const SiftOrdStream *os, bool fwd,
-									  AttrNumber *att, Oid *op, Oid *coll, bool *nulls_first);
 extern int	ord_row_cmp(const SiftOrdStream *os, const OrdRow *a, const OrdRow *b);
 /* The sink of the scan: the rows of a batch of the window a cursor loads, kept in the order the granule has them */
-extern void ord_sink(void *arg, const SiftF2Batch *b);
-extern void ord_cur_init(SiftOrdStream *os, OrdCursor *c, const SiftPartitionEntry *e, const SiftPartDesc *d, const SiftPendDelIndex *px);
 extern void ord_cur_sort(SiftOrdStream *os, OrdCursor *c);
-/* The next row of the cursor in the direction (its index in rows), loading the window that has it; -1 when there is none */
-extern int	ord_cur_head(SiftOrdStream *os, OrdCursor *c, bool fwd);
-/* Takes back the row the cursor advanced over in direction fwd: its position is before it again */
-extern void ord_cur_unstep(SiftOrdStream *os, OrdCursor *c, bool fwd);
-/* The window a mark names, read again */
-extern void ord_cur_restore(SiftOrdStream *os, OrdCursor *c, const OrdPos *p, bool same_part);
-/* Granule number of the cursor's current window */
-extern uint32 ord_cur_granule(const OrdCursor *c, uint32 gi);
 
 #endif							/* SIFT_F2_ORD_INT_H */

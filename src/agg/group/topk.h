@@ -22,19 +22,12 @@ extern Size sift_gtopk_row_bytes(int ncols, Size copied);
 
 /* desc: the columns of a row; items: its sort columns and their order; ties: every row that ties the K-th stays too (after the K, in no order of their own) */
 extern SiftGTopK *sift_gtopk_new(MemoryContext cx, uint32 k, TupleDesc desc, int nitems, const SiftAggTopKItem *items, bool ties);
-/* whether a row with these sort values would stay: the heap is not full, or the row sorts before (with ties: or with) the worst row held */
-extern bool sift_gtopk_wants(SiftGTopK *t, SiftTopKValue value, void *ctx);
-extern bool sift_gtopk_wants_compare(SiftGTopK *t, SiftTopKCompare compare, void *ctx);
 /* the row (copied) in place of the worst row, or added; only after sift_gtopk_wants said true for it */
 extern void sift_gtopk_put(SiftGTopK *t, const Datum *values, const bool *isnull);
 /* the rows best first */
 extern void sift_gtopk_finish(SiftGTopK *t);
 extern uint32 sift_gtopk_count(const SiftGTopK *t);
-/* the value of sort column item in the worst row held, when the heap is full (a heap that moved to a sort has none) */
-extern bool sift_gtopk_worst(const SiftGTopK *t, int item, Datum *value, bool *isnull);
 /* the next row, best first, after sift_gtopk_finish: valid until the next call */
 extern bool sift_gtopk_next(SiftGTopK *t, const Datum **values, const bool **isnull);
-/* the sort the rows moved to, and its files, end; the rest goes with the memory context */
-extern void sift_gtopk_end(SiftGTopK *t);
 
 #endif							/* SIFT_AGG_GROUP_TOPK_H */

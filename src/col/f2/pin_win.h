@@ -26,7 +26,6 @@
 
 /* The slots of a window, and the leaves of a schema it reads of a granule, at most */
 #define SIFT_PIN_WIN_SLOTS_MAX	64
-#define SIFT_PIN_MAX_LEAVES		1024
 
 struct F2Scan;
 struct PartPreds;

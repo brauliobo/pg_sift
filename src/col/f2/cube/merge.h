@@ -36,31 +36,10 @@ typedef struct SiftScopeMergeJob
 	void	   *range_arg;
 } SiftScopeMergeJob;
 
-/* The object of the granules of every source: a key of one source is copied as bytes, a key of several is joined from their nodes; the slices of each follow those of the one before */
-extern void sift_scope_merge(const SiftScopeMergeJob *job, StringInfo out);
-
 static inline uint8
 sift_need_dset_mask(SiftScopeNeedMask n)
 {
 	return n.dset_mask != 0 ? n.dset_mask : (n.distinct ? UINT8_MAX : 0);
-}
-
-
-static inline SiftScopeNeedMask
-sift_scope_query_need_mask(const SiftScopeQueryNeeds *q)
-{
-	SiftScopeNeedMask n = q->has_need ? q->need : SIFT_SCOPE_NEED_ALL;
-
-	if (!q->distinct)
-	{
-		n.distinct = false;
-		n.dset_mask = 0;
-	}
-	else if (n.dset_mask == 0)
-		n.dset_mask = UINT8_MAX;
-	if (!q->dim_bins)
-		n.dim_bins = false;
-	return n;
 }
 
 #endif							/* SIFT_COL_SCOPE_MERGE_H */

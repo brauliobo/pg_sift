@@ -32,16 +32,4 @@ typedef struct SiftGranuleSel
 	uint16		offsets[SIFT_GSEL_SPARSE_MAX];
 } SiftGranuleSel;
 
-/*
- * Compose a granule's live bitmap with optional scope and text bitmaps and undecided (maybe) bits.
- * NULL live/scope/text bitmaps mean "all rows in [0, nrows)".
- * When out_live != NULL, writes the composed selection bitmap (at least (nrows + 63) / 64 words).
- */
-extern void sift_granule_sel_compose(SiftGranuleSel *out, uint32 nrows,
-									 const uint64 *live, const uint64 *maybe,
-									 const uint64 *scope_mask, const uint64 *text_mask,
-									 bool snapshot_exact, bool derived_ok,
-									 uint64 *out_live);
-
-
 #endif							/* SIFT_AGG_HYBRID_SEL_H */

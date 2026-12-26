@@ -38,10 +38,6 @@ typedef struct SiftPreaggSetWriter
 	bool		fixed;
 } SiftPreaggSetWriter;
 
-extern void sift_preagg_set_begin(SiftPreaggSetWriter *w, SiftPartBuf *dist);
-extern void sift_preagg_set_put(SiftPreaggSetWriter *w, int64 value, uint32 mult);
-extern bool sift_preagg_set_next_pass(SiftPreaggSetWriter *w);
-
 #define SIFT_PDIST_MULT_SAT	UINT32_MAX	/* the multiplicity a 2-bit code of 3 reads as: three or more, not known */
 
 /* A packed integer set read in order, value by value, without unpacking it */
@@ -65,7 +61,6 @@ extern uint32 sift_preagg_distinct_unpack(const SiftPreaggDistRef *ref, const ui
 										  uint32 *mult, uint32 cap);
 /* The values of the set: the codes (U32_LIST, DICT_BM) or the integers (I64_LIST), ascending; at most cap of them, else cap + 1 */
 /* The same decoder on a compute thread: UINT32_MAX for a malformed list. */
-extern uint32 sift_preagg_dist_decode(const SiftPreaggDistRef *ref, const uint8 *bytes, int64 *out, uint32 cap);
 extern uint32 sift_preagg_dist_values(const SiftPreaggDistRef *ref, const uint8 *bytes, int64 *out, uint32 cap);
 extern SiftPreaggDistRef sift_preagg_distinct_write(SiftPartBuf *dist, SiftPreaggDistinct *set, const SiftDictEnc *dict);
 /*
@@ -76,7 +71,5 @@ extern SiftPreaggDistRef sift_preagg_distinct_write(SiftPartBuf *dist, SiftPreag
  */
 extern bool sift_preagg_distinct_retract(SiftPartBuf *out, const SiftPreaggDistRef *ref, const uint8 *bytes, const int64 *taken,
 										 uint32 ntaken, SiftPreaggDistRef *kept, bool *saturated);
-extern SiftPreaggDistRef sift_preagg_distinct_remap(SiftPartBuf *dist, const SiftPreaggDistRef *ref,
-												   const uint8 *bytes, const SiftDictEnc *dict);
 
 #endif

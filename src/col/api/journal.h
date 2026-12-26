@@ -69,9 +69,6 @@ typedef struct SiftConnSpecs
 /* Parses the option text without the catalog (after an 'auto:'); NULL with *err set to what is wrong */
 extern SiftConnSpecs *sift_conn_parse(const char *text, const char **err);
 /* What the declarations of connect and scope (col/scope/scope.h) share: the name and blank readers of their grammar, the column of the index of a table column, the integer types, and the oid of a named table */
-extern const char *sift_conn_skip_ws(const char *p);
-extern const char *sift_conn_read_name(const char *p, char **out, const char **err);
-extern const char *sift_conn_read_qualified(const char *p, char **schema, char **name, const char **err);
 extern AttrNumber sift_conn_index_column(Relation index, AttrNumber heap_att);
 /* The column the records of the journal of the index are tagged by (0: none) */
 extern AttrNumber sift_conn_journal_tagatt(Relation index);
@@ -128,8 +125,6 @@ extern void sift_conn_probe_batch(SiftConnProbe *p, const int64 *keys, const uin
 typedef struct SiftKeyMap SiftKeyMap;
 struct SiftCDict;
 
-/* The code of the column of the row: its integer, or its code in km (a text, varchar or uuid column); false for a NULL */
-extern bool sift_conn_slot_code(TupleTableSlot *slot, AttrNumber att, SiftKeyMap *km, int64 *k);
 /* The predicate of a partial btree (InvalidOid, or a plain one: none), tested on the rows of its table: a row that fails it is no row of the btree */
 typedef struct SiftConnPred
 {
@@ -173,7 +168,6 @@ extern bool sift_keymap_type(Oid typid);
 extern const char *sift_keymap_column_refusal(Oid typid, Oid collation);
 extern bool sift_keymap_same_kind(Oid a, Oid b);
 extern uint64 sift_member_hash(Oid typid, Datum d);
-extern uint64 sift_member_hash_bytes(const char *s, uint32 len);
 #ifdef SIFT_TESTING
 extern PGDLLIMPORT int sift_test_member_hash_bits;
 #endif

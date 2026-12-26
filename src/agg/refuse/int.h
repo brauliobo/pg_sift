@@ -49,47 +49,10 @@ typedef struct SavedArms
 /* PostgreSQL's fuzz factor of path costs (STD_FUZZ_FACTOR, optimizer/util/pathnode.c): add_path takes paths this close as costing the same */
 #define PG_COST_FUZZ	1.01
 
-typedef struct WhyLayout
-{
-	int			natts;
-	const Oid  *types;
-	int			cost_col;
-	int			index_col;
-} WhyLayout;
-
 extern bool sift_refuse_notice;
 extern bool sift_refuse_count;
-extern bool sift_refuse_explaining;
-extern List *sift_refuse_explained;
-extern MemoryContext sift_refuse_explain_cx;
-extern Tuplestorestate *sift_refuse_why_store;
-extern TupleDesc sift_refuse_why_desc;
-extern bool sift_refuse_noticing;
-extern MemoryContext sift_refuse_arms_cx;
-extern MemoryContext sift_refuse_watched_cx;
-extern List *sift_refuse_arms;
-extern List *sift_refuse_trial_refusals;
-extern int	sift_refuse_trial_depth;
-extern int	sift_refuse_cur_query_level;
-
-/* emit.c */
-extern const WhyLayout *sift_refuse_why_layout_for(int natts);
-extern void sift_refuse_agg_report_arm(const char *name, AggRefusal why, const char *detail, bool used, double scan, double normal, const ArmPrice *a, const ArmPrice *winner);
-extern void sift_refuse_agg_report(const char *name, AggRefusal why, const char *detail, bool used, double scan, double normal);
-extern void sift_refuse_lookup_row(int i, const char **slug, const char **text, const char **action, bool *limit);
-
-/* arms.c */
-extern bool sift_refuse_noting_arms(void);
-extern void sift_refuse_flush_trials(void);
-extern ArmPrice *arm_of(const char *name);
-extern void why_scope_placed(const PlannedStmt *ps);
-extern void why_scope_arm(const PlannedStmt *ps);
-extern bool sift_refuse_why_arms(const PlannedStmt *ps);
 
 /* explain.c */
-extern void sift_refuse_set_explain(void);
-extern void sift_refuse_reset_arms_state(void);
-extern MemoryContext sift_refuse_watched(void);
 extern bool plan_has(const Plan *p, const List *subplans, bool (*test) (const Plan *, Oid), Oid amoid);
 
 #endif

@@ -44,13 +44,9 @@ extern void sift_vm_dirty_init(SiftVmDirtySet *ds, BlockNumber nheap_blocks);
 extern void sift_vm_dirty_scan_words(SiftVmDirtySet *ds, BlockNumber base, const uint64 *words, int nwords);
 
 extern void sift_vm_dirty_free(SiftVmDirtySet *ds);
-extern int sift_vm_dirty_collect(const SiftVmDirtySet *ds, BlockNumber lo, BlockNumber hi, BlockNumber *out, int max);
 
 /* Whether any block of [lo, hi] may hold a dead item: false is the proof that none does */
 extern bool sift_vm_dirty_overlaps(const SiftVmDirtySet *ds, BlockNumber lo, BlockNumber hi);
-
-/* The same for a granule whose rows lie in the blocks of bloom (a bit for each, sift_vm_blk_bit): a dirty block of the range that the granule has no bit for is not a reason to read it */
-extern bool sift_vm_dirty_overlaps_bloom(const SiftVmDirtySet *ds, BlockNumber lo, BlockNumber hi, uint64 bloom);
 
 #ifndef SIFT_S49_STANDALONE
 #include "access/visibilitymapdefs.h"

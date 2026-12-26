@@ -74,7 +74,6 @@ extern bool sift_numavg_exact(SiftI128 sum, uint64 count, int sum_scale, SiftNum
 
 /* ---- SiftWinx ---- */
 
-
 typedef enum SiftWinxKind
 {
 	SWX_ROW_NUMBER,
@@ -94,18 +93,6 @@ typedef enum SiftWinxKind
 	SWX_STDDEV_POP,
 	SWX_STDDEV_SAMP
 } SiftWinxKind;
-
-static inline bool
-sift_winx_is_var(SiftWinxKind k)
-{
-	return k >= SWX_VAR_POP;
-}
-
-static inline SiftWinVarKind
-sift_winx_var_kind(SiftWinxKind k)
-{
-	return (SiftWinVarKind) (k - SWX_VAR_POP);
-}
 
 typedef struct SiftWinxVal SiftWinxVal;
 

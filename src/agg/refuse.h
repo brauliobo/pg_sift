@@ -97,8 +97,6 @@ extern void sift_agg_arm_priced(const char *arm, double scan, double normal);
  */
 extern void sift_agg_arm_priced_spill(const char *arm, double rows, double scan, double normal, double spill, const char *detail);
 extern void sift_agg_arm_used(int level, const char *arm);
-/* EXPLAIN (SIFT): what the arm's path of cost scan was priced from, named beside its cost refusal when that path is the arm's cheapest */
-extern void sift_agg_arm_cost_note(const char *arm, double scan, const char *note);
 /* the cheapest path of rel that no arm of the aggregate added, once a LIMIT stops it after k rows (k < 0: all of them); -1: none */
 extern double sift_agg_normal_cost(const RelOptInfo *rel, double k);
 /* snapshot the cheapest normal path of rel before aggregate/scope paths added to it can evict it */
@@ -111,13 +109,11 @@ typedef enum SiftAggRefusalCat
 	SAGG_RCAT_CHILD_UNAVAIL
 } SiftAggRefusalCat;
 
-extern const char *sift_agg_refusal_cat_name(SiftAggRefusalCat cat);
 extern void sift_agg_arm_refused_by(const char *arm, AggRefusal why, const char *detail);
 extern void sift_agg_arm_refused_cat(const char *arm, AggRefusal why, SiftAggRefusalCat cat, const char *detail);
 /* the same for the scan of a table of rows rows: its reason outranks a later reason about a smaller one, and the cost of the scans of smaller tables the arm priced (rows: those of priced_spill) */
 extern void sift_agg_arm_refused_rows(const char *arm, AggRefusal why, const char *detail, double rows);
 /* the same, for a reason about the shape of the form of the statement being planned: one that a planning of another form of it names (agg/plan/cte.c) replaces */
-extern void sift_agg_arm_refused_by_shape(const char *arm, AggRefusal why, const char *detail);
 extern void sift_agg_arm_candidate_priced(const char *arm, const SiftRefusalCandidate *cand, double scan, double normal);
 extern void sift_agg_arm_candidate_refused(const char *arm, const SiftRefusalCandidate *cand, AggRefusal why, const char *detail, bool of_shape);
 extern void *sift_agg_arms_save(void);
@@ -138,10 +134,6 @@ extern void agg_refusals_begin(void);
  * own. With sift.explain_refusals or sift.count_refusals they are reported now.
  */
 struct PlannedStmt;
-typedef void (*SiftAggWhySelectFn) (RawStmt *raw, const char *sql, const struct PlannedStmt *ps, const Oid *types, int ntypes, ParamListInfo params);
-extern void sift_agg_why_execute(const ExecuteStmt *es, const char *sql, SiftAggWhySelectFn on_select);
-extern void sift_agg_preagg_used_reset(MemoryContext cx);
-extern List *sift_agg_preagg_used_reconcile(List *notes, MemoryContext cx);
 extern void agg_explain_planned(const struct PlannedStmt *ps);
 extern List *agg_explain_take(void);
 extern void sift_agg_note_preagg_used(Oid index_oid);

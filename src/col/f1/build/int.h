@@ -5,8 +5,6 @@
 #ifndef SIFT_COL_BUILD_DIR_INT_H
 #define SIFT_COL_BUILD_DIR_INT_H
 
-#ifdef SIFT_TESTING
-#endif
 #include "port/atomics.h"
 #include "storage/condition_variable.h"
 #include "storage/s_lock.h"
@@ -87,37 +85,6 @@ struct ColBuild
 	bool		metagen;		/* the generations of the segments are the metapage's, as a key-cut build's, though the units of the entities are not cut by key */
 };
 
-extern ColBuild *colb_alloc(Relation index, SiftWriteTarget *wt, Size budget, SiftSegEntry *segs, int segcap, bool shared, int nslots, int scope, int nscope);
-extern void colb_segs_room(ColBuild *b, int n);
-extern void colb_scope_cut(SiftColRel *r, int scope);
-extern void colb_scope_begin(ColBuild *b);
-extern void colb_scope_feed(ColBuild *b, const SiftColBatch *src);
-extern void colb_scope_gather(ColBuild *b);
-extern void colb_scope_say_rollup(Relation index);
-extern void colb_flush_batch(ColBuild *b);
-extern void colb_write_run(ColBuild *b, bool last);
-extern void colb_spill_sample(ColBuild *b, Relation heap, IndexInfo *info);
-extern bool colb_spill_start(ColBuild *b);
-extern void colb_spill_batch(ColBuild *b, const SiftColBatch *batch);
-extern void colb_spill_finish(ColBuild *b);
-extern int	colb_key_leaf(const SiftColRel *r);
-extern int	colb_range_of_value(const ColRanges *g, const SiftColValue *v);
-extern int	colb_range_of_row(const ColRanges *g, const SiftColBatch *batch, uint32 r);
-extern bool colb_ranges_cut(ColBuild *b, ColRanges *g, int leaf, int nr, const int64 *sample, uint32 nsample);
-extern int	colb_ranges_isolate(ColBuild *b, ColRanges *g, int leaf, int nr, uint64 heavy_rows, int max_single);
-extern void colb_make_room(ColBuild *b);
-extern SiftColSegWriter *colb_writer_begin(ColBuild *b, MemoryContext *wcxt, Size budget);
-extern void colb_writer_end(ColBuild *b, SiftColSegWriter *w, MemoryContext wcxt);
-extern bool colb_open_allowed(const ColBuild *b);
-extern bool colb_open_forced(void);
-extern ColOpen *colb_open_plan(ColBuild *b, int leaf, uint32 unit_rows, double raw_unit, double packed_unit, int nranges);
-extern void colb_open_take(ColBuild *b, const SiftColRow *row);
-extern void colb_open_take_held(ColBuild *b);
-extern void colb_open_finish(ColBuild *b);
-extern int64 colb_key_of(const SiftColDef *def, const SiftColValue *v);
-extern void colb_report_rows(ColBuild *b);
-extern int	colb_spill_leaf_of(const SiftColRel *r, uint64 nblocks, uint64 total_rows, Size budget);
-
 /* A key of the leaf level of a btree, and the entries before it: the boundaries of the ranges of a parallel build */
 typedef struct BtBound
 {
@@ -197,26 +164,6 @@ typedef enum ColBuildSource
 	COLB_OLD
 } ColBuildSource;
 
-typedef struct BuildPlan
-{
-	ColBuildSource source;
-	BtPlan	   *btree;
-	ColOld	   *old;			/* the index a REINDEX replaces, when there is one (source says whether the rows come from it) */
-	int			participants;	/* the processes that scan: 1 + the workers a parallel build through the btree has */
-	MemoryContext cx;			/* the memory of the choice, deleted by colb_choose_end */
-} BuildPlan;
-
-extern BuildPlan colb_choose(Relation heap, Relation index, IndexInfo *info, bool heap_only);
-extern void colb_choose_end(BuildPlan *plan);
-
-extern ColOld *colb_old_open(Relation heap, Relation index, IndexInfo *info);
-extern Relation colb_old_view(const ColOld *o);
-extern const char *colb_old_refusal(const ColOld *o);
-extern uint64 colb_old_rows(const ColOld *o);
-extern BlockNumber colb_old_blocks(const ColOld *o);
-extern IndexBuildResult *colb_old_build(Relation heap, Relation index, ColOld *o);
-extern void colb_old_close(ColOld *o);
-
 /* Shared start gate and tuple counters for parallel F1 col builds (col/f1/build_par.c) */
 typedef struct SiftColParGate
 {
@@ -226,20 +173,5 @@ typedef struct SiftColParGate
 	double		reltuples;
 	double		indexed;
 } SiftColParGate;
-
-extern void sift_colp_gate_init(SiftColParGate *g);
-extern void sift_colp_gate_open(SiftColParGate *g);
-extern void sift_colp_gate_await(SiftColParGate *g);
-extern void sift_colp_gate_add_counts(SiftColParGate *g, double reltuples, double indexed);
-extern void sift_colp_finish_part(SiftColPart *part, ColBuild *b, SiftWriteTarget *wt, SiftColParGate *gate, double reltuples);
-
-extern BtCosts colb_btree_costs(Relation heap);
-extern double colb_seq_us(Relation rel);
-extern BtPlan *colb_btree_best(Relation heap, Relation index, IndexInfo *info, List *cands, uint64 tuples, int participants, MemoryContext plan_cx, StringInfo names, BtPricing *price);
-extern double colb_spill_price(Relation heap, Relation index, IndexInfo *info, uint64 total_rows);
-extern bool colb_spill_fits(double need, double *allowed);
-extern List *colb_btree_candidates(Relation index, Relation heap, const IndexInfo *info);
-extern IndexBuildResult *colb_btree_build_par(Relation heap, Relation index, IndexInfo *info, const BtPlan *plan, int nworkers);
-extern double colb_btree_scan(ColBuild *b, Relation heap, IndexInfo *info, Snapshot snap, Oid btree, const BtRange *range);
 
 #endif

@@ -18,28 +18,7 @@ typedef struct SiftWalk
 	uint64		bound;
 } SiftWalk;
 
-#define SIFT_WALK_INIT(rel, what)	((SiftWalk) {(rel), (what), 0, SIFT_WALK_EAGER})
-
 /* The walk is past its bound at step blk: the bound becomes the blocks of the relation now, and a walk past those is damage */
 extern void sift_walk_grow(SiftWalk *w, BlockNumber blk);
-
-/* One more page of the chain, at blk */
-static inline void
-sift_walk_step(SiftWalk *w, BlockNumber blk)
-{
-	CHECK_FOR_INTERRUPTS();
-	if (unlikely(++w->steps > w->bound))
-		sift_walk_grow(w, blk);
-}
-
-/* Whether the walk goes on to blk (a step of it), false at the end of the chain: for (BlockNumber blk = head; sift_walk_on(&w, blk);) */
-static inline bool
-sift_walk_on(SiftWalk *w, BlockNumber blk)
-{
-	if (blk == InvalidBlockNumber)
-		return false;
-	sift_walk_step(w, blk);
-	return true;
-}
 
 #endif							/* SIFT_F2_WALK_H */

@@ -28,9 +28,6 @@ typedef struct SiftProjVisIn
 
 extern SiftProjHostVis sift_proj_vis_class(const SiftProjVisIn *in);
 
-/* A pending delete of the partition may name a row of the part: its address range meets the part's (no page of either is read) */
-extern bool sift_proj_part_meets_pend(const SiftPartDesc *base, const SiftPendDelIndex *px);
-
 /* The dead rows of a part are few enough for an overlay to meet */
 static inline bool
 sift_proj_sort_sparse(const SiftPartDesc *b, uint32 baseline)

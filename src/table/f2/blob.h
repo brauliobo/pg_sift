@@ -44,8 +44,6 @@ typedef struct SiftTblBlobRef
 
 StaticAssertDecl(offsetof(SiftTblBlobRef, ext) == 32, "SiftTblBlobRef header is 32 bytes");
 
-#define SIFT_TBL_BLOB_REF_SIZE(n)	(offsetof(SiftTblBlobRef, ext) + (n) * sizeof(SiftExtent))
-
 struct SiftExtVec;
 struct SiftF2Store;
 struct SiftGranuleView;
@@ -63,6 +61,5 @@ extern void sift_tbl_blob_release_ref(Relation rel, const char *ref_bytes, uint3
 
 /* The extents of the references of the rows dropped (a bit of dropped_mask each) appended to release */
 extern void sift_tbl_blob_reclaim(Relation rel, const struct SiftF2Store *store, const struct SiftGranuleView *v, const uint64 *dropped_mask, struct SiftExtVec *release);
-
 
 #endif							/* SIFT_TBL_F2_BLOB_H */

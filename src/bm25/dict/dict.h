@@ -101,26 +101,14 @@ typedef struct SiftDictWriter SiftDictWriter;
 extern SiftDictWriter *sift_dict_writer_begin_fmt(SiftStreamWriter *sw, bool packed, bool pos2, bool fmt64, SiftSpoolPool *pool, SiftSpoolArena *arena);
 extern void sift_dict_add(SiftDictWriter *w, const char *term, int len, const SiftTermInfo *info);
 
-/* Terms added so far that are not inline: each has a slot (0, 1, ...) in dictionary order */
-extern uint32 sift_dict_writer_nslots(const SiftDictWriter *w);
-
 /* Writes DICT then DICTIDX then the root array (and FST in Format 2.1) into sw; fills the header fields */
-extern void sift_dict_writer_external_fst(SiftDictWriter *w);
-extern void sift_dict_writer_adopt_fst(SiftDictWriter *w, SiftSpool *sp, uint64 estimate);
 extern void sift_dict_writer_finish(SiftDictWriter *w, SiftSegHeaderData *hdr);
 
 /* Reader, opened per segment by sift_seg_open() (allocates in mcxt) */
 typedef struct SiftDict SiftDict;
 
 extern SiftDict *sift_dict_open_fmt(SiftStreamReader *sr, const SiftSegHeaderData *hdr, bool fmt64, MemoryContext mcxt);
-extern void sift_dict_set_fmt11(SiftDict *d);
 extern bool sift_dict_lookup(SiftDict *d, const char *term, int len, SiftTermInfo *info);
-
-/*
- * Lookups give a term's slot (SiftTermInfo.slot) only when asked to, which the segments with vacuumed docs of format 2 do: the others
- * read the same entries without counting them. Scans always give it.
- */
-extern void sift_dict_track_slots(SiftDict *d);
 
 /*
  * Visits terms in [lo, hi) (lo NULL = from the start, hi NULL = unbounded)
@@ -139,9 +127,6 @@ typedef struct SiftDictIter SiftDictIter;
 
 typedef bool (*SiftDictSkip) (void *arg, const char *term, int len, const char **next, int *nextlen);
 extern SiftDictIter *sift_dict_iter(SiftDict *d, const char *lo, int lolen, MemoryContext mcxt);
-extern void sift_dict_iter_close(SiftDictIter *it);
-extern bool sift_dict_iter_next_skipping(SiftDictIter *it, const char *hi, int hilen, SiftDictSkip skip, void *arg,
-										const char **term, int *len, SiftTermInfo *info);
 extern bool sift_dict_iter_next(SiftDictIter *it, const char **term, int *len, SiftTermInfo *info);
 
 /*
@@ -150,43 +135,13 @@ extern bool sift_dict_iter_next(SiftDictIter *it, const char **term, int *len, S
  * into ranges of about the same work.
  */
 typedef void (*SiftDictSample) (void *arg, const char *term, int len, uint64 post_off, uint64 nterms);
-extern void sift_dict_samples(SiftDict *d, int max_samples, SiftDictSample fn, void *arg);
-
-/*
- * The same scan, asking skip about every term in the range before fn sees it: true says no term from `term` up to *next (> term, in
- * byte order; *nextlen 0: none above) is wanted, and the scan seeks there instead of decoding the blocks between. A seek costs a
- * bisection of the block index and the terms of one block, so a skip pays when it passes a block or more.
- */
-extern void sift_dict_scan_skipping(SiftDict *d, const char *lo, int lolen, const char *hi, int hilen,
-									SiftDictSkip skip, SiftDictVisit fn, void *arg);
-/* Format 2.1: bytes of FST trailer (header + payload) in the stream, 0 if absent */
-extern uint64 sift_dict_fst_bytes(const SiftDict *d);
 
 /*
  * Term matchers for expansion leaves (SQ_PREFIX, SQ_WILDCARD, SQ_REGEX,
  * SQ_FUZZY, also SQ_TERM). bounds give the byte range implied by the
  * literal prefix (NULL: unbounded); allocates in CurrentMemoryContext.
  */
-#ifdef SIFT_TESTING
-/* Blocks a term lookup read to find its block (sift._test_read_stats) */
-extern uint64 sift_dict_probes;
-/* Blocks the dictionary scans decoded */
-extern uint64 sift_dict_scan_blocks;
-/* Format 2.1 FST queries handled by automaton and max FST trailer bytes seen */
-extern uint64 sift_dict_fst_queries;
-extern uint64 sift_dict_fst_bytes_seen;
-#endif
 
 typedef struct SiftTermMatcher SiftTermMatcher;
-
-extern SiftTermMatcher *sift_matcher_create(const SiftQNode *leaf);
-extern void sift_matcher_bounds(const SiftTermMatcher *m, const char **lo, int *lolen,
-								const char **hi, int *hilen);
-extern bool sift_matcher_match(const SiftTermMatcher *m, const char *term, int len);
-/* The leaf rules out the terms that start with a prefix (fuzzy): sift_dict_scan_skipping asks sift_matcher_skip for it */
-extern bool sift_matcher_skips(const SiftTermMatcher *m);
-extern bool sift_matcher_skip(SiftTermMatcher *m, const char *term, int len, const char **next, int *nextlen);
-/* Visits matching terms using the Format 2.1 FST automaton when available, else falls back to range scan */
-extern void sift_dict_scan_matcher(SiftDict *d, SiftTermMatcher *m, SiftDictVisit fn, void *arg);
 
 #endif							/* SIFT_DICT_H */

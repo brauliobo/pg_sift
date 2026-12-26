@@ -31,10 +31,6 @@ sift_lru_move(SiftPinLru *q, dlist_node *node, bool held)
 	sift_lru_add(q, node, held);
 }
 
-#define sift_lru_first(q, type, member) \
-	(dlist_is_empty(&(q)->eligible) ? NULL : dlist_head_element(type, member, &(q)->eligible))
-
-
 typedef struct SiftLruHold
 {
 	SiftPinLru *queue;

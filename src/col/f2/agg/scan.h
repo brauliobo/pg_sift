@@ -8,11 +8,6 @@
 
 #include "agg/engine.h"
 
-extern SiftAggFold *sift_agg_fold_begin(const SiftAggSpec *spec, SiftAggGroup *g, Relation heap, Relation index, Snapshot snap, SiftAggScanStats *stats, SiftAggRecheck recheck, void *recheck_arg);
-extern const SiftAggFoldCol *sift_agg_fold_cols(const SiftAggFold *f, int *n);
-extern void sift_agg_fold_batch_scored(SiftAggFold *f, const uint64 *tid, const uint64 *live, const uint64 *maybe, const void *views, const float4 *score, int n,
-									   bool (*vm_trusted) (void *arg), void *vm_arg);
-extern void sift_agg_fold_end(SiftAggFold *f);
 extern SiftAggScan *sift_agg_scan_begin(const SiftAggSpec *spec, Relation heap, Relation index, ScanKey keys, int nkeys, const struct SiftStoreQuals *quals, Snapshot snap,
 									  SiftAggScanStats *stats, struct SiftAggStarRun *star, struct SiftAggRows *rows, SiftAggBatchFn emit, void *emit_arg);
 extern void sift_agg_scan_run_ext(const SiftAggSpec *spec, SiftAggGroup *g, Relation heap, Relation index, ScanKey keys, int nkeys, Snapshot snap, const uint64 *skip, int nskip,
@@ -26,11 +21,7 @@ extern void sift_agg_scan_morsel(SiftAggScan *s, struct SiftAggGroup *into, cons
 extern void sift_agg_scan_unmatched(SiftAggScan *s);
 extern void sift_agg_scan_end(SiftAggScan *s);
 /* The zones of index attribute attno in the units of plan (col/f2/agg/unit_zones.c); false for a scan of a sift_table */
-extern bool sift_agg_scan_zones(SiftAggScan *s, const struct SiftParPlan *plan, AttrNumber attno, struct SiftUnitZone *out);
 extern void sift_agg_scan_rows(const SiftAggSpec *spec, SiftAggRows *rows, SiftAggGroup *totals, struct SiftAggStarRun *star, Relation heap, Relation index, ScanKey keys, int nkeys, const struct SiftStoreQuals *quals, Snapshot snap,
 							   const struct SiftScopeRouter *router, SiftAggScanStats *stats, SiftAggChunkFn next_chunk, void *chunk_arg, SiftRowsKeep *keep);
-extern void sift_agg_scan_table(const SiftAggSpec *spec, SiftAggGroup *g, Relation rel, const struct SiftStoreQuals *quals, Snapshot snap, const uint64 *skip,
-							   int nskip, SiftAggScanStats *stats, struct SiftAggStarRun *star, SiftAggChunkFn next_chunk, void *chunk_arg);
-extern void sift_agg_scan_run_arms(struct SiftAggFuseCohort *cohort, const SiftAggScanArm *arms, Relation heap, Relation index, ScanKey keys, int nkeys, Snapshot snap);
 
 #endif							/* SIFT_COL_F2_AGG_SCAN_H */

@@ -95,13 +95,7 @@ extern SiftDerivedListPart *sift_derived_list_open(Relation rel, const SiftPart 
 extern SiftDerivedListPart *sift_derived_list_open_query(Relation rel, const SiftPart *part);
 extern SiftDerivedListPart *sift_derived_list_open_plan(Relation rel, const SiftPart *part);
 extern void sift_derived_list_load_deps(SiftDerivedListPart *dlp);
-extern struct SiftLookupRawCubePart *sift_derived_list_raw_cube(const SiftDerivedListPart *dlp);
 extern void sift_derived_list_close(SiftDerivedListPart *dlp);
-static inline uint64
-sift_derived_list_dependency_bytes(uint32 ng)
-{
-	return ((uint64) ng + 7) / 8;
-}
 
 /* The link flags of a record whose payload is this section (NULL: none) */
 static inline uint32
@@ -111,31 +105,10 @@ sift_derived_list_link_flags(const void *section)
 }
 
 struct SiftDerivedListCache;
-extern bool sift_derived_list_refs_current(const SiftDerivedListPart *src, uint32 first_slot, uint32 nslots, struct SiftDerivedListCache *cache, bool require_same_route);
 extern bool sift_derived_list_refs_match(const SiftDerivedListPart *dlp, uint32 g, struct SiftDerivedListCache *cache, bool *route_changed);
 extern bool sift_derived_list_granule_dependent(const SiftDerivedListPart *dlp, uint32 g);
 extern bool sift_derived_list_mvcc_bypass(const SiftDerivedListPart *dlp, Snapshot snap);
 struct SiftColSchema;
-extern bool sift_derived_list_slots_current(SiftDerivedListPart *lookup, uint32 first_slot, uint32 nslots, Relation base,
-											const struct SiftColSchema *schema, Snapshot snap);
-static inline SiftDerivedListPart
-sift_derived_list_stamp_part(const SiftDerivedListHdr *hdr, Relation source, char *where,
-							 const SiftConnStamp *entity_stamp, const SiftConnStamp *lookup_stamp)
-{
-	SiftDerivedListPart dlp = {
-		.source = source,
-		.hdr = *hdr,
-		.where = where,
-	};
-
-	if (where != NULL)
-		dlp.hdr.where_str_len = (uint32) strlen(where);
-	if (entity_stamp != NULL)
-		dlp.hdr.entity_stamp = *entity_stamp;
-	if (lookup_stamp != NULL)
-		dlp.hdr.lookup_stamp = *lookup_stamp;
-	return dlp;
-}
 
 extern bool sift_derived_list_mvcc_ok(const SiftDerivedListPart *dlp, Snapshot snap);
 extern void sift_derived_list_unlock(const SiftDerivedListPart *dlp);

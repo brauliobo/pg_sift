@@ -28,11 +28,6 @@ typedef struct SiftAggLeaves
 	const bool *json;
 } SiftAggLeaves;
 
-/* i over the leaves of attribute att of r */
-#define foreach_att_leaf(i, r, att) \
-	for (int i = (r)->first[att]; i < (r)->first[att] + (r)->nleaves[att]; i++) \
-		if ((r)->schema->cols[i].attno == (att))
-
 typedef struct AggPlan
 {
 	PlannerInfo *root;

@@ -120,14 +120,6 @@ sift_agg_arg_val_type(Oid typid)
 	return (sift_agg_class(typid) == SAGG_C_I32 || sift_agg_class(typid) == SAGG_C_I64) && typid != NUMERICOID;
 }
 
-static inline bool
-sift_agg_arg_cmp_type(Oid typid)
-{
-	const SiftAggClass c = sift_agg_class(typid);
-
-	return (c == SAGG_C_I32 || c == SAGG_C_I64 || c == SAGG_C_F64) && typid != NUMERICOID;
-}
-
 /* the class of a column in the batches of an unnest: a char(n) is read as the strings of its dictionary */
 static inline SiftAggClass
 sift_agg_unnest_class(Oid typid)
@@ -314,9 +306,6 @@ typedef struct SiftAggRowOut
 
 /* the end of the keys of a TID range: no block is as large as this */
 #define SIFT_AGG_TID_END	(UINT64CONST(1) << 48)
-/* The ctid bounds by constant TIDs among the RestrictInfos clauses of the base relation relid as one range [*lo, *hi) of keys (block << 16 | offset), the other clauses in *rest; false: no bound
- * (agg/plan/tid.c) */
-extern bool sift_agg_tid_bounds(Index relid, const List *clauses, uint64 *lo, uint64 *hi, List **rest);
 
 struct SiftScopeWeights;
 
@@ -483,15 +472,6 @@ static inline int
 sift_agg_spec_nvec(const SiftAggSpec *s)
 {
 	return sift_agg_spec_fvec(s) + s->nfcols;
-}
-
-static inline bool
-sift_agg_spec_distinct(const SiftAggSpec *s)
-{
-	for (int j = 0; j < s->naggs; j++)
-		if (s->agg[j].kind == SAGG_COUNT_DISTINCT)
-			return true;
-	return false;
 }
 
 /* An aggregate or key over sift.score(ctid): the rows of the fold have to come with their scores */
@@ -782,8 +762,6 @@ extern uint64 sift_agg_group_budget(const SiftAggGroup *g);
 extern void sift_agg_group_spill_stats(const SiftAggGroup *g, uint64 *puts, uint64 *bytes);
 extern uint64 sift_agg_group_spill_parts(const SiftAggGroup *g);
 extern void sift_agg_group_free(SiftAggGroup *g);
-/* The groups of from, a finished table of the same statement and one set of keys, merged into into by their states; false when into spilled (agg/group/rec.c) */
-extern bool sift_agg_group_absorb(SiftAggGroup *into, SiftAggGroup *from);
 /* A row of a COUNT(DISTINCT) of a participant of a parallel run: the bytes of its key (the group and the value, or the value of a set of no keys) */
 typedef void (*SiftAggDistPut) (void *arg, uint32 set_idx, uint32 slot, const void *bytes, uint32 len);
 extern void sift_agg_group_scan_sink(SiftAggGroup *g, SiftAggDistPut put, void *arg);
@@ -890,7 +868,6 @@ extern void sift_agg_text_close(SiftAggText *t);
  * the recheck says whether the heap keeps a maybe row (visible, and passing the quals the scan holds); the visibility map is trusted for the batch only while vm_trusted(vm_arg) says so after
  * it was read (NULL: always). A fold lives in the memory context it began in.
  */
-typedef struct SiftAggScan SiftAggFold;
 typedef bool (*SiftAggRecheck) (void *arg, uint64 key);
 
 /* The columns a fold reads: their column of the index (1-based), their leaf in the store and the class of their values */

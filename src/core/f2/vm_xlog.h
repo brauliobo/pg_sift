@@ -74,9 +74,6 @@ extern void sift_vm_xlog_init(void);
 /* Whether the server logs the map: it was preloaded, so the records can be replayed here and on a standby that preloads too */
 extern bool sift_vm_rmgr_active(void);
 
-/* The bits of the vblocks of one page of the map, as the page holds them: word i covers vblocks SIFT_VM_BLOCKS_PER_WORD * i and up */
-extern uint64 sift_vm_page_word(Page page, int word);
-
 /* ORs the words into the exclusively locked page of the map, logs them with the horizon (permanent relations) and unlocks; false where nothing changed (the buffer is unlocked all the same) */
 extern bool sift_vm_apply_set(Relation rel, Buffer vmbuf, uint8 flags, TransactionId horizon, const uint16 *word_idx, const uint64 *bit_or, int nwords);
 
@@ -89,11 +86,7 @@ extern void sift_l0_xlog_redo(struct XLogReaderState *r);
 extern void sift_l0_xlog_desc(StringInfo buf, struct XLogReaderState *r);
 extern void sift_pd_xlog_redo(struct XLogReaderState *r);
 extern void sift_pd_xlog_desc(StringInfo buf, struct XLogReaderState *r);
-extern void sift_mf_xlog_redo(struct XLogReaderState *r);
-extern void sift_mf_xlog_desc(StringInfo buf, struct XLogReaderState *r);
 extern void sift_fsm_struct_reuse_redo(struct XLogReaderState *r);
-extern void sift_part_tail_xlog_redo(struct XLogReaderState *r);
-extern void sift_part_tail_xlog_desc(StringInfo buf, struct XLogReaderState *r);
 extern void sift_cddir_xlog_append_redo(struct XLogReaderState *r);
 extern void sift_cddir_xlog_append_desc(StringInfo buf, struct XLogReaderState *r);
 

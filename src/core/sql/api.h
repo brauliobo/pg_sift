@@ -102,6 +102,4 @@ typedef struct SiftApiSpace
 	TimestampTz last_maint_at;
 } SiftApiSpace;
 
-extern SiftApiSpace sift_api_space(const SiftApiRel *r);
-
 #endif							/* SIFT_SQL_API_H */

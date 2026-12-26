@@ -37,8 +37,6 @@ typedef struct SiftPackSpec
 
 /* Whether the keys (the width of each in bytes: 1 bool, 2 int2, 4 int4 and date, 8 int8 and timestamps; sign: whether it is signed) fit a packed key; fills the spec */
 extern bool sift_pack_plan(const uint8 *width, const bool *sign, int nk, SiftPackSpec *ps);
-/* The keys and hashes of the rows sel[0 .. n-1] of the vectors kv (kv[i] is key i) */
-extern void sift_pack_batch(const SiftPackSpec *ps, SiftVec *const *kv, const uint16 *sel, uint16 n, uint64 *hash, SiftInlineKey16 *keys);
 /* Key i of a packed key: false when it is NULL */
 extern bool sift_pack_get(const SiftPackSpec *ps, const SiftInlineKey16 *k, int i, int64 *x);
 /* The hash of a packed key */
@@ -67,7 +65,6 @@ typedef struct SiftWideBatch
 } SiftWideBatch;
 
 extern void sift_wide_batch_init(SiftWideBatch *wb, MemoryContext cx, uint16 rows);
-extern void sift_wide_batch_free(SiftWideBatch *wb);
 /* The key bytes of rows sel[0 .. n-1] (per column of kidx: 4 bytes of length and the bytes for a string, else 8 bytes; a NULL has none and a bit of the nulls) and their hashes */
 extern void sift_wide_batch_build(SiftWideBatch *wb, const int *kidx, int nk, SiftVec *const *keyvec, const uint16 *sel, uint16 n);
 /* slots[k] for the key of row k, in a wide table that has room for n groups (sift_ht_reserve) */

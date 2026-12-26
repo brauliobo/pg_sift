@@ -198,54 +198,20 @@ struct SiftVk
 /* mem.c */
 bool fail(SiftVk *vk, const char *what, VkResult r);
 double now_ms(void);
-void sigs_block(sigset_t *old);
-void sigs_restore(const sigset_t *old);
 void buf_free(SiftVk *vk, Buf *b);
-bool buf_new(SiftVk *vk, Buf *b, uint64_t size, VkBufferUsageFlags usage, int kind);
 void account(SiftVk *vk, int64_t delta);
-void account_job_host(SiftVk *vk, int64_t delta);
-uint64_t job_host_budget(const SiftVk *vk, const SiftVkJob *job);
-bool host_alloc_fits(const SiftVk *vk, const SiftVkJob *job, uint64_t need, uint64_t replacing);
-uint64_t heap_budget_free(SiftVk *vk);
 
 /* pipe.c */
-bool make_pipelines(SiftVk *vk);
-void free_pipelines(SiftVk *vk);
 bool make_slots(SiftVk *vk);
 void free_slots(SiftVk *vk);
-bool bind_buffers(SiftVk *vk);
-bool slots_alloc(SiftVk *vk);
-void slots_release(SiftVk *vk);
-bool ensure_work(SiftVk *vk, Slot *s);
-bool ensure_res(SiftVk *vk, uint64_t words);
-
-/* fast.c */
-VkPipeline fast_pipeline(SiftVk *vk, int pl, const FastShape *fs);
-void free_fast(SiftVk *vk);
 
 /* cache.c */
 bool make_cache(SiftVk *vk, uint64_t bytes);
 bool revive(SiftVk *vk);
-bool job_resident(SiftVk *vk, const SiftVkJob *job);
-void job_release(SiftVk *vk);
 Ent *cache_find(SiftVk *vk, const SiftVkKey *k);
-Ent *cache_insert(SiftVk *vk, const SiftVkKey *k, uint32_t words, uint32_t *woff);
-void cache_remove_key(SiftVk *vk, const SiftVkKey *k);
-void cache_touch(SiftVk *vk, Ent *e);
-
-/* tab.c */
-Tab *tab_find(SiftVk *vk, const SiftVkJob *job);
-bool tab_store(SiftVk *vk, const SiftVkJob *job, const uint32_t *host, uint64_t gen);
-bool tab_verify(SiftVk *vk, const SiftVkJob *job, const Tab *t);
-void tab_touch(SiftVk *vk, Tab *t);
-void free_tabs(SiftVk *vk);
-void reap_tabs(SiftVk *vk);
 
 /* run.c */
-void trim_job_buffers(SiftVk *vk);
-bool copy_buffer(SiftVk *vk, const Buf *src, const Buf *dst, const VkBufferCopy *regions, uint32_t n, bool (*cancelled) (void));
 bool settle_all(SiftVk *vk);
-bool wait_slot(SiftVk *vk, Slot *s, bool (*cancelled) (void));
 
 #endif							/* SIFT_VULKAN */
 

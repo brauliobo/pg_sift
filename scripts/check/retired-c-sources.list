@@ -381,6 +381,7 @@ src/agg/plan/cte_read_series.c
 src/agg/plan/cte_read_test.c
 src/agg/plan/cte_read_window.c
 src/agg/plan/cte_rewrite.c
+src/agg/plan/cte_rewrite.h
 src/agg/plan/cte_scan.c
 src/agg/plan/cte_scope.c
 src/agg/plan/cte_values.c
@@ -547,6 +548,7 @@ src/agg/topn/topn.c
 src/agg/topn/tourn.c
 src/agg/topn/win_batch.c
 src/agg/tseries_fast.c
+src/agg/tseries_fast.h
 src/agg/two/cost.c
 src/agg/two/disjoint.c
 src/agg/two/exec.c
@@ -559,6 +561,7 @@ src/agg/two/plan.c
 src/agg/two/spine.c
 src/agg/unique_key.c
 src/agg/unnest/array_elem.c
+src/agg/unnest/array_len.h
 src/agg/unnest/array_test.c
 src/agg/unnest/cells.c
 src/agg/unnest/cells_two.c
@@ -775,10 +778,12 @@ src/bm25/rank/stream.c
 src/bm25/read_test.c
 src/bm25/rs_bridge.c
 src/bm25/runs/cuts.c
+src/bm25/runs/int.h
 src/bm25/runs/merge.c
 src/bm25/runs/reader.c
 src/bm25/runs/runs.c
 src/bm25/runs/segs.c
+src/bm25/runs_int.h
 src/bm25/score_fallback.c
 src/bm25/segcache.c
 src/bm25/segment/segment.c
@@ -793,6 +798,7 @@ src/bm25/unique.c
 src/bm25/walk.c
 src/bm25/wbind.c
 src/bm25/wbuf.c
+src/bm25/wbuf_int.h
 src/bm25/wmemo.c
 src/bm25/wmemo.h
 src/bm25/wread.c
@@ -1548,6 +1554,7 @@ src/col/f2/cube/delta.c
 src/col/f2/cube/dim.c
 src/col/f2/cube/dirty.c
 src/col/f2/cube/dirty_sub.c
+src/col/f2/cube/dset.h
 src/col/f2/cube/dset_filter.c
 src/col/f2/cube/emit.c
 src/col/f2/cube/emit_stream.c
@@ -1792,6 +1799,7 @@ src/col/f2/marks.c
 src/col/f2/meta.c
 src/col/f2/meta_plan.c
 src/col/f2/mstats.c
+src/col/f2/op_host.h
 src/col/f2/ops.c
 src/col/f2/order.c
 src/col/f2/pack.c
@@ -1960,6 +1968,7 @@ src/col/f2/scope/cow.c
 src/col/f2/scope/cur.c
 src/col/f2/scope/delta.c
 src/col/f2/scope/delta_journal.c
+src/col/f2/scope/delta_journal.h
 src/col/f2/scope/dims.c
 src/col/f2/scope/dims_p1.c
 src/col/f2/scope/ent.c
@@ -2075,6 +2084,7 @@ src/col/f2/store/store.c
 src/col/f2/tail.c
 src/col/f2/tail_collect.c
 src/col/f2/tail_rehome.c
+src/col/f2/tail_relocate.h
 src/col/f2/tail_test.c
 src/col/f2/tid/dir.c
 src/col/f2/tid/dir.h
@@ -2400,6 +2410,7 @@ src/core/host_runtime_ext.c
 src/core/host_worker_par_ext.c
 src/core/i64set.h
 src/core/inspect.c
+src/core/int128.h
 src/core/jsonbuild.c
 src/core/leak_test.c
 src/core/limits.c
@@ -3329,6 +3340,7 @@ src/table/utility.c
 src/table/utility/build.c
 src/table/utility/pg_bridge.c
 src/table/utility/rebind.c
+src/table/utility/rebind.h
 src/table/utility/validate.c
 src/table/wal.c
 src/table/wal_pg.c

@@ -89,11 +89,4 @@ typedef struct SiftAggSortUse
 	int			in_key_idx;		/* that column's place in the sort order */
 } SiftAggSortUse;
 
-extern SiftAggSortUse sift_agg_sort_use(const SiftProjSpec *order, const SiftAggProjQuery *q);
-
-/* The sort projection of the n given that serves the row query best by what its order does for it: the one that gives the ORDER BY with the longest prefix of predicates, then the longest prefix alone; -1: none serves it. A query with an ORDER BY is served only by an order that gives it. */
-extern int	sift_agg_proj_pick_sort(const SiftProjSpec *const *spec, int n, const SiftProjColumns *cols, const SiftAggProjQuery *q);
-
-extern SiftAggProjChoice sift_agg_proj_choose(const SiftAggProjInput *in, const SiftProjColumns *cols);
-
 #endif							/* SIFT_COL_F2_AGG_PROJ_H */

@@ -137,22 +137,10 @@ typedef struct SiftWidePart SiftWidePart;
 extern bool sift_wide_should_write(Relation rel, const SiftPartIn *in, const SiftSecInput *secs, int nsec,
 								   uint16 hdr_ver, bool inline_stream, uint64 stream_bytes);
 
-/*
- * Stream all per-column 64 KB compressed blocks via a PG BufFile into WAL-logged
- * relation extents, insert inline SEC_WIDE_STREAMS, and return the allocated extents
- * and optional extlist block so sift_part_write can seal SIFT_PT_PARTHDR.
- */
-extern bool sift_wide_write(Relation rel, SiftPartIn *in, SiftSecInput *secs, SiftSecDirEntry *dir,
-							int *nsec, uint32 *inline_bytes, uint64 stream_bytes, uint64 chunk,
-							SiftExtent *volatile *ext_out, volatile int *next_out, volatile int *taken_out,
-							volatile BlockNumber *extlist_out, volatile uint32 *ninline_out, SiftWideMeta *meta_out);
-
 /* Open a Format 2.1 wide part from its inline SEC_WIDE_STREAMS section and WAL-logged extents */
 
 /* Column-major reads through core/f2/io_stream.h over WAL-logged extents */
 extern void sift_wide_read_bytes(Relation rel, const SiftPart *part, uint64 off, uint64 len, void *dst);
-extern void sift_wide_read_ranges(Relation rel, const SiftPart *part, const SiftByteRange *ranges, int n, char *dst_base,
-								  SiftIoMode mode);
 
 /* Collect up to max_pages sorted logical part pages covering the wanted streams across granule spans */
 extern uint32 sift_wide_prefetch_pages(Relation rel, const SiftPart *part, const uint32 spans[][2], int nspans,
@@ -162,8 +150,5 @@ extern uint64 sift_wide_disk_bytes(const SiftWidePart *wp);
 
 /* sift.check() of a wide part: every stream's header, block bounds, checksums and decoding, and every chunk inside its stream */
 extern void sift_wide_check(Relation rel, const SiftPart *part);
-
-/* Build SEC_DYN_JSONB automatically for Format 2.1 sift_table parts with JSONBOID columns (col/f2/part/dyn_part.c) */
-extern bool sift_dyn_part_build_sec(Relation rel, const SiftPartIn *in, SiftSecInput *secs, int *nsec, uint16 hdr_ver);
 
 #endif							/* SIFT_F2_PART_WIDE_H */

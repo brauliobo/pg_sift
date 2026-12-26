@@ -12,7 +12,6 @@
 
 #include "core/host.h"
 
-#define SEC_SCHEMA_DEFAULTS_TAG		0x0305
 #define SIFT_DEFAULTS_MAGIC			0x4C464453U		/* "SDFL" */
 #define SIFT_DEFAULTS_VERSION		1
 #define SIFT_DEFAULTS_MAX_ATTNUM	1664

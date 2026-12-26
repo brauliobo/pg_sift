@@ -59,16 +59,8 @@ typedef struct SiftDaymaskBuilder SiftDaymaskBuilder;
 
 extern SiftDaymaskBuilder *sift_daymask_begin(uint16 col, bool is_usec);
 extern void sift_daymask_add_granule(SiftDaymaskBuilder *b, const SiftColIn *col, int nrows);
-extern void *sift_daymask_finish(SiftDaymaskBuilder *b, uint64 *len);
-extern void sift_daymask_free(SiftDaymaskBuilder *b);
 
-extern const char *sift_daymask_open(const void *blob, uint64 len, uint32 ngranules, SiftDaymask *dm);
-extern const char *sift_daymask_verify(const void *blob, uint64 len, uint32 ngranules);
-extern void *sift_daymask_concat(const void *const *blobs, const uint64 *lens, int n, uint64 *len);
 struct SiftSecInput;
 extern void sift_daymask_add_section(SiftDaymaskBuilder **bp, struct SiftSecInput *secs, int *nsec);
-
-/* True when granule g may contain at least one row with time in [lo_val, hi_val]. */
-extern bool sift_daymask_overlaps(const SiftDaymask *dm, uint32 g, int64 lo_val, int64 hi_val);
 
 #endif							/* SIFT_COL_F2_DAYMASK_H */

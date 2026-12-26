@@ -62,20 +62,11 @@ extern bool sift_agg_vis_part_settled(const SiftAggVet *v, const SiftPartDesc *d
 /* Whether the row at addr of a fenced part is visible on an all-visible VM page of v->heap (cached in *vm_blk and *vm_visible) or fetched live through v->fetch */
 extern bool sift_agg_vet_f2_row(SiftAggVet *v, SiftVisF2Guard *guard, BlockNumber *vm_blk, bool *vm_visible, uint64 addr);
 
-/* Whether every aggregate is a MIN or MAX of an integer column and nothing else is asked: the zones of a part answer it */
-extern bool sift_agg_spec_minmax_only(const SiftAggSpec *spec);
-
 typedef struct AggColStat AggColStat;
 
 /* The totals kept of the parts of the file go: a file truncated in place names its new parts by the generations and blocks of the old ones */
 extern void sift_agg_colstat_forget(const RelFileLocator *rel);
-/* The totals of the parts for a spec of ungrouped COUNT, SUM, AVG, MIN and MAX of integer columns; NULL for any other spec. first is the index's first leaf of each attribute */
-extern AggColStat *sift_agg_colstat_begin(const SiftAggSpec *spec, SiftAggGroup *g, Relation index, const int *first, MemoryContext cx);
-/* The part is offered to the scan: when its totals are known they are folded into the group and true says the part is answered; else it is read, and whole says that its batches are all of its rows */
-extern bool sift_agg_colstat_offer(AggColStat *cs, const SiftPartDesc *d, bool whole);
 /* A batch of the part last offered: when that part is read whole its live rows (their count is returned) go into its totals, which reach the group when the part is over; UINT64_MAX: the caller folds the batch */
 extern uint64 sift_agg_colstat_note(AggColStat *cs, const SiftF2Batch *b);
-/* The scan is over: the last part read whole is folded and kept */
-extern void sift_agg_colstat_end(AggColStat *cs);
 
 #endif							/* SIFT_COL_F2_AGG_COLSTAT_H */

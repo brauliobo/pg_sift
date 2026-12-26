@@ -23,7 +23,6 @@
 #define SIFT_SOA_SLICE_BLOCKS			UINT8_C(2)
 #define SIFT_SOA_SLICE_SEEK_BLOCKS		UINT8_C(3)
 
-
 static inline uint64
 sift_soa_lead_bloom_bits(int64 key)
 {
@@ -167,12 +166,8 @@ extern bool sift_soa_decode_u64(uint8 codec, const uint8 *data, uint32 len,
 								uint32 n, bool is_signed, uint64 *out);
 extern void sift_soa_put_bitmap(const uint8 *flags, uint32 n, SiftPartBuf *out);
 /* SoA block pack / unpack / pruning / inspection (v2_soa.c) */
-extern bool sift_preagg_soa_should_use(int ncubes, uint32 ng, uint32 *const *first);
 extern void sift_preagg_soa_gran_pack(const SiftPreaggCubeDesc *cd, const void *cells,
 									  uint32 ncells, SiftPartBuf *out);
-extern void sift_preagg_soa_cube_pack(const SiftPreaggCubeDesc *cd, uint32 ng,
-									  const uint32 *first, const SiftPartBuf *cells,
-									  uint32 *wdir, SiftPartBuf *packed);
 extern bool sift_preagg_soa_gran_unpack_into(const SiftPreaggCubeDesc *cd,
 											 const void *wire, uint64 wlen,
 											 SiftPartBuf *cells_buf, uint32 *ncells_out);
@@ -183,18 +178,7 @@ extern bool sift_preagg_soa_gran_unpack_projected(const SiftPreaggCubeDesc *cd,
 												  SiftPreaggSoaGran *soa_out,
 												  uint32 *ncells_out,
 												  bool *pruned_all_out);
-extern bool sift_preagg_soa_try_skip(const SiftPreaggCubeDesc *cd,
-									 const uint8 *hdr_buf, size_t hdr_len, uint64 wlen,
-									 const SiftPreaggReadSpec *spec, uint32 *need_bytes_out,
-									 bool *pruned_all_out, bool *budget_exceeded_out);
 extern uint64 sift_preagg_gran_wire_len(Relation rel, const SiftPreaggPart *pp, int cube, uint32 g);
-extern bool sift_preagg_soa_gran_inspect(const SiftPreaggCubeDesc *cd,
-										 const void *wire, uint64 wlen,
-										 uint32 *nblocks_out, uint32 *ncells_out,
-										 uint64 *soa_bytes_out, uint64 *row_bytes_out);
-extern bool sift_preagg_soa_gran_lead_keys(const SiftPreaggCubeDesc *cd, const void *wire, uint64 wlen,
-										   uint64 *nblocks_out, uint64 *lead_keys_out);
-extern void sift_preagg_ensure_granule_dir(Relation rel, const SiftPreaggPart *pp, const SiftPreaggCubeDesc *cd, SiftPreaggRead *r);
 extern bool sift_preagg_gran_exceeds_budget(Relation rel, const SiftPreaggPart *pp, int cube, uint32 g,
 											const SiftPreaggReadSpec *spec);
 

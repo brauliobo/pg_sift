@@ -63,7 +63,6 @@ typedef struct SiftAsofStream SiftAsofStream;
 extern SiftAsofStream *sift_asof_open(MemoryContext cx, SiftAsofSpec spec, SiftAsofNext next, SiftAsofRetain retain, void *ctx);
 /* The match of a fact row; the rows with a non-NULL k and ts must come in nondecreasing (k, ts) order (a violation is an error) */
 extern SiftAsofHit sift_asof_probe(SiftAsofStream *s, int64 key, bool key_null, int64 ts, bool ts_null);
-extern const SiftAsofStats *sift_asof_stats(const SiftAsofStream *s);
 extern void sift_asof_close(SiftAsofStream *s);
 
 /* The same for fact rows in any order against dim in memory (n rows sorted by (key, ts), non-NULL): the match of each of nfact rows into hits[] */
@@ -74,7 +73,5 @@ typedef struct SiftAsofArrays
 	const int64 *ts;
 	const uint64 *tag;
 } SiftAsofArrays;
-
-extern void sift_asof_match_arrays(SiftAsofSpec spec, const SiftAsofArrays *dim, uint32 nfact, const int64 *key, const int64 *ts, const uint64 *key_valid, const uint64 *ts_valid, SiftAsofHit *hits);
 
 #endif							/* SIFT_AGG_JOIN_ASOF_H */

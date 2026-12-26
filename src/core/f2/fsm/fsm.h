@@ -164,9 +164,6 @@ typedef struct SiftFsmSlabDir
 	bool	   *own;			/* a copy of the page, not the root of the caller or a page of the record */
 } SiftFsmSlabDir;
 
-extern SiftFsmSlabDir sift_fsm_dir_read(Relation rel, Page root, SiftXlog *x);
-extern void sift_fsm_dir_free(SiftFsmSlabDir *d);
-
 #define SIFT_FSM_PAGE_DEFERRED	(UINT16_C(1) << 0)
 #define SIFT_FSM_PAGE_STRUCT_BATCH (UINT16_C(1) << 1)
 #define SIFT_FSM_CLASS_QUEUE	SIFT_FSM_NCLASSES		/* size_class of a page of the queue of released extents */
@@ -202,8 +199,6 @@ StaticAssertDecl(offsetof(SiftFsmPageData, ext) == 24, "SiftFsmPageData header i
 
 #define SIFT_FSM_PAGE_CAP		((SIFT_PAGE_PAYLOAD - offsetof(SiftFsmPageData, ext)) / sizeof(SiftFsmExtent))
 #define SIFT_FSM_QUEUE_CAP (SIFT_FSM_PAGE_CAP - 3)
-/* The root page (block 1) of an index being created: no free extent, nothing queued, and the first metadata slab [slab_start, slab_start + SIFT_FSM_SLAB_FIRST) free but for its first block (the root of the partition directory) */
-extern void sift_fsm_build_root(Page page, BlockNumber slab_start);
 
 /*
  * One extent of exactly nblocks (at most 1024): cut off the front of a free extent that holds it, whose rest goes back to the lists, or cut from the end of the relation. Logged before the caller
@@ -219,14 +214,12 @@ extern int	sift_fsm_alloc_below(Relation rel, uint64 npages, BlockNumber max_blk
 
 /* Allocate the stream in extents of at most chunk blocks, advancing next after each allocation. */
 extern int sift_fsm_alloc_stream(Relation rel, uint64 nblocks, SiftExtent *out, int max);
-extern void sift_fsm_alloc_stream_into(Relation rel, uint64 nblocks, uint32 chunk, SiftExtent *out, int max, volatile int *next);
 
 /*
  * One page of metadata, from the bitmaps of the slabs (a new slab is taken from the data zone when all are full): from the pool of pages that writers of the file took in advance (core/shm/lease.h) when
  * it has one, which takes no exclusive lock of block 0 and one record of the root for a batch of them
  */
 extern BlockNumber sift_fsm_alloc_meta_page(Relation rel);
-extern bool sift_fsm_meta_has_spare(Relation rel);
 
 /* The pages of the pool of the file go back to the slabs: before whoever looks for the pages that nothing names (the sweep of the orphans, the check of the blocks) */
 extern void sift_fsm_meta_pool_drain(Relation rel);
@@ -241,7 +234,6 @@ extern void sift_fsm_release_unpublished_blocks(Relation rel, const BlockNumber 
 extern void sift_fsm_release_unpublished_blocks_quiet(Relation rel, const BlockNumber *blocks, int *n);
 
 /* Error-safe quiet release for unwind paths: catches any secondary error, flushes it, and notes orphans so the caller's original error is never masked */
-extern void sift_fsm_release_quiet(Relation rel, const SiftExtent *ext, int n, FullTransactionId safexid);
 extern void sift_fsm_release_blocks_quiet(Relation rel, const BlockNumber *blks, int n);
 
 /*
@@ -251,19 +243,11 @@ extern void sift_fsm_release_blocks_quiet(Relation rel, const BlockNumber *blks,
  */
 /* ERROR (54000) when a high-water mark at start moved n blocks on would reach the virtual lock blocks of the relation (SIFT_F2_LOCK_FLOOR) */
 extern void sift_fsm_high_water_check(Relation rel, BlockNumber start, uint32 n);
-extern void sift_fsm_prepare_release(Relation rel, int n);
-extern Buffer sift_fsm_reserve_release(Relation rel, int n, int nstruct);
-extern bool sift_fsm_release_room(Relation rel, int n);
 extern bool sift_fsm_prepare_struct_release(Relation rel, int n);
-extern bool sift_fsm_struct_release_room(Relation rel, int n);
-extern void sift_fsm_release_in(Relation rel, SiftXlog *x, const SiftExtent *ext, int n, FullTransactionId safexid);
 
 /* Moves the extents whose safexid has passed the horizon to the free lists, coalesced and cut into classes again; returns the blocks that became free */
 extern void sift_fsm_reclaim_maintenance(Relation rel);
 extern uint64 sift_fsm_reclaim(Relation rel);
-
-/* Under AccessExclusiveLock no reader of an older manifest remains. keep_empty retains the empty allocator slabs for the caller. */
-extern uint64 sift_fsm_reclaim_exclusive(Relation rel, bool keep_empty);
 
 /*
  * Gives the extents that nothing names back to the allocator: what a crash, or a failure after the write of a part and before the commit that names it, leaves allocated. It has the relation to itself
@@ -272,8 +256,6 @@ extern uint64 sift_fsm_reclaim_exclusive(Relation rel, bool keep_empty);
  */
 extern uint64 sift_fsm_sweep_orphans(Relation rel);
 
-/* Whether this server has not swept the orphans of the relation yet, or an error path left extents in it since: until a complete sweep, what a crash or that error left allocated is not a leak */
-extern bool sift_fsm_sweep_due(Relation rel);
 /* Records that a freshly built relation has no orphans from an earlier server start (swept_start = the life of the shared memory) */
 extern void sift_fsm_mark_clean_init(Relation rel);
 
@@ -282,9 +264,6 @@ extern void sift_fsm_note_orphans(const RelFileLocator *loc);
 
 /* Records that this backend has uncommitted FSM allocations for rel so FATAL/ABORT exit paths always note orphans */
 extern void sift_fsm_track_alloc(Relation rel);
-
-/* Whether every extent of the relation has a name that a pass over its parts finds: a sift_table keeps its wide values in extents that only a granule or a micro-slab names, so a table with a column of variable length has not */
-extern bool sift_fsm_names_all_extents(Relation rel);
 
 typedef struct SiftFsmStats
 {
@@ -318,7 +297,6 @@ typedef struct SiftFsmQuarantinePeek
 
 #include "core/ops.h"
 
-extern FullTransactionId sift_fsm_quarantine_lag(Relation rel, uint64 held, FullTransactionId standby_lag);
 extern SiftFsmQuarantinePeek sift_fsm_quarantine_peek(Relation rel);
 extern const char *sift_fsm_reclaim_blocker(Relation rel, const SiftFsmQuarantinePeek *p);
 extern SiftShrinkBlock sift_fsm_tail_blocker(Relation rel);
@@ -328,10 +306,7 @@ extern SiftShrinkBlock sift_fsm_shrink_block(Relation rel, uint16 shrink_blocked
 #define SIFT_FSM_PIN_MIN_BLOCKS			32
 
 /* O(1) counts from Block 1 (SIFT_FSM_BLKNO) without walking or sorting the free lists */
-extern SiftFsmStats sift_fsm_stats_fast(Relation rel);
 extern uint64 sift_fsm_tail_blocks_fast(Relation rel, BlockNumber hw, BlockNumber nblocks);
-extern BlockNumber sift_fsm_effective_high_water(Relation rel, BlockNumber hw, BlockNumber nblocks);
-extern uint64 sift_fsm_reusable_blocks(Relation rel);
 
 typedef struct SiftFsmRecycleCounters
 {
@@ -341,12 +316,6 @@ typedef struct SiftFsmRecycleCounters
 	uint64		sparse_pages_rehomed;
 	uint64		dir_scans;
 } SiftFsmRecycleCounters;
-
-extern SiftFsmRecycleCounters sift_fsm_recycle_counters;
-/* True when MVCC quarantine holds >= min_blocks (or SIFT_FSM_PIN_MIN_BLOCKS) and >= 30% of live blocks after attempting reclaim */
-extern bool sift_fsm_quarantine_backpressure_min(Relation rel, uint64 min_blocks);
-extern bool sift_fsm_quarantine_backpressure(Relation rel);
-extern bool sift_fsm_quarantine_backpressure_for(Relation rel, uint64 extra_blocks);
 
 /*
  * The free run at the end of the file given back: the matured extents are reclaimed (under the lock of the cut, the quarantined ones too: no reader of an older manifest can be there), and when at least SIFT_TAIL_SHRINK_FREE_PCT of the blocks are free (and at least
@@ -392,39 +361,12 @@ extern bool sift_fsm_tail_enough(uint64 blocks, BlockNumber total, bool relocate
 extern SiftTailCoarse sift_fsm_tail_coarse(Relation rel, BlockNumber hw, BlockNumber nblocks);
 extern bool sift_fsm_tail_coarse_eligible(const SiftTailCoarse *coarse, BlockNumber hw, bool relocated);
 extern uint64 sift_fsm_tail_pending_meta_blocks(Relation rel, BlockNumber end);
-extern SiftTailShrinkResult sift_fsm_tail_lock(Relation rel, bool retry_worker);
 extern uint64 sift_fsm_suffix_blocks(Relation rel, BlockNumber nblocks, uint64 *matured);
 extern SiftTailShrinkResult sift_fsm_tail_shrink(Relation rel, bool relocated);
 /* A scan or cursor of this backend has the relation open besides its caller: the AccessExclusiveLock of an exclusive cut, which never conflicts with the backend's own locks, keeps no reader of an older manifest out then */
 extern bool sift_fsm_scanned_here(Relation rel);
 
-/* The free blocks this backend holds for the relation file (the extents a move of a part prefers) are dropped with the file: set_new_filelocator and TRUNCATE (core/f2/fsm/cache.c) */
-extern void sift_fsm_cache_discard_rel(Relation rel);
-
-/* Is the block one of a metadata slab */
-extern bool sift_fsm_is_meta_block(Relation rel, BlockNumber blk);
-
-/*
- * The pages in use of the metadata slabs that start at or above from that the free pages of the slabs below it do not hold (0: all fit): a commit that rewrites a page takes the lowest free one.
- * for_move: the pages that the commits which move them write, and the reserve the slabs must keep free for the ones above to be given back, are asked of the slabs below too.
- */
-extern Relation sift_fsm_meta_move_set(Relation rel);
-extern bool sift_fsm_move_meta_below(Relation rel, BlockNumber cut, uint32 pages);
-extern uint32 sift_fsm_meta_short_below(Relation rel, BlockNumber from, bool for_move);
-
-
 /* The start of the highest metadata slab if it pins the tail or can be freed with room already below it. */
-extern BlockNumber sift_fsm_slab_rehome_start(Relation rel, BlockNumber end);
 extern BlockNumber sift_fsm_rehome_cut(Relation rel, BlockNumber top, BlockNumber end);
-extern bool sift_fsm_rehome_ready(Relation rel, BlockNumber top, BlockNumber cut);
-
-/* The pages in use of the metadata slabs that start at or above from */
-extern uint32 sift_fsm_meta_used_from(Relation rel, BlockNumber from);
-
-/* The free space under from becomes slabs as far as the slabs below it lack room for the pages of the ones at or above it to be moved down and for those to leave the file; false when the slabs below, with all the space that was there, still do not hold the pages in use above */
-extern bool sift_fsm_slab_room_below(Relation rel, BlockNumber from);
-
-/* The pages of the lists of the allocator (the free extents of each class and the queue) that lie at or above from are written to the lowest free pages of the slabs, when those are lower; the pages moved */
-extern uint32 sift_fsm_rehome_lists(Relation rel, BlockNumber from);
 
 #endif							/* SIFT_FSM_H */

@@ -15,18 +15,5 @@ extern bool sift_f1_line_acc(const SiftAggLinear *lin, int64 n, SiftSrcI128 sum,
 
 /* The state of a sum or average of n values whose sum is isum (an integer) or fsum (a float), and of the least (min) or the greatest of n values */
 extern void sift_f1_sum_acc(bool is_float, int64 n, SiftSrcI128 isum, double fsum, AggAcc *out);
-extern void sift_f1_extreme_acc(bool is_float, bool min, int64 n, int64 imin, int64 imax, double fmin, double fmax, AggAcc *out);
-
-/* Whether group r of h is one the tests of the statement keep */
-typedef bool (*SiftF1HistKeep) (const void *arg, const SiftSrcHist *h, uint32 r);
-
-/*
- * The dimension values of the groups of h with rows, not NULL, that keep passes (NULL: every group), folded into COUNT(DISTINCT) aggregate agg, under no key or under
- * the key that is the dimension itself (the values are the keys too). buf holds SIFT_VEC_LEN string views.
- */
-extern void sift_f1_hist_merge_dist(SiftAggGroup *g, int agg, const SiftSrcHist *h, bool text, void *buf, SiftF1HistKeep keep, const void *arg);
-
-/* The keys of the key presence p of a unit folded into COUNT(DISTINCT) aggregate agg under no key; buf holds SIFT_VEC_LEN int64 */
-extern void sift_f1_presence_merge_dist(SiftAggGroup *g, int agg, const SiftSrcPresence *p, int64 *buf);
 
 #endif							/* SIFT_F1_STORE_OPS_PREAGG_EXT_H */

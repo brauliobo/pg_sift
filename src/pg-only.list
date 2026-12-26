@@ -101,7 +101,6 @@ agg/test_gucs.h
 agg/text_qual.h
 agg/topn/
 agg/topn/tourn.h
-agg/tseries_fast.h
 agg/two/
 agg/unique_key.h
 agg/unnest/
@@ -134,7 +133,6 @@ bm25/score_fallback.h
 bm25/segment/sql.h
 bm25/semi_cache.h
 bm25/unique.bounds.def
-bm25/wbuf_int.h
 col/am.h
 col/am/
 col/api/journal.h
@@ -267,7 +265,6 @@ col/f2/connect.h
 col/f2/cube/access.h
 col/f2/cube/cut.bounds.def
 col/f2/cube/dirty.h
-col/f2/cube/dset.h
 col/f2/cube/emit_stream.h
 col/f2/cube/ent_month_int.h
 col/f2/cube/extrema.h
@@ -345,7 +342,6 @@ col/f2/lookup/sec.h
 col/f2/lookup_mvcc.bounds.def
 col/f2/marks.h
 col/f2/meta.h
-col/f2/op_host.h
 col/f2/pack.bounds.def
 col/f2/part/agg_totals.h
 col/f2/part/format.h
@@ -421,7 +417,6 @@ col/f2/scope/build_int.h
 col/f2/scope/capture.bounds.def
 col/f2/scope/chunk_cow.h
 col/f2/scope/chunk_tree.h
-col/f2/scope/delta_journal.h
 col/f2/scope/dims.h
 col/f2/scope/dims_int.h
 col/f2/scope/f2b_hooks_int.h
@@ -472,7 +467,6 @@ col/f2/store/scan_int.h
 col/f2/store/schema.h
 col/f2/store/store.h
 col/f2/tail_int.h
-col/f2/tail_relocate.h
 col/f2/test_int.h
 col/f2/tid/hash.h
 col/f2/tid/interval.h

@@ -73,8 +73,6 @@ extern void sift_stats_refusal(int why, int lim);
 
 /* records a session rollup/preagg fallback for sift.col_rollup_misses() */
 extern void sift_stats_index_advice(Oid rel, const char *slug, int64 units, const char *ddl);
-extern bool sift_stats_rollup_needs_advice(Oid rel, const char *slug);
-extern void sift_stats_rollup_advice(Oid rel, const char *slug, Oid table, const char *advice);
 extern void sift_stats_rollup_miss(Oid rel, const char *slug, bool fixable, int64 scans, int64 units);
 
 #endif

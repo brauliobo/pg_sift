@@ -31,17 +31,6 @@ typedef struct SiftParHit
 	float4		score;
 } SiftParHit;
 
-static inline int
-sift_par_hit_cmp(const void *a, const void *b)
-{
-	const SiftParHit *x = a,
-			   *y = b;
-
-	if (x->score != y->score)
-		return x->score > y->score ? -1 : 1;
-	return x->key < y->key ? -1 : x->key > y->key;
-}
-
 typedef struct SiftParSlot
 {
 	dsa_pointer hits;

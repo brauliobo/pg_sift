@@ -100,9 +100,6 @@ struct SiftF2PartPin;
 struct SiftPredSet;
 struct SiftVariantExcSummary;
 struct SiftColDeltaGranMap;
-extern SiftStorePrune sift_f2_dyn_prune_granule(Relation rel, const struct SiftColSchema *schema, struct SiftF2PartPin *pin,
-												const SiftDynPred *dyn_preds, int ndyn_preds, uint32 g,
-												const struct SiftColDeltaGranMap *patches, bool all_patched);
 /* Whether a row of granule g of the pinned part, of nrows rows, may pass the zone test z over the leaves of schema, the exceptions of the part those of exc; phys maps the leaves to those of the part (NULL: the same) */
 extern bool sift_f2_zone_admits(Relation rel, const struct SiftColSchema *schema, struct SiftF2PartPin *pin, const SiftColPrune *z, uint32 g, uint32 nrows,
 								const struct SiftVariantExcSummary *exc, int nexc, const int16 *phys);
@@ -112,8 +109,6 @@ extern SiftZone **sift_f2_prune_preload_zones(Relation rel, const SiftColPrune *
 extern bool sift_f2_prune_exclude_part(Relation rel, const SiftColPrune *zones, int nzones, const struct SiftColSchema *schema, const SiftPart *part,
 									   const SiftSecDirEntry *zs, const SiftZone *const *zone_by_leaf, uint32 g, uint32 nrows,
 									   const struct SiftVariantExcSummary *exc, int nexc);
-/* Whether the zones of granule g of the pinned part say that no row passes one of the npreds predicates over the leaves of the store */
-extern bool sift_f2_store_zones_exclude(Relation rel, const SiftF2Store *store, struct SiftF2PartPin *pin, const SiftColPred *preds, int npreds, uint32 g, struct SiftPredSet *psets);
 
 /* The rows of the relation to the sink: granules of up to 8192 rows, as sift_f2_scan_sink hands them */
 extern void sift_f2_store_scan_sink(const SiftStoreScanOpts *opts, SiftF2Sink sink, void *sink_arg);
@@ -170,14 +165,8 @@ typedef struct SiftStoreQuals
 	SiftStoreRuntimeKey *rt;
 } SiftStoreQuals;
 
-/* The same from the keys of an index scan of the table's attributes; out->keys is keys */
-extern void sift_f2_store_key_preds(Relation rel, const SiftF2Store *store, const ScanKeyData *keys, int nkeys, MemoryContext cx, SiftStoreQuals *out);
-
 /* quals: comparisons, IN lists and null tests of INDEX_VAR attributes (the attributes of the table) against constants or parameters, as agg/plan/plan.c keeps them; allocated in cx */
 extern void sift_f2_store_compile_quals(Relation rel, const SiftF2Store *store, const List *quals, List *jsonqual, MemoryContext cx, SiftStoreQuals *out);
-
-/* The values of the parameters of the quals as the scan that starts now has them, and the predicates made from them: before each start of the scan, as ExecIndexEvalRuntimeKeys is for an index scan */
-extern void sift_f2_store_bind_quals(Relation rel, const SiftF2Store *store, SiftStoreQuals *q, ExprContext *econtext);
 
 /*
  * What decides, from the descriptors and the predicates alone, whether a partition or a part can hold a row the scan wants, on the time columns: window is the closed range the predicates leave a

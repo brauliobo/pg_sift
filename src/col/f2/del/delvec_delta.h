@@ -96,9 +96,6 @@ extern SiftDv *sift_dvd_deserialize(const char *bytes, uint32 len, uint64 part_g
 /* The header against the part and the generation, and the checksum; *base_len is the stream without its delta tail */
 extern const char *sift_dvd_check_stream(const char *bytes, uint32 len, uint64 part_gen, uint64 dv_gen, uint32 *base_len);
 
-/* The granule of entry e in g (its rows and deleters palloc'd, the caller's), prev the entry before it (NULL for the first) */
-extern const char *sift_dvd_read_granule(SiftDvGran *g, const SiftDvGranuleEntry *e, const SiftDvGranuleEntry *prev, const SiftDvHeaderData *h, const char *bytes, uint32 end, const uint16 *granule_rows);
-
 /* The granules the delta tail (bytes from..len) names, as the granules of dv alone (dv starts empty) */
 extern const char *sift_dvd_read_tail(SiftDv *dv, const char *bytes, uint32 from, uint32 len, const uint16 *granule_rows, uint32 ngranules, const SiftDvOps *ops);
 

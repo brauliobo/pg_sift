@@ -61,20 +61,6 @@ typedef struct SiftKeyVal
 /* A spec the marks can be made with: false for a column count, a stride or a kind that is none */
 extern bool sift_key_spec_valid(const SiftKeySpec *s);
 
-/* A value of column c the encoding can take: false for a malformed numeric text or a uuid that is not 16 bytes, what a damaged part can decode to */
-extern bool sift_key_val_encodable(const SiftKeyCol *c, const SiftKeyVal *v);
-
-/*
- * The encoding of a value of column c, at most cap bytes of it written to out: the number of bytes written. *truncated is set when the value takes more than cap (it is not cleared otherwise).
- * A malformed numeric text or a uuid that is not 16 bytes is an error.
- */
-extern uint32 sift_key_enc_val(const SiftKeyCol *c, const SiftKeyVal *v, uint8 *out, uint32 cap, bool *truncated);
-
-/* The first n components of a tuple, in the key_bytes of out zero padded (what a mark holds); the bytes written before the padding; *truncated: the tuple takes more than key_bytes */
-extern uint32 sift_key_enc_tuple(const SiftKeySpec *s, const SiftKeyVal *vals, int n, uint8 *out, bool *truncated);
-
-/* The order of two values of a column as the values go (not as the flags of the column order them): below zero, zero, above zero */
-extern int	sift_key_val_cmp(const SiftKeyCol *c, const SiftKeyVal *a, const SiftKeyVal *b);
 /* The order of two tuples of the key columns of spec, each column ascending or descending, its NULLs first or last as the column says */
 extern int	sift_key_tuple_cmp(const SiftKeySpec *spec, const SiftKeyVal *a, const SiftKeyVal *b);
 

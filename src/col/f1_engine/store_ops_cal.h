@@ -18,22 +18,4 @@ typedef struct SiftF1CalTest SiftF1CalTest;
 /* The first key of spec as such a key, in cx, and its leaf of the layout in *leaf; NULL for any other key */
 extern SiftF1CalKey *sift_f1_cal_key_open(MemoryContext cx, const SiftAggSpec *spec, const SiftSrcLayout *lay, int *leaf);
 
-/* The groups of h give the key of their rows: the values of the leaf, or calendar cells of a grain the expression keeps its value over */
-extern bool sift_f1_cal_key_fits(const SiftF1CalKey *k, const SiftSrcHist *h);
-
-/* Row row of the next keys is the key of group r of h */
-extern void sift_f1_cal_key_put(SiftF1CalKey *k, const SiftSrcHist *h, uint32 r, int row);
-
-/* The keys of rows 0 .. n - 1 put since the last call, valid until the next one */
-extern SiftVec *sift_f1_cal_key_vec(SiftF1CalKey *k, int n);
-
-/* The boolean clause of the column vars (its one Var of the heap, varno 1) of type typid as such a test, in the current context; NULL for any other clause */
-extern SiftF1CalTest *sift_f1_cal_test_of(const Node *clause, const List *vars, Oid typid);
-
-/* Whether the rows of group r of h pass the test: a value of the leaf (a histogram) or the NULL group */
-extern bool sift_f1_cal_test_passes(SiftF1CalTest *t, const SiftSrcHist *h, uint32 r);
-
-/* What the test says of the rows of the calendar cell r of h: SF1V_SOME when it does not keep its value over cells of its grain */
-extern SiftF1Verdict sift_f1_cal_test_cell(SiftF1CalTest *t, const SiftSrcHist *h, uint32 r);
-
 #endif							/* SIFT_F1_STORE_OPS_CAL_H */

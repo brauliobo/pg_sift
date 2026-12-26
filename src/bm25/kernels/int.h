@@ -12,9 +12,6 @@ extern const SiftKernels sift_kernels_avx2_nopdep;	/* microcoded PDEP/PEXT */
 extern const SiftKernels sift_kernels_avx512;
 extern const SiftKernels sift_kernels_neon;
 
-/* Row k: for each set bit of k, its rank among the set bits; 0x80 (PSHUFB and TBL zero) if clear */
-extern const uint8 sift_kern_lut_expand[256][8];
-
 /* The scalar kernels the NEON table keeps for the slots it has no kernel for (expand and vm_allvisible are above) */
 extern void sift_kern_ub_accum(float4 *ub, const uint8 *bounds, float4 w, int n);
 

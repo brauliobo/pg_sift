@@ -27,12 +27,6 @@ typedef struct SiftDerivedStr
 	char		data[FLEXIBLE_ARRAY_MEMBER];	/* NUL-terminated */
 } SiftDerivedStr;
 
-static inline Size
-sift_derived_str_size(uint32 len)
-{
-	return offsetof(SiftDerivedStr, data) + (Size) len + 1;
-}
-
 static inline bool
 sift_derived_btree_usable(Relation idx, Snapshot snap)
 {
@@ -138,19 +132,7 @@ sift_validation_room(SiftDerivedListCache *c, Size reserve)
 }
 
 extern const SiftDerivedStr *sift_derived_str_intern_datum(SiftDerivedListCache *c, Datum value, MemoryContext fallback_cx, Size budget);
-extern void sift_derived_lookup_cache_init(SiftDerivedListCache *c);
-extern SiftDerivedLookupProbe *sift_derived_lookup_plan(const SiftListLookupResolved *r, Snapshot snap, MemoryContext cx, Size *size, SiftLookupStatus *status);
-extern void sift_derived_lookup_open_probe(SiftDerivedListCache *c, const SiftDerivedLookupProbe *probe);
-extern bool sift_derived_qual_direct(List *qual);
-extern bool sift_derived_scan_lookup(SiftDerivedListCache *c);
 extern SiftDerivedListCache *sift_derived_cache_open(const SiftListLookupSource *source, int ncols, const SiftDerivedListBuildView *view, Snapshot snap, MemoryContext parent_cx, SiftMemTracker *validation);
-extern void sift_derived_cache_end_scans(SiftDerivedListCache *c);
 extern void sift_derived_cache_close(SiftDerivedListCache *c, LOCKMODE lock);
-extern void sift_derived_cache_prefetch_fks(SiftDerivedListCache *c, int64 *fks, int nfks, MemoryContext scratch_cx);
-extern void sift_derived_cache_prefetch_entities(SiftDerivedListCache *c, const SiftColIn *fk, const SiftColIn *flag, int nrows, const bool *selected, MemoryContext granule_cx);
-extern bool sift_derived_cache_entity(SiftDerivedListCache *c, int64 fk, const SiftDerivedStr **out);
-extern SiftDerivedLookupEntry *sift_derived_cache_probe(SiftDerivedListCache *c, const SiftDerivedLookupKey *key, SiftDerivedLookupEntry *scratch);
-extern uint32 sift_derived_str_hash(const char *p, uint32 len);
-extern SiftDerivedListBuildView sift_derived_cache_prepare_view(const SiftListLookupResolved *r, MemoryContext cx);
 
 #endif

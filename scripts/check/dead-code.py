@@ -169,7 +169,7 @@ class CFile:
             elif t == ',' and enums and enums[-1] == depth and paren == 0:
                 item = True
             elif IDENT.fullmatch(t):
-                if enums and enums[-1] == depth and paren == 0 and item:
+                if enums and enums[-1] == depth and paren == 0 and item and nxt_at[i] != '(':
                     if tdef:
                         tdef[3].append(t)
                     if value and nxt_at[i] == '=':
@@ -442,6 +442,7 @@ int sift_gucs(void) {
 	return guc_read;
 }
 ''',
+    'src/a/list.c': '#define LIST(X) X(one)\n#define ITEM(n) n,\nenum List { LIST(ITEM) };\n',
     'src/a/user.c': '#include "a/ops.h"\n#include "a/used.h"\nint sift_user(void) { return ops_live.FIELD_MACRO(HEADER_MACRO_LIVE) + sift_types() + sift_gucs(); }\n',
     'src/a/static_unit.c': 'static int unit_static(void) { return 1; }\n',
     'sql/pg_sift--1.0.sql': "CREATE FUNCTION f() RETURNS int AS 'MODULE_PATHNAME', 'sift_sql_live' LANGUAGE C;\nSELECT sift_sql_dead();\n",

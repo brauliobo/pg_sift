@@ -136,15 +136,10 @@ extern void sift_agg_pgexpr_reset_cache(SiftAggPgExpr *x);
 /* vals[r] and isnull[r] of every active row of bs (of the first row of its run for an expression of a calendar step); in[i] is the vector of input i. The Datums are valid until the next call */
 extern void sift_agg_pgexpr_eval(SiftAggPgExpr *x, const SiftVec *const *in, const SiftBatchSel *bs);
 extern void sift_agg_pgexpr_eval_one(SiftAggPgExpr *x, const SiftVec *const *in, uint16 r);
-extern void sift_agg_pgexpr_eval_rows(SiftAggPgExpr *x, const SiftVec *const *in, const SiftBatchSel *bs);
 
 /* agg/expr/coal.c: COALESCE vector fast paths & row-wise derive entrypoints */
-extern void sift_agg_coal_plan_init(SiftAggPgExpr *x, const Expr *e);
-extern void sift_agg_coal_eval(SiftAggPgExpr *x, const SiftVec *const *in, const SiftBatchSel *bs);
 extern void sift_agg_coal_derive(SiftAggPgExpr *x, const SiftVec *const *in, const SiftBatchSel *bs, SiftVxOut *out);
-extern void sift_agg_coal_put_const(const SiftAggPgExpr *x, Datum val, uint16 r, SiftVxOut *out);
 extern void sift_agg_pgexpr_resolve(SiftAggPgExpr *x);
-extern void sift_agg_pgexpr_derive_put(const SiftAggPgExpr *x, const uint64 *mask, uint16 nwords, SiftVxOut *out, bool *all_valid);
 
 /* The same, as the vector of the expression's result: native when its type has a native vector, else a SVEC_DATUM */
 extern void sift_agg_pgexpr_derive(SiftAggPgExpr *x, const SiftVec *const *in, const SiftBatchSel *bs, SiftVxOut *out);

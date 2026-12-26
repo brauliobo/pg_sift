@@ -494,7 +494,6 @@ sift_f1_pg_query(uint32 op, SiftF1PgArgs *a)
 	}
 }
 
-
 /* ---- Thin PG planner hooks & static vtables ---- */
 
 static set_rel_pathlist_hook_type f1_prev_pathlist_hook;
@@ -645,11 +644,6 @@ sift_f1_json_member(Datum doc, const char *key)
 		return NULL;
 	return JsonbValueToJsonb(&jv);
 }
-
-const SiftF1JsonType sift_f1_json_types[SIFT_F1_NJSON_TYPES] = {
-	{SIFT_SRC_JT_STRING, "string"}, {SIFT_SRC_JT_NUMBER, "number"}, {SIFT_SRC_JT_BOOLEAN, "boolean"},
-	{SIFT_SRC_JT_OBJECT, "object"}, {SIFT_SRC_JT_ARRAY, "array"}, {SIFT_SRC_JT_NONE, NULL}, {SIFT_SRC_JT_NULL, "null"}
-};
 
 static void f1_delta_open(SiftDeltaReader *r, const void *b)
 {

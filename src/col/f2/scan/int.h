@@ -267,19 +267,10 @@ extern void sift_f2_sparse_preload_zones(Relation rel, const SiftPart *part, con
 extern void sift_f2_scan_decode_pred_views(const F2Scan *s, const SiftColSchema *schema, const SiftGranuleView *v, const bool *decided, int n, const uint16 *rows, int nrows, ColView *views);
 extern uint64 sift_f2_colview_decoded_bytes(const ColView *cv, int n, const uint16 *rows, int nrows);
 extern void sift_f2_scan_decode_payload_views(const F2Scan *s, const SiftColSchema *schema, const SiftGranuleView *v, int n, const uint16 *rows, int nrows, ColView *views);
-extern int	sift_f2_scan_used_cols(const F2Scan *s, const SiftColSchema *schema, bool *used, bool *all_used);
 
-extern ColKeys sift_f2_scan_col_keys(Relation index);
 extern void sift_f2_scan_prepare(IndexScanDesc scan, F2Scan *s);
-extern bool sift_f2_rescan_replay(IndexScanDesc scan, F2Scan *s, ScanKey scankey, int nscankeys, int norderbys);
 extern void sift_f2_call_sink(F2Scan *s, const SiftF2Batch *b);
 extern bool sift_f2_call_part_sink(F2Scan *s, const SiftPartDesc *d, bool clean, bool *tids_unneeded);
-extern bool sift_f2_pending_granule(const struct SiftColDeltaPartMap *cd_map, uint32 g, const SiftPendDelIndex *px, const SiftTidIndexEntry *tix);
-extern bool sift_f2_call_gran_sink(F2Scan *s, Relation rel, SiftF2PartPin *pin, const PartPreds *pp, const SiftColSchema *schema, uint32 g, uint32 g0, const SiftZone *const *zones,
-									const SiftDvGran *dg, Snapshot snap, bool *decided, const SiftZone **offer_zones,
-									bool *offer_exc, bool pend_hit, const SiftPendDelIndex *px);
-extern bool sift_f2_batch_leaf_zone(Relation rel, const SiftPart *part, const PartPreds *pp, uint32 g, uint32 nrows, bool has_cdi,
-									int leaf, SiftZone *zone_out, uint32 *nrows_out);
 typedef struct F2DeferredLoadCtx
 {
 	Relation	rel;
@@ -317,7 +308,6 @@ extern void sift_f2_scan_collect(IndexScanDesc scan, F2Scan *s);
 extern const struct SiftPlanSnapshot *sift_f2_scan_plan_get(Relation rel, const F2Scan *s);
 extern void sift_f2_scan_count(IndexScanDesc scan);
 extern void sift_f2_scan_sort_put(F2Scan *s, const SiftColSchema *schema, uint64 tid, bool maybe, const ColView *views, int r);
-extern void sift_f2_scan_sort_end(F2Scan *s);
 extern HeapTuple sift_f2_returned_tuple(IndexScanDesc scan, F2Scan *s);
 extern bool sift_f2_view_datum(const SiftColDef *d, const ColView *cv, int r, Datum *value, const FormData_pg_attribute *att);
 
@@ -335,16 +325,6 @@ static inline bool
 sift_f2_scan_whole_parts(const F2Scan *s)
 {
 	return s->npreds == 0 && s->nzones == 0 && s->ndyn_preds == 0 && s->bridge == NULL && s->row_mask == NULL && s->router == NULL && !s->tid_range && s->nrowcmp == 0;
-}
-
-static inline int
-sift_f2_batch_rows(const SiftF2Batch *b)
-{
-	int			n = 0;
-
-	for (int w = 0; w < (b->n + 63) / 64; w++)
-		n += sift_pc64(b->live[w] | b->maybe[w]);
-	return n;
 }
 
 static inline void

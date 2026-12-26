@@ -63,40 +63,6 @@ sift_uniq_bloom_nblocks(uint32 nkeys, uint32 bpk)
 	return nblocks;
 }
 
-static inline Size
-sift_uniq_bloom_bytes(uint32 nblocks)
-{
-	return (Size) nblocks * SIFT_UNIQ_BLOOM_BLOCK_BYTES;
-}
-
-static inline void
-sift_uniq_bloom_hashes(uint32 tag, uint32 nblocks, uint32 *blk_out, uint64 *h2_out)
-{
-	uint64		h1 = sift_fmix64((uint64) tag * UINT64CONST(0x9E3779B97F4A7C15));
-	uint64		h2 = sift_fmix64(h1 ^ UINT64CONST(0xD6E8FEB86659FD93));
-
-	*blk_out = (uint32) (((uint64) (uint32) h1 * (uint64) nblocks) >> 32);
-	*h2_out = h2;
-}
-
-static inline void
-sift_uniq_bloom_put(uint64 *words, uint32 nblocks, uint32 tag)
-{
-	uint32		blk;
-	uint64		h2;
-	uint64	   *block;
-
-	sift_uniq_bloom_hashes(tag, nblocks, &blk, &h2);
-	block = &words[(Size) blk * SIFT_UNIQ_BLOOM_BLOCK_WORDS];
-	for (int j = 0; j < SIFT_UNIQ_BLOOM_PROBES; j++)
-	{
-		uint32		b = (uint32) ((h2 >> (9 * j)) & 511);
-
-		block[b >> 6] |= UINT64CONST(1) << (b & 63);
-	}
-}
-
-
 static inline bool
 sift_uniq_filter_parse(const void *buf, uint64 len, SiftUniqFilterHdr *hdr_out, const void **words_out)
 {

@@ -34,9 +34,6 @@ sift_agg_rte_stored(const RangeTblEntry *rte)
 	return rte->rtekind == RTE_RELATION && (rte->relkind == RELKIND_RELATION || rte->relkind == RELKIND_MATVIEW);
 }
 
-/* The room of the sources of a relation: the table and every index of it */
-#define SIFT_AGG_REL_SOURCE_CAP(rel)	(1 + list_length((rel)->indexlist))
-
 /* The base relation is a sift_table a store format scans, or has an index of one: an operator has something to scan */
 extern bool sift_agg_rel_has_source(PlannerInfo *root, RelOptInfo *rel);
 

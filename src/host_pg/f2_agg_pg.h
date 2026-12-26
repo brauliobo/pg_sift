@@ -14,14 +14,6 @@
 		return _st; \
 	} while (0)
 
-#define F2AGG_TRY_VOID(err, stmt) \
-	do { \
-		SiftStatus _st = SIFT_STATUS_OK; \
-		SIFT_HOST_TRY((err), _st) { stmt; } \
-		SIFT_HOST_CATCH(); \
-		(void) _st; \
-	} while (0)
-
 #define F2AGG_TRY_RET(err, ty, defval, stmt) \
 	do { \
 		ty volatile _res = (defval); \
@@ -32,7 +24,5 @@
 			_res = (defval); \
 		return _res; \
 	} while (0)
-
-extern void sift_f2agg_phase_visit(uint32_t id);
 
 #endif /* SIFT_HOST_PG_F2_AGG_PG_H */

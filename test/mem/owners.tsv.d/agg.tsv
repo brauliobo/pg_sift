@@ -2,11 +2,10 @@ agg/acc.h	loop*3	sift_agg_i128_digits
 agg/adaptive_cases.h	allocate loop*5	check_sip_adapt
 agg/adaptive_cases.h	loop	sim_granule violations
 agg/adaptive_cases.h	loop*2	check_order
-agg/batch.h	loop	sift_batch_iter_next
 agg/bytes.h	allocate*2	sift_bytes_room
 agg/bytes.h	allocate*2 loop	sift_hbytes_room
 agg/distinct/fused.h	loop	sift_fused_drain sift_fused_each
-agg/engine.h	loop	sift_agg_agg_xvec sift_agg_key_bin sift_agg_spec_distinct sift_agg_spec_rows_dim_fetch sift_agg_spec_rows_fetch
+agg/engine.h	loop	sift_agg_agg_xvec sift_agg_key_bin sift_agg_spec_rows_dim_fetch sift_agg_spec_rows_fetch
 agg/engine.h	loop*2	sift_agg_spec_reads_score
 agg/ext.h	loop	sift_agg_elem_ord_slot sift_agg_stream_joined
 agg/fsum.h	loop	fsum_combine fsum_shift
@@ -21,13 +20,10 @@ agg/kern/cases_sbbf.h	loop*9	akc_equiv_sbbf
 agg/pipe.h	allocate loop*2	sift_agg_pipe_filter_raising
 agg/scope/ffi.h	allocate	sift_scope_pack_sjs
 agg/scope/ffi.h	allocate*2 loop	sift_scope_rti_pool_add
-agg/scope/scope.h	loop*2	sift_agg_scope_has_member_lookup
 agg/sip_cases.h	allocate*2	batch_init
 agg/sip_cases.h	allocate*2 loop*10	sip_case
 agg/sip_cases.h	loop	count_bits has_key_in
 agg/star/int.h	loop	sift_star_hash_bytes64
 agg/star/star.h	loop	sift_star_row_null_key sift_star_rows_equal
-agg/unnest/cells_two.h	loop	sift_two_cov_find_exact
-agg/vec.h	loop	sift_uuid16_bytes
 agg/vexpr/test_parse.h	loop	parse_expr skip_ws
 agg/vexpr/test_parse.h	loop*6	parse_list

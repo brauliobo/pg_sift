@@ -56,17 +56,6 @@ typedef struct SiftLookupPlanCtx
 	bool		cert_any_moved;
 } SiftLookupPlanCtx;
 
-extern void sift_lookup_plan_ctx_init(SiftLookupPlanCtx *lctx, Relation index,
-									  const SiftPreaggIndexSpec *spec,
-									  const SiftDerivedLedger *ledger,
-									  SiftDerivedListBuildView *view,
-									  struct SiftJournalVerdict *verdict,
-									  MemoryContext cx,
-									  SiftPlanBudget *budget);
-extern void sift_lookup_plan_ctx_end(SiftLookupPlanCtx *lctx);
-extern void sift_lookup_planner_open(Relation index, const SiftListLookupSource *source,
-									 bool read_only, SiftLookupPlanner *planner);
-extern void sift_lookup_planner_close(SiftLookupPlanner *planner);
 extern bool sift_lookup_plan_part(Relation index, const SiftDerivedBase *base,
 								  const SiftPreaggIndexSpec *spec,
 								  const SiftDerivedSourcePart *source,
@@ -78,6 +67,5 @@ extern bool sift_lookup_plan_part(Relation index, const SiftDerivedBase *base,
 								  bool note_stats,
 								  uint64 *dirty_bits,
 								  SiftLookupPartImpact *impact);
-extern const char *sift_lookup_impact_label(uint32 kinds);
 
 #endif							/* SIFT_F2_LOOKUP_IMPACT_H */

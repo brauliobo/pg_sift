@@ -45,9 +45,5 @@ typedef struct SiftRetiredPools
 } SiftRetiredPools;
 
 extern void sift_retired_pool_init(SiftRetiredPools *pools, int tranche);
-extern bool sift_retired_pool_put(SiftRetiredPools *pools, const RelFileLocator *loc, const BlockNumber *pages, int n, RelFileLocator *discarded);
-extern int	sift_retired_pool_take(SiftRetiredPools *pools, const RelFileLocator *loc, BlockNumber *pages);
-extern void sift_retired_pool_forget(SiftRetiredPools *pools, const RelFileLocator *loc);
-extern void sift_retired_pool_forget_db(SiftRetiredPools *pools, Oid db);
 
 #endif

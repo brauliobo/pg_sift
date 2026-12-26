@@ -18,8 +18,6 @@
 extern bool agg_int_op_overflows(const char *name, List *args, Node *quals, List *rtable);
 /* n is an integer constant as written (an int4 one widened to bigint) of a value from lo to hi, or a NULL one when null_ok */
 extern bool agg_int_const_in(Node *n, int64 lo, int64 hi, bool null_ok);
-/* true when integer expression n is bounded within [lo, hi] (or NULL) under quals/rtable */
-extern bool agg_int_expr_in(Node *n, int64 lo, int64 hi, Node *quals, List *rtable);
 /* generate_series of the arguments args raises for some of their values: a step of 0, a NaN or an infinity of numeric or timestamp bounds; only an integer series of a
  * constant step other than 0 cannot */
 extern bool agg_series_raises(List *args);
@@ -29,8 +27,6 @@ extern List *agg_append_and_quals(List *q, Node *n);
 extern bool agg_date_in_range(Node *n, int32 lo, int32 hi, bool allow_inf, Node *quals, List *rtable);
 /* true when TIMESTAMP/TIMESTAMPTZ/DATE expression n stays within [lo_us, hi_us] microseconds since 2000-01-01 (or is NULL, or infinite when allow_inf) under quals */
 extern bool agg_time_in_range(Node *n, int64 lo_us, int64 hi_us, bool allow_inf, Node *quals, List *rtable);
-/* finite [lo_out, hi_out] bounds for DATE expression n from quals/CTE VALUES */
-extern bool agg_date_arg_bounds(const Node *n, Node *quals, List *rtable, List *queries, int32 *lo_out, int32 *hi_out);
 /* true when ts_arg (DATE/TIMESTAMP/TIMESTAMPTZ expression) is safely bounded away from 22008 in quals/CTE VALUES */
 extern bool agg_ts_arg_safe_in_quals(const Node *ts_arg, Node *quals, List *rtable, List *queries, bool check_hi);
 /* conservative [min_days, max_days] shift bounds for a constant or VALUES INTERVAL expression; false if unbounded */

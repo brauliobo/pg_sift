@@ -62,8 +62,6 @@ extern void sift_colw_set_keyed(SiftColSegWriter *w, uint32 aim_rows, const int 
 /* fn sees the first unit the writer is given, as the batch it encodes (a merge takes the lower bound of its segment from it): before the first unit */
 typedef void (*SiftColFirstUnitFn) (void *arg, const SiftColBatch *b);
 extern void sift_colw_on_first_unit(SiftColSegWriter *w, SiftColFirstUnitFn fn, void *arg);
-/* The units come in the order they are written, not in the order of the key: no record of the cut is made (after set_keyed, before the first unit) */
-extern void sift_colw_set_arrival(SiftColSegWriter *w);
 /* Encodes and writes the batch as the unit of its superblock; superblocks strictly ascending, batch non-empty */
 extern void sift_colw_add(SiftColSegWriter *w, const SiftColBatch *b);
 /* A segment of a connected index: the found flags of the units added from now on are filled by fill (a host fill, col/f1/conn/conn.h) and its stamps are written with the segment; without it the leaves are what the batches hold and the stamps are empty */
@@ -131,12 +129,6 @@ typedef struct SiftColSegment
 /* Reads the header, SCHEMA and SBDIR; ERRCODE_INDEX_CORRUPTED on inconsistencies (type/gen checks included). Everything lives in mcxt. */
 extern SiftColSegment *sift_cseg_open(Relation index, const SiftSegEntry *entry, MemoryContext mcxt);
 
-/*
- * Versions of the rows (the rows of a sift_table group that are not final; frozen = xmin 0). A segment has them while its directory entry
- * says SIFT_SEG_VERS (format 1.4), or, for a group of 3.0.1 (format 1.3), while entry.reserved holds the xid of the one command that wrote all
- * of it (cmin in the header): the reader returns that as constant vectors, so the owner has one case.
- */
-extern bool sift_cseg_vers(const SiftColSegment *seg);
 /* The range of the xmins (in the order of xids) of a segment that has versions */
 extern void sift_cseg_ver_range(SiftColSegment *seg, uint32 *xmin_lo, uint32 *xmin_hi);
 
@@ -149,19 +141,11 @@ typedef struct SiftColVerSum
 	uint32		cmin_hi;
 } SiftColVerSum;
 
-/* What the unit's versions are without decoding them */
-extern void sift_cseg_ver_sum(SiftColSegment *seg, uint32 u, SiftColVerSum *sum);
-/* The xmin and cmin of every row of unit u in key order (nrows entries each); frozen rows are 0 */
-extern void sift_cseg_ver_unit(SiftColSegment *seg, uint32 u, uint32 *xmin, uint32 *cmin);
-/* The rows of the page blk inside unit u: the ordinal of the first one and the bit mask (SIFT_OFFMASK_WORDS words) of their offsets; false when the unit has no row on the page */
-extern bool sift_cseg_page_rows(SiftColSegment *seg, uint32 u, BlockNumber blk, uint32 *first, uint64 *offmask);
 /* The stored segment and unit a unit of a source is read from (a table source: a column group); false for an in-memory unit */
 extern bool sift_col_unit_ref(const SiftColUnit *unit, SiftColSegment **seg, uint32 *u);
 /* The keys (blk << 16 | off) of the rows of unit u in order, nrows entries */
-extern void sift_cseg_unit_keys(SiftColSegment *seg, uint32 u, SiftKey *keys);
 extern void sift_cseg_close(SiftColSegment *seg);		/* releases buffers only */
 extern void sift_cseg_unit_release(SiftColSegment *seg);	/* the unit record buffer goes back to the backend's spare ones: the unit it read is no longer the scan's */
-extern Size sift_cseg_unit_bytes(const SiftColSegment *seg);	/* what its unit record buffer holds, kept until the segment's context ends */
 
 /* The superblocks the immutable segments of the directory cover (an upper bound of their units) */
 extern uint64 sift_cseg_dir_units(const SiftDirSnapshot *dir);
@@ -172,13 +156,8 @@ extern SiftDirSnapshot *sift_col_dir_read(Relation index, bool scope);
 extern SiftDirSnapshot *sift_col_dir_read_range(Relation index, bool scope, const SiftKeyRange *keys);
 /* the segments of the family only (sift_dir_read_segs): for a caller that does not hand the snapshot to a scan */
 extern SiftDirSnapshot *sift_col_dir_read_segs(Relation index, bool scope);
-/* ... of a directory read already: keeps the segments of that family */
-extern void sift_col_dir_family(SiftDirSnapshot *snap, bool scope);
 /* both families from one read of the directory: the entity family into entity, the scope segments into scope */
 extern void sift_col_dir_read_families(Relation index, SiftDirSnapshot **entity, SiftDirSnapshot **scope);
-
-/* Index of the first unit whose id >= id, nsb if none (the id of a unit is a superblock of a segment cut by superblock and a sequence number of one cut by key) */
-extern uint32 sift_cseg_unit_lower_bound(const SiftColSegment *seg, uint32 id);
 
 /*
  * The unit that holds the rows of superblock sb (of the block blk) of a segment cut by superblock, nsb if it has none. A segment cut by key has no such unit: its units hold
@@ -188,55 +167,29 @@ extern uint32 sift_cseg_unit_lower_bound(const SiftColSegment *seg, uint32 id);
 #define SIFT_CUNIT_UNKNOWN	PG_UINT32_MAX
 extern uint32 sift_cseg_unit_of_sb(const SiftColSegment *seg, uint32 sb);
 
-/* The record of unit u, 8-byte aligned, valid until the next call on seg */
-extern const uint8 *sift_cseg_unit(SiftColSegment *seg, uint32 u, uint32 *len);
-
 /*
  * Lazy form of sift_cseg_unit for scans that need some columns: the buffer has the unit's full length but only its first *avail
  * (SIFT_COL_UNIT_HEAD at most) bytes are read; sift_cseg_unit_fill reads the bytes [off, off + len) of the record (a chunk) into it. Valid
  * until the next call of any of the three on seg.
  */
-extern const uint8 *sift_cseg_unit_head(SiftColSegment *seg, uint32 u, uint32 *len, uint32 *avail);
-extern void sift_cseg_unit_fill(SiftColSegment *seg, uint32 u, uint32 off, uint32 len);
 extern bool sift_cseg_unit_view(SiftColSegment *seg, uint32 u, SiftCUnitView *v);
 
 /* The bytes of the unit records at the start of the segment stream, and the range of it sift_cseg_unit_head reads of unit u, for sift_sr_ahead */
 extern uint64 sift_cseg_units_len(const SiftColSegment *seg);
-extern void sift_cseg_unit_head_span(const SiftColSegment *seg, uint32 u, uint64 *off, uint64 *len);
 extern uint64 sift_cseg_unit_plan(SiftColSegment *seg, uint32 u, const SiftCUnitView *v, const uint8 *want, uint32 next);
 
-/* The segment's dictionary of a STR leaf (loaded on first use, NULL for other leaves) */
-extern SiftCDict *sift_cseg_dict(SiftColSegment *seg, int col);
-extern void sift_cseg_dict_release(SiftColSegment *seg);
-/*
- * The dictionary a test of a STR leaf is made over: the parsed one when it is at hand, else a dictionary of n codes that find and match search in the stream, without parsing it; else the parsed one. Only n, find and
- * match may be used, and it is valid for the life of the segment.
- */
-extern SiftCDict *sift_cseg_dict_search(SiftColSegment *seg, int col, SiftColOp op);
-/* For each of the dictionary of leaf col: the blocks the signatures leave for a substring test of needle, and all its blocks (false: no signatures) */
-extern bool sift_cseg_dict_tsig(SiftColSegment *seg, int col, const char *needle, uint32 len, uint32 *passed, uint32 *total);
-/* Whether the dictionary of the leaf holds the counts */
-extern bool sift_cseg_dict_counted(SiftColSegment *seg, int col);
-/* The rows whose string of the leaf passes op (EQ, LT, LE, GT, GE, PREFIX) against c, from the counts a dictionary of the option count_columns holds; false: none stored */
-extern bool sift_cseg_dict_count(SiftColSegment *seg, int col, SiftColOp op, const SiftColValue *c, uint64 *rows);
 /*
  * The strings of a few codes without parsing the dictionary of the leaf: whether that is cheaper for want more strings (the dictionary is not at
  * hand, is stored plain or for a lookup, and has more than DICT_LAZY_RATIO times as many codes as the strings read so far from this open segment),
  * and the string of a code, read in place into buf (SIFT_COL_DICT_MAX_ENTRY bytes) or, when the dictionary is at hand, from it. Valid until the next call.
  */
 #define DICT_LAZY_RATIO			16
-extern bool sift_cseg_dict_lazy(SiftColSegment *seg, int col, uint32 want);
-extern bool sift_cseg_dict_inplace(SiftColSegment *seg, int col);
-extern PGDLLIMPORT bool sift_col_table_lookup;	/* sift.table_dict_lookup: the order of a dictionary of a sift_table is stored too */
-extern PGDLLIMPORT bool sift_col_table_key_table;	/* sift.table_key_table: the segments of a sift_table keep a key table of each key leaf */
 /*
  * Whether the dictionary of a STR leaf is given to a reader of codes as a view that reads the strings of the codes it is asked for (SiftColDict.get): it is stored in blocks, is
  * not at hand, and the blocks decompressed for such views are fewer than 1/DICT_LAZY_LOADS of its blocks (a view then asks for the whole dictionary, which the cache keeps).
  * Fills n, get and gctx of `view`.
  */
 #define DICT_LAZY_LOADS			8
-extern bool sift_cseg_dict_view_lazy(SiftColSegment *seg, int col, SiftColDict *view);
-extern const char *sift_cseg_dict_get(SiftColSegment *seg, int col, uint32 code, uint32 *len, char *buf);
 
 /* The backend's cache (col/dictcache.c) of the element structure of a list leaf of a unit: the lengths of the lists of its rows, 16 bit (a unit with a longer list is not kept), and the elements they add up to; the running ends are summed again from them */
 typedef struct SiftCLens
@@ -257,37 +210,11 @@ extern bool sift_col_zone_point(SiftColSegment **seg, int n, int col, int64 unit
 /* Adds what the zones and the dictionary of the segment say about leaf col to acc (sift_col_leaf_stats_init first). Reads the leaf's zone arrays and four bytes of its dictionary, no chunk */
 extern void sift_col_leaf_stats_init(SiftColLeafStats *acc);
 /* Does the segment keep the kinds of every leaf: a segment of column format SIFT_COL_FORMAT_KINDS, or one of an older format with no NULL slot and no astext value in a leaf filled from a jsonb path. Reads the zone arrays */
-extern bool sift_cseg_kinds_exact(SiftColSegment *seg);
-extern void sift_cseg_leaf_stats(SiftColSegment *seg, int col, SiftColLeafStats *acc);
 #ifdef SIFT_TESTING
 extern bool sift_cseg_mirror_range(const SiftColSegment *seg, uint32 i, uint64 *off, uint32 *len, uint32 *block);
 #endif
 /* The mirror a header page that lists nextents extents keeps for the segment (the stream does not change when its header page is written again), NULL with *len 0: none */
 extern const void *sift_cseg_mirror_for(const SiftColSegment *seg, uint32 nextents, uint32 *len);
-
-/*
- * Pre-aggregates of unit u (a segment of this format always has the sidecar). sift_cseg_agg: the zone and, for an INT leaf, the exact sum and
- * sum of squares. sift_cseg_cube: the unit's cube blob for sift_cpagg_decode (NULL: the unit has none), valid until the next call on seg.
- * sift_cseg_ecube: the unit's element blob (column format minor 4; NULL: none, or a segment of minor 3), valid until the next call of it on seg.
- * sift_cseg_dim_cube: the blob that holds the histogram of dim, the cube or the list's part of the element blob, for sift_cpagg_decode_dim.
- * Sizes of the whole sidecar and the units that have a cube or element cubes, for sift.col_index_info.
- */
-extern void sift_cseg_agg(SiftColSegment *seg, int col, uint32 u, SiftCAgg *a);
-extern const uint8 *sift_cseg_cube(SiftColSegment *seg, uint32 u, uint32 *len);
-extern const uint8 *sift_cseg_ecube(SiftColSegment *seg, uint32 u, uint32 *len);
-/* the exception cube and element blob of unit u (column format minor 19; NULL: the unit has none): same formats, over the unit's exception rows; the first varint of each is the exception leaf */
-extern const uint8 *sift_cseg_xcube(SiftColSegment *seg, uint32 u, uint32 *len);
-extern const uint8 *sift_cseg_xecube(SiftColSegment *seg, uint32 u, uint32 *len);
-extern const uint8 *sift_cseg_dim_cube(SiftColSegment *seg, uint32 u, int dim, uint32 *len);
-/*
- * Superunits (docs/COL-PREAGG.md section 10): the units in groups of fan consecutive ones, group k = units [k * fan, min((k + 1) * fan, nsb)), with the page
- * masks of the units, the merged sums of every INT leaf and the merged cube of the dims all of them hold. fan 0: the segment has none. A scope segment's groups
- * are the key groups (docs/COL-SCOPE.md): the runs of units of one key, a key group and the groups of fan units inside it; its cube is the merge of those of its units, and apart the cube of the dims of its rows that they lack.
- * sift_cseg_super_agg: false when the leaf has no summary in the group (not INT, an overflow value, one unit). sift_cseg_super_cube: NULL when the group has none,
- * else valid until the next call on seg.
- */
-extern uint32 sift_cseg_super_fan(SiftColSegment *seg);
-extern bool sift_cseg_unit_pagemask(SiftColSegment *seg, uint32 u, uint64 *pm);
 
 /*
  * The superblocks the rows of a segment are in, as ascending disjoint ranges [lo, hi], read once and kept with the segment. A unit cut by superblock gives its own; a unit cut by key or
@@ -298,138 +225,26 @@ typedef struct SiftCSbSpan
 	uint32		lo;
 	uint32		hi;
 } SiftCSbSpan;
-extern uint32 sift_cseg_sb_spans(SiftColSegment *seg, const SiftCSbSpan **spans);
-/* The page masks of n units from the first (4 words each, at most SIFT_SUPER_MAX_FAN units), of any segment with a superunit block */
-extern void sift_cseg_unit_pagemasks(SiftColSegment *seg, uint32 first, uint32 n, uint64 *pm);
-/*
- * The groups by index k: their number, the first unit and the units of one, the skip-th largest that starts at unit u (a fan of units: at multiples of the fan only; the key groups
- * of a scope segment: a key group and the groups of fan units inside it start at the same unit), and the group of units [first, first + n). False: none
- */
-extern uint32 sift_cseg_super_count(SiftColSegment *seg);
-extern void sift_cseg_super_range(SiftColSegment *seg, uint32 k, uint32 *first, uint32 *n);
-extern bool sift_cseg_super_at(SiftColSegment *seg, uint32 u, uint32 skip, uint32 *k);
-extern bool sift_cseg_super_of(SiftColSegment *seg, uint32 first, uint32 n, uint32 *k);
-/* Are the groups the key groups of a scope segment */
-extern bool sift_cseg_super_keyed(SiftColSegment *seg);
-extern bool sift_cseg_super_agg(SiftColSegment *seg, int col, uint32 k, SiftCAgg *a);
-extern const uint8 *sift_cseg_super_cube(SiftColSegment *seg, uint32 k, uint32 *len);
-/* The cube of the dims of the rows of a key group that the cubes of its units lack, NULL when it has none (and for any other group) */
-extern const uint8 *sift_cseg_super_extra(SiftColSegment *seg, uint32 k, uint32 *len);
-extern const uint8 *sift_cseg_super_rollup(SiftColSegment *seg, uint32 k, uint32 *len);
-extern const uint8 *sift_cseg_super_days(SiftColSegment *seg, uint32 k, uint32 *len);
-extern bool sift_cseg_super_has_sets(SiftColSegment *seg, uint32 k);
-extern uint32 sift_cseg_super_dset_mask(SiftColSegment *seg, uint32 k);
-/* The id sets of key group k by calendar month (docs/COL-SCOPE.md), valid until the next call on seg; NULL: the group has none */
-extern const uint8 *sift_cseg_super_sets(SiftColSegment *seg, uint32 k, uint32 *len);
-extern bool sift_cseg_super_has_rollup(SiftColSegment *seg, uint32 k);
 /* sift.col_verify: the superunit block says what the units say (page masks, sums, cubes); an error otherwise, nothing when the segment has none */
 extern void sift_cseg_verify_super(SiftColSegment *seg);
 #ifdef SIFT_TESTING
 /* tests: one byte of the stream is read as its value xor the mask (sift_test_seg_flip_at UINT64_MAX: none); the span of the superunit block in the stream */
 extern uint64 sift_test_seg_flip_at;
 extern uint8 sift_test_seg_flip_mask;
-extern bool sift_cseg_test_super_span(SiftColSegment *seg, uint64 *off, uint64 *len);
-extern bool sift_cseg_test_run_span(SiftColSegment *seg, uint64 *off, uint64 *len, uint8 **used);
-extern bool sift_cseg_test_set_span(SiftColSegment *seg, uint64 *off, uint64 *len, uint8 **used);
-extern bool sift_cseg_test_ktab_span(SiftColSegment *seg, uint64 *off, uint64 *len, uint8 **used);
-extern bool sift_cseg_test_point_span(SiftColSegment *seg, uint64 *off, uint64 *len, uint8 **used);
 #endif
 /* the rollup blob of a list in unit u (NULL, len 0: none), for sift_cpagg_rollup_decode */
-extern const uint8 *sift_cseg_rollup(SiftColSegment *seg, uint32 u, int list, uint32 *len);
-extern double sift_cseg_rollup_bytes(SiftColSegment *seg, uint32 sample);
 extern uint64 sift_cseg_preagg_bytes(SiftColSegment *seg);
-extern uint32 sift_cseg_preagg_units(SiftColSegment *seg);
-/* What the sidecar of the segment holds against the spec an index writes now, and whether a rewrite can give it what it lacks (sift_col_refresh); setting: sift.col_format_minor */
-/* sample 0: every unit; else that many of them, evenly spread (c->units says how many were counted) */
-extern void sift_cseg_pre_census(SiftColSegment *seg, const SiftCPaggSpec *spec, int setting, uint32 sample, SiftCPaggCensus *c);
-extern bool sift_cseg_pre_stale(SiftColSegment *seg, const SiftCPaggSpec *spec, int setting, const SiftCPaggCensus *c);
 
-/* Clears the bits (one per unit, nsb bits) of the units whose zone cannot satisfy the test, with the zone kernels */
-extern void sift_cseg_prune(SiftColSegment *seg, int col, const SiftCTest *t, uint64 *keep, uint32 ulo, uint32 uhi, uint64 *setcut, bool sets);
-/*
- * The small-set summary of the leaf alone on the units [ulo, uhi): clears the units it shows cannot hold a match, and sets their bits in
- * setcut (nsb bits, NULL: not told), which sift_cseg_prune does for the tests it takes; the units the tests before it kept are those it can count as its own.
- */
-/*
- * The rows of the segment, ascending, that the point directory of leaf col lists under a fingerprint of one of the nkeys keys (the keys of the stored
- * values: the code of a dictionary leaf), palloc'd. The rows may hold other values; the caller checks them. False: the leaf has no directory in the
- * segment, or the keys find more than SIFT_CPOINT_MAX_ROWS rows.
- */
-extern bool sift_cseg_point_rows(SiftColSegment *seg, int col, const int64 *keys, int nkeys, uint32 **rows, uint32 *nrows);
-/*
- * A point directory of heap addresses (column format minor 16; sift_cseg_point_rows and _has refuse its leaves): whether leaf col has one, the addresses it lists,
- * ascending, under a fingerprint of one of the keys (false when there are too many), and whether it lists each non-NULL row (key[i], tid[i]) of a unit, with the
- * rows counted into listed. Every address is checked to lie in a unit of the segment.
- */
-extern bool sift_cseg_point_is_tid(SiftColSegment *seg, int col);
-extern bool sift_cseg_point_tids(SiftColSegment *seg, int col, const int64 *keys, int nkeys, const uint64 *keep, SiftKey **tids, uint32 *ntids);
 /*
  * The addresses of the same lookup read as far as the caller goes, for a scan that may stop early: a cursor over each list the keys name (at most 8), merged, in
  * pieces. NULL when the keys name more lists, more rows than a point lookup takes, or the leaf has no addresses (sift_cseg_point_tids answers or refuses then).
  * Every address ascends, once; the caller checks that it lies in a unit.
  */
 typedef struct SiftPointStream SiftPointStream;
-/* The places [from, to) of the byte order of leaf col's dictionary that pass op against c (false: the dictionary is not read in place), and a stream, or the codes, of those places */
-extern bool sift_cseg_dict_places(SiftColSegment *seg, int col, SiftColOp op, const SiftColValue *c, uint32 *from, uint32 *to);
-extern SiftPointStream *sift_cseg_point_stream_open_places(SiftColSegment *seg, int col, uint32 from, uint32 to);
-extern void sift_cseg_dict_codes(SiftColSegment *seg, int col, uint32 from, uint32 to, int64 *keys);
-extern SiftPointStream *sift_cseg_point_stream_open(SiftColSegment *seg, int col, const int64 *keys, int nkeys);
-extern uint32 sift_cseg_point_stream_next(SiftPointStream *s, SiftKey *out, uint32 max);
-/* The rows the point directory of leaf col lists (0: it has none), and the check of the blocks of every leaf: slots and lists in range, ascending, as many keys, rows and words as the records say */
-extern uint32 sift_cseg_point_count(SiftColSegment *seg, int col);
-extern uint32 sift_cseg_point_nkeys(SiftColSegment *seg, int col);
-/*
- * The global order of leaf col (col/f1/gorder/gorder.h, column format minor 21): false when the segment has none. entries: its rows, values: those with a value (the first ones in
- * the order of (key, heap address), then the rows without a value by address). _chunk: the entries [c * SIFT_CGORD_ROWS, + the count it returns) as keys and heap
- * addresses (SIFT_CGORD_CAP slots each; the keys of a NULL row are 0). _find: the place of the first value at or after key (past it when after), the number of values when none.
- */
-extern uint32 sift_cseg_gorder_collation(SiftColSegment *seg, int col);	/* the collation of the strings of a text block, 0 for any other */
-extern const char *sift_cseg_gorder_str(SiftColSegment *seg, int col, uint32 rank, uint32 *len);	/* the string of a key of a text block, valid until the next call for the leaf */
-extern uint32 sift_cseg_gorder_strrank(SiftColSegment *seg, int col, const char *s, uint32 len, bool after);	/* the strings of a text block that come before s (after: before or equal), which is the rank of the first one that does not */
-/* Does the segment keep an order block of leaf col at all (plain or grouped)? A segment that does not is read as a memory source by a scan of the global order */
-extern bool sift_cseg_gorder_has(SiftColSegment *seg, int col);
-extern int	sift_cseg_gorder_slot(SiftColSegment *seg, int col, bool grouped);	/* the slot of the block of a leaf, sorted by group or plain, to pass as col to the others; -1: none */
-extern bool sift_cseg_gorder(SiftColSegment *seg, int col, uint32 *entries, uint32 *values);
-extern bool sift_cseg_gorder_compact(SiftColSegment *seg, int col);
-extern bool sift_cseg_gorder_ends(SiftColSegment *seg, int col, uint32 *entries, uint32 *values, uint32 *head, uint32 *vtotal);	/* a block of the ends only (minor 40), not a complete one */
-extern uint32 sift_cseg_gorder_chunk(SiftColSegment *seg, int col, uint32 c, int64 *key, uint64 *addr);
-extern void sift_cseg_gorder_fill(SiftColSegment *seg, int col, uint32 p, uint32 w, struct SiftCGOrdBuf *buf);	/* _head for the chunk that holds entry p, into buf */
-extern int	sift_cseg_gorder_group(SiftColSegment *seg, int col);	/* the leaf the block is grouped by, -1 when it is not */
-extern void sift_cseg_gorder_range(SiftColSegment *seg, int col, int64 group, uint32 *vs, uint32 *ve, uint32 *ns, uint32 *ne);	/* the entries of a group (all of a block that is not grouped) */
-extern uint32 sift_cseg_gorder_ngroups(SiftColSegment *seg, int col);	/* the groups of a grouped block */
-extern void sift_cseg_gorder_group_at(SiftColSegment *seg, int col, uint32 gi, int64 *group, uint32 *vs, uint32 *ve, uint32 *ns, uint32 *ne);	/* the group at place gi and its entries */
-extern bool sift_cseg_gorder_strkeys(SiftColSegment *seg, int col, uint32 collid, const char *lo, uint32 lolen, bool lo_excl, const char *hi, uint32 hilen, bool hi_excl, int64 *klo, int64 *khi);	/* the keys of the entries of a text block between two bounds (a NULL one: none) */
-extern uint32 sift_cseg_gorder_count(SiftColSegment *seg, int col, bool str, bool group, int64 lo, int64 hi);
-extern bool sift_cseg_gorder_each(SiftColSegment *seg, int col, bool str, bool group, int64 lo, int64 hi, uint32 limit, void (*fn) (void *arg, SiftKey tid), void *arg);
-extern bool sift_cseg_gorder_tids(SiftColSegment *seg, int col, bool str, int64 lo, int64 hi, uint32 limit, SiftKey **tids, uint32 *ntids);
-extern bool sift_cseg_gorder_grouped_by(SiftColSegment *seg, int col, int gcol);
-extern bool sift_cseg_gorder_tids_group(SiftColSegment *seg, int col, int gcol, int64 group, int64 lo, int64 hi, uint32 limit, SiftKey **tids, uint32 *ntids);
-extern bool sift_cseg_gorder_tids_groups(SiftColSegment *seg, int gcol, const int64 *set, uint32 nset, uint32 limit, SiftKey **tids, uint32 *ntids);	/* every row of the groups of set, from the second order of any leaf grouped by gcol */
-extern bool sift_cseg_gorder_tids_group_range(SiftColSegment *seg, int gcol, int64 lo, int64 hi, uint32 limit, SiftKey **tids, uint32 *ntids);	/* every row of the groups in [lo, hi] */
-extern bool sift_cseg_gorder_tids_keys(SiftColSegment *seg, int col, const int64 *keys, uint32 nkeys, uint32 limit, SiftKey **tids, uint32 *ntids);
-extern bool sift_cseg_gorder_before(SiftColSegment *seg, int col, uint32 vs, uint32 ve, int64 v, bool desc, uint32 *clo, uint32 *chi, struct SiftCGOrdBuf *memo);	/* of the entries [vs, ve), how many come before v in a scan from the front (desc: the back): clo certainly, chi at most; a compact block answers from its buckets */
 /* The reader of the heap rows that the compact blocks of the global order take their exact keys from (col/f1/seg/probe.c) */
 extern void sift_cseg_probe_init(void);
-extern uint32 sift_cseg_gorder_seek(SiftColSegment *seg, int col, uint32 vs, uint32 ve, int64 key, bool after, struct SiftCGOrdBuf *keep);	/* the first entry of [vs, ve) with key >= key (after: > key); ve when none; the chunk it ends in is left in keep */
-extern void sift_cseg_prune_sets(SiftColSegment *seg, int col, const SiftCTest *t, uint64 *keep, uint32 ulo, uint32 uhi, uint64 *setcut);
 /* The histogram of the key leaf col over the whole segment, from its key table (col/f1/ktab.h), kept with the segment; NULL when the leaf has none */
 struct SiftCHistDim;
-extern const struct SiftCHistDim *sift_cseg_ktab(SiftColSegment *seg, int col);
-/* The stored sketch of leaf col in unit u (len bytes, well formed: sift_hll_check), NULL when the unit has none; valid until the next call */
-extern const uint8 *sift_cseg_hll(SiftColSegment *seg, int col, uint32 u, uint32 *len);
-/* the kinds (SETS_EXACT, SETS_BLOOM, SETS_PRES) the record of leaf col in the small-set summaries lists */
-extern uint32 sift_cseg_set_kinds(SiftColSegment *seg, int col);
-/*
- * The sorted run of leaf col in unit u (col/f1/runs.h): its header in r and where its bytes start in at; false when the unit has none.
- */
-extern bool sift_cseg_run(SiftColSegment *seg, int col, uint32 u, SiftCRun *r, uint64 *at);
-extern void sift_cseg_run_bytes_read(SiftColSegment *seg, uint64 at, const SiftCRun *r, uint32 pos, uint32 cnt, uint8 *dst);
-/* The head of the run (r->heads > 0): sift_crun_head_counts entries, the low end first, then the high end from the last of the run */
-extern void sift_cseg_run_heads(SiftColSegment *seg, uint64 at, const SiftCRun *r, SiftCHeadEnt *out);
-/* The whole stored run with its head, sift_crun_total(r) bytes (the verifier) */
-extern void sift_cseg_run_blob(SiftColSegment *seg, uint64 at, const SiftCRun *r, uint8 *dst);
-/* The small-set summary of leaf col in unit u for sift_cset_open (NULL: the unit has none), valid until the next call on seg */
-extern const uint8 *sift_cseg_set(SiftColSegment *seg, int col, uint32 u, uint32 *len);
 /*
  * The key presence of leaf col in unit u: a bitmap (the key of bit 0 divided by 64, the words and their number, valid until the next call on seg) or a list
  * (nkeys > 0: the ascending keys, in memory of the caller's context). False when the unit has neither.
@@ -442,12 +257,9 @@ typedef struct SiftCPresence
 	uint32		nkeys;
 	int64	   *keys;
 } SiftCPresence;
-extern bool sift_cseg_presence(SiftColSegment *seg, int col, uint32 u, SiftCPresence *p);
 
 /* Liveness: is any row of the SB's unit dead; the live bits of unit u's rows (nrows bits, padded words) */
 extern bool sift_cseg_dirty(SiftColSegment *seg, uint32 u);
-extern void sift_cseg_dirty_units(SiftColSegment *seg, uint64 *bits);	/* all the units: nsb bits */
-extern bool sift_cseg_dirty_any(SiftColSegment *seg, uint32 first, uint32 n);	/* any of the units [first, first + n) */
 
 /*
  * The pre-aggregates of a dirty unit net of its dead rows (col/f1/seg/net.c): sift_cseg_net_has says the unit has them for exactly ndead dead rows (its cube, rollups and sums
@@ -457,36 +269,17 @@ extern bool sift_cseg_dirty_any(SiftColSegment *seg, uint32 first, uint32 n);	/*
 extern uint32 sift_cseg_live_dead(SiftColSegment *seg, uint32 u, uint64 *live);
 extern bool sift_cseg_net_has(SiftColSegment *seg, uint32 u, uint32 ndead);
 extern bool sift_cseg_net_due(SiftColSegment *seg);
-extern uint32 sift_cseg_net_uncovered(SiftColSegment *seg);
-extern const uint8 *sift_cseg_net_blob(SiftColSegment *seg, uint32 u, int kind, uint32 *len);
-extern const uint8 *sift_cseg_net_rollup(SiftColSegment *seg, uint32 u, int list, uint32 *len);
-extern bool sift_cseg_net_agg(SiftColSegment *seg, int col, uint32 u, SiftCAgg *a);
 extern StringInfo sift_cseg_net_build(SiftColSegment *seg);
-extern void sift_cseg_net_finish(StringInfo net, uint64 at);
-extern uint32 sift_cseg_net_pages(SiftColSegment *seg, uint64 *at);
 extern uint64 sift_col_net_write(SiftWriteTarget *wt, SiftColSegment *seg, const SiftSegEntry *entry, StringInfo net, int *nextents);
-extern void sift_cseg_live(SiftColSegment *seg, uint32 u, uint64 *bits);
-extern bool sift_cseg_unit_dead(SiftColSegment *seg, uint32 u, MemoryContext mcxt, SiftKey **dead, uint32 *ndead, uint32 *room);
 extern uint64 sift_cseg_live_rows(SiftColSegment *seg);
-/* Do the addresses of every dead row of the segment, listed for the scans of its global order (8 bytes a row), fit work_mem? A segment with more has none listed: its scans read the units and the heap */
-extern bool sift_cseg_dead_fits(SiftColSegment *seg);
 
-/* Replaces the contents of dst with the live rows of unit u (dst: a batch of the segment's schema); the rows keep their versions */
-extern void sift_cseg_decode_unit(SiftColSegment *seg, uint32 u, SiftColBatch *dst);
 /*
  * The same, and a row that is not frozen becomes frozen when freeze(arg, xmin, cmin) says so: the owner knows it committed before every snapshot.
  * Rows are never dropped by it: a row of an aborted writer stays until the owner's VACUUM cleared its liveness (the indexes forgot it first).
  */
 typedef bool (*SiftColFreezeFn) (void *arg, uint32 xmin, uint32 cmin);
-extern void sift_cseg_decode_unit_freeze(SiftColSegment *seg, uint32 u, SiftColBatch *dst, SiftColFreezeFn freeze, void *arg);
 /* The live rows of unit u with only the scalar leaves want names (their keys, nulls and overflow flags, dictionaries of strings): the keys of the rows are complete, no version is read */
 extern void sift_cseg_decode_unit_leaves(SiftColSegment *seg, uint32 u, const bool *want, SiftColBatch *dst);
-
-/*
- * Does a unit flag the overflow of a leaf while no live row holds an overflow value in it (the rows that did are dead)? The flag stays with the
- * dead rows until the segment is rewritten, and a query that reads the leaf keeps the normal plan (docs/COL-PLAN.md): the rewrite is worth it
- */
-extern bool sift_cseg_stale_ovf(SiftColSegment *seg);
 
 /*
  * The rows of the units that flag an overflow value that hold one and that dead reports gone from the heap (dead to every snapshot) lose
@@ -494,14 +287,6 @@ extern bool sift_cseg_stale_ovf(SiftColSegment *seg);
  * would stay with them. Caller holds the maintenance lock. Returns the rows cleared.
  */
 typedef bool (*SiftCsegDead) (const ItemPointerData *tid, void *arg);
-extern int64 sift_cseg_reap_overflow(SiftColSegment *seg, SiftCsegDead dead, void *arg);
-
-/*
- * VACUUM: calls cb for every live row (its TID from the row directory) and clears the liveness bits of the ones it reports dead
- * (dirty flag first, then the bits, generic WAL, at most 4 pages per record). Caller holds the maintenance lock. Returns rows removed,
- * adds to stats like sift_seg_bulkdelete.
- */
-extern int64 sift_cseg_clear_keys(SiftColSegment *seg, const SiftKey *keys, uint32 n);
 
 /*
  * The live rows of seg at the heap addresses keys (ascending, once each; idx, when the caller made one for them, finds them in the key-cut units), a unit at a time (units with none are skipped): fn gets the unit, its rows ascending, the addresses they hold in the same
@@ -509,22 +294,12 @@ extern int64 sift_cseg_clear_keys(SiftColSegment *seg, const SiftKey *keys, uint
  */
 typedef void (*SiftCsegFoundFn) (uint32 u, const uint32 *rows, const SiftKey *at, uint32 nrows, void *arg);
 
-/* Clears the liveness bit of each of rows (ascending) of unit u that is set, as the index pass of a VACUUM does; the count cleared. The caller holds the maintenance lock */
-extern int64 sift_cseg_clear_rows(SiftColSegment *seg, uint32 u, const uint32 *rows, uint32 n);
-
-/* The addresses (blocks << 16 | offset) of rows of unit u of seg, ascending in rows: into out (nrows of them). Rows are the unit's own numbers */
-extern void sift_cseg_row_keys(SiftColSegment *seg, uint32 u, const uint32 *rows, uint32 nrows, SiftKey *out);
-extern int64 sift_cseg_bulkdelete(SiftColSegment *seg, IndexBulkDeleteCallback cb, void *cbstate, IndexBulkDeleteResult *stats);
-
 /*
  * Verification (sift.col_verify): header, schema, SBDIR order and ranks, every unit parses, chunks decode with n = nrows (children: the sum
  * of the counts), zones equal the recomputed ones (C4), row keys ascending and inside the SB, dictionary codes in range, liveness
  * ndead. ERRCODE_INDEX_CORRUPTED. Returns the number of live rows.
  */
 extern uint64 sift_cseg_verify(SiftColSegment *seg);
-/* The liveness run against what sift_live_clear keeps true of it (col/f1/seg/live.c): the audit reads it, the repair restores it, the verify raises on what the audit finds */
-extern void sift_cseg_live_audit(SiftColSegment *seg, SiftLiveAudit *a);
-extern void sift_cseg_live_repair(SiftColSegment *seg, SiftLiveAudit *a);
 
 /* drops what the backend's dictionary cache keeps of the segments the directory no longer lists (col/dictcache.c) */
 extern void sift_cdict_retire(Relation index, const SiftDirSnapshot *snap);
@@ -572,12 +347,6 @@ sift_cseg_keyed(const SiftSegEntry *e)
 extern int64 sift_test_cut_probes;	/* sift._test_col_cut_probes(): the segments whose units sift_colk_streams has checked in this backend */
 extern bool sift_test_col_loose_inputs;	/* sift.test_col_loose_inputs: sift_colk_streams takes no keyed input as a stream */
 extern bool sift_test_col_merge_eager;	/* sift.test_col_merge_eager: a merge of streams reads the first unit of every input before its first row, as before the inputs waited for their key range */
-extern int sift_test_col_cut_record;	/* sift.test_col_cut_record: 1 writes a segment cut by a key as the 5.0 development builds before SIFT_SEG_CUTREC did (the flag SIFT_SEG_BYKEY or SIFT_SEG_BYTID, no record of the cut), 2 as 4.3 and older (neither) */
-extern bool sift_test_col_gorder_strings;	/* sift.test_col_gorder_strings: the global order of a text leaf keeps a copy of its strings (version 3, as before column format minor 42), not the dictionary codes of them */
-extern bool sift_test_col_gorder_unpacked;	/* sift.test_col_gorder_unpacked: the chunks of a global order code their addresses with 9 bits of offset (column format minor 37), not the bits of the largest */
-extern bool sift_test_col_dict_unpacked;	/* sift.test_col_dict_unpacked: the order of a dictionary searched in place takes 32 bits a code (as before column format minor 39) */
-extern bool sift_test_col_point_unrooted;	/* sift.test_col_point_unrooted: the header and records of the point directories precede the tables (column format minor 35), not follow them */
-extern bool sift_test_col_point_unpacked;	/* sift.test_col_point_unpacked: the point directories are written as tables of slots, not packed tables */
 #endif
 
 /* The superblock of unit u of a segment cut by superblock (a unit of a segment cut by key has none: its id is a sequence number) */

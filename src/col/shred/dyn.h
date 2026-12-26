@@ -139,7 +139,6 @@ extern const SiftDynZone *sift_dyn_subcol_zone(const SiftDynPart *p, int subcol,
 
 /* Zone & bloom skip pruning (NEVER disabled by mixed types or >4 KB blobs!) */
 extern bool sift_dyn_zone_may_match_i64(const SiftDynZone *z, int64 lo, int64 hi);
-extern bool sift_dyn_skip_may_match_i64(const SiftDynZone *z, int64 val);
 extern bool sift_dyn_skip_may_match_str(const SiftDynZone *z, const char *s, uint32 slen);
 
 /* Read a single key for a row (checks dynamic subcolumn first, falls back to residual) */

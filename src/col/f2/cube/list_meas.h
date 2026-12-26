@@ -51,17 +51,6 @@ sift_scope_list_meas_slots(const SiftScopeListMeasures *lists)
 	return total;
 }
 
-static inline uint16
-sift_scope_list_meas_end(const SiftScopeListMeasures *lists)
-{
-	const SiftScopeListMeasure *last;
-
-	if (lists == NULL || lists->n == 0)
-		return 0;
-	last = &lists->entry[lists->n - 1];
-	return (uint16) (last->cnt_slot + 1 + last->nenums);
-}
-
 extern void sift_scope_list_meas_write(StringInfo out, const SiftScopeListMeasures *lists);
 extern bool sift_scope_list_meas_read(struct SiftScopeMeta *meta, const struct SiftScopeSection *sec);
 

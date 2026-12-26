@@ -19,13 +19,6 @@ typedef struct SiftShmDsa
 	uint32		users;
 } SiftShmDsa;
 
-static inline void
-sift_shm_dsa_init(SiftShmDsa *shared, int tranche)
-{
-	LWLockInitialize(&shared->lock, tranche);
-	shared->handle = DSA_HANDLE_INVALID;
-}
-
 static inline dsa_area *
 sift_shm_dsa_attach(SiftShmDsa *shared, int tranche, dsa_area **local, MemoryContext *cx, bool *registered,
 				   bool create, bool keep, const char *ctx_name, const char *test_name,

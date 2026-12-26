@@ -27,11 +27,6 @@ typedef struct SiftRowBound
 /* The rows of the index come in the order PostgreSQL derives from its key columns and their options: format major 2, key_order the key columns in that order and as they are ordered, each of a type whose values are integers */
 extern bool sift_f2_native_order_matches(Relation index);
 
-/* amgettuple / ammarkpos / amrestrpos of the index; an index that is not ordered natively is read as before (addresses in order) and cannot mark */
-extern bool sift_f2_ord_gettuple(IndexScanDesc scan, ScanDirection dir);
-extern void sift_f2_ord_markpos(IndexScanDesc scan);
-extern void sift_f2_ord_restrpos(IndexScanDesc scan);
-
 /* The first partition of the plan that reaches the bound lo (NULL: the first) */
 extern int	sift_f2_first_reaching(const struct SiftPlanSnapshot *plan, const uint8 *lo);
 

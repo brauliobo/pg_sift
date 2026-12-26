@@ -31,11 +31,7 @@ typedef struct SiftF2BuildHand
 	SiftPartDesc parts[SIFT_PARTLIST_CAP];
 } SiftF2BuildHand;
 
-/* The participant leaves the parts it ends with in hand, takes the generations of its runs from gens, and serializes any intermediate manifest or delete commits with commit_lock (PostgreSQL lock groups let parallel workers pass each other's LockPage) */
-extern void sift_f2_build_share(SiftF2Build *bs, SiftF2BuildHand *hand, SiftF2BuildGens *gens, LWLock *commit_lock);
-
 /* The leader: the parts of the hands[0 .. n) and its own are committed together; whether any of them is tiny is the answer of sift_f2_build_tiny */
-extern void sift_f2_build_commit_hands(SiftF2Build *leader, const SiftF2BuildHand *hands, int n);
 typedef struct SiftF2BuildRange
 {
 	uint8		lo[SIFT_BOUND_BYTES];
@@ -68,9 +64,7 @@ struct SiftF2StageStats;
 struct SiftF2StageWorkerSlot;
 struct SiftF2StageClaims;
 
-extern void sift_f2_build_use_ranges(SiftF2Build *bs, const SiftF2BuildRange *ranges, int n);
 extern void sift_f2_build_use_range_out(SiftF2Build *bs, SiftF2BuildRangeOut *out);
-extern void sift_f2_build_refresh_budget(SiftF2Build *bs, int nparticipants);
 extern void sift_f2_build_stage_begin(SiftF2Build *bs, bool parallel, bool direct_spill, Size est_stage_bytes,
 									  int worker_id, int nparticipants,
 									  dsa_area *dsa, SharedFileSet *fileset, struct SiftF2StageWorkerSlot *slots,
@@ -83,13 +77,10 @@ extern struct SiftP1WorkerSummary *sift_f2_build_stage_p1_summary(const SiftF2Bu
 extern void sift_f2_build_stage_set_shared_codecs(SiftF2Build *bs, struct SiftBuildSharedCodecs *sc);
 extern void sift_f2_build_stage_plan_claims(const SiftF2Build *bs, struct SiftF2StageClaims *claims);
 extern void sift_f2_build_stage_merge(SiftF2Build *bs, struct SiftF2StageClaims *claims);
-extern void sift_f2_build_stage_end(SiftF2Build *bs);
 
-extern bool sift_f2_build_tiny(const SiftF2Build *bs);
 extern void sift_f2_build_note_tiny(SiftF2Build *bs, bool tiny);
 
 #ifdef SIFT_TESTING
-extern int	sift_f2_build_parts_written(const SiftF2Build *bs);
 extern void sift_f2_build_stats_reset(void);
 extern void sift_f2_build_stats_monotonic(void);
 extern void sift_f2_build_set_stats(const struct SiftF2StageStats *stage, int32 partitions, int32 parts_written, int32 workers_launched);

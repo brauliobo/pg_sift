@@ -61,33 +61,6 @@ sift_two_cov_hash(uint64 part_gen, uint32 granule)
 	return (uint32) x;
 }
 
-static inline const SiftTwoGranCov *
-sift_two_cov_find_exact(const SiftTwoCoverage *cov, uint64 part_gen, uint32 granule)
-{
-	uint32		pos;
-
-	if (cov == NULL || cov->nentries == 0 || cov->ht == NULL)
-		return NULL;
-	pos = sift_two_cov_hash(part_gen, granule) & cov->hmask;
-	while (cov->ht[pos] != 0)
-	{
-		const SiftTwoGranCov *e = &cov->entries[cov->ht[pos] - 1];
-
-		if (e->part_gen == part_gen && e->granule == granule)
-			return e;
-		pos = (pos + 1) & cov->hmask;
-	}
-	return NULL;
-}
-
-static inline const SiftTwoGranCov *
-sift_two_cov_find(const SiftTwoCoverage *cov, uint64 part_gen, uint32 granule)
-{
-	const SiftTwoGranCov *e = sift_two_cov_find_exact(cov, part_gen, granule);
-
-	return e != NULL ? e : sift_two_cov_find_exact(cov, part_gen, UINT32_MAX);
-}
-
 typedef enum SiftTwoKeyKind
 {
 	STWO_KEY_NONE = 0,
@@ -219,21 +192,8 @@ extern int sift_agg_two_dim_deferred(const SiftAggSpec *spec, int nsources);
 extern bool sift_agg_two_filter_dims_ok(const SiftAggSpec *inner, int unused_left_dim, SiftTwoExtPlan *ext,
 										uint32 *lookup_dims_out, int *dead_left_out, int *mapped_rcol_out);
 
-static inline bool
-sift_two_multi_in_collapses_dim(const SiftTwoExtPlan *ext, uint64 outer_elem_dims)
-{
-	return ext != NULL && (ext->mapped_elem_multi_in_cols & ~outer_elem_dims) != 0;
-}
 extern bool sift_agg_two_dead_jexpr_elem(const SiftAggExt *x, int mapped_rcol, const Node *expr, int *elem_slot_out);
-extern int sift_agg_two_elem_single_eq_slot(const Node *s);
 extern void sift_two_bind_dead_lookup_plan(const SiftAggXDim *dim, PlanState *ps, const struct SiftAggScanSrc *fact,
 										  SiftTwoDeadLookup *lookup, MemoryContext cx);
-extern bool sift_two_jexpr_injective_dim_pay(const SiftAggExt *x, int jslot, uint32 lookup_dims,
-											 int *dim_out, int *pay_out);
-
-extern bool sift_two_find_per_gran_pair(const SiftAggSpec *spec, List *inputs, List *dims, int ndims,
-										const int *dim_kind, const Bitmapset *non_disjoint,
-										const Bitmapset *eligible, const SiftTwoExtPlan *plans,
-										int *a0_out, int *a1_out, int *sub_ecol_out);
 
 #endif							/* SIFT_AGG_UNNEST_CELLS_TWO_H */

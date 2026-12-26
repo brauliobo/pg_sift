@@ -95,14 +95,12 @@ typedef struct SiftAggFuseRunScope
 extern bool sift_agg_fuse_run_active(void);
 extern void sift_agg_fuse_run_enter(SiftAggFuseRunScope *scope, const EState *estate, bool bounded);
 extern void sift_agg_fuse_run_leave(const SiftAggFuseRunScope *scope);
-extern bool sift_agg_fuse_run_bounded(const EState *estate);
 
 /* The registry of the estate (made on first use, gone with the memory of the query) */
 extern SiftAggFuseReg *sift_agg_fuse_reg(EState *estate);
 
 /* The arm joins the registry of the estate and is not started */
 extern void sift_agg_fuse_arm_add(EState *estate, SiftAggFuseArm *arm);
-extern void sift_agg_fuse_dependencies(EState *estate, PlanState *root);
 /* True when arm_plan runs unconditionally and every PARAM_EXEC in its extParam is a statement-constant uncorrelated InitPlan/CTE param */
 extern bool sift_agg_fuse_const_params(EState *estate, const Plan *arm_plan);
 

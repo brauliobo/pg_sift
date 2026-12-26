@@ -207,12 +207,6 @@ typedef enum SiftAggEmptyReads
 	SAGG_EMPTY_UNKNOWN			/* a plan not known here (the planner keeps the normal plan) */
 } SiftAggEmptyReads;
 
-static inline bool
-sift_agg_probe_reads_empty(SiftAggEmptyReads reads, uint32 nnull)
-{
-	return reads == SAGG_EMPTY_ALL || (reads == SAGG_EMPTY_NULLS && nnull > 0);
-}
-
 typedef struct SiftAggExt
 {
 	int			ndims;

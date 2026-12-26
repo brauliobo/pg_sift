@@ -107,8 +107,6 @@ typedef struct SiftEpochSink
 typedef SiftRowBuf *(*SiftEpochNewRbFn)(void *ctx, const SiftPartSpec *spec);
 
 extern void sift_epoch_sink_init(SiftEpochSink *es, MemoryContext cx, uint64 slack);
-extern int	sift_epoch_sink_ensure(SiftEpochSink *es, int64 epoch_id);
-extern SiftPreaggShare *sift_epoch_sink_preagg(SiftEpochSink *es, SiftEpochSinkSlot *slot);
 /* Splits sorted/clustered src rows by epoch into es when multiple epochs exist; returns false with *single_ep set if all rows share one epoch. */
 extern bool sift_epoch_split_rb(const SiftCompactCut *cut, const SiftPartSpec *spec, SiftRowBuf *src, SiftEpochSink *es,
 								SiftEpochNewRbFn new_rb, void *rb_ctx, int64 *single_ep);

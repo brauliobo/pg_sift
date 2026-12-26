@@ -43,16 +43,6 @@ extern void sift_like_needle_borrow(SiftLikeNeedle *nd, const uint8 *folded, uin
 /* The offset of the first occurrence of the needle in hay (the empty needle is at 0), or -1 */
 extern int64 sift_like_find(const SiftLikeNeedle *nd, const uint8 *hay, size_t hlen);
 
-/* The same, with a scalar loop, for the tests and for the platforms with no vector body */
-extern int64 sift_like_find_scalar(const SiftLikeNeedle *nd, const uint8 *hay, size_t hlen);
-
-/*
- * The same in O(hlen + len) bytes compared for any bytes. The searches above compare the first and the last byte and verify the rest, which costs a verification per candidate: when the
- * verifications of the candidates that failed have compared more than SIFT_LIKE_VERIFY_BUDGET(scanned) bytes (a needle and a string that are both runs of one byte with one other in the needle),
- * they go on from the position they have reached with this one.
- */
-extern int64 sift_like_find_twoway(const SiftLikeNeedle *nd, const uint8 *hay, size_t hlen);
-
 /* Whether a string holds the needle */
 extern SiftLikeVerdict sift_like_test(const SiftLikeNeedle *nd, const uint8 *s, uint32 len);
 
@@ -85,17 +75,6 @@ extern SiftLikeShape sift_like_parse(const uint8 *pat, uint32 len, uint8 *lit, u
 
 /* Whether the string s[0 .. len - 1] matches a pattern of the shape whose literal is the needle (not case folded) */
 extern bool sift_like_shape_holds(SiftLikeShape shape, const SiftLikeNeedle *lit, const uint8 *s, uint32 len);
-
-/* The kernels of an instruction set (like_simd_x86.c, like_simd_neon.c) */
-extern int64 sift_like_find_avx2(const SiftLikeNeedle *nd, const uint8 *hay, size_t hlen);
-extern bool sift_like_has_high_avx2(const uint8 *p, size_t len);
-extern bool sift_like_fold_ascii_avx2(const uint8 *src, uint8 *dst, size_t len);
-extern int64 sift_like_find_neon(const SiftLikeNeedle *nd, const uint8 *hay, size_t hlen);
-extern bool sift_like_has_high_neon(const uint8 *p, size_t len);
-extern bool sift_like_fold_ascii_neon(const uint8 *src, uint8 *dst, size_t len);
-
-/* Whether the needle verifies at hay[pos .. pos + len) (the bytes between the first and the last): shared by the kernels */
-extern bool sift_like_verify(const SiftLikeNeedle *nd, const uint8 *at);
 
 typedef struct SiftLikeSimdOps
 {

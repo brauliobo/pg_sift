@@ -203,15 +203,6 @@ typedef struct MapStoredPartCache
 	double		row_elems;
 } MapStoredPartCache;
 
-typedef struct MapLazyStored
-{
-	Oid			oid;
-	SiftPreaggBindLayout plan_layout;
-	Bitmapset  *implied;
-	bool		opened;
-	uint64		rej_part_gen;
-} MapLazyStored;
-
 struct SiftAggMapPreagg
 {
 	UnRun	   *u;
@@ -329,179 +320,15 @@ typedef struct MapCombineSpan
 	int64		const_month;
 } MapCombineSpan;
 
-typedef bool (*MapPreaggTryFn) (SiftAggMapPreagg *m, const SiftF2GranOffer *o, const char **miss_reason, bool *miss_fixable);
-extern bool sift_agg_map_list_lookup_init(UnRun *u, const SiftAggSpec *spec, const SiftAggElemEval *eev,
-										  uint64 *dims_out, SiftTwoExtPlan *ext_out);
-extern void sift_agg_map_open_stored(SiftAggMapPreagg *m);
-extern bool sift_agg_map_bind_granule(SiftAggMapPreagg *m, const SiftF2GranOffer *o,
-									  MapPreaggTryFn try_fn, const char **miss_reason, bool *miss_fixable);
-extern bool sift_agg_map_stored_plan_preds_ok(SiftAggMapPreagg *m, const SiftF2GranOffer *o, const SiftPreaggStored *stored);
-extern bool sift_agg_map_plan_calendar_ok(SiftAggMapPreagg *m, const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd);
-extern bool sift_agg_map_preopen_budget_rejects(SiftAggMapPreagg *m, const SiftF2GranOffer *o,
-												SiftPreaggStored *stored, MapStoredPartCache *ce,
-												const SiftDerivedRecord *rec);
-extern void sift_agg_map_build_read_spec(const SiftAggMapPreagg *m, const SiftF2GranOffer *o,
-										 const SiftPreaggCubeDesc *cd, SiftPreaggReadSpec *spec);
-extern MapStoredPartCache *sift_agg_map_part_cache_at(SiftAggMapPreagg *m, SiftPreaggStored *stored, int idx);
-extern void sift_agg_map_part_cache_drop_derived(MapStoredPartCache *ce);
-extern bool sift_agg_map_read_soa_gran(SiftAggMapPreagg *m, const SiftF2GranOffer *o,
-									   const SiftPreaggCubeDesc *cd, SiftPreaggGran *gran);
-extern bool sift_agg_map_live_budget_rejects(SiftAggMapPreagg *m, const SiftF2GranOffer *o,
-											 const SiftPreaggCubeDesc *cd);
-extern double sift_agg_map_row_elems(const SiftAggMapPreagg *m);
-extern bool sift_agg_map_dense_rejects(SiftAggMapPreagg *m, const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd,
-									   bool *whole);
-extern void sift_agg_map_sort_stored(SiftAggMapPreagg *m, Relation heap, Relation base);
-extern void sift_agg_map_bind_part(SiftAggMapPreagg *m, const SiftF2GranOffer *o);
-extern bool sift_agg_map_budget_dominated(const SiftAggMapPreagg *m, const SiftPreaggStored *stored);
-extern bool sift_agg_map_budget_rec_rejects(const SiftAggMapPreagg *m, const MapStoredPartCache *ce,
-											const SiftF2GranOffer *o, const SiftDerivedRecord *rec);
-extern bool sift_agg_map_budget_dir_rejects(const MapStoredPartCache *ce, Relation rel,
-											const SiftPreaggPart *pp, int cube, uint32 slot,
-											const SiftPreaggReadSpec *rspec);
-extern void sift_agg_map_budget_note_reject(MapStoredPartCache *ce, uint64 part_nbytes, uint64 wlen, double work,
-											uint16 bound_mask, bool all_blocks, bool has_dist);
-extern void sift_agg_map_note_miss(SiftAggMapPreagg *m, const SiftF2GranOffer *o, const char *miss_reason, bool miss_fixable);
-
 /* map_preagg_dim.c */
-extern int sift_agg_map_notnull_col(const SiftAggSpec *spec);
-extern bool sift_agg_map_enum_filters_bind(const SiftAggMapPreagg *m, const SiftF2GranOffer *o,
-										   const SiftPreaggCubeDesc *cd, MapBind *pb);
-extern bool sift_agg_map_enum_where_bind(const SiftAggMapPreagg *m, const SiftF2GranOffer *o,
-										 const SiftPreaggCubeDesc *cd, MapBind *pb, int col);
-extern bool sift_agg_map_enum_group_bind(const SiftAggMapPreagg *m, const SiftF2GranOffer *o,
-										 const SiftPreaggCubeDesc *cd, MapBind *pb, int col);
-extern uint64 sift_agg_map_enum_hash_count(const SiftPreaggCubeDesc *cd,
-										   const SiftPreaggGroupHdr *grp, uint64 th, bool enum_nn);
-extern uint64 sift_agg_map_enum_count(const MapBind *pb, const SiftPreaggCubeDesc *cd,
-									  const SiftPreaggGroupHdr *grp, int j);
-extern bool sift_agg_map_bind_notnull(const SiftAggMapPreagg *m, const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd, MapBind *pb);
-extern bool sift_agg_map_cell_notnull(const MapBind *pb, const SiftPreaggCubeDesc *cd, const SiftPreaggGroupHdr *grp);
-extern bool sift_agg_map_in_zone_bounds(const SiftColPred *p, const SiftZone *z, int64 *lo_out, int64 *hi_out);
-extern const int64 *sift_agg_map_mem_exact_keys(const SiftAggMapPreagg *m, uint32 *n_out);
-extern bool sift_agg_map_i64_zone_slice(const int64 *vals, uint32 nvals, int64 zlo, int64 zhi,
-										uint32 *first_out, uint32 *count_out);
-extern void sift_agg_map_apply_exact_spans(SiftPreaggReadSpec *spec, int d, const int64 *vals, uint32 nvals,
-										   const SiftZone *z);
-extern bool sift_agg_map_dim_init(SiftAggMapPreagg *m);
-extern bool sift_agg_map_dim_bind_rcol_in(SiftAggMapPreagg *m, uint8 *src_kind, int *pay,
-										  const SiftAggCol *rc, int attr_slot, SiftAggPgIn *pin);
 extern SiftAggPgExpr *sift_agg_map_dim_open_rcol_expr(SiftAggMapPreagg *m, Expr *e, List *vars,
 													  uint8 *src_kind, int *pay, int *nin_out,
 													  bool *uses_elem0, SiftAggPgExpr ***cache_slot,
 													  int ncache, int idx, bool *owned_out);
-extern SiftAggPgExpr *sift_agg_map_dim_open_pgexpr(const SiftAggSpec *spec, Expr *e, List *vars,
-												   int nin, const SiftAggPgIn *pin,
-												   SiftAggPgExpr ***cache_slot, int ncache,
-												   int idx, bool *owned_out);
-extern bool sift_agg_map_dim_init_resid(SiftAggMapPreagg *m);
-extern void sift_agg_map_dim_part_init(const SiftAggMapPreagg *m, MapDimBind *db);
-extern bool sift_agg_map_dim_bind_cube(const SiftAggMapPreagg *m, const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd,
-									   MapDimBind *db, uint32 *bound_mask, int *score_io);
-extern bool sift_agg_map_dim_gran_ok(SiftAggMapPreagg *m, const SiftF2GranOffer *o, bool *pruned);
-extern bool sift_agg_map_dim_verify_shift(SiftAggMapPreagg *m, const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd,
-										 const SiftPreaggGran *gran, uint32 nmatch,
-										 bool (*cell_ok) (const SiftAggMapPreagg *, const SiftF2GranOffer *, const SiftPreaggCubeDesc *, const SiftPreaggGroupHdr *));
-extern uint32 sift_agg_map_dim_ldim_first(const SiftAggMapPreagg *m, const SiftPreaggGroupHdr *grp);
-extern uint32 sift_agg_map_dim_ldim_next(const SiftAggMapPreagg *m, uint32 dr);
-extern void sift_agg_map_dim_cell(SiftAggMapPreagg *m, const SiftPreaggGroupHdr *grp, uint32 n);
-extern void sift_agg_map_dim_emit_prep(SiftAggMapPreagg *m, uint32 n);
-extern void sift_agg_map_dim_eval_resid(SiftAggMapPreagg *m, SiftBatchSel *bs);
-extern void sift_agg_map_dim_eval_jexpr(SiftAggMapPreagg *m, const SiftBatchSel *bs, uint32 n);
-extern void sift_agg_map_dim_build_keys(SiftAggMapPreagg *m, uint32 n);
-extern void sift_agg_map_dim_batch_reset(SiftAggMapPreagg *m);
-extern bool sift_agg_map_cell_month_matches(SiftAggMapPreagg *m, const SiftPreaggCubeDesc *cd,
-											const SiftPreaggGroupHdr *grp, uint32 *cmatch);
-
-typedef struct MapKmapOps
-{
-	bool		(*cell_passes) (const SiftAggMapPreagg *m, const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd, const SiftPreaggGroupHdr *grp);
-	void		(*cell_dims) (SiftAggMapPreagg *m, const SiftPreaggGroupHdr *grp, uint32 n);
-	void		(*prep_batch) (SiftAggMapPreagg *m, uint32 n, bool eval_derives);
-	void		(*batch_reset) (SiftAggMapPreagg *m);
-} MapKmapOps;
 
 typedef uint32 (*MapFoldCellFn) (SiftAggMapPreagg *m, const SiftPreaggCubeDesc *cd, const SiftPreaggGroupHdr *grp,
 								 uint32 cmatch, uint32 n);
 
-/* map_preagg_kmap.c */
-extern bool sift_agg_map_bind_payload(SiftAggMapPreagg *m, const SiftF2GranOffer *o, SiftPreaggStored *stored, int stored_idx,
-									  const SiftDerivedRecord *record, bool *incompat);
-extern void sift_agg_map_materialize_lazy_stored(SiftAggMapPreagg *m, const SiftF2GranOffer *o);
-extern bool sift_agg_map_try_bound(SiftAggMapPreagg *m, const SiftF2GranOffer *o, const char **miss_reason, bool *miss_fixable);
-extern bool sift_agg_map_prepare_bound(SiftAggMapPreagg *m, const SiftF2GranOffer *o, MapCombineSpan *sp, const char **miss_reason, bool *miss_fixable);
-extern void sift_agg_map_apply_bound(SiftAggMapPreagg *m, const SiftF2GranOffer *o, MapCombineSpan *sp);
-extern void sift_agg_map_release_bound(SiftAggMapPreagg *m, MapCombineSpan *sp);
-extern bool sift_agg_on_const_true(List *on);
-extern bool sift_agg_map_dim_kdim_ok(const UnRun *u, int d, int *kdim_out);
-extern void sift_agg_map_dim_close(SiftAggMapPreagg *m);
-extern bool sift_agg_map_ldim_distinct_ok(const SiftAggMapPreagg *m);
-extern bool sift_agg_kmap_dim_keys_unique(const SiftStarDim *dim);
-extern bool sift_agg_map_dim_kmap_keys_ok(const SiftAggMapPreagg *m);
-extern uint32 sift_agg_map_dim_kdim_first(const SiftAggMapPreagg *m, const SiftPreaggGroupHdr *grp);
-extern uint32 sift_agg_map_dim_kdim_next(const SiftAggMapPreagg *m, uint32 dr);
-extern uint32 sift_agg_map_kmap_fold_cell(SiftAggMapPreagg *m, const SiftPreaggCubeDesc *cd, const SiftPreaggGroupHdr *grp,
-										  uint32 cmatch, uint32 n, MapFoldCellFn fn);
-extern bool sift_agg_map_dim_kmap_gran_injective(SiftAggMapPreagg *m, const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd,
-												 const SiftPreaggGran *gran, uint32 nmatch, const MapKmapOps *ops);
-
-/* Element slot of a SAGG_SRC_ELEM or mapped SIFT_AGG_JOINED_DIM argument, -1: none */
-static inline int
-sift_agg_list_lookup_elem_slot(const SiftTwoExtPlan *ext, const SiftAggCol *arg)
-{
-	if (arg->derive != 0)
-		return -1;
-	if (arg->src == SAGG_SRC_ELEM)
-		return arg->slot;
-	if (ext != NULL && arg->src == SAGG_SRC_DIM && arg->dim == SIFT_AGG_JOINED_DIM &&
-		arg->slot >= 0 && arg->slot < ext->njexpr && ext->jexpr_elem_slot != NULL)
-		return ext->jexpr_elem_slot[arg->slot];
-	return -1;
-}
-
-extern bool sift_agg_map_dist_gran_ok(SiftAggMapPreagg *m, const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd,
-									  const SiftPreaggGran *gran, const uint32 *cells, uint32 ncells);
-extern bool sift_agg_map_cell_passes(const SiftAggMapPreagg *m, const SiftF2GranOffer *o,
-									 const SiftPreaggCubeDesc *cd, const SiftPreaggGroupHdr *grp);
-extern bool sift_agg_map_build_cell_plan(SiftAggMapPreagg *m, const SiftF2GranOffer *o,
-										 const SiftPreaggCubeDesc *cd, const SiftPreaggGran *gran, MapCellPlan *plan);
-extern void sift_agg_map_fold_dist_cells(SiftAggMapPreagg *m, const SiftF2GranOffer *o,
-										 const SiftPreaggCubeDesc *cd, const SiftPreaggGran *gran, const MapCellPlan *plan);
-extern void sift_agg_map_fold_cells(SiftAggMapPreagg *m, const SiftPreaggCubeDesc *cd,
-									const SiftPreaggGran *gran, const MapCellPlan *plan);
-extern const MapKmapOps sift_agg_map_kmap_ops;
-
-/* True when leaf is covered by the cube's bucketed measure (partitions NULL vs non-NULL). */
-static inline bool
-sift_preagg_bin_covers_leaf(const SiftPreaggCubeDesc *cd, int leaf)
-{
-	return cd->bin_meas > 0 && cd->meas_leaf[cd->bin_meas - 1] == leaf;
-}
-
-static inline bool
-map_bind_dist_notnull(const SiftAggMapPreagg *m, const SiftF2GranOffer *o,
-					  const SiftPreaggCubeDesc *cd, const SiftAggXElem *e,
-					  int fclause, uint8 dist_mode, int *nn_meas_out)
-{
-	const int	nn_slot = sift_agg_dist_notnull_elem(m->spec, fclause);
-
-	if (nn_slot < 0)
-		return true;
-	const int	nn_leaf = sift_f2_offer_leaf(o, e->col_leaf[nn_slot]);
-
-	if (sift_preagg_bin_covers_leaf(cd, nn_leaf))
-		return true;
-	const int	mi = sift_agg_preagg_find_meas(cd, nn_leaf);
-
-	if (dist_mode != DIST_SRC_DIM || mi < 0)
-		return false;
-	*nn_meas_out = mi;
-	return true;
-}
-
 extern bool sift_agg_map_month_start_of_cell(const SiftAggMapPreagg *m, const SiftPreaggCubeDesc *cd, const SiftPreaggGroupHdr *grp, int32 *d0_out, bool *ok_out);
-extern void sift_agg_map_cd_filter(const SiftAggMapPreagg *m, const SiftF2GranOffer *o,
-								   const SiftPreaggStored *stored, const SiftPreaggCubeDesc *cd,
-								   const MapBind *pb, uint64 *att_bloom_out, const Bitmapset **inputs_out);
 
 #endif							/* SIFT_COL_F2_AGG_MAP_PREAGG_INT_H */

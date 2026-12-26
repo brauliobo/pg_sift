@@ -130,22 +130,15 @@ typedef struct SiftPartTailView
 	uint32				cd_mask;
 } SiftPartTailView;
 
-extern void sift_part_tail_apply(Page page, const SiftXlPartTailSet *rec);
-extern void sift_part_tail_write_xlog(Relation rel, Buffer buf, const SiftXlPartTailSet *rec);
-
 extern const char *sift_part_tail_page_check(Relation rel, const char *page, BlockNumber blk, uint32 part_id, uint64 snap_manifest_ver);
 extern void sift_part_tail_decode_page(const char *page, BlockNumber blk, SiftPartTailView *out);
 
 extern void sift_part_tail_read(Relation rel, const struct SiftPartitionEntry *entry, SiftPartTailView *out);
 extern bool sift_part_tail_read_ver(Relation rel, const struct SiftPartitionEntry *entry, uint64 snap_manifest_ver, SiftPartTailView *out);
 struct SiftStructRead;
-extern bool sift_part_tail_read_chain_at(const struct SiftStructRead *read, struct SiftPartitionEntry *entry, uint64 snap_manifest_ver, uint64 part_gen, SiftPartTailView *out);
-extern bool sift_part_tail_read_current(const struct SiftStructRead *read, const struct SiftPartitionEntry *entry, SiftPartTailView *out);
-extern bool sift_part_tail_read_chain(Relation rel, const struct SiftPartitionEntry *entry, uint64 snap_manifest_ver, uint64 part_gen, SiftPartTailView *out);
 
 /* Hydrates PartTail views paired with *plan_p, refreshing *plan_p if any partition's manifest_gen or tail_blk moved. */
 typedef bool (*SiftPlanPartMatch) (const struct SiftPartitionEntry *entry, void *arg);
-extern SiftPartTailView *sift_plan_hydrate_tails_matching(Relation rel, const struct SiftPlanSnapshot **plan_p, MemoryContext mcxt, SiftPlanPartMatch match, void *arg);
 extern SiftPartTailView *sift_plan_hydrate_tails(Relation rel, const struct SiftPlanSnapshot **plan_p, MemoryContext mcxt);
 extern const struct SiftPlanSnapshot *sift_plan_hydrated_get_matching(Relation rel, MemoryContext mcxt, SiftPlanPartMatch match, void *arg);
 extern void sift_plan_ensure_inputs(Relation rel, const struct SiftPlanSnapshot **plan_p, MemoryContext mcxt, uint64 inputs);
@@ -155,11 +148,6 @@ extern void sift_f2_note_plan_tail_hydration(const SiftPartTailView *tv);
 #endif
 
 /* Updates PartTail in place under the partition lock when safe (tail exists, no parts/extents change, tail stays non-empty); else calls sift_manifest_commit. */
-extern void sift_part_tail_commit_heads(Relation rel, const struct SiftPartitionEntry *entry, const SiftPartTailView *tv, const struct SiftManifestEdit *edit);
-extern SiftL0Bounds sift_l0_bounds_widen(bool has_existing, const SiftL0Bounds *cur, const SiftL0Bounds *add);
-extern bool sift_l0_bounds_contains(const SiftL0Bounds *cur, const SiftL0Bounds *add);
 extern void sift_part_tail_widen_l0_bounds(Relation rel, const struct SiftPartitionEntry *entry, SiftPartTailView *tv, const SiftL0Bounds *add);
-
-extern void sift_f2_cddir_handle_error(Relation rel, const SiftColDeltaAnchor *cd, uint32 part_id, uint64 snap_ver, BlockNumber *dir_blks, const char *why);
 
 #endif							/* SIFT_CORE_F2_MANIFEST_TAIL_H */

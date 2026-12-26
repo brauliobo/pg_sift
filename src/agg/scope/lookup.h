@@ -67,16 +67,4 @@ struct SiftScopeOps;
 struct SiftScopeSemi;
 struct ScopePlan;
 
-extern bool sift_agg_scope_try_deferred_lookup(const struct SiftScopeOps *scope, PlannerInfo *root,
-											   RelOptInfo *input_rel, RelOptInfo *out, GroupPathExtraData *extra,
-											   const struct SiftScopeSemi *semi);
-extern bool sift_agg_scope_compile_lookup_group(struct ScopePlan *p, Node *g, int *slot_out);
-extern int	sift_agg_scope_lookup_out_col(const struct ScopePlan *p, const Node *n);
-extern bool sift_agg_scope_add_lookup_out_exprs(struct ScopePlan *p, RelOptInfo *out, GroupPathExtraData *extra);
-extern bool sift_agg_scope_compile_lookups(struct ScopePlan *p);
-extern bool sift_agg_scope_finalize_lookups(struct ScopePlan *p);
-extern List *sift_agg_scope_lookup_paths(struct ScopePlan *p);
-extern Cost sift_agg_scope_lookup_cost(const struct ScopePlan *p, double out_rows);
-extern bool sift_agg_scope_lookup_group_rows(const struct ScopePlan *p, Node *expr, double *dim);
-
 #endif							/* SIFT_AGG_SCOPE_LOOKUP_H */

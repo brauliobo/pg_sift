@@ -104,7 +104,6 @@ typedef struct F2RsPackSwapMatchC
 
 extern int32_t sift_f2rs_filter_pack_cands(const uint32_t *from_blks, const uint16_t *lens, int32_t n,
 										  uint32_t page_payload, int32_t *keep_out);
-extern int32_t sift_f2rs_count_source_pages(const uint32_t *from_blks, int32_t n);
 extern int32_t sift_f2rs_group_pack_slots(const uint64_t *part_ids, int32_t n, F2RsPackGroupC *groups_out);
 extern void sift_f2rs_summarize_pack_bins(const uint16_t *lens, const int32_t *assigned, int32_t n,
 										 int32_t nbins, uint32_t *used_out, int32_t *counts_out);
@@ -186,14 +185,6 @@ typedef struct F2RsAuxSchemaOutC
 	uint64_t	ids_off;
 } F2RsAuxSchemaOutC;
 
-extern bool sift_f2rs_aux_checked(uint16_t tag);
-extern const char *sift_f2rs_aux_check_absent(const F2RsAuxPartC *p, uint16_t tag);
-extern const char *sift_f2rs_aux_check_builtin(const F2RsAuxPartC *p, uint16_t tag,
-											  const uint8_t *sec, uint64_t len,
-											  const F2RsAuxHooksC *hooks);
-extern const char *sift_f2rs_aux_schema(uint16_t ncols, const uint8_t *sec, uint64_t len,
-									   F2RsAuxSchemaOutC *out);
-
 extern uint8_t sift_f2rs_chunk_val_class(uint16_t enc);
 extern uint8_t sift_f2rs_check_fsst(int32_t nnonnull, int32_t checkpoint_rows,
 								   const uint32_t *checkpoints, const uint32_t *offs,
@@ -210,62 +201,7 @@ extern bool sift_f2rs_check_f8_zone(uint32_t z_flags, double z_fmin, double z_fm
 extern uint8_t sift_f2rs_check_zone_meta(uint32_t z_nnull, uint32_t z_flags, uint16_t enc,
 										uint32_t nrows, uint32_t nnonnull);
 
-/* ---- journal_identity.c ---- */
-
-extern uint32_t sift_f2rs_peek_meta_jrnl_blk(const uint8_t *page, uint32_t nblocks);
-extern int16_t sift_f2rs_peek_jrnl_bound_att(const uint8_t *page);
-extern int16_t sift_f2rs_jid_select_named(int16_t bound_att, int16_t explicit_att, int16_t referenced_key);
-extern bool sift_f2rs_jid_named_conflicts(int16_t named, int16_t explicit_att, int16_t referenced_key);
-extern int32_t sift_f2rs_jid_resolve_sole_unique(const int16_t *atts, const uint32_t *oids, int32_t n,
-												 int16_t *att_out, uint32_t *oid_out);
-
 /* ---- cost.c ---- */
-
-typedef struct F2RsAmCostParamsC
-{
-	double		seq_page_cost;
-	double		random_page_cost;
-	double		shared_buffers;
-	double		cpu_operator_cost;
-	double		cpu_index_tuple_cost;
-	double		block_size;
-	double		rows;
-	double		total_bytes;
-	double		total_granules;
-	double		parts_surv;
-	double		total_units;
-	double		nparts;
-	double		f_time;
-	double		f_mark;
-	double		sel;
-	double		lead_sel;
-	double		filt_ops;
-	double		in_lists_cost;
-	double		loop_count;
-	double		io_reuse;
-	int32_t		n_filt;
-	int32_t		n_rest;
-	int32_t		index_ncols;
-	bool		index_only;
-	bool		has_pathkeys;
-	uint8_t		pad[2];
-} F2RsAmCostParamsC;
-
-typedef struct F2RsAmCostOutC
-{
-	double		startup;
-	double		total;
-	double		bytes_read;
-	double		f_prune;
-} F2RsAmCostOutC;
-
-typedef struct F2RsPointCostPlanC
-{
-	double		read;
-	double		directory;
-	double		touched;
-	double		out_pages;
-} F2RsPointCostPlanC;
 
 typedef struct F2RsNativeOrderColC
 {
@@ -281,109 +217,5 @@ typedef struct F2RsNativeOrderColC
 	bool		path_empty;
 	uint8_t		pad[3];
 } F2RsNativeOrderColC;
-
-extern double sift_f2rs_const_in_runs(int64_t *vals, int32_t nv, int64_t min_i64, int64_t max_i64,
-									  double parts_surv, double total_granules);
-extern double sift_f2rs_scattered_in_mark_bound(double f_mark, double max_runs,
-												double parts_surv, double total_granules);
-extern double sift_f2rs_estimate_parts_surv(double rows, double f_time, uint64_t nparts,
-											uint64_t uncompacted, uint64_t tails, bool has_epoch,
-											double *total_units_out);
-extern void sift_f2rs_compute_am_cost(const F2RsAmCostParamsC *params, F2RsAmCostOutC *out);
-extern void sift_f2rs_point_cost_plan(double tuples, double sel, int32_t lookups, double share,
-									  double pages, F2RsPointCostPlanC *out);
-extern void sift_f2rs_point_cost_finish(const F2RsPointCostPlanC *plan, double io_reuse,
-										double random_page_cost, double cpu_operator_cost,
-										double *startup_out, double *total_out);
-extern bool sift_f2rs_is_integer_leaf(uint8_t col_type, bool path_empty, uint8_t lane,
-									  uint8_t kind, uint16_t flags);
-extern bool sift_f2rs_native_order_cols_match(const F2RsNativeOrderColC *cols, int32_t n);
-
-/* ---- tail_collect.c ---- */
-
-typedef struct F2RsHolderAdmitC
-{
-	bool		admitted;
-	bool		incomplete;
-	uint8_t		pad[6];
-	uint64_t	next_blocks;
-} F2RsHolderAdmitC;
-
-extern uint32_t sift_f2rs_tail_movable_meta_hi(uint32_t slab_lo, uint32_t high_water,
-											   uint32_t header_blk, const uint32_t *extlist_pages, int32_t n);
-extern void sift_f2rs_tail_admit_holder(int32_t n_holders, int32_t limit, uint64_t cur_blocks,
-										uint64_t nextlist_pages, uint64_t extra, F2RsHolderAdmitC *out);
-extern uint8_t sift_f2rs_tail_rehome_list_action(uint32_t highest, uint32_t tail_blk,
-												 uint32_t path_hi, uint32_t lo, bool packed_swap);
-
-/* ---- locate.c / check.c / write.c ---- */
-
-typedef struct F2RsProbeSlotRunC
-{
-	uint16_t	part_slot;
-	uint16_t	pad;
-	uint32_t	start;
-	uint32_t	count;
-} F2RsProbeSlotRunC;
-
-typedef struct F2RsGranuleScanRunC
-{
-	uint32_t	g0;
-	uint32_t	count;
-} F2RsGranuleScanRunC;
-
-extern uint64_t sift_f2rs_pack_order_key(int32_t partition, int32_t part, uint32_t gid);
-extern void *sift_f2rs_part_key_check_new(const uint8_t *part_lo, const uint8_t *part_hi,
-										  const uint8_t *partition_lo, const uint8_t *partition_hi);
-extern void sift_f2rs_part_key_check_free(void *h);
-extern int32_t sift_f2rs_part_key_check_granule(void *h, int32_t nsort, int32_t nint,
-												const uint8_t *sort_flags, bool sort_without_tid,
-												const int64_t *const *col_vals, const bool *const *col_nulls,
-												const uint64_t *tids, int32_t nrows, int32_t *bad_row_out);
-extern bool sift_f2rs_part_key_check_bounds_ok(const void *h);
-extern void *sift_f2rs_heap_tid_new(int64_t cap, int32_t recheck_cap);
-extern void sift_f2rs_heap_tid_free(void *h);
-extern void sift_f2rs_heap_tid_mark_live(void *h, const uint64_t *tids, const uint64_t *live_bits, int32_t n);
-extern void sift_f2rs_heap_tid_finish_index(void *h);
-extern uint8_t sift_f2rs_heap_tid_check(void *h, uint64_t tid);
-extern void sift_f2rs_heap_tid_sort_recheck(void *h, const uint64_t **ptr_out, int32_t *n_out);
-extern void sift_f2rs_heap_tid_clear_recheck(void *h);
-extern int32_t sift_f2rs_plan_granule_runs(const bool *skip, uint32_t ng, uint32_t batch_granules,
-										   F2RsGranuleScanRunC *runs_out, uint32_t *skipped_out);
-extern bool sift_f2rs_cic_should_defer_slabs(uint64_t slab_rows, uint64_t overlay_rows);
-extern bool sift_f2rs_should_probe_part(bool has_probe, bool probe_all, uint8_t level,
-										uint16_t flags, uint16_t built_flag, uint8_t max_part_level);
-
-/* ---- rel.c / view.c ---- */
-
-typedef struct F2RsTimeLeafMetaC
-{
-	int16_t		parent;
-	uint16_t	flags;
-	uint8_t		store;
-	uint8_t		lanes;
-	uint8_t		lane;
-	uint8_t		kind;
-	uint8_t		col_type;
-	bool		path_empty;
-	uint8_t		pad[2];
-} F2RsTimeLeafMetaC;
-
-extern int32_t sift_f2rs_def_kind(uint8_t store);
-extern uint8_t sift_f2rs_def_hint(uint8_t store, uint8_t col_type, uint8_t lanes,
-								  uint16_t flags, bool has_kinds, bool is_present);
-extern bool sift_f2rs_def_top_key(int16_t parent, uint8_t lane, uint16_t flags,
-								  const char *name, const char *path, int32_t *off_out, int32_t *len_out);
-extern bool sift_f2rs_def_map_key(int16_t parent, const char *path);
-extern void sift_f2rs_select_time_leaves(const uint16_t *key_cols, int32_t nkey,
-										 const F2RsTimeLeafMetaC *metas, int32_t ncols,
-										 uint16_t *time_cols_out, int64_t *time_unit_out);
-extern uint8_t sift_f2rs_cell_tag(bool isnull, bool overflow, uint8_t tag);
-extern void sift_f2rs_expand_keyp_mask(int32_t state, const uint64_t *mask, uint16_t cnt, bool *dst);
-extern void sift_f2rs_scatter_i64(const uint16_t *rows, const int64_t *vals, int32_t n, int64_t *dst, int32_t dst_len);
-extern void sift_f2rs_scatter_f64(const uint16_t *rows, const double *vals, int32_t n, double *dst, int32_t dst_len);
-extern void sift_f2rs_scatter_u32(const uint16_t *rows, const uint32_t *vals, int32_t n, uint32_t *dst, int32_t dst_len);
-extern void sift_f2rs_scatter_bool(const uint16_t *rows, const bool *vals, int32_t n, bool *dst, int32_t dst_len);
-extern int32_t sift_f2rs_collect_exc_rows(const bool *isnull, const uint8_t *tags, int32_t n, uint32_t *rows_out);
 
 #endif

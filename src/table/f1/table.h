@@ -20,13 +20,6 @@
 #include "table/dispatch.h"
 #include "table/wal.h"
 
-/* A merge or a defrag replaced the rows the statement was reading: it fails with a serialization failure and is retried (the arguments are errmsg's) */
-#define SIFT_TBL_RETRY(...) \
-	ereport(ERROR, \
-			(errcode(ERRCODE_T_R_SERIALIZATION_FAILURE), \
-			 errmsg(__VA_ARGS__), \
-			 errhint("A concurrent merge or defrag replaced the rows it reads: retry the statement.")))
-
 #define SIFT_TBL_META_FLAG		0x00020000	/* SiftMetaPageData.flags: this relation is a sift_table */
 #define SIFT_TBL_WBUF_MAGIC	0x444C5441	/* "DLTA" */
 #define SIFT_TBL_MAX_OFF		MaxHeapTuplesPerPage
@@ -48,8 +41,6 @@ typedef struct SiftTblWbufHdr
 	BlockNumber page[SIFT_TBL_MAX_WBUF_PAGES];
 } SiftTblWbufHdr;
 
-#define TBL_WBUF_HDR(page) \
-	((SiftTblWbufHdr *) (SiftPageGetData(page) + MAXALIGN(sizeof(SiftWbufHeaderData))))
 #define TBL_WBUF_HDR_USED	(MAXALIGN(sizeof(SiftWbufHeaderData)) + sizeof(SiftTblWbufHdr))
 
 /*
@@ -155,10 +146,7 @@ extern void sift_tbl_rel_invalidate(Relation rel);
 /* Re-reads the directory unless its version is the cached one (_full: always); write buffer page tables are extended lazily by sift_tbl_wbuf_page */
 extern void sift_tbl_refresh(Relation rel, SiftTblRel *st);
 extern void sift_tbl_refresh_full(Relation rel, SiftTblRel *st);
-extern SiftTblSeg *sift_tbl_wbuf_copy(const SiftTblSeg *wbuf, int n, MemoryContext cxt);
-extern bool sift_tbl_maint_lock(Relation rel, SiftTblRel *st, bool wait, TransactionId oldest);
 /* Lays the relation out when it is empty (idempotent, any backend); a writer calls it before its first access */
-extern void sift_tbl_ensure_init(Relation rel);
 extern uint64 sift_tbl_nvblocks(Relation rel);
 
 /* A row version found in storage */
@@ -222,13 +210,9 @@ extern const SiftTblRec *sift_tbl_page_rec(Page page, uint64 gen, uint32 off);
 /* The bytes of an overflow row that a continuation page of write buffer gen holds; a page that is none, or holds no bytes, is corruption */
 extern uint32 sift_tbl_ovf_piece(Page page, uint64 gen);
 /* The row of a record as a HeapTuple (an overflow row is read from its pages); t_self/t_tableOid are the caller's */
-extern HeapTuple sift_tbl_rec_tuple(Relation rel, const SiftTblRec *rec, uint64 gen, uint64 key);
 extern BlockNumber sift_tbl_wbuf_page(Relation rel, SiftTblSeg *seg, uint32 idx);
 extern void sift_tbl_seg_load(Relation rel, SiftTblSeg *seg);
 extern bool sift_tbl_load_vblock_in(Relation rel, SiftTblSeg *segs, int nsegs, BlockNumber vblock, Page copy, uint64 *gen, bool *held);
-/* The version header of a write buffer record at tid; sift_tbl_rowver_tuple then materializes its row (t_self, t_tableOid set) */
-extern void sift_tbl_rowver(SiftTblRowVer *rv, ItemPointer tid, const SiftTblRec *rec);
-extern void sift_tbl_rowver_tuple(Relation rel, SiftTblRowVer *rv, const SiftTblRec *rec, uint64 gen, ItemPointer tid);
 /* Clears the bits of offmask (bit i: offset i + 1, SIFT_OFFMASK_WORDS words of 64) whose row is not visible to snapshot; returns the bits left */
 /* The log of the table's HOT chains as this backend has read it, NULL when it holds none */
 extern const SiftTombLog *sift_tbl_chains(Relation rel);
@@ -236,25 +220,7 @@ extern int	sift_tbl_filter_page(IndexFetchTableData *fetch, Snapshot snapshot, B
 extern void sift_tbl_f1_check(struct SiftCheck *ck, Relation rel);
 /* The same for a reader that has its own copy of the directory: vers are the unfrozen groups of that copy */
 extern int	sift_tbl_filter_page_vers(Relation rel, const SiftTblScanState *ss, BlockNumber vblock, uint64 *offmask, bool chain);
-extern void sift_tbl_store(TupleTableSlot *slot, HeapTuple tup);
-extern bool sift_tbl_fetch_row(Relation rel, SiftTblRel *st, ItemPointer tid, SiftTblRowVer *rv);
-/* As sift_tbl_fetch_row, but a row of a column group comes without its tuple (rv->tuple NULL) and costs no decoding: for callers that
- * need the version, not the values; sift_tbl_fetch_tuple completes it */
-extern bool sift_tbl_fetch_lazy(Relation rel, SiftTblRel *st, ItemPointer tid, SiftTblRowVer *rv);
-static inline void
-sift_tbl_free_row(SiftTblRowVer *rv)
-{
-	if (rv->tuple)
-		heap_freetuple(rv->tuple);
-}
-extern void sift_tbl_fetch_tuple(Relation rel, SiftTblRel *st, ItemPointer tid, SiftTblRowVer *rv);
 
-/* Stops the open write buffer segment taking rows if it has at least minpages pages (a fresh one takes over): it can then be promoted */
-extern void sift_tbl_close_wbuf(Relation rel, SiftTblRel *st, uint32 minpages);
-
-/* Appends a row (a MinimalTuple) to the open write buffer segment; sets *tid. spec_token != 0: speculative insertion */
-extern void sift_tbl_append(Relation rel, SiftTblRel *st, MinimalTuple mtup, TransactionId xmin, CommandId cmin,
-							uint32 spec_token, ItemPointer tid, SiftTomb *update);
 /* Sets flag bits of the record of tid (killed speculative insertion) */
 extern void sift_tbl_rec_flag(Relation rel, SiftTblRel *st, ItemPointer tid, uint16 set, uint16 clear);
 /* A write buffer page, exclusively locked, for VACUUM: the caller edits records through a GenericXLog copy */
@@ -304,12 +270,10 @@ extern void sift_tbl_scan_rescan(TableScanDesc scan, struct ScanKeyData *key, bo
 								 bool allow_sync, bool allow_pagemode);
 extern bool sift_tbl_scan_getnextslot(TableScanDesc scan, ScanDirection direction, TupleTableSlot *slot);
 /* The next stored row version of a scan, visible to its snapshot or not (VACUUM FULL): rv->tuple is palloc'd, rv->xmin unset for a row of a column group */
-extern bool sift_tbl_scan_next_stored(TableScanDesc scan, SiftTblRowVer *rv);
 extern void sift_tbl_scan_set_tidrange(TableScanDesc scan, ItemPointer mintid, ItemPointer maxtid);
 extern Size sift_tbl_parallelscan_estimate(Relation rel);
 extern Size sift_tbl_parallelscan_initialize(Relation rel, ParallelTableScanDesc pscan);
 extern void sift_tbl_parallelscan_reinitialize(Relation rel, ParallelTableScanDesc pscan);
-extern IndexFetchTableData *sift_tbl_index_fetch_begin(Relation rel SIFT_TAM_FLAGS_PARAM);
 extern void sift_tbl_index_fetch_reset(IndexFetchTableData *data);
 extern void sift_tbl_index_fetch_end(IndexFetchTableData *data);
 extern bool sift_tbl_index_fetch_tuple(IndexFetchTableData *scan, ItemPointer tid, Snapshot snapshot,
@@ -324,18 +288,12 @@ extern bool sift_tbl_scan_bitmap_next_tuple(TableScanDesc scan, TupleTableSlot *
 											uint64 *lossy_pages, uint64 *exact_pages);
 #endif
 extern bool sift_tbl_scan_analyze_next_block(TableScanDesc scan, ReadStream *stream);
-extern bool sift_tbl_scan_analyze_next_tuple(TableScanDesc scan, SIFT_TAM_ANALYZE_XMIN double *liverows,
-											 double *deadrows, TupleTableSlot *slot);
 extern double sift_tbl_index_build_range_scan(Relation table_rel, Relation index_rel, struct IndexInfo *index_info,
 											  bool allow_sync, bool anyvisible, bool progress, BlockNumber start_blockno,
 											  BlockNumber numblocks, IndexBuildCallback callback, void *callback_state,
 											  TableScanDesc scan);
 extern void sift_tbl_index_validate_scan(Relation table_rel, Relation index_rel, struct IndexInfo *index_info,
 										 Snapshot snapshot, struct ValidateIndexState *state);
-extern void sift_tbl_relation_copy_for_cluster(Relation OldTable, Relation NewTable, Relation OldIndex, bool use_sort,
-											   TransactionId OldestXmin, SIFT_TAM_CLUSTER_SNAPSHOT TransactionId *xid_cutoff,
-											   MultiXactId *multi_cutoff, double *num_tuples, double *tups_vacuumed,
-											   double *tups_recently_dead);
 extern void sift_tbl_relation_vacuum(Relation rel, SIFT_TAM_VACUUM_PARAMS, BufferAccessStrategy bstrategy);
 extern bool sift_tbl_scan_sample_next_block(TableScanDesc scan, struct SampleScanState *scanstate);
 extern bool sift_tbl_scan_sample_next_tuple(TableScanDesc scan, struct SampleScanState *scanstate,
@@ -345,14 +303,7 @@ typedef struct SiftTblLayout SiftTblLayout;
 typedef struct SiftTblGroupScan SiftTblGroupScan;
 
 /* ERROR when the table has more columns than a column segment holds (called at CREATE TABLE) */
-extern void sift_tbl_layout_check(Relation rel);
 extern void sift_tbl_f1_paths_check(Relation rel, AttrNumber attno, const char *spec);
-/* Builds (once) the column layout of the table: errors when it is not representable, as ALTER TABLE ADD COLUMN can make it */
-extern void sift_tbl_layout_ready(Relation rel, SiftTblRel *st);
-/* The layout of the new table of a rewrite: the columns of `rel` with the paths declared for the table it replaces */
-extern void sift_tbl_layout_adopt(Relation rel, SiftTblRel *st, Relation from);
-/* Is xid's transaction over and aborted */
-extern bool sift_tbl_xid_aborted(TransactionId xid);
 /* No snapshot sees xid as running (a frozen xid, that of a chain's root the log keeps, always) */
 extern bool sift_tbl_xid_removable(Relation rel, TransactionId xid);
 
@@ -364,43 +315,12 @@ extern bool sift_tbl_xid_removable(Relation rel, TransactionId xid);
 extern void sift_tbl_slot_init(void);
 extern const TupleTableSlotOps *sift_tbl_slot_ops(void);
 extern const size_t *sift_f1_pg_off(void);
-extern void sift_tbl_slot_store_group(TupleTableSlot *slot, Relation rel, ItemPointer tid, SiftTblGroupScan *g, uint32 token, uint32 pos);
-extern void sift_tbl_slot_store_tuple(TupleTableSlot *slot, HeapTuple tup);
-/* Stores the live row tid of a column group lazily; false when no group holds it */
-extern bool sift_tbl_slot_locate(TupleTableSlot *slot, Relation rel, SiftTblRel *st, ItemPointer tid);
-static inline bool
-sift_tbl_slot_is_lazy(TupleTableSlot *slot)
-{
-	return slot->tts_ops == sift_tbl_slot_ops();
-}
 
-/* Does a column group hold the row of tid (live)? On true *rv is filled, rv->tuple palloc'd. */
-extern bool sift_tbl_group_fetch(Relation rel, SiftTblRel *st, ItemPointer tid, SiftTblRowVer *rv, bool lazy);
-/* The end of a transaction: the fetch scans dropped while a slot held a row of them are freed, and those kept for the next one hold no more than sift_cache_scan_bytes() */
-extern void sift_tbl_fetch_trim(SiftTblRel *st);
-
-/*
- * The rows of the column groups of a directory copy, a unit at a time (the directory copy must stay protected by a snapshot of the caller).
- * next: the next live row of the groups in the range of superblocks, rv->key and its xmin and cmin (xmin 0: frozen) only; the units that an
- * MVCC snapshot sees no row of are skipped; plain: no tombstone and no unfrozen row can concern the rows of its unit (every snapshot sees
- * them); tuple: the row as a HeapTuple (t_self set), palloc'd.
- */
-extern void sift_tbl_gscan_want(SiftTblGroupScan *g, Bitmapset *want);
-extern bool sift_tbl_gscan_fill(SiftTblGroupScan *g, uint32 token, uint32 pos, int from, int to, Datum *values, bool *isnull);
-extern uint32 sift_tbl_gscan_cursor(const SiftTblGroupScan *g, ItemPointer tid, uint32 *pos);
-extern void sift_tbl_gscan_ref(SiftTblGroupScan *g);
-extern void sift_tbl_gscan_unref(SiftTblGroupScan *g);
 /* Makes the unit of the live row tid the current one of the table's fetch scan: *token and *pos are what sift_tbl_slot_store_group takes */
-extern bool sift_tbl_group_locate(Relation rel, SiftTblRel *st, ItemPointer tid, SiftTblGroupScan **g, uint32 *token, uint32 *pos);
-extern SiftTblGroupScan *sift_tbl_gscan_begin(Relation rel, TupleDesc desc, SiftTblRel *st, const SiftDirSnapshot *dir, Snapshot snapshot, uint32 fetch_sb);
-extern void sift_tbl_gscan_end(SiftTblGroupScan *g);
-extern void sift_tbl_gscan_range(SiftTblGroupScan *g, uint32 sb_lo, uint32 sb_hi);	/* [sb_lo, sb_hi), restarts */
 extern bool sift_tbl_gscan_next(SiftTblGroupScan *g, SiftTblRowVer *rv);
 /* Backward: the row before the one last returned, in the order sift_tbl_gscan_next goes; seek_end first starts from the last row */
 extern bool sift_tbl_gscan_prev(SiftTblGroupScan *g, SiftTblRowVer *rv);
 extern void sift_tbl_gscan_seek_end(SiftTblGroupScan *g);
-extern bool sift_tbl_gscan_plain(const SiftTblGroupScan *g);
-extern HeapTuple sift_tbl_gscan_tuple(SiftTblGroupScan *g);
 /* A live row of a block of the groups left undecoded: where its unit holds it (a slot reads its columns by token and pos, sift_tbl_slot_store_group), and its version */
 typedef struct SiftTblBlockRow
 {
@@ -410,26 +330,6 @@ typedef struct SiftTblBlockRow
 	TransactionId xmin;			/* 0: frozen */
 	CommandId	cmin;
 } SiftTblBlockRow;
-/* The live rows of vblock whose offset bit is in offmask (NULL: all), as tuples into out (room for SIFT_TBL_MAX_OFF) and their xmin and cmin
- * into xmin / cmin (0: frozen; either may be NULL); their number. lazy (room for SIFT_TBL_MAX_OFF): the rows undecoded into it instead, out, xmin and cmin unused */
-extern int	sift_tbl_gscan_block(SiftTblGroupScan *g, BlockNumber vblock, const uint64 *offmask, HeapTuple *out, TransactionId *xmin, CommandId *cmin, SiftTblBlockRow *lazy);
-
-/* The column layout of the table now, and the one segment e was written for (a segment keeps its own after ALTER TABLE) */
-extern const SiftColSchema *sift_tbl_layout_schema(Relation rel, SiftTblRel *st);
-/* The pre-aggregates the segments of a layout are written with: the writers and the planner read the same spec */
-extern void sift_tbl_pagg_spec(Relation rel, const SiftColSchema *schema, SiftCPaggSpec *spec);
-extern Datum sift_tbl_leaf_datum(Relation rel, const SiftColDef *def, const SiftColVec *vec, uint32 i);
-/*
- * The leaves of the declared paths, for the planner (SiftSrcStats): ls[i] what the zones of the column segments say about layout leaf i, wovf[i]
- * whether a write buffer row holds a value the leaf cannot (decoded once per page, not at every call). Both [ncols of the layout].
- */
-extern void sift_tbl_path_stats(Relation rel, SiftTblRel *st, SiftColLeafStats *ls, bool *wovf, bool *wjnull);
-extern const SiftColSchema *sift_tbl_seg_schema(Relation rel, SiftTblRel *st, const SiftSegEntry *e);
-/* segments in the order of their first superblock */
-extern int	sift_tbl_cmp_sb_lo(const void *a, const void *b);
-/* The rows of superblock sb in the write buffers seg (private copies, pages known) as an engine batch of the table layout, in mcxt; DEAD records
- * are left out, visibility is the reader's */
-extern SiftColBatch *sift_tbl_wbuf_batch(Relation rel, SiftTblRel *st, SiftTblSeg *seg, int nseg, uint32 sb, MemoryContext mcxt);
 
 /*
  * Promotes the write buffers that stopped taking rows and whose rows are all final (decided, and older than oldest) into column
@@ -445,8 +345,6 @@ extern int	sift_tbl_promote(Relation rel, SiftTblRel *st, TransactionId oldest, 
 extern int	sift_tbl_settle(Relation rel, SiftTblRel *st, TransactionId oldest, bool wait, int steps);
 #define SIFT_TBL_SETTLE_STEPS	4
 #define SIFT_TBL_ROOM_STEPS		16
-/* Clears the unfrozen flag of the groups whose live rows all committed before oldest; the maintenance lock held. The groups changed. */
-extern int	sift_tbl_freeze_groups(Relation rel, SiftTblRel *st, TransactionId oldest);
 /* VACUUM: the column segments with dead rows get the pre-aggregates net of them (table/f1/net.c) */
 extern void sift_tbl_net_refresh(Relation rel, SiftTblRel *st);
 
@@ -466,23 +364,6 @@ typedef struct SiftTblAbortScan
 	uint32		unit;
 } SiftTblAbortScan;
 
-/*
- * The live rows of the unfrozen groups whose inserter aborted, as runs of keys appended to runs (the rows are dead: VACUUM clears their liveness
- * once the indexes know, and a merge drops them); [*sb_lo, *sb_hi] widened to their superblocks. It stops at the end of the unit that takes
- * runs to max_runs, so that VACUUM holds them a batch at a time: false when it stopped there, to be called again with the same scan after the
- * runs were used; true when every group was read. The maintenance lock held.
- */
-extern bool sift_tbl_aborted_runs(Relation rel, SiftTblRel *st, SiftTblKeyRuns *runs, SiftTblAbortScan *scan, int max_runs, uint32 *sb_lo, uint32 *sb_hi);
-/* Drops the unfrozen groups that have no live row left (every row aborted, VACUUM cleared them after the indexes forgot them); the maintenance lock held. The groups dropped. */
-extern int	sift_tbl_drop_dead_groups(Relation rel, SiftTblRel *st);
-/* The rows of the groups that count as live for the statistics: not those of a writer that is still running or aborted */
-extern double sift_tbl_group_live_rows(Relation rel, SiftTblRel *st);
-/* One merge step over the column segments (the maintenance lock held); the bytes of the segments it merged, 0 when it did nothing. Rows that committed before oldest become frozen. Segments of another column layout are left alone. */
-extern uint64 sift_tbl_merge(Relation rel, SiftTblRel *st, TransactionId oldest);
-/* Clears the liveness of the group rows cb reports dead (VACUUM); only segments of the superblocks in [sb_lo, sb_hi] */
-extern int64 sift_tbl_group_bulkdelete(Relation rel, SiftTblRel *st, IndexBulkDeleteCallback cb, void *state, uint32 sb_lo, uint32 sb_hi);
-
-extern PGDLLIMPORT int sift_tbl_write_buffer_limit;
 extern PGDLLIMPORT int sift_tbl_max_segments;
 extern PGDLLIMPORT int sift_tbl_vblock_floor;
 extern PGDLLIMPORT int sift_tbl_init_gate;
@@ -497,20 +378,13 @@ extern PGDLLIMPORT int sift_tbl_seal_gate;
 #else
 #define sift_tbl_gate(number)	((void) 0)
 #endif
-extern PGDLLIMPORT bool sift_tbl_inline_promote;
-extern PGDLLIMPORT bool sift_tbl_wide_rows;
-extern PGDLLIMPORT int sift_tbl_backpressure;
 extern PGDLLIMPORT char *sift_tbl_compression_spec;
 
-/* Why the bulk load of rel (COPY, CREATE TABLE AS, REFRESH MATERIALIZED VIEW) keeps the write buffers; NULL when its rows may be written straight into groups */
-extern const char *sift_tbl_bulk_refusal(Relation rel);
 /*
  * sift.table_bulk_groups: the rows of a load are encoded into column groups instead of write buffer pages (table/f1/load/load.c). wanted: does the load
  * of rel qualify (decided once per load, and kept until it ends); row: encodes mtup under the next TID of the load, which it returns in tid;
  * finish: writes the rows that wait (the end of the command; the end of the transaction is the last chance). frozen: rows with no writer.
  */
-extern PGDLLIMPORT bool sift_tbl_bulk_groups;
-extern PGDLLIMPORT bool sift_tbl_load_from_copy;
 #ifdef SIFT_TESTING
 extern PGDLLIMPORT int sift_test_load_publish;
 extern PGDLLIMPORT bool sift_test_load_reap_late;
@@ -520,9 +394,6 @@ extern PGDLLIMPORT int sift_test_vacuum_batch_bytes;
 extern PGDLLIMPORT bool sift_test_bitmap_no_visible;
 extern PGDLLIMPORT int sift_test_bitmap_bulk_rows;
 #endif
-extern bool sift_tbl_load_wanted(Relation rel, SiftTblRel *st, bool frozen);
-extern void sift_tbl_load_row(Relation rel, SiftTblRel *st, const Datum *values, const bool *isnull, CommandId cid, ItemPointer tid);
-extern void sift_tbl_load_finish(Relation rel);
 
 /*
  * The per-table options (table/f1/options.c, docs/COL-TAM.md section 8): the sift.table_* settings that one table can override with sift.table_set_option. The
@@ -555,11 +426,6 @@ typedef enum SiftTblOptId
 
 #define SIFT_TBL_KEY_MAX	8		/* columns of a key_order */
 
-/*
- * key_order (table/f1/keyorder.c): the order the rewrites of the table (VACUUM FULL) write its rows in. The columns come back as attribute numbers, n of them
- * (0 when the table has no key_order); each sorts as its type's default btree operator, nulls last.
- */
-extern int	sift_tbl_key_order(Relation rel, const SiftTblRel *st, AttrNumber *att);
 /* The canonical text of a key_order for the table (names as it has them, quoted where needed); ERROR for a column it lacks, a repeated one, a type with no btree order */
 extern char *sift_tbl_key_order_check(Relation rel, const char *spec);
 
@@ -572,18 +438,15 @@ typedef struct SiftTblKeyState
 	double		units_per_key;	/* units an equality on the first key column reads on average: 1 for a sorted table, units for a scattered one */
 	double		out_of_order_pct;	/* 100 * (units_per_key - 1) / (units - 1) */
 } SiftTblKeyState;
-extern void sift_tbl_key_state(Relation rel, SiftTblRel *st, SiftTblKeyState *ks);
 #define SIFT_TBL_KEY_DECAY_PCT	5		/* the out-of-order share of the units from which VACUUM says the key_order has drifted */
 /* NOTICE: the key_order just set, the table's present order and what the rewrite that sorts it writes; and the one VACUUM raises when the order has drifted */
 extern void sift_tbl_key_order_notice(Relation rel, const char *spec);
-extern void sift_tbl_key_order_vacuum(Relation rel, SiftTblRel *st);
 
 extern bool sift_tbl_opt_bool(const SiftTblRel *st, SiftTblOptId id);
 extern int	sift_tbl_opt_int(const SiftTblRel *st, SiftTblOptId id);
 extern const char *sift_tbl_opt_str(const SiftTblRel *st, SiftTblOptId id);
 /* Reads the options of the table into its new cache entry (from sift_tbl_rel) */
 extern void sift_tbl_opts_load(SiftTblRel *st);
-extern PGDLLIMPORT bool sift_tbl_hot_update;
 
 /* The callbacks of the table access method, behind the dispatch of table/am.c (table/f1/ops.c) */
 extern const TableAmRoutine sift_tbl_f1_methods;
@@ -595,20 +458,10 @@ extern const TableAmRoutine sift_tbl_f1_methods;
 typedef struct SiftTblBulk SiftTblBulk;
 /* Does the rewrite keep the stored version rv (rv->tuple unset)? */
 typedef bool (*SiftTblKeep) (const SiftTblRowVer *rv, void *arg);
-extern SiftTblBulk *sift_tbl_bulk_begin(Relation rel, SiftTblRel *st);
-extern void sift_tbl_bulk_tuple(SiftTblBulk *b, HeapTuple tup);
-/* Every version of old that keep accepts, the rows of its column units re-keyed without forming tuples; false (nothing added) when a
- * column segment of old has another layout than the new table */
-extern bool sift_tbl_bulk_copy(SiftTblBulk *b, Relation old, SiftTblRel *ost, SiftTblKeep keep, void *arg);
-extern void sift_tbl_bulk_finish(SiftTblBulk *b);
 
 /* The default of sift.table_dead_rewrite_pct: segments kept up to a third dead hold the file near 1.4 times its live size */
 #define SIFT_TBL_LOOKUP_PCT	25		/* the stored orders of the dictionaries of a segment take at most this percent of its chunks */
 #define SIFT_TBL_DEAD_PCT	30
-
-/* A column segment more than sift.table_dead_rewrite_pct percent dead: the merge policy rewrites it alone, the most dead first */
-extern PGDLLIMPORT int sift_tbl_dead_rewrite_pct;
-extern PGDLLIMPORT bool sift_tbl_coalesce;
 
 /*
  * Space maintenance without VACUUM (table/f1/vacuum/vacuum.c, docs/COL-TAM.md section 7): sift_tbl_maintain is VACUUM's work on the column segments
@@ -628,18 +481,7 @@ typedef struct SiftTblMaintain
 /* The caller holds ShareUpdateExclusiveLock on rel. background: a worker (throttled, short exclusive window); clear: also clears the dead rows */
 extern void sift_tbl_maintain(Relation rel, bool background, bool clear, SiftTblMaintain *r);
 /* Asks for the pass when the table is worth it; at most once per sift.maintenance_naptime of a backend. Called where rows are deleted and read as well as where a write buffer closes: a table of small writes may close none */
-extern void sift_tbl_auto_defrag_tick(Relation rel, SiftTblRel *st);
-extern void sift_tbl_scan_note(Relation rel, SiftTblRel *st);
 extern void sift_tbl_maint_worker_main(Datum main_arg);
 extern void sift_tbl_settle_worker_main(Datum main_arg);
-/* sift.table_async_promote: a writer that closed a write buffer asks the worker to settle it instead of doing it; false when it has to settle itself */
-extern bool sift_tbl_settle_async(Relation rel, SiftTblRel *st);
-extern PGDLLIMPORT bool sift_tbl_async_promote;
-extern PGDLLIMPORT bool sift_tbl_auto_defrag;
-extern PGDLLIMPORT int sift_tbl_auto_defrag_free_pct;
-extern PGDLLIMPORT int sift_tbl_auto_defrag_budget;
-extern PGDLLIMPORT int sift_tbl_auto_defrag_max_active;
-extern PGDLLIMPORT bool sift_tbl_auto_defrag_coalesce;
-extern PGDLLIMPORT bool sift_tbl_auto_defrag_indexes;
 
 #endif							/* SIFT_TABLE_H */

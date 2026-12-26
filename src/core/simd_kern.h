@@ -159,13 +159,6 @@ typedef struct SiftColKernels
 extern PGDLLIMPORT const SiftColKernels *sift_colk;
 extern const SiftColKernels *sift_col_kernels_for(SiftSimdLevel level);
 
-/* The 0x20 that turns an ASCII upper case letter of the text into the lower case letter needle byte c is (0 for any other byte of the needle) */
-
-/* Whether the m bytes at p are those of needle (fold: up to the case of ASCII letters) */
-
-/* Whether the len bytes at s hold the m >= 1 bytes of needle: str_contains for one string (what the vector kernels finish with, and what a test of one value uses) */
-extern bool sift_colk_contains1(const uint8 *s, uint32 len, const uint8 *needle, uint32 m, bool fold);
-
 /* Registers the rebind with the cpu module; _PG_init */
 extern void sift_col_kernels_init(void);
 

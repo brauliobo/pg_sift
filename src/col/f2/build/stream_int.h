@@ -175,20 +175,9 @@ struct SiftPartStreamWriter
 
 #define SKIP_TAB_N				16384
 
-/* stream_write.c -> stream_finish.c */
-extern void sift_stream_flush_granule(SiftPartStreamWriter *w);
-
-/* stream_finish.c */
-extern void sift_stream_emit_page(SiftPartStreamWriter *w, const char *payload, uint32 used, bool finishing, uint64 remaining_pages);
-extern void sift_stream_write_bytes(SiftPartStreamWriter *w, const void *data, uint64 len, bool finishing, uint64 tail_pages);
-extern void sift_stream_ensure_gran_arrays(SiftPartStreamWriter *w, uint32 g);
-
 /* stream_aux.c */
-extern void sift_stream_km_add(SiftPartStreamWriter *w, const SiftColIn *gcols, int cnt);
 extern void sift_stream_skip_add(SiftPartStreamWriter *w, uint32 g, const SiftColIn *gcols, int cnt);
 extern bool sift_stream_skip_finish(SiftPartStreamWriter *w, const SiftAuxBudget *aux, SiftPartBuf *out);
-extern void sift_stream_point_add(SiftPartStreamWriter *w, uint32 g, const SiftColIn *gcols, int cnt);
-extern bool sift_stream_point_finish(SiftPartStreamWriter *w, uint64 part_bytes, StringInfo out);
 extern void sift_stream_point_free(SiftPartStreamWriter *w);
 
 #endif							/* SIFT_F2_BUILD_STREAM_INT_H */

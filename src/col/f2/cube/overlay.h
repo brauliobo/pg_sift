@@ -39,24 +39,4 @@ typedef struct SiftScopeEdit
 	bool		exact;
 } SiftScopeEdit;
 
-/* changed (ascending), kept[i] (may be NULL): the key held the member for every snapshot, so it did not change. e->owns tells the pairs as they are now; r NULL: the key is not in the summary */
-extern void sift_scope_overlay_classify(const SiftScopeMeta *m, const SiftScopeL2Root *r, int64 key, const SiftScopeEntity *e, const int64 *changed, const bool *kept, uint32 n, SiftScopeEdit *out);
-extern void sift_scope_edit_free(SiftScopeEdit *ed);
-
-/*
- * The cube of key r (NULL: the key is not in the summary) for the query, its live rows under the pairs as they are now. No edit: the cube with the dead rows out. A told-apart edit of up to
- * SIFT_SCOPE_PATCH_MEMBERS members: that cube patched with the cubes of the members. Else, or when a patch cannot keep a minimum or maximum: the level-1 nodes that hold no changed member and no dead
- * row are read as they are, the others from their live rows, and the rows of the members the key holds now that no touched node reads are added from the member's own rows. Exact whatever the Bloom
- * filters say. false: the key has no row for the query. *exact false: a minimum or maximum the read needs cannot be kept: the read must not answer from the summary.
- */
-extern bool sift_scope_overlay_key_cube(const SiftScopeMeta *m, const SiftScopeL2Root *r, SiftScopeShape shape, const SiftScopeQueryNeeds *q, const SiftScopeEntity *e, const SiftScopeEdit *ed, SiftScopeCubeAcc *out, bool *exact);
-
-/*
- * The live rows of key (r: its root, NULL when the summary has none) whose time is in the span, a part of a month or more, added to acc (initialized by the caller); the granules read. They are the rows
- * of the granules of the key (those of its month map and strides that overlap) that it owns under the pairs as they are, the rows of the members in changed (ascending: those whose pairs changed
- * since the summary, which may be in granules the key never had) that it owns now, and the rows the summary lacks (added_cube). Every row is added as the build adds it, so count, sum, avg, min and max
- * of every leaf are exact whatever was deleted or moved.
- */
-extern uint32 sift_scope_overlay_slice(const SiftScopeMeta *m, const SiftScopeL2Root *r, int64 key, const SiftScopeQueryNeeds *q, const SiftScopeEntity *e, const int64 *changed, uint32 nchanged, SiftScopeSpan span, SiftScopeCubeAcc *acc);
-
 #endif							/* SIFT_COL_SCOPE_OVERLAY_H */

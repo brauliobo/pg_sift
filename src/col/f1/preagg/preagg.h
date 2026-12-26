@@ -160,7 +160,6 @@ typedef struct SiftCPaggSpec
 extern bool sift_cpagg_dim_ok(const SiftColSchema *s, const SiftColDef *d);
 /* The list of an option that the build may choose ('auto: a, b'): the text after the word, and whether the word is there */
 extern const char *sift_cpagg_auto_list(const char *opt, bool *autolist);
-extern bool sift_cpagg_meas_ok(const SiftColSchema *s, const SiftColDef *m, const SiftColDef *dim);
 
 /*
  * Adds to a default spec the calendar dim of every date, timestamp and timestamptz leaf of the top level, with the measures of a default dim: a unit then
@@ -173,9 +172,6 @@ extern void sift_cpagg_spec_calendar(const SiftColSchema *s, SiftCPaggSpec *spec
 extern int64 sift_cpagg_cal_cell(int grain, int64 day);
 /* Can a stored cell key of a leaf of this type (SIFT_COLT_*) be one: the first day of a cell of the grain, a day the type holds */
 extern bool sift_cpagg_cal_key_ok(int type, int grain, int64 key);
-/* Is leaf c a date, timestamp or timestamptz leaf of the top level that has calendar cells? */
-/* the date, timestamp and timestamptz columns that get calendar cells (a plain dimension gives way for each of them in a default cube of more than 16 columns) */
-extern int	sift_cpagg_cal_count(const SiftColSchema *s);
 /* The date, timestamp and timestamptz leaves of the top level with no calendar dim in spec, in leaf order, at most max of them in out; returns how many there are */
 extern int	sift_cpagg_cal_missing(const SiftColSchema *s, const SiftCPaggSpec *spec, int *out, int max);
 
@@ -218,29 +214,6 @@ extern const char *sift_cpagg_calendar_syntax(const char *opt);
  */
 
 /*
- * The exceptions of a unit (docs/COL-PREAGG.md 11): the cube and element rollups of the rows where its one NULL-heavy INT leaf is not NULL, with the dims of the unit's
- * own blobs; appended (leaf first) to xcube and xecube. leaf: -1 chooses a leaf, otherwise checks that stored leaf. eoff[c]: the element offsets of a leaf of a list, NULL for the others. false: the unit has none.
- */
-extern bool sift_cpagg_excepts(const SiftColSchema *s, const SiftCPaggSpec *spec, const SiftCPaggCol *cols, const uint32 *const *eoff, uint32 nrows, int leaf,
-							   const uint8 *cube, uint32 clen, const uint8 *ecube, uint32 elen, StringInfo xcube, StringInfo xecube);
-
-/* The exact sums of one INT leaf's values */
-extern void sift_cpagg_leaf(const SiftCPaggCol *c, SiftCLeafAgg *a);
-extern void sift_cpagg_leaf_in(const SiftCPaggCol *c, int64 lo, int64 hi, SiftCLeafAgg *a);
-/*
- * The cube of a unit of nrows rows, appended to out as one blob (nothing appended when no dim fits). unit_bytes is the encoded size of the unit,
- * the base of the default byte budget. Deterministic: the same columns give the same bytes.
- *
- * The rollups of the spec's lists are appended to eout as one blob, in a unit's element blob (below): the rows of a rollup are the elements of the
- * list, cols[leaf].n of them. eout NULL: no rollup is built (a segment of column format minor 3 has none). The byte budget is shared: the cube
- * first, then the rollups in list order take what is left; a rollup that does not fit drops its dim of the most distinct values until it does.
- *
- * Element blob: u8 nlists, nlists x (list leaf, bytes of its rollup) as varints, then the rollups (format in col/f1/preagg/preagg.c), in ascending list order.
- */
-extern void sift_cpagg_cube(const SiftColSchema *s, const SiftCPaggSpec *spec, const SiftCPaggCol *cols, uint32 nrows, Size unit_bytes,
-							StringInfo out, StringInfo eout);
-
-/*
  * Superunits (column format minor 12, docs/COL-PREAGG.md section 10): the units of a segment in groups of `fan` consecutive ones, each group with the
  * merged exact sums of every INT leaf and the merged cube of the dims all its units hold. A float measure is left out of the merged cube (its sum
  * depends on the order of the additions, which the units fix).
@@ -269,17 +242,6 @@ typedef struct SiftCSuperLeaf
 } SiftCSuperLeaf;
 
 StaticAssertDecl(sizeof(SiftCSuperLeaf) == 64, "a superunit leaf record is 64 bytes");
-
-/*
- * The summary of the leaf over n units (their SiftCAgg); false when a unit flags an overflow value or inline text, has no sums while sums is set (an INT leaf has
- * them, a text leaf only counts), or the values exceed 2^32
- */
-extern bool sift_cpagg_super_leaf(const SiftCAgg *u, uint32 n, bool sums, SiftCSuperLeaf *out);
-/*
- * The cube of n units (their blobs, length 0: none) merged by group key, appended to out in the format of a unit's cube; nothing is appended when no dim
- * is in every unit with the same measures. false when a blob does not decode. Allocates in the current memory context, which the caller resets.
- */
-extern bool sift_cpagg_super_cube(const SiftColSchema *s, const uint8 *const *blob, const uint32 *len, uint32 n, StringInfo out);
 
 /* A decoded cube. Group arrays are in ascending key order, the NULL group (when has_null) last with no key */
 typedef struct SiftCHistDim
@@ -367,15 +329,6 @@ extern const uint8 *sift_cpagg_elem_cube(const SiftColSchema *s, const uint8 *eb
 /* The measure slot of leaf m in the dim, -1 if it is not stored */
 extern int	sift_cpagg_meas_slot(const SiftCHistDim *d, int m);
 
-/* The cube and rollups of the rows cols[0..nrows) in the dims and measures of the stored blobs; false: the stored ones do not decode */
-extern bool sift_cpagg_cube_like(const SiftColSchema *s, const SiftCPaggCol *cols, uint32 nrows, const uint8 *blob, uint32 len, const uint8 *eblob, uint32 elen,
-								 int format, StringInfo out, StringInfo eout);
-/*
- * C4 for the sidecar: recomputes the cube and the rollups of the stored dims and measures from the unit's columns and compares the bytes;
- * false on any difference, or when the cube holds min and max (minmax) a calendar dim or a rollup of the rows and the segment's column format (format) may not. A blob of length 0 is none.
- */
-extern bool sift_cpagg_check(const SiftColSchema *s, const SiftCPaggCol *cols, uint32 nrows, const uint8 *blob, uint32 len,
-							 const uint8 *eblob, uint32 elen, int format);
 /*
  * What the stored sidecar of the units of a segment holds, against what the spec of the index writes now (sift_col_refresh, the planner's share of the
  * units that have a section). Read from the headers of the blobs only. dim[i], mm[i] and roll[i] count the units that hold the dim of spec dim i (with
@@ -395,12 +348,6 @@ typedef struct SiftCPaggCensus
 /* Adds one unit (blobs of length 0: none) */
 extern void sift_cpagg_census(const SiftColSchema *s, const SiftCPaggSpec *spec, bool minmax, const uint8 *blob, uint32 len, const uint8 *eblob, uint32 elen,
 							  SiftCPaggCensus *c);
-/* The leaves a stored cube and element blob read (lists, dims and measures), marked true in need[ncols]; false when they do not decode */
-extern bool sift_cpagg_check_excepts(const SiftColSchema *s, const SiftCPaggCol *cols, const uint32 *const *eoff, uint32 nrows, const uint8 *blob, uint32 len,
-									 const uint8 *eblob, uint32 elen, int format, const uint8 *xblob, uint32 xlen, const uint8 *xeblob, uint32 xelen);
-extern bool sift_cpagg_leaves(const SiftColSchema *s, const uint8 *blob, uint32 len, const uint8 *eblob, uint32 elen, bool *need);
-/* The cells of a calendar grain of the n rows of a date or timestamp leaf (the dead rows of a unit, col/f1/delta.c); false for an infinity or a day no cell can start on */
-extern bool sift_cpagg_cal_rows(const SiftColSchema *s, int leaf, int grain, const SiftCPaggCol *c, int64 *cells);
 
 /*
  * The id sets by calendar month of a key group (col/f1/preagg/dsets.c): the bitmaps of the values of the 32-bit integer leaves leaf[nleaf] in each month of the date or timestamp leaf cal, from
@@ -408,10 +355,5 @@ extern bool sift_cpagg_cal_rows(const SiftColSchema *s, int leaf, int grain, con
  */
 /* The order of the leaf among those of the schema the id sets can hold (SIFT_CDSETS_LEAVES at most), -1 when it is not one of them */
 #define SIFT_CDSETS_LEAVES	7			/* the bits of the word of a key group */
-extern int sift_cdsets_ordinal(const SiftColSchema *s, int leaf);
-extern bool sift_cdsets_leaf_ok(const SiftColSchema *s, int leaf);
-extern void sift_cdsets_build(const SiftColSchema *s, const SiftCPaggCol *cols, uint32 nrows, int cal, const int *leaf, int nleaf, StringInfo out);
-/* The date leaf and the leaves (ascending, room for ncols of them) a blob holds sets of: their number, or -1 when it is malformed */
-extern int	sift_cdsets_leaves(const SiftColSchema *s, const uint8 *blob, uint32 len, int *cal, int *leaf);
 
 #endif							/* SIFT_COL_PREAGG_H */

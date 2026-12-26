@@ -21,7 +21,6 @@ extern bool sift_is_agg_family_scan(const CustomScan *cs);
 extern bool sift_is_agg_scan_excl_join_filter(const CustomScan *cs);
 extern bool sift_is_scope_scan(const CustomScan *cs);
 extern Oid	sift_agg_proj_sort_derived_oid(const CustomScan *scan);
-extern void sift_agg_stmt_collect_derived(const PlannedStmt *ps, List **oids, List **ams);
 extern bool sift_has_agg_spec(const CustomScan *cs);
 #define SIFT_AGG_ARM_SINGLE		"single"
 #define SIFT_AGG_ARM_TOPN		"topn"
@@ -34,9 +33,5 @@ typedef enum SiftAggPlanArm
 	SIFT_AGG_PLAN_ARM_TOPN,
 	SIFT_AGG_PLAN_ARM_TWO_LEVEL,
 } SiftAggPlanArm;
-
-extern SiftAggPlanArm sift_agg_plan_arm(const CustomScan *cs);
-extern SiftAggPlanArm sift_agg_plan_arm_from_name(const char *name);
-extern bool sift_agg_plan_top_arm_used(const Plan *p, SiftAggPlanArm arm);
 
 #endif

@@ -24,11 +24,7 @@ extern void sift_agg_join_rows_paths(PlannerInfo *root, RelOptInfo *input_rel, R
  */
 extern void sift_agg_lookup_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel, GroupPathExtraData *extra, List *group_exprs);
 
-extern void sift_agg_join_collect_lateral(PlannerInfo *root, Relids base, bool topk, Relids *lat_fns, Relids *lat_non_subq);
-extern bool sift_agg_join_fact_needs_elem(PlannerInfo *root, Relids lat_non_subq, int fact_relid);
-
 #ifdef SIFT_TESTING
-extern void sift_agg_join_note_try_fact(void);
 extern int64 sift_agg_join_test_try_fact_calls(bool reset);
 #endif
 

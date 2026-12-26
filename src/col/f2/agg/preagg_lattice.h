@@ -316,26 +316,4 @@ sift_preagg_day_dim_for_col(SiftColType ct)
 	return (SiftPreaggDimKind) 0;
 }
 
-static inline bool
-sift_preagg_cube_has_day_or_month_dim(const SiftPreaggCubeDesc *cd,
-									  const SiftColSchema *schema,
-									  int leaf, bool day_ok, bool month_ok)
-{
-	const SiftColType		ct = schema->cols[leaf].type;
-	const SiftPreaggDimKind day_kind = day_ok ? sift_preagg_day_dim_for_col(ct) : (SiftPreaggDimKind) 0;
-
-	for (int d = 0; d < cd->ndims; d++)
-	{
-		const SiftPreaggDimKind k = cd->dim_kind[d];
-
-		if (cd->dim_leaf[d] != leaf)
-			continue;
-		if (day_kind != 0 && k == day_kind)
-			return true;
-		if (month_ok && sift_preagg_is_month_dim_for_col(k, ct))
-			return true;
-	}
-	return false;
-}
-
 #endif

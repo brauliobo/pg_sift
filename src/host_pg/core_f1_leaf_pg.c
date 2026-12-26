@@ -88,8 +88,6 @@
 #include "table/f1/vacuum/int.h"
 #include "table/fetch_price.h"
 
-#define EDIT_FRAGS 11
-
 typedef struct SiftF1PgArgs
 {
 	void	   *p[6];
@@ -194,7 +192,6 @@ F1_STEP_TRAMP(space_move_tramp, 0)
 F1_STEP_TRAMP(space_shift_tramp, 1)
 F1_STEP_TRAMP(space_shrink_tramp, 2)
 F1_STEP_TRAMP(space_chain_tramp, 3)
-
 
 /* ---- Throwing flat PG leaf ops (all inside ONE SIFT_HOST_TRY) ---- */
 
@@ -725,4 +722,3 @@ sift_f1_pg_op(uint32 op, SiftF1PgArgs *a, SiftErrBuf *err)
 	SIFT_HOST_CATCH();
 	return st;
 }
-

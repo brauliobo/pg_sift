@@ -113,7 +113,6 @@ typedef enum SiftTombKind
 #define SIFT_TOMB_TAG_MAX		0x3FFF
 /* the attribute number of the column the tags of the journal are of, in the flags of its header (0: no tags) */
 #define SIFT_TOMB_KEYS_TAGATT_SHIFT	16
-#define SIFT_TOMB_KEYS_TAGATT(flags)	((flags) >> SIFT_TOMB_KEYS_TAGATT_SHIFT)
 
 typedef struct SiftTomb
 {
@@ -308,7 +307,6 @@ typedef struct SiftJournalWalk SiftJournalWalk;
 extern SiftJournalWalk *sift_journal_begin(Relation rel, SiftTombLog *log, TransactionId xmin, const uint64 *tag_bits, MemoryContext cx);
 extern const SiftTomb *sift_journal_next(SiftJournalWalk *walk);
 
-
 /* The log of a relation that has none yet: cxt holds what it caches, dir is the owner's directory copy */
 extern void sift_tomb_init(SiftTombLog *t, MemoryContext cxt, SiftDirSnapshot **dir);
 /* Is the directory entry the tombstone segment */
@@ -427,7 +425,6 @@ extern const SiftTomb *sift_tomb_find(const SiftTombLog *t, uint64 key, int *n);
 extern bool sift_tomb_any(const SiftTombLog *t, uint64 lo, uint64 hi);
 /* Is the version a member of a chain (the next of a HOT update: no index has an entry for it); *pred: the version the update was of */
 extern bool sift_tomb_hot_pred(const SiftTombLog *t, uint64 key, uint64 *pred);
-#define sift_tomb_hot_member(t, key)	sift_tomb_hot_pred((t), (key), NULL)
 
 /* The n tags as the indexes of the table name their rows, the root of the HOT chain a row is a version of (in out): tag itself without a log of chains */
 static inline const uint64 *

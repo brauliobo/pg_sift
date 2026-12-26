@@ -24,8 +24,4 @@ typedef struct F2CardMStatsSrc
 extern void sift_f2_card_fill_col_stats(SiftColCardStats *cs, const F2CardMStatsSrc *srcs, int nparts,
 										int leaf, uint64 read_rows, uint64 represented_rows, uint64 total_rows);
 
-/* Fold column-pair joint NDV sketches across chosen parts into out[0..SIFT_CARD_JOINT_MAX-1]. */
-extern uint32 sift_f2_card_fold_mstats_joints(const F2CardMStatsSrc *srcs, int nparts, int ncols,
-											  uint64 read_rows, uint64 total_rows, SiftCardJoint *out);
-
 #endif							/* SIFT_F2_AGG_CARD_MSTATS_H */

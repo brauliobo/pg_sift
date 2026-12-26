@@ -108,16 +108,6 @@ typedef struct SiftWinNum
 	int32		scale;
 } SiftWinNum;
 
-extern bool sift_win_avg_integer(SiftI128 sum, uint64 count, SiftWinNum *out);
-
-static inline SiftI128
-sift_win_num_coef(const SiftWinNum *n)
-{
-	SiftI128	c = {n->coef_lo, n->coef_hi};
-
-	return c;
-}
-
 /* A value: an int4 or int8 in i (sign-extended), a float8 in f, a sum of integers in w, the average of integers in num; the NULL is the caller's flag */
 typedef union SiftWinVal
 {
@@ -184,13 +174,6 @@ typedef struct SiftWinRow
 	SiftWinVal	res[FLEXIBLE_ARRAY_MEMBER];
 } SiftWinRow;
 
-static inline bool *
-sift_win_row_flags(const SiftWinRow *row, int nfuncs)
-{
-	return (bool *) (row->res + nfuncs);
-}
-
-
 /* Fills the next batch (valid until the next call); false at the end of the input */
 typedef bool (*SiftWinNext) (void *src, SiftWinBatch *out);
 /* The rows of the partition of this key (with the NULL flag of each key column) that have not been delivered are not wanted: the source may pass over them, a granule of that partition only */
@@ -216,8 +199,6 @@ extern SiftWindowExec *sift_window_create(MemoryContext cxt, const SiftWindowSpe
 /* Emits one row, pulling input as needed. False when no more rows are wanted or available. */
 extern bool sift_window_step(SiftWindowExec *w);
 /* Steps to the end of the input, or until offset + limit rows are out */
-extern void sift_window_run(SiftWindowExec *w);
-extern const SiftWinStats *sift_window_stats(const SiftWindowExec *w);
 extern void sift_window_free(SiftWindowExec *w);
 
 /* The zone of a granule of the order key within one partition: the order of the rows of the partition is ascending, the NULLs last */
@@ -228,14 +209,5 @@ typedef struct SiftWinZone
 	bool		has_null;
 	bool		all_null;
 } SiftWinZone;
-
-/*
- * The first of n >= 1 granules, in the order of the rows, that can hold a row of the tail tie run: the rows that equal the last row of the partition in the
- * order key. The granules before it hold none, so the last row of each tie run is read from it on (DISTINCT ON in the reverse of the order of the parts).
- */
-extern uint32 sift_win_tail_tie_first(const SiftWinZone *zones, uint32 n);
-
-/* The type of the result of a function: int8 (ranks, counts), SVEC_NUM128 (a sum of integers in w, an average of integers in num), float8, or the type of the argument */
-extern SiftVecType sift_win_result_type(const SiftWinFuncSpec *f);
 
 #endif							/* SIFT_AGG_WINDOW_H */

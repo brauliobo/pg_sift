@@ -30,8 +30,6 @@ struct SiftTierCache
 };
 
 extern void sift_tier_phase_visit(int which);
-extern uint64 sift_tier_quota_total(const SiftTierCache *c);
-extern void sift_tier_cache_quota_add(const SiftTierCache *c, int64 delta);
 extern void sift_tier_quota_recalibrate(const SiftTierCache *c, uint64 bytes);
 
 #endif

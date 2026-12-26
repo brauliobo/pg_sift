@@ -101,8 +101,6 @@ extern uint32 sift_morsel_drain(SiftMorselQueue *q);
 /* The bound shared by a Top-N tournament: 0 until a participant has K rows; sift_morsel_theta_raise keeps the larger of the stored and the given bits */
 extern uint64 sift_morsel_theta_load(SiftMorselQueue *q);
 extern void sift_morsel_theta_raise(SiftMorselQueue *q, uint64 bits);
-/* The run of the next claim of a list with `left` granules left (the guided size) */
-extern uint32 sift_morsel_run(uint32 left, uint32 n_participants);
 
 /* ---- the driver of the threads of a backend ---- */
 

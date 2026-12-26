@@ -29,19 +29,6 @@ typedef struct SiftVexprPat
 	text	   *pat_text;		/* original PG text pattern (regex or LIKE fallback) */
 } SiftVexprPat;
 
-typedef struct SiftVexprAstCtx
-{
-	MemoryContext cxt;
-	MemoryContext keep;
-	void	   *comp;
-	SiftVexprNode *(*conv_fn) (void *comp, const Node *e);
-} SiftVexprAstCtx;
-
-/* Compile-time helpers (ext_node.c) */
-extern const SiftStrView *vx_ext_str_const(MemoryContext keep, Datum val);
-extern SiftVexprNode *vx_ext_op_node(SiftVexprAstCtx *ac, const OpExpr *op, const char *name);
-extern SiftVexprNode *vx_ext_func_node(SiftVexprAstCtx *ac, const FuncExpr *f, const char *name);
-
 /* Runtime helpers (ext_exec.c) */
 extern Datum vx_ext_numeric_from_i128(SiftI128 v, int scale);
 extern void vx_ext_num_arith(MemoryContext bcx, SiftVec *d, uint64 *buf, const SiftVec *a, const SiftVec *b, SiftVecOpCode code, const uint64 *chk, uint16 n, Fail *f);

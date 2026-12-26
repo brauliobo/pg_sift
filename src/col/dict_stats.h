@@ -22,12 +22,10 @@ typedef struct SiftExecDictStats
 extern SiftExecDictStats sift_exec_dict_stats;
 
 #define SIFT_EXEC_DICT_STAT_INC(field) (__atomic_fetch_add(&sift_exec_dict_stats.field, 1, __ATOMIC_RELAXED))
-#define SIFT_EXEC_DICT_STAT_ADD(field, n) (sift_exec_dict_stats.field += (uint64) (n))
 
 #else
 
 #define SIFT_EXEC_DICT_STAT_INC(field) ((void) 0)
-#define SIFT_EXEC_DICT_STAT_ADD(field, n) ((void) 0)
 
 #endif							/* SIFT_TESTING */
 

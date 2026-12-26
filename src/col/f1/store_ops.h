@@ -36,13 +36,6 @@ extern const SiftConnOps sift_f1_conn_ops;
 extern const SiftSrcLeaf *sift_f1_found_leaf(Relation index, const SiftSrcLayout *lay, int attno);
 
 /* The keys of a document of the unified scan (col/f1_engine/store_ops_json.c): the JSON types the reader tests one at a time, in the order of the index a row's type is, and the value of a key from a document (NULL: none) */
-#define SIFT_F1_NJSON_TYPES 7
-typedef struct SiftF1JsonType
-{
-	uint32		test;			/* SIFT_SRC_JT_* */
-	const char *name;			/* what jsonb_typeof gives; NULL for a missing key, whose jsonb_typeof is NULL */
-} SiftF1JsonType;
-extern const SiftF1JsonType sift_f1_json_types[SIFT_F1_NJSON_TYPES];
 extern Jsonb *sift_f1_json_member(Datum doc, const char *key);
 
 /* The optional sub-vtables of the Format 1 store (col/f1_engine/store_ops_ext.c, f1_store_ops_jsonb.c) */
@@ -180,11 +173,6 @@ struct SiftSrcFoldArgs;
 extern SiftF1UnitSink *sift_f1_cube_begin(const struct SiftSrcFoldArgs *a, const SiftF1Scan *scan, MemoryContext cx);
 extern void sift_f1_cube_set_group(SiftF1UnitSink *sink, struct SiftAggGroup *g);
 struct SiftSrcPreagg;
-extern double sift_f1_rollup_coverage(const SiftF1UnitSink *sink, const struct SiftSrcPreagg *pa, Relation index);
-/* For the key tables of whole segments (col/f1_engine/store_ops_ktab.c): the leaf whose groups decide every test and the key of the statement of the cube (-1: none), and the groups of h,
- * a histogram of that leaf over a whole segment, folded into its group; false when h lacks what an aggregate reads */
-extern int	sift_f1_cube_seg_leaf(const SiftF1UnitSink *sink);
-extern bool sift_f1_cube_fold_seg(SiftF1UnitSink *sink, const SiftSrcHist *h);
 /* The segments of an index or a sift_table whose key table of that leaf answers them whole, at the first unit of each the source offers, next (the cube) the units of the others. Not for a participant
  * of a parallel scan, whose morsels split the units of a segment */
 extern SiftF1UnitSink *sift_f1_ktab_begin(const struct SiftSrcFoldArgs *a, MemoryContext cx, SiftF1UnitSink *cube);
@@ -224,10 +212,6 @@ extern bool sift_f1_image_spec(const SiftSrcLayout *lay, int leaf, SiftArrKind k
 typedef struct SiftF1Member SiftF1Member;
 extern int	sift_f1_member_value_leaf(const SiftSrcLayout *lay, int att, const List *path);
 /* the values of the member are strings (SiftStrView), not float8 or integers */
-extern bool sift_f1_member_text(const SiftF1Member *m);
-extern int	sift_f1_member_leaf(const SiftF1Member *m, int part);
-extern void sift_f1_member_bind(SiftF1Member *m, int part, int slot);
-extern void sift_f1_member_batch(SiftF1Member *m);
 extern const uint64 *sift_f1_member_poison(const SiftF1Member *m);
 extern bool sift_f1_member_doc(const SiftF1Member *m, Datum doc, MemoryContext cx, void *data, uint32 n, uint64 *raises, bool *has_raises);
 extern void sift_f1_member_raise(const SiftF1Member *m, Datum doc, MemoryContext cx);

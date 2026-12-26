@@ -24,28 +24,4 @@ sift_f2_bridge_needs_tix(bool pending_deletes, const SiftTidBridge *br, bool tid
 	return pending_deletes || br != NULL || tid_range;
 }
 
-/*
- * No row of the addresses [tid_min, tid_max] is on a block of the ctid range [lo, hi): blocks, not addresses, since the index keeps the root of a HOT chain, whose versions are on its
- * block. remapped: the column delta chain moved the addresses, and nothing is excluded
- */
-extern bool sift_f2_tid_range_excludes(uint64 lo, uint64 hi, bool remapped, uint64 tid_min, uint64 tid_max);
-
-/*
- * No row of a part whose addresses lie in [part_tid_min, part_tid_max] is in the bridge; a part with tid_max 0 has no envelope and is never excluded. remapped: the column delta chain moved
- * rows of the part to addresses its envelope does not hold, so the envelope tells nothing.
- */
-extern bool sift_f2_bridge_part_excluded(const SiftTidBridge *br, uint64 part_tid_min, uint64 part_tid_max, bool remapped);
-
-/* The granule is ruled out by the bridge (NULL: a scan without one rules out nothing): no row of the granule has moved (remapped), and the envelope, blocks and pages of the granule miss it */
-extern bool sift_f2_bridge_granule_excluded(const SiftTidBridge *br, bool remapped, uint64 tid_min, uint64 tid_max, uint64 blk_bloom);
-
-/*
- * active (a bit for each of the n rows whose addresses are tids) keeps the rows that are alive and in the bridge: dead (bit r: row r is deleted; NULL for none) and pend_dead (a pending
- * delete names the tid; NULL for none) leave first. scores[r] is the score of a kept row (n entries). Returns the rows kept.
- */
-extern int	sift_f2_bridge_probe_rows(const SiftTidBridge *br, const uint64 *tids, int n, const uint64 *dead, SiftBridgeDeadFn pend_dead, void *pend_arg, uint64 *active, float4 *scores);
-
-/* The rows of a slab of the L0 that are in the bridge: mask gets a bit for each of the n rows, scores[r] their scores; returns the rows kept */
-extern int	sift_f2_bridge_slab_rows(const SiftTidBridge *br, const uint64 *tids, int n, uint64 *mask, float4 *scores);
-
 #endif							/* SIFT_F2_SCAN_BRIDGE_CORE_H */

@@ -4,7 +4,6 @@ defaultsizes	host_pg/f1_leaf_a1.c	3
 defaultsizes	host_pg/f1_leaf_a3.c	1
 defaultsizes	host_pg/table_f1_pg_ext.c	1
 huge	core/alloc_simd.h	1
-huge	core/host.h	1
 huge	host_pg/agg_exec_pg_b.c	1
 huge	host_pg/bm25_pg_b.c	1
 huge	host_pg/col_misc_gran_pg.c	1

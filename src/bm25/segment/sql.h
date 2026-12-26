@@ -26,21 +26,6 @@ open_sift(Oid relid, const char *col_use)
 	return index;
 }
 
-/* A set-returning function on the segments of the sift index of its first argument: its rows made ready, the index opened, and its directory as it is now */
-static inline SiftDirSnapshot *
-open_sift_srf(FunctionCallInfo fcinfo, Relation *index)
-{
-	InitMaterializedSRF(fcinfo, 0);
-	*index = open_sift(PG_GETARG_OID(0), NULL);
-	return sift_dir_read(*index);
-}
-
-static inline SiftScoreRef
-meta_ref(const SiftDirSnapshot *snap)
-{
-	return (SiftScoreRef) {snap->meta.k1, snap->meta.b, 0};
-}
-
 static inline const char *
 kind_name(uint8 kind)
 {

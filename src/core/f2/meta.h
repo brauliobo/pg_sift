@@ -16,7 +16,6 @@
 #include "core/sift.h"
 #include "core/xlog.h"
 
-
 #define SIFT_FSM_BLKNO			1
 
 /* The page locks of format 2 name no block: they sit above the last block an index may have (SIFT_F2_LOCK_FLOOR), below it are the locks of format 1 (0..6) */
@@ -238,12 +237,6 @@ typedef struct SiftMetaCommon
 StaticAssertDecl(sizeof(SiftMetaCommon) == 32, "SiftMetaCommon must be 32 bytes");
 StaticAssertDecl(offsetof(SiftMetaCommon, format_major) == 4, "format_major stays where the metapage of major 1 has it");
 
-static inline bool
-sift_meta_is_f21(const SiftMetaCommon *hdr)
-{
-	return hdr->format_major == SIFT_FORMAT2_MAJOR && hdr->format_minor >= SIFT_F2_FMT_2_1;
-}
-
 #define SIFT_META_CRC_FROM		offsetof(SiftMetaCommon, compat_flags)
 
 extern uint32 sift_crc32c(const void *data, Size len);
@@ -260,7 +253,6 @@ extern void sift_page_expect(Relation rel, Page page, BlockNumber blk, SiftPageT
 /* The same for a reader that holds the manifest of version snap_manifest_ver: on a standby a mismatch is a serialization failure (retry) once the manifest has moved on, see sift_page_expect */
 extern void sift_page_expect_snap(Relation rel, Page page, BlockNumber blk, SiftPageType type, uint64 gen, uint32 part_id, uint64 snap_manifest_ver);
 /* On a standby, whether a block that failed its checks is one replay recycled under the reader (a retry) rather than damage; stamp: its page LSN, or sift_col_delta_anchor_stamp where no page is at hand */
-extern bool sift_standby_recycled(Relation rel, BlockNumber blk, uint64 stamp, uint64 snap_manifest_ver);
 extern void sift_standby_recycled_attach(void);
 
 /*
@@ -275,7 +267,6 @@ extern bool sift_page_sum_ok(const Page page);
 /* The block of a relation read or overwritten for a record of generic WAL: an exclusively locked buffer; sift_blk_new extends the relation to the block when it is past its end and zeroes it */
 extern bool sift_blk_share_now(Buffer buf);
 extern bool sift_blk_locked_by_me(Buffer buf);
-extern uint32 sift_blk_holdoff(Buffer buf);
 extern Buffer sift_blk_pin(Relation rel, BlockNumber blk);
 extern Buffer sift_blk_read(Relation rel, BlockNumber blk, int lockmode);
 extern Buffer sift_blk_new(Relation rel, BlockNumber blk);
@@ -294,7 +285,6 @@ extern bool sift_blk_covered(Relation rel, const BlockNumber *blks, int n);
 extern const SiftMetaCommon *sift_store_open_meta(Relation rel, Page page, SiftAmKind am, Size min_size, bool for_write);
 
 /* Logs the record of x and unlocks and releases every buffer it registered */
-extern Relation sift_f2_track_metadata(Relation rel);
 extern void sift_xlog_done(SiftXlog *x);
 
 /*
@@ -309,8 +299,6 @@ typedef struct SiftNewPageLog
 	Relation	index;
 	SiftXlog	x;
 } SiftNewPageLog;
-
-#define SIFT_NEWLOG_BEGIN(rel)	((SiftNewPageLog) {.index = (rel)})
 
 /* The working copy of the new page blk, to build; the record it is in is logged when it is full or at sift_newlog_end */
 extern Page sift_newlog_page(SiftNewPageLog *l, BlockNumber blk);

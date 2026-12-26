@@ -23,7 +23,6 @@ typedef struct SiftWriteTarget SiftWriteTarget;
 #endif
 
 #define ROOM_SPARE			16		/* directory entries below the limit from which inserters merge */
-#define ROOM_SEGMENTS		(SIFT_DIR_POLICY_MAX - ROOM_SPARE)
 #define SELF_PROMOTE_SEALED		4	/* sealed segments from which a bulk inserter promotes itself */
 #define SELF_PROMOTE_MIN_DOCS	32	/* min docs a statement writes before it self-promotes at SELF_PROMOTE_SEALED */
 
@@ -48,17 +47,7 @@ typedef struct SpaceMove
 	SiftRelocatePage relocate_page;
 	uint64		recut;			/* testing: the units the move treats as cut again */
 } SpaceMove;
-extern void sift_space_move(Relation rel, SiftWriteTarget *wt, const void *arg);
 
-typedef struct SpaceShift
-{
-	const SiftSegEntry *entry;
-	SiftExtent *release;
-	int			nrelease;
-	uint64		budget;
-	uint64		written;
-} SpaceShift;
-extern void sift_space_shift(Relation rel, SiftWriteTarget *wt, const void *arg);
 extern int64 backoff_ms(const SiftMetaPageData *meta);
 extern int64 sift_maint_kind_backoff_ms(const SiftMetaPageData *meta, bool p0_drain);
 extern TimestampTz sift_maint_f1_retry_at(const SiftMetaPageData *meta, bool p0_drain);

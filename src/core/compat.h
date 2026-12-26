@@ -896,11 +896,6 @@ sift_ts_to_tz(Timestamp ts, int *ovf)
 #endif
 
 /* PostgreSQL 18 adds RTE_GROUP for GROUP BY expressions */
-#if PG_VERSION_NUM >= 180000
-#define sift_rte_groupexprs(rte)	((rte)->rtekind == RTE_GROUP ? (rte)->groupexprs : NIL)
-#else
-#define sift_rte_groupexprs(rte)	NIL
-#endif
 
 static inline const Node *
 sift_strip_relabel_const(const Node *n)

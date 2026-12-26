@@ -35,7 +35,6 @@ extern void sift_extension_unlock(Relation rel);
 /* The end of sift_extension_prepare or sift_extension_lock on every path, an error before the lock was granted included */
 extern void sift_extension_release(Relation rel);
 
-extern bool sift_extension_held(Relation rel);
 /* PostgreSQL forbids taking another heavyweight lock while holding an extension lock. */
 extern bool sift_extension_any_held(void);
 

@@ -35,7 +35,6 @@ extern bool sift_dictseen_batch(SiftDictSeen *d, const SiftDictSrc *src, const u
  * Whether the dictionary is one the set takes; a part with no predicate, no deletion and no NULL-hiding column patch has a row of each string of its dictionary, so that sift_dictseen_part says them all seen
  * without a code of a row being read. The part being read is folded in first, as for a batch of another part.
  */
-extern bool sift_dictseen_fits(const SiftDictSrc *src);
 extern void sift_dictseen_part(SiftDictSeen *d, const SiftDictSrc *src, SiftDictSeenEmit emit, void *arg);
 
 /* The number of distinct strings seen, with the part being read folded in, when none has gone to emit (so that the set holds them all): false otherwise */

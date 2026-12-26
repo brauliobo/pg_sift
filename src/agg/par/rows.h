@@ -62,7 +62,4 @@ extern SiftParRows *sift_par_rows_create(SiftParArenas *ar, const SiftParRowsSpe
 /* The operator: sift_par_run(cfg, &sift_par_rows_ops, r, ar, rel) */
 extern const SiftParOps sift_par_rows_ops;
 
-/* Whether a granule whose first sort column (an integer) lies in [min, max] (has_null: and holds NULLs) cannot hold a row better than the K-th best the threads have so far; leader or thread */
-extern bool sift_par_rows_excludes(const SiftParRows *r, int64 min, int64 max, bool has_null);
-
 #endif							/* SIFT_AGG_PAR_ROWS_H */

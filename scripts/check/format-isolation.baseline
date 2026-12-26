@@ -1,7 +1,6 @@
 # format-isolation baseline v1
 FORMAT_TOKEN	src/bm25/eval/eval.h	SiftDirSnapshot	W3
 FORMAT_TOKEN	src/bm25/merge/merge.h	SiftDirSnapshot	W3
-FORMAT_TOKEN	src/bm25/segment/sql.h	SiftDirSnapshot	W2-C
 FORMAT_TOKEN	src/col/scope/scope.h	SiftColSegment	W2-B
 FORMAT_TOKEN	src/core/f1/dirpart.h	SiftDirSnapshot	W3
 FORMAT_TOKEN	src/core/f1/live/live.h	SiftDirSnapshot	W3

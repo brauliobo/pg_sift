@@ -36,12 +36,8 @@ typedef struct SiftPreaggPaths
 } SiftPreaggPaths;
 
 /* Indexed names and canonical paths come from the base relation's schema. */
-extern int	sift_preagg_find_group(const SiftColSchema *base, const char *name);
 extern const char *sift_preagg_paths_validate(const SiftColSchema *base, const SiftPreaggPathSpec *spec, SiftPreaggPaths *out);
 extern const char *sift_preagg_sketch_path(const SiftColSchema *base, int group, const char *name, bool kll, uint16 k,
 										  SiftPreaggSketchSpec *out);
-
-extern SiftPreaggDimKind sift_preagg_dimension_kind(const SiftColDef *column);
-extern SiftPreaggDimKind sift_preagg_filter_kind(const SiftColDef *column);
 
 #endif

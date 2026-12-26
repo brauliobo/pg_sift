@@ -72,18 +72,6 @@ typedef struct SiftDvCoverage
 
 StaticAssertDecl(sizeof(SiftDvCoverage) == 16, "SiftDvCoverage must be 16 bytes");
 
-static inline bool
-sift_dv_hdr_is_v2(const SiftDvHeaderData *h)
-{
-	return h->version == SIFT_DV_VERSION_V2 && (h->flags & SIFT_DV_FLAG_HAS_COV) != 0;
-}
-
-static inline bool
-sift_dv_hdr_ver_ok(const SiftDvHeaderData *h)
-{
-	return h->version == SIFT_DV_VERSION || sift_dv_hdr_is_v2(h);
-}
-
 typedef struct SiftDvGranuleEntry
 {
 	uint32		granule_id;
@@ -152,24 +140,6 @@ typedef struct SiftDvCursor
 	const SiftDvGran *gran;
 	int			pos;
 } SiftDvCursor;
-
-static inline void
-sift_dv_cursor_init(SiftDvCursor *c, const SiftDvGran *g)
-{
-	*c = (SiftDvCursor) {.gran = g};
-}
-
-static inline const SiftDvXmaxEntry *
-sift_dv_cursor_find(SiftDvCursor *c, uint16 row)
-{
-	if (c->gran == NULL)
-		return NULL;
-	while (c->pos < c->gran->ndead && c->gran->rows[c->pos] < row)
-		c->pos++;
-	if (c->pos == c->gran->ndead || c->gran->rows[c->pos] != row)
-		return NULL;
-	return &c->gran->xmax[c->pos];
-}
 
 #define SIFT_DV_MASK_WORDS		(SIFT_GRANULE_ROWS / 64)
 
@@ -245,12 +215,6 @@ typedef struct SiftDvMask
 
 extern SiftDvMask *sift_dv_read_masks(Relation rel, const SiftPartDesc *desc,
 									 const SiftGranuleDesc *dir, uint32 ngranules);
-
-static inline bool
-sift_dv_mask_has(const SiftDvMask *mask, uint16 row)
-{
-	return mask != NULL && mask->bits != NULL && (mask->bits[row >> 6] & (UINT64CONST(1) << (row & 63))) != 0;
-}
 
 /* The same, with the length of the stream it read: the one a later sift_dv_stream_len is compared with */
 extern SiftDv *sift_dv_read_stream(Relation rel, const SiftPartDesc *desc, uint32 part_id, const uint16 *granule_rows, uint32 *stream_len);

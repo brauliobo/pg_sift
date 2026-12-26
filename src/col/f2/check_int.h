@@ -13,29 +13,6 @@
 #include "col/granule/granule.h"
 #include "core/f2/manifest/manifest.h"
 
-typedef struct SiftChunkCheck
-{
-	Relation	rel;
-	uint64		part_gen;
-	const SiftCellKind *kinds;	/* the kind of each column of the part */
-	uint32		ngranules;
-	const SiftZone *zones;		/* SEC_ZONES of the part (ncols * ngranules, by column); NULL: it has none */
-	const uint32 *tid_ends;		/* SEC_TID_OFFSETS of the part, NULL: it has none */
-	bool		has_marks;		/* SEC_KEY_MARKS of the part, of km_spec over the sort columns sort_cols */
-	SiftKeyMarks marks;
-	SiftKeySpec km_spec;
-	const uint16 *sort_cols;
-	const SiftVariantExcSummary *exc;	/* SEC_VARIANT_EXC of the part, by ascending granule */
-	uint32		nexc;
-	uint32		exc_at;			/* the first entry of the granule being checked */
-	/* a sift_table: a wide value read back from its extents (SiftF2HostOps.read_wide_blob); NULL: an index, whose leaves hold their values */
-	Datum		(*read_wide) (Relation rel, const char *ref_bytes, uint32 ref_len, Oid typid, int16 typlen, MemoryContext dst_cx);
-	MemoryContext col_cx;		/* reset after each column */
-} SiftChunkCheck;
-
-/* Every column of granule g decoded, its first and last keys against the marks and the end of its addresses against SEC_TID_OFFSETS; the granules are checked by ascending g */
-extern void sift_f2_check_chunks(SiftChunkCheck *cc, const SiftGranuleView *v, uint32 g);
-
 /* Part d of partition e checked whole against spec (the shape it was written with), *granules and *rows counted */
 extern void sift_f2_check_part(Relation rel, const SiftPartSpec *spec, const SiftPartitionEntry *e, const SiftPartDesc *d, uint64 *granules, uint64 *rows);
 

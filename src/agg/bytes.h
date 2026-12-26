@@ -63,7 +63,6 @@ sift_bytes_put(SiftBytes *b, const void *p, uint32 n)
 	b->len += n;
 }
 
-
 typedef struct SiftHugeBytes
 {
 	MemoryContext cx;
@@ -91,12 +90,6 @@ sift_hbytes_free(SiftHugeBytes *b)
 	if (b->buf != NULL)
 		pfree(b->buf);
 	memset(b, 0, sizeof(*b));
-}
-
-static inline const uint8 *
-sift_hbytes_data(const SiftHugeBytes *b)
-{
-	return b->buf != NULL ? b->buf : (const uint8 *) "";
 }
 
 static inline uint8 *

@@ -18,12 +18,7 @@ typedef struct SiftAggMapPreagg SiftAggMapPreagg;
 
 struct UnRun;
 
-/* The state for one scan of the elements of the open run u into the groups of its pipe; NULL when the statement is not one the cubes of the elements can answer */
-extern SiftAggMapPreagg *sift_agg_map_preagg_begin(struct UnRun *u);
-/* Fold whole-part (granularity='part') stored element summaries before pulling remaining parts; returns plan snapshot if any parts are skipped. */
-extern const struct SiftPlanSnapshot *sift_agg_map_preagg_cover(SiftAggMapPreagg *m, Snapshot snap, const uint64 **skip, int *nskip);
 /* A SiftF2GranSink: true when the granule was answered and is not to be read */
 extern bool sift_agg_map_preagg_try_granule(void *arg, const SiftF2GranOffer *offer);
-extern void sift_agg_map_preagg_end(SiftAggMapPreagg *m);
 
 #endif							/* SIFT_COL_F2_AGG_MAP_PREAGG_H */

@@ -288,8 +288,5 @@ extern const SiftShredKernels *sift_shred_kernels_for(SiftSimdLevel level);
 extern void sift_shred_init(void);		/* registers the dispatch rebind; called from _PG_init */
 
 extern const SiftShredKernels sift_shred_kernels_scalar;
-extern const SiftShredKernels sift_shred_kernels_avx2;
-extern const SiftShredKernels sift_shred_kernels_avx512;
-extern const SiftShredKernels sift_shred_kernels_neon;
 
 #endif							/* SIFT_SHRED_H */

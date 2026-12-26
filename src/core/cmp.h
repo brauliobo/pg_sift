@@ -22,9 +22,6 @@ name(const void *a, const void *b) \
 	return (x > y) - (x < y); \
 }
 
-/* -1, 0 or 1: the order of two integers or enums, as fields of a comparator (not for floats: a NaN is neither above nor below) */
-#define SIFT_CMP3(a, b) (((a) > (b)) - ((a) < (b)))
-
 SIFT_DEFINE_CMP(sift_cmp_i32, int32_t)
 SIFT_DEFINE_CMP(sift_cmp_i64, int64_t)
 SIFT_DEFINE_CMP(sift_cmp_u64, uint64_t)
@@ -140,22 +137,6 @@ sift_u64_lower_bound(const uint64_t *v, uint32_t n, uint64_t x)
 	return lo;
 }
 
-/* Whether the ascending v[0..n) holds x */
-
-
-/* The first index of [lo, n) at which the ascending keys are not below at: a step or two when the lists run side by side, a bisection of the distance when not */
-
-/* does the sorted set hold a member in [lo, hi]? */
-static inline bool
-sift_set_meets_i64(const int64_t *set, uint32_t n, int64_t lo, int64_t hi)
-{
-	uint32_t	a = 0,
-				b = n;
-
-	SIFT_BISECT(uint32_t, m, a, b, set[m] < lo);
-	return a < n && set[a] <= hi;
-}
-
 /* does the sorted set of distinct integers hold every integer of [lo, hi]? */
 static inline bool
 sift_set_covers_i64(const int64_t *set, uint32_t n, int64_t lo, int64_t hi)
@@ -265,7 +246,6 @@ NAME(T *a, size_t n) \
 		depth += 2; \
 	NAME##_rec(a, n, depth); \
 }
-
 
 /*
  * defines the static function NAME(T *a, size_t n) that orders an array by the signed 64-bit KEY(x), then KEY2(x) (x: a pointer; 0 when there is one key) and, among
@@ -392,7 +372,6 @@ SIFT_DEFINE_SORT_SCALAR(sift_sort_i32, int32_t)
 SIFT_DEFINE_SORT_SCALAR(sift_sort_i64, int64_t)
 SIFT_DEFINE_SORT_SCALAR(sift_sort_u32, uint32_t)
 SIFT_DEFINE_SORT_SCALAR(sift_sort_u64, uint64_t)
-
 
 /*
  * defines static inline binary heap operations over T *a using BEFORE(ctx, x, y) (pointers: does *x sit above *y?):

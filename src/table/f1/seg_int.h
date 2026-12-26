@@ -67,39 +67,11 @@ extern void sift_rs_f1_fcache_install(const void *st, int idx, void *scan, uint3
 extern void sift_rs_f1_fcache_push_dropped(const void *st, void *scan);
 extern void sift_rs_f1_fcache_sweep_dropped(const void *st, bool all, bool (*can_free)(void *), void (*free_cb)(void *));
 
-extern SiftCcPolicy *layout_policy(Relation rel, const SiftTblLayout *l);
 extern const SiftTblLayout *layout_of(Relation rel, SiftTblRel *st);
-extern void row_in(const SiftTblLayout *l, TupleDesc desc, ItemPointer tid, const Datum *values, const bool *isnull, SiftColRow *row);
-extern Datum image_datum(Form_pg_attribute att, const char *p, uint32 len);
-extern Datum value_out(const SiftColDef *def, Form_pg_attribute att, const SiftColVec *vec, uint32 i);
 extern SiftColSchema *schema_of(Relation rel, SiftTblRel *st, const SiftSegEntry *e);
-extern bool seg_page(Relation rel, SiftTblSeg *seg, uint32 idx, Page copy);
-extern void seal_flush(SealWriter *sw);
-
-static inline int tbl_col_format(bool vers) {
-	return vers ? Max(sift_col_format_minor, SIFT_COL_FORMAT_VERS) : sift_col_format_minor;
-}
-
-static inline bool any_vers(const SiftSegEntry *sel, int n) {
-	for (int i = 0; i < n; i++)
-		if ((sel[i].flags & SIFT_SEG_VERS) || (sel[i].format < SIFT_COL_FORMAT_VERS && sel[i].reserved != 0))
-			return true;
-	return false;
-}
-
-static inline struct SiftTblGroupCache *gcache_of(SiftTblRel *st) {
-	if (st->gcache == NULL)
-		st->gcache = MemoryContextAllocZero(st->cxt, sizeof(struct SiftTblGroupCache));
-	return st->gcache;
-}
 
 static inline bool dir_pressure(const SiftTblRel *st) {
 	return st->dir->nsegs > sift_tbl_max_segments / 2;
-}
-
-static inline bool dir_backpressure(const SiftTblRel *st) {
-	int bp = sift_tbl_opt_int(st, SIFT_TBLOPT_BACKPRESSURE);
-	return bp > 0 && st->dir->nsegs * 100 > bp * sift_tbl_max_segments;
 }
 
 #endif

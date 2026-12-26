@@ -63,10 +63,6 @@ typedef struct SiftRadixMark
 	uint8		line[SIFT_RADIX_PARTS][SIFT_RADIX_LINE];
 } SiftRadixMark;
 
-/* The arena of o takes no other allocation between the mark and its rewind */
-extern void sift_radix_mark(const SiftRadixOut *o, SiftRadixMark *m);
-extern void sift_radix_rewind(SiftRadixOut *o, const SiftRadixMark *m);
-
 /* Called by a thread that has written streams that others read, before it says it is done: the lines it flushed are then in memory */
 extern void sift_radix_publish(void);
 

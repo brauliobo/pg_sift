@@ -271,7 +271,6 @@ extern bool sift_store_removable(Relation index, FullTransactionId xid);
  * The caller turns it off again before it releases the lock, also on error.
  */
 extern void sift_store_space_exclusive(Relation index, bool on);
-extern void sift_store_cut_online(bool on);
 
 #ifdef SIFT_TESTING
 extern PGDLLIMPORT int sift_test_space_crash;
@@ -294,7 +293,6 @@ extern void sift_store_dir_test_unlocked(void);
 #define SIFT_DIR_TEST_UNLOCKED() sift_store_dir_test_unlocked()
 #define SIFT_DIR_TEST_ENTER() sift_store_dir_test_enter()
 #define SIFT_DIR_TEST_LEAVE(publish) sift_store_dir_test_leave(publish)
-#define SIFT_DIR_TEST_BOOKS() sift_store_dir_test_books()
 extern PGDLLIMPORT int sift_test_crash_clear;
 extern PGDLLIMPORT int sift_test_clears;
 extern void sift_store_clear_test_point(void);
@@ -305,7 +303,6 @@ extern void sift_store_clear_test_point(void);
 #define SIFT_DIR_TEST_CHAIN_POINT() ((void) 0)
 #define SIFT_DIR_TEST_ENTER() ((void) 0)
 #define SIFT_DIR_TEST_LEAVE(publish) ((void) 0)
-#define SIFT_DIR_TEST_BOOKS() ((void) 0)
 #define SIFT_DIR_TEST_UNLOCKED() ((void) 0)
 #define SIFT_CLEAR_TEST_POINT() ((void) 0)
 #endif
@@ -392,8 +389,6 @@ extern int64 sift_store_free_below(Relation index, BlockNumber limit, uint32 min
 /* The reusable runs of at least min_run blocks, read once: the bisection of the space step probes it for the blocks free below a limit without a walk of the list each time */
 typedef struct SiftFreeProfile SiftFreeProfile;
 extern SiftFreeProfile *sift_store_free_profile(Relation index, uint32 min_run);
-extern int64 sift_free_profile_below(const SiftFreeProfile *p, BlockNumber limit);
-extern void sift_free_profile_free(SiftFreeProfile *p);
 
 /*
  * Initializes metapage + empty directory (ambuild, ambuildempty) via a BULK
@@ -469,11 +464,6 @@ extern bool sift_wt_bm25_f21(const SiftWriteTarget *wt);
 /* The index a target writes */
 extern Relation sift_wt_index(const SiftWriteTarget *wt);
 extern void sift_wt_finish(SiftWriteTarget *wt);	/* flush + WAL-log all pages */
-#ifdef SIFT_TESTING
-/* core/f1/store/test.c: a test segment of payload bytes of content seed (0: zeros), written in pieces and aligned as the header records */
-extern void sift_test_write_segment(SiftWriteTarget *wt, uint64 gen, uint64 payload, uint64 seed, uint32 piece, uint32 align,
-									SiftSegEntry *entry);
-#endif
 
 /*
  * SHARED targets: the bytes the streams written through wt will take about (upper bound of a merge,
@@ -521,16 +511,6 @@ sift_extlist_init(SiftExtentList *l)
 	l->cap = 8;
 	l->max = SIFT_MAX_EXTENTS;
 	l->ext = palloc(l->cap * sizeof(SiftExtent));
-}
-
-/* Appends the run of nblocks from start to ext[0..*n), joining the last run when it ends at start (ext has room for one more) */
-static inline void
-sift_extent_push(SiftExtent *ext, int *n, BlockNumber start, uint32 nblocks)
-{
-	if (*n > 0 && ext[*n - 1].start + ext[*n - 1].nblocks == start)
-		ext[*n - 1].nblocks += nblocks;
-	else
-		ext[(*n)++] = (SiftExtent) {start, nblocks};
 }
 
 /* The next page of the stream is block blk: it extends the last extent when it follows it */

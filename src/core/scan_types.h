@@ -29,13 +29,6 @@ typedef struct SiftGranuleDict
 	uint64		gcx_gen;		/* the granule of the pull that decoded it (SiftF2Pull.gcx_gen), 0: none: what a consumer keeps of it holds while the generation is the same */
 } SiftGranuleDict;
 
-/* What a consumer made of a dictionary (gen: its gcx_gen then) still describes d: pointers are reused across granules and pulls, generations are not */
-static inline bool
-sift_dict_cache_valid(const SiftGranuleDict *d, uint64 gen)
-{
-	return d->gcx_gen != 0 && d->gcx_gen == gen;
-}
-
 /*
  * A consumer that keeps the best K rows by an integer sort leaf says what a row must beat to stay: a granule whose zone of the leaf holds no row that sorts strictly before value is not read,
  * and with ties (a later sort key orders the rows equal to value) none that sorts before or equal to it.

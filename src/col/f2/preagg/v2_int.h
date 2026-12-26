@@ -32,22 +32,4 @@ struct SiftPreaggBuild
 #endif
 };
 
-extern void sift_preagg_check_places(Relation rel, const SiftPart *part, const SiftPreaggSecHdr *hdr, SiftPreaggWireLayout layout, uint64 len);
-extern void sift_preagg_check_cubes(Relation rel, const SiftPart *part, uint16 tag, const SiftPreaggSecHdr *hdr, SiftPreaggWireLayout layout,
-									const SiftPreaggCubeDesc *cd, uint64 len, int nvirtual);
-extern void sift_preagg_check_sketches(Relation rel, const SiftPart *part, const SiftPreaggCubeDesc *cd, const SiftPreaggSketchSpec *sketches);
-extern void sift_preagg_check_granule_dir(Relation rel, const SiftPart *part, const SiftPreaggCubeDesc *cd, SiftPreaggWireLayout layout,
-										  const uint32 *dir, uint32 ng, uint64 len);
-extern bool sift_preagg_v2_cube_granule(const SiftPreaggCubeDesc *cd, const SiftPreaggSketchSpec *sketches,
-										 const SiftColIn *cols, int ncols, int nrows,
-										 const SiftDictEnc *const *dicts, const bool *selected,
-										 const SiftPreaggPlan *plan, SiftPreaggBudget *budget, SiftPartBuf *cells,
-										 SiftPartBuf *dist, uint32 *ncells_out, uint8 *cflags_out);
-
-extern void sift_preagg_build_stage_run(int alg, SiftPartBuf *staged, SiftPartBuf *scratch, const char *cells, uint64 bytes);
-extern char *sift_preagg_build_granule_cells(const SiftPreaggBuild *b, int k, uint32 g, SiftPartBuf *scratch);
-extern void sift_preagg_build_seal(SiftPreaggBuild *b, uint32 ng);
-/* sift_preagg_v2_bytes_fit for the cells of the build, extra bytes more in cube grown (-1: none) */
-extern bool sift_preagg_build_fits(const SiftPreaggBuild *b, uint32 ng, const SiftPartBuf *dist, int grown, uint64 extra, uint64 ncells);
-
 #endif

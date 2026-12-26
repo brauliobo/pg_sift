@@ -49,8 +49,6 @@ typedef struct SiftCfTest
 	uint32		nmember;
 } SiftCfTest;
 
-extern bool sift_cf_test_value(const SiftCfTest *t, int64 v);
-
 /* The least and the greatest value of a chunk, when the writer kept them: the test is answered from them where they allow */
 typedef struct SiftCfBounds
 {
@@ -123,20 +121,8 @@ typedef struct SiftCfDictVert
 } SiftCfDictVert;
 
 extern SiftCfResult sift_cf_for(const SiftCfFor *c, const SiftCfTest *t, uint64 *out);
-extern SiftCfResult sift_cf_for_vert(const SiftCfForVert *c, const SiftCfTest *t, uint64 *out);
 extern SiftCfResult sift_cf_delta_vert(const SiftCfDeltaVert *c, const SiftCfTest *t, uint64 *out);
-extern SiftCfResult sift_cf_dict_vert(const SiftCfDictVert *c, uint64 *out);
-extern SiftCfResult sift_cf_rle(const SiftCfRle *c, const SiftCfTest *t, uint64 *out);
 extern SiftCfResult sift_cf_dict(const SiftCfDict *c, uint64 *out);
-
-/* The entries of a sorted dictionary of integers that pass the test, as the bits of match (ceil(n / 64) words); how many pass; a range or a set is found by binary search */
-extern uint32 sift_cf_dict_match_sorted(const int64 *dict, uint32 n, const SiftCfTest *t, uint64 *match);
-
-/* The n bits of a boolean chunk tested by what each value does (pass0, pass1) */
-extern SiftCfResult sift_cf_bool(const uint8 *bits, uint32 n, bool pass0, bool pass1, uint64 *out);
-
-/* Membership test of nn decoded int64 keys against a sorted set[0..nset) using SIMD in_set_i64 / hash_i64 */
-extern void sift_cf_set_i64_keys(const int64 *keys, uint32 nn, const int64 *set, uint32 nset, const uint64 *live, uint64 *out);
 
 #include "col/cfilt_stats.h"
 

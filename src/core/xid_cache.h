@@ -34,13 +34,6 @@ sift_xid_fxid_at(FullTransactionId next, TransactionId xid)
 	return FullTransactionIdFromEpochAndXid(EpochFromFullTransactionId(next) + (xid < next_xid), xid);
 }
 
-/* The greater of two full ids, an invalid one being the least */
-static inline FullTransactionId
-sift_fxid_max(FullTransactionId a, FullTransactionId b)
-{
-	return !FullTransactionIdIsValid(a) || FullTransactionIdFollows(b, a) ? b : a;
-}
-
 typedef enum SiftXidStatus
 {
 	SIFT_XSTAT_EMPTY = 0,

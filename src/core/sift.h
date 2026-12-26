@@ -212,15 +212,10 @@ typedef struct SiftOptions
 #define SIFT_MAX_FIELDS		14
 #define SIFT_FIELD_BYTE(k)	((char) (SIFT_FIELD_BASE + (k) - 1))
 #define SIFT_FIELDS_BYTES	128
-/* is the byte c the first of a term of one of the first n fields */
-#define SIFT_FIELD_TERM(c, n)	((unsigned char) (c) >= SIFT_FIELD_BASE && (unsigned char) (c) < SIFT_FIELD_BASE + (n))
 
 #define SIFT_DEFAULT_K1				1.2
 #define SIFT_DEFAULT_B				0.75
 #define SIFT_DEFAULT_WRITE_BUFFER_LIMIT	4096
-#define SIFT_DEFAULT_VACUUM_SEGMENTS	2
-/* segments of a size tier that merge (merge_fanin): fewer than the 8 of the column and table hosts, which are not measured at it */
-#define SIFT_DEFAULT_MERGE_FANIN		4
 
 /* Returns the index options with defaults filled in; never NULL */
 extern const SiftOptions *sift_index_options(Relation index);

@@ -107,9 +107,6 @@ typedef struct SiftLookupDirtyView
 	uint64		map_bloom_union;
 } SiftLookupDirtyView;
 
-/* Deterministic 24-bit signature of a mapping table's composite lookup key columns (1..0xFFFFFE). */
-extern uint32 sift_lookup_spec_sig(AttrNumber lk_attr, AttrNumber key0, AttrNumber key1);
-
 /* Deterministic 64-bit hash of a composite mapping probe key (attr, key0, [key1]). */
 extern uint64 sift_map_key_hash(uint32 spec_sig,
 								const char *p0, uint32 len0,
@@ -157,18 +154,10 @@ struct SiftDerivedListBuildView;
 struct SiftListLookupSource;
 extern const SiftLookupDirtyView *sift_derived_list_dirty_view(struct SiftDerivedListCache *cache,
 															   const SiftDerivedListHdr *h);
-extern const SiftLookupDirtyView *sift_derived_list_dirty_view_for_view(const struct SiftListLookupSource *source,
-																		int ncols,
-																		const struct SiftDerivedListBuildView *view,
-																		const SiftDerivedListHdr *h,
-																		int *fk_out,
-																		MemoryContext cx);
 
 /* SEC_LOOKUP_DEPS (0x021B) validation, serialization, lookup and route-safe slot copy. */
-extern const char *sift_deps_sec_validate_header(const void *sec, uint64 len, uint32 ngranules, uint64 expected_spec);
 extern const char *sift_deps_sec_validate(const void *sec, uint64 len, uint32 ngranules);
 extern const char *sift_deps_sec_validate_spec(const void *sec, uint64 len, uint32 ngranules, uint64 expected_spec);
-extern bool sift_lookup_deps_has_map(const SiftDerivedListPart *dlp, uint32 g, int64 map_hash);
 
 typedef struct SiftDepsRefRec
 {
@@ -204,26 +193,14 @@ extern const char *sift_deps_pooled_refs_validate(const char *refs_ptr, uint32 r
 extern bool sift_deps_replay_refs(const SiftDerivedListPart *src, const char *refs_ptr, uint32 refs_len,
 								  struct SiftDerivedListCache *cache, uint32 spec_sig,
 								  SiftRdepBuilder *rdep, uint32 dst_slot, SiftGranDepsBuf *gbuf);
-extern bool sift_lookup_deps_has_slot_refs(const SiftDerivedListPart *dlp, uint32 g);
-extern void sift_lookup_deps_note_written(Relation index, bool has_rdep);
-extern bool sift_lookup_rdep_dirty_granules(const SiftDerivedListPart *dlp, uint32 ng,
-											const SiftLookupDirtyView *dirty,
-											uint8 **dirty_bm_out, uint32 *nchanged_out);
 extern bool sift_lookup_granule_current_rdep(const SiftDerivedListPart *src, uint32 g,
 											 struct SiftDerivedListCache *cache);
-extern bool sift_lookup_refs_current_rdep(const SiftDerivedListPart *src,
-										  uint32 first_slot, uint32 nslots,
-										  struct SiftDerivedListCache *cache,
-										  bool require_same_route);
 
 /* Streaming SEC_LOOKUP_DEPS writer backed by SiftSpool + SiftSecFill (no 2 MiB / budget/4 truncation). */
 typedef struct SiftLookupDepsWriter SiftLookupDepsWriter;
 extern SiftLookupDepsWriter *sift_deps_writer_begin(uint32 ng, const SiftDerivedListHdr *h, uint64 mem_budget);
-extern uint64 sift_deps_writer_max_bytes(const SiftLookupDepsWriter *w);
-extern uint64 sift_deps_writer_used_bytes(const SiftLookupDepsWriter *w);
 extern void sift_deps_writer_add(SiftLookupDepsWriter *w, uint32 g, const SiftDerivedGranDeps *gd,
 								 const int64 *fks, const int64 *maps, const char *refs_data, uint32 refs_len);
-extern void sift_deps_writer_mark_candidate(SiftLookupDepsWriter *w, uint32 g);
 extern bool sift_deps_writer_copy_slot(SiftLookupDepsWriter *w, uint32 dst_g,
 									   const SiftDerivedListPart *src, uint32 src_g,
 									   struct SiftDerivedListCache *cache, uint32 spec_sig,
@@ -231,7 +208,5 @@ extern bool sift_deps_writer_copy_slot(SiftLookupDepsWriter *w, uint32 dst_g,
 extern void sift_deps_writer_finish(SiftLookupDepsWriter *w, uint32 ng,
 									struct SiftRdepBuilder *rdep,
 									SiftSecInput *sec_out, bool *has_refs_out);
-extern bool sift_deps_writer_has_rdep(const SiftLookupDepsWriter *w);
-extern void sift_deps_writer_close(SiftLookupDepsWriter *w);
 
 #endif

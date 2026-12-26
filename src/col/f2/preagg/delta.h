@@ -48,21 +48,8 @@ sift_preagg_part_delta_ok(uint64 nrows, uint64 ndead)
 	return ndead <= Min(cap, nrows * SIFT_PREAGG_DEAD_PCT / 100);
 }
 
-
 extern bool sift_preagg_has_pending_row(const SiftF2GranOffer *o);
 extern bool sift_preagg_pending_mask(const SiftF2GranOffer *o, uint64 *dead);
-
-/*
- * The rows of the granule the snapshot does not see (o->gd is the entry of granule o->g in the directory of the part): those the deletion vector shows deleted to the snapshot and those the pending deletes
- * (o->px) name, ascending, in dead (SIFT_PREAGG_DEAD_MAX of them). Their number, or -1 when there are more than sift_preagg_delta_ok allows.
- */
-extern int	sift_preagg_dead_rows(const SiftF2GranOffer *o, uint16 *dead);
-
-/*
- * All rows of the granule excluded for an MVCC non-serializable snapshot: the dead rows unioned with any rows whose inserter XID is not visible to the snapshot (for SIFT_GVIS_PER_ROW),
- * ascending, in excl. Their number, or -1 when there are more than sift_preagg_delta_ok allows.
- */
-extern int	sift_preagg_excl_rows(const SiftF2GranOffer *o, uint16 *excl);
 
 struct SiftPartDict;
 struct SiftColDeltaGranMap;
@@ -80,15 +67,6 @@ typedef struct SiftPreaggReads
 	const struct SiftColDeltaGranMap *prior_patch;	/* optional col-delta state baked into gran */
 	Size       *peak_bytes;
 } SiftPreaggReads;
-
-/*
- * Subtracts the rows of an ascending list (the dead/unseen rows, the rows a predicate excludes, or their union: the caller checks sift_preagg_excl_ok) from the groups of a cube of a granule; the group of a
- * row is found by its dimensions, which are read at the rows only. A group left with no row keeps its cell with row_count 0. False, with the cells untouched, when a row exhausts an extreme of a non-uniform group
- * and the query reads the minimum or maximum of that measure, is NaN or infinite, has a float_sum measure that contains non-finite values, has a distinct set that cannot be
- * subtracted, or its group is not in the cube.
- */
-/* Sets want[leaf] for the columns sift_preagg_v2_subtract reads at the rows: the dimensions, measures, and distinct columns the query reads */
-extern void sift_preagg_v2_subtract_cols(const SiftPreaggCubeDesc *cd, const SiftPreaggReads *reads, bool *want);
 
 extern bool sift_preagg_v2_subtract(const SiftPreaggCubeDesc *cd, SiftPreaggGran *gran, const SiftGranuleView *v, const uint16 *rows, uint16 nrows, const SiftPreaggReads *reads);
 

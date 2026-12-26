@@ -30,7 +30,6 @@ extern bool sift_f2_jsonb_paths_exact(Relation rel, bool is_table, const Bitmaps
 extern bool sift_f2_jsonb_recordset_exact(Relation rel, bool is_table, int group_leaf, const Bitmapset *paths);
 extern bool sift_f2_jsonb_float8_paths_bounded(Relation rel, bool is_table, const Bitmapset *paths, double limit);
 extern int	sift_f2_jsonb_member_leaf(Oid relid, int att, const List *path);
-extern int	sift_f2_jsonb_path_leaf(Oid relid, int att, const List *path);
 extern bool sift_f2_jsonb_path_declared(Oid relid, bool is_table, int att, const List *path);
 
 /* The device plan (f2_gpu_plan.c) */

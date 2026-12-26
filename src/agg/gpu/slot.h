@@ -11,9 +11,6 @@
 
 #include "agg/gpu/shm.h"
 
-extern bool sift_gpu_worker_alive(const SiftGpuShm *shm);
-extern bool sift_gpu_worker_fresh(SiftGpuShm *shm);
-
 /* The move of the slot from (gen, from) to (gen, to); false when it is no longer there */
 extern bool sift_gpu_slot_move(SiftGpuSlot *s, uint32 gen, SiftGpuSlotState from, SiftGpuSlotState to);
 /* The owner's own moves (CLAIMED to SUBMITTED, DONE to FREE): nobody else moves the slot of a live owner there */
@@ -23,13 +20,6 @@ extern void sift_gpu_slot_set(SiftGpuSlot *s, uint32 gen, SiftGpuSlotState st);
 /* The job of (gen, from) is over, its answer in the slot: the owner is woken, and the slot freed when the owner left */
 extern void sift_gpu_slot_finish(SiftGpuSlot *s, uint32 gen, SiftGpuSlotState from);
 
-/* ---- a backend ---- */
-/* A free slot claimed for this backend, its generation in *gen; -1 when every slot stays busy for a short wait */
-extern int	sift_gpu_slot_claim(SiftGpuShm *shm, uint32 *gen);
-/* True when the worker answered the job of (gen); false when it is gone */
-extern SiftGpuSlotState sift_gpu_slot_wait(SiftGpuShm *shm, SiftGpuSlot *s, uint32 gen);
-extern bool sift_gpu_slot_page(SiftGpuSlot *s, uint32 gen);
-extern bool sift_gpu_slot_result(SiftGpuShm *shm, SiftGpuSlot *s, uint32 gen, const char *stage, MemoryContext cx, SiftVkResult *res);
 /* The backend leaves the slot of (gen) (an error, a cancel): the worker drops the job and frees it; one that never submitted, or whose worker is gone, frees it itself */
 extern void sift_gpu_slot_abandon(SiftGpuShm *shm, SiftGpuSlot *s, uint32 gen);
 

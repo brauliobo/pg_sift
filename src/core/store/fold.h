@@ -3,11 +3,6 @@
 
 #include "core/host.h"
 
-static const char SIFT_DELTA_UNSUPPORTED_PATCH[] = "unsupported_patch";
-static const char SIFT_DELTA_ROW_LIMIT_SLUG[] = "delta_row_limit";
-static const char SIFT_DELTA_OVERLAY_MEMORY_LIMIT_SLUG[] = "overlay_memory_limit";
-static const char SIFT_DELTA_SCHEMA_CONVERSION[] = "schema_conversion";
-
 typedef struct SiftDeltaFoldOps
 {
 	Size		size;

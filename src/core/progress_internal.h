@@ -128,7 +128,6 @@ typedef struct ProgressHistory
 
 extern ProgressSample sift_progress_sum(const ProgressRow *row);
 extern void sift_progress_legacy(const ProgressRow *row, void *arg);
-extern void sift_progress_notice(const ProgressRow *row, const char *name, TimestampTz since, const char *next);
 extern const ProgressHistory *sift_progress_last(void);
 extern void sift_progress_visit(void (*visit) (const ProgressRow *, void *), void *arg, uint64 *loss, TimestampTz *epoch);
 #ifdef SIFT_TESTING

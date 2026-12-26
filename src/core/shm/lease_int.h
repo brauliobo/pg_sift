@@ -13,8 +13,6 @@
 #include "core/shm/lease_retired.h"
 #include "core/shm/manifest_int.h"
 
-#define LEASE_NAME		"sift_shm_lease_3"
-#define LEASE_TRANCHE	"sift_shm_lease"
 #define LEASE_EVICTING PG_UINT32_MAX
 #define SIFT_LEASE_SCALE_CAP	32768U
 #define SIFT_LEASE_CLAIM_SHARDS	64U
@@ -78,6 +76,5 @@ typedef struct SiftMetaLeaseTable
 	SiftTidLeaseIdx tid_idx;
 	SiftMetaLeaseSlot extra[FLEXIBLE_ARRAY_MEMBER];
 } SiftMetaLeaseTable;
-
 
 #endif

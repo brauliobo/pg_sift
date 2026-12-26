@@ -10,12 +10,6 @@
 #include "col/f2/agg/proj/pred.h"
 #include "col/f2/key/plan.h"
 
-typedef struct SiftAggProjSeek
-{
-	SiftKeySpec ks;
-	SiftKeyPlan plan;
-} SiftAggProjSeek;
-
 extern int sift_agg_proj_seek_prepare(const SiftProjPartSpec *pps, const SiftProjSpec *spec, const SiftProjPred *p, int n, SiftKeySpec *ks_out, SiftKeyPred **kp_out);
 
 #endif							/* SIFT_COL_F2_AGG_PROJ_SEEK_H */

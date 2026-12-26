@@ -7,8 +7,6 @@
 #include "core/host.h"
 #include "col/f2/del/delvec.h"
 
-extern const char *sift_dv_cov_check_stream(const char *bytes, uint32 base_len, uint32 *entries_off_out);
-
 #ifndef SIFT_HREF_STANDALONE
 struct SiftPartDesc;
 extern bool sift_dv_read_coverage(Relation rel, const struct SiftPartDesc *d,

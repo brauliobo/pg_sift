@@ -116,7 +116,6 @@ typedef struct config_enum_entry SiftEnumEntry;
  */
 #define SIFT_REGROW(p, n)				((p) = (p) ? repalloc((p), (n)) : palloc(n))
 #define SIFT_REGROW_IN(cx, p, n)		((p) = (p) ? repalloc((p), (n)) : MemoryContextAlloc((cx), (n)))
-#define SIFT_REGROW_HUGE_IN(cx, p, n)	((p) = (p) ? repalloc_huge((p), (n)) : MemoryContextAllocHuge((cx), (n)))
 
 /*
  * The arrays a segment writer builds are freed with the segment, and the host should give that memory back to the system when they are: the writer asks (once for each

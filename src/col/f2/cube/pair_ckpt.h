@@ -40,25 +40,14 @@ sift_pair_iter_close(SiftPairIter *it)
 }
 
 extern bool sift_pck2_check(const SiftScopeSection *s);
-extern bool sift_pck2_exact(const SiftScopeSection *s);
 extern uint32 sift_pck2_lookup(const SiftScopeSection *s, int64 member, int64 *keys, uint32 max);
 extern void sift_pck2_write_iter(SiftScopeWrite *out, SiftPairIter *it, MemoryContext mcxt, uint64 pool_limit);
-extern void sift_pck2_write_pairs(SiftScopeWrite *out, const SiftScopePairMap *pm);
 
 extern SiftPairIter *sift_pck2_iter_open(const SiftScopeSection *s);
-extern SiftPairIter *sift_pck2_iter_open_from(const SiftScopeSection *s, int64 start_member);
 extern SiftPairIter *sift_ent_route_iter_open(const SiftScopeSection *s);
 extern SiftPairIter *sift_spm_iter_open(const SiftScopePairMap *pm);
-extern SiftPairIter *sift_spm_iter_open_from(const SiftScopePairMap *pm, int64 start_member);
-extern SiftPairIter *sift_scope_member_iter_open(const SiftScopeMeta *m);
 
 extern SiftScopePairMap *sift_pck2_pairmap(const SiftScopeSection *s);
-extern SiftScopePairMap *sift_pck2_overlay_pairmap(const SiftScopeSection *s, SiftScopePairMap *edits,
-												   const int64 *changed, uint32 nchanged, uint32 hint_nkeys);
-extern int64 *sift_pck2_keys_touched(const SiftScopePairMap *pm, const SiftScopeGranSource *src,
-									 uint32 lo, uint32 hi, uint32 *n);
-extern void sift_pck2_collect_node_ents(const SiftScopeMeta *old, const SiftScopeL1Node *nd,
-										const SiftScopePairMap *pm, int64 **ents, uint32 *n, uint32 *cap);
 
 extern void sift_pair_iter_diff(SiftPairIter *old_it, SiftPairIter *new_it,
 								SiftPairDiffCb cb, void *cb_arg,
@@ -80,13 +69,10 @@ typedef struct SiftPck2Stage
 	uint32		rcap;
 } SiftPck2Stage;
 
-extern bool sift_pck2_read_hdr(const SiftScopeSection *s, SiftPairCkptV2Hdr *h);
 extern bool sift_pck2_find_block(const SiftScopeSection *s, const SiftPairCkptV2Hdr *h, int64 member,
 								 uint64 *bidx_out, SiftPairBlockV2 *blk_out);
 extern void sift_pck2_stage_flush(SiftPck2Stage *st, struct SiftScopePool *pool, struct StringInfoData *buf,
 								  SiftPairBlockV2 **blocks, uint64 *nblocks, uint64 *bcap, bool *any_mult);
-extern void sift_pck2_write_assembled(SiftScopeWrite *out, uint64 nmembers, uint64 npairs, bool any_mult,
-									  const SiftPairBlockV2 *blocks, uint64 nblocks, struct SiftScopePool *pool);
 typedef struct SiftPck2WalkPreaggCtx
 {
 	const SiftScopePairMap *pm;

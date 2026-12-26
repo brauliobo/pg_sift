@@ -16,9 +16,6 @@ extern PGDLLIMPORT const CustomScanMethods sift_agg_join_plan_methods;
 extern PGDLLIMPORT const CustomScanMethods sift_agg_asof_plan_methods;
 
 extern void sift_agg_materialize_inner(PlannerInfo *root, RelOptInfo *joinrel, RelOptInfo *outerrel, RelOptInfo *innerrel, JoinType jointype, JoinPathExtraData *extra);
-extern bool sift_agg_join_search_quals_raise(PlannerInfo *root);
-extern bool sift_agg_path_raises_lookup(PlannerInfo *root, const Path *path, bool *raises);
-extern void sift_agg_path_raises_store(PlannerInfo *root, const Path *path, bool raises);
 extern void sift_agg_join_paths(PlannerInfo *root, RelOptInfo *joinrel, RelOptInfo *outerrel, RelOptInfo *innerrel, JoinType jointype, JoinPathExtraData *extra);
 extern bool sift_agg_join_path_info(const CustomPath *cp, JoinType *jointype, List **restrictlist);
 extern void sift_agg_asof_paths(PlannerInfo *root, RelOptInfo *joinrel, RelOptInfo *outerrel, RelOptInfo *innerrel, JoinType jointype, JoinPathExtraData *extra);
@@ -29,17 +26,6 @@ extern void sift_agg_semi_paths(PlannerInfo *root, RelOptInfo *joinrel, RelOptIn
 extern bool sift_agg_rels_have_index(PlannerInfo *root, Relids relids);
 /* Does a relation of the statement belong to the library (a sift_table, or a table with a sift or sift_col index): a statement that has none is no concern of its hooks */
 extern bool sift_query_touches_sift(PlannerInfo *root);
-
-/* The resno of the entry of a plan's target list that is the Var v (varno and varattno), 0 when none is: the column of the child that gives it */
-extern int	sift_agg_child_resno(const List *tlist, const Var *v);
-/* whether a Var is one of the columns a path outputs (its pathtarget holds expressions, not target entries) */
-extern bool sift_agg_target_has(const PathTarget *target, const Var *v);
-/* whether any RTE in relids contains a volatile function (subquery, VALUES, or function RTE) */
-extern bool sift_agg_relids_have_volatile_rte(PlannerInfo *root, Relids relids);
-/* whether any base rel in relids has volatile baserestrictinfo */
-extern bool sift_agg_relids_have_volatile_quals(PlannerInfo *root, Relids relids);
-/* whether all Vars in expr are resolvable from outer/inner pathtargets without subplans/volatile funcs */
-extern bool sift_agg_join_expr_in_targets(Node *n, const PathTarget *ot, const PathTarget *it, bool allow_inner);
 
 /* The paths of a base relation under an index of format major 2 (agg/cost/cost.c): its rows from the statistics of the index when they are trusted, then the scan with the filter of its join */
 extern void sift_agg_rel_paths(PlannerInfo *root, RelOptInfo *rel, Index rti, RangeTblEntry *rte);

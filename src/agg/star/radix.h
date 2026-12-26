@@ -43,9 +43,6 @@ extern void sift_star_radix_spill_dim(SiftStarRadix *rx, const SiftStarDim *dim,
 /* Serialize one SiftStarRow into the radix partition set (is_null=false) or null-key spill set (is_null=true) */
 extern void sift_star_radix_put(SiftStarRadix *rx, const SiftStarShape *sh, const SiftStarRow *row, bool is_null);
 
-/* Read next row from a spill partition (parts or nulls); string pointers valid until next call */
-extern bool sift_star_radix_get(SiftStarRadix *rx, SiftSpillSet *set, uint32 part, const SiftStarShape *sh, SiftStarRow *row);
-
 /* Load a full partition, distinct-keys pass, or one streamed chunk from rx->parts[part] into dim */
 extern bool sift_star_radix_load(SiftStarRadix *rx, uint32 part, const SiftStarShape *sh, SiftStarDim *dim,
 								 bool chunked, bool rewind, bool in_keys, bool *chunk_more);

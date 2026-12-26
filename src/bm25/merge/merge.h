@@ -8,21 +8,8 @@
 
 #include "bm25/segment/segment.h"
 
-#ifdef SIFT_TESTING
-typedef struct SiftMergeWork
-{
-	int64		loads, visits, orderings, comparisons, additions, removals, rechecks, publications, recycles, max_inputs, workspace;
-} SiftMergeWork;
-extern SiftMergeWork sift_merge_work;
-#define MERGE_WORK(expr) (sift_merge_work.expr)
-#else
-#define MERGE_WORK(expr) ((void) 0)
-#endif
-
 #define SIFT_MERGE_FANIN		8		/* segments of a tier that trigger a merge (the default of a host that lets it be set) */
 #define SIFT_MERGE_MAX_SEGMENTS	32		/* more directory entries than this trigger a merge of the smallest segments (2 * fanin from a fanin of 16 up) */
-#define SIFT_MERGE_MIN_FANIN	2		/* the range of merge_fanin of the PostgreSQL host */
-#define SIFT_MERGE_MAX_FANIN	32
 /* STOR[STOR-BM25-10]: dead-seg rewrite threshold 50%->25% + drop dead wbuf docs on promote (step.c:473) */
 #define SIFT_MERGE_DEAD_PCT		25		/* percent of dead documents from which a lone segment is rewritten */
 

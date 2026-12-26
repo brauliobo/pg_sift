@@ -44,12 +44,6 @@ typedef struct SiftScanCost
 	double		rows_read;
 } SiftScanCost;
 
-static inline double
-sift_cost_clamp(double v, double lo, double hi)
-{
-	return v < lo ? lo : v > hi ? hi : v;
-}
-
 /* sift_f2_wire::scan_cost: the probability a granule hits a scattered IN list of row selectivity sel, the share of the granules left, and the price */
 extern double sift_scattered_in_hit(double sel);
 extern void sift_scan_cost_of(const SiftScanCostIn *in, SiftScanCost *out);

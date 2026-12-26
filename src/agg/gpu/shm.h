@@ -162,20 +162,9 @@ extern PGDLLEXPORT void sift_gpu_worker_main(Datum main_arg);
 
 typedef struct SiftGpuConn SiftGpuConn;
 
-/*
- * The device for this backend: the shared worker (started when none is up), or with allow_local a device of the backend's own when the worker cannot be had. NULL, and why, when there is none
- * (a build without Vulkan, no usable device, no room for a worker and no leave to open one).
- */
-extern SiftGpuConn *sift_gpu_conn_open(bool allow_local, const char **why);
 /* The device of the backend's own (gpu_local.c): opened for the session, NULL and why when there is none */
 extern SiftVk *sift_gpu_local_open(const char **why);
-extern void sift_gpu_conn_close(SiftGpuConn *c);
-extern const SiftVkCaps *sift_gpu_conn_caps(const SiftGpuConn *c);
-extern bool sift_gpu_conn_shared(const SiftGpuConn *c);
-/* The most bytes of chunks one job carries. */
-extern uint64 sift_gpu_conn_batch_bytes(const SiftGpuConn *c);
 /* resident[i] = 1 when the chunk of keys[i] is on the device now, once its cache is sized for jobs whose tables take `tables` bytes (SiftVkJob.tables) */
-extern void sift_gpu_conn_resident(SiftGpuConn *c, uint64 tables, const SiftVkKey *keys, uint32 n, uint8 *resident);
 typedef enum SiftGpuResPart
 {
 	SIFT_GPU_PART_ACC = 0,
@@ -183,15 +172,6 @@ typedef enum SiftGpuResPart
 	SIFT_GPU_PART_RETRY
 } SiftGpuResPart;
 
-typedef void (*SiftGpuResSink) (SiftGpuResPart part, const void *data, uint32 nrec, uint64 first_rec, void *arg);
-
 extern void sift_gpu_wire_layout(SiftGpuWireJob *wj, const SiftVkJob *job);
-extern void sift_gpu_wire_pack_slice(char *stage, uint64 p0, uint64 p1, const SiftGpuWireJob *wj, const SiftVkJob *job);
-extern bool sift_gpu_slot_req_page(SiftGpuSlot *s, uint32 gen);
-extern bool sift_gpu_slot_stream(SiftGpuShm *shm, SiftGpuSlot *s, uint32 gen, const char *stage, SiftVkResult *res, SiftGpuResSink sink, void *arg);
-extern void sift_gpu_result_feed(const SiftVkJob *job, const SiftVkResult *res, SiftGpuResSink sink, void *arg);
-
-extern SiftVkStatus sift_gpu_conn_run_stream(SiftGpuConn *c, const SiftVkJob *job, SiftVkResult *res, SiftGpuResSink sink, void *arg);
-extern const char *sift_gpu_conn_error(const SiftGpuConn *c);
 
 #endif							/* SIFT_AGG_GPU_SHM_H */

@@ -53,12 +53,6 @@ extern uint64 sift_lease_gen_cursor(const RelFileLocator *loc);
 
 /* n pages of the pool of the file, all of them or none (false): one compare-and-swap, no lock */
 extern bool sift_lease_page_take(const RelFileLocator *loc, BlockNumber *blks, int n);
-/* A page of the pool of the file, false when it has none */
-static inline bool
-sift_lease_page_pop(const RelFileLocator *loc, BlockNumber *blk)
-{
-	return sift_lease_page_take(loc, blk, 1);
-}
 /*
  * True when the pool is empty and this backend is to fill it (false: it holds pages, someone else is filling it, or there is no slot); a call that returns true is followed by sift_lease_page_fill. *lost is
  * true when the pool was never filled since its slot was claimed: what an earlier pool of the file held (a restart, a crash or another file's use of the slot took it from the shared memory) is not known to it.
@@ -73,8 +67,6 @@ extern int	sift_lease_page_drain(const RelFileLocator *loc, BlockNumber *blks);
 extern int	sift_lease_retired_drain(const RelFileLocator *loc, BlockNumber *pages);
 
 /* The file is gone (DROP, TRUNCATE, a rewrite), or every file of the database is: their slots are given up with what is left of their chunks and pools, for the next file to take */
-extern void sift_lease_invalidate(const RelFileLocator *loc);
-extern void sift_lease_invalidate_db(Oid db);
 extern void sift_fsm_note_orphans(const RelFileLocator *loc);
 
 /* Where a writer locks Block 0 exclusively (counted by the testing library: sift._test_lease_block0_x) */

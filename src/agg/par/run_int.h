@@ -99,10 +99,6 @@ typedef struct ParKind
 	bool		merges;
 } ParKind;
 
-extern const ParKind par_kind_group;
-extern const ParKind par_kind_distinct;
-extern const ParKind par_kind_rows;
-
 extern int	par_add_leaf(ParShape *sh, int leaf, bool codes);
 static inline int
 par_leaf_of(const int *first, const SiftAggCol *c)
@@ -112,12 +108,6 @@ par_leaf_of(const int *first, const SiftAggCol *c)
 
 /* A column that reads as itself: no derivation, no JSON key, no scale */
 extern bool par_plain_col(const SiftAggCol *c);
-
-/* Whether the column c is a key or an argument the threads read (a plain column, or one the spec computes by a derive of a plain column and plain conditions), with its leaves added to the shape */
-extern bool par_src_of(ParShape *sh, const SiftAggSpec *sp, const int *first, const SiftAggCol *c, ParSrc *s);
-
-/* The keys of the statement: integer or text columns (ktext tells which) the threads read, with their sources in key_src */
-extern bool par_keys_of(const SiftAggSpec *sp, const int *first, ParShape *sh);
 
 /* The rows of a granule that a thread folds, and their leaves decoded */
 typedef struct ParLoad
@@ -129,14 +119,9 @@ typedef struct ParLoad
 	ColView    *cv;
 } ParLoad;
 
-/* false, with err filled, when the granule is not for this thread (SIFT_ERR_ARENA_FULL, SIFT_ERR_SERIAL) or cannot be decoded; ld->nact is 0 when no row passes (no leaf is decoded) */
-extern bool par_load(const ParShape *sh, const SiftPinSlot *sl, SiftArena *scratch, SiftErr *err, ParLoad *ld);
-
 /* qual.c: whether the quals of the spec that no scan key says are ones a thread runs (added to sh, with their leaves), and the rows of ld they leave */
 extern bool par_quals_of(const SiftAggSpec *sp, const int *first, ParShape *sh, ParQual *quals);
 extern bool par_quals_apply(const ParShape *sh, ParLoad *ld, SiftArena *scratch, SiftErr *err);
-/* 1 for each row of ld that passes and is not null in cv, else 0 (the COUNT(x) of the row); NULL when the arena is full */
-extern uint64 *par_nonnull_flags(const ParLoad *ld, const ColView *cv, SiftArena *scratch, SiftErr *err);
 
 static inline SiftStrRef
 par_str_at(const ParLoad *ld, const ColView *cv, uint32 r)

@@ -99,7 +99,6 @@ extern void sift_stream_add_source(SiftStreamExec *se, SiftStreamNext next, void
 /* Reads the parts up to one batch of one of them, emitting the groups or rows that are final; false once everything is out (the groups of that last step are emitted too) */
 extern bool sift_stream_step(SiftStreamExec *se);
 /* Steps to the end of the parts or to the limit */
-extern void sift_stream_run(SiftStreamExec *se);
 extern void sift_stream_free(SiftStreamExec *se);
 
 #endif							/* SIFT_AGG_STREAM_EXEC_H */

@@ -23,12 +23,6 @@
 #define SIFT_STAR_MAX_PAY		16
 #define SIFT_STAR_RANGE_LIST_MAX 16		/* default range-list cap when budget is unset; scaled from budget by sift_star_range_list_max() */
 
-static inline int
-sift_star_range_list_max(uint64 budget)
-{
-	return budget == 0 ? SIFT_STAR_RANGE_LIST_MAX : (int) Min(Max(budget / 1024, 64), 4096);
-}
-
 typedef enum SiftAggJoinMode
 {
 	SAGG_J_INNER_EQUI = 1,
@@ -66,13 +60,6 @@ sift_star_preserves_dim(SiftAggJoinMode mode)
 	return mode == SAGG_J_RIGHT_EQUI || mode == SAGG_J_FULL_EQUI || mode == SAGG_J_RANGE_RIGHT || mode == SAGG_J_RIGHT_ANTI;
 }
 
-/* The fact rows only mark the rows of the dimension they match: the rows the join keeps of it come out when the scan ends, and no pair */
-static inline bool
-sift_star_only_marks(SiftAggJoinMode mode)
-{
-	return mode == SAGG_J_RIGHT_ANTI;
-}
-
 /* A dimension of no row leaves no fact row: an inner or semi join, by keys or periods */
 static inline bool
 sift_star_emptied_by_dim(SiftAggJoinMode mode)
@@ -85,12 +72,6 @@ static inline bool
 sift_star_keeps_fact(SiftAggJoinMode mode)
 {
 	return mode == SAGG_J_LEFT_EQUI || mode == SAGG_J_FULL_EQUI || mode == SAGG_J_RANGE_LEFT;
-}
-
-static inline bool
-sift_star_preserves_only_dim(SiftAggJoinMode mode)
-{
-	return sift_star_preserves_dim(mode) && !sift_star_keeps_fact(mode);
 }
 
 /* A dimension too big for its share of work_mem is read in chunks of its rows (agg/star/run.h): its keys alone tell which fact rows match a row, including inner and right range joins. A range semi, anti or left join (its unmatched fact rows need every period) and a key join that keeps or filters fact rows with an ON condition on the pairs need the whole dimension */
@@ -190,13 +171,6 @@ typedef struct SiftStarDim
 	struct SiftStarLazy *lazy;	/* on-demand B-tree point probing (agg/star/lazy.h); NULL for eager hash */
 } SiftStarDim;
 
-/* the bytes of the bitmap of the rows of a dimension a fact row matched (SiftStarDim.matched) */
-static inline Size
-sift_star_matched_bytes(const SiftStarDim *d)
-{
-	return ((Size) d->nrows + 63) / 64 * sizeof(uint64);
-}
-
 /* row i (0-based) of a table of the hash form has a non-null-safe NULL key, which no fact row matches (the dense form has no NULL key) */
 static inline bool
 sift_star_row_null_key(const SiftStarDim *d, uint32 i)
@@ -242,10 +216,6 @@ sift_star_dim_peak_extra(const SiftStarDim *d)
 
 /* Minimum bytes a 1-row hash table of shape takes in sift_star_dim_add. */
 extern uint64 sift_star_min_hash_bytes(const SiftStarShape *sh);
-/* The bytes the table takes for nrows rows of str_bytes bytes of strings each, as sift_star_dim_add counts them: what the planner expects of a dimension */
-extern double sift_star_table_est(const SiftStarShape *sh, double nrows, double str_bytes);
-/* The same for a dimension of unique integer keys spread over span values in the dense form (agg/star/dense.h); -1 when the table would not keep that form */
-extern double sift_star_dense_est(const SiftStarShape *sh, double nrows, double span, double str_bytes);
 /* false when the row would take the table past its budget (the first row of an empty table, as a hash join batch takes it, only past one allocation) (nothing is added) */
 extern bool sift_star_dim_add(SiftStarDim *d, const SiftStarRow *row);
 /* the index over the rows added */
@@ -253,7 +223,6 @@ extern void sift_star_dim_finish(SiftStarDim *d);
 extern void sift_star_dim_free(SiftStarDim *d);
 /* The finished table as a join of shape sh reads it (its own mode, the payload column c of it in column pay_of[c] of the table): the arrays of the table, never freed through the view */
 extern void sift_star_dim_view(SiftStarDim *view, const SiftStarDim *table, const SiftStarShape *sh, const int *pay_of);
-extern void sift_star_dim_flat_map(SiftStarDim *d, const char *src);
 
 /* The key columns of the fact batch the dimension is probed with (a range join: key[0] is the column the periods are of) */
 typedef struct SiftStarProbe
@@ -273,22 +242,10 @@ sift_star_parts_split(const SiftStarShape *sh)
 {
 	return !sift_star_period(sh->mode) && sh->nkeys > 0;
 }
-/* whether the rows of the table fall in more than one of nparts parts: when not (one key, or NULL keys), more parts never make the part of the table smaller */
-extern bool sift_star_dim_splits(const SiftStarDim *d, uint32 nparts);
-/* the closed bounds of period r of the dimension, its open ends stepped in (push.c); false when it holds no value */
-extern bool sift_star_dim_range(const SiftStarDim *dim, uint32 r, int64 *lo_out, int64 *hi_out);
-extern uint32 sift_star_probe_part(const SiftStarShape *sh, const SiftStarProbe *p, uint32 r, uint32 nparts);
 
 /* match[r] = the 1-based first dimension row of the key of fact row r (0: none) for the rows of active; returns the rows that matched. An equi join only */
 /* Probe a single key in its stored form, after any dimension-side conversion. */
-extern uint32 sift_star_probe_i64(const SiftStarDim *d, int64 key, bool valid);
-extern uint32 sift_star_probe_key(const SiftStarDim *d, const SiftStarDim *src, uint32 row);
 extern uint32 sift_star_probe(const SiftStarDim *d, const SiftStarProbe *p, uint32 *match);
-/*
- * mask &= the rows the join keeps (inner and semi: those with a match; anti: those without; left: all); gate, when not NULL, are the rows the join applies to: a row that is not in it has no match.
- * Returns the rows of mask left.
- */
-extern uint16 sift_star_apply(const SiftStarDim *d, const uint32 *match, const uint64 *gate, uint16 n, uint64 *mask);
 /* column pay of the dimension for each of n rows: dim_row[i] (1-based, 0: none, which is NULL); bits for an int or a float8, views for a string; valid_out is the rows that are not NULL */
 extern void sift_star_gather_bits(const SiftStarDim *d, int pay, const uint32 *dim_row, uint16 n, uint64 *out, uint64 *valid_out);
 extern void sift_star_gather_str(const SiftStarDim *d, int pay, const uint32 *dim_row, uint16 n, SiftStrView *out, uint64 *valid_out);
@@ -313,7 +270,6 @@ extern void sift_star_cursor_free(SiftStarCursor *cur);
 
 /* fact_idx[k] and dim_row[k] (0: none) of at most cap pairs; returns how many; a left join gives an unmatched row one pair with dim_row 0 */
 extern uint32 sift_star_expand(const SiftStarDim *d, const SiftStarProbe *p, const uint64 *gate, SiftStarCursor *cur, uint16 *fact_idx, uint32 *dim_row, uint32 cap);
-extern bool sift_star_cursor_done(const SiftStarCursor *cur, uint16 n);
 
 /* What a key column of the dimension tells the scan of the fact table, from the keys it holds */
 typedef struct SiftStarRange
@@ -343,8 +299,6 @@ typedef struct SiftStarPush
 	bool		empty;			/* the join keeps no fact row: the scan need not run */
 } SiftStarPush;
 
-/* Coalesce smallest gaps of nr sorted disjoint ranges down to at most max_ranges; returns new count */
-extern int	sift_star_coalesce_ranges(SiftStarRange *ranges, int nr, int max_ranges);
 /* The push of key column k (palloc'd lists, in the current context) */
 extern SiftStarPush sift_star_push(const SiftStarDim *d, int k);
 

@@ -13,7 +13,6 @@ struct curl_slist;
 #endif
 
 #define SC_OK						0
-#define SC_GLOBAL_DEFAULT			3
 #define SC_READFUNC_ABORT			0x10000000
 #define SC_INFO_RESPONSE_CODE		0x200002
 

@@ -62,17 +62,6 @@ sift_rec_table_init(SiftSaltedHT *ht, uint32 slots, const SiftRadixShape *shape)
 	ht->inline_ext = shape->inline_ext;
 }
 
-/* The hash of the group of a record, and its length */
-
-static inline uint32
-sift_rec_len(const uint8 *rec)
-{
-	uint32		len;
-
-	memcpy(&len, rec, sizeof(len));
-	return len;
-}
-
 /* Every group of the table, as its state record and a value record for each value of its set, to put */
 extern void sift_rec_flush_ht(const SiftSaltedHT *ht, const SiftRadixShape *shape, SiftRecBuf *buf, SiftRecPut put, void *arg);
 

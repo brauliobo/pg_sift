@@ -99,8 +99,6 @@ typedef struct SiftProjLayoutCol
 } SiftProjLayoutCol;
 
 #define SIFT_PROJ_LAYOUT_MAX	(4 * SIFT_PROJ_MAX_COLS + 2)
-extern int	sift_proj_layout_width(const SiftProjSpec *s, const SiftProjColumns *cols);
-extern int	sift_proj_layout(const SiftProjSpec *s, const SiftProjColumns *cols, SiftProjLayoutCol *out);
 
 /* ---- which base parts a projection stands for ---- */
 
@@ -152,9 +150,6 @@ typedef struct SiftProjPartServe
 } SiftProjPartServe;
 
 extern SiftProjPartServe sift_proj_serve_part(const SiftProjServeIn *in);
-extern bool sift_proj_dv_unchanged(const SiftPartDesc *base, const SiftProjLink *link);
-extern void sift_proj_spec_uses(const SiftProjSpec *s, const SiftProjColumns *cols, bool *used);
-extern const SiftProjLink *sift_proj_link_of(const SiftProjParts *p, uint64 src_gen);
 
 struct SiftF2Store;
 

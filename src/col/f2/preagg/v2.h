@@ -19,7 +19,7 @@
 #include "core/calendar.h"
 #include "core/nan_fold.h"
 #include "core/hash.h"
-#include "core/int128.h"
+#include <stdint.h>
 #include "core/host.h"
 
 #include "col/granule/granule.h"
@@ -126,12 +126,6 @@ typedef enum SiftPreaggDimKind
 	SIFT_PDIM_DATE_YEAR,
 	SIFT_PDIM_IMAGE32
 } SiftPreaggDimKind;
-
-static inline bool
-sift_preagg_dict_dim(SiftPreaggDimKind kind)
-{
-	return kind == SIFT_PDIM_DICT32 || kind == SIFT_PDIM_IMAGE32;
-}
 
 #define SIFT_PAG_DAY_US SIFT_DATEBIN_DAY
 
@@ -472,74 +466,6 @@ sift_pm_nan_avg(const SiftPreaggMeasure *pm)
 	return sift_f8_quiet(isnan(pm->u.f.max_f) ? pm->u.f.max_f : sift_pm_nan_sum(pm));
 }
 
-/*
- * The n-th float of one fact (the elements of a row in a group of a cube of SIFT_PCUBE_PER_FACT) added to their compensated sum, an infinity in the flags apart; a NaN is the sum from there on, of
- * several the one the mean's addition op leaves (sift_nan_fold). Finite values whose
- * sum leaves the range of a double are kept as their running mean from there on (SIFT_PM_SUM_OVERFLOW), which stays finite.
- */
-static inline void
-sift_pag_fact_add_f8(double *sum, double *comp, uint32 *flags, uint32 n, double v, SiftNanOp op)
-{
-	double		t;
-
-	if (isnan(v))
-	{
-		*sum = (*flags & SIFT_PM_HAS_NAN) ? sift_nan_fold(op, *sum, v) : v;
-		*flags |= SIFT_PM_HAS_NAN;
-	}
-	else if (*flags & SIFT_PM_HAS_NAN)
-		return;
-	else if (isinf(v))
-		*flags |= v > 0 ? SIFT_PM_HAS_PINF : SIFT_PM_HAS_NINF;
-	else if (*flags & SIFT_PM_SUM_OVERFLOW)
-		*sum += v / n - *sum / n;
-	else if (isfinite(t = *sum + v))
-	{
-		*comp += fabs(*sum) >= fabs(v) ? (*sum - t) + v : (v - t) + *sum;
-		*sum = t;
-	}
-	else
-	{
-		const double mean = *sum / (n - 1) + *comp / (n - 1);
-
-		*sum = mean + (v / n - mean / n);
-		*comp = 0;
-		*flags |= SIFT_PM_SUM_OVERFLOW;
-	}
-}
-
-/* The mean of the n floats of one fact */
-static inline double
-sift_pag_fact_mean_f8(double sum, double comp, uint32 flags, uint32 n)
-{
-	if (flags & SIFT_PM_HAS_NAN)
-		return sift_f8_quiet(sum);
-	if ((flags & SIFT_PM_HAS_PINF) && (flags & SIFT_PM_HAS_NINF))
-		return sift_f8_inf_nan();
-	if (flags & (SIFT_PM_HAS_PINF | SIFT_PM_HAS_NINF))
-		return flags & SIFT_PM_HAS_PINF ? INFINITY : -INFINITY;
-	return flags & SIFT_PM_SUM_OVERFLOW ? sum : sum / n + comp / n;
-}
-
-/* The per-measure sums of one fact, whose mean a per-fact cube adds as one value */
-typedef struct SiftPagFacts
-{
-	uint32		cnt[SIFT_PREAGG_MAX_MEAS];
-	uint32		flags[SIFT_PREAGG_MAX_MEAS];
-	double		fsum[SIFT_PREAGG_MAX_MEAS];
-	double		fcomp[SIFT_PREAGG_MAX_MEAS];
-	uint64		isum_lo[SIFT_PREAGG_MAX_MEAS];
-	int64		isum_hi[SIFT_PREAGG_MAX_MEAS];
-} SiftPagFacts;
-
-static inline double
-sift_pag_facts_mean(const SiftPagFacts *f, int m, bool fkind)
-{
-	if (fkind)
-		return sift_pag_fact_mean_f8(f->fsum[m], f->fcomp[m], f->flags[m], f->cnt[m]);
-	return (double) sift_i128_from_parts(f->isum_hi[m], f->isum_lo[m]) / (double) f->cnt[m];
-}
-
 #define SIFT_PAG_DIST_LIST_MAX	64
 #define SIFT_PAG_DIST_PACKED_MAX	8192
 #define SIFT_PAG_DIST_BM_BITS	32768
@@ -753,10 +679,8 @@ extern const char *sift_preagg_buckets_parse(const char *opt, const struct SiftC
 /* The option declares something of the parts: cubes, rollups or buckets */
 extern bool sift_preagg_decl_any(const SiftPreaggDecl *decl);
 extern bool sift_preagg_decl_distinct(const SiftPreaggDecl *decl, int leaf);
-extern bool sift_preagg_decl_dim(const SiftPreaggDecl *decl, int leaf);
 
 struct SiftColDef;
-extern const char *sift_preagg_bucket_check(const struct SiftColDef *d, const char *name, const double *cut);
 
 /* The cubes a part is written with: the columns of the rows it holds (a declaration of the rows, else chosen from the data) */
 typedef struct SiftPreaggPlan
@@ -820,11 +744,6 @@ typedef struct SiftPreaggShare
 extern SiftPreaggBuild *sift_preagg_v2_begin(const SiftPreaggPlan *plan, uint32 ngranules, SiftPreaggBudget *budget);
 /* Grow the per-cube granule directory capacity when a streaming part exceeds its initial granule estimate. */
 extern void sift_preagg_v2_grow(SiftPreaggBuild *b, uint32 new_ng);
-extern void sift_preagg_v2_skip_granule(SiftPreaggBuild *b, uint32 g);
-/* Keep the cells of each complete granule compressed until finish, so that the build holds the cells of one granule as they are built */
-extern void sift_preagg_v2_stage_granules(SiftPreaggBuild *b);
-/* At finish, the codes of the dimension leaves [base, base + n) map through rank[i] (nrank[i] codes) and the leaves become SIFT_DERIVED_LEAF(i); rank stays allocated until then */
-extern void sift_preagg_v2_rank_leaves(SiftPreaggBuild *b, int base, int n, uint32 *const *rank, const uint32 *nrank);
 /* The granule g: its columns (nrows rows), the dictionaries of the part per column and its bytes. True when every cube holds it; false when one left it out (the caller marks SIFT_GDESC_PREAGG_SKIP) */
 extern bool sift_preagg_v2_add_selected(SiftPreaggBuild *b, uint32 g, const SiftColIn *cols, int nrows,
 									   const SiftDictEnc *const *dicts, const bool *selected, uint64 granule_bytes);
@@ -834,8 +753,6 @@ extern bool sift_preagg_v2_add_granule(SiftPreaggBuild *b, uint32 g, const SiftC
 extern void *sift_preagg_v2_finish(SiftPreaggBuild *b, uint64 *len);
 /* The same for the first ng granules of a build whose directory was grown ahead of them (a streamed part): the section is of ng granules, not of the capacity */
 extern void *sift_preagg_v2_finish_ng(SiftPreaggBuild *b, uint32 ng, uint64 *len);
-extern const uint64 *sift_preagg_v2_cube_elems(const SiftPreaggBuild *b);
-extern uint64 sift_preagg_v2_member_rows(const SiftPreaggBuild *b);
 
 /* The bytes of a section from its parts: the cubes (their offsets are made here), first[k] the cell_first of cube k, the cells of each cube and the stream of the sets of distinct values */
 extern void *sift_preagg_v2_assemble(int ncubes, const SiftPreaggCubeDesc *cube,
@@ -848,12 +765,8 @@ extern void *sift_preagg_v2_assemble_packed(int ncubes, const SiftPreaggCubeDesc
 											bool use_soa, uint32 *const *wdir, SiftPartBuf *packed, SiftPreaggGranNulls *nulls,
 											const SiftPartBuf *dist, uint64 *len);
 extern void sift_preagg_gran_nulls_add(SiftPreaggGranNulls *out, uint16 mask);
-extern void sift_preagg_cube_nulls(const SiftPreaggCubeDesc *cd, const char *cells, uint32 n, SiftPreaggGranNulls *out);
 
-extern bool sift_preagg_copy_sketches(const SiftPreaggCubeDesc *cd, SiftPreaggGroupHdr *group, const char *sec,
-									  uint64 len, SiftPartBuf *data);
 extern bool sift_preagg_same_cube(const SiftPreaggCubeDesc *a, const SiftPreaggCubeDesc *b);
-extern bool sift_preagg_rollup_elidable(const SiftPreaggCubeDesc *full, const SiftPreaggCubeDesc *cd);
 extern bool sift_preagg_rollup_elide(const SiftPreaggCubeDesc *full, const uint32 *ffirst, const SiftPartBuf *fcells,
 									 const SiftPreaggCubeDesc *cd, const uint32 *first, const SiftPartBuf *cells, uint32 ng,
 									 const SiftPartBuf *dist, SiftPartBuf *out, uint32 *out_first);
@@ -863,11 +776,7 @@ extern uint32 sift_preagg_rollup_fill(const SiftPreaggCubeDesc *cd, const char *
 /* ---- joining ---- */
 
 struct SiftPart;
-/* The section of the parts joined end to end (dir: the granules of the joined part; decl: what the option preagg declares, NULL: nothing), or NULL when their cubes are not the same */
-/* Whether the cells and sets of a section of ng granules assemble: ncells, the cells of the cube that grew, fit 32 bits and no offset passes preagg_off_max */
-extern bool sift_preagg_v2_cells_fit(int ncubes, const SiftPreaggCubeDesc *cube, uint32 ng, const SiftPartBuf *cells, const SiftPartBuf *dist, uint64 ncells);
 /* The same from the bytes of the cells of each cube */
-extern bool sift_preagg_v2_bytes_fit(int ncubes, const SiftPreaggCubeDesc *cube, uint32 ng, const uint64 *cell_bytes, uint64 dist_len, uint64 ncells);
 extern void *sift_preagg_v2_join(Relation rel, struct SiftPart *const *src, int n, SiftGranuleDesc *dir, const SiftPreaggDecl *decl, uint64 *len);
 /* The cube is one decl declares (decl NULL: none is): a cube of the rows when the rows are declared, or a cube of the elements of a list whose dimensions the rollup names */
 extern bool sift_preagg_cube_declared(const SiftPreaggDecl *decl, const SiftPreaggCubeDesc *cd);

@@ -33,24 +33,6 @@ extern void (*sift_cenc_scan_hook) (int leaf, int kind, const SiftCcScanSum *cho
 #define DICT_BLOCK_RAW_MAX	(DICT_BLOCK * (SIFT_COL_DICT_MAX_ENTRY + 1))	/* the most bytes of a block before compression: a length and the string of each */
 #define DICT_BLOCK_HEAD		4			/* u8 algorithm (0: raw, else SIFT_CC_ALG_*), u8 0, u16 raw bytes */
 /*
- * DICTS section entry: u32 form, u32 n, then the plain dictionary (u32 off[n + 1], bytes) or, when the policy is not "none" and it is
- * smaller, the codec's string list (lengths as an integer cascade, bytes under the cold wrapper rule). pol NULL: plain. form: 0 for these, or the form that
- * is read in place: u32 form 3 (DICT_BLOCKS), u32 n, u32 length of every string (0: they differ), u32 bytes of the strings,
- * u32 boff[blocks + 1], the blocks of DICT_BLOCK strings each in code order (a length byte for each string unless they have one length, then the strings,
- * compressed when that is smaller; DICT_BLOCK_HEAD bytes of header); form 2 (DICT_LOOKUP) adds u32 code[n] in byte order of the strings (4-aligned; with DICT_PERM_PACKED sift_cdict_perm_bits(n) bits each),
- * which the search of a string reads; form 4 (DICT_LOOKUP_COUNT, d->rows set) adds after code[], for nb = n / DICT_BLOCK rounded up: {u32 base, u32 off}[nb + 1]
- * (the rows of the codes at the places below the block, and where its packed bytes start; the last entry is the total and the bytes in all), u8 cmin[nb] (padded to 4),
- * and the packed bytes: the rows of the codes of block b, less cmin[b] (the smaller of their least count and 255), as DICT_BLOCK values of w bits each, w = (off[b + 1] - off[b]) / 8,
- * lowest first (a block of one count, as a dictionary of unique strings has, takes no bytes)
- */
-/* The bytes of the row counts of a form 4 dictionary of n strings before the packed bytes (the records and cmin), and the number of blocks */
-/*
- * The hash of a dictionary of DICT_HASHED: SIFT_CDICT_HASH_SLOTS(n) u32 slots, linear probing from the position of the 64-bit hash of the string (its high half scaled to the slots), a slot
- * empty (0) or (fingerprint << cb) | (code + 1), cb the bits of n and the fingerprint the low bits of the hash that are left: an absent string meets an empty slot or a
- * fingerprint that differs, so the search of a segment that lacks it reads one slot and no block; a string that matches is checked against its code's string (a block).
- */
-extern uint64 sift_cdict_hash(const char *s, uint32 len);
-/*
  * The trigram signature (column format minor 29): after a blocks form (2, 3, 4), 8-aligned, u32 DICT_TSIG_MAGIC, u32 lg and, for each block of DICT_BLOCK strings,
  * 2^lg bits (lg 8 to 14, chosen from the distinct trigrams of a sample of blocks) with the bit sift_tsig_bit of every trigram of every string of the block. A literal of
  * three bytes or more can be in a block only if the bits of all its trigrams are set.
@@ -60,14 +42,8 @@ extern uint64 sift_cdict_hash(const char *s, uint32 len);
 #define DICT_TSIG_LO_LG	8
 #define DICT_TSIG_HI_LG	14
 /* The signatures of all the blocks of d, 2^lg bits each, into sig (room for them): what the writer stores and sift.col_verify compares with */
-extern void sift_cdict_tsig_fill(const SiftCDict *d, uint32 lg, uint8 *sig);
 extern void sift_cdict_serialize(SiftCDict *d, const SiftCcPolicy *pol, uint32 form, StringInfo out);
-/* The bytes the blocks form (DICT_BLOCKS) adds to the compact one, and the bytes of the compact form, estimated from a sample of the blocks and of the start of the dictionary: short strings that repeat their words compress across the dictionary and not within a block, ids, hashes and long strings alike in both */
-extern Size sift_cdict_blocks_extra(SiftCDict *d, const SiftCcPolicy *pol, Size *compact_bytes);
 /* Copy of a serialized dictionary; NULL when malformed. *used = bytes consumed */
-extern SiftCDict *sift_cdict_plain_begin(MemoryContext mcxt, uint32 n);
-extern bool sift_cdict_plain_bytes(SiftCDict *d, MemoryContext mcxt, uint64 room);
-extern bool sift_cdict_plain_valid(const SiftCDict *d);
 extern SiftCDict *sift_rs_cdict_parse(MemoryContext mcxt, const void *data, Size len, Size *used, SiftErrBuf *err);
 static inline SiftCDict *
 sift_cdict_parse(MemoryContext mcxt, const void *data, Size len, Size *used)
@@ -141,8 +117,6 @@ extern Size sift_cbatch_bytes(const SiftColBatch *b);
 
 /* The found flags of a connected index in a view of a batch (col/f1/batch/batch.c): the view shares the batch but for those leaves, which are empty and the view's own; put appends a value to a leaf (rows in order); done after the view was used */
 typedef struct SiftColFoundView SiftColFoundView;
-extern SiftColFoundView *sift_cfound_create(MemoryContext mcxt, const SiftColSchema *schema);
-extern SiftColBatch *sift_cfound_view(SiftColFoundView *c, const SiftColBatch *src);
 /* A row of a batch to copy: the batch and its row */
 typedef struct SiftColRowRef
 {
@@ -153,9 +127,6 @@ extern SiftStatus sift_rs_cfound_put(SiftColBatch *view, int leaf, const SiftCol
 extern SiftStatus sift_rs_cbatch_add_ver(SiftColBatch *b, const SiftColRow *row, uint32 xmin, uint32 cmin, SiftErrBuf *err);
 extern SiftStatus sift_rs_cbatch_add_scoped_rows(SiftColBatch *dst, const SiftColRowRef *ref, Size stride, uint32 n, int scope_leaf, int64 scope_key, const bool *kept, SiftErrBuf *err);
 extern SiftStatus sift_rs_cbatch_merge(SiftColBatch *dst, SiftColBatch *const *src, int nsrc, SiftErrBuf *err);
-extern void sift_cfound_done(SiftColFoundView *c);
-/* Sets the version of row r (< nrows or the row being added), makes the batch versioned on the first nonzero xmin */
-extern void sift_cbatch_set_ver(SiftColBatch *b, uint32 r, uint32 xmin, uint32 cmin);
 /* Marks the rows with these keys (ascending, n > 0) dead: their slots and the unit image stay, no reader takes them */
 extern void sift_cbatch_mark_dead(SiftColBatch *b, const SiftKey *keys, int n);
 /*
@@ -617,7 +588,6 @@ sift_cunit_chunk(const SiftCUnitView *v, int col, SiftCChunk *c)
 extern SiftStatus sift_rs_cunit_keys(const SiftCUnitView *v, uint32 sb, SiftKey *keys, SiftErrBuf *err);
 extern SiftStatus sift_rs_cunit_page_offsets(const SiftCUnitView *v, uint32 p, uint16 *offs, SiftErrBuf *err);
 extern SiftStatus sift_rs_cunit_page_offsets_all(const SiftCUnitView *v, SiftErrBuf *err);
-extern SiftStatus sift_rs_cunit_find_hits(const SiftCUnitView *v, uint32 sb, const SiftKey *keys, uint32 n, uint32 *rows, SiftKey *at, uint32 *found_out, SiftErrBuf *err);
 
 static inline void
 sift_cunit_keys(const SiftCUnitView *v, uint32 sb, SiftKey *keys)
@@ -665,7 +635,6 @@ typedef struct SiftAddrIdx
 #define SIFT_ADDR_IDX_SPAN 8
 
 extern SiftAddrIdx *sift_addr_idx_make(const SiftKey *keys, uint32 n);
-extern SiftStatus sift_rs_cunit_find_addrs(const SiftCUnitView *v, const SiftAddrIdx *idx, uint32 *rows, SiftKey *at, uint32 *found_out, SiftErrBuf *err);
 extern SiftStatus sift_rs_cunit_row_keys(const SiftCUnitView *v, uint32 sb, const uint32 *ords, uint32 n, SiftKey *out, SiftErrBuf *err);
 extern SiftStatus sift_rs_cunit_page_block(const SiftCUnitView *v, uint32 sb, uint32 p, BlockNumber *blk_out, SiftErrBuf *err);
 extern SiftStatus sift_rs_cunit_page_offmask(const SiftCUnitView *v, uint32 p, uint64 *offmask, SiftErrBuf *err);

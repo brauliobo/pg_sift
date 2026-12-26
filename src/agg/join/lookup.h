@@ -63,7 +63,4 @@ typedef struct SiftLookupReads
 /* Adds what the scans of the plan of ps and below it ran to r (a planstate_tree_walker) */
 extern bool sift_lookup_reads(PlanState *ps, SiftLookupReads *r);
 
-/* The Lookup line of EXPLAIN ANALYZE: the rows the plans of the dimensions (dims, their PlanStates) read and passed on, and the index scans they ran */
-extern void sift_agg_explain_lookup_reads(List *dims, ExplainState *es);
-
 #endif							/* SIFT_AGG_JOIN_LOOKUP_H */

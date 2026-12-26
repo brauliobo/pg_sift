@@ -37,8 +37,5 @@ struct SiftScopePairProbe
 
 extern SiftScopePairMap *sift_spm_probed_subset(const SiftScopePairMap *pm, const int64 *keys, uint32 nkeys);
 extern uint32 sift_spm_member_lower_bound(const SiftScopePairMap *pm, int64 member);
-extern SiftScopeMemberSpan sift_spm_member_at(const SiftScopePairMap *pm, uint32 pos);
-extern uint32 sift_spm_ordinal_at(const SiftScopePairMap *pm, uint64 pos);
-extern bool sift_spm_has_repeat(const SiftScopePairMap *pm);
 
 #endif

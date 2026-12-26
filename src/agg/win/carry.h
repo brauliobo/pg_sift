@@ -25,9 +25,6 @@ typedef struct SiftWinCarrySpec
 
 typedef struct SiftWinCarry SiftWinCarry;
 
-/* a column of this type of the table, held by a vector of this type, is the same Datum as the heap's */
-
-extern SiftWinCarry *sift_win_carry_create(MemoryContext cx, const SiftWinCarrySpec *spec);
 /* The carry of these Vars of the table when every one is a column of the input held as the heap holds it (the Vars join the columns the scan decodes), NULL when one is not */
 extern SiftWinCarry *sift_win_carry_open(MemoryContext cx, SiftAggInput *in, const Var *const *vars, int nvars, uint64 max_bytes);
 /* the rows of the batch that pass its mask, under their tags */

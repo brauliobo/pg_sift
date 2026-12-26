@@ -23,15 +23,4 @@ extern bool sift_agg_exists_lookup_rewrite(Query *q);
  */
 extern bool sift_agg_exists_has_subplan_param(const Node *n, const SubPlan *sp);
 
-/*
- * Validate every PARAM_EXEC inside clause (from EXISTS sub-select sub): each must be a safe uncorrelated InitPlan of sub
- * (appended to *inits, deduplicated by plan_id), a safe InitPlan of p->root, or a parent-query outer parameter. Returns false
- * if any parameter is unsafe or unrecognized.
- */
-extern bool sift_agg_exists_collect_inits(const AggPlan *p, const PlannerInfo *sub, const SubPlan *sp,
-										  const Node *clause, List **inits);
-
-/* Total plan cost of the adopted InitPlans in inits. */
-extern Cost sift_agg_exists_inits_cost(const PlannerInfo *root, const List *inits);
-
 #endif							/* SIFT_AGG_UNNEST_EXISTS_LOOKUP_H */

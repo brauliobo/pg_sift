@@ -20,8 +20,6 @@ struct SiftScopeRouter;
  * the index a scope route reads (NULL: all) */
 extern void sift_agg_unnest_run(const SiftAggSpec *spec, SiftAggGroup *g, Relation heap, Relation index, ScanKey keys, int nkeys, Snapshot snap, const struct SiftScopeRouter *router,
 							   SiftAggScanStats *stats, struct SiftAggStarRun *star);
-extern void sift_agg_unnest_scan_rows(const SiftAggSpec *spec, struct SiftAggRows *rows, SiftAggGroup *totals, struct SiftAggStarRun *star, Relation heap, Relation index, ScanKey keys,
-									  int nkeys, Snapshot snap, const struct SiftScopeRouter *router, SiftAggScanStats *stats);
 
 /* The arms of a cohort over one pull of the index (arms.c); alone[i]: the leaves of arm i did not fit the shared pull and it read its own after it */
 struct SiftAggFuseCohort;

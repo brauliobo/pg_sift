@@ -33,40 +33,9 @@ typedef struct SiftDistinctStats
 
 typedef struct SiftDistinct SiftDistinct;
 
-extern SiftDistinct *sift_distinct_create(MemoryContext cx, uint64 budget_bytes);
-extern void sift_distinct_set_budget(SiftDistinct *d, uint64 budget_bytes);
-
-/*
- * A grouped set: the groups of a GROUP BY are too many to give each a slot, and a group that leaves the table of the aggregate for a temporary file has no stable number. A key is then the bytes
- * of its group (the prefix, which the caller encodes as it likes) and of its value, and the slot is the number of the aggregate in
- * the query (COUNT(DISTINCT a), COUNT(DISTINCT (b, c)) in one statement are slot 0 and 1). The set keeps no count: sift_distinct_finish hands emit the count of each (slot, prefix) as it counts the
- * keys of the table and of each partition it reads back, in pieces (the same prefix may come again from another partition): the counts of a group are the sum of its pieces, the answer that
- * sorting every (group, value) would give. emit may add to a table that spills, which is why a piece goes out as soon as a few hundred groups have one.
- */
-typedef void (*SiftDistinctGroupEmit) (void *arg, uint32 slot, const uint8 *prefix, uint32 plen, uint64 count);
-
-extern SiftDistinct *sift_distinct_create_grouped(MemoryContext cx, uint64 budget_bytes, SiftDistinctGroupEmit emit, void *emit_arg);
-typedef uint64 (*SiftDistinctGroupHash) (const uint8 *key);
-typedef bool (*SiftDistinctKeyEqual) (void *arg, const uint8 *a, uint32 alen, const uint8 *b, uint32 blen);
-
-extern void sift_distinct_group_keys(SiftDistinct *d, SiftDistinctGroupHash hash, SiftDistinctKeyEqual equal);
-extern void sift_distinct_add(SiftDistinct *d, uint32 slot, const void *key, uint32 len);
-extern void sift_distinct_add_u64(SiftDistinct *d, uint32 slot, uint64 v);
-/* Empties a set that was never finished, or one that was, to hold the keys of another partition: its table and counts are kept for the next ones */
-extern void sift_distinct_reset(SiftDistinct *d);
-/* Resolves the partitions that went to temporary files; the counts are final after it, and no row can be added */
-extern void sift_distinct_finish(SiftDistinct *d);
-extern uint64 sift_distinct_count(const SiftDistinct *d, uint32 slot);
-extern uint64 sift_distinct_bytes(const SiftDistinct *d);
-extern const SiftDistinctStats *sift_distinct_stats(const SiftDistinct *d);
-extern void sift_distinct_free(SiftDistinct *d);
-
 /* The key of a row of several columns */
 typedef SiftBytes SiftDistinctKey;
 
-extern void sift_dkey_init(SiftDistinctKey *k, MemoryContext cx);
-extern void sift_dkey_reset(SiftDistinctKey *k);
-extern void sift_dkey_free(SiftDistinctKey *k);
 extern void sift_dkey_null(SiftDistinctKey *k);
 extern void sift_dkey_i64(SiftDistinctKey *k, int64 v);
 /* -0 equals 0 and every NaN equals every NaN, as float8 does in a comparison */
@@ -78,9 +47,5 @@ extern void sift_dkey_datum(SiftDistinctKey *k, Oid typid, Datum d);
 /* The value of a row of a vector (SVEC_I32, SVEC_I64, SVEC_NUM64, SVEC_BOOL, SVEC_F64, SVEC_UUID, SVEC_STRVIEW, SVEC_DICT32 whose dict is a SiftKeyDict / SiftGranuleDict, SVEC_DATUM of a
  * sift_dkey_datum_type; slab is the base for long string offsets, or NULL for pointers); a NULL is sift_dkey_null */
 extern void sift_dkey_vec(SiftDistinctKey *k, const SiftVec *v, uint32 row, const char *slab);
-extern void sift_distinct_add_dkey(SiftDistinct *d, uint32 slot, const SiftDistinctKey *k);
-typedef void (*SiftDistinctVisit) (void *arg, uint32 slot, const void *key, uint32 len);
-/* The keys of the slots whose bit is set in slots[0 .. nwords-1], each distinct key once, to visit as the set is finished (the table's, then those of each partition read back): the values a SUM or AVG adds */
-extern void sift_distinct_visit_values(SiftDistinct *d, const uint64 *slots, uint32 nwords, SiftDistinctVisit visit, void *arg);
 
 #endif							/* SIFT_AGG_DISTINCT_DISTINCT_H */

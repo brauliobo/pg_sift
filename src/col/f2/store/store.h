@@ -171,9 +171,6 @@ extern SiftF2Store *sift_f2_store_open(Relation rel);
 extern SiftF2Store *sift_f2_store_from_oid(Oid relid);
 extern SiftCompactCut sift_f2_store_cut(const SiftF2Store *s);
 
-/* The store of the relation if this backend has it built, else NULL: no relation is opened, no lock is taken, nothing is built */
-extern SiftF2Store *sift_f2_store_cached(Oid relid);
-
 /* Every backend drops what it caches of the relation (its store, by a RELOID syscache callback) when the transaction commits (the one that asks, at its next command): what
  * it is built from has changed in a catalog that no invalidation of PostgreSQL's covers */
 extern void sift_f2_rel_invalidate(Oid relid);
@@ -182,13 +179,6 @@ extern void sift_f2_rel_invalidate(Oid relid);
 extern bool sift_f2_leaf_is_path(const SiftF2Store *s, int leaf);
 /* [ncols], in the current context: the leaves of a table that are a top-level key of a declared path, as SiftF2Rel.key_leaf says them of an index */
 extern bool *sift_f2_path_key_leaves(const SiftF2Store *s);
-
-/* The identities of the columns of a part written from parts that lack the leaves of the paths: its leaves of paths hold no value and are named by no attribute, so that the part reads as one without them until VACUUM FULL rewrites it */
-extern const SiftPartColIdentity *sift_f2_unnamed_path_ids(const SiftF2Store *s);
-
-/* The cells of a row and its key for either host (the one conversion of aminsert, multi_insert and a build); a table that has declared paths needs elem, the cells of the elements of its lists, made in row_cx */
-extern void sift_f2_store_pack_row(Relation rel, SiftF2Store *store, MemoryContext row_cx, const ItemPointerData *tid, const Datum *values, const bool *isnull,
-								   bool spill_wide_blobs, SiftCell *cells, SiftCell **elem, uint8 *key);
 
 /* The cells of the leaves of the declared paths of a table, and of the elements of its lists, from the values of the row's columns (elem: as for sift_f2_store_pack_row, zeroed) */
 

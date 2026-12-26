@@ -70,12 +70,6 @@ typedef struct SiftColPlanSynopsis
 	SiftCardJoint joints[SIFT_CARD_JOINT_MAX];
 } SiftColPlanSynopsis;
 
-
-extern SiftCardStatsView *sift_col_plan_synopsis_load_meta_view(Relation rel, uint32 schema_hash, uint32 ncols,
-																bool timed, bool is_table, MemoryContext card_cx);
-extern SiftCardStatsView *sift_col_plan_synopsis_load_view(Relation rel, const SiftPlanSnapshot *plan,
-														   uint32 schema_hash, uint32 ncols, bool timed,
-														   bool has_l0, bool is_table, MemoryContext card_cx);
 extern bool sift_col_plan_synopsis_stats(Relation rel, uint64 *live_rows_out);
 extern bool sift_col_plan_synopsis_has_preagg(Relation rel, const SiftPlanSnapshot *plan, bool *known_out);
 extern bool sift_col_plan_synopsis_has_preagg_meta(Relation rel, bool *known_out);

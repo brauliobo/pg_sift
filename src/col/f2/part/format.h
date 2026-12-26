@@ -98,7 +98,6 @@ StaticAssertDecl(sizeof(SiftSecBlockDesc) == 24, "SiftSecBlockDesc must be 24 by
 #define SIFT_PART_FLAG_PACKED_SLOT (UINT32_C(1) << 11)	/* of the descriptor only: the part is a slot of a SIFT_PT_PACKED_PART page, the slot index in bits 12..15 */
 #define SIFT_PART_PACK_SLOT_SHIFT 12
 #define SIFT_PART_PACK_SLOT_MASK (UINT32_C(0xF) << SIFT_PART_PACK_SLOT_SHIFT)
-#define SIFT_PART_PACK_FLAGS(slot) (SIFT_PART_FLAG_PACKED_SLOT | (((uint32) (slot) & 0xF) << SIFT_PART_PACK_SLOT_SHIFT))
 /* Of the header only: every section is inline and the part has no data page, its bytes are those of the header page (or of a slot of a packed page) */
 #define SIFT_PART_FLAG_INLINE_STREAM (UINT32_C(1) << 16)
 StaticAssertDecl((SIFT_PART_FLAG_PACKED_SLOT | SIFT_PART_PACK_SLOT_MASK) <= PG_UINT16_MAX, "SiftPartDesc.flags bits must fit uint16");
@@ -201,10 +200,6 @@ typedef struct SiftPartIn
 	SiftPartWriteOut *write_out;
 } SiftPartIn;
 
-/* Part header version (SIFT_PARTHDR_VERSION_2_0 or _2_1) to write for rel: preserves 2.0 on existing 2.0 relations unless upgraded or fmt21_flags != 0 */
-extern void sift_part_alloc(Relation rel, const SiftPartIn *in, uint64 npages, uint64 chunk, SiftExtent *ext,
-							volatile int *next_out, volatile int *taken, volatile bool *pre_extended);
-
 extern uint16 sift_part_write_version(Relation rel, uint32 fmt21_flags);
 /* Maps SIFT_PART_F21_* + header version to SiftPartDesc.section_flags Format 2.1/2.3/2.4 bits */
 static inline uint32
@@ -271,7 +266,6 @@ extern void sift_part_discard_preferred(const RelFileLocator *locator);
 /* Writes the stream, the extent list and the header page of a part; fills in the descriptor of everything but the sort key range and returns the header block in it */
 extern SiftPartDesc sift_part_write(Relation rel, const SiftPartIn *in);
 extern uint64 sift_part_write_cost(Relation rel, uint64 pages, uint32 ninline);
-extern bool sift_part_admit(Relation rel, SiftPartIn *in, uint64 pages, uint32 ninline);
 
 /*
  * A part of at most SIFT_PACKED_SLOT_MAX_BYTES with every section inline is a slot of a SIFT_PT_PACKED_PART page: the bytes of its header page payload, kept next to those of up to 15 others
@@ -500,12 +494,6 @@ typedef struct SiftPartBuf
 	uint64		len;
 	uint64		cap;
 } SiftPartBuf;
-
-static inline void
-sift_part_buf_reset(SiftPartBuf *b)
-{
-	b->len = 0;
-}
 
 static inline void
 sift_part_buf_reserve(SiftPartBuf *b, uint64 extra)

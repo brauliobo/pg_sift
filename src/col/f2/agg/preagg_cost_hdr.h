@@ -18,10 +18,4 @@ typedef struct PreaggCubeStatsCache
 	bool		valid;
 } PreaggCubeStatsCache;
 
-extern bool sift_agg_preagg_cached_header(Relation index, const SiftColMetaPageData *meta,
-										  const SiftPreaggCostSynopsis *syn,
-										  SiftDerivedLinkHeader *out, PreaggCubeStatsCache *stats_out);
-extern bool sift_agg_preagg_cached_family_meta(Relation index, const SiftColMetaPageData *meta,
-											   bool is_global, SiftPreaggFamilyMeta *out);
-
 #endif

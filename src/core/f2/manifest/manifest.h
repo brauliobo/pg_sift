@@ -158,19 +158,6 @@ sift_partentry_disk_tail_blk(const SiftPartitionEntry *e)
 	return sift_partentry_is_tail_backed(e) ? e->pend_del_blk : InvalidBlockNumber;
 }
 
-static inline void
-sift_partentry_encode_tail(SiftPartitionEntry *e, BlockNumber tail_blk)
-{
-	e->flags |= SIFT_PARTENTRY_TAIL_BACKED;
-	e->l0_slab_blk = InvalidBlockNumber;
-	e->pend_del_blk = tail_blk;
-}
-
-/* time_min[0] and time_max[0] bound every row of the partition: it knows the bounds of its parts and has no slab or mutable tail */
-#define sift_partentry_bounds_time0(e) \
-	((!sift_partentry_is_tail_backed(e) ? (e)->l0_slab_blk == InvalidBlockNumber : sift_partentry_disk_tail_blk(e) == InvalidBlockNumber) && \
-	 ((e)->flags & SIFT_PARTENTRY_HAS_TIME0))
-
 static inline BlockNumber
 sift_part_l0_head(Relation rel, const SiftPartitionEntry *e)
 {
@@ -431,7 +418,6 @@ typedef struct SiftRouteStats
 extern SiftRouteStats sift_route_stats;
 extern const SiftPartitionEntry *sift_manifest_route(Relation rel, SiftManifestRoute *route, const uint8 *key);
 extern bool sift_manifest_route_check(Relation rel, uint64 part_id, const uint8 *lo, const uint8 *hi, SiftPartitionEntry *out);
-extern bool sift_manifest_contains(const uint8 *lo, const uint8 *hi, const uint8 *key);
 
 /* Whether the key range [lo, hi) meets [qlo, qhi); NULL bounds are unbounded */
 extern bool sift_manifest_overlaps(const uint8 *lo, const uint8 *hi, const uint8 *qlo, const uint8 *qhi);
@@ -470,11 +456,7 @@ extern Buffer sift_struct_read_meta(Relation rel);
 extern bool sift_struct_read_active(void);
 
 struct SiftColMetaPageData;
-extern SiftManifestRead sift_manifest_read_directory(Relation rel, struct SiftColMetaPageData *page, SiftManifestScopeRef **scopes, int *nscopes);
 extern SiftManifestRead sift_manifest_read_range(Relation rel, const uint8 *lo, const uint8 *hi);
-extern SiftManifestRead sift_manifest_read_packable(Relation rel);
-extern bool sift_manifest_pack_due(Relation rel);
-extern SiftManifestRead sift_manifest_read_leaf_from(Relation rel, const uint8 *lo);
 
 typedef bool (*SiftManifestMatch)(Relation rel, const SiftPartitionEntry *entry, void *arg);
 
@@ -488,69 +470,24 @@ extern bool sift_manifest_any_partition(Relation rel, SiftManifestMatch match, v
  */
 extern void sift_manifest_lock_part(Relation rel, uint64 *part_id, const uint8 **key_lo, SiftPartitionEntry *entry);
 extern void sift_manifest_find_key(Relation rel, const uint8 *key, SiftPartitionEntry *out);
-extern uint64 sift_manifest_find_key_ver(Relation rel, const uint8 *key, SiftPartitionEntry *out);
 
 /* The live entry of a partition, read now: false when the manifest has no such partition (a split or merge took it); call it under the partition's lock, never from an earlier read */
-extern bool sift_manifest_find_entry(Relation rel, uint64 part_id, const uint8 *key_lo, SiftPartitionEntry *out);
 extern bool sift_manifest_find_entry_ver(Relation rel, uint64 part_id, const uint8 *key_lo, SiftPartitionEntry *out, uint64 *ver_out);
-
-static inline bool
-sift_manifest_entry_unchanged(const SiftPartitionEntry *a, const SiftPartitionEntry *b)
-{
-	return a->part_id == b->part_id &&
-		a->manifest_gen == b->manifest_gen &&
-		a->manifest_blk == b->manifest_blk &&
-		a->l0_slab_blk == b->l0_slab_blk &&
-		a->pend_del_blk == b->pend_del_blk &&
-		a->flags == b->flags;
-}
-
-/* True while the targeted partition entry is still live and structurally unchanged; advances *ver_out on unrelated publications. */
-extern bool sift_manifest_entry_current(Relation rel, const SiftPartitionEntry *entry, uint64 version, uint64 *ver_out);
 
 /* The parts of a partition, in the order of their list */
 extern SiftPartDesc *sift_manifest_read_parts(Relation rel, const SiftPartitionEntry *entry, int *nparts);
-/* Returns NULL if the complete list does not fit in the remaining page budget. */
-extern SiftPartDesc *sift_manifest_read_parts_bounded(Relation rel, const SiftPartitionEntry *entry, int *nparts, int *left, BlockNumber *highest);
 
 /* The anchor of the column delta chain of the partition, read from the first page of its part list; no chain when the entry does not say it has one (no page is read) */
 extern SiftColDeltaAnchor sift_manifest_read_col_delta(Relation rel, const SiftPartitionEntry *entry);
-/* The anchors read so far go: a file truncated in place (ON COMMIT DELETE ROWS, a TRUNCATE of a relation made in the transaction) gives its part lists the same generations and blocks again */
-extern void sift_manifest_anchor_forget(void);
 
 /* The scope refs the metapage's directory chain holds, ascending by scope_ord; NULL and *nscopes = 0 without reading a page when the index has no scope */
 extern SiftManifestScopeRef *sift_manifest_read_scopes(Relation rel, const struct SiftColMetaPageData *meta, int *nscopes);
 
-/* The refs of the tier directory the metapage names, ascending by part_gen; NULL and *ntier = 0 without reading a page when no part is in object storage */
-extern BlockNumber *sift_manifest_tier_blocks(Relation rel, const struct SiftColMetaPageData *meta, int *nblocks);
-extern SiftTierPartRef *sift_manifest_read_tier(Relation rel, const struct SiftColMetaPageData *meta, int *ntier);
-/* O(log N) point and batch lookup in the CoW tier directory B+tree (no full-directory copy) */
-extern bool sift_manifest_find_tier(Relation rel, const struct SiftColMetaPageData *meta, uint64 part_gen, SiftTierPartRef *out, int *pages_read);
-extern int	sift_manifest_find_tier_batch(Relation rel, const struct SiftColMetaPageData *meta, const uint64 *part_gens, int n, SiftTierPartRef *out, bool *found, int *pages_read);
-
 /* Applies the edit to its partition atomically; returns the version of the manifest it made */
 extern uint64 sift_manifest_commit(Relation rel, const SiftManifestEdit *edit);
 
-/*
- * The same for an edit of the directories only (scopes, projections), which names no partition: it is committed as an edit of the first partition, found under that partition's change lock,
- * so that a merge that dropped the partition first seen meanwhile never makes it fail; edit->part_id and edit->key_lo are set
- */
-extern uint64 sift_manifest_commit_directory(Relation rel, SiftManifestEdit *edit);
-
-/* Applies the edits of several partitions, whose locks the caller holds, atomically in one commit; returns the version of the manifest it made */
-extern uint64 sift_manifest_commit_many(Relation rel, const SiftManifestEdit *edits, int n);
-
-/*
- * The partitions whose pages lie at or above block lo, so that an edit that changes nothing (a commit writes the pages of the part list of its partition and of the path from its leaf to the root
- * anew, in the lowest free pages of the slabs) brings them below it: the partitions whose part list is there, and for each page of the directory there the first partition under it
- */
-extern bool sift_manifest_scopedir_from(Relation rel, BlockNumber lo);
-
 /* Cuts the new partition [split_key, key_hi) off the end of a partition none of whose parts reaches split_key; returns its id */
 extern uint64 sift_manifest_split(Relation rel, uint64 part_id, const uint8 *key_lo, const uint8 *split_key);
-
-/* Set the sorted split bounds of a newly initialized manifest before build workers start. Returns the first new partition ID. */
-extern uint64 sift_manifest_split_empty(Relation rel, const uint8 (*keys)[SIFT_BOUND_BYTES], int n);
 
 /* Merges an empty partition into its neighbour that comes just before or after it: the neighbour's range grows over it */
 extern void sift_manifest_merge(Relation rel, uint64 keep_id, const uint8 *keep_lo, uint64 drop_id, const uint8 *drop_lo);
@@ -559,11 +496,6 @@ extern void sift_manifest_lock_pair(Relation rel, uint64 a, uint64 b, bool acqui
 
 /* Reserves n generations of parts, deletion vectors and manifest pages (P6): the first of them; and one partition id */
 extern uint64 sift_manifest_new_gen(Relation rel, uint32 n);
-extern uint64 sift_manifest_new_part_id(Relation rel);
-extern uint64 sift_manifest_new_part_ids(Relation rel, int n);
-
-/* The empty root leaf of a new index: partition 1, the whole key space */
-extern void sift_partdir_build_root(Page page, bool tail_backed);
 
 /* Walks the whole manifest and checks it: ranges tile the key space, counts and sums match the metapage; ERROR otherwise */
 extern uint64 sift_manifest_check(Relation rel);

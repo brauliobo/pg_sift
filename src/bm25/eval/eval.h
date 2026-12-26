@@ -216,7 +216,6 @@ typedef struct SiftRankStats
 	uint64		bmw_unit_skips;		/* units skipped by scoring-block bounds before root-child payload decode */
 	uint64		bmw_kid_skips;		/* OR-root children skipped before payload decode */
 } SiftRankStats;
-extern SiftRankStats sift_rank_stats;
 #endif
 
 extern SiftRanker *sift_rank_begin(SiftPlan *plan, int64 k, SiftVerifyFn verify, void *arg);

@@ -57,7 +57,6 @@ typedef struct SiftParGroupSpec
 
 /* The bytes the tables of each of nthreads compute threads may take: 3/4 of the memory of a hash aggregate (work_mem * hash_mem_multiplier), the rest is the decode's */
 
-
 static inline bool
 sift_par_group_is_str(const SiftParGroupSpec *sp, int j)
 {
@@ -100,9 +99,6 @@ typedef struct SiftParGroupHooks
 } SiftParGroupHooks;
 
 typedef struct SiftParGroup SiftParGroup;
-
-/* Whether the spec is one a run can have: its columns, sums and K, and its accumulator masks */
-extern bool sift_par_group_spec_holds(const SiftParGroupSpec *spec);
 
 /*
  * The state of the run: its tables and streams are in the state arenas of ar, its K best in the work arenas. high_card: every row goes to the partitions (the planner expects more than

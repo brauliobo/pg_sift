@@ -10,9 +10,6 @@
 
 #include "agg/plan/int.h"
 
-/* Recognize a pure-day constant shift of a DATE expression: d + k, k + d, d - k, or (d +/- interval 'N days')::date (month=0, time=0). */
-extern bool sift_agg_union_date_shift_day(const Expr *expr, Expr **base_out, int32 *days_out);
-
 /* Construct OpExpr date_pli(base, shift) returning DATEOID. */
 extern Expr *sift_agg_make_date_pli(Expr *base, Expr *shift);
 

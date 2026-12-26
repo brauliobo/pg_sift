@@ -270,16 +270,6 @@ enum
 
 #define SIFT_SRC_PAD			64	/* the values after the last of a vector that a read leaves zero */
 
-/* The bytes of one value of each vector type, by SiftSrcVecType */
-extern const size_t sift_src_vtype_size[];
-
-/* Bit i of a row (or element) bitmap */
-static inline bool
-sift_src_bit(const uint64 *bits, size_t i)
-{
-	return (bits[i >> 6] >> (i & 63)) & 1;
-}
-
 /* the only value a numeric(p <= 18, s) leaf cannot hold is NaN: the executor evaluates those rows as the numeric NaN they are */
 
 /*
@@ -289,13 +279,7 @@ sift_src_bit(const uint64 *bits, size_t i)
  */
 
 /* The JSON types of a value (jsonb_typeof), as the bits of the types a filter keeps; the bit t - 1 is the chunk tag t (SIFT_COLTAG_*) */
-#define SIFT_SRC_JT_STRING		0x01
-#define SIFT_SRC_JT_NUMBER		0x02
-#define SIFT_SRC_JT_BOOLEAN		0x04
-#define SIFT_SRC_JT_OBJECT		0x08
-#define SIFT_SRC_JT_ARRAY		0x10
 #define SIFT_SRC_JT_NONE		0x20	/* the path has no value: jsonb_typeof is NULL */
-#define SIFT_SRC_JT_NULL		0x40	/* a JSON null: jsonb_typeof is 'null' */
 #define SIFT_SRC_JT_ALL			0x7F
 
 #endif							/* SIFT_COL_F1_SRC_EXEC_H */

@@ -48,12 +48,6 @@ extern SiftFilter *sift_filter_build(TIDBitmap *tbm, Size maxbytes, MemoryContex
 extern SiftFilter *sift_filter_create(MemoryContext mcxt);
 extern void sift_filter_add_page(SiftFilter *f, BlockNumber blk, const uint64 *offmask);
 
-static inline bool
-sift_filter_empty(const SiftFilter *f)
-{
-	return f->nsb == 0;
-}
-
 /* The masks of superblock sb, NULL when the filter keeps none of its pages */
 extern const SiftFilterSB *sift_filter_sb(const SiftFilter *f, uint32 sb);
 

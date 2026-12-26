@@ -31,9 +31,6 @@ sift_vn_carries_nan(const SiftAggDerive *d)
 	return d->kind == SVD_NUM_EXPR;
 }
 
-/* The scales of the columns of a derivation the plan carried as integers (they are not in the integers): after sift_agg_derive_unpack */
-extern void sift_vn_derive_restore(SiftAggDerive *d);
-
 /* The derivation a is the first factors of the derivation b: b is a's vector times the others */
 extern bool sift_vn_prefix_of(const SiftAggDerive *a, const SiftAggDerive *b);
 

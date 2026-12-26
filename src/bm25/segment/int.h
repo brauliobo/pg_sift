@@ -18,8 +18,6 @@
  * kept in bits 30-31 of the record's document count (SIFT_DL_CODE_SHIFT), so a record of format 2 and one of format 3 read alike.
  */
 #define SIFT_DL_CODE_SHIFT	30
-#define SIFT_DL_CODE_BITS(code)	(16 >> (code))
-#define SIFT_DL_ROW_BYTES(code, n)	(((n) * SIFT_DL_CODE_BITS(code) + 7) / 8)
 
 #define SIFT_ATTR_ZONES		(UINT32_C(1) << 31)
 #define SIFT_ATTR_HAS_FIELDDL	(UINT32_C(1) << 30)	/* Format 2.1: field dl trailer present */
@@ -62,7 +60,7 @@ typedef struct SiftFieldDlRef
 {
 	uint64		off;			/* stream offset of the record */
 	uint32		len;			/* its bytes */
-	uint8		dlcode;			/* SIFT_DL_CODE_BITS */
+	uint8		dlcode;			/* rows of 16 >> dlcode bits */
 	uint8		pad[3];
 } SiftFieldDlRef;
 
@@ -133,7 +131,7 @@ typedef struct DocMap
 	int			nwmax;			/* words of offsets of the fullest page */
 	uint64	   *om;				/* canonical offset masks of present pages */
 	const uint8 *row0;			/* the dl rows of the pages, after the chunk */
-	int			dlcode;			/* width of the dl rows (SIFT_DL_CODE_BITS) */
+	int			dlcode;			/* width of the dl rows: 16 >> dlcode bits */
 	bool		indexed;		/* before, maskidx, rows and rowlen are set */
 	DocIndex   *ix;
 	MemoryContext mcxt;
@@ -166,7 +164,7 @@ typedef struct SBDocs
 	uint32		sb;
 	uint8	   *dl;				/* the rows of its pages one after the other, bits bits a slot */
 	uint8	   *dead;			/* a bit for each doc slot of dl: vacuumed (NULL in a clean SB) */
-	uint8		bits;			/* 4, 8 or 16: width of the stored dl rows (SIFT_DL_CODE_BITS) */
+	uint8		bits;			/* 4, 8 or 16: width of the stored dl rows */
 	SBDocSlots slots;
 } SBDocs;
 
@@ -210,14 +208,6 @@ typedef struct Live2
 	SiftLive2BoundEntry *bounds;	/* sorted by (post_off, sb), in seg->mcxt */
 } Live2;
 
-/* The liveness pages of a segment, as the shared module addresses them */
-static inline SiftLive
-seg_live(const SiftSegment *seg)
-{
-	return (SiftLive) {seg->index, seg->entry.gen, seg->hdr->live_first, seg->hdr->live_npages,
-		seg->hdr->sb_hi - seg->hdr->sb_lo + 1, seg->hdr->ndocs};
-}
-
 /* segment.c: the docmap of the reader */
 extern SIFT_INTERNAL DocMap *docmap(SiftSegment *seg);
 extern SIFT_INTERNAL void index_sb(SiftSegment *seg, DocMap *dm);
@@ -226,17 +216,6 @@ extern SIFT_INTERNAL SiftDocSBRef docref(SiftSegment *seg, DocMap *dm, uint32 i)
 extern SIFT_INTERNAL DocMap *loaded(SiftSegment *seg, const SiftDocChunk *dc);
 extern SIFT_INTERNAL DocMap *indexed(SiftSegment *seg, const SiftDocChunk *dc);
 extern SIFT_INTERNAL void expand_row(DocMap *dm, int page);
-
-/* The dl row of a present page of the indexed SB as 16 bits per slot: narrow rows are expanded on the first use */
-static inline const uint16 *
-dl_row(DocMap *dm, int page)
-{
-	if (dm->dlcode == 0)
-		return (const uint16 *) dm->ix->rows[page];
-	if (!(dm->xdone[page / 64] >> (page % 64) & 1))
-		expand_row(dm, page);
-	return dm->xdl + dm->ix->xoff[page];
-}
 
 /* liveness.c: the format 2 liveness rows and the dead postings */
 extern SIFT_INTERNAL Live2 *live2(SiftSegment *seg);

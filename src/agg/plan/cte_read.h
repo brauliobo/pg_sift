@@ -28,8 +28,6 @@ typedef enum SiftCteReaders
 extern bool sift_cte_readers_raise_alike(Query *top, const Query *owner, const CommonTableExpr *cte, struct HTAB *folded_cache, SiftCteReaders proof, int max_copies, int *copies_out, const List *safe_queries, bool force_where_raises, bool *serial_append_needed, bool *full_join_order_needed, List **mat_barriers_out, List **fence_rtes_out, List **deferred_fence_rtes_out);
 /* Copy q with any RTE_CTE pointing to a pure constant VALUES CTE in outer_queries (ordered innermost-first) replaced by an RTE_VALUES for may-raise analysis */
 extern Query *sift_cte_resolve_values_rtes(Query *q, const List *outer_queries);
-/* True if CTE body query chk (with VALUES CTEs resolved) may raise, using chk->jointree->quals to bound targetList and havingQual */
-extern bool sift_cte_body_may_raise(Query *chk);
 
 /*
  * PostgreSQL plans the CTE inline as a sub-select (SS_process_ctes): NOT MATERIALIZED, or read once and not MATERIALIZED; not recursive, a SELECT that neither writes nor locks rows

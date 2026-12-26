@@ -85,12 +85,6 @@ sift_agg_join_closing_dim(const SiftAggJoinShape *sh)
 	return -1;
 }
 
-static inline bool
-sift_agg_join_preserved_exists(const SiftAggJoinShape *sh)
-{
-	return sh->sub_qual != NULL && !bms_is_empty(sh->sub_qual->outer_relids);
-}
-
 extern bool sift_agg_join_unique_on_keys(PlannerInfo *root, const SiftAggJoinDim *d);
 
 /* an inner join's clause is a condition of the WHERE level; that of an outer or anti join is its own ON clause; a semi join's is either, by how PostgreSQL pulled the sub-select up */
@@ -106,43 +100,5 @@ extern int	sift_agg_join_role(const SiftAggJoinShape *sh, const Var *v);
 extern int	sift_agg_join_expr_role(const SiftAggJoinShape *sh, const Node *e);
 extern bool sift_agg_join_add_key_expr_mode(SiftAggJoinDim *d, const Node *probe, const Var *key, const Node *kexpr, Oid opno, Oid inputcollid, bool null_safe);
 extern bool sift_agg_join_add_dim(SiftAggJoinShape *sh, Relids rels, SiftAggJoinMode mode);
-/*
- * An inner dimension keyed on the element of the lateral relation and on other columns is keyed on those alone, its keys of the element conditions of the join: PostgreSQL may join it
- * by them before the function runs, as late as it can, and test the element after
- */
-extern void sift_agg_join_elem_keys_late(PlannerInfo *root, SiftAggJoinShape *sh);
-/* the dimensions in the order the pipe probes them: a join of inner relations, then the others in the order the statement joins them, each probing columns of the relations before it */
-extern bool sift_agg_join_make_dims(PlannerInfo *root, Relids base, SiftAggJoinShape *sh);
-/* the relations the fact table joins by inner joins alone, with the special joins among them, as one dimension: the join of them PostgreSQL made (rels: those of the statement) */
-extern bool sift_agg_join_one_dim(PlannerInfo *root, Relids rels, SiftAggJoinShape *sh);
-
-/* How many times more keys than PostgreSQL counts the inner and semi dimensions of one relation on one column of the fact pass to it (sift_agg_lookups_guess) */
-extern double sift_agg_join_guessed_keys(PlannerInfo *root, const SiftAggJoinShape *sh, double input_rows);
-/* How many times more rows than PostgreSQL prices a probe of the fact for the keys of a small inner or semi dimension on one column of the fact own (sift_agg_skew_charge), the most of them */
-extern double sift_agg_join_skew_keys(PlannerInfo *root, const SiftAggJoinShape *sh, double input_rows);
-/* The pairs of the join that its conditions no key says are tested on, of which PostgreSQL counts probes rows: those are what the conditions keep */
-
-/* The lookups inside the nullable side of the LEFT JOIN of the element match no row for a pair without one, and no condition but their keys joins them there */
-extern bool sift_agg_join_elem_nest_ok(const SiftAggJoinShape *sh);
-
-/* what reading the dimension with path into the table of the lookup costs, and crossing it with every fact row when it has no key */
-
-/* What the lookups cost: they probe each row of the fact table the join keeps once, before its elements join it (the rows of the join over PostgreSQL's constant count of rows a call of the element function); a lookup the fact rows only mark (the outer side of an anti join of them) is probed by every fact row */
-extern Cost sift_agg_join_lookup_cost(PlannerInfo *root, const SiftAggJoinShape *sh, const RelOptInfo *input_rel, Cost *startup);
-extern Cost sift_agg_join_dim_lookup_cost(PlannerInfo *root, const SiftAggJoinShape *sh, const RelOptInfo *input_rel, int d, Cost *startup);
-
-/* true when another relation in base is a scannable parent of a LATERAL unnest/series and much larger than fact */
-extern bool sift_agg_join_demotes_lateral_fact(PlannerInfo *root, Relids base, const RelOptInfo *fact);
-
-/*
- * An inner dimension whose keys are all probed by columns of another one (a table of the sets the rows of a dimension name, or of their tenants: a snowflake) or by the columns another one is
- * probed by (a list of ids joined to the table of their rows, both to one column of the fact table, or a semi one: an EXISTS of a list of ids, which joins as its distinct keys), or that has no
- * key, is joined to it in the plan of that one when PostgreSQL's plan of the join of the two loads for less than the two (the keys of the rows one keeps drive an index of the other; a fact row
- * is crossed with no table), or, of one reached through the other alone (which no lookup of the fact table reads), fits the share of work_mem where they do not. A fact row meets the rows of
- * the join as it met the rows of each, and a chain of them is joined one dimension at a time
- */
-extern void sift_agg_join_chain_dims(PlannerInfo *root, SiftAggJoinShape *sh, bool rows);
-extern bool sift_agg_join_rows_shape_ok(PlannerInfo *root, const SiftAggJoinShape *sh);
-extern bool sift_agg_join_outer_covered_ok(const SiftAggJoinShape *sh);
 
 #endif							/* SIFT_AGG_JOIN_SHAPE_H */

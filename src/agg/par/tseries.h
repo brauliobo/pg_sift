@@ -42,12 +42,4 @@ typedef struct SiftTsShape
 /* The key and argument words of the n rows of a granule whose bit is set in active (nact of them), in memory of a. false with err: SIFT_ERR_SERIAL for the rows the scan must do, SIFT_ERR_ARENA_FULL */
 extern bool sift_tseries_batch(const SiftTsShape *sh, const SiftParCol *col, const uint64 *active, uint32 nact, int n, SiftArena *a, SiftErr *err, SiftParGroupBatch *out);
 
-/* The value of a key word: false for the NULL key */
-static inline bool
-sift_tseries_key_value(uint64 word, int64 *v)
-{
-	*v = (int64) (word ^ SIFT_TS_SIGN);
-	return word != SIFT_TS_NULL_WORD;
-}
-
 #endif							/* SIFT_AGG_PAR_TSERIES_H */

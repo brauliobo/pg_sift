@@ -83,7 +83,6 @@ extern void sift_sip_free(SiftSipFilter *sip);
 
 /* The build side: a key of the filter's type, or its precomputed hash for hash-only types (a NULL key is not inserted) */
 extern void sift_sip_insert_i64(SiftSipFilter *sip, int64 key);
-extern void sift_sip_insert_hash(SiftSipFilter *sip, uint64 hash);
 
 /* Ends the build: the flags (READY last, with release order) */
 extern void sift_sip_finalize(SiftSipFilter *sip);
@@ -113,9 +112,6 @@ extern bool sift_sip_probe_granule(const SiftSipFilter *sip, int64 zmin, int64 z
  * rows leave the mask. Returns the rows left.
  */
 extern uint16 sift_sip_probe_vec(const SiftSipFilter *sip, const SiftVec *keys, uint64 *io_mask, SiftSipStats *st);
-
-/* The hash-only build side and probe: the Bloom filter alone (a key of a type with no range, a composite key hashed by the caller); hashes[r] is the hash of row r */
-extern uint16 sift_sip_probe_hashes(const SiftSipFilter *sip, const uint64 *hashes, uint64 *io_mask, uint16 n, SiftSipStats *st);
 
 /*
  * A scan that probes a filter whose keys are most of its rows pays the hash and the load of the Bloom blocks of every row for nothing. The probe state of

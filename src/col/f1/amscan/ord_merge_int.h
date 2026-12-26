@@ -88,7 +88,4 @@ struct SiftOrdMerge
 	MemoryContextCallback release;
 };
 
-extern uint32 ordm_group_skip(SiftOrdMerge *g, uint32 k);
-extern void ordm_buf_put(SiftCGOrdBuf *b);
-
 #endif

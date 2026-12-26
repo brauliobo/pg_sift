@@ -180,8 +180,6 @@ sift_ht_bytes(const SiftSaltedHT *ht)
 {
 	return (uint64) ht->capacity * (sizeof(SiftAggSlot64) + 1) + (uint64) ht->ext_cap * ht->ext_stride + ht->arena_cap;
 }
-/* Drops every group (and the sets and wide keys they own), keeping the memory of the slots */
-extern void sift_ht_clear(SiftSaltedHT *ht);
 /* A cleared table brought down to min_slots slots, with no state blocks and no key arena: the memory a spill gives back */
 extern void sift_ht_shrink_to(SiftSaltedHT *ht, uint32 min_slots);
 /* Room for n more groups without growing: the slots a batch of upserts returns stay valid */
@@ -301,34 +299,6 @@ static inline uint8 *
 sift_ht_ext(const SiftSaltedHT *ht, const SiftAggSlot64 *s)
 {
 	return ht->inline_ext ? (uint8 *) s->agg.raw : sift_ht_ext_idx(ht, s->ext_idx);
-}
-
-/* The first four aggregates as count, sum, min, max */
-static inline void
-sift_slot_cmsm_init(SiftAggSlot64 *s)
-{
-	s->agg.i64[0] = 0;
-	s->agg.i64[1] = 0;
-	s->agg.i64[2] = INT64_MAX;
-	s->agg.i64[3] = INT64_MIN;
-}
-
-static inline void
-sift_slot_cmsm_add(SiftAggSlot64 *s, int64 v)
-{
-	s->agg.i64[0]++;
-	s->agg.i64[1] = (int64) ((uint64) s->agg.i64[1] + (uint64) v);
-	s->agg.i64[2] = Min(s->agg.i64[2], v);
-	s->agg.i64[3] = Max(s->agg.i64[3], v);
-}
-
-static inline void
-sift_slot_cmsm_merge(SiftAggSlot64 *dst, const SiftAggSlot64 *src)
-{
-	dst->agg.i64[0] += src->agg.i64[0];
-	dst->agg.i64[1] = (int64) ((uint64) dst->agg.i64[1] + (uint64) src->agg.i64[1]);
-	dst->agg.i64[2] = Min(dst->agg.i64[2], src->agg.i64[2]);
-	dst->agg.i64[3] = Max(dst->agg.i64[3], src->agg.i64[3]);
 }
 
 /* The partitions of a parallel merge: a power of 2 in [16, 128], 4 per participant */

@@ -101,18 +101,9 @@ extern void sift_f2_build_unique_stats_error(const SiftF2StageStats *stage);
 #endif
 #define SIFT_STAGE_COUNT(field) SIFT_STAGE_ADD(field, 1)
 
-/* Sizing helpers shared by Phase 0 sampling and Phase 1 pool setup. */
-extern Size sift_f2_stage_pool_cap(Size budget);
-extern bool sift_f2_stage_direct_spill(double est_comp_bytes, Size pool_cap);
-
-/* Measure compressed bytes of a sorted SiftRowBuf using the exact Phase 1 slice codec. */
-extern Size sift_f2_stage_measure_slice(const SiftRowBuf *rb, const SiftPartSpec *spec);
-
 /* Encode rows [lo, hi) of a SiftRowBuf (or indirectly via perm[lo..hi)) plus sorted dels into out; returns the bytes its chunks decode to */
 extern Size sift_f2_stage_append_slice_perm(const SiftRowBuf *rb, const int *perm, int lo, int hi,
 											const SiftF2StageDel *dels, int ndels, StringInfo out);
-extern void sift_f2_stage_encode_slice(const SiftRowBuf *rb, int lo, int hi, const SiftPartSpec *spec,
-									   const SiftF2StageDel *dels, int ndels, StringInfo out);
 
 /* Serial and parallel lifecycle. */
 extern SiftF2Stage *sift_f2_stage_begin(Relation index, const SiftF2Rel *f, const SiftF2BuildRange *splits, int nparts,
@@ -124,7 +115,6 @@ extern SiftF2Stage *sift_f2_stage_begin(Relation index, const SiftF2Rel *f, cons
 										,SiftF2StageStats *stats
 #endif
 );
-extern bool sift_f2_stage_work_full(const SiftF2Stage *st, const SiftRowBuf *rb);
 extern void sift_f2_stage_flush_work(SiftF2Stage *st, SiftRowBuf *rb, const SiftPendDelRec *ended, int nended);
 extern void sift_f2_stage_scan_done(SiftF2Stage *st);
 extern void sift_f2_stage_set_shared_codecs(SiftF2Stage *st, SiftBuildSharedCodecs *sc);
@@ -141,10 +131,7 @@ extern void sift_f2_stage_abort(SiftF2Stage *st);
  * the parts), attached by a worker, ended by each participant, the leader finishing them under the flags of the build (scopes_fused: the ones it published)
  */
 struct SiftF2ScopeFuse;
-extern void sift_f2_build_fuse_begin(SiftF2Build *bs);
 extern struct SiftF2ScopeFuse *sift_f2_build_fuse_decide(SiftF2Build *bs, const SiftBuildSharedCodecs *sc, int nparticipants);
-extern void sift_f2_build_fuse_attach(SiftF2Build *bs, void *at, FileSet *fs, int who);
-extern void sift_f2_build_fuse_end(SiftF2Build *bs, bool leader, bool concurrent);
 /* The summaries and the stage dropped unfinished; unwind: in a PG_CATCH after sift_error_take (core/tempfile.h), their files closed quietly */
 extern void sift_f2_build_drop(SiftF2Build *bs, bool unwind);
 extern void sift_f2_build_record_part(SiftF2Build *bs, int range, const SiftPartDesc *desc,

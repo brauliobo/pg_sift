@@ -90,13 +90,6 @@ extern SiftL0Append sift_l0_slab_append_deleting(Relation rel, uint64 part_id, c
 extern void sift_l0_bounds_set_keys(SiftL0Bounds *b, uint32 key_sig, const uint8 *lo, const uint8 *hi);
 extern SiftL0Bounds sift_l0_bounds_from_cells(const SiftPartSpec *spec, const uint8 *key, const SiftCell *cells);
 extern SiftL0Bounds sift_l0_bounds_empty_known(const SiftPartSpec *spec);
-extern bool sift_l0_hot_widen_bounds(Relation rel, uint64 part_id, const uint8 *key_lo, const uint8 *key_hi, BlockNumber dir, const SiftL0Bounds *bounds);
-
-/*
- * The checksum of a slab page holds, or the page carries none (crc32c 0) and is not sealed: an open page (SIFT_L0_SLAB_NOCRC_OPEN) or a shard directory, which its writers rewrite in place
- * until the flush seals it. A shard directory is a slab page only to a reader that asks for one (allow_dir).
- */
-extern bool sift_l0_slab_sum_ok(Page page, bool allow_dir);
 
 /* Batch i of a slab page (data: its payload, used bytes of it), at byte off of the payload: a batch that is not whole in the page is damage */
 extern const SiftL0BatchHeader *sift_l0_page_batch_at(Relation rel, BlockNumber blk, int i, const char *data, uint32 used, uint32 off);

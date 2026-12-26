@@ -43,14 +43,11 @@ typedef struct SiftHandoffReader
 #endif
 } SiftHandoffReader;
 
-extern void sift_handoff_writer_init(SiftHandoffWriter *w, char *shm, uint64 cap, SharedFileSet *fs, const char *name, MemoryContext mcxt);
-extern void sift_handoff_writer_set_budget(SiftHandoffWriter *w, SiftScopePoolBudget *budget);
 extern void sift_handoff_write(void *arg, const void *bytes, uint64 len);
 /* The tail compressed and its file closed: what a reader needs */
 extern SiftHandoffLen sift_handoff_finish(SiftHandoffWriter *w);
 
 extern void sift_handoff_reader_open(SiftHandoffReader *r, char *shm, SiftHandoffLen len, SharedFileSet *fs, const char *name);
 extern void sift_handoff_read(void *arg, uint64 off, uint64 len, void *dst);
-extern void sift_handoff_reader_close(SiftHandoffReader *r);
 
 #endif							/* SIFT_F2_SCOPE_HANDOFF_H */

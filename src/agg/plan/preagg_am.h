@@ -6,8 +6,6 @@
 
 struct SiftAggAggPrice;
 
-/* What a scan answered from a derived preaggregate pays before its first row: the open of the derived index, and that of the base (open_cost) for a selective scan */
-extern Cost sift_agg_preagg_open_cost(const RelOptInfo *rel, Cost open_cost);
 /* the price of reading the spec from a summary of base: scan, the price of the scan of base (agg/cost/card.h; NULL for a table or partitions) */
 extern double sift_agg_price_preagg(PlannerInfo *root, RelOptInfo *rel, Oid base, SiftAggSpec *spec, const struct SiftAggAggPrice *scan,
 									 double groups, double input_rows, Path *path, double *scale_out);

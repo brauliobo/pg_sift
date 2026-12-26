@@ -29,9 +29,6 @@ typedef struct SiftAggCostIn
 	int			natts;			/* the attributes of the relation, which its pages hold alike */
 } SiftAggCostIn;
 
-extern double sift_agg_key_pg_ndv(Oid relid, bool is_table, int attno, double rows);
-
-extern double sift_agg_range_prune(Oid indexoid, const List *quals);
 extern double sift_agg_range_join_prune(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, const SiftAggSpec *spec, const SiftCardStatsView *view, double granules);
 extern Cost sift_agg_open_cost(PlannerInfo *root, const RelOptInfo *rel, const SiftAggSpec *spec, Oid relid, bool is_table);
 extern void sift_agg_scan_cost(const SiftAggCostIn *in, Cost *startup, Cost *total);

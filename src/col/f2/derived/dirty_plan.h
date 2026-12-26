@@ -71,40 +71,9 @@ typedef enum SiftDerivedPartDisp
 	SIFT_DPART_REBUILD
 } SiftDerivedPartDisp;
 
-extern SiftDerivedPartDisp sift_derived_part_disp(const SiftDerivedPartPlan *pp, bool budget_defer, uint16 *defer_reasons);
-
-extern void sift_derived_apply_carried_disp(SiftDerivedPartDisp disp, const SiftDerivedOps *ops,
-											const SiftDerivedLedger *previous, const SiftDerivedSourcePart *s,
-											const SiftDerivedRecord *old, bool by_granule, int *pos,
-											SiftDerivedBuild *build, struct SiftSpool **pending);
-
-extern void sift_derived_dirty_plan_build(Relation heap, Relation index, const SiftDerivedBase *base,
-										  const SiftDerivedOps *ops, const void *spec,
-										  const SiftDerivedLedger *previous, const SiftPlanSnapshot *plan,
-										  struct SiftDerivedListBuildView *lookup_view,
-										  struct SiftJournalVerdict *verdict,
-										  const SiftDerivedSourcePart *sources, int nsources,
-										  bool allow_reuse, bool for_health, bool note_stats,
-										  SiftDerivedResumeCursor cursor, uint64 scan_cap,
-										  SiftDerivedDirtyPlan *out);
 struct SiftBlockSort;
-extern void sift_derived_plan_from_sorted(Relation heap, Relation index, const SiftDerivedBase *base,
-										  const SiftDerivedOps *ops, const void *spec,
-										  const SiftDerivedLedger *previous, const SiftPlanSnapshot *plan,
-										  struct SiftDerivedListBuildView *lookup_view,
-										  struct SiftJournalVerdict *verdict,
-										  struct SiftBlockSort *sorted, SiftDerivedResumeCursor cursor,
-										  uint64 scan_cap, SiftDerivedDirtyPlan *out);
-extern void sift_derived_report_telemetry(const SiftDerivedDirtyPlan *dplan, const SiftDerivedBuild *build,
-										  uint16 defer_reasons);
-extern void sift_derived_dirty_plan_free(SiftDerivedDirtyPlan *plan);
 extern void sift_derived_split_dirty_part(Relation base_rel, const SiftDerivedPartPlan *pp, int part_idx,
 										  const SiftDerivedLedger *previous, uint64 att_bloom, SiftPreaggSplitOut *out);
-extern void sift_derived_split_add_part(const SiftDerivedPartPlan *pp, int part_idx,
-										const SiftDerivedLedger *previous, SiftPreaggSplitOut *out);
-extern void sift_derived_split_bisect(SiftPreaggSplitOut *split, const SiftDerivedPartPlan *parts,
-									  int target_ranges);
-extern bool sift_derived_records_unsettled_carry_ok(const SiftDerivedLedger *previous, uint64 src_gen, bool by_granule);
 extern void sift_derived_note_prev_tail(const SiftDerivedLedger *previous, int pos,
 										uint64 last_prev_gen, SiftDerivedBuild *build);
 

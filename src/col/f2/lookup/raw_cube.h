@@ -27,16 +27,6 @@ typedef struct SiftLookupDictEntry
 	uint32		code;
 } SiftLookupDictEntry;
 
-extern SiftStatus sift_rs_lookup_dict_new(uint64 max_bytes, void **out, SiftErrBuf *err);
-extern void sift_rs_lookup_dict_free(void *h);
-extern SiftStatus sift_rs_lookup_dict_intern(void *h, const char *bytes, uint32 len,
-											 uint32 *code_out, bool *ok_out, SiftErrBuf *err);
-extern uint64 sift_rs_lookup_dict_used_bytes(const void *h);
-extern SiftStatus sift_rs_lookup_dict_finish(const void *h, uint8 **wire_out, uint64 *wire_len_out,
-											 uint32 **rank_out, uint32 *nrank_out, SiftErrBuf *err);
-extern bool sift_lookup_elem_str(const SiftColIn *c, const SiftDictEnc *dict, uint32 e,
-								 const char **p, uint32 *len);
-
 typedef struct SiftLookupRawHdr
 {
 	uint32		magic;
@@ -65,40 +55,10 @@ typedef struct SiftLookupRawCubePart
 typedef struct SiftLookupRawCubeBuild SiftLookupRawCubeBuild;
 struct SiftDerivedListCache;
 
-typedef bool (*SiftRawInternFn) (void *arg, int out_idx, const char *p, uint32 len, uint32 hash, uint32 *code_out);
-typedef void (*SiftRawNoteRefFn) (void *arg, uint32 slot, int64 fk,
-								  const char *p0, uint32 len0,
-								  const char *p1, uint32 len1,
-								  const char *p2, uint32 len2,
-								  const char *o0, uint32 olen0,
-								  const char *o1, uint32 olen1);
-
-extern bool sift_lookup_raw_eligible(const SiftPreaggPlan *plan, const SiftDerivedListHdr *h, bool force_f24);
-extern SiftLookupRawCubeBuild *sift_lookup_raw_begin(MemoryContext cx, const SiftPreaggPlan *out_plan,
-													 const SiftDerivedListHdr *h, uint32 ng, uint64 cap, bool force_f24);
-extern bool sift_lookup_raw_add(SiftLookupRawCubeBuild *rc, uint32 g,
-								const SiftColIn *cols, const SiftDictEnc *const *dicts,
-								int nrows, const bool *selected, uint64 bytes);
-extern void sift_lookup_raw_skip_granule(SiftLookupRawCubeBuild *rc, uint32 g);
-extern void sift_lookup_raw_abort(SiftLookupRawCubeBuild *rc);
-extern uint64 sift_lookup_raw_used(const SiftLookupRawCubeBuild *rc);
 extern bool sift_lookup_raw_copy_granule(SiftLookupRawCubeBuild *rc, const SiftDerivedListPart *src,
 										 uint32 g, uint32 slot, const SiftGranuleDesc *gd);
-extern void *sift_lookup_raw_finish(SiftLookupRawCubeBuild *rc, uint32 ng,
-									const SiftDictEnc *const *images, uint64 *len_out);
 
 extern const char *sift_lookup_raw_decode(const void *sec, uint64 len, int ncols,
 										  SiftLookupRawHdr *h, SiftPartDict *dict);
-extern SiftLookupRawCubePart *sift_lookup_raw_open(Relation rel, const SiftPart *part, MemoryContext cx);
-
-extern bool sift_lookup_raw_remap_granule(SiftPreaggBuild *out_pa,
-										  SiftLookupRawCubeBuild *dst_raw,
-										  const SiftDerivedListPart *src,
-										  uint32 g, uint32 slot,
-										  const SiftGranuleDesc *gd,
-										  struct SiftDerivedListCache *cache,
-										  SiftRawInternFn intern_fn, void *intern_arg,
-										  SiftRawNoteRefFn note_ref, void *ref_arg,
-										  bool *dependent_out);
 
 #endif							/* SIFT_LOOKUP_RAW_CUBE_H */

@@ -165,12 +165,9 @@ extern void sift_conn_fill_end(struct SiftColFill *fill);
 extern double sift_conn_rows_of(Relation rel);
 extern Size sift_fill_list_limit(void);
 extern bool sift_conn_probe_cheaper(uint64 rows, double parent_rows);
-/* ... against another way that costs read_ns (a read of the leaves of an index of the parent, say), and for asking a sift_col index of the parent (its journal index) for `rows` keys in one search */
-extern bool sift_conn_probe_cheaper_than(uint64 rows, double read_ns);
 
 /* The keys of a parent table under a snapshot (col/f1/conn/keys.c): the least memory exact membership takes (a bitmap of a dense range, else a sorted array) */
 typedef struct SiftConnKeySet SiftConnKeySet;
-extern SiftConnKeySet *sift_conn_keyset_load(MemoryContext cx, Relation parent, AttrNumber key, Snapshot snap, Size limit);
 extern bool sift_conn_keyset_has_one(const SiftConnKeySet *set, int64 k);
 
 /* Calls f(arg, k, k2) for every visible row of rel whose integer column key (and column key2, InvalidAttrNumber: none, k2 is 0) is not NULL; the keys of a parent table and the pairs of a scope relation. pred_index: a btree of rel that holds both columns, whose entries are the rows (a partial one: those of its predicate), read as an index only scan; InvalidOid: every row, read from the heap */
@@ -184,10 +181,6 @@ extern void sift_conn_scan_pairs(Relation rel, Oid pred_index, AttrNumber key, S
  * (lineage 0), when the parent index was rebuilt since, or when the keys changed since its stamp are sift.col_connect_refresh_pct
  * percent of the parent's rows (below that the reader patches them: a few keys cost less than the rewrite) or the journal cannot tell. NULL from begin: the index has no connection.
  */
-typedef struct SiftConnStale SiftConnStale;
 struct SiftColSegment;
-extern SiftConnStale *sift_conn_stale_begin(Relation child_index, MemoryContext mcxt);
-extern bool sift_conn_stale(SiftConnStale *s, const struct SiftColSegment *seg);
-extern void sift_conn_stale_end(SiftConnStale *s);
 
 #endif							/* SIFT_COL_CONN_H */

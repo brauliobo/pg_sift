@@ -34,7 +34,6 @@ extern void sift_tbl_vm_lease_release(Relation rel);
  * away, drops the run of the pool of the table: the rows of a transaction never go to a run that no lease protects. A call costs a count while no lease of the backend is idle.
  */
 struct SiftF2Store;
-extern int	sift_tbl_vm_idle_leases;
 extern void sift_tbl_vm_lease_wake(Relation rel, struct SiftF2Store *store);
 
 /* The 32 bits of the transaction of fx that a record of the map names as the newest one its bits hide from no snapshot; InvalidTransactionId where no snapshot can still need it to be waited for */

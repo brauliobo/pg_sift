@@ -311,9 +311,6 @@ set_ones(uint64 *bits, uint32 n)
 }
 
 extern void seg_test(SiftColSource *src, SiftColSegment *seg, const SiftColDef *def, const SiftColPred *p, SiftCTest *t);
-extern bool unit_chunk(ColUnit *cu, int col, SiftCChunk *c);
-extern bool unit_chunk_sel(ColUnit *cu, int col, const uint32 *idx, uint32 m, SiftCChunk *c);
-extern const uint64 *unit_allvisible(ColUnit *cu);
 
 static inline void
 make_test(SiftColSource *src, const SiftColDef *def, SiftCDict *dict, const SiftColPred *p, SiftCTest *t)
@@ -337,13 +334,9 @@ extern bool unit_pages_allvisible(ColUnit *cu);
 extern void col_hf_open(SiftColSource *src);
 /* Attaches the deletion records of that log to the segments the source opened (scan/dvec.c) */
 extern void col_dv_open(SiftColSource *src);
-/* Can the rows of a unit of this segment be told visible or not by the log, without the heap (the segment is stamped for the snapshot and the log is complete) */
-extern bool col_hf_unit(SiftColSource *src, const ColUnit *cu);
 /* What the log says of a heap block, kept by the scan for the blocks it asks about again (scan_hfblocks.c) */
 #define HF_GONE		1
 #define HF_ANY		2
-
-extern bool col_hf_filter_page(SiftColSource *src, BlockNumber blk, uint64 *offmask, int *left);
 
 /* The units a begin reads, [ulo, uhi), and the bits of those that a small-set summary cleared */
 typedef struct PruneRange
@@ -356,7 +349,5 @@ typedef struct PruneRange
 
 extern void	segments_pin(SiftColSource *src, uint32 flags);
 extern bool scan_view_load(SiftColSource *src, Relation heap, const void *view, const SiftKeyRange *keys);
-extern bool	scan_window_empty(const uint64 *keep, const PruneRange *pr);
-extern void	scan_ptid_merge_runs(SiftKey *a, uint32 n);
 
 #endif

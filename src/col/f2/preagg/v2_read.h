@@ -49,14 +49,6 @@ typedef struct SiftPreaggPart
 	SiftPreaggRead *read;
 } SiftPreaggPart;
 
-/* The header and the cubes of the section of the part, validated against its size; NULL when the part has none */
-typedef bool (*SiftPreaggCopyKey)(void *arg, int leaf, int64 *key);
-extern bool sift_preagg_v2_copy_granule(SiftPreaggBuild *build, Relation rel, const SiftPreaggPart *src, const char *section,
-										uint32 from, uint32 to, const SiftGranuleDesc *gd, SiftPreaggCopyKey map_key, void *arg);
-extern bool sift_preagg_v2_put_granule_cells(SiftPreaggBuild *b, int cube, uint32 to,
-											 const void *cells, uint32 ncells, uint8 extra_flags,
-											 const SiftGranuleDesc *gd);
-
 extern SiftPreaggPart *sift_preagg_part_open(Relation rel, const struct SiftPart *part);
 /* The NULL dimensions of the groups of granule g of the cube; NULL when the section predates SIFT_PAG_HAS_DIM_NULLS */
 extern SiftPreaggPart *sift_preagg_part_open_section(Relation rel, const struct SiftPart *part, uint16 tag);
@@ -64,28 +56,6 @@ extern SiftPreaggPart *sift_preagg_part_open_section(Relation rel, const struct 
 extern SiftPreaggPart *sift_preagg_part_open_embedded(Relation rel, const struct SiftPart *part, uint16 tag, uint64 off, uint64 len, int nvirtual);
 extern uint32 sift_preagg_cube_skipped_grans(Relation rel, const SiftPreaggPart *pp, int cube);
 extern bool sift_preagg_gran_nulls_read(Relation rel, const SiftPreaggPart *pp, int cube, uint32 g, SiftPreaggGranNulls *out);
-
-static inline bool
-sift_preagg_gran_nulls_all_have(const SiftPreaggGranNulls *gn, uint32 flags, int dim)
-{
-	if ((flags & SIFT_PAG_HAS_DIM_NULLS_ZERO) == 0 || dim < 0 || dim >= 16)
-		return false;
-	const uint16 n = gn->n & ~SIFT_PAG_NULLS_HAS_ZERO;
-
-	if ((gn->n & SIFT_PAG_NULLS_HAS_ZERO) != 0 ||
-		n == 0 || n == SIFT_PAG_NULLS_OVERFLOW)
-		return false;
-	return ((gn->pat[0] >> dim) & 1) != 0;
-}
-
-/* True when the granule has dim-null metadata and no non-empty cell has any dim in dim_mask NULL. */
-static inline bool
-sift_preagg_gran_nulls_none_have_mask(const SiftPreaggGranNulls *gn, uint32 flags, uint16 dim_mask)
-{
-	if ((flags & SIFT_PAG_HAS_DIM_NULLS_ANY) == 0 || gn->n == 0)
-		return false;
-	return (gn->pat[1] & dim_mask) == 0;
-}
 
 struct SiftPreaggReadSpec;
 struct SiftPreaggSoaGran;

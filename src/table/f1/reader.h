@@ -69,13 +69,8 @@ typedef struct SiftF1Tbl
 /* t is zeroed storage the caller owns; the reader's allocations live in mcxt. view: what sift_f1_tbl_view_export wrote for another reader of the statement, NULL: read the table now */
 
 extern SiftSrcLayout *sift_f1_tbl_layout(Relation rel);
-extern SiftSrcConst *sift_f1_tbl_absent(Relation rel, const SiftSrcLayout *lay);
 extern void sift_f1_tbl_stats(Relation rel, SiftSrcStats *st);
 extern void sift_f1_tbl_preagg(Relation rel, SiftSrcPreagg *pa);
-/* A leaf of a declared path of a jsonb column, not one of the table's own columns */
-extern bool sift_f1_tbl_leaf_is_path(const SiftColDef *def);
-/* the leaf is the stored image of a jsonb column, read as the presence of the document */
-extern bool sift_f1_tbl_leaf_is_presence(const SiftSrcLeaf *l);
 
 extern void sift_f1_tbl_read(void *impl, const SiftSrcUnit *unit, int leaf, SiftSrcVec *vec);
 extern bool sift_f1_tbl_dict_match(void *impl, const SiftSrcUnit *unit, int leaf, SiftColOp op, const SiftColValue *c, uint64 *lut);

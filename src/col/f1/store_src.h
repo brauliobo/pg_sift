@@ -157,8 +157,6 @@ extern bool sift_f1_src_vet(SiftF1Src *s, SiftAggBatch *b);
 
 /* The jsonb documents of the rows the batch keeps, read from the heap row of each (col/f1_engine/store_ops_heap.c) */
 extern void sift_f1_src_fill_docs(SiftF1Src *s, const SiftAggBatch *b);
-/* The columns of a batch that the leaves cannot hold, read from the heap row of each row the batch keeps (col/f1_engine/store_ops_heap.c): jsonb documents, values of keys, members of maps */
-extern void sift_f1_src_fill_heap(SiftF1Src *s, SiftAggBatch *b, bool docs);
 /* Convert a float8 leaf value into an integer cast column (or mark it unheld/raising for heap resolution). */
 extern void sift_f1_src_put_f8_int(SiftF1Src *s, int i, int n, double f);
 /* SiftAggSource.raise: PostgreSQL's error for the cast of column col at the row of the tag, one of the raises of a batch */
@@ -178,13 +176,9 @@ extern bool sift_f1_src_filter_key(SiftF1Src *s, const SiftF1TypeTest *t, uint64
 
 /* The JSON type of each row of the unit the column i reads, and of the row r in slot n of the batch */
 extern void sift_f1_src_read_types(SiftF1Src *s, int i);
-extern void sift_f1_src_put_type(SiftF1Src *s, int i, uint32 r, int n);
 extern void sift_f1_src_put_num_match(SiftF1Src *s, int i, uint32 r, int n);
-extern void sift_f1_src_put_strview(SiftF1Src *s, SiftStrView *sv, const SiftSrcVec *v, uint32 r, bool valid);
-extern const SiftSrcLeaf *sift_f1_src_json_leaf(const SiftF1Src *s, const SiftAggInCol *c, int att);
 
 /* doc ? 'k' of each row of the unit the presence column i reads (col/f1_engine/store_ops_jsonb.c), and of the row r in slot n of the batch */
 extern void sift_f1_src_read_presence(SiftF1Src *s, int i);
-extern void sift_f1_src_put_presence(SiftF1Src *s, int i, uint32 r, int n);
 
 #endif							/* SIFT_COL_F1_STORE_SRC_H */

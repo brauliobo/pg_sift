@@ -106,40 +106,12 @@ typedef struct SiftPreaggCondPart
 
 typedef struct SiftPreaggCondBuild SiftPreaggCondBuild;
 
-extern void sift_preagg_cond_canonicalize(SiftPreaggCondPred *pred);
-extern bool sift_preagg_cond_pred_equal(const SiftPreaggCondPred *a, const SiftPreaggCondPred *b);
-
-extern bool sift_preagg_cond_parse_raw(const Node *raw_expr, Relation heap,
-									   const int16 *att_leaf, const struct SiftColSchema *schema,
-									   SiftPreaggCondPred *out);
 extern bool sift_preagg_cond_parse_expr(const List *quals, const struct SiftColSchema *schema,
 										const int *first, const int16 *phys_map,
 										SiftPreaggCondPred *out);
-extern void sift_preagg_cond_eval_batch(const SiftPreaggCondPred *pred,
-										const SiftColIn *cols, const SiftDictEnc *const *dicts,
-										int nrows, const bool *selected, uint64 *bits);
-
-extern SiftPreaggCondBuild *sift_preagg_cond_build_begin(const SiftPreaggPlan *plan,
-														 const SiftPreaggCondStreamDesc *streams,
-														 int nstreams, uint32 ngranules);
-extern void sift_preagg_cond_build_add_granule(SiftPreaggCondBuild *cb, uint32 g,
-											   const SiftPreaggCubeDesc *cubes, int ncubes,
-											   const SiftColIn *cols, int nrows,
-											   const SiftDictEnc *const *dicts,
-											   const bool *selected,
-											   const void *const *gran_cells,
-											   const uint32 *gran_ncells);
-extern void *sift_preagg_cond_build_finish(SiftPreaggCondBuild *cb, uint64 *len_out);
 
 struct SiftPreaggIndexSpec;
 struct SiftPreaggPartInput;
-extern void *sift_preagg_cond_build_from_sec(const struct SiftPreaggIndexSpec *spec,
-											 const struct SiftPreaggPartInput *input,
-											 const SiftDictEnc *const *dicts,
-											 const SiftGranuleDesc *dir,
-											 const void *pag_sec, uint64 pag_len,
-											 uint32 first_gran, uint32 ng, bool by_granule,
-											 uint64 *len_out);
 
 extern SiftPreaggCondPart *sift_preagg_cond_open(Relation rel, const SiftPart *part);
 extern int sift_preagg_cond_find_stream(const SiftPreaggCondStreamDesc *streams, int nstreams,

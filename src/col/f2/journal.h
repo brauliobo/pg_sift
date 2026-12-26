@@ -27,20 +27,6 @@
 #define SIFT_KJ_SLOTS		16
 #define SIFT_KJ_AGE_MAX		(1U << 30)		/* a record of a transaction this many ids behind is dropped: ids compare modulo 2^32 */
 #define SIFT_KJ_HDR_EMPTY	UINT32_C(1)		/* no record has been appended for this lineage yet: all slots are logically empty */
-#define SIFT_KJ_HDR_KEY_SHIFT	16
-#define SIFT_KJ_HDR_KEY_MASK	UINT32_C(0xFFFF)
-
-static inline AttrNumber
-sift_kj_hdr_key_att(uint32 flags)
-{
-	return (AttrNumber) ((flags >> SIFT_KJ_HDR_KEY_SHIFT) & SIFT_KJ_HDR_KEY_MASK);
-}
-
-static inline uint32
-sift_kj_hdr_key_flags(AttrNumber att)
-{
-	return att > 0 ? ((uint32) (uint16) att << SIFT_KJ_HDR_KEY_SHIFT) : 0;
-}
 
 #define SIFT_KJ_OP_INSERT			1
 #define SIFT_KJ_OP_UPDATE			2
@@ -65,23 +51,14 @@ sift_kj_make_spec(AttrNumber lk_attr, AttrNumber key0, AttrNumber key1)
 		(uint64) (uint16) key1;
 }
 
-#define SIFT_KJ_KIND_MASK	0xFFU
-#define SIFT_KJ_SPEC_SHIFT	8
 #define SIFT_KJ_SPEC_MASK	0xFFFFFFU
 #define SIFT_KJ_MULTI_SPEC	0xFFFFFFU
-#define SIFT_KJ_MAP_SPECS_MAX 8
 
 #define SIFT_KJ_CHG			1				/* a version of the row of the key was ended */
 #define SIFT_KJ_ADD			2				/* key is the number of rows inserted (unknown key) */
 #define SIFT_KJ_INS			3				/* a row with integer key was inserted */
 #define SIFT_KJ_MAP			4				/* key is a 64-bit composite mapping key hash */
 #define SIFT_KJ_MAP_COV		5				/* xid captured composite mapping keys for spec_sig */
-
-static inline uint32
-sift_kj_make_kind(uint32 base, uint32 spec_sig)
-{
-	return (base & SIFT_KJ_KIND_MASK) | ((spec_sig & SIFT_KJ_SPEC_MASK) << SIFT_KJ_SPEC_SHIFT);
-}
 
 typedef struct SiftJournalMapSpec
 {
@@ -181,8 +158,6 @@ extern bool sift_f2_journal_on(Relation index);
  * The journal of the index, made when the identities of the triggers it was made under are not the ones now (a new lineage, the records start at the next transaction id): the caller holds the
  * writers of the table out (ShareLock on it). The index must track a key column that is an int2, int4 or int8.
  */
-extern void sift_f2_journal_create(Relation index, SiftKeyJrnlHeader *h);
-extern void sift_f2_journal_init_page(Page page, const SiftKeyJrnlHeader *h, bool header);
 extern uint64 sift_f2_journal_make(Relation heap, Relation index, bool drained, AttrNumber referenced_key);
 /* Whether the index has the journal its table's triggers feed: a connection to it needs no lock of the table */
 extern bool sift_f2_journal_ready(Relation heap, Relation index);
@@ -193,8 +168,6 @@ extern AttrNumber sift_f2_journal_consumer_key(Oid journal_oid, Relation heap);
 
 /* The writes of the transaction: old is a version of a row of the table that a statement ended, att the column of the table that is the key of the index (sift_f2_journal_key); a row was inserted. Held until sift_f2_journal_flush */
 extern Oid sift_f2_journal_key(Relation heap, Relation index, AttrNumber *key);
-extern void sift_f2_journal_hold_edit(Oid index, uint32 kind, uint8 op, uint8 domain, uint16 edit_flags,
-									  uint64 spec, int64 before_key, int64 after_key, uint64 tid, uint64 attrs);
 extern void sift_f2_journal_ended(Oid index, AttrNumber att, Relation heap, HeapTuple old, HeapTuple replacement);
 extern void sift_f2_journal_added(Relation index, Relation heap, const Datum *values, const bool *isnull, ItemPointer heap_tid);
 /* Writes what the transaction holds (at its commit and before it reads a journal) */
@@ -202,9 +175,6 @@ extern void sift_f2_journal_flush(void);
 extern SiftConnWhy sift_f2_journal_take(Relation heap, Relation index, Snapshot snap, bool latest, SiftConnStamp *stamp);
 extern uint32 sift_f2_journal_capture_maps(Relation heap, Oid index, HeapTuple old, HeapTuple replacement, uint64 attrs,
 										   uint64 *spec64_out, bool *complete_out);
-extern uint64 sift_f2_journal_changed_attrs(TupleDesc desc, HeapTuple old, HeapTuple replacement);
-typedef void (*SiftJrnlEditFn) (void *arg, const SiftKeyJrnlEdit *edit);
-extern SiftConnWhy sift_f2_journal_walk_edits(Relation heap, Relation index, const SiftConnStamp *stamp, Snapshot snap, SiftJrnlEditFn fn, void *arg);
 extern SiftConnWhy sift_f2_journal_dirty(Relation heap, Relation index, const SiftConnStamp *stamp, Snapshot snap, uint64 attrs,
 										 uint32 spec_sig, uint64 spec64, SiftJournalDirty *out);
 

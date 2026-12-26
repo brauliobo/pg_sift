@@ -261,14 +261,7 @@ typedef struct SiftVkSeat
 	char		err[200];
 } SiftVkSeat;
 
-/*
- * The device for these settings: the one the seat holds when it is usable and was opened for them (its cache resized to cache_bytes); a device that was lost or timed out, or was opened for other
- * settings, is closed and a new one opened. NULL, with err, when there is none: an open that failed for the same settings less than SIFT_VK_RETRY_MS ago is not tried again.
- */
-extern SiftVk *sift_vk_seat_follow(SiftVkSeat *seat, const char *device, bool software, uint64_t cache_bytes);
-extern void sift_vk_seat_close(SiftVkSeat *seat);
 /* Gives back the buffers of a device that is idle, and with cache its cache too (the next job makes them again); false when a submission cannot be waited for */
-extern bool sift_vk_release(SiftVk *vk, bool cache);
 extern const SiftVkCaps *sift_vk_caps(const SiftVk *vk);
 extern const char *sift_vk_error(const SiftVk *vk);
 extern bool sift_vk_usable(const SiftVk *vk);
@@ -276,16 +269,9 @@ extern bool sift_vk_usable(const SiftVk *vk);
 extern bool sift_vk_set_cache(SiftVk *vk, uint64_t bytes);
 /* The device keeps its peak within envelope bytes of which fixed are what it holds besides the cache and the table of a job: a job whose table needs the room of the cache takes it, the cache resizing down for the job and back up for the next (0: no limit) */
 /* The bytes of the table of groups and of the result a hash job takes (0 for the other kinds): what a scan names in SiftVkJob.tables so that the cache is sized once */
-extern uint64_t sift_vk_job_tables(const SiftVkJob *job);
 extern bool sift_vk_fit_cache(SiftVk *vk, uint64_t tables);
 /* How much of the chunks the cache holds, for the routing of the scan: the share of the n chunks that are resident, 0..1 */
 extern double sift_vk_resident_share(SiftVk *vk, const SiftVkKey *keys, uint32_t n);
-/* resident[i] = whether the chunk keys[i] is on the device, in one pass that looks ahead in the table; returns the number that are */
-extern uint32_t sift_vk_resident_batch(SiftVk *vk, const SiftVkKey *keys, uint32_t n, uint8_t *resident);
-/* delta is called with the bytes of host memory the device layer holds when that changes (SiftMemTracker); may be NULL */
-extern void sift_vk_set_account(SiftVk *vk, void (*account) (void *arg, int64_t delta), void *arg);
-/* caps per-job dynamic host allocations (rbuf, topn_buf, tab_host) on the device */
-extern void sift_vk_set_host_budget(SiftVk *vk, uint64_t bytes);
 /* The next run ends as the device had failed: SIFT_VK_LOST or SIFT_VK_TIMEOUT (tests of the fallback) */
 extern void sift_vk_test_inject(SiftVk *vk, SiftVkStatus status);
 /* True when the job runs on a fast kernel (agg/vk/fast.c): a program of columns and comparisons with constants, aggregates without a FILTER; job->gran may be NULL. The router's cost differs. */

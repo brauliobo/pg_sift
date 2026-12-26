@@ -50,46 +50,7 @@ typedef struct SiftUnnestCursor
 extern uint32 sift_unnest_expand(const SiftUnnestIn *in, SiftUnnestCursor *cur, uint32 *parent_idx, uint32 *elem_idx, uint32 cap, uint64 *fallback);
 extern bool sift_unnest_done(const SiftUnnestIn *in, const SiftUnnestCursor *cur);
 
-/*
- * weight[p] = the pairs parent p gives: its elements that pass elem_mask (all of them: NULL), none for a parent out of parent_mask or without a document, and one (the NULL pair) when the join
- * is a left one and there is no element. The parents of poison are not weighed (weight 0): their bits are set in fallback (n_parents bits, the caller clears them). Returns the sum of the weights.
- */
-extern uint64 sift_unnest_weights(const SiftUnnestIn *in, uint32 *weight, uint64 *fallback);
-
-/*
- * out bit e = element e belongs to a parent of parent_mask that is not poison and has a document, and passes elem_mask, for e in [*lo, *hi) = [offsets[0], offsets[n_parents]): the elements of the
- * parents of the layout; the bits outside the range are not touched and the words of out that hold the range are written whole. Returns how many bits are set. A left join is not asked: its
- * pairs without an element are the weights'.
- */
-extern uint32 sift_unnest_elem_mask(const SiftUnnestIn *in, uint64 *out, uint32 *lo, uint32 *hi);
 /* The bits of bits set in [lo, hi); NULL: all of them */
 extern uint32 sift_unnest_count_bits(const uint64 *bits, uint32 lo, uint32 hi);
-
-/*
- * The elements of sel in [lo, hi) counted by the dictionary codes of one or two columns, in direct cells and no hash table: cells[slot0 * stride + slot1] += 1, where slot is code + 1 of a column and
- * 0 for a NULL element (valid bit clear; valid NULL: all valid), stride is ncodes1 + 1 and slot1 is 0 when code1 is NULL (one column: stride 1). cells holds (ncodes0 + 1) * stride counters; the
- * codes are those of the dictionaries the consumer sized the cells for.
- */
-extern void sift_unnest_count_codes(const uint32 *code0, const uint64 *valid0, const uint32 *code1, const uint64 *valid1, uint32 ncodes1, const uint64 *sel, uint32 lo, uint32 hi, uint64 *cells);
-
-/*
- * true_out bit p = some element of parent p is in hits (n_elems bits); known_out bit p = the document is not NULL. The parents not in parent_mask have neither bit. A test of the elements of a
- * jsonpath or an array is one pass over the elements and one over the parents.
- */
-extern void sift_unnest_any(const SiftArrayLayout *lay, const uint64 *hits, const uint64 *parent_mask, const uint64 *doc_valid, uint64 *true_out, uint64 *known_out);
-/*
- * hit_out bit p = parent p of parent_mask has a document and an element that passes elem_mask (EXISTS (SELECT 1 FROM unnest(parent) WHERE ...); a NULL document or an empty array has none, and the
- * answer is false, not NULL). The parents of poison are not answered: their bits are set in fallback (the caller clears them and reads their rows from the heap). left is not looked at.
- * Returns the number of hits: the COUNT(DISTINCT parent key) of a key no two parents share.
- */
-extern uint32 sift_unnest_semi(const SiftUnnestIn *in, uint64 *hit_out, uint64 *fallback);
-
-/*
- * The integer the cast of a jsonb number to an integer of bits (16, 32 or 64) gives, from the float8 a leaf holds of it; false where only the decimal of the document decides: a tie (x.5) and a
- * magnitude from 2^52, which every decimal the double rounds to it need not cast to, a value out of the range of the type, whose cast raises, NaN and infinity
- */
-extern bool sift_unnest_float_int(int bits, double f, int64 *out);
-/* The float8 cells of an element column of lay (n_elems of them) read for that cast, as the integers it gives, in place: a parent with an element it cannot give is set in poison */
-extern void sift_unnest_int_cells(const SiftArrayLayout *lay, int bits, bool null_raises, void *cells, const uint64 *valid, uint64 *poison);
 
 #endif							/* SIFT_AGG_UNNEST_UNNEST_H */

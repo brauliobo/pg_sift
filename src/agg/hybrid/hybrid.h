@@ -73,26 +73,11 @@ typedef struct SiftHybridCosts
 	double		standard;				/* the ranked scan with a residual filter and a heap fetch per hit */
 } SiftHybridCosts;
 
-/* The fraction of granules of rows_per_granule rows that a selectivity sel leaves when the rows are placed at random */
-extern double sift_hybrid_granule_hit(double sel, double rows_per_granule);
-
 /* A direction of cost beats the standard plan by SIFT_HYB_WIN */
 extern bool sift_hybrid_beats(double cost, const SiftHybridCosts *costs);
 
 /* The direction that beats the standard plan by the margin of SIFT_HYB_WIN, SIFT_HYB_NONE when none does; costs (when not NULL) tells why */
 extern SiftHybridDir sift_hybrid_choose(const SiftHybridEst *est, SiftHybridCosts *costs);
-
-/* SIFT_HYB_OR: the store scan of the structured quals, a heap fetch of each row it keeps, and the unordered match with a fetch of each of its rows */
-extern double sift_hybrid_or_cost(const SiftHybridEst *est);
-
-/* The types whose values of a heap row a folded scan reads one by one (a few hits, the matches of an OR) */
-extern bool sift_hybrid_point_type(Oid typid);
-
-/* SIFT_HYB_OR folded into groups: the store scan of the structured quals folds its rows, the matches the quals do not take are read from the heap */
-extern double sift_hybrid_or_agg_cost(const SiftHybridEst *est);
-
-/* Both directions apply: the plan cannot tell which is cheaper before the query is bound */
-extern bool sift_hybrid_both_apply(const SiftHybridEst *est);
 
 /* SIFT_HYB_ADAPTIVE resolved with the selectivities of the bound query (the document frequencies of its dictionaries, the size of the key set): the cheaper of the two directions that apply */
 extern SiftHybridDir sift_hybrid_pick(const SiftHybridEst *est);
@@ -213,8 +198,5 @@ extern void sift_hybrid_b_emit(SiftHybridRun *run, SiftHybridSink sink, void *si
 extern const char *sift_hybrid_dir_name(SiftHybridDir dir);
 
 extern PlannedStmt *sift_hybrid_plan_base(SIFT_PLANNER_PARAMS);
-
-/* The (col = ANY (set)) IS NOT UNKNOWN that semi_plan.c puts next to an EXISTS implying col = ANY (set), while it plans that query: the same test a query, view or rule says is a qual like any other */
-extern bool sift_hybrid_key_set(Expr *clause);
 
 #endif							/* SIFT_HYBRID_H */

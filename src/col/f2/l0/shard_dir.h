@@ -252,7 +252,6 @@ typedef enum SiftL0Route
  * takes the other kind (references vs batch records). SIFT_L0_HOT_MOVED means the staged range changed before submission.
  */
 extern bool sift_l0_hot_active(Relation rel, uint64 part_id);
-extern uint32 sift_l0_hot_refs(Relation rel, uint64 part_id, const uint8 *key_lo, const uint8 *key_hi, const SiftL0HeapRef *refs, uint32 n, const SiftL0Bounds *bounds, uint32 *applied);
 
 /* Whether the lock of the partition is held by another backend now (a probe that takes it and lets it go when it is free) */
 
@@ -261,9 +260,6 @@ extern bool sift_l0_lock_range(Relation rel, uint64 part_id, const uint8 *key_lo
 
 /* Under the lock of the partition, e its entry: sends the writer to the directory when the partition is hot (a directory in the entry that the shared table does not know is loaded, a cold chain the writers fight for becomes one) */
 extern SiftL0Route sift_l0_settle(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPartitionEntry *e, bool href, bool busy);
-
-/* Under the lock of the partition: the copy-on-write flush of the directory the entry names; the part and the live directory are committed together */
-extern bool sift_l0_hot_flush(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPartSpec *spec, BlockNumber anchor, const uint64 *started);
 
 /* Whether the block is a directory */
 extern bool sift_l0_slab_is_dir(Relation rel, uint64 part_id, BlockNumber blk);

@@ -43,11 +43,6 @@ typedef struct VmOrphanSweep
 	int			ngaps;
 } VmOrphanSweep;
 
-extern void sift_vm_orphan_gaps(VmOrphanSweep *sw, const Spans *clean, const Spans *unfit, uint64 limit);
-extern bool sift_vm_orphan_gap(const VmOrphanSweep *sw, BlockNumber blk);
-extern int32 sift_vm_swept_find(const VmPartial *entries, uint32 n, BlockNumber blk);
-extern bool sift_vm_orphan_reaped(ItemPointer itemptr, const VmOrphanSweep *sw);
-
 extern bool sift_vm_col_delta_newest(Relation rel, const SiftPartitionEntry *e, FullTransactionId *newest);
 extern void sift_vm_store_counts(Relation rel, bool counts, BlockNumber all_visible, BlockNumber all_frozen, uint64 total, uint32 set_flags, uint32 clear_flags);
 /* Marks that the relation may have orphans; it never turns the map on, which a server without the resource manager could not log */

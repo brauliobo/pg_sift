@@ -35,11 +35,9 @@ extern PGDLLIMPORT int sift_test_range_bytes;
 extern PGDLLIMPORT void (*sift_test_merge_term) (uint32 nterms, uint64 df);
 #define TEST_MERGE_TERM(nterms, df)	do { if (sift_test_merge_term) sift_test_merge_term(nterms, df); } while (0)
 extern void mem_sample(void);
-#define MEM_SAMPLE()	mem_sample()
 #define TEST_KNOB(knob, normal)	((knob) > 0 ? (knob) : (normal))
 #else
 #define TEST_MERGE_TERM(nterms, df)	((void) 0)
-#define MEM_SAMPLE()	((void) 0)
 #define TEST_KNOB(knob, normal)	(normal)
 #endif
 
@@ -74,8 +72,6 @@ struct SiftRun
  */
 extern SiftInvBuf *sift_inv_create(Size budget, MemoryContext mcxt, bool positions);
 /* An index build: the buffer fills to fill bytes, its participant holds bytes at most (budget sizes its runs and writes) */
-extern void sift_inv_set_build_limit(SiftInvBuf *buf, Size bytes, Size fill);
-extern void sift_inv_free(SiftInvBuf *b);
 extern void sift_inv_f21(SiftInvBuf *buf, bool f21);
 
 /*
@@ -87,40 +83,24 @@ extern void sift_inv_f21(SiftInvBuf *buf, bool f21);
 extern void sift_inv_fields(SiftInvBuf *buf, int nfields);
 extern bool sift_inv_add(SiftInvBuf *buf, ItemPointer tid, SiftTermFreq *terms,
 						 int nterms, uint32 dl);
-extern void sift_inv_attrs(SiftInvBuf *buf, uint16 layout);
 /* sift_inv_add with the terms that sift_inv_admit looked up, the buffer unchanged since */
-extern bool sift_inv_add_attrs(SiftInvBuf *buf, ItemPointer tid, SiftTermFreq *terms, int nterms,
-							  uint32 dl, const int64 *attrs, uint8 nulls);
 extern bool sift_inv_full(const SiftInvBuf *buf);
 
 /* Can a doc of nterms terms (from textlen bytes of text) be added? Spill first if not; only docs of sift_inv_small_doc bytes or more need to ask */
 extern bool sift_inv_fits(const SiftInvBuf *buf, int nterms, Size textlen);
 extern Size sift_inv_small_doc(const SiftInvBuf *buf);
 
-/* Is the key of tid above that of the last doc added (or is the buffer empty)? Spill first if not */
-extern Size sift_inv_build_space(int fields, uint16 attrs);
 /* Do the doc's terms fit in available bytes? Looks them up for sift_inv_add_attrs */
-extern bool sift_inv_admit(const SiftInvBuf *b, SiftTermFreq *terms, int nterms, Size available);
-extern Size sift_inv_spill_space(const SiftInvBuf *b);
-extern bool sift_inv_write_fits(const SiftInvBuf *b, Size available);
-extern bool sift_inv_after(const SiftInvBuf *buf, ItemPointer tid);
 extern bool sift_inv_empty(const SiftInvBuf *buf);
-extern Size sift_inv_mem_bytes(const SiftInvBuf *buf);
 
 /* Writes one immutable segment through wt and fills its directory entry; then resets */
 extern void sift_inv_write(SiftInvBuf *buf, SiftWriteTarget *wt, uint64 gen,
 						   const SiftScoreRef *ref, SiftSegEntry *entry);
 
-extern void sift_inv_write_tracked(SiftInvBuf *buf, SiftWriteTarget *wt, uint64 gen, const SiftScoreRef *ref,
-								   SiftSegEntry *entry, SiftWriteProgress progress, void *arg);
-
 /* Spills the buffer to a sorted run (temporary file, freed by sift_runs_write); then resets */
-extern void sift_inv_park(SiftInvBuf *buf);
-extern void sift_inv_unpark(SiftInvBuf *buf);
 extern SiftRun *sift_inv_spill(SiftInvBuf *buf);
 
 /* Spills to a file of a fileset (parallel build workers hand their runs to the leader) */
-
 
 /*
  * Spills the live part of an immutable segment (docs and postings VACUUM did
@@ -151,8 +131,6 @@ typedef struct RunHome
 	uint64		merge_total;
 	void		(*progress) (uint64 done, uint64 total);
 } RunHome;
-
-extern SiftRun *sift_inv_spill_fileset(SiftInvBuf *buf, RunHome *home);
 
 /* The most runs one merge reads: its buffers must fit the budget, the leader reads this many of each worker */
 #define MAX_MERGE_FANIN	256

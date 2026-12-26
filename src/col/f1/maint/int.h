@@ -38,10 +38,6 @@ maint_segment_cx(void)
 /* the memory an open input of a merge holds: its header, unit directory and zones, a block of each dictionary it reads and a stream buffer; the inputs share two fifths of the memory of the merge */
 #define MERGE_PER_INPUT_BYTES	((Size) 192 * 1024)
 #define MERGE_MAX_FANIN			64
-/* the inputs a merge of nparticipants processes opens at once: more are merged in passes, each pass leaving the segments it wrote in the directory for the next */
-
-extern int maint_part_kb;
-extern bool maint_force_bounded;
 
 /* The superblocks a segment holds rows of (sift_cseg_sb_spans) */
 typedef struct SbSpans
@@ -75,19 +71,11 @@ typedef struct RewriteView
 } RewriteView;
 
 extern int maint_merge_workers;
-extern uint64 maint_pass_bytes;
-extern uint64 maint_pass_gen;
 extern bool maint_after_build;
-extern bool maint_redecided;
 
 extern const SiftMaintOps maint_col_ops;
 
 #define MAINT_MEM_RATIO	2.1	/* the memory a writer holds for each byte of segment, usually: a partition is under half of the memory a writer may hold */
-extern void	maint_use_partitions(Relation index, const SiftDirSnapshot *snap);
-
-extern void	maint_keep_overlays(SiftDirSnapshot *snap);
-extern SbSpans	maint_seg_spans(SiftColSegment *seg);
-extern bool	maint_share_superblock(const SbSpans *a, const SbSpans *b, int allowed);
 
 /* The overlays of a key-cut index in partitions: what a merge of the small ones into one would rewrite and spare the reads (maint_overlay_set) */
 typedef struct OverlayEv
@@ -100,32 +88,12 @@ typedef struct OverlayEv
 	double		cover;			/* the width of the key ranges of their units in all: the units it would open in the merged one */
 } OverlayEv;
 
-extern bool	maint_overlay_set(Relation index, RewriteView *v, bool *take, OverlayEv *ev);
-/* The big overlays (merge outputs the size of a partition that meet an older segment) that meet at a key: the ones to merge into pieces disjoint in the key; 0 when fewer meet */
-extern int	maint_pick_big_overlays(Relation index, const SiftDirSnapshot *snap, SiftSegEntry *sel);
-/*
- * The overlays of an index whose order arrays are the choice of the build (order_array_columns 'auto: ..'; one that names them keeps them everywhere, a group walk reads every segment's) keep none (they span the rows of the whole index, as the point directories do) while all of them together, with the one in hand, hold at most
- * a tenth of the rows of the index (the arrays of the larger segments cover at least 0.9 of the values, which the order planner asks, agg/order/shape.c) and no more rows than a walk takes
- * from them in memory (SIFT_CGORD_FREE_CAP of the tightest leaf with an array): past it the walk would read the units, 20 to 70 times the instructions. The rows of the overlays
- * of seg[], the segments of skip (those the step replaces) left out; the rule of maint_is_overlay.
- */
-extern void maint_set_unordered(SiftCPaggSpec *spec, const SiftColSchema *schema, uint64 overlay_rows, uint64 index_rows);
-extern uint64 maint_overlay_rows(const SiftSegEntry *seg, int n, const SiftSegEntry *skip, int nskip);
-/* set by a rule that found the overlays due: the rewrite then takes them alone */
-extern bool	maint_overlay_asked;
-
 /* col/f1/maint/scope.c: the fill and the scope segments of a promotion or a refill */
 struct SiftScopeFill;
-extern SiftColFill *maint_scope_fill_begin(Relation index, MemoryContext cx, uint64 rows, struct SiftScopeFill **sf);
 
 /* The rows a ScopeRun takes in one step */
 #define SCOPE_RUN_SLICE	1024
 typedef struct ScopeRun ScopeRun;
-extern ScopeRun *maint_scope_run_begin(Relation index, struct SiftScopeFill *sf, MemoryContext parent);
-extern void maint_scope_run_end(ScopeRun *run);
-extern void maint_scope_run_batch(ScopeRun *run, const SiftColBatch *b);
-extern void maint_scope_run_add(ScopeRun *run, const SiftColBatch *b, uint32 from, uint32 to);
-extern int	maint_scope_run_write(ScopeRun *run, SiftWriteTarget *wt, SiftColFill *fill, uint64 index_rows, int format, SiftSegEntry *out);
 
 /* One slice of the key range of a merge that the participants of a parallel build share: the rows of slice i of nslices go to the segments of out, which are not put in the directory (ndocs 0: none) */
 typedef struct MergeSlice
@@ -143,21 +111,8 @@ typedef struct MergeSlice
 	int			nmax;				/* a slice of a build: the segments out has room for (a writer cut by its memory makes several; 0: one) */
 } MergeSlice;
 
-extern bool maint_out_full(SiftColSegWriter *w, Size budget, Size inputs_held, uint64 rows_done, uint64 live_rows, bool open);
-extern int maint_merge_parts(uint64 live_bytes, uint64 live_rows, uint64 part_bytes, bool key_cut);
-extern int maint_merge_segments(Relation index, const SiftColSchema *schema, const SiftCcPolicy *policy, const SiftCPaggSpec *pagg, const SiftSegEntry *in, int n,
-								 int format, SiftColFreezeFn freeze, void *freeze_arg, uint64 part_bytes, int window_parts, const MergeSlice *slice);
-
 /* col/f1/maint/merge_window.c: the units of the inputs of a merge that are decoded at a time */
 typedef struct MergeWindow MergeWindow;
-extern MergeWindow *maint_window_begin(MemoryContext cx, const SiftColSchema *schema, int inputs, Size budget);
-extern SiftColBatch *maint_window_take(MergeWindow *w);
-extern void maint_window_add(MergeWindow *w, SiftColBatch *b, uint32 sb);
-extern SiftColBatch *maint_window_rows(MergeWindow *w, uint32 sb);
-extern void maint_window_written(MergeWindow *w);
-extern void maint_window_discard(MergeWindow *w, SiftColBatch *b);
-extern Size maint_window_peak(const MergeWindow *w);
-extern MemoryContext maint_window_context(const MergeWindow *w);
 
 /* The rolling rewrite of a key-cut index in the partitions of its directory (roll.c) */
 #define ROLL_PIECES	8
@@ -174,47 +129,6 @@ typedef struct RollStep
 	bool	   *bounded;		/* of the segments the step takes: the overlays, whose rows the window cuts */
 } RollStep;
 
-extern uint64 maint_part_count(uint64 live_bytes, uint64 part_bytes, bool key_cut);
-/* Picks the next step of the pass into take and rs: false when every partition of the pass is rewritten */
-extern bool maint_roll_pick(const RewriteView *v, bool *take, RollStep *rs);
-extern void maint_roll_merge(Relation index, const SiftSegEntry *sel, int n, const RollStep *rs);
-extern bool maint_scope_merge_step(Relation index, bool force);
-extern bool maint_segs_roots(const SiftSegEntry *in, int n);
-extern bool maint_scope_refill(Relation index, bool report);
-extern bool maint_scope_refill_due(Relation index);
-extern bool maint_scope_merge_due(Relation index, bool force);
-
-extern uint32	maint_floor_rows(Relation index);
-
-extern bool	maint_rows_sparse(uint64 rows, uint64 sbs, uint32 unit);
-
-extern bool	maint_unit_floor_applies(uint32 unit, uint64 rows, uint64 sbs);
-
-extern SiftStepResult	maint_promote_next(Relation index, bool propagate, uint64 *busy);
-
-extern uint32	maint_dirty_units(SiftColSegment *seg);
-
-extern void	maint_net_refresh(Relation index);
-
-extern RewriteView *	maint_view_open(Relation index, const SiftDirSnapshot *snap, MemoryContext cx);
-extern void	maint_mark_key_overlap(Relation index, RewriteView *v);
-extern bool	maint_key_meets(const RewriteView *v, int i);
-extern void	maint_seg_key_range(SiftColSegment *seg, int leaf, int64 *lo, int64 *hi);
-
-/* col/f1/maint/merge_pick.c: the segments a merge or a rewrite takes, and the end state of an index */
-extern int	maint_pick_merge(Relation index, const SiftDirSnapshot *snap, bool force, SiftSegEntry *sel);
-extern int	maint_pick_rewrite(Relation index, const SiftDirSnapshot *snap, SiftSegEntry *sel, bool *cut, bool *paced, RollStep *rs);
-extern bool	maint_merge_settled(Relation index, const SiftSegEntry *sel, int n);
-extern void	maint_merge_settles(Relation index, const SiftSegEntry *in, int nin, const SiftSegEntry *out, int nout);
-extern void	maint_segs_settle(Relation index, const SiftSegEntry *out, int nout);
-extern uint64	maint_merge_par_bytes(void);
-
-extern SiftStepResult	maint_merge_next(Relation index, bool force, SiftMergeGoal goal, bool propagate, uint64 *busy);
-
-extern bool	maint_is_col(Relation index);
-
-extern void	maint_bulkdelete_immutable(Relation index, const SiftSegEntry *e, IndexBulkDeleteCallback cb, void *cb_state, IndexBulkDeleteResult *stats);
-
 extern void	maint_vacuum_log(IndexVacuumInfo *info);
 
 /* col/f1/maint/dvfold.c: the deletion records of the tombstone log (core/f1/tomb/dv.h) in VACUUM, the fold and the steps that replace segments */
@@ -228,18 +142,5 @@ extern void sift_col_dv_settle_end(DvSettle *st);
 /* Clears the rows of the records that are, and returns how many it cleared; the maintenance lock is held, and a standby has been told of the newest transaction */
 extern uint64 sift_col_dv_fold(Relation index, SiftTombLog *log, TransactionId horizon);
 extern void	maint_bulkdelete_tomb(Relation index, const SiftSegEntry *e, IndexBulkDeleteCallback cb, void *cb_state, IndexBulkDeleteResult *stats);
-extern void	maint_bulkdelete_wbuf(Relation index, const SiftSegEntry *e, IndexBulkDeleteCallback cb, void *cb_state, IndexBulkDeleteResult *stats);
-
-extern void	maint_reap_overflow(Relation index, Relation heap);
-extern void	maint_roots_verify(Relation index, Relation heap);
-
-extern bool	maint_vacuum_truncates(Relation index);
-
-extern const char *	maint_rewrite_due(Relation index);
-extern bool	maint_rewrite_all(const char *why);
-/* the backends that read the open write buffer decoded rows that cost more than its promotion (the worker started for it seals and promotes) */
-extern bool	maint_wbuf_read_due(Relation index);
-extern bool	maint_wbuf_share_due(Relation index);
-extern void	maint_buffer_request(Relation index);
 
 #endif

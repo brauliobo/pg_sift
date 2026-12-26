@@ -47,9 +47,6 @@ typedef struct SiftSbbfOps
 } SiftSbbfOps;
 
 extern const SiftSbbfOps sift_sbbf_ops_scalar;
-extern const SiftSbbfOps sift_sbbf_ops_avx2;
-extern const SiftSbbfOps sift_sbbf_ops_avx512;
-extern const SiftSbbfOps sift_sbbf_ops_neon;
 extern const SiftSbbfOps *sift_sbbf_ops_for(SiftSimdLevel level);
 extern void sift_sbbf_init(void);
 

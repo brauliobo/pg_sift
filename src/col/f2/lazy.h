@@ -77,20 +77,10 @@ extern void sift_lf_init(SiftLazyFilter *lf, const SiftLfOps *ops, void *ctx, co
 #define SIFT_LF_COLD_LEVEL		2		/* parts of level 2 and up (the cold tier) are read rarely and from disk */
 #define SIFT_LF_EXT_REMOTE		1		/* bit 0 of SiftPartDesc.ext_flags (SIFT_PART_EXT_REMOTE): the part is an object of the tier directory */
 
-/* Whether the reads of a part miss the shared buffers, so that a byte of a chunk is worth SIFT_AFILT_W_IO_COLD and not SIFT_AFILT_W_IO_WARM to the rank of a conjunct */
-static inline bool
-sift_lf_part_is_cold(uint8 level, uint8 ext_flags)
-{
-	return level >= SIFT_LF_COLD_LEVEL || (ext_flags & SIFT_LF_EXT_REMOTE) != 0;
-}
-
 /*
  * Runs the conjuncts on granule g of nrows rows. active holds the rows that are alive (not deleted, visible) and is cut to those that pass the conjuncts the stored form could test; the result
  * says what to do with the payload.
  */
 extern SiftLfResult sift_lf_granule(SiftLazyFilter *lf, uint32 g, uint32 nrows, uint64 *active);
-
-/* The rows of active */
-extern uint32 sift_lf_count(const uint64 *active, uint32 nrows);
 
 #endif							/* SIFT_F2_LAZY_H */

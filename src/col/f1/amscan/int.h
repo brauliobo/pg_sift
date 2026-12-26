@@ -69,10 +69,7 @@ typedef struct ColScanOpaque
 } ColScanOpaque;
 
 /* ordered.c: the scan in the order of the first column, told by the direction of the scan; ordpath.c offers it to the planner */
-extern bool sift_col_ordered_whole(Oid indexoid);
 extern bool sift_col_ordered_type(Oid type);
-extern void sift_col_ordered_mark(ColScanOpaque *so);
-extern void sift_col_ordered_restore(ColScanOpaque *so);
 extern void sift_col_add_ordered_paths(PlannerInfo *root, RelOptInfo *rel);
 
 /*
@@ -86,11 +83,5 @@ typedef struct ColEstimate
 	int			first[INDEX_MAX_KEYS + 1];
 	int			nleaves;
 } ColEstimate;
-
-extern double	zones_kept(PlannerInfo *root, IndexPath *path, const ColEstimate *e);
-
-extern double	sets_kept(PlannerInfo *root, IndexPath *path, const ColEstimate *e);
-
-extern double	point_kept(PlannerInfo *root, IndexPath *path, const ColEstimate *e, double units, int *nprobes, double *tid, double *extra);
 
 #endif

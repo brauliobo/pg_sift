@@ -78,9 +78,6 @@ extern bool sift_shm_dhash_mutate(SiftShmDHashLocal *loc, const void *key, uint6
 /* As mutate with an insert, for a cache whose dropped entry only costs work: a shard that holds shard_cap entries drops one of them to take the key */
 extern bool sift_shm_dhash_insert_capped(SiftShmDHashLocal *loc, const void *key, uint64 hash, uint32 shard_cap, SiftShmDHashMutateFn mutate_fn, void *arg);
 
-/* Atomically copy value into out_val (if non-NULL) and remove entry under exclusive shard lock; returns true if removed */
-extern bool sift_shm_dhash_take(SiftShmDHashLocal *loc, const void *key, uint64 hash, void *out_val);
-
 /* Refcount-pinned lookup or insert for embedded sync values; caller must release via sift_shm_dhash_unpin() */
 extern bool sift_shm_dhash_pin_or_insert(SiftShmDHashLocal *loc, const void *key, uint64 hash,
 										 SiftShmDHashInitValFn init_fn, void *init_arg,

@@ -122,21 +122,12 @@ typedef struct SiftTokenStream
 	uint32		pos;
 } SiftTokenStream;
 
-
 /* Sets all fields including the hash */
 extern void sift_analyzer_config_set(SiftAnalyzerConfig *cfg, bool case_fold, bool accent_fold,
 									 SiftStemmer stemmer);
 
 /* Sets the prefix terms and the fields (set clears them) and refreshes the hash */
 extern void sift_analyzer_config_set_synthetic(SiftAnalyzerConfig *cfg, int prefix_len, const char *fields);
-
-/*
- * Keyword analyzer (facets): a text is one token, folded like a word (case_fold / accent_fold; with
- * both off it is kept byte for byte) and never stemmed. Empty text, or text that folds to nothing,
- * has no token; one longer than SIFT_MAX_TERM_BYTES is its start, U+FFFF and a 64-bit hash of all of it
- * (distinct values stay apart). Refreshes the hash.
- */
-extern void sift_analyzer_config_set_keyword(SiftAnalyzerConfig *cfg, bool keyword);
 
 /* Longest indexed word prefix of the analyzer's index, 0 when none */
 extern int	sift_analyzer_prefix_len(const SiftAnalyzer *a);
@@ -157,8 +148,6 @@ extern int	sift_term_encode_field(char *dst, int field, const char *word, int n)
 
 /* Reloption validator: lowercase identifiers separated by commas, at most SIFT_MAX_FIELDS */
 extern void sift_analyze_validate_fields(const char *names);
-/* Registers the tokenizer SIMD dispatch rebind */
-extern void sift_analyze_init(void);
 
 /* The next name of a list of field names, its length in *len; *s starts at the list (NULL for an empty one) and moves past the name and its comma */
 /* Default config: folding on, no stemming */
@@ -168,18 +157,6 @@ extern SiftTermFreq *sift_analyzer_spare_terms(SiftAnalyzer *a, size_t n);
 extern int	sift_analyzer_expand_prefixes(SiftAnalyzer *a, const SiftTermFreq *in, int nterms, SiftTermFreq **out);
 extern void sift_analyzer_config_from_index(Relation index, SiftAnalyzerConfig *cfg);
 extern void sift_analyzer_config_with_fields(const SiftOptions *opts, const char *fields, SiftAnalyzerConfig *cfg);
-
-/*
- * Stemmer by name: "" or "none", "en" / "english" / "english_stem". Raises
- * ERRCODE_INVALID_PARAMETER_VALUE for unknown names.
- */
-extern SiftStemmer sift_analyze_stemmer(const char *name);
-
-/* Sets accent folding and refreshes the hash */
-extern void sift_analyzer_config_set_accent_fold(SiftAnalyzerConfig *cfg, bool accent_fold);
-
-/* Sets the stemmer by name: "", "none", "en" or a text search configuration (stemmer SIFT_STEM_TS) and refreshes the hash */
-extern void sift_analyzer_config_set_stemmer(SiftAnalyzerConfig *cfg, const char *name);
 
 /*
  * The dictionaries of a text search configuration for words (PostgreSQL parser token types asciiword, word, numword). sift_ts_stem
@@ -203,7 +180,6 @@ extern void sift_analyze_validate_stemmer(const char *name);
 extern SiftAnalyzer *sift_analyzer_create(const SiftAnalyzerConfig *cfg, MemoryContext mcxt);
 
 /* Invalidates results and frees buffers grown past a working-set size */
-extern void sift_analyzer_set_build_budget(SiftAnalyzer *a, Size budget);
 extern void sift_analyzer_reset(SiftAnalyzer *a);
 
 /* Full token stream with positions and byte offsets (phrase, highlight, tokenize) */

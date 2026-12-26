@@ -60,7 +60,6 @@ extern void sift_touched_reset(void);
 typedef void (*SiftSpillBatchFn) (const SiftTouched *recs, uint32 n, void *arg);
 extern bool sift_rowlock_spill_can_write(void);
 extern bool sift_rowlock_spill_has_runs(void);
-extern void sift_rowlock_spill_write_run(const SiftTouched *recs, uint32 n);
 extern bool sift_rowlock_spill_merge_batches(const RelFileLocator *loc, uint64 part_id, SubTransactionId subxid,
 											 bool aborting, SiftSpillBatchFn fn, void *arg);
 extern void sift_rowlock_spill_consume_batches(const RelFileLocator *loc, uint64 part_id, SubTransactionId subxid,

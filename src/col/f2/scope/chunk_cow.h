@@ -38,20 +38,7 @@ typedef struct ScopeCowDir
 #define SIFT_SCOPE_COW_PART_LIVE_DENOM	2
 #define SIFT_SCOPE_COW_DEAD_PCT			25
 
-extern const ScopeCowDir *sift_scope_cow_open(Relation rel, const SiftPart *root, const SiftSecDirEntry *sec);
-extern bool sift_scope_cow_has_range(const ScopeCowDir *dir, uint64 off, uint64 len, uint16 tag);
-extern bool sift_scope_cow_copy_spans(const ScopeCowDir *prior, uint64 old_off, uint64 len, uint16 tag, uint64 new_off,
-									  ScopeCowSpan **spans, uint64 **span_borrowed, uint32 *nspans, uint32 *cap,
-									  uint64 *borrowed_total, MemoryContext mcxt);
-extern ScopeCowDir *sift_scope_cow_plan(Relation rel, const SiftScopeWrite *packed, ScopeChunkReader *old,
-										const ScopeCowSpan *spans, int nspans, SiftScopeWrite *local, uint64 *cost);
-extern void sift_scope_cow_write(Relation rel, struct SiftDerivedBuild *build, const SiftScopeWrite *packed, ScopeCowDir *dir);
-extern bool sift_scope_cow_needs_repack(Relation rel, const SiftPartDesc *root);
 extern void sift_scope_cow_dead_bytes(Relation rel, const SiftPartDesc *root, uint64 *dead_bytes, uint64 *total_bytes);
-extern bool sift_scope_cow_repack(Relation rel, struct SiftDerivedBuild *build, SiftPartDesc *root,
-								  uint64 publication_cost, uint64 started);
-extern void sift_scope_cow_link(Relation rel, const SiftPartDesc *root, const SiftPartDesc *staging, struct SiftDerivedBuild *build);
 extern uint64 sift_scope_cow_size(uint32 n);
-extern void *sift_scope_cow_encode(const ScopeCowDir *dir, uint64 *len);
 
 #endif

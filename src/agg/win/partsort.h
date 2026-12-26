@@ -15,7 +15,6 @@
 #include "agg/window.h"
 #include "agg/vexpr.h"
 
-
 typedef struct SiftWinPsKey
 {
 	int			slot;			/* the column of the input */
@@ -45,8 +44,5 @@ extern size_t sift_win_ps_elem_size(SiftVecType t);
 
 /* the types a column may have to be held: false for others (the planner leaves the window to PostgreSQL) */
 extern bool sift_win_ps_type_ok(SiftVecType t);
-
-/* The source over in (closed with it); the batches live until the next call */
-extern SiftAggSource *sift_win_partsort_open(MemoryContext cx, SiftAggSource *in, const SiftWinPsSpec *spec);
 
 #endif							/* SIFT_AGG_WIN_PARTSORT_H */

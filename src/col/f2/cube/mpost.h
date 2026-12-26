@@ -41,15 +41,8 @@ typedef void (*SiftMpostHitCb) (void *arg, int64 member, uint32 gidx);
 
 extern void sift_mpost_init(SiftMpostAcc *a, MemoryContext mcxt, SiftScopePoolBudget *budget);
 extern void sift_mpost_close(SiftMpostAcc *a);
-extern void sift_mpost_close_files(SiftMpostAcc *a, void (*close_file) (BufFile *volatile *));
 extern void sift_mpost_note(SiftMpostAcc *a, uint64 part_id, int64 member, uint32 gidx);
 extern void sift_mpost_note_coarse(SiftMpostAcc *a, uint64 part_id, int64 lo, int64 hi);
-extern void sift_mpost_note_granule(SiftMpostAcc *a, uint64 part_id, uint32 gidx,
-									const SiftScopeGranHead *h, const SiftScopeGranSource *src,
-									const SiftHomeSet *homes, MemoryContext caller);
-extern void sift_mpost_note_rows(SiftMpostAcc *a, uint64 part_id, uint32 gidx,
-								 const int64 *members, const uint8 *member_null, uint32 n,
-								 const SiftScopeGranHead *h);
 
 extern void sift_mpost_finish_ver(SiftMpostAcc *a, const SiftScopePartMapEntry *parts,
 								  const uint64 *part_ids, uint32 nparts, bool use_v2,
@@ -57,10 +50,6 @@ extern void sift_mpost_finish_ver(SiftMpostAcc *a, const SiftScopePartMapEntry *
 extern void sift_mpost_finish(SiftMpostAcc *a, const SiftScopePartMapEntry *parts,
 							  const uint64 *part_ids, uint32 nparts,
 							  SiftScopePool *out_pool, SiftScopeSection *out_sec);
-extern void sift_mpost_finish_source(SiftMpostAcc *a, const SiftScopePartSource *src,
-									 const SiftScopePartMapEntry *parts, const uint64 *part_ids,
-									 uint32 nparts, SiftScopePool *out_pool, SiftScopeSection *out_sec);
-
 
 extern bool sift_mpost_check(const SiftScopeSection *s);
 
@@ -106,22 +95,9 @@ typedef struct SiftMpostWriter
 	bool		use_v2;
 } SiftMpostWriter;
 
-static inline bool
-sift_mpost_write_v2(void)
-{
-#if !defined(SIFT_STANDALONE) && !defined(SIFT_S49_STANDALONE)
-	return sift_format_version >= SIFT_F2_FMT_2_4;
-#else
-	return true;
-#endif
-}
-
 extern void sift_mpost_build_layout(uint64 part_id, const SiftScopePartMapEntry *parts, const uint64 *part_ids,
 									uint32 nparts, SiftMpostLayout *pl);
 extern bool sift_mpost_local_to_global(const SiftMpostLayout *pl, uint32 lg, uint32 *global_out);
-extern void sift_mpost_mw_init(SiftMpostWriter *w, MemoryContext mcxt, uint64 pool_limit, SiftScopePoolBudget *budget);
-extern void sift_mpost_mw_serialize(SiftMpostWriter *w, SiftScopePool *out_pool, SiftScopeSection *out_sec);
-extern void sift_mpost_mw_close(SiftMpostWriter *w);
 
 static inline void
 sift_mpost_mw_push_block(SiftMpostWriter *w, int64 first_member, const char *bytes, uint32 len, uint16 nmem)

@@ -63,9 +63,6 @@ sift_col_delta_recs_skip_batch(SiftColDeltaRecs *it)
 	it->left = 0;
 }
 
-/* The column k of the row of a batch just read, as the patch it is (any row, in the mode that has headers only too) */
-extern void sift_col_delta_recs_patch(const SiftColDeltaRecs *it, int k, SiftColDeltaPatch *out);
-
 typedef struct SiftColDeltaMove
 {
 	uint64		part_gen;

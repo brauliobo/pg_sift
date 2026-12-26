@@ -134,15 +134,11 @@ extern void sift_agg_pipe_run(SiftAggPipe *p, SiftVec *const *fact, SiftBatchSel
 extern void sift_agg_pipe_gated(SiftAggPipe *p, const SiftAggPipeGate *g, void (*run) (void *), void *arg);
 /* sift_agg_pipe_run of one batch gated by g */
 extern void sift_agg_pipe_run_gated(SiftAggPipe *p, SiftVec *const *fact, SiftBatchSel *bs, const SiftAggPipeGate *g);
-/* As sift_agg_pipe_run, with the rows of each dimension d in pre_mask (a key at most once, no part, no ON condition) that the caller found: pre_match[d][r] for fact row r (0: none) */
-extern void sift_agg_pipe_run_matched(SiftAggPipe *p, SiftVec *const *fact, SiftBatchSel *bs, uint32 pre_mask, const uint32 *const *pre_match);
 /*
  * The cells of a pre-aggregate bs keeps, a batch of the fact side that skips the dimensions: fact[i] is slot i, acc[c * naggs + j] the state of aggregate j of cell c (sift_agg_group_update_cells).
  * A pipe with dimensions takes them only from rows the caller proved join each dimension once, of which the statement reads nothing (agg/unnest/cells.h)
  */
 extern void sift_agg_pipe_cells(SiftAggPipe *p, SiftVec *const *fact, const SiftBatchSel *bs, const AggAcc *acc);
-/* The distinct values of a pre-aggregate bs keeps for COUNT(DISTINCT) aggregate agg, with FILTER columns from fact and value vector dist_arg */
-extern void sift_agg_pipe_dist_cells(SiftAggPipe *p, int agg, SiftVec *const *fact, const SiftBatchSel *bs, SiftVec *dist_arg);
 /* The fact side has ended: the rows of the dimensions of a RIGHT or FULL join that no row matched go through the dimensions after them, with a NULL fact side */
 extern void sift_agg_pipe_finish(SiftAggPipe *p);
 /* The rows of dim, a table of dimension d of a RIGHT or FULL join, that no row matched go through the dimensions after d, with a NULL fact side */

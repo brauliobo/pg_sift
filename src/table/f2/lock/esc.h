@@ -42,10 +42,6 @@ StaticAssertDecl(SIFT_LOCK_REL_KEY_BLKNO >= 0xFFFF0000U, "the key blocks are abo
 #define SIFT_ESC_FLAG_ACTIVE		(UINT8_C(1) << 0)
 #define SIFT_ESC_FLAG_PREPARED		(UINT8_C(1) << 1)	/* the holder is a prepared transaction: gone when it ends */
 
-#define SIFT_ROWLOCK_DSM_NAME		"sift_rowlock"
-#define SIFT_ROWLOCK_TRANCHE		"sift_rowlock"
-#define SIFT_ESC_TRANCHE			"sift_lock_esc"
-
 typedef struct pg_attribute_aligned(64) SiftPartEscEntry
 {
 	RelFileLocator locator;		/* 12 */
@@ -107,47 +103,6 @@ typedef struct SiftEscModes
 	LOCKMODE	key;
 } SiftEscModes;
 
-static inline SiftEscModes
-sift_esc_intent_modes(LockTupleMode mode)
-{
-	switch (mode)
-	{
-		case LockTupleKeyShare:
-			return (SiftEscModes) {AccessShareLock, NoLock};
-		case LockTupleShare:
-			return (SiftEscModes) {RowShareLock, NoLock};
-		case LockTupleNoKeyExclusive:
-			return (SiftEscModes) {RowExclusiveLock, NoLock};
-		case LockTupleExclusive:
-			return (SiftEscModes) {RowExclusiveLock, RowExclusiveLock};
-	}
-	pg_unreachable();
-}
-
-static inline SiftEscModes
-sift_esc_coarse_modes(LockTupleMode mode)
-{
-	switch (mode)
-	{
-		case LockTupleKeyShare:
-			return (SiftEscModes) {AccessShareLock, ShareLock};
-		case LockTupleShare:
-			return (SiftEscModes) {ShareLock, NoLock};
-		case LockTupleNoKeyExclusive:
-			return (SiftEscModes) {ExclusiveLock, NoLock};
-		case LockTupleExclusive:
-			return (SiftEscModes) {AccessExclusiveLock, NoLock};
-	}
-	pg_unreachable();
-}
-
-static inline bool
-sift_esc_modes_conflict(SiftEscModes a, SiftEscModes b)
-{
-	return (a.row != NoLock && b.row != NoLock && DoLockModesConflict(a.row, b.row)) ||
-		(a.key != NoLock && b.key != NoLock && DoLockModesConflict(a.key, b.key));
-}
-
 /* A transition of the locks of a (sub)transaction, to undo when it rolls back: what the relation or partition held before it */
 
 /* Tier 1 gives back the entries the (sub)transaction owns in the partition (SIFT_ESC_PART_ALL: all partitions of the relation) once a coarse lock holds them */
@@ -159,9 +114,6 @@ extern void sift_rowlock_release_new(Relation rel, uint64 tid, uint64 part_id);
 
 /* The stripe of the directory of the partition (SIFT_ESC_PART_ALL: the relation) of a relation, which also counts its coarse locks */
 extern uint32 sift_esc_stripe_of(const RelFileLocator *loc, uint64 part_id);
-
-/* The memory the locks of the transaction keep, in tier 1 and here: it is reset when the transaction ends, so an idle backend holds none */
-extern MemoryContext sift_rowlock_txn_cx(void);
 
 /* The table in shared memory of this backend; NULL where /dev/shm has no room, and the whole of the locking is in the lock manager of the server */
 extern SiftRowLockShmLayout *sift_lock_shm_attach(void);
@@ -208,38 +160,19 @@ extern void sift_esc_drop_db(Oid db);
 extern TransactionId sift_esc_find_conflicting_xid(const RelFileLocator *loc, uint64 part_id, LockTupleMode mode);
 
 /*
- * The fast intentions (fast_intent.c): slot is the one of this process that holds the intention of the key (-1: none yet). sift_fast_intent_set records the mode in it, or in a free one, and returns the
- * slot; -1 where a coarse lock of the key is held or asked for, a transaction prepared since epoch (prepared_epoch) or no slot is free (the caller takes the page lock). sift_fast_intent_restore puts a slot back to the mode it had (-1: free).
- * sift_fast_intent_conflict is a transaction of another process, still running, whose intention conflicts with the coarse modes.
- */
-extern int	sift_fast_intent_set(SiftRowLockShmLayout *s, const RelFileLocator *loc, uint64 part_id, int slot, LockTupleMode mode, uint32 epoch);
-extern void sift_fast_intent_restore(SiftRowLockShmLayout *s, int slot, int mode);
-extern TransactionId sift_fast_intent_conflict(SiftRowLockShmLayout *s, const RelFileLocator *loc, uint64 part_id, SiftEscModes want);
-
-/*
  * The directory of the coarse holders (esc.c) as fast_intent.c reads it with no lock of a stripe held while it asks whether a transaction runs: sift_esc_in_the_way is a transaction of another
  * process, still running, that holds the key (or the relation of a partition) coarsely or records an intention that conflicts with the modes; sift_esc_dir_reap removes the holders that ended.
  */
-extern TransactionId sift_esc_in_the_way(SiftRowLockShmLayout *s, const RelFileLocator *loc, uint64 part_id, SiftEscModes want);
-extern void sift_esc_dir_reap(SiftRowLockShmLayout *s, uint32 si);
-extern void sift_esc_dir_drop(SiftRowLockShmLayout *s, const RelFileLocator *loc, Oid db);
-extern void sift_fast_intent_release_all(SiftRowLockShmLayout *s);
 extern Size sift_fast_intent_bytes(void);
 extern void sift_fast_intent_init(SiftRowLockShmLayout *s);
 extern void sift_esc_init(void);
 extern uint32 sift_esc_buckets(const SiftRowLockShmLayout *s);
-extern uint32 sift_esc_dir_cap(const SiftRowLockShmLayout *s);
 extern SiftPartEscEntry *sift_esc_entries(SiftRowLockShmLayout *s, uint32 si);
 #ifdef SIFT_TESTING
 extern int	sift_test_esc_buckets;
 #endif
 
-/* A coarse lock of the key is held or asked for by this transaction: row lockers of other transactions take the page lock until it ends */
-extern void sift_esc_coarse_enter(SiftRowLockShmLayout *s, const RelFileLocator *loc, uint64 part_id);
-extern void sift_esc_coarse_leave(SiftRowLockShmLayout *s, const RelFileLocator *loc, uint64 part_id);
-
 /* Adaptive tier-1 row-lock caps & partition-local escalation policy (table/f2/lock/spill.c) */
 extern void sift_esc_eff_caps(uint32 base_rel_cap, LockTupleMode mode, uint32 *part_cap, uint32 *rel_cap);
-extern bool sift_esc_allow_rel_whole(uint32 nparts, bool stripe_full, bool pglm);
 
 #endif							/* SIFT_TBL_F2_LOCK_ESC_H */

@@ -72,19 +72,12 @@ extern void sift_preagg_validate_grouping_sets(const char *value);
 
 extern const SiftDerivedOps sift_preagg_derived_ops;
 extern SiftPreaggGranularity sift_preagg_index_granularity(Relation index);
-extern bool sift_preagg_index_uses_part_partials(const SiftDerivedBase *base, Relation index);
 extern const char *sift_preagg_index_base_error(Relation heap, Relation index, const SiftDerivedBase *base);
 extern void *sift_preagg_index_prepare(Relation heap, Relation index, const SiftDerivedBase *base, bool creating);
 extern void sift_preagg_spec_mark_inputs(SiftPreaggIndexSpec *s, const SiftDerivedBase *base);
 extern void sift_preagg_index_part(Relation heap, Relation index, const SiftDerivedBase *base, const void *spec,
 								  const SiftDerivedSourcePart *source, SiftDerivedBuild *build);
 
-extern SiftDictEnc *sift_preagg_index_dictionary(Relation rel, const SiftPart *part, int leaf);
-extern Bitmapset *sift_preagg_part_dicts(Relation rel, const SiftPart *part, const struct SiftColRemap *remap,
-										 const SiftPreaggIndexSpec *spec, const SiftDictEnc **dicts);
-extern bool sift_preagg_dv_subtract_section(Relation index, Relation base_rel, const SiftPreaggIndexSpec *spec,
-											const SiftDerivedRecord *target, const SiftPreaggDvPart *deltas, int ndeltas,
-											SiftSecInput sec[2], int *nsections);
 typedef struct SiftPreaggCorrFilter
 {
 	uint64		src_gen;
@@ -96,21 +89,12 @@ typedef struct SiftPreaggCorrFilter
 	bool		reject_dv;
 } SiftPreaggCorrFilter;
 struct SiftTransformPreaggCorrs;
-extern bool sift_preagg_apply_corrections(Relation index, const SiftPreaggIndexSpec *spec,
-										  const void *pa_data, uint64 pa_len,
-										  const SiftDictEnc *const *dicts, int ncols,
-										  uint32 ngranules, bool by_granule,
-										  const struct SiftTransformPreaggCorrs *corrs,
-										  const SiftPreaggCorrFilter *filters, int nfilters,
-										  void **out_data, uint64 *out_len);
 extern bool sift_preagg_index_merge(Relation heap, Relation index, const SiftDerivedBase *base, const void *spec,
 								   const SiftDerivedSourcePart *source, const SiftDerivedLedger *previous, SiftDerivedBuild *build);
 struct SiftDv;
 struct SiftDvGran;
 extern struct SiftDv *sift_preagg_packed_dv(Relation index, const SiftDerivedRecord *record, const SiftPart *part,
 											uint32 ng, uint64 rows, const SiftGranuleDesc *dir);
-extern bool sift_preagg_dv_slice(const struct SiftDv *dv, uint32 start, uint32 ng,
-								 struct SiftDv *out, struct SiftDvGran **grans_out);
 struct SiftLookupPartImpact;
 struct SiftLookupPlanCtx;
 struct SiftDerivedListBuildView;
@@ -121,8 +105,6 @@ extern bool sift_preagg_validate_lookup(Relation index, const SiftDerivedBase *b
 										struct SiftLookupPartImpact *impact);
 extern void sift_preagg_request_lookup(Relation journal);
 extern struct SiftJournalVerdict *sift_preagg_verdict(Relation index);
-extern void sift_preagg_verdict_certify(struct SiftJournalVerdict *verdict, bool certified, const SiftConnStamp stamps[2]);
-extern bool sift_preagg_certified_lookup_current(Relation index, const SiftColMetaPageData *meta, const SiftDerivedLedger *ledger);
 extern bool sift_preagg_index_source_current(Relation index, const SiftDerivedBase *base, const SiftDerivedRecord *old, struct SiftJournalVerdict *verdict);
 extern void sift_preagg_index_finish(Relation index, const void *spec, const SiftDerivedLedger *previous, SiftDerivedBuild *build);
 

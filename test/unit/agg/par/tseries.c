@@ -6,7 +6,10 @@
 #include "postgres.h"
 
 #include "agg/par/tseries.h"
-#include "agg/tseries_fast.h"
+#include "core/host.h"
+#include "agg/vec.h"
+#include "agg/batch.h"
+#include "agg/win/datebin.h"
 #include "core/hash.h"
 #include "core/par/pool.h"
 #include "core/popcount.h"
@@ -185,7 +188,6 @@ fallback(void *arg, uint32 item)
 {
 	SIFT_CHECK(false);
 }
-
 
 static int
 cmp_rec(const void *a, const void *b)

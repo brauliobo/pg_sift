@@ -69,28 +69,17 @@ typedef struct SiftCPackPar
 extern const char *sift_cpoint_spec_parse(const char *opt, const SiftColSchema *s, const char *const *names, bool *leaf);
 extern const char *sift_cpoint_syntax(const char *opt);
 
-extern uint64 sift_cpoint_hash(int64 key);
-
 /* The slots of a table of n keys, at most 3/4 full: exactly enough (exact), or the next power of two */
 
 /* A slot is the fingerprint (the low 32 bits of the hash) over the row of a key with one row, or SIFT_CPOINT_LIST and the word offset of its list; it starts at the position the high 32 bits give */
 
 /* The slot after p, wrapping at the end of the table */
 
-
 /*
  * A table of heap addresses has the same slots with a 16 bit fingerprint over the 48 bit address of the key's only row (block << 16 | offset, the document key of
  * the units), or over SIFT_CPOINT_TID_LIST and the word offset of its list; a list is {u32 count (2 or more), u32 bytes, the bytes: the first address as a code
  * (block << 9 | offset) in LEB128, then the differences of the addresses after it}, padded to a word. A lookup returns addresses, so no unit is read.
  */
-
-
-/*
- * Appends the leaf's block for the n entries (key, address) to out, addresses ascending in each key (sift_cpoint_build for the table of heap addresses; the
- * numbers it returns are the same: words counts the words of the lists, each padded to a word). With packed, the block is the packed table (SiftCPackPar, below)
- * when that is smaller than the slots and the lists: par->pbits is then not 0, nslots is the entries, nkeys the distinct k and words the 4-byte words of the block.
- */
-extern void sift_cpoint_build_tids(const int64 *key, const uint64 *tid, uint32 n, bool exact, bool packed, SiftCPackPar *par, StringInfo out, uint32 *nslots, uint32 *nkeys, uint32 *words);
 
 /*
  * Appends the leaf's block for the n entries (key, row) to out, rows ascending in each key: the table (nslots * 8 bytes), then the lists, each {u32 count (2 or
@@ -99,13 +88,6 @@ extern void sift_cpoint_build_tids(const int64 *key, const uint64 *tid, uint32 n
  * values of a list (SIFT_CPOINT_MODE_ZROWS): the lists are those of the table of addresses, and the rows of each key are listed once.
  */
 extern void sift_cpoint_build(const int64 *key, const uint32 *row, uint32 n, uint32 dense, bool exact, bool packed, SiftCPackPar *par, StringInfo out, uint32 *nslots, uint32 *nkeys, uint32 *words, uint32 *nrows);
-
-/* The bucket and the remainder of key in a packed table (false: the key is out of the range of a dense table, so no entry holds it) */
-
-/* The bits [at, at + n) of buf (n <= 56); the 8 bytes from the byte of at are readable */
-
-/* The bytes of the block of a packed table of n entries */
-extern uint64 sift_cpoint_pk_bytes(const SiftCPackPar *par, uint32 n);
 
 /* The heap address (block << 16 | offset) of a payload code of a table of addresses */
 

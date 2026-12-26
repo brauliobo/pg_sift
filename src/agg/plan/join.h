@@ -50,29 +50,19 @@ typedef struct SiftAggCompileSnap
 
 extern SiftAggCompileSnap sift_agg_compile_snap(const struct AggPlan *p);
 extern void sift_agg_compile_restore(struct AggPlan *p, const SiftAggCompileSnap *s);
-static inline bool
-sift_agg_compile_fail(struct AggPlan *p, const SiftAggCompileSnap *s)
-{
-	sift_agg_compile_restore(p, s);
-	return false;
-}
 extern int	sift_agg_group_key_resno(const PlannerInfo *root, int idx);
 /* the class equates expressions of the query: a sort key (GROUP BY, ORDER BY) is a class of its one expression, which joins nothing */
 extern bool sift_agg_ec_equates(const EquivalenceClass *ec);
 extern bool sift_agg_std_ec_ops(const EquivalenceClass *ec);
 /* The pieces of the planner of a star join that the planner of the other joins (agg/join/plan.h) reuses */
-extern bool sift_agg_date_ts_pair(Oid a, Oid b);
 extern bool sift_agg_key_types_agree(Oid ftype, Oid dtype, Oid inputcollid);
 extern bool sift_agg_key_type_ok(Oid typid);
 extern bool sift_agg_in_target(const RelOptInfo *rel, const Var *v);
 extern bool sift_agg_dim_rel_readable_lim(PlannerInfo *root, RelOptInfo *rel, bool *limited);
-extern double sift_agg_dim_hash_bytes(const RelOptInfo *rel);
 extern double sift_agg_dim_dense_bytes(PlannerInfo *root, const RelOptInfo *rel, SiftAggJoinMode mode,
 									   int nkeys, const Var *dvar, Oid ftype, uint64 budget,
 									   double *span_out, bool *sparse_out);
-extern bool sift_agg_dim_rel_readable(PlannerInfo *root, RelOptInfo *rel);
 extern bool sift_agg_dim_rel_ok(PlannerInfo *root, RelOptInfo *rel, int ndims);
-extern bool sift_agg_dim_rel_passes(PlannerInfo *root, RelOptInfo *rel, int ndims, SiftAggJoinMode mode, bool on_pairs);
 extern bool sift_agg_join_for_clauses(PlannerInfo *root, Relids base, bool (*fn) (RestrictInfo *ri, void *arg), void *arg);
 extern const OpExpr *sift_agg_join_key_op(const RestrictInfo *ri, bool *null_safe);
 extern void sift_agg_join_key_prune_one(struct AggPlan *p, const Var *fvar, RelOptInfo *dim_rel, const Var *dvar);

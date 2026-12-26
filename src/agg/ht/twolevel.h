@@ -38,12 +38,6 @@ sift_tlht_bucket_of(uint64 hash)
 	return SIFT_HASH_RADIX(hash, SIFT_TWOLEVEL_BITS);
 }
 
-static inline bool
-sift_tlht_bucket_spilled(const SiftTwoLevelHT *tl, uint32 b)
-{
-	return ((tl->spilled_mask[b >> 6] >> (b & 63)) & 1) != 0;
-}
-
 static inline uint8 *
 sift_tlht_ext(const SiftTwoLevelHT *tl, const SiftAggSlot64 *slot)
 {

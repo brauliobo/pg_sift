@@ -146,31 +146,9 @@ typedef struct SiftScanState
 	bool		(*epq_score) (struct SiftScanState *ss, float4 *score);	/* the score of the row version of an EvalPlanQual recheck; NULL: from the index's plan */
 } SiftScanState;
 
-extern void eval_attrs(SiftScanState *ss, SiftAttrTest **out, int *nout);
-extern void load_semi(SiftScanState *ss);
-extern TupleTableSlot *fill_scan_slot(SiftScanState *ss, float4 score);
-extern bool scan_verify_kept(void *arg, ItemPointer tid, bool want_doc, text **doc);
-extern bool ranked_tuple_visible(SiftScanState *ss, ItemPointer tid);
-extern void reset_iter(SiftScanState *ss);
-extern TupleTableSlot *next_row(SiftScanState *ss, ItemPointer entry);
-extern void keyed_search(SiftScanState *ss);
-extern void keyed_close(SiftScanState *ss);
-extern TupleTableSlot *keyed_next(SiftScanState *ss);
-
 /* A hint larger than this makes the ranker keep more hits than it is likely to hand out: it grows its search past it */
 #define LIMIT_HINT_MAX	(1 << 20)
 
-extern void init_cols(SiftScanState *ss, CustomScan *cs);
-extern void close_scan(SiftScanState *ss);
-extern SiftPlan * bind_queries(SiftScanState *ss, SiftIndexState *st, const void *shared);
 extern bool gated(const SiftScanState *ss);
-extern TupleTableSlot * scan_next(ScanState *node);
-extern bool scan_recheck(ScanState *node, TupleTableSlot *slot);
-extern bool epq_substituted(const SiftScanState *ss);
-extern TupleTableSlot *epq_next(SiftScanState *ss);
-extern void sift_rs_bm25_cscan_accum_totals(SiftTotals *tot, bool has_plan, int64 searches, int64 sb_scanned,
-											int64 blocks_scored, int64 blocks_skipped, int64 candidates, int64 verified,
-											bool vis_open, int64 heap_checks, int64 heap_pages,
-											bool has_filter, int64 filter_sbs, int64 filter_exact, int64 filter_lossy);
 
 #endif

@@ -67,9 +67,6 @@ struct SiftAggStarRun
 	SiftMemTracker mt;			/* agg_lookup: the tables of the pass, held to half of hash_mem */
 };
 
-extern uint64 sift_agg_star_dim_budget(const SiftAggStarRun *r, int d);
-extern void sift_agg_star_free_dim(SiftAggStarRun *r, int d);
-extern void sift_agg_star_update_pair_empty(SiftAggStarRun *r);
 extern bool sift_agg_star_try_scope_probe(SiftAggStarRun *r, int d, uint64 budget);
 
 /* sift_planner::star_run_plan */
@@ -85,32 +82,5 @@ typedef struct StarDimRunInfo
 	uint32		chunk;
 	bool		streams_nulls;
 } StarDimRunInfo;
-
-typedef struct SiftRsStarRunReq
-{
-	uint64		u64_a;
-	uint64		u64_b;
-	uint64		out_u64;
-	uint32		u32_a;
-	uint32		u32_b;
-	uint32		u32_c;
-	uint32		u32_d;
-	uint32		u32_e;
-	uint32		u32_f;
-	uint32		u32_g;
-	int32		i32_a;
-	int32		i32_b;
-	int32		i32_c;
-	int32		i32_d;
-	uint32		flags;
-	const void *p0;
-	const void *p1;
-	const void *p2;
-	const void *p3;
-	const void *p4;
-	void	   *pmut;
-} SiftRsStarRunReq;
-
-extern uint64 sift_rs_star_run_op(uint32 op, SiftRsStarRunReq *req);
 
 #endif							/* SIFT_AGG_STAR_RUN_INT_H */

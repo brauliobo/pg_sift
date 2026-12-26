@@ -78,10 +78,6 @@ typedef struct SiftExtentReadStream
 extern void sift_ios_begin_range(SiftExtentReadStream *ios, Relation rel, const SiftExtent *extents, const uint64 *pagestart, uint32 nextents, uint64 first_lpage, uint64 end_lpage,
 								 SiftPageType expect_type, uint64 expect_gen, uint32 expect_part_id, SiftIoMode mode);
 
-/* A stream over blocks the caller resolved */
-extern void sift_ios_begin_reqs(SiftExtentReadStream *ios, Relation rel, const SiftBlockReq *reqs, uint32 nreqs, SiftPageType expect_type, uint64 expect_gen, uint32 expect_part_id,
-								SiftIoMode mode);
-
 /* The next block, share-locked and checked; InvalidBuffer at the end. The caller releases it (UnlockReleaseBuffer) before it asks for the next one */
 extern Buffer sift_ios_next(SiftExtentReadStream *ios, SiftIoBufMeta *meta);
 

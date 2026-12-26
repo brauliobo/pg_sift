@@ -53,26 +53,9 @@ wire_unzig128(SiftU128 v)
 }
 
 static inline void
-wire_put_u8(StringInfo out, uint8 v)
-{
-	appendStringInfoChar(out, (char) v);
-}
-
-static inline void
 wire_put_var(StringInfo out, uint64 v)
 {
 	sift_sb_put_varint(out, v);
-}
-
-static inline void
-wire_put_var128(StringInfo out, SiftU128 v)
-{
-	while (v >= 0x80)
-	{
-		appendStringInfoChar(out, (char) (v | 0x80));
-		v >>= 7;
-	}
-	appendStringInfoChar(out, (char) v);
 }
 
 static inline uint8
@@ -105,7 +88,6 @@ wire_get_var(WireCur *c)
 	c->bad = true;
 	return 0;
 }
-
 
 static inline uint32
 wire_mm_len(SiftMeasMask m, uint32 nmeas)

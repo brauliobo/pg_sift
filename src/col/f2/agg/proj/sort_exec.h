@@ -29,23 +29,6 @@ typedef struct SiftAggSortScan SiftAggSortScan;
  */
 typedef bool (*SiftAggSortVetFn) (void *arg, SiftVisF2Guard *guard, uint64 tid, bool quals);
 
-/*
- * q is a row query: wants_rows, the columns it reads (nread, read: leaves), its ORDER BY (norder, order) and its limit (limit, -1: none). h->preds are its predicates, tested on the cells of every
- * row; their columns are read too. NULL: no projection answers the statement, read the relation (nothing was changed). Allocates in cx.
- */
-extern SiftAggSortScan *sift_agg_proj_sort_begin(const SiftAggProjHost *h, const SiftAggProjQuery *q, SiftAggSortVetFn vet, void *vet_arg, bool vet_all, MemoryContext cx);
-
-/* The next row: its address and one cell for each column of the relation, of which the columns the query reads are set (the others are NULL); valid until the next call. false after the last. */
-extern bool sift_agg_proj_sort_next(SiftAggSortScan *s, uint64 *tid, const SiftCell **row);
-
-/* The base part of the row the last sift_agg_proj_sort_next gave (core/f2/vis.h); NULL for a row of no base part */
-extern SiftVisF2Guard *sift_agg_proj_sort_guard(const SiftAggSortScan *s);
-
-/* The cells of that row are the projection's own. False when a column delta patched a stored column: fetch the row. */
-extern bool sift_agg_proj_sort_cells_current(const SiftAggSortScan *s);
-
-extern const char *sift_agg_proj_sort_name(const SiftAggSortScan *s);
-
 /* For EXPLAIN: projection parts read and how many of them were sought by their marks, base parts read from the relation, rows the relation's scan found, granules left out and read so far */
 typedef struct SiftAggSortStats
 {
@@ -56,9 +39,5 @@ typedef struct SiftAggSortStats
 	uint32		granules_skipped;
 	uint32		granules_read;
 } SiftAggSortStats;
-
-extern SiftAggSortStats sift_agg_proj_sort_stats(const SiftAggSortScan *s);
-
-extern void sift_agg_proj_sort_end(SiftAggSortScan *s);
 
 #endif							/* SIFT_COL_F2_AGG_PROJ_SORT_EXEC_H */

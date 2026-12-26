@@ -56,7 +56,6 @@ typedef enum SiftCompressTier
 	SIFT_TIER_COLD_L2 = 3		/* parts of level 2: as warm, and the chunks that a codec wraps are wrapped in zstd, written once and read rarely */
 } SiftCompressTier;
 
-
 /*
  * Every integer-class body is a self-describing blob of the column codec (col/codec/codec.h: the vertical 32 x 32 bit-packing, whatever the CPU), except the constant (8 bytes) and the bits of a
  * boolean; the enc names what the cascade chose. The bits above SIFT_ENC_MASK in SiftChunkRef.enc modify the encoding.
@@ -299,13 +298,9 @@ extern FullTransactionId sift_xid_to_fxid(TransactionId xid);
 /* Rows [from, ...) of a column */
 extern SiftColIn sift_colin_slice(const SiftColIn *c, int from);
 
-/* Whether the strings and payloads of the granule are too wide for a StringInfo: such a granule is written by sift_granule_encode_buf, not sift_granule_encode */
-extern bool sift_granule_has_wide_str(const SiftGranuleIn *in);
 /* Appends the record of a granule to out (which holds a multiple of 8 bytes) and returns its directory entry */
 extern SiftGranuleDesc sift_granule_encode(StringInfo out, const SiftGranuleIn *in);
 extern SiftGranuleDesc sift_granule_encode_buf(SiftPartBuf *out, const SiftGranuleIn *in);
-/* The record in two steps: chunk c (0: the addresses, c: column c - 1) encoded into body (initialised here; its bytes are not padded), then the record laid from the bodies and references of its in->ncols + 1 chunks */
-extern void sift_granule_chunk_put(StringInfo body, SiftChunkRef *ref, const SiftGranuleIn *in, int c);
 /* Chunk c into body (reset here): a chunk whose strings and payloads are too wide for a StringInfo is laid straight from its values */
 extern void sift_granule_chunk_put_buf(SiftPartBuf *body, SiftChunkRef *ref, const SiftGranuleIn *in, int c);
 /* off as the 32-bit offset of a chunk of len bytes in a granule record; a record past 4 GiB fails the statement */
@@ -521,7 +516,6 @@ extern void sift_vec_cursor_open_key_present(const SiftGranuleView *v, int col, 
 extern SiftMaskState sift_vec_cursor_key_present(SiftGranVecCursor *cur, uint16 row_off, uint16 nrows, uint64 *out_mask);
 extern void sift_vec_cursor_close(SiftGranVecCursor *cur);
 /* dictionary views for dict->n entries in cx, and slice-aware range materialization of [lo, hi) codes into out */
-extern SiftStrView *sift_granule_dict_views(const SiftGranuleDict *dict, MemoryContext cx);
 extern uint32 sift_granule_dict_materialize_range(SiftVec *v, uint32 lo, uint32 hi, uint32 n, const SiftStrView *dict_sv, SiftStrView *out);
 
 /* The lengths of an array column as the layout the array kernels read (one block of 64 parent rows after the other), an empty one when no row holds an array; false when the chunk holds no lengths */
@@ -556,12 +550,6 @@ extern bool sift_granule_str_codes_cap(const SiftGranuleView *v, int col, uint32
 /* Same as sift_granule_str_codes, decoding only the ascending element runs [runs[k][0], runs[k][1]) and setting their bits in valid */
 extern bool sift_granule_str_codes_runs(const SiftGranuleView *v, int col, const uint32 (*runs)[2], int nruns,
 										uint32 *codes, uint64 *valid, SiftGranuleDict *dict);
-
-/*
- * The codes of a string column of a part that has a dictionary for it, each sent through map (nmap entries: the code of the dictionary of the part to a code of another one) into out
- * with isnull per row; no string is read. A chunk that the dictionary of the part does not code is damage.
- */
-extern void sift_granule_dict_codes(const SiftGranuleView *v, int col, const uint32 *map, uint32 nmap, int64 *out, bool *isnull);
 
 struct SiftF2KllBuild;
 struct SiftF2KllCols;
@@ -718,9 +706,6 @@ extern uint64 sift_lazy_granule_load(Relation rel, SiftLazyGranule *lg, const in
 extern uint64 sift_lazy_granule_load_framed(Relation rel, SiftLazyGranule *lg, const int *chunks, int n,
 											const uint16 *rows, int nrows, uint64 *sparse_decodes);
 
-/* SEC_TID_OFFSETS of an opened part: the end of the _tid chunk in the record of each granule */
-extern const uint32 *sift_part_tid_ends(Relation rel, const SiftPart *part);
-
 /* The _tid column of granule g (dir[g].nrows values), read without the chunks of the other columns */
 extern uint64 *sift_part_read_tids(Relation rel, const SiftPart *part, const SiftGranuleDesc *dir, uint32 g);
 
@@ -741,7 +726,6 @@ extern uint64 sift_test_granule_dir_loads;	/* the granule directories this backe
  * part (preagg_decl: what the option preagg declares, whose cubes have none; NULL: nothing); *granules is how many. The granules are read from the parts and written
  * one page at a time, so what the writer holds is the metadata of the sections and one granule, *writer_bytes of them.
  */
-extern bool sift_parts_joinable(Relation rel, SiftPart *const *src, int n, bool freeze);
 extern SiftPartDesc sift_part_write_joined(Relation rel, uint32 part_id, uint64 part_gen, uint16 level, SiftPart *const *src, const SiftPartDesc *sdesc, int n, bool freeze, const struct SiftPreaggDecl *preagg_decl,
 										  struct SiftF2KllBuild *kll, uint64 *granules, uint64 *writer_bytes);
 
@@ -855,22 +839,9 @@ sift_part_zones_time_bounds(const SiftZone *zones, uint32 ng, size_t cstride, si
 	return flags;
 }
 
-/* Whether min and max hold the least and the greatest integer of the column (and not the doubles of fmin and fmax, or nothing) */
-static inline bool
-sift_zone_has_int_range(const SiftZone *z)
-{
-	return !(z->flags & (SIFT_ZONE_NONE | SIFT_ZONE_FLOAT));
-}
 /* Whether the zone has no least and greatest integer that bound its rows: the rows are all null, or none is an integer */
 
 /* The value a text literal has in the type a zone's granule holds a column in (SIFT_ZONE_PROMO); false when no row of the granule can be that text of the type's spelling */
 extern bool sift_promo_literal(uint32 zone_flags, const char *s, uint32 len, int64 *v);
-
-/*
- * The rows [row_off, row_off + nrows) (nrows <= SIFT_VEC_LEN) of the leaf of a key on which jsonb_exists(document, key) holds, as the words of a vector (bit i: row row_off + i; the bits past nrows
- * zero), without decoding a value; the leaf is one whose chunk keeps the key (SiftColIn.key_leaf), else ERROR. A chunk that has none of the rows is SIFT_MASK_ALL_ZERO and one that has all
- * of them SIFT_MASK_ALL_ONE, and out_mask is not written then.
- */
-extern SiftMaskState sift_granule_decode_key_present(const SiftGranuleView *v, int col, uint16 row_off, uint16 nrows, uint64 *out_mask);
 
 #endif							/* SIFT_GRANULE_H */

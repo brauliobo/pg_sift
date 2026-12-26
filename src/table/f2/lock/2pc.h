@@ -32,10 +32,4 @@ extern void sift_lock_2pc_prepare_row(const struct SiftTouched *t);
  */
 extern void sift_lock_2pc_mark_prepared(void);
 
-/* Whether some prepared transaction holds row locks of the relation in the lock manager */
-extern bool sift_lock_2pc_present(Oid dbid, Oid relid);
-
-/* TM_BeingModified with tmfd->xmax a prepared transaction that holds the row in a mode that conflicts with the request, else TM_Ok */
-extern TM_Result sift_lock_2pc_probe(Oid dbid, Oid relid, uint64 tid, LockTupleMode mode, TM_FailureData *tmfd);
-
 #endif

@@ -41,16 +41,6 @@ typedef struct SiftTblParallel {
 	char data[FLEXIBLE_ARRAY_MEMBER];
 } SiftTblParallel;
 
-#define SIFT_TBL_PAR_SEGS_AT(dir_len) MAXALIGN(offsetof(SiftTblParallel, data) + (dir_len))
-
-static inline const SiftDirSnapshot *sift_tbl_par_dir(const SiftTblParallel *par) {
-	return (const SiftDirSnapshot *) par->data;
-}
-
-static inline const SiftTblScanSeg *sift_tbl_par_seg(const SiftTblParallel *par) {
-	return (const SiftTblScanSeg *) ((const char *) par + SIFT_TBL_PAR_SEGS_AT(par->dir_len));
-}
-
 typedef struct F1ScanRsBox {
 	MemoryContextCallback cb;
 	void *rs;
@@ -107,36 +97,7 @@ typedef struct CF1IndexDelItem {
 	uint8 _pad[7];
 } CF1IndexDelItem;
 
-typedef struct F1FetchCtx {
-	Relation rel;
-	SiftTblRel *st;
-	Snapshot snap;
-	TupleTableSlot *slot;
-	bool sync;
-} F1FetchCtx;
-
-typedef struct F1BuildCtx {
-	Relation rel;
-	SiftTblRel *st;
-	const SiftTblRowVer *rv;
-	TransactionId oldest;
-	bool anyvisible, mvcc;
-	Snapshot snap;
-} F1BuildCtx;
-
 extern bool scan_load_ordinal(SiftTblScan *s, uint32 ordinal);
 extern bool scan_load_vblock(SiftTblScan *s, BlockNumber vblock, uint64 *gen);
-extern bool scan_next_version(Relation rel, SiftTblScan *s, SiftTblRowVer *rv);
-extern void scan_store(Relation rel, SiftTblScan *s, SiftTblRowVer *rv, TupleTableSlot *slot);
-extern bool sift_f1_scan_fetch_version(Relation rel, SiftTblRel *st, ItemPointer tid, Snapshot snap, TupleTableSlot *slot, bool *all_dead);
-extern bool sift_f1_scan_io_ext(void *ctx, int op, CF1ScanIo *io);
-
-static inline SiftTblGroupScan *scan_gscan(SiftTblScan *s, Snapshot snapshot) {
-	MemoryContext old = MemoryContextSwitchTo(GetMemoryChunkContext(s));
-	SiftTblGroupScan *g = sift_tbl_gscan_begin(s->base.rs_rd, s->desc, s->st, s->dir, snapshot, PG_UINT32_MAX);
-	MemoryContextSwitchTo(old);
-	sift_tbl_gscan_want(g, s->want);
-	return g;
-}
 
 #endif

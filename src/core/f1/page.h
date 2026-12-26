@@ -97,17 +97,6 @@ StaticAssertDecl(SIFT_META_BM25_64BIT == (UINT32_C(1) << 11), "SIFT_META_BM25_64
 #define SIFT_META_BASE_SIZE		offsetof(SiftMetaPageData, maint_failed_at)
 /* The bytes of a metapage that name its format, which every format major starts with */
 #define SIFT_META_FORMAT_SIZE	(offsetof(SiftMetaPageData, format_minor) + sizeof(uint16))
-/* Does the metapage hold a byte past its base, so that pd_lower must cover all of the struct: whatever the tail holds, a field of a later build included, the log carries only what pd_lower covers */
-static inline bool
-sift_meta_extended(const SiftMetaPageData *meta)
-{
-	const char *tail = (const char *) meta + SIFT_META_BASE_SIZE;
-
-	for (size_t i = 0; i < sizeof(SiftMetaPageData) - SIFT_META_BASE_SIZE; i++)
-		if (tail[i] != 0)
-			return true;
-	return false;
-}
 
 /* Segment directory (block 1) */
 typedef enum SiftSegKind
@@ -200,7 +189,6 @@ StaticAssertDecl(offsetof(SiftDirectoryData, segs) + SIFT_DIR_FLAT_MAX * sizeof(
  * the format minor SIFT_FORMAT_MINOR_DIRCHAIN that makes an older library refuse the index.
  */
 #define SIFT_DIR_CHAINED	0x0001	/* SiftDirectoryData.reserved of block 1: the directory is never written back to block 1 once chained */
-#define SIFT_DIR_ROOT(dir)	(*(BlockNumber *) (dir)->segs)	/* of a chained block 1, in the place of its first entry */
 
 /*
  * A reference to a page of the chain, 64 bytes. blk: the page; n: the entries below it; at: where they start in a leaf (a leaf holds the entries of several consecutive

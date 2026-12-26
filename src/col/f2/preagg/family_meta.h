@@ -106,34 +106,12 @@ typedef struct SiftPreaggRouteInput
 	int			uncovered_preds;	/* predicates not bound to cube dims */
 } SiftPreaggRouteInput;
 
-extern uint64 sift_preagg_family_predicate_hash(const List *predicate);
-extern uint16 sift_preagg_cube_cal_transforms(const SiftPreaggCubeDesc *cd);
-extern uint64 sift_preagg_cube_dims_hash(const SiftPreaggCubeDesc *cd);
-extern uint32 sift_preagg_cube_state_caps(const SiftPreaggCubeDesc *cd, uint32 pag_flags, uint16 ncond_streams);
-
-extern void *sift_preagg_family_meta_serialize(const void *pag_sec, uint64 pag_len,
-											   uint8 grain, uint16 dict_domains,
-											   uint64 predicate_hash, uint16 ncond_preds,
-											   const uint64 *cube_elems, uint64 member_rows,
-											   uint64 *len_out);
 extern bool sift_preagg_family_meta_decode(const void *raw, uint64 len, SiftPreaggFamilyMeta *out);
 extern bool sift_preagg_family_meta_read(Relation rel, const SiftPart *part, SiftPreaggFamilyMeta *out);
-extern void sift_preagg_family_meta_synth(const SiftPreaggPart *pp, uint8 grain, uint16 dict_domains,
-										  uint64 predicate_hash, SiftPreaggFamilyMeta *out);
 extern void sift_preagg_family_meta_accum(SiftPreaggFamilyMeta *dst, const SiftPreaggFamilyMeta *src);
 extern void sift_preagg_family_meta_scale(SiftPreaggFamilyMeta *fm, double factor);
-extern void sift_preagg_family_meta_ensure_compat(Relation index);
-extern double sift_preagg_cube_route_cost(const SiftPreaggCubeMeta *cm, const SiftPreaggRouteInput *in);
 
 struct SiftPreaggIndexSpec;
 struct SiftPreaggPartInput;
-extern void sift_preagg_f24_append_sections(Relation index, const struct SiftPreaggIndexSpec *spec,
-											const struct SiftPreaggPartInput *input,
-											const SiftDictEnc *const *dicts,
-											const SiftGranuleDesc *dir,
-											const SiftSecInput *pag_sec,
-											uint32 link_flags, uint32 first_gran, uint32 ng,
-											const uint64 *cube_elems, uint64 member_rows,
-											SiftSecInput *sections, int *nsections, int max_sections);
 
 #endif							/* SIFT_PREAGG_FAMILY_META_H */

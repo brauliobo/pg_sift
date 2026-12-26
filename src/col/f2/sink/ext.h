@@ -172,11 +172,7 @@ extern const SiftF2ExtBatch *sift_f2_pull_next(SiftF2Pull *p);
  * and NULL after them.
  */
 struct SiftPendDelIndex;
-extern SiftF2Pull *sift_f2_pull_begin_units(Relation index, Snapshot snap, const SiftF2PullSpec *spec, const struct SiftPendDelIndex *staged);
-extern void sift_f2_pull_unit(SiftF2Pull *p, const SiftParPartRef *ref, uint32 first, uint32 n);
 /* The payload (a jsonb datum, len bytes) of row `row` of the slice just given, of column i of the spec when it is a leaf of a key of a document and the row holds a value of a JSON type the leaf cannot store (it is NULL in the column); NULL for any other row. Valid until the next slice */
-extern const char *sift_f2_pull_payload(SiftF2Pull *p, int i, uint16 row, uint32 *len);
-extern const SiftF2PullStats *sift_f2_pull_stats(const SiftF2Pull *p);
 extern void sift_f2_pull_end(SiftF2Pull *p);
 
 #endif							/* SIFT_COL_F2_SINK_EXT_H */

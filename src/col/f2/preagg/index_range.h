@@ -16,7 +16,6 @@ typedef struct SiftPreaggRange
 } SiftPreaggRange;
 
 typedef bool (*SiftPreaggRangeStage)(void *arg, const void *data, SiftPreaggRange range);
-typedef const void *(*SiftPreaggRangeRead)(const void *arg, int at);
 
 typedef struct SiftPreaggRangeSink
 {
@@ -43,14 +42,5 @@ typedef struct SiftPreaggSplitOut
 	SiftDerivedRecord *priors;
 	int			npriors, priors_cap;
 } SiftPreaggSplitOut;
-
-
-extern void sift_preagg_build_range(Relation heap, Relation index, const SiftDerivedBase *base,
-								   const SiftDerivedSourcePart *source, const SiftPreaggIndexSpec *spec,
-								   uint32 first, uint32 end, SiftDerivedBuild *build, const SiftPreaggRangeSink *sink);
-extern void *sift_preagg_merge_ranges(Relation index, const SiftPreaggIndexSpec *spec,
-									  const SiftPreaggRange *ranges, int n, SiftPreaggRangeRead read, const void *arg, uint64 *len);
-extern void sift_preagg_write_ranges(Relation index, const SiftDerivedSourcePart *source, const SiftPreaggIndexSpec *spec,
-									 const SiftPreaggRange *ranges, int n, SiftPreaggRangeRead read, const void *arg, SiftDerivedBuild *build);
 
 #endif

@@ -12,8 +12,6 @@
 extern bool agg_sort_raises(List *clauses, List *tlist);
 /* The cast through text c may raise: any but one to text of a builtin scalar type, or to date from NULL / strict ISO YYYY-MM-DD constants */
 extern bool agg_cast_raises(const CoerceViaIO *c);
-/* An aggregate or window function of fid may raise for its input */
-extern bool agg_fn_raises(Oid fid);
 /* The aggregate may raise for its rows: by its function, its order or a numeric sum whose column has no bounded precision */
 extern bool agg_aggref_raises(const Aggref *a);
 /* True if the aggregate's transition function (per-row folding) or order may raise; numeric sum/avg only overflow in finalfn. */

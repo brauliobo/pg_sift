@@ -42,7 +42,6 @@
 #include "table/f1/seg_int.h"
 #include "core/cmp.h"
 
-#define COST_DELAY() sift_vacuum_delay_point()
 #define VACUUM_CLOSE_PAGES 8
 #define DEFRAG_RELOCATE_BYTES ((uint64) 32 << 20)
 

@@ -60,7 +60,6 @@ typedef struct SiftRefreshTelemetry
 	uint16		defer_reasons;
 } SiftRefreshTelemetry;
 
-extern void sift_progress_build_reused(uint64 copied, uint64 carried);
 extern void sift_progress_build_refresh(const SiftRefreshTelemetry *telemetry);
 extern void sift_progress_build_mem(uint64 mem_bytes, uint64 mem_budget, uint64 spills);
 extern void sift_progress_build_end(void);

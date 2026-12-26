@@ -45,11 +45,6 @@ typedef struct SiftMxMembers
 	int			n;
 } SiftMxMembers;
 
-#define SIFT_MX_NONE	{InvalidMultiXactId, NULL, NULL, 0}
-
-extern void sift_mx_read(SiftMxMembers *s, MultiXactId mx);
-extern void sift_mx_free(SiftMxMembers *s);
-
 /* Whether s holds the members of mx */
 extern bool sift_mx_has(const SiftMxMembers *s, MultiXactId mx);
 
@@ -97,9 +92,6 @@ extern bool sift_ask_gone(SiftXidAsk *a, FullTransactionId fxid);
 /* The try asked a question that the next one waits for */
 extern bool sift_ask_must(const SiftXidAsk *a);
 
-/* The questions answered, with no stripe lock held */
-extern void sift_ask_answer(SiftXidAsk *a);
-
 /* ---- the holders of an entry: those it has room for, and the MultiXactId of the rest ---- */
 
 /*
@@ -137,8 +129,6 @@ extern TransactionId sift_hold_conflict(SiftRowLockEntry *e, LockTupleMode mode,
 extern bool sift_hold_add(SiftRowLockEntry *e, LockTupleMode mode, SiftHoldOutside *o);
 
 /* What the try asked, done with no stripe lock held; grow is the grow lock of the stripe, and sift_hold_done lets it go and frees what the request read */
-extern void sift_hold_do(SiftHoldOutside *o, LockTupleMode mode, LWLock *grow);
-extern void sift_hold_done(SiftHoldOutside *o);
 extern int	sift_hold_held_mode(const SiftRowLockEntry *e);
 
 /*

@@ -31,20 +31,12 @@ typedef struct SiftDistSet
 
 /* An empty set in the current memory context */
 extern SiftDistSet *sift_dist_new(void);
-extern void sift_dist_free(SiftDistSet *s);
-/* The bytes the set holds: the header, the cells and the arena */
-extern uint64 sift_dist_bytes(const SiftDistSet *s);
 /* True when v was not in the set. v must be the value itself, never the hash of a wider value: use sift_dist_add_bytes for those */
 extern bool sift_dist_add(SiftDistSet *s, uint64 v);
 /* True when the len bytes were not in the set */
 extern bool sift_dist_add_bytes(SiftDistSet *s, const void *bytes, uint32 len);
 /* The same with the hash of the bytes given (sift_hash_bytes of them, or whatever the caller keeps equal for equal bytes: the set compares the bytes) */
 extern bool sift_dist_add_hashed(SiftDistSet *s, uint64 hash, const void *bytes, uint32 len);
-extern uint64 sift_dist_count(const SiftDistSet *s);
 extern void sift_dist_merge(SiftDistSet *dst, const SiftDistSet *src);
-/* The next value at or after *pos (the cell index, 0 to start); false at the end. Every value is returned once, in no order */
-extern bool sift_dist_next(const SiftDistSet *s, uint32 *pos, uint64 *v);
-/* The same for a set of bytes: the bytes stay valid until the set is added to */
-extern bool sift_dist_next_bytes(const SiftDistSet *s, uint32 *pos, const uint8 **bytes, uint32 *len);
 
 #endif							/* SIFT_AGG_GROUP_DIST_H */

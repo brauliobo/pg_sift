@@ -65,7 +65,4 @@ struct SiftPostingWriter
     void             *pos_arg;
 };
 
-extern const SiftPostwHostOps postw_host_ops;
-extern uint8 *postw_mem_alloc_cb(void *arg, size_t len);
-
 #endif

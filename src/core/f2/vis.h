@@ -51,10 +51,4 @@ extern void sift_vis_f2_desc(SiftVisF2Guard *g, const SiftPartDesc *d);
 /* Called after the map was read: the part is still in the manifest with the deletion vector the scan read, so a page the map has all-visible holds no row the index lost since */
 extern bool sift_vis_f2_current(SiftVisF2Guard *g);
 
-/*
- * Keeps in sel (128 words, a bit for each row of the granule) the rows whose heap tuple the snapshot of v sees; tids: the address of each of the nrows rows; tid_min, tid_max: those
- * of the granule (its entry in SEC_TID_INDEX). v is begun by sift_vis_begin with no index. Returns the rows left.
- */
-extern uint16 sift_vis_f2_granule_filter(SiftVis *v, SiftVisF2Guard *g, uint64 tid_min, uint64 tid_max, const uint64 *tids, uint16 nrows, uint64 *sel);
-
 #endif							/* SIFT_VIS_F2_H */

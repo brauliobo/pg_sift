@@ -33,10 +33,6 @@ typedef struct SiftParWordShape
 	int8		v_slot[SIFT_PAR_WORD_AGGS];	/* aggregate j: the sum of its arguments, or -1 */
 } SiftParWordShape;
 
-/* Whether the statement is one whose rows leave its pipe as words: no sets, bins, filters or derived columns; keys and the arguments of COUNT and of SUM and AVG of int2 and int4 that are
- * the columns of the index as the pipe gathers them, or of the source `via` (SAGG_SRC_DIM, SAGG_SRC_ELEM); the text keys of that source (of the index too when attr_text) */
-extern bool sift_par_word_shape(const SiftAggSpec *spec, SiftAggSrc via, bool attr_text, SiftParWordShape *sh);
-
 typedef struct SiftParWords SiftParWords;
 
 /* The sink of one thread, for at most cap rows an item: made by the leader */

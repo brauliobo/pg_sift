@@ -74,25 +74,13 @@ typedef struct ScanEst
 	SiftFilterEst fe;
 } ScanEst;
 
-/* bm25/planner/attr.c: the residual quals that the ranker can test on the INCLUDE columns of the index */
-extern int scan_include_col(IndexOptInfo *ii, Node *expr, Oid *type);
-extern List *scan_semi_tests(PlannerInfo *root, RelOptInfo *rel, IndexOptInfo *ii, Relids *rels, double *sel);
-extern List *scan_attr_tests(PlannerInfo *root, RelOptInfo *rel, IndexOptInfo *ii, List *residual, List **params, double *sel, bool *all);
-
 /* bm25/planner/match.c */
-extern bool scan_match_clause(PlannerInfo *root, Node *clause, IndexOptInfo *index, bool ranked, Expr **query);
 extern bool score_walker(Node *node, ScoreRefs *refs);
 extern bool reads_score_of(Node *node, Index relid);
-extern bool cuts_from_above(List *cuts, Index relid);
 extern bool is_partition(RelOptInfo *rel);
 extern List *score_exprs(PlannerInfo *root, RelOptInfo *rel);
 extern bool sorted_by_score(PlannerInfo *root, RelOptInfo *rel, PathKey **pk);
-extern int64 query_limit(PlannerInfo *root);
 extern int64 scan_limit(PlannerInfo *root, bool ranked);
-extern bool late_quals(PlannerInfo *root, RelOptInfo *rel, ScanCand *c, const ScanCost *sc, int64 k);
-extern int64 joined_limit(PlannerInfo *root, RelOptInfo *rel, int64 k, double kept, Relids skip);
-extern List *param_limits(PlannerInfo *root);
-extern bool keyed_order(PlannerInfo *root, RelOptInfo *rel, KeyedOrder *ko);
 
 /* bm25/planner/ties.c: a scan whose rows go to an incremental sort under a LIMIT is told to hand out the group tied with the last */
 extern void sift_tie_node(PlannedStmt *stmt, Plan *plan);
@@ -103,19 +91,6 @@ extern List *score_outputs(PlannerInfo *root, RelOptInfo *rel, List *tlist);
 /* bm25/planner/path.c */
 extern double sift_dict_cost(IndexOptInfo *index, List *queries);
 extern bool sift_query_estimate(IndexOptInfo *index, List *queries, double *docs, double *postings, Cost *dict);
-extern bool any_list_too_long(PlannerInfo *root, ScanCand *c, const ScanCost *sc);
-extern void scan_est(PlannerInfo *root, RelOptInfo *rel, ScanCand *c, SiftScanMode mode, BitmapHeapPath *filter,
-					 ScanEst *est);
 extern bool cheaper(CustomPath *a, CustomPath *b);
-extern void add_scan_paths(PlannerInfo *root, RelOptInfo *rel, ScanCand *c, const ScanEst *est, SiftScanMode mode, int64 k,
-						   List *pathkeys, BitmapHeapPath *filter, bool push, bool parallel, bool only_best, CustomPath **best,
-						   CustomPath **best_partial);
-extern CustomPath *keyed_path(PlannerInfo *root, RelOptInfo *rel, ScanCand *c, const ScanEst *est, const KeyedOrder *ko,
-							  int64 k);
-extern void unknown_query_path(PlannerInfo *root, RelOptInfo *rel, ScanCand *c, const ScanEst *est, int64 k, List *pathkeys,
-							   BitmapHeapPath *filter, bool parallel, CustomPath **best, CustomPath **best_partial);
-extern CustomPath *count_path(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel, ScanCand *c, Oid heapoid,
-							  int nworkers);
-extern void add_parallel_count(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel, ScanCand *c, Oid heapoid);
 
 #endif							/* SIFT_PLANNER_INT_H */

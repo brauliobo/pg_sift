@@ -162,18 +162,12 @@ extern void agg_gen_unbound(AggGen *gen);
 extern const char *sift_agg_gen_serial_why(PlannerInfo *root, const Aggref *a);
 /* the memory the states and the results of all groups hold */
 extern uint64 agg_gen_bytes(AggGen *gen);
-/* the states of the groups can leave for a spill and come back: every aggregate takes its inputs as they come and has a combine function and, for an internal state, serial and deserial ones */
-extern bool agg_gen_can_spill(const AggGen *gen);
 
 /* the AggState the functions are called with names the aggregate (or its final function) they run for */
-extern void agg_gen_call_context(AggGen *gen, AggGenAgg *ga, bool final);
-extern void agg_gen_advance(AggGen *gen, AggGenAgg *ga, AggAcc *acc, const Datum *args, const bool *nulls);
 extern void agg_gen_keep_result(AggGen *gen, AggGenAgg *ga, AggAcc *acc, Datum value, bool isnull);
-extern void agg_gen_final(AggGen *gen, AggGenAgg *ga, AggAcc *acc);
 
 /* vectorized HLL fast path (agg/approx.c) */
 extern bool sift_approx_vec_ok(const AggGenAgg *ga);
 extern void sift_approx_fold_vec_row(AggGenAgg *ga, AggAcc *acc, const SiftVec *v, uint16 r);
-extern void sift_approx_fold_vec_plain(AggGenAgg *ga, AggAcc *acc, const SiftVec *v, const uint64 *mk, uint16 n);
 
 #endif							/* SIFT_AGG_GEN_GEN_H */

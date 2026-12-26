@@ -72,7 +72,4 @@ sift_star_pay_len(const SiftStarDim *d, int pay, uint32 i)
 	return d->dense ? d->dlen[pay][i] : d->len[d->shape.nkeys + pay][i];
 }
 
-/* the first slot from s on that holds a row, the empty words of the bitmap skipped; dcap when none does */
-extern uint64 sift_star_dense_next(const SiftStarDim *d, uint64 s);
-
 #endif							/* SIFT_AGG_STAR_DENSE_H */

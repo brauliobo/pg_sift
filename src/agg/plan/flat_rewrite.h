@@ -26,7 +26,6 @@ extern Node *sift_gset_strip_bounded_arith(Query *q, Node *n);
  * WHERE conditions of the groups to HAVING, the plan
  * taken whenever it runs the aggregate scan (the rows form reads less in every shape measured, where the estimates may say otherwise) ...
  */
-extern bool sift_agg_having_to_where(Query *q);
 extern bool sift_agg_having_filter_push(Query *q);
 extern bool sift_agg_distinct_key_presence(Query *q);
 
@@ -36,9 +35,6 @@ extern bool sift_agg_inline_laterals(Query *q);
 extern bool sift_agg_inline_mappings(Query *q);
 extern bool sift_agg_place_dimension_unnests(Query *q);
 
-/* ... a <> ALL (SELECT ..) sub-select made NOT (x = ANY (SELECT ..)) or NOT EXISTS (when correlated and non-nullable) (agg/plan/all_rewrite.c) */
-extern bool sift_agg_all_sublink_rewrite(Query *q);
-
 /* ... a scalar sub-select of one aggregate, an EXISTS or a LATERAL sub-select of aggregates tied to the query by equalities of columns made a join to the table grouped by them, taken when it costs less */
 extern bool sift_agg_flat_decorrelate(Query *q);
 
@@ -47,9 +43,6 @@ extern bool sift_agg_invert_parents(Query *q);
 
 /* ... and the aggregates of a LEFT JOIN of a sub-select grouped by the keys of the left side taken over the sub-select grouped by its keys first (agg/plan/left_partials.c), taken when it costs less */
 extern bool sift_agg_left_join_partials(Query *q);
-
-/* A sum of a numeric column times a value asked once becomes the sum of the column times that value. */
-extern bool sift_agg_factor_constants(Query *q);
 
 /*
  * lateral_inline.c, for agg/plan/lateral_union.c: may the columns raising (attnos) of the LATERAL entry rti move to where q reads them: the lateral is joined to the one table of a

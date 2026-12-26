@@ -13,15 +13,6 @@
 #include "agg/engine.h"
 #include "agg/vec.h"
 
-/* The characters of len bytes of UTF-8: those that are not continuation bytes (10xxxxxx) */
-extern uint32 sift_vx_utf8_len(const uint8 *p, uint32 len);
-/* Folds ASCII 'a'..'z' to 'A'..'Z' from src[0..len) to dst[0..len) */
-extern void sift_vx_fold_ascii_upper(const uint8 *src, uint8 *dst, size_t len);
-extern void sift_vx_str_init(void);
-
-/* The result of the regexp of SVD_URL_HOST on len bytes at p, in *host and *hlen (the host when the string matches, else the string itself); whether it matched */
-extern bool sift_vx_url_host(const uint8 *p, uint32 len, const uint8 **host, uint32 *hlen);
-
 /* length(text) of len bytes at p: the characters of a UTF-8 string, the bytes in a single-byte encoding */
 
 /* The view of len bytes at p (the bytes of a short string are in the view, a long one is a pointer) */
@@ -43,7 +34,6 @@ typedef struct SiftVxOut
 } SiftVxOut;
 
 extern void sift_vx_out_init(SiftVxOut *o, MemoryContext cx);
-extern void sift_vx_out_init_sized(SiftVxOut *o, MemoryContext cx, Size elem_bytes);
 /* src is the vector of d->src, cond[i] that of d->cond[i] */
 extern void sift_vx_derive(const SiftAggDerive *d, const SiftVec *src, SiftVec *const *cond, const SiftBatchSel *bs, SiftVxOut *out);
 

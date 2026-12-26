@@ -5,32 +5,21 @@ col/codec/gen.h	loop*2	ccg_lowcard ccg_runs
 col/f1/enc/enc.h	loop	sift_ckeyed_get sift_cunit_keyed_walk_offs
 col/f1/scan/int.h	loop	keep_all
 col/f1/seg/int.h	loop	seg_bits_put
-col/f2/agg/bridge.h	loop	sift_f2_zone_shape
-col/f2/agg/bridge.h	loop*4	sift_f2_zone_hist
 col/f2/agg/card_int.h	allocate	sift_f2_card_view_alloc
-col/f2/agg/preagg_lattice.h	loop	sift_agg_preagg_reads_for_aggs sift_preagg_cube_has_day_or_month_dim sift_preagg_cube_time_grain sift_preagg_elem_cube_per_cell
-col/f2/agg/scan_int.h	allocate	sift_f2_agg_col_buf
+col/f2/agg/preagg_lattice.h	loop	sift_agg_preagg_reads_for_aggs sift_preagg_cube_time_grain sift_preagg_elem_cube_per_cell
 col/f2/agg/scope/topn_ext.h	loop	sift_f2_scope_sorted_has_i64
-col/f2/agg/two_preagg_int.h	loop	two_bin_count_sum two_preagg_shared_can_bail
+col/f2/agg/two_preagg_int.h	loop	two_bin_count_sum
 col/f2/agg/two_preagg_int.h	loop*3	two_preagg_sort_stored
 col/f2/agg/unnest/two_stream.h	loop	sift_two_stream_words_eq
 col/f2/cube/access.h	allocate	sift_scope_bytes_view
-col/f2/cube/int.h	loop	sift_src_map_gidx
 col/f2/cube/list_meas.h	loop	sift_scope_list_meas_slots
 col/f2/cube/pair_ckpt.h	allocate loop*3	sift_pck2_walk_touched
-col/f2/cube/part_contrib.h	loop	sift_part_ids_has_multi sift_parts_allow_part_align
-col/f2/cube/wire.h	loop	wire_get_var wire_put_var128
-col/f2/del/delvec.h	loop	sift_dv_cursor_find
+col/f2/cube/wire.h	loop	wire_get_var
 col/f2/del/pend.h	allocate	sift_pdel_lookup
 col/f2/del/pend.h	loop*2	sift_pdel_idx_has
 col/f2/derived/derived.h	loop*3	sift_derived_part_repack_payloads
-col/f2/gbuf/int.h	allocate	rel_lists_create
-col/f2/gbuf/int.h	loop	rel_list_detach rel_lists_hits
 col/f2/part/format.h	allocate*2	sift_part_buf_reserve
-col/f2/part/idx.h	allocate	sift_u64_set_init
 col/f2/part/idx.h	allocate loop*2	sift_part_gen_idx_init
-col/f2/part/idx.h	allocate loop*3	sift_u64_set_add
-col/f2/part/idx.h	loop	sift_u64_set_has
 col/f2/part/idx.h	loop*2	sift_part_gen_idx_find
 col/f2/point_dir.h	loop	sift_point_hash_bytes
 col/f2/preagg/cd_stamp.h	loop	sift_preagg_inputs_att_bloom
@@ -43,11 +32,7 @@ col/f2/preagg/v2_compact.h	loop*4	sift_preagg_cell_unpack_compact
 col/f2/preagg/v2_compact.h	loop*7	sift_preagg_cell_pack
 col/f2/preagg/v2_compat.h	loop	sift_preagg_wire_layout_buf
 col/f2/rowbuf/rowbuf.h	loop	sift_rowbuf_at_cap sift_spec_int_keys
-col/f2/rowbuf/rowbuf.h	loop*2	sift_rowbuf_has_wide sift_rowbuf_visit_top_tag sift_rowbuf_visit_wide
-col/f2/scan/int.h	loop	sift_f2_batch_rows
-col/f2/scope/dims.h	loop	sift_f2s_dim_plan_bytes
-col/f2/scope/hot_cache_layout.h	loop*3	sift_delta_layout
-col/f2/scope/hot_cache_layout.h	loop*5	sift_delta_payload
+col/f2/rowbuf/rowbuf.h	loop*2	sift_rowbuf_visit_top_tag sift_rowbuf_visit_wide
 col/f2/scope/spill_impl.h	allocate	sift_scope_spill_flush
 col/f2/scope/spill_impl.h	allocate loop	sift_scope_spill_append sift_scope_spill_fetch
 col/f2/scope/spill_impl.h	allocate*2	sift_scope_spill_read_block
@@ -59,7 +44,5 @@ col/f2/scope/spill_impl.h	write*4	sift_scope_spill_index
 col/f2/tail_plan.h	loop	sift_tail_blocks_from sift_tail_stream_hi
 col/f2/tid/interval.h	allocate loop*2	tree_build
 col/f2/tid/interval.h	loop	tid_index_matches tree_walk
-col/f2/uniq/bloom.h	loop	sift_uniq_bloom_put
 col/granule/granule.h	loop*2	sift_part_zones_time_bounds
-col/granule/part/int.h	loop	sift_part_inline_sec_bytes
 col/granule/tstride.h	loop	sift_tstride_check

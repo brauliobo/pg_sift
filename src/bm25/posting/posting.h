@@ -87,7 +87,6 @@ StaticAssertDecl(sizeof(SiftBmw128) == 4, "SiftBmw128 must be 4 bytes");
 #define SIFT_TF_CKPT_MIN		256		/* min postings in a non-TF1 group to emit SiftTfCkpt */
 #define SIFT_LIST_RESTART_BLOCKS 8		/* Elias-Fano blocks per Format 11 LIST restart record */
 #define SIFT_LIST_RESTART_STEP	(SIFT_LIST_BLOCK * SIFT_LIST_RESTART_BLOCKS)
-#define SIFT_LIST_RESTART_COUNT(df) ((df) > SIFT_LIST_RESTART_STEP ? (((uint64) (df) - 1) / SIFT_LIST_RESTART_STEP) : 0)
 
 typedef struct SiftGroupScore
 {
@@ -163,7 +162,6 @@ extern PGDLLIMPORT int sift_test_blob_max;
 #endif
 #define sift_blob_max(fmt64)	((fmt64) ? SIFT_BLOB_MAX_64 : SIFT_BLOB_MAX)
 
-
 /*
  * Writer: postings of one term in strictly ascending key order, with tf and the doc's dl. pos
  * holds the position records of the n postings back to back, poslen their lengths; both NULL for
@@ -179,9 +177,6 @@ extern void sift_postw_add(SiftPostingWriter *w, const SiftKey *keys, const uint
 
 typedef Size (*SiftPositionRead)(void *arg, uint8 *dst, Size cap);
 
-extern void sift_postw_add_source(SiftPostingWriter *w, SiftKey key, uint8 tf, uint16 dl,
-								  const uint8 *prefix, Size len, SiftPositionRead read, void *arg);
-
 /*
  * A term that takes term_bytes (SIFT_POSTW_BYTES a posting, and SIFT_GROUPED_MIN_DF postings) is staged group by group
  * in temporary files while it arrives, and its blob is copied from them when it ends, the same bytes as from memory. Its
@@ -189,27 +184,12 @@ extern void sift_postw_add_source(SiftPostingWriter *w, SiftKey key, uint8 tf, u
  * term_bytes it is the postings (SIFT_POSTW_BYTES each, as without). A writer without a stream stages nothing.
  */
 #define SIFT_POSTW_BYTES	10
-extern void sift_postw_spool(SiftPostingWriter *w, Size term_bytes);
-
-/* Stage from the first batch if this term already exceeds the spool threshold. */
-extern void sift_postw_expect(SiftPostingWriter *w, uint64 df);
-/*
- * The postings of a term of a field (the first byte of the term is SIFT_FIELD_BYTE) are bounded as if every doc were the shortest: a field is scored
- * with the length of the field in the doc, which no bound from the length of the doc (or of any average) covers. Set per term, before its postings.
- */
-extern void sift_postw_field(SiftPostingWriter *w, int field);
-extern void sift_postw_pack(SiftPostingWriter *w);
-extern void sift_postw_posblk(SiftPostingWriter *w);
-extern void sift_postw_f21(SiftPostingWriter *w);
-extern void sift_postw_fmt11(SiftPostingWriter *w);
 
 /*
  * Finishes the term: encodes, writes the blob (unless inline) and fills every
  * SiftTermInfo field. Memory: about 10 bytes per posting of the term.
  */
-extern void sift_postw_end_term(SiftPostingWriter *w, SiftTermInfo *info);
 typedef void (*SiftPostingHeader)(void *arg, const SiftTermInfo *info);
-extern void sift_postw_emit_term(SiftPostingWriter *w, SiftPostingHeader header, void *arg);
 
 /*
  * The same without a stream (sift_postw_begin with a NULL sw): the term blob in mcxt, padded as the
@@ -242,34 +222,6 @@ extern SiftPostingCursor *sift_post_open_blob(const SiftTermInfo *info, const ui
 extern SiftPostingCursor *sift_post_open_verified(SiftStreamReader *sr, const SiftTermInfo *info,
 												  MemoryContext mcxt);
 
-#ifdef SIFT_TESTING
-/* What this backend's cursors allocated (sift._test_read_stats) */
-typedef struct SiftPostStats
-{
-	uint64		cursors;		/* cursors opened */
-	uint64		curbuf_bytes;	/* ... and the buffers they decode groups into */
-	uint64		blobs;			/* term blobs copied out of the index */
-	uint64		blob_bytes;
-	uint64		blob_hits;		/* term blobs found in the backend's cache instead */
-	uint64		stream_docs;	/* documents decoded for postings, including repeated loads */
-	uint64		group_tf;		/* groups whose tf stream was decoded whole */
-	uint64		pos_ckpt_bytes;
-	uint64		stream_groups;
-	uint64		block_tf;		/* blocks whose tf stream was decoded on their own */
-	uint64		tf_decoded_postings;	/* postings whose tf was decoded (group + block) */
-	uint64		rank_streams;
-	uint64		metadata_groups;
-	uint64		metadata_windows;
-	uint64		metadata_bytes;
-	uint64		resident_groups;
-	uint64		stream_cursor_bytes;
-} SiftPostStats;
-extern SiftPostStats sift_post_stats;
-#endif
-
-/* Another cursor over the same blob (shared, read-only), before the first group */
-extern SiftPostingCursor *sift_post_clone(const SiftPostingCursor *src, MemoryContext mcxt);
-
 /* The codec cursor positioned by the caller with sift_seek()/sift_next() */
 extern sift_cur *sift_post_cursor(SiftPostingCursor *c);
 
@@ -278,13 +230,9 @@ extern void sift_post_rewind(SiftPostingCursor *c);
 
 /* Groups of a GROUPED term and how many of them carry a block bound row (0, 0 for the others): the byte accounting of sift_seg_walk */
 extern void sift_post_group_stats(const SiftPostingCursor *c, uint32 *ng, uint32 *nrows);
-/* Format 11 sidecar metadata bytes of the term (0 for <= F1.10), for sift_seg_walk byte accounting */
-extern uint64 sift_post_fmt11_bytes(const SiftPostingCursor *c);
 /* Format 2.1: 128-doc BMW exact (max_tf, min_dl) upper bound over posting ranks [rank_lo, rank_hi), or -1 if absent */
-extern bool sift_post_has_bmw128(const SiftPostingCursor *c);
 extern float4 sift_post_bmw128_ub(SiftPostingCursor *c, uint32 rank_lo, uint32 rank_hi,
 								  float4 k1, float4 b, float4 avgdl, float4 w_scale);
-extern void sift_post_init(void);
 
 #define SIFT_POST_WINDOW 8
 
@@ -307,26 +255,12 @@ typedef struct SiftGroupBounds
 extern const SiftGroupBounds *sift_post_bounds(SiftPostingCursor *c, int *n);
 extern const SiftGroupBounds *sift_post_window_bound(SiftPostingCursor *c, uint32 i);
 extern uint32 sift_post_window_seek(SiftPostingCursor *c, uint32 start, uint32 gid);
-extern uint32 sift_post_window_count(const SiftPostingCursor *c);
-extern int	sift_post_window_max_bound(const SiftPostingCursor *c, uint32 win);
-/* The largest bound of any posting of the term: that of its groups, which sift_post_bounds lists */
-extern uint8 sift_post_max_bound(const SiftPostingCursor *c);
 
 /*
  * tf of every posting of the cursor's current group, rank order; tf needs
  * the group's n entries plus SIFT_KERN_PAD bytes.
  */
 extern void sift_post_group_tf(SiftPostingCursor *c, uint8 *tf);
-
-/*
- * tf of the blk_cnt postings that start at rank blk_rank of the cursor's current group (blk_rank + blk_cnt within the group), rank order, the same bytes
- * sift_post_group_tf gives for them; tf needs blk_cnt entries plus SIFT_KERN_PAD bytes. A block scored on its own decodes its own postings only.
- */
-extern void sift_post_block_tf(SiftPostingCursor *c, uint32 blk_rank, uint32 blk_cnt, uint8 *tf);
-
-/* The bytes of the term's blob in the segment's stream (false: it is inline), and whether a query kept them already */
-extern bool sift_post_blob_range(const SiftTermInfo *info, uint64 *off, uint64 *len);
-extern bool sift_post_blob_cached(const SiftStreamReader *sr, const SiftTermInfo *info);
 
 /* Is tf 1 for every posting of the cursor's current group (the scorers then take no tf stream at all) */
 extern bool sift_post_group_all_tf1(SiftPostingCursor *c);
@@ -354,16 +288,6 @@ typedef struct SiftPosReader SiftPosReader;
 
 extern SiftPosReader *sift_post_pos_reader(SiftPostingCursor *c, MemoryContext mcxt);
 extern const uint8 *sift_post_pos_next(SiftPosReader *r, uint32 *len);
-extern const uint8 *sift_post_pos_record(SiftPosReader *r, uint32 rank, uint32 *len);
-/* What sift_seg_walk checks of a term's records: the next one starts at its block's checkpoint, and none is left after the last posting */
-extern bool sift_post_pos_ckpt_ok(SiftPosReader *r, uint32 rank);
-extern uint64 sift_post_pos_rest(const SiftPosReader *r);
-
-/*
- * The record at p: its end, the occurrences it holds and the last one; raises
- * ERRCODE_INDEX_CORRUPTED when it runs past end
- */
-extern const uint8 *sift_pos_skip(const uint8 *p, const uint8 *end, uint32 *n, uint32 *last);
 
 /*
  * Checks the sidecar against the codec blob: tf stream lengths and group

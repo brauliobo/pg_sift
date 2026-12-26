@@ -27,28 +27,10 @@
 
 /* ---- the records ---- */
 
-/*
- * Prepares the delta columns (including the new address remap) and record flags for leaf[0..nleaf): returns the number of columns in cols[0..n), or 0 when nleaf exceeds the record limit.
- */
-extern int sift_cdi_prepare(SiftColDeltaCol *cols, uint8 *flags_out, bool subxid, uint8 time_flags, uint64 new_tid, const SiftCellKind *kinds,
-							const int16 *leaf, const SiftCell *cell, const bool *key_absent, const bool *group_replace, int nleaf);
-
-/* Encode all leaves belonging to index attribute attno into a whole-leaf replacement payload; returns bytes written or 0 if it exceeds cap. */
-extern uint32 sift_cdi_encode_group(uint8 *dst, uint32 cap, const SiftColSchema *schema, const SiftCellKind *kinds, const int16 *parent, int ncols, int attno, const SiftCell *newc, SiftCell *const *newe);
-
 /* Decode one cell from a whole-leaf replacement payload; returns false on truncated/corrupt input. */
 typedef void (*SiftCdGroupCellFn) (uint16 leaf_idx, SiftCellKind kind, bool is_elem, uint32 elem_idx, uint32 elem_count, const SiftCell *cell, void *ctx);
 
 extern void sift_cdi_walk_group(const SiftColDeltaPatch *p, SiftCdGroupCellFn fn, void *ctx);
-extern bool sift_cdi_decode_group_cell(const uint8 **p, const uint8 *end, SiftCellKind kind, SiftCell *out);
-extern int	sift_cdi_gran_group_leaves(const SiftColDeltaGranMap *gm, const int16 *parent, int ncols, int *out, int max_out);
-extern void *sift_cdi_resize_elem_arr(const void *src, Size esz, uint32 off, uint32 old_cnt, uint32 new_cnt, uint32 total, MemoryContext cx);
-
-/* The records ord[lo..hi) of cd, of one partition its chain had no room for, staged as the tombstone of each old entry and a new entry for the heap tuple at its new address */
-extern void sift_cdi_fallback(Relation index, const SiftColDeltaStage *cd, const int *ord, int lo, int hi);
-
-/* The time flags of a record that changes leaf[0..nleaf): the time bounds of the parts do not hold for a time column a patch changes (time_cols: 1 + the leaf of each, 0: none) */
-extern uint8 sift_cdi_time_flags(const int *time_cols, const int16 *leaf, int nleaf);
 
 /* ---- the address changes of a chain ---- */
 
@@ -93,36 +75,8 @@ typedef struct SiftCdRemapMap
 
 #define SIFT_CD_REMAP_HASH_MIN	16
 
-/* The changes of the granule, in the row order: [pos, end) of slot, advanced as the rows of the granule are asked in ascending order */
-typedef struct SiftCdRemapCursor
-{
-	const SiftCdRemapMap *rm;
-	int			pos;
-	int			end;
-} SiftCdRemapCursor;
-
 /* NULL when the chain has none; ops->visible says which writers count (a vacuum and a delete: the committed ones and the transaction itself) */
 extern SiftCdRemapMap *sift_cd_remap_build(const SiftColDeltaChain *chain, const SiftColDeltaOps *ops);
-extern void sift_cd_remap_free(SiftCdRemapMap *m);
-
-/* The row that has the address now */
-extern const SiftCdRemap *sift_cd_remap_by_new(const SiftCdRemapMap *m, uint64 tid);
-
-/* The address the row has now, 0 when the chain moved it never */
-extern uint64 sift_cd_remap_new_tid(const SiftCdRemapMap *m, uint64 part_gen, uint32 granule_id, uint16 row);
-
-extern void sift_cd_remap_cursor_init(SiftCdRemapCursor *cur, const SiftCdRemapMap *rm, uint64 part_gen, uint32 granule_id);
-extern void sift_cd_remap_part_cursor_init(SiftCdRemapCursor *cur, const SiftCdRemapMap *rm, uint64 part_gen);
-
-/* The address the row has now, 0 when the chain moved it never; rows are asked in ascending order */
-extern uint64 sift_cd_remap_cursor_new_tid(SiftCdRemapCursor *cur, uint16 row);
-
-/* The row of the place has moved to an address other than raw_tid: raw_tid is no row of the index any more, and the heap may give it to another */
-extern bool sift_cd_remap_supersedes(const SiftCdRemapMap *m, uint64 part_gen, uint32 granule_id, uint16 row, uint64 raw_tid);
-
-/* The addresses a vacuum offers for the rows of a part: whether an address change of the part (of the granule) lies in a block the heap's visibility map does not say all-visible */
-extern bool sift_cd_remap_part_in_dirty(const SiftCdRemapMap *m, uint64 part_gen, const SiftVmDirtySet *ds);
-extern bool sift_cd_remap_granule_in_dirty(const SiftCdRemapMap *m, uint64 part_gen, uint32 granule_id, const SiftVmDirtySet *ds);
 
 /* The live published row of an index that still holds tid (skipping rows whose address already moved in a column delta chain) */
 struct SiftF2Loc;
@@ -148,19 +102,6 @@ typedef struct SiftCdiMapSlot
  * Called for each part a scan reads, before its predicates are judged on its zones, dictionaries and chunks.
  */
 extern const SiftColPred *sift_cdi_point_pred(Relation rel, const struct F2Scan *s);
-extern const SiftVariantExcSummary *sift_cdi_pin_exceptions(struct F2Scan *s, SiftCdiMapSlot *slot, Relation rel, const struct SiftColSchema *schema, const SiftPartitionEntry *e,
-															const SiftPartTailView *tv, uint64 ver, SiftF2PartPin *pin, Snapshot snap, uint32 only_g, int *nexc,
-															const SiftColDeltaPartMap **map_out);
-extern const SiftVariantExcSummary *sift_cdi_part_patches(const struct F2Scan *s, const SiftColDeltaPartMap *map, const struct SiftColSchema *schema, int *npatch);
-
-/*
- * The overlay of the part the scan reads now, kept in slot (NULL: the scan's own), before anything of its granules is judged: the map of the part read before never answers for this one. NULL
- * where the snapshot sees no patch of the part
- */
-extern const SiftColDeltaPartMap *sift_cdi_scan_begin_part(struct F2Scan *s, SiftCdiMapSlot *slot, Relation rel, const struct SiftColSchema *schema, const SiftPartitionEntry *e,
-														   const SiftPartTailView *tv, uint64 snap_manifest_ver, const SiftPart *part, Snapshot snap);
-extern const SiftVariantExcSummary *sift_cdi_map_exceptions(struct F2Scan *s, const SiftColDeltaPartMap *map, const struct SiftColSchema *schema,
-															const SiftVariantExcSummary *exc, int *nexc);
 
 /* The patches the snapshot sees of granule g laid over its decoded views and addresses; true when an address changed, so that the granule's range of addresses does not tell it holds no pending delete */
 extern bool sift_cdi_map_patch(const SiftColDeltaPartMap *map, const struct SiftColSchema *schema, uint32 g, ColView *views, uint64 *tids, int n, MemoryContext cx);
@@ -177,7 +118,6 @@ extern const SiftColDeltaGranMap *sift_cdi_map_granule(const SiftColDeltaPartMap
  * from the record's commit. False when the update takes the way of a tombstone and a new entry.
  */
 extern bool sift_cdi_stage_update(bool queued, const SiftF2DiffEnv *env, struct SiftTxnStage *st, HeapTuple oldt, HeapTuple newt, uint64 old_tid, bool index_unchanged);
-extern bool sift_cdi_locate_published(Relation index, struct SiftF2Store *store, struct SiftTxnStage *st, uint64 tid, struct SiftF2Loc *loc, SiftPartTailView *tail, const SiftF2KeyRange *range);
 extern void sift_cdi_flush_remapped_delete(Relation index, struct SiftTxnStage *st, uint64 tid);
 
 /* A concurrent validation's lookups of the addresses the index holds, for the reference snapshot: the moves it sees, kept per partition within work_mem until end */
@@ -230,11 +170,8 @@ extern SiftCdRemapMap *sift_cdi_remap_load(Relation rel, const SiftPartitionEntr
  * not NULL) the new cells, copied into cx before they are written (the arrays the scan decoded are not changed). ncols: the leaves of the index.
  */
 typedef void (*SiftCdLoadLeavesFn)(void *ctx, const int *leaves, int nleaves);
-extern int16 *sift_cdi_schema_parent(const SiftColSchema *schema, MemoryContext cx);
 extern void sift_cdi_patch_granule(const SiftColDeltaGranMap *gm, int ncols, const int16 *parent, ColView *views, uint64 *tids, int n, MemoryContext cx,
 								   SiftCdLoadLeavesFn load_leaves, void *load_ctx);
-extern void sift_cdi_patch_granule_att(const SiftColDeltaGranMap *gm, int ncols, const int16 *parent, const int16 *leaf_attno, ColView *views, uint64 *tids, int n, MemoryContext cx,
-									   SiftCdLoadLeavesFn load_leaves, void *load_ctx);
 
 /* Only the addresses: tids[row] is the address the chain gave the row (what a TID bridge and a pending delete name it by) */
 extern uint64 *sift_cdi_read_tids(Relation rel, const SiftPart *part, const SiftGranuleDesc *dir, uint32 g, const SiftColDeltaGranMap *gm);
@@ -246,21 +183,5 @@ sift_cdi_gran_remaps(const SiftColDeltaGranMap *gm)
 {
 	return gm != NULL && (gm->attnum_bloom & sift_cd_att_bit(SIFT_CD_ATT_TID_REMAP)) != 0;
 }
-
-/*
- * The exceptions of a part with, for every granule the map patches in a leaf the scan prunes by, a predicate's or the sort bound's (pruned_leaf[leaf]), the exception that tells a scan that the stored column cannot decide for
- * that leaf of that granule: its zones, its dictionary, its chunk filters and its skipping indexes are left out for it. exc[nexc] is returned as it is when nothing of it is patched.
- */
-extern const SiftVariantExcSummary *sift_cdi_exceptions(const SiftColDeltaPartMap *map, const SiftVariantExcSummary *exc, int nexc, const bool *pruned_leaf, int ncols, int *nout);
-
-typedef struct GroupLeafCollectCtx
-{
-	const int16 *parent;
-	int			ncols;
-	bool	   *seen;
-	int		   *out;
-	int			n;
-	int			max_out;
-} GroupLeafCollectCtx;
 
 #endif							/* SIFT_COL_F2_COL_DELTA_IDX_H */

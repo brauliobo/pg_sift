@@ -43,9 +43,6 @@ typedef struct SiftDvRec
 	uint8		data[SIFT_DV_DATA_MAX];
 } SiftDvRec;
 
-/* The slots the records of rows (ascending, n of them) take: a unit's rows are written as records only when they take fewer slots than marks would (one slot a row) */
-extern uint32 sift_dv_count(const uint32 *rows, uint32 n);
-
 /*
  * Appends to *out (grown in cxt, *n slots used, *cap allocated) the records of rows (ascending positions of the part, n of them, nrows in the part) ended by xid at cid: as many as the
  * rows need, none for no row. Returns the slots appended.

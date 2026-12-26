@@ -4,7 +4,6 @@
 #include "core/f2/col_delta/col_delta.h"
 #include "core/store/delta.h"
 
-extern const SiftDeltaWriterOps sift_delta_writer;
 #include "table/f2/tbl.h"
 
 /* ---- the server side (f2_col_delta_io.c) ---- */
@@ -47,9 +46,6 @@ extern SiftPartitionEntry sift_col_delta_fresh_entry(Relation rel, uint64 part_i
 
 /* The parts of the entry that hold a record a compaction at the horizon would fold, added to gens (no duplicate); the new count. VACUUM names them to the compaction */
 extern int	sift_col_delta_fold_gens(Relation rel, const SiftPartitionEntry *entry, const SiftPartDesc *parts, int nparts, FullTransactionId horizon, bool fold_short, uint64 *gens, int ngens);
-
-/* The pages a batch takes when its records are put on pages of their own */
-extern uint32 sift_col_delta_batch_pages(const SiftColDeltaBatch *b);
 
 /* The fold of a partition's records into its compaction (SiftCompactFold, col/f2/compact/compact.h): installed once, when the table access method is loaded */
 extern void sift_col_delta_fold_install(void);
@@ -141,7 +137,6 @@ typedef struct SiftColDeltaWatchRead
 
 typedef bool (*SiftColDeltaPageVisit) (void *arg, BlockNumber blk, const char *page, uint32 from_used);
 
-extern void sift_col_delta_watch_reset(SiftColDeltaWatch *w);
 extern bool sift_col_delta_watch_matches(const SiftColDeltaWatch *w, const SiftPartitionEntry *entry, const SiftColDeltaAnchor *a);
 extern bool sift_col_delta_watch_read(Relation rel, const SiftPartitionEntry *entry, const SiftColDeltaAnchor *a,
 									 const struct SiftColDeltaDirEntry *entries, uint64 manifest_ver, const SiftColDeltaWatch *w, const SiftColDeltaPrune *prune, SiftColDeltaPageVisit visit, void *arg,

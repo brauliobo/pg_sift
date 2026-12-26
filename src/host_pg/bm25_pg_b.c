@@ -53,9 +53,6 @@ extern void rs_disarm_drop_handle(void *handle);
 
 int			sift_grouped_min_df = SIFT_GROUPED_MIN_DF;
 int			sift_prefix_gather_kb = 131072;
-const char *const sift_df_class_name[SIFT_DF_CLASSES] = {
-	"1", "2", "3-15", "16-127", "128-1K", "1K-8K", "8K-64K", "64K-512K", "512K+"
-};
 #ifdef SIFT_TESTING
 int			sift_test_dict_max = 0, sift_test_blob_max = 0, sift_test_segfmt = 0, sift_test_dead_windows = 0;
 int			sift_test_rank_mode = -1, sift_test_run_docs = 0, sift_test_fanin = 0;
@@ -149,30 +146,6 @@ r3_raise_err(SiftStatus st, const SiftErrBuf *err)
 _Static_assert(sizeof(R3PgFfiFrame) == sizeof(SiftFfiFrame), "R3PgFfiFrame size mismatch");
 _Static_assert(_Alignof(R3PgFfiFrame) >= _Alignof(SiftFfiFrame), "R3PgFfiFrame align mismatch");
 static _Thread_local SiftFfiFrame r3_unframed_frame;
-
-void
-r3_pg_frame_push(R3PgFfiFrame *f)
-{
-	sift_ffi_frame_push((SiftFfiFrame *) (void *) f, NULL);
-}
-
-void
-r3_pg_frame_pop(R3PgFfiFrame *f)
-{
-	sift_ffi_frame_pop((SiftFfiFrame *) (void *) f);
-}
-
-void
-r3_pg_raise(R3PgFfiFrame *f, SiftStatus st, const SiftErrBuf *err)
-{
-	SiftFfiFrame *frame = (SiftFfiFrame *) (void *) f;
-
-	if (frame != NULL && frame->saved_err != NULL)
-		sift_pg_raise_status(frame, st, err);
-	if ((st == SIFT_STATUS_ERR_CORRUPT_INDEX && (frame == NULL || frame->rel == NULL)) || st == SIFT_STATUS_ERR_LIMIT || (st == SIFT_STATUS_ERR_INVALID_PARAM && err != NULL && err->hint[0] != '\0'))
-		bm25_raise(st, err);
-	sift_pg_raise_status(frame, st, err);
-}
 
 void
 r3_clear_saved_err(void)

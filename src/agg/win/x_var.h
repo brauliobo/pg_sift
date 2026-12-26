@@ -20,13 +20,6 @@ typedef enum SiftWinVarKind
 	SWV_STDDEV_SAMP
 } SiftWinVarKind;
 
-
-static inline bool
-sift_winvar_is_stddev(SiftWinVarKind k)
-{
-	return k == SWV_STDDEV_POP || k == SWV_STDDEV_SAMP;
-}
-
 /* 128-bit members of structs that palloc gives: palloc aligns to 8, not to the 16 of the plain types, and the compiler moves the plain ones with aligned instructions */
 typedef __int128 SiftWinI128 __attribute__((aligned(8)));
 typedef unsigned __int128 SiftWinU128 __attribute__((aligned(8)));
@@ -59,15 +52,5 @@ typedef struct SiftWinVarExact
 	SiftU256	num;
 	SiftWinU128 den;
 } SiftWinVarExact;
-
-/* false: a finite input made the sum of squares overflow, the error float8_accum raises (22003, value out of range: overflow) */
-extern bool sift_winvar_f64_add(SiftWinVarF64 *s, double x);
-/* false: the result is NULL */
-extern bool sift_winvar_f64_final(const SiftWinVarF64 *s, SiftWinVarKind kind, double *out);
-
-/* false: the sum of squares needs more than 256 bits (some 2^128 rows of the largest int8) */
-extern bool sift_winvar_int_add(SiftWinVarInt *s, int64 x);
-/* false: num does not fit 256 bits (cannot happen below 2^64 rows of int8) */
-extern bool sift_winvar_int_final(const SiftWinVarInt *s, SiftWinVarKind kind, SiftWinVarExact *out);
 
 #endif							/* SIFT_AGG_WIN_X_VAR_H */

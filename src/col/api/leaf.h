@@ -146,14 +146,6 @@ sift_col_def_is_wide(const SiftColDef *d)
 	return d->lanes > 1;
 }
 
-/* a leaf that is the image of a datum: uuid and bytea (as images: the exceptions leaf of a sift_table is a plain minor 3 one) or another datum, whose value only its type's own functions know */
-static inline bool
-sift_col_def_is_image(const SiftColDef *d)
-{
-	return d->type == SIFT_COLT_VARLENA || d->type == SIFT_COLT_MACADDR || d->type == SIFT_COLT_MACADDR8 || d->type == SIFT_COLT_TIMETZ ||
-		(d->store == SIFT_COLS_STR && (d->type == SIFT_COLT_UUID || d->type == SIFT_COLT_BYTEA));
-}
-
 /* the leaf "<column>#present" of a jsonb document (true, NULL where the document is SQL NULL): a flag of the column, no dimension or measure of the pre-aggregates */
 static inline bool
 sift_col_def_is_present(const SiftColDef *d)
@@ -161,14 +153,6 @@ sift_col_def_is_present(const SiftColDef *d)
 	size_t		n = strlen(d->path);
 
 	return n > 8 && strcmp(d->path + n - 8, "#present") == 0;
-}
-
-/* a leaf that only a 3.2 segment holds: a lane of a wide value, money, interval, time, enum or an image */
-static inline bool
-sift_col_def_needs_wide(const SiftColDef *d)
-{
-	return d->lanes > 0 || d->lane > 0 || d->type == SIFT_COLT_MONEY || d->type == SIFT_COLT_INTERVAL || d->type == SIFT_COLT_TIME ||
-		d->type == SIFT_COLT_ENUM || sift_col_def_is_image(d);
 }
 
 /*
@@ -185,14 +169,6 @@ sift_col_def_shape(const SiftColDef *d)
 		return 0;
 	return d->flags & SIFT_COLD_NET ? SIFT_COL_SHAPE_INET : d->lanes == 3 ? SIFT_COL_SHAPE_RANGE : 0;
 }
-
-/* a lane of a network in the leaves of its index (the head is lane leaves before it): an integer every value has, so a test of the lanes of a network is one of integers */
-static inline bool
-sift_col_def_net_lane(const SiftColDef *d)
-{
-	return d->lane > 0 && (d->flags & SIFT_COLD_SHAPE) && sift_col_def_shape(d - d->lane) == SIFT_COL_SHAPE_INET;
-}
-
 
 /* the first lane of the head def[i - 1] of a range or a network: the start of the set, an integer key the units can be cut by */
 static inline bool

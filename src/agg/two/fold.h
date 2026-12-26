@@ -28,16 +28,12 @@ typedef struct TwoFold TwoFold;
 typedef struct TwoDirectInput TwoDirectInput;
 
 extern TwoDirectInput *sift_two_fold_direct_inputs(List *inputs, int natts);
-extern void sift_two_fold_values(TwoFold *f, const TwoDirectInput *inputs, const Datum *values, const bool *nulls, TupleTableSlot *spine);
 extern int sift_two_fold_direct_attno(const TwoDirectInput *inputs, int input, bool key);
 extern bool sift_two_fold_direct_value(const TwoDirectInput *inputs, int input, const Datum *values, const bool *nulls, Datum *out);
 extern bool sift_two_fold_direct_spine(const TwoDirectInput *inputs, int input);
 extern const Const *sift_two_fold_direct_const(const TwoDirectInput *inputs, int input);
-extern bool sift_two_fold_eval_spine(TwoFold *f, const TwoDirectInput *inputs, int input, TupleTableSlot *spine, Datum *out);
 extern bool sift_two_fold_empty(const TwoFold *f);
 extern void sift_two_fold_partials(TwoFold *f, uint32 disjoint);
-extern void sift_two_fold_merge_vecs(TwoFold *f, SiftVec *const *keyvec, const AggAcc *acc, uint16 n, int distinct,
-									 SiftVec *dist_arg, uint64 cells);
 struct SiftTwoCoverage;
 extern bool sift_two_stream_can_add(List *arms, List *id_attnos, PlanState *cand, int cand_id, MemoryContext cx);
 extern TwoFold *sift_two_stream(const SiftAggSpec *spec, List *inputs, List *arms, List *id_attnos, List *dim, PlanState *spine,
@@ -62,7 +58,5 @@ extern uint64 sift_two_fold_cells(const TwoFold *f);
 
 extern void sift_two_fold_set_stream_parallel_batches(TwoFold *f, uint64 batches);
 extern uint64 sift_two_fold_stream_parallel_batches(const TwoFold *f);
-
-extern void sift_two_stream_explain(int arms, uint64 batches, struct ExplainState *es);
 
 #endif							/* SIFT_AGG_TWO_FOLD_H */

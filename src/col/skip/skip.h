@@ -130,10 +130,4 @@ extern SiftSkipQuery *sift_skip_query(const SiftSkipReader *r, const SiftColDef 
 extern SiftSkipVerdict sift_skip_probe_kind(Relation rel, const SiftPart *part, SiftSkipReader *r, const SiftSkipQuery *q, uint32 g, bool no_nulls, SiftSkipKind *kind_out);
 extern SiftSkipVerdict sift_skip_probe(Relation rel, const SiftPart *part, SiftSkipReader *r, const SiftSkipQuery *q, uint32 g, bool no_nulls);
 
-static inline bool
-sift_skip_kind_is_bloom(SiftSkipKind kind)
-{
-	return kind == SIFT_SKIP_BLOOM_SB || kind == SIFT_SKIP_TRIGRAM_SB;
-}
-
 #endif							/* SIFT_SKIP_INDEX_H */

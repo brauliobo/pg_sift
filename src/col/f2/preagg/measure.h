@@ -14,24 +14,6 @@ typedef enum SiftPreaggMeasureFn
 	SPM_COUNT_DISTINCT
 } SiftPreaggMeasureFn;
 
-static inline void
-sift_preagg_sum_words(SiftPreaggMeasure *a, uint64 lo, int64 hi)
-{
-	const uint64 prev = (uint64) a->u.i.sum_lo;
-
-	a->u.i.sum_lo = (int64) (prev + lo);
-	a->u.i.sum_hi = (int64) ((uint64) a->u.i.sum_hi + (uint64) hi + (prev + lo < prev));
-}
-
-static inline void
-sift_preagg_sum_i64(SiftPreaggMeasure *a, int64 v, int sign)
-{
-	const uint64 lo = sign > 0 ? (uint64) v : -(uint64) v;
-
-	sift_preagg_sum_words(a, lo, -(sign > 0 ? v < 0 : v > 0));
-	a->count_nonnull += sign;
-}
-
 /* A zero count means unknown: cells built without SiftPreaggPlan.extrema_counts keep none. Saturation keeps a lower bound. */
 #define SIFT_PM_COUNT_SHIFT_MIN 8
 #define SIFT_PM_COUNT_SHIFT_MAX 20
@@ -57,18 +39,6 @@ sift_preagg_merge_extreme_count(SiftPreaggMeasure *a, unsigned shift, uint32 cou
 		sift_preagg_set_extreme_count(a, shift, count);
 	else if (equal)
 		sift_preagg_set_extreme_count(a, shift, sift_preagg_extreme_count(a, shift) + count);
-}
-
-static inline void
-sift_preagg_add_i64(SiftPreaggMeasure *a, int64 v)
-{
-	const bool first = a->count_nonnull == 0;
-
-	sift_preagg_merge_extreme_count(a, SIFT_PM_COUNT_SHIFT_MIN, 1, first || v < a->u.i.min_i, v == a->u.i.min_i);
-	sift_preagg_merge_extreme_count(a, SIFT_PM_COUNT_SHIFT_MAX, 1, first || v > a->u.i.max_i, v == a->u.i.max_i);
-	a->u.i.min_i = first ? v : Min(a->u.i.min_i, v);
-	a->u.i.max_i = first ? v : Max(a->u.i.max_i, v);
-	sift_preagg_sum_i64(a, v, 1);
 }
 
 static inline void

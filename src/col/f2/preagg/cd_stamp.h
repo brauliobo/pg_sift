@@ -17,12 +17,6 @@ typedef struct SiftPreaggCdDigest
 } SiftPreaggCdDigest;
 
 static inline bool
-sift_preagg_cd_is_zero(SiftPreaggCdDigest d)
-{
-	return d.h0 == 0 && d.h1 == 0;
-}
-
-static inline bool
 sift_preagg_cd_equal(SiftPreaggCdDigest a, SiftPreaggCdDigest b)
 {
 	return a.h0 == b.h0 && a.h1 == b.h1;
@@ -48,8 +42,6 @@ extern SiftGranuleStateSec *sift_preagg_cd_read(Relation index, const SiftDerive
 extern SiftPreaggCdDigest sift_preagg_cd_slot(const SiftGranuleStateSec *sec, uint32 slot);
 extern void *sift_preagg_cd_serialize(const SiftPreaggCdDigest *digests, const struct SiftDv *dv, uint64 dv_gen,
 									  bool dv_settled, uint32 start, uint32 ng, bool *has_delta, uint64 *len);
-extern bool sift_preagg_dv_source_aligned(Relation index, const SiftDerivedLedger *previous,
-										  const SiftCompactLineageSrc *s);
 extern bool sift_preagg_cd_folded_matches(Relation index, const SiftDerivedRecord *r, const SiftCompactLineageSrc *s,
 										  uint32 src_gran_base, uint32 start_g, uint32 span,
 										  const SiftGranuleStateSec *folded_gs, uint64 att_bloom,
@@ -72,9 +64,6 @@ extern bool sift_preagg_cd_source_current(Relation index, const SiftDerivedBase 
 extern uint32 sift_preagg_cd_dirty_granules(Relation index, const SiftDerivedBase *base, const SiftPreaggIndexSpec *spec,
 											const SiftPlanSnapshot *plan, const SiftDerivedLedger *ledger,
 											const SiftDerivedSourcePart *source, uint64 *dirty_bits);
-extern void *sift_preagg_rollup_partials(Relation index, const SiftPreaggIndexSpec *spec, const SiftDictEnc *const *dicts,
-										 uint32 ng, uint64 rows, uint32 granule_rows, uint8 level,
-										 SiftSecInput partials, uint64 *out_len);
 extern const struct SiftDv *sift_preagg_cd_part_dv(Relation index, const SiftDerivedRecord *old,
 												   const SiftGranuleDesc *dir, uint32 ng);
 extern bool sift_preagg_dicts_match(Relation index, const SiftDerivedRecord *old, const SiftPart *part,

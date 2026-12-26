@@ -27,12 +27,6 @@ typedef struct SiftProjPred
 	const SiftProjConst *vals;
 } SiftProjPred;
 
-extern bool sift_proj_pred_pass(const SiftProjPred *p, const SiftCell *row);
-extern bool sift_proj_preds_pass(const SiftProjPred *p, int n, const SiftCell *row);
-
-/* False when a predicate is on a cell of the row that holds an exception tag: no verdict can be given for the row */
-extern bool sift_proj_preds_decidable(const SiftProjPred *p, int n, const SiftCell *row);
-
 /* What a sorted source does with a row: hand it out (it passes, or a predicate cannot be decided on it and the caller decides), leave it, or end (no later row can pass) */
 typedef enum SiftProjRowVerdict
 {
@@ -40,7 +34,5 @@ typedef enum SiftProjRowVerdict
 	SRV_SKIP,
 	SRV_END
 } SiftProjRowVerdict;
-
-extern SiftProjRowVerdict sift_proj_row_verdict(const SiftProjKey *first, const SiftProjPred *p, int n, const SiftCell *row);
 
 #endif							/* SIFT_COL_F2_AGG_PROJ_PRED_H */

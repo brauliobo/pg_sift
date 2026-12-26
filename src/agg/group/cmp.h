@@ -85,44 +85,10 @@ typedef struct SiftCompact
 
 /* ---- the layout, and the table ---- */
 
-/*
- * The layout of the slots of the table of c->kw key words (strk: the text key's place, or -1) and c->nsum sums: c->sw and the words of the parts of a slot. cnt_hi: the
- * count takes the upper half of key word 1, when the keys are two words with a text in neither and word 1 has no bit above 31 (a packed key whose null flags are clear, key1_u32). false when the
- * slot would pass max_words.
- */
-extern bool cmp_layout(SiftCompact *c, bool key1_u32, int max_words);
-/* The table of cap slots (a power of 2), empty; false when the arena has no room */
-extern bool cmp_init(SiftCompact *c, uint64 cap);
-/* The memory the table holds: slots, strings and their numbers */
-extern uint64 cmp_bytes(const SiftCompact *c);
-/*
- * What the table would hold at the peak of taking bytes more bytes of strings and n more strings, the arrays that grow held old and new at once while they are copied; SIZE_MAX when an array
- * would pass MaxAllocSize (the offsets of the strings are 32 bits)
- */
-extern Size cmp_grow_peak(const SiftCompact *c, Size bytes, uint32 n);
-/* Room for n more groups at the load limit of 5 in 8, so that the next n rows grow nothing; false when the groups would need more than budget bytes (the tables of both sizes are held while the groups move) or the arena has no room */
-extern bool cmp_reserve(SiftCompact *c, uint64 n, uint64 budget);
-extern void cmp_free_all(SiftCompact *c);
-
-/* ---- the numbers of the strings (a text key among other keys, or with sums) ---- */
-
-/* The number of the string whose hash is h (the same function of the bytes for every call on a table), which is new when it has none yet; CMP_NO_ID when the arena has no room (the numbers are as they were) */
-extern uint32 cmp_intern_h(SiftCompact *c, uint64 h, const char *p, uint32 len);
-
-
-/* Room for n more strings of bytes bytes in all: their numbers, and the places they take, so that cmp_intern of that many cannot fail */
-extern bool cmp_intern_reserve(SiftCompact *c, uint32 n, Size bytes);
-
 /* ---- one text key (strm) ---- */
 
 /* The slot of the string of a code, whose place in the arena is known */
 /* The bytes of a new string in the arena of the strings: false when the memory has no room */
 extern bool sstr_put(SiftCompact *c, const char *p, uint32 len);
-
-
-/* The groups of the table again in a table of twice the slots */
-
-/* The rows sel[0 .. n-1] of the text vector kv into the table, which has room for n more groups */
-extern void sstr_batch(SiftCompact *c, SiftAggGroup *g, const SiftVec *kv, uint16 n);
 
 #endif							/* SIFT_AGG_GROUP_CMP_H */

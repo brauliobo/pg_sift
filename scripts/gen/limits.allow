@@ -22,7 +22,6 @@ SIFT_MAX_EXTENTS	derived from the page layout (extents of a segment header)
 SIFT_MAX_OFF	width of a page bitmap: the layout of the postings
 SIFT_MAX_OFFSET	MaxHeapTuplesPerPage, a PostgreSQL bound
 SIFT_MAX_W	words of a page bitmap: the layout of the postings
-SIFT_MERGE_MAX_FANIN	merge policy: segments one merge reads at a time
 SIFT_MERGE_MAX_SEGMENTS	merge policy: more directory entries than this start a merge
 SIFT_RADIX_MAX_DIGIT	bits of the widest digit of the radix sort of core/cmp.h: the counters of a digit (4 KB) and the cache lines its pass writes to; the order of the result does not depend on it
 SIFT_SRC_MAX_DIMS	planner-side array size of the dimensions of a source, above cube_dims
@@ -162,7 +161,6 @@ SIFT_KJ_SLOTS	the record pages a block of the connect journal names (col/f2/jour
 SIFT_MAINT_RECENT	recent build and maintenance completion timestamps in shared memory, subject to replacement by a later event
 SIFT_PAR_MAX_THREADS	the threads of the pool of a statement, the backend included (core/par/pool.h): the use is capped at max_parallel_workers_per_gather + 1; the rows are the same
 SIFT_ROWLOCK_CHUNK_ENTRIES	the row lock entries of one chunk of dynamic shared memory (table/f2/lock/ovf.h): a full stripe takes another chunk; no count is refused
-SIFT_PIN_MAX_LEAVES	size (1024) of the scratch of the leaves of one granule a window reads (col/f2/pin_win.c): the leaves of an index of format major 2, a limit of the registry (SIFT_F2_MAX_COLS) of the same value
 SIFT_PREAGG_MAX_CUBES	cubes (48) a part builds from the columns of an index (col/f2/preagg/v2.h): the cubes past it are not built and the queries they answer read the columns; no count is refused
 SIFT_PREAGG_MAX_DIST	distinct-count columns (4) a cube of a part keeps (col/f2/preagg/v2.c): the best ranked are kept and the others are read from the columns; no count is refused
 SIFT_PREAGG_MAX_SKETCHES	sketches of one preagg cube (8) are bounded in the section format and its in-memory plan; the base sketch parameters are validated separately

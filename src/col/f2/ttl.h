@@ -22,9 +22,6 @@ typedef enum SiftTtlVerdict
 	SIFT_TTL_NO_BOUNDS			/* the part has no bounds for the slot (an empty range): kept */
 } SiftTtlVerdict;
 
-/* slot: the time column of the manifest (0 or 1) the TTL column is; cutoff: the least time inside the retention, in the unit of the column */
-extern SiftTtlVerdict sift_ttl_classify(const SiftPartDesc *d, int slot, int64 cutoff);
-
 /* A part whose rows are settled can leave in a commit: its inserters are frozen or known committed, and none is newer than the horizon (the oldest transaction id that may still be running) */
 
 typedef struct SiftTtlPlan
@@ -38,14 +35,5 @@ typedef struct SiftTtlPlan
 	int			npartial;
 	int			nkeep;
 } SiftTtlPlan;
-
-/* The parts that hold rows on both sides of the cutoff and are settled, which a compaction cuts at it: their generations in gens (room for n); how many */
-extern int	sift_ttl_cut_gens(const SiftPartDesc *parts, int n, int slot, int64 cutoff, FullTransactionId horizon, uint64 *gens);
-
-extern SiftTtlPlan *sift_ttl_plan(const SiftPartDesc *parts, int n, int slot, int64 cutoff, FullTransactionId horizon);
-extern void sift_ttl_plan_free(SiftTtlPlan *plan);
-
-/* The generations of the refs whose objects are due for deletion at now (sift_tier_ref_expire); the count (gens has room for n) */
-extern int	sift_ttl_due_deletes(const SiftTierPartRef *refs, int n, TimestampTz now, uint64 *gens);
 
 #endif							/* SIFT_F2_TTL_H */

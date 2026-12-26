@@ -68,23 +68,4 @@ typedef struct SiftF2TableFacts
 	uint64_t	bytes_after;
 } SiftF2TableFacts;
 
-/* "3 const, 12 delta, 4 packed, 9 inline, 2 coded": the codecs that are used, "" when none is */
-
-/* "4 parts, 123 granules, codecs: 3 const, 12 delta": the inside of the parentheses of the build line after the size */
-extern const char *sift_f2_ux_build_extra(char *buf, size_t len, const SiftF2Census *c);
-
-/* "key_order, paths, scope": what was chosen, "" when nothing */
-extern const char *sift_f2_ux_choices(char *buf, size_t len, const SiftF2Choices *c);
-extern bool sift_f2_ux_chose(const SiftF2Choices *c);
-
-/* Is an operation of elapsed_us over the sift.log_min_duration of log_min_ms (-1: never) */
-extern bool sift_f2_ux_log_due(int64_t elapsed_us, int log_min_ms);
-
-/* The operations for the writers of core/format_ux.h: a VACUUM names the parts it compacted only when their number changed, a maintenance always says them */
-extern void sift_f2_ux_vacuum_op(SiftUxOp *op, const SiftF2IndexFacts *v);
-extern void sift_f2_ux_maintain_op(SiftUxOp *op, const SiftF2IndexFacts *v);
-
-/* `sift_table "t": removed 120,400 rows (1 batch), 9,879,600 live, 12 dead-not-removable; parts 18->12, size 312.4 MB (reclaimed 24.8 MB) in 1.14 s` */
-extern const char *sift_f2_ux_table_vacuum_line(char *buf, size_t len, const SiftF2TableFacts *t);
-
 #endif							/* SIFT_F2_UX_H */

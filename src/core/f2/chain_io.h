@@ -9,9 +9,6 @@
 
 #include "core/f2/meta.h"
 
-/* Writes the pages of log, which an error lets go */
-typedef void (*SiftNewLogBody) (SiftNewPageLog *log, void *arg);
-
 /* Runs body with log open and ends log; an error drops its record and releases its buffers first */
 
 /* Builds the page p of n into img; pages are built from the last to the first, so page p may name blks[p + 1] */

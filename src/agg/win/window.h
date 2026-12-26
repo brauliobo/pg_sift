@@ -48,17 +48,6 @@ extern PGDLLIMPORT const CustomScanMethods sift_agg_window_plan_methods;
 
 extern void sift_agg_window_upper_paths(PlannerInfo *root, UpperRelationKind stage, RelOptInfo *input_rel, RelOptInfo *output_rel, void *extra);
 
-/* A window with no PARTITION BY over parts not sorted by its order (agg/win/whole.c): do the rows it holds fit the memory of the sort, and what the sort costs */
-/* the first rows of each partition the engine reads: the K of a ROW_NUMBER <= K, 0 (all of them) for the other functions */
-static inline uint64
-sift_agg_window_keep(const SiftAggWindowSpec *spec)
-{
-	return spec->win.topk.active && spec->win.funcs[spec->win.topk.func].kind == SWIN_ROW_NUMBER ? spec->win.topk.k : 0;
-}
-
-extern bool sift_agg_window_whole_fits(const SiftAggWindowSpec *spec, const SiftAggInput *in, double rows);
-extern Cost sift_agg_window_whole_cost(const SiftAggWindowSpec *spec, double rows);
-
 /* A finished plan node (after set_plan_refs): of a Sift Window, the scan tlist with each WindowFunc as a call EXPLAIN prints (agg/win/tlist.c) */
 extern void sift_agg_window_finish_tlist(Plan *plan);
 

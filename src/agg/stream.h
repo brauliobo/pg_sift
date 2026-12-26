@@ -15,7 +15,6 @@
 #include "agg/stream_exec.h"
 #include "agg/vexpr.h"
 
-
 /* An aggregate slot of the engine: the column it folds (an input slot, -1: it counts rows) under a FILTER (an index of the spec's filters, -1: none); aggregates of one column and filter share it */
 typedef struct SiftAggStreamVal
 {
@@ -61,17 +60,6 @@ typedef struct SiftAggStreamSpec
 extern PGDLLIMPORT const CustomScanMethods sift_agg_stream_plan_methods;
 
 extern void sift_agg_stream_upper_paths(PlannerInfo *root, UpperRelationKind stage, RelOptInfo *input_rel, RelOptInfo *output_rel, void *extra);
-
-/* The spec of the plan's private list (the oid of the source, rti, the source is a sift_table; scan tlist; key Vars; Aggref nodes; HAVING; WHERE clauses), its columns added to in; false when the engine does not run it */
-
-/* The result j of a group as the Datum of its PostgreSQL type; false: it is NULL (sum, min and max of no value) */
-
-/* The key i of a group as the Datum of its type */
-
-/* The FILTER clauses of the spec compiled for the run (params: its values), into out[spec->nfilters]; false when the machine does not run one */
-
-/* The engine over the source (which gives the rows that pass the WHERE clauses, sorted by the keys): every group goes to emit */
-typedef struct SiftAggStreamRun SiftAggStreamRun;
 
 /* The engine over src in the memory context cx: the groups come out by step, one batch of the input at a time, as final (emit), false once the input is out */
 

@@ -31,8 +31,6 @@ typedef struct SiftTierErr
 	char		msg[224];
 } SiftTierErr;
 
-extern SiftTierStatus sift_tier_fail(SiftTierErr *err, SiftTierStatus code, const char *fmt, ...) pg_attribute_printf(3, 4);
-
 #define SIFT_SHA256_LEN		32
 
 /* ---- the .siftpart object (f2_tier_obj.c) ---- */
@@ -128,11 +126,7 @@ typedef struct SiftTierObj
 } SiftTierObj;
 
 /* The object name relative to the policy location: one directory per relation (scope_id), one object per part generation of one relfilenumber, which TRUNCATE, REINDEX and VACUUM FULL change */
-extern int	sift_tier_object_key_ver(char *out, size_t cap, uint64 scope_id, uint32 rel_number, uint32 part_id, uint64 part_gen, bool v2);
 extern int	sift_tier_ref_key(char *out, size_t cap, uint64 scope_id, const SiftTierPartRef *ref);
-
-/* CRC32C and SHA-256 of the whole source, read in chunks */
-extern void sift_tier_obj_digest(SiftTierObj *obj, uint32 *crc, uint8 sha[SIFT_SHA256_LEN]);
 
 /* ---- storage backends (f2_tier_io.c, f2_tier_curl.c, f2_tier_s3.c) ---- */
 
@@ -207,12 +201,6 @@ typedef struct SiftTierOpen
 	const char *curl_soname;	/* NULL: the libcurl of the platform */
 } SiftTierOpen;
 
-extern SiftTierBackend *sift_tier_open(const SiftTierOpen *o, SiftTierErr *err);
-extern void sift_tier_close(SiftTierBackend *be);
-
-/* Whether the location is one this build accepts: a supported scheme, an absolute path or a bucket, no user, password, query or fragment, no ".." and no byte outside the key alphabet */
-extern SiftTierStatus sift_tier_uri_check(const char *uri, SiftTierErr *err);
-
 /* ---- the bounded local cache (f2_tier_cache.c) ---- */
 
 typedef struct SiftTierCache SiftTierCache;
@@ -245,11 +233,6 @@ extern const SiftTierCacheStats *sift_tier_cache_stats(const SiftTierCache *c);
 
 extern SiftTierStatus sift_tier_cache_prime(SiftTierCache *c, SiftTierBackend *be, const char *const *keys, const SiftTierPartRef *refs, int n, SiftTierErr *err);
 
-/* Takes the chunks that hold [off, off + len) of the object out of the cache (bytes that were fetched whole and found wrong must not be served again) */
-extern void sift_tier_cache_forget(SiftTierCache *c, const SiftTierPartRef *ref, uint64 off, uint64 len);
-/* True when every cache chunk covering [off, off + len) is already present locally */
-extern bool sift_tier_cache_has_range(SiftTierCache *c, const SiftTierPartRef *ref, uint64 off, uint64 len);
-
 /* Staged fetch: missing chunks stay in memory until the caller verifies their checksums and commits or aborts */
 typedef struct SiftTierStagedChunk
 {
@@ -272,21 +255,8 @@ extern SiftTierStatus sift_tier_cache_read_staged(SiftTierCache *c, SiftTierBack
 extern SiftTierStatus sift_tier_cache_read_batch_staged(SiftTierCache *c, SiftTierBackend *be, const char *key,
 														const SiftTierPartRef *ref, const SiftTierReadReq *reqs,
 														int nreqs, SiftTierReadStage *stage, SiftTierErr *err);
-extern void sift_tier_cache_stage_commit(SiftTierCache *c, const SiftTierPartRef *ref, SiftTierReadStage *stage);
-extern void sift_tier_cache_stage_abort(SiftTierCache *c, const SiftTierPartRef *ref, SiftTierReadStage *stage, uint64 off, uint64 len);
-/* Non-zero generation fingerprint of all resident cache slots covering [off, off + len), or 0 if any covering chunk is not resident */
-extern uint64 sift_tier_cache_slot_gen(SiftTierCache *c, const SiftTierPartRef *ref, uint64 off, uint64 len);
 
 /* ---- upload and read of a part (f2_tier.c) ---- */
-
-/*
- * A part that may move to object storage: of level 2, sealed and settled (all visible, frozen), with no deletion vector waiting, not packed, not already remote and not about to expire, whose
- * newest value of the time column (slot) is older than cutoff. A part with a time bound newer than the cutoff is still hot: it is read often and rewritten by compaction. The caller leaves
- * the parts of a partition with a column delta chain where they are: the chain patches rows of them that the object would not hold.
- */
-extern bool sift_tier_part_eligible(const SiftPartDesc *d, int slot, int64 cutoff);
-
-extern SiftTierStatus sift_tier_upload_opts(SiftTierBackend *be, const char *key, const SiftTierPartSrc *part, uint32 policy_id, TimestampTz now, bool v2, SiftTierPartRef *ref, SiftTierErr *err);
 
 /* The whole object read back and compared with the ref: SHA-256, CRC32C and length (for sift.check and for the tests) */
 
@@ -331,7 +301,6 @@ typedef struct SiftTierRemote
 } SiftTierRemote;
 
 extern SiftTierStatus sift_tier_remote_open(const SiftTierVia *via, const char *key, const SiftTierPartRef *ref, SiftTierRemote **out, SiftTierErr *err);
-extern void sift_tier_remote_close(SiftTierRemote *r);
 
 /* Bytes [off, off + len) of the stream. Each range of the object that holds any of them is read whole and matched with its checksum once per open part: bytes of the store that differ are SIFT_TIER_E_CORRUPT and are not kept in the cache */
 extern SiftTierStatus sift_tier_remote_read(const SiftTierVia *via, SiftTierRemote *r, uint64 off, uint64 len, void *dst, SiftTierErr *err);
@@ -360,11 +329,6 @@ typedef struct SiftTierSweepTally
 	bool		busy;
 } SiftTierSweepTally;
 
-extern void sift_tier_list_close(SiftTierBackend *be, SiftTierListing *page);
-extern bool sift_tier_named(uint64 scope, const char *key, const SiftTierPartRef *refs, int n);
-extern SiftTierStatus sift_tier_sweep_key(SiftTierBackend *be, uint64 scope, const char *key,
-										  const SiftTierPartRef *refs, int n, const SiftTierSweepGate *gate,
-										  SiftTierSweepTally *tally, SiftTierErr *err);
 extern SiftTierStatus sift_tier_mark_exists(SiftTierBackend *be, uint64 scope, const char *key, SiftTierListing *probe, SiftTierErr *err);
 
 #endif

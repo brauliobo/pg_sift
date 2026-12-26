@@ -90,11 +90,7 @@ typedef struct SiftFsstChunk
 
 extern bool sift_fsst_chunk_open(const SiftChunk *c, SiftFsstChunk *f);
 extern void sift_fsst_chunk_offsets(SiftFsstChunk *f, uint32 nn);
-extern void sift_fsst_chunk_offsets_for(SiftFsstChunk *f, uint32 nn, const uint64 *probe);
 extern void sift_fsst_chunk_close(SiftFsstChunk *f);
-#ifdef SIFT_TESTING
-extern uint64 sift_test_fsst_len_decoded;
-#endif
 
 typedef struct SiftCfiltPred
 {
@@ -128,14 +124,10 @@ extern SiftCfiltResult sift_granule_filter_compressed(const SiftGranuleView *v, 
  */
 extern SiftCfiltResult sift_granule_filter_compressed_live(const SiftGranuleView *v, const SiftCfiltPred *cp, const uint64 *live, uint64 *out_mask);
 
-/* The same keeping the strings it decodes in memo (NULL: none): the memo of a worker, or the leader's one that sift_granule_filter_compressed_live finds */
-extern SiftCfiltResult sift_granule_filter_in(SiftStrMemo *memo, const SiftGranuleView *v, const SiftCfiltPred *cp, const uint64 *live, uint64 *out_mask);
-
 /*
  * Extended compressed filter: when recheck_mask != NULL and a dictionary predicate has uncertain entries (n_maybe > 0) hit by live rows, emits exact matches in out_mask and uncertain rows in
  * recheck_mask (setting *has_recheck = true) instead of returning SIFT_CFILT_UNSUPPORTED.
  */
-extern SiftCfiltResult sift_granule_filter_ex(SiftStrMemo *memo, const SiftGranuleView *v, const SiftCfiltPred *cp, const uint64 *live, uint64 *out_mask, uint64 *recheck_mask, bool *has_recheck);
 extern SiftCfiltResult sift_granule_filter_compressed_live_ex(const SiftGranuleView *v, const SiftCfiltPred *cp, const uint64 *live, uint64 *out_mask, uint64 *recheck_mask, bool *has_recheck);
 
 /*

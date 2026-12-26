@@ -67,11 +67,6 @@ sift_hll_spec_parse(const char *opt, const SiftColSchema *s, const char *const *
 {
 	return sift_cpagg_leaf_list(opt, s, names, leaf, sift_hll_leaf_ok, "not an int2, int4, int8, date, timestamp, timestamptz, text, varchar or uuid column");
 }
-static inline const char *
-sift_hll_syntax(const char *opt)
-{
-	return sift_cpagg_leaf_list(opt, NULL, NULL, NULL, NULL, NULL);
-}
 
 struct SiftCDict;
 /*

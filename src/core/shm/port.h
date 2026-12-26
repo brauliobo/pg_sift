@@ -24,12 +24,9 @@ typedef pthread_mutex_t SiftShmLock;
 
 extern sem_t sift_shm_sems[SIFT_SHM_MAX_PROCS];
 extern __thread int sift_shm_procno;
-extern __thread sigjmp_buf *sift_shm_jmp;
 
 /* The harness wakes the waiters and runs the exit callbacks of its threads */
 extern void sift_shm_wake(int procno);
-extern void sift_shm_before_exit(void (*fn) (int code, Datum arg));
-
 
 static inline int
 sift_shm_my_procno(void)
@@ -55,7 +52,6 @@ sift_shm_lock_shared(SiftShmLock *lock)
 {
 	pthread_mutex_lock(lock);
 }
-
 
 static inline void
 sift_shm_unlock(SiftShmLock *lock)
@@ -110,7 +106,6 @@ sift_shm_backoff(int tries)
 
 typedef LWLock SiftShmLock;
 
-
 static inline int
 sift_shm_my_procno(void)
 {
@@ -134,7 +129,6 @@ sift_shm_lock_shared(SiftShmLock *lock)
 {
 	LWLockAcquire(lock, LW_SHARED);
 }
-
 
 static inline void
 sift_shm_unlock(SiftShmLock *lock)
@@ -185,12 +179,6 @@ sift_shm_check_interrupts(void)
 	CHECK_FOR_INTERRUPTS();
 }
 
-static inline void
-sift_shm_before_exit(void (*fn) (int code, Datum arg))
-{
-	sift_shm_register_before_exit(fn, (Datum) 0);
-}
-
 /* ResetLatch above may have swallowed a wake-up meant for the interrupt handlers: hand it back */
 static inline void
 sift_shm_wait_done(void)
@@ -217,23 +205,6 @@ sift_spin_backoff_no_cfi(uint32 *spins)
 		sched_yield();
 #endif
 	*spins = n + 1;
-}
-
-/* Bounded exponential backoff with interrupt check for unlocked SHM spin/CAS/seqlock loops. */
-static inline void
-sift_spin_backoff(uint32 *spins)
-{
-#ifndef SIFT_SHM_STANDALONE
-	uint32		n = *spins;
-
-	CHECK_FOR_INTERRUPTS();
-#endif
-	sift_spin_backoff_no_cfi(spins);
-#ifndef SIFT_SHM_STANDALONE
-	if (n >= 10)
-		pg_usleep(10);
-	CHECK_FOR_INTERRUPTS();
-#endif
 }
 
 #endif							/* SIFT_SHM_PORT_H */

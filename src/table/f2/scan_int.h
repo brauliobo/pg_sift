@@ -14,10 +14,6 @@ typedef struct SiftScanWork
 	Size		peak;
 } SiftScanWork;
 
-#ifdef SIFT_TESTING
-extern SiftScanWork sift_last_scan_work;
-#endif
-
 struct SiftPlanSnapshot;
 typedef struct SiftTblF2Page SiftTblF2Page;
 struct SiftColDeltaScan;

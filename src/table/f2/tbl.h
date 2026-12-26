@@ -201,7 +201,6 @@ extern bool sift_tbl_tid_written(Oid relid);
 #define SIFT_TBL_F2_OPTIONS			13
 #define SIFT_TBL_F2_HIDDEN_OPTIONS	13	/* of Format 1, accepted so that the scripts and the dumps of a table that was upgraded keep running */
 
-extern const char *const sift_tbl_f2_option_names[];
 extern const char *const sift_tbl_f2_hidden_option_names[];
 extern void sift_tbl_f2_load_options(Relation rel, SiftF2Store *store, MemoryContext cx);
 extern void sift_tbl_f2_apply_key_order(Relation rel, SiftF2Store *store);
@@ -223,7 +222,6 @@ extern char *sift_tbl_f2_option_default(const char *name, const char **setting);
 
 /* ---- addresses and vblocks (f2_dml.c) ---- */
 
-extern bool sift_tbl_f2_attr_equal(Form_pg_attribute att, Datum a, bool anull, Datum b, bool bnull);
 extern void sift_tbl_f2_tid_next(Relation rel, SiftF2Store *store, ItemPointer tid);
 extern void sift_tbl_f2_tid_reset(SiftF2Store *store);
 
@@ -256,14 +254,10 @@ extern void sift_tbl_f2_bulk_end(SiftTblF2Bulk *b);
 typedef struct SiftTblVis SiftTblVis;
 struct SiftF2PackedTry;
 
-/* A dirty snapshot learns whom to wait for when a running insert staged this address. */
-extern bool sift_tbl_f2_wait_staged(Relation rel, uint64 tid, Snapshot snapshot);
 /* Locates tid and checks visibility under vis (retrying on manifest skew for SNAPSHOT_DIRTY); returns true if visible or waiting on a staged insert (*waiting). */
 extern bool sift_tbl_f2_locate_visible(Relation rel, SiftF2Store **store, uint64 tid, SiftTblVis *vis,
 									   bool hold_gb, SiftF2Loc *loc, uint64 *manifest_ver, bool *waiting, struct SiftF2PackedTry *packed);
 
-/* The slot of a row a running insert staged and has not written: every attribute null, the address set (the check of a unique index looks at whether the row is there) */
-extern void sift_tbl_f2_staged_stub(TupleTableSlot *slot, uint64 tid);
 /* The cursor of a scan, for ANALYZE: the granules a block of the sample stands for (false when it has none), then the next visible row of them, with the rows they hold that are dead added to *deadrows */
 
 /* ---- visibility (f2_mvcc.c) ---- */
@@ -336,7 +330,6 @@ extern void sift_tbl_f2_relation_nontransactional_truncate(Relation rel);
 extern void sift_tbl_f2_relation_copy_data(Relation rel, const RelFileLocator *newrlocator);
 extern void sift_tbl_f2_relation_copy_for_cluster(Relation OldTable, Relation NewTable, Relation OldIndex, bool use_sort, TransactionId OldestXmin, SIFT_TAM_CLUSTER_SNAPSHOT TransactionId *xid_cutoff,
 												  MultiXactId *multi_cutoff, double *num_tuples, double *tups_vacuumed, double *tups_recently_dead);
-extern uint64 sift_tbl_f2_relation_size(Relation rel, ForkNumber forkNumber);
 extern bool sift_tbl_f2_relation_needs_toast_table(Relation rel);
 extern void sift_tbl_f2_relation_estimate_size(Relation rel, int32 *attr_widths, BlockNumber *pages, double *tuples, double *allvisfrac);
 extern double sift_tbl_f2_index_build_range_scan(Relation table_rel, Relation index_rel, struct IndexInfo *index_info, bool allow_sync, bool anyvisible, bool progress,
@@ -365,13 +358,6 @@ extern bool sift_tbl_f2_index_fetch_tuple(struct IndexFetchTableData *scan, Item
 extern uint64 sift_tbl_f2_fetch_order(struct IndexFetchTableData *scan, const ItemPointerData *tid);
 extern bool sift_tbl_f2_store_locked_row(Relation rel, SiftF2Store *store, SiftF2Loc *loc, TupleTableSlot *slot);
 extern bool sift_tbl_f2_tuple_fetch_row_version(Relation rel, ItemPointer tid, Snapshot snapshot, TupleTableSlot *slot);
-
-/* The callbacks of a row run in the context of the statement, where what a row allocates stays until the statement ends: each runs in a context of its own, gone with the row */
-typedef struct SiftTblRowScope
-{
-	MemoryContext caller;
-	MemoryContext cx;
-} SiftTblRowScope;
 
 extern bool sift_tbl_f2_fetch_row_scoped(Relation rel, ItemPointer tid, Snapshot snapshot, TupleTableSlot *slot);
 extern bool sift_tbl_f2_tuple_tid_valid(TableScanDesc scan, ItemPointer tid);

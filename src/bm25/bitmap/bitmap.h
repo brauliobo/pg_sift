@@ -144,7 +144,6 @@ uint32_t sift_blob_n(const uint8_t *blob);
 /* NULL when every length, count and offset the cursors follow lies inside blob[0, len); else what is wrong */
 const char *sift_blob_check(const uint8_t *blob, size_t len);
 int sift_blob_kind(const uint8_t *blob);
-uint32_t sift_w_for(uint32_t maxoff);
 uint32_t sift_tf_quant(uint32_t tf);
 
 /*
@@ -159,11 +158,6 @@ extern void sift_codec_corrupt(const char *what) __attribute__((noreturn));
  * sift_cur_blob follows the lengths and offsets of blob[0, len), which it validates as it reads them (sift_blob_check is the exhaustive
  * check that sift.verify runs); the blob is followed by SIFT_KERN_PAD zero bytes.
  */
-void sift_cur_grouped(sift_cur *c, const uint8_t *tables, size_t len, uint8_t *buf,
-							 const uint8_t *(*read)(sift_cur *, uint64_t, uint32_t));
-void sift_cur_window(sift_cur *c, uint32_t ng, uint32_t total, uint64_t plen, uint8_t *buf,
-					 uint32_t (*locate)(sift_cur *, uint32_t, uint32_t),
-					 const uint8_t *(*read)(sift_cur *, uint64_t, uint32_t));
 void sift_cur_blob(sift_cur *c, const uint8_t *blob, size_t len, uint8_t *buf);
 void sift_cur_tids(sift_cur *c, const sift_tid *t, uint32_t n, uint8_t *buf);
 void sift_cur_and(sift_cur *c, sift_cur **kid, int k, uint8_t *buf);
@@ -173,8 +167,6 @@ void sift_cur_or(sift_cur *c, sift_cur **kid, int k, uint8_t *buf);
 void sift_cur_or_heap(sift_cur *c, sift_cur **hp);
 void sift_cur_andnot(sift_cur *c, sift_cur **kid, uint8_t *buf);   /* kid[0] AND NOT kid[1] */
 /* the ascending distinct gids of a LIST cursor that has not been used (out holds sift_blob_n entries); the cursor must be rewound afterwards */
-uint32_t sift_cur_gids(sift_cur *c, uint32_t *out);
-void sift_cur_gid_span(const sift_cur *c, uint32_t *lo, uint32_t *hi);
 static inline const sift_grp *sift_seek(sift_cur *c, uint32_t gid) { return c->seek(c, gid); }
 /* the group of exactly gid or NULL; operators do not look past gid, so a miss costs no leapfrogging */
 const sift_grp *sift_seek_eq(sift_cur *c, uint32_t gid);
@@ -184,10 +176,7 @@ const sift_grp *sift_seek_eq(sift_cur *c, uint32_t gid);
  * decoded until sift_seek asks for it (any other cursor is sought, as sift_seek does).
  */
 uint32_t sift_cur_peek_gid(sift_cur *c, uint32_t target);
-/* The 256-bit page mask of the group sift_cur_peek_gid found, read from the blob without decoding its offsets; false for a group that is an array (decode it with sift_seek) */
-int sift_cur_peek_pages(const sift_cur *c, uint64_t pages_out[4]);
 /* the kids of an OR cursor and their number, NULL for any other cursor */
-sift_cur **sift_cur_or_kids(const sift_cur *c, int *k);
 static inline const sift_grp *sift_next(sift_cur *c) { return c->seek(c, c->state ? c->g.gid + 1 : 0); }
 
 /* whole-stream helpers */
@@ -199,7 +188,6 @@ uint64_t sift_grp_count(const sift_grp *g);
 uint64_t sift_grp_count_mask(const sift_grp *g, const uint64_t mask[4]);
 uint32_t sift_grp_tids(const sift_grp *g, const uint64_t *mask, sift_tid *out);  /* mask may be NULL */
 uint64_t sift_grp_and_count(const sift_grp *a, const sift_grp *b);
-uint64_t sift_popcount(const uint8_t *p, size_t n);
 
 /* term frequency: rank inside src's term of each posting of sub (a subset of src), in heap order */
 uint32_t sift_grp_ranks(const sift_grp *src, const sift_grp *sub, uint32_t *rank);
@@ -219,7 +207,6 @@ size_t sift_chunk_bound(uint32_t npages);   /* for SIFT_CT_AUTO / SIFT_CT_BITMAP
 size_t sift_chunk_encode(const uint64_t pagemask[4], const uint64_t *offmasks, int ctype, uint8_t *out);
 const char *sift_chunk_check(const uint8_t *chunk, uint32_t len);   /* NULL, or what is wrong; the readers below take no length: check first */
 uint32_t sift_chunk_count(const uint8_t *chunk);
-uint32_t sift_chunk_width(const uint8_t *chunk);   /* bytes of offsets of a page, the same for every page */
 void sift_chunk_pagemask(const uint8_t *chunk, uint64_t pagemask[4]);
 uint32_t sift_chunk_offsets(const uint8_t *chunk, const uint64_t pagesel[4], uint64_t *offmasks);  /* returns pages written */
 void sift_chunk_grp(const uint8_t *chunk, uint32_t gid, sift_grp *g, uint8_t *buf);              /* zero-copy for bitmaps */

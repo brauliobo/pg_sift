@@ -64,8 +64,4 @@ typedef struct SiftF2BlockWalk
 	MemoryContext open_cx;
 } SiftF2BlockWalk;
 
-extern const char *sift_f2_block_label(SiftF2BlockKind kind);
-extern const char *sift_f2_block_extent_name(SiftF2BlockKind kind);
-extern bool sift_f2_walk_blocks(SiftF2BlockWalk *w);
-
 #endif							/* SIFT_CORE_F2_BLOCK_WALK_H */

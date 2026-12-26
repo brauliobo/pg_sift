@@ -113,9 +113,7 @@ extern void sift_cwbuf_flag_sealed(Relation index, const SiftSegEntry *entry);
 
 /* Reader: the records of a write buffer, deleted ones flagged */
 typedef struct SiftCWbufReader SiftCWbufReader;
-extern SiftCWbufReader *sift_cwbuf_open(Relation index, const SiftSegEntry *entry, const SiftColSchema *schema, MemoryContext mcxt);
 /* Next record (a row split in pieces is joined); row and its strings are valid until the next call; false at the end */
-extern bool sift_cwbuf_next(SiftCWbufReader *r, SiftColRow *row, bool *deleted);
 extern void sift_cwbuf_close(SiftCWbufReader *r);
 
 /*
@@ -124,7 +122,6 @@ extern void sift_cwbuf_close(SiftCWbufReader *r);
  */
 /* How many live records of the write buffer entry come from a transaction at or after x that did not abort (or from one that says nothing of itself)? Reads the headers of the records */
 extern uint64 sift_cwbuf_inserted_since(Relation index, const SiftSegEntry *entry, const SiftColSchema *schema, TransactionId x);
-extern SiftColBatch **sift_cwbuf_batches(Relation index, const SiftSegEntry *entry, const SiftColSchema *schema, MemoryContext mcxt, int *n, SiftXWait *stamp);
 
 /*
  * The live rows of a sealed write buffer as the batches sift_cwbuf_batches makes, one at a time and in memory of maintenance_work_mem and not of the rows: the records are read and sorted once at the open
@@ -140,7 +137,6 @@ extern bool sift_cwbuf_stream_next(SiftCWbufStream *s, SiftColBatch *b);
 /* Starts again at the first superblock */
 extern void sift_cwbuf_stream_rewind(SiftCWbufStream *s);
 /* All the batches at once, in mcxt, for a write that sorts the rows of the whole segment; the stream is rewound */
-extern SiftColBatch **sift_cwbuf_stream_collect(SiftCWbufStream *s, MemoryContext mcxt);
 extern void sift_cwbuf_stream_close(SiftCWbufStream *s);
 
 /*
@@ -153,23 +149,6 @@ typedef struct SiftCWbufToken
 	uint64		serial;
 	uint32		fills;
 } SiftCWbufToken;
-
-/*
- * The same for a scan: kept by the backend, which reads the records appended since the last scan only; not to be changed, alive until mcxt is reset or deleted.
- * dirver is the version of the directory the scan read before this call: while it is the one the kept set was checked at, no VACUUM has flagged a record since and the
- * pages of the buffer are not read to find out. stamp (may be NULL): the xid before which every transaction that inserted a row of the batches committed, now; none when
- * one has not, or its record does not say.
- */
-extern SiftColBatch **sift_cwbuf_batches_shared(Relation index, const SiftSegEntry *entry, const SiftColSchema *schema, uint32 dirver, MemoryContext mcxt, int *n, SiftCWbufToken *tok,
-													TransactionId *stamp);
-
-/*
- * The batches for a scan that asks for the rows with a key in *keys (NULL: all, as sift_cwbuf_batches_shared). The backend keeps one set of the whole buffer (the one above) once the reads
- * that asked for some keys have decoded as many rows as the buffer holds: until then, and while it holds none, the batches are made of the records of the pages whose range of keys meets
- * *keys (a buffer of a format without ranges has every page meet it), not kept, and *partial is set. A partial set has no token and is not to be kept by the scan.
- */
-extern SiftColBatch **sift_cwbuf_batches_keys(Relation index, const SiftSegEntry *entry, const SiftColSchema *schema, uint32 dirver, const SiftCWbufKeys *keys, MemoryContext mcxt, int *n,
-											   SiftCWbufToken *tok, TransactionId *stamp, bool *partial);
 
 /* VACUUM: calls cb for every live record and flags the ones it reports dead; returns the rows removed (maintenance lock held) */
 extern int64 sift_cwbuf_bulkdelete(Relation index, const SiftSegEntry *entry, const SiftColSchema *schema, IndexBulkDeleteCallback cb,
@@ -204,9 +183,6 @@ typedef struct SiftDvMove
 	uint32		unit2;			/* the unit of gen2 that the first unit of the run is */
 } SiftDvMove;
 
-extern void sift_col_dv_rekey(Relation index, const uint64 *old, int nold, const SiftDvMove *moves, int nmoves);
-extern void sift_col_dv_switching(Relation index, const uint64 *old, int nold);
-extern void sift_col_dv_switched(Relation index);
 /* Extents (header and data pages) for release after promotion; records, rows (deleted included) and pages */
 extern SiftExtent *sift_cwbuf_pages(Relation index, const SiftSegEntry *entry, int *n);
 extern void sift_cwbuf_summary(Relation index, const SiftSegEntry *entry, uint64 *nrows, uint64 *npages);

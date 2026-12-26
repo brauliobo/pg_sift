@@ -97,20 +97,4 @@ StaticAssertDecl(sizeof(SiftColMetaPageData) + sizeof(SiftOwnerRoot) + sizeof(Si
 				 sizeof(SiftScopePlanSynopsis) <= SIFT_PAGE_PAYLOAD,
 				 "scope plan synopsis must fit on block 0");
 
-
-extern bool sift_scope_plan_synopsis_build(Relation index, const SiftDerivedLedger *ledger,
-										   SiftScopePlanSynopsis *out);
-extern void sift_scope_plan_synopsis_apply(Page page, const SiftScopePlanSynopsis *syn, bool has_syn);
-extern bool sift_scope_plan_synopsis_decode(const SiftColMetaPageData *meta, const void *tail, Size tail_len,
-											SiftScopePlanSynopsis *out);
-extern SiftColMetaPageData sift_scope_plan_synopsis_read_meta(Relation index, SiftScopePlanSynopsis *syn_out,
-															  bool *has_syn_out);
-extern const SiftScopePlanSynopsisKey *sift_scope_plan_synopsis_find_key(const SiftScopePlanSynopsis *syn,
-																		 int64 scope_key);
-extern bool sift_scope_plan_synopsis_may_have_key(const SiftScopePlanSynopsis *syn, int64 scope_key);
-extern bool sift_scope_plan_synopsis_fill_layout(Relation rel, Relation owner, const struct SiftF2Store *store,
-												 int time_leaf, struct SiftF2ScopeLayout *dims_layout,
-												 bool *has_base_bins, struct SiftScopeBaseBins *base_bins,
-												 uint64 *summary_gen, int *topk, Bitmapset **rings);
-
 #endif							/* SIFT_SCOPE_PLAN_SYNOPSIS_H */

@@ -51,17 +51,6 @@ typedef struct SiftColStats
 extern uint64 sift_col_stats_size(uint16 ncols, bool with_nulls);
 extern const char *sift_col_stats_open(const void *blob, uint64 len, uint16 ncols, uint32 ngranules, SiftColStats *cs);
 
-/* The record and the NULL count of column c (0 when the section has none) */
-extern SiftPartColStat sift_col_stats_get(const SiftColStats *cs, int c);
-extern uint64 sift_col_stats_nulls(const SiftColStats *cs, int c);
-
-/*
- * The statistics of parts joined as they are: the bytes and the NULLs added, the distinct count of the part that has the most (the sketches are not kept, so it is a floor, not an estimate), the
- * encoding of the part that has the most bytes; NULL when the sections are not of one schema.
- */
-extern void *sift_col_stats_merge_with_mstats(const void *const *blobs, const uint64 *lens,
-											  const void *const *mblobs, const uint64 *mlens, int n, uint64 *len);
-
 /* ---- the distinct count: a sketch of 1,024 one byte registers ---- */
 
 #define SIFT_NDV_REGISTERS		1024
@@ -71,9 +60,6 @@ typedef struct SiftNdvSketch
 	uint8		reg[SIFT_NDV_REGISTERS];
 } SiftNdvSketch;
 
-extern void sift_ndv_add_i64(SiftNdvSketch *s, int64 v);
-extern void sift_ndv_add_bytes(SiftNdvSketch *s, const void *p, uint32 len);
-
 /* ---- the writer ---- */
 
 typedef struct SiftColStatsBuilder SiftColStatsBuilder;
@@ -82,10 +68,6 @@ extern SiftColStatsBuilder *sift_col_stats_begin(uint16 ncols);
 
 /* The chunk of column c of one granule: its rows, the NULL ones, the bytes it takes, the encoding it is in, and its SiftF2CodecClass */
 extern void sift_col_stats_granule(SiftColStatsBuilder *b, int c, uint32 nrows, uint32 nnull, uint32 chunk_bytes, uint16 enc, uint8 codec_class);
-
-/* The values of column c: each distinct one counts once; a column held as a dictionary reports its entries (exact: no value is repeated) */
-extern SiftNdvSketch *sift_col_stats_ndv(SiftColStatsBuilder *b, int c);
-extern void sift_col_stats_set_ndv_exact(SiftColStatsBuilder *b, int c, uint32 ndv);
 
 extern void *sift_col_stats_finish(SiftColStatsBuilder *b, uint32 ngranules, uint64 *len);
 
@@ -100,9 +82,5 @@ typedef enum SiftPredShape
 	SIFT_PS_SUBSTRING,
 	SIFT_PS_OTHER
 } SiftPredShape;
-
-/* The share of its rows a predicate of the shape expected to pass, clamped to [0.001, 0.99], and the encoded bytes a row of the column takes (what reading it costs) */
-extern double sift_col_stats_pass_prior(const SiftPartColStat *st, uint64 nrows, uint64 nnull, SiftPredShape shape, int nvals);
-extern double sift_col_stats_bytes_per_row(const SiftPartColStat *st, uint64 nrows);
 
 #endif							/* SIFT_COL_STATS_H */

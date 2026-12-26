@@ -46,7 +46,6 @@ extern void sift_f2_progress_phase(int phase);
 extern void sift_f2_progress_heap(Relation heap);
 
 extern void sift_f2_progress_parts(Relation index, uint64 rows, int parts);
-extern void sift_f2_progress_part_done(Relation index, uint64 rows);
 
 #ifdef SIFT_TESTING
 extern void sift_f2_build_set_derived_parts(int32 partitions, int32 parts_written);

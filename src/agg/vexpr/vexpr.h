@@ -243,8 +243,6 @@ extern bool sift_vexpr_compile(const SiftVexprNode *root, SiftVexprProg *out);
 
 /* The value of the constant node n from the datum d of a scalar of typid: an integer, a date or a float */
 extern void sift_vexpr_const_set(SiftVexprNode *n, Oid typid, Datum d);
-/* The type and scale of the register a value node computes into; false when the machine does not run it or the value may be an infinity no numeric sentinel of its register holds */
-extern bool sift_vexpr_value_type(const SiftVexprNode *n, SiftVecType *type, int *scale);
 
 /* The register file (SIFT_VEXPR_MAX_REGS * 16 KB and the slots), allocated once per scan, in cxt */
 extern SiftVexprCtx *sift_vexpr_ctx_new(MemoryContext cxt);

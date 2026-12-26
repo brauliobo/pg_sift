@@ -37,10 +37,6 @@ extern SiftBlockSort *sift_bsort_begin_raw(MemoryContext parent, uint64 budget, 
 extern void sift_bsort_put_raw(SiftBlockSort *s, uint64 k0, const void *data, uint32 len);
 extern bool sift_bsort_next_raw(SiftBlockSort *s, const uint8 **out, uint32 *out_len);
 
-/* Records ordered by their bytes, as memcmp and then the shorter first: begin_raw with sift_bsort_bytes_cmp, rows put by sift_bsort_put_bytes */
-extern int	sift_bsort_bytes_cmp(const uint8 *a, uint32 alen, uint64 ak0, const uint8 *b, uint32 blen, uint64 bk0, void *arg);
-extern void sift_bsort_put_bytes(SiftBlockSort *s, const void *data, uint32 len);
-
 /*
  * PostgreSQL TupleDesc / SortSupport block sort: stores compact MinimalTuples in the block
  * arena and caches by-value leading key k0 in the 24-byte index entry to avoid tuple deforming.
@@ -49,7 +45,6 @@ extern SiftBlockSort *sift_bsort_begin_tuple(MemoryContext parent, TupleDesc des
 											 const AttrNumber *attnos, const Oid *sortops,
 											 const Oid *collations, const bool *nulls_first,
 											 uint64 budget, int64 bound, bool random_access);
-extern void sift_bsort_set_bound(SiftBlockSort *s, int64 bound);
 extern void sift_bsort_put_slot(SiftBlockSort *s, TupleTableSlot *slot);
 extern bool sift_bsort_get_slot(SiftBlockSort *s, bool forward, TupleTableSlot *slot);
 
@@ -77,7 +72,6 @@ typedef struct SiftBsStats
 	uint64		read;
 } SiftBsStats;
 
-extern const SiftBsStats *sift_bsort_stats(const SiftBlockSort *s);
 extern bool sift_bsort_spilled(const SiftBlockSort *s);
 extern uint64 sift_bsort_nrows(const SiftBlockSort *s);
 extern uint64 sift_bsort_spilled_bytes(const SiftBlockSort *s);

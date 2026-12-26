@@ -59,8 +59,6 @@ extern const SiftColPreStats *sift_col_pre_stats(Relation index, bool scope);
 #ifdef SIFT_TESTING
 /* folds the statistics with the shared ring (*incremental: the segments opened) and without it (*full), and tells whether they are the same bytes */
 extern bool sift_col_leaf_fold_check(Relation index, int *incremental, int *full);
-/* the pre-aggregate counts this backend folded from the segments [0] and took from the shared ring [1] (sift._test_col_pre_folds) */
-extern int64 sift_col_pre_folds[2];
 #endif
 /* What the planner takes of an index with its meta (sift_col_index_meta): the memos of the two functions above for the directory it read */
 typedef struct SiftColLeafMemo
@@ -125,9 +123,6 @@ typedef enum SiftColPresent
 } SiftColPresent;
 
 extern uint32 sift_col_present_attrs(Relation index, SiftColPresent which);
-#ifdef SIFT_TESTING
-extern PGDLLIMPORT bool sift_test_col_no_present;	/* a build writes no presence leaf: the layout of an index made before it */
-#endif
 extern bool sift_col_shred_drop_present(SiftColShredAdapter *a, int attno);
 extern SiftColShredAdapter *sift_col_shred_create(MemoryContext mcxt, Relation index, uint32 present);
 /* The same for a paths specification over the first natts attributes of a tuple descriptor (a sift_table's declared paths) */
@@ -234,7 +229,6 @@ typedef struct SiftColOptions
 extern const SiftColOptions *sift_col_options(Relation index);
 extern const char *sift_col_options_paths(Relation index);	/* "" when none; the shredder parses it */
 extern char *sift_col_shred_strip_image_marks(const char *paths);
-extern const char *sift_col_options_compression(Relation index);	/* "" when none (auto) */
 extern const char *sift_col_options_preagg(Relation index);	/* "" when none (default) */
 extern const char *sift_col_options_buckets(Relation index);	/* "" when none */
 extern const char *sift_col_options_rollup_leaves(Relation index);	/* "" when none (automatic) */
@@ -258,7 +252,6 @@ extern const char *sift_col_options_skip_index(Relation index);	/* "" when none 
 extern const char *sift_col_options_time_slice(Relation index);	/* "" when none (off) */
 extern void sift_col_warn_f2_deprecated_relopts(Relation index, Datum before);
 extern void sift_col_warn_f2_build_relopts(Relation heap, Relation index);
-extern const char *sift_col_options_return_columns(Relation index);	/* "" when none */
 
 extern PGDLLEXPORT Datum sift_col_handler(PG_FUNCTION_ARGS);
 extern PGDLLEXPORT Datum sift_col_f1_index_info(PG_FUNCTION_ARGS);	/* (index regclass): rows, segments, bytes, units, simd level name, ... */

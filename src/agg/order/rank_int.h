@@ -116,7 +116,6 @@ typedef struct PackedRow128
 	uint32		row;
 } PackedRow128;
 
-
 static inline bool
 rank_direct_isnull(const RankKey *k, uint32 row)
 {
@@ -162,13 +161,6 @@ rank_varlena_eq(Datum a, Datum b)
 	return la == VARSIZE_ANY_EXHDR(pb) && memcmp(VARDATA_ANY(pa), VARDATA_ANY(pb), la) == 0;
 }
 
-
 extern void rank_direct_put(RankExec *ex, RankKey *k, uint64 row, Datum d, bool isnull);
-
-extern void rank_free_hash(RankExec *ex, RankKey *k);
-extern void rank_demote_varied(RankExec *ex);
-extern PackedRow128 *rank_sort_pack128(RankExec *ex, int p, const KeyPackMeta *meta);
-extern void rank_prefix_sort(RankExec *ex, int p);
-extern void rank_tie_sort(RankExec *ex, int p, const PackedRow *pk, const PackedRow128 *pk128);
 
 #endif							/* SIFT_AGG_ORDER_RANK_INT_H */

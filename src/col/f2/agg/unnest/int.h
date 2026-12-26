@@ -249,48 +249,8 @@ flag_slot(const UnRun *u, int k)
 extern void sift_f2_unnest_open(UnRun *u, const SiftAggSpec *spec, SiftAggGroup *g, Relation heap, Relation index, ScanKey keys, int nkeys, Snapshot snap, SiftAggScanStats *stats,
 								SiftAggStarRun *star);
 extern void sift_f2_unnest_batch(UnRun *u, const SiftF2ExtBatch *b);
-extern List *sift_f2_unnest_path_bounds(const SiftAggExt *x);
-extern void sift_f2_unnest_path_recheck(UnRun *u, const SiftF2ExtBatch *b);
 extern void sift_f2_unnest_close(UnRun *u);
-/* the granules the pull read since its counts were since, and those its zones ruled out unread; those the cubes answered are their reader's */
-extern void sift_f2_unnest_count_grans(const UnRun *u, const SiftF2PullStats *since);
-extern void sift_f2_unnest_emit_pairs(UnRun *u, const SiftVec *fact, const SiftVec *elems, uint32 m);
-/* cols.c: the columns of the table the statement reads, the scope weights and the outer columns of the tests (UnRun.cols); a numeric column of the table read as its scaled integer,
- * whose NaN cells the pull marks */
-extern UnLeaves sift_f2_unnest_host_leaves(Relation host, bool table);
-extern void sift_f2_unnest_setup_cols(UnRun *u, const UnLeaves *r);
-extern bool sift_f2_unnest_nan_col(const UnCol *c);
-/* rows.c: the rows of the batch in the TID range whose heap row the snapshot sees; then those the batch quals keep (u->bq), on the columns as the statement reads them (u->fv) */
-extern uint16 sift_f2_unnest_vet_rows(UnRun *u, const SiftF2ExtBatch *b);
-/* necessary non-raising restrictions derived from vqual, applied before heap visibility vetting; false when none is left */
-extern void sift_f2_unnest_pre_vet_add(UnRun *u, const UnLeaves *r, const ScanKeyData *key, bool allow_null, int *next_group);
-extern bool sift_f2_unnest_restrict_pre_vet(UnRun *u, const SiftF2ExtBatch *b);
-/* the rows of the batch no inner or semi join on columns of the table matches leave it, so that no heap row of theirs is read: false when none is left */
-extern bool sift_f2_unnest_star_filter(UnRun *u, const SiftF2ExtBatch *b);
-/* pre-probe parent-only LEFT JOIN dimensions on surviving parents so post-expansion pipe probes are avoided */
-extern void sift_f2_unnest_star_parent_left(UnRun *u, const SiftF2ExtBatch *b);
-extern uint16 sift_f2_unnest_restrict_quals(UnRun *u, const SiftF2ExtBatch *b);
-/* the rows the tests failed (UnRun.failed) leave the batch, but those whose cast raises, which the heap decides: false when none is left */
-extern bool sift_f2_unnest_drop_failed(UnRun *u, int n);
-/* the batch quals of the spec (SiftAggSpec.vqual), over the columns of the batch the pull decodes */
-extern void sift_f2_unnest_setup_bq(UnRun *u, const UnLeaves *r);
-/* run.c: the column of the batch that is the column c of the table (its month when month), added to those the pull decodes when it is not one of them */
-extern void sift_f2_unnest_grow_cols(UnRun *u);
-extern int	sift_f2_unnest_col_index(UnRun *u, const UnLeaves *r, const SiftAggCol *c, bool month);
-extern void sift_f2_unnest_emit_heap_row(UnRun *u, const SiftVec *fact, uint64 tid, uint32 row);
-extern void sift_f2_unnest_heap_flush(UnRun *u, const SiftVec *fact);
-/* member.c: the column of the batch that is the member c reads by a path, and its values on the rows the statement keeps */
-extern int	sift_f2_unnest_member_col(UnRun *u, const UnLeaves *r, const SiftAggCol *c);
-/* the members of the rows of the batch the layout holds; a row whose array it cannot hold is the heap's, which the quals of the table decide before its members are cast */
-extern void sift_f2_unnest_member_column(UnRun *u, int i, const SiftF2ExtBatch *b, const SiftBatchSel *bs);
-/* the member of column i (none: not a member) of row r from the heap row the vet holds, once the quals of the table keep it */
-extern void sift_f2_unnest_member_heap_col(UnRun *u, int i, uint32 r);
-extern Expr *sift_f2_unnest_member_raise_expr(UnRun *u, int i);
-/* json.c: the leaf of a key of a document as column i of the batch, with the value of the rows it could not hold read from the payload of their exception, for the rows the statement keeps */
-extern void sift_f2_unnest_json_column(UnRun *u, int i, const SiftF2ExtBatch *b, const SiftBatchSel *bs);
 /* PostgreSQL's error for the value of the key of a document of column i at row r of the batch that its leaf could not hold, when its cast raises (a row the quals of the statement keep) */
-extern void sift_f2_unnest_json_raise_col(UnRun *u, int i, uint32 r);
-extern void sift_f2_unnest_emit_test_heap_row(UnRun *u, uint64 tid, uint32 row);
 typedef enum SiftUnnestQualsState
 {
 	SIFT_UNNEST_QUALS_PARTIAL = 0,	/* some quals not covered or need recheck */
@@ -298,53 +258,7 @@ typedef enum SiftUnnestQualsState
 	SIFT_UNNEST_QUALS_EMPTY			/* proven impossible: no fact row can satisfy the quals and star keys */
 } SiftUnnestQualsState;
 
-/*
- * the quals of the table on columns of an index, and the keys of the dimensions of a star join (star), as predicates of their leaves: the pull reads no granule whose zones they leave out (the
- * batches are filtered by the quals again) (where.c); distinguishes exact coverage, partial/unsupported quals, and proven-empty conjunctions
- */
-extern SiftUnnestQualsState sift_f2_unnest_parse_quals(Relation host, const UnLeaves *r, const List *where, ScanKey star, int nstar, const SiftColPred **preds_out, int *npred_out);
-/* Whether every value of an IN list of the dimension's key is among the keys of the exact push of the dimension (an empty list or push is not) */
-extern bool sift_f2_unnest_in_dim_keys(const SiftColPred *in, const SiftStarDim *dim);
-extern SiftUnnestQualsState sift_f2_unnest_where_preds(UnRun *u, const UnLeaves *r, ScanKey star, int nstar, SiftF2PullSpec *ps);
-/* required element equalities and inner or semi join keys as predicates of the element leaves (where.c) */
-extern void sift_f2_unnest_elem_preds(UnRun *u, const UnLeaves *r, SiftAggStarRun *star, SiftF2PullSpec *ps);
-/* whether q is an IS NOT NULL test of element column ecol (where.c) */
-extern bool sift_f2_unnest_nn_elem(const Node *q, int ecol);
-/* the mask of the six bins around cut that bp passes, ANDed with keep; false when a clause compares to a value off cut (where.c) */
-extern bool sift_f2_unnest_bin_mask(const double cut[2], const SiftTwoBinPred *bp, uint8 keep, uint8 *mask_out);
-
-/* the pull of the run ends, its granules read and pruned counted (run.c) */
-extern void sift_f2_unnest_open_run(UnRun *u, const SiftAggSpec *spec, SiftAggGroup *g, SiftAggRows *rows, Relation heap, Relation index, ScanKey keys, int nkeys, Snapshot snap, SiftAggScanStats *stats,
-									SiftAggStarRun *star);
-extern void sift_f2_unnest_pull_begin(UnRun *u, SiftAggMapPreagg *map, Snapshot snap);
-extern void sift_f2_unnest_pull_end(UnRun *u);
-
-/* dict_map.c: dictionary-level derivation and LEFT JOIN mapping cache for SAGG_E_EACH / SAGG_E_EACH_TEXT */
-extern void sift_f2_unnest_dict_open(UnRun *u);
-extern void sift_f2_unnest_dict_close(UnRun *u);
-/* forgets what the dictionary map made of the dictionaries of a pull that ended */
-extern void sift_f2_unnest_dict_reset(UnRun *u);
-extern void sift_f2_unnest_dict_begin_batch(UnRun *u, const SiftF2ExtBatch *b, SiftVec *ev);
-extern const uint64 *sift_f2_unnest_dict_elem_keep(UnRun *u, const SiftF2ExtBatch *b, const SiftVec *ev);
-extern bool sift_f2_unnest_dict_emit_pairs(UnRun *u, const SiftVec *fact, const SiftVec *elems, uint32 m);
-extern bool sift_f2_unnest_dict_fill_slot(UnRun *u, const SiftF2ExtBatch *b, UnParSlot *sl, uint32 first, uint32 nelems);
-extern bool sift_f2_unnest_dict_drv_active(const UnRun *u, int k);
-extern bool sift_f2_unnest_dict_dim_1key(const UnRun *u, int d);
-extern bool sift_f2_unnest_dict_dim_2key(const UnRun *u, int d, int *attr_slot, int *attr_key_idx, int *elem_key_idx);
-
-/* par.c */
-extern bool sift_f2_unnest_par_ok(const UnRun *u);
-
 /* xtest.c: scope member filter/sink and dict-bitmask SIMD row-test evaluation */
-extern bool sift_f2_unnest_scope_filter(UnRun *u, const SiftF2ExtBatch *b);
 extern void sift_f2_unnest_scope_sink(void *arg, const SiftBatchSel *bs, SiftVec *const *keys, SiftVec *const *args);
-extern void sift_f2_unnest_xtest_open(UnRun *u);
-extern void sift_f2_unnest_xtest_close(UnRun *u);
-extern uint32 sift_f2_unnest_xtest_eval(UnRun *u, const SiftF2ExtBatch *b, const SiftAggStreamIn *in);
-extern void sift_f2_unnest_materialize_dict(UnRun *u, int s, int c, const SiftF2ElemStream *es, uint32 lo, uint32 hi, SiftVec *v);
-extern void sift_f2_unnest_xtest_materialize_rem(UnRun *u, const SiftF2ExtBatch *b, SiftVec ev[][SIFT_AGG_XELEM_COLS], uint32 rem);
-
-/* two_stream.c */
-extern bool sift_f2_unnest_apply_two_cov_mask(UnRun *u, const SiftF2ExtBatch *b, int words);
 
 #endif							/* SIFT_COL_F2_AGG_UNNEST_INT_H */

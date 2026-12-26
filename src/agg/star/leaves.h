@@ -15,13 +15,4 @@
 
 typedef struct SiftAggDimLeaves SiftAggDimLeaves;
 
-/* The reader of the rows of the plan ps from the leaves of an index of its table, in cx; NULL when ps is not a plain scan of a table one of whose indexes holds every column it reads */
-extern SiftAggDimLeaves *sift_agg_dim_leaves(PlanState *ps, MemoryContext cx);
-/* The next row of the plan, as its tuple (valid until the next call); NULL at the end */
-extern TupleTableSlot *sift_agg_dim_leaves_next(SiftAggDimLeaves *l);
-/* The read is over: the next call starts from the first row again */
-extern void sift_agg_dim_leaves_close(SiftAggDimLeaves *l);
-/* The batches of the leaves the reads took so far */
-extern uint64 sift_agg_dim_leaves_reads(const SiftAggDimLeaves *l);
-
 #endif							/* SIFT_AGG_STAR_LEAVES_H */

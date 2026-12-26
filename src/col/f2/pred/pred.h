@@ -18,7 +18,6 @@ typedef enum Verdict
 } Verdict;
 
 /* The order of the floats (a NaN is the greatest and equal to itself) and of the bytes (then the length) */
-extern int	sift_f2_f8_cmp(double a, double b);
 extern int	sift_f2_str_cmp(const char *a, uint32 alen, const char *b, uint32 blen);
 
 /* The constants of an IN or NOT IN predicate with many of them, hashed on the first row that is tested (one probe instead of a walk of the list); lists of fewer than SIFT_PRED_SET_MIN_VALS are walked */
@@ -57,8 +56,6 @@ sift_f2_pred_nleaves(const SiftColDef *defs, const SiftColPred *p)
 
 extern const int64 *sift_f2_pred_i64_set(SiftPredSet *ps, const SiftColPred *p, uint32 *n);
 extern bool sift_f2_in_i64(SiftPredSet *ps, const SiftColPred *p, int64 v);
-extern bool sift_f2_in_f8(SiftPredSet *ps, const SiftColPred *p, double v);
-extern bool sift_f2_in_str(SiftPredSet *ps, const SiftColPred *p, const char *s, uint32 len);
 
 /* The tests take no set (NULL) where the caller keeps none: the list is walked */
 /* One set for each of the n predicates, kept in cx */
@@ -70,16 +67,11 @@ extern SiftPredSet *sift_f2_pred_sets_new(MemoryContext cx, int n);
 
 /* Whether the string satisfies a predicate on a string leaf (the vals of the predicate are the constants) */
 extern bool sift_f2_str_pred(const SiftColPred *p, const char *s, uint32 len);
-extern bool sift_f2_str_pred_in(SiftPredSet *ps, const SiftColPred *p, const char *s, uint32 len);
 
 /* Whether the collation of a string predicate keeps the bytes from deciding it (a nondeterministic collation; a range under a collation that does not order by bytes): the heap decides */
 extern bool sift_f2_collation_undecided(const SiftColPred *p);
 /* Exact locale-aware case-insensitive substring test for a non-ASCII row under collid (nd->bytes is already lowercased ASCII) */
 extern bool sift_f2_icontains_utf8(Oid collid, const SiftLikeNeedle *nd, const char *s, uint32 len);
-
-/* The JSON type (SIFT_COLTAG_*) of the values a leaf of a key of a jsonb document holds as stored, and of the value of one row from its null flag and its tag: 0 where jsonb_typeof of the key is NULL
- * (a missing key, a document with no value there), SIFT_COLTAG_UNSURE where the writer did not keep the type of an overflow value */
-extern uint8 sift_f2_leaf_type(const SiftColDef *d);
 
 /* The leaf of cardinality(x) of an array that keeps its lengths: a plain integer leaf, exact for the predicates on it */
 

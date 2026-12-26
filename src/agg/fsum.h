@@ -233,13 +233,6 @@ fsum_of_double(double sum, int64 count)
 	return a;
 }
 
-/* whether the sum may be past the range of a float8, or of a float4: only then is its value worth computing before it is asked for */
-static inline bool
-fsum_may_overflow(const AggAcc *a, bool float4)
-{
-	return fsum_top(a) >= (float4 ? SIFT_AGG_FSUM_F4_SAFE_TOP : SIFT_AGG_FSUM_F8_SAFE_TOP);
-}
-
 /* the sum as the double nearest to what the three bins hold */
 static inline double
 fsum_value_unchecked(const AggAcc *a)

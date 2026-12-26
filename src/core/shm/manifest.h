@@ -74,11 +74,7 @@ extern void sift_shm_manifest_register_drop(SiftShmInvalidateRelFn on_rel, SiftS
 
 /* sift_table vblock lease API (implemented in core/shm/lease.c). */
 extern int	sift_shm_tid_lease_acquire(const RelFileLocator *locator, uint64 *seq);
-extern void sift_shm_tid_lease_set(int slot, uint64 lo);
-extern void sift_shm_tid_lease_idle(int slot);
-extern bool sift_shm_tid_lease_wake(int slot, uint64 seq);
 extern void sift_shm_tid_lease_release(int slot, uint64 seq);
-extern bool sift_shm_tid_unleased(const RelFileLocator *locator, int delta);
 extern uint64 sift_shm_tid_vm_changes(const RelFileLocator *locator, uint32 stripe, bool record);
 extern bool sift_shm_tid_lease_floor(const RelFileLocator *locator, uint64 next_vblock, uint64 *floor);
 

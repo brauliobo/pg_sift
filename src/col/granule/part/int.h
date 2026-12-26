@@ -13,7 +13,6 @@
 /* The kind of an entry (SiftDictKind) is in the top 4 bits of nchunks, the chunks of a STR dictionary in the low 12: a part written before the kinds has kind 0 */
 #define SIFT_DICT_KIND_SHIFT		12
 #define SIFT_DICT_NCHUNKS_MASK		0x0FFFu
-#define SIFT_DICT_ENTRY_KIND(nc)	((SiftDictKind) ((nc) >> SIFT_DICT_KIND_SHIFT))
 #define SIFT_DICT_PACK_NC(kind, nc)	((uint16) (((uint16) (kind) << SIFT_DICT_KIND_SHIFT) | ((nc) & SIFT_DICT_NCHUNKS_MASK)))
 
 extern uint32 *sift_part_dict_strings(Relation rel, const SiftPart *part);
@@ -28,9 +27,6 @@ typedef struct SiftDictsEntry
 } SiftDictsEntry;
 
 StaticAssertDecl(sizeof(SiftDictsEntry) == 24, "SiftDictsEntry must be 24 bytes");
-
-/* The strings of one dictionary of a part, SIFT_DICTS_CHUNK to a list of the codec, appended to sec (SEC_DICTS); the entry of it */
-extern SiftDictsEntry sift_part_put_str_dict(SiftPartBuf *sec, int c, const SiftDictEnc *d, const SiftCcPolicy *pol);
 
 struct SiftFsst;
 
@@ -63,16 +59,6 @@ extern bool sift_part_granule_fits(const SiftPart *part, const SiftSecDirEntry *
 extern bool sift_part_granule_head_ok(const SiftPart *part, const char *rec, const SiftGranuleDesc *gd);
 
 extern void sift_part_add_section(SiftSecInput *secs, int *n, uint16 tag, uint16 flags, const void *data, uint64 len, bool inl);
-
-static inline uint64
-sift_part_inline_sec_bytes(const SiftSecInput *secs, int nsec)
-{
-	uint64		bytes = 0;
-
-	for (int i = 0; i < nsec; i++)
-		bytes += secs[i].tag == SEC_GRANULES || secs[i].tag == SEC_DICTS ? 0 : secs[i].len;
-	return bytes;
-}
 
 extern void sift_part_add_tstride_section(SiftSecInput *secs, int *nsec, uint32 ng, uint32 *tstride_off,
 										  const SiftPartBuf *tstride);

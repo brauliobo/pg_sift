@@ -21,7 +21,6 @@
 
 #define SIFT_XI_KEEP	1		/* text shows the counter at zero too */
 #define SIFT_XI_SUB		2		/* text puts it in parentheses after the previous item (a part of it) */
-#define SIFT_XI_OPT		4		/* the structured formats leave it out at zero as well */
 
 typedef struct SiftExplainLine
 {

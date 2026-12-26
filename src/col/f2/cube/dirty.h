@@ -19,15 +19,10 @@ typedef struct SiftScopeRowHits
 	uint32		cap;
 } SiftScopeRowHits;
 
-extern int	sift_scope_row_hit_cmp(const void *a, const void *b);
-
-/* The keys whose members differ between two snapshots of the pairs (ascending, palloc'd; the count is returned): the keys to refresh */
-extern uint32 sift_spm_diff_keys(const SiftScopePairMap *a, const SiftScopePairMap *b, int64 **keys);
 /* The same keys with their changed members, one entry for each key ascending */
 extern uint32 sift_spm_diff(const SiftScopePairMap *a, const SiftScopePairMap *b, SiftScopeDirty **dirty);
 
 /* The keys of old whose summary may hold one of the members, or whose pairs in pm now list one, each with the members that may touch it: the dirty set of a refresh */
-extern uint32 sift_scope_dirty_fast(const SiftScopeMeta *old, SiftScopePairMap *pm, const int64 *members, uint32 nm, SiftScopeDirty **out);
 extern uint32 sift_scope_dirty_rows(const SiftScopeMeta *old, SiftScopePairMap *pm, const int64 *members, uint32 nm,
 								   const SiftScopeRowHit *held, uint32 nh, bool whole, SiftScopeDirty **out);
 /* The granules of held (by member) of each of the n dirty keys, ascending and distinct, at out[off[k] .. off[k + 1]); palloc'd */

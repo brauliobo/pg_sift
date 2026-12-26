@@ -36,18 +36,6 @@ typedef struct SiftPfPlan
 #define SIFT_PF_FIRST_GRANULES	4
 #define SIFT_PF_WINDOW_SPANS	(SIFT_PF_WINDOW_GRANULES / 2 + 1)
 
-/*
- * The granules of [g0, g0 + n) that a scan did not rule out (skipped[i] is granule g0 + i) as ascending disjoint spans [spans[i][0], spans[i][1]): how many. n is at most SIFT_PF_WINDOW_GRANULES,
- * so no more than SIFT_PF_WINDOW_SPANS spans.
- */
-extern int	sift_pf_survivor_spans(const bool *skipped, uint32 g0, uint32 n, uint32 spans[][2]);
-
-/*
- * Whether the window of granules ahead is read ahead: the first window of a part always is (it is bounded by SIFT_PF_WINDOW_GRANULES), a later one only while the filter keeps a row in at least half
- * of the granules it opens (sift_afilt_dense), as a scan that most granules leave nothing of reads their predicate chunks alone and would read the payload it skips.
- */
-extern bool sift_pf_window_wanted(uint32 window_index, bool dense);
-
 /* Where granule g's record lies in the section that holds the granules: false for a granule that has none */
 typedef bool (*SiftPfRange) (void *ctx, uint32 g, uint64 *off, uint32 *len);
 

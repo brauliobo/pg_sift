@@ -82,15 +82,6 @@ typedef struct SiftEntCur
 	SiftEnt    *blk;
 } SiftEntCur;
 
-/* maxrows: the entries the set holds in memory before it writes a run, at most SIFT_ESET_ROWS: the owner sizes it so that its sets stay within its memory budget */
-extern void sift_eset_init(SiftEntSet *s, MemoryContext cxt, bool presort, uint32 maxrows);
-
-extern void sift_rs_eset_grow(SiftEntSet *s);
-extern void sift_rs_eset_seal(SiftEntSet *s, const int64 *map);
-
-/* Closes the files and drops what the set holds; it can be filled again */
-extern void sift_eset_free(SiftEntSet *s);
-
 /* The next at most m entries in order; fewer only at the end */
 
 /* The values of a block, then its NULL rows, as one run of entries in order */
@@ -101,10 +92,6 @@ typedef struct SiftEntSrc
 	SiftEntCur	cur;
 	bool		innulls;
 } SiftEntSrc;
-
-extern void sift_esrc_open(SiftEntSrc *r, const SiftEntSet *vals, const SiftEntSet *nulls);
-extern uint32 sift_esrc_read(SiftEntSrc *r, SiftEnt *out, uint32 m);
-extern void sift_esrc_close(SiftEntSrc *r);
 
 /*
  * A block of bytes built in order: all of it in head while it is small, else head (what comes before the part on the file, the header and the directory of an order block), the

@@ -81,9 +81,6 @@ typedef struct SiftAggParInput
 	void	   *cost_arg;
 } SiftAggParInput;
 
-/* SAGG_P_SERIAL with *why the rule that keeps it serial (NULL: no workers asked for) */
-extern SiftAggParStrategy sift_agg_par_choose_strategy(const SiftAggParInput *in, int *nworkers, const char **why);
-
 /* ---- the records ---- */
 
 #define AGGREC_WIDE		0x0001		/* the key is the bytes after the accumulators */
@@ -346,32 +343,10 @@ sift_agg_par_coord(SiftAggParDsmHdr *h)
 	return (SiftParCoord *) ((char *) h + h->coord_off);
 }
 
-/* The deletes the leader's transaction made in relation child that are not written yet: the block holds n_children + 1 offsets (in addresses) of the lists, then the lists */
-static inline uint64 *
-sift_agg_par_staged_starts(const SiftAggParDsmHdr *h)
-{
-	return (uint64 *) ((char *) h + h->staged_dead_off);
-}
-
-static inline const uint64 *
-sift_agg_par_staged_dead(const SiftAggParDsmHdr *h, uint32 child, uint32 *n)
-{
-	const uint64 *start = sift_agg_par_staged_starts(h);
-
-	*n = (uint32) (start[child + 1] - start[child]);
-	return start + h->n_children + 1 + start[child];
-}
-
 static inline SiftMorselQueue *
 sift_agg_par_morsels(SiftAggParDsmHdr *h)
 {
 	return (SiftMorselQueue *) ((char *) h + h->morsel_off);
-}
-
-static inline SiftAggParWorkerStats *
-sift_agg_par_stats(SiftAggParDsmHdr *h, int pid)
-{
-	return (SiftAggParWorkerStats *) ((char *) h + h->stats_off) + pid;
 }
 
 /* One counter a line: the participants that end partitions add to every one of them */

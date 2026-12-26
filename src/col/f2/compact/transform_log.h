@@ -379,12 +379,6 @@ extern void sift_transform_root_cache_invalidate(const RelFileLocator *locator);
 extern void sift_transform_root_cache_repoint(Relation rel, const SiftManifestScopeRef *old_ref,
 											  const SiftManifestScopeRef *new_ref);
 extern void sift_transform_root_pin_release(void *cache_pin);
-#ifdef SIFT_TESTING
-extern uint64 sift_xform_test_root_reads;
-extern uint64 sift_xform_test_root_hits;
-extern uint64 sift_xform_test_root_writes;
-extern uint64 sift_xform_test_full_sorts;
-#endif
 extern bool sift_transform_read_event(Relation rel, const SiftTransformDirEntry *e, bool load_corrs,
 									  SiftTransformEventView *out);
 extern void sift_transform_event_free(SiftTransformEventView *v);

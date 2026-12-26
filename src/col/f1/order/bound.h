@@ -40,8 +40,6 @@ extern bool sift_colk_segment_bound(SiftColSegment *seg, bool last, SiftBound *o
 extern bool sift_colk_batch_bound(const OrderCtx *ctx, const SiftColBatch *b, bool last, SiftBound *out);
 /* Do the live rows of the segment lie from lo (NULL: no start) up to below hi (NULL: no end; at hi for a key of more leaves than a bound holds)? */
 extern bool sift_colk_rows_within(SiftColSegment *seg, const SiftBound *lo, const SiftBound *hi);
-/* Row r of b against the bound: key by key, NULL last, then by address when the bound has one; equal on all it has, the row is at it */
-extern int	sift_colk_bound_cmp(const OrderCtx *ctx, const SiftColBatch *b, uint32 r, const BoundKey *bk);
 /* The order of two bounds (qsort); a bound on fewer leaves holds the lowest key of the others, one without an address is before the ones with it */
 extern int	sift_colk_bound_order(const void *a, const void *b);
 /* The first unit of seg that may hold a row at or above lo */
@@ -50,8 +48,6 @@ extern uint32 sift_colk_first_unit(const OrderCtx *ctx, SiftColSegment *seg, con
 extern void sift_colk_unit_head(const OrderCtx *ctx, SiftColSegment *seg, uint32 u, BoundKey *bk);
 /* The sorted points that cut the rows of nseg segments into slices, in *n, and the bound before slice j of nslices (the point at j / nslices of the rows) */
 extern BoundKey *sift_colk_slice_bounds(const OrderCtx *ctx, SiftColSegment *const *seg, int nseg, uint64 *n);
-/* ... aligned to the values of the first leaf within slack_pct of a slice either side; *depth: 1 when it is, 2 when the value is bigger than that */
-extern const BoundKey *sift_colk_slice_bound(const BoundKey *bk, uint64 n, int j, int nslices, uint32 slack_pct, uint32 *depth);
 /*
  * Is a segment of held bytes, written in the order of the key, done after a unit? It is due at due_at bytes; a cut there that would split a value of the first key leaf (open) waits for
  * the value to end, up to slack_pct of due_at more bytes: a value that fits is in one segment, and a bigger one is cut inside, at the first unit past the slack. So a segment holds at most

@@ -67,9 +67,4 @@ sift_aux_kll_explicit_k(const SiftAuxBudget *b, uint32 spec_k)
 /* Charges bytes that a section took; false when they were more than what was left (rem is then 0) */
 extern bool sift_aux_charge(SiftAuxBudget *b, uint64 bytes);
 
-/* A column's bloom filter is of use when its values are not few and the part has granules to rule out */
-extern bool sift_aux_bloom_ok(const SiftAuxBudget *b, uint64 ndv);
-/* ... and its trigrams when it is text of some length that no dictionary or promotion holds */
-extern bool sift_aux_trigram_ok(const SiftAuxBudget *b, bool is_text, uint64 avg_len, bool promoted_or_dict);
-
 #endif

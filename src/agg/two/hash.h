@@ -33,7 +33,6 @@ extern void sift_two_hash_join_spilled(TwoHash *h, TupleDesc cell_desc, SiftTwoP
 /* the rows the cell equals and the other conditions of the join hold for, one at a time into the spine's slot (NULL after the last) */
 extern void sift_two_hash_probe(TwoHash *h, TupleTableSlot *cell);
 extern TupleTableSlot *sift_two_hash_next(TwoHash *h);
-extern uint32 sift_two_hash_collect(TwoHash *h, int64 **rows, uint32 *n_io, uint32 *cap_io, MemoryContext cx);
 extern TupleTableSlot *sift_two_hash_slot_at(TwoHash *h, int64 row);
 /* the rows no cell matched, one at a time */
 extern TupleTableSlot *sift_two_hash_unmatched(TwoHash *h);

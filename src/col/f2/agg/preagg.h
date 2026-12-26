@@ -54,13 +54,8 @@ struct SiftPreaggCubeDesc;
 struct SiftPreaggCubeStats;
 struct SiftPreaggIndexSpec;
 struct SiftPreaggFamilyMeta;
-extern bool sift_agg_preagg_matches(const SiftAggSpec *spec, Relation heap, Relation base, const struct SiftF2Store *store,
-									const struct SiftPreaggIndexSpec *def, const struct SiftPreaggCubeStats *cube_stats,
-									const struct SiftPreaggFamilyMeta *family_meta, const SiftColPred *preds, int npreds,
-									bool hybrid_range, bool *hybrid_used, int *matched_cube, double *residual_frac);
 struct SiftPlanSnapshot;
 struct SiftScopeRouter;
-extern SiftStoreQuals sift_agg_preagg_scan_preds(Relation base, const ScanKeyData *keys, int nkeys);
 extern const struct SiftPlanSnapshot *sift_agg_preagg_cover(SiftAggPreagg *pa, Relation heap, Relation base, Snapshot snap,
 														   const struct SiftScopeRouter *router,
 														   const SiftColPred *preds, int npreds, const uint64 **skip, int *nskip);
@@ -70,7 +65,6 @@ extern const struct SiftPlanSnapshot *sift_agg_preagg_index_cover(SiftAggPreagg 
 extern void sift_agg_preagg_attach(SiftAggPreagg *pa, Relation heap, Relation base);
 extern bool sift_agg_preagg_try_part(SiftAggPreagg *pa, const SiftPartDesc *part, const struct SiftColSchema *schema, bool visible);
 extern bool sift_agg_preagg_try_granule(void *arg, const SiftF2GranOffer *offer);
-extern bool sift_agg_preagg_count(const SiftAggSpec *spec, SiftAggGroup *group, const SiftF2GranOffer *offer);
 /* The groups the cells of the granules go into from now on: a participant of a parallel run folds into the state of the morsel it takes */
 extern void sift_agg_preagg_set_group(SiftAggPreagg *pa, SiftAggGroup *g);
 extern void sift_agg_preagg_end(SiftAggPreagg *pa);
@@ -92,12 +86,8 @@ struct SiftDerivedListPart;
 extern bool sift_agg_preagg_dim_dicts(const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd, SiftKeyDict *dict, const struct SiftDerivedListPart *derived);
 extern void sift_agg_preagg_rebind_list_dicts(const SiftPreaggCubeDesc *cd, SiftKeyDict *dict,
 											 const struct SiftDerivedListPart *derived);
-extern bool sift_agg_preagg_dist_dict(const SiftF2GranOffer *o, int leaf, SiftPreaggDimKind kind, SiftKeyDict *out);
 extern void sift_agg_preagg_dict_str_vec(SiftVec *v, const SiftKeyDict *dict, int64 code_key, uint32 n);
 struct SiftPreaggReadSpec;
-extern void sift_agg_preagg_apply_pred_bound(const SiftPreaggCubeDesc *cd, const SiftKeyDict *dicts, int d,
-											 const SiftColPred *p, struct SiftPreaggReadSpec *spec);
-extern bool sift_agg_preagg_dist_cells_ok(const SiftPreaggCubeDesc *cd, const SiftPreaggGran *gran, const uint32 *cells, uint32 ncells, int naggs, const int *dist, const bool *dist_str, const uint8 *bin_mask);
 
 /* preagg_elem.c: shared nullflag predicate binding, zone/period-range matching, and map-key injectivity check */
 struct SiftStarDim;
@@ -133,7 +123,6 @@ typedef struct SiftPreaggPredBind
 extern void sift_agg_preagg_bind_nullflag_preds(const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd, const SiftColPred *preds, int npred,
 												int nf_dim, SiftPreaggPredBind *pb, int *nf_covered);
 extern SiftVecType sift_agg_preagg_star_vec_type(const struct SiftStarDim *dim, int pay);
-extern void sift_agg_preagg_range_set_period(const struct SiftStarDim *dim, uint32 row, const int *rpay, int nkeys, SiftVec *rvec, uint64 **rvalid);
 extern bool sift_agg_preagg_map_injective(const SiftAggSpec *spec, struct SiftUnEmit *em, struct SiftAggElemEval *eev,
 										  const struct SiftAggPipe *pipe, const SiftGranuleDict *dict, MemoryContext pcx,
 										  uint64 *keep);

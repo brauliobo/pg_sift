@@ -48,7 +48,6 @@ typedef struct SiftAlpRd
 #define SIFT_FSST_CHECKPOINT_ROWS 256
 #define SIFT_FSST_CHECKPOINT_MAGIC UINT32_C(0x46534350)
 
-
 static inline const SiftVariantExcEntry *
 sift_exc_entries(const SiftExcHeader *h)
 {
@@ -110,14 +109,10 @@ extern uint16 sift_chunk_nonnull_rows(const SiftChunkRef *ref, const char *p, ui
 /* The mask of the exception rows of a chunk: the stored one, or one made from its entries (a palloc'd 1024 bytes) */
 extern const uint64 *sift_chunk_exc_mask(const SiftChunk *c);
 
-/* The cascade of an integer-class body that sift_cc_decode_sel reads (NULL for a body that is not one): closed with sift_cc_close */
-extern SiftCc *sift_chunk_cc_open(const SiftChunk *c);
-
 /* The values of the body of an integer-class chunk, nonnull indexes [k0, k1) */
 extern void sift_chunk_ints(const SiftChunk *c, int k0, int k1, int64 *out);
 extern void sift_chunk_f8(const SiftChunk *c, int k0, int k1, double *out);
 /* The values at the nonnull indexes idx[0..m) (ascending), decoded together */
-extern void sift_chunk_ints_sel(const SiftChunk *c, const uint32 *idx, int m, int64 *out);
 extern void sift_chunk_f8_sel(const SiftChunk *c, const uint32 *idx, int m, double *out);
 /* The bytes of the patches an ALP chunk of n patched values holds after its blob (the positions padded to 8, then the bits) */
 
@@ -130,7 +125,6 @@ extern void sift_alp_rd_f8(const SiftAlpRd *rd, int k0, int k1, double *out);
 extern void sift_alp_rd_f8_sel(const SiftAlpRd *rd, const uint32 *idx, int m, double *out);
 
 /* The strings of a string-class chunk: the nonnull indexes [k0, k1) as pointers into the chunk and lengths */
-extern void sift_fsst_chunk_select(const SiftChunk *c, const uint32 *idx, int n, const char **out, uint32 *len, void **own);
 extern void sift_fsst_chunk_range(const SiftChunk *c, int k0, int k1, const char **out, uint32 *len, void **own);
 extern void sift_chunk_strs(const SiftChunk *c, int k0, int k1, const char **p, uint32 *len);
 
@@ -138,35 +132,11 @@ extern void sift_chunk_strs(const SiftChunk *c, int k0, int k1, const char **p, 
 extern void sift_chunk_strs_own(const SiftChunk *c, int k0, int k1, const char **p, uint32 *len, SiftStrOwn *own);
 extern void sift_str_own_free(SiftStrOwn *own);
 
-/* The one string of nonnull index k, decoded without the others */
-extern void sift_chunk_fixed16_sel(const SiftChunk *c, const uint32 *idx, int n, const char **p, uint32 *len);
-extern void sift_chunk_str_one(const SiftChunk *c, int k, const char **p, uint32 *len);
-
-/* The strings of a STR_INLINE chunk as they lie in it: nnonnull + 1 offsets from 0 that do not go down, and the bytes they end within; a chunk that is not so raises */
-extern void sift_chunk_open_str_inline(const SiftChunk *c, const uint32 **offs, const char **bytes);
-
-/* The views of a STR_VIEW chunk and the heap after them; a chunk whose views do not fit it or point outside the heap raises */
-extern void sift_chunk_open_str_view(const SiftChunk *c, const char **views, const char **heap);
-
-/* The offsets and bytes of every string of a STR_BLOCK chunk, palloc'd */
-extern void sift_chunk_block_strs_own(const SiftChunk *c, uint32 **offs, char **bytes);
-
 /* The dictionary of a DICT_CODE chunk: its strings, and where its codes are (a cascade at *codes, *codes_len bytes) */
 extern void sift_chunk_dict(const SiftChunk *c, SiftGranuleDict *d, const char **codes, uint32 *codes_len);
-/* Opens the chunk of column col and its dictionary when it is dictionary coded (the codes in codes/codes_len); false, the chunk closed, for another encoding */
-extern bool sift_chunk_open_dict_codes(const SiftGranuleView *v, int col, SiftChunk *c, SiftGranuleDict *d, const char **codes, uint32 *codes_len);
-/* The rows of a key of a chunk of nrows rows: indexes ascending inside the chunk, as the slices of vec.c bisect them, naming the npresent rows of the header */
-extern void sift_key_present_check(const SiftKeyPresentHdr *h, int nrows);
-
-/* A codec blob behind a length: [u32 length, u32 0, blob, padding to 8 bytes]; the length of the whole in the return value */
-extern uint32 sift_cc_blob_put(StringInfo s, const StringInfoData *blob);
-extern SiftCc *sift_cc_blob_open(const char *p, uint32 avail, uint32 nvals, uint32 *whole);
 
 /* The values of a cascade held in the body at p (nvals of them), indexes [k0, k1) */
 extern void sift_cc_blob_ints(const char *p, uint32 avail, uint32 nvals, int k0, int k1, int64 *out);
-/* Direct uint32 decode of nvals non-negative codes (< max_val) from a cascade blob into out (SIFT_CC_CAP32(nvals) slots) */
-extern void sift_cc_blob_u32(const char *p, uint32 avail, uint32 nvals, uint32 max_val, uint32 *out);
-
 
 #define SIFT_TID_OFFS_GUESSED	UINT8_C(1)	/* the offsets are the miss of the row after the one before on the same page */
 
@@ -196,35 +166,11 @@ typedef struct SiftChunkOpts
 } SiftChunkOpts;
 
 /* Framed chunks (enc_frame.c) */
-typedef void (*SiftFramePut) (StringInfo frame, int first, int cnt, void *arg);
-extern void sift_frames_put(StringInfo s, int nn, SiftFramePut put, void *arg);
-extern void sift_frame_f8_put(StringInfo s, const double *vals, int cnt, int alg);
 extern bool sift_chunk_framed(const SiftChunk *c);
-typedef int (*SiftFrameCcFn) (const SiftCc *cc, uint32 cnt, const uint64 *live, uint32 live_nn, uint64 *fdense, void *arg);
-extern bool sift_frames_int_filter(const SiftChunk *c, const uint64 *live, uint64 *dense, SiftFrameCcFn fn, void *arg);
-
-/* The offsets and bytes of the strings of frame f, palloc'd; returns how many strings it holds */
-extern int	sift_frame_strs(const SiftChunk *c, uint32 f, uint32 **off, char **bytes);
-
-/* The strings [k0, k1) of a framed block chunk, from the frames they lie in only; the buffer they point into is given in *bytes_out (palloc'd) */
-extern void sift_frames_strs(const SiftChunk *c, int k0, int k1, const char **p, uint32 *len, void **bytes_out);
-
-/* The offsets and bytes of every string of a framed block chunk, palloc'd (as sift_chunk_block_strs_own gives those of an unframed one) */
-extern void sift_frames_strs_sel(const SiftChunk *c, const uint32 *idx, int n, const char **p, uint32 *len);
-extern void sift_frames_block_strs(const SiftChunk *c, uint32 **offs, char **bytes);
-
-/* The doubles [k0, k1) of a framed split-bits chunk, from the frames they lie in only */
-extern void sift_frames_f8(const SiftChunk *c, int k0, int k1, double *out);
-extern void sift_frames_f8_sel(const SiftChunk *c, const uint32 *idx, int m, double *out);
-extern void sift_frames_ints(const SiftChunk *c, int k0, int k1, int64 *out);
-extern void sift_frames_ints_sel(const SiftChunk *c, const uint32 *idx, int m, int64 *out);
 
 extern int	sift_put_cc_ints(StringInfo s, const int64 *vals, int n, const SiftChunkOpts *opt);
 /* The NaNs of vals whose bits their keys do not give back, and the blob of the keys of an ALP chunk followed by them (col/granule/enc_alp.c) */
-extern uint32 sift_alp_npatch(const double *vals, const int64 *keys, int nn);
 extern void sift_alp_put(StringInfo s, const StringInfoData *blob, const double *vals, const int64 *keys, int nn, uint32 npatch);
-extern uint64 sift_f8_est_alp(const double *samp, uint32 sn, uint32 nn, bool is_f4);
-extern void sift_chunk_put_str(StringInfo s, const SiftColIn *col, int n, int nn, SiftChunkRef *ref, const SiftChunkOpts *opt);
 extern void sift_chunk_put(StringInfo body, const SiftColIn *col, int n, SiftChunkRef *ref, const SiftChunkOpts *opt);
 
 /* Bytes of a chunk kept out of the StringInfo it is encoded in, for a chunk too wide for one: each goes into the part at offset at of that StringInfo (p NULL: zeros) */
@@ -243,24 +189,13 @@ typedef struct SiftChunkSplices
 	uint64		bytes;
 } SiftChunkSplices;
 
-
-/* The chunk without its wrap; with sp, the payloads of its tags and the strings of a wide string chunk are left to sp instead of laid in out */
-extern void sift_chunk_put_unwrapped(StringInfo out, SiftChunkSplices *sp, const SiftColIn *col, int n, SiftChunkRef *ref, const SiftChunkOpts *opt);
-/* p laid in s, or left to sp at the end of s; then s, with what sp holds, padded to 8 bytes */
-extern void sift_chunk_bytes(StringInfo s, SiftChunkSplices *sp, const char *p, uint32 len);
-extern void sift_chunk_pad8(StringInfo s, SiftChunkSplices *sp);
-/* The chunk appended to body with its payloads and wide strings copied straight from the values, never wrapped: the bytes sift_chunk_put lays unwrapped, of any size up to 4 GiB */
-extern void sift_chunk_put_spliced(SiftPartBuf *body, const SiftColIn *col, int n, SiftChunkRef *ref, const SiftChunkOpts *opt);
-extern void sift_chunk_put_inline(StringInfo s, SiftChunkSplices *sp, const SiftColIn *col, int n, SiftChunkRef *ref);
 /* The bytes of the strings and of the payloads of the tags of the n values of a column */
 extern uint64 sift_chunk_payload(const SiftColIn *col, int n);
 /* The strings with a value alone are too wide for a StringInfo: such a chunk is held inline */
-extern void sift_chunk_put_int(StringInfo s, const SiftColIn *col, int n, int nn, SiftChunkRef *ref, const SiftChunkOpts *opt);
 extern void sift_chunk_put_tids(StringInfo s, const uint64 *tid, int n, SiftChunkRef *ref, const SiftChunkOpts *opt);
 
 /* Text held as a type (granule/promo.c): whether the rows of an astext column are mostly one, the body of a granule's chunk of it (false: the granule is mostly not, keep the text), the zone of a granule, the text of ranks [k0, k1) of such a chunk */
 extern bool sift_promo_infer(const SiftColIn *col, int n, const SiftDictEnc *dict, SiftColPromo *out);
-extern bool sift_chunk_put_promo(StringInfo s, const SiftColIn *col, int n, int nn, SiftChunkRef *ref, const SiftChunkOpts *opt);
 extern void sift_promo_zone(const SiftColPromo *pm, const SiftColIn *col, int n, SiftZone *z);
 extern void sift_promo_strs(const SiftChunk *c, int k0, int k1, const char **p, uint32 *len);
 
@@ -275,8 +210,6 @@ typedef struct SiftPromoPrefix
 } SiftPromoPrefix;
 
 extern bool sift_prefix_derive(const SiftColIn *col, int n, SiftPromoPrefix *cx);
-extern bool sift_prefix_typed(const SiftPromoPrefix *cx, const char *s, uint32 len, uint8 tag, int64 *v);
-extern uint32 sift_prefix_format(const SiftPromoPrefix *cx, int64 v, char *out);
 extern void sift_prefix_put_head(StringInfo s, const SiftPromoPrefix *cx);
 extern Size sift_prefix_get_head(const char *b, const char *end, SiftPromoPrefix *cx);
 extern bool sift_promo_prefix_infer(const SiftColIn *col, int n, const SiftDictEnc *dict, SiftColPromo *out);
@@ -291,7 +224,6 @@ extern uint32 sift_part_dict_max(uint64 nn);
 #define SIFT_DICT_PART_MAX (1 << 20)
 
 extern SiftDictEnc *sift_dict_enc_build(const SiftColIn *col, int n);
-extern SiftDictEnc *sift_dict_enc_adopt(const SiftColIn *col, int n, const SiftPartDict *ad);
 /* the code of a string in the dictionary, PG_UINT32_MAX when it is not there; sift_dict_code raises instead */
 extern uint32 sift_dict_find(const SiftDictEnc *d, const char *s, uint32 len);
 extern uint32 sift_dict_code(const SiftDictEnc *d, const char *s, uint32 len);

@@ -29,7 +29,6 @@ typedef enum SiftGpuMode
 	SIFT_GPU_ON
 } SiftGpuMode;
 
-
 /* The state of an aggregate a device result is folded into the groups as (the layout of AggAcc in agg/group/group.c, without its pad) */
 typedef struct SiftAggAccIn
 {
@@ -171,12 +170,6 @@ typedef struct SiftGpuRun
 	const uint64 **retry;		/* by plan granule, allocated only after a partial result */
 } SiftGpuRun;
 
-/*
- * The groups of the parts the device reads, in a context of gcx (desc is the tuple the groups leave as); NULL when the device is not used, with *run saying why. *run is always made, in gcx.
- * sift.gpu = off: NULL and nothing loaded, started or opened.
- */
-extern SiftAggGroup *sift_gpu_agg(const SiftGpuQuery *q, MemoryContext gcx, TupleDesc desc, SiftGpuRun **run);
-
 /* One row a top-N asks for: the key of the sort expression, and where the row is */
 typedef struct SiftGpuCand
 {
@@ -187,16 +180,5 @@ typedef struct SiftGpuCand
 	uint32		granule;		/* in the part */
 	uint32		row;			/* in the granule */
 } SiftGpuCand;
-
-/*
- * The k best rows of the parts the device reads, for ORDER BY q->sort LIMIT k that no zone can prune (prunable: the order of the index can, and the CPU tournament wins). False when the device is
- * not used. The caller reads the rest of the columns of the rows it outputs.
- */
-extern bool sift_gpu_agg_topn(const SiftGpuQuery *q, uint32 k, bool desc, bool nulls_first, bool prunable, MemoryContext cx, SiftGpuRun **run, SiftGpuCand **cand, uint32 *ncand);
-
-/* The lines of EXPLAIN; nothing with sift.gpu = off */
-extern void sift_gpu_agg_explain(const SiftGpuRun *run, ExplainState *es);
-/* Lets go of the parts pinned for the scan */
-extern void sift_gpu_agg_end(SiftGpuRun *run);
 
 #endif							/* SIFT_AGG_GPU_SCAN_H */

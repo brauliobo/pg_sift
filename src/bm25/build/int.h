@@ -197,20 +197,6 @@ typedef struct SiftBuildShared
 	/* the parallel table scan descriptor follows */
 } SiftBuildShared;
 
-typedef struct SiftBuildRun
-{
-	SiftSpoolRef storage;
-	int			id;
-	int			nfields;
-	uint64		ndocs;
-	uint64		sum_dl;
-	uint64		trailer;
-	uint64		maxdf;
-	uint64		maxblob;
-	uint64		dict;
-	uint64		sum_fdl[SIFT_MAX_FIELDS];
-} SiftBuildRun;
-
 typedef struct SiftBuildPart
 {
 	int			nruns;
@@ -249,37 +235,13 @@ sift_test_merge_participant(void)
 /* build_ranges.c */
 extern SiftSpoolArena *sift_build_spool_arena(SiftBuildShared *shared);
 extern void sift_ranges_worker(SiftBuildShared *shared, Relation heap, Relation index, dsm_segment *seg);
-extern void sift_ranges_check_unique(SiftBuildShared *shared, Relation heap, Relation index, int sources);
-extern void sift_build_unique_partition(SiftBuildShared *shared, Relation heap, Relation index, int partition);
 extern void sift_ranges_publish(SiftBuildShared *shared, int ncuts, int writers, bool stream);
 extern void sift_ranges_stitch(SiftBuildShared *shared, Relation index, SiftSegmentWriter *sw, SiftSegEntry *entry);
 extern bool sift_ranges_write(BuildState *bs, SiftRun **runs, int nruns, bool spool, uint64 gen, SiftSegEntry *entry);
 extern void sift_ranges_close(SiftBuildShared *shared);
 
-
-extern void progress_phase(BuildState *bs, int phase);
-extern void progress_docs(BuildState *bs, bool all);
-extern void progress_segment(void *arg, uint64 docs);
 extern void spill(BuildState *bs);
-extern void end_segment(BuildState *bs);
 extern void check_order(BuildState *bs, ItemPointer tid);
-extern void flush_page(BuildState *bs);
-extern SiftRun *sift_build_document_run(BuildState *bs, PageDoc *doc, const BuildText *source,
-									   const Datum *values, const bool *isnull);
-extern uint32 sift_build_text(BuildState *bs, const BuildText *source, const Datum *values,
-							 const bool *isnull, SiftTermEmit emit, void *arg);
-extern struct varlena *sift_build_datum(Datum value);
-extern void sift_build_varlena(BuildText *out, struct varlena *datum);
-extern void sift_build_text_write(BuildText *out, const void *src, int len);
-extern Size sift_build_key_space(Relation index);
-extern void sift_build_key_text(BuildState *bs, BuildText *out, const Datum *values, const bool *isnull);
-extern Size sift_build_document_space(void);
-extern Size build_scan_left(BuildState *bs);
-extern bool build_key_room(BuildState *bs, Size needed);
-extern void build_add_run(BuildState *bs, SiftRun *run);
-extern void build_analyzer_reset(BuildState *bs);
-extern void analyze_doc(BuildState *bs, PageDoc *doc, const char *text);
-extern void build_stream_doc(BuildState *bs, PageDoc *doc, const BuildText *source, const Datum *values, const bool *isnull);
 
 #define BUILD_SMALL_SCAN	((Size) 1 << 20)
 
@@ -299,7 +261,6 @@ build_group_docs(const BuildState *bs)
 	return scan <= BUILD_SMALL_SCAN ? scan / 64 : PG_UINT64_MAX;
 }
 extern uint16 sift_build_attr_layout(Relation index, Oid *types);
-extern void sift_build_attr_capture(const BuildState *bs, PageDoc *doc, const Datum *values, const bool *isnull);
 
 typedef struct SegLimits
 {
@@ -308,17 +269,5 @@ typedef struct SegLimits
 	uint64		blob;
 	uint64		dict;
 } SegLimits;
-
-typedef struct SiftBuildRunMetric
-{
-	uint64		ndocs;
-	uint64		maxdf;
-	uint64		maxblob;
-	uint64		dict;
-	int32		level;
-	int32		_pad;
-} SiftBuildRunMetric;
-
-extern int	sift_rs_runs_group_ends(const SiftBuildRunMetric *runs, int nruns, const SegLimits *lim, int *ends);
 
 #endif

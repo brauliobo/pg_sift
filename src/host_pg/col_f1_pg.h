@@ -81,24 +81,6 @@
 		return _cf_st; \
 	} while (0)
 
-#define CF_TRY_VOID(...) \
-	do { \
-		SiftStatus _cf_st; \
-		SIFT_HOST_TRY(NULL, _cf_st) { __VA_ARGS__; } \
-		SIFT_HOST_CATCH(); \
-		(void) _cf_st; \
-	} while (0)
-
-#define CF_TRY_VAL(ty, init, ...) \
-	do { \
-		ty volatile _cf_v = init; \
-		SiftStatus _cf_st; \
-		SIFT_HOST_TRY(NULL, _cf_st) { _cf_v = (__VA_ARGS__); } \
-		SIFT_HOST_CATCH(); \
-		(void) _cf_st; \
-		return _cf_v; \
-	} while (0)
-
 typedef struct CpgCall
 {
 	void	   *p[6];

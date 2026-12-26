@@ -21,15 +21,6 @@ extern SiftAggTopKRun *sift_agg_topk_run_new(MemoryContext cx, const SiftAggSpec
  * as tuples.
  */
 extern void sift_agg_topk_run_groups(SiftAggTopKRun *r, SiftAggGroup *g, ExprState *qual, ExprContext *ec, TupleTableSlot *slot);
-/* The same without finishing the heap, so that the groups of one more state can be offered; sift_agg_topk_run_finish then orders it */
-extern void sift_agg_topk_run_offer_groups(SiftAggTopKRun *r, SiftAggGroup *g, ExprState *qual, ExprContext *ec, TupleTableSlot *slot);
-/* A row of a stream the caller builds (agg/topn/rows.h): offered by its sort values, then copied in when wants says so */
-extern bool sift_agg_topk_run_wants(SiftAggTopKRun *r, SiftTopKValue value, void *ctx);
-extern bool sift_agg_topk_run_wants_compare(SiftAggTopKRun *r, SiftTopKCompare compare, void *ctx);
-extern void sift_agg_topk_run_put(SiftAggTopKRun *r, const Datum *values, const bool *isnull);
-/* The value of sort column item in the worst row held, when the heap is full */
-extern bool sift_agg_topk_run_worst(const SiftAggTopKRun *r, int item, Datum *value, bool *isnull);
-extern void sift_agg_topk_run_finish(SiftAggTopKRun *r);
 /* The sort a heap past work_mem moved to ends with its files; the rest goes with the memory context */
 extern void sift_agg_topk_run_end(SiftAggTopKRun *r);
 /* The candidates offered that are not among the best K: refused, or pushed out by a better one */

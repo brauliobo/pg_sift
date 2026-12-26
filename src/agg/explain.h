@@ -35,20 +35,8 @@ extern void sift_agg_explain_join_names(List *children, SiftAggJoinMode mode, Ex
 /* an expression of a statement being planned as the statement names its relations: the columns of every relation of its range table (prefix: qualified by their relation) */
 extern char *sift_agg_deparse_planning(PlannerInfo *root, Node *e, bool prefix);
 
-/* Partitions: the partitions the scan reads and those pruned, and whether it gives the groups of each when its rows end (SiftAggSpec.part_finish) */
-extern void sift_agg_explain_parts(const SiftAggSpec *spec, ExplainState *es);
-
-/* Pre-aggregate: the derived preaggregate index that answered or was planned for the statement */
-extern void sift_agg_explain_preagg(const SiftAggSpec *spec, const SiftAggScanStats *stats, ExplainState *es);
-
 /* Top-N: the sort keys and the limit of the groups (the spec of the aggregate scan, when it gives the best groups in order) */
 extern void sift_agg_explain_topn_groups(const SiftAggSpec *spec, ExplainState *es);
-
-/*
- * Unnest, Map Keys and Unnest Value: the lateral columnar unnest of the scan, the members of documents it reads by a path (SiftAggSpec.jmembers) as
- * `attname['key'] type, ..`, and the array whose values it reads (desc: the attributes of the host)
- */
-extern void sift_agg_explain_doc_reads(const SiftAggSpec *spec, TupleDesc desc, ExplainState *es);
 
 /*
  * The counters of a run of the Format 2.0 engine for EXPLAIN (ANALYZE): every worker counts in a struct of its own, with no atomic in a loop, and the leader merges

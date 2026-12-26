@@ -148,7 +148,6 @@ struct SiftEntityMonthAcc
 	bool		last_valid;
 };
 
-
 static inline void
 sift_em_test_note_slot_cache_hit(void)
 {
@@ -157,22 +156,8 @@ sift_em_test_note_slot_cache_hit(void)
 #endif
 }
 
-
 extern char *sift_em_get(SiftEntityMonthAcc *a, EmKey k, bool part_ok);
-extern void sift_em_rehash(SiftEntityMonthAcc *a, uint32 cap);
-extern void sift_em_merge_slot(SiftEntityMonthAcc *a, char *dst_slot, char *src_slot);
-extern double sift_em_hll_estimate(const uint8 hll[EM_HLL_M]);
-extern bool sift_em_part_local_sparse(const SiftEntityMonthAcc *a);
-extern bool sift_em_collapse_parts(SiftEntityMonthAcc *a);
-extern void sift_em_add_row_key(SiftEntityMonthAcc *a, const EmKey *k, const SiftScopeRows *r, uint32 row, const SiftScopeDictMap *map);
-extern void sift_em_slot_add_row(SiftEntityMonthAcc *a, char *slot, const SiftScopeRows *r, uint32 row, const SiftScopeDictMap *map);
 extern void sift_em_spill(SiftEntityMonthAcc *a);
-extern bool sift_em_aborted(SiftEntityMonthAcc *a);
-extern bool sift_em_part_open(SiftEntityMonthAcc *a);
-extern void sift_em_close_parts(SiftEntityMonthAcc *a, void (*close_file) (BufFile *volatile *));
-extern void sift_em_drain_parts(SiftEntityMonthAcc *a);
-extern void sift_em_flush_frame(BufFile *f, StringInfo frame);
-extern void sift_em_frame_next(BufFile *f, EmFrameIn *in);
 
 /* Streaming output builder for SEC_SCOPE_ENTITY_MONTH: cubes, pooled fences/entries, footer */
 typedef struct EmOut
@@ -191,32 +176,6 @@ typedef struct EmOut
 } EmOut;
 
 extern uint32 sift_em_split(const SiftScopeMergeJob *job, int64 *cuts, uint32 np);
-extern void sift_em_merge_range(const SiftScopeSection *secs, uint32 nsecs, const int64 *lo, const int64 *hi, SiftScopeWrite *out);
-extern void sift_em_merge_range_budget(const SiftScopeSection *secs, uint32 nsecs, const int64 *lo, const int64 *hi,
-									   SiftScopeWrite *out, uint64 pool_limit, SiftScopePoolBudget *budget);
 extern void sift_em_stitch(EmOut *eo, const SiftScopeSection *sec);
-
-extern void sift_em_out_init(EmOut *eo, SiftScopeWrite *out);
-extern void sift_em_out_init_budget(EmOut *eo, SiftScopeWrite *out, uint64 pool_limit, SiftScopePoolBudget *budget);
-extern void sift_em_out_free(EmOut *eo);
-extern void sift_em_out_push(EmOut *eo, const EmKey *k, uint64 cube_off, uint32 cube_len, uint8 day_mask_len);
-extern void sift_em_out_emit_cube(EmOut *eo, const EmKey *k, const SiftScopeCubeAcc *cube, const SiftEmDayMasks *dm);
-extern void sift_em_out_finish(EmOut *eo);
-extern bool sift_em_open_sec_hdr(const SiftScopeSection *sec, SiftScopeEntityMonthHeader *hdr);
-extern uint32 sift_em_find_entity(const SiftScopeSection *sec, const SiftScopeEntityMonthHeader *hdr, int64 entity_id);
-extern uint8 sift_em_dm_encode(const SiftEmDayMasks *dm, uint32 nmeas, StringInfo out);
-extern bool sift_em_dm_decode(const char *bytes, uint32 len, bool wide, SiftEmDayMasks *out);
-extern bool sift_em_dm_wire_len(const SiftScopeSection *sec, uint64 off, uint8 entry_dmlen, uint32 *len_out);
-extern void sift_em_dm_merge(SiftEmDayMasks *dst, const SiftEmDayMasks *src);
-extern void sift_em_dm_add_row(EmSlotHdr *h, uint32 *dm, const SiftScopeShape *sh, const bool *valid, int64 ts);
-extern void sift_em_dm_add_cube(EmSlotHdr *h, uint32 *dm, const SiftScopeShape *sh, const SiftScopeCubeAcc *src);
-extern void sift_em_dm_merge_slot(EmSlotHdr *dh, uint32 *ddm, const EmSlotHdr *sh, const uint32 *sdm, uint32 nmeas);
-extern void sift_em_dm_from_slot(const EmSlotHdr *h, const uint32 *dm, uint32 nmeas, SiftEmDayMasks *out);
-
-
-extern void sift_em_read_cube_presence(const SiftScopeMeta *m, const SiftScopeEntityMonthHeader *hdr,
-									   const SiftScopeEntityMonthEntry *e, SiftMeasMask meas_mask,
-									   bool require_rows, bool *any_io, SiftMeasMask *present_io, SiftMeasMask *skip_io);
-extern bool sift_em_presence_done(SiftMeasMask present, SiftMeasMask meas_mask, const SiftMeasMask *grp_masks, int ngrps);
 
 #endif							/* SIFT_COL_SCOPE_ENT_MONTH_INT_H */

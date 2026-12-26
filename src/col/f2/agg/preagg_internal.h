@@ -109,24 +109,7 @@ typedef struct PartBind
 
 extern SiftGranuleView sift_agg_correction_view(const SiftF2GranOffer *o, const bool *want);
 extern bool sift_agg_preagg_row_dim(const SiftColDef *d);
-extern bool sift_agg_preagg_path_count(const SiftAggCol *arg, const SiftColDef *d);
 extern bool sift_agg_preagg_compile_qual(const Node *clause, SiftPreaggQual *q, int *nleaves);
-extern bool sift_agg_preagg_time_bound_qual(const Node *clause, SiftPreaggQual *q, int *nleaves);
-extern int sift_agg_preagg_bind_preds(const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd, PartBind *pb);
-extern bool sift_agg_preagg_preds_answerable(const PartBind *pb, const SiftF2GranOffer *o);
-extern bool sift_agg_preagg_quals_exact(const PartBind *pb, const SiftF2GranOffer *o, const SiftGranuleHeader **hdr);
-extern bool sift_agg_preagg_quals_safe(const PartBind *pb, const SiftF2GranOffer *o);
-extern bool sift_agg_preagg_quals_patched(const PartBind *pb, const SiftF2GranOffer *o);
-extern bool sift_agg_preagg_patch_answerable(const SiftAggPreagg *pa, const PartBind *pb, const SiftF2GranOffer *o);
-extern bool sift_agg_preagg_repatch_cells(const SiftAggPreagg *pa, const PartBind *pb, const SiftF2GranOffer *o, SiftPreaggGran *gran, const uint16 *dead, int ndead);
-extern bool sift_agg_preagg_leaf_exact(const PartBind *pb, const SiftF2GranOffer *o, int leaf, const SiftGranuleHeader **hdr);
-extern bool sift_agg_preagg_bind_map(const SiftAggSpec *spec, const int *agg_leaf, const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd, PartBind *pb);
-extern bool sift_agg_preagg_fold_map(SiftAggPreagg *pa, const SiftAggSpec *spec, const PartBind *pb, const SiftF2GranOffer *o, const SiftPreaggGran *gran);
-extern bool sift_agg_preagg_cell_passes(const PartBind *pb, const SiftPreaggCubeDesc *cd, const SiftF2GranOffer *o, const SiftPreaggGroupHdr *grp);
-extern void sift_agg_preagg_build_read_spec(const SiftAggPreagg *pa, const PartBind *pb, const SiftF2GranOffer *o,
-											bool allow_soa_only, SiftPreaggReadSpec *spec);
-extern bool sift_agg_preagg_fold_soa(SiftAggPreagg *pa, const PartBind *pb, const SiftF2GranOffer *o,
-									 const SiftPreaggSoaGran *soa);
 
 /* preagg_filter.c: the vectors of the columns of the FILTER clauses for a batch of cells, NULL for a statement with no FILTER */
 typedef struct SiftPreaggFcols SiftPreaggFcols;
@@ -187,51 +170,15 @@ struct SiftAggPreagg
 	struct SiftAggTotals *totals;
 };
 
-extern bool sift_agg_preagg_bind_part(SiftAggPreagg *pa, const SiftF2GranOffer *offer, const SiftDerivedRecord *record);
-extern void sift_agg_preagg_tighten_bound(SiftPreaggReadSpec *spec, int d, bool uns, bool require_nonnull,
-										  bool set_lo, int64 lo, bool set_hi, int64 hi);
-extern bool sift_agg_preagg_fold_cells(SiftAggPreagg *pa, const PartBind *bind, const SiftF2GranOffer *offer, const SiftPreaggGran *gran);
-extern bool sift_agg_preagg_granule_visible(const SiftAggPreagg *pa, const SiftF2GranOffer *offer);
 extern const char *sift_agg_preagg_live(SiftAggPreagg *pa, const SiftF2GranOffer *o, const SiftDvGran *baseline,
 									 const SiftColDeltaGranMap *prior_patch, SiftPreaggGran *gran, uint32 base_cells,
 									 uint32 *work_cap, SiftDeltaStats *cost);
-extern bool sift_agg_preagg_try_stored(SiftAggPreagg *pa, const SiftF2GranOffer *offer);
-extern void sift_agg_preagg_close_stored(SiftAggPreagg *pa);
 
 /* Every column the clauses of spec read is a plain column a cube may hold */
 extern bool sift_agg_preagg_fcols_cubeable(const SiftAggSpec *spec);
-extern SiftPreaggFcols *sift_agg_preagg_fcols_begin(const SiftAggSpec *spec);
-/* Bind only the fcols read by 1-based FILTER clause fclause into fcol_dim_of; false when one is not a cube/star dim */
-extern bool sift_agg_preagg_fcols_bind_clause(const SiftPreaggFcols *f, const int *first, const SiftF2GranOffer *o,
-											  const SiftPreaggCubeDesc *cd, int fclause, int *fcol_dim_of);
-/* True when 1-based FILTER clause fclause has a zone-testable conjunct or complete OR group */
-extern bool sift_agg_preagg_clause_zone_provable(const SiftPreaggFcols *f, const int *first,
-												 const SiftColSchema *schema, int fclause);
-/* Bind a FILTER (WHERE ...) aggregate to a stored conditional stream when one matches */
-extern bool sift_agg_preagg_bind_cond_agg(const SiftAggPreagg *pa, const SiftF2GranOffer *o,
-										  const PartBind *pb, int j, AggBind *out);
-/* Resolve per-measure FILTER provenance for aggregate j into pb; false when the cube cannot answer aggregate j */
-extern bool sift_agg_preagg_bind_agg_filter(const SiftAggPreagg *pa, const SiftF2GranOffer *o,
-											const SiftPreaggCubeDesc *cd, PartBind *pb, int j,
-											bool bound, bool allow_residual);
-/* True when every residual FILTER clause in pb->residual_fclause_mask is zone-proven Z_NONE on granule o */
-extern bool sift_agg_preagg_residual_empty(const SiftAggPreagg *pa, const PartBind *pb, const SiftF2GranOffer *o);
-/* Fraction of sampled granules in base where at least one residual FILTER clause is not zone-proven Z_NONE */
-extern double sift_agg_preagg_residual_frac(const SiftAggPreagg *pa, Relation heap, Relation base,
-											const struct SiftF2Store *store, uint64 residual_fclause_mask);
-extern void sift_agg_preagg_fcols_reset(SiftPreaggFcols *f, const PartBind *pb);
-/* The keys of the cell grp as row r of the vectors */
-extern void sift_agg_preagg_fcols_put(SiftPreaggFcols *f, const PartBind *pb, const SiftPreaggGroupHdr *grp, int r);
-extern void sift_agg_preagg_fcols_gather_star(SiftPreaggFcols *f, const PartBind *pb,
-											  const SiftStarDim *const *dims,
-											  const uint32 (*dim_rows)[SIFT_VEC_LEN], uint16 n);
 /* n cells into the groups of g, using per-measure provenance from pb */
 extern void sift_agg_preagg_cells_to(SiftAggGroup *g, SiftPreaggFcols *f, const PartBind *pb, SiftVec *const *keys, const AggAcc *acc, uint16 n);
-/* n distinct values of aggregate agg, each of the cell of its row, into the groups of g */
-extern void sift_agg_preagg_dist_to(SiftAggGroup *g, SiftPreaggFcols *f, const PartBind *pb, int agg, SiftVec *const *keys, SiftVec *v, uint16 n);
 /* The keys of v (the keys of cells) binned into out, which v then reads */
-extern void sift_agg_preagg_bin_key(const SiftAggBin *bin, bool truncated, bool out_date, SiftVec *v, int64 *out);
 extern void sift_agg_preagg_merge_cells(SiftAggPreagg *pa, const PartBind *pb, const SiftPreaggGran *gran, const int *cells, int ncells, const AggAcc *acc);
-extern int	sift_agg_preagg_qual_col(const PartBind *pb, const SiftF2GranOffer *o, const SiftPreaggQual *q);
 
 #endif

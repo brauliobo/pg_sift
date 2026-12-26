@@ -17,10 +17,6 @@
 #include "col/f2/cube/meta.h"
 #include "core/cache_slot.h"
 
-/* O(1) per-part variant_exact_mask cache */
-extern bool sift_scope_exact_cache_get(const RelFileLocator *locator, uint64 part_gen, uint64 *mask);
-extern void sift_scope_exact_cache_put(const RelFileLocator *locator, uint64 part_gen, uint64 mask);
-
 /* MVCC-safe per-dirty-part DV mini-delta cache (compact dead rows decoded once per dirty part) */
 typedef struct SiftDvDeltaKey
 {
@@ -57,10 +53,6 @@ typedef struct SiftDvDeltaEntry
 {
 	SIFT_DELTA_COLUMNS;
 } SiftDvDeltaEntry;
-
-/* Every hit returns a pin released on context reset or by sift_pin_cache_unpin. */
-extern const SiftDvDeltaEntry *sift_scope_dv_delta_get(const SiftDvDeltaKey *key, Snapshot snap, FullTransactionId snap_xmin, SiftCachePin **pin, bool *exact);
-extern void sift_scope_dv_delta_put(const SiftDvDeltaKey *key, Snapshot snap, bool settled, FullTransactionId settled_after, const SiftDvDeltaEntry *val);
 
 /* MVCC-safe per-L0-slab live-row + extra-ring mini-delta cache */
 typedef struct SiftSlabCacheKey
@@ -123,10 +115,6 @@ typedef struct SiftSlabCacheEntry
 
 #undef SIFT_DELTA_COLUMNS
 
-/* Pinned like sift_scope_dv_delta_get */
-extern const SiftSlabCacheEntry *sift_scope_slab_cache_get(const SiftSlabCacheKey *key, Snapshot snap, FullTransactionId snap_xmin, SiftCachePin **pin);
-extern void sift_scope_slab_cache_put(const SiftSlabCacheKey *key, Snapshot snap, bool settled, FullTransactionId settled_after, const SiftSlabCacheEntry *val);
-
 /* MVCC-safe rebuilt object-live cube cache (for min/max/float/heavy-DV granule rebuilds) */
 typedef struct SiftLiveCubeKey
 {
@@ -144,9 +132,6 @@ typedef struct SiftLiveCubeKey
 	int32		month_id;
 	SiftScopeNeedMask need;
 } SiftLiveCubeKey;
-
-extern bool sift_scope_live_cube_get(const SiftLiveCubeKey *key, Snapshot snap, FullTransactionId snap_xmin, SiftScopeCubeAcc *out, bool *is_empty);
-extern void sift_scope_live_cube_put(const SiftLiveCubeKey *key, Snapshot snap, bool settled, FullTransactionId settled_after, const SiftScopeCubeAcc *cube);
 
 extern void sift_scope_hot_cache_forget(const RelFileLocator *locator);
 

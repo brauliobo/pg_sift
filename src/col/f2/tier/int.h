@@ -14,7 +14,6 @@
 /* ---- libcurl, opened with dlopen ---- */
 
 typedef struct SiftCurl SiftCurl;
-typedef struct SiftCurlXfer SiftCurlXfer;
 
 typedef struct SiftCurlReq
 {
@@ -40,23 +39,10 @@ typedef struct SiftCurlReq
 	char		etag[SIFT_TIER_ETAG_LEN];
 } SiftCurlReq;
 
-/* ERROR free: SIFT_TIER_E_NO_CURL (and the dlerror text) when the library or one of the functions is not there */
-extern SiftTierStatus sift_curl_open(const char *soname, SiftCurl **out, SiftTierErr *err);
-extern void sift_curl_close(SiftCurl *c);
-
-/*
- * Persistent multi-handle async interface: transfers are tagged with owner so multiple callers (batched reads, prefetch pipelines) can share one backend-owned CURLM without colliding.
- */
-extern SiftTierStatus sift_curl_multi_submit(SiftCurl *c, void *owner, SiftCurlReq *r, void *ud, SiftCurlXfer **out, SiftTierErr *err);
-extern SiftTierStatus sift_curl_multi_step(SiftCurl *c, void *owner, int wait_ms, int *owner_inflight, SiftTierErr *err);
-extern bool sift_curl_multi_pop(SiftCurl *c, void *owner, SiftCurlReq **req_out, void **ud_out, SiftTierStatus *status_out, SiftTierErr *err);
-extern void sift_curl_multi_cancel(SiftCurl *c, SiftCurlXfer *x);
-
 /*
  * One request or a synchronous batch over the persistent multi handle. A host error raised by the upload source (a part that cannot be read) is held back until curl is out of the way and then raised
  * again; a pending interrupt stops the transfer and is raised the same way. Any other failure is a status.
  */
-extern SiftTierStatus sift_curl_perform_batch(SiftCurl *c, SiftCurlReq *requests, int n, SiftTierErr *err);
 extern SiftTierStatus sift_curl_perform(SiftCurl *c, SiftCurlReq *r, SiftTierErr *err);
 
 #endif							/* SIFT_F2_TIER_INT_H */

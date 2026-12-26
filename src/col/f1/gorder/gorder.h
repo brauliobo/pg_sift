@@ -213,7 +213,6 @@ typedef struct SiftCGOrdDir
  * SIFT_CGORD_L_AUTO the same with a compact chunk only where it is at least a fifth smaller than the whole one (a block with none is the whole order).
  */
 typedef uint32 (*SiftEntSrcReadFn) (SiftEntSrc *r, SiftEnt *out, uint32 m);
-extern void sift_rs_cgord_build(SiftEntSrc *src, SiftEntSrcReadFn read_fn, uint32 nvals, uint32 nnull, bool dense, bool ends, int layout, SiftBlob *out);
 /* The rows of the complete plain block of the leaf, which a grouped block may name its entries by position in (the rows with no group are among them) */
 typedef struct SiftCGOrdPlain
 {
@@ -223,9 +222,6 @@ typedef struct SiftCGOrdPlain
 	const uint64 *ntid;
 	uint32		nnull;
 } SiftCGOrdPlain;
-/* The same grouped by the leaf gcol: group[i] is the group of entry i of key / tid, ngroup[i] that of ntid[i]; every entry has one. plain: the rows of the plain block written beside it, or NULL */
-extern void sift_cgord_build_grouped(const int64 *key, const uint64 *tid, const int64 *group, const uint8 *ok, uint32 n, uint32 nvals, const uint64 *ntid, const int64 *ngroup,
-									 const uint8 *nok, uint32 nn, uint32 nnull, int gcol, bool dense, int layout, const SiftCGOrdPlain *plain, SiftBlob *out);
 
 /*
  * The block of a text leaf (version 3): the key of an entry is the rank of its string, which the caller maps its segment codes to (sift_cgord_text_ranks over the order of d under collid
@@ -235,12 +231,8 @@ typedef int (*SiftCStrCmp) (const char *a, uint32 la, const char *b, uint32 lb, 
 extern SiftCStrCmp sift_cgord_strcmp;
 /* The order of the strings of a text block: the collation, then the bytes (what the b-tree of the column does) */
 extern int sift_cgord_str_order(const char *a, uint32 la, const char *b, uint32 lb, uint32 collid);
-/* perm: the block names the strings by their dictionary codes (version 5) instead of holding them (version 3) */
-/* The codes of the strings of d in the order of the collation, then the bytes (palloc'd, d->n of them); a block of both forms takes the same */
-extern uint32 *sift_cgord_text_order(const SiftCDict *d, uint32 collid);
 /* The rank of each code among the strings in the order of `order` (nstr of them, palloc'd): what the keys of the entries of the block are mapped to when they are sealed */
 extern int64 *sift_cgord_text_ranks(const uint32 *order, uint32 nstr);
-extern void sift_rs_cgord_build_text(SiftEntSrc *src, SiftEntSrcReadFn read_fn, uint32 nvals, uint32 nnull, const SiftCDict *d, uint32 collid, const uint32 *order, bool dense, bool perm, SiftBlob *out);
 /* Where the decode of a front coded block of strings stands: the next string to decode, its place in the block, and the bytes of the string before it, which out holds */
 typedef struct SiftCStrPos
 {
@@ -248,24 +240,11 @@ typedef struct SiftCStrPos
 	uint32		pos;
 	uint32		olen;
 } SiftCStrPos;
-/* The string idx of a text block (idx = rank % SIFT_CGORD_STR_BLK): b is the front coded block of the strings that holds it, len its bytes; out SIFT_CGORD_STR_MAX, which keeps the string decoded last so that the next call goes on from it; false when malformed */
-extern bool sift_cgord_str_get(const uint8 *b, uint32 len, SiftCStrPos *st, uint32 idx, char *out, uint32 *slen);
-/* The strings section of a block of len bytes whose header was parsed: its number of strings and blocks; false when it is malformed */
-extern bool sift_cgord_str_head(const uint8 *sec, const SiftCGOrdHdr *h, uint32 *nstr, uint32 *nblk);
-/* ... and of a version 5 block: its number of strings and the bits of a code; the code of rank r from the bytes at `sec` + 16 */
-extern bool sift_cgord_perm_head(const uint8 *sec, const SiftCGOrdHdr *h, uint32 *nstr, uint32 *bits);
 
 #ifdef SIFT_TESTING
 extern int64 sift_col_gorder_decoded;	/* the entries of order array chunks decoded (sift._test_gorder_decoded) */
 extern int64 sift_col_gorder_answered;	/* the ORDER BY .. LIMIT scans the order array answered (sift._test_gorder_answered) */
-extern bool sift_test_col_gorder_seek;	/* sift.test_col_gorder_seek: every chunk of an order array is written seekable, whatever its bytes */
 extern bool sift_test_col_gorder_noskip;	/* sift.test_col_gorder_noskip: an OFFSET walks the entries it throws away (sift_gord_skip takes none) */
-extern int	sift_test_col_gorder_choice;	/* sift.test_col_gorder_choice: 1 keeps the ends of every order the build chose, 2 all of it, 0 decides by sift_cgord_pay */
-extern int	sift_test_col_gorder_ends;		/* sift.test_col_gorder_ends: the entries a block of the ends only keeps at each end, 0 for SIFT_CGORD_ENDS */
-extern int	sift_test_col_gorder_rows;		/* sift.test_col_gorder_rows: 1024 writes the chunks of minor 21, 0 the current ones */
-#define GORD_ANSWERED(answered) (sift_col_gorder_answered += (answered))
-#else
-#define GORD_ANSWERED(answered) ((void) 0)
 #endif
 /*
  * Does a segment's order of a leaf have to hold every row, or the ends only? A scan with a bound in the middle of the values (ts >= x ORDER BY ts LIMIT n, a count of
@@ -296,27 +275,16 @@ typedef struct SiftCGOrdPay
 } SiftCGOrdPay;
 extern void sift_cgord_pay(const SiftCGOrdZones *z, SiftCGOrdPay *out);
 
-/* The entries of the chunks a block is written with: SIFT_CGORD_ROWS_FINE (SIFT_CGORD_ROWS in a test that asks for it, with the segment format 21) */
-extern uint32 sift_cgord_rows(void);
-/* The entries a block of the ends only keeps at each end: SIFT_CGORD_ENDS (a testing build can lower it: sift.test_col_gorder_ends) */
-extern uint32 sift_cgord_ends(void);
-
 /* Does the leaf get a block: a plain integer, date or timestamp attribute of the top level whose key is the integer itself (what the scan reads back as the value) */
 extern bool sift_cgord_leaf_ok(const SiftColSchema *s, const SiftColDef *d);
 /* ... or a text one of the top level (version 3): the leaves order_array_columns names */
-extern bool sift_cgord_leaf_numeric(const SiftColSchema *s, const SiftColDef *d);
 extern bool sift_cgord_leaf_array_ok(const SiftColSchema *s, const SiftColDef *d);
-/* The layout (SIFT_CGORD_L_*) of the block of a segment of nvals values for a column whose order_layout is want (SIFT_CGORD_OL_*): the option, or for 'auto' the rule of this function */
-extern int	sift_cgord_layout_pick(uint8 want, uint32 nvals);
 /* The value of order_layout into want[column]; s NULL: the syntax only. NULL, or why it is not valid */
 extern const char *sift_cgord_layout_parse(const char *opt, const SiftColSchema *s, const char *const *names, uint8 *want);
 /* a text leaf: its block is version 3 */
 extern bool sift_cgord_leaf_text(const SiftColDef *d);
 /* a date or a timestamp: the leaves whose order is read by a range or an ORDER BY .. LIMIT */
 extern bool sift_cgord_leaf_time(const SiftColDef *d);
-
-/* Parses the header of a block of len bytes; false when it is malformed (magic, counts, directory out of the block) */
-extern bool sift_cgord_head(const uint8 *blk, uint64 len, SiftCGOrdHdr *h);
 
 /* The groups of a version 2 block, checked as they are read in windows of any size, in order: the state between two windows */
 typedef struct SiftCGOrdGrpRun
@@ -326,33 +294,6 @@ typedef struct SiftCGOrdGrpRun
 	int64		prev;
 	bool		started;
 } SiftCGOrdGrpRun;
-
-/* the state before the first group of a block whose header was parsed */
-/* The n groups e that follow those checked: false when they are out of the block, not ascending, or do not tile the entries; _done: after the last group, that they tile all of them */
-extern bool sift_cgord_groups_check(const SiftCGOrdHdr *h, SiftCGOrdGrpRun *st, const SiftCGOrdGrp *e, uint32 n);
-/* The bytes of the table of groups of a block whose header was parsed */
-extern uint64 sift_cgord_grp_bytes(const SiftCGOrdHdr *h);
-/* The bytes of a packed table to read for n groups from i on (and the one after them): where, and how many; then unpack them from win into out with first, the group the table starts with */
-extern void sift_cgord_grp_span(const SiftCGOrdHdr *h, uint32 i, uint32 n, uint64 *off, uint32 *len);
-extern void sift_cgord_grp_unpack(const SiftCGOrdHdr *h, int64 first, uint32 i, uint32 n, const uint8 *win, SiftCGOrdGrp *out);
-extern bool sift_cgord_groups_done(const SiftCGOrdHdr *h, const SiftCGOrdGrpRun *st);
-
-/* The directory entry ent (SIFT_CGORD_DIRENT bytes) of chunk c of a block whose header was parsed, false when the entry is out of the block or its offsets are */
-extern bool sift_cgord_dirent(const uint8 *ent, const SiftCGOrdHdr *h, uint64 len, uint32 c, SiftCGOrdDir *d);
-
-/* Entries of chunk c: crows, or what is left in the last one */
-
-/* The writer's helpers shared by col/f1/gorder/gorder.c and col/f1/gorder/seek.c: zero bytes to a multiple of 8, the codes of the addresses of a chunk (block << ob | offset into dv, and ob), and the chunk as a seekable one (false, nothing kept, when its addresses do not fit) */
-extern uint32 sift_cgord_addr_codes(const int64 *av, uint32 m, int64 *dv);
-extern bool sift_cgord_seek_chunk(StringInfo body, SiftCGOrdDir *d, const int64 *kv, const int64 *av, uint32 m);
-/* ... and the chunk of the m positions pv as a positional one (d keeps its first key and offset) */
-extern void sift_cgord_pos_chunk(StringInfo body, SiftCGOrdDir *d, const int64 *pv, uint32 m);
-/*
- * The table of the ng groups gs of a group block of nvals entries, none of them a NULL key, as the bits of the group's distance from the first group and of the start of its entries
- * (the count of a group is where the next starts) behind the first group, for a table of at least SIFT_CGORD_GRP_PACK_MIN groups whose distances fit 32 bits: the flags for word 7 of the block, 0 when
- * it is not packed (out is left as it was).
- */
-extern uint32 sift_cgord_grp_pack(StringInfo out, const SiftCGOrdGrp *gs, uint32 ng, uint32 nvals);
 
 /*
  * Decodes the first w entries (all m when w >= m) of a chunk of m from its two blobs (kb, klen) and (ab, alen) into key[0..w) and addr[0..w) (heap addresses); both need
@@ -377,29 +318,5 @@ typedef struct SiftCGOrdSeek
 	const uint8 *kw;			/* per sub-block: its delta width and zigzag bit */
 	const uint8 *am;			/* per sub-block: the gap width of its addresses and their bytes */
 } SiftCGOrdSeek;
-/* Parses the chunk of m entries whose first key is first (the blobs padded by SIFT_COL_PAD); false when malformed */
-extern bool sift_cgord_seek_open(SiftCGOrdSeek *s, const uint8 *kb, uint32 klen, const uint8 *ab, uint32 alen, uint32 pad, uint32 m, int64 first);
-/* The first sub-block in [lo, hi) whose fence is not before key (after: is after it), hi when none; the fences of [lo, hi) ascend */
-extern uint32 sift_cgord_seek_fence(const SiftCGOrdSeek *s, uint32 lo, uint32 hi, int64 key, bool after);
-/* The keys and addresses of sub-block b into key[b * SIFT_CGORD_SUB ..] and addr[..]; false when malformed */
-extern bool sift_cgord_seek_decode(const SiftCGOrdSeek *s, uint32 b, int64 *key, uint64 *addr);
-/* The key and the heap address of entry i of a seekable chunk alone: the entries of its sub-block before it are decoded, not the 32 */
-extern bool sift_cgord_seek_get(const SiftCGOrdSeek *s, uint32 i, int64 *key, uint64 *addr);
-/* A positional chunk of m entries parsed (s->ab is NULL), and the positions of its sub-block b into pos[b * SIFT_CGORD_SUB ..] */
-extern bool sift_cgord_pos_open(SiftCGOrdSeek *s, const uint8 *kb, uint32 klen, const uint8 *ab, uint32 alen, uint32 m);
-extern void sift_cgord_pos_decode(const SiftCGOrdSeek *s, uint32 b, int64 *pos);
-/* Does a block (of len bytes, header parsed in h) have a seekable chunk: the format minor of its segment */
-extern bool sift_cgord_has_seek(const uint8 *blk, const SiftCGOrdHdr *h);
-/* The first w keys (all m when w >= m) of a chunk from its key blob alone; key needs SIFT_CGORD_CAP slots */
-extern void sift_cgord_decode_keys(MemoryContext mcxt, const uint8 *kb, uint32 klen, uint32 m, uint32 w, int64 *key);
-/*
- * The heap addresses of the entries [*a0, a1) of a chunk of m from its address blob, with the keys key[0 .. a1) of the chunk decoded (the runs of equal keys name the gaps of the blob): *a0 moves back to the start
- * of the run of equal keys it falls in, where the blob is coded from. addr[*a0 .. a1) are filled; addr needs SIFT_CGORD_CAP slots. False when the blob is malformed.
- */
-extern bool sift_cgord_decode_addrs(MemoryContext mcxt, const uint8 *ab, uint32 alen, uint32 pad, uint32 m, const int64 *key, uint32 *a0, uint32 a1, uint64 *addr);
-
-/* A compact chunk of m entries whose first key is first: the first key of the bucket of each entry into kmin (SIFT_CGORD_CAP slots; NULL: not wanted) with its shift, and the addresses of the first w entries into addr (SIFT_CGORD_CAP slots); false when malformed */
-extern bool sift_cgord_decode_compact(MemoryContext mcxt, const uint8 *kb, uint32 klen, const uint8 *ab, uint32 alen, uint32 pad, uint32 m, int64 first, uint32 w, int64 *kmin, uint32 *sh, uint64 *addr);
-extern bool sift_cgord_group_bounds(int64 *kmin, int64 *key, uint64 *exact, uint32 m, int64 first, const uint8 *anch, uint32 n);
 
 #endif

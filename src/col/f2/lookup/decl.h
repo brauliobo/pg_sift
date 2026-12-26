@@ -40,17 +40,13 @@ typedef struct SiftListLookupSource
 	const SiftListLookupDecl *decl;
 } SiftListLookupSource;
 
-extern SiftLookupStatus sift_list_lookup_resolve(const SiftListLookupSource *source, SiftListLookupResolved *r, bool ddl, const Oid *journals);
-extern void sift_list_lookup_resolved_close(SiftListLookupResolved *r, LOCKMODE lock);
 extern bool sift_list_lookup_open_index(Oid oid, bool ddl, Relation *index);
 extern bool sift_list_lookup_prepare_error(int code);
 extern void sift_list_lookup_journal_alter(Relation index, Datum before);
 extern void sift_list_lookup_ddl(const SiftListLookupSource *source);
-extern Node *sift_list_lookup_raw_index_expr(Relation index, AttrNumber att);
 extern bool sift_list_lookup_notnull_tautology(Relation lookup, const Node *clause);
 extern Node *sift_list_lookup_simplify_notnull_coalesce(Relation lookup, Node *expr);
 extern bool sift_list_lookup_predicate(Relation index, Relation lookup, const char *text, List **qual);
-extern bool sift_list_lookup_journal(Relation idx, Oid heap);
 
 extern const char *sift_list_lookup_option(Relation index);
 extern SiftListLookupSource sift_list_lookup_source(Relation index);

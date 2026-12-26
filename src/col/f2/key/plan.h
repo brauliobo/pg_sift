@@ -73,11 +73,6 @@ typedef struct SiftKeyPlan
 	bool		range_col;		/* and the next one is confined by a range */
 } SiftKeyPlan;
 
-extern void sift_key_plan_build_in(const SiftKeySpec *spec, const SiftKeyPred *preds, int npreds, const int64 *vals, uint32 nvals, SiftKeyPlan *plan);
-extern int sift_key_marks_list_spans(const SiftKeyMarks *km, const SiftKeyPlan *plan, uint32 spans[][2]);
-extern uint32 sift_key_span_capacity(const SiftKeyPlan *plan, uint32 ngranules);
-extern bool sift_key_plan_overlaps(const SiftKeyPlan *plan, const uint8 *lo, const uint8 *hi, uint8 key_bytes);
-
 extern void sift_key_plan_build(const SiftKeySpec *spec, const SiftKeyPred *preds, int npreds, SiftKeyPlan *plan);
 
 /*
@@ -85,11 +80,5 @@ extern void sift_key_plan_build(const SiftKeySpec *spec, const SiftKeyPred *pred
  * ranges of the plan are cut to it. A NULL value or columns ordered otherwise leave the plan as it is: the rows the range keeps are those the comparison decides.
  */
 extern void sift_key_plan_row_bound(const SiftKeySpec *spec, SiftKeyPlan *plan, int op, const SiftKeyVal *vals, int n);
-
-/*
- * The granules of the part that the ranges of the plan can reach, as ascending disjoint spans [spans[i][0], spans[i][1]): each range is two binary searches over the marks, the first granule whose
- * last key is not below the range and the first whose first key is above it. Returns the number of spans. A plan that is FULL gives the whole part, an EMPTY one none.
- */
-extern int	sift_key_marks_spans(const SiftKeyMarks *km, const SiftKeyPlan *plan, uint32 spans[][2]);
 
 #endif							/* SIFT_KEY_PLAN_H */

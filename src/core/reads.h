@@ -63,10 +63,8 @@ typedef struct SiftPreaggReadStats
 extern SiftPreaggReadStats sift_preagg_read_stats;
 
 #define SIFT_PREAGG_RSTAT(field) (sift_preagg_read_stats.field++)
-#define SIFT_PREAGG_RSTAT_ADD(field, n) (sift_preagg_read_stats.field += (n))
 #else
 #define SIFT_PREAGG_RSTAT(field) ((void) 0)
-#define SIFT_PREAGG_RSTAT_ADD(field, n) ((void) 0)
 #endif
 
 #endif							/* SIFT_READS_H */

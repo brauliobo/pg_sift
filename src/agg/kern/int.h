@@ -81,7 +81,4 @@ ak_f64_tree(const double a[8], double init)
 	return ak_canon_nan(init + (((a[0] + a[1]) + (a[2] + a[3])) + ((a[4] + a[5]) + (a[6] + a[7]))));
 }
 
-/* The indexes of the set bits of a byte, 8 bytes a row, for the selection vector of the vector levels */
-extern const uint8 ak_byte_idx[256][8];
-
 #endif							/* SIFT_AGGKERN_INT_H */

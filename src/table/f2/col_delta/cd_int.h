@@ -36,7 +36,6 @@ extern SiftStatus sift_rs_disk_dir_add(void *ctx, Relation rel,
 									   const BlockNumber *alloc_blks, int nalloc, bool has_capture,
 									   BlockNumber tail_blk, BlockNumber *head_out, SiftErrBuf *err);
 extern bool sift_rs_cddir_promote_fits_v2(int npages, uint32 ncov);
-extern void sift_rs_cddir_cov_page_init_payload(char *page, BlockNumber next_dir_blk, uint32 pages_before, uint32 part_id);
 
 typedef struct CPointRecInfo
 {
@@ -87,9 +86,6 @@ extern SiftStatus sift_rs_cdf_build_batch(const SiftColDeltaStage *cd, const int
 extern SiftStatus sift_rs_cdf_release_run(SiftColDeltaStage *cd, const int *ord, int lo, int hi, SiftErrBuf *err);
 extern SiftStatus sift_rs_cdf_split_fallback(SiftColDeltaStage *cd, const int *ord, int lo, int hi, uint32 rem,
 											 int *sp_out, SiftErrBuf *err);
-extern SiftStatus sift_rs_cddir_chain_read_full(const SiftColDeltaAnchor *anchor, const SiftColDeltaPageReader *reader,
-												const SiftColDeltaPrune *prune, SiftColDeltaChain *out,
-												const char **why_out, SiftErrBuf *err);
 extern void sift_rs_fold_apply_row_tids(const SiftColDeltaGranMap *gm, uint64 *tids, uint32 n);
 extern SiftColDeltaReason sift_rs_cdi_admit_plan(int live_attrs, bool row_in_part, bool after_update_triggers,
 												 int nchanged, bool hits_index, bool hits_protected, bool overflow,
@@ -101,28 +97,6 @@ extern SiftStatus sift_rs_mc_collect_page(BlockNumber blk, const char *pg, uint3
 										  const void *tail_ops, const void *for_gen_fn, void *for_gen_ctx,
 										  char **cut_pg_io, BlockNumber *cut_blk_io, uint32 *cut_used_io,
 										  bool *ok_out, SiftErrBuf *err);
-extern SiftStatus sift_rs_fold_idx_gran_build(SiftColDeltaFoldIdx *x, int gen_idx, uint32 granule_id, uint32 win_hi,
-											  int npages, uint32 nrecords, bool tid_remap_only,
-											  SiftStatus (*page_read_try) (void *, void *, int, uint32 *, uint32 *, const char **, SiftErrBuf *),
-											  void *page_fn, void *page_ctx,
-											  SiftStatus (*collect_rec_try) (SiftColDeltaCollector *, const uint8 *, const SiftColDeltaEntryHdr *, SiftErrBuf *),
-											  const SiftColDeltaGranMap **gm_out, SiftErrBuf *err);
-extern SiftStatus sift_rs_watch_read_run(BlockNumber manifest_blk, uint64 manifest_gen, BlockNumber tail_blk,
-										 const SiftColDeltaAnchor *anchor, const SiftColDeltaDirEntry *entries,
-										 const SiftColDeltaWatch *w, const SiftColDeltaPrune *prune,
-										 const SiftColDeltaPageReader *reader,
-										 SiftStatus (*read_page_try) (const SiftColDeltaPageReader *, BlockNumber, char *, const char **, SiftErrBuf *),
-										 SiftStatus (*visit_try) (void *, void *, BlockNumber, const char *, uint32, bool *, SiftErrBuf *),
-										 void *visit_fn, void *visit_arg, SiftColDeltaWatchRead *r, bool *ok_out, SiftErrBuf *err);
-extern SiftStatus sift_rs_walk_reverse_run(const SiftColDeltaAnchor *anchor, const SiftColDeltaPageReader *reader,
-										   SiftStatus (*read_try) (const SiftColDeltaPageReader *, bool, BlockNumber, char *, const char **, SiftErrBuf *),
-										   SiftStatus (*visit_try) (void *, void *, const char *, int, SiftErrBuf *),
-										   void *visit_fn, void *visit_arg, const char **why_out, SiftErrBuf *err);
-extern uint64 sift_rs_fold_idx_gran_digest(uint32 granule_id, const SiftColDeltaGranMap *gm);
-extern bool sift_rs_fold_idx_gran_state_from_gm(const SiftColDeltaGranMap *gm, uint64 *delta_cut, uint64 *hash_lo,
-												uint64 *hash_hi, struct SiftGranuleColDigest **cols_out, uint32 *ncols_out);
-extern void sift_rs_foreign_visit_page_recs(const char *page, uint32 from_used, uint64 part_gen, uint32 granule,
-											TransactionId tx_xmin, bool (*xid_precedes) (TransactionId, TransactionId));
 extern SiftStatus sift_rs_trail_open(uint64 part_id, const SiftColDeltaAnchor *anchor, const SiftColDeltaDirEntry *entries,
 									 const BlockNumber *dir_blks, int ndir, const void *pre,
 									 SiftStatus (*read_fn) (void *, BlockNumber, char *, const char **, SiftErrBuf *),
@@ -194,12 +168,5 @@ extern void sift_rs_cddir_parts_summary(const SiftColDeltaBatch *parts, int n,
 										FullTransactionId *lo, FullTransactionId *hi, uint16 *tbits);
 extern SiftStatus sift_rs_col_delta_flush_stage_loop(Relation rel, SiftF2Store *store, SiftTxnStage *st,
 													 SiftColDeltaStage *cd, bool pressure, uint64 next, SiftErrBuf *err);
-extern SiftStatus sift_rs_col_delta_stage_event(Relation rel, SiftTxnStage *st, int ev,
-												SubTransactionId sub, SubTransactionId par, SiftErrBuf *err);
-extern SiftStatus sift_rs_col_delta_gc(Relation rel, uint64 pid, const uint8 *klo, uint64 ofx,
-									   SiftColDeltaGc *out, SiftErrBuf *err);
-extern SiftStatus sift_rs_col_delta_min_xid(Relation rel, const SiftPartitionEntry *e, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_rs_col_delta_fold_gens(Relation rel, const SiftPartitionEntry *e, const SiftPartDesc *p,
-											  int np, uint64 hz, bool fs, uint64 *g, int ng, int *out_ng, SiftErrBuf *err);
 
 #endif							/* SIFT_TBL_F2_COL_DELTA_INT_H */

@@ -29,18 +29,6 @@ sift_rel_must_exist(Oid relid)
 	return relid;
 }
 
-/* The table whose rights cover a relation: the table of an index (partitioned or not), or the relation itself */
-static inline Oid
-sift_heap_of_rel(Oid relid)
-{
-	char		kind = get_rel_relkind(relid);
-	Oid			heap = kind == RELKIND_INDEX || kind == RELKIND_PARTITIONED_INDEX ? IndexGetRelation(relid, true) : relid;
-
-	if (kind == '\0' || !OidIsValid(heap))
-		sift_rel_missing(relid);
-	return heap;
-}
-
 /* A partitioned parent holds no rows and no parts: the commands on the parts of a sift_table are run on its partitions */
 static inline void
 sift_rel_reject_partitioned(Relation rel)

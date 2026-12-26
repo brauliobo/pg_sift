@@ -75,23 +75,6 @@ extern PGDLLIMPORT int sift_test_segfmt;
 extern PGDLLIMPORT int sift_test_dead_windows;
 #endif
 
-/*
- * The shares of the budget of a segment write: the inputs (a merge's cursors, the scratch of their segments and their doc caches) take half,
- * the writer a quarter (its SB buffers and every spool of a section it writes out of order), the term being written an eighth, and the
- * writer's fixed state (stream pages, FST registry, the buffers of a staged term) the last eighth
- */
-static inline Size
-sift_merge_reader_bytes(Size budget)
-{
-	return budget / 2;
-}
-
-static inline Size
-sift_merge_writer_bytes(Size budget)
-{
-	return budget / 4;
-}
-
 /* budget: of the whole write, of which the writer takes its share (sift_merge_writer_bytes) */
 extern SiftSegmentWriter *sift_segw_begin(SiftWriteTarget *wt, uint64 gen,
 										  const SiftScoreRef *ref, MemoryContext mcxt, bool positions, Size budget);
@@ -107,9 +90,6 @@ extern void sift_segw_track(SiftSegmentWriter *w, SiftWriteProgress progress, vo
 extern void sift_segw_captured_attrs(SiftSegmentWriter *w, uint16 layout);
 extern void sift_segw_add_docs_attrs(SiftSegmentWriter *w, const SiftKey *keys, const uint16 *dl, const uint16 *fdl,
 									const int64 *values, const uint8 *nulls, int n);
-
-#define SIFT_ATTR_COLS(layout)		((layout) & 0xff)
-#define SIFT_ATTR_INTLIKE(layout)	((layout) >> 8)
 
 /* Terms that take more than term_bytes in memory are staged in temporary files as they arrive (sift_postw_spool), before the first term */
 extern void sift_segw_spool(SiftSegmentWriter *w, Size term_bytes);
@@ -182,20 +162,6 @@ extern void sift_seg_field_sums(SiftSegment *seg, uint64 *sum_dl);
 /* The fields of the index the segment is of (what a merge writes for its docs: those of the segment's own trailer when it has one) */
 extern int	sift_seg_index_nfields(SiftSegment *seg);
 
-/* The length of each field over the live docs of a segment of format SIFT_SEGFMT_FIELDDL (the sums of its trailer less those of the docs VACUUM removed) */
-extern void sift_seg_live_field_sums(SiftSegment *seg, uint64 *sum_dl);
-
-/* Checks the lengths of the fields of every doc and their sums against the tf of the words of the postings (corruption otherwise) */
-extern void sift_seg_verify_fields(SiftSegment *seg);
-
-/* The lengths of nf fields of every doc of a segment of an older format, [rank][field] over all its docs (rank order), from the tf of the words of its postings; allocated in mcxt */
-extern uint16 *sift_seg_legacy_field_dl(SiftSegment *seg, int nf, MemoryContext mcxt);
-
-/* The lengths of the nf fields of the doc at off (0-based) of page: from the segment's records, or from legacy (sift_seg_legacy_field_dl) when it has none */
-extern float4 sift_seg_field_avgdl_ref(SiftSegment *seg, int field);
-extern uint16 sift_seg_doc_field_dl(SiftSegment *seg, const SiftDocChunk *dc, int page, int off, const uint16 *legacy, int nf, int field);
-extern void sift_seg_doc_fields(SiftSegment *seg, const SiftDocChunk *dc, int page, int off, const uint16 *legacy, int nf, uint16 *out);
-
 /* The rows of field f (0-based) of the pages of a block (SIFT_BLK_PAGES pages) set in want that have docs, as sift_seg_block_dl has the docs' lengths; valid until the next docmap call on seg */
 extern void sift_seg_block_field_dl(SiftSegment *seg, const SiftDocChunk *dc, int block, uint32 want, int f, const uint16 **rows);
 
@@ -214,31 +180,6 @@ typedef struct SiftAttrBlock
 } SiftAttrBlock;
 
 extern void sift_seg_block_attr(SiftSegment *seg, const SiftDocChunk *dc, int block, uint32 want, int col, SiftAttrBlock *out);
-
-/* The value of slot (offset - 1) in the row of page pg of the block: an SiftAttrState, and the value in *v for SIFT_AV_VALUE */
-static inline int
-sift_attr_get(const SiftAttrBlock *a, int pg, int slot, int64 *v)
-{
-	uint64		code;
-	uint64		bit;
-
-	if (a->norows || a->row[pg] == NULL)
-		return SIFT_AV_UNKNOWN;
-	if (a->width == SIFT_ATTR_RAW)
-	{
-		memcpy(v, a->row[pg] + slot * sizeof(*v), sizeof(*v));
-		return a->row[pg][a->nslots[pg] * sizeof(*v) + slot];
-	}
-	bit = (uint64) slot * a->width;
-	memcpy(&code, a->row[pg] + (bit >> 3), sizeof(code));
-	code = (code >> (bit & 7)) & ((UINT64CONST(1) << a->width) - 1);
-	if (code == 0)
-		return SIFT_AV_NULL;
-	if (code == a->unk)
-		return SIFT_AV_UNKNOWN;
-	*v = (int64) ((uint64) a->base + code - 1);
-	return SIFT_AV_VALUE;
-}
 
 /* Docs of one SB; false when the segment has none there */
 extern bool sift_seg_docs(SiftSegment *seg, uint32 sb, SiftDocChunk *dc);
@@ -275,23 +216,7 @@ extern void sift_segcache_ready(void *handle);
 /* The index file is built again in place: what the backend keeps of its segments names the contents before */
 extern void sift_segcache_drop_file(const RelFileLocator *loc);
 
-/* sift_segcache_get of the segment, whose bytes are in its memory context alone when it is read once */
-static inline bool
-sift_seg_cache_get(SiftSegment *seg, int kind, uint64 id, Size size, void **obj, void **handle)
-{
-	if (!seg->uncached)
-		return sift_segcache_get(&seg->sr, kind, id, size, seg->mcxt, obj, handle);
-	*handle = NULL;
-	*obj = MemoryContextAllocAligned(seg->mcxt, size, SIFT_SIMD_ALIGN, MCXT_ALLOC_HUGE);
-	return false;
-}
-
 /* sift_post_open of a term of the segment, uncached when it is read once */
-static inline SiftPostingCursor *
-sift_seg_post_open(SiftSegment *seg, const SiftTermInfo *info, MemoryContext mcxt)
-{
-	return seg->uncached ? sift_post_open_uncached(&seg->sr, info, mcxt) : sift_post_open(&seg->sr, info, mcxt);
-}
 #ifdef SIFT_TESTING
 /* Entries dropped for room, and blobs that did not fit though a cursor held every entry (sift._test_read_stats) */
 typedef struct SiftSegCacheStats
@@ -381,12 +306,6 @@ extern bool sift_seg_delete_key(SiftSegment *seg, SiftKey key);
  */
 extern void sift_seg_refresh_dead(SiftSegment *seg, const SiftScoreRef *ref);
 
-/* Persisted dirty-block bound overrides from live2 (bm25/livebounds.c) */
-extern void sift_seg_refresh_bounds(SiftSegment *seg, const SiftScoreRef *ref);
-extern bool sift_seg_has_live_bounds(SiftSegment *seg);
-extern bool sift_seg_apply_live_bounds(SiftSegment *seg, uint64 post_off, uint32 sb,
-									   const uint8 disk[SIFT_BLKS_PER_SB], uint8 out[SIFT_BLKS_PER_SB]);
-
 extern int64 sift_seg_bulkdelete(SiftSegment *seg, IndexBulkDeleteCallback cb, void *cbstate,
 								 IndexBulkDeleteResult *stats);
 
@@ -439,10 +358,6 @@ typedef struct SiftSegStats
 	SiftDfClassStats cls[SIFT_DF_CLASSES];
 	SiftPartStats parts;
 } SiftSegStats;
-
-/* df class bounds: class i holds lo[i] <= df < lo[i + 1] */
-extern const uint32 sift_df_class_lo[SIFT_DF_CLASSES];
-extern const char *const sift_df_class_name[SIFT_DF_CLASSES];
 
 /* The postings of one group of a term, in key order, with their tf and the dl of their docs (a term comes in several groups) */
 typedef void (*SiftWalkVisit) (void *arg, const char *term, int len, const SiftTermInfo *info,

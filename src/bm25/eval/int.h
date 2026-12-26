@@ -462,12 +462,6 @@ extern SIFT_INTERNAL void bind_field_params(SiftPlan *p, float4 k1, float4 b);
 
 extern SIFT_INTERNAL const LeafTerm *leaf_weighed(const EvalLeaf *l, const char *term, int len);
 
-/* phrase.c */
-extern SIFT_INTERNAL PosCtx *posctx_create(SiftPlan *p);
-extern SIFT_INTERNAL bool phrases_hold(PosCtx *c, int s, int page, int off);
-extern SIFT_INTERNAL sift_cur *phrase_cursor(SiftPlan *p, int s, int ph, sift_cur *kid, const IterCurs *ic, MemoryContext cx);
-extern SIFT_INTERNAL bool doc_pass(SiftPlan *p, text *doc, float4 *score);
-
 extern float4 sift_leaf_ub_weight(const SiftPlan *p, const EvalLeaf *l, int s, float4 weight);
 
 /*

@@ -41,9 +41,6 @@ extern bool sift_agg_elem_eval_where_eq_str(const SiftAggElemEval *ee, int col,
  */
 extern void sift_agg_elem_eval(SiftAggElemEval *ee, const SiftVec *ev, uint32 lo, uint32 hi, const struct SiftUnnestIn *rows, uint64 *keep);
 
-/* the arms of a disjunction over the element columns as one qual: the arm, or their OR */
-extern Expr *sift_agg_unnest_or_arms(List *arms);
-
 typedef struct SiftAggRowTests SiftAggRowTests;
 
 extern SiftAggRowTests *sift_agg_row_tests_open_exec(MemoryContext cx, const SiftAggSpec *spec);

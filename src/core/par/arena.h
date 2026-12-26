@@ -203,20 +203,11 @@ extern void sift_throw(SiftErrCode code, const char *hint, const char *fmt,...) 
 		ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE), errmsg(__VA_ARGS__))); \
 	} while (0)
 
-/* hint: a string literal, what to do about it */
-#define SIFT_FAIL_LIMIT(hint, ...) \
-	do { \
-		if (sift_arena_scoped()) \
-			sift_throw(SIFT_ERR_LIMIT, hint, __VA_ARGS__); \
-		ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg(__VA_ARGS__), errhint("%s", hint))); \
-	} while (0)
-
 /*
  * palloc, palloc0, pfree on a backend; the bump of the arena of the scope inside one (SIFT_ARENA_ALIGN-aligned, SIFT_ERR_ARENA_FULL when it
  * is full). sift_free of a pointer of the arena of a scope does nothing: the arena is rewound, not freed.
  */
 extern void *sift_alloc(size_t n);
-extern void *sift_alloc_huge(size_t n);
 extern void *sift_alloc0(size_t n);
 extern void *sift_alloc_aligned(size_t n, size_t align);
 extern void sift_free(void *p);

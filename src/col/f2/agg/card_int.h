@@ -105,10 +105,5 @@ sift_f2_card_view_alloc(uint32 ncols, uint32 nparts, uint32 nsample, MemoryConte
 
 extern bool sift_f2_card_shm_make_key(Relation rel, const CardRel *cr, bool is_table,
 									  const SiftPlanSnapshot *plan, bool has_l0, CardShmKey *out);
-extern SiftCardStatsView *sift_f2_card_shm_load(Relation rel, const CardShmKey *key, MemoryContext card_cx,
-											   SiftPlanCardPart *sampled, int *nsampled);
-extern void sift_f2_card_shm_store(Relation rel, const CardShmKey *key, const F2CardView *fv,
-								   const SiftPlanCardPart *sampled, int nsampled);
-extern void sift_f2_card_shm_update_col(Relation rel, const F2CardView *fv, uint32 col);
 
 #endif							/* SIFT_F2_AGG_CARD_INT_H */

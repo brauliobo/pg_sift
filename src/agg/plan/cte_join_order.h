@@ -11,6 +11,5 @@ extern void sift_cte_tag_join_inputs(Query *query, const SiftJoinOrigins *origin
 extern void sift_cte_restore_join_origins(PlannedStmt *stmt, const SiftJoinOrigins *origins);
 extern bool sift_cte_same_join_order(const PlannedStmt *plain, const PlannedStmt *rewritten, const SiftJoinOrigins *origins);
 extern bool sift_cte_swapped_join_order(const PlannedStmt *plain, const PlannedStmt *rewritten, const SiftJoinOrigins *origins);
-extern int sift_cte_scan_origin_id(const RangeTblEntry *rte);
 
 #endif

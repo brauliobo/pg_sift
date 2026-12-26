@@ -32,7 +32,7 @@
 #include "agg/plan/cte_policy.h"
 #include "agg/plan/cte_read.h"
 #include "agg/plan/cte_read_int.h"
-#include "agg/plan/cte_rewrite.h"
+#include "nodes/plannodes.h"
 #include "agg/plan/cte_scan.h"
 #include "agg/plan/cte_scope.h"
 #include "agg/plan/flat_rewrite.h"
@@ -67,7 +67,6 @@ typedef struct CteTrial
 
 extern planner_hook_type cte_prev_planner_hook;
 
-extern void cte_inline_ctes(Query *q, CteWalk *w, bool scope_only, bool mark_dimensions);
 extern bool cte_runs_agg_scan(const PlannedStmt *stmt);
 extern PlannedStmt *cte_plan_query(SIFT_PLANNER_PARAMS);
 extern PlannedStmt *cte_plan_plain_in(SIFT_PLANNER_PARAMS, MemoryContext caller, MemoryContext *plain_cx, CteWalk *w, Query *postgres, bool scope_inline, bool isolate);

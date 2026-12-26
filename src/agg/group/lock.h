@@ -22,11 +22,4 @@ typedef struct SiftLockSet
 	int64		v[SIFT_LOCK_SET_MAX];
 } SiftLockSet;
 
-/* The first keys of the groups of ht (as made for the key forms: packed, wide, or one integer) */
-extern void sift_lock_set_build(SiftLockSet *ls, const SiftSaltedHT *ht, bool packed, const SiftPackSpec *ps, bool int_key0);
-/* out = the rows of mask whose first key (the vector k0 of the batch) is in the set; returns how many */
-extern uint16 sift_lock_set_rows(const SiftLockSet *ls, const SiftVec *k0, const uint64 *mask, uint16 n_raw, uint64 *out);
-/* The rows sel[0 .. n-1] whose slot is not NULL, with their slots, to the front; returns their number */
-extern uint16 sift_lock_compact(uint16 *sel, SiftAggSlot64 **slots, uint16 n);
-
 #endif							/* SIFT_AGG_GROUP_LOCK_H */

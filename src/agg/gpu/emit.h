@@ -30,6 +30,5 @@ typedef struct SiftGpuEmit
 extern void sift_gpu_emit_init(SiftGpuEmit *e);
 /* Fills the program of job (ncols, ops, pool, where, keys, aggregates) for q's aggregate; NULL, or why the device cannot run it */
 extern const char *sift_gpu_emit_agg(SiftGpuEmit *e, const SiftGpuQuery *q, SiftVkJob *job);
-extern const char *sift_gpu_emit_topn(SiftGpuEmit *e, const SiftGpuQuery *q, SiftVkJob *job, uint32 k, bool desc, bool nulls_first);
 
 #endif

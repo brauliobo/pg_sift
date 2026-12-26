@@ -15,9 +15,7 @@ typedef enum SiftMaintPool
 	SIFT_MPOOL_HEAVY = 1		/* P1..P3 heavy: compactions, scope refreshes, BM25 merges, space passes */
 } SiftMaintPool;
 
-
 /* Reserved fast-pool slots when >= 2 total maintenance workers are configured. */
-
 
 static inline int
 sift_maint_worker_by_pid(const SiftMaintShmem *m, int pid)
@@ -27,7 +25,6 @@ sift_maint_worker_by_pid(const SiftMaintShmem *m, int pid)
 			return w;
 	return -1;
 }
-
 
 /*
  * Pool-aware slot admission:
@@ -59,22 +56,5 @@ sift_maint_slot_is_derived_rebuild(const SiftMaintShmem *m, const SiftMaintSlot 
 			s->bytes_written + lv->bytes_written >= SIFT_MAINT_DERIVED_INCR_BYTES;
 	}
 }
-
-
-/*
- * Idle fast-slot borrowing: when max_workers >= 2 and P0 demand is absent, a bounded
- * fast-incremental derived quantum may run on an idle fast-pool slot, still under the
- * derived worker limit.
- */
-
-/* True when due, eligible P0 work is waiting and all worker slots are actively busy. */
-static inline bool
-sift_maint_p0_starving(const SiftMaintShmem *m, TimestampTz now)
-{
-	int			maxw = (int) pg_atomic_read_u32(unconstify(pg_atomic_uint32 *, &m->max_workers));
-
-	return maxw > 0 && m->nclaimed >= (uint32) maxw && sift_maint_has_due_p0(m, InvalidOid, now);
-}
-
 
 #endif							/* SIFT_MAINT_POOL_H */

@@ -75,8 +75,6 @@ typedef struct LivePart
 	uint64 version;
 } LivePart;
 
-extern const SiftDerivedRecord *sift_preagg_live_record(SiftPreaggStored *stored, const SiftPartDesc *desc,
-													   uint32 granule, SiftDeltaStats *coverage);
 extern LivePart *sift_preagg_live_parts(SiftPreaggStored *stored, Relation heap, Relation base, SiftF2Store *store,
 										const SiftPlanSnapshot **plan, const SiftF2GranOffer *filter, int *total,
 										int *count, SiftDeltaStats *coverage);
@@ -147,7 +145,6 @@ sift_preagg_dv_current(const SiftDerivedRecord *record, const SiftPartDesc *desc
 		record->link.src_ndead == desc->ndead;
 }
 
-
 typedef enum SiftPreaggFallbackReason
 {
 	SIFT_PREAGG_FB_NONE = 0,
@@ -172,14 +169,11 @@ typedef enum SiftPreaggFallbackReason
 	SIFT_PREAGG_FB_QUALS_UNUSABLE
 } SiftPreaggFallbackReason;
 
-extern const char *sift_preagg_fallback_slug(SiftPreaggFallbackReason reason);
 extern const SiftDerivedRecord *sift_preagg_stored_part(SiftPreaggStored *stored, const SiftPartDesc *desc);
 extern uint16 sift_preagg_record_section(const SiftPreaggStored *stored, const SiftDerivedRecord *record,
 										 const SiftF2GranOffer *o);
 extern SiftPreaggPart *sift_preagg_record_open(const SiftPreaggStored *stored, Relation rel, const SiftPart *part,
 											   const SiftDerivedRecord *record, const SiftF2GranOffer *o);
-extern const SiftDerivedRecord *sift_preagg_stored_granule_why(SiftPreaggStored *stored, const SiftF2GranOffer *o, SiftPreaggFallbackReason *why);
-extern const SiftDerivedRecord *sift_preagg_stored_granule(SiftPreaggStored *stored, const SiftF2GranOffer *o);
 extern const SiftDerivedRecord *sift_preagg_elem_granule(SiftPreaggStored *stored, const SiftF2GranOffer *o);
 
 static inline SiftPreaggRecordUnit
@@ -260,49 +254,6 @@ sift_preagg_stored_elem_record(SiftPreaggStored *stored, const SiftF2GranOffer *
 	return sift_preagg_record_covers_offer(stored, record, o) ? record : NULL;
 }
 
-static inline bool
-sift_preagg_try_stored_elem(bool bound, bool usable, SiftPreaggStored *cached_stored, List *stored_list,
-							uint64 *arm_rej_mask, const SiftF2GranOffer *o,
-							bool (*bind_fn) (void *, const SiftF2GranOffer *, SiftPreaggStored *, const SiftDerivedRecord *, bool *),
-							void *arg)
-{
-	const bool	fast_tried = bound && usable && cached_stored != NULL;
-	int			idx = 0;
-
-	if (fast_tried)
-	{
-		const SiftDerivedRecord *rec = sift_preagg_stored_elem_record(cached_stored, o);
-
-		if (rec != NULL && bind_fn(arg, o, cached_stored, rec, NULL))
-			return true;
-	}
-	foreach_ptr(SiftPreaggStored, stored, stored_list)
-	{
-		const SiftDerivedRecord *rec;
-		bool		incompat = false;
-		const bool	arm_rej = arm_rej_mask != NULL && idx < 64 && ((*arm_rej_mask >> idx) & 1);
-
-		idx++;
-		if (arm_rej || (fast_tried && stored == cached_stored))
-			continue;
-		rec = sift_preagg_stored_elem_record(stored, o);
-		if (rec == NULL)
-			continue;
-		if (bind_fn(arg, o, stored, rec, &incompat))
-			return true;
-		if (incompat)
-		{
-			if (arm_rej_mask != NULL)
-			{
-				if (idx - 1 < 64)
-					*arm_rej_mask |= UINT64CONST(1) << (idx - 1);
-			}
-			else
-				stored->rejected = true;
-		}
-	}
-	return false;
-}
 struct SiftKeyDict;
 struct SiftPreaggReads;
 extern bool sift_preagg_elem_live_subtract(SiftPreaggStored *stored, const SiftDerivedRecord *record,
@@ -317,17 +268,6 @@ extern const SiftPlanSnapshot *sift_preagg_cover_parts(Relation heap, Relation b
 													   const struct SiftScopeRouter *router, List *stored,
 													   const uint64 **skip_out, int *nskip_out,
 													   SiftPreaggPartFoldFn fold_fn, void *arg);
-extern void sift_preagg_probe_first_granule(Relation heap, Relation base, Snapshot snap,
-											void (*probe_fn) (void *, const SiftF2GranOffer *), void *arg);
-
-static inline const SiftDerivedRecord *
-sift_preagg_bind_record(SiftDerivedRecord *bound, const SiftDerivedRecord *record)
-{
-	if (record == NULL)
-		return NULL;
-	*bound = *record;
-	return bound;
-}
 
 static inline uint32
 sift_preagg_stored_slot(const SiftDerivedRecord *record, uint32 g)
@@ -337,14 +277,8 @@ sift_preagg_stored_slot(const SiftDerivedRecord *record, uint32 g)
 
 extern const SiftDv *sift_preagg_part_baseline(const SiftPreaggStored *stored, const SiftDerivedRecord *record,
 											 const SiftGranuleDesc *dir, uint32 ng);
-extern const SiftDvGran *sift_preagg_gran_baseline(SiftPreaggStored *stored, const SiftDerivedRecord *record,
-												 const SiftF2GranOffer *o);
-extern bool sift_preagg_cd_matches_offer(SiftPreaggStored *stored, const SiftDerivedRecord *record,
-										 const SiftF2GranOffer *o, uint64 att_bloom, const Bitmapset *inputs,
-										 bool *has_applied_out);
 extern bool sift_preagg_gran_live_dirty(SiftPreaggStored *stored, const SiftDerivedRecord *record,
 										const SiftF2GranOffer *o, uint64 att_bloom, const Bitmapset *inputs);
-extern const struct SiftGranuleStateSec *sift_preagg_stored_cd(SiftPreaggStored *stored, const SiftDerivedRecord *record);
 extern void sift_preagg_stored_scan(SiftPreaggStored *stored);
 
 static inline void
@@ -397,6 +331,5 @@ extern bool sift_preagg_cube_covers_preds(const SiftPreaggCubeDesc *cd, const Si
 										  const SiftColSchema *schema, const SiftColPred *preds, int npred,
 										  const Bitmapset *implied, struct SiftPredSet *psets,
 										  int *uncovered_out, bool *decided_ok_out);
-extern bool sift_preagg_plan_layout_preds_ok(const SiftPreaggPlanPredQuery *q);
 
 #endif

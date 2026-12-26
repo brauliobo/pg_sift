@@ -136,12 +136,4 @@ sift_pag_layout_wire_cell_size(const SiftPreaggCubeDesc *c, SiftPreaggWireLayout
 	return hdr + (sift_pag_cell_size(c) - (uint32) sizeof(SiftPreaggGroupHdr));
 }
 
-static inline uint32
-sift_pag_wire_cell_size(const SiftPreaggCubeDesc *c, uint16 version)
-{
-	return sift_pag_layout_wire_cell_size(c, sift_preagg_version_is_legacy(version) ?
-										  SIFT_PAG_WIRE_LEGACY_V2 : SIFT_PAG_WIRE_COMPACT);
-}
-
-
 #endif							/* SIFT_PREAGG_V2_COMPAT_H */

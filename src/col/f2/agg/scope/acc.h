@@ -14,10 +14,4 @@ typedef struct ScopeAggAcc
 	int32		last_eid;
 } ScopeAggAcc;
 
-static inline double
-scope_bits_double(int64 bits) { double d; memcpy(&d, &bits, sizeof(d)); return d; }
-
-extern Datum sift_scope_acc_datum(const SiftAggCall *a, const ScopeAggAcc *acc, bool stored_float,
-                                  bool has_rows, bool *isnull);
-
 #endif

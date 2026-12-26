@@ -85,8 +85,6 @@ typedef struct WbufKey
 	int64		v;
 } WbufKey;
 
-extern void wbuf_payload_key(const SiftColSchema *schema, int leaf, uint16 flags, const char *payload, Size len, WbufKey *key);
-
 /* No row that starts on the page has a key the read asks for. Of a page whose range is of another leaf, or has a row it does not hold, nothing is known */
 static inline bool
 wbuf_page_misses(const SiftColPageHead *h, const SiftCWbufKeys *k)
@@ -174,15 +172,6 @@ struct SiftCWbufReader
 #define XST_ABORTED		3
 
 extern uint8 wbuf_xst_of(TransactionId x);
-extern void wbuf_xst_forget(void);
-
-extern uint32	wbuf_limit_pages(Relation index);
-
-extern void	wbuf_reader_keys(SiftCWbufReader *r, const SiftCWbufKeys *keys);
-
-extern void	wbuf_cursor_init(PageCursor *c, Relation index, Size hs);
-
-extern void	wbuf_cursor_set(PageCursor *c, Page page);
 
 extern uint32	wbuf_encode_row(StringInfo buf, const SiftColSchema *schema, const SiftColRow *row, uint32 *jnull);
 
@@ -207,18 +196,9 @@ extern ArenaPut	wbuf_arena_put(Relation index, uint64 gen, const ItemPointerData
 
 extern bool	wbuf_arena_full(Relation index, uint64 gen, Size limit);
 
-
-#ifdef SIFT_TESTING
-extern void	wbuf_arena_test_slots(int n);
-
-#endif
-
 extern void	wbuf_put_piece(Page page, const ItemPointerData *tid, uint16 flags, const char *payload, Size len, const WbufKey *key);
 
 extern uint64	wbuf_count_rows(Relation index, const SiftSegEntry *entry, bool first_only);
-
-/* The format a buffer opened now has, and the leaf of its keys (-1: none) */
-extern uint16	wbuf_new_format(Relation index);
 
 /* What an empty page of the buffer the index opens holds: a pending row over it is written at once, in pieces, and a run of pending rows over it is flushed */
 

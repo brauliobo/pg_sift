@@ -26,8 +26,6 @@ bm25/posting/posting.h
 bm25/prefix.h
 bm25/query/query.h
 bm25/runs.h
-bm25/runs/int.h
-bm25/runs_int.h
 bm25/segment/int.h
 bm25/segment/segment.h
 bm25/wbuf.h
@@ -55,7 +53,6 @@ core/fmv.h
 core/format_ux.h
 core/granule_rows.h
 core/hash.h
-core/int128.h
 core/limits.h
 core/memtrack.h
 core/page.h

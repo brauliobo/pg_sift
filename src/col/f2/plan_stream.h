@@ -28,6 +28,5 @@ extern Size sift_f2_par_plan_stream(IndexScanDesc scan, Size bytes, SiftPlanEmit
 extern Size sift_f2_store_par_stream(struct SiftStoreScan *scan, Size bytes, SiftPlanEmit emit, void *arg);
 
 extern void sift_f2_store_morsel_stream(struct SiftStoreScan *s, bool (*lookup) (void *, uint64), void *arg);
-extern void sift_f2_store_morsel_set_cdview(struct SiftStoreScan *s, SiftParCdViewRead read_fn, void *arg);
 
 #endif

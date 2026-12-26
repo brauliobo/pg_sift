@@ -50,12 +50,9 @@ extern void sift_bound_clear(SiftBound *b);
  * plain forms are those of ASC, NULLS LAST. A bound whose columns are ordered otherwise holds their encodings: sift_bound_comp gives the integer back for ASC only.
  */
 extern bool sift_bound_push_i64(SiftBound *b, int64_t v);
-extern bool sift_bound_push_null(SiftBound *b);
 extern bool sift_bound_push_key_i64(SiftBound *b, int64_t v, unsigned flags);
 extern bool sift_bound_push_key_null(SiftBound *b, unsigned flags);
 extern bool sift_bound_push_tid(SiftBound *b, uint64_t tid);
-/* Replace the address a bound has: false (the bound unchanged) when it has none or the address is above SIFT_BOUND_TID_MAX */
-extern bool sift_bound_set_tid(SiftBound *b, uint64_t tid);
 
 /*
  * A bound as stored: the payload padded with zeros to SIFT_BOUND_BYTES, whose memcmp is the order of sift_bound_cmp (a tag is never 0, so a shorter bound sorts before its extensions). Unpacking
@@ -97,9 +94,6 @@ typedef struct SiftKeyRange
 	SiftRange	keys;
 	bool		shared;
 } SiftKeyRange;
-
-/* Do two readers confined to these keys read the same partitions? */
-extern bool sift_key_range_equal(const SiftKeyRange *a, const SiftKeyRange *b);
 
 /*
  * The partitions of a tiling that may hold keys of the range [keys->lo, keys->hi), as the contiguous span [*first, *last) of the n partitions whose lower bounds, ascending, at(refs, i)

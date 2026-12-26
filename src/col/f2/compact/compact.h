@@ -205,7 +205,6 @@ typedef struct SiftCompactRanges SiftCompactRanges;
 extern SiftCompactRanges *sift_compact_ranges_begin(Relation rel, uint32 part_id, const SiftPartSpec *spec, const SiftPartDesc *parts, int n);
 extern void sift_compact_ranges_end(SiftCompactRanges *ranges);
 extern bool sift_compact_pruning_gain(SiftCompactRanges *ranges, const SiftPartDesc *a, const SiftPartDesc *b);
-extern bool sift_compact_granules_overlap(SiftCompactRanges *ranges, const SiftPartDesc *a, const SiftPartDesc *b);
 
 typedef struct SiftCompactPolicy
 {
@@ -241,9 +240,7 @@ typedef struct SiftCompactL0Pressure
 } SiftCompactL0Pressure;
 
 /* Per-partition vs aggregate level-0 pressure diagnostics and target selection. */
-extern SiftCompactL0Pressure sift_compact_l0_pressure(const SiftPartitionEntry *entries, int n);
 extern uint64 sift_compact_pressure_target(const SiftPartitionEntry *entries, int n);
-extern bool sift_compact_l0_crowded_count(uint64 l0, uint32 n);
 static inline bool
 sift_compact_dead_due(uint64 dead, uint64 rows, double scale)
 {
@@ -252,13 +249,7 @@ sift_compact_dead_due(uint64 dead, uint64 rows, double scale)
 
 extern bool sift_compact_dead_l0(const SiftPartDesc *part, double scale);
 /* Whether the group takes parts of level 0 only (dead_only: dead ones only) and joins none */
-extern bool sift_compact_group_l0(const SiftPartDesc *parts, int nparts, const SiftCompactGroup *group, bool dead_only, double scale);
-extern bool sift_compact_drains_l0(const SiftPartDesc *parts, int nparts, const SiftCompactGroup *group, int l0_count, bool keep_dead, double scale);
-extern bool sift_compact_l0_due(int count, uint64 bytes, uint64 settled, bool crowded, int threshold);
-extern uint32 sift_compact_l1_threshold(void);
 extern int64 sift_compact_limit_eff(int which);
-extern bool sift_compact_l1_due(uint32 count);
-extern bool sift_compact_light_maybe(const SiftPartitionEntry *e, const SiftCompactCut *cut, bool keep_dead);
 
 extern SiftCompactGroup *sift_compact_plan_chained_cut(const SiftPartDesc *parts, int nparts, uint64 budget, const SiftCompactCut *cut, const SiftCompactChain *chain, int *ngroups);
 

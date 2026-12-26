@@ -11,15 +11,6 @@
 #include "nodes/pathnodes.h"
 #include "nodes/pg_list.h"
 
-static inline const void *
-sift_const_node(NodeTag tag, const void *node)
-{
-	Assert(node == NULL || nodeTag(node) == tag);
-	return node;
-}
-
-#define sift_cast_const(type, node) ((const type *) sift_const_node(T_##type, (node)))
-
 static inline RangeTblRef *
 sift_agg_rtr(Index rtindex)
 {
@@ -98,10 +89,6 @@ extern bool sift_agg_collect_union_arms(const Query *setop_query,
 										SiftUnionArmCheckFn arm_ok,
 										void *arg,
 										List **refs_out);
-
-/* Shared HTAB hash/match callbacks for (const Const *) keys */
-extern uint32 sift_agg_const_ptr_hash(const void *key, Size keysize);
-extern int sift_agg_const_ptr_match(const void *key1, const void *key2, Size keysize);
 
 /* Shared pg_catalog.count normal Aggref check */
 extern bool sift_agg_is_pg_count_agg(const Aggref *a);

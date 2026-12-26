@@ -8,8 +8,6 @@
 #include "bm25/posting/posting.h"
 #include "core/spool.h"
 
-extern float4 sift_post_bmw128_ub_scan(const SiftBmw128 *arr, uint32 n, float4 k1_1mb, float4 k1_b_inv, float4 w_scale);
-
 /* A position block opened for reading: where its parts are, and the scan of its unary codes */
 typedef struct SiftPosBlk
 {
@@ -82,15 +80,8 @@ struct SiftPostingCursor
 	MemoryContext mcxt;
 };
 
-/* bm25/posblk.c */
-extern void sift_posbuf_grow(SiftPosBuf *out, uint32 n);
-
 extern bool sift_posblk_open(SiftPosBlk *bk, const uint8 *b, uint32 len, uint32 k);
-extern bool sift_posblk_get(SiftPosBlk *bk, uint32 i, uint32 *v);
-extern void sift_posblk_put(const uint8 *p, Size len, uint32 k, SiftPosBytes *out);
-extern Size sift_posblk_stream(BufFile *src, SiftSpool *dst, Size len, uint32 k);
 extern bool sift_posblk_record(SiftPosBlk *bk, uint32 i, SiftPosBytes *out);
-extern bool sift_posblk_leb(const uint8 *b, uint32 len, uint32 k, SiftPosBytes *out, Size *lend);
 
 /* The keys of a term, as deltas in a spool (bm25/posting/keys.c) */
 typedef struct SiftKeySpool
@@ -109,14 +100,5 @@ typedef struct SiftKeyRead
 	RsKeySpoolRead *rs;
 	void           *drop;
 } SiftKeyRead;
-
-extern void sift_keyspool_add(SiftKeySpool *ks, const SiftKey *keys, uint32 n);
-extern void sift_keyspool_read(SiftKeySpool *ks, SiftKeyRead *r);
-/* The keys of the next group (one SIFT_GID) into keys, as many as it has; 0 past the last */
-extern uint32 sift_keyspool_group(SiftKeyRead *r, SiftKey *keys);
-/* The LIST codec of the n keys: its size, also written to sw when there is one */
-extern uint64 sift_keyspool_list(SiftKeySpool *ks, SiftStreamWriter *sw);
-/* As sift_keyspool_list, also writing Format 11 SiftListRestart records using tf_restarts (u32[2] nib/esc per restart) */
-extern uint64 sift_keyspool_list_restarts(SiftKeySpool *ks, SiftStreamWriter *sw, SiftSpool *tf_restarts, SiftSpool *out_restarts);
 
 #endif							/* SIFT_POSTING_INT_H */

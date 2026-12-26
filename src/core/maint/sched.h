@@ -826,12 +826,6 @@ extern void sift_maint_dispatch(SiftMaintShmem *m, const SiftMaintHost *host, Si
 /* What sched.c and sched_reap.c share: the writers' bracket on the table, a claim back in the queue, a worker slot freed, the backoff of a failed step */
 extern void sift_maint_begin(SiftMaintShmem *m);
 extern void sift_maint_end(SiftMaintShmem *m);
-static inline bool
-sift_maint_part_parallel(SiftMaintKind kind, uint64 part_id)
-{
-	return part_id != 0 && (kind == SIFT_MK_SLAB_FLUSH || kind == SIFT_MK_PEND_DEL_FOLD || kind == SIFT_MK_COMPACT_PART ||
-						   kind == SIFT_MK_COMPACT_L2 || kind == SIFT_MK_L0_SETTLE);
-}
 
 extern void sift_maint_unclaim(SiftMaintShmem *m, SiftMaintSlot *s);
 extern void sift_maint_requeue(SiftMaintShmem *m, SiftMaintSlot *s, TimestampTz not_before);

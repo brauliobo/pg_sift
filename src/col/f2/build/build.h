@@ -14,11 +14,6 @@ typedef struct SiftF2Build SiftF2Build;
 extern SiftF2Build *sift_f2_build_begin(Relation heap, Relation index, int nparticipants);
 extern uint64 sift_f2_build_budget(int nparticipants, int noperators);
 
-/* Reads the heap (all of it for scan NULL, else the share of a parallel scan), writes the last run; the tuples the heap scan saw */
-extern double sift_f2_build_scan(SiftF2Build *bs, IndexInfo *info, TableScanDesc scan, bool progress, SortCoordinate sort);
-extern uint64 sift_f2_build_rows(const SiftF2Build *bs);
-extern void sift_f2_build_end(SiftF2Build *bs);
-
 /*
  * ON COMMIT DELETE ROWS, and a TRUNCATE of a relation made in the transaction, keep its file and begin its generations, blocks and versions again: what the backend and the shared memory
  * hold of the file (rows staged, snapshots, pins, the pages of its pool, its leased generations, the caches keyed by them) names the contents before and goes with them

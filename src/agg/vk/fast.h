@@ -17,7 +17,4 @@ typedef struct FastShape
 	uint32_t	cnt_rows;		/* bit a: the counts of aggregate a are the rows of its group */
 } FastShape;
 
-/* False when the job needs the kernels that run the program; job->gran may be NULL (the counts of nullable columns are then not taken from the rows) */
-extern bool fast_shape(const SiftVkJob *job, uint32_t shared_bytes, FastShape *fs);
-
 #endif

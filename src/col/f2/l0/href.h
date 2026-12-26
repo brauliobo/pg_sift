@@ -45,8 +45,6 @@ StaticAssertDecl(SIFT_L0_HEAPREF_MAX_PAGES * SIFT_L0_HEAPREF_CAP >= SIFT_L0_SLAB
 StaticAssertDecl(SIFT_L0_HEAPREF_HARD_PAGES * SIFT_L0_HEAPREF_CAP >= SIFT_L0_HEAPREF_HARD_ROWS, "the hard page ceiling holds the hard row ceiling");
 StaticAssertDecl(SIFT_L0_HEAPREF_HARD_PAGES <= SIFT_L0_SLAB_ADAPT_MAX_PAGES, "the hard page ceiling fits in the chain reader limit");
 
-#define SIFT_L0_HREF_PTR(pg)		((SiftL0HeapRef *) (SiftPageGetData(pg) + sizeof(SiftL0SlabPageData)))
-
 /* The references of the page */
 static inline uint32
 sift_l0_href_rows(const char *pg)
@@ -58,12 +56,6 @@ static inline uint32
 sift_l0_href_room(const char *pg)
 {
 	return SIFT_L0_HEAPREF_CAP - sift_l0_href_rows(pg);
-}
-
-static inline bool
-sift_l0_href_is(const char *pg)
-{
-	return (((const SiftL0SlabPageData *) SiftPageGetData(pg))->flags & SIFT_L0_SLAB_HEAPREF) != 0;
 }
 
 /*

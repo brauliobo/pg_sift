@@ -20,7 +20,6 @@ typedef struct SiftPairRef
 } SiftPairRef;
 
 extern SiftScopePairMap *sift_f2s_pair_pages(SiftScopeSpool *pairs, SiftScopeSpool *keys, bool multiset);
-extern Size sift_f2s_pair_bytes(const SiftScopePairMap *pm);
 extern SiftPairRef sift_f2s_pair_share(const SiftScopePairMap *pm, void *page);
 extern SiftScopePairMap sift_f2s_pair_attach(const SiftPairRef *ref, const void *page);
 

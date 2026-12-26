@@ -56,32 +56,8 @@ typedef struct SiftF1Pred
 	struct SiftF1CalTest *cal;	/* SF1P_CAL */
 } SiftF1Pred;
 
-extern void sift_f1_pred_unpack_kl(const SiftF1Pred *pred, int n, int ks[32], int ls[32], int **kinds, int **leaves);
-
-/* A leaf a cube holds as it is stored: not wide, not lossy, not a numeric (whose integers carry a scale); and one of integers */
-static inline bool
-sift_f1_leaf_plain(const SiftSrcLeaf *l)
-{
-	return l != NULL && !l->wide && !l->lossy && l->typid != NUMERICOID;
-}
-
-static inline bool
-sift_f1_leaf_int(const SiftSrcLeaf *l)
-{
-	return sift_f1_leaf_plain(l) && (l->vtype == SCV_I32 || l->vtype == SCV_I64);
-}
-
 /* The test a clause of the statement makes on one leaf of host (an index or a sift_table); false for any other clause. An OR of ANDs of the tests of one leaf is one test */
 extern bool sift_f1_pred_of(Relation host, const SiftSrcLayout *lay, const Node *clause, SiftF1Pred *p);
-
-/* What a zone of the leaf says of the test, its rows included */
-extern SiftF1Verdict sift_f1_pred_verdict(const SiftF1Pred *p, const SiftSrcUnitAgg *z);
-
-/* Whether the rows of group r of h pass the test of its dimension */
-extern bool sift_f1_pred_passes(const SiftF1Pred *p, const SiftSrcHist *h, uint32 r);
-
-/* What the test of a date or timestamp leaf of type typid says of the rows of the calendar cell r of h (SiftSrcHist.grain), not its NULL group */
-extern SiftF1Verdict sift_f1_pred_cell(const SiftF1Pred *p, Oid typid, const SiftSrcHist *h, uint32 r);
 
 /*
  * The tests of quals (clauses over the columns of the table of host) the zones of a unit decide: NULL when one is not such a test. What the zones of a unit unit_rows answers for say of them:
@@ -91,7 +67,5 @@ extern SiftF1Verdict sift_f1_pred_cell(const SiftF1Pred *p, Oid typid, const Sif
 #define SIFT_F1_ZONE_READ	(-2)
 typedef struct SiftF1ZoneTests SiftF1ZoneTests;
 extern SiftF1ZoneTests *sift_f1_zone_tests(Relation host, const SiftSrcLayout *lay, const List *quals);
-extern int	sift_f1_zone_tests_net(const SiftF1ZoneTests *t, const SiftF1ReaderOps *rd, void *src, const SiftSrcUnit *unit);
-extern bool sift_f1_zone_tests_keep_except(const SiftF1ZoneTests *t, const SiftF1ReaderOps *rd, void *src, const SiftSrcUnit *unit);
 
 #endif							/* SIFT_F1_STORE_OPS_PREAGG_PRED_H */

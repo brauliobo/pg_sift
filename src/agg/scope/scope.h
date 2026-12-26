@@ -279,9 +279,6 @@ extern void sift_agg_scope_fold(const SiftScopeWeights *w, const SiftVec *member
 							   SiftVec *const *keys, SiftVec *const *args);
 extern void sift_agg_scope_emit(const SiftScopeWeights *w, const SiftVec *member, const SiftBatchSel *bs, SiftVec *const *keys, SiftVec *const *args, SiftAggBatchFn emit,
 								void *arg);
-extern uint32 sift_agg_scope_weight_i64(const SiftScopeWeights *w, int64 key);
-extern uint32 sift_agg_scope_weight_str(const SiftScopeWeights *w, const char *s, int len);
-extern bool sift_agg_scope_spec_scalable(const SiftAggSpec *spec);
 
 /* The statement of the scope planner: the relations it joins, the scope that answers them and the spec the plan carries */
 typedef struct ScopeDimRel
@@ -376,64 +373,11 @@ typedef struct ScopePlan
 	int8		lc_col_val[SCOPE_MAX_LC_COLS];
 } ScopePlan;
 
-/* The statement binds the keys of the summary: by an expression, or by the relations it joins to the key (intersected with the keys it names) */
-static inline bool
-sift_agg_scope_keys_bound(const ScopeSpec *s)
-{
-	return s->key_given || s->key_rel;
-}
-
-/* ... and they may be several, read as a list */
-static inline bool
-sift_agg_scope_keys_listed(const ScopeSpec *s)
-{
-	return s->key_array || (s->key_rel && !s->key_given);
-}
-
-static inline bool
-sift_agg_scope_has_member_lookup(const ScopeSpec *s)
-{
-	for (int k = 0; k < s->nlookups; k++)
-		for (int j = 0; j < s->lookups[k].nkeys; j++)
-			if (s->lookups[k].keys[j].kind == SCOPE_LKEY_MEMBER)
-				return true;
-	return false;
-}
-
-/* key_rels.c: `facts JOIN pairs ON member JOIN keys ON keys.id = pairs.key [JOIN ...]` read from the summary of the keys the relations joined to the key give */
-extern bool sift_agg_scope_try_key_rels(const SiftScopeOps *scope, PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *out, GroupPathExtraData *extra);
-
-/* keys.c: the key the statement binds the pairs to, and the attribute of the pairs relation a Var of the pairs side is */
-extern AttrNumber sift_agg_scope_pairs_attno(const ScopePlan *p, const Var *v);
-/* the attribute of the pairs relation column att of the pairs side is: its own, or the one the sub-select or CTE takes its output att from */
-extern AttrNumber sift_agg_scope_pairs_col(const ScopePlan *p, AttrNumber att);
 /* the equality of ec compares a member of type type as the scope keys it */
-extern bool sift_agg_scope_member_equality(const EquivalenceClass *ec, Oid type);
-extern bool sift_agg_scope_key_var(const ScopePlan *p, const Node *n);
-extern bool sift_agg_scope_key_filter(ScopePlan *p);
-extern bool sift_agg_scope_key_bound(ScopePlan *p);
-extern bool sift_agg_scope_key_count(const ScopePlan *p, const Aggref *a);
-extern bool sift_agg_scope_distinct_count(ScopePlan *p, const Aggref *a, SiftAggCall *g);
-extern bool sift_agg_scope_key_count_ok(const ScopePlan *p, int nparts);
-extern bool sift_agg_scope_scan_by_key_ok(const ScopePlan *p, const RelOptInfo *out, const GroupPathExtraData *extra, bool *by_key, Var **key_var);
 extern bool sift_agg_scope_runtime_stable_expr(Node *r);
 extern bool sift_agg_scope_bin_filter(ScopePlan *p, const Node *n, int *meas, int *mask);
-/* The predicate of count(CASE WHEN pred THEN c END) of a constant c or sum(CASE WHEN pred THEN 1 ELSE 0 END) of integers, which count the rows count(*) FILTER (WHERE pred) does; NULL: none */
-extern const Node *sift_agg_scope_case_count(const Aggref *a, SiftAggKind kind);
-
-/* window.c: time window predicates and date_trunc('month', ...) group expressions */
-extern bool sift_agg_scope_compile_window_qual(ScopePlan *p, OpExpr *op);
-extern bool sift_agg_scope_month_group(ScopePlan *p, Node *g);
 
 /* match.c: the pairs side and the scope of the relation that summarizes it */
-extern bool sift_agg_plain_table(const RangeTblEntry *rte);
-extern bool sift_agg_scope_plain_relation(PlannerInfo *root, RelOptInfo *rel);
-extern bool sift_agg_scope_pairs_ok(ScopePlan *p);
-extern bool sift_agg_scope_pairs_joined(ScopePlan *p);
-extern bool sift_agg_scope_outer_join(const PlannerInfo *root);
-extern Index sift_agg_scope_folded_semi(PlannerInfo *root, Relids rels);
-extern bool sift_agg_scope_rel_is_semi(PlannerInfo *root, Index rti);
-extern bool sift_agg_scope_reads_rel(Node *n, Oid *rel);
 typedef struct SiftScopeSemi
 {
 	Relids		base;			/* input_rel->relids intersected with root->all_baserels */
@@ -442,16 +386,11 @@ typedef struct SiftScopeSemi
 	AttrNumber	folded_att;		/* > 0 when folded requires runtime subset proof M(K) subset D(folded) */
 } SiftScopeSemi;
 
-extern void sift_agg_scope_resolve_semi(const SiftScopeOps *scope, PlannerInfo *root, const RelOptInfo *input_rel, SiftScopeSemi *out);
-extern bool sift_agg_scope_attach_cover_semi(ScopePlan *p);
-extern bool sift_agg_scope_semi_ok(ScopePlan *p);
-extern bool sift_agg_scope_table_usable(ScopePlan *p);
 extern bool sift_agg_scope_index_usable(ScopePlan *p, const IndexOptInfo *ix);
 extern bool sift_agg_scope_candidate(ScopePlan *p, RelOptInfo *rel, IndexOptInfo *ix);
 extern void sift_agg_scope_open(ScopePlan *p);
 extern void sift_agg_scope_close(ScopePlan *p);
 extern int sift_agg_scope_count(const ScopePlan *p);
-extern bool sift_agg_scope_matches(ScopePlan *p, int ord);
 /* A sub-select or CTE with some form that sets the pairs of scope key K: the first path with its predicate, on its own; NULL and why it is not (*why NULL: no reason of its form). once: the
  * statement counts a member once (IN, EXISTS), so a UNION ALL of the paths is their pairs too */
 
@@ -463,37 +402,18 @@ extern bool sift_agg_par_shareable(const SiftAggSpec *spec);
 extern int sift_agg_par_run(const struct SiftAggScanSrc *src, SiftAggGroup *group, struct ArrayType *members, AttrNumber member_col, Snapshot snap, SiftAggScanStats *stats, const char **why);
 
 /* path.c; sift_agg_scope_parts_kept: the partitions of a scope node the steps that prune them keep as it begins, by their place (every one without steps; NULL: none) */
-extern void sift_agg_scope_add_path(List *parts, RelOptInfo *input_rel, RelOptInfo *out, GroupPathExtraData *extra);
 extern Bitmapset *sift_agg_scope_parts_kept(const CustomScan *cs, PlanState *ps, int eflags);
 
 /* plan.c */
 extern int	sift_agg_scope_index_col(const ScopePlan *p, const Var *v);
-extern int	sift_agg_scope_measure_of(ScopePlan *p, const Expr *arg);
-extern Oid	sift_agg_scope_opfamily(const ScopePlan *p, int col);
-extern AttrNumber sift_agg_scope_fact_attno(const ScopePlan *p, int col);
-extern bool sift_agg_scope_fact_ok(PlannerInfo *root, RelOptInfo *rel);
-extern bool sift_agg_scope_compile_summary_rel(ScopePlan *p, GroupPathExtraData *extra, RelOptInfo *out);
 extern List *sift_agg_scope_spec_pack(const ScopeSpec *s);
 extern ScopeSpec *sift_agg_scope_spec_unpack(const List *ints);
 
 /* periods.c: the windows of a VALUES join or of an OR of the time leaf, a read each, and the labels that tell their tuples apart */
-extern List *sift_agg_scope_period_rel_rows(PlannerInfo *root, const RelOptInfo *rel);
-extern bool sift_agg_scope_try_periods(const SiftScopeOps *scope, PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *out, GroupPathExtraData *extra, const SiftScopeSemi *semi);
-extern void sift_agg_scope_periods_begin(ScopePlan *p);
 extern int	sift_agg_scope_period_col(ScopePlan *p, const Node *n);
-extern bool sift_agg_scope_compile_periods(ScopePlan *p);
 
 /* dim_compose.c: non-BOOL scope dims, rollups, and small-dim join composition */
-extern bool sift_agg_scope_try_dim_compose(const SiftScopeOps *scope, PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *out, GroupPathExtraData *extra);
-extern bool sift_agg_scope_compile_dim_joins(ScopePlan *p);
-extern List *sift_agg_scope_dim_join_paths(ScopePlan *p);
-extern bool sift_agg_scope_compile_dim_group(ScopePlan *p, Node *g);
-extern bool sift_agg_scope_compile_dim_qual(ScopePlan *p, Expr *clause);
-extern bool sift_agg_scope_compile_arr_filter(ScopePlan *p, const Node *filter, int *fclause_out);
-extern bool sift_agg_scope_is_dim_col(const ScopePlan *p, int col);
-extern bool sift_agg_scope_finalize_dims(ScopePlan *p);
 extern List *sift_agg_scope_dim_pack(const ScopeSpec *s);
-extern int sift_agg_scope_add_dim_group(ScopePlan *p);
 extern void sift_agg_scope_dim_unpack(const List *packed, ScopeSpec *s);
 
 /* Checked custom_plans/custom_ps and custom_exprs spans derived purely from ScopeSpec. */
@@ -525,16 +445,7 @@ typedef struct SiftScopeInputLayout
 } SiftScopeInputLayout;
 
 /* The paths of the scope aggregate over the relations of the format whose scopes are scope, for SiftScopeOps.upper_paths, .topk_paths and .route_key */
-extern List *sift_agg_scope_exprs(const ScopePlan *p);
 extern void sift_agg_scope_input_layout(const ScopeSpec *sp, int n_ps, int n_exprs, SiftScopeInputLayout *out);
-extern void sift_agg_scope_read_price(const ScopePlan *p, Path *path);
-extern double sift_agg_scope_candidate_cost(const ScopePlan *p);
-extern void sift_agg_scope_out_price(const ScopePlan *p, double rows, Path *path);
-/* The cheapest sorted plan of the ordered relation out that is no scope read, for the first limit rows (-1: all), out of its list: the child the read runs when the summary cannot answer */
-extern Path *sift_agg_scope_take_child(RelOptInfo *out, double limit);
-extern bool sift_agg_scope_alike(const ScopePlan *a, const ScopePlan *b);
-/* the fact scan of a members scan: none when a condition of the fact table may raise, as the members narrow its rows ahead of it (agg_rinfos_may_raise) */
-extern bool sift_agg_scope_compile_scan_fact(ScopePlan *p, GroupPathExtraData *extra, RelOptInfo *out);
 
 extern void sift_agg_scope_upper_paths(const SiftScopeOps *scope, PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel, void *extra);
 extern void sift_agg_scope_topk_paths(const SiftScopeOps *scope, PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel);
@@ -543,10 +454,8 @@ extern void sift_agg_scope_topk_paths(const SiftScopeOps *scope, PlannerInfo *ro
 extern bool sift_agg_scope_route_key(const SiftScopeOps *scope, PlannerInfo *root, RelOptInfo *fact, RelOptInfo *pairs, IndexOptInfo *ix, AttrNumber fact_att, AttrNumber pairs_att, int *ord,
 									 Expr **keys, Oid *summary);
 extern bool sift_agg_scope_route_member(const SiftScopeOps *scope, PlannerInfo *root, RelOptInfo *fact, RelOptInfo *dim, IndexOptInfo *ix, AttrNumber fact_att, int *ord, Oid *summary);
-extern int	sift_agg_scope_route_members(const SiftScopeOps *scope, PlannerInfo *root, RelOptInfo *fact, RelOptInfo *dim, IndexOptInfo *ix, AttrNumber fact_att, int *ords, Oid *summaries, int cap);
 
 /* rewrite.c: the statement with ARRAY(SELECT ..) over a scope relation as IN and a table of keys as an array of them, rewritten in place; false when it has neither */
-extern bool sift_agg_scope_rewrite(Query *q);
 extern List *sift_scope_read_indexes(Relation heap);
 
 /* show.c: the EXPLAIN lines of a node of the scope aggregate: its relation and spec, the expression of its keys (NULL: none named), the keys of its run (-1: not run), why it ran the join (NULL: it did not) */
@@ -576,7 +485,6 @@ extern bool sift_agg_scope_planned(const PlannedStmt *ps);
 extern bool sift_agg_scope_scan_planned(const PlannedStmt *ps);
 
 /* shape.c: why a join of more than two relations that holds a scope relation reads no scope (NULL: no reason about the scope); the reason a sub-select of the scope relation gives */
-extern const char *sift_agg_scope_shape_why(PlannerInfo *root, Relids rels);
 extern const char *const sift_agg_scope_why_subselect;
 
 /* scan.c: the executor of the plans that scan the facts of the members of a key (ScopeSpec.scan), for every format */
@@ -608,26 +516,9 @@ typedef struct SiftScopeUnionProbe
 
 extern PGDLLIMPORT const CustomScanMethods sift_agg_scope_union_semi_probe_methods;
 extern void sift_agg_union_semi_probe_paths(PlannerInfo *root, RelOptInfo *joinrel, RelOptInfo *outerrel, RelOptInfo *innerrel, JoinType jointype, JoinPathExtraData *extra);
-extern bool sift_agg_scope_match_union_probe(const Query *subq, Oid *scope_ix_out, int32 *scope_ord_out, int64 *key_out, Oid *key_type_out, Oid *via_rel_out);
 extern bool sift_agg_scope_union_probe_open(SiftScopeUnionProbe *pr, Oid scope_ix, int32 scope_ord, int64 target_key);
 extern bool sift_agg_scope_union_probe_has_member(const SiftScopeUnionProbe *pr, int64 member, ExprContext *econtext, Snapshot snap);
 extern bool sift_agg_scope_union_probe_has_via_key(const SiftScopeUnionProbe *pr, int64 via_key, Snapshot snap);
 extern void sift_agg_scope_union_probe_close(SiftScopeUnionProbe *pr);
-
-/* match.c / cover.c: two-path union matching, nested-IN indirect arm, equivalent member coverage, and Top-N window reach */
-extern bool sift_agg_scope_key_clause(const Node *c, int varno, AttrNumber attno, Expr **k);
-extern Query *sift_agg_scope_cte_query(PlannerInfo *root, const RangeTblEntry *rte);
-extern Query *sift_agg_scope_match_two_paths(const Query *q, const SiftScopeLeg legs[2], bool once, const char **why);
-extern bool sift_agg_scope_nested_arm(const Query *b, const SiftScopeLeg *leg, Expr **key, const char **why);
-extern bool sift_agg_scope_match_mat_cte(ScopePlan *p, const SiftScopeLeg *legs, int nlegs, Query **matched_out);
-typedef bool (*ScopeJoinFlatten) (const JoinExpr *j, List **rtis, List **quals, void *arg);
-extern List *sift_agg_scope_quals(const Node *quals);
-extern bool sift_agg_scope_flatten(Node *n, List **rtis, List **quals, ScopeJoinFlatten join, void *arg);
-typedef bool (*ScopeRouteMatch) (ScopePlan *p, void *arg);
-extern bool sift_agg_scope_route_find(ScopePlan *p, IndexOptInfo *ix, AttrNumber fact_att, Oid *summary, ScopeRouteMatch match, void *arg);
-extern bool sift_agg_scope_route_match_query(ScopePlan *p, int ord, AttrNumber fact_att, AttrNumber pairs_att, Expr **keys_out);
-extern bool sift_agg_scope_compile_member_cover(ScopePlan *p, Expr *clause);
-extern bool sift_agg_scope_topk_in_reach(const ScopePlan *p);
-extern bool sift_agg_scope_key_state(const ScopePlan *p, bool *published, int *dirty_members, double *dirty_lookup_pages);
 
 #endif							/* SIFT_AGG_SCOPE_SCOPE_H */

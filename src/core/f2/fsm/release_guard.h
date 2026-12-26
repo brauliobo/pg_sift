@@ -40,11 +40,9 @@ extern BlockNumber sift_uncommitted_guard_alloc_meta(SiftUncommittedGuard *g, Re
 extern void sift_uncommitted_guard_track_extents(SiftUncommittedGuard *g, const SiftExtent *ext, int n);
 extern void sift_uncommitted_guard_track_blocks(SiftUncommittedGuard *g, const BlockNumber *blks, int n);
 extern void sift_uncommitted_guard_track_part(SiftUncommittedGuard *g, const SiftPartDesc *d, uint32 part_id);
-extern void sift_uncommitted_guard_transfer(SiftUncommittedGuard *dst, SiftUncommittedGuard *src);
 extern void sift_uncommitted_guard_disarm(SiftUncommittedGuard *g);
 extern void sift_uncommitted_guard_abort_quiet(SiftUncommittedGuard *g);
 extern void sift_uncommitted_guard_rethrow(SiftUncommittedGuard *g, bool committed);
 extern void sift_uncommitted_guard_finish(SiftUncommittedGuard *g, bool committed);
-extern void sift_fsm_release_part_quiet(Relation rel, BlockNumber header_blk, uint64 part_gen, uint32 part_id);
 
 #endif							/* SIFT_CORE_F2_FSM_RELEASE_GUARD_H */

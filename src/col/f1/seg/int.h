@@ -120,7 +120,6 @@ typedef struct PaggHeader
 	uint64		lagg_off[FLEXIBLE_ARRAY_MEMBER];	/* [ncols], 0: the leaf has none */
 } PaggHeader;
 
-
 #define SETS_EXACT		0x1
 #define SETS_BLOOM		0x2
 #define SETS_PRES		0x4
@@ -230,8 +229,6 @@ typedef struct ZoneArrays
 
 /* The leaf statistics of one leaf from its zone arrays (what sift_cseg_leaf_stats adds up), and for a leaf the sample holds (lo not NULL) the zones of the units sampled (sift_lst_nsample): lo and hi have sift_lst_nsample(nsb) entries */
 extern uint32 sift_lst_nsample(uint32 nsb);
-extern void sift_lst_leaf(const SiftColDef *def, int format, uint32 nsb, const ZoneArrays *z, LstLeaf *out, int64 *lo, int64 *hi);
-extern bool sift_lst_sampled(const SiftColDef *def);
 
 #define DICT_PARSE_AFTER	32	/* tests of a dictionary searched in the stream, over the queries of a backend, before it is parsed and cached */
 /*
@@ -291,11 +288,6 @@ typedef struct SiftCBisectSlots
 	uint32		mask;
 	BisectSlot	slot[FLEXIBLE_ARRAY_MEMBER];
 } SiftCBisectSlots;
-
-#ifdef SIFT_TESTING
-extern PGDLLIMPORT uint64 sift_cseg_dict_blocks;	/* the blocks look_block decompressed (sift._test_col_gdead_stats) */
-#else
-#endif
 
 /* A block of strings that was decompressed for a string by code, kept for the next ones of the backend (look_block) */
 typedef struct LookKept
@@ -524,9 +516,6 @@ extern void sift_cseg_unit_room(SiftColSegment *seg, SegPriv *pv, uint32 len);
 
 #define PRIV(seg)	((SegPriv *) (seg)->priv)
 
-/* Read lazily by the reader, used by the VACUUM and verification passes too */
-extern bool unit_dirty(SiftColSegment *seg, uint32 u);
-
 /* The bytes of a header page that mean something: up to its last extent */
 #define SEG_HDRLEN(h)	(offsetof(SiftSegHeaderData, extents) + (h)->nextents * sizeof(SiftExtent))
 
@@ -555,8 +544,6 @@ typedef struct MirrorRange
 } MirrorRange;
 
 StaticAssertDecl(sizeof(MirrorHeader) == 24 && sizeof(MirrorRange) == 16, "the mirror is part of the header page, a file format");
-extern uint64 seg_mirror_sum(const void *data, Size len);
-extern void seg_read_stream(SiftColSegment *seg, uint64 off, Size len, void *dst);
 
 /* What sift_cseg_open checks and parses from the header page (the schema and the unit directory), with the header it was made under */
 #define SEG_STAMPS_MAGIC	0x50545343	/* "CSTP": the stamps are those of the connections, then one for each scope */
@@ -596,10 +583,6 @@ typedef SiftCDict *(*SiftCDictLoad) (SiftColSegment *seg, int col, MemoryContext
 extern SiftCDict *sift_cseg_dict_cached(SiftColSegment *seg, int col, SiftCDictLoad load);
 /* The same without loading: NULL when the cache does not hold it */
 extern SiftCDict *sift_cseg_dict_peek(SiftColSegment *seg, int col);
-#ifdef SIFT_TESTING
-/* A dictionary was parsed for a maintenance read (+1) or given back (-1): sift._test_col_stream_dicts */
-extern void sift_stream_dict_count(int delta);
-#endif
 /* Counts one more test of the dictionary of leaf col that was searched in the stream, and says how many the backend made */
 extern uint32 sift_cseg_dict_asked(SiftColSegment *seg, int col);
 extern bool sift_cseg_dict_nokeep(SiftColSegment *seg, int col);
@@ -618,25 +601,10 @@ extern SiftCBisectSlots *sift_cseg_bisect_slots(SiftColSegment *seg, int col, ui
 extern SiftCBisect *sift_cseg_bisect_find(SiftColSegment *seg, int col);
 
 /* The head is not kept while a test flips a byte of what is read: the flipped one must not be found by the next open, nor the next one skip the read */
-#ifdef SIFT_TESTING
-#else
-#endif
-
-extern void	seg_read(SiftColSegment *seg, uint64 off, Size len, void *dst);
-extern const PointLeaf *	seg_points_read(SiftColSegment *seg);
-extern DictLook *	seg_dict_look(SiftColSegment *seg, int col);
-extern const PaggHeader *	seg_pagg_header(SiftColSegment *seg);
-
-extern bool	seg_within(uint64 room, uint64 off, uint64 a, uint64 b);
-extern const uint8 *	seg_unit_blob(SiftColSegment *seg, uint32 n, uint32 u, uint64 dir_off, uint64 bytes, uint64 **dir, uint8 **buf, Size *cap, uint32 *len);
-extern bool		seg_gord_probe_ok(SiftColSegment *seg, GOrdLeaf *g, int col);
 
 #ifdef SIFT_TESTING
 extern int64 sift_col_gorder_decoded;
-#else
 #endif
-extern uint32	seg_gord_seek(SiftColSegment *seg, int col, uint32 vs, uint32 ve, int64 key, bool after, SiftCGOrdBuf *memo);
-extern void		seg_gord_addrs(SiftColSegment *seg, int col, uint32 a, uint32 b, SiftCGOrdBuf *memo, SiftKey *t, uint32 *n);
 
 /* The heap addresses a table of addresses lists (column format minor 16): the payload of a slot is one address, or a list at a word offset */
 typedef struct TidAcc
@@ -659,12 +627,6 @@ typedef struct TidAcc
 	uint32		last_keep;
 	uint64	   *slot_seen;		/* NULL, or one bit for each slot of the table: a slot visited before (by a lookup of other keys, one fingerprint) gives its addresses once */
 } TidAcc;
-
-extern uint64 *	seg_point_list_read(SiftColSegment *seg, int col, const PointLeaf *pl, uint32 off, uint64 max, uint32 room, uint32 *cnt, uint32 *nwords);
-extern uint32	seg_point_list_count(SiftColSegment *seg, int col, const PointLeaf *pl, uint32 off);
-extern void	seg_tid_slot_read(TidAcc *a, uint64 slot);
-
-extern void	seg_gord_grp_read(SiftColSegment *seg, GOrdLeaf *g, int col, uint32 i, uint32 n, SiftCGOrdGrp *out);
 
 /* The first key of chunk c of a directory read whole (seg_gord_dir_read): a bisection compares these, and the entry it ends at is the one that is checked (seg_gord_dirent) */
 static inline int64

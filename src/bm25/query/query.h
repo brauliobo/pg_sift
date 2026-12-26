@@ -95,13 +95,6 @@ extern SiftQuery *sift_query_parse(const char *src, int len);
 extern SiftQuery *sift_query_parse_any(const char *const *srcs, const int *lens, int n);
 extern SiftQuery *sift_query_analyze(const SiftQuery *raw, SiftAnalyzer *a);
 
-/*
- * Per-field weights (sift.field_query): the raw query with every word, prefix, pattern and fuzzy leaf that no qualifier scopes replaced by the OR
- * of that leaf in each of the nf fields (its boost times the field's weight); phrases, regular expressions and what a NOT holds keep
- * their meaning. Changes the tree in place; deparse gives the query text.
- */
-extern SiftQuery *sift_query_weigh(SiftQuery *raw, int nf, const char *const *names, const double *weights);
-
 /* Canonical form: deterministic, re-parseable, used by tests and EXPLAIN */
 extern char *sift_query_deparse(const SiftQuery *q);
 
@@ -111,8 +104,6 @@ extern char *sift_query_deparse(const SiftQuery *q);
  * evaluation and dictionary expansion.
  */
 extern bool sift_query_leaf_match(const SiftQNode *leaf, const char *term, int len);
-/* Bytes of the shortest prefix of the term that no term starting with it matches the leaf (0: none known) */
-extern int sift_query_leaf_dead_prefix(const SiftQNode *leaf, const char *term, int len);
 
 /*
  * Evaluate an analyzed query against raw document text without an index
@@ -137,11 +128,5 @@ extern bool sift_query_recheck_doc(const SiftQuery *q, SiftAnalyzer *a,
 typedef struct SiftDoc SiftDoc;
 
 extern SiftDoc *sift_doc_open(SiftAnalyzer *a, const char *text, int len);
-extern int	sift_doc_ntokens(const SiftDoc *d);
-extern int	sift_doc_field_dl(SiftDoc *d, int field);	/* the length of the field-th section as the index keeps it: the tokens of its distinct words (sift_field_dl) */
-extern int	sift_doc_term_tf(SiftDoc *d, const char *term, int len);	/* occurrences of an index term, a prefix term (SEP prefix) included; 0 when absent */
-extern int	sift_doc_leaf_tf(SiftDoc *d, const SiftQNode *leaf);	/* most occurrences of one word an expansion leaf matches, in its field */
-extern bool sift_doc_match(SiftDoc *d, const SiftQNode *n);	/* exact evaluation of one node */
-extern bool sift_doc_recheck(const SiftQuery *q, SiftDoc *d);
 
 #endif							/* SIFT_QUERY_H */

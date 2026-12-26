@@ -93,12 +93,6 @@ sift_derived_payload_slot(const SiftDerivedRecord *record, uint32 g)
 	return sift_derived_slice_offset(record) + (g - record->granule);
 }
 
-static inline uint32
-sift_derived_payload_base_granule(const SiftDerivedRecord *record)
-{
-	return record->granule - sift_derived_slice_offset(record);
-}
-
 typedef struct SiftDerivedPayloadRange
 {
 	uint64		source_gen;
@@ -260,16 +254,9 @@ typedef struct SiftDerivedSourcePart
 
 extern bool sift_derived_schedule(Relation heap, Relation index, const SiftDerivedBase *base,
 								  const IndexInfo *info, SiftDerivedBuild *build);
-extern int	sift_derived_refresh_max_workers(Relation heap, Relation index);
 extern bool sift_derived_parallel_build(Relation heap, Relation index, const SiftDerivedBase *base, const IndexInfo *info,
 										const SiftDerivedSourcePart *parts, int n, const void *spec, SiftDerivedBuild *build);
 struct SiftDerivedDirtyPlan;
-extern bool sift_derived_parallel_refresh(Relation heap, Relation index, const SiftDerivedBase *base,
-										  const SiftDerivedLedger *previous, const void *spec,
-										  const struct SiftDerivedDirtyPlan *dplan, uint64 cap, bool building, SiftMaintPhase phase,
-										  SiftDerivedBuild *build, bool *more,
-										  SiftDerivedResumeCursor *next_cursor, bool *did_work,
-										  uint16 *defer_reasons);
 #define SIFT_DERIVED_PART_ID 1
 #define SIFT_DERIVED_CONTRIB_GEN_BASE (UINT64_C(1) << 62)
 #define SIFT_DERIVED_GLOBAL_GEN UINT64_MAX
@@ -277,12 +264,6 @@ extern bool sift_derived_parallel_refresh(Relation heap, Relation index, const S
 #define SIFT_LOOKUP_ROUTE_SRC_GEN (SIFT_DERIVED_GLOBAL_GEN - 2)
 #define SIFT_LOOKUP_ROUTE_MAX_LEAVES 64
 #define SIFT_LOOKUP_ROUTE_FIRST_SRC_GEN (SIFT_LOOKUP_ROUTE_SRC_GEN - SIFT_LOOKUP_ROUTE_MAX_LEAVES + 1)
-
-static inline bool
-sift_derived_is_synthetic_gen(uint64 gen)
-{
-	return gen >= SIFT_DERIVED_CONTRIB_GEN_BASE;
-}
 
 typedef struct SiftDerivedOps
 {
@@ -324,14 +305,7 @@ typedef struct SiftDerivedOps
 
 extern const SiftDerivedOps sift_proj_derived_ops;
 extern const SiftDerivedOps sift_scope_derived_ops;
-extern bool sift_scope_am_delta_only(Relation base, Relation index, const SiftDerivedLedger *ledger, const SiftPlanSnapshot *plan);
-extern bool sift_scope_am_pairs_changed_nowait(Relation index, const SiftDerivedLedger *ledger);
-extern bool sift_scope_am_replay_lineage(Relation heap, Relation index, const SiftDerivedBase *base,
-										 SiftDerivedBuild *build, SiftPartDesc *superseded);
-extern void sift_scope_am_release_superseded(Relation index, const SiftPartDesc *old_root, const SiftPartDesc *new_root);
-extern const SiftDerivedOps *sift_derived_ops(Relation index);
 extern bytea *sift_derived_parse_options(Datum opts, bool validate, relopt_kind kind, int size, const relopt_parse_elt *tab, int n);
-extern SiftRefreshPolicy sift_derived_policy(Relation index, uint64 live, uint64 dirty);
 extern relopt_kind sift_derived_register_options(void);
 extern uint32 sift_derived_part_id(Relation index);
 typedef struct SiftDerivedPredicate
@@ -347,43 +321,21 @@ extern Datum sift_derived_scalar_datum(const SiftF2Store *store, Form_pg_attribu
 extern SiftDerivedPredicate sift_derived_predicate_begin(Relation heap, List *quals);
 extern bool sift_derived_predicate_pass(const SiftDerivedPredicate *p, const SiftDerivedBase *base, const SiftRowBuf *rows, int r, bool *unknown);
 extern void sift_derived_predicate_end(SiftDerivedPredicate *p);
-extern void sift_derived_append(SiftDerivedBuild *build, const SiftDerivedRecord *record);
-extern void sift_derived_append_carried(SiftDerivedBuild *build, const SiftDerivedRecord *record);
-extern bool sift_derived_track_payload_gen(SiftDerivedBuild *build, uint64 gen);
 extern void sift_derived_retain_superseded(Relation base_rel, const SiftDerivedLedger *previous, SiftDerivedBuild *build,
 										   struct SiftSpool *pending);
 extern SiftAmKind sift_derived_kind(Oid am);
 extern IndexAmRoutine *sift_derived_routine(const SiftDerivedOps *ops);
-extern List *sift_derived_base_names(const char *name);
-extern const char *sift_derived_base_name(Relation index);
-extern bool sift_derived_async_build(Relation index);
-extern SiftDerivedRefresh sift_derived_refresh_mode(Relation index);
 
 extern SiftDerivedBase sift_derived_base_of(Relation heap, Relation index, Relation rel, SiftF2Store *store);
 extern void sift_derived_note_unusable(Relation index, const SiftDerivedBase *base,
 									  const SiftDerivedLinkHeader *header, const char *arm);
 extern SiftDerivedBase sift_derived_bind(Relation heap, Relation index);
-extern bool sift_derived_base_quarantined(Relation heap, Relation index);
 extern SiftDerivedBase sift_derived_bound(Relation heap, Relation index, Relation rel);
-extern Oid sift_derived_named_base(Relation heap, const char *name);
-extern Oid sift_derived_partition_base(Oid base, Relation heap);
-extern SiftDerivedBase sift_derived_choose_base(Relation heap, Relation index, List *exclude, bool required, bool building);
-extern void sift_derived_depend(Relation index, Oid old, Relation base);
 extern void sift_derived_base_close(SiftDerivedBase *base, Relation heap);
 extern SiftDerivedLinkHeader sift_derived_identity(const SiftDerivedBase *base, Relation index);
 extern bool sift_derived_same_base(const SiftDerivedLinkHeader *a, const SiftDerivedLinkHeader *b);
-extern bool sift_derived_ledger_first(Relation index, const SiftColMetaPageData *meta, SiftDerivedLinkHeader *header,
-									  SiftDerivedRecord *first);
-extern bool sift_derived_scope_root(Relation index, const SiftColMetaPageData *meta, SiftDerivedLinkHeader *header, SiftDerivedRecord *root);
 extern void sift_derived_ledger_read(Relation index, const SiftColMetaPageData *meta, SiftDerivedLedger *ledger, bool header_only);
-extern uint64 sift_derived_ledger_write_cost(Relation index, const SiftDerivedLedger *previous);
 extern void sift_derived_ledger_write(Relation index, const SiftDerivedLedger *ledger, const SiftDerivedLedger *previous, SiftUncommittedGuard *parts);
-extern void sift_derived_ledger_write_below(Relation index, const SiftDerivedLedger *ledger, const SiftDerivedLedger *previous, SiftUncommittedGuard *parts, BlockNumber below);
-extern void sift_derived_retire_push(Relation index, SiftExtent *batch, int *nbatch, const SiftExtent *ext, int n, FullTransactionId horizon);
-extern BlockNumber sift_derived_part_hi_block(const SiftPart *p);
-extern bool sift_derived_part_touches_tail(const SiftPart *p, BlockNumber cut, uint64 *pwant);
-extern SiftExtent *sift_derived_tail_take_extents(const SiftExtent *to, int nto, int *to_at, uint32 *to_used, uint64 pwant, int *pnto);
-extern bool sift_derived_tail_cut(Relation index, const SiftDerivedLedger *previous, BlockNumber hw, BlockNumber *cut_out);
 extern bool sift_derived_move_idle_tail(Relation index, const SiftDerivedLedger *previous, SiftUncommittedGuard *guard, uint64 skip_gen_from);
 #define SIFT_DERIVED_PRE_BLOAT_PCT	25
 
@@ -394,17 +346,11 @@ typedef struct SiftDerivedPreReclaim
 	bool		quarantined_bloat;
 } SiftDerivedPreReclaim;
 
-extern bool sift_derived_reclaim_due(Relation index);
-extern SiftDerivedPreReclaim sift_derived_reclaim_pre(Relation index, BlockNumber blocks, bool is_preagg);
-extern bool sift_derived_fresh_tail(Relation index, BlockNumber blocks_before, SiftColMetaPageData *meta_out);
-extern void sift_derived_ledger_account_part(SiftDerivedLedger *ledger, const SiftDerivedRecord *r, bool add);
-extern bool sift_derived_cert_changed(const SiftDerivedLedger *next, const SiftDerivedLedger *prev);
 extern bool sift_derived_next_record(const SiftDerivedLedger *ledger, uint64 gen, int *pos, SiftDerivedRecord *record);
 extern const SiftDerivedRecord *sift_derived_record(const SiftDerivedLedger *ledger, uint64 src_gen);
 extern const SiftDerivedRecord *sift_derived_granule_record(const SiftDerivedLedger *ledger, uint64 src_gen, uint32 g);
 extern SiftDerivedRecord *sift_derived_get(const SiftDerivedLedger *ledger, int i, SiftDerivedRecord *r);
 extern int sift_derived_lower(const SiftDerivedLedger *ledger, uint64 gen);
-extern int sift_derived_record_cmp(const SiftDerivedLedger *ledger, const SiftDerivedRecord *a, const SiftDerivedRecord *b);
 
 typedef struct SiftDerivedRangeIter
 {
@@ -531,38 +477,21 @@ sift_derived_part_needs_repack(const SiftDerivedLedger *previous, uint64 part_ge
 }
 
 extern bool sift_derived_wants_restart(Relation index);
-extern bool sift_derived_needs_refresh(Relation heap, Relation index);
 extern bool sift_derived_has_preagg(Relation base);
 struct SiftTblVis;
 extern bool sift_derived_same_records(const SiftDerivedLedger *a, const SiftDerivedLedger *b);
-extern uint64 sift_derived_step_cap(uint64 budget, bool building, bool has_build, bool budgeted, bool is_global);
-extern bool sift_derived_budget_hit(const SiftDerivedBuild *build);
-extern bool sift_derived_budget_yield(SiftDerivedBuild *build, uint32 next_granule);
-extern void sift_derived_progress_rows(SiftDerivedBuild *build, uint64 rows);
-extern void sift_derived_progress_copied(SiftDerivedBuild *build, uint64 rows);
-extern void sift_derived_progress_carried(SiftDerivedBuild *build, uint64 rows);
-extern bool sift_derived_cursor_before(const SiftDerivedResumeCursor *cursor, uint64 src_gen);
 extern void sift_derived_carry_records(const SiftDerivedLedger *previous, const SiftDerivedSourcePart *s,
 									   int *pos, SiftDerivedBuild *build);
 extern bool sift_derived_copy_granule_prefix(Relation index, const SiftDerivedOps *ops, const SiftDerivedSourcePart *s,
 											 const SiftDerivedLedger *previous, uint32 limit, SiftDerivedBuild *build, bool *stale);
 extern void sift_derived_copy_granule_suffix(const SiftDerivedLedger *previous, uint64 src_gen, uint32 from, SiftDerivedBuild *build);
-extern void sift_derived_finish_source(const SiftDerivedOps *ops, const SiftDerivedSourcePart *s,
-									   const SiftDerivedLedger *previous, const SiftDerivedRecord *old,
-									   SiftDerivedBuild *build, uint64 before_bytes, uint64 before_scanned,
-									   bool merged, SiftDerivedResumeCursor *next_cursor, bool *yielded, bool *more);
 #ifdef SIFT_TESTING
 extern PGDLLIMPORT bool sift_test_derived_change_audit;
 #endif
 extern struct SiftBlockSort *sift_derived_sources(Relation base, const SiftPlanSnapshot *plan, uint64 att_bloom, uint64 budget,
 												   const struct SiftU64Set *unchanged);
 extern int sift_derived_ledger_gens(const SiftDerivedLedger *ledger);
-extern void sift_derived_epoch_add(SiftDerivedLedger *ledger, uint32 part_id, const SiftPartDesc *part);
-extern int sift_derived_epoch_cmp(const void *a, const void *b);
 extern int	sift_derived_epoch_pages(uint32 n);
-extern void sift_derived_preserve_validated(SiftDerivedLedger *next, const SiftDerivedLedger *previous, bool same,
-											 SiftDerivedEpoch *settled, uint32 nsettled);
-extern SiftDerivedEpoch sift_derived_epoch_of(uint32 part_id, const SiftPartDesc *part);
 
 static inline bool
 sift_derived_meta_has_dir(const SiftColMetaPageData *meta)
@@ -574,12 +503,6 @@ extern bool sift_derived_epochs_sufficient(Relation index, const SiftDerivedOps 
 extern bool sift_derived_source_current(Relation index, const SiftDerivedBase *base, const SiftDerivedOps *ops, const SiftDerivedLedger *ledger,
 										const SiftDerivedSourcePart *source, const SiftDerivedRecord *old,
 										const SiftDerivedBase *cd_base, const SiftPlanSnapshot *plan, const void *spec);
-extern bool sift_derived_source_checked(Relation index, const SiftDerivedBase *base, const SiftDerivedOps *ops, const SiftDerivedLedger *ledger,
-										const SiftDerivedSourcePart *source, const SiftDerivedRecord *old,
-										const SiftDerivedBase *cd_base, const SiftPlanSnapshot *plan, const void *spec);
-extern SiftDerivedSourcePart sift_derived_source_part(Relation base, const struct SiftPlanSnapshot *plan, int i,
-													  const SiftPartDesc *part, uint64 att_bloom, struct SiftTblVis *vis);
-extern bool sift_derived_track_col_delta(const SiftDerivedOps *ops);
 extern bool sift_derived_refresh(Relation heap, Relation index, const SiftDerivedBase *base, bool populate, const IndexInfo *info, SiftMaintStep *step);
 extern bool sift_derived_quarantine_guard(Relation index, SiftSubxactFn fn, void *arg,
 										  MemoryContext run_cx, const char *what);
@@ -630,40 +553,5 @@ typedef struct SiftSplitClaimC
 	uint32		first;
 	uint32		end;
 } SiftSplitClaimC;
-
-extern SiftStatus sift_rs_derived_least_loaded(const uint64 *loads, int n,
-											   int *out_idx, SiftErrBuf *err);
-extern SiftStatus sift_rs_derived_claim_worker_cap(uint64 total_granules, int participants,
-												   uint64 *out_cap, SiftErrBuf *err);
-extern SiftStatus sift_rs_derived_plan_split_claims(uint32 ng, uint64 *loads, int participants,
-													uint64 cap, uint64 split_remaining,
-													SiftSplitClaimC *out_claims, int *out_n,
-													SiftErrBuf *err);
-extern SiftStatus sift_rs_derived_tail_take_extents(const SiftExtent *to, int nto, int *to_at,
-													uint32 *to_used, uint64 want, SiftExtent *out,
-													int out_cap, int *pnto, SiftErrBuf *err);
-extern SiftStatus sift_rs_derived_part_hi_block(BlockNumber header_blk, BlockNumber stream_hi,
-												const BlockNumber *extlist_pages, int nextlist_pages,
-												BlockNumber *out_hi, SiftErrBuf *err);
-extern SiftStatus sift_rs_derived_batch_meta_need(const uint32 *total_extents,
-												  const uint32 *extents_off,
-												  const uint32 *inline_meta_len,
-												  int nparts, uint32 dir_meta, uint32 nto,
-												  uint32 page_payload, uint32 extent_size,
-												  uint32 extlist_cap, uint32 *out_meta,
-												  SiftErrBuf *err);
-extern SiftStatus sift_rs_derived_next_tail_cut(BlockNumber cut, BlockNumber span_cut,
-												BlockNumber hw, uint32 min_blocks,
-												BlockNumber *out_cut, bool *out_cont,
-												SiftErrBuf *err);
-extern SiftStatus sift_rs_derived_unchanged_sources(const SiftDerivedEpoch *previous, uint32 nprev,
-													const SiftDerivedEpoch *fresh, uint32 nfresh,
-													const uint32 *cd_part_ids, int ncd_parts,
-													uint64 *out_gens, uint32 *out_n, SiftErrBuf *err);
-extern SiftStatus sift_rs_derived_filter_retained(const uint64 *current_gens, int ncur,
-												  const uint64 *previous_gens, int nprev,
-												  const uint64 *retain_gens, int nretain,
-												  uint64 synthetic_base, int *out_indices,
-												  int *out_n, SiftErrBuf *err);
 
 #endif

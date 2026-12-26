@@ -28,8 +28,6 @@ typedef struct SiftF2MemberRead
 	int64		key;
 } SiftF2MemberRead;
 
-extern const int64 *sift_f2s_selected_key(const SiftF2MemberRead *r, int64 key);
-extern bool sift_f2s_member_add(SiftF2MemberRead *r, int64 member, const int64 *key);
 extern void sift_f2s_read_members(SiftF2MemberRead *r, Relation heap, Relation index, const SiftScopeSpec *spec, Snapshot snap, SiftKeyMap *km);
 
 #endif

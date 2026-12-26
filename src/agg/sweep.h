@@ -37,8 +37,6 @@ extern SiftAggSweep *sift_agg_sweep_begin(const SiftAggSpec *spec, const SiftAgg
 extern SiftAggGroup *sift_agg_sweep_next(SiftAggSweep *w);
 extern void sift_agg_sweep_done(SiftAggSweep *w, SiftAggGroup *g);
 /* The rows of the units, the units read and the spills of the group tables of the bands so far */
-extern double sift_agg_sweep_rows(const SiftAggSweep *w);
-extern uint32 sift_agg_sweep_units(const SiftAggSweep *w);
 extern uint64 sift_agg_sweep_spills(const SiftAggSweep *w);
 extern void sift_agg_sweep_end(SiftAggSweep *w);
 
