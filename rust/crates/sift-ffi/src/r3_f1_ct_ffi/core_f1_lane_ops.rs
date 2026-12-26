@@ -424,10 +424,10 @@ pub(super) fn links_to_rs(
             index, blk, generation, &mut next, err
         ));
         blk = next;
-        n += 1;
         if blk == INVALID_BLOCK_NUMBER {
             break;
         }
+        n += 1;
         *last = blk;
     }
     *count_out = n;
