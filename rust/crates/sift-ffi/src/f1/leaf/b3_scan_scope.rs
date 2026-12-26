@@ -37,6 +37,10 @@ struct SiftScopeSpecC {
     fk: *mut c_char,
     rel: [u8; 40], // SiftScopeRel (5 pointers/fields — check via joined!)
     joined: *mut c_void,
+    via: *mut c_void,
+    cols: *mut c_void,
+    max_multiplicity: f64,
+    text: *mut c_char,
 }
 
 #[repr(C)]

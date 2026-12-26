@@ -8,6 +8,7 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 
 use sift_host::SiftError;
+use sift_pg_base::abi::consts_shared::{SIFT_ARR_INT4, SIFT_ARR_TEXT};
 
 use super::{p2u, u2p};
 use crate::agg::plan::host::client::{
@@ -413,8 +414,7 @@ pub(crate) fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 } else {
                     let old = mem_op(6, a.p[4], ptr::null_mut(), ptr::null_mut(), 0, 0, 0)?;
                     let kd = fd_get(a.p[2], FD_SIFTARRQUERY_KIND);
-                    let added = if kd == 2 {
-                        // SIFT_ARR_TEXT == 2
+                    let added = if kd == u64::from(SIFT_ARR_TEXT) {
                         let mut ta = SiftApArgs::default();
                         ta.u[0] = 6;
                         ta.u[1] = val;
@@ -425,7 +425,7 @@ pub(crate) fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                             &[p2, p2u(ta.p[0]), ta.u[0], 0, p3],
                         )?
                     } else {
-                        let iv = if kd == 0 {
+                        let iv = if kd == u64::from(SIFT_ARR_INT4) {
                             val as i32 as i64
                         } else {
                             val as i64

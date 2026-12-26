@@ -95,6 +95,7 @@ pub const SIFT_API_PROJ: u32 = 3;
 pub const SIFT_API_SCOPE: u32 = 5;
 pub const SIFT_API_TABLE: u32 = 2;
 pub const SIFT_ARENA_ALIGN: usize = 64;
+pub const SIFT_ARR_INT4: u32 = 2;
 pub const SIFT_ARR_TEXT: u32 = 1;
 pub const SIFT_BATCH_DIRECT: i32 = 0;
 pub const SIFT_BUDGET_HASH_MEM: i32 = 1;

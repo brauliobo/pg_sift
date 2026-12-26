@@ -5,6 +5,8 @@
 #pragma GCC diagnostic ignored "-Wmissing-prototypes"
 #include "host_pg/col_f1_rs.h"
 #include "access/multixact.h"
+#include "access/reloptions.h"
+#include "catalog/pg_class.h"
 #include "catalog/pg_description.h"
 #include "catalog/pg_operator_d.h"
 #include "catalog/storage.h"
@@ -13,6 +15,7 @@
 #include "col/keystore/keystore.h"
 #include "col/scope/journal_fill.h"
 #include "commands/comment.h"
+#include "commands/defrem.h"
 #include "commands/matview.h"
 #include "commands/progress.h"
 #include "commands/tablecmds.h"
@@ -31,8 +34,10 @@
 #include "parser/parser.h"
 #include "rewrite/rewriteDefine.h"
 #include "storage/proc.h"
+#include "utils/lsyscache.h"
 #include "utils/rls.h"
 #include "utils/ruleutils.h"
+#include "utils/syscache.h"
 #include "utils/tuplesort.h"
 #include "utils/wait_event.h"
 
@@ -537,6 +542,34 @@ int sift_scope_journals_probe(Relation index, int scope, int fail_at, bool *fail
 	return e ? (FreeErrorData(e), (*failed = true), counted) : counted;
 }
 #endif
+/* The scope option of the sift_col index or sift_table owner and the table it is over, from the catalogs alone: owner may be dropped or rebuilt meanwhile, so nothing is opened or locked */
+static char *owner_scope_text(Oid owner, Oid am, Oid *fact) {
+	HeapTuple itup = SearchSysCache1(INDEXRELID, ObjectIdGetDatum(owner));
+	if (!HeapTupleIsValid(itup))
+		return NULL;
+	Form_pg_index ix = (Form_pg_index) GETSTRUCT(itup);
+	*fact = ix->indrelid;
+	AttrNumber member = ix->indnatts > 0 ? ix->indkey.values[0] : InvalidAttrNumber;
+	HeapTuple ctup = ix->indisvalid && ix->indisready ? SearchSysCache1(RELOID, ObjectIdGetDatum(owner)) : NULL;
+	ReleaseSysCache(itup);
+	if (!HeapTupleIsValid(ctup))
+		return NULL;
+	Oid owner_am = ((Form_pg_class) GETSTRUCT(ctup))->relam;
+	bool isnull;
+	Datum opts = SysCacheGetAttr(RELOID, ctup, Anum_pg_class_reloptions, &isnull);
+	char *text = NULL;
+	if (!isnull && (owner_am == am || owner_am == sift_catalog()->scope_am)) {
+		const char *opt = owner_am == sift_catalog()->scope_am ? "pairs" : "scope";
+		foreach_node(DefElem, d, untransformRelOptions(opts))
+			if (strcmp(d->defname, opt) == 0)
+				text = defGetString(d);
+	}
+	ReleaseSysCache(ctup);
+	if (text == NULL || owner_am != sift_catalog()->scope_am)
+		return text;
+	char *attname = member > 0 ? get_attname(*fact, member, true) : NULL;
+	return attname != NULL ? psprintf("_scope: %s -> %s", quote_identifier(attname), text) : NULL;
+}
 static void scope_leaf_op(int32 op, CpgCall *c) {
 	int w = (int) c->i[0];
 	if (op == 1) {
@@ -608,6 +641,14 @@ static void scope_leaf_op(int32 op, CpgCall *c) {
 			(void) (c->b[0] ? (sift_scope_floor_get(c->p[0], (int) c->i[1], c->p[1]), 0) : c->b[1] ? (int) (c->u[0] = sift_scope_paid(c->p[0], c->p[1], (int) c->i[1])) : (sift_scope_columns(c->p[0], sift_scope_specs(c->p[0])->s[(int) c->i[1]]->key_name, &kept, &all), (c->i[2] = kept)));
 		} else
 			(void) (w == 0 ? (int) (c->u[0] = sift_catmemo_begin(ring)) : w == 1 ? (c->b[0] = sift_catmemo_valid(ring, c->u[0])) : w == 2 ? (int) (c->i[1] = (int64) sift_conn_take(c->p[0], c->p[1], c->p[2], c->p[3], NULL)) : w == 6 ? (int) (uintptr_t) (c->p[2] = c->i[1] == 2 ? sift_conn_tags_lazy((AttrNumber) c->i[2], groups_fill_cb, c->p[0]) : sift_conn_tags((AttrNumber) c->i[2], c->p[0], (uint32) c->u[0], c->p[1])) : w == 7 ? (LockRelationOid(RelationGetRelid((Relation) c->p[1]), ShareUpdateExclusiveLock), (void) sift_conn_enable(c->p[0], c->p[1], c->b[0], (AttrNumber) c->i[1]), 0) : w == 8 ? (int) (uintptr_t) (c->p[1] = c->b[0] ? (UnregisterSnapshot(c->p[0]), NULL) : RegisterSnapshot(IsInParallelMode() ? GetActiveSnapshot() : GetTransactionSnapshot())) : c->i[1] == 0 ? (sift_cache_register(&groups_kind), 0) : (int) (c->d[0] = sift_conn_rows_of(c->p[0])));
+	} else if (op == 10) {
+		Oid fact = InvalidOid;
+		const char *text = owner_scope_text((Oid) c->u[0], ((Relation) c->p[1])->rd_rel->relam, &fact);
+		const char *err = NULL;
+		SiftScopeSpecs *specs = text != NULL && strcmp(text, "off") != 0 ? sift_scope_parse(text, &err) : NULL;
+		c->u[1] = fact;
+		c->i[1] = specs != NULL ? specs->n : 0;
+		c->p[2] = specs != NULL ? specs->s : NULL;
 	} else if (op == 9) {
 		if (w == 2) {
 			Relation rel = c->p[1];

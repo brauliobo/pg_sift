@@ -64,26 +64,7 @@ struct InScopeRs {
     n: u32,
 }
 
-#[repr(C)]
-#[derive(Copy, Clone)]
-struct SiftDvDescC {
-    part: u32,
-    count: u32,
-}
-
-#[repr(C)]
-#[derive(Copy, Clone)]
-struct SiftDvRecC {
-    xid: u32,
-    cid: u32,
-    gen_id: u64,
-    desc: SiftDvDescC,
-    bitmap: bool,
-    _pad: [u8; 7],
-    _tail: [u8; 1040],
-}
-
-use crate::host::types::SiftCUnitViewC;
+use crate::host::types::{CSiftDvRec, SiftCUnitViewC};
 
 unsafe extern "C" {
     static mut sift_col_gkept_stat: [i64; 4];
@@ -312,7 +293,7 @@ fn run_tomb_ops(fcinfo: *mut c_void, w: i64, c: &mut CpgCall) -> Result<(), Sift
             } else {
                 let mut walk = [0u8; 256];
                 let mut buf = [MaybeUninit::<SiftTombC>::zeroed(); SIFT_TOMB_CAP];
-                let mut dv = MaybeUninit::<SiftDvRecC>::zeroed();
+                let mut dv = MaybeUninit::<CSiftDvRec>::zeroed();
                 let mut wc = CpgCall::default()
                     .i(0, 3)
                     .i(1, 3)
@@ -338,7 +319,7 @@ fn run_tomb_ops(fcinfo: *mut c_void, w: i64, c: &mut CpgCall) -> Result<(), Sift
                         let v = [
                             r.xid as usize,
                             r.cid as usize,
-                            r.gen_id as usize,
+                            r.generation as usize,
                             r.desc.part as usize,
                             r.desc.count as usize,
                             usize::from(r.bitmap),

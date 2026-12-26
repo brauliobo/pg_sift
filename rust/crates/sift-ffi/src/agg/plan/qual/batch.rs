@@ -17,6 +17,7 @@ use sift_host::SiftError;
 
 use crate::agg::plan::expr::compile::{pgexpr_exec, pgexpr_renumber};
 use crate::agg::plan::expr::lower::{CSiftAggInCol, CSiftAggInput};
+use crate::agg::plan::node::misc::CSiftAggExec;
 use crate::agg::plan::s1::host::{S1Io, pg_list_op, s1_ast_6, s1_ast_q, s1_bms, s1_exec_q};
 use crate::agg_core::exec::{
     CSiftBatchSel, CSiftVec, SVEC_BOOL, SVEC_DATUM, SVEC_F64, SVEC_I32, SVEC_I64, SVEC_STRVIEW,
@@ -58,13 +59,6 @@ struct CSiftAggBatchHead {
     col: *const CSiftVec,
     masks: *const c_void,
     mask: *const u64,
-}
-
-#[repr(C)]
-struct CSiftAggExecHead {
-    ps: *mut c_void,
-    qual: *mut CSiftAggPgExpr,
-    qual_uncast: *mut CSiftAggPgExpr,
 }
 
 struct RustQualSource {
@@ -615,7 +609,7 @@ pub(crate) fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
         101 => {
             let prep = if r.a[5] != 0 {
                 // SAFETY: non-null `SiftAggExec*`.
-                unsafe { (*(r.a[5] as usize as *const CSiftAggExecHead)).qual }
+                unsafe { (*(r.a[5] as usize as *const CSiftAggExec)).qual.cast() }
             } else {
                 ptr::null_mut()
             };
@@ -630,7 +624,11 @@ pub(crate) fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
             } else {
                 let prep = if r.a[5] != 0 {
                     // SAFETY: non-null `SiftAggExec*`.
-                    unsafe { (*(r.a[5] as usize as *const CSiftAggExecHead)).qual_uncast }
+                    unsafe {
+                        (*(r.a[5] as usize as *const CSiftAggExec))
+                            .qual_uncast
+                            .cast()
+                    }
                 } else {
                     ptr::null_mut()
                 };

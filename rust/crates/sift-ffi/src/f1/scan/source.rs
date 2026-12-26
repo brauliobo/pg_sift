@@ -32,7 +32,7 @@ use crate::f1::scan::{
     CS_OFF_PTID, CS_OFF_PTID_UNSORTED, CS_OFF_SCAN, CS_OFF_SCHEMA, CS_OFF_SEG, CS_OFF_SIG_GEN,
     CS_OFF_SUPER, CS_OFF_TEST_RING, CS_OFF_TESTS, CS_OFF_WTOK, CSEG_OFF_NSB, CSEG_OFF_SBDIR,
     ColCursorC, ColGroupC, ColMemC, ColTestC, ColUnitC, DIR_OFF_META, DIR_OFF_PARTIAL,
-    SIFT_GORD_PIN_MAX, SiftColCountersFullC, SiftColSBRefC, SiftColVisibilityC,
+    SIFT_GORD_PIN_MAX, SiftColCountersC, SiftColSBRefC, SiftColVisibilityC,
     alloc_in_try as r3_b_alloc_in_try, alloc_zero_in_try as r3_b_alloc_zero_in_try, bit_test,
     check_status, palloc0_try as r3_b_palloc0_try, pfree_try as r3_b_pfree_try, r3_c_bits_count,
     r3_c_bits_to_idx, r3_c_check_access_try, r3_c_chunk_mcxt, r3_c_close_pg_try, r3_c_cpu_active,
@@ -76,9 +76,9 @@ pub(crate) unsafe fn src_field_mut<T>(src: *mut c_void, off: usize) -> *mut T {
 }
 
 #[inline]
-unsafe fn src_cnt(src: *mut c_void) -> *mut SiftColCountersFullC {
+unsafe fn src_cnt(src: *mut c_void) -> *mut SiftColCountersC {
     // SAFETY: Caller guarantees `src` is valid.
-    unsafe { (src as *mut u8).add(CS_OFF_CNT) as *mut SiftColCountersFullC }
+    unsafe { (src as *mut u8).add(CS_OFF_CNT) as *mut SiftColCountersC }
 }
 
 #[inline]

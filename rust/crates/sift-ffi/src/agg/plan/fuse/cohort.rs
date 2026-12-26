@@ -6,6 +6,7 @@ use core::ptr;
 use sift_host::SiftError;
 
 use crate::agg::plan::node::driver::CExecArgs;
+use crate::f2::scope::unnest::run::abi::CSiftAggScanArm;
 use crate::r3_aex_ffi::agg_abi::CSiftAggSpec;
 use crate::r3_aex_ffi::group_abi::CSiftAggGroup;
 
@@ -16,7 +17,11 @@ use crate::agg::plan::node::{
     pg_bms_free, pg_gucs, pg_mcxt_create,
 };
 
-fn cohort_owner(st: *mut c_void, cohort: *mut c_void, idx: i32) -> Result<*mut c_void, SiftError> {
+pub(crate) fn cohort_owner(
+    st: *mut c_void,
+    cohort: *mut c_void,
+    idx: i32,
+) -> Result<*mut c_void, SiftError> {
     Ok(ca_call3(35, 10, 1, idx, st, cohort, ptr::null_mut())?.p[2])
 }
 
@@ -118,7 +123,7 @@ pub(crate) fn exec_host_fuse(op: u32, a: &mut CExecArgs) -> Result<(), SiftError
             Ok(())
         }
         17 => {
-            let owner = cohort_owner(st, a.ptr_a, a.i32_a)?;
+            let owner = a.ptr_a;
             let m = ca_call(35, 9, 3, owner, ptr::null_mut())?;
             let rm = ca_call(35, 9, 14, owner, ptr::null_mut())?;
             let gcx = if rm.p[3].is_null() {
@@ -131,15 +136,6 @@ pub(crate) fn exec_host_fuse(op: u32, a: &mut CExecArgs) -> Result<(), SiftError
             Ok(())
         }
         18 | 19 => {
-            #[repr(C)]
-            #[derive(Copy, Clone)]
-            struct CSiftAggScanArm {
-                spec: *const CSiftAggSpec,
-                group: *mut CSiftAggGroup,
-                stats: *mut c_void,
-                gate: *const c_void,
-                star: *mut c_void,
-            }
             let cm = ca_call(35, 10, 0, st, a.ptr_a)?;
             let narms = cm.s[1].max(0) as usize;
             let shared_budget = cm.p[2];
@@ -186,8 +182,8 @@ pub(crate) fn exec_host_fuse(op: u32, a: &mut CExecArgs) -> Result<(), SiftError
                 let sp = ca_call(35, 9, 19, owner, ptr::null_mut())?;
                 arms.push(CSiftAggScanArm {
                     spec: os.p[1].cast(),
-                    group: grp,
-                    stats: sp.p[1],
+                    group: grp.cast(),
+                    stats: sp.p[1].cast(),
                     gate: ptr::null(),
                     star: os.p[5],
                 });
@@ -208,7 +204,7 @@ pub(crate) fn exec_host_fuse(op: u32, a: &mut CExecArgs) -> Result<(), SiftError
                     if !arms[i].star.is_null() {
                         let _ = ca_call_b(35, 7, 2, owners[i], ptr::null_mut(), true, false)?;
                     }
-                    unsafe { sift_agg_group_finish(arms[i].group) };
+                    unsafe { sift_agg_group_finish(arms[i].group.cast()) };
                 }
                 if cohort_keep(st, a.ptr_a, &alone, true)? {
                     let _ = ca_call(35, 10, 3, st, a.ptr_a)?;
@@ -235,7 +231,7 @@ pub(crate) fn exec_host_fuse(op: u32, a: &mut CExecArgs) -> Result<(), SiftError
                     if !arms[i].star.is_null() {
                         let _ = ca_call_b(35, 7, 2, owners[i], ptr::null_mut(), true, false)?;
                     }
-                    unsafe { sift_agg_group_finish(arms[i].group) };
+                    unsafe { sift_agg_group_finish(arms[i].group.cast()) };
                 }
                 let _ = ca_call(35, 10, 3, st, a.ptr_a)?;
             }

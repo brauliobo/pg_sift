@@ -23,21 +23,35 @@ use crate::f1::engine::preagg_orch::{
 };
 use crate::f1::root::scan_sample_exports::{SiftRollupCoverDescC, sift_rs_eng_rollup_covers};
 use crate::guard::host_try;
+use crate::r3_aex_ffi::agg_abi::CSiftAggPipe;
+
+/// The group a sink folds into: a parallel pipe gets one for each morsel, so it is read at the offer.
+#[derive(Copy, Clone)]
+pub(super) enum GroupRef {
+    Direct(*mut c_void),
+    Pipe(*const CSiftAggPipe),
+}
+
+impl GroupRef {
+    pub(super) unsafe fn get(self) -> *mut c_void {
+        match self {
+            Self::Direct(group) => group,
+            // SAFETY: the pipe outlives the sinks bound to it.
+            Self::Pipe(pipe) => unsafe { (*pipe).group },
+        }
+    }
+}
 
 pub(super) struct SegCountState {
     pub(super) next: *const SiftF1UnitSinkC,
-    pub(super) group: *mut c_void,
+    pub(super) group: GroupRef,
     pub(super) stats: *mut c_void,
     pub(super) counted: Vec<*const c_void>,
     pub(super) read: Vec<*const c_void>,
 }
 
 impl SegCountState {
-    pub(super) fn new(
-        next: *const SiftF1UnitSinkC,
-        group: *mut c_void,
-        stats: *mut c_void,
-    ) -> Self {
+    pub(super) fn new(next: *const SiftF1UnitSinkC, group: GroupRef, stats: *mut c_void) -> Self {
         Self {
             next,
             group,
@@ -75,7 +89,7 @@ impl SegCountState {
         };
         if seg.is_null()
             || self.read.contains(&seg)
-            || !unsafe { sift_cpg_f1_agg_takes_cells(self.group) }
+            || !unsafe { sift_cpg_f1_agg_takes_cells(self.group.get()) }
         {
             return call_next();
         }
@@ -90,7 +104,7 @@ impl SegCountState {
                 ..AggAccC::default()
             };
             host_try(|heb| unsafe {
-                sift_cpg_f1_agg_merge_cells(self.group, ptr::null(), &acc, 1, heb)
+                sift_cpg_f1_agg_merge_cells(self.group.get(), ptr::null(), &acc, 1, heb)
             })?;
         }
         unsafe { sift_cpg_f1_stats_add(self.stats, 0, 1, 0, 0, 0, 0) };
@@ -582,7 +596,7 @@ pub unsafe extern "C" fn sift_rs_f1_dict_count_begin(
                 offer: Some(bi.offer_tramp),
                 arg: ptr::null_mut(),
             },
-            seg: SegCountState::new(next.cast(), bi.group, bi.stats),
+            seg: SegCountState::new(next.cast(), GroupRef::Direct(bi.group), bi.stats),
             leaf: bi.leaf,
             op: bi.op,
             val,

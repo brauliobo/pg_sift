@@ -394,7 +394,7 @@ fn qual_fuse_and_plan_core_rules() {
     assert!(part_prune_start_share(true, 4, true, true, 2.0, 0.33) > 0.4);
     assert_eq!(topk_limit_plus_offset(10, 5, 100), 15);
     assert_eq!(topk_limit_plus_offset(i64::MAX, 1, i64::MAX), 0);
-    assert!(topk_path_force_skip(true, true, 200.0, 100.0));
+    assert!(topk_path_force_skip(true, 200.0, 100.0));
     assert_eq!(
         rows_served_asks(1, 1, true, true),
         SIFT_ROWS_TOTALS | SIFT_ROWS_DERIVED | SIFT_ROWS_STAR | SIFT_ROWS_TEXT

@@ -30,6 +30,7 @@ use crate::f1::root::a3_ops::{
 };
 use crate::f1::store_ops::elem::sift_f1_source_units;
 use crate::f1::store_ops::zone::sift_f1_spec_scan;
+use crate::f2::scope::unnest::run::abi::CSiftAggScanArm;
 use crate::flip5_agg_exec::gather::sift_gather_width;
 use crate::r3_aex_ffi::unnest_leaf_ffi::sift_agg_unnest_cardinality;
 use crate::r3_aex_ffi::unnest_plan_ffi::sift_un_fn_late;
@@ -47,14 +48,6 @@ fn to_sift_vec(v: CSiftVec) -> SiftVecC {
     // SAFETY: `CSiftVec` and `SiftVecC` are identical `#[repr(C)]` mirrors of C `SiftVec`.
     const _: () = assert!(size_of::<CSiftVec>() == size_of::<SiftVecC>());
     unsafe { ptr::read(ptr::from_ref(&v).cast::<SiftVecC>()) }
-}
-
-#[repr(C)]
-struct SiftAggScanArmC {
-    spec: *const c_void,
-    group: *mut c_void,
-    stats: *mut c_void,
-    star: *mut c_void,
 }
 
 unsafe fn un_heap_load(u: &mut UnRun, tag: u64) -> Result<bool, SiftError> {
@@ -795,11 +788,11 @@ pub(super) unsafe fn un_op_batch(op: c_int, c: *mut CpgCall, eb: *mut SiftErrBuf
                     let u = unsafe { &mut *c.p[0].cast::<UnRun>().add(idx) };
                     let m = unsafe { &mut *c.p[1].cast::<F1UnnestArmMap>().add(idx) };
                     if !c.b[0] {
-                        let a = unsafe { &*c.p[2].cast::<SiftAggScanArmC>().add(idx) };
+                        let a = unsafe { &*c.p[2].cast::<CSiftAggScanArm>().add(idx) };
                         c.p[0] = ptr::from_mut(u).cast();
-                        c.p[1] = a.spec.cast_mut();
+                        c.p[1] = a.spec.cast_mut().cast();
                         c.p[2] = a.group;
-                        c.p[3] = a.stats;
+                        c.p[3] = a.stats.cast();
                         c.p[4] = a.star;
                     } else {
                         let inp = unsafe { &mut *c.p[2].cast::<SiftAggInputC>() };

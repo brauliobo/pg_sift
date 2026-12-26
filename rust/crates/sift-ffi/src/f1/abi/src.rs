@@ -20,7 +20,7 @@ use crate::f1::core::src_zone::{SiftColPruneC, SiftSrcPruneC};
 use crate::f1::core::store_card::{SiftSrcLayoutC, SiftSrcLeafC};
 use crate::f1::scan::{
     COL_TEST_CACHE, ColCursorC, ColGOrdMemC, ColMemC, ColTestC, ColUnitC, SIFT_GORD_PIN_MAX,
-    SiftColCountersFullC, SiftColVisibilityC,
+    SiftColCountersC, SiftColVisibilityC,
 };
 use crate::f1::store_ops::member::SiftF1MemberC;
 use crate::f1::wbuf::{SiftCWbufKeysC, SiftCWbufTokenC, SiftSegEntryC};
@@ -338,7 +338,7 @@ pub struct SiftColSourceC {
     pub counted: u32,
     pub ntests: c_int,
     pub test_ring: SiftRingC,
-    pub cnt: SiftColCountersFullC,
+    pub cnt: SiftColCountersC,
     pub ptid: *mut u64,
     pub ptid_unsorted: bool,
     pub nptid: u32,

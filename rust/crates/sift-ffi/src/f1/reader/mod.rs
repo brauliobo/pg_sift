@@ -310,7 +310,7 @@ pub unsafe extern "C" fn sift_rs_f1_idx_close(
         })?;
         crate::guard::host_try(|eb| {
             // SAFETY: `indexoid` is valid.
-            unsafe { r3_a_col_maint_tick_try(indexoid, dirty_rows, eb) }
+            unsafe { r3_a_col_maint_tick_try(indexoid, dirty_rows as i64, eb) }
         })?;
         Ok(())
     })

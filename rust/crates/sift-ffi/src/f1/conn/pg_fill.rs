@@ -80,7 +80,7 @@ pub(crate) unsafe fn conn_fill_batch_rs(
         let mut s = SiftConnProbeScanC {
             heap: ptr::null_mut(),
             idx: ptr::null_mut(),
-            ix: [0; 14],
+            ix: [0; 10],
         };
         unsafe { conn_probe_reads_rs(fc.probe, 0, 0) };
         crate::try_status!(unsafe { conn_probe_open_rs(fc.probe, &mut s, err) });
@@ -585,7 +585,7 @@ pub unsafe extern "C" fn sift_conn_probe_batch(
             let mut s = SiftConnProbeScanC {
                 heap: ptr::null_mut(),
                 idx: ptr::null_mut(),
-                ix: [0; 14],
+                ix: [0; 10],
             };
             conn_probe_reads_rs(p, 0, 0);
             crate::try_status!(conn_probe_open_rs(p, &mut s, eb));

@@ -45,7 +45,7 @@ pub struct SiftConnProbeC {
 pub struct SiftConnProbeScanC {
     pub heap: *mut c_void,
     pub idx: *mut c_void,
-    pub ix: [u64; 14],
+    pub ix: [u64; 10],
 }
 
 #[repr(C)]

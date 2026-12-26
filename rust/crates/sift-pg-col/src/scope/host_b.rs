@@ -6,13 +6,12 @@ use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use std::format;
 
-use crate::{
-    am::host_a::NO_LOCK, am::host_a::cm_op, am::host_a::cm_rel_info,
-    am::host_a::sift_cpg_get_attnum, am::host_a::sift_cpg_index_close,
-    am::host_a::sift_cpg_rel_oid, am::host_a::sift_r3_proj_quote_ident,
+use crate::am::host_a::{
+    NO_LOCK, cm_op, cm_rel_info, sift_cpg_get_attnum, sift_cpg_mcxt_create, sift_cpg_mcxt_current,
+    sift_cpg_mcxt_switch, sift_cpg_rel_oid, sift_r3_proj_quote_ident,
 };
-use crate::{pg_prim::CpgCall, pg_prim::sift_cpg_get_attname};
-use crate::{scope::host_a::read_spec, scope::host_a::sc_op};
+use crate::pg_prim::{CpgCall, sift_cpg_get_attname, sift_host_pg_mcxt_delete};
+use crate::scope::host_a::{read_spec, sc_op};
 
 pub use crate::{scope::host_b2::sift_cpg_sj_op, scope::host_b2::sift_cpg_sm_op};
 
@@ -125,90 +124,90 @@ pub(super) unsafe fn resolve_tagatt_rs(
     if !unsafe { crate::am::tramps::sift_col_track_ctid(index) } {
         return Ok(0);
     }
-    // Delegate the SysCache + scope_parse lookup cleanly via scope_leaf or Rust
-    let mut oc = CpgCall::default();
-    oc.i[0] = 16;
-    oc.u[0] = owner as u64;
-    let st = unsafe { cm_op(12, &mut oc, eb) };
-    if st != SiftStatus::Ok || !oc.b[0] {
-        return Ok(0);
+    let outer = unsafe { sift_cpg_mcxt_current() };
+    let mut cx = ptr::null_mut();
+    let st = unsafe {
+        sift_cpg_mcxt_create(outer, c"sift scope journal tag".as_ptr(), true, &mut cx, eb)
+    };
+    if st != SiftStatus::Ok {
+        return Err(st);
     }
-    let mut rc = CpgCall::default();
-    rc.i[0] = 15;
-    rc.u[0] = owner as u64;
-    rc.i[1] = NO_LOCK as i64;
-    let st = unsafe { cm_op(12, &mut rc, eb) };
-    if st != SiftStatus::Ok || rc.p[1].is_null() {
-        return Ok(0);
+    unsafe { sift_cpg_mcxt_switch(cx) };
+    let att = unsafe { journal_tagatt(owner, heap, index, eb) };
+    unsafe { sift_cpg_mcxt_switch(outer) };
+    let st = unsafe { sift_host_pg_mcxt_delete(cx.cast(), eb) };
+    if st != SiftStatus::Ok {
+        return Err(st);
     }
-    let idx = rc.p[1];
-    let info = unsafe { cm_rel_info(idx) };
+    att
+}
+
+unsafe fn journal_tagatt(
+    owner: u32,
+    heap: *mut c_void,
+    index: *mut c_void,
+    eb: *mut SiftErrBuf,
+) -> Result<i16, SiftStatus> {
+    let mut sc = CpgCall::default();
+    sc.u[0] = u64::from(owner);
+    sc.p[1] = index;
+    let st = unsafe { sc_op(10, &mut sc, eb) };
+    if st != SiftStatus::Ok {
+        return Err(st);
+    }
+    let specs = sc.p[2].cast::<*const c_void>();
     let mut att = 0i16;
-    if info.b[1] && info.b[2] {
-        let mut sc = CpgCall::default();
-        sc.p[0] = idx;
-        sc.i[0] = -1;
-        if unsafe { sc_op(1, &mut sc, eb) } == SiftStatus::Ok {
-            let n = sc.i[1];
-            let fact = info.u[1] as u32;
-            let hoid = unsafe { sift_cpg_rel_oid(heap) };
-            let iinfo = unsafe { cm_rel_info(index) };
-            let ik0 = unsafe { *(iinfo.p[2].cast::<i16>()) };
-            for i in 0..n {
-                sc.i[0] = i;
-                if unsafe { sc_op(1, &mut sc, eb) } != SiftStatus::Ok {
-                    break;
-                }
-                let s_ptr = sc.p[3];
-                let sv0 = match unsafe { read_spec(s_ptr, 0, eb) } {
-                    Ok(v) => v,
-                    Err(_) => continue,
-                };
-                let nj = if sv0.has_joined { 3 } else { 1 };
-                for j in 0..nj {
-                    let sv = match unsafe { read_spec(s_ptr, j, eb) } {
-                        Ok(v) => v,
-                        Err(_) => continue,
-                    };
-                    if sv.schema.is_null() && fact == 0 {
-                        continue;
-                    }
-                    let mut rc2 = CpgCall::default();
-                    rc2.i[0] = 18;
-                    rc2.u[0] = fact as u64;
-                    rc2.p[0] = sv.schema as *mut c_void;
-                    rc2.p[1] = sv.name as *mut c_void;
-                    rc2.i[1] = NO_LOCK as i64;
-                    rc2.b[0] = true;
-                    if unsafe { cm_op(12, &mut rc2, eb) } != SiftStatus::Ok
-                        || rc2.u[1] as u32 != hoid
-                    {
-                        continue;
-                    }
-                    let a = unsafe { sift_cpg_get_attnum(hoid, sv.a) };
-                    let b = unsafe { sift_cpg_get_attnum(hoid, sv.b) };
-                    if a <= 0 || b <= 0 {
-                        continue;
-                    }
-                    let (want0, want1) = if j == 2 { (b, a) } else { (a, b) };
-                    if ik0 != want0 {
-                        continue;
-                    }
-                    let mut ic = CpgCall::default();
-                    ic.i[0] = 4;
-                    ic.p[0] = index;
-                    ic.i[1] = want1 as i64;
-                    if unsafe { cm_op(17, &mut ic, eb) } == SiftStatus::Ok && ic.i[1] != 0 {
-                        att = want1;
-                        break;
-                    }
-                }
-                if att != 0 {
-                    break;
-                }
+    let n = sc.i[1] as usize;
+    let fact = sc.u[1] as u32;
+    let hoid = unsafe { sift_cpg_rel_oid(heap) };
+    let iinfo = unsafe { cm_rel_info(index) };
+    let ik0 = unsafe { *(iinfo.p[2].cast::<i16>()) };
+    for i in 0..n {
+        let s_ptr = unsafe { *specs.add(i) };
+        let sv0 = match unsafe { read_spec(s_ptr, 0, eb) } {
+            Ok(v) => v,
+            Err(_) => continue,
+        };
+        let nj = if sv0.has_joined { 3 } else { 1 };
+        for j in 0..nj {
+            let sv = match unsafe { read_spec(s_ptr, j, eb) } {
+                Ok(v) => v,
+                Err(_) => continue,
+            };
+            if sv.schema.is_null() && fact == 0 {
+                continue;
+            }
+            let mut rc2 = CpgCall::default();
+            rc2.i[0] = 18;
+            rc2.u[0] = fact as u64;
+            rc2.p[0] = sv.schema as *mut c_void;
+            rc2.p[1] = sv.name as *mut c_void;
+            rc2.i[1] = NO_LOCK as i64;
+            rc2.b[0] = true;
+            if unsafe { cm_op(12, &mut rc2, eb) } != SiftStatus::Ok || rc2.u[1] as u32 != hoid {
+                continue;
+            }
+            let a = unsafe { sift_cpg_get_attnum(hoid, sv.a) };
+            let b = unsafe { sift_cpg_get_attnum(hoid, sv.b) };
+            if a <= 0 || b <= 0 {
+                continue;
+            }
+            let (want0, want1) = if j == 2 { (b, a) } else { (a, b) };
+            if ik0 != want0 {
+                continue;
+            }
+            let mut ic = CpgCall::default();
+            ic.i[0] = 4;
+            ic.p[0] = index;
+            ic.i[1] = want1 as i64;
+            if unsafe { cm_op(17, &mut ic, eb) } == SiftStatus::Ok && ic.i[1] != 0 {
+                att = want1;
+                break;
             }
         }
+        if att != 0 {
+            break;
+        }
     }
-    unsafe { sift_cpg_index_close(idx, NO_LOCK) };
     Ok(att)
 }

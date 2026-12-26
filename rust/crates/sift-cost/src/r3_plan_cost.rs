@@ -44,13 +44,8 @@ pub fn topk_limit_plus_offset(limit: i64, offset: i64, max_k: i64) -> u32 {
 
 /// Returns true when forced-agg mode should skip a dominated custom path (`sift_agg_topk_paths`).
 #[inline]
-pub fn topk_path_force_skip(
-    force: bool,
-    is_custom: bool,
-    total_cost: f64,
-    cheapest_custom: f64,
-) -> bool {
-    force && is_custom && total_cost > cheapest_custom * 1.01
+pub fn topk_path_force_skip(force: bool, total_cost: f64, cheapest_custom: f64) -> bool {
+    force && total_cost > cheapest_custom * 1.01
 }
 
 /// Computes required `SiftOrderOps.rows_serves` capability bitmask (`topn_rows.c`).

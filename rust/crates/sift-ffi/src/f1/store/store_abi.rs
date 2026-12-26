@@ -464,8 +464,10 @@ pub(crate) unsafe fn f1c_meta_peek_rs(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut nblks = 0u32;
-    crate::try_status!(rel_nblocks(index, &mut nblks, err));
-    if rel_info(index).is_partitioned_index || nblks <= SIFT_DIRECTORY_BLKNO {
+    if !rel_info(index).is_partitioned_index {
+        crate::try_status!(rel_nblocks(index, &mut nblks, err));
+    }
+    if nblks <= SIFT_DIRECTORY_BLKNO {
         unsafe { *written = false };
         return SiftStatus::Ok;
     }

@@ -28,7 +28,7 @@ use crate::f1::scan::{
     CS_OFF_ARENA, CS_OFF_CHUNK_UNITS, CS_OFF_CNT, CS_OFF_MCXT, CS_OFF_PLAN_COLD, CS_OFF_PLAN_WANT,
     CS_OFF_SCHEMA, CS_OFF_UNIT_SEG, CS_OFF_UNITS_LOADED, ColCursorC, ColMemC, ColUnitC,
     SIFT_COLENC_CC, SIFT_COLOP_CONTAINS, SIFT_COLOP_PREFIX, SIFT_COLOP_SUFFIX, SIFT_CT_RANGE,
-    SiftColCountersFullC, bit_test,
+    SiftColCountersC, bit_test,
 };
 use crate::f1::seg::SiftColSegmentC;
 use crate::f1::seg::seg_core_exports::{sift_rs_cseg_unit_plan, sift_rs_cseg_unit_view};
@@ -341,7 +341,7 @@ pub(crate) unsafe fn r3_c_filter_run_window_try(
                 for w in 0..nw {
                     unsafe { *(*sel).bits.add(w) &= mask[w] };
                 }
-                unsafe { (*cs_ptr::<SiftColCountersFullC>(cur.src, CS_OFF_CNT)).run_windows += 1 };
+                unsafe { (*cs_ptr::<SiftColCountersC>(cur.src, CS_OFF_CNT)).run_windows += 1 };
                 return Ok(true);
             }
             Ok(false)
@@ -427,7 +427,7 @@ pub(crate) unsafe fn r3_c_unit_group_pg_try(
                 g.nulls = ch.nulls;
                 g.ovf = ch.ovf;
                 unsafe {
-                    (*cs_ptr::<SiftColCountersFullC>(cur.src, CS_OFF_CNT)).bytes_decoded +=
+                    (*cs_ptr::<SiftColCountersC>(cur.src, CS_OFF_CNT)).bytes_decoded +=
                         u64::from(ch.paylen);
                 }
             }

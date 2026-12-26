@@ -644,8 +644,7 @@ const ARR_OID_VARCHAR: u32 = 1043;
 const ARR_OID_INT4: u32 = 23;
 const ARR_OID_INT8: u32 = 20;
 #[allow(unused_imports)]
-use sift_pg_base::abi::consts_shared::SIFT_ARR_TEXT;
-const SIFT_ARR_INT4: u32 = 2;
+use sift_pg_base::abi::consts_shared::{SIFT_ARR_INT4, SIFT_ARR_TEXT};
 
 #[inline]
 fn elem_type_ok(kind: u32, oid: u32) -> bool {

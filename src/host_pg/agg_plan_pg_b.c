@@ -760,21 +760,22 @@ ap_b_arr_num_range(uint32 op, SiftApArgs *a)
 		else if (sub == 12)
 		{
 			Datum		d = (Datum) a->u[1];
+			const int	scale = (int) a->i[0];
 
-			if (a->i[0] < 0)
+			if (scale < 0)
 				a->u[0] = numeric_is_nan(DatumGetNumeric(d));
 			else if (a->u[2] == 1)
-				a->u[0] = (uint64) sift_col_numeric_key((int) a->i[0], d, SIFT_COL_ROUND_NEAREST);
+				a->u[0] = (uint64) sift_col_numeric_key(scale, d, SIFT_COL_ROUND_NEAREST);
 			else if (numeric_is_nan(DatumGetNumeric(d)))
 				a->u[0] = 4;
-			else if (!sift_col_numeric_key_fits((int) a->i[0], d))
+			else if (!sift_col_numeric_key_fits(scale, d))
 				a->u[0] = DatumGetInt32(DirectFunctionCall2(numeric_cmp, d, NumericGetDatum(int64_to_numeric(0)))) > 0 ? 2 : 3;
 			else
 			{
-				int64		lo = sift_col_numeric_key((int) a->i[0], d, SIFT_COL_ROUND_DOWN);
+				int64		lo = sift_col_numeric_key(scale, d, SIFT_COL_ROUND_DOWN);
 
 				a->i[0] = lo;
-				a->u[0] = lo == sift_col_numeric_key((int) a->i[0], d, SIFT_COL_ROUND_UP) ? 0 : 1;
+				a->u[0] = lo == sift_col_numeric_key(scale, d, SIFT_COL_ROUND_UP) ? 0 : 1;
 			}
 		}
 		return;

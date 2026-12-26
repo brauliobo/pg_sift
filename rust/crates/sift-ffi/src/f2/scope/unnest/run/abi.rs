@@ -463,7 +463,7 @@ pub struct CSiftAggScanArm {
     pub spec: *const CSiftAggSpec,
     pub group: *mut c_void,
     pub stats: *mut CSiftAggScanStats,
-    pub _pad: usize,
+    pub gate: *const c_void,
     pub star: *mut c_void,
 }
 const _: () = {

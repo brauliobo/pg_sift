@@ -13,6 +13,7 @@ use crate::agg_exec_f2_ffi::CSiftBatchSel;
 use crate::agg_exec_f2_ffi::expr_str::CSiftAggCol;
 use crate::f1::abi::pg_req::{SiftF1APgReq, f1a2_try, pg_rs_call};
 use crate::f1::abi::src::SiftVecC;
+use crate::f1::abi::ws::SIFT_AGG_MAX_COLS;
 use crate::f1::amscan::pg_ops::{call1_infallible, status_from_res};
 use crate::f1::core::store_card::{SiftSrcLayoutC, SiftSrcLeafC};
 use crate::f1::engine::preagg_orch::{PredHostCbs, SiftF1PredC, SiftSrcHistC};
@@ -53,17 +54,18 @@ pub struct SiftSrcFoldArgsC {
 
 #[repr(C)]
 struct SiftVxOutC {
+    vec: SiftVecC,
     data: *mut c_void,
     valid: [u64; SIFT_VEC_WORDS],
-    vec: SiftVecC,
-    _pad: [u8; 64],
+    nan: [u64; SIFT_VEC_WORDS],
 }
 
 #[repr(C)]
 pub(super) struct SiftAggPgItemC {
-    pub nin: c_int,
     pub expr: *const c_void,
-    pub col: [CSiftAggCol; 8],
+    pub restype: u32,
+    pub nin: c_int,
+    pub col: [CSiftAggCol; SIFT_AGG_MAX_COLS],
 }
 
 #[repr(C)]

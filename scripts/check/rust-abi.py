@@ -157,6 +157,7 @@ CAST_PAT = re.compile(
     r"c_int|c_uint|c_long|c_ulong|c_char|c_uchar|c_short|c_ushort|c_float|c_double|bool)\b"
 )
 PREFIX_SUFFIXES = ("Prefix", "PrefixC", "Hdr", "HdrC", "Header", "HeaderC", "Head", "HeadC")
+PREFIX_RE = re.compile(f"(?:{'|'.join(PREFIX_SUFFIXES)})$")
 align_up = lambda v, a: (v + a - 1) & ~(a - 1) if a > 1 else v
 strip_c = lambda text: C_COMMENT_RE.sub(lambda m: "\n" * m.group(0).count("\n"), text)
 strip_rs = lambda text: RS_STRIP_RE.sub(lambda m: "\n" * m.group(0).count("\n") if m.group(0)[0] == "/" else m.group(0), text)
@@ -872,8 +873,8 @@ def run_check(root, allow_path=None, use_cache=True, check_sigs=False):
         if st["is_submember"]: continue
         cn = st["c_name"]
         if not cn and st["crate"] in ("sift-ffi", "sift-pg-agg-exec", "sift-pg-sys", "sift-pg-base", "sift-pg-core", "sift-pg-bm25", "sift-pg-col", "sift-pg-table", "sift-abi"):
-            if st["name"].startswith("Sift") and st["name"] in c_st_idx: cn = st["name"]
-            elif st["name"].startswith("CSift") and st["name"][1:] in c_st_idx: cn = st["name"][1:]
+            own = st["name"].removeprefix("C") if st["name"].startswith("CSift") else st["name"]
+            cn = next((n for n in (own, PREFIX_RE.sub("", own), own.removesuffix("C")) if n.startswith("Sift") and n in c_st_idx), None)
         if not cn or cn not in c_st_idx: continue
         defs = c_st_idx[cn]
         if st["kind"] == "union" and all(not d[2] for d in defs): continue

@@ -7,12 +7,13 @@ use core::ptr;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
+use crate::agg::exec::abi::par::CSiftParPartHdr;
 use crate::f1::abi::ws::{
-    SiftF1ScanC, SiftParPartHdrC, SiftParPlanC, SiftSrcUnitC, SiftSrcZoneC, SiftUnitZoneC,
-    r3_a_col_rel_first_att, r3_a_f1_idx_reader_ptr, r3_a_f1_tbl_reader_ptr, r3_a_par_end_try,
-    r3_a_par_morsel_begin_try, r3_a_par_morsel_try, r3_a_par_unmatched_try, r3_a_rd_begin_try,
-    r3_a_rd_close_try, r3_a_rd_has_zone, r3_a_rd_next_try, r3_a_rd_nsb_try, r3_a_rd_open_try,
-    r3_a_rd_view_export_try, r3_a_rd_view_size, r3_a_rd_zone_try,
+    SiftF1ScanC, SiftParPlanC, SiftSrcUnitC, SiftSrcZoneC, SiftUnitZoneC, r3_a_col_rel_first_att,
+    r3_a_f1_idx_reader_ptr, r3_a_f1_tbl_reader_ptr, r3_a_par_end_try, r3_a_par_morsel_begin_try,
+    r3_a_par_morsel_try, r3_a_par_unmatched_try, r3_a_rd_begin_try, r3_a_rd_close_try,
+    r3_a_rd_has_zone, r3_a_rd_next_try, r3_a_rd_nsb_try, r3_a_rd_open_try, r3_a_rd_view_export_try,
+    r3_a_rd_view_size, r3_a_rd_zone_try,
 };
 use crate::f1::common::invariant_err;
 use crate::f1::common::pg_alloc_aligned as pg_alloc;
@@ -138,14 +139,14 @@ pub(crate) unsafe fn f1_par_plan_impl(
     // SAFETY: `rd`, `src` are valid.
     let bytes = unsafe { r3_a_rd_view_size(rd, src) };
     // SAFETY: allocates in CurrentMemoryContext.
-    let rref = unsafe { pg_alloc(ptr::null_mut(), size_of::<SiftParPartHdrC>(), 8, true)? }
-        as *mut SiftParPartHdrC;
+    let rref = unsafe { pg_alloc(ptr::null_mut(), size_of::<CSiftParPartHdr>(), 8, true)? }
+        as *mut CSiftParPartHdr;
     // SAFETY: `rref` was just allocated.
     unsafe { (*rref).ngranules = nsb };
     // SAFETY: zero-init `out`.
     *out = unsafe { core::mem::zeroed() };
     out.refs = rref.cast();
-    out.ref_bytes = size_of::<SiftParPartHdrC>();
+    out.ref_bytes = size_of::<CSiftParPartHdr>();
     out.nrefs = c_int::from(nsb != 0);
     if nsb == 0 {
         crate::guard::host_try(|eb| {
@@ -289,8 +290,8 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_par_zones(
             r3_a_rd_open_try(rd, s.heap, s.index, s.snap, s.cx, view, &mut src, eb)
         })?;
         let ngran = if pl.nrefs > 0 {
-            // SAFETY: `pl.refs` points to `SiftParPartHdrC`.
-            unsafe { (*(pl.refs as *const SiftParPartHdrC)).ngranules }
+            // SAFETY: `pl.refs` points to `CSiftParPartHdr`.
+            unsafe { (*(pl.refs as *const CSiftParPartHdr)).ngranules }
         } else {
             0
         };

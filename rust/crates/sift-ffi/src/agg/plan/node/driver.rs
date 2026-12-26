@@ -13,6 +13,7 @@ use sift_agg_vexpr::exec_ops::{
 };
 use sift_host::SiftError;
 
+use crate::agg::plan::fuse::cohort::cohort_owner;
 use crate::guard::{opt_slice, opt_slice_mut};
 use crate::r3_aex_ffi::agg_abi::{
     CSiftAggScanStats, CSiftAggSpec, CSiftScanCacheStats, SIFT_VET_NWHY,
@@ -372,6 +373,10 @@ fn run_fused_inner(
         }
     }
     let (final_kept, alone, _multi) = partition_fused_arms(&kept_raw, &detached);
+    let alone = alone
+        .into_iter()
+        .map(|i| cohort_owner(st, cohort, i as c_int))
+        .collect::<Result<Vec<_>, _>>()?;
     let mut ka = CExecArgs {
         st,
         ptr_a: cohort,
@@ -381,12 +386,11 @@ fn run_fused_inner(
     };
     exec_op(EOP_FUSED_APPLY_KEEP, &mut ka)?;
     let fused = ka.flag_a;
-    for idx in alone {
+    for owner in alone {
         let mut al = CExecArgs {
             st,
-            ptr_a: cohort,
+            ptr_a: owner,
             ptr_b: estate,
-            i32_a: idx as c_int,
             ..CExecArgs::default()
         };
         exec_op(EOP_FUSED_RUN_ALONE, &mut al)?;

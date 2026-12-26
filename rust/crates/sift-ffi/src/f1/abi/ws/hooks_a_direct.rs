@@ -1,6 +1,7 @@
 //! Direct Rust forwarding replacing former `reader_pg.c` / `store_ops_pg.c` C↔Rust bounces.
 
 use super::*;
+use crate::f1::scan::SiftColCountersC;
 use sift_abi::ffi::CItemPointerData;
 
 pub use crate::f1::pagg::unit::{

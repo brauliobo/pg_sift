@@ -359,7 +359,9 @@ pub struct SiftColZoneTestC {
     pub vals: [i64; 16],
 }
 
-pub use sift_pg_col::host::types::{SiftColCountersFullC, SiftColGroupPredC};
+pub use sift_pg_col::host::types::{
+    SiftColCountersFullC as SiftColCountersC, SiftColCountersFullC, SiftColGroupPredC,
+};
 
 /// C-ABI mirror of `GOrdPair` (16 bytes).
 #[repr(C)]

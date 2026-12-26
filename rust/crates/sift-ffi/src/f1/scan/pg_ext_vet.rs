@@ -28,8 +28,8 @@ use crate::f1::scan::unit::seg::{
 };
 use crate::f1::scan::{
     COL_MARK_ROW_PRICE, CS_OFF_ARENA, CS_OFF_CNT, CS_OFF_HFLOG, CS_OFF_INDEX, CS_OFF_VISIBILITY,
-    ColUnitC, SIFT_BLK_PAGES, SIFT_CKEYED_BATCH, SiftColCountersFullC, SiftColVisibilityC,
-    bit_clear, bit_set, bit_test, r3_c_col_marks_note, r3_c_jitter,
+    ColUnitC, SIFT_BLK_PAGES, SIFT_CKEYED_BATCH, SiftColCountersC, SiftColVisibilityC, bit_clear,
+    bit_set, bit_test, r3_c_col_marks_note, r3_c_jitter,
 };
 use crate::ffi_guard;
 use crate::guard::host_try;
@@ -478,7 +478,7 @@ pub(crate) unsafe fn r3_c_vet_pg_try(
                 n += 1;
                 q = sel_next(sr.bits, sr.nwords, q + 1);
             }
-            let cnt = unsafe { &mut *cs_ptr::<SiftColCountersFullC>(src, CS_OFF_CNT) };
+            let cnt = unsafe { &mut *cs_ptr::<SiftColCountersC>(src, CS_OFF_CNT) };
             cnt.rows_vetted += n;
             let mut hf_ok = false;
             if hf {
@@ -538,7 +538,7 @@ pub(crate) unsafe fn r3_c_vet_pg_try(
             let mut pages = 0i64;
             unsafe { r3_c_vis_counters_call(vis, &mut pages) };
             unsafe {
-                (*cs_ptr::<SiftColCountersFullC>(src, CS_OFF_CNT)).heap_pages += pages as u64;
+                (*cs_ptr::<SiftColCountersC>(src, CS_OFF_CNT)).heap_pages += pages as u64;
             }
         }
         unsafe { *out_b = sift_col_sel_count(sel) > 0 };

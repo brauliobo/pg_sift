@@ -14,6 +14,7 @@ use crate::f2::storage::leaf_bridge::{
 };
 use crate::r3_aex_ffi::agg_abi::CSiftAggSpec;
 use crate::r3_aex_ffi::unnest_test::CSiftAggStreamIn;
+use sift_pg_agg_exec::shared::plan_node_misc::CSiftAggExec;
 
 use crate::f2::agg::consts::C_COLLATION_OID;
 
@@ -34,8 +35,7 @@ pub(crate) unsafe fn u_pg_estate_open(
     unsafe { call_b(108, &mut ei, err) };
     unsafe { pg_mcxt_switch(ei.p[0].cast()) };
     let sp = unsafe { &*ur.spec };
-    // `SiftAggExec.heap_qual` is field index 4 (offset 32) in `src/agg/pg_exec.h`.
-    ur.hqual = unsafe { *sp.exec.cast::<*mut c_void>().add(4) };
+    ur.hqual = unsafe { (*sp.exec.cast::<CSiftAggExec>()).heap_qual };
     let mut rm = F2AggLeafArgs::default().ps([heap]);
     let mut st = unsafe { call_a(A_REL_META, &mut rm, err) };
     if st == SiftStatus::Ok {

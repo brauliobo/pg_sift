@@ -18,7 +18,7 @@ use crate::f1::scan::unit::{
 };
 use crate::f1::scan::{
     CS_OFF_ARENA, CS_OFF_CNT, CS_OFF_SCHEMA, ColGroupC, ColUnitC, SIFT_COLENC_ISTR,
-    SiftColCountersFullC, alloc_in_try as r3_b_alloc_in_try,
+    SiftColCountersC, alloc_in_try as r3_b_alloc_in_try,
     alloc_zero_in_try as r3_b_alloc_zero_in_try, bit_set, bit_test, check_status,
     palloc_try as r3_b_palloc_try, pfree_try as r3_b_pfree_try, r3_c_bits_to_flags,
     r3_c_bits_to_idx, r3_c_cchunk_decode_lane_try, r3_c_cchunk_decode_try, r3_c_cchunk_strs_try,
@@ -44,9 +44,9 @@ use crate::f1::leaf::b3_scan::{
 };
 
 #[inline]
-unsafe fn src_cnt(src: *mut c_void) -> *mut SiftColCountersFullC {
+unsafe fn src_cnt(src: *mut c_void) -> *mut SiftColCountersC {
     // SAFETY: Caller guarantees `src` is valid.
-    unsafe { (src as *mut u8).add(CS_OFF_CNT) as *mut SiftColCountersFullC }
+    unsafe { (src as *mut u8).add(CS_OFF_CNT) as *mut SiftColCountersC }
 }
 
 #[inline]

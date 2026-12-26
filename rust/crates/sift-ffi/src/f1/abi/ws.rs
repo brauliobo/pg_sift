@@ -404,21 +404,6 @@ pub struct SiftAggGranCountsC {
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
-pub struct SiftColCountersC {
-    pub raw_0: [u64; 2],
-    pub dirty_rows: i64,
-    pub raw_24: u64,
-    pub units_pruned: u64,
-    pub units_set: u64,
-    pub raw_48: [u64; 2],
-    pub point_rows: u64,
-    pub raw_72: u64,
-    pub rows_vetted: u64,
-    pub rows_log: u64,
-}
-
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
 pub struct SiftColLeafMemoC {
     pub leaves: *const c_void,
     pub scope_leaves: *const c_void,
@@ -563,13 +548,6 @@ pub struct SiftSrcBoundC {
     pub nvals: c_int,
     pub vals: *const i64,
     pub isnull: bool,
-}
-
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftParPartHdrC {
-    pub ngranules: u32,
-    pub pad: [u32; 3],
 }
 
 #[repr(C)]

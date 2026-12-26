@@ -211,7 +211,7 @@ pub unsafe extern "C" fn sift_col_source_meta(src: *const c_void) -> *const c_vo
 /// # Safety
 /// `src` must be valid.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_counters(src: *const c_void) -> *const SiftColCountersFullC {
+pub unsafe extern "C" fn sift_col_counters(src: *const c_void) -> *const SiftColCountersC {
     // SAFETY: `src` is valid.
     unsafe {
         let cnt = src_cnt(src as *mut c_void);

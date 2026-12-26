@@ -231,13 +231,12 @@ pub(crate) fn topk_paths_impl(root: u64, input_rel: u64, output_rel: u64) -> Res
     let sort_clause = node_get(1, parse, 2)[1];
     let sort_pks = node_get(47, root, 2)[1];
     for &path in &paths {
-        let is_cp = tag_of(path) == TAG_CUSTOM_PATH;
-        let p1 = node_get(51, path, 1);
-        let tc = f64::from_bits(p1[2]);
-        if topk_path_force_skip(force, is_cp, tc, cheapest) {
+        if tag_of(path) != TAG_CUSTOM_PATH {
             continue;
         }
-        if !is_cp {
+        let p1 = node_get(51, path, 1);
+        let tc = f64::from_bits(p1[2]);
+        if topk_path_force_skip(force, tc, cheapest) {
             continue;
         }
         let p0 = node_get(51, path, 0);

@@ -43,18 +43,13 @@ use crate::f1::store_ops::elem::{sift_f1_elem_spec, sift_f1_image_spec};
 use crate::f1::store_ops::zone::sift_f1_spec_scan;
 use crate::ile_ffi::host_spec::sift_agg_xdim_key_col;
 use crate::plan_pg_ffi::sift_agg_class;
-use crate::r3_aex_ffi::agg_abi::{CSiftAggScanStats, CSiftAggSpec};
+use crate::r3_aex_ffi::agg_abi::{CSiftAggPipe, CSiftAggScanStats, CSiftAggSpec};
 use crate::r3_aex_ffi::unnest_plan_ffi::{sift_agg_elem_int_bits, sift_agg_elem_read_type};
+use crate::r3_apv_ffi::core_a::misc::CSiftAggExec;
 use crate::r3_apv_ffi::pipe_ffi::exports::sift_agg_vec_col;
 use crate::unnest_pg::abi::{CSiftUnColumn, CSiftUnLayout};
 use crate::unnest_pg::test_eval::{sift_agg_elem_leaf_pred, sift_agg_ext_required_elems};
 use crate::unnest_pg::unnest_a::sift_agg_elem_null_cast_raises;
-
-#[repr(C)]
-struct SiftAggExecHeadC {
-    heap_qual: *mut c_void,
-    ps: *mut c_void,
-}
 
 #[repr(C)]
 struct PlanStateHeadC {
@@ -62,11 +57,6 @@ struct PlanStateHeadC {
     _pad: i32,
     _plan: *mut c_void,
     state: *mut c_void,
-}
-
-#[repr(C)]
-pub(super) struct SiftAggPipeHeadC {
-    pub group: *mut c_void,
 }
 
 unsafe extern "C" fn drop_unrun_vec(p: *mut c_void) {
@@ -196,7 +186,7 @@ pub(super) unsafe fn un_op_open(op: c_int, c: *mut CpgCall, eb: *mut SiftErrBuf)
                         un_heap_att(u, vi.i32s[4] as i16);
                     }
                     if !spec.exec.is_null() {
-                        u.hqual = unsafe { (*spec.exec.cast::<SiftAggExecHeadC>()).heap_qual };
+                        u.hqual = unsafe { (*spec.exec.cast::<CSiftAggExec>()).heap_qual };
                     }
                     for s in 0..u.nst as usize {
                         let el = unsafe { sift_agg_ext_stream(spec.ext, s as c_int) };
@@ -682,7 +672,7 @@ pub(super) unsafe fn un_op_open(op: c_int, c: *mut CpgCall, eb: *mut SiftErrBuf)
                                 let rp = unsafe { sift_f1_zone_tests_preds(zt, &mut nzp) };
                                 *bi = UnCubeBindInC {
                                     u: c.p[0],
-                                    group: unsafe { (*u.pipe.cast::<SiftAggPipeHeadC>()).group },
+                                    pipe: u.pipe.cast(),
                                     stats: u.stats.cast(),
                                     list: u.espec[0].group_leaf,
                                     nel: u.nel,
@@ -765,7 +755,7 @@ pub(super) unsafe fn un_op_open(op: c_int, c: *mut CpgCall, eb: *mut SiftErrBuf)
                             }
                         {
                             *bi = UnCountBindInC {
-                                group: unsafe { (*u.pipe.cast::<SiftAggPipeHeadC>()).group },
+                                pipe: u.pipe.cast(),
                                 stats: u.stats.cast(),
                                 pred_ptr: pred.cast(),
                                 offer_tramp: un_cnt_offer_tramp,
@@ -786,7 +776,7 @@ pub(super) unsafe fn un_op_open(op: c_int, c: *mut CpgCall, eb: *mut SiftErrBuf)
                     let mut vx: *mut c_void = ptr::null_mut();
                     let mut probe = u.r#in;
                     let estate = if !spec.exec.is_null() {
-                        let ps = unsafe { (*spec.exec.cast::<SiftAggExecHeadC>()).ps };
+                        let ps = unsafe { (*spec.exec.cast::<CSiftAggExec>()).ps };
                         if !ps.is_null() {
                             unsafe { (*ps.cast::<PlanStateHeadC>()).state }
                         } else {

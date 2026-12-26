@@ -11,12 +11,12 @@ use crate::f1::abi::pg_req::{SiftF1APgReq, f1a2_try, pg_rs_call};
 use crate::f1::abi::ws::SiftF1RangeC;
 use crate::f1::common::check_host_st;
 use crate::f1::engine::pg_unnest::{UnRun, new_unrun_zeroed};
-use crate::f1::engine::pg_unnest_open::SiftAggPipeHeadC;
 use crate::f1::engine::unnest_exec::{
     sift_rs_f1_unnest_arms, sift_rs_f1_unnest_close, sift_rs_f1_unnest_open,
     sift_rs_f1_unnest_read, sift_rs_f1_unnest_run,
 };
 use crate::f1::root::a3_ops::{call3, cur_mcxt, mcxt_delete, mcxt_reset, mcxt_switch};
+use crate::r3_aex_ffi::agg_abi::CSiftAggPipe;
 
 struct F1UnPar {
     u: UnRun,
@@ -195,7 +195,7 @@ pub unsafe extern "C" fn sift_rs_f1_unpar_morsel(
                     sb_hi: first + n,
                 };
                 let old = mcxt_switch(p.morsel_cx);
-                (*p.u.pipe.cast::<SiftAggPipeHeadC>()).group = into;
+                (*p.u.pipe.cast::<CSiftAggPipe>()).group = into;
                 let mut eb2 = sift_abi::SiftErrBuf::zeroed();
                 let st = sift_rs_f1_unnest_read(
                     ptr::addr_of_mut!(p.u).cast(),

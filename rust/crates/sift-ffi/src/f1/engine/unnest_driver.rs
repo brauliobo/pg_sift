@@ -17,12 +17,14 @@ use crate::f1::engine::cube_abi::{
     sift_cpg_f1rd_unit_agg, sift_cpg_f1rd_unit_except, sift_cpg_f1rd_unit_rollup,
     sift_cpg_f1rd_unit_rows, zero_rollup, zero_unit_agg, zero_vec,
 };
+use crate::f1::engine::cube_sinks::GroupRef;
 use crate::f1::engine::cube_sinks::{
     SegCountState, sift_rs_f1_zone_tests_keep_except, sift_rs_f1_zone_tests_net,
 };
 use crate::f1::engine::preagg_orch::{AggAccC, SiftF1PredC, SiftStrViewC};
 use crate::f1::engine::unnest_orch::{sift_rs_eng_un_cube_bind, sift_rs_eng_un_cube_run_tuples};
 use crate::guard::host_try;
+use crate::r3_aex_ffi::agg_abi::CSiftAggPipe;
 
 const SIFT_AGG_XELEM_COLS: usize = 16;
 const SIFT_F1_ZONE_READ: c_int = -2;
@@ -31,7 +33,7 @@ const SIFT_F1_ZONE_READ: c_int = -2;
 #[derive(Debug)]
 pub struct UnCubeBindInC {
     pub u: *mut c_void,
-    pub group: *mut c_void,
+    pub pipe: *const CSiftAggPipe,
     pub stats: *mut c_void,
     pub list: c_int,
     pub nel: c_int,
@@ -52,7 +54,7 @@ pub struct UnCubeBindInC {
 #[repr(C)]
 #[derive(Debug)]
 pub struct UnCountBindInC {
-    pub group: *mut c_void,
+    pub pipe: *const CSiftAggPipe,
     pub stats: *mut c_void,
     pub pred_ptr: *const c_void,
     pub offer_tramp:
@@ -67,7 +69,7 @@ use crate::f1::engine::pg_unnest::{
 struct UnCubeState {
     sink: SiftF1UnitSinkC,
     u: *mut c_void,
-    group: *mut c_void,
+    pipe: *const CSiftAggPipe,
     stats: *mut c_void,
     list: c_int,
     nel: usize,
@@ -163,7 +165,7 @@ impl UnCubeState {
         }
         let mut done = unit.nsu == 0
             && unsafe { sift_cpg_un_cube_has_rollup(rd) }
-            && unsafe { sift_cpg_f1_agg_takes_cells(self.group) }
+            && unsafe { sift_cpg_f1_agg_takes_cells((*self.pipe).group) }
             && cols_ok;
         if done {
             let mut nrows = -1;
@@ -341,7 +343,7 @@ pub(crate) fn un_cube_create_impl(
             arg: ptr::null_mut(),
         },
         u: b.u,
-        group: b.group,
+        pipe: b.pipe,
         stats: b.stats,
         list: b.list,
         nel,
@@ -397,7 +399,7 @@ pub(crate) fn un_cnt_create_impl(
             offer: Some(b.offer_tramp),
             arg: ptr::null_mut(),
         },
-        seg: SegCountState::new(next, b.group, b.stats),
+        seg: SegCountState::new(next, GroupRef::Pipe(b.pipe), b.stats),
         pred_ptr: b.pred_ptr,
     };
     let raw = register_box(parent_cx, state)?;
