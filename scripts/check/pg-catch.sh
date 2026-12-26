@@ -83,7 +83,7 @@ LOOP_MACROS = {
     "dlist_foreach", "dlist_foreach_modify", "dlist_reverse_foreach",
     "slist_foreach", "slist_foreach_modify",
     "dclist_foreach", "dclist_foreach_modify",
-    "SIFT_RETRY_LOOP", "SIFT_LOCATE_ATTEMPTS",
+    "SIFT_RETRY_LOOP",
     "SIFT_HT_FOREACH", "AGG_FOR_EACH_ROW", "PAR_EACH_ROW", "foreach_att_leaf",
 }
 

@@ -610,3 +610,64 @@ pub unsafe extern "C" fn sift_f2_locate_checked(
         sift_f2_locate_checked_packed(rel, store, tid, check, arg, ptr::null_mut(), loc, version)
     }
 }
+
+/// A `TidIndex` over the intervals `[i, ends[i]]`, for the lookups of the scaling gate.
+///
+/// # Safety
+/// `ends` holds `n` entries.
+#[cfg(feature = "testing")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_test_tid_index_new(ends: *const u64, n: u32) -> *mut c_void {
+    let ends = unsafe { core::slice::from_raw_parts(ends, n as usize) };
+    let slots: Vec<TidSlotC> = ends
+        .iter()
+        .enumerate()
+        .map(|(i, &tid_max)| TidSlotC {
+            tid_min: i as u64,
+            tid_max,
+            partition: 0,
+            part: i as i32,
+        })
+        .collect();
+    let tree_leaves = n.max(1).next_power_of_two();
+    let mut tree_max = vec![0u64; tree_leaves as usize * 2];
+    fill_tid_slots_tree(&slots, tree_leaves, &mut tree_max);
+    let ix = TidIndex {
+        // SAFETY: POD.
+        locator: unsafe { zeroed() },
+        relid: 0,
+        relhash: 0,
+        manifest_version: 0,
+        partitions: Vec::new(),
+        slots,
+        loose: Vec::new(),
+        tree_leaves,
+        tree_max,
+        slabs: Vec::new(),
+        tick: 0,
+        visits: 0,
+        bytes: 0,
+    };
+    Box::into_raw(Box::new(ix)).cast()
+}
+
+/// # Safety
+/// `ix` came from `sift_test_tid_index_new`.
+#[cfg(feature = "testing")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_test_tid_index_visit(ix: *const c_void, lo: u64, hi: u64) -> u32 {
+    let mut hits = 0;
+    unsafe { &*ix.cast::<TidIndex>() }.visit(lo, hi, |_| {
+        hits += 1;
+        false
+    });
+    hits
+}
+
+/// # Safety
+/// `ix` came from `sift_test_tid_index_new` and is not used again.
+#[cfg(feature = "testing")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_test_tid_index_free(ix: *mut c_void) {
+    drop(unsafe { Box::from_raw(ix.cast::<TidIndex>()) });
+}

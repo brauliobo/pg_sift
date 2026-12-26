@@ -1,13 +1,14 @@
 /*
  * test/scaling/cases/fact_slots.c - col/f2/preagg/{v2,delta}.c: per-fact slot
  * lookup in row_fact_for() and sub_fact_for() must stay O(1) per element as
- * group count grows 32x at fixed element count (256x128 vs 8x4,096 = 32,768).
+ * group count grows 32x at fixed element count (256x32 vs 8x1,024 = 8,192).
  */
 #include "postgres.h"
 
 #include <stdlib.h>
 #include <string.h>
 
+#include "col/granule/granule.h"
 #include "col/f2/preagg/delta.h"
 #include "col/f2/preagg/stats_test.h"
 #include "col/f2/preagg/v2.h"
@@ -20,7 +21,7 @@
 SiftPreaggRefreshStats sift_preagg_refresh_stats;
 #endif
 
-#define FACT_SLOTS_ELEMS	32768U
+#define FACT_SLOTS_ELEMS	8192U		/* the values a chunk of a granule holds */
 
 extern void pg_shim_ops_reset(void);
 
@@ -41,7 +42,7 @@ fact_crc32c(pg_crc32c crc, const void *data, size_t len)
 pg_crc32c (*pg_comp_crc32c) (pg_crc32c crc, const void *data, size_t len) = fact_crc32c;
 
 MemoryContext
-sift_mem_allocset_create(MemoryContext parent, const char *name)
+AllocSetContextCreateInternal(MemoryContext parent, const char *name, Size minContextSize, Size initBlockSize, Size maxBlockSize)
 {
 	return parent;
 }
@@ -62,55 +63,20 @@ MemoryContextMemAllocated(MemoryContext context, bool recurse)
 	return 0;
 }
 
-typedef struct MockFactGranule
+/* The three columns through the writer and back: the view a delete delta reads its rows from */
+static SiftGranuleView
+fact_granule(const SiftColIn *cols, int nrows, StringInfo rec)
 {
-	uint32	   *offsets;
-	int64	   *dim_vals;
-	int64	   *meas_vals;
-	int			nelems;
-} MockFactGranule;
+	uint64	   *tid = palloc((Size) nrows * sizeof(uint64));
+	SiftGranuleIn in = {.nrows = nrows, .ncols = 3, .tid = tid, .cols = cols, .tier = SIFT_TIER_HOT_L0};
+	SiftGranuleDesc desc;
 
-static MockFactGranule mock_fact_gran;
-
-bool
-sift_granule_array_layout(const SiftGranuleView *v, int col, SiftArrayLayout *out)
-{
-	memset(out, 0, sizeof(*out));
-	out->offsets = mock_fact_gran.offsets;
-	return true;
-}
-
-int
-sift_granule_chunk_len(const SiftGranuleView *v, int col)
-{
-	return mock_fact_gran.nelems;
-}
-
-void
-sift_granule_point_ints(const SiftGranuleView *v, int col, const uint16 *rows, uint16 nrows, int64 *out, bool *isnull)
-{
-	const int64 *src = col == 1 ? mock_fact_gran.dim_vals : mock_fact_gran.meas_vals;
-
-	for (uint16 i = 0; i < nrows; i++)
-	{
-		out[i] = src[rows[i]];
-		isnull[i] = false;
-	}
-}
-
-void
-sift_granule_ints(const SiftGranuleView *v, int col, int64 *out, bool *isnull)
-{
-	const int64 *src = col == 1 ? mock_fact_gran.dim_vals : mock_fact_gran.meas_vals;
-
-	memcpy(out, src, (size_t) mock_fact_gran.nelems * sizeof(int64));
-	memset(isnull, 0, (size_t) mock_fact_gran.nelems);
-}
-
-const SiftPartDict *
-sift_granule_part_dict(const SiftGranuleView *v, int col, SiftDictKind kind)
-{
-	return NULL;
+	for (int r = 0; r < nrows; r++)
+		tid[r] = (uint64) r + 1;
+	initStringInfo(rec);
+	desc = sift_granule_encode(rec, &in);
+	pfree(tid);
+	return sift_granule_open(NULL, rec->data, desc.data_len, &desc);
 }
 
 static void
@@ -128,9 +94,10 @@ run_fact_slots(uint32_t ngroups)
 	uint32	   *eoff = malloc(((size_t) nrows + 1) * sizeof(uint32));
 	int64	   *dim_vals = malloc((size_t) nelems * sizeof(int64));
 	int64	   *meas_vals = malloc((size_t) nelems * sizeof(int64));
+	int64	   *lens = malloc((size_t) nrows * sizeof(int64));
 	uint16	   *del_rows = malloc((size_t) nrows * sizeof(uint16));
 	SiftColIn	cols[3] = {
-		{.kind = SIFT_CELL_INT, .hint = SIFT_CHINT_LIST, .eoff = eoff},
+		{.kind = SIFT_CELL_INT, .hint = SIFT_CHINT_LIST, .i = lens, .eoff = eoff},
 		{.kind = SIFT_CELL_INT, .hint = SIFT_CHINT_AUTO, .group1 = 1, .i = dim_vals},
 		{.kind = SIFT_CELL_INT, .hint = SIFT_CHINT_AUTO, .group1 = 1, .i = meas_vals},
 	};
@@ -141,7 +108,7 @@ run_fact_slots(uint32_t ngroups)
 	uint64		seclen = 0;
 	char	   *sec;
 
-	require_ok(eoff != NULL && dim_vals != NULL && meas_vals != NULL && del_rows != NULL);
+	require_ok(eoff != NULL && lens != NULL && dim_vals != NULL && meas_vals != NULL && del_rows != NULL);
 	require_ok(nelems == (int) FACT_SLOTS_ELEMS);
 	*cd = (SiftPreaggCubeDesc) {
 		.ndims = 1,
@@ -160,6 +127,7 @@ run_fact_slots(uint32_t ngroups)
 	for (int r = 0; r < nrows; r++)
 	{
 		del_rows[r] = (uint16) r;
+		lens[r] = ngroups;
 		for (int g = 0; g < (int) ngroups; g++)
 		{
 			dim_vals[r * (int) ngroups + g] = g;
@@ -178,9 +146,8 @@ run_fact_slots(uint32_t ngroups)
 		const SiftPreaggCubeDesc *scd = (const SiftPreaggCubeDesc *) (sec + hdr->cubes_off);
 		const uint32 *pf = (const uint32 *) (sec + scd->gran_dir_off);
 		SiftPreaggGran gran = {0};
-		char		hdr_buf[sizeof(SiftGranuleHeader) + 4 * sizeof(SiftChunkRef)] = {0};
-		SiftGranuleHeader *gh = (SiftGranuleHeader *) hdr_buf;
-		SiftGranuleView view = {.hdr = gh};
+		StringInfoData rec;
+		SiftGranuleView view = fact_granule(cols, nrows, &rec);
 		SiftPreaggReads reads = {.meas = 1, .minmax = 0, .float_sum = 1, .dist = 0, .per_fact = true};
 		const SiftPreaggGroupHdr *g0;
 
@@ -190,12 +157,6 @@ run_fact_slots(uint32_t ngroups)
 		else
 			require_ok(sift_preagg_gran_unpack(scd, sec + scd->cells_off + pf[0], pf[1] - pf[0], &gran.cells, &gran.ncells));
 		require_ok(gran.ncells == ngroups);
-		gh->nrows = (uint16) nrows;
-		gh->nchunks = 4;
-		gh->chunks[2].flags = SIFT_CHUNK_ELEMS | (0 << SIFT_CHUNK_GROUP_SHIFT);
-		gh->chunks[3].flags = SIFT_CHUNK_ELEMS | (0 << SIFT_CHUNK_GROUP_SHIFT);
-		mock_fact_gran = (MockFactGranule) {.offsets = eoff, .dim_vals = dim_vals, .meas_vals = meas_vals, .nelems = nelems};
-
 		g0 = sift_pag_group(scd, gran.cells, 0);
 		require_ok(*sift_pag_fact_count(scd, g0) == (uint64) nrows);
 		require_ok(sift_pag_fact_meas(scd, g0, 0)->count_nonnull == (uint64) nrows);
@@ -218,6 +179,7 @@ run_fact_slots(uint32_t ngroups)
 	pfree(sec);
 	pg_shim_ops_reset();
 	free(del_rows);
+	free(lens);
 	free(meas_vals);
 	free(dim_vals);
 	free(eoff);
@@ -225,8 +187,8 @@ run_fact_slots(uint32_t ngroups)
 
 const ScalingCase case_fact_slots = {
 	.name = "fact_slots",
-	.under_test = "col/f2/preagg/{v2,delta}.c row_fact_for/sub_fact_for (256x128 vs 8x4096)",
-	.n_small = 128,
+	.under_test = "col/f2/preagg/{v2,delta}.c row_fact_for/sub_fact_for (256x32 vs 8x1024)",
+	.n_small = 32,
 	.factor = 32,
 	.run = run_fact_slots,
 	GATES({OP_STEPS, 1.5, NULL}, {OP_CMPS, 1.5, NULL}),

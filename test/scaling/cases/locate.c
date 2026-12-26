@@ -1,43 +1,33 @@
 #include "postgres.h"
 #include "core/retry.h"
 #include "fast.h"
-#include "host_pg/f2_root_pg_locate.c"
 
-uint64_t	sift_backend_visits[SIFT_RESOURCE_COUNT];
-uint64_t	sift_steps[SIFT_STEP_COUNT];
-int64_t		sift_limit_eff[SIFT_LIM_COUNT] = {[SIFT_LIM_retry_tries] = 64};
 volatile sig_atomic_t InterruptPending;
 
-static bool
-count_slot(const TidSlot *slot, void *arg)
-{
-	(*(int *) arg)++;
-	return false;
-}
+extern void *sift_test_tid_index_new(const uint64 *ends, uint32 n);
+extern uint32 sift_test_tid_index_visit(const void *ix, uint64 lo, uint64 hi);
+extern void sift_test_tid_index_free(void *ix);
 
 static void
 probe(uint32 n, bool overlap, bool restart)
 {
-	TidIndex	ix = {.n = n,.slots = calloc(n, sizeof(TidSlot))};
 	uint64	   *ends = malloc(n * sizeof(uint64));
-	int			hits = 0;
+	uint64		hits = 0;
+	void	   *ix;
 
 	for (uint32 i = 0; i < n; i++)
-	{
-		ix.slots[i].tid_min = i;
-		ends[i] = ix.slots[i].tid_max = overlap ? n : i;
-	}
-	ix.tree = tree_build(CurrentMemoryContext, ends, n);
+		ends[i] = overlap ? n : i;
+	ix = sift_test_tid_index_new(ends, n);
 	OP_BEGIN();
 	for (uint32 i = 0; i < (overlap ? 1 : n); i++)
 	{
 		uint64		key = overlap ? n : i;
 
 		sift_steps[SIFT_STEP_LOCATE_RETRY] = 0;
-		SIFT_LOCATE_ATTEMPTS(attempt)
+		SIFT_RETRY_LOOP(attempt, 2)
 		{
 			SIFT_STEP(LOCATE_RETRY);
-			tid_index_visit(&ix, key, key, count_slot, &hits);
+			hits += sift_test_tid_index_visit(ix, key, key);
 			if (!restart || attempt)
 				break;
 		}
@@ -45,9 +35,8 @@ probe(uint32 n, bool overlap, bool restart)
 	}
 	OP_END();
 	REQUIRE(hits == n * (restart ? 2 : 1));
-	pfree(ix.tree.max);
+	sift_test_tid_index_free(ix);
 	free(ends);
-	free(ix.slots);
 }
 
 static void run_locate_disjoint(uint32 n) { probe(n, false, false); }

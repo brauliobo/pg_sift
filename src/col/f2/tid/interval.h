@@ -19,19 +19,6 @@ typedef struct IntervalTree
 	uint64	   *max;			/* [2 * leaves] */
 } IntervalTree;
 
-static IntervalTree
-tree_build(MemoryContext cx, const uint64 *maxes, int n)
-{
-	IntervalTree t = {.leaves = pg_nextpower2_32(Max(n, 1))};
-
-	t.max = MemoryContextAllocZero(cx, 2 * (size_t) t.leaves * sizeof(uint64));
-	for (int i = 0; i < n; i++)
-		t.max[t.leaves + i] = maxes[i];
-	for (uint32 v = t.leaves - 1; v >= 1; v--)
-		t.max[v] = Max(t.max[2 * v], t.max[2 * v + 1]);
-	return t;
-}
-
 typedef struct TreeWalk
 {
 	uint32		node;
@@ -199,7 +186,5 @@ tid_index_visit(const TidIndex *ix, uint64 lo, uint64 hi, TidSlotVisit visit, vo
 	}
 	return false;
 }
-
-#define SIFT_LOCATE_ATTEMPTS(attempt) SIFT_RETRY_LOOP(attempt, Min(2, SIFT_RETRY_TRIES))
 
 #endif

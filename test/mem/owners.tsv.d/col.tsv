@@ -42,7 +42,6 @@ col/f2/scope/spill_impl.h	read*2	sift_scope_spill_window
 col/f2/scope/spill_impl.h	write*2	spill_write
 col/f2/scope/spill_impl.h	write*4	sift_scope_spill_index
 col/f2/tail_plan.h	loop	sift_tail_blocks_from sift_tail_stream_hi
-col/f2/tid/interval.h	allocate loop*2	tree_build
 col/f2/tid/interval.h	loop	tid_index_matches tree_walk
 col/granule/granule.h	loop*2	sift_part_zones_time_bounds
 col/granule/tstride.h	loop	sift_tstride_check

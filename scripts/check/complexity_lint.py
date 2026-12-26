@@ -657,7 +657,7 @@ def ast_sites(tu, rel, source):
                     foreach_offsets.add(offset)
                 if node.kind == K.DO_STMT and (not code.startswith('do') or re.search(r'while\s*\(\s*(0|false)\s*\)$', code)):
                     loop = False
-                elif code.startswith(('SIFT_RETRY_LOOP', 'SIFT_LOCATE_ATTEMPTS')):
+                elif code.startswith('SIFT_RETRY_LOOP'):
                     depth = -1
                 elif re.match(r'for\s*\(\s*[^;]*;\s*(?:(?:1|true)\s*)?;|while\s*\(\s*(1|true)\s*\)', code) or (
                         node.kind == K.DO_STMT and re.search(r'while\s*\(\s*(1|true)\s*\)$', code)):

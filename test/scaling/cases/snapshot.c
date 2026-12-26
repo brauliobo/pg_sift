@@ -1,7 +1,13 @@
 #include "postgres.h"
 #include "fast.h"
-#include "host_pg/f2_cache_pg.c"
-#include "host_pg/f2_cache_pg_views.c"
+#include "col/f2/cache.h"
+#include "col/f2/cache_int.h"
+
+extern void sift_f2rs_build_part_id_table(const uint64 *part_ids, int32 n, uint32 *ht, uint32 ht_len);
+extern void sift_f2rs_match_reused_partlists(const uint64 *src_pids, const uint64 *src_gens, int32 src_n, const uint32 *src_ht, uint32 src_ht_len,
+											 uint32 src_mask, const uint64 *new_pids, const uint64 *new_gens, int32 new_n, int32 *match_out,
+											 bool *reused_out);
+extern uint32 sift_f2rs_part_id_table_len(int32 n);
 
 static void
 run_plan_scope_maps(uint32 n)
@@ -35,28 +41,28 @@ run_plan_scope_maps(uint32 n)
 static void
 run_plan_partition_reuse(uint32 n)
 {
-	SiftPlanSnapshot s = {.npartitions = n};
-	SiftManifestRead mr = {.n = n};
-	SiftPlanPartList *out = calloc(n, sizeof(*out));
+	uint32		len = sift_f2rs_part_id_table_len((int32) n);
+	uint32	   *ht = calloc(len, sizeof(*ht));
+	uint64	   *old_ids = malloc(n * sizeof(*old_ids));
+	uint64	   *new_ids = malloc(n * sizeof(*new_ids));
+	uint64	   *gens = calloc(n, sizeof(*gens));
+	int32	   *match = malloc(n * sizeof(*match));
 	bool	   *reused = calloc(n, sizeof(*reused));
 
-	s.partitions = calloc(n, sizeof(*s.partitions));
-	s.partlists = calloc(n, sizeof(*s.partlists));
-	mr.entries = calloc(n, sizeof(*mr.entries));
 	for (uint32 i = 0; i < n; i++)
-		s.partitions[i].part_id = s.partlists[i].part_id = mr.entries[n - i - 1].part_id = i + 1;
+		old_ids[i] = new_ids[n - i - 1] = i + 1;
 	OP_BEGIN();
-	s.part_id_ht = part_id_table(s.partitions, n, &s.part_id_mask);
-	reuse_lists(&s, &mr, out, reused, false);
+	sift_f2rs_build_part_id_table(old_ids, (int32) n, ht, len);
+	sift_f2rs_match_reused_partlists(old_ids, gens, (int32) n, ht, len, len - 1, new_ids, gens, (int32) n, match, reused);
 	OP_END();
 	for (uint32 i = 0; i < n; i++)
-		REQUIRE(reused[i] && out[i].part_id == n - i);
-	pfree(s.part_id_ht);
-	free(mr.entries);
-	free(s.partlists);
-	free(s.partitions);
+		REQUIRE(reused[i] && match[i] == (int32) (n - i - 1));
 	free(reused);
-	free(out);
+	free(match);
+	free(gens);
+	free(new_ids);
+	free(old_ids);
+	free(ht);
 }
 
 FAST_CASE(plan_scope_maps, "scope ordinal lookup");

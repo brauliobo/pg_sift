@@ -144,7 +144,12 @@ pub(crate) unsafe fn sift_rs_journal_read_header(
 ///
 /// # Safety
 /// When `n > 0`, `lens` must hold `n` readable `u16`s and `out_bins` `n` writable `i32`s.
-pub(crate) unsafe fn sift_rs_pack_assign_bins(lens: *const u16, n: i32, out_bins: *mut i32) -> i32 {
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_rs_pack_assign_bins(
+    lens: *const u16,
+    n: i32,
+    out_bins: *mut i32,
+) -> i32 {
     if n <= 0 || lens.is_null() || out_bins.is_null() {
         return 0;
     }

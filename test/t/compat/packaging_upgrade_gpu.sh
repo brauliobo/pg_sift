@@ -31,8 +31,8 @@ done
 check "the container image of Debian Trixie installs libcurl4t64 where libcurl4 is gone" grep -q 'libcurl4t64' "$REPO/packaging/docker/Dockerfile"
 check "the Homebrew formula lists curl before icu4c" test "$(grep -n -E 'depends_on "(curl|icu4c)"' "$REPO/Formula/pg_sift.rb" | sed 's/.*"\(.*\)"/\1/' | tr '\n' ' ')" == "curl icu4c "
 
-# the Vulkan header is for a build with Vulkan
-check "agg/vk/spv.h is included only in a build with Vulkan" test "$(awk '/^#ifdef SIFT_VULKAN/ {on = 1} /#include "agg\/vk\/spv.h"/ {print on + 0}' "$REPO/src/agg/vk/spv_host.c")" == 1
+# the Vulkan device seat is for a build with Vulkan
+check "the Vulkan module of sift-gpu is compiled only with its feature" test "$(grep -B1 '^pub mod vulkan;' "$REPO/rust/crates/sift-gpu/src/lib.rs" | head -1)" == '#[cfg(feature = "vulkan")]'
 
 node_init pk 1 "autovacuum = off
 ${SIFT_TESTING:+sift.test_create_format1 = off}"
