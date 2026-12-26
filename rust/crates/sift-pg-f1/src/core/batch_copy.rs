@@ -143,7 +143,8 @@ pub unsafe extern "C" fn sift_rs_cbatch_add_ver(
 ///
 /// # Safety
 /// `b` and `v` must be valid.
-pub unsafe fn sift_cbatch_value(
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_cbatch_value(
     b: *const SiftColBatchC,
     col: c_int,
     slot: u32,
