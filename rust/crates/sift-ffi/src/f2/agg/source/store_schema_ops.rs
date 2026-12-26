@@ -20,6 +20,7 @@ use crate::f2_source::pg_leaf::{
 };
 use crate::f2_source::{err_failed, finish_out};
 use crate::f2d_storage_ffi::abi_structs::CSiftColSchema;
+use crate::table::pg_leaf::dispatch::pg_off;
 
 // Verified offsets in `SiftF2Store` (`col/f2/store/store.h`, sizeof == 592).
 const OFF_ST_HOST: usize = 16;
@@ -35,9 +36,8 @@ const OFF_ST_SPEC_SORT_FLAGS: usize = 408 + 32; // spec.sort_flags
 const OFF_HOST_KIND: usize = 0;
 const SIFT_F2_HOST_INDEX: u32 = 0;
 
-// Verified offsets in `FormData_pg_attribute`.
+// Verified offset in `FormData_pg_attribute` (same on PG 17..19); `atttypmod` varies by major.
 const OFF_ATT_TYPID: usize = 68;
-const OFF_ATT_TYPMOD: usize = 76;
 
 /// Direct Rust export of `sift_f2_attr_num64` (`store/schema.c`).
 ///
@@ -46,7 +46,7 @@ const OFF_ATT_TYPMOD: usize = 76;
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_attr_num64(att: *const c_void, scale: *mut u8) -> bool {
     let typid: u32 = unsafe { rd_off(att, OFF_ATT_TYPID) };
-    let typmod: i32 = unsafe { rd_off(att, OFF_ATT_TYPMOD) };
+    let typmod: i32 = unsafe { rd_off(att, pg_off::get(pg_off::ATT_TYPMOD)) };
     let max_scale = unsafe { sift_f2as_pg_max_scale() };
     if let Some(s) = attr_num64_scale(typid == NUMERICOID, typmod, max_scale) {
         unsafe { *scale = s };
@@ -84,7 +84,7 @@ pub(crate) unsafe fn sift_f2_attr_lossless_str(store: *const c_void, att: *const
         return false;
     }
     let typid: u32 = unsafe { rd_off(att, OFF_ATT_TYPID) };
-    let typmod: i32 = unsafe { rd_off(att, OFF_ATT_TYPMOD) };
+    let typmod: i32 = unsafe { rd_off(att, pg_off::get(pg_off::ATT_TYPMOD)) };
     let bare = matches!(typid, TEXTOID | VARCHAROID | BPCHAROID | BYTEAOID);
     typid == UUIDOID || (bare && (typid != BPCHAROID || typmod >= 0))
 }

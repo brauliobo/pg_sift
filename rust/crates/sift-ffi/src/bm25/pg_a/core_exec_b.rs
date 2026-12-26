@@ -368,7 +368,10 @@ pub(crate) unsafe fn am_bitmap_open_rs(
             let mut eb = SiftErrBuf::zeroed();
             check_st(bm25a_leaf_sys(58, &mut a, &mut eb), &eb);
             let idx = a.p[1];
-            let ec = MemoryContextAllocZero(cxt, 64);
+            let ec = MemoryContextAllocZero(
+                cxt,
+                core::mem::size_of::<crate::r3_core_ffi::errctx_extlock::CErrCtx>(),
+            );
             let is = crate::bm25::eval_api::sift_state_open(idx, cxt);
             let mut m = Bm25aCall::default();
             m.p[0] = is.cast();

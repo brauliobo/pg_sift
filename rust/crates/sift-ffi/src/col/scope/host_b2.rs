@@ -591,11 +591,10 @@ pub(crate) unsafe extern "C" fn sift_cpg_sm_op(
             st
         }
         10 | 11 => {
-            let sub = c.i[0];
             let mut sc = *c;
-            sc.i[0] = if sub == 10 { 5 } else { 6 };
+            sc.i[0] = if op == 10 { 5 } else { 6 };
             let st = unsafe { sc_op(9, &mut sc, eb) };
-            if sub == 10 && st == SiftStatus::Ok {
+            if op == 10 && st == SiftStatus::Ok {
                 c.u[2] = sc.u[2];
             }
             st

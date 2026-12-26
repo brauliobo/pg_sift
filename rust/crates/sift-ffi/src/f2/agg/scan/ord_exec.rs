@@ -51,7 +51,6 @@ use crate::f2_source::consts::{
     OFF_S_SINK_MAYBE, OFF_S_SORT, OFF_S_SURVEY, OFF_SCAN_OPAQUE, OFF_SCAN_SNAP, ORD_CURSOR_SIZE,
     ROW_BOUND_SIZE,
 };
-const OFF_SCAN_XS_ITUPDESC: usize = 80;
 
 const OFF_S_KEYS: usize = 176;
 const OFF_S_TIME: usize = 2000;
@@ -780,7 +779,13 @@ pub(crate) unsafe fn ord_begin_init_impl(
     }
     let stride = OFF_ORDROW_RET + (nret_byval as usize) * size_of::<u64>();
     unsafe {
-        wr_off(scan, OFF_SCAN_XS_ITUPDESC, itupdesc);
+        wr_off(
+            scan,
+            crate::table::pg_leaf::dispatch::pg_off::get(
+                crate::table::pg_leaf::dispatch::pg_off::ISCAN_ITUPDESC,
+            ),
+            itupdesc,
+        );
         wr_off(os, OFF_OS_STRIDE, stride);
         wr_off(s, OFF_S_SINK, sift_f2as_pg_ord_sink_fn());
         wr_off(s, OFF_S_SINK_LEAVES, leaves);

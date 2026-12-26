@@ -448,7 +448,11 @@ pub(crate) unsafe fn dispatch_op_part1(
                 st_try!(scan_pg_class(err, |row_buf| {
                     let oid = *row_buf.as_ptr().cast::<u32>();
                     let relam = *row_buf.as_ptr().add(84).cast::<u32>();
-                    let rk = *row_buf.as_ptr().add(119);
+                    let rk = *row_buf
+                        .as_ptr()
+                        .add(crate::table::pg_leaf::dispatch::pg_off::get(
+                            crate::table::pg_leaf::dispatch::pg_off::CLASS_RELKIND,
+                        ));
                     if (rk == b'i' && (relam == cat.col_am || relam == cat.am))
                         || ((rk == b'r' || rk == b'm') && relam == cat.tbl_am)
                     {

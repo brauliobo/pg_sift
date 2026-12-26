@@ -42,6 +42,7 @@
 #include "core/check.h"
 #include "core/depend.h"
 #include "core/explain.h"
+#include "core/extlock.h"
 #include "core/f1/store/int.h"
 #include "core/f2/inspect.h"
 #include "core/inspect.h"
@@ -172,6 +173,7 @@ sift_run_in_subxact(SiftSubxactFn fn, void *arg, MemoryContext run_cx, MemoryCon
 {
 	const MemoryContext old_cx = CurrentMemoryContext, target = err_cx ? err_cx : old_cx;
 	const ResourceOwner old_owner = CurrentResourceOwner;
+	SiftFfiFrame *const saved_ffi_top = sift_ffi_top;
 	ErrorData *volatile e = NULL;
 	BeginInternalSubTransaction(NULL);
 	MemoryContextSwitchTo(run_cx ? run_cx : old_cx);
@@ -185,6 +187,7 @@ sift_run_in_subxact(SiftSubxactFn fn, void *arg, MemoryContext run_cx, MemoryCon
 	}
 	SIFT_PG_CATCH_QUIET();
 	{
+		sift_ffi_top = saved_ffi_top;
 		MemoryContextSwitchTo(target);
 		e = CopyErrorData();
 		FlushErrorState();
@@ -433,7 +436,7 @@ crt_op_run(uint32 op, SiftCrtLeafArgs *a)
 				MemoryContextSwitchTo(old);
 				return (uint64) (uintptr_t) bf;
 			}
-		case 21: return a->i[0] == 0 ? (BufFileSeekBlock((BufFile *) a->p[0], a->i[1]), (uint64) 0) : a->i[0] == 1 ? (uint64) (uintptr_t) quote_qualified_identifier(get_namespace_name(RelationGetNamespace((Relation) a->p[0])), RelationGetRelationName((Relation) a->p[0])) : a->i[0] == 2 ? (InitMaterializedSRF((FunctionCallInfo) a->p[0], 0), (uint64) (uintptr_t) ((FunctionCallInfo) a->p[0])->resultinfo) : a->i[0] == 3 ? (tuplestore_putvalues(((ReturnSetInfo *) a->p[0])->setResult, ((ReturnSetInfo *) a->p[0])->setDesc, (Datum *) a->p[1], (bool *) a->p[2]), (uint64) 0) : a->i[0] == 4 ? (uint64) (uintptr_t) relation_open(sift_rel_must_exist((Oid) a->u[0]), AccessShareLock) : a->i[0] == 5 ? (PopActiveSnapshot(), CommitTransactionCommand(), (uint64) 0) : a->i[0] == 6 ? (uint64) (uintptr_t) palloc_aligned(SW_BATCH_PAGES * sizeof(PGIOAlignedBlock), PG_IO_ALIGN_SIZE, 0) : a->i[0] == 7 ? (uint64) (uintptr_t) read_stream_begin_relation((int) a->u[0], (BufferAccessStrategy) a->p[1], (Relation) a->p[0], MAIN_FORKNUM, (ReadStreamBlockNumberCB) a->p[2], a->p[3], (size_t) a->u[1]) : a->i[0] == 8 ? GetDefaultOpClass((Oid) a->u[0], BTREE_AM_OID) : a->i[0] == 9 ? (uint64) (int) ExtendBufferedRelTo(BMR_REL((Relation) a->p[0]), MAIN_FORKNUM, (BufferAccessStrategy) a->p[1], 0, (BlockNumber) a->u[0], RBM_ZERO_AND_LOCK) : (((SiftCheckStep) a->p[0])(a->p[1]), (uint64) 0);
+		case 21: return a->i[0] == 0 ? (BufFileSeekBlock((BufFile *) a->p[0], a->i[1]), (uint64) 0) : a->i[0] == 1 ? (uint64) (uintptr_t) quote_qualified_identifier(sift_extension_any_held() ? NULL : get_namespace_name(RelationGetNamespace((Relation) a->p[0])), RelationGetRelationName((Relation) a->p[0])) : a->i[0] == 2 ? (InitMaterializedSRF((FunctionCallInfo) a->p[0], 0), (uint64) (uintptr_t) ((FunctionCallInfo) a->p[0])->resultinfo) : a->i[0] == 3 ? (tuplestore_putvalues(((ReturnSetInfo *) a->p[0])->setResult, ((ReturnSetInfo *) a->p[0])->setDesc, (Datum *) a->p[1], (bool *) a->p[2]), (uint64) 0) : a->i[0] == 4 ? (uint64) (uintptr_t) relation_open(sift_rel_must_exist((Oid) a->u[0]), AccessShareLock) : a->i[0] == 5 ? (PopActiveSnapshot(), CommitTransactionCommand(), (uint64) 0) : a->i[0] == 6 ? (uint64) (uintptr_t) palloc_aligned(SW_BATCH_PAGES * sizeof(PGIOAlignedBlock), PG_IO_ALIGN_SIZE, 0) : a->i[0] == 7 ? (uint64) (uintptr_t) read_stream_begin_relation((int) a->u[0], (BufferAccessStrategy) a->p[1], (Relation) a->p[0], MAIN_FORKNUM, (ReadStreamBlockNumberCB) a->p[2], a->p[3], (size_t) a->u[1]) : a->i[0] == 8 ? GetDefaultOpClass((Oid) a->u[0], BTREE_AM_OID) : a->i[0] == 9 ? (uint64) (int) ExtendBufferedRelTo(BMR_REL((Relation) a->p[0]), MAIN_FORKNUM, (BufferAccessStrategy) a->p[1], 0, (BlockNumber) a->u[0], RBM_ZERO_AND_LOCK) : (((SiftCheckStep) a->p[0])(a->p[1]), (uint64) 0);
 		case 25: return (uint64) (a->i[0] == 1 ? (a->u[0] <= PG_INT64_MAX ? NumericGetDatum(int64_to_numeric(a->u[0])) : DirectFunctionCall3(numeric_in, CStringGetDatum(psprintf(UINT64_FORMAT, a->u[0])), ObjectIdGetDatum(InvalidOid), Int32GetDatum(-1))) : a->i[0] == 2 ? DirectFunctionCall2Coll(text_to_array, C_COLLATION_OID, CStringGetTextDatum((const char *) a->p[0]), CStringGetTextDatum(",")) : a->i[0] == 3 ? DirectFunctionCall2(numeric_sub, (Datum) a->u[0], (Datum) a->u[1]) : a->i[0] == 4 ? DirectFunctionCall3(numeric_in, CStringGetDatum((const char *) a->p[0]), ObjectIdGetDatum(InvalidOid), Int32GetDatum(-1)) : a->i[0] == 5 ? sift_result_row((FunctionCallInfo) a->p[0], (Datum *) a->p[1], (bool *) a->p[2]) : CStringGetTextDatum((const char *) a->p[0]));
 		case 33:
 			if (a->i[0] == 5)

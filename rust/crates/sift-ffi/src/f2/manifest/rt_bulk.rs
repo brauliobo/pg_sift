@@ -14,7 +14,7 @@ use sift_host::SiftError;
 use super::CSiftExtent;
 use super::core_io_ops::{sift_page_sum_ok, sift_rs_bulk_run_fresh, sift_rs_bulk_run_sort_extents};
 use super::fsm_rt_core::{
-    CtxGuard, alloc_inner, alloc_reused_locked_inner, ctx_open_shared_inner,
+    CtxGuard, alloc_inner, alloc_reused_locked_inner, ctx_exclusive_inner, ctx_open_shared_inner,
     high_water_check_inner, set_high_water_inner, sift_fsm_high_water,
 };
 use super::fsm_rt_sweep::sift_fsm_note_orphans;
@@ -300,6 +300,7 @@ fn alloc_bulk_extent_inner(
             unsafe { sift_f2r_pg_ext_release(self.0) };
         }
     }
+    unsafe { ctx_exclusive_inner(&mut cg.0)? };
     let hw = unsafe { sift_fsm_high_water(&mut cg.0) };
     let mut eof = 0u32;
     let _ext_guard = ExtUnlock(rel);

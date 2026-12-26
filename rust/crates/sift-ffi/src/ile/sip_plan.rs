@@ -22,7 +22,7 @@ use crate::r3_f1_ws_ffi::abi_src::SiftAggInputC;
 use super::pg_leaf::{
     MutAction, TAG_OPEXPR, TAG_PLACEHOLDER_VAR, copy_object, get_base_type, ile_op, ile_op_bool,
     ile_op_f64, ile_op_ptr, ile_op_raw, list_append, list_append_int, list_len, list_nth,
-    list_nth_int, node_tag, nodes_equal, pg_alloc_in, pg_globals, ptr_u64, tree_mutate, u64_ptr,
+    list_nth_oid, node_tag, nodes_equal, pg_alloc_in, pg_globals, ptr_u64, tree_mutate, u64_ptr,
 };
 
 use super::util::rel_par_ok_impl;
@@ -514,7 +514,7 @@ fn sip_std_merge(ri: *const c_void) -> Result<bool, SiftError> {
         return Ok(false);
     }
     for i in 0..list_len(mops)? {
-        if list_nth_int(mops, i)? as u32 >= FIRST_NORMAL_OID {
+        if list_nth_oid(mops, i)? >= FIRST_NORMAL_OID {
             return Ok(false);
         }
     }

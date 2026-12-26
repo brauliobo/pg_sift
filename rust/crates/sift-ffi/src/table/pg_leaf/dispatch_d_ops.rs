@@ -14,7 +14,10 @@ pub(crate) fn d_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftE
         2 => {
             unsafe {
                 slot_unpack_tid(io.p1, io.u0);
-                *io.p1.cast::<u8>().add(56).cast::<u32>() = io.a;
+                *io.p1
+                    .cast::<u8>()
+                    .add(pg_off::get(pg_off::SLOT_TABLE_OID))
+                    .cast::<u32>() = io.a;
             }
             Ok(())
         }
@@ -78,8 +81,16 @@ pub(crate) fn d_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftE
         }
         13 => {
             let mut eb = SiftErrBuf::zeroed();
-            let raw =
-                unsafe { sift_host_alloc(ptr::null_mut(), ptr::null_mut(), 80, 8, true, &mut eb) };
+            let raw = unsafe {
+                sift_host_alloc(
+                    ptr::null_mut(),
+                    ptr::null_mut(),
+                    pg_off::get(pg_off::SCAN_SHELL_SIZE),
+                    8,
+                    true,
+                    &mut eb,
+                )
+            };
             if raw.is_null() {
                 return Err(crate::guard::err_from_buf(SiftStatus::ErrOom, &eb));
             }
@@ -97,17 +108,24 @@ pub(crate) fn d_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftE
                 *p.add(8).cast::<*mut c_void>() = sn;
                 *p.add(16).cast::<c_int>() = io.b as c_int;
                 *p.add(24).cast::<*mut c_void>() = io.p2;
-                *p.add(48).cast::<u32>() = io.a;
-                *p.add(56).cast::<*mut c_void>() = io.p3;
-                *p.add(64).cast::<*const c_void>() = ptr::addr_of!(sift_tbl_v2_ops);
-                *p.add(72).cast::<*mut c_void>() = io.p4;
+                *p.add(pg_off::get(pg_off::SCAN_RS_FLAGS)).cast::<u32>() = io.a;
+                *p.add(pg_off::get(pg_off::SCAN_RS_PARALLEL))
+                    .cast::<*mut c_void>() = io.p3;
+                *p.add(pg_off::get(pg_off::F2_SCAN_OPS))
+                    .cast::<*const c_void>() = ptr::addr_of!(sift_tbl_v2_ops);
+                *p.add(pg_off::get(pg_off::F2_SCAN_RS)).cast::<*mut c_void>() = io.p4;
             }
             io.p1 = raw;
             io.p2 = sn;
             Ok(())
         }
         14 if io.a == 0 => {
-            io.p2 = unsafe { *io.p1.cast::<u8>().add(72).cast::<*mut c_void>() };
+            io.p2 = unsafe {
+                *io.p1
+                    .cast::<u8>()
+                    .add(pg_off::get(pg_off::F2_SCAN_RS))
+                    .cast::<*mut c_void>()
+            };
             Ok(())
         }
         14 if io.a == 1 => {
@@ -119,8 +137,10 @@ pub(crate) fn d_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftE
             unsafe {
                 io.p2 = *p.cast::<*mut c_void>();
                 io.p3 = *p.add(8).cast::<*mut c_void>();
-                io.a = *p.add(48).cast::<u32>();
-                io.p4 = *p.add(56).cast::<*mut c_void>();
+                io.a = *p.add(pg_off::get(pg_off::SCAN_RS_FLAGS)).cast::<u32>();
+                io.p4 = *p
+                    .add(pg_off::get(pg_off::SCAN_RS_PARALLEL))
+                    .cast::<*mut c_void>();
             }
             Ok(())
         }
@@ -261,26 +281,31 @@ pub(crate) fn d2_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), Sift
             unsafe {
                 let is_f2 = *s.add(8).cast::<*const c_void>() == sift_f2_slot_ops();
                 let desc = *s.add(16).cast::<*const c_void>();
-                let pos = *s.add(52).cast::<u16>();
+                let pos = *s.add(pg_off::get(pg_off::SLOT_TID) + 4).cast::<u16>();
                 io.b0 = is_f2;
                 io.p2 = if is_f2 {
-                    *s.add(72).cast::<*mut c_void>()
+                    *s.add(pg_off::get(pg_off::SLOT_F2_RS)).cast::<*mut c_void>()
                 } else {
                     ptr::null_mut()
                 };
-                io.p3 = *s.add(40).cast::<*mut c_void>();
+                io.p3 = *s.add(pg_off::get(pg_off::SLOT_MCXT)).cast::<*mut c_void>();
                 io.p4 = *s.add(24).cast::<*mut c_void>();
                 io.cp0 = *s.add(32).cast::<*const c_void>();
                 io.a = *desc.cast::<c_int>() as u32;
                 io.b = u32::from(*s.add(6).cast::<u16>());
-                io.c = *s.add(56).cast::<u32>();
+                io.c = *s.add(pg_off::get(pg_off::SLOT_TABLE_OID)).cast::<u32>();
                 io.b1 = pos != 0;
                 io.u0 = if pos != 0 { slot_pack_tid(io.p1) } else { 0 };
             }
             Ok(())
         }
         2 if io.a == 0 => {
-            unsafe { *io.p1.cast::<u8>().add(72).cast::<*mut c_void>() = io.p2 };
+            unsafe {
+                *io.p1
+                    .cast::<u8>()
+                    .add(pg_off::get(pg_off::SLOT_F2_RS))
+                    .cast::<*mut c_void>() = io.p2;
+            }
             Ok(())
         }
         2 if io.a == 3 => {
@@ -351,7 +376,7 @@ pub(crate) fn d2_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), Sift
                     return Ok(());
                 }
             }
-            let al = match unsafe { *att.cast::<u8>().add(83) } {
+            let al = match unsafe { *att.cast::<u8>().add(pg_off::get(pg_off::ATT_ALIGN)) } {
                 b'd' => 8usize,
                 b'i' => 4,
                 b's' => 2,
@@ -417,7 +442,7 @@ pub(crate) fn d2_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), Sift
                 } else {
                     0
                 };
-                io.u2 = *p.add(96).cast::<u64>();
+                io.u2 = *p.add(pg_off::get(pg_off::SNAP_XACT_COMPL)).cast::<u64>();
                 io.i0 = if mv { i64::from(subxcnt) } else { 0 };
                 io.i1 = if mv {
                     if subovf && !recov {

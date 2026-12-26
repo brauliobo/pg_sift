@@ -290,7 +290,7 @@ pub(super) unsafe fn sd_op_hi(op: i32, c: *mut CpgCall, eb: *mut SiftErrBuf) -> 
                     let att = unsafe { sift_cpg_get_attnum(roid, sv.b) };
                     if att != 0 {
                         let mut rel = ptr::null_mut();
-                        if unsafe { sift_cpg_table_open(roid, NO_LOCK, &mut rel, eb) }
+                        if unsafe { sift_cpg_table_open(roid, ACCESS_SHARE_LOCK, &mut rel, eb) }
                             == SiftStatus::Ok
                         {
                             let mut aq = CpgCall::default()
@@ -298,7 +298,7 @@ pub(super) unsafe fn sd_op_hi(op: i32, c: *mut CpgCall, eb: *mut SiftErrBuf) -> 
                                 .i(0, att as i64);
                             unsafe { cm_q(20, &mut aq) };
                             ty = aq.u[0] as u32;
-                            unsafe { sift_cpg_table_close(rel, NO_LOCK) };
+                            unsafe { sift_cpg_table_close(rel, ACCESS_SHARE_LOCK) };
                         }
                     }
                 }

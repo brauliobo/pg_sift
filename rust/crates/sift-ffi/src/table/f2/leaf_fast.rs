@@ -38,6 +38,7 @@ use crate::table::f2::leaf::{
     TransactionIdDidCommit, TransactionIdIsCurrentTransactionId, TransactionIdIsInProgress, syscat,
     tbl_call,
 };
+use crate::table::pg_leaf::dispatch::pg_off;
 
 const MOVED_PARTITIONS_BLK: u32 = 0xFFFF_FFFF;
 const MOVED_PARTITIONS_OFF: u16 = 0xFFFD;
@@ -287,7 +288,8 @@ pub(crate) fn fast_q(op: u32, p0: *const c_void, p1: *const c_void, i0: i64) -> 
             213 => match i0 {
                 3 => {
                     let rd_rel: *const c_void = rd_at(p0, 56);
-                    let local = rd_at::<u8>(rd_rel, 118) == RELPERSISTENCE_TEMP;
+                    let local = rd_at::<u8>(rd_rel, pg_off::get(pg_off::CLASS_RELPERSISTENCE))
+                        == RELPERSISTENCE_TEMP;
                     let ok = IsUnderPostmaster
                         && !IsInParallelMode()
                         && ActiveSnapshotSet()
@@ -622,10 +624,10 @@ pub(crate) fn fast_op(op: u32, a: &mut SiftTblLeafArgs) -> Option<Result<(), Sif
                 };
                 if att > 0 {
                     let fa = tupdesc_attr(d, (att - 1) as usize);
-                    let dropped = rd_at::<bool>(fa.cast(), 91);
-                    let gen_ch = rd_at::<u8>(fa.cast(), 90);
+                    let dropped = rd_at::<bool>(fa.cast(), pg_off::get(pg_off::ATT_ISDROPPED));
+                    let gen_ch = rd_at::<u8>(fa.cast(), pg_off::get(pg_off::ATT_GENERATED));
                     let virt = gen_ch == b'v';
-                    let byval = rd_at::<bool>(fa.cast(), 82);
+                    let byval = rd_at::<bool>(fa.cast(), pg_off::get(pg_off::ATT_BYVAL));
                     let typid = rd_at::<u32>(fa.cast(), 68);
                     a.i[0] = i64::from(att);
                     a.p[0] = fa.cast();
@@ -780,7 +782,7 @@ pub(crate) fn fast_op(op: u32, a: &mut SiftTblLeafArgs) -> Option<Result<(), Sif
                     let d = a.p[0];
                     let natts = rd_at::<c_int>(d, 0);
                     let att = tupdesc_attr(d, (a.i[1] - 1) as usize);
-                    let dropped = rd_at::<bool>(att.cast(), 91);
+                    let dropped = rd_at::<bool>(att.cast(), pg_off::get(pg_off::ATT_ISDROPPED));
                     let typid = rd_at::<u32>(att.cast(), 68);
                     let base = if dropped || typid == 0 {
                         0
@@ -793,7 +795,7 @@ pub(crate) fn fast_op(op: u32, a: &mut SiftTblLeafArgs) -> Option<Result<(), Sif
                     a.u[1] = u64::from(dropped);
                     a.u[2] = u64::from(typid);
                     a.u[3] = i64::from(rd_at::<i16>(att.cast(), 72)) as u64;
-                    a.u[4] = u64::from(rd_at::<bool>(att.cast(), 82));
+                    a.u[4] = u64::from(rd_at::<bool>(att.cast(), pg_off::get(pg_off::ATT_BYVAL)));
                     a.p[0] = att.add(4).cast();
                     a.p[1] = att.cast();
                     a.u[5] = base;

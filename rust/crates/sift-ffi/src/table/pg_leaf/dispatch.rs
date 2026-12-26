@@ -106,6 +106,7 @@ use crate::f2_storage::col_delta::pg_leaves::sift_cd_pg_delta_changes;
 
 unsafe extern "C" {
     static sift_tbl_v2_ops: c_void;
+    fn sift_f2_pg_off() -> *const usize;
     fn sift_f2_slot_ops() -> *const c_void;
     fn sift_f2_pg_epq_arm_xact();
     static mut sift_pacer_fg_ops: u32;
@@ -115,6 +116,51 @@ unsafe extern "C" {
     static mut sift_test_cddir_dsm_hits: u64;
     #[cfg(feature = "testing")]
     static sift_test_headered_strings: bool;
+}
+
+pub(crate) mod pg_off {
+    use super::sift_f2_pg_off;
+
+    pub(crate) const SCAN_SHELL_SIZE: usize = 0;
+    pub(crate) const SCAN_RS_FLAGS: usize = 1;
+    pub(crate) const SCAN_RS_PARALLEL: usize = 2;
+    pub(crate) const F2_SCAN_OPS: usize = 3;
+    pub(crate) const F2_SCAN_RS: usize = 4;
+    pub(crate) const SLOT_MCXT: usize = 5;
+    pub(crate) const SLOT_TID: usize = 6;
+    pub(crate) const SLOT_TABLE_OID: usize = 7;
+    pub(crate) const SLOT_F2_RS: usize = 8;
+    pub(crate) const ATT_TYPMOD: usize = 9;
+    pub(crate) const ATT_BYVAL: usize = 10;
+    pub(crate) const ATT_ALIGN: usize = 11;
+    pub(crate) const ATT_IDENTITY: usize = 12;
+    pub(crate) const ATT_GENERATED: usize = 13;
+    pub(crate) const ATT_ISDROPPED: usize = 14;
+    pub(crate) const ATT_COLLATION: usize = 15;
+    pub(crate) const CLASS_HASTRIGGERS: usize = 16;
+    pub(crate) const CLASS_REPLIDENT: usize = 17;
+    pub(crate) const SNAP_SIZE: usize = 18;
+    pub(crate) const SNAP_XACT_COMPL: usize = 19;
+    pub(crate) const CLASS_RELKIND: usize = 20;
+    pub(crate) const CLASS_RELPERSISTENCE: usize = 21;
+    pub(crate) const ISCAN_ITUP: usize = 22;
+    pub(crate) const ISCAN_ITUPDESC: usize = 23;
+    pub(crate) const ISCAN_HITUP: usize = 24;
+    pub(crate) const ISCAN_HITUPDESC: usize = 25;
+    pub(crate) const ISCAN_HEAPTID: usize = 26;
+    pub(crate) const ISCAN_RECHECK: usize = 27;
+    pub(crate) const SC_AMOID: usize = 28;
+    pub(crate) const SC_NAMESPACEOID: usize = 29;
+    pub(crate) const SC_PROCOID: usize = 30;
+    pub(crate) const SC_OPEROID: usize = 31;
+    pub(crate) const SC_RELOID: usize = 32;
+    pub(crate) const SC_INDEXRELID: usize = 33;
+
+    #[inline]
+    pub(crate) fn get(idx: usize) -> usize {
+        // SAFETY: `sift_f2_pg_off` returns a static 34-element `size_t` array.
+        unsafe { *sift_f2_pg_off().add(idx) }
+    }
 }
 
 #[inline]
@@ -368,11 +414,12 @@ pub(crate) fn c_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftE
         15 => {
             let xcnt = io.a as usize;
             let mut eb = SiftErrBuf::zeroed();
+            let snap_sz = pg_off::get(pg_off::SNAP_SIZE);
             let raw = unsafe {
                 sift_host_alloc(
                     ptr::null_mut(),
                     ptr::null_mut(),
-                    104 + xcnt * 4,
+                    snap_sz + xcnt * 4,
                     8,
                     true,
                     &mut eb,
@@ -382,7 +429,7 @@ pub(crate) fn c_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftE
                 return Err(crate::guard::err_from_buf(SiftStatus::ErrOom, &eb));
             }
             let p = raw.cast::<u8>();
-            let xip = unsafe { p.add(104).cast::<u32>() };
+            let xip = unsafe { p.add(snap_sz).cast::<u32>() };
             unsafe {
                 *p.cast::<u32>() = 0; // SNAPSHOT_MVCC
                 *p.add(4).cast::<u32>() = io.b;
@@ -612,7 +659,11 @@ pub(crate) fn c_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftE
 #[inline]
 unsafe fn slot_unpack_tid(slot: *mut c_void, pk: u64) {
     let blk = (pk >> 16) as u32;
-    let dst = unsafe { slot.cast::<u8>().add(48).cast::<u16>() };
+    let dst = unsafe {
+        slot.cast::<u8>()
+            .add(pg_off::get(pg_off::SLOT_TID))
+            .cast::<u16>()
+    };
     unsafe {
         *dst = (blk >> 16) as u16;
         *dst.add(1) = blk as u16;
@@ -688,7 +739,11 @@ pub(crate) unsafe fn snap_set_dirty_raw(s: *mut c_void, xmin: u32, xmax: u32, to
 
 #[inline]
 pub(crate) unsafe fn slot_pack_tid(slot: *const c_void) -> u64 {
-    let src = unsafe { slot.cast::<u8>().add(48).cast::<u16>() };
+    let src = unsafe {
+        slot.cast::<u8>()
+            .add(pg_off::get(pg_off::SLOT_TID))
+            .cast::<u16>()
+    };
     let (hi, lo, pos) = unsafe { (*src, *src.add(1), *src.add(2)) };
     let blk = (u32::from(hi) << 16) | u32::from(lo);
     (u64::from(blk) << 16) | u64::from(pos)

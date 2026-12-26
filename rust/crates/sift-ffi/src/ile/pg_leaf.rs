@@ -170,6 +170,11 @@ pub(crate) fn list_nth_int(l: *const c_void, idx: i32) -> Result<i32, SiftError>
 }
 
 #[inline]
+pub(crate) fn list_nth_oid(l: *const c_void, idx: i32) -> Result<u32, SiftError> {
+    Ok(ile_op(38, &[ptr_u64(l), 10, idx as i64 as u64])? as u32)
+}
+
+#[inline]
 pub(crate) fn list_append(l: *mut c_void, item: *mut c_void) -> Result<*mut c_void, SiftError> {
     ile_op_ptr(1, &[ptr_u64(l), ptr_u64(item)])
 }

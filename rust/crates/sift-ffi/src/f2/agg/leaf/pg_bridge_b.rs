@@ -122,7 +122,13 @@ pub unsafe fn sift_f2as_pg_am_beginscan(
         wr_off(s, 0, (&raw const sift_col_v2_ops).cast::<c_void>());
         wr_off(s, 128, cr.p[2]); // cx
         wr_off(scan, 56, s); // opaque
-        wr_off(scan, 96, desc); // xs_hitupdesc
+        wr_off(
+            scan,
+            crate::table::pg_leaf::dispatch::pg_off::get(
+                crate::table::pg_leaf::dispatch::pg_off::ISCAN_HITUPDESC,
+            ),
+            desc,
+        ); // xs_hitupdesc
         wr_off(s, 2048, desc); // itupdesc
     }
     let mut ioss = SiftF2AsPgReq::sub(1)

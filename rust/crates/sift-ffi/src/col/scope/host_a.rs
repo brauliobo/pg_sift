@@ -675,7 +675,7 @@ pub(super) unsafe fn col_is_text(
         return Ok(false);
     }
     let mut rel = ptr::null_mut();
-    let st = unsafe { sift_cpg_table_open(roid, NO_LOCK, &mut rel, eb) };
+    let st = unsafe { sift_cpg_table_open(roid, ACCESS_SHARE_LOCK, &mut rel, eb) };
     if st != SiftStatus::Ok {
         return Err(st);
     }
@@ -683,7 +683,7 @@ pub(super) unsafe fn col_is_text(
         .p(0, unsafe { cm_rel_info(rel) }.p[1])
         .i(0, att as i64);
     unsafe { cm_q(20, &mut aq) };
-    unsafe { sift_cpg_table_close(rel, NO_LOCK) };
+    unsafe { sift_cpg_table_close(rel, ACCESS_SHARE_LOCK) };
     Ok(sift_keymap_type(aq.u[0] as u32))
 }
 

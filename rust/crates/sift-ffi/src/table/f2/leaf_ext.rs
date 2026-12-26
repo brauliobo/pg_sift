@@ -25,6 +25,7 @@ use crate::table::f2::leaf::{
     OP_AST, OP_CSTR_TO_TEXT_DATUM, OP_DERIVED, OP_OPT_SRF, OP_SLOT_TUP, OP_UTIL_VAL_OP,
     SiftTblLeafArgs, syscat, tbl_call,
 };
+use crate::table::pg_leaf::dispatch::pg_off;
 
 unsafe extern "C" {
     static ActivePortal: *mut c_void;
@@ -107,7 +108,7 @@ pub(crate) fn fast_op_ext(op: u32, a: &mut SiftTblLeafArgs) -> Option<Result<(),
                 let rel = a.p[0];
                 let rd_rel: *const c_void = rd_at(rel, 56);
                 let desc: *const c_void = rd_at(rel, 64);
-                let ri = rd_at::<u8>(rd_rel, 130);
+                let ri = rd_at::<u8>(rd_rel, pg_off::get(pg_off::CLASS_REPLIDENT));
                 a.u[1] = u64::from(rd_at::<c_int>(desc, 0) as u32);
                 let res = if ri == b'd' || ri == b'i' {
                     tbl_call(OP_SLOT_TUP, &[rel], &[], &[9]).map(|r| {
@@ -319,7 +320,7 @@ pub(crate) fn fast_op_ext(op: u32, a: &mut SiftTblLeafArgs) -> Option<Result<(),
                             let tid = rd_at::<u32>(at.cast(), 68);
                             ops[i] =
                                 tbl_call(OP_F1_PG_TUP, &[], &[u64::from(tid)], &[43])?.u[0] as u32;
-                            colls[i] = rd_at::<u32>(at.cast(), 96);
+                            colls[i] = rd_at::<u32>(at.cast(), pg_off::get(pg_off::ATT_COLLATION));
                         }
                         let r = tbl_call(
                             OP_F1_PG_TUP,
@@ -458,7 +459,7 @@ pub(crate) fn fast_op_ext(op: u32, a: &mut SiftTblLeafArgs) -> Option<Result<(),
                     let rel = a.p[0];
                     let par = a.i[1] == 0;
                     let rd_rel: *const c_void = rd_at(rel, 56);
-                    if par && rd_at::<bool>(rd_rel, 125) {
+                    if par && rd_at::<bool>(rd_rel, pg_off::get(pg_off::CLASS_HASTRIGGERS)) {
                         a.u[0] = 1;
                         return Some(Ok(()));
                     }
@@ -467,11 +468,11 @@ pub(crate) fn fast_op_ext(op: u32, a: &mut SiftTblLeafArgs) -> Option<Result<(),
                     for i in 0..natts {
                         let at = tupdesc_attr(desc, i);
                         if par {
-                            if rd_at::<u8>(at.cast(), 89) != 0 {
+                            if rd_at::<u8>(at.cast(), pg_off::get(pg_off::ATT_IDENTITY)) != 0 {
                                 a.u[0] = 1;
                                 return Some(Ok(()));
                             }
-                        } else if !rd_at::<bool>(at.cast(), 91) {
+                        } else if !rd_at::<bool>(at.cast(), pg_off::get(pg_off::ATT_ISDROPPED)) {
                             let tid = rd_at::<u32>(at.cast(), 68);
                             match tbl_call(OP_F1_PG_TUP, &[], &[u64::from(tid)], &[22, 2]) {
                                 Ok(r) if r.u[0] != 0 => {

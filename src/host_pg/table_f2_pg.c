@@ -14,6 +14,7 @@
 #include "executor/executor.h"
 #include "optimizer/plancat.h"
 #include "parser/parsetree.h"
+#include "utils/syscache.h"
 #include "agg/safety.h"
 #include "col/f2/store/scan.h"
 #include "core/catalog.h"
@@ -44,6 +45,46 @@ typedef struct F2SlotShell {
 	VirtualTupleTableSlot base;
 	void *rs;
 } F2SlotShell;
+
+static const size_t f2_pg_off[34] = {
+	sizeof(SiftTblScanHeader) + sizeof(void *),
+	offsetof(TableScanDescData, rs_flags),
+	offsetof(TableScanDescData, rs_parallel),
+	offsetof(SiftTblScanHeader, ops),
+	sizeof(SiftTblScanHeader),
+	offsetof(TupleTableSlot, tts_mcxt),
+	offsetof(TupleTableSlot, tts_tid),
+	offsetof(TupleTableSlot, tts_tableOid),
+	offsetof(F2SlotShell, rs),
+	offsetof(FormData_pg_attribute, atttypmod),
+	offsetof(FormData_pg_attribute, attbyval),
+	offsetof(FormData_pg_attribute, attalign),
+	offsetof(FormData_pg_attribute, attidentity),
+	offsetof(FormData_pg_attribute, attgenerated),
+	offsetof(FormData_pg_attribute, attisdropped),
+	offsetof(FormData_pg_attribute, attcollation),
+	offsetof(FormData_pg_class, relhastriggers),
+	offsetof(FormData_pg_class, relreplident),
+	sizeof(SnapshotData),
+	offsetof(SnapshotData, snapXactCompletionCount),
+	offsetof(FormData_pg_class, relkind),
+	offsetof(FormData_pg_class, relpersistence),
+	offsetof(IndexScanDescData, xs_itup),
+	offsetof(IndexScanDescData, xs_itupdesc),
+	offsetof(IndexScanDescData, xs_hitup),
+	offsetof(IndexScanDescData, xs_hitupdesc),
+	offsetof(IndexScanDescData, xs_heaptid),
+	offsetof(IndexScanDescData, xs_recheck),
+	(size_t) AMOID,
+	(size_t) NAMESPACEOID,
+	(size_t) PROCOID,
+	(size_t) OPEROID,
+	(size_t) RELOID,
+	(size_t) INDEXRELID,
+};
+F2_LEAF(const size_t *, sift_f2_pg_off, (void)) {
+	return f2_pg_off;
+}
 
 typedef struct CSiftXlCdAppend {
 	uint32 nbytes;

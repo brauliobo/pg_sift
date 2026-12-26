@@ -875,8 +875,14 @@ pub(super) unsafe fn pg_init_core() {
         let mut mr = SiftCorePgReq::default();
         mr.p[0] = c"sift".as_ptr().cast_mut().cast();
         core_op(4, &mut mr);
-        for cacheid in [2, 38, 47, 40] {
-            sift_syscache_register(cacheid, Some(catalog_invalidate_cb), 0);
+        use crate::table::pg_leaf::dispatch::pg_off;
+        for idx in [
+            pg_off::SC_AMOID,
+            pg_off::SC_NAMESPACEOID,
+            pg_off::SC_PROCOID,
+            pg_off::SC_OPEROID,
+        ] {
+            sift_syscache_register(pg_off::get(idx) as i32, Some(catalog_invalidate_cb), 0);
         }
     }
 }

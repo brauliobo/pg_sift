@@ -511,8 +511,8 @@ pub(crate) fn star_lazy_try(
         0.0
     };
     if !ok || !lazy_fact_ratio_ok(unfiltered_fact_rows, reltuples) {
-        let _ = s1_exec_6(22, [lz, 0, 0, 0, 0, 0], 3, 3)?;
         let _ = s1_exec_q(1, old, 0, 0, 0, 7)?;
+        let _ = s1_exec_6(22, [lz, 0, 0, 0, 0, 0], 3, 3)?;
         return Ok(false);
     }
     let ix_rel = s1_exec_6(22, [lz, 0, 0, 0, 0, 0], 3, 10)?[2];

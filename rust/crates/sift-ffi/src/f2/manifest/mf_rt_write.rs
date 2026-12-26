@@ -504,12 +504,19 @@ where
     for attempt in 0..tries {
         pg_check_interrupts()?;
         *created = MfCreated::new();
-        if attempt_fn(attempt, created, &mut publish, version)? {
-            return Ok(());
+        match attempt_fn(attempt, created, &mut publish, version) {
+            Ok(true) => return Ok(()),
+            Ok(false) => {
+                created.free_created(rel, false);
+                *created = MfCreated::new();
+                scratch.reset();
+            }
+            Err(e) => {
+                // `created.staged` lives in `scratch`; discard it before `scratch` drops.
+                created.discard_staged(rel);
+                return Err(e);
+            }
         }
-        created.free_created(rel, false);
-        *created = MfCreated::new();
-        scratch.reset();
     }
     Err(SiftError::Invariant {
         msg: "manifest publish retry loop exhausted".to_owned(),

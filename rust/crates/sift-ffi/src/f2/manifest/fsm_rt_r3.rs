@@ -314,7 +314,12 @@ pub(crate) unsafe fn adopt_below(
     ext: *const CSiftExtent,
     n: c_int,
 ) -> Result<(), SiftError> {
-    let mut cg = CtxGuard(unsafe { ctx_open_shared_inner(rel)? });
+    let mut c = CFsmCtx {
+        rel,
+        ..CFsmCtx::default()
+    };
+    unsafe { ctx_lock_inner(&mut c)? };
+    let mut cg = CtxGuard(c);
     unsafe { adopt_slabs_inner(&mut cg.0, ext, n) }
 }
 

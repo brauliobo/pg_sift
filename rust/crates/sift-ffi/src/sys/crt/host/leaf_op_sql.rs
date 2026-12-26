@@ -279,7 +279,11 @@ pub(crate) unsafe fn dispatch_op_sql(
                         return Ok(());
                     }
                     let relam = *row_buf.as_ptr().add(84).cast::<u32>();
-                    let rk = *row_buf.as_ptr().add(119);
+                    let rk = *row_buf
+                        .as_ptr()
+                        .add(crate::table::pg_leaf::dispatch::pg_off::get(
+                            crate::table::pg_leaf::dispatch::pg_off::CLASS_RELKIND,
+                        ));
                     let Some(api_am): Option<u32> = (if rk == b'i' && relam == cat.am {
                         Some(0)
                     } else if rk == b'i' && relam == cat.col_am {

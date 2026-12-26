@@ -280,11 +280,17 @@ pub unsafe fn sift_f2as_pg_ord_form_tuple(
     // sift_f2_tid_set(&scan->xs_heaptid, tid)
     let blk = (tid >> 16) as u32;
     let off = (tid & 0xffff) as u16;
+    let tid_off = crate::table::pg_leaf::dispatch::pg_off::get(
+        crate::table::pg_leaf::dispatch::pg_off::ISCAN_HEAPTID,
+    );
+    let recheck_off = crate::table::pg_leaf::dispatch::pg_off::get(
+        crate::table::pg_leaf::dispatch::pg_off::ISCAN_RECHECK,
+    );
     unsafe {
-        wr_off(scan, 104, (blk >> 16) as u16);
-        wr_off(scan, 106, (blk & 0xffff) as u16);
-        wr_off(scan, 108, off);
-        wr_off(scan, 120, maybe);
+        wr_off(scan, tid_off, (blk >> 16) as u16);
+        wr_off(scan, tid_off + 2, (blk & 0xffff) as u16);
+        wr_off(scan, tid_off + 4, off);
+        wr_off(scan, recheck_off, maybe);
     }
     let want_itup: bool = unsafe { rd_off(scan, 48) };
     if !want_itup {
@@ -319,15 +325,28 @@ pub unsafe fn sift_f2as_pg_ord_form_tuple(
         }
         let mut fr = SiftF2AsPgReq::sub(8)
             .b(0, true)
-            .p(0, unsafe { rd_off(scan, 80) })
+            .p(0, unsafe {
+                rd_off(
+                    scan,
+                    crate::table::pg_leaf::dispatch::pg_off::get(
+                        crate::table::pg_leaf::dispatch::pg_off::ISCAN_ITUPDESC,
+                    ),
+                )
+            })
             .p(1, vp.cast_mut().cast())
             .p(2, np.cast_mut().cast());
         if unsafe { f2_ext_err(0, &mut fr, err) } == SiftStatus::Ok {
             let it = fr.p[3];
             unsafe {
                 wr_off(os, 920, it);
-                wr_off(scan, 72, it);
-                ptr::copy_nonoverlapping(scan.cast::<u8>().add(104), it.cast::<u8>(), 6);
+                wr_off(
+                    scan,
+                    crate::table::pg_leaf::dispatch::pg_off::get(
+                        crate::table::pg_leaf::dispatch::pg_off::ISCAN_ITUP,
+                    ),
+                    it,
+                );
+                ptr::copy_nonoverlapping(scan.cast::<u8>().add(tid_off), it.cast::<u8>(), 6);
             }
         }
     } else {
@@ -338,13 +357,26 @@ pub unsafe fn sift_f2as_pg_ord_form_tuple(
         }
         let mut fr = SiftF2AsPgReq::sub(8)
             .b(0, false)
-            .p(0, unsafe { rd_off(scan, 96) })
+            .p(0, unsafe {
+                rd_off(
+                    scan,
+                    crate::table::pg_leaf::dispatch::pg_off::get(
+                        crate::table::pg_leaf::dispatch::pg_off::ISCAN_HITUPDESC,
+                    ),
+                )
+            })
             .p(1, vp.cast_mut().cast())
             .p(2, np.cast_mut().cast());
         if unsafe { f2_ext_err(0, &mut fr, err) } == SiftStatus::Ok {
             unsafe {
                 wr_off(s, 2056, fr.p[3]);
-                wr_off(scan, 88, fr.p[3]);
+                wr_off(
+                    scan,
+                    crate::table::pg_leaf::dispatch::pg_off::get(
+                        crate::table::pg_leaf::dispatch::pg_off::ISCAN_HITUP,
+                    ),
+                    fr.p[3],
+                );
             }
         }
         if !from_slab {
@@ -606,7 +638,15 @@ pub unsafe extern "C" fn sift_f2_returned_tuple(scan: *mut c_void, s: *mut c_voi
             }
             let mut fr = SiftF2AsPgReq::sub(8)
                 .b(0, false)
-                .p(0, rd_off(scan, 96))
+                .p(
+                    0,
+                    rd_off(
+                        scan,
+                        crate::table::pg_leaf::dispatch::pg_off::get(
+                            crate::table::pg_leaf::dispatch::pg_off::ISCAN_HITUPDESC,
+                        ),
+                    ),
+                )
                 .p(1, vals.as_mut_ptr().cast())
                 .p(2, nulls.as_mut_ptr().cast());
             if f2_ext_err(0, &mut fr, eb) == SiftStatus::Ok {

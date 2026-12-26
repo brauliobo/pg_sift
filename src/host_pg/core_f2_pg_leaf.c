@@ -228,7 +228,7 @@ cf2_op_lo(uint32 op, SiftCoreF2PgArgs *a)
 	else if (op == 23)
 		sift_xlog_finish(a->p[0]);
 	else if (op == 24)
-		a->n[0] = a->b[0] ? sift_main_nblocks(a->p[0]) : RelationGetNumberOfBlocks(a->p[0]);
+		a->n[0] = (a->b[0] || ((Relation) a->p[0])->rd_rel->relkind == 0) ? sift_main_nblocks(a->p[0]) : RelationGetNumberOfBlocks(a->p[0]);
 	else if (op == 25)
 		SIFT_POINT(a->p[0]);
 	else if (op == 26)

@@ -95,6 +95,7 @@ extern void sift_rs_res_drop(SiftRsResSlot *slot, bool is_commit);
 	do {																\
 		SiftStatus *const _sift_st_p = &(st_var);						\
 		SiftErrBuf *const _sift_eb_p = (err_out);						\
+		SiftFfiFrame *const _sift_saved_top = sift_ffi_top;				\
 		*_sift_st_p = SIFT_STATUS_OK;									\
 		SIFT_PG_TRY_QUIET();											\
 		{
@@ -103,6 +104,7 @@ extern void sift_rs_res_drop(SiftRsResSlot *slot, bool is_commit);
 		}																\
 		SIFT_PG_CATCH_QUIET();											\
 		{																\
+			sift_ffi_top = _sift_saved_top;								\
 			*_sift_st_p = sift_pg_capture_error(_sift_eb_p);			\
 		}																\
 		SIFT_PG_END_TRY_QUIET();										\

@@ -54,6 +54,10 @@ typedef struct UnitCursor
 typedef struct SiftTblF2Parallel
 {
 	ParallelTableScanDescData base;
+#if PG_VERSION_NUM < 180000
+	/* ParallelTableScanDescData is 16 bytes on PG 17 vs 24 on PG 18+; pad so lock/tail match CSiftTblF2Parallel. */
+	uint64		_pg17_base_pad;
+#endif
 	LWLock		lock;
 	ScanRoot	root;
 	SiftScanWork work;
@@ -66,6 +70,8 @@ typedef struct SiftTblF2Parallel
 	uint64		nfrozen;
 	ScanPartRef frozen[FLEXIBLE_ARRAY_MEMBER];
 } SiftTblF2Parallel;
+
+StaticAssertDecl(offsetof(SiftTblF2Parallel, lock) == 24, "parallel scan lock offset must match Rust");
 
 StaticAssertDecl(sizeof(SiftTblF2Parallel) <= 256 * 1024, "parallel scan scheduling exceeds 256 KiB");
 StaticAssertDecl(sizeof(UnitCursor) + sizeof(ScanWindow) + 2 * BLCKSZ <= 64 * 1024, "scan scheduling exceeds 64 KiB");

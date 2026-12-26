@@ -539,7 +539,14 @@ pub unsafe extern "C" fn sift_f2_view_datum(
 ) -> bool {
     let mut ok = false;
     let att_len: i16 = unsafe { rd_off(att, 72) };
-    let att_byval: bool = unsafe { rd_off(att, 82) };
+    let att_byval: bool = unsafe {
+        rd_off(
+            att,
+            crate::table::pg_leaf::dispatch::pg_off::get(
+                crate::table::pg_leaf::dispatch::pg_off::ATT_BYVAL,
+            ),
+        )
+    };
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
             ok = f2_view_datum_err(d, cv, r, value, att_byval, att_len, eb);

@@ -743,8 +743,20 @@ unsafe fn init_subsys(which: i64) -> SiftStatus {
                 sift_r3_pg_rel_info_hook_sync(true);
                 swap_hook!(ExecutorStart_hook, start, r3_entry_start);
                 swap_hook!(ExecutorFinish_hook, finish, r3_entry_finish);
-                crate::sys::crt::dispatch::sift_syscache_register(57, Some(r3_plain_rel_inval), 0);
-                crate::sys::crt::dispatch::sift_syscache_register(34, Some(r3_plain_rel_inval), 0);
+                crate::sys::crt::dispatch::sift_syscache_register(
+                    crate::table::pg_leaf::dispatch::pg_off::get(
+                        crate::table::pg_leaf::dispatch::pg_off::SC_RELOID,
+                    ) as i32,
+                    Some(r3_plain_rel_inval),
+                    0,
+                );
+                crate::sys::crt::dispatch::sift_syscache_register(
+                    crate::table::pg_leaf::dispatch::pg_off::get(
+                        crate::table::pg_leaf::dispatch::pg_off::SC_INDEXRELID,
+                    ) as i32,
+                    Some(r3_plain_rel_inval),
+                    0,
+                );
             }
             8 => {
                 // `sift_ops_init`
