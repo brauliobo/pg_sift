@@ -15,31 +15,32 @@ use sift_f2_manifest::bounds::SIFT_BOUND_BYTES;
 use sift_f2_manifest::journal::{
     SIFT_KJ_HEADER_SIZE, SIFT_KJ_MAGIC, SIFT_KJ_SLOTS, SIFT_KJ_VERSION_V2, SiftKeyJrnlHeader,
 };
+use sift_f2_manifest::partlist::format_partlist_checkpoint_page;
 use sift_f2_manifest::wire::{
     SIFT_L0B_HAS_KEYS, SIFT_L0B_HAS_TIME0, SIFT_L0B_NONEMPTY, SIFT_PARTDIR_MAGIC,
     SIFT_PARTLIST_MAGIC, SIFT_SCOPEDIR_MAGIC, SIFT_SCOPEREF_ACTIVE, SiftL0Bounds,
     SiftManifestScopeRef, SiftPartDesc, SiftPartitionEntry,
 };
 use sift_f2_wire::page::{PageReader, SiftPageType};
-use sift_rs::f2_fsm_manifest_ffi::col_delta_batch_ffi::{
+use sift_host::BlockNo;
+use sift_pg_f2_storage::manifest::aux::{
+    sift_l0_bounds_contains, sift_l0_bounds_widen, sift_rs_scopedir_format_page,
+};
+use sift_pg_f2_storage::manifest::col_delta_batch::{
     CSiftColDeltaRun, sift_col_delta_batch_check, sift_col_delta_rec_rows, sift_col_delta_run_init,
 };
-use sift_rs::f2_fsm_manifest_ffi::fsm_core::{
+use sift_pg_f2_storage::manifest::common::{CSiftExtent, CSiftFsmSlabTableHdr, CSiftTailCoarse};
+use sift_pg_f2_storage::manifest::core::{
+    sift_manifest_contains, sift_manifest_overlaps, sift_partdir_build_root,
+};
+use sift_pg_f2_storage::manifest::fsm_core::{
     sift_fsm_build_root, sift_fsm_class_floor, sift_fsm_quarantine_note, sift_fsm_slab_insert,
     sift_fsm_slab_used, sift_fsm_tail_coarse_eligible, sift_fsm_tail_enough,
     sift_rs_fsm_coalesce_and_cut, sift_rs_fsm_release_guard_check_batch,
 };
-use sift_rs::f2_fsm_manifest_ffi::journal_pack_ffi::{
+use sift_pg_f2_storage::manifest::journal_pack::{
     sift_f2_journal_init_page, sift_rs_pack_assign_bins,
 };
-use sift_rs::f2_fsm_manifest_ffi::manifest_aux::{
-    sift_l0_bounds_contains, sift_l0_bounds_widen, sift_rs_scopedir_format_page,
-};
-use sift_rs::f2_fsm_manifest_ffi::manifest_core::{
-    sift_manifest_contains, sift_manifest_overlaps, sift_partdir_build_root,
-    sift_rs_partlist_format_page,
-};
-use sift_rs::f2_fsm_manifest_ffi::{CSiftExtent, CSiftFsmSlabTableHdr, CSiftTailCoarse};
 
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_host_mem_note_rust_delta(_delta: i64) {}
@@ -252,20 +253,8 @@ fn manifest_partdir_partlist_scopedir_tierdir_tail_ffi() {
     let mut eb = SiftErrBuf::zeroed();
 
     let mut plist = [0u8; SIFT_RS_BLCKSZ];
-    // SAFETY: `plist` is a valid BLCKSZ buffer; `part` holds 1 entry.
-    let st = unsafe {
-        sift_rs_partlist_format_page(
-            plist.as_mut_ptr(),
-            1,
-            9,
-            u32::MAX,
-            &part,
-            1,
-            ptr::null(),
-            &mut eb,
-        )
-    };
-    assert_eq!(st, SiftStatus::Ok);
+    format_partlist_checkpoint_page(&mut plist, 1, 9, &[part], BlockNo::new(u32::MAX), None)
+        .expect("format partlist");
     let pr = PageReader::open(&plist).expect("valid partlist page");
     assert_eq!(
         u32::from_le_bytes(pr.payload()[0..4].try_into().expect("magic")),

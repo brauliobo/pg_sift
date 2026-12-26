@@ -5,34 +5,32 @@ use core::ptr;
 use std::alloc::{Layout, alloc, alloc_zeroed, dealloc};
 
 use sift_abi::{HostMemCtx, HostMemTracker, SiftErrBuf, SiftStatus};
-use sift_rs::am_table_ffi::col_api::{
+use sift_pg_bm25::bmw128::sift_live2_bounds_checksum;
+use sift_pg_table::col::api::{
     SIFT_COLK_SCALAR, SIFT_COLS_INT, SIFT_COLT_INT4, SiftArrImg, SiftArrStep, SiftColDef,
     sift_arr_img_next, sift_arr_img_open, sift_cschema_nconn, sift_cschema_nscope,
     sift_cschema_parse, sift_cschema_serialize, sift_rs_cschema_create, sift_rs_ident_take,
 };
-use sift_rs::am_table_ffi::f1_dict::{sift_cdict_create, sift_cdict_find, sift_rs_cdict_intern};
-use sift_rs::am_table_ffi::f1_dict_order::{sift_cdict_str, sift_cstr_cmp};
-use sift_rs::am_table_ffi::f1_gorder_meta::{sift_cgord_layout_parse, sift_cgord_layout_pick};
-use sift_rs::am_table_ffi::f1_gquant::{sift_gq_decode, sift_gq_encode, sift_gq_kmax};
-use sift_rs::am_table_ffi::f1_live::{
-    SiftLive2HeaderDataC, SiftSegEntryC, sift_live2_bounds_checksum, sift_rs_dir_clear_order,
-    sift_rs_live_bits_unpack, sift_rs_live_check, sift_rs_live2_bounds_cap,
-    sift_rs_live2_header_check,
+use sift_pg_table::col::dict::{sift_cdict_create, sift_cdict_find, sift_rs_cdict_intern};
+use sift_pg_table::col::dict_order::{sift_cdict_str, sift_cstr_cmp};
+use sift_pg_table::col::gorder_meta::{sift_cgord_layout_parse, sift_cgord_layout_pick};
+use sift_pg_table::col::gquant::{sift_gq_decode, sift_gq_encode, sift_gq_kmax};
+use sift_pg_table::col::live::{
+    SiftLive2HeaderDataC, SiftSegEntryC, sift_rs_dir_clear_order, sift_rs_live_bits_unpack,
+    sift_rs_live_check, sift_rs_live2_bounds_cap, sift_rs_live2_header_check,
 };
-use sift_rs::am_table_ffi::f1_point::{sift_cpoint_hash, sift_cpoint_syntax};
-use sift_rs::am_table_ffi::f1_runs::{
+use sift_pg_table::col::point::{sift_cpoint_hash, sift_cpoint_syntax};
+use sift_pg_table::col::runs::{
     SiftCPaggColC, SiftCRunC, sift_crun_build, sift_crun_entries, sift_crun_head,
     sift_crun_matches, sift_crun_syntax,
 };
-use sift_rs::am_table_ffi::f1_setsum::{SiftCSetC, sift_cset_build, sift_cset_keys_syntax};
-use sift_rs::am_table_ffi::f1_setsum_query::{
-    sift_cset_matches, sift_cset_may_hold, sift_cset_open,
-};
-use sift_rs::am_table_ffi::table_cost_opts::{
+use sift_pg_table::col::setsum::{SiftCSetC, sift_cset_build, sift_cset_keys_syntax};
+use sift_pg_table::col::setsum_query::{sift_cset_matches, sift_cset_may_hold, sift_cset_open};
+use sift_pg_table::row::cost_opts::{
     sift_rs_tbl_clamp_row_est, sift_rs_tbl_f1_opt_find, sift_rs_tbl_f1_opt_int_text,
     sift_rs_tbl_f2_check_compression, sift_tbl_f2_option_known,
 };
-use sift_rs::am_table_ffi::table_row_state::{
+use sift_pg_table::row::state::{
     PG_TM_DELETED, PG_TM_OK, PG_TM_SELF_MODIFIED, PG_TM_UPDATED, SiftRowStateC,
     sift_rs_row_state_judge, sift_rs_row_sysattr_finalize,
 };

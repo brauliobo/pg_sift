@@ -1,6 +1,6 @@
-//! Consolidated analytical execution (`exec`) and planning (`plan`) C-ABI modules.
-
-pub(crate) use crate::agg::compat::agg_core_consts as consts;
-#[cfg(feature = "host-pg")]
-pub(crate) use crate::agg::compat::agg_core_plan as plan;
-pub(crate) use crate::agg::exec;
+pub(crate) mod plan {
+    pub(crate) use sift_pg_agg_plan::plan::{
+        scope::{col_keys as col_scope_keys, keymap as agg2_scope_keymap},
+        unnest::cursor as unnest_core,
+    };
+}

@@ -6,12 +6,12 @@ use core::sync::atomic::{AtomicU32, AtomicU64};
 use std::ffi::CString;
 
 use sift_maint::types::{MAINT_SLOTS, MAX_WORKERS, MaintKind, PacerTier, SkipReason, SlotState};
-use sift_rs::core_runtime::maint_pick::{CAdmission, sift_maint_runnable, sift_rs_maint_pick};
-use sift_rs::core_runtime::maint_pick_aux::{
+use sift_pg_runtime::runtime::maint_pick::{CAdmission, sift_maint_runnable, sift_rs_maint_pick};
+use sift_pg_runtime::runtime::maint_pick_aux::{
     sift_rs_maint_admission, sift_rs_maint_admission_blocker, sift_rs_maint_due_soon_idx,
     sift_rs_maint_has_due_p0, sift_rs_maint_needs_worker,
 };
-use sift_rs::core_runtime::maint_policy::{
+use sift_pg_runtime::runtime::maint_policy::{
     CCrashReapEvent, CHorizonSample, CStandbyHorizon, CStandbyResult, CWalSenderSample,
     sift_f2_pace_deadline_us, sift_horizon_ring_init, sift_horizon_ring_record,
     sift_rs_crash_begin, sift_rs_crash_count_delete, sift_rs_crash_end,
@@ -20,12 +20,12 @@ use sift_rs::core_runtime::maint_policy::{
     sift_rs_standby_evaluate, sift_rs_vacuum_parallel_defer, sift_rs_vacuum_rewrite_budget,
     sift_rs_vacuum_rewrite_cap, sift_rs_wal_reserve,
 };
-use sift_rs::core_runtime::maint_reap::{
+use sift_pg_runtime::runtime::maint_reap::{
     CReapClaimOut, CReapOwners, CWorkerTicket, sift_rs_maint_collect_owner_pids,
     sift_rs_maint_heat, sift_rs_maint_heat_decay_due, sift_rs_maint_heat_note,
     sift_rs_maint_kind_backoff_us, sift_rs_maint_reap_dead, sift_rs_maint_worker_started,
 };
-use sift_rs::core_runtime::maint_sched::{
+use sift_pg_runtime::runtime::maint_sched::{
     CMaintCleanStamp, CMaintDbDir, CMaintDbState, CMaintLive, CMaintPartKey, CMaintRelHold,
     CMaintShmemView, CMaintSlot, CMaintTailSlot, CMaintWorkerSlot, CTailCursor,
     SIFT_MAINT_DB_DIR_CAP, SIFT_MAINT_DB_DIR_HASH, SIFT_MAINT_DB_DIR_WORDS, SIFT_MAINT_DBSTATE,
@@ -34,7 +34,7 @@ use sift_rs::core_runtime::maint_sched::{
     sift_rs_maint_idx_init, sift_rs_maint_idx_insert, sift_rs_maint_idx_remove,
     sift_rs_maint_tail_get, sift_rs_maint_tail_set,
 };
-use sift_rs::core_runtime::pacer::{
+use sift_pg_runtime::runtime::pacer::{
     CPaceLoad, sift_pacer_decide, sift_pacer_delay_ms, sift_rs_pacer_cold_turn,
     sift_rs_pacer_cpu_slots, sift_rs_pacer_feed_fg, sift_rs_pacer_rel_wal_boost_pct,
     sift_rs_pacer_should_yield, sift_rs_pacer_wal_rate_kbps, sift_rs_pacer_worker_budget_bytes,

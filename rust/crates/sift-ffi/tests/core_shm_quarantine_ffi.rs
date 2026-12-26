@@ -6,43 +6,43 @@ use core::ptr;
 use core::sync::atomic::{AtomicU32, AtomicU64};
 use std::ffi::CString;
 
-use sift_quarantine::types::{
-    QUAR_ASK_RETRY_US, QUAR_ENTRIES, QUAR_HASH_SLOTS, QUAR_LOCAL, QUAR_SPILL,
-};
-use sift_rs::core_runtime::maint_pick::{CAdmission, CDeferDbs};
-use sift_rs::core_runtime::maint_policy::CStandbyHorizon;
-use sift_rs::core_runtime::maint_sched::{
+use sift_pg_runtime::runtime::maint_pick::{CAdmission, CDeferDbs};
+use sift_pg_runtime::runtime::maint_policy::CStandbyHorizon;
+use sift_pg_runtime::runtime::maint_sched::{
     CMaintCleanStamp, CMaintDbDir, CMaintDbState, CMaintLive, CMaintPartKey, CMaintRelHold,
     CMaintSlot, CMaintTailSlot, CMaintWorkerSlot, CTailCursor,
 };
-use sift_rs::core_runtime::pacer::{CPaceDecision, CPaceLoad};
-use sift_rs::core_runtime::qset::{
+use sift_pg_runtime::runtime::pacer::{CPaceDecision, CPaceLoad};
+use sift_pg_runtime::runtime::qset::{
     sift_rs_qset_hash_add, sift_rs_qset_hash_rebuild, sift_rs_qset_hash_remove,
     sift_rs_qset_inline_find, sift_rs_qset_mirror_count, sift_rs_qset_mirror_gen,
     sift_rs_qset_mirror_has, sift_rs_qset_mirror_replace,
 };
-use sift_rs::core_runtime::quarantine::{
+use sift_pg_runtime::runtime::quarantine::{
     CQuarEntry, CQuarKey, CQuarShmView, sift_rs_quar_ask_due, sift_rs_quar_cache_gen,
     sift_rs_quar_cache_has, sift_rs_quar_cache_refresh, sift_rs_quar_find,
     sift_rs_quar_guard_decision, sift_rs_quar_mark_persisted, sift_rs_quar_mark_unflaggable,
     sift_rs_quar_needs_mark, sift_rs_quar_publish, sift_rs_quar_reap, sift_rs_quar_record_local,
     sift_rs_quar_spill_has, sift_rs_quar_warn_due,
 };
-use sift_rs::core_runtime::shm_budget::{
+use sift_pg_runtime::runtime::shm_budget::{
     sift_rs_admit_limit_bytes, sift_rs_admit_pressure, sift_rs_admit_sub_sat,
     sift_rs_admit_take_bytes,
 };
-use sift_rs::core_runtime::shm_morsel::{
+use sift_pg_runtime::runtime::shm_morsel::{
     CMorsel, CMorselLane, CMorselQueue, sift_morsel_claim, sift_morsel_drain,
     sift_morsel_theta_load, sift_morsel_theta_raise, sift_rs_morsel_init_weighted,
 };
-use sift_rs::core_runtime::shm_par::{
+use sift_pg_runtime::runtime::shm_par::{
     CAtomicBound, CParTopK, CRadixLine, CRadixMark, CRadixOut, CShmArena, CShmErr, CShmErrLatch,
     sift_bound_f32, sift_bound_i64, sift_bound_init, sift_bound_key_f32, sift_bound_key_i64,
     sift_bound_load, sift_bound_raise, sift_err_fill, sift_errlatch_get, sift_errlatch_init,
     sift_errlatch_peek, sift_errlatch_post, sift_par_topk_init, sift_par_topk_merge,
     sift_par_topk_offer, sift_radix_init, sift_radix_mark, sift_radix_publish,
     sift_radix_reserve_flush, sift_radix_rewind, sift_radix_scan, sift_radix_simd_init,
+};
+use sift_quarantine::types::{
+    QUAR_ASK_RETRY_US, QUAR_ENTRIES, QUAR_HASH_SLOTS, QUAR_LOCAL, QUAR_SPILL,
 };
 use sift_shm::RelFileLocator;
 
@@ -254,7 +254,7 @@ fn shm_par_errlatch_topk_radix_morsel_and_budget() {
     let mut rout = CRadixOut {
         arena: ptr::null_mut(),
         block_max: 0,
-        st: [sift_rs::core_runtime::shm_par::CRadixStream {
+        st: [sift_pg_runtime::runtime::shm_par::CRadixStream {
             head: ptr::null_mut(),
             tail: ptr::null_mut(),
             nrec: 0,

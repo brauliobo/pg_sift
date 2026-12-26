@@ -9,34 +9,37 @@ use sift_abi::{
     HostMemCtx, HostMemTracker, SIFT_SIMD_AVX2, SIFT_SIMD_AVX512, SIFT_SIMD_SCALAR, SiftErrBuf,
     SiftRsCpu, SiftStatus,
 };
-use sift_rs::bm25_simd::{SiftGrp, SiftKernels, sift_kern_avx2, sift_kern_avx512, sift_kern_neon};
-use sift_rs::codec::{
+use sift_pg_core::bm25_simd::{
+    SiftGrp, SiftKernels, sift_kern_avx2, sift_kern_avx512, sift_kern_neon,
+};
+use sift_pg_core::codec::{
     SiftFsst, sift_fsst_decode, sift_fsst_decode_strs, sift_fsst_encode,
     sift_fsst_encode_safe_prefix, sift_fsst_encode_table, sift_fsst_read_table, sift_fsst_train,
 };
-use sift_rs::kll::{
+use sift_pg_core::kll::{
     SiftKll, SiftKllSecIn, SiftKllSpecCol, sift_kll_add, sift_kll_dirty_ok, sift_kll_free,
     sift_kll_init, sift_kll_init_seeded, sift_kll_merge, sift_kll_merge_wire, sift_kll_size,
     sift_kll_weight,
 };
-use sift_rs::kll_wire::{
+use sift_pg_core::kll_wire::{
     sift_kll_check, sift_kll_decode, sift_kll_encode, sift_kll_quantiles, sift_kll_sec_build,
     sift_kll_sec_check, sift_kll_sec_find, sift_kll_spec_col_is, sift_kll_spec_parse,
     sift_kll_wire_size,
 };
-use sift_rs::shred::{
+use sift_pg_core::shred::{
     SiftLikeNeedle, SiftLikeShape, SiftLikeVerdict, sift_like_dict, sift_like_find,
     sift_like_find_scalar, sift_like_find_twoway, sift_like_fold_ascii, sift_like_has_high,
     sift_like_needle_borrow, sift_like_parse, sift_like_shape_holds, sift_like_simd_init,
     sift_like_test,
 };
-use sift_rs::sketches::{
+use sift_pg_core::sketches::{
     sift_bits_scatter_valid, sift_sbbf_blocks_for, sift_sbbf_fpr, sift_sbbf_hash_bytes,
     sift_sbbf_hash_i64, sift_sbbf_init, sift_sbbf_insert, sift_sbbf_insert_atomic,
     sift_sbbf_insert_scalar, sift_sbbf_nblocks, sift_sbbf_ops_for, sift_sbbf_probe,
     sift_sbbf_probe_all, sift_sbbf_probe_any, sift_sbbf_probe_batch_at, sift_sbbf_probe_scalar,
 };
-use sift_rs::{sift_rs_cpu_rebind, sift_rs_init};
+use sift_pg_runtime::sift_rs_cpu_rebind;
+use sift_rs::sift_rs_init;
 
 // Minimal C-host allocator stubs for testing KLL FFI without PostgreSQL/SQLite.
 // Stores `(size, align)` in a 16-byte header right before the returned pointer.

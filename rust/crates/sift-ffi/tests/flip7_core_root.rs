@@ -5,37 +5,37 @@ use core::ptr;
 use std::alloc::{Layout, alloc, alloc_zeroed, dealloc};
 
 use sift_abi::{HostMemCtx, HostMemTracker, SiftErrBuf};
-use sift_rs::flip7_core_root::extent::{
+use sift_pg_runtime::root::extent::{
     SiftExtVec, SiftExtent, sift_ext_append, sift_ext_vec_add, sift_ext_vec_drain,
 };
-use sift_rs::flip7_core_root::filter::{
+use sift_pg_runtime::root::filter::{
     sift_filter_add_page, sift_filter_block, sift_filter_create, sift_filter_has, sift_filter_sb,
 };
-use sift_rs::flip7_core_root::format_ux::{
+use sift_pg_runtime::root::format_ux::{
     SiftUxOp, sift_fmt_bytes, sift_fmt_count, sift_fmt_duration, sift_fmt_ratio,
     sift_fmt_size_summary, sift_ux_build_line, sift_ux_check_line, sift_ux_maintain_line,
     sift_ux_should_emit_build, sift_ux_should_emit_timing, sift_ux_upgrade_line,
     sift_ux_vacuum_line,
 };
-use sift_rs::flip7_core_root::range::{
+use sift_pg_runtime::root::range::{
     SIFT_BOUND_BYTES, SIFT_KEY_DESC, SIFT_KEY_NULLS_FIRST, SiftBound, SiftComp, SiftRange,
     sift_bound_clear, sift_bound_cmp, sift_bound_comp, sift_bound_depth, sift_bound_pack,
     sift_bound_prefix_next, sift_bound_push_i64, sift_bound_push_key_i64, sift_bound_push_key_null,
     sift_bound_push_tid, sift_bound_set_tid, sift_bound_tid, sift_bound_unpack, sift_prefix_range,
     sift_range_apart, sift_range_contains, sift_range_overlap,
 };
-use sift_rs::flip7_core_root::span::sift_rs_span_fail_msg;
-use sift_rs::flip7_core_root::tidbridge::{
+use sift_pg_runtime::root::span::sift_rs_span_fail_msg;
+use sift_pg_runtime::root::tidbridge::{
     SIFT_TBR_HAS_ROWLOC, SIFT_TBR_HAS_SCORES, SiftTidProbe, SiftTidRowLoc,
     sift_tidbridge_add_page_mask, sift_tidbridge_add_rowloc, sift_tidbridge_add_score,
     sift_tidbridge_add_tid, sift_tidbridge_bytes, sift_tidbridge_create, sift_tidbridge_reset,
 };
-use sift_rs::flip7_core_root::tidbridge_probe::{
+use sift_pg_runtime::root::tidbridge_probe::{
     sift_tidbridge_block_mask, sift_tidbridge_finalize, sift_tidbridge_from_docids,
     sift_tidbridge_granule_may_match, sift_tidbridge_probe_sb, sift_tidbridge_probe_tid,
     sift_tidbridge_probe_vec, sift_tidbridge_rowloc,
 };
-use sift_rs::flip7_core_root::{SIFT_BLK_PAGES, SIFT_OFFMASK_WORDS};
+use sift_pg_runtime::root::{SIFT_BLK_PAGES, SIFT_OFFMASK_WORDS};
 
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_host_mem_note_rust_delta(_delta_bytes: i64) {}
@@ -465,13 +465,13 @@ fn span_fail_message_and_filter_and_tidbridge() {
 #[cfg(feature = "host-pg")]
 #[test]
 fn pg_only_pure_algorithms() {
-    use sift_rs::flip7_core_root::cachelimit::sift_cache_auto_cap_kb;
-    use sift_rs::flip7_core_root::col_cluster::{
+    use sift_pg_runtime::root::cache::limit::sift_cache_auto_cap_kb;
+    use sift_pg_runtime::root::col::cluster::{
         SiftClusterZone, SiftLeafClust, sift_col_leaf_clustering,
     };
-    use sift_rs::flip7_core_root::col_dictcache_api::sift_cdict_parsed_bytes;
-    use sift_rs::flip7_core_root::col_source_fold::sift_rs_srcfold_and_gate;
-    use sift_rs::flip7_core_root::col_suggest::{
+    use sift_pg_runtime::root::col::dictcache_api::sift_cdict_parsed_bytes;
+    use sift_pg_runtime::root::col::source_fold::sift_rs_srcfold_and_gate;
+    use sift_pg_runtime::root::col::suggest::{
         sift_rs_suggest_begin_doc, sift_rs_suggest_emit, sift_rs_suggest_free, sift_rs_suggest_hit,
         sift_rs_suggest_kid, sift_rs_suggest_new,
     };

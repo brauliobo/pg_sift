@@ -34,28 +34,6 @@ unsafe extern "C" {
 #[allow(unused_imports)]
 pub(crate) use crate::pg::externs::sift_host_pg_mcxt_create_small;
 
-/// Rust equivalent of `SIFT_RS_CALL(rel, expr)`: delegates to `r3_f2_pc_ffi::pg_rs_call`
-/// (with fallback for non-`host-pg` builds) so there is zero code duplication.
-#[cfg(feature = "host-pg")]
-#[inline]
-pub(crate) unsafe fn tgv_pg_rs_call<F: FnOnce(*mut SiftErrBuf) -> SiftStatus>(
-    rel: *mut c_void,
-    f: F,
-) {
-    // SAFETY: forwards to canonical `pg_rs_call`.
-    unsafe { crate::r3_f2_pc_ffi::pg_rs_call(rel, f) };
-}
-
-#[cfg(not(feature = "host-pg"))]
-#[inline]
-pub(crate) unsafe fn tgv_pg_rs_call<F: FnOnce(*mut SiftErrBuf) -> SiftStatus>(
-    _rel: *mut c_void,
-    f: F,
-) {
-    let mut eb = SiftErrBuf::zeroed();
-    let _ = f(&mut eb);
-}
-
 // ---- Order / BlockSort / RankSort opcodes ----
 
 pub(crate) const ORD_CTX_MEM: u32 = 2;

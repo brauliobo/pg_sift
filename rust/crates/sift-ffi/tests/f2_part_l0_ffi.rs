@@ -10,39 +10,38 @@ use sift_f2_l0::delvec_codec::append_delta_tail;
 use sift_f2_l0::l0_wire::{format_batch_slab_page, seal_slab_page};
 use sift_f2_l0::wire::{INVALID_BLOCK_NO, StaticXidOracle};
 use sift_f2_part::prune::{SIFT_ZONE_ALL_INT_EXACT, SIFT_ZONE_FLOAT, SIFT_ZONE_HAS_NAN};
-use sift_f2_part::rdep::{SIFT_RDEP_DOMAIN_LOOKUP_ENTITY, SIFT_RDEP_DOMAIN_LOOKUP_MAP};
-use sift_rs::f2_part_l0_ffi::cfilt_kern::{
+use sift_f2_part::rdep::{
+    RdepBuilder, SIFT_RDEP_DOMAIN_LOOKUP_ENTITY, SIFT_RDEP_DOMAIN_LOOKUP_MAP, varint_get,
+    varint_put,
+};
+use sift_pg_f2_storage::storage::codec::cfilt_kern::{
     SiftCfBounds, SiftCfDict, SiftCfFor, SiftCfKind, SiftCfResult, SiftCfTest, sift_cf_bool,
     sift_cf_dict, sift_cf_for,
 };
-use sift_rs::f2_part_l0_ffi::cfilt_vert::{
+use sift_pg_f2_storage::storage::codec::cfilt_vert::{
     SiftCfDeltaVert, SiftCfForVert, sift_cf_delta_vert, sift_cf_for_vert,
 };
-use sift_rs::f2_part_l0_ffi::delvec_l0_wire::{
+use sift_pg_f2_storage::storage::l0::delvec_wire::{
     sift_dv_cov_check_stream, sift_dvd_base_crc, sift_dvd_check_stream, sift_l0_slab_sum_ok,
 };
-use sift_rs::f2_part_l0_ffi::rdep::{
-    SiftRdepBuilder, sift_rdep_add_composite, sift_rdep_add_hash, sift_rdep_add_i64,
-    sift_rdep_builder_finish, sift_rdep_builder_free, sift_rdep_builder_init,
-    sift_rdep_encode_composite, sift_varint_get, sift_varint_put,
-};
-use sift_rs::f2_part_l0_ffi::rdep_read::{
+use sift_pg_f2_storage::storage::l0::rdep::sift_rdep_encode_composite;
+use sift_pg_f2_storage::storage::l0::rdep_read::{
     SiftRdepBmCtx, sift_rdep_lookup_hash, sift_rdep_lookup_i64, sift_rdep_mark_bm,
     sift_rdep_validate, sift_rdep_validate_header,
 };
-use sift_rs::f2_part_l0_ffi::rowbuf_reorder::{
+use sift_pg_f2_storage::storage::l0::rowbuf_reorder::{
     sift_rowbuf_drop_at, sift_rowbuf_drop_sub, sift_rowbuf_permute,
 };
-use sift_rs::f2_part_l0_ffi::rowbuf_sort::{
+use sift_pg_f2_storage::storage::l0::rowbuf_sort::{
     SiftPartSpec, SiftRowBuf, SiftStrArena, sift_rowbuf_cmp_val, sift_rowbuf_sort,
     sift_rowbuf_sort_perm,
 };
-use sift_rs::f2_part_l0_ffi::vers_codec::{
+use sift_pg_f2_storage::storage::l0::vers_codec::{
     SIFT_PART_F24_COMPACT_VERS, SiftPartBuf, SiftRowVer, SiftVersV2Hdr, sift_vers_v2_decode_slice,
     sift_vers_v2_encode, sift_vers_v2_maybe_compact, sift_vers_v2_validate,
     sift_vers_v2_validate_hdr,
 };
-use sift_rs::f2_part_l0_ffi::zone_verdict::{
+use sift_pg_f2_storage::storage::l0::zone_verdict::{
     SiftColDef, SiftColPred, SiftColValUnion, SiftColValue, SiftZone, ZoneVerdict,
     sift_f2_zone_verdict,
 };
@@ -50,6 +49,11 @@ use sift_rs::f2_part_l0_ffi::zone_verdict::{
 // ============================================================================
 // Minimal C-ABI host stubs for standalone Rust FFI integration tests
 // ============================================================================
+
+#[cfg(feature = "testing")]
+#[unsafe(no_mangle)]
+static sift_preagg_refresh_stats: [core::sync::atomic::AtomicI64; 24] =
+    [const { core::sync::atomic::AtomicI64::new(0) }; 24];
 
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_host_mem_note_rust_delta(_delta_bytes: i64) {}
@@ -126,16 +130,6 @@ pub unsafe extern "C" fn sift_host_realloc(
         }
         dst
     }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_promo_literal(
-    _zone_flags: u32,
-    _s: *const c_char,
-    _len: u32,
-    _v: *mut i64,
-) -> bool {
-    false
 }
 
 #[unsafe(no_mangle)]
@@ -433,63 +427,32 @@ fn zone_verdict_int_and_float_nan_semantics() {
 
 #[test]
 fn rdep_builder_validate_and_lookup_all_encodings() {
-    // Varint roundtrip
-    let mut vbuf = [0u8; 16];
-    // SAFETY: valid buffer.
-    let n = unsafe { sift_varint_put(vbuf.as_mut_ptr(), 0x1234_5678_9ABC) };
-    let mut cur = vbuf.as_ptr();
-    let mut got = 0u64;
-    // SAFETY: valid slice `[cur..cur+n]`.
-    assert!(unsafe { sift_varint_get(&mut cur, vbuf.as_ptr().add(n as usize), &mut got) });
-    assert_eq!(got, 0x1234_5678_9ABC);
+    let mut buf = Vec::new();
+    let n = varint_put(&mut buf, 0x1234_5678_9ABC);
+    let mut pos = 0;
+    assert_eq!(varint_get(&buf, &mut pos), Some(0x1234_5678_9ABC));
+    assert_eq!(pos, n);
 
-    // Build RDEP with singleton, delta, runs, bitmap, and composite key
-    let mut b = SiftRdepBuilder {
-        cx: ptr::null_mut(),
-        recs: ptr::null_mut(),
-        nrecs: 0,
-        rcap: 0,
-        keys: ptr::null_mut(),
-        keys_len: 0,
-        keys_cap: 0,
-        max_bytes: 0,
-        overflow: false,
-    };
-    // SAFETY: valid builder.
-    unsafe {
-        sift_rdep_builder_init(&mut b, ptr::null_mut(), 0);
-        // Singleton
-        sift_rdep_add_i64(&mut b, SIFT_RDEP_DOMAIN_LOOKUP_ENTITY, 1, -42, 7);
-        // Runs (0..30)
-        for s in 0..30u32 {
-            sift_rdep_add_i64(&mut b, SIFT_RDEP_DOMAIN_LOOKUP_ENTITY, 1, 100, s);
-        }
-        // Sparse delta
-        for &s in &[5u32, 500, 5000, 50_000] {
-            sift_rdep_add_hash(&mut b, SIFT_RDEP_DOMAIN_LOOKUP_MAP, 2, 0xCAFE, s);
-        }
-        // Composite key
-        let k0 = b"alpha";
-        let k1 = b"beta";
-        sift_rdep_add_composite(
-            &mut b,
-            SIFT_RDEP_DOMAIN_LOOKUP_MAP,
-            3,
-            0xBEEF,
-            k0.as_ptr().cast(),
-            k0.len() as u32,
-            k1.as_ptr().cast(),
-            k1.len() as u32,
-            ptr::null(),
-            0,
-            19,
-        );
+    let mut builder = RdepBuilder::new(0);
+    builder.add_i64(SIFT_RDEP_DOMAIN_LOOKUP_ENTITY, 1, -42, 7);
+    for slice in 0..30 {
+        builder.add_i64(SIFT_RDEP_DOMAIN_LOOKUP_ENTITY, 1, 100, slice);
     }
-
-    let mut sec_len = 0u64;
-    // SAFETY: finishes initialized builder.
-    let sec = unsafe { sift_rdep_builder_finish(&mut b, 50_000, &mut sec_len) };
-    assert!(!sec.is_null());
+    for slice in [5, 500, 5000, 50_000] {
+        builder.add_hash(SIFT_RDEP_DOMAIN_LOOKUP_MAP, 2, 0xCAFE, slice);
+    }
+    builder.add_composite(
+        SIFT_RDEP_DOMAIN_LOOKUP_MAP,
+        3,
+        0xBEEF,
+        Some(b"alpha"),
+        Some(b"beta"),
+        None,
+        19,
+    );
+    let section = builder.finish(50_000).unwrap().unwrap();
+    let sec = section.as_ptr().cast();
+    let sec_len = section.len() as u64;
     assert!(sec_len >= 32);
     // SAFETY: validates built section.
     assert!(unsafe { sift_rdep_validate_header(sec, sec_len) }.is_null());
@@ -554,12 +517,6 @@ fn rdep_builder_validate_and_lookup_all_encodings() {
         )
     });
     assert_eq!(got_slices, vec![19]);
-
-    // SAFETY: frees builder and encoded section.
-    unsafe {
-        sift_rdep_builder_free(&mut b);
-        sift_host_free(sec);
-    }
 }
 
 // ============================================================================

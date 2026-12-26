@@ -17,7 +17,7 @@ use sift_table_am::vm_plan::{
 };
 
 use crate::f1::dml::common::host_alloc_in;
-use crate::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 
 // ============================================================================
 // 1. O(N log N) Vacuum Chunk Ordering (replaces `src/table/f2/vac_order.c`)

@@ -5,48 +5,44 @@ use core::ptr;
 use std::alloc::{Layout, alloc, alloc_zeroed, dealloc};
 
 use sift_abi::{HostMemCtx, HostMemTracker, SiftErrBuf};
-use sift_rs::agg_exec_f2_ffi::expr_str::{
-    sift_vx_fold_ascii_upper, sift_vx_strview, sift_vx_url_host, sift_vx_utf8_len,
-};
-use sift_rs::agg_exec_f2_ffi::f2_proj::{
+use sift_pg_agg_exec::f2::proj::{
     CSiftAggProjPred, CSiftAggProjQuery, CSiftProjKey, CSiftProjSpec, sift_agg_sort_use,
 };
-use sift_rs::agg_exec_f2_ffi::f2_proj::{CSiftCell, CSiftProjConst, CSiftProjPred};
-use sift_rs::agg_exec_f2_ffi::f2_proj_pred::{
+use sift_pg_agg_exec::f2::proj::{CSiftCell, CSiftProjConst, CSiftProjPred};
+use sift_pg_agg_exec::f2::proj_pred::{
     sift_agg_in_seek_order, sift_agg_in_seek_pred_index, sift_agg_in_seek_values,
     sift_f2_agg_lead_range, sift_proj_pred_pass,
 };
-use sift_rs::agg_exec_f2_ffi::filter_pivot::{
+use sift_pg_agg_exec::filter::pivot::{
     sift_batch_mask_copy, sift_fmasks_bits, sift_fmasks_create, sift_fmasks_eval_begin,
     sift_fmasks_eval_end, sift_fmasks_free, sift_fmasks_rows, sift_fmasks_union_rows,
 };
-use sift_rs::agg_exec_f2_ffi::gpu::{
+use sift_pg_agg_exec::filter::sip::{
+    CSiftSipStats, sift_sip_budget_for_kb, sift_sip_create, sift_sip_finalize, sift_sip_fpr,
+    sift_sip_free, sift_sip_insert_i64, sift_sip_probe_granule, sift_sip_probe_vec,
+};
+use sift_pg_agg_exec::gpu::{
     CSiftGpuCostIn, sift_gpu_cost_cpu_ms, sift_gpu_cost_gpu_ms, sift_gpu_dead_count,
 };
-use sift_rs::agg_exec_f2_ffi::group_lock::{
+use sift_pg_agg_exec::group::lock::{
     CSiftAggSlot64, CSiftLockSet, sift_lock_compact, sift_lock_set_rows,
 };
-use sift_rs::agg_exec_f2_ffi::ht_fused::{
+use sift_pg_agg_exec::hash::fused::{
     CSiftFusedIter, sift_fused_add, sift_fused_add_batch, sift_fused_bytes, sift_fused_create_ex,
     sift_fused_free, sift_fused_iter_init, sift_fused_iter_init_ex, sift_fused_iter_next,
     sift_fused_set_stats,
 };
-use sift_rs::agg_exec_f2_ffi::sip::{
-    CSiftSipStats, sift_sip_budget_for_kb, sift_sip_create, sift_sip_finalize, sift_sip_fpr,
-    sift_sip_free, sift_sip_insert_i64, sift_sip_probe_granule, sift_sip_probe_vec,
+use sift_pg_agg_exec::two::bridge::{CTwoArmMeta, CTwoCohortAssign, sift_rs_two_partition_cohorts};
+use sift_pg_agg_exec::vexpr::expr_str::{
+    sift_vx_fold_ascii_upper, sift_vx_strview, sift_vx_url_host, sift_vx_utf8_len,
 };
-use sift_rs::agg_exec_f2_ffi::tseries_win::{
+use sift_pg_agg_exec::vexpr::kern::{CVexprFail, vx_add_i32, vx_div_i64, vx_mul_f64, vx_neg_i32};
+use sift_pg_agg_exec::win::tseries::{
     CSiftWinVarExact, CSiftWinVarF64, CSiftWinVarInt, sift_datebin_row, sift_winvar_f64_add,
     sift_winvar_f64_final, sift_winvar_int_add, sift_winvar_int_final,
 };
-use sift_rs::agg_exec_f2_ffi::two_bridge::{
-    CTwoArmMeta, CTwoCohortAssign, sift_rs_two_partition_cohorts,
-};
-use sift_rs::agg_exec_f2_ffi::vexpr_kern::{
-    CVexprFail, vx_add_i32, vx_div_i64, vx_mul_f64, vx_neg_i32,
-};
-use sift_rs::agg_exec_f2_ffi::{CSiftBatchSel, CSiftVec, SVEC_I64};
-use sift_rs::agg::plan::group::distinct_u64::SiftDuStats;
+use sift_pg_agg_exec::{CSiftBatchSel, CSiftVec, SVEC_I64};
+use sift_pg_agg_plan::plan::group::distinct_u64::SiftDuStats;
 
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_host_mem_note_rust_delta(_delta_bytes: i64) {}
@@ -372,7 +368,7 @@ fn group_lock_rows_and_compact() {
         key: [0; 2],
         flags: 0,
         ext_idx: 0,
-        agg: [0; 32],
+        agg_raw: [0; 32],
     };
     let mut sel = [0u16, 1, 2, 3];
     let mut slots = [ptr::null_mut(), &mut dummy, ptr::null_mut(), &mut dummy];

@@ -7,62 +7,66 @@ use std::alloc::{Layout, alloc, alloc_zeroed, dealloc, realloc};
 
 use sift_abi::{HostMemCtx, HostMemTracker, SiftErrBuf, SiftStatus};
 use sift_f2_wire::key_marks::{SIFT_KEY_COLS_MAX, SiftKeyCol, SiftKeyKind, SiftKeySpec};
-use sift_rs::f2_storage::aux_budget::{
+use sift_pg_f2_storage::storage::cube::core::{
+    SiftScopeListMeasuresC, SiftScopeMapMeasureC, SiftScopeMapMeasuresC, sift_dset_filter_pick,
+};
+use sift_pg_f2_storage::storage::cube::fit::{SiftTimeStrideC, sift_tstride_build};
+use sift_pg_f2_storage::storage::meta::aux_budget::{
     SiftAuxBudget, sift_aux_begin, sift_aux_bloom_ok, sift_aux_charge, sift_aux_col_stats,
     sift_aux_kll_k, sift_aux_marks, sift_aux_skip_budget, sift_aux_trigram_ok,
 };
-use sift_rs::f2_storage::cube::{
-    SiftScopeListMeasuresC, SiftScopeMapMeasureC, SiftScopeMapMeasuresC, sift_dset_filter_pick,
-};
-use sift_rs::f2_storage::cube_fit::{SiftTimeStrideC, sift_tstride_build};
-use sift_rs::f2_storage::daymask::{
-    SiftColIn, SiftDaymaskC, sift_daymask_add_granule, sift_daymask_begin, sift_daymask_concat,
+use sift_pg_f2_storage::storage::meta::daymask::{
+    SiftDayColIn, SiftDaymaskC, sift_daymask_add_granule, sift_daymask_begin, sift_daymask_concat,
     sift_daymask_finish, sift_daymask_open, sift_daymask_overlaps, sift_daymask_verify,
 };
-use sift_rs::f2_storage::key_enc::{
+use sift_pg_f2_storage::storage::meta::key_enc::{
     SiftKeyValC, sift_key_enc_tuple, sift_key_enc_val, sift_key_spec_valid, sift_key_tuple_cmp,
     sift_key_val_cmp, sift_key_val_encodable,
 };
-use sift_rs::f2_storage::key_marks::{
+use sift_pg_f2_storage::storage::meta::key_marks::{
     SiftKeyMarksC, sift_key_marks_add, sift_key_marks_add_sub, sift_key_marks_aux_bytes,
     sift_key_marks_begin, sift_key_marks_enable_subgran, sift_key_marks_finish,
     sift_key_marks_open, sift_key_marks_verify,
 };
-use sift_rs::f2_storage::key_plan::{SiftKeyPlanC, SiftKeyPredC, sift_key_plan_build};
-use sift_rs::f2_storage::key_plan_probe::{sift_key_marks_spans, sift_key_plan_overlaps};
-use sift_rs::f2_storage::lazy::sift_lf_count;
-use sift_rs::f2_storage::mstats::{
+use sift_pg_f2_storage::storage::meta::key_plan::{
+    SiftKeyPlanC, SiftKeyPredC, sift_key_plan_build,
+};
+use sift_pg_f2_storage::storage::meta::key_plan_probe::{
+    sift_key_marks_spans, sift_key_plan_overlaps,
+};
+use sift_pg_f2_storage::storage::meta::lazy::sift_lf_count;
+use sift_pg_f2_storage::storage::meta::mstats::{
     SiftMStatsC, SiftMStatsMcv, SiftMStatsNdv, sift_mstats_col_get, sift_mstats_col_hist,
     sift_mstats_col_mcvs, sift_mstats_col_ndv, sift_mstats_hash_i64, sift_mstats_ndv_estimate,
     sift_mstats_open,
 };
-use sift_rs::f2_storage::mstats_build::{
+use sift_pg_f2_storage::storage::meta::mstats_build::{
     sift_mstats_add_int, sift_mstats_add_joint_hashes, sift_mstats_add_str, sift_mstats_begin,
     sift_mstats_finish, sift_mstats_merge,
 };
-use sift_rs::f2_storage::stats::{
+use sift_pg_f2_storage::storage::meta::stats::{
     SiftColStatsC, sift_col_stats_begin, sift_col_stats_bytes_per_row, sift_col_stats_finish,
     sift_col_stats_get, sift_col_stats_granule, sift_col_stats_ndv, sift_col_stats_nulls,
     sift_col_stats_open, sift_col_stats_pass_prior, sift_ndv_add_i64,
 };
-use sift_rs::f2_storage::tier::{
-    SiftTierErrC, SiftTierPlanRangeC, SiftTierRawRangeC, sift_tier_crc32c_extend,
-    sift_tier_plan_ranges,
-};
-use sift_rs::f2_storage::tier_obj::{
-    SiftRemotePartHeaderC, SiftRemoteRangeC, SiftTierObjC, SiftTierPartSrcC, sift_tier_obj_build,
-    sift_tier_obj_digest, sift_tier_obj_free, sift_tier_object_key_ver,
-};
-use sift_rs::f2_storage::tier_obj_parse::{
-    sift_tier_obj_parse_header, sift_tier_obj_parse_tail, sift_tier_ranges_cover,
-};
-use sift_rs::f2_storage::ttl::{
+use sift_pg_f2_storage::storage::meta::ttl::{
     SIFT_TTL_EXPIRED, SIFT_TTL_KEEP, SIFT_TTL_PARTIAL, SiftPartDescC, sift_ttl_classify,
     sift_ttl_plan, sift_ttl_plan_free,
 };
-use sift_rs::f2_storage::ux::{
+use sift_pg_f2_storage::storage::meta::ux::{
     SiftF2Census, SiftF2Choices, SiftF2Codecs, SiftF2TableFacts, sift_f2_ux_build_extra,
     sift_f2_ux_choices, sift_f2_ux_chose, sift_f2_ux_log_due, sift_f2_ux_table_vacuum_line,
+};
+use sift_pg_f2_storage::storage::tier::core::{
+    SiftTierErrC, SiftTierPlanRangeC, SiftTierRawRangeC, sift_tier_crc32c_extend,
+    sift_tier_plan_ranges,
+};
+use sift_pg_f2_storage::storage::tier::obj::{
+    SiftRemotePartHeaderC, SiftRemoteRangeC, SiftTierObjC, SiftTierPartSrcC, sift_tier_obj_build,
+    sift_tier_obj_digest, sift_tier_obj_free, sift_tier_object_key_ver,
+};
+use sift_pg_f2_storage::storage::tier::obj_parse::{
+    sift_tier_obj_parse_header, sift_tier_obj_parse_tail, sift_tier_ranges_cover,
 };
 
 #[unsafe(no_mangle)]
@@ -178,7 +182,7 @@ fn daymask_and_key_marks_and_plan_roundtrip() {
     unsafe {
         let b1 = sift_daymask_begin(2, false);
         let vals1 = [100i64, 102, 105];
-        let col1 = SiftColIn {
+        let col1 = SiftDayColIn {
             kind: 1,
             i: vals1.as_ptr(),
             f: ptr::null(),
@@ -552,12 +556,6 @@ fn tier_obj_ttl_and_cube_helpers() {
             sift_tstride_build(times.as_ptr(), ptr::null(), 3, st.as_mut_ptr()),
             1
         );
-        assert_eq!(
-            st[0],
-            SiftTimeStrideC {
-                time_min: 5,
-                time_max: 20
-            }
-        );
+        assert_eq!((st[0].time_min, st[0].time_max), (5, 20));
     }
 }

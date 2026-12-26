@@ -3,33 +3,33 @@
 use core::ptr;
 
 use sift_abi::SiftErrBuf;
-use sift_rs::flip2_f1::ctest_run::sift_rs_ccodes_below;
-use sift_rs::flip2_f1::mirror::{
+use sift_pg_f1::core::ctest_run::sift_rs_ccodes_below;
+use sift_pg_f1::core::mirror::{
     MirrorHeaderC, MirrorRangeC, seg_mirror_sum, sift_rs_mirror_find, sift_rs_mirror_validate,
 };
-use sift_rs::flip2_f1::misc_state::{
+use sift_pg_f1::core::misc_state::{
     SiftKeyRangeC, sift_rs_f1_key_range_build, sift_rs_f1_maint_tick_due,
     sift_rs_f1_track_made_before, sift_rs_f1_track_made_push, sift_rs_f1_wbuf_xst_cached,
     sift_rs_f1_wbuf_xst_store, wbuf_xst_forget,
 };
-use sift_rs::flip2_f1::order_bound::{
+use sift_pg_f1::core::order_bound::{
     BoundKeyC, sift_colk_bound_order, sift_colk_cut_near, sift_colk_slice_bound,
     sift_colk_unit_rows,
 };
-use sift_rs::flip2_f1::pagg_super::sift_cpagg_super_leaf;
-use sift_rs::flip2_f1::pagg_types::{
-    SiftCAggC, SiftCSuperLeafC, sift_cpagg_cal_cell, sift_cpagg_cal_key_ok,
-};
-use sift_rs::flip2_f1::tbl_cost::{
+use sift_pg_f1::core::tbl_cost::{
     sift_rs_f1_tbl_bitmap_price, sift_rs_f1_tbl_index_price, sift_rs_f1_tbl_seq_cost_add,
     sift_rs_f1_tbl_window_distinct,
 };
-use sift_rs::flip2_f1::wide::{
+use sift_pg_f1::core::wide::{
     SiftW128C, sift_col_decimal_to_w128, sift_col_numimg_digits, sift_col_numimg_from_text,
     sift_col_numimg_to_text, sift_col_numimg_valid, sift_col_w128_to_decimal,
 };
-use sift_rs::flip2_f1::xstamp::{
+use sift_pg_f1::core::xstamp::{
     SiftXStampC, SiftXWaitC, sift_xstamp_pack, sift_xstamp_union, sift_xwait_note,
+};
+use sift_pg_f1::pagg::super_leaf::sift_cpagg_super_leaf;
+use sift_pg_f1::pagg::types::{
+    SiftCAggC, SiftCSuperLeafC, sift_cpagg_cal_cell, sift_cpagg_cal_key_ok,
 };
 
 #[unsafe(no_mangle)]

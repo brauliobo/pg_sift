@@ -6,27 +6,27 @@ use core::ptr;
 use std::alloc::{Layout, alloc, alloc_zeroed, dealloc};
 
 use sift_abi::{HostMemCtx, HostMemTracker, SiftErrBuf, SiftStatus};
-use sift_rs::bm25::bm25_kern::{SiftBm25, sift_kernels_avx2, sift_kernels_avx2_nopdep};
-use sift_rs::codec_policy::{
+use sift_pg_bm25::bm25_kern::{SiftBm25, sift_kernels_avx2, sift_kernels_avx2_nopdep};
+use sift_pg_core::codec_policy::{
     SiftCcPolicy, sift_cc_policy_default, sift_cc_policy_for_column, sift_cc_policy_name,
     sift_cc_policy_parse, sift_cc_policy_validate_list,
 };
-use sift_rs::hll_ffi::{
+use sift_pg_core::shred_dec::{
+    SiftShredDec, sift_shred_dec_float, sift_shred_dec_integral, sift_shred_dec_parse,
+};
+use sift_pg_core::sys::hll::{
     SiftHll, sift_hll_add, sift_hll_check, sift_hll_encode_buf, sift_hll_estimate,
     sift_hll_hash_bytes, sift_hll_hash_i32, sift_hll_hash_i64, sift_hll_init, sift_hll_merge,
     sift_hll_merge_blob, sift_hll_simd_init,
 };
-use sift_rs::shred_dec::{
-    SiftShredDec, sift_shred_dec_float, sift_shred_dec_integral, sift_shred_dec_parse,
-};
-use sift_rs::sift_rs_init;
-use sift_rs::simd_ffi::agg_kern::{
+use sift_pg_runtime::simd::agg_kern::{
     SiftI128, sift_aggkern_avx2, sift_aggkern_avx512, sift_aggkern_avx512_conflict,
 };
-use sift_rs::simd_ffi::cfilt_kern::sift_cf_range_w8_avx2;
-use sift_rs::simd_ffi::codec_kern::{sift_cc_kernels_avx2, sift_cc_kernels_avx512};
-use sift_rs::simd_ffi::col_kern::sift_col_kernels_avx2;
-use sift_rs::simd_ffi::shred_kern::sift_shred_kernels_avx2;
+use sift_pg_runtime::simd::cfilt_kern::sift_cf_range_w8_avx2;
+use sift_pg_runtime::simd::codec_kern::{sift_cc_kernels_avx2, sift_cc_kernels_avx512};
+use sift_pg_runtime::simd::col_kern::sift_col_kernels_avx2;
+use sift_pg_runtime::simd::shred_kern::sift_shred_kernels_avx2;
+use sift_rs::sift_rs_init;
 
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_host_mem_note_rust_delta(_delta_bytes: i64) {}

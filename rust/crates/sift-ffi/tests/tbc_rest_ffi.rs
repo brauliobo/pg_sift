@@ -1,5 +1,3 @@
-//! Integration tests for C-ABI exports (`sift_ffi::tbc_rest_ffi`).
-
 use core::ffi::CStr;
 use core::sync::atomic::AtomicU64;
 
@@ -22,24 +20,24 @@ use sift_pg_core::sys::shm::bm25_runs::{
     sift_rs_run_file_fmt, sift_rs_seg_postings, sift_rs_seg_read_plan_add,
     sift_rs_seg_read_plan_fits, sift_rs_shrink_work_docs,
 };
-use sift_rs::tbc_rest_ffi::col_am_rest::{
+use sift_pg_core::sys::shm::col_am_rest::{
     sift_rs_ioss_add, sift_rs_ioss_cur, sift_rs_ioss_pending_len, sift_rs_ioss_remove,
     sift_rs_ioss_swap_cur,
 };
-use sift_rs::tbc_rest_ffi::maint_db::sift_maint_mode;
-use sift_rs::tbc_rest_ffi::maint_jobs::{
+use sift_pg_core::sys::shm::tbl_vac_runs::{CVacKey, sift_rs_vac_key_cmp};
+use sift_pg_runtime::shm::maint_db::sift_maint_mode;
+use sift_pg_runtime::shm::maint_jobs::{
     sift_maint_aged_score, sift_maint_job_name, sift_maint_kind_of_name, sift_maint_kind_tier,
     sift_maint_phase_name, sift_maint_score,
 };
-use sift_rs::tbc_rest_ffi::maint_snapshot::{sift_maint_outcome_name, sift_maint_skip_name};
-use sift_rs::tbc_rest_ffi::maint_types::{
+use sift_pg_runtime::shm::maint_snapshot::{sift_maint_outcome_name, sift_maint_skip_name};
+use sift_pg_runtime::shm::maint_types::{
     SIFT_MAINT_MODE_DYNAMIC, SIFT_MAINT_MODE_LAUNCHER, SIFT_MAINT_MODE_LOCAL, SIFT_MAINT_MODE_OFF,
     SIFT_MK_COMPACT_PART, SIFT_MK_N, SIFT_MK_QUARANTINE_MARK, SIFT_MK_SLAB_FLUSH,
     SIFT_MK_TAIL_SHRINK, SIFT_TIER_P0, SIFT_TIER_P1, SIFT_TIER_P2, SIFT_TIER_P3,
 };
-use sift_rs::tbc_rest_ffi::shm_lease::sift_lease_slot_count;
-use sift_rs::tbc_rest_ffi::tbl_vac_runs::{CVacKey, sift_rs_vac_key_cmp};
-use sift_rs::tbc_rest_ffi::tbl_vm_lease::sift_rs_vm_fractions;
+use sift_pg_runtime::shm::shm_lease::sift_lease_slot_count;
+use sift_pg_runtime::shm::tbl_vm_lease::sift_rs_vm_fractions;
 use sift_shm::RelFileLocator;
 
 #[test]

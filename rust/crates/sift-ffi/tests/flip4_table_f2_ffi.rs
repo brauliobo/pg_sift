@@ -6,78 +6,76 @@ use core::sync::atomic::AtomicU32;
 use std::alloc::{Layout, alloc, alloc_zeroed, dealloc};
 
 use sift_abi::{HostMemCtx, HostMemTracker, SiftErrBuf, SiftStatus};
-use sift_rs::f1_tbl_dml_ffi::f2_col_delta::{CSiftCdCoverage, CSiftColDeltaWatch};
-use sift_rs::flip4_table_f2::cd_dir_cov::{
-    sift_cddir_cov_extract_records, sift_cddir_cov_for_gen, sift_cddir_cov_granule_dirty,
-    sift_cddir_cov_mark_pages, sift_cddir_cov_sort_merge,
-};
-use sift_rs::flip4_table_f2::cd_epq::{
-    CSiftColDeltaLast, sift_epq_ack_drop, sift_epq_ack_drop_unscoped, sift_epq_ack_matches,
-    sift_epq_ack_scope_id, sift_rs_epq_ack_record, sift_rs_epq_reset_xact, sift_rs_epq_scope_alloc,
-    sift_rs_epq_scope_enter, sift_rs_epq_scope_leave,
-};
-use sift_rs::flip4_table_f2::cd_fold_idx::{
-    CPatchVal, CSiftColDeltaPatch, sift_col_delta_fold_idx_has_part, sift_col_delta_patch_bits,
-    sift_rs_fold_idx_add, sift_rs_fold_idx_drop, sift_rs_fold_idx_new, sift_rs_fold_idx_win_probe,
-};
-use sift_rs::flip4_table_f2::cd_foreign::{
-    CSiftColDeltaEntryHdr, sift_col_delta_foreign_forget, sift_rs_foreign_begin_follow,
-    sift_rs_foreign_finish, sift_rs_foreign_keep, sift_rs_foreign_prepare,
-    sift_rs_foreign_scan_writers,
-};
-use sift_rs::flip4_table_f2::cd_watch::sift_rs_col_delta_watch_matches_fields;
-use sift_rs::flip4_table_f2::col_am_opts::{
+use sift_pg_table::am::col_opts::{
     CSiftKeyOrderItem, sift_col_paths_auto, sift_rs_col_key_cut_strip, sift_rs_col_paths_strip,
     sift_rs_col_sketch_validate, sift_rs_col_sql_requires_maintain, sift_rs_key_order_parse,
     sift_skip_index_syntax,
 };
-use sift_rs::flip4_table_f2::lock_mxid::{
-    sift_ask_committed, sift_ask_gone, sift_ask_must, sift_mx_has, sift_rs_ask_running,
-    sift_rs_hold_add, sift_rs_hold_conflict, sift_rs_hold_held_mode, sift_rs_lock_2pc_mode,
-    sift_rs_mx_status_of,
-};
-use sift_rs::flip4_table_f2::lock_spec::{
-    SIFT_SPEC_ACTIVE, SIFT_SPEC_ENDED, SIFT_SPEC_NONE, sift_rowlock_range_bounds,
-    sift_rowlock_stage_range, sift_rs_rowlock_dirty_probe_entry, sift_rs_rowlock_peek_entry,
-    sift_spec_aborted, sift_spec_end, sift_spec_flushed, sift_spec_probe, sift_spec_stage,
-    sift_spec_succeeded,
-};
-use sift_rs::flip4_table_f2::lock_spill::{
-    sift_rowlock_spill_can_write, sift_rowlock_spill_has_runs, sift_rs_esc_eff_caps,
-};
-use sift_rs::flip4_table_f2::lock_touched::{
-    sift_rs_touched_add_by, sift_touched_at, sift_touched_count, sift_touched_forget,
-    sift_touched_promote, sift_touched_remove, sift_touched_reset, sift_touched_staged_count,
-    sift_touched_sub_close, sift_touched_sub_first, sift_touched_sub_of,
-};
-use sift_rs::flip4_table_f2::tbl_utility::{
+use sift_pg_table::am::utility::{
     sift_rs_util_defer_add, sift_rs_util_defer_begin, sift_rs_util_defer_count,
     sift_rs_util_defer_end, sift_rs_util_reindex_begin, sift_rs_util_reindex_count,
     sift_rs_util_reindex_end, sift_rs_util_reindex_remove, sift_rs_util_reindex_snapshot,
     sift_rs_util_reindex_track, sift_rs_util_val_find, sift_rs_util_val_forget,
     sift_rs_util_val_remember,
 };
-use sift_rs::flip4_table_f2::tbl_wal::{
-    sift_rs_tbl_wal_action, sift_rs_tbl_wal_check_size, sift_rs_tbl_wal_desc,
-    sift_rs_tbl_wal_identify, sift_rs_tbl_wal_info_byte, sift_rs_tbl_wal_validate,
-};
-use sift_rs::flip4_table_f2::vac_helpers::{
-    sift_rs_tbl_f2_fetch_cost, sift_rs_tbl_vacuum_tid_limit,
-};
-use sift_rs::flip4_table_f2::vm_clear_orphan::{
+use sift_pg_table::am::vac_helpers::{sift_rs_tbl_f2_fetch_cost, sift_rs_tbl_vacuum_tid_limit};
+use sift_pg_table::am::vm_clear_orphan::{
     COrphanCount, CSiftVmOrphanSeen, sift_rs_vm_clear_batch_hit, sift_rs_vm_clear_batch_invalidate,
     sift_rs_vm_clear_batch_mark, sift_rs_vm_clear_release, sift_rs_vm_counts_stored,
     sift_rs_vm_merge_ranges, sift_rs_vm_orphan_add_val, sift_rs_vm_orphan_clear_val,
     sift_rs_vm_orphan_hash, sift_rs_vm_orphan_read_val, sift_rs_vm_record_locked,
 };
-use sift_rs::flip4_table_f2::vm_recycle::{
+use sift_pg_table::am::vm_recycle::{
     CSiftVblkRelPool, CSiftVblkResv, CSiftVblkRun, CSiftVmClearRange, SIFT_VBLK_MAX_RESV,
     SIFT_VBLK_RUNS_PER_REL, sift_rs_vm_recycle_compute_gaps, sift_rs_vm_recycle_hash64,
     sift_rs_vm_recycle_pool_confirm, sift_rs_vm_recycle_pool_pop,
     sift_rs_vm_recycle_pool_push_batch, sift_rs_vm_recycle_resv_floor_snap, sift_rs_vm_resv_clear,
     sift_rs_vm_resv_set, sift_rs_vm_resv_take_exit,
 };
-use sift_rs::flip4_table_f2::{CSiftHoldOutside, CSiftMxMembers, CSiftTouched, CSiftXidAsk};
+use sift_pg_table::am::wal::{
+    sift_rs_tbl_wal_action, sift_rs_tbl_wal_check_size, sift_rs_tbl_wal_desc,
+    sift_rs_tbl_wal_identify, sift_rs_tbl_wal_info_byte, sift_rs_tbl_wal_validate,
+};
+use sift_pg_table::cd::dir_cov::{
+    sift_cddir_cov_extract_records, sift_cddir_cov_for_gen, sift_cddir_cov_granule_dirty,
+    sift_cddir_cov_mark_pages, sift_cddir_cov_sort_merge,
+};
+use sift_pg_table::cd::epq::{
+    CSiftColDeltaLast, sift_epq_ack_drop, sift_epq_ack_drop_unscoped, sift_epq_ack_matches,
+    sift_epq_ack_scope_id, sift_rs_epq_ack_record, sift_rs_epq_reset_xact, sift_rs_epq_scope_alloc,
+    sift_rs_epq_scope_enter, sift_rs_epq_scope_leave,
+};
+use sift_pg_table::cd::fold_idx::{
+    CSiftColDeltaPatch, sift_col_delta_fold_idx_has_part, sift_col_delta_patch_bits,
+    sift_rs_fold_idx_add, sift_rs_fold_idx_drop, sift_rs_fold_idx_new, sift_rs_fold_idx_win_probe,
+};
+use sift_pg_table::cd::foreign::{
+    CSiftColDeltaEntryHdr, sift_col_delta_foreign_forget, sift_rs_foreign_begin_follow,
+    sift_rs_foreign_finish, sift_rs_foreign_keep, sift_rs_foreign_prepare,
+    sift_rs_foreign_scan_writers,
+};
+use sift_pg_table::cd::watch::sift_rs_col_delta_watch_matches_fields;
+use sift_pg_table::col_delta_abi::{CSiftCdCoverage, CSiftColDeltaWatch};
+use sift_pg_table::common::{CSiftHoldOutside, CSiftMxMembers, CSiftTouched, CSiftXidAsk};
+use sift_pg_table::lock::mxid::{
+    sift_ask_committed, sift_ask_gone, sift_ask_must, sift_mx_has, sift_rs_ask_running,
+    sift_rs_hold_add, sift_rs_hold_conflict, sift_rs_hold_held_mode, sift_rs_lock_2pc_mode,
+    sift_rs_mx_status_of,
+};
+use sift_pg_table::lock::spec::{
+    SIFT_SPEC_ACTIVE, SIFT_SPEC_ENDED, SIFT_SPEC_NONE, sift_rowlock_range_bounds,
+    sift_rowlock_stage_range, sift_rs_rowlock_dirty_probe_entry, sift_rs_rowlock_peek_entry,
+    sift_spec_aborted, sift_spec_end, sift_spec_flushed, sift_spec_probe, sift_spec_stage,
+    sift_spec_succeeded,
+};
+use sift_pg_table::lock::spill::{
+    sift_rowlock_spill_can_write, sift_rowlock_spill_has_runs, sift_rs_esc_eff_caps,
+};
+use sift_pg_table::lock::touched::{
+    sift_rs_touched_add_by, sift_touched_at, sift_touched_count, sift_touched_forget,
+    sift_touched_promote, sift_touched_remove, sift_touched_reset, sift_touched_staged_count,
+    sift_touched_sub_close, sift_touched_sub_first, sift_touched_sub_of,
+};
 use sift_shm::RelFileLocator;
 use sift_table_f2::lock::{RowLockEntry, RowLockKey};
 
@@ -116,10 +114,13 @@ pub unsafe extern "C" fn sift_host_alloc(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_host_free(_ptr: *mut c_void) {}
 
-/// # Safety
-/// Test stub limit getter.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_host_limit_get(_name: *const c_char, def: i64) -> i64 {
+extern "C" fn sift_r3_f1_limit_get(_name: *const c_char, def: i64) -> i64 {
+    def
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn sift_host_limit_get(_name: *const c_char, def: i64) -> i64 {
     def
 }
 
@@ -421,7 +422,7 @@ fn flip4_col_delta_epq_watch_cov_fold_and_foreign() {
             flags: 0,
             tag: 0,
             vlen: 0,
-            val: CPatchVal { i: 12345 },
+            val_bits: 12345,
         };
         assert_eq!(sift_col_delta_patch_bits(&patch), 12345);
         sift_rs_fold_idx_drop(idx.cast::<c_void>());

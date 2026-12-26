@@ -5,21 +5,21 @@ use core::ptr;
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_host_mem_note_rust_delta(_delta: i64) {}
 
-use sift_rs::flip1_bm25::blob::{
+use sift_pg_bm25::blob::{
     sift_blob_check, sift_blob_kind, sift_encode, sift_encode_bound, sift_keylist_encode,
     sift_rs_blob_n, sift_tf_quant, sift_w_for,
 };
-use sift_rs::flip1_bm25::chunk::{
+use sift_pg_bm25::chunk::{
     sift_chunk_check, sift_chunk_count, sift_chunk_encode, sift_chunk_offsets, sift_chunk_pagemask,
     sift_chunk_width, sift_rs_keylist_decode,
 };
-use sift_rs::flip1_bm25::livebounds_walk::{
+use sift_pg_bm25::livebounds_walk::{
     SiftLive2BoundEntry, SiftPartStats, sift_rs_df_class, sift_rs_doc_rank,
     sift_rs_verify_live2_bounds, sift_rs_walk_account_term,
 };
-use sift_rs::flip1_bm25::merge::sift_rs_merge_irreducible;
-use sift_rs::flip1_bm25::pos_phrase::sift_rs_pos_next;
-use sift_rs::flip1_bm25::{
+use sift_pg_bm25::merge::sift_rs_merge_irreducible;
+use sift_pg_bm25::pos_phrase::sift_rs_pos_next;
+use sift_pg_bm25::{
     SIFT_CT_AUTO, SIFT_GROUPED, SIFT_LIST, SiftEncOpts, SiftSegEntry, SiftTermInfo,
 };
 

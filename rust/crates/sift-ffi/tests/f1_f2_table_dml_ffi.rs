@@ -13,24 +13,18 @@ use core::ptr;
 use std::alloc::{Layout, alloc, alloc_zeroed, dealloc};
 
 use sift_abi::{HostMemCtx, HostMemTracker, SIFT_RS_BLCKSZ, SiftErrBuf, SiftStatus};
-use sift_f1_store::tomb::{SIFT_DV_DATA_MAX, SiftTombKind};
+use sift_f1_store::tomb::SiftTombKind;
 use sift_f1_store::wire::SiftPageType;
-use sift_rs::f1_tbl_dml_ffi::f1_store_ks::{
-    CSiftChainRef, CSiftDirPart, sift_rs_f1_dirchain_parts,
-};
-use sift_rs::f1_tbl_dml_ffi::f1_table::{
-    CSiftTblVerPage, sift_rs_f1_tbl_page_rec, sift_rs_f1_vers_rowver,
-};
-use sift_rs::f1_tbl_dml_ffi::f1_tomb_dv::{
+use sift_pg_f1::dml::store_ks::{CSiftChainRef, CSiftDirPart, sift_rs_f1_dirchain_parts};
+use sift_pg_f1::dml::table::{CSiftTblVerPage, sift_rs_f1_tbl_page_rec, sift_rs_f1_vers_rowver};
+use sift_pg_f1::dml::tomb_dv::{
     CSiftDvDesc, CSiftDvRec, CSiftTomb, sift_dv_count, sift_dv_decode, sift_dv_encode,
     sift_dv_head_rows, sift_dv_or_bits, sift_dv_rekey_slots, sift_dv_rows, sift_dv_slots_of,
 };
-use sift_rs::f1_tbl_dml_ffi::f2_fold_group::{
+use sift_rs::f2::col_delta_fold_group::{
     CSiftColDeltaPatch, CSiftRowBuf, sift_col_delta_fold_apply_group,
 };
-use sift_rs::f1_tbl_dml_ffi::f2_lock_vm_vac::{
-    CSiftPartDesc, sift_rs_vm_words_mark, sift_vac_order_chunks,
-};
+use sift_rs::f2::lock_vm_vac::{CSiftPartDesc, sift_rs_vm_words_mark, sift_vac_order_chunks};
 
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_host_mem_note_rust_delta(_delta_bytes: i64) {}
@@ -131,7 +125,7 @@ fn f1_tomb_dvec_roundtrip_and_bounds() {
         cid: 0,
         desc: CSiftDvDesc::default(),
         bitmap: false,
-        data: [0u8; SIFT_DV_DATA_MAX],
+        data: [0u8; _],
     };
     // SAFETY: `out` has `nout` valid slots and `rec` is writable.
     unsafe { sift_dv_decode(out, nout, &mut rec) };
@@ -170,7 +164,7 @@ fn f1_store_dirchain_parts() {
         CSiftChainRef {
             blk: 10,
             n: 4,
-            flags: 0,
+            at: 0,
             generation: 1,
             lineage: 0,
             lo: [0u8; 40],
@@ -178,7 +172,7 @@ fn f1_store_dirchain_parts() {
         CSiftChainRef {
             blk: 11,
             n: 3,
-            flags: 0,
+            at: 0,
             generation: 2,
             lineage: 77,
             lo: [5u8; 40],

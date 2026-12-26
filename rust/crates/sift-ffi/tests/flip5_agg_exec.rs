@@ -1,9 +1,35 @@
-//! Integration tests for Flip 5 live C-ABI cutover modules (`sift_ffi::flip5_agg_exec`).
-
 use core::ffi::{c_char, c_void};
 use core::ptr;
+use sift_abi::{SiftErrBuf, SiftStatus};
 
-use sift_abi::{HostMemCtx, SiftErrBuf};
+#[unsafe(no_mangle)]
+static CurrentMemoryContext: usize = 0;
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn sift_pwt_try_call(
+    f: unsafe extern "C" fn(*mut c_void),
+    arg: *mut c_void,
+    _err: *mut SiftErrBuf,
+) -> SiftStatus {
+    // SAFETY: the bridge passes its callback with the corresponding context.
+    unsafe { f(arg) };
+    SiftStatus::Ok
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn MemoryContextAllocAligned(_: *mut c_void, _: usize, _: usize, _: i32) -> *mut c_void {
+    panic!("worker arena exhausted")
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn MemoryContextAllocExtended(_: *mut c_void, _: usize, _: i32) -> *mut c_void {
+    panic!("worker arena exhausted")
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn repalloc_huge(_: *mut c_void, _: usize) -> *mut c_void {
+    panic!("worker arena exhausted")
+}
 
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_host_mem_note_rust_delta(_delta_bytes: i64) {}
@@ -14,55 +40,31 @@ pub extern "C" fn sift_host_limit_get(_name: *const c_char, def: i64) -> i64 {
 }
 
 /// # Safety
-/// Test-only stub returning null (tests use worker `CSiftArena`).
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_host_alloc_huge(
-    _cx: *mut HostMemCtx,
-    _bytes: usize,
-    _align: usize,
-    _zero: bool,
-    _err: *mut SiftErrBuf,
-) -> *mut c_void {
-    ptr::null_mut()
-}
-
-/// # Safety
-/// Test-only stub returning null.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_host_realloc_huge(
-    _ptr: *mut c_void,
-    _new_bytes: usize,
-    _err: *mut SiftErrBuf,
-) -> *mut c_void {
-    ptr::null_mut()
-}
-
-/// # Safety
 /// Test-only no-op free stub.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_host_free(_ptr: *mut c_void) {}
 
-use sift_rs::agg_exec_f2_ffi::{CSiftVec, SVEC_BOOL, SVEC_I32, SVEC_I64, SVEC_NUM128, SVEC_NUM256};
-use sift_rs::flip5_agg_exec::dictseen::{
+use sift_pg_agg_exec::distinct::dict_seen::{
     CSiftDictSrc, sift_dictseen_fits, sift_rs_dictseen_batch, sift_rs_dictseen_count,
     sift_rs_dictseen_create, sift_rs_dictseen_drain, sift_rs_dictseen_drop, sift_rs_dictseen_exact,
     sift_rs_dictseen_next_emit,
 };
-use sift_rs::flip5_agg_exec::distinct_key::{
+use sift_pg_agg_exec::distinct::key::{
     sift_distinct_f64_bits, sift_distinct_type_ok, sift_dkey_datum_type,
 };
-use sift_rs::flip5_agg_exec::f2_bridge_stream::sift_f2_tid_range_excludes;
-use sift_rs::flip5_agg_exec::f2_prefetch::{sift_pf_survivor_spans, sift_pf_window_wanted};
-use sift_rs::flip5_agg_exec::gather::{sift_gather_width, sift_vec_gather};
-use sift_rs::flip5_agg_exec::group_cmp::{
+use sift_pg_agg_exec::f2::bridge_stream::sift_f2_tid_range_excludes;
+use sift_pg_agg_exec::f2::prefetch::{sift_pf_survivor_spans, sift_pf_window_wanted};
+use sift_pg_agg_exec::group::cmp::{
     CSiftArena, CSiftCompact, cmp_bytes, cmp_init, cmp_intern_h, cmp_layout,
 };
-use sift_rs::flip5_agg_exec::ht::{sift_hash_bytes, sift_ht_match16, sift_ht_match16_scalar};
-use sift_rs::flip5_agg_exec::par_keytab::{
+use sift_pg_agg_exec::hash::table::{sift_hash_bytes, sift_ht_match16, sift_ht_match16_scalar};
+use sift_pg_agg_exec::par::keytab::{
     CSiftKeyShape, CSiftKeyTab, CSiftTabKey, sift_key_hash, sift_keytab_init,
     sift_keytab_intern_hashed,
 };
-use sift_rs::flip5_agg_exec::par_plan::{CSiftAggParInput, sift_agg_par_choose_strategy};
+use sift_pg_agg_exec::par::plan::{CSiftAggParInput, sift_agg_par_choose_strategy};
+use sift_pg_agg_exec::scan::gather::{sift_gather_width, sift_vec_gather};
+use sift_pg_agg_exec::{CSiftVec, SVEC_BOOL, SVEC_I32, SVEC_I64, SVEC_NUM128, SVEC_NUM256};
 use sift_vec::VEC_WORDS;
 
 #[test]
@@ -300,10 +302,10 @@ fn par_plan_prefetch_and_bridge() {
 
 #[test]
 fn pgk_put_to_writes_all_64_radix_partitions_without_corrupting_fill() {
-    use sift_rs::core_runtime::shm_par::{CRadixOut, CShmArena, sift_radix_init};
-    use sift_rs::flip5_agg_exec::par_group_key::{
+    use sift_pg_agg_exec::par::group_key::{
         CSiftParGroupRow, CSiftParGroupSpec, CSiftStrRef, pgk_put_to,
     };
+    use sift_pg_runtime::runtime::shm_par::{CRadixOut, CShmArena, sift_radix_init};
 
     let mut slab = vec![0u8; 512 * 1024];
     let mut arena = CShmArena {

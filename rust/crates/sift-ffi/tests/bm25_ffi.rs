@@ -13,7 +13,7 @@ use sift_abi::{
     HostMemCtx, HostMemTracker, SIFT_SIMD_AVX2, SIFT_SIMD_SCALAR, SiftErrBuf, SiftRsCpu, SiftStatus,
 };
 use sift_bm25::analyze::encode_pos_record;
-use sift_rs::bm25_engine::analyze::{
+use sift_pg_bm25::analyze::{
     sift_analyze_begin, sift_analyze_stem_en, sift_analyze_stemmer, sift_analyzer_config_agrees,
     sift_analyzer_config_default, sift_analyzer_config_set_keyword,
     sift_analyzer_config_set_stemmer, sift_analyzer_field, sift_analyzer_nfields,
@@ -23,34 +23,35 @@ use sift_rs::bm25_engine::analyze::{
     sift_rs_analyzer_create, sift_rs_analyzer_drop, sift_rs_field_dl, sift_rs_term_encode_field,
     sift_term_hash, sift_term_hash64,
 };
-use sift_rs::bm25_engine::analyze_doc::{sift_rs_analyze_doc, sift_rs_analyzer_expand_prefixes};
-use sift_rs::bm25_engine::bmw128::{
+use sift_pg_bm25::analyze_doc::{sift_rs_analyze_doc, sift_rs_analyzer_expand_prefixes};
+use sift_pg_bm25::bmw128::{
     SiftLive2BoundEntryC, sift_live2_bounds_checksum, sift_post_bmw128_ub_scan, sift_post_init,
     sift_rs_live2_apply_bounds,
 };
-use sift_rs::bm25_engine::fst::{
+use sift_pg_bm25::fst::{
     sift_fst_lookup, sift_rs_fst_builder_add, sift_rs_fst_builder_bytes, sift_rs_fst_builder_drop,
     sift_rs_fst_builder_new, sift_rs_fst_builder_seal, sift_rs_fst_builder_set_hash,
     sift_rs_fst_builder_take_chunk, sift_rs_fst_open_mem, sift_rs_fst_scan_collect,
 };
-use sift_rs::bm25_engine::posblk::{
+use sift_pg_bm25::posblk::{
     sift_posblk_get, sift_posblk_open, sift_rs_posblk_encode, sift_rs_posblk_record_vec,
     sift_rs_vec_u8_free,
 };
-use sift_rs::bm25_engine::query::{
+use sift_pg_bm25::query::{
     sift_rs_query_analyze, sift_rs_query_deparse, sift_rs_query_parse, sift_rs_query_parse_any,
     sift_rs_query_weigh,
 };
-use sift_rs::bm25_engine::query_match::{
+use sift_pg_bm25::query_match::{
     sift_doc_field_dl, sift_doc_ntokens, sift_rs_doc_drop, sift_rs_doc_leaf_tf, sift_rs_doc_match,
     sift_rs_doc_open, sift_rs_doc_recheck, sift_rs_doc_term_tf, sift_rs_query_leaf_dead_prefix,
     sift_rs_query_leaf_match, sift_rs_query_match_doc,
 };
-use sift_rs::bm25_engine::{
+use sift_pg_bm25::{
     SiftAnalyzerConfig, SiftBm25Limits, SiftBmw128, SiftFst, SiftPosBlk, SiftQNode, SiftQuery,
     SiftTermFreq, SiftToken, SiftTokenStream,
 };
-use sift_rs::{sift_rs_cpu_rebind, sift_rs_init};
+use sift_pg_runtime::sift_rs_cpu_rebind;
+use sift_rs::sift_rs_init;
 
 // Test-only host callback stubs (no PG/SQLite runtime needed).
 #[unsafe(no_mangle)]
@@ -119,71 +120,24 @@ pub unsafe extern "C" fn sift_host_ts_stem(
     SiftStatus::Ok
 }
 
-/// # Safety
-/// Test-only regex compile stub (validates with `sift_bm25::dict::nfa::Nfa::compile_regex`).
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_bm25_host_regex_compile(
-    pat: *const c_char,
-    len: c_int,
-    loc: c_int,
-    out_re: *mut *mut c_void,
-    out_nothing: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    // SAFETY: `pat` holds `len` bytes.
-    let bytes = unsafe { slice::from_raw_parts(pat.cast::<u8>(), len.max(0) as usize) };
-    // SAFETY: output pointers are writable.
-    unsafe {
-        *out_re = ptr::null_mut();
-        *out_nothing = false;
-    }
-    if let Some(nfa) = sift_bm25::dict::nfa::Nfa::compile_regex(bytes) {
-        let boxed = Box::into_raw(Box::new(nfa));
-        // SAFETY: `out_re` is writable.
-        unsafe { *out_re = boxed.cast::<c_void>() };
-        SiftStatus::Ok
-    } else {
-        // SAFETY: `err` is writable or null.
-        if let Some(eb) = unsafe { err.as_mut() } {
-            eb.set(
-                SiftStatus::ErrSyntax,
-                &format!("sift query: invalid regular expression at position {loc}"),
-                "",
-                "",
-            );
-        }
-        SiftStatus::ErrSyntax
-    }
+#[repr(C)]
+struct Bm25HostCall {
+    p: [*mut c_void; 8],
+    i: [i64; 8],
+    u: [u64; 8],
+    f: [f64; 4],
+    b: [bool; 4],
 }
 
-/// # Safety
-/// Test-only regex exec stub matching `sift_bm25_host_regex_compile`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_bm25_host_regex_exec(
-    re: *mut c_void,
-    s: *const c_char,
-    len: c_int,
-    out_match: *mut bool,
+unsafe extern "C" fn sift_bm25_host_op(
+    op: i32,
+    call: &mut Bm25HostCall,
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `re` is a boxed `Nfa` from `sift_bm25_host_regex_compile`.
-    let matched = if let Some(nfa) = unsafe { re.cast::<sift_bm25::dict::nfa::Nfa>().as_ref() } {
-        // SAFETY: `s` holds `len` readable bytes.
-        let bytes = unsafe { slice::from_raw_parts(s.cast::<u8>(), len.max(0) as usize) };
-        nfa.matches(bytes)
-    } else {
-        false
-    };
-    // SAFETY: `out_match` is writable.
-    unsafe { *out_match = matched };
-    SiftStatus::Ok
-}
-
-/// # Safety
-/// Test-only shortest float formatter matching C `%g` for common boost values.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_bm25_host_float_shortest(f: f32, buf: *mut c_char) {
-    let s = format!("{f}");
+    assert_eq!(op, 11);
+    let buf = call.p[0].cast::<c_char>();
+    let s = format!("{}", call.f[0] as f32);
     let bytes = s.as_bytes();
     let take = bytes.len().min(31);
     // SAFETY: `buf` has 32 writable bytes.
@@ -191,6 +145,7 @@ pub unsafe extern "C" fn sift_bm25_host_float_shortest(f: f32, buf: *mut c_char)
         ptr::copy_nonoverlapping(bytes.as_ptr(), buf.cast::<u8>(), take);
         *buf.add(take) = 0;
     }
+    SiftStatus::Ok
 }
 
 #[test]

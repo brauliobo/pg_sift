@@ -12,9 +12,9 @@ use std::collections::BTreeMap;
 use sift_abi::HostMemCtx;
 use sift_table_f2::col_delta::{ElemChildCol, ElemGroup, ElemRowWrite, LeafStorage, TypedCell};
 
-pub use crate::abi::sift_types::CSiftColDeltaPatch;
 use crate::c_host::sift_host_free;
 use crate::f1::dml::common::host_alloc_in;
+pub use sift_pg_base::abi::sift_types::CSiftColDeltaPatch;
 
 const C_CELL_INT: i32 = 1;
 const C_CELL_F8: i32 = 3;

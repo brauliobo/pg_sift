@@ -1,5 +1,3 @@
-//! Integration tests for C-ABI FFI exports (`sift_ffi::f2f_scope_unnest_ffi`).
-
 use core::ptr;
 
 use sift_f2_agg::scope::exec::{
@@ -10,32 +8,34 @@ use sift_f2_agg::two_scope::{
     AggAccC, DaySpan, SAGG_AVG, STWO_AGG_FACT_AVG, STWO_BOP_GE, STWO_BOP_LT, ScopeMonthWindowC,
     TwoScopeAccPlanC, USECS_PER_DAY,
 };
-use sift_rs::f2_storage::cube::{SiftCI128A8, SiftScopeGroupBinsC, SiftScopeLeafAggC};
-use sift_rs::f2f_scope_unnest_ffi::scope_core::{
+use sift_pg_f2_scope::scope::exec::core::{
     SiftScopeDimSetC, sift_f2_scope_dim_set_match, sift_rs_scope_bin_band_rows,
     sift_rs_scope_intersect_keys, sift_rs_scope_lc_dict_find, sift_rs_scope_lc_table_drop,
     sift_rs_scope_lc_table_fold, sift_rs_scope_lc_table_new, sift_rs_scope_lc_table_view,
     sift_rs_scope_sort_dedup_i64, sift_rs_scope_subset_sorted, sift_rs_scope_topn_merge,
     sift_rs_scope_topn_sort, sift_scope_quarter_end, sift_scope_quarter_of,
 };
-use sift_rs::f2f_scope_unnest_ffi::scope_ext::{
+use sift_pg_f2_scope::scope::exec::ext::{
     sift_f2_scope_window_span, sift_rs_scope_check_int_fk_range, sift_rs_scope_dist_window_split,
 };
-use sift_rs::f2f_scope_unnest_ffi::two_scope::{
+use sift_pg_f2_scope::scope::exec::two_scope::{
     TwoEmitGroupC, sift_rs_two_scope_build_group_acc, sift_rs_two_scope_intersect_day_spans,
     sift_rs_two_scope_merge_day_spans, sift_rs_two_scope_window_from_days,
 };
-use sift_rs::f2f_scope_unnest_ffi::unnest_core::{
+use sift_pg_f2_scope::scope::unnest::core::{
     SiftTwoBinPredC, sift_f2_unnest_bin_mask, sift_rs_two_stream_trunc_unit_ok,
     sift_rs_unnest_active_elem_range, sift_rs_unnest_drop_failed_mask,
     sift_rs_unnest_find_map_dict, sift_rs_xtest_add_conj, sift_rs_xtest_drop,
     sift_rs_xtest_item_begin, sift_rs_xtest_item_commit, sift_rs_xtest_nactive, sift_rs_xtest_new,
 };
-use sift_rs::f2f_scope_unnest_ffi::unnest_two_stream::{
+use sift_pg_f2_scope::scope::unnest::two_stream_core::{
     sift_rs_two_stream_build_rollup_dag, sift_rs_two_stream_par_arm_cap,
     sift_rs_two_stream_spine_ht_insert, sift_rs_two_stream_spine_ht_probe,
     sift_rs_unnest_dict_scatter_keep, sift_two_stream_outer_fixed_type,
     sift_two_stream_outer_int_type,
+};
+use sift_pg_f2_storage::storage::cube::core::{
+    SiftCI128A8, SiftScopeGroupBinsC, SiftScopeLeafAggC,
 };
 
 #[unsafe(no_mangle)]

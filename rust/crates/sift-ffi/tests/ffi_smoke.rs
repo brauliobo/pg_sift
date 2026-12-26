@@ -7,8 +7,9 @@ use sift_abi::{
     SIFT_CPU_AVX2, SIFT_RS_ABI_VERSION, SIFT_SIMD_AVX2, SiftErrBuf, SiftRsCpu, SiftStatus,
 };
 use sift_host::SiftError;
+use sift_pg_base::{ffi_guard, guard};
 use sift_rs::alloc::SiftSystemAlloc;
-use sift_rs::{ffi_guard, guard, sift_rs_abi_version, sift_rs_init};
+use sift_rs::{sift_rs_abi_version, sift_rs_init};
 
 static FLUSH_CALLS: AtomicUsize = AtomicUsize::new(0);
 

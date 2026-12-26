@@ -1,41 +1,40 @@
 #![cfg(feature = "host-pg")]
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use core::ffi::{c_char, c_void};
+use core::ffi::c_void;
 use core::ptr;
+use sift_abi::col::{SIFT_COLOP_GE, SIFT_COLOP_LE, SIFT_COLS_INT, SIFT_COLT_DATE};
+use sift_f2_agg::pred_ext::iprefix_test;
+use sift_pg_table::col::api::SiftColSchema;
 use std::alloc::{Layout, alloc, alloc_zeroed, dealloc};
 
 use sift_abi::{HostMemCtx, HostMemTracker, SiftErrBuf};
-use sift_rs::f2_part_l0_ffi::zone_verdict::{
-    SiftColPred, SiftColValUnion, SiftColValue, ZoneVerdict,
-};
-use sift_rs::f2e_f2agg_ffi::map_preagg_month_day::sift_agg_map_month_day_split_ok;
-use sift_rs::f2e_f2agg_ffi::preagg_dist::{
+use sift_pg_f2_agg::map::month_day::sift_agg_map_month_day_split_ok;
+use sift_pg_f2_agg::preagg::dist::{
     DIST_SRC_DIM, DIST_SRC_LIST, DIST_SRC_NONE, DIST_SRC_ZONE_CONST, sift_agg_preagg_dist_score,
-    sift_agg_preagg_find_dim_kind, sift_agg_preagg_month_pred_verdict,
+    sift_agg_preagg_find_dim_kind,
 };
-use sift_rs::f2e_f2agg_ffi::preagg_elem::{
+use sift_pg_f2_agg::preagg::elem::{
     sift_agg_preagg_find_dim, sift_agg_preagg_find_dist, sift_agg_preagg_find_meas,
     sift_agg_preagg_fn_map, sift_agg_preagg_fn_ok,
 };
-use sift_rs::f2e_f2agg_ffi::preagg_elem_month::{
+use sift_pg_f2_agg::preagg::elem_month::{
     CSiftPreaggCubeDesc, CSiftPreaggMonthDaySplit, SIFT_PDIM_DICT32, SIFT_PDIM_INT64,
     SIFT_PDIM_MONTH, SIFT_PREAGG_MAX_DIMS, SIFT_PREAGG_MAX_DIST, SIFT_PREAGG_MAX_MEAS,
     sift_agg_preagg_cube_has_month_dim, sift_agg_preagg_cube_is_day_for_leaf,
-    sift_agg_preagg_cube_is_month_for_leaf, sift_agg_preagg_full_month_days,
-    sift_agg_preagg_split_month_day,
+    sift_agg_preagg_cube_is_month_for_leaf, sift_agg_preagg_date_bounds_month_viable,
+    sift_agg_preagg_find_date_span,
 };
-use sift_rs::f2e_f2agg_ffi::pred::sift_f2_str_cmp;
-use sift_rs::f2e_f2agg_ffi::pred_ext::{SIFT_LIKE_NO, SIFT_LIKE_YES, sift_f2_iprefix_test};
-use sift_rs::f2e_f2agg_ffi::scan_chunk_filter::{
-    sift_f2_cfilt_apply_res, sift_f2_colview_decoded_bytes,
-};
-use sift_rs::f2e_f2agg_ffi::scan_verdict::{sift_f2_scan_few_rows, sift_f2_scan_rows_to};
-use sift_rs::f2e_f2agg_ffi::store_prune::{
+use sift_pg_f2_agg::scan::chunk_filter::{sift_f2_cfilt_apply_res, sift_f2_colview_decoded_bytes};
+use sift_pg_f2_agg::scan::verdict::{sift_f2_scan_few_rows, sift_f2_scan_rows_to};
+use sift_pg_f2_agg::source::pred::sift_f2_str_cmp;
+use sift_pg_f2_agg::source::pred_ext::{SIFT_LIKE_NO, SIFT_LIKE_YES};
+use sift_pg_f2_agg::source::store_prune::{
     CSiftStoreTimeWindow, sift_store_gen_skipped, sift_store_time_may_hold,
 };
-use sift_rs::f2e_f2agg_ffi::unit_zones::{
-    sift_rs_unit_zone_apply_patch, sift_rs_unit_zone_from_granule,
+use sift_pg_f2_storage::storage::l0::zone_verdict::{
+    SiftColDef, SiftColPred, SiftColValUnion, SiftColValue, SiftZone, ZoneVerdict,
+    sift_f2_zone_verdict,
 };
 
 #[unsafe(no_mangle)]
@@ -102,31 +101,8 @@ fn store_prune_and_pred_ext_basics() {
 
     let s = b"HelloWorld";
     let pat = b"hello";
-    // SAFETY: valid slices.
-    unsafe {
-        assert_eq!(
-            sift_f2_iprefix_test(
-                s.as_ptr().cast::<c_char>(),
-                s.len() as u32,
-                pat.as_ptr(),
-                pat.len() as u32,
-                false,
-                false,
-            ),
-            SIFT_LIKE_YES
-        );
-        assert_eq!(
-            sift_f2_iprefix_test(
-                s.as_ptr().cast::<c_char>(),
-                s.len() as u32,
-                pat.as_ptr(),
-                pat.len() as u32,
-                true,
-                false,
-            ),
-            SIFT_LIKE_NO
-        );
-    }
+    assert_eq!(iprefix_test(s, pat, false, false), SIFT_LIKE_YES);
+    assert_eq!(iprefix_test(s, pat, true, false), SIFT_LIKE_NO);
 }
 
 #[test]
@@ -170,7 +146,7 @@ fn str_cmp_and_bitmap_helpers() {
     assert_eq!(nactive, 3);
     assert!(decided);
 
-    let cv = sift_rs::f2e_f2agg_ffi::pred::CColView {
+    let cv = sift_pg_f2_agg::source::pred::CColView {
         kind: 1,
         i: ptr::null(),
         f: ptr::null(),
@@ -190,7 +166,7 @@ fn str_cmp_and_bitmap_helpers() {
 }
 
 #[test]
-fn preagg_cube_calendar_and_unit_zone_helpers() {
+fn preagg_cube_calendar_and_zone_bounds() {
     let mut cd = CSiftPreaggCubeDesc {
         ndims: 2,
         nmeasures: 1,
@@ -248,19 +224,15 @@ fn preagg_cube_calendar_and_unit_zone_helpers() {
     let score = unsafe { sift_agg_preagg_dist_score(modes.as_ptr(), 4) };
     assert_eq!(score, 30);
 
-    // 2024-01-15 .. 2024-04-10 (days since 2000-01-01: 8780 .. 8866)
-    let mut split = CSiftPreaggMonthDaySplit::default();
-    // SAFETY: `split` is valid.
-    unsafe {
-        assert!(sift_agg_preagg_split_month_day(8780, 8866, &mut split));
-        assert!(split.has_interior);
-        assert_eq!(split.nboundary, 2);
-        assert!(sift_agg_map_month_day_split_ok(&split));
-    }
-    assert_eq!(sift_agg_preagg_full_month_days(8780, 8866), 60);
-
-    let val = SiftColValue {
-        v: SiftColValUnion { i: 8800 },
+    // SAFETY: the schema and column contain only integers, booleans and nullable pointers.
+    let (mut schema, mut col): (SiftColSchema, SiftColDef) = unsafe { core::mem::zeroed() };
+    col.parent = -1;
+    col.col_type = SIFT_COLT_DATE;
+    col.store = SIFT_COLS_INT;
+    schema.cols = &mut col;
+    schema.ncols = 1;
+    let vals = [8780, 8866].map(|i| SiftColValue {
+        v: SiftColValUnion { i },
         len: 0,
         lo: 0,
         isnull: false,
@@ -268,29 +240,57 @@ fn preagg_cube_calendar_and_unit_zone_helpers() {
         xp: ptr::null(),
         xplen: 0,
         tag: 0,
-    };
-    let pred = SiftColPred {
-        col: 3,
-        op: 6, // GE
-        nvals: 1,
-        vals: &val,
-        collid: 0,
-        exc_pass: false,
-    };
-    // SAFETY: `pred` is valid.
-    let mv = unsafe { sift_agg_preagg_month_pred_verdict(&pred, 290) };
-    assert_eq!(mv, ZoneVerdict::ZAll);
-
-    let z = sift_rs::f2_part_l0_ffi::zone_verdict::SiftZone {
-        min_bits: 10u64,
-        max_bits: 20u64,
-        nnull: 1,
+    });
+    let preds =
+        [(SIFT_COLOP_GE, &vals[0]), (SIFT_COLOP_LE, &vals[1])].map(|(op, vals)| SiftColPred {
+            col: 0,
+            op,
+            nvals: 1,
+            vals,
+            collid: 0,
+            exc_pass: false,
+        });
+    let mut split = CSiftPreaggMonthDaySplit::default();
+    let (mut lo, mut hi, mut leaf) = (-1, -1, -1);
+    let mut decided = false;
+    // SAFETY: both predicates refer to the date column and live scalar values.
+    unsafe {
+        assert!(sift_agg_preagg_find_date_span(
+            preds.as_ptr(),
+            2,
+            &schema,
+            &mut lo,
+            &mut hi,
+            &mut leaf,
+            &mut split
+        ));
+        assert_eq!((lo, hi, leaf), (0, 1, 0));
+        assert!(split.has_interior);
+        assert_eq!(split.nboundary, 2);
+        assert_eq!(split.interior_hi - split.interior_lo + 1, 60);
+        assert!(sift_agg_map_month_day_split_ok(&split));
+        assert!(sift_agg_preagg_date_bounds_month_viable(
+            ptr::null(),
+            -1,
+            preds.as_ptr(),
+            2,
+            leaf,
+            true,
+            &mut decided
+        ));
+        assert!(decided);
+    }
+    let zone = SiftZone {
+        min_bits: split.interior_lo as u64,
+        max_bits: split.interior_hi as u64,
+        nnull: 0,
         flags: 0,
     };
-    // SAFETY: `z` is valid.
-    let mut uz = unsafe { sift_rs_unit_zone_from_granule(&z, 100, false) };
-    assert!(uz.exact && uz.vals && uz.min == 10 && uz.max == 20 && uz.nnull == 1);
-    // SAFETY: `uz` is valid.
-    unsafe { sift_rs_unit_zone_apply_patch(&mut uz, 1 << 1, 50) };
-    assert!(uz.exact && uz.loose == 1 && uz.lmin == 50 && uz.lmax == 50);
+    for pred in &preds {
+        // SAFETY: the zone and predicate use the same integer date encoding.
+        assert_eq!(
+            unsafe { sift_f2_zone_verdict(&col, pred, &zone, 100, false, ptr::null_mut()) },
+            ZoneVerdict::ZAll
+        );
+    }
 }

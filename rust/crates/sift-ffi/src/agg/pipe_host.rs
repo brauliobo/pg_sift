@@ -4,7 +4,7 @@ use sift_agg_vexpr::pipe_ops::{run_finish, run_pipe, run_unmatched};
 use sift_host::SiftError;
 
 use crate::agg::exec::abi::spec::CSiftAggPipe;
-use crate::r3_apv_ffi::pipe_ffi::PipeBridge;
+use crate::agg::plan::node::pipe::PipeBridge;
 
 pub(crate) fn pipe_run_host(p: *mut CSiftAggPipe, fact: usize, bs: usize) -> Result<(), SiftError> {
     run_pipe(&mut PipeBridge::new(p, true), fact, bs)

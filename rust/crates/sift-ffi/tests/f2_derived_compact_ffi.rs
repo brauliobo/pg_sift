@@ -4,57 +4,65 @@ use core::ffi::{CStr, c_int, c_void};
 use core::ptr;
 use std::alloc::{Layout, alloc, alloc_zeroed, dealloc};
 
-use sift_abi::{HostMemCtx, HostMemTracker, SiftErrBuf};
+use sift_abi::{HostMemCtx, HostMemTracker, SiftErrBuf, SiftStatus};
 use sift_f2_derived::proj::ProjLink;
-use sift_rs::f2_derived_compact_ffi::compact::{
+use sift_pg_f2_storage::storage::abi::{
+    INVALID_BLOCK_NUMBER, SIFT_BOUND_BYTES, SiftColDeltaAnchor, SiftPartBuf, SiftPartDesc,
+    SiftPartitionEntry,
+};
+use sift_pg_f2_storage::storage::compact::core::{
     SiftCompactCut, SiftCompactGroup, SiftHybClassItem, sift_compact_dead_l0,
     sift_compact_drains_l0, sift_compact_group_l0, sift_compact_key_order, sift_compact_l0_due,
     sift_compact_l0_pressure, sift_compact_l1_due, sift_compact_l1_threshold,
     sift_compact_light_maybe, sift_compact_merge_begin, sift_compact_merge_next,
     sift_drop_cutoff_units, sift_drop_partition_skippable, sift_drop_time_dirty,
 };
-use sift_rs::f2_derived_compact_ffi::compact_epoch::{
+use sift_pg_f2_storage::storage::compact::epoch::{
     SiftEpochSink, SiftHybEpochs, SiftZone, sift_epoch_bounds_hold, sift_epoch_of,
     sift_epoch_of_granule, sift_epoch_of_part, sift_epoch_parse, sift_epoch_part_flag,
     sift_epoch_sink_ensure, sift_epoch_sink_init, sift_hyb_epochs_ensure, sift_hyb_epochs_find,
     sift_hyb_epochs_init,
 };
-use sift_rs::f2_derived_compact_ffi::derived::{
-    SiftDepsRefIter, SiftDepsRefRec, SiftPendDelHead, SiftProjParts, SiftProjServeIn,
-    SiftProjVisIn, sift_deps_pool_parse, sift_deps_pooled_refs_validate, sift_deps_ref_iter_init,
-    sift_deps_ref_iter_next, sift_proj_dv_unchanged, sift_proj_link_of, sift_proj_part_meets_pend,
-    sift_proj_serve_part, sift_proj_vis_class,
-};
-use sift_rs::f2_derived_compact_ffi::preagg_rollup::{
-    sift_preagg_rollup_elidable, sift_preagg_rollup_fill,
-};
-use sift_rs::f2_derived_compact_ffi::preagg_soa::{
-    sift_preagg_cube_dims_subset, sift_preagg_cube_find_dim, sift_soa_decode_u64,
-    sift_soa_encode_u64, sift_soa_put_bitmap,
-};
-use sift_rs::f2_derived_compact_ffi::preagg_types::SiftPreaggCubeDesc;
-use sift_rs::f2_derived_compact_ffi::scope::{
+use sift_pg_f2_storage::storage::cube::scope::{
     ScopePlaneSpan, SiftScopeReadMask, SiftScopeRoutePart, SiftScopeRouter,
     sift_scope_router_equal, sift_scope_router_intersect, sift_scope_router_part_granules,
     sift_scope_router_sparse, sift_scope_router_wants, sift_scope_spans_valid,
 };
-use sift_rs::f2_derived_compact_ffi::{
-    INVALID_BLOCK_NUMBER, SIFT_BOUND_BYTES, SiftColDeltaAnchor, SiftPartBuf, SiftPartDesc,
-    SiftPartitionEntry,
+use sift_pg_f2_storage::storage::derived::core::{
+    SiftDepsRefIter, SiftPendDelHead, SiftProjParts, SiftProjServeIn, SiftProjVisIn,
+    sift_deps_pool_parse, sift_deps_ref_iter_init, sift_proj_dv_unchanged, sift_proj_link_of,
+    sift_proj_part_meets_pend, sift_proj_serve_part, sift_proj_vis_class,
 };
+use sift_pg_f2_storage::storage::preagg::rollup::{
+    sift_preagg_rollup_elidable, sift_preagg_rollup_fill,
+};
+use sift_pg_f2_storage::storage::preagg::soa::{
+    sift_preagg_cube_dims_subset, sift_preagg_cube_find_dim, sift_soa_decode_u64,
+    sift_soa_encode_u64, sift_soa_put_bitmap,
+};
+use sift_pg_f2_storage::storage::preagg::types::SiftPreaggCubeDesc;
 
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_host_mem_note_rust_delta(_delta_bytes: i64) {}
 
+#[repr(C)]
+struct CompactCall {
+    pointers: [*mut c_void; 5],
+    unsigned: [u64; 3],
+    signed: [i64; 2],
+    number: f64,
+    selector: c_int,
+}
+
 #[unsafe(no_mangle)]
-pub extern "C" fn sift_compact_limit_eff(which: c_int) -> i64 {
-    match which {
-        0 => 4,
-        1 => 6,
-        2 => 24,
-        3 => 3,
-        _ => -1,
-    }
+extern "C" fn sift_f2cv_pg_op(
+    op: c_int,
+    call: &mut CompactCall,
+    _err: *mut SiftErrBuf,
+) -> SiftStatus {
+    assert_eq!(op, 2);
+    call.signed[0] = [4, 6, 24, 3][(call.selector - 3) as usize];
+    SiftStatus::Ok
 }
 
 /// # Safety
@@ -326,32 +334,44 @@ fn derived_proj_overlay_and_lookup_deps_refs_ffi_roundtrip() {
         assert!(!sift_proj_part_meets_pend(&base, &pend_miss));
     }
 
-    // LDEP v2 string pool + pooled ref iteration
-    let mut sec = vec![0u8; 16]; // dir_end = 16
-    let pool_off = sec.len() as u64;
-    sec.extend_from_slice(&2u32.to_le_bytes()); // nstrings = 2
-    sec.extend_from_slice(&0u32.to_le_bytes());
-    sec.extend_from_slice(&3u32.to_le_bytes());
-    sec.extend_from_slice(&7u32.to_le_bytes());
-    sec.extend_from_slice(b"foo");
-    sec.extend_from_slice(b"quux");
-    let pool_len = (sec.len() as u64) - pool_off;
-    sec.extend_from_slice(&pool_off.to_le_bytes());
-    sec.extend_from_slice(&pool_len.to_le_bytes());
-    let data_bytes = (sec.len() as u64) - 16;
-
-    // Pooled ref: delta_fk = +5 (zigzag 10), codes = [1, 0, 2, 0]
-    let ref_bytes = [10u8, 1, 0, 2, 0];
-    // SAFETY: valid buffers.
+    use sift_f2_derived::lookup::{
+        DepsRefRec, GranuleDepsInput, LookupDepsHdr, LookupDepsReader, LookupDepsSlot,
+        LookupDepsWriter, SIFT_LOOKUP_DEPS_VERSION_V2, make_lookup_spec,
+    };
+    let spec = make_lookup_spec(1, 2, 0);
+    let mut writer = LookupDepsWriter::new(SIFT_LOOKUP_DEPS_VERSION_V2, spec, 1, true, false);
+    let reference = DepsRefRec {
+        fk: 5,
+        keys: [Some(b"foo".to_vec()), None],
+        outs: [Some(b"quux".to_vec()), None],
+    };
+    writer
+        .set_granule(
+            0,
+            GranuleDepsInput {
+                fks: vec![5],
+                refs: vec![reference.clone()],
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    let sec = writer.finish().unwrap();
+    let reader = LookupDepsReader::open(&sec, Some(spec)).unwrap();
+    assert_eq!(reader.decode_granule_refs(0, 1).unwrap(), [reference]);
+    let slot = reader.slot(0).unwrap();
+    let dir_end = LookupDepsHdr::WIRE_SIZE + LookupDepsSlot::WIRE_SIZE;
+    let refs = &sec[slot.refs_off as usize..][..slot.refs_len as usize];
+    assert_eq!(refs, [10, 1, 0, 2, 0]);
+    // SAFETY: the reader validated the directory, references and pool in this section.
     unsafe {
-        let mut parsed_off = 0u64;
-        let mut nstrings = 0u32;
+        let mut parsed_off = 0;
+        let mut nstrings = 0;
         let mut offs_ptr = ptr::null();
         let mut bytes_ptr = ptr::null();
         let err = sift_deps_pool_parse(
             sec.as_ptr().cast(),
-            16,
-            data_bytes,
+            dir_end as u64,
+            reader.header().data_bytes,
             true,
             &mut parsed_off,
             &mut nstrings,
@@ -359,36 +379,30 @@ fn derived_proj_overlay_and_lookup_deps_refs_ffi_roundtrip() {
             &mut bytes_ptr,
         );
         assert!(err.is_null());
-        assert_eq!(parsed_off, pool_off);
-        assert_eq!(nstrings, 2);
-        assert!(
-            sift_deps_pooled_refs_validate(
-                ref_bytes.as_ptr().cast(),
-                ref_bytes.len() as u32,
-                nstrings
-            )
-            .is_null()
+        assert_eq!(
+            parsed_off,
+            (slot.refs_off + slot.refs_len).next_multiple_of(4) as u64
         );
-        let mut it = core::mem::zeroed::<SiftDepsRefIter>();
-        let mut rec = core::mem::zeroed::<SiftDepsRefRec>();
-        let mut corrupt = false;
+        assert_eq!(nstrings, 2);
+        let mut it = core::mem::MaybeUninit::<SiftDepsRefIter>::uninit();
         sift_deps_ref_iter_init(
-            &mut it,
-            ref_bytes.as_ptr().cast(),
-            ref_bytes.len() as u32,
+            it.as_mut_ptr(),
+            refs.as_ptr().cast(),
+            slot.refs_len,
             true,
             1,
             nstrings,
             offs_ptr,
             bytes_ptr,
         );
-        assert!(sift_deps_ref_iter_next(&mut it, &mut rec, &mut corrupt));
-        assert!(!corrupt);
-        assert_eq!(rec.fk, 5);
-        assert_eq!(rec.key_len[0], 3);
-        assert_eq!(rec.out_len[0], 4);
-        assert!(!sift_deps_ref_iter_next(&mut it, &mut rec, &mut corrupt));
-        assert!(!corrupt);
+        let it = it.assume_init();
+        assert_eq!(it.ptr, refs.as_ptr());
+        assert_eq!(it.end, refs.as_ptr_range().end);
+        assert_eq!(core::slice::from_raw_parts(it.pool_offs, 3), [0, 3, 7]);
+        assert_eq!(
+            core::slice::from_raw_parts(it.pool_bytes.cast::<u8>(), 7),
+            b"fooquux"
+        );
     }
 }
 
@@ -526,8 +540,8 @@ fn compact_drop_epoch_tiered_merge_and_hybrid_class_ffi() {
         assert_ne!(sift_epoch_part_flag(&cut, 10), 0);
 
         let z = SiftZone {
-            min: 10,
-            max: 10,
+            min_bits: 10,
+            max_bits: 10,
             nnull: 0,
             flags: 0,
         };
@@ -629,7 +643,7 @@ fn compact_drop_epoch_tiered_merge_and_hybrid_class_ffi() {
     ];
     // SAFETY: valid items slice.
     unsafe {
-        sift_rs::f2_derived_compact_ffi::compact::sift_hyb_class_close(hitems.as_mut_ptr(), 2, 2);
+        sift_pg_f2_storage::storage::compact::core::sift_hyb_class_close(hitems.as_mut_ptr(), 2, 2);
     }
     assert!(hitems[0].rewrite && hitems[1].rewrite);
 }
