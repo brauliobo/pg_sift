@@ -84,21 +84,7 @@ const _: () = assert!(size_of::<RowRefC>() == 16);
 
 pub(crate) use crate::r3_f1_bm_ffi::build::pg_choices_par::sift_colb_peak_note;
 
-#[allow(improper_ctypes)]
-unsafe extern "C" {
-    pub(crate) fn sift_r3_ord_add_scoped_rows(
-        dst: *mut SiftColBatchC,
-        refs: *const RowRefC,
-        stride: usize,
-        n: u32,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub(crate) fn sift_r3_ord_colw_add(
-        w: *mut SiftColSegWriterC,
-        b: *const SiftColBatchC,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-}
+pub(crate) use crate::r3_f1_bm_ffi::leaf_b1::{sift_r3_ord_add_scoped_rows, sift_r3_ord_colw_add};
 
 #[inline]
 pub(crate) fn crun_key(def: &SiftColDef, key: i64) -> i64 {

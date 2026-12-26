@@ -413,6 +413,18 @@ pub unsafe extern "C" fn sift_col_stmt_cid() -> u32 {
     cid
 }
 
+pub(crate) unsafe fn sift_rs_col_ends_rows(
+    heapoid: u32,
+    out: *mut bool,
+    eb: *mut sift_abi::SiftErrBuf,
+) -> sift_abi::SiftStatus {
+    crate::ffi_guard!(eb, {
+        // SAFETY: caller provides a valid out pointer.
+        unsafe { *out = ends_rows_impl(heapoid)? };
+        Ok(())
+    })
+}
+
 /// Public C entrypoint `sift_col_ends_rows`.
 ///
 /// # Safety
@@ -422,12 +434,9 @@ pub unsafe extern "C" fn sift_col_ends_rows(heapoid: u32) -> bool {
     let mut yes = false;
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
-            crate::ffi_guard!(eb, {
-                yes = ends_rows_impl(heapoid)?;
-                Ok(())
-            })
-        });
-    }
+            sift_rs_col_ends_rows(heapoid, &mut yes, eb)
+        })
+    };
     yes
 }
 

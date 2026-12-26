@@ -65,41 +65,10 @@ pub struct RowsPairC {
     pub cells: u64,
 }
 
-unsafe extern "C" {
-    fn sift_r3_kc_heap_nblocks(
-        heap: *mut c_void,
-        out: *mut u32,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_kc_cube_sample(
-        heap: *mut c_void,
-        cands: *mut CubeCandC,
-        n: c_int,
-        nst_out: *mut c_int,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_kc_rows_sample(
-        heap: *mut c_void,
-        cands: *const CubeCandC,
-        m: c_int,
-        nst: c_int,
-        pr_out: *mut RowsPairC,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_kc_arr_sample(
-        heap: *mut c_void,
-        index: *mut c_void,
-        sample: *const c_void,
-        cands_out: *mut ArrCandResC,
-        n_out: *mut c_int,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_kc_arrlen_has_array(
-        index: *mut c_void,
-        has_out: *mut bool,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-}
+use super::pg_ops::{
+    sift_r3_kc_arr_sample, sift_r3_kc_arrlen_has_array, sift_r3_kc_cube_sample,
+    sift_r3_kc_heap_nblocks, sift_r3_kc_rows_sample,
+};
 
 unsafe fn cube_cands(index: *mut c_void, schema: *const SiftColSchema) -> Option<Vec<CubeCandC>> {
     // SAFETY: `schema` is valid and properly aligned per caller contract.

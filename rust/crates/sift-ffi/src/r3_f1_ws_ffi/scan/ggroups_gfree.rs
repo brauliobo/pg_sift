@@ -44,9 +44,7 @@ const SIFT_COL_MAX_COLS: usize = 128;
 const SIFT_COL_PAD: usize = 64;
 const GFREE_HASH: usize = 64;
 
-unsafe extern "C" {
-    fn r3_c_damage_data_try(msg: *const c_char, err: *mut SiftErrBuf) -> SiftStatus;
-}
+use crate::r3_f1_ws_ffi::b3_scan::r3_c_damage_data_try;
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

@@ -68,6 +68,33 @@ pub unsafe extern "C" fn invalidate_mapping(index: *mut c_void) {
     unsafe { pg_rs_call(index, |eb| inval_mapping_rs(index, eb)) };
 }
 
+pub(crate) unsafe fn dir_pin_rs(
+    index: *mut c_void,
+    out: *mut i32,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
+    let mut b = INVALID_BUFFER;
+    let mut _p = ptr::null_mut();
+    let mut cond = false;
+    let st = unsafe {
+        read_buf_op(
+            index,
+            SIFT_DIRECTORY_BLKNO,
+            3,
+            INVALID_BUFFER,
+            0,
+            &mut b,
+            &mut _p,
+            &mut cond,
+            err,
+        )
+    };
+    if st == SiftStatus::Ok {
+        unsafe { *out = b };
+    }
+    st
+}
+
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_dir_pin(index: *mut c_void) -> i32 {
     let mut b = INVALID_BUFFER;

@@ -414,277 +414,32 @@ pub fn wbuf_page_misses(h: &SiftColPageHeadC, k: &SiftCWbufKeysC) -> bool {
 
 #[allow(dead_code)]
 unsafe extern "C" {
-    pub fn r3_b_write_buffer_limit_kb(index: *mut c_void) -> u64;
-    pub fn r3_b_wbuf_key_leaf_pg(index: *mut c_void) -> c_int;
-    pub fn r3_b_rel_locator(index: *const c_void, loc: *mut CRelFileLocator);
-    pub fn r3_b_rel_tablespace(index: *const c_void) -> u32;
-    pub fn r3_b_rel_needs_wal(index: *const c_void) -> bool;
-    pub fn r3_b_rel_uses_local_bufs(index: *const c_void) -> bool;
-    pub fn r3_b_rel_schema_and_hint(
-        index: *mut c_void,
-        schema_out: *mut *const SiftColSchema,
-        hint_out: *mut SiftCWbufHintC,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn r3_b_rel_set_hint(index: *mut c_void, hint: *const SiftCWbufHintC);
-    pub fn r3_b_invalidate_plans_try(heapoid: u32, err: *mut SiftErrBuf) -> SiftStatus;
-    pub fn r3_b_flag_overflow_try(
-        index: *mut c_void,
-        seg_gen: u64,
-        mask: u32,
-        jmask: u32,
-        ovf_known: *mut u32,
-        jnull_known: *mut u32,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn r3_b_flag_ref_try(index: *mut c_void, seg_gen: u64, err: *mut SiftErrBuf) -> SiftStatus;
-    pub fn r3_b_lane_refresh_try(
-        index: *mut c_void,
-        schema_hash: u32,
-        hs: usize,
-        format: u16,
-        h: *mut SiftCWbufHintC,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn r3_b_lane_lock_tail_try(
-        index: *mut c_void,
-        seg_gen: u64,
-        tails: *const u32,
-        lane_out: *mut c_int,
-        buf_out: *mut c_int,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn r3_b_write_row_try(
-        index: *mut c_void,
-        h: *const SiftCWbufHintC,
-        lane: c_int,
-        cur_buf: c_int,
-        tid: *const CItemPointerData,
-        flags: u16,
-        payload: *const u8,
-        len: usize,
-        key: *const WbufKeyC,
-        limit: u32,
-        tail_out: *mut u32,
-        crossed_out: *mut bool,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn r3_b_pend_page_room(buf: c_int) -> usize;
-    pub fn r3_b_pend_write_batch_try(
-        index: *mut c_void,
-        buf: c_int,
-        hs: usize,
-        tids: *const CItemPointerData,
-        flags: *const u16,
-        payloads: *const *const u8,
-        lens: *const usize,
-        keys: *const WbufKeyC,
-        has_keys: bool,
-        n: c_int,
-        tail_out: *mut u32,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn r3_b_lane_iter_init_try(
-        it: *mut SiftLaneIterC,
-        index: *mut c_void,
-        entry: *const SiftSegEntryC,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn r3_b_lane_iter_next_try(
-        it: *mut SiftLaneIterC,
-        page: *mut u8,
-        hs: usize,
-        has_out: *mut bool,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn r3_b_def_has_kinds(def: *const crate::am_table_ffi::col_api::SiftColDef) -> bool;
-    pub fn r3_b_col_tag_valid(v: *const SiftColValueC) -> bool;
-    pub fn r3_b_ref_fetch_try(
-        r: *mut SiftCWbufReaderC,
-        ord: *const *mut RefRowC,
-        n: c_int,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn r3_b_ref_rebuild_gate_try(err: *mut SiftErrBuf) -> SiftStatus;
     pub fn wbuf_xst_of(xmin: u32) -> u8;
-    pub fn r3_b_tuplesort_begin_try(
-        budget_kb: c_int,
-        out: *mut *mut c_void,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn r3_b_tuplesort_put_try(
-        ts: *mut c_void,
-        rec: *const u8,
-        len: usize,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn r3_b_tuplesort_sort_try(ts: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus;
-    pub fn r3_b_tuplesort_get_try(
-        ts: *mut c_void,
-        ptr_out: *mut *mut u8,
-        len_out: *mut usize,
-        got_out: *mut bool,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn r3_b_tuplesort_rescan_try(ts: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus;
-    pub fn r3_b_tuplesort_end_try(ts: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus;
-    pub fn r3_b_cbatch_create_try(
-        cx: *mut HostMemCtx,
-        schema: *const SiftColSchema,
-        out: *mut *mut SiftColBatchC,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn r3_b_cbatch_reset_try(
-        b: *mut SiftColBatchC,
-        sb: u32,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn r3_b_cbatch_add_try(
-        b: *mut SiftColBatchC,
-        row: *const crate::flip2_f1::batch::SiftColRowC,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn r3_b_cbatch_mark_dead_try(
-        b: *mut SiftColBatchC,
-        keys: *const u64,
-        n: c_int,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn r3_b_cache_create_context_try(
-        name: *const c_char,
-        out: *mut *mut HostMemCtx,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn r3_b_cache_register_lookup();
-    pub fn r3_b_cache_register_sets();
-    pub fn r3_b_cache_commit_try(out: *mut bool, err: *mut SiftErrBuf) -> SiftStatus;
-    pub fn r3_b_allocset_cache_try(
-        parent: *mut HostMemCtx,
-        name: *const c_char,
-        out: *mut *mut HostMemCtx,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn r3_b_gen_context_create_try(
-        name: *const c_char,
-        out: *mut *mut HostMemCtx,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn r3_b_mcxt_set_parent(child: *mut HostMemCtx, parent: *mut HostMemCtx);
-    pub fn r3_b_mcxt_mem_allocated(cx: *mut HostMemCtx) -> i64;
-    pub fn r3_b_lane_bulkdelete_try(
-        index: *mut c_void,
-        entry: *const SiftSegEntryC,
-        hs: usize,
-        recsize0: usize,
-        cb: *const c_void,
-        cbstate: *mut c_void,
-        stats: *mut c_void,
-        out: *mut i64,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn r3_b_lane_extents_try(
-        index: *mut c_void,
-        entry: *const SiftSegEntryC,
-        n: *mut c_int,
-        out: *mut *mut c_void,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn r3_b_lane_npages_try(
-        index: *mut c_void,
-        entry: *const SiftSegEntryC,
-        out: *mut u64,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn r3_b_lane_verify_try(
-        index: *mut c_void,
-        entry: *const SiftSegEntryC,
-        hs: usize,
-        schema: *const SiftColSchema,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn r3_b_historic_snapshot_active() -> bool;
-    pub fn r3_b_relid_by_filenumber_try(
-        spc: u32,
-        relnum: u32,
-        out: *mut u32,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn r3_b_reloid_exists_try(oid: u32, out: *mut bool, err: *mut SiftErrBuf) -> SiftStatus;
-    pub fn r3_b_pend_check_slots_try(
-        index: *mut c_void,
-        rows: *const u8,
-        total: usize,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn r3_b_seal_limit_try(
-        index: *mut c_void,
-        limit_pages: u32,
-        out: *mut u32,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn r3_b_lane_seal_try(
-        index: *mut c_void,
-        force: bool,
-        hs: usize,
-        format: u16,
-        limit: u32,
-        quarter: bool,
-        out: *mut u64,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn r3_b_lane_rotate_try(
-        index: *mut c_void,
-        hs: usize,
-        format: u16,
-        out: *mut u64,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn r3_b_lane_flag_sealed_try(
-        index: *mut c_void,
-        entry: *const SiftSegEntryC,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn r3_b_page_lsn(page: *const u8) -> u64;
-    pub fn r3_b_read_wbuf_page_try(
-        index: *mut c_void,
-        blk: u32,
-        seg_gen: u64,
-        page_copy: *mut u8,
-        lsn_out: *mut u64,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-
-    // Arena PG shm / spinlock / CV hooks
-    pub fn r3_b_arena_get_try(out: *mut *mut c_void, err: *mut SiftErrBuf) -> SiftStatus;
-    pub fn r3_b_arena_seg_map_try(
-        idx: c_int,
-        out: *mut *mut u8,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn r3_b_arena_seg_unmap(idx: c_int);
-    pub fn r3_b_arena_spin_acquire(a: *mut c_void);
-    pub fn r3_b_arena_spin_release(a: *mut c_void);
-    pub fn r3_b_arena_cv_prepare(a: *mut c_void);
-    pub fn r3_b_arena_cv_sleep_try(a: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus;
-    pub fn r3_b_arena_cv_cancel();
-    pub fn r3_b_arena_cv_broadcast(a: *mut c_void);
-    pub fn r3_b_arena_register_exit();
-    pub fn r3_b_my_proc_number() -> c_int;
-    pub fn r3_b_my_database_id() -> u32;
-    pub fn r3_b_now_ts() -> i64;
-    pub fn r3_b_stmt_start_ts() -> i64;
-    pub fn r3_b_ts_diff_exceeds(start: i64, stop: i64, ms: i64) -> bool;
-    pub fn r3_b_shm_log_grow_refused();
-    pub fn r3_b_arena_slot_alive_try(
-        indexoid: u32,
-        relnum: u32,
-        seg_gen: u64,
-        out: *mut bool,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn r3_b_db_exists_try(db: u32, out: *mut bool, err: *mut SiftErrBuf) -> SiftStatus;
-    pub fn r3_b_arena_gc_seal_try(indexoid: u32, err: *mut SiftErrBuf) -> SiftStatus;
 }
+
+pub(crate) use crate::r3_f1_ws_ffi::b3_wbuf::{
+    r3_b_allocset_cache_try, r3_b_arena_cv_broadcast, r3_b_arena_cv_cancel, r3_b_arena_cv_prepare,
+    r3_b_arena_cv_sleep_try, r3_b_arena_gc_seal_try, r3_b_arena_get_try, r3_b_arena_register_exit,
+    r3_b_arena_seg_map_try, r3_b_arena_seg_unmap, r3_b_arena_slot_alive_try,
+    r3_b_arena_spin_acquire, r3_b_arena_spin_release, r3_b_cache_commit_try,
+    r3_b_cache_create_context_try, r3_b_cache_register_lookup, r3_b_cache_register_sets,
+    r3_b_cbatch_add_try, r3_b_cbatch_create_try, r3_b_cbatch_mark_dead_try, r3_b_cbatch_reset_try,
+    r3_b_col_tag_valid, r3_b_db_exists_try, r3_b_def_has_kinds, r3_b_flag_overflow_try,
+    r3_b_flag_ref_try, r3_b_gen_context_create_try, r3_b_historic_snapshot_active,
+    r3_b_invalidate_plans_try, r3_b_lane_bulkdelete_try, r3_b_lane_extents_try,
+    r3_b_lane_flag_sealed_try, r3_b_lane_iter_init_try, r3_b_lane_iter_next_try,
+    r3_b_lane_lock_tail_try, r3_b_lane_npages_try, r3_b_lane_refresh_try, r3_b_lane_rotate_try,
+    r3_b_lane_seal_try, r3_b_lane_verify_try, r3_b_mcxt_mem_allocated, r3_b_mcxt_set_parent,
+    r3_b_my_database_id, r3_b_my_proc_number, r3_b_now_ts, r3_b_page_lsn,
+    r3_b_pend_check_slots_try, r3_b_pend_page_room, r3_b_pend_write_batch_try,
+    r3_b_read_wbuf_page_try, r3_b_ref_fetch_try, r3_b_ref_rebuild_gate_try, r3_b_rel_locator,
+    r3_b_rel_needs_wal, r3_b_rel_schema_and_hint, r3_b_rel_set_hint, r3_b_rel_tablespace,
+    r3_b_rel_uses_local_bufs, r3_b_relid_by_filenumber_try, r3_b_reloid_exists_try,
+    r3_b_seal_limit_try, r3_b_shm_log_grow_refused, r3_b_stmt_start_ts, r3_b_ts_diff_exceeds,
+    r3_b_tuplesort_begin_try, r3_b_tuplesort_end_try, r3_b_tuplesort_get_try,
+    r3_b_tuplesort_put_try, r3_b_tuplesort_rescan_try, r3_b_tuplesort_sort_try,
+    r3_b_wbuf_key_leaf_pg, r3_b_write_buffer_limit_kb, r3_b_write_row_try,
+};
 
 /// Direct Rust calls replacing former `src/col/f1/wbuf/pg.c` pure C bounces.
 ///

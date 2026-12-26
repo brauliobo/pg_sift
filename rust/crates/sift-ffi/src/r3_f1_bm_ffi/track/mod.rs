@@ -1,5 +1,9 @@
 //! Format 1 change tracking (`src/col/f1/track/{dv,rows,track,drop}.c` cutover).
 
+pub mod b2_drop;
+pub mod b2_drop_worker;
+pub mod b2_dv_rows;
+pub mod b2_trk;
 pub mod drop;
 pub mod dv;
 pub mod rows;
@@ -137,170 +141,28 @@ pub const fn tid_to_key(blk: u32, off: u16) -> u64 {
 }
 
 unsafe extern "C" {
-    // Shared PG helpers in `src/col/f1/track/r3_pg_hooks.c`.
-    pub fn sift_r3_trk_current_xid(out: *mut u32, eb: *mut SiftErrBuf) -> SiftStatus;
-    pub fn sift_r3_trk_stmt_cid(out: *mut u32, eb: *mut SiftErrBuf) -> SiftStatus;
-    pub fn sift_r3_trk_xid_is_current(xid: u32) -> bool;
-    pub fn sift_r3_trk_xid_state(xid: u32, out: *mut c_int, eb: *mut SiftErrBuf) -> SiftStatus;
-    pub fn sift_r3_trk_recovery_in_progress() -> bool;
-    pub fn sift_r3_trk_is_heap_am(rel: *mut c_void) -> bool;
-    pub fn sift_r3_trk_rel_is_temp(rel: *mut c_void) -> bool;
-    pub fn sift_r3_trk_rel_nblocks(
-        rel: *mut c_void,
-        out: *mut u32,
-        eb: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_r3_trk_index_is_valid(index: *mut c_void) -> bool;
-    pub fn sift_r3_trk_index_ready(index: *mut c_void) -> bool;
-    pub fn sift_r3_trk_index_get_relation(
-        indexoid: u32,
-        out: *mut u32,
-        eb: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_r3_trk_now_us() -> i64;
-    pub fn sift_r3_trk_naptime_ms() -> i32;
-    pub fn sift_r3_trk_async_maint_ok(index: *mut c_void) -> bool;
     pub fn sift_col_row_key_on(index: *mut c_void) -> bool;
     pub fn sift_col_track_ctid(index: *mut c_void) -> bool;
     pub fn sift_col_track_on(index: *mut c_void) -> bool;
-    pub fn sift_r3_trk_track_deaf(
-        heap: *mut c_void,
-        out_why: *mut *const c_char,
-        eb: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_r3_trk_check_rowkey_valid(
-        heap: *mut c_void,
-        index: *mut c_void,
-        out_ok: *mut bool,
-        eb: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_r3_trk_log_get(
-        index: *mut c_void,
-        header_only: bool,
-        out_log: *mut *mut c_void,
-        out_chan: *mut SiftTombChanC,
-        eb: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_r3_trk_log_create(index: *mut c_void, eb: *mut SiftErrBuf) -> SiftStatus;
-    pub fn sift_r3_trk_log_set_chan(
-        index: *mut c_void,
-        log: *mut c_void,
-        chan: *const SiftTombChanC,
-        eb: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_r3_trk_log_read_chan(log: *const c_void, out_chan: *mut SiftTombChanC);
-    pub fn sift_r3_trk_hear_channel(
-        heap: *mut c_void,
-        index: *mut c_void,
-        out_h: *mut HearC,
-        eb: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_r3_trk_baseline(
-        index: *mut c_void,
-        heap: *mut c_void,
-        log: *mut c_void,
-        eb: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_r3_trk_repack_witness(
-        heap: *mut c_void,
-        index: *mut c_void,
-        witness: *mut u32,
-        eb: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_r3_trk_can_reuse_origin(
-        heap: *mut c_void,
-        index: *mut c_void,
-        out_ok: *mut bool,
-        eb: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_r3_trk_install_triggers(
-        heap: *mut c_void,
-        index: *mut c_void,
-        concurrent: bool,
-        out_made: *mut bool,
-        eb: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_r3_trk_notice_concurrent_incomplete(
-        index: *mut c_void,
-        eb: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_r3_trk_notice_ctid_queue(index: *mut c_void, eb: *mut SiftErrBuf) -> SiftStatus;
-    pub fn sift_r3_trk_request_rearm(index: *mut c_void, eb: *mut SiftErrBuf) -> SiftStatus;
-    pub fn sift_r3_trk_rearm_if_missing(
-        index: *mut c_void,
-        heap: *mut c_void,
-        out_needed: *mut bool,
-        eb: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_r3_trk_rearmable(
-        index: *mut c_void,
-        heap: *mut c_void,
-        out_ok: *mut bool,
-        eb: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_r3_trk_rearm_apply(
-        index: *mut c_void,
-        heap: *mut c_void,
-        out_ok: *mut bool,
-        eb: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_r3_trk_rechain_rel(relid: u32, eb: *mut SiftErrBuf) -> SiftStatus;
-    pub fn sift_r3_trk_reconcile_remove(index: *mut c_void, eb: *mut SiftErrBuf) -> SiftStatus;
-    pub fn sift_r3_trk_open_heap_briefly(
-        index: *mut c_void,
-        lockmode: c_int,
-        what: *const c_char,
-        out_heap: *mut *mut c_void,
-        eb: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_r3_trk_table_close(
-        rel: *mut c_void,
-        lockmode: c_int,
-        eb: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_r3_trk_index_open(
-        oid: u32,
-        lockmode: c_int,
-        out_idx: *mut *mut c_void,
-        eb: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_r3_trk_index_close(
-        rel: *mut c_void,
-        lockmode: c_int,
-        eb: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_r3_trk_hear_has_any(
-        index: *mut c_void,
-        out_has: *mut bool,
-        eb: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_r3_trk_catmemo_begin(ring: *mut c_void) -> u64;
-    pub fn sift_r3_trk_catmemo_valid(ring: *mut c_void, memo_gen: u64) -> bool;
-    pub fn sift_r3_trk_catmemo_slot(ring: *mut c_void, n: c_int) -> c_int;
-    pub fn sift_r3_trk_snap_check(
-        indexoid: u32,
-        heapoid: u32,
-        snap: *mut c_void,
-        base_xid: u32,
-        own: bool,
-        out_ok: *mut bool,
-        eb: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_r3_trk_test_hold_gate(gate_kind: c_int, eb: *mut SiftErrBuf) -> SiftStatus;
-    pub fn sift_r3_trk_check_err(
-        heap: *mut c_void,
-        is_ctid: bool,
-        why: *const c_char,
-        eb: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_r3_trk_read_stamps(
-        index: *mut c_void,
-        out_segs: *mut *mut TrackSegInfoC,
-        out_n: *mut c_int,
-        eb: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_r3_trk_free_stamps(segs: *mut TrackSegInfoC);
 }
+
+pub(crate) use b2_trk::{
+    sift_r3_trk_async_maint_ok, sift_r3_trk_baseline, sift_r3_trk_can_reuse_origin,
+    sift_r3_trk_catmemo_begin, sift_r3_trk_catmemo_slot, sift_r3_trk_catmemo_valid,
+    sift_r3_trk_check_err, sift_r3_trk_check_rowkey_valid, sift_r3_trk_current_xid,
+    sift_r3_trk_hear_channel, sift_r3_trk_hear_has_any, sift_r3_trk_index_close,
+    sift_r3_trk_index_get_relation, sift_r3_trk_index_is_valid, sift_r3_trk_index_open,
+    sift_r3_trk_index_ready, sift_r3_trk_install_triggers, sift_r3_trk_is_heap_am,
+    sift_r3_trk_log_create, sift_r3_trk_log_get, sift_r3_trk_log_read_chan,
+    sift_r3_trk_log_set_chan, sift_r3_trk_naptime_ms, sift_r3_trk_notice_concurrent_incomplete,
+    sift_r3_trk_notice_ctid_queue, sift_r3_trk_now_us, sift_r3_trk_open_heap_briefly,
+    sift_r3_trk_rearm_apply, sift_r3_trk_rearm_if_missing, sift_r3_trk_rearmable,
+    sift_r3_trk_rechain_rel, sift_r3_trk_reconcile_remove, sift_r3_trk_recovery_in_progress,
+    sift_r3_trk_rel_is_temp, sift_r3_trk_rel_nblocks, sift_r3_trk_repack_witness,
+    sift_r3_trk_request_rearm, sift_r3_trk_snap_check, sift_r3_trk_stmt_cid,
+    sift_r3_trk_table_close, sift_r3_trk_test_hold_gate, sift_r3_trk_track_deaf,
+    sift_r3_trk_xid_is_current, sift_r3_trk_xid_state,
+};
 
 pub use crate::r3_col_ffi::pg_prim::{
     sift_cpg_rel_indrelid as sift_r3_trk_index_heapoid, sift_cpg_rel_oid as sift_r3_trk_relid,

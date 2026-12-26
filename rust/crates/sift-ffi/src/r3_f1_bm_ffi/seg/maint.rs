@@ -40,48 +40,10 @@ pub struct SiftColVerSumC {
     pub cmin_hi: u32,
 }
 
-unsafe extern "C" {
-    pub(super) fn sift_r3_cunit_row_keys(
-        v: *const SiftCUnitViewC,
-        sb: u32,
-        ords: *const u32,
-        n: u32,
-        out: *mut u64,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub(super) fn sift_r3_call_freeze_cb(
-        fn_ptr: *const c_void,
-        arg: *mut c_void,
-        xmin: u32,
-        cmin: u32,
-        out: *mut bool,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub(super) fn sift_r3_call_dead_cb(
-        fn_ptr: *const c_void,
-        arg: *mut c_void,
-        key: u64,
-        out: *mut bool,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub(super) fn sift_r3_call_found_cb(
-        fn_ptr: *const c_void,
-        u: u32,
-        rows: *const u32,
-        at: *const u64,
-        nl: u32,
-        arg: *mut c_void,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub(super) fn sift_r3_mark_dirty_clear(
-        seg: *mut SiftColSegmentC,
-        sbidx: u32,
-        gone: *const u64,
-        nd: c_int,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub(super) fn sift_r3_bulkdelete_stats_add(stats: *mut c_void, num_tuples: i64, removed: i64);
-}
+pub(super) use crate::r3_f1_bm_ffi::leaf_b1::{
+    sift_r3_bulkdelete_stats_add, sift_r3_call_dead_cb, sift_r3_call_found_cb,
+    sift_r3_call_freeze_cb, sift_r3_cunit_row_keys, sift_r3_mark_dirty_clear,
+};
 
 #[inline]
 pub(crate) fn seg_has_vers(seg: &SiftColSegmentC) -> bool {

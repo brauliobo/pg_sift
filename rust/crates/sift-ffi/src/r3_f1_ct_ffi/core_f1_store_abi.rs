@@ -421,7 +421,7 @@ pub(crate) unsafe fn f1c_dir_has_page_rs(
     SiftStatus::Ok
 }
 
-pub(super) fn dir_read_segs_rs(
+pub(crate) fn dir_read_segs_rs(
     index: *mut c_void,
     snap_out: &mut *mut CSiftDirSnapshot,
     err: *mut SiftErrBuf,

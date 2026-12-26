@@ -49,10 +49,7 @@ pub const SIFT_COLZ_CONST: u32 = 0x4;
 pub const SIFT_COLZ_OVERFLOW: u32 = 0x8;
 pub const SIFT_COLZ_INLINE: u32 = 0x10;
 
-unsafe extern "C" {
-    fn r3_c_hf_taken_add(delta: i64);
-    fn r3_c_hf_ignore_tombs() -> bool;
-}
+use crate::r3_f1_ws_ffi::b3_scan::{r3_c_hf_ignore_tombs, r3_c_hf_taken_add};
 
 #[inline]
 pub(crate) const fn col_nwords(n: u32) -> usize {

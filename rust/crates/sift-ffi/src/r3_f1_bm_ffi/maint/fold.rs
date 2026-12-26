@@ -15,75 +15,12 @@ use sift_host::SiftError;
 
 use crate::r3_f1_bm_ffi::check_host_st;
 
-unsafe extern "C" {
-    fn sift_r3_marks_next(
-        marks: *mut c_void,
-        out: *mut LogMark,
-        max: u32,
-        out_n: *mut u32,
-        eb: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_marks_end(marks: *mut c_void, eb: *mut SiftErrBuf) -> SiftStatus;
-    fn sift_r3_fold_committed(xid: u32, out: *mut bool, eb: *mut SiftErrBuf) -> SiftStatus;
-    fn sift_r3_fold_begin(
-        index: *mut c_void,
-        out: *mut *mut c_void,
-        horizon: *mut u32,
-        cap: *mut u32,
-        space: *mut u32,
-        eb: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_fold_keys(
-        st: *mut c_void,
-        space: u32,
-        out: *mut *mut u64,
-        eb: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_fold_item_dead(
-        st: *mut c_void,
-        key: u64,
-        out: *mut bool,
-        eb: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_fold_spill(st: *mut c_void, n: u32, eb: *mut SiftErrBuf) -> SiftStatus;
-    fn sift_r3_fold_unspill(st: *mut c_void, n: u32, eb: *mut SiftErrBuf) -> SiftStatus;
-    fn sift_r3_fold_walked(st: *mut c_void, newest: u32, eb: *mut SiftErrBuf) -> SiftStatus;
-    fn sift_r3_fold_clear(st: *mut c_void, n: u32, eb: *mut SiftErrBuf) -> SiftStatus;
-    fn sift_r3_fold_end(
-        st: *mut c_void,
-        dropped: bool,
-        out_removed: *mut u64,
-        eb: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_fold_due_probe(
-        index: *mut c_void,
-        log: *mut *mut c_void,
-        state: *mut c_int,
-        foldable: *mut u64,
-        foldable_dv: *mut u64,
-        rows: *mut u64,
-        paid: *mut u64,
-        eb: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_fold_due_marks(
-        log: *mut c_void,
-        out: *mut *mut c_void,
-        horizon: *mut u32,
-        eb: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_fold_due_set(
-        log: *mut c_void,
-        foldable: u64,
-        foldable_dv: u64,
-        due: bool,
-        eb: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_dv_fold_marks(
-        log: *mut c_void,
-        out: *mut *mut c_void,
-        eb: *mut SiftErrBuf,
-    ) -> SiftStatus;
-}
+use super::b2_fold::{
+    sift_r3_dv_fold_marks, sift_r3_fold_begin, sift_r3_fold_clear, sift_r3_fold_committed,
+    sift_r3_fold_due_marks, sift_r3_fold_due_probe, sift_r3_fold_due_set, sift_r3_fold_end,
+    sift_r3_fold_item_dead, sift_r3_fold_keys, sift_r3_fold_spill, sift_r3_fold_unspill,
+    sift_r3_fold_walked, sift_r3_marks_end, sift_r3_marks_next,
+};
 
 /// Runs a primitive of `pg_maint.c` and hands its error on.
 fn host(call: impl FnOnce(*mut SiftErrBuf) -> SiftStatus) -> Result<(), SiftError> {

@@ -42,60 +42,15 @@ unsafe impl Sync for SyncCell {}
 static ROW_MEMO: SyncCell = SyncCell(UnsafeCell::new(RowMemoState::new()));
 
 unsafe extern "C" {
-    fn sift_r3_rows_register_hooks(eb: *mut SiftErrBuf) -> SiftStatus;
-    fn sift_r3_rows_test_no_track() -> bool;
-    fn sift_r3_rows_test_no_supersede() -> bool;
-    fn sift_r3_rows_trigger_index(
-        tg_oid: u32,
-        out_idx: *mut u32,
-        out_h0: *mut u32,
-        out_h1: *mut u32,
-        out_live: *mut bool,
-        eb: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_rows_orphan_fired(eb: *mut SiftErrBuf) -> SiftStatus;
-    fn sift_r3_rows_index_live(
-        indexoid: u32,
-        out_live: *mut bool,
-        eb: *mut SiftErrBuf,
-    ) -> SiftStatus;
     fn sift_col_ends_rows(heapoid: u32) -> bool;
-    fn sift_r3_rows_quarantine_skips(index: *mut c_void) -> bool;
-    fn sift_r3_rows_finish_row_trigger(
-        index: *mut c_void,
-        tg_rel: *mut c_void,
-        tg_tuple: *mut c_void,
-        hot: bool,
-        trig_is_heap_only: bool,
-        blk: u32,
-        off: u16,
-        eb: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_rows_stmt_superseded(
-        index: *mut c_void,
-        heap: *mut c_void,
-        old_rel: *mut c_void,
-        updatedcols: *mut c_void,
-        fired_by_update: bool,
-        out_superseded: *mut bool,
-        eb: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_rows_track_old_keys(
-        index: *mut c_void,
-        heap: *mut c_void,
-        old_rel: *mut c_void,
-        old_rows: *mut c_void,
-        tombstone: bool,
-        eb: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_rows_table_open(
-        oid: u32,
-        lockmode: c_int,
-        out_rel: *mut *mut c_void,
-        eb: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_rows_trigger_protocol_err(eb: *mut SiftErrBuf) -> SiftStatus;
 }
+
+use super::b2_trk::{
+    sift_r3_rows_finish_row_trigger, sift_r3_rows_index_live, sift_r3_rows_orphan_fired,
+    sift_r3_rows_quarantine_skips, sift_r3_rows_register_hooks, sift_r3_rows_stmt_superseded,
+    sift_r3_rows_table_open, sift_r3_rows_test_no_supersede, sift_r3_rows_test_no_track,
+    sift_r3_rows_track_old_keys, sift_r3_rows_trigger_index, sift_r3_rows_trigger_protocol_err,
+};
 
 fn lookup_trigger_index(tg_oid: u32) -> Result<(u32, [u32; 2], bool), SiftError> {
     let mut idx = INVALID_OID;

@@ -17,6 +17,7 @@ use crate::r3_f1_bm_ffi::seg::seg_core_ffi::sift_rs_col_dir_read;
 const FILL_SCAN_NS_PER_PARENT_ROW: f64 = 130.0;
 const FILL_PROBE_NS_PER_KEY: f64 = 3500.0;
 
+use super::pg_ops::sift_r3_scope_maint_work_mem_kb;
 use crate::r3_f1_bm_ffi::conn::pg_conn_walk::{
     sift_r3_conn_stamp_inserted_since, sift_r3_conn_wbuf_rows,
 };
@@ -25,8 +26,6 @@ unsafe extern "C" {
     #[cfg(feature = "testing")]
     static sift_test_conn_fill: c_int;
     static sift_col_connect_refresh_pct: c_int;
-
-    fn sift_r3_scope_maint_work_mem_kb() -> usize;
 }
 
 /// Pure C-ABI export for `sift_fill_list_limit`.

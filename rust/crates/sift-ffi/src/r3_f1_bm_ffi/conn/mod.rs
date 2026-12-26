@@ -7,6 +7,9 @@ pub mod keys_probe;
 pub mod pg_conn_cpg;
 pub mod pg_conn_ops;
 pub mod pg_conn_walk;
+pub mod pg_fill;
+pub mod pg_ops;
+pub mod pg_probe;
 
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::{offset_of, size_of};

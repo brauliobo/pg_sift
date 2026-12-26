@@ -56,78 +56,17 @@ unsafe extern "C" {
     static mut sift_test_seg_flip_at: u64;
     #[cfg(feature = "testing")]
     static mut sift_test_seg_flip_mask: u8;
-
-    fn sift_r3_sr_get_copy(
-        seg: *mut SiftColSegmentC,
-        off: u64,
-        len: usize,
-        dst: *mut u8,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_sr_init(seg: *mut SiftColSegmentC, err: *mut SiftErrBuf) -> SiftStatus;
-    fn sift_r3_sr_release(seg: *mut SiftColSegmentC, err: *mut SiftErrBuf) -> SiftStatus;
-    pub(crate) fn sift_r3_sr_read_ranges(
-        seg: *mut SiftColSegmentC,
-        r: *const SiftSrRangeC,
-        n: c_int,
-        out: *mut u64,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_format_error(index: *mut c_void, fmt: c_int, err: *mut SiftErrBuf) -> SiftStatus;
-    fn sift_r3_seg_read_header_used(
-        index: *mut c_void,
-        entry: *const SiftSegEntry,
-        used: *mut u32,
-        out: *mut *mut SiftSegHeaderDataC,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_live_init_check(seg: *mut SiftColSegmentC, err: *mut SiftErrBuf) -> SiftStatus;
-    fn sift_r3_release_live_pin(seg: *mut SiftColSegmentC, err: *mut SiftErrBuf) -> SiftStatus;
-    fn sift_r3_set_unit_view_fill(v: *mut SiftCUnitViewC, seg: *mut SiftColSegmentC, u: u32);
-    fn sift_r3_dv_bits(seg: *const SiftColSegmentC, u: u32) -> *const u64;
-    fn sift_r3_live_byte_kept(
-        seg: *mut SiftColSegmentC,
-        byte_off: u32,
-        out: *mut u8,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub(crate) fn sift_r3_live_dirty_scan(
-        seg: *mut SiftColSegmentC,
-        first: u32,
-        n: u32,
-        bits_out: *mut u64,
-        any_out: *mut bool,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_live_bits(
-        seg: *mut SiftColSegmentC,
-        rank_base: u64,
-        nrows: u32,
-        bits: *mut u64,
-        nw: u32,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub(crate) fn sift_r3_live_ndead(
-        seg: *mut SiftColSegmentC,
-        out: *mut u64,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub(crate) fn sift_r3_dir_read(
-        index: *mut c_void,
-        kind: c_int,
-        keys: *const c_void,
-        out: *mut *mut c_void,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub(crate) fn sift_r3_dir_copy(
-        snap: *const c_void,
-        out: *mut *mut c_void,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub(crate) fn sift_r3_dir_segs(snap: *const c_void, nsegs_out: *mut c_int)
-    -> *mut SiftSegEntry;
-    pub(crate) fn sift_r3_dir_set_nsegs(snap: *mut c_void, nsegs: c_int);
 }
+
+pub(crate) use crate::r3_f1_bm_ffi::leaf_b1::{
+    sift_r3_dir_copy, sift_r3_dir_read, sift_r3_dir_segs, sift_r3_dir_set_nsegs,
+    sift_r3_live_dirty_scan, sift_r3_live_ndead, sift_r3_sr_read_ranges,
+};
+use crate::r3_f1_bm_ffi::leaf_b1::{
+    sift_r3_dv_bits, sift_r3_format_error, sift_r3_live_bits, sift_r3_live_byte_kept,
+    sift_r3_live_init_check, sift_r3_release_live_pin, sift_r3_seg_read_header_used,
+    sift_r3_set_unit_view_fill, sift_r3_sr_get_copy, sift_r3_sr_init, sift_r3_sr_release,
+};
 
 #[inline]
 fn seg_is_keyed(e: &SiftSegEntry) -> bool {

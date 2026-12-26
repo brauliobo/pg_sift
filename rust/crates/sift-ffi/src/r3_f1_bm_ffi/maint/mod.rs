@@ -1,5 +1,12 @@
 //! Format 1 maintenance (`src/col/f1/maint/*.c` cutover).
 
+pub mod b2_fold;
+pub mod b2_mnt;
+pub mod b2_mnt_ops;
+pub mod b2_mnt_ops2;
+pub mod b2_mrg;
+pub mod b2_mrg_exports;
+pub mod b2_mrg_ops;
 pub mod dv_net_orch;
 pub mod fold;
 pub mod inspect_orch;

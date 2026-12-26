@@ -405,115 +405,19 @@ pub unsafe fn sift_sw_tell(sw: *const c_void) -> u64 {
 }
 
 unsafe extern "C" {
-    pub fn sift_r3_mcxt_create(
-        parent: *mut HostMemCtx,
-        name: *const core::ffi::c_char,
-        small: bool,
-        out: *mut *mut HostMemCtx,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
     #[link_name = "sift_host_pg_mcxt_reset"]
     pub fn sift_r3_mcxt_reset(cx: *mut HostMemCtx, err: *mut SiftErrBuf) -> SiftStatus;
     #[link_name = "sift_host_pg_mcxt_delete"]
     pub fn sift_r3_mcxt_delete(cx: *mut HostMemCtx, err: *mut SiftErrBuf) -> SiftStatus;
-    pub fn sift_r3_own(
-        cx: *mut HostMemCtx,
-        ptr: *mut c_void,
-        drop_fn: unsafe extern "C" fn(*mut c_void),
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_r3_si_init(
-        cx: *mut HostMemCtx,
-        si: *mut StringInfoDataC,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-
-    pub fn sift_r3_mem_init_sub(
-        t: *mut SiftMemTrackerC,
-        name: *const core::ffi::c_char,
-        cx: *mut HostMemCtx,
-        budget: usize,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_r3_mem_rebase(t: *mut SiftMemTrackerC, err: *mut SiftErrBuf) -> SiftStatus;
-    pub fn sift_r3_mem_pressure(t: *mut SiftMemTrackerC, exact: bool) -> c_int;
-    pub fn sift_r3_mem_assert_within(t: *mut SiftMemTrackerC, err: *mut SiftErrBuf) -> SiftStatus;
-
-    pub fn sift_r3_sw_begin(
-        wt: *mut c_void,
-        seg_gen: u64,
-        out: *mut *mut c_void,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_r3_sw_write(
-        sw: *mut c_void,
-        data: *const c_void,
-        len: usize,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_r3_sw_write_file(
-        sw: *mut c_void,
-        file: *mut sift_abi::HostBufFile,
-        len: u64,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_r3_sw_finish(
-        sw: *mut c_void,
-        n_out: *mut c_int,
-        ext_out: *mut *mut crate::flip7_core_root::extent::SiftExtent,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_r3_live_write(
-        wt: *mut c_void,
-        seg_gen: u64,
-        nsb_span: u32,
-        rows: u64,
-        first_out: *mut u32,
-        npages_out: *mut u32,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_r3_wt_write_seghdr(
-        wt: *mut c_void,
-        hdr: *const SiftSegHeaderDataC,
-        ext: *const crate::flip7_core_root::extent::SiftExtent,
-        n: u32,
-        extra: *const c_void,
-        extralen: u32,
-        blk_out: *mut u32,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-
-    pub fn sift_r3_fill_batch(
-        fill: *mut SiftColFillC,
-        batch: *mut SiftColBatchC,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_r3_fill_stamp(
-        fill: *const SiftColFillC,
-        idx: c_int,
-        out: *mut SiftConnStampC,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_r3_fill_scope_journals(
-        fill: *const SiftColFillC,
-        scope: c_int,
-        out: *mut c_int,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_r3_fill_scope_stamp(
-        fill: *const SiftColFillC,
-        scope: c_int,
-        journal: c_int,
-        out: *mut SiftConnStampC,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_r3_first_unit_cb(
-        fn_ptr: SiftColFirstUnitFn,
-        arg: *mut c_void,
-        batch: *const SiftColBatchC,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
 }
+
+pub(crate) use super::leaf_b1::{
+    sift_r3_fill_batch, sift_r3_fill_scope_journals, sift_r3_fill_scope_stamp, sift_r3_fill_stamp,
+    sift_r3_first_unit_cb, sift_r3_live_write, sift_r3_mcxt_create, sift_r3_mem_assert_within,
+    sift_r3_mem_init_sub, sift_r3_mem_pressure, sift_r3_mem_rebase, sift_r3_own, sift_r3_si_init,
+    sift_r3_sw_begin, sift_r3_sw_finish, sift_r3_sw_write, sift_r3_sw_write_file,
+    sift_r3_wt_write_seghdr,
+};
 
 pub use super::seg::zone_prune::{sift_lst_leaf, sift_lst_nsample, sift_lst_sampled};
 

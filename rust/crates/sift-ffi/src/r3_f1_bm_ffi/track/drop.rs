@@ -41,104 +41,20 @@ unsafe impl Sync for SyncDrop {}
 static DROP_ST: SyncDrop = SyncDrop(UnsafeCell::new(DropState::new()));
 
 unsafe extern "C" {
-    fn sift_r3_drop_delete_trigger(trigger: u32, eb: *mut SiftErrBuf) -> SiftStatus;
-    fn sift_r3_drop_on_dropping(
-        indexoid: u32,
-        heapoid: u32,
-        concurrent: bool,
-        eb: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_drop_ask_orphans(xid: u32, eb: *mut SiftErrBuf) -> SiftStatus;
-    fn sift_r3_drop_track_func(
-        missing_ok: bool,
-        out_oid: *mut u32,
-        eb: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_drop_list_orphans(
-        funcoid: u32,
-        heapoid_filter: u32,
-        out_arr: *mut *mut TrackTriggerC,
-        out_n: *mut c_int,
-        eb: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_drop_clean_heap_orphans(
-        heapoid: u32,
-        funcoid: u32,
-        oids: *const u32,
-        n: c_int,
-        out_clean: *mut bool,
-        eb: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_drop_cond_lock_delete(
-        relid: u32,
-        trig_oid: u32,
-        funcoid: u32,
-        out_locked: *mut bool,
-        eb: *mut SiftErrBuf,
-    ) -> SiftStatus;
     fn sift_catalog_write_ok() -> bool;
-    fn sift_r3_drop_cci(eb: *mut SiftErrBuf) -> SiftStatus;
-    fn sift_r3_drop_top_xid(out_xid: *mut u32, eb: *mut SiftErrBuf) -> SiftStatus;
-    fn sift_r3_drop_top_xid_if_any() -> u32;
-    fn sift_r3_drop_stmt_start_ts() -> i64;
-    fn sift_r3_drop_xact_is_pre_end(event: c_int) -> bool;
-    fn sift_r3_drop_rel_exists(oid: u32, out_exists: *mut bool, eb: *mut SiftErrBuf) -> SiftStatus;
-    fn sift_r3_drop_finish_concurrent(heapoid: u32, eb: *mut SiftErrBuf) -> SiftStatus;
-    fn sift_r3_drop_finish_keystore(out_deleted: *mut bool, eb: *mut SiftErrBuf) -> SiftStatus;
-    fn sift_r3_drop_test_gate_and_mutant(out_skip: *mut bool, eb: *mut SiftErrBuf) -> SiftStatus;
-    fn sift_r3_drop_init_callbacks(
-        out_in_xact: *mut bool,
-        out_stmt_ts: *mut i64,
-        eb: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_drop_worker_enter(
-        xid: u32,
-        out_run: *mut bool,
-        out_funcoid: *mut u32,
-        out_slot: *mut *mut c_void,
-        eb: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_drop_worker_take_work(
-        slot: *mut c_void,
-        first: bool,
-        last_seq: *mut u64,
-        seen_seq: *mut u64,
-        out_xids: *mut u32,
-        max_xids: c_int,
-        out_nxids: *mut c_int,
-        out_new_work: *mut bool,
-    );
-    fn sift_r3_drop_worker_wait_xids(
-        xids: *const u32,
-        nxids: c_int,
-        eb: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_drop_worker_list_orphans_tx(
-        funcoid: u32,
-        out_arr: *mut *mut TrackTriggerC,
-        out_n: *mut c_int,
-        eb: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_drop_worker_drop_one(
-        trig_oid: u32,
-        relid: u32,
-        funcoid: u32,
-        out_done: *mut bool,
-        eb: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_drop_worker_check_done(
-        slot: *mut c_void,
-        seen_seq: u64,
-        all: bool,
-        expired: bool,
-        out_done: *mut bool,
-        out_rerun: *mut bool,
-        eb: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_drop_worker_nap(nap_ms: c_int, eb: *mut SiftErrBuf) -> SiftStatus;
-    fn sift_r3_drop_worker_leave(eb: *mut SiftErrBuf) -> SiftStatus;
-    fn sift_r3_drop_convert_impl(out_n: *mut c_int, eb: *mut SiftErrBuf) -> SiftStatus;
 }
+
+use super::b2_trk::{
+    sift_r3_drop_ask_orphans, sift_r3_drop_cci, sift_r3_drop_clean_heap_orphans,
+    sift_r3_drop_cond_lock_delete, sift_r3_drop_convert_impl, sift_r3_drop_delete_trigger,
+    sift_r3_drop_finish_concurrent, sift_r3_drop_finish_keystore, sift_r3_drop_init_callbacks,
+    sift_r3_drop_list_orphans, sift_r3_drop_on_dropping, sift_r3_drop_rel_exists,
+    sift_r3_drop_stmt_start_ts, sift_r3_drop_test_gate_and_mutant, sift_r3_drop_top_xid,
+    sift_r3_drop_top_xid_if_any, sift_r3_drop_track_func, sift_r3_drop_worker_check_done,
+    sift_r3_drop_worker_drop_one, sift_r3_drop_worker_enter, sift_r3_drop_worker_leave,
+    sift_r3_drop_worker_list_orphans_tx, sift_r3_drop_worker_nap, sift_r3_drop_worker_take_work,
+    sift_r3_drop_worker_wait_xids, sift_r3_drop_xact_is_pre_end,
+};
 
 pub fn clean_orphans_impl(heapoid: u32) -> Result<bool, SiftError> {
     // SAFETY: recovery check.

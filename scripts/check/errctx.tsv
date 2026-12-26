@@ -10,7 +10,7 @@ src/host_pg/bm25_pg_b.c	src/host_pg/bm25_pg_c.c
 src/host_pg/col_misc_gran_pg.c	src/host_pg/f1_leaf_a1.c
 src/host_pg/core_f1_leaf_pg.c	src/host_pg/f1_leaf_a1.c
 src/host_pg/core_rt_pg_ext.c	-
-src/host_pg/f1_pg_scan.c	src/host_pg/f1_leaf_a1.c
+src/host_pg/f1_leaf_b3.c	src/host_pg/f1_leaf_a1.c
 src/host_pg/f2_agg_pg_leaf_a.c	src/host_pg/f2_root_pg.c src/host_pg/f2_root_pg_ext.c
 src/host_pg/f2_del_uniq_pg.c	src/host_pg/f2_root_pg.c src/host_pg/f2_root_pg_ext.c
 src/host_pg/f2_pdl_pg_a.c	src/host_pg/f2_root_pg.c src/host_pg/f2_root_pg_ext.c

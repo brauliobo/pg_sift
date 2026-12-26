@@ -72,109 +72,18 @@ pub struct ScopeFillState {
     pub(super) maps: Vec<ScopeMap>,
 }
 
-unsafe extern "C" {
-    fn sift_r3_scope_cut_info(
-        r: *const c_void,
-        scope: c_int,
-        scope_leaf_out: *mut c_int,
-        time_leaf_out: *mut c_int,
-    );
-    fn sift_r3_scope_fill_init_hook(head: *mut SiftScopeFillHeadC);
-    fn sift_r3_scope_register_drop(
-        mcxt: *mut HostMemCtx,
-        state: *mut c_void,
-        drop_fn: unsafe extern "C" fn(*mut c_void),
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_scope_snap_begin(
-        snap_out: *mut *mut c_void,
-        is_par_out: *mut bool,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_scope_snap_end(snap: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus;
-    #[cfg(feature = "testing")]
-    fn sift_r3_scope_snap_xmin(snap: *mut c_void) -> u32;
-    fn sift_r3_scope_open_all(
-        index: *mut c_void,
-        mcxt: *mut HostMemCtx,
-        snap: *mut c_void,
-        n_out: *mut c_int,
-        nsrc_out: *mut c_int,
-        srcs_out: *mut ScopeSrcC,
-        stamps_out: *mut SiftConnStampC,
-        fk_leaves_out: *mut c_int,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_scope_close_rel(rel: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus;
-    fn sift_r3_scope_carry_info(
-        index: *mut c_void,
-        n_out: *mut c_int,
-        nj_out: *mut c_int,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_scope_parent_rows(
-        rel: *mut c_void,
-        out: *mut f64,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_scope_maint_work_mem_kb() -> usize;
-    pub(super) fn sift_r3_scope_refuse_entries(
-        max_entries: u32,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_scope_scan_pairs(
-        src: *const ScopeSrcC,
-        snap: *mut c_void,
-        cb: unsafe extern "C" fn(*mut c_void, i64, i64),
-        arg: *mut c_void,
-        collect_km: bool,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_scope_probe_begin(
-        cx: *mut HostMemCtx,
-        src: *const ScopeSrcC,
-        by: i16,
-        out_att: i16,
-        snap: *mut c_void,
-        probe_out: *mut *mut c_void,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub(super) fn sift_r3_scope_probe_open_run(
-        probe: *mut c_void,
-        km: *mut c_void,
-        run_out: *mut *mut c_void,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_scope_probe_key(
-        probe: *mut c_void,
-        run: *mut c_void,
-        out_att: i16,
-        km: *mut c_void,
-        val: i64,
-        cb: unsafe extern "C" fn(*mut c_void, i64),
-        arg: *mut c_void,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub(super) fn sift_r3_scope_probe_close_run(
-        run: *mut c_void,
-        km: *mut c_void,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_scope_fill_member_pg(
-        kma: *mut c_void,
-        ty: u32,
-        datum: usize,
-        out: *mut i64,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_scope_keymap_batch_codes(
-        kma: *mut c_void,
-        b: *const SiftColBatchC,
-        fk_leaf: c_int,
-        out: *mut i64,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-}
+#[cfg(feature = "testing")]
+use crate::r3_f1_bm_ffi::conn::pg_ops::sift_r3_scope_snap_xmin;
+use crate::r3_f1_bm_ffi::conn::pg_ops::{
+    sift_r3_scope_carry_info, sift_r3_scope_close_rel, sift_r3_scope_cut_info,
+    sift_r3_scope_fill_init_hook, sift_r3_scope_fill_member_pg, sift_r3_scope_keymap_batch_codes,
+    sift_r3_scope_maint_work_mem_kb, sift_r3_scope_open_all, sift_r3_scope_parent_rows,
+    sift_r3_scope_probe_begin, sift_r3_scope_probe_key, sift_r3_scope_register_drop,
+    sift_r3_scope_scan_pairs, sift_r3_scope_snap_begin, sift_r3_scope_snap_end,
+};
+pub(super) use crate::r3_f1_bm_ffi::conn::pg_ops::{
+    sift_r3_scope_probe_close_run, sift_r3_scope_probe_open_run, sift_r3_scope_refuse_entries,
+};
 
 unsafe extern "C" fn drop_scope_fill_state(ptr: *mut c_void) {
     if !ptr.is_null() {

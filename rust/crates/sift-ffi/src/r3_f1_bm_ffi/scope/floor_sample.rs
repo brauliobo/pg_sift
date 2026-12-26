@@ -30,81 +30,15 @@ const SCOPE_SAMPLE_SEED: u64 = 42;
 unsafe extern "C" {
     #[cfg(feature = "testing")]
     static sift_test_scope_sample_blocks: c_int;
-
-    fn sift_r3_meta_floor_get(meta: *const c_void, scope: c_int, out: *mut SiftConnStampC);
-    fn sift_r3_meta_floor_put(meta: *mut c_void, scope: c_int, stamp: *const SiftConnStampC);
-    fn sift_r3_dir_read_full(
-        index: *mut c_void,
-        dir_out: *mut *mut c_void,
-        meta_out: *mut *const c_void,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_dir_segs_raw(dir: *const c_void, nsegs_out: *mut c_int) -> *const SiftSegEntry;
-    fn sift_r3_scope_dir_update_lower(
-        index: *mut c_void,
-        mine: *const SiftScopeStampsC,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_scope_dir_update_put(
-        index: *mut c_void,
-        fs: *const SiftScopeStampsC,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_scope_carry_info(
-        index: *mut c_void,
-        n_out: *mut c_int,
-        nj_out: *mut c_int,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_scope_precheck_info(
-        heap: *mut c_void,
-        index: *mut c_void,
-        n_out: *mut c_int,
-        nblocks_out: *mut u32,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_scope_precheck_minor_err(index: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus;
-    fn sift_r3_scope_sample_open(
-        heap: *mut c_void,
-        snap_out: *mut *mut c_void,
-        slot_out: *mut *mut c_void,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_scope_sample_close(
-        snap: *mut c_void,
-        slot: *mut c_void,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_scope_sample_run(
-        fill: *mut SiftScopeFillHeadC,
-        scope: c_int,
-        heap: *mut c_void,
-        index: *mut c_void,
-        snap: *mut c_void,
-        slot: *mut c_void,
-        start: u32,
-        nblocks: u32,
-        fk: *mut *mut i64,
-        nulls: *mut *mut u64,
-        cap: *mut u32,
-        nrows_out: *mut u32,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_scope_sample_check_refuse(
-        index: *mut c_void,
-        scope: c_int,
-        ratio: f64,
-        se: f64,
-        sigmas: f64,
-        rows: f64,
-        n: c_int,
-        run_blocks: u32,
-        nblocks: u32,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_pg_prng_seed(state: *mut u64, seed: u64);
-    fn sift_r3_pg_prng_range(state: *mut u64, lo: u64, hi: u64) -> u64;
 }
+
+use crate::r3_f1_bm_ffi::conn::pg_ops::{
+    sift_r3_dir_read_full, sift_r3_dir_segs_raw, sift_r3_meta_floor_get, sift_r3_meta_floor_put,
+    sift_r3_pg_prng_range, sift_r3_pg_prng_seed, sift_r3_scope_carry_info,
+    sift_r3_scope_dir_update_lower, sift_r3_scope_dir_update_put, sift_r3_scope_precheck_info,
+    sift_r3_scope_precheck_minor_err, sift_r3_scope_sample_check_refuse,
+    sift_r3_scope_sample_close, sift_r3_scope_sample_open, sift_r3_scope_sample_run,
+};
 
 fn has_entities(segs: &[SiftSegEntry]) -> bool {
     segs.iter()

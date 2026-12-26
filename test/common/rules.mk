@@ -11,7 +11,7 @@ export PATH := $(if $(findstring /,$(PG_CONFIG)),$(dir $(PG_CONFIG)):)$(PATH)
 include $(SRC)/areas.mk
 
 # The sources that write and read a Format 2 granule, which test/unit (mk/granule.mk) and the f2granule target of test/fuzz link
-GRANULE_WRITE = host_pg/col_granule.c host_pg/col_granule_ext.c host_pg/col_granule_core.c host_pg/f2_storage_leaf_pg.c host_pg/f2_storage_pg.c host_pg/f1_pg_order_write.c host_pg/primitives.c \
+GRANULE_WRITE = host_pg/col_granule.c host_pg/col_granule_ext.c host_pg/col_granule_core.c host_pg/f2_storage_leaf_pg.c host_pg/f2_storage_pg.c host_pg/f1_leaf_b1.c host_pg/primitives.c \
  col/granule/enc.c col/granule/enc_alp.c col/granule/enc_frame.c col/granule/put.c col/granule/enc_str.c col/granule/promo.c col/granule/promo_prefix.c col/granule/tid.c
 GRANULE_READ = host_pg/col_granule.c host_pg/col_granule_ext.c host_pg/col_granule_core.c host_pg/f2_storage_leaf_pg.c host_pg/f2_storage_pg.c col/f2/agg/f2e_pg_hooks.c \
  col/granule/granule.c col/granule/dec.c col/granule/dec_alprd.c col/granule/dec_alp.c col/granule/dec_fsst.c col/granule/dec_a.c col/granule/codes.c col/granule/point_decode.c \

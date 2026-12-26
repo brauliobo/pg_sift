@@ -64,41 +64,11 @@ const MNT_OP_SCOPE_STAMP_CONC: c_int = 32;
 pub(crate) const MNT_OP_WORKER_STEP_TX: c_int = 33;
 pub(crate) const MNT_OP_WORKER_FAIL_SWEEP: c_int = 34;
 
-unsafe extern "C" {
-    fn sift_cpg_mnt_op(op: c_int, c: *mut CpgCall, eb: *mut SiftErrBuf) -> SiftStatus;
-    fn sift_cpg_mnt_seg_bound_cb(
-        seg: *mut SiftColSegmentC,
-        hi: bool,
-        b: *mut SiftBound,
-        ok: *mut bool,
-        eb: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_cpg_mnt_dv_or_bits_cb(rec: *const c_void, mask: *mut u64);
-    fn sift_cpg_mnt_dv_rows_cb(rec: *const c_void, rows: *mut u32);
-    fn sift_cpg_mnt_net_write_cb(
-        idx: *mut c_void,
-        e: *const SiftSegEntry,
-        net: *mut StringInfoDataC,
-        eb: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub(crate) fn sift_cpg_mnt_is_ov_cb(a: u64, b: u64) -> bool;
-    pub(crate) fn sift_cpg_mnt_pagg_rewrite_cb(
-        idx: *mut c_void,
-        in_segs: *const SiftSegEntry,
-        nin: c_int,
-        rw: *mut SiftCPaggSpecC,
-        eb: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub(crate) fn sift_cpg_mnt_repair_gate_cb(g: c_int);
-    pub(crate) fn sift_cpg_mnt_leaves_unit_cb(
-        rec: *const u8,
-        len: u32,
-        sc: *const SiftColSchema,
-        ch: *mut i64,
-        by: *mut i64,
-        ok_out: *mut bool,
-    );
-}
+pub(crate) use super::b2_mnt::{
+    sift_cpg_mnt_dv_or_bits_cb, sift_cpg_mnt_dv_rows_cb, sift_cpg_mnt_is_ov_cb,
+    sift_cpg_mnt_leaves_unit_cb, sift_cpg_mnt_net_write_cb, sift_cpg_mnt_op,
+    sift_cpg_mnt_pagg_rewrite_cb, sift_cpg_mnt_repair_gate_cb, sift_cpg_mnt_seg_bound_cb,
+};
 
 #[inline]
 pub(crate) fn mnt_op(op: c_int, c: &mut CpgCall) -> Result<(), SiftError> {

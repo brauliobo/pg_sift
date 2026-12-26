@@ -76,20 +76,10 @@ pub(crate) const MRG_OP_SCOPE_REFILL_DUE: c_int = 18;
 const MRG_OP_SCOPE_FAM: c_int = 20;
 const MRG_OP_ALLOC_MCXT: c_int = 22;
 
-unsafe extern "C" {
-    fn sift_cpg_mrg_op(op: c_int, c: *mut CpgCall, eb: *mut SiftErrBuf) -> SiftStatus;
-    fn sift_cpg_mrg_wbuf_decoded_cb(idx: *mut c_void, meta: *const c_void, gen_id: u64) -> u64;
-    fn sift_cpg_mrg_spans_cb(seg: *mut SiftColSegmentC, out: *mut SbSpansC);
-    fn sift_cpg_mrg_same_tier_cb(pol: *const c_void, e: *const SiftSegEntry, k: c_int) -> bool;
-    fn sift_cpg_mrg_mostly_dead_cb(idx: *mut c_void, e: *const SiftSegEntry) -> bool;
-    fn sift_cpg_mrg_sw_bound_cb(
-        seg: *mut SiftColSegmentC,
-        hi: bool,
-        b: *mut SiftBound,
-        ok: *mut bool,
-        eb: *mut SiftErrBuf,
-    ) -> SiftStatus;
-}
+use super::b2_mrg::{
+    sift_cpg_mrg_mostly_dead_cb, sift_cpg_mrg_op, sift_cpg_mrg_same_tier_cb, sift_cpg_mrg_spans_cb,
+    sift_cpg_mrg_sw_bound_cb, sift_cpg_mrg_wbuf_decoded_cb,
+};
 
 #[inline]
 pub(crate) fn mrg_op(op: c_int, c: &mut CpgCall) -> Result<(), SiftError> {

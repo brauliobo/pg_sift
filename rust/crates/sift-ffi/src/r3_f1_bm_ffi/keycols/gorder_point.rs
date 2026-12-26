@@ -81,40 +81,10 @@ pub(super) struct GordCand {
     nullfrac: f64,
 }
 
-unsafe extern "C" {
-    pub(super) fn sift_r3_kc_group_btree(
-        heap: *mut c_void,
-        index: *mut c_void,
-        hatt: i16,
-        oid_out: *mut u32,
-        name_out: *mut *const c_char,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub(super) fn sift_r3_kc_text_loc_cmp(
-        index: *mut c_void,
-        attno: i16,
-        is_loc_out: *mut bool,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub(super) fn sift_r3_kc_point_base_bytes(
-        heap: *mut c_void,
-        index: *mut c_void,
-        out: *mut f64,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub(super) fn sift_r3_kc_int_range_bits(
-        heap: *mut c_void,
-        hatt: i16,
-        attlen_out: *mut i16,
-        bits_out: *mut f64,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub(super) fn sift_r3_kc_heap_tuples_est(
-        heap: *mut c_void,
-        out: *mut f64,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-}
+pub(super) use super::pg_ops::{
+    sift_r3_kc_group_btree, sift_r3_kc_heap_tuples_est, sift_r3_kc_int_range_bits,
+    sift_r3_kc_point_base_bytes, sift_r3_kc_text_loc_cmp,
+};
 
 pub(super) fn gord_table_row_bytes(rows: f64, ndist: f64, nullfrac: f64) -> f64 {
     let seg = rows.clamp(1.0, SIFT_CPOINT_BUILD_ROWS);

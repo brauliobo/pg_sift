@@ -31,9 +31,7 @@ use crate::r3_f1_ws_ffi::scan::source::{
 };
 use crate::r3_f1_ws_ffi::scan::{bit_clear, bit_test, check_status, palloc_try, repalloc_try};
 
-unsafe extern "C" {
-    fn r3_c_invariant_fail_try(msg: *const c_char, err: *mut SiftErrBuf) -> SiftStatus;
-}
+use crate::r3_f1_ws_ffi::b3_scan::r3_c_invariant_fail_try;
 
 unsafe fn col_scan_end_impl(
     so: *mut ColScanOpaqueC,

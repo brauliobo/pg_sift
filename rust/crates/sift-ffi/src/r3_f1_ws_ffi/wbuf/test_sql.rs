@@ -871,7 +871,7 @@ pub unsafe extern "C" fn sift_rs_test_wbuf_inspect(
     })
 }
 
-unsafe extern "C" fn dead_every_cb(tid: *const CItemPointerData, state: *mut c_void) -> bool {
+unsafe extern "C" fn dead_every_cb(tid: *mut CItemPointerData, state: *mut c_void) -> bool {
     // SAFETY: `tid` and `state` (`*const i32`) are valid.
     let modulus = unsafe { *state.cast::<i32>() } as u64;
     id_of(unsafe { &*tid }) % modulus == 0
@@ -894,7 +894,6 @@ pub unsafe extern "C" fn sift_rs_test_wbuf_delete(
     ffi_guard!(err, {
         let mut m = modulus;
         let mut removed: i64 = 0;
-        let cb_ptr = dead_every_cb as *const () as *const c_void;
         for i in 0..(nsegs.max(0) as usize) {
             let e = unsafe { &*segs.add(i) };
             if !is_wbuf(e) {
@@ -905,7 +904,7 @@ pub unsafe extern "C" fn sift_rs_test_wbuf_delete(
                 sift_rs_cwbuf_bulkdelete(
                     index,
                     e,
-                    cb_ptr,
+                    dead_every_cb,
                     (&mut m as *mut i32).cast(),
                     stats,
                     &mut r,

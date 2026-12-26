@@ -398,6 +398,33 @@ pub unsafe extern "C" fn sift_col_primary_key(heap: *mut c_void, pk: *mut i16) -
     oid
 }
 
+pub(crate) unsafe fn sift_rs_col_repack_origin(
+    rel: *mut c_void,
+    out: *mut u32,
+    eb: *mut sift_abi::SiftErrBuf,
+) -> sift_abi::SiftStatus {
+    crate::ffi_guard!(eb, {
+        let meta = unsafe { rel_meta_info(rel)? };
+        let prefix: &[u8] = if meta.relkind as u8 == b'i' {
+            b"index_"
+        } else {
+            b"table_"
+        };
+        let nspname = unsafe { cstr_bytes(meta.nspname) };
+        let name = unsafe { cstr_bytes(meta.name) };
+        let oid = if nspname == b"repack" {
+            name.strip_prefix(prefix)
+                .and_then(parse_u32_decimal)
+                .unwrap_or(INVALID_OID)
+        } else {
+            INVALID_OID
+        };
+        // SAFETY: caller provides valid out pointer.
+        unsafe { *out = oid };
+        Ok(())
+    })
+}
+
 /// Public C entrypoint `sift_col_repack_origin`.
 ///
 /// # Safety
@@ -407,24 +434,7 @@ pub unsafe extern "C" fn sift_col_repack_origin(rel: *mut c_void) -> u32 {
     let mut oid = INVALID_OID;
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
-            crate::ffi_guard!(eb, {
-                let meta = rel_meta_info(rel)?;
-                let prefix: &[u8] = if meta.relkind as u8 == b'i' {
-                    b"index_"
-                } else {
-                    b"table_"
-                };
-                let nspname = cstr_bytes(meta.nspname);
-                let name = cstr_bytes(meta.name);
-                oid = if nspname == b"repack" {
-                    name.strip_prefix(prefix)
-                        .and_then(parse_u32_decimal)
-                        .unwrap_or(INVALID_OID)
-                } else {
-                    INVALID_OID
-                };
-                Ok(())
-            })
+            sift_rs_col_repack_origin(rel, &mut oid, eb)
         });
     }
     oid

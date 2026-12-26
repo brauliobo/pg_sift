@@ -19,9 +19,7 @@ use crate::r3_f1_bm_ffi::root::rollup_orch::{
     ChoiceFn, IsDoneFn, LeafLabelFn, sift_rs_col_caps_run, sift_rs_col_rollup_stale_segs,
 };
 
-unsafe extern "C" {
-    fn sift_cpg_rollup_op(op: i32, c: *mut CpgCall, eb: *mut SiftErrBuf) -> SiftStatus;
-}
+use crate::r3_f1_ws_ffi::leaf_b3::sift_cpg_rollup_op;
 
 fn ru_op(op: i32, c: &mut CpgCall) -> Result<(), SiftError> {
     cpg_call(sift_cpg_rollup_op, op, c)

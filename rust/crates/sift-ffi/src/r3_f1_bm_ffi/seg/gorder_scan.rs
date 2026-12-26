@@ -28,14 +28,7 @@ use crate::r3_f1_bm_ffi::seg::{
     SIFT_COL_PAD, SiftCGOrdBufC, SiftColSegmentC, cgord_chunk_rows, seg_corrupt,
 };
 
-unsafe extern "C" {
-    fn sift_r3_call_tid_cb(
-        fn_ptr: *const c_void,
-        arg: *mut c_void,
-        tid: u64,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-}
+use crate::r3_f1_bm_ffi::leaf_b1::sift_r3_call_tid_cb;
 
 #[inline]
 unsafe fn seg_gord_dir_first(g: &GOrdLeafC, c: u32) -> i64 {

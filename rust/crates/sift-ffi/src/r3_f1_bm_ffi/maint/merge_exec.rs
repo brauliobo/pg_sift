@@ -128,24 +128,9 @@ impl Default for MergeRelInfoC {
     }
 }
 
-unsafe extern "C" {
-    pub(crate) fn sift_cpg_mrg_exec_op(
-        op: c_int,
-        c: *mut CpgCall,
-        eb: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub(crate) fn sift_cpg_mrg_rel_info(
-        idx: *mut c_void,
-        cx: *mut HostMemCtx,
-        out: *mut MergeRelInfoC,
-        eb: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_cpg_mrg_same_leaves_cb(
-        a: *const SiftColSchema,
-        b: *const SiftColSchema,
-        idx: *mut c_void,
-    ) -> bool;
-}
+pub(crate) use super::b2_mrg::{
+    sift_cpg_mrg_exec_op, sift_cpg_mrg_rel_info, sift_cpg_mrg_same_leaves_cb,
+};
 
 fn seg_xstamp_of(e: &SiftSegEntry) -> SiftXStampC {
     if (e.flags & SIFT_SEG_XSTAMP) != 0 {

@@ -46,19 +46,9 @@ const SIFT_COL_DICT_MAX_ENTRY: usize = 255;
 
 static EMPTY_CSTR: [u8; 1] = [0];
 
-unsafe extern "C" {
-    fn r3_c_damage_corrupt_try(msg: *const c_char, err: *mut SiftErrBuf) -> SiftStatus;
-    fn r3_c_invariant_fail_try(msg: *const c_char, err: *mut SiftErrBuf) -> SiftStatus;
-    fn r3_c_sb_append_try(
-        cx: *mut HostMemCtx,
-        buf: *mut *mut c_char,
-        len: *mut usize,
-        cap: *mut usize,
-        s: *const c_char,
-        slen: u32,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-}
+use crate::r3_f1_ws_ffi::b3_scan::{
+    r3_c_damage_corrupt_try, r3_c_invariant_fail_try, r3_c_sb_append_try,
+};
 
 #[inline]
 unsafe fn src_cnt(src: *mut c_void) -> *mut SiftColCountersFullC {

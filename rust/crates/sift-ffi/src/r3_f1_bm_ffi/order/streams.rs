@@ -58,15 +58,9 @@ unsafe extern "C" {
     static mut sift_test_cut_probes: i64;
     #[cfg(feature = "testing")]
     static mut sift_test_col_loose_inputs: bool;
-
-    fn sift_r3_rel_locator(seg: *const SiftColSegmentC, db_out: *mut u32, rel_out: *mut u32);
-    fn sift_r3_ord_index_cut(
-        index: *mut c_void,
-        cut_out: *mut c_int,
-        ncut_out: *mut c_int,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
 }
+
+use crate::r3_f1_bm_ffi::leaf_b1::{sift_r3_ord_index_cut, sift_r3_rel_locator};
 
 #[inline]
 fn seg_keyed(e: &SiftSegEntry) -> bool {

@@ -107,7 +107,7 @@ pub(super) fn payload_bytes(pages: u32) -> u64 {
 }
 
 #[inline]
-pub(super) fn live_start(nsb: u32) -> u64 {
+pub(crate) fn live_start(nsb: u32) -> u64 {
     align8_u64(8 + u64::from(nsb).div_ceil(8))
 }
 
@@ -256,7 +256,7 @@ fn live_ensure_buf(
     Ok(blk)
 }
 
-pub(super) fn live_byte_rs(
+pub(crate) fn live_byte_rs(
     l: &CSiftLiveBridge,
     b: u64,
     buf: &mut i32,
@@ -270,7 +270,7 @@ pub(super) fn live_byte_rs(
     live_read_byte_at(l, b, blk, *buf, out, err)
 }
 
-pub(super) fn live_byte_kept_rs(
+pub(crate) fn live_byte_kept_rs(
     l: &CSiftLiveBridge,
     b: u64,
     pin: &mut i32,
@@ -459,7 +459,7 @@ impl LiveEdit {
     }
 }
 
-pub(super) fn live_clear_rs(
+pub(crate) fn live_clear_rs(
     l: &CSiftLiveBridge,
     dirty: u64,
     mask: u8,

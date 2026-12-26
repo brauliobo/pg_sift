@@ -42,9 +42,7 @@ const KEY_READS: usize = 4;
 const WRITTEN_SLOTS: usize = 4;
 
 #[cfg(feature = "host-pg")]
-unsafe extern "C" {
-    fn r3_b_written_ring_slot() -> u32;
-}
+use crate::r3_f1_ws_ffi::b3_wbuf::r3_b_written_ring_slot;
 
 #[derive(Copy, Clone)]
 struct Held {

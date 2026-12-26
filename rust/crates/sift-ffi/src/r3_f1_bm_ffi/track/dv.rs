@@ -42,79 +42,12 @@ pub struct DvCutInitC {
     pub cut_def_ptr: *const c_void,
 }
 
-unsafe extern "C" {
-    fn sift_r3_dv_init(
-        index: *mut c_void,
-        old_rel: *mut c_void,
-        out: *mut DvCutInitC,
-        eb: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_dv_slot_cut_val(
-        slot: *mut c_void,
-        upto: i16,
-        cut_att: i16,
-        cut_def: *const c_void,
-        cut_name: bool,
-        out_isnull: *mut bool,
-        out_val: *mut i64,
-        eb: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_dv_dir_read(
-        index: *mut c_void,
-        cut_leaf: c_int,
-        has_val: bool,
-        has_null: bool,
-        lo: i64,
-        hi: i64,
-        out_snap: *mut *mut c_void,
-        out_partial: *mut bool,
-        out_segs: *mut *mut TrackSegInfoC,
-        out_nsegs: *mut c_int,
-        eb: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_dv_dir_free(snap: *mut c_void, segs: *mut TrackSegInfoC);
-    fn sift_r3_dv_append_many(
-        index: *mut c_void,
-        log: *mut c_void,
-        ents: *const SiftTombC,
-        n: c_int,
-        eb: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_dv_lock_tomb(index: *mut c_void, lock: bool, eb: *mut SiftErrBuf) -> SiftStatus;
-    fn sift_r3_dv_stamp_format(
-        index: *mut c_void,
-        log: *mut c_void,
-        fmt: u8,
-        eb: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_dv_encode_into(
-        slots_ptr: *mut *mut SiftTombC,
-        nslots: *mut u32,
-        capslots: *mut u32,
-        mcxt: *mut HostMemCtx,
-        seg_gen: u64,
-        unit: u32,
-        xid: u32,
-        cid: u32,
-        rows: *const u32,
-        nrows: u32,
-        eb: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_dv_addr_idx_make(
-        keys: *const u64,
-        n: u32,
-        mcxt: *mut HostMemCtx,
-        out: *mut *mut c_void,
-        eb: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_dv_mem_begin(
-        mt: *mut SiftMemTrackerC,
-        mcxt: *mut HostMemCtx,
-        eb: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_dv_mem_check(mt: *mut SiftMemTrackerC, eb: *mut SiftErrBuf) -> SiftStatus;
-    fn sift_r3_dv_test_phase_wait(eb: *mut SiftErrBuf) -> SiftStatus;
-}
+use super::b2_trk::{
+    sift_r3_dv_addr_idx_make, sift_r3_dv_append_many, sift_r3_dv_dir_free, sift_r3_dv_dir_read,
+    sift_r3_dv_encode_into, sift_r3_dv_init, sift_r3_dv_lock_tomb, sift_r3_dv_mem_begin,
+    sift_r3_dv_mem_check, sift_r3_dv_slot_cut_val, sift_r3_dv_stamp_format,
+    sift_r3_dv_test_phase_wait,
+};
 
 /// Rust-owned state backing opaque `SiftColDead *`.
 #[derive(Debug)]

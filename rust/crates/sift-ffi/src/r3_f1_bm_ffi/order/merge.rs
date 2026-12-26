@@ -36,36 +36,12 @@ unsafe extern "C" {
     static mut sift_test_cut_sort_cut: i64;
     #[cfg(feature = "testing")]
     static mut sift_test_col_merge_eager: bool;
-
-    fn sift_r3_ord_batch_add_from(
-        dst: *mut SiftColBatchC,
-        src: *const SiftColBatchC,
-        r: u32,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_ord_first_unit(
-        ctx: *const OrderCtxC,
-        seg: *mut SiftColSegmentC,
-        lo: *const BoundKeyC,
-        out: *mut u32,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_ord_unit_head(
-        ctx: *const OrderCtxC,
-        seg: *mut SiftColSegmentC,
-        u: u32,
-        bk: *mut BoundKeyC,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_ord_slice_bounds(
-        ctx: *const OrderCtxC,
-        seg: *const *mut SiftColSegmentC,
-        nseg: c_int,
-        n_out: *mut u64,
-        out: *mut *mut BoundKeyC,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
 }
+
+use crate::r3_f1_bm_ffi::leaf_b1::{
+    sift_r3_ord_batch_add_from, sift_r3_ord_first_unit, sift_r3_ord_slice_bounds,
+    sift_r3_ord_unit_head,
+};
 
 struct MergeIn {
     seg: *mut SiftColSegmentC,

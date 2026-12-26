@@ -36,9 +36,7 @@ static UNIT_POOL: Mutex<UnitPool> = Mutex::new(UnitPool {
     tick: 0,
 });
 
-unsafe extern "C" {
-    fn sift_r3_unit_cache_init(cx_out: *mut *mut HostMemCtx, err: *mut SiftErrBuf) -> SiftStatus;
-}
+use crate::r3_f1_bm_ffi::leaf_b1::sift_r3_unit_cache_init;
 
 /// Cache eviction callback: oldest tick of cached spare unit buffers.
 #[unsafe(no_mangle)]

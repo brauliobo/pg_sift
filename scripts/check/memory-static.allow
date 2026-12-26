@@ -2,9 +2,6 @@
 defaultsizes	host_pg/bm25_pg_b.c	2
 defaultsizes	host_pg/f1_leaf_a1.c	3
 defaultsizes	host_pg/f1_leaf_a3.c	1
-defaultsizes	host_pg/f1_pg_maint.c	1
-defaultsizes	host_pg/f1_pg_maint_fold.c	2
-defaultsizes	host_pg/f1_pg_wbuf.c	2
 defaultsizes	host_pg/table_f1_pg_ext.c	1
 huge	core/alloc_simd.h	1
 huge	core/host.h	1
@@ -15,13 +12,11 @@ huge	host_pg/col_misc_gran_pg.c	1
 huge	host_pg/col_misc_pg_b.c	1
 huge	host_pg/core_f2_pg_leaf.c	1
 huge	host_pg/core_rt_pg.c	1
-huge	host_pg/f1_pg_maint_fold.c	2
 huge	host_pg/f2_agg_pg_leaf_a.c	1
 huge	host_pg/f2_agg_pg_leaf_b.c	1
 huge	host_pg/f2_storage_leaf_pg.c	1
 huge	host_pg/f2_store_tier_pg_a.c	1
 raw_mwm	host_pg/f1_leaf_a1.c	1
-raw_mwm	host_pg/f1_pg_scope.c	1
 rowbuf_unbudgeted	host_pg/f2_agg_pg_f2as.c	1
 rowbuf_unbudgeted	host_pg/f2_build_l0_pg.c	1
 rowbuf_unbudgeted	host_pg/f2_pdl_pg_c.c	1

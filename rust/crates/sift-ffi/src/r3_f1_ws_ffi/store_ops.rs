@@ -729,5 +729,5 @@ pub unsafe extern "C" fn sift_rs_f1_leaf_holds(
     })
 }
 
-mod open;
+pub(crate) mod open;
 pub use open::*;

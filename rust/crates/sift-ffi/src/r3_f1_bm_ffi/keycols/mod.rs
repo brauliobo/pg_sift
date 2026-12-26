@@ -2,6 +2,8 @@
 
 pub mod cube;
 pub mod gorder_point;
+pub mod pg_ops;
+pub mod pg_sample;
 pub mod point_auto;
 pub mod report;
 
@@ -47,124 +49,18 @@ pub struct KeycolsRelInfoC {
 pub(crate) use crate::r3_f1_bm_ffi::root::am::sift_col_format_minor;
 
 unsafe extern "C" {
-    pub(crate) fn sift_r3_kc_rel_info(
-        index: *mut c_void,
-        out: *mut KeycolsRelInfoC,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub(crate) fn sift_r3_kc_leaf_name(index: *mut c_void, attno: i16) -> *const c_char;
-    pub(crate) fn sift_r3_kc_heap_attno(index: *mut c_void, d: *const SiftColDef) -> i16;
-    pub(crate) fn sift_r3_kc_attr_name(heap: *mut c_void, hatt: i16) -> *const c_char;
-    pub(crate) fn sift_r3_kc_attr_type(index: *mut c_void, attno: i16) -> u32;
-    pub(crate) fn sift_r3_kc_is_fk(
-        heap: *mut c_void,
-        hatt: i16,
-        out: *mut bool,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub(crate) fn sift_r3_kc_is_unique(
-        heap: *mut c_void,
-        hatt: i16,
-        out: *mut bool,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub(crate) fn sift_r3_kc_col_stats(
-        heap: *mut c_void,
-        hatt: i16,
-        ndistinct: *mut f64,
-        corr: *mut f64,
-        width: *mut i32,
-        ok_out: *mut bool,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub(crate) fn sift_r3_kc_col_nullfrac(
-        heap: *mut c_void,
-        hatt: i16,
-        out: *mut f64,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub(crate) fn sift_r3_kc_heap_rows(
-        heap: *mut c_void,
-        out: *mut f64,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub(crate) fn sift_r3_kc_est_index_bytes(
-        heap: *mut c_void,
-        index: *mut c_void,
-        out: *mut f64,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub(crate) fn sift_r3_kc_analyze_if_unknown(
-        heap: *mut c_void,
-        index: *mut c_void,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub(crate) fn sift_r3_kc_set_option(
-        index: *mut c_void,
-        name: *const c_char,
-        value: *const c_char,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub(crate) fn sift_r3_kc_opt_str(
-        index: *mut c_void,
-        which: c_int,
-        out: *mut *const c_char,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub(crate) fn sift_r3_kc_opt_flags(
-        index: *mut c_void,
-        key_order_auto: *mut bool,
-        key_cut_auto: *mut bool,
-        dict_lookup_auto: *mut bool,
-        row_key_on: *mut bool,
-        arrlen_mode: *mut c_int,
-        has_scope: *mut bool,
-    );
-    pub(crate) fn sift_r3_kc_is_time_oid(ty: u32) -> bool;
     pub(crate) fn sift_catalog_write_ok() -> bool;
-    pub(crate) fn sift_r3_kc_try_lock_heap(
-        index: *mut c_void,
-        out: *mut bool,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub(crate) fn sift_r3_kc_open_heap(
-        index: *mut c_void,
-        push_snap: bool,
-        heap_out: *mut *mut c_void,
-        pushed_out: *mut bool,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub(crate) fn sift_r3_kc_close_heap(
-        heap: *mut c_void,
-        pop_snap: bool,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub(crate) fn sift_r3_kc_redecide_notice(
-        index: *mut c_void,
-        what: *const c_char,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub(crate) fn sift_r3_kc_ktab_spec(
-        schema: *const SiftColSchema,
-        spec: *mut SiftCPaggSpecC,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub(crate) fn sift_r3_kc_auto_paths_jsonb(
-        heap: *mut c_void,
-        index: *mut c_void,
-        sample: *const c_void,
-        buf: *mut c_char,
-        cap: usize,
-        len_out: *mut usize,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub(crate) fn sift_r3_kc_unique_corr(
-        heap: *mut c_void,
-        hatt: i16,
-        follows_out: *mut bool,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
 }
+
+pub(crate) use pg_ops::{
+    sift_r3_kc_analyze_if_unknown, sift_r3_kc_attr_name, sift_r3_kc_attr_type,
+    sift_r3_kc_auto_paths_jsonb, sift_r3_kc_close_heap, sift_r3_kc_col_nullfrac,
+    sift_r3_kc_col_stats, sift_r3_kc_est_index_bytes, sift_r3_kc_heap_attno, sift_r3_kc_heap_rows,
+    sift_r3_kc_is_fk, sift_r3_kc_is_time_oid, sift_r3_kc_is_unique, sift_r3_kc_ktab_spec,
+    sift_r3_kc_leaf_name, sift_r3_kc_open_heap, sift_r3_kc_opt_flags, sift_r3_kc_opt_str,
+    sift_r3_kc_redecide_notice, sift_r3_kc_rel_info, sift_r3_kc_set_option,
+    sift_r3_kc_try_lock_heap, sift_r3_kc_unique_corr,
+};
 
 #[inline]
 pub(crate) unsafe fn cstr_to_str<'a>(p: *const c_char) -> &'a str {

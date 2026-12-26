@@ -49,10 +49,7 @@ const SIFT_COL_FORMAT_KINDS: u16 = 6;
 const TYPES_VALS: u32 =
     (1u32 << SIFT_COLTAG_STRING) | (1u32 << SIFT_COLTAG_NUMBER) | (1u32 << SIFT_COLTAG_BOOLEAN);
 
-unsafe extern "C" {
-    fn r3_c_damage_corrupt_try(msg: *const c_char, err: *mut SiftErrBuf) -> SiftStatus;
-    fn r3_c_invariant_fail_try(msg: *const c_char, err: *mut SiftErrBuf) -> SiftStatus;
-}
+use crate::r3_f1_ws_ffi::b3_scan::{r3_c_damage_corrupt_try, r3_c_invariant_fail_try};
 
 #[inline]
 unsafe fn src_cnt(src: *mut c_void) -> *mut SiftColCountersFullC {

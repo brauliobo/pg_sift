@@ -37,29 +37,16 @@ use crate::r3_f1_ws_ffi::scan::{
 
 const MAX_HEAP_TUPLES_PER_PAGE: usize = 291;
 
-unsafe extern "C" {
-    fn r3_c_hf_taken_add(delta: i64);
-    fn r3_c_vis_filter_page_try(
-        v: *const SiftColVisibilityC,
-        blk: u32,
-        om: *mut u64,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn r3_c_vis_stream_try(
-        v: *const SiftColVisibilityC,
-        next: Option<unsafe extern "C" fn(*mut c_void) -> u32>,
-        nextarg: *mut c_void,
-        whole: bool,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn r3_c_vis_counters_call(v: *const SiftColVisibilityC, hp: *mut i64);
-}
+#[cfg(feature = "testing")]
+use crate::r3_f1_ws_ffi::b3_scan::r3_c_paranoid_report;
+use crate::r3_f1_ws_ffi::b3_scan::{
+    r3_c_hf_taken_add, r3_c_vis_counters_call, r3_c_vis_filter_page_try, r3_c_vis_stream_try,
+};
 
 #[cfg(feature = "testing")]
 unsafe extern "C" {
     static sift_test_col_paranoid: bool;
     static mut sift_col_vet_offsets: i64;
-    fn r3_c_paranoid_report(src: *mut c_void, cu: *const ColUnitC, blk: u32, off: u16);
 }
 
 fn ckeyed_get(p: *const u8, left: u64, bit: u64, bits: u32) -> u32 {

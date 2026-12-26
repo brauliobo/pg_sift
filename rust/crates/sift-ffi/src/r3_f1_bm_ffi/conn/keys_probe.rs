@@ -29,17 +29,8 @@ struct KeySetState {
     data: KeySetData,
 }
 
+use super::pg_ops::sift_r3_conn_probe_seen_one;
 use crate::r3_f1_bm_ffi::conn::pg_conn_walk::{sift_r3_conn_register_drop, sift_r3_conn_scan_keys};
-
-unsafe extern "C" {
-    fn sift_r3_conn_probe_seen_one(
-        probe: *mut c_void,
-        scan: *mut c_void,
-        key: i64,
-        found_out: *mut bool,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-}
 
 unsafe extern "C" fn drop_keyset_state(ptr: *mut c_void) {
     if !ptr.is_null() {

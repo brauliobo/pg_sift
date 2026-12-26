@@ -46,17 +46,7 @@ use crate::r3_f1_ws_ffi::wbuf::SiftSegEntryC;
 const SIFT_COL_DICT_MAX_ENTRY: u32 = 255;
 const SIFT_COL_PAD: usize = 64;
 
-unsafe extern "C" {
-    fn r3_c_cgord_str_order_try(
-        a: *const c_char,
-        alen: u32,
-        b: *const c_char,
-        blen: u32,
-        collid: u32,
-        out: *mut c_int,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-}
+use crate::r3_f1_ws_ffi::b3_scan::r3_c_cgord_str_order_try;
 
 #[inline]
 unsafe fn seg_entry(seg: *const c_void) -> *const SiftSegEntryC {

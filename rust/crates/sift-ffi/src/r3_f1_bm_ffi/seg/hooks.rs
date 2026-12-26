@@ -81,52 +81,14 @@ unsafe extern "C" {
     #[cfg(feature = "testing")]
     pub static mut sift_col_gorder_decoded: i64;
 
-    pub fn sift_r3_sr_point(seg: *mut SiftColSegmentC);
     pub fn sift_r3_seg_note_corrupt_rel(seg: *const SiftColSegmentC);
-    pub fn sift_r3_f1bm_colz_decompress(
-        alg: u8,
-        what: *const c_char,
-        src: *const u8,
-        slen: usize,
-        dst: *mut u8,
-        dlen: usize,
-        ok_out: *mut bool,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_r3_live_audit(
-        seg: *mut SiftColSegmentC,
-        units: *const SiftLiveUnitC,
-        nunits: u32,
-        a: *mut SiftLiveAuditC,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_r3_live_repair(
-        seg: *mut SiftColSegmentC,
-        units: *const SiftLiveUnitC,
-        nunits: u32,
-        a: *mut SiftLiveAuditC,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_r3_live_corrupt_report(
-        seg: *mut SiftColSegmentC,
-        detail: *const c_char,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_r3_colk_zone_range(
-        min: *const i64,
-        max: *const i64,
-        n: u32,
-        lo: i64,
-        hi: i64,
-        out: *mut u64,
-    );
-    pub fn sift_r3_colk_zone_notnull(nnull: *const u32, nvals: *const u32, n: u32, keep: *mut u64);
-    pub fn sift_r3_colk_zone_set(set: *const [u64; 4], n: u32, fold: *const u64, keep: *mut u64);
-    pub fn sift_r3_make_stringinfo(
-        out: *mut *mut crate::am_table_ffi::f1_gorder::StringInfoDataC,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
 }
+
+pub(crate) use crate::r3_f1_bm_ffi::leaf_b1::{
+    sift_r3_colk_zone_notnull, sift_r3_colk_zone_range, sift_r3_colk_zone_set,
+    sift_r3_f1bm_colz_decompress, sift_r3_live_audit, sift_r3_live_corrupt_report,
+    sift_r3_live_repair, sift_r3_make_stringinfo, sift_r3_sr_point,
+};
 
 /// Preserves `SIFT_DAMAGE_INDEX(seg->index, ...)` quarantine semantics when a
 /// direct Rust call into `r3_f1_bm_ffi::seg` returns `ErrCorruptIndex`.

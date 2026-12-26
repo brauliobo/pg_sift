@@ -40,35 +40,12 @@ pub struct HeapProbe {
 
 unsafe extern "C" {
     static mut sift_col_probe_dead: i64;
-
-    fn sift_r3_probe_check_heap(
-        index: *mut c_void,
-        attno: i16,
-        col_type: u8,
-        hatt_out: *mut i16,
-        hrel_out: *mut u32,
-        ok_out: *mut bool,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_probe_open_rel(
-        hrel: u32,
-        rel_out: *mut *mut c_void,
-        nblocks_out: *mut u32,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_probe_close_rel(rel: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus;
-    fn sift_r3_probe_read_key(
-        rel: *mut c_void,
-        blk: u32,
-        off: u16,
-        att: i16,
-        wide: bool,
-        two: bool,
-        key_out: *mut i64,
-        ok_out: *mut bool,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
 }
+
+use crate::r3_f1_bm_ffi::leaf_b1::{
+    sift_r3_probe_check_heap, sift_r3_probe_close_rel, sift_r3_probe_open_rel,
+    sift_r3_probe_read_key,
+};
 
 #[inline]
 fn seg_keyed(seg: &SiftColSegmentC) -> bool {

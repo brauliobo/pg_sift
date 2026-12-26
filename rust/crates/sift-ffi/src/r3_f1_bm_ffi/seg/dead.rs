@@ -48,39 +48,14 @@ unsafe extern "C" {
     #[cfg(feature = "testing")]
     static mut sift_col_gdead_stat: [u64; 3];
 
-    fn sift_r3_dead_cache_init(cx_out: *mut *mut HostMemCtx, err: *mut SiftErrBuf) -> SiftStatus;
-    fn sift_r3_dead_entry_alloc(
-        parent: *mut HostMemCtx,
-        n: u32,
-        cx_out: *mut *mut HostMemCtx,
-        buf_out: *mut *mut u64,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
     fn sift_cache_room(bytes: usize) -> bool;
-    fn sift_r3_live_ndead(
-        seg: *mut SiftColSegmentC,
-        out: *mut u64,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_work_mem_kb() -> u64;
-    fn sift_r3_rel_locator(seg: *const SiftColSegmentC, db_out: *mut u32, rel_out: *mut u32);
-    fn sift_r3_dv_has_unit(seg: *const SiftColSegmentC, u: u32) -> bool;
-    fn sift_r3_cseg_unit_view(
-        seg: *mut SiftColSegmentC,
-        u: u32,
-        v: *mut SiftCUnitViewC,
-        ok_out: *mut bool,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_cunit_row_keys(
-        v: *const SiftCUnitViewC,
-        sb: u32,
-        ords: *const u32,
-        n: u32,
-        out: *mut u64,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
 }
+
+use crate::r3_f1_bm_ffi::leaf_b1::{
+    sift_r3_cseg_unit_view, sift_r3_cunit_row_keys, sift_r3_dead_cache_init,
+    sift_r3_dead_entry_alloc, sift_r3_dv_has_unit, sift_r3_live_ndead, sift_r3_rel_locator,
+    sift_r3_work_mem_kb,
+};
 
 #[inline]
 fn dead_stat(_idx: usize) {

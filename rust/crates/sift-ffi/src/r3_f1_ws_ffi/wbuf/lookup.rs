@@ -581,7 +581,7 @@ pub unsafe extern "C" fn sift_rs_wbuf_flag_row(page: *mut u8, off: usize) {
 pub unsafe extern "C" fn sift_rs_cwbuf_bulkdelete(
     index: *mut c_void,
     entry: *const SiftSegEntryC,
-    cb: *const c_void,
+    cb: unsafe extern "C" fn(*mut CItemPointerData, *mut c_void) -> bool,
     cbstate: *mut c_void,
     stats: *mut c_void,
     out: *mut i64,

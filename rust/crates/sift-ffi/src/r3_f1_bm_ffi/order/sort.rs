@@ -68,69 +68,12 @@ use crate::r3_f1_bm_ffi::root::rowfile_driver_ffi::{
     sift_rs_rowfile_put as sift_r3_rowfile_put,
 };
 
-unsafe extern "C" {
-    fn sift_r3_sort_pg_begin(
-        cx: *mut HostMemCtx,
-        nleaf: c_int,
-        work_kb: c_int,
-        out: *mut *mut c_void,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_sort_pg_ts_begin(pg_ts: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus;
-    fn sift_r3_sort_pg_ts_end(
-        pg_ts: *mut c_void,
-        count_stats: bool,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_sort_pg_put_tuple(
-        pg_ts: *mut c_void,
-        schema: *const SiftColSchema,
-        row: *const SiftColRowC,
-        k: *const SortKeysC,
-        buf: *mut StringInfoDataC,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_sort_pg_pack_len(
-        schema: *const SiftColSchema,
-        row: *const SiftColRowC,
-        k: *const SortKeysC,
-        buf: *mut StringInfoDataC,
-        len_out: *mut u32,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_sort_pg_perform(pg_ts: *mut c_void, rows: u64, err: *mut SiftErrBuf) -> SiftStatus;
-    fn sift_r3_sort_pg_next(
-        pg_ts: *mut c_void,
-        schema: *const SiftColSchema,
-        rcx: *mut HostMemCtx,
-        in_row: *mut SiftColRowC,
-        b: *mut SiftColBatchC,
-        got_out: *mut bool,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_sort_pg_drop(pg_ts: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus;
-    fn sift_r3_sort_spill_gate(rows: u64, nranges: c_int, err: *mut SiftErrBuf) -> SiftStatus;
-    fn sift_r3_sort_read_keys(
-        schema: *const SiftColSchema,
-        leaf: *const c_int,
-        nleaf: c_int,
-        row: *const SiftColRowC,
-        k: *mut SortKeysC,
-    );
-    fn sift_r3_sort_row_init(
-        cx: *mut HostMemCtx,
-        ncols: c_int,
-        row: *mut SiftColRowC,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_sort_row_scope_patch(
-        schema: *const SiftColSchema,
-        row: *mut SiftColRowC,
-        scope_leaf: c_int,
-        key: i64,
-        kept: *const bool,
-    );
-}
+use crate::r3_f1_bm_ffi::leaf_b1::{
+    sift_r3_sort_pg_begin, sift_r3_sort_pg_drop, sift_r3_sort_pg_next, sift_r3_sort_pg_pack_len,
+    sift_r3_sort_pg_perform, sift_r3_sort_pg_put_tuple, sift_r3_sort_pg_ts_begin,
+    sift_r3_sort_pg_ts_end, sift_r3_sort_read_keys, sift_r3_sort_row_init,
+    sift_r3_sort_row_scope_patch, sift_r3_sort_spill_gate,
+};
 
 #[inline]
 fn next_pow2_u64(v: u64) -> u64 {

@@ -99,16 +99,8 @@ pub(crate) fn cdict_hash_slot(h: u64, cb: u32, code: u32) -> u32 {
     (fp << cb) | (code + 1)
 }
 
-unsafe extern "C" {
-    fn sift_r3_dict_cached(
-        seg: *mut SiftColSegmentC,
-        col: c_int,
-        out: *mut *mut SiftCDictC,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_r3_set_dict_look(l: *mut DictLookC, kind: c_int);
-    pub(crate) fn sift_r3_set_lazy_view(l: *mut DictLookC, view: *mut SiftColDictC);
-}
+pub(crate) use crate::r3_f1_bm_ffi::leaf_b1::sift_r3_set_lazy_view;
+use crate::r3_f1_bm_ffi::leaf_b1::{sift_r3_dict_cached, sift_r3_set_dict_look};
 
 #[cfg(feature = "testing")]
 pub(crate) use crate::flip7_core_root::col_dictcache_api::sift_stream_dict_count;

@@ -593,5 +593,5 @@ unsafe fn wide_unit(r: &mut SiftF1IdxC, leaf: c_int) -> Result<*const SiftSrcWid
     Ok(w as *const SiftSrcWideC)
 }
 
-mod ops;
+pub(crate) mod ops;
 pub use ops::*;
