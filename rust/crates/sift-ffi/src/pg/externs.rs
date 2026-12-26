@@ -28,6 +28,10 @@ unsafe extern "C" {
     pub fn hash_destroy(hashp: *mut c_void);
     pub fn bms_is_subset(a: *const c_void, b: *const c_void) -> bool;
     pub fn bms_next_member(a: *const c_void, prevbit: c_int) -> c_int;
+    pub fn bms_is_member(x: c_int, a: *const c_void) -> bool;
+    pub fn bms_free(a: *mut c_void);
+    pub fn GetCurrentTransactionId() -> u32;
+    pub fn GetTopTransactionIdIfAny() -> u32;
     pub fn heap_free_minimal_tuple(mtup: *mut c_void);
 
     pub fn ResourceOwnerRelease(

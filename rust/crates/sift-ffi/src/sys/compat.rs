@@ -70,3 +70,24 @@ pub mod tbc_rest_ffi {
     pub use crate::sys::shm::agg_join as agg_join_ffi;
     pub use crate::sys::shm::*;
 }
+
+/// Transitional alias module preserving `crate::flip7_core_root::*` paths.
+#[allow(unused_imports)]
+pub mod flip7_core_root {
+    pub use crate::sys::root::{
+        SIFT_BLK_PAGES, SIFT_BLK_SHIFT, SIFT_OFFMASK_WORDS, SIFT_PAGEMASK_WORDS, SIFT_SB_PAGES,
+        SIFT_SB_SHIFT, extent, filter, format_ux, range, span, tidbridge, tidbridge_probe,
+    };
+    #[cfg(feature = "host-pg")]
+    pub use crate::sys::root::{
+        cache::{limit as cachelimit, lru as cache_lru, slot as cache_slot},
+        col::{
+            abi as col_abi, cluster as col_cluster, dictcache as col_dictcache,
+            dictcache_api as col_dictcache_api, jsonb as col_jsonb, names as col_names,
+            names_text as col_names_text, shape as col_shape, source_fold as col_source_fold,
+            suggest as col_suggest, types as col_types,
+        },
+        nan_fold, vis_snapkey, zoneoff,
+    };
+    pub(crate) use crate::sys::root::{host_alloc_in, host_free_ptr, host_grow_copy};
+}

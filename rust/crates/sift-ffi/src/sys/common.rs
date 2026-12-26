@@ -65,7 +65,6 @@ pub struct DsaAttachReq {
 pub const INVALID_TXID: u32 = 0;
 #[cfg(feature = "host-pg")]
 pub const FIRST_NORMAL_TXID: u32 = 3;
-#[cfg(feature = "host-pg")]
 pub const SIFT_SB_SHIFT: u32 = if cfg!(feature = "sb-shift-3") { 3 } else { 8 };
 #[cfg(feature = "host-pg")]
 pub const ERRCODE_OBJECT_NOT_IN_PREREQ: i32 = crate::abi::consts::pg_sqlstate(b"55000") as i32;

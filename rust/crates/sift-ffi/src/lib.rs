@@ -17,12 +17,13 @@ pub mod agg_plan_pl_rest_ffi;
 #[cfg(feature = "host-pg")]
 pub mod agg_pwt_ffi;
 pub mod alloc;
-pub use table_core::compat::am_table as am_table_ffi;
+pub use table::compat::am_table as am_table_ffi;
 pub mod bm25;
 #[cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
 mod bm25_avx2;
 #[cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
 mod bm25_avx512;
+pub(crate) mod col;
 pub use bm25 as bm25_engine;
 #[cfg(all(not(feature = "simd-none"), target_arch = "aarch64"))]
 mod bm25_neon;
@@ -70,9 +71,9 @@ pub use agg_core::exec as flip5_agg_exec;
 #[cfg(feature = "host-pg")]
 pub use agg_core::plan as flip6_planner;
 pub use f2_store::compat::flip3 as flip3_f2_storage;
+pub use sys::compat::flip7_core_root;
 #[cfg(feature = "host-pg")]
-pub use table_core::compat::f2 as flip4_table_f2;
-pub mod flip7_core_root;
+pub use table::compat::f2 as flip4_table_f2;
 pub mod guard;
 pub mod hll_ffi;
 #[cfg(feature = "host-pg")]
@@ -96,7 +97,7 @@ pub mod r3_ajsp_ffi;
 pub use agg_core::plan as r3_apc_ffi;
 #[cfg(feature = "host-pg")]
 pub mod r3_apv_ffi;
-pub mod r3_col_ffi;
+pub use col::compat as r3_col_ffi;
 #[cfg(feature = "host-pg")]
 pub use sys::compat::r3_core_ffi;
 #[cfg(feature = "host-pg")]
@@ -114,15 +115,16 @@ pub use f2_source as r3_f2as_ffi;
 #[cfg(feature = "host-pg")]
 pub use f2_store::compat::pc as r3_f2_pc_ffi;
 #[cfg(feature = "host-pg")]
-pub mod r3_tbl2_ffi;
+pub use table::compat::r3_tbl2 as r3_tbl2_ffi;
 pub mod shred;
 pub mod shred_dec;
 pub mod shred_simd;
 pub use sys::simd as simd_ffi;
 pub mod sketches;
 pub(crate) mod sys;
-pub(crate) mod table_core;
+pub(crate) mod table;
 pub use sys::compat::tbc_rest_ffi;
+pub use table::compat::table_core;
 #[cfg(feature = "host-pg")]
 pub mod tgv_host;
 #[cfg(feature = "host-pg")]
