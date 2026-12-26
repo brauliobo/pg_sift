@@ -89,7 +89,8 @@ extern void sift_rs_res_drop(SiftRsResSlot *slot, bool is_commit);
 /*
  * SIFT_HOST_TRY / SIFT_HOST_CATCH:
  * Wraps any PostgreSQL call invoked from Rust inside a sift_host_* callback.
- * Guarantees NO siglongjmp ever unwinds across a Rust stack frame.
+ * PostgreSQL may catch a nested ERROR itself (e.g. PL/pgSQL EXCEPTION),
+ * so restore the caller frame on normal return as well as in PG_CATCH.
  */
 #define SIFT_HOST_TRY(err_out, st_var)									\
 	do {																\
@@ -101,6 +102,7 @@ extern void sift_rs_res_drop(SiftRsResSlot *slot, bool is_commit);
 		{
 
 #define SIFT_HOST_CATCH()												\
+			sift_ffi_top = _sift_saved_top;								\
 		}																\
 		SIFT_PG_CATCH_QUIET();											\
 		{																\
