@@ -36,6 +36,8 @@ SiftStatus	sift_rs_sqlstate_to_status(int sqlerrcode);
 			SiftStatus _rs_st = sift_rs_sqlstate_to_status(pgshim_sqlstate); \
 			sift_rs_errbuf_set(_rs_ebp, _rs_st, pgshim_errmsg, NULL, \
 							   pgshim_errhint[0] != '\0' ? pgshim_errhint : NULL); \
+			if (_rs_ebp != NULL && _rs_st == SIFT_STATUS_ERR_HOST_PROPAGATE) \
+				_rs_ebp->arg0 = (uint32_t) pgshim_sqlstate; \
 			*_rs_stp = _rs_st; \
 		} \
 		pgshim_error_hook = _rs_saved_hook; \

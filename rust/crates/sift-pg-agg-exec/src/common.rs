@@ -14,8 +14,9 @@ use sift_agg_vexpr::ast_host::PgAstHost;
 use sift_agg_vexpr::lateral_keys_ops::LateralKeysHost;
 use sift_host::SiftError;
 
-use crate::abi::agg::CSiftAggSpec;
+use crate::abi::agg::{CAggAcc, CSiftAggSpec};
 use crate::abi::core_args::{CB_DU_STATS_PTR, SiftCoreBArgs, cb_core};
+use crate::abi::spec::CSiftAggCall;
 use crate::abi::vec::{SVEC_BOOL, SVEC_I32};
 use crate::c_host::{sift_host_alloc, sift_host_free};
 use crate::consts::*;
@@ -325,6 +326,16 @@ pub const fn agg_is_ext(kind: u32, typid: u32) -> bool {
         || kind == SAGG_COUNT_ROWS
         || kind == SAGG_STRING_AGG
         || agg_is_text_mm(kind, typid)
+}
+
+/// What a `count` reports: its rows or distinct values, plus the numeric NaNs `aux` tallies apart.
+#[inline]
+pub(crate) const fn acc_count(a: &CSiftAggCall, acc: &CAggAcc) -> i64 {
+    if a.kind == SAGG_COUNT_DISTINCT {
+        acc.v0 as i64 + (acc.aux != 0) as i64
+    } else {
+        acc.n + acc.aux
+    }
 }
 
 #[inline]

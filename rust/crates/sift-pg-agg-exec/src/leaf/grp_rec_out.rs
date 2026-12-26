@@ -10,6 +10,7 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use crate::abi::agg::CAggAcc;
 use crate::abi::spec::{CSiftAggCall, SIFT_AGG_MAX_KEYS};
 use crate::abi::vec::{CSiftAggSlot64, CSiftSaltedHT};
+use crate::common::acc_count;
 use crate::common::{agg_is_ext, set_err};
 use crate::consts::{
     SAGG_ARG_MAX, SAGG_ARG_MIN, SAGG_COUNT, SAGG_COUNT_DISTINCT, SAGG_COUNT_STAR, SAGG_GROUPING,
@@ -139,16 +140,8 @@ pub unsafe fn group_agg_datum_rs(
             *val_out = sift_rs_grouping_value(spec.cast(), (*a).arg.attno, mask) as u32 as u64;
             return SiftStatus::Ok;
         }
-        if kind == SAGG_COUNT_STAR {
-            *val_out = (*acc).n as u64;
-            return SiftStatus::Ok;
-        }
-        if kind == SAGG_COUNT || kind == SAGG_COUNT_DISTINCT {
-            *val_out = if kind == SAGG_COUNT_DISTINCT {
-                (*acc).v0
-            } else {
-                (*acc).n as u64
-            };
+        if kind == SAGG_COUNT_STAR || kind == SAGG_COUNT || kind == SAGG_COUNT_DISTINCT {
+            *val_out = acc_count(&*a, &*acc) as u64;
             return SiftStatus::Ok;
         }
         if kind == SAGG_ARG_MAX || kind == SAGG_ARG_MIN {

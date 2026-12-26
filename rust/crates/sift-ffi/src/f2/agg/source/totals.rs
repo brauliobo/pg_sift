@@ -12,6 +12,7 @@ use sift_abi::HostMemCtx;
 
 use crate::f2::agg::common::{host_alloc_in, host_free_ptr};
 use crate::f2::agg::preagg::elem_month::CSiftF2GranOffer;
+use sift_pg_col::host::types::CVariantExcSummary;
 use crate::f2::storage::l0::zone_verdict::{SiftColDef, SiftZone};
 use crate::f2::storage::part::pin_scan::sift_f2_exc_has;
 use crate::r3_aex_ffi::group_cells::sift_agg_group_takes_cells;
@@ -398,13 +399,7 @@ unsafe fn bind_part(t: &mut SiftAggTotals, o: *const CSiftF2GranOffer) -> bool {
     if ng == 0 {
         return false;
     }
-
-    use crate::f2::consts::SEC_ZONES;
-
-    use crate::f2::consts::SEC_VARIANT_EXC;
-
-    use crate::f2::consts::SEC_AGG_TOTALS;
-    const SIFT_VARIANT_EXC_SZ: u64 = 8;
+    use crate::f2::consts::{SEC_AGG_TOTALS, SEC_VARIANT_EXC, SEC_ZONES};
     let mut sec_len_v = 0u64;
     // SAFETY: reads `SEC_AGG_TOTALS` section into `t.pcx`.
     let sec = unsafe {
@@ -552,9 +547,10 @@ unsafe fn bind_part(t: &mut SiftAggTotals, o: *const CSiftF2GranOffer) -> bool {
                 SiftErrBuf::uninit_header().as_mut_ptr(),
             )
         };
-        if !ep.is_null() && elen % SIFT_VARIANT_EXC_SZ == 0 {
+        let stride = size_of::<CVariantExcSummary>() as u64;
+        if !ep.is_null() && elen % stride == 0 {
             t.exc = ep;
-            t.nexc = (elen / SIFT_VARIANT_EXC_SZ) as c_int;
+            t.nexc = (elen / stride) as c_int;
         }
     }
     t.usable = true;

@@ -14,7 +14,7 @@ use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use crate::abi::agg::CAggAcc;
 use crate::abi::vec::{CSiftAggSlot64, CSiftSaltedHT};
 use crate::c_host::{sift_host_check_interrupts, sift_host_free};
-use crate::common::alloc_pg_bytes;
+use crate::common::{acc_count, alloc_pg_bytes};
 use crate::consts::{SAGG_COUNT, SAGG_COUNT_STAR};
 
 use crate::abi::spec::{CSiftAggCall, CSiftAggSpec};
@@ -245,15 +245,6 @@ unsafe fn count_loses_n(r: &CSiftAggTopKRun, bar: &CountBar, n: i64) -> bool {
         n >= bar.worst
     } else {
         n > bar.worst
-    }
-}
-
-#[inline]
-fn acc_count(a: &CSiftAggCall, acc: &CAggAcc) -> i64 {
-    if a.kind == SAGG_COUNT_STAR || a.kind == SAGG_COUNT {
-        acc.n + acc.aux
-    } else {
-        (acc.v0 as i64) + i64::from(acc.aux != 0)
     }
 }
 

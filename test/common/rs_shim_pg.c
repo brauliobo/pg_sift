@@ -29,6 +29,7 @@
 #include "core/bounds.h"
 #include "core/limits.h"
 #include "core/sift_rs_ffi.h"
+#include "host_pg/ffi_pg.h"
 #include "test/common/pgshim.h"
 #include "test/common/rs_shim.h"
 
@@ -856,7 +857,13 @@ bm25_raise(SiftStatus st, const SiftErrBuf *err)
 	ereport(ERROR, (errcode(ec), errmsg("%s", msg)));
 }
 
-__attribute__((weak)) void r3_raise_err(SiftStatus st, const SiftErrBuf *err) { bm25_raise(st, err); }
+__attribute__((weak)) void
+r3_raise_err(SiftStatus st, const SiftErrBuf *err)
+{
+	if (st == SIFT_STATUS_ERR_HOST_PROPAGATE)
+		sift_pg_raise_status(NULL, st, err);
+	bm25_raise(st, err);
+}
 __attribute__((weak)) SiftStatus r3_host_check_interrupts(SiftErrBuf *err pg_attribute_unused()) { return SIFT_STATUS_OK; }
 __attribute__((weak)) SiftStatus
 r3_host_try(void (*fn)(void *), void *arg, SiftErrBuf *err)
@@ -918,56 +925,4 @@ rs_disarm_drop_handle(void *handle)
 {
 	if (handle != NULL)
 		((RsShimDropCb *) handle)->ptr = NULL;
-}
-
-typedef struct Bm25ShimCall
-{
-	void	   *p[8];
-	int64_t		i[8];
-	uint64_t	u[8];
-	double		f[4];
-	bool		b[4];
-} Bm25ShimCall;
-
-__attribute__((weak)) SiftStatus
-sift_bm25_host_op(int32_t op, Bm25ShimCall *c, SiftErrBuf *err)
-{
-	SiftStatus	st;
-	int			sub = (int) c->i[0];
-
-	RS_SHIM_TRY(err, st)
-	{
-		if (op == 0)
-		{
-			if (sub == 0)
-				c->p[0] = CurrentMemoryContext;
-			else if (sub == 1)
-				c->p[0] = MemoryContextSwitchTo((MemoryContext) c->p[0]);
-			else if (sub == 2)
-				c->p[0] = c->b[0] ? AllocSetContextCreateInternal((MemoryContext) c->p[0], (const char *) c->p[1], ALLOCSET_SMALL_SIZES) : AllocSetContextCreateInternal((MemoryContext) c->p[0], (const char *) c->p[1], ALLOCSET_DEFAULT_SIZES);
-			else if (sub == 3)
-				MemoryContextReset((MemoryContext) c->p[0]);
-			else if (sub == 4)
-				MemoryContextDelete((MemoryContext) c->p[0]);
-			else if (sub == 5)
-				c->p[0] = GetMemoryChunkContext(c->p[0]);
-			else if (sub == 6 || sub == 7)
-				c->u[0] = 0;
-		}
-		else if (op == 1)
-		{
-			MemoryContext mcxt = c->p[0] != NULL ? (MemoryContext) c->p[0] : CurrentMemoryContext;
-
-			if (sub == 0)
-				c->p[0] = c->b[1] ? MemoryContextAllocExtended(mcxt, (Size) c->u[0], MCXT_ALLOC_HUGE | (c->b[0] ? MCXT_ALLOC_ZERO : 0)) : (c->b[0] ? MemoryContextAllocZero(mcxt, (Size) c->u[0]) : MemoryContextAlloc(mcxt, (Size) c->u[0]));
-			else if (sub == 1)
-				c->p[0] = MemoryContextAllocAligned(mcxt, (Size) c->u[0], (Size) c->u[1], c->b[0] ? MCXT_ALLOC_ZERO : 0);
-			else if (sub == 2)
-				c->p[0] = c->b[0] ? repalloc_huge(c->p[0], (Size) c->u[0]) : repalloc(c->p[0], (Size) c->u[0]);
-			else if (sub == 3 && c->p[0] != NULL)
-				pfree(c->p[0]);
-		}
-	}
-	RS_SHIM_CATCH();
-	return st;
 }
