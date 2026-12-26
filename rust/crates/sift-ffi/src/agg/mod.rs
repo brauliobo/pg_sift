@@ -1,4 +1,7 @@
 //! Aggregate execution and planning domains.
 
-pub mod exec;
+pub use sift_pg_agg_exec as exec;
+pub(crate) mod exec_host;
+#[cfg(feature = "host-pg")]
+pub(crate) mod pipe_host;
 pub mod plan;

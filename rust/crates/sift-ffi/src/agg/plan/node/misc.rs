@@ -4,6 +4,7 @@
 
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
+pub(crate) use sift_pg_agg_exec::shared::plan_node_misc::CSiftAggExec;
 
 use sift_abi::HostMemCtx;
 use sift_agg_vexpr::agg_root::{BuiltinProcEntry, classify_builtin_pair, parse_pg_int_op};
@@ -209,19 +210,6 @@ pub unsafe extern "C" fn sift_agg_window_finish_tlist(plan: *mut c_void) {
 }
 
 /* ---- 4. Spec PG ExprState lifecycle (agg/pg_exec.h) ---- */
-
-#[repr(C)]
-#[derive(Copy, Clone)]
-pub(crate) struct CSiftAggExec {
-    pub(crate) ps: *mut c_void,
-    pub(crate) qual: *mut c_void,
-    pub(crate) qual_uncast: *mut c_void,
-    pub(crate) item: *mut *mut c_void,
-    pub(crate) heap_qual: *mut c_void,
-    pub(crate) joined: *mut *mut c_void,
-    pub(crate) map_joined: *mut *mut c_void,
-    pub(crate) map_resid: *mut *mut c_void,
-}
 
 pub(crate) fn exec_begin_res(
     spec_ptr: *mut CSiftAggSpec,

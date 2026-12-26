@@ -4,7 +4,10 @@
 
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
+use core::slice;
+#[cfg(feature = "host-pg")]
+pub use sift_pg_agg_exec::shared::externs::sift_f2e_pg_collate_is_c;
 
 use sift_abi::HostMemCtx;
 use sift_f2_agg::proj::{
@@ -117,9 +120,7 @@ use crate::f2::agg::proj::host::{
     sift_r3_pg_proj_rest_stage_and_slabs,
 };
 
-unsafe extern "C" {
-    pub(crate) fn sift_f2e_pg_collate_is_c(collid: u32) -> bool;
-}
+#[allow(unused_imports)]
 pub(crate) use crate::pg::externs::sift_f2e_pg_collation_deterministic;
 
 unsafe fn serve_source(c: &CSiftAggProjCtx, s: &mut CSiftAggProjSource) {

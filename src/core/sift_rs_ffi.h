@@ -215,8 +215,9 @@ SiftStatus	sift_host_ts_stem(void *ts, char *w, int len, int *out_len, SiftErrBu
 uint32_t	sift_rs_abi_version(void);
 SiftStatus	sift_rs_init(const SiftRsCpu *cpu, SiftErrBuf *err);
 void		sift_rs_cpu_rebind(const SiftRsCpu *cpu);
-/* Binds the engine services BM25 calls; sift_rs_init and _PG_init do it, a harness running neither calls it */
+/* PostgreSQL and standalone harnesses register engine services before calling BM25. */
 void		sift_rs_register_host(void);
+void		sift_rs_agg_exec_install(void);
 
 /* Phase 0 smoke/selftest entrypoints (compiled only when SIFT_TESTING / testing feature) */
 SiftStatus	sift_rs_selftest_roundtrip(uint64_t x, uint64_t *out, SiftErrBuf *err);

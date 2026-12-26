@@ -2,12 +2,11 @@
 //! shared by `join_grace.rs` and `star_radix.rs` (zero `siglongjmp` across Rust frames).
 
 use core::ffi::c_void;
+pub use sift_pg_agg_exec::shared::plan_spill_host::SIFT_SPILL_MAX_PARTS;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
 pub const SIFT_SPILL_MIN_PARTS: u32 = 16;
-pub const SIFT_SPILL_MAX_PARTS: u32 = 256;
-
 pub(crate) use crate::agg::plan::bridge::shells::{
     gj_bits_close as sift_agg2_gj_bits_close, gj_bits_get as sift_agg2_gj_bits_get,
     gj_bits_open as sift_agg2_gj_bits_open, gj_bits_set as sift_agg2_gj_bits_set,

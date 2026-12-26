@@ -3,6 +3,8 @@
 
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
+#[cfg(feature = "host-pg")]
+pub use sift_pg_agg_exec::shared::externs::sift_ile_pg_op;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
@@ -19,12 +21,6 @@ pub type IleMutCb = unsafe extern "C" fn(
 ) -> SiftStatus;
 
 unsafe extern "C" {
-    pub(crate) fn sift_ile_pg_op(
-        op: u32,
-        inp: *const u64,
-        out: *mut u64,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
     fn sift_ile_tree_mutate(
         node: *mut c_void,
         is_query: bool,

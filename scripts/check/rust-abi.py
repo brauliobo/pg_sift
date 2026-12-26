@@ -552,7 +552,7 @@ C_PREAMBLE = (
     "unsigned short:_eu,int:_ei,unsigned int:_eu,long:_ei,unsigned long:_eu,long long:_ei,unsigned long long:_eu,"
     "float:_ef,double:_ef,long double:_ef)(H,N,(X))\n"
 )
-_scratch_dir = lambda: "/dev/shm" if os.path.isdir("/dev/shm") else None
+_scratch_dir = tempfile.gettempdir
 
 def compile_probe(src_code, src_dir, pg_inc, pg_cpp, extra_flags=()):
     with tempfile.NamedTemporaryFile(suffix=".c", mode="w", encoding="utf-8", delete=False, dir=_scratch_dir()) as f:
@@ -871,7 +871,7 @@ def run_check(root, allow_path=None, use_cache=True, check_sigs=False):
     for i, st in enumerate(rs_structs):
         if st["is_submember"]: continue
         cn = st["c_name"]
-        if not cn and st["crate"] in ("sift-ffi", "sift-pg-base", "sift-pg-core", "sift-pg-bm25", "sift-pg-col", "sift-abi"):
+        if not cn and st["crate"] in ("sift-ffi", "sift-pg-agg-exec", "sift-pg-base", "sift-pg-core", "sift-pg-bm25", "sift-pg-col", "sift-abi"):
             if st["name"].startswith("Sift") and st["name"] in c_st_idx: cn = st["name"]
             elif st["name"].startswith("CSift") and st["name"][1:] in c_st_idx: cn = st["name"][1:]
         if not cn or cn not in c_st_idx: continue

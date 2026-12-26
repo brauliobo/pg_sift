@@ -2,6 +2,7 @@
 //! `#![forbid(unsafe_code)]` `sift_planner::unnest_exec`.
 
 use core::ffi::{c_int, c_void};
+pub use sift_pg_agg_exec::shared::plan_unnest_cursor::CSiftUnnestIn;
 
 use sift_planner::agg2_core::unnest_float_to_int;
 pub use sift_planner::unnest_exec::CSiftUnnestCursor;
@@ -13,18 +14,6 @@ use sift_planner::unnest_exec::{
 use crate::agg::plan::bridge::pg_common::CSiftArrayLayout;
 use crate::agg::plan::bridge::pg_common::{opt_slice, opt_slice_mut};
 use crate::agg::plan::common::{c_slice, c_slice_mut};
-
-/// C-ABI mirror of `SiftUnnestIn` (`src/agg/unnest/unnest.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftUnnestIn {
-    pub lay: *const CSiftArrayLayout,
-    pub parent_mask: *const u64,
-    pub elem_mask: *const u64,
-    pub poison: *const u64,
-    pub doc_valid: *const u64,
-    pub left: bool,
-}
 
 #[derive(Copy, Clone)]
 struct UnnestSlices<'a> {

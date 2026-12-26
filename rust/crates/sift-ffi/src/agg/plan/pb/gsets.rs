@@ -10,6 +10,7 @@ use core::ptr;
 use sift_abi::pg::{
     FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID, NUMERICOID, TIMESTAMPTZOID, VARHDRSZ,
 };
+pub(crate) use sift_pg_agg_exec::shared::plan_pb_gsets::F_FLOAT8EQ;
 
 use sift_host::SiftError;
 use sift_planner::{
@@ -49,7 +50,6 @@ const F_INT84EQ: u64 = 474;
 const F_INT48EQ: u64 = 852;
 const F_INT28EQ: u64 = 1850;
 const F_INT82EQ: u64 = 1856;
-pub(crate) const F_FLOAT8EQ: u64 = 293;
 const F_NUMERIC_EQ: u64 = 1718;
 const F_FLOAT8UM: u64 = 220;
 const F_NUMERIC_UMINUS: u64 = 1771;

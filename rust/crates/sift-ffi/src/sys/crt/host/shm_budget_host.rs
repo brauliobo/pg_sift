@@ -6,6 +6,7 @@ use core::cell::RefCell;
 use core::ffi::c_int;
 use core::ptr;
 use core::sync::atomic::Ordering;
+pub use sift_pg_agg_exec::shared::sys_crt_host_shm_budget_host::PgOnExitCb;
 
 use super::{
     OP_INIT_SUBSYS, Q_GUC_MAX_SRV_MEM, Q_PHASE_VISIT, Q_SHM_BUDGET_REG_XACT, Q_SHM_ENSURE_EXIT,
@@ -22,7 +23,6 @@ use crate::sys::runtime::shm_budget::{
 // 1. Exit-callback registry & Cluster memory admission (`shm_pg.c` -> Rust)
 // =========================================================================
 
-pub type PgOnExitCb = unsafe extern "C" fn(c_int, usize);
 pub type CacheReclaimFn = unsafe extern "C" fn();
 
 const SHM_BEFORE_EXIT_CBS_MAX: usize = 128;

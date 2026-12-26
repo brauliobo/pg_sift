@@ -310,11 +310,11 @@
 	  "normal plan", "-", 1) \
 	X(dist_fused_radix, "FUSED_RADIX_CAP", "agg/distinct/fused.h", 65536, "entries", \
 	  "hash slots before filtered distinct counts share radix buckets", "pairs move to buckets or spill", "work_mem", 1) \
-	X(dist_pair_radix, "DU64G_RADIX_CAP", "rust/crates/sift-ffi/src/agg/exec/pipe/pg_exec.rs", 131072, "entries", \
+	X(dist_pair_radix, "DU64G_RADIX_CAP", "rust/crates/sift-pg-agg-exec/src/pipe/pg_exec.rs", 131072, "entries", \
 	  "hash slots before grouped distinct counts use radix buckets", "pairs move to buckets or spill", "work_mem", 1) \
-	X(dist_final_scratch, "-", "rust/crates/sift-ffi/src/agg/exec/pipe/pg_exec.rs", PG_UINT32_MAX, "entries", \
+	X(dist_final_scratch, "-", "rust/crates/sift-pg-agg-exec/src/pipe/pg_exec.rs", PG_UINT32_MAX, "entries", \
 	  "scratch table for the final reduction of one distinct bucket", "larger buckets reduce in place", "work_mem", 1) \
-	X(dist_bucket_bytes, "-", "rust/crates/sift-ffi/src/agg/exec/group/dist_tiered.rs", 4194304, "bytes", \
+	X(dist_bucket_bytes, "-", "rust/crates/sift-pg-agg-exec/src/group/dist_tiered.rs", 4194304, "bytes", \
 	  "share of hash memory for grouped distinct counts at the default settings", "larger sets spill", "work_mem", 1) \
 	X(agg_case_conds, "SIFT_AGG_MAX_CASE", "agg/engine.h", 4, "conditions", \
 	  "equalities ANDed in the WHEN of the CASE of a computed text key or argument of a SiftAgg scan (the columns of an arithmetic expression of an unnest are one more)", \

@@ -4,6 +4,7 @@
 //! `agg2_planner_ffi`, `flip5_agg_exec`, `r3_apc_ffi`, and `sift_abi`.
 
 use core::ffi::{c_char, c_int, c_void};
+pub use sift_pg_agg_exec::shared::plan_abi_unnest::CSiftAggInCol;
 
 pub(crate) use crate::agg::plan::abi::join::CSiftAggElemRte;
 pub(crate) use crate::agg::plan::abi::star::{CSiftStarDim, CSiftStarProbe, SIFT_STAR_MAX_PAY};
@@ -460,21 +461,6 @@ pub struct CSiftAggPathBound {
 
 pub(crate) use crate::abi::sift_types::CSiftAggKey;
 
-/// C-ABI mirror of `SiftAggInCol` (`src/agg/batch_source.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftAggInCol {
-    pub attno: i16,
-    pub typid: u32,
-    pub r#type: u32,
-    pub scale: i16,
-    pub prec: u8,
-    pub path: *const c_void,
-    pub numeric_match: *const c_void,
-    pub jsonb_cast: bool,
-    pub jint: bool,
-}
-
 /// C-ABI mirror of `Lit` (`src/agg/jsonpath.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -645,49 +631,6 @@ pub(crate) fn unnest_class(typid: u32) -> u32 {
     }
 }
 
-impl CSiftAggCol {
-    #[inline]
-    pub(crate) const fn zeroed() -> Self {
-        Self {
-            attno: 0,
-            typid: 0,
-            collid: 0,
-            scale: 0,
-            jleaf: 0,
-            jmember: 0,
-            jtype: false,
-            jsonb_cast: false,
-            jint: false,
-            src: 0,
-            dim: 0,
-            slot: 0,
-            derive: 0,
-        }
-    }
-}
-
-impl CSiftAggXElem {
-    #[inline]
-    pub(crate) const fn zeroed() -> Self {
-        Self {
-            r#fn: 0,
-            attno: 0,
-            r#type: 0,
-            group_leaf: 0,
-            image: 0,
-            key: core::ptr::null_mut(),
-            left: false,
-            semi: false,
-            vread: 0,
-            ncols: 0,
-            col_leaf: [0; SIFT_AGG_XELEM_COLS],
-            col_type: [0; SIFT_AGG_XELEM_COLS],
-            col_kind: [false; SIFT_AGG_XELEM_COLS],
-            col_valid_type: [0; SIFT_AGG_XELEM_COLS],
-        }
-    }
-}
-
 impl CSiftAggElemRte {
     #[inline]
     pub(crate) const fn zeroed() -> Self {
@@ -701,54 +644,6 @@ impl CSiftAggElemRte {
             names: core::ptr::null_mut(),
             types: core::ptr::null_mut(),
             kinds: core::ptr::null_mut(),
-        }
-    }
-}
-
-impl CSiftAggPipeGate {
-    #[inline]
-    pub(crate) const fn zeroed() -> Self {
-        Self {
-            reach: core::ptr::null(),
-            reach_arg: core::ptr::null_mut(),
-            raise: core::ptr::null(),
-            raise_jexpr: core::ptr::null(),
-            raise_arg: core::ptr::null(),
-            key_col: [0; SIFT_STAR_MAX_DIMS],
-            raise_groups: false,
-            groups_col: 0,
-            filter_col: core::ptr::null(),
-            first: [0; 1 + SIFT_STAR_MAX_DIMS],
-            first_col: [0; 1 + SIFT_STAR_MAX_DIMS],
-            late_row: core::ptr::null_mut(),
-            exists_err: core::ptr::null_mut(),
-            exists_stage: 0,
-            joined_off: core::ptr::null(),
-            derive_on: core::ptr::null(),
-        }
-    }
-}
-
-impl CSiftAggXTest {
-    #[inline]
-    pub(crate) const fn zeroed() -> Self {
-        Self {
-            need: 0,
-            nullable: false,
-            joined: false,
-            stream: 0,
-            doc_leaf: -1,
-            dim: -1,
-            ndims: 0,
-            stage: -1,
-            ncmps: 0,
-            cmp: [CSiftAggXCmp {
-                op: 0,
-                elem: 0,
-                outer: 0,
-                outer_type: 0,
-                group: 0,
-            }; SIFT_AGG_XCMPS],
         }
     }
 }

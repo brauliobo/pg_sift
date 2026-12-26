@@ -3,9 +3,9 @@
 pub use crate::f2::consts::SIFT_COV_CORRECT;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::{offset_of, size_of};
+pub use sift_pg_agg_exec::shared::f2_preagg_core::CSiftAggPgItem;
 
 use crate::agg_core::exec::CSiftVec;
-use crate::agg_core::exec::expr_str::CSiftAggCol;
 use crate::f2::agg::preagg::elem_month::{CSiftPreaggCubeDesc, SIFT_PREAGG_MAX_DIMS};
 use crate::f2::agg::preagg::scope::CSiftKeyDict;
 use crate::f2::agg::preagg::source_preds::{CSiftPreaggBindLayout, SIFT_PREAGG_MAX_CUBES};
@@ -596,15 +596,6 @@ pub struct CSiftPreaggGran {
     pub _pad0: [u8; 6],
     pub read_key: u64,
     pub soa: *mut c_void,
-}
-
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftAggPgItem {
-    pub expr: *mut c_void,
-    pub restype: u32,
-    pub nin: c_int,
-    pub col: [CSiftAggCol; 256],
 }
 
 #[repr(C)]

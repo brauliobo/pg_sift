@@ -2,6 +2,7 @@
 //! backed by `#![forbid(unsafe_code)]` `sift_planner::distinct_du64g::Du64GCore`.
 
 use core::ffi::c_void;
+pub use sift_pg_agg_exec::shared::plan_group_du64_grouped::SiftRsDu64G;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::check_interrupts;
@@ -12,10 +13,6 @@ use crate::agg::plan::common::c_slice;
 use crate::agg::plan::common::req_mut;
 use crate::c_host::CAbiHost;
 use crate::ffi_guard;
-
-/// Opaque FFI handle wrapping `Du64GCore`.
-#[derive(Debug)]
-pub struct SiftRsDu64G(pub(crate) Du64GCore);
 
 /// Creates a new `SiftRsDu64G`.
 pub extern "C" fn sift_rs_du64g_create(budget_bytes: u64, radix_cap: u64) -> *mut SiftRsDu64G {

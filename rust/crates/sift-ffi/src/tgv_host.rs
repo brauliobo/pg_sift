@@ -7,33 +7,20 @@
 
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
+#[cfg(feature = "host-pg")]
+pub use sift_pg_agg_exec::shared::externs::{
+    sift_tgv_gpu_built, sift_tgv_gpu_op, sift_tgv_order_op, sift_tgv_two_op,
+    sift_tgv_two_state_tail, sift_tgv_vx_op,
+};
+pub use sift_pg_agg_exec::shared::pg_host::CTgvIo;
+pub(crate) use sift_pg_agg_exec::shared::pg_host::{
+    ORD_RANK_CXT_NEW, VX_OP_COLL_INFO, VX_OP_EXPLAIN_META, VX_OP_LIST_LEN, VX_OP_LIST_NTH,
+    VX_OP_TEXT_PARTS,
+};
 
 use sift_abi::{HostBufFile, HostMemCtx, SiftErrBuf, SiftStatus};
 
 use crate::c_host::{sift_host_alloc, sift_host_free};
-
-/// Shared flat transfer buffer for `sift_tgv_*_op` leaf dispatchers.
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CTgvIo {
-    pub p: [*mut c_void; 6],
-    pub i: [i64; 6],
-    pub u: [u64; 6],
-    pub f: [f64; 2],
-    pub b: [bool; 6],
-}
-
-impl Default for CTgvIo {
-    fn default() -> Self {
-        Self {
-            p: [ptr::null_mut(); 6],
-            i: [0; 6],
-            u: [0; 6],
-            f: [0.0; 2],
-            b: [false; 6],
-        }
-    }
-}
 
 pub(crate) use crate::r3_csys_ffi::par_pool::{sift_par_pool_threads, sift_par_pool_usable};
 
@@ -64,8 +51,6 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
 
-    pub(crate) fn sift_tgv_order_op(op: u32, io: *mut CTgvIo, err: *mut SiftErrBuf) -> SiftStatus;
-    pub(crate) fn sift_tgv_vx_op(op: u32, io: *mut CTgvIo, err: *mut SiftErrBuf) -> SiftStatus;
     pub(crate) fn sift_tgv_vx_row_try(
         op: u32,
         io: *mut CTgvIo,
@@ -80,16 +65,12 @@ unsafe extern "C" {
         out: *mut u64,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
-    pub(crate) fn sift_tgv_gpu_built() -> bool;
-    pub(crate) fn sift_tgv_gpu_op(op: u32, io: *mut CTgvIo, err: *mut SiftErrBuf) -> SiftStatus;
     pub(crate) fn sift_tgv_fuse_cb(
         op: c_int,
         vctx: *const c_void,
         io: *mut c_void,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
-    pub(crate) fn sift_tgv_two_state_tail(st: *mut c_void) -> *mut c_void;
-    pub(crate) fn sift_tgv_two_op(op: u32, io: *mut CTgvIo, err: *mut SiftErrBuf) -> SiftStatus;
     pub(crate) fn sift_tgv_explain_op(
         op: u32,
         es: *mut c_void,
@@ -137,7 +118,6 @@ pub(crate) const ORD_BUFFILE_CREATE: u32 = 5;
 pub(crate) const ORD_PHASE_VISIT: u32 = 6;
 pub(crate) const ORD_BSORT_TUPLE_INIT: u32 = 7;
 pub(crate) const ORD_BSORT_TUPLE_FREE: u32 = 8;
-pub(crate) const ORD_RANK_CXT_NEW: u32 = 9;
 pub(crate) const ORD_RANK_APPLY_CMP: u32 = 10;
 pub(crate) const ORD_RANK_DETOAST: u32 = 11;
 pub(crate) const ORD_RANK_TOAST_RAW_SIZE: u32 = 12;
@@ -180,20 +160,16 @@ pub(crate) const VX_OP_VAR_INFO: u32 = 3;
 pub(crate) const VX_OP_INPUT_HOLDS: u32 = 4;
 pub(crate) const VX_OP_DATUM_COPY_VARLENA: u32 = 5;
 pub(crate) const VX_OP_NUMERIC_CONST: u32 = 6;
-pub(crate) const VX_OP_TEXT_PARTS: u32 = 7;
 pub(crate) const VX_OP_PARAM_EVAL: u32 = 8;
 pub(crate) const VX_OP_ZONE_RESOLVE: u32 = 9;
 pub(crate) const VX_OP_DATE_COERCED: u32 = 10;
 pub(crate) const VX_OP_UNWRAP_CONST: u32 = 11;
-pub(crate) const VX_OP_LIST_NTH: u32 = 12;
 pub(crate) const VX_OP_CASE_WHEN_NTH: u32 = 13;
 pub(crate) const VX_OP_ARRAY_UNPACK: u32 = 14;
 pub(crate) const VX_OP_QUAL_PREPASS: u32 = 15;
 pub(crate) const VX_OP_TEXT_CONST: u32 = 16;
-pub(crate) const VX_OP_COLL_INFO: u32 = 17;
 pub(crate) const VX_OP_EXT_PAT_TEXT: u32 = 18;
 pub(crate) const VX_OP_EXT_NODE_INFO: u32 = 19;
-pub(crate) const VX_OP_LIST_LEN: u32 = 20;
 pub(crate) const VX_OP_IN_SET_ADD_NUM: u32 = 21;
 pub(crate) const VX_OP_VEXPR_FILTER: u32 = 22;
 pub(crate) const VX_OP_GROUP_ORDER_INIT: u32 = 23;
@@ -202,55 +178,13 @@ pub(crate) const VX_OP_GROUP_ORDER_NEXT_SLOT: u32 = 25;
 pub(crate) const VX_OP_GROUP_ORDER_END: u32 = 26;
 pub(crate) const VX_OP_GROUP_ORDER_SPREAD: u32 = 27;
 pub(crate) const VX_OP_GROUP_ORDER_SWEEP: u32 = 28;
-pub(crate) const VX_OP_EXPLAIN_META: u32 = 29;
 pub(crate) const VX_OP_IN_SET_NUM_COPY: u32 = 30;
 
 // ---- GPU / Worker opcodes ----
 
-pub(crate) const GPU_OP_FORMAT: u32 = 1;
-pub(crate) const GPU_OP_CMP_STRAT: u32 = 2;
-pub(crate) const GPU_OP_TOPK_ORDER: u32 = 3;
-pub(crate) const GPU_OP_PLAN_CALL: u32 = 4;
-pub(crate) const GPU_OP_UNITS_OPEN: u32 = 5;
-pub(crate) const GPU_OP_FOLD_GROUP: u32 = 6;
-pub(crate) const GPU_OP_GROUP_NEW_FREE: u32 = 7;
-pub(crate) const GPU_OP_DIAG_WARN: u32 = 8;
-pub(crate) const GPU_OP_DIAG_ERR: u32 = 9;
-pub(crate) const GPU_OP_DSM_TRY: u32 = 10;
-pub(crate) const GPU_OP_DSM_FIND: u32 = 11;
-pub(crate) const GPU_OP_REG_WORKER: u32 = 12;
-pub(crate) const GPU_OP_WAIT_LATCH: u32 = 13;
-pub(crate) const GPU_OP_NOW_US: u32 = 14;
-pub(crate) const GPU_OP_CANCELLED: u32 = 15;
-pub(crate) const GPU_OP_IDLE_RELEASE: u32 = 16;
-pub(crate) const GPU_OP_WORKER_INIT: u32 = 17;
-pub(crate) const GPU_OP_WORKER_SERVE_TRY: u32 = 18;
-pub(crate) const GPU_OP_WORKER_LOG: u32 = 19;
-pub(crate) const GPU_OP_WORKER_EXIT: u32 = 20;
-pub(crate) const GPU_OP_MCXT_RELEASE_DEL: u32 = 21;
-pub(crate) const GPU_OP_OWN_PTR: u32 = 22;
-pub(crate) const GPU_OP_TOPN_SPEC_INFO: u32 = 23;
-pub(crate) const GPU_OP_VAR_CONST: u32 = 24;
-pub(crate) const GPU_OP_NULLTEST_VAR: u32 = 25;
-pub(crate) const GPU_OP_INLIST_UNPACK: u32 = 26;
-pub(crate) const GPU_OP_INDEX_OPFAMILY: u32 = 27;
-pub(crate) const GPU_OP_NODE_TAG_GPU: u32 = 28;
 pub(crate) const GPU_OP_FUSE_CURSOR_BITS: u32 = 29;
 
 // ---- Two-Level Plan / Exec / Join / Spine / Disjoint opcodes ----
-
-pub(crate) const TWO_OP_LIST: u32 = 1;
-pub(crate) const TWO_OP_BMS: u32 = 2;
-pub(crate) const TWO_OP_NODE: u32 = 3;
-pub(crate) const TWO_OP_CAT: u32 = 4;
-pub(crate) const TWO_OP_PLAN: u32 = 5;
-pub(crate) const TWO_OP_EXEC: u32 = 6;
-pub(crate) const TWO_OP_TSORT: u32 = 7;
-pub(crate) const TWO_OP_STORE: u32 = 8;
-pub(crate) const TWO_OP_EXTPLAN: u32 = 9;
-pub(crate) const TWO_OP_AGG_CALL: u32 = 10;
-pub(crate) const TWO_OP_EXPLAIN: u32 = 11;
-pub(crate) const TWO_OP_STATE_CSS: u32 = 12;
 
 #[inline]
 pub(crate) unsafe fn mcxt_alloc(

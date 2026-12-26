@@ -2,6 +2,7 @@
 //! `#![forbid(unsafe_code)]` `sift_planner::distinct_u64`.
 
 use core::ffi::c_void;
+pub use sift_pg_agg_exec::shared::plan_group_distinct_u64::SiftRsDistinctU64;
 
 pub use sift_planner::distinct_u64::{
     DU64_FIRST_CAP, DistinctU64Core, SiftDuPair, SiftDuStats, dedup_into, du64_mix, du64_pair_hash,
@@ -9,10 +10,6 @@ pub use sift_planner::distinct_u64::{
 };
 
 use crate::agg::plan::common::{c_slice, c_slice_mut};
-
-/// Opaque FFI handle wrapping `DistinctU64Core`.
-#[derive(Debug)]
-pub struct SiftRsDistinctU64(pub(crate) DistinctU64Core);
 
 /// Deduplicates non-zero `vals[..n]` into open-addressed `tab[..cap]` (`sift_du64_dedup_slice`).
 ///

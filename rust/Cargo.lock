@@ -310,6 +310,7 @@ dependencies = [
  "sift-ht",
  "sift-keystore",
  "sift-maint",
+ "sift-pg-agg-exec",
  "sift-pg-base",
  "sift-pg-bm25",
  "sift-pg-col",
@@ -389,6 +390,35 @@ dependencies = [
  "sift-abi",
  "sift-quarantine",
  "sift-shm",
+]
+
+[[package]]
+name = "sift-pg-agg-exec"
+version = "6.0.0"
+dependencies = [
+ "sift-abi",
+ "sift-agg-exec",
+ "sift-agg-group",
+ "sift-agg-two",
+ "sift-agg-vexpr",
+ "sift-col-am",
+ "sift-cost",
+ "sift-f1-col",
+ "sift-f2-agg",
+ "sift-f2-preagg",
+ "sift-gpu",
+ "sift-host",
+ "sift-ht",
+ "sift-pg-base",
+ "sift-pg-bm25",
+ "sift-pg-col",
+ "sift-pg-core",
+ "sift-plan-ir",
+ "sift-planner",
+ "sift-shm",
+ "sift-simd",
+ "sift-sketches",
+ "sift-vec",
 ]
 
 [[package]]

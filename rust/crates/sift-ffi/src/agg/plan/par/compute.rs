@@ -5,6 +5,7 @@ use crate::pg::externs::get_hash_memory_limit;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
+pub use sift_pg_agg_exec::shared::plan_par_compute::CParSizes;
 
 use sift_vec::par_compute::{
     ParArenaSizes, pack_valid_from_isnull, par_affine_holds, par_arenas_state_size,
@@ -53,28 +54,6 @@ unsafe fn arena_alloc(a: *mut CSiftArena, n: usize, align: usize) -> *mut c_void
 pub struct CSiftParCol {
     pub v: *const i64,
     pub isnull: *const bool,
-}
-
-/// C-ABI mirror of `ParSizes` (`src/agg/par/run_int.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CParSizes {
-    pub scratch: usize,
-    pub work: usize,
-    pub state_min: usize,
-    pub state_want: usize,
-}
-
-impl From<ParArenaSizes> for CParSizes {
-    #[inline]
-    fn from(s: ParArenaSizes) -> Self {
-        Self {
-            scratch: s.scratch,
-            work: s.work,
-            state_min: s.state_min,
-            state_want: s.state_want,
-        }
-    }
 }
 
 /// Slices integer columns `fact[0..nfact]` over `[at, at + cnt)` into `SiftVec`s (`sift_rs_par_star_slice`).

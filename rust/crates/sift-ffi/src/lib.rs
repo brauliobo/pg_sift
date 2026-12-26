@@ -120,6 +120,7 @@ pub(crate) use agg::plan::compat::agg_core_plan as flip6_planner;
 pub(crate) use agg::plan::compat::agg_core_plan as plan_pg_ffi;
 #[cfg(feature = "host-pg")]
 pub(crate) use agg::plan::compat::agg_core_plan as r3_apc_ffi;
+#[cfg(feature = "host-pg")]
 pub(crate) use agg::plan::compat::agg_plan_ffi;
 #[cfg(feature = "host-pg")]
 pub(crate) use agg::plan::compat::agg_plan_pl_rest_ffi;

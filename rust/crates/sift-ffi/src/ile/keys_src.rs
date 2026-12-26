@@ -4,6 +4,7 @@
 use crate::abi::consts::{ACCESS_SHARE_LOCK, NO_LOCK};
 use core::ffi::{c_int, c_void};
 use core::ptr;
+pub use sift_pg_agg_exec::shared::ile_keys_src::CSiftAggRelSource;
 
 use sift_host::SiftError;
 
@@ -23,19 +24,6 @@ use super::util::{sift_agg_rel_owned, sift_agg_rel_row_frac};
 
 use crate::agg_core::plan::consts::SIFT_OPEN_OPS;
 use crate::agg_core::plan::pb::cost_scan::CSiftAggCostIn;
-
-/// C-ABI mirror of `SiftAggRelSource` (`src/agg/source_rel.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftAggRelSource {
-    pub reloid: u32,
-    pub heapoid: u32,
-    pub is_table: bool,
-    pub scan_relid: u32,
-    pub input: SiftAggInputC,
-    pub ix: *mut c_void,
-    pub part_att: *const i16,
-}
 
 /* ---- 1. source_rel ---- */
 

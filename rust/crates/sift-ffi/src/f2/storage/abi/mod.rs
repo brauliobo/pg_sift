@@ -258,7 +258,7 @@ pub(crate) const LOCK_EX: c_int = 2;
 #[cfg(feature = "host-pg")]
 pub(crate) const LOCK_NB: c_int = 4;
 #[cfg(feature = "host-pg")]
-pub(crate) const ESRCH: c_int = 3;
+pub(crate) use sift_pg_agg_exec::shared::f2_storage::ESRCH;
 #[cfg(feature = "host-pg")]
 pub(crate) const SIFT_TIER_CHUNK: u64 = 1 << 20;
 #[cfg(feature = "host-pg")]

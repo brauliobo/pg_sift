@@ -3,6 +3,7 @@
 
 use core::ptr;
 use sift_abi::pg::INT4OID;
+pub use sift_pg_agg_exec::shared::plan_join_series::CSiftSeriesIn;
 
 use sift_planner::agg2_core::series_bounds;
 pub use sift_planner::join_exec::CSiftSeriesCursor;
@@ -11,20 +12,6 @@ use sift_planner::join_exec::series_expand;
 use crate::agg_core::exec::{CSiftVec, SVEC_I32};
 
 use crate::agg::plan::common::{c_slice, c_slice_mut};
-
-/// C-ABI mirror of `SiftSeriesIn` (`src/agg/join/series.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftSeriesIn {
-    pub lo: *const CSiftVec,
-    pub hi: *const CSiftVec,
-    pub active: *const u64,
-    pub n: u16,
-    pub step: i64,
-    pub min: i64,
-    pub max: i64,
-    pub left: bool,
-}
 
 /// Constructs a `SiftSeriesIn` for `type` (`INT4OID` or `INT8OID`) (`sift_series_in`).
 pub extern "C" fn sift_series_in(typid: u32, step: i64, left: bool) -> CSiftSeriesIn {

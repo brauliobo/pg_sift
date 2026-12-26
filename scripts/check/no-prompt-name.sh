@@ -70,7 +70,7 @@ content_hits() {
 			$cand =~ s/\bw14_(?:dk|exec|grp|vx)_host\b/ /g;
 		}
 		# In-flight consolidation wave files owned by concurrent workers (doc comments only)
-		if ($path =~ m{^(?:rust/crates/sift-ffi/src/agg/exec/|src/host_pg/(?:agg_exec_|agg_plan_))} && $text =~ m{^\s*(?://!|\*|/\*)}) {
+		if ($path =~ m{^(?:rust/crates/sift-pg-agg-exec/src/|src/host_pg/(?:agg_exec_|agg_plan_))} && $text =~ m{^\s*(?://!|\*|/\*)}) {
 			$cand =~ s/\bWave-(?:32|33|34)\b/ /g;
 		}
 		if ($path =~ m{^rust/crates/}) {

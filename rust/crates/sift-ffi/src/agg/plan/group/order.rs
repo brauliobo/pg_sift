@@ -7,6 +7,7 @@
 
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
+pub(crate) use sift_pg_agg_exec::shared::plan_group_order::SWEEP_GROUP_BYTES;
 
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_col_am::osa::{
@@ -31,8 +32,6 @@ use crate::tgv_host::{
 };
 
 const MAX_ALLOC_SIZE: u64 = 0x3fff_ffff;
-pub(crate) const SWEEP_GROUP_BYTES: f64 = 256.0;
-
 pub type SiftAggGroupNext = unsafe extern "C" fn(*mut c_void, *mut c_void) -> bool;
 
 /// Opaque Rust state backing `SiftAggOrder *` (`src/agg/group/order.h`).

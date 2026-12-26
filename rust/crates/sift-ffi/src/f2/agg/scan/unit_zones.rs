@@ -3,6 +3,7 @@
 
 pub(crate) use crate::f2::agg::leaf::ops::sift_f2e_pg_unit_zones_run;
 use core::ffi::c_void;
+pub use sift_pg_agg_exec::shared::f2_scan_unit_zones::CSiftUnitZone;
 
 use crate::f2::storage::l0::zone_verdict::SiftZone;
 use sift_abi::format::{SIFT_ZONE_FLOAT, SIFT_ZONE_NONE};
@@ -11,21 +12,6 @@ use crate::abi::SIFT_CDCOL_IS_NULL;
 use crate::f2::consts::SIFT_CDCOL_KEY_ABSENT;
 use sift_abi::SiftErrBuf;
 use sift_abi::agg::SIFT_CELL_INT;
-
-/// C-ABI mirror of `SiftUnitZone` (`src/core/scan_types.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSiftUnitZone {
-    pub min: i64,
-    pub max: i64,
-    pub rows: u32,
-    pub nnull: u32,
-    pub loose: u32,
-    pub lmin: i64,
-    pub lmax: i64,
-    pub exact: bool,
-    pub vals: bool,
-}
 
 /// Builds a `SiftUnitZone` from a granule's `SiftZone` (`sift_rs_unit_zone_from_granule`).
 ///

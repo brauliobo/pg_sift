@@ -3,6 +3,9 @@
 //! `sift_plan_ir::{shape, refusal}`.
 
 use core::slice;
+pub use sift_pg_agg_exec::shared::plan_ir_shape_refuse::{
+    SiftDateBin, SiftDateBinShape, SiftInterval16,
+};
 
 use crate::agg::plan::common::write_opt;
 use core::ffi::{CStr, c_char, c_int, c_void};
@@ -136,39 +139,6 @@ pub struct SiftAsofShape {
 pub struct SiftAsofSpec {
     pub dir: c_int,
     pub strict: bool,
-}
-
-/// C-ABI mirror of `SiftInterval16` (`src/agg/vec.h`, 16-byte aligned).
-#[repr(C, align(16))]
-#[derive(Clone, Copy, Debug, Default)]
-pub struct SiftInterval16 {
-    pub time: i64,
-    pub day: i32,
-    pub month: i32,
-}
-
-/// C-ABI mirror of `SiftDateBinShape` (`src/agg/plan/shape.h`).
-#[repr(C)]
-#[derive(Clone, Copy, Debug)]
-pub struct SiftDateBinShape {
-    pub stride_const: bool,
-    pub stride_null: bool,
-    pub origin_const: bool,
-    pub origin_null: bool,
-    pub source_ok: bool,
-    pub stride: SiftInterval16,
-    pub origin: i64,
-}
-
-/// C-ABI mirror of `SiftDateBin` (`src/agg/win/datebin.h`).
-#[repr(C)]
-#[derive(Clone, Copy, Debug, Default)]
-pub struct SiftDateBin {
-    pub stride_us: i64,
-    pub origin: i64,
-    pub date_source: bool,
-    pub out_date: bool,
-    pub stride_status: c_int,
 }
 
 /// C-ABI mirror of `SiftWinShapeFunc`.

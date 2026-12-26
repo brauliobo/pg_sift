@@ -31,7 +31,7 @@ RS_TOKEN_RE = re.compile(
     r'r(#*)"(?s:.*?)"\1|"(?:\\.|[^"\\])*"|//[^\n]*|/\*(?:[^*]|\*(?!/))*\*/'
 )
 
-FFI_CRATES = ("sift-ffi", "sift-pg-base", "sift-pg-core", "sift-pg-bm25", "sift-pg-col")
+FFI_CRATES = ("sift-ffi", "sift-pg-agg-exec", "sift-pg-base", "sift-pg-bm25", "sift-pg-col", "sift-pg-core")
 TRANSMUTE_RE = re.compile(
     r"\b(?:(?:core|std)::mem::transmute(?:_copy)?|mem::transmute(?:_copy)?|transmute(?:_copy)?\s*(?:::<|\())"
 )

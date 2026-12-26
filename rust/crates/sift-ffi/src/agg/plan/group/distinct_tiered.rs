@@ -3,6 +3,7 @@
 //! `sift_planner::distinct_tiered`.
 
 use core::ffi::c_void;
+pub use sift_pg_agg_exec::shared::plan_group_distinct_tiered::SiftRsTieredSet;
 
 use sift_planner::distinct_tiered::{TieredAcc, TieredSetCore, tiered_finalize};
 use sift_planner::distinct_u64::SiftDuStats;
@@ -10,10 +11,6 @@ use sift_planner::distinct_u64::SiftDuStats;
 use crate::agg::plan::common::c_slice_mut;
 use crate::agg::plan::expr::acc_wide::SiftAggAcc;
 use crate::agg::plan::group::du64_grouped::SiftRsDu64G;
-
-/// Opaque FFI handle wrapping `TieredSetCore`.
-#[derive(Debug)]
-pub struct SiftRsTieredSet(TieredSetCore);
 
 #[inline]
 const fn to_tiered(a: SiftAggAcc) -> TieredAcc {

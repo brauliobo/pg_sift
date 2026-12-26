@@ -57,6 +57,12 @@ objs       = $(patsubst $(SRC)/%.c,$(B)/lib/%.o,$(wildcard $(addprefix $(SRC)/,$
 
 include $(wildcard mk/*.mk)
 
+# These run aggregate execution.
+AGG_EXEC_TESTS = agg/ht/core agg/ht/spill agg/ht/twolevel agg/jsonb_order agg/par/distinct agg/par/radix agg/par/radix_bench agg/par/rows \
+                 agg/par/star agg/par/tseries agg/par/unnest agg/par/win agg/vexpr/compile col/f2/preagg/wire_compat core/par/group \
+                 core/simd_dispatch
+$(foreach t,$(AGG_EXEC_TESTS),$(eval FX_$(t) += $(B)/aggshim.o))
+
 GRANULE_FX += $(FX_CRC)
 
 all: $(addprefix $(B)/,$(TESTS) $(BENCHES))
@@ -85,6 +91,7 @@ $(eval $(call common_obj,$(B),mcxtshim))
 $(eval $(call common_obj,$(B),trapshim))
 $(eval $(call common_obj,$(B),memshim))
 $(eval $(call common_obj,$(B),cpushim))
+$(eval $(call common_obj,$(B),aggshim))
 
 $(B)/%.o: %.c | $(B)/core/code_id.h
 	@mkdir -p $(@D)

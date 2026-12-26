@@ -1,9 +1,10 @@
 //! Typed `#[repr(C)]` C-ABI mirrors for `SiftF1Src`, `SiftColSource`,
 //! `SiftDirSnapshot`, `SiftColIndexStats`, `SiftAggSpec`, and `ScanKeyData`.
 
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_int, c_void};
 use sift_abi::agg::{SIFT_VEC_LEN, SIFT_VEC_WORDS};
 use sift_abi::ffi::CItemPointerData;
+pub use sift_pg_agg_exec::shared::f1_abi_src::{SiftAggInColC, SiftAggInputC};
 
 use sift_abi::HostMemCtx;
 
@@ -94,49 +95,6 @@ pub struct SiftDeltaReaderC {
     pub snapshot: *mut c_void,
     pub source: *mut c_void,
     pub position: u32,
-}
-
-/// C-ABI mirror of `SiftAggInCol` (`src/agg/batch_source.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftAggInColC {
-    pub attno: i16,
-    pub typid: u32,
-    pub r#type: c_int,
-    pub scale: i16,
-    pub prec: u8,
-    pub path: *const c_void,
-    pub numeric_match: *const c_void,
-    pub jsonb_cast: bool,
-    pub jint: bool,
-}
-
-/// C-ABI mirror of `SiftAggInMask` (`src/agg/batch_source.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftAggInMaskC {
-    pub attno: i16,
-    pub key: *mut c_char,
-}
-
-/// C-ABI mirror of `SiftAggInput` (`src/agg/batch_source.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftAggInputC {
-    pub indexoid: u32,
-    pub is_table: bool,
-    pub nkeys: c_int,
-    pub keys: [i16; INDEX_MAX_KEYS],
-    pub ncols: c_int,
-    pub col: [SiftAggInColC; SIFT_AGG_MAX_COLS],
-    pub nmasks: c_int,
-    pub mask: [SiftAggInMaskC; SIFT_AGG_MAX_MASKS],
-    pub estate: *mut c_void,
-    pub part_att: *const i16,
-    pub sip: *const c_void,
-    pub sip_slot: c_int,
-    pub sip_stats: *mut c_void,
-    pub par: *const c_void,
 }
 
 /// C-ABI mirror of `SiftF1TextTest` (`src/col/f1/store_src.h`).

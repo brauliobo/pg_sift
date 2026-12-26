@@ -1,6 +1,9 @@
 //! Full Rust implementation of `src/agg/qual/jsonb.c` (`agg_plan_qual_jsonb.c` 762 LOC),
 //! backed by `sift_ht::{jsonb_qual,jsonb_rules,jsonb_vars}`.
 
+pub(crate) use sift_pg_agg_exec::shared::plan_qual_jsonb::{
+    TAG_CASEEXPR, TAG_COALESCE, TAG_COERCEVIAIO,
+};
 #[cfg(feature = "host-pg")]
 pub(crate) mod eval;
 
@@ -36,9 +39,6 @@ use crate::agg::plan::qual::jsonb_vars::{
     jq_eval, jq_vars_step, jsonb_doc_att, jsonb_spec_type_clash, jsonb_text_unambiguous,
 };
 
-pub(crate) const TAG_CASEEXPR: u64 = 10;
-pub(crate) const TAG_COALESCE: u64 = 11;
-pub(crate) const TAG_COERCEVIAIO: u64 = 30;
 use crate::agg::plan::consts::TAG_LIST;
 
 pub(crate) const IS_NOT_NULL_TEST: u64 = 1;

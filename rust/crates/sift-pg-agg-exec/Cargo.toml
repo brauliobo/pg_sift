@@ -1,0 +1,64 @@
+[package]
+name = "sift-pg-agg-exec"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+default = []
+host-pg = ["sift-host/host-pg", "sift-pg-base/host-pg", "sift-pg-core/host-pg", "sift-pg-bm25/host-pg", "sift-pg-col/host-pg"]
+host-embed = ["sift-host/host-embed", "sift-pg-base/host-embed", "sift-pg-core/host-embed", "sift-pg-bm25/host-embed", "sift-pg-col/host-embed"]
+testing = ["sift-pg-base/testing", "sift-pg-core/testing", "sift-pg-bm25/testing", "sift-pg-col/testing"]
+sb-shift-3 = ["sift-pg-base/sb-shift-3", "sift-pg-core/sb-shift-3", "sift-pg-bm25/sb-shift-3", "sift-pg-col/sb-shift-3"]
+simd-none = ["sift-pg-base/simd-none", "sift-pg-core/simd-none", "sift-pg-bm25/simd-none", "sift-pg-col/simd-none", "sift-simd/simd-none"]
+have-lz4 = ["sift-pg-base/have-lz4", "sift-pg-core/have-lz4", "sift-pg-bm25/have-lz4", "sift-pg-col/have-lz4"]
+have-zstd = ["sift-pg-base/have-zstd", "sift-pg-core/have-zstd", "sift-pg-bm25/have-zstd", "sift-pg-col/have-zstd"]
+
+[dependencies]
+sift-abi.workspace = true
+sift-agg-exec.workspace = true
+sift-agg-group.workspace = true
+sift-agg-two.workspace = true
+sift-agg-vexpr.workspace = true
+sift-col-am.workspace = true
+sift-cost.workspace = true
+sift-f1-col.workspace = true
+sift-f2-agg.workspace = true
+sift-f2-preagg.workspace = true
+sift-gpu.workspace = true
+sift-host.workspace = true
+sift-ht.workspace = true
+sift-pg-base.workspace = true
+sift-pg-core.workspace = true
+sift-pg-bm25.workspace = true
+sift-pg-col.workspace = true
+sift-plan-ir.workspace = true
+sift-planner.workspace = true
+sift-shm.workspace = true
+sift-simd.workspace = true
+sift-sketches.workspace = true
+sift-vec.workspace = true
+
+# C-ABI unsafe boundary shared by the sift-pg-* crates.
+[lints.rust]
+unsafe_code = "allow"
+unsafe_op_in_unsafe_fn = "deny"
+missing_debug_implementations = "warn"
+elided_lifetimes_in_paths = "warn"
+trivial_numeric_casts = "warn"
+unused_must_use = "deny"
+
+[lints.clippy]
+all = { level = "deny", priority = -1 }
+undocumented_unsafe_blocks = "deny"
+unwrap_used = "warn"
+expect_used = "warn"
+indexing_slicing = "allow"
+redundant_clone = "warn"
+needless_collect = "warn"
+manual_let_else = "warn"
+match_same_arms = "warn"
+inefficient_to_string = "warn"
+trivially_copy_pass_by_ref = "warn"

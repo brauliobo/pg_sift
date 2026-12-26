@@ -1,8 +1,12 @@
 //! Rust evaluator driver for `src/agg/expr/pg.h`, backed by `#![forbid(unsafe_code)]`
 //! `sift_col_am::expr_eval` and `r3_apv_ffi::expr_coal_cache` primitives.
 
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::ptr;
+pub use sift_pg_agg_exec::shared::sys_crt_expr_eval::CSiftAggPgExpr;
+pub(crate) use sift_pg_agg_exec::shared::sys_crt_expr_eval::{
+    CSiftAggStep, CSiftCoalesceArg, MAX_COLS,
+};
 
 use sift_col_am::expr_eval::{
     CoalArgSpec, ExprEvalHost, VEC_LEN, VEC_WORDS, run_coal_derive, run_coal_eval, run_derive_row,
@@ -16,10 +20,9 @@ use crate::agg_core::exec::{
 };
 use crate::guard::host_try_uninit;
 use crate::r3_apv_ffi::expr_coal_cache::{
-    CSiftValCache, sift_rs_coal_can_put_vec, sift_rs_coal_put_vec_native,
-    sift_rs_pgexpr_derive_end, sift_rs_val_cache_extract_text, sift_rs_val_cache_finish_insert,
-    sift_rs_val_cache_hash, sift_rs_val_cache_lookup, sift_rs_val_cache_note_frozen_miss,
-    sift_rs_val_cache_prepare_insert,
+    sift_rs_coal_can_put_vec, sift_rs_coal_put_vec_native, sift_rs_pgexpr_derive_end,
+    sift_rs_val_cache_extract_text, sift_rs_val_cache_finish_insert, sift_rs_val_cache_hash,
+    sift_rs_val_cache_lookup, sift_rs_val_cache_note_frozen_miss, sift_rs_val_cache_prepare_insert,
 };
 use crate::r3_apv_ffi::s1_expr::pgexpr_resolve;
 use crate::r3_apv_ffi::s1_host::{s1_exec_6, s1_exec_q};
@@ -56,58 +59,7 @@ fn put_const_row(
     Ok(())
 }
 
-pub(crate) const MAX_COLS: usize = 256;
-
 pub(crate) use crate::f2::agg::two::core::abi::CSiftAggPgIn;
-
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub(crate) struct CSiftCoalesceArg {
-    pub(crate) is_const: bool,
-    pub(crate) constisnull: bool,
-    pub(crate) in_idx: c_int,
-    pub(crate) constval: usize,
-}
-
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub(crate) struct CSiftCoalescePlan {
-    pub(crate) active: bool,
-    pub(crate) all_simple: bool,
-    pub(crate) nargs: c_int,
-    pub(crate) arg: [CSiftCoalesceArg; MAX_COLS],
-}
-
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub(crate) struct CSiftAggStep {
-    pub(crate) us: i64,
-    pub(crate) zone: *mut c_void,
-}
-
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftAggPgExpr {
-    pub(crate) cx: *mut c_void,
-    pub(crate) result_cx: *mut c_void,
-    pub(crate) restype: u32,
-    pub(crate) res_of: u32,
-    pub(crate) res_native: bool,
-    pub(crate) eval_typlen: i16,
-    pub(crate) eval_byval: bool,
-    pub(crate) res_typlen: i16,
-    pub(crate) res_typbyval: bool,
-    pub(crate) state: *mut c_void,
-    pub(crate) econtext: *mut c_void,
-    pub(crate) slot: *mut c_void,
-    pub(crate) nin: c_int,
-    pub(crate) inputs: [CSiftAggPgIn; MAX_COLS],
-    pub(crate) step: CSiftAggStep,
-    pub(crate) val_cache: *mut CSiftValCache,
-    pub(crate) coal: CSiftCoalescePlan,
-    pub(crate) vals: [usize; VEC_LEN],
-    pub(crate) isnull: [bool; VEC_LEN],
-}
 
 pub(crate) unsafe fn eval_one_row_pub(
     x: &mut CSiftAggPgExpr,

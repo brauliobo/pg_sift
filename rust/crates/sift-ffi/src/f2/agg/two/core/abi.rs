@@ -3,6 +3,7 @@
 
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::{align_of, offset_of, size_of};
+pub use sift_pg_agg_exec::shared::f2_two_core::CSiftAggPgIn;
 
 use crate::agg_core::exec::CSiftVec;
 use crate::agg_core::exec::expr_str::CSiftAggCol;
@@ -628,13 +629,7 @@ pub use crate::f2::agg::preagg::core::abi::CSiftPreaggStored;
 
 pub use crate::f2::agg::preagg::core::abi::CSiftPreaggCubeStats;
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSiftAggPgIn {
-    pub typid: u32,
-    pub scale: i32,
-}
-
+#[allow(unused_imports)]
 pub use crate::f2::agg::preagg::core::abi::CSiftAggPgItem;
 
 #[repr(C)]

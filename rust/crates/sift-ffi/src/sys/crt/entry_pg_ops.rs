@@ -815,6 +815,7 @@ pub(super) unsafe fn pg_init_core() {
             active: sift_cpu.active as u32,
         };
         pg_rs_call(ptr::null_mut(), |eb| crate::sift_rs_init(&rs_cpu, eb));
+        crate::agg::exec_host::sift_rs_agg_exec_install();
         sift_cpu_register(rs_cpu_rebind_cb);
 
         sift_nan_init();

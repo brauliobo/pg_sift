@@ -7,6 +7,7 @@ pub(crate) use crate::sys::crt::host::worker_par::{
 };
 use core::cell::RefCell;
 use core::ffi::c_void;
+pub use sift_pg_agg_exec::shared::sys_crt_dispatch::CXactCb;
 
 use super::INVALID_OID;
 
@@ -14,7 +15,6 @@ pub const SIFT_XACT_LISTENERS: usize = 128;
 pub const SIFT_SYSCACHE_LISTENERS: usize = 64;
 const PLAIN_CACHE_SIZE: usize = 256;
 
-pub type CXactCb = Option<unsafe extern "C" fn(i32, *mut c_void)>;
 pub type CSubXactCb = Option<unsafe extern "C" fn(i32, u32, u32, *mut c_void)>;
 pub type CSyscacheCb = Option<unsafe extern "C" fn(usize, i32, u32)>;
 

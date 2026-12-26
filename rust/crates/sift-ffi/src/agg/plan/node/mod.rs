@@ -7,6 +7,7 @@
 //! Every C-ABI entrypoint executes inside `pg_rs_call` + `run_ffi` so zero
 //! `siglongjmp` unwinds ever cross a live Rust `Drop` frame.
 
+pub(crate) use sift_pg_agg_exec::shared::plan_node::CoreAArgs;
 #[cfg(feature = "host-pg")]
 pub mod callbacks;
 #[cfg(feature = "host-pg")]
@@ -77,34 +78,6 @@ pub(crate) use crate::abi::consts::SVD_PG_EXPR;
 pub(crate) const SSO_SCAN: i32 = 2;
 pub(crate) use crate::abi::consts::SIFT_VEC_ALIGN;
 pub(crate) use crate::abi::consts::SIFT_VEC_PAD;
-
-/// C-ABI argument block matching `CoreAArgs` in `src/host_pg/agg_exec_pg_core_a.c`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub(crate) struct CoreAArgs {
-    pub p: [*mut c_void; 8],
-    pub u: [u64; 6],
-    pub i: [i64; 4],
-    pub w: [u32; 6],
-    pub s: [i32; 4],
-    pub f: [f64; 4],
-    pub b: [bool; 6],
-}
-
-impl Default for CoreAArgs {
-    #[inline]
-    fn default() -> Self {
-        Self {
-            p: [ptr::null_mut(); 8],
-            u: [0; 6],
-            i: [0; 4],
-            w: [0; 6],
-            s: [0; 4],
-            f: [0.0; 4],
-            b: [false; 6],
-        }
-    }
-}
 
 unsafe extern "C" {
     fn sift_ca_op(op: u32, a: *mut CoreAArgs, err: *mut SiftErrBuf) -> SiftStatus;

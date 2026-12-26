@@ -8,6 +8,15 @@ pub(crate) use crate::abi::consts::AGG_REFUSE_COST;
 pub(crate) use crate::abi::consts::AGG_REFUSE_DETACHED;
 #[allow(unused_imports)]
 pub(crate) use crate::abi::consts::AGGKIND_NORMAL;
+pub use sift_pg_agg_exec::shared::plan_consts::SSC_INT;
+#[cfg(feature = "host-pg")]
+pub(crate) use sift_pg_agg_exec::shared::plan_consts::{
+    OUTER_VAR, SIFT_AGG_PGX_RELID, SIFT_FUSE_MAX_SPANS, SVD_NUM_EXPR, TAG_BOOLEXPR, TAG_CONST,
+    TAG_FUNCEXPR, TAG_NULLTEST, TAG_OPEXPR,
+};
+pub(crate) use sift_pg_agg_exec::shared::plan_consts::{
+    PVC_RECURSE_PLACEHOLDERS, SDB_OK, TAG_AGGREF, TAG_PARAM, TAG_PHV, TAG_VAR, TAG_WINDOWFUNC,
+};
 pub(crate) use sift_pg_base::abi::engine::plan::{
     AGG_REFUSE_NO_SOURCE, CMD_SELECT, IS_NULL, JOIN_INNER, LIMIT_OPTION_COUNT, RELOPT_JOINREL,
     RELOPT_OTHER_MEMBER_REL,
@@ -87,7 +96,6 @@ pub(crate) use crate::abi::consts::JOIN_SEMI;
 pub(crate) const LIMIT_OPTION_WITH_TIES: u64 = 1;
 pub const MAX_ALLOC_SIZE: u64 = 0x3fff_ffff;
 pub(crate) const OR_EXPR: u64 = 1;
-pub(crate) const OUTER_VAR: u32 = (-2i32) as u32;
 pub(crate) const PARAM_EXEC: u64 = 1;
 pub(crate) const PARAM_EXTERN: u64 = 0;
 pub(crate) const PG_CATALOG_NAMESPACE: u32 = 11;
@@ -132,7 +140,6 @@ pub(crate) use crate::abi::consts::SIFT_CSTAT_HAS_MSTATS;
 pub(crate) use crate::abi::consts::SIFT_CSTAT_HAS_NDV;
 #[allow(unused_imports)]
 pub(crate) use crate::abi::consts::SIFT_CSTAT_HAS_RANGE;
-pub(crate) const SIFT_FUSE_MAX_SPANS: usize = 32;
 pub(crate) const SIFT_HYB_ARRAY_GUESS: f64 = 10.0;
 pub(crate) const SIFT_OPEN_OPS: f64 = 40000.0;
 #[allow(unused_imports)]
@@ -141,12 +148,7 @@ pub use crate::abi::consts::SIFT_STAR_MAX_DIMS;
 pub use crate::abi::consts::SIFT_STAR_MAX_KEYS;
 pub(crate) const SIFT_SUBSELECT_RUN_OPS: f64 = 60.0;
 pub(crate) const SIFT_TIDB_POINT_MAX: f64 = 256.0;
-pub(crate) const TAG_BOOLEXPR: u64 = 6;
 pub(crate) const TAG_BOOLTEST: u64 = 8;
-pub(crate) const TAG_CONST: u64 = 2;
-pub(crate) const TAG_FUNCEXPR: u64 = 5;
-pub(crate) const TAG_NULLTEST: u64 = 7;
-pub(crate) const TAG_OPEXPR: u64 = 4;
 pub(crate) const TAG_SAOP: u64 = 9;
 pub(crate) const TAG_SUBLINK: u64 = 14;
 #[allow(unused_imports)]
@@ -156,8 +158,6 @@ pub(crate) use crate::abi::consts::FIRST_LOW_INVALID_HEAP_ATT;
 #[allow(unused_imports)]
 pub(crate) use crate::abi::consts::TEXTARRAYOID;
 pub(crate) const F_JSONB_TYPEOF: u32 = 3210;
-pub(crate) const PVC_RECURSE_PLACEHOLDERS: i64 =
-    crate::abi::consts::PVC_RECURSE_PLACEHOLDERS as i64;
 #[allow(unused_imports)]
 pub use crate::abi::consts::SAGG_J_INNER_EQUI;
 #[allow(unused_imports)]
@@ -170,7 +170,6 @@ pub(crate) use crate::abi::consts::SAGG_SRC_ATTR;
 pub(crate) use crate::abi::consts::SAGG_SRC_DIM;
 #[allow(unused_imports)]
 pub(crate) use crate::abi::consts::SAGG_SRC_ELEM;
-pub(crate) const SDB_OK: u32 = 0;
 #[allow(unused_imports)]
 pub(crate) use crate::abi::consts::SEEK_SET;
 #[allow(unused_imports)]
@@ -185,18 +184,12 @@ pub(crate) use crate::abi::consts::SIFT_KEY_COLS_MAX;
 pub(crate) use crate::abi::consts::SIFT_VEC_ALIGN;
 #[allow(unused_imports)]
 pub(crate) use crate::abi::consts::SIFT_VEC_PAD;
-pub const SSC_INT: u32 = 0;
 #[allow(unused_imports)]
 pub use crate::abi::consts::SSC_STR;
 #[allow(unused_imports)]
 pub use crate::abi::consts::SSP_EXACT;
 #[allow(unused_imports)]
 pub(crate) use crate::abi::consts::SVD_PG_EXPR;
-pub(crate) const TAG_AGGREF: u64 = 12;
-pub(crate) const TAG_PARAM: u64 = 3;
-pub(crate) const TAG_PHV: u64 = 24;
-pub(crate) const TAG_VAR: u64 = 1;
-pub(crate) const TAG_WINDOWFUNC: u64 = 13;
 #[allow(unused_imports)]
 pub(crate) use crate::abi::consts::UUID_LEN;
 pub(crate) const DEFAULT_COLLATION_OID: u32 = 100;
@@ -252,7 +245,6 @@ pub(crate) const SAGG_OUT_KEY: u32 = 1;
 pub(crate) const SCOPE_TOPK_MAX_KEYS: i32 = 64;
 pub(crate) const SIFT_AGG_JOINED_DIM: i32 = 16;
 pub(crate) const SIFT_AGG_PGX_INTS: i64 = 5;
-pub(crate) const SIFT_AGG_PGX_RELID: u32 = 1;
 pub(crate) const SIFT_AGG_REFUSE_JSON_ORDER: u32 = 12;
 pub(crate) const SIFT_GATHER_NONE: u32 = 4294967295;
 pub(crate) const SIFT_LIKE_OTHER: u32 = 0;
@@ -261,7 +253,6 @@ pub(crate) const SPO_EQ: u32 = 0;
 pub(crate) const SSO_EMPTY: u64 = 1;
 pub(crate) const SSO_SCAN: u64 = 2;
 pub(crate) const SVD_ARITH: u32 = 5;
-pub(crate) const SVD_NUM_EXPR: u32 = 6;
 pub(crate) const SVX_CONST: u32 = 1;
 pub(crate) const SVX_NULL: u32 = 2;
 pub(crate) const TAG_LIST: u64 = 38;

@@ -4,6 +4,7 @@
 
 use core::ffi::{c_int, c_void};
 use core::mem::{offset_of, size_of};
+pub use sift_pg_agg_exec::shared::f2_preagg_api::CPart;
 
 use crate::f2::storage::compact::lineage::CSiftCompactLineageGran;
 
@@ -326,25 +327,6 @@ const _: () = assert!(offset_of!(CPartHeaderData, granule_rows) == 52);
 const _: () = assert!(offset_of!(CPartHeaderData, total_extents) == 72);
 const _: () = assert!(offset_of!(CPartHeaderData, inline_meta_len) == 88);
 const _: () = assert!(offset_of!(CPartHeaderData, extents_off) == 96);
-
-/// C-ABI mirror of `SiftPart` (`src/col/f2/part/format.h`, 264 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CPart {
-    pub hdr: CPartHeaderData,
-    pub _mid0: [u8; 16],
-    pub extents: *mut c_void,
-    pub _mid1: [u8; 8],
-    pub header_blk: u32,
-    pub _pad0: u32,
-    pub extlist_pages: *mut u32,
-    pub nextlist_pages: c_int,
-    pub _mid2: [u8; 16],
-    pub is_packed: bool,
-    pub _pad1: [u8; 3],
-    pub remote: *mut c_void,
-    pub _tail: [u8; 80],
-}
 
 const _: () = assert!(size_of::<CPart>() == 264);
 const _: () = assert!(offset_of!(CPart, extents) == 120);

@@ -6,6 +6,8 @@ use crate::f2::preagg::path::sift_preagg_dimension_kind;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::{offset_of, size_of};
 use core::ptr;
+#[cfg(feature = "host-pg")]
+pub use sift_pg_agg_exec::shared::externs::bms_del_member;
 
 use sift_abi::col::{
     SIFT_COLD_LOSSY, SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLT_JSONB, SIFT_COLT_NUMERIC,
@@ -79,11 +81,6 @@ pub struct CPreaggPaths {
 const _: () = assert!(size_of::<CPreaggPaths>() == 104);
 const _: () = assert!(offset_of!(CPreaggPaths, measure) == 72);
 const _: () = assert!(offset_of!(CPreaggPaths, bypass) == 100);
-
-unsafe extern "C" {
-
-    pub(crate) fn bms_del_member(a: *mut c_void, x: c_int) -> *mut c_void;
-}
 
 use crate::f2::preagg::common::bms_add_member;
 

@@ -2,6 +2,7 @@
 //! `sift_plan_ir::rawkey::RawKeysCore` and `sift_ht::hash::hash_bytes`.
 
 use core::ffi::c_void;
+pub use sift_pg_agg_exec::shared::plan_group_rawkey::SiftRsRawKeys;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
@@ -11,10 +12,6 @@ use sift_plan_ir::rawkey::RawKeysCore;
 use crate::agg::plan::common::c_slice;
 use crate::agg::plan::common::req_mut;
 use crate::ffi_guard;
-
-/// Opaque FFI handle wrapping `sift_plan_ir::rawkey::RawKeysCore`.
-#[derive(Debug)]
-pub struct SiftRsRawKeys(RawKeysCore);
 
 /// Creates a new `SiftRsRawKeys` handle.
 pub extern "C" fn sift_rs_rawkeys_new() -> *mut SiftRsRawKeys {

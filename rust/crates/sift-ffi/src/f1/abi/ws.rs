@@ -2,6 +2,7 @@
 //! For (`reader*`, `src_*`, `store_ops*`, `store_prune`, `widescan`).
 
 use core::ffi::{c_char, c_int, c_void};
+pub use sift_pg_agg_exec::shared::f1_abi_ws::SIFT_AGG_MAX_MASKS;
 
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 
@@ -28,7 +29,6 @@ pub(crate) use crate::table::col::runs::SIFT_CRUN_HEAD_MAX;
 
 pub use crate::abi::consts_shared::{SIFT_VEC_ALIGN, SIFT_VEC_PAD};
 pub use crate::f1::consts::SIFT_AGG_MAX_COLS;
-pub const SIFT_AGG_MAX_MASKS: usize = 16;
 pub use crate::f1::consts::SIFT_AGG_SCORE_ATTNO;
 pub const SIFT_AGG_JLEAF_VATT: c_int = 16384;
 pub use crate::f1::consts::SIFT_F1_MAX_ELEM_COLS;

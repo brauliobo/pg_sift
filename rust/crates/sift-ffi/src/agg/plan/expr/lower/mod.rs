@@ -4,6 +4,8 @@
 //! All PostgreSQL-throwing calls go through the C host switch (`SIFT_HOST_TRY` in
 //! `src/agg/vexpr.c`) so zero `siglongjmp` unwinds ever cross a Rust stack frame.
 
+pub(crate) use sift_pg_agg_exec::shared::plan_expr_lower::SIFT_AGG_MAX_MASKS;
+pub use sift_pg_agg_exec::shared::plan_expr_lower::{CSiftAggInMask, CSiftAggInput};
 #[cfg(feature = "host-pg")]
 pub(crate) mod conv;
 #[cfg(feature = "host-pg")]
@@ -35,10 +37,7 @@ use crate::tgv_host::{
     VX_OP_VEXPR_FILTER, VX_OP_ZONE_RESOLVE, sift_tgv_vx_op, tgv_pg_rs_call,
 };
 
-pub(crate) use crate::abi::consts::INDEX_MAX_KEYS;
 pub(crate) use crate::abi::consts::SIFT_AGG_MAX_COLS;
-pub(crate) const SIFT_AGG_MAX_MASKS: usize = 16;
-
 pub(crate) const PG_BOOLOID: u32 = 16;
 pub(crate) const PG_TEXTOID: u32 = 25;
 pub(crate) const PG_VARCHAROID: u32 = 1043;
@@ -46,50 +45,6 @@ pub(crate) const PG_NUMERICOID: u32 = 1700;
 pub(crate) const PG_JSONBOID: u32 = 3802;
 
 pub(crate) use crate::agg::plan::abi::unnest::CSiftAggInCol;
-
-impl Default for CSiftAggInCol {
-    fn default() -> Self {
-        Self {
-            attno: 0,
-            typid: 0,
-            r#type: 0,
-            scale: 0,
-            prec: 0,
-            path: ptr::null(),
-            numeric_match: ptr::null(),
-            jsonb_cast: false,
-            jint: false,
-        }
-    }
-}
-
-/// C-ABI mirror of `SiftAggInMask` (`src/agg/batch_source.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftAggInMask {
-    pub attno: i16,
-    pub key: *mut c_char,
-}
-
-/// C-ABI mirror of `SiftAggInput` (`src/agg/batch_source.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftAggInput {
-    pub indexoid: u32,
-    pub is_table: bool,
-    pub nkeys: c_int,
-    pub keys: [i16; INDEX_MAX_KEYS],
-    pub ncols: c_int,
-    pub col: [CSiftAggInCol; SIFT_AGG_MAX_COLS],
-    pub nmasks: c_int,
-    pub mask: [CSiftAggInMask; SIFT_AGG_MAX_MASKS],
-    pub estate: *mut c_void,
-    pub part_att: *const i16,
-    pub sip: *const c_void,
-    pub sip_slot: c_int,
-    pub sip_stats: *mut c_void,
-    pub par: *const c_void,
-}
 
 /// C-ABI transfer struct for the C host switch (`SIFT_HOST_TRY` in `src/agg/vexpr.c`).
 #[repr(C)]

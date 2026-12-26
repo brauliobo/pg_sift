@@ -4,8 +4,9 @@
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
+pub use sift_pg_agg_exec::shared::plan_expr_coalesce::{CSiftValCache, CSiftValSlot};
 
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_agg_vexpr::ext_ops::{
     murmurhash64, scatter_masked_slice, val_cache_must_freeze, val_cache_should_disable,
 };
@@ -37,37 +38,6 @@ use crate::agg::plan::consts::SVD_NUM_EXPR;
 use sift_abi::agg::SAGG_AVG_DISTINCT;
 use sift_abi::agg::SAGG_SUM_DISTINCT;
 const SIFT_VAL_CACHE_MAX_CAP: u32 = VAL_CACHE_MAX_CAP as u32;
-
-/// C-ABI mirror of `SiftValSlot` (`src/agg/expr/pg.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftValSlot {
-    pub hash: u64,
-    pub ikey: i64,
-    pub sptr: *const u8,
-    pub slen: u32,
-    pub isnull: bool,
-    pub val: usize,
-}
-
-/// C-ABI mirror of `SiftValCache` (`src/agg/expr/pg.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftValCache {
-    pub cache_cx: *mut HostMemCtx,
-    pub slots: *mut CSiftValSlot,
-    pub cap: u32,
-    pub n_entries: u32,
-    pub mem_bytes: usize,
-    pub probes: u32,
-    pub hits: u32,
-    pub is_text: bool,
-    pub null_valid: bool,
-    pub null_isnull: bool,
-    pub null_val: usize,
-    pub frozen: bool,
-    pub disabled: bool,
-}
 
 /// Returns whether `funcid` is a `jsonb -> number` cast (`sift_agg_jsonb_number_cast`).
 pub(crate) extern "C" fn sift_agg_jsonb_number_cast(funcid: u32) -> bool {

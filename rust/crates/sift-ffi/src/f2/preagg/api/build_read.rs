@@ -6,6 +6,8 @@ use crate::f2::storage::l0::delvec::dv_exports::sift_dv_granule;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
+#[cfg(feature = "host-pg")]
+pub use sift_pg_agg_exec::shared::externs::bms_copy;
 
 use crate::f2::consts::SIFT_PREAGG_DEAD_MAX;
 use sift_abi::ffi::CSiftGranuleDesc;
@@ -29,15 +31,11 @@ use super::engine_v2::{
 
 use crate::f2::preagg::common::{FIRST_LOW_INVALID_HEAP_ATTNUM, SIFT_DICT_KIND_STR};
 
-unsafe extern "C" {
-
-    pub(crate) fn bms_copy(a: *const c_void) -> *mut c_void;
-
-}
-
-use crate::f2::preagg::common::{
-    MemoryContextReset, bms_add_member, bms_is_member, bms_next_member,
-};
+use crate::f2::preagg::common::MemoryContextReset;
+use crate::f2::preagg::common::bms_add_member;
+use crate::f2::preagg::common::bms_is_member;
+use crate::f2::preagg::common::bms_next_member;
+#[allow(dead_code)]
 #[inline]
 pub(crate) unsafe fn sift_part_dict_load(
     rel: *mut c_void,

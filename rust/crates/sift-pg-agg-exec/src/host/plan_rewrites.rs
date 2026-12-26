@@ -1,0 +1,16 @@
+//! Hooks into `sift-ffi`'s plan side.
+
+crate::agg_exec_hooks! {
+    plan_rewrites: PlanRewritesHooks;
+    #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_agg_add_path(output_rel: *mut core::ffi::c_void, methods: *const core::ffi::c_void, startup: f64, total: f64, rows: f64, pathkeys: *mut core::ffi::c_void, custom_private: *mut core::ffi::c_void, custom_paths: *mut core::ffi::c_void);
+    #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_agg_explain_count(es: *mut core::ffi::c_void, label: *const core::ffi::c_char, value: i64);
+    #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_agg_explain_index(es: *mut core::ffi::c_void, relid: u32, is_table: bool);
+    #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_agg_make_parallel_path(output_rel: *mut core::ffi::c_void, methods: *const core::ffi::c_void, startup: f64, total: f64, rows: f64, nworkers: i32, pathkeys: *mut core::ffi::c_void, custom_private: *mut core::ffi::c_void, custom_paths: *mut core::ffi::c_void) -> *mut core::ffi::c_void;
+    #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_agg_make_path(output_rel: *mut core::ffi::c_void, methods: *const core::ffi::c_void, startup: f64, total: f64, rows: f64, pathkeys: *mut core::ffi::c_void, custom_private: *mut core::ffi::c_void, custom_paths: *mut core::ffi::c_void) -> *mut core::ffi::c_void;
+    #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_agg_plan_scan(root: *mut core::ffi::c_void, best: *mut core::ffi::c_void, tlist: *mut core::ffi::c_void, methods: *const core::ffi::c_void, indexoid: u32, exprs: *const core::ffi::c_void) -> *mut core::ffi::c_void;
+    #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_agg_postgres_serial_path(root: *mut core::ffi::c_void, input_rel: *mut core::ffi::c_void, out: *mut core::ffi::c_void, target: *mut core::ffi::c_void, having: *mut core::ffi::c_void, groups: f64) -> *mut core::ffi::c_void;
+    #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_agg_price_distinct_sorts(root: *mut core::ffi::c_void, out: *mut core::ffi::c_void);
+    #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_agg_scan_tlist(exprs: *const core::ffi::c_void, relid: u32, extra: core::ffi::c_int) -> *mut core::ffi::c_void;
+    #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_agg_stage_target(root: *mut core::ffi::c_void, stage: u32, output_rel: *mut core::ffi::c_void);
+    #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_agg_group_methods() -> *const core::ffi::c_void;
+}

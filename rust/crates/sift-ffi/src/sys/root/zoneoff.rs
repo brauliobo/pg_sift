@@ -1,7 +1,8 @@
 //! Thin C-ABI shim for timezone piecewise-constant offset table (`sift_col_am::zoneoff`).
 
-use core::ffi::{c_int, c_void};
+use core::ffi::c_void;
 use core::mem::{align_of, size_of};
+pub use sift_pg_agg_exec::shared::sys_root_zoneoff::ZoneOff;
 
 use sift_abi::HostMemCtx;
 use sift_col_am::zoneoff::{
@@ -12,21 +13,6 @@ use sift_col_am::zoneoff::{
 use crate::guard::opt_slice;
 
 use crate::sys::root::host_alloc_in;
-
-/// Piecewise-constant timezone offset cache (`src/core/zoneoff.h` `ZoneOff`).
-#[repr(C)]
-#[derive(Debug)]
-pub struct ZoneOff {
-    pub tz: *const c_void,
-    pub cxt: *mut HostMemCtx,
-    pub n: c_int,
-    pub cap: c_int,
-    pub from: *mut i64,
-    pub off: *mut i64,
-    pub lo: i64,
-    pub hi: i64,
-    pub reach: i64,
-}
 
 use crate::sys::crt::entry_pg_ops::{
     flip7_tz_is_utc as sift_flip7_tz_is_utc, flip7_tz_local_offset as sift_flip7_tz_local_offset,

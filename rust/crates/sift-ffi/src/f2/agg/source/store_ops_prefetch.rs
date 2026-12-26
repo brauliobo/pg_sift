@@ -6,13 +6,12 @@
 
 use core::ffi::{c_int, c_void};
 use core::ptr;
+pub use sift_pg_agg_exec::shared::f2_source_store_ops_prefetch::CSiftGpuOps;
 
 use sift_abi::format::SIFT_PART_FLAG_INLINE_STREAM;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_f2_agg::scan::PrefetchSpans;
-use sift_gpu::{SiftVkKey, SiftVkTabKey};
 
-use crate::col::f2::gpu_plan::{CSiftGpuDictView, CSiftGpuPlan};
 use crate::col::f2::gpu_plan_ops::{
     sift_gpu_f2_covers, sift_gpu_f2_dict, sift_gpu_f2_free, sift_gpu_f2_keys, sift_gpu_f2_locate,
     sift_gpu_f2_part, sift_gpu_f2_tab_key, sift_gpu_f2_unload,
@@ -71,30 +70,6 @@ use crate::f2::storage::abi::consts::OFF_PART_REMOTE;
 const OFF_SQ_KEYS: usize = 0;
 const OFF_SQ_NKEYS: usize = 8;
 const OFF_SQ_POSSIBLE: usize = 28;
-
-/// C-ABI mirror of `SiftGpuOps` (`src/core/store/ops.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftGpuOps {
-    pub plan: unsafe extern "C" fn(*const c_void, *mut HostMemCtx) -> *mut c_void,
-    pub free: unsafe extern "C" fn(*mut CSiftGpuPlan),
-    pub load: unsafe extern "C" fn(
-        *mut c_void,
-        u32,
-        u32,
-        u64,
-        *const u8,
-        *mut u32,
-        *mut *const i8,
-    ) -> bool,
-    pub unload: unsafe extern "C" fn(*mut CSiftGpuPlan),
-    pub keys: unsafe extern "C" fn(*const CSiftGpuPlan, *mut SiftVkKey),
-    pub tab_key: unsafe extern "C" fn(*const CSiftGpuPlan, u32, u32, *mut SiftVkTabKey),
-    pub part: unsafe extern "C" fn(*const CSiftGpuPlan, u32, *mut u32, *mut u32),
-    pub dict: unsafe extern "C" fn(*const CSiftGpuPlan, u32, c_int) -> CSiftGpuDictView,
-    pub locate: unsafe extern "C" fn(*const CSiftGpuPlan, u32, *mut u32, *mut u64, *mut u32),
-    pub covers: unsafe extern "C" fn(*const CSiftGpuPlan, u64) -> bool,
-}
 
 /// C-ABI mirror of `SiftZoneOps` (`src/core/store/ops.h`).
 #[repr(C)]

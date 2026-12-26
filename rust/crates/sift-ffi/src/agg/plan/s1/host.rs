@@ -2,32 +2,13 @@
 //! for Rust-driven subsystems (`filter`, `expr`, `gen`, `qual`, `star`, `hybrid`).
 
 use core::ffi::c_void;
-use core::ptr;
+pub use sift_pg_agg_exec::shared::plan_s1_host::S1Io;
+pub(crate) use sift_pg_agg_exec::shared::plan_s1_host::s1_pg_call;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::guard::run_ffi;
-
-/// Rust equivalent of `SIFT_RS_CALL` for directly-exported C symbols.
-///
-/// # Safety
-/// Must be called from a PostgreSQL backend/test thread with valid `SiftFfiFrame` support.
-#[inline]
-pub(crate) unsafe fn s1_pg_call<T>(default: T, f: impl FnOnce() -> Result<T, SiftError>) -> T {
-    let mut out = default;
-    // SAFETY: `pg_rs_call` pushes/pops `SiftFfiFrame` and only diverges via
-    // `sift_pg_raise_status` after `run_ffi` has returned and dropped all Rust locals.
-    unsafe {
-        crate::r3_f2_pc_ffi::pg_rs_call(ptr::null_mut(), |eb| {
-            run_ffi(eb, || {
-                out = f()?;
-                Ok(())
-            })
-        });
-    }
-    out
-}
 
 /// Calls `s1_pg_call` returning `*mut c_void` (null default on unreachable error path).
 ///
@@ -67,16 +48,6 @@ pub(crate) fn s1_special_vars() -> Result<(u32, u32, u32), SiftError> {
     );
     let _ = VARS.set(v);
     Ok(v)
-}
-
-/// C-ABI envelope matching `S1Io` (`src/host_pg/agg_plan_leaf.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct S1Io {
-    pub a: [u64; 6],
-    pub i: [i64; 4],
-    pub f: [f64; 4],
-    pub out: [u64; 4],
 }
 
 /// Calls a flat PG AST/Catalog/Planner leaf primitive through unified `ap_host`.

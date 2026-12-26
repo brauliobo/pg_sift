@@ -4,6 +4,7 @@
 use core::ffi::c_int;
 use core::sync::atomic::Ordering;
 use sift_abi::{SIFT_SIMD_AVX2, SIFT_SIMD_AVX512, SIFT_SIMD_NEON};
+pub use sift_pg_agg_exec::shared::externs::sift_colk;
 
 use crate::sys::simd::col_kern::{
     SiftColKernels, sift_col_kernels_avx2, sift_col_kernels_avx512, sift_col_kernels_neon,
@@ -15,10 +16,6 @@ use crate::sys::runtime::cpu_api::{CSiftCpu, sift_cpu, sift_cpu_register};
 pub type SiftCpuC = CSiftCpu;
 
 pub use sift_pg_col::colk::{SIFT_COLK_STORAGE, sift_col_kernels_scalar};
-
-unsafe extern "C" {
-    pub static sift_colk: *const SiftColKernels;
-}
 
 /// Returns the `SiftColKernels` dispatch table for `level` capped by `sift_cpu.detected`.
 #[unsafe(no_mangle)]

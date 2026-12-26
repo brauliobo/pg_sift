@@ -1,0 +1,101 @@
+//! plan targets of the aggregate executor's host table.
+
+use sift_pg_agg_exec::host::PlanParHooks;
+
+pub const PLAN_PAR: PlanParHooks = PlanParHooks {
+    #[cfg(feature = "host-pg")]
+    par_arena_full: crate::agg::plan::par::compute::par_arena_full,
+    #[cfg(feature = "host-pg")]
+    par_rows_array: crate::agg::plan::par::compute::par_rows_array,
+    #[cfg(feature = "host-pg")]
+    par_serial: crate::agg::plan::par::compute::par_serial,
+    #[cfg(feature = "host-pg")]
+    sift_rs_par_affine_holds: crate::agg::plan::par::compute::sift_rs_par_affine_holds,
+    #[cfg(feature = "host-pg")]
+    sift_rs_par_arenas_size: crate::agg::plan::par::compute::sift_rs_par_arenas_size,
+    #[cfg(feature = "host-pg")]
+    sift_rs_par_cmp_commute: crate::agg::plan::par::compute::sift_rs_par_cmp_commute,
+    #[cfg(feature = "host-pg")]
+    sift_rs_par_distinct_sizes: crate::agg::plan::par::compute::sift_rs_par_distinct_sizes,
+    #[cfg(feature = "host-pg")]
+    sift_rs_par_group_sizes: crate::agg::plan::par::compute::sift_rs_par_group_sizes,
+    #[cfg(feature = "host-pg")]
+    sift_rs_par_rows_sizes: crate::agg::plan::par::compute::sift_rs_par_rows_sizes,
+    #[cfg(feature = "host-pg")]
+    sift_rs_par_star_sel: crate::agg::plan::par::compute::sift_rs_par_star_sel,
+    #[cfg(feature = "host-pg")]
+        // SAFETY: the caller upholds the target's contract; only the pointee type is erased.
+    sift_rs_par_star_slice: |a0, a1, a2, a3, a4, a5, a6| unsafe { crate::agg::plan::par::compute::sift_rs_par_star_slice(a0, a1.cast(), a2, a3, a4, a5, a6) },
+    #[cfg(feature = "host-pg")]
+    sift_rs_pin_arenas_fit: crate::agg::plan::par::compute::sift_rs_pin_arenas_fit,
+    #[cfg(feature = "host-pg")]
+    sift_rs_pin_fit_threads: crate::agg::plan::par::compute::sift_rs_pin_fit_threads,
+    #[cfg(feature = "host-pg")]
+    sift_agg_par_count_distinct: crate::agg::plan::par::coord::sift_agg_par_count_distinct,
+    #[cfg(feature = "host-pg")]
+    sift_agg_par_strategy_name: crate::agg::plan::par::coord::sift_agg_par_strategy_name,
+    #[cfg(feature = "host-pg")]
+    sift_rs_par_add_u64s: crate::agg::plan::par::coord::sift_rs_par_add_u64s,
+    #[cfg(feature = "host-pg")]
+    sift_rs_par_chunk_budget: crate::agg::plan::par::coord::sift_rs_par_chunk_budget,
+    #[cfg(feature = "host-pg")]
+    sift_rs_par_ht_growth: crate::agg::plan::par::coord::sift_rs_par_ht_growth,
+    #[cfg(feature = "host-pg")]
+    sift_rs_par_local_cap: crate::agg::plan::par::coord::sift_rs_par_local_cap,
+    #[cfg(feature = "host-pg")]
+    sift_rs_par_plain_set_hash: crate::agg::plan::par::coord::sift_rs_par_plain_set_hash,
+    #[cfg(feature = "host-pg")]
+    sift_rs_par_scope_mergeable: crate::agg::plan::par::coord::sift_rs_par_scope_mergeable,
+    #[cfg(feature = "host-pg")]
+    sift_rs_par_share: crate::agg::plan::par::coord::sift_rs_par_share,
+    #[cfg(feature = "host-pg")]
+    sift_rs_par_unit_excluded: crate::agg::plan::par::coord::sift_rs_par_unit_excluded,
+    #[cfg(feature = "host-pg")]
+    sift_rs_par_zone_bound_type: crate::agg::plan::par::coord::sift_rs_par_zone_bound_type,
+    #[cfg(feature = "host-pg")]
+    sift_rs_par_gather_rows: crate::agg::plan::par::path_cost::sift_rs_par_gather_rows,
+    #[cfg(feature = "host-pg")]
+    sift_rs_par_granule_worker_budget: crate::agg::plan::par::path_cost::sift_rs_par_granule_worker_budget,
+    #[cfg(feature = "host-pg")]
+    sift_rs_par_parallel_ms: crate::agg::plan::par::path_cost::sift_rs_par_parallel_ms,
+    #[cfg(feature = "host-pg")]
+    sift_rs_par_participants: crate::agg::plan::par::path_cost::sift_rs_par_participants,
+    #[cfg(feature = "host-pg")]
+    sift_rs_par_pick_workers: crate::agg::plan::par::path_cost::sift_rs_par_pick_workers,
+    #[cfg(feature = "host-pg")]
+    sift_rs_par_threads_share: crate::agg::plan::par::path_cost::sift_rs_par_threads_share,
+    #[cfg(feature = "host-pg")]
+    sift_rs_par_total_cost: crate::agg::plan::par::path_cost::sift_rs_par_total_cost,
+    #[cfg(feature = "host-pg")]
+    sift_rs_dist_fill_value: crate::agg::plan::par::radix::sift_rs_dist_fill_value,
+    #[cfg(feature = "host-pg")]
+    sift_rs_dist_value_head: crate::agg::plan::par::radix::sift_rs_dist_value_head,
+    #[cfg(feature = "host-pg")]
+    sift_rs_par_budget_chunks: crate::agg::plan::par::radix::sift_rs_par_budget_chunks,
+    #[cfg(feature = "host-pg")]
+    sift_rs_par_coord_size: crate::agg::plan::par::radix::sift_rs_par_coord_size,
+    #[cfg(feature = "host-pg")]
+    sift_rs_par_coord_size_custom: crate::agg::plan::par::radix::sift_rs_par_coord_size_custom,
+    #[cfg(feature = "host-pg")]
+    sift_rs_par_dist_lean_aggs: crate::agg::plan::par::radix::sift_rs_par_dist_lean_aggs,
+    #[cfg(feature = "host-pg")]
+    sift_rs_par_mq_size_for: crate::agg::plan::par::radix::sift_rs_par_mq_size_for,
+    #[cfg(feature = "host-pg")]
+    sift_rs_par_stage_cap: crate::agg::plan::par::radix::sift_rs_par_stage_cap,
+    #[cfg(feature = "host-pg")]
+    sift_rs_radix_reserve_fast: crate::agg::plan::par::radix::sift_rs_radix_reserve_fast,
+    #[cfg(feature = "host-pg")]
+    sift_rs_radix_take_chunk: crate::agg::plan::par::radix::sift_rs_radix_take_chunk,
+    #[cfg(feature = "host-pg")]
+    sift_rs_par_win_budget: crate::agg::plan::par::window::sift_rs_par_win_budget,
+    #[cfg(feature = "host-pg")]
+    sift_rs_par_win_cell_of: crate::agg::plan::par::window::sift_rs_par_win_cell_of,
+    #[cfg(feature = "host-pg")]
+    sift_rs_par_win_col_type: crate::agg::plan::par::window::sift_rs_par_win_col_type,
+    #[cfg(feature = "host-pg")]
+    sift_rs_par_win_elem_size: crate::agg::plan::par::window::sift_rs_par_win_elem_size,
+    #[cfg(feature = "host-pg")]
+    sift_rs_par_win_seal_col: crate::agg::plan::par::window::sift_rs_par_win_seal_col,
+    #[cfg(feature = "host-pg")]
+    sift_rs_par_win_vec_cell: crate::agg::plan::par::window::sift_rs_par_win_vec_cell,
+};

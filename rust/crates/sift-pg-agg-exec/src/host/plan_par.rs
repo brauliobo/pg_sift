@@ -1,0 +1,52 @@
+//! Hooks into `sift-ffi`'s plan side.
+
+crate::agg_exec_hooks! {
+    plan_par: PlanParHooks;
+    #[cfg(feature = "host-pg")] [unsafe ] unsafe fn par_arena_full(a: *mut crate::group::cmp::CSiftArena, err: *mut crate::par::tseries::CSiftErr) -> bool;
+    #[cfg(feature = "host-pg")] [unsafe ] unsafe fn par_rows_array(scratch: *mut crate::group::cmp::CSiftArena, n: u32, size: usize, err: *mut crate::par::tseries::CSiftErr) -> *mut core::ffi::c_void;
+    #[cfg(feature = "host-pg")] [unsafe ] unsafe fn par_serial(err: *mut crate::par::tseries::CSiftErr, why: *const core::ffi::c_char) -> bool;
+    #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_rs_par_affine_holds(aff_lo: i64, aff_hi: i64, key: *const u64, knulls: *const u64, n: u32) -> bool;
+    #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_rs_par_arenas_size(nthreads: core::ffi::c_int, sz: *const crate::shared::plan_par_compute::CParSizes, state_out: *mut usize) -> bool;
+    #[cfg(feature = "host-pg")] [] safe fn sift_rs_par_cmp_commute(op: u32) -> u32;
+    #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_rs_par_distinct_sizes(kw_raw: u32, kstr: bool, vstr: bool, nsum: u32, nmm: u32, groups_est: u32, rows: u64, nthreads: core::ffi::c_int, sz: *mut crate::shared::plan_par_compute::CParSizes);
+    #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_rs_par_group_sizes(nk: u32, nsum: u32, strs_mask: u64, nleaves: core::ffi::c_int, topk: u32, word_rec_size: u64, slot_words: u64, groups_est: u32, rows: u64, nthreads: core::ffi::c_int, sz: *mut crate::shared::plan_par_compute::CParSizes);
+    #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_rs_par_rows_sizes(k: u32, work_mem_kb: u64, nthreads: core::ffi::c_int, sz: *mut crate::shared::plan_par_compute::CParSizes);
+    #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_rs_par_star_sel(bs: *mut crate::abi::vec::CSiftBatchSel, active: *const u64, at: core::ffi::c_int, cnt: core::ffi::c_int) -> u16;
+    #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_rs_par_star_slice(nfact: core::ffi::c_int, fact: *const core::ffi::c_void, vec: *mut crate::shared::exec_abi_vec::CSiftVec, data: *const *mut i64, valid_base: *mut u64, at: core::ffi::c_int, cnt: core::ffi::c_int);
+    #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_rs_pin_arenas_fit(has_strs: bool, words: u32, rows: u64, out_rec: u64, scratch_bytes: usize, nthreads: core::ffi::c_int, state_out: *mut usize, sink_out: *mut usize) -> bool;
+    #[cfg(feature = "host-pg")] [] safe fn sift_rs_pin_fit_threads(scratch_bytes: usize, max_threads: core::ffi::c_int) -> core::ffi::c_int;
+    #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_agg_par_count_distinct(spec: *const core::ffi::c_void) -> u32;
+    #[cfg(feature = "host-pg")] [] safe fn sift_agg_par_strategy_name(strategy: core::ffi::c_int) -> *const core::ffi::c_char;
+    #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_rs_par_add_u64s(dst: *mut u64, src: *const u64, n: usize);
+    #[cfg(feature = "host-pg")] [] safe fn sift_rs_par_chunk_budget(rows: f64, groups_est: f64, nparticipants: core::ffi::c_int, radix_nparts: u32, naggs: core::ffi::c_int, nkeys: core::ffi::c_int, ndist: u32, lean_dist: bool, rec_hdr_size: usize, dist_rec_size: usize, agg_acc_size: usize, hash_mem_limit: u64) -> f64;
+    #[cfg(feature = "host-pg")] [] safe fn sift_rs_par_ht_growth(count: u32, capacity: u32, grow_at: u32, inline_ext: bool, ext_cap: u32, ext_stride: u32, rows: u32) -> u64;
+    #[cfg(feature = "host-pg")] [] safe fn sift_rs_par_local_cap(slot_bytes: u64, budget: u64, direct_bytes: usize, scan_bytes: usize, is_ungrouped_dist: bool) -> u64;
+    #[cfg(feature = "host-pg")] [] safe fn sift_rs_par_plain_set_hash(set_idx: u32) -> u64;
+    #[cfg(feature = "host-pg")] [] safe fn sift_rs_par_scope_mergeable(kind: u32, arg_class: u32, exact_float: bool) -> bool;
+    #[cfg(feature = "host-pg")] [] safe fn sift_rs_par_share(slot_bytes: u64, stage_cap: u32, n_parts: u32, is_ungrouped_dist: bool) -> u64;
+    #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_rs_par_unit_excluded(active: bool, known: bool, worst_null: bool, nulls_first: bool, ties: bool, desc: bool, best_val: i64, bound_val: i64, zone_ordered: bool, stop_out: *mut bool) -> bool;
+    #[cfg(feature = "host-pg")] [] safe fn sift_rs_par_zone_bound_type(typid: u32) -> bool;
+    #[cfg(feature = "host-pg")] [] safe fn sift_rs_par_gather_rows(groups: f64, topk: u32, nworkers: core::ffi::c_int) -> f64;
+    #[cfg(feature = "host-pg")] [] safe fn sift_rs_par_granule_worker_budget(rel_parallel_workers: core::ffi::c_int, rows: f64, per_granule: f64, granule_rows_const: f64, rel_tuples: f64, par_setup_cost: f64, leader_participation: bool) -> f64;
+    #[cfg(feature = "host-pg")] [] safe fn sift_rs_par_parallel_ms(scan_ms: f64, rows: f64, groups_raw: f64, pairs: f64, nkeys: core::ffi::c_int, values: bool, nworkers: core::ffi::c_int, par_setup_cost: f64, par_tuple_cost: f64) -> f64;
+    #[cfg(feature = "host-pg")] [] safe fn sift_rs_par_participants(nworkers: core::ffi::c_int, leader_participation: bool) -> f64;
+    #[cfg(feature = "host-pg")] [] safe fn sift_rs_par_pick_workers(serial_ms: f64, scan_ms: f64, rows: f64, groups_raw: f64, pairs: f64, nkeys: core::ffi::c_int, values: bool, max_by_granules: core::ffi::c_int, par_setup_cost: f64, par_tuple_cost: f64) -> core::ffi::c_int;
+    #[cfg(feature = "host-pg")] [] safe fn sift_rs_par_threads_share(scan: f64, serial: f64, pool_threads: core::ffi::c_int) -> f64;
+    #[cfg(feature = "host-pg")] [] safe fn sift_rs_par_total_cost(serial_total: f64, once_total: f64, serial_ms: f64, par_ms: f64, forced: bool) -> f64;
+    #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_rs_dist_fill_value(rec: *mut u8, rlen: u32, flags: u16, slot: u32, hash: u64, value: u64, mask: u64, prefix: *const u8, plen: u32);
+    #[cfg(feature = "host-pg")] [] safe fn sift_rs_dist_value_head(flags: u16, plen: u32) -> u32;
+    #[cfg(feature = "host-pg")] [] safe fn sift_rs_par_budget_chunks(hash_mem_limit: u64) -> u32;
+    #[cfg(feature = "host-pg")] [] safe fn sift_rs_par_coord_size(coord_sizeof: usize, morsel1_sizeof: usize, shm_align: usize, max_chunks: u32, n_workers: core::ffi::c_int) -> usize;
+    #[cfg(feature = "host-pg")] [] safe fn sift_rs_par_coord_size_custom(coord_sizeof: usize, morsel1_sizeof: usize, shm_align: usize, max_chunks: u32) -> usize;
+    #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_rs_par_dist_lean_aggs(spec: *const core::ffi::c_void) -> bool;
+    #[cfg(feature = "host-pg")] [] safe fn sift_rs_par_mq_size_for(n_workers: core::ffi::c_int) -> usize;
+    #[cfg(feature = "host-pg")] [] safe fn sift_rs_par_stage_cap(hash_mem_limit: u64, n_participants: u32, n_parts: u32) -> u32;
+    #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_rs_radix_reserve_fast(head_atomic: *const core::sync::atomic::AtomicU64, len: u32, payload_max: u32, chunk_out: *mut u32, at_out: *mut u32, cur_out: *mut u32) -> bool;
+    #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_rs_radix_take_chunk(next_free_chunk: *const core::sync::atomic::AtomicU32, max_chunks: u32, n_participants: u32, pool_next: *mut u32, pool_end: *mut u32) -> u32;
+    #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_rs_par_win_budget(work_mem_kb: u64, max_alloc_size: u64, nslots: u32, n_ord: core::ffi::c_int, nfuncs: core::ffi::c_int, nargs: core::ffi::c_int, win_val_size: usize, serial_col_bytes: u64, serial_row_out: *mut u64, max_part_out: *mut u64, row_bytes_out: *mut u64, budget_out: *mut u64, target_out: *mut u32);
+    #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_rs_par_win_cell_of(col_type: u32, v: i64, is_null: bool, cell_out: *mut i64) -> u8;
+    #[cfg(feature = "host-pg")] [] safe fn sift_rs_par_win_col_type(t: u32) -> u32;
+    #[cfg(feature = "host-pg")] [] safe fn sift_rs_par_win_elem_size(t: u32) -> usize;
+    #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_rs_par_win_seal_col(state: *const u8, m: u16, valid: *mut u64, nan: *mut u64) -> bool;
+    #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_rs_par_win_vec_cell(v: *const crate::shared::exec_abi_vec::CSiftVec, r: u32, null_out: *mut u8) -> i64;
+}

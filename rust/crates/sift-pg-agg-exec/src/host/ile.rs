@@ -1,0 +1,37 @@
+//! Hooks into `sift-ffi`'s ile side.
+
+crate::agg_exec_hooks! {
+    ile: IleHooks;
+    #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_agg_spec_pack(s: *const crate::abi::spec::CSiftAggSpec) -> *mut core::ffi::c_void;
+    #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_agg_spec_unpack(l: *const core::ffi::c_void, params: *mut core::ffi::c_void) -> *mut crate::abi::spec::CSiftAggSpec;
+    #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_agg_xdim_key_col(xd: *const crate::abi::spec::CSiftAggXDim, k: core::ffi::c_int) -> crate::shared::exec_vexpr_expr_str::CSiftAggCol;
+    #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_agg_base_rel_ok(root: *mut core::ffi::c_void, rel: *mut core::ffi::c_void) -> bool;
+    #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_agg_rel_sources_alloc(root: *mut core::ffi::c_void, rel: *mut core::ffi::c_void, n_out: *mut core::ffi::c_int) -> *mut crate::shared::ile_keys_src::CSiftAggRelSource;
+    #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_agg_rescan_child(node: *mut core::ffi::c_void, child: *mut core::ffi::c_void);
+    #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_agg_source_close(rel: *mut core::ffi::c_void, is_table: bool, lm: core::ffi::c_int);
+    #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_agg_source_enter(source: *mut core::ffi::c_void, is_table: bool, snap: *mut core::ffi::c_void);
+    #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_agg_source_open(reloid: u32, is_table: bool, lm: core::ffi::c_int, in_out: *mut crate::shared::f1_abi_src::SiftAggInputC) -> *mut core::ffi::c_void;
+    #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_agg_source_scan_price(root: *mut core::ffi::c_void, rel: *mut core::ffi::c_void, s: *const crate::shared::ile_keys_src::CSiftAggRelSource, key: i16, open: *mut f64, total: *mut f64);
+    #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_agg_source_usable(s: *const crate::shared::ile_keys_src::CSiftAggRelSource) -> bool;
+    #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_agg_table_lead(relid: u32) -> i16;
+    #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_agg_text_chunk(arg: *mut core::ffi::c_void, bridge: *mut *const core::ffi::c_void) -> bool;
+    #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_agg_text_close(ptr: *mut core::ffi::c_void);
+    #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_agg_text_open(spec: *const crate::abi::spec::CSiftAggSpec, heap: *mut core::ffi::c_void, snap: *mut core::ffi::c_void, parent: *mut core::ffi::c_void) -> *mut core::ffi::c_void;
+    #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn agg_planned_qual_may_raise(root: *mut core::ffi::c_void, n: *mut core::ffi::c_void) -> bool;
+    #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn agg_planned_rinfos_may_raise(root: *mut core::ffi::c_void, rinfos: *const core::ffi::c_void) -> bool;
+    #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn agg_query_has_rls(root: *mut core::ffi::c_void) -> bool;
+    #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn agg_index_col(ii: *const core::ffi::c_void, a: i16) -> core::ffi::c_int;
+    #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn agg_node_alone(n: *mut core::ffi::c_void) -> bool;
+    #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn agg_node_has_exec_param(n: *const core::ffi::c_void) -> bool;
+    #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn agg_node_has_param(n: *const core::ffi::c_void) -> bool;
+    #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn agg_node_quiet(n: *mut core::ffi::c_void) -> bool;
+    #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn agg_planned_expr_may_raise(root: *mut core::ffi::c_void, n: *mut core::ffi::c_void) -> bool;
+    #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_agg_var_nonnull(root: *mut core::ffi::c_void, rel: *const core::ffi::c_void, v: *const core::ffi::c_void) -> bool;
+    #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_agg_force_price(p: *mut core::ffi::c_void);
+    #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_agg_input_holds(inp: *const crate::shared::f1_abi_src::SiftAggInputC, att: core::ffi::c_int, cls: u32) -> bool;
+    #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_agg_rel_card_view(reloid: u32, is_table: bool) -> *const core::ffi::c_void;
+    #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_agg_rel_open(estate: *mut core::ffi::c_void, inp: *const crate::shared::f1_abi_src::SiftAggInputC, quals: *const core::ffi::c_void, sorted: bool) -> *mut core::ffi::c_void;
+    #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_agg_rel_ordered(relid: u32, is_table: bool) -> bool;
+    #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_agg_rel_owned(relid: u32, is_table: bool) -> bool;
+    #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_agg_rel_sorted_by(relid: u32, is_table: bool, atts: *const core::ffi::c_int, n: core::ffi::c_int) -> bool;
+}
