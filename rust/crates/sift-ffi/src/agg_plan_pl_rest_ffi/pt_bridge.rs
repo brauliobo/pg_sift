@@ -28,7 +28,7 @@ use super::host::{
     agg_node_may_raise, agg_node_nonstrict, agg_query_expr_may_raise, agg_query_qual_may_raise,
     agg_query_reads_rls, agg_query_rte_has_rls, agg_query_sorts_raise, agg_rte_raises_itself,
     agg_type_equal_image, bms_make_singleton, copy_object, cstr_eq, expr_kids, expr_replace_kids,
-    expr_type_mod_coll, lappend, list_make1, list_make2, list_nth, make_and_qual,
+    expr_type_mod_coll, lappend, list_make1, list_make2, list_nth, list_nth_oid, make_and_qual,
     make_ands_explicit, make_ands_implicit, make_arg_list, make_bool_const, make_int4_const,
     make_int8_const, make_null_const, make_null_test, make_opclause, make_orclause,
     make_tlist_entry, make_var, node_get, node_set, p2u, pfree, pg_equal, pg_try, pstrdup_bytes,
@@ -779,7 +779,7 @@ pub(crate) fn plan_bridge_dispatch(
                     let a1 = node_get(20, a, 1);
                     let fnoid = a0[0] as u32;
                     let argt = if a1[0] != 0 {
-                        list_nth(a1[0], 0)? as u32
+                        list_nth_oid(a1[0], 0)?
                     } else {
                         0
                     };
