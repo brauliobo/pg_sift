@@ -32,13 +32,14 @@ pub mod codec;
 pub mod codec_policy;
 pub mod core_runtime;
 pub mod f1_tbl_dml_ffi;
+pub mod f2_store;
 #[cfg(feature = "host-pg")]
-pub mod f2_derived_compact_ffi;
+pub use f2_store::compat::derived_compact as f2_derived_compact_ffi;
 #[cfg(feature = "host-pg")]
 pub mod f2_fsm_manifest_ffi;
 #[cfg(feature = "host-pg")]
-pub mod f2_part_l0_ffi;
-pub mod f2_storage;
+pub use f2_store::compat::part_l0 as f2_part_l0_ffi;
+pub use f2_store::compat::storage as f2_storage;
 #[cfg(feature = "host-pg")]
 pub mod f2a_cube_ffi;
 #[cfg(feature = "host-pg")]
@@ -53,7 +54,7 @@ pub mod f2e_f2agg_ffi;
 pub mod f2f_scope_unnest_ffi;
 pub mod flip1_bm25;
 pub mod flip2_f1;
-pub mod flip3_f2_storage;
+pub use f2_store::compat::flip3 as flip3_f2_storage;
 #[cfg(feature = "host-pg")]
 pub mod flip4_table_f2;
 #[cfg(feature = "host-pg")]
@@ -99,7 +100,7 @@ pub mod r3_f2_fm_ffi;
 #[cfg(feature = "host-pg")]
 pub mod r3_f2_gp_ffi;
 #[cfg(feature = "host-pg")]
-pub mod r3_f2_pc_ffi;
+pub use f2_store::compat::pc as r3_f2_pc_ffi;
 #[cfg(feature = "host-pg")]
 pub mod r3_f2as_ffi;
 #[cfg(feature = "host-pg")]
