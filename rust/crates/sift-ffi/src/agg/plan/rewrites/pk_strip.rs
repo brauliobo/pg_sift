@@ -20,6 +20,7 @@ use crate::agg::plan::bridge::rewrite_host::{
     make_ands_implicit, make_null_const, make_null_test, node_get, node_set, p2u, pg_try,
     query_kids, query_replace_kids, rt_fetch, run_pg, sift_agg_att_not_null, tag_of, try_fn, u2p,
 };
+use crate::agg::plan::cte::tree::{WalkCtrl, walk_expr, walk_query};
 
 fn var_at_qstack(n: u64, qstack: &[u64]) -> (u32, i16, i32, u64) {
     let v0 = node_get(11, n, 0);
@@ -156,30 +157,38 @@ fn replace_var_mut(
     })
 }
 
+/// Adds to `read` the columns of the CTE `name` that the tree reads (`all` for a whole-row read).
 fn cte_read_walk(
     n: u64,
     name: u64,
     qstack: &mut Vec<u64>,
     read: &mut u64,
     all: &mut bool,
-) -> Result<bool, SiftError> {
-    if n == 0 || *all {
-        return Ok(false);
-    }
-    let _ = pg_try(96, &[])?;
-    if pg_try(55, &[n, 10, 0])?[0] != 0 {
-        return Ok(false);
+) -> Result<(), SiftError> {
+    walk_expr(n, true, &mut |x| cte_read_visit(x, name, qstack, read, all))?;
+    Ok(())
+}
+
+fn cte_read_visit(
+    n: u64,
+    name: u64,
+    qstack: &mut Vec<u64>,
+    read: &mut u64,
+    all: &mut bool,
+) -> Result<WalkCtrl, SiftError> {
+    if *all {
+        return Ok(WalkCtrl::Stop);
     }
     let t = tag_of(n);
     if t == TAG_VAR {
         let (varno, vatt, lvl_i, vq) = var_at_qstack(n, qstack);
         let lvl = lvl_i as usize;
         if vq == 0 {
-            return Ok(false);
+            return Ok(WalkCtrl::Skip);
         }
         let rt = node_get(1, vq, 0)[1];
         if varno < 1 || (varno as i32) > list_len(rt) {
-            return Ok(false);
+            return Ok(WalkCtrl::Skip);
         }
         let rte = rt_fetch(varno, rt)?;
         let r0 = node_get(2, rte, 0);
@@ -188,43 +197,31 @@ fn cte_read_walk(
             *all |= vatt <= 0 || lvl > 0;
             if !*all {
                 let jvars = node_get(2, rte, 2)[0];
-                return cte_read_walk(
-                    list_nth(jvars, i32::from(vatt) - 1)?,
-                    name,
-                    qstack,
-                    read,
-                    all,
-                );
+                let target = list_nth(jvars, i32::from(vatt) - 1)?;
+                cte_read_walk(target, name, qstack, read, all)?;
             }
-            return Ok(false);
-        }
-        if rk == 6
+        } else if rk == 6
             && (r0[2] as i32) == (qstack.len() as i32 - 1 - lvl as i32)
             && cstr_eq(node_get(2, rte, 1)[1], name)
         {
             *all |= vatt <= 0;
             *read = bms_add_member(*read, i32::from(vatt).max(0))?;
         }
-        return Ok(false);
+        return Ok(WalkCtrl::Skip);
     }
-    if t != TAG_QUERY {
-        for k in expr_kids(n, false)? {
-            if cte_read_walk(k, name, qstack, read, all)? {
-                return Ok(true);
-            }
-        }
-        return Ok(false);
+    if t == TAG_QUERY {
+        qstack.push(n);
+        walk_query(n, QTW_IGNORE_JOINALIASES as u64, true, &mut |x| {
+            cte_read_visit(x, name, qstack, read, all)
+        })?;
+        qstack.pop();
+        return Ok(WalkCtrl::Skip);
     }
-    qstack.push(n);
-    let mut r = false;
-    for k in query_kids(n, false, QTW_IGNORE_JOINALIASES)? {
-        if cte_read_walk(k, name, qstack, read, all)? {
-            r = true;
-            break;
-        }
-    }
-    qstack.pop();
-    Ok(r)
+    Ok(if t == TAG_RTE {
+        WalkCtrl::Skip
+    } else {
+        WalkCtrl::Recurse
+    })
 }
 
 fn cte_rte_walk(n: u64, depth: &mut u32, pairs: &mut u64) -> Result<bool, SiftError> {
@@ -518,7 +515,7 @@ fn pk_ext_dispatch(
             let name = node_get(30, b, 0)[0];
             let mut qstack = Vec::new();
             let (mut read, mut all) = (0u64, false);
-            let _ = cte_read_walk(a, name, &mut qstack, &mut read, &mut all)?;
+            cte_read_walk(a, name, &mut qstack, &mut read, &mut all)?;
             out[0] = u64::from(all);
             out[1] = read;
         }

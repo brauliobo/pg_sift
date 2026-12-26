@@ -245,6 +245,18 @@ pub(crate) fn list_q(sub: u64, l: *const c_void, idx: i64, p1: *mut c_void, u1: 
     ap_q(8, &mut a)
 }
 
+/// Copies the cells of a pointer `List` (`NIL` is empty).
+#[inline]
+pub(crate) fn ptr_list_vec(l: *const c_void) -> Vec<u64> {
+    let n = list_q(0, l, 0, ptr::null_mut(), 0) as usize;
+    if n == 0 {
+        return Vec::new();
+    }
+    let cells = list_q(5, l, 0, ptr::null_mut(), 0) as usize as *const u64;
+    // SAFETY: a non-empty pointer `List` stores `n` contiguous 8-byte cells from cell 0.
+    unsafe { core::slice::from_raw_parts(cells, n) }.to_vec()
+}
+
 /// Pure non-throwing `Bitmapset` read (`sub`: 0=empty, 1=num, 2=is_member, 3=next, 4=singleton, 5=get_singleton, 6=eq, 7=subset, 8=overlap, 9=membership).
 #[inline]
 pub(crate) fn bms_q(sub: u64, b0: *const c_void, b1: *const c_void, i0: i64) -> u64 {

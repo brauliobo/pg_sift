@@ -9,6 +9,7 @@ use core::ptr;
 use sift_host::SiftError;
 
 use crate::agg::plan::bridge::rewrite_host::{node_get, node_set, p2u, pg_try, u2p};
+use crate::agg::plan::host::client as ap_host;
 
 // Common PG List / AST helpers
 #[inline]
@@ -16,27 +17,34 @@ pub fn tag_of(n: u64) -> u64 {
     if n == 0 { 0 } else { node_get(0, n, 0)[0] }
 }
 
+/// Non-throwing `List` read (`sub` as in `ap_host::list_q`).
+#[inline]
+fn list_read(sub: u64, l: u64, idx: i32) -> u64 {
+    let l = l as usize as *const core::ffi::c_void;
+    ap_host::list_q(sub, l, i64::from(idx), core::ptr::null_mut(), 0)
+}
+
 #[inline]
 pub fn list_len(l: u64) -> i32 {
     if l == 0 {
         return 0;
     }
-    pg_try(1, &[l, 0, 0, 0]).map_or(0, |o| o[0] as i32)
+    list_read(0, l, 0) as i32
 }
 
 #[inline]
 pub fn list_nth(l: u64, idx: i32) -> Result<u64, SiftError> {
-    Ok(pg_try(1, &[l, idx as u64, 0, 1])?[0])
+    Ok(list_read(1, l, idx))
 }
 
 #[inline]
 pub fn list_nth_int(l: u64, idx: i32) -> Result<i32, SiftError> {
-    Ok(pg_try(1, &[l, idx as u64, 0, 2])?[0] as i64 as i32)
+    Ok(list_read(2, l, idx) as i64 as i32)
 }
 
 #[inline]
 pub fn list_nth_oid(l: u64, idx: i32) -> Result<u32, SiftError> {
-    Ok(pg_try(1, &[l, idx as u64, 0, 3])?[0] as u32)
+    Ok(list_read(3, l, idx) as u32)
 }
 
 #[inline]
@@ -462,12 +470,9 @@ pub fn query_replace_kids(q: u64, vals: &[u64], flags: i32) -> Result<u64, SiftE
 }
 
 pub fn list_to_vec(l: u64) -> Result<Vec<u64>, SiftError> {
-    let n = list_len(l);
-    let mut v = Vec::with_capacity(n.max(0) as usize);
-    for i in 0..n {
-        v.push(list_nth(l, i)?);
-    }
-    Ok(v)
+    Ok(ap_host::ptr_list_vec(
+        l as usize as *const core::ffi::c_void,
+    ))
 }
 
 #[inline]

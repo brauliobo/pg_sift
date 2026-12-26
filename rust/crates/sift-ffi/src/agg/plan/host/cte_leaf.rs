@@ -14,7 +14,7 @@ use crate::abi::consts::{
 };
 use crate::agg::plan::host::client as ap_host;
 use crate::agg::plan::host::client::{
-    SiftApArgs, ap_op, ap_q, bms_op, bms_q, list_q, make_node_op, mem_op, node_tags,
+    SiftApArgs, ap_op, ap_q, bms_op, bms_q, list_q, make_node_op, mem_op,
 };
 
 #[inline]
@@ -181,10 +181,6 @@ fn eval_pred(sub: u64, a: &[u64; 8], out: &mut [u64; 8]) -> Result<(), SiftError
             out[1] = ap.i[0] as u64;
             out[2] = ap.u[1];
         }
-        72 => out[0] = list_q(0, p1, 0, ptr::null_mut(), 0),
-        73 => out[0] = list_q(1, p1, a[2] as i64, ptr::null_mut(), 0),
-        74 => out[0] = list_q(2, p1, a[2] as i64, ptr::null_mut(), 0),
-        75 => out[0] = list_q(3, p1, a[2] as i64, ptr::null_mut(), 0),
         76 => out[0] = ap_host::list_op(0, p1, p2, 0, 0)?.p[0] as usize as u64,
         77 => out[0] = ap_host::list_op(18, p1, p2, 0, 0)?.p[0] as usize as u64,
         78 => out[0] = list_q(6, p1, 0, p2, 0),
@@ -497,16 +493,6 @@ pub(crate) fn leaf_ap(op: u16, a: &[u64; 8]) -> Result<[u64; 8], SiftError> {
             ap.u[3] = a[5];
             ap_op(5, &mut ap)?;
             out[0] = ap.u[0];
-        }
-        2 => out[0] = ap_host::fd_get(u2p(a[0]), a[1] as u16),
-        3 => ap_host::fd_set(u2p(a[0]), a[1] as u16, a[2]),
-        4 => out[0] = ap_host::fd_addr(u2p(a[0]), a[1] as u16) as usize as u64,
-        5 => out[0] = ap_host::arr_rw(u2p(a[0]), a[1], a[2], a[3] != 0, a[4]),
-        6 => {
-            let (raw, ast, plan, _, _) = node_tags(u2p(a[0]), false);
-            out[0] = u64::from(raw);
-            out[1] = u64::from(ast);
-            out[2] = u64::from(plan);
         }
         7 => eval_pred(a[0], a, &mut out)?,
         8 => match a[0] {

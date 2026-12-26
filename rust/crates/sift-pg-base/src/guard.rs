@@ -215,13 +215,8 @@ fn host_try_err(st: SiftStatus, eb: &SiftErrBuf) -> SiftError {
 #[cold]
 #[inline(never)]
 fn host_try_overflow(f: impl FnOnce(&mut SiftErrBuf) -> SiftStatus) -> Result<(), SiftError> {
-    let mut eb = SiftErrBuf::zeroed();
-    let st = f(&mut eb);
-    if st == SiftStatus::Ok {
-        Ok(())
-    } else {
-        Err(err_from_buf(st, &eb))
-    }
+    // SAFETY: `host_try` callbacks only write the buffer, whose header and NUL sentinels are initialised.
+    host_try_uninit(|eb| f(unsafe { &mut *eb }))
 }
 
 /// Runs a fallible `SIFT_HOST_TRY` callback with a reusable thread-local `SiftErrBuf`

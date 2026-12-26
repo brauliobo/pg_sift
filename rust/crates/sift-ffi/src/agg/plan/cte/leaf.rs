@@ -14,6 +14,7 @@ use sift_host::SiftError;
 use sift_plan_ir::pg_ast::PgPtr;
 
 use crate::agg::plan::bridge::pg_ast_host::{from_ptr, to_ptr};
+use crate::agg::plan::host::client as ap_host;
 
 /// Calls unified `agg_plan_pg_{a,b,c,d}.c` leaves safely inside `SIFT_HOST_TRY`.
 #[inline]
@@ -25,52 +26,42 @@ pub fn leaf(op: u16, a: &[u64]) -> Result<[u64; 8], SiftError> {
 }
 
 #[inline]
+fn u2p(v: u64) -> *mut c_void {
+    v as usize as *mut c_void
+}
+
+#[inline]
 pub fn fd_get(p: u64, id: u16) -> u64 {
-    if p == 0 {
-        return 0;
-    }
-    leaf(2, &[p, u64::from(id)]).map_or(0, |o| o[0])
+    ap_host::fd_get(u2p(p), id)
 }
 
 #[inline]
 pub fn fd_set(p: u64, id: u16, v: u64) -> Result<(), SiftError> {
-    if p != 0 {
-        leaf(3, &[p, u64::from(id), v])?;
-    }
+    ap_host::fd_set(u2p(p), id, v);
     Ok(())
 }
 
 #[inline]
 pub fn fd_addr(p: u64, id: u16) -> u64 {
-    if p == 0 {
-        return 0;
-    }
-    leaf(4, &[p, u64::from(id)]).map_or(0, |o| o[0])
+    ap_host::fd_addr(u2p(p), id) as usize as u64
 }
 
 #[inline]
 pub fn arr_get(base: u64, elem_sz: u64, idx: u64, signed: bool) -> u64 {
-    if base == 0 {
-        return 0;
-    }
-    leaf(5, &[base, elem_sz, idx, 0, u64::from(signed)]).map_or(0, |o| o[0])
+    ap_host::arr_rw(u2p(base), elem_sz, idx, false, u64::from(signed))
 }
 
 #[inline]
 pub fn arr_set(base: u64, elem_sz: u64, idx: u64, val: u64) -> Result<(), SiftError> {
-    if base != 0 {
-        leaf(5, &[base, elem_sz, idx, 1, val])?;
-    }
+    ap_host::arr_rw(u2p(base), elem_sz, idx, true, val);
     Ok(())
 }
 
 /// Returns `(raw_node_tag, node_kind_ext, plan_kind)`.
 #[inline]
 pub fn node_tags(n: u64) -> (u32, u8, u8) {
-    if n == 0 {
-        return (0, 0, 0);
-    }
-    leaf(6, &[n]).map_or((0, 0, 0), |o| (o[0] as u32, o[1] as u8, o[2] as u8))
+    let (raw, ast, plan, _, _) = ap_host::node_tags(u2p(n), false);
+    (raw, ast, plan)
 }
 
 #[inline]
@@ -730,25 +721,22 @@ pub const PL_FIRST_NORMAL_OID: u32 = 16384;
 
 #[inline]
 pub fn p_list_len(l: u64) -> usize {
-    if l == 0 {
-        return 0;
-    }
-    pred(72, l, 0, 0).unwrap_or(0) as usize
+    ap_host::list_q(0, u2p(l), 0, core::ptr::null_mut(), 0) as usize
 }
 
 #[inline]
 pub fn p_list_nth(l: u64, i: usize) -> u64 {
-    pred(73, l, i as u64, 0).unwrap_or(0)
+    ap_host::list_q(1, u2p(l), i as i64, core::ptr::null_mut(), 0)
 }
 
 #[inline]
 pub fn p_list_nth_int(l: u64, i: usize) -> i32 {
-    pred(74, l, i as u64, 0).unwrap_or(0) as i32
+    ap_host::list_q(2, u2p(l), i as i64, core::ptr::null_mut(), 0) as i32
 }
 
 #[inline]
 pub fn p_list_nth_oid(l: u64, i: usize) -> u32 {
-    pred(75, l, i as u64, 0).unwrap_or(0) as u32
+    ap_host::list_q(3, u2p(l), i as i64, core::ptr::null_mut(), 0) as u32
 }
 
 #[inline]
@@ -813,12 +801,7 @@ pub fn p_bms_members(b: u64) -> Vec<u32> {
 }
 
 pub fn p_list_vec(l: u64) -> Vec<u64> {
-    let n = p_list_len(l);
-    let mut v = Vec::with_capacity(n);
-    for i in 0..n {
-        v.push(p_list_nth(l, i));
-    }
-    v
+    ap_host::ptr_list_vec(u2p(l))
 }
 
 pub fn p_ptrs_to_list(ptrs: &[u64]) -> Result<u64, SiftError> {

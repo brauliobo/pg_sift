@@ -266,40 +266,37 @@ static const uint16 ap_sizes[] = {
 	sizeof(SiftAggCol), sizeof(SiftAggScanSrc), sizeof(FmgrInfo), sizeof(SiftColDef), sizeof(SiftStoreSchema), sizeof(SiftCardPred), sizeof(SiftAggCardQuery), sizeof(SortSupportData), sizeof(LazyMemoEntry), sizeof(StarCell), sizeof(SiftColCardStats), sizeof(SiftRsSpecialJoin), sizeof(SiftScopeLayout)
 };
 
-static const NodeTag ap_ast_tags[] = {
-	T_Query, T_RangeTblRef, T_FromExpr, T_JoinExpr, T_SetOperationStmt, T_Var, T_Const, T_Param, T_OpExpr, T_FuncExpr, T_NullTest, T_BoolExpr, T_BooleanTest, T_ScalarArrayOpExpr, T_SubLink,
-	T_RelabelType, T_Aggref, T_CoalesceExpr, T_TargetEntry, T_List, T_PlaceHolderVar, T_GroupingFunc, T_RangeTblEntry, T_Invalid, T_CommonTableExpr, T_RangeTblFunction, T_SubPlan, T_AlternativeSubPlan,
-	T_WindowFunc, T_CaseExpr, T_CaseWhen, T_CaseTestExpr, T_CoerceViaIO, T_CoerceToDomain, T_ArrayCoerceExpr, T_FieldSelect, T_SubscriptingRef, T_DistinctExpr, T_NullIfExpr, T_RowCompareExpr, T_SQLValueFunction,
-	T_RestrictInfo, T_String, T_MinMaxExpr, T_JsonExpr, T_ArrayExpr, T_SpecialJoinInfo, T_PlannerParamItem, T_NestLoopParam, T_CollateExpr, T_RowExpr, T_IntList, T_OidList, T_XidList,
-	T_Integer, T_Float, T_Boolean, T_ConvertRowtypeExpr, T_NamedArgExpr, T_CurrentOfExpr, T_NextValueExpr, T_SortGroupClause, T_WindowClause, T_BitString, T_SelectStmt, T_ExecuteStmt
-};
-
-static const NodeTag ap_plan_tags[] = {
-	T_HashJoin, T_MergeJoin, T_NestLoop, T_Hash, T_Sort, T_IncrementalSort, T_SubqueryScan, T_Result, T_CteScan, T_Agg, T_WindowAgg, T_Material, T_Gather, T_GatherMerge, T_WorkTableScan, T_ForeignScan,
-	T_SeqScan, T_IndexScan, T_IndexOnlyScan, T_CustomScan, T_Append, T_MergeAppend, T_BitmapAnd, T_BitmapOr, T_BitmapHeapScan, T_TidScan, T_TidRangeScan, T_FunctionScan, T_TableFuncScan, T_Limit,
-	T_SampleScan, T_ValuesScan, T_BitmapIndexScan, T_SubqueryScanState, T_CustomScanState, T_IndexScanState, T_IndexOnlyScanState, T_BitmapIndexScanState, T_BitmapHeapScanState, T_SeqScanState,
-	T_Memoize, T_Unique, T_NestLoopState, T_LimitState, T_AppendState, T_CteScanState, T_Group, T_ProjectSet, T_BitmapAndState, T_BitmapOrState
-};
-
-static const NodeTag ap_path_tags[] = {
-	T_Path, T_IndexPath, T_BitmapHeapPath, T_BitmapAndPath, T_BitmapOrPath, T_TidPath, T_TidRangePath, T_SubqueryScanPath, T_ForeignPath, T_CustomPath, T_NestPath, T_MergePath, T_HashPath,
-	T_AppendPath, T_MergeAppendPath, T_GroupResultPath, T_MaterialPath, T_MemoizePath, T_UniquePath, T_GatherPath, T_GatherMergePath, T_ProjectionPath, T_ProjectSetPath, T_SortPath,
-	T_IncrementalSortPath, T_GroupPath,
+#define AP_AST_TAGS(X) \
+	X(Query) X(RangeTblRef) X(FromExpr) X(JoinExpr) X(SetOperationStmt) X(Var) X(Const) X(Param) X(OpExpr) X(FuncExpr) X(NullTest) X(BoolExpr) X(BooleanTest) X(ScalarArrayOpExpr) X(SubLink) X(RelabelType) X(Aggref) X(CoalesceExpr) X(TargetEntry) X(List) X(PlaceHolderVar) X(GroupingFunc) X(RangeTblEntry) \
+	X(Invalid) X(CommonTableExpr) X(RangeTblFunction) X(SubPlan) X(AlternativeSubPlan) X(WindowFunc) X(CaseExpr) X(CaseWhen) X(CaseTestExpr) X(CoerceViaIO) X(CoerceToDomain) X(ArrayCoerceExpr) X(FieldSelect) X(SubscriptingRef) X(DistinctExpr) X(NullIfExpr) X(RowCompareExpr) X(SQLValueFunction) X(RestrictInfo) X(String) X(MinMaxExpr) X(JsonExpr) \
+	X(ArrayExpr) X(SpecialJoinInfo) X(PlannerParamItem) X(NestLoopParam) X(CollateExpr) X(RowExpr) X(IntList) X(OidList) X(XidList) X(Integer) X(Float) X(Boolean) X(ConvertRowtypeExpr) X(NamedArgExpr) X(CurrentOfExpr) X(NextValueExpr) X(SortGroupClause) X(WindowClause) X(BitString) X(SelectStmt) X(ExecuteStmt)
+#define AP_PLAN_TAGS(X) \
+	X(HashJoin) X(MergeJoin) X(NestLoop) X(Hash) X(Sort) X(IncrementalSort) X(SubqueryScan) X(Result) X(CteScan) X(Agg) X(WindowAgg) X(Material) X(Gather) X(GatherMerge) X(WorkTableScan) X(ForeignScan) X(SeqScan) X(IndexScan) X(IndexOnlyScan) X(CustomScan) X(Append) X(MergeAppend) X(BitmapAnd) X(BitmapOr) X(BitmapHeapScan) \
+	X(TidScan) X(TidRangeScan) X(FunctionScan) X(TableFuncScan) X(Limit) X(SampleScan) X(ValuesScan) X(BitmapIndexScan) X(SubqueryScanState) X(CustomScanState) X(IndexScanState) X(IndexOnlyScanState) X(BitmapIndexScanState) X(BitmapHeapScanState) X(SeqScanState) X(Memoize) X(Unique) X(NestLoopState) X(LimitState) X(AppendState) X(CteScanState) X(Group) X(ProjectSet) X(BitmapAndState) X(BitmapOrState)
 #if PG_VERSION_NUM < 190000
-	T_UpperUniquePath,
+#define AP_UPPER_UNIQUE(X) X(UpperUniquePath)
 #else
-	T_Invalid,
+#define AP_UPPER_UNIQUE(X) X(Invalid)
 #endif
-	T_AggPath, T_GroupingSetsPath, T_MinMaxAggPath, T_WindowAggPath, T_SetOpPath, T_RecursiveUnionPath, T_LockRowsPath, T_ModifyTablePath, T_LimitPath
-};
+#define AP_PATH_TAGS(X) \
+	X(Path) X(IndexPath) X(BitmapHeapPath) X(BitmapAndPath) X(BitmapOrPath) X(TidPath) X(TidRangePath) X(SubqueryScanPath) X(ForeignPath) X(CustomPath) X(NestPath) X(MergePath) X(HashPath) X(AppendPath) X(MergeAppendPath) X(GroupResultPath) X(MaterialPath) X(MemoizePath) X(UniquePath) \
+	X(GatherPath) X(GatherMergePath) X(ProjectionPath) X(ProjectSetPath) X(SortPath) X(IncrementalSortPath) X(GroupPath) AP_UPPER_UNIQUE(X) X(AggPath) X(GroupingSetsPath) X(MinMaxAggPath) X(WindowAggPath) X(SetOpPath) X(RecursiveUnionPath) X(LockRowsPath) X(ModifyTablePath) X(LimitPath)
 
-static uint8_t
-ap_tag_index(NodeTag t, const NodeTag *tbl, size_t n, uint8_t dflt)
-{
-	for (size_t i = 0; i < n; i++)
-		if (tbl[i] == t)
-			return (uint8_t) (i + 1);
-	return dflt;
+#define AP_AST_CODE(tag) AP_AST_##tag,
+#define AP_PLAN_CODE(tag) AP_PLAN_##tag,
+#define AP_PATH_CODE(tag) AP_PATH_##tag,
+#define AP_AST_SLOT(tag) [T_##tag] = AP_AST_##tag,
+#define AP_PLAN_SLOT(tag) [T_##tag] = AP_PLAN_##tag,
+#define AP_PATH_SLOT(tag) [T_##tag] = AP_PATH_##tag,
+enum { AP_AST_NONE, AP_AST_TAGS(AP_AST_CODE) };
+enum { AP_PLAN_NONE, AP_PLAN_TAGS(AP_PLAN_CODE) };
+enum { AP_PATH_NONE, AP_PATH_TAGS(AP_PATH_CODE) };
+static const uint8_t ap_ast_codes[] = { AP_AST_TAGS(AP_AST_SLOT) };
+static const uint8_t ap_plan_codes[] = { AP_PLAN_TAGS(AP_PLAN_SLOT) };
+static const uint8_t ap_path_codes[] = { AP_PATH_TAGS(AP_PATH_SLOT) };
+
+static inline uint8_t ap_tag_code(NodeTag t, const uint8_t *codes, size_t n, uint8_t dflt) {
+	return (size_t) t < n && codes[t] != 0 ? codes[t] : dflt;
 }
 
 static uint64
@@ -536,9 +533,9 @@ sift_ap_query(uint32 op, SiftApArgs *a)
 			n = sift_strip_relabel_const(n);
 		a->p[1] = unconstify(Node *, n);
 		a->u[0] = n != NULL ? (uint64) nodeTag(n) : 0;
-		a->u[1] = n != NULL ? ap_tag_index(nodeTag(n), ap_ast_tags, lengthof(ap_ast_tags), 24) : 0;
-		a->u[2] = n != NULL ? ap_tag_index(nodeTag(n), ap_plan_tags, lengthof(ap_plan_tags), 0) : 0;
-		a->u[3] = n != NULL ? ap_tag_index(nodeTag(n), ap_path_tags, lengthof(ap_path_tags), 0) : 0;
+		a->u[1] = n != NULL ? ap_tag_code(nodeTag(n), ap_ast_codes, lengthof(ap_ast_codes), AP_AST_Invalid) : 0;
+		a->u[2] = n != NULL ? ap_tag_code(nodeTag(n), ap_plan_codes, lengthof(ap_plan_codes), 0) : 0;
+		a->u[3] = n != NULL ? ap_tag_code(nodeTag(n), ap_path_codes, lengthof(ap_path_codes), 0) : 0;
 		return a->u[0];
 	}
 	if (op == 8)
@@ -814,6 +811,24 @@ ap_ast_op(SiftApArgs *a)
 		a->p[0] = sub == 20 ? copyObject(a->p[0]) : sub == 21 ? (void *) negate_clause(n) : sub == 22 ? (void *) eval_const_expressions((PlannerInfo *) a->p[1], n) : sub == 23 ? (void *) make_ands_implicit((Expr *) n) : sub == 24 ? (void *) make_ands_explicit((List *) a->p[0]) : sub == 25 ? (void *) make_andclause((List *) a->p[0]) : sub == 26 ? (void *) make_orclause((List *) a->p[0]) : sub == 27 ? (void *) make_notclause((Expr *) n) : sub == 38 ? (void *) make_and_qual(n, (Node *) a->p[1]) : sub == 39 ? (void *) get_notclausearg((Expr *) n) : sub == 40 ? (void *) strip_implicit_coercions(n) : sub == 41 ? (void *) sift_strip_relabel(n) : sub == 42 ? (void *) func_args(n) : sub == 43 ? (void *) pull_varnos((PlannerInfo *) a->p[1], n) : sub == 44 ? (void *) pull_varnos_of_level((PlannerInfo *) a->p[1], n, (int) a->i[0]) : sub == 45 ? (void *) pull_var_clause(n, (int) a->i[0]) : sub == 46 ? (void *) pull_vars_of_level(n, (int) a->i[0]) : sub == 47 ? (void *) find_nonnullable_vars(n) : sub == 48 ? (void *) get_relids_in_jointree(n, a->u[1] != 0, a->u[2] != 0) : sub == 49 ? (void *) add_nulling_relids(n, (Relids) a->p[1], (Relids) a->p[2]) : sub == 50 ? (void *) get_tle_by_resno((List *) a->p[0], (AttrNumber) a->i[0]) : sub == 51 ? (void *) getRTEPermissionInfo((List *) a->p[0], (RangeTblEntry *) a->p[1]) : sub == 52 ? (void *) make_attrmap((int) a->i[0]) : sub == 53 ? (void *) coerce_to_target_type(NULL, n, (Oid) a->u[1], (Oid) a->u[2], (int32) a->i[0], a->u[3] != 0 ? COERCION_EXPLICIT : COERCION_IMPLICIT, COERCE_IMPLICIT_CAST, -1) : sub == 54 ? (void *) extract_actual_clauses((List *) a->p[0], a->u[1] != 0) : (void *) adjust_appendrel_attrs_multilevel((PlannerInfo *) a->p[1], n, (RelOptInfo *) a->p[2], (RelOptInfo *) a->p[3]);
 }
 
+/* `pl_cte_tree::WalkCtrl`: what the Rust visitor of a deep walk answers per node. */
+enum { AP_WALK_RECURSE, AP_WALK_SKIP, AP_WALK_STOP };
+typedef struct ApDeepWalk
+{
+	uint32		(*visit) (Node *, void *);
+	void	   *ctx;
+	bool		skip_const_list;
+} ApDeepWalk;
+
+static bool ap_deep_walk_cb(Node *n, ApDeepWalk *w) {
+	uint32		ctrl;
+	if (n == NULL || (w->skip_const_list && sift_const_list(n)))
+		return false;
+	CHECK_FOR_INTERRUPTS();
+	ctrl = w->visit(n, w->ctx);
+	return ctrl == AP_WALK_RECURSE ? expression_tree_walker(n, ap_deep_walk_cb, w) : ctrl == AP_WALK_STOP;
+}
+
 static void
 ap_walk_mut_op(SiftApArgs *a, SiftStatus *st, SiftErrBuf *err)
 {
@@ -858,6 +873,13 @@ ap_walk_mut_op(SiftApArgs *a, SiftStatus *st, SiftErrBuf *err)
 		else
 			range_table_entry_walker((RangeTblEntry *) n, ap_collect_child_cb, &kids, fl);
 		a->p[0] = kids;
+		return;
+	}
+	if (sub == 7)
+	{
+		ApDeepWalk	w = {(uint32 (*) (Node *, void *)) a->p[1], a->p[2], a->u[2] != 0};
+
+		a->u[0] = a->u[1] == 0 ? ap_deep_walk_cb(n, &w) : query_tree_walker((Query *) n, ap_deep_walk_cb, &w, (int) a->i[0]);
 		return;
 	}
 	{

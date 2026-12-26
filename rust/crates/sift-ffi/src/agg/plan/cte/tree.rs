@@ -3,6 +3,9 @@
 
 #![cfg(feature = "host-pg")]
 
+use core::ffi::c_void;
+use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
+
 use sift_abi::pg::{BOOLOID, INT4OID, INT8OID};
 use sift_host::SiftError;
 use sift_plan_ir::cte_fold_driver::run_fold_consts;
@@ -23,10 +26,11 @@ use crate::agg::plan::cte::leaf::{
     NK_CASE, NK_CASETEST, NK_CONST, NK_DISTINCT, NK_FROM, NK_FUNC, NK_JOIN, NK_LIST, NK_NULLIF,
     NK_OP, NK_PARAM, NK_QUERY, NK_SAOP, NK_SQLVAL, NK_SUBLINK, NK_TE, NK_VAR, PG_CMD_SELECT,
     PG_RTE_CTE, PG_RTE_JOIN, PG_RTE_RELATION, PG_RTE_SUBQUERY, PG_RTE_VALUES, PG_SL_ARRAY,
-    PG_SL_EXPR, QTW_IGNORE_CTE_SUBQUERIES, QTW_IGNORE_JOINALIASES, fd_get, fd_set, leaf, node_tags,
-    p_bms_add, p_bms_member, p_lappend, p_list_free, p_list_len, p_list_make2, p_list_make3,
-    p_list_nth, p_list_vec, pred, pred_full, void_op, with_cstr,
+    PG_SL_EXPR, QTW_IGNORE_CTE_SUBQUERIES, QTW_IGNORE_JOINALIASES, arr_set, fd_get, fd_set, leaf,
+    node_tags, p_bms_add, p_bms_member, p_lappend, p_list_free, p_list_len, p_list_make2,
+    p_list_make3, p_list_nth, p_list_vec, pred, pred_full, void_op, with_cstr,
 };
+use crate::agg::plan::host::client::{SiftApArgs, ap_op};
 
 fn collect_tree_children(
     op: u16,
@@ -134,7 +138,8 @@ pub fn mut_apply(
     )?[0])
 }
 
-/// Walks an expression tree using `f(node) -> Result<WalkCtrl, SiftError>`.
+/// What a `walk_expr` visitor answers per node (`AP_WALK_*` in `agg_plan_pg_a.c`).
+#[repr(u32)]
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum WalkCtrl {
     Recurse,
@@ -142,29 +147,64 @@ pub enum WalkCtrl {
     Stop,
 }
 
-pub fn walk_expr<F>(node: u64, skip_const_list: bool, f: &mut F) -> Result<bool, SiftError>
+struct Visitor<'a, F> {
+    f: &'a mut F,
+    failed: Option<std::thread::Result<SiftError>>,
+}
+
+/// # Safety
+/// `cx` must be the `Visitor<F>` that `deep_walk` handed to the C walker.
+unsafe extern "C" fn visit<F>(node: *mut c_void, cx: *mut c_void) -> u32
+where
+    F: FnMut(u64) -> Result<WalkCtrl, SiftError>,
+{
+    // SAFETY: caller contract; the walker never re-enters the same `Visitor`.
+    let cx = unsafe { &mut *cx.cast::<Visitor<'_, F>>() };
+    let failed = match catch_unwind(AssertUnwindSafe(|| (cx.f)(node as usize as u64))) {
+        Ok(Ok(ctrl)) => return ctrl as u32,
+        Ok(Err(e)) => Ok(e),
+        Err(panic) => Err(panic),
+    };
+    cx.failed = Some(failed);
+    WalkCtrl::Stop as u32
+}
+
+/// Runs `f` over a tree in one `SIFT_HOST_TRY`, recursing in C; `true` when `f` answered `Stop`.
+fn deep_walk<F>(
+    node: u64,
+    is_query: bool,
+    qtw_flags: u64,
+    skip_const_list: bool,
+    f: &mut F,
+) -> Result<bool, SiftError>
 where
     F: FnMut(u64) -> Result<WalkCtrl, SiftError>,
 {
     if node == 0 {
         return Ok(false);
     }
-    void_op(13, &[])?;
-    if skip_const_list && pred(44, node, 0, 0)? != 0 {
-        return Ok(false);
+    let mut cx = Visitor { f, failed: None };
+    let mut a = SiftApArgs::default();
+    a.p[0] = node as usize as *mut c_void;
+    a.p[1] = visit::<F> as *const () as *mut c_void;
+    a.p[2] = (&raw mut cx).cast();
+    a.u[0] = 7;
+    a.u[1] = u64::from(is_query);
+    a.u[2] = u64::from(skip_const_list);
+    a.i[0] = qtw_flags as i64;
+    ap_op(5, &mut a)?;
+    match cx.failed {
+        Some(Ok(e)) => Err(e),
+        Some(Err(panic)) => resume_unwind(panic),
+        None => Ok(a.u[0] != 0),
     }
-    match f(node)? {
-        WalkCtrl::Stop => return Ok(true),
-        WalkCtrl::Skip => return Ok(false),
-        WalkCtrl::Recurse => {}
-    }
-    let kids = walk_children(node, false, 0)?;
-    for c in kids {
-        if walk_expr(c, skip_const_list, f)? {
-            return Ok(true);
-        }
-    }
-    Ok(false)
+}
+
+pub fn walk_expr<F>(node: u64, skip_const_list: bool, f: &mut F) -> Result<bool, SiftError>
+where
+    F: FnMut(u64) -> Result<WalkCtrl, SiftError>,
+{
+    deep_walk(node, false, 0, skip_const_list, f)
 }
 
 pub fn walk_query<F>(
@@ -176,17 +216,7 @@ pub fn walk_query<F>(
 where
     F: FnMut(u64) -> Result<WalkCtrl, SiftError>,
 {
-    if q == 0 {
-        return Ok(false);
-    }
-    void_op(13, &[])?;
-    let kids = walk_children(q, true, qtw_flags)?;
-    for c in kids {
-        if walk_expr(c, skip_const_list, f)? {
-            return Ok(true);
-        }
-    }
-    Ok(false)
+    deep_walk(q, true, qtw_flags, skip_const_list, f)
 }
 
 /// Mutates an expression tree using `f(node) -> Result<Option<u64>, SiftError>`.
@@ -370,7 +400,7 @@ fn strip_sublinks_rec(node: u64, strip_sl: bool, depth: i32) -> Result<(), SiftE
             if is_sub || is_cte {
                 let dummy = dummy_cte_rte(fd_get(rte, FD_RTE_SEC_QUALS))?;
                 let slot = pred(118, rt, i as u64, 0)?;
-                leaf(5, &[slot, 8, 0, 1, dummy])?;
+                arr_set(slot, 8, 0, dummy)?;
             }
         }
         let kids = walk_children(
@@ -426,57 +456,13 @@ fn kept_col_refs_walk(n: u64, st: &mut ColRefsState) -> Result<(), SiftError> {
 }
 
 fn col_refs_walk(n: u64, st: &mut ColRefsState) -> Result<(), SiftError> {
-    if n == 0 {
-        return Ok(());
-    }
-    void_op(13, &[])?;
-    if pred(44, n, 0, 0)? != 0 {
-        return Ok(());
-    }
+    walk_expr(n, true, &mut |x| col_refs_visit(x, st))?;
+    Ok(())
+}
+
+fn col_refs_visit(n: u64, st: &mut ColRefsState) -> Result<WalkCtrl, SiftError> {
     match node_tags(n).1 {
-        NK_VAR => {
-            let vno = fd_get(n, FD_VAR_NO) as u32;
-            let vlvl = fd_get(n, FD_VAR_LVLSUP) as i32;
-            let vatt = fd_get(n, FD_VAR_ATTNO) as i32;
-            if vno == st.varno && vlvl == st.depth {
-                if vatt <= 0 {
-                    st.all = true;
-                } else {
-                    st.cols = p_bms_add(st.cols, vatt)?;
-                }
-                return Ok(());
-            }
-            if (vlvl as usize) < st.qstack.len() {
-                let vq = st.qstack[vlvl as usize];
-                let rt = fd_get(vq, FD_Q_RTABLE);
-                let rlen = p_list_len(rt);
-                if vno >= 1 && (vno as usize) <= rlen {
-                    let rte = p_list_nth(rt, (vno - 1) as usize);
-                    if fd_get(rte, FD_RTE_KIND) == PG_RTE_JOIN {
-                        let javs = fd_get(rte, FD_RTE_JOINALIASVARS);
-                        let jlen = p_list_len(javs) as i32;
-                        if vatt < 0 || vatt > jlen {
-                            st.all = true;
-                            return Ok(());
-                        }
-                        let saved_depth = st.depth;
-                        let saved_stack = core::mem::take(&mut st.qstack);
-                        st.qstack = saved_stack[vlvl as usize..].to_vec();
-                        st.depth -= vlvl;
-                        let target = if vatt == 0 {
-                            javs
-                        } else {
-                            p_list_nth(javs, (vatt - 1) as usize)
-                        };
-                        let res = col_refs_walk(target, st);
-                        st.qstack = saved_stack;
-                        st.depth = saved_depth;
-                        return res;
-                    }
-                }
-            }
-            Ok(())
-        }
+        NK_VAR => col_refs_var(n, st)?,
         NK_QUERY => {
             let q = if st.folded_cache != 0 {
                 crate::agg::plan::cte::fold::folded_query_cached_rs(st.folded_cache, n)?
@@ -484,28 +470,69 @@ fn col_refs_walk(n: u64, st: &mut ColRefsState) -> Result<(), SiftError> {
                 n
             };
             if q == 0 {
-                return Ok(());
+                return Ok(WalkCtrl::Skip);
             }
             st.depth += 1;
             st.qstack.insert(0, q);
-            for c in walk_children(q, true, QTW_IGNORE_JOINALIASES)? {
-                if st.guaranteed {
+            if st.guaranteed {
+                for c in walk_children(q, true, QTW_IGNORE_JOINALIASES)? {
                     kept_col_refs_walk(c, st)?;
-                } else {
-                    col_refs_walk(c, st)?;
                 }
+            } else {
+                walk_query(q, QTW_IGNORE_JOINALIASES, true, &mut |x| {
+                    col_refs_visit(x, st)
+                })?;
             }
             st.qstack.remove(0);
             st.depth -= 1;
-            Ok(())
         }
-        _ => {
-            for c in walk_children(n, false, 0)? {
-                col_refs_walk(c, st)?;
+        _ => return Ok(WalkCtrl::Recurse),
+    }
+    Ok(WalkCtrl::Skip)
+}
+
+fn col_refs_var(n: u64, st: &mut ColRefsState) -> Result<(), SiftError> {
+    let vno = fd_get(n, FD_VAR_NO) as u32;
+    let vlvl = fd_get(n, FD_VAR_LVLSUP) as i32;
+    let vatt = fd_get(n, FD_VAR_ATTNO) as i32;
+    if vno == st.varno && vlvl == st.depth {
+        if vatt <= 0 {
+            st.all = true;
+        } else {
+            st.cols = p_bms_add(st.cols, vatt)?;
+        }
+        return Ok(());
+    }
+    if (vlvl as usize) < st.qstack.len() {
+        let vq = st.qstack[vlvl as usize];
+        let rt = fd_get(vq, FD_Q_RTABLE);
+        let rlen = p_list_len(rt);
+        if vno >= 1 && (vno as usize) <= rlen {
+            let rte = p_list_nth(rt, (vno - 1) as usize);
+            if fd_get(rte, FD_RTE_KIND) == PG_RTE_JOIN {
+                let javs = fd_get(rte, FD_RTE_JOINALIASVARS);
+                let jlen = p_list_len(javs) as i32;
+                if vatt < 0 || vatt > jlen {
+                    st.all = true;
+                    return Ok(());
+                }
+                let saved_depth = st.depth;
+                let saved_stack = core::mem::take(&mut st.qstack);
+                st.qstack = saved_stack[vlvl as usize..].to_vec();
+                st.depth -= vlvl;
+                let target = if vatt == 0 {
+                    javs
+                } else {
+                    p_list_nth(javs, (vatt - 1) as usize)
+                };
+                let res = col_refs_walk(target, st);
+                st.qstack = saved_stack;
+                st.depth = saved_depth;
+                return res;
             }
-            Ok(())
         }
     }
+    Ok(())
 }
 
 pub fn child_cols_read(
