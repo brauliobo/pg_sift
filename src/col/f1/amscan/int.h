@@ -72,16 +72,4 @@ typedef struct ColScanOpaque
 extern bool sift_col_ordered_type(Oid type);
 extern void sift_col_add_ordered_paths(PlannerInfo *root, RelOptInfo *rel);
 
-/*
- * What the estimates of one index path read of the index: the statistics and zones its cache holds, and the first leaf of each column (a copy: a catalog read of
- * the estimates can reload the relcache entry, and with it the array of the entry)
- */
-typedef struct ColEstimate
-{
-	const SiftColLeafStats *ls;
-	const SiftColZones *z;
-	int			first[INDEX_MAX_KEYS + 1];
-	int			nleaves;
-} ColEstimate;
-
 #endif
