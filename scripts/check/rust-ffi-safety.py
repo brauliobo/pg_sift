@@ -4,7 +4,7 @@
 Hard ratchet gates (default mode exits 1 on any violation):
   (a) Zero `transmute` / `transmute_copy` in `rust/crates/*/src/**`.
   (b) Zero raw byte-offset `read_at`/`write_at` pointer helpers in `rust/crates/*/src/**`.
-  (c) Zero `&'static mut` returned by `fn` in `rust/crates/sift-ffi/src/**`.
+  (c) Zero `&'static mut` returned by `fn` in the FFI crates (`sift-ffi`, `sift-pg-base`).
   (d) Zero Rust-owned `static mut` declarations (allows `extern "C" { static mut ...; }`).
 
 Audit report (`--audit`, exits 0 after printing full counts + top files):
@@ -31,6 +31,7 @@ RS_TOKEN_RE = re.compile(
     r'r(#*)"(?s:.*?)"\1|"(?:\\.|[^"\\])*"|//[^\n]*|/\*(?:[^*]|\*(?!/))*\*/'
 )
 
+FFI_CRATES = ("sift-ffi", "sift-pg-base")
 TRANSMUTE_RE = re.compile(
     r"\b(?:(?:core|std)::mem::transmute(?:_copy)?|mem::transmute(?:_copy)?|transmute(?:_copy)?\s*(?:::<|\())"
 )
@@ -202,7 +203,7 @@ def scan_rust_safety(root):
             end = find_balanced(clean, em.end() - 1)
             if end > 0:
                 extern_spans.append((em.start(), end))
-                if crate == "sift-ffi":
+                if crate in FFI_CRATES:
                     body = clean[em.end():end]
                     pos = 0
                     for fm in re.finditer(
@@ -242,10 +243,10 @@ def scan_rust_safety(root):
             if not any(s <= m.start() <= e for s, e in extern_spans):
                 gates["rust_static_mut"].append({"file": rel, "line": line_of(m.start()), "detail": m.group(1)})
 
-        if crate != "sift-ffi":
+        if crate not in FFI_CRATES:
             continue
 
-        # (c) &'static mut returned by fn in sift-ffi
+        # (c) &'static mut returned by fn in FFI crates
         for m in STATIC_MUT_RET_RE.finditer(clean):
             cp = find_balanced(clean, m.end() - 1, "(", ")")
             if cp < 0:
@@ -258,7 +259,7 @@ def scan_rust_safety(root):
                 })
 
         # (e1) opt_slice vs raw slice::from_raw_parts(_mut)
-        is_guard_rs = rel.endswith("sift-ffi/src/guard.rs")
+        is_guard_rs = rel.endswith("sift-pg-base/src/guard.rs")
         if not is_guard_rs:
             audit["opt_slice_calls"] += len(OPT_SLICE_RE.findall(clean))
             for m in FROM_RAW_RE.finditer(clean):
@@ -312,7 +313,7 @@ def scan_rust_safety(root):
                         "file": rel, "line": ln, "fn": name, "count": len(idx_hits),
                     })
 
-    # (e2) C functions imported by sift-ffi whose C definition throws without SIFT_HOST_TRY / PG_TRY
+    # (e2) C functions imported by FFI crates whose C definition throws without SIFT_HOST_TRY / PG_TRY
     if src_dir.is_dir() and imported_c_syms:
         try_re = discover_try_macros(src_dir)
         c_defs = scan_c_definitions(src_dir)
@@ -349,7 +350,7 @@ def print_audit(gates, audit, elapsed):
     labels = [
         ("transmute", "(a) transmute / transmute_copy"),
         ("raw_read_write_at", "(b) raw pointer read_at / write_at"),
-        ("static_mut_ret", "(c) &'static mut returned by fn (sift-ffi)"),
+        ("static_mut_ret", "(c) &'static mut returned by fn (FFI crates)"),
         ("rust_static_mut", "(d) Rust-owned static mut"),
     ]
     for key, label in labels:

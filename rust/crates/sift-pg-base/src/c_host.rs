@@ -21,7 +21,6 @@ struct CAbiXlogTx {
     len: usize,
 }
 
-#[allow(dead_code)]
 unsafe extern "C" {
     pub fn sift_host_interrupt_pending() -> bool;
     pub fn sift_host_check_interrupts(err: *mut SiftErrBuf) -> SiftStatus;

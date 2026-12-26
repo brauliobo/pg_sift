@@ -1,4 +1,4 @@
-//! Canonical PostgreSQL and Sift C-ABI constants shared across `sift-ffi`.
+//! Canonical PostgreSQL and Sift C-ABI constants shared across the `sift-pg-*` crates.
 //!
 //! Every constant here is verified against PostgreSQL server headers or `src/**/*.h`
 //! by `scripts/check/rust-abi.py`. Constants already exported by `sift-abi` are
@@ -6,13 +6,10 @@
 
 use core::ffi::{c_char, c_int};
 
-#[allow(unused_imports)]
 pub use super::consts_shared::*;
 
-#[allow(unused_imports)]
-pub(crate) use sift_abi::format::SIFT_PAGE_PAYLOAD;
-#[allow(unused_imports)]
-pub(crate) use sift_abi::pg::{
+pub use sift_abi::format::SIFT_PAGE_PAYLOAD;
+pub use sift_abi::pg::{
     BLCKSZ, INVALID_BLOCK_NUMBER, INVALID_BUFFER, INVALID_OFFSET_NUMBER, INVALID_OID, INVALID_XID,
     NAMEDATALEN, PG_MAX_ALLOC_SIZE, USECS_PER_DAY, USECS_PER_SEC, VARHDRSZ,
 };

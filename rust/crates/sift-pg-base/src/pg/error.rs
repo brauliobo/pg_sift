@@ -7,7 +7,7 @@ use crate::c_host::{sift_host_check_interrupts, sift_host_interrupt_pending};
 
 /// Converts a non-Ok `(SiftStatus, SiftErrBuf)` from a C host callback into [`SiftError`].
 #[inline]
-pub(crate) fn err_from_buf(st: SiftStatus, eb: &SiftErrBuf) -> SiftError {
+pub fn err_from_buf(st: SiftStatus, eb: &SiftErrBuf) -> SiftError {
     #[cfg(feature = "host-pg")]
     {
         crate::guard::err_from_buf(st, eb)
@@ -21,7 +21,7 @@ pub(crate) fn err_from_buf(st: SiftStatus, eb: &SiftErrBuf) -> SiftError {
 /// Runs a fallible `SIFT_HOST_TRY` C callback, returning `Ok(())` on `SiftStatus::Ok`
 /// or translating the populated `SiftErrBuf` into [`SiftError`].
 #[inline]
-pub(crate) fn pg_try(f: impl FnOnce(*mut SiftErrBuf) -> SiftStatus) -> Result<(), SiftError> {
+pub fn pg_try(f: impl FnOnce(*mut SiftErrBuf) -> SiftStatus) -> Result<(), SiftError> {
     #[cfg(feature = "host-pg")]
     {
         crate::guard::host_try(|eb| f(eb as *mut SiftErrBuf))
@@ -41,7 +41,7 @@ pub(crate) fn pg_try(f: impl FnOnce(*mut SiftErrBuf) -> SiftStatus) -> Result<()
 /// Checks for pending host interrupts (query cancel / backend shutdown) via the
 /// fast volatile flag and only enters `SIFT_HOST_TRY` on the cold path.
 #[inline]
-pub(crate) fn check_interrupts() -> Result<(), SiftError> {
+pub fn check_interrupts() -> Result<(), SiftError> {
     // SAFETY: `sift_host_interrupt_pending` performs a volatile load and never fails.
     if !unsafe { sift_host_interrupt_pending() } {
         return Ok(());

@@ -269,6 +269,21 @@ pub struct CSiftCell {
     pub xplen: u32,
 }
 
+impl Default for CSiftCell {
+    fn default() -> Self {
+        Self {
+            isnull: false,
+            tag: 0,
+            i: 0,
+            f: 0.0,
+            s: core::ptr::null(),
+            slen: 0,
+            xp: core::ptr::null(),
+            xplen: 0,
+        }
+    }
+}
+
 /// C-ABI mirror of `SiftF2Spans` (136 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

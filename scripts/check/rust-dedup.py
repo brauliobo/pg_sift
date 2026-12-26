@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Audit and ratchet-gate duplicate ABI/FFI definitions and wave prefixes in rust/crates/sift-ffi/src.
+"""Audit and ratchet-gate duplicate ABI/FFI definitions and wave prefixes in the src/ of sift-ffi and sift-pg-base.
 
 Modes:
   rust-dedup.py                Print summary counts of duplicates, wave dirs, and Rust-only no_mangle fns.
@@ -16,7 +16,7 @@ import subprocess
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-FFI_SRC = ROOT / "rust" / "crates" / "sift-ffi" / "src"
+FFI_SRCS = tuple(f"rust/crates/{crate}/src/" for crate in ("sift-ffi", "sift-pg-base"))
 
 STRUCT_RE = re.compile(r"^\s*(?:pub(?:\([^)]*\))?\s+)?struct\s+([A-Za-z_][A-Za-z0-9_]*)")
 CONST_RE = re.compile(r"^\s*(?:pub(?:\([^)]*\))?\s+)?const\s+([A-Z][A-Z0-9_]+)\s*:")
@@ -67,16 +67,14 @@ def scan_files(file_texts):
 
 def load_worktree():
     items = []
-    for p in sorted(FFI_SRC.rglob("*.rs")):
-        rel = p.relative_to(FFI_SRC).as_posix()
-        items.append((rel, p.read_text(errors="replace")))
+    for src in (ROOT / prefix for prefix in FFI_SRCS):
+        items += [(p.relative_to(src).as_posix(), p.read_text(errors="replace")) for p in sorted(src.rglob("*.rs"))]
     return items
 
 
 def load_git_ref(ref):
-    prefix = "rust/crates/sift-ffi/src/"
     names = subprocess.check_output(
-        ["git", "-C", str(ROOT), "ls-tree", "-r", "--name-only", ref, prefix],
+        ["git", "-C", str(ROOT), "ls-tree", "-r", "--name-only", ref, *FFI_SRCS],
         text=True,
     ).splitlines()
     rs_names = [n for n in names if n.endswith(".rs")]
@@ -96,7 +94,7 @@ def load_git_ref(ref):
         size = int(out[pos:nl].decode().split()[2])
         data = out[nl + 1 : nl + 1 + size].decode("utf-8", errors="replace")
         pos = nl + 1 + size + 1
-        items.append((n[len(prefix) :], data))
+        items.append((n.split("/src/", 1)[1], data))
     return items
 
 

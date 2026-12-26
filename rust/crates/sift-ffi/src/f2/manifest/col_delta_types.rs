@@ -6,7 +6,6 @@ pub(crate) use crate::f2::manifest::col_delta_core::sift_col_delta_decode_col;
 pub(crate) use crate::f2::manifest::col_delta_core::sift_col_delta_encode;
 use core::ffi::c_void;
 use core::mem::size_of;
-use core::ptr;
 pub(crate) use sift_abi::agg::SIFT_CELL_F8;
 pub(crate) use sift_abi::agg::SIFT_CELL_INT;
 pub(crate) use sift_abi::agg::SIFT_CELL_STR;
@@ -62,21 +61,6 @@ pub(crate) const STR_NULL: u64 = 3;
 
 #[allow(unused_imports)]
 pub use crate::abi::sift_types::CSiftCell;
-
-impl Default for CSiftCell {
-    fn default() -> Self {
-        Self {
-            isnull: false,
-            tag: 0,
-            i: 0,
-            f: 0.0,
-            s: ptr::null(),
-            slen: 0,
-            xp: ptr::null(),
-            xplen: 0,
-        }
-    }
-}
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]

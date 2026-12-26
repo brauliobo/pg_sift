@@ -310,6 +310,7 @@ dependencies = [
  "sift-ht",
  "sift-keystore",
  "sift-maint",
+ "sift-pg-base",
  "sift-plan-ir",
  "sift-planner",
  "sift-quarantine",
@@ -385,6 +386,15 @@ dependencies = [
  "sift-abi",
  "sift-quarantine",
  "sift-shm",
+]
+
+[[package]]
+name = "sift-pg-base"
+version = "6.0.0"
+dependencies = [
+ "sift-abi",
+ "sift-alloc",
+ "sift-host",
 ]
 
 [[package]]

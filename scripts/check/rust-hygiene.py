@@ -35,7 +35,7 @@ LOC_LIMIT, WINDOW, MIN_LINES, FUNC_MIN = 1000, 55, 10, 45
 MAX_PERIOD, PERIODIC = WINDOW // 2, 0.8
 BASELINE = "scripts/check/rust-clones.baseline"
 BASELINE_VERSION = "# rust clones baseline v1"
-ALLOWED_UNSAFE_CRATES = frozenset({"sift-ffi", "sift-simd", "sift-shm"})
+ALLOWED_UNSAFE_CRATES = frozenset({"sift-ffi", "sift-pg-base", "sift-simd", "sift-shm"})
 # In-flight consolidation wave directories owned by concurrent workers; follow-up removes self-FFI imports.
 INFLIGHT_SELF_FFI_PREFIXES = (
     "rust/crates/sift-ffi/src/agg_core_b_ffi/",
@@ -80,7 +80,7 @@ class Source:
         self.local_consts, self.local_repr_c_structs = [], []
         self.ffi_exports, self.extern_c_imports = set(), []
         is_abi = path.startswith("rust/crates/sift-abi/src/")
-        is_ffi = path.startswith("rust/crates/sift-ffi/src/")
+        is_ffi = path.startswith(("rust/crates/sift-ffi/src/", "rust/crates/sift-pg-base/src/"))
         tok_attrs = {}
         line, pos, n = 1, 0, len(text)
         pending_repr_c, pending_no_mangle, pending_export = False, False, None

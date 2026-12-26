@@ -2,8 +2,7 @@
 
 use core::ffi::{c_char, c_int, c_long, c_void};
 
-#[allow(unused_imports)]
-pub(crate) use sift_abi::ffi::{CItemPointerData, CRelFileLocator, CStringInfoData};
+pub use sift_abi::ffi::{CItemPointerData, CRelFileLocator, CStringInfoData};
 
 /// C-ABI callback function pointer types for PostgreSQL hooks.
 pub type PgExitCb = unsafe extern "C" fn(c_int, usize);

@@ -1,7 +1,7 @@
 //! Canonical direct PostgreSQL and C host leaf `extern "C"` declarations.
 //!
 //! Single source of truth for PostgreSQL server symbols and shared C host leaves
-//! imported by `host-pg` modules in `sift-ffi`.
+//! imported by `host-pg` modules of the `sift-pg-*` crates.
 
 use core::ffi::{c_char, c_int, c_long, c_void};
 
@@ -12,7 +12,6 @@ use crate::abi::pg_types::{
     PgSyscacheCb, PgXactCb,
 };
 
-#[allow(unused_imports)]
 pub use crate::abi::externs::{MemoryContextDelete, sift_host_alloc_huge, sift_host_current_mcxt};
 
 unsafe extern "C" {

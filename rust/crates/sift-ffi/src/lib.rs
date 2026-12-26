@@ -1,7 +1,7 @@
 //! `sift-ffi`: sole C-ABI `unsafe` boundary compiled to `libsift_rs.a`.
 
-pub(crate) mod abi;
-pub(crate) mod pg;
+pub use sift_pg_base::{abi, ffi_catch_or, ffi_guard, try_status};
+pub mod pg;
 
 #[cfg(feature = "host-pg")]
 pub mod agg1_exec_ffi;
@@ -30,7 +30,7 @@ mod bm25_neon;
 mod bm25_scalar;
 pub mod bm25_simd;
 mod bm25_tails;
-pub mod c_host;
+pub use sift_pg_base::c_host;
 pub mod codec;
 pub mod codec_policy;
 pub use sys::compat::core_runtime;

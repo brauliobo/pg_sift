@@ -13,19 +13,20 @@ test = false
 
 [features]
 default = ["host-pg"]
-host-pg = ["sift-host/host-pg"]
-host-embed = ["sift-host/host-embed"]
-testing = []
-sb-shift-3 = []
-simd-none = ["sift-simd/simd-none"]
-have-lz4 = []
-have-zstd = []
+host-pg = ["sift-host/host-pg", "sift-pg-base/host-pg"]
+host-embed = ["sift-host/host-embed", "sift-pg-base/host-embed"]
+testing = ["sift-pg-base/testing"]
+sb-shift-3 = ["sift-pg-base/sb-shift-3"]
+simd-none = ["sift-simd/simd-none", "sift-pg-base/simd-none"]
+have-lz4 = ["sift-pg-base/have-lz4"]
+have-zstd = ["sift-pg-base/have-zstd"]
 
 [dependencies]
 sift-abi.workspace = true
 sift-alloc.workspace = true
 sift-simd.workspace = true
 sift-host.workspace = true
+sift-pg-base.workspace = true
 sift-sketches.workspace = true
 sift-codec.workspace = true
 sift-shred.workspace = true
