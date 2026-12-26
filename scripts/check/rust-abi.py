@@ -872,7 +872,7 @@ def run_check(root, allow_path=None, use_cache=True, check_sigs=False):
     for i, st in enumerate(rs_structs):
         if st["is_submember"]: continue
         cn = st["c_name"]
-        if not cn and st["crate"] in ("sift-ffi", "sift-pg-agg-exec", "sift-pg-agg-plan", "sift-pg-agg-abi", "sift-pg-sys", "sift-pg-base", "sift-pg-core", "sift-pg-bm25", "sift-pg-col", "sift-pg-table", "sift-pg-f1", "sift-pg-f2-storage", "sift-abi"):
+        if not cn and st["crate"] in ("sift-ffi", "sift-pg-agg-exec", "sift-pg-agg-plan", "sift-pg-agg-abi", "sift-pg-sys", "sift-pg-base", "sift-pg-core", "sift-pg-bm25", "sift-pg-col", "sift-pg-table", "sift-pg-f1", "sift-pg-f2-storage", "sift-pg-f2-scope", "sift-abi"):
             own = st["name"].removeprefix("C") if st["name"].startswith("CSift") else st["name"]
             cn = next((n for n in (own, PREFIX_RE.sub("", own), own.removesuffix("C")) if n.startswith("Sift") and n in c_st_idx), None)
         if not cn or cn not in c_st_idx: continue

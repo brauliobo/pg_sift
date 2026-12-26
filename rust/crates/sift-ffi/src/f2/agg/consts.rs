@@ -260,7 +260,7 @@ pub const ASRC_HLL: u32 = 4;
 pub const ASRC_MEAS: u32 = 1;
 pub const ASRC_RESIDUAL: u32 = 7;
 pub const BT_EQUAL_STRATEGY: c_int = 3;
-pub use crate::abi::consts::C_COLLATION_OID;
+
 pub const DIST_SRC_DIM: u8 = 1;
 pub const DIST_SRC_LIST: u8 = 3;
 pub const DIST_SRC_NONE: u8 = 0;
@@ -268,7 +268,7 @@ pub const DIST_SRC_ZONE_CONST: u8 = 2;
 pub use crate::abi::consts::{F_JSONB_ARRAY_LENGTH, F_LOWER_TEXT, FIRST_LOW_INVALID_HEAP_ATT};
 pub use crate::f2::consts::FIRST_LOW_INVALID_HEAP_ATTNUM;
 pub const HEAP_TABLE_AM_OID: u32 = 2;
-pub const INT4_LESS_OP: u32 = 97;
+
 pub const MAP_BIN_COUNT: c_int = 16;
 pub const MAP_DIST_ONLY: c_int = -100;
 pub const MAP_ROWS_COUNT: c_int = -101;
@@ -295,7 +295,7 @@ pub use crate::abi::consts::{SIFT_AGG_JVIRT_SPAN, SIFT_AGG_JVIRT_VATT};
 pub use crate::f2::consts::SIFT_AGG_JOINED_DIM;
 pub const SIFT_AGG_MAX_BOUNDS: usize = 8;
 pub use crate::abi::consts::SIFT_AGG_MAX_COLS;
-pub const SIFT_AGG_XELEM_COLS: usize = 16;
+pub use sift_pg_f2_scope::shared::F2_XELEM_COLS as SIFT_AGG_XELEM_COLS;
 
 pub use crate::f2::consts::SIFT_AM_PREAGG;
 pub const SIFT_ARR_END: i32 = 0;
@@ -322,7 +322,6 @@ pub use crate::f2::consts::SIFT_DERIVED_READY;
 pub use crate::f2::consts::SIFT_DICT_KIND_STR;
 
 pub use crate::f2::consts::SIFT_GVIS_PER_ROW;
-pub const SIFT_MEM_GEN_BLOCK: usize = 65536;
 
 pub use crate::f2::consts::{SIFT_MEM_MAX_BLOCK, SIFT_PAG_NBINS};
 

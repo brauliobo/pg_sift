@@ -8,9 +8,9 @@ pub use sift_pg_agg_exec::shared::f2_preagg_core::CSiftAggPgItem;
 use crate::agg_core::exec::CSiftVec;
 use crate::f2::agg::preagg::elem_month::{CSiftPreaggCubeDesc, SIFT_PREAGG_MAX_DIMS};
 use crate::f2::agg::preagg::scope::CSiftKeyDict;
-use crate::f2::agg::preagg::source_preds::{CSiftPreaggBindLayout, SIFT_PREAGG_MAX_CUBES};
+use crate::f2::agg::preagg::source_preds::SIFT_PREAGG_MAX_CUBES;
 use crate::f2::agg::preagg::time::CSiftPreaggQual;
-use crate::f2::preagg::derived_abi::{SiftDerivedLedger, SiftDerivedRecord};
+use crate::f2::preagg::derived_abi::SiftDerivedRecord;
 use crate::f2::preagg::meta::SiftPreaggFamilyMeta;
 use crate::f2::storage::abi::SiftPartDesc;
 use crate::f2::storage::l0::zone_verdict::SiftColPred;
@@ -151,65 +151,9 @@ pub struct CPaAggBind {
     pub member: *const c_char,
 }
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftDerivedBase {
-    pub rel: *mut c_void,
-    pub store: *mut c_void,
-    pub leaf: *mut i16,
-    pub required: *mut c_void,
-}
+pub use sift_pg_f2_scope::shared::CSiftDerivedBase;
 
-impl Default for CSiftDerivedBase {
-    fn default() -> Self {
-        Self {
-            rel: core::ptr::null_mut(),
-            store: core::ptr::null_mut(),
-            leaf: core::ptr::null_mut(),
-            required: core::ptr::null_mut(),
-        }
-    }
-}
-
-/// C-ABI mirror of `SiftPreaggStored` (`src/col/f2/agg/preagg_source.h`, 7776 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftPreaggStored {
-    pub index: *mut c_void,
-    pub heap: *mut c_void,
-    pub ledger: SiftDerivedLedger,
-    pub cursor: *mut c_void,
-    pub att_bloom: u64,
-    pub inputs: *const c_void,
-    pub live: bool,
-    pub _pad0: [u8; 7],
-    pub binding: CSiftDerivedBase,
-    pub granularity: u32,
-    pub has_lookup: bool,
-    pub ndims: u8,
-    pub _pad1: [u8; 2],
-    pub cell_size: u32,
-    pub _pad2: u32,
-    pub derived_bytes: u64,
-    pub nblocks: u32,
-    pub _pad3: u32,
-    pub plan_layout: CSiftPreaggBindLayout,
-    pub guarded: bool,
-    pub scanned: bool,
-    pub rejected: bool,
-    pub ledger_loaded: bool,
-    pub ledger_ready: bool,
-    pub open_noted: bool,
-    pub attached: bool,
-    pub _pad4: u8,
-    pub open_cx: *mut c_void,
-    pub dv_cx: *mut c_void,
-    pub dv: *const c_void,
-    pub dv_part_gen: u64,
-    pub cd_cx: *mut c_void,
-    pub cd: *const c_void,
-    pub cd_part_gen: u64,
-}
+pub use sift_pg_f2_scope::shared::CSiftPreaggStored;
 
 /// C-ABI mirror of `PartBind` (`src/col/f2/agg/preagg_internal.h`, 5288 bytes).
 #[repr(C)]
@@ -419,32 +363,9 @@ pub struct CSiftPreaggCubeStats {
     pub _pad0: [u8; 3],
 }
 
-/// C-ABI mirror of `SiftStoreQuals` (`src/col/f2/store/scan.h`, 56 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftStoreQuals {
-    pub keys: *mut c_void,
-    pub nkeys: c_int,
-    pub _pad0: u32,
-    pub preds: *mut SiftColPred,
-    pub npreds: c_int,
-    pub possible: bool,
-    pub recheck: bool,
-    pub _pad1: [u8; 2],
-    pub cx: *mut c_void,
-    pub nrt: c_int,
-    pub _pad2: u32,
-    pub rt: *mut c_void,
-}
+pub use sift_pg_f2_scope::shared::CSiftStoreQuals;
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftPreaggVisibleParts {
-    pub clean: *mut *const SiftPartDesc,
-    pub cd_bloom: *mut u64,
-    pub nclean: c_int,
-    pub nparts: c_int,
-}
+pub use sift_pg_f2_scope::shared::CSiftPreaggVisibleParts;
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

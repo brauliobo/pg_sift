@@ -32,7 +32,7 @@ use crate::f2::agg::preagg::elem_month::{
 use crate::f2::agg::preagg::scope::{CSiftKeyDict, CSiftPreaggGroupHdr};
 use crate::f2::agg::source::pred::CSiftPredSet;
 use crate::f2::scope::unnest::where_eval::sift_f2_unnest_in_dim_keys;
-use crate::f2::storage::l0::zone_verdict::{SiftColDef, SiftColPred, SiftZone};
+use crate::f2::storage::l0::zone_verdict::{SiftColDef, SiftZone};
 use crate::f2::storage::part::pin_scan::sift_f2_exc_has;
 use sift_abi::SiftErrBuf;
 use sift_abi::col::{
@@ -87,24 +87,7 @@ pub struct CSiftPreaggDictMask {
     pub bits: *mut u64,
 }
 
-/// C-ABI mirror of `SiftPreaggVqual` (`src/col/f2/agg/preagg_elem.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftPreaggVqual {
-    pub always_true: bool,
-    pub key_absent: bool,
-    pub vartype: u32,
-    pub attno: c_int,
-    pub leaf: c_int,
-    pub absent_zones: *mut c_void,
-    pub excl: [SiftColPred; SIFT_PREAGG_VQUAL_MAX_SPANS],
-    pub nexcl: c_int,
-    pub dpred: [CSiftPreaggDictPred; SIFT_PREAGG_VQUAL_MAX_SPANS],
-    pub ndpred: c_int,
-    pub nspans: c_int,
-    pub lo: [i64; SIFT_PREAGG_VQUAL_MAX_SPANS],
-    pub hi: [i64; SIFT_PREAGG_VQUAL_MAX_SPANS],
-}
+pub use sift_pg_f2_scope::shared::CSiftPreaggVqual;
 
 /// C-ABI mirror of `SiftPreaggElemBind` (`src/col/f2/agg/preagg_elem.h`).
 #[repr(C)]

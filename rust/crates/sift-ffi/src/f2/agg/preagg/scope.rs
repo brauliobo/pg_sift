@@ -7,7 +7,6 @@ use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 
-use crate::agg_core::exec::CSiftGranuleDict;
 use crate::agg_plan_ffi::scope_scan::sift_agg_scope_weight_i64;
 use crate::agg_plan_ffi::scope_scan_rt::sift_agg_scope_weight_str;
 use crate::f2::agg::preagg::core::sift_agg_preagg_row_dim;
@@ -23,29 +22,7 @@ use crate::f2::agg::consts::SIFT_PSCOPE_NONE;
 const SIFT_PSCOPE_MEMBERSHIP: u32 = 1;
 const SIFT_PSCOPE_MULTIPLICITY: u32 = 2;
 
-/// C-ABI mirror of `SiftKeyDict` (`src/agg/group/fast.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftKeyDict {
-    pub d: CSiftGranuleDict,
-    pub gen_id: u64,
-}
-
-impl CSiftKeyDict {
-    #[inline]
-    pub const fn zeroed() -> Self {
-        Self {
-            d: CSiftGranuleDict {
-                n: 0,
-                off: ptr::null(),
-                bytes: ptr::null(),
-                part: false,
-                gcx_gen: 0,
-            },
-            gen_id: 0,
-        }
-    }
-}
+pub use sift_pg_f2_scope::shared::CSiftKeyDict;
 
 /// C-ABI mirror of `SiftPreaggGroupHdr` (`src/col/f2/preagg/v2.h`, 144 bytes).
 #[repr(C)]
@@ -59,14 +36,7 @@ pub struct CSiftPreaggGroupHdr {
     pub keys: [i64; SIFT_PREAGG_MAX_DIMS],
 }
 
-/// C-ABI mirror of `SiftPreaggScopeBind` (`src/col/f2/agg/preagg_scope.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftPreaggScopeBind {
-    pub mode: u32,
-    pub scope_dim: c_int,
-    pub weights: *const c_void,
-}
+pub use sift_pg_f2_scope::shared::CSiftPreaggScopeBind;
 
 const _: () = {
     assert!(size_of::<CSiftKeyDict>() == 48);

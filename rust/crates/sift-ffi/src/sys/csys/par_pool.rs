@@ -29,8 +29,8 @@ pub const POOL_PRESSURE_IDLE_SEC: i32 = 1;
 pub const PAR_LEASE_SHARDS: usize = 16;
 pub const POOL_WAIT_POLL_MS: u64 = 10;
 
-pub type SiftParJobFn = unsafe extern "C" fn(worker: c_int, ctx: *mut c_void);
-pub type SiftParStopFn = unsafe extern "C" fn(ctx: *mut c_void);
+pub use sift_pg_f2_scope::shared::SiftParJobFn;
+pub use sift_pg_f2_scope::shared::SiftParStopFn;
 
 #[repr(C, align(128))]
 #[derive(Debug)]

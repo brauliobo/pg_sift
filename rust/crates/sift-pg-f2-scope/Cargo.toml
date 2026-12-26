@@ -1,0 +1,73 @@
+[package]
+name = "sift-pg-f2-scope"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+test = false
+
+[features]
+default = []
+host-pg = ["sift-host/host-pg", "sift-pg-sys/host-pg", "sift-pg-base/host-pg", "sift-pg-core/host-pg", "sift-pg-bm25/host-pg", "sift-pg-col/host-pg", "sift-pg-table/host-pg", "sift-pg-agg-exec/host-pg", "sift-pg-f2-storage/host-pg", "sift-pg-agg-abi/host-pg", "sift-pg-agg-plan/host-pg"]
+host-embed = ["sift-host/host-embed", "sift-pg-sys/host-embed", "sift-pg-base/host-embed", "sift-pg-core/host-embed", "sift-pg-bm25/host-embed", "sift-pg-col/host-embed", "sift-pg-table/host-embed", "sift-pg-agg-exec/host-embed", "sift-pg-f2-storage/host-embed", "sift-pg-agg-abi/host-embed", "sift-pg-agg-plan/host-embed"]
+testing = ["sift-pg-sys/testing", "sift-pg-base/testing", "sift-pg-core/testing", "sift-pg-bm25/testing", "sift-pg-col/testing", "sift-pg-table/testing", "sift-pg-agg-exec/testing", "sift-pg-f2-storage/testing", "sift-pg-agg-abi/testing", "sift-pg-agg-plan/testing"]
+sb-shift-3 = ["sift-pg-sys/sb-shift-3", "sift-pg-base/sb-shift-3", "sift-pg-core/sb-shift-3", "sift-pg-bm25/sb-shift-3", "sift-pg-col/sb-shift-3", "sift-pg-table/sb-shift-3", "sift-pg-agg-exec/sb-shift-3", "sift-pg-f2-storage/sb-shift-3", "sift-pg-agg-abi/sb-shift-3", "sift-pg-agg-plan/sb-shift-3"]
+simd-none = ["sift-simd/simd-none", "sift-pg-sys/simd-none", "sift-pg-base/simd-none", "sift-pg-core/simd-none", "sift-pg-bm25/simd-none", "sift-pg-col/simd-none", "sift-pg-table/simd-none", "sift-pg-agg-exec/simd-none", "sift-pg-f2-storage/simd-none", "sift-pg-agg-abi/simd-none", "sift-pg-agg-plan/simd-none"]
+have-lz4 = ["sift-pg-sys/have-lz4", "sift-pg-base/have-lz4", "sift-pg-core/have-lz4", "sift-pg-bm25/have-lz4", "sift-pg-col/have-lz4", "sift-pg-table/have-lz4", "sift-pg-agg-exec/have-lz4", "sift-pg-f2-storage/have-lz4", "sift-pg-agg-abi/have-lz4", "sift-pg-agg-plan/have-lz4"]
+have-zstd = ["sift-pg-sys/have-zstd", "sift-pg-base/have-zstd", "sift-pg-core/have-zstd", "sift-pg-bm25/have-zstd", "sift-pg-col/have-zstd", "sift-pg-table/have-zstd", "sift-pg-agg-exec/have-zstd", "sift-pg-f2-storage/have-zstd", "sift-pg-agg-abi/have-zstd", "sift-pg-agg-plan/have-zstd"]
+
+[dependencies]
+sift-pg-sys.workspace = true
+sift-pg-col.workspace = true
+sift-pg-table.workspace = true
+sift-pg-agg-exec.workspace = true
+sift-pg-f2-storage.workspace = true
+sift-pg-agg-abi.workspace = true
+sift-pg-agg-plan.workspace = true
+sift-abi.workspace = true
+sift-simd.workspace = true
+sift-host.workspace = true
+sift-pg-base.workspace = true
+sift-pg-core.workspace = true
+sift-pg-bm25.workspace = true
+sift-vec.workspace = true
+sift-agg-vexpr.workspace = true
+sift-agg-group.workspace = true
+sift-plan-ir.workspace = true
+sift-scope-plan.workspace = true
+sift-planner.workspace = true
+sift-shm.workspace = true
+sift-f2-agg.workspace = true
+sift-col-am.workspace = true
+sift-f2-wire.workspace = true
+sift-f2-cube.workspace = true
+sift-f2-manifest.workspace = true
+sift-f2-preagg.workspace = true
+sift-f2-derived.workspace = true
+sift-f2-scope-store.workspace = true
+sift-granule.workspace = true
+sift-f2-part.workspace = true
+
+[lints.rust]
+unsafe_code = "allow"
+unsafe_op_in_unsafe_fn = "deny"
+missing_debug_implementations = "warn"
+elided_lifetimes_in_paths = "warn"
+trivial_numeric_casts = "warn"
+unused_must_use = "deny"
+
+[lints.clippy]
+all = { level = "deny", priority = -1 }
+undocumented_unsafe_blocks = "deny"
+unwrap_used = "warn"
+expect_used = "warn"
+indexing_slicing = "allow"
+redundant_clone = "warn"
+needless_collect = "warn"
+manual_let_else = "warn"
+match_same_arms = "warn"
+inefficient_to_string = "warn"
+trivially_copy_pass_by_ref = "warn"

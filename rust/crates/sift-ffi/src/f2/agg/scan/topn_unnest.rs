@@ -17,16 +17,7 @@ use crate::guard::{opt_slice, opt_slice_mut};
 
 // ---- unnest/pg_dict_spine.c ----
 
-/// C-ABI mirror of `UnDictPairSlot` (`src/col/f2/agg/unnest/dict_int.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CUnDictPairSlot {
-    pub attr_val: u64,
-    pub dict_code: u32,
-    pub dim_row: u32,
-    pub multi: u8,
-    pub used: u8,
-}
+pub use sift_pg_f2_scope::shared::CUnDictPairSlot;
 
 fn pair_ht_from_c(ht_c: &[CUnDictPairSlot]) -> Vec<DictPairSlot> {
     ht_c.iter()

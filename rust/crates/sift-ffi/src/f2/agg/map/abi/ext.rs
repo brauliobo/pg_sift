@@ -8,97 +8,19 @@ use crate::f2::storage::l0::zone_verdict::SiftColPred;
 
 pub use crate::f2::storage::abi::consts::SIFT_PREAGG_MAX_CUBES;
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CMapResidExpr {
-    pub owned: bool,
-    pub _pad0: [u8; 7],
-    pub pg: *mut c_void,
-    pub nin: c_int,
-    pub src_kind: [u8; 256],
-    pub pay: [c_int; 256],
-    pub _pad1: [u8; 4],
-}
+pub use sift_pg_f2_scope::shared::CMapResidExpr;
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CMapUnCol {
-    pub leaf: c_int,
-    pub cls: u32,
-    pub month: bool,
-    pub json: bool,
-    pub jtype: bool,
-    pub _pad0: [u8; 25],
-    pub member: bool,
-    pub _pad1: [u8; 35],
-    pub mask: c_int,
-    pub _pad2: [u8; 28],
-}
+pub use sift_pg_f2_scope::shared::CMapUnCol;
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CMapUnStream {
-    pub _pad0: [u8; 140],
-    pub etype: [u32; 16],
-    pub _pad1: [u8; 28],
-}
+pub use sift_pg_f2_scope::shared::CMapUnStream;
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CMapFilterDim {
-    pub _pad0: [u8; 8],
-    pub raw_leaf: c_int,
-    pub _pad1: [u8; 4],
-}
+pub use sift_pg_f2_scope::shared::CMapFilterDim;
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CMapBindLayout {
-    pub ncubes: c_int,
-    pub _pad0: [u8; 4],
-    pub cube: [CSiftPreaggCubeDesc; SIFT_PREAGG_MAX_CUBES],
-}
+pub use sift_pg_f2_scope::shared::CMapBindLayout;
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CMapListBindCtx {
-    pub u: *mut c_void,
-    pub ext: *mut c_void,
-    pub cache_cx: *mut c_void,
-    pub _pad0: [u8; 8],
-    pub mvcc_cache: *mut c_void,
-    pub _pad1: [u8; 16],
-    pub validations: *mut c_void,
-    pub validation_mem: *mut c_void,
-}
+pub use sift_pg_f2_scope::shared::CMapListBindCtx;
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CMapTwoExtPlan {
-    pub _pad0: [u8; 5152],
-    pub mapped_elem_quals: *mut c_void,
-    pub mapped_elem_where_cols: u64,
-    pub _pad1: [u8; 292],
-    pub mapping_entity_dim: c_int,
-    pub lookup_dims: u32,
-    pub _pad2: [u8; 516],
-    pub dead_left_dim: c_int,
-    pub _pad3: [u8; 4],
-    pub dead_lookup_pad0: [u8; 360],
-    pub dead_lookup_raw_elem_cols: u64,
-    pub dead_lookup_pad1: [u8; 24],
-    pub dead_lookup_dim_states: *mut c_void,
-    pub dead_lookup_relid: u32,
-    pub dead_lookup_pad2: [u8; 124],
-    pub mapped_raw_leaf: c_int,
-    pub _pad4: [u8; 4],
-    pub mapped_notnull_elem_mask: u64,
-    pub mapped_null_elem_mask: u64,
-    pub njexpr: c_int,
-    pub _pad5: [u8; 4],
-    pub jexpr_elem_slot: *mut i8,
-    pub _pad6: [u8; 32],
-}
+pub use sift_pg_f2_scope::shared::CMapTwoExtPlan;
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

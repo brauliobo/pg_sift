@@ -21,45 +21,13 @@ use crate::sys::root::host_alloc_in;
 #[unsafe(no_mangle)]
 pub static sift_test_victim_visits: AtomicU64 = AtomicU64::new(0);
 
-/// Two-queue pinned/eligible LRU (`src/core/cache_lru.h` `SiftPinLru`).
-#[repr(C)]
-#[derive(Clone, Copy, Debug)]
-pub struct SiftPinLru {
-    pub eligible: DListHead,
-    pub held: DListHead,
-}
+pub use sift_pg_f2_scope::shared::SiftPinLru;
 
-/// Header embedded at offset 0 of every pinned cache slot (`SiftCacheSlot`).
-#[repr(C)]
-#[derive(Debug)]
-pub struct SiftCacheSlot {
-    pub node: DListNode,
-    pub cx: *mut HostMemCtx,
-    pub used: u64,
-    pub pins: u32,
-    pub in_use: bool,
-    pub stale: bool,
-}
+pub use sift_pg_f2_scope::shared::SiftCacheSlot;
 
-/// Fixed-array pinned backend cache (`SiftPinCache`).
-#[repr(C)]
-#[derive(Debug)]
-pub struct SiftPinCache {
-    pub slots: *mut c_void,
-    pub stride: usize,
-    pub n: c_int,
-    pub release: Option<unsafe extern "C" fn(*mut SiftCacheSlot)>,
-    pub lru: SiftPinLru,
-}
+pub use sift_pg_f2_scope::shared::SiftPinCache;
 
-/// Pin handle registered on a reader's `MemoryContext` (`SiftCachePin`).
-#[repr(C)]
-#[derive(Debug)]
-pub struct SiftCachePin {
-    pub cb: PgMemCtxCallback,
-    pub release: Option<unsafe extern "C" fn(*mut c_void)>,
-    pub arg: *mut c_void,
-}
+pub use sift_pg_f2_scope::shared::SiftCachePin;
 
 #[repr(C)]
 struct SiftSlotPin {

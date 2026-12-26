@@ -19,13 +19,7 @@ use sift_abi::format::SIFT_PCUBE_KIND;
 
 pub use crate::f2::storage::abi::consts::SIFT_PREAGG_MAX_CUBES;
 
-/// C-ABI mirror of `SiftPreaggBindLayout` (`src/col/f2/agg/preagg_source.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftPreaggBindLayout {
-    pub ncubes: c_int,
-    pub cube: [CSiftPreaggCubeDesc; SIFT_PREAGG_MAX_CUBES],
-}
+pub use sift_pg_f2_scope::shared::CSiftPreaggBindLayout;
 
 /// C-ABI mirror of `SiftPreaggPlanPredQuery` (`src/col/f2/agg/preagg_source.h`).
 #[repr(C)]

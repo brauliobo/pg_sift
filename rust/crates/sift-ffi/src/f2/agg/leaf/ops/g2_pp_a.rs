@@ -334,16 +334,7 @@ pub(crate) unsafe fn sift_pg_pp_node_view(
     ov.inner = inner;
 }
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftPreaggDictPred {
-    pub node: *const c_void,
-    pub attno: i16,
-    pub typid: u32,
-    pub typmod: i32,
-    pub collid: u32,
-    pub leaf: c_int,
-}
+pub use sift_pg_f2_scope::shared::CSiftPreaggDictPred;
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_pg_pp_expr_leaf(

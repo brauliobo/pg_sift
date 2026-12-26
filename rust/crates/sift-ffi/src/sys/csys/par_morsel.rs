@@ -50,76 +50,25 @@ const RING_DONE: u8 = 1;
 const RING_REPLAY: u8 = 2;
 const RING_FAILED: u8 = 3;
 
-/// Exact C-ABI mirror of `SiftParThreadArenas` in `src/core/par/morsel.h`.
-#[repr(C, align(128))]
-#[derive(Debug)]
-pub struct CParThreadArenas {
-    pub scratch: CShmArena,
-    pub state: CShmArena,
-    pub work: CShmArena,
-}
+pub use sift_pg_f2_scope::shared::CParThreadArenas;
 
-/// Exact C-ABI mirror of `SiftParArenas` in `src/core/par/morsel.h`.
-#[repr(C)]
-#[derive(Debug)]
-pub struct CParArenas {
-    pub n: u32,
-    pub w: [CParThreadArenas; SIFT_PAR_MAX_THREADS],
-}
+pub use sift_pg_f2_scope::shared::CParArenas;
 
-/// Exact C-ABI mirror of `SiftParRange` in `src/core/par/morsel.h`.
-#[repr(C)]
-#[derive(Copy, Clone, Default, Debug)]
-pub struct CParRange {
-    pub lo: u32,
-    pub hi: u32,
-}
+pub use sift_pg_f2_scope::shared::CParRange;
 
-/// Exact C-ABI mirror of `SiftParCfg` in `src/core/par/morsel.h`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CParCfg {
-    pub mode: u32,
-    pub nthreads: u32,
-    pub items: u32,
-    pub ring_slots: u32,
-}
+pub use sift_pg_f2_scope::shared::CParCfg;
 
-pub(crate) type FeedSlotFn = unsafe extern "C" fn(*mut c_void, u32) -> bool;
-pub(crate) type ReleaseSlotFn = unsafe extern "C" fn(*mut c_void, u32);
-pub(crate) type MayFeedFn = unsafe extern "C" fn(*mut c_void) -> bool;
-pub(crate) type FallbackItemFn = unsafe extern "C" fn(*mut c_void, u32);
-type Phase1Fn = unsafe extern "C" fn(
-    *mut c_void,
-    c_int,
-    u32,
-    u32,
-    *mut CShmArena,
-    *mut u32,
-    *mut CShmErr,
-) -> bool;
-type PrepareFn = unsafe extern "C" fn(*mut c_void, c_int, *mut CShmErr) -> bool;
-pub(crate) type SealFn = unsafe extern "C" fn(*mut c_void, *mut u32, *mut CShmErr) -> bool;
-type Phase2Fn = unsafe extern "C" fn(*mut c_void, c_int, u32, *mut CShmArena, *mut CShmErr) -> bool;
-pub(crate) type FinishFn = unsafe extern "C" fn(*mut c_void);
-pub(crate) type OverflowDrainFn = unsafe extern "C" fn(*mut c_void, *const CParRange, u32);
+pub(crate) use sift_pg_f2_scope::shared::FallbackItemFn;
+pub(crate) use sift_pg_f2_scope::shared::FeedSlotFn;
+pub(crate) use sift_pg_f2_scope::shared::MayFeedFn;
+pub(crate) use sift_pg_f2_scope::shared::ReleaseSlotFn;
 
-/// Exact C-ABI mirror of `SiftParOps` in `src/core/par/morsel.h`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CParOps {
-    pub feed_slot: Option<FeedSlotFn>,
-    pub release_slot: Option<ReleaseSlotFn>,
-    pub may_feed: Option<MayFeedFn>,
-    pub release_emits: bool,
-    pub fallback_item: Option<FallbackItemFn>,
-    pub phase1: Option<Phase1Fn>,
-    pub prepare: Option<PrepareFn>,
-    pub seal: Option<SealFn>,
-    pub phase2: Option<Phase2Fn>,
-    pub finish: Option<FinishFn>,
-    pub overflow_drain: Option<OverflowDrainFn>,
-}
+pub(crate) use sift_pg_f2_scope::shared::SealFn;
+
+pub(crate) use sift_pg_f2_scope::shared::FinishFn;
+pub(crate) use sift_pg_f2_scope::shared::OverflowDrainFn;
+
+pub use sift_pg_f2_scope::shared::CParOps;
 
 /// Exact size of a `SiftMorselQueue` for `n_parts` parts.
 #[unsafe(no_mangle)]
