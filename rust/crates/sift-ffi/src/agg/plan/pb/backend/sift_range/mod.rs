@@ -555,7 +555,7 @@ pub(crate) fn op_sift_call(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                 if air == 0 && ntt == 1 {
                     let (mut v, mut k) = (ptr::null::<c_void>(), ptr::null::<core::ffi::c_char>());
                     if tfn(
-                        4,
+                        249,
                         sift_agg_json_member as *mut c_void,
                         &[
                             arg,

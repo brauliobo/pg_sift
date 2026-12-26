@@ -11,7 +11,7 @@ use super::{p2u, u2p};
 use crate::agg::plan::host::client as ap_host;
 use crate::agg::plan::host::client::{
     SiftApArgs, ap_op, ap_q, arr_rw, fd_addr, fd_batch, fd_get, fd_set, fd_set_batch, make_node_op,
-    struct_size, tfn as try_fn,
+    struct_size, tfn,
 };
 use crate::agg::plan::host::fields::*;
 
@@ -53,7 +53,7 @@ pub(crate) fn eval_const(p0: u64, p1: u64) -> Result<u64, SiftError> {
     ap_op(100, &mut et)?;
     let (ty, tm, col) = (et.u[0], et.i[0], et.u[1]);
     ap_host::ast_op(32, u2p(p0), ptr::null_mut(), ptr::null_mut(), 0, 0, 0, 0)?;
-    let ec = u2p(try_fn(69, CreateStandaloneExprContext as *mut c_void, &[])?);
+    let ec = u2p(tfn(69, CreateStandaloneExprContext as *mut c_void, &[])?);
     let mut ei = SiftApArgs::default();
     ei.u[0] = 4;
     ei.p[0] = u2p(p0);
@@ -78,7 +78,7 @@ pub(crate) fn eval_const(p0: u64, p1: u64) -> Result<u64, SiftError> {
         ap_op(106, &mut cp)?;
         res = cp.u[0];
     }
-    try_fn(260, FreeExprContext as *mut c_void, &[p2u(ec), 1])?;
+    tfn(260, FreeExprContext as *mut c_void, &[p2u(ec), 1])?;
     let mut mc = SiftApArgs::default();
     mc.u[0] = 2;
     mc.u[1] = ty;
@@ -94,17 +94,12 @@ pub(crate) fn eval_const(p0: u64, p1: u64) -> Result<u64, SiftError> {
 pub(crate) fn rel_misc(kind: u32, a: u64, g0: u64, g1: u64) -> Result<[u64; 4], SiftError> {
     match kind {
         2 => Ok([
-            try_fn(259, RelationGetNumberOfBlocksInFork as *mut c_void, &[a, 0])?,
+            tfn(259, RelationGetNumberOfBlocksInFork as *mut c_void, &[a, 0])?,
             0,
             0,
             0,
         ]),
-        3 => Ok([
-            try_fn(21, RelationGetFKeyList as *mut c_void, &[a])?,
-            0,
-            0,
-            0,
-        ]),
+        3 => Ok([tfn(21, RelationGetFKeyList as *mut c_void, &[a])?, 0, 0, 0]),
         4 => {
             let [cr, cfr, nk, oid] = fd_batch(
                 u2p(a),
@@ -131,14 +126,9 @@ pub(crate) fn rel_misc(kind: u32, a: u64, g0: u64, g1: u64) -> Result<[u64; 4], 
             ) & 0xFFFF;
             Ok([cr, cfr, (nk & 0xFFFF_FFFF) | (k0 << 16) | (f0 << 32), oid])
         }
-        6 => Ok([
-            try_fn(214, try_index_open as *mut c_void, &[a, g0])?,
-            0,
-            0,
-            0,
-        ]),
+        6 => Ok([tfn(214, try_index_open as *mut c_void, &[a, g0])?, 0, 0, 0]),
         _ => {
-            try_fn(
+            tfn(
                 146,
                 sift_agg_source_enter as *mut c_void,
                 &[a, u64::from(g0 != 0), g1],
@@ -160,10 +150,10 @@ pub(crate) fn schema_col(sp: u64, v1: u64, idx: i64) -> Result<[u64; 4], SiftErr
     );
     let mut sch = [0u64; 32];
     let cs = if ix != 0 {
-        let cr = u2p(try_fn(21, sift_col_rel as *mut c_void, &[irel])?);
+        let cr = u2p(tfn(21, sift_col_rel as *mut c_void, &[irel])?);
         u2p(fd_get(cr, FD_SIFTCOLREL_SCHEMA))
     } else if ops != 0
-        && try_fn(
+        && tfn(
             232,
             u2p(fd_get(u2p(ops), FD_SIFTSTOREOPS_SCHEMA)),
             &[relid, 1, p2u(sch.as_mut_ptr().cast())],
@@ -205,7 +195,7 @@ pub(crate) fn plan_cost_op(a: u64, b: u64, in_u64: &[u64; 9]) -> Result<[u64; 4]
     if b == 5 {
         return Ok([
             if a != 0 {
-                try_fn(41, sift_agg_index_parts as *mut c_void, &[a])?
+                tfn(41, sift_agg_index_parts as *mut c_void, &[a])?
             } else {
                 0.0f64.to_bits()
             },
@@ -215,13 +205,13 @@ pub(crate) fn plan_cost_op(a: u64, b: u64, in_u64: &[u64; 9]) -> Result<[u64; 4]
         ]);
     }
     if b == 4 {
-        try_fn(32, sift_agg_spec_collect_params as *mut c_void, &[a, g(0)])?;
+        tfn(32, sift_agg_spec_collect_params as *mut c_void, &[a, g(0)])?;
         return Ok([0; 4]);
     }
     if b == 3 {
         return match g(0) {
             0 => {
-                try_fn(
+                tfn(
                     34,
                     sift_agg_part_prune_plan as *mut c_void,
                     &[g(1), g(2), g(3), a],
@@ -229,7 +219,7 @@ pub(crate) fn plan_cost_op(a: u64, b: u64, in_u64: &[u64; 9]) -> Result<[u64; 4]
                 Ok([0; 4])
             }
             1 => Ok([
-                try_fn(
+                tfn(
                     45,
                     sift_agg_part_prune_start_share as *mut c_void,
                     &[g(1), a, g(2)],
@@ -239,14 +229,14 @@ pub(crate) fn plan_cost_op(a: u64, b: u64, in_u64: &[u64; 9]) -> Result<[u64; 4]
                 0,
             ]),
             2 => Ok([
-                try_fn(21, sift_agg_part_prune_pack as *mut c_void, &[a])?,
+                tfn(21, sift_agg_part_prune_pack as *mut c_void, &[a])?,
                 0,
                 0,
                 0,
             ]),
             _ => {
                 let mut kept = ptr::null_mut::<c_void>();
-                let ok = try_fn(
+                let ok = tfn(
                     256,
                     sift_agg_part_prune_packed as *mut c_void,
                     &[
@@ -278,8 +268,8 @@ pub(crate) fn plan_cost_op(a: u64, b: u64, in_u64: &[u64; 9]) -> Result<[u64; 4]
         let (mut bo, mut bs) = (0.0f64, 0.0f64);
         if ix != 0 {
             let vq = fd_get(ss, FD_SIFTAGGSPEC_VQUAL);
-            try_fn(
-                254,
+            tfn(
+                75,
                 sift_agg_scan_price as *mut c_void,
                 &[
                     rt,
@@ -292,7 +282,7 @@ pub(crate) fn plan_cost_op(a: u64, b: u64, in_u64: &[u64; 9]) -> Result<[u64; 4]
                 ],
             )?;
         } else {
-            try_fn(
+            tfn(
                 119,
                 sift_agg_table_spec_cost as *mut c_void,
                 &[
@@ -308,12 +298,12 @@ pub(crate) fn plan_cost_op(a: u64, b: u64, in_u64: &[u64; 9]) -> Result<[u64; 4]
         }
         let mut nd = 0.0f64;
         let agg_c = if g(2) != 0 {
-            f64::from_bits(try_fn(
+            f64::from_bits(tfn(
                 42,
                 sift_agg_aggs_row_cost as *mut c_void,
                 &[rt, p2u(ss)],
             )?) * f64::from_bits(g(1))
-                + f64::from_bits(try_fn(
+                + f64::from_bits(tfn(
                     49,
                     sift_agg_group_spill_cost as *mut c_void,
                     &[p2u(ss), g(0), g(1), p2u((&mut nd as *mut f64).cast())],
@@ -322,14 +312,14 @@ pub(crate) fn plan_cost_op(a: u64, b: u64, in_u64: &[u64; 9]) -> Result<[u64; 4]
             0.0
         };
         let ip = if ix != 0 {
-            try_fn(41, sift_agg_index_parts as *mut c_void, &[ix])?
+            tfn(41, sift_agg_index_parts as *mut c_void, &[ix])?
         } else {
             0.0f64.to_bits()
         };
         return Ok([bo.to_bits(), bs.to_bits(), agg_c.to_bits(), ip]);
     }
     let ser_ok = fd_get(ss, FD_SIFTAGGSPEC_EXT) == 0
-        && try_fn(22, sift_agg_spec_serial_why as *mut c_void, &[rt, p2u(ss)])? == 0;
+        && tfn(22, sift_agg_spec_serial_why as *mut c_void, &[rt, p2u(ss)])? == 0;
     let pmok = fd_get(
         u2p(fd_get(u2p(rt), FD_PLANNERINFO_GLOB)),
         FD_PLANNERGLOBAL_PARALLELMODEOK,
@@ -344,10 +334,10 @@ pub(crate) fn plan_cost_op(a: u64, b: u64, in_u64: &[u64; 9]) -> Result<[u64; 4]
         && is_tbl == 0
         && maxw > 0
         && spar
-        && try_fn(0, sift_agg_par_shareable as *mut c_void, &[p2u(ss)])? != 0
+        && tfn(0, sift_agg_par_shareable as *mut c_void, &[p2u(ss)])? != 0
     {
         let pgs = (fd_get(u2p(rel), FD_RELOPTINFO_PAGES) as u32).max(1) as f64;
-        try_fn(
+        tfn(
             210,
             compute_parallel_worker as *mut c_void,
             &[rel, pgs.to_bits(), (-1.0f64).to_bits(), maxw as u64],
@@ -356,7 +346,7 @@ pub(crate) fn plan_cost_op(a: u64, b: u64, in_u64: &[u64; 9]) -> Result<[u64; 4]
         0
     };
     let oc = if ix != 0 {
-        try_fn(
+        tfn(
             255,
             sift_agg_parts_open_cost as *mut c_void,
             &[0, rel, ix, g(0)],
@@ -364,7 +354,11 @@ pub(crate) fn plan_cost_op(a: u64, b: u64, in_u64: &[u64; 9]) -> Result<[u64; 4]
     } else {
         0.0f64.to_bits()
     };
-    let cs = try_fn(52, sift_agg_cold_share as *mut c_void, &[g(1)])?;
+    let cs = tfn(
+        50,
+        sift_agg_cold_share as *mut c_void,
+        &[(g(1) as f64).to_bits()],
+    )?;
     Ok([oc, cs, u64::from(ps) | (pw << 1), u64::from(ser_ok)])
 }
 
@@ -374,7 +368,7 @@ pub(crate) fn card_view_op(a: u64, b: u64, in_u64: &[u64; 9]) -> Result<[u64; 4]
         2 => {
             let mut ex = false;
             Ok([
-                try_fn(
+                tfn(
                     257,
                     sift_card_scope_rows as *mut c_void,
                     &[a, g(0), g(1), p2u((&mut ex as *mut bool).cast())],
@@ -386,13 +380,13 @@ pub(crate) fn card_view_op(a: u64, b: u64, in_u64: &[u64; 9]) -> Result<[u64; 4]
         }
         3 => {
             let (mut pl, mut ep) = (0u64, 0u64);
-            let ok = try_fn(
+            let ok = tfn(
                 21,
                 sift_col_plan_memo as *mut c_void,
                 &[p2u((&mut pl as *mut u64).cast())],
             )? != 0;
             if ok {
-                try_fn(
+                tfn(
                     21,
                     sift_col_plan_cache_memo as *mut c_void,
                     &[p2u((&mut ep as *mut u64).cast())],
@@ -415,7 +409,7 @@ pub(crate) fn card_view_op(a: u64, b: u64, in_u64: &[u64; 9]) -> Result<[u64; 4]
             Ok([p, n as i64 as u64, 0, 0])
         }
         _ => {
-            let v = u2p(try_fn(
+            let v = u2p(tfn(
                 27,
                 sift_agg_rel_card_view as *mut c_void,
                 &[a, u64::from(b != 0)],
@@ -438,7 +432,7 @@ pub(crate) fn card_view_op(a: u64, b: u64, in_u64: &[u64; 9]) -> Result<[u64; 4]
                 0,
             ];
             if g(0) != 0 {
-                let lf = try_fn(
+                let lf = tfn(
                     258,
                     sift_agg_rel_card_leaf as *mut c_void,
                     &[a, (g(0) as i64 - 1) as u64],
@@ -525,11 +519,7 @@ pub(crate) fn xdim_op(a: u64, b: u64, in_u64: &[u64; 9]) -> Result<[u64; 4], Sif
             }
         }
         6 => {
-            let d = u2p(try_fn(
-                26,
-                sift_agg_star_dim_try as *mut c_void,
-                &[a, g(0)],
-            )?);
+            let d = u2p(tfn(26, sift_agg_star_dim_try as *mut c_void, &[a, g(0)])?);
             if d.is_null() {
                 return Ok([0; 4]);
             }

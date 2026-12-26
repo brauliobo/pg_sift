@@ -260,7 +260,7 @@ pub(crate) fn handle_part(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                     }
                     _ => {
                         tfn(
-                            35,
+                            178,
                             sift_hybrid_agg_b_pages as *mut c_void,
                             &[p1, s1_cb(20), p0, s1_cb(19), p0],
                         )?;
@@ -493,7 +493,7 @@ pub(crate) fn handle_part(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                             ],
                         );
                         let s = if ps != 0 { ps } else { 1 };
-                        let raw = tfn(60, sift_mem_raw_bytes as *mut c_void, &[1])?;
+                        let raw = tfn(126, sift_mem_raw_bytes as *mut c_void, &[1])?;
                         tfn(
                             342,
                             sift_mem_commit as *mut c_void,
@@ -542,7 +542,7 @@ pub(crate) fn handle_part(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                                 (FD_SIFTAGGPARSHAPE_SHARED_BYTES, sb as u64),
                             ],
                         );
-                        a.u[0] = tfn(183, sift_agg_par_admit as *mut c_void, &[p2u(shape), 0])?;
+                        a.u[0] = tfn(245, sift_agg_par_admit as *mut c_void, &[p2u(shape), 0])?;
                     }
                     4 => {
                         if p1 != 0 {

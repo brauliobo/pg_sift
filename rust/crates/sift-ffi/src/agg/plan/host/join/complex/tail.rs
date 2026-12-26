@@ -492,7 +492,7 @@ pub(crate) fn jpg_complex_part(
             5 => {
                 let mut bf = false;
                 let d = try_fn(
-                    120,
+                    184,
                     ext::sift_agg_vec_datum as *const () as *mut c_void,
                     &[a, b, g(0), g(1), p2u((&raw mut bf).cast())],
                 )?[0];
@@ -581,7 +581,7 @@ pub(crate) fn jpg_complex_part(
             9 => {
                 let mut att = 0i16;
                 let p = try_fn(
-                    121,
+                    402,
                     ext::sift_dimcache_whole_table as *const () as *mut c_void,
                     &[a, b, p2u((&raw mut att).cast())],
                 )?[0];

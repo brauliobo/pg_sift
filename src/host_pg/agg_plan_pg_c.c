@@ -400,8 +400,6 @@ ap_try_fn_body(uint32 sig, void *fn, const uint64 *a, uint64 *out)
 		case 117: return SIFT_U64_PTR(((void *(*) (void *, void *, void *, void *, bool)) fn)(AP_P(0), AP_P(1), AP_P(2), AP_P(3), a[4] != 0));
 		case 118: return ap_f64_u64(((double (*) (void *, void *, int16, void *, void *, void *, void *)) fn)(AP_P(0), AP_P(1), (int16) a[2], AP_P(3), AP_P(4), AP_P(5), AP_P(6)));
 		case 119: return AP_V0(((void (*) (void *, void *, uint32, void *, double, void *, void *)) fn)(AP_P(0), AP_P(1), (uint32) a[2], AP_P(3), ap_u64_f64(a[4]), AP_P(5), AP_P(6)));
-		case 120: return ((uint64 (*) (void *, uint32, uint32, int16, void *)) fn)(AP_P(0), (uint32) a[1], (uint32) a[2], (int16) a[3], AP_P(4));
-		case 121: return SIFT_U64_PTR(((void *(*) (void *, int16, void *)) fn)(AP_P(0), (int16) a[1], AP_P(2)));
 		case 122: return SIFT_U64_PTR(((void *(*) (void *, void *, int16, void *)) fn)(AP_P(0), AP_P(1), (int16) a[2], AP_P(3)));
 		case 123: return SIFT_U64_PTR(((void *(*) (void *, void *, void *, bool)) fn)(AP_P(0), AP_P(1), AP_P(2), a[3] != 0));
 		case 124: return ((uint64 (*) (uint64, int)) fn)(a[0], (int) a[1]);
@@ -427,7 +425,6 @@ ap_try_fn_body(uint32 sig, void *fn, const uint64 *a, uint64 *out)
 		case 145: return AP_V0(((void (*) (void *, uint32, uint32, void *)) fn)(AP_P(0), (uint32) a[1], (uint32) a[2], AP_P(3)));
 		case 146: return AP_V0(((void (*) (void *, bool, void *)) fn)(AP_P(0), a[1] != 0, AP_P(2)));
 		case 147: return AP_V0(((void (*) (void *, int, void *, void *, void *)) fn)(AP_P(0), (int) a[1], AP_P(2), AP_P(3), AP_P(4)));
-		case 148: return AP_V0(((void (*) (void *, void *, uint32, void *)) fn)(AP_P(0), AP_P(1), (uint32) a[2], AP_P(3)));
 		case 149: return ((bool (*) (void *, void *, void *, void *)) fn)(AP_P(0), AP_P(1), AP_P(2), AP_P(3));
 		case 150: return ((bool (*) (void *, void *, bool, void *, void *, void *, void *)) fn)(AP_P(0), AP_P(1), a[2] != 0, AP_P(3), AP_P(4), AP_P(5), AP_P(6));
 		case 151: return ((bool (*) (void *, void *, void *, void *, void *)) fn)(AP_P(0), AP_P(1), AP_P(2), AP_P(3), AP_P(4));
@@ -436,7 +433,6 @@ ap_try_fn_body(uint32 sig, void *fn, const uint64 *a, uint64 *out)
 		case 154: return (uint64) ((int64 (*) (void *, uint32, void *, void *)) fn)(AP_P(0), (uint32) a[1], AP_P(2), AP_P(3));
 		case 155: return ((bool (*) (void *, void *, uint32, void *, int, void *)) fn)(AP_P(0), AP_P(1), (uint32) a[2], AP_P(3), (int) a[4], AP_P(5));
 		case 156: return AP_V0(((void (*) (void *, uint32, void *, void *, void *, double, double, double)) fn)(AP_P(0), (uint32) a[1], AP_P(2), AP_P(3), AP_P(4), ap_u64_f64(a[5]), ap_u64_f64(a[6]), ap_u64_f64(a[7])));
-		case 157: return ((uint64 (*) (void *, void *, void *)) fn)(AP_P(0), AP_P(1), AP_P(2));
 		case 158: return ((uint32 (*) (void *, void *, void *, void *, void *, void *, void *)) fn)(AP_P(0), AP_P(1), AP_P(2), AP_P(3), AP_P(4), AP_P(5), AP_P(6));
 		case 159: return ((bool (*) (void *, void *, void *, void *, int, int, void *, void *)) fn)(AP_P(0), AP_P(1), AP_P(2), AP_P(3), (int) a[4], (int) a[5], AP_P(6), AP_P(7));
 		case 160: return ap_f64_u64(((double (*) (void *, void *, uint32, int, void *, uint32, uint64, void *, void *)) fn)(AP_P(0), AP_P(1), (uint32) a[2], (int) a[3], AP_P(4), (uint32) a[5], a[6], AP_P(7), AP_P(8)));
@@ -474,7 +470,6 @@ ap_try_fn_body(uint32 sig, void *fn, const uint64 *a, uint64 *out)
 		case 192: return ((bool (*) (void *, void *, bool, bool, int64, void *, void *, void *, void *)) fn)(AP_P(0), AP_P(1), a[2] != 0, a[3] != 0, (int64) a[4], AP_P(5), AP_P(6), AP_P(7), AP_P(8));
 		case 193: return (uint64) (int64) ((int (*) (int, bool, bool)) fn)((int) a[0], a[1] != 0, a[2] != 0);
 		case 194: return ap_f64_u64(((double (*) (int)) fn)((int) a[0]));
-		case 195: return ((bool (*) (uint32, int16)) fn)((uint32) a[0], (int16) a[1]);
 		case 196: return SIFT_U64_PTR(((void *(*) (void *, bool, bool)) fn)(AP_P(0), a[1] != 0, a[2] != 0));
 		case 197: return (uint64) ((SiftHybridRun *) AP_P(0))->stats.empty | ((uint64) ((SiftHybridRun *) AP_P(0))->stats.point << 1);
 		case 198: return (uint64) (uint32) ((ParallelContext *) AP_P(0))->nworkers;

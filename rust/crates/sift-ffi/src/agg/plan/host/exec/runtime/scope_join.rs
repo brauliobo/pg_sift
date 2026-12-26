@@ -405,7 +405,7 @@ pub(crate) fn op_405(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 a.u[0] = kp as u64;
                 a.u[1] = tot as u64;
                 a.u[2] = if rn != 0 {
-                    tfn(41, u2p(rn), &[in_u(0)])?
+                    tfn(199, u2p(rn), &[in_u(0)])?
                 } else {
                     0
                 };

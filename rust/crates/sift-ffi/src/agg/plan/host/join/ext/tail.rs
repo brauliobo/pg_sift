@@ -11,7 +11,7 @@ pub(crate) fn jpg_ext_part(
     let g = |i: usize| inp.get(i).copied().unwrap_or(0);
     let mut out = [0u64; 4];
     macro_rules! tf {
-        ($sig:expr, $fn:expr, $($arg:expr),*) => {
+        ($sig:expr, $fn:expr $(, $arg:expr)*) => {
             try_fn($sig, $fn as *const () as *mut c_void, &[$($arg),*])?[0]
         };
     }
@@ -30,10 +30,10 @@ pub(crate) fn jpg_ext_part(
                     g(4),
                     g(5)
                 ),
-                1 => tf!(129, sift_jrnl_vouches, a, b, g(0), g(1)),
+                1 => tf!(410, sift_jrnl_vouches, a, b, g(0), g(1)),
                 2 => tf!(129, sift_jrnl_inserted_rows, a, b, g(0), g(1)),
                 3 => tf!(106, sift_jrnl_changed, a, b, g(0), g(1), g(2), 0, g(3)),
-                4 => tf!(138, sift_mem_alloc, a, b, g(0)),
+                4 => tf!(264, sift_mem_alloc, a, b, g(0)),
                 5 => {
                     let mut ap = SiftApArgs::default();
                     let args = [b, g(0), g(1), g(2)];
@@ -284,7 +284,7 @@ pub(crate) fn jpg_ext_part(
                 tf!(72, sift_agg_explain_join_names, a, b, g(0));
             }
             3 => {
-                tf!(148, sift_agg_explain_groups, a, b, 0, g(0));
+                tf!(34, sift_agg_explain_groups, a, b, 0, g(0));
             }
             4 => {
                 tf!(72, sift_agg_scope_route_explain, a, b, g(0));

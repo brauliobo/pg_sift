@@ -816,7 +816,7 @@ pub(crate) fn exec_leaf(op: u32, io: &mut S1Io) -> Result<u64, SiftError> {
                 Ok(r.u[0])
             }
             4 => {
-                tfn(187, sift_bsort_skip as *mut c_void, &[a0, i1 as u64])?;
+                tfn(183, sift_bsort_skip as *mut c_void, &[a0, i1 as u64])?;
                 Ok(0)
             }
             5 => {

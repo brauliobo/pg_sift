@@ -415,7 +415,7 @@ pub(crate) fn op_401_403(op: u32, a: &mut SiftApArgs) -> Result<bool, SiftError>
                 )?)
             }
             10 => {
-                tfn(33, sift_star_probe as *mut c_void, &[p0, p1, p2])?;
+                tfn(370, sift_star_probe as *mut c_void, &[p0, p1, p2])?;
             }
             _ => return Ok(false),
         }

@@ -3,6 +3,8 @@
 
 #![cfg(feature = "host-pg")]
 
+use crate::agg::plan::host::client::fd_get;
+use crate::agg::plan::host::fields::{FD_SIFTSCOPEOPS_NSCOPES, FD_SIFTSCOPEOPS_READABLE};
 use core::ffi::{CStr, c_char, c_void};
 use core::mem::MaybeUninit;
 use core::ptr;
@@ -102,9 +104,7 @@ pub(crate) fn build_source_sig_rs(p: &CAggPlan, rel: u64) -> Result<Vec<u8>, Sif
     s.extend_from_slice(&unsafe { cschema_serialize_vec(p.sch.leaves) });
     let sc_read = sc != 0 && {
         let rfn = node_get(54, p2u(p.ops), 0)[3];
-        // Read `sc->readable(rel)` via `sift_pl_try_fn` sig 0 on `*(void **)sc`!
-        // SAFETY: first field of `SiftScopeOps` is `readable` fn ptr.
-        let readable_fn = unsafe { *u2p::<*mut c_void>(rfn) };
+        let readable_fn: *mut c_void = u2p(fd_get(u2p(rfn), FD_SIFTSCOPEOPS_READABLE));
         !readable_fn.is_null() && try_fn(0, readable_fn, &[rel])?[0] != 0
     };
     let fl = [
@@ -163,8 +163,7 @@ pub(crate) fn build_source_sig_rs(p: &CAggPlan, rel: u64) -> Result<Vec<u8>, Sif
         }
     }
     if sc_read {
-        // SAFETY: `SiftScopeOps.nscopes` is the 4th fn ptr (offset 3 * ptr_size).
-        let nscopes_fn = unsafe { *u2p::<*mut c_void>(sc).add(3) };
+        let nscopes_fn = u2p(fd_get(u2p(sc), FD_SIFTSCOPEOPS_NSCOPES));
         let ns = try_fn(56, nscopes_fn, &[rel])?[0] as i64 as i32;
         s.extend_from_slice(&ns.to_le_bytes());
         for ord in 0..ns {

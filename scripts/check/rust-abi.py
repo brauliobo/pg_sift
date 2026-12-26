@@ -11,6 +11,7 @@ truth compiled from src/**/*.h, src/**/*.c, and PostgreSQL server headers:
   3. Explicit layout assertions: `size_of`, `align_of`, `offset_of!` checked vs C.
   4. `extern "C"` function signatures (C<->Rust imports & exports): parameter count,
      return type, and parameter ABI class/width/signedness/pointer/struct-size.
+  5. Trampoline calls (`tfn`/`try_fn`/`tf!`) vs the C `case` that casts the pointer (rust_abi_tramp.py).
 
 A header that does not compile alone is probed after the includes that precede it in the
 files that include it. A C-named constant or struct that still yields no value is a finding.
@@ -27,6 +28,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from rust_abi_includes import include_contexts, scan_includes
 from rust_abi_selftest import run_selftest
+from rust_abi_tramp import check_trampolines
 
 PROBE_VERSION, ALLOW_FILE, CACHE_DIR_NAME = "8", "scripts/check/rust-abi.allow", "sift-rust-abi"
 SKIP_CFG_FEATURES = frozenset({"testing", "sb-shift-3"})
@@ -690,20 +692,20 @@ def probe_c_ground_truth(src_dir, header_items, pg_syms, header_bytes, use_cache
         except OSError: pass
     return c_vals, c_structs
 
-def scan_c_sigs(src_dir, c_struct_sizes):
+def scan_c_sigs(src_dir, c_struct_sizes, extra=()):
     c_typedefs, c_enums, c_structs_set, cleaned_files = {}, set(), set(), []
-    for pat in ("*.h", "*.c"):
-        for p in sorted(src_dir.rglob(pat)):
-            rel = "src/" + p.relative_to(src_dir).as_posix()
-            clean = re.sub(r"(?m)^[ \t]*#[^\n]*", "", re.sub(r"\\\r?\n", " ", strip_c(p.read_text(encoding="utf-8", errors="ignore"))))
-            for m in re.finditer(r"\btypedef\s+enum(?:\s+\w+)?\s*\{[^}]*\}\s*([A-Za-z_]\w*)\s*;", clean, re.S): c_enums.add(m.group(1))
-            for m in re.finditer(r"\benum\s+([A-Za-z_]\w*)\s*\{", clean): c_enums.add(m.group(1))
-            flat = strip_c_blocks(clean)
-            for m in re.finditer(r"\btypedef\s+([^;{}]+?)\s+([A-Za-z_]\w*)\s*;", flat):
-                if "(" not in (rhs := re.sub(r"\s+", " ", m.group(1).strip())): c_typedefs[m.group(2)] = rhs
-            for m in re.finditer(r"\btypedef\s+[^;{}]*\(\s*\*\s*([A-Za-z_]\w*)\s*\)\s*\([^;]*\)\s*;", flat): c_typedefs[m.group(1)] = "void *"
-            for m in re.finditer(r"\btypedef\s+(struct|union)(?:\s+\w+)?\s*\{\}\s*([A-Za-z_]\w*)\s*;", flat): c_structs_set.add(m.group(2))
-            cleaned_files.append((pat == "*.c", rel, flat))
+    sources = [("src/" + p.relative_to(src_dir).as_posix(), p.read_text(encoding="utf-8", errors="ignore"))
+               for pat in ("*.h", "*.c") for p in sorted(src_dir.rglob(pat))]
+    for rel, raw in [*sources, *extra]:
+        clean = re.sub(r"(?m)^[ \t]*#[^\n]*", "", re.sub(r"\\\r?\n", " ", strip_c(raw)))
+        for m in re.finditer(r"\btypedef\s+enum(?:\s+\w+)?\s*\{[^}]*\}\s*([A-Za-z_]\w*)\s*;", clean, re.S): c_enums.add(m.group(1))
+        for m in re.finditer(r"\benum\s+([A-Za-z_]\w*)\s*\{", clean): c_enums.add(m.group(1))
+        flat = strip_c_blocks(clean)
+        for m in re.finditer(r"\btypedef\s+([^;{}]+?)(?:\s+|(?<=\*))([A-Za-z_]\w*)\s*;", flat):
+            if "(" not in (rhs := re.sub(r"\s+", " ", m.group(1).strip())): c_typedefs[m.group(2)] = rhs
+        for m in re.finditer(r"\btypedef\s+[^;{}]*\(\s*\*\s*([A-Za-z_]\w*)\s*\)\s*\([^;]*\)\s*;", flat): c_typedefs[m.group(1)] = "void *"
+        for m in re.finditer(r"\btypedef\s+(struct|union)(?:\s+\w+)?\s*\{\}\s*([A-Za-z_]\w*)\s*;", flat): c_structs_set.add(m.group(2))
+        cleaned_files.append((rel.endswith(".c"), rel, flat))
 
     c_struct_tag = lambda nm: f"struct:{nm}:{c_struct_sizes[nm]}" if nm in c_struct_sizes else f"struct:{nm}"
 
@@ -954,8 +956,10 @@ def run_check(root, allow_path=None, use_cache=True, check_sigs=False):
 
     sig_findings, n_sigs = check_signatures(src_dir, rs_sigs, rs_meta, c_structs, allow, used_allow)
     if check_sigs: findings.extend(sig_findings)
+    tramp_findings, n_tramps = check_trampolines(root, sys.modules[__name__])
+    findings.extend(tramp_findings)
     stale = sorted(k for k in (allow - used_allow) if check_sigs or not k[0].startswith("sig_"))
-    return findings, stale, {"consts": n_consts, "structs": n_structs, "fields": n_fields, "headers": len(all_hdrs), "sigs": n_sigs, "sig_mismatches": len(sig_findings)}
+    return findings, stale, {"consts": n_consts, "structs": n_structs, "fields": n_fields, "headers": len(all_hdrs), "sigs": n_sigs, "sig_mismatches": len(sig_findings), "tramps": n_tramps}
 
 def main():
     ap = argparse.ArgumentParser(description="Verify C<->Rust ABI constants, structs, and extern C signatures.")
@@ -972,12 +976,12 @@ def main():
     elif args.report:
         print("| Kind | File:Line | Symbol | Rust | C | C Source |\n| --- | --- | --- | --- | --- | --- |")
         for x in findings: print(f"| {x['kind']} | `{x['file']}:{x['line']}` | `{x['symbol']}` | `{x['rust']}` | `{x['c']}` | `{x['header']}` |")
-        print(f"\nrust-abi: {len(findings)} mismatch(es), {len(stale_allow)} stale allowlist ({stats['consts']} consts, {stats['structs']} structs, {stats['fields']} fields, {stats['sigs']} sigs [{stats['sig_mismatches']} drift], {stats['headers']} headers, {elapsed:.2f}s)")
+        print(f"\nrust-abi: {len(findings)} mismatch(es), {len(stale_allow)} stale allowlist ({stats['consts']} consts, {stats['structs']} structs, {stats['fields']} fields, {stats['sigs']} sigs [{stats['sig_mismatches']} drift], {stats['tramps']} trampoline calls, {stats['headers']} headers, {elapsed:.2f}s)")
     else:
         for x in findings: print(f"{x['file']}:{x['line']}: [{x['kind']}] {x['symbol']}: rust={x['rust']} != c={x['c']} ({x['header']})")
         for k, fl, sym in stale_allow: print(f"{ALLOW_FILE}: stale allowlist entry: {k}\t{fl}\t{sym}")
         sig_note = f"{stats['sigs']} sigs" if args.sigs else f"{stats['sigs']} sigs ({stats['sig_mismatches']} drift; pass --sigs)"
-        print(f"rust-abi: {len(findings)} mismatch(es), {len(stale_allow)} stale allowlist ({stats['consts']} consts, {stats['structs']} structs, {stats['fields']} fields, {sig_note}, {stats['headers']} headers, {elapsed:.2f}s)")
+        print(f"rust-abi: {len(findings)} mismatch(es), {len(stale_allow)} stale allowlist ({stats['consts']} consts, {stats['structs']} structs, {stats['fields']} fields, {sig_note}, {stats['tramps']} trampoline calls, {stats['headers']} headers, {elapsed:.2f}s)")
     return 1 if (findings or stale_allow) else 0
 
 if __name__ == "__main__":

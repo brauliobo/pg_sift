@@ -530,7 +530,7 @@ pub(crate) fn star_plan_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
         30 => {
             let mut ok = false;
             io.out[1] = tfn(
-                157,
+                3,
                 sift_agg_dim_rel_readable_lim as *mut c_void,
                 &[a0, a1, p2u((&mut ok as *mut bool).cast())],
             )?;

@@ -77,5 +77,32 @@ def run_selftest(run_check, scratch_dir):
         got = {(x["kind"], x["symbol"]) for x in f}
         assert got == {("const", "SIFT_PIECE_ROWS"), ("unprobed", "SIFT_PIECE_GONE")}, f"fragment drift failed: {got}"
 
-    print("rust-abi: selftest passed (consts, enums, structs, asserts, allowlist, sig argc/width/sign/ptr/ret/struct-size, header context, unprobed)")
+        rs.unlink()
+        (root / "src/host_pg").mkdir()
+        (root / "src/host_pg/demo_try.c").write_text(
+            "static uint64\ndemo_try_fn_body(uint32 sig, void *fn, const uint64 *a)\n{\n\tswitch (sig)\n\t{\n"
+            "\t\tcase 1: return ((bool (*) (void *, int)) fn)((void *) a[0], (int) a[1]);\n"
+            "\t\tcase 2: return ((double (*) (double)) fn)(ap_u64_f64(a[0]));\n\t\tdefault: return 0;\n\t}\n}\n", encoding="utf-8",
+        )
+        (root / "src/tramp.h").write_text(
+            "#include <stdbool.h>\nextern bool demo_takes(void *p, int n);\nextern double demo_share(double x);\n"
+            "typedef struct SiftDemoOps { bool (*takes) (void *p, int n); } SiftDemoOps;\n", encoding="utf-8",
+        )
+        (root / "rust/crates/sift-ffi/src").mkdir(parents=True)
+        calls = root / "rust/crates/sift-ffi/src/lib.rs"
+        calls.write_text("fn f() { tfn(1, demo_takes as *mut c_void, &[p, u64::from(n < 0)]); tfn(2, demo_share as *mut c_void, &[x.to_bits()]); }\n")
+        f, _, st = run_check(root, use_cache=False)
+        assert not f and st["tramps"] == 2, f"clean trampolines failed: {f} {st}"
+
+        for line, want in (
+            ("tfn(1, demo_share as *mut c_void, &[p, n])", "arity"), ("tfn(2, demo_takes as *mut c_void, &[x.to_bits()])", "arity"),
+            ("tfn(1, demo_takes as *mut c_void, &[p])", "2 arguments"), ("tfn(2, demo_share as *mut c_void, &[x as u64])", "to_bits"),
+            ("tfn(9, demo_takes as *mut c_void, &[p, n])", "literal signature"), ("tfn(n, demo_takes as *mut c_void, &[p, n])", "literal signature"),
+            ("tfn(1, opaque, &[p, n])", "unresolved"),
+        ):
+            calls.write_text(f"fn f() {{ {line}; }}\n")
+            f, _, _ = run_check(root, use_cache=False)
+            assert any(want in x["c"] + x["rust"] for x in f), f"missed {want}: {line}: {f}"
+
+    print("rust-abi: selftest passed (consts, enums, structs, asserts, allowlist, sig argc/width/sign/ptr/ret/struct-size, header context, unprobed, trampolines)")
     return 0

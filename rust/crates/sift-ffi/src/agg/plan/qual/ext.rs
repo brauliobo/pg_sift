@@ -694,7 +694,7 @@ pub(crate) fn ql_ext_dispatch(
                 if ok {
                     let mut vars: *mut c_void = ptr::null_mut();
                     let fits = try_fn(
-                        19,
+                        303,
                         sift_agg_pgexpr_vars as *mut c_void,
                         &[
                             p2u(ap.spec.vqual),

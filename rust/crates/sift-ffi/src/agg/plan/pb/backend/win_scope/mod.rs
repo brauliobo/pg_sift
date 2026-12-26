@@ -133,7 +133,7 @@ pub(crate) fn collect_legs_buf(
     let mut leg_buf = [0u64; 32]; // 2 * SiftScopeLeg (each <= 128 bytes)
     for o in 0..nsp {
         let n = tfn(
-            144,
+            206,
             sift_scope_legs as *mut c_void,
             &[p2u(ix), o as u64, p2u(leg_buf.as_mut_ptr().cast())],
         )? as i64;

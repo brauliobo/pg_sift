@@ -73,7 +73,7 @@ pub(crate) fn qual_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
                 return Ok(0);
             }
             tfn(
-                15,
+                406,
                 sift_agg_input_holds as *mut c_void,
                 &[a0, i1 as u64, a2],
             )
@@ -369,7 +369,7 @@ pub(crate) fn qual_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
                     0,
                 );
                 let strat = tfn(
-                    234,
+                    59,
                     sift_agg_qual_private_strategy as *mut c_void,
                     &[opno, opf],
                 )?;

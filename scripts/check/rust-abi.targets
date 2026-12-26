@@ -1,0 +1,21 @@
+# Pointers only C knows: file<TAB>signature<TAB>expression<TAB>targets (a function, a function pointer typedef, Struct.field or function.param).
+# rust_abi_tramp.py checks the signature against the targets and fails on a line no call needs.
+rust/crates/sift-ffi/src/agg/plan/bridge/ast_helpers.rs	1	visit_fn	sift_agg_stmt_has_node.pred
+rust/crates/sift-ffi/src/agg/plan/bridge/ast_helpers.rs	65	visit_fn	sift_agg_stmt_walk.visit
+rust/crates/sift-ffi/src/agg/plan/host/exec/bridge/mod.rs	368	a.p[0]	sift_agg_range_join_periods.cb
+rust/crates/sift-ffi/src/agg/plan/host/exec/runtime/mod.rs	34	a.p[0]	SiftAggPipe.sink
+rust/crates/sift-ffi/src/agg/plan/host/exec/runtime/scope_join.rs	34	a.p[0]	SiftAggBatchFn
+rust/crates/sift-ffi/src/agg/plan/host/inlines.rs	21	read_doc	sift_rank_verify_doc.read_doc
+rust/crates/sift-ffi/src/agg/plan/host/join/ext/tail.rs	1	a	SiftBatchProducer.next
+rust/crates/sift-ffi/src/agg/plan/host/join/ext/tail.rs	31	a	SiftBatchProducer.reset
+rust/crates/sift-ffi/src/agg/plan/host/scope/compose.rs	1	has_var	sift_rs_pl_rest_ds_has_var
+rust/crates/sift-ffi/src/agg/plan/host/scope/compose.rs	32	add_var	sift_rs_pl_rest_ds_add_var
+rust/crates/sift-ffi/src/agg/plan/rewrites/offset_sums.rs	4	rs[0]	SiftAggResolver.column
+rust/crates/sift-ffi/src/agg/plan/rewrites/partition.rs	1	pc.compile_fn	SiftAggCompileFn
+rust/crates/sift-ffi/src/agg/plan/rewrites/partition.rs	32	pc.add_fn	SiftAggAddFn
+rust/crates/sift-ffi/src/agg/plan/s1/hybrid/exec.rs	0	a2	SiftHybridBatch.vm_trusted
+rust/crates/sift-ffi/src/agg/plan/s1/qual/jsonb.rs	144	a0	SiftAggMemberVatt
+rust/crates/sift-ffi/src/agg/plan/tail/lateral_arms.rs	94	short_fn	sift_agg_short_mutator.fn
+rust/crates/sift-ffi/src/agg/plan/tail/lateral_arms.rs	22	short_fn	sift_agg_short_mutator.fn
+rust/crates/sift-ffi/src/agg/plan/bridge/ast_helpers.rs	3	arm_ok_fn	SiftUnionArmCheckFn
+rust/crates/sift-ffi/src/agg/plan/host/exec/leaf/mod.rs	346	a.p[0]	AggPairFn

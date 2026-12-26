@@ -3,6 +3,8 @@
 
 #![cfg(feature = "host-pg")]
 
+use crate::agg::plan::host::client::fd_get;
+use crate::agg::plan::host::fields::{FD_SIFTSCOPEOPS_TOPK_PATHS, FD_SIFTSCOPEOPS_UPPER_PATHS};
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
@@ -670,8 +672,7 @@ pub(crate) fn upper_paths_impl(
             if !ops.is_null() {
                 let sc = node_get(54, p2u(ops), 0)[3];
                 if sc != 0 {
-                    // SAFETY: `topk_paths` is slot 12 of `SiftScopeOps`.
-                    let tp_fn = unsafe { *u2p::<*mut c_void>(sc).add(12) };
+                    let tp_fn: *mut c_void = u2p(fd_get(u2p(sc), FD_SIFTSCOPEOPS_TOPK_PATHS));
                     if !tp_fn.is_null() {
                         let _ = try_fn(33, tp_fn, &[root, input_rel, output_rel])?;
                     }
@@ -708,8 +709,7 @@ pub(crate) fn upper_paths_impl(
                 if !ops.is_null() {
                     let sc = node_get(54, p2u(ops), 0)[3];
                     if sc != 0 {
-                        // SAFETY: `upper_paths` is slot 11 of `SiftScopeOps`.
-                        let up_fn = unsafe { *u2p::<*mut c_void>(sc).add(11) };
+                        let up_fn: *mut c_void = u2p(fd_get(u2p(sc), FD_SIFTSCOPEOPS_UPPER_PATHS));
                         if !up_fn.is_null() {
                             let _ = try_fn(34, up_fn, &[root, input_rel, output_rel, extra])?;
                         }

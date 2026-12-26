@@ -44,7 +44,7 @@ pub(crate) fn hyb_plan_leaf_part(io: &mut S1Io) -> Result<u64, SiftError> {
                     FD_PATHTARGET_EXPRS,
                 );
                 let [_, sp, _, _, _] = hyb_scratch_ptrs(a3)?;
-                let cd = tfn(0, sift_agg_par_count_distinct as *mut c_void, &[p2u(sp)])?;
+                let cd = tfn(199, sift_agg_par_count_distinct as *mut c_void, &[p2u(sp)])?;
                 let [nk, ns, lk, ext] = fd_batch(
                     sp,
                     [
@@ -84,7 +84,7 @@ pub(crate) fn hyb_plan_leaf_part(io: &mut S1Io) -> Result<u64, SiftError> {
             }
             1 => {
                 let [_, sp, _, _, _] = hyb_scratch_ptrs(a3)?;
-                let cd = tfn(0, sift_agg_par_count_distinct as *mut c_void, &[p2u(sp)])? != 0;
+                let cd = tfn(199, sift_agg_par_count_distinct as *mut c_void, &[p2u(sp)])? != 0;
                 let nw = tfn(
                     193,
                     sift_agg_par_fit_workers as *mut c_void,
@@ -381,7 +381,7 @@ pub(crate) fn hyb_plan_leaf_part(io: &mut S1Io) -> Result<u64, SiftError> {
                 )?;
                 Ok(ok | (u64::from(im) << 1))
             }
-            6 => tfn(195, sift_agg_att_not_null as *mut c_void, &[a0, a1]),
+            6 => tfn(8, sift_agg_att_not_null as *mut c_void, &[a0, a1]),
             7 => {
                 let mq = ast_op(24, u2p(a1), ptr::null_mut(), ptr::null_mut(), 0, 0, 0, 0)?.p[0];
                 fd_set(

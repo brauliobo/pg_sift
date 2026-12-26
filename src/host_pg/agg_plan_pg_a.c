@@ -256,7 +256,7 @@ static const ApFieldDesc ap_fds[] = {
 #else
 	FD0,
 #endif
-	FD(SiftStarShape, sparse), FD(SiftStarShape, mode), FDS(SiftStarShape, nkeys), FD(SiftStarShape, kcls), FD(SiftStarShape, null_safe), FD(SiftStarShape, date_to_ts_mask), FD(SiftStarShape, dim_date_to_ts_mask), FD(SiftStarDim, bytes), FD(SiftStarDim, peak_bytes)
+	FD(SiftStarShape, sparse), FD(SiftStarShape, mode), FDS(SiftStarShape, nkeys), FD(SiftStarShape, kcls), FD(SiftStarShape, null_safe), FD(SiftStarShape, date_to_ts_mask), FD(SiftStarShape, dim_date_to_ts_mask), FD(SiftStarDim, bytes), FD(SiftStarDim, peak_bytes), FD(SiftScopeOps, upper_paths), FD(SiftScopeOps, topk_paths), FD(SiftOrderOps, walk_rows),
 };
 
 static const uint16 ap_sizes[] = {

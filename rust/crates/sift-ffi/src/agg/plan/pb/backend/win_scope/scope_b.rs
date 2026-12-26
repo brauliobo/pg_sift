@@ -402,7 +402,7 @@ pub(crate) fn op_scope_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                 ic.p[0] = ix;
                 ic.i[0] = 1;
                 ap_op(103, &mut ic)?;
-                let ck = tfn(62, sift_agg_scope_const_keys as *mut c_void, &[ks])? as i64;
+                let ck = tfn(56, sift_agg_scope_const_keys as *mut c_void, &[ks])? as i64;
                 exp_int(c"Scope Key Count", ck)?;
                 exp_txt(
                     c"Scope Row Matching",

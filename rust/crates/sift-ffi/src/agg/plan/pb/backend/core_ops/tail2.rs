@@ -482,7 +482,7 @@ pub(crate) fn dispatch_part(op: u32, a: &mut SiftPbLeafArgs) -> Result<(), SiftE
             }
             5 => {
                 *a = SiftPbLeafArgs::default().with_u(&[tfn(
-                    9,
+                    405,
                     sift_cte_quals_ec_safe as *mut c_void,
                     &[p2u(a.p[0]), a.i[0] as u8 as u64],
                 )?])

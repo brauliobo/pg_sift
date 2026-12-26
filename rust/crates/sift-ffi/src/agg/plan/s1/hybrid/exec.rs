@@ -789,7 +789,7 @@ pub(crate) fn hyb_exec_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
                 Ok(0)
             }
             12 => tfn(183, sift_hybrid_a_accept as *mut c_void, &[a2, a3]),
-            13 => tfn(62, sift_plan_dir_version as *mut c_void, &[a2]),
+            13 => tfn(199, sift_plan_dir_version as *mut c_void, &[a2]),
             14 => {
                 tfn(31, sift_rank_end as *mut c_void, &[a2])?;
                 Ok(0)

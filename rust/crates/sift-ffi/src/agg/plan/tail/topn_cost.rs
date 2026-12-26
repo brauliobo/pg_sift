@@ -3,6 +3,8 @@
 
 #![cfg(feature = "host-pg")]
 
+use crate::agg::plan::host::client::fd_get;
+use crate::agg::plan::host::fields::FD_SIFTORDEROPS_LEAD_ATT;
 use core::ffi::{c_int, c_void};
 use core::mem::MaybeUninit;
 
@@ -111,8 +113,7 @@ fn worst_first(p: &CAggPlan) -> Result<bool, SiftError> {
     let lead = if !p.ops.is_null() {
         let ord = node_get(54, p2u(p.ops), 0)[1];
         if ord != 0 {
-            // SAFETY: `lead_att` is slot 1 of `SiftOrderOps`.
-            let lf = unsafe { *u2p::<*mut c_void>(ord).add(1) };
+            let lf = u2p(fd_get(u2p(ord), FD_SIFTORDEROPS_LEAD_ATT));
             try_fn(71, lf, &[u64::from(p.relid), u64::from(p.is_table)])?[0] as i64 as i32
         } else {
             0

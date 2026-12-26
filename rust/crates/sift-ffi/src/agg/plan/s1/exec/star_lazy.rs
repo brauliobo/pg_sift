@@ -469,7 +469,7 @@ pub(crate) fn star_lazy_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
             _ => Ok(crate::agg::plan::host::inlines::sift_int_key(a0, a1) as u64),
         },
         7 => tfn(
-            143,
+            188,
             agg_lookup_skip_unsafe as *mut c_void,
             &[a0, u64::from(a1 != 0), a2],
         ),

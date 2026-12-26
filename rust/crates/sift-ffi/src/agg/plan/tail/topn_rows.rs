@@ -3,6 +3,8 @@
 
 #![cfg(feature = "host-pg")]
 
+use crate::agg::plan::host::client::fd_get;
+use crate::agg::plan::host::fields::{FD_SIFTORDEROPS_LEAD_ATT, FD_SIFTORDEROPS_WALK_ROWS};
 use core::ffi::c_void;
 use core::ptr;
 
@@ -306,10 +308,8 @@ pub(crate) fn rows_index_price_impl(
         sift_store_order_ops as *mut c_void,
         &[u64::from(ix_oid), 0],
     )?[0];
-    let walk_fn = if ord != 0 {
-        // SAFETY: `walk_rows` is slot 5 of `SiftOrderOps` (offset 5*8? Wait: rows_serves is a byte at slot 4! Better check exact offset!).
-        // Check `SiftOrderOps`: 4 fn ptrs (32B) + uint8 rows_serves (+7B pad = 40B) -> `walk_rows` is at ptr index 5!
-        unsafe { *u2p::<*mut c_void>(ord).add(5) }
+    let walk_fn: *mut c_void = if ord != 0 {
+        u2p(fd_get(u2p(ord), FD_SIFTORDEROPS_WALK_ROWS))
     } else {
         ptr::null_mut()
     };
@@ -378,7 +378,7 @@ fn rows_table_scan(
     let lead = if !ap.ops.is_null() {
         let ord = node_get(54, p2u(ap.ops), 0)[1];
         if ord != 0 {
-            let lf = unsafe { *u2p::<*mut c_void>(ord).add(1) };
+            let lf = u2p(fd_get(u2p(ord), FD_SIFTORDEROPS_LEAD_ATT));
             try_fn(71, lf, &[u64::from(ap.relid), 1])?[0] as i64 as i16
         } else {
             0

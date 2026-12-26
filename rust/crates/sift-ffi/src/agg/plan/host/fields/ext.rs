@@ -735,6 +735,9 @@ pub(crate) const FD_SIFTSTARSHAPE_DATE_TO_TS_MASK: u16 = 1564;
 pub(crate) const FD_SIFTSTARSHAPE_DIM_DATE_TO_TS_MASK: u16 = 1565;
 pub(crate) const FD_SIFTSTARDIM_BYTES: u16 = 1566;
 pub(crate) const FD_SIFTSTARDIM_PEAK_BYTES: u16 = 1567;
+pub(crate) const FD_SIFTSCOPEOPS_UPPER_PATHS: u16 = 1568;
+pub(crate) const FD_SIFTSCOPEOPS_TOPK_PATHS: u16 = 1569;
+pub(crate) const FD_SIFTORDEROPS_WALK_ROWS: u16 = 1570;
 pub(crate) const FD_SETOPPATH_SUBPATH: u16 = 613;
 
 pub(crate) const SZ_AGGPLAN: u64 = 0;

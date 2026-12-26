@@ -283,7 +283,7 @@ pub(crate) fn handle_part(op: u32, a: &mut SiftApArgs) -> Result<bool, SiftError
                         && (arr_rw(u2p(af), 4, att as u64, false, 1) as i64) >= 0;
                     let ex = in_st
                         && tfn(
-                            262,
+                            412,
                             sift_store_table_col_exact as *mut c_void,
                             &[p2u(a.p[0]), att as u64],
                         )? != 0;

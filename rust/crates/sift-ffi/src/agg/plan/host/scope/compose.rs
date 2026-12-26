@@ -149,7 +149,7 @@ fn op_304(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 sift_agg_scope_index_usable as *mut c_void,
                 &[p0, in_u(0)],
             )?,
-            2 => tfn(0, sift_agg_scope_count as *mut c_void, &[p0])?,
+            2 => tfn(56, sift_agg_scope_count as *mut c_void, &[p0])?,
             3 => tfn(
                 1,
                 sift_agg_scope_compile_member_rollup as *mut c_void,
@@ -160,13 +160,13 @@ fn op_304(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 sift_agg_scope_out_float_sum_has_nan as *mut c_void,
                 &[p0, in_u(0)],
             )?,
-            5 => tfn(0, sift_agg_scope_const_keys as *mut c_void, &[p0])?,
+            5 => tfn(56, sift_agg_scope_const_keys as *mut c_void, &[p0])?,
             6 => tfn(56, sift_agg_const_array_len as *mut c_void, &[p0])?,
             7 => tfn(21, sift_agg_scope_spec_pack as *mut c_void, &[p0])?,
             8 => tfn(21, sift_agg_scope_spec_unpack as *mut c_void, &[p0])?,
             9 => unsafe { sift_agg_scope_why_subselect as usize as u64 },
             10 => tfn(
-                58,
+                407,
                 sift_agg_scope_union_key_col as *mut c_void,
                 &[p0, in_u(0)],
             )?,
@@ -207,7 +207,7 @@ fn op_304(a: &mut SiftApArgs) -> Result<bool, SiftError> {
             }
             4 => {
                 tfn(
-                    82,
+                    408,
                     sift_agg_arm_priced as *mut c_void,
                     &[p0, in_u(0), in_u(1)],
                 )?;

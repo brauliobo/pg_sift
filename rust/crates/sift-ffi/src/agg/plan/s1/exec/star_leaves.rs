@@ -387,7 +387,7 @@ pub(crate) fn star_run_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
                 Ok(0)
             }
             3 => {
-                tfn(148, sift_star_radix_spill_dim as *mut c_void, &[a0, a1, a2])?;
+                tfn(208, sift_star_radix_spill_dim as *mut c_void, &[a0, a1, a2])?;
                 Ok(0)
             }
             4 => {
@@ -436,7 +436,7 @@ pub(crate) fn star_run_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
                 // SAFETY: `sift_ap_s1_cb(4)` returns static fn ptr `ap_s1_star_emit_nulls`.
                 let cb = unsafe { sift_ap_s1_cb(4) };
                 tfn(
-                    147,
+                    411,
                     sift_star_radix_stream_nulls as *mut c_void,
                     &[a0, a1, a2, p2u(cb), a3],
                 )?;
@@ -503,7 +503,7 @@ pub(crate) fn star_run_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
                 Ok(0)
             }
             5 => {
-                tfn(31, sift_mem_used as *mut c_void, &[a0])?;
+                tfn(62, sift_mem_used as *mut c_void, &[a0])?;
                 Ok(0)
             }
             6 => {

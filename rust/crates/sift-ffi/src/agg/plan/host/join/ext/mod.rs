@@ -225,9 +225,9 @@ pub(crate) use crate::sys::crt::test_pg::mem_leak::sift_mem_assert_within;
 
 pub(crate) fn call_short_mutator(a: &mut [u64; 5]) -> Result<u64, SiftError> {
     Ok(try_fn(
-        113,
+        178,
         sift_agg_short_mutator as *const () as *mut c_void,
-        &[a[0], a[1], a[2], a[3], a[4], 0],
+        &[a[0], a[1], a[2], a[3], a[4]],
     )?[0])
 }
 
@@ -252,7 +252,7 @@ pub(crate) fn jpg_ext(op: u32, a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u
     let g = |i: usize| inp.get(i).copied().unwrap_or(0);
     let mut out = [0u64; 4];
     macro_rules! tf {
-        ($sig:expr, $fn:expr, $($arg:expr),*) => {
+        ($sig:expr, $fn:expr $(, $arg:expr)*) => {
             try_fn($sig, $fn as *const () as *mut c_void, &[$($arg),*])?[0]
         };
     }
@@ -311,7 +311,7 @@ pub(crate) fn jpg_ext(op: u32, a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u
                 2 => tf!(1, sift_agg_pgexpr_plan_ok, a, b),
                 3 => tf!(0, sift_agg_session_dependent, a),
                 4 => tf!(0, sift_agg_piped_keeps_fact, a),
-                5 => tf!(69, sift_agg_ext_new, 0),
+                5 => tf!(69, sift_agg_ext_new),
                 6 => tf!(21, sift_agg_spec_pack, a),
                 7 => tf!(22, sift_agg_spec_unpack, a, b),
                 _ => tf!(0, sift_agg_has_numeric_paths, a),

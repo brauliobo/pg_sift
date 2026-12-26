@@ -279,7 +279,7 @@ pub(crate) fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
             let [tfn_id, ffn, cfn, sfn, dfn, ag_tty, fextra, owner] = cat.u;
             let (init_txt, init_null) = (cat.i[0] as u64, cat.i[1] != 0);
             // ProcedureRelationId == 1255, ACL_EXECUTE == 128, OBJECT_AGGREGATE == 2, OBJECT_FUNCTION == 17
-            let uid = tfn(127, GetUserId as *mut c_void, &[])?;
+            let uid = tfn(409, GetUserId as *mut c_void, &[])?;
             let ar0 = tfn(
                 381,
                 object_aclcheck as *mut c_void,
