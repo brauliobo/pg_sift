@@ -6,7 +6,7 @@
 #   scripts/check/relcache-slots.sh --selftest   a call is found, a syscache callback and a comment are not
 set -uo pipefail
 scan() { # DIR [SOURCE_DIR]
-	(cd "$1" && grep -rnE --include='*.c' --include='*.h' '\bCacheRegisterRelcacheCallback\(' "${2:-src}" | grep -v '/core/store/ops_test\.c:' | grep -vE '^[^:]+:[0-9]+:[[:space:]]*(/?\*|//)')
+	(cd "$1" && grep -rnE --include='*.c' --include='*.h' '\bCacheRegisterRelcacheCallback\(' "${2:-src}" | grep -vE '/(core/store/ops_test|host_pg/core_test_pg)\.c:' | grep -vE '^[^:]+:[0-9]+:[[:space:]]*(/?\*|//)')
 }
 if [[ ${1:-} == --selftest ]]; then
 	d=$(mktemp -d) && trap 'rm -rf "$d"' EXIT

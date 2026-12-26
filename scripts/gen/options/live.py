@@ -8,10 +8,15 @@ def splice(text, tag, block, errors, path):
     return text[:m.start()] + block + text[m.end():]
 
 
-RUST_OPTION_SRCS = (
-    'rust/crates/sift-ffi/src/r3_tbl2_ffi/col_am_relopts.rs',
-    'rust/crates/sift-table-f2/src/options.rs',
-    'rust/crates/sift-col-am/src/options/mod.rs',
+RUST_OPTION_MARKERS = (
+    'COL_RELOPTS',
+    'F2_OPTION_NAMES',
+    'DefineCustom',
+    'guc_bool(',
+    'guc_int(',
+    'guc_enum(',
+    'relopt_bool(',
+    'ON_CORRUPTION_OPTS',
 )
 
 
@@ -21,10 +26,16 @@ def sources():
         for f in fs:
             if f.endswith(('.c', '.h')):
                 out[os.path.relpath(os.path.join(d, f), os.path.join(ROOT, 'src'))] = open(os.path.join(d, f), encoding='utf-8').read()
-    for rel in RUST_OPTION_SRCS:
-        full = os.path.join(ROOT, rel)
-        if os.path.exists(full):
-            out[rel] = open(full, encoding='utf-8').read()
+    rust_root = os.path.join(ROOT, 'rust', 'crates')
+    if os.path.isdir(rust_root):
+        for d, _, fs in os.walk(rust_root):
+            for f in sorted(fs):
+                if not f.endswith('.rs'):
+                    continue
+                full = os.path.join(d, f)
+                text = open(full, encoding='utf-8').read()
+                if any(m in text for m in RUST_OPTION_MARKERS):
+                    out[os.path.relpath(full, ROOT)] = text
     return out
 
 

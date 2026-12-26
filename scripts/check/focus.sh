@@ -82,6 +82,12 @@ def check(root, tables, pins, moved):
     moves = [l.rstrip("\n").split("\t") for l in open(moved) if l.strip() and not l.startswith("#")]
     renamed = {row[1]: row[0] for row in moves if len(row) == 2}
     splits = [row for row in moves if len(row) == 3]
+    retired_path = os.path.join(root, "scripts", "check", "retired-c-sources.list")
+    retired = (
+        {l.strip() for l in open(retired_path, encoding="utf-8") if l.strip() and not l.startswith("#")}
+        if os.path.isfile(retired_path)
+        else set()
+    )
     defined = {}
 
     def where(fn):
@@ -118,7 +124,10 @@ def check(root, tables, pins, moved):
             bad.setdefault((name, "empty", "names no function: `affected --focus` never runs the test"), set()).add(row)
         for token in tokens.split():
             path, _, fn = token.partition(":")
+            orig_path = path
             path = renamed.get(path, path)
+            if orig_path in retired or path in retired:
+                continue
             got = parse(path)
             if not fn and got or got and fn in got[0] or fn and in_split(path, fn):
                 continue

@@ -142,7 +142,7 @@ if [[ $MODE == affected ]]; then
 	for id in ${JOBS_ALL[@]+"${JOBS_ALL[@]}"}; do [[ $id == installcheck-batch* && -n ${BATCHES:-} || $id =~ $RE ]] && PICK+=("$id"); done
 	flag() { [[ gh:$1 =~ $RE ]] && echo true || echo false; }
 	cassert=false
-	for f in ${FILES[@]+"${FILES[@]}"}; do [[ $f == src/*.c && -f $REPO/$f ]] && grep -qE "$ASSERT_MARK" "$REPO/$f" && cassert=true; done
+	for f in ${FILES[@]+"${FILES[@]}"}; do [[ ($f == src/*.c || $f == rust/crates/*.rs) && -f $REPO/$f ]] && grep -qE "$ASSERT_MARK" "$REPO/$f" && cassert=true; done
 	# the sanitizer jobs of ci.yml (`sanitizers`, ci-san.yml): every C source of the engine, the unit harness and the leak set of the ASan build, and a run of every job
 	sanitizers=false
 	[[ $RE == . ]] && sanitizers=true

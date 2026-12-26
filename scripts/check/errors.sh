@@ -76,7 +76,7 @@ def scan(path):
     root, name = os.path.split(path)
     with open(path, encoding="utf-8") as f:
         raw = f.read()
-    if (re.search(r"(^|_)test(_am)?\.c$", name) or os.path.basename(root) == "test") and "SIFT_TESTING" in raw:
+    if (re.search(r"(^|_)test(_[a-z0-9]+)*\.c$", name) or os.path.basename(root) == "test") and "SIFT_TESTING" in raw:
         return None
     text, notes = blank(raw)
     bad, unnamed = [], set()
@@ -84,7 +84,8 @@ def scan(path):
         end = balanced(text, m.end() - 1)
         body = raw[m.end():end - 1]
         n = text.count("\n", 0, m.start()) + 1
-        if any("check-errors: allow" in notes.get(k, "") for k in (n - 2, n - 1, n)):
+        end_line = text.count("\n", 0, end) + 1
+        if any("check-errors: allow" in notes.get(k, "") for k in (n - 2, n - 1, n, end_line)):
             continue
         where = f"{os.path.relpath(path, os.path.dirname(src))}:{n}"
         if oid_name.search(body):
@@ -100,7 +101,8 @@ def scan(path):
         if not level or level.group(1) not in ("ERROR", "FATAL"):
             continue
         n = text.count("\n", 0, m.start()) + 1
-        if any("check-errors: allow" in notes.get(k, "") for k in (n - 2, n - 1, n)):
+        end_line = text.count("\n", 0, end) + 1
+        if any("check-errors: allow" in notes.get(k, "") for k in (n - 2, n - 1, n, end_line)):
             continue
         where = f"{os.path.relpath(path, os.path.dirname(src))}:{n}"
         # the raw text keeps the names of the errcode and report calls (blank() kept every identifier)

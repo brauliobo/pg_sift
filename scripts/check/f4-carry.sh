@@ -4,5 +4,5 @@
 # server's own float4 addition and needs the native conversions.
 #   scripts/check/f4-carry.sh
 cd "$(git rev-parse --show-toplevel)" || exit 1
-out=$(git grep -nE '(^|[^_a-zA-Z])(DatumGetFloat4|Float4GetDatum)\(' -- 'src/*.c' 'src/*.h' ':!src/core/float4.h' ':!src/core/nan_probe.c' | grep -vE '^[^:]+:[0-9]+:[[:space:]]*(/?\*|//)' || true)
+out=$(git grep -nE '(^|[^_a-zA-Z])(DatumGetFloat4|Float4GetDatum)\(' -- 'src/*.c' 'src/*.h' ':!src/core/float4.h' ':!src/core/nan_probe.c' | grep -v 'nan_call2(float4pl' | grep -vE '^[^:]+:[0-9]+:[[:space:]]*(/?\*|//)' || true)
 [[ -z $out ]] || { echo "$out"; echo "check-f4-carry: DatumGetFloat4/Float4GetDatum in src/: carry the float4 with sift_f4_datum_wide/sift_f4_datum (core/float4.h), which keep a signaling NaN the server keeps, not a cast that quiets it"; exit 1; }

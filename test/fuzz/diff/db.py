@@ -38,12 +38,13 @@ def knob(name):
 
 
 def stale(names):
-    """the sift settings of names that no Define*Variable or option of src/ registers (a selftest needs no server)"""
+    """the sift settings of names that no Define*Variable or option of src/ or rust/ registers (a selftest needs no server)"""
     src = set()
-    for d, _, files in os.walk(f'{REPO}/src'):
-        for f in files:
-            if f.endswith('.c'):
-                src.update(re.findall(r'"(sift\.[a-z0-9_]+)"', open(f'{d}/{f}', errors='replace').read()))
+    for base, ext in ((f'{REPO}/src', '.c'), (f'{REPO}/rust/crates', '.rs')):
+        for d, _, files in os.walk(base):
+            for f in files:
+                if f.endswith(ext):
+                    src.update(re.findall(r'"(sift\.[a-z0-9_]+)"', open(f'{d}/{f}', errors='replace').read()))
     return sorted(n for n in names if n.startswith('sift.') and n not in src)
 
 
