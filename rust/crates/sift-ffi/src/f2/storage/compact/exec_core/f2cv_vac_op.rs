@@ -443,14 +443,14 @@ pub(crate) unsafe fn sift_f2v_limits_cd_fold(mp: *mut u32, fb: *mut u64, lm: *mu
 }
 
 #[repr(C)]
-struct CSiftU64Set {
-    key: *mut u64,
-    used: *mut u64,
-    mask: u64,
-    n: u64,
-    cxt: *mut c_void,
-    stack_key: [u64; 128],
-    stack_used: [u64; 2],
+pub(crate) struct CSiftU64Set {
+    pub key: *mut u64,
+    pub used: *mut u64,
+    pub mask: u64,
+    pub n: u64,
+    pub cxt: *mut c_void,
+    pub stack_key: [u64; 128],
+    pub stack_used: [u64; 2],
 }
 
 pub(crate) unsafe fn sift_f2v_finish_sweep_u64set(

@@ -19,6 +19,7 @@ use crate::f2::manifest::col_delta_overlay::iter::sift_col_delta_find_row;
 use crate::f2::manifest::col_delta_types::{SIFT_CDCOL_IS_NULL, col_kind};
 use crate::f2::storage::abi::SiftPartBuf;
 use crate::f2::storage::common::host_alloc_bytes;
+use crate::f2::storage::compact::exec_core::f2cv_vac_op::CSiftU64Set;
 use crate::f2::storage::lookup::raw_map::CDerivedListHdr;
 use crate::f2::storage::preagg::types::SiftPreaggCubeDesc;
 use crate::f2::storage::preagg::v2_wire::{
@@ -424,16 +425,6 @@ pub(crate) unsafe fn tail_stream_hi(stream: *const SiftExtentC, nstream: u32) ->
     hi
 }
 
-/// Exact C-ABI mirror of `SiftU64Set` prefix (`src/core/u64set.h`, matches `CU64SetPrefix`).
-#[repr(C)]
-struct RustU64Set {
-    key: *mut u64,
-    used: *mut u64,
-    mask: u64,
-    n: u64,
-    cxt: *mut c_void,
-}
-
 #[inline]
 const fn u64_slot(mask: u64, k: u64) -> u64 {
     let h = k.wrapping_mul(0x9E37_79B9_7F4A_7C15);
@@ -452,24 +443,38 @@ unsafe fn bit_set(used: *mut u64, p: u64) {
     unsafe { *used.add((p >> 6) as usize) |= 1u64 << (p & 63) };
 }
 
-unsafe fn u64set_alloc(s: &mut RustU64Set, cap: u64) {
-    // SAFETY: allocates in `s.cxt` (or current PG context) with 64-bit bitmap.
+// The table of the smallest set is inside the struct, as the C side of a shared set expects.
+unsafe fn u64set_alloc(s: &mut CSiftU64Set, cap: u64) {
+    // SAFETY: `s` is a live set; a table outside it is allocated in `s.cxt`.
     unsafe {
-        let cap = cap.max(64);
-        let old = pg_memctx_switch(s.cxt);
+        let words = cap as usize / 64;
         s.mask = cap - 1;
-        s.key = MemoryContextAllocHuge(s.cxt, (cap as usize) * size_of::<u64>()).cast();
-        let nwords = ((cap as usize) + 63) / 64;
-        s.used = host_alloc_bytes(nwords * size_of::<u64>(), true).cast();
-        let _ = pg_memctx_switch(old);
+        if cap as usize == s.stack_key.len() {
+            s.key = s.stack_key.as_mut_ptr();
+            s.used = s.stack_used.as_mut_ptr();
+        } else {
+            s.key = MemoryContextAllocHuge(s.cxt, cap as usize * size_of::<u64>()).cast();
+            s.used = MemoryContextAllocHuge(s.cxt, words * size_of::<u64>()).cast();
+        }
+        ptr::write_bytes(s.used, 0, words);
+    }
+}
+
+unsafe fn u64set_free_table(s: &mut CSiftU64Set, key: *mut u64, used: *mut u64) {
+    if key != s.stack_key.as_mut_ptr() {
+        // SAFETY: a table outside the set was allocated by `u64set_alloc`.
+        unsafe {
+            sift_host_free(key.cast());
+            sift_host_free(used.cast());
+        }
     }
 }
 
 pub(crate) unsafe fn u64set_init(set: *mut c_void, n: u64) {
-    // SAFETY: `set` points to at least 40 bytes (`SiftU64Set` is 560 bytes).
+    // SAFETY: `set` points to a `SiftU64Set`.
     unsafe {
-        let s = &mut *set.cast::<RustU64Set>();
-        let mut cap = 64u64;
+        let s = &mut *set.cast::<CSiftU64Set>();
+        let mut cap = s.stack_key.len() as u64;
         while cap < (1u64 << 28) && cap / 2 < n {
             cap *= 2;
         }
@@ -482,7 +487,7 @@ pub(crate) unsafe fn u64set_init(set: *mut c_void, n: u64) {
 pub(crate) unsafe fn u64set_has(set: *const c_void, k: u64) -> bool {
     // SAFETY: `set` was initialized with `u64set_init`.
     unsafe {
-        let s = &*set.cast::<RustU64Set>();
+        let s = &*set.cast::<CSiftU64Set>();
         if s.used.is_null() {
             return false;
         }
@@ -500,7 +505,7 @@ pub(crate) unsafe fn u64set_has(set: *const c_void, k: u64) -> bool {
 pub(crate) unsafe fn u64set_add(set: *mut c_void, k: u64) -> bool {
     // SAFETY: `set` was initialized with `u64set_init`.
     unsafe {
-        let s = &mut *set.cast::<RustU64Set>();
+        let s = &mut *set.cast::<CSiftU64Set>();
         let cap = s.mask + 1;
         if s.n * 2 >= cap {
             let old_cap = cap;
@@ -518,10 +523,7 @@ pub(crate) unsafe fn u64set_add(set: *mut c_void, k: u64) -> bool {
                     bit_set(s.used, p);
                 }
             }
-            if !old_key.is_null() {
-                sift_host_free(old_key.cast());
-                sift_host_free(old_used.cast());
-            }
+            u64set_free_table(s, old_key, old_used);
         }
         let mut p = u64_slot(s.mask, k);
         while bit_get(s.used, p) {
@@ -540,20 +542,8 @@ pub(crate) unsafe fn u64set_add(set: *mut c_void, k: u64) -> bool {
 pub(crate) unsafe fn u64set_free(set: *mut c_void) {
     // SAFETY: `set` was initialized with `u64set_init`.
     unsafe {
-        let s = &mut *set.cast::<RustU64Set>();
-        let (k, u) = (s.key, s.used);
-        *s = RustU64Set {
-            key: ptr::null_mut(),
-            used: ptr::null_mut(),
-            mask: 0,
-            n: 0,
-            cxt: s.cxt,
-        };
-        if !k.is_null() {
-            sift_host_free(k.cast());
-        }
-        if !u.is_null() {
-            sift_host_free(u.cast());
-        }
+        let s = &mut *set.cast::<CSiftU64Set>();
+        let (key, used) = (s.key, s.used);
+        u64set_free_table(s, key, used);
     }
 }
