@@ -53,7 +53,7 @@ typedef FormData_pg_attribute SiftAttribute;
 #define PG_VALUE(v, t) t value_##v;
 typedef struct SiftPgLayout
 {
-#include "../../rust/crates/sift-pg-sys/layout.def"
+#include "host_pg/pg_sys_layout.inc"
 } SiftPgLayout;
 #undef PG_OFFSET
 #undef PG_SIZE
@@ -66,5 +66,5 @@ typedef struct SiftPgLayout
 #define PG_VALUE(v, t) v,
 extern const SiftPgLayout sift_pg_layout;
 const SiftPgLayout sift_pg_layout = {
-#include "../../rust/crates/sift-pg-sys/layout.def"
+#include "host_pg/pg_sys_layout.inc"
 };

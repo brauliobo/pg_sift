@@ -664,7 +664,7 @@ pub unsafe extern "C" fn sift_rs_f1_scp_readable(rel: *mut c_void) -> bool {
         pg_rs_call(ptr::null_mut(), |eb| {
             crate::ffi_guard!(eb, {
                 let rm = rel_meta_info(rel)?;
-                if rm.relkind == RELKIND_INDEX as i8 {
+                if rm.relkind as u32 == RELKIND_INDEX {
                     let mut rsp = SiftF1APgReq::sub(0).i(1, 0).i(2, 3).p(0, rel);
                     call1(2, &mut rsp)?;
                     out = !rsp.p[3].is_null();

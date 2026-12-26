@@ -32,7 +32,7 @@ def pg_declarations(src_dir):
     headers = ["postgres.h"] + sorted(n for n in names - {"postgres.h"} if "/" in n or n in ("fmgr.h", "miscadmin.h", "pgstat.h", "varatt.h", "funcapi.h"))
     code = "".join(f'#include "{h}"\n' for h in headers if Path(pg_inc, h).is_file())
     out = subprocess.run(["cc", "-E", "-P", "-w", f"-I{pg_inc}", *cpp, "-x", "c", "-"], input=code, capture_output=True, text=True, check=True).stdout
-    return re.sub(r"__attribute__\s*\(\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)\)", "", out)
+    return re.sub(r"__attribute__\s*\(\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)\)", "", out.replace("[[nodiscard]]", ""))
 
 def scan_cases(src_dir, h):
     """sig -> (file, line, ret, params, arity, float slots); ret/params are None for a case that never calls `fn`."""

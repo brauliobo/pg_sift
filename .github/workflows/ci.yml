@@ -795,7 +795,7 @@ jobs:
         run: |
           docker pull -q postgres:18-alpine
           echo "prefix=sift-rs-musl-$RUNNER_ARCH-" >>"$GITHUB_OUTPUT"
-          echo "key=sift-rs-musl-$RUNNER_ARCH-$(docker image inspect -f '{{.Id}}' postgres:18-alpine | cut -c8-19)-${{ hashFiles('rust/**', 'scripts/build/rust.sh', 'scripts/build/rust.mk') }}" >>"$GITHUB_OUTPUT"
+          echo "key=sift-rs-musl-$RUNNER_ARCH-$(docker image inspect -f '{{.Id}}' postgres:18-alpine | cut -c8-19)-${{ hashFiles('rust/**', 'src/host_pg/pg_sys_layout.inc', 'scripts/build/rust.sh', 'scripts/build/rust.mk') }}" >>"$GITHUB_OUTPUT"
 
       - name: Cache the Rust library
         id: rust

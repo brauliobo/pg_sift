@@ -494,7 +494,7 @@ pub unsafe fn sift_f2s3_jrnl_consumer_key_try(
                     return st;
                 }
                 let att = ic.i[2] as i16;
-                if ic.i[1] as c_char != RELKIND_INDEX as i8 || !ic.b[0] || att == 0 {
+                if ic.i[1] as c_char != RELKIND_INDEX as c_char || !ic.b[0] || att == 0 {
                     continue;
                 }
                 if found == 0 {

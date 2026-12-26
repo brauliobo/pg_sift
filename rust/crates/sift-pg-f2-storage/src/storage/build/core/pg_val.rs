@@ -18,7 +18,7 @@ use crate::f2::storage::build::du_pg::unit_to_status;
 use crate::f2::storage::root::stor_pg::{SiftF2StorReq, st_op_res};
 
 use crate::f2::storage::abi::consts::{
-    SIFT_VALIDATION_VM_FLAG, VALIDATE_BLOCKS_PER_WORD, VALIDATE_QUEUE_BYTES, VALIDATE_STORE_KB,
+    VALIDATE_BLOCKS_PER_WORD, VALIDATE_QUEUE_BYTES, VALIDATE_STORE_KB,
 };
 
 use super::pg_par::sift_r3_par_pcxt_nworkers;
@@ -176,7 +176,7 @@ pub unsafe fn sift_r3_val_fill_vm_window_try(
                 vr.p[0] = heap;
                 unsafe { st_op_res(6, &mut vr)? };
                 vm = vr.i32s[1];
-                if (vr.u32s[1] & SIFT_VALIDATION_VM_FLAG) == 0 {
+                if (vr.u32s[1] & sift_pg_sys::pg_layout().sift_validation_vm_flag) == 0 {
                     word |= 1u64 << bit;
                 }
             }

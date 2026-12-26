@@ -2,6 +2,7 @@
 # rust_abi_tramp.py checks the signature against the targets and fails on a line no call needs.
 rust/crates/sift-pg-agg-plan/src/plan/bridge/ast_helpers.rs	1	visit_fn	sift_agg_stmt_has_node.pred
 rust/crates/sift-pg-agg-plan/src/plan/bridge/ast_helpers.rs	65	visit_fn	sift_agg_stmt_walk.visit
+rust/crates/sift-pg-agg-plan/src/plan/host/exec/aggregate.rs	380	repalloc_extended as *mut c_void	repalloc_extended
 rust/crates/sift-pg-agg-plan/src/plan/host/exec/bridge/mod.rs	368	a.p[0]	sift_agg_range_join_periods.cb
 rust/crates/sift-pg-agg-plan/src/plan/host/exec/runtime/mod.rs	34	a.p[0]	SiftAggPipe.sink
 rust/crates/sift-pg-agg-plan/src/plan/host/exec/runtime/scope_join.rs	34	a.p[0]	SiftAggBatchFn

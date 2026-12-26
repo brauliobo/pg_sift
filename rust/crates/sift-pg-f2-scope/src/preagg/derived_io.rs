@@ -649,7 +649,7 @@ pub(crate) unsafe fn sift_rs_derived_dir_touched_pages(
     })
 }
 
-/// Writes a V1/V2/V3 derived directory with CoW reuse (`sift_derived_dir_write`).
+/// Writes a versioned derived directory with CoW reuse (`sift_derived_dir_write`).
 ///
 /// # Safety
 /// All non-null pointers and callbacks must be valid per C caller contract.

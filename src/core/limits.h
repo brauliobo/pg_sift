@@ -366,7 +366,7 @@
 	  "a larger dictionary is not written; the part is compressed without it", "-", 1) \
 	X(bsort_run_rows, "-", "host_pg/agg_exec_pg_d.c", PG_UINT32_MAX, "rows", \
 	  "rows in one in-memory block sort run, also bounded by the sort budget", "write the run and start another", "work_mem", 1) \
-	X(bsort_bytes, "-", "rust/crates/sift-ffi/src/agg/plan/group/order.rs", 268435455, "bytes", \
+	X(bsort_bytes, "-", "rust/crates/sift-pg-agg-plan/src/plan/group/order.rs", 268435455, "bytes", \
 	  "memory for ordering the groups of a scan, at most work_mem", "merge sorted runs on temporary storage", "work_mem", 1) \
 	X(par_dist, "SIFT_PAR_MAX_DIST", "agg/par/par.h", PG_UINT16_MAX, "aggregates", \
 	  "count(DISTINCT), sum(DISTINCT) and avg(DISTINCT) aggregates of one scan a parallel plan runs", \
@@ -402,7 +402,7 @@
 	  "list pages scanned per online sparse-slab repack step", "cursor resumes on the next maintenance step", "-", 1) \
 	X(rowlock_escalate_at, "SIFT_ROWLOCK_ESCALATE_AT", "table/f2/lock/esc.h", 32768, "rows", \
 	  "row locks held for a partition before escalation", "the transaction can lock the partition", "-", 1) \
-	X(validation_words, "-", "rust/crates/sift-ffi/src/f2/storage/build/core/validate.rs", 1024, "words", \
+	X(validation_words, "-", "rust/crates/sift-pg-f2-storage/src/storage/build/core/validate.rs", 1024, "words", \
 	  "64-block masks of concurrent validation in one window", "the leader pages the remaining masks through a temporary file", "-", 1) \
 	X(validation_tid_kb, "-", "host_pg/f2_store_tier_pg_a.c", 32, "kB", \
 	  "resident prefix of the slab address map in concurrent validation", "more addresses use one page of a temporary file", "-", 1) \
@@ -414,11 +414,11 @@
 	  "smallest Format 1 table write buffer option", "a smaller option is rejected", "-", 1) \
 	X(max_wide_alloc_bytes, "-", "agg/ht/spill.h", MaxAllocSize, "bytes", \
 	  "single allocation for wide aggregation keys", "groups spill before exceeding the cap", "-", 1) \
-	X(lookup_dense_max, "-", "rust/crates/sift-ffi/src/agg/plan/star/dense.rs", 524288, "slots", \
+	X(lookup_dense_max, "-", "rust/crates/sift-pg-agg-plan/src/plan/star/dense.rs", 524288, "slots", \
 	  "reference test ceiling for a lookup whose dense capacity depends on memory", "keys outside the dense span use a hash table", "-", 1) \
 	X(tier_single_put_max, "SIFT_TIER_SINGLE_PUT_MAX", "col/f2/tier/tier.h", SIFT_TIER_SINGLE_PUT_MAX, "bytes", \
 	  "largest object sent in one PUT before multipart upload is used", "the object is uploaded in parts", "-", 1) \
-	X(s3_part_min, "S3_PART_MIN", "rust/crates/sift-ffi/src/f2/storage/abi/mod.rs", 16777216, "bytes", \
+	X(s3_part_min, "S3_PART_MIN", "rust/crates/sift-pg-f2-storage/src/storage/abi/mod.rs", 16777216, "bytes", \
 	  "smallest part of an S3 or R2 multipart upload", "larger parts are used when needed to stay within S3_MAX_PARTS", "-", 1) \
 	X(scope_build_mem_min, "SIFT_SCOPE_BUILD_MEM_MIN", "col/f2/cube/meta.h", SIFT_SCOPE_BUILD_MEM_MIN, "bytes", \
 	  "floor of the memory budget for a scope summary build", "larger maintenance_work_mem raises it; the floor is at most twice maintenance_work_mem", "maintenance_work_mem", 1) \
@@ -491,11 +491,11 @@
 	  "deleted row ordinals in a granule kept as a sorted array", "a denser deletion vector is stored as a bitmap (the rows are the same)", "-", 1) \
 	X(stage_fanin_cap, "SIFT_STAGE_FANIN_CAP", "col/f2/build/stage.h", SIFT_STAGE_FANIN_CAP, "runs", \
 	  "staged sorted runs opened together in one merge step during Format Major 2 build", "the merge reduces them in passes", "-", 1) \
-	X(tid_index_max, "TID_INDEX_MAX", "rust/crates/sift-ffi/src/f2/storage/root/scan/locate.rs", 64, "partitions", \
+	X(tid_index_max, "TID_INDEX_MAX", "rust/crates/sift-pg-f2-storage/src/storage/root/scan/locate.rs", 64, "partitions", \
 	  "per-partition TID location indexes cached per backend", "least recently used index is evicted (the rows are the same)", "-", 1) \
 	X(pf_budget_pages, "SIFT_PF_BUDGET_PAGES", "col/f2/prefetch/prefetch.h", SIFT_PF_BUDGET_PAGES, "pages", \
 	  "pages scheduled ahead by one Format Major 2 scan prefetch plan", "prefetch stops adding runs; remaining pages read on demand", "-", 1) \
-	X(del_lockfree_retries, "SIFT_DEL_LOCKFREE_RETRIES", "rust/crates/sift-ffi/src/f2/storage/l0/del_ops/bulk_orch/mod.rs", 4, "retries", \
+	X(del_lockfree_retries, "SIFT_DEL_LOCKFREE_RETRIES", "rust/crates/sift-pg-f2-storage/src/storage/l0/del_ops/bulk_orch/mod.rs", 4, "retries", \
 	  "lock-free delete attempts before falling back to the locked path", "falls back to locked delete with identical semantics", "-", 1) \
 	X(tbl_key_order_cols, "SIFT_TBL_KEY_MAX", "table/f1/table.h", SIFT_TBL_KEY_MAX, "columns", \
 	  "columns of the key_order option of a sift_table", "CREATE TABLE or ALTER TABLE rejected", "key_order option", 1) \

@@ -12,6 +12,7 @@
 #include "storage/buffile.h"
 
 #include "core/sift.h"
+#include "core/sift_rs_ffi.h"
 #include "col/codec/codec.h"
 #include "col/col.h"
 #include "col/shred/shred.h"
@@ -95,6 +96,7 @@ fz_init(void)
 		return;
 	done = true;
 	pgshim_error_hook = pgtry_throw;
+	sift_rs_register_host();
 	kt_cpu_init();
 	sift_col_kernels_init();
 	sift_cc_kernels_init();

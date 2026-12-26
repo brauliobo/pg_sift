@@ -597,11 +597,13 @@ sift_cfilt_shm_ensure(void)
 {
 }
 
+#ifndef SIFT_RS_SHIM_STANDALONE
 __attribute__((constructor)) static void
 register_engine_host(void)
 {
 	sift_rs_register_host();
 }
+#endif
 
 #else /* !SIFT_RS_SHIM_HOST_PG: minimal standalone harness (host-embed) */
 

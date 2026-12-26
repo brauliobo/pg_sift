@@ -50,7 +50,7 @@ FZ_GC_LDFLAGS := $(GC_LDFLAGS) -Wl,--allow-multiple-definition
 ifneq ($(FZ_USE_LLD),)
 FZ_GC_LDFLAGS += -fuse-ld=lld -Wl,--error-limit=0
 endif
-SIFT_RS_SHIM_CFLAGS += $(FZ_CLANG_WARN)
+SIFT_RS_SHIM_CFLAGS += $(FZ_CLANG_WARN) -DSIFT_RS_SHIM_STANDALONE
 CFLAGS += -std=gnu11 -O1 -g $(SAN) $(GC_CFLAGS) $(SIFT_BASE_ISA) $(SIFT_PREFIX_MAP) -ffp-contract=off -Wall -Werror -Wno-unused-function -Wno-unused-parameter \
  -Wno-sign-compare $(FZ_CLANG_WARN) -I$(OUT) $(SIFT_INC) $(SIFT_TEST_INC) -I$(KT) -I. -isystem $(PGINC) $(SIFT_PGCPP) $(DEFS) -D_GNU_SOURCE
 LDLIBS = -lm -lpthread $(COLZ) $(PGLIB) -lpgport -lpgcommon $(SIFT_PGLIBS) $(SIFT_RS_LINK_FLAGS)

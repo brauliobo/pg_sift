@@ -23,7 +23,7 @@ unsafe extern "C" {
 
 #[inline]
 pub fn pg_layout() -> &'static SiftPgLayout {
-    // SAFETY: The host defines immutable storage from the same layout.def.
+    // SAFETY: The host defines immutable storage from the same pg_sys_layout.inc.
     unsafe { &sift_pg_layout }
 }
 

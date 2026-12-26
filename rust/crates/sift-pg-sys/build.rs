@@ -1,13 +1,13 @@
 use std::{env, fs, io, path::PathBuf};
 
 fn main() -> io::Result<()> {
-    println!("cargo:rerun-if-changed=layout.def");
+    println!("cargo:rerun-if-changed=../../../src/host_pg/pg_sys_layout.inc");
     if env::var_os("CARGO_FEATURE_HOST_PG").is_none() {
         return Ok(());
     }
     let mut layout = String::from("#[derive(Debug)] #[repr(C)] pub struct SiftPgLayout {");
     let mut api = String::new();
-    for line in include_str!("layout.def").lines() {
+    for line in include_str!("../../../src/host_pg/pg_sys_layout.inc").lines() {
         let (kind, args) = line
             .trim_end_matches(')')
             .split_once('(')

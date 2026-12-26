@@ -272,7 +272,6 @@ pub use crate::f2::consts::SIFT_TSTRIDE_ROWS;
 pub const SIFT_UNIQ_BLOOM_BLOCK_BITS: u64 = 512;
 pub const SIFT_UNIQ_FILTER_MAGIC: u32 = 0x5546_4C54;
 pub const SIFT_UNIQ_FILTER_VERSION: u16 = 1;
-pub const SIFT_VALIDATION_VM_FLAG: u32 = 1 << 0;
 pub use crate::abi::consts::{SIFT_VEC_ALIGN, SIFT_VEC_PAD};
 pub const SIFT_VIS_PART_CLEAN: c_int = 1;
 pub const SIFT_XSTAT_ABORTED: c_int = 3;
