@@ -205,6 +205,12 @@ RUST_EMITTER_SPECS = (
      'NOTICE', 'sift_col index "%s": its segments cannot follow the rename of column "%s" to "%s"', '?', '?'),
     ('rust/crates/sift-ffi/src/bm25/pg_a/core_exec.rs', 'segments, Format',
      'NOTICE', 'sift index "%s": built %s docs in %s (%s, %d segments, Format %u.%u)', '', ''),
+    ('rust/crates/sift-ffi/src/f1/track/b2_trk.rs', 'track_changes = ctid queues about 42 bytes a changed row',
+     'NOTICE', 'sift_col index "%s": track_changes = ctid queues about 42 bytes a changed row', '', '?'),
+    ('rust/crates/sift-ffi/src/f1/track/b2_trk.rs', 'track_changes log is not complete after a concurrent build',
+     'NOTICE', 'sift_col index "%s": track_changes log is not complete after a concurrent build', '', '?'),
+    ('rust/crates/sift-ffi/src/f1/track/b2_trk.rs', 'its track_changes triggers were not made, so its log is not complete',
+     'NOTICE', 'sift_col index "%s": its track_changes triggers were not made, so its log is not complete', '?', '?'),
 )
 
 

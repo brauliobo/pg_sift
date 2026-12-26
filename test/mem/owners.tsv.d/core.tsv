@@ -28,85 +28,24 @@ core/u64set.h	allocate*2	sift_u64set_alloc
 core/u64set.h	loop	sift_u64set_grow sift_u64set_init sift_u64set_probe
 core/varint.h	loop	sift_get_varint_upto sift_put_varint sift_varint_len
 core/xlog.h	loop	sift_page_write_violation sift_xlog_finish sift_xlog_register sift_xlog_release
-host_pg/agg_exec_leaf_api.c	allocate	sift_par_words_new sift_spill_create sift_winx_create
-host_pg/agg_exec_leaf_api.c	allocate loop	sift_agg_rows_totals_new
-host_pg/agg_exec_leaf_api.c	allocate*2 loop	sift_agg_gsink_new
-host_pg/agg_exec_leaf_api.c	allocate*3 loop	sift_win_carry_open
-host_pg/agg_exec_leaf_api.c	callback	spill_err_context
-host_pg/agg_exec_leaf_api.c	loop	gsink_drain_chunk sift_agg_gsink_drain sift_agg_gsink_records sift_winx_step
-host_pg/agg_exec_leaf_ast.c	allocate	sift_two_fold_direct_inputs
-host_pg/agg_exec_leaf_ast.c	allocate loop*2	compact_absorb_local
-host_pg/agg_exec_leaf_ast.c	allocate*2	sift_tarena_resize
-host_pg/agg_exec_leaf_ast.c	allocate*2 loop*4	sift_gpu_units
-host_pg/agg_exec_leaf_ast.c	allocate*6 loop*3	sift_agg_sweep_begin
-host_pg/agg_exec_leaf_ast.c	allocate*7 loop*2	sift_two_fold_new
-host_pg/agg_exec_leaf_ast.c	loop	dsm_init_shared_words gpu_has_text_key sift_agg_scaled_numeric sift_agg_sweep_end sift_gpu_key_strings sweep_route
-host_pg/agg_exec_leaf_ast.c	loop*2	rec_absorb_table sift_agg_dist_sweep sift_agg_sweep_next
-host_pg/agg_exec_leaf_ast.c	loop*3	agg_group_absorb_local
-host_pg/agg_exec_leaf_ops.c	allocate*12 loop*8 read*4 write	sift_agg_leaf_op
-host_pg/agg_exec_leaf_ops.c	callback	r3_own_begin r3_own_flush r3_own_held r3_own_merge
-host_pg/agg_exec_leaf_pg.c	allocate*4 loop*15	sift_agg_leaf_op_pg
-host_pg/agg_exec_leaf_pg.c	loop	first_same_group r3_simd_key0_op
-host_pg/agg_exec_leaf_two.c	allocate loop	group_filter_init
-host_pg/agg_exec_leaf_two.c	allocate*12 loop*8	sift_two_hash_unique_for_exprs
-host_pg/agg_exec_leaf_two.c	allocate*28 loop*10	sift_agg_leaf_op_two
-host_pg/agg_exec_leaf_two.c	loop	th_can_match th_keys_hash th_spine_eq_raw
-host_pg/agg_exec_leaf_two.c	loop*2	sift_agg_derive_batch
-host_pg/agg_exec_pg_core_a.c	allocate loop	ca_flat_tup
-host_pg/agg_exec_pg_core_a.c	allocate*3 loop*3	ca_op_c2
-host_pg/agg_exec_pg_core_a.c	allocate*4 loop	ca_op_c1
-host_pg/agg_exec_pg_core_a.c	allocate*4 loop*2 read	ca_op_a
-host_pg/agg_exec_pg_core_a.c	callback	ca_dk_cmp
-host_pg/agg_exec_pg_ile.c	allocate loop	ile_op_cat ile_op_datum
-host_pg/agg_exec_pg_ile.c	allocate*2	ile_op_plan
-host_pg/agg_exec_pg_ile.c	allocate*6 loop	ile_op_exec
-host_pg/agg_exec_pg_ile.c	loop	ile_op_ast ile_rte_check_conjs pg_node_tag_code sift_agg_live_register sift_agg_pg_host_slice
-host_pg/agg_exec_pg_ile.c	loop*2	ile_dim_sample_entries
-host_pg/agg_exec_pg_ile.c	loop*3	ile_family_of_user
-host_pg/agg_exec_pg_pwt.c	allocate	pwt_pg_dispatch
-host_pg/agg_exec_pg_tgv.c	allocate*4 loop*5	sift_tgv_order_op
-host_pg/agg_exec_pg_tgv.c	loop	sift_tgv_bsort_tuple_cmp
-host_pg/agg_exec_pg_tgv_gpu.c	loop	tgv_ints_to_bms
-host_pg/agg_exec_pg_tgv_gpu.c	loop*2	sift_tgv_fuse_cb sift_tgv_gpu_op
-host_pg/agg_exec_pg_tgv_two_exec.c	allocate*5 loop*12	tgv_two_exec_dispatch
-host_pg/agg_exec_pg_tgv_two_exec.c	loop	tgv_arm_agg_st tgv_run_preagg_arm_c tgv_same_dim_plan
-host_pg/agg_exec_pg_tgv_two_plan.c	loop	tgv_expr_nn tgv_row_col
-host_pg/agg_exec_pg_tgv_two_plan.c	loop*2	tgv_dim_vars_m tgv_qual_nn
-host_pg/agg_exec_pg_tgv_two_plan.c	loop*9	sift_tgv_two_plan_dispatch
-host_pg/agg_exec_pg_tgv_vexpr.c	allocate	sift_tgv_vx_row_try
-host_pg/agg_exec_pg_tgv_vexpr.c	loop*2	sift_tgv_jorder_op
-host_pg/agg_exec_pg_tgv_vexpr.c	loop*8	sift_tgv_vx_op
-host_pg/agg_exec_test_sql.c	allocate*2 loop*3	test_pg_exec_op
-host_pg/agg_exec_test_sql.c	callback	bridge_rel_tramp bridge_upper_tramp
-host_pg/agg_exec_test_sql.c	loop	test_pg_datum_op
-host_pg/agg_exec_test_sql.c	loop*2	sift_agg_test_checkpoint
-host_pg/agg_plan_leaf_ast.c	allocate	s1_ast_inner
-host_pg/agg_plan_leaf_ast.c	allocate*2	s1_star_plan_leaf_op
-host_pg/agg_plan_leaf_ast.c	allocate*6	s1_qual_leaf_op
-host_pg/agg_plan_leaf_exec.c	allocate	s1_gen_init_fn
-host_pg/agg_plan_leaf_exec.c	allocate*4	s1_star_lazy_leaf_op
-host_pg/agg_plan_leaf_exec.c	allocate*5	s1_gen_leaf_op
-host_pg/agg_plan_leaf_exec.c	allocate*5 read write	s1_exec_inner
-host_pg/agg_plan_leaf_hybrid.c	allocate*5	hyb_exec_inner
-host_pg/agg_plan_leaf_hybrid.c	callback	hyb_agg_exec semi_planner sift_hybrid_pathlist sift_hybrid_upper_paths
-host_pg/agg_plan_pg_join.c	allocate*3 loop*6	jpg_complex
-host_pg/agg_plan_pg_join.c	allocate*5	jpg_flat
-host_pg/agg_plan_pg_join.c	callback	push_exec
-host_pg/agg_plan_pg_join.c	loop	jpg_lookup_tag
-host_pg/agg_plan_pg_pl_cte.c	allocate	eval_pred
-host_pg/agg_plan_pg_pl_cte.c	loop	tag_index
-host_pg/agg_plan_pg_pl_rest.c	allocate	pl_try_fn_body
-host_pg/agg_plan_pg_pl_rest.c	allocate*2	pl_make_or_copy
-host_pg/agg_plan_pg_pl_rest.c	allocate*3 loop	pl_pg_try_body
-host_pg/agg_plan_pg_pl_rest.c	callback	order_pathlist_c
-host_pg/agg_plan_pg_pl_rest.c	loop	pl_scan_constraint pl_tag_code
-host_pg/agg_plan_pg_scope.c	allocate*2 loop*4	scope_cat_dispatch
-host_pg/agg_plan_pg_scope.c	allocate*4	scope_exec_dispatch
-host_pg/agg_plan_pg_scope.c	callback	scan_exec_cb union_exec_cb
-host_pg/agg_plan_pg_scope.c	loop	scope_tag_code scope_var_mutator
-host_pg/agg_plan_pg_unnest.c	allocate	sift_pg_un_plan_op un_exec_recfn
-host_pg/agg_plan_pg_unnest.c	allocate*5	sift_pg_un_exec_op
-host_pg/agg_plan_pg_unnest.c	loop	un_recfn_open_body
+host_pg/agg_plan_pg_a.c	allocate*2	ap_make_or_copy
+host_pg/agg_plan_pg_a.c	allocate*8	ap_mem_op
+host_pg/agg_plan_pg_a.c	loop	ap_bms_mut ap_list_mut ap_q_pg_helpers ap_tag_index
+host_pg/agg_plan_pg_a.c	loop*3	sift_ap_query
+host_pg/agg_plan_pg_b.c	allocate loop*3	ap_b_stats_datum
+host_pg/agg_plan_pg_b.c	loop	ap_scan_constraint ap_stat_nan
+host_pg/agg_plan_pg_c.c	allocate	ap_c_path_op ap_try_fn_body
+host_pg/agg_plan_pg_c.c	allocate loop*2	ap_c_join_op
+host_pg/agg_plan_pg_c.c	callback	ap_push_exec ap_sc_exec ap_union_exec order_pathlist_c
+host_pg/agg_plan_pg_c.c	loop	ap_c_rel_op
+host_pg/agg_plan_pg_d.c	allocate*2	ap_d_pb_plan_refuse ap_d_s1_plan
+host_pg/agg_plan_pg_d.c	loop*2	ap_d_scope_cat
+host_pg/agg_plan_pg_e.c		ap_e_join_exec ap_e_scope_exec
+host_pg/agg_plan_pg_e.c	allocate	ap_e_s1_exec ap_gen_init_fn
+host_pg/agg_plan_pg_e.c	allocate*2	ap_e_pb_exec
+host_pg/agg_plan_pg_e.c	callback	ap_hyb_agg_exec ap_hyb_pathlist_hook ap_hyb_upper_hook ap_semi_planner
+host_pg/agg_plan_pg_e.c	loop	ap_recfn_open_body
+host_pg/agg_plan_pg_e.c	loop*3	ap_win_feed_next
 host_pg/bm25_pg_b.c	allocate	rs_register_drop_handle
 host_pg/bm25_pg_b.c	allocate*10	bm25_exec_a
 host_pg/bm25_pg_b.c	callback	bm25_regex_free rs_drop_cb
@@ -204,23 +143,6 @@ host_pg/ffi_pg.c	loop	sift_host_buf_release_batch
 host_pg/ffi_pg.c	loop*2 read	sift_host_buf_read_batch
 host_pg/ffi_pg.c	read	sift_host_buf_read sift_host_buffile_read_exact
 host_pg/ffi_pg.c	write	sift_host_buffile_write sift_host_xlog_register
-host_pg/plan_bridge_pg.c	allocate	op_build
-host_pg/plan_bridge_pg.c	allocate*3	op_mem_list_bms
-host_pg/plan_bridge_pg.c	callback	sift_pb_may_union_cb
-host_pg/plan_bridge_pg.c	loop	map_node_tag q_sift_id
-host_pg/plan_bridge_pg_cte.c	allocate*4 loop	op_cte
-host_pg/plan_bridge_pg_ext.c	allocate*2	op_plan_refuse
-host_pg/plan_bridge_pg_ext.c	allocate*2 loop*4	op_stats_datum
-host_pg/plan_bridge_pg_ext.c	allocate*3	op_misc_pg
-host_pg/plan_bridge_pg_ext.c	allocate*4 loop*3	op_scope_memo
-host_pg/plan_bridge_pg_ext.c	loop	pb_stat_nan
-host_pg/plan_bridge_pg_jstar.c	allocate	pb_exc_text
-host_pg/plan_bridge_pg_jstar.c	allocate*2 loop*4	op_jstar
-host_pg/plan_bridge_pg_jstar.c	allocate*5 loop*6	op_qual_fuse
-host_pg/plan_bridge_pg_scope.c	allocate*29 loop*10	op_range_win_scope
-host_pg/plan_bridge_pg_scope.c	loop*3	win_feed_next
-host_pg/plan_bridge_pg_sift.c	allocate loop*2	op_sift_call
-host_pg/plan_bridge_pg_sift.c	loop*5	op_range
 host_pg/primitives.c	read	sift_host_pg_blk_read_copy sift_host_pg_buffile_read
 host_pg/primitives.c	write	sift_host_pg_buffile_write
 host_pg/test_ffi.c	allocate loop	load_i64_col

@@ -83,7 +83,7 @@ pub struct CSiftPartDesc {
     pub member_bloom: [u64; 4],
 }
 
-/// Full C-ABI mirror of `SiftPartSpec` (`src/col/f2/part/part.h`, 176 bytes).
+/// Full C-ABI mirror of `SiftPartSpec` (`src/col/f2/rowbuf/rowbuf.h`, 176 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftPartSpec {

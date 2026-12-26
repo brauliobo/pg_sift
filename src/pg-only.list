@@ -252,7 +252,6 @@ col/f2/col_delta/diff.h
 col/f2/col_delta/idx.h
 col/f2/compact/adopt.h
 col/f2/compact/compact.h
-col/f2/compact/corr_row.h
 col/f2/compact/dead.h
 col/f2/compact/epoch.h
 col/f2/compact/hosts.bounds.def
@@ -501,7 +500,6 @@ col/f2/vacuum/tail.h
 col/f2/vacuum/vm.h
 col/f2/vacuum/vm_capture.h
 col/f2/view.h
-col/gpu.h
 col/granule/a.h
 col/granule/cfilt/cc.h
 col/granule/cfilt/str_simd.h

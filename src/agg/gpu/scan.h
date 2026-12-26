@@ -115,18 +115,6 @@ typedef struct SiftGpuQuery
 	const struct SiftGpuDictQual *dict;	/* the comparisons of a text column the scan makes: its programs hold a code for each (agg/gpu/dict.h), NULL for none */
 } SiftGpuQuery;
 
-/* The slot of the column of attribute attno among those the device reads, -1 when it reads none of it */
-static inline int
-sift_gpu_query_slot(const SiftGpuQuery *q, int attno)
-{
-	const int	leaf = q->sch.att_first[attno];
-
-	for (int c = 0; c < q->ncols; c++)
-		if (q->leaf[c] == leaf)
-			return c;
-	return -1;
-}
-
 /* ---- the parts on the device (col/f2/gpu/plan.c) ---- */
 
 struct SiftGpuPlanPriv;

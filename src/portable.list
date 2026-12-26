@@ -14,8 +14,6 @@ bm25/bridge/host_try.h
 bm25/bridge/int.h
 bm25/bridge/postw_int.h
 bm25/dict/dict.h
-bm25/dict/fst.h
-bm25/dict/fst_int.h
 bm25/eval/eval.h
 bm25/eval/int.h
 bm25/hitspill.h

@@ -76,8 +76,6 @@ wbuf_room(Size hs)
 	return SIFT_PAGE_PAYLOAD - hs;
 }
 
-#define RECSIZE(len)	TYPEALIGN(4, sizeof(SiftColRecHead) + (Size) (len))
-
 /* The key of a row as its page keeps it: has is false for a NULL key, unknown for an overflow value; none of them for a buffer of a format without ranges (key NULL in wbuf_put_piece) */
 typedef struct WbufKey
 {

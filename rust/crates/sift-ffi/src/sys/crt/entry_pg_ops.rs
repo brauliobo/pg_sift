@@ -4,6 +4,7 @@
 
 use crate::agg_core::exec::expr_str::sift_vx_str_init;
 use crate::agg_core::exec::kern::sift_aggk_hash_init;
+use crate::agg_core::plan::pb::exports::sift_agg_refuse_init;
 use crate::bm25::analyze::sift_analyze_init;
 use crate::bm25::bitmap_api::sift_init;
 use crate::bm25::bmw128::sift_post_init;
@@ -329,7 +330,6 @@ unsafe extern "C" {
     fn sift_agg_define_gucs();
     fn sift_f2_agg_format_init();
     fn sift_gpu_agg_init_gucs();
-    fn sift_agg_refuse_init();
     fn sift_tbl_init();
     fn sift_vm_xlog_init();
     #[cfg(feature = "testing")]

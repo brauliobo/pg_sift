@@ -94,16 +94,16 @@
 	X(pre_census_units, "-", "rust/crates/sift-ffi/src/f1/root/rel_cache.rs", 16, "units", \
 	  "units of each segment of an index whose pre-aggregate sections its census counts (spread over the segment)", \
 	  "the share of the units that hold a section is that of the units counted; a segment of fewer units is counted whole", "-", 1) \
-	X(dict_lookup_min, "CDICT_LOOKUP_MIN", "col/f1/seg_write/int.h", 1024, "strings", \
+	X(dict_lookup_min, "CDICT_LOOKUP_MIN", "rust/crates/sift-ffi/src/f1/seg_write/mod.rs", 1024, "strings", \
 	  "strings a segment dictionary needs before it is written in blocks (and with the codes in byte order for a lookup structure), so that a fetch or a lookup reads it in place (column format minor 14)", \
 	  "the dictionary is written in the compact form and a fetch or a lookup loads it whole", "dict_lookup option", 1) \
 	X(dict_tsig_min, "CDICT_TSIG_MIN_KB", "rust/crates/sift-ffi/src/f1/seg_write/dict.rs", 1024, "kB", \
 	  "bytes of the strings a segment dictionary in blocks needs before it is written with a trigram signature of each block, once the dictionary of its leaf, scaled to the index, no longer fits the parsed ones a backend keeps (dict_cache_kb), so that a substring test reads the blocks that may hold the part and not all of them (column format minor 29)", \
 	  "no signature: a substring test reads every block of the dictionary", "-", 1) \
-	X(lst_min_units, "LST_MIN_UNITS", "col/f1/seg_write/int.h", 64, "units", \
+	X(lst_min_units, "LST_MIN_UNITS", "rust/crates/sift-ffi/src/f1/seg_write/mod.rs", 64, "units", \
 	  "units a segment needs before it keeps its leaf statistics after its sections, so that a plan reads a few pages of it, not the zone arrays of every leaf", \
 	  "no statistics block: the plan reads the zone arrays of the segment (a few pages)", "-", 1) \
-	X(mirror_bytes, "SEG_MIRROR_BYTES", "col/f1/seg_write/int.h", 6144, "bytes", \
+	X(mirror_bytes, "SEG_MIRROR_BYTES", "rust/crates/sift-ffi/src/f1/seg_write/finish.rs", 6144, "bytes", \
 	  "bytes of the header page of a segment that keep a copy of the small structures a plan and a first read of the segment open (the schema and the unit directory, the point directories, the order headers, the headers of the pre-aggregates), so that they cost no pages of their own", \
 	  "no copy: each of them is read from its own page of the segment", "-", 1) \
 	X(lst_share_div, "LST_SHARE_DIV", "rust/crates/sift-ffi/src/f1/seg_write/finish.rs", 33, "1/n of a segment", \
@@ -215,7 +215,7 @@
 	X(shared_tables, "-", "host_pg/core_entry_pg.c", 1024, "tables", \
 	  "named shared tables (caches and registries in dynamic shared memory) of the libraries loaded in the server at one time; a table lasts as long as a backend maps it", \
 	  "the table is not made and the backend goes without that cache (sift.shared_memory() says why)", "-", 1) \
-	X(arena_slots, "ARENA_SLOTS", "host_pg/f1_pg_wbuf.c", 256, "write buffers", \
+	X(arena_slots, "ARENA_SLOTS", "host_pg/f1_leaf_b3.c", 256, "write buffers", \
 	  "write buffers of sift_col indexes that keep the values of their rows in the shared arena at one time (the test hook is sift._test_arena_slots)", \
 	  "a row that finds no slot is written as a record that holds its values; the buffer written longest ago is sealed to give its slot back", "-", 1) \
 	X(progress_attempts, "PROGRESS_ATTEMPTS", "rust/crates/sift-ffi/src/sys/crt/progress.rs", 3, "attempts", \
@@ -237,12 +237,12 @@
 	X(progress_slots, "PROGRESS_SLOTS", "host_pg/core_rt_pg.c", 256, "jobs", \
 	  "operations that can publish live progress at one time", \
 	  "the job runs and the reporting registry records the lost claim", "-", 1) \
-	X(rollup_queue, "ROLLUP_QUEUE", "host_pg/f1_pg_store_ops.c", 64, "segments", \
+	X(rollup_queue, "ROLLUP_QUEUE", "rust/crates/sift-ffi/src/f1/leaf/leaf_b3.rs", 64, "segments", \
 	  "segments waiting for the rollup refresh worker, for all databases (sift.col_rollup_queue)", \
-	  "the request is dropped and counted (sift.col_rollup_counters); the scan reads the units and a later scan asks again", "-", 1) \
-	X(rollup_workers, "ROLLUP_WORKERS", "host_pg/f1_pg_store_ops.c", 8, "databases", \
+	  "the request is dropped and counted (sift.col_rollup_counters); the scan reads the units and a later scan asks again", "-", 0) \
+	X(rollup_workers, "ROLLUP_WORKERS", "rust/crates/sift-ffi/src/f1/leaf/leaf_b3.rs", 8, "databases", \
 	  "databases with a rollup refresh worker running", \
-	  "no worker is started for the database; its requests wait in the queue, and sift.col_rollup_refresh(index) refreshes them in a session", "-", 1) \
+	  "no worker is started for the database; its requests wait in the queue, and sift.col_rollup_refresh(index) refreshes them in a session", "-", 0) \
 	X(par_build_workers, "PAR_MAX_WORKERS", "rust/crates/sift-ffi/src/f1/build/pg_par_build.rs", 15, "workers", \
 	  "workers of a parallel CREATE INDEX of a sift_col index besides the leader (the directory is shared by the participants and leaves 7 segments to each of 16)", \
 	  "fewer workers are launched than max_parallel_maintenance_workers allows", "max_parallel_maintenance_workers", 1) \
@@ -364,7 +364,7 @@
 	X(zstd_dict_bytes, "SIFT_ZSTD_DICT_MAX_BYTES", "col/compress.h", SIFT_ZSTD_DICT_MAX_BYTES, "bytes", \
 	  "the dictionary of the zstd compression of a part", \
 	  "a larger dictionary is not written; the part is compressed without it", "-", 1) \
-	X(bsort_run_rows, "-", "host_pg/agg_exec_pg_tgv.c", PG_UINT32_MAX, "rows", \
+	X(bsort_run_rows, "-", "host_pg/agg_exec_pg_d.c", PG_UINT32_MAX, "rows", \
 	  "rows in one in-memory block sort run, also bounded by the sort budget", "write the run and start another", "work_mem", 1) \
 	X(bsort_bytes, "-", "rust/crates/sift-ffi/src/agg/plan/group/order.rs", 268435455, "bytes", \
 	  "memory for ordering the groups of a scan, at most work_mem", "merge sorted runs on temporary storage", "work_mem", 1) \
@@ -440,7 +440,7 @@
 	  "pages of one partition's column delta chain before updates fall back to delete and insert", "updates fall back to regular delete and insert", "-", 1) \
 	X(col_delta_fold_budget, "SIFT_COL_DELTA_HIGH_FOLD_BUDGET", "core/f2/col_delta/col_delta.h", 16777216, "bytes", \
 	  "write budget for high-watermark column delta folds per maintenance pass", "remaining folds stay queued", "-", 1) \
-	X(scope_member_array_max, "-", "host_pg/agg_plan_pg_scope.c", MaxAllocSize - 24, "bytes", \
+	X(scope_member_array_max, "-", "host_pg/agg_plan_pg_a.c", MaxAllocSize - 24, "bytes", \
 	  "serialized member array passed to a scope scan", "falls back to the join", "-", 1) \
 	X(probe_batch_bytes, "-", "host_pg/f2_root_pg_ext.c", MaxAllocSize, "bytes", \
 	  "validation TID batch read from the heap-ordered sort", "a heap page shared by consecutive batches is read once", "maintenance_work_mem", 1) \
@@ -507,7 +507,7 @@
 	  "partition locks held on one sift_table before escalating to a relation lock", "the transaction locks the whole relation", "-", 1) \
 	X(rowlock_staged, "SIFT_ROWLOCK_STAGED_CAP", "rust/crates/sift-ffi/src/table/lock/tier1_settle.rs", 4096, "rows", \
 	  "staged row lock entries held by one transaction in shared memory", "falls back to coarse partition/relation locks", "-", 1) \
-	X(agg_pattern_bytes, "-", "host_pg/agg_exec_pg_ile.c", 4096, "bytes", \
+	X(agg_pattern_bytes, "-", "host_pg/agg_exec_pg_c.c", 4096, "bytes", \
 	  "regular expression pattern length assumed safe against compilation failure", "treated as potentially raising; normal plan when required", "-", 1) \
 	X(cscan_limit_hint, "LIMIT_HINT_MAX", "bm25/cscan/int.h", 1048576, "rows", \
 	  "LIMIT + OFFSET row hint accepted by BM25 custom scan plans", "clamped to the cap or planned without bounded hint", "-", 1) \

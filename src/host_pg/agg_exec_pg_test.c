@@ -428,6 +428,4 @@ SIFT_TEST_SQL(sift_test_window_stats, 21) SIFT_TEST_SQL(sift_test_window_tail_ti
 SIFT_TEST_SQL(sift_test_store_rows, 26) SIFT_TEST_SQL(sift_test_store_ops, 27) SIFT_TEST_SQL(sift_test_topn, 28) SIFT_TEST_SQL(sift_test_topn_stats, 29) SIFT_TEST_SQL(sift_test_f64_order, 30)
 SIFT_TEST_SQL(sift_test_agg_guards, 31) SIFT_TEST_SQL(sift_test_agg_query_rls, 32) SIFT_TEST_SQL(sift_test_agg_filter, 33) SIFT_TEST_SQL(sift_test_agg_check, 34) SIFT_TEST_SQL(sift_test_agg_card, 35)
 
-#else
-typedef int sift_agg_exec_pg_test_nonempty;
 #endif

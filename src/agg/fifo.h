@@ -11,8 +11,6 @@
 #include "executor/tuptable.h"
 #include "utils/tuplestore.h"
 
-#define SIFT_AGG_FIFO_MIN_KB	1024
-
 typedef struct SiftAggFifo
 {
 	MemoryContext row_cx;		/* what one tuple takes to be built, reset by put */

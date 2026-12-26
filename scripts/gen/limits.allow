@@ -258,7 +258,5 @@ SIFT_SCOPE_OPT_MAX_CACHED_ENTS	per-reader opt-stream sub-chunk index entry cache
 SIFT_SCOPE_SYNOPSIS_MAX_TOP_KEYS	maximum heavy-hitter scope keys stored inline in Format 2.5 Block 0 SiftScopePlanSynopsis (64 in col/f2/scope/plan_synopsis.h): remaining keys use median/bloom estimate without refusing queries
 SIFT_SCOPE_SYNOPSIS_MAX_BASE_BINS	maximum binned base measures stored inline in Format 2.5 Block 0 SiftScopePlanSynopsis (8 in col/f2/scope/plan_synopsis.h): wider scopes fall back to SEC_SCOPE_HDR without refusing queries
 SIFT_COL_SYNOPSIS_MAX_COLS	maximum columns stored inline in Format 2.5 Block 0 SiftColPlanSynopsis (64 in col/f2/agg/synopsis.h): wider indexes fall back to part sampling without refusing queries
-R3_CUBE_SET_SLOTS	size of the probe table of one histogram dimension, a power of two over twice its groups (col/f1/keycols/pg_sample.c); the table is local to the call
-R3_ROWS_SLOTS	size of the probe table that counts the distinct pairs of a stretch, a power of two over the cells a unit may keep (col/f1/keycols/pg_sample.c)
 F1A2_MAX_RANGES	stack array bound in host_pg/f1_leaf_a2.c range dispatch
 F2C_PROJ_MAX_COLS	local alias for SIFT_PROJ_MAX_COLS in host_pg/f2_agg_pg_leaf_c.c

@@ -22,7 +22,6 @@
 /* The key of every slot of the records of a part: above KEYS_KEY, ordered by generation and then unit, so that all the records of one segment lie in one range of the sorted log */
 #define SIFT_TOMB_DV_BASE		(UINT64CONST(1) << 49)
 #define SIFT_DV_UNIT_BITS		24
-#define SIFT_DV_KEY(gen, part)	(SIFT_TOMB_DV_BASE | (((gen) & ((UINT64CONST(1) << 25) - 1)) << SIFT_DV_UNIT_BITS) | ((part) & ((UINT32_C(1) << SIFT_DV_UNIT_BITS) - 1)))
 
 typedef struct SiftDvDesc
 {

@@ -446,14 +446,6 @@ StaticAssertDecl(sizeof(SiftPreaggGroupHdr) == 144, "SiftPreaggGroupHdr must be 
 #define SIFT_PDIST_SAT_TOUCHED	UINT8_C(0x40)	/* in-memory flag on mode: a saturated (>= 3) entry was subtracted */
 #define SIFT_PDIST_PATCHED		UINT8_C(0x80)	/* in-memory flag on mode: bytes live in SiftPreaggGran.dist */
 
-/* A signed 128-bit sum as its low and high words */
-static inline void
-sift_pag_sum_add(uint64 *lo, int64 *hi, int64 v)
-{
-	*hi += (int64) (*lo + (uint64) v < *lo) + (v < 0 ? -1 : 0);
-	*lo += (uint64) v;
-}
-
 /* The NaN min and max give of a float measure with SIFT_PM_HAS_NAN: the last one met, as it is (cells written before it held the sum of the other values: the quiet NaN) */
 static inline double
 sift_pm_nan(const SiftPreaggMeasure *pm)
@@ -811,26 +803,6 @@ sift_preagg_budget_add_granule(SiftPreaggBudget *b, uint64 bytes, uint32 nrows, 
 {
 	b->data += Max(bytes, (uint64) nrows * sizeof(int64));
 	b->elem_data += Max(bytes, (uint64) nrows * (uint64) Max(ncols, 1) * sizeof(int32));
-}
-
-static inline bool
-sift_preagg_v2_fits(const SiftPreaggBudget *b, bool elements, uint64 bytes)
-{
-	const uint64 data = elements ? Max(b->data, b->elem_data) : b->data;
-
-	return b->used[elements] + bytes <= data / 100 * SIFT_PAG_BUDGET_PERCENT + b->slack &&
-		b->used[0] + b->used[1] + b->used_exempt + bytes <= SIFT_PAG_AGG_CAP;
-}
-
-static inline bool
-sift_preagg_v2_exempt_fits(const SiftPreaggBudget *b, uint64 add_bytes)
-{
-	uint64		cap = Max(SIFT_PAG_EXPLICIT_SLACK, b->data / 100 * SIFT_PAG_EXPLICIT_PCT);
-
-	cap = Min(cap, SIFT_PAG_AGG_CAP);
-	if (b->cap != 0)
-		cap = Min(cap, b->cap);
-	return b->used_exempt + add_bytes <= cap;
 }
 
 /*

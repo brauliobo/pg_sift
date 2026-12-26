@@ -43,6 +43,13 @@ struct CRssReport {
     _pad: [u8; 7],
 }
 
+fn tracker_args(op: u32) -> SiftCoreTestArgs {
+    let mut a = SiftCoreTestArgs::default();
+    a.n[0] = 6;
+    a.n[1] = op;
+    a
+}
+
 fn mcxt_info(
     cx: *mut c_void,
     recursive: bool,
@@ -187,9 +194,7 @@ fn serial_checkpoint(t: &CMemTracker, handoff: bool, err: *mut SiftErrBuf) -> Ct
             .to_string_lossy()
             .into_owned()
     };
-    let mut ma = SiftCoreTestArgs::default();
-    ma.n[0] = 6;
-    ma.n[1] = 5;
+    let mut ma = tracker_args(5);
     ma.p[0] = ptr::from_ref(t).cast_mut().cast();
     ct_op(5, &mut ma, err)?;
     let (_, _, _, _, live, pcx) = mcxt_info(t.root_cx, true, err)?;
@@ -264,9 +269,7 @@ pub unsafe extern "C" fn sift_memtrack_begin(t_ptr: *mut c_void) {
         pg_rs_call(ptr::null_mut(), |eb| {
             ensure_exit_hook(eb);
             if serial_tracker(t, eb) {
-                let mut ca = SiftCoreTestArgs::default();
-                ca.n[0] = 6;
-                ca.n[1] = 6;
+                let mut ca = tracker_args(6);
                 ca.p[0] = t.root_cx;
                 if let Err(st) = ct_op(5, &mut ca, eb) {
                     return st;
@@ -303,9 +306,7 @@ pub unsafe extern "C" fn sift_mem_assert_sample(t_ptr: *mut c_void) {
     let t = unsafe { &*(t_ptr.cast::<CMemTracker>()) };
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
-            let mut ma = SiftCoreTestArgs::default();
-            ma.n[0] = 6;
-            ma.n[1] = 5;
+            let mut ma = tracker_args(5);
             ma.p[0] = t_ptr;
             if let Err(st) = ct_op(5, &mut ma, eb) {
                 return st;
@@ -538,9 +539,7 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
             if st.is_ok() { Ok(Some(0)) } else { Err(st) }
         }
         58 => {
-            let mut a = SiftCoreTestArgs::default();
-            a.n[0] = 6;
-            a.n[1] = 5;
+            let mut a = tracker_args(5);
             ct_op(5, &mut a, err)?;
             Ok(Some(a.u[0]))
         }
@@ -556,9 +555,7 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
                 drop(chunks);
             }
             let mut rep = CRssReport::default();
-            let mut a = SiftCoreTestArgs::default();
-            a.n[0] = 6;
-            a.n[1] = 7;
+            let mut a = tracker_args(7);
             a.p[0] = ptr::from_mut(&mut rep).cast();
             ct_op(5, &mut a, err)?;
             res_row(
@@ -589,9 +586,7 @@ fn run_mem_admission(fc: *mut c_void, err: *mut SiftErrBuf) -> CtResult<()> {
     let mut slots = [[[0u8; 112]; 2]; 3];
     for c in 0..3 {
         for i in 0..2 {
-            let mut a = SiftCoreTestArgs::default();
-            a.n[0] = 6;
-            a.n[1] = 0;
+            let mut a = tracker_args(0);
             a.p[0] = slots[c][i].as_mut_ptr().cast();
             a.p[1] = CLASS_NAMES[c].as_ptr().cast_mut().cast();
             a.n[2] = c as u32;
@@ -638,9 +633,7 @@ fn run_mem_admission(fc: *mut c_void, err: *mut SiftErrBuf) -> CtResult<()> {
         let demand = [0, b - 1, b, b + 1];
         for (i, &d) in demand.iter().enumerate() {
             let mut sh = [0u8; 128];
-            let mut a = SiftCoreTestArgs::default();
-            a.n[0] = 6;
-            a.n[1] = 4;
+            let mut a = tracker_args(4);
             a.p[0] = sh.as_mut_ptr().cast();
             a.u[0] = b;
             a.u[1] = d;
@@ -665,9 +658,7 @@ fn run_mem_admission(fc: *mut c_void, err: *mut SiftErrBuf) -> CtResult<()> {
         }
     }
     let mut t = [0u8; 112];
-    let mut ia = SiftCoreTestArgs::default();
-    ia.n[0] = 6;
-    ia.n[1] = 0;
+    let mut ia = tracker_args(0);
     ia.p[0] = t.as_mut_ptr().cast();
     ia.p[1] = c"resize".as_ptr().cast_mut().cast();
     ia.n[2] = 0;
@@ -676,18 +667,14 @@ fn run_mem_admission(fc: *mut c_void, err: *mut SiftErrBuf) -> CtResult<()> {
     ct_op(5, &mut ia, err)?;
     let b = BUDGETS[0];
     let old = b * 3 / 4;
-    let mut aa = SiftCoreTestArgs::default();
-    aa.n[0] = 6;
-    aa.n[1] = 1;
+    let mut aa = tracker_args(1);
     aa.p[0] = t.as_mut_ptr().cast();
     aa.u[0] = old;
     ct_op(5, &mut aa, err)?;
     let val_p = aa.p[1].cast::<u8>();
     let root_cx = unsafe { (*t.as_ptr().cast::<CMemTracker>()).root_cx };
     let t_ptr: *mut c_void = t.as_mut_ptr().cast();
-    let mut sa = SiftCoreTestArgs::default();
-    sa.n[0] = 6;
-    sa.n[1] = 5;
+    let mut sa = tracker_args(5);
     ct_op(5, &mut sa, err)?;
     let admitted = sa.u[0];
     let live = mcxt_info(root_cx, true, err)?.4;
@@ -696,9 +683,7 @@ fn run_mem_admission(fc: *mut c_void, err: *mut SiftErrBuf) -> CtResult<()> {
         *val_p.add(old as usize - 1) = 42;
     }
     let try_alloc = |sz: u64, eb: *mut SiftErrBuf| -> CtResult<bool> {
-        let mut ta = SiftCoreTestArgs::default();
-        ta.n[0] = 6;
-        ta.n[1] = 2;
+        let mut ta = tracker_args(2);
         ta.p[0] = t_ptr;
         ta.u[0] = sz;
         ct_op(5, &mut ta, eb)?;
@@ -711,9 +696,7 @@ fn run_mem_admission(fc: *mut c_void, err: *mut SiftErrBuf) -> CtResult<()> {
         || live2 != live
         || unsafe { *val_p != 42 || *val_p.add(old as usize - 1) != 42 };
     meas("unchanged", u64::from(unchanged), 0, err)?;
-    let mut pa = SiftCoreTestArgs::default();
-    pa.n[0] = 6;
-    pa.n[1] = 3;
+    let mut pa = tracker_args(3);
     pa.p[0] = t_ptr;
     pa.u[0] = b / 2;
     ct_op(5, &mut pa, err)?;

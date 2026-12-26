@@ -24,11 +24,6 @@ from concurrent.futures import ProcessPoolExecutor
 src = sys.argv[1]
 registry = sys.argv[2]
 NEEDS_HELP = {"ERRCODE_PROGRAM_LIMIT_EXCEEDED", "ERRCODE_FEATURE_NOT_SUPPORTED", "ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE"}
-# In-flight wave files owned by concurrent workers; follow-up will add errhint directly
-INFLIGHT_HELP_ALLOW = {
-    ("src/host_pg/agg_exec_leaf_pg.c", "a row of an ORDER BY .. LIMIT of the groups is over 1 GB"),
-    ("src/host_pg/agg_plan_leaf_hybrid.c", "hybrid directory exceeds the reserved parallel layout"),
-}
 call = re.compile(r"\b(ereport|elog)\s*\(")
 damage_call = re.compile(r"\b(?:SIFT_DAMAGE_(?:INDEX|DATA|OTHER_INDEX|OTHER_DATA)|SIFT_FAIL_CORRUPT)\s*\(")
 detail_call = re.compile(r"\b(errmsg|errmsg_plural|errdetail|errhint|errcontext)\s*\(")
@@ -117,10 +112,7 @@ def scan(path):
         if m.group(1) == "elog" or not codes or codes[0] == "ERRCODE_INTERNAL_ERROR":
             bad.append(f"{where}: XX000 ({m.group(1)}): use SIFT_INVARIANT(cond, \"text\") for a condition the code rules out, or an errcode")
         elif codes[0] in NEEDS_HELP and not re.search(r"\berr(hint|detail)\w*\s*\(", body):
-            rel = os.path.relpath(path, os.path.dirname(src))
-            raw_body = raw[m.end():end - 1]
-            if not any(rel == f and msg in raw_body for f, msg in INFLIGHT_HELP_ALLOW):
-                bad.append(f"{where}: {codes[0]} without errhint or errdetail: say what to do")
+            bad.append(f"{where}: {codes[0]} without errhint or errdetail: say what to do")
 
     for m in damage_call.finditer(text):
         n = text.count("\n", 0, m.start()) + 1

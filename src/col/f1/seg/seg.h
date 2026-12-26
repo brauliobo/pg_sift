@@ -166,20 +166,6 @@ extern Size sift_cseg_unit_bytes(const SiftColSegment *seg);	/* what its unit re
 /* The superblocks the immutable segments of the directory cover (an upper bound of their units) */
 extern uint64 sift_cseg_dir_units(const SiftDirSnapshot *dir);
 
-/* A scope segment holds the fact rows replicated once per scope key (col/scope/scope.h): the readers of the rows of the index never see it */
-static inline bool
-sift_seg_is_scope(const SiftSegEntry *e)
-{
-	return e->kind == SIFT_SEG_IMMUTABLE && (e->flags & SIFT_SEG_SCOPE) != 0;
-}
-
-/* The scope (its ordinal among those the index declares) a scope segment holds the entries of; the entries of one segment are all of one scope */
-static inline int
-sift_seg_scope_ordinal(const SiftSegEntry *e)
-{
-	return (int) e->pad;
-}
-
 /* sift_dir_read for one family of readers: the entity family (everything but the scope segments: the readers of the rows of the index), or the scope segments alone (no write buffer, no log) */
 extern SiftDirSnapshot *sift_col_dir_read(Relation index, bool scope);
 /* ... of the partitions that may hold the keys only (sift_dir_read_range) */
@@ -201,12 +187,6 @@ extern uint32 sift_cseg_unit_lower_bound(const SiftColSegment *seg, uint32 id);
  */
 #define SIFT_CUNIT_UNKNOWN	PG_UINT32_MAX
 extern uint32 sift_cseg_unit_of_sb(const SiftColSegment *seg, uint32 sb);
-
-static inline uint32
-sift_cseg_unit_of_block(const SiftColSegment *seg, BlockNumber blk)
-{
-	return sift_cseg_unit_of_sb(seg, sift_block_sb(blk));
-}
 
 /* The record of unit u, 8-byte aligned, valid until the next call on seg */
 extern const uint8 *sift_cseg_unit(SiftColSegment *seg, uint32 u, uint32 *len);
@@ -584,13 +564,6 @@ static inline bool
 sift_cseg_keyed(const SiftSegEntry *e)
 {
 	return (e->flags & SIFT_SEG_KEYED) != 0 || e->format == SIFT_COL_FORMAT_KEYED;
-}
-
-/* Not marked as cut by a key in its directory entry (view.c: a segment cut by one is not an overlay by TID range) */
-static inline bool
-sift_cseg_tid_ordered(const SiftSegEntry *e)
-{
-	return (e->flags & SIFT_SEG_BYKEY) == 0;
 }
 
 /* ... by the leaves cut[ncut], or by the TIDs for none. A segment cut by superblock is in the order of the TIDs; one cut by TID range (SIFT_SEG_BYTID) is; one cut by a key is in the order of that key and no other */

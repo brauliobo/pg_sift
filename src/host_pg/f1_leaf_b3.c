@@ -35,6 +35,7 @@ void sift_col_jitter(void) {
 }
 #endif
 #define ARENA_NAME "sift_col_wbuf_arena_4"
+#define ARENA_SLOTS 256
 typedef struct F1ParScan {
 	const struct SiftAggSpec *spec;
 	Relation	heap, index;
@@ -159,7 +160,7 @@ static void fill_piece_cb(Page cp, Page np, Page hp, void *arg) {
 static bool has_rows_cb(Relation index, const SiftSegEntry *entry) { return sift_rs_b3_cb_u64(8, index, (void *) entry, NULL, 1, 0) != 0; }
 static bool quarter_unit_cb(Relation index, const SiftSegEntry *entry) { return sift_rs_b3_cb_u64(8, index, (void *) entry, NULL, 0, 0) != 0; }
 static void arena_init_cb(SIFT_DSM_INIT_ARGS) {
-	sift_rs_b3_cb_void(9, ptr, NULL, NULL, sift_limit(arena_slots, 256), 0);
+	sift_rs_b3_cb_void(9, ptr, NULL, NULL, sift_limit(arena_slots, ARENA_SLOTS), 0);
 	SpinLockInit(&((B3ArenaHead *) ptr)->mutex);
 	ConditionVariableInit(&((B3ArenaHead *) ptr)->rebuilt);
 }
@@ -259,7 +260,7 @@ static uint64 f1b3_reader_store_op(uint32 op, CpgCall *c) {
 			if (s->doc_estate)
 				FreeExecutorState(s->doc_estate);
 			ExecDropSingleTupleTableSlot(s->fslot), sift_f1_rel_close(&s->rels);
-			MemoryContextDelete(s->cx);
+			sift_cache_delete_context(s->cx);
 			return 0;
 		case 13: return (sift_f1_src_bridge_begin(s, c->p[1]), 0);
 		case 14: return (c->p[1]) ? (s->quals = sift_agg_vexpr_dup(s->cx, c->p[1]), 0) : 0;
@@ -317,7 +318,7 @@ static uint64 f1b3_reader_store_op(uint32 op, CpgCall *c) {
 		else {
 			if (s->src)
 				s->src->close(s->src);
-			MemoryContextDelete(s->cx);
+			sift_cache_delete_context(s->cx);
 		}
 		return 0;
 	}
@@ -623,7 +624,7 @@ static uint64 f1b3_scan_wbuf_op(uint32 op, CpgCall *c) {
 			B3RefFetchEnv *e = c->p[0];
 			table_index_fetch_end(e->fetch), ExecDropSingleTupleTableSlot(e->slot), FreeExecutorState(e->estate), table_close(e->heap, AccessShareLock);
 			MemoryContextSwitchTo(e->old);
-			MemoryContextDelete(e->tmp);
+			sift_cache_delete_context(e->tmp);
 			return 0;
 		}
 	case 125:
@@ -825,7 +826,6 @@ uint64 sift_f1b3_q(uint32 op, CpgCall *c) {
 		case 25: return (uint64) (uintptr_t) ((const BoolExpr *) c->p[0])->args;
 		case 26: return (uint64) (uintptr_t) sift_col_rel(c->p[0]);
 		case 28: return sift_collate_is_c((Oid) c->u[0]);
-		case 29: return (MemoryContextSetParent(c->p[0], c->p[1]), 0);
 		case 30: return (ConditionVariableCancelSleep(), 0);
 		default: return 0;
 		}

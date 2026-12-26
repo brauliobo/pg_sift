@@ -51,8 +51,6 @@ typedef struct SiftDvDeltaChunkHdr32
 
 StaticAssertDecl(sizeof(SiftDvDeltaChunkHdr32) == 20, "SiftDvDeltaChunkHdr32 must be 20 bytes");
 
-#define SIFT_DV_CHUNK_BYTES(nmarks)	(sizeof(SiftDvDeltaChunkHdr) + (((nmarks) * sizeof(uint16) + 3) & ~(uint32) 3))
-
 /* What the codec asks of the transaction log and the epoch, so that it runs without a server */
 typedef struct SiftDvOps
 {

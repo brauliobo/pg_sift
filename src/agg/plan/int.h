@@ -139,12 +139,6 @@ extern bool sift_agg_compile_text(AggPlan *p);
 extern bool sift_agg_plan_shape(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel);
 extern List *sift_agg_group_exprs_of(PlannerInfo *root);
 
-static inline List *
-sift_agg_having(const GroupPathExtraData *extra)
-{
-	return extra != NULL ? (List *) extra->havingQual : NIL;
-}
-
 extern void sift_agg_scan_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel, GroupPathExtraData *extra, List *group_exprs);
 extern void sift_agg_distinct_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel);
 extern void sift_agg_add_group_path(AggPlan *p, RelOptInfo *output_rel, List *group_exprs, List *having);

@@ -116,13 +116,6 @@ typedef struct SiftGpuWireJob
 
 /* Wire bytes of one granule's fixed metadata: header (80), chunk headers (ncols * 88), optional dead bitmap (1024) */
 
-/* Wire bytes of a job's program ops and constant pool */
-static inline uint64
-sift_gpu_wire_job_overhead(uint32 nops, uint32 npool)
-{
-	return (uint64) TYPEALIGN(8, (Size) nops * 32) + (uint64) TYPEALIGN(8, (Size) npool * 4);
-}
-
 typedef struct SiftGpuSlot
 {
 	pg_atomic_uint64 word;		/* generation << 32 | SiftGpuSlotState (agg/gpu/slot.h) */
@@ -161,12 +154,6 @@ typedef struct SiftGpuShm
 } SiftGpuShm;
 
 #define SIFT_GPU_SHM_BYTES	(TYPEALIGN(64, sizeof(SiftGpuShm)) + (Size) SIFT_GPU_SLOTS * SIFT_GPU_STAGE_BYTES)
-
-static inline char *
-sift_gpu_stage(SiftGpuShm *shm, int slot)
-{
-	return (char *) shm + TYPEALIGN(64, sizeof(SiftGpuShm)) + (Size) slot * SIFT_GPU_STAGE_BYTES;
-}
 
 /* The entry of the worker, as the postmaster finds it by name in the library */
 extern PGDLLEXPORT void sift_gpu_worker_main(Datum main_arg);

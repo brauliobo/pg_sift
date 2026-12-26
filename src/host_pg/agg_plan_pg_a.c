@@ -926,9 +926,40 @@ ap_str_op(SiftApArgs *a)
 	else if (sub == 3)
 		appendStringInfoChar((StringInfo) a->p[0], (char) a->i[0]);
 	else if (sub == 7)
-		ereport(ERROR, (errcode((int) a->i[0]), errmsg("%s", (const char *) a->p[0])));
+	{
+		int			code = (int) a->i[0];
+
+		ereport(ERROR, (errcode(code), errmsg("%s", (const char *) a->p[0])));
+	}
 	else
 		a->p[0] = sub == 1 ? (void *) makeStringInfo() : sub == 4 ? (void *) quote_identifier((const char *) a->p[0]) : (void *) ap_fmt_one((const char *) a->p[0], (const char *) a->p[1], (int) a->i[0], sub == 5);
+}
+
+static void
+ap_dispatch(uint32 op, SiftApArgs *a, SiftStatus *st, SiftErrBuf *err)
+{
+	if (op == 1)
+		ap_list_mut(a);
+	else if (op == 2)
+		ap_bms_mut(a);
+	else if (op == 3)
+		ap_mem_op(a);
+	else if (op == 4)
+		ap_ast_op(a);
+	else if (op == 5)
+		ap_walk_mut_op(a, st, err);
+	else if (op == 6)
+		ap_make_node_op(a);
+	else if (op == 7)
+		ap_str_op(a);
+	else if (op < 200)
+		sift_ap_b_op(op, a);
+	else if (op < 300)
+		sift_ap_c_op(op, a);
+	else if (op < 400)
+		sift_ap_d_op(op, a);
+	else
+		sift_ap_e_op(op, a);
 }
 
 SiftStatus
@@ -938,28 +969,7 @@ sift_ap_op(uint32 op, SiftApArgs *a, SiftErrBuf *err)
 
 	SIFT_HOST_TRY(err, st)
 	{
-		if (op == 1)
-			ap_list_mut(a);
-		else if (op == 2)
-			ap_bms_mut(a);
-		else if (op == 3)
-			ap_mem_op(a);
-		else if (op == 4)
-			ap_ast_op(a);
-		else if (op == 5)
-			ap_walk_mut_op(a, &st, err);
-		else if (op == 6)
-			ap_make_node_op(a);
-		else if (op == 7)
-			ap_str_op(a);
-		else if (op < 200)
-			sift_ap_b_op(op, a);
-		else if (op < 300)
-			sift_ap_c_op(op, a);
-		else if (op < 400)
-			sift_ap_d_op(op, a);
-		else
-			sift_ap_e_op(op, a);
+		ap_dispatch(op, a, &st, err);
 	}
 	SIFT_HOST_CATCH();
 	return st;

@@ -10,9 +10,6 @@ agg/engine.h	loop	sift_agg_agg_xvec sift_agg_key_bin sift_agg_spec_distinct sift
 agg/engine.h	loop*2	sift_agg_spec_reads_score
 agg/ext.h	loop	sift_agg_elem_ord_slot sift_agg_stream_joined
 agg/fsum.h	loop	fsum_combine fsum_shift
-agg/gpu/scan.h	loop	sift_gpu_query_slot
-agg/group/cmp.h	loop	cmp_key_hash sstr_find
-agg/group/cmp.h	loop*2	cmp_find
 agg/group/nan.h	loop	acc_nan_rows
 agg/ht/ht.h	loop	sift_ht_match16_fast sift_radix_parts
 agg/ht/ht.h	loop*3	sift_ht_next_occupied

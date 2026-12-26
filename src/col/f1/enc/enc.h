@@ -129,12 +129,6 @@ typedef struct SiftColBatch
 	uint32		ndead;
 } SiftColBatch;
 
-static inline bool
-sift_cbatch_dead(const SiftColBatch *b, uint32 r)
-{
-	return b->ndead > 0 && r < b->deadrows && ((b->dead[r >> 6] >> (r & 63)) & 1) != 0;
-}
-
 /* Legacy write-buffer values carry UNSURE in memory; a writer must not certify them as complete kinds. */
 extern bool sift_cbatch_kinds_exact(const SiftColBatch *b);
 extern SiftColBatch *sift_cbatch_create(MemoryContext mcxt, const SiftColSchema *schema);

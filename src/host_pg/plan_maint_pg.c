@@ -162,9 +162,6 @@ Node *sift_pg_append_part_prune(const PlannedStmt *stmt, const Plan *plan) {
 #endif
 	return NULL;
 }
-ScanKeyData sift_agg_json_length_key(const List *q) {
-	return (ScanKeyData) {.sk_attno = intVal(lsecond(q)), .sk_strategy = COL_STRAT_JSONB_LENGTH, .sk_argument = Int64GetDatum(COL_JSON_LENGTH_ARG(intVal(lthird(q)), intVal(lfourth(q)), intVal(list_nth(q, 4))))};
-}
 static Node *plan_length_vars_cb(Node *n, void *ctx) {
 	return (Node *) sift_rs_plan_length_vars_node(n, ctx);
 }

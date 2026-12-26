@@ -75,12 +75,6 @@ typedef struct SiftParPlan
 	uint32		cdview_bytes;
 } SiftParPlan;
 
-static inline const SiftParPartHdr *
-sift_par_ref(const void *refs, Size ref_bytes, uint32 i)
-{
-	return (const SiftParPartHdr *) ((const char *) refs + (Size) i * ref_bytes);
-}
-
 /*
  * The zone of one column in a unit of a parallel plan (SiftStoreParOps.zones): a unit is a granule of a ref, the refs in order. exact: every value of the unit lies in [min, max], but those of
  * its loose rows, which lie in [lmin, lmax] (values written over the unit since its zone was made); a unit no zone describes (the rows of a write buffer) may hold any value. vals: rows of

@@ -6,9 +6,7 @@
 #   - Rows are sorted by RULE, then PATH (LC_ALL=C). Refresh: scripts/check/complexity.sh --list > scripts/check/complexity.allow
 hash-seq-hot	src/col/f2/gbuf/int.h	1	a bounded table walked once per call
 hash-seq-hot	src/host_pg/core_f1_leaf_pg.c	1	a bounded table walked once per call
-hash-seq-hot	src/host_pg/plan_bridge_pg_cte.c	1	a bounded table walked once per call
 manifest-unbounded	src/host_pg/f2_root_pg_ext.c	1	maintenance or inspection of a whole relation
 manifest-unbounded	src/host_pg/f2_scope_pg_a.c	1	maintenance or inspection of a whole relation
 repalloc-additive	sqlite/auxfn_facets.c	1	a bounded array or a sentinel slot; Spec 66 ON-RES tracks the growth sites
 spinlock-loop	src/host_pg/col_misc_gran_pg.c	1	a fixed number of slots of a shared table
-spinlock-loop	src/host_pg/f1_pg_store_ops.c	1	a fixed number of slots of a shared table

@@ -3,4 +3,3 @@ src/host_pg/col_misc_gran_pg.c:fold_op_body
 src/host_pg/col_misc_pg_a.c:cm_a_ops_2
 src/host_pg/f2_root_pg.c:f2r_exec
 src/host_pg/f2_root_pg_ext.c:f2e_dml_maint_exec
-src/host_pg/plan_bridge_pg.c:op_mem_list_bms

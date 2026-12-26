@@ -201,13 +201,6 @@ sift_col_def_shape_start(const SiftColDef *defs, int i)
 	return defs[i].lane == 1 && sift_col_def_shape(&defs[i - 1]) != 0;
 }
 
-/* a leaf whose value the column engine tests on its stored lanes or image (numeric, money, interval: col/f1/widescan.c; an image: its equality and IN, for the types the query side names) */
-static inline bool
-sift_col_def_lane_tested(const SiftColDef *d)
-{
-	return d->lane == 0 && (d->lanes > 0 || d->type == SIFT_COLT_MONEY || (sift_col_def_is_image(d) && d->type != SIFT_COLT_TIMETZ));
-}
-
 /*
  * The head of an array that keeps its lengths: the image, then the INT lanes cardinality(x) (lane 1) and
  * array_length(x, 1) (lane 2), each NULL where PostgreSQL's function is. A range or inet has the lanes of sift_col_def_shape, flagged SIFT_COLD_SHAPE.
@@ -227,12 +220,6 @@ static inline bool
 sift_col_def_array_image(const SiftColDef *d)
 {
 	return d->type == SIFT_COLT_VARLENA && d->lane == 0 && !(d->flags & (SIFT_COLD_SHAPE | SIFT_COLD_NOIMAGE | SIFT_COLD_LOSSY));
-}
-
-static inline bool
-sift_col_def_arrlen_lane(const SiftColDef *d)
-{
-	return d->type == SIFT_COLT_VARLENA && d->lane > 0 && !(d->flags & SIFT_COLD_SHAPE);
 }
 
 /* how many of a head's leaves hold its value: the lanes of an array's lengths are read apart */

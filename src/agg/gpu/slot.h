@@ -11,24 +11,6 @@
 
 #include "agg/gpu/shm.h"
 
-static inline SiftGpuSlotState
-sift_gpu_slot_state(uint64 word)
-{
-	return (SiftGpuSlotState) (word & UINT32_MAX);
-}
-
-static inline uint64
-sift_gpu_slot_read(const SiftGpuSlot *s)
-{
-	return pg_atomic_read_u64((pg_atomic_uint64 *) &s->word);
-}
-
-static inline bool
-sift_gpu_slot_cancelled(const SiftGpuSlot *s, uint32 gen)
-{
-	return pg_atomic_read_u32((pg_atomic_uint32 *) &s->cancelled) == gen;
-}
-
 extern bool sift_gpu_worker_alive(const SiftGpuShm *shm);
 extern bool sift_gpu_worker_fresh(SiftGpuShm *shm);
 
@@ -36,12 +18,6 @@ extern bool sift_gpu_worker_fresh(SiftGpuShm *shm);
 extern bool sift_gpu_slot_move(SiftGpuSlot *s, uint32 gen, SiftGpuSlotState from, SiftGpuSlotState to);
 /* The owner's own moves (CLAIMED to SUBMITTED, DONE to FREE): nobody else moves the slot of a live owner there */
 extern void sift_gpu_slot_set(SiftGpuSlot *s, uint32 gen, SiftGpuSlotState st);
-
-static inline bool
-sift_gpu_result_has_data(uint32 status)
-{
-	return status == SIFT_VK_OK || status == SIFT_VK_PARTIAL;
-}
 
 /* ---- the worker ---- */
 /* The job of (gen, from) is over, its answer in the slot: the owner is woken, and the slot freed when the owner left */

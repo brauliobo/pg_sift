@@ -325,14 +325,12 @@ typedef UpperUniquePath SiftSortedUniquePath;
 #if PG_VERSION_NUM >= 190000
 #define SIFT_PLANNER_PARAMS		Query *parse, const char *query_string, int cursorOptions, ParamListInfo boundParams, ExplainState *es
 #define SIFT_PLANNER_ARGS(q)	(q), query_string, cursorOptions, boundParams, es
-#define SIFT_PLANNER_ES			((void *) es)
 #define SIFT_PLANNER_SAVED		const char *query_string; int cursorOptions; ParamListInfo boundParams; ExplainState *es
 #define SIFT_PLANNER_SAVE		.query_string = query_string, .cursorOptions = cursorOptions, .boundParams = boundParams, .es = es
 #define SIFT_PLANNER_REPLAY(s, q)	(q), (s)->query_string, (s)->cursorOptions, (s)->boundParams, (s)->es
 #else
 #define SIFT_PLANNER_PARAMS		Query *parse, const char *query_string, int cursorOptions, ParamListInfo boundParams
 #define SIFT_PLANNER_ARGS(q)	(q), query_string, cursorOptions, boundParams
-#define SIFT_PLANNER_ES			((void *) NULL)
 #define SIFT_PLANNER_SAVED		const char *query_string; int cursorOptions; ParamListInfo boundParams
 #define SIFT_PLANNER_SAVE		.query_string = query_string, .cursorOptions = cursorOptions, .boundParams = boundParams
 #define SIFT_PLANNER_REPLAY(s, q)	(q), (s)->query_string, (s)->cursorOptions, (s)->boundParams
@@ -679,17 +677,9 @@ sift_collation_deterministic(Oid collid)
 #if PG_VERSION_NUM >= 180000
 #define ROWCMP_KIND(rc)	((rc)->cmptype)
 #define ROWCMP_EQ	COMPARE_EQ
-#define ROWCMP_LT	COMPARE_LT
-#define ROWCMP_LE	COMPARE_LE
-#define ROWCMP_GT	COMPARE_GT
-#define ROWCMP_GE	COMPARE_GE
 #else
 #define ROWCMP_KIND(rc)	((rc)->rctype)
 #define ROWCMP_EQ	ROWCOMPARE_EQ
-#define ROWCMP_LT	ROWCOMPARE_LT
-#define ROWCMP_LE	ROWCOMPARE_LE
-#define ROWCMP_GT	ROWCOMPARE_GT
-#define ROWCMP_GE	ROWCOMPARE_GE
 #endif
 
 /* make_partition_pruneinfo adds its info to root->partPruneInfos and gives its index from 18 on (-1: none), and gives the info itself before (NULL: none) */

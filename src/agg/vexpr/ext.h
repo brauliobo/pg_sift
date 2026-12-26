@@ -42,19 +42,6 @@ extern const SiftStrView *vx_ext_str_const(MemoryContext keep, Datum val);
 extern SiftVexprNode *vx_ext_op_node(SiftVexprAstCtx *ac, const OpExpr *op, const char *name);
 extern SiftVexprNode *vx_ext_func_node(SiftVexprAstCtx *ac, const FuncExpr *f, const char *name);
 
-/*
- * The source of an operation that writes elements of to_size into dst, which may be the buffer of its source of elements of from_size (a register computed in place):
- * a wider element would overwrite the rows after it before they are read, so the n source elements are read from a copy in scratch (one register's bytes)
- */
-static inline const void *
-vx_source_of(void *scratch, const void *src, const void *dst, uint16 n, size_t from_size, size_t to_size)
-{
-	if (src != dst || to_size <= from_size)
-		return src;
-	memcpy(scratch, src, (size_t) n * from_size);
-	return scratch;
-}
-
 /* Runtime helpers (ext_exec.c) */
 extern Datum vx_ext_numeric_from_i128(SiftI128 v, int scale);
 extern void vx_ext_num_arith(MemoryContext bcx, SiftVec *d, uint64 *buf, const SiftVec *a, const SiftVec *b, SiftVecOpCode code, const uint64 *chk, uint16 n, Fail *f);

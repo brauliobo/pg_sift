@@ -63,6 +63,5 @@ extern bool sift_agg_qual_plan_optional(const struct SiftAggSpec *spec, Relation
 
 /* jsonb_array_length of a declared list compared with an int4 constant, as an element of jsonqual (agg/qual/jsonb_len.c); NIL: the clause is no such comparison */
 extern List *sift_agg_json_length_qual(const struct SiftAggRel *rel, const Expr *clause);
-extern ScanKeyData sift_agg_json_length_key(const List *q);
 
 #endif							/* SIFT_AGG_QUAL_QUAL_H */

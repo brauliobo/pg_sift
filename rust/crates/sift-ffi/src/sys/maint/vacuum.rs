@@ -730,6 +730,16 @@ pub unsafe extern "C" fn online_shrink(
     out
 }
 
+fn online_report(index: *mut c_void, elevel: c_int, u: [u64; 3]) -> Result<u64, SiftError> {
+    let mut a = SiftPmLeafArgs::default();
+    a.i[0] = 4;
+    a.i[1] = i64::from(elevel);
+    a.p[2] = index;
+    a.u[..3].copy_from_slice(&u);
+    leaf_op(2, &mut a)?;
+    Ok(a.u[1])
+}
+
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_maint_online_fallback_body(
     ops: *const c_void,
@@ -738,22 +748,8 @@ pub unsafe extern "C" fn sift_rs_maint_online_fallback_body(
 ) {
     pg_call(|| {
         let moved = online_shrink_impl(ops, index, elevel)?;
-        let mut ba = SiftPmLeafArgs::default();
-        ba.i[0] = 4;
-        ba.i[1] = i64::from(elevel);
-        ba.i[2] = 0;
-        ba.p[2] = index;
-        ba.u[0] = 9;
-        leaf_op(2, &mut ba)?;
-        let freed = ba.u[1];
-        let mut ra = SiftPmLeafArgs::default();
-        ra.i[0] = 4;
-        ra.i[1] = i64::from(elevel);
-        ra.p[2] = index;
-        ra.u[0] = 10;
-        ra.u[1] = moved;
-        ra.u[2] = freed;
-        leaf_op(2, &mut ra)
+        let freed = online_report(index, elevel, [9, 0, 0])?;
+        online_report(index, elevel, [10, moved, freed]).map(drop)
     });
 }
 

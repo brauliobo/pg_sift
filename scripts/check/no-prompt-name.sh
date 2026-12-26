@@ -71,7 +71,7 @@ content_hits() {
 		}
 		# In-flight consolidation wave files owned by concurrent workers (doc comments only)
 		if ($path =~ m{^(?:rust/crates/sift-ffi/src/agg_core_b_ffi/|src/host_pg/(?:agg_exec_|agg_plan_))} && $text =~ m{^\s*(?://!|\*|/\*)}) {
-			$cand =~ s/\bWave-(?:32|33)\b/ /g;
+			$cand =~ s/\bWave-(?:32|33|34)\b/ /g;
 		}
 		if ($path =~ m{^rust/crates/}) {
 			my $rbad = qr{\b(?:wave[_\s-]?\d+|w(?:1[3-9]|2[0-9])_[a-z0-9_]+)\b}ix;

@@ -17,8 +17,6 @@
 #define WBUF_POS_BMAP_BYTES(n, has_empty) ((has_empty) ? ((Size) (n) + 7) / 8 : 0)
 #define REC_RAW_SIZE(nterms, termbytes, nfields) \
 	(sizeof(SiftWbufDocData) + FDL_BYTES(nfields) + (Size) (nterms) * 6 + (termbytes))
-#define RECSIZE(nterms, termbytes, nfields) \
-	TYPEALIGN(4, REC_RAW_SIZE(nterms, termbytes, nfields))
 #define RECSIZE_POS(nterms, termbytes, nfields, posbytes, has_empty) \
 	TYPEALIGN(4, REC_RAW_SIZE(nterms, termbytes, nfields) + sizeof(uint16) + \
 			  WBUF_POS_BMAP_BYTES(nterms, has_empty) + (posbytes))

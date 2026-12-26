@@ -6,3 +6,4 @@ rollup_workers	retired Format 1 per-database rollup worker table bound (backgrou
 route_memo_entries	backend-local cross-cycle scope route memo table cap; reaching the cap resets the table and recomputes on the next lookup
 shared_tables	DSM directory slot bound tested in rust/crates/sift-shm/tests/dsmreg_and_vis.rs (DSM_DIR_ENTRIES); C white-box test retired after Rust port
 vk_host_max_bytes	GPU aggregate host staging memory ceiling (64 MiB) enforced in agg/gpu/{local,scan,worker}.c and rust/crates/sift-ffi/src/r3_agv_ffi/vk/mem.rs; GPU-only path whose C white-box test was retired after Rust port
+compact_adopt_max	INT_MAX/2 deletes of one compaction; the unit test that lowered it went with the retired C adoption code

@@ -717,7 +717,8 @@ ap_e_s1_exec(SiftApArgs *a)
 			dsa_pointer dp;
 
 			if ((Size) a->u[3] > sh->shape.shared_bytes)
-				ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("hybrid directory exceeds the reserved parallel layout")));
+				ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("hybrid directory exceeds the reserved parallel layout"),
+						 errhint("Set max_parallel_workers_per_gather = 0 for this query.")));
 			dp = dsa ? dsa_allocate_extended(dsa, (Size) a->u[3], DSA_ALLOC_NO_OOM) : InvalidDsaPointer;
 			if (DsaPointerIsValid(dp))
 			{

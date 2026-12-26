@@ -1,6 +1,5 @@
 bm25/analyze/memo.h	allocate loop*2	memo_grow_tab
 bm25/analyze/memo.h	loop*2	memo_stem
 bm25/eval/int.h	allocate	cursor_buf
-bm25/posting/int.h	loop	get_v32
 bm25/runs_int.h	loop	io_put io_put_attrs
 bm25/segment/segment.h	allocate	sift_seg_cache_get

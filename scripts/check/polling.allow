@@ -1,9 +1,9 @@
 # FILE	text of the line	why the wait is a timer (a new row needs a reason that an event cannot do the work)
-src/host_pg/agg_exec_leaf_ops.c	WaitLatch(MyLatch, WL_LATCH_SET | WL_TIMEOUT | WL_EXIT_ON_PM_DEATH, (int) a->i[0], PG_WAIT_EXTENSION)	sift_nap host hook for agg exec wait/backoff
-src/host_pg/agg_exec_pg_tgv_gpu.c	WaitLatch(MyLatch, WL_LATCH_SET | WL_TIMEOUT | WL_EXIT_ON_PM_DEATH, (long) io->i[1], PG_WAIT_EXTENSION)	GPU worker idle and job wait: a backend that posts a job sets its latch, the slice lets the waiter see a worker that died or stopped beating, which sets no latch
-src/host_pg/f1_pg_maint_fold.c	pg_usleep(sift_test_col_refresh	test hook, SIFT_TESTING only
-src/host_pg/f1_pg_scan.c	pg_usleep(pg_prng_uint64_range	test jitter, SIFT_TESTING only
-src/host_pg/f1_pg_track_drop.c	sift_worker_nap(nap_ms)	bounded exponential backoff while retrying a 20ms AccessExclusiveLock probe on a busy table after DROP INDEX CONCURRENTLY; nothing announces when writers release RowExclusiveLock, and a new drop sets the latch
+src/host_pg/agg_exec_pg_b.c	WaitLatch(MyLatch, WL_LATCH_SET | WL_TIMEOUT | WL_EXIT_ON_PM_DEATH, (int) a->i[0], PG_WAIT_EXTENSION)	sift_nap host hook for agg exec wait/backoff
+src/host_pg/agg_exec_pg_d.c	WaitLatch(MyLatch, WL_LATCH_SET | WL_TIMEOUT | WL_EXIT_ON_PM_DEATH, (long) io->i[1], PG_WAIT_EXTENSION)	GPU worker idle and job wait: a backend that posts a job sets its latch, the slice lets the waiter see a worker that died or stopped beating, which sets no latch
+src/host_pg/f1_leaf_b2.c	pg_usleep(sift_test_col_refresh	test hook, SIFT_TESTING only
+src/host_pg/f1_leaf_b3.c	pg_usleep(pg_prng_uint64_range	test jitter, SIFT_TESTING only
+src/host_pg/f1_leaf_b2.c	sift_worker_nap((int) c->i[1])	bounded exponential backoff while retrying a 20ms AccessExclusiveLock probe on a busy table after DROP INDEX CONCURRENTLY; nothing announces when writers release RowExclusiveLock, and a new drop sets the latch
 src/host_pg/f2_build_l0_pg.c	pg_usleep(1000);	test wait after releasing SIFT_F2_GATE_L0_SHARD until leader sets test_gathering, SIFT_TESTING only
 src/host_pg/col_misc_pg_a.c	pg_usleep(c->i[0])	bounded retries for parent lock that a deadlock would otherwise cancel
 src/host_pg/core_f2_pg_leaf.c	WL_LATCH_SET | WL_TIMEOUT | WL_EXIT_ON_PM_DEATH	the pause between the bounded tries of the conditional lock of the tail cut: nothing announces that a reader let go of the relation, and the cut never queues for the lock, so it tries a few times and gives up

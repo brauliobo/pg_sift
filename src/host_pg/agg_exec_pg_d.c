@@ -333,6 +333,11 @@ static void tgv_gpu_serve_try_fn(TgvIo *io) {
 	} SIFT_PG_END_TRY_QUIET();
 	MemoryContextSwitchTo(old);
 }
+static char *
+sift_gpu_stage(SiftGpuShm *shm, int slot)
+{
+	return (char *) shm + TYPEALIGN(64, sizeof(SiftGpuShm)) + (Size) slot * SIFT_GPU_STAGE_BYTES;
+}
 SiftStatus sift_tgv_gpu_op(uint32 op, TgvIo *io, SiftErrBuf *err) {
 	SiftStatus	st = SIFT_STATUS_OK;
 	if (op == 14)

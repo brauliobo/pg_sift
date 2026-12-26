@@ -11,7 +11,6 @@
 #define SIFT_AGG_GPU_DICT_AGG_H
 
 #include "agg/gpu/scan.h"
-#include "col/gpu.h"
 
 #define SIFT_GPU_DICT_CMPS	4
 
@@ -50,13 +49,6 @@ typedef struct SiftGpuUnits
 
 /* The units of the scan of the parts of plan p that the dictionaries cut it in: always at least one when the query reads a text column, NULL when it reads none; why (when not NULL) is the reason the compile of a unit failed */
 extern SiftGpuUnits *sift_gpu_units(const SiftGpuQuery *q, const SiftGpuPlan *p, MemoryContext cx, const char **why);
-/* The text a code of the column slot is in unit u: false when it is NULL's (the code past the strings of the dictionary) */
-/* Whether column slot `slot` is one the device reads as codes */
-static inline bool
-sift_gpu_slot_is_text(const SiftGpuQuery *q, int slot)
-{
-	return slot >= 0 && sift_gpu_dict_leaf_ok(q->sch.leaf_kinds[q->leaf[slot]], q->sch.leaf_hints[q->leaf[slot]]);
-}
 /* The jobs the scan runs as: a piece of it with no row that can pass is none (a scan with no pieces is one job) */
 extern bool sift_gpu_units_rank(const SiftGpuUnits *us, SiftVkTopk *topk);
 extern int	sift_gpu_units_to_run(const SiftGpuUnits *us);

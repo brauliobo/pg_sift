@@ -130,57 +130,79 @@ ap_c_path_op(SiftApArgs *a)
 {
 	uint64		sub = a->u[0];
 
-	if (sub == 0)
-		add_path((RelOptInfo *) a->p[0], (Path *) a->p[1]);
-	else if (sub == 1)
-		add_partial_path((RelOptInfo *) a->p[0], (Path *) a->p[1]);
-	else if (sub == 2)
-		set_cheapest((RelOptInfo *) a->p[0]);
-	else if (sub == 12)
-		add_column_to_pathtarget((PathTarget *) a->p[0], (Expr *) a->p[1], (Index) a->u[1]);
-	else if (sub == 13)
-		set_pathtarget_cost_width((PlannerInfo *) a->p[0], (PathTarget *) a->p[1]);
-	else if (sub == 15)
-		sift_path_adjust_disabled((Path *) a->p[0], (const Path *) a->p[1], (const Path *) a->p[2]);
-	else if (sub == 8 || sub == 9)
+	switch (sub)
 	{
-		AggClauseCosts cc = {0};
+		case 0:
+			add_path((RelOptInfo *) a->p[0], (Path *) a->p[1]);
+			break;
+		case 1:
+			add_partial_path((RelOptInfo *) a->p[0], (Path *) a->p[1]);
+			break;
+		case 2:
+			set_cheapest((RelOptInfo *) a->p[0]);
+			break;
+		case 12:
+			add_column_to_pathtarget((PathTarget *) a->p[0], (Expr *) a->p[1], (Index) a->u[1]);
+			break;
+		case 13:
+			set_pathtarget_cost_width((PlannerInfo *) a->p[0], (PathTarget *) a->p[1]);
+			break;
+		case 15:
+			sift_path_adjust_disabled((Path *) a->p[0], (const Path *) a->p[1], (const Path *) a->p[2]);
+			break;
+		case 8:
+		case 9:
+			{
+				AggClauseCosts cc = {0};
 
-		get_agg_clause_costs((PlannerInfo *) a->p[0], AGGSPLIT_SIMPLE, &cc);
-		a->p[0] = sub == 8
-			? (void *) create_agg_path((PlannerInfo *) a->p[0], (RelOptInfo *) a->p[1], (Path *) a->p[2], (PathTarget *) a->p[3], (AggStrategy) a->u[1], AGGSPLIT_SIMPLE, (List *) a->p[4], (List *) a->p[5], &cc, a->d[0])
-			: (void *) create_groupingsets_path((PlannerInfo *) a->p[0], (RelOptInfo *) a->p[1], (Path *) a->p[2], (List *) a->p[3], (AggStrategy) a->u[1], (List *) a->p[4], &cc);
-	}
-	else if (sub == 14)
-	{
-		Path		tmp = {0};
+				get_agg_clause_costs((PlannerInfo *) a->p[0], AGGSPLIT_SIMPLE, &cc);
+				a->p[0] = sub == 8
+					? (void *) create_agg_path((PlannerInfo *) a->p[0], (RelOptInfo *) a->p[1], (Path *) a->p[2], (PathTarget *) a->p[3], (AggStrategy) a->u[1], AGGSPLIT_SIMPLE, (List *) a->p[4], (List *) a->p[5], &cc, a->d[0])
+					: (void *) create_groupingsets_path((PlannerInfo *) a->p[0], (RelOptInfo *) a->p[1], (Path *) a->p[2], (List *) a->p[3], (AggStrategy) a->u[1], (List *) a->p[4], &cc);
+				break;
+			}
+		case 14:
+			{
+				Path		tmp = {0};
 
-		sift_cost_internal_sort(&tmp, (PlannerInfo *) a->p[0], a->d[0], a->d[1], (int) a->i[0], a->d[2], (int) a->i[1], a->d[3]);
-		*a = (SiftApArgs) {.d = {tmp.startup_cost, tmp.total_cost}};
-	}
-	else if (sub == 21)
-	{
-		JoinCostWorkspace ws;
+				sift_cost_internal_sort(&tmp, (PlannerInfo *) a->p[0], a->d[0], a->d[1], (int) a->i[0], a->d[2], (int) a->i[1], a->d[3]);
+				*a = (SiftApArgs) {.d = {tmp.startup_cost, tmp.total_cost}};
+				break;
+			}
+		case 21:
+			{
+				JoinCostWorkspace ws;
 
-		initial_cost_hashjoin((PlannerInfo *) a->p[0], &ws, (JoinType) a->u[1], (List *) a->p[5], (Path *) a->p[2], (Path *) a->p[3], (JoinPathExtraData *) a->p[4], (int) a->i[0]);
-		a->p[0] = create_hashjoin_path((PlannerInfo *) a->p[0], (RelOptInfo *) a->p[1], (JoinType) a->u[1], &ws, (JoinPathExtraData *) a->p[4], (Path *) a->p[2], (Path *) a->p[3], a->u[2] != 0, (List *) a->p[6], (Relids) a->p[7], (List *) a->p[5]);
-	}
-	else if (sub == 26)
-	{
+				initial_cost_hashjoin((PlannerInfo *) a->p[0], &ws, (JoinType) a->u[1], (List *) a->p[5], (Path *) a->p[2], (Path *) a->p[3], (JoinPathExtraData *) a->p[4], (int) a->i[0]);
+				a->p[0] = create_hashjoin_path((PlannerInfo *) a->p[0], (RelOptInfo *) a->p[1], (JoinType) a->u[1], &ws, (JoinPathExtraData *) a->p[4], (Path *) a->p[2], (Path *) a->p[3], a->u[2] != 0, (List *) a->p[6], (Relids) a->p[7], (List *) a->p[5]);
+				break;
+			}
+		case 26:
+			{
 #if PG_VERSION_NUM < 190000
-		a->p[0] = create_unique_path((PlannerInfo *) a->p[0], (RelOptInfo *) a->p[1], (Path *) a->p[2], (SpecialJoinInfo *) a->p[3]);
+				a->p[0] = create_unique_path((PlannerInfo *) a->p[0], (RelOptInfo *) a->p[1], (Path *) a->p[2], (SpecialJoinInfo *) a->p[3]);
 #else
-		a->p[0] = a->p[2];
+				a->p[0] = a->p[2];
 #endif
+				break;
+			}
+		case 3:
+		case 34:
+			a->i[0] = sub == 3 ? compare_path_costs((Path *) a->p[0], (Path *) a->p[1], TOTAL_COST) : a->u[1] == 0 ? compare_path_costs((Path *) a->p[0], (Path *) a->p[1], STARTUP_COST) : compare_fractional_path_costs((Path *) a->p[0], (Path *) a->p[1], a->d[0]);
+			break;
+		case 16:
+			a->d[0] = sift_sort_disabled_cost();
+			break;
+		case 17:
+		case 18:
+		case 31:
+		case 32:
+			a->u[0] = sub == 17 ? (uint64) sift_pathkey_sortop((const PathKey *) a->p[0], (Oid) a->u[1]) : sub == 18 ? (uint64) sift_index_nulls_not_distinct((const IndexOptInfo *) a->p[0]) : sub == 31 ? (uint64) have_relevant_joinclause((PlannerInfo *) a->p[0], (RelOptInfo *) a->p[1], (RelOptInfo *) a->p[2]) : (uint64) match_index_to_operand((Node *) a->p[1], (int) a->i[0], (IndexOptInfo *) a->p[0]);
+			break;
+		default:
+			a->p[0] = sub == 4 ? (void *) create_sort_path((PlannerInfo *) a->p[0], (RelOptInfo *) a->p[1], (Path *) a->p[2], (List *) a->p[3], a->d[0]) : sub == 5 ? (void *) create_incremental_sort_path((PlannerInfo *) a->p[0], (RelOptInfo *) a->p[1], (Path *) a->p[2], (List *) a->p[3], (int) a->i[0], a->d[0]) : sub == 6 ? (void *) create_projection_path((PlannerInfo *) a->p[0], (RelOptInfo *) a->p[1], (Path *) a->p[2], (PathTarget *) a->p[3]) : sub == 7 ? (void *) create_subqueryscan_path((PlannerInfo *) a->p[0], (RelOptInfo *) a->p[1], (Path *) a->p[2], a->u[1] != 0, (List *) a->p[3], (Relids) a->p[4]) : sub == 10 ? (void *) create_empty_pathtarget() : sub == 11 ? (void *) copy_pathtarget((PathTarget *) a->p[0]) : sub == 19 ? (void *) sift_phv_outer_nulling((PlannerInfo *) a->p[0], (const PlaceHolderVar *) a->p[1]) : sub == 20 ? (void *) sift_agg_copy_custom_path((CustomPath *) a->p[0]) : sub == 22 ? (void *) create_plan((PlannerInfo *) a->p[0], (Path *) a->p[1]) : sub == 23 ? (void *) make_pathtarget_from_tlist((List *) a->p[0]) : sub == 24 ? (void *) sift_agg_make_path((RelOptInfo *) a->p[0], a->p[4] != NULL ? (const CustomPathMethods *) a->p[4] : &sift_agg_scope_path_methods, a->d[0], a->d[1], a->d[2], (List *) a->p[1], (List *) a->p[2], (List *) a->p[3]) : sub == 25 ? (void *) sift_agg_postgres_path((PlannerInfo *) a->p[0], (RelOptInfo *) a->p[1], (RelOptInfo *) a->p[2], (PathTarget *) a->p[3], (List *) a->p[4], a->d[0]) : sub == 27 ? memcpy(palloc(IsA(a->p[0], CustomPath) ? sizeof(CustomPath) : sizeof(GatherPath)), a->p[0], IsA(a->p[0], CustomPath) ? sizeof(CustomPath) : sizeof(GatherPath)) : sub == 28 ? (a->u[1] == 0 ? (void *) makeBoolean(a->u[2] != 0) : (void *) makeFloat(psprintf("%.0f", a->d[0]))) : sub == 29 ? (void *) get_sortgroupclause_tle((SortGroupClause *) a->p[0], (List *) a->p[1]) : sub == 30 ? (void *) make_simple_restrictinfo((PlannerInfo *) a->p[0], (Expr *) a->p[1]) : (void *) get_cheapest_parallel_safe_total_inner((List *) a->p[0]);
+			break;
 	}
-	else if (sub == 3 || sub == 34)
-		a->i[0] = sub == 3 ? compare_path_costs((Path *) a->p[0], (Path *) a->p[1], TOTAL_COST) : a->u[1] == 0 ? compare_path_costs((Path *) a->p[0], (Path *) a->p[1], STARTUP_COST) : compare_fractional_path_costs((Path *) a->p[0], (Path *) a->p[1], a->d[0]);
-	else if (sub == 16)
-		a->d[0] = sift_sort_disabled_cost();
-	else if (sub == 17 || sub == 18 || sub == 31 || sub == 32)
-		a->u[0] = sub == 17 ? (uint64) sift_pathkey_sortop((const PathKey *) a->p[0], (Oid) a->u[1]) : sub == 18 ? (uint64) sift_index_nulls_not_distinct((const IndexOptInfo *) a->p[0]) : sub == 31 ? (uint64) have_relevant_joinclause((PlannerInfo *) a->p[0], (RelOptInfo *) a->p[1], (RelOptInfo *) a->p[2]) : (uint64) match_index_to_operand((Node *) a->p[1], (int) a->i[0], (IndexOptInfo *) a->p[0]);
-	else
-		a->p[0] = sub == 4 ? (void *) create_sort_path((PlannerInfo *) a->p[0], (RelOptInfo *) a->p[1], (Path *) a->p[2], (List *) a->p[3], a->d[0]) : sub == 5 ? (void *) create_incremental_sort_path((PlannerInfo *) a->p[0], (RelOptInfo *) a->p[1], (Path *) a->p[2], (List *) a->p[3], (int) a->i[0], a->d[0]) : sub == 6 ? (void *) create_projection_path((PlannerInfo *) a->p[0], (RelOptInfo *) a->p[1], (Path *) a->p[2], (PathTarget *) a->p[3]) : sub == 7 ? (void *) create_subqueryscan_path((PlannerInfo *) a->p[0], (RelOptInfo *) a->p[1], (Path *) a->p[2], a->u[1] != 0, (List *) a->p[3], (Relids) a->p[4]) : sub == 10 ? (void *) create_empty_pathtarget() : sub == 11 ? (void *) copy_pathtarget((PathTarget *) a->p[0]) : sub == 19 ? (void *) sift_phv_outer_nulling((PlannerInfo *) a->p[0], (const PlaceHolderVar *) a->p[1]) : sub == 20 ? (void *) sift_agg_copy_custom_path((CustomPath *) a->p[0]) : sub == 22 ? (void *) create_plan((PlannerInfo *) a->p[0], (Path *) a->p[1]) : sub == 23 ? (void *) make_pathtarget_from_tlist((List *) a->p[0]) : sub == 24 ? (void *) sift_agg_make_path((RelOptInfo *) a->p[0], a->p[4] != NULL ? (const CustomPathMethods *) a->p[4] : &sift_agg_scope_path_methods, a->d[0], a->d[1], a->d[2], (List *) a->p[1], (List *) a->p[2], (List *) a->p[3]) : sub == 25 ? (void *) sift_agg_postgres_path((PlannerInfo *) a->p[0], (RelOptInfo *) a->p[1], (RelOptInfo *) a->p[2], (PathTarget *) a->p[3], (List *) a->p[4], a->d[0]) : sub == 27 ? memcpy(palloc(IsA(a->p[0], CustomPath) ? sizeof(CustomPath) : sizeof(GatherPath)), a->p[0], IsA(a->p[0], CustomPath) ? sizeof(CustomPath) : sizeof(GatherPath)) : sub == 28 ? (a->u[1] == 0 ? (void *) makeBoolean(a->u[2] != 0) : (void *) makeFloat(psprintf("%.0f", a->d[0]))) : sub == 29 ? (void *) get_sortgroupclause_tle((SortGroupClause *) a->p[0], (List *) a->p[1]) : sub == 30 ? (void *) make_simple_restrictinfo((PlannerInfo *) a->p[0], (Expr *) a->p[1]) : (void *) get_cheapest_parallel_safe_total_inner((List *) a->p[0]);
 }
 
 static void

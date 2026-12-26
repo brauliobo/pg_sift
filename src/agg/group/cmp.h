@@ -75,18 +75,6 @@ typedef struct SiftCompact
 	uint64		null_group[CMP_MAX_WORDS];	/* kw 1: the group of the rows whose key is NULL */
 } SiftCompact;
 
-static inline uint64
-cmp_count(const SiftCompact *c, const uint64 *s)
-{
-	return s[c->cw] >> c->cshift;
-}
-
-static inline void
-cmp_count_up(const SiftCompact *c, uint64 *s)
-{
-	s[c->cw] += c->cinc;
-}
-
 /* The rows of a count, and the sums, into the group of a slot: what a partial aggregate of the same group adds */
 
 /* ---- memory ---- */
@@ -96,12 +84,6 @@ cmp_count_up(const SiftCompact *c, uint64 *s)
 /* An arena keeps what it gave: it is rewound, not freed */
 
 /* ---- the layout, and the table ---- */
-
-static inline int
-cmp_slot_words(int need)
-{
-	return pg_nextpower2_32(Max(need, 2));
-}
 
 /*
  * The layout of the slots of the table of c->kw key words (strk: the text key's place, or -1) and c->nsum sums: c->sw and the words of the parts of a slot. cnt_hi: the
@@ -122,44 +104,6 @@ extern Size cmp_grow_peak(const SiftCompact *c, Size bytes, uint32 n);
 extern bool cmp_reserve(SiftCompact *c, uint64 n, uint64 budget);
 extern void cmp_free_all(SiftCompact *c);
 
-/* The hash of the key words of a group */
-static inline uint64
-cmp_key_hash(const SiftCompact *c, const uint64 *k)
-{
-	uint64		h;
-
-	if (c->kw == 1)
-		return sift_aggk_hash1(k[0]);
-	if (c->kw == 2 && c->strk < 0)
-		return sift_pack_hash(&(SiftInlineKey16) {.u64 = {k[0], c->cnt_hi ? (uint32) k[1] : k[1]}});
-	h = sift_aggk_hash1(k[c->kw - 1]);
-	for (int i = c->kw - 2; i >= 0; i--)
-		h = sift_aggk_hash1(k[i] ^ h);
-	return h;
-}
-
-/* The slot of the key, made (its key words and a count of 0, which the caller raises) when the key is new: the table has room for it */
-static inline uint64 *
-cmp_find(SiftCompact *c, uint64 h, const uint64 *key)
-{
-	for (uint64 i = h & c->mask;; i = (i + 1) & c->mask)
-	{
-		uint64	   *s = c->tab + i * c->sw;
-		int			w = 0;
-
-		if (cmp_count(c, s) == 0)
-		{
-			memcpy(s, key, c->kw * sizeof(uint64));
-			c->count++;
-			return s;
-		}
-		while (w < c->kw - 1 && s[w] == key[w])
-			w++;
-		if (w == c->kw - 1 && ((s[w] ^ key[w]) & c->last_mask) == 0)
-			return s;
-	}
-}
-
 /* ---- the numbers of the strings (a text key among other keys, or with sums) ---- */
 
 /* The number of the string whose hash is h (the same function of the bytes for every call on a table), which is new when it has none yet; CMP_NO_ID when the arena has no room (the numbers are as they were) */
@@ -171,79 +115,9 @@ extern bool cmp_intern_reserve(SiftCompact *c, uint32 n, Size bytes);
 
 /* ---- one text key (strm) ---- */
 
-/* a hash is never 0: the batch marks the rows with a NULL key by 0 */
-static inline uint32
-cmp_h32(uint64 h)
-{
-	return (uint32) h != 0 ? (uint32) h : 1;
-}
-
-/* The hash of a string, as the batches hash it (agg/kern/kern.h): what a row of any part finds the group of the same string by */
-static inline uint64
-cmp_str_hash(const char *p, uint32 len)
-{
-	return sift_aggk_hash1(sift_aggk_hash_lenpfx(p, len));
-}
-
-static inline uint32
-sl_h32(const uint64 *s)
-{
-	return (uint32) s[0];
-}
-
-static inline uint32
-sl_off(const uint64 *s)
-{
-	return (uint32) (s[0] >> 32);
-}
-
-static inline uint32
-sl_len(const uint64 *s)
-{
-	return (uint32) s[1];
-}
-
-static inline uint64 *
-sstr_slot(const SiftCompact *c, uint64 i)
-{
-	return c->tab + i * 2;
-}
-
-/* The slot of the string, empty when the string is new */
-static inline uint64 *
-sstr_find(const SiftCompact *c, uint32 h32, const char *p, uint32 len)
-{
-	for (uint64 i = h32 & c->mask;; i = (i + 1) & c->mask)
-	{
-		uint64	   *s = sstr_slot(c, i);
-
-		if (cmp_count(c, s) == 0 || (sl_h32(s) == h32 && sl_len(s) == len && memcmp(c->in.arena + sl_off(s), p, len) == 0))
-			return s;
-	}
-}
-
 /* The slot of the string of a code, whose place in the arena is known */
 /* The bytes of a new string in the arena of the strings: false when the memory has no room */
 extern bool sstr_put(SiftCompact *c, const char *p, uint32 len);
-
-/* The group of the string, made when it is new (count 0: the caller raises it); NULL when the memory has no room, and the table is as it was */
-static inline uint64 *
-sstr_upsert(SiftCompact *c, uint32 h32, const char *p, uint32 len)
-{
-	uint64	   *s = sstr_find(c, h32, p, len);
-
-	if (cmp_count(c, s) == 0)
-	{
-		const uint64 off = c->in.used;
-
-		if (!sstr_put(c, p, len))
-			return NULL;
-		s[0] = h32 | (off << 32);
-		s[1] = len;
-		c->count++;
-	}
-	return s;
-}
 
 
 /* The groups of the table again in a table of twice the slots */

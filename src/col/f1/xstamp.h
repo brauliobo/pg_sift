@@ -33,16 +33,6 @@ sift_seg_xstamp(const SiftSegEntry *e, TransactionId *xid)
 	return true;
 }
 
-static inline SiftXStamp
-sift_seg_xstamp_of(const SiftSegEntry *e)
-{
-	if (e->flags & SIFT_SEG_XSTAMP)
-		return (SiftXStamp) {e->reserved, InvalidTransactionId, 0};
-	if (e->flags & SIFT_SEG_XPENDING)
-		return (SiftXStamp) {e->reserved, e->pad, e->sum_dl};
-	return (SiftXStamp) {InvalidTransactionId, InvalidTransactionId, 0};
-}
-
 /* The pad word is a scope segment's ordinal: a segment of a scope never waits for a transaction (nothing stamps it) */
 static inline void
 sift_seg_set_xstamp(SiftSegEntry *e, SiftXStamp s)

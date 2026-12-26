@@ -1,21 +1,5 @@
 # FILE	FUNCTION	RULE	REASON: a site that scripts/check/null.sh flags and that cannot be NULL (or empty). A new site is read, then fixed or listed here with the reason.
-src/host_pg/agg_exec_pg_core_a.c	ca_op_a	null-result	t is passed back to Rust or checked by caller before dereference in core_a leaf dispatcher
-src/host_pg/agg_exec_pg_ile.c	ile_op_ast	planner-array	relid is validated by Rust caller to refer to a base relation with an entry in simple_rel_array
-src/host_pg/agg_exec_pg_tgv.c	sift_tgv_order_op	list-first	cs is a CustomScan of rank_node whose custom_private is built by rank_plan with all four lists
-src/host_pg/agg_exec_pg_tgv_two_plan.c	sift_tgv_two_plan_dispatch	list-first	best is a CustomPath of two-level aggregate whose custom_private is built with spec, scan tlist, having, inputs, and extras
-src/host_pg/agg_exec_pg_tgv_two_plan.c	sift_tgv_two_plan_dispatch	planner-array	relid is a base relation verified by Rust caller before invoking the planner-array leaf op
-src/host_pg/agg_plan_leaf_ast.c	s1_star_plan_leaf_op	planner-array	base relid from sift_agg_plan_base_relids or raw pointer returned to Rust which checks NULL
-src/host_pg/agg_plan_leaf_hybrid.c	hyb_plan_inner	list-first	AlternativeSubPlan subplans list is checked non-empty by Rust caller before invoking leaf op
-src/host_pg/agg_plan_pg_join.c	jpg_flat	planner-array	returns raw simple_rel_array/simple_rte_array pointer to Rust after bounds check, which checks NULL
-src/host_pg/agg_plan_pg_pl_rest.c	pl_get_planner_path	planner-array	returns raw simple_rel_array pointer to Rust after bounds check, which checks NULL
-src/host_pg/agg_plan_pg_pl_rest.c	pl_pg_try_body	planner-array	relid is a base relation verified by Rust caller or returned raw to Rust for NULL check
-src/host_pg/agg_plan_pg_scope.c	scope_cat_dispatch	planner-array	returns raw simple_rel_array/simple_rte_array pointer to Rust after bounds check, which checks NULL
-src/host_pg/agg_plan_pg_scope.c	sift_scope_pg_cb	planner-array	op returns raw simple_rel_array pointer to Rust without dereferencing it
-src/host_pg/agg_plan_pg_unnest.c	sift_pg_un_plan_op	planner-array	base relids validated by sift_agg_plan_base_relids or returned raw to Rust for NULL check
+src/host_pg/agg_plan_pg_a.c	ap_q_pg_helpers	planner-array	returns the raw bounds-checked entry to Rust without dereferencing it
+src/host_pg/agg_plan_pg_c.c	ap_c_rel_op	planner-array	returns the raw find_join_rel result to Rust without dereferencing it
 src/host_pg/f2_agg_pg_leaf_c.c	ps_plan_path	list-first	best is a CustomPath of sift_agg_proj_sort_path_methods whose custom_private is built by sort_pathlist with all entries present
 src/host_pg/f2_root_pg.c	f2r_exec	sql-oid	hoid in case 21 comes from SearchSysCache1(INDEXRELID) and OidIsValid(hoid), not from PG_GETARG_OID
-src/host_pg/plan_bridge_pg.c	q_pg_struct	planner-array	returns raw simple_rel_array/simple_rte_array pointer to Rust after bounds check, which checks NULL
-src/host_pg/plan_bridge_pg_ext.c	op_plan_refuse	null-wrapped	relname/attname lookup is only invoked for valid catalog objects verified in Rust before formatting refusal
-src/host_pg/plan_bridge_pg_jstar.c	op_jstar	planner-array	returns raw simple_rel_array/simple_rte_array pointer to Rust after bounds check, which checks NULL
-src/host_pg/plan_bridge_pg_sift.c	op_range	list-first	eci comes from bms_next_member(rel->eclass_indexes), which indexes root->eq_classes
-src/host_pg/plan_bridge_pg_sift.c	op_range	planner-array	rel is bounds-checked and passed to Rust or checked for NULL before dereferencing

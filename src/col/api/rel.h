@@ -504,9 +504,7 @@ extern int64 sift_col_vet_offsets;	/* the row offsets decoded to check rows agai
 #define COL_STRAT_ARRAY_OVERLAP	31
 /* Not an operator of a class: the key of the aggregate scan of format major 2 (agg/) for jsonb_typeof(document -> key) = type, whose argument is an int8 made by COL_JSON_TYPE_ARG */
 #define COL_STRAT_JSONB_TYPE	32
-#define COL_JSON_TYPE_ARG(leaf, mask)	((((int64) (leaf)) << 16) | (mask))
 /* Not an operator of a class either: the key of the aggregate scan of format major 2 for jsonb_array_length(document [-> key]) <op> n, an int8 made by COL_JSON_LENGTH_ARG of the group leaf of the list, the b-tree strategy (COL_STRAT_NE for <>) and the int4 n */
 #define COL_STRAT_JSONB_LENGTH	33
-#define COL_JSON_LENGTH_ARG(leaf, strat, n)	((((int64) (leaf)) << 36) | (((int64) (strat)) << 32) | (int64) (uint32) (n))
 
 #endif							/* SIFT_COL_REL_H */

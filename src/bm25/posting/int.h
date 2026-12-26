@@ -10,28 +10,6 @@
 
 extern float4 sift_post_bmw128_ub_scan(const SiftBmw128 *arr, uint32 n, float4 k1_1mb, float4 k1_b_inv, float4 w_scale);
 
-/* LEB128 at *pp; false when it runs past end */
-static inline bool
-get_v32(const uint8 **pp, const uint8 *end, uint32 *x)
-{
-	const uint8 *p = *pp;
-	uint32		v = 0;
-
-	for (int s = 0; s < 35; s += 7)
-	{
-		if (p >= end)
-			return false;
-		v |= (uint32) (*p & 0x7f) << s;
-		if (!(*p++ & 0x80))
-		{
-			*pp = p;
-			*x = v;
-			return true;
-		}
-	}
-	return false;
-}
-
 /* A position block opened for reading: where its parts are, and the scan of its unary codes */
 typedef struct SiftPosBlk
 {

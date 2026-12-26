@@ -41,6 +41,24 @@ use super::core_ops::{
 };
 use super::err_wrong_index;
 
+fn step_yields() -> Result<bool, SiftError> {
+    let mut a = SiftPmLeafArgs::default();
+    a.i[0] = 14;
+    a.u[0] = 5;
+    leaf_op(1, &mut a)?;
+    Ok(crate::sys::crt::worker::sift_worker_should_yield(0))
+}
+
+fn begin_forced_steps() -> Result<(), SiftError> {
+    let mut a = SiftPmLeafArgs::default();
+    a.i[0] = 5;
+    leaf_op(2, &mut a)?;
+    let mut b = SiftPmLeafArgs::default();
+    b.i[0] = 2;
+    b.u[1] = 2;
+    leaf_op(2, &mut b)
+}
+
 fn leaf_op1_sub14(
     sub: u64,
     i1: i64,
@@ -699,12 +717,7 @@ pub unsafe extern "C" fn sift_maint_worker_stay(indexoid: u32, start: i64, step:
                     break;
                 }
                 worked = true;
-                let mut ca = SiftPmLeafArgs::default();
-                ca.i[0] = 14;
-                ca.u[0] = 5;
-                leaf_op(1, &mut ca)?;
-                // SAFETY: checks yield condition.
-                yielded = crate::sys::crt::worker::sift_worker_should_yield(0);
+                yielded = step_yields()?;
             }
             // SAFETY: out pointers are writable.
             if !unsafe {
@@ -726,25 +739,13 @@ pub unsafe extern "C" fn sift_maint_worker_stay(indexoid: u32, start: i64, step:
             na.u[0] = 7;
             leaf_op(1, &mut na)?;
         }
-        let mut ta = SiftPmLeafArgs::default();
-        ta.i[0] = 5;
-        ta.u[0] = 0;
-        leaf_op(2, &mut ta)?;
-        let mut ua = SiftPmLeafArgs::default();
-        ua.i[0] = 2;
-        ua.u[1] = 2;
-        leaf_op(2, &mut ua)?;
+        begin_forced_steps()?;
         while r != SIFT_STEP_FAILED && !yielded {
             r = call_step(true)?;
             if r != SIFT_STEP_DONE as u32 {
                 break;
             }
-            let mut ca = SiftPmLeafArgs::default();
-            ca.i[0] = 14;
-            ca.u[0] = 5;
-            leaf_op(1, &mut ca)?;
-            // SAFETY: checks yield condition.
-            yielded = crate::sys::crt::worker::sift_worker_should_yield(0);
+            yielded = step_yields()?;
         }
         Ok(())
     });

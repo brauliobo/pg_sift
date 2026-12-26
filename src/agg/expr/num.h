@@ -59,6 +59,5 @@ extern List *sift_vn_rewrite_target_opts(const PathTarget *target, bool rewrite)
 
 static inline Node *sift_vn_rewrite_aggs(Node *expr) { return sift_vn_rewrite_aggs_opts(expr, true); }
 static inline List *sift_vn_rewrite_tlist(List *tlist) { return sift_vn_rewrite_tlist_opts(tlist, true); }
-static inline List *sift_vn_rewrite_target(const PathTarget *target) { return sift_vn_rewrite_target_opts(target, true); }
 
 #endif							/* SIFT_AGG_EXPR_NUM_H */

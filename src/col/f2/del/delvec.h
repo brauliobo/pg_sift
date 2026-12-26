@@ -84,16 +84,6 @@ sift_dv_hdr_ver_ok(const SiftDvHeaderData *h)
 	return h->version == SIFT_DV_VERSION || sift_dv_hdr_is_v2(h);
 }
 
-static inline uint32
-sift_dv_entries_off(const char *bytes)
-{
-	const SiftDvHeaderData *h = (const SiftDvHeaderData *) bytes;
-
-	if (sift_dv_hdr_is_v2(h))
-		return ((const SiftDvCoverage *) (bytes + sizeof(SiftDvHeaderData)))->entries_off;
-	return sizeof(SiftDvHeaderData);
-}
-
 typedef struct SiftDvGranuleEntry
 {
 	uint32		granule_id;

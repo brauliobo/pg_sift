@@ -103,8 +103,6 @@ typedef struct OverlayEv
 extern bool	maint_overlay_set(Relation index, RewriteView *v, bool *take, OverlayEv *ev);
 /* The big overlays (merge outputs the size of a partition that meet an older segment) that meet at a key: the ones to merge into pieces disjoint in the key; 0 when fewer meet */
 extern int	maint_pick_big_overlays(Relation index, const SiftDirSnapshot *snap, SiftSegEntry *sel);
-/* A segment is an overlay when it holds under half of the rows of the largest of the index (the size rule of maint_overlay_set): it is written lean, and gets no net sidecar */
-#define maint_is_overlay(rows, largest_rows)	((uint64) (rows) * 2 < (uint64) (largest_rows))
 /*
  * The overlays of an index whose order arrays are the choice of the build (order_array_columns 'auto: ..'; one that names them keeps them everywhere, a group walk reads every segment's) keep none (they span the rows of the whole index, as the point directories do) while all of them together, with the one in hand, hold at most
  * a tenth of the rows of the index (the arrays of the larger segments cover at least 0.9 of the values, which the order planner asks, agg/order/shape.c) and no more rows than a walk takes

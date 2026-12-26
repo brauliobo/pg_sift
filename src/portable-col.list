@@ -60,7 +60,6 @@ col/f1/preagg/preagg.h
 col/f1/runs.h
 col/f1/seg/seg.h
 col/f1/seg/int.h
-col/f1/seg_write/int.h
 col/f1/setsum.h
 col/f1/spool.h
 col/f1/ver.h

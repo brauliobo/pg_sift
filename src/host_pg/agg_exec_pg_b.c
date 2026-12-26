@@ -542,7 +542,8 @@ static void leaf_op_first_rows(uint32 op, SiftAggLeafArgs *a, MemoryContext save
 				if (!nl[c] && !TupleDescAttr(d, c)->attbyval)
 					tot += MAXALIGN(datumGetSize((Datum) v[c], false, TupleDescAttr(d, c)->attlen));
 			if (tot > MaxAllocSize)
-				ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("a row of an ORDER BY .. LIMIT of the groups is over 1 GB")));
+				ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("a row of an ORDER BY .. LIMIT of the groups is over 1 GB"),
+						 errhint("Select fewer or narrower columns.")));
 			a->u[1] = tot;
 		} else {
 			uint64	   *dv = a->p[3];
