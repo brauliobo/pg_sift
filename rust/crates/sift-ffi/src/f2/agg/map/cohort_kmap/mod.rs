@@ -31,7 +31,7 @@ use crate::guard::opt_slice;
 use crate::r3_aex_ffi::agg_abi::CSiftAggSpec;
 use crate::r3_core_ffi::horizon::sift_horizon_read_unguard;
 
-const INDEX_VAR: u32 = 65002;
+use crate::pg::pg_special_vars;
 
 #[inline]
 fn datum_day_i64(typid: u32, v: i64) -> Option<f64> {
@@ -154,6 +154,7 @@ pub unsafe extern "C" fn sift_rs_agg_spec_range_days(
         }
         // SAFETY: `spec` checked non-null; `sift_f2pg_two_qual_range_days` is `F2AGG_TRY`-guarded.
         unsafe {
+            let (_, _, index_var) = pg_special_vars();
             let sp = &*spec;
             if sift_f2pg_two_qual_range_days(
                 ptr::null_mut(),
@@ -175,7 +176,7 @@ pub unsafe extern "C" fn sift_rs_agg_spec_range_days(
                     index,
                     ptr::null(),
                     sp.indexqual,
-                    INDEX_VAR,
+                    index_var,
                     full_days,
                     window_days,
                     span_days,
@@ -190,7 +191,7 @@ pub unsafe extern "C" fn sift_rs_agg_spec_range_days(
                         index,
                         ptr::null(),
                         (*sp.ext).r#where,
-                        INDEX_VAR,
+                        index_var,
                         full_days,
                         window_days,
                         span_days,

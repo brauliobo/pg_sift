@@ -24,6 +24,7 @@ FILE_KIND_AM = {
     ('host_pg/f2_scope_pg_a.c', 'kind'): 'sift_scope',
     ('host_pg/f2_storage_leaf_pg.c', 'kind'): 'sift_proj',
     ('core_entry_pg_ops_ext.rs', 'k'): 'sift',
+    ('entry_pg_ops_ext.rs', 'k'): 'sift',
 }
 APPLIES = ['all', 'BM25', 'sift_col', 'sift_table', 'sift_proj', 'sift_preagg', 'sift_scope']
 DIAGNOSTIC = {'sift(build_segments)'}
@@ -109,6 +110,7 @@ def collect(srcs):
 
     def ev(expr, path, depth=0):
         e = expr.replace('i32::MAX', 'INT_MAX').replace('i32::MIN', 'INT_MIN')
+        e = re.sub(r'\s+as\s+(?:c_int|i32|u32|i64|u64|usize|isize|f64)\b', '', e)
         e = re.sub(r'\b\d[\d_]*\d\b', lambda m: m.group(0).replace('_', ''), e)
         e = re.sub(r'\bUINT64CONST\s*\(', '(', e)
         e = re.sub(r'\(\s*(?:Size|uint32|uint64|int64|int|unsigned|long|double)\s*\)', '', e)
@@ -270,12 +272,22 @@ def collect(srcs):
     col_rs = texts.get(col_rs_path, '')
     if col_rs:
         col_enum_map = {}
-        meta_path = 'host_pg/col_am_meta.c' if 'host_pg/col_am_meta.c' in texts else 'col/am/meta_pg.c'
+        meta_path = next((p for p in ('host_pg/col_misc_pg_a.c', 'host_pg/col_am_meta.c', 'col/am/meta_pg.c') if p in texts), 'col/am/meta_pg.c')
         meta_c = texts.get(meta_path, '')
         for m in re.finditer(r'case\s+(\d+)\s*:\s*add_enum_reloption\(([^;]+)\);', meta_c):
             ea = split_args(m.group(2))
             if len(ea) >= 5:
                 col_enum_map[int(m.group(1))] = (ea[3].strip(), ea[4].strip())
+        if not col_enum_map:
+            for m in re.finditer(r'add_enum_reloption\(([^;]+?)\)', meta_c):
+                ea = split_args(m.group(1))
+                if len(ea) >= 5:
+                    t1 = re.match(r'kind\s*==\s*(\d+)\s*\?\s*(\w+)\s*:\s*(\w+)', ea[3].strip())
+                    t2 = re.match(r'kind\s*==\s*(\d+)\s*\?\s*(\w+)\s*:\s*(\w+)', ea[4].strip())
+                    if t1 and t2 and t1.group(1) == t2.group(1):
+                        k = int(t1.group(1))
+                        col_enum_map[k] = (t1.group(2), t2.group(2))
+                        col_enum_map[k + 1] = (t1.group(3), t2.group(3))
         arr_m = re.search(r'COL_RELOPTS\s*:[^=]+=\s*&\[(.*?)\n\];', col_rs, re.S)
         if arr_m:
             body, base_off = arr_m.group(1), arr_m.start(1)
@@ -342,7 +354,7 @@ def collect(srcs):
     for p, text in texts.items():
         for m in re.finditer(r'relopt_parse_elt\s+\w*tab\[\]\s*=\s*\{(.*?)\};', text, re.S):
             am = {
-                'col/am/meta_pg.c': 'sift_col', 'host_pg/col_am_meta.c': 'sift_col',
+                'col/am/meta_pg.c': 'sift_col', 'host_pg/col_am_meta.c': 'sift_col', 'host_pg/col_misc_pg_a.c': 'sift_col',
                 'core/handler.c': 'sift', 'host_pg/core_entry_pg.c': 'sift',
                 'col/f2/proj/am.c': 'sift_proj', 'host_pg/f2_storage_leaf_pg.c': 'sift_proj',
                 'col/f2/preagg/am.c': 'sift_preagg', 'host_pg/f2_pdl_pg_a.c': 'sift_preagg',

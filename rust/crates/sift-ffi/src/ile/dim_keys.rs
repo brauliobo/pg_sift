@@ -35,9 +35,7 @@ use crate::abi::consts::{
     BMS_SINGLETON, JOIN_SEMI, PARAM_EXTERN, RELKIND_MATVIEW, RELKIND_RELATION, RELOPT_BASEREL,
     RTE_RELATION, SAGG_J_INNER_EQUI, SAGG_J_LEFT_EQUI, SAGG_SRC_ATTR,
 };
-
-const OUTER_VAR: u32 = 65001;
-const INNER_VAR: u32 = 65000;
+use crate::pg::pg_special_vars;
 
 const TAG_BITMAP_HEAP_SCAN: i32 = 80;
 const TAG_SUBQUERY_SCAN: i32 = 81;
@@ -638,10 +636,11 @@ fn push_key_to_leaves(
                 let vv = pg_op(10, ptr_u64(tle_ex), 0, 0)?;
                 let vno = (vv & 0xffff) as u32;
                 let vatt = ((vv >> 16) & 0xffff) as i16;
-                if vno == OUTER_VAR {
+                let (inner_var, outer_var, _) = pg_special_vars();
+                if vno == (outer_var & 0xffff) {
                     return push_key_to_leaves(lt, i32::from(vatt), fact, fatt);
                 }
-                if vno == INNER_VAR {
+                if vno == (inner_var & 0xffff) {
                     return push_key_to_leaves(rt, i32::from(vatt), fact, fatt);
                 }
             }

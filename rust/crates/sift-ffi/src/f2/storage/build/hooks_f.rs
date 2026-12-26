@@ -32,12 +32,11 @@ use crate::r3_f2_gp_ffi::f2d_rust_hooks_b::{
 };
 use crate::r3_f2_gp_ffi::f2d_rust_hooks_e::{ScratchCx, open_maint_part};
 
-const SEC_KLL: u16 = 0x020B;
 const SIFT_MAX_PART_LEVEL: u16 = 2;
-use crate::f2::storage::abi::consts::SIFT_F24_LOGICAL_LINEAGE;
-use crate::f2::storage::abi::consts::SIFT_H_COMMITTED_OLD;
-use crate::f2::storage::abi::consts::SIFT_PARTENTRY_HAS_COL_DELTA;
-use crate::f2::storage::abi::consts::SIFT_PARTENTRY_TAIL_BACKED;
+use crate::f2::storage::abi::consts::{
+    SEC_KLL, SIFT_F24_LOGICAL_LINEAGE, SIFT_H_COMMITTED_OLD, SIFT_PARTENTRY_HAS_COL_DELTA,
+    SIFT_PARTENTRY_TAIL_BACKED,
+};
 const SIFT_F24_COMPAT_LATEST: c_int = 1;
 
 #[repr(C)]

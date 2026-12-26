@@ -33,13 +33,13 @@ use crate::f2e_f2agg_ffi::two_preagg_star_read::CSiftPreaggReadSpec;
 use crate::r3_aex_ffi::agg_abi::CSiftAggSpec;
 
 use crate::f2::agg::consts::FIRST_LOW_INVALID_HEAP_ATTNUM;
-use crate::f2::agg::consts::INDEX_VAR;
 use crate::f2::agg::consts::SAGG_SRC_ELEM;
 use crate::f2::agg::consts::SIFT_AGG_ELEM_VATT;
 use crate::f2::agg::consts::SIFT_AM_PREAGG;
 use crate::f2::agg::consts::SIFT_DICT_KIND_STR;
 use crate::f2::agg::consts::SPK_STR;
 use crate::f2::agg::consts::SPO_EQ;
+use crate::pg::pg_special_vars;
 const SIFT_BUDGET_WORK_MEM: i32 = 0;
 
 // ---- Migrated loops & logic from `f2_agg_pg_f2e_map.c` ----
@@ -217,7 +217,8 @@ pub(crate) unsafe fn sift_pg_map_notnull_elem_var(quals: *const c_void) -> c_int
         return -1; // NullTest, !argisrow, IS_NOT_NULL (1)
     }
     let v = unsafe { F2AggLeafArgs::default().ps([a.p[1]]).qa(A_NODE_UNPACK) };
-    if v.s[0] != 1 || v.s[1] != INDEX_VAR {
+    let (_, _, index_var) = pg_special_vars();
+    if v.s[0] != 1 || v.s[1] != (index_var as i32) {
         return -1;
     }
     v.s[2] - SIFT_AGG_ELEM_VATT

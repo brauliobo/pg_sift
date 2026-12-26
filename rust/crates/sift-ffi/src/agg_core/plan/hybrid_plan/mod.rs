@@ -36,7 +36,7 @@ use super::hybrid_semi::{
 use crate::agg_core::consts::{PVC_RECURSE_PLACEHOLDERS, TAG_PARAM, TAG_VAR};
 use crate::agg_core::plan::consts::{TAG_OPEXPR, TAG_SAOP};
 
-const PVC_RECURSE_AGGREGATES: i64 = 0x0001;
+const PVC_RECURSE_AGGREGATES: i64 = 0x0002;
 const SHQ_RESIDUAL: i64 = 9;
 const SHQ_EXISTS: i64 = 10;
 const SIFT_HYB_PAR_MIN_ROWS: f64 = 2000.0;

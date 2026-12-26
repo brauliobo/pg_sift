@@ -34,7 +34,6 @@ use super::pg_leaves::{
 
 const DICT_MAX: f64 = 65_536.0;
 pub(super) const COLD_GROUPS: f64 = 400_000.0;
-const INDEX_VAR: u64 = 65_002;
 
 #[inline]
 pub(super) fn clamp_row_est(nrows: f64) -> f64 {
@@ -318,13 +317,14 @@ pub(super) unsafe fn scan_ms_of(
         let combined = c_try(|| list_concat_copy((*sp).indexqual, (*sp).vqual))?;
         let vars = c_try(|| pull_var_clause(combined, 0))?;
         let nv = list_len(vars);
+        let (_, _, index_var) = crate::pg::pg_special_vars();
         for i in 0..nv {
             let v = list_nth_ptr(vars, i);
             let vf = node_fields(0, v)?;
-            let varno = vf[0];
+            let varno = vf[0] as u32;
             let varattno = vf[1] as i64 as i16;
             let vartype = vf[3] as u32;
-            let a = if varno == INDEX_VAR {
+            let a = if varno == index_var {
                 spec_hatt(sp, i32::from(varattno))?
             } else {
                 varattno

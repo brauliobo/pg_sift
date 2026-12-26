@@ -44,7 +44,7 @@ use crate::r3_tbl2_ffi::{
 };
 use crate::table_core::am::wal::{sift_tbl_check_publication, sift_tbl_log_change};
 
-const TABLE_INSERT_FROZEN: c_int = 0x0002;
+use crate::abi::consts::TABLE_INSERT_FROZEN;
 const MIN_XID_ATTNUM: c_int = -2;
 const MIN_CID_ATTNUM: c_int = -3;
 const MAX_XID_ATTNUM: c_int = -4;
@@ -69,7 +69,12 @@ struct SiftTblSlotTail {
 #[inline]
 unsafe fn slot_tail<'a>(sl: *mut c_void) -> &'a mut SiftTblSlotTail {
     // SAFETY: `SiftTblSlotTail` starts at `offsetof(SiftTblSlot, owned)` for any PG major.
-    unsafe { &mut *sl.cast::<u8>().add(scan_off::slot_tail()).cast::<SiftTblSlotTail>() }
+    unsafe {
+        &mut *sl
+            .cast::<u8>()
+            .add(scan_off::slot_tail())
+            .cast::<SiftTblSlotTail>()
+    }
 }
 
 #[inline]

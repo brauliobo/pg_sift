@@ -401,8 +401,7 @@ pub unsafe fn sift_f2d_meta_read_tail_inline_uncached_try(
                 0
             }
             + (m.inline_len as usize);
-        let struct_size =
-            u32::from_ne_bytes(unsafe { *(meta_ptr.add(20).cast::<[u8; 4]>()) }) as usize;
+        let struct_size = usize::from(m.common.struct_size);
         if !inline_entries.is_null() && !n.is_null() {
             let mut cr = SiftF2StorReq::default();
             cr.i32s[0] = 9;
@@ -429,8 +428,13 @@ pub unsafe fn sift_f2d_meta_read_tail_inline_uncached_try(
         if !tail_len_out.is_null() {
             unsafe { *tail_len_out = tlen };
         }
-        // SiftColMetaPageData is 384 bytes
-        unsafe { ptr::copy_nonoverlapping(meta_ptr, meta_out, 384) };
+        unsafe {
+            ptr::copy_nonoverlapping(
+                meta_ptr,
+                meta_out,
+                size_of::<sift_f2_manifest::wire::SiftColMetaPageData>(),
+            )
+        };
         Ok(())
     })();
     unsafe { unit_to_status(res, err) }

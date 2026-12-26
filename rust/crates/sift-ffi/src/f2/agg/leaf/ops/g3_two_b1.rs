@@ -31,9 +31,6 @@ use crate::r3_f2as_ffi::agg_two_core_ffi::abi::{
 };
 use crate::r3_f2as_ffi::sift_host_pg_mcxt_reset;
 
-use crate::f2::agg::consts::INDEX_VAR;
-use crate::f2::agg::consts::INNER_VAR;
-use crate::f2::agg::consts::OUTER_VAR;
 use crate::f2::agg::consts::SIFT_AGG_MAX_BOUNDS;
 use crate::f2::agg::consts::SIFT_AGG_MAX_COLS;
 use crate::f2::agg::consts::SIFT_MEM_MAX_BLOCK;

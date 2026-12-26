@@ -400,8 +400,7 @@ pub unsafe fn sift_r3_bs_bulk_run_abort(run: *mut c_void) {
 }
 #[inline]
 pub unsafe fn sift_r3_bs_part_inline_sec_bytes(secs: *const CSecInput, nsec: c_int) -> u64 {
-    const SEC_GRANULES: u16 = 0x0201;
-    const SEC_DICTS: u16 = 0x0203;
+    use crate::f2::storage::abi::consts::{SEC_DICTS, SEC_GRANULES};
     let mut bytes = 0u64;
     for i in 0..nsec.max(0) as usize {
         let s = unsafe { &*secs.add(i) };

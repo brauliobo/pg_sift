@@ -33,7 +33,6 @@ use crate::f2e_f2agg_ffi::two_preagg_star_read::CSiftPreaggReadSpec;
 use crate::r3_aex_ffi::agg_abi::CSiftAggSpec;
 
 use crate::f2::agg::consts::FIRST_LOW_INVALID_HEAP_ATTNUM;
-use crate::f2::agg::consts::INDEX_VAR;
 use crate::f2::agg::consts::SAGG_SRC_ELEM;
 use crate::f2::agg::consts::SIFT_AGG_ELEM_VATT;
 use crate::f2::agg::consts::SIFT_AM_PREAGG;

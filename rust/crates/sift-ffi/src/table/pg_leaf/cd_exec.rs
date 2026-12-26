@@ -147,9 +147,9 @@ const SIFT_COL_DELTA_TBL_STAGE_BYTES: u64 = 81920;
 use crate::table::common::SIFT_CDDIR_CHAIN_MASK;
 use crate::table::common::SIFT_PT_COL_DELTA;
 use crate::table::common::SIFT_PT_COL_DELTA_DIR;
-const SIFT_F2_GATE_SCAN_VIEW: c_int = 75;
-const SIFT_F2_GATE_CD_FETCH: c_int = 39;
-const SIFT_F2_GATE_CD_WRITERS: c_int = 40;
+const SIFT_F2_GATE_SCAN_VIEW: c_int = 34;
+const SIFT_F2_GATE_CD_FETCH: c_int = 31;
+const SIFT_F2_GATE_CD_WRITERS: c_int = 36;
 use crate::abi::consts::BUFFER_LOCK_SHARE;
 use crate::table::common::SIFT_CD_OK;
 

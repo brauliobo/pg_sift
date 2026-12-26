@@ -70,6 +70,7 @@ pub const JOIN_UNIQUE_OUTER: u64 = 8;
 pub const JOIN_UNIQUE_INNER: u64 = 9;
 
 pub const EXEC_FLAG_EXPLAIN_ONLY: c_int = 0x0001;
+pub const TABLE_INSERT_FROZEN: c_int = 0x0004;
 pub const RLS_ENABLED: c_int = 2;
 pub const UPPERREL_GROUP_AGG: c_int = 2;
 pub const SIFT_XI_KEEP: c_int = 1;

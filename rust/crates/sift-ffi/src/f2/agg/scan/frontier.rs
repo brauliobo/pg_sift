@@ -29,12 +29,12 @@ use crate::flip7_core_root::range::{SiftBound, SiftComp, sift_bound_comp, sift_b
 use crate::r3_f2_gp_ffi::del_ops_ffi::pend::stamp::sift_pdel_idx_release;
 use crate::r3_f2_gp_ffi::f2_part_ffi::read::sift_part_section;
 
-use crate::f2::storage::abi::consts::SIFT_CDLA_DIRTY_TIME0;
-use crate::f2::storage::abi::consts::SIFT_CDLA_DIRTY_TIME1;
+use crate::f2::storage::abi::consts::{
+    SEC_GRANULE_TSTRIDE, SIFT_CDLA_DIRTY_TIME0, SIFT_CDLA_DIRTY_TIME1,
+};
 use sift_abi::format::{SIFT_KEY_DESC, SIFT_PART_FLAG_HAS_TIME0, SIFT_PART_FLAG_HAS_TIME1};
 const SIFT_KEY_SUBGRAN_ROWS: u32 = 256;
 const SIFT_TSTRIDE_ROWS: i32 = 256;
-const SEC_GRANULE_TSTRIDE: u16 = 16;
 const SIFT_KEY_PLAN_RANGES: u32 = 2;
 
 use crate::f2_source::consts::{

@@ -42,7 +42,7 @@ use crate::abi::consts::{
 use crate::agg_core::consts::PVC_RECURSE_PLACEHOLDERS;
 use crate::agg_core::plan::consts::JOIN_INNER;
 use sift_bm25::SIFT_FIELD_SEP;
-const F_ARRAY_TO_STRING_ANYARRAY_TEXT_TEXT: u32 = 395;
+const F_ARRAY_TO_STRING_ANYARRAY_TEXT_TEXT: u32 = 384;
 
 unsafe extern "C" {
     fn sift_agg_rel_paths(rt: *mut c_void, rel: *mut c_void, rti: u32, rte: *mut c_void);

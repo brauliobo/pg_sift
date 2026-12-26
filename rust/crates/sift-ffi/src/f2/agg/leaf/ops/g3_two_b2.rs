@@ -31,13 +31,11 @@ use crate::r3_f2as_ffi::agg_two_core_ffi::abi::{
 };
 use crate::r3_f2as_ffi::sift_host_pg_mcxt_reset;
 
-use crate::f2::agg::consts::INDEX_VAR;
-use crate::f2::agg::consts::INNER_VAR;
-use crate::f2::agg::consts::OUTER_VAR;
 use crate::f2::agg::consts::SIFT_AGG_MAX_BOUNDS;
 use crate::f2::agg::consts::SIFT_AGG_MAX_COLS;
 use crate::f2::agg::consts::SIFT_MEM_MAX_BLOCK;
 use crate::f2::storage::abi::consts::BTEQUAL_STRATEGY;
+use crate::pg::pg_special_vars;
 
 // PG NodeTag constants (verified in PG 17/18/19 `nodes/nodetags.h`? NEVER guess NodeTag values!
 // Instead use a tiny tag helper OR match via `leaf_c`!).
@@ -98,7 +96,9 @@ unsafe fn two_op_pk(
     if lu.s[0] != 1 {
         return false;
     }
-    let v = if lu.s[1] == INDEX_VAR && pl_kind == 4 {
+    let (_, _, index_var) = pg_special_vars();
+    let index_var = index_var as i32;
+    let v = if lu.s[1] == index_var && pl_kind == 4 {
         match unsafe { two_bvar(indextlist, lu.s[2] as i16, err) } {
             Some(bv) => bv,
             None => return false,
@@ -228,10 +228,12 @@ pub(crate) unsafe fn sift_f2pg_two_ps_inspect<H>(
             None => return,
         }
     };
+    let (inner_var, outer_var, index_var) = pg_special_vars();
+    let (inner_var, outer_var, index_var) = (inner_var as i32, outer_var as i32, index_var as i32);
     if !pk_mode && k.varno != p.varno {
         if pl_kind == 1
-            && k.varno == OUTER_VAR
-            && p.varno == INNER_VAR
+            && k.varno == outer_var
+            && p.varno == inner_var
             && !inner_ps.is_null()
             && (jointype == 0 || jointype == 4)
         {
@@ -243,7 +245,7 @@ pub(crate) unsafe fn sift_f2pg_two_ps_inspect<H>(
                 let mut nl = F2AggLeafArgs::ws(1, 2).ps([unsafe { pg_list_nth(extra_list, i) }]);
                 unsafe { call_c(202, &mut nl, err) };
                 if nl.b[0]
-                    && nl.s[1] == OUTER_VAR
+                    && nl.s[1] == outer_var
                     && nl.s[2] == i32::from(k.attno)
                     && ov.nparams < 16
                 {
@@ -251,10 +253,10 @@ pub(crate) unsafe fn sift_f2pg_two_ps_inspect<H>(
                     ov.nparams += 1;
                 }
             }
-        } else if (k.varno == OUTER_VAR && p.varno == INNER_VAR)
-            || (k.varno == INNER_VAR && p.varno == OUTER_VAR)
+        } else if (k.varno == outer_var && p.varno == inner_var)
+            || (k.varno == inner_var && p.varno == outer_var)
         {
-            let pc = if p.varno == OUTER_VAR {
+            let pc = if p.varno == outer_var {
                 outer_ps
             } else {
                 inner_ps
@@ -304,9 +306,9 @@ pub(crate) unsafe fn sift_f2pg_two_ps_inspect<H>(
     }
     let ch = if ps_kind == 2 && p.varno == scanrelid {
         sub_ps
-    } else if p.varno == OUTER_VAR {
+    } else if p.varno == outer_var {
         outer_ps
-    } else if p.varno == INNER_VAR {
+    } else if p.varno == inner_var {
         inner_ps
     } else {
         ptr::null_mut()
@@ -318,7 +320,7 @@ pub(crate) unsafe fn sift_f2pg_two_ps_inspect<H>(
         ov.next_p = p.attno;
         return;
     }
-    if ps_kind == 3 && p.varno == INDEX_VAR {
+    if ps_kind == 3 && p.varno == index_var {
         let pv = match unsafe { two_bvar(extra_list, p.attno, err) } {
             Some(v) => v,
             None => return,
@@ -341,7 +343,7 @@ pub(crate) unsafe fn sift_f2pg_two_ps_inspect<H>(
         k = kv;
         p = pv;
     }
-    if ps_kind == 4 && p.varno == INDEX_VAR {
+    if ps_kind == 4 && p.varno == index_var {
         p = match unsafe { two_bvar(extra_list, p.attno, err) } {
             Some(v) => v,
             None => return,
