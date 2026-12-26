@@ -120,14 +120,22 @@ unsafe fn sift_radix_local_dist_add(l: *mut c_void, s: *mut CSiftAggSlot64, v: u
 unsafe fn sift_radix_local_finish(l: *mut c_void) {
     unsafe { crate::agg_pwt_ffi::par_radix_io::sift_radix_local_finish(l.cast()) }
 }
+unsafe extern "C" fn noop_radix_consume(_: *mut c_void, _: *const c_void, _: u32) {}
+
 #[inline]
 unsafe fn sift_radix_sink_new(
     mqh: *mut c_void,
     consume: Option<unsafe extern "C" fn(*mut c_void, *const c_void, u32)>,
     arg: *mut c_void,
 ) -> *mut c_void {
-    unsafe { crate::agg_pwt_ffi::par_radix_io::sift_radix_sink_new(mqh, consume.unwrap(), arg) }
-        .cast()
+    unsafe {
+        crate::agg_pwt_ffi::par_radix_io::sift_radix_sink_new(
+            mqh,
+            consume.unwrap_or(noop_radix_consume),
+            arg,
+        )
+    }
+    .cast()
 }
 #[inline]
 unsafe fn sift_radix_sink_put(s: *mut c_void, rec: *const c_void, len: u32) {

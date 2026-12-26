@@ -360,19 +360,14 @@ pub(crate) unsafe fn sift_host_preagg_packed_dv_deser(
         let dv = a.p[4].cast::<CDv>();
         let pgen = unsafe { (*part).hdr.part_gen };
         if dv.is_null() {
-            let _ca = call_a(
-                2,
-                &[
-                    index,
-                    c"The packed pre-aggregate has an invalid deletion vector: %s."
-                        .as_ptr()
-                        .cast_mut()
-                        .cast(),
-                    a.p[3],
-                ],
-                &[pgen],
-                &[5],
-            )?;
+            let why = if a.p[3].is_null() {
+                std::borrow::Cow::Borrowed("")
+            } else {
+                // SAFETY: `a.p[3]` is a NUL-terminated static/palloc error string from `call_b(3, &[4, 2])`.
+                unsafe { core::ffi::CStr::from_ptr(a.p[3].cast()) }.to_string_lossy()
+            };
+            let msg = format!("The packed pre-aggregate has an invalid deletion vector: {why}.\0");
+            let _ca = call_a(2, &[index, msg.as_ptr().cast_mut().cast()], &[pgen], &[4])?;
         }
         let mut dead = 0u64;
         let ndirty = unsafe { (*dv).ndirty };

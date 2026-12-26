@@ -114,18 +114,8 @@ pub(crate) unsafe fn sift_derived_read_root_branches_raw(
         let pg_n = i32::from_ne_bytes([pg_data[4], pg_data[5], pg_data[6], pg_data[7]]);
         let bytes = (n as usize) * size_of::<DerivedBranchEntry>();
         if !sum_ok || pg_magic != magic || pg_n != n || used < 8 + root_ext_sz + bytes {
-            let _ca = call_a(
-                2,
-                &[
-                    index,
-                    c"Block %u has an invalid derived root branch."
-                        .as_ptr()
-                        .cast_mut()
-                        .cast(),
-                ],
-                &[u64::from(root_blk)],
-                &[3],
-            )?;
+            let msg = format!("Block {root_blk} has an invalid derived root branch.\0");
+            let _ca = call_a(2, &[index, msg.as_ptr().cast_mut().cast()], &[], &[1])?;
         }
         unsafe {
             ptr::copy_nonoverlapping(
